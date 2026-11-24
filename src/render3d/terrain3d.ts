@@ -34,6 +34,7 @@ const C = {
   seawall: rgb('#8f877a'),
   seawallTop: rgb('#d6cfbf'),
   waterline: rgb('#4d5a5c'),
+  bank: rgb('#bfa576'),
   riprapA: rgb('#8d8a82'),
   riprapB: rgb('#a39f95'),
   snow: rgb('#eef3f7'),
@@ -144,7 +145,7 @@ function emitWall(
   loA: number,
   loB: number,
   facing: [number, number],
-  kind: 'cliff' | 'seawall' | 'pad' | 'edge',
+  kind: 'cliff' | 'seawall' | 'pad' | 'edge' | 'bank',
   tx: number,
   ty: number,
   lip: RGB | null = null
@@ -221,7 +222,7 @@ function emitWall(
         Math.max(la, ha - lipH), ha, Math.max(lb, hb - lipH), hb, lip);
     }
   } else {
-    const col = kind === 'seawall' ? C.seawall : C.pavingDark;
+    const col = kind === 'seawall' ? C.seawall : kind === 'bank' ? C.bank : C.pavingDark;
     emitSegment(g, a[0], a[1], b[0], b[1], la, ha, lb, hb, col);
     if (kind === 'seawall') {
       // Masonry coping line
@@ -461,7 +462,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     loA: number,
     loB: number,
     facing: [number, number],
-    kind: 'cliff' | 'seawall' | 'pad' | 'edge',
+    kind: 'cliff' | 'seawall' | 'pad' | 'edge' | 'bank',
     hiX: number,
     hiY: number
   ): void => {
@@ -661,7 +662,8 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         const facing: [number, number] =
           side === 'E' ? (meHigher ? [1, 0] : [-1, 0]) : meHigher ? [0, 1] : [0, -1];
         const drop = Math.max(hiA - loA, hiB - loB) / ELEV_UNIT;
-        const kind = loWater && hiPad ? 'seawall' : hiPad && drop < 1.6 ? 'pad' : 'cliff';
+        const kind: 'cliff' | 'seawall' | 'pad' | 'bank' =
+          loWater && hiPad ? 'seawall' : hiPad && drop < 1.6 ? 'pad' : loWater && !hiPad && hiTile.terrain === 'sand' ? 'bank' : 'cliff';
 
         const isCanalOrDrawbridge = (tile: Tile | undefined): boolean =>
           Boolean(tile && (tile.structure === 'canal' || isPrimaryDrawbridge(tile)));
@@ -688,7 +690,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
 
         if (loWater && (kind === 'seawall' || (kind === 'cliff' && hiTile.terrain !== 'sand' && hash01(hiTile.x, hiTile.y, 64) < 0.5))) emitRiprap(p0, p1, facing, hiTile.x * 7 + side.length, hiTile.y);
         if (!hasMasonry) {
-          const lip = kind === 'cliff' && !hiPad && isGrassyGround(hiTile) ? seasonGrass(C.fertile, season, 0) : null;
+          const lip = kind === 'cliff' && !hiPad && isGrassyGround(hiTile) && hiTile.terrain !== 'sand' ? seasonGrass(C.fertile, season, 0) : null;
           emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, lip);
           return;
         }

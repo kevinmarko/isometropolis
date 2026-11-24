@@ -30,7 +30,7 @@ export function buildWaterChunk(ctx: ChunkBuildContext): void {
       if (!isWaterTile(t) && !(t.structure === 'canal' && t.elevation === 0)) continue;
       // Smooth (blurred signed-distance) depth so shelves follow rounded iso-contours instead of tile steps.
       const dC = waterDepthAt(tiles, mesh, tx + 0.5, ty + 0.5);
-      const SUB = dC > 7 ? 1 : dC > 4.6 ? 2 : 4;
+      const SUB = dC > 6.6 ? 1 : dC > 3.9 ? 2 : 4;
       const step = 1 / SUB;
       const dep: number[] = [];
       for (let j = 0; j <= SUB; j++) {
@@ -92,7 +92,7 @@ vec3 cMid = pow(vec3(0.118, 0.565, 0.784), vec3(2.2));
 vec3 cDeep = pow(vec3(0.106, 0.373, 0.690), vec3(2.2));
 vec3 cAbyss = pow(vec3(0.071, 0.247, 0.541), vec3(2.2));
 // foam -> bright lagoon -> turquoise shelf -> crisp cobalt drop-off -> deep -> navy abyss
-vec3 wc = mix(cLagoon, cShelf, smoothstep(0.25, 1.3, depW));
+vec3 wc = mix(cLagoon, cShelf, smoothstep(0.1, 1.0, depW));
 wc = mix(wc, cMid, smoothstep(2.05, 2.3, depW));
 wc = mix(wc, cDeep, smoothstep(3.1, 3.6, depW));
 wc = mix(wc, cAbyss, smoothstep(4.9, 6.2, depW));
@@ -104,7 +104,7 @@ float n1 = wNoise(vWPos.xz * 0.9 + vec2(uTime * 0.12, uTime * 0.08));
 wc *= 0.985 + n1 * 0.03;
 // thin, noise-wobbled foam line hugging the shore
 float n2 = wNoise(vWPos.xz * 2.6 + vec2(-uTime * 0.18, uTime * 0.15));
-float foamEdge = 0.24 + (n2 - 0.5) * 0.16;
+float foamEdge = 0.17 + (n2 - 0.5) * 0.12;
 float foamLine = 1.0 - smoothstep(foamEdge - 0.07, foamEdge + 0.05, dep);
 float breaker = smoothstep(0.42, 0.5, dep) * (1.0 - smoothstep(0.5, 0.6, dep)) * smoothstep(0.55, 0.75, n2);
 wc = mix(wc, cFoam, clamp(foamLine * 0.9 + breaker * 0.3, 0.0, 1.0));

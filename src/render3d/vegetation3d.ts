@@ -1,26 +1,33 @@
 /**
  * Vegetation: low-poly broadleaf and conifer trees for forests, parks, hills and scattered meadows.
+ * Trees clump into groves via a low-frequency grove mask (dense cores, open meadows), sit on the
+ * terraced natural surface, and avoid terrace risers.
  */
 import { MAP_SIZE } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { groundHeightAt, hash01, isWaterTile } from './coords3d.ts';
-import { GeoBatch, RGB, rgb, shade } from './geoKit.ts';
+import { GeoBatch, RGB, mix, rgb, shade } from './geoKit.ts';
+import { fbm2, terrainSurfaceHeightAt } from './terrainField.ts';
 
-const LEAF: RGB[] = [rgb('#3f8f35'), rgb('#4fa443'), rgb('#367f2f'), rgb('#5aae47'), rgb('#2f7a30')];
-const PINE: RGB[] = [rgb('#2d6b3a'), rgb('#245a35'), rgb('#336f3c')];
+const LEAF: RGB[] = [rgb('#5bb33f'), rgb('#3f9a3a'), rgb('#7bc146'), rgb('#2f7f36'), rgb('#a0cc4d')];
+const PINE: RGB[] = [rgb('#25623a'), rgb('#1f5434'), rgb('#2e7242')];
 const TRUNK = rgb('#6b4a2e');
 
 export function emitBroadleafTree(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
-  g.box(x, y, z, 0.035 * s, 0.14 * s, 0.035 * s, TRUNK);
-  const r = 0.13 * s;
-  const cy = y + 0.11 * s;
-  g.cylinder(x, cy, z, r * 0.55, r * 0.55, shade(col, 0.85), 7, r);
-  g.dome(x, cy + r * 0.55, z, r, col, 7, 3, 1.15);
+  g.cylinder(x, y, z, 0.032 * s, 0.17 * s, TRUNK, 4, 0);
+  const r = 0.135 * s;
+  const cy = y + 0.12 * s;
+  // Closed lumpy canopy: shaded under-cone + main dome + offset secondary dome
+  g.cylinder(x, cy, z, r * 0.35, r * 0.62, shade(col, 0.8), 6, r);
+  g.dome(x, cy + r * 0.62, z, r, col, 6, 2, 1.1);
+  const a = (x * 7.3 + z * 3.1) % (Math.PI * 2);
+  const ox = Math.cos(a) * r * 0.45, oz = Math.sin(a) * r * 0.45;
+  g.dome(x + ox, cy + r * 0.85, z + oz, r * 0.62, shade(col, 1.07), 5, 2, 1.15);
 }
 
 export function emitConifer(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
-  g.box(x, y, z, 0.03 * s, 0.08 * s, 0.03 * s, TRUNK);
-  g.cylinder(x, y + 0.06 * s, z, 0.12 * s, 0.22 * s, shade(col, 0.92), 6, 0);
+  g.box(x, y, z, 0.03 * s, 0.08 * s, 0.03 * s, TRUNK, { noBottom: true });
+  g.cylinder(x, y + 0.06 * s, z, 0.12 * s, 0.22 * s, shade(col, 0.88), 6, 0);
   g.cylinder(x, y + 0.17 * s, z, 0.085 * s, 0.2 * s, col, 6, 0);
 }
 
@@ -58,23 +65,45 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         continue;
       }
 
+      if (t.structure !== 'none' || t.zone !== 'none' || t.elevatedDeck || t.isTunnel || t.tunnelTube) continue;
+      // Grove mask: dense clumps on hillsides/forests, open meadows elsewhere
+      const grove = fbm2(tx * 0.09, ty * 0.09, 77);
+      const core = grove > 0.56;
+      const edge = !core && grove > 0.46;
+      const r0 = hash01(tx, ty, 1);
       let count = 0;
       let pineBias = 0.15;
-      if (t.structure === 'none' && t.zone === 'none' && !t.elevatedDeck && !t.isTunnel && !t.tunnelTube) {
-        if (t.terrain === 'forest') count = 4 + Math.floor(hash01(tx, ty, 1) * 3);
-        else if (t.terrain === 'mountain') { count = hash01(tx, ty, 2) < 0.45 ? 2 : 0; pineBias = 0.9; }
-        else if (t.terrain === 'hill') { count = hash01(tx, ty, 2) < 0.28 ? 2 : 0; pineBias = 0.6; }
-        else if (t.terrain === 'grass' || t.terrain === 'fertile') count = hash01(tx, ty, 3) < 0.07 ? 1 + Math.floor(hash01(tx, ty, 4) * 2) : 0;
-        if (t.terrain === 'forest' && t.elevation >= 3) pineBias = 0.75;
+      if (t.terrain === 'forest') count = core ? 5 + Math.floor(r0 * 3) : edge ? 3 + Math.floor(r0 * 2) : 1 + Math.floor(r0 * 2);
+      else if (t.terrain === 'mountain') { count = core ? 2 + Math.floor(r0 * 2) : r0 < 0.3 ? 1 : 0; pineBias = 0.85; }
+      else if (t.terrain === 'hill') { count = core ? 2 + Math.floor(r0 * 2) : edge && r0 < 0.4 ? 1 : 0; pineBias = 0.5; }
+      else if (t.terrain === 'grass' || t.terrain === 'fertile') {
+        count = core ? (r0 < 0.45 ? 1 + Math.floor(hash01(tx, ty, 4) * 3) : 0) : r0 < 0.035 ? 1 : 0;
       }
+      if (t.terrain === 'forest' && t.elevation >= 3) pineBias = 0.7;
+      // Hue patches: yellow-green meadows, deeper greens in grove cores
+      const hueN = fbm2(tx * 0.13 + 31, ty * 0.13 - 7, 91);
       for (let i = 0; i < count; i++) {
-        const px = tx + 0.15 + hash01(tx, ty, 10 + i) * 0.7;
-        const pz = ty + 0.15 + hash01(tx, ty, 20 + i) * 0.7;
+        const px = tx + 0.12 + hash01(tx, ty, 10 + i) * 0.76;
+        const pz = ty + 0.12 + hash01(tx, ty, 20 + i) * 0.76;
         if (px >= MAP_SIZE || pz >= MAP_SIZE) continue;
-        const py = groundHeightAt(mesh, tiles, px, pz);
-        const s = 0.85 + hash01(tx, ty, 30 + i) * 0.55;
-        if (hash01(tx, ty, 40 + i) < pineBias) emitConifer(g, px, py, pz, s * 1.15, PINE[i % PINE.length]);
-        else emitBroadleafTree(g, px, py, pz, s, LEAF[(tx * 3 + ty + i) % LEAF.length]);
+        const py = terrainSurfaceHeightAt(mesh, tiles, px, pz);
+        // Keep trees off terrace risers / cliff faces
+        const hx = terrainSurfaceHeightAt(mesh, tiles, Math.min(MAP_SIZE - 0.001, px + 0.07), pz);
+        const hz = terrainSurfaceHeightAt(mesh, tiles, px, Math.min(MAP_SIZE - 0.001, pz + 0.07));
+        const hx2 = terrainSurfaceHeightAt(mesh, tiles, Math.max(0, px - 0.07), pz);
+        const hz2 = terrainSurfaceHeightAt(mesh, tiles, px, Math.max(0, pz - 0.07));
+        if (Math.max(Math.abs(hx - hx2), Math.abs(hz - hz2)) > 0.07) continue;
+        const tall = hash01(tx, ty, 50 + i) < 0.1 ? 1.25 : 1;
+        const s = (0.9 + hash01(tx, ty, 30 + i) * 0.45) * tall;
+        if (hash01(tx, ty, 40 + i) < pineBias) {
+          emitConifer(g, px, py, pz, s * 1.1, PINE[(tx + ty * 2 + i) % PINE.length]);
+        } else {
+          const pick = Math.floor(hash01(tx, ty, 45 + i) * LEAF.length);
+          let col = LEAF[pick];
+          if (core) col = mix(col, LEAF[3], 0.25);
+          else col = mix(col, LEAF[4], hueN * 0.35);
+          emitBroadleafTree(g, px, py, pz, s, col);
+        }
       }
     }
   }

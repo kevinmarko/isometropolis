@@ -37,6 +37,7 @@ import {
   setMaterialsTime,
 } from './materials3d.ts';
 import { buildTerrainChunk } from './terrain3d.ts';
+import { SHORE_HALO, isCoastalTile, waterBitsHash } from './terrainField.ts';
 import { buildWaterChunk, getWaterMaterial } from './water3d.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
@@ -158,7 +159,10 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
       h = (Math.imul(h, 16777619) ^ tileSig(row[x])) | 0;
     }
   }
-  return h;
+  // Water depth bands / beaches depend on the shore distance field, which reaches SHORE_HALO tiles:
+  // fold in the water mask of that wider halo so coastline edits nearby re-tint this chunk.
+  const wh = waterBitsHash(tiles, cx * CHUNK - SHORE_HALO, (cx + 1) * CHUNK + SHORE_HALO, cy * CHUNK - SHORE_HALO, (cy + 1) * CHUNK + SHORE_HALO);
+  return (Math.imul(h, 16777619) ^ wh) | 0;
 }
 
 function makeBatches(): ChunkBatches {
@@ -248,10 +252,12 @@ export function collectChunksToEnqueueOnDirty(
     const packed = state.dirtyTileCoords[k];
     const tx = packed % MAP_SIZE;
     const ty = Math.floor(packed / MAP_SIZE);
-    const cx0 = Math.max(0, Math.floor((tx - 1) / CHUNK));
-    const cx1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((tx + 1) / CHUNK));
-    const cy0 = Math.max(0, Math.floor((ty - 1) / CHUNK));
-    const cy1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((ty + 1) / CHUNK));
+    // Coastline edits change the shore field up to SHORE_HALO tiles away; inland edits only need a 1-tile halo.
+    const r = isCoastalTile(state.tiles, tx, ty) ? SHORE_HALO : 1;
+    const cx0 = Math.max(0, Math.floor((tx - r) / CHUNK));
+    const cx1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((tx + r) / CHUNK));
+    const cy0 = Math.max(0, Math.floor((ty - r) / CHUNK));
+    const cy1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((ty + r) / CHUNK));
     for (let cy = cy0; cy <= cy1; cy++) {
       for (let cx = cx0; cx <= cx1; cx++) {
         const idx = cy * CHUNKS_PER_SIDE + cx;

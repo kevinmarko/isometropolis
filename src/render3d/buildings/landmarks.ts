@@ -26,10 +26,9 @@ import {
   rgb,
   shade,
   weatherCol,
-  windowRows,
   windowedBlock,
 } from './kit.ts';
-import { BRICK, CONCRETE, LIME_HI, LIME_LO, SANDSTONE, TEAL, TEAL_DARK, archFace, gantryCrane, sawtooth } from './heroKit.ts';
+import { LIME_HI, SANDSTONE, TEAL, TEAL_DARK, archFace, gantryCrane, sawtooth } from './heroKit.ts';
 
 export type LandmarkStructureType =
   | 'grand_central'
@@ -83,14 +82,14 @@ function buildGrandCentral(lot: Lot): void {
     }
     // Glowing translucent glass barrel vault (fixed barrelU winding!)
     f.barrelU(
-      g,
+      lit > 0 && !boarded ? e : g,
       u0,
       u1,
       sv0,
       sv1,
       deckY + 0.02,
       rise,
-      boarded ? rgb('#232a33') : rgb('#c9bc92'),
+      boarded ? rgb('#232a33') : rgb('#d2c590'),
       12,
       lit > 0 && !boarded ? 0.42 : 0,
       wc(P.steelDark)
@@ -150,7 +149,9 @@ function buildGrandCentral(lot: Lot): void {
   // Patinated verdigris-copper mansard roof + gilded cresting
   const roofY = 0.015 + headH;
   f.rbox(s, u0 + 0.03, headV0 + 0.03, u1 - 0.03, headV1 - 0.03, roofY, 0.075, copper);
-  f.rbox(m, u0 + 0.05, headV0 + 0.05, u1 - 0.05, headV1 - 0.05, roofY + 0.075, 0.014, gold);
+  f.rbox(m, u0 + 0.05, headV0 + 0.05, u1 - 0.05, headV1 - 0.05, roofY + 0.075, 0.008, copperDark);
+  // gilded cresting along the front and flanks
+  f.rbox(m, u0 + 0.05, headV1 - 0.07, u1 - 0.05, headV1 - 0.058, roofY + 0.083, 0.012, gold);
 
   // Twin corner verdigris-copper pavilion cupolas/domes
   const cupV = (headV0 + headV1) / 2;
@@ -196,54 +197,53 @@ function buildCargoSeaport(lot: Lot): void {
     f.cyl(m, pu, 0.032, hv - 0.05, 0.02, 0.045, P.steelDark, 6);
   }
 
-  // Twin yellow ship-to-shore A-frame gantry cranes straddling +v berth edge (ref1_coastal_city.jpg)
-  const Y = P.yellow;
-  for (const cu of [-hu * 0.44, hu * 0.44]) {
-    const cv = hv - 0.22;
-    const ch = 0.54;
-    // 4 A-frame legs
-    for (const [du, dv] of [[-0.08, -0.14], [0.08, -0.14], [-0.08, 0.14], [0.08, 0.14]]) {
-      f.box(m, cu + du, 0.032, cv + dv, 0.024, ch, 0.024, Y);
-    }
-    // Crossbeams & apex mast
-    f.box(m, cu, 0.032 + ch * 0.55, cv, 0.18, 0.026, 0.3, shade(Y, 0.92));
-    f.box(m, cu, 0.032 + ch, cv, 0.18, 0.03, 0.32, Y);
-    f.box(m, cu, 0.032 + ch + 0.08, cv - 0.04, 0.03, 0.14, 0.03, Y);
-    // Cantilevered horizontal boom extending out over water (+v)
-    f.box(m, cu, 0.032 + ch * 0.72, cv + 0.28, 0.045, 0.032, 0.96, Y);
-    // Trolley & suspended shipping container over water
-    f.box(m, cu, 0.032 + ch * 0.67, hv + 0.26, 0.055, 0.024, 0.06, P.steelDark);
-    if (!boarded) {
-      f.box(m, cu, 0.032 + ch * 0.45, hv + 0.26, 0.008, ch * 0.22, 0.008, P.steel);
-      container(f, cu, 0.032 + ch * 0.34, hv + 0.26, false, pick(P.containers, r(11 + cu)));
-    }
+  // Twin blue/orange ship-to-shore gantry cranes straddling the +v berth edge (ref1_coastal_city.jpg)
+  const craneBlue = rgb('#2f5f9c'), craneOrange = rgb('#e0802f');
+  for (const cu of [-hu * 0.42, hu * 0.42]) {
+    gantryCrane(f, cu, 0.032, hv - 0.2, 1.1, craneBlue, craneOrange, 0.62, boarded ? null : wc(pick(P.containers, r(11 + cu))), lit > 0 && !boarded);
   }
 
-  // Rear-left customs & freight gable warehouse
-  const whH = FLOOR_H * 2.0;
-  f.rbox(s, -hu + 0.08, -hv + 0.08, -0.05, -0.1, 0.032, whH, wc(P.modern[2]), { top: wc(P.slate) });
-  f.gable(s, (-hu + 0.03) / 2, 0.032 + whH, (-hv - 0.02) / 2, hu - 0.13, hv - 0.18, 0.09, wc(P.slateDark), true, 0.015);
+  // Rear-left customs warehouse with sawtooth roof (north-light glazing) + corrugated side shed
+  const whH = FLOOR_H * 1.7;
+  f.rbox(s, -hu + 0.08, -hv + 0.08, -0.02, -0.14, 0.032, whH, wc(SANDSTONE), { top: wc(P.slate) });
+  sawtooth(f, -hu + 0.075, -hv + 0.075, -0.015, -0.135, 0.032 + whH, 4, 0.07, wc(rgb('#9e4f35')), rgb('#9fb7bf'));
+  for (let i = 0; i < 4; i++) {
+    f.face(s, -hu + 0.08, (-hv + 0.08 + -0.14) / 2, -1, 0, -0.1 + i * 0.05, -0.065 + i * 0.05, 0.05, 0.032 + whH * 0.6, shade(wc(SANDSTONE), 0.78), 0, 0.003);
+  }
+  // Blue corrugated freight shed on the right of the rear row
+  const sh0 = 0.06, sh1 = hu - 0.08;
+  f.rbox(s, sh0, -hv + 0.08, sh1, -hv + 0.34, 0.032, whH * 0.9, wc(rgb('#d9d6cc')), { top: wc(rgb('#3d6f9c')) });
+  f.prismU(s, sh0 - 0.01, sh1 + 0.01, -hv + 0.07, -hv + 0.35, 0.032 + whH * 0.9, 0.06, wc(rgb('#3d6f9c')));
+  for (let k = 1; k < 8; k++) {
+    const uu = sh0 + (k / 8) * (sh1 - sh0);
+    f.face(s, uu, -hv + 0.08, 0, -1, -0.002, 0.002, 0.045, 0.032 + whH * 0.85, shade(rgb('#d9d6cc'), 0.8), 0, 0.002);
+  }
   // Portmaster control tower
-  const ptTop = windowedBlock(f, -hu + 0.1, -0.04, -hu + 0.32, 0.18, 0.032, 3, {
-    wall: wc(P.limestone[1]),
+  const ptTop = windowedBlock(f, -hu + 0.1, -0.02, -hu + 0.3, 0.16, 0.032, 3, {
+    wall: wc(LIME_HI),
     trim: wc(P.steel),
     roof: wc(P.flatRoof[0]),
     lit,
     boarded,
   }, lot.tx * 71 + lot.ty);
-  f.box(f.b.g, -hu + 0.21, ptTop, 0.07, 0.24, 0.08, 0.24, rgb('#38bdf8'), { e: lit > 0 && !boarded ? 0.65 : 0 });
-  if (lot.t.blockaded) f.box(f.b.e, -hu + 0.21, ptTop + 0.09, 0.07, 0.04, 0.03, 0.04, P.red, { e: 1 });
+  f.box(f.b.g, -hu + 0.2, ptTop, 0.07, 0.24, 0.08, 0.24, rgb('#38bdf8'), { e: lit > 0 && !boarded ? 0.65 : 0 });
+  if (lot.t.blockaded) f.box(f.b.e, -hu + 0.2, ptTop + 0.09, 0.07, 0.04, 0.03, 0.04, P.red, { e: 1 });
 
-  // Multi-tier colorful shipping container stacks on rear-right
-  for (let row = 0; row < 3; row++) {
+  // Multi-tier colourful shipping container stacks (4 rows x 2 stacks, up to 4 high)
+  for (let row = 0; row < 4; row++) {
     for (let stack = 0; stack < 2; stack++) {
-      const cu = 0.24 + stack * 0.26;
-      const cv = -hv + 0.22 + row * 0.16;
-      const tiers = 1 + Math.floor(r(30 + row * 3 + stack) * 3);
+      const cu = 0.2 + stack * 0.3;
+      const cv = -hv + 0.43 + row * 0.15;
+      if (cv > hv - 0.4) continue;
+      const tiers = 1 + Math.floor(r(30 + row * 3 + stack) * 4);
       for (let t = 0; t < tiers; t++) {
         container(f, cu, 0.032 + t * 0.072, cv, true, wc(pick(P.containers, r(50 + row * 7 + stack * 3 + t))));
       }
     }
+  }
+  // Mobile loader + lamp masts at the quay edge
+  if (!boarded) {
+    for (const lu of [-hu * 0.8, 0, hu * 0.8]) lampPost(f, lu, hv - 0.06, 0.032, 0.12, lit > 0);
   }
 }
 

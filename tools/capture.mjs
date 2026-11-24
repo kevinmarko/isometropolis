@@ -24,21 +24,40 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, dev
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-await page.goto('http://127.0.0.1:5189/', { waitUntil: 'load' });
-await page.waitForFunction(() => !!window.__isoDebug, null, { timeout: 30000 });
-await page.evaluate(() => { const d = window.__isoDebug; d.setRenderer3D(true); d.loadShowcase(); d.shotMode(true); });
+await page.goto('http://127.0.0.1:5189/', { waitUntil: 'domcontentloaded', timeout: 180000 });
+
+// Concurrent edits trigger Vite full reloads that reset the camera; re-init and retry when that happens.
+async function ensureInit() {
+  await page.waitForFunction(() => !!window.__isoDebug, null, { timeout: 180000 });
+  const ok = await page.evaluate(() => window.__capInit === true).catch(() => false);
+  if (ok) return;
+  await page.evaluate(() => { const d = window.__isoDebug; d.setRenderer3D(true); d.loadShowcase(); d.shotMode(true); window.__capInit = true; });
+}
 for (const s of shots) {
-  await page.evaluate((s) => {
-    const d = window.__isoDebug;
-    d.cam.rotation = s.rot;
-    d.focusTile(s.x, s.y, s.zoom);
-    d.setDayTime(s.day);
-    d.shotMode(true);
-  }, s);
-  await page.waitForTimeout(3500); // let time-sliced chunk rebuilds finish
   const file = path.join(outDir, `${label}_${s.name}.png`);
-  await page.screenshot({ path: file });
-  console.log(file);
+  let done = false;
+  for (let attempt = 0; attempt < 4 && !done; attempt++) {
+    try {
+      await ensureInit();
+      await page.evaluate((s) => {
+        const d = window.__isoDebug;
+        d.cam.rotation = s.rot;
+        d.focusTile(s.x, s.y, s.zoom);
+        d.setDayTime(s.day);
+        d.shotMode(true);
+        window.__capShot = s.name;
+      }, s);
+      await page.waitForTimeout(3500); // let time-sliced chunk rebuilds finish
+      const still = await page.evaluate((n) => window.__capInit === true && window.__capShot === n, s.name);
+      if (!still) continue; // page reloaded while settling
+      await page.screenshot({ path: file });
+      const after = await page.evaluate((n) => window.__capInit === true && window.__capShot === n, s.name);
+      if (after) done = true;
+    } catch {
+      await page.waitForTimeout(1500); // navigation in progress
+    }
+  }
+  console.log(done ? file : `FAILED ${file}`);
 }
 const stats = await page.evaluate(() => window.__isoDebug.stats3D());
 console.log('stats3D', JSON.stringify(stats));

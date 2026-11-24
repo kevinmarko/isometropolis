@@ -45,6 +45,30 @@ export function fbm2(x: number, y: number, seed = 0): number {
 // ---------------------------------------------------------------------------
 
 const SDF_R = 7;
+/** Tiles of influence of the shore field (SDF radius + blur): water/land edits this far away change a chunk's look. */
+export const SHORE_HALO = SDF_R + 2;
+
+/** Cheap hash of water/deep-water bits over a tile rectangle [xs,xe)×[ys,ye) (clamped to the map). */
+export function waterBitsHash(tiles: Tile[][], xs: number, xe: number, ys: number, ye: number): number {
+  let h = 0x9e3779b1 | 0;
+  const x0 = Math.max(0, xs), x1 = Math.min(MAP_SIZE, xe);
+  const y0 = Math.max(0, ys), y1 = Math.min(MAP_SIZE, ye);
+  for (let y = y0; y < y1; y++) {
+    const row = tiles[y];
+    for (let x = x0; x < x1; x++) {
+      const t = row?.[x];
+      const v = isWaterTile(t) ? (t!.terrain === 'deep_water' ? 2 : 1) : 0;
+      h = Math.imul(h ^ v, 16777619);
+    }
+  }
+  return h;
+}
+
+/** True when a tile is water or touches water orthogonally (an edit here can move the coastline). */
+export function isCoastalTile(tiles: Tile[][], tx: number, ty: number): boolean {
+  if (isWaterTile(tiles[ty]?.[tx])) return true;
+  return isWaterTile(tiles[ty - 1]?.[tx]) || isWaterTile(tiles[ty + 1]?.[tx]) || isWaterTile(tiles[ty]?.[tx - 1]) || isWaterTile(tiles[ty]?.[tx + 1]);
+}
 
 interface ShoreField {
   sdf: Float32Array;
@@ -182,8 +206,8 @@ export function tileShoreSdf(tiles: Tile[][], mesh: TerrainMeshCache, tx: number
 // Terraced natural surface
 // ---------------------------------------------------------------------------
 
-export const TERRACE_SUB = 4;
-const RISER = 0.22;
+export const TERRACE_SUB = 5;
+const RISER = 0.12;
 
 export function isNaturalTile(mesh: TerrainMeshCache, t: Tile | undefined): boolean {
   if (!t) return false;
@@ -255,8 +279,13 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   // Along a tile edge it depends only on vertices on that grid line, so neighbours agree exactly.
   const N = MAP_SIZE;
   const S = mesh.stride;
-  const V = (vx: number, vy: number): number =>
+  const R = (vx: number, vy: number): number =>
     mesh.vertexH[Math.max(0, Math.min(N, vy)) * S + Math.max(0, Math.min(N, vx))] * ELEV_UNIT;
+  // [1 2 1]^2 blurred vertex heights: removes tile-staircase zigzags from terrace contours
+  const V = (vx: number, vy: number): number =>
+    (R(vx - 1, vy - 1) + 2 * R(vx, vy - 1) + R(vx + 1, vy - 1) +
+      2 * R(vx - 1, vy) + 4 * R(vx, vy) + 2 * R(vx + 1, vy) +
+      R(vx - 1, vy + 1) + 2 * R(vx, vy + 1) + R(vx + 1, vy + 1)) / 16;
   const cr = (p0: number, p1: number, p2: number, p3: number, t: number): number =>
     p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
   const rowsCache: number[][] = [];
@@ -281,6 +310,23 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   const sub = TERRACE_SUB;
   const cache = new Float32Array((sub + 1) * (sub + 1));
   for (let j = 0; j <= sub; j++) for (let i = 0; i <= sub; i++) cache[j * (sub + 1) + i] = blend(i / sub, j / sub);
+  // Collapse to two triangles when the terraced samples are planar (e.g. a whole plateau)
+  const k00 = cache[0], k10 = cache[sub], k01 = cache[sub * (sub + 1)], k11 = cache[(sub + 1) * (sub + 1) - 1];
+  const cDiag = Math.abs(k00 - k11) <= Math.abs(k10 - k01);
+  let planar = true;
+  for (let j = 0; j <= sub && planar; j++) {
+    for (let i = 0; i <= sub; i++) {
+      const fx = i / sub, fz = j / sub;
+      let lin: number;
+      if (cDiag) lin = fx <= fz ? k00 + (k01 - k00) * fz + (k11 - k01) * fx : k00 + (k10 - k00) * fx + (k11 - k10) * fz;
+      else lin = fx + fz <= 1 ? k00 + (k10 - k00) * fx + (k01 - k00) * fz : k11 + (k01 - k11) * (1 - fx) + (k10 - k11) * (1 - fz);
+      if (Math.abs(lin - cache[j * (sub + 1) + i]) > 1e-4) { planar = false; break; }
+    }
+  }
+  if (planar) {
+    const c = [k00, k10, k01, k11];
+    return { sub: 1, diag00_11: cDiag, sample: (i, j) => c[i + j * 2] };
+  }
   return { sub, diag00_11: diag, sample: (i, j) => cache[j * (sub + 1) + i] };
 }
 

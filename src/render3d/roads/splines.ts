@@ -1112,28 +1112,38 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
   const slipConnectors: Vec3[][] = [];
 
   if (w >= 4 && h >= 4) {
-    // 4 wide, open teardrop cloverleaf loop ramps in the 4 quadrants
-    const baseQuadCtrl: Array<[number, number]> = [
-      [0.88, 0.24],
-      [1.42, 0.34],
-      [1.82, 0.82],
-      [1.76, 1.44],
-      [1.24, 1.60],
-      [0.76, 1.38],
-      [0.64, 0.86],
-    ];
+    // 4 classic 270-degree cloverleaf loop ramps, one per quadrant (mirror-symmetric).
+    // Built in quadrant-absolute coords (u = |lateral to flyover|, v = |along flyover|):
+    //   leg A runs beside the flyover deck edge at deck height, a true circular 270-degree
+    //   arc sweeps round the outside of the quadrant, and leg B runs beside the lower cross
+    //   road, landing at grade. The two legs pass over/under each other near the inner corner.
+    const LOOP_R = 0.34;
+    const LANE_U = 1.13; // flyover deck edge (0.94) + half loop width
+    const LANE_V = 0.62; // lower road edge (0.42) + half loop width
+    const ccU = LANE_U + LOOP_R;
+    const ccV = LANE_V + LOOP_R;
+    const quadPath: Array<[number, number]> = [];
+    for (let i = 0; i <= 4; i++) quadPath.push([LANE_U, 0.3 + ((ccV - 0.3) * i) / 4]);
+    const arcSegs = 20;
+    for (let i = 1; i <= arcSegs; i++) {
+      const th = Math.PI - (1.5 * Math.PI * i) / arcSegs;
+      quadPath.push([ccU + Math.cos(th) * LOOP_R, ccV + Math.sin(th) * LOOP_R]);
+    }
+    for (let i = 1; i <= 4; i++) quadPath.push([ccU + ((0.97 - ccU) * i) / 4, LANE_V]);
+    const cum: number[] = [0];
+    for (let i = 1; i < quadPath.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(quadPath[i][0] - quadPath[i - 1][0], quadPath[i][1] - quadPath[i - 1][1]));
+    }
+    const total = cum[cum.length - 1] || 1;
     for (const [sx, szSign] of [
       [-1, -1],
       [1, -1],
       [1, 1],
       [-1, 1],
     ] as const) {
-      const ctrl = baseQuadCtrl.map(([px, pz]): [number, number] => [px * sx, pz * szSign]);
-      const dense = catmullRom2D(ctrl, 4);
-      const pts: Vec3[] = dense.map(([lx, lz], idx) => {
-        const u = idx / Math.max(1, dense.length - 1);
-        const y = lowerY + (upperY - lowerY) * smoothstep01(u);
-        const [wx, wz] = toWorld(lx, lz);
+      const pts: Vec3[] = quadPath.map(([u, v], idx) => {
+        const y = upperY + (lowerY - upperY) * smoothstep01(cum[idx] / total);
+        const [wx, wz] = toWorld(u * sx, v * szSign);
         return [wx, y, wz];
       });
       loops.push(pts);
@@ -1145,6 +1155,8 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
       return Boolean(nt && (nt.structure === 'highway_ramp' || nt.elevatedDeck?.isRamp));
     };
 
+    // Slip connectors stay at deck height and swing round the outside of the loops before
+    // merging tangentially into the flyover edge.
     const slipSpecs: ReadonlyArray<{
       checkLocal: [number, number];
       ctrlLocal: Array<[number, number]>;
@@ -1154,9 +1166,10 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
         checkLocal: [-2.5, 1.5],
         ctrlLocal: [
           [-2.0, 1.5],
-          [-1.45, 1.65],
-          [-0.85, 1.62],
-          [-0.52, 1.12],
+          [-1.72, 1.6],
+          [-1.38, 1.72],
+          [-1.14, 1.84],
+          [-1.02, 1.97],
         ],
       },
       {
@@ -1164,9 +1177,10 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
         checkLocal: [1.5, 2.5],
         ctrlLocal: [
           [1.5, 2.0],
-          [1.45, 1.76],
-          [0.95, 1.76],
-          [0.55, 1.35],
+          [1.46, 1.88],
+          [1.32, 1.77],
+          [1.12, 1.71],
+          [1.0, 1.69],
         ],
       },
       {
@@ -1174,9 +1188,10 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
         checkLocal: [2.5, -1.5],
         ctrlLocal: [
           [2.0, -1.5],
-          [1.45, -1.65],
-          [0.85, -1.62],
-          [0.52, -1.12],
+          [1.72, -1.6],
+          [1.38, -1.72],
+          [1.14, -1.84],
+          [1.02, -1.97],
         ],
       },
       {
@@ -1184,9 +1199,10 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
         checkLocal: [-1.5, -2.5],
         ctrlLocal: [
           [-1.5, -2.0],
-          [-1.45, -1.76],
-          [-0.95, -1.76],
-          [-0.55, -1.35],
+          [-1.46, -1.88],
+          [-1.32, -1.77],
+          [-1.12, -1.71],
+          [-1.0, -1.69],
         ],
       },
     ];

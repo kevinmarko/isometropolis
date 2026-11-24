@@ -6,7 +6,14 @@ import { CardinalDir8, Tile } from '../../types.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { HIGHWAY_DECK_H, ROAD_LIFT, groundHeightAt, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, V3, rgb, shade } from '../geoKit.ts';
-import { emitSlopedBoxSoffit } from './elevated.ts';
+import {
+  buildDeckFrames,
+  emitHighwayDeck,
+  emitProfile,
+  emitSlopedBoxSoffit,
+  orientedQuad,
+  orientedTri,
+} from './elevated.ts';
 import {
   buildRoadSpline,
   surfaceRoadYAt,
@@ -27,6 +34,8 @@ const C = {
   warmLight: rgb('#fbbf24'),
   // Rail
   ballast: rgb('#6b6964'),
+  ballastTop: rgb('#7d7a73'),
+  railTop: rgb('#eef2f6'),
   tieWood: rgb('#5a381e'),
   railSteel: rgb('#dce2ea'),
 };
@@ -78,7 +87,7 @@ function emitSleepersAlong(g: GeoBatch, pts: V3[], spacing = 0.15): void {
       const px = a[0] + dx * u;
       const py = a[1] + dy * u;
       const pz = a[2] + dz * u;
-      g.box(px, py + 0.002, pz, 0.048, 0.018, 0.34, C.tieWood, { rotY });
+      g.box(px, py - 0.004, pz, 0.048, 0.018, 0.34, C.tieWood, { rotY, noBottom: true });
       nextD += spacing;
     }
     acc += len;
@@ -156,20 +165,16 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
   const halfTotalW = isTwin ? 0.98 : 0.49;
   const backFwd = -0.48; // embedded deep into the mountain face
   const headwallBase = Math.min(groundEdgeY, deckY) - 0.35;
-  const maxTerrainBehind = Math.max(
-    groundHeightAt(mesh, tiles, centerX - fx * 0.45, centerZ - fz * 0.45),
-    tileBaseY(t)
-  );
-  const headwallTop = isElevApproach
-    ? Math.max(deckY + 0.52, maxTerrainBehind + 0.04)
-    : deckY + 0.40;
+  const boreR = 0.34;
+  const boreWallH = 0.14;
+  const headwallTop = deckY + boreWallH + boreR + 0.2;
+  const isOutNS = fx === 0;
+  const fwdHint = (s: number): V3 => [fx * s, 0, fz * s];
+  const latHint = (s: number): V3 => [rx * s, 0, rz * s];
 
-  // 1. Concrete Portal Headwall Mass & Coping Cap
+  // 1. Concrete headwall mass, coping and pilasters
   const wallDepth = faceFwd - backFwd;
   const wallMidFwd = (faceFwd + backFwd) * 0.5;
-  const isOutNS = fx === 0;
-  const headCol = isElevApproach ? C.concrete : C.concreteDark;
-  const capCol = isElevApproach ? C.concreteCap : rgb('#78ad44');
   gSolid.box(
     centerX + fx * wallMidFwd,
     headwallBase,
@@ -177,97 +182,126 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
     isOutNS ? halfTotalW * 2 : wallDepth,
     headwallTop - headwallBase,
     isOutNS ? wallDepth : halfTotalW * 2,
-    headCol,
-    { top: capCol }
+    C.concrete,
+    { top: C.concreteCap, noBottom: true }
   );
-  // Stepped architectural coping cornice across top of portal (turf berm on ground-level portals)
+  // Projecting coping cornice
   gSolid.box(
-    centerX + fx * (wallMidFwd + 0.02),
+    centerX + fx * (wallMidFwd + 0.03),
     headwallTop,
-    centerZ + fz * (wallMidFwd + 0.02),
-    isOutNS ? halfTotalW * 2 + 0.05 : wallDepth + 0.05,
-    isElevApproach ? 0.065 : 0.03,
-    isOutNS ? wallDepth + 0.05 : halfTotalW * 2 + 0.05,
-    capCol
+    centerZ + fz * (wallMidFwd + 0.03),
+    isOutNS ? halfTotalW * 2 + 0.06 : wallDepth + 0.06,
+    0.055,
+    isOutNS ? wallDepth + 0.06 : halfTotalW * 2 + 0.06,
+    C.concreteCap,
+    { sides: C.concreteDark, noBottom: true }
   );
-
-  // Flared concrete wingwalls on both outer sides
-  for (const s of [-1, 1]) {
-    const latOut = s * (halfTotalW - 0.05);
-    const wingH = (headwallTop - headwallBase) * 0.62;
-    const p0 = P(latOut, faceFwd, headwallBase);
-    const p1 = P(latOut, 0.46, headwallBase);
-    const p2 = P(latOut, 0.46, deckY + 0.14);
-    const p3 = P(latOut, faceFwd, headwallBase + wingH);
-    if (s > 0) gSolid.quad(p0, p1, p2, p3, C.concreteDark);
-    else gSolid.quad(p1, p0, p3, p2, C.concreteDark);
+  // Pilasters at the outer ends (and between twin bores)
+  const pilasterLats = isTwin ? [-(halfTotalW - 0.05), 0, halfTotalW - 0.05] : [-(halfTotalW - 0.05), halfTotalW - 0.05];
+  for (const pl of pilasterLats) {
+    const pc = P(pl, faceFwd + 0.018, 0);
+    gSolid.box(pc[0], headwallBase, pc[2], isOutNS ? 0.1 : 0.036, headwallTop - headwallBase, isOutNS ? 0.036 : 0.1, C.concreteCap, {
+      sides: C.concrete,
+      noBottom: true,
+    });
   }
 
-  // 2. Arched Bore Openings (2 for twin-bore, 1 for single-bore)
+  // 2. Rock & turf hillside massing wrapped round the headwall so the portal reads as cut
+  //    into the cliff (ref3) instead of a free-standing block.
+  {
+    const yTop = headwallTop - 0.012;
+    const topLat = halfTotalW + 0.02;
+    const footLat = halfTotalW + 0.78;
+    const backTop = -1.35;
+    const backFoot = -2.05;
+    const gAt = (lat: number, fwd: number): number => {
+      const p = P(lat, fwd, 0);
+      return Math.min(groundHeightAt(mesh, tiles, p[0], p[2]), yTop) - 0.06;
+    };
+    const turf = rgb('#6aa63d');
+    const turfDark = rgb('#5a9433');
+    const rockA = rgb('#d6c9ad');
+    const rockB = rgb('#bfae8c');
+    const ledge = rgb('#a8987a');
+    const fFoot = faceFwd + 0.14;
+    // Turf plateau over the bore
+    orientedQuad(gSolid, P(-topLat, backFwd, yTop), P(topLat, backFwd, yTop), P(topLat, backTop, yTop), P(-topLat, backTop, yTop), turf, [0, 1, 0]);
+    for (const s of [-1, 1]) {
+      const tF = P(s * topLat, faceFwd, yTop);
+      const tB = P(s * topLat, backTop, yTop);
+      const fF = P(s * footLat, fFoot, gAt(s * footLat, fFoot));
+      const fB = P(s * footLat * 0.85, backFoot + 0.25, gAt(s * footLat * 0.85, backFoot + 0.25));
+      // Stratified rock flank: upper ledge band + lower talus
+      const mF: V3 = [(tF[0] + fF[0]) * 0.5, (tF[1] + fF[1]) * 0.5, (tF[2] + fF[2]) * 0.5];
+      const mB: V3 = [(tB[0] + fB[0]) * 0.5, (tB[1] + fB[1]) * 0.5, (tB[2] + fB[2]) * 0.5];
+      const up: V3 = [rx * s * 0.6, 0.8, rz * s * 0.6];
+      orientedQuad(gSolid, tF, tB, mB, mF, rockA, up);
+      orientedQuad(gSolid, mF, mB, fB, fF, rockB, up);
+      // Front cheek beside the headwall (faces outward along the approach)
+      const base = P(s * topLat, faceFwd, gAt(s * topLat, faceFwd));
+      orientedTri(gSolid, tF, fF, base, ledge, fwdHint(1));
+      // Back corner wedge down to the hill
+      const bk = P(0, backFoot, gAt(0, backFoot));
+      orientedQuad(gSolid, tB, P(0, backTop, yTop), bk, fB, turfDark, [-fx * 0.7, 0.7, -fz * 0.7]);
+    }
+  }
+
+  // 3. Arched Bore Openings (2 for twin-bore, 1 for single-bore)
   const boreCenters = isTwin ? [-0.48, 0.48] : [0];
-  const boreR = 0.34;
-  const boreWallH = 0.14;
-  const archSegs = 8;
-
+  const archSegs = 10;
   for (const bc of boreCenters) {
-    // Dark recessed tunnel interior box slightly in front of headwall face
-    const darkW = boreR * 1.92;
-    const darkH = boreWallH + boreR * 0.92;
-    gSolid.box(
-      centerX + rx * bc + fx * (faceFwd + 0.015),
-      deckY,
-      centerZ + rz * bc + fz * (faceFwd + 0.015),
-      isOutNS ? darkW : 0.05,
-      darkH,
-      isOutNS ? 0.05 : darkW,
-      C.boreVoid
-    );
-
-    // Raised horseshoe arch ring frame protruding from headwall
+    // Dark horseshoe void flush on the headwall face
+    const vf = faceFwd + 0.004;
+    const springY = deckY + boreWallH;
+    orientedQuad(gSolid, P(bc - boreR, vf, deckY), P(bc + boreR, vf, deckY), P(bc + boreR, vf, springY), P(bc - boreR, vf, springY), C.boreVoid, fwdHint(1));
     for (let i = 0; i < archSegs; i++) {
       const a0 = (i / archSegs) * Math.PI;
       const a1 = ((i + 1) / archSegs) * Math.PI;
-      const rIn = boreR;
-      const rOut = boreR + 0.1;
-      const x0In = bc + Math.cos(a0) * rIn;
-      const y0In = deckY + boreWallH + Math.sin(a0) * rIn;
-      const x1In = bc + Math.cos(a1) * rIn;
-      const y1In = deckY + boreWallH + Math.sin(a1) * rIn;
-      const x0Out = bc + Math.cos(a0) * rOut;
-      const y0Out = deckY + boreWallH + Math.sin(a0) * rOut;
-      const x1Out = bc + Math.cos(a1) * rOut;
-      const y1Out = deckY + boreWallH + Math.sin(a1) * rOut;
+      const c0 = P(bc, vf, springY);
+      const q0 = P(bc + Math.cos(a0) * boreR, vf, springY + Math.sin(a0) * boreR);
+      const q1 = P(bc + Math.cos(a1) * boreR, vf, springY + Math.sin(a1) * boreR);
+      orientedTri(gSolid, c0, q0, q1, C.boreVoid, fwdHint(1));
+    }
 
-      const q0 = P(x0In, faceFwd + 0.06, y0In);
-      const q1 = P(x0Out, faceFwd + 0.06, y0Out);
-      const q2 = P(x1Out, faceFwd + 0.06, y1Out);
-      const q3 = P(x1In, faceFwd + 0.06, y1In);
-      const b0 = P(x0In, faceFwd, y0In);
-      const b1 = P(x0Out, faceFwd, y0Out);
-      const b2 = P(x1Out, faceFwd, y1Out);
-      const b3 = P(x1In, faceFwd, y1In);
-      // Front face (+f outward), outer rim (+radial), inner soffit (-radial)
-      gSolid.quad(q0, q3, q2, q1, C.archRing);
-      gSolid.quad(q1, q2, b2, b1, shade(C.archRing, 0.88));
-      gSolid.quad(b0, b3, q3, q0, shade(C.archRing, 0.72));
+    // Raised stone arch ring frame protruding from headwall (sides down to the road too)
+    const ringIn = boreR;
+    const ringOut = boreR + 0.075;
+    const fr = faceFwd + 0.04;
+    for (let i = 0; i < archSegs; i++) {
+      const a0 = (i / archSegs) * Math.PI;
+      const a1 = ((i + 1) / archSegs) * Math.PI;
+      const pIn0 = P(bc + Math.cos(a0) * ringIn, fr, springY + Math.sin(a0) * ringIn);
+      const pIn1 = P(bc + Math.cos(a1) * ringIn, fr, springY + Math.sin(a1) * ringIn);
+      const pOut0 = P(bc + Math.cos(a0) * ringOut, fr, springY + Math.sin(a0) * ringOut);
+      const pOut1 = P(bc + Math.cos(a1) * ringOut, fr, springY + Math.sin(a1) * ringOut);
+      const bIn0 = P(bc + Math.cos(a0) * ringIn, faceFwd, springY + Math.sin(a0) * ringIn);
+      const bIn1 = P(bc + Math.cos(a1) * ringIn, faceFwd, springY + Math.sin(a1) * ringIn);
+      const bOut0 = P(bc + Math.cos(a0) * ringOut, faceFwd, springY + Math.sin(a0) * ringOut);
+      const bOut1 = P(bc + Math.cos(a1) * ringOut, faceFwd, springY + Math.sin(a1) * ringOut);
+      const am = (a0 + a1) * 0.5;
+      const radial: V3 = [rx * Math.cos(am), Math.sin(am), rz * Math.cos(am)];
+      orientedQuad(gSolid, pIn0, pOut0, pOut1, pIn1, C.archRing, fwdHint(1));
+      orientedQuad(gSolid, pOut0, bOut0, bOut1, pOut1, shade(C.archRing, 0.9), radial);
+      orientedQuad(gSolid, pIn0, pIn1, bIn1, bIn0, shade(C.archRing, 0.7), [-radial[0], -radial[1], -radial[2]]);
+    }
+    for (const s of [-1, 1]) {
+      // Jamb strips from springing down to the carriageway
+      const lIn = bc + s * ringIn;
+      const lOut = bc + s * ringOut;
+      orientedQuad(gSolid, P(lIn, fr, deckY), P(lOut, fr, deckY), P(lOut, fr, springY), P(lIn, fr, springY), C.archRing, fwdHint(1));
+      orientedQuad(gSolid, P(lOut, fr, deckY), P(lOut, faceFwd, deckY), P(lOut, faceFwd, springY), P(lOut, fr, springY), shade(C.archRing, 0.9), latHint(s));
     }
 
     // Keystone at the crown of the arch ring
     {
-      const kc = P(bc, faceFwd + 0.04, deckY + boreWallH + boreR + 0.05);
-      gSolid.box(kc[0], kc[1] - 0.05, kc[2], isOutNS ? 0.075 : 0.05, 0.13, isOutNS ? 0.05 : 0.075, rgb('#d8d1bf'));
+      const kc = P(bc, faceFwd + 0.035, springY + boreR - 0.01);
+      gSolid.box(kc[0], kc[1], kc[2], isOutNS ? 0.085 : 0.07, 0.1, isOutNS ? 0.07 : 0.085, rgb('#ddd6c4'));
     }
-    // Warm glowing interior tunnel ceiling strip
-    gEmis.box(
-      centerX + rx * bc + fx * (faceFwd + 0.045),
-      deckY + boreWallH + boreR * 0.78,
-      centerZ + rz * bc + fz * (faceFwd + 0.045),
-      isOutNS ? 0.24 : 0.04,
-      0.035,
-      isOutNS ? 0.04 : 0.24,
-      C.warmLight,
-      { e: 0.85 }
-    );
+    // Warm lamp row inside the bore (glows at night)
+    for (const lo of [-0.17, 0, 0.17]) {
+      const lc = P(bc + lo, vf + 0.004, springY + Math.sqrt(Math.max(0, boreR * boreR - lo * lo)) * 0.8);
+      gEmis.box(lc[0], lc[1], lc[2], isOutNS ? 0.05 : 0.012, 0.022, isOutNS ? 0.012 : 0.05, C.warmLight, { e: 0.8 });
+    }
   }
 
   // 3. Approach Deck from inside bore out to tile edge (z = 47.0 in showcase)
@@ -289,14 +323,28 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
     }
   }
   const deckW = isTwin ? 1.88 : 0.88;
-  emitSlopedBoxSoffit(gSolid, approachPts, deckW, 0.10, C.concreteDark, -0.002);
+  if (tube.kind !== 'rail' && isElevApproach) {
+    const F = buildDeckFrames(approachPts);
+    emitHighwayDeck(gSolid, gGround, F, {
+      width: deckW,
+      depth: 0.1,
+      barrierH: 0.075,
+      asphalt: rgb('#3a3d42'),
+      median: isTwin,
+      paint: isTwin ? 'hwy2' : 'single',
+      capStart: false,
+      capEnd: false,
+    });
+  } else {
+    emitSlopedBoxSoffit(gSolid, approachPts, deckW, 0.10, C.concreteDark, -0.002);
+  }
   if (tube.kind === 'rail') {
     gGround.ribbon(approachPts, isTwin ? 1.48 : 0.64, C.ballast, 0);
     for (const bc of boreCenters) {
       gMetal.ribbon(approachPts, 0.024, C.railSteel, 0.02, bc - 0.09);
       gMetal.ribbon(approachPts, 0.024, C.railSteel, 0.02, bc + 0.09);
     }
-  } else {
+  } else if (!isElevApproach) {
     gGround.ribbon(approachPts, deckW, C.asphalt, 0);
     emitSlopedCurb(gSolid, approachPts, deckW * 0.5 - 0.03, 0.065, -0.005, 0.07, C.barrier, C.barrierCap);
     emitSlopedCurb(gSolid, approachPts, -(deckW * 0.5 - 0.03), 0.065, -0.005, 0.07, C.barrier, C.barrierCap);
@@ -325,13 +373,46 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
   }
 }
 
+/** Ballast bed with sloped shoulders, timber sleepers and two raised steel rails. */
+function emitTrackAlong(ctx: ChunkBuildContext, pts: V3[]): void {
+  if (pts.length < 2) return;
+  const F = buildDeckFrames(pts);
+  if (F.length < 2) return;
+  emitProfile(
+    ctx.batches.ground,
+    F,
+    [
+      [0.25, -0.004],
+      [0.19, 0.026],
+      [-0.19, 0.026],
+      [-0.25, -0.004],
+    ],
+    [C.ballast, C.ballastTop, C.ballast],
+    false
+  );
+  const lifted = pts.map((p): V3 => [p[0], p[1] + 0.024, p[2]]);
+  emitSleepersAlong(ctx.batches.solid, lifted, 0.125);
+  for (const ro of [-0.09, 0.09]) {
+    emitProfile(
+      ctx.batches.metal,
+      F,
+      [
+        [ro + 0.011, 0.04],
+        [ro + 0.011, 0.062],
+        [ro - 0.011, 0.062],
+        [ro - 0.011, 0.04],
+      ],
+      [C.railSteel, C.railTop, C.railSteel],
+      false
+    );
+  }
+}
+
 export function emitRailTrackTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
   if (t.isTunnel && !t.tunnelTube?.isPortal) return;
 
   const { tiles, mesh } = ctx;
   const gGround = ctx.batches.ground;
-  const gSolid = ctx.batches.solid;
-  const gMetal = ctx.batches.metal;
 
   const spline = buildRoadSpline(tiles, mesh, tx, ty, { samplesPerTile: 5, layer: 'surface' });
   const topo = spline.topology;
@@ -344,30 +425,19 @@ export function emitRailTrackTile(ctx: ChunkBuildContext, tx: number, ty: number
   const isRailBend = railCount === 2 && topo.diagMask === 0 && topo.railMask !== 5 && topo.railMask !== 10;
 
   if (isRailBend) {
-    gGround.ribbon(spline.centerline, 0.46, C.ballast, 0);
-    emitSleepersAlong(gSolid, spline.centerline, 0.15);
-    gMetal.ribbon(spline.centerline, 0.026, C.railSteel, 0.022, 0.09);
-    gMetal.ribbon(spline.centerline, 0.026, C.railSteel, 0.022, -0.09);
+    emitTrackAlong(ctx, spline.centerline);
     return;
   }
 
   if (spline.arms.length > 0) {
-    // Center ballast pad
+    // Centre ballast pad under the junction
     const yMid = surfaceRoadYAt(mesh, tiles, tx + 0.5, ty + 0.5);
-    gGround.box(tx + 0.5, yMid, ty + 0.5, 0.44, 0.002, 0.44, C.ballast, { noBottom: true });
-    for (const arm of spline.arms) {
-      gGround.ribbon(arm.pts, 0.46, C.ballast, 0);
-      emitSleepersAlong(gSolid, arm.pts, 0.15);
-      gMetal.ribbon(arm.pts, 0.026, C.railSteel, 0.022, 0.09);
-      gMetal.ribbon(arm.pts, 0.026, C.railSteel, 0.022, -0.09);
-    }
+    gGround.box(tx + 0.5, yMid, ty + 0.5, 0.44, 0.022, 0.44, C.ballastTop, { noBottom: true, sides: C.ballast });
+    for (const arm of spline.arms) emitTrackAlong(ctx, arm.pts);
     return;
   }
 
   // Isolated rail tile fallback
-  gGround.ribbon(spline.centerline, 0.46, C.ballast, 0);
-  emitSleepersAlong(gSolid, spline.centerline, 0.15);
-  gMetal.ribbon(spline.centerline, 0.026, C.railSteel, 0.022, 0.09);
-  gMetal.ribbon(spline.centerline, 0.026, C.railSteel, 0.022, -0.09);
+  emitTrackAlong(ctx, spline.centerline);
   void ROAD_LIFT;
 }

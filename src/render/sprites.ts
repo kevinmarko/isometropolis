@@ -8351,12 +8351,15 @@ function drawZonePad(
   h: number,
   z: number,
   overlay: OverlayMode,
-  activeTool: ToolId
+  activeTool: ToolId,
+  overlayOnly = false
 ): void {
   if (t.zone === 'none') return;
   const meta = ZONE_META[t.zone];
   const emptyLot = t.structure === 'none' || t.structure === 'ruins';
   const showFull = emptyLot || overlay === 'zoning' || activeTool.startsWith('zone_');
+  // In 3D the 2D overlay sits on top of the buildings, so the faint built-lot outline would show through facades.
+  if (!showFull && overlayOnly) return;
   const hw = w * 0.44;
   const hh = h * 0.44;
 
@@ -10111,7 +10114,7 @@ export function renderWorld(
       // Data Overlays & RCI Zone Pads
       if (!pmClean) {
         drawOverlayTint(ctx, state, t, sx, sy, tileW, tileH, interaction.overlay);
-        drawZonePad(ctx, state, t, sx, sy, tileW, tileH, z, interaction.overlay, interaction.activeTool);
+        drawZonePad(ctx, state, t, sx, sy, tileW, tileH, z, interaction.overlay, interaction.activeTool, oo);
       }
 
       // Interactive Brush / Blueprint Preview Highlight + Service Coverage Highlights
@@ -10544,7 +10547,8 @@ export function renderWorld(
   );
 
   // Animated Trade Routes (land / sea / air)
-  if (!pmClean && state.tradeRoutes.length > 0) {
+  // In 3D mode the dashed trade arcs float over the buildings, so only show them in the Trade overlay there.
+  if (!pmClean && state.tradeRoutes.length > 0 && (!oo || interaction.overlay === 'trade')) {
     const showAllRoutes = interaction.overlay === 'trade';
     ctx.save();
     ctx.setLineDash([8 * z, 6 * z]);

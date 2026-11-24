@@ -700,6 +700,32 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       const ly = yAt(lx, lz) + spec.sidewalkH;
       emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', 1, 1, ly + 0.002);
     }
+    // Sidewalk street tree (in a tree pit) or bench on straight blocks; deterministic and sparse
+    if (topo.armCount === 2 && !topo.isBend && (topo.orthoMask === 5 || topo.orthoMask === 10)) {
+      const hv = hash01(tx, ty, 91);
+      if (hv < 0.2) {
+        const ns = topo.orthoMask === 5;
+        const sgn = hash01(tx, ty, 92) < 0.5 ? -1 : 1;
+        const off = sgn * (spec.kRoad + (0.5 - spec.kRoad) * 0.5);
+        const along = 0.3 + hash01(tx, ty, 93) * 0.4;
+        const px = ns ? tx + 0.5 + off : tx + along;
+        const pz = ns ? ty + along : ty + 0.5 + off;
+        const py = yAt(px, pz) + spec.sidewalkH;
+        if (hv < 0.12) {
+          gSolid.box(px, py, pz, 0.075, 0.006, 0.075, C.curbDark);
+          gSolid.box(px, py + 0.006, pz, 0.05, 0.004, 0.05, C.dirtRut);
+          gSolid.cylinder(px, py + 0.006, pz, 0.008, 0.06, C.woodFence, 5);
+          gSolid.cylinder(px, py + 0.05, pz, 0.052, 0.08, C.shrub, 7, 0.012, C.medianGrass);
+        } else {
+          const lx = ns ? 0.03 : 0.11;
+          const lz = ns ? 0.11 : 0.03;
+          gSolid.box(px, py + 0.016, pz, lx, 0.008, lz, C.benchWood);
+          gSolid.box(px + (ns ? -sgn * 0.012 : 0), py + 0.024, pz + (ns ? 0 : -sgn * 0.012), ns ? 0.008 : lx, 0.014, ns ? lz : 0.008, C.benchWood);
+          gSolid.box(px - (ns ? 0 : 0.04), py, pz - (ns ? 0.04 : 0), 0.008, 0.016, 0.008, C.iron);
+          gSolid.box(px + (ns ? 0 : 0.04), py, pz + (ns ? 0.04 : 0), 0.008, 0.016, 0.008, C.iron);
+        }
+      }
+    }
     // Sparse parked car at the kerb on straight blocks
     if (topo.armCount === 2 && !topo.isBend && (topo.orthoMask === 5 || topo.orthoMask === 10) && hash01(tx, ty, 77) < 0.22) {
       const ns = topo.orthoMask === 5;

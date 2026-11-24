@@ -137,19 +137,19 @@ void main() {
   // Diverging Kelvin V-wake arms starting from bow collar
   float armCenter = 0.08 + v * 0.80;
   float armDist = abs(ax - armCenter);
-  float armWidth = 0.055 + v * 0.075;
-  float vArm = smoothstep(armWidth, 0.0, armDist);
+  float armWidth = 0.04 + v * 0.05;
+  float vArm = smoothstep(armWidth, armWidth * 0.45, armDist);
 
   // Secondary inner wake ripple chevrons behind stern
   float insideV = step(ax, armCenter + 0.03) * smoothstep(0.18, 0.35, v);
-  float chevron = 0.5 + 0.5 * sin(v * 30.0 - uTime * 7.0 - ax * 9.0);
+  float chevron = smoothstep(0.55, 0.8, 0.5 + 0.5 * sin(v * 30.0 - uTime * 7.0 - ax * 9.0));
   float innerFoam = insideV * chevron * 0.38 * (1.0 - v * 0.45);
 
   // Crisp bow collar foam near v = 0..0.14
   float bowFoam = smoothstep(0.16, 0.0, v) * smoothstep(0.24, 0.02, ax);
 
   float fade = pow(max(0.0, 1.0 - v), 1.35) * smoothstep(0.0, 0.04, v + 0.03);
-  float alpha = clamp((vArm * 0.85 + innerFoam + bowFoam * 0.9) * fade * vIntensity, 0.0, 0.88);
+  float alpha = clamp((vArm * 0.85 + innerFoam + bowFoam * 0.9) * fade * vIntensity, 0.0, 0.95);
   if (alpha < 0.02) discard;
 
   vec3 dayCol = vec3(0.95, 0.98, 1.0);

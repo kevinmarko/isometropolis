@@ -26,7 +26,7 @@ import {
   weatherCol,
   windowedBlock,
 } from './kit.ts';
-import { LIME_HI, LIME_LO, TEAL, TEAL_DARK } from './heroKit.ts';
+import { BRICK, LIME_HI, LIME_LO, TEAL, TEAL_DARK, archFace } from './heroKit.ts';
 
 export type CivicStructureType =
   | 'town_hall'
@@ -204,8 +204,8 @@ function buildSchool(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
 
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.06;
-  const brick = wc(P.bricks[1]);
-  const trim = wc(P.limestone[2]);
+  const brick = wc(BRICK);
+  const trim = wc(LIME_HI);
   const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, {
     wall: brick,
     trim,
@@ -218,7 +218,9 @@ function buildSchool(lot: Lot): void {
   f.gable(s, 0, topY, (v0 + v1) / 2, u1 - u0, v1 - v0, 0.11, wc(P.slateDark), true, 0.02);
   // Central clock / bell tower
   f.box(s, 0, topY + 0.05, 0, 0.14, 0.16, 0.14, trim);
-  f.hip(s, 0, topY + 0.21, 0, 0.16, 0.16, 0.12, wc(P.copper));
+  f.hip(s, 0, topY + 0.21, 0, 0.16, 0.16, 0.12, wc(TEAL));
+  archFace(f, s, 0, v1, 0, 1, 0, 0.05, 0.012, 0.1, trim, 0, 0.0065);
+  archFace(f, s, 0, v1, 0, 1, 0, 0.038, 0.012, 0.092, wc(P.door), 0, 0.0085);
   clockFace(f, 0, 0.072, 0, 1, topY + 0.14, 0.032, lit > 0 && !boarded);
   if (!boarded) {
     f.tree(-hu + 0.09, hv - 0.08, 0.5, r(1));
@@ -302,7 +304,7 @@ function buildFireStation(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt));
 
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.08;
-  const brick = wc(P.bricks[0]);
+  const brick = wc(BRICK);
   const white = wc(P.white);
   const topY = windowedBlock(f, u0, v0, u1 - 0.18, v1, 0.008, 2, {
     wall: brick,
@@ -314,8 +316,12 @@ function buildFireStation(lot: Lot): void {
   }, lot.tx * 103 + lot.ty);
   // Twin red garage bays
   const midU = (u0 + u1 - 0.18) / 2;
-  f.face(s, midU - 0.13, v1, 0, 1, -0.09, 0.09, 0.012, 0.12, P.red, 0, 0.008);
-  f.face(s, midU + 0.13, v1, 0, 1, -0.09, 0.09, 0.012, 0.12, P.red, 0, 0.008);
+  for (const gu of [midU - 0.13, midU + 0.13]) {
+    archFace(f, s, gu, v1, 0, 1, 0, 0.1, 0.0095, 0.15, white, 0, 0.0065);
+    archFace(f, s, gu, v1, 0, 1, 0, 0.085, 0.0095, 0.14, P.red, 0, 0.0085);
+    f.face(s, gu, v1, 0, 1, -0.08, 0.08, 0.04, 0.045, shade(P.red, 0.7), 0, 0.0095);
+    f.face(s, gu, v1, 0, 1, -0.08, 0.08, 0.07, 0.075, shade(P.red, 0.7), 0, 0.0095);
+  }
   // Tall hose-drying tower
   const tTop = windowedBlock(f, u1 - 0.18, v0, u1, v0 + 0.22, 0.008, 4, {
     wall: brick,
@@ -340,11 +346,12 @@ function buildPoliceStation(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
 
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.06;
-  const stone = wc(P.limestone[1]);
+  const stone = wc(LIME_LO);
   const navy = wc(rgb('#1e3a8a'));
+  const ltrim = wc(LIME_HI);
   const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, {
     wall: stone,
-    trim: navy,
+    trim: ltrim,
     roof: wc(P.flatRoof[0]),
     bayW: 0.16,
     lit,
@@ -352,7 +359,7 @@ function buildPoliceStation(lot: Lot): void {
   }, lot.tx * 109 + lot.ty);
   const top2 = windowedBlock(f, u0 + 0.1, v0 + 0.08, u1 - 0.1, v1 - 0.08, topY, 1, {
     wall: shade(stone, 0.96),
-    trim: navy,
+    trim: ltrim,
     roof: wc(P.flatRoof[1]),
     lit,
     boarded,
