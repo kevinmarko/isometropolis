@@ -34,12 +34,12 @@ export const P = {
   brownstone: ['#7b4a36', '#6e4233', '#865440', '#5f3c30'].map(rgb),
   limestone: ['#d9cdb2', '#cfc1a2', '#e3d9c5', '#c6b694', '#d6c7a8'].map(rgb),
   stucco: ['#efe3c9', '#f1d9bb', '#e9d2ad', '#f4ebdc', '#e8c9a0', '#efe0d0'].map(rgb),
-  concrete: ['#bdbcb6', '#aeb0ad', '#c8c6bf', '#a7a49c'].map(rgb),
+  concrete: ['#cbbfa8', '#bfb39d', '#d4c8b2', '#b4a790'].map(rgb),
   modern: ['#e9e8e4', '#d7d9db', '#c9ccd0', '#efece6'].map(rgb),
   marble: ['#f2efe7', '#ebe6da', '#f6f3ec'].map(rgb),
   paint: ['#c9b48a', '#9fb3a0', '#c08f6a', '#8fa6b8', '#d6c08f', '#b98b7a'].map(rgb),
   curtain: ['#6c8fb0', '#5a7fa3', '#7c9fbd', '#4d7096', '#6a8aa6', '#7fa3b6'].map(rgb),
-  flatRoof: ['#5d6166', '#686b6e', '#55595e', '#707170'].map(rgb),
+  flatRoof: ['#8a847a', '#958f84', '#807b73', '#9e978b'].map(rgb),
   greenRoof: ['#6b9b47', '#5f9042', '#79a853', '#6a9450'].map(rgb),
   terracotta: rgb('#b9603f'),
   terracottaDark: rgb('#9e4f35'),
@@ -1145,7 +1145,7 @@ export function glassAllowed(lot: Lot, salt = 61): boolean {
 export function lotMaterialKind(lot: Lot, salt = 61): MatKind {
   const h = lot.r(salt);
   const k = rawMatKind(lot.style, h);
-  return k === 'glass' && !glassAllowed(lot, salt) ? 'concrete' : k;
+  return k === 'glass' && !glassAllowed(lot, salt) ? 'limestone' : k;
 }
 
 function rawMatKind(style: Style, h: number): MatKind {
@@ -1153,9 +1153,9 @@ function rawMatKind(style: Style, h: number): MatKind {
     return h < 0.3 ? 'glass' : h < 0.55 ? 'concrete' : h < 0.72 ? 'limestone' : h < 0.88 ? 'brick' : 'painted';
   }
   if (style === 'classical') {
-    return h < 0.34 ? 'limestone' : h < 0.54 ? 'painted' : h < 0.7 ? 'brick' : h < 0.82 ? 'brownstone' : h < 0.9 ? 'concrete' : h < 0.96 ? 'glass' : 'painted';
+    return h < 0.34 ? 'limestone' : h < 0.54 ? 'painted' : h < 0.7 ? 'brick' : h < 0.82 ? 'brownstone' : h < 0.9 ? 'limestone' : h < 0.96 ? 'glass' : 'painted';
   }
-  return h < 0.33 ? 'brick' : h < 0.52 ? 'limestone' : h < 0.66 ? 'brownstone' : h < 0.78 ? 'painted' : h < 0.85 ? 'concrete' : h < 0.93 ? 'glass' : h < 0.97 ? 'painted' : 'concrete';
+  return h < 0.38 ? 'brick' : h < 0.6 ? 'limestone' : h < 0.72 ? 'brownstone' : h < 0.82 ? 'painted' : h < 0.86 ? 'concrete' : h < 0.93 ? 'glass' : 'brick';
 }
 
 export function lotWalls(lot: Lot, kind: MatKind, salt = 62): { wall: RGB; trim: RGB } {

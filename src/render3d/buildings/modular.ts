@@ -531,7 +531,7 @@ function buildOfficeTower(lot: Lot): void {
   const gr = r(61);
   let mk: MatKind =
     style === 'glass'
-      ? gr < 0.4 && glassAllowed(lot) ? 'glass' : gr < 0.7 ? 'concrete' : gr < 0.85 ? 'limestone' : 'brick'
+      ? gr < 0.4 && glassAllowed(lot) ? 'glass' : gr < 0.62 ? 'limestone' : gr < 0.86 ? 'brick' : 'concrete'
       : style === 'pantheon' ? 'limestone' : lotMaterialKind(lot);
   if (mk === 'painted') mk = 'limestone';
   if (mk === 'brownstone') mk = 'brick';
