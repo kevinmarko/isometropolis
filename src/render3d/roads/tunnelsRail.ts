@@ -17,7 +17,7 @@ const C = {
   concrete: rgb('#b6bcc4'),
   concreteDark: rgb('#8f96a0'),
   concreteCap: rgb('#dbe1e8'),
-  archRing: rgb('#d2d8e0'),
+  archRing: rgb('#bfb8a8'),
   boreVoid: rgb('#080c15'),
   asphalt: rgb('#3d434b'),
   white: rgb('#f1f5f9'),
@@ -228,7 +228,7 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
       const a0 = (i / archSegs) * Math.PI;
       const a1 = ((i + 1) / archSegs) * Math.PI;
       const rIn = boreR;
-      const rOut = boreR + 0.08;
+      const rOut = boreR + 0.1;
       const x0In = bc + Math.cos(a0) * rIn;
       const y0In = deckY + boreWallH + Math.sin(a0) * rIn;
       const x1In = bc + Math.cos(a1) * rIn;
@@ -252,6 +252,11 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
       gSolid.quad(b0, b3, q3, q0, shade(C.archRing, 0.72));
     }
 
+    // Keystone at the crown of the arch ring
+    {
+      const kc = P(bc, faceFwd + 0.04, deckY + boreWallH + boreR + 0.05);
+      gSolid.box(kc[0], kc[1] - 0.05, kc[2], isOutNS ? 0.075 : 0.05, 0.13, isOutNS ? 0.05 : 0.075, rgb('#d8d1bf'));
+    }
     // Warm glowing interior tunnel ceiling strip
     gEmis.box(
       centerX + rx * bc + fx * (faceFwd + 0.045),

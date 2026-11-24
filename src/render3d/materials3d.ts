@@ -9,6 +9,13 @@ import * as THREE from 'three';
 
 const nightUniform = { value: 0 };
 const timeUniform = { value: 0 };
+/** Sky colour reflected by glass/metal (linear), updated by the renderer with the day cycle. */
+const skyReflectUniform = { value: new THREE.Color('#8fc3ea') };
+
+/** Additive: lets the renderer feed the current sky colour into glass/metal reflections. */
+export function setMaterialsSkyColor(c: THREE.Color): void {
+  skyReflectUniform.value.copy(c);
+}
 
 export function setMaterialsNightFactor(nf: number): void {
   nightUniform.value = nf;
@@ -23,25 +30,71 @@ export function getTimeUniform(): { value: number } {
   return timeUniform;
 }
 
-function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, strength: number): void {
+/**
+ * Night glow for geometry tagged with `aEmis`. The glow colour is driven mostly by the vertex
+ * colour (so warm/cool window palettes chosen by the building kit survive), normalised so dark
+ * window tints still read as light, then lifted towards the warm incandescent base `uGlow`.
+ * `reflect` adds a cheap view-dependent sky reflection (glass/metal) that fades out at night.
+ */
+function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, strength: number, reflect = 0): void {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = nightUniform;
     shader.uniforms.uGlow = { value: glow };
     shader.uniforms.uGlowStrength = { value: strength };
+    shader.uniforms.uSkyReflect = skyReflectUniform;
+    shader.uniforms.uReflect = { value: reflect };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aEmis;\nvarying float vEmis;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nvarying float vEmis;'
+        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nvarying float vEmis;'
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
-        'vec3 totalEmissiveRadiance = emissive + uGlow * (vEmis * uNight * uGlowStrength) * mix(vec3(1.0), vColor.rgb * 1.35 + 0.15, 0.45);'
+        [
+          'vec3 totalEmissiveRadiance = emissive;',
+          '{',
+          '  float vmax = max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));',
+          '  vec3 hue = vColor.rgb / vmax;',
+          '  vec3 glowCol = mix(uGlow, hue * mix(vec3(1.0), uGlow, 0.25) * 1.1, 0.62);',
+          '  float e = vEmis * uNight * uGlowStrength;',
+          '  totalEmissiveRadiance += glowCol * e;',
+          '  diffuseColor.rgb *= 1.0 - clamp(vEmis * uNight, 0.0, 1.0) * 0.55;',
+          '  if (uReflect > 0.0) {',
+          '    vec3 vN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));',
+          '    float fres = pow(1.0 - clamp(abs(dot(vN, normalize(vViewPosition))), 0.0, 1.0), 2.0);',
+          '    float skyAmt = uReflect * (0.35 + 0.65 * fres) * (1.0 - clamp(vEmis * uNight * 1.5, 0.0, 1.0));',
+          '    totalEmissiveRadiance += uSkyReflect * skyAmt;',
+          '  }',
+          '}',
+        ].join('\n')
       );
   };
-  mat.customProgramCacheKey = () => `emis-${strength.toFixed(2)}-${glow.getHexString()}`;
+  mat.customProgramCacheKey = () => `emis2-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
+}
+
+/** Sky-reflection only (no aEmis attribute required), for painted metal. */
+function patchReflect(mat: THREE.MeshStandardMaterial, reflect: number): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSkyReflect = skyReflectUniform;
+    shader.uniforms.uReflect = { value: reflect };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSkyReflect;\nuniform float uReflect;')
+      .replace(
+        'vec3 totalEmissiveRadiance = emissive;',
+        [
+          'vec3 totalEmissiveRadiance = emissive;',
+          '{',
+          '  vec3 vN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));',
+          '  float fres = pow(1.0 - clamp(abs(dot(vN, normalize(vViewPosition))), 0.0, 1.0), 3.0);',
+          '  totalEmissiveRadiance += uSkyReflect * (uReflect * (0.25 + 0.75 * fres));',
+          '}',
+        ].join('\n')
+      );
+  };
+  mat.customProgramCacheKey = () => `refl-${reflect.toFixed(2)}`;
 }
 
 let stdMat: THREE.MeshStandardMaterial | null = null;
@@ -63,7 +116,7 @@ export function getStdMaterial(): THREE.MeshStandardMaterial {
 export function getEmissiveMaterial(): THREE.MeshStandardMaterial {
   if (!stdEmisMat) {
     stdEmisMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05, flatShading: true });
-    patchEmissive(stdEmisMat, new THREE.Color('#ffaa46'), 1.45);
+    patchEmissive(stdEmisMat, new THREE.Color('#ffb35c'), 1.7);
   }
   return stdEmisMat;
 }
@@ -71,8 +124,8 @@ export function getEmissiveMaterial(): THREE.MeshStandardMaterial {
 /** Glossy slate-blue glass for curtain walls and station vaults; glows warmly at night via `aEmis`. */
 export function getGlassMaterial(): THREE.MeshStandardMaterial {
   if (!glassMat) {
-    glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 0.55, flatShading: true });
-    patchEmissive(glassMat, new THREE.Color('#ffaf52'), 1.15);
+    glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.14, metalness: 0.45, flatShading: true });
+    patchEmissive(glassMat, new THREE.Color('#ffc98a'), 1.25, 0.12);
   }
   return glassMat;
 }
@@ -80,7 +133,8 @@ export function getGlassMaterial(): THREE.MeshStandardMaterial {
 /** Painted steel (bridges, cranes, rails, catenary). */
 export function getMetalMaterial(): THREE.MeshStandardMaterial {
   if (!metalMat) {
-    metalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6, flatShading: true });
+    metalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.6, flatShading: true });
+    patchReflect(metalMat, 0.05);
   }
   return metalMat;
 }

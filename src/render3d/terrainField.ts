@@ -1,0 +1,305 @@
+/**
+ * Terrain/water helper fields shared by terrain3d, water3d and vegetation3d (render-only, no sim data).
+ *
+ * - Signed shore distance field (SDF) on tile centres: + inside water (tiles to nearest land),
+ *   − on land (tiles to nearest water), blurred so coastlines read as smooth rounded contours.
+ * - Low-frequency value noise / fbm for large-scale grass and grove variation.
+ * - Terraced natural surface: untouched "natural" tiles (no structure / zone / deck / tunnel, not a pad)
+ *   have their slopes quantised into grass plateaus with steep limestone risers. The terracing weight is
+ *   per mesh vertex (0 where any adjacent tile is not natural), so edges shared with roads, pads, walls,
+ *   water and map skirts stay exactly linear — no cracks against other builders' geometry.
+ */
+import { MAP_SIZE, Tile } from '../types.ts';
+import type { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { ELEV_UNIT, groundHeightAt, isWaterTile, tileCornerHeights } from './coords3d.ts';
+
+// ---------------------------------------------------------------------------
+// Noise
+// ---------------------------------------------------------------------------
+
+function lattice(ix: number, iy: number, seed: number): number {
+  let h = (ix * 374761393 + iy * 668265263 + seed * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+/** Smooth value noise in [0,1). */
+export function valueNoise2(x: number, y: number, seed = 0): number {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  let fx = x - ix, fy = y - iy;
+  fx = fx * fx * (3 - 2 * fx);
+  fy = fy * fy * (3 - 2 * fy);
+  const a = lattice(ix, iy, seed), b = lattice(ix + 1, iy, seed);
+  const c = lattice(ix, iy + 1, seed), d = lattice(ix + 1, iy + 1, seed);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+
+/** Two-octave fbm in [0,1). */
+export function fbm2(x: number, y: number, seed = 0): number {
+  return valueNoise2(x, y, seed) * 0.65 + valueNoise2(x * 2.03 + 17.1, y * 2.03 - 9.4, seed + 1) * 0.35;
+}
+
+// ---------------------------------------------------------------------------
+// Signed shore distance field
+// ---------------------------------------------------------------------------
+
+const SDF_R = 7;
+
+interface ShoreField {
+  sdf: Float32Array;
+  deep: Float32Array;
+}
+
+let cacheTiles: Tile[][] | null = null;
+let cacheMesh: TerrainMeshCache | null = null;
+let cacheVersion = Number.NaN;
+let cacheSig = 0;
+let cacheField: ShoreField | null = null;
+
+function waterSignature(tiles: Tile[][]): number {
+  let h = 0x811c9dc5 | 0;
+  const N = MAP_SIZE;
+  for (let y = 0; y < N; y++) {
+    const row = tiles[y];
+    for (let x = 0; x < N; x++) {
+      const t = row?.[x];
+      const v = isWaterTile(t) ? (t!.terrain === 'deep_water' ? 2 : 1) : 0;
+      h = Math.imul(h ^ v, 16777619);
+    }
+  }
+  return h;
+}
+
+function blur3(src: Float32Array, N: number, passes: number): Float32Array {
+  let a = src;
+  const b = new Float32Array(N * N);
+  for (let p = 0; p < passes; p++) {
+    // horizontal
+    for (let y = 0; y < N; y++) {
+      const r = y * N;
+      for (let x = 0; x < N; x++) {
+        const l = a[r + (x > 0 ? x - 1 : x)];
+        const c = a[r + x];
+        const rr = a[r + (x < N - 1 ? x + 1 : x)];
+        b[r + x] = (l + 2 * c + rr) * 0.25;
+      }
+    }
+    // vertical
+    for (let y = 0; y < N; y++) {
+      const up = (y > 0 ? y - 1 : y) * N;
+      const dn = (y < N - 1 ? y + 1 : y) * N;
+      const r = y * N;
+      for (let x = 0; x < N; x++) a[r + x] = (b[up + x] + 2 * b[r + x] + b[dn + x]) * 0.25;
+    }
+  }
+  return a;
+}
+
+function computeField(tiles: Tile[][]): ShoreField {
+  const N = MAP_SIZE;
+  const wet = new Uint8Array(N * N);
+  const deep = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const t = tiles[y]?.[x];
+      const w = isWaterTile(t);
+      wet[y * N + x] = w ? 1 : 0;
+      deep[y * N + x] = w && t!.terrain === 'deep_water' ? 1 : 0;
+    }
+  }
+  const sdf = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const me = wet[y * N + x];
+      let best = SDF_R;
+      for (let r = 1; r <= SDF_R; r++) {
+        if (r - 0.5 > best) break;
+        for (let dy = -r; dy <= r; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= N) continue;
+          const ady = Math.abs(dy);
+          const step = ady === r ? 1 : 2 * r;
+          for (let dx = -r; dx <= r; dx += step) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= N) continue;
+            if (wet[ny * N + nx] === me) continue;
+            // distance from our tile centre to the neighbour's square
+            const ex = Math.max(Math.abs(dx) - 0.5, 0);
+            const ez = Math.max(ady - 0.5, 0);
+            const d = Math.sqrt(ex * ex + ez * ez);
+            if (d < best) best = d;
+          }
+        }
+      }
+      sdf[y * N + x] = me ? best : -best;
+    }
+  }
+  return { sdf: blur3(sdf, N, 2), deep: blur3(deep, N, 3) };
+}
+
+function getField(tiles: Tile[][], mesh: TerrainMeshCache): ShoreField {
+  if (cacheField && cacheTiles === tiles && cacheMesh === mesh && cacheVersion === mesh.builtVersion) return cacheField;
+  const sig = waterSignature(tiles);
+  if (!cacheField || cacheTiles !== tiles || sig !== cacheSig) {
+    cacheField = computeField(tiles);
+    cacheSig = sig;
+  }
+  cacheTiles = tiles;
+  cacheMesh = mesh;
+  cacheVersion = mesh.builtVersion;
+  return cacheField;
+}
+
+function sampleCentres(arr: Float32Array, x: number, z: number): number {
+  const N = MAP_SIZE;
+  const u = Math.max(0, Math.min(N - 1, x - 0.5));
+  const v = Math.max(0, Math.min(N - 1, z - 0.5));
+  const ix = Math.min(N - 2, Math.floor(u)), iy = Math.min(N - 2, Math.floor(v));
+  const fx = u - ix, fy = v - iy;
+  const a = arr[iy * N + ix], b = arr[iy * N + ix + 1];
+  const c = arr[(iy + 1) * N + ix], d = arr[(iy + 1) * N + ix + 1];
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+
+/** Signed distance to the coastline at a continuous world (X,Z): + water, − land (tiles). */
+export function shoreSdfAt(tiles: Tile[][], mesh: TerrainMeshCache, x: number, z: number): number {
+  return sampleCentres(getField(tiles, mesh).sdf, x, z);
+}
+
+/** Smooth water depth (tiles from shore, plus a bathymetry bonus over deep_water) at world (X,Z). */
+export function waterDepthAt(tiles: Tile[][], mesh: TerrainMeshCache, x: number, z: number): number {
+  const f = getField(tiles, mesh);
+  return Math.max(0, sampleCentres(f.sdf, x, z)) + sampleCentres(f.deep, x, z) * 1.6;
+}
+
+/** Tile-centre signed shore distance (cheap, unblurred-position lookup). */
+export function tileShoreSdf(tiles: Tile[][], mesh: TerrainMeshCache, tx: number, ty: number): number {
+  return getField(tiles, mesh).sdf[ty * MAP_SIZE + tx];
+}
+
+// ---------------------------------------------------------------------------
+// Terraced natural surface
+// ---------------------------------------------------------------------------
+
+export const TERRACE_SUB = 4;
+const RISER = 0.22;
+
+export function isNaturalTile(mesh: TerrainMeshCache, t: Tile | undefined): boolean {
+  if (!t) return false;
+  if (isWaterTile(t)) return false;
+  if (t.structure !== 'none' || t.zone !== 'none') return false;
+  if (t.elevatedDeck || t.isTunnel || t.tunnelTube) return false;
+  if (t.terrain === 'lava' || t.terrain === 'scorched') return false;
+  return mesh.isPad[t.y * MAP_SIZE + t.x] !== 1;
+}
+
+/** 1 when every tile touching mesh vertex (vx,vy) is natural (and the vertex is not on the map border). */
+export function vertexTerraceWeight(mesh: TerrainMeshCache, tiles: Tile[][], vx: number, vy: number): number {
+  const N = MAP_SIZE;
+  if (vx <= 0 || vy <= 0 || vx >= N || vy >= N) return 0;
+  return isNaturalTile(mesh, tiles[vy - 1]?.[vx - 1]) &&
+    isNaturalTile(mesh, tiles[vy - 1]?.[vx]) &&
+    isNaturalTile(mesh, tiles[vy]?.[vx - 1]) &&
+    isNaturalTile(mesh, tiles[vy]?.[vx])
+    ? 1
+    : 0;
+}
+
+/** Quantise a height into plateaus at whole elevation levels joined by steep risers. */
+export function terraceH(h: number): number {
+  const u = h / ELEV_UNIT;
+  const n = Math.floor(u);
+  const f = u - n;
+  const g = Math.min(1, Math.max(0, (f - 0.5) / RISER + 0.5));
+  return (n + g) * ELEV_UNIT;
+}
+
+export interface TileSurface {
+  /** Sub-grid resolution (1 = plain two-triangle tile). */
+  sub: number;
+  /** Diagonal choice: true → split along (0,0)-(1,1). */
+  diag00_11: boolean;
+  /** Height at sub-grid sample (i, j), i along X, j along Z, 0..sub. */
+  sample(i: number, j: number): number;
+}
+
+/**
+ * Exact description of how a natural tile's ground is triangulated. Non-natural tiles return a
+ * plain linear surface (sub = 1) that matches the legacy terrain triangles.
+ */
+export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): TileSurface {
+  const [h00, h10, h11, h01] = tileCornerHeights(mesh, tiles, tx, ty);
+  const diag = Math.abs(h00 - h11) <= Math.abs(h10 - h01);
+  const t = tiles[ty]?.[tx];
+  const nat = isNaturalTile(mesh, t);
+  const w00 = nat ? vertexTerraceWeight(mesh, tiles, tx, ty) : 0;
+  const w10 = nat ? vertexTerraceWeight(mesh, tiles, tx + 1, ty) : 0;
+  const w11 = nat ? vertexTerraceWeight(mesh, tiles, tx + 1, ty + 1) : 0;
+  const w01 = nat ? vertexTerraceWeight(mesh, tiles, tx, ty + 1) : 0;
+  const anyW = w00 + w10 + w11 + w01 > 0;
+  const flat = h00 === h10 && h10 === h11 && h11 === h01;
+  const hLin = (fx: number, fz: number): number => {
+    if (diag) {
+      if (fx <= fz) return h00 + (h01 - h00) * fz + (h11 - h01) * fx;
+      return h00 + (h10 - h00) * fx + (h11 - h10) * fz;
+    }
+    if (fx + fz <= 1) return h00 + (h10 - h00) * fx + (h01 - h00) * fz;
+    return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+  };
+  if (!anyW) {
+    const c = [h00, h10, h01, h11];
+    return { sub: 1, diag00_11: diag, sample: (i, j) => c[i + j * 2] };
+  }
+  // Catmull-Rom smoothed height over the shared vertex grid: rounded, organic terrace contours.
+  // Along a tile edge it depends only on vertices on that grid line, so neighbours agree exactly.
+  const N = MAP_SIZE;
+  const S = mesh.stride;
+  const V = (vx: number, vy: number): number =>
+    mesh.vertexH[Math.max(0, Math.min(N, vy)) * S + Math.max(0, Math.min(N, vx))] * ELEV_UNIT;
+  const cr = (p0: number, p1: number, p2: number, p3: number, t: number): number =>
+    p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+  const rowsCache: number[][] = [];
+  for (let j = -1; j <= 2; j++) rowsCache.push([V(tx - 1, ty + j), V(tx, ty + j), V(tx + 1, ty + j), V(tx + 2, ty + j)]);
+  const crc = (p0: number, p1: number, p2: number, p3: number, t: number): number => {
+    const v = cr(p0, p1, p2, p3, t);
+    return Math.max(Math.min(p1, p2), Math.min(Math.max(p1, p2), v));
+  };
+  const hSmooth = (fx: number, fz: number): number => {
+    const r = rowsCache.map((row) => crc(row[0], row[1], row[2], row[3], fx));
+    return crc(r[0], r[1], r[2], r[3], fz);
+  };
+  const blend = (fx: number, fz: number): number => {
+    const h = hLin(fx, fz);
+    const w = w00 * (1 - fx) * (1 - fz) + w10 * fx * (1 - fz) + w11 * fx * fz + w01 * (1 - fx) * fz;
+    return w <= 0 ? h : h + (terraceH(hSmooth(fx, fz)) - h) * w;
+  };
+  if (flat) {
+    const c = [blend(0, 0), blend(1, 0), blend(0, 1), blend(1, 1)];
+    return { sub: 1, diag00_11: diag, sample: (i, j) => c[i + j * 2] };
+  }
+  const sub = TERRACE_SUB;
+  const cache = new Float32Array((sub + 1) * (sub + 1));
+  for (let j = 0; j <= sub; j++) for (let i = 0; i <= sub; i++) cache[j * (sub + 1) + i] = blend(i / sub, j / sub);
+  return { sub, diag00_11: diag, sample: (i, j) => cache[j * (sub + 1) + i] };
+}
+
+/** Height of the rendered ground surface at world (X,Z); falls back to groundHeightAt off natural tiles. */
+export function terrainSurfaceHeightAt(mesh: TerrainMeshCache, tiles: Tile[][], x: number, z: number): number {
+  const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(x)));
+  const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(z)));
+  if (!isNaturalTile(mesh, tiles[ty]?.[tx])) return groundHeightAt(mesh, tiles, x, z);
+  const s = naturalTileSurface(mesh, tiles, tx, ty);
+  const fx = Math.max(0, Math.min(1, x - tx)) * s.sub;
+  const fz = Math.max(0, Math.min(1, z - ty)) * s.sub;
+  const i = Math.min(s.sub - 1, Math.floor(fx)), j = Math.min(s.sub - 1, Math.floor(fz));
+  const u = fx - i, v = fz - j;
+  const a = s.sample(i, j), b = s.sample(i + 1, j), c = s.sample(i + 1, j + 1), d = s.sample(i, j + 1);
+  if (s.diag00_11) {
+    // tris (a,d,c) for u<=v and (a,c,b) otherwise
+    if (u <= v) return a + (d - a) * v + (c - d) * u;
+    return a + (b - a) * u + (c - b) * v;
+  }
+  if (u + v <= 1) return a + (b - a) * u + (d - a) * v;
+  return c + (d - c) * (1 - u) + (b - c) * (1 - v);
+}

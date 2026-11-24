@@ -18,7 +18,6 @@ import {
   lawn,
   neighborLocalSides,
   pad,
-  parapet,
   pick,
   portico,
   rgb,
@@ -28,6 +27,13 @@ import {
   weatherCol,
   windowedBlock,
   windowsAround,
+  MatKind,
+  curtainTower,
+  decoCrown,
+  lotMaterialKind,
+  lotWalls,
+  mansard,
+  tintCol,
 } from './kit.ts';
 
 export type ModularStructureType =
@@ -124,7 +130,7 @@ function buildTownhouse(lot: Lot): void {
     const bu0 = uStart + i * bayW + (i === 0 ? 0 : 0.006);
     const bu1 = uStart + (i + 1) * bayW - (i === bays - 1 ? 0 : 0.006);
     const pal = style === 'brick' ? P.brownstone : style === 'glass' ? P.modern : style === 'classical' ? P.stucco : P.paint;
-    const wall = wc(pick(pal, r(20 + i)));
+    const wall = wc(tintCol(lot, pick(pal, r(20 + i)), 200 + i * 2));
     const trim = wc(pick(P.limestone, r(30 + i)));
     const roofCol = wc(style === 'medieval' ? P.terracotta : P.slateDark);
     const fl = baseFloors + (i % 2 === 0 && r(40 + i) > 0.6 ? 1 : 0);
@@ -147,8 +153,7 @@ function buildTownhouse(lot: Lot): void {
     if (style === 'medieval') {
       f.gable(s, (bu0 + bu1) / 2, topY, (v0 + v1) / 2, bu1 - bu0, v1 - v0, 0.1, roofCol, false, 0.01);
     } else if (style === 'classical') {
-      // Mansard cap
-      f.rbox(s, bu0 + 0.015, v0 + 0.015, bu1 - 0.015, v1 - 0.015, topY, 0.055, roofCol);
+      mansard(f, bu0 + 0.005, v0 + 0.005, bu1 - 0.005, v1 - 0.005, topY + 0.04, 0.06, roofCol, lit, lot.tx + i);
     } else if (i === 0 && r(50) > 0.65 && !boarded) {
       roofClutter(f, bu0, v0, bu1, v1, topY, lot.tx + i, { tank: false, wall });
     }
@@ -227,11 +232,16 @@ function buildApartment(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
 
-  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
   const area = lot.w * lot.h;
   const floors = Math.min(18, Math.max(3, 2 + level * 2 + density + (area >= 4 ? 3 : 0) + (r(1) > 0.6 ? 1 : 0)));
+  const historic = style === 'medieval' || era <= 2;
+  const mk: MatKind = historic || style === 'pantheon' ? 'brick' : lotMaterialKind(lot);
+  // occasional front setback with forecourt + street tree on small lots
+  const sb = !historic && area < 4 && r(17) < 0.3 ? 0.05 : 0;
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - sb;
+  if (sb > 0 && !boarded) f.tree(hu - 0.1, hv - 0.06, 0.5, r(18));
 
-  if (style === 'medieval' || era <= 2) {
+  if (historic) {
     // Courtyard insula
     const wall = wc(pick(P.bricks, r(2)));
     const roof = wc(P.terracotta);
@@ -247,8 +257,8 @@ function buildApartment(lot: Lot): void {
       parapet: false,
     }, lot.tx * 101 + lot.ty);
     f.hip(s, 0, topY, 0, u1 - u0 + 0.02, v1 - v0 + 0.02, 0.12, roof);
-  } else if (style === 'glass') {
-    // Sleek curtain-wall podium + twin/stepped tower
+  } else if (mk === 'glass') {
+    // Sleek curtain-wall podium + glass tower (setbacks on taller ones)
     const podiumFl = Math.min(3, Math.ceil(floors * 0.25));
     const pTop = windowedBlock(f, u0, v0, u1, v1, 0.008, podiumFl, {
       wall: wc(P.concrete[1]),
@@ -259,24 +269,9 @@ function buildApartment(lot: Lot): void {
       lit,
       boarded,
     }, lot.tx * 103 + lot.ty);
-    const glassCol = boarded ? rgb('#232a33') : wc(pick(P.curtain, r(5)));
-    const tw = (u1 - u0) * 0.82, td = (v1 - v0) * 0.78;
     const tFl = Math.max(3, floors - podiumFl);
-    const tTop = pTop + tFl * FLOOR_H;
-    f.box(f.b.g, 0, pTop, 0, tw, tFl * FLOOR_H, td, glassCol, { e: lit > 0 && !boarded ? 0.16 : 0 });
-    // Horizontal spandrel mullions + glowing interior strips
-    for (let k = 0; k < tFl; k++) {
-      const fy = pTop + k * FLOOR_H;
-      band(f, -tw / 2, -td / 2, tw / 2, td / 2, fy, 0.015, 0.004, wc(P.modern[2]));
-      windowsAround(f, -tw / 2, -td / 2, tw / 2, td / 2, [fy + 0.022], lot.tx * 53 + lot.ty + k, {
-        bays: Math.max(2, Math.round(tw / 0.15)),
-        wFrac: 0.76,
-        winH: FLOOR_H * 0.62,
-        col: glassCol,
-        lit: boarded ? 0 : lit,
-      });
-    }
-    roofClutter(f, -tw / 2, -td / 2, tw / 2, td / 2, tTop, lot.tx * 17 + lot.ty, { green: !boarded && r(6) > 0.35, wall: wc(P.concrete[0]) });
+    const ins = (u1 - u0) * 0.09;
+    curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, v1 - ins, pTop, tFl, { boarded, setbacks: tFl >= 9 && r(19) < 0.4, needle: tFl >= 13 && r(20) < 0.35 });
   } else if (style === 'pantheon') {
     // Terraced white eco-arcology with planted setbacks
     let cy = 0.008;
@@ -298,25 +293,30 @@ function buildApartment(lot: Lot): void {
       inset += Math.min(0.14, (u1 - u0) * 0.14);
     }
   } else {
-    // Brick / Classical Art Deco perimeter / setback block (matches ref1 & ref4)
-    const pal = style === 'classical' ? P.limestone : r(7) > 0.35 ? P.bricks : P.brownstone;
-    const wall = wc(pick(pal, r(8)));
-    const trim = wc(pick(P.limestone, r(9)));
+    // Masonry mid/high-rise: material, tint, setbacks and crown vary per lot (ref1 mix of brick / stone / brownstone)
+    const { wall: w0, trim: t0 } = lotWalls(lot, mk);
+    const wall = wc(w0);
+    const trim = wc(t0);
     const roof = wc(pick(P.flatRoof, r(10)));
-    const lowerFl = area >= 4 && floors >= 7 ? Math.ceil(floors * 0.55) : floors;
-    const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, lowerFl, {
+    const fl = mk === 'brownstone' ? Math.max(3, Math.min(5, floors)) : floors;
+    const setback = (fl >= 7 && r(14) < 0.3) || (area >= 4 && fl >= 7);
+    const lowerFl = setback ? Math.max(4, Math.ceil(fl * 0.55)) : fl;
+    const topLow = windowedBlock(f, u0, v0, u1, v1, 0.008, lowerFl, {
       wall,
       trim,
       roof,
       shop: true,
       awning: pick(P.awnings, r(11)),
-      piers: style === 'brick' && lowerFl >= 5,
+      piers: mk === 'brick' && lowerFl >= 5,
       lit,
       boarded,
     }, lot.tx * 109 + lot.ty);
-    if (area >= 4 && floors >= 7) {
-      const ins = 0.14;
-      const uTop = windowedBlock(f, u0 + ins, v0 + ins, u1 - ins, v1 - ins, topY, floors - lowerFl, {
+    let topY = topLow;
+    let tu0 = u0, tu1 = u1, tv0 = v0, tv1 = v1;
+    if (setback) {
+      const ins = (u1 - u0) * 0.15;
+      tu0 = u0 + ins; tu1 = u1 - ins; tv0 = v0 + ins; tv1 = v1 - ins;
+      topY = windowedBlock(f, tu0, tv0, tu1, tv1, topLow, fl - lowerFl, {
         wall: shade(wall, 1.04),
         trim,
         roof,
@@ -324,9 +324,15 @@ function buildApartment(lot: Lot): void {
         lit,
         boarded,
       }, lot.tx * 113 + lot.ty);
-      if (!boarded) roofClutter(f, u0 + ins, v0 + ins, u1 - ins, v1 - ins, uTop, lot.tx * 29 + lot.ty, { green: r(12) > 0.3, tank: true, wall });
-    } else if (!boarded) {
-      roofClutter(f, u0, v0, u1, v1, topY, lot.tx * 31 + lot.ty, { green: r(12) > 0.25, tank: r(13) > 0.4, wall });
+    }
+    if (!boarded) {
+      if (fl > 9 && (mk === 'limestone' || mk === 'brick' || mk === 'concrete')) {
+        decoCrown(f, tu0, tv0, tu1, tv1, topY, wall, trim, lit, lot.tx * 7 + lot.ty);
+      } else if (mk === 'brick' && !setback && fl <= 8 && r(15) < 0.4) {
+        mansard(f, tu0 - 0.002, tv0 - 0.002, tu1 + 0.002, tv1 + 0.002, topY + 0.04, 0.07, wc(P.slate), lit, lot.tx * 3 + lot.ty);
+      } else if (r(16) < 0.8) {
+        roofClutter(f, tu0, tv0, tu1, tv1, topY, lot.tx * 29 + lot.ty, { green: r(12) < (fl <= 8 ? 0.32 : 0.12), tank: r(13) < 0.34, wall });
+      }
     }
   }
   if (!boarded && area >= 4) {
@@ -406,13 +412,15 @@ function buildTavern(lot: Lot): void {
     awning: pick(P.awnings, r(2)),
     lit: warmLit,
     boarded,
-    parapet: style === 'glass',
+    parapet: style !== 'medieval',
   }, lot.tx * 59 + lot.ty);
   if (style === 'medieval') {
     f.gable(s, 0, topY, (v0 + v1) / 2, u1 - u0, v1 - v0, 0.14, roof, false, 0.02);
     f.box(s, u1 - 0.08, topY, v0 + 0.08, 0.045, 0.16, 0.045, wc(P.bricks[0]));
-  } else if (style !== 'glass') {
-    f.hip(s, 0, topY, (v0 + v1) / 2, u1 - u0, v1 - v0, 0.1, roof);
+  } else if (style === 'brick' || r(3) > 0.5) {
+    mansard(f, u0, v0, u1, v1, topY + 0.04, 0.06, wc(P.slate), lit, lot.tx);
+  } else if (!boarded) {
+    roofClutter(f, u0, v0, u1, v1, topY, lot.tx * 3 + lot.ty, { wall });
   }
   // Glowing tavern sign & outdoor beer-garden tables
   if (!boarded) {
@@ -496,7 +504,6 @@ function buildEmporium(lot: Lot): void {
 
 function buildOfficeTower(lot: Lot): void {
   const { f, hu, hv, style, level, density, r, lit, abandoned, damaged } = lot;
-  const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
@@ -504,8 +511,11 @@ function buildOfficeTower(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
   const area = lot.w * lot.h;
   const totalFl = Math.min(22, 5 + level * 3 + density * 2 + (area >= 4 ? 4 : 0));
+  let mk: MatKind = style === 'glass' ? (r(61) < 0.85 ? 'glass' : 'concrete') : style === 'pantheon' ? 'limestone' : lotMaterialKind(lot);
+  if (mk === 'painted') mk = 'limestone';
+  if (mk === 'brownstone') mk = 'brick';
 
-  if (style === 'glass') {
+  if (mk === 'glass') {
     // Sleek curtain-wall skyscraper (twin towers on 2x2+)
     const podiumFl = 2;
     const pTop = windowedBlock(f, u0, v0, u1, v1, 0.008, podiumFl, {
@@ -516,45 +526,28 @@ function buildOfficeTower(lot: Lot): void {
       lit,
       boarded,
     }, lot.tx * 71 + lot.ty);
-    const glassCol = boarded ? rgb('#232a33') : wc(pick(P.curtain, r(1)));
-    const emitTower = (tu0: number, tv0: number, tu1: number, tv1: number, fl: number, seedOff: number): number => {
-      const tw = tu1 - tu0;
-      const h = fl * FLOOR_H;
-      f.rbox(f.b.g, tu0, tv0, tu1, tv1, pTop, h, glassCol, { e: lit > 0 && !boarded ? 0.15 : 0 });
-      for (let k = 0; k < fl; k++) {
-        const fy = pTop + k * FLOOR_H;
-        band(f, tu0, tv0, tu1, tv1, fy, 0.014, 0.004, wc(P.steelDark));
-        windowsAround(f, tu0, tv0, tu1, tv1, [fy + 0.022], lot.tx * 37 + lot.ty + seedOff + k, {
-          bays: Math.max(2, Math.round(tw / 0.15)),
-          wFrac: 0.78,
-          winH: FLOOR_H * 0.64,
-          col: glassCol,
-          lit: boarded ? 0 : lit,
-        });
-      }
-      parapet(f, tu0, tv0, tu1, tv1, pTop + h, 0.03, 0.015, wc(P.steel));
-      roofClutter(f, tu0, tv0, tu1, tv1, pTop + h, lot.tx + seedOff, { wall: wc(P.steelDark) });
-      return pTop + h;
-    };
     if (area >= 4) {
       const gap = 0.08;
-      const t1 = emitTower(u0 + 0.06, v0 + 0.08, -gap, v1 - 0.08, totalFl - podiumFl, 1);
-      const t2 = emitTower(gap, v0 + 0.08, u1 - 0.06, v1 - 0.08, totalFl - podiumFl - 2, 17);
+      curtainTower(lot, u0 + 0.06, v0 + 0.08, -gap, v1 - 0.08, pTop, totalFl - podiumFl, { boarded, seed: lot.tx * 37 + lot.ty + 1, setbacks: r(70) < 0.4 });
+      curtainTower(lot, gap, v0 + 0.08, u1 - 0.06, v1 - 0.08, pTop, totalFl - podiumFl - 2, { boarded, seed: lot.tx * 37 + lot.ty + 17, needle: totalFl >= 14 });
       // Skybridge
       const sbY = pTop + Math.floor((totalFl - podiumFl) * 0.55) * FLOOR_H;
-      f.rbox(f.b.g, -gap, -0.14, gap, 0.14, sbY, FLOOR_H * 0.9, glassCol, { e: lit > 0 && !boarded ? 0.35 : 0 });
-      f.cyl(f.b.m, (u0 + 0.06 - gap) / 2, t1, 0, 0.014, 0.25, P.steel, 6);
-      void t2;
+      f.rbox(f.b.g, -gap - 0.004, -0.12, gap + 0.004, 0.12, sbY, FLOOR_H * 0.9, boarded ? rgb('#232a33') : rgb('#6f93b3'), { e: lit > 0 && !boarded ? 0.6 : 0 });
     } else {
       const ins = 0.06;
-      const top = emitTower(u0 + ins, v0 + ins, u1 - ins, v1 - ins, totalFl - podiumFl, 3);
-      f.cyl(f.b.m, 0, top, 0, 0.014, 0.24, P.steel, 6);
-      if (lit > 0 && !boarded) f.box(f.b.e, 0, top + 0.24, 0, 0.022, 0.022, 0.022, P.red, { e: 1 });
+      const tFl = totalFl - podiumFl;
+      curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, v1 - ins, pTop, tFl, {
+        boarded,
+        seed: lot.tx * 37 + lot.ty + 3,
+        needle: tFl >= 13 && r(72) < 0.5,
+        setbacks: tFl >= 8 && r(73) < 0.35,
+      });
     }
   } else {
     // Stepped Art Deco / Limestone / Brick skyscraper (matches ref1_coastal_city.jpg)
-    const wall = wc(style === 'pantheon' ? P.marble[0] : pick(r(2) > 0.45 ? P.limestone : P.bricks, r(3)));
-    const trim = wc(pick(P.limestone, r(4)));
+    const { wall: w0, trim: t0 } = lotWalls(lot, mk, 63);
+    const wall = wc(w0);
+    const trim = wc(t0);
     const roof = wc(P.flatRoof[0]);
     const t1Fl = Math.max(3, Math.ceil(totalFl * 0.45));
     const t2Fl = Math.max(2, Math.ceil(totalFl * 0.35));
@@ -588,12 +581,12 @@ function buildOfficeTower(lot: Lot): void {
       lit,
       boarded,
     }, lot.tx * 83 + lot.ty);
-    // Art Deco crown lantern + spire
-    const cw = (u1 - u0 - ins2 * 2) * 0.55, cd = (v1 - v0 - ins2 * 2) * 0.55;
-    if (cw > 0.12 && cd > 0.12) {
-      f.hip(s, 0, y3, 0, cw, cd, 0.14, wc(style === 'classical' ? P.copper : trim));
-      f.cyl(f.b.m, 0, y3 + 0.12, 0, 0.012, 0.22, wc(P.gold), 6);
-      if (lit > 0 && !boarded) f.box(f.b.e, 0, y3 + 0.34, 0, 0.02, 0.02, 0.02, rgb('#fef08a'), { e: 1 });
+    // Art Deco stepped crown (3 tiers, gold finial) on tall towers, flat roof + clutter on shorter ones
+    const cw = u1 - u0 - ins2 * 2, cd = v1 - v0 - ins2 * 2;
+    if (totalFl > 9 && cw > 0.14 && cd > 0.14) {
+      decoCrown(f, u0 + ins2, v0 + ins2, u1 - ins2, v1 - ins2, y3, wall, trim, boarded ? 0 : lit, lot.tx * 11 + lot.ty);
+    } else if (!boarded) {
+      roofClutter(f, u0 + ins2, v0 + ins2, u1 - ins2, v1 - ins2, y3, lot.tx * 13 + lot.ty, { tank: r(13) < 0.34, wall });
     }
     if (!boarded && style === 'pantheon') roofGarden(f, u0 + ins1, v0 + ins1, u1 - ins1, v1 - ins1, y2, lot.tx);
   }
@@ -637,7 +630,7 @@ function buildStockExchange(lot: Lot): void {
     boarded,
     piers: true,
   }, lot.tx * 97 + lot.ty);
-  f.hip(s, 0, tTop, 0, (u1 - u0 - ins * 2) * 0.65, (v1 - v0 - ins * 2) * 0.65, 0.14, gold);
+  decoCrown(f, u0 + ins, v0 + ins, u1 - ins, v1 - ins, tTop, obs, gold, boarded ? 0 : lit, lot.tx * 5 + lot.ty);
   // Forecourt golden bull pedestal
   if (!boarded) {
     f.box(s, hu - 0.16, 0.015, hv - 0.08, 0.07, 0.03, 0.05, marble);

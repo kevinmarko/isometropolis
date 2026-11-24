@@ -6,28 +6,36 @@ import { MAP_SIZE, Season, Tile } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
 import { GeoBatch, RGB, mix, rgb, shade, V3 } from './geoKit.ts';
+import { fbm2, naturalTileSurface, shoreSdfAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt } from './roads/splines.ts';
 
 const C = {
-  grassA: rgb('#72b043'),
-  grassB: rgb('#5c9a34'),
-  grassC: rgb('#80bc4e'),
-  fertile: rgb('#84bc4e'),
-  forestFloor: rgb('#48842c'),
+  grassA: rgb('#6fae3f'),
+  grassB: rgb('#5a9a35'),
+  grassC: rgb('#86c24c'),
+  fertile: rgb('#7cba48'),
+  forestFloor: rgb('#4c8a2f'),
   hill: rgb('#69a63d'),
-  sand: rgb('#e2cc98'),
-  sandWet: rgb('#cab17a'),
+  dryGrass: rgb('#9fb35a'),
+  sand: rgb('#ecd9a6'),
+  sandWet: rgb('#d3bb84'),
   lava: rgb('#d9480f'),
   scorched: rgb('#4b4038'),
-  rock: rgb('#bfa67a'),
-  rockDark: rgb('#9c8258'),
-  rockLight: rgb('#cfb98f'),
+  rock: rgb('#cfc2a6'),
+  rockDark: rgb('#b6a684'),
+  rockLight: rgb('#ddd2bb'),
+  limeA: rgb('#d9cdb4'),
+  limeB: rgb('#c4b394'),
+  limeLedge: rgb('#a8987a'),
   earth: rgb('#755c38'),
   earthDark: rgb('#55402b'),
   paving: rgb('#c5bfb0'),
   pavingDark: rgb('#a6a092'),
-  seawall: rgb('#9d9688'),
-  seawallTop: rgb('#cfc8b8'),
+  seawall: rgb('#8f877a'),
+  seawallTop: rgb('#d6cfbf'),
+  waterline: rgb('#4d5a5c'),
+  riprapA: rgb('#8d8a82'),
+  riprapB: rgb('#a39f95'),
   snow: rgb('#eef3f7'),
   autumn: rgb('#b8a548'),
   springTint: rgb('#86cc5a'),
@@ -76,6 +84,56 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number): RGB 
   return seasonGrass(base, season, avgH);
 }
 
+/** Ground that should read as continuous grass/beach (natural land, roads, rails, empty zones). */
+function isGrassyGround(t: Tile): boolean {
+  if (t.terrain === 'lava' || t.terrain === 'scorched') return false;
+  if (t.structure === 'farm' || t.structure === 'park') return false;
+  return !(t.structure !== 'none' && URBAN_GROUND.has(t.structure));
+}
+
+/** Stratified limestone colour for a riser facet at world height y. */
+function limestoneAt(y: number, salt: number): RGB {
+  const q = Math.floor((y / ELEV_UNIT) * 4 + 0.5);
+  const base = (q & 3) === 3 ? C.limeLedge : q % 2 === 0 ? C.limeA : C.limeB;
+  return shade(base, 0.96 + salt * 0.08);
+}
+
+/**
+ * Ground triangle with per-vertex colours. Steep facets (terrace risers / cliff slopes) switch to
+ * flat stratified limestone so hills read as grass plateaus over layered rock.
+ */
+function triGround(g: GeoBatch, a: V3, b: V3, c: V3, ca: RGB, cb: RGB, cc: RGB, jit: number): void {
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+  const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  let nx = uy * vz - uz * vy;
+  let ny = uz * vx - ux * vz;
+  let nz = ux * vy - uy * vx;
+  const len = Math.hypot(nx, ny, nz);
+  if (len < 1e-12) return;
+  nx /= len; ny /= len; nz /= len;
+  if (ny < 0.84) {
+    const midY = (a[1] + b[1] + c[1]) / 3;
+    const r = hash01(Math.round(a[0] * 16), Math.round(a[2] * 16), 37);
+    const rock = limestoneAt(midY, r);
+    ca = rock; cb = rock; cc = rock;
+    jit = 1;
+  } else if (ny < 0.93) {
+    // shoulder of a riser: grass lip blending toward rock
+    const midY = (a[1] + b[1] + c[1]) / 3;
+    const rock = limestoneAt(midY, 0.5);
+    const k = (0.93 - ny) / 0.09 * 0.45;
+    ca = mix(ca, rock, k); cb = mix(cb, rock, k); cc = mix(cc, rock, k);
+  }
+  g.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  const cols = [ca, cb, cc];
+  for (let i = 0; i < 3; i++) {
+    g.nor.push(nx, ny, nz);
+    const cl = cols[i];
+    g.col.push(Math.min(1, cl[0] * jit), Math.min(1, cl[1] * jit), Math.min(1, cl[2] * jit));
+    g.emis.push(0);
+  }
+}
+
 /** Vertical wall between two ground edges (higher side a0/a1, lower side b0/b1). */
 function emitWall(
   g: GeoBatch,
@@ -88,7 +146,8 @@ function emitWall(
   facing: [number, number],
   kind: 'cliff' | 'seawall' | 'pad' | 'edge',
   tx: number,
-  ty: number
+  ty: number,
+  lip: RGB | null = null
 ): void {
   // Ensure wall faces `facing` (outward toward the low side)
   const dx = p1[0] - p0[0];
@@ -129,25 +188,37 @@ function emitWall(
     else target.quad(A0, B0, B1, A1, col);
   };
   if (kind === 'cliff' || kind === 'edge') {
-    // Stratified limestone/earth bands
-    const bandH = ELEV_UNIT * 0.42;
+    // Stratified limestone (cliff) / earth (diorama skirt) bands with chiselled ledges
+    const bandH = ELEV_UNIT * (kind === 'cliff' ? 0.22 : 0.42);
     const nb = Math.max(1, Math.ceil(total / bandH));
+    const lipH = lip && kind === 'cliff' && total > 0.08 ? 0.03 : 0;
     for (let i = 0; i < nb; i++) {
       const f0 = i / nb, f1 = (i + 1) / nb;
-      const y0a = la + da * f0, y1a = la + da * f1;
-      const y0b = lb + db * f0, y1b = lb + db * f1;
+      let y0a = la + da * f0, y1a = la + da * f1;
+      let y0b = lb + db * f0, y1b = lb + db * f1;
+      if (lipH > 0 && i === nb - 1) {
+        y1a = Math.max(y0a, ha - lipH);
+        y1b = Math.max(y0b, hb - lipH);
+      }
       let col: RGB;
       if (kind === 'edge') {
         col = i === nb - 1 ? C.earth : mix(C.earthDark, C.rockDark, (i % 2) * 0.35);
       } else {
         const r = hash01(tx * 3 + i, ty * 5 + i, 11);
-        col = i === nb - 1 && total < ELEV_UNIT * 1.4 ? C.earth : i % 3 === 0 ? C.rock : i % 3 === 1 ? C.rockLight : C.rockDark;
-        col = shade(col, 0.92 + r * 0.14);
+        const midY = (y0a + y1a + y0b + y1b) * 0.25;
+        col = limestoneAt(midY, r);
+        if (i === 0 && total > ELEV_UNIT * 0.8) col = shade(col, 0.9); // shaded toe
       }
       // Craggy horizontal offset per band for a chiselled look
-      const jut = kind === 'cliff' ? (hash01(tx + i, ty - i, 3) - 0.5) * 0.04 : 0;
+      const jut = kind === 'cliff' ? (hash01(tx + i, ty - i, 3) - 0.5) * 0.035 : 0;
       const ox = facing[0] * jut, oz = facing[1] * jut;
       emitSegment(g, a[0] + ox, a[1] + oz, b[0] + ox, b[1] + oz, y0a, y1a, y0b, y1b, col);
+    }
+    if (lipH > 0 && lip) {
+      // Grass overhang on the cliff crest
+      const o = 0.02;
+      emitSegment(g, a[0] + facing[0] * o, a[1] + facing[1] * o, b[0] + facing[0] * o, b[1] + facing[1] * o,
+        Math.max(la, ha - lipH), ha, Math.max(lb, hb - lipH), hb, lip);
     }
   } else {
     const col = kind === 'seawall' ? C.seawall : C.pavingDark;
@@ -169,6 +240,13 @@ function emitWall(
         hb,
         C.seawallTop
       );
+      // Dark wet contact strip at the waterline
+      const wlA = Math.min(ha, WATER_Y + 0.04);
+      const wlB = Math.min(hb, WATER_Y + 0.04);
+      if (wlA > la && wlB > lb) {
+        emitSegment(g, a[0] + facing[0] * 0.004, a[1] + facing[1] * 0.004, b[0] + facing[0] * 0.004, b[1] + facing[1] * 0.004,
+          la, wlA, lb, wlB, C.waterline);
+      }
     }
   }
 }
@@ -179,6 +257,79 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   const walls = ctx.batches.solid;
   const N = MAP_SIZE;
   const EDGE_BOTTOM = -1.1;
+
+  // Riprap: low rock clusters armouring seawalls along the waterline
+  const emitRiprap = (p0: [number, number], p1: [number, number], facing: [number, number], hx: number, hy: number): void => {
+    if (hash01(hx, hy, 61) > 0.6) return;
+    const n = 3 + Math.floor(hash01(hx, hy, 62) * 2);
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.2 + hash01(hx, hy, 63 + i) * 0.6) / n;
+      const off = 0.03 + hash01(hx, hy, 70 + i) * 0.05;
+      const cx = p0[0] + (p1[0] - p0[0]) * u + facing[0] * off;
+      const cz = p0[1] + (p1[1] - p0[1]) * u + facing[1] * off;
+      const sz = 0.07 + hash01(hx, hy, 80 + i) * 0.07;
+      const sy = 0.05 + hash01(hx, hy, 90 + i) * 0.05;
+      const col = hash01(hx, hy, 100 + i) < 0.5 ? C.riprapA : C.riprapB;
+      walls.box(cx, WATER_Y - 0.05, cz, sz, sy + 0.05, sz * 0.8, col, {
+        rotY: hash01(hx, hy, 110 + i) * Math.PI,
+        noBottom: true,
+        top: shade(col, 1.08),
+      });
+    }
+  };
+
+  // Per-vertex ground colour (smooth large-scale grass variation, coastal-only beaches, crease shading)
+  const S = mesh.stride;
+  const vcCache = new Map<number, RGB>();
+  const vertexColor = (vx: number, vy: number): RGB => {
+    const key = vy * S + vx;
+    const hit = vcCache.get(key);
+    if (hit) return hit;
+    let cnt = 0, forest = 0, fertile = 0, hill = 0, beach = 0, dry = 0;
+    for (let dy = -1; dy <= 0; dy++) {
+      for (let dx = -1; dx <= 0; dx++) {
+        const nt = tiles[vy + dy]?.[vx + dx];
+        if (!nt || isWaterTile(nt)) continue;
+        cnt++;
+        if (nt.terrain === 'forest') forest++;
+        else if (nt.terrain === 'fertile') fertile++;
+        else if (nt.terrain === 'hill' || nt.terrain === 'mountain') hill++;
+        else if (nt.terrain === 'sand') {
+          if (tileShoreSdf(tiles, mesh, nt.x, nt.y) >= -1.7) beach++;
+          else dry++;
+        }
+      }
+    }
+    const n = fbm2(vx * 0.06, vy * 0.06, 3);
+    let c = n < 0.5 ? mix(C.grassB, C.grassA, n * 2) : mix(C.grassA, C.grassC, (n - 0.5) * 2);
+    c = shade(c, 0.94 + 0.12 * fbm2(vx * 0.04 + 50, vy * 0.04 - 20, 9));
+    if (cnt > 0) {
+      if (forest) c = mix(c, C.forestFloor, 0.45 * (forest / cnt));
+      if (hill) c = mix(c, C.hill, 0.2 * (hill / cnt));
+      if (fertile) c = mix(c, C.fertile, 0.3 * (fertile / cnt));
+      if (dry) c = mix(c, C.dryGrass, 0.3 * (dry / cnt));
+    }
+    // Concave creases slightly darker, convex ridges slightly lighter
+    const hv = mesh.vertexH[key];
+    const nb = (ox: number, oy: number): number => {
+      const x = Math.max(0, Math.min(N, vx + ox)), y = Math.max(0, Math.min(N, vy + oy));
+      return mesh.vertexH[y * S + x];
+    };
+    const lap = (nb(1, 0) + nb(-1, 0) + nb(0, 1) + nb(0, -1)) / 4 - hv;
+    if (lap > 0.03) c = shade(c, 0.94);
+    else if (lap < -0.03) c = shade(c, 1.04);
+    c = shade(c, 1 + Math.min(0.04, hv * ELEV_UNIT * 0.03));
+    c = seasonGrass(c, season, hv * ELEV_UNIT);
+    if (beach > 0 && cnt > 0) {
+      const sdf = shoreSdfAt(tiles, mesh, vx, vy);
+      const wet = Math.min(1, Math.max(0, (sdf + 0.9) / 0.75));
+      const sandC = shade(mix(C.sand, C.sandWet, wet), 0.98 + valueNoise2(vx * 0.3, vy * 0.3, 5) * 0.04);
+      c = mix(c, sandC, Math.min(1, (beach / cnt) * 1.6));
+    }
+    vcCache.set(key, c);
+    return c;
+  };
+
 
   const isPrimaryDrawbridge = (tile: Tile | undefined): boolean => {
     if (!tile || tile.structure !== 'drawbridge') return false;
@@ -417,62 +568,51 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         const maxH = Math.max(h00, h10, h11, h01);
         const minH = Math.min(h00, h10, h11, h01);
         const steep = (maxH - minH) / ELEV_UNIT;
-        const useDiag00_11 = Math.abs(h00 - h11) <= Math.abs(h10 - h01);
-        const canStratify =
-          steep >= 0.95 &&
-          t.terrain !== 'sand' &&
-          t.terrain !== 'lava' &&
-          t.terrain !== 'scorched' &&
-          !(t.structure !== 'none' && URBAN_GROUND.has(t.structure));
-
-        if (canStratify) {
-          const SUB = 4;
-          const hAt = (fx: number, fz: number): number => {
-            if (useDiag00_11) {
-              if (fx <= fz) return h00 + (h01 - h00) * fz + (h11 - h01) * fx;
-              return h00 + (h10 - h00) * fx + (h11 - h10) * fz;
-            }
-            if (fx + fz <= 1) return h00 + (h10 - h00) * fx + (h01 - h00) * fz;
-            return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+        const grassy = isGrassyGround(t);
+        if (grassy) {
+          // Terraced (natural) or linear (roads/zones) surface with smooth per-vertex grass colours
+          const surf = naturalTileSurface(mesh, tiles, tx, ty);
+          const sub = surf.sub;
+          const c00 = vertexColor(tx, ty), c10 = vertexColor(tx + 1, ty);
+          const c11 = vertexColor(tx + 1, ty + 1), c01 = vertexColor(tx, ty + 1);
+          const colAt = (fx: number, fz: number): RGB => {
+            const w00 = (1 - fx) * (1 - fz), w10 = fx * (1 - fz), w11 = fx * fz, w01 = (1 - fx) * fz;
+            return [
+              c00[0] * w00 + c10[0] * w10 + c11[0] * w11 + c01[0] * w01,
+              c00[1] * w00 + c10[1] * w10 + c11[1] * w11 + c01[1] * w01,
+              c00[2] * w00 + c10[2] * w10 + c11[2] * w11 + c01[2] * w01,
+            ];
           };
-          const cliffTriColor = (va: V3, vb: V3, vc: V3, sx: number, sz: number, saltIdx: number): RGB => {
-            const midH = (va[1] + vb[1] + vc[1]) / 3;
-            const vSub = hash01(tx * 4 + sx, ty * 4 + sz, 31 + saltIdx);
-            if (midH > maxH - ELEV_UNIT * 0.18 && steep < 1.9) {
-              return seasonGrass(mix(C.grassB, C.grassA, vSub * 0.5), season, midH);
-            }
-            const jitterH = midH + (hash01(tx * 4 + sx, ty * 4 + sz, 41 + saltIdx) - 0.5) * ELEV_UNIT * 0.14;
-            const band = Math.floor(Math.max(0, jitterH) / (ELEV_UNIT * 0.30)) % 3;
-            const baseRock = band === 0 ? C.rockDark : band === 1 ? C.rock : C.rockLight;
-            return shade(baseRock, 0.87 + vSub * 0.20);
+          const P = (i: number, j: number): V3 => [tx + i / sub, surf.sample(i, j), ty + j / sub];
+          const emit = (a: V3, b: V3, c: V3, salt: number): void => {
+            const jit = 1 + (hash01(tx * 8 + Math.round((a[0] + b[0] + c[0]) * 4), ty * 8 + Math.round((a[2] + b[2] + c[2]) * 4), 23 + salt) - 0.5) * 0.04;
+            triGround(
+              g, a, b, c,
+              colAt(a[0] - tx, a[2] - ty), colAt(b[0] - tx, b[2] - ty), colAt(c[0] - tx, c[2] - ty),
+              jit
+            );
           };
-          for (let sz = 0; sz < SUB; sz++) {
-            const fz0 = sz / SUB;
-            const fz1 = (sz + 1) / SUB;
-            for (let sx = 0; sx < SUB; sx++) {
-              const fx0 = sx / SUB;
-              const fx1 = (sx + 1) / SUB;
-              const q00: V3 = [tx + fx0, hAt(fx0, fz0), ty + fz0];
-              const q10: V3 = [tx + fx1, hAt(fx1, fz0), ty + fz0];
-              const q11: V3 = [tx + fx1, hAt(fx1, fz1), ty + fz1];
-              const q01: V3 = [tx + fx0, hAt(fx0, fz1), ty + fz1];
-              if (useDiag00_11) {
-                g.tri(q00, q01, q11, cliffTriColor(q00, q01, q11, sx, sz, 0));
-                g.tri(q00, q11, q10, cliffTriColor(q00, q11, q10, sx, sz, 1));
+          for (let j = 0; j < sub; j++) {
+            for (let i = 0; i < sub; i++) {
+              const q00 = P(i, j), q10 = P(i + 1, j), q11 = P(i + 1, j + 1), q01 = P(i, j + 1);
+              if (surf.diag00_11) {
+                emit(q00, q01, q11, 0);
+                emit(q00, q11, q10, 1);
               } else {
-                g.tri(q00, q01, q10, cliffTriColor(q00, q01, q10, sx, sz, 0));
-                g.tri(q10, q01, q11, cliffTriColor(q10, q01, q11, sx, sz, 1));
+                emit(q00, q01, q10, 0);
+                emit(q10, q01, q11, 1);
               }
             }
           }
         } else {
+          const useDiag00_11 = Math.abs(h00 - h11) <= Math.abs(h10 - h01);
           const avg = (h00 + h10 + h11 + h01) / 4;
           const col = groundColor(t, season, steep, avg);
           const p00: V3 = [tx, h00, ty], p10: V3 = [tx + 1, h10, ty];
           const p11: V3 = [tx + 1, h11, ty + 1], p01: V3 = [tx, h01, ty + 1];
           // Split along the flatter diagonal for crisp facets
-          const v = hash01(tx, ty, 21) * 0.06;
-          const c1 = shade(col, 1.0 + v), c2 = shade(col, 0.97 + v);
+          const v = hash01(tx, ty, 21) * 0.03;
+          const c1 = shade(col, 1.0 + v), c2 = shade(col, 0.985 + v);
           if (useDiag00_11) {
             g.tri(p00, p01, p11, c1);
             g.tri(p00, p11, p10, c2);
@@ -546,8 +686,10 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           isCanalOrDrawbridge(tiles[ty + p1dy]?.[tx + p1dx]) ||
           isCanalOrDrawbridge(tiles[ny + p1dy]?.[nx + p1dx]);
 
+        if (loWater && (kind === 'seawall' || (kind === 'cliff' && hiTile.terrain !== 'sand' && hash01(hiTile.x, hiTile.y, 64) < 0.5))) emitRiprap(p0, p1, facing, hiTile.x * 7 + side.length, hiTile.y);
         if (!hasMasonry) {
-          emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y);
+          const lip = kind === 'cliff' && !hiPad && isGrassyGround(hiTile) ? seasonGrass(C.fertile, season, 0) : null;
+          emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, lip);
           return;
         }
 

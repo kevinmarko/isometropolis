@@ -222,7 +222,7 @@ const TL_COL = rgb('#ff2424');
 const TAXI_SIGN = rgb('#ffe58f');
 const WIN_GLASS = P.winDay;
 
-function addHeadAndTailLights(b: VehicleGeoBuilder, w: number, zFront: number, zBack: number, y: number, hlE = 2.6, tlE = 2.3): void {
+function addHeadAndTailLights(b: VehicleGeoBuilder, w: number, zFront: number, zBack: number, y: number, hlE = 1.9, tlE = 1.6): void {
   const lx = w * 0.34;
   b.box(-lx, y, zFront, w * 0.22, 0.01, 0.007, HL_COL, { e: hlE });
   b.box(lx, y, zFront, w * 0.22, 0.01, 0.007, HL_COL, { e: hlE });
@@ -246,21 +246,24 @@ function buildSedan(isTaxi: boolean): THREE.BufferGeometry {
 
   // Underbody & 4 wheels
   b.box(0, 0.007, 0, W * 0.92, 0.008, L * 0.95, CHASSIS);
-  addFourWheels(b, W, L * 0.28, -L * 0.28, 0.011);
+  addFourWheels(b, W, L * 0.28, -L * 0.28, 0.0125);
 
-  // Lower body shell
+  // Lower body shell + bumpers
   b.box(0, 0.013, 0, W, 0.018, L, bodyCol, { t: bodyTint });
-  // Cabin greenhouse
-  b.taperedBox(0, 0.031, -0.005, W * 0.86, L * 0.56, W * 0.72, L * 0.38, 0.017, -0.003, WIN_GLASS, { e: 0.35 });
+  b.box(0, 0.014, L * 0.5, W * 0.96, 0.009, 0.006, CHASSIS);
+  b.box(0, 0.014, -L * 0.5, W * 0.96, 0.009, 0.006, CHASSIS);
+  // Hood and trunk (slightly lower, painted) with glass greenhouse between
+  b.taperedBox(0, 0.031, L * 0.3, W * 0.96, L * 0.3, W * 0.9, L * 0.26, 0.005, 0, bodyCol, { t: bodyTint });
+  b.taperedBox(0, 0.031, -L * 0.32, W * 0.96, L * 0.24, W * 0.9, L * 0.2, 0.006, 0, bodyCol, { t: bodyTint });
+  b.taperedBox(0, 0.031, -0.002, W * 0.88, L * 0.5, W * 0.7, L * 0.34, 0.019, -0.002, WIN_GLASS, { e: 0.35 });
   // Painted roof cap
-  b.box(0, 0.047, -0.008, W * 0.74, 0.004, L * 0.38, bodyCol, { t: bodyTint });
+  b.box(0, 0.049, -0.004, W * 0.68, 0.004, L * 0.3, bodyCol, { t: bodyTint });
 
   if (isTaxi) {
-    // Black/white checker side accent & glowing TAXI roof sign
     b.box(0, 0.021, 0, W + 0.002, 0.004, L * 0.45, CHASSIS);
-    b.box(0, 0.051, -0.004, 0.022, 0.008, 0.014, TAXI_SIGN, { e: 2.4 });
+    b.box(0, 0.053, -0.002, 0.022, 0.008, 0.014, TAXI_SIGN, { e: 2.4 });
   }
-  addHeadAndTailLights(b, W, L * 0.5 + 0.001, -L * 0.5 - 0.001, 0.018, 2.3, 2.0);
+  addHeadAndTailLights(b, W, L * 0.5 + 0.002, -L * 0.5 - 0.002, 0.018, 1.7, 1.5);
   return b.toGeometry();
 }
 
@@ -549,6 +552,7 @@ function buildCargoShip(): THREE.BufferGeometry {
   const L = 1.42, W = 0.41;
   // Red lower waterline hull + dark slate upper gunwale + steel cargo deck
   b.shipHull(L, W, -0.02, 0.042, 0.9, 0.82, P.red, rgb('#28323e'));
+  b.box(0, 0.058, -L * 0.1, W * 1.12, 0.008, L * 0.7, WHITE);
   b.shipHull(L * 0.99, W * 1.01, 0.042, 0.095, 0.92, 0.84, rgb('#28323e'), rgb('#475569'));
 
   // 2x3x2 colorful stacked shipping containers matching ref1 & ref3
@@ -611,7 +615,27 @@ function buildAirship(): THREE.BufferGeometry {
   return b.toGeometry();
 }
 
+/** Visual scale per archetype so vehicles read against 1-tile lanes at zoom 2-3. */
+const ARCHETYPE_SCALE: Partial<Record<ArchetypeId, number>> = {
+  sedan: 1.5, taxi: 1.5, van: 1.5, delivery_van: 1.5, cart: 1.5,
+  truck: 1.35, bus: 1.35, fire_engine: 1.35, medic_cart: 1.4, sanitation_truck: 1.35,
+  tram: 1.15, ferry: 1.35, cargo_ship: 1.25, boat: 1.6,
+};
+
 export function createArchetypeGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
+  const raw = createRawGeometries();
+  for (const id of Object.keys(raw) as ArchetypeId[]) {
+    const k = ARCHETYPE_SCALE[id];
+    if (k && k !== 1) {
+      raw[id].scale(k, k, k);
+      raw[id].computeBoundingSphere();
+      raw[id].computeBoundingBox();
+    }
+  }
+  return raw;
+}
+
+function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
   return {
     sedan: buildSedan(false),
     taxi: buildSedan(true),

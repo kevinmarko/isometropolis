@@ -26,6 +26,7 @@ import {
   weatherCol,
   windowedBlock,
 } from './kit.ts';
+import { LIME_HI, LIME_LO, TEAL, TEAL_DARK } from './heroKit.ts';
 
 export type CivicStructureType =
   | 'town_hall'
@@ -71,31 +72,54 @@ function buildTownHall(lot: Lot): void {
     return;
   }
 
-  // Neoclassical limestone City Hall with verdigris copper dome & portico (matches ref1_coastal_city.jpg)
-  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.08;
-  const wall = wc(era >= 5 ? P.marble[0] : P.limestone[2]);
-  const trim = wc(P.limestone[3]);
-  const domeCol = wc(era >= 5 ? rgb('#38bdf8') : P.copper);
-  const topY = windowedBlock(f, u0, v0, u1, v1, 0.014, 2, {
+  // Neoclassical limestone City Hall: central block + teal copper dome on a drum, columned portico,
+  // broad steps and flanking wings (matches ref1_coastal_city.jpg).
+  const wall = wc(era >= 5 ? P.marble[0] : LIME_HI);
+  const trim = wc(era >= 5 ? P.marble[2] : rgb('#e6dcc6'));
+  const domeCol = wc(era >= 5 ? rgb('#38bdf8') : TEAL);
+  const cu0 = -0.21, cu1 = 0.21, cv0 = -0.34, cv1 = 0.17;
+  // Flanking wings (2 floors, slate hip roofs hidden by parapet)
+  for (const side of [-1, 1]) {
+    const wu0 = side < 0 ? -hu + 0.04 : cu1 - 0.01;
+    const wu1 = side < 0 ? -cu1 + 0.01 : hu - 0.04;
+    const wTop = windowedBlock(f, wu0, -0.28, wu1, 0.1, 0.014, 2, {
+      wall: wc(LIME_LO),
+      trim,
+      roof: wc(P.slate),
+      bayW: 0.1,
+      lit,
+      boarded,
+      shop: false,
+    }, lot.tx * 71 + lot.ty + side);
+    // small copper pavilion roof on each wing end
+    f.hip(s, (wu0 + wu1) / 2, wTop, -0.09, wu1 - wu0 - 0.05, 0.28, 0.06, wc(TEAL_DARK));
+  }
+  const topY = windowedBlock(f, cu0, cv0, cu1, cv1, 0.014, 3, {
     wall,
     trim,
     roof: wc(P.slate),
-    bayW: 0.15,
+    bayW: 0.1,
     piers: true,
     lit,
     boarded,
+    shop: false,
   }, lot.tx * 71 + lot.ty);
-  // Flanking slightly-recessed attic or central pavilion
-  const pW = Math.min(0.32, (u1 - u0) * 0.36);
-  portico(f, -pW, pW, v1 + 0.065, 0.085, 0.014, FLOOR_H * 1.6, 4, wall, true, domeCol);
-  const dTop = domeOnDrum(f, 0, (v0 + v1) / 2 - 0.02, topY, Math.min(0.2, (u1 - u0) * 0.24), 0.1, wall, domeCol, true, boarded ? 0 : lit);
-  clockFace(f, 0, v1 + 0.004, 0, 1, topY - 0.03, 0.036, lit > 0 && !boarded);
+  // Portico: six columns + pediment, with a three-tier flight of steps
+  f.rbox(s, -0.27, cv1 + 0.02, 0.27, cv1 + 0.2, 0.014, 0.014, shade(trim, 0.88));
+  f.rbox(s, -0.25, cv1 + 0.02, 0.25, cv1 + 0.16, 0.028, 0.014, shade(trim, 0.93));
+  portico(f, -0.2, 0.2, cv1 + 0.115, 0.095, 0.042, FLOOR_H * 1.9, 6, trim, true, wc(P.copperDark));
+  // Dome on drum, scaled up so it reads as the focal point
+  const dTop = domeOnDrum(f, 0, (cv0 + cv1) / 2 - 0.02, topY, 0.185, 0.12, trim, domeCol, true, boarded ? 0 : lit);
+  clockFace(f, 0, cv1 + 0.004, 0, 1, topY - 0.03, 0.04, lit > 0 && !boarded);
   if (!boarded) {
-    lampPost(f, -hu + 0.1, hv - 0.04, 0.014, 0.09, lit > 0);
-    lampPost(f, hu - 0.1, hv - 0.04, 0.014, 0.09, lit > 0);
-    flagPole(f, u1 - 0.08, v0 + 0.08, topY, 0.16, civCol);
+    // Fountain + lamps + flag on the forecourt
+    fountain(f, 0, hv - 0.065, 0.04, 0.014, lit > 0);
+    lampPost(f, -hu + 0.07, hv - 0.06, 0.014, 0.09, lit > 0);
+    lampPost(f, hu - 0.07, hv - 0.06, 0.014, 0.09, lit > 0);
+    lampPost(f, -0.3, hv - 0.06, 0.014, 0.09, lit > 0);
+    lampPost(f, 0.3, hv - 0.06, 0.014, 0.09, lit > 0);
+    flagPole(f, 0, (cv0 + cv1) / 2 - 0.02, dTop, 0.14, civCol);
   }
-  void dTop;
 }
 
 function buildMayorsManor(lot: Lot): void {

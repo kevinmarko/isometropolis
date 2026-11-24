@@ -644,8 +644,8 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
 
   const towerIndices: number[] = [];
   if (spanLen >= 5) {
-    const i0 = Math.floor((spanLen - 1) * 0.25);
-    const i1 = spanLen - 1 - i0;
+    const i0 = Math.min(spanLen - 1, Math.floor(spanLen * 0.22));
+    const i1 = Math.min(spanLen - 1, Math.floor(spanLen * 0.78));
     towerIndices.push(i0);
     if (i1 !== i0) towerIndices.push(i1);
   } else if (spanLen >= 2) {
@@ -719,27 +719,27 @@ function getBridgeDeckHeightAtFrac(
   if (info.isStartElevated || info.isEndElevated) {
     const highY = Math.max(hStart, hEnd);
     if (info.isStartElevated && info.isEndElevated) {
-      return highY + Math.sin(s * Math.PI) * 0.03;
+      return highY;
     }
-    const lastTowerS = (info.towerIndices[info.towerIndices.length - 1] + 0.5) / Math.max(1, info.spanLen);
+    const lastTowerS = (info.towerIndices[info.towerIndices.length - 1] + 0.8) / Math.max(1, info.spanLen);
     const firstTowerS = (info.towerIndices[0] + 0.5) / Math.max(1, info.spanLen);
     if (info.isStartElevated && !info.isEndElevated) {
       // Flat/cambered through both towers, smoothly descending after last tower to east shore
-      const rampStart = Math.min(0.85, Math.max(0.72, lastTowerS + 0.02));
+      const rampStart = Math.min(0.8, Math.max(0.6, lastTowerS - 0.02));
       if (s <= rampStart) {
-        const u = s / rampStart;
-        return highY + Math.sin(u * Math.PI) * 0.03;
+        return highY;
       }
-      const k = smoothstep01((s - rampStart) / Math.max(0.05, 1 - rampStart));
+      const kl = (s - rampStart) / Math.max(0.05, 1 - rampStart);
+      const k = 0.5 * smoothstep01(kl) + 0.5 * kl;
       return highY + (hEnd - highY) * k;
     }
     // End elevated, start surface
-    const rampEnd = Math.max(0.15, Math.min(0.28, firstTowerS - 0.02));
+    const rampEnd = Math.max(0.2, Math.min(0.4, firstTowerS + 0.02));
     if (s >= rampEnd) {
-      const u = (s - rampEnd) / Math.max(0.05, 1 - rampEnd);
-      return highY + Math.sin(u * Math.PI) * 0.03;
+      return highY;
     }
-    const k = smoothstep01(s / Math.max(0.05, rampEnd));
+    const kl = s / Math.max(0.05, rampEnd);
+    const k = 0.5 * smoothstep01(kl) + 0.5 * kl;
     return hStart + (highY - hStart) * k;
   }
 

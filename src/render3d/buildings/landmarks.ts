@@ -29,6 +29,7 @@ import {
   windowRows,
   windowedBlock,
 } from './kit.ts';
+import { BRICK, CONCRETE, LIME_HI, LIME_LO, SANDSTONE, TEAL, TEAL_DARK, archFace, gantryCrane, sawtooth } from './heroKit.ts';
 
 export type LandmarkStructureType =
   | 'grand_central'
@@ -55,10 +56,10 @@ function buildGrandCentral(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN;
   const shedV0 = -hv + MARGIN, shedV1 = Math.min(0.22, hv * 0.28);
   const headV0 = shedV1, headV1 = hv - MARGIN - 0.06;
-  const limestone = wc(P.limestone[2]);
-  const trim = wc(P.limestone[3]);
-  const copper = wc(P.copper);
-  const copperDark = wc(P.copperDark);
+  const limestone = wc(LIME_HI);
+  const trim = wc(rgb('#e8dfca'));
+  const copper = wc(TEAL);
+  const copperDark = wc(TEAL_DARK);
   const gold = wc(P.gold);
 
   // 1. Elevated masonry viaduct substructure & 3 parallel iron-and-glass barrel-vaulted train sheds
@@ -77,8 +78,8 @@ function buildGrandCentral(lot: Lot): void {
     f.rbox(s, u0 + 0.02, sv0 + 0.02, u1 - 0.02, sv1 - 0.02, deckY, 0.02, wc(P.limestone[3]));
     if (lit > 0 && !boarded) {
       f.rbox(e, u0 + 0.04, svm - 0.025, u1 - 0.04, svm + 0.025, deckY + 0.021, 0.008, rgb('#e5a952'), { e: 0.55 });
-      f.face(e, u1, svm, 1, 0, -shedSpan * 0.34, shedSpan * 0.34, deckY + 0.02, deckY + rise * 0.72, rgb('#d99b43'), 0.48, 0.005);
-      f.face(e, u0, svm, -1, 0, -shedSpan * 0.34, shedSpan * 0.34, deckY + 0.02, deckY + rise * 0.72, rgb('#d99b43'), 0.48, 0.005);
+      archFace(f, e, u1, svm, 1, 0, 0, shedSpan * 0.4, deckY + 0.02, deckY + rise * 0.95, rgb('#ffcf7a'), 0.7, 0.006);
+      archFace(f, e, u0, svm, -1, 0, 0, shedSpan * 0.4, deckY + 0.02, deckY + rise * 0.95, rgb('#ffcf7a'), 0.7, 0.006);
     }
     // Glowing translucent glass barrel vault (fixed barrelU winding!)
     f.barrelU(
@@ -89,13 +90,13 @@ function buildGrandCentral(lot: Lot): void {
       sv1,
       deckY + 0.02,
       rise,
-      boarded ? rgb('#232a33') : rgb('#d49a4a'),
-      10,
-      lit > 0 && !boarded ? 0.38 : 0,
+      boarded ? rgb('#232a33') : rgb('#c9bc92'),
+      12,
+      lit > 0 && !boarded ? 0.42 : 0,
       wc(P.steelDark)
     );
     // True curved steel arch rib bands along u
-    const ribs = 6;
+    const ribs = 9;
     for (let k = 0; k <= ribs; k++) {
       const ru = u0 + (k / ribs) * (u1 - u0);
       f.barrelU(m, ru - 0.012, ru + 0.012, sv0 - 0.003, sv1 + 0.003, deckY + 0.02, rise + 0.007, P.steelDark, 10);
@@ -110,27 +111,41 @@ function buildGrandCentral(lot: Lot): void {
   band(f, u0, headV0, u1, headV1, 0.015 + headH - 0.034, 0.03, 0.018, trim);
   parapet(f, u0, headV0, u1, headV1, 0.015 + headH, 0.03, 0.02, trim);
 
-  // 3 Giant arched thermal clerestory windows on +v front & -u flank
+  // Giant arched windows on +v front (5 bays) with stone surrounds + glowing entrance arches
   const headW = u1 - u0;
-  for (let i = 0; i < 3; i++) {
-    const cu = u0 + ((i + 0.5) / 3) * headW;
-    const hw = headW * 0.11;
-    if (lit > 0 && !boarded) {
-      f.face(e, cu, headV1, 0, 1, -hw, hw, 0.12, headH - 0.08, rgb('#e5a952'), 0.56, 0.006);
-      // Ground entrance portal glow
-      f.face(e, cu, headV1, 0, 1, -hw * 0.7, hw * 0.7, 0.02, 0.12, rgb('#d99b43'), 0.62, 0.006);
-    } else {
-      f.face(s, cu, headV1, 0, 1, -hw, hw, 0.12, headH - 0.08, P.winDay, 0, 0.006);
-    }
-    // Paired pilasters between thermal bays
-    if (i < 2) {
-      const pu = u0 + ((i + 1) / 3) * headW;
-      f.box(s, pu, 0.015, headV1 + 0.01, 0.038, headH - 0.02, 0.024, trim);
+  const nb = 5;
+  const glowCol = rgb('#ffd890');
+  const glassDay = rgb('#44607a');
+  const cvMid = (headV0 + headV1) / 2;
+  for (let i = 0; i < nb; i++) {
+    const tc = u0 + ((i + 0.5) / nb) * headW;
+    const hw = headW / nb * 0.34;
+    const on = lit > 0 && !boarded;
+    archFace(f, s, tc, headV1, 0, 1, 0, hw + 0.014, 0.1, headH - 0.055, trim, 0, 0.0035);
+    archFace(f, on ? e : s, tc, headV1, 0, 1, 0, hw, 0.115, headH - 0.07, on ? glowCol : glassDay, on ? 0.9 : 0, 0.006);
+    // mullion + transom
+    f.box(s, tc, 0.115, headV1 + 0.007, 0.008, headH - 0.185, 0.006, trim);
+    f.box(s, tc, 0.115 + (headH - 0.185) * 0.55, headV1 + 0.007, hw * 2, 0.008, 0.006, trim);
+    // ground-floor arcade arch
+    archFace(f, on ? e : s, tc, headV1, 0, 1, 0, hw * 0.7, 0.02, 0.1, on ? rgb('#ffcf7a') : rgb('#2a2f36'), on ? 1 : 0, 0.006);
+    // pilaster between bays
+    if (i < nb - 1) {
+      const pu = u0 + ((i + 1) / nb) * headW;
+      f.box(s, pu, 0.015, headV1 + 0.012, 0.03, headH - 0.02, 0.024, trim);
     }
   }
-  // South (-u) flank arched windows
-  windowRows(f, u0, headV0, u1, headV1, 3, [0.16, 0.34], lot.tx * 31 + lot.ty, { bays: 2, wFrac: 0.62, winH: 0.13, lit: boarded || lit === 0 ? 0 : Math.max(lit, 0.85) });
-  windowRows(f, u0, headV0, u1, headV1, 1, [0.16, 0.34], lot.tx * 37 + lot.ty, { bays: 2, wFrac: 0.62, winH: 0.13, lit: boarded || lit === 0 ? 0 : Math.max(lit, 0.85) });
+  // Flank arched windows on both ends (+u / -u)
+  for (const [uu, nu] of [[u1, 1], [u0, -1]] as Array<[number, number]>) {
+    const nf = 4;
+    const span = headV1 - headV0;
+    for (let i = 0; i < nf; i++) {
+      const tc = ((i + 0.5) / nf - 0.5) * span * (nu > 0 ? -1 : 1) * -1;
+      const hw = span / nf * 0.3;
+      const on = lit > 0 && !boarded;
+      archFace(f, s, uu, cvMid, nu, 0, tc, hw + 0.01, 0.1, headH - 0.06, trim, 0, 0.0035);
+      archFace(f, on ? e : s, uu, cvMid, nu, 0, tc, hw, 0.11, headH - 0.07, on ? glowCol : glassDay, on ? 0.85 : 0, 0.006);
+    }
+  }
 
   // Patinated verdigris-copper mansard roof + gilded cresting
   const roofY = 0.015 + headH;

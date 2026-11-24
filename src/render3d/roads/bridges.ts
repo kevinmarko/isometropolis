@@ -22,12 +22,15 @@ const C = {
   // Golden Gate suspension
   ggRed: rgb('#c93d26'),
   ggBright: rgb('#e25238'),
-  ggCable: rgb('#d84a30'),
+  ggTower: rgb('#c0362c'),
+  ggEdge: rgb('#e0674c'),
+  ggHanger: rgb('#b02f1c'),
+  ggCable: rgb('#a8321f'),
   beaconRed: rgb('#ef4444'),
   // Steel truss
-  steelLight: rgb('#cfd9e3'),
-  steelMid: rgb('#889bb0'),
-  steelDark: rgb('#5e7185'),
+  steelLight: rgb('#6b7886'),
+  steelMid: rgb('#566270'),
+  steelDark: rgb('#454f5b'),
   // Stone arch / causeway / drawbridge
   stoneLight: rgb('#c9bfa9'),
   stoneMid: rgb('#a39985'),
@@ -161,8 +164,11 @@ function emitDashedBridge(g: GeoBatch, pts: V3[], width: number, col: RGB, lift:
   }
 }
 
+/** Fractions of the whole span (0..1) where the two Golden Gate-style towers stand. */
+export const SUSP_TOWER_FRAC: [number, number] = [0.22, 0.78];
+
 function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): void {
-  const { tiles } = ctx;
+  const { tiles, mesh } = ctx;
   const gGround = ctx.batches.ground;
   const gSolid = ctx.batches.solid;
   const gMetal = ctx.batches.metal;
@@ -176,14 +182,15 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
   const latCenter = (info.latMin + info.latMax + 1) * 0.5;
   const deckW = latCount >= 2 ? 1.88 : 0.88;
   const cableHalfOff = latCount >= 2 ? 0.90 : 0.42;
+  const EW = info.axis === 'EW';
 
   const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, latCenter, 4);
   emitSlopedBoxSoffit(gSolid, pts, deckW, 0.09, C.girder, -0.002);
   gGround.ribbon(pts, deckW, C.asphalt, 0);
 
-  // Outer concrete/steel barriers + center median if 2-wide
-  emitSlopedCurb(gSolid, pts, deckW * 0.5 - 0.03, 0.068, -0.005, 0.065, C.ggRed, C.ggBright);
-  emitSlopedCurb(gSolid, pts, -(deckW * 0.5 - 0.03), 0.068, -0.005, 0.065, C.ggRed, C.ggBright);
+  // Stiffening-truss edge rails (orange) with a lighter top line, median if 2-wide
+  emitSlopedCurb(gSolid, pts, deckW * 0.5 - 0.03, 0.07, -0.005, 0.065, C.ggRed, C.ggEdge);
+  emitSlopedCurb(gSolid, pts, -(deckW * 0.5 - 0.03), 0.07, -0.005, 0.065, C.ggRed, C.ggEdge);
   if (latCount >= 2) {
     emitSlopedCurb(gSolid, pts, 0, 0.055, -0.005, 0.065, C.concreteLight, C.concreteCap);
     gGround.ribbon(pts, 0.018, C.yellow, 0.002, 0.08);
@@ -194,117 +201,134 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
     emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, 0);
   }
 
-  // Parabolic suspension cable profile across the entire span
-  const spanLen = Math.max(1, info.spanLen);
-  const t0S = (info.towerIndices[0] + 0.5) / spanLen;
-  const t1S = (info.towerIndices[info.towerIndices.length - 1] + 0.5) / spanLen;
-  const midDeckY = pts[Math.floor(pts.length / 2)][1];
-  const towerCrownOffset = 1.48;
-  // Base deck height at tower locations (stay level with elevated end)
-  const towerRefY = info.isStartElevated || info.isEndElevated ? Math.max(info.startElevY, info.endElevY) : midDeckY;
-  const towerTopY = towerRefY + towerCrownOffset;
+  // ---- geometry shared by every tile of the span (pure function of span info) ----
+  const L = Math.max(1, info.spanLen);
+  const tileAt = (i: number): [number, number] => (EW ? [tx - info.indexInSpan + i, ty] : [tx, ty - info.indexInSpan + i]);
+  const hasTowers = L >= 5;
+  const sT0 = hasTowers ? SUSP_TOWER_FRAC[0] : 0.5;
+  const sT1 = hasTowers ? SUSP_TOWER_FRAC[1] : 0.5;
+  const towerTileIdx = [Math.min(L - 1, Math.floor(sT0 * L))];
+  if (hasTowers) towerTileIdx.push(Math.min(L - 1, Math.floor(sT1 * L)));
+  const deckAtTower = (k: number): number => {
+    const [ttx, tty] = tileAt(towerTileIdx[k]);
+    const f = (k === 0 ? sT0 : sT1) * L - towerTileIdx[k];
+    return getRoadDeckHeightAt(mesh, tiles, ttx + (EW ? f : latCenter), tty + (EW ? latCenter : f), 'bridge');
+  };
+  const deckRef = deckAtTower(0);
+  const towerTopY = deckRef + 1.52;
+  const sag = 0.25; // mid-span cable height above deck
+  const anchor0 = (info.startElevY ?? deckRef) + 0.09;
+  const anchor1 = (info.endElevY ?? deckRef) + 0.09;
 
-  const cableYAtS = (s: number, localDeckY: number): number => {
-    const lowSagY = towerRefY + 0.15;
-    if (info.towerIndices.length === 1) {
-      const dist = Math.abs(s - t0S) / Math.max(0.25, t0S);
-      const y = towerTopY - (towerTopY - localDeckY) * dist * dist;
-      return Math.max(localDeckY + 0.07, y);
+  const cableYAtS = (s: number): number => {
+    if (!hasTowers) {
+      const u = (s - 0.5) / 0.5;
+      return deckRef + sag + (towerTopY - deckRef - sag) * u * u;
     }
-    if (s <= t0S) {
-      const u = 1 - s / Math.max(0.05, t0S);
-      const y = towerTopY - (towerTopY - (info.isStartElevated ? info.startElevY : localDeckY)) * (u * u);
-      return Math.max(localDeckY + 0.07, y);
-    }
-    if (s >= t1S) {
-      const u = (s - t1S) / Math.max(0.05, 1 - t1S);
-      const endAnchorY = (info.isEndElevated ? info.endElevY : localDeckY) + 0.09;
-      const y = towerTopY - (towerTopY - endAnchorY) * (u * u);
-      return Math.max(localDeckY + 0.09, y);
-    }
-    // Center parabolic sag between towers
-    const midS = (t0S + t1S) * 0.5;
-    const halfSpan = Math.max(0.05, (t1S - t0S) * 0.5);
-    const u = (s - midS) / halfSpan;
-    return lowSagY + (towerTopY - lowSagY) * (u * u);
+    if (s < sT0) return anchor0 + (towerTopY - anchor0) * (s / sT0); // straight backstay
+    if (s > sT1) return anchor1 + (towerTopY - anchor1) * ((1 - s) / (1 - sT1));
+    const mid = (sT0 + sT1) * 0.5;
+    const half = (sT1 - sT0) * 0.5;
+    const u = (s - mid) / half;
+    return deckRef + sag + (towerTopY - deckRef - sag) * u * u; // true parabola
   };
 
-  // Main cables & vertical suspender hangers
-  const cablePtsL: V3[] = [];
-  const cablePtsR: V3[] = [];
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i];
-    const u = i / (pts.length - 1);
-    const s = (info.indexInSpan + u) / spanLen;
-    const cy = cableYAtS(s, p[1]);
-    if (info.axis === 'EW') {
-      cablePtsL.push([p[0], cy, p[2] - cableHalfOff]);
-      cablePtsR.push([p[0], cy, p[2] + cableHalfOff]);
-    } else {
-      cablePtsL.push([p[0] - cableHalfOff, cy, p[2]]);
-      cablePtsR.push([p[0] + cableHalfOff, cy, p[2]]);
+  // Main cables: finely sampled so the parabola reads smooth
+  const CSEG = 12;
+  const along = (u: number): number => (EW ? tx : ty) + u;
+  const cableAt = (u: number, side: number, y: number): V3 =>
+    EW ? [along(u), y, latCenter + side * cableHalfOff] : [latCenter + side * cableHalfOff, y, along(u)];
+  for (const side of [-1, 1]) {
+    let prev: V3 | null = null;
+    for (let i = 0; i <= CSEG; i++) {
+      const u = i / CSEG;
+      const s = (info.indexInSpan + u) / L;
+      const p = cableAt(u, side, cableYAtS(s));
+      if (prev) emitStrut3D(gMetal, prev, p, 0.024, C.ggCable);
+      prev = p;
     }
   }
-  for (let i = 0; i < cablePtsL.length - 1; i++) {
-    emitStrut3D(gMetal, cablePtsL[i], cablePtsL[i + 1], 0.026, C.ggCable);
-    emitStrut3D(gMetal, cablePtsR[i], cablePtsR[i + 1], 0.026, C.ggCable);
-  }
-  // Vertical hangers
-  for (let i = 1; i < pts.length; i++) {
-    const p = pts[i];
-    const cL = cablePtsL[i];
-    const cR = cablePtsR[i];
-    if (cL[1] > p[1] + 0.08) emitStrut3D(gMetal, [cL[0], p[1] + 0.05, cL[2]], cL, 0.011, C.ggBright);
-    if (cR[1] > p[1] + 0.08) emitStrut3D(gMetal, [cR[0], p[1] + 0.05, cR[2]], cR, 0.011, C.ggBright);
+
+  // Vertical hangers: fixed world spacing, skipping the stretch where the cable meets the deck/towers
+  const HANGER = 0.2;
+  for (let k = Math.ceil(info.indexInSpan / HANGER - 1e-6); k * HANGER < info.indexInSpan + 1 - 1e-6; k++) {
+    const u = k * HANGER - info.indexInSpan;
+    if (u < 0) continue;
+    const s = (info.indexInSpan + u) / L;
+    if (hasTowers && (Math.abs(s - sT0) < 0.02 || Math.abs(s - sT1) < 0.02)) continue;
+    const dy = getRoadDeckHeightAt(mesh, tiles, EW ? tx + Math.min(u, 0.9999) : latCenter, EW ? latCenter : ty + Math.min(u, 0.9999), 'bridge');
+    const cy = cableYAtS(s);
+    if (cy < dy + 0.12) continue;
+    for (const side of [-1, 1]) {
+      const a = cableAt(u, side, dy + 0.06);
+      const b = cableAt(u, side, cy);
+      emitStrut3D(gMetal, a, b, 0.0085, C.ggHanger);
+    }
   }
 
-  // Twin H-Towers at towerIndices
-  if (info.towerIndices.includes(info.indexInSpan)) {
-    const txC = info.axis === 'EW' ? tx + 0.5 : latCenter;
-    const tzC = info.axis === 'NS' ? ty + 0.5 : latCenter;
-    const caissonTop = WATER_Y + 0.14;
-    const caissonBot = WATER_Y - 0.18;
-    // Concrete caisson base straddling both cables
+  // Towers (each stands in exactly one tile, at its fractional position)
+  let hasTowerHere = false;
+  for (let k = 0; k < towerTileIdx.length; k++) {
+    if (towerTileIdx[k] !== info.indexInSpan) continue;
+    hasTowerHere = true;
+    const f = (k === 0 ? sT0 : sT1) * L - info.indexInSpan;
+    const txC = EW ? tx + f : latCenter;
+    const tzC = EW ? latCenter : ty + f;
+    const deckY = deckAtTower(k);
+    const baseY = WATER_Y - 0.2;
+    const legs: [number, number][] = [-1, 1].map((s) => [EW ? txC : txC + s * cableHalfOff, EW ? tzC + s * cableHalfOff : tzC]);
+
+    // Piers: a stout tapered column under each leg plus a cap beam under the deck
+    for (const [lx, lz] of legs) {
+      gSolid.box(lx, baseY, lz, 0.40, 0.2, 0.40, shade(C.caisson, 0.86)); // fender footing
+      gSolid.box(lx, baseY + 0.2, lz, 0.30, Math.max(0.05, deckY - 0.09 - baseY - 0.2), 0.30, C.caisson, { top: C.concreteLight });
+    }
     gSolid.box(
       txC,
-      caissonBot,
+      deckY - 0.2,
       tzC,
-      info.axis === 'EW' ? 0.34 : deckW + 0.28,
-      caissonTop - caissonBot,
-      info.axis === 'NS' ? 0.34 : deckW + 0.28,
-      C.caisson,
-      { top: C.concreteLight }
+      EW ? 0.3 : deckW + 0.34,
+      0.11,
+      EW ? deckW + 0.34 : 0.3,
+      C.concrete,
+      { top: C.concreteCap }
     );
 
-    const towerH = towerTopY - caissonTop;
-    for (const s of [-1, 1]) {
-      const lx = info.axis === 'EW' ? txC : txC + s * cableHalfOff;
-      const lz = info.axis === 'NS' ? tzC : tzC + s * cableHalfOff;
-      // Stepped Art-Deco Golden Gate tower leg (lower, mid, upper tiers)
-      gMetal.box(lx, caissonTop, lz, 0.14, towerH * 0.45, 0.14, C.ggRed);
-      gMetal.box(lx, caissonTop + towerH * 0.45, lz, 0.11, towerH * 0.32, 0.11, C.ggBright);
-      gMetal.box(lx, caissonTop + towerH * 0.77, lz, 0.085, towerH * 0.23, 0.085, C.ggBright);
-      // Aviation warning beacon at crown
-      gEmis.box(lx, towerTopY + 0.025, lz, 0.045, 0.045, 0.045, C.beaconRed, { e: 1.0 });
+    // Legs: 0.14 at deck tapering to 0.10 at crown, in three tiers; Art-Deco setbacks
+    const legH = towerTopY - deckY;
+    for (const [lx, lz] of legs) {
+      gMetal.box(lx, deckY - 0.1, lz, 0.15, legH * 0.34 + 0.1, 0.15, C.ggTower);
+      gMetal.box(lx, deckY + legH * 0.34, lz, 0.125, legH * 0.34, 0.125, C.ggTower);
+      gMetal.box(lx, deckY + legH * 0.68, lz, 0.10, legH * 0.32, 0.10, C.ggTower);
+      gMetal.box(lx, towerTopY, lz, 0.13, 0.03, 0.13, shade(C.ggTower, 0.85)); // saddle cap
+      gEmis.box(lx, towerTopY + 0.03, lz, 0.04, 0.04, 0.04, C.beaconRed, { e: 1.0 });
     }
-
-    // Portal cross-struts connecting the two legs
-    const strutHeights = [towerRefY - 0.12, towerRefY + 0.52, towerRefY + 1.02, towerTopY - 0.08];
-    for (const sy of strutHeights) {
-      gMetal.box(
-        txC,
-        sy,
-        tzC,
-        info.axis === 'EW' ? 0.09 : cableHalfOff * 2,
-        0.09,
-        info.axis === 'NS' ? 0.09 : cableHalfOff * 2,
-        C.ggBright
-      );
+    // Portal cross-bracing: 4 struts, with X diagonals between the lower ones (up to ~70% height)
+    const ys = [deckY + 0.12, deckY + legH * 0.36, deckY + legH * 0.68, towerTopY - 0.07];
+    const L0 = legs[0];
+    const L1 = legs[1];
+    for (const sy of ys) {
+      gMetal.box(txC, sy - 0.035, tzC, EW ? 0.085 : cableHalfOff * 2, 0.07, EW ? cableHalfOff * 2 : 0.085, C.ggTower);
     }
-  } else if (info.indexInSpan === info.spanLen - 1 && !info.isEndElevated) {
+    for (let i = 0; i < 2; i++) {
+      const y0 = ys[i] + 0.035;
+      const y1 = ys[i + 1] - 0.035;
+      emitStrut3D(gMetal, [L0[0], y0, L0[1]], [L1[0], y1, L1[1]], 0.012, C.ggTower);
+      emitStrut3D(gMetal, [L1[0], y0, L1[1]], [L0[0], y1, L0[1]], 0.012, C.ggTower);
+    }
+  }
+  if (hasTowerHere) return;
+  if (info.indexInSpan === info.spanLen - 1 && !info.isEndElevated) {
     // Support pier under the far-shore approach ramp
     const p = pts[2];
-    emitBridgePier(gSolid, p[0], p[2], p[1] - 0.09, info.axis === 'EW' ? 0.24 : deckW * 0.75, info.axis === 'NS' ? 0.24 : deckW * 0.75);
+    emitBridgePier(gSolid, p[0], p[2], p[1] - 0.09, EW ? 0.24 : deckW * 0.75, EW ? deckW * 0.75 : 0.24);
+  } else if (hasTowers) {
+    // Slender approach piers in the side spans where the deck stands well above the water
+    const s = (info.indexInSpan + 0.5) / L;
+    if (s < sT0 - 0.04 || s > sT1 + 0.04) {
+      const p = pts[2];
+      if (p[1] - WATER_Y > 0.45) emitBridgePier(gSolid, p[0], p[2], p[1] - 0.09, EW ? 0.2 : deckW * 0.7, EW ? deckW * 0.7 : 0.2);
+    }
   }
 }
 
@@ -364,10 +388,10 @@ function emitSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
 
     // Parabolic arch ribs, lower tie chord, vertical hangers, Warren diagonals & overhead wind bracing
     for (let i = 0; i < ribL.length - 1; i++) {
-      emitStrut3D(gMetal, ribL[i], ribL[i + 1], 0.028, C.steelLight);
-      emitStrut3D(gMetal, ribR[i], ribR[i + 1], 0.028, C.steelLight);
-      emitStrut3D(gMetal, lowerChordL[i], lowerChordL[i + 1], 0.022, C.steelMid);
-      emitStrut3D(gMetal, lowerChordR[i], lowerChordR[i + 1], 0.022, C.steelMid);
+      emitStrut3D(gMetal, ribL[i], ribL[i + 1], 0.036, C.steelLight);
+      emitStrut3D(gMetal, ribR[i], ribR[i + 1], 0.036, C.steelLight);
+      emitStrut3D(gMetal, lowerChordL[i], lowerChordL[i + 1], 0.03, C.steelMid);
+      emitStrut3D(gMetal, lowerChordR[i], lowerChordR[i + 1], 0.03, C.steelMid);
 
       // Vertical posts & diagonals
       emitStrut3D(gMetal, lowerChordL[i], ribL[i], 0.015, C.steelMid);

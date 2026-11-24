@@ -47,18 +47,20 @@ interface RoadAgent {
 }
 
 const SEDAN_COLORS = [
-  0xc43a31, // crimson
-  0xe8e6e0, // cream white
-  0x2f4a7a, // navy
-  0x4b5563, // slate
-  0x2d6a4f, // forest
-  0xd97706, // amber
-  0x8a2f2f, // burgundy
-  0x3b82f6, // azure
+  0xb5453a, // brick red
+  0xe9e4d8, // ivory
+  0x35527f, // denim
+  0x59616b, // graphite
+  0x3f7a5c, // sage green
+  0xd9a13a, // mustard
+  0x7d3b3b, // wine
+  0x5d93b8, // sky
+  0xf0efe9, // white
+  0x8b6b4a, // tan
 ];
 
-const VAN_COLORS = [0xf8fafc, 0xe2e8f0, 0x3b82f6, 0x10b981, 0xf59e0b];
-const TRUCK_COLORS = [0xdc2626, 0x2563eb, 0xf8fafc, 0x059669, 0xd97706];
+const VAN_COLORS = [0xf3f1ea, 0xd5dbe2, 0x4a7fb5, 0x4f9a7a, 0xd9a13a];
+const TRUCK_COLORS = [0xb5453a, 0x3f68a5, 0xeeece5, 0x3f8a6a, 0xc98a3a];
 
 function isSurfaceDriveable(t: Tile | undefined): boolean {
   if (!t) return false;

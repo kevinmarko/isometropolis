@@ -21,9 +21,9 @@ const C = {
   asphalt: rgb('#495059'),
   asphaltDark: rgb('#3d434b'),
   asphaltHwy: rgb('#383f48'),
-  sidewalk: rgb('#dbd2c2'),
+  sidewalk: rgb('#c4beb0'),
   sidewalkJoint: rgb('#b8ae9e'),
-  curb: rgb('#bfb6a4'),
+  curb: rgb('#9a958a'),
   curbDark: rgb('#8f8778'),
   white: rgb('#f1f5f9'),
   yellow: rgb('#facc15'),
@@ -55,7 +55,7 @@ const C = {
   // Lamps & Emissives
   warmLamp: rgb('#fef08a'),
   coolLamp: rgb('#e0f2fe'),
-  lampPool: rgb('#8a6838'),
+  lampPool: rgb('#c4beb0'), // = sidewalk tone so the pool is invisible by day
   // Roundabout / Flowers / Fountain
   flowerRed: rgb('#e11d48'),
   flowerGold: rgb('#f59e0b'),
@@ -148,6 +148,12 @@ function emitDisc(g: GeoBatch, cx: number, y: number, cz: number, r: number, seg
   }
 }
 
+/** Soft two-step warm light pool: blends with pavement by day, faint glow at night. */
+function emitLampPool(g: GeoBatch, cx: number, y: number, cz: number, r: number, col: RGB = C.lampPool): void {
+  emitDisc(g, cx, y, cz, r, 10, col, 0.025);
+  emitDisc(g, cx, y + 0.0004, cz, r * 0.55, 10, col, 0.05);
+}
+
 /** Emits a flat annular ring in XZ plane. */
 function emitRing(
   g: GeoBatch,
@@ -231,7 +237,7 @@ function emitStreetLamp(
     solid.box(x, y + height - 0.02, z, 0.042, 0.014, 0.042, C.iron);
     emis.box(x, y + height - 0.055, z, 0.032, 0.035, 0.032, C.warmLamp, { e: 1.0 });
     if (poolY !== undefined) {
-      emitDisc(emis, x, poolY, z, 0.16, 8, C.lampPool, 0.2);
+      emitLampPool(emis, x, poolY, z, 0.16);
     }
     return;
   }
@@ -248,7 +254,7 @@ function emitStreetLamp(
       emis.box(hx, y + height - 0.035, hz, 0.03, 0.02, 0.03, C.warmLamp, { e: 1.0 });
     }
     if (poolY !== undefined) {
-      emitDisc(emis, x, poolY, z, 0.20, 8, C.lampPool, 0.18);
+      emitLampPool(emis, x, poolY, z, 0.20);
     }
     return;
   }
@@ -262,7 +268,7 @@ function emitStreetLamp(
   metal.box((x + ax) * 0.5, y + height - 0.012, (z + az) * 0.5, Math.abs(armDirX) * 0.14 + 0.02, 0.012, Math.abs(armDirZ) * 0.14 + 0.02, col);
   emis.box(ax, y + height - 0.026, az, 0.036, 0.016, 0.036, bulbCol, { e: 1.0 });
   if (poolY !== undefined) {
-    emitDisc(emis, ax, poolY, az, 0.18, 8, C.lampPool, 0.18);
+    emitLampPool(emis, ax, poolY, az, 0.18, style === 'highway' ? C.asphaltHwy : C.lampPool);
   }
 }
 
@@ -693,6 +699,22 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       const lx = tx + 0.11, lz = ty + 0.11;
       const ly = yAt(lx, lz) + spec.sidewalkH;
       emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', 1, 1, ly + 0.002);
+    }
+    // Sparse parked car at the kerb on straight blocks
+    if (topo.armCount === 2 && !topo.isBend && (topo.orthoMask === 5 || topo.orthoMask === 10) && hash01(tx, ty, 77) < 0.22) {
+      const ns = topo.orthoMask === 5;
+      const side = hash01(tx, ty, 78) < 0.5 ? -1 : 1;
+      const off = side * (spec.kRoad - 0.055);
+      const along = 0.3 + hash01(tx, ty, 79) * 0.4;
+      const cx = ns ? tx + 0.5 + off : tx + along;
+      const cz = ns ? ty + along : ty + 0.5 + off;
+      const cy = yAt(cx, cz) + 0.004;
+      const carCols = [rgb('#b8433a'), rgb('#3f6fa8'), rgb('#e3dfd4'), rgb('#2f3a46'), rgb('#d1a43a'), rgb('#4f8a5a')];
+      const col = carCols[Math.floor(hash01(tx, ty, 80) * carCols.length)];
+      const lx = ns ? 0.075 : 0.16;
+      const lz = ns ? 0.16 : 0.075;
+      gSolid.box(cx, cy, cz, lx, 0.035, lz, col);
+      gSolid.box(cx, cy + 0.035, cz, ns ? lx * 0.9 : lx * 0.5, 0.03, ns ? lz * 0.5 : lz * 0.9, shade(col, 0.8));
     }
   } else if (style === 'one_way') {
     const dir = t.roadDir ?? (straightAxis === 'NS' ? 4 : 2);

@@ -16,15 +16,15 @@ import {
 import { emitSlopedCurb } from './surfaceRoads.ts';
 
 const C = {
-  asphalt: rgb('#3d434b'),
+  asphalt: rgb('#3a3d42'),
   asphaltRamp: rgb('#434952'),
-  girder: rgb('#838c98'),
+  girder: rgb('#6a6f76'),
   girderDark: rgb('#6c7480'),
-  barrier: rgb('#cbd5e1'),
-  barrierCap: rgb('#e2e8f0'),
+  barrier: rgb('#c9c6bd'),
+  barrierCap: rgb('#dcd9d0'),
   median: rgb('#d8dee6'),
-  pier: rgb('#94a3b8'),
-  pierCap: rgb('#b0bac7'),
+  pier: rgb('#a8a39a'),
+  pierCap: rgb('#b7b2a8'),
   white: rgb('#f1f5f9'),
   yellow: rgb('#facc15'),
   pole: rgb('#94a3b8'),

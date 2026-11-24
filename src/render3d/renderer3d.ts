@@ -12,6 +12,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraState, MAP_SIZE, Season, Tile } from '../types.ts';
@@ -32,6 +33,7 @@ import {
   getStdMaterial,
   getTerrainMaterial,
   setMaterialsNightFactor,
+  setMaterialsSkyColor,
   setMaterialsTime,
 } from './materials3d.ts';
 import { buildTerrainChunk } from './terrain3d.ts';
@@ -263,6 +265,97 @@ export function collectChunksToEnqueueOnDirty(
   return { chunks, fullScan: false };
 }
 
+/**
+ * Final colour grade (runs after OutputPass, on display-referred sRGB values):
+ * midtone saturation, gentle contrast, cool shadows / warm highlights split-tone, vignette.
+ */
+const GradeShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uSat: { value: 0.1 },
+    uContrast: { value: 0.08 },
+    uShadowTint: { value: new THREE.Color('#2c3e66') },
+    uShadowAmt: { value: 0.06 },
+    uHighTint: { value: new THREE.Color('#fff1d6') },
+    uHighAmt: { value: 0.04 },
+    uVignette: { value: 0.12 },
+    uLift: { value: 0.0 },
+    uNight: { value: 0.0 },
+  },
+  vertexShader: `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+  fragmentShader: `
+uniform sampler2D tDiffuse;
+uniform float uSat;
+uniform float uContrast;
+uniform vec3 uShadowTint;
+uniform float uShadowAmt;
+uniform vec3 uHighTint;
+uniform float uHighAmt;
+uniform float uVignette;
+uniform float uLift;
+uniform float uNight;
+varying vec2 vUv;
+const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
+void main() {
+  vec4 src = texture2D(tDiffuse, vUv);
+  vec3 col = src.rgb;
+  float l = dot(col, LW);
+  float mid = 1.0 - abs(l * 2.0 - 1.0);
+  col = mix(vec3(l), col, 1.0 + uSat * (0.35 + 0.65 * mid));
+  col = (col - 0.5) * (1.0 + uContrast) + 0.5;
+  col += uLift * (1.0 - col) * (1.0 - smoothstep(0.0, 0.35, l));
+  // Night (Purkinje-style): dim, unlit surfaces drift to blue-teal while lamps/windows keep their warmth.
+  float dim = (1.0 - smoothstep(0.08, 0.55, l)) * uNight;
+  float warm = clamp((col.r - col.b) * 2.0, 0.0, 1.0) * smoothstep(0.25, 0.6, l);
+  col = mix(col, vec3(0.7, 0.88, 1.12) * (l * 1.1 + 0.014), dim * 0.55 * (1.0 - warm));
+  float sw = 1.0 - smoothstep(0.0, 0.45, l);
+  float hw = smoothstep(0.55, 1.0, l);
+  vec3 sT = uShadowTint / max(dot(uShadowTint, LW), 1e-3);
+  vec3 hT = uHighTint / max(dot(uHighTint, LW), 1e-3);
+  col = mix(col, col * sT, sw * uShadowAmt * 2.0);
+  col = mix(col, col * hT, hw * uHighAmt * 2.0);
+  vec2 d = (vUv - 0.5) * vec2(1.15, 1.0);
+  float v = smoothstep(0.25, 0.85, length(d) * 1.4142);
+  col *= 1.0 - uVignette * v;
+  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  col += n / 255.0;
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), src.a);
+}`,
+};
+
+const C_SUN_DAY = new THREE.Color('#fff0d0');
+const C_SUN_GOLD = new THREE.Color('#ffa75e');
+const C_MOON = new THREE.Color('#8fb0ff');
+const C_HEMI_SKY_DAY = new THREE.Color('#bcd8f5');
+const C_HEMI_SKY_GOLD = new THREE.Color('#a9b4e6');
+const C_HEMI_SKY_NIGHT = new THREE.Color('#3a5aa8');
+const C_HEMI_GND_DAY = new THREE.Color('#5d7660');
+const C_HEMI_GND_NIGHT = new THREE.Color('#1d2b4a');
+const C_SKY_TOP_DAY = new THREE.Color('#5fa3d6');
+const C_SKY_HOR_DAY = new THREE.Color('#a7d2ec');
+const C_SKY_TOP_GOLD = new THREE.Color('#6f86c0');
+const C_SKY_HOR_GOLD = new THREE.Color('#f2c79a');
+const C_SKY_TOP_NIGHT = new THREE.Color('#0b1430');
+const C_SKY_HOR_NIGHT = new THREE.Color('#1a2a58');
+const C_FOG_DAY = new THREE.Color('#b9d8ee');
+const C_FOG_GOLD = new THREE.Color('#e9c9a8');
+const C_FOG_NIGHT = new THREE.Color('#101c3e');
+const C_REFL_DAY = new THREE.Color('#7fb4dc');
+const C_REFL_NIGHT = new THREE.Color('#0d1730');
+const C_GRADE_SH_DAY = new THREE.Color('#2c3e66');
+const C_GRADE_SH_NIGHT = new THREE.Color('#1c2a5c');
+const C_GRADE_HI_DAY = new THREE.Color('#fff1d6');
+const C_GRADE_HI_NIGHT = new THREE.Color('#ffd9a0');
+const SKY_TEX_H = 64;
+function linToSrgb(x: number): number {
+  return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
+}
+
 export class Renderer3D {
   public readonly canvas: HTMLCanvasElement;
   public readonly renderer: THREE.WebGLRenderer;
@@ -274,6 +367,15 @@ export class Renderer3D {
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
   private bloom: UnrealBloomPass | null = null;
+  private grade: ShaderPass | null = null;
+  private readonly nightAmbient = new THREE.AmbientLight(0x4a64b0, 0);
+  private readonly fog = new THREE.Fog(0xb9d8ee, 400, 2000);
+  private readonly skyTex: THREE.DataTexture;
+  private readonly skyData = new Uint8Array(SKY_TEX_H * 4);
+  private lastSkyKey = '';
+  private readonly _cA = new THREE.Color();
+  private readonly _cB = new THREE.Color();
+  private readonly _cC = new THREE.Color();
   private quality: Quality3D = 'high';
   private lastSigCheck = -1;
   private readonly dirtySync: DirtyChunkSyncState = {
@@ -323,7 +425,8 @@ export class Renderer3D {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // PCF (not PCFSoft) so `shadow.radius` actually widens the penumbra: soft-but-clear like ref1.
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.info.autoReset = false;
 
@@ -332,15 +435,20 @@ export class Renderer3D {
     this.scene.environmentIntensity = 0.4;
     pmrem.dispose();
 
-    this.scene.background = new THREE.Color('#7fb3d9');
+    // Vertical sky gradient (horizon at the bottom of the screen, deeper blue at the top).
+    this.skyTex = new THREE.DataTexture(this.skyData, 1, SKY_TEX_H, THREE.RGBAFormat);
+    this.skyTex.colorSpace = THREE.SRGBColorSpace;
+    this.skyTex.magFilter = THREE.LinearFilter;
+    this.skyTex.minFilter = THREE.LinearFilter;
+    this.scene.background = this.skyTex;
+    this.scene.fog = this.fog;
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.025;
-    this.sun.shadow.radius = 2.5;
+    this.sun.shadow.mapSize.set(4096, 4096);
+    this.applyShadowTierParams();
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
     this.scene.add(this.hemi);
+    this.scene.add(this.nightAmbient);
 
     for (let i = 0; i < CHUNKS_PER_SIDE * CHUNKS_PER_SIDE; i++) {
       const group = new THREE.Group();
@@ -372,7 +480,7 @@ void main() {
   float d = length(vUv * 2.0 - 1.0);
   if (d >= 1.0) discard;
   float falloff = pow(1.0 - d, 1.8) * smoothstep(1.0, 0.15, d);
-  vec3 col = vec3(1.0, 0.56, 0.18) * (falloff * 0.44 * uNight);
+  vec3 col = vec3(1.0, 0.6, 0.24) * (falloff * 0.62 * uNight);
   gl_FragColor = vec4(col, 1.0);
 }`,
       transparent: true,
@@ -404,7 +512,7 @@ void main() {
       this._tmpNorm.set(-hx, 0.4, -hz).normalize();
       this._tmpQuat.setFromUnitVectors(_UP, this._tmpNorm);
       this._tmpPos.set(lx, y, lz);
-      this._tmpScale.set(diameter, 1, diameter);
+      this._tmpScale.set(diameter * 1.2, 1, diameter * 1.2);
       this._tmpMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
       this.lampPoolMesh.setMatrixAt(count++, this._tmpMat);
     };
@@ -483,10 +591,19 @@ void main() {
     return Math.min(this.dpr, 1.25);
   }
 
+  /** Shadow softness/bias per tier: 4096 PCF r2 on high, 2048 r1.5 on medium (low has no shadows). */
+  private applyShadowTierParams(): void {
+    const hi = this.quality === 'high';
+    this.sun.shadow.bias = hi ? -0.0003 : -0.0004;
+    this.sun.shadow.normalBias = hi ? 0.015 : 0.022;
+    this.sun.shadow.radius = hi ? 2 : 1.5;
+  }
+
   public setQuality(q: Quality3D): void {
     this.quality = q;
-    const smSize = q === 'high' ? 2048 : 1024;
+    const smSize = q === 'high' ? 4096 : q === 'medium' ? 2048 : 1024;
     this.sun.shadow.mapSize.set(smSize, smSize);
+    this.applyShadowTierParams();
     this.sun.shadow.map?.dispose();
     (this.sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
     this.renderer.shadowMap.enabled = q !== 'low';
@@ -511,6 +628,7 @@ void main() {
     this.composer = null;
     this.gtao = null;
     this.bloom = null;
+    this.grade = null;
     if (this.quality === 'low') return;
     const composer = new EffectComposer(this.renderer);
     composer.addPass(new RenderPass(this.scene, this.camera));
@@ -520,8 +638,8 @@ void main() {
       try {
         const gtao = new GTAOPass(this.scene, this.camera, halfW, halfH);
         gtao.output = GTAOPass.OUTPUT.Default;
-        gtao.blendIntensity = 0.78;
-        gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 8 });
+        gtao.blendIntensity = 0.9;
+        gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 8 });
         gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 6 });
         composer.addPass(gtao);
         this.gtao = gtao;
@@ -533,6 +651,9 @@ void main() {
     composer.addPass(bloom);
     this.bloom = bloom;
     composer.addPass(new OutputPass());
+    const grade = new ShaderPass(GradeShader);
+    composer.addPass(grade);
+    this.grade = grade;
     this.composer = composer;
     this.composer.setPixelRatio(this.getTierComposerDpr());
     this.composer.setSize(Math.max(1, this.vw), Math.max(1, this.vh));
@@ -608,7 +729,9 @@ void main() {
       this.composer = null;
       this.gtao = null;
       this.bloom = null;
+      this.grade = null;
     }
+    this.skyTex.dispose();
     for (const c of this.chunks) {
       this.disposeGroup(c.group);
     }
@@ -927,7 +1050,38 @@ void main() {
     return rebuilt;
   }
 
-  private updateLighting(dayTime: number, season: Season, target: THREE.Vector3, rot: number, halfExtent: number): number {
+  /** Rewrites the 1×N sky gradient texture only when the (quantised) colours change. */
+  private updateSkyTexture(top: THREE.Color, horizon: THREE.Color): void {
+    const tr = top.r, tg = top.g, tb = top.b;
+    const key = `${Math.round(tr * 255)},${Math.round(tg * 255)},${Math.round(tb * 255)}|${Math.round(horizon.r * 255)},${Math.round(horizon.g * 255)},${Math.round(horizon.b * 255)}`;
+    if (key === this.lastSkyKey) return;
+    this.lastSkyKey = key;
+    // THREE.Color holds linear values; the texture is tagged sRGB, so encode per texel.
+    const c = this._cC;
+    for (let i = 0; i < SKY_TEX_H; i++) {
+      const t = Math.pow(i / (SKY_TEX_H - 1), 0.8); // 0 = bottom (horizon) .. 1 = top
+      c.setRGB(
+        horizon.r + (tr - horizon.r) * t,
+        horizon.g + (tg - horizon.g) * t,
+        horizon.b + (tb - horizon.b) * t
+      );
+      const o = i * 4;
+      this.skyData[o] = Math.round(THREE.MathUtils.clamp(linToSrgb(c.r), 0, 1) * 255);
+      this.skyData[o + 1] = Math.round(THREE.MathUtils.clamp(linToSrgb(c.g), 0, 1) * 255);
+      this.skyData[o + 2] = Math.round(THREE.MathUtils.clamp(linToSrgb(c.b), 0, 1) * 255);
+      this.skyData[o + 3] = 255;
+    }
+    this.skyTex.needsUpdate = true;
+  }
+
+  private updateLighting(
+    dayTime: number,
+    season: Season,
+    target: THREE.Vector3,
+    rot: number,
+    halfExtent: number,
+    halfH = halfExtent
+  ): number {
     const rig = computeLightingRig(dayTime, season);
     const nf = rig.nightFactor;
     setMaterialsNightFactor(nf);
@@ -943,7 +1097,9 @@ void main() {
     const hl = Math.hypot(hx, hz) || 1;
     hx /= hl;
     hz /= hl;
-    const elev = THREE.MathUtils.lerp(0.78, 0.45, Math.min(1, Math.abs(mod - 0.45) * 2.2));
+    // Lower midday sun than before (0.62 rad) so cast shadows are longer and faces separate.
+    const warmHour = rig.phase === 'golden_hour' || rig.phase === 'dawn' ? 1 : 0;
+    const elev = THREE.MathUtils.lerp(0.62, 0.42, Math.min(1, Math.abs(mod - 0.45) * 2.2)) - warmHour * 0.1;
     const dist = 150;
     const cosE = Math.cos(elev);
     this._sunFwd.set(hx * cosE, Math.sin(elev), hz * cosE).normalize();
@@ -968,21 +1124,45 @@ void main() {
     this.sun.target.updateMatrixWorld();
     this.sun.updateMatrixWorld();
 
-    const dayCol = new THREE.Color('#fff2da');
-    const goldCol = new THREE.Color('#ffc58a');
-    const moonCol = new THREE.Color('#7fa2f0');
-    const golden = rig.phase === 'golden_hour' || rig.phase === 'dawn' ? 1 : 0;
-    const sunCol = dayCol.clone().lerp(goldCol, golden * 0.75).lerp(moonCol, nf);
-    this.sun.color.copy(sunCol);
-    this.sun.intensity = THREE.MathUtils.lerp(2.15, 0.26, nf) * (golden ? 0.88 : 1);
-    this.hemi.color.set(nf > 0.5 ? '#2c427a' : '#d4e8ff');
-    this.hemi.groundColor.set(nf > 0.5 ? '#0f1628' : '#526138');
-    this.hemi.intensity = THREE.MathUtils.lerp(0.55, 0.26, nf);
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.36, 0.05, nf);
-    const bgDay = new THREE.Color('#86b9de');
-    const bgNight = new THREE.Color('#070d1c');
-    (this.scene.background as THREE.Color).copy(bgDay.lerp(bgNight, nf));
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.98, 1.02, nf);
+    // Warm-hour weight: 1 through golden hour/dawn, easing out into twilight as night takes over.
+    const golden =
+      rig.phase === 'golden_hour' || rig.phase === 'dawn' ? 1 : rig.phase === 'twilight' ? Math.max(0, 1 - nf * 1.6) : 0;
+    const day = 1 - nf;
+
+    this.sun.color.copy(C_SUN_DAY).lerp(C_SUN_GOLD, golden * 0.92).lerp(C_MOON, nf);
+    this.sun.intensity = THREE.MathUtils.lerp(2.6, 0.55, nf) * (1 - golden * 0.12);
+    this.hemi.color.copy(C_HEMI_SKY_DAY).lerp(C_HEMI_SKY_GOLD, golden * 0.6).lerp(C_HEMI_SKY_NIGHT, nf);
+    this.hemi.groundColor.copy(C_HEMI_GND_DAY).lerp(C_HEMI_GND_NIGHT, nf);
+    this.hemi.intensity = THREE.MathUtils.lerp(0.42, 0.42, nf);
+    // Night: flat indigo fill so ground/silhouettes stay readable (ref4 blue hour) instead of mud.
+    this.nightAmbient.intensity = 0.4 * nf;
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.28, 0.06, nf);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.0, 1.1, nf);
+
+    // Sky gradient + fog + glass reflection colour.
+    const skyTop = this._cA.copy(C_SKY_TOP_DAY).lerp(C_SKY_TOP_GOLD, golden * 0.7).lerp(C_SKY_TOP_NIGHT, nf);
+    const skyHor = this._cB.copy(C_SKY_HOR_DAY).lerp(C_SKY_HOR_GOLD, golden * 0.7).lerp(C_SKY_HOR_NIGHT, nf);
+    this.updateSkyTexture(skyTop, skyHor);
+    this.fog.color.copy(C_FOG_DAY).lerp(C_FOG_GOLD, golden * 0.6).lerp(C_FOG_NIGHT, nf);
+    // Ortho iso: ground view-depth grows ~1.73x the screen-space height. Fade only the far
+    // (top) part of the frame by ~15%; never fog the foreground.
+    const span = 1.732 * Math.max(halfH, 14);
+    this.fog.near = 400 - span * 0.1;
+    this.fog.far = 400 + span * (nf > 0.5 ? 5.0 : 6.5);
+    setMaterialsSkyColor(this._cC.copy(C_REFL_DAY).lerp(C_SKY_HOR_GOLD, golden * 0.5).lerp(C_REFL_NIGHT, nf));
+
+    if (this.grade) {
+      const u = this.grade.uniforms;
+      u.uSat.value = THREE.MathUtils.lerp(0.1, 0.04, nf);
+      u.uContrast.value = THREE.MathUtils.lerp(0.08, 0.06, nf);
+      (u.uShadowTint.value as THREE.Color).copy(C_GRADE_SH_DAY).lerp(C_GRADE_SH_NIGHT, nf);
+      u.uShadowAmt.value = THREE.MathUtils.lerp(0.06, 0.14, nf);
+      (u.uHighTint.value as THREE.Color).copy(C_GRADE_HI_DAY).lerp(C_GRADE_HI_NIGHT, nf);
+      u.uHighAmt.value = THREE.MathUtils.lerp(0.04, 0.06, nf) + golden * 0.05 * day;
+      u.uVignette.value = THREE.MathUtils.lerp(0.12, 0.2, nf);
+      u.uLift.value = 0.02 * nf;
+      u.uNight.value = nf;
+    }
 
     const sc = this.sun.shadow.camera;
     sc.left = -ext;
@@ -994,10 +1174,11 @@ void main() {
     sc.updateProjectionMatrix();
 
     if (this.bloom) {
+      // Lit windows/lamps only (high threshold) so the night city glows without washing out.
       this.bloom.enabled = nf >= 0.05;
-      this.bloom.strength = THREE.MathUtils.lerp(0.10, 0.42, nf);
-      this.bloom.threshold = THREE.MathUtils.lerp(1.05, 0.92, nf);
-      this.bloom.radius = 0.55;
+      this.bloom.strength = THREE.MathUtils.lerp(0.12, 0.5, nf);
+      this.bloom.threshold = THREE.MathUtils.lerp(1.05, 0.88, nf);
+      this.bloom.radius = 0.38;
     }
     return nf;
   }
@@ -1019,7 +1200,7 @@ void main() {
     const halfW = vw / 2 / (cam.zoom * PX_PER_UNIT);
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
-    const nf = this.updateLighting(dayTime, 'Summer', target, rot, halfExtent);
+    const nf = this.updateLighting(dayTime, 'Summer', target, rot, halfExtent, halfH);
 
     // Orthographic frustum culling with world Box3 + shadow caster margin
     const cullR = Math.hypot(halfW, 2 * halfH) + CHUNK * 1.5;
