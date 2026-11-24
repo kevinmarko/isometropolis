@@ -1,0 +1,5262 @@
+import { generateOracleReports } from './advisors.ts';
+import {
+  checkAndAdvanceEra,
+  computeCityAttractiveness,
+  computeEconomyBreakdown,
+  recalculateTerritories,
+  stepCivilizationsTick,
+} from './civAi.ts';
+import {
+  CitySystemsReport,
+  ORDINANCE_DEFS,
+  cleanupRedundantRoadBlobs,
+  connectSiteToRoadNetwork,
+  createDefaultOrdinances,
+  evaluateCitySystems,
+  findShortestGridPath,
+  jobsProvidedBy,
+  linkDisconnectedRoadIslands,
+  requiresRoadConnection,
+  wouldCreateRoad2x2,
+} from './citySystems.ts';
+import {
+  BRIDGE_KIND_DEFS,
+  DEITY_ASPECT_DEFS,
+  DEPARTMENT_BUDGET_DEFS,
+  ERA_DEFS,
+  MEGA_WONDER_DEFS,
+  MILITARY_STANCE_DEFS,
+  MUSTER_ROLE_DEFS,
+  ROAD_STYLE_DEFS,
+  STRUCTURE_DEFS,
+  TOOL_DEFS,
+  WAR_RELIC_ORDER,
+  canMergeMultiTileBuilding,
+  createDefaultBudget,
+  createInitialWarRelics,
+  getEffectiveRoadStyle,
+  getFixedMultiTileDims,
+  getLandmarkUnlockStatus,
+  getMultiTileSize,
+  getStructureDensityTier,
+  getStructureZoneCategory,
+  isCombatUnitRole,
+  isMegaWonder,
+  isMultiTile,
+  isMultiTile2x2,
+  isMultiTilePrimary,
+  isMunicipalVehicleRole,
+  isSizableDecreeTool,
+  isWaterPipeEra,
+} from './constants.ts';
+import { planCorridorDrag, stepToCardinalDir8, type CorridorDragRequest } from './roadPlanner.ts';
+import { isNavigableWater } from './maritime.ts';
+import {
+  DEITY_SWITCH_COOLDOWN_TICKS,
+  DEITY_SWITCH_FAITH_COST,
+  STREET_FESTIVAL_COOLDOWN_TICKS,
+  STREET_FESTIVAL_DURATION_TICKS,
+  STREET_FESTIVAL_FAITH_COST,
+  canTriggerStreetFestival,
+  computeStreetFestivalBonuses,
+  getDeityModifiers,
+  getMegaWonderUnlockStatus,
+} from './pantheon.ts';
+import {
+  evaluateMilestoneDilemma,
+  evaluateNeighborContracts,
+  scanBorderConnections,
+} from './regional.ts';
+import {
+  TacticalOrderSummary,
+  annexVassal,
+  clearSquadTacticalOrder,
+  evaluateNavalBlockades,
+  findCombatUnitNearPoint,
+  findCombatUnitsInTileRect,
+  getActiveInvasion,
+  getActiveRelicModifiers,
+  issueSquadTacticalOrder,
+  stepInvasionsTick,
+  stepVassalTributeTick,
+  subjugateVassal,
+  toggleWarRelicEquipped,
+  triggerInvasionEvent,
+} from './warfare.ts';
+import {
+  DISTRICT_PALETTE,
+  DISTRICT_SPEC_DEFS,
+  DISTRICT_THEME_DEFS,
+  createDefaultDistrictPolicies,
+  ensureActiveDistrict,
+  generateDistrictName,
+} from './districts.ts';
+import { acceptBusinessDeal, cancelBusinessDeal, generateAdvisorPetition } from './deals.ts';
+import {
+  computeCreditRating,
+  getTotalBondDebt,
+  issueBond,
+  payoffBond,
+  tickBondsForCiv,
+} from './finance.ts';
+import { SCENARIO_DEFS, evaluateScenarioProgress, initScenarioOnWorld } from './scenarios.ts';
+import {
+  applyTerraformTool,
+  castDivinePower,
+  computeAreaDisc,
+  stepElementsTick,
+  stepWeatherRealtime,
+} from './elements.ts';
+import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
+import { stepUnitsRealtime } from './units.ts';
+import {
+  ActiveScenarioState,
+  AdvisorPetition,
+  BorderEdgeConnection,
+  BridgeKind,
+  BusinessDealId,
+  CardinalDir8,
+  ChronicleEntry,
+  CityDistrict,
+  CityOrdinanceId,
+  CivDoctrine,
+  CivicDilemma,
+  Civilization,
+  CommuteStats,
+  Coord,
+  CorridorDragPlan,
+  CrossCivLaborSummary,
+  DeityAspectId,
+  DepartmentBudgetId,
+  DistrictArchTheme,
+  DistrictPolicies,
+  DistrictSpecialization,
+  HistorySample,
+  InvasionEvent,
+  InvasionKind,
+  MAP_SIZE,
+  MapPreset,
+  MilitaryStance,
+  MunicipalBond,
+  MusterRoleChoice,
+  NeighborContract,
+  NewsHeadline,
+  OracleReport,
+  RelationState,
+  RoadAutoZoneChoice,
+  RoadStyle,
+  ScenarioId,
+  Season,
+  SimulatedOdFlow,
+  StructureType,
+  Tile,
+  ToolId,
+  ToolPreviewDetails,
+  TradeRoute,
+  TransitLine,
+  TransitMode,
+  UnitAgent,
+  UnitRole,
+  VictoryProgress,
+  VictoryRecord,
+  WarRelicId,
+  WarRelicState,
+  WeatherCell,
+  VisualEffect,
+  WorldContext,
+  WorldSnapshot,
+  ZoneCategory,
+  ZoneDensity,
+} from '../types.ts';
+
+const REZONEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set([
+  'house',
+  'townhouse',
+  'villa',
+  'apartment',
+  'market',
+  'tavern',
+  'bank',
+  'emporium',
+  'office_tower',
+  'lumber_camp',
+  'mine',
+  'workshop',
+  'warehouse',
+  'factory',
+]);
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function inBounds(x: number, y: number): boolean {
+  return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
+}
+
+export interface ToolApplyOutcome {
+  appliedCount: number;
+  faithSpent: number;
+  sound: 'place' | 'bulldoze' | 'blessing' | 'thunder' | 'roar' | 'click';
+  reason?: string;
+}
+
+export class WorldState implements WorldContext {
+  public worldName = 'Aethelgard Pantheon';
+  public year = 1;
+  public month = 1;
+  public totalTicks = 0;
+  public season: Season = 'Spring';
+  public faith = 320;
+  public maxFaith = 500;
+  public infiniteMana = false;
+  public dayTime = 0.28; // Bright sunlit morning
+  public autoCycleDay = true;
+  public chosenCivId = 1;
+  public activeZoneDensity: ZoneDensity = 1;
+  public activeRoadStyle: RoadStyle = 'street';
+  public activeMusterRole: MusterRoleChoice = 'auto';
+  public activeBridgeKind: BridgeKind = 'stone_arch';
+  public activeDecreeRotation: 0 | 1 | 2 | 3 = 0;
+  public autoApproveTunnels = false;
+  public autoZoneGridRoads = false;
+  public roadAutoZone: RoadAutoZoneChoice = 'none';
+  public terraformBrushRadius: 0 | 1 | 2 = 1;
+  public renderDirtyVersion = 1;
+  public renderFullDirtyVersion = 1;
+  public dirtyTileCoords: number[] = [];
+  public dirtyTileOverflow = false;
+
+  private undoStack: Array<{ label: string; snapshot: WorldSnapshot }> = [];
+  private redoStack: Array<{ label: string; snapshot: WorldSnapshot }> = [];
+  private readonly maxHistory = 25;
+
+  public tiles: Tile[][];
+  public civs: Civilization[];
+  public units: UnitAgent[] = [];
+  public weather: WeatherCell[] = [];
+  public effects: VisualEffect[] = [];
+  public chronicle: ChronicleEntry[] = [];
+  public tradeRoutes: TradeRoute[] = [];
+  public districts: CityDistrict[] = [];
+  public transitLines: TransitLine[] = [];
+  public activeDistrictId: number | null = null;
+  public relics: WarRelicState[] = createInitialWarRelics();
+  public invasions: InvasionEvent[] = [];
+  public victory: VictoryRecord | null = null;
+  public borderConnections: BorderEdgeConnection[] = [];
+  public pendingDilemmas: CivicDilemma[] = [];
+  public activeDilemma: CivicDilemma | null = null;
+  public resolvedDilemmaIds: string[] = [];
+  public pendingPetition: AdvisorPetition | null = null;
+  public activeScenario: ActiveScenarioState | null = null;
+  public newsFeed: NewsHeadline[] = [];
+  public odFlowIndex: Map<string, SimulatedOdFlow[]> = new Map();
+  public commuteStatsByCiv: Map<number, CommuteStats> = new Map();
+  public deityAspect: DeityAspectId | null = null;
+  public deityPerkTier = 0;
+  public festivalTimer = 0;
+  public festivalCooldown = 0;
+  public history: HistorySample[] = [];
+
+  private entityIdCounter = 1;
+  private chronicleIdCounter = 1;
+  private randFn: () => number;
+
+  constructor(preset: MapPreset = 'living_pantheon', seed = 2026, skipInit = false) {
+    this.randFn = mulberry32(seed);
+    if (skipInit) {
+      this.tiles = [];
+      this.civs = [];
+      return;
+    }
+    const { tiles, spawns } = createWorldMap(preset, seed);
+    this.tiles = tiles;
+    this.civs = createInitialCivs(spawns);
+
+    if (preset === 'living_pantheon') {
+      this.worldName = 'Pantheon Valley';
+    } else if (preset === 'archipelago_realms') {
+      this.worldName = 'Sunlit Archipelago';
+    } else if (preset === 'twin_continents') {
+      this.worldName = 'Twin Continents';
+    } else {
+      this.worldName = 'Caldera of Fire';
+    }
+
+    populateStarterWorlds(this, preset, spawns);
+    recalculateTerritories(this);
+    const initSystems = evaluateCitySystems(this);
+    this.recalculatePopAndCap();
+    this.rebuildTradeRoutes();
+    this.syncChosenPantheonState();
+    this.recordHistorySample(initSystems.get(this.chosenCivId));
+    this.addChronicle(
+      `Welcome, Patron Deity! Guide ${this.getCiv(this.chosenCivId)?.name ?? 'Solaris'} across 5 Ages or reshape the world.`,
+      'info',
+      this.getCiv(this.chosenCivId)?.capital ?? undefined
+    );
+  }
+
+  public nextId(): number {
+    return this.entityIdCounter++;
+  }
+
+  public rng(): number {
+    return this.randFn();
+  }
+
+  public getCiv(id: number | null): Civilization | undefined {
+    if (id === null) return undefined;
+    return this.civs.find((c) => c.id === id);
+  }
+
+  public getChosenCiv(): Civilization {
+    return this.getCiv(this.chosenCivId) ?? this.civs[0];
+  }
+
+  public get neighborContracts(): NeighborContract[] {
+    return this.getChosenCiv()?.neighborContracts ?? [];
+  }
+
+  public get activeFestivalTimer(): number {
+    return this.getChosenCiv()?.festivalTimer ?? this.festivalTimer ?? 0;
+  }
+
+  public get crossCivLabor(): CrossCivLaborSummary {
+    const chosen = this.getChosenCiv();
+    if (chosen?.crossCivLabor) {
+      return chosen.crossCivLabor;
+    }
+    const workforce = Math.max(6, Math.round((chosen?.population ?? 0) * 0.65));
+    return {
+      residentsWorkingAbroad: 0,
+      foreignWorkersIn: 0,
+      roadCommuters: 0,
+      railCommuters: 0,
+      ferryCommuters: 0,
+      netWageTaxGold: 0,
+      sharedLaborPool: workforce,
+    };
+  }
+
+  private computeDeityPerkTier(civ: Civilization): number {
+    if (!civ.deityAspect) return 0;
+    const favored = DEITY_ASPECT_DEFS[civ.deityAspect].favoredWonder;
+    let hasFavoredWonder = false;
+    for (let y = 0; y < MAP_SIZE && !hasFavoredWonder; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = this.tiles[y][x];
+        if (
+          t.ownerCivId === civ.id &&
+          t.structure === favored &&
+          t.buildProgress >= 100 &&
+          isMultiTilePrimary(t)
+        ) {
+          hasFavoredWonder = true;
+          break;
+        }
+      }
+    }
+    if (civ.era >= 4 || civ.population >= 65 || (civ.era >= 3 && hasFavoredWonder)) return 3;
+    if (civ.era >= 3 || civ.population >= 35 || hasFavoredWonder) return 2;
+    return 1;
+  }
+
+  private syncChosenPantheonState(): void {
+    const chosen = this.getChosenCiv();
+    this.deityAspect = chosen?.deityAspect ?? null;
+    this.deityPerkTier = chosen?.deityPerkTier ?? (chosen?.deityAspect ? 1 : 0);
+    this.festivalTimer = chosen?.festivalTimer ?? 0;
+    this.festivalCooldown = chosen?.festivalCooldown ?? 0;
+  }
+
+  public selectDeityAspect(aspect: DeityAspectId): boolean {
+    const def = DEITY_ASPECT_DEFS[aspect];
+    if (!def) return false;
+    const chosen = this.getChosenCiv();
+    if (!chosen || !chosen.isAlive) return false;
+    if (chosen.deityAspect === aspect) return false;
+
+    if (chosen.deityAspect != null) {
+      if (!this.infiniteMana && (chosen.deitySwitchCooldown ?? 0) > 0) {
+        this.addChronicle(
+          `Deity Aspect re-consecration on cooldown (${chosen.deitySwitchCooldown} ticks remaining).`,
+          'warn'
+        );
+        return false;
+      }
+      if (!this.spendFaith(DEITY_SWITCH_FAITH_COST)) {
+        this.addChronicle(
+          `Need ${DEITY_SWITCH_FAITH_COST} Faith to re-consecrate Pantheon Aspect to ${def.name}.`,
+          'warn'
+        );
+        return false;
+      }
+      chosen.deitySwitchCooldown = this.infiniteMana ? 0 : DEITY_SWITCH_COOLDOWN_TICKS;
+    }
+
+    chosen.deityAspect = aspect;
+    chosen.deityPerkTier = Math.max(1, this.computeDeityPerkTier(chosen));
+    this.syncChosenPantheonState();
+    if (chosen.capital) {
+      this.spawnEffect({
+        type: 'banner_pulse',
+        x: chosen.capital.x + 0.5,
+        y: chosen.capital.y + 0.5,
+        timer: 1.2,
+        maxTimer: 1.2,
+        color: def.color,
+        label: `${def.icon} ${def.name}!`,
+      });
+    }
+    this.addChronicle(
+      `${chosen.name} consecrated Patron Deity Aspect: ${def.icon} ${def.name} (Tier ${chosen.deityPerkTier})!`,
+      'good',
+      chosen.capital ?? undefined
+    );
+    return true;
+  }
+
+  public triggerStreetFestival(): boolean {
+    const chosen = this.getChosenCiv();
+    if (!chosen || !chosen.isAlive) return false;
+    const check = canTriggerStreetFestival(this, chosen);
+    if (!check.ok) {
+      this.addChronicle(check.reason, 'warn');
+      return false;
+    }
+    if (!this.spendFaith(STREET_FESTIVAL_FAITH_COST)) {
+      return false;
+    }
+    chosen.festivalTimer = STREET_FESTIVAL_DURATION_TICKS;
+    chosen.festivalCooldown = STREET_FESTIVAL_COOLDOWN_TICKS;
+    this.syncChosenPantheonState();
+
+    const bonuses = computeStreetFestivalBonuses(chosen.deityAspect, chosen.population);
+    const roadCandidates: Tile[] = [];
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = this.tiles[y][x];
+        if (
+          t.ownerCivId === chosen.id &&
+          t.buildProgress >= 100 &&
+          (t.structure === 'road' ||
+            t.structure === 'drawbridge' ||
+            t.structure === 'pedestrian_street' ||
+            t.structure === 'town_hall')
+        ) {
+          roadCandidates.push(t);
+        }
+      }
+    }
+    const existingFloats = this.units.filter(
+      (u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float'
+    ).length;
+    const toSpawn = Math.max(0, bonuses.paradeFloatCount - existingFloats);
+    for (let i = 0; i < toSpawn && this.units.length < 260; i++) {
+      const spot =
+        roadCandidates[Math.floor((i * roadCandidates.length) / Math.max(1, toSpawn))] ??
+        (chosen.capital ? this.tiles[chosen.capital.y]?.[chosen.capital.x] : undefined);
+      if (!spot) break;
+      this.spawnUnit({
+        role: 'parade_float',
+        civId: chosen.id,
+        x: spot.x + 0.5,
+        y: spot.y + 0.5,
+        tx: spot.x + 0.5,
+        ty: spot.y + 0.5,
+        state: 'idle',
+        homeX: spot.x,
+        homeY: spot.y,
+        carryType: 'none',
+        carryAmount: 0,
+        hp: 95,
+        maxHp: 95,
+        attack: 0,
+        cooldown: 0,
+        era: chosen.era,
+        animPhase: this.rng() * 6,
+        stateTimer: 0.1,
+      });
+    }
+    if (chosen.capital) {
+      this.spawnEffect({
+        type: 'fireworks',
+        x: chosen.capital.x + 0.5,
+        y: chosen.capital.y + 0.5,
+        timer: 2.2,
+        maxTimer: 2.2,
+        color: '#fde047',
+        label: 'FESTIVAL!',
+      });
+    }
+    this.addChronicle(
+      `${chosen.name} launched a Grand Street Festival & Parade (${bonuses.paradeFloatCount} floats)!`,
+      'good',
+      chosen.capital ?? undefined
+    );
+    return true;
+  }
+
+  public resolveCivicDilemma(dilemmaId: string, choiceId: string): boolean {
+    const idx = this.pendingDilemmas.findIndex((d) => d.id === dilemmaId);
+    const dilemma =
+      idx >= 0
+        ? this.pendingDilemmas[idx]
+        : this.activeDilemma && this.activeDilemma.id === dilemmaId
+          ? this.activeDilemma
+          : null;
+    if (!dilemma) return false;
+    const choice = dilemma.choices.find((c) => c.id === choiceId);
+    if (!choice) return false;
+
+    const chosen = this.getChosenCiv();
+    if (choice.id === 'host_grand_pavilion') {
+      chosen.gold = Math.max(0, chosen.gold - 35);
+      chosen.knowledge += 45;
+      this.addFaith(25);
+      chosen.residents += 4;
+    } else if (choice.id === 'trade_expo') {
+      chosen.gold += 60;
+    } else if (choice.id === 'civic_scholarship') {
+      chosen.knowledge += 30;
+      chosen.educationLevel = clamp((chosen.educationLevel ?? 25) + 8, 10, 100);
+    } else if (choice.id === 'lavish_parade') {
+      chosen.gold = Math.max(0, chosen.gold - 20);
+      this.addFaith(30);
+      chosen.health = clamp(chosen.health + 8, 0, 100);
+      chosen.festivalTimer = Math.max(chosen.festivalTimer ?? 0, STREET_FESTIVAL_DURATION_TICKS);
+      chosen.festivalCooldown = Math.max(chosen.festivalCooldown ?? 0, STREET_FESTIVAL_COOLDOWN_TICKS);
+      this.syncChosenPantheonState();
+      if (
+        chosen.capital &&
+        !this.units.some((u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float')
+      ) {
+        this.spawnUnit({
+          role: 'parade_float',
+          civId: chosen.id,
+          x: chosen.capital.x + 0.5,
+          y: chosen.capital.y + 0.5,
+          tx: chosen.capital.x + 0.5,
+          ty: chosen.capital.y + 0.5,
+          state: 'idle',
+          homeX: chosen.capital.x,
+          homeY: chosen.capital.y,
+          carryType: 'none',
+          carryAmount: 0,
+          hp: 95,
+          maxHp: 95,
+          attack: 0,
+          cooldown: 0,
+          era: chosen.era,
+          animPhase: this.rng() * 6,
+          stateTimer: 0.1,
+        });
+      }
+    } else if (choice.id === 'guild_bazaar') {
+      chosen.gold += 35;
+      chosen.food += 18;
+    } else if (choice.id === 'charter_fleet') {
+      chosen.gold = Math.max(0, chosen.gold - 25);
+      chosen.stone += 40;
+      chosen.wood += 40;
+    } else if (choice.id === 'free_port_tariff') {
+      chosen.gold += 45;
+      chosen.knowledge += 15;
+    }
+
+    if (!this.resolvedDilemmaIds.includes(dilemma.id)) {
+      this.resolvedDilemmaIds.push(dilemma.id);
+    }
+    if (idx >= 0) {
+      this.pendingDilemmas.splice(idx, 1);
+    }
+    this.activeDilemma = this.pendingDilemmas[0] ?? null;
+    evaluateCitySystems(this);
+    this.recalculatePopAndCap();
+    this.addChronicle(
+      `${chosen.name} resolved "${dilemma.title}": ${choice.label} (${choice.summary})`,
+      'good',
+      chosen.capital ?? undefined
+    );
+    return true;
+  }
+
+  public setChosenCiv(civId: number): boolean {
+    const c = this.getCiv(civId);
+    if (!c) return false;
+    this.chosenCivId = civId;
+    this.syncChosenPantheonState();
+    this.addChronicle(`You now guide ${c.name} (${ERA_DEFS[c.era].shortName}) as your Chosen Civilization.`, 'info', c.capital ?? undefined);
+    return true;
+  }
+
+  public setCivDoctrine(civId: number, doctrine: CivDoctrine): void {
+    const c = this.getCiv(civId);
+    if (!c) return;
+    c.doctrine = doctrine;
+    if (doctrine === 'peaceful') {
+      for (const other of this.civs) {
+        if (other.id !== civId && c.relations[other.id] === 'war') {
+          c.relations[other.id] = 'neutral';
+          other.relations[civId] = 'neutral';
+        }
+      }
+    }
+    this.addChronicle(`${c.name} adopted the ${doctrine.toUpperCase()} doctrine.`, 'info', c.capital ?? undefined);
+  }
+
+  public setMilitaryStance(civId: number, stance: MilitaryStance): MilitaryStance {
+    const c = this.getCiv(civId);
+    if (!c) return 'guard';
+    c.militaryStance = stance;
+    const def = MILITARY_STANCE_DEFS[stance];
+    this.addChronicle(
+      `${c.name} armies ordered to ${def.icon} ${def.label} stance.`,
+      stance === 'assault' ? 'warn' : 'info',
+      c.rallyPoint ?? c.capital ?? undefined
+    );
+    return stance;
+  }
+
+  public setMusterRole(role: MusterRoleChoice): MusterRoleChoice {
+    this.activeMusterRole = role;
+    return role;
+  }
+
+  public getAllChosenCombatUnitIds(): number[] {
+    return this.units
+      .filter((u) => u.hp > 0 && u.civId === this.chosenCivId && isCombatUnitRole(u.role))
+      .map((u) => u.id);
+  }
+
+  public selectCombatUnitsInRect(minX: number, minY: number, maxX: number, maxY: number): number[] {
+    return findCombatUnitsInTileRect(this, this.chosenCivId, minX, minY, maxX, maxY);
+  }
+
+  public selectCombatUnitNear(fx: number, fy: number, maxDist = 1.8): number | null {
+    return findCombatUnitNearPoint(this, this.chosenCivId, fx, fy, maxDist);
+  }
+
+  public issueTacticalOrder(
+    unitIds: readonly number[],
+    target: Coord,
+    mode: 'auto' | 'move' | 'hold' = 'auto'
+  ): TacticalOrderSummary {
+    return issueSquadTacticalOrder(this, this.chosenCivId, unitIds, target, mode);
+  }
+
+  public clearTacticalOrders(unitIds: readonly number[]): number {
+    return clearSquadTacticalOrder(this, unitIds);
+  }
+
+  public toggleWarRelic(relicId: WarRelicId): { ok: boolean; equipped: boolean; message: string } {
+    const res = toggleWarRelicEquipped(this, relicId);
+    if (res.ok) {
+      this.rebuildTradeRoutes();
+    }
+    return res;
+  }
+
+  public triggerInvasion(kind?: InvasionKind): InvasionEvent | null {
+    return triggerInvasionEvent(this, kind);
+  }
+
+  public getActiveInvasionEvent(): InvasionEvent | null {
+    return getActiveInvasion(this);
+  }
+
+  public hasRealmStructure(civId: number, structures: readonly StructureType[]): boolean {
+    if (this.infiniteMana) return true;
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = this.tiles[y];
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = row[x];
+        if (t.ownerCivId === civId && t.buildProgress >= 100 && structures.includes(t.structure)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  public isMusterRoleUnlocked(civId: number, role: MusterRoleChoice): { unlocked: boolean; reason: string } {
+    const def = MUSTER_ROLE_DEFS[role];
+    if (!def.requiresStructure || def.requiresStructure.length === 0 || this.infiniteMana) {
+      return { unlocked: true, reason: def.summary };
+    }
+    const ok = this.hasRealmStructure(civId, def.requiresStructure);
+    if (ok) return { unlocked: true, reason: def.summary };
+    const reqNames = def.requiresStructure.map((st) => STRUCTURE_DEFS[st].label).join(' or ');
+    return { unlocked: false, reason: `Requires completed ${reqNames} in your realm.` };
+  }
+
+  public setTaxRate(civId: number, rate: number): number {
+    const c = this.getCiv(civId);
+    if (!c) return 9;
+    c.taxRate = Math.max(4, Math.min(16, Math.round(rate)));
+    evaluateCitySystems(this, { reuseBorders: true });
+    return c.taxRate;
+  }
+
+  public toggleOrdinance(civId: number, id: CityOrdinanceId): boolean {
+    const c = this.getCiv(civId);
+    if (!c) return false;
+    if (!c.ordinances) c.ordinances = createDefaultOrdinances();
+    c.ordinances[id] = !c.ordinances[id];
+    const state = c.ordinances[id] ? 'enacted' : 'repealed';
+    this.addChronicle(
+      `${c.name} ${state} ${ORDINANCE_DEFS[id].label}.`,
+      c.ordinances[id] ? 'good' : 'info',
+      c.capital ?? undefined
+    );
+    evaluateCitySystems(this, { reuseBorders: true });
+    return c.ordinances[id];
+  }
+
+  public setDepartmentBudget(civId: number, dept: DepartmentBudgetId, pct: number): number {
+    const c = this.getCiv(civId);
+    if (!c) return 100;
+    if (!c.budget) c.budget = createDefaultBudget();
+    const clamped = Math.max(50, Math.min(150, Math.round(pct / 5) * 5));
+    c.budget[dept] = clamped;
+    evaluateCitySystems(this, { reuseBorders: true });
+    return clamped;
+  }
+
+  public toggleTileHistoric(x: number, y: number): boolean | null {
+    if (!inBounds(x, y)) return null;
+    const t = this.tiles[y][x];
+    if (
+      t.structure === 'none' ||
+      t.structure === 'ruins' ||
+      t.structure === 'road' ||
+      t.structure === 'bridge' ||
+      t.structure === 'rail_track' ||
+      t.structure === 'rail_bridge' ||
+      t.structure === 'pedestrian_street' ||
+      t.structure === 'quay' ||
+      t.structure === 'wall' ||
+      t.structure === 'gate' ||
+      t.structure === 'sea_fort' ||
+      t.structure === 'aqueduct' ||
+      t.structure === 'canal' ||
+      t.structure === 'drawbridge'
+    ) {
+      return null;
+    }
+    this.undoStack.push({ label: 'Historic Lock', snapshot: this.toSnapshot() });
+    if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
+    this.redoStack = [];
+
+    const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
+    const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;
+    const { w: mw, h: mh } = getMultiTileSize(t);
+    const nextVal = !Boolean(this.tiles[oy]?.[ox]?.historic ?? t.historic);
+    for (let dy = 0; dy < mh; dy++) {
+      for (let dx = 0; dx < mw; dx++) {
+        const cell = this.tiles[oy + dy]?.[ox + dx];
+        if (cell) cell.historic = nextVal;
+      }
+    }
+    evaluateCitySystems(this, { reuseBorders: true });
+    return nextVal;
+  }
+
+  public createDistrict(civId = this.chosenCivId, customName?: string): CityDistrict {
+    const civ = this.getCiv(civId) ?? this.getChosenCiv();
+    const existingForCiv = this.districts.filter((d) => d.civId === civ.id);
+    const created: CityDistrict = {
+      id: this.nextId(),
+      civId: civ.id,
+      name: customName?.trim() || generateDistrictName(civ, existingForCiv.length),
+      color: DISTRICT_PALETTE[this.districts.length % DISTRICT_PALETTE.length],
+      specialization: 'general',
+      policies: createDefaultDistrictPolicies(),
+    };
+    this.districts.push(created);
+    this.activeDistrictId = created.id;
+    return created;
+  }
+
+  public selectActiveDistrict(districtId: number | null): void {
+    if (districtId === null) {
+      this.activeDistrictId = null;
+      return;
+    }
+    const found = this.districts.find((d) => d.id === districtId);
+    if (found) this.activeDistrictId = found.id;
+  }
+
+  public renameDistrict(districtId: number, name: string): boolean {
+    const d = this.districts.find((dist) => dist.id === districtId);
+    const cleaned = name.trim();
+    if (!d || !cleaned) return false;
+    d.name = cleaned.slice(0, 28);
+    return true;
+  }
+
+  public setDistrictSpecialization(districtId: number, spec: DistrictSpecialization): boolean {
+    const d = this.districts.find((dist) => dist.id === districtId);
+    if (!d) return false;
+    d.specialization = spec;
+    this.addChronicle(`${d.name} adopted ${DISTRICT_SPEC_DEFS[spec].label} specialization.`, 'info');
+    evaluateCitySystems(this, { reuseBorders: true });
+    return true;
+  }
+
+  public setDistrictTheme(districtId: number, theme: DistrictArchTheme): boolean {
+    const d = this.districts.find((dist) => dist.id === districtId);
+    if (!d) return false;
+    d.archTheme = theme;
+    const label = DISTRICT_THEME_DEFS[theme]?.label ?? theme;
+    this.addChronicle(`${d.name} adopted ${label} architectural style.`, 'info');
+    this.markAllRenderDirty();
+    return true;
+  }
+
+  public setBrushSize(size: 1 | 3 | 5): void {
+    this.terraformBrushRadius = size === 1 ? 0 : size === 3 ? 1 : 2;
+  }
+
+  public getBrushSize(): 1 | 3 | 5 {
+    return this.terraformBrushRadius === 0 ? 1 : this.terraformBrushRadius === 1 ? 3 : 5;
+  }
+
+  public acceptDeal(dealId: BusinessDealId): boolean {
+    const ok = acceptBusinessDeal(this, dealId);
+    if (ok) evaluateCitySystems(this, { reuseBorders: true });
+    return ok;
+  }
+
+  public cancelDeal(dealId: BusinessDealId): boolean {
+    const ok = cancelBusinessDeal(this, dealId);
+    if (ok) evaluateCitySystems(this, { reuseBorders: true });
+    return ok;
+  }
+
+  public declinePetition(): void {
+    this.pendingPetition = null;
+  }
+
+  public issueMunicipalBond(tier: MunicipalBond['tier']): { ok: boolean; bond?: MunicipalBond; reason?: string } {
+    const sys = evaluateCitySystems(this, { reuseBorders: true }).get(this.chosenCivId);
+    return issueBond(this, tier, sys);
+  }
+
+  public retireMunicipalBond(bondId: string): { ok: boolean; reason?: string } {
+    return payoffBond(this, bondId);
+  }
+
+  public startScenario(scenarioId: ScenarioId): ActiveScenarioState {
+    const def = SCENARIO_DEFS[scenarioId];
+    const fresh = new WorldState(def.preset, def.seed);
+    this.restoreFromSnapshot(fresh.toSnapshot(), true);
+    const sc = initScenarioOnWorld(this, scenarioId);
+    recalculateTerritories(this);
+    evaluateCitySystems(this);
+    this.recalculatePopAndCap();
+    this.rebuildTradeRoutes();
+    this.markAllRenderDirty();
+    return sc;
+  }
+
+  public toggleDistrictPolicy(districtId: number, policy: keyof DistrictPolicies): boolean {
+    const d = this.districts.find((dist) => dist.id === districtId);
+    if (!d) return false;
+    d.policies[policy] = !d.policies[policy];
+    evaluateCitySystems(this, { reuseBorders: true });
+    return d.policies[policy];
+  }
+
+  public setDiplomacy(civA: number, civB: number, relation: RelationState): void {
+    const a = this.getCiv(civA);
+    const b = this.getCiv(civB);
+    if (!a || !b || civA === civB) return;
+    a.relations[civB] = relation;
+    b.relations[civA] = relation;
+    const label =
+      relation === 'war'
+        ? 'declared war upon'
+        : relation === 'alliance'
+          ? 'sealed a Sacred Alliance with'
+          : relation === 'trade'
+            ? 'forged a trade pact with'
+            : 'signed neutrality with';
+    this.addChronicle(`${a.name} ${label} ${b.name}.`, relation === 'war' ? 'warn' : 'good');
+    if (relation === 'war') {
+      this.transitLines = this.transitLines.filter((l) => {
+        const fromOwner = this.tiles[l.from.y]?.[l.from.x]?.ownerCivId ?? l.civId;
+        const toOwner = this.tiles[l.to.y]?.[l.to.x]?.ownerCivId ?? l.civId;
+        return !((fromOwner === civA && toOwner === civB) || (fromOwner === civB && toOwner === civA));
+      });
+    }
+    evaluateCitySystems(this, { reuseBorders: true });
+    this.rebuildTradeRoutes();
+    this.evaluateVictories(true);
+  }
+
+  public executeDiplomacyAction(
+    targetCivId: number,
+    action: 'alliance' | 'gift' | 'tribute' | 'vassalize' | 'annex_vassal'
+  ): { ok: boolean; message: string } {
+    const chosen = this.getChosenCiv();
+    const target = this.getCiv(targetCivId);
+    if (!target || !target.isAlive || target.id === chosen.id) {
+      return { ok: false, message: 'Select a living rival realm first.' };
+    }
+
+    if (action === 'annex_vassal') {
+      const res = annexVassal(this, chosen.id, target.id);
+      if (res.ok) {
+        evaluateCitySystems(this);
+        this.rebuildTradeRoutes();
+        this.evaluateVictories(true);
+      }
+      return res;
+    }
+
+    if (action === 'vassalize') {
+      if (target.vassalOf === chosen.id) {
+        return { ok: false, message: `${target.name} is already your Tribute-Paying Vassal.` };
+      }
+      const weakened =
+        this.infiniteMana ||
+        (chosen.relations[target.id] === 'war' &&
+          (target.cities.length <= 1 && (target.population <= chosen.population * 0.85 || target.health < 65)));
+      if (!weakened) {
+        return {
+          ok: false,
+          message: `Weaken ${target.name} in war (down to 1 city & lower strength) or besiege their Capitol to demand Vassalage.`,
+        };
+      }
+      const res = subjugateVassal(this, chosen.id, target.id);
+      if (res.ok) {
+        this.rebuildTradeRoutes();
+        this.evaluateVictories(true);
+      }
+      return res;
+    }
+
+    const cur = chosen.relations[target.id] ?? 'neutral';
+    if (action === 'gift') {
+      if (!this.infiniteMana && chosen.gold < 30) {
+        return { ok: false, message: `${chosen.name} needs 30🪙 Gold to send a diplomatic gift.` };
+      }
+      if (!this.infiniteMana) chosen.gold -= 30;
+      target.gold += 30;
+      const nextRel: RelationState =
+        cur === 'war' ? 'neutral' : cur === 'neutral' ? 'trade' : 'alliance';
+      this.setDiplomacy(chosen.id, target.id, nextRel);
+      return {
+        ok: true,
+        message: `${chosen.name} sent 30🪙 to ${target.name} (${nextRel.toUpperCase()}).`,
+      };
+    }
+
+    if (action === 'alliance') {
+      if (cur === 'war' && !this.infiniteMana) {
+        return { ok: false, message: `Make peace with ${target.name} via Neutral or Gift before forging an Alliance.` };
+      }
+      if (!this.infiniteMana && !this.spendFaith(25)) {
+        return { ok: false, message: 'Need 25⚡ Faith to bless a Sacred Alliance.' };
+      }
+      this.setDiplomacy(chosen.id, target.id, 'alliance');
+      return { ok: true, message: `${chosen.name} & ${target.name} sealed a Sacred Alliance!` };
+    }
+
+    // Demand Tribute
+    const paid = Math.min(25, Math.max(8, Math.floor(target.gold * 0.45)));
+    target.gold = Math.max(0, target.gold - paid);
+    chosen.gold += paid;
+    if (cur === 'alliance') {
+      this.setDiplomacy(chosen.id, target.id, 'trade');
+    } else if (cur === 'trade') {
+      this.setDiplomacy(chosen.id, target.id, 'neutral');
+    } else if (cur === 'neutral' && target.doctrine === 'conquest') {
+      this.setDiplomacy(chosen.id, target.id, 'war');
+    } else {
+      this.addChronicle(`${target.name} paid ${paid}🪙 tribute to ${chosen.name}.`, 'warn');
+    }
+    this.rebuildTradeRoutes();
+    return { ok: true, message: `${target.name} yielded ${paid}🪙 tribute.` };
+  }
+
+  public rebuildTradeRoutes(): void {
+    const { fullyBlockadedCivs } = evaluateNavalBlockades(this);
+    const chosenSeaMult = getActiveRelicModifiers(this, this.chosenCivId).seaTradeMult;
+    const hasAirdock = new Set<number>();
+    const hasDock = new Set<number>();
+    const hasMarket = new Set<number>();
+    const cityLists = new Map<number, Coord[]>();
+
+    for (const c of this.civs) cityLists.set(c.id, []);
+
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = this.tiles[y][x];
+        if (t.ownerCivId === null || t.buildProgress < 100) continue;
+        if (t.structure === 'town_hall') cityLists.get(t.ownerCivId)?.push({ x, y });
+        else if (t.structure === 'airdock') hasAirdock.add(t.ownerCivId);
+        else if (t.structure === 'dock' || (t.structure === 'cargo_seaport' && isMultiTilePrimary(t))) {
+          hasDock.add(t.ownerCivId);
+        }
+        else if (t.structure === 'market' || t.structure === 'bank' || t.structure === 'emporium') {
+          hasMarket.add(t.ownerCivId);
+        }
+      }
+    }
+
+    const routes: TradeRoute[] = [];
+    for (const c of this.civs) {
+      if (!c.isAlive) continue;
+      const halls = cityLists.get(c.id) ?? [];
+      c.cities = halls.map((h) => ({ ...h }));
+      if (!c.capital && halls[0]) c.capital = { ...halls[0] };
+      for (let i = 1; i < halls.length; i++) {
+        const mode = hasAirdock.has(c.id) ? 'air' : 'land';
+        routes.push({
+          id: `dom-${c.id}-${i}`,
+          fromCivId: c.id,
+          toCivId: c.id,
+          fromCity: { ...halls[0] },
+          toCity: { ...halls[i] },
+          mode,
+          goldPerTick: Number((mode === 'air' ? 4 + c.era * 0.7 : 2.5 + c.era * 0.5).toFixed(1)),
+          active: true,
+        });
+      }
+    }
+
+    for (let i = 0; i < this.civs.length; i++) {
+      for (let j = i + 1; j < this.civs.length; j++) {
+        const a = this.civs[i];
+        const b = this.civs[j];
+        if (!a.isAlive || !b.isAlive || !a.capital || !b.capital) continue;
+        const rel = a.relations[b.id];
+        if (rel !== 'trade' && rel !== 'alliance') continue;
+        const bothAir = hasAirdock.has(a.id) && hasAirdock.has(b.id);
+        const bothSea = hasDock.has(a.id) && hasDock.has(b.id);
+        const anyMarketOrPort =
+          bothAir ||
+          bothSea ||
+          hasMarket.has(a.id) ||
+          hasMarket.has(b.id) ||
+          hasDock.has(a.id) ||
+          hasDock.has(b.id);
+        if (!anyMarketOrPort) continue;
+        const mode = bothAir ? 'air' : bothSea ? 'sea' : 'land';
+        const base =
+          mode === 'air'
+            ? 6 + (a.era + b.era) * 0.8
+            : mode === 'sea'
+              ? 4.5 + (a.era + b.era) * 0.6
+              : 3.5 + (a.era + b.era) * 0.5;
+        const allianceMult = rel === 'alliance' ? 1.25 : 1.0;
+        const relicMult =
+          mode === 'sea' && (a.id === this.chosenCivId || b.id === this.chosenCivId)
+            ? chosenSeaMult
+            : 1.0;
+        const seaBlocked =
+          mode === 'sea' && (fullyBlockadedCivs.has(a.id) || fullyBlockadedCivs.has(b.id));
+        routes.push({
+          id: `ext-${a.id}-${b.id}`,
+          fromCivId: a.id,
+          toCivId: b.id,
+          fromCity: { ...a.capital },
+          toCity: { ...b.capital },
+          mode,
+          goldPerTick: Number((base * allianceMult * relicMult).toFixed(1)),
+          active: !seaBlocked,
+        });
+      }
+    }
+
+    this.tradeRoutes = routes;
+  }
+
+  public evaluateVictories(recordIfWon = false): VictoryProgress[] {
+    const chosen = this.getChosenCiv();
+    let holySites = 0;
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = this.tiles[y][x];
+        if (
+          t.ownerCivId === chosen.id &&
+          t.buildProgress >= 100 &&
+          (t.structure === 'shrine' ||
+            t.structure === 'amphitheater' ||
+            t.structure === 'mage_tower' ||
+            t.structure === 'wonder')
+        ) {
+          holySites++;
+        }
+      }
+    }
+
+    const otherCivs = this.civs.filter((c) => c.id !== chosen.id);
+    const aliveOthers = otherCivs.filter((c) => c.isAlive);
+    const subjugatedOrDefeatedCount = otherCivs.filter(
+      (c) => !c.isAlive || c.vassalOf === chosen.id
+    ).length;
+    const alliedCount = aliveOthers.filter((c) => chosen.relations[c.id] === 'alliance').length;
+    const diploTarget = Math.max(2, aliveOthers.length);
+
+    const wonderScore = (chosen.wonderBuilt ? 1 : 0) + (chosen.era >= 5 ? 1 : 0);
+    const cultureScore = Math.floor(chosen.knowledge + holySites * 45);
+
+    const tracks: VictoryProgress[] = [
+      {
+        type: 'wonder',
+        label: 'Pantheon Wonder (Age V)',
+        current: wonderScore,
+        target: 2,
+        pct: Math.min(100, Math.round((wonderScore / 2) * 100)),
+        achieved: chosen.isAlive && chosen.wonderBuilt && chosen.era >= 5,
+      },
+      {
+        type: 'faith_culture',
+        label: 'Sacred Enlightenment',
+        current: cultureScore,
+        target: 900,
+        pct: Math.min(100, Math.round((cultureScore / 900) * 100)),
+        achieved: chosen.isAlive && cultureScore >= 900,
+      },
+      {
+        type: 'diplomatic',
+        label: 'Grand Alliance',
+        current: alliedCount,
+        target: diploTarget,
+        pct: Math.min(100, Math.round((alliedCount / diploTarget) * 100)),
+        achieved: chosen.isAlive && aliveOthers.length > 0 && alliedCount >= diploTarget,
+      },
+      {
+        type: 'conquest',
+        label: 'Supreme Dominion',
+        current: subjugatedOrDefeatedCount,
+        target: Math.max(1, otherCivs.length),
+        pct: Math.min(100, Math.round((subjugatedOrDefeatedCount / Math.max(1, otherCivs.length)) * 100)),
+        achieved: chosen.isAlive && otherCivs.length > 0 && subjugatedOrDefeatedCount >= otherCivs.length,
+      },
+    ];
+
+    if (recordIfWon && !this.victory) {
+      const won = tracks.find((tr) => tr.achieved);
+      if (won) {
+        this.victory = {
+          type: won.type,
+          winnerCivId: chosen.id,
+          winnerName: chosen.name,
+          year: this.year,
+        };
+        this.addChronicle(
+          `GLORIOUS VICTORY: ${chosen.name} fulfilled "${won.label}" in Year ${this.year}! Endless sandbox continues.`,
+          'good',
+          chosen.capital ?? undefined
+        );
+        if (chosen.capital) {
+          this.spawnEffect({
+            type: 'banner_pulse',
+            x: chosen.capital.x + 0.5,
+            y: chosen.capital.y + 0.5,
+            timer: 1.5,
+            maxTimer: 1.5,
+            color: '#fde047',
+            label: 'VICTORY!',
+          });
+        }
+      }
+    }
+
+    return tracks;
+  }
+
+  public addChronicle(
+    text: string,
+    severity: 'info' | 'good' | 'warn' | 'urgent' = 'info',
+    focusTile?: Coord
+  ): void {
+    this.chronicle.unshift({
+      id: this.chronicleIdCounter++,
+      text,
+      severity,
+      focusTile,
+    });
+    if (this.chronicle.length > 28) {
+      this.chronicle.length = 28;
+    }
+  }
+
+  public addFaith(amount: number): void {
+    if (amount <= 0) return;
+    this.faith = Math.min(this.maxFaith, this.faith + amount);
+  }
+
+  public spendFaith(amount: number): boolean {
+    if (this.infiniteMana || amount <= 0) return true;
+    if (this.faith < amount) return false;
+    this.faith -= amount;
+    return true;
+  }
+
+  public spawnEffect(effect: Omit<VisualEffect, 'id'>): void {
+    if (this.effects.length > 90) this.effects.shift();
+    this.effects.push({
+      ...effect,
+      id: this.nextId(),
+    });
+  }
+
+  public spawnUnit(unit: Omit<UnitAgent, 'id'>): UnitAgent {
+    const full: UnitAgent = { ...unit, id: this.nextId() };
+    this.units.push(full);
+    return full;
+  }
+
+  public markTileDirty(x: number, y: number): void {
+    if (!inBounds(x, y)) return;
+    this.renderDirtyVersion++;
+    if (this.dirtyTileCoords.length < 512) {
+      this.dirtyTileCoords.push(y * MAP_SIZE + x);
+    } else {
+      this.dirtyTileOverflow = true;
+    }
+  }
+
+  public markAllRenderDirty(): void {
+    this.renderDirtyVersion++;
+    this.renderFullDirtyVersion++;
+    this.dirtyTileCoords = [];
+    this.dirtyTileOverflow = false;
+  }
+
+  public destroyStructureAt(x: number, y: number, leaveRuins = false): void {
+    if (!inBounds(x, y)) return;
+    const t = this.tiles[y][x];
+    if (t.structure === 'none') return;
+    if (t.multiTileOrigin) {
+      const { x: ox, y: oy } = t.multiTileOrigin;
+      const { w: mw, h: mh } = getMultiTileSize(t);
+      for (let dy = 0; dy < mh; dy++) {
+        for (let dx = 0; dx < mw; dx++) {
+          const cell = this.tiles[oy + dy]?.[ox + dx];
+          if (cell) {
+            cell.multiTileOrigin = null;
+            cell.multiTileSize = null;
+            this.destroyStructureAt(ox + dx, oy + dy, leaveRuins);
+          }
+        }
+      }
+      return;
+    }
+    if (t.structure === 'wonder' && t.ownerCivId !== null) {
+      const c = this.getCiv(t.ownerCivId);
+      if (c) c.wonderBuilt = false;
+    }
+    if (t.structure === 'aqueduct') {
+      t.waterPipe = false;
+    }
+    t.historic = false;
+    t.breached = false;
+    t.blockaded = false;
+    t.drawbridgeOpen = false;
+    t.hasRailCrossing = false;
+    t.hasOverpass = false;
+    t.isTunnel = false;
+    t.hasBusStop = false;
+    t.transferHub = false;
+    t.multiTileSize = null;
+    if (
+      leaveRuins &&
+      t.structure !== 'road' &&
+      t.structure !== 'bridge' &&
+      t.structure !== 'drawbridge' &&
+      t.structure !== 'canal' &&
+      t.structure !== 'ruins' &&
+      t.elevation > 0
+    ) {
+      t.structure = 'ruins';
+      t.hp = STRUCTURE_DEFS.ruins.maxHp;
+      t.maxHp = STRUCTURE_DEFS.ruins.maxHp;
+      t.buildProgress = 100;
+    } else {
+      t.structure = 'none';
+      t.hp = 0;
+      t.maxHp = 0;
+      t.buildProgress = 100;
+      t.wasteLoad = 0;
+      t.crimeRisk = 0;
+      t.retailStock = 0;
+      t.hasSubwayStation = false;
+      t.elevatedDeck = undefined;
+      t.tunnelTube = undefined;
+      t.roadStyle = undefined;
+      t.roadDir = undefined;
+      t.diagEdges = undefined;
+      t.bridgeKind = undefined;
+      t.bridgeGroupId = undefined;
+      t.manualStopKind = undefined;
+      t.tollFee = undefined;
+      t.roadCondition = undefined;
+      t.missingUtility = 'none';
+      t.powered = false;
+      t.watered = false;
+      t.roadConnected = false;
+      t.onFire = 0;
+      t.plagueTimer = 0;
+      t.trafficLoad = 0;
+      t.transitCoverage = 0;
+      t.dirFlow = undefined;
+      t.bottleneckDelaySec = undefined;
+    }
+    this.markTileDirty(x, y);
+  }
+
+  public setZoneDensity(density: ZoneDensity): void {
+    this.activeZoneDensity = density;
+  }
+
+  public setRoadStyle(style: RoadStyle): void {
+    this.activeRoadStyle = style;
+  }
+
+  public setBridgeKind(kind: BridgeKind): void {
+    this.activeBridgeKind = kind;
+  }
+
+  public setAutoApproveTunnels(val: boolean): void {
+    this.autoApproveTunnels = val;
+  }
+
+  public rotateActiveDecree(): void {
+    this.activeDecreeRotation = (((this.activeDecreeRotation + 1) % 4) as 0 | 1 | 2 | 3);
+  }
+
+  public reverseOneWayAt(x: number, y: number): boolean {
+    const t = this.tiles[y]?.[x];
+    if (!t) return false;
+    const isOneWay =
+      (t.structure === 'road' || t.structure === 'bridge') && getEffectiveRoadStyle(t) === 'one_way';
+    const isHwy = t.elevatedDeck?.kind === 'highway';
+    if (!isOneWay && !isHwy) return false;
+    const cur = (t.elevatedDeck?.kind === 'highway' ? t.elevatedDeck.roadDir : t.roadDir) ?? 2;
+    const next = (((cur + 4) % 8) as CardinalDir8);
+    if (isOneWay) {
+      t.roadDir = next;
+    }
+    if (t.elevatedDeck?.kind === 'highway') {
+      t.elevatedDeck = { ...t.elevatedDeck, roadDir: next };
+    }
+    this.markTileDirty(x, y);
+    return true;
+  }
+
+  public setTollFee(x: number, y: number, fee: 1 | 2 | 4): boolean {
+    const t = this.tiles[y]?.[x];
+    if (!t || t.structure !== 'toll_booth') return false;
+    t.tollFee = fee;
+    this.markTileDirty(x, y);
+    evaluateCitySystems(this, { reuseBorders: true });
+    return true;
+  }
+
+  public createTransitLine(opts: {
+    civId?: number;
+    mode: TransitMode;
+    from: Coord;
+    to: Coord;
+    stops?: Coord[];
+    name?: string;
+    color?: string;
+    fleetSize?: number;
+    fareTier?: 'free' | 'standard' | 'premium';
+  }): TransitLine | null {
+    const civId = opts.civId ?? this.chosenCivId;
+    const fromTile = this.tiles[opts.from.y]?.[opts.from.x];
+    const toTile = this.tiles[opts.to.y]?.[opts.to.x];
+    if (!fromTile || !toTile) return null;
+
+    const palette: Record<TransitMode, string> = {
+      bus: '#fb7185',
+      tram: '#34d399',
+      metro: '#22d3ee',
+      el_rail: '#a78bfa',
+      rail: '#f59e0b',
+      freight_rail: '#ea580c',
+      ferry: '#38bdf8',
+    };
+
+    const stops = (opts.stops ?? []).map((s) => ({ x: s.x, y: s.y }));
+    const anchors: Coord[] = [{ x: opts.from.x, y: opts.from.y }, ...stops, { x: opts.to.x, y: opts.to.y }];
+    const fullPath: Coord[] = [];
+    for (let i = 0; i < anchors.length - 1; i++) {
+      const a = anchors[i];
+      const b = anchors[i + 1];
+      const seg = findShortestGridPath(
+        a,
+        b,
+        (px, py) => {
+          if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
+          const pt = this.tiles[py]?.[px];
+          if (!pt) return false;
+          if (opts.mode === 'ferry') return pt.elevation === 0 && pt.terrain !== 'lava';
+          if (opts.mode === 'rail' || opts.mode === 'el_rail' || opts.mode === 'freight_rail') {
+            return Boolean(
+              pt.structure === 'rail_track' ||
+                pt.structure === 'rail_bridge' ||
+                pt.structure === 'train_station' ||
+                pt.structure === 'grand_central' ||
+                pt.structure === 'freight_depot' ||
+                pt.structure === 'transit_portal' ||
+                pt.elevatedDeck?.kind === 'el_rail'
+            );
+          }
+          if (opts.mode === 'metro') {
+            return Boolean(pt.subwayTunnel || pt.hasSubwayStation || pt.structure === 'metro_station' || pt.structure === 'transit_portal');
+          }
+          return Boolean(
+            pt.structure === 'road' ||
+              pt.structure === 'bridge' ||
+              pt.structure === 'drawbridge' ||
+              pt.structure === 'roundabout' ||
+              pt.structure === 'toll_booth' ||
+              pt.structure === 'transit_depot' ||
+              pt.structure === 'town_hall'
+          );
+        },
+        200
+      );
+      if (seg && seg.length >= 2) {
+        for (let k = fullPath.length > 0 ? 1 : 0; k < seg.length; k++) {
+          fullPath.push(seg[k]);
+        }
+      }
+    }
+
+    const lineId = `custom-${opts.mode}-${civId}-${this.nextId()}`;
+    const dist = Math.hypot(opts.to.x - opts.from.x, opts.to.y - opts.from.y);
+    const fleetSize = Math.max(1, Math.min(6, Math.round(opts.fleetSize ?? 1)));
+    const newLine: TransitLine = {
+      id: lineId,
+      civId,
+      name: opts.name?.trim() || `${opts.mode.toUpperCase()} Custom #${this.transitLines.length + 1}`,
+      color: opts.color || palette[opts.mode],
+      from: { x: opts.from.x, y: opts.from.y },
+      to: { x: opts.to.x, y: opts.to.y },
+      mode: opts.mode,
+      serviceKind: opts.mode === 'freight_rail' ? 'freight' : 'passenger',
+      fleetSize,
+      fareTier: opts.fareTier ?? 'standard',
+      customEdited: true,
+      riders: Math.max(12, Math.round((fullPath.length || dist) * 1.8 + stops.length * 6)),
+      path: fullPath.length >= 2 ? fullPath : anchors,
+      stops,
+    };
+    this.transitLines.push(newLine);
+    evaluateCitySystems(this, { reuseBorders: true });
+    return this.transitLines.find((l) => l.id === lineId) ?? newLine;
+  }
+
+  public updateTransitLine(
+    lineId: string,
+    patch: Partial<Pick<TransitLine, 'name' | 'color' | 'fleetSize' | 'fareTier' | 'stops'>>
+  ): boolean {
+    const line = this.transitLines.find((l) => l.id === lineId);
+    if (!line) return false;
+    if (patch.name !== undefined) {
+      line.name = patch.name.trim() || line.name;
+    }
+    if (patch.color !== undefined) {
+      line.color = patch.color;
+    }
+    if (patch.fleetSize !== undefined) {
+      line.fleetSize = Math.max(1, Math.min(6, Math.round(patch.fleetSize)));
+    }
+    if (patch.fareTier !== undefined) {
+      line.fareTier = patch.fareTier;
+    }
+    if (patch.stops !== undefined) {
+      line.stops = patch.stops.map((s) => ({ x: s.x, y: s.y }));
+      line.customEdited = true;
+    }
+    evaluateCitySystems(this, { reuseBorders: true });
+    return true;
+  }
+
+  public deleteTransitLine(lineId: string): boolean {
+    const before = this.transitLines.length;
+    this.transitLines = this.transitLines.filter((l) => l.id !== lineId);
+    if (this.transitLines.length === before) return false;
+    for (const u of this.units) {
+      if (u.lineId === lineId) {
+        u.lineId = undefined;
+        u.routeWaypointIdx = undefined;
+      }
+    }
+    evaluateCitySystems(this, { reuseBorders: true });
+    return true;
+  }
+
+  public planCorridor(req: Omit<CorridorDragRequest, 'roadStyle' | 'bridgeKind' | 'autoApproveTunnels'> & Partial<Pick<CorridorDragRequest, 'roadStyle' | 'bridgeKind' | 'autoApproveTunnels'>>): CorridorDragPlan {
+    return planCorridorDrag(this, {
+      roadStyle: this.activeRoadStyle,
+      bridgeKind: this.activeBridgeKind,
+      autoApproveTunnels: this.autoApproveTunnels,
+      ...req,
+    });
+  }
+
+  public canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  public canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
+  public peekUndoLabel(): string | null {
+    return this.undoStack.length > 0 ? this.undoStack[this.undoStack.length - 1].label : null;
+  }
+
+  public peekRedoLabel(): string | null {
+    return this.redoStack.length > 0 ? this.redoStack[this.redoStack.length - 1].label : null;
+  }
+
+  public undo(): { restored: boolean; label?: string } {
+    const entry = this.undoStack.pop();
+    if (!entry) return { restored: false };
+    this.redoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
+    if (this.redoStack.length > this.maxHistory) this.redoStack.shift();
+    this.restoreFromSnapshot(entry.snapshot);
+    return { restored: true, label: entry.label };
+  }
+
+  public redo(): { restored: boolean; label?: string } {
+    const entry = this.redoStack.pop();
+    if (!entry) return { restored: false };
+    this.undoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
+    if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
+    this.restoreFromSnapshot(entry.snapshot);
+    return { restored: true, label: entry.label };
+  }
+
+  public recalculatePopAndCap(): void {
+    const agentsByCiv = new Map<number, number>();
+    for (const civ of this.civs) {
+      civ.housingCap = 0;
+      civ.population = 0;
+      civ.wonderBuilt = false;
+      agentsByCiv.set(civ.id, 0);
+    }
+
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = this.tiles[y][x];
+        const isRci = getStructureZoneCategory(t.structure) !== 'none';
+        if (t.ownerCivId === null || t.structure === 'none' || (!isRci && t.buildProgress < 100)) continue;
+        if (
+          (isMultiTile2x2(t.structure) ||
+            getFixedMultiTileDims(t.structure) !== null ||
+            isMegaWonder(t.structure)) &&
+          !isMultiTilePrimary(t)
+        ) {
+          continue;
+        }
+        const civ = this.getCiv(t.ownerCivId);
+        if (!civ) continue;
+        const def = STRUCTURE_DEFS[t.structure];
+        let houseCap = def.housing;
+        if (t.structure === 'house') {
+          houseCap += (t.structureEra - 1) * 2 + (t.level - 1) * 3;
+        } else if (t.structure === 'townhouse') {
+          houseCap += (t.structureEra - 1) * 2 + (t.level - 1) * 5;
+        } else if (t.structure === 'villa') {
+          houseCap += (t.structureEra - 1) * 2 + (t.level - 1) * 4;
+        } else if (t.structure === 'apartment') {
+          houseCap += (t.structureEra - 1) * 4 + (t.level - 1) * 8;
+        } else if (def.housing > 0 && t.level > 1) {
+          houseCap += (t.level - 1) * 2;
+        }
+        if (houseCap > 0) {
+          if (
+            isMultiTile(t) &&
+            !isMegaWonder(t.structure) &&
+            getFixedMultiTileDims(t.structure) === null
+          ) {
+            const { w: mw, h: mh } = getMultiTileSize(t);
+            const area = mw * mh;
+            if (area >= 16) {
+              houseCap = Math.round(houseCap * 1.32);
+            } else if (area >= 9) {
+              houseCap = Math.round(houseCap * 1.22);
+            } else if (area >= 4) {
+              houseCap = Math.round(houseCap * 1.15);
+            }
+          }
+          if (t.missingUtility === 'road') {
+            houseCap = Math.max(2, Math.round(houseCap * 0.55));
+          } else if (t.missingUtility === 'water') {
+            houseCap = Math.max(3, Math.round(houseCap * 0.72));
+          } else if (t.missingUtility === 'power') {
+            houseCap = Math.max(4, Math.round(houseCap * 0.78));
+          }
+        }
+        civ.housingCap += houseCap;
+        if (t.structure === 'wonder') civ.wonderBuilt = true;
+      }
+    }
+
+    for (const u of this.units) {
+      if (u.hp <= 0 || u.civId === null) continue;
+      if (
+        u.role === 'avatar' ||
+        u.role === 'wildlife' ||
+        u.role === 'train' ||
+        u.role === 'ferry' ||
+        u.role === 'cargo_ship' ||
+        u.role === 'parade_float' ||
+        isMunicipalVehicleRole(u.role)
+      ) {
+        continue;
+      }
+      agentsByCiv.set(u.civId, (agentsByCiv.get(u.civId) ?? 0) + 1);
+    }
+
+    for (const civ of this.civs) {
+      const agentPop = agentsByCiv.get(civ.id) ?? 0;
+      if (!Number.isFinite(civ.residents) || civ.residents < agentPop) {
+        civ.residents = agentPop;
+      }
+      civ.population = Math.max(agentPop, Math.floor(civ.residents));
+    }
+  }
+
+  public getSeasonForMonth(m: number): Season {
+    if (m <= 3) return 'Spring';
+    if (m <= 6) return 'Summer';
+    if (m <= 9) return 'Autumn';
+    return 'Winter';
+  }
+
+  public stepRealtime(dt: number): void {
+    if (dt <= 0) return;
+    let rem = dt;
+    while (rem > 1e-6) {
+      const step = Math.min(rem, 0.25);
+      rem -= step;
+      if (this.autoCycleDay) {
+        this.dayTime = (this.dayTime + step * 0.014) % 1;
+      }
+      stepWeatherRealtime(this, step);
+      stepUnitsRealtime(this, step);
+    }
+  }
+
+  public stepWorldTick(): { eraAdvanced: boolean } {
+    this.totalTicks++;
+    this.month++;
+    if (this.month > 12) {
+      this.month = 1;
+      this.year++;
+      this.recordHistorySample();
+    }
+    const prevSeason = this.season;
+    this.season = this.getSeasonForMonth(this.month);
+    if (this.season !== prevSeason) {
+      this.markAllRenderDirty();
+    }
+
+    const chosenPre = this.getChosenCiv();
+    const chosenDeityMods = getDeityModifiers(
+      chosenPre.deityAspect,
+      chosenPre.deityPerkTier ?? 1,
+      (chosenPre.festivalTimer ?? 0) > 0
+    );
+    if (!this.infiniteMana) {
+      this.addFaith(2.5 * chosenDeityMods.faithRateMult);
+    }
+
+    stepElementsTick(this);
+    const { eraAdvanced, systemsByCiv } = stepCivilizationsTick(this);
+    stepVassalTributeTick(this);
+    stepInvasionsTick(this, true);
+
+    for (const civ of this.civs) {
+      if (!civ.isAlive) continue;
+      if (civ.deityAspect) {
+        const tier = this.computeDeityPerkTier(civ);
+        civ.deityPerkTier = Math.max(civ.deityPerkTier ?? 1, tier);
+      }
+      civ.deitySwitchCooldown = Math.max(0, (civ.deitySwitchCooldown ?? 0) - 1);
+      if ((civ.festivalTimer ?? 0) > 0) {
+        civ.health = clamp(civ.health + 1, 0, 100);
+        civ.festivalTimer = Math.max(0, (civ.festivalTimer ?? 0) - 1);
+        if (civ.festivalTimer === 0) {
+          for (const u of this.units) {
+            if (u.civId === civ.id && u.role === 'parade_float') {
+              u.hp = 0;
+            }
+          }
+          this.units = this.units.filter((u) => !(u.civId === civ.id && u.role === 'parade_float' && u.hp <= 0));
+        } else if (civ.festivalTimer % 3 === 0 && civ.capital) {
+          this.spawnEffect({
+            type: 'fireworks',
+            x: civ.capital.x + 0.5,
+            y: civ.capital.y + 0.5,
+            timer: 1.4,
+            maxTimer: 1.4,
+            color: '#fde047',
+          });
+        }
+      } else {
+        civ.festivalCooldown = Math.max(0, (civ.festivalCooldown ?? 0) - 1);
+      }
+    }
+    this.syncChosenPantheonState();
+
+    for (const civ of this.civs) {
+      if (!civ.isAlive) continue;
+      const sys = systemsByCiv.get(civ.id);
+      tickBondsForCiv(civ);
+      civ.creditRating = computeCreditRating(civ, sys);
+      civ.neighborContracts = evaluateNeighborContracts(
+        this.borderConnections,
+        civ,
+        sys
+          ? {
+              goodsProduced: sys.goodsProduced,
+              goodsDemanded: sys.goodsDemanded,
+              poweredPct: sys.poweredPct,
+            }
+          : undefined
+      );
+    }
+
+    const chosenNow = this.getChosenCiv();
+    if (!this.pendingPetition && chosenNow.isAlive && this.totalTicks % 10 === 0) {
+      this.pendingPetition = generateAdvisorPetition(this);
+    }
+    if (!this.activeDilemma && chosenNow.isAlive) {
+      const nextDilemma = evaluateMilestoneDilemma(
+        this,
+        chosenNow,
+        this.borderConnections,
+        this.resolvedDilemmaIds
+      );
+      if (nextDilemma) {
+        this.pendingDilemmas.push(nextDilemma);
+        this.activeDilemma = this.pendingDilemmas[0] ?? null;
+        this.addChronicle(
+          `📜 CIVIC DILEMMA: ${nextDilemma.title} awaits your decision!`,
+          'info',
+          chosenNow.capital ?? undefined
+        );
+      }
+    }
+
+    evaluateScenarioProgress(this);
+    this.rebuildTradeRoutes();
+    this.evaluateVictories(true);
+    return { eraAdvanced };
+  }
+
+  public grantEpiphany(civId = this.chosenCivId): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ || !civ.isAlive || civ.era >= 5) return false;
+    const nextEra = (civ.era + 1) as 2 | 3 | 4 | 5;
+    const req = ERA_DEFS[nextEra];
+    civ.knowledge = Math.max(civ.knowledge, req.knowledgeReq);
+    civ.residents = Math.max(civ.residents ?? 0, req.popReq);
+    civ.population = Math.max(civ.population, req.popReq);
+    const advanced = checkAndAdvanceEra(this, civ);
+    this.recalculatePopAndCap();
+    this.rebuildTradeRoutes();
+    this.evaluateVictories(true);
+    return advanced;
+  }
+
+  public computeDragTiles(
+    tool: ToolId,
+    start: Coord,
+    end: Coord,
+    opts?: { flipBend?: boolean; blockGrid?: boolean; straightLock?: boolean; allowDiagonal?: boolean }
+  ): Coord[] {
+    const def = TOOL_DEFS[tool];
+    if (!inBounds(end.x, end.y)) return [];
+
+    if (tool === 'civ_interchange_t' || tool === 'civ_interchange_clover') {
+      const sz = tool === 'civ_interchange_clover' ? 4 : 3;
+      const footprint: Coord[] = [];
+      for (let dy = 0; dy < sz; dy++) {
+        for (let dx = 0; dx < sz; dx++) {
+          if (inBounds(end.x + dx, end.y + dy)) footprint.push({ x: end.x + dx, y: end.y + dy });
+        }
+      }
+      return footprint;
+    }
+
+    const endTile = this.tiles[end.y]?.[end.x];
+    const resolvedEndSt = endTile ? this.resolveDecreeStructure(tool, endTile) : 'none';
+    const fixedDims = getFixedMultiTileDims(resolvedEndSt);
+    if (fixedDims) {
+      const footprint: Coord[] = [];
+      for (let dy = 0; dy < fixedDims.h; dy++) {
+        for (let dx = 0; dx < fixedDims.w; dx++) {
+          if (inBounds(end.x + dx, end.y + dy)) {
+            footprint.push({ x: end.x + dx, y: end.y + dy });
+          }
+        }
+      }
+      return footprint;
+    }
+
+    if (tool === 'civ_stadium' || tool === 'civ_opera' || tool === 'civ_biodome') {
+      const footprint: Coord[] = [];
+      if (start.x === end.x && start.y === end.y) {
+        for (let dy = 0; dy <= 1; dy++) {
+          for (let dx = 0; dx <= 1; dx++) {
+            if (inBounds(end.x + dx, end.y + dy)) {
+              footprint.push({ x: end.x + dx, y: end.y + dy });
+            }
+          }
+        }
+        return footprint;
+      }
+      const mw = clamp(Math.abs(end.x - start.x) + 1, 2, 4);
+      const mh = clamp(Math.abs(end.y - start.y) + 1, 2, 4);
+      const ox = end.x >= start.x ? start.x : start.x - mw + 1;
+      const oy = end.y >= start.y ? start.y : start.y - mh + 1;
+      for (let dy = 0; dy < mh; dy++) {
+        for (let dx = 0; dx < mw; dx++) {
+          if (inBounds(ox + dx, oy + dy)) {
+            footprint.push({ x: ox + dx, y: oy + dy });
+          }
+        }
+      }
+      return footprint;
+    }
+
+    if (isSizableDecreeTool(tool)) {
+      if (tool === 'civ_metro') {
+        const startTile = this.tiles[start.y]?.[start.x];
+        if (startTile && (startTile.structure === 'road' || startTile.structure === 'pedestrian_street')) {
+          return [{ x: end.x, y: end.y }];
+        }
+      }
+      if (start.x === end.x && start.y === end.y) {
+        return [{ x: end.x, y: end.y }];
+      }
+      const mw = clamp(Math.abs(end.x - start.x) + 1, 1, 4);
+      const mh = clamp(Math.abs(end.y - start.y) + 1, 1, 4);
+      const ox = end.x >= start.x ? start.x : start.x - mw + 1;
+      const oy = end.y >= start.y ? start.y : start.y - mh + 1;
+      const footprint: Coord[] = [];
+      for (let dy = 0; dy < mh; dy++) {
+        for (let dx = 0; dx < mw; dx++) {
+          if (inBounds(ox + dx, oy + dy)) {
+            footprint.push({ x: ox + dx, y: oy + dy });
+          }
+        }
+      }
+      return footprint;
+    }
+
+    if (
+      tool === 'civ_highway' ||
+      tool === 'civ_el_rail' ||
+      ((tool === 'civ_road' || tool === 'civ_rail') && (opts?.straightLock || opts?.allowDiagonal))
+    ) {
+      return planCorridorDrag(this, {
+        tool,
+        start,
+        end,
+        flipBend: opts?.flipBend,
+        straightLock: opts?.straightLock,
+        blockRing: opts?.blockGrid,
+        allowDiagonal: opts?.allowDiagonal,
+        roadStyle: this.activeRoadStyle,
+        bridgeKind: this.activeBridgeKind,
+        autoApproveTunnels: this.autoApproveTunnels,
+      }).coords;
+    }
+
+    if (
+      tool === 'civ_road' ||
+      tool === 'civ_rail' ||
+      tool === 'civ_subway' ||
+      tool === 'civ_wall' ||
+      tool === 'civ_aqueduct' ||
+      tool === 'civ_plaza' ||
+      tool === 'civ_canal'
+    ) {
+      // Shift+Drag with Road stamps a clean perimeter city-block rectangle
+      if (tool === 'civ_road' && opts?.blockGrid && (start.x !== end.x || start.y !== end.y)) {
+        const minX = clamp(Math.min(start.x, end.x), 0, MAP_SIZE - 1);
+        const maxX = clamp(Math.max(start.x, end.x), 0, MAP_SIZE - 1);
+        const minY = clamp(Math.min(start.y, end.y), 0, MAP_SIZE - 1);
+        const maxY = clamp(Math.max(start.y, end.y), 0, MAP_SIZE - 1);
+        const ring: Coord[] = [];
+        const seen = new Set<string>();
+        const pushRing = (px: number, py: number) => {
+          const k = `${px},${py}`;
+          if (!seen.has(k)) {
+            seen.add(k);
+            ring.push({ x: px, y: py });
+          }
+        };
+        for (let x = minX; x <= maxX; x++) pushRing(x, minY);
+        for (let y = minY; y <= maxY; y++) pushRing(maxX, y);
+        for (let x = maxX; x >= minX; x--) pushRing(x, maxY);
+        for (let y = maxY; y >= minY; y--) pushRing(minX, y);
+        return ring.slice(0, 128);
+      }
+
+      const traceL = (horizontalFirst: boolean): Coord[] => {
+        const pts: Coord[] = [];
+        const seen = new Set<string>();
+        const pushPt = (px: number, py: number): void => {
+          const key = `${px},${py}`;
+          if (inBounds(px, py) && !seen.has(key)) {
+            seen.add(key);
+            pts.push({ x: px, y: py });
+          }
+        };
+        const walkX = (yFixed: number): void => {
+          const sx = Math.sign(end.x - start.x);
+          let x = start.x;
+          while (true) {
+            pushPt(x, yFixed);
+            if (x === end.x) break;
+            x += sx;
+          }
+        };
+        const walkY = (xFixed: number): void => {
+          const sy = Math.sign(end.y - start.y);
+          let y = start.y;
+          while (true) {
+            pushPt(xFixed, y);
+            if (y === end.y) break;
+            y += sy;
+          }
+        };
+        if (horizontalFirst) {
+          walkX(start.y);
+          walkY(end.x);
+        } else {
+          walkY(start.x);
+          walkX(end.y);
+        }
+        return pts.slice(0, 120);
+      };
+
+      const pH = traceL(true);
+      if (start.x === end.x || start.y === end.y) return pH;
+      const pV = traceL(false);
+      if (tool !== 'civ_road') {
+        return opts?.flipBend ? pV : pH;
+      }
+      const scorePath = (pts: Coord[]): number => {
+        let s = 0;
+        for (const c of pts) {
+          const t = this.tiles[c.y]?.[c.x];
+          if (!t) continue;
+          if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'gate') s += 4;
+          else if (t.structure === 'none' && t.elevation > 0 && t.elevation < 3) {
+            s += wouldCreateRoad2x2(this.tiles, c.x, c.y) ? -5 : 1;
+          } else if (t.structure === 'none' && t.elevation === 0) {
+            s -= 1;
+          } else if (t.elevation >= 3) {
+            s -= 2;
+          } else {
+            s -= 3;
+          }
+        }
+        return s;
+      };
+      const preferVertical = scorePath(pV) > scorePath(pH);
+      const useVertical = opts?.flipBend ? !preferVertical : preferVertical;
+      return useVertical ? pV : pH;
+    }
+
+    if (def.category === 'terraform') {
+      const r = this.terraformBrushRadius;
+      if (start.x === end.x && start.y === end.y) {
+        if (r === 0) return [{ x: end.x, y: end.y }];
+        const pts: Coord[] = [];
+        for (let dy = -r; dy <= r; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            const px = end.x + dx;
+            const py = end.y + dy;
+            if (inBounds(px, py)) pts.push({ x: px, y: py });
+          }
+        }
+        return pts;
+      }
+      if (tool === 'carve_river') {
+        const pts: Coord[] = [];
+        const seen = new Set<string>();
+        const steps = Math.max(Math.abs(end.x - start.x), Math.abs(end.y - start.y), 1);
+        for (let s = 0; s <= steps && pts.length < 160; s++) {
+          const cx = Math.round(start.x + ((end.x - start.x) * s) / steps);
+          const cy = Math.round(start.y + ((end.y - start.y) * s) / steps);
+          for (let dy = -r; dy <= r; dy++) {
+            for (let dx = -r; dx <= r; dx++) {
+              const px = cx + dx;
+              const py = cy + dy;
+              const key = `${px},${py}`;
+              if (inBounds(px, py) && !seen.has(key)) {
+                seen.add(key);
+                pts.push({ x: px, y: py });
+              }
+            }
+          }
+        }
+        return pts;
+      }
+      const minX = clamp(Math.min(start.x, end.x) - r, 0, MAP_SIZE - 1);
+      const maxX = clamp(Math.max(start.x, end.x) + r, 0, MAP_SIZE - 1);
+      const minY = clamp(Math.min(start.y, end.y) - r, 0, MAP_SIZE - 1);
+      const maxY = clamp(Math.max(start.y, end.y) + r, 0, MAP_SIZE - 1);
+      const pts: Coord[] = [];
+      for (let y = minY; y <= maxY && pts.length < 180; y++) {
+        for (let x = minX; x <= maxX && pts.length < 180; x++) {
+          pts.push({ x, y });
+        }
+      }
+      return pts;
+    }
+
+    if (def.dragLine && !(start.x === end.x && start.y === end.y && def.brushRadius > 0)) {
+      const minX = clamp(Math.min(start.x, end.x), 0, MAP_SIZE - 1);
+      const maxX = clamp(Math.max(start.x, end.x), 0, MAP_SIZE - 1);
+      const minY = clamp(Math.min(start.y, end.y), 0, MAP_SIZE - 1);
+      const maxY = clamp(Math.max(start.y, end.y), 0, MAP_SIZE - 1);
+      const limit = tool.startsWith('zone_') ? 256 : 100;
+      const pts: Coord[] = [];
+      for (let y = minY; y <= maxY && pts.length < limit; y++) {
+        for (let x = minX; x <= maxX && pts.length < limit; x++) {
+          pts.push({ x, y });
+        }
+      }
+      return pts;
+    }
+
+    if (def.brushRadius > 0) {
+      return computeAreaDisc(end, def.brushRadius);
+    }
+
+    return [{ x: end.x, y: end.y }];
+  }
+
+  private getToolZoneCategory(tool: ToolId): ZoneCategory {
+    if (tool === 'zone_res') return 'residential';
+    if (tool === 'zone_com') return 'commercial';
+    if (tool === 'zone_ind') return 'industrial';
+    return 'none';
+  }
+
+  private canZoneTile(t: Tile): boolean {
+    if (t.terrain === 'lava' || t.elevation <= 0 || t.elevation > 3) return false;
+    const chosen = this.getChosenCiv();
+    if (t.ownerCivId !== null && t.ownerCivId !== chosen.id && t.structure !== 'none') return false;
+    if (t.structure === 'none' || t.structure === 'ruins') return true;
+    if (t.structure === 'aqueduct' && isWaterPipeEra(chosen.era)) return true;
+    return REZONEABLE_STRUCTURES.has(t.structure);
+  }
+
+  private resolveNextZoneDensity(
+    t: Tile,
+    targetZone: Exclude<ZoneCategory, 'none'>,
+    single: boolean
+  ): ZoneDensity {
+    if (single && t.zone === targetZone) {
+      if (this.activeZoneDensity > t.zoneDensity) return this.activeZoneDensity;
+      if (t.zoneDensity < 3) return (t.zoneDensity + 1) as ZoneDensity;
+    }
+    return this.activeZoneDensity;
+  }
+
+  private resolveDecreeStructure(tool: ToolId, t: Tile): StructureType {
+    const chosen = this.getChosenCiv();
+    if (tool === 'civ_road') {
+      if (t.elevation > 0 && t.structure === 'wall' && t.ownerCivId === chosen.id) return 'gate';
+      if (t.structure === 'drawbridge') return 'drawbridge';
+      if (t.structure === 'canal' && (chosen.era >= 2 || this.infiniteMana)) return 'drawbridge';
+      return t.elevation === 0 ? 'bridge' : 'road';
+    }
+    if (tool === 'civ_rail') {
+      return t.elevation === 0 ? 'rail_bridge' : 'rail_track';
+    }
+    if (tool === 'civ_train_station') return 'train_station';
+    if (tool === 'civ_house') return 'house';
+    if (tool === 'civ_townhouse') return 'townhouse';
+    if (tool === 'civ_villa') return 'villa';
+    if (tool === 'civ_apartment') return 'apartment';
+    if (tool === 'civ_farm') return 'farm';
+    if (tool === 'civ_workshop') return 'workshop';
+    if (tool === 'civ_warehouse') return 'warehouse';
+    if (tool === 'civ_factory') return 'factory';
+    if (tool === 'civ_shrine') return 'shrine';
+    if (tool === 'civ_wonder') return 'wonder';
+    if (tool === 'civ_tavern') return 'tavern';
+    if (tool === 'civ_bank') return 'bank';
+    if (tool === 'civ_emporium') return 'emporium';
+    if (tool === 'civ_office') return 'office_tower';
+    if (tool === 'civ_wall') {
+      if (t.elevation > 0 && t.structure === 'road' && (t.ownerCivId === null || t.ownerCivId === chosen.id)) {
+        return 'gate';
+      }
+      return 'wall';
+    }
+    if (tool === 'civ_academy') return 'academy';
+    if (tool === 'civ_forge') return 'forge';
+    if (tool === 'civ_culture') return 'amphitheater';
+    if (tool === 'civ_arcane') return 'mage_tower';
+    if (tool === 'civ_aqueduct') return 'aqueduct';
+    if (tool === 'civ_granary') return 'granary';
+    if (tool === 'civ_hospital') return 'hospital';
+    if (tool === 'civ_gate') return 'gate';
+    if (tool === 'civ_outpost') return 'town_hall';
+    if (tool === 'civ_airdock') return 'airdock';
+    if (tool === 'civ_park') return 'park';
+    if (tool === 'civ_power') return 'power_plant';
+    if (tool === 'civ_transit') return 'transit_depot';
+    if (tool === 'civ_metro') return 'metro_station';
+    if (tool === 'civ_fire') return 'fire_station';
+    if (tool === 'civ_police') return 'police_station';
+    if (tool === 'civ_sanitation') return 'recycling_center';
+    if (tool === 'civ_school') return 'school';
+    if (tool === 'civ_university') return 'university';
+    if (tool === 'civ_quay') return 'quay';
+    if (tool === 'civ_plaza') return 'pedestrian_street';
+    if (tool === 'civ_stadium') return 'stadium';
+    if (tool === 'civ_opera') return 'opera_house';
+    if (tool === 'civ_biodome') return 'botanical_dome';
+    if (tool === 'civ_manor') return 'mayors_manor';
+    if (tool === 'civ_grand_central') return 'grand_central';
+    if (tool === 'civ_exchange') return 'stock_exchange';
+    if (tool === 'civ_spaceport') return 'spaceport';
+    if (tool === 'civ_industry') {
+      return t.terrain === 'hill' || t.terrain === 'scorched' || t.resourceNode === 'stone' || t.resourceNode === 'gold_ore'
+        ? 'mine'
+        : 'lumber_camp';
+    }
+    if (tool === 'civ_market') {
+      const hasWaterNeighbor = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && this.tiles[t.y + dy][t.x + dx].elevation === 0);
+      return hasWaterNeighbor ? 'dock' : 'market';
+    }
+    if (tool === 'civ_barracks') return 'barracks';
+    if (tool === 'civ_defense') return 'watchtower';
+    if (tool === 'civ_citadel') return 'citadel';
+    if (tool === 'civ_sea_fort') return 'sea_fort';
+    if (tool === 'civ_ferry_terminal') return 'ferry_terminal';
+    if (tool === 'civ_cargo_seaport') return 'cargo_seaport';
+    if (tool === 'civ_canal') return 'canal';
+    if (tool === 'civ_drawbridge') return 'drawbridge';
+    if (tool === 'civ_solar_colossus') return 'solar_colossus';
+    if (tool === 'civ_poseidon_harbor') return 'poseidon_harbor';
+    if (tool === 'civ_titan_foundry') return 'titan_foundry';
+    if (tool === 'civ_world_tree_sanctum') return 'world_tree_sanctum';
+    if (tool === 'civ_highway_ramp') return 'highway_ramp';
+    if (tool === 'civ_interchange_t' || tool === 'civ_interchange_clover') return 'highway_interchange';
+    if (tool === 'civ_roundabout') return 'roundabout';
+    if (tool === 'civ_toll_booth') return 'toll_booth';
+    if (tool === 'civ_parking') return 'parking_garage';
+    if (tool === 'civ_transit_portal') return 'transit_portal';
+    if (tool === 'civ_freight_depot') return 'freight_depot';
+    if (tool === 'civ_substation') return 'substation';
+    if (tool === 'civ_highway') return t.structure === 'none' ? 'road' : t.structure;
+    if (tool === 'civ_el_rail') return t.structure === 'none' ? 'rail_track' : t.structure;
+    if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') return t.structure;
+    return 'none';
+  }
+
+  public previewToolCost(
+    tool: ToolId,
+    coords: Coord[]
+  ): { totalFaith: number; validTiles: number; label: string } {
+    const d = this.previewToolDetails(tool, coords);
+    return { totalFaith: d.totalFaith, validTiles: d.validTiles, label: d.label };
+  }
+
+  public previewToolDetails(tool: ToolId, coords: Coord[]): ToolPreviewDetails {
+    const def = TOOL_DEFS[tool];
+    const emptyDetails = (label = '', totalFaith = 0, validTiles = 0): ToolPreviewDetails => ({
+      totalFaith,
+      woodCost: 0,
+      stoneCost: 0,
+      goldCost: 0,
+      housingDelta: 0,
+      jobsDelta: 0,
+      validTiles,
+      label,
+    });
+
+    if (tool === 'inspect' || tool === 'pan' || tool === 'command_units') {
+      return emptyDetails('');
+    }
+    if (
+      def.category === 'terraform' ||
+      def.category === 'blessing' ||
+      def.category === 'wrath' ||
+      tool === 'rally_banner'
+    ) {
+      let faith = def.faithCost;
+      if (tool === 'summon_avatar') {
+        const chosen = this.getChosenCiv();
+        const activeAvatar = this.units.find(
+          (u) => u.civId === chosen.id && u.role === 'avatar' && u.hp > 0
+        );
+        if (activeAvatar) faith = 0;
+      }
+      return emptyDetails(
+        faith > 0 && !this.infiniteMana ? `${faith} ⚡` : 'Free',
+        this.infiniteMana ? 0 : faith,
+        coords.length
+      );
+    }
+
+    if (tool === 'smite_clear') {
+      const clearable = coords.filter((c) => {
+        const t = this.tiles[c.y]?.[c.x];
+        return (
+          t &&
+          (t.structure !== 'none' ||
+            t.terrain === 'forest' ||
+            Boolean(t.waterPipe) ||
+            Boolean(t.breached))
+        );
+      }).length;
+      return emptyDetails(
+        clearable > 0 ? `${clearable} tiles` : 'Nothing to clear',
+        this.infiniteMana ? 0 : clearable > 0 ? def.faithCost : 0,
+        clearable
+      );
+    }
+
+    if (tool === 'civ_muster') {
+      const chosen = this.getChosenCiv();
+      const target = coords[coords.length - 1];
+      const t = target ? this.tiles[target.y]?.[target.x] : undefined;
+      const mDef = MUSTER_ROLE_DEFS[this.activeMusterRole];
+      const gate = this.isMusterRoleUnlocked(chosen.id, this.activeMusterRole);
+      const needsWater = this.activeMusterRole === 'warship';
+      const hasAdjWater =
+        t !== undefined &&
+        (isNavigableWater(t) ||
+          [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ].some(
+            ([dx, dy]) =>
+              inBounds(t.x + dx, t.y + dy) &&
+              isNavigableWater(this.tiles[t.y + dy]?.[t.x + dx])
+          ));
+      const valid =
+        gate.unlocked &&
+        t !== undefined &&
+        t.terrain !== 'lava' &&
+        t.elevation < 3 &&
+        (t.ownerCivId === null || t.ownerCivId === chosen.id) &&
+        (!needsWater || hasAdjWater) &&
+        (this.activeMusterRole === 'auto' || needsWater || t.elevation > 0);
+      return {
+        totalFaith: 0,
+        woodCost: 0,
+        stoneCost: 0,
+        goldCost: valid && !this.infiniteMana ? mDef.goldCost : 0,
+        housingDelta: 0,
+        jobsDelta: 0,
+        validTiles: valid ? 1 : 0,
+        label: !gate.unlocked
+          ? gate.reason
+          : valid
+            ? this.infiniteMana
+              ? `Free ${mDef.shortLabel}`
+              : `${mDef.shortLabel} · ${mDef.foodCost}🌾 ${mDef.goldCost}🪙`
+            : needsWater
+              ? 'Click water or coastal Dock'
+              : 'Blocked',
+      };
+    }
+
+    if (tool === 'zone_dezone') {
+      const chosen = this.getChosenCiv();
+      const removable = coords.filter((c) => {
+        const t = this.tiles[c.y]?.[c.x];
+        return (
+          t &&
+          t.zone !== 'none' &&
+          (t.ownerCivId === null || t.ownerCivId === chosen.id || t.structure === 'none')
+        );
+      }).length;
+      return emptyDetails(
+        removable > 0 ? `Clear ${removable} zone(s)` : 'No zone here',
+        0,
+        removable
+      );
+    }
+
+    if (tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind') {
+      const targetZone = this.getToolZoneCategory(tool);
+      if (targetZone === 'none') return emptyDetails('');
+      const chosenCiv = this.getChosenCiv();
+      const single = coords.length === 1;
+      let zoneable = 0;
+      let expectedHousing = 0;
+      let expectedJobs = 0;
+      for (const c of coords) {
+        const t = this.tiles[c.y]?.[c.x];
+        if (!t || !this.canZoneTile(t)) continue;
+        const nextDensity = this.resolveNextZoneDensity(t, targetZone, single);
+        if (t.zone === targetZone && t.zoneDensity === nextDensity) continue;
+        zoneable++;
+        if (targetZone === 'residential') {
+          const resSt = nextDensity === 3 ? 'apartment' : nextDensity === 2 ? 'townhouse' : 'house';
+          expectedHousing += STRUCTURE_DEFS[resSt].housing + (chosenCiv.era - 1) * (resSt === 'apartment' ? 4 : 2);
+        } else if (targetZone === 'commercial') {
+          const comSt = nextDensity === 3 ? 'emporium' : nextDensity === 2 ? 'bank' : 'market';
+          expectedJobs += jobsProvidedBy(comSt, 1);
+        } else {
+          const indSt = nextDensity === 3 ? 'factory' : nextDensity === 2 ? 'warehouse' : 'workshop';
+          expectedJobs += jobsProvidedBy(indSt, 1);
+        }
+      }
+      const roman =
+        this.activeZoneDensity === 1 ? 'I' : this.activeZoneDensity === 2 ? 'II' : 'III';
+      return {
+        totalFaith: 0,
+        woodCost: 0,
+        stoneCost: 0,
+        goldCost: 0,
+        housingDelta: expectedHousing,
+        jobsDelta: expectedJobs,
+        validTiles: zoneable,
+        label:
+          zoneable > 0
+            ? `${zoneable} lot(s) · Tier ${roman} (Free)`
+            : 'Blocked / Unchanged',
+      };
+    }
+
+    if (tool === 'paint_district') {
+      const chosen = this.getChosenCiv();
+      const paintable = coords.filter((c) => {
+        const t = this.tiles[c.y]?.[c.x];
+        return (
+          t &&
+          t.elevation > 0 &&
+          t.elevation < 3 &&
+          (t.ownerCivId === null || t.ownerCivId === chosen.id)
+        );
+      }).length;
+      return emptyDetails(
+        paintable > 0 ? `Paint District (${paintable})` : 'Select dry friendly land',
+        0,
+        paintable
+      );
+    }
+
+    if (tool === 'erase_district') {
+      const clearable = coords.filter((c) => Boolean(this.tiles[c.y]?.[c.x]?.districtId)).length;
+      return emptyDetails(
+        clearable > 0 ? `Clear District (${clearable})` : 'No district here',
+        0,
+        clearable
+      );
+    }
+
+    if (tool === 'civ_subway') {
+      const chosen = this.getChosenCiv();
+      if (!this.infiniteMana && chosen.era < 3) {
+        return emptyDetails(`Requires ${ERA_DEFS[3].name}`);
+      }
+      let valid = 0;
+      for (const c of coords) {
+        const t = this.tiles[c.y]?.[c.x];
+        if (!t || t.terrain === 'lava' || t.subwayTunnel) continue;
+        if (t.ownerCivId !== null && t.ownerCivId !== chosen.id) continue;
+        valid++;
+      }
+      return {
+        totalFaith: 0,
+        woodCost: this.infiniteMana ? 0 : valid * def.woodCost,
+        stoneCost: this.infiniteMana ? 0 : valid * def.stoneCost,
+        goldCost: this.infiniteMana ? 0 : valid * def.goldCost,
+        housingDelta: 0,
+        jobsDelta: 0,
+        validTiles: valid,
+        label: valid > 0 ? `${valid} Subway Tunnel(s)` : 'Already Tunneled',
+      };
+    }
+
+    if (coords.length === 0) {
+      return emptyDetails('Blocked', this.infiniteMana ? 0 : def.faithCost, 0);
+    }
+
+    const chosen = this.getChosenCiv();
+    const calcSingleTileHousing = (st: StructureType): number => {
+      let cap = STRUCTURE_DEFS[st]?.housing ?? 0;
+      if (cap <= 0) return 0;
+      if (st === 'house' || st === 'townhouse' || st === 'villa') {
+        cap += (chosen.era - 1) * 2;
+      } else if (st === 'apartment') {
+        cap += (chosen.era - 1) * 4;
+      }
+      return cap;
+    };
+
+    if (tool === 'civ_highway' || tool === 'civ_el_rail') {
+      const needEra = 3;
+      const minOk = this.infiniteMana || chosen.era >= needEra;
+      if (!minOk) return emptyDetails(`Requires Age ${needEra}`, 0, 0);
+      const validCount = coords.filter((c) => {
+        const t = this.tiles[c.y]?.[c.x];
+        return t && t.terrain !== 'lava' && (t.ownerCivId === null || t.ownerCivId === chosen.id || t.structure === 'none');
+      }).length;
+      const costPer = tool === 'civ_highway' ? { w: 8, s: 20, g: 20 } : { w: 3, s: 6, g: 4 };
+      return {
+        totalFaith: 0,
+        woodCost: this.infiniteMana ? 0 : validCount * costPer.w,
+        stoneCost: this.infiniteMana ? 0 : validCount * costPer.s,
+        goldCost: this.infiniteMana ? 0 : validCount * costPer.g,
+        housingDelta: 0,
+        jobsDelta: 0,
+        validTiles: validCount,
+        label: `${validCount} ${tool === 'civ_highway' ? 'El-Highway' : 'El-Rail'}`,
+      };
+    }
+
+    if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') {
+      const stopKind = tool === 'civ_tram_stop' ? 'tram' : 'bus';
+      if (stopKind === 'tram' && !this.infiniteMana && chosen.era < 2) {
+        return emptyDetails('Requires Brass/Age II+', 0, 0);
+      }
+      const validStops = coords.filter((c) => {
+        const t = this.tiles[c.y]?.[c.x];
+        return t && (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'roundabout');
+      }).length;
+      return {
+        totalFaith: 0,
+        woodCost: this.infiniteMana ? 0 : validStops * def.woodCost,
+        stoneCost: this.infiniteMana ? 0 : validStops * def.stoneCost,
+        goldCost: this.infiniteMana ? 0 : validStops * def.goldCost,
+        housingDelta: 0,
+        jobsDelta: validStops,
+        validTiles: validStops,
+        label: validStops > 0 ? `${validStops} ${stopKind === 'tram' ? 'Tram' : 'Bus'} Stop` : 'Place on Road/Bridge',
+      };
+    }
+
+    if (tool === 'civ_interchange_t' || tool === 'civ_interchange_clover') {
+      const sz = tool === 'civ_interchange_clover' ? 4 : 3;
+      const rect = coords.length === 1 ? { ox: coords[0].x, oy: coords[0].y, mw: sz, mh: sz } : this.getBoundingRect(coords);
+      const ok = this.canPlaceMultiTileAt(rect.ox, rect.oy, sz, sz, 'highway_interchange');
+      const stDef = STRUCTURE_DEFS.highway_interchange;
+      const mult = sz === 4 ? 1.5 : 1.0;
+      return {
+        totalFaith: 0,
+        woodCost: ok && !this.infiniteMana ? Math.round(stDef.woodCost * mult) : 0,
+        stoneCost: ok && !this.infiniteMana ? Math.round(stDef.stoneCost * mult) : 0,
+        goldCost: ok && !this.infiniteMana ? Math.round(stDef.goldCost * mult) : 0,
+        housingDelta: 0,
+        jobsDelta: 0,
+        validTiles: ok ? sz * sz : 0,
+        label: ok ? `${sz}×${sz} Interchange (R rotates)` : `Need flat ${sz}×${sz} site`,
+      };
+    }
+
+    const sampleTile = this.tiles[coords[0].y]?.[coords[0].x];
+    const sampleSt = sampleTile ? this.resolveDecreeStructure(tool, sampleTile) : 'none';
+    const fixedDims = getFixedMultiTileDims(sampleSt);
+
+    if (
+      fixedDims !== null ||
+      tool === 'civ_stadium' ||
+      tool === 'civ_opera' ||
+      tool === 'civ_biodome' ||
+      (isSizableDecreeTool(tool) && coords.length >= 2)
+    ) {
+      let ox: number;
+      let oy: number;
+      let mw: number;
+      let mh: number;
+      let effectiveCoordsLen: number;
+      if (fixedDims !== null && coords.length === 1) {
+        ox = coords[0].x;
+        oy = coords[0].y;
+        mw = fixedDims.w;
+        mh = fixedDims.h;
+        effectiveCoordsLen = mw * mh;
+      } else {
+        const rect = this.getBoundingRect(coords);
+        ox = rect.ox;
+        oy = rect.oy;
+        mw = rect.mw;
+        mh = rect.mh;
+        effectiveCoordsLen = coords.length;
+      }
+      const origin = this.tiles[oy]?.[ox];
+      let st: StructureType = origin ? this.resolveDecreeStructure(tool, origin) : sampleSt;
+      if (tool === 'civ_market' && effectiveCoordsLen >= 2) st = 'market';
+
+      const dimsOk =
+        fixedDims !== null
+          ? mw === fixedDims.w && mh === fixedDims.h
+          : mw >= 1 && mh >= 1 && mw <= 4 && mh <= 4;
+      const valid = Boolean(
+        origin &&
+          effectiveCoordsLen === mw * mh &&
+          dimsOk &&
+          this.canPlaceMultiTileAt(ox, oy, mw, mh, st)
+      );
+
+      if (!valid) {
+        let reasonLabel = `Need flat ${mw}×${mh} dry site`;
+        if (isMegaWonder(st)) {
+          const mwGate = getMegaWonderUnlockStatus(
+            this,
+            chosen,
+            st,
+            chosen.deityAspect ?? this.deityAspect ?? null
+          );
+          if (!mwGate.unlocked) {
+            reasonLabel = mwGate.reason;
+          } else if (MEGA_WONDER_DEFS[st].coastal) {
+            reasonLabel = `Need coastal ${mw}×${mh} site`;
+          }
+        } else if (st === 'cargo_seaport') {
+          reasonLabel = !this.infiniteMana && chosen.era < STRUCTURE_DEFS[st].minEra
+            ? `Requires ${ERA_DEFS[STRUCTURE_DEFS[st].minEra].name}`
+            : `Need coastal ${mw}×${mh} site`;
+        }
+        return emptyDetails(
+          reasonLabel,
+          this.infiniteMana ? 0 : isSizableDecreeTool(tool) || isMegaWonder(st) ? def.faithCost : 0,
+          0
+        );
+      }
+
+      const stDef = STRUCTURE_DEFS[st];
+      const area = mw * mh;
+      const costMult =
+        fixedDims !== null || (isMultiTile2x2(st) && mw === 2 && mh === 2)
+          ? 1.0
+          : 1 + (area - 1) * 0.6;
+      const discount = isMegaWonder(st)
+        ? getMegaWonderUnlockStatus(
+            this,
+            chosen,
+            st,
+            chosen.deityAspect ?? this.deityAspect ?? null
+          ).affinityDiscount
+        : 0;
+      const woodCost = this.infiniteMana ? 0 : Math.round(stDef.woodCost * costMult * (1 - discount));
+      const stoneCost = this.infiniteMana
+        ? 0
+        : Math.round(stDef.stoneCost * costMult * (1 - discount));
+      const goldCost = this.infiniteMana ? 0 : Math.round(stDef.goldCost * costMult * (1 - discount));
+      const totalFaith = this.infiniteMana ? 0 : Math.round(def.faithCost * (1 - discount));
+
+      let housingDelta = calcSingleTileHousing(st);
+      if (housingDelta > 0 && fixedDims === null && !isMultiTile2x2(st)) {
+        const areaBonus = area >= 16 ? 1.32 : area >= 9 ? 1.22 : area >= 4 ? 1.15 : 1.0;
+        housingDelta = Math.round(housingDelta * areaBonus) * area;
+      }
+      const fMult =
+        area <= 1 ? 1 : area * (area >= 16 ? 1.25 : area >= 9 ? 1.18 : 1.1);
+      const jobsDelta = Math.round(jobsProvidedBy(st, 1) * fMult);
+
+      return {
+        totalFaith,
+        woodCost,
+        stoneCost,
+        goldCost,
+        housingDelta,
+        jobsDelta,
+        validTiles: area,
+        label: `${mw}×${mh} ${stDef.label}`,
+      };
+    }
+
+    let valid = 0;
+    let woodCost = 0;
+    let stoneCost = 0;
+    let goldCost = 0;
+    let housingDelta = 0;
+    let jobsDelta = 0;
+    let widenCount = 0;
+    let convertCount = 0;
+    let sidewalkSubwayCount = 0;
+    const styleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
+
+    for (const c of coords) {
+      const t = this.tiles[c.y]?.[c.x];
+      if (!t) continue;
+      const st = this.resolveDecreeStructure(tool, t);
+      if (!this.canPlaceDecreeAt(t, st)) continue;
+      valid++;
+
+      if (st === 'metro_station' && (t.structure === 'road' || t.structure === 'pedestrian_street')) {
+        sidewalkSubwayCount++;
+        const stDef = STRUCTURE_DEFS.metro_station;
+        if (!this.infiniteMana) {
+          woodCost += stDef.woodCost;
+          stoneCost += stDef.stoneCost;
+          goldCost += stDef.goldCost;
+        }
+        if (!t.hasSubwayStation) jobsDelta += 4;
+        continue;
+      }
+
+      if (st === 'road' && t.structure === 'road' && getEffectiveRoadStyle(t) === this.activeRoadStyle) {
+        widenCount++;
+        const nextLevel = (t.level + 1) as 2 | 3;
+        if (!this.infiniteMana) {
+          stoneCost += nextLevel === 2 ? 3 : 5;
+          goldCost += nextLevel === 2 ? 3 : 6;
+        }
+        continue;
+      }
+
+      if (st === 'road' || st === 'bridge') {
+        if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'pedestrian_street') {
+          convertCount++;
+        }
+        if (!this.infiniteMana) {
+          const isBridge = st === 'bridge';
+          const isTunnel = !isBridge && t.elevation >= 3;
+          const wasRail =
+            t.structure === 'rail_track' ||
+            t.structure === 'rail_bridge' ||
+            Boolean(t.hasRailCrossing);
+          const wasCrossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
+          const makeOverpass =
+            !isBridge && !isTunnel && this.activeRoadStyle === 'highway' && (wasCrossRoad || wasRail);
+          woodCost += isBridge ? styleDef.bridgeWoodCost : styleDef.woodCost;
+          stoneCost +=
+            (isBridge ? styleDef.bridgeStoneCost : styleDef.stoneCost) +
+            (isTunnel ? 4 : makeOverpass ? 3 : 0);
+          goldCost +=
+            (isBridge ? styleDef.bridgeGoldCost : styleDef.goldCost) +
+            (isTunnel ? 3 : makeOverpass ? 2 : 0);
+        }
+        continue;
+      }
+
+      const stDef = STRUCTURE_DEFS[st];
+      const isRailTunnel = st === 'rail_track' && t.elevation >= 3;
+      const extraTunnelStone = isRailTunnel ? 4 : 0;
+      if (!this.infiniteMana) {
+        woodCost += stDef.woodCost;
+        stoneCost += stDef.stoneCost + extraTunnelStone;
+        goldCost += stDef.goldCost;
+      }
+      housingDelta += calcSingleTileHousing(st);
+      jobsDelta += jobsProvidedBy(st, 1);
+    }
+
+    const blockedEra =
+      valid === 0 &&
+      tool === 'civ_road' &&
+      !this.infiniteMana &&
+      styleDef.minEra > chosen.era;
+    const label =
+      valid > 0
+        ? sidewalkSubwayCount > 0
+          ? valid === 1
+            ? 'Sidewalk Subway Stn'
+            : `${valid} Subway Stn(s)`
+          : widenCount > 0 && widenCount === valid
+            ? `Widen ${widenCount} road(s)`
+            : convertCount > 0 && convertCount === valid
+              ? `Convert ${convertCount} → ${styleDef.shortLabel}`
+              : widenCount > 0 || convertCount > 0
+                ? `${valid} ${styleDef.shortLabel} ops`
+                : tool === 'civ_aqueduct'
+                  ? isWaterPipeEra(chosen.era)
+                    ? `${valid} Water Pipe(s)`
+                    : `${valid} Aqueduct(s)`
+                  : tool === 'civ_road'
+                    ? `${valid} ${styleDef.shortLabel}`
+                    : valid === 1
+                      ? STRUCTURE_DEFS[sampleSt]?.label || `${valid} blueprint(s)`
+                      : `${valid} blueprint(s)`
+        : blockedEra
+          ? `Requires ${ERA_DEFS[styleDef.minEra].name}`
+          : 'Blocked';
+
+    return {
+      totalFaith: this.infiniteMana ? 0 : def.faithCost,
+      woodCost,
+      stoneCost,
+      goldCost,
+      housingDelta,
+      jobsDelta,
+      validTiles: valid,
+      label,
+    };
+  }
+
+  private getBoundingRect(coords: Coord[]): { ox: number; oy: number; mw: number; mh: number } {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const c of coords) {
+      if (c.x < minX) minX = c.x;
+      if (c.x > maxX) maxX = c.x;
+      if (c.y < minY) minY = c.y;
+      if (c.y > maxY) maxY = c.y;
+    }
+    return {
+      ox: minX,
+      oy: minY,
+      mw: maxX - minX + 1,
+      mh: maxY - minY + 1,
+    };
+  }
+
+  private isUniqueLandmarkAlreadyBuilt(civId: number, st: StructureType): boolean {
+    if (
+      st !== 'mayors_manor' &&
+      st !== 'grand_central' &&
+      st !== 'stock_exchange' &&
+      st !== 'spaceport' &&
+      st !== 'wonder'
+    ) {
+      return false;
+    }
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const cell = this.tiles[y][x];
+        if (cell.ownerCivId === civId && cell.structure === st && isMultiTilePrimary(cell)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private canOverwriteCellWithDecree(cell: Tile, chosenId: number): boolean {
+    if (cell.ownerCivId !== null && cell.ownerCivId !== chosenId && cell.structure !== 'none') {
+      return false;
+    }
+    if (cell.historic) return false;
+    if (cell.structure === 'town_hall' || cell.structure === 'wonder' || isMegaWonder(cell.structure)) {
+      return false;
+    }
+    return true;
+  }
+
+  private clearCellForOverwrite(x: number, y: number): {
+    preservedPipe: boolean;
+    preservedSubway: boolean;
+    preservedSubwayStation: boolean;
+  } {
+    const t = this.tiles[y]?.[x];
+    if (!t) return { preservedPipe: false, preservedSubway: false, preservedSubwayStation: false };
+    const preservedPipe = Boolean(t.waterPipe || t.structure === 'aqueduct');
+    const preservedSubwayStation = Boolean(t.hasSubwayStation);
+    const preservedSubway = Boolean(t.subwayTunnel || preservedSubwayStation);
+    if (t.structure !== 'none') {
+      this.destroyStructureAt(x, y, false);
+    }
+    t.waterPipe = preservedPipe || undefined;
+    t.subwayTunnel = preservedSubway || undefined;
+    return { preservedPipe, preservedSubway, preservedSubwayStation };
+  }
+
+  private canPlaceMultiTileAt(ox: number, oy: number, mw: number, mh: number, st: StructureType): boolean {
+    const fixedDims = getFixedMultiTileDims(st);
+    const isInterchange = st === 'highway_interchange' && ((mw === 3 && mh === 3) || (mw === 4 && mh === 4));
+    if (st === 'none' || (!fixedDims && !isInterchange && !canMergeMultiTileBuilding(st))) return false;
+    if (fixedDims && (mw !== fixedDims.w || mh !== fixedDims.h)) return false;
+    const chosen = this.getChosenCiv();
+    if (!this.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
+    if (!getLandmarkUnlockStatus(this, chosen, st).unlocked) return false;
+    if (isMegaWonder(st)) {
+      const mwGate = getMegaWonderUnlockStatus(
+        this,
+        chosen,
+        st,
+        chosen.deityAspect ?? this.deityAspect ?? null
+      );
+      if (!mwGate.unlocked) return false;
+    }
+    if (this.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) return false;
+    if (st === 'wonder' && chosen.wonderBuilt) return false;
+    const base = this.tiles[oy]?.[ox];
+    if (!base || base.elevation <= 0 || base.elevation >= 3) return false;
+    if (st === 'cargo_seaport' && base.elevation !== 1) return false;
+
+    for (let dy = 0; dy < mh; dy++) {
+      for (let dx = 0; dx < mw; dx++) {
+        const nx = ox + dx;
+        const ny = oy + dy;
+        if (!inBounds(nx, ny)) return false;
+        const cell = this.tiles[ny][nx];
+        if (
+          cell.terrain === 'lava' ||
+          cell.elevation !== base.elevation ||
+          !this.canOverwriteCellWithDecree(cell, chosen.id)
+        ) {
+          return false;
+        }
+      }
+    }
+
+    const needsCoast =
+      st === 'cargo_seaport' || (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
+    if (needsCoast) {
+      let touchesNavWater = false;
+      for (let dy = 0; dy < mh && !touchesNavWater; dy++) {
+        for (let dx = 0; dx < mw && !touchesNavWater; dx++) {
+          for (const [odx, ody] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ] as const) {
+            const nx = ox + dx + odx;
+            const ny = oy + dy + ody;
+            if (nx >= ox && nx < ox + mw && ny >= oy && ny < oy + mh) continue;
+            if (inBounds(nx, ny) && isNavigableWater(this.tiles[ny][nx])) {
+              touchesNavWater = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!touchesNavWater) return false;
+    }
+    return true;
+  }
+
+  private canPlaceDecreeAt(t: Tile, st: StructureType): boolean {
+    if (st === 'none' || t.terrain === 'lava') return false;
+    const chosen = this.getChosenCiv();
+    // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges!
+    if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track') return false;
+    if (!this.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
+    if (!getLandmarkUnlockStatus(this, chosen, st).unlocked) return false;
+    if (this.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) return false;
+    if (st === 'wonder' && chosen.wonderBuilt) return false;
+    if ((st === 'road' || st === 'bridge') && !this.infiniteMana && ROAD_STYLE_DEFS[this.activeRoadStyle].minEra > chosen.era) {
+      return false;
+    }
+    if (st === 'aqueduct') {
+      if (t.ownerCivId !== null && t.ownerCivId !== chosen.id) return false;
+      if (t.waterPipe || t.structure === 'aqueduct') return false;
+      if (t.elevation === 0) {
+        return t.structure === 'bridge' || t.structure === 'rail_bridge';
+      }
+      return true;
+    }
+    if (isMultiTile2x2(st)) {
+      const baseElev = t.elevation;
+      if (baseElev <= 0 || baseElev >= 3) return false;
+      for (let dy = 0; dy <= 1; dy++) {
+        for (let dx = 0; dx <= 1; dx++) {
+          const nx = t.x + dx;
+          const ny = t.y + dy;
+          if (!inBounds(nx, ny)) return false;
+          const cell = this.tiles[ny][nx];
+          if (
+            cell.terrain === 'lava' ||
+            cell.elevation !== baseElev ||
+            !this.canOverwriteCellWithDecree(cell, chosen.id)
+          ) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+    if (!this.canOverwriteCellWithDecree(t, chosen.id)) return false;
+    if (st === 'sea_fort') {
+      if (t.elevation === 0 && t.terrain === 'water' && t.structure === 'none') {
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            if (inBounds(t.x + dx, t.y + dy) && this.tiles[t.y + dy][t.x + dx].elevation >= 1) {
+              return true;
+            }
+          }
+        }
+        return false;
+      }
+      if (t.elevation === 1) {
+        return [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && this.tiles[t.y + dy][t.x + dx].elevation === 0);
+      }
+      return false;
+    }
+    if (st === 'bridge') {
+      if (t.elevation !== 0) return false;
+      if (t.structure === 'none' || t.structure === 'rail_bridge' || t.structure === 'dock') return true;
+      if (t.structure === 'bridge') {
+        return getEffectiveRoadStyle(t) !== this.activeRoadStyle;
+      }
+      return false;
+    }
+    if (st === 'rail_bridge') {
+      return t.elevation === 0 && (t.structure === 'none' || (t.structure === 'bridge' && !t.hasRailCrossing));
+    }
+    if (st === 'drawbridge') {
+      if (t.structure === 'drawbridge') return false;
+      if (t.structure === 'canal') return true;
+      return (
+        t.elevation === 0 &&
+        (t.terrain === 'water' || t.terrain === 'deep_water') &&
+        (t.structure === 'none' || t.structure === 'bridge')
+      );
+    }
+    if (t.elevation === 0) return false;
+    if (st === 'canal') {
+      return t.elevation >= 1 && t.elevation <= 2 && t.structure !== 'canal';
+    }
+    if (st === 'ferry_terminal') {
+      if (t.elevation !== 1 || t.structure === 'ferry_terminal') return false;
+      return [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && isNavigableWater(this.tiles[t.y + dy][t.x + dx]));
+    }
+    if (st === 'quay') {
+      if (t.elevation !== 1 || t.structure === 'quay') return false;
+      return [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && this.tiles[t.y + dy][t.x + dx].elevation === 0);
+    }
+    if (st === 'pedestrian_street') {
+      return t.structure !== 'pedestrian_street';
+    }
+    if (st === 'metro_station') {
+      if (t.hasSubwayStation || t.structure === 'metro_station') return false;
+      return true;
+    }
+    if (st === 'gate') {
+      return t.structure !== 'gate';
+    }
+    if (st === 'town_hall') {
+      for (let y = 0; y < MAP_SIZE; y++) {
+        for (let x = 0; x < MAP_SIZE; x++) {
+          if (this.tiles[y][x].structure === 'town_hall' && Math.hypot(x - t.x, y - t.y) < 8) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+    if (st === 'airdock' && chosen.era < 4 && !this.infiniteMana) return false;
+    if (st === 'rail_track') {
+      if (t.structure === 'rail_track') return false;
+      if (t.structure === 'canal' || t.structure === 'drawbridge') return false;
+      if (t.structure === 'road' && t.hasRailCrossing) return false;
+      return true;
+    }
+    if (st === 'road' && t.structure === 'road') {
+      if (getEffectiveRoadStyle(t) !== this.activeRoadStyle) return true;
+      if (t.level >= 3) return false;
+      if (t.level === 2 && chosen.era < 2 && !this.infiniteMana) return false;
+      return true;
+    }
+    if (st === 'roundabout' && (t.structure === 'none' || t.structure === 'road' || t.structure === 'ruins')) {
+      return t.elevation > 0 && t.elevation < 3;
+    }
+    if (st === 'toll_booth' && (t.structure === 'none' || t.structure === 'road' || t.structure === 'bridge' || t.structure === 'ruins')) {
+      return t.elevation > 0 || t.structure === 'bridge';
+    }
+    if (st === 'highway_ramp') {
+      return t.elevation > 0 && t.elevation < 3 && (t.structure === 'none' || t.structure === 'road');
+    }
+    if (st === 'transit_portal') {
+      return t.elevation > 0 && t.elevation < 3 && (t.structure === 'none' || t.structure === 'rail_track' || t.structure === 'road');
+    }
+    return true;
+  }
+
+  public applyToolToTiles(tool: ToolId, coords: Coord[]): ToolApplyOutcome {
+    if (coords.length === 0 || tool === 'inspect' || tool === 'pan' || tool === 'command_units') {
+      return { appliedCount: 0, faithSpent: 0, sound: 'click' };
+    }
+    const beforeSnap = this.toSnapshot();
+    const outcome = this.applyToolInner(tool, coords);
+    if (outcome.appliedCount > 0) {
+      for (const c of coords) {
+        this.markTileDirty(c.x, c.y);
+      }
+      const def = TOOL_DEFS[tool];
+      this.undoStack.push({
+        label: def.shortLabel || def.label,
+        snapshot: beforeSnap,
+      });
+      if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
+      this.redoStack = [];
+    }
+    return outcome;
+  }
+
+  public applyTunnelBore(
+    bore: { entry: Coord; exit: Coord; interior: Coord[]; axis: 'NS' | 'EW' },
+    kind: 'road' | 'rail',
+    roadStyle: RoadStyle,
+    civId: number
+  ): number {
+    const groupId = this.nextId();
+    const portalDir = (bore.axis === 'NS' ? 4 : 2) as 0 | 2 | 4 | 6;
+    const allPts = [bore.entry, ...bore.interior, bore.exit];
+    let laid = 0;
+    for (let i = 0; i < allPts.length; i++) {
+      const c = allPts[i];
+      const t = this.tiles[c.y]?.[c.x];
+      if (!t || t.terrain === 'lava') continue;
+      const isPortal = i === 0 || i === allPts.length - 1;
+      t.ownerCivId = civId;
+      t.tunnelTube = {
+        groupId,
+        kind,
+        axis: bore.axis,
+        roadStyle: kind === 'road' ? roadStyle : undefined,
+        roadDir: (bore.axis === 'NS' ? 4 : 2) as CardinalDir8,
+        ownerCivId: civId,
+        isPortal,
+        portalDir: isPortal ? (i === 0 ? portalDir : (((portalDir + 4) % 8) as 0 | 2 | 4 | 6)) : undefined,
+      };
+      t.isTunnel = true;
+      if (t.structure === 'none' || t.structure === 'ruins') {
+        t.structure = kind === 'rail' ? 'rail_track' : 'road';
+        t.roadStyle = kind === 'road' ? roadStyle : undefined;
+        t.roadCondition = t.roadCondition ?? 100;
+        t.buildProgress = 100;
+      }
+      this.markTileDirty(t.x, t.y);
+      laid++;
+    }
+    return laid;
+  }
+
+  public applyBridgeChoice(
+    span: { coords: Coord[]; waterDepth: 'shallow' | 'deep'; spanLen: number },
+    bridgeKind: BridgeKind,
+    civId: number,
+    isRail = false
+  ): number {
+    const bDef = BRIDGE_KIND_DEFS[bridgeKind];
+    const groupId = this.nextId();
+    let built = 0;
+    for (let i = 0; i < span.coords.length; i++) {
+      const c = span.coords[i];
+      const t = this.tiles[c.y]?.[c.x];
+      if (!t || t.elevation !== 0) continue;
+      const next = span.coords[i + 1];
+      const prev = span.coords[i - 1];
+      const dir = next
+        ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
+        : prev
+          ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
+          : 2;
+      t.ownerCivId = civId;
+      t.structure = isRail ? 'rail_bridge' : bridgeKind === 'drawbridge' ? 'drawbridge' : 'bridge';
+      t.bridgeKind = bridgeKind;
+      t.bridgeGroupId = groupId;
+      t.roadStyle = this.activeRoadStyle;
+      t.roadDir = dir;
+      t.roadCondition = 100;
+      t.maxHp = Math.round(STRUCTURE_DEFS.bridge.maxHp * bDef.capMult);
+      t.hp = t.maxHp;
+      t.buildProgress = 100;
+      this.markTileDirty(t.x, t.y);
+      built++;
+    }
+    return built;
+  }
+
+  public applyCorridorPlan(
+    plan: CorridorDragPlan,
+    opts?: { bridgeKind?: BridgeKind; approveTunnel?: boolean; tool?: ToolId; roadStyle?: RoadStyle }
+  ): ToolApplyOutcome {
+    if (!plan.valid || plan.coords.length === 0) {
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: plan.invalidReason ?? 'Invalid corridor plan.' };
+    }
+    const beforeSnap = this.toSnapshot();
+    const chosen = this.getChosenCiv();
+    const outcome = this.applyCorridorInner(
+      plan,
+      chosen,
+      Boolean(opts?.approveTunnel),
+      opts?.bridgeKind ?? this.activeBridgeKind,
+      opts?.tool,
+      opts?.roadStyle
+    );
+    if (outcome.appliedCount > 0) {
+      this.undoStack.push({
+        label: plan.mode === 'highway_2wide' ? 'El-Highway' : 'Corridor',
+        snapshot: beforeSnap,
+      });
+      if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
+      this.redoStack = [];
+    }
+    return outcome;
+  }
+
+  private applyCorridorInner(
+    plan: CorridorDragPlan,
+    chosen: Civilization,
+    approveTunnel: boolean,
+    bridgeKind: BridgeKind = this.activeBridgeKind,
+    toolOverride?: ToolId,
+    roadStyleOverride?: RoadStyle
+  ): ToolApplyOutcome {
+    const roadStyle = roadStyleOverride ?? this.activeRoadStyle;
+    const isHwy2 = plan.mode === 'highway_2wide' || toolOverride === 'civ_highway';
+    const isRail = toolOverride === 'civ_rail';
+    const styleDef = ROAD_STYLE_DEFS[roadStyle];
+
+    if (!this.infiniteMana) {
+      const needW = isHwy2 ? plan.coords.length * 4 : plan.cost.wood;
+      const needS = isHwy2 ? plan.coords.length * 10 : plan.cost.stone;
+      const needG = isHwy2 ? plan.coords.length * 10 : plan.cost.gold;
+      if (chosen.wood < needW || chosen.stone < needS || chosen.gold < needG) {
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: `${chosen.name} needs ${needW}🪵 ${needS}🪨 ${needG}🪙 for corridor.`,
+        };
+      }
+      chosen.wood -= needW;
+      chosen.stone -= needS;
+      chosen.gold -= needG;
+    }
+
+    let applied = 0;
+
+    if (isHwy2) {
+      for (const c of plan.coords) {
+        const key = `${c.x},${c.y}`;
+        const dir = plan.dirByKey.get(key) ?? 2;
+        const oppDir = (((dir + 4) % 8) as CardinalDir8);
+        const horiz = dir === 2 || dir === 6 || dir === 1 || dir === 5;
+        const pOff: Coord = horiz ? { x: 0, y: 1 } : { x: 1, y: 0 };
+        const t1 = this.tiles[c.y]?.[c.x];
+        if (t1 && t1.terrain !== 'lava') {
+          if (t1.terrain === 'forest' && t1.structure === 'none') t1.terrain = 'grass';
+          t1.ownerCivId = chosen.id;
+          t1.elevatedDeck = {
+            kind: 'highway',
+            roadDir: dir,
+            partnerOffset: pOff,
+          };
+          this.markTileDirty(t1.x, t1.y);
+          applied++;
+        }
+        const px = c.x + pOff.x;
+        const py = c.y + pOff.y;
+        const t2 = inBounds(px, py) ? this.tiles[py][px] : undefined;
+        if (t2 && t2.terrain !== 'lava') {
+          if (t2.terrain === 'forest' && t2.structure === 'none') t2.terrain = 'grass';
+          t2.ownerCivId = chosen.id;
+          t2.elevatedDeck = {
+            kind: 'highway',
+            roadDir: oppDir,
+            partnerOffset: { x: -pOff.x, y: -pOff.y },
+          };
+          this.markTileDirty(t2.x, t2.y);
+          applied++;
+        }
+      }
+      recalculateTerritories(this);
+      evaluateCitySystems(this);
+      return { appliedCount: applied, faithSpent: 0, sound: 'place' };
+    }
+
+    const handledWater = new Set<string>();
+    for (const span of plan.bridgeSpans) {
+      applied += this.applyBridgeChoice(span, bridgeKind, chosen.id, isRail);
+      for (const c of span.coords) handledWater.add(`${c.x},${c.y}`);
+    }
+
+    const handledTunnel = new Set<string>();
+    if (plan.tunnelBores.length > 0 && (approveTunnel || this.autoApproveTunnels)) {
+      for (const bore of plan.tunnelBores) {
+        applied += this.applyTunnelBore(bore, isRail ? 'rail' : 'road', roadStyle, chosen.id);
+        for (const c of [bore.entry, ...bore.interior, bore.exit]) handledTunnel.add(`${c.x},${c.y}`);
+      }
+    }
+
+    for (const c of plan.coords) {
+      const k = `${c.x},${c.y}`;
+      if (handledWater.has(k) || handledTunnel.has(k)) continue;
+      const t = this.tiles[c.y]?.[c.x];
+      if (!t || t.terrain === 'lava' || t.elevation === 0) continue;
+      if (t.ownerCivId !== null && t.ownerCivId !== chosen.id && t.structure !== 'none') continue;
+      if (t.terrain === 'forest') t.terrain = 'grass';
+      t.ownerCivId = chosen.id;
+      const diagBits = plan.diagEdgesByKey.get(k) ?? 0;
+      const dir = plan.dirByKey.get(k) ?? 2;
+      if (isRail) {
+        if (t.structure === 'road') {
+          t.hasRailCrossing = true;
+        } else {
+          t.structure = 'rail_track';
+          t.diagEdges = ((t.diagEdges ?? 0) | diagBits) || undefined;
+          t.roadDir = dir;
+          t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
+          t.hp = t.maxHp;
+          t.buildProgress = 100;
+        }
+      } else {
+        t.structure = 'road';
+        t.roadStyle = roadStyle;
+        t.roadDir = dir;
+        t.diagEdges = ((t.diagEdges ?? 0) | diagBits) || undefined;
+        t.roadCondition = 100;
+        t.level = styleDef.defaultLevel;
+        t.maxHp = STRUCTURE_DEFS.road.maxHp * styleDef.defaultLevel;
+        t.hp = t.maxHp;
+        t.buildProgress = 100;
+        if (t.elevation >= 3) t.isTunnel = true;
+      }
+      this.markTileDirty(t.x, t.y);
+      applied++;
+    }
+
+    if (applied > 0) {
+      recalculateTerritories(this);
+      evaluateCitySystems(this);
+      this.recalculatePopAndCap();
+    }
+    return { appliedCount: applied, faithSpent: 0, sound: applied > 0 ? 'place' : 'click' };
+  }
+
+  private applyToolInner(tool: ToolId, coords: Coord[]): ToolApplyOutcome {
+    const def = TOOL_DEFS[tool];
+    const center = coords[coords.length - 1];
+    const chosen = this.getChosenCiv();
+
+    if (tool === 'rally_banner') {
+      const t = this.tiles[center.y]?.[center.x];
+      if (!t || t.elevation === 0) {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Plant the Rally Banner on dry land.' };
+      }
+      if (!this.spendFaith(def.faithCost)) {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `Need ${def.faithCost} Faith for Rally Banner.` };
+      }
+      chosen.rallyPoint = { x: center.x, y: center.y };
+      if (!chosen.militaryStance || chosen.militaryStance === 'guard') {
+        chosen.militaryStance = 'rally';
+      }
+      this.spawnEffect({
+        type: 'banner_pulse',
+        x: center.x + 0.5,
+        y: center.y + 0.5,
+        timer: 1.0,
+        maxTimer: 1.0,
+        color: chosen.color,
+        label: 'RALLY!',
+      });
+      this.addChronicle(`${chosen.name} forces rallying at (${center.x}, ${center.y})!`, 'info', center);
+      return { appliedCount: 1, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'blessing' };
+    }
+
+    if (tool === 'smite_clear') {
+      let cleared = 0;
+      for (const c of coords) {
+        const t = this.tiles[c.y]?.[c.x];
+        if (!t) continue;
+        if (t.structure === 'town_hall' && t.ownerCivId === chosen.id) {
+          // Allow only if chosen has another hall
+          const otherHalls = this.tiles.flat().filter((cell) => cell.ownerCivId === chosen.id && cell.structure === 'town_hall').length;
+          if (otherHalls <= 1) continue;
+        }
+        if ((t.structure === 'road' || t.structure === 'pedestrian_street') && t.hasSubwayStation) {
+          t.hasSubwayStation = false;
+          this.markTileDirty(c.x, c.y);
+          cleared++;
+          continue;
+        }
+        if (t.structure !== 'none' && t.structure !== 'aqueduct' && t.waterPipe) {
+          t.waterPipe = false;
+          cleared++;
+          continue;
+        }
+        if (t.structure !== 'none') {
+          this.destroyStructureAt(c.x, c.y, false);
+          t.zone = 'none';
+          t.zoneDensity = 1;
+          cleared++;
+        } else if (t.elevatedDeck || t.tunnelTube || t.isTunnel) {
+          t.elevatedDeck = undefined;
+          t.tunnelTube = undefined;
+          t.isTunnel = false;
+          this.markTileDirty(c.x, c.y);
+          cleared++;
+        } else if (t.zone !== 'none') {
+          t.zone = 'none';
+          t.zoneDensity = 1;
+          this.markTileDirty(c.x, c.y);
+          cleared++;
+        } else if (t.terrain === 'forest') {
+          t.terrain = 'grass';
+          t.resourceNode = 'none';
+          t.resourceAmount = 0;
+          this.markTileDirty(c.x, c.y);
+          cleared++;
+        } else if (t.waterPipe) {
+          t.waterPipe = false;
+          cleared++;
+        } else if (t.subwayTunnel) {
+          t.subwayTunnel = false;
+          cleared++;
+        }
+      }
+      if (cleared > 0) {
+        evaluateCitySystems(this);
+        this.recalculatePopAndCap();
+        recalculateTerritories(this);
+        return { appliedCount: cleared, faithSpent: 0, sound: 'bulldoze' };
+      }
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Nothing clearable selected.' };
+    }
+
+    if (tool === 'zone_dezone') {
+      let cleared = 0;
+      for (const c of coords) {
+        const t = this.tiles[c.y]?.[c.x];
+        if (!t || t.zone === 'none') continue;
+        if (t.ownerCivId !== null && t.ownerCivId !== chosen.id && t.structure !== 'none') continue;
+        t.zone = 'none';
+        t.zoneDensity = 1;
+        cleared++;
+      }
+      if (cleared > 0) {
+        recalculateTerritories(this);
+        return { appliedCount: cleared, faithSpent: 0, sound: 'bulldoze' };
+      }
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'No zoned lots selected to clear.' };
+    }
+
+    if (tool === 'paint_district') {
+      const dist = ensureActiveDistrict(this, chosen);
+      let painted = 0;
+      for (const c of coords) {
+        const t = this.tiles[c.y]?.[c.x];
+        if (!t || t.elevation <= 0 || t.elevation >= 3) continue;
+        if (t.ownerCivId !== null && t.ownerCivId !== chosen.id) continue;
+        if (t.districtId !== dist.id) {
+          t.districtId = dist.id;
+          painted++;
+        }
+      }
+      if (painted > 0) {
+        evaluateCitySystems(this);
+        return { appliedCount: painted, faithSpent: 0, sound: 'place' };
+      }
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Brush over dry friendly tiles to paint a district.' };
+    }
+
+    if (tool === 'erase_district') {
+      let cleared = 0;
+      for (const c of coords) {
+        const t = this.tiles[c.y]?.[c.x];
+        if (!t || !t.districtId) continue;
+        t.districtId = null;
+        cleared++;
+      }
+      if (cleared > 0) {
+        evaluateCitySystems(this);
+        return { appliedCount: cleared, faithSpent: 0, sound: 'bulldoze' };
+      }
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'No district tiles brushed.' };
+    }
+
+    if (tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind') {
+      const targetZone = this.getToolZoneCategory(tool);
+      if (targetZone === 'none') {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click' };
+      }
+      const single = coords.length === 1;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const c of coords) {
+        if (c.x < minX) minX = c.x;
+        if (c.x > maxX) maxX = c.x;
+        if (c.y < minY) minY = c.y;
+        if (c.y > maxY) maxY = c.y;
+      }
+      const spanX = maxX - minX + 1;
+      const spanY = maxY - minY + 1;
+      // Only subdivide automatic grid streets if the player explicitly turns on Auto-Grid Roads!
+      const subdivideStreets = this.autoZoneGridRoads && spanX >= 5 && spanY >= 5;
+
+      let zoned = 0;
+      let carvedRoads = 0;
+      let firstCarvedRoad: Tile | null = null;
+      for (const c of coords) {
+        const t = this.tiles[c.y]?.[c.x];
+        if (!t) continue;
+        if (subdivideStreets && t.structure === 'none' && t.elevation >= 1 && t.elevation <= 2 && t.terrain !== 'lava') {
+          const laneX = c.x > minX && c.x < maxX && (c.x - minX) % 5 === 4;
+          const laneY = c.y > minY && c.y < maxY && (c.y - minY) % 5 === 4;
+          const parallelRoadX =
+            laneX &&
+            !laneY &&
+            (this.tiles[c.y]?.[c.x - 1]?.structure === 'road' || this.tiles[c.y]?.[c.x + 1]?.structure === 'road');
+          const parallelRoadY =
+            laneY &&
+            !laneX &&
+            (this.tiles[c.y - 1]?.[c.x]?.structure === 'road' || this.tiles[c.y + 1]?.[c.x]?.structure === 'road');
+          if ((laneX || laneY) && !parallelRoadX && !parallelRoadY) {
+            t.ownerCivId = chosen.id;
+            t.structure = 'road';
+            t.roadStyle = 'cobble';
+            t.structureEra = chosen.era;
+            t.level = 1;
+            t.maxHp = STRUCTURE_DEFS.road.maxHp;
+            t.hp = STRUCTURE_DEFS.road.maxHp;
+            t.buildProgress = 100;
+            t.zone = 'none';
+            t.zoneDensity = 1;
+            if (!firstCarvedRoad) firstCarvedRoad = t;
+            carvedRoads++;
+            continue;
+          }
+        }
+        if (!this.canZoneTile(t)) continue;
+        const nextDensity = this.resolveNextZoneDensity(t, targetZone, single);
+        if (t.zone === targetZone && t.zoneDensity === nextDensity) continue;
+        if (t.structure === 'aqueduct' && isWaterPipeEra(chosen.era)) {
+          t.waterPipe = true;
+          t.structure = 'none';
+          t.hp = 0;
+          t.maxHp = 0;
+        }
+        t.zone = targetZone;
+        t.zoneDensity = nextDensity;
+        if (t.ownerCivId === null || t.structure === 'none') {
+          t.ownerCivId = chosen.id;
+        }
+        zoned++;
+      }
+      if (zoned > 0 || carvedRoads > 0) {
+        if (firstCarvedRoad) {
+          connectSiteToRoadNetwork(this, chosen, firstCarvedRoad);
+        }
+        recalculateTerritories(this);
+        evaluateCitySystems(this);
+        return { appliedCount: zoned + carvedRoads, faithSpent: 0, sound: 'place' };
+      }
+      return {
+        appliedCount: 0,
+        faithSpent: 0,
+        sound: 'click',
+        reason: 'Select buildable dry land (avoiding mountains, water & roads/civic monuments).',
+      };
+    }
+
+    if (def.category === 'terraform') {
+      if (!this.infiniteMana && this.faith < def.faithCost) {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `Need ${def.faithCost} Faith for ${def.label}.` };
+      }
+      const { changed } = applyTerraformTool(this, tool, coords);
+      if (changed > 0) {
+        this.spendFaith(def.faithCost);
+        this.markAllRenderDirty();
+        recalculateTerritories(this);
+        this.recalculatePopAndCap();
+        return { appliedCount: changed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place' };
+      }
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Terrain is already at limit here.' };
+    }
+
+    if (def.category === 'blessing' || def.category === 'wrath') {
+      let cost = def.faithCost;
+      if (tool === 'summon_avatar') {
+        const existingAvatar = this.units.find((u) => u.civId === chosen.id && u.role === 'avatar' && u.hp > 0);
+        if (existingAvatar) cost = 0;
+      }
+      if (!this.infiniteMana && this.faith < cost) {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `Need ${cost} Faith to cast ${def.label}.` };
+      }
+      const res = castDivinePower(this, tool, center);
+      if (res.triggered) {
+        this.spendFaith(cost);
+        recalculateTerritories(this);
+        this.recalculatePopAndCap();
+        return {
+          appliedCount: 1,
+          faithSpent: this.infiniteMana ? 0 : cost,
+          sound: res.sound,
+          reason: res.message,
+        };
+      }
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: res.message };
+    }
+
+    // Chosen Civ City Decrees
+    if (def.category === 'decree') {
+      if (!chosen.isAlive) {
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: `${chosen.name} has fallen! Use Spark Citizens to found a new camp.`,
+        };
+      }
+      if (tool === 'civ_muster') {
+        const t = this.tiles[center.y]?.[center.x];
+        if (!t || t.terrain === 'lava' || t.elevation >= 3 || (t.ownerCivId !== null && t.ownerCivId !== chosen.id)) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: 'Muster on open dry land, harbor dock, or water.',
+          };
+        }
+        const mRole = this.activeMusterRole;
+        const mDef = MUSTER_ROLE_DEFS[mRole];
+        const gate = this.isMusterRoleUnlocked(chosen.id, mRole);
+        if (!gate.unlocked) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: gate.reason,
+          };
+        }
+
+        const adjWater = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]
+          .map(([dx, dy]) => (inBounds(center.x + dx, center.y + dy) ? this.tiles[center.y + dy][center.x + dx] : null))
+          .find((wt) => wt && wt.elevation === 0 && wt.structure !== 'bridge');
+
+        if (mRole === 'warship' && t.elevation > 0 && !adjWater) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: 'Muster Warships on open water or a coastal Harbor Dock.',
+          };
+        }
+        if (mRole !== 'auto' && mRole !== 'warship' && t.elevation === 0) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: `Muster ${mDef.label} on dry land (or choose Warship / Auto for water).`,
+          };
+        }
+
+        if (!this.infiniteMana) {
+          if (chosen.population >= chosen.housingCap) {
+            return {
+              appliedCount: 0,
+              faithSpent: 0,
+              sound: 'click',
+              reason: 'Build Houses, Barracks, Citadels, or Amphitheaters to expand Housing Cap first!',
+            };
+          }
+          if (chosen.food < mDef.foodCost || chosen.gold < mDef.goldCost) {
+            return {
+              appliedCount: 0,
+              faithSpent: 0,
+              sound: 'click',
+              reason: `${chosen.name} needs ${mDef.foodCost}🌾 and ${mDef.goldCost}🪙 to muster ${mDef.shortLabel}.`,
+            };
+          }
+          chosen.food -= mDef.foodCost;
+          chosen.gold -= mDef.goldCost;
+        }
+
+        const musterUnit = (role: UnitRole, sx: number, sy: number, hx: number, hy: number): void => {
+          const eraBonus = chosen.era - 1;
+          const relicMods = getActiveRelicModifiers(this, chosen.id);
+          const map: Partial<Record<UnitRole, { hp: number; atk: number }>> = {
+            airship: { hp: 210 + eraBonus * 35, atk: 28 + eraBonus * 8 },
+            warship: { hp: 190 + eraBonus * 35, atk: 26 + eraBonus * 8 },
+            siege: { hp: 150 + eraBonus * 25, atk: 34 + eraBonus * 9 },
+            mage: { hp: 90 + eraBonus * 15, atk: 22 + eraBonus * 7 },
+            scholar: { hp: 75, atk: 5 },
+            soldier: { hp: 115 + eraBonus * 20, atk: 16 + eraBonus * 5 },
+            archer: { hp: 85 + eraBonus * 16, atk: 14 + eraBonus * 5 },
+            ranger: { hp: 92 + eraBonus * 17, atk: 16 + eraBonus * 5 },
+            sapper: { hp: 100 + eraBonus * 18, atk: 18 + eraBonus * 6 },
+            cavalry: { hp: 135 + eraBonus * 24, atk: 20 + eraBonus * 6 },
+            paladin: { hp: 175 + eraBonus * 30, atk: 24 + eraBonus * 7 },
+          };
+          const s = map[role] ?? { hp: 85, atk: 12 };
+          this.spawnUnit({
+            role,
+            civId: chosen.id,
+            x: sx,
+            y: sy,
+            tx: sx,
+            ty: sy,
+            state: 'idle',
+            homeX: hx,
+            homeY: hy,
+            carryType: 'none',
+            carryAmount: 0,
+            hp: s.hp,
+            maxHp: s.hp,
+            attack: s.atk,
+            cooldown: 0,
+            era: chosen.era,
+            animPhase: this.rng() * Math.PI * 2,
+            stateTimer: 0.2,
+            xp: relicMods.veteranMuster ? 45 : 0,
+            inSupply: true,
+            outOfSupplyTimer: 0,
+          });
+        };
+
+        const nearHas = (st: StructureType): boolean => {
+          for (let dy = -4; dy <= 4; dy++) {
+            for (let dx = -4; dx <= 4; dx++) {
+              const tx = center.x + dx;
+              const ty = center.y + dy;
+              if (!inBounds(tx, ty)) continue;
+              const nt = this.tiles[ty][tx];
+              if (nt.ownerCivId === chosen.id && nt.structure === st && nt.buildProgress >= 100) {
+                return true;
+              }
+            }
+          }
+          return false;
+        };
+
+        let spawnedCount = 0;
+        let label = 'MUSTERED!';
+        if (mRole !== 'auto') {
+          if (mRole === 'warship') {
+            const wt = t.elevation === 0 ? t : adjWater!;
+            musterUnit('warship', wt.x + 0.5, wt.y + 0.5, center.x, center.y);
+            spawnedCount = 1;
+            label = 'WARSHIP!';
+          } else if (mRole === 'soldier') {
+            musterUnit('soldier', center.x + 0.38, center.y + 0.48, center.x, center.y);
+            spawnedCount = 1;
+            if (this.infiniteMana || chosen.population + 1 < chosen.housingCap) {
+              musterUnit('soldier', center.x + 0.68, center.y + 0.62, center.x, center.y);
+              spawnedCount++;
+            }
+            label = spawnedCount > 1 ? 'INFANTRY SQUAD!' : 'INFANTRY!';
+          } else if (mRole === 'archer') {
+            musterUnit('archer', center.x + 0.38, center.y + 0.48, center.x, center.y);
+            spawnedCount = 1;
+            if (this.infiniteMana || chosen.population + 1 < chosen.housingCap) {
+              musterUnit('archer', center.x + 0.68, center.y + 0.62, center.x, center.y);
+              spawnedCount++;
+            }
+            label = spawnedCount > 1 ? 'ARCHER VOLLEY!' : 'ARCHER!';
+          } else if (mRole === 'ranger') {
+            musterUnit('ranger', center.x + 0.38, center.y + 0.48, center.x, center.y);
+            spawnedCount = 1;
+            if (this.infiniteMana || chosen.population + 1 < chosen.housingCap) {
+              musterUnit('ranger', center.x + 0.68, center.y + 0.62, center.x, center.y);
+              spawnedCount++;
+            }
+            label = spawnedCount > 1 ? 'RANGER SQUAD!' : 'RANGER!';
+          } else if (mRole === 'sapper') {
+            musterUnit('sapper', center.x + 0.38, center.y + 0.48, center.x, center.y);
+            spawnedCount = 1;
+            if (this.infiniteMana || chosen.population + 1 < chosen.housingCap) {
+              musterUnit('sapper', center.x + 0.68, center.y + 0.62, center.x, center.y);
+              spawnedCount++;
+            }
+            label = spawnedCount > 1 ? 'SAPPER CORPS!' : 'SAPPER!';
+          } else if (mRole === 'cavalry') {
+            musterUnit('cavalry', center.x + 0.5, center.y + 0.5, center.x, center.y);
+            spawnedCount = 1;
+            label = 'CAVALRY!';
+          } else if (mRole === 'paladin') {
+            musterUnit('paladin', center.x + 0.5, center.y + 0.5, center.x, center.y);
+            spawnedCount = 1;
+            label = 'PALADIN CHAMPION!';
+          } else if (mRole === 'siege') {
+            musterUnit('siege', center.x + 0.5, center.y + 0.5, center.x, center.y);
+            spawnedCount = 1;
+            label = 'SIEGE ENGINE!';
+          } else if (mRole === 'mage') {
+            musterUnit('mage', center.x + 0.5, center.y + 0.5, center.x, center.y);
+            spawnedCount = 1;
+            label = 'BATTLE MAGE!';
+          }
+        } else if (t.elevation === 0 || ((t.structure === 'dock' || t.structure === 'sea_fort') && adjWater)) {
+          const wt = t.elevation === 0 ? t : adjWater!;
+          musterUnit('warship', wt.x + 0.5, wt.y + 0.5, center.x, center.y);
+          spawnedCount = 1;
+          label = 'WARSHIP!';
+        } else if (t.structure === 'airdock' || nearHas('airdock')) {
+          musterUnit('airship', center.x + 0.5, center.y + 0.5, center.x, center.y);
+          spawnedCount = 1;
+          label = 'SKYSHIP!';
+        } else if (nearHas('forge')) {
+          musterUnit('siege', center.x + 0.5, center.y + 0.5, center.x, center.y);
+          spawnedCount = 1;
+          label = 'SIEGE ENGINE!';
+        } else if (nearHas('mage_tower')) {
+          musterUnit('mage', center.x + 0.5, center.y + 0.5, center.x, center.y);
+          spawnedCount = 1;
+          label = 'ARCANIST!';
+        } else if (nearHas('academy')) {
+          musterUnit('scholar', center.x + 0.4, center.y + 0.5, center.x, center.y);
+          spawnedCount = 1;
+          if (this.infiniteMana || chosen.population + 1 < chosen.housingCap) {
+            musterUnit('archer', center.x + 0.7, center.y + 0.6, center.x, center.y);
+            spawnedCount++;
+          }
+          label = spawnedCount > 1 ? 'SCHOLAR & ARCHER!' : 'SCHOLAR!';
+        } else if (nearHas('barracks') || nearHas('citadel')) {
+          musterUnit('soldier', center.x + 0.4, center.y + 0.5, center.x, center.y);
+          spawnedCount = 1;
+          if (this.infiniteMana || chosen.population + 1 < chosen.housingCap) {
+            musterUnit('cavalry', center.x + 0.7, center.y + 0.6, center.x, center.y);
+            spawnedCount++;
+          }
+          label = spawnedCount > 1 ? 'SOLDIER & CAVALRY!' : 'SOLDIER!';
+        } else {
+          musterUnit('archer', center.x + 0.4, center.y + 0.5, center.x, center.y);
+          spawnedCount = 1;
+          if (this.infiniteMana || chosen.population + 1 < chosen.housingCap) {
+            musterUnit('cavalry', center.x + 0.7, center.y + 0.6, center.x, center.y);
+            spawnedCount++;
+          }
+          label = spawnedCount > 1 ? 'ARCHER & CAVALRY!' : 'ARCHER!';
+        }
+
+        this.spawnEffect({
+          type: 'banner_pulse',
+          x: center.x + 0.5,
+          y: center.y + 0.5,
+          timer: 0.9,
+          maxTimer: 0.9,
+          color: chosen.color,
+          label,
+        });
+        this.recalculatePopAndCap();
+        this.addChronicle(`${chosen.name} mustered reinforcements (${label.toLowerCase()}) at (${center.x}, ${center.y})!`, 'good', center);
+        return { appliedCount: spawnedCount, faithSpent: 0, sound: 'blessing' };
+      }
+      if (tool === 'civ_airdock' && chosen.era < 4 && !this.infiniteMana) {
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: `Reach Age IV: Modern Metropolis (or enable Inf. Mana) to decree a Sky Harbor.`,
+        };
+      }
+      if (tool === 'civ_wonder') {
+        if (chosen.wonderBuilt || this.isUniqueLandmarkAlreadyBuilt(chosen.id, 'wonder')) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: `${chosen.name} already built a Grand Wonder!`,
+          };
+        }
+        if (chosen.era < 2 && !this.infiniteMana) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: `Reach Age II: Classical Antiquity (or turn on Inf. Mana) to build a Grand Wonder.`,
+          };
+        }
+        if (!this.infiniteMana && this.faith < def.faithCost) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: `Need ${def.faithCost} Faith to decree a Grand Wonder.`,
+          };
+        }
+      }
+
+      if (
+        tool === 'civ_manor' ||
+        tool === 'civ_grand_central' ||
+        tool === 'civ_exchange' ||
+        tool === 'civ_spaceport'
+      ) {
+        const lSt = this.resolveDecreeStructure(tool, this.tiles[center.y]?.[center.x] ?? this.tiles[0][0]);
+        if (this.isUniqueLandmarkAlreadyBuilt(chosen.id, lSt)) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: `${chosen.name} already built ${STRUCTURE_DEFS[lSt].label}!`,
+          };
+        }
+        const gate = getLandmarkUnlockStatus(this, chosen, lSt);
+        if (!gate.unlocked) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: gate.reason,
+          };
+        }
+      }
+
+      if (tool === 'civ_subway') {
+        if (!this.infiniteMana && chosen.era < 3) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: `Reach ${ERA_DEFS[3].name} (or enable Inf. Mana) to bore Subway Tunnels.`,
+          };
+        }
+        let dug = 0;
+        for (const c of coords) {
+          const t = this.tiles[c.y]?.[c.x];
+          if (!t || t.terrain === 'lava' || t.subwayTunnel) continue;
+          if (t.ownerCivId !== null && t.ownerCivId !== chosen.id) continue;
+          if (!this.infiniteMana) {
+            if (chosen.wood < def.woodCost || chosen.stone < def.stoneCost || chosen.gold < def.goldCost) {
+              if (dug === 0) {
+                return {
+                  appliedCount: 0,
+                  faithSpent: 0,
+                  sound: 'click',
+                  reason: `${chosen.name} needs ${def.woodCost}🪵 ${def.stoneCost}🪨 ${def.goldCost}🪙 per Subway Tunnel segment.`,
+                };
+              }
+              break;
+            }
+            chosen.wood -= def.woodCost;
+            chosen.stone -= def.stoneCost;
+            chosen.gold -= def.goldCost;
+          }
+          t.subwayTunnel = true;
+          if (t.ownerCivId === null && t.elevation > 0) {
+            t.ownerCivId = chosen.id;
+          }
+          dug++;
+        }
+        if (dug > 0) {
+          evaluateCitySystems(this);
+          return { appliedCount: dug, faithSpent: 0, sound: 'place' };
+        }
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: 'Subway Tunnel already bored here (or lava/rival blocked).',
+        };
+      }
+
+      if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') {
+        const stopKind = tool === 'civ_tram_stop' ? 'tram' : 'bus';
+        if (stopKind === 'tram' && !this.infiniteMana && chosen.era < 2) {
+          return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Streetcar / Tram Stops require Brass Age (Age II+).' };
+        }
+        let placedStops = 0;
+        for (const c of coords) {
+          const t = this.tiles[c.y]?.[c.x];
+          if (!t || (t.structure !== 'road' && t.structure !== 'bridge' && t.structure !== 'roundabout')) continue;
+          if (t.manualStopKind === stopKind) continue;
+          if (!this.infiniteMana) {
+            if (chosen.wood < def.woodCost || chosen.stone < def.stoneCost || chosen.gold < def.goldCost) break;
+            chosen.wood -= def.woodCost;
+            chosen.stone -= def.stoneCost;
+            chosen.gold -= def.goldCost;
+          }
+          t.manualStopKind = stopKind;
+          t.hasBusStop = true;
+          this.markTileDirty(t.x, t.y);
+          placedStops++;
+        }
+        if (placedStops > 0) {
+          evaluateCitySystems(this);
+          return { appliedCount: placedStops, faithSpent: 0, sound: 'place' };
+        }
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Place Bus/Tram stops directly onto a road or bridge.' };
+      }
+
+      if (tool === 'civ_el_rail') {
+        if (!this.infiniteMana && chosen.era < 3) {
+          return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Elevated Rail requires Classical/Industrial Age (Age III+).' };
+        }
+        let laid = 0;
+        for (let i = 0; i < coords.length; i++) {
+          const c = coords[i];
+          const t = this.tiles[c.y]?.[c.x];
+          if (!t || t.terrain === 'lava' || t.elevatedDeck?.kind === 'el_rail') continue;
+          if (!this.infiniteMana) {
+            if (chosen.wood < def.woodCost || chosen.stone < def.stoneCost || chosen.gold < def.goldCost) break;
+            chosen.wood -= def.woodCost;
+            chosen.stone -= def.stoneCost;
+            chosen.gold -= def.goldCost;
+          }
+          const next = coords[i + 1];
+          const prev = coords[i - 1];
+          const dir = next
+            ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
+            : prev
+              ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
+              : 2;
+          t.elevatedDeck = { kind: 'el_rail', roadDir: dir };
+          if (t.terrain === 'forest' && t.structure === 'none') {
+            t.terrain = 'grass';
+            t.resourceNode = 'none';
+            t.resourceAmount = 0;
+          }
+          if (t.ownerCivId === null && t.elevation > 0) t.ownerCivId = chosen.id;
+          this.markTileDirty(t.x, t.y);
+          laid++;
+        }
+        if (laid > 0) {
+          recalculateTerritories(this);
+          evaluateCitySystems(this);
+          return { appliedCount: laid, faithSpent: 0, sound: 'place' };
+        }
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Elevated Rail blocked or insufficient resources.' };
+      }
+
+      if (tool === 'civ_highway') {
+        const plan = this.planCorridor({
+          tool: 'civ_highway',
+          start: coords[0],
+          end: coords[coords.length - 1],
+        });
+        return this.applyCorridorInner(plan, chosen, false);
+      }
+
+      if (tool === 'civ_aqueduct') {
+        const stDef = STRUCTURE_DEFS.aqueduct;
+        let placed = 0;
+        for (const c of coords) {
+          const t = this.tiles[c.y]?.[c.x];
+          if (!t || !this.canPlaceDecreeAt(t, 'aqueduct')) continue;
+          if (!this.infiniteMana) {
+            if (chosen.wood < stDef.woodCost || chosen.stone < stDef.stoneCost || chosen.gold < stDef.goldCost) {
+              if (placed === 0) {
+                return {
+                  appliedCount: 0,
+                  faithSpent: 0,
+                  sound: 'click',
+                  reason: `${chosen.name} needs ${stDef.woodCost}🪵 ${stDef.stoneCost}🪨 ${stDef.goldCost}🪙 per Aqueduct / Water Pipe.`,
+                };
+              }
+              break;
+            }
+            chosen.wood -= stDef.woodCost;
+            chosen.stone -= stDef.stoneCost;
+            chosen.gold -= stDef.goldCost;
+          }
+          t.waterPipe = true;
+          if (t.ownerCivId === null && t.elevation > 0) {
+            t.ownerCivId = chosen.id;
+          }
+          if (t.elevation > 0 && (t.structure === 'none' || t.structure === 'ruins')) {
+            if (t.terrain === 'forest') {
+              t.terrain = 'grass';
+            }
+            t.ownerCivId = chosen.id;
+            t.structure = 'aqueduct';
+            t.zone = 'none';
+            t.zoneDensity = 1;
+            t.structureEra = chosen.era;
+            t.level = 1;
+            t.maxHp = Math.round(stDef.maxHp * (1 + (chosen.era - 1) * 0.35));
+            t.hp = t.maxHp;
+            t.buildProgress = 100;
+            t.resourceNode = 'none';
+            t.resourceAmount = 0;
+            t.multiTileOrigin = null;
+            t.multiTileSize = null;
+          }
+          placed++;
+        }
+        if (placed > 0) {
+          recalculateTerritories(this);
+          evaluateCitySystems(this);
+          this.recalculatePopAndCap();
+          return { appliedCount: placed, faithSpent: 0, sound: 'place' };
+        }
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: 'Aqueduct / Water Pipe already laid here (or lava/mountain/rival blocked).',
+        };
+      }
+
+      const firstCoordTile = this.tiles[coords[0].y]?.[coords[0].x];
+      const firstResolvedSt = firstCoordTile ? this.resolveDecreeStructure(tool, firstCoordTile) : 'none';
+      const fixedToolDims = getFixedMultiTileDims(firstResolvedSt);
+      let effectiveCoords = coords;
+      if (fixedToolDims && coords.length === 1) {
+        effectiveCoords = [];
+        for (let dy = 0; dy < fixedToolDims.h; dy++) {
+          for (let dx = 0; dx < fixedToolDims.w; dx++) {
+            if (inBounds(coords[0].x + dx, coords[0].y + dy)) {
+              effectiveCoords.push({ x: coords[0].x + dx, y: coords[0].y + dy });
+            }
+          }
+        }
+      }
+
+      if (
+        tool === 'civ_interchange_t' ||
+        tool === 'civ_interchange_clover' ||
+        fixedToolDims !== null ||
+        tool === 'civ_stadium' ||
+        tool === 'civ_opera' ||
+        tool === 'civ_biodome' ||
+        (isSizableDecreeTool(tool) && effectiveCoords.length >= 2)
+      ) {
+        const interchangeSize = tool === 'civ_interchange_clover' ? 4 : tool === 'civ_interchange_t' ? 3 : null;
+        if (interchangeSize && coords.length === 1) {
+          effectiveCoords = [];
+          for (let dy = 0; dy < interchangeSize; dy++) {
+            for (let dx = 0; dx < interchangeSize; dx++) {
+              if (inBounds(coords[0].x + dx, coords[0].y + dy)) {
+                effectiveCoords.push({ x: coords[0].x + dx, y: coords[0].y + dy });
+              }
+            }
+          }
+        }
+        const { ox, oy, mw, mh } = this.getBoundingRect(effectiveCoords);
+        const origin = this.tiles[oy]?.[ox];
+        let st = origin ? this.resolveDecreeStructure(tool, origin) : firstResolvedSt;
+        if (tool === 'civ_market' && effectiveCoords.length >= 2) st = 'market';
+        const stDef = STRUCTURE_DEFS[st];
+        if (!this.infiniteMana && chosen.era < stDef.minEra) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: `Reach ${ERA_DEFS[stDef.minEra].name} (or enable Inf. Mana) for ${stDef.label}.`,
+          };
+        }
+        let affinityDiscount = 0;
+        if (isMegaWonder(st)) {
+          const mwGate = getMegaWonderUnlockStatus(
+            this,
+            chosen,
+            st,
+            chosen.deityAspect ?? this.deityAspect ?? null
+          );
+          if (!mwGate.unlocked) {
+            return {
+              appliedCount: 0,
+              faithSpent: 0,
+              sound: 'click',
+              reason: mwGate.reason,
+            };
+          }
+          affinityDiscount = mwGate.affinityDiscount;
+        }
+        const dimsValid =
+          interchangeSize !== null
+            ? mw === interchangeSize && mh === interchangeSize
+            : fixedToolDims !== null
+              ? mw === fixedToolDims.w && mh === fixedToolDims.h
+              : mw >= 1 && mh >= 1 && mw <= 4 && mh <= 4;
+        if (
+          !origin ||
+          effectiveCoords.length !== mw * mh ||
+          !dimsValid ||
+          !this.canPlaceMultiTileAt(ox, oy, mw, mh, st)
+        ) {
+          const needsCoast =
+            st === 'cargo_seaport' || (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: needsCoast
+              ? `${stDef.label} requires a coastal ${mw}×${mh} site bordering navigable water (${ox}, ${oy}).`
+              : `${stDef.label} requires a flat ${mw}×${mh} buildable site (${ox}, ${oy}).`,
+          };
+        }
+        const faithNeed = this.infiniteMana ? 0 : Math.round(def.faithCost * (1 - affinityDiscount));
+        if (!this.infiniteMana) {
+          if (this.faith < faithNeed) {
+            return {
+              appliedCount: 0,
+              faithSpent: 0,
+              sound: 'click',
+              reason: `Need ${faithNeed}⚡ Faith for ${mw}×${mh} ${stDef.label}.`,
+            };
+          }
+          const costMult =
+            st === 'highway_interchange'
+              ? mw >= 4 ? 1.5 : 1.0
+              : fixedToolDims !== null || (isMultiTile2x2(st) && mw === 2 && mh === 2)
+                ? 1.0
+                : 1 + (mw * mh - 1) * 0.6;
+          const woodNeed = Math.round(stDef.woodCost * costMult * (1 - affinityDiscount));
+          const stoneNeed = Math.round(stDef.stoneCost * costMult * (1 - affinityDiscount));
+          const goldNeed = Math.round(stDef.goldCost * costMult * (1 - affinityDiscount));
+          if (chosen.wood < woodNeed || chosen.stone < stoneNeed || chosen.gold < goldNeed) {
+            return {
+              appliedCount: 0,
+              faithSpent: 0,
+              sound: 'click',
+              reason: `${chosen.name} needs ${woodNeed}🪵 ${stoneNeed}🪨 ${goldNeed}🪙 for ${mw}×${mh} ${stDef.label}.`,
+            };
+          }
+          chosen.wood -= woodNeed;
+          chosen.stone -= stoneNeed;
+          chosen.gold -= goldNeed;
+        }
+        const originCoord = { x: origin.x, y: origin.y };
+        const sizeObj = { w: mw, h: mh };
+        const monument = isMultiTile2x2(st) || isMegaWonder(st);
+        const fortMult = st === 'citadel' ? getActiveRelicModifiers(this, chosen.id).fortHpMult : 1.0;
+        // Clear any overwritten structures across the footprint cleanly first
+        for (let dy = 0; dy < mh; dy++) {
+          for (let dx = 0; dx < mw; dx++) {
+            this.clearCellForOverwrite(ox + dx, oy + dy);
+          }
+        }
+        for (let dy = 0; dy < mh; dy++) {
+          for (let dx = 0; dx < mw; dx++) {
+            const cell = this.tiles[oy + dy][ox + dx];
+            if (cell.terrain === 'forest' && st !== 'lumber_camp') cell.terrain = 'grass';
+            cell.ownerCivId = chosen.id;
+            cell.structure = st;
+            cell.breached = false;
+            cell.blockaded = false;
+            cell.zone = monument || st === 'cargo_seaport' ? 'none' : getStructureZoneCategory(st);
+            cell.zoneDensity = monument ? 1 : getStructureDensityTier(st);
+            cell.structureEra = chosen.era;
+            cell.level = 1;
+            cell.maxHp = Math.round(stDef.maxHp * (1 + (chosen.era - 1) * 0.35) * (1 + (mw * mh - 1) * 0.35) * fortMult);
+            cell.hp = cell.maxHp;
+            cell.buildProgress = monument || st === 'park' || this.infiniteMana ? 100 : 25;
+            if (st === 'metro_station') {
+              cell.subwayTunnel = true;
+            }
+            if (st === 'highway_interchange') {
+              cell.elevatedDeck = {
+                kind: 'highway',
+                interchangeId: originCoord.y * MAP_SIZE + originCoord.x,
+                roadDir: ((this.activeDecreeRotation * 2) % 8) as CardinalDir8,
+              };
+            }
+            cell.resourceNode = 'none';
+            cell.resourceAmount = 0;
+            cell.multiTileOrigin = { ...originCoord };
+            cell.multiTileSize = { ...sizeObj };
+          }
+        }
+        if (st === 'wonder') chosen.wonderBuilt = true;
+        if (faithNeed > 0) this.spendFaith(faithNeed);
+        if (isMegaWonder(st)) {
+          this.spawnEffect({
+            type: 'fireworks',
+            x: originCoord.x + mw * 0.5,
+            y: originCoord.y + mh * 0.5,
+            timer: 2.5,
+            maxTimer: 2.5,
+            color: '#fde047',
+            label: stDef.label,
+          });
+        }
+        if (this.autoZoneGridRoads) {
+          connectSiteToRoadNetwork(this, chosen, origin);
+        }
+        const prevCap = chosen.housingCap;
+        recalculateTerritories(this);
+        const sys = evaluateCitySystems(this).get(chosen.id);
+        this.recalculatePopAndCap();
+        const addedCap = chosen.housingCap - prevCap;
+        if (addedCap > 0 && chosen.food >= 12 && chosen.health >= 35) {
+          const attract = computeCityAttractiveness(this, chosen, computeEconomyBreakdown(this, chosen, sys));
+          const pioneerFrac = attract.score >= 70 ? 0.38 : attract.score >= 52 ? 0.25 : 0.12;
+          const moveIn = Math.min(
+            Math.max(0, chosen.housingCap - chosen.residents),
+            Math.round(addedCap * pioneerFrac)
+          );
+          if (moveIn > 0) {
+            chosen.residents += moveIn;
+            chosen.lastPopGrowth = moveIn;
+            this.recalculatePopAndCap();
+          }
+        }
+        this.rebuildTradeRoutes();
+        this.evaluateVictories(true);
+        this.addChronicle(
+          `${chosen.name} unveiled ${mw}×${mh} ${stDef.label}!`,
+          'good',
+          originCoord
+        );
+        return { appliedCount: 1, faithSpent: faithNeed, sound: 'place' };
+      }
+
+      let placed = 0;
+      const newlyPlacedRoads: Coord[] = [];
+      for (let cIdx = 0; cIdx < coords.length; cIdx++) {
+        const c = coords[cIdx];
+        const t = this.tiles[c.y]?.[c.x];
+        if (!t) continue;
+        const st = this.resolveDecreeStructure(tool, t);
+        if (!this.canPlaceDecreeAt(t, st)) continue;
+
+        if (st === 'metro_station' && (t.structure === 'road' || t.structure === 'pedestrian_street')) {
+          const stDef = STRUCTURE_DEFS.metro_station;
+          if (!this.infiniteMana) {
+            if (chosen.wood < stDef.woodCost || chosen.stone < stDef.stoneCost || chosen.gold < stDef.goldCost) {
+              if (placed === 0) {
+                return {
+                  appliedCount: 0,
+                  faithSpent: 0,
+                  sound: 'click',
+                  reason: `${chosen.name} needs ${stDef.woodCost}🪵 ${stDef.stoneCost}🪨 ${stDef.goldCost}🪙 for ${stDef.label}.`,
+                };
+              }
+              break;
+            }
+            chosen.wood -= stDef.woodCost;
+            chosen.stone -= stDef.stoneCost;
+            chosen.gold -= stDef.goldCost;
+          }
+          t.ownerCivId = chosen.id;
+          t.hasSubwayStation = true;
+          t.subwayTunnel = true;
+          placed++;
+          continue;
+        }
+
+        if (st === 'road' && t.structure === 'road' && getEffectiveRoadStyle(t) === this.activeRoadStyle) {
+          const nextLevel = (t.level + 1) as 2 | 3;
+          const stoneCost = nextLevel === 2 ? 3 : 5;
+          const goldCost = nextLevel === 2 ? 3 : 6;
+          if (!this.infiniteMana) {
+            if (chosen.stone < stoneCost || chosen.gold < goldCost) {
+              if (placed === 0) {
+                return {
+                  appliedCount: 0,
+                  faithSpent: 0,
+                  sound: 'click',
+                  reason: `${chosen.name} needs ${stoneCost}🪨 ${goldCost}🪙 to widen to Lv.${nextLevel} ${nextLevel === 2 ? 'Avenue' : 'Boulevard'}.`,
+                };
+              }
+              break;
+            }
+            chosen.stone -= stoneCost;
+            chosen.gold -= goldCost;
+          }
+          t.ownerCivId = chosen.id;
+          t.roadStyle = this.activeRoadStyle;
+          t.level = nextLevel;
+          t.maxHp = STRUCTURE_DEFS.road.maxHp * nextLevel;
+          t.hp = t.maxHp;
+          t.buildProgress = 100;
+          placed++;
+          continue;
+        }
+
+        if (st === 'road' || st === 'bridge') {
+          const styleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
+          const isBridge = st === 'bridge';
+          const isTunnel = !isBridge && t.elevation >= 3;
+          const wasRail =
+            t.structure === 'rail_track' ||
+            t.structure === 'rail_bridge' ||
+            Boolean(t.hasRailCrossing);
+          const wasCrossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
+          const makeOverpass = !isBridge && !isTunnel && this.activeRoadStyle === 'highway' && (wasCrossRoad || wasRail);
+          const woodCost = isBridge ? styleDef.bridgeWoodCost : styleDef.woodCost;
+          const stoneCost = (isBridge ? styleDef.bridgeStoneCost : styleDef.stoneCost) + (isTunnel ? 4 : makeOverpass ? 3 : 0);
+          const goldCost = (isBridge ? styleDef.bridgeGoldCost : styleDef.goldCost) + (isTunnel ? 3 : makeOverpass ? 2 : 0);
+          const buildLabel = isTunnel ? `${styleDef.shortLabel} Tunnel` : isBridge ? styleDef.bridgeLabel : styleDef.label;
+          if (!this.infiniteMana) {
+            if (chosen.wood < woodCost || chosen.stone < stoneCost || chosen.gold < goldCost) {
+              if (placed === 0) {
+                return {
+                  appliedCount: 0,
+                  faithSpent: 0,
+                  sound: 'click',
+                  reason: `${chosen.name} needs ${woodCost}🪵 ${stoneCost}🪨 ${goldCost}🪙 for ${buildLabel}.`,
+                };
+              }
+              break;
+            }
+            chosen.wood -= woodCost;
+            chosen.stone -= stoneCost;
+            chosen.gold -= goldCost;
+          }
+          const { preservedPipe, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y);
+          if (t.terrain === 'forest') {
+            t.terrain = 'grass';
+          }
+          t.ownerCivId = chosen.id;
+          t.structure = st;
+          t.waterPipe = preservedPipe || undefined;
+          if (!isBridge && !isTunnel) {
+            t.hasSubwayStation = preservedSubwayStation;
+            if (preservedSubwayStation) t.subwayTunnel = true;
+          }
+          t.hasRailCrossing = wasRail || undefined;
+          t.hasOverpass = makeOverpass || undefined;
+          t.isTunnel = isTunnel || undefined;
+          t.roadStyle = this.activeRoadStyle;
+          t.roadCondition = 100;
+          if (coords.length >= 2) {
+            const cNext = coords[cIdx + 1];
+            const cPrev = coords[cIdx - 1];
+            t.roadDir = cNext
+              ? stepToCardinalDir8(cNext.x - t.x, cNext.y - t.y)
+              : cPrev
+                ? stepToCardinalDir8(t.x - cPrev.x, t.y - cPrev.y)
+                : 2;
+          } else {
+            t.roadDir = t.roadDir ?? 2;
+          }
+          t.zone = 'none';
+          t.zoneDensity = 1;
+          t.structureEra = chosen.era;
+          t.level = styleDef.defaultLevel;
+          t.maxHp = STRUCTURE_DEFS[st].maxHp * styleDef.defaultLevel;
+          t.hp = t.maxHp;
+          t.buildProgress = 100;
+          t.resourceNode = 'none';
+          t.resourceAmount = 0;
+          if (!isBridge && !isTunnel && this.activeRoadStyle !== 'highway') {
+            newlyPlacedRoads.push({ x: t.x, y: t.y });
+          }
+          placed++;
+          continue;
+        }
+
+        // Dragging Rail Track / Rail Bridge across an existing Road / Bridge creates a shared Crossing!
+        if (
+          ((st === 'rail_track' && t.structure === 'road') ||
+            (st === 'rail_bridge' && t.structure === 'bridge')) &&
+          !t.hasRailCrossing
+        ) {
+          const stDef = STRUCTURE_DEFS[st];
+          if (!this.infiniteMana) {
+            if (chosen.wood < stDef.woodCost || chosen.stone < stDef.stoneCost || chosen.gold < stDef.goldCost) {
+              if (placed === 0) {
+                return {
+                  appliedCount: 0,
+                  faithSpent: 0,
+                  sound: 'click',
+                  reason: `${chosen.name} needs ${stDef.woodCost}🪵 ${stDef.stoneCost}🪨 ${stDef.goldCost}🪙 for Rail Crossing.`,
+                };
+              }
+              break;
+            }
+            chosen.wood -= stDef.woodCost;
+            chosen.stone -= stDef.stoneCost;
+            chosen.gold -= stDef.goldCost;
+          }
+          t.ownerCivId = chosen.id;
+          t.hasRailCrossing = true;
+          if (getEffectiveRoadStyle(t) === 'highway') {
+            t.hasOverpass = true;
+          }
+          placed++;
+          continue;
+        }
+
+        const stDef = STRUCTURE_DEFS[st];
+        const isRailTunnel = st === 'rail_track' && t.elevation >= 3;
+        const extraTunnelStone = isRailTunnel ? 4 : 0;
+        if (!this.infiniteMana) {
+          if (
+            chosen.wood < stDef.woodCost ||
+            chosen.stone < stDef.stoneCost + extraTunnelStone ||
+            chosen.gold < stDef.goldCost
+          ) {
+            if (placed === 0) {
+              return {
+                appliedCount: 0,
+                faithSpent: 0,
+                sound: 'click',
+                reason: `${chosen.name} needs ${stDef.woodCost}🪵 ${stDef.stoneCost + extraTunnelStone}🪨 ${stDef.goldCost}🪙 for ${stDef.label}.`,
+              };
+            }
+            break;
+          }
+          chosen.wood -= stDef.woodCost;
+          chosen.stone -= stDef.stoneCost + extraTunnelStone;
+          chosen.gold -= stDef.goldCost;
+        }
+
+        const { preservedPipe, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y);
+        if (t.terrain === 'forest' && st !== 'lumber_camp') {
+          t.terrain = 'grass';
+        }
+        t.ownerCivId = chosen.id;
+        t.structure = st;
+        t.breached = false;
+        t.blockaded = false;
+        if (st === 'drawbridge') {
+          t.drawbridgeOpen = false;
+          t.roadStyle = this.activeRoadStyle || 'cobble';
+        }
+        t.isTunnel = isRailTunnel || undefined;
+        if (st === 'pedestrian_street' && preservedSubwayStation) {
+          t.hasSubwayStation = true;
+          t.subwayTunnel = true;
+        }
+        if (preservedPipe || st === 'aqueduct') {
+          t.waterPipe = true;
+        }
+        t.zone = getStructureZoneCategory(st);
+        t.zoneDensity = getStructureDensityTier(st);
+        t.structureEra = chosen.era;
+        t.level = 1;
+        const fortMult =
+          st === 'wall' || st === 'gate' || st === 'watchtower' || st === 'sea_fort'
+            ? getActiveRelicModifiers(this, chosen.id).fortHpMult
+            : 1.0;
+        t.maxHp = Math.round(stDef.maxHp * (1 + (chosen.era - 1) * 0.35) * fortMult);
+        t.hp = t.maxHp;
+        t.buildProgress =
+          st === 'wall' ||
+          st === 'gate' ||
+          st === 'sea_fort' ||
+          st === 'aqueduct' ||
+          st === 'park' ||
+          st === 'quay' ||
+          st === 'pedestrian_street' ||
+          st === 'rail_track' ||
+          st === 'rail_bridge' ||
+          st === 'canal' ||
+          st === 'drawbridge' ||
+          st === 'ferry_terminal' ||
+          st === 'mayors_manor' ||
+          st === 'grand_central' ||
+          st === 'stock_exchange' ||
+          st === 'spaceport' ||
+          st === 'roundabout' ||
+          st === 'toll_booth' ||
+          st === 'highway_ramp' ||
+          st === 'transit_portal' ||
+          st === 'substation' ||
+          tool === 'civ_outpost'
+            ? 100
+            : 12;
+        if (st === 'metro_station' || st === 'transit_portal') {
+          t.subwayTunnel = true;
+        }
+        if (st === 'toll_booth') {
+          t.tollFee = t.tollFee ?? 2;
+        }
+        if (st === 'highway_ramp') {
+          t.elevatedDeck = {
+            kind: 'highway',
+            isRamp: true,
+            rampConnectDir: ((this.activeDecreeRotation * 2) % 8) as CardinalDir8,
+          };
+        }
+        t.resourceNode = 'none';
+        t.resourceAmount = 0;
+        t.multiTileOrigin = null;
+        t.multiTileSize = null;
+        if (st === 'town_hall') {
+          chosen.cities.push({ x: t.x, y: t.y });
+          if (!chosen.capital) chosen.capital = { x: t.x, y: t.y };
+        }
+        if (this.autoZoneGridRoads && requiresRoadConnection(st)) {
+          connectSiteToRoadNetwork(this, chosen, t);
+        }
+        placed++;
+      }
+
+      // Optional Roadside Auto-Zone Strip (2 tiles deep on empty buildable land alongside new roads)
+      if (placed > 0 && newlyPlacedRoads.length > 0 && this.roadAutoZone !== 'none') {
+        const roadSet = new Set(newlyPlacedRoads.map((rc) => `${rc.x},${rc.y}`));
+        for (const rc of newlyPlacedRoads) {
+          for (let dy = -2; dy <= 2; dy++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = rc.x + dx;
+              const ny = rc.y + dy;
+              if (!inBounds(nx, ny) || roadSet.has(`${nx},${ny}`)) continue;
+              const zt = this.tiles[ny][nx];
+              if (
+                zt.structure === 'none' &&
+                zt.zone === 'none' &&
+                zt.elevation >= 1 &&
+                zt.elevation <= 2 &&
+                zt.terrain !== 'lava' &&
+                (zt.ownerCivId === null || zt.ownerCivId === chosen.id)
+              ) {
+                zt.ownerCivId = chosen.id;
+                zt.zone = this.roadAutoZone;
+                zt.zoneDensity = this.activeZoneDensity;
+              }
+            }
+          }
+        }
+      }
+
+      if (placed > 0) {
+        if (def.faithCost > 0) this.spendFaith(def.faithCost);
+        if (
+          tool === 'civ_wonder' ||
+          tool === 'civ_manor' ||
+          tool === 'civ_grand_central' ||
+          tool === 'civ_exchange' ||
+          tool === 'civ_spaceport'
+        ) {
+          this.spawnEffect({
+            type: 'fireworks',
+            x: center.x + 0.5,
+            y: center.y + 0.5,
+            timer: 2.5,
+            maxTimer: 2.5,
+            color: '#fde047',
+            label: def.shortLabel,
+          });
+        }
+        const prevCap = chosen.housingCap;
+        recalculateTerritories(this);
+        const sys = evaluateCitySystems(this).get(chosen.id);
+        this.recalculatePopAndCap();
+        const addedCap = chosen.housingCap - prevCap;
+        if (addedCap > 0 && chosen.food >= 12 && chosen.health >= 35) {
+          const attract = computeCityAttractiveness(this, chosen, computeEconomyBreakdown(this, chosen, sys));
+          const pioneerFrac = attract.score >= 70 ? 0.38 : attract.score >= 52 ? 0.25 : 0.12;
+          const moveIn = Math.min(
+            Math.max(0, chosen.housingCap - chosen.residents),
+            Math.round(addedCap * pioneerFrac)
+          );
+          if (moveIn > 0) {
+            chosen.residents += moveIn;
+            chosen.lastPopGrowth = moveIn;
+            this.recalculatePopAndCap();
+          }
+        }
+        this.rebuildTradeRoutes();
+        this.evaluateVictories(true);
+        return { appliedCount: placed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place' };
+      }
+      const sampleTile = this.tiles[center.y]?.[center.x];
+      const sampleSt = sampleTile ? this.resolveDecreeStructure(tool, sampleTile) : 'none';
+      const roadStyleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
+      const minEra = (
+        tool === 'civ_road'
+          ? Math.max(STRUCTURE_DEFS[sampleSt]?.minEra ?? 1, roadStyleDef.minEra)
+          : (STRUCTURE_DEFS[sampleSt]?.minEra ?? 1)
+      ) as keyof typeof ERA_DEFS;
+      const unlockLabel = tool === 'civ_road' ? roadStyleDef.label : STRUCTURE_DEFS[sampleSt].label;
+      return {
+        appliedCount: 0,
+        faithSpent: 0,
+        sound: 'click',
+        reason:
+          !this.infiniteMana && chosen.era < minEra
+            ? `Reach ${ERA_DEFS[minEra].name} (or enable Inf. Mana) for ${unlockLabel}.`
+            : tool === 'civ_quay'
+              ? 'Waterfront Quay must be placed on flat coastal land (elevation 1) bordering water.'
+              : tool === 'civ_ferry_terminal'
+                ? 'Ferry Terminal requires flat coastal land (elevation 1) bordering navigable water or a canal.'
+                : tool === 'civ_canal'
+                  ? 'Navigable Canals must be excavated through flat dry land (elevation 1–2).'
+                  : tool === 'civ_drawbridge'
+                    ? 'Lifting Drawbridge must span a Canal, open water, or an existing Bridge.'
+                    : tool === 'civ_sea_fort'
+                      ? 'Sea Fort requires coastal water (within 2 tiles of shore) or flat shoreline land.'
+                      : tool === 'civ_outpost'
+                        ? 'Outpost requires unclaimed dry land at least 8 tiles from existing Town Halls.'
+                        : 'Must build on dry, unclaimed or Chosen Civ land.',
+      };
+    }
+
+    return { appliedCount: 0, faithSpent: 0, sound: 'click' };
+  }
+
+  public getOracles(): OracleReport[] {
+    return generateOracleReports(this);
+  }
+
+  private recordHistorySample(sysOpt?: CitySystemsReport): void {
+    const totalPop = this.civs.reduce((s, c) => s + c.population, 0);
+    const chosen = this.getChosenCiv();
+    const chosenPop = chosen.population;
+    const alive = this.civs.filter((c) => c.isAlive);
+    const avgEra = alive.length > 0 ? alive.reduce((s, c) => s + c.era, 0) / alive.length : 1;
+    const sys = sysOpt ?? evaluateCitySystems(this, { reuseBorders: true }).get(chosen.id);
+    this.history.push({
+      year: this.year,
+      totalPop,
+      chosenPop,
+      faith: Math.round(this.faith),
+      avgEra: Number(avgEra.toFixed(2)),
+      gold: Math.round(chosen.gold),
+      landValue: sys?.avgLandValue ?? 45,
+      pollution: sys?.avgPollution ?? 0,
+      traffic: sys?.avgTraffic ?? 0,
+      transit: sys?.transitPct ?? 0,
+      bondDebt: getTotalBondDebt(chosen),
+    });
+    if (this.history.length > 60) this.history.shift();
+  }
+
+  public toSnapshot(): WorldSnapshot {
+    return {
+      version: 6,
+      schemaRevision: 7,
+      worldName: this.worldName,
+      year: this.year,
+      month: this.month,
+      totalTicks: this.totalTicks,
+      faith: this.faith,
+      maxFaith: this.maxFaith,
+      infiniteMana: this.infiniteMana,
+      dayTime: this.dayTime,
+      autoCycleDay: this.autoCycleDay,
+      chosenCivId: this.chosenCivId,
+      activeZoneDensity: this.activeZoneDensity,
+      activeRoadStyle: this.activeRoadStyle,
+      activeMusterRole: this.activeMusterRole,
+      autoZoneGridRoads: this.autoZoneGridRoads,
+      roadAutoZone: this.roadAutoZone,
+      activeBridgeKind: this.activeBridgeKind,
+      autoApproveTunnels: this.autoApproveTunnels,
+      tiles: this.tiles.map((r) =>
+        r.map((t) => ({
+          ...t,
+          drawbridgeOpen: t.drawbridgeOpen ? true : undefined,
+          multiTileOrigin: t.multiTileOrigin ? { ...t.multiTileOrigin } : null,
+          multiTileSize: t.multiTileSize ? { ...t.multiTileSize } : null,
+          elevatedDeck: t.elevatedDeck
+            ? {
+                ...t.elevatedDeck,
+                partnerOffset: t.elevatedDeck.partnerOffset ? { ...t.elevatedDeck.partnerOffset } : undefined,
+              }
+            : undefined,
+          tunnelTube: t.tunnelTube ? { ...t.tunnelTube } : undefined,
+          dirFlow: t.dirFlow ? ([...t.dirFlow] as [number, number, number, number]) : undefined,
+        }))
+      ),
+      civs: this.civs.map((c) => ({
+        ...c,
+        capital: c.capital ? { ...c.capital } : null,
+        cities: (c.cities ?? []).map((ct) => ({ ...ct })),
+        rallyPoint: c.rallyPoint ? { ...c.rallyPoint } : null,
+        ordinances: { ...c.ordinances },
+        budget: { ...createDefaultBudget(), ...(c.budget ?? {}) },
+        relations: { ...c.relations },
+        deityAspect: c.deityAspect ?? null,
+        deityPerkTier: c.deityPerkTier ?? 0,
+        deitySwitchCooldown: c.deitySwitchCooldown ?? 0,
+        festivalTimer: c.festivalTimer ?? 0,
+        festivalCooldown: c.festivalCooldown ?? 0,
+        neighborContracts: c.neighborContracts
+          ? c.neighborContracts.map((nc) => ({ ...nc }))
+          : undefined,
+        crossCivLabor: c.crossCivLabor ? { ...c.crossCivLabor } : undefined,
+        activeDeals: c.activeDeals ? c.activeDeals.map((d) => ({ ...d })) : undefined,
+        bonds: c.bonds ? c.bonds.map((b) => ({ ...b })) : undefined,
+        commuteStats: c.commuteStats
+          ? {
+              ...c.commuteStats,
+              modeSplitPct: { ...c.commuteStats.modeSplitPct },
+              topBottlenecks: c.commuteStats.topBottlenecks.map((b) => ({ ...b })),
+            }
+          : undefined,
+      })),
+      units: this.units.map((u) => ({ ...u })),
+      weather: this.weather.map((w) => ({ ...w })),
+      tradeRoutes: this.tradeRoutes.map((r) => ({
+        ...r,
+        fromCity: { ...r.fromCity },
+        toCity: { ...r.toCity },
+      })),
+      districts: this.districts.map((d) => ({
+        ...d,
+        archTheme: d.archTheme ?? 'auto_era',
+        policies: { ...d.policies },
+      })),
+      transitLines: this.transitLines.map((tl) => ({
+        ...tl,
+        from: { ...tl.from },
+        to: { ...tl.to },
+        path: tl.path ? tl.path.map((p) => ({ ...p })) : undefined,
+        stops: tl.stops ? tl.stops.map((s) => ({ ...s })) : undefined,
+      })),
+      activeDistrictId: this.activeDistrictId,
+      relics: this.relics.map((r) => ({ ...r })),
+      invasions: this.invasions.map((inv) => ({ ...inv })),
+      victory: this.victory ? { ...this.victory } : null,
+      borderConnections: this.borderConnections.map((bc) => ({ ...bc })),
+      activeDilemma: this.activeDilemma
+        ? {
+            ...this.activeDilemma,
+            choices: this.activeDilemma.choices.map((ch) => ({ ...ch })),
+          }
+        : null,
+      resolvedDilemmaIds: [...this.resolvedDilemmaIds],
+      pendingPetition: this.pendingPetition ? { ...this.pendingPetition } : null,
+      activeScenario: this.activeScenario
+        ? {
+            ...this.activeScenario,
+            objectives: this.activeScenario.objectives.map((o) => ({ ...o })),
+          }
+        : null,
+      deityAspect: this.deityAspect,
+      festivalTimer: this.festivalTimer,
+      festivalCooldown: this.festivalCooldown,
+      history: this.history.map((h) => ({ ...h })),
+    };
+  }
+
+  public restoreFromSnapshot(snap: WorldSnapshot, skipCityEval = false): void {
+    this.worldName = snap.worldName ?? 'Restored World';
+    this.year = snap.year ?? 1;
+    this.month = snap.month ?? 1;
+    this.totalTicks = snap.totalTicks ?? 0;
+    const prevSeason = this.season;
+    this.season = this.getSeasonForMonth(this.month);
+    if (this.season !== prevSeason) {
+      this.markAllRenderDirty();
+    }
+    this.faith = snap.faith ?? 200;
+    this.maxFaith = snap.maxFaith ?? 500;
+    this.infiniteMana = Boolean(snap.infiniteMana);
+    this.dayTime = snap.dayTime ?? 0.28;
+    this.autoCycleDay = snap.autoCycleDay ?? true;
+    this.chosenCivId = snap.chosenCivId ?? 1;
+    this.activeZoneDensity = snap.activeZoneDensity ?? 1;
+    this.activeRoadStyle = snap.activeRoadStyle ?? 'cobble';
+    this.activeMusterRole = snap.activeMusterRole ?? 'auto';
+    this.activeBridgeKind = snap.activeBridgeKind ?? 'stone_arch';
+    this.autoApproveTunnels = Boolean(snap.autoApproveTunnels);
+    this.autoZoneGridRoads = Boolean(snap.autoZoneGridRoads);
+    this.roadAutoZone = snap.roadAutoZone ?? 'none';
+    this.activeDistrictId = snap.activeDistrictId ?? null;
+    this.tiles = snap.tiles.map((row) =>
+      row.map((t) => {
+        const structure = t.structure ?? 'none';
+        const inferredBridgeKind: BridgeKind | undefined =
+          t.bridgeKind ??
+          (structure === 'bridge'
+            ? t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated'
+              ? 'suspension'
+              : t.roadStyle === 'bus_tram'
+                ? 'steel_truss'
+                : t.roadStyle === 'cobble'
+                  ? 'stone_arch'
+                  : t.roadStyle === 'dirt'
+                    ? 'wooden_trestle'
+                    : undefined
+            : undefined);
+        return {
+          ...t,
+          structure,
+          resourceNode: t.resourceNode ?? 'none',
+          resourceAmount: t.resourceAmount ?? 0,
+          ownerCivId: t.ownerCivId ?? null,
+          zone: t.zone ?? getStructureZoneCategory(structure),
+          zoneDensity: t.zoneDensity ?? getStructureDensityTier(structure),
+          structureEra: t.structureEra ?? 1,
+          level: t.level ?? 1,
+          hp: t.hp ?? 0,
+          maxHp: t.maxHp ?? 0,
+          buildProgress: t.buildProgress ?? 100,
+          blessedTimer: t.blessedTimer ?? 0,
+          plagueTimer: t.plagueTimer ?? 0,
+          onFire: t.onFire ?? 0,
+          lavaAge: t.lavaAge ?? 0,
+          roadConnected: Boolean(t.roadConnected),
+          trafficLoad: t.trafficLoad ?? 0,
+          landValue: t.landValue ?? (t.terrain === 'water' || t.terrain === 'deep_water' ? 45 : 38),
+          pollution: t.pollution ?? 0,
+          powered: Boolean(t.powered),
+          watered: Boolean(t.watered),
+          missingUtility: t.missingUtility ?? 'none',
+          transitCoverage: t.transitCoverage ?? 0,
+          fireCoverage: Boolean(t.fireCoverage),
+          safetyCoverage: Boolean(t.safetyCoverage),
+          sanitationCoverage: Boolean(t.sanitationCoverage),
+          educationAccess: t.educationAccess ?? 0,
+          hasBusStop: Boolean(t.hasBusStop),
+          transferHub: Boolean(t.transferHub),
+          roadWithin4: Boolean(t.roadWithin4),
+          hasWaterfall: Boolean(t.hasWaterfall),
+          districtId: t.districtId ?? null,
+          waterPipe: Boolean(t.waterPipe || structure === 'aqueduct'),
+          subwayTunnel: Boolean(t.subwayTunnel),
+          hasSubwayStation: Boolean(t.hasSubwayStation),
+          hasRailCrossing: Boolean(t.hasRailCrossing),
+          hasOverpass: Boolean(t.hasOverpass),
+          isTunnel: Boolean(t.isTunnel),
+          historic: Boolean(t.historic),
+          breached: Boolean(t.breached),
+          blockaded: Boolean(t.blockaded),
+          drawbridgeOpen: Boolean(t.drawbridgeOpen),
+          diagEdges: typeof t.diagEdges === 'number' ? t.diagEdges : 0,
+          bridgeKind: inferredBridgeKind,
+          roadCondition: typeof t.roadCondition === 'number' ? t.roadCondition : 100,
+          noiseLevel: typeof t.noiseLevel === 'number' ? t.noiseLevel : 0,
+          elevatedDeck: t.elevatedDeck
+            ? {
+                ...t.elevatedDeck,
+                partnerOffset: t.elevatedDeck.partnerOffset ? { ...t.elevatedDeck.partnerOffset } : undefined,
+              }
+            : undefined,
+          tunnelTube: t.tunnelTube ? { ...t.tunnelTube } : undefined,
+          multiTileOrigin: t.multiTileOrigin ? { ...t.multiTileOrigin } : null,
+          multiTileSize: t.multiTileSize ? { ...t.multiTileSize } : null,
+        };
+      })
+    );
+    // Migrate legacy mountain tunnel tiles (isTunnel without tunnelTube)
+    for (let ty = 0; ty < this.tiles.length; ty++) {
+      for (let tx = 0; tx < this.tiles[ty].length; tx++) {
+        const t = this.tiles[ty][tx];
+        if (t.isTunnel && !t.tunnelTube) {
+          const ns =
+            Boolean(this.tiles[ty - 1]?.[tx]?.isTunnel || this.tiles[ty - 1]?.[tx]?.structure === 'road') ||
+            Boolean(this.tiles[ty + 1]?.[tx]?.isTunnel || this.tiles[ty + 1]?.[tx]?.structure === 'road');
+          t.tunnelTube = {
+            groupId: ty * MAP_SIZE + tx + 1,
+            kind: t.structure.startsWith('rail') ? 'rail' : 'road',
+            axis: ns ? 'NS' : 'EW',
+            roadStyle: t.roadStyle,
+            roadDir: t.roadDir,
+            ownerCivId: t.ownerCivId ?? this.chosenCivId,
+            isPortal: true,
+          };
+        }
+      }
+    }
+    this.civs = snap.civs.map((c) => {
+      const aspect = c.deityAspect ?? (c.id === this.chosenCivId ? (snap.deityAspect ?? null) : null);
+      const festTimer =
+        typeof c.festivalTimer === 'number' && Number.isFinite(c.festivalTimer)
+          ? Math.max(0, Math.floor(c.festivalTimer))
+          : c.id === this.chosenCivId && typeof snap.festivalTimer === 'number'
+            ? Math.max(0, Math.floor(snap.festivalTimer))
+            : 0;
+      const festCd =
+        typeof c.festivalCooldown === 'number' && Number.isFinite(c.festivalCooldown)
+          ? Math.max(0, Math.floor(c.festivalCooldown))
+          : c.id === this.chosenCivId && typeof snap.festivalCooldown === 'number'
+            ? Math.max(0, Math.floor(snap.festivalCooldown))
+            : 0;
+      return {
+        ...c,
+        vassalOf: c.vassalOf ?? null,
+        capital: c.capital ? { ...c.capital } : null,
+        cities: Array.isArray(c.cities) ? c.cities.map((ct) => ({ ...ct })) : c.capital ? [{ ...c.capital }] : [],
+        rallyPoint: c.rallyPoint ? { ...c.rallyPoint } : null,
+        educationLevel: typeof c.educationLevel === 'number' ? c.educationLevel : 25,
+        health: typeof c.health === 'number' ? c.health : 80,
+        residents: typeof c.residents === 'number' ? c.residents : c.population,
+        lastPopGrowth: c.lastPopGrowth ?? 0,
+        taxRate: typeof c.taxRate === 'number' ? Math.max(4, Math.min(16, Math.round(c.taxRate))) : 9,
+        ordinances: {
+          ...createDefaultOrdinances(),
+          ...(c.ordinances ?? {}),
+        },
+        budget: (() => {
+          const defB = createDefaultBudget();
+          for (const bd of DEPARTMENT_BUDGET_DEFS) {
+            const rawVal = c.budget?.[bd.id];
+            if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
+              defB[bd.id] = Math.max(50, Math.min(150, Math.round(rawVal)));
+            }
+          }
+          return defB;
+        })(),
+        relations: { ...(c.relations ?? {}) },
+        deityAspect: aspect,
+        deityPerkTier:
+          typeof c.deityPerkTier === 'number' && Number.isFinite(c.deityPerkTier)
+            ? Math.max(0, Math.min(3, Math.floor(c.deityPerkTier)))
+            : aspect
+              ? 1
+              : 0,
+        deitySwitchCooldown:
+          typeof c.deitySwitchCooldown === 'number' && Number.isFinite(c.deitySwitchCooldown)
+            ? Math.max(0, Math.floor(c.deitySwitchCooldown))
+            : 0,
+        festivalTimer: festTimer,
+        festivalCooldown: festCd,
+        neighborContracts: Array.isArray(c.neighborContracts)
+          ? c.neighborContracts.map((nc) => ({ ...nc }))
+          : undefined,
+        crossCivLabor: c.crossCivLabor ? { ...c.crossCivLabor } : undefined,
+      };
+    });
+    this.districts = Array.isArray(snap.districts)
+      ? snap.districts.map((d) => ({
+          ...d,
+          archTheme: (d.archTheme ?? 'auto_era') as DistrictArchTheme,
+          policies: { ...createDefaultDistrictPolicies(), ...(d.policies ?? {}) },
+        }))
+      : [];
+    this.transitLines = Array.isArray(snap.transitLines)
+      ? snap.transitLines.map((tl, idx) => ({
+          ...tl,
+          name: tl.name ?? `${tl.mode.toUpperCase()} Line ${idx + 1}`,
+          color:
+            tl.color ??
+            (tl.mode === 'rail'
+              ? '#f59e0b'
+              : tl.mode === 'ferry'
+                ? '#38bdf8'
+                : tl.mode === 'bus'
+                  ? '#fb7185'
+                  : '#22d3ee'),
+          fleetSize: typeof tl.fleetSize === 'number' && tl.fleetSize >= 1 ? tl.fleetSize : 1,
+          fareTier: tl.fareTier ?? 'standard',
+          serviceKind: tl.serviceKind ?? (tl.mode === 'freight_rail' ? 'freight' : 'passenger'),
+          customEdited: Boolean(tl.customEdited),
+          from: { ...tl.from },
+          to: { ...tl.to },
+          path: tl.path ? tl.path.map((p) => ({ ...p })) : undefined,
+          stops: tl.stops ? tl.stops.map((s) => ({ ...s })) : undefined,
+        }))
+      : [];
+    this.units = (snap.units ?? []).map((u) => ({ ...u }));
+    this.weather = (snap.weather ?? []).map((w) => ({ ...w }));
+    const baseRelics = createInitialWarRelics();
+    if (Array.isArray(snap.relics)) {
+      const savedMap = new Map(snap.relics.map((r) => [r.id, r]));
+      let equippedCount = 0;
+      this.relics = WAR_RELIC_ORDER.map((id) => {
+        const saved = savedMap.get(id);
+        const unlocked = Boolean(saved?.unlocked);
+        let equipped = unlocked && Boolean(saved?.equipped);
+        if (equipped) {
+          if (equippedCount >= 3) equipped = false;
+          else equippedCount++;
+        }
+        return {
+          id,
+          unlocked,
+          equipped,
+          foundYear: saved?.foundYear,
+        };
+      });
+    } else {
+      this.relics = baseRelics;
+    }
+    this.invasions = Array.isArray(snap.invasions) ? snap.invasions.map((inv) => ({ ...inv })) : [];
+    this.victory = snap.victory ? { ...snap.victory } : null;
+    this.borderConnections = Array.isArray(snap.borderConnections)
+      ? snap.borderConnections.map((bc) => ({ ...bc }))
+      : scanBorderConnections(this.tiles);
+    this.activeDilemma = snap.activeDilemma
+      ? {
+          ...snap.activeDilemma,
+          choices: snap.activeDilemma.choices.map((ch) => ({ ...ch })),
+        }
+      : null;
+    this.pendingDilemmas = this.activeDilemma ? [this.activeDilemma] : [];
+    this.resolvedDilemmaIds = Array.isArray(snap.resolvedDilemmaIds)
+      ? [...snap.resolvedDilemmaIds]
+      : [];
+    this.pendingPetition = snap.pendingPetition ? { ...snap.pendingPetition } : null;
+    this.activeScenario = snap.activeScenario
+      ? {
+          ...snap.activeScenario,
+          objectives: snap.activeScenario.objectives.map((o) => ({ ...o })),
+        }
+      : null;
+    this.history = (snap.history ?? []).map((h) => ({ ...h }));
+    this.effects = [];
+    this.markAllRenderDirty();
+
+    let maxId = 100;
+    for (const u of this.units) maxId = Math.max(maxId, u.id + 1);
+    for (const w of this.weather) maxId = Math.max(maxId, w.id + 1);
+    for (const d of this.districts) maxId = Math.max(maxId, d.id + 1);
+    for (const inv of this.invasions) maxId = Math.max(maxId, inv.id + 1);
+    this.entityIdCounter = maxId;
+
+    recalculateTerritories(this);
+    if (!skipCityEval) {
+      evaluateCitySystems(this);
+    }
+    this.recalculatePopAndCap();
+    this.rebuildTradeRoutes();
+    this.syncChosenPantheonState();
+  }
+
+  public serialize(): string {
+    const compactTiles: Array<Array<Record<string, unknown>>> = new Array(this.tiles.length);
+    for (let y = 0; y < this.tiles.length; y++) {
+      const row = this.tiles[y];
+      const outRow: Array<Record<string, unknown>> = new Array(row.length);
+      for (let x = 0; x < row.length; x++) {
+        const t = row[x];
+        const ct: Record<string, unknown> = {
+          x: t.x,
+          y: t.y,
+          terrain: t.terrain,
+          elevation: t.elevation,
+          moisture: t.moisture,
+          fertility: t.fertility,
+          variant: t.variant,
+        };
+        if (t.resourceNode !== 'none') ct.resourceNode = t.resourceNode;
+        if (t.resourceAmount !== 0) ct.resourceAmount = t.resourceAmount;
+        if (t.ownerCivId !== null) ct.ownerCivId = t.ownerCivId;
+        if (t.structure !== 'none') {
+          ct.structure = t.structure;
+          ct.zone = t.zone;
+          ct.zoneDensity = t.zoneDensity;
+          ct.structureEra = t.structureEra;
+          ct.level = t.level;
+        } else {
+          if (t.zone !== 'none') ct.zone = t.zone;
+          if (t.zoneDensity !== 1) ct.zoneDensity = t.zoneDensity;
+          if (t.structureEra !== 1) ct.structureEra = t.structureEra;
+          if (t.level !== 1) ct.level = t.level;
+        }
+        if (t.hp !== 0) ct.hp = t.hp;
+        if (t.maxHp !== 0) ct.maxHp = t.maxHp;
+        if (t.buildProgress !== 100) ct.buildProgress = t.buildProgress;
+        if (t.blessedTimer !== 0) ct.blessedTimer = t.blessedTimer;
+        if (t.plagueTimer !== 0) ct.plagueTimer = t.plagueTimer;
+        if (t.onFire !== 0) ct.onFire = t.onFire;
+        if (t.lavaAge !== 0) ct.lavaAge = t.lavaAge;
+        if (t.roadStyle !== undefined) ct.roadStyle = t.roadStyle;
+        if (t.subwayTunnel) ct.subwayTunnel = true;
+        if (t.hasSubwayStation) ct.hasSubwayStation = true;
+        if (t.waterPipe) ct.waterPipe = true;
+        if (t.hasRailCrossing) ct.hasRailCrossing = true;
+        if (t.hasOverpass) ct.hasOverpass = true;
+        if (t.isTunnel) ct.isTunnel = true;
+        if (t.hasBusStop) ct.hasBusStop = true;
+        if (t.transferHub) ct.transferHub = true;
+        if (t.roadConnected) ct.roadConnected = true;
+        if (t.trafficLoad) ct.trafficLoad = t.trafficLoad;
+        if (t.landValue !== undefined) ct.landValue = t.landValue;
+        if (t.pollution) ct.pollution = t.pollution;
+        if (t.powered) ct.powered = true;
+        if (t.watered) ct.watered = true;
+        if (t.missingUtility && t.missingUtility !== 'none') ct.missingUtility = t.missingUtility;
+        if (t.transitCoverage) ct.transitCoverage = t.transitCoverage;
+        if (t.wasteLoad !== undefined && t.wasteLoad !== 0) ct.wasteLoad = t.wasteLoad;
+        if (t.crimeRisk !== undefined && t.crimeRisk !== 0) ct.crimeRisk = t.crimeRisk;
+        if (t.fireCoverage) ct.fireCoverage = true;
+        if (t.safetyCoverage) ct.safetyCoverage = true;
+        if (t.sanitationCoverage) ct.sanitationCoverage = true;
+        if (t.educationAccess) ct.educationAccess = t.educationAccess;
+        if (t.districtId != null) ct.districtId = t.districtId;
+        if (t.retailStock !== undefined) ct.retailStock = t.retailStock;
+        if (t.historic) ct.historic = true;
+        if (t.breached) ct.breached = true;
+        if (t.blockaded) ct.blockaded = true;
+        if (t.multiTileOrigin) ct.multiTileOrigin = t.multiTileOrigin;
+        if (t.multiTileSize) ct.multiTileSize = t.multiTileSize;
+        if (t.drawbridgeOpen) ct.drawbridgeOpen = true;
+        if (t.roadDir !== undefined) ct.roadDir = t.roadDir;
+        if (t.diagEdges) ct.diagEdges = t.diagEdges;
+        if (t.bridgeKind !== undefined) ct.bridgeKind = t.bridgeKind;
+        if (t.bridgeGroupId !== undefined) ct.bridgeGroupId = t.bridgeGroupId;
+        if (t.elevatedDeck !== undefined) ct.elevatedDeck = t.elevatedDeck;
+        if (t.tunnelTube !== undefined) ct.tunnelTube = t.tunnelTube;
+        if (t.manualStopKind !== undefined) ct.manualStopKind = t.manualStopKind;
+        if (t.tollFee !== undefined) ct.tollFee = t.tollFee;
+        if (t.tollRevenue !== undefined) ct.tollRevenue = t.tollRevenue;
+        if (t.roadCondition !== undefined && t.roadCondition !== 100) ct.roadCondition = t.roadCondition;
+        if (t.noiseLevel) ct.noiseLevel = t.noiseLevel;
+        if (t.parkingOccupancyPct !== undefined) ct.parkingOccupancyPct = t.parkingOccupancyPct;
+        if (t.bottleneckDelaySec !== undefined) ct.bottleneckDelaySec = t.bottleneckDelaySec;
+        if (t.dirFlow !== undefined) ct.dirFlow = t.dirFlow;
+        if (t.roadWithin4) ct.roadWithin4 = true;
+        if (t.hasWaterfall) ct.hasWaterfall = true;
+        outRow[x] = ct;
+      }
+      compactTiles[y] = outRow;
+    }
+    return JSON.stringify({
+      version: 6,
+      schemaRevision: 7,
+      worldName: this.worldName,
+      year: this.year,
+      month: this.month,
+      totalTicks: this.totalTicks,
+      faith: this.faith,
+      maxFaith: this.maxFaith,
+      infiniteMana: this.infiniteMana,
+      dayTime: this.dayTime,
+      autoCycleDay: this.autoCycleDay,
+      chosenCivId: this.chosenCivId,
+      activeZoneDensity: this.activeZoneDensity,
+      activeRoadStyle: this.activeRoadStyle,
+      activeMusterRole: this.activeMusterRole,
+      autoZoneGridRoads: this.autoZoneGridRoads,
+      roadAutoZone: this.roadAutoZone,
+      activeBridgeKind: this.activeBridgeKind,
+      autoApproveTunnels: this.autoApproveTunnels,
+      tiles: compactTiles,
+      civs: this.civs,
+      units: this.units,
+      weather: this.weather,
+      tradeRoutes: this.tradeRoutes,
+      districts: this.districts,
+      transitLines: this.transitLines,
+      activeDistrictId: this.activeDistrictId,
+      relics: this.relics,
+      invasions: this.invasions,
+      victory: this.victory,
+      borderConnections: this.borderConnections,
+      activeDilemma: this.activeDilemma,
+      resolvedDilemmaIds: this.resolvedDilemmaIds,
+      pendingPetition: this.pendingPetition,
+      activeScenario: this.activeScenario,
+      deityAspect: this.deityAspect,
+      festivalTimer: this.festivalTimer,
+      festivalCooldown: this.festivalCooldown,
+      history: this.history,
+    });
+  }
+
+  private static expandLegacySnapshot(snap: WorldSnapshot): { snap: WorldSnapshot; expandedFrom: number | null } {
+    const oldSize = snap.tiles.length;
+    if (oldSize === MAP_SIZE) {
+      return { snap, expandedFrom: null };
+    }
+    if (oldSize < 32 || oldSize > MAP_SIZE || !Array.isArray(snap.tiles[0]) || snap.tiles[0].length !== oldSize) {
+      throw new Error('Invalid IsoPantheon world snapshot');
+    }
+
+    const offset = Math.floor((MAP_SIZE - oldSize) / 2);
+    let derivedSeed = 2026;
+    for (let i = 0; i < (snap.worldName ?? '').length; i++) {
+      derivedSeed = (derivedSeed * 31 + snap.worldName.charCodeAt(i)) | 0;
+    }
+    const backdrop = createWorldMap('archipelago_realms', Math.abs(derivedSeed) || 2026).tiles;
+
+    // Smooth coastal seam ring (1-2 tiles around embedded region) when legacy outer edge was water
+    for (let y = Math.max(0, offset - 2); y < Math.min(MAP_SIZE, offset + oldSize + 2); y++) {
+      for (let x = Math.max(0, offset - 2); x < Math.min(MAP_SIZE, offset + oldSize + 2); x++) {
+        if (x >= offset && x < offset + oldSize && y >= offset && y < offset + oldSize) continue;
+        const nearOx = Math.max(0, Math.min(oldSize - 1, x - offset));
+        const nearOy = Math.max(0, Math.min(oldSize - 1, y - offset));
+        const edgeTile = snap.tiles[nearOy]?.[nearOx];
+        if (edgeTile && edgeTile.elevation === 0 && backdrop[y][x].elevation >= 2) {
+          backdrop[y][x].elevation = 1;
+          backdrop[y][x].terrain = 'sand';
+          backdrop[y][x].resourceNode = 'none';
+          backdrop[y][x].resourceAmount = 0;
+        }
+      }
+    }
+
+    for (let oy = 0; oy < oldSize; oy++) {
+      for (let ox = 0; ox < oldSize; ox++) {
+        const src = snap.tiles[oy][ox];
+        const nx = ox + offset;
+        const ny = oy + offset;
+        backdrop[ny][nx] = {
+          ...src,
+          x: nx,
+          y: ny,
+          multiTileOrigin: src.multiTileOrigin
+            ? { x: src.multiTileOrigin.x + offset, y: src.multiTileOrigin.y + offset }
+            : null,
+        };
+      }
+    }
+
+    const shiftCoord = (c: Coord): Coord => ({
+      x: Math.max(0, Math.min(MAP_SIZE - 1, c.x + offset)),
+      y: Math.max(0, Math.min(MAP_SIZE - 1, c.y + offset)),
+    });
+
+    const migrated: WorldSnapshot = {
+      ...snap,
+      borderConnections: [],
+      tiles: backdrop,
+      civs: (snap.civs ?? []).map((c) => ({
+        ...c,
+        capital: c.capital ? shiftCoord(c.capital) : null,
+        cities: Array.isArray(c.cities) ? c.cities.map(shiftCoord) : c.capital ? [shiftCoord(c.capital)] : [],
+        rallyPoint: c.rallyPoint ? shiftCoord(c.rallyPoint) : null,
+      })),
+      units: (snap.units ?? []).map((u) => ({
+        ...u,
+        x: u.x + offset,
+        y: u.y + offset,
+        tx: u.tx + offset,
+        ty: u.ty + offset,
+        homeX: u.homeX + offset,
+        homeY: u.homeY + offset,
+        orderX: typeof u.orderX === 'number' ? u.orderX + offset : undefined,
+        orderY: typeof u.orderY === 'number' ? u.orderY + offset : undefined,
+      })),
+      weather: (snap.weather ?? []).map((w) => ({
+        ...w,
+        x: w.x + offset,
+        y: w.y + offset,
+      })),
+      invasions: Array.isArray(snap.invasions)
+        ? snap.invasions.map((inv) => ({
+            ...inv,
+            spawnX: Math.max(0, Math.min(MAP_SIZE - 1, inv.spawnX + offset)),
+            spawnY: Math.max(0, Math.min(MAP_SIZE - 1, inv.spawnY + offset)),
+          }))
+        : [],
+      transitLines: Array.isArray(snap.transitLines)
+        ? snap.transitLines.map((tl) => ({
+            ...tl,
+            from: shiftCoord(tl.from),
+            to: shiftCoord(tl.to),
+            path: tl.path ? tl.path.map(shiftCoord) : undefined,
+          }))
+        : [],
+    };
+    return { snap: migrated, expandedFrom: oldSize };
+  }
+
+  public static deserialize(json: string): WorldState {
+    const rawSnap = JSON.parse(json) as WorldSnapshot;
+    if (!rawSnap || !Array.isArray(rawSnap.tiles)) {
+      throw new Error('Invalid IsoPantheon world snapshot');
+    }
+    const { snap, expandedFrom } = WorldState.expandLegacySnapshot(rawSnap);
+    const world = new WorldState('archipelago_realms', 1, true);
+    world.restoreFromSnapshot(snap, true);
+    cleanupRedundantRoadBlobs(world, 250);
+    evaluateCitySystems(world);
+    const linked = linkDisconnectedRoadIslands(world, undefined, 40);
+    if (linked > 0) {
+      evaluateCitySystems(world, { reuseBorders: true });
+    }
+    world.recalculatePopAndCap();
+    world.rebuildTradeRoutes();
+    world.chronicle = [];
+    if (expandedFrom !== null) {
+      world.addChronicle(
+        `Expanded "${world.worldName}" from ${expandedFrom}×${expandedFrom} onto a vast ${MAP_SIZE}×${MAP_SIZE} frontier!`,
+        'good'
+      );
+    } else {
+      world.addChronicle(`Restored "${world.worldName}" (Year ${world.year}).`, 'good');
+    }
+    return world;
+  }
+}

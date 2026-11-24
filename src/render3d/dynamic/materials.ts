@@ -1,0 +1,199 @@
+/**
+ * Custom materials for dynamic 3D vehicles, V-shaped water wakes, and curved night light trails.
+ */
+import * as THREE from 'three';
+import { getNightUniform, getTimeUniform } from '../materials3d.ts';
+
+let vehicleMat: THREE.MeshStandardMaterial | null = null;
+let wakeMat: THREE.ShaderMaterial | null = null;
+let trailMat: THREE.MeshBasicMaterial | null = null;
+let materialRefCount = 0;
+
+export function acquireDynamicMaterials(): void {
+  materialRefCount++;
+}
+
+export function releaseDynamicMaterials(): void {
+  if (materialRefCount > 0) {
+    materialRefCount--;
+  }
+  if (materialRefCount === 0) {
+    disposeDynamicMaterialsNow();
+  }
+}
+
+/**
+ * Shared vehicle MeshStandardMaterial with:
+ * - `aTint` vertex attribute (0..1): isolates `instanceColor` to paintable body panels so
+ *   tires, chassis, cabin glass, headlights, and taillights retain true colors.
+ * - `aEmis` vertex attribute:
+ *   - 0.0: non-emissive body/chassis
+ *   - 0.01..1.05: cabin/tram/train/ferry windows (dark in daylight, warm amber #ffd078 at night)
+ *   - 1.05..2.85: self-colored HDR headlights (#fff4d6), taillights (#ff2424), taxi signs
+ *   - >2.85: pulsing emergency strobes (fire_engine / medic_cart)
+ */
+export function getDynamicVehicleMaterial(): THREE.MeshStandardMaterial {
+  if (vehicleMat) return vehicleMat;
+
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 0.62,
+    metalness: 0.15,
+  });
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = getNightUniform();
+    shader.uniforms.uTime = getTimeUniform();
+    shader.uniforms.uWindowGlow = { value: new THREE.Color('#ffd078') };
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute float aEmis;\nattribute float aTint;\nvarying float vEmis;'
+      )
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;')
+      .replace(
+        '#include <color_vertex>',
+        `#if defined( USE_COLOR_ALPHA )
+\tvColor = vec4( 1.0 );
+#elif defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR ) || defined( USE_BATCHING_COLOR )
+\tvColor = vec3( 1.0 );
+#endif
+#ifdef USE_COLOR
+\tvColor *= color;
+#endif
+#ifdef USE_INSTANCING_COLOR
+\tvColor.xyz *= mix( vec3( 1.0 ), instanceColor.xyz, aTint );
+#endif`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float uNight;\nuniform float uTime;\nuniform vec3 uWindowGlow;\nvarying float vEmis;'
+      )
+      .replace(
+        'vec3 totalEmissiveRadiance = emissive;',
+        `float dynNightOn = smoothstep(0.12, 0.42, uNight);
+vec3 dynEmisOut = vec3(0.0);
+if (vEmis > 0.01 && vEmis <= 1.05) {
+  dynEmisOut = uWindowGlow * (vEmis * dynNightOn * 2.4);
+} else if (vEmis > 1.05 && vEmis <= 2.85) {
+  dynEmisOut = vColor.rgb * ((vEmis - 1.0) * dynNightOn * 2.2);
+} else if (vEmis > 2.85) {
+  float dynPulse = 0.35 + 0.65 * step(0.0, sin(uTime * 16.0));
+  dynEmisOut = vColor.rgb * (2.6 * dynPulse * mix(0.6, 1.4, dynNightOn));
+}
+vec3 totalEmissiveRadiance = emissive + dynEmisOut;`
+      );
+  };
+
+  mat.customProgramCacheKey = () => 'iso-dyn-veh-v1';
+  vehicleMat = mat;
+  return mat;
+}
+
+/**
+ * V-shaped Kelvin wake shader material at WATER_Y + 0.005 (transparent, depthWrite: false).
+ */
+export function getWakeMaterial(): THREE.ShaderMaterial {
+  if (wakeMat) return wakeMat;
+
+  wakeMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: getTimeUniform(),
+      uNight: getNightUniform(),
+    },
+    vertexShader: `
+attribute float aWakeIntensity;
+varying vec2 vUv;
+varying float vIntensity;
+void main() {
+  vUv = uv;
+  #ifdef USE_INSTANCING
+    vIntensity = aWakeIntensity;
+    vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  #else
+    vIntensity = 1.0;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  #endif
+  gl_Position = projectionMatrix * mvPosition;
+}
+`,
+    fragmentShader: `
+uniform float uTime;
+uniform float uNight;
+varying vec2 vUv;
+varying float vIntensity;
+void main() {
+  // vUv.x in [-1, 1] across width, vUv.y in [0, 1] from bow/stern backward
+  float ax = abs(vUv.x);
+  float v = clamp(vUv.y, 0.0, 1.0);
+
+  // Diverging Kelvin V-wake arms starting from bow collar
+  float armCenter = 0.08 + v * 0.80;
+  float armDist = abs(ax - armCenter);
+  float armWidth = 0.055 + v * 0.075;
+  float vArm = smoothstep(armWidth, 0.0, armDist);
+
+  // Secondary inner wake ripple chevrons behind stern
+  float insideV = step(ax, armCenter + 0.03) * smoothstep(0.18, 0.35, v);
+  float chevron = 0.5 + 0.5 * sin(v * 30.0 - uTime * 7.0 - ax * 9.0);
+  float innerFoam = insideV * chevron * 0.38 * (1.0 - v * 0.45);
+
+  // Crisp bow collar foam near v = 0..0.14
+  float bowFoam = smoothstep(0.16, 0.0, v) * smoothstep(0.24, 0.02, ax);
+
+  float fade = pow(max(0.0, 1.0 - v), 1.35) * smoothstep(0.0, 0.04, v + 0.03);
+  float alpha = clamp((vArm * 0.85 + innerFoam + bowFoam * 0.9) * fade * vIntensity, 0.0, 0.88);
+  if (alpha < 0.02) discard;
+
+  vec3 dayCol = vec3(0.95, 0.98, 1.0);
+  vec3 nightCol = vec3(0.48, 0.58, 0.72);
+  vec3 col = mix(dayCol, nightCol, uNight * 0.68);
+  gl_FragColor = vec4(col, alpha);
+}
+`,
+  });
+  return wakeMat;
+}
+
+/**
+ * Additive curved light trail material for night traffic ribbons (bloom-friendly HDR).
+ */
+export function getNightTrailMaterial(): THREE.MeshBasicMaterial {
+  if (trailMat) return trailMat;
+
+  trailMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  return trailMat;
+}
+
+function disposeDynamicMaterialsNow(): void {
+  if (vehicleMat) {
+    vehicleMat.dispose();
+    vehicleMat = null;
+  }
+  if (wakeMat) {
+    wakeMat.dispose();
+    wakeMat = null;
+  }
+  if (trailMat) {
+    trailMat.dispose();
+    trailMat = null;
+  }
+}
+
+export function disposeDynamicMaterials(): void {
+  releaseDynamicMaterials();
+}

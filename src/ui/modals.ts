@@ -1,0 +1,1777 @@
+import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
+import { ORDINANCE_DEFS } from '../sim/citySystems.ts';
+import {
+  BRIDGE_KIND_DEFS,
+  BRIDGE_KIND_ORDER,
+  DEPARTMENT_BUDGET_DEFS,
+  ERA_DEFS,
+  MILITARY_STANCE_DEFS,
+  TOOL_DEFS,
+  WAR_RELIC_DEFS,
+  WAR_RELIC_ORDER,
+  createDefaultBudget,
+  getUnitVeterancyRank,
+} from '../sim/constants.ts';
+import {
+  DISTRICT_SPEC_DEFS,
+  DISTRICT_THEME_DEFS,
+  computeDistrictSummaries,
+} from '../sim/districts.ts';
+import { BUSINESS_DEAL_DEFS, BUSINESS_DEAL_ORDER, computeActiveDealsEffects } from '../sim/deals.ts';
+import { BOND_TIERS, computeCreditRating, getTotalBondDebt } from '../sim/finance.ts';
+import { SCENARIO_DEFS, SCENARIO_ORDER } from '../sim/scenarios.ts';
+import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
+import { WorldState } from '../sim/engine.ts';
+import {
+  DEITY_ASPECT_DEFS,
+  DEITY_ASPECT_ORDER,
+  DEITY_SWITCH_FAITH_COST,
+  MEGA_WONDER_DEFS,
+  MEGA_WONDER_ORDER,
+  STREET_FESTIVAL_FAITH_COST,
+  canTriggerStreetFestival,
+  getDeityModifiers,
+  getMegaWonderUnlockStatus,
+} from '../sim/pantheon.ts';
+import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
+import { getEffectiveMilitaryStance } from '../sim/units.ts';
+import {
+  BridgeKind,
+  BusinessDealId,
+  CityOrdinanceId,
+  CivicDilemma,
+  Coord,
+  DeityAspectId,
+  DepartmentBudgetId,
+  DistrictArchTheme,
+  DistrictPolicies,
+  DistrictSpecialization,
+  EraId,
+  HistorySample,
+  InvasionKind,
+  MAP_SIZE,
+  MapPreset,
+  MunicipalBond,
+  RelationState,
+  ScenarioId,
+  ToolId,
+  TransitLine,
+  TransitMode,
+  WarRelicId,
+} from '../types.ts';
+import { closeTopLayer } from './a11yFallbacks.ts';
+
+function esc(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export interface ModalsDependencies {
+  getState: () => WorldState;
+  replaceState: (nextState: WorldState, presetUsed?: MapPreset) => void;
+  focusTile: (coord: Coord) => void;
+  selectTool?: (tool: ToolId) => void;
+  onStateMutated: (announcement?: string, sound?: 'click' | 'place' | 'blessing' | 'thunder' | 'era' | 'roar') => void;
+  saveToLocalStorage: () => void;
+  loadFromLocalStorage: () => boolean;
+}
+
+export class ModalsController {
+  private pantheonDialog = document.getElementById('pantheon-dialog') as HTMLDialogElement;
+  private pantheonBody = document.getElementById('pantheon-dialog-body')!;
+
+  private agesDialog = document.getElementById('ages-dialog') as HTMLDialogElement;
+  private agesBody = document.getElementById('ages-dialog-body')!;
+
+  private oraclesDialog = document.getElementById('oracles-dialog') as HTMLDialogElement;
+  private oraclesBody = document.getElementById('oracles-dialog-body')!;
+
+  private miraclesDialog = document.getElementById('miracles-dialog') as HTMLDialogElement;
+  private miraclesBody = document.getElementById('miracles-dialog-body')!;
+
+  private worldDialog = document.getElementById('world-dialog') as HTMLDialogElement;
+  private worldBody = document.getElementById('world-dialog-body')!;
+
+  private cityDialog = document.getElementById('city-dialog') as HTMLDialogElement;
+  private cityAppealBadge = document.getElementById('city-appeal-badge')!;
+  private cityAppealSummary = document.getElementById('city-appeal-summary')!;
+  private cityPillarsGrid = document.getElementById('city-pillars-grid')!;
+  private cityRecommendationsList = document.getElementById('city-recommendations-list')!;
+  private cityCivName = document.getElementById('city-civ-name')!;
+  private cityTaxSlider = document.getElementById('city-tax-slider') as HTMLInputElement;
+  private cityTaxOutput = document.getElementById('city-tax-output') as HTMLOutputElement;
+  private cityTaxHint = document.getElementById('city-tax-hint')!;
+  private progEmployment = document.getElementById('prog-employment') as HTMLProgressElement;
+  private valEmployment = document.getElementById('val-employment')!;
+  private progSupply = document.getElementById('prog-supply') as HTMLProgressElement;
+  private valSupply = document.getElementById('val-supply')!;
+  private progPower = document.getElementById('prog-power') as HTMLProgressElement;
+  private valPower = document.getElementById('val-power')!;
+  private progWater = document.getElementById('prog-water') as HTMLProgressElement;
+  private valWater = document.getElementById('val-water')!;
+  private progRoads = document.getElementById('prog-roads') as HTMLProgressElement;
+  private valRoads = document.getElementById('val-roads')!;
+  private progLandval = document.getElementById('prog-landval') as HTMLProgressElement;
+  private valLandval = document.getElementById('val-landval')!;
+  private progEducation = document.getElementById('prog-education') as HTMLProgressElement;
+  private valEducation = document.getElementById('val-education')!;
+  private progTransit = document.getElementById('prog-transit') as HTMLProgressElement;
+  private valTransit = document.getElementById('val-transit')!;
+  private districtSelect = document.getElementById('city-district-select') as HTMLSelectElement;
+  private btnNewDistrict = document.getElementById('btn-new-district') as HTMLButtonElement;
+  private districtEmpty = document.getElementById('city-district-empty')!;
+  private districtEditor = document.getElementById('city-district-editor')!;
+  private districtNameInput = document.getElementById('city-district-name') as HTMLInputElement;
+  private districtSpecSelect = document.getElementById('city-district-spec') as HTMLSelectElement;
+  private districtSpecHint = document.getElementById('city-district-spec-hint')!;
+  private citySectorTbody = document.getElementById('city-sector-tbody')!;
+  private cityHistorySvg = document.getElementById('city-history-svg') as unknown as SVGSVGElement;
+  private cityHistoryCaption = document.getElementById('city-history-caption')!;
+  private cityHistoryTbody = document.getElementById('city-history-tbody')!;
+  private cityRegionalBody = document.getElementById('city-regional-body');
+  private cityTransitBody = document.getElementById('city-transit-manager-body');
+  private cityFinanceBody = document.getElementById('city-finance-body');
+  private districtThemeSelect = document.getElementById('city-district-theme') as HTMLSelectElement | null;
+  private visibleHistorySeries = new Set<string>(['pop', 'gold', 'lv', 'poll', 'transit']);
+  private lastHistorySamples: HistorySample[] = [];
+
+  private dilemmaDialog = document.getElementById('dilemma-dialog') as HTMLDialogElement | null;
+  private dilemmaForm = document.getElementById('dilemma-form') as HTMLFormElement | null;
+  private dilemmaTitle = document.getElementById('dilemma-dialog-title');
+  private dilemmaDesc = document.getElementById('dilemma-desc');
+  private dilemmaChoices = document.getElementById('dilemma-choices');
+  private activeDilemmaId: string | null = null;
+
+  private deps: ModalsDependencies;
+
+  constructor(deps: ModalsDependencies) {
+    this.deps = deps;
+
+    // Listen directly on each <dialog> because native 'command' events do not bubble
+    const dialogRenders: Array<[HTMLDialogElement, () => void]> = [
+      [this.pantheonDialog, () => this.renderPantheon()],
+      [this.agesDialog, () => this.renderAges()],
+      [this.oraclesDialog, () => this.renderOracles()],
+      [this.miraclesDialog, () => this.renderMiracles()],
+      [this.worldDialog, () => this.renderWorld()],
+      [this.cityDialog, () => this.renderCityHall()],
+    ];
+    for (const [dialog, renderFn] of dialogRenders) {
+      dialog.addEventListener('command', (event) => {
+        if ((event as { command?: string }).command === 'show-modal') {
+          renderFn();
+          this.deps.onStateMutated(undefined, 'click');
+        }
+      });
+    }
+
+    this.cityRecommendationsList.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-suggest-tool]');
+      const tid = btn?.dataset.suggestTool as ToolId | undefined;
+      if (!tid || !this.deps.selectTool) return;
+      const selectFn = this.deps.selectTool;
+      void closeTopLayer(this.cityDialog).then(() => {
+        selectFn(tid);
+      });
+    });
+
+    this.cityTaxSlider.addEventListener('input', () => {
+      const state = this.deps.getState();
+      const chosen = state.getChosenCiv();
+      const rate = state.setTaxRate(chosen.id, Number(this.cityTaxSlider.value));
+      this.renderCityHall();
+      this.deps.onStateMutated(`Municipal tax rate set to ${rate}%.`, 'click');
+    });
+
+    for (const slider of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-budget-dept]')) {
+      slider.addEventListener('input', () => {
+        const dept = slider.dataset.budgetDept as DepartmentBudgetId | undefined;
+        if (!dept) return;
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        const pct = state.setDepartmentBudget(chosen.id, dept, Number(slider.value));
+        const deptDef = DEPARTMENT_BUDGET_DEFS.find((d) => d.id === dept);
+        this.renderCityHall();
+        this.deps.onStateMutated(`${deptDef?.label ?? dept} budget set to ${pct}%.`, 'click');
+      });
+    }
+
+    for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
+      toggle.addEventListener('change', () => {
+        const ordId = toggle.dataset.ordinance as CityOrdinanceId | undefined;
+        if (!ordId) return;
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        const active = state.toggleOrdinance(chosen.id, ordId);
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          `${ORDINANCE_DEFS[ordId].label} ${active ? 'enacted' : 'repealed'}.`,
+          'click'
+        );
+      });
+    }
+
+    this.btnNewDistrict.addEventListener('click', () => {
+      const state = this.deps.getState();
+      const d = state.createDistrict(state.chosenCivId);
+      this.renderCityHall();
+      this.deps.onStateMutated(`Created district "${d.name}".`, 'place');
+    });
+
+    this.cityTransitBody?.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-transit-op]');
+      if (!btn) return;
+      const op = btn.dataset.transitOp;
+      const lineId = btn.dataset.lineId;
+      const state = this.deps.getState();
+      const chosen = state.getChosenCiv();
+
+      if (op === 'auto-line') {
+        const hubs: Coord[] = [];
+        const candidates: Coord[] = [];
+        for (let y = 0; y < MAP_SIZE; y++) {
+          for (let x = 0; x < MAP_SIZE; x++) {
+            const t = state.tiles[y][x];
+            if (t.ownerCivId !== chosen.id) continue;
+            if (
+              t.structure === 'transit_depot' ||
+              t.structure === 'train_station' ||
+              t.structure === 'grand_central' ||
+              t.structure === 'metro_station' ||
+              t.structure === 'ferry_terminal' ||
+              t.structure === 'freight_depot' ||
+              t.manualStopKind
+            ) {
+              hubs.push({ x, y });
+            } else if (t.structure === 'road' && candidates.length < 4 && Math.hypot(x - (chosen.capital?.x ?? x), y - (chosen.capital?.y ?? y)) >= 4) {
+              candidates.push({ x, y });
+            }
+          }
+        }
+        const a = hubs[0] ?? chosen.capital;
+        const b = hubs.find((h) => a && Math.hypot(h.x - a.x, h.y - a.y) >= 3) ?? candidates[0];
+        if (a && b) {
+          const bt = state.tiles[b.y]?.[b.x];
+          const at = state.tiles[a.y]?.[a.x];
+          const mode: TransitMode =
+            bt?.structure === 'freight_depot' || at?.structure === 'freight_depot'
+              ? 'freight_rail'
+              : bt?.structure === 'train_station' || bt?.structure === 'grand_central'
+                ? 'rail'
+                : bt?.manualStopKind === 'tram' || at?.manualStopKind === 'tram'
+                  ? 'tram'
+                  : bt?.structure === 'metro_station'
+                    ? 'metro'
+                    : 'bus';
+          if (state.createTransitLine({ civId: chosen.id, mode, from: a, to: b })) {
+            this.renderCityHall();
+            this.deps.onStateMutated(`Created custom ${mode.toUpperCase()} line.`, 'place');
+          }
+        }
+        return;
+      }
+
+      if (!lineId) return;
+      const line = state.transitLines.find((l) => l.id === lineId);
+      if (!line) return;
+
+      if (op === 'fleet-up' || op === 'fleet-down') {
+        const curFleet = line.fleetSize ?? 1;
+        const nextFleet = op === 'fleet-up' ? Math.min(6, curFleet + 1) : Math.max(1, curFleet - 1);
+        if (nextFleet !== curFleet && state.updateTransitLine(lineId, { fleetSize: nextFleet })) {
+          this.renderCityHall();
+          this.deps.onStateMutated(`${line.name ?? line.id} fleet set to ${nextFleet} vehicles.`, 'click');
+        }
+      } else if (op === 'fare-cycle') {
+        const order: Array<NonNullable<TransitLine['fareTier']>> = ['free', 'standard', 'premium'];
+        const curIdx = order.indexOf(line.fareTier ?? 'standard');
+        const nextFare = order[(curIdx + 1) % order.length];
+        if (state.updateTransitLine(lineId, { fareTier: nextFare })) {
+          this.renderCityHall();
+          this.deps.onStateMutated(`${line.name ?? line.id} fare set to ${nextFare}.`, 'click');
+        }
+      } else if (op === 'delete') {
+        if (state.deleteTransitLine(lineId)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(`Removed transit line.`, 'click');
+        }
+      }
+    });
+
+    this.districtSelect.addEventListener('change', () => {
+      const state = this.deps.getState();
+      const id = Number(this.districtSelect.value);
+      state.selectActiveDistrict(Number.isFinite(id) && id > 0 ? id : null);
+      this.renderCityHall();
+      this.deps.onStateMutated(undefined, 'click');
+    });
+
+    this.districtNameInput.addEventListener('change', () => {
+      const state = this.deps.getState();
+      const activeId = Number(this.districtSelect.value);
+      if (state.renameDistrict(activeId, this.districtNameInput.value)) {
+        this.renderCityHall();
+        this.deps.onStateMutated('District renamed.', 'click');
+      }
+    });
+
+    this.districtSpecSelect.addEventListener('change', () => {
+      const state = this.deps.getState();
+      const activeId = Number(this.districtSelect.value);
+      const spec = this.districtSpecSelect.value as DistrictSpecialization;
+      if (state.setDistrictSpecialization(activeId, spec)) {
+        this.renderCityHall();
+        this.deps.onStateMutated(`District specialization updated.`, 'click');
+      }
+    });
+
+    this.districtThemeSelect?.addEventListener('change', () => {
+      const state = this.deps.getState();
+      const activeId = Number(this.districtSelect.value);
+      const theme = this.districtThemeSelect!.value as DistrictArchTheme;
+      if (state.setDistrictTheme(activeId, theme)) {
+        this.renderCityHall();
+        this.deps.onStateMutated(`District architectural theme updated.`, 'click');
+      }
+    });
+
+    this.cityFinanceBody?.addEventListener('click', (e) => {
+      const issueBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-bond-issue]');
+      if (issueBtn?.dataset.bondIssue) {
+        const tier = issueBtn.dataset.bondIssue as MunicipalBond['tier'];
+        const state = this.deps.getState();
+        const res = state.issueMunicipalBond(tier);
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          res.ok ? `Issued ${BOND_TIERS[tier].label} (+${BOND_TIERS[tier].principal}🪙).` : res.reason,
+          res.ok ? 'blessing' : 'click'
+        );
+        return;
+      }
+      const payBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-bond-payoff]');
+      if (payBtn?.dataset.bondPayoff) {
+        const state = this.deps.getState();
+        const res = state.retireMunicipalBond(payBtn.dataset.bondPayoff);
+        this.renderCityHall();
+        this.deps.onStateMutated(res.ok ? 'Retired municipal bond early.' : res.reason, 'click');
+      }
+    });
+
+    this.cityHistorySvg.addEventListener('click', (e) => {
+      const txt = (e.target as SVGElement).closest<SVGElement>('[data-series]');
+      const s = txt?.getAttribute('data-series');
+      if (!s) return;
+      if (this.visibleHistorySeries.has(s) && this.visibleHistorySeries.size > 1) {
+        this.visibleHistorySeries.delete(s);
+      } else {
+        this.visibleHistorySeries.add(s);
+      }
+      this.renderCityHall();
+    });
+
+    this.cityHistorySvg.addEventListener('pointermove', (e) => {
+      const samples = this.lastHistorySamples;
+      if (samples.length < 2) return;
+      const rect = (this.cityHistorySvg as unknown as Element).getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const svgX = ((e.clientX - rect.left) / rect.width) * 560;
+      const frac = Math.max(0, Math.min(1, (svgX - 36) / (560 - 52)));
+      const idx = Math.round(frac * (samples.length - 1));
+      const pt = samples[idx];
+      if (!pt) return;
+      this.cityHistoryCaption.textContent = `Yr ${pt.year}: Pop ${pt.chosenPop} · ${pt.gold ?? 0}🪙 · LV ${pt.landValue ?? 45} · Smog ${pt.pollution ?? 0} · Trf ${pt.traffic ?? 0}% · Transit ${pt.transit ?? 0}% · Debt ${pt.bondDebt ?? 0}🪙 (click legend items to toggle)`;
+    });
+
+    for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-district-policy]')) {
+      toggle.addEventListener('change', () => {
+        const pol = toggle.dataset.districtPolicy as keyof DistrictPolicies | undefined;
+        const activeId = Number(this.districtSelect.value);
+        if (!pol || !activeId) return;
+        statePolicyUpdate: {
+          const state = this.deps.getState();
+          const active = state.toggleDistrictPolicy(activeId, pol);
+          this.renderCityHall();
+          this.deps.onStateMutated(`District policy ${active ? 'enabled' : 'disabled'}.`, 'click');
+          break statePolicyUpdate;
+        }
+      });
+    }
+
+    if (this.dilemmaDialog) {
+      this.dilemmaForm?.addEventListener('submit', (event) => {
+        const submitter = (event as SubmitEvent).submitter;
+        const choiceId =
+          submitter?.getAttribute('value') ||
+          (submitter instanceof HTMLButtonElement ? submitter.value : '') ||
+          this.dilemmaDialog?.returnValue ||
+          '';
+        const dilemmaId = this.activeDilemmaId;
+        if (!dilemmaId || !choiceId) return;
+        this.activeDilemmaId = null;
+        const state = this.deps.getState();
+        if (state.resolveCivicDilemma(dilemmaId, choiceId)) {
+          this.deps.onStateMutated('Civic dilemma resolved!', 'blessing');
+        }
+      });
+
+      this.dilemmaDialog.addEventListener('close', () => {
+        if (!this.dilemmaDialog || this.dilemmaDialog.open) return;
+        const choiceId = this.dilemmaDialog.returnValue ?? '';
+        const dilemmaId = this.activeDilemmaId;
+        this.dilemmaDialog.returnValue = '';
+        this.activeDilemmaId = null;
+        if (!dilemmaId || !choiceId) return;
+        const state = this.deps.getState();
+        if (state.resolveCivicDilemma(dilemmaId, choiceId)) {
+          this.deps.onStateMutated('Civic dilemma resolved!', 'blessing');
+        }
+      });
+    }
+  }
+
+  public isDilemmaActive(): boolean {
+    return Boolean(this.dilemmaDialog?.open || this.activeDilemmaId !== null);
+  }
+
+  public openDilemma(dilemma: CivicDilemma): void {
+    if (!this.dilemmaDialog || !this.dilemmaTitle || !this.dilemmaDesc || !this.dilemmaChoices) return;
+    if (this.dilemmaDialog.open || this.activeDilemmaId !== null || document.querySelector('dialog[open]')) return;
+    this.activeDilemmaId = dilemma.id;
+    this.dilemmaTitle.textContent = dilemma.title;
+    this.dilemmaDesc.textContent = dilemma.description;
+    this.dilemmaChoices.innerHTML = dilemma.choices
+      .map(
+        (c, idx) => `<button type="submit" value="${esc(c.id)}" class="dilemma-choice-btn" ${idx === 0 ? 'autofocus' : ''}>
+          <strong>${esc(c.label)}</strong>
+          <span>${esc(c.summary)}</span>
+        </button>`
+      )
+      .join('');
+    this.dilemmaDialog.returnValue = '';
+    this.dilemmaDialog.showModal();
+  }
+
+  public openPantheon(): void {
+    this.renderPantheon();
+    if (!this.pantheonDialog.open) this.pantheonDialog.showModal();
+  }
+
+  public openCityHall(): void {
+    this.renderCityHall();
+    if (!this.cityDialog.open) this.cityDialog.showModal();
+  }
+
+  public renderCityHall(): void {
+    const state = this.deps.getState();
+    const chosen = state.getChosenCiv();
+    const econ = computeEconomyBreakdown(state, chosen);
+    const attract = computeCityAttractiveness(state, chosen, econ);
+    const sys = econ.systems;
+    const taxRate = Math.max(4, Math.min(16, Math.round(chosen.taxRate ?? 9)));
+    const taxTierLabel =
+      taxRate <= 6
+        ? 'Low Stimulus (Fast Growth)'
+        : taxRate <= 11
+          ? 'Balanced Standard'
+          : 'High Revenue (Slower Growth)';
+
+    this.cityAppealBadge.textContent = `${attract.tierLabel} · ${attract.score}/100`;
+    const moveInPhrase =
+      attract.vacancy <= 0
+        ? `Housing is currently full (${chosen.population}/${chosen.housingCap}) — add homes to unlock ~+${attract.potentialGrowthIfHoused.toFixed(1)}/tick immigration!`
+        : attract.projectedGrowthPerTick >= 0
+          ? `Projected Move-In: +${attract.projectedGrowthPerTick.toFixed(1)} citizens/tick into ${attract.vacancy} open beds.`
+          : `Population is shrinking (${attract.projectedGrowthPerTick.toFixed(1)}/tick) — address food/health alerts first!`;
+    this.cityAppealSummary.textContent = `${moveInPhrase} RCI Demand: Res ${attract.rci.residential}% (${attract.rci.resReason}) · Com ${attract.rci.commercial}% (${attract.rci.comReason}) · Ind ${attract.rci.industrial}% (${attract.rci.indReason}).`;
+
+    this.cityPillarsGrid.innerHTML = attract.pillars
+      .map((p) => {
+        const pid = `prog-pillar-${p.id}`;
+        const fill =
+          p.score >= 75
+            ? 'linear-gradient(90deg, #22c55e, #fde047)'
+            : p.score >= 48
+              ? 'linear-gradient(90deg, #38bdf8, #4ade80)'
+              : 'linear-gradient(90deg, #f59e0b, #ef4444)';
+        return `<div class="meter-card">
+          <div class="meter-head">
+            <label for="${pid}">${p.icon} ${esc(p.label)}</label>
+            <span class="meter-val">${p.score}/100</span>
+          </div>
+          <progress id="${pid}" class="sys-progress" max="100" value="${p.score}" style="--progress-bar-fill: ${fill}"></progress>
+          <p class="city-subhint">${esc(p.summary)}</p>
+        </div>`;
+      })
+      .join('');
+
+    this.cityRecommendationsList.innerHTML = attract.recommendations
+      .slice(0, 4)
+      .map(
+        (rec) => `<li class="growth-rec-item" data-priority="${rec.priority}">
+          <div class="growth-rec-copy">
+            <span class="growth-rec-title">${rec.icon} ${esc(rec.headline)}</span>
+            <span class="growth-rec-sub">${esc(rec.detail)}</span>
+          </div>
+          <button
+            type="button"
+            class="mini-btn advisor-act-btn"
+            data-suggest-tool="${rec.toolId}"
+            title="Close City Hall and select ${esc(TOOL_DEFS[rec.toolId].label)}"
+          >${esc(rec.buttonLabel)}</button>
+        </li>`
+      )
+      .join('');
+
+    this.cityCivName.textContent = chosen.name;
+    this.cityTaxSlider.value = String(taxRate);
+    this.cityTaxSlider.style.setProperty('--attr-min', this.cityTaxSlider.min || '4');
+    this.cityTaxSlider.style.setProperty('--attr-max', this.cityTaxSlider.max || '16');
+    this.cityTaxSlider.style.setProperty('--control-value', String(taxRate));
+    this.cityTaxSlider.setAttribute(
+      'aria-valuetext',
+      `${taxRate}% — ${taxTierLabel} (+${sys.taxGoldPerTick.toFixed(1)} gold/tick)`
+    );
+    this.cityTaxOutput.textContent = `${taxRate}%`;
+    this.cityTaxHint.textContent = `${taxTierLabel} · +${sys.taxGoldPerTick.toFixed(1)} 🪙/t tax · -${sys.ordinanceUpkeepPerTick.toFixed(1)} 🪙/t ordinances & budget · -${sys.foodConsumedPerTick.toFixed(1)} 🌾/t food · Shortages: ${sys.unroadedBuildings} road · ${sys.unwateredBuildings} water · ${sys.unpoweredBuildings} power`;
+
+    const budget = { ...createDefaultBudget(), ...(chosen.budget ?? {}) };
+    for (const def of DEPARTMENT_BUDGET_DEFS) {
+      const pct = budget[def.id];
+      const slider = document.getElementById(`dept-slider-${def.id}`) as HTMLInputElement | null;
+      const output = document.getElementById(`dept-out-${def.id}`) as HTMLOutputElement | null;
+      if (slider) {
+        slider.value = String(pct);
+        slider.style.setProperty('--attr-min', slider.min || '50');
+        slider.style.setProperty('--attr-max', slider.max || '150');
+        slider.style.setProperty('--control-value', String(pct));
+        const tierDesc = pct < 90 ? 'Austerity funding' : pct > 110 ? 'Expanded funding' : 'Standard funding';
+        slider.setAttribute('aria-valuetext', `${pct}% — ${tierDesc} for ${def.label}`);
+      }
+      if (output) {
+        output.textContent = `${pct}%`;
+      }
+    }
+
+    this.renderHistoryChart(state, chosen.name, sys.avgLandValue, sys.avgPollution, sys.avgTraffic, sys.transitPct);
+
+    this.progEmployment.value = Math.min(100, sys.employmentPct);
+    const jobBalanceTxt =
+      attract.openJobs >= 8
+        ? `+${attract.openJobs} open jobs`
+        : attract.unemployed >= 8
+          ? `${attract.unemployed} need work`
+          : 'balanced';
+    this.valEmployment.textContent = `${sys.workforce} workers / ${sys.jobsAvailable} jobs (${jobBalanceTxt})`;
+
+    this.progSupply.value = Math.min(100, sys.supplyChainPct);
+    this.valSupply.textContent = `${sys.supplyChainPct}% (×${sys.retailMult.toFixed(2)})`;
+
+    this.progPower.value = Math.min(100, sys.poweredPct);
+    this.valPower.textContent = `${sys.poweredPct}% grid (${sys.unpoweredBuildings} dry)`;
+
+    this.progWater.value = Math.min(100, sys.wateredPct);
+    this.valWater.textContent = `${sys.wateredPct}% watered (${sys.unwateredBuildings} dry)`;
+
+    this.progRoads.value = Math.min(100, sys.connectedRoadPct);
+    this.valRoads.textContent = `${sys.connectedRoadPct}% linked · ${sys.avgTraffic}% load`;
+
+    this.progLandval.value = Math.min(100, sys.avgLandValue);
+    this.valLandval.textContent = `${sys.avgLandValue} LV · ${sys.avgPollution} smog`;
+
+    this.progEducation.value = Math.min(100, sys.educationLevel);
+    this.valEducation.textContent = `${sys.educationLevel}% Edu (${sys.officeCount} off.)`;
+
+    this.progTransit.value = Math.min(100, sys.transitPct);
+    this.valTransit.textContent = `${sys.transitPct}% Transit · ${sys.servicePct}% Svc`;
+
+    if (this.cityTransitBody) {
+      const cStats = chosen.commuteStats ?? state.commuteStatsByCiv.get(chosen.id);
+      const civLines = state.transitLines.filter((l) => l.civId === chosen.id);
+      const ms = cStats?.modeSplitPct;
+      const splitHtml = cStats && ms
+        ? `<div class="regional-card" style="margin-bottom:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong>🚦 Mode Split &amp; Network Performance</strong>
+              <button type="button" class="mini-btn" data-transit-op="auto-line">+ Connect Custom Line</button>
+            </div>
+            <div class="insp-k" style="margin-top:4px;">
+              Avg Commute: <strong>${cStats.avgCommuteMin}m</strong> · Ridership: <strong>${cStats.transitRidership}</strong> · Farebox: <strong>+${cStats.transitFareGold}🪙 / -${cStats.transitUpkeepGold}🪙 (${cStats.fareboxRecoveryPct}%)</strong> · Tolls: <strong>+${cStats.totalTollGold}🪙</strong> · Pavement: <strong>${cStats.avgRoadCondition}%</strong> (${cStats.potholedRoadCount} potholes) · Avg Noise: <strong>${cStats.avgNoise} dB</strong>
+            </div>
+            <div class="insp-k" style="margin-top:4px;">
+              🚶 Walk <strong>${ms.walk}%</strong> · 🚗 Car <strong>${ms.car}%</strong> · 🛣️ Hwy <strong>${ms.highway}%</strong> · 🅿️ P&amp;R <strong>${ms.park_and_ride}%</strong> · 🚌 Bus <strong>${ms.bus}%</strong> · 🚋 Tram <strong>${ms.tram}%</strong> · 🚇 Sub <strong>${ms.subway}%</strong> · 🚆 Rail <strong>${ms.rail}%</strong> · ⛴️ Ferry <strong>${ms.ferry}%</strong>
+            </div>
+          </div>`
+        : `<div class="regional-card" style="margin-bottom:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="insp-k">Build Roads, Transit Depots, Rail Stations, Tram Stops, or Ferry Terminals to track OD Mode Split.</span>
+              <button type="button" class="mini-btn" data-transit-op="auto-line">+ Connect Line</button>
+            </div>
+          </div>`;
+      const linesHtml =
+        civLines.length > 0
+          ? `<div class="regional-grid">${civLines
+              .slice(0, 8)
+              .map((l) => {
+                const fleet = l.fleetSize ?? 1;
+                const fare = l.fareTier ?? 'standard';
+                const label = l.name ?? `${l.mode.toUpperCase()} (${l.from.x},${l.from.y}→${l.to.x},${l.to.y})`;
+                return `<div class="regional-card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <strong><span class="civ-dot" style="background:${l.color ?? '#22d3ee'}"></span>${esc(label)}</strong>
+                    <span class="insp-k">${l.riders} riders · ${l.peakLoadPct ?? 0}% load${l.isTransferHub ? ' · ★Hub' : ''}</span>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+                    <button type="button" class="mini-btn" data-transit-op="fleet-down" data-line-id="${esc(l.id)}" title="Decrease fleet">− Fleet</button>
+                    <span class="insp-k"><strong>${fleet}</strong> veh</span>
+                    <button type="button" class="mini-btn" data-transit-op="fleet-up" data-line-id="${esc(l.id)}" title="Increase fleet">+ Fleet</button>
+                    <button type="button" class="mini-btn" data-transit-op="fare-cycle" data-line-id="${esc(l.id)}" title="Cycle fare tier">Fare: ${esc(fare)}</button>
+                    <button type="button" class="mini-btn" data-transit-op="delete" data-line-id="${esc(l.id)}" title="Delete line">✕</button>
+                  </div>
+                </div>`;
+              })
+              .join('')}</div>`
+          : '<p class="city-subhint">No active transit lines for this realm yet.</p>';
+      this.cityTransitBody.innerHTML = `${splitHtml}${linesHtml}`;
+    }
+
+    if (this.cityFinanceBody) {
+      const rating = chosen.creditRating ?? computeCreditRating(chosen, sys);
+      const bonds = chosen.bonds ?? [];
+      const debt = getTotalBondDebt(chosen);
+      const issueBtns = (['civic', 'infrastructure', 'megaproject'] as const)
+        .map((tier) => {
+          const def = BOND_TIERS[tier];
+          const disabled = rating === 'Junk' || bonds.length >= 3;
+          return `<button type="button" class="secondary-btn" data-bond-issue="${tier}" ${disabled ? 'disabled' : ''}>🏦 +${def.principal}🪙 (${def.interestRatePct}% · ${def.totalTicks}t)</button>`;
+        })
+        .join('');
+      const bondsHtml =
+        bonds.length > 0
+          ? bonds
+              .map(
+                (b) => `<div class="regional-card" style="margin-top:6px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <strong>${esc(b.label)}</strong>
+                    <button type="button" class="mini-btn" data-bond-payoff="${esc(b.id)}">Pay Off</button>
+                  </div>
+                  <div class="insp-k">Principal ${b.principal}🪙 · -${b.paymentPerTick}🪙/t · ${b.remainingTicks}/${b.totalTicks}t remaining (${b.interestRatePct}%)</div>
+                </div>`
+              )
+              .join('')
+          : '<div class="insp-k" style="margin-top:4px;">No active municipal bonds. Treasury debt is 0🪙.</div>';
+      this.cityFinanceBody.innerHTML = `
+        <div class="regional-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span>Credit Rating: <strong style="color:${rating === 'AAA' || rating === 'AA' ? '#4ade80' : rating === 'Junk' ? '#ef4444' : '#fbbf24'}">${esc(rating)}</strong> · Debt Owed: <strong>${debt}🪙</strong> (${bonds.length}/3 active)</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">${issueBtns}</div>
+          </div>
+          ${bondsHtml}
+        </div>
+      `;
+    }
+
+    if (this.cityRegionalBody) {
+      const seasonMods = getSeasonalModifiers(state.season);
+      const nightMods = getNightModifiers(state.dayTime);
+      const borders = (state.borderConnections ?? []).filter((b) => b.civId === chosen.id);
+      const contracts = (sys.neighborContracts ?? chosen.neighborContracts ?? []).filter((c) => c.active);
+      const labor = sys.crossCivLabor ?? state.crossCivLabor;
+      const seaport = sys.seaportExport ?? {
+        civId: chosen.id,
+        seaportCount: 0,
+        activeSeaports: 0,
+        blockadedSeaports: 0,
+        activeCargoShips: 0,
+        surplusGoods: 0,
+        exportedGoods: 0,
+        goldPerTick: 0,
+      };
+      const ferryLinesCount = sys.ferryLinesCount ?? 0;
+      const powerLoadPct = sys.powerLoadPct ?? 0;
+      this.cityRegionalBody.innerHTML = `
+        <div class="regional-grid">
+          <div class="regional-card">
+            <strong>⚓ Maritime &amp; Ferry Network</strong>
+            <div class="insp-k">Ferry Lines: <strong>${ferryLinesCount}</strong> · Seaports: <strong>${seaport.activeSeaports}/${seaport.seaportCount}</strong>${seaport.blockadedSeaports > 0 ? ` (${seaport.blockadedSeaports} blockaded)` : ''}</div>
+            <div class="insp-k">Surplus Goods: <strong>${seaport.surplusGoods}</strong> · Exported: <strong>${seaport.exportedGoods}</strong> (+${seaport.goldPerTick.toFixed(1)}🪙/t · ${seaport.activeCargoShips} ships)</div>
+            <div class="insp-k">Grid Load: <strong>${powerLoadPct}%</strong> (${esc(seasonMods.label)} · ${esc(nightMods.label)})</div>
+          </div>
+          <div class="regional-card">
+            <strong>🗺️ Map-Edge Borders (${borders.length}) &amp; Contracts</strong>
+            <div class="insp-k">${
+              borders.length > 0
+                ? borders.slice(0, 4).map((b) => `${b.side} ${b.kind} (${b.x},${b.y})`).join(' · ')
+                : `Extend a Highway, Rail, or Canal/Sea Lane to the ${MAP_SIZE}×${MAP_SIZE} edge to unlock Neighbor Contracts.`
+            }</div>
+            <div class="insp-k">${
+              contracts.length > 0
+                ? contracts
+                    .map(
+                      (c) =>
+                        `${esc(c.kindLabel)} (${c.connectedBy}, ${c.goldDeltaPerTick >= 0 ? '+' : ''}${c.goldDeltaPerTick.toFixed(1)}🪙/t)`
+                    )
+                    .join(' · ')
+                : 'No active off-map neighbor contracts yet.'
+            }</div>
+          </div>
+          <div class="regional-card">
+            <strong>🤝 Cross-Civ Residency &amp; Commuters</strong>
+            <div class="insp-k">Abroad: <strong>${labor.residentsWorkingAbroad}</strong> · Foreign Workers In: <strong>${labor.foreignWorkersIn}</strong></div>
+            <div class="insp-k">Road: <strong>${labor.roadCommuters}</strong> · Rail: <strong>${labor.railCommuters}</strong> · Ferry: <strong>${labor.ferryCommuters}</strong></div>
+            <div class="insp-k">Shared Pool: <strong>${labor.sharedLaborPool}</strong> · Net Wage/Tax: <strong>${labor.netWageTaxGold >= 0 ? '+' : ''}${labor.netWageTaxGold.toFixed(1)}🪙/t</strong></div>
+          </div>
+        </div>
+      `;
+    }
+
+    for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
+      const ordId = toggle.dataset.ordinance as CityOrdinanceId | undefined;
+      if (ordId) toggle.checked = Boolean(chosen.ordinances?.[ordId]);
+    }
+
+    const distSummaries = computeDistrictSummaries(state, chosen.id);
+    if (distSummaries.length === 0) {
+      this.districtSelect.innerHTML = '<option value="0">None yet</option>';
+      this.districtSelect.disabled = true;
+      this.districtEmpty.hidden = false;
+      this.districtEditor.hidden = true;
+    } else {
+      this.districtSelect.disabled = false;
+      this.districtEmpty.hidden = true;
+      this.districtEditor.hidden = false;
+      const activeDist =
+        distSummaries.find((s) => s.district.id === state.activeDistrictId)?.district ??
+        distSummaries[0].district;
+      state.selectActiveDistrict(activeDist.id);
+      this.districtSelect.innerHTML = distSummaries
+        .map(
+          ({ district, tileCount }) =>
+            `<option value="${district.id}" ${district.id === activeDist.id ? 'selected' : ''}>${esc(district.name)} (${tileCount} tiles · ${esc(DISTRICT_SPEC_DEFS[district.specialization].badge)})</option>`
+        )
+        .join('');
+      this.districtNameInput.value = activeDist.name;
+      this.districtSpecSelect.value = activeDist.specialization;
+      if (this.districtThemeSelect) {
+        this.districtThemeSelect.value = activeDist.archTheme ?? 'auto_era';
+      }
+      const themeDesc = DISTRICT_THEME_DEFS[activeDist.archTheme ?? 'auto_era']?.summary ?? '';
+      this.districtSpecHint.textContent = `${DISTRICT_SPEC_DEFS[activeDist.specialization].summary} Theme: ${themeDesc}`;
+      for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-district-policy]')) {
+        const pol = toggle.dataset.districtPolicy as keyof DistrictPolicies | undefined;
+        if (pol) toggle.checked = Boolean(activeDist.policies?.[pol]);
+      }
+    }
+
+    this.citySectorTbody.innerHTML = sys.sectors
+      .map(
+        (row) => `<tr>
+          <th scope="row">${esc(row.sector)}</th>
+          <td>${row.structures}</td>
+          <td>${esc(row.jobsOrCap)}</td>
+          <td>${esc(row.utilityPct)}</td>
+          <td>${esc(row.efficiency)}</td>
+        </tr>`
+      )
+      .join('');
+  }
+
+  private renderHistoryChart(
+    state: WorldState,
+    civName: string,
+    liveLandVal: number,
+    livePollution: number,
+    liveTraffic: number,
+    liveTransitPct = 0
+  ): void {
+    const chosen = state.getChosenCiv();
+    const liveDebt = getTotalBondDebt(chosen);
+    const livePoint: HistorySample = {
+      year: state.year,
+      totalPop: state.civs.reduce((s, c) => s + c.population, 0),
+      chosenPop: chosen.population,
+      faith: Math.round(state.faith),
+      avgEra: chosen.era,
+      gold: Math.round(chosen.gold),
+      landValue: liveLandVal,
+      pollution: livePollution,
+      traffic: liveTraffic,
+      transit: liveTransitPct,
+      bondDebt: liveDebt,
+    };
+
+    const raw = state.history.slice(-24);
+    const samples: HistorySample[] =
+      raw.length >= 2
+        ? [...raw, ...(raw[raw.length - 1].year === state.year ? [] : [livePoint])]
+        : [
+            {
+              ...livePoint,
+              year: Math.max(1, state.year - 1),
+              chosenPop: Math.max(6, chosen.population - 2),
+              gold: Math.max(20, Math.round(chosen.gold * 0.9)),
+            },
+            livePoint,
+          ];
+    this.lastHistorySamples = samples;
+
+    const W = 560;
+    const H = 156;
+    const padL = 36;
+    const padR = 16;
+    const padT = 26;
+    const padB = 22;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+
+    const maxPop = Math.max(25, ...samples.map((s) => s.chosenPop));
+    const maxGold = Math.max(60, ...samples.map((s) => Math.max(s.gold ?? 40, s.bondDebt ?? 0)));
+
+    const makePath = (vals: number[], maxVal: number): string =>
+      vals
+        .map((v, idx) => {
+          const x = padL + (idx / Math.max(1, vals.length - 1)) * plotW;
+          const y = padT + plotH - (Math.max(0, Math.min(maxVal, v)) / maxVal) * plotH;
+          return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(' ');
+
+    const show = (id: string) => this.visibleHistorySeries.has(id);
+    const popPath = show('pop') ? makePath(samples.map((s) => s.chosenPop), maxPop) : '';
+    const goldPath = show('gold') ? makePath(samples.map((s) => s.gold ?? 40), maxGold) : '';
+    const lvPath = show('lv') ? makePath(samples.map((s) => s.landValue ?? liveLandVal), 100) : '';
+    const pollPath = show('poll') ? makePath(samples.map((s) => s.pollution ?? livePollution), 100) : '';
+    const trafficPath = show('traffic') ? makePath(samples.map((s) => s.traffic ?? liveTraffic), 100) : '';
+    const transitPath = show('transit') ? makePath(samples.map((s) => s.transit ?? liveTransitPct), 100) : '';
+    const debtPath = show('debt') ? makePath(samples.map((s) => s.bondDebt ?? liveDebt), maxGold) : '';
+
+    const startYr = samples[0].year;
+    const endYr = samples[samples.length - 1].year;
+    const titleText = `${civName} Multi-Year Trends (Yr ${startYr}–${endYr}): Pop ${chosen.population}, Gold ${Math.round(chosen.gold)}, Transit ${liveTransitPct}%, Debt ${liveDebt}`;
+
+    const legendItems: Array<[string, string, string, number]> = [
+      ['pop', `Pop ${chosen.population}`, '#4ade80', 0],
+      ['gold', `Gold ${Math.round(chosen.gold)}`, '#fbbf24', 70],
+      ['lv', `LV ${liveLandVal}`, '#38bdf8', 152],
+      ['poll', `Smog ${livePollution}`, '#f97316', 210],
+      ['traffic', `Trf ${liveTraffic}%`, '#ef4444', 278],
+      ['transit', `Trn ${liveTransitPct}%`, '#22d3ee', 344],
+      ['debt', `Debt ${liveDebt}`, '#c084fc', 416],
+    ];
+
+    this.cityHistorySvg.innerHTML = `
+      <title>${esc(titleText)}</title>
+      <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="#334155" stroke-dasharray="3,3" />
+      <line x1="${padL}" y1="${padT + plotH * 0.5}" x2="${W - padR}" y2="${padT + plotH * 0.5}" stroke="#334155" stroke-dasharray="3,3" />
+      <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#475569" />
+      ${popPath ? `<path d="${popPath}" fill="none" stroke="#4ade80" stroke-width="2.4" stroke-linecap="round" />` : ''}
+      ${goldPath ? `<path d="${goldPath}" fill="none" stroke="#fbbf24" stroke-width="2.2" stroke-linecap="round" />` : ''}
+      ${lvPath ? `<path d="${lvPath}" fill="none" stroke="#38bdf8" stroke-width="2.0" stroke-linecap="round" />` : ''}
+      ${pollPath ? `<path d="${pollPath}" fill="none" stroke="#f97316" stroke-width="1.8" stroke-dasharray="4,3" />` : ''}
+      ${trafficPath ? `<path d="${trafficPath}" fill="none" stroke="#ef4444" stroke-width="1.6" stroke-dasharray="2,2" />` : ''}
+      ${transitPath ? `<path d="${transitPath}" fill="none" stroke="#22d3ee" stroke-width="1.8" />` : ''}
+      ${debtPath ? `<path d="${debtPath}" fill="none" stroke="#c084fc" stroke-width="1.6" stroke-dasharray="5,2" />` : ''}
+      ${legendItems
+        .map(
+          ([key, label, color, ox]) =>
+            `<text x="${padL + ox}" y="14" fill="${color}" opacity="${show(key) ? '1' : '0.35'}" font-size="10.5" font-weight="600" style="cursor:pointer" data-series="${key}">● ${esc(label)}</text>`
+        )
+        .join('')}
+      <text x="${padL}" y="${H - 6}" fill="#94a3b8" font-size="10">Yr ${startYr}</text>
+      <text x="${W - padR}" y="${H - 6}" fill="#94a3b8" font-size="10" text-anchor="end">Yr ${endYr}</text>
+    `;
+    this.cityHistoryCaption.textContent = `Showing ${samples.length} checkpoints (Yr ${startYr}–Yr ${endYr}) for ${civName} · Hover graph or click legend to toggle series.`;
+
+    const recentRows = samples.slice(-5).reverse();
+    this.cityHistoryTbody.innerHTML = recentRows
+      .map(
+        (s) => `<tr>
+          <th scope="row">Yr ${s.year}</th>
+          <td>${s.chosenPop}</td>
+          <td>${s.gold ?? Math.round(chosen.gold)}🪙</td>
+          <td>${s.landValue ?? liveLandVal} LV</td>
+          <td>${s.pollution ?? livePollution} smog · ${s.traffic ?? liveTraffic}% trf</td>
+        </tr>`
+      )
+      .join('');
+  }
+
+  private renderPantheon(): void {
+    const state = this.deps.getState();
+    const chosen = state.getChosenCiv();
+    const tracks = state.evaluateVictories(false);
+
+    const victorySection = `
+      <section class="modal-section">
+        <div class="advisor-top">
+          <strong>Pantheon Victory Conditions (${esc(chosen.name)})</strong>
+          <span class="insp-v">${
+            state.victory
+              ? `🏆 ${esc(state.victory.winnerName)} (${esc(state.victory.type.toUpperCase())}, Yr ${state.victory.year})`
+              : `${state.tradeRoutes.length} Active Trade Route(s)`
+          }</span>
+        </div>
+        <div class="victory-grid">
+          ${tracks
+            .map(
+              (tr) => `<div class="victory-track">
+                <div class="advisor-top">
+                  <span class="insp-k">${esc(tr.label)}</span>
+                  <span class="insp-v">${tr.achieved ? 'ACHIEVED' : `${tr.current}/${tr.target} (${tr.pct}%)`}</span>
+                </div>
+                <div class="victory-bar"><div class="victory-fill" style="width:${tr.pct}%"></div></div>
+              </div>`
+            )
+            .join('')}
+        </div>
+      </section>
+    `;
+
+    const relicMap = new Map(state.relics.map((r) => [r.id, r]));
+    const equippedRelicCount = state.relics.filter((r) => r.unlocked && r.equipped).length;
+    const relicSection = `
+      <section class="modal-section">
+        <div class="advisor-top">
+          <strong>🏆 Champion War Relics Vault (${equippedRelicCount}/3 Active Slots)</strong>
+          <span class="insp-k">Dropped by slain Mythic Bosses &amp; Invasion Warlords</span>
+        </div>
+        <div class="relic-vault-grid">
+          ${WAR_RELIC_ORDER.map((rid) => {
+            const rd = WAR_RELIC_DEFS[rid];
+            const st = relicMap.get(rid);
+            const unlocked = Boolean(st?.unlocked);
+            const equipped = Boolean(st?.unlocked && st?.equipped);
+            return `<div class="relic-card ${equipped ? 'equipped' : unlocked ? '' : 'locked'}">
+              <div>
+                <strong>${rd.icon} ${esc(rd.name)}</strong>
+                <div class="insp-k">${esc(rd.summary)}</div>
+              </div>
+              <div class="advisor-top">
+                <span class="insp-k">${
+                  equipped
+                    ? '★ Slotted'
+                    : unlocked
+                      ? `Unlocked${st?.foundYear ? ` Yr ${st.foundYear}` : ''}`
+                      : '🔒 Unclaimed'
+                }</span>
+                ${
+                  unlocked
+                    ? `<button type="button" class="${equipped ? 'primary-btn' : 'secondary-btn'}" data-toggle-relic="${rid}">${equipped ? 'Unequip' : 'Equip'}</button>`
+                    : ''
+                }
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </section>
+    `;
+
+    const civSections = state.civs
+      .map((civ) => {
+        const isChosen = civ.id === chosen.id;
+        const rel = isChosen ? null : chosen.relations[civ.id] ?? 'neutral';
+        const suzerain = civ.vassalOf != null ? state.getCiv(civ.vassalOf) : undefined;
+        const soldiers = state.units.filter(
+          (u) =>
+            u.civId === civ.id &&
+            (u.role === 'soldier' ||
+              u.role === 'archer' ||
+              u.role === 'ranger' ||
+              u.role === 'sapper' ||
+              u.role === 'cavalry' ||
+              u.role === 'paladin' ||
+              u.role === 'siege' ||
+              u.role === 'mage')
+        ).length;
+        const scholars = state.units.filter((u) => u.civId === civ.id && u.role === 'scholar').length;
+        const ships = state.units.filter(
+          (u) => u.civId === civ.id && (u.role === 'boat' || u.role === 'warship')
+        ).length;
+        const skyships = state.units.filter((u) => u.civId === civ.id && u.role === 'airship').length;
+        const veterans = state.units.filter(
+          (u) => u.civId === civ.id && u.hp > 0 && getUnitVeterancyRank(u.xp ?? 0) >= 1
+        ).length;
+        const stDef = MILITARY_STANCE_DEFS[getEffectiveMilitaryStance(civ)];
+        const vassalBadge = suzerain
+          ? ` · <strong style="color:#fde047">👑 Vassal of ${esc(suzerain.name)}</strong>`
+          : '';
+        return `<section class="modal-section">
+          <div class="advisor-top">
+            <div>
+              <strong style="color:${civ.color}">${esc(civ.name)}</strong>
+              <span class="insp-k"> · ${esc(ERA_DEFS[civ.era].name)} · ${civ.cities.length || 1} Cities · ${civ.health}% Health · ${stDef.icon} ${esc(stDef.label)}${vassalBadge}</span>
+            </div>
+            <div>
+              ${
+                isChosen
+                  ? '<span class="era-badge">Chosen Civ</span>'
+                  : `<button type="button" class="secondary-btn" data-guide-civ="${civ.id}">Guide Civ</button>`
+              }
+              ${
+                civ.capital
+                  ? `<button type="button" class="secondary-btn" data-jump-x="${civ.capital.x}" data-jump-y="${civ.capital.y}">Focus</button>`
+                  : ''
+              }
+            </div>
+          </div>
+          <div class="insp-k">
+            Pop: <strong>${civ.population}/${civ.housingCap}</strong> · Lore: <strong>${Math.floor(civ.knowledge)}</strong> ·
+            🌾 ${Math.floor(civ.food)} · 🪵 ${Math.floor(civ.wood)} · 🪨 ${Math.floor(civ.stone)} · 🪙 ${Math.floor(civ.gold)} ·
+            ⚔️ ${soldiers} Forces (${veterans}★ Vet) · 📚 ${scholars} Scholars · ⛵ ${ships} Ships · 🎈 ${skyships} Skyships
+          </div>
+          ${
+            !isChosen
+              ? `<div class="diplo-row">
+                  <span class="insp-k">Treaty:</span>
+                  <button type="button" class="${rel === 'alliance' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="alliance">Alliance</button>
+                  <button type="button" class="${rel === 'trade' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="trade">Trade Pact</button>
+                  <button type="button" class="${rel === 'neutral' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="neutral">Peace</button>
+                  <button type="button" class="${rel === 'war' ? 'danger-action-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="war">Rivalry War</button>
+                </div>
+                <div class="diplo-row">
+                  <span class="insp-k">Envoys:</span>
+                  <button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="alliance">Bless Alliance (25⚡)</button>
+                  <button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="gift">Send Gift (30🪙)</button>
+                  <button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="tribute">Demand Tribute</button>
+                  ${
+                    civ.vassalOf === chosen.id
+                      ? `<button type="button" class="primary-btn" data-action-civ="${civ.id}" data-diplo-action="annex_vassal">🏛️ Annex Vassal (40⚡)</button>`
+                      : civ.isAlive
+                        ? `<button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="vassalize">👑 Subjugate Vassal</button>`
+                        : ''
+                  }
+                </div>`
+              : `<div style="display:flex;gap:6px;margin-top:8px;">
+                  <button type="button" class="primary-btn" data-bless-supply="${civ.id}">Bestow Harvest &amp; Timber (20 ⚡)</button>
+                </div>`
+          }
+        </section>`;
+      })
+      .join('');
+
+    const activeAspect = chosen.deityAspect ?? state.deityAspect ?? null;
+    const activeTier = chosen.deityPerkTier ?? state.deityPerkTier ?? (activeAspect ? 1 : 0);
+    const festTimer = chosen.festivalTimer ?? state.activeFestivalTimer ?? 0;
+    const festCheck = canTriggerStreetFestival(state, chosen);
+    const deityMods = getDeityModifiers(activeAspect, activeTier, festTimer > 0);
+    const econ = computeEconomyBreakdown(state, chosen);
+    const borders = (state.borderConnections ?? []).filter((b) => b.civId === chosen.id);
+    const contracts = (econ.systems.neighborContracts ?? chosen.neighborContracts ?? []).filter((c) => c.active);
+    const labor = econ.systems.crossCivLabor ?? state.crossCivLabor;
+    const seaport = econ.systems.seaportExport ?? {
+      civId: chosen.id,
+      seaportCount: 0,
+      activeSeaports: 0,
+      blockadedSeaports: 0,
+      activeCargoShips: 0,
+      surplusGoods: 0,
+      exportedGoods: 0,
+      goldPerTick: 0,
+    };
+
+    const patronSection = `
+      <section class="modal-section" id="pantheon-deity-section">
+        <div class="advisor-top">
+          <strong>✨ Patron Deity Domain &amp; Street Festivals</strong>
+          <span class="insp-v">${
+            activeAspect
+              ? `${DEITY_ASPECT_DEFS[activeAspect].icon} ${esc(DEITY_ASPECT_DEFS[activeAspect].name)} · Tier ${activeTier}${festTimer > 0 ? ` · 🎉 Festival ${festTimer}t` : ''}`
+              : 'No Patron Chosen (First Consecration Free)'
+          }</span>
+        </div>
+        <div class="insp-k">
+          ${
+            activeAspect
+              ? `Active Bonuses: Faith ×${deityMods.faithRateMult.toFixed(2)} · Lore ×${deityMods.knowledgeMult.toFixed(2)} · Harvest ×${deityMods.harvestMult.toFixed(2)} · Goods ×${deityMods.goodsOutputMult.toFixed(2)} · Seaport ×${deityMods.seaportGoldMult.toFixed(2)} · Ferry ×${deityMods.ferrySpeedMult.toFixed(2)}${festTimer > 0 ? ' (Festival +35% Amplified!)' : ''}`
+              : 'Consecrate a Patron Deity Aspect to unlock passive domain tiers and -20% affinity cost on its favored Mega-Wonder.'
+          }
+        </div>
+        <div class="ord-row" style="margin-top:8px;">
+          <div>
+            <strong>🎉 Grand Street Festival &amp; Parade</strong>
+            <div class="insp-k">${esc(festCheck.reason)} · Spawns Parade Floats, +Gold, +Faith, +Health &amp; +35% Deity Aspect amplification.</div>
+          </div>
+          <button
+            type="button"
+            id="btn-trigger-festival"
+            class="primary-btn"
+            ${festCheck.ok ? '' : 'disabled'}
+          >Launch Festival (${STREET_FESTIVAL_FAITH_COST} ⚡)</button>
+        </div>
+        <div class="deity-aspect-grid">
+          ${DEITY_ASPECT_ORDER.map((aid) => {
+            const adef = DEITY_ASPECT_DEFS[aid];
+            const isActive = activeAspect === aid;
+            const mwName = MEGA_WONDER_DEFS[adef.favoredWonder].name;
+            const switchNote = !activeAspect
+              ? 'Consecrate (Free)'
+              : isActive
+                ? 'Active Patron'
+                : `Switch (${DEITY_SWITCH_FAITH_COST} ⚡)`;
+            return `<div class="deity-card ${isActive ? 'active' : ''}">
+              <div>
+                <div class="advisor-top">
+                  <strong>${adef.icon} ${esc(adef.name)}</strong>
+                  <span class="insp-k">${esc(adef.title)}</span>
+                </div>
+                <div class="insp-k">${esc(adef.summary)}</div>
+                <div class="insp-k" style="margin-top:3px;">Favored Wonder: <strong>${esc(mwName)}</strong> (-20% cost)</div>
+                <ul class="perk-tier-list">
+                  ${adef.perks
+                    .map(
+                      (p, idx) =>
+                        `<li class="${isActive && activeTier >= idx + 1 ? 'unlocked' : ''}">${esc(p)}</li>`
+                    )
+                    .join('')}
+                </ul>
+              </div>
+              <button
+                type="button"
+                class="${isActive ? 'primary-btn' : 'secondary-btn'}"
+                data-select-deity="${aid}"
+                ${isActive ? 'disabled' : ''}
+              >${esc(switchNote)}</button>
+            </div>`;
+          }).join('')}
+        </div>
+      </section>
+    `;
+
+    const regionalSection = `
+      <section class="modal-section" id="pantheon-regional-section">
+        <div class="advisor-top">
+          <strong>🌐 Map-Edge Borders, Contracts &amp; Cross-Civ Labor</strong>
+          <span class="insp-v">${borders.length} Border Link(s) · ${contracts.length} Contract(s)</span>
+        </div>
+        <div class="regional-grid">
+          <div class="regional-card">
+            <strong>Borders &amp; Contracts</strong>
+            <div class="insp-k">${
+              borders.length > 0
+                ? borders.map((b) => `${b.side} ${b.kind} (${b.x},${b.y})`).join(' · ')
+                : `None at ${MAP_SIZE}×${MAP_SIZE} edge yet`
+            }</div>
+            <div class="insp-k">${
+              contracts.length > 0
+                ? contracts.map((c) => `${esc(c.kindLabel)} (${c.goldDeltaPerTick >= 0 ? '+' : ''}${c.goldDeltaPerTick.toFixed(1)}🪙/t)`).join(' · ')
+                : 'No neighbor contracts active'
+            }</div>
+          </div>
+          <div class="regional-card">
+            <strong>Cross-Civ Commuters &amp; Seaports</strong>
+            <div class="insp-k">Abroad: <strong>${labor.residentsWorkingAbroad}</strong> · Guest Workers: <strong>${labor.foreignWorkersIn}</strong> · Shared Pool: <strong>${labor.sharedLaborPool}</strong></div>
+            <div class="insp-k">Road: ${labor.roadCommuters} · Rail: ${labor.railCommuters} · Ferry: ${labor.ferryCommuters} · Net Wage/Tax: ${labor.netWageTaxGold >= 0 ? '+' : ''}${labor.netWageTaxGold.toFixed(1)}🪙/t</div>
+            <div class="insp-k">Seaport Exports: ${seaport.exportedGoods} goods (+${seaport.goldPerTick.toFixed(1)}🪙/t · ${seaport.activeCargoShips} cargo ships)</div>
+          </div>
+        </div>
+      </section>
+    `;
+
+    this.pantheonBody.innerHTML = patronSection + victorySection + regionalSection + relicSection + civSections;
+
+    document.getElementById('btn-trigger-festival')?.addEventListener('click', () => {
+      if (state.triggerStreetFestival()) {
+        this.deps.onStateMutated(`${chosen.name} launched a Grand Street Festival & Parade!`, 'era');
+        this.renderPantheon();
+      } else {
+        this.deps.onStateMutated('Unable to launch Street Festival yet.', 'click');
+      }
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-select-deity]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const aspect = btn.dataset.selectDeity as DeityAspectId;
+        if (state.selectDeityAspect(aspect)) {
+          this.deps.onStateMutated(
+            `Consecrated Patron Deity Aspect: ${DEITY_ASPECT_DEFS[aspect].name}!`,
+            'blessing'
+          );
+          this.renderPantheon();
+        } else {
+          this.deps.onStateMutated('Cannot switch Patron Deity Aspect right now.', 'click');
+        }
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-toggle-relic]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rid = btn.dataset.toggleRelic as WarRelicId;
+        const res = state.toggleWarRelic(rid);
+        this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-guide-civ]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.dataset.guideCiv);
+        state.setChosenCiv(id);
+        this.deps.onStateMutated(`Chosen Civ switched to ${state.getChosenCiv().name}`, 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-jump-x]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.deps.focusTile({ x: Number(btn.dataset.jumpX), y: Number(btn.dataset.jumpY) });
+        void closeTopLayer(this.pantheonDialog);
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-diplo-civ]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const otherId = Number(btn.dataset.diploCiv);
+        const rel = btn.dataset.diploRel as RelationState;
+        state.setDiplomacy(state.chosenCivId, otherId, rel);
+        this.deps.onStateMutated(undefined, 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-action-civ]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const otherId = Number(btn.dataset.actionCiv);
+        const action = btn.dataset.diploAction as
+          | 'alliance'
+          | 'gift'
+          | 'tribute'
+          | 'vassalize'
+          | 'annex_vassal';
+        const res = state.executeDiplomacyAction(otherId, action);
+        this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-bless-supply]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = Number(btn.dataset.blessSupply);
+        const target = state.getCiv(id);
+        if (!target) return;
+        if (!state.spendFaith(20)) {
+          this.deps.onStateMutated('Not enough Faith (need 20 ⚡)');
+          return;
+        }
+        target.food += 60;
+        target.wood += 50;
+        target.stone += 40;
+        target.gold += 30;
+        state.addChronicle(`Divine Bounty showered food, timber, stone & gold upon ${target.name}!`, 'good', target.capital ?? undefined);
+        this.deps.onStateMutated(`Blessed ${target.name} with stockpiles`, 'blessing');
+        this.renderPantheon();
+      });
+    });
+  }
+
+  public openAges(): void {
+    this.renderAges();
+    if (!this.agesDialog.open) this.agesDialog.showModal();
+  }
+
+  private renderAges(): void {
+    const state = this.deps.getState();
+    const chosen = state.getChosenCiv();
+    const eras: EraId[] = [1, 2, 3, 4, 5];
+
+    const cards = eras
+      .map((eid) => {
+        const def = ERA_DEFS[eid];
+        const unlocked = chosen.era >= eid;
+        const current = chosen.era === eid;
+        return `<section class="modal-section" style="border-color:${current ? '#fbbf24' : unlocked ? '#22c55e' : '#334155'}">
+          <div class="advisor-top">
+            <strong>${esc(def.name)}</strong>
+            <span class="insp-v">${current ? 'CURRENT AGE' : unlocked ? 'Unlocked' : `Need ${def.knowledgeReq} Lore · ${def.popReq} Pop`}</span>
+          </div>
+          <div class="insp-k">${esc(def.description)}</div>
+          <div class="insp-k" style="margin-top:4px;">
+            Fleet: <strong>${esc(def.boatName)}</strong> / <strong>${esc(def.warshipName)}</strong> ·
+            Sky: <strong>${esc(def.airshipName)}</strong> ·
+            Forces: <strong>${esc(def.soldierName)}</strong> &amp; <strong>${esc(def.siegeName)}</strong> ·
+            Wonder: <strong>${esc(def.wonderName)}</strong>
+          </div>
+        </section>`;
+      })
+      .join('');
+
+    const activeAspect = chosen.deityAspect ?? state.deityAspect ?? null;
+    const megaWonderCards = MEGA_WONDER_ORDER.map((mwId) => {
+      const mw = MEGA_WONDER_DEFS[mwId];
+      const status = getMegaWonderUnlockStatus(state, chosen, mwId, activeAspect);
+      const toolId = `civ_${mwId}` as ToolId;
+      return `<div class="mega-wonder-card ${status.unlocked ? 'unlocked' : ''}">
+        <div>
+          <div class="advisor-top">
+            <strong>${mw.icon} ${esc(mw.name)} (${mw.width}×${mw.height})</strong>
+            <span class="insp-k">${esc(ERA_DEFS[mw.minEra].shortName)}+</span>
+          </div>
+          <div class="insp-k">${esc(mw.summary)}</div>
+          <div class="insp-k" style="margin-top:4px;">Affinity: <strong>${DEITY_ASPECT_DEFS[mw.favoredAspect].icon} ${esc(DEITY_ASPECT_DEFS[mw.favoredAspect].name)}</strong> · Status: <strong>${esc(status.reason)}</strong></div>
+        </div>
+        ${
+          status.unlocked && this.deps.selectTool
+            ? `<button type="button" class="primary-btn" data-select-megawonder="${toolId}">Select Blueprint</button>`
+            : ''
+        }
+      </div>`;
+    }).join('');
+
+    const canAdvance = chosen.era < 5;
+    this.agesBody.innerHTML = `
+      <div class="ord-row">
+        <div>
+          <strong>${esc(chosen.name)}</strong> is currently in <strong>${esc(ERA_DEFS[chosen.era].name)}</strong>
+          <div class="insp-k">Lore: ${Math.floor(chosen.knowledge)} · Population: ${chosen.population}</div>
+        </div>
+        ${
+          canAdvance
+            ? `<button type="button" id="btn-grant-epiphany" class="primary-btn">Grant Divine Epiphany (Advance Age · 40 ⚡)</button>`
+            : `<span class="era-badge">Pinnacle Reached!</span>`
+        }
+      </div>
+      ${cards}
+      <section class="modal-section">
+        <h3>🏛️ Bespoke 3×3–4×4 Era Mega-Wonders</h3>
+        <div class="mega-wonder-grid">${megaWonderCards}</div>
+      </section>
+    `;
+
+    this.agesBody.querySelectorAll<HTMLButtonElement>('[data-select-megawonder]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tid = btn.dataset.selectMegawonder as ToolId | undefined;
+        if (!tid || !this.deps.selectTool) return;
+        const selectFn = this.deps.selectTool;
+        void closeTopLayer(this.agesDialog).then(() => {
+          selectFn(tid);
+        });
+      });
+    });
+
+    document.getElementById('btn-grant-epiphany')?.addEventListener('click', () => {
+      if (!state.spendFaith(40)) {
+        this.deps.onStateMutated('Need 40 Faith (or enable Inf. Mana) to grant Divine Epiphany!');
+        return;
+      }
+      if (state.grantEpiphany(chosen.id)) {
+        this.deps.onStateMutated(`${chosen.name} advanced to ${ERA_DEFS[chosen.era].name}!`, 'era');
+        this.renderAges();
+      }
+    });
+  }
+
+  public openOracles(): void {
+    this.renderOracles();
+    if (!this.oraclesDialog.open) this.oraclesDialog.showModal();
+  }
+
+  private renderOracles(): void {
+    const state = this.deps.getState();
+    const chosen = state.getChosenCiv();
+    const reports = state.getOracles();
+    const petition = state.pendingPetition;
+    const dealsEff = computeActiveDealsEffects(chosen);
+    const activeSet = new Set(dealsEff.activeIds);
+
+    const petitionHtml = petition
+      ? `<div class="advisor-card deal" style="border:1px solid var(--gold);background:rgba(120,53,15,0.22);margin-bottom:10px;padding:10px;border-radius:8px;">
+          <div class="advisor-top">
+            <strong>📋 Advisor Petition: ${esc(petition.title)}</strong>
+            <span class="insp-k">${esc(petition.advisorName)} (${esc(petition.advisorRole)})</span>
+          </div>
+          <p style="margin:4px 0;">${esc(petition.description)}</p>
+          <div class="insp-k" style="color:#86efac;">Upside: ${esc(petition.upsideSummary)}</div>
+          <div class="insp-k" style="color:#fdba74;margin-bottom:6px;">Tradeoff: ${esc(petition.downsideSummary)}</div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="primary-btn" data-deal-accept="${petition.dealId}">Sign Charter</button>
+            <button type="button" class="secondary-btn" id="btn-decline-petition">Decline</button>
+          </div>
+        </div>`
+      : '';
+
+    const dealsHtml = `
+      <section class="modal-section" style="margin-bottom:10px;">
+        <div class="advisor-top" style="margin-bottom:6px;">
+          <strong>💼 Municipal Business Deals &amp; Charters (${activeSet.size}/6 active · ${dealsEff.goldPerTick >= 0 ? '+' : ''}${dealsEff.goldPerTick.toFixed(1)}🪙/t)</strong>
+        </div>
+        <div class="regional-grid">
+          ${BUSINESS_DEAL_ORDER.map((id) => {
+            const def = BUSINESS_DEAL_DEFS[id];
+            const isActive = activeSet.has(id);
+            const eraOk = state.infiniteMana || chosen.era >= def.minEra;
+            return `<div class="regional-card" style="${isActive ? 'border-color:var(--gold);' : ''}">
+              <strong>${esc(def.title)}</strong>
+              <div class="insp-k" style="color:#86efac;">${esc(def.upsideSummary)}</div>
+              <div class="insp-k" style="color:#fdba74;">${esc(def.downsideSummary)}</div>
+              <div style="margin-top:6px;">
+                ${
+                  isActive
+                    ? `<button type="button" class="secondary-btn" data-deal-cancel="${id}">Repeal (-25% buyout)</button>`
+                    : `<button type="button" class="primary-btn" data-deal-accept="${id}" ${eraOk ? '' : 'disabled'}>${eraOk ? `Sign (+${def.upfrontGold}🪙)` : `Requires Age ${def.minEra}`}</button>`
+                }
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </section>
+    `;
+
+    const dilemma = state.activeDilemma;
+    const dilemmaHtml = dilemma
+      ? `<div class="advisor-card deal" style="border:1px solid var(--gold);background:rgba(120,53,15,0.28);margin-bottom:10px;padding:10px;border-radius:8px;">
+          <div class="advisor-top">
+            <strong>⚖️ Civic Dilemma Pending: ${esc(dilemma.title)}</strong>
+            <span class="insp-k">Civic Decree</span>
+          </div>
+          <p style="margin:4px 0;">${esc(dilemma.description)}</p>
+          <div style="display:flex;gap:8px;margin-top:6px;">
+            <button type="button" class="primary-btn" id="btn-open-pending-dilemma">Address Dilemma</button>
+          </div>
+        </div>`
+      : '';
+
+    this.oraclesBody.innerHTML =
+      dilemmaHtml +
+      petitionHtml +
+      dealsHtml +
+      reports
+        .map(
+          (r) => `<div class="advisor-card ${r.status}">
+            <div class="advisor-top">
+              <strong>${esc(r.name)} <span class="insp-k">(${esc(r.role)})</span></strong>
+              ${
+                r.focusTile
+                  ? `<button type="button" class="secondary-btn" data-focus-x="${r.focusTile.x}" data-focus-y="${r.focusTile.y}">Jump to Site</button>`
+                  : ''
+              }
+            </div>
+            <p style="margin:4px 0;">${esc(r.summary)}</p>
+            <ul style="margin:4px 0 0 18px;padding:0;color:#94a3b8;font-size:12px;">
+              ${r.details.map((d) => `<li>${esc(d)}</li>`).join('')}
+            </ul>
+          </div>`
+        )
+        .join('');
+
+    this.oraclesBody.querySelectorAll<HTMLButtonElement>('[data-deal-accept]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const dealId = btn.dataset.dealAccept as BusinessDealId;
+        if (state.acceptDeal(dealId)) {
+          this.renderOracles();
+          this.deps.onStateMutated(`Signed "${BUSINESS_DEAL_DEFS[dealId].title}" charter!`, 'blessing');
+        }
+      });
+    });
+
+    this.oraclesBody.querySelectorAll<HTMLButtonElement>('[data-deal-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const dealId = btn.dataset.dealCancel as BusinessDealId;
+        if (state.cancelDeal(dealId)) {
+          this.renderOracles();
+          this.deps.onStateMutated(`Repealed "${BUSINESS_DEAL_DEFS[dealId].title}".`, 'click');
+        }
+      });
+    });
+
+    document.getElementById('btn-open-pending-dilemma')?.addEventListener('click', () => {
+      const pending = state.activeDilemma;
+      if (!pending) return;
+      if (this.oraclesDialog.open) this.oraclesDialog.close('');
+      this.openDilemma(pending);
+    });
+
+    document.getElementById('btn-decline-petition')?.addEventListener('click', () => {
+      state.declinePetition();
+      this.renderOracles();
+      this.deps.onStateMutated('Petition archived.', 'click');
+    });
+
+    this.oraclesBody.querySelectorAll<HTMLButtonElement>('[data-focus-x]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.deps.focusTile({ x: Number(btn.dataset.focusX), y: Number(btn.dataset.focusY) });
+        void closeTopLayer(this.oraclesDialog);
+      });
+    });
+  }
+
+  public openMiracles(): void {
+    this.renderMiracles();
+    if (!this.miraclesDialog.open) this.miraclesDialog.showModal();
+  }
+
+  private renderMiracles(): void {
+    const state = this.deps.getState();
+    const chosen = state.getChosenCiv();
+    const center = chosen.capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
+    const bossCount = state.units.filter(
+      (u) => u.role === 'dragon' || u.role === 'behemoth' || u.role === 'kraken'
+    ).length;
+
+    this.miraclesBody.innerHTML = `
+      <p style="margin:0;color:#94a3b8;">
+        Channel immediate divine miracles around <strong>${esc(chosen.name)}</strong> (${center.x}, ${center.y}), or unleash mythic trials!
+        Current active mythic bosses: <strong>${bossCount}</strong>.
+      </p>
+      <div class="disaster-grid">
+        <button type="button" class="primary-btn" data-quick-power="summon_avatar">🪽 Summon Divine Avatar (45 ⚡)</button>
+        <button type="button" class="primary-btn" data-quick-power="sun_inspire">☀️ Golden Age Inspiration (22 ⚡)</button>
+        <button type="button" class="primary-btn" data-quick-power="rain_cloud">🌧️ Quench &amp; Rain Cloud (14 ⚡)</button>
+        <button type="button" class="primary-btn" data-quick-power="spark_settlers">✨ Spark 3 Citizens (24 ⚡)</button>
+        <button type="button" class="danger-action-btn" data-quick-power="volcano">🌋 Erupt Volcano (55 ⚡)</button>
+        <button type="button" class="danger-action-btn" data-quick-power="meteor_strike">☄️ Meteor Impact (45 ⚡)</button>
+        <button type="button" class="danger-action-btn" data-quick-power="spawn_dragon">🐉 Elder Fire Drake (50 ⚡)</button>
+        <button type="button" class="danger-action-btn" data-quick-power="spawn_behemoth">🗿 Stone Behemoth (55 ⚡)</button>
+        <button type="button" class="danger-action-btn" data-quick-power="spawn_kraken">🐙 Abyssal Sea Kraken (52 ⚡)</button>
+      </div>
+      <section class="modal-section" style="margin-top:10px;">
+        <div class="advisor-top">
+          <strong>🚨 Timed Invasion Trials (Drop Champion War Relics)</strong>
+          <span class="insp-k">Slay the Warlord / Titan to claim a War Relic!</span>
+        </div>
+        <div class="disaster-grid" style="margin-top:6px;">
+          <button type="button" class="danger-action-btn" data-trigger-invasion="raider_fleet">🏴‍☠️ Corsair Armada Raid</button>
+          <button type="button" class="danger-action-btn" data-trigger-invasion="warband">🔥 Iron Horde Warband</button>
+          <button type="button" class="danger-action-btn" data-trigger-invasion="titan_siege">⚡ Mythic Titan Siege</button>
+        </div>
+      </section>
+      <div class="ord-row">
+        <div>
+          <strong>Daylight Time</strong>
+          <div class="insp-k">Jump lighting between Dawn, High Noon, Sunset, or Starlit Night.</div>
+        </div>
+        <div style="display:flex;gap:4px;">
+          <button type="button" class="secondary-btn" data-set-day="0.28">Noon</button>
+          <button type="button" class="secondary-btn" data-set-day="0.76">Sunset</button>
+          <button type="button" class="secondary-btn" data-set-day="0.96">Night</button>
+        </div>
+      </div>
+    `;
+
+    this.miraclesBody.querySelectorAll<HTMLButtonElement>('[data-quick-power]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const power = btn.dataset.quickPower as
+          | 'summon_avatar'
+          | 'sun_inspire'
+          | 'rain_cloud'
+          | 'spark_settlers'
+          | 'volcano'
+          | 'meteor_strike'
+          | 'spawn_dragon'
+          | 'spawn_behemoth'
+          | 'spawn_kraken';
+        const offset: Coord =
+          power === 'volcano' ||
+          power === 'meteor_strike' ||
+          power === 'spawn_dragon' ||
+          power === 'spawn_behemoth' ||
+          power === 'spawn_kraken'
+            ? { x: Math.min(52, center.x + 6), y: Math.min(52, center.y + 4) }
+            : center;
+        const res = state.applyToolToTiles(power, [offset]);
+        if (res.appliedCount > 0) {
+          this.deps.focusTile(offset);
+          this.deps.onStateMutated(
+            res.reason,
+            res.sound === 'blessing' ? 'blessing' : res.sound === 'roar' ? 'roar' : 'thunder'
+          );
+          void closeTopLayer(this.miraclesDialog);
+        } else {
+          this.deps.onStateMutated(res.reason ?? 'Insufficient Faith');
+        }
+      });
+    });
+
+    this.miraclesBody.querySelectorAll<HTMLButtonElement>('[data-trigger-invasion]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.triggerInvasion as InvasionKind;
+        const inv = state.triggerInvasion(kind);
+        if (inv) {
+          this.deps.focusTile({ x: inv.spawnX, y: inv.spawnY });
+          this.deps.onStateMutated(`${inv.title} sighted from the ${inv.direction}!`, 'roar');
+          void closeTopLayer(this.miraclesDialog);
+        }
+      });
+    });
+
+    this.miraclesBody.querySelectorAll<HTMLButtonElement>('[data-set-day]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.dayTime = Number(btn.dataset.setDay);
+        state.autoCycleDay = false;
+        this.deps.onStateMutated('Adjusted celestial time', 'click');
+      });
+    });
+  }
+
+  public openWorld(): void {
+    this.renderWorld();
+    if (!this.worldDialog.open) this.worldDialog.showModal();
+  }
+
+  private renderWorld(): void {
+    const state = this.deps.getState();
+    this.worldBody.innerHTML = `
+      <section class="modal-section">
+        <h3>World Name</h3>
+        <div style="display:flex;gap:8px;">
+          <input type="text" id="world-name-input" class="text-input" value="${esc(state.worldName)}" maxlength="32" />
+          <button type="button" id="btn-rename-world" class="primary-btn">Rename</button>
+        </div>
+      </section>
+
+      <section class="modal-section">
+        <h3>Curated Urban &amp; Transit Scenarios</h3>
+        <div class="regional-grid">
+          ${SCENARIO_ORDER.map((sid) => {
+            const scDef = SCENARIO_DEFS[sid];
+            return `<div class="regional-card">
+              <strong>🏆 ${esc(scDef.title)}</strong>
+              <div class="insp-k">${esc(scDef.summary)}</div>
+              <div class="insp-k" style="margin-top:4px;">${scDef.durationYears} Years · +${scDef.startingGoldBonus}🪙 Grant</div>
+              <button type="button" class="primary-btn" style="margin-top:6px;" data-scenario-id="${sid}">Launch Scenario</button>
+            </div>`;
+          }).join('')}
+        </div>
+      </section>
+
+      <section class="modal-section">
+        <h3>Generate New ${MAP_SIZE}×${MAP_SIZE} World (${(MAP_SIZE * MAP_SIZE).toLocaleString()} Tiles)</h3>
+        <div class="preset-grid">
+          <button type="button" id="btn-load-sc3k-showcase" class="primary-btn">🏙️ SimCity 3000 Showcase Metropolis</button>
+          <button type="button" class="secondary-btn" data-preset="living_pantheon">🏛️ Pantheon Valley (Bustling Start)</button>
+          <button type="button" class="secondary-btn" data-preset="archipelago_realms">🏝️ Sunlit Archipelago</button>
+          <button type="button" class="secondary-btn" data-preset="twin_continents">🌉 Twin Continents</button>
+          <button type="button" class="secondary-btn" data-preset="volcanic_caldera">🌋 Caldera of Fire</button>
+        </div>
+      </section>
+
+      <section class="modal-section">
+        <h3>Save &amp; Restore</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="btn-save-local" class="primary-btn">Save to Browser</button>
+          <button type="button" id="btn-load-local" class="secondary-btn">Load Browser Save</button>
+        </div>
+      </section>
+    `;
+
+    document.getElementById('btn-rename-world')?.addEventListener('click', () => {
+      const inp = document.getElementById('world-name-input') as HTMLInputElement;
+      const val = inp.value.trim();
+      if (val) {
+        state.worldName = val;
+        this.deps.onStateMutated(`World renamed to ${val}`, 'click');
+      }
+    });
+
+    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-scenario-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sid = btn.dataset.scenarioId as ScenarioId;
+        const scDef = SCENARIO_DEFS[sid];
+        const next = new WorldState(scDef.preset, scDef.seed);
+        next.startScenario(sid);
+        this.deps.replaceState(next, scDef.preset);
+        void closeTopLayer(this.worldDialog);
+      });
+    });
+
+    document.getElementById('btn-load-sc3k-showcase')?.addEventListener('click', () => {
+      const next = createShowcaseMetropolis();
+      this.deps.replaceState(next, 'living_pantheon');
+      void closeTopLayer(this.worldDialog);
+    });
+
+    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = btn.dataset.preset as MapPreset;
+        const seed = Math.floor(Date.now() % 100000);
+        const next = new WorldState(preset, seed);
+        this.deps.replaceState(next, preset);
+        void closeTopLayer(this.worldDialog);
+      });
+    });
+
+    document.getElementById('btn-save-local')?.addEventListener('click', () => {
+      this.deps.saveToLocalStorage();
+    });
+
+    document.getElementById('btn-load-local')?.addEventListener('click', () => {
+      if (this.deps.loadFromLocalStorage()) {
+        void closeTopLayer(this.worldDialog);
+      }
+    });
+  }
+
+  public openBridgePickerDialog(
+    span: { spanLen: number; waterDepth: 'shallow' | 'deep' },
+    onChoose: (kind: BridgeKind, remember: boolean) => void
+  ): void {
+    const dlg = document.getElementById('bridge-picker-dialog') as HTMLDialogElement | null;
+    const summaryEl = document.getElementById('bridge-picker-summary');
+    const optionsEl = document.getElementById('bridge-picker-options');
+    const rememberChk = document.getElementById('bridge-remember-chk') as HTMLInputElement | null;
+    if (!dlg || !summaryEl || !optionsEl) return;
+
+    const state = this.deps.getState();
+    const chosen = state.getChosenCiv();
+    summaryEl.textContent = `Crossing ${span.spanLen}-tile ${span.waterDepth === 'deep' ? 'Deep Strait' : 'Shallow Bay'} — choose structure engineering (${chosen.name}, ${ERA_DEFS[chosen.era].name}).`;
+
+    optionsEl.innerHTML = BRIDGE_KIND_ORDER.map((bk) => {
+      const def = BRIDGE_KIND_DEFS[bk];
+      const eraOk = state.infiniteMana || chosen.era >= def.minEra;
+      const depthOk = span.waterDepth === 'shallow' || def.allowDeepWater;
+      const spanOk = span.spanLen <= def.maxSpan;
+      const valid = eraOk && depthOk && spanOk;
+      const shipTag =
+        def.shipClearance === 'all'
+          ? '⚓ All Ships Pass'
+          : def.shipClearance === 'small'
+            ? '⛵ Ferries/Boats Pass'
+            : '🚫 Blocks Ships';
+      const note = !eraOk
+        ? `Requires ${ERA_DEFS[def.minEra].name}`
+        : !depthOk
+          ? 'Shallow water only'
+          : !spanOk
+            ? `Max ${def.maxSpan} tiles`
+            : `${shipTag} · ${Math.round(def.speedMult * 100)}% speed`;
+      return `
+        <button type="submit" value="${bk}" class="secondary-btn" data-bridge-kind="${bk}" ${valid ? '' : 'disabled'}>
+          <strong>${def.icon} ${esc(def.label)}</strong>
+          <div class="city-subhint">${def.woodCost * span.spanLen}🪵 ${def.stoneCost * span.spanLen}🪨 ${def.goldCost * span.spanLen}🪙 · ${esc(note)}</div>
+        </button>
+      `;
+    }).join('');
+
+    const onClose = () => {
+      const val = dlg.returnValue as BridgeKind | '';
+      dlg.returnValue = '';
+      if (val && BRIDGE_KIND_DEFS[val]) {
+        onChoose(val, Boolean(rememberChk?.checked));
+      }
+    };
+    dlg.addEventListener('close', onClose, { once: true });
+    dlg.showModal();
+  }
+
+  public openTunnelConfirmDialog(
+    bore: { interior: Coord[]; axis: 'NS' | 'EW' },
+    cost: { stone: number; gold: number },
+    onApprove: (autoApprove: boolean) => void
+  ): void {
+    const dlg = document.getElementById('tunnel-confirm-dialog') as HTMLDialogElement | null;
+    const summaryEl = document.getElementById('tunnel-confirm-summary');
+    const autoChk = document.getElementById('tunnel-auto-chk') as HTMLInputElement | null;
+    if (!dlg || !summaryEl) return;
+
+    summaryEl.textContent = `Excavate ${bore.interior.length}-tile ${bore.axis} Mountain Tunnel beneath intact alpine peaks? Surface forests and mountains remain preserved overhead. Bore surcharge: ~${cost.stone}🪨 ${cost.gold}🪙.`;
+    const onClose = () => {
+      const val = dlg.returnValue;
+      dlg.returnValue = '';
+      if (val === 'approve') {
+        onApprove(Boolean(autoChk?.checked));
+      }
+    };
+    dlg.addEventListener('close', onClose, { once: true });
+    dlg.showModal();
+  }
+}

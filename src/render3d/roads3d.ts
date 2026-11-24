@@ -1,0 +1,103 @@
+/**
+ * M1 Transport Geometry Entry Point — dispatches surface roads, roundabouts,
+ * toll booths, pedestrian streets, canals, bridges, elevated highways,
+ * el-rail masonry viaducts, ramps, 4x4/3x3 interchanges, tunnel portals, and rail tracks.
+ */
+import type { ChunkBuildContext } from './chunkTypes.ts';
+import { emitBridgeTile } from './roads/bridges.ts';
+import {
+  emitElRailViaductTile,
+  emitElevatedHighwayTile,
+  emitHighwayRampTile,
+  emitInterchangeTile,
+} from './roads/elevated.ts';
+import {
+  emitCanalTile,
+  emitPedestrianStreetTile,
+  emitRoundaboutTile,
+  emitSurfaceRoadTile,
+  emitTollBoothTile,
+} from './roads/surfaceRoads.ts';
+import { emitRailTrackTile, emitTunnelPortalTile } from './roads/tunnelsRail.ts';
+
+export {
+  buildRoadSpline,
+  computeRoadTileTopology,
+  getBridgeSpanInfo,
+  getCloverleafPaths,
+  getDeckHeightAt,
+  getLaneOffset,
+  getRampHeightAt,
+  getRoadDeckHeightAt,
+  roadWidthSpec,
+  surfaceRoadYAt,
+  terrainTriHeightAt,
+} from './roads/splines.ts';
+
+export type {
+  ArmDirName,
+  BridgeSpanInfo,
+  CloverleafPaths,
+  DeckLayer,
+  RoadSplineResult,
+  RoadTileTopology,
+  RoadWidthSpec,
+  Vec3,
+} from './roads/splines.ts';
+
+export function buildRoadsChunk(ctx: ChunkBuildContext): void {
+  const { tiles, x0, y0, x1, y1 } = ctx;
+
+  for (let ty = y0; ty < y1; ty++) {
+    for (let tx = x0; tx < x1; tx++) {
+      const t = tiles[ty]?.[tx];
+      if (!t) continue;
+
+      // Pass 1: Surface structures & mountain tunnel portals
+      if (t.tunnelTube || t.isTunnel) {
+        if (t.tunnelTube?.isPortal) {
+          emitTunnelPortalTile(ctx, tx, ty, t);
+        }
+      } else {
+        switch (t.structure) {
+          case 'road':
+            emitSurfaceRoadTile(ctx, tx, ty, t);
+            break;
+          case 'roundabout':
+            emitRoundaboutTile(ctx, tx, ty, t);
+            break;
+          case 'toll_booth':
+            emitTollBoothTile(ctx, tx, ty, t);
+            break;
+          case 'pedestrian_street':
+            emitPedestrianStreetTile(ctx, tx, ty, t);
+            break;
+          case 'canal':
+            emitCanalTile(ctx, tx, ty, t);
+            break;
+          case 'rail_track':
+            emitRailTrackTile(ctx, tx, ty, t);
+            break;
+          case 'bridge':
+          case 'rail_bridge':
+          case 'drawbridge':
+            emitBridgeTile(ctx, tx, ty, t);
+            break;
+        }
+      }
+
+      // Pass 2: Elevated structures (may coexist over 'road' or 'none')
+      if (t.structure === 'highway_interchange') {
+        emitInterchangeTile(ctx, tx, ty, t);
+      } else if (t.structure === 'highway_ramp' || t.elevatedDeck?.isRamp) {
+        emitHighwayRampTile(ctx, tx, ty, t);
+      } else if (!t.tunnelTube && !t.isTunnel) {
+        if (t.elevatedDeck?.kind === 'highway') {
+          emitElevatedHighwayTile(ctx, tx, ty, t);
+        } else if (t.elevatedDeck?.kind === 'el_rail') {
+          emitElRailViaductTile(ctx, tx, ty, t);
+        }
+      }
+    }
+  }
+}

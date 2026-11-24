@@ -1,0 +1,41 @@
+/**
+ * Contract between the chunk manager (renderer3d.ts) and feature builders
+ * (terrain3d, water3d, roads3d, buildings3d, vegetation3d...).
+ *
+ * A builder receives a chunk rectangle [x0, x1) x [y0, y1) and appends geometry for every
+ * tile it "owns" in that rectangle into the provided batches. Multi-tile structures must be
+ * emitted only by the chunk containing their primary (origin) tile.
+ */
+import type { Season, Tile } from '../types.ts';
+import type { WorldState } from '../sim/engine.ts';
+import type { TerrainMeshCache } from '../render/terrainMesh.ts';
+import type { GeoBatch } from './geoKit.ts';
+
+export interface ChunkBatches {
+  /** Matte vertex-coloured, casts + receives shadows. */
+  solid: GeoBatch;
+  /** Matte + night glow via per-vertex `e` (windows, lamps, signs). */
+  emissive: GeoBatch;
+  /** Glossy glass, glows at night via `e`. */
+  glass: GeoBatch;
+  /** Painted steel / metal. */
+  metal: GeoBatch;
+  /** Flat ground decals (road surfaces, paint, sidewalks): receive shadows, do not cast. */
+  ground: GeoBatch;
+  /** Water surface (water3d only): the `e` channel carries normalized water depth. */
+  water: GeoBatch;
+}
+
+export interface ChunkBuildContext {
+  state: WorldState;
+  tiles: Tile[][];
+  mesh: TerrainMeshCache;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  season: Season;
+  batches: ChunkBatches;
+}
+
+export type ChunkBuilder = (ctx: ChunkBuildContext) => void;

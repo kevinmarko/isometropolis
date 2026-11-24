@@ -1,0 +1,605 @@
+import type {
+  BorderEdgeConnection,
+  CivicDilemma,
+  Civilization,
+  CrossCivLaborSummary,
+  NeighborContract,
+  RelationState,
+  Tile,
+  WorldContext,
+} from '../types.ts';
+import { getEffectiveRoadStyle } from './constants.ts';
+import { isNavigableWater, isRoadPassable } from './maritime.ts';
+
+function isRailPassable(t: Tile | undefined): boolean {
+  return Boolean(
+    t &&
+      t.buildProgress >= 100 &&
+      (t.structure === 'rail_track' ||
+        t.structure === 'rail_bridge' ||
+        t.structure === 'train_station' ||
+        t.structure === 'grand_central' ||
+        Boolean(t.hasRailCrossing))
+  );
+}
+
+function isPortStructure(t: Tile | undefined): boolean {
+  return Boolean(
+    t &&
+      t.ownerCivId !== null &&
+      t.buildProgress >= 100 &&
+      (t.structure === 'dock' ||
+        t.structure === 'cargo_seaport' ||
+        t.structure === 'ferry_terminal')
+  );
+}
+
+export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
+  const h = grid.length;
+  const w = grid[0]?.length ?? 0;
+  if (h === 0 || w === 0) return [];
+
+  const connections: BorderEdgeConnection[] = [];
+  const seen = new Set<string>();
+
+  const register = (
+    side: 'N' | 'S' | 'E' | 'W',
+    x: number,
+    y: number,
+    kind: 'highway' | 'rail' | 'sea',
+    civId: number
+  ) => {
+    const key = `${civId}:${side}:${kind}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    connections.push({
+      id: `${side.toLowerCase()}_${kind}_civ${civId}`,
+      side,
+      x,
+      y,
+      kind,
+      civId,
+    });
+  };
+
+  const inspectBorderTile = (side: 'N' | 'S' | 'E' | 'W', t: Tile | undefined) => {
+    if (!t || t.ownerCivId === null || t.buildProgress < 100) return;
+    const civId = t.ownerCivId;
+    if (
+      (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'drawbridge') &&
+      getEffectiveRoadStyle(t) === 'highway'
+    ) {
+      register(side, t.x, t.y, 'highway', civId);
+    }
+    if (isRailPassable(t)) {
+      register(side, t.x, t.y, 'rail', civId);
+    }
+    if (t.structure === 'canal' || t.structure === 'drawbridge') {
+      register(side, t.x, t.y, 'sea', civId);
+    }
+  };
+
+  for (let x = 0; x < w; x++) {
+    inspectBorderTile('N', grid[0]?.[x]);
+    if (h > 1) inspectBorderTile('S', grid[h - 1]?.[x]);
+  }
+  for (let y = 0; y < h; y++) {
+    const row = grid[y];
+    if (!row) continue;
+    inspectBorderTile('W', row[0]);
+    if (w > 1) inspectBorderTile('E', row[w - 1]);
+  }
+
+  // Port-connected sea lanes: BFS from each civ's completed ports over navigable water to border edges.
+  // Prevents unowned ocean edges from falsely counting as sea border connections.
+  const portSeedsByCiv = new Map<number, number[]>();
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+
+  for (let y = 0; y < h; y++) {
+    const row = grid[y];
+    if (!row) continue;
+    for (let x = 0; x < w; x++) {
+      const t = row[x];
+      if (!t || !isPortStructure(t) || t.ownerCivId === null) continue;
+      let list = portSeedsByCiv.get(t.ownerCivId);
+      if (!list) {
+        list = [];
+        portSeedsByCiv.set(t.ownerCivId, list);
+      }
+      if (isNavigableWater(t)) {
+        list.push(y * w + x);
+      }
+      for (const [dx, dy] of dirs) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h && isNavigableWater(grid[ny]?.[nx])) {
+          list.push(ny * w + nx);
+        }
+      }
+    }
+  }
+
+  for (const [civId, seeds] of portSeedsByCiv.entries()) {
+    if (seeds.length === 0) continue;
+    const visited = new Uint8Array(w * h);
+    const queue: number[] = [];
+    for (const idx of seeds) {
+      if (!visited[idx]) {
+        visited[idx] = 1;
+        queue.push(idx);
+      }
+    }
+    let head = 0;
+    while (head < queue.length) {
+      const idx = queue[head++];
+      const cx = idx % w;
+      const cy = Math.floor(idx / w);
+
+      if (cy === 0) register('N', cx, cy, 'sea', civId);
+      if (cy === h - 1) register('S', cx, cy, 'sea', civId);
+      if (cx === 0) register('W', cx, cy, 'sea', civId);
+      if (cx === w - 1) register('E', cx, cy, 'sea', civId);
+
+      for (const [dx, dy] of dirs) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nIdx = ny * w + nx;
+        if (visited[nIdx]) continue;
+        if (isNavigableWater(grid[ny]?.[nx])) {
+          visited[nIdx] = 1;
+          queue.push(nIdx);
+        }
+      }
+    }
+  }
+
+  return connections;
+}
+
+export function evaluateNeighborContracts(
+  connections: BorderEdgeConnection[],
+  civ: Pick<Civilization, 'id' | 'era' | 'food' | 'stone' | 'gold' | 'population'>,
+  sys?: { goodsProduced?: number; goodsDemanded?: number; poweredPct?: number }
+): NeighborContract[] {
+  const civConns = connections.filter((c) => c.civId === civ.id);
+  if (civConns.length === 0) return [];
+
+  const hasHighway = civConns.some((c) => c.kind === 'highway');
+  const hasRail = civConns.some((c) => c.kind === 'rail');
+  const hasSea = civConns.some((c) => c.kind === 'sea');
+
+  const landMode: 'highway' | 'rail' | 'sea' = hasHighway ? 'highway' : hasRail ? 'rail' : 'sea';
+  const tradeMode: 'highway' | 'rail' | 'sea' = hasSea ? 'sea' : hasRail ? 'rail' : 'highway';
+
+  const goodsProduced = sys?.goodsProduced ?? 0;
+  const goodsDemanded = sys?.goodsDemanded ?? 0;
+  const goodsSurplus = Math.max(0, goodsProduced - goodsDemanded);
+  const poweredPct = sys?.poweredPct ?? 100;
+
+  const contracts: NeighborContract[] = [];
+
+  if (hasHighway || hasRail) {
+    const active = poweredPct >= 60 && civ.population >= 6;
+    const rate = Math.round(8 + civ.era * 3);
+    contracts.push({
+      id: `contract_power_${civ.id}`,
+      kind: 'export_power',
+      kindLabel: 'Grid Power Export',
+      active,
+      ratePerTick: active ? rate : 0,
+      goldDeltaPerTick: active ? Number((1.2 + civ.era * 0.45).toFixed(2)) : 0,
+      connectedBy: landMode,
+    });
+  }
+
+  {
+    const active = goodsSurplus > 0;
+    const rate = active ? Number(Math.min(40, Math.max(4, goodsSurplus * 0.35)).toFixed(2)) : 0;
+    const pricePerUnit = tradeMode === 'sea' ? 0.32 : tradeMode === 'rail' ? 0.28 : 0.24;
+    contracts.push({
+      id: `contract_goods_${civ.id}`,
+      kind: 'export_goods',
+      kindLabel: 'Regional Goods Export',
+      active,
+      ratePerTick: rate,
+      goldDeltaPerTick: active ? Number((rate * pricePerUnit).toFixed(2)) : 0,
+      connectedBy: tradeMode,
+    });
+  }
+
+  {
+    const active = civ.food < 65 && civ.gold >= 2;
+    const rate = Number((2.5 + civ.era * 0.5).toFixed(2));
+    contracts.push({
+      id: `contract_food_${civ.id}`,
+      kind: 'import_food',
+      kindLabel: 'Neighbor Food Import',
+      active,
+      ratePerTick: active ? rate : 0,
+      goldDeltaPerTick: active ? -Number((1.0 + civ.era * 0.25).toFixed(2)) : 0,
+      connectedBy: tradeMode,
+    });
+  }
+
+  {
+    const active = civ.stone < 55 && civ.gold >= 2;
+    const rate = Number((1.8 + civ.era * 0.4).toFixed(2));
+    contracts.push({
+      id: `contract_stone_${civ.id}`,
+      kind: 'import_stone',
+      kindLabel: 'Quarry Stone Import',
+      active,
+      ratePerTick: active ? rate : 0,
+      goldDeltaPerTick: active ? -Number((1.1 + civ.era * 0.25).toFixed(2)) : 0,
+      connectedBy: hasRail ? 'rail' : tradeMode,
+    });
+  }
+
+  return contracts;
+}
+
+export function evaluateMilestoneDilemma(
+  ctx: Pick<WorldContext, 'year' | 'tiles'>,
+  civ: Pick<Civilization, 'id' | 'era' | 'population' | 'health' | 'gold'>,
+  connections: BorderEdgeConnection[],
+  resolvedIds: ReadonlySet<string> | readonly string[]
+): CivicDilemma | null {
+  const resolved = resolvedIds instanceof Set ? resolvedIds : new Set(resolvedIds);
+  const civConns = connections.filter((c) => c.civId === civ.id);
+
+  if (!resolved.has('worlds_fair') && civ.era >= 3 && civ.population >= 45) {
+    return {
+      id: 'worlds_fair',
+      kind: 'worlds_fair',
+      title: "World's Fair Invitation",
+      description: `In Year ${ctx.year}, delegations from neighboring realms seek to showcase wonders in your metropolis.`,
+      choices: [
+        {
+          id: 'host_grand_pavilion',
+          label: 'Host Grand Pavilion',
+          summary: 'Spend 35 Gold for +45 Knowledge, +25 Faith & visitor boom.',
+        },
+        {
+          id: 'trade_expo',
+          label: 'Commercial Trade Expo',
+          summary: 'Gain +60 Gold & boost neighbor export tariffs.',
+        },
+        {
+          id: 'civic_scholarship',
+          label: 'Public Science Grants',
+          summary: 'Gain +30 Knowledge & +8 Education across districts.',
+        },
+      ],
+    };
+  }
+
+  if (!resolved.has('grand_festival') && civ.population >= 28 && civ.health >= 65) {
+    return {
+      id: 'grand_festival',
+      kind: 'grand_festival',
+      title: 'Grand Civic Festival',
+      description: 'Thriving neighborhoods petition the Mayor and Pantheon to declare a realm-wide jubilee.',
+      choices: [
+        {
+          id: 'lavish_parade',
+          label: 'Sponsor Lavish Parade',
+          summary: 'Spend 20 Gold for +30 Faith, +8 Health & spark a Street Festival.',
+        },
+        {
+          id: 'guild_bazaar',
+          label: 'Open Guild Bazaar',
+          summary: 'Gain +35 Gold & +18 Food from visiting merchants.',
+        },
+      ],
+    };
+  }
+
+  let hasCompletedPort = false;
+  for (const row of ctx.tiles) {
+    if (!row) continue;
+    for (const t of row) {
+      if (!t) continue;
+      if (
+        t.ownerCivId === civ.id &&
+        t.buildProgress >= 100 &&
+        (t.structure === 'cargo_seaport' || t.structure === 'dock')
+      ) {
+        hasCompletedPort = true;
+        break;
+      }
+    }
+    if (hasCompletedPort) break;
+  }
+
+  if (
+    !resolved.has('merchant_armada') &&
+    civ.era >= 2 &&
+    (civConns.some((c) => c.kind === 'sea') || hasCompletedPort)
+  ) {
+    return {
+      id: 'merchant_armada',
+      kind: 'merchant_armada',
+      title: 'Merchant Armada Charter',
+      description: 'Foreign shipping syndicates propose an ocean trade charter along your sea lanes and harbors.',
+      choices: [
+        {
+          id: 'charter_fleet',
+          label: 'Charter Merchant Fleet',
+          summary: 'Spend 25 Gold to gain +40 Stone/Wood cargo & spur Seaport exports.',
+        },
+        {
+          id: 'free_port_tariff',
+          label: 'Declare Free Port',
+          summary: 'Gain +45 Gold & +15 Knowledge from foreign captains.',
+        },
+      ],
+    };
+  }
+
+  return null;
+}
+
+export function isNonHostileRelation(rel: RelationState | undefined): boolean {
+  return rel !== 'war';
+}
+
+export interface CivLaborInput {
+  civ: Pick<Civilization, 'id' | 'population' | 'taxRate' | 'relations'>;
+  workforce: number;
+  jobsAvailable: number;
+}
+
+function buildComponentMap(
+  grid: Tile[][],
+  passable: (t: Tile) => boolean
+): Int32Array {
+  const h = grid.length;
+  const w = grid[0]?.length ?? 0;
+  const comp = new Int32Array(w * h).fill(0);
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  let nextComp = 1;
+  const queue: number[] = [];
+
+  for (let y = 0; y < h; y++) {
+    const row = grid[y];
+    if (!row) continue;
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      const t = row[x];
+      if (comp[idx] !== 0 || !t || !passable(t)) continue;
+      const cid = nextComp++;
+      comp[idx] = cid;
+      queue.length = 0;
+      queue.push(idx);
+      let head = 0;
+      while (head < queue.length) {
+        const cur = queue[head++];
+        const cx = cur % w;
+        const cy = Math.floor(cur / w);
+        for (const [dx, dy] of dirs) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nIdx = ny * w + nx;
+          const nt = grid[ny]?.[nx];
+          if (comp[nIdx] !== 0 || !nt || !passable(nt)) continue;
+          comp[nIdx] = cid;
+          queue.push(nIdx);
+        }
+      }
+    }
+  }
+  return comp;
+}
+
+export function evaluateCrossCivLabor(
+  ctx: Pick<WorldContext, 'tiles'>,
+  civInputs: CivLaborInput[]
+): Record<number, CrossCivLaborSummary> {
+  const sanitizeCount = (v: number): number =>
+    Math.max(0, Math.floor(Number.isFinite(v) ? v : 0));
+
+  const summaries: Record<number, CrossCivLaborSummary> = {};
+  const sanitizedInputs = civInputs.map((item) => ({
+    civ: item.civ,
+    workforce: sanitizeCount(item.workforce),
+    jobsAvailable: sanitizeCount(item.jobsAvailable),
+  }));
+
+  for (const item of sanitizedInputs) {
+    summaries[item.civ.id] = {
+      residentsWorkingAbroad: 0,
+      foreignWorkersIn: 0,
+      roadCommuters: 0,
+      railCommuters: 0,
+      ferryCommuters: 0,
+      netWageTaxGold: 0,
+      sharedLaborPool: item.workforce,
+    };
+  }
+
+  const grid = ctx.tiles;
+  const h = grid.length;
+  const w = grid[0]?.length ?? 0;
+  if (h === 0 || w === 0 || sanitizedInputs.length < 2) return summaries;
+
+  const roadComp = buildComponentMap(grid, (t) => isRoadPassable(t));
+  const railComp = buildComponentMap(grid, (t) => isRailPassable(t));
+  const waterComp = buildComponentMap(grid, (t) => isNavigableWater(t));
+
+  const civRoadComps = new Map<number, Set<number>>();
+  const civRailComps = new Map<number, Set<number>>();
+  const civFerryWaterComps = new Map<number, Set<number>>();
+
+  const addToSet = (map: Map<number, Set<number>>, civId: number, val: number) => {
+    if (val <= 0) return;
+    let s = map.get(civId);
+    if (!s) {
+      s = new Set<number>();
+      map.set(civId, s);
+    }
+    s.add(val);
+  };
+
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+
+  for (let y = 0; y < h; y++) {
+    const row = grid[y];
+    if (!row) continue;
+    for (let x = 0; x < w; x++) {
+      const t = row[x];
+      if (!t || t.ownerCivId === null) continue;
+      const cid = t.ownerCivId;
+      const idx = y * w + x;
+
+      if (roadComp[idx] > 0) addToSet(civRoadComps, cid, roadComp[idx]);
+      if (railComp[idx] > 0) addToSet(civRailComps, cid, railComp[idx]);
+      if (isPortStructure(t)) {
+        if (waterComp[idx] > 0) addToSet(civFerryWaterComps, cid, waterComp[idx]);
+        for (const [dx, dy] of dirs) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h) {
+            const wId = waterComp[ny * w + nx];
+            if (wId > 0) addToSet(civFerryWaterComps, cid, wId);
+          }
+        }
+      }
+      // Also detect road/rail adjacency from owned structures near shared border roads
+      if (t.structure !== 'none' && t.buildProgress >= 100) {
+        for (const [dx, dy] of dirs) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx >= 0 && ny >= 0 && nx < w && ny < h) {
+            const nIdx = ny * w + nx;
+            if (roadComp[nIdx] > 0) addToSet(civRoadComps, cid, roadComp[nIdx]);
+            if (railComp[nIdx] > 0) addToSet(civRailComps, cid, railComp[nIdx]);
+          }
+        }
+      }
+    }
+  }
+
+  const sharesElement = (a?: Set<number>, b?: Set<number>): boolean => {
+    if (!a || !b) return false;
+    for (const v of a) {
+      if (b.has(v)) return true;
+    }
+    return false;
+  };
+
+  // Track remaining surplus workers and open jobs per civ so commuters aren't double-counted
+  const surplusByCiv = new Map<number, number>();
+  const openByCiv = new Map<number, number>();
+  for (const item of sanitizedInputs) {
+    surplusByCiv.set(item.civ.id, Math.max(0, item.workforce - item.jobsAvailable));
+    openByCiv.set(item.civ.id, Math.max(0, item.jobsAvailable - item.workforce));
+  }
+
+  const distributeModes = (
+    total: number,
+    roadOk: boolean,
+    railOk: boolean,
+    ferryOk: boolean
+  ): { road: number; rail: number; ferry: number } => {
+    if (total <= 0) return { road: 0, rail: 0, ferry: 0 };
+    const wRoad = roadOk ? 2 : 0;
+    const wRail = railOk ? 3 : 0;
+    const wFerry = ferryOk ? 2 : 0;
+    const wSum = wRoad + wRail + wFerry;
+    if (wSum === 0) return { road: 0, rail: 0, ferry: 0 };
+
+    let rail = railOk ? Math.floor((total * wRail) / wSum) : 0;
+    let ferry = ferryOk ? Math.floor((total * wFerry) / wSum) : 0;
+    let road = roadOk ? Math.floor((total * wRoad) / wSum) : 0;
+    let rem = total - (rail + ferry + road);
+
+    while (rem > 0) {
+      if (railOk && rem > 0) {
+        rail++;
+        rem--;
+      }
+      if (ferryOk && rem > 0) {
+        ferry++;
+        rem--;
+      }
+      if (roadOk && rem > 0) {
+        road++;
+        rem--;
+      }
+    }
+    return { road, rail, ferry };
+  };
+
+  for (let i = 0; i < sanitizedInputs.length; i++) {
+    for (let j = i + 1; j < sanitizedInputs.length; j++) {
+      const a = sanitizedInputs[i];
+      const b = sanitizedInputs[j];
+      const relAB = a.civ.relations[b.civ.id];
+      const relBA = b.civ.relations[a.civ.id];
+      if (!isNonHostileRelation(relAB) || !isNonHostileRelation(relBA)) {
+        continue;
+      }
+
+      const roadOk = sharesElement(civRoadComps.get(a.civ.id), civRoadComps.get(b.civ.id));
+      const railOk = sharesElement(civRailComps.get(a.civ.id), civRailComps.get(b.civ.id));
+      const ferryOk = sharesElement(
+        civFerryWaterComps.get(a.civ.id),
+        civFerryWaterComps.get(b.civ.id)
+      );
+      if (!roadOk && !railOk && !ferryOk) continue;
+
+      const applyFlow = (sender: CivLaborInput, host: CivLaborInput) => {
+        const availSurplus = surplusByCiv.get(sender.civ.id) ?? 0;
+        const availOpen = openByCiv.get(host.civ.id) ?? 0;
+        const flow = Math.min(availSurplus, availOpen);
+        if (flow <= 0) return;
+
+        surplusByCiv.set(sender.civ.id, availSurplus - flow);
+        openByCiv.set(host.civ.id, availOpen - flow);
+
+        const modes = distributeModes(flow, roadOk, railOk, ferryOk);
+        const sSum = summaries[sender.civ.id];
+        const hSum = summaries[host.civ.id];
+
+        sSum.residentsWorkingAbroad += flow;
+        sSum.roadCommuters += modes.road;
+        sSum.railCommuters += modes.rail;
+        sSum.ferryCommuters += modes.ferry;
+        sSum.netWageTaxGold = Number(
+          (sSum.netWageTaxGold + flow * 0.12 * (0.5 + sender.civ.taxRate / 100)).toFixed(2)
+        );
+
+        hSum.foreignWorkersIn += flow;
+        hSum.roadCommuters += modes.road;
+        hSum.railCommuters += modes.rail;
+        hSum.ferryCommuters += modes.ferry;
+        hSum.netWageTaxGold = Number(
+          (hSum.netWageTaxGold + flow * 0.18 * (0.5 + host.civ.taxRate / 100)).toFixed(2)
+        );
+        hSum.sharedLaborPool += flow;
+      };
+
+      applyFlow(a, b);
+      applyFlow(b, a);
+    }
+  }
+
+  return summaries;
+}

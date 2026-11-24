@@ -1,0 +1,1045 @@
+import { ERA_DEFS, STRUCTURE_DEFS } from './constants.ts';
+import {
+  Coord,
+  ElevationLevel,
+  MAP_SIZE,
+  Tile,
+  ToolId,
+  WorldContext,
+} from '../types.ts';
+
+function inBounds(x: number, y: number): boolean {
+  return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
+}
+
+function isBossRole(role: string): boolean {
+  return role === 'dragon' || role === 'behemoth' || role === 'kraken';
+}
+
+function coolLavaTile(ctx: WorldContext, tile: Tile, makeOreChance = 0.45): void {
+  tile.terrain = tile.elevation >= 2 ? 'hill' : 'scorched';
+  if (tile.elevation === 0) tile.elevation = 1;
+  tile.lavaAge = 0;
+  tile.onFire = 0;
+  tile.moisture = Math.max(tile.moisture, 35);
+  if (tile.resourceNode === 'none' && ctx.rng() < makeOreChance) {
+    tile.resourceNode = ctx.rng() < 0.35 ? 'gold_ore' : 'stone';
+    tile.resourceAmount = 120;
+  }
+  ctx.markTileDirty?.(tile.x, tile.y);
+  ctx.spawnEffect({
+    type: 'steam',
+    x: tile.x + 0.5,
+    y: tile.y + 0.5,
+    timer: 1.0,
+    maxTimer: 1.0,
+  });
+}
+
+export function applyTerraformTool(
+  ctx: WorldContext,
+  tool: ToolId,
+  coords: Coord[]
+): { changed: number; kind: 'raise' | 'lower' | 'nature' | 'ore' } {
+  let changed = 0;
+  let kind: 'raise' | 'lower' | 'nature' | 'ore' = 'nature';
+
+  const anchorElev = coords.length > 0 && inBounds(coords[0].x, coords[0].y)
+    ? ctx.tiles[coords[0].y][coords[0].x].elevation
+    : 1;
+  const carvedRiverCoords: Coord[] = [];
+
+  for (const c of coords) {
+    if (!inBounds(c.x, c.y)) continue;
+    const t = ctx.tiles[c.y][c.x];
+
+    if (tool === 'level_terrain') {
+      kind = anchorElev > t.elevation ? 'raise' : anchorElev < t.elevation ? 'lower' : 'nature';
+      if (t.elevation !== anchorElev && t.terrain !== 'lava') {
+        t.elevation = anchorElev;
+        if (anchorElev === 0) {
+          t.terrain = 'water';
+          t.moisture = 100;
+          if (t.structure !== 'none' && t.structure !== 'bridge') ctx.destroyStructureAt(c.x, c.y, false);
+        } else {
+          if (anchorElev === 1 && (t.terrain === 'water' || t.terrain === 'deep_water' || t.terrain === 'mountain')) {
+            t.terrain = 'grass';
+          } else if (anchorElev === 2) {
+            t.terrain = 'hill';
+          } else if (anchorElev >= 3) {
+            t.terrain = 'mountain';
+          }
+          t.hasWaterfall = undefined;
+        }
+        changed++;
+      }
+    } else if (tool === 'smooth_slope') {
+      kind = 'nature';
+      if (t.terrain === 'lava') continue;
+      let sum = t.elevation;
+      let cnt = 1;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nt = ctx.tiles[c.y + dy]?.[c.x + dx];
+        if (nt) {
+          sum += nt.elevation;
+          cnt++;
+        }
+      }
+      const avg = Math.round(sum / cnt) as ElevationLevel;
+      if (avg !== t.elevation && avg >= 0 && avg <= 4) {
+        t.elevation = avg;
+        if (avg === 0) t.terrain = 'water';
+        else if (avg === 1 && (t.terrain === 'water' || t.terrain === 'deep_water' || t.terrain === 'mountain')) t.terrain = 'grass';
+        else if (avg === 2) t.terrain = 'hill';
+        else if (avg >= 3) t.terrain = 'mountain';
+        changed++;
+      }
+    } else if (tool === 'carve_river') {
+      kind = 'lower';
+      if (t.elevation > 0 || t.terrain !== 'water') {
+        t.elevation = 0;
+        t.terrain = 'water';
+        t.moisture = 100;
+        t.lavaAge = 0;
+        t.onFire = 0;
+        t.plagueTimer = 0;
+        t.resourceNode = 'none';
+        t.resourceAmount = 0;
+        t.hasWaterfall = undefined;
+        if (t.structure !== 'none' && t.structure !== 'bridge') {
+          ctx.destroyStructureAt(c.x, c.y, false);
+        }
+        carvedRiverCoords.push({ x: c.x, y: c.y });
+        changed++;
+      }
+    } else if (tool === 'raise_land') {
+      kind = 'raise';
+      if (t.elevation < 4) {
+        const prevElev = t.elevation;
+        t.elevation = (t.elevation + 1) as ElevationLevel;
+        if (prevElev === 0) {
+          t.terrain = 'sand';
+          t.moisture = 55;
+          t.fertility = 45;
+          if (t.structure === 'bridge') {
+            t.structure = 'road';
+          }
+        } else if (t.elevation === 2) {
+          t.terrain = 'hill';
+          if (t.resourceNode === 'none') {
+            t.resourceNode = ctx.rng() < 0.3 ? 'gold_ore' : 'stone';
+            t.resourceAmount = 110;
+          }
+        } else if (t.elevation >= 3) {
+          t.terrain = 'mountain';
+          t.resourceNode = ctx.rng() < 0.35 ? 'gold_ore' : 'stone';
+          t.resourceAmount = 150;
+          if (t.structure !== 'none') ctx.destroyStructureAt(c.x, c.y, true);
+        }
+        changed++;
+      } else if (t.terrain === 'water' || t.terrain === 'deep_water') {
+        t.elevation = 1;
+        t.terrain = 'sand';
+        changed++;
+      }
+    } else if (tool === 'lower_land') {
+      kind = 'lower';
+      if (t.elevation > 0) {
+        t.elevation = (t.elevation - 1) as ElevationLevel;
+        if (t.elevation === 0) {
+          t.terrain = 'water';
+          t.lavaAge = 0;
+          t.onFire = 0;
+          t.plagueTimer = 0;
+          t.moisture = 100;
+          t.resourceNode = 'none';
+          t.resourceAmount = 0;
+          if (t.structure !== 'none' && t.structure !== 'bridge') {
+            ctx.destroyStructureAt(c.x, c.y, false);
+          }
+          ctx.spawnEffect({ type: 'steam', x: c.x + 0.5, y: c.y + 0.5, timer: 0.8, maxTimer: 0.8 });
+        } else if (t.elevation === 2) {
+          t.terrain = 'hill';
+        } else if (t.elevation === 1) {
+          t.terrain = 'grass';
+        }
+        changed++;
+      } else if (t.terrain === 'water') {
+        t.terrain = 'deep_water';
+        changed++;
+      }
+    } else if (tool === 'plant_forest') {
+      if (t.elevation >= 1 && t.elevation <= 2 && t.structure === 'none' && t.terrain !== 'lava') {
+        t.terrain = 'forest';
+        t.resourceNode = 'timber';
+        t.resourceAmount = 95;
+        t.fertility = Math.max(t.fertility, 72);
+        t.moisture = Math.max(t.moisture, 68);
+        t.onFire = 0;
+        changed++;
+      }
+    } else if (tool === 'bless_fertility') {
+      if (t.elevation >= 1 && t.elevation <= 2) {
+        if (t.terrain === 'lava') {
+          coolLavaTile(ctx, t, 0.2);
+        }
+        if (t.terrain === 'sand' || t.terrain === 'scorched' || t.terrain === 'grass' || t.terrain === 'fertile') {
+          t.terrain = 'fertile';
+        }
+        t.fertility = 96;
+        t.moisture = Math.max(t.moisture, 86);
+        t.blessedTimer = Math.max(t.blessedTimer, 16);
+        t.onFire = 0;
+        if (t.structure === 'none' && t.resourceNode === 'none' && ctx.rng() < 0.4) {
+          t.resourceNode = 'berries';
+          t.resourceAmount = 70;
+        }
+        changed++;
+      }
+    } else if (tool === 'spawn_ore') {
+      kind = 'ore';
+      if (t.elevation >= 1 && t.terrain !== 'lava' && t.structure === 'none') {
+        if (t.elevation === 1 && t.terrain !== 'hill') t.terrain = 'hill';
+        t.resourceNode = ctx.rng() < 0.42 ? 'gold_ore' : 'stone';
+        t.resourceAmount = 150;
+        t.blessedTimer = Math.max(t.blessedTimer, 8);
+        changed++;
+      }
+    }
+  }
+
+  if (carvedRiverCoords.length > 0) {
+    for (const rc of carvedRiverCoords) {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nt = ctx.tiles[rc.y + dy]?.[rc.x + dx];
+        if (nt && nt.elevation >= 2) {
+          nt.hasWaterfall = true;
+        }
+      }
+    }
+  }
+
+  if (changed > 0 && coords.length > 0) {
+    const mid = coords[Math.floor(coords.length / 2)];
+    ctx.spawnEffect({
+      type: 'spark',
+      x: mid.x + 0.5,
+      y: mid.y + 0.5,
+      timer: 0.7,
+      maxTimer: 0.7,
+      color: kind === 'ore' ? '#facc15' : kind === 'lower' ? '#38bdf8' : '#4ade80',
+    });
+  }
+
+  return { changed, kind };
+}
+
+export function castDivinePower(
+  ctx: WorldContext,
+  tool: ToolId,
+  center: Coord
+): { triggered: boolean; sound: 'blessing' | 'thunder' | 'roar' | 'click'; message?: string } {
+  if (!inBounds(center.x, center.y)) {
+    return { triggered: false, sound: 'click' };
+  }
+
+  const chosenCiv = ctx.getCiv(ctx.chosenCivId) ?? ctx.civs.find((c) => c.isAlive) ?? ctx.civs[0];
+
+  if (tool === 'rain_cloud') {
+    ctx.weather.push({
+      id: ctx.nextId(),
+      type: 'rain',
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      vx: (ctx.rng() - 0.35) * 0.45,
+      vy: (ctx.rng() - 0.5) * 0.32,
+      radius: 4.5,
+      duration: 22,
+      maxDuration: 22,
+    });
+    let cooled = 0;
+    let doused = 0;
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        if (dx * dx + dy * dy > 18) continue;
+        const tx = center.x + dx;
+        const ty = center.y + dy;
+        if (!inBounds(tx, ty)) continue;
+        const t = ctx.tiles[ty][tx];
+        t.moisture = 100;
+        t.fertility = Math.min(100, t.fertility + 15);
+        if (t.onFire > 0) {
+          t.onFire = 0;
+          doused++;
+          ctx.spawnEffect({ type: 'steam', x: tx + 0.5, y: ty + 0.5, timer: 0.9, maxTimer: 0.9 });
+        }
+        if (t.terrain === 'lava') {
+          coolLavaTile(ctx, t, 0.55);
+          cooled++;
+        }
+      }
+    }
+    const detail =
+      cooled > 0
+        ? `Rain cloud cooled ${cooled} lava tiles into mineral basalt!`
+        : doused > 0
+          ? `Sacred rain doused ${doused} burning fires.`
+          : 'Drifting rain clouds nourish nearby farmlands.';
+    ctx.addChronicle(detail, 'good', center);
+    return { triggered: true, sound: 'blessing', message: detail };
+  }
+
+  if (tool === 'sun_inspire') {
+    ctx.weather.push({
+      id: ctx.nextId(),
+      type: 'solar_blessing',
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      vx: 0.12,
+      vy: -0.06,
+      radius: 4.5,
+      duration: 18,
+      maxDuration: 18,
+    });
+    const touchedCivs = new Set<number>();
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        if (dx * dx + dy * dy > 20) continue;
+        const tx = center.x + dx;
+        const ty = center.y + dy;
+        if (!inBounds(tx, ty)) continue;
+        const t = ctx.tiles[ty][tx];
+        t.blessedTimer = Math.max(t.blessedTimer, 20);
+        if (t.ownerCivId) touchedCivs.add(t.ownerCivId);
+        if (t.structure !== 'none' && t.buildProgress < 100) {
+          t.buildProgress = Math.min(100, t.buildProgress + 45);
+        }
+      }
+    }
+    const targetCivId = touchedCivs.size > 0 ? Array.from(touchedCivs)[0] : chosenCiv.id;
+    const blessedCiv = ctx.getCiv(targetCivId) ?? chosenCiv;
+    blessedCiv.knowledge += 30;
+    blessedCiv.gold += 15;
+    ctx.spawnEffect({
+      type: 'shockwave',
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      timer: 0.9,
+      maxTimer: 0.9,
+      color: '#fde047',
+      label: '+30 Lore',
+    });
+    const msg = `Solar Inspiration illuminates ${blessedCiv.name}! Work speed doubled (+30 Knowledge).`;
+    ctx.addChronicle(msg, 'good', center);
+    return { triggered: true, sound: 'blessing', message: msg };
+  }
+
+  if (tool === 'heal_shield') {
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        if (dx * dx + dy * dy > 20) continue;
+        const tx = center.x + dx;
+        const ty = center.y + dy;
+        if (!inBounds(tx, ty)) continue;
+        const t = ctx.tiles[ty][tx];
+        t.blessedTimer = Math.max(t.blessedTimer, 15);
+        t.onFire = 0;
+        t.plagueTimer = 0;
+        if (t.structure !== 'none' && t.structure !== 'ruins') {
+          t.hp = t.maxHp;
+        }
+      }
+    }
+    for (const u of ctx.units) {
+      if (isBossRole(u.role)) continue;
+      if (Math.hypot(u.x - (center.x + 0.5), u.y - (center.y + 0.5)) <= 5) {
+        u.hp = u.maxHp;
+      }
+    }
+    ctx.spawnEffect({
+      type: 'shockwave',
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      timer: 0.85,
+      maxTimer: 0.85,
+      color: '#38bdf8',
+      label: 'Ward!',
+    });
+    const msg = 'Sacred Ward cured plagues, restored health, and warded off flames.';
+    ctx.addChronicle(msg, 'good', center);
+    return { triggered: true, sound: 'blessing', message: msg };
+  }
+
+  if (tool === 'spark_settlers') {
+    const t = ctx.tiles[center.y][center.x];
+    if (t.elevation === 0) {
+      return { triggered: false, sound: 'click', message: 'Choose dry land to spark new settlers.' };
+    }
+    chosenCiv.isAlive = true;
+    const existingHalls: Coord[] = [];
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const cell = ctx.tiles[y][x];
+        if (cell.ownerCivId === chosenCiv.id && cell.structure === 'town_hall') {
+          existingHalls.push({ x, y });
+        }
+      }
+    }
+    const minHallDist = existingHalls.reduce(
+      (min, h) => Math.min(min, Math.hypot(h.x - center.x, h.y - center.y)),
+      Infinity
+    );
+    let foundedOutpost = false;
+    if (
+      t.structure === 'none' &&
+      t.elevation < 3 &&
+      t.terrain !== 'lava' &&
+      (existingHalls.length === 0 || (t.ownerCivId === null && minHallDist >= 9))
+    ) {
+      const def = STRUCTURE_DEFS.town_hall;
+      t.ownerCivId = chosenCiv.id;
+      t.structure = 'town_hall';
+      t.structureEra = chosenCiv.era;
+      t.level = 1;
+      t.hp = def.maxHp;
+      t.maxHp = def.maxHp;
+      t.buildProgress = 100;
+      const coord = { x: center.x, y: center.y };
+      chosenCiv.cities.push(coord);
+      if (!chosenCiv.capital) chosenCiv.capital = { ...coord };
+      foundedOutpost = existingHalls.length > 0;
+    }
+    const home = foundedOutpost ? center : (chosenCiv.capital ?? center);
+    const newRoles: Array<'villager' | 'builder'> = ['villager', 'villager', 'builder'];
+    for (const role of newRoles) {
+      ctx.spawnUnit({
+        role,
+        civId: chosenCiv.id,
+        x: center.x + 0.5 + (ctx.rng() - 0.5) * 0.8,
+        y: center.y + 0.5 + (ctx.rng() - 0.5) * 0.8,
+        tx: center.x + 0.5,
+        ty: center.y + 0.5,
+        state: 'idle',
+        homeX: home.x,
+        homeY: home.y,
+        carryType: 'none',
+        carryAmount: 0,
+        hp: 75,
+        maxHp: 75,
+        attack: 6,
+        cooldown: 0,
+        era: chosenCiv.era,
+        animPhase: ctx.rng() * 6,
+        stateTimer: 0.2,
+      });
+    }
+    ctx.recalculatePopAndCap();
+    ctx.spawnEffect({
+      type: 'spark',
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      timer: 0.9,
+      maxTimer: 0.9,
+      color: chosenCiv.color,
+      label: foundedOutpost ? 'Outpost +3' : '+3 Citizens',
+    });
+    const msg = foundedOutpost
+      ? `3 settlers founded a new ${chosenCiv.name} Outpost and Trade hub!`
+      : `3 eager settlers answered the call for ${chosenCiv.name}!`;
+    ctx.addChronicle(msg, 'good', center);
+    return { triggered: true, sound: 'blessing', message: msg };
+  }
+
+  if (tool === 'summon_avatar') {
+    const existing = ctx.units.find(
+      (u) => u.role === 'avatar' && u.civId === chosenCiv.id && u.hp > 0
+    );
+    if (existing) {
+      existing.tx = center.x + 0.5;
+      existing.ty = center.y + 0.5;
+      existing.state = 'move';
+      ctx.spawnEffect({
+        type: 'banner_pulse',
+        x: center.x + 0.5,
+        y: center.y + 0.5,
+        timer: 0.9,
+        maxTimer: 0.9,
+        color: '#fde047',
+        label: 'Avatar March!',
+      });
+      return {
+        triggered: true,
+        sound: 'blessing',
+        message: `${chosenCiv.name} Avatar marches toward (${center.x}, ${center.y})!`,
+      };
+    }
+
+    const avatar = ctx.spawnUnit({
+      role: 'avatar',
+      civId: chosenCiv.id,
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      tx: center.x + 0.5,
+      ty: center.y + 0.5,
+      state: 'patrol',
+      homeX: chosenCiv.capital?.x ?? center.x,
+      homeY: chosenCiv.capital?.y ?? center.y,
+      carryType: 'none',
+      carryAmount: 0,
+      hp: 680,
+      maxHp: 680,
+      attack: 52,
+      cooldown: 0,
+      era: chosenCiv.era,
+      animPhase: 0,
+      stateTimer: 0,
+    });
+    chosenCiv.avatarUnitId = avatar.id;
+    ctx.spawnEffect({
+      type: 'shockwave',
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      timer: 1.1,
+      maxTimer: 1.1,
+      color: '#fde047',
+      label: 'DIVINE AVATAR!',
+    });
+    const msg = `A radiant Divine Avatar descends for ${chosenCiv.name}!`;
+    ctx.addChronicle(msg, 'good', center);
+    return { triggered: true, sound: 'blessing', message: msg };
+  }
+
+  if (tool === 'lightning_bolt') {
+    ctx.spawnEffect({
+      type: 'lightning',
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      x2: center.x + 0.5,
+      y2: Math.max(0, center.y - 5),
+      timer: 0.55,
+      maxTimer: 0.55,
+      color: '#e0f2fe',
+    });
+
+    // Hit units in radius & chain across up to 4 targets
+    const targets = ctx.units
+      .filter((u) => Math.hypot(u.x - (center.x + 0.5), u.y - (center.y + 0.5)) <= 4.5)
+      .sort((a, b) => {
+        const aBoss = isBossRole(a.role) ? 0 : 1;
+        const bBoss = isBossRole(b.role) ? 0 : 1;
+        return aBoss - bBoss;
+      })
+      .slice(0, 4);
+
+    let struckUnits = 0;
+    let prevX = center.x + 0.5;
+    let prevY = center.y + 0.5;
+    for (const u of targets) {
+      if (u.civId === ctx.chosenCivId && (u.role === 'avatar' || u.role === 'villager')) continue;
+      u.hp -= 190;
+      struckUnits++;
+      ctx.spawnEffect({
+        type: 'lightning',
+        x: prevX,
+        y: prevY,
+        x2: u.x,
+        y2: u.y,
+        timer: 0.45,
+        maxTimer: 0.45,
+        color: '#7dd3fc',
+      });
+      prevX = u.x;
+      prevY = u.y;
+    }
+
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = center.x + dx;
+        const ty = center.y + dy;
+        if (!inBounds(tx, ty)) continue;
+        const t = ctx.tiles[ty][tx];
+        if (t.terrain === 'forest' || (t.structure !== 'none' && t.blessedTimer <= 0)) {
+          if (t.ownerCivId !== ctx.chosenCivId || (dx === 0 && dy === 0)) {
+            if (t.structure !== 'none' && t.structure !== 'ruins') {
+              t.hp -= 110;
+              if (t.hp <= 0) ctx.destroyStructureAt(tx, ty, true);
+            }
+            if (t.elevation >= 1 && t.terrain !== 'lava' && ctx.rng() < 0.65) {
+              t.onFire = Math.max(t.onFire, 6);
+            }
+          }
+        }
+      }
+    }
+
+    const msg =
+      struckUnits > 0
+        ? `Chain Lightning blasted ${struckUnits} nearby targets!`
+        : `Thunderbolt struck (${center.x}, ${center.y})!`;
+    ctx.addChronicle(msg, 'warn', center);
+    return { triggered: true, sound: 'thunder', message: msg };
+  }
+
+  if (tool === 'meteor_strike') {
+    ctx.spawnEffect({
+      type: 'meteor',
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      x2: Math.max(0, center.x - 4),
+      y2: Math.max(0, center.y - 7),
+      timer: 0.75,
+      maxTimer: 0.75,
+      color: '#fb923c',
+      label: 'METEOR!',
+    });
+    ctx.spawnEffect({
+      type: 'shockwave',
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      timer: 0.95,
+      maxTimer: 0.95,
+      color: '#f97316',
+    });
+
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -3; dx <= 3; dx++) {
+        const d = Math.hypot(dx, dy);
+        if (d > 3.1) continue;
+        const tx = center.x + dx;
+        const ty = center.y + dy;
+        if (!inBounds(tx, ty)) continue;
+        const t = ctx.tiles[ty][tx];
+        if (t.structure !== 'none') ctx.destroyStructureAt(tx, ty, d > 1.5);
+        if (d <= 1.6 && t.elevation > 0) {
+          t.terrain = 'scorched';
+          t.onFire = 8;
+          if (ctx.rng() < 0.4) {
+            t.resourceNode = 'gold_ore';
+            t.resourceAmount = 140;
+          }
+        } else if (t.elevation > 0 && t.terrain !== 'water') {
+          t.onFire = Math.max(t.onFire, 5);
+        }
+      }
+    }
+
+    for (const u of ctx.units) {
+      const d = Math.hypot(u.x - (center.x + 0.5), u.y - (center.y + 0.5));
+      if (d <= 3.5) {
+        u.hp -= 260 * (1 - d / 5);
+      }
+    }
+
+    const msg = `A blazing Meteor shattered the earth near (${center.x}, ${center.y})!`;
+    ctx.addChronicle(msg, 'urgent', center);
+    return { triggered: true, sound: 'thunder', message: msg };
+  }
+
+  if (tool === 'tornado') {
+    ctx.weather.push({
+      id: ctx.nextId(),
+      type: 'tornado',
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      vx: (ctx.rng() - 0.5) * 1.1 || 0.65,
+      vy: (ctx.rng() - 0.5) * 1.1 || 0.45,
+      radius: 2.3,
+      duration: 18,
+      maxDuration: 18,
+    });
+    const msg = `A howling Sky Tornado formed near (${center.x}, ${center.y})!`;
+    ctx.addChronicle(msg, 'urgent', center);
+    return { triggered: true, sound: 'thunder', message: msg };
+  }
+
+  if (tool === 'volcano') {
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const d = Math.hypot(dx, dy);
+        if (d > 2.2) continue;
+        const tx = center.x + dx;
+        const ty = center.y + dy;
+        if (!inBounds(tx, ty)) continue;
+        const t = ctx.tiles[ty][tx];
+        if (t.structure !== 'none') ctx.destroyStructureAt(tx, ty, false);
+        if (d <= 0.6) {
+          t.elevation = 4;
+          t.terrain = 'lava';
+          t.lavaAge = 18;
+          t.resourceNode = 'none';
+          t.resourceAmount = 0;
+        } else if (d <= 1.5) {
+          t.elevation = Math.max(2, t.elevation) as ElevationLevel;
+          t.terrain = 'lava';
+          t.lavaAge = 10;
+        } else {
+          t.elevation = Math.max(1, t.elevation) as ElevationLevel;
+          t.terrain = 'scorched';
+          t.onFire = 8;
+        }
+      }
+    }
+    ctx.spawnEffect({
+      type: 'shockwave',
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      timer: 1.0,
+      maxTimer: 1.0,
+      color: '#ef4444',
+      label: 'ERUPTION!',
+    });
+    const msg = `Volcano erupted at (${center.x}, ${center.y}), pouring rivers of magma!`;
+    ctx.addChronicle(msg, 'urgent', center);
+    return { triggered: true, sound: 'thunder', message: msg };
+  }
+
+  if (tool === 'spawn_dragon') {
+    ctx.spawnUnit({
+      role: 'dragon',
+      civId: null,
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      tx: center.x + 0.5,
+      ty: center.y + 0.5,
+      state: 'combat',
+      homeX: center.x,
+      homeY: center.y,
+      carryType: 'none',
+      carryAmount: 0,
+      hp: 520,
+      maxHp: 520,
+      attack: 36,
+      cooldown: 0,
+      era: 4,
+      animPhase: 0,
+      stateTimer: 0,
+    });
+    const msg = `An Elder Fire Drake swooped into the realm at (${center.x}, ${center.y})!`;
+    ctx.addChronicle(msg, 'urgent', center);
+    return { triggered: true, sound: 'roar', message: msg };
+  }
+
+  if (tool === 'spawn_behemoth') {
+    ctx.spawnUnit({
+      role: 'behemoth',
+      civId: null,
+      x: center.x + 0.5,
+      y: center.y + 0.5,
+      tx: center.x + 0.5,
+      ty: center.y + 0.5,
+      state: 'combat',
+      homeX: center.x,
+      homeY: center.y,
+      carryType: 'none',
+      carryAmount: 0,
+      hp: 720,
+      maxHp: 720,
+      attack: 44,
+      cooldown: 0,
+      era: 4,
+      animPhase: 0,
+      stateTimer: 0,
+    });
+    const msg = `A Colossal Stone Behemoth rose from the earth at (${center.x}, ${center.y})!`;
+    ctx.addChronicle(msg, 'urgent', center);
+    return { triggered: true, sound: 'roar', message: msg };
+  }
+
+  if (tool === 'spawn_kraken') {
+    let kx = center.x;
+    let ky = center.y;
+    let bestWaterDist = Infinity;
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const tx = center.x + dx;
+        const ty = center.y + dy;
+        if (!inBounds(tx, ty)) continue;
+        if (ctx.tiles[ty][tx].elevation === 0) {
+          const d = Math.hypot(dx, dy);
+          if (d < bestWaterDist) {
+            bestWaterDist = d;
+            kx = tx;
+            ky = ty;
+          }
+        }
+      }
+    }
+    const targetTile = ctx.tiles[ky][kx];
+    if (bestWaterDist === Infinity && targetTile.elevation > 1) {
+      if (targetTile.structure !== 'none' && targetTile.structure !== 'town_hall') {
+        ctx.destroyStructureAt(kx, ky, false);
+      }
+      targetTile.elevation = 0;
+      targetTile.terrain = 'water';
+      targetTile.moisture = 100;
+      targetTile.lavaAge = 0;
+      targetTile.onFire = 0;
+    }
+
+    ctx.spawnUnit({
+      role: 'kraken',
+      civId: null,
+      x: kx + 0.5,
+      y: ky + 0.5,
+      tx: kx + 0.5,
+      ty: ky + 0.5,
+      state: 'combat',
+      homeX: kx,
+      homeY: ky,
+      carryType: 'none',
+      carryAmount: 0,
+      hp: 640,
+      maxHp: 640,
+      attack: 40,
+      cooldown: 0,
+      era: 4,
+      animPhase: 0,
+      stateTimer: 0,
+    });
+    ctx.spawnEffect({
+      type: 'shockwave',
+      x: kx + 0.5,
+      y: ky + 0.5,
+      timer: 1.0,
+      maxTimer: 1.0,
+      color: '#2dd4bf',
+      label: 'ABYSSAL KRAKEN!',
+    });
+    ctx.spawnEffect({
+      type: 'steam',
+      x: kx + 0.5,
+      y: ky + 0.5,
+      timer: 0.9,
+      maxTimer: 0.9,
+    });
+    const msg = `An Abyssal Sea Kraken surfaced at (${kx}, ${ky})!`;
+    ctx.addChronicle(msg, 'urgent', { x: kx, y: ky });
+    return { triggered: true, sound: 'roar', message: msg };
+  }
+
+  return { triggered: false, sound: 'click' };
+}
+
+export function stepWeatherRealtime(ctx: WorldContext, dt: number): void {
+  const remaining = [];
+  for (const w of ctx.weather) {
+    w.duration -= dt;
+    if (w.duration <= 0) continue;
+
+    w.x += w.vx * dt;
+    w.y += w.vy * dt;
+    if (w.x < 1 || w.x > MAP_SIZE - 2) w.vx *= -1;
+    if (w.y < 1 || w.y > MAP_SIZE - 2) w.vy *= -1;
+
+    if (w.type === 'rain' && ctx.rng() < dt * 2.5) {
+      const rx = Math.round(w.x + (ctx.rng() - 0.5) * w.radius * 1.4);
+      const ry = Math.round(w.y + (ctx.rng() - 0.5) * w.radius * 1.4);
+      if (inBounds(rx, ry)) {
+        const t = ctx.tiles[ry][rx];
+        t.moisture = Math.min(100, t.moisture + 15);
+        t.fertility = Math.min(100, t.fertility + 4);
+        if (t.onFire > 0) t.onFire = 0;
+        if (t.terrain === 'lava') coolLavaTile(ctx, t, 0.5);
+      }
+    } else if (w.type === 'tornado' && ctx.rng() < dt * 1.8) {
+      const tx = Math.round(w.x);
+      const ty = Math.round(w.y);
+      if (inBounds(tx, ty)) {
+        const t = ctx.tiles[ty][tx];
+        if (t.structure !== 'none' && t.structure !== 'ruins' && t.blessedTimer <= 0) {
+          t.hp -= 45;
+          if (t.hp <= 0) ctx.destroyStructureAt(tx, ty, true);
+        } else if (t.terrain === 'forest') {
+          t.terrain = 'grass';
+          t.resourceNode = 'none';
+        }
+      }
+      for (const u of ctx.units) {
+        if (Math.hypot(u.x - w.x, u.y - w.y) < w.radius && u.role !== 'avatar') {
+          u.hp -= 12 * dt;
+          u.x += (ctx.rng() - 0.5) * 2.2 * dt;
+          u.y += (ctx.rng() - 0.5) * 2.2 * dt;
+        }
+      }
+    } else if (w.type === 'solar_blessing' && ctx.rng() < dt * 2) {
+      const tx = Math.round(w.x + (ctx.rng() - 0.5) * w.radius);
+      const ty = Math.round(w.y + (ctx.rng() - 0.5) * w.radius);
+      if (inBounds(tx, ty)) {
+        ctx.tiles[ty][tx].blessedTimer = Math.max(ctx.tiles[ty][tx].blessedTimer, 6);
+      }
+    }
+
+    remaining.push(w);
+  }
+  ctx.weather = remaining;
+
+  // Step short-lived visual effects
+  const liveEffects = [];
+  for (const fx of ctx.effects) {
+    fx.timer -= dt;
+    if (fx.timer > 0) liveEffects.push(fx);
+  }
+  ctx.effects = liveEffects;
+}
+
+export function stepElementsTick(ctx: WorldContext): void {
+  const newLavaCoords: Array<{ x: number; y: number; elev: ElevationLevel; age: number }> = [];
+  const newFireCoords: Coord[] = [];
+  let structureDamaged = false;
+
+  for (let y = 0; y < MAP_SIZE; y++) {
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = ctx.tiles[y][x];
+      if (t.blessedTimer > 0) {
+        t.blessedTimer = Math.max(0, t.blessedTimer - 1);
+      }
+
+      if (t.onFire > 0) {
+        t.onFire--;
+        if (t.structure !== 'none' && t.structure !== 'ruins' && t.blessedTimer <= 0) {
+          t.hp -= 28;
+          if (t.hp <= 0) {
+            ctx.destroyStructureAt(x, y, true);
+            structureDamaged = true;
+          }
+        }
+        if (t.onFire === 0 && t.terrain === 'forest') {
+          t.terrain = 'scorched';
+          t.resourceNode = 'none';
+          t.resourceAmount = 0;
+          ctx.markTileDirty?.(x, y);
+        }
+        // Small chance to spread to dry adjacent woods/structures
+        if (t.onFire > 1 && ctx.rng() < 0.24) {
+          const dirs = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ];
+          const [dx, dy] = dirs[Math.floor(ctx.rng() * 4)];
+          const nx = x + dx;
+          const ny = y + dy;
+          if (inBounds(nx, ny)) {
+            const nt = ctx.tiles[ny][nx];
+            if (
+              nt.elevation > 0 &&
+              nt.moisture < 75 &&
+              nt.blessedTimer <= 0 &&
+              (nt.terrain === 'forest' || nt.structure !== 'none')
+            ) {
+              newFireCoords.push({ x: nx, y: ny });
+            }
+          }
+        }
+      }
+
+      if (t.terrain === 'lava') {
+        const dirs = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ];
+        let touchedWater = false;
+        for (const [dx, dy] of dirs) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (!inBounds(nx, ny)) continue;
+          const nt = ctx.tiles[ny][nx];
+          if (nt.terrain === 'water' || nt.terrain === 'deep_water') {
+            touchedWater = true;
+            if (ctx.rng() < 0.45) {
+              nt.elevation = 1;
+              coolLavaTile(ctx, nt, 0.55);
+            }
+          } else if (
+            t.lavaAge > 3 &&
+            nt.terrain !== 'lava' &&
+            nt.elevation <= t.elevation &&
+            ctx.rng() < 0.16
+          ) {
+            newLavaCoords.push({
+              x: nx,
+              y: ny,
+              elev: Math.max(1, nt.elevation) as ElevationLevel,
+              age: t.lavaAge - 3,
+            });
+          } else if (nt.terrain === 'forest' || nt.structure !== 'none') {
+            if (ctx.rng() < 0.25 && nt.blessedTimer <= 0) {
+              newFireCoords.push({ x: nx, y: ny });
+            }
+          }
+        }
+
+        if (touchedWater) {
+          t.lavaAge = Math.max(0, t.lavaAge - 5);
+        } else {
+          t.lavaAge = Math.max(0, t.lavaAge - 1);
+        }
+        if (t.lavaAge <= 0) {
+          coolLavaTile(ctx, t, 0.6);
+        }
+      } else {
+        // Gentle ecosystem recovery on scorched land with high moisture
+        if (t.terrain === 'scorched' && t.moisture > 55 && ctx.rng() < 0.08) {
+          t.terrain = 'grass';
+          t.fertility = Math.max(t.fertility, 48);
+          ctx.markTileDirty?.(x, y);
+        } else if (t.terrain === 'grass' && t.fertility > 70 && t.structure === 'none' && ctx.rng() < 0.008) {
+          t.terrain = 'forest';
+          t.resourceNode = 'timber';
+          t.resourceAmount = 70;
+          ctx.markTileDirty?.(x, y);
+        }
+        // Slowly regenerate timber/berries on natural tiles
+        if (
+          t.structure === 'none' &&
+          (t.resourceNode === 'timber' || t.resourceNode === 'berries') &&
+          t.resourceAmount < 90 &&
+          ctx.rng() < 0.06
+        ) {
+          t.resourceAmount += 5;
+        }
+      }
+    }
+  }
+
+  for (const nl of newLavaCoords) {
+    const t = ctx.tiles[nl.y][nl.x];
+    if (t.structure !== 'none') {
+      ctx.destroyStructureAt(nl.x, nl.y, false);
+      structureDamaged = true;
+    }
+    t.elevation = nl.elev;
+    t.terrain = 'lava';
+    t.lavaAge = Math.max(t.lavaAge, nl.age);
+    t.onFire = 0;
+    ctx.markTileDirty?.(nl.x, nl.y);
+  }
+
+  for (const nf of newFireCoords) {
+    const t = ctx.tiles[nf.y][nf.x];
+    t.onFire = Math.max(t.onFire, 5);
+  }
+
+  if (structureDamaged) {
+    ctx.recalculatePopAndCap();
+  }
+}
+
+export function computeAreaDisc(center: Coord, radius: number): Coord[] {
+  const out: Coord[] = [];
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      if (dx * dx + dy * dy <= radius * radius + 0.35) {
+        const x = center.x + dx;
+        const y = center.y + dy;
+        if (inBounds(x, y)) out.push({ x, y });
+      }
+    }
+  }
+  return out;
+}
+
+export { ERA_DEFS };

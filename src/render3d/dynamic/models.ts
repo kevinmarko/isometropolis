@@ -1,0 +1,635 @@
+/**
+ * VehicleGeoBuilder and 18 flat-shaded multi-part baked BufferGeometry archetypes
+ * (+Z forward, +Y up, y = 0 resting on road/rail/waterline).
+ */
+import * as THREE from 'three';
+import { RGB, V3, rgb, shade } from '../geoKit.ts';
+import { P } from '../buildings/kit.ts';
+import type { ArchetypeId } from './types.ts';
+
+class VehicleGeoBuilder {
+  private pos: number[] = [];
+  private nor: number[] = [];
+  private col: number[] = [];
+  private emis: number[] = [];
+  private tint: number[] = [];
+
+  tri(a: V3, b: V3, c: V3, color: RGB, e = 0, t = 0): void {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nx /= len;
+    ny /= len;
+    nz /= len;
+    this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    for (let i = 0; i < 3; i++) {
+      this.nor.push(nx, ny, nz);
+      this.col.push(color[0], color[1], color[2]);
+      this.emis.push(e);
+      this.tint.push(t);
+    }
+  }
+
+  quad(a: V3, b: V3, c: V3, d: V3, color: RGB, e = 0, t = 0): void {
+    this.tri(a, b, c, color, e, t);
+    this.tri(a, c, d, color, e, t);
+  }
+
+  box(
+    cx: number,
+    y0: number,
+    cz: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    color: RGB,
+    opts: { top?: RGB; side?: RGB; e?: number; t?: number; rotY?: number } = {}
+  ): void {
+    const hx = sx * 0.5, hz = sz * 0.5, y1 = y0 + sy;
+    const r = opts.rotY ?? 0;
+    const cr = Math.cos(r), sr = Math.sin(r);
+    const P3 = (lx: number, y: number, lz: number): V3 => [cx + lx * cr - lz * sr, y, cz + lx * sr + lz * cr];
+    const p000 = P3(-hx, y0, -hz), p100 = P3(hx, y0, -hz), p110 = P3(hx, y0, hz), p010 = P3(-hx, y0, hz);
+    const p001 = P3(-hx, y1, -hz), p101 = P3(hx, y1, -hz), p111 = P3(hx, y1, hz), p011 = P3(-hx, y1, hz);
+    const top = opts.top ?? color;
+    const side = opts.side ?? shade(color, 0.92);
+    const e = opts.e ?? 0;
+    const t = opts.t ?? 0;
+    this.quad(p001, p011, p111, p101, top, e, t);
+    this.quad(p010, p110, p111, p011, side, e, t);
+    this.quad(p100, p000, p001, p101, side, e, t);
+    this.quad(p110, p100, p101, p111, side, e, t);
+    this.quad(p000, p010, p011, p001, side, e, t);
+    this.quad(p000, p100, p110, p010, shade(side, 0.75), e, t);
+  }
+
+  /** Prism whose top face can be narrower and shifted along Z (for sloped windshields, hoods, train noses). */
+  taperedBox(
+    cx: number,
+    y0: number,
+    cz: number,
+    bx: number,
+    bz: number,
+    tx: number,
+    tz: number,
+    h: number,
+    zShiftTop: number,
+    color: RGB,
+    opts: { top?: RGB; side?: RGB; e?: number; t?: number } = {}
+  ): void {
+    const hbx = bx * 0.5, hbz = bz * 0.5;
+    const htx = tx * 0.5, htz = tz * 0.5;
+    const y1 = y0 + h;
+    const czT = cz + zShiftTop;
+    const b00: V3 = [cx - hbx, y0, cz - hbz], b10: V3 = [cx + hbx, y0, cz - hbz];
+    const b11: V3 = [cx + hbx, y0, cz + hbz], b01: V3 = [cx - hbx, y0, cz + hbz];
+    const t00: V3 = [cx - htx, y1, czT - htz], t10: V3 = [cx + htx, y1, czT - htz];
+    const t11: V3 = [cx + htx, y1, czT + htz], t01: V3 = [cx - htx, y1, czT + htz];
+    const top = opts.top ?? color;
+    const side = opts.side ?? shade(color, 0.9);
+    const e = opts.e ?? 0;
+    const t = opts.t ?? 0;
+    this.quad(t00, t01, t11, t10, top, e, t);
+    this.quad(b01, b11, t11, t01, side, e, t);
+    this.quad(b10, b00, t00, t10, side, e, t);
+    this.quad(b11, b10, t10, t11, side, e, t);
+    this.quad(b00, b01, t01, t00, side, e, t);
+    this.quad(b00, b10, b11, b01, shade(side, 0.75), e, t);
+  }
+
+  /** Wheel / cylinder oriented along the X axis (axle left-right). */
+  wheelX(cx: number, cy: number, cz: number, r: number, width: number, color: RGB, seg = 8, t = 0): void {
+    const x0 = cx - width * 0.5;
+    const x1 = cx + width * 0.5;
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2;
+      const a1 = ((i + 1) / seg) * Math.PI * 2;
+      const y0 = cy + Math.sin(a0) * r, z0 = cz + Math.cos(a0) * r;
+      const y1 = cy + Math.sin(a1) * r, z1 = cz + Math.cos(a1) * r;
+      this.quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z1], [x0, y1, z1], color, 0, t);
+      this.tri([x0, cy, cz], [x0, y1, z1], [x0, y0, z0], shade(color, 0.85), 0, t);
+      this.tri([x1, cy, cz], [x1, y0, z0], [x1, y1, z1], shade(color, 0.85), 0, t);
+    }
+  }
+
+  /** Vertical cylinder along Y. */
+  cylinderY(cx: number, y0: number, cz: number, rBot: number, rTop: number, h: number, color: RGB, seg = 8, e = 0, t = 0): void {
+    const y1 = y0 + h;
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+      const b0: V3 = [cx + Math.cos(a0) * rBot, y0, cz + Math.sin(a0) * rBot];
+      const b1: V3 = [cx + Math.cos(a1) * rBot, y0, cz + Math.sin(a1) * rBot];
+      const t0: V3 = [cx + Math.cos(a0) * rTop, y1, cz + Math.sin(a0) * rTop];
+      const t1: V3 = [cx + Math.cos(a1) * rTop, y1, cz + Math.sin(a1) * rTop];
+      this.quad(b0, t0, t1, b1, color, e, t);
+      if (rTop > 0.0001) this.tri([cx, y1, cz], t1, t0, color, e, t);
+    }
+  }
+
+  /** Pointed ship hull extruded from y0 (waterline/keel) to y1 (deck), bow at +Z. */
+  shipHull(
+    len: number,
+    beam: number,
+    y0: number,
+    y1: number,
+    bowScale: number,
+    sternScale: number,
+    color: RGB,
+    deckColor: RGB,
+    t = 0
+  ): void {
+    const hl = len * 0.5;
+    const hb = beam * 0.5;
+    // 5 Z stations: stern (-hl), aftMid (-0.30*hl), mid (0), fwdMid (+0.28*hl), bow (+hl)
+    const zs = [-hl, -hl * 0.34, 0, hl * 0.32, hl];
+    const ws = [hb * sternScale, hb, hb, hb * 0.82, 0.004];
+    const flare = 1.08;
+    for (let i = 0; i < zs.length - 1; i++) {
+      const z0 = zs[i], z1 = zs[i + 1];
+      const w0b = ws[i] * 0.84, w1b = ws[i + 1] * 0.84;
+      const w0t = ws[i] * flare * (i === zs.length - 2 ? bowScale : 1), w1t = ws[i + 1] * flare;
+      // Right hull side (+X)
+      this.quad([w0b, y0, z0], [w1b, y0, z1], [w1t, y1, z1], [w0t, y1, z0], color, 0, t);
+      // Left hull side (-X)
+      this.quad([-w1b, y0, z1], [-w0b, y0, z0], [-w0t, y1, z0], [-w1t, y1, z1], shade(color, 0.92), 0, t);
+      // Deck top
+      this.quad([-w0t, y1, z0], [w0t, y1, z0], [w1t, y1, z1], [-w1t, y1, z1], deckColor, 0, t);
+    }
+    // Transom stern
+    const ws0 = ws[0] * 0.84, wst = ws[0] * flare;
+    this.quad([-ws0, y0, zs[0]], [ws0, y0, zs[0]], [wst, y1, zs[0]], [-wst, y1, zs[0]], shade(color, 0.85), 0, t);
+  }
+
+  /** Faceted ellipsoid for airship envelope. */
+  ellipsoid(
+    cx: number,
+    cy: number,
+    cz: number,
+    rx: number,
+    ry: number,
+    rz: number,
+    color: RGB,
+    bandColor: RGB,
+    segsU = 12,
+    segsV = 8
+  ): void {
+    for (let j = 0; j < segsV; j++) {
+      const p0 = (j / segsV) * Math.PI - Math.PI * 0.5;
+      const p1 = ((j + 1) / segsV) * Math.PI - Math.PI * 0.5;
+      for (let i = 0; i < segsU; i++) {
+        const a0 = (i / segsU) * Math.PI * 2;
+        const a1 = ((i + 1) / segsU) * Math.PI * 2;
+        const pt = (a: number, p: number): V3 => [
+          cx + Math.cos(p) * Math.sin(a) * rx,
+          cy + Math.sin(p) * ry,
+          cz + Math.cos(p) * Math.cos(a) * rz,
+        ];
+        const isBand = j >= Math.floor(segsV * 0.4) && j <= Math.floor(segsV * 0.55);
+        const c = isBand ? bandColor : color;
+        const t = isBand ? 1 : 0;
+        if (j === 0) {
+          this.tri(pt(a0, p0), pt(a1, p1), pt(a0, p1), c, 0, t);
+        } else if (j === segsV - 1) {
+          this.tri(pt(a0, p0), pt(a1, p0), pt(a0, p1), c, 0, t);
+        } else {
+          this.quad(pt(a0, p0), pt(a1, p0), pt(a1, p1), pt(a0, p1), c, 0, t);
+        }
+      }
+    }
+  }
+
+  toGeometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('aEmis', new THREE.Float32BufferAttribute(this.emis, 1));
+    g.setAttribute('aTint', new THREE.Float32BufferAttribute(this.tint, 1));
+    g.computeBoundingSphere();
+    g.computeBoundingBox();
+    return g;
+  }
+}
+
+const WHITE = rgb('#ffffff');
+const TIRE = rgb('#1d2127');
+const CHASSIS = rgb('#262b33');
+const HL_COL = rgb('#fff4d6');
+const TL_COL = rgb('#ff2424');
+const TAXI_SIGN = rgb('#ffe58f');
+const WIN_GLASS = P.winDay;
+
+function addHeadAndTailLights(b: VehicleGeoBuilder, w: number, zFront: number, zBack: number, y: number, hlE = 2.6, tlE = 2.3): void {
+  const lx = w * 0.34;
+  b.box(-lx, y, zFront, w * 0.22, 0.01, 0.007, HL_COL, { e: hlE });
+  b.box(lx, y, zFront, w * 0.22, 0.01, 0.007, HL_COL, { e: hlE });
+  b.box(-lx, y, zBack, w * 0.22, 0.01, 0.007, TL_COL, { e: tlE });
+  b.box(lx, y, zBack, w * 0.22, 0.01, 0.007, TL_COL, { e: tlE });
+}
+
+function addFourWheels(b: VehicleGeoBuilder, w: number, zFront: number, zBack: number, r = 0.011): void {
+  const wx = w * 0.46;
+  b.wheelX(-wx, r, zFront, r, 0.009, TIRE);
+  b.wheelX(wx, r, zFront, r, 0.009, TIRE);
+  b.wheelX(-wx, r, zBack, r, 0.009, TIRE);
+  b.wheelX(wx, r, zBack, r, 0.009, TIRE);
+}
+
+function buildSedan(isTaxi: boolean): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.118, W = 0.058;
+  const bodyCol = isTaxi ? P.yellow : WHITE;
+  const bodyTint = isTaxi ? 0 : 1;
+
+  // Underbody & 4 wheels
+  b.box(0, 0.007, 0, W * 0.92, 0.008, L * 0.95, CHASSIS);
+  addFourWheels(b, W, L * 0.28, -L * 0.28, 0.011);
+
+  // Lower body shell
+  b.box(0, 0.013, 0, W, 0.018, L, bodyCol, { t: bodyTint });
+  // Cabin greenhouse
+  b.taperedBox(0, 0.031, -0.005, W * 0.86, L * 0.56, W * 0.72, L * 0.38, 0.017, -0.003, WIN_GLASS, { e: 0.35 });
+  // Painted roof cap
+  b.box(0, 0.047, -0.008, W * 0.74, 0.004, L * 0.38, bodyCol, { t: bodyTint });
+
+  if (isTaxi) {
+    // Black/white checker side accent & glowing TAXI roof sign
+    b.box(0, 0.021, 0, W + 0.002, 0.004, L * 0.45, CHASSIS);
+    b.box(0, 0.051, -0.004, 0.022, 0.008, 0.014, TAXI_SIGN, { e: 2.4 });
+  }
+  addHeadAndTailLights(b, W, L * 0.5 + 0.001, -L * 0.5 - 0.001, 0.018, 2.3, 2.0);
+  return b.toGeometry();
+}
+
+function buildVan(isDelivery: boolean): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = isDelivery ? 0.15 : 0.145;
+  const W = isDelivery ? 0.066 : 0.064;
+  const bodyCol = isDelivery ? rgb('#fef3c7') : WHITE;
+  const accentCol = isDelivery ? rgb('#f59e0b') : WHITE;
+  const t = isDelivery ? 0 : 1;
+
+  b.box(0, 0.008, 0, W * 0.94, 0.008, L * 0.96, CHASSIS);
+  addFourWheels(b, W, L * 0.3, -L * 0.3, 0.012);
+
+  // Main cargo box / van body
+  b.box(0, 0.014, -L * 0.08, W, 0.048, L * 0.76, bodyCol, { t });
+  if (isDelivery) {
+    b.box(0, 0.032, -L * 0.08, W + 0.002, 0.014, L * 0.7, accentCol);
+  }
+  // Sloped front cab
+  b.taperedBox(0, 0.014, L * 0.38, W * 0.96, L * 0.24, W * 0.86, L * 0.16, 0.04, -0.008, accentCol, { t });
+  b.taperedBox(0, 0.034, L * 0.39, W * 0.88, L * 0.12, W * 0.82, L * 0.08, 0.016, -0.006, WIN_GLASS, { e: 0.35 });
+  addHeadAndTailLights(b, W, L * 0.5 + 0.001, -L * 0.46 - 0.001, 0.02, 2.2, 2.0);
+  return b.toGeometry();
+}
+
+function buildTruck(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.215, W = 0.074;
+  b.box(0, 0.009, 0, W * 0.9, 0.008, L * 0.96, CHASSIS);
+  addFourWheels(b, W, L * 0.34, -L * 0.34, 0.013);
+  b.wheelX(-W * 0.46, 0.013, -L * 0.14, 0.013, 0.009, TIRE);
+  b.wheelX(W * 0.46, 0.013, -L * 0.14, 0.013, 0.009, TIRE);
+
+  // Rear cargo trailer
+  b.box(0, 0.018, -L * 0.14, W, 0.058, L * 0.66, rgb('#e8e5dc'));
+  b.box(0, 0.076, -L * 0.14, W * 0.94, 0.004, L * 0.62, rgb('#cbd5e1'));
+  // Tractor cab (+Z)
+  b.box(0, 0.016, L * 0.32, W * 0.94, 0.052, L * 0.26, WHITE, { t: 1 });
+  b.box(0, 0.044, L * 0.38, W * 0.86, 0.018, L * 0.12, WIN_GLASS, { e: 0.4 });
+  // Amber clearance markers
+  b.box(-W * 0.32, 0.069, L * 0.41, 0.008, 0.006, 0.008, TAXI_SIGN, { e: 1.9 });
+  b.box(W * 0.32, 0.069, L * 0.41, 0.008, 0.006, 0.008, TAXI_SIGN, { e: 1.9 });
+  addHeadAndTailLights(b, W, L * 0.45 + 0.001, -L * 0.47 - 0.001, 0.022, 2.2, 2.0);
+  return b.toGeometry();
+}
+
+function buildBus(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.245, W = 0.078;
+  const cream = rgb('#f5f3ec');
+  b.box(0, 0.009, 0, W * 0.9, 0.008, L * 0.95, CHASSIS);
+  addFourWheels(b, W, L * 0.31, -L * 0.31, 0.013);
+
+  // Lower skirt (tintable to line color / transit blue)
+  b.box(0, 0.015, 0, W, 0.024, L, WHITE, { t: 1 });
+  // Upper cream frame
+  b.box(0, 0.039, 0, W * 0.98, 0.038, L * 0.98, cream);
+  // Continuous cabin windows (glow warm amber at night)
+  b.box(0, 0.042, 0, W + 0.001, 0.022, L * 0.86, WIN_GLASS, { e: 0.95 });
+  b.box(0, 0.042, L * 0.47, W * 0.86, 0.022, 0.01, WIN_GLASS, { e: 0.95 });
+  // Roof & AC pods
+  b.box(0, 0.077, 0, W * 0.92, 0.005, L * 0.92, rgb('#e2e8f0'));
+  b.box(0, 0.082, -0.02, W * 0.56, 0.008, 0.06, P.hvac);
+  b.box(0, 0.082, 0.05, W * 0.5, 0.007, 0.04, P.hvac);
+  // Destination sign
+  b.box(0, 0.068, L * 0.492, W * 0.54, 0.007, 0.006, TAXI_SIGN, { e: 1.9 });
+  addHeadAndTailLights(b, W, L * 0.5 + 0.001, -L * 0.5 - 0.001, 0.022, 2.3, 2.0);
+  return b.toGeometry();
+}
+
+function buildFireEngine(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.22, W = 0.076;
+  const red = rgb('#dc2626');
+  const white = rgb('#f8fafc');
+  b.box(0, 0.009, 0, W * 0.92, 0.008, L * 0.96, CHASSIS);
+  addFourWheels(b, W, L * 0.34, -L * 0.3, 0.013);
+  b.wheelX(-W * 0.46, 0.013, -L * 0.14, 0.013, 0.009, TIRE);
+  b.wheelX(W * 0.46, 0.013, -L * 0.14, 0.013, 0.009, TIRE);
+
+  b.box(0, 0.016, 0, W, 0.052, L, red);
+  b.box(0, 0.034, 0, W + 0.002, 0.01, L * 0.92, white);
+  b.box(0, 0.044, L * 0.37, W * 0.86, 0.018, L * 0.2, WIN_GLASS, { e: 0.4 });
+  // Silver extension ladder on roof
+  b.box(-0.012, 0.07, -0.02, 0.006, 0.01, L * 0.72, rgb('#cbd5e1'));
+  b.box(0.012, 0.07, -0.02, 0.006, 0.01, L * 0.72, rgb('#cbd5e1'));
+  // Pulsing red + cyan roof strobe lightbar
+  b.box(-0.016, 0.071, L * 0.32, 0.018, 0.011, 0.016, rgb('#ff2424'), { e: 3.2 });
+  b.box(0.016, 0.071, L * 0.32, 0.018, 0.011, 0.016, rgb('#38bdf8'), { e: 3.2 });
+  addHeadAndTailLights(b, W, L * 0.5 + 0.001, -L * 0.5 - 0.001, 0.022, 2.4, 2.0);
+  return b.toGeometry();
+}
+
+function buildMedicCart(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.165, W = 0.068;
+  const white = rgb('#f8fafc');
+  const sky = rgb('#38bdf8');
+  const crossRed = rgb('#ef4444');
+  b.box(0, 0.008, 0, W * 0.92, 0.008, L * 0.95, CHASSIS);
+  addFourWheels(b, W, L * 0.3, -L * 0.3, 0.012);
+
+  b.box(0, 0.015, -L * 0.06, W, 0.048, L * 0.76, white);
+  b.box(0, 0.026, -L * 0.06, W + 0.002, 0.009, L * 0.72, sky);
+  // Red cross on roof & sides
+  b.box(0, 0.064, -0.01, 0.01, 0.003, 0.026, crossRed);
+  b.box(0, 0.064, -0.01, 0.026, 0.003, 0.01, crossRed);
+  b.box(0, 0.042, -0.01, W + 0.003, 0.007, 0.02, crossRed);
+  b.box(0, 0.042, -0.01, W + 0.003, 0.02, 0.007, crossRed);
+  // Front cab
+  b.taperedBox(0, 0.015, L * 0.38, W * 0.94, L * 0.22, W * 0.86, L * 0.15, 0.038, -0.006, white);
+  b.box(0, 0.035, L * 0.4, W * 0.86, 0.015, L * 0.1, WIN_GLASS, { e: 0.4 });
+  // Strobe lightbar
+  b.box(-0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#38bdf8'), { e: 3.2 });
+  b.box(0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#ff2424'), { e: 3.2 });
+  addHeadAndTailLights(b, W, L * 0.49 + 0.001, -L * 0.44 - 0.001, 0.021, 2.3, 2.0);
+  return b.toGeometry();
+}
+
+function buildSanitationTruck(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.195, W = 0.074;
+  const green = rgb('#16a34a');
+  b.box(0, 0.009, 0, W * 0.9, 0.008, L * 0.95, CHASSIS);
+  addFourWheels(b, W, L * 0.32, -L * 0.3, 0.013);
+  b.wheelX(-W * 0.46, 0.013, -L * 0.12, 0.013, 0.009, TIRE);
+  b.wheelX(W * 0.46, 0.013, -L * 0.12, 0.013, 0.009, TIRE);
+
+  // Compactor body & sloped rear hopper
+  b.box(0, 0.018, -L * 0.06, W, 0.052, L * 0.56, green);
+  b.box(0, 0.038, -L * 0.06, W + 0.002, 0.008, L * 0.52, P.yellow);
+  b.taperedBox(0, 0.02, -L * 0.41, W * 0.94, L * 0.16, W * 0.88, L * 0.1, 0.044, 0.01, rgb('#cbd5e1'));
+  // Cab
+  b.box(0, 0.016, L * 0.34, W * 0.94, 0.048, L * 0.26, green);
+  b.box(0, 0.042, L * 0.39, W * 0.86, 0.016, L * 0.12, WIN_GLASS, { e: 0.4 });
+  b.box(0, 0.066, L * 0.34, 0.014, 0.009, 0.014, TAXI_SIGN, { e: 2.4 });
+  addHeadAndTailLights(b, W, L * 0.47 + 0.001, -L * 0.49 - 0.001, 0.022, 2.2, 2.0);
+  return b.toGeometry();
+}
+
+function buildCart(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.105, W = 0.054;
+  const wheelWood = rgb('#5c4028');
+  addFourWheels(b, W, L * 0.28, -L * 0.28, 0.013);
+  b.box(0, 0.014, 0, W * 0.86, 0.014, L * 0.86, P.wood);
+  // Canvas canopy
+  b.taperedBox(0, 0.028, -0.004, W * 0.84, L * 0.72, W * 0.62, L * 0.68, 0.026, 0, WHITE, { t: 1 });
+  b.box(-W * 0.28, 0.018, L * 0.46, 0.006, 0.006, 0.025, wheelWood);
+  b.box(W * 0.28, 0.018, L * 0.46, 0.006, 0.006, 0.025, wheelWood);
+  return b.toGeometry();
+}
+
+function buildTram(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.33, W = 0.094;
+  const cream = rgb('#f5eedc');
+  // Bogies
+  b.box(0, 0.004, 0, W * 0.78, 0.012, L * 0.88, CHASSIS);
+  b.wheelX(-W * 0.38, 0.009, L * 0.28, 0.009, 0.008, TIRE);
+  b.wheelX(W * 0.38, 0.009, L * 0.28, 0.009, 0.008, TIRE);
+  b.wheelX(-W * 0.38, 0.009, -L * 0.28, 0.009, 0.008, TIRE);
+  b.wheelX(W * 0.38, 0.009, -L * 0.28, 0.009, 0.008, TIRE);
+
+  // Lower skirt (tintable: yellow #e6b333 for ref2 or red #b8382f for ref4)
+  b.box(0, 0.014, 0, W, 0.032, L, WHITE, { t: 1 });
+  // Cream upper cabin frame
+  b.box(0, 0.046, 0, W * 0.96, 0.034, L * 0.96, cream);
+  // Continuous glowing side & end windows
+  b.box(0, 0.049, 0, W + 0.001, 0.022, L * 0.86, WIN_GLASS, { e: 0.95 });
+  b.box(0, 0.049, 0, W * 0.84, 0.022, L + 0.001, WIN_GLASS, { e: 0.95 });
+  // Clerestory roof & HVAC pods
+  b.taperedBox(0, 0.08, 0, W * 0.92, L * 0.92, W * 0.76, L * 0.84, 0.011, 0, rgb('#d6d3cb'));
+  b.box(0, 0.091, -0.05, W * 0.45, 0.008, 0.06, rgb('#5b6470'));
+  b.box(0, 0.091, 0.06, W * 0.45, 0.008, 0.06, rgb('#5b6470'));
+  // Diamond pantograph
+  b.box(0, 0.092, 0.005, 0.032, 0.004, 0.028, rgb('#94a3b8'));
+  b.box(0, 0.105, 0.005, 0.042, 0.003, 0.012, rgb('#cbd5e1'));
+  // Central warm headlamp & twin rear taillights
+  b.box(0, 0.028, L * 0.5 + 0.002, 0.018, 0.012, 0.006, HL_COL, { e: 2.5 });
+  b.box(-W * 0.3, 0.028, -L * 0.5 - 0.002, 0.014, 0.009, 0.006, TL_COL, { e: 2.0 });
+  b.box(W * 0.3, 0.028, -L * 0.5 - 0.002, 0.014, 0.009, 0.006, TL_COL, { e: 2.0 });
+  return b.toGeometry();
+}
+
+function buildTrainLoco(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.38, W = 0.108;
+  const silver = rgb('#d8dde4');
+  // Underframe & twin bogies
+  b.box(0, 0.006, 0, W * 0.84, 0.014, L * 0.94, CHASSIS);
+  for (const bz of [-L * 0.3, L * 0.3]) {
+    b.wheelX(-W * 0.4, 0.011, bz - 0.028, 0.011, 0.009, TIRE);
+    b.wheelX(W * 0.4, 0.011, bz - 0.028, 0.011, 0.009, TIRE);
+    b.wheelX(-W * 0.4, 0.011, bz + 0.028, 0.011, 0.009, TIRE);
+    b.wheelX(W * 0.4, 0.011, bz + 0.028, 0.011, 0.009, TIRE);
+  }
+  // Main carbody
+  b.box(0, 0.02, -0.02, W, 0.072, L * 0.82, silver);
+  // Sloped nose (+Z)
+  b.taperedBox(0, 0.02, L * 0.42, W, L * 0.14, W * 0.86, L * 0.08, 0.068, -0.018, silver);
+  // Livery stripe (tintable)
+  b.box(0, 0.036, 0, W + 0.002, 0.016, L * 0.92, WHITE, { t: 1 });
+  // Glowing cab windshield & side crew windows
+  b.taperedBox(0, 0.056, L * 0.41, W * 0.86, L * 0.09, W * 0.78, L * 0.05, 0.022, -0.012, WIN_GLASS, { e: 0.95 });
+  b.box(0, 0.06, L * 0.12, W + 0.002, 0.022, L * 0.32, WIN_GLASS, { e: 0.95 });
+  // Roof equipment & pantograph
+  b.box(0, 0.092, -0.03, W * 0.86, 0.01, L * 0.74, rgb('#64748b'));
+  b.box(0, 0.104, -0.08, 0.044, 0.012, 0.032, rgb('#cbd5e1'));
+  // Twin bright headlamps
+  b.box(-W * 0.28, 0.032, L * 0.49, 0.016, 0.011, 0.008, HL_COL, { e: 2.6 });
+  b.box(W * 0.28, 0.032, L * 0.49, 0.016, 0.011, 0.008, HL_COL, { e: 2.6 });
+  return b.toGeometry();
+}
+
+function buildTrainCoach(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.36, W = 0.105;
+  const silver = rgb('#d8dde4');
+  b.box(0, 0.006, 0, W * 0.82, 0.014, L * 0.94, CHASSIS);
+  for (const bz of [-L * 0.3, L * 0.3]) {
+    b.wheelX(-W * 0.39, 0.011, bz - 0.024, 0.011, 0.008, TIRE);
+    b.wheelX(W * 0.39, 0.011, bz - 0.024, 0.011, 0.008, TIRE);
+    b.wheelX(-W * 0.39, 0.011, bz + 0.024, 0.011, 0.008, TIRE);
+    b.wheelX(W * 0.39, 0.011, bz + 0.024, 0.011, 0.008, TIRE);
+  }
+  b.box(0, 0.02, 0, W, 0.072, L, silver);
+  b.box(0, 0.034, 0, W + 0.002, 0.014, L * 0.98, WHITE, { t: 1 });
+  // 6 glowing warm-amber passenger window bays along both sides
+  for (let i = 0; i < 6; i++) {
+    const wz = -L * 0.36 + i * (L * 0.144);
+    b.box(0, 0.056, wz, W + 0.002, 0.024, L * 0.095, WIN_GLASS, { e: 0.95 });
+  }
+  // Curved roof & AC pods
+  b.taperedBox(0, 0.092, 0, W * 0.94, L * 0.98, W * 0.72, L * 0.94, 0.013, 0, rgb('#94a3b8'));
+  b.box(0, 0.105, -0.05, W * 0.45, 0.007, 0.05, rgb('#64748b'));
+  b.box(0, 0.105, 0.05, W * 0.45, 0.007, 0.05, rgb('#64748b'));
+  // Rear twin red taillights (visible on tail coach)
+  b.box(-W * 0.3, 0.032, -L * 0.5 - 0.002, 0.014, 0.01, 0.006, TL_COL, { e: 2.0 });
+  b.box(W * 0.3, 0.032, -L * 0.5 - 0.002, 0.014, 0.01, 0.006, TL_COL, { e: 2.0 });
+  return b.toGeometry();
+}
+
+function buildFreightCar(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.34, W = 0.105;
+  b.box(0, 0.006, 0, W * 0.84, 0.016, L * 0.96, P.steelDark);
+  for (const bz of [-L * 0.3, L * 0.3]) {
+    b.wheelX(-W * 0.39, 0.011, bz - 0.024, 0.011, 0.008, TIRE);
+    b.wheelX(W * 0.39, 0.011, bz - 0.024, 0.011, 0.008, TIRE);
+    b.wheelX(-W * 0.39, 0.011, bz + 0.024, 0.011, 0.008, TIRE);
+    b.wheelX(W * 0.39, 0.011, bz + 0.024, 0.011, 0.008, TIRE);
+  }
+  // Stacked containers (bottom tinted, top fixed contrast color)
+  b.box(0, 0.022, -L * 0.22, W * 0.86, 0.042, L * 0.44, WHITE, { t: 1 });
+  b.box(0, 0.022, L * 0.23, W * 0.86, 0.042, L * 0.44, P.containers[1]);
+  b.box(0, 0.064, 0, W * 0.86, 0.042, L * 0.48, P.containers[2]);
+  return b.toGeometry();
+}
+
+function buildFerry(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.66, W = 0.25;
+  // Pointed-bow navy/teal hull & white deck
+  b.shipHull(L, W, -0.01, 0.048, 0.88, 0.72, rgb('#1e3a5f'), rgb('#cbd5e1'));
+  // White lower & upper passenger decks
+  b.box(0, 0.048, -0.02, W * 0.72, 0.056, L * 0.62, rgb('#f4f2ec'));
+  b.box(0, 0.062, -0.02, W * 0.74, 0.014, L * 0.63, WHITE, { t: 1 });
+  b.box(0, 0.078, -0.02, W * 0.73, 0.018, L * 0.56, WIN_GLASS, { e: 0.95 });
+  // Second deck cabin
+  b.box(0, 0.104, -0.03, W * 0.58, 0.044, L * 0.44, rgb('#f8fafc'));
+  b.box(0, 0.122, -0.03, W * 0.59, 0.015, L * 0.38, WIN_GLASS, { e: 0.95 });
+  // Pilothouse & mast
+  b.box(0, 0.148, 0.04, W * 0.42, 0.034, 0.1, rgb('#e2e8f0'));
+  b.box(0, 0.16, 0.075, W * 0.38, 0.014, 0.04, WIN_GLASS, { e: 0.95 });
+  b.cylinderY(0, 0.182, 0.03, 0.007, 0.005, 0.042, P.steel);
+  // Bow & mast navigation lights
+  b.box(0, 0.224, 0.03, 0.014, 0.012, 0.014, HL_COL, { e: 2.3 });
+  b.box(0, 0.052, L * 0.42, 0.016, 0.012, 0.016, HL_COL, { e: 2.0 });
+  return b.toGeometry();
+}
+
+function buildCargoShip(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 1.42, W = 0.41;
+  // Red lower waterline hull + dark slate upper gunwale + steel cargo deck
+  b.shipHull(L, W, -0.02, 0.042, 0.9, 0.82, P.red, rgb('#28323e'));
+  b.shipHull(L * 0.99, W * 1.01, 0.042, 0.095, 0.92, 0.84, rgb('#28323e'), rgb('#475569'));
+
+  // 2x3x2 colorful stacked shipping containers matching ref1 & ref3
+  const cols = P.containers;
+  let ci = 0;
+  for (let row = 0; row < 3; row++) {
+    const cz = -0.14 + row * 0.22;
+    for (let side = -1; side <= 1; side += 2) {
+      const cx = side * 0.078;
+      for (let tier = 0; tier < 2; tier++) {
+        const y0 = 0.095 + tier * 0.068;
+        b.box(cx, y0, cz, 0.125, 0.064, 0.195, cols[(ci++) % cols.length]);
+      }
+    }
+  }
+
+  // White 4-tier aft bridge superstructure & funnel
+  b.box(0, 0.095, -L * 0.36, W * 0.68, 0.125, 0.22, rgb('#f2f0ea'));
+  b.box(0, 0.22, -L * 0.35, W * 0.78, 0.032, 0.14, rgb('#f8fafc'));
+  b.box(0, 0.23, -L * 0.33, W * 0.74, 0.016, 0.15, WIN_GLASS, { e: 0.9 });
+  b.box(0, 0.15, -L * 0.34, W * 0.58, 0.014, 0.225, WIN_GLASS, { e: 0.85 });
+  // Red/black funnel
+  b.box(0, 0.22, -L * 0.42, 0.07, 0.072, 0.075, P.red);
+  b.box(0, 0.292, -L * 0.42, 0.072, 0.018, 0.077, rgb('#1e293b'));
+  // Foremast & beacon
+  b.cylinderY(0, 0.095, L * 0.36, 0.01, 0.007, 0.13, P.steel);
+  b.box(0, 0.225, L * 0.36, 0.016, 0.014, 0.016, HL_COL, { e: 2.2 });
+  return b.toGeometry();
+}
+
+function buildBoat(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.32, W = 0.13;
+  b.shipHull(L, W, -0.01, 0.036, 0.9, 0.7, rgb('#8a5a36'), rgb('#eae6dc'));
+  b.box(0, 0.036, -0.03, W * 0.5, 0.025, 0.09, rgb('#f8fafc'));
+  // Mast
+  b.cylinderY(0, 0.036, 0.01, 0.006, 0.004, 0.22, rgb('#cbd5e1'));
+  // Triangular mainsail & jib (tintable sail)
+  b.tri([0, 0.068, 0.005], [0, 0.245, 0.005], [0.006, 0.07, -0.11], WHITE, 0, 1);
+  b.tri([0, 0.245, 0.005], [0, 0.068, 0.005], [-0.006, 0.07, -0.11], shade(WHITE, 0.94), 0, 1);
+  b.tri([0, 0.06, 0.015], [0, 0.21, 0.015], [0.004, 0.055, 0.13], WHITE, 0, 1);
+  b.tri([0, 0.21, 0.015], [0, 0.06, 0.015], [-0.004, 0.055, 0.13], shade(WHITE, 0.94), 0, 1);
+  b.box(0, 0.256, 0.01, 0.01, 0.01, 0.01, HL_COL, { e: 1.8 });
+  return b.toGeometry();
+}
+
+function buildAirship(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const hullCol = rgb('#e2e8f0');
+  b.ellipsoid(0, 0.16, 0, 0.14, 0.11, 0.42, hullCol, WHITE, 12, 8);
+  // Tail fins
+  b.box(0, 0.16, -0.35, 0.012, 0.22, 0.11, rgb('#94a3b8'));
+  b.box(0, 0.16, -0.35, 0.26, 0.012, 0.11, rgb('#94a3b8'));
+  // Suspended gondola with glowing windows
+  b.box(0, 0.015, 0.02, 0.062, 0.044, 0.18, rgb('#475569'));
+  b.box(0, 0.028, 0.02, 0.065, 0.016, 0.14, WIN_GLASS, { e: 0.9 });
+  // Nav strobes
+  b.box(0, 0.27, 0.0, 0.016, 0.014, 0.016, rgb('#ff2424'), { e: 2.4 });
+  b.box(0, 0.16, 0.425, 0.016, 0.014, 0.016, HL_COL, { e: 2.4 });
+  return b.toGeometry();
+}
+
+export function createArchetypeGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
+  return {
+    sedan: buildSedan(false),
+    taxi: buildSedan(true),
+    van: buildVan(false),
+    delivery_van: buildVan(true),
+    truck: buildTruck(),
+    bus: buildBus(),
+    fire_engine: buildFireEngine(),
+    medic_cart: buildMedicCart(),
+    sanitation_truck: buildSanitationTruck(),
+    cart: buildCart(),
+    tram: buildTram(),
+    train_loco: buildTrainLoco(),
+    train_coach: buildTrainCoach(),
+    freight_car: buildFreightCar(),
+    ferry: buildFerry(),
+    cargo_ship: buildCargoShip(),
+    boat: buildBoat(),
+    airship: buildAirship(),
+  };
+}

@@ -1,0 +1,1854 @@
+import { SoundEngine } from './audio.ts';
+import {
+  centerCameraOnTile,
+  clampZoom,
+  getCameraRotation,
+  getCompassHeadingLabel,
+  inBounds,
+  rotateCameraBy,
+  screenToTileElevated,
+  tileToScreenElevated,
+  zoomAtScreenPoint,
+} from './render/isoMath.ts';
+import { renderMinimap } from './render/minimap.ts';
+import { FollowCamController } from './render/followCam.ts';
+import { getTerrainMeshCache, renderWorld } from './render/sprites.ts';
+import type { UndergroundFilters } from './render/undergroundRenderer.ts';
+import {
+  MILITARY_STANCE_DEFS,
+  MUSTER_ROLE_DEFS,
+  OVERLAY_DEFS,
+  ROAD_STYLE_DEFS,
+  ROAD_STYLE_ORDER,
+  TOOL_DEFS,
+  WAR_RELIC_DEFS,
+  isCombatUnitRole,
+} from './sim/constants.ts';
+import { WorldState } from './sim/engine.ts';
+import { createShowcaseMetropolis } from './sim/showcaseCity.ts';
+import { Renderer3D, type Quality3D } from './render3d/renderer3d.ts';
+import { getMegaWonderUnlockStatus, type MegaWonderId } from './sim/pantheon.ts';
+import {
+  BridgeKind,
+  CameraState,
+  CivDoctrine,
+  Coord,
+  CorridorDragPlan,
+  MAP_SIZE,
+  MilitaryStance,
+  MusterRoleChoice,
+  OverlayMode,
+  RoadAutoZoneChoice,
+  RoadStyle,
+  SurveyGridMode,
+  TILE_H,
+  ToolId,
+  ToolPreviewDetails,
+  ViewLayerMode,
+  WarRelicId,
+  ZoneDensity,
+} from './types.ts';
+import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
+import { HudView } from './ui/hud.ts';
+import { ModalsController } from './ui/modals.ts';
+import './style.css';
+
+const STORAGE_KEY = 'isometropolis_autosave_v9';
+const PROBLEM_BADGES_KEY = 'isopantheon_problem_badges_v1';
+
+initModernWebFallbacks();
+
+const canvas = document.getElementById('city-canvas') as HTMLCanvasElement;
+const ctx = canvas.getContext('2d')!;
+const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
+const canvas3d = document.getElementById('city-canvas-3d') as HTMLCanvasElement;
+const RENDERER_KEY = 'isometropolis_renderer';
+let renderer3d: Renderer3D | null = null;
+let use3D = false;
+try {
+  use3D = localStorage.getItem(RENDERER_KEY) !== 'classic';
+} catch {
+  use3D = true;
+}
+function ensureRenderer3D(): Renderer3D | null {
+  if (renderer3d) return renderer3d;
+  if (!canvas3d || !Renderer3D.isSupported()) return null;
+  try {
+    renderer3d = new Renderer3D(canvas3d);
+    const rect = canvas3d.getBoundingClientRect();
+    renderer3d.resize(Math.max(1, rect.width), Math.max(1, rect.height), Math.min(window.devicePixelRatio || 1, 2));
+  } catch (err) {
+    console.warn('[3D] WebGL renderer unavailable, using classic renderer', err);
+    renderer3d = null;
+  }
+  return renderer3d;
+}
+if (use3D && !ensureRenderer3D()) use3D = false;
+function syncRendererButton(): void {
+  const btn = document.getElementById('btn-renderer-3d');
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(use3D));
+    btn.innerHTML = use3D ? '<span aria-hidden="true">🧊</span> 3D' : '<span aria-hidden="true">🗺️</span> 2D';
+  }
+  if (canvas3d) canvas3d.hidden = !use3D;
+}
+
+const sound = new SoundEngine();
+const hud = new HudView();
+
+let state = loadInitialWorld();
+let activeTool: ToolId = 'inspect';
+let overlay: OverlayMode = 'none';
+let simSpeed: 0 | 1 | 2 | 4 = 1;
+
+const cam: CameraState = { x: 0, y: 0, zoom: 1.38, rotation: 0 };
+const initialCap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
+centerCameraOnTile(cam, initialCap.x, initialCap.y);
+
+let viewportW = 800;
+let viewportH = 600;
+let hoverTile: Coord | null = null;
+let selectedTile: Coord | null = null;
+let routeQueryActive = false;
+let gridMode: SurveyGridMode = 'off';
+let dragFlipBend = false;
+let dragBlockGrid = false;
+let dragStraightLock = false;
+let currentCorridorPlan: CorridorDragPlan | null = null;
+let bridgeRemembered = false;
+let forceBlockRing = false;
+let viewLayer: ViewLayerMode = 'surface';
+const undergroundFilters: UndergroundFilters = {
+  water: true,
+  subway: true,
+  tunnels: true,
+  power: true,
+};
+let photoMode = false;
+let photoDayTimeOverride: number | null = null;
+const followCam = new FollowCamController();
+let showProblemBadges = true;
+try {
+  if (localStorage.getItem(PROBLEM_BADGES_KEY) === 'false') {
+    showProblemBadges = false;
+  }
+} catch {
+  // Ignore storage read failures
+}
+
+function syncHudPlannerToggles(): void {
+  hud.autoGridSwitch.checked = state.autoZoneGridRoads;
+  hud.syncRoadAutoZoneSelection(state.roadAutoZone);
+  hud.syncCompassAndGrid(getCameraRotation(cam), gridMode);
+}
+
+function rotateCamera(deltaSteps: -1 | 1): void {
+  const nextRot = rotateCameraBy(cam, deltaSteps, state.tiles, viewportW, viewportH, getTerrainMeshCache());
+  hud.syncCompassAndGrid(nextRot, gridMode);
+  const heading = getCompassHeadingLabel(nextRot);
+  hud.announce(`Rotated camera 90° — Compass ${heading.full}`);
+  sound.playClick();
+}
+
+function cycleSurveyGrid(): void {
+  gridMode = gridMode === 'build' ? 'full' : gridMode === 'full' ? 'off' : 'build';
+  hud.syncCompassAndGrid(getCameraRotation(cam), gridMode);
+  const label =
+    gridMode === 'off' ? 'Survey grid off' : gridMode === 'full' ? 'Full survey grid on' : 'Build halo survey grid';
+  hud.announce(label);
+  sound.playClick();
+}
+
+function refreshInspector(): void {
+  const focus = selectedTile ?? hoverTile;
+  hud.updateInspector(focus ? state.tiles[focus.y]?.[focus.x] ?? null : null, state, routeQueryActive);
+}
+
+// Drag / Pan / Tactical Squad Selection state
+let isPanning = false;
+let panLastX = 0;
+let panLastY = 0;
+let panStartClientX = 0;
+let panStartClientY = 0;
+let panButton = 0;
+let isPlacingDrag = false;
+let isBoxSelecting = false;
+let selectionScreenRect: { x0: number; y0: number; x1: number; y1: number } | null = null;
+const selectedUnitIds = new Set<number>();
+let dragStartTile: Coord | null = null;
+let previewTiles: Coord[] = [];
+let previewCostFaith = 0;
+let previewLabel = '';
+let previewDetails: ToolPreviewDetails | null = null;
+const keysPressed = new Set<string>();
+
+function pruneSelectedUnits(): void {
+  const living = new Set(
+    state.units
+      .filter((u) => u.hp > 0 && u.civId === state.chosenCivId && isCombatUnitRole(u.role))
+      .map((u) => u.id)
+  );
+  for (const id of [...selectedUnitIds]) {
+    if (!living.has(id)) selectedUnitIds.delete(id);
+  }
+  hud.setSelectedSquadCount(selectedUnitIds.size, state);
+}
+
+function loadInitialWorld(): WorldState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      return WorldState.deserialize(raw);
+    }
+  } catch {
+    // Ignore stale/invalid localStorage and start fresh Simtropolis Bay
+  }
+  return createShowcaseMetropolis();
+}
+
+let hasUnsavedChanges = false;
+let autosaveScheduled = false;
+
+function saveWorld(silent = false): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, state.serialize());
+    hasUnsavedChanges = false;
+    if (!silent) {
+      state.addChronicle(`World "${state.worldName}" saved to browser storage.`, 'good');
+      hud.updateMetrics(state, true);
+      hud.announce('World saved to browser storage');
+    }
+  } catch {
+    if (!silent) hud.announce('Could not save world to browser storage');
+  }
+}
+
+function scheduleBackgroundAutosave(): void {
+  if (autosaveScheduled) return;
+  autosaveScheduled = true;
+  const run = () => {
+    autosaveScheduled = false;
+    if (!hasUnsavedChanges) return;
+    saveWorld(true);
+  };
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+  if (typeof ric === 'function') {
+    ric(run, { timeout: 5000 });
+  } else {
+    setTimeout(run, 150);
+  }
+}
+
+const modals = new ModalsController({
+  getState: () => state,
+  replaceState: (nextState) => {
+    state = nextState;
+    selectedTile = null;
+    selectedUnitIds.clear();
+    hud.resetInvasionDismissal();
+    hud.setSelectedSquadCount(0, state);
+    const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
+    cam.rotation = 0;
+    centerCameraOnTile(cam, cap.x, cap.y);
+    cam.zoom = 1.38;
+    syncHudPlannerToggles();
+    hasUnsavedChanges = true;
+    hud.updateMetrics(state, true);
+    hud.updateInspector(null, state, routeQueryActive);
+    hud.announce(`Loaded ${state.worldName}`, true);
+    sound.playBlessing();
+    maybeOpenPendingDilemma();
+  },
+  focusTile: (coord) => {
+    centerCameraOnTile(cam, coord.x, coord.y);
+    selectedTile = coord;
+    refreshInspector();
+  },
+  selectTool: (tool) => {
+    selectTool(tool);
+  },
+  onStateMutated: (msg, sfx) => {
+    hasUnsavedChanges = true;
+    pruneSelectedUnits();
+    hud.updateMetrics(state, true);
+    if (msg) hud.announce(msg, true);
+    if (sfx === 'blessing') sound.playBlessing();
+    else if (sfx === 'thunder') sound.playThunder();
+    else if (sfx === 'era') sound.playEraAdvance();
+    else if (sfx === 'roar') sound.playRoar();
+    else if (sfx === 'place') sound.playPlace(1);
+    else if (sfx === 'click') sound.playClick();
+  },
+  saveToLocalStorage: () => saveWorld(false),
+  loadFromLocalStorage: () => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        hud.announce('No browser save found');
+        return false;
+      }
+      state = WorldState.deserialize(raw);
+      const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
+      centerCameraOnTile(cam, cap.x, cap.y);
+      syncHudPlannerToggles();
+      hasUnsavedChanges = false;
+      hud.updateMetrics(state, true);
+      hud.announce(`Loaded ${state.worldName}`);
+      sound.playBlessing();
+      maybeOpenPendingDilemma();
+      return true;
+    } catch {
+      hud.announce('Failed to load browser save');
+      return false;
+    }
+  },
+});
+
+function toggleUndergroundMode(force?: ViewLayerMode): void {
+  viewLayer = force ?? (viewLayer === 'surface' ? 'underground' : 'surface');
+  const btn = document.getElementById('btn-underground-toggle');
+  if (btn) btn.setAttribute('aria-pressed', String(viewLayer === 'underground'));
+  const ugBar = document.getElementById('underground-bar') as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+  if (ugBar) {
+    try {
+      if (viewLayer === 'underground') {
+        ugBar.showPopover?.();
+        const focused = document.activeElement as HTMLElement | null;
+        if (focused && ugBar.contains(focused)) focused.blur();
+      } else {
+        ugBar.hidePopover?.();
+      }
+    } catch {
+      // Ignore already open/closed state
+    }
+  }
+  hud.announce(viewLayer === 'underground' ? 'Underground X-Ray Cutaway active' : 'Returned to surface view');
+  sound.playClick();
+}
+
+function syncFollowCamUI(): void {
+  const btn = document.getElementById('btn-follow-cam');
+  if (btn) btn.setAttribute('aria-pressed', String(followCam.isActive));
+  const card = document.getElementById('follow-cam-card') as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+  if (followCam.isActive) {
+    const info = followCam.describeCommuteDiary(state);
+    hud.updateFollowCamCard(info.title, info.html);
+    try {
+      card?.showPopover?.();
+      const focused = document.activeElement as HTMLElement | null;
+      if (focused && card?.contains(focused)) focused.blur();
+    } catch {
+      // Ignore if already open
+    }
+  } else {
+    try {
+      card?.hidePopover?.();
+    } catch {
+      // Ignore if already hidden
+    }
+  }
+}
+
+function toggleFollowCam(nearCoord?: Coord): void {
+  if (followCam.isActive && !nearCoord) {
+    followCam.stop();
+    syncFollowCamUI();
+    hud.announce('Exited Follow-Cam');
+    sound.playClick();
+    return;
+  }
+  const target = followCam.pickTarget(state, nearCoord);
+  if (!target) {
+    hud.announce('No moving transit or municipal units in world yet');
+    sound.playAlert();
+    return;
+  }
+  syncFollowCamUI();
+  hud.announce('Follow-Cam locked onto active commuter unit');
+  sound.playClick();
+}
+
+function togglePhotoMode(force?: boolean): void {
+  photoMode = force ?? !photoMode;
+  document.body.classList.toggle('photo-mode', photoMode);
+  const bar = document.getElementById('photo-mode-bar');
+  if (bar) bar.hidden = !photoMode;
+  const btn = document.getElementById('btn-photo-mode');
+  if (btn) btn.setAttribute('aria-pressed', String(photoMode));
+  if (!photoMode) {
+    photoDayTimeOverride = null;
+  }
+  hud.announce(photoMode ? 'Photo Mode enabled — HUD hidden (Shift+C to exit)' : 'Exited Photo Mode');
+  sound.playClick();
+}
+
+function exportPhotoPostcard(): void {
+  const outCanvas = document.createElement('canvas');
+  const dpr = Math.max(1, canvas.width / Math.max(1, viewportW));
+  const pad = Math.round(24 * dpr);
+  const footer = Math.round(44 * dpr);
+  outCanvas.width = canvas.width + pad * 2;
+  outCanvas.height = canvas.height + pad + footer;
+  const octx = outCanvas.getContext('2d');
+  if (!octx) return;
+  octx.fillStyle = '#15171a';
+  octx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+  octx.strokeStyle = '#c89b3c';
+  octx.lineWidth = Math.round(4 * dpr);
+  const inset = Math.round(8 * dpr);
+  octx.strokeRect(inset, inset, outCanvas.width - inset * 2, outCanvas.height - inset * 2);
+  if (use3D && renderer3d && viewLayer === 'surface') {
+    renderer3d.render(state, cam, viewportW, viewportH, { timeSec: performance.now() / 1000, dayTimeOverride: photoDayTimeOverride });
+    octx.drawImage(canvas3d, pad, pad, canvas.width, canvas.height);
+  }
+  octx.drawImage(canvas, pad, pad);
+  const chosen = state.getChosenCiv();
+  octx.fillStyle = '#e5b454';
+  octx.font = `700 ${Math.round(18 * dpr)}px Inter, system-ui, sans-serif`;
+  octx.textAlign = 'left';
+  octx.fillText(
+    `${state.worldName} · Year ${state.year} · ${chosen.name} (Pop ${chosen.population})`,
+    pad,
+    outCanvas.height - Math.round(16 * dpr)
+  );
+  outCanvas.toBlob((blob) => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `isometropolis-yr${state.year}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+    hud.announce('Saved Isometric Postcard PNG');
+    sound.playBlessing();
+  }, 'image/png');
+}
+
+let debugNoDilemmas = false;
+function maybeOpenPendingDilemma(): void {
+  // Dilemmas stay queued quietly under Oracles instead of auto-opening blocking modals at startup/play.
+  if (debugNoDilemmas || !state.activeDilemma) return;
+  return;
+}
+
+function selectTool(tool: ToolId): void {
+  activeTool = tool;
+  hud.syncToolSelection(tool, state);
+  if (tool === 'civ_road') {
+    hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+  }
+  canvas.style.cursor = tool === 'pan' ? 'grab' : tool === 'inspect' ? 'help' : 'crosshair';
+  updatePreview();
+  sound.playClick();
+}
+
+function selectOverlay(mode: OverlayMode): void {
+  overlay = mode;
+  hud.syncOverlaySelection(mode);
+  sound.playClick();
+}
+
+function setSpeed(speed: 0 | 1 | 2 | 4): void {
+  simSpeed = speed;
+  hud.syncSpeedSelection(speed);
+  sound.playClick();
+}
+
+function performUndo(): void {
+  const res = state.undo();
+  if (!res.restored) return;
+  hasUnsavedChanges = true;
+  hud.syncToolSelection(activeTool, state);
+  hud.syncDensitySelection(state.activeZoneDensity);
+  hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+  syncHudPlannerToggles();
+  hud.updateMetrics(state, true);
+  refreshInspector();
+  updatePreview();
+  hud.announce(`Undid ${res.label ?? 'last action'}`);
+  sound.playClick();
+}
+
+function performRedo(): void {
+  const res = state.redo();
+  if (!res.restored) return;
+  hasUnsavedChanges = true;
+  hud.syncToolSelection(activeTool, state);
+  hud.syncDensitySelection(state.activeZoneDensity);
+  hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+  syncHudPlannerToggles();
+  hud.updateMetrics(state, true);
+  refreshInspector();
+  updatePreview();
+  hud.announce(`Redid ${res.label ?? 'action'}`);
+  sound.playClick();
+}
+
+function updatePreview(): void {
+  if (!hoverTile || activeTool === 'inspect' || activeTool === 'pan' || activeTool === 'command_units') {
+    previewTiles = [];
+    previewCostFaith = 0;
+    previewLabel = '';
+    previewDetails = null;
+    currentCorridorPlan = null;
+    return;
+  }
+  const start = isPlacingDrag && dragStartTile ? dragStartTile : hoverTile;
+  const effectiveBlockRing = dragBlockGrid || forceBlockRing;
+  const isCorridor =
+    activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail';
+  if (isPlacingDrag && isCorridor) {
+    currentCorridorPlan = state.planCorridor({
+      tool: activeTool,
+      start,
+      end: hoverTile,
+      flipBend: dragFlipBend,
+      straightLock: dragStraightLock,
+      blockRing: effectiveBlockRing,
+      snap: !dragStraightLock && !effectiveBlockRing,
+      allowDiagonal: activeTool === 'civ_road' || activeTool === 'civ_rail',
+    });
+    previewTiles = currentCorridorPlan.coords;
+  } else {
+    currentCorridorPlan = null;
+    previewTiles = state.computeDragTiles(activeTool, start, hoverTile, {
+      flipBend: dragFlipBend,
+      blockGrid: effectiveBlockRing,
+      straightLock: dragStraightLock,
+      allowDiagonal: activeTool === 'civ_road' || activeTool === 'civ_rail',
+    });
+  }
+  const res = state.previewToolDetails(activeTool, previewTiles);
+  previewDetails = res;
+  previewCostFaith = res.totalFaith;
+  previewLabel = res.label;
+}
+
+const resizeObserver = new ResizeObserver((entries) => {
+  for (const entry of entries) {
+    const rect = entry.contentRect;
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    viewportW = rect.width;
+    viewportH = rect.height;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(rect.width * dpr);
+    canvas.height = Math.floor(rect.height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderer3d?.resize(rect.width, rect.height, dpr);
+  }
+});
+resizeObserver.observe(canvas);
+
+// Wire Top HUD & Toolbars
+document.getElementById('build-toolbar')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-tool]');
+  if (!btn?.dataset.tool) return;
+  const tid = btn.dataset.tool as ToolId;
+  if (btn.getAttribute('aria-disabled') === 'true') {
+    const megaWonderMap: Partial<Record<ToolId, MegaWonderId>> = {
+      civ_solar_colossus: 'solar_colossus',
+      civ_poseidon_harbor: 'poseidon_harbor',
+      civ_titan_foundry: 'titan_foundry',
+      civ_world_tree_sanctum: 'world_tree_sanctum',
+    };
+    const mwId = megaWonderMap[tid];
+    const chosen = state.getChosenCiv();
+    const reason = mwId
+      ? getMegaWonderUnlockStatus(state, chosen, mwId, chosen.deityAspect ?? state.deityAspect ?? null).reason
+      : `${TOOL_DEFS[tid].label} is currently locked.`;
+    hud.announce(reason);
+    sound.playAlert();
+    return;
+  }
+  selectTool(tid);
+});
+
+document.getElementById('brush-size-toolbar')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-brush-size]');
+  if (!btn?.dataset.brushSize) return;
+  const sz = Number(btn.dataset.brushSize) as 1 | 3 | 5;
+  state.setBrushSize(sz);
+  hud.syncBrushSizeSelection(sz);
+  updatePreview();
+  hud.announce(`Terraform brush set to ${sz}×${sz}`);
+  sound.playClick();
+});
+
+document.getElementById('btn-road-ring-mode')?.addEventListener('click', (e) => {
+  forceBlockRing = !forceBlockRing;
+  (e.currentTarget as HTMLButtonElement).setAttribute('aria-pressed', String(forceBlockRing));
+  if (activeTool !== 'civ_road') selectTool('civ_road');
+  updatePreview();
+  hud.announce(forceBlockRing ? 'Block Ring road mode enabled' : 'Standard road bend mode');
+  sound.playClick();
+});
+
+document.getElementById('btn-underground-toggle')?.addEventListener('click', () => toggleUndergroundMode());
+document.getElementById('btn-ug-close')?.addEventListener('click', () => toggleUndergroundMode('surface'));
+document.getElementById('ug-filter-pipes')?.addEventListener('change', (e) => {
+  undergroundFilters.water = (e.currentTarget as HTMLInputElement).checked;
+});
+document.getElementById('ug-filter-subway')?.addEventListener('change', (e) => {
+  undergroundFilters.subway = (e.currentTarget as HTMLInputElement).checked;
+});
+document.getElementById('ug-filter-tunnels')?.addEventListener('change', (e) => {
+  undergroundFilters.tunnels = (e.currentTarget as HTMLInputElement).checked;
+});
+document.getElementById('ug-filter-power')?.addEventListener('change', (e) => {
+  undergroundFilters.power = (e.currentTarget as HTMLInputElement).checked;
+});
+
+document.getElementById('btn-follow-cam')?.addEventListener('click', () => toggleFollowCam());
+document.getElementById('flyout-btn-follow-cam')?.addEventListener('click', () => toggleFollowCam());
+document.getElementById('btn-follow-next')?.addEventListener('click', () => {
+  followCam.cycleTarget(state, 1);
+  syncFollowCamUI();
+  sound.playClick();
+});
+document.getElementById('btn-follow-exit')?.addEventListener('click', () => {
+  followCam.stop();
+  syncFollowCamUI();
+  sound.playClick();
+});
+
+document.getElementById('btn-photo-mode')?.addEventListener('click', () => togglePhotoMode());
+function toggleRenderer3D(force?: boolean): void {
+  const want = force ?? !use3D;
+  if (want && !ensureRenderer3D()) {
+    hud.announce('3D renderer needs WebGL2 — staying on classic 2D renderer');
+    use3D = false;
+  } else {
+    use3D = want;
+  }
+  try {
+    localStorage.setItem(RENDERER_KEY, use3D ? '3d' : 'classic');
+  } catch {
+    // ignore
+  }
+  syncRendererButton();
+  hud.announce(use3D ? '3D renderer enabled' : 'Classic 2D renderer enabled');
+  sound.playClick();
+}
+document.getElementById('btn-renderer-3d')?.addEventListener('click', () => toggleRenderer3D());
+syncRendererButton();
+document.getElementById('flyout-btn-photo-mode')?.addEventListener('click', () => togglePhotoMode());
+document.getElementById('btn-photo-exit')?.addEventListener('click', () => togglePhotoMode(false));
+document.getElementById('btn-photo-export')?.addEventListener('click', exportPhotoPostcard);
+document.getElementById('photo-mode-bar')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-photo-time]');
+  if (!btn?.dataset.photoTime) return;
+  photoDayTimeOverride = Number(btn.dataset.photoTime);
+  sound.playClick();
+});
+
+document.getElementById('density-toolbar')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-density]');
+  if (!btn?.dataset.density) return;
+  const density = Number(btn.dataset.density) as ZoneDensity;
+  state.setZoneDensity(density);
+  hud.syncDensitySelection(density);
+  updatePreview();
+  const labels: Record<ZoneDensity, string> = { 1: 'Light I', 2: 'Med II', 3: 'High III' };
+  hud.announce(`Zone density set to ${labels[density]}`);
+  sound.playClick();
+});
+
+document.getElementById('road-style-toolbar')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-road-style]');
+  if (!btn?.dataset.roadStyle) return;
+  const style = btn.dataset.roadStyle as RoadStyle;
+  state.setRoadStyle(style);
+  if (activeTool !== 'civ_road') {
+    selectTool('civ_road');
+  } else {
+    hud.syncToolSelection(activeTool, state);
+  }
+  hud.syncRoadStyleSelection(style, state);
+  updatePreview();
+  hud.announce(`Road type set to ${ROAD_STYLE_DEFS[style].label}`);
+  sound.playClick();
+});
+
+document.getElementById('road-autozone-toolbar')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-road-zone]');
+  if (!btn?.dataset.roadZone) return;
+  const choice = btn.dataset.roadZone as RoadAutoZoneChoice;
+  state.roadAutoZone = choice;
+  hud.syncRoadAutoZoneSelection(choice);
+  const zoneLabels: Record<RoadAutoZoneChoice, string> = {
+    none: 'Off',
+    residential: 'Residential',
+    commercial: 'Commercial',
+    industrial: 'Industrial',
+  };
+  hud.announce(`Roadside auto-zone set to ${zoneLabels[choice]}`);
+  sound.playClick();
+});
+
+document.getElementById('military-toolbar')!.addEventListener('click', (e) => {
+  const stanceBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mil-stance]');
+  if (stanceBtn?.dataset.milStance) {
+    const stance = stanceBtn.dataset.milStance as MilitaryStance;
+    state.setMilitaryStance(state.chosenCivId, stance);
+    hasUnsavedChanges = true;
+    hud.syncMilitaryCommand(state);
+    hud.syncToolSelection(activeTool, state);
+    hud.updateMetrics(state, true);
+    hud.announce(`Army stance set to ${MILITARY_STANCE_DEFS[stance].label}`);
+    sound.playClick();
+    return;
+  }
+
+  const roleBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-muster-role]');
+  if (roleBtn?.dataset.musterRole) {
+    const role = roleBtn.dataset.musterRole as MusterRoleChoice;
+    if (roleBtn.getAttribute('aria-disabled') === 'true') {
+      const gate = state.isMusterRoleUnlocked(state.chosenCivId, role);
+      hud.announce(gate.reason);
+      sound.playAlert();
+      return;
+    }
+    state.setMusterRole(role);
+    if (activeTool !== 'civ_muster') {
+      selectTool('civ_muster');
+    } else {
+      hud.syncToolSelection(activeTool, state);
+    }
+    hud.syncMilitaryCommand(state);
+    updatePreview();
+    hud.announce(`Regiment set to ${MUSTER_ROLE_DEFS[role].label}`);
+    sound.playClick();
+    return;
+  }
+
+  const squadBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-squad-action]');
+  if (squadBtn?.dataset.squadAction) {
+    if (squadBtn.getAttribute('aria-disabled') === 'true') {
+      hud.announce('Select combat regiments first using Drag Box or Select All.');
+      sound.playAlert();
+      return;
+    }
+    const action = squadBtn.dataset.squadAction;
+    if (action === 'select-all') {
+      selectedUnitIds.clear();
+      for (const id of state.getAllChosenCombatUnitIds()) {
+        selectedUnitIds.add(id);
+      }
+      hud.setSelectedSquadCount(selectedUnitIds.size, state);
+      if (selectedUnitIds.size > 0) {
+        if (activeTool !== 'command_units') selectTool('command_units');
+        hud.announce(`Selected ${selectedUnitIds.size} combat regiment(s). Right-click map to issue orders.`);
+      } else {
+        hud.announce('No combat regiments active yet — Muster troops first!');
+      }
+      sound.playClick();
+    } else if (action === 'hold') {
+      pruneSelectedUnits();
+      const firstUnit = state.units.find((u) => selectedUnitIds.has(u.id));
+      const holdTile = firstUnit
+        ? { x: Math.floor(firstUnit.x), y: Math.floor(firstUnit.y) }
+        : (state.getChosenCiv().capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) });
+      const res = state.issueTacticalOrder([...selectedUnitIds], holdTile, 'hold');
+      hud.announce(res.label);
+      sound.playClick();
+    } else if (action === 'clear') {
+      pruneSelectedUnits();
+      state.clearTacticalOrders([...selectedUnitIds]);
+      selectedUnitIds.clear();
+      hud.setSelectedSquadCount(0, state);
+      hud.announce('Cleared custom squad orders.');
+      sound.playClick();
+    }
+  }
+});
+
+document.getElementById('mil-relics-toolbar')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-relic-id]');
+  if (!btn?.dataset.relicId) return;
+  const rid = btn.dataset.relicId as WarRelicId;
+  if (btn.getAttribute('aria-disabled') === 'true') {
+    hud.announce(`Relic locked: slay a Mythic Boss or Invasion Warlord to claim ${WAR_RELIC_DEFS[rid].name}.`);
+    sound.playAlert();
+    return;
+  }
+  const res = state.toggleWarRelic(rid);
+  if (res.ok) hasUnsavedChanges = true;
+  hud.updateMetrics(state, true);
+  hud.announce(res.message);
+  if (res.ok) sound.playBlessing();
+  else sound.playAlert();
+});
+
+document.getElementById('btn-invasion-jump')!.addEventListener('click', () => {
+  const bar = document.getElementById('invasion-alert-bar')!;
+  const ix = Number(bar.dataset.invX);
+  const iy = Number(bar.dataset.invY);
+  if (Number.isFinite(ix) && Number.isFinite(iy)) {
+    centerCameraOnTile(cam, ix, iy);
+    selectedTile = { x: ix, y: iy };
+    refreshInspector();
+    sound.playClick();
+  }
+});
+
+document.getElementById('btn-invasion-dismiss')!.addEventListener('click', () => {
+  hud.dismissCurrentInvasion();
+  sound.playClick();
+});
+
+document.getElementById('speed-toolbar')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-speed]');
+  if (btn?.dataset.speed !== undefined) setSpeed(Number(btn.dataset.speed) as 0 | 1 | 2 | 4);
+});
+
+document.getElementById('btn-undo')!.addEventListener('click', performUndo);
+document.getElementById('btn-redo')!.addEventListener('click', performRedo);
+
+document.getElementById('overlay-toolbar')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-overlay]');
+  if (btn?.dataset.overlay) selectOverlay(btn.dataset.overlay as OverlayMode);
+});
+
+document.getElementById('civ-selector')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-civ]');
+  if (btn?.dataset.civ) {
+    const id = Number(btn.dataset.civ);
+    state.setChosenCiv(id);
+    selectedUnitIds.clear();
+    hud.setSelectedSquadCount(0, state);
+    const cap = state.getChosenCiv().capital;
+    if (cap) centerCameraOnTile(cam, cap.x, cap.y);
+    hasUnsavedChanges = true;
+    hud.updateMetrics(state, true);
+    sound.playClick();
+  }
+});
+
+document.getElementById('doctrine-toolbar')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-doctrine]');
+  if (btn?.dataset.doctrine) {
+    state.setCivDoctrine(state.chosenCivId, btn.dataset.doctrine as CivDoctrine);
+    hasUnsavedChanges = true;
+    hud.updateMetrics(state, true);
+    sound.playClick();
+  }
+});
+
+document.getElementById('city-growth-advisor')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-suggest-tool]');
+  const tool = btn?.dataset.suggestTool as ToolId | undefined;
+  if (tool) {
+    selectTool(tool);
+  }
+});
+
+hud.manaSwitch.addEventListener('change', () => {
+  state.infiniteMana = hud.manaSwitch.checked;
+  hasUnsavedChanges = true;
+  hud.updateMetrics(state, true);
+  sound.playClick();
+});
+
+hud.cycleSwitch.addEventListener('change', () => {
+  state.autoCycleDay = hud.cycleSwitch.checked;
+  hasUnsavedChanges = true;
+  sound.playClick();
+});
+
+hud.audioSwitch.addEventListener('change', () => {
+  sound.muted = !hud.audioSwitch.checked;
+  hud.syncAudioControls(sound, state);
+  if (!sound.muted) sound.playClick();
+});
+
+document.getElementById('btn-atmosphere')?.addEventListener('click', () => {
+  sound.playClick();
+  hud.syncAudioControls(sound, state);
+});
+
+if (hud.masterVolumeSlider) {
+  hud.masterVolumeSlider.addEventListener('input', () => {
+    const pct = Math.max(0, Math.min(100, Number(hud.masterVolumeSlider!.value)));
+    sound.setMasterVolume(pct / 100);
+    hud.masterVolumeSlider!.style.setProperty('--control-value', String(pct));
+    if (hud.masterVolumeOutput) {
+      hud.masterVolumeOutput.textContent = `${pct}%`;
+    }
+  });
+  hud.masterVolumeSlider.addEventListener('change', () => {
+    sound.playClick();
+  });
+}
+
+if (hud.musicMutedSwitch) {
+  hud.musicMutedSwitch.addEventListener('change', () => {
+    sound.setMusicMuted(hud.musicMutedSwitch!.checked);
+    sound.playClick();
+    hud.syncAudioControls(sound, state);
+  });
+}
+
+if (hud.sfxMutedSwitch) {
+  hud.sfxMutedSwitch.addEventListener('change', () => {
+    sound.setSfxMuted(hud.sfxMutedSwitch!.checked);
+    if (!sound.sfxMuted) sound.playClick();
+    hud.syncAudioControls(sound, state);
+  });
+}
+
+document.getElementById('atmosphere-popover')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-atmo-day]');
+  if (!btn?.dataset.atmoDay) return;
+  state.dayTime = Number(btn.dataset.atmoDay);
+  state.autoCycleDay = false;
+  hasUnsavedChanges = true;
+  hud.updateMetrics(state, true);
+  hud.syncAudioControls(sound, state);
+  sound.playClick();
+  sound.updateMusic(state.dayTime, state.season);
+});
+
+if (hud.problemBadgesSwitch) {
+  hud.problemBadgesSwitch.checked = showProblemBadges;
+  hud.problemBadgesSwitch.addEventListener('change', () => {
+    showProblemBadges = Boolean(hud.problemBadgesSwitch?.checked);
+    try {
+      localStorage.setItem(PROBLEM_BADGES_KEY, String(showProblemBadges));
+    } catch {
+      // Ignore storage write failures
+    }
+    hud.announce(showProblemBadges ? 'Problem badges shown on map' : 'Problem badges hidden');
+    sound.playClick();
+  });
+}
+
+hud.autoBuildSwitch.addEventListener('change', () => {
+  state.getChosenCiv().autoBuild = hud.autoBuildSwitch.checked;
+  hasUnsavedChanges = true;
+  hud.updateMetrics(state, true);
+  sound.playClick();
+});
+
+hud.autoGridSwitch.addEventListener('change', () => {
+  state.autoZoneGridRoads = hud.autoGridSwitch.checked;
+  hasUnsavedChanges = true;
+  hud.announce(
+    state.autoZoneGridRoads
+      ? 'Auto-Grid Streets enabled inside large zones'
+      : 'Auto-Grid Streets off — pure 3×3 & 4×4 blocks'
+  );
+  sound.playClick();
+});
+
+document.getElementById('btn-focus-capital')!.addEventListener('click', () => {
+  const cap = state.getChosenCiv().capital;
+  if (cap) {
+    centerCameraOnTile(cam, cap.x, cap.y);
+    selectedTile = cap;
+    refreshInspector();
+    sound.playClick();
+  }
+});
+
+document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-inspector-action]');
+  if (!btn) return;
+  const action = btn.dataset.inspectorAction;
+  if (action === 'route-query') {
+    routeQueryActive = !routeQueryActive;
+    refreshInspector();
+    hud.announce(routeQueryActive ? 'Route Query overlay enabled' : 'Route Query overlay hidden');
+    sound.playClick();
+    return;
+  }
+  if (action === 'quick-muster') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
+      const res = state.applyToolToTiles('civ_muster', [{ x: tx, y: ty }]);
+      if (res.appliedCount > 0) hasUnsavedChanges = true;
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      if (res.appliedCount > 0) {
+        hud.announce(`Mustered ${MUSTER_ROLE_DEFS[state.activeMusterRole].label} at (${tx}, ${ty})`);
+        sound.playBlessing();
+      } else if (res.reason) {
+        state.addChronicle(res.reason, 'warn');
+        hud.updateMetrics(state, true);
+        hud.announce(res.reason);
+        sound.playAlert();
+      }
+    }
+    return;
+  }
+  if (action === 'reverse-oneway') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined && state.reverseOneWayAt(tx, ty)) {
+      hasUnsavedChanges = true;
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(`Reversed lane direction at (${tx}, ${ty})`);
+      sound.playClick();
+    }
+    return;
+  }
+  if (action === 'set-toll') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    const fee = Number(btn.dataset.tollFee) as 1 | 2 | 4;
+    if (tx !== undefined && ty !== undefined && (fee === 1 || fee === 2 || fee === 4) && state.setTollFee(tx, ty, fee)) {
+      hasUnsavedChanges = true;
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(`Toll fee set to ${fee} gold`);
+      sound.playClick();
+    }
+    return;
+  }
+  if (action === 'follow-unit') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined) {
+      toggleFollowCam({ x: tx, y: ty });
+    }
+    return;
+  }
+  if (action === 'toggle-historic') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
+      const nextVal = state.toggleTileHistoric(tx, ty);
+      if (nextVal !== null) {
+        hasUnsavedChanges = true;
+        hud.syncHistoryButtons(state);
+        hud.updateMetrics(state, true);
+        refreshInspector();
+        hud.announce(
+          nextVal
+            ? 'Designated Historic Landmark (+6 Land Value, protected from redevelopment)'
+            : 'Removed Historic Landmark lock'
+        );
+        sound.playBlessing();
+      }
+    }
+  }
+});
+
+// Delegated Chronicle Ledger jump-to-site inside #chronicle-popover
+document.getElementById('chronicle-history-list')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-chronicle-x]');
+  if (!btn) return;
+  const x = Number(btn.dataset.chronicleX);
+  const y = Number(btn.dataset.chronicleY);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  centerCameraOnTile(cam, x, y);
+  selectedTile = { x, y };
+  refreshInspector();
+  const pop = document.getElementById('chronicle-popover');
+  if (pop) void closeTopLayer(pop);
+  sound.playClick();
+});
+
+let tickerPausedState = false;
+document.getElementById('ticker-pause')?.addEventListener('click', () => {
+  tickerPausedState = !tickerPausedState;
+  hud.setTickerPaused(tickerPausedState);
+  sound.playClick();
+});
+document.getElementById('ticker-prev')?.addEventListener('click', () => {
+  hud.stepHeadline(state, -1);
+  sound.playClick();
+});
+document.getElementById('ticker-next')?.addEventListener('click', () => {
+  hud.stepHeadline(state, 1);
+  sound.playClick();
+});
+document.getElementById('ticker-track')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-headline-idx]');
+  if (!btn) return;
+  const fx = btn.dataset.focusX;
+  const fy = btn.dataset.focusY;
+  if (fx && fy) {
+    const x = Number(fx);
+    const y = Number(fy);
+    centerCameraOnTile(cam, x, y);
+    selectedTile = { x, y };
+    refreshInspector();
+  }
+  const act = btn.dataset.actionKind;
+  if (act === 'route_query') {
+    routeQueryActive = true;
+    refreshInspector();
+  } else if (act === 'city_hall') {
+    modals.openCityHall();
+  } else if (act === 'petition') {
+    modals.openOracles();
+  }
+  sound.playClick();
+});
+
+document.getElementById('ticker-msg-btn')!.addEventListener('click', (e) => {
+  const el = e.currentTarget as HTMLButtonElement;
+  const fx = el.dataset.focusX;
+  const fy = el.dataset.focusY;
+  if (fx && fy) {
+    const x = Number(fx);
+    const y = Number(fy);
+    centerCameraOnTile(cam, x, y);
+    selectedTile = { x, y };
+    refreshInspector();
+  }
+});
+
+document.getElementById('btn-rot-left')!.addEventListener('click', () => rotateCamera(-1));
+document.getElementById('btn-rot-right')!.addEventListener('click', () => rotateCamera(1));
+document.getElementById('btn-grid-mode')!.addEventListener('click', cycleSurveyGrid);
+
+document.getElementById('btn-zoom-in')!.addEventListener('click', () => {
+  zoomAtScreenPoint(cam, cam.zoom * 1.2, viewportW / 2, viewportH / 2, viewportW, viewportH);
+});
+document.getElementById('btn-zoom-out')!.addEventListener('click', () => {
+  zoomAtScreenPoint(cam, cam.zoom / 1.2, viewportW / 2, viewportH / 2, viewportW, viewportH);
+});
+document.getElementById('btn-recenter')!.addEventListener('click', () => {
+  const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
+  centerCameraOnTile(cam, cap.x, cap.y);
+  cam.zoom = 1.38;
+});
+
+// Canvas Pointer Interaction
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+function getCanvasCoords(e: PointerEvent | WheelEvent): { sx: number; sy: number } {
+  const rect = canvas.getBoundingClientRect();
+  return { sx: e.clientX - rect.left, sy: e.clientY - rect.top };
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  const { sx, sy } = getCanvasCoords(e);
+  const picked = screenToTileElevated(sx, sy, state.tiles, cam, viewportW, viewportH, getTerrainMeshCache());
+  const onMap = inBounds(picked.tx, picked.ty);
+
+  if (e.button === 1 || e.button === 2 || (e.button === 0 && (activeTool === 'pan' || keysPressed.has('Space')))) {
+    isPanning = true;
+    panButton = e.button;
+    panStartClientX = e.clientX;
+    panStartClientY = e.clientY;
+    panLastX = e.clientX;
+    panLastY = e.clientY;
+    canvas.style.cursor = 'grabbing';
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
+
+  const isCorridorTool =
+    activeTool === 'civ_road' ||
+    activeTool === 'civ_rail' ||
+    activeTool === 'civ_highway' ||
+    activeTool === 'civ_el_rail' ||
+    activeTool === 'civ_subway' ||
+    activeTool === 'civ_canal';
+
+  if (e.button === 0 && (activeTool === 'command_units' || (e.shiftKey && !isCorridorTool))) {
+    isBoxSelecting = true;
+    selectionScreenRect = { x0: sx, y0: sy, x1: sx, y1: sy };
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
+
+  if (e.button === 0 && onMap) {
+    hoverTile = { x: picked.tx, y: picked.ty };
+    selectedTile = { x: picked.tx, y: picked.ty };
+    refreshInspector();
+
+    if (activeTool === 'inspect') {
+      const unitNear = state.selectCombatUnitNear(picked.tx + 0.5, picked.ty + 0.5, 1.4);
+      selectedUnitIds.clear();
+      if (unitNear !== null) {
+        selectedUnitIds.add(unitNear);
+      }
+      hud.setSelectedSquadCount(selectedUnitIds.size, state);
+      sound.playClick();
+      return;
+    }
+
+    isPlacingDrag = true;
+    dragFlipBend = false;
+    dragStraightLock = isCorridorTool && e.shiftKey;
+    dragBlockGrid = activeTool === 'civ_road' && e.altKey;
+    dragStartTile = { x: picked.tx, y: picked.ty };
+    updatePreview();
+    canvas.setPointerCapture(e.pointerId);
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (isBoxSelecting && selectionScreenRect) {
+    const { sx, sy } = getCanvasCoords(e);
+    selectionScreenRect.x1 = sx;
+    selectionScreenRect.y1 = sy;
+    return;
+  }
+
+  if (isPanning) {
+    const dx = e.clientX - panLastX;
+    const dy = e.clientY - panLastY;
+    panLastX = e.clientX;
+    panLastY = e.clientY;
+    cam.x -= dx / cam.zoom;
+    cam.y -= dy / cam.zoom;
+    return;
+  }
+
+  const { sx, sy } = getCanvasCoords(e);
+  const picked = screenToTileElevated(sx, sy, state.tiles, cam, viewportW, viewportH, getTerrainMeshCache());
+  if (inBounds(picked.tx, picked.ty)) {
+    hoverTile = { x: picked.tx, y: picked.ty };
+    if (isPlacingDrag) {
+      dragStraightLock =
+        (activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail' || activeTool === 'civ_subway' || activeTool === 'civ_canal') &&
+        e.shiftKey;
+      dragBlockGrid = activeTool === 'civ_road' && e.altKey;
+    } else if (!selectedTile) {
+      hud.updateInspector(state.tiles[picked.ty][picked.tx], state, routeQueryActive);
+    }
+    updatePreview();
+  } else {
+    hoverTile = null;
+    if (!isPlacingDrag) previewTiles = [];
+  }
+});
+
+function finishPointerInteraction(e: PointerEvent): void {
+  if (isBoxSelecting && selectionScreenRect) {
+    isBoxSelecting = false;
+    const { x0, y0, x1, y1 } = selectionScreenRect;
+    selectionScreenRect = null;
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+
+    const distPx = Math.hypot(x1 - x0, y1 - y0);
+    if (!e.shiftKey) {
+      selectedUnitIds.clear();
+    }
+    if (distPx < 6) {
+      const picked = screenToTileElevated(x1, y1, state.tiles, cam, viewportW, viewportH, getTerrainMeshCache());
+      if (inBounds(picked.tx, picked.ty)) {
+        selectedTile = { x: picked.tx, y: picked.ty };
+        refreshInspector();
+        const uid = state.selectCombatUnitNear(picked.tx + 0.5, picked.ty + 0.5, 1.8);
+        if (uid !== null) {
+          if (e.shiftKey && selectedUnitIds.has(uid)) selectedUnitIds.delete(uid);
+          else selectedUnitIds.add(uid);
+        }
+      }
+    } else {
+      const rx0 = Math.min(x0, x1);
+      const rx1 = Math.max(x0, x1);
+      const ry0 = Math.min(y0, y1);
+      const ry1 = Math.max(y0, y1);
+      for (const u of state.units) {
+        if (u.hp <= 0 || u.civId !== state.chosenCivId || !isCombatUnitRole(u.role)) continue;
+        const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
+        const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
+        const elev = state.tiles[ty]?.[tx]?.elevation ?? 0;
+        const sp = tileToScreenElevated(u.x - 0.5, u.y - 0.5, elev, cam, viewportW, viewportH);
+        const uScreenX = sp.x;
+        const uScreenY = sp.y + (TILE_H * cam.zoom) / 2 - 4 * cam.zoom;
+        if (uScreenX >= rx0 && uScreenX <= rx1 && uScreenY >= ry0 && uScreenY <= ry1) {
+          selectedUnitIds.add(u.id);
+        }
+      }
+    }
+    hud.setSelectedSquadCount(selectedUnitIds.size, state);
+    if (selectedUnitIds.size > 0) {
+      hud.announce(`Selected ${selectedUnitIds.size} combat regiment(s). Right-click map to issue orders.`);
+    }
+    sound.playClick();
+    return;
+  }
+
+  if (isPanning) {
+    isPanning = false;
+    const dragDist = Math.hypot(e.clientX - panStartClientX, e.clientY - panStartClientY);
+    canvas.style.cursor = activeTool === 'pan' ? 'grab' : activeTool === 'inspect' ? 'help' : 'crosshair';
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+
+    if (e.type === 'pointerup' && panButton === 2 && dragDist <= 6) {
+      pruneSelectedUnits();
+      if (selectedUnitIds.size > 0) {
+        const { sx, sy } = getCanvasCoords(e);
+        const picked = screenToTileElevated(sx, sy, state.tiles, cam, viewportW, viewportH, getTerrainMeshCache());
+        if (inBounds(picked.tx, picked.ty)) {
+          const res = state.issueTacticalOrder([...selectedUnitIds], { x: picked.tx, y: picked.ty }, 'auto');
+          if (res.orderedCount > 0) {
+            hasUnsavedChanges = true;
+            hud.updateMetrics(state, true);
+            hud.announce(res.label);
+            if (res.orderKind === 'attack_unit' || res.orderKind === 'attack_tile') {
+              sound.playThunder();
+            } else {
+              sound.playBlessing();
+            }
+          }
+        }
+      }
+    }
+    panButton = 0;
+    return;
+  }
+
+  if (isPlacingDrag) {
+    isPlacingDrag = false;
+    const planSnap = currentCorridorPlan;
+    const startSnap = dragStartTile;
+    const coords = previewTiles.length > 0 ? previewTiles : startSnap ? [startSnap] : [];
+
+    const finishCommit = (res: { appliedCount: number; sound: string; reason?: string }) => {
+      if (res.appliedCount > 0) {
+        hasUnsavedChanges = true;
+        if (res.sound === 'bulldoze') sound.playBulldoze();
+        else if (res.sound === 'blessing') sound.playBlessing();
+        else if (res.sound === 'thunder') sound.playThunder();
+        else if (res.sound === 'roar') sound.playRoar();
+        else sound.playPlace(res.appliedCount);
+
+        hud.updateMetrics(state, true);
+        refreshInspector();
+        if (res.reason) hud.announce(res.reason);
+      } else if (res.reason) {
+        state.addChronicle(res.reason, 'warn');
+        hud.updateMetrics(state, true);
+        hud.announce(res.reason);
+        sound.playAlert();
+      }
+    };
+
+    // Single-click existing One-Way road with One-Way active flips direction for free
+    if (
+      activeTool === 'civ_road' &&
+      state.activeRoadStyle === 'one_way' &&
+      coords.length === 1 &&
+      state.tiles[coords[0].y]?.[coords[0].x]?.roadStyle === 'one_way'
+    ) {
+      if (state.reverseOneWayAt(coords[0].x, coords[0].y)) {
+        hasUnsavedChanges = true;
+        hud.updateMetrics(state, true);
+        hud.announce('Reversed One-Way street direction');
+        sound.playClick();
+        refreshInspector();
+      }
+    } else if (
+      planSnap &&
+      (activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway') &&
+      (planSnap.bridgeSpans.length > 0 ||
+        planSnap.tunnelBores.length > 0 ||
+        planSnap.mode === 'diagonal_45' ||
+        planSnap.mode === 'highway_2wide')
+    ) {
+      const commitWithPrompts = (chosenBridge: BridgeKind, tunnelOk: boolean) => {
+        if (planSnap.tunnelBores.length > 0 && !tunnelOk && !state.autoApproveTunnels) {
+          modals.openTunnelConfirmDialog(planSnap.tunnelBores[0], planSnap.cost, (autoChk) => {
+            if (autoChk) state.setAutoApproveTunnels(true);
+            finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: true, tool: activeTool }));
+          });
+          return;
+        }
+        finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: tunnelOk || state.autoApproveTunnels, tool: activeTool }));
+      };
+
+      if (planSnap.bridgeSpans.length > 0 && !bridgeRemembered) {
+        modals.openBridgePickerDialog(planSnap.bridgeSpans[0], (bk, remember) => {
+          state.setBridgeKind(bk);
+          if (remember) bridgeRemembered = true;
+          commitWithPrompts(bk, false);
+        });
+      } else {
+        commitWithPrompts(state.activeBridgeKind, false);
+      }
+    } else {
+      finishCommit(state.applyToolToTiles(activeTool, coords));
+    }
+
+    dragStartTile = null;
+    dragFlipBend = false;
+    dragBlockGrid = false;
+    dragStraightLock = false;
+    currentCorridorPlan = null;
+    updatePreview();
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+  }
+}
+
+canvas.addEventListener('pointerup', finishPointerInteraction);
+canvas.addEventListener('pointercancel', finishPointerInteraction);
+
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    const { sx, sy } = getCanvasCoords(e);
+    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    zoomAtScreenPoint(cam, cam.zoom * factor, sx, sy, viewportW, viewportH);
+  },
+  { passive: false }
+);
+
+// Interactive Minimap Panning
+let minimapDragging = false;
+function panFromMinimapEvent(e: PointerEvent): void {
+  if (followCam.isActive) {
+    followCam.stop();
+    syncFollowCamUI();
+  }
+  const rect = minimapCanvas.getBoundingClientRect();
+  const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+  centerCameraOnTile(cam, nx * MAP_SIZE, ny * MAP_SIZE);
+}
+
+minimapCanvas.addEventListener('pointerdown', (e) => {
+  minimapDragging = true;
+  minimapCanvas.setPointerCapture(e.pointerId);
+  panFromMinimapEvent(e);
+});
+minimapCanvas.addEventListener('pointermove', (e) => {
+  if (minimapDragging) panFromMinimapEvent(e);
+});
+minimapCanvas.addEventListener('pointerup', (e) => {
+  minimapDragging = false;
+  if (minimapCanvas.hasPointerCapture(e.pointerId)) minimapCanvas.releasePointerCapture(e.pointerId);
+});
+
+// Keyboard Shortcuts (WASD free for camera!)
+window.addEventListener('keydown', (e) => {
+  const activeEl = document.activeElement as HTMLElement | null;
+  const isTextEntry =
+    !!activeEl &&
+    (activeEl.tagName === 'TEXTAREA' ||
+      activeEl.isContentEditable ||
+      (activeEl.tagName === 'INPUT' &&
+        !['checkbox', 'radio', 'button', 'range'].includes((activeEl as HTMLInputElement).type.toLowerCase())));
+  if (
+    modals.isDilemmaActive() ||
+    document.querySelector('dialog[open]:not([popover])') ||
+    isTextEntry ||
+    activeEl?.closest('dialog:not([popover])') ||
+    activeEl?.closest('[popover="auto"]')
+  ) {
+    return;
+  }
+
+  if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+    const key = e.key.toLowerCase();
+    if (key === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      performUndo();
+    } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+      e.preventDefault();
+      performRedo();
+    }
+    return;
+  }
+
+  if (e.key === 'Tab' || e.key.toUpperCase() === 'R') {
+    if (isPlacingDrag) {
+      e.preventDefault();
+      dragFlipBend = !dragFlipBend;
+      updatePreview();
+      hud.announce('Flipped corner bend');
+      sound.playClick();
+      return;
+    }
+    if (
+      activeTool === 'civ_interchange_t' ||
+      activeTool === 'civ_interchange_clover' ||
+      activeTool === 'civ_highway_ramp'
+    ) {
+      e.preventDefault();
+      state.rotateActiveDecree();
+      updatePreview();
+      hud.announce(`Rotated decree (${state.activeDecreeRotation * 90}°)`);
+      sound.playClick();
+      return;
+    }
+  }
+
+  const keyUpper = e.key.toUpperCase();
+  if (e.key === '\\') {
+    e.preventDefault();
+    toggleUndergroundMode();
+    return;
+  }
+  if (e.shiftKey && keyUpper === 'F') {
+    e.preventDefault();
+    toggleFollowCam();
+    return;
+  }
+  if (e.shiftKey && keyUpper === 'C') {
+    e.preventDefault();
+    togglePhotoMode();
+    return;
+  }
+  if (e.shiftKey && keyUpper === 'G') {
+    e.preventDefault();
+    toggleRenderer3D();
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (photoMode) {
+      togglePhotoMode(false);
+      return;
+    }
+    if (followCam.isActive) {
+      followCam.stop();
+      syncFollowCamUI();
+      return;
+    }
+    if (selectedTile || selectedUnitIds.size > 0) {
+      selectedTile = null;
+      selectedUnitIds.clear();
+      hud.setSelectedSquadCount(0, state);
+      refreshInspector();
+      return;
+    }
+  }
+
+  if (
+    activeEl &&
+    (activeEl.tagName === 'INPUT' || activeEl.closest('button, a[href], summary, select, [role="toolbar"]'))
+  ) {
+    return;
+  }
+
+  if (e.code === 'Space') {
+    e.preventDefault();
+    setSpeed(simSpeed === 0 ? 1 : 0);
+    return;
+  }
+
+  keysPressed.add(e.code);
+
+  if (keyUpper === 'Q') {
+    rotateCamera(-1);
+    return;
+  }
+  if (keyUpper === 'E') {
+    rotateCamera(1);
+    return;
+  }
+  if (keyUpper === 'G') {
+    cycleSurveyGrid();
+    return;
+  }
+  if (e.key === '/' || e.key === '?') {
+    e.preventDefault();
+    routeQueryActive = !routeQueryActive;
+    refreshInspector();
+    hud.announce(routeQueryActive ? 'Route Query overlay enabled' : 'Route Query overlay hidden');
+    sound.playClick();
+    return;
+  }
+  if (!e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    for (const def of Object.values(TOOL_DEFS)) {
+      if (def.shortcut && def.shortcut === keyUpper) {
+        selectTool(def.id);
+        return;
+      }
+    }
+  }
+  for (const ov of OVERLAY_DEFS) {
+    if (ov.shortcut === e.key) {
+      selectOverlay(ov.id);
+      return;
+    }
+  }
+  if (e.key === '[' || e.key === ']') {
+    const idx = ROAD_STYLE_ORDER.indexOf(state.activeRoadStyle);
+    const step = e.key === ']' ? 1 : -1;
+    const nextStyle = ROAD_STYLE_ORDER[(idx + step + ROAD_STYLE_ORDER.length) % ROAD_STYLE_ORDER.length];
+    state.setRoadStyle(nextStyle);
+    if (activeTool !== 'civ_road') {
+      selectTool('civ_road');
+    } else {
+      hud.syncToolSelection(activeTool, state);
+    }
+    hud.syncRoadStyleSelection(nextStyle, state);
+    updatePreview();
+    hud.announce(`Road type set to ${ROAD_STYLE_DEFS[nextStyle].label}`);
+    sound.playClick();
+    return;
+  }
+  if (e.key === '+' || e.key === '=') {
+    zoomAtScreenPoint(cam, cam.zoom * 1.15, viewportW / 2, viewportH / 2, viewportW, viewportH);
+  } else if (e.key === '-' || e.key === '_') {
+    zoomAtScreenPoint(cam, cam.zoom / 1.15, viewportW / 2, viewportH / 2, viewportW, viewportH);
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  keysPressed.delete(e.code);
+});
+
+// Initial HUD Sync & 60 FPS Game Loop
+hud.syncToolSelection(activeTool, state);
+hud.syncDensitySelection(state.activeZoneDensity);
+hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+hud.syncSpeedSelection(simSpeed);
+hud.syncOverlaySelection(overlay);
+syncHudPlannerToggles();
+hud.syncAudioControls(sound, state);
+hud.updateMetrics(state, true);
+maybeOpenPendingDilemma();
+
+let lastTime = performance.now();
+let macroAccum = 0;
+let hudAccum = 0;
+let minimapFrame = 0;
+let rafId: number | null = null;
+let isViewportSkipped = false;
+
+function stopRenderLoop(): void {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+}
+
+function startRenderLoop(): void {
+  if (rafId === null && !isViewportSkipped && !document.hidden) {
+    lastTime = performance.now();
+    rafId = requestAnimationFrame(tick);
+  }
+}
+
+function tick(now: number): void {
+  rafId = null;
+  if (isViewportSkipped || document.hidden) return;
+
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+
+  // WASD / Arrow smooth camera pan
+  const activeEl = document.activeElement as HTMLElement | null;
+  const allowCameraKeys =
+    !modals.isDilemmaActive() &&
+    !document.querySelector('dialog[open]:not([popover])') &&
+    (!activeEl ||
+      (!activeEl.closest('dialog:not([popover])') &&
+        !activeEl.closest('[popover="auto"]') &&
+        !activeEl.closest('[role="toolbar"]') &&
+        activeEl.tagName !== 'SUMMARY' &&
+        activeEl.tagName !== 'INPUT'));
+
+  let manualPanning = isPanning;
+  if (allowCameraKeys) {
+    const panSpeed = (520 / cam.zoom) * dt;
+    if (keysPressed.has('KeyW') || keysPressed.has('ArrowUp')) {
+      cam.y -= panSpeed;
+      manualPanning = true;
+    }
+    if (keysPressed.has('KeyS') || keysPressed.has('ArrowDown')) {
+      cam.y += panSpeed;
+      manualPanning = true;
+    }
+    if (keysPressed.has('KeyA') || keysPressed.has('ArrowLeft')) {
+      cam.x -= panSpeed;
+      manualPanning = true;
+    }
+    if (keysPressed.has('KeyD') || keysPressed.has('ArrowRight')) {
+      cam.x += panSpeed;
+      manualPanning = true;
+    }
+  }
+  if (manualPanning && followCam.isActive) {
+    followCam.stop();
+    syncFollowCamUI();
+  }
+  if (!manualPanning && followCam.isActive) {
+    followCam.updateCamera(cam, state, dt);
+  }
+
+  const isPhotoMode = photoMode || document.body.classList.contains('photo-mode');
+
+  // Real-time Living Agents + Weather + Macro Civ/Elemental Ticks
+  let didMacroTick = false;
+  let didHudUpdate = false;
+  if (simSpeed > 0) {
+    const simDt = dt * (simSpeed === 1 ? 1.0 : simSpeed === 2 ? 2.0 : 3.6);
+    state.stepRealtime(simDt);
+
+    const tickDuration = simSpeed === 1 ? 1.35 : simSpeed === 2 ? 0.68 : 0.34;
+    macroAccum = Math.min(macroAccum + dt, tickDuration * 1.5);
+    if (macroAccum >= tickDuration) {
+      macroAccum -= tickDuration;
+      didMacroTick = true;
+      const { eraAdvanced } = state.stepWorldTick();
+      hasUnsavedChanges = true;
+      if (eraAdvanced) sound.playEraAdvance();
+      if (state.totalTicks % 45 === 0) {
+        scheduleBackgroundAutosave();
+      }
+    }
+
+    hudAccum += dt;
+    if (!didMacroTick && !isPhotoMode && hudAccum >= 0.5 && (minimapFrame + 1) % 6 !== 0) {
+      hudAccum = 0;
+      didHudUpdate = true;
+      pruneSelectedUnits();
+      hud.updateMetrics(state);
+      if (followCam.isActive) {
+        const diary = followCam.describeCommuteDiary(state);
+        hud.updateFollowCamCard(diary.title, diary.html);
+      }
+      if (selectedTile) {
+        refreshInspector();
+      }
+    }
+  }
+
+  maybeOpenPendingDilemma();
+
+  const draw3D = use3D && renderer3d !== null && viewLayer === 'surface';
+  if (canvas3d) canvas3d.hidden = !draw3D;
+  if (draw3D) {
+    renderer3d!.render(state, cam, viewportW, viewportH, {
+      timeSec: now / 1000,
+      dayTimeOverride: photoDayTimeOverride,
+      deferChunkSync: didMacroTick,
+    });
+  }
+  renderWorld(ctx, state, cam, viewportW, viewportH, {
+    overlayOnly: draw3D,
+    hoverTile: isPhotoMode ? null : hoverTile,
+    selectedTile: isPhotoMode ? null : selectedTile,
+    previewTiles: isPhotoMode ? [] : previewTiles,
+    previewCostFaith,
+    previewLabel,
+    activeTool,
+    overlay: isPhotoMode ? 'none' : overlay,
+    timeSec: now / 1000,
+    routeQueryActive: isPhotoMode ? false : routeQueryActive,
+    selectedUnitIds: isPhotoMode ? undefined : selectedUnitIds,
+    selectionScreenRect: isPhotoMode ? null : selectionScreenRect,
+    gridMode: isPhotoMode ? 'off' : gridMode,
+    showProblemBadges: isPhotoMode ? false : showProblemBadges,
+    previewDetails,
+    corridorPlan: isPhotoMode ? null : (isPlacingDrag ? currentCorridorPlan : null),
+    viewLayer,
+    undergroundFilters,
+    followTarget: followCam.target,
+    photoModeClean: isPhotoMode,
+    photoDayTimeOverride,
+  });
+
+  minimapFrame++;
+  if (!didMacroTick && !didHudUpdate && !isPhotoMode && minimapFrame % 6 === 0) {
+    renderMinimap(minimapCanvas, state, cam, viewportW, viewportH, overlay);
+  }
+  if (!didMacroTick && minimapFrame % 12 === 0) {
+    const center = screenToTileElevated(viewportW / 2, viewportH / 2, state.tiles, cam, viewportW, viewportH, getTerrainMeshCache());
+    let waterSamples = 0;
+    let urbanSamples = 0;
+    let totalSamples = 0;
+    for (let dy = -6; dy <= 6; dy += 3) {
+      for (let dx = -6; dx <= 6; dx += 3) {
+        const stTile = state.tiles[center.ty + dy]?.[center.tx + dx];
+        if (!stTile) continue;
+        totalSamples++;
+        if (stTile.elevation === 0) waterSamples++;
+        else if (stTile.structure !== 'none') urbanSamples++;
+      }
+    }
+    const denom = Math.max(1, totalSamples);
+    sound.updateAmbience(cam.zoom, waterSamples / denom, urbanSamples / denom);
+    sound.updateMusic(state.dayTime, state.season);
+  }
+
+  startRenderLoop();
+}
+
+// Pause heavy canvas & simulation work when off-screen (content-visibility) or backgrounded
+const viewportWrap = document.querySelector<HTMLElement>('.viewport-wrap');
+if (viewportWrap) {
+  viewportWrap.addEventListener('contentvisibilityautostatechange', (event) => {
+    isViewportSkipped = Boolean((event as { skipped?: boolean }).skipped);
+    if (isViewportSkipped) stopRenderLoop();
+    else startRenderLoop();
+  });
+
+  if (!('contentVisibility' in document.documentElement.style)) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          isViewportSkipped = !entry.isIntersecting;
+          if (isViewportSkipped) stopRenderLoop();
+          else startRenderLoop();
+        }
+      },
+      { rootMargin: '200px' }
+    );
+    observer.observe(viewportWrap);
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopRenderLoop();
+    if (hasUnsavedChanges) saveWorld(true);
+  } else {
+    startRenderLoop();
+  }
+});
+
+window.addEventListener('pagehide', () => {
+  if (hasUnsavedChanges) saveWorld(true);
+});
+
+if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')) {
+  (window as unknown as Record<string, unknown>).__isoDebug = {
+    getState: () => state,
+    cam,
+    focusTile: (x: number, y: number, zoom?: number) => {
+      centerCameraOnTile(cam, x, y);
+      if (typeof zoom === 'number' && Number.isFinite(zoom)) {
+        cam.zoom = clampZoom(zoom);
+      }
+    },
+    setDayTime: (t: number) => {
+      state.dayTime = t;
+      state.autoCycleDay = false;
+      hud.updateMetrics(state, true);
+    },
+    setUnderground: (on: boolean) => toggleUndergroundMode(on ? 'underground' : 'surface'),
+    setRenderer3D: (on: boolean) => toggleRenderer3D(on),
+    setQuality3D: (q: Quality3D) => renderer3d?.setQuality(q),
+    stats3D: () => renderer3d?.getStats() ?? null,
+    r3d: () => renderer3d,
+    /** Screenshot prep: pause sim, suppress & close dialogs. */
+    shotMode: (on = true) => {
+      debugNoDilemmas = on;
+      simSpeed = on ? 0 : 1;
+      document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((dlg) => dlg.close());
+    },
+    loadShowcase: () => {
+      const next = createShowcaseMetropolis();
+      state = next;
+      selectedTile = null;
+      selectedUnitIds.clear();
+      followCam.stop();
+      syncFollowCamUI();
+      const cap = state.getChosenCiv().capital ?? { x: 58, y: 58 };
+      centerCameraOnTile(cam, cap.x, cap.y);
+      cam.zoom = 1.38;
+      hud.updateMetrics(state, true);
+    },
+  };
+}
+
+startRenderLoop();

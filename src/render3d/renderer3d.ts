@@ -1,0 +1,1083 @@
+/**
+ * Renderer3D — Three.js WebGL2 renderer for Isometropolis.
+ *
+ * - Orthographic iso camera locked to the legacy 2:1 projection (isoCamera.ts) so all 2D
+ *   picking/overlay math keeps working; the 2D canvas is layered on top for UI overlays.
+ * - World split into 16×16-tile chunks; each chunk is rebuilt only when a hash of its tiles
+ *   (plus a 1-tile border) changes. Each chunk = a handful of merged, vertex-coloured meshes.
+ * - Sun/hemisphere lights + soft shadow map follow the day cycle; GTAO + bloom post-FX.
+ */
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { CameraState, MAP_SIZE, Season, Tile } from '../types.ts';
+import type { WorldState } from '../sim/engine.ts';
+import { getTerrainMeshCache } from '../render/sprites.ts';
+import type { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { getCameraRotation } from '../render/isoMath.ts';
+import { computeLightingRig } from '../render/lighting.ts';
+import { CHUNK, CHUNKS_PER_SIDE, PX_PER_UNIT, ROAD_LIFT, groundHeightAt, tileBaseY } from './coords3d.ts';
+import { syncIsoCamera, towardCameraDir } from './isoCamera.ts';
+import { GeoBatch } from './geoKit.ts';
+import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes.ts';
+import {
+  getEmissiveMaterial,
+  getGlassMaterial,
+  getMetalMaterial,
+  getNightUniform,
+  getStdMaterial,
+  getTerrainMaterial,
+  setMaterialsNightFactor,
+  setMaterialsTime,
+} from './materials3d.ts';
+import { buildTerrainChunk } from './terrain3d.ts';
+import { buildWaterChunk, getWaterMaterial } from './water3d.ts';
+import { buildRoadsChunk } from './roads3d.ts';
+import { buildBuildingsChunk } from './buildings3d.ts';
+import { buildVegetationChunk } from './vegetation3d.ts';
+import { DynamicLayer3D } from './dynamic3d.ts';
+
+export type Quality3D = 'low' | 'medium' | 'high';
+
+export interface Render3DOptions {
+  timeSec: number;
+  dayTimeOverride?: number | null;
+  seasonOverride?: Season | null;
+  hidden?: boolean;
+  deferChunkSync?: boolean;
+}
+
+const BUILDERS: ChunkBuilder[] = [buildTerrainChunk, buildWaterChunk, buildRoadsChunk, buildBuildingsChunk, buildVegetationChunk];
+
+const STR_SIG_MAP = new Map<string, number>();
+let nextStrSigId = 1;
+function strSigId(s: string): number {
+  let id = STR_SIG_MAP.get(s);
+  if (id === undefined) {
+    id = nextStrSigId++;
+    STR_SIG_MAP.set(s, id);
+  }
+  return id;
+}
+
+export function tileSig(t: Tile): number {
+  let h = 17;
+  h = (Math.imul(h, 31) + strSigId(t.structure)) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.terrain)) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.zone)) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.roadStyle ?? '')) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.bridgeKind ?? '')) | 0;
+  // Visual equivalence classes for missingUtility, damage, potholed condition, and buildProgress
+  const mu =
+    t.missingUtility === 'power'
+      ? 1
+      : t.missingUtility === 'road'
+        ? 2
+        : t.missingUtility === 'job'
+          ? 3
+          : 0;
+  h = (Math.imul(h, 31) + mu) | 0;
+  h = (Math.imul(h, 31) + (t.elevation | 0)) | 0;
+  h = (Math.imul(h, 31) + (t.level | 0)) | 0;
+  h = (Math.imul(h, 31) + (t.variant | 0)) | 0;
+  h = (Math.imul(h, 31) + (t.zoneDensity | 0)) | 0;
+  h = (Math.imul(h, 31) + (t.structureEra | 0)) | 0;
+  h = (Math.imul(h, 31) + ((t.buildProgress / 10) | 0)) | 0;
+  h = (Math.imul(h, 31) + (t.buildProgress >= 100 ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + ((t.districtId ?? -1) | 0)) | 0;
+  h = (Math.imul(h, 31) + ((t.roadDir ?? 9) | 0)) | 0;
+  h = (Math.imul(h, 31) + ((t.diagEdges ?? 0) | 0)) | 0;
+  h = (Math.imul(h, 31) + (t.powered === false ? 0 : t.powered === true ? 2 : 1)) | 0;
+  h = (Math.imul(h, 31) + (t.maxHp > 0 && t.hp < t.maxHp * 0.45 ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + (t.onFire > 0 ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + (t.plagueTimer > 0 ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + (t.breached ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + (t.blockaded ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + (t.manualStopKind === 'tram' ? 2 : t.manualStopKind === 'bus' ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + ((t.roadCondition ?? 100) < 60 ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + (t.waterPipe ? 1 : 0)) | 0;
+  if (t.multiTileOrigin) {
+    h = (Math.imul(h, 31) + (t.multiTileOrigin.x | 0)) | 0;
+    h = (Math.imul(h, 31) + (t.multiTileOrigin.y | 0)) | 0;
+  }
+  if (t.multiTileSize) {
+    h = (Math.imul(h, 31) + (t.multiTileSize.w | 0)) | 0;
+    h = (Math.imul(h, 31) + (t.multiTileSize.h | 0)) | 0;
+  }
+  if (t.elevatedDeck) {
+    const ed = t.elevatedDeck;
+    h = (Math.imul(h, 31) + (100 + (ed.kind === 'highway' ? 1 : 2) * 10 + (ed.roadDir ?? 9) + (ed.isRamp ? 50 : 0))) | 0;
+    h = (Math.imul(h, 31) + ((ed.rampConnectDir ?? 9) | 0)) | 0;
+    h = (Math.imul(h, 31) + ((ed.partnerOffset?.x ?? 0) | 0)) | 0;
+    h = (Math.imul(h, 31) + ((ed.partnerOffset?.y ?? 0) | 0)) | 0;
+    h = (Math.imul(h, 31) + ((ed.interchangeId ?? -1) | 0)) | 0;
+  }
+  if (t.tunnelTube) {
+    const tt = t.tunnelTube;
+    h =
+      (Math.imul(h, 31) +
+        (300 +
+          (tt.isPortal ? 1 : 0) +
+          (tt.portalDir ?? 9) * 3 +
+          (tt.kind === 'rail' ? 100 : 0) +
+          (tt.axis === 'EW' ? 200 : 0))) |
+      0;
+    h = (Math.imul(h, 31) + (tt.groupId | 0)) | 0;
+    h = (Math.imul(h, 31) + strSigId(tt.roadStyle ?? '')) | 0;
+    h = (Math.imul(h, 31) + ((tt.roadDir ?? 9) | 0)) | 0;
+  }
+  const flags =
+    (t.hasBusStop ? 1 : 0) +
+    (t.hasSubwayStation ? 2 : 0) +
+    (t.drawbridgeOpen ? 4 : 0) +
+    (t.hasRailCrossing ? 8 : 0) +
+    (t.historic ? 16 : 0) +
+    (t.hasOverpass ? 32 : 0) +
+    (t.isTunnel ? 64 : 0);
+  h = (Math.imul(h, 31) + flags) | 0;
+  h = (Math.imul(h, 31) + ((t.bridgeGroupId ?? -1) | 0)) | 0;
+  h = (Math.imul(h, 31) + ((t.ownerCivId ?? -1) | 0)) | 0;
+  return h;
+}
+
+export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): number {
+  let h = 7;
+  const xs = Math.max(0, cx * CHUNK - 1);
+  const xe = Math.min(MAP_SIZE, (cx + 1) * CHUNK + 1);
+  const ys = Math.max(0, cy * CHUNK - 1);
+  const ye = Math.min(MAP_SIZE, (cy + 1) * CHUNK + 1);
+  for (let y = ys; y < ye; y++) {
+    const row = tiles[y];
+    for (let x = xs; x < xe; x++) {
+      h = (Math.imul(h, 16777619) ^ tileSig(row[x])) | 0;
+    }
+  }
+  return h;
+}
+
+function makeBatches(): ChunkBatches {
+  return {
+    solid: new GeoBatch(),
+    emissive: new GeoBatch(),
+    glass: new GeoBatch(),
+    metal: new GeoBatch(),
+    ground: new GeoBatch(),
+    water: new GeoBatch(),
+  };
+}
+
+const MAX_LAMP_POOLS = 1536;
+const SLICE_BUDGET_MS = 2.0;
+const VEG_SLICES = 8;
+const BLDG_SLICES = CHUNK * 2;
+const ROADS_STAGE_START = 1 + VEG_SLICES;
+const BLDG_STAGE_START = ROADS_STAGE_START + CHUNK;
+const MESH_STAGE_START = BLDG_STAGE_START + BLDG_SLICES;
+const _UP = new THREE.Vector3(0, 1, 0);
+
+interface ChunkEntry {
+  group: THREE.Group;
+  sig: number;
+  built: boolean;
+  bounds: THREE.Box3;
+}
+
+interface PendingChunkJob {
+  idx: number;
+  sig: number;
+  season: Season;
+  batches: ChunkBatches;
+  meshes: THREE.Mesh[];
+  bounds: THREE.Box3;
+  // 0: terrain + water
+  // 1..8: vegetation 2-row slices
+  // 9..24: roads row 0..15
+  // 25..56: buildings half-row slices (16 rows * 2 halves)
+  // 57..62: batch toMesh (ground, solid, emissive, glass, metal, water)
+  // 63: complete
+  stage: number;
+}
+
+export interface DirtyChunkSyncState {
+  lastDirtyVersion: number;
+  lastFullDirtyVersion: number;
+  lastDirtyArrLen: number;
+}
+
+export function collectChunksToEnqueueOnDirty(
+  sync: DirtyChunkSyncState,
+  state: Pick<
+    WorldState,
+    'tiles' | 'renderDirtyVersion' | 'renderFullDirtyVersion' | 'dirtyTileCoords' | 'dirtyTileOverflow'
+  >,
+  chunkSigs: ReadonlyArray<number>
+): { chunks: number[]; fullScan: boolean } {
+  if (state.renderDirtyVersion === sync.lastDirtyVersion) {
+    return { chunks: [], fullScan: false };
+  }
+  const prevLen = sync.lastDirtyArrLen;
+  const fullVer = state.renderFullDirtyVersion ?? 0;
+  const fullDirtyChanged = fullVer !== sync.lastFullDirtyVersion;
+  const arrShrank = state.dirtyTileCoords.length < prevLen;
+  const overflowed = Boolean(state.dirtyTileOverflow) || state.dirtyTileCoords.length >= 512;
+
+  sync.lastDirtyVersion = state.renderDirtyVersion;
+  sync.lastFullDirtyVersion = fullVer;
+  sync.lastDirtyArrLen = state.dirtyTileCoords.length;
+
+  const chunks: number[] = [];
+  if (fullDirtyChanged || arrShrank || overflowed || state.dirtyTileCoords.length === prevLen) {
+    for (let i = 0; i < chunkSigs.length; i++) {
+      const cx = i % CHUNKS_PER_SIDE;
+      const cy = Math.floor(i / CHUNKS_PER_SIDE);
+      if (computeChunkSignature(state.tiles, cx, cy) !== chunkSigs[i]) {
+        chunks.push(i);
+      }
+    }
+    return { chunks, fullScan: true };
+  }
+
+  const seen = new Set<number>();
+  for (let k = prevLen; k < state.dirtyTileCoords.length; k++) {
+    const packed = state.dirtyTileCoords[k];
+    const tx = packed % MAP_SIZE;
+    const ty = Math.floor(packed / MAP_SIZE);
+    const cx0 = Math.max(0, Math.floor((tx - 1) / CHUNK));
+    const cx1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((tx + 1) / CHUNK));
+    const cy0 = Math.max(0, Math.floor((ty - 1) / CHUNK));
+    const cy1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((ty + 1) / CHUNK));
+    for (let cy = cy0; cy <= cy1; cy++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const idx = cy * CHUNKS_PER_SIDE + cx;
+        if (!seen.has(idx)) {
+          seen.add(idx);
+          chunks.push(idx);
+        }
+      }
+    }
+  }
+  return { chunks, fullScan: false };
+}
+
+export class Renderer3D {
+  public readonly canvas: HTMLCanvasElement;
+  public readonly renderer: THREE.WebGLRenderer;
+  public readonly scene = new THREE.Scene();
+  public readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
+  private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
+  private readonly hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5b6b3c, 0.55);
+  private readonly chunks: ChunkEntry[] = [];
+  private composer: EffectComposer | null = null;
+  private gtao: GTAOPass | null = null;
+  private bloom: UnrealBloomPass | null = null;
+  private quality: Quality3D = 'high';
+  private lastSigCheck = -1;
+  private readonly dirtySync: DirtyChunkSyncState = {
+    lastDirtyVersion: -1,
+    lastFullDirtyVersion: -1,
+    lastDirtyArrLen: 0,
+  };
+  private scanCursor = 0;
+  private lastSeason: Season | null = null;
+  private lastStateRef: WorldState | null = null;
+  private vw = 1;
+  private vh = 1;
+  private dpr = 1;
+  private readonly dynamic: DynamicLayer3D;
+  private readonly lampPoolMesh: THREE.InstancedMesh;
+  private readonly _frustum = new THREE.Frustum();
+  private readonly _projScreenMatrix = new THREE.Matrix4();
+  private readonly _padBox = new THREE.Box3();
+  private readonly _sunFwd = new THREE.Vector3();
+  private readonly _sunRight = new THREE.Vector3();
+  private readonly _sunUp = new THREE.Vector3();
+  private readonly _snappedTarget = new THREE.Vector3();
+  private readonly _tmpMat = new THREE.Matrix4();
+  private readonly _tmpPos = new THREE.Vector3();
+  private readonly _tmpQuat = new THREE.Quaternion();
+  private readonly _tmpScale = new THREE.Vector3();
+  private readonly _tmpNorm = new THREE.Vector3();
+  private lastShadowCamX = NaN;
+  private lastShadowCamZ = NaN;
+  private lastShadowZoom = NaN;
+  private lastShadowRot = -1;
+  private lastShadowDay = -1;
+  private shadowFrameCounter = 0;
+  private forceShadowNext = true;
+  private lampPoolsDirty = false;
+  private pendingJob: PendingChunkJob | null = null;
+  private readonly dirtyQueue: number[] = [];
+  private readonly dirtyQueueSet = new Set<number>();
+  private readonly chunkSigs: number[] = new Array(CHUNKS_PER_SIDE * CHUNKS_PER_SIDE).fill(0);
+  public lastFrameMs = 0;
+  public lastBuildMs = 0;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', alpha: false });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.info.autoReset = false;
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.4;
+    pmrem.dispose();
+
+    this.scene.background = new THREE.Color('#7fb3d9');
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.025;
+    this.sun.shadow.radius = 2.5;
+    this.scene.add(this.sun);
+    this.scene.add(this.sun.target);
+    this.scene.add(this.hemi);
+
+    for (let i = 0; i < CHUNKS_PER_SIDE * CHUNKS_PER_SIDE; i++) {
+      const group = new THREE.Group();
+      group.matrixAutoUpdate = false;
+      this.scene.add(group);
+      this.chunks.push({ group, sig: 0, built: false, bounds: new THREE.Box3() });
+    }
+    this.lampPoolMesh = this.createLampPoolMesh();
+    this.scene.add(this.lampPoolMesh);
+    this.dynamic = new DynamicLayer3D(this.scene);
+    this.setupComposer();
+  }
+
+  private createLampPoolMesh(): THREE.InstancedMesh {
+    const geo = new THREE.PlaneGeometry(1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uNight: getNightUniform() },
+      vertexShader: `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+}`,
+      fragmentShader: `
+uniform float uNight;
+varying vec2 vUv;
+void main() {
+  float d = length(vUv * 2.0 - 1.0);
+  if (d >= 1.0) discard;
+  float falloff = pow(1.0 - d, 1.8) * smoothstep(1.0, 0.15, d);
+  vec3 col = vec3(1.0, 0.56, 0.18) * (falloff * 0.44 * uNight);
+  gl_FragColor = vec4(col, 1.0);
+}`,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const inst = new THREE.InstancedMesh(geo, mat, MAX_LAMP_POOLS);
+    inst.count = 0;
+    inst.frustumCulled = false;
+    inst.renderOrder = 1;
+    inst.matrixAutoUpdate = false;
+    inst.visible = false;
+    return inst;
+  }
+
+  private rebuildLampPools(state: WorldState): void {
+    const mesh = getTerrainMeshCache();
+    const tiles = state.tiles;
+    let count = 0;
+    const addPool = (lx: number, lz: number, diameter: number, yOverride?: number): void => {
+      if (count >= MAX_LAMP_POOLS) return;
+      const hC = groundHeightAt(mesh, tiles, lx, lz);
+      const y = yOverride ?? hC + ROAD_LIFT + 0.036;
+      const hx = groundHeightAt(mesh, tiles, lx + 0.2, lz) - groundHeightAt(mesh, tiles, lx - 0.2, lz);
+      const hz = groundHeightAt(mesh, tiles, lx, lz + 0.2) - groundHeightAt(mesh, tiles, lx, lz - 0.2);
+      this._tmpNorm.set(-hx, 0.4, -hz).normalize();
+      this._tmpQuat.setFromUnitVectors(_UP, this._tmpNorm);
+      this._tmpPos.set(lx, y, lz);
+      this._tmpScale.set(diameter, 1, diameter);
+      this._tmpMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
+      this.lampPoolMesh.setMatrixAt(count++, this._tmpMat);
+    };
+
+    for (let ty = 0; ty < MAP_SIZE && count < MAX_LAMP_POOLS; ty++) {
+      const row = tiles[ty];
+      for (let tx = 0; tx < MAP_SIZE && count < MAX_LAMP_POOLS; tx++) {
+        const t = row[tx];
+        const st = t.structure;
+        if (st === 'none' || t.isTunnel) continue;
+        if (st === 'road') {
+          const rs = t.roadStyle ?? 'cobble';
+          if (rs === 'cobble') {
+            addPool(tx + 0.16, ty + 0.16, 1.65);
+            addPool(tx + 0.84, ty + 0.84, 1.65);
+          } else if (rs === 'street' && (tx + ty) % 2 === 0) {
+            addPool(tx + 0.18, ty + 0.18, 1.85);
+          } else if (rs === 'one_way' && (tx + ty) % 2 === 0) {
+            addPool(tx + 0.82, ty + 0.18, 1.85);
+          } else if (rs === 'tree_avenue' && (tx + ty) % 2 === 0) {
+            addPool(tx + 0.5, ty + 0.5, 2.05);
+          } else if (rs === 'bus_tram' && (tx + ty) % 2 === 0) {
+            addPool(tx + 0.5, ty + 0.5, 2.05);
+          } else if (rs === 'avenue_4lane' && (tx + ty) % 2 === 1) {
+            addPool(tx + 0.5, ty + 0.5, 2.1);
+          } else if (rs === 'highway' && (tx + ty) % 2 === 0) {
+            addPool(tx + 0.5, ty + 0.5, 1.95);
+          }
+        } else if (st === 'pedestrian_street') {
+          addPool(tx + 0.78, ty + 0.22, 1.85);
+        } else if (st === 'roundabout') {
+          addPool(tx + 0.5, ty + 0.5, 2.3);
+        } else if (st === 'canal' && (tx + ty) % 2 === 0) {
+          addPool(tx + 0.18, ty + 0.18, 1.7, tileBaseY(t) + 0.062);
+        } else if (st === 'park' && (tx + ty) % 2 === 0) {
+          addPool(tx + 0.5, ty + 0.5, 1.75);
+        } else if (
+          st === 'grand_central' ||
+          st === 'town_hall' ||
+          st === 'opera_house' ||
+          st === 'train_station' ||
+          st === 'ferry_terminal' ||
+          st === 'cargo_seaport' ||
+          st === 'stadium'
+        ) {
+          if (st === 'grand_central') {
+            addPool(tx + 0.5, ty + 0.5, 2.4, tileBaseY(t) + 0.048);
+          } else if (!t.multiTileOrigin || (t.multiTileOrigin.x === tx && t.multiTileOrigin.y === ty)) {
+            const w = t.multiTileSize?.w ?? 1;
+            const h = t.multiTileSize?.h ?? 1;
+            addPool(tx + w * 0.5, ty + h * 0.5, 2.3, tileBaseY(t) + 0.046);
+          }
+        }
+      }
+    }
+    this.lampPoolMesh.count = count;
+    this.lampPoolMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  public static isSupported(): boolean {
+    try {
+      const c = document.createElement('canvas');
+      return !!c.getContext('webgl2');
+    } catch {
+      return false;
+    }
+  }
+
+  private getTierRendererDpr(): number {
+    if (this.quality === 'high') return Math.min(this.dpr, 1.25);
+    return Math.min(this.dpr, 1.5);
+  }
+
+  private getTierComposerDpr(): number {
+    if (this.quality === 'high') return 1;
+    return Math.min(this.dpr, 1.25);
+  }
+
+  public setQuality(q: Quality3D): void {
+    this.quality = q;
+    const smSize = q === 'high' ? 2048 : 1024;
+    this.sun.shadow.mapSize.set(smSize, smSize);
+    this.sun.shadow.map?.dispose();
+    (this.sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
+    this.renderer.shadowMap.enabled = q !== 'low';
+    this.forceShadowNext = true;
+    this.setupComposer();
+    this.resize(this.vw, this.vh, this.dpr);
+  }
+
+  private setupComposer(): void {
+    if (this.composer) {
+      const passes = (this.composer as { passes?: Array<{ dispose?: () => void }> }).passes ?? [];
+      for (const pass of passes) {
+        pass.dispose?.();
+      }
+      if (this.gtao && !passes.includes(this.gtao)) this.gtao.dispose();
+      if (this.bloom && !passes.includes(this.bloom)) this.bloom.dispose();
+      this.composer.dispose();
+    } else {
+      this.gtao?.dispose();
+      this.bloom?.dispose();
+    }
+    this.composer = null;
+    this.gtao = null;
+    this.bloom = null;
+    if (this.quality === 'low') return;
+    const composer = new EffectComposer(this.renderer);
+    composer.addPass(new RenderPass(this.scene, this.camera));
+    const halfW = Math.max(1, Math.floor(this.vw * 0.5));
+    const halfH = Math.max(1, Math.floor(this.vh * 0.5));
+    if (this.quality === 'high') {
+      try {
+        const gtao = new GTAOPass(this.scene, this.camera, halfW, halfH);
+        gtao.output = GTAOPass.OUTPUT.Default;
+        gtao.blendIntensity = 0.78;
+        gtao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 8 });
+        gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 6 });
+        composer.addPass(gtao);
+        this.gtao = gtao;
+      } catch {
+        this.gtao = null;
+      }
+    }
+    const bloom = new UnrealBloomPass(new THREE.Vector2(halfW, halfH), 0.35, 0.55, 0.92);
+    composer.addPass(bloom);
+    this.bloom = bloom;
+    composer.addPass(new OutputPass());
+    this.composer = composer;
+    this.composer.setPixelRatio(this.getTierComposerDpr());
+    this.composer.setSize(Math.max(1, this.vw), Math.max(1, this.vh));
+    this.gtao?.setSize(halfW, halfH);
+    this.bloom?.setSize(halfW, halfH);
+  }
+
+  public resize(vw: number, vh: number, dpr: number): void {
+    this.vw = Math.max(1, vw);
+    this.vh = Math.max(1, vh);
+    this.dpr = Math.max(1, dpr);
+    this.renderer.setPixelRatio(this.getTierRendererDpr());
+    this.renderer.setSize(this.vw, this.vh, false);
+    if (this.composer) {
+      this.composer.setPixelRatio(this.getTierComposerDpr());
+      this.composer.setSize(this.vw, this.vh);
+      const halfW = Math.max(1, Math.floor(this.vw * 0.5));
+      const halfH = Math.max(1, Math.floor(this.vh * 0.5));
+      this.gtao?.setSize(halfW, halfH);
+      this.bloom?.setSize(halfW, halfH);
+    }
+  }
+
+  /** Forces every chunk to rebuild on the next frame (e.g. after loading a new world). */
+  public invalidateAll(): void {
+    this.cancelPendingJob();
+    this.dirtyQueue.length = 0;
+    this.dirtyQueueSet.clear();
+    for (let i = 0; i < this.chunks.length; i++) {
+      this.chunks[i].sig = 0x7fffffff;
+      this.chunks[i].built = false;
+      this.chunkSigs[i] = 0x7fffffff;
+    }
+    this.lampPoolsDirty = true;
+    this.forceShadowNext = true;
+  }
+
+  private cancelPendingJob(): void {
+    if (!this.pendingJob) return;
+    for (const m of this.pendingJob.meshes) {
+      m.geometry?.dispose();
+    }
+    this.pendingJob = null;
+  }
+
+  private enqueueChunk(idx: number): void {
+    if (!this.dirtyQueueSet.has(idx)) {
+      this.dirtyQueueSet.add(idx);
+      this.dirtyQueue.push(idx);
+    }
+  }
+
+  private disposeGroup(group: THREE.Group): void {
+    for (const child of group.children) {
+      const m = child as THREE.Mesh;
+      m.geometry?.dispose();
+    }
+    group.clear();
+  }
+
+  public dispose(): void {
+    this.cancelPendingJob();
+    this.dirtyQueue.length = 0;
+    this.dirtyQueueSet.clear();
+    if (this.composer) {
+      const passes = (this.composer as { passes?: Array<{ dispose?: () => void }> }).passes ?? [];
+      for (const pass of passes) {
+        pass.dispose?.();
+      }
+      if (this.gtao && !passes.includes(this.gtao)) this.gtao.dispose();
+      if (this.bloom && !passes.includes(this.bloom)) this.bloom.dispose();
+      this.composer.dispose();
+      this.composer = null;
+      this.gtao = null;
+      this.bloom = null;
+    }
+    for (const c of this.chunks) {
+      this.disposeGroup(c.group);
+    }
+    this.dynamic.dispose();
+    this.lampPoolMesh.geometry.dispose();
+    (this.lampPoolMesh.material as THREE.Material).dispose();
+    this.sun.shadow.map?.dispose();
+    this.scene.environment?.dispose();
+    this.scene.environment = null;
+    this.renderer.dispose();
+  }
+
+  private buildChunk(state: WorldState, idx: number, season: Season): void {
+    const cx = idx % CHUNKS_PER_SIDE;
+    const cy = Math.floor(idx / CHUNKS_PER_SIDE);
+    const entry = this.chunks[idx];
+    this.disposeGroup(entry.group);
+    entry.bounds.makeEmpty();
+    const batches = makeBatches();
+    const ctx: ChunkBuildContext = {
+      state,
+      tiles: state.tiles,
+      mesh: getTerrainMeshCache(),
+      x0: cx * CHUNK,
+      y0: cy * CHUNK,
+      x1: (cx + 1) * CHUNK,
+      y1: (cy + 1) * CHUNK,
+      season,
+      batches,
+    };
+    for (const b of BUILDERS) {
+      try {
+        b(ctx);
+      } catch (err) {
+        console.warn('[3D] chunk builder failed', err);
+      }
+    }
+    const add = (m: THREE.Mesh | null): void => {
+      if (m) {
+        entry.group.add(m);
+        if (m.geometry.boundingBox) entry.bounds.union(m.geometry.boundingBox);
+      }
+    };
+    add(batches.ground.toMesh(getTerrainMaterial(), false, true));
+    add(batches.solid.toMesh(getStdMaterial(), true, true));
+    add(batches.emissive.toMesh(getEmissiveMaterial(), true, true, true));
+    add(batches.glass.toMesh(getGlassMaterial(), true, true, true));
+    add(batches.metal.toMesh(getMetalMaterial(), true, true));
+    add(batches.water.toMesh(getWaterMaterial(), false, true, true));
+    entry.built = true;
+  }
+
+  private stepPendingJob(state: WorldState, mesh: TerrainMeshCache, job: PendingChunkJob): boolean {
+    const cx = job.idx % CHUNKS_PER_SIDE;
+    const cy = Math.floor(job.idx / CHUNKS_PER_SIDE);
+    const x0 = cx * CHUNK;
+    const x1 = (cx + 1) * CHUNK;
+    const cy0 = cy * CHUNK;
+    const cy1 = (cy + 1) * CHUNK;
+    const s = job.stage;
+
+    if (s === 0) {
+      const ctx: ChunkBuildContext = {
+        state,
+        tiles: state.tiles,
+        mesh,
+        x0,
+        y0: cy0,
+        x1,
+        y1: cy1,
+        season: job.season,
+        batches: job.batches,
+      };
+      for (const b of [buildTerrainChunk, buildWaterChunk]) {
+        try {
+          b(ctx);
+        } catch (err) {
+          console.warn('[3D] chunk builder failed', err);
+        }
+      }
+      job.stage = 1;
+      return false;
+    }
+
+    if (s >= 1 && s < ROADS_STAGE_START) {
+      const slice = s - 1;
+      const rowsPerSlice = CHUNK / VEG_SLICES;
+      const y0 = cy0 + slice * rowsPerSlice;
+      const ctx: ChunkBuildContext = {
+        state,
+        tiles: state.tiles,
+        mesh,
+        x0,
+        y0,
+        x1,
+        y1: y0 + rowsPerSlice,
+        season: job.season,
+        batches: job.batches,
+      };
+      try {
+        buildVegetationChunk(ctx);
+      } catch (err) {
+        console.warn('[3D] vegetation slice failed', err);
+      }
+      job.stage = s + 1;
+      return false;
+    }
+
+    if (s >= ROADS_STAGE_START && s < BLDG_STAGE_START) {
+      const row = s - ROADS_STAGE_START;
+      const ctx: ChunkBuildContext = {
+        state,
+        tiles: state.tiles,
+        mesh,
+        x0,
+        y0: cy0 + row,
+        x1,
+        y1: cy0 + row + 1,
+        season: job.season,
+        batches: job.batches,
+      };
+      try {
+        buildRoadsChunk(ctx);
+      } catch (err) {
+        console.warn('[3D] roads slice failed', err);
+      }
+      job.stage = s + 1;
+      return false;
+    }
+
+    if (s >= BLDG_STAGE_START && s < MESH_STAGE_START) {
+      const sliceIdx = s - BLDG_STAGE_START;
+      const row = sliceIdx >> 1;
+      const half = sliceIdx & 1;
+      const midX = x0 + (CHUNK >> 1);
+      const ctx: ChunkBuildContext = {
+        state,
+        tiles: state.tiles,
+        mesh,
+        x0: half === 0 ? x0 : midX,
+        y0: cy0 + row,
+        x1: half === 0 ? midX : x1,
+        y1: cy0 + row + 1,
+        season: job.season,
+        batches: job.batches,
+      };
+      try {
+        buildBuildingsChunk(ctx);
+      } catch (err) {
+        console.warn('[3D] buildings slice failed', err);
+      }
+      job.stage = s + 1;
+      return false;
+    }
+
+    const meshStage = s - MESH_STAGE_START;
+    let m: THREE.Mesh | null = null;
+    if (meshStage === 0) m = job.batches.ground.toMesh(getTerrainMaterial(), false, true);
+    else if (meshStage === 1) m = job.batches.solid.toMesh(getStdMaterial(), true, true);
+    else if (meshStage === 2) m = job.batches.emissive.toMesh(getEmissiveMaterial(), true, true, true);
+    else if (meshStage === 3) m = job.batches.glass.toMesh(getGlassMaterial(), true, true, true);
+    else if (meshStage === 4) m = job.batches.metal.toMesh(getMetalMaterial(), true, true);
+    else if (meshStage === 5) m = job.batches.water.toMesh(getWaterMaterial(), false, true, true);
+
+    if (m) {
+      job.meshes.push(m);
+      if (m.geometry.boundingBox) job.bounds.union(m.geometry.boundingBox);
+    }
+
+    if (meshStage >= 5) {
+      job.stage = MESH_STAGE_START + 6;
+      return true;
+    }
+    job.stage = s + 1;
+    return false;
+  }
+
+  private syncChunks(state: WorldState, season: Season, now: number): number {
+    const t0 = performance.now();
+    const mesh = getTerrainMeshCache();
+    mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
+    const stateChanged = this.lastStateRef !== state;
+    const seasonChanged = this.lastSeason !== season;
+    if (stateChanged || seasonChanged) {
+      this.lastStateRef = state;
+      this.lastSeason = season;
+      this.invalidateAll();
+      this.dirtySync.lastDirtyVersion = -1;
+      this.dirtySync.lastFullDirtyVersion = -1;
+      this.dirtySync.lastDirtyArrLen = 0;
+      this.scanCursor = 0;
+    }
+
+    const allBuilt = this.chunks.every((c) => c.built);
+    let rebuilt = 0;
+
+    if (!allBuilt) {
+      for (let i = 0; i < this.chunks.length; i++) {
+        const entry = this.chunks[i];
+        if (entry.built) continue;
+        const cx = i % CHUNKS_PER_SIDE;
+        const cy = Math.floor(i / CHUNKS_PER_SIDE);
+        entry.sig = computeChunkSignature(state.tiles, cx, cy);
+        this.chunkSigs[i] = entry.sig;
+        this.buildChunk(state, i, season);
+        rebuilt++;
+      }
+      this.dirtySync.lastDirtyVersion = state.renderDirtyVersion;
+      this.dirtySync.lastFullDirtyVersion = state.renderFullDirtyVersion;
+      this.dirtySync.lastDirtyArrLen = state.dirtyTileCoords.length;
+      if (rebuilt > 0) {
+        this.lastBuildMs = performance.now() - t0;
+        this.lampPoolsDirty = true;
+      }
+      return rebuilt;
+    }
+
+    if (state.renderDirtyVersion !== this.dirtySync.lastDirtyVersion) {
+      for (let i = 0; i < this.chunks.length; i++) {
+        this.chunkSigs[i] = this.chunks[i].sig;
+      }
+      const { chunks, fullScan } = collectChunksToEnqueueOnDirty(
+        this.dirtySync,
+        state,
+        this.chunkSigs
+      );
+      for (const idx of chunks) {
+        this.enqueueChunk(idx);
+      }
+      if (fullScan) {
+        this.lastSigCheck = -1;
+      }
+    }
+
+    // Incremental round-robin signature scan (queues any drifted chunks without blocking)
+    const scanCount = this.lastSigCheck < 0 ? 4 : 1;
+    this.lastSigCheck = now;
+    for (let step = 0; step < scanCount; step++) {
+      const i = this.scanCursor;
+      this.scanCursor = (this.scanCursor + 1) % this.chunks.length;
+      const cx = i % CHUNKS_PER_SIDE;
+      const cy = Math.floor(i / CHUNKS_PER_SIDE);
+      const sig = computeChunkSignature(state.tiles, cx, cy);
+      if (this.chunks[i].sig !== sig) {
+        this.enqueueChunk(i);
+      }
+    }
+
+    // Time-sliced incremental chunk rebuild within SLICE_BUDGET_MS
+    let didWork = false;
+    while (performance.now() - t0 < SLICE_BUDGET_MS || (!didWork && performance.now() - t0 < SLICE_BUDGET_MS * 1.35)) {
+      if (!this.pendingJob) {
+        let nextIdx = -1;
+        let nextSig = 0;
+        while (this.dirtyQueue.length > 0) {
+          const cand = this.dirtyQueue.shift()!;
+          this.dirtyQueueSet.delete(cand);
+          const cx = cand % CHUNKS_PER_SIDE;
+          const cy = Math.floor(cand / CHUNKS_PER_SIDE);
+          const sig = computeChunkSignature(state.tiles, cx, cy);
+          if (this.chunks[cand].sig !== sig) {
+            nextIdx = cand;
+            nextSig = sig;
+            break;
+          }
+        }
+        if (nextIdx < 0) break;
+        this.pendingJob = {
+          idx: nextIdx,
+          sig: nextSig,
+          season,
+          batches: makeBatches(),
+          meshes: [],
+          bounds: new THREE.Box3(),
+          stage: 0,
+        };
+      }
+
+      const job = this.pendingJob;
+      // If we are about to run a heavy toMesh('solid'|'emissive') stage after spending > 0.5ms, yield to next frame
+      const meshStage = job.stage - MESH_STAGE_START;
+      if (
+        (didWork || performance.now() - t0 > 0.5) &&
+        ((meshStage === 1 && job.batches.solid.vertexCount > 15000) ||
+          (meshStage === 2 && job.batches.emissive.vertexCount > 12000))
+      ) {
+        break;
+      }
+
+      didWork = true;
+      const done = this.stepPendingJob(state, mesh, job);
+      if (done) {
+        const entry = this.chunks[job.idx];
+        this.disposeGroup(entry.group);
+        for (const m of job.meshes) {
+          entry.group.add(m);
+        }
+        entry.bounds.copy(job.bounds);
+        entry.sig = job.sig;
+        this.chunkSigs[job.idx] = job.sig;
+        entry.built = true;
+        this.pendingJob = null;
+        rebuilt++;
+        this.lampPoolsDirty = true;
+        // Re-check if tiles changed while slicing this chunk
+        const cx = job.idx % CHUNKS_PER_SIDE;
+        const cy = Math.floor(job.idx / CHUNKS_PER_SIDE);
+        if (computeChunkSignature(state.tiles, cx, cy) !== entry.sig) {
+          this.enqueueChunk(job.idx);
+        }
+        break;
+      }
+    }
+
+    this.lastBuildMs = didWork ? performance.now() - t0 : 0;
+    return rebuilt;
+  }
+
+  private updateLighting(dayTime: number, season: Season, target: THREE.Vector3, rot: number, halfExtent: number): number {
+    const rig = computeLightingRig(dayTime, season);
+    const nf = rig.nightFactor;
+    setMaterialsNightFactor(nf);
+
+    // Sun from screen-left, slightly behind (rotates with camera so the look stays consistent):
+    // screen-left faces are sunlit, shadows fall to the lower-right like the reference art.
+    const [tdx, tdz] = towardCameraDir(rot);
+    const rightX = tdz, rightZ = -tdx; // screen-right direction on the ground
+    const mod = ((dayTime % 1) + 1) % 1;
+    const sweep = (mod - 0.45) * 0.6; // gentle sun swing through the day
+    let hx = -rightX * 1.0 - tdx * (0.3 + sweep);
+    let hz = -rightZ * 1.0 - tdz * (0.3 + sweep);
+    const hl = Math.hypot(hx, hz) || 1;
+    hx /= hl;
+    hz /= hl;
+    const elev = THREE.MathUtils.lerp(0.78, 0.45, Math.min(1, Math.abs(mod - 0.45) * 2.2));
+    const dist = 150;
+    const cosE = Math.cos(elev);
+    this._sunFwd.set(hx * cosE, Math.sin(elev), hz * cosE).normalize();
+    this._sunRight.crossVectors(_UP, this._sunFwd).normalize();
+    this._sunUp.crossVectors(this._sunFwd, this._sunRight);
+
+    const ext = Math.min(64, Math.ceil((halfExtent * 1.15 + 4) * 2) / 2);
+    const mapSize = Math.max(1, this.sun.shadow.mapSize.x);
+    const texelWorld = (2 * ext) / mapSize;
+    const u = Math.round(target.dot(this._sunRight) / texelWorld) * texelWorld;
+    const v = Math.round(target.dot(this._sunUp) / texelWorld) * texelWorld;
+    const w = target.dot(this._sunFwd);
+
+    this._snappedTarget
+      .set(0, 0, 0)
+      .addScaledVector(this._sunRight, u)
+      .addScaledVector(this._sunUp, v)
+      .addScaledVector(this._sunFwd, w);
+
+    this.sun.target.position.copy(this._snappedTarget);
+    this.sun.position.copy(this._snappedTarget).addScaledVector(this._sunFwd, dist);
+    this.sun.target.updateMatrixWorld();
+    this.sun.updateMatrixWorld();
+
+    const dayCol = new THREE.Color('#fff2da');
+    const goldCol = new THREE.Color('#ffc58a');
+    const moonCol = new THREE.Color('#7fa2f0');
+    const golden = rig.phase === 'golden_hour' || rig.phase === 'dawn' ? 1 : 0;
+    const sunCol = dayCol.clone().lerp(goldCol, golden * 0.75).lerp(moonCol, nf);
+    this.sun.color.copy(sunCol);
+    this.sun.intensity = THREE.MathUtils.lerp(2.15, 0.26, nf) * (golden ? 0.88 : 1);
+    this.hemi.color.set(nf > 0.5 ? '#2c427a' : '#d4e8ff');
+    this.hemi.groundColor.set(nf > 0.5 ? '#0f1628' : '#526138');
+    this.hemi.intensity = THREE.MathUtils.lerp(0.55, 0.26, nf);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.36, 0.05, nf);
+    const bgDay = new THREE.Color('#86b9de');
+    const bgNight = new THREE.Color('#070d1c');
+    (this.scene.background as THREE.Color).copy(bgDay.lerp(bgNight, nf));
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.98, 1.02, nf);
+
+    const sc = this.sun.shadow.camera;
+    sc.left = -ext;
+    sc.right = ext;
+    sc.top = ext;
+    sc.bottom = -ext;
+    sc.near = 1;
+    sc.far = 400;
+    sc.updateProjectionMatrix();
+
+    if (this.bloom) {
+      this.bloom.enabled = nf >= 0.05;
+      this.bloom.strength = THREE.MathUtils.lerp(0.10, 0.42, nf);
+      this.bloom.threshold = THREE.MathUtils.lerp(1.05, 0.92, nf);
+      this.bloom.radius = 0.55;
+    }
+    return nf;
+  }
+
+  public render(state: WorldState, cam: CameraState, vw: number, vh: number, opts: Render3DOptions): void {
+    const t0 = performance.now();
+    if (Math.abs(vw - this.vw) > 0.5 || Math.abs(vh - this.vh) > 0.5) {
+      this.resize(vw, vh, this.dpr || Math.min(window.devicePixelRatio || 1, 2));
+    }
+    // Seasons are intentionally disabled for the 3D look (user request): always render Summer.
+    const season: Season = 'Summer';
+    void opts.seasonOverride;
+    const dayTime = opts.dayTimeOverride ?? state.dayTime;
+    setMaterialsTime(opts.timeSec);
+    const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec);
+
+    const target = syncIsoCamera(this.camera, cam, vw, vh);
+    const rot = getCameraRotation(cam);
+    const halfW = vw / 2 / (cam.zoom * PX_PER_UNIT);
+    const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
+    const halfExtent = Math.max(halfW, halfH);
+    const nf = this.updateLighting(dayTime, 'Summer', target, rot, halfExtent);
+
+    // Orthographic frustum culling with world Box3 + shadow caster margin
+    const cullR = Math.hypot(halfW, 2 * halfH) + CHUNK * 1.5;
+    this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
+    for (let i = 0; i < this.chunks.length; i++) {
+      const c = this.chunks[i];
+      if (c.bounds.isEmpty()) {
+        c.group.visible = false;
+        continue;
+      }
+      this._padBox.copy(c.bounds);
+      this._padBox.min.x -= 3.0;
+      this._padBox.max.x += 3.0;
+      this._padBox.min.z -= 3.0;
+      this._padBox.max.z += 3.0;
+      this._padBox.min.y -= 0.5;
+      this._padBox.max.y += 0.5;
+      c.group.visible = this._frustum.intersectsBox(this._padBox);
+    }
+
+    this.lampPoolMesh.visible = nf > 0.05;
+    if (nf > 0.05 && this.lampPoolsDirty) {
+      this.rebuildLampPools(state);
+      this.lampPoolsDirty = false;
+    }
+    this.dynamic.update(state, opts.timeSec, nf, target, cullR);
+
+    this.shadowFrameCounter++;
+    if (
+      !opts.deferChunkSync &&
+      this.renderer.shadowMap.enabled &&
+      (this.forceShadowNext ||
+        rebuilt > 0 ||
+        Math.abs(target.x - this.lastShadowCamX) > 0.01 ||
+        Math.abs(target.z - this.lastShadowCamZ) > 0.01 ||
+        cam.zoom !== this.lastShadowZoom ||
+        rot !== this.lastShadowRot ||
+        Math.abs(dayTime - this.lastShadowDay) > 0.002 ||
+        (this.shadowFrameCounter % 24 === 0 && this.lastBuildMs < 1.0))
+    ) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.forceShadowNext = false;
+      this.lastShadowCamX = target.x;
+      this.lastShadowCamZ = target.z;
+      this.lastShadowZoom = cam.zoom;
+      this.lastShadowRot = rot;
+      this.lastShadowDay = dayTime;
+    }
+
+    this.renderer.info.reset();
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+    this.lastFrameMs = performance.now() - t0;
+  }
+
+  public getStats(): { calls: number; triangles: number; frameMs: number; buildMs: number } {
+    const info = this.renderer.info.render;
+    return { calls: info.calls, triangles: info.triangles, frameMs: this.lastFrameMs, buildMs: this.lastBuildMs };
+  }
+}

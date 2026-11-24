@@ -1,0 +1,344 @@
+import { ZONE_META, getEffectiveRoadStyle, hasSubwayStation, isMegaWonder } from '../sim/constants.ts';
+import { WorldState } from '../sim/engine.ts';
+import { CameraState, MAP_SIZE, OverlayMode } from '../types.ts';
+import { screenToTile } from './isoMath.ts';
+import { createScratchCanvas, getScratch2D, type ScratchCanvas } from './textureAtlas.ts';
+
+const abgrCache = new Map<string, number>();
+
+function hexToAbgr(hex: string): number {
+  let cached = abgrCache.get(hex);
+  if (cached !== undefined) return cached;
+  let clean = hex.startsWith('#') ? hex.slice(1) : hex;
+  if (clean.length === 3) {
+    clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
+  }
+  const r = parseInt(clean.slice(0, 2), 16) || 0;
+  const g = parseInt(clean.slice(2, 4), 16) || 0;
+  const b = parseInt(clean.slice(4, 6), 16) || 0;
+  cached = ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+  abgrCache.set(hex, cached);
+  return cached;
+}
+
+let minimapScratch: ScratchCanvas | null = null;
+let minimapImageData: ImageData | null = null;
+let minimapPixels: Uint32Array | null = null;
+let lastMinimapDirtyVersion = -1;
+let lastMinimapTotalTicks = -1;
+let lastMinimapOverlay: OverlayMode | null = null;
+let lastMinimapTilesRef: WorldState['tiles'] | null = null;
+
+function getMinimapColor(state: WorldState, x: number, y: number, overlay: OverlayMode): string {
+  const t = state.tiles[y][x];
+  if (t.terrain === 'lava') return '#ef4444';
+  if (t.onFire > 0) return '#f97316';
+
+  if (overlay === 'zoning' && t.zone !== 'none') {
+    return ZONE_META[t.zone].solid;
+  }
+  if (overlay === 'realms' && t.ownerCivId !== null) {
+    return state.getCiv(t.ownerCivId)?.color ?? '#94a3b8';
+  }
+  if (overlay === 'fertility' && t.elevation > 0) {
+    return t.fertility > 70 ? '#22c55e' : t.fertility > 40 ? '#eab308' : '#78350f';
+  }
+  if (overlay === 'resources' && t.resourceNode !== 'none') {
+    return t.resourceNode === 'gold_ore' ? '#facc15' : t.resourceNode === 'stone' ? '#cbd5e1' : '#16a34a';
+  }
+  if (overlay === 'threats') {
+    if (t.blockaded) return '#ef4444';
+    if (t.breached) return '#f97316';
+    if (t.structure === 'sea_fort' || t.structure === 'citadel' || t.structure === 'watchtower') return '#38bdf8';
+    if (t.elevation > 0) return t.plagueTimer > 0 ? '#a855f7' : '#1e293b';
+  }
+  if (overlay === 'civic' && t.elevation > 0) {
+    if (t.plagueTimer > 0) return '#dc2626';
+    if (t.structure === 'hospital' || t.structure === 'granary') return '#34d399';
+    if (t.structure === 'aqueduct' || t.moisture >= 58) return '#0ea5e9';
+  }
+  if (overlay === 'trade' && t.ownerCivId !== null) {
+    if (
+      t.structure === 'market' ||
+      t.structure === 'bank' ||
+      t.structure === 'emporium' ||
+      t.structure === 'warehouse' ||
+      t.structure === 'town_hall' ||
+      t.structure === 'dock' ||
+      t.structure === 'airdock' ||
+      t.structure === 'granary' ||
+      t.structure === 'gate' ||
+      t.structure === 'cargo_seaport' ||
+      t.structure === 'ferry_terminal' ||
+      t.structure === 'freight_depot' ||
+      t.structure === 'toll_booth'
+    ) {
+      return '#facc15';
+    }
+    if (t.structure === 'canal' || t.structure === 'drawbridge') return '#38bdf8';
+    if (t.structure === 'road' || t.structure === 'bridge' || t.elevatedDeck?.kind === 'highway') return '#a855f7';
+  }
+  if (overlay === 'traffic') {
+    if (
+      t.structure === 'transit_depot' ||
+      hasSubwayStation(t) ||
+      t.structure === 'train_station' ||
+      t.structure === 'ferry_terminal' ||
+      t.structure === 'parking_garage' ||
+      t.structure === 'transit_portal'
+    ) {
+      return '#22d3ee';
+    }
+    if (t.structure === 'cargo_seaport') return '#38bdf8';
+    if (t.structure === 'canal') return '#0284c7';
+    if (t.structure === 'rail_track' || t.structure === 'rail_bridge' || t.elevatedDeck?.kind === 'el_rail') return '#f59e0b';
+    if (t.structure === 'pedestrian_street') return '#4ade80';
+    if (t.subwayTunnel && t.structure === 'none') return '#06b6d4';
+    if (
+      t.structure === 'road' ||
+      t.structure === 'bridge' ||
+      t.structure === 'gate' ||
+      t.structure === 'drawbridge' ||
+      t.structure === 'roundabout' ||
+      t.structure === 'toll_booth' ||
+      t.structure === 'highway_ramp' ||
+      t.structure === 'highway_interchange' ||
+      t.elevatedDeck?.kind === 'highway'
+    ) {
+      const tl = t.trafficLoad ?? 0;
+      return tl >= 68 ? '#ef4444' : tl >= 38 ? '#eab308' : '#22c55e';
+    }
+    if (t.structure !== 'none' && t.ownerCivId !== null) {
+      return t.roadConnected ? '#38bdf8' : '#f97316';
+    }
+  }
+  if (overlay === 'noise' && t.elevation > 0) {
+    const nl = t.noiseLevel ?? 0;
+    if (nl >= 52) return '#ef4444';
+    if (nl >= 26) return '#f59e0b';
+    if (t.structure !== 'none') return '#22c55e';
+  }
+  if (overlay === 'land_value' && t.elevation > 0) {
+    const lv = t.landValue ?? 40;
+    if ((t.pollution ?? 0) >= 45 || lv < 35) return '#b45309';
+    if (lv >= 70) return '#a855f7';
+    if (lv >= 52) return '#38bdf8';
+  }
+  if (overlay === 'utilities') {
+    if (t.structure === 'power_plant' || t.structure === 'substation') return '#facc15';
+    if (t.structure === 'aqueduct') return '#0ea5e9';
+    if (
+      t.structure === 'road' ||
+      t.structure === 'bridge' ||
+      t.structure === 'gate' ||
+      t.structure === 'pedestrian_street' ||
+      t.structure === 'transit_depot' ||
+      t.structure === 'metro_station' ||
+      t.structure === 'drawbridge' ||
+      t.structure === 'ferry_terminal' ||
+      t.structure === 'roundabout'
+    ) {
+      if (!t.roadConnected) return '#ef4444';
+      if (t.powered && t.watered) return '#22c55e';
+      if (t.watered) return '#38bdf8';
+      return t.powered ? '#a855f7' : '#94a3b8';
+    }
+    if (t.structure !== 'none' && t.ownerCivId !== null) {
+      if (t.missingUtility === 'road') return '#ef4444';
+      if (t.missingUtility === 'job') return '#fb923c';
+      if (t.missingUtility === 'water' || t.missingUtility === 'power') return '#eab308';
+      if (t.powered && t.watered) return '#22c55e';
+      if (t.watered) return '#38bdf8';
+    }
+  }
+
+  if (t.elevatedDeck?.kind === 'highway') return '#334155';
+  if (t.elevatedDeck?.kind === 'el_rail') return '#b45309';
+  if (t.structure === 'rail_track' || t.structure === 'rail_bridge') {
+    return '#78350f';
+  }
+  if (t.structure === 'train_station' || t.structure === 'freight_depot') {
+    return state.getCiv(t.ownerCivId)?.color ?? '#38bdf8';
+  }
+  if (t.structure === 'canal') return '#0284c7';
+  if (t.structure === 'drawbridge') return '#38bdf8';
+  if (t.structure === 'ferry_terminal') return '#14b8a6';
+  if (t.structure === 'cargo_seaport') return '#f59e0b';
+  if (isMegaWonder(t.structure)) return '#fde047';
+  if (
+    t.structure === 'road' ||
+    t.structure === 'bridge' ||
+    t.structure === 'roundabout' ||
+    t.structure === 'toll_booth' ||
+    t.structure === 'highway_ramp' ||
+    t.structure === 'highway_interchange'
+  ) {
+    const rStyle = getEffectiveRoadStyle(t);
+    if (rStyle === 'highway' || rStyle === 'highway_elevated') return '#334155';
+    if (rStyle === 'avenue_4lane') return '#475569';
+    if (rStyle === 'one_way') return '#6366f1';
+    if (rStyle === 'street') return '#64748b';
+    if (rStyle === 'bus_tram') return '#be123c';
+    if (rStyle === 'bike_green') return '#10b981';
+    if (rStyle === 'tree_avenue') return '#65a30d';
+    if (rStyle === 'dirt') return '#a16207';
+    return '#cbd5e1';
+  }
+  if (t.structure === 'town_hall' || t.structure === 'wonder') return '#ffffff';
+  if (t.structure !== 'none' && t.structure !== 'ruins') {
+    return state.getCiv(t.ownerCivId)?.color ?? '#cbd5e1';
+  }
+
+  if (t.terrain === 'deep_water') return '#124270';
+  if (t.terrain === 'water') return '#1c6aac';
+  if (t.terrain === 'sand') return '#d8bc80';
+  if (t.terrain === 'mountain') return t.elevation >= 4 ? '#edf2f7' : '#7f8690';
+  if (t.terrain === 'hill') return '#7d965a';
+  if (t.terrain === 'forest') return '#346834';
+  if (t.terrain === 'fertile') return '#4a8b40';
+  if (t.terrain === 'scorched') return '#4a433d';
+  return '#5e9444';
+}
+
+export function renderMinimap(
+  canvas: HTMLCanvasElement,
+  state: WorldState,
+  cam: CameraState,
+  viewportW: number,
+  viewportH: number,
+  overlay: OverlayMode
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const size = canvas.width;
+  const cell = size / MAP_SIZE;
+
+  if (!minimapScratch) {
+    minimapScratch = createScratchCanvas(MAP_SIZE, MAP_SIZE);
+  }
+  const sctx = getScratch2D(minimapScratch);
+  if (sctx && typeof sctx.createImageData === 'function') {
+    if (!minimapImageData) {
+      minimapImageData = sctx.createImageData(MAP_SIZE, MAP_SIZE);
+      minimapPixels = new Uint32Array(minimapImageData.data.buffer);
+    }
+    const dirtyVer = state.renderDirtyVersion;
+    const isSimOverlay =
+      overlay === 'traffic' ||
+      overlay === 'utilities' ||
+      overlay === 'land_value' ||
+      overlay === 'noise' ||
+      overlay === 'threats' ||
+      overlay === 'civic';
+    const simTickKey = isSimOverlay ? state.totalTicks : -1;
+    if (
+      lastMinimapTilesRef !== state.tiles ||
+      lastMinimapDirtyVersion !== dirtyVer ||
+      lastMinimapOverlay !== overlay ||
+      lastMinimapTotalTicks !== simTickKey
+    ) {
+      lastMinimapTilesRef = state.tiles;
+      lastMinimapDirtyVersion = dirtyVer;
+      lastMinimapOverlay = overlay;
+      lastMinimapTotalTicks = simTickKey;
+      const pix = minimapPixels!;
+      let idx = 0;
+      for (let y = 0; y < MAP_SIZE; y++) {
+        for (let x = 0; x < MAP_SIZE; x++) {
+          pix[idx++] = hexToAbgr(getMinimapColor(state, x, y, overlay));
+        }
+      }
+      sctx.putImageData(minimapImageData, 0, 0);
+    }
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(minimapScratch!, 0, 0, size, size);
+    ctx.restore();
+  } else {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        ctx.fillStyle = getMinimapColor(state, x, y, overlay);
+        ctx.fillRect(x * cell, y * cell, Math.ceil(cell), Math.ceil(cell));
+      }
+    }
+  }
+
+  // Draw active Trade Routes
+  if (state.tradeRoutes.length > 0) {
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = overlay === 'trade' ? 1.8 : 1.1;
+    for (const r of state.tradeRoutes) {
+      if (!r.active) continue;
+      ctx.strokeStyle =
+        r.mode === 'air' ? '#c084fc' : r.mode === 'sea' ? '#38bdf8' : '#fbbf24';
+      ctx.beginPath();
+      ctx.moveTo((r.fromCity.x + 0.5) * cell, (r.fromCity.y + 0.5) * cell);
+      ctx.lineTo((r.toCity.x + 0.5) * cell, (r.toCity.y + 0.5) * cell);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // Highlight active Avatars, Skyships, Raiders & Mythic Bosses on minimap
+  for (const u of state.units) {
+    if (u.hp <= 0) continue;
+    if (u.role === 'dragon' || u.role === 'behemoth' || u.role === 'kraken') {
+      ctx.fillStyle = u.role === 'kraken' ? '#2dd4bf' : '#ef4444';
+      ctx.fillRect(u.x * cell - 2.5, u.y * cell - 2.5, 5, 5);
+    } else if (u.isRaider) {
+      ctx.fillStyle = u.isInvasionLeader ? '#fde047' : '#f43f5e';
+      const sz = u.isInvasionLeader ? 4.2 : 2.8;
+      ctx.fillRect(u.x * cell - sz * 0.5, u.y * cell - sz * 0.5, sz, sz);
+    } else if (u.role === 'avatar') {
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(u.x * cell - 2, u.y * cell - 2, 4, 4);
+    } else if (u.role === 'airship') {
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(u.x * cell - 1.5, u.y * cell - 1.5, 3, 3);
+    } else if (u.role === 'ferry') {
+      ctx.fillStyle = '#2dd4bf';
+      ctx.fillRect(u.x * cell - 1.5, u.y * cell - 1.5, 3, 3);
+    } else if (u.role === 'cargo_ship') {
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(u.x * cell - 1.75, u.y * cell - 1.75, 3.5, 3.5);
+    } else if (u.role === 'parade_float') {
+      ctx.fillStyle = '#f472b6';
+      ctx.fillRect(u.x * cell - 1.5, u.y * cell - 1.5, 3, 3);
+    }
+  }
+
+  // Pulsing Invasion Warning Beacon on minimap
+  const activeInv = state.getActiveInvasionEvent();
+  if (activeInv) {
+    const pulseR = 4.5 + (Math.sin(performance.now() * 0.007) * 0.5 + 0.5) * 4.5;
+    ctx.save();
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc((activeInv.spawnX + 0.5) * cell, (activeInv.spawnY + 0.5) * cell, pulseR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Camera viewport trapezoid
+  const corners = [
+    screenToTile(0, 0, cam, viewportW, viewportH),
+    screenToTile(viewportW, 0, cam, viewportW, viewportH),
+    screenToTile(viewportW, viewportH, cam, viewportW, viewportH),
+    screenToTile(0, viewportH, cam, viewportW, viewportH),
+  ];
+
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  corners.forEach((c, idx) => {
+    const mx = c.tx * cell;
+    const my = c.ty * cell;
+    if (idx === 0) ctx.moveTo(mx, my);
+    else ctx.lineTo(mx, my);
+  });
+  ctx.closePath();
+  ctx.stroke();
+}

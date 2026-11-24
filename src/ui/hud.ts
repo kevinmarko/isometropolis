@@ -1,0 +1,1520 @@
+import { SoundEngine } from '../audio.ts';
+import {
+  computeCityAttractiveness,
+  computeEconomyBreakdown,
+  diagnoseTileUpgrade,
+} from '../sim/civAi.ts';
+import { getCompassHeadingLabel } from '../render/isoMath.ts';
+import { canInspectRoutesOnTile, computeRouteQueryLinks } from '../render/routeQuery.ts';
+import { getCachedCitySystems, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
+import {
+  BRIDGE_KIND_DEFS,
+  ERA_DEFS,
+  MILITARY_STANCE_DEFS,
+  MUSTER_ROLE_DEFS,
+  OVERLAY_DEFS,
+  ROAD_STYLE_DEFS,
+  STRUCTURE_DEFS,
+  TOOL_DEFS,
+  WAR_RELIC_DEFS,
+  WAR_RELIC_ORDER,
+  ZONE_META,
+  getEffectiveRoadStyle,
+  getFixedMultiTileDims,
+  getLandmarkUnlockStatus,
+  getMultiTileSize,
+  getUnitVeterancyRank,
+  isMilitaryTool,
+  isMultiTile,
+  isMultiTile2x2,
+  isSizableDecreeTool,
+  isWaterPipeEra,
+} from '../sim/constants.ts';
+import { getDistrictForTile, DISTRICT_SPEC_DEFS } from '../sim/districts.ts';
+import { WorldState } from '../sim/engine.ts';
+import { generateCityHeadlines } from '../sim/newsTicker.ts';
+import {
+  DEITY_ASPECT_DEFS,
+  MEGA_WONDER_DEFS,
+  getMegaWonderUnlockStatus,
+  isMegaWonder,
+  type MegaWonderId,
+} from '../sim/pantheon.ts';
+import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
+import { getEffectiveMilitaryStance } from '../sim/units.ts';
+import {
+  CameraRotation,
+  CivDoctrine,
+  EraId,
+  MusterRoleChoice,
+  OverlayMode,
+  RoadAutoZoneChoice,
+  RoadStyle,
+  StructureType,
+  SurveyGridMode,
+  Tile,
+  ToolId,
+  ZoneDensity,
+} from '../types.ts';
+
+function esc(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export class HudView {
+  private cityNameLabel = document.getElementById('city-name-label')!;
+  private dateLabel = document.getElementById('hud-date')!;
+  private rushPhaseBadge = document.getElementById('hud-rush-phase')!;
+  private seasonModPill = document.getElementById('hud-season-mod');
+  private nightModPill = document.getElementById('hud-night-mod');
+  private eraBadge = document.getElementById('hud-era-badge')!;
+  private patronChipBtn = document.getElementById('hud-patron-chip') as HTMLButtonElement | null;
+  private faithLabel = document.getElementById('hud-faith')!;
+  private faithBar = document.getElementById('hud-faith-bar')!;
+  private foodLabel = document.getElementById('hud-food')!;
+  private foodRateLabel = document.getElementById('hud-food-rate')!;
+  private woodLabel = document.getElementById('hud-wood')!;
+  private woodRateLabel = document.getElementById('hud-wood-rate')!;
+  private stoneLabel = document.getElementById('hud-stone')!;
+  private stoneRateLabel = document.getElementById('hud-stone-rate')!;
+  private goldLabel = document.getElementById('hud-gold')!;
+  private goldRateLabel = document.getElementById('hud-gold-rate')!;
+  private knowLabel = document.getElementById('hud-know')!;
+  private knowRateLabel = document.getElementById('hud-know-rate')!;
+  private popLabel = document.getElementById('hud-pop')!;
+
+  private chosenCardTitle = document.getElementById('chosen-card-title')!;
+  private eraProgressLabel = document.getElementById('era-progress-label')!;
+  private eraProgressBar = document.getElementById('era-progress-bar')!;
+  private rciDemandBar = document.getElementById('rci-demand-bar')!;
+  private growthAppealLabel = document.getElementById('growth-appeal-label')!;
+  private growthRateBadge = document.getElementById('growth-rate-badge')!;
+  private progCityAppeal = document.getElementById('prog-city-appeal') as HTMLProgressElement;
+  private growthBalanceStrip = document.getElementById('growth-balance-strip')!;
+  private growthBuildList = document.getElementById('growth-build-list')!;
+  private empireTelemetryRow = document.getElementById('empire-telemetry-row')!;
+  private censusPanel = document.getElementById('city-census-panel')!;
+  private standingsMini = document.getElementById('civ-standings-mini')!;
+  private regionalMini = document.getElementById('regional-telemetry-mini');
+  private atmoTimeReadout = document.getElementById('atmo-time-readout');
+  private atmoModifiersSummary = document.getElementById('atmo-modifiers-summary');
+
+  private oracleBadge = document.getElementById('oracle-badge')!;
+  private bannerToolName = document.getElementById('banner-tool-name')!;
+  private bannerToolDesc = document.getElementById('banner-tool-desc')!;
+  private inspectorEl = document.getElementById('tile-inspector')!;
+  private tickerBtn = document.getElementById('ticker-msg-btn') as HTMLButtonElement;
+  private tickerTrack = document.getElementById('ticker-track');
+  private tickerPauseBtn = document.getElementById('ticker-pause') as HTMLButtonElement | null;
+  private scenarioPill = document.getElementById('scenario-objectives-pill');
+  private followCamTitle = document.getElementById('follow-cam-title');
+  private followCamBody = document.getElementById('follow-cam-body');
+  private activeHeadlineIdx = 0;
+  private tickerPaused = false;
+  private chronicleCount = document.getElementById('chronicle-count')!;
+  private chronicleLedgerSummary = document.getElementById('chronicle-ledger-summary')!;
+  private chronicleHistoryList = document.getElementById('chronicle-history-list')!;
+  private statusLiveEl = document.getElementById('toolbar-status')!;
+
+  private overlayLegend = document.getElementById('overlay-legend')!;
+  private legendLow = document.getElementById('legend-low')!;
+  private legendGrad = document.getElementById('legend-grad')!;
+  private legendHigh = document.getElementById('legend-high')!;
+  private roadStyleCard = document.getElementById('road-style-card')!;
+  private roadPickerMeta = document.getElementById('road-picker-meta')!;
+  private militaryCommandCard = document.getElementById('military-command-card')!;
+  private militaryPickerMeta = document.getElementById('military-picker-meta')!;
+  private milSquadStatus = document.getElementById('mil-squad-status')!;
+  private milRelicsCount = document.getElementById('mil-relics-count')!;
+  private milRelicsToolbar = document.getElementById('mil-relics-toolbar')!;
+  private invasionAlertBar = document.getElementById('invasion-alert-bar')!;
+  private invasionAlertText = document.getElementById('invasion-alert-text')!;
+  private dismissedInvasionId: number | null = null;
+  private lastAnnouncedInvasionId: number | null = null;
+  private selectedSquadCount = 0;
+  private lastTickerHtml = '';
+  private lastTickerBtnText = '';
+  private lastTickerBtnClass = '';
+  private lastTickerFocusKey = '';
+  private lastScenarioHtml = '';
+  private lastScenarioHidden: boolean | null = null;
+  private lastLedgerHtml = '';
+  private lastChronicleHtml = '';
+  private lastChronicleCountText = '';
+  private lastEnvSyncKey = '';
+  private lastDoctrineSyncKey = '';
+  private lastDensitySyncKey = '';
+  private lastRoadSyncKey = '';
+  private lastMilSyncKey = '';
+
+  public manaSwitch = document.getElementById('mana-switch') as HTMLInputElement;
+  public cycleSwitch = document.getElementById('cycle-switch') as HTMLInputElement;
+  public audioSwitch = document.getElementById('audio-switch') as HTMLInputElement;
+  public autoBuildSwitch = document.getElementById('autobuild-switch') as HTMLInputElement;
+  public autoGridSwitch = document.getElementById('autogrid-switch') as HTMLInputElement;
+  public problemBadgesSwitch = document.getElementById('problem-badges-switch') as HTMLInputElement | null;
+  public masterVolumeSlider = document.getElementById('master-volume-slider') as HTMLInputElement | null;
+  public masterVolumeOutput = document.getElementById('master-volume-output') as HTMLOutputElement | null;
+  public musicMutedSwitch = document.getElementById('music-muted-switch') as HTMLInputElement | null;
+  public sfxMutedSwitch = document.getElementById('sfx-muted-switch') as HTMLInputElement | null;
+  private compassReadout = document.getElementById('compass-readout')!;
+  private gridModeBtn = document.getElementById('btn-grid-mode') as HTMLButtonElement;
+  private undoBtn = document.getElementById('btn-undo') as HTMLButtonElement;
+  private redoBtn = document.getElementById('btn-redo') as HTMLButtonElement;
+  private toolBtnCache = new Map<ToolId, HTMLButtonElement | null>();
+  private lastMetricsKey = '';
+  private lastRciHtml = '';
+  private lastGrowthStripHtml = '';
+  private lastGrowthListHtml = '';
+  private lastEmpireHtml = '';
+  private lastCensusHtml = '';
+  private lastRegionalHtml = '';
+  private lastStandingsHtml = '';
+
+  private getBuildToolbarBtn(tid: ToolId): HTMLButtonElement | null {
+    let btn = this.toolBtnCache.get(tid);
+    if (btn === undefined) {
+      btn = document.querySelector<HTMLButtonElement>(`#build-toolbar button[data-tool="${tid}"]`);
+      this.toolBtnCache.set(tid, btn);
+    }
+    return btn;
+  }
+
+  public syncAudioControls(sound: SoundEngine, state: WorldState): void {
+    this.audioSwitch.checked = !sound.muted;
+    const volPct = Math.round(sound.masterVolume * 100);
+    if (this.masterVolumeSlider) {
+      this.masterVolumeSlider.value = String(volPct);
+      this.masterVolumeSlider.style.setProperty('--attr-min', '0');
+      this.masterVolumeSlider.style.setProperty('--attr-max', '100');
+      this.masterVolumeSlider.style.setProperty('--control-value', String(volPct));
+    }
+    if (this.masterVolumeOutput) {
+      this.masterVolumeOutput.textContent = `${volPct}%`;
+    }
+    if (this.musicMutedSwitch) {
+      this.musicMutedSwitch.checked = sound.musicMuted;
+    }
+    if (this.sfxMutedSwitch) {
+      this.sfxMutedSwitch.checked = sound.sfxMuted;
+    }
+    this.syncEnvironmentReadouts(state);
+  }
+
+  public syncEnvironmentReadouts(state: WorldState): void {
+    const envHourBucket = Math.round(state.dayTime * 240);
+    const envKey = `${state.season}|${envHourBucket}`;
+    if (envKey === this.lastEnvSyncKey) return;
+    this.lastEnvSyncKey = envKey;
+    const seasonMods = getSeasonalModifiers(state.season);
+    const nightMods = getNightModifiers(state.dayTime);
+    if (this.seasonModPill) {
+      const shortSeason =
+        state.season === 'Spring'
+          ? `🌸 +${Math.round((seasonMods.growthMult - 1) * 100)}% Grw`
+          : state.season === 'Summer'
+            ? `☀️ +${Math.round((seasonMods.harvestMult - 1) * 100)}% Hrv`
+            : state.season === 'Autumn'
+              ? `🍂 +${Math.round((seasonMods.harvestMult - 1) * 100)}% Hrv`
+              : `❄️ +${Math.round((seasonMods.powerDemandMult - 1) * 100)}% Pwr`;
+      if (this.seasonModPill.textContent !== shortSeason) this.seasonModPill.textContent = shortSeason;
+      const seasonTitle = `${seasonMods.label} · Water ×${seasonMods.waterDemandMult.toFixed(2)}`;
+      if (this.seasonModPill.title !== seasonTitle) this.seasonModPill.title = seasonTitle;
+    }
+    if (this.nightModPill) {
+      const shortNight = nightMods.isNight
+        ? `🌙 +${Math.round((nightMods.powerDemandMult - 1) * 100)}% Pwr`
+        : nightMods.nightFactor > 0.05
+          ? '🌆 Dusk'
+          : '☀️ Day';
+      if (this.nightModPill.textContent !== shortNight) this.nightModPill.textContent = shortNight;
+      const nightTitle = `${nightMods.label} · Power ×${nightMods.powerDemandMult.toFixed(2)} · Commerce ×${nightMods.commercialNightMult.toFixed(2)} · Industry ×${nightMods.industrialDayMult.toFixed(2)}`;
+      if (this.nightModPill.title !== nightTitle) this.nightModPill.title = nightTitle;
+    }
+    if (this.atmoTimeReadout) {
+      const nextTimeReadout = `${nightMods.label} (${Math.round(state.dayTime * 24)}:00)`;
+      if (this.atmoTimeReadout.textContent !== nextTimeReadout) this.atmoTimeReadout.textContent = nextTimeReadout;
+    }
+    if (this.atmoModifiersSummary) {
+      const nextAtmoHtml = `
+        <div><strong>Season (${esc(state.season)}):</strong> ${esc(seasonMods.label)}</div>
+        <div><strong>Day/Night:</strong> Power ×${nightMods.powerDemandMult.toFixed(2)} · Commerce ×${nightMods.commercialNightMult.toFixed(2)} · Industry ×${nightMods.industrialDayMult.toFixed(2)}</div>
+      `;
+      if (this.atmoModifiersSummary.innerHTML !== nextAtmoHtml) this.atmoModifiersSummary.innerHTML = nextAtmoHtml;
+    }
+  }
+
+  public syncCompassAndGrid(rotation: CameraRotation, gridMode: SurveyGridMode): void {
+    const h = getCompassHeadingLabel(rotation);
+    this.compassReadout.textContent = `🧭 ${h.short}`;
+    this.compassReadout.title = `Compass: ${h.full} (Q / E rotates 90°)`;
+    this.gridModeBtn.setAttribute('aria-pressed', String(gridMode !== 'off'));
+    const modeLabel = gridMode === 'off' ? 'Off' : gridMode === 'full' ? 'Full Survey Grid' : 'Build Halo Grid';
+    this.gridModeBtn.title = `Survey Grid: ${modeLabel} (Press G to cycle)`;
+  }
+
+  public syncRoadAutoZoneSelection(choice: RoadAutoZoneChoice): void {
+    const btns = document.querySelectorAll<HTMLButtonElement>('#road-autozone-toolbar button[data-road-zone]');
+    for (const btn of btns) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.roadZone === choice));
+    }
+  }
+
+  public announce(message: string, allowInsideModal = false): void {
+    if (!allowInsideModal && document.querySelector('dialog[open]')) {
+      return;
+    }
+    this.statusLiveEl.textContent = message;
+  }
+
+  public setSelectedSquadCount(count: number, state?: WorldState): void {
+    this.selectedSquadCount = count;
+    if (state) {
+      this.syncMilitaryCommand(state);
+    }
+  }
+
+  public dismissCurrentInvasion(): void {
+    const rawId = Number(this.invasionAlertBar.dataset.invId);
+    if (Number.isFinite(rawId) && rawId > 0) {
+      this.dismissedInvasionId = rawId;
+    }
+    this.invasionAlertBar.hidden = true;
+  }
+
+  public resetInvasionDismissal(): void {
+    this.dismissedInvasionId = null;
+    this.lastAnnouncedInvasionId = null;
+  }
+
+  public syncToolSelection(tool: ToolId, state?: WorldState): void {
+    const buttons = document.querySelectorAll<HTMLButtonElement>('#build-toolbar button[data-tool]');
+    let activeCat = 'inspect';
+    for (const btn of buttons) {
+      const isMatch = btn.dataset.tool === tool;
+      btn.setAttribute('aria-pressed', String(isMatch));
+      if (isMatch) {
+        const flyout = btn.closest<HTMLElement>('.rail-flyout');
+        if (flyout?.id.startsWith('flyout-')) {
+          activeCat = flyout.id.replace('flyout-', '');
+        }
+      }
+    }
+    for (const rBtn of document.querySelectorAll<HTMLButtonElement>('.icon-rail button[data-rail-cat]')) {
+      rBtn.dataset.activeCat = String(rBtn.dataset.railCat === activeCat);
+    }
+    this.roadStyleCard.hidden = false;
+    this.militaryCommandCard.hidden = !isMilitaryTool(tool);
+    if (state && isMilitaryTool(tool)) {
+      this.syncMilitaryCommand(state);
+    }
+    const def = TOOL_DEFS[tool];
+    if (tool === 'civ_road' && state) {
+      const styleDef = ROAD_STYLE_DEFS[state.activeRoadStyle];
+      this.bannerToolName.textContent = `${styleDef.icon} ${styleDef.label}`;
+      this.bannerToolDesc.textContent = `${styleDef.summary} (R: Flip Bend · Shift+Drag: Block Ring · [ / ] cycles · Builds over lots, Rail & Hills)`;
+      this.syncRoadAutoZoneSelection(state.roadAutoZone);
+      this.announce(`Selected ${styleDef.label}`);
+      return;
+    }
+    if (tool === 'civ_muster' && state) {
+      const mDef = MUSTER_ROLE_DEFS[state.activeMusterRole];
+      const stDef = MILITARY_STANCE_DEFS[getEffectiveMilitaryStance(state.getChosenCiv())];
+      this.bannerToolName.textContent = `${mDef.icon} Muster: ${mDef.label}`;
+      this.bannerToolDesc.textContent = `${mDef.summary} (${mDef.foodCost}🌾 ${mDef.goldCost}🪙 · Stance: ${stDef.icon} ${stDef.label})`;
+      this.announce(`Selected ${mDef.label}`);
+      return;
+    }
+    this.bannerToolName.textContent = def.label;
+    const landmarkMap: Partial<Record<ToolId, StructureType>> = {
+      civ_manor: 'mayors_manor',
+      civ_grand_central: 'grand_central',
+      civ_exchange: 'stock_exchange',
+      civ_spaceport: 'spaceport',
+    };
+    const megaWonderMap: Partial<Record<ToolId, MegaWonderId>> = {
+      civ_solar_colossus: 'solar_colossus',
+      civ_poseidon_harbor: 'poseidon_harbor',
+      civ_titan_foundry: 'titan_foundry',
+      civ_world_tree_sanctum: 'world_tree_sanctum',
+    };
+    const maritimeMinEra: Partial<Record<ToolId, EraId>> = {
+      civ_ferry_terminal: 2,
+      civ_canal: 2,
+      civ_drawbridge: 2,
+      civ_cargo_seaport: 3,
+    };
+    const lSt = landmarkMap[tool];
+    const mwSt = megaWonderMap[tool];
+    const mEra = maritimeMinEra[tool];
+    let gateNote = '';
+    if (lSt && state) {
+      gateNote = ` — ${getLandmarkUnlockStatus(state, state.getChosenCiv(), lSt).reason}`;
+    } else if (mwSt && state) {
+      const chosen = state.getChosenCiv();
+      gateNote = ` — ${getMegaWonderUnlockStatus(state, chosen, mwSt, chosen.deityAspect ?? state.deityAspect ?? null).reason}`;
+    } else if (mEra && state) {
+      const chosen = state.getChosenCiv();
+      gateNote =
+        !state.infiniteMana && chosen.era < mEra
+          ? ` (Requires ${ERA_DEFS[mEra].name})`
+          : ` (${ERA_DEFS[mEra].shortName}+)`;
+    }
+    this.bannerToolDesc.textContent = isSizableDecreeTool(tool)
+      ? `${def.description}${gateNote} · Click for 1×1, or drag up to 4×4 for grand complexes (builds directly over existing lots).`
+      : `${def.description}${gateNote}`;
+    this.announce(`Selected ${def.label}`);
+  }
+
+  public syncBrushSizeSelection(size: 1 | 3 | 5): void {
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('#brush-size-toolbar button[data-brush-size]')) {
+      btn.setAttribute('aria-pressed', String(Number(btn.dataset.brushSize) === size));
+    }
+  }
+
+  public setTickerPaused(paused: boolean): void {
+    this.tickerPaused = paused;
+    if (this.tickerTrack) {
+      this.tickerTrack.classList.toggle('is-paused', paused);
+    }
+    if (this.tickerPauseBtn) {
+      this.tickerPauseBtn.setAttribute('aria-pressed', String(paused));
+      this.tickerPauseBtn.textContent = paused ? '▶' : '❚❚';
+    }
+  }
+
+  public stepHeadline(state: WorldState, delta: number): void {
+    const feed = state.newsFeed.length > 0 ? state.newsFeed : generateCityHeadlines(state);
+    if (feed.length === 0) return;
+    this.activeHeadlineIdx = (this.activeHeadlineIdx + delta + feed.length) % feed.length;
+    this.renderTickerTrack(state);
+  }
+
+  private renderTickerTrack(state: WorldState): void {
+    const headlines = generateCityHeadlines(state);
+    state.newsFeed = headlines;
+    if (this.activeHeadlineIdx >= headlines.length) this.activeHeadlineIdx = 0;
+
+    const active = headlines[this.activeHeadlineIdx] ?? headlines[0];
+    if (active) {
+      if (this.lastTickerBtnText !== active.text) {
+        this.lastTickerBtnText = active.text;
+        this.tickerBtn.textContent = active.text;
+      }
+      const nextClass = `ticker-msg ${active.severity}`;
+      if (this.lastTickerBtnClass !== nextClass) {
+        this.lastTickerBtnClass = nextClass;
+        this.tickerBtn.className = nextClass;
+      }
+      const nextFocusKey = active.focusTile ? `${active.focusTile.x},${active.focusTile.y}` : '';
+      if (this.lastTickerFocusKey !== nextFocusKey) {
+        this.lastTickerFocusKey = nextFocusKey;
+        if (active.focusTile) {
+          this.tickerBtn.dataset.focusX = String(active.focusTile.x);
+          this.tickerBtn.dataset.focusY = String(active.focusTile.y);
+        } else {
+          delete this.tickerBtn.dataset.focusX;
+          delete this.tickerBtn.dataset.focusY;
+        }
+      }
+    }
+
+    if (this.tickerTrack) {
+      const renderSlice = (offset: number) =>
+        headlines
+          .map((h, idx) => {
+            const isActive = offset === 0 && idx === this.activeHeadlineIdx;
+            const fx = h.focusTile ? ` data-focus-x="${h.focusTile.x}" data-focus-y="${h.focusTile.y}"` : '';
+            const act = h.actionKind ? ` data-action-kind="${h.actionKind}"` : '';
+            return `<button type="button" class="ticker-item-btn ${h.severity}" data-headline-idx="${idx}" data-active-headline="${isActive}"${fx}${act}>${esc(h.text)}</button>`;
+          })
+          .join('<span aria-hidden="true" style="color:var(--border-accent)">✦</span>');
+
+      const nextTickerHtml =
+        headlines.length >= 2 ? `${renderSlice(0)}<span aria-hidden="true" style="color:var(--border-accent)">✦</span>${renderSlice(1)}` : renderSlice(0);
+      if (nextTickerHtml !== this.lastTickerHtml) {
+        this.lastTickerHtml = nextTickerHtml;
+        this.tickerTrack.innerHTML = nextTickerHtml;
+      }
+      if (this.tickerTrack.classList.contains('is-paused') !== this.tickerPaused) {
+        this.tickerTrack.classList.toggle('is-paused', this.tickerPaused);
+      }
+    }
+  }
+
+  public updateScenarioPill(state: WorldState): void {
+    if (!this.scenarioPill) return;
+    const sc = state.activeScenario;
+    if (!sc) {
+      if (this.lastScenarioHidden !== true) {
+        this.lastScenarioHidden = true;
+        this.scenarioPill.hidden = true;
+      }
+      return;
+    }
+    if (this.lastScenarioHidden !== false) {
+      this.lastScenarioHidden = false;
+      this.scenarioPill.hidden = false;
+    }
+    const badge = sc.completed
+      ? `🏅 WON (${(sc.medal ?? 'gold').toUpperCase()})`
+      : sc.failed
+        ? '❌ Deadline Expired'
+        : `⏳ Yr ${state.year}/${sc.deadlineYear}`;
+    const rows = sc.objectives
+      .map(
+        (o) =>
+          `<div style="display:flex;justify-content:space-between;gap:8px;"><span>${o.met ? '✅' : '⬜'} ${esc(o.label)}</span><strong>${esc(o.currentText)} / ${esc(o.targetText)}</strong></div>`
+      )
+      .join('');
+    const nextScenarioHtml = `<div style="font-weight:700;color:var(--gold);margin-bottom:4px;display:flex;justify-content:space-between;gap:8px;"><span>🏆 ${esc(sc.title)}</span><span>${esc(badge)}</span></div>${rows}`;
+    if (nextScenarioHtml !== this.lastScenarioHtml) {
+      this.lastScenarioHtml = nextScenarioHtml;
+      this.scenarioPill.innerHTML = nextScenarioHtml;
+    }
+  }
+
+  public updateFollowCamCard(title: string, bodyHtml: string): void {
+    if (this.followCamTitle) this.followCamTitle.textContent = title;
+    if (this.followCamBody) this.followCamBody.innerHTML = bodyHtml;
+  }
+
+  public syncSpeedSelection(speed: 0 | 1 | 2 | 4): void {
+    const buttons = document.querySelectorAll<HTMLButtonElement>('#speed-toolbar button[data-speed]');
+    for (const btn of buttons) {
+      btn.setAttribute('aria-pressed', String(Number(btn.dataset.speed) === speed));
+    }
+  }
+
+  public syncOverlaySelection(mode: OverlayMode): void {
+    const buttons = document.querySelectorAll<HTMLButtonElement>('#overlay-toolbar button[data-overlay]');
+    for (const btn of buttons) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.overlay === mode));
+    }
+    const def = OVERLAY_DEFS.find((d) => d.id === mode);
+    if (!def || mode === 'none') {
+      this.overlayLegend.hidden = true;
+    } else {
+      this.overlayLegend.hidden = false;
+      this.legendLow.textContent = def.lowLabel;
+      this.legendGrad.style.background = def.gradient;
+      this.legendHigh.textContent = def.highLabel;
+    }
+  }
+
+  public syncCivSelection(state: WorldState): void {
+    const chosen = state.getChosenCiv();
+    const civButtons = document.querySelectorAll<HTMLButtonElement>('#civ-selector button[data-civ]');
+    for (const btn of civButtons) {
+      btn.setAttribute('aria-pressed', String(Number(btn.dataset.civ) === state.chosenCivId));
+    }
+    this.chosenCardTitle.textContent = `${chosen.name} Patronage`;
+    this.autoBuildSwitch.checked = chosen.autoBuild;
+    this.syncDoctrineSelection(chosen.doctrine);
+  }
+
+  public syncDoctrineSelection(doctrine: CivDoctrine): void {
+    if (doctrine === this.lastDoctrineSyncKey) return;
+    this.lastDoctrineSyncKey = doctrine;
+    const btns = document.querySelectorAll<HTMLButtonElement>('#doctrine-toolbar button[data-doctrine]');
+    for (const btn of btns) {
+      const next = String(btn.dataset.doctrine === doctrine);
+      if (btn.getAttribute('aria-pressed') !== next) btn.setAttribute('aria-pressed', next);
+    }
+  }
+
+  public syncDensitySelection(density: ZoneDensity): void {
+    const k = String(density);
+    if (k === this.lastDensitySyncKey) return;
+    this.lastDensitySyncKey = k;
+    const btns = document.querySelectorAll<HTMLButtonElement>('#density-toolbar button[data-density]');
+    for (const btn of btns) {
+      const next = String(Number(btn.dataset.density) === density);
+      if (btn.getAttribute('aria-pressed') !== next) btn.setAttribute('aria-pressed', next);
+    }
+  }
+
+  public syncRoadStyleSelection(style: RoadStyle, state?: WorldState): void {
+    const chosenEra = state ? state.getChosenCiv().era : 1;
+    const inf = state ? state.infiniteMana : false;
+    const k = `${style}|${chosenEra}|${inf ? 1 : 0}`;
+    if (k === this.lastRoadSyncKey) return;
+    this.lastRoadSyncKey = k;
+    const btns = document.querySelectorAll<HTMLButtonElement>('#road-style-toolbar button[data-road-style]');
+    for (const btn of btns) {
+      const id = btn.dataset.roadStyle as RoadStyle | undefined;
+      if (!id) continue;
+      const def = ROAD_STYLE_DEFS[id];
+      const locked = !inf && chosenEra < def.minEra;
+      const nextPressed = String(id === style);
+      if (btn.getAttribute('aria-pressed') !== nextPressed) btn.setAttribute('aria-pressed', nextPressed);
+      const nextLocked = String(locked);
+      if (btn.dataset.eraLocked !== nextLocked) btn.dataset.eraLocked = nextLocked;
+      const eraNote = locked ? `Requires ${ERA_DEFS[def.minEra].name}` : `${ERA_DEFS[def.minEra].shortName}+`;
+      const nextTitle = `${def.label} (${eraNote}) · Road: ${def.woodCost}🪵 ${def.stoneCost}🪨 ${def.goldCost}🪙 · Bridge: ${def.bridgeWoodCost}🪵 ${def.bridgeStoneCost}🪨 ${def.bridgeGoldCost}🪙 — ${def.summary}`;
+      if (btn.title !== nextTitle) btn.title = nextTitle;
+    }
+    const activeDef = ROAD_STYLE_DEFS[style];
+    const activeLocked = !inf && chosenEra < activeDef.minEra;
+    const nextMeta = activeLocked
+      ? `Lock ${ERA_DEFS[activeDef.minEra].shortName}+`
+      : activeDef.metaBadge;
+    if (this.roadPickerMeta.textContent !== nextMeta) this.roadPickerMeta.textContent = nextMeta;
+  }
+
+  public syncMilitaryCommand(state: WorldState): void {
+    const chosen = state.getChosenCiv();
+    const stance = getEffectiveMilitaryStance(chosen);
+    let relicBits = 0;
+    for (let i = 0; i < state.relics.length; i++) {
+      const r = state.relics[i];
+      if (r.unlocked) relicBits |= 1 << (i * 2);
+      if (r.equipped) relicBits |= 1 << (i * 2 + 1);
+    }
+    const milKey = `${chosen.id}|${chosen.era}|${state.renderDirtyVersion}|${stance}|${state.activeMusterRole}|${this.selectedSquadCount}|${state.infiniteMana ? 1 : 0}|${relicBits}`;
+    if (milKey === this.lastMilSyncKey) return;
+    this.lastMilSyncKey = milKey;
+    const stanceBtns = document.querySelectorAll<HTMLButtonElement>('#military-toolbar button[data-mil-stance]');
+    for (const btn of stanceBtns) {
+      const next = String(btn.dataset.milStance === stance);
+      if (btn.getAttribute('aria-pressed') !== next) btn.setAttribute('aria-pressed', next);
+    }
+
+    const regBtns = document.querySelectorAll<HTMLButtonElement>('#military-toolbar button[data-muster-role]');
+    for (const btn of regBtns) {
+      const role = btn.dataset.musterRole as MusterRoleChoice | undefined;
+      if (!role) continue;
+      const mDef = MUSTER_ROLE_DEFS[role];
+      const gate = state.isMusterRoleUnlocked(chosen.id, role);
+      const nextPressed = String(role === state.activeMusterRole);
+      if (btn.getAttribute('aria-pressed') !== nextPressed) btn.setAttribute('aria-pressed', nextPressed);
+      if (!gate.unlocked) {
+        if (btn.getAttribute('aria-disabled') !== 'true') btn.setAttribute('aria-disabled', 'true');
+      } else {
+        if (btn.hasAttribute('aria-disabled')) btn.removeAttribute('aria-disabled');
+      }
+      const nextTitle = `${mDef.label} (${mDef.foodCost}🌾 ${mDef.goldCost}🪙) — ${gate.reason}`;
+      if (btn.title !== nextTitle) btn.title = nextTitle;
+    }
+
+    const stDef = MILITARY_STANCE_DEFS[stance];
+    const rDef = MUSTER_ROLE_DEFS[state.activeMusterRole];
+    const nextMilMeta = `${stDef.icon} ${stDef.shortLabel} · ${rDef.icon} ${rDef.shortLabel} (${rDef.foodCost}🌾 ${rDef.goldCost}🪙)`;
+    if (this.militaryPickerMeta.textContent !== nextMilMeta) this.militaryPickerMeta.textContent = nextMilMeta;
+
+    const squadBtns = document.querySelectorAll<HTMLButtonElement>('#military-toolbar button[data-squad-action]');
+    for (const btn of squadBtns) {
+      const act = btn.dataset.squadAction;
+      if (act === 'hold' || act === 'clear') {
+        if (this.selectedSquadCount <= 0) {
+          if (btn.getAttribute('aria-disabled') !== 'true') btn.setAttribute('aria-disabled', 'true');
+        } else {
+          if (btn.hasAttribute('aria-disabled')) btn.removeAttribute('aria-disabled');
+        }
+      }
+    }
+    const nextSquadStatus =
+      this.selectedSquadCount > 0
+        ? `🎖️ ${this.selectedSquadCount} regiment(s) selected · Right-click map to order`
+        : '0 selected · Drag box (🎖️ Command / Shift+Drag), Right-click target';
+    if (this.milSquadStatus.textContent !== nextSquadStatus) this.milSquadStatus.textContent = nextSquadStatus;
+
+    if (this.milRelicsToolbar.childElementCount !== WAR_RELIC_ORDER.length) {
+      this.milRelicsToolbar.innerHTML = WAR_RELIC_ORDER.map((rid, idx) => {
+        const rd = WAR_RELIC_DEFS[rid];
+        return `<button type="button" data-relic-id="${rid}" aria-pressed="false" tabindex="${idx === 0 ? '0' : '-1'}"><span aria-hidden="true">${rd.icon}</span> ${esc(rd.shortName)}</button>`;
+      }).join('');
+    }
+    const relicMap = new Map(state.relics.map((r) => [r.id, r]));
+    let equippedCount = 0;
+    for (const btn of this.milRelicsToolbar.querySelectorAll<HTMLButtonElement>('button[data-relic-id]')) {
+      const rid = btn.dataset.relicId as keyof typeof WAR_RELIC_DEFS | undefined;
+      if (!rid) continue;
+      const rd = WAR_RELIC_DEFS[rid];
+      const st = relicMap.get(rid);
+      const unlocked = Boolean(st?.unlocked);
+      const equipped = Boolean(st?.unlocked && st?.equipped);
+      if (equipped) equippedCount++;
+      const nextPressed = String(equipped);
+      if (btn.getAttribute('aria-pressed') !== nextPressed) btn.setAttribute('aria-pressed', nextPressed);
+      if (!unlocked) {
+        if (btn.getAttribute('aria-disabled') !== 'true') btn.setAttribute('aria-disabled', 'true');
+      } else {
+        if (btn.hasAttribute('aria-disabled')) btn.removeAttribute('aria-disabled');
+      }
+      btn.title = unlocked
+        ? `${rd.name} (${equipped ? 'Slotted' : 'Click to slot'}) — ${rd.summary}`
+        : `Locked Relic: ${rd.name} — Slay a Mythic Boss or Invasion Warlord (${rd.summary})`;
+    }
+    this.milRelicsCount.textContent = `${equippedCount}/3`;
+  }
+
+  public syncHistoryButtons(state: WorldState): void {
+    const canUndo = state.canUndo();
+    const canRedo = state.canRedo();
+    const uLabel = state.peekUndoLabel();
+    const rLabel = state.peekRedoLabel();
+    this.undoBtn.disabled = !canUndo;
+    this.redoBtn.disabled = !canRedo;
+    this.undoBtn.title = uLabel ? `Undo ${uLabel} (Ctrl/⌘+Z)` : 'Undo last action (Ctrl/⌘+Z)';
+    this.redoBtn.title = rLabel ? `Redo ${rLabel} (Ctrl/⌘+Shift+Z)` : 'Redo action (Ctrl/⌘+Shift+Z)';
+  }
+
+  public updateMetrics(state: WorldState, force = false): void {
+    const chosen = state.getChosenCiv();
+    const rush = getRushHourPhase(state.dayTime);
+    let relicBits = 0;
+    for (let i = 0; i < state.relics.length; i++) {
+      const r = state.relics[i];
+      if (r.unlocked) relicBits |= 1 << (i * 2);
+      if (r.equipped) relicBits |= 1 << (i * 2 + 1);
+    }
+    let activeInvId = 0;
+    let activeInvUnits = 0;
+    for (let i = 0; i < state.invasions.length; i++) {
+      const inv = state.invasions[i];
+      if (inv.active) {
+        activeInvId = inv.id;
+        activeInvUnits = inv.unitIds.length;
+        break;
+      }
+    }
+    const ord = chosen.ordinances;
+    const ordBits =
+      (ord?.transit_subsidy ? 1 : 0) |
+      (ord?.clean_air ? 2 : 0) |
+      (ord?.night_markets ? 4 : 0) |
+      (ord?.free_clinics ? 8 : 0);
+    const b = chosen.budget;
+    const budgetMask = b
+      ? (b.roadsTransit << 24) | (b.firePolice << 16) | (b.educationHealth << 8) | b.utilities
+      : 0;
+    let dealBits = 0;
+    const deals = chosen.activeDeals;
+    if (deals) {
+      for (let i = 0; i < deals.length; i++) {
+        if (deals[i].active) dealBits |= 1 << (i & 30);
+      }
+    }
+    const sc = state.activeScenario;
+    const scKey = sc ? `${sc.id}:${sc.completed ? 1 : 0}:${sc.failed ? 1 : 0}` : '';
+    const metricsKey =
+      `${state.totalTicks}:${state.renderDirtyVersion}:${chosen.id}:${chosen.era}:${chosen.population}:${chosen.housingCap}:` +
+      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:` +
+      `${state.infiniteMana ? 1 : 0}:${state.autoCycleDay ? 1 : 0}:${state.activeZoneDensity}:${state.activeRoadStyle}:` +
+      `${chosen.deityAspect ?? ''}:${chosen.deityPerkTier ?? 0}:${chosen.festivalTimer ?? 0}:${rush.id}:${state.season}:${state.worldName}:${state.victory?.type ?? ''}:` +
+      `${chosen.doctrine}:${chosen.militaryStance ?? ''}:${relicBits}:${state.invasions.length}:${activeInvId}:${activeInvUnits}:` +
+      `${chosen.taxRate}:${ordBits}:${budgetMask}:${deals?.length ?? 0}:${dealBits}:${chosen.bonds?.length ?? 0}:` +
+      `${state.transitLines.length}:${state.chronicle.length}:${state.chronicle[0]?.id ?? 0}:${state.activeDilemma?.id ?? ''}:${state.pendingPetition?.id ?? ''}:${scKey}:${chosen.autoBuild ? 1 : 0}`;
+    if (!force && metricsKey === this.lastMetricsKey) {
+      this.syncEnvironmentReadouts(state);
+      return;
+    }
+    this.lastMetricsKey = metricsKey;
+
+    const eraDef = ERA_DEFS[chosen.era];
+
+    this.cityNameLabel.textContent = state.worldName;
+    this.dateLabel.textContent = `Yr ${state.year} · ${state.season}`;
+    this.rushPhaseBadge.textContent = `${rush.icon} ${rush.label}`;
+    this.eraBadge.textContent = eraDef.shortName;
+
+    this.faithLabel.textContent = state.infiniteMana
+      ? '∞ ⚡'
+      : `${Math.floor(state.faith)}/${state.maxFaith}`;
+    const faithPct = state.infiniteMana ? 100 : Math.min(100, (state.faith / state.maxFaith) * 100);
+    this.faithBar.style.width = `${faithPct.toFixed(0)}%`;
+
+    const econ = computeEconomyBreakdown(state, chosen, getCachedCitySystems(state, chosen.id));
+    const attract = computeCityAttractiveness(state, chosen, econ);
+    const fmtRate = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(1)}/t`;
+
+    this.foodLabel.textContent = Math.floor(chosen.food).toLocaleString();
+    this.foodRateLabel.textContent = fmtRate(econ.netFoodPerTick);
+    this.foodRateLabel.dataset.deficit = String(econ.netFoodPerTick < 0);
+    this.foodRateLabel.title = `Net ${fmtRate(econ.netFoodPerTick)} (Harvest +${econ.foodPerTick.toFixed(1)}/t · Eaten -${econ.foodConsumedPerTick.toFixed(1)}/t)`;
+    this.woodLabel.textContent = Math.floor(chosen.wood).toLocaleString();
+    this.woodRateLabel.textContent = fmtRate(econ.woodPerTick);
+    this.stoneLabel.textContent = Math.floor(chosen.stone).toLocaleString();
+    this.stoneRateLabel.textContent = fmtRate(econ.stonePerTick);
+    this.goldLabel.textContent = Math.floor(chosen.gold).toLocaleString();
+    this.goldRateLabel.textContent = fmtRate(econ.goldPerTick);
+    this.knowLabel.textContent = Math.floor(chosen.knowledge).toLocaleString();
+    this.knowRateLabel.textContent = fmtRate(econ.lorePerTick);
+    const liveDelta =
+      chosen.lastPopGrowth !== undefined && chosen.lastPopGrowth !== 0
+        ? chosen.lastPopGrowth
+        : attract.projectedGrowthPerTick;
+    const growthTxt =
+      attract.vacancy <= 0
+        ? ' (Full)'
+        : liveDelta > 0
+          ? ` (+${liveDelta}/t)`
+          : liveDelta < 0
+            ? ` (${liveDelta}/t)`
+            : '';
+    this.popLabel.textContent = `${chosen.population}/${chosen.housingCap}${growthTxt}`;
+
+    this.manaSwitch.checked = state.infiniteMana;
+    this.cycleSwitch.checked = state.autoCycleDay;
+    this.syncCivSelection(state);
+    this.syncDensitySelection(state.activeZoneDensity);
+    this.syncRoadStyleSelection(state.activeRoadStyle, state);
+    this.syncMilitaryCommand(state);
+    this.syncHistoryButtons(state);
+    this.syncEnvironmentReadouts(state);
+
+    const activeAspect = chosen.deityAspect ?? state.deityAspect ?? null;
+    const activeTier = chosen.deityPerkTier ?? state.deityPerkTier ?? (activeAspect ? 1 : 0);
+    const festTimer = chosen.festivalTimer ?? state.activeFestivalTimer ?? 0;
+    if (this.patronChipBtn) {
+      if (activeAspect) {
+        const aDef = DEITY_ASPECT_DEFS[activeAspect];
+        this.patronChipBtn.textContent = `${aDef.icon} ${aDef.name} T${activeTier}${festTimer > 0 ? ` · 🎉${festTimer}t` : ''}`;
+        this.patronChipBtn.style.borderColor = aDef.color;
+      } else {
+        this.patronChipBtn.textContent = '✨ Choose Patron';
+        this.patronChipBtn.style.borderColor = '';
+      }
+    }
+
+    const landmarkBtns: Array<[ToolId, StructureType]> = [
+      ['civ_manor', 'mayors_manor'],
+      ['civ_grand_central', 'grand_central'],
+      ['civ_exchange', 'stock_exchange'],
+      ['civ_spaceport', 'spaceport'],
+    ];
+    for (const [tid, st] of landmarkBtns) {
+      const btn = this.getBuildToolbarBtn(tid);
+      if (!btn) continue;
+      const status = getLandmarkUnlockStatus(state, chosen, st);
+      btn.dataset.eraLocked = String(!status.unlocked);
+      btn.title = `${TOOL_DEFS[tid].description} — ${status.reason}`;
+    }
+
+    const maritimeBtns: Array<[ToolId, EraId]> = [
+      ['civ_ferry_terminal', 2],
+      ['civ_canal', 2],
+      ['civ_drawbridge', 2],
+      ['civ_cargo_seaport', 3],
+    ];
+    for (const [tid, minEra] of maritimeBtns) {
+      const btn = this.getBuildToolbarBtn(tid);
+      if (!btn) continue;
+      const locked = !state.infiniteMana && chosen.era < minEra;
+      btn.dataset.eraLocked = String(locked);
+      btn.title = locked
+        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[minEra].name}`
+        : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
+    }
+
+    const megaWonderBtns: Array<[ToolId, MegaWonderId]> = [
+      ['civ_solar_colossus', 'solar_colossus'],
+      ['civ_poseidon_harbor', 'poseidon_harbor'],
+      ['civ_titan_foundry', 'titan_foundry'],
+      ['civ_world_tree_sanctum', 'world_tree_sanctum'],
+    ];
+    for (const [tid, mwId] of megaWonderBtns) {
+      const btn = this.getBuildToolbarBtn(tid);
+      if (!btn) continue;
+      const status = getMegaWonderUnlockStatus(state, chosen, mwId, activeAspect);
+      btn.dataset.eraLocked = String(!status.unlocked);
+      if (!status.unlocked) {
+        btn.setAttribute('aria-disabled', 'true');
+      } else {
+        btn.removeAttribute('aria-disabled');
+      }
+      btn.title = `${MEGA_WONDER_DEFS[mwId].name} (${MEGA_WONDER_DEFS[mwId].width}×${MEGA_WONDER_DEFS[mwId].height}) — ${status.reason}`;
+    }
+
+    if (chosen.era < 5) {
+      const next = ERA_DEFS[(chosen.era + 1) as 2 | 3 | 4 | 5];
+      const lorePct = Math.min(100, (chosen.knowledge / next.knowledgeReq) * 100);
+      this.eraProgressLabel.textContent = `Age ${chosen.era}→${next.id}: ${Math.floor(chosen.knowledge)}/${next.knowledgeReq} Lore · ${chosen.population}/${next.popReq} Pop`;
+      this.eraProgressBar.style.width = `${lorePct.toFixed(0)}%`;
+    } else {
+      this.eraProgressLabel.textContent = `Age V Astral Apex · Wonder ${chosen.wonderBuilt ? 'Built!' : 'Ready'}`;
+      this.eraProgressBar.style.width = '100%';
+    }
+
+    const rci = attract.rci;
+    const bars: {
+      key: 'residential' | 'commercial' | 'industrial';
+      tag: string;
+      val: number;
+      reason: string;
+      detail: string;
+    }[] = [
+      { key: 'residential', tag: 'R', val: rci.residential, reason: rci.resReason, detail: rci.resDetail },
+      { key: 'commercial', tag: 'C', val: rci.commercial, reason: rci.comReason, detail: rci.comDetail },
+      { key: 'industrial', tag: 'I', val: rci.industrial, reason: rci.indReason, detail: rci.indDetail },
+    ];
+    const nextRciHtml = bars
+      .map(
+        (b) => `<div class="rci-pill" style="--rci-pct:${b.val}%;--rci-accent:${ZONE_META[b.key].solid}" title="${esc(ZONE_META[b.key].label)} (${b.val}%): ${esc(b.detail)}">
+          <div class="rci-head"><span class="rci-tag">${b.tag}</span><span>${b.val}%</span></div>
+          <div class="rci-track"><div class="rci-fill"></div></div>
+          <span class="rci-sub">${esc(b.reason)}</span>
+        </div>`
+      )
+      .join('');
+    if (nextRciHtml !== this.lastRciHtml) {
+      this.lastRciHtml = nextRciHtml;
+      this.rciDemandBar.innerHTML = nextRciHtml;
+    }
+
+    // Live City Attractiveness & Actionable "What to Build Next" Advisor
+    this.growthAppealLabel.textContent = `Appeal ${attract.score}/100 · ${attract.tierLabel}`;
+    if (attract.projectedGrowthPerTick < 0) {
+      this.growthRateBadge.textContent = `${attract.projectedGrowthPerTick.toFixed(1)}/t`;
+      this.growthRateBadge.dataset.state = 'shrinking';
+    } else if (attract.vacancy <= 0) {
+      this.growthRateBadge.textContent = `🏠 Cap Full`;
+      this.growthRateBadge.dataset.state = 'capped';
+    } else {
+      this.growthRateBadge.textContent = `+${attract.projectedGrowthPerTick.toFixed(1)}/t In`;
+      this.growthRateBadge.dataset.state = 'growing';
+    }
+    this.progCityAppeal.value = attract.score;
+    const appealFill =
+      attract.score >= 76
+        ? 'linear-gradient(90deg, #22c55e, #fde047)'
+        : attract.score >= 52
+          ? 'linear-gradient(90deg, #38bdf8, #4ade80)'
+          : 'linear-gradient(90deg, #f59e0b, #ef4444)';
+    this.progCityAppeal.style.setProperty('--progress-bar-fill', appealFill);
+
+    const bedsChipTone = attract.vacancy <= 4 ? 'warn' : 'good';
+    const bedsChipText =
+      attract.vacancy <= 0
+        ? `🏠 ${chosen.housingCap} Beds (Full)`
+        : `🏠 ${chosen.housingCap} Beds (+${attract.vacancy} Open)`;
+    const jobsChipTone = attract.unemployed >= 10 ? 'warn' : attract.openJobs >= 8 ? 'good' : 'neutral';
+    const jobsChipText =
+      attract.openJobs >= 0
+        ? `💼 ${econ.systems.jobsAvailable} Jobs (+${attract.openJobs} Open)`
+        : `💼 ${econ.systems.jobsAvailable} Jobs (${attract.unemployed} Need)`;
+    const foodChipTone = econ.netFoodPerTick < 0.8 || chosen.food < 18 ? 'warn' : 'good';
+    const foodChipText = `🌾 ${fmtRate(econ.netFoodPerTick)} Food`;
+
+    const nextGrowthStripHtml = `
+      <span class="growth-chip" data-tone="${bedsChipTone}">${esc(bedsChipText)}</span>
+      <span class="growth-chip" data-tone="${jobsChipTone}">${esc(jobsChipText)}</span>
+      <span class="growth-chip" data-tone="${foodChipTone}">${esc(foodChipText)}</span>
+    `;
+    if (nextGrowthStripHtml !== this.lastGrowthStripHtml) {
+      this.lastGrowthStripHtml = nextGrowthStripHtml;
+      this.growthBalanceStrip.innerHTML = nextGrowthStripHtml;
+    }
+
+    const nextGrowthListHtml = attract.recommendations
+      .slice(0, 2)
+      .map(
+        (rec) => `<li class="growth-rec-item" data-priority="${rec.priority}">
+          <div class="growth-rec-copy">
+            <span class="growth-rec-title">${rec.icon} ${esc(rec.headline)}</span>
+            <span class="growth-rec-sub">${esc(rec.detail)}</span>
+          </div>
+          <button
+            type="button"
+            class="mini-btn advisor-act-btn"
+            data-suggest-tool="${rec.toolId}"
+            title="Select ${esc(TOOL_DEFS[rec.toolId].label)} tool"
+          >${esc(rec.buttonLabel)}</button>
+        </li>`
+      )
+      .join('');
+    if (nextGrowthListHtml !== this.lastGrowthListHtml) {
+      this.lastGrowthListHtml = nextGrowthListHtml;
+      this.growthBuildList.innerHTML = nextGrowthListHtml;
+    }
+
+    const activeRoutes = state.tradeRoutes.filter(
+      (r) => r.active && (r.fromCivId === chosen.id || r.toCivId === chosen.id)
+    ).length;
+    const tracks = state.evaluateVictories(false);
+    const bestTrack = [...tracks].sort((a, b) => b.pct - a.pct)[0];
+    const victoryBadge = state.victory
+      ? `🏆 ${state.victory.winnerName}`
+      : `${bestTrack?.pct ?? 0}%`;
+
+    const nextEmpireHtml = `
+      <span>🏙️ ${chosen.cities.length || 1} Cities</span>
+      <span>💚 ${chosen.health}%</span>
+      <span>🚂 ${activeRoutes} Routes</span>
+      <span>👑 ${esc(victoryBadge)}</span>
+    `;
+    if (nextEmpireHtml !== this.lastEmpireHtml) {
+      this.lastEmpireHtml = nextEmpireHtml;
+      this.empireTelemetryRow.innerHTML = nextEmpireHtml;
+    }
+
+    const jobsCensusLabel =
+      attract.openJobs >= 8
+        ? `+${attract.openJobs} open`
+        : attract.unemployed >= 8
+          ? `${attract.unemployed} idle`
+          : `${econ.systems.jobsAvailable} ok`;
+
+    const seaport = econ.systems.seaportExport ?? {
+      civId: chosen.id,
+      seaportCount: 0,
+      activeSeaports: 0,
+      blockadedSeaports: 0,
+      activeCargoShips: 0,
+      surplusGoods: 0,
+      exportedGoods: 0,
+      goldPerTick: 0,
+    };
+    const ferryLinesCount = econ.systems.ferryLinesCount ?? 0;
+    const powerLoadPct = econ.systems.powerLoadPct ?? 0;
+    const nextCensusHtml = `
+      <div class="census-grid">
+        <span><span aria-hidden="true">⚡</span> Faith +${econ.faithPerTick.toFixed(1)}/t</span>
+        <span><span aria-hidden="true">🚢</span> Trade +${econ.tradeGoldPerTick.toFixed(1)}/t</span>
+        <span><span aria-hidden="true">⛴️</span> Ferries: <strong>${ferryLinesCount}</strong></span>
+        <span><span aria-hidden="true">📦</span> Seaport: <strong>+${seaport.goldPerTick.toFixed(1)}🪙/t (${seaport.activeCargoShips}🚢)</strong></span>
+        <span><span aria-hidden="true">🏘️</span> Res: <strong>${econ.counts.residential}</strong> (${chosen.housingCap}🏠)</span>
+        <span><span aria-hidden="true">🏬</span> Com: <strong>${econ.counts.commercial}</strong></span>
+        <span><span aria-hidden="true">🏭</span> Ind: <strong>${econ.counts.industrial}</strong></span>
+        <span><span aria-hidden="true">🌾</span> Farms: <strong>${econ.counts.farms}</strong></span>
+        <span><span aria-hidden="true">🏛️</span> Civic: <strong>${econ.counts.civic}</strong></span>
+        <span><span aria-hidden="true">🏰</span> Def: <strong>${econ.counts.defense}</strong></span>
+        <span><span aria-hidden="true">🛤️</span> Roads: <strong>${econ.counts.roads}</strong></span>
+        <span><span aria-hidden="true">💼</span> Jobs: <strong>${econ.systems.jobsAvailable}</strong> (${esc(jobsCensusLabel)})</span>
+        <span><span aria-hidden="true">📦</span> Supply: <strong>${econ.systems.supplyChainPct}%</strong></span>
+        <span><span aria-hidden="true">💧</span> Water: <strong>${econ.systems.wateredPct}%</strong></span>
+        <span><span aria-hidden="true">⚡</span> Grid: <strong>${econ.systems.poweredPct}% (${powerLoadPct}% load)</strong></span>
+        <span><span aria-hidden="true">🎓</span> Edu: <strong>${econ.systems.educationLevel}%</strong></span>
+        <span><span aria-hidden="true">🚌</span> Transit: <strong>${econ.systems.transitPct}%</strong></span>
+        <span><span aria-hidden="true">💰</span> Tax: <strong>${chosen.taxRate ?? 9}%</strong></span>
+        ${econ.counts.blueprints > 0 ? `<span><span aria-hidden="true">🚧</span> Sites: <strong>${econ.counts.blueprints}</strong></span>` : ''}
+      </div>
+    `;
+    if (nextCensusHtml !== this.lastCensusHtml) {
+      this.lastCensusHtml = nextCensusHtml;
+      this.censusPanel.innerHTML = nextCensusHtml;
+    }
+
+    if (this.regionalMini) {
+      const borders = (state.borderConnections ?? []).filter((b) => b.civId === chosen.id);
+      const contracts = (econ.systems.neighborContracts ?? chosen.neighborContracts ?? []).filter((c) => c.active);
+      const labor = econ.systems.crossCivLabor ?? state.crossCivLabor;
+      const borderHwy = borders.filter((b) => b.kind === 'highway').length;
+      const borderRail = borders.filter((b) => b.kind === 'rail').length;
+      const borderSea = borders.filter((b) => b.kind === 'sea').length;
+      const contractGold = contracts.reduce((s, c) => s + c.goldDeltaPerTick, 0);
+      const nextRegionalHtml = `
+        <div class="standing-line"><span>Border Links (${borders.length})</span><span class="insp-k">🛣️${borderHwy} · 🚆${borderRail} · ⚓${borderSea}</span></div>
+        <div class="standing-line"><span>Off-Map Contracts (${contracts.length})</span><span class="insp-k">${contractGold >= 0 ? '+' : ''}${contractGold.toFixed(1)}🪙/t</span></div>
+        <div class="standing-line"><span>Seaport Export</span><span class="insp-k">${seaport.exportedGoods} goods · +${seaport.goldPerTick.toFixed(1)}🪙/t</span></div>
+        <div class="standing-line"><span>Cross-Civ Labor</span><span class="insp-k">↗${labor.residentsWorkingAbroad} abroad · ↙${labor.foreignWorkersIn} guest</span></div>
+        <div class="standing-line"><span>Commuters (R/T/F)</span><span class="insp-k">🚗${labor.roadCommuters} · 🚆${labor.railCommuters} · ⛴️${labor.ferryCommuters}</span></div>
+      `;
+      if (nextRegionalHtml !== this.lastRegionalHtml) {
+        this.lastRegionalHtml = nextRegionalHtml;
+        this.regionalMini.innerHTML = nextRegionalHtml;
+      }
+    }
+
+    // Mini Standings list for all realms
+    const nextStandingsHtml = state.civs
+      .map((c) => {
+        const rel =
+          c.id === chosen.id
+            ? 'Chosen'
+            : c.vassalOf === chosen.id
+              ? '👑 Vassal'
+              : chosen.relations[c.id] === 'war'
+                ? 'War!'
+                : chosen.relations[c.id] === 'alliance'
+                  ? 'Ally'
+                  : chosen.relations[c.id] === 'trade'
+                    ? 'Trade'
+                    : 'Neutral';
+        const status = c.isAlive ? `${ERA_DEFS[c.era].shortName} · ${c.population}👤 · ${rel}` : 'Fallen';
+        return `<div class="standing-line">
+          <span><span class="civ-dot" style="background:${c.color}"></span><strong>${esc(c.name)}</strong></span>
+          <span class="insp-k">${esc(status)}</span>
+        </div>`;
+      })
+      .join('');
+    if (nextStandingsHtml !== this.lastStandingsHtml) {
+      this.lastStandingsHtml = nextStandingsHtml;
+      this.standingsMini.innerHTML = nextStandingsHtml;
+    }
+
+    const activeInv = state.getActiveInvasionEvent();
+    if (activeInv && activeInv.id !== this.dismissedInvasionId) {
+      this.invasionAlertBar.hidden = false;
+      this.invasionAlertBar.dataset.invId = String(activeInv.id);
+      this.invasionAlertBar.dataset.invX = String(activeInv.spawnX);
+      this.invasionAlertBar.dataset.invY = String(activeInv.spawnY);
+      this.invasionAlertText.textContent = `🚨 ${activeInv.title} · ${activeInv.unitIds.length} raider(s)`;
+      if (this.lastAnnouncedInvasionId !== activeInv.id) {
+        this.lastAnnouncedInvasionId = activeInv.id;
+        this.announce(
+          `Invasion warning: ${activeInv.title} from the ${activeInv.direction}. Actions available.`
+        );
+      }
+    } else {
+      this.invasionAlertBar.hidden = true;
+    }
+
+    const alerts = state.getOracles().filter((r) => r.status !== 'good').length + (state.activeDilemma ? 1 : 0);
+    const nextAlertText = String(alerts);
+    if (alerts > 0) {
+      if (this.oracleBadge.hidden) this.oracleBadge.hidden = false;
+      if (this.oracleBadge.textContent !== nextAlertText) this.oracleBadge.textContent = nextAlertText;
+    } else {
+      if (!this.oracleBadge.hidden) this.oracleBadge.hidden = true;
+    }
+
+    this.renderTickerTrack(state);
+    this.updateScenarioPill(state);
+
+    const nextChronCount = String(state.chronicle.length);
+    if (this.lastChronicleCountText !== nextChronCount) {
+      this.lastChronicleCountText = nextChronCount;
+      this.chronicleCount.textContent = nextChronCount;
+    }
+    const nextLedgerHtml = `
+      <div class="ledger-title">${esc(chosen.name)} Live Yields (Per Tick)</div>
+      <div class="ledger-rates">
+        <span>Food <strong>${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}</strong></span>
+        <span>Wood <strong>+${econ.woodPerTick.toFixed(1)}</strong></span>
+        <span>Stone <strong>+${econ.stonePerTick.toFixed(1)}</strong></span>
+        <span>Gold <strong>+${econ.goldPerTick.toFixed(1)}</strong></span>
+        <span>Tax <strong>+${econ.taxGoldPerTick.toFixed(1)}</strong></span>
+        <span>Lore <strong>+${econ.lorePerTick.toFixed(1)}</strong></span>
+        <span>Faith <strong>+${econ.faithPerTick.toFixed(1)}</strong></span>
+      </div>
+    `;
+    if (nextLedgerHtml !== this.lastLedgerHtml) {
+      this.lastLedgerHtml = nextLedgerHtml;
+      this.chronicleLedgerSummary.innerHTML = nextLedgerHtml;
+    }
+    const nextChronicleHtml = state.chronicle
+      .map(
+        (entry) => `<li class="chronicle-item ${entry.severity}">
+          <span class="chronicle-text">${esc(entry.text)}</span>
+          ${
+            entry.focusTile
+              ? `<button type="button" class="mini-btn" data-chronicle-x="${entry.focusTile.x}" data-chronicle-y="${entry.focusTile.y}">Jump (${entry.focusTile.x},${entry.focusTile.y})</button>`
+              : ''
+          }
+        </li>`
+      )
+      .join('');
+    if (nextChronicleHtml !== this.lastChronicleHtml) {
+      this.lastChronicleHtml = nextChronicleHtml;
+      this.chronicleHistoryList.innerHTML = nextChronicleHtml;
+    }
+  }
+
+  public updateInspector(tile: Tile | null, state: WorldState, routeQueryActive = false): void {
+    if (!tile) {
+      this.inspectorEl.textContent =
+        'Hover or click any tile to inspect elevation, territory owner, fertility, structures, and nearby agents.';
+      return;
+    }
+
+    const owner = tile.ownerCivId !== null ? state.getCiv(tile.ownerCivId)?.name ?? 'Unknown' : 'Wilds';
+    const roadStyleDef =
+      tile.structure === 'road' || tile.structure === 'bridge'
+        ? ROAD_STYLE_DEFS[getEffectiveRoadStyle(tile)]
+        : null;
+    const roadTierLabel =
+      tile.structure === 'road'
+        ? tile.level >= 3
+          ? 'Lv.3'
+          : tile.level === 2
+            ? 'Lv.2'
+            : 'Lv.1'
+        : '';
+    const tierText =
+      tile.level > 1 || tile.structure === 'house' || tile.structure === 'farm' || tile.structure === 'market'
+        ? ` · Lv.${tile.level}`
+        : '';
+    const sidewalkStnSuffix =
+      tile.hasSubwayStation && tile.structure !== 'metro_station' ? ' · 🚇 Subway Entrance' : '';
+    const infraFeatureSuffix = [
+      tile.isTunnel ? '⛰️ Tunnel' : '',
+      tile.hasOverpass ? '🛣️ Overpass' : '',
+      tile.hasRailCrossing ? '🚂 Rail Crossing' : '',
+      tile.hasBusStop ? '🚏 Bus Shelter' : '',
+      tile.transferHub ? '🔁 Transfer Hub' : '',
+    ]
+      .filter(Boolean)
+      .map((s) => ` · ${s}`)
+      .join('');
+    const mtSz = getMultiTileSize(tile);
+    const footprintBadge = mtSz.w * mtSz.h > 1 ? ` [${mtSz.w}×${mtSz.h}]` : '';
+    const effPipeEra = Math.max(
+      tile.structureEra,
+      tile.ownerCivId !== null ? state.getCiv(tile.ownerCivId)?.era ?? tile.structureEra : tile.structureEra
+    ) as EraId;
+    const pipeModern = isWaterPipeEra(effPipeEra);
+    const waterPipeSuffix =
+      tile.waterPipe && tile.structure !== 'aqueduct'
+        ? pipeModern
+          ? ' · 🚰 Water Main Pipe'
+          : ' · 🏛️ Aqueduct Overpass'
+        : '';
+    const structureBaseLabel =
+      tile.structure === 'aqueduct'
+        ? effPipeEra >= 5
+          ? 'Astral Hydro-Main'
+          : pipeModern
+            ? 'Water Main & Pump Tower'
+            : 'Aqueduct'
+        : STRUCTURE_DEFS[tile.structure].label;
+    const stName =
+      tile.structure === 'none'
+        ? tile.waterPipe
+          ? pipeModern
+            ? 'Underground Water Pipe (Vacant Lot)'
+            : 'Stone Aqueduct Channel'
+          : 'Natural Terrain'
+        : tile.structure === 'road' && roadStyleDef
+          ? `${roadStyleDef.icon} ${roadStyleDef.label} (${roadTierLabel} · Age ${tile.structureEra})${sidewalkStnSuffix}${infraFeatureSuffix}${waterPipeSuffix}`
+          : tile.structure === 'bridge' && roadStyleDef
+            ? `${roadStyleDef.icon} ${roadStyleDef.bridgeLabel} (Age ${tile.structureEra})${sidewalkStnSuffix}${infraFeatureSuffix}${waterPipeSuffix}`
+            : `${structureBaseLabel}${footprintBadge} (Age ${tile.structureEra}${tierText})${sidewalkStnSuffix}${infraFeatureSuffix}${waterPipeSuffix}`;
+    const densityRoman = tile.zoneDensity === 1 ? 'I' : tile.zoneDensity === 2 ? 'II' : 'III';
+    const zoneText =
+      tile.zone === 'none' ? 'Unzoned' : `${ZONE_META[tile.zone].label} · Density ${densityRoman}`;
+    const baseHousing = STRUCTURE_DEFS[tile.structure].housing;
+    let tileHousing = baseHousing;
+    if (tile.structure === 'house') tileHousing += (tile.structureEra - 1) * 2 + (tile.level - 1) * 3;
+    else if (tile.structure === 'townhouse') tileHousing += (tile.structureEra - 1) * 2 + (tile.level - 1) * 5;
+    else if (tile.structure === 'villa') tileHousing += (tile.structureEra - 1) * 2 + (tile.level - 1) * 4;
+    else if (tile.structure === 'apartment') tileHousing += (tile.structureEra - 1) * 4 + (tile.level - 1) * 8;
+    else if (baseHousing > 0 && tile.level > 1) tileHousing += (tile.level - 1) * 2;
+    const { w: tileW, h: tileH } = getMultiTileSize(tile);
+    const tileArea = tileW * tileH;
+    if (tileHousing > 0 && isMultiTile(tile) && !isMegaWonder(tile.structure) && getFixedMultiTileDims(tile.structure) === null) {
+      const bonus = tileArea >= 16 ? 1.32 : tileArea >= 9 ? 1.22 : tileArea >= 4 ? 1.15 : 1;
+      tileHousing = Math.round(tileHousing * bonus) * tileArea;
+    } else if (tileHousing > 0 && isMultiTile(tile) && isMultiTile2x2(tile.structure)) {
+      tileHousing = Math.round(tileHousing);
+    }
+    const fMult = tileArea <= 1 ? 1 : tileArea * (tileArea >= 16 ? 1.25 : tileArea >= 9 ? 1.18 : 1.1);
+    const tileJobs =
+      tile.structure === 'none' ? 0 : Math.round(jobsProvidedBy(tile.structure, tile.level) * fMult);
+    const housingInfo = tileHousing > 0 ? ` · +${tileHousing} Housing` : '';
+    const housingJobsParts: string[] = [];
+    if (tileHousing > 0) housingJobsParts.push(`🏠 ${tileHousing} Housing`);
+    if (tileJobs > 0) housingJobsParts.push(`💼 ${tileJobs} Jobs`);
+    const housingJobsSummary =
+      housingJobsParts.length > 0
+        ? housingJobsParts.join(' · ')
+        : tile.zone !== 'none' && tile.structure === 'none'
+          ? 'Zones build free Houses/Jobs near roads'
+          : '—';
+    const nearbyUnits = state.units.filter(
+      (u) => u.hp > 0 && Math.hypot(u.x - (tile.x + 0.5), u.y - (tile.y + 0.5)) <= 1.5
+    );
+    const unitSummary =
+      nearbyUnits.length > 0
+        ? nearbyUnits
+            .slice(0, 3)
+            .map((u) => {
+              const ownerName = u.isRaider ? 'Raiders' : u.civId ? state.getCiv(u.civId)?.name ?? '' : 'Wild';
+              const rank = getUnitVeterancyRank(u.xp ?? 0);
+              const stars = rank >= 2 ? ' ★★' : rank === 1 ? ' ★' : '';
+              const supplyTag = u.inSupply === false && !u.isRaider ? ' [Low Supply]' : '';
+              return `${u.role}${stars}${ownerName ? ` (${ownerName})` : ''}${supplyTag}`;
+            })
+            .join(', ')
+        : 'None';
+
+    const hazard =
+      tile.terrain === 'lava'
+        ? 'MOLTEN LAVA!'
+        : tile.onFire > 0
+          ? 'BURNING!'
+          : tile.blockaded
+            ? 'NAVAL BLOCKADE! (Sea Trade Halted)'
+            : tile.breached
+              ? 'BREACHED RAMPART! (Seal w/ Sappers or Wall)'
+              : tile.plagueTimer > 0
+                ? `PLAGUED (${tile.plagueTimer}t)!`
+                : tile.blessedTimer > 0
+                  ? `Blessed (${tile.blessedTimer}t)`
+                  : 'Calm';
+
+    const diag = diagnoseTileUpgrade(state, tile);
+    const utilityNotice =
+      tile.structure !== 'none' &&
+      tile.structure !== 'road' &&
+      tile.structure !== 'bridge' &&
+      tile.structure !== 'gate' &&
+      tile.structure !== 'canal' &&
+      tile.structure !== 'drawbridge' &&
+      tile.structure !== 'ruins' &&
+      tile.structure !== 'wall' &&
+      tile.structure !== 'rail_track' &&
+      tile.structure !== 'rail_bridge' &&
+      tile.structure !== 'pedestrian_street' &&
+      tile.structure !== 'quay' &&
+      tile.buildProgress >= 100
+        ? tile.missingUtility === 'road'
+          ? '🚫 Disconnected from Road (-45% cap)'
+          : tile.missingUtility === 'water'
+            ? '💧 Needs Aqueduct / Water Main'
+            : tile.missingUtility === 'power'
+              ? '⚡ Needs Power Works Conduit'
+              : tile.missingUtility === 'job'
+                ? '💼 Needs Workers / Open Jobs'
+                : '✅ Road · Water · Power OK'
+        : '';
+    const diagHtml = diag
+      ? `<div class="insp-upgrade">
+          <div class="insp-upgrade-flags">
+            <span>${diag.hasRoad ? '✅' : '⚪'} Road</span>
+            <span>${diag.hasWater ? '✅' : '⚪'} Water</span>
+            <span>${diag.hasSupply ? '✅' : '⚪'} Supply</span>
+            <span>${diag.hasCivicAura ? '✅' : '⚪'} Aura</span>
+            <span>${diag.hasPower ? '⚡' : '⚪'} Power</span>
+          </div>
+          <div class="insp-k">${esc(diag.nextHint)} (Land Val ${diag.landValue} · Smog ${diag.pollution})</div>
+          ${utilityNotice ? `<div class="insp-k">${esc(utilityNotice)}</div>` : ''}
+        </div>`
+      : utilityNotice
+        ? `<div class="insp-upgrade"><div class="insp-k">${esc(utilityNotice)}</div></div>`
+        : '';
+
+    const ownerCiv = tile.ownerCivId !== null ? state.getCiv(tile.ownerCivId) : undefined;
+    const seaportSummary =
+      tile.structure === 'cargo_seaport' && ownerCiv
+        ? computeEconomyBreakdown(state, ownerCiv, getCachedCitySystems(state, ownerCiv.id)).systems.seaportExport
+        : null;
+    const megaWonderDef = isMegaWonder(tile.structure) ? MEGA_WONDER_DEFS[tile.structure] : null;
+
+    const isOneWayOrHwy =
+      ((tile.structure === 'road' || tile.structure === 'bridge') && roadStyleDef?.id === 'one_way') ||
+      tile.elevatedDeck?.kind === 'highway';
+    const isTollBooth = tile.structure === 'toll_booth';
+    const roadCond = tile.roadCondition ?? 100;
+    const noiseDb = tile.noiseLevel ?? 0;
+
+    const roadHtml =
+      tile.structure === 'road' ||
+      tile.structure === 'bridge' ||
+      tile.structure === 'gate' ||
+      tile.structure === 'rail_track' ||
+      tile.structure === 'rail_bridge' ||
+      tile.structure === 'train_station' ||
+      tile.structure === 'grand_central' ||
+      tile.structure === 'ferry_terminal' ||
+      tile.structure === 'cargo_seaport' ||
+      tile.structure === 'canal' ||
+      tile.structure === 'drawbridge' ||
+      tile.structure === 'roundabout' ||
+      tile.structure === 'toll_booth' ||
+      tile.structure === 'highway_ramp' ||
+      tile.structure === 'highway_interchange' ||
+      tile.structure === 'parking_garage' ||
+      tile.structure === 'freight_depot' ||
+      tile.structure === 'transit_portal' ||
+      tile.structure === 'substation' ||
+      Boolean(tile.elevatedDeck) ||
+      Boolean(tile.tunnelTube) ||
+      megaWonderDef !== null
+        ? `<div class="insp-upgrade">
+            <div class="insp-upgrade-flags">
+              <span>${tile.roadConnected ? '✅' : '⚠️'} ${tile.roadConnected ? 'Capitol Link' : 'Isolated'}</span>
+              <span>🚦 ${tile.trafficLoad ?? 0}% Traffic</span>
+              <span>🛣️ ${roadCond}% Cond${roadCond < 60 ? ' (Potholes!)' : ''}</span>
+              ${noiseDb > 0 ? `<span>🔊 ${noiseDb} dB</span>` : ''}
+              ${tile.bottleneckDelaySec ? `<span>⚠️ +${tile.bottleneckDelaySec}s delay</span>` : ''}
+              ${tile.structure === 'parking_garage' ? `<span>🅿️ ${tile.parkingOccupancyPct ?? 0}% Fill</span>` : ''}
+              ${isTollBooth ? `<span>🪙 Toll ${tile.tollFee ?? 2} (+${tile.tollRevenue ?? 0}/t)</span>` : ''}
+              <span>${tile.watered ? '💧 Water Main' : '⚪ Dry'}</span>
+              <span>${tile.powered ? '⚡ Conduit' : '⚪ Unpowered'}</span>
+              ${tile.structure === 'drawbridge' ? `<span>${tile.drawbridgeOpen ? '⛵ Raised Open' : '🚗 Road Deck'}</span>` : ''}
+            </div>
+            <div class="insp-k">${
+              tile.elevatedDeck?.kind === 'highway'
+                ? `🛣️ Elevated Twin-Deck Highway (2-wide) · ${tile.tunnelTube ? 'Portal' : 'Signal-Free Express'}`
+                : tile.elevatedDeck?.kind === 'el_rail'
+                  ? '🚝 Elevated Heavy Rail Viaduct — rapid transit above street congestion'
+                  : tile.tunnelTube
+                    ? `🕳️ Mountain Bore ${tile.tunnelTube.kind === 'rail' ? 'Rail' : 'Road'} Tunnel (${tile.tunnelTube.axis})`
+                    : tile.structure === 'roundabout'
+                      ? '🔄 Traffic Roundabout — yields smoothly without signal stalls (-75% delay)'
+                      : tile.structure === 'toll_booth'
+                        ? `🚧 Toll Plaza Gantry (${tile.tollFee ?? 2}🪙 fee) — collects road toll & encourages mass transit`
+                        : tile.structure === 'highway_ramp'
+                          ? '↗️ Highway On-Ramp — links street grid seamlessly to 2-tile Elevated Highways'
+                          : tile.structure === 'highway_interchange'
+                            ? '🔁 Grade-Separated Highway Interchange — signal-free expressway weave'
+                            : tile.structure === 'parking_garage'
+                              ? '🅿️ Park-and-Ride Garage — suburban car transfers within r=4 of transit stops'
+                              : tile.structure === 'freight_depot'
+                                ? '📦 Freight Rail Depot (2×1) — shifts up to 65% of heavy industrial truck loads onto trains'
+                                : tile.structure === 'transit_portal'
+                                  ? '🚇 Subway-Rail Portal — merges underground Metro tunnels with surface & El-Rail'
+                                  : tile.structure === 'substation'
+                                    ? '🔌 Municipal Grid Substation — silent 6-tile power transformer relay (zero smog)'
+                                    : tile.structure === 'road' && roadStyleDef
+                                      ? `${roadStyleDef.label} · ${roadStyleDef.speedMult}× speed · ${roadStyleDef.capacityCap}× cap${tile.manualStopKind ? ` · ${tile.manualStopKind === 'tram' ? '🚋 Tram Stop' : '🚌 Manual Bus Stop'}` : tile.hasSubwayStation ? ' · 🚇 Sidewalk Subway Station active' : ''} — switch Road Type to convert in place${tile.level < 3 ? ' or re-click same style to widen' : ''}`
+                                      : tile.structure === 'bridge' && roadStyleDef
+                                        ? `${BRIDGE_KIND_DEFS[tile.bridgeKind ?? 'stone_arch']?.label ?? roadStyleDef.bridgeLabel} · ${roadStyleDef.speedMult}× speed`
+                                        : tile.structure === 'rail_track'
+                                          ? '🚆 Surface Railroad Corridor — place Train Stations or Freight Depots along connected tracks'
+                                          : tile.structure === 'rail_bridge'
+                                            ? '🚆 Steel Truss Rail Bridge — carries Trains across waterways'
+                                            : tile.structure === 'train_station' || tile.structure === 'grand_central'
+                                              ? '🚉 Rail Terminal — dispatches passenger & express trains along connected rails'
+                                              : tile.structure === 'ferry_terminal'
+                                                ? '⛴️ Passenger Ferry Terminal — links island & waterfront shores into bus, rail & subway transit'
+                                                : tile.structure === 'cargo_seaport'
+                                                  ? `${tile.blockaded ? '🏴‍☠️ Naval Blockade Halted Exports' : '🚢 Deepwater Cargo Seaport Active'}${seaportSummary ? ` · ${seaportSummary.exportedGoods} goods exported (+${seaportSummary.goldPerTick.toFixed(1)}🪙/t · ${seaportSummary.activeCargoShips} Cargo Ships)` : ''}`
+                                                  : tile.structure === 'canal'
+                                                    ? '🛶 Navigable Masonry Canal — carries Ferries, Cargo Ships & Warships between seas'
+                                                    : tile.structure === 'drawbridge'
+                                                      ? `🌉 Bascule Drawbridge (${tile.drawbridgeOpen ? 'Open for Vessel Passage' : 'Closed for Road Traffic'}) — links roads and canals`
+                                                      : megaWonderDef
+                                                        ? `${megaWonderDef.icon} ${megaWonderDef.name} (${megaWonderDef.width}×${megaWonderDef.height}) · Affinity: ${DEITY_ASPECT_DEFS[megaWonderDef.favoredAspect].name} — ${megaWonderDef.summary}`
+                                                        : 'Fortified City Gate conducting streets through ramparts'
+            }</div>
+          </div>`
+        : '';
+
+    const district = getDistrictForTile(state, tile);
+    const districtLabel = district
+      ? `${district.name} (${DISTRICT_SPEC_DEFS[district.specialization].badge})`
+      : 'None';
+    const serviceBadges: string[] = [];
+    if (tile.historic) serviceBadges.push('★Historic');
+    if (tile.waterPipe || tile.structure === 'aqueduct') {
+      serviceBadges.push(pipeModern ? '🚰Water Pipe' : '🏛️Aqueduct');
+    }
+    if (tile.hasSubwayStation && tile.structure !== 'metro_station') serviceBadges.push('🚇Subway Stn');
+    if (tile.subwayTunnel) serviceBadges.push('🕳️Subway');
+    if (tile.fireCoverage) serviceBadges.push('🚒Fire');
+    if (tile.safetyCoverage) serviceBadges.push('🚓Safe');
+    if (tile.sanitationCoverage) serviceBadges.push('♻️Clean');
+    if ((tile.transitCoverage ?? 0) >= 20) serviceBadges.push(`🚌${tile.transitCoverage}%`);
+    if ((tile.educationAccess ?? 0) >= 20) serviceBadges.push(`🎓${tile.educationAccess}%`);
+    const serviceSummary = serviceBadges.length > 0 ? serviceBadges.join(' ') : 'Basic';
+    const isShop = tile.structure === 'market' || tile.structure === 'tavern' || tile.structure === 'emporium';
+    const mt = getMultiTileSize(tile);
+    const monumentNote =
+      mt.w * mt.h > 1
+        ? ` · ${mt.w}×${mt.h} ${mt.w !== mt.h ? 'Long Block' : mt.w >= 3 ? 'Mega-Complex' : 'Complex'}`
+        : '';
+
+    const canQueryRoutes = canInspectRoutesOnTile(tile);
+    const canToggleHistoric =
+      tile.structure !== 'none' &&
+      tile.structure !== 'ruins' &&
+      tile.structure !== 'road' &&
+      tile.structure !== 'bridge' &&
+      tile.structure !== 'rail_track' &&
+      tile.structure !== 'rail_bridge' &&
+      tile.structure !== 'pedestrian_street' &&
+      tile.structure !== 'quay' &&
+      tile.structure !== 'wall' &&
+      tile.structure !== 'gate' &&
+      tile.structure !== 'sea_fort' &&
+      tile.structure !== 'aqueduct' &&
+      tile.structure !== 'canal' &&
+      tile.structure !== 'drawbridge';
+    const canQuickMuster =
+      tile.ownerCivId === state.chosenCivId &&
+      tile.buildProgress >= 100 &&
+      (tile.structure === 'barracks' ||
+        tile.structure === 'citadel' ||
+        tile.structure === 'sea_fort' ||
+        tile.structure === 'forge' ||
+        tile.structure === 'mage_tower' ||
+        tile.structure === 'dock' ||
+        tile.structure === 'airdock');
+    const routeLinks = canQueryRoutes && routeQueryActive ? computeRouteQueryLinks(state, tile) : [];
+    const hasNearbyUnit = state.units.some(
+      (u) => u.hp > 0 && Math.hypot(u.x - (tile.x + 0.5), u.y - (tile.y + 0.5)) <= 2.2
+    );
+    const actionsHtml =
+      canQueryRoutes || canToggleHistoric || canQuickMuster || isOneWayOrHwy || isTollBooth || hasNearbyUnit
+        ? `<div class="insp-actions" data-tile-x="${tile.x}" data-tile-y="${tile.y}">
+            ${
+              hasNearbyUnit
+                ? `<button type="button" class="mini-btn" data-inspector-action="follow-unit" title="Ride nearby vehicle or unit with Follow-Cam (Shift+F)">🎥 Follow</button>`
+                : ''
+            }
+            ${
+              canQuickMuster
+                ? `<button type="button" class="mini-btn" data-inspector-action="quick-muster" title="Muster active War Room regiment at this garrison">⚔️ Muster</button>`
+                : ''
+            }
+            ${
+              isOneWayOrHwy
+                ? `<button type="button" class="mini-btn" data-inspector-action="reverse-oneway" title="Reverse traffic direction along this lane">🔁 Reverse</button>`
+                : ''
+            }
+            ${
+              isTollBooth
+                ? ([1, 2, 4] as const)
+                    .map(
+                      (f) =>
+                        `<button type="button" class="mini-btn" data-inspector-action="set-toll" data-toll-fee="${f}" aria-pressed="${(tile.tollFee ?? 2) === f}">${f}🪙</button>`
+                    )
+                    .join('')
+                : ''
+            }
+            ${
+              canQueryRoutes
+                ? `<button type="button" class="mini-btn" data-inspector-action="route-query" aria-pressed="${routeQueryActive}" title="Toggle commuter, retail, freight &amp; transit route arcs (/)">🧭 Route Query</button>`
+                : ''
+            }
+            ${
+              canToggleHistoric
+                ? `<button type="button" class="mini-btn" data-inspector-action="toggle-historic" aria-pressed="${Boolean(tile.historic)}" title="Preserve historic facade &amp; prevent RCI redevelopment (+6 Land Value)">🏛️ Historic</button>`
+                : ''
+            }
+          </div>`
+        : '';
+    const routeQueryHtml =
+      canQueryRoutes && routeQueryActive
+        ? `<div class="insp-upgrade">
+            <div class="insp-k"><strong>🧭 Active Flows (${routeLinks.length}):</strong> ${
+              routeLinks.length > 0
+                ? routeLinks.map((l) => `<span style="color:${l.color}">${esc(l.label)}</span>`).join(' · ')
+                : 'No connected destinations within 26 tiles yet'
+            }</div>
+          </div>`
+        : '';
+
+    this.inspectorEl.innerHTML = `
+      <div class="insp-head-row">
+        <div><strong>Tile (${tile.x}, ${tile.y})</strong> · ${esc(stName)}${monumentNote}</div>
+        ${actionsHtml}
+      </div>
+      <div class="insp-grid">
+        <span class="insp-k">Terrain / Elev</span><span class="insp-v">${esc(tile.terrain)} · Lv ${tile.elevation}</span>
+        <span class="insp-k">Realm</span><span class="insp-v">${esc(owner)}</span>
+        <span class="insp-k">District</span><span class="insp-v">${esc(districtLabel)}</span>
+        <span class="insp-k">Zone Layer</span><span class="insp-v">${esc(zoneText)}</span>
+        <span class="insp-k">Housing / Jobs</span><span class="insp-v">${esc(housingJobsSummary)}</span>
+        <span class="insp-k">Fertility / Moist</span><span class="insp-v">${tile.fertility}% / ${tile.moisture}%</span>
+        <span class="insp-k">Land Val / Smog</span><span class="insp-v">${tile.elevation > 0 ? `${tile.landValue ?? 40} · ${tile.pollution ?? 0} smog` : 'Coast'}</span>
+        <span class="insp-k">Services</span><span class="insp-v">${esc(serviceSummary)}</span>
+        <span class="insp-k">Waste / Crime / Stock</span><span class="insp-v">${tile.wasteLoad ?? 0}🗑️ · ${tile.crimeRisk ?? 0}⚖️${isShop ? ` · ${tile.retailStock ?? 0}%📦` : ''}</span>
+        <span class="insp-k">Resources</span><span class="insp-v">${tile.resourceNode === 'none' ? '—' : `${tile.resourceNode} (${tile.resourceAmount})`}</span>
+        <span class="insp-k">Build / HP</span><span class="insp-v">${tile.structure === 'none' ? '—' : `${Math.round(tile.buildProgress)}% · ${Math.ceil(tile.hp)}/${tile.maxHp}${esc(housingInfo)}`}</span>
+        <span class="insp-k">Status</span><span class="insp-v">${esc(hazard)}</span>
+        <span class="insp-k">Living Nearby</span><span class="insp-v">${esc(unitSummary)}</span>
+      </div>
+      ${routeQueryHtml}
+      ${diagHtml}
+      ${roadHtml}
+    `;
+  }
+}

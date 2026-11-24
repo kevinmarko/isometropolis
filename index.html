@@ -1,0 +1,1347 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IsoPantheon — Divine God Game &amp; Civilization City Builder</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e1628'/%3E%3Ccircle cx='16' cy='9' r='5' fill='%23fbbf24'/%3E%3Cpolygon points='16,6 26,12 6,12' fill='%23fef08a'/%3E%3Crect x='7' y='12' width='18' height='2.5' fill='%23f59e0b'/%3E%3Crect x='9' y='14.5' width='2.5' height='8.5' fill='%23f8fafc'/%3E%3Crect x='14.75' y='14.5' width='2.5' height='8.5' fill='%23f8fafc'/%3E%3Crect x='20.5' y='14.5' width='2.5' height='8.5' fill='%23f8fafc'/%3E%3Crect x='6' y='22.5' width='20' height='2' fill='%23cbd5e1'/%3E%3Cpolygon points='16,24 27,27 16,30 5,27' fill='%2338bdf8'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Top Divine Command Bar -->
+      <header class="top-bar">
+        <a href="#viewport-heading" class="skip-link visually-hidden">Skip to world viewport</a>
+        <div class="brand-cluster">
+          <span class="brand-badge" aria-hidden="true">⚡</span>
+          <h1 class="brand-heading">
+            <button type="button" id="city-name-btn" class="city-title-btn" commandfor="world-dialog" command="show-modal" title="Rename world or manage realms">
+              <span id="city-name-label">Pantheon Valley</span>
+            </button>
+          </h1>
+          <span class="date-pill" id="hud-date">Yr 1 · Spring</span>
+          <span class="date-pill rush-pill" id="hud-rush-phase" title="Daily commuter &amp; freight schedule">🌅 Morning Rush</span>
+          <span class="date-pill env-mod-pill" id="hud-season-mod" title="Active seasonal simulation modifiers">🌸 +14% Grw</span>
+          <span class="date-pill env-mod-pill" id="hud-night-mod" title="Active day/night simulation modifiers">☀️ Day</span>
+          <div
+            id="civ-selector"
+            class="hud-toolbar civ-switcher"
+            role="toolbar"
+            focusgroup="toolbar wrap"
+            aria-label="Choose active civilization"
+            aria-controls="city-canvas"
+          >
+            <button type="button" data-civ="1" aria-pressed="true" class="civ-pill civ-1">Solaris</button>
+            <button type="button" data-civ="2" aria-pressed="false" class="civ-pill civ-2">Azurea</button>
+            <button type="button" data-civ="3" aria-pressed="false" class="civ-pill civ-3">Sylvan</button>
+          </div>
+          <span class="era-badge" id="hud-era-badge">I · Dawn</span>
+          <button
+            type="button"
+            id="hud-patron-chip"
+            class="patron-chip"
+            commandfor="pantheon-dialog"
+            command="show-modal"
+            title="Choose Patron Deity Aspect &amp; launch Street Festivals"
+          >✨ No Patron</button>
+        </div>
+
+        <div class="metrics-strip" aria-label="Divine Faith and Chosen Civilization stockpiles">
+          <div class="metric-chip faith-chip" title="Divine Faith Mana used for Terraforming, Miracles &amp; Wrath">
+            <span class="metric-k"><span aria-hidden="true">⚡</span> Faith</span>
+            <span class="metric-v" id="hud-faith">320/500</span>
+            <span class="faith-mini-track"><span id="hud-faith-bar" class="faith-mini-fill"></span></span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-k"><span aria-hidden="true">🌾</span> Food</span>
+            <span class="metric-v" id="hud-food">95</span>
+            <span class="metric-rate" id="hud-food-rate">+0.0/t</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-k"><span aria-hidden="true">🪵</span> Wood</span>
+            <span class="metric-v" id="hud-wood">85</span>
+            <span class="metric-rate" id="hud-wood-rate">+0.0/t</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-k"><span aria-hidden="true">🪨</span> Stone</span>
+            <span class="metric-v" id="hud-stone">60</span>
+            <span class="metric-rate" id="hud-stone-rate">+0.0/t</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-k"><span aria-hidden="true">🪙</span> Gold</span>
+            <span class="metric-v" id="hud-gold">40</span>
+            <span class="metric-rate" id="hud-gold-rate">+0.0/t</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-k"><span aria-hidden="true">📜</span> Lore</span>
+            <span class="metric-v" id="hud-know">32</span>
+            <span class="metric-rate" id="hud-know-rate">+0.0/t</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-k"><span aria-hidden="true">👥</span> Pop</span>
+            <span class="metric-v" id="hud-pop">8/23</span>
+          </div>
+        </div>
+
+        <div class="controls-cluster">
+          <div
+            id="speed-toolbar"
+            class="hud-toolbar"
+            role="toolbar"
+            focusgroup="toolbar wrap"
+            aria-label="Simulation speed"
+            aria-controls="city-canvas"
+          >
+            <div role="group" aria-label="Game speed" class="toolbar-group">
+              <button type="button" data-speed="0" aria-pressed="false" aria-label="Pause simulation" title="Pause (Space)">⏸</button>
+              <button type="button" data-speed="1" aria-pressed="true" aria-label="Normal speed 1x" title="Normal Speed">1×</button>
+              <button type="button" data-speed="2" aria-pressed="false" aria-label="Fast speed 2x" title="Fast Speed">2×</button>
+              <button type="button" data-speed="4" aria-pressed="false" aria-label="Ultra speed 4x" title="Ultra Speed">4×</button>
+            </div>
+          </div>
+
+          <div class="hud-toolbar history-toolbar" role="group" aria-label="Undo and Redo">
+            <button type="button" id="btn-undo" class="nav-btn history-btn" disabled title="Undo last action (Ctrl/⌘+Z)">↩ Undo</button>
+            <button type="button" id="btn-redo" class="nav-btn history-btn" disabled title="Redo action (Ctrl/⌘+Shift+Z)">↪ Redo</button>
+          </div>
+
+          <label for="mana-switch" class="switch-pill" title="Free Faith &amp; Resources Sandbox Mode">
+            <span>Inf. Mana</span>
+            <input id="mana-switch" type="checkbox" switch />
+          </label>
+
+          <label for="cycle-switch" class="switch-pill" title="Toggle automatic Day/Sunset/Night cycle">
+            <span>Day Cycle</span>
+            <input id="cycle-switch" type="checkbox" switch checked />
+          </label>
+
+          <label for="audio-switch" class="switch-pill" title="Toggle Sound Effects">
+            <span>Audio</span>
+            <input id="audio-switch" type="checkbox" switch checked />
+          </label>
+
+          <button
+            type="button"
+            id="btn-atmosphere"
+            class="nav-btn atmosphere-trigger"
+            commandfor="atmosphere-popover"
+            command="toggle-popover"
+            aria-expanded="false"
+            title="Audio Mixer, Celestial Time &amp; Season/Night Modifiers"
+          >
+            <span aria-hidden="true">🎵</span> Sky &amp; Audio
+          </button>
+          <button type="button" id="btn-underground-toggle" class="nav-btn" aria-pressed="false" title="Toggle Underground X-Ray Cutaway (\)">
+            <span aria-hidden="true">🕳️</span> X-Ray
+          </button>
+          <button type="button" id="btn-follow-cam" class="nav-btn" aria-pressed="false" title="Follow-Cam Commute Ride (Shift+F)">
+            <span aria-hidden="true">🎥</span> Follow
+          </button>
+          <button type="button" id="btn-photo-mode" class="nav-btn" aria-pressed="false" title="Isometric Postcard Photo Mode (Shift+C)">
+            <span aria-hidden="true">📷</span> Photo
+          </button>
+          <button type="button" id="btn-renderer-3d" class="nav-btn" aria-pressed="true" title="Toggle 3D renderer / classic 2D renderer (Shift+G)">
+            <span aria-hidden="true">🧊</span> 3D
+          </button>
+
+          <nav class="modal-nav" aria-label="Divine Pantheon panels">
+            <button type="button" id="btn-city-hall" class="nav-btn accent-btn" commandfor="city-dialog" command="show-modal">🏛️ City</button>
+            <button type="button" id="btn-pantheon" class="nav-btn" commandfor="pantheon-dialog" command="show-modal">Pantheon</button>
+            <button type="button" id="btn-ages" class="nav-btn accent-btn" commandfor="ages-dialog" command="show-modal">Ages</button>
+            <button type="button" id="btn-oracles" class="nav-btn" commandfor="oracles-dialog" command="show-modal">
+              Oracles <span id="oracle-badge" class="badge-count" hidden>0</span>
+            </button>
+            <button type="button" id="btn-miracles" class="nav-btn danger-btn" commandfor="miracles-dialog" command="show-modal">Wrath</button>
+            <button type="button" id="btn-world" class="nav-btn" commandfor="world-dialog" command="show-modal">World / Save</button>
+          </nav>
+        </div>
+      </header>
+
+      <!-- Main 3-Column Workspace -->
+      <div class="workspace">
+        <!-- Left 64px Warm Graphite & Brass Icon Rail + Popover Flyouts -->
+        <aside class="left-dock" aria-label="Tool categories and powers">
+          <div id="build-toolbar" class="icon-rail-shell">
+            <nav class="icon-rail" aria-label="Build categories">
+              <button type="button" id="rail-btn-inspect" class="rail-btn" data-rail-cat="inspect" data-active-cat="true" popovertarget="flyout-inspect" style="--rail-anchor:--ra-inspect" title="Inspect, Camera &amp; Commands">
+                <span class="rail-ico" aria-hidden="true">🔍</span>
+                <span class="rail-lbl">Inspect</span>
+              </button>
+              <button type="button" id="rail-btn-zones" class="rail-btn" data-rail-cat="zones" popovertarget="flyout-zones" style="--rail-anchor:--ra-zones" title="RCI Zones &amp; Districts">
+                <span class="rail-ico" aria-hidden="true">🟩</span>
+                <span class="rail-lbl">Zones</span>
+              </button>
+              <button type="button" id="rail-btn-roads" class="rail-btn" data-rail-cat="roads" popovertarget="flyout-roads" style="--rail-anchor:--ra-roads" title="Roads, Highways, Interchanges &amp; Bridges">
+                <span class="rail-ico" aria-hidden="true">🛣️</span>
+                <span class="rail-lbl">Roads</span>
+              </button>
+              <button type="button" id="rail-btn-transit" class="rail-btn" data-rail-cat="transit" popovertarget="flyout-transit" style="--rail-anchor:--ra-transit" title="Rail, Subway, El-Rail, Trams, Ferries &amp; Freight">
+                <span class="rail-ico" aria-hidden="true">🚇</span>
+                <span class="rail-lbl">Transit</span>
+              </button>
+              <button type="button" id="rail-btn-build" class="rail-btn" data-rail-cat="build" popovertarget="flyout-build" style="--rail-anchor:--ra-build" title="Housing, Commerce, Offices &amp; Industry">
+                <span class="rail-ico" aria-hidden="true">🏘️</span>
+                <span class="rail-lbl">Build</span>
+              </button>
+              <button type="button" id="rail-btn-civic" class="rail-btn" data-rail-cat="civic" popovertarget="flyout-civic" style="--rail-anchor:--ra-civic" title="Civic Services, Landmarks, Faith &amp; Defense">
+                <span class="rail-ico" aria-hidden="true">🏛️</span>
+                <span class="rail-lbl">Civic/War</span>
+              </button>
+              <button type="button" id="rail-btn-terraform" class="rail-btn" data-rail-cat="terraform" popovertarget="flyout-terraform" style="--rail-anchor:--ra-terraform" title="Terrain Brush, Level, Smooth &amp; Carve River">
+                <span class="rail-ico" aria-hidden="true">⛰️</span>
+                <span class="rail-lbl">Terrain</span>
+              </button>
+              <button type="button" id="rail-btn-miracles" class="rail-btn" data-rail-cat="miracles" popovertarget="flyout-miracles" style="--rail-anchor:--ra-miracles" title="Divine Blessings, Wrath &amp; Mythic Bosses">
+                <span class="rail-ico" aria-hidden="true">⚡</span>
+                <span class="rail-lbl">Miracles</span>
+              </button>
+            </nav>
+
+            <!-- Flyout 1: Inspect, Squad & Demolish -->
+            <div id="flyout-inspect" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-inspect" aria-label="Inspect and Command tools">
+              <div class="flyout-head">
+                <span>🔍 Inspect &amp; Command</span>
+                <button type="button" class="close-x" popovertarget="flyout-inspect" popovertargetaction="hide" aria-label="Close Inspect flyout">✕</button>
+              </div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Inspect and command" aria-controls="city-canvas" class="tool-group">
+                <button type="button" data-tool="inspect" aria-pressed="true" title="Inspect world (I)">
+                  <span class="t-ico" aria-hidden="true">🔍</span><span class="t-lbl">Inspect</span>
+                </button>
+                <button type="button" data-tool="pan" aria-pressed="false" title="Pan camera (H)">
+                  <span class="t-ico" aria-hidden="true">✋</span><span class="t-lbl">Pan</span>
+                </button>
+                <button type="button" data-tool="command_units" aria-pressed="false" title="Squad Command — Drag box to select regiments">
+                  <span class="t-ico" aria-hidden="true">🎖️</span><span class="t-lbl">Command</span>
+                </button>
+                <button type="button" data-tool="rally_banner" aria-pressed="false" title="Rally Chosen troops (5⚡, B)">
+                  <span class="t-ico" aria-hidden="true">🚩</span><span class="t-lbl">Rally 5⚡</span>
+                </button>
+                <button type="button" data-tool="smite_clear" aria-pressed="false" title="Clear trees/ruins/buildings (X)">
+                  <span class="t-ico" aria-hidden="true">💥</span><span class="t-lbl">Demolish</span>
+                </button>
+                <button type="button" id="flyout-btn-follow-cam" class="flyout-action-btn" title="Ride a Bus, Tram, Train, Ferry or Ship (Shift+F)">
+                  <span class="t-ico" aria-hidden="true">🎥</span><span class="t-lbl">Follow-Cam</span>
+                </button>
+                <button type="button" id="flyout-btn-photo-mode" class="flyout-action-btn" title="Hide HUD for Clean Postcard Capture (Shift+C)">
+                  <span class="t-ico" aria-hidden="true">📷</span><span class="t-lbl">Photo Mode</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Flyout 2: Zones & Districts -->
+            <div id="flyout-zones" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-zones" aria-label="Zoning and District tools">
+              <div class="flyout-head">
+                <span>🟩 Zoning &amp; Districts</span>
+                <button type="button" class="close-x" popovertarget="flyout-zones" popovertargetaction="hide" aria-label="Close Zoning flyout">✕</button>
+              </div>
+              <div class="density-picker-card">
+                <span id="density-picker-label" class="density-picker-lbl">Zone Density</span>
+                <div id="density-toolbar" class="hud-toolbar density-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="density-picker-label" aria-controls="city-canvas">
+                  <button type="button" data-density="1" aria-pressed="true" title="Light Density Layer (I)">Light I</button>
+                  <button type="button" data-density="2" aria-pressed="false" title="Medium Density Layer (II)">Med II</button>
+                  <button type="button" data-density="3" aria-pressed="false" title="High Density Layer (III — Up to 4x4)">High III</button>
+                </div>
+                <label for="autogrid-switch" class="switch-pill full-switch compact-switch" title="Carve automatic perimeter street grids when dragging large zones">
+                  <span>Auto-Grid Streets</span>
+                  <input id="autogrid-switch" type="checkbox" switch />
+                </label>
+              </div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Zone layers" aria-controls="city-canvas" class="tool-group">
+                <button type="button" data-tool="zone_res" aria-pressed="false" title="Drag Residential Zone layer">
+                  <span class="t-ico" aria-hidden="true">🟩</span><span class="t-lbl">Res Zone</span>
+                </button>
+                <button type="button" data-tool="zone_com" aria-pressed="false" title="Drag Commercial Zone layer">
+                  <span class="t-ico" aria-hidden="true">🟦</span><span class="t-lbl">Com Zone</span>
+                </button>
+                <button type="button" data-tool="zone_ind" aria-pressed="false" title="Drag Industrial Zone layer">
+                  <span class="t-ico" aria-hidden="true">🟨</span><span class="t-lbl">Ind Zone</span>
+                </button>
+                <button type="button" data-tool="zone_dezone" aria-pressed="false" title="Clear zone designation">
+                  <span class="t-ico" aria-hidden="true">🚫</span><span class="t-lbl">Dezone</span>
+                </button>
+                <button type="button" data-tool="paint_district" aria-pressed="false" title="Paint neighborhood District">
+                  <span class="t-ico" aria-hidden="true">🗺️</span><span class="t-lbl">District+</span>
+                </button>
+                <button type="button" data-tool="erase_district" aria-pressed="false" title="Remove district assignment">
+                  <span class="t-ico" aria-hidden="true">🧹</span><span class="t-lbl">District-</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Flyout 3: Roads, Bridges & Highways -->
+            <div id="flyout-roads" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-roads" aria-label="Road, Highway and Bridge tools">
+              <div class="flyout-head">
+                <span>🛣️ Roads &amp; Highways</span>
+                <button type="button" class="close-x" popovertarget="flyout-roads" popovertargetaction="hide" aria-label="Close Roads flyout">✕</button>
+              </div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Road corridors" aria-controls="city-canvas" class="tool-group">
+                <button type="button" data-tool="civ_road" aria-pressed="false" title="Road / Bridge / Tunnel (R) — Drag 90° L, 45° diag, Shift=straight lock, Alt=ring">
+                  <span class="t-ico" aria-hidden="true">🛤️</span><span class="t-lbl">Road</span>
+                </button>
+                <button type="button" data-tool="civ_highway" aria-pressed="false" title="2-Tile Twin Elevated Expressway over streets, rivers &amp; rails (Age III+)">
+                  <span class="t-ico" aria-hidden="true">🛣️</span><span class="t-lbl">El-Hwy 2×</span>
+                </button>
+                <button type="button" data-tool="civ_highway_ramp" aria-pressed="false" title="Highway On/Off Ramp (Age III+) — R rotates">
+                  <span class="t-ico" aria-hidden="true">↗️</span><span class="t-lbl">Hwy Ramp</span>
+                </button>
+                <button type="button" data-tool="civ_interchange_t" aria-pressed="false" title="3×3 T-Interchange (Age III+) — R rotates">
+                  <span class="t-ico" aria-hidden="true">🔀</span><span class="t-lbl">T-Intch 3×3</span>
+                </button>
+                <button type="button" data-tool="civ_interchange_clover" aria-pressed="false" title="4×4 Full Cloverleaf Interchange (Age IV+) — R rotates">
+                  <span class="t-ico" aria-hidden="true">✳️</span><span class="t-lbl">Clover 4×4</span>
+                </button>
+                <button type="button" data-tool="civ_roundabout" aria-pressed="false" title="Traffic Roundabout — Cuts junction signal wait -75%">
+                  <span class="t-ico" aria-hidden="true">🔄</span><span class="t-lbl">Roundabout</span>
+                </button>
+                <button type="button" data-tool="civ_toll_booth" aria-pressed="false" title="Toll Plaza Gantry (Age II+) — Collects Gold from passing cars">
+                  <span class="t-ico" aria-hidden="true">🚧</span><span class="t-lbl">Toll Booth</span>
+                </button>
+                <button type="button" data-tool="civ_wall" aria-pressed="false" title="City Wall ramparts (4🪵 6🪨)">
+                  <span class="t-ico" aria-hidden="true">🧱</span><span class="t-lbl">Wall</span>
+                </button>
+                <button type="button" data-tool="civ_gate" aria-pressed="false" title="City Gate conducting roads through walls">
+                  <span class="t-ico" aria-hidden="true">⛩️</span><span class="t-lbl">Gate</span>
+                </button>
+                <button type="button" id="btn-road-ring-mode" class="flyout-action-btn" aria-pressed="false" title="Toggle Perimeter Block Ring Drag ([▭ Ring] / Alt+Drag)">
+                  <span class="t-ico" aria-hidden="true">▭</span><span class="t-lbl">Block Ring</span>
+                </button>
+              </div>
+              <div id="road-style-card" class="road-picker-card">
+                <div class="road-picker-head">
+                  <span id="road-picker-label" class="density-picker-lbl">Road Type</span>
+                  <span id="road-picker-meta" class="road-picker-meta">1.6× · Local</span>
+                </div>
+                <div id="road-style-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="road-picker-label" aria-controls="city-canvas">
+                  <button type="button" data-road-style="street" aria-pressed="true" title="Small 2-Lane Road">▫️ Small Rd</button>
+                  <button type="button" data-road-style="dirt" aria-pressed="false" title="Dirt Country Lane">🟫 Dirt</button>
+                  <button type="button" data-road-style="cobble" aria-pressed="false" title="Cobble Heritage Street">🪨 Cobble</button>
+                  <button type="button" data-road-style="one_way" aria-pressed="false" title="One-Way Arterial (Age II+, click to flip)">➡️ One-Way</button>
+                  <button type="button" data-road-style="tree_avenue" aria-pressed="false" title="Tree-Lined Avenue">🌳 Avenue</button>
+                  <button type="button" data-road-style="bike_green" aria-pressed="false" title="Bike-Lane Green Street">🚲 Bike Grn</button>
+                  <button type="button" data-road-style="bus_tram" aria-pressed="false" title="Bus &amp; Streetcar Blvd (Age II+)">🚋 Tram Blvd</button>
+                  <button type="button" data-road-style="avenue_4lane" aria-pressed="false" title="4-Lane Boulevard Median (Age II+)">═ 4-Lane</button>
+                  <button type="button" data-road-style="highway" aria-pressed="false" title="Expressway Highway (Age III+)">🛣️ Highway</button>
+                  <button type="button" data-road-style="highway_elevated" aria-pressed="false" title="2-Tile Elevated Highway Viaduct (Age III+)">🌉 El-Hwy</button>
+                </div>
+                <span id="road-autozone-label" class="density-picker-lbl">Roadside Auto-Zone</span>
+                <div id="road-autozone-toolbar" class="hud-toolbar road-autozone-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="road-autozone-label" aria-controls="city-canvas">
+                  <button type="button" data-road-zone="none" aria-pressed="true">Off</button>
+                  <button type="button" data-road-zone="residential" aria-pressed="false">🟩 Res</button>
+                  <button type="button" data-road-zone="commercial" aria-pressed="false">🟦 Com</button>
+                  <button type="button" data-road-zone="industrial" aria-pressed="false">🟨 Ind</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Flyout 4: Multi-Modal Transit & Maritime -->
+            <div id="flyout-transit" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-transit" aria-label="Transit, Rail, Subway and Maritime tools">
+              <div class="flyout-head">
+                <span>🚇 Transit &amp; Maritime</span>
+                <button type="button" class="close-x" popovertarget="flyout-transit" popovertargetaction="hide" aria-label="Close Transit flyout">✕</button>
+              </div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Mass transit infrastructure" aria-controls="city-canvas" class="tool-group">
+                <button type="button" data-tool="civ_rail" aria-pressed="false" title="Surface Railroad Track / Bridge (Age II+)">
+                  <span class="t-ico" aria-hidden="true">🚆</span><span class="t-lbl">Rail Track</span>
+                </button>
+                <button type="button" data-tool="civ_el_rail" aria-pressed="false" title="Elevated Rail Over Roads (Age III+)">
+                  <span class="t-ico" aria-hidden="true">🚝</span><span class="t-lbl">El-Rail</span>
+                </button>
+                <button type="button" data-tool="civ_subway" aria-pressed="false" title="Subway Tunnel Bore (Age III+)">
+                  <span class="t-ico" aria-hidden="true">🕳️</span><span class="t-lbl">Subway Line</span>
+                </button>
+                <button type="button" data-tool="civ_transit_portal" aria-pressed="false" title="Subway-to-Rail Portal Ramp (Age III+)">
+                  <span class="t-ico" aria-hidden="true">⛩️</span><span class="t-lbl">Rail Portal</span>
+                </button>
+                <button type="button" data-tool="civ_transit" aria-pressed="false" title="Bus &amp; Tram Depot (Age II+)">
+                  <span class="t-ico" aria-hidden="true">🚌</span><span class="t-lbl">Bus Depot</span>
+                </button>
+                <button type="button" data-tool="civ_bus_stop" aria-pressed="false" title="Curbside Bus Shelter on existing street">
+                  <span class="t-ico" aria-hidden="true">🚏</span><span class="t-lbl">Bus Stop</span>
+                </button>
+                <button type="button" data-tool="civ_tram_stop" aria-pressed="false" title="Streetcar Tram Platform (Age II+)">
+                  <span class="t-ico" aria-hidden="true">🚋</span><span class="t-lbl">Tram Stop</span>
+                </button>
+                <button type="button" data-tool="civ_train_station" aria-pressed="false" title="Passenger Rail Station (Age II+)">
+                  <span class="t-ico" aria-hidden="true">🚉</span><span class="t-lbl">Train Stn</span>
+                </button>
+                <button type="button" data-tool="civ_metro" aria-pressed="false" title="Sidewalk Subway Station (Age III+)">
+                  <span class="t-ico" aria-hidden="true">🚇</span><span class="t-lbl">Subway Stn</span>
+                </button>
+                <button type="button" data-tool="civ_parking" aria-pressed="false" title="Park-and-Ride Garage (Age II+)">
+                  <span class="t-ico" aria-hidden="true">🅿️</span><span class="t-lbl">Park &amp; Ride</span>
+                </button>
+                <button type="button" data-tool="civ_freight_depot" aria-pressed="false" title="2×1 Freight Rail Terminal (Age II+) — Offloads truck freight">
+                  <span class="t-ico" aria-hidden="true">📦</span><span class="t-lbl">Freight 2×1</span>
+                </button>
+                <button type="button" data-tool="civ_ferry_terminal" aria-pressed="false" title="Passenger Ferry Terminal (Age II+)">
+                  <span class="t-ico" aria-hidden="true">⛴️</span><span class="t-lbl">Ferry Pier</span>
+                </button>
+                <button type="button" data-tool="civ_cargo_seaport" aria-pressed="false" title="2×2 Deepwater Cargo Seaport (Age III+)">
+                  <span class="t-ico" aria-hidden="true">🚢</span><span class="t-lbl">Seaport 2×2</span>
+                </button>
+                <button type="button" data-tool="civ_airdock" aria-pressed="false" title="Sky Harbor (Age IV+)">
+                  <span class="t-ico" aria-hidden="true">🎈</span><span class="t-lbl">Skyport</span>
+                </button>
+                <button type="button" data-tool="civ_canal" aria-pressed="false" title="Navigable Canal (Age II+)">
+                  <span class="t-ico" aria-hidden="true">🛶</span><span class="t-lbl">Canal</span>
+                </button>
+                <button type="button" data-tool="civ_drawbridge" aria-pressed="false" title="Lifting Drawbridge (Age II+)">
+                  <span class="t-ico" aria-hidden="true">🌉</span><span class="t-lbl">Drawbridge</span>
+                </button>
+                <button type="button" data-tool="civ_quay" aria-pressed="false" title="Waterfront Quay Promenade">
+                  <span class="t-ico" aria-hidden="true">⚓</span><span class="t-lbl">Quay</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Flyout 5: Residential, Commercial & Industrial -->
+            <div id="flyout-build" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-build" aria-label="RCI Structure decrees">
+              <div class="flyout-head">
+                <span>🏘️ Housing, Markets &amp; Works</span>
+                <button type="button" class="close-x" popovertarget="flyout-build" popovertargetaction="hide" aria-label="Close Build flyout">✕</button>
+              </div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="RCI structures" aria-controls="city-canvas" class="tool-group">
+                <button type="button" data-tool="civ_house" aria-pressed="false" title="Cottage Dwelling (Z)">
+                  <span class="t-ico" aria-hidden="true">🏘️</span><span class="t-lbl">House</span>
+                </button>
+                <button type="button" data-tool="civ_townhouse" aria-pressed="false" title="Row Townhouse — Tier II">
+                  <span class="t-ico" aria-hidden="true">🏠</span><span class="t-lbl">Townhouse</span>
+                </button>
+                <button type="button" data-tool="civ_villa" aria-pressed="false" title="Garden Villa — Tier II">
+                  <span class="t-ico" aria-hidden="true">🏡</span><span class="t-lbl">Villa</span>
+                </button>
+                <button type="button" data-tool="civ_apartment" aria-pressed="false" title="Apartment High-Rise — Tier III">
+                  <span class="t-ico" aria-hidden="true">🏢</span><span class="t-lbl">High-Rise</span>
+                </button>
+                <button type="button" data-tool="civ_market" aria-pressed="false" title="Market or Harbor Dock (M)">
+                  <span class="t-ico" aria-hidden="true">⛵</span><span class="t-lbl">Mkt/Dock</span>
+                </button>
+                <button type="button" data-tool="civ_tavern" aria-pressed="false" title="Inn &amp; Tavern">
+                  <span class="t-ico" aria-hidden="true">🍺</span><span class="t-lbl">Tavern</span>
+                </button>
+                <button type="button" data-tool="civ_bank" aria-pressed="false" title="Merchant Bank">
+                  <span class="t-ico" aria-hidden="true">🏦</span><span class="t-lbl">Bank</span>
+                </button>
+                <button type="button" data-tool="civ_emporium" aria-pressed="false" title="Grand Emporium">
+                  <span class="t-ico" aria-hidden="true">🏬</span><span class="t-lbl">Emporium</span>
+                </button>
+                <button type="button" data-tool="civ_office" aria-pressed="false" title="High-Tech Office Tower (Age III+)">
+                  <span class="t-ico" aria-hidden="true">💼</span><span class="t-lbl">Office</span>
+                </button>
+                <button type="button" data-tool="civ_farm" aria-pressed="false" title="Wheat Farm (F)">
+                  <span class="t-ico" aria-hidden="true">🌾</span><span class="t-lbl">Farm</span>
+                </button>
+                <button type="button" data-tool="civ_industry" aria-pressed="false" title="Lumber Mill or Ore Mine">
+                  <span class="t-ico" aria-hidden="true">⛏️</span><span class="t-lbl">Mill/Mine</span>
+                </button>
+                <button type="button" data-tool="civ_workshop" aria-pressed="false" title="Artisan Workshop">
+                  <span class="t-ico" aria-hidden="true">🪚</span><span class="t-lbl">Workshop</span>
+                </button>
+                <button type="button" data-tool="civ_warehouse" aria-pressed="false" title="Supply Warehouse">
+                  <span class="t-ico" aria-hidden="true">📦</span><span class="t-lbl">Warehouse</span>
+                </button>
+                <button type="button" data-tool="civ_factory" aria-pressed="false" title="Heavy Manufactory">
+                  <span class="t-ico" aria-hidden="true">🏭</span><span class="t-lbl">Factory</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Flyout 6: Civic Services, Landmarks, Pantheon & Defense -->
+            <div id="flyout-civic" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-civic" aria-label="Civic, Landmarks, Pantheon and Defense tools">
+              <div class="flyout-head">
+                <span>🏛️ Civic, Wonders &amp; Defense</span>
+                <button type="button" class="close-x" popovertarget="flyout-civic" popovertargetaction="hide" aria-label="Close Civic flyout">✕</button>
+              </div>
+              <div id="military-command-card" class="military-picker-card" hidden>
+                <div class="road-picker-head">
+                  <span id="military-picker-label" class="density-picker-lbl">War Room Command</span>
+                  <span id="military-picker-meta" class="road-picker-meta">🛡️ Guard · ✨ Auto</span>
+                </div>
+                <div id="military-toolbar" class="hud-toolbar mil-toolbar" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="military-picker-label" aria-controls="city-canvas">
+                  <div role="group" aria-label="Army tactical stance" class="mil-stance-btns">
+                    <button type="button" data-mil-stance="guard" aria-pressed="true">🛡️ Guard</button>
+                    <button type="button" data-mil-stance="rally" aria-pressed="false">🚩 Rally</button>
+                    <button type="button" data-mil-stance="assault" aria-pressed="false">⚔️ Assault</button>
+                  </div>
+                  <div role="group" aria-label="Regiment to muster" class="mil-regiment-btns">
+                    <button type="button" data-muster-role="auto" aria-pressed="true">✨ Auto</button>
+                    <button type="button" data-muster-role="soldier" aria-pressed="false">🗡️ Infantry</button>
+                    <button type="button" data-muster-role="archer" aria-pressed="false">🏹 Archers</button>
+                    <button type="button" data-muster-role="ranger" aria-pressed="false">🎯 Rangers</button>
+                    <button type="button" data-muster-role="sapper" aria-pressed="false">🧨 Sappers</button>
+                    <button type="button" data-muster-role="cavalry" aria-pressed="false">🐎 Cavalry</button>
+                    <button type="button" data-muster-role="paladin" aria-pressed="false">⚜️ Paladin</button>
+                    <button type="button" data-muster-role="siege" aria-pressed="false">💣 Siege</button>
+                    <button type="button" data-muster-role="mage" aria-pressed="false">🔮 Mage</button>
+                    <button type="button" data-muster-role="warship" aria-pressed="false">🚢 Warship</button>
+                  </div>
+                  <div role="group" aria-label="Squad tactical orders" class="mil-squad-btns">
+                    <button type="button" data-squad-action="select-all">🎖️ All</button>
+                    <button type="button" data-squad-action="hold" aria-disabled="true">🛡️ Hold</button>
+                    <button type="button" data-squad-action="clear" aria-disabled="true">↩ Free</button>
+                  </div>
+                </div>
+                <div id="mil-squad-status" class="road-picker-meta">0 selected</div>
+                <details id="mil-relics-details" class="mil-relics-details">
+                  <summary class="mil-relics-summary">🏆 War Relics (<span id="mil-relics-count">0/3</span>)</summary>
+                  <div id="mil-relics-toolbar" class="hud-toolbar mil-relics-btns" role="toolbar" focusgroup="toolbar wrap" aria-label="Champion War Relics" aria-controls="city-canvas"></div>
+                </details>
+              </div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Civic utilities and landmarks" aria-controls="city-canvas" class="tool-group">
+                <button type="button" data-tool="civ_aqueduct" aria-pressed="false" title="Water Pipe / Aqueduct"><span class="t-ico">🚰</span><span class="t-lbl">Aqueduct</span></button>
+                <button type="button" data-tool="civ_power" aria-pressed="false" title="Municipal Power Works"><span class="t-ico">⚡</span><span class="t-lbl">Power</span></button>
+                <button type="button" data-tool="civ_substation" aria-pressed="false" title="Grid Substation Relay (1×1, Age III+)"><span class="t-ico">🔌</span><span class="t-lbl">Substation</span></button>
+                <button type="button" data-tool="civ_park" aria-pressed="false" title="Civic Park (-Smog +LV)"><span class="t-ico">🌳</span><span class="t-lbl">Park</span></button>
+                <button type="button" data-tool="civ_plaza" aria-pressed="false" title="Pedestrian Plaza"><span class="t-ico">🚶</span><span class="t-lbl">Plaza</span></button>
+                <button type="button" data-tool="civ_fire" aria-pressed="false" title="Fire Station"><span class="t-ico">🚒</span><span class="t-lbl">Fire</span></button>
+                <button type="button" data-tool="civ_police" aria-pressed="false" title="Precinct Watch"><span class="t-ico">🚓</span><span class="t-lbl">Precinct</span></button>
+                <button type="button" data-tool="civ_sanitation" aria-pressed="false" title="Recycling Works"><span class="t-ico">♻️</span><span class="t-lbl">Recycle</span></button>
+                <button type="button" data-tool="civ_hospital" aria-pressed="false" title="Hospital"><span class="t-ico">🏥</span><span class="t-lbl">Hospital</span></button>
+                <button type="button" data-tool="civ_school" aria-pressed="false" title="Schoolhouse"><span class="t-ico">🏫</span><span class="t-lbl">School</span></button>
+                <button type="button" data-tool="civ_academy" aria-pressed="false" title="Lore Academy"><span class="t-ico">📚</span><span class="t-lbl">Academy</span></button>
+                <button type="button" data-tool="civ_university" aria-pressed="false" title="Grand University"><span class="t-ico">🎓</span><span class="t-lbl">University</span></button>
+                <button type="button" data-tool="civ_granary" aria-pressed="false" title="Granary"><span class="t-ico">🏺</span><span class="t-lbl">Granary</span></button>
+                <button type="button" data-tool="civ_outpost" aria-pressed="false" title="Found Outpost Town Hall"><span class="t-ico">🏕️</span><span class="t-lbl">Outpost</span></button>
+                <button type="button" data-tool="civ_barracks" aria-pressed="false" title="Garrison Barracks"><span class="t-ico">🛡️</span><span class="t-lbl">Barracks</span></button>
+                <button type="button" data-tool="civ_defense" aria-pressed="false" title="Watchtower (K)"><span class="t-ico">🏹</span><span class="t-lbl">Watchtower</span></button>
+                <button type="button" data-tool="civ_citadel" aria-pressed="false" title="Star Citadel"><span class="t-ico">🏯</span><span class="t-lbl">Citadel</span></button>
+                <button type="button" data-tool="civ_sea_fort" aria-pressed="false" title="Coastal Sea Fort"><span class="t-ico">⚓</span><span class="t-lbl">Sea Fort</span></button>
+                <button type="button" data-tool="civ_muster" aria-pressed="false" title="Muster Regiment"><span class="t-ico">⚔️</span><span class="t-lbl">Muster</span></button>
+                <button type="button" data-tool="civ_shrine" aria-pressed="false" title="Sacred Temple (T)"><span class="t-ico">🕍</span><span class="t-lbl">Temple</span></button>
+                <button type="button" data-tool="civ_culture" aria-pressed="false" title="Amphitheater"><span class="t-ico">🎭</span><span class="t-lbl">Theater</span></button>
+                <button type="button" data-tool="civ_arcane" aria-pressed="false" title="Arcane Sanctum"><span class="t-ico">🔮</span><span class="t-lbl">Sanctum</span></button>
+                <button type="button" data-tool="civ_forge" aria-pressed="false" title="War Forge"><span class="t-ico">⚒️</span><span class="t-lbl">Forge</span></button>
+                <button type="button" data-tool="civ_stadium" aria-pressed="false" title="2×2 Grand Stadium"><span class="t-ico">🏟️</span><span class="t-lbl">Stadium 2×2</span></button>
+                <button type="button" data-tool="civ_opera" aria-pressed="false" title="2×2 Grand Opera House"><span class="t-ico">🎼</span><span class="t-lbl">Opera 2×2</span></button>
+                <button type="button" data-tool="civ_biodome" aria-pressed="false" title="2×2 Botanical Biodome"><span class="t-ico">🌿</span><span class="t-lbl">Biodome 2×2</span></button>
+                <button type="button" data-tool="civ_manor" aria-pressed="false" title="Milestone: Mayor's Manor"><span class="t-ico">🎩</span><span class="t-lbl">Manor ★</span></button>
+                <button type="button" data-tool="civ_grand_central" aria-pressed="false" title="Milestone: Grand Central Terminal"><span class="t-ico">🕰️</span><span class="t-lbl">Central ★</span></button>
+                <button type="button" data-tool="civ_exchange" aria-pressed="false" title="Milestone: Stock Exchange"><span class="t-ico">📈</span><span class="t-lbl">Exchange ★</span></button>
+                <button type="button" data-tool="civ_spaceport" aria-pressed="false" title="Milestone: Astral Spaceport"><span class="t-ico">🚀</span><span class="t-lbl">Spaceport ★</span></button>
+                <button type="button" data-tool="civ_wonder" aria-pressed="false" title="Grand Wonder Ziggurat (U)"><span class="t-ico">🏛️</span><span class="t-lbl">Wonder</span></button>
+                <button type="button" data-tool="civ_solar_colossus" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">☀️</span><span class="t-lbl">Colossus 3×3</span></button>
+                <button type="button" data-tool="civ_poseidon_harbor" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🔱</span><span class="t-lbl">Poseidon 3×3</span></button>
+                <button type="button" data-tool="civ_titan_foundry" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">⚒️</span><span class="t-lbl">Foundry 3×3</span></button>
+                <button type="button" data-tool="civ_world_tree_sanctum" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🌳</span><span class="t-lbl">World-Tree 4×4</span></button>
+              </div>
+            </div>
+
+            <!-- Flyout 7: Terraforming & Brushes -->
+            <div id="flyout-terraform" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-terraform" aria-label="Terraforming brushes and earth shaping">
+              <div class="flyout-head">
+                <span>⛰️ Earthworks &amp; Brush</span>
+                <button type="button" class="close-x" popovertarget="flyout-terraform" popovertargetaction="hide" aria-label="Close Terraform flyout">✕</button>
+              </div>
+              <div class="density-picker-card">
+                <span class="density-picker-lbl">Brush Radius</span>
+                <div id="brush-size-toolbar" class="hud-toolbar density-btns" role="toolbar" focusgroup="toolbar wrap" aria-label="Terraform brush size">
+                  <button type="button" data-brush-size="1" aria-pressed="true">1×1</button>
+                  <button type="button" data-brush-size="3" aria-pressed="false">3×3</button>
+                  <button type="button" data-brush-size="5" aria-pressed="false">5×5</button>
+                </div>
+              </div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Terraforming tools" aria-controls="city-canvas" class="tool-group">
+                <button type="button" data-tool="raise_land" aria-pressed="false" title="Raise terrain elevation (8⚡)"><span class="t-ico">⛰️</span><span class="t-lbl">Raise</span></button>
+                <button type="button" data-tool="lower_land" aria-pressed="false" title="Lower terrain / carve water (8⚡)"><span class="t-ico">🌊</span><span class="t-lbl">Lower</span></button>
+                <button type="button" data-tool="level_terrain" aria-pressed="false" title="Level terrain plateau to center elevation (8⚡)"><span class="t-ico">📏</span><span class="t-lbl">Level</span></button>
+                <button type="button" data-tool="smooth_slope" aria-pressed="false" title="Smooth terraced hillslopes (6⚡)"><span class="t-ico">〰️</span><span class="t-lbl">Smooth</span></button>
+                <button type="button" data-tool="carve_river" aria-pressed="false" title="Carve flowing river &amp; cliff waterfalls (10⚡)"><span class="t-ico">🏞️</span><span class="t-lbl">River</span></button>
+                <button type="button" data-tool="plant_forest" aria-pressed="false" title="Plant woodland (P)"><span class="t-ico">🌲</span><span class="t-lbl">Forest</span></button>
+                <button type="button" data-tool="bless_fertility" aria-pressed="false" title="Bless fertile meadow (Y)"><span class="t-ico">🌱</span><span class="t-lbl">Fertile</span></button>
+                <button type="button" data-tool="spawn_ore" aria-pressed="false" title="Seed stone &amp; gold veins (O)"><span class="t-ico">🪙</span><span class="t-lbl">Ore</span></button>
+              </div>
+            </div>
+
+            <!-- Flyout 8: Miracles & Bosses -->
+            <div id="flyout-miracles" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-miracles" aria-label="Miracles, Weather and Mythic Bosses">
+              <div class="flyout-head">
+                <span>⚡ Miracles &amp; Wrath</span>
+                <button type="button" class="close-x" popovertarget="flyout-miracles" popovertargetaction="hide" aria-label="Close Miracles flyout">✕</button>
+              </div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Miracles and bosses" aria-controls="city-canvas" class="tool-group">
+                <button type="button" data-tool="rain_cloud" aria-pressed="false" title="Summon Rain Cloud (C)"><span class="t-ico">🌧️</span><span class="t-lbl">Rain</span></button>
+                <button type="button" data-tool="sun_inspire" aria-pressed="false" title="Solar Inspire (N)"><span class="t-ico">☀️</span><span class="t-lbl">Inspire</span></button>
+                <button type="button" data-tool="heal_shield" aria-pressed="false" title="Sacred Ward (J)"><span class="t-ico">🛡️</span><span class="t-lbl">Heal</span></button>
+                <button type="button" data-tool="spark_settlers" aria-pressed="false" title="Spawn Settlers (V)"><span class="t-ico">✨</span><span class="t-lbl">Settlers</span></button>
+                <button type="button" data-tool="summon_avatar" aria-pressed="false" title="Divine Avatar (L)"><span class="t-ico">🪽</span><span class="t-lbl">Avatar</span></button>
+                <button type="button" data-tool="lightning_bolt" aria-pressed="false" title="Chain Lightning (7)"><span class="t-ico">⚡</span><span class="t-lbl">Lightning</span></button>
+                <button type="button" data-tool="meteor_strike" aria-pressed="false" title="Meteor Strike (8)"><span class="t-ico">☄️</span><span class="t-lbl">Meteor</span></button>
+                <button type="button" data-tool="tornado" aria-pressed="false" title="Sky Tornado (9)"><span class="t-ico">🌪️</span><span class="t-lbl">Tornado</span></button>
+                <button type="button" data-tool="volcano" aria-pressed="false" title="Erupt Volcano (6)"><span class="t-ico">🌋</span><span class="t-lbl">Volcano</span></button>
+                <button type="button" data-tool="spawn_dragon" aria-pressed="false"><span class="t-ico">🐉</span><span class="t-lbl">Dragon</span></button>
+                <button type="button" data-tool="spawn_behemoth" aria-pressed="false"><span class="t-ico">🗿</span><span class="t-lbl">Behemoth</span></button>
+                <button type="button" data-tool="spawn_kraken" aria-pressed="false"><span class="t-ico">🐙</span><span class="t-lbl">Kraken</span></button>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Center Isometric Canvas Viewport -->
+        <main class="viewport-wrap">
+          <h2 id="viewport-heading" class="visually-hidden" tabindex="-1">Isometric Living World Map</h2>
+          <canvas id="city-canvas-3d" aria-hidden="true"></canvas>
+          <canvas id="city-canvas" aria-label="Isometric living world map"></canvas>
+          <div class="tool-hint-pill" id="active-tool-banner">
+            <strong id="banner-tool-name">Inspect World</strong>
+            <span id="banner-tool-desc">Inspect tile elevation, realm ownership, fertility, structures, and nearby agents.</span>
+          </div>
+          <div id="scenario-objectives-pill" class="scenario-objectives-pill" hidden></div>
+          <div id="photo-mode-bar" class="photo-mode-bar" hidden>
+            <strong>📷 Postcard Photo Mode</strong>
+            <button type="button" class="mini-btn" data-photo-time="0.28">☀️ Noon</button>
+            <button type="button" class="mini-btn" data-photo-time="0.72">🌇 Golden Hour</button>
+            <button type="button" class="mini-btn" data-photo-time="0.92">🌃 Night</button>
+            <button type="button" id="btn-photo-export" class="mini-btn">💾 Save PNG Postcard</button>
+            <button type="button" id="btn-photo-exit" class="mini-btn">✕ Exit (⇧C)</button>
+          </div>
+          <div id="invasion-alert-bar" class="invasion-alert-bar" role="region" aria-label="Active invasion warning" hidden>
+            <span id="invasion-alert-text" class="invasion-alert-text"></span>
+            <div class="invasion-alert-actions">
+              <button type="button" id="btn-invasion-jump" class="mini-btn">Jump</button>
+              <button type="button" id="btn-invasion-dismiss" class="mini-btn" aria-label="Dismiss invasion warning">Dismiss</button>
+            </div>
+          </div>
+          <div
+            class="zoom-controls"
+            role="toolbar"
+            aria-orientation="vertical"
+            focusgroup="toolbar wrap block"
+            aria-label="Camera rotation, grid, and zoom"
+            aria-controls="city-canvas"
+          >
+            <div role="group" aria-label="Camera rotation" class="zoom-group">
+              <button type="button" id="btn-rot-left" aria-label="↺ Rotate camera counter-clockwise" title="Rotate Camera 90° Left (Q)">↺</button>
+              <span id="compass-readout" class="compass-badge" title="Current Compass View (Q / E rotates 90°)">🧭 N</span>
+              <button type="button" id="btn-rot-right" aria-label="↻ Rotate camera clockwise" title="Rotate Camera 90° Right (E)">↻</button>
+            </div>
+            <span role="separator" aria-orientation="horizontal" class="zoom-toolbar-sep"></span>
+            <div role="group" aria-label="Survey grid" class="zoom-group">
+              <button type="button" id="btn-grid-mode" aria-pressed="true" aria-label="# Toggle survey grid" title="Cycle Survey Grid: Build Halo / Full / Off (G)">#</button>
+            </div>
+            <span role="separator" aria-orientation="horizontal" class="zoom-toolbar-sep"></span>
+            <div role="group" aria-label="Camera zoom" class="zoom-group">
+              <button type="button" id="btn-zoom-in" aria-label="+ Zoom in" title="Zoom in (+)">+</button>
+              <button type="button" id="btn-zoom-out" aria-label="− Zoom out" title="Zoom out (−)">−</button>
+              <button type="button" id="btn-recenter" aria-label="⌖ Center camera on capital" title="Center camera on Chosen Civ capital">⌖</button>
+            </div>
+          </div>
+        </main>
+
+        <!-- Right Chosen Civ & Telemetry Dock -->
+        <aside class="right-dock" aria-label="Civilization command and world overlays">
+          <section class="panel-card">
+            <div class="card-head-row">
+              <h2 class="panel-heading" id="chosen-card-title">Solaris Patronage</h2>
+              <button type="button" id="btn-focus-capital" class="mini-btn" title="Jump camera to Chosen Capital">Capital</button>
+            </div>
+            <div class="era-prog-row">
+              <span id="era-progress-label" class="era-prog-txt">Age I → II: 32/85 Lore</span>
+              <div class="era-track"><div id="era-progress-bar" class="era-fill"></div></div>
+            </div>
+            <div id="rci-demand-bar" class="rci-demand-bar" aria-label="Residential, Commercial, and Industrial demand"></div>
+            <div id="city-growth-advisor" class="city-growth-advisor">
+              <div class="growth-appeal-head">
+                <span id="growth-appeal-label" class="growth-appeal-lbl">Appeal 75/100 · 🌟 Thriving</span>
+                <span id="growth-rate-badge" class="growth-rate-badge">+8.0/t</span>
+              </div>
+              <progress
+                id="prog-city-appeal"
+                class="sys-progress appeal-progress"
+                max="100"
+                value="75"
+                aria-labelledby="growth-appeal-label"
+              ></progress>
+              <div id="growth-balance-strip" class="growth-balance-strip"></div>
+              <div class="growth-advisor-subhead">What to Build Next to Attract People</div>
+              <ul
+                id="growth-build-list"
+                class="growth-build-list"
+                role="list"
+                aria-label="Recommended next builds to attract citizens"
+              ></ul>
+            </div>
+            <div class="doctrine-row">
+              <span class="insp-k">Doctrine</span>
+              <div
+                id="doctrine-toolbar"
+                class="hud-toolbar doctrine-btns"
+                role="toolbar"
+                focusgroup="toolbar wrap"
+                aria-label="Civilization doctrine"
+                aria-controls="city-canvas"
+              >
+                <button type="button" data-doctrine="peaceful" aria-pressed="false" title="Favor trade treaties">Peace</button>
+                <button type="button" data-doctrine="balanced" aria-pressed="true" title="Grow steadily">Balance</button>
+                <button type="button" data-doctrine="conquest" aria-pressed="false" title="Expand &amp; raid rivals">War</button>
+              </div>
+            </div>
+            <label for="autobuild-switch" class="switch-pill full-switch" title="Let Chosen Civ AI expand automatically around your blueprints">
+              <span>Auto-Build Assist</span>
+              <input id="autobuild-switch" type="checkbox" switch checked />
+            </label>
+            <div id="empire-telemetry-row" class="empire-telemetry-row"></div>
+            <div class="hud-accordion" aria-label="Chosen realm census and diplomacy">
+              <details class="hud-disclosure" id="census-details" open>
+                <summary>District Census &amp; Yields</summary>
+                <div id="city-census-panel" class="census-panel"></div>
+              </details>
+              <details class="hud-disclosure" id="standings-details" open>
+                <summary>Rival Realms &amp; Treaties</summary>
+                <div id="civ-standings-mini" class="standings-mini"></div>
+              </details>
+              <details class="hud-disclosure" id="regional-details" open>
+                <summary>Regional Borders &amp; Cross-Civ</summary>
+                <div id="regional-telemetry-mini" class="standings-mini"></div>
+              </details>
+            </div>
+          </section>
+
+          <section class="panel-card">
+            <h2 class="panel-heading">World Map</h2>
+            <canvas id="minimap-canvas" width="196" height="196" aria-label="Interactive world minimap"></canvas>
+          </section>
+
+          <section class="panel-card">
+            <h2 class="panel-heading">World Overlays</h2>
+            <div
+              id="overlay-toolbar"
+              class="overlay-grid"
+              role="toolbar"
+              focusgroup="toolbar wrap"
+              aria-label="World data overlays"
+              aria-controls="city-canvas"
+            >
+              <button type="button" data-overlay="none" aria-pressed="true" title="Normal View (0)">Normal</button>
+              <button type="button" data-overlay="realms" aria-pressed="false" title="Realm Borders (1)">Realms</button>
+              <button type="button" data-overlay="zoning" aria-pressed="false" title="RCI Zone &amp; Density Layers">Zones</button>
+              <button type="button" data-overlay="fertility" aria-pressed="false" title="Soil Fertility (2)">Fertility</button>
+              <button type="button" data-overlay="resources" aria-pressed="false" title="Timber &amp; Ore (3)">Ore/Wood</button>
+              <button type="button" data-overlay="faith" aria-pressed="false" title="Blessings &amp; Shrines (4)">Faith</button>
+              <button type="button" data-overlay="threats" aria-pressed="false" title="Lava &amp; Blazes (5)">Threats</button>
+              <button type="button" data-overlay="civic" aria-pressed="false" title="Public Health, Plague &amp; Irrigation (6)">Civic</button>
+              <button type="button" data-overlay="trade" aria-pressed="false" title="Imperial Trade Routes (7)">Trade</button>
+              <button type="button" data-overlay="traffic" aria-pressed="false" title="Street Connectivity &amp; Traffic Congestion">Traffic</button>
+              <button type="button" data-overlay="land_value" aria-pressed="false" title="Neighborhood Land Value &amp; Smog">Land Val</button>
+              <button type="button" data-overlay="utilities" aria-pressed="false" title="Road Link, Water Mains &amp; Power Grid Coverage">Utilities</button>
+              <button type="button" data-overlay="noise" aria-pressed="false" title="Acoustic Noise &amp; Highway Roar">Noise</button>
+            </div>
+            <div id="overlay-legend" class="overlay-legend" hidden>
+              <span id="legend-low">Low</span>
+              <span id="legend-grad" class="legend-grad"></span>
+              <span id="legend-high">High</span>
+            </div>
+            <label for="problem-badges-switch" class="switch-pill full-switch compact-switch" title="Show floating shortage icons (⚡ Power, 💧 Water, 🛣️ Road, 💼 Jobs) on map">
+              <span>Problem Badges</span>
+              <input id="problem-badges-switch" type="checkbox" switch checked />
+            </label>
+          </section>
+
+          <section class="panel-card inspector-card">
+            <h2 class="panel-heading">Living Inspector</h2>
+            <div id="tile-inspector" class="inspector-body">
+              Hover or click any tile to inspect terrain elevation, realm owner, fertility, structures, and nearby citizens.
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      <!-- Bottom Live News & Chronicle Ticker -->
+      <footer class="ticker-bar">
+        <span class="ticker-tag">GAZETTE</span>
+        <button
+          type="button"
+          id="btn-chronicle-log"
+          class="ticker-log-btn"
+          commandfor="chronicle-popover"
+          command="toggle-popover"
+          aria-expanded="false"
+        >
+          <span aria-hidden="true">📜</span> Log (<span id="chronicle-count">1</span>)
+        </button>
+        <button type="button" id="ticker-prev" class="ticker-ctrl-btn" aria-label="Previous headline">‹</button>
+        <button type="button" id="ticker-pause" class="ticker-ctrl-btn" aria-pressed="false" aria-label="Pause news ticker">❚❚</button>
+        <button type="button" id="ticker-next" class="ticker-ctrl-btn" aria-label="Next headline">›</button>
+        <div class="ticker-marquee-viewport">
+          <div id="ticker-track" class="ticker-track"></div>
+        </div>
+        <button type="button" id="ticker-msg-btn" class="ticker-msg" hidden title="Jump camera to headline focus">
+          Welcome, Patron Deity! Guide your Chosen Civilization across 5 Ages or reshape the earth.
+        </button>
+        <span class="controls-hint">WASD pan · Q/E rot · \ X-Ray · ⇧F Follow · ⇧C Photo</span>
+      </footer>
+    </div>
+
+    <p id="toolbar-status" role="status" class="sr-only"></p>
+
+    <!-- Non-Modal Underground X-Ray Cutaway HUD Bar (opened via showPopover()) -->
+    <dialog id="underground-bar" popover="manual" class="underground-bar" aria-label="Underground X-Ray Cutaway Controls">
+      <strong>🕳️ Underground X-Ray Cutaway</strong>
+      <label class="switch-pill"><input type="checkbox" id="ug-filter-pipes" checked /> Water Pipes</label>
+      <label class="switch-pill"><input type="checkbox" id="ug-filter-subway" checked /> Subway Tunnels</label>
+      <label class="switch-pill"><input type="checkbox" id="ug-filter-tunnels" checked /> Road/Rail Bores</label>
+      <label class="switch-pill"><input type="checkbox" id="ug-filter-power" checked /> Power Conduits</label>
+      <button type="button" id="btn-ug-close" class="mini-btn">Return to Surface (\)</button>
+    </dialog>
+
+    <!-- Non-Modal Follow-Cam Commute Telemetry Bar (opened via showPopover()) -->
+    <dialog id="follow-cam-card" popover="manual" class="follow-cam-card" aria-label="Follow-Cam Commute Ride">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <strong id="follow-cam-title">🎥 Follow-Cam</strong>
+        <div style="display:flex;gap:4px;">
+          <button type="button" id="btn-follow-next" class="mini-btn" title="Cycle active transit/service units">Next</button>
+          <button type="button" id="btn-follow-exit" class="mini-btn" title="Exit Follow-Cam (Shift+F)">✕</button>
+        </div>
+      </div>
+      <div id="follow-cam-body" class="insp-k"></div>
+    </dialog>
+
+    <!-- Declarative Realm Chronicle & Yield Ledger Popover -->
+    <div id="chronicle-popover" popover class="chronicle-popover" aria-labelledby="chronicle-popover-title">
+      <div class="dialog-head">
+        <h2 id="chronicle-popover-title">Realm Chronicle &amp; Yield Ledger</h2>
+        <button type="button" class="close-x" commandfor="chronicle-popover" command="hide-popover" aria-label="Close chronicle log">✕</button>
+      </div>
+      <div id="chronicle-ledger-summary" class="chronicle-ledger-summary"></div>
+      <ol id="chronicle-history-list" class="chronicle-history-list"></ol>
+    </div>
+
+    <!-- Declarative Audio & Atmosphere Popover -->
+    <div id="atmosphere-popover" popover class="atmosphere-popover" aria-labelledby="atmosphere-popover-title">
+      <div class="dialog-head">
+        <h2 id="atmosphere-popover-title">Atmosphere, Seasons &amp; Audio</h2>
+        <button type="button" class="close-x" commandfor="atmosphere-popover" command="hide-popover" aria-label="Close atmosphere popover">✕</button>
+      </div>
+      <div class="atmosphere-body">
+        <div>
+          <div class="slider-header">
+            <label for="master-volume-slider">Master Volume</label>
+            <output id="master-volume-output" for="master-volume-slider" class="tax-output">75%</output>
+          </div>
+          <input
+            type="range"
+            id="master-volume-slider"
+            class="brand-slider"
+            min="0"
+            max="100"
+            step="5"
+            value="75"
+            style="--attr-min: 0; --attr-max: 100; --control-value: 75;"
+          />
+        </div>
+        <div class="atmosphere-switches">
+          <label for="music-muted-switch" class="switch-pill full-switch compact-switch" title="Mute procedural ambient music chords">
+            <span>Mute Ambient Music</span>
+            <input id="music-muted-switch" type="checkbox" switch />
+          </label>
+          <label for="sfx-muted-switch" class="switch-pill full-switch compact-switch" title="Mute UI and simulation sound effects">
+            <span>Mute Sound Effects</span>
+            <input id="sfx-muted-switch" type="checkbox" switch />
+          </label>
+        </div>
+        <div>
+          <div class="slider-header">
+            <span class="density-picker-lbl">Celestial Time</span>
+            <span id="atmo-time-readout" class="insp-k">☀️ Day</span>
+          </div>
+          <div class="atmosphere-time-btns">
+            <button type="button" class="secondary-btn" data-atmo-day="0.28">☀️ Noon</button>
+            <button type="button" class="secondary-btn" data-atmo-day="0.76">🌆 Sunset</button>
+            <button type="button" class="secondary-btn" data-atmo-day="0.96">🌙 Night</button>
+          </div>
+        </div>
+        <div id="atmo-modifiers-summary" class="atmo-modifiers-summary"></div>
+      </div>
+    </div>
+
+    <!-- Native Modal Dialogs (closedby="any" + Invoker Commands, no role="dialog"/aria-modal) -->
+    <dialog id="pantheon-dialog" closedby="any" aria-labelledby="pantheon-dialog-title">
+      <div class="dialog-head">
+        <h2 id="pantheon-dialog-title">Pantheon &amp; Rival Civilizations</h2>
+        <button type="button" commandfor="pantheon-dialog" command="close" class="close-x" autofocus aria-label="Close pantheon dialog">✕</button>
+      </div>
+      <div id="pantheon-dialog-body" class="dialog-body"></div>
+      <div class="dialog-foot">
+        <button type="button" commandfor="pantheon-dialog" command="close" class="primary-btn">Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="ages-dialog" closedby="any" aria-labelledby="ages-dialog-title">
+      <div class="dialog-head">
+        <h2 id="ages-dialog-title">Ages &amp; Civilization Evolution</h2>
+        <button type="button" commandfor="ages-dialog" command="close" class="close-x" autofocus aria-label="Close ages dialog">✕</button>
+      </div>
+      <div id="ages-dialog-body" class="dialog-body"></div>
+      <div class="dialog-foot">
+        <button type="button" commandfor="ages-dialog" command="close" class="primary-btn">Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="oracles-dialog" closedby="any" aria-labelledby="oracles-dialog-title">
+      <div class="dialog-head">
+        <h2 id="oracles-dialog-title">Pantheon Oracles</h2>
+        <button type="button" commandfor="oracles-dialog" command="close" class="close-x" autofocus aria-label="Close oracles dialog">✕</button>
+      </div>
+      <div id="oracles-dialog-body" class="dialog-body"></div>
+      <div class="dialog-foot">
+        <button type="button" commandfor="oracles-dialog" command="close" class="primary-btn">Close</button>
+      </div>
+    </dialog>
+
+    <dialog id="miracles-dialog" closedby="any" aria-labelledby="miracles-dialog-title">
+      <div class="dialog-head">
+        <h2 id="miracles-dialog-title">Divine Miracles, Chaos &amp; Bosses</h2>
+        <button type="button" commandfor="miracles-dialog" command="close" class="close-x" autofocus aria-label="Close miracles dialog">✕</button>
+      </div>
+      <div id="miracles-dialog-body" class="dialog-body"></div>
+      <div class="dialog-foot">
+        <button type="button" commandfor="miracles-dialog" command="close" class="primary-btn">Close</button>
+      </div>
+    </dialog>
+
+    <dialog id="world-dialog" closedby="any" aria-labelledby="world-dialog-title">
+      <div class="dialog-head">
+        <h2 id="world-dialog-title">World Creation &amp; Save Management</h2>
+        <button type="button" commandfor="world-dialog" command="close" class="close-x" autofocus aria-label="Close world dialog">✕</button>
+      </div>
+      <div id="world-dialog-body" class="dialog-body"></div>
+      <div class="dialog-foot">
+        <button type="button" commandfor="world-dialog" command="close" class="primary-btn">Close</button>
+      </div>
+    </dialog>
+
+    <dialog id="city-dialog" closedby="any" aria-labelledby="city-dialog-title" class="city-dialog">
+      <div class="dialog-head">
+        <h2 id="city-dialog-title">🏛️ Municipal City Hall &amp; Infrastructure</h2>
+        <button type="button" commandfor="city-dialog" command="close" class="close-x" autofocus aria-label="Close city hall dialog">✕</button>
+      </div>
+      <div class="dialog-body">
+        <section class="modal-section">
+          <div class="slider-header">
+            <h3>Population Magnet &amp; What Citizens Want</h3>
+            <span id="city-appeal-badge" class="tax-output">Appeal 75/100</span>
+          </div>
+          <p id="city-appeal-summary" class="city-subhint">
+            Citizens move in rapidly when open homes are backed by jobs, surplus food, water, power, and high livability.
+          </p>
+          <div id="city-pillars-grid" class="city-meters-grid city-pillars-grid"></div>
+          <ul
+            id="city-recommendations-list"
+            class="city-rec-list"
+            role="list"
+            aria-label="Actionable recommendations to grow population"
+          ></ul>
+        </section>
+
+        <section class="modal-section">
+          <div class="slider-header">
+            <label for="city-tax-slider">Municipal Tax Rate (<span id="city-civ-name">Solaris</span>)</label>
+            <output id="city-tax-output" for="city-tax-slider" class="tax-output">9%</output>
+          </div>
+          <input
+            type="range"
+            id="city-tax-slider"
+            class="brand-slider"
+            min="4"
+            max="16"
+            step="1"
+            value="9"
+            aria-valuetext="9% — Balanced Standard"
+            style="--attr-min: 4; --attr-max: 16; --control-value: 9;"
+          />
+          <p id="city-tax-hint" class="city-subhint">Balanced civic levy · +0.0🪙/t tax · -0.0🪙/t ordinances</p>
+        </section>
+
+        <section class="modal-section">
+          <h3>Department Funding Allocations (50%–150%)</h3>
+          <div class="dept-budget-grid">
+            <div class="meter-card">
+              <div class="slider-header">
+                <label for="dept-slider-roadsTransit">🚌 Roads &amp; Transit</label>
+                <output id="dept-out-roadsTransit" for="dept-slider-roadsTransit" class="tax-output">100%</output>
+              </div>
+              <input
+                type="range"
+                id="dept-slider-roadsTransit"
+                class="brand-slider"
+                min="50"
+                max="150"
+                step="5"
+                value="100"
+                data-budget-dept="roadsTransit"
+                aria-valuetext="100% — Standard street &amp; transit funding"
+                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
+              />
+              <p class="city-subhint">Scales street capacity &amp; transit performance.</p>
+            </div>
+
+            <div class="meter-card">
+              <div class="slider-header">
+                <label for="dept-slider-firePolice">🚒 Fire &amp; Safety</label>
+                <output id="dept-out-firePolice" for="dept-slider-firePolice" class="tax-output">100%</output>
+              </div>
+              <input
+                type="range"
+                id="dept-slider-firePolice"
+                class="brand-slider"
+                min="50"
+                max="150"
+                step="5"
+                value="100"
+                data-budget-dept="firePolice"
+                aria-valuetext="100% — Standard fire &amp; precinct coverage"
+                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
+              />
+              <p class="city-subhint">Scales Fire Station &amp; Precinct protection radii.</p>
+            </div>
+
+            <div class="meter-card">
+              <div class="slider-header">
+                <label for="dept-slider-educationHealth">🎓 Schools &amp; Health</label>
+                <output id="dept-out-educationHealth" for="dept-slider-educationHealth" class="tax-output">100%</output>
+              </div>
+              <input
+                type="range"
+                id="dept-slider-educationHealth"
+                class="brand-slider"
+                min="50"
+                max="150"
+                step="5"
+                value="100"
+                data-budget-dept="educationHealth"
+                aria-valuetext="100% — Standard education &amp; clinic funding"
+                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
+              />
+              <p class="city-subhint">Scales School/University reach &amp; Hospital health.</p>
+            </div>
+
+            <div class="meter-card">
+              <div class="slider-header">
+                <label for="dept-slider-utilities">⚡ Water &amp; Power</label>
+                <output id="dept-out-utilities" for="dept-slider-utilities" class="tax-output">100%</output>
+              </div>
+              <input
+                type="range"
+                id="dept-slider-utilities"
+                class="brand-slider"
+                min="50"
+                max="150"
+                step="5"
+                value="100"
+                data-budget-dept="utilities"
+                aria-valuetext="100% — Standard utility &amp; sanitation funding"
+                style="--attr-min: 50; --attr-max: 150; --control-value: 100;"
+              />
+              <p class="city-subhint">Scales grid power output &amp; recycling radius.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="modal-section">
+          <h3>Multi-Year City History Trends</h3>
+          <figure id="city-history-figure" class="history-chart-figure">
+            <svg id="city-history-svg" class="history-chart-svg" role="img" viewBox="0 0 560 156"></svg>
+            <figcaption id="city-history-caption" class="city-subhint">
+              Yearly trendlines for Population, Treasury Gold, Land Value, and Smog.
+            </figcaption>
+          </figure>
+          <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="city-history-table-caption" style="margin-top:8px;">
+            <table class="city-table">
+              <caption id="city-history-table-caption">Recent Annual Telemetry Snapshot</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Year</th>
+                  <th scope="col">Pop</th>
+                  <th scope="col">Gold</th>
+                  <th scope="col">Land Val</th>
+                  <th scope="col">Smog / Traffic</th>
+                </tr>
+              </thead>
+              <tbody id="city-history-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="modal-section">
+          <h3>Interlocking City Systems</h3>
+          <div class="city-meters-grid">
+            <div class="meter-card">
+              <div class="meter-head">
+                <label for="prog-employment">Workforce &amp; Staffing</label>
+                <span id="val-employment" class="meter-val">100%</span>
+              </div>
+              <progress id="prog-employment" class="sys-progress" max="100" value="100"></progress>
+            </div>
+            <div class="meter-card">
+              <div class="meter-head">
+                <label for="prog-supply">Goods Supply Chain</label>
+                <span id="val-supply" class="meter-val">100%</span>
+              </div>
+              <progress id="prog-supply" class="sys-progress" max="100" value="100"></progress>
+            </div>
+            <div class="meter-card">
+              <div class="meter-head">
+                <label for="prog-power">Road-Conducted Power</label>
+                <span id="val-power" class="meter-val">0%</span>
+              </div>
+              <progress id="prog-power" class="sys-progress" max="100" value="0"></progress>
+            </div>
+            <div class="meter-card">
+              <div class="meter-head">
+                <label for="prog-water">Water Mains &amp; Aqueducts</label>
+                <span id="val-water" class="meter-val">100%</span>
+              </div>
+              <progress id="prog-water" class="sys-progress" max="100" value="100"></progress>
+            </div>
+            <div class="meter-card">
+              <div class="meter-head">
+                <label for="prog-roads">Street Connectivity &amp; Load</label>
+                <span id="val-roads" class="meter-val">100%</span>
+              </div>
+              <progress id="prog-roads" class="sys-progress" max="100" value="100"></progress>
+            </div>
+            <div class="meter-card">
+              <div class="meter-head">
+                <label for="prog-landval">Land Value &amp; Air</label>
+                <span id="val-landval" class="meter-val">45 LV</span>
+              </div>
+              <progress id="prog-landval" class="sys-progress" max="100" value="45"></progress>
+            </div>
+            <div class="meter-card">
+              <div class="meter-head">
+                <label for="prog-education">Education &amp; Office Tier</label>
+                <span id="val-education" class="meter-val">25% Edu</span>
+              </div>
+              <progress id="prog-education" class="sys-progress" max="100" value="25"></progress>
+            </div>
+            <div class="meter-card">
+              <div class="meter-head">
+                <label for="prog-transit">Transit &amp; Civic Services</label>
+                <span id="val-transit" class="meter-val">0% Transit</span>
+              </div>
+              <progress id="prog-transit" class="sys-progress" max="100" value="0"></progress>
+            </div>
+          </div>
+        </section>
+
+        <section class="modal-section" id="city-transit-section">
+          <h3>Multi-Modal Commuter Split &amp; Transit Lines</h3>
+          <div id="city-transit-manager-body"></div>
+        </section>
+
+        <section class="modal-section" id="city-finance-section">
+          <h3>Municipal Bonds &amp; Credit Rating</h3>
+          <div id="city-finance-body"></div>
+        </section>
+
+        <section class="modal-section" id="city-regional-section">
+          <h3>Maritime Exports, Borders &amp; Cross-Civ Economy</h3>
+          <div id="city-regional-body"></div>
+        </section>
+
+        <section class="modal-section">
+          <div class="district-header-row">
+            <h3>Named Neighborhood Districts</h3>
+            <button type="button" id="btn-new-district" class="secondary-btn">+ New District</button>
+          </div>
+          <div class="district-select-row">
+            <label for="city-district-select" class="insp-k">Active District</label>
+            <select id="city-district-select" class="select-input"></select>
+          </div>
+          <p id="city-district-empty" class="city-subhint">
+            Use the <strong>🗺️ District+</strong> brush in the left palette or click <strong>+ New District</strong> to paint named neighborhoods with local policies and specializations.
+          </p>
+          <div id="city-district-editor" hidden>
+            <div class="district-fields-grid">
+              <div>
+                <label for="city-district-name" class="insp-k">District Name</label>
+                <input id="city-district-name" type="text" class="text-input" maxlength="28" />
+              </div>
+              <div>
+                <label for="city-district-spec" class="insp-k">Specialization</label>
+                <select id="city-district-spec" class="select-input">
+                  <option value="general">Balanced Mixed Ward</option>
+                  <option value="forestry">Forestry &amp; Timber Guild (+30% Wood)</option>
+                  <option value="mining">Mining &amp; Quarry District (+30% Stone)</option>
+                  <option value="agri_food">Fertile Farming Greenbelt (+30% Food)</option>
+                  <option value="tech_office">High-Tech Office Park (Office Towers +25%)</option>
+                  <option value="tourism_leisure">Tourism &amp; Leisure Quarter (+30% Commerce)</option>
+                </select>
+              </div>
+              <div>
+                <label for="city-district-theme" class="insp-k">Architectural Theme</label>
+                <select id="city-district-theme" class="select-input">
+                  <option value="auto_era">Auto (Era Adaptive)</option>
+                  <option value="classical_mediterranean">Classical Mediterranean</option>
+                  <option value="brick_art_deco">Brick &amp; Art Deco</option>
+                  <option value="glass_metropolis">Glass Metropolis</option>
+                  <option value="living_pantheon">Living Pantheon Solarpunk</option>
+                </select>
+              </div>
+            </div>
+            <p id="city-district-spec-hint" class="city-subhint"></p>
+            <div class="ordinance-grid" style="margin-top: 8px;">
+              <div class="ord-row">
+                <div>
+                  <strong>Historic High-Rise Ban</strong>
+                  <div class="city-subhint">Caps district RCI at Tier II brownstones &amp; villas (+10 Land Value).</div>
+                </div>
+                <label class="switch-pill" for="dpol-highRiseBan">
+                  <span>Active</span>
+                  <input id="dpol-highRiseBan" type="checkbox" switch data-district-policy="highRiseBan" />
+                </label>
+              </div>
+              <div class="ord-row">
+                <div>
+                  <strong>Eco-Scrubber Mandate</strong>
+                  <div class="city-subhint">Cuts local smog by 45% and lifts District Land Value (+6).</div>
+                </div>
+                <label class="switch-pill" for="dpol-ecoDistrict">
+                  <span>Active</span>
+                  <input id="dpol-ecoDistrict" type="checkbox" switch data-district-policy="ecoDistrict" />
+                </label>
+              </div>
+              <div class="ord-row">
+                <div>
+                  <strong>Free Local Transit</strong>
+                  <div class="city-subhint">-25% street congestion inside this district.</div>
+                </div>
+                <label class="switch-pill" for="dpol-freeTransitPass">
+                  <span>Active</span>
+                  <input id="dpol-freeTransitPass" type="checkbox" switch data-district-policy="freeTransitPass" />
+                </label>
+              </div>
+              <div class="ord-row">
+                <div>
+                  <strong>Small Business Tax Relief</strong>
+                  <div class="city-subhint">+8 Land Value and friendlier commercial attraction.</div>
+                </div>
+                <label class="switch-pill" for="dpol-taxRelief">
+                  <span>Active</span>
+                  <input id="dpol-taxRelief" type="checkbox" switch data-district-policy="taxRelief" />
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="modal-section">
+          <h3>Municipal Ordinances</h3>
+          <div class="ordinance-grid">
+            <div class="ord-row">
+              <div>
+                <strong>Free Transit &amp; Road Maint.</strong>
+                <div class="city-subhint">+25% speed on Streets &amp; Bridges, -18% traffic load.</div>
+              </div>
+              <label class="switch-pill" for="ord-transit_subsidy">
+                <span>Active</span>
+                <input id="ord-transit_subsidy" type="checkbox" switch data-ordinance="transit_subsidy" />
+              </label>
+            </div>
+            <div class="ord-row">
+              <div>
+                <strong>Clean Air &amp; Filters</strong>
+                <div class="city-subhint">Cuts factory/workshop smog by 42% &amp; lifts Land Value.</div>
+              </div>
+              <label class="switch-pill" for="ord-clean_air">
+                <span>Active</span>
+                <input id="ord-clean_air" type="checkbox" switch data-ordinance="clean_air" />
+              </label>
+            </div>
+            <div class="ord-row">
+              <div>
+                <strong>Night Markets &amp; Guild Fair</strong>
+                <div class="city-subhint">+14% Retail throughput across Markets, Banks &amp; Taverns.</div>
+              </div>
+              <label class="switch-pill" for="ord-night_markets">
+                <span>Active</span>
+                <input id="ord-night_markets" type="checkbox" switch data-ordinance="night_markets" />
+              </label>
+            </div>
+            <div class="ord-row">
+              <div>
+                <strong>Free Public Clinics</strong>
+                <div class="city-subhint">+10 Citizen Health, halves blight spread, aids growth.</div>
+              </div>
+              <label class="switch-pill" for="ord-free_clinics">
+                <span>Active</span>
+                <input id="ord-free_clinics" type="checkbox" switch data-ordinance="free_clinics" />
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <section class="modal-section">
+          <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="city-sectors-caption">
+            <table class="city-table">
+              <caption id="city-sectors-caption">Municipal Sector &amp; Infrastructure Ledger</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Sector</th>
+                  <th scope="col">Count</th>
+                  <th scope="col">Workforce / Cap</th>
+                  <th scope="col">Utility</th>
+                  <th scope="col">Efficiency</th>
+                </tr>
+              </thead>
+              <tbody id="city-sector-tbody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" commandfor="city-dialog" command="close" class="primary-btn">Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="dilemma-dialog" closedby="none" class="dilemma-dialog" aria-labelledby="dilemma-dialog-title">
+      <div class="dialog-head">
+        <h2 id="dilemma-dialog-title">Civic Dilemma</h2>
+      </div>
+      <form method="dialog" id="dilemma-form" class="dialog-body">
+        <p id="dilemma-desc" class="dilemma-desc"></p>
+        <div id="dilemma-choices" class="dilemma-choices"></div>
+      </form>
+    </dialog>
+
+    <dialog id="bridge-picker-dialog" closedby="any" aria-labelledby="bridge-picker-title">
+      <div class="dialog-head">
+        <h2 id="bridge-picker-title">🌉 Select Bridge Architecture</h2>
+        <button type="button" commandfor="bridge-picker-dialog" command="close" class="close-x" autofocus aria-label="Cancel bridge build">✕</button>
+      </div>
+      <form method="dialog" id="bridge-picker-form" class="dialog-body">
+        <p id="bridge-picker-summary" class="city-subhint"></p>
+        <div id="bridge-picker-options" class="preset-grid"></div>
+        <label class="switch-pill" style="margin-top:12px;">
+          <input type="checkbox" id="bridge-remember-chk" />
+          <span>Remember selection as default bridge style</span>
+        </label>
+      </form>
+      <div class="dialog-foot">
+        <button type="button" commandfor="bridge-picker-dialog" command="close" class="secondary-btn">Cancel</button>
+      </div>
+    </dialog>
+
+    <dialog id="tunnel-confirm-dialog" closedby="any" aria-labelledby="tunnel-confirm-title">
+      <div class="dialog-head">
+        <h2 id="tunnel-confirm-title">🚇 Bore Mountain Tunnel?</h2>
+        <button type="button" commandfor="tunnel-confirm-dialog" command="close" class="close-x" autofocus aria-label="Cancel tunnel bore">✕</button>
+      </div>
+      <form method="dialog" id="tunnel-confirm-form" class="dialog-body">
+        <p id="tunnel-confirm-summary" class="city-subhint"></p>
+        <label class="switch-pill" style="margin-top:10px;">
+          <input type="checkbox" id="tunnel-auto-chk" />
+          <span>Auto-approve future mountain tunnel bores</span>
+        </label>
+        <div class="dialog-foot" style="padding:12px 0 0;border:none;">
+          <button type="submit" value="cancel" class="secondary-btn">Cancel</button>
+          <button type="submit" value="approve" class="primary-btn">Bore Tunnel</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

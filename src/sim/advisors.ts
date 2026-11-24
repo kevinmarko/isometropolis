@@ -1,0 +1,206 @@
+import { evaluateCitySystems } from './citySystems.ts';
+import { computeCityAttractiveness } from './civAi.ts';
+import { ERA_DEFS } from './constants.ts';
+import { getActiveInvasion } from './warfare.ts';
+import { MAP_SIZE, OracleReport, WorldContext } from '../types.ts';
+
+export function generateOracleReports(ctx: WorldContext): OracleReport[] {
+  const reports: OracleReport[] = [];
+  const chosen = ctx.getCiv(ctx.chosenCivId) ?? ctx.civs[0];
+  const nextEra = chosen.era < 5 ? ERA_DEFS[(chosen.era + 1) as 2 | 3 | 4 | 5] : null;
+
+  let chosenShrines = 0;
+  let chosenFarms = 0;
+  let plagueCount = 0;
+  let hospitals = 0;
+  let lavaCount = 0;
+  let fireCount = 0;
+  let blockadedDocks = 0;
+  let breachedWalls = 0;
+  let firstHazard: { x: number; y: number } | undefined;
+  let firstBlockade: { x: number; y: number } | undefined;
+
+  for (let y = 0; y < MAP_SIZE; y++) {
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = ctx.tiles[y][x];
+      if (t.ownerCivId === chosen.id && t.buildProgress >= 100) {
+        if (t.structure === 'shrine' || t.structure === 'wonder') chosenShrines++;
+        if (t.structure === 'farm') chosenFarms++;
+        if (t.structure === 'hospital') hospitals++;
+        if (t.structure === 'dock' && t.blockaded) {
+          blockadedDocks++;
+          if (!firstBlockade) firstBlockade = { x, y };
+        }
+      }
+      if (t.ownerCivId === chosen.id && t.structure === 'ruins' && t.breached) {
+        breachedWalls++;
+      }
+      if (t.plagueTimer > 0 && t.ownerCivId === chosen.id) {
+        plagueCount++;
+        if (!firstHazard) firstHazard = { x, y };
+      }
+      if (t.terrain === 'lava') {
+        lavaCount++;
+        if (!firstHazard) firstHazard = { x, y };
+      }
+      if (t.onFire > 0) {
+        fireCount++;
+        if (!firstHazard) firstHazard = { x, y };
+      }
+    }
+  }
+
+  const priests = ctx.units.filter((u) => u.civId === chosen.id && u.role === 'priest').length;
+  const scholars = ctx.units.filter((u) => u.civId === chosen.id && u.role === 'scholar').length;
+  const boss = ctx.units.find((u) => u.role === 'dragon' || u.role === 'behemoth' || u.role === 'kraken');
+  const avatar = ctx.units.find((u) => u.civId === chosen.id && u.role === 'avatar' && u.hp > 0);
+  const warRivals = ctx.civs.filter((c) => c.id !== chosen.id && c.isAlive && chosen.relations[c.id] === 'war');
+
+  // 1. High Priestess (Faith & Temples)
+  reports.push({
+    id: 'faith',
+    name: 'High Priestess Solene',
+    role: 'Keeper of Faith',
+    status: ctx.faith < 45 ? 'warn' : 'good',
+    summary:
+      chosenShrines === 0
+        ? `${chosen.name} has no Sacred Temple yet to channel Faith!`
+        : `${priests} priest(s) & ${scholars} scholar(s) serve ${chosenShrines} shrine(s). Mana: ${Math.floor(ctx.faith)}/${ctx.maxFaith}.`,
+    details: [
+      'Build Temples, Academies, or Arcane Sanctums to generate rising Faith motes & Knowledge.',
+      'Cast Solar Inspire to double villager work speed and surge Knowledge.',
+    ],
+    focusTile: chosen.capital ?? undefined,
+  });
+
+  // 2. Grand Architect (Ages, Desirability, Housing, Health & Food)
+  const attract = computeCityAttractiveness(ctx, chosen);
+  const rci = attract.rci;
+  const housingTight = attract.vacancy <= 4;
+  const growth = chosen.lastPopGrowth ?? attract.projectedGrowthPerTick;
+  const topRec = attract.recommendations[0];
+  reports.push({
+    id: 'architect',
+    name: 'Grand Architect Galen',
+    role: 'Master of Ages & Growth',
+    status: plagueCount > 0 || chosen.health < 55 ? 'urgent' : housingTight || chosen.food < 30 ? 'warn' : 'good',
+    summary: nextEra
+      ? `${attract.tierLabel} (Appeal ${attract.score}/100) — Need ${nextEra.knowledgeReq} Lore (have ${Math.floor(chosen.knowledge)}) & ${nextEra.popReq} Pop (have ${chosen.population}) for ${nextEra.shortName}.`
+      : `${chosen.name} stands in ${ERA_DEFS[5].name} — ${attract.tierLabel} (Appeal ${attract.score}/100, +${attract.projectedGrowthPerTick.toFixed(1)}/t move-in)!`,
+    details: [
+      `RCI Demand — Res: ${rci.residential}% (${rci.resReason}) · Com: ${rci.commercial}% (${rci.comReason}) · Ind: ${rci.industrial}% (${rci.indReason}) | Growth: ${growth >= 0 ? `+${growth}` : growth}/t (${chosen.population}/${chosen.housingCap} cap).`,
+      topRec
+        ? `Next Priority — ${topRec.icon} ${topRec.headline}: ${topRec.detail}`
+        : 'City supply lines, zoning districts, and public health are thriving cleanly.',
+    ],
+    focusTile: chosen.capital ?? undefined,
+  });
+
+  // 3. Warmaster (Rivals, Invasions, Naval Blockades, Relics & Vassals)
+  const activeInvasion = getActiveInvasion(ctx);
+  const vassals = ctx.civs.filter((c) => c.isAlive && c.vassalOf === chosen.id);
+  const unlockedRelics = (ctx.relics ?? []).filter((r) => r.unlocked).length;
+  const equippedRelics = (ctx.relics ?? []).filter((r) => r.unlocked && r.equipped).length;
+  let marshalStatus: 'good' | 'warn' | 'urgent' = 'good';
+  let marshalSummary = `${chosen.name} borders are serene (${vassals.length} Vassal(s), ${equippedRelics}/3 War Relics active).`;
+  let marshalFocus = chosen.capital ?? undefined;
+  if (activeInvasion) {
+    marshalStatus = 'urgent';
+    marshalSummary = `INVASION ALERT (${activeInvasion.direction}): ${activeInvasion.title} — ${activeInvasion.unitIds.length} raider(s) remaining!`;
+    marshalFocus = { x: activeInvasion.spawnX, y: activeInvasion.spawnY };
+  } else if (boss) {
+    marshalStatus = 'urgent';
+    const bossName =
+      boss.role === 'dragon' ? 'Elder Fire Drake' : boss.role === 'kraken' ? 'Abyssal Sea Kraken' : 'Stone Behemoth';
+    marshalSummary = `MYTHIC THREAT: ${bossName} stalks the world (${Math.ceil(boss.hp)} HP) — slay it to claim a War Relic!`;
+    marshalFocus = { x: Math.floor(boss.x), y: Math.floor(boss.y) };
+  } else if (blockadedDocks > 0) {
+    marshalStatus = 'urgent';
+    marshalSummary = `NAVAL BLOCKADE: ${blockadedDocks} Harbor Dock(s) blockaded! Decree a Sea Fort or muster Warships.`;
+    marshalFocus = firstBlockade ?? marshalFocus;
+  } else if (warRivals.length > 0) {
+    marshalStatus = 'warn';
+    marshalSummary = `Open conflict with ${warRivals.map((c) => c.name).join(', ')}! Box-select squads (🎖️ Command / Shift+Drag) & right-click targets.`;
+  }
+  reports.push({
+    id: 'marshal',
+    name: 'Warmaster Korin',
+    role: 'Marshal of Realms',
+    status: marshalStatus,
+    summary: marshalSummary,
+    details: [
+      avatar
+        ? `Divine Avatar active (${Math.ceil(avatar.hp)}/${avatar.maxHp} HP) · Relics unlocked: ${unlockedRelics}/5 (${equippedRelics} slotted).`
+        : `Champion War Relics: ${unlockedRelics}/5 unlocked (${equippedRelics}/3 slotted) · Vassals paying tribute: ${vassals.length}.`,
+      breachedWalls > 0
+        ? `${breachedWalls} breached wall section(s) detected — muster Sappers 🧨 or rebuild City Walls to seal gaps!`
+        : 'Muster Rangers 🎯 on ramparts, Sappers 🧨 to breach/repair forts, Paladins ⚜️ for Valor Aura, and Sea Forts ⚓ to guard harbors.',
+    ],
+    focusTile: marshalFocus,
+  });
+
+  // 4. Elemental Warden (Volcanoes, Weather & World Ecology)
+  reports.push({
+    id: 'elements',
+    name: 'Warden Lyra',
+    role: 'Elemental Watcher',
+    status: fireCount > 3 || lavaCount > 4 ? 'urgent' : fireCount > 0 ? 'warn' : 'good',
+    summary:
+      lavaCount > 0 || fireCount > 0
+        ? `Active elemental surge: ${lavaCount} lava tiles and ${fireCount} burning blazes detected.`
+        : `Weather balanced: ${ctx.weather.length} active cloud(s) across ${ctx.season} skies.`,
+    details: [
+      lavaCount > 0
+        ? 'Cast Rain Cloud over flowing lava to quench blazes and crystallize gold-rich basalt!'
+        : 'Use Raise/Lower Land to sculpt harbors, peaks, and defensive straits.',
+      'Scorched earth recovers faster when watered with Rain Cloud or Bless Soil.',
+    ],
+    focusTile: firstHazard,
+  });
+
+  // 5. City Steward (Transit, Water Mains, Power Grid, Land Value & Treasury)
+  const sys = evaluateCitySystems(ctx).get(chosen.id);
+  const sysStatus: 'good' | 'warn' | 'urgent' = !sys
+    ? 'warn'
+    : sys.unroadedBuildings > 0 || sys.connectedRoadPct < 55 || sys.avgPollution >= 45 || sys.supplyChainPct < 60
+      ? 'urgent'
+      : sys.unwateredBuildings > 2 ||
+          sys.unpoweredBuildings > 2 ||
+          sys.congestedRoads >= 3 ||
+          (chosen.era >= 2 && sys.poweredPct < 35) ||
+          sys.employmentPct < 75
+        ? 'warn'
+        : 'good';
+  reports.push({
+    id: 'treasury',
+    name: 'Steward Vera',
+    role: 'Civic Comptroller',
+    status: sysStatus,
+    summary: sys
+      ? `Tax ${chosen.taxRate ?? 9}% (+${sys.taxGoldPerTick.toFixed(1)}🪙/t), Education ${sys.educationLevel}%, Transit ${sys.transitPct}%, Water ${sys.wateredPct}%, Power ${sys.poweredPct}%.`
+      : 'Capital currently offline — rebuild a Town Hall to restore municipal treasury & grid.',
+    details: sys
+      ? [
+          `Shortages: ${sys.unroadedBuildings} road · ${sys.unwateredBuildings} dry · ${sys.unpoweredBuildings} power | Waste ${sys.avgWaste} · Crime ${sys.avgCrime} | Offices: ${sys.officeCount} · Districts: ${sys.districtCount}.`,
+          sys.unroadedBuildings > 0
+            ? 'Connect isolated neighborhoods to the Town Hall street grid with the Road tool.'
+            : sys.unwateredBuildings > 0
+              ? 'Place an Aqueduct along connected streets to pressurize dry Age II+ or dense blocks.'
+              : sys.unpoweredBuildings > 0
+                ? 'Build a Power Works next to a connected street to energize Age III+ high-rises.'
+                : sys.avgWaste >= 55
+                  ? 'Waste is accumulating — Decree a Recycling Works ♻️ so Sanitation Trucks scrub blocks and reclaim timber/stone.'
+                  : sys.avgCrime >= 55
+                    ? 'Build a Precinct Watch 🚓 to suppress neighborhood crime and restore full retail output.'
+                    : sys.educationLevel < 58 && chosen.era >= 3
+                      ? 'Build a Schoolhouse 🏫 and Grand University 🎓 to push Education >= 58% and unlock clean Office Towers.'
+                      : sys.congestedRoads > 0
+                        ? 'Widen congested streets into Lv.2/3 Avenues or add a Transit Depot 🚌 / Metro Station 🚇.'
+                        : 'Open 🏛️ City Hall to manage named Districts, local policies, Tax Rate (4–16%), or Ordinances.',
+        ]
+      : ['Place an Outpost to re-establish civic administration and street conduction.'],
+    focusTile: chosen.capital ?? undefined,
+  });
+
+  return reports;
+}

@@ -1,0 +1,3359 @@
+import { findShortestGridPath, isRailTile } from './citySystems.ts';
+import {
+  ROAD_STYLE_DEFS,
+  STRUCTURE_DEFS,
+  getEffectiveRoadStyle,
+  getMultiTileSize,
+  getUnitVeterancyRank,
+  isCombatUnitRole,
+  isMegaWonder,
+  isMultiTile,
+  isMunicipalVehicleRole,
+} from './constants.ts';
+import {
+  findCargoShipTargets,
+  isNavigableWater,
+  isRoadPassable,
+} from './maritime.ts';
+import { getDeityModifiers } from './pantheon.ts';
+import { isNonHostileRelation } from './regional.ts';
+import { getSeasonalModifiers } from './seasons.ts';
+import {
+  awardWarRelicDrop,
+  collectSupplyHubsByCiv,
+  evaluateNavalBlockades,
+  findNearestWallBreach,
+  findNextRampartStep,
+  getActiveRelicModifiers,
+  handleStructureDefeatedInCombat,
+  isHostileUnit,
+  isRampartCapableRole,
+  isRampartStructure,
+  updateUnitSupplyRealtime,
+} from './warfare.ts';
+import {
+  Civilization,
+  MAP_SIZE,
+  MilitaryStance,
+  Tile,
+  TransitLine,
+  UnitAgent,
+  WorldContext,
+} from '../types.ts';
+
+function inBounds(x: number, y: number): boolean {
+  return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
+}
+
+function tileAt(tiles: Tile[][], fx: number, fy: number): Tile | null {
+  const tx = Math.floor(fx);
+  const ty = Math.floor(fy);
+  if (!inBounds(tx, ty)) return null;
+  return tiles[ty][tx];
+}
+
+function isPassableLand(t: Tile | null): boolean {
+  if (!t) return false;
+  if (t.terrain === 'lava' || t.structure === 'canal') return false;
+  if (t.elevation === 0 && !isRoadPassable(t) && t.structure !== 'sea_fort') return false;
+  return true;
+}
+
+function isPassableWater(t: Tile | null): boolean {
+  return isNavigableWater(t);
+}
+
+function areCivsNonHostile(ctx: WorldContext, civA: number | null, civB: number | null): boolean {
+  if (civA === null || civB === null) return false;
+  if (civA === civB) return true;
+  const a = ctx.getCiv(civA);
+  const b = ctx.getCiv(civB);
+  if (!a || !b || !a.isAlive || !b.isAlive) return false;
+  return isNonHostileRelation(a.relations[civB]) && isNonHostileRelation(b.relations[civA]);
+}
+
+function getFortHpMult(ctx: WorldContext, ownerCivId: number | null): number {
+  const def = ctx.getCiv(ownerCivId);
+  if (!def) return 1.0;
+  return getDeityModifiers(
+    def.deityAspect,
+    def.deityPerkTier ?? 1,
+    (def.festivalTimer ?? 0) > 0
+  ).fortHpMult;
+}
+
+function isMythicBoss(role: UnitAgent['role']): boolean {
+  return role === 'dragon' || role === 'behemoth' || role === 'kraken';
+}
+
+function isBlockedByWall(ctx: WorldContext, u: UnitAgent, t: Tile | null): boolean {
+  if (!t || t.buildProgress < 100 || t.breached) return false;
+  if (t.structure === 'wall' || t.structure === 'citadel' || t.structure === 'sea_fort') {
+    return isMythicBoss(u.role) || Boolean(u.isRaider) || isHostilePair(ctx, u.civId, t.ownerCivId);
+  }
+  if (t.structure === 'gate') {
+    if (isMythicBoss(u.role) || Boolean(u.isRaider) || isHostilePair(ctx, u.civId, t.ownerCivId)) return true;
+    if (u.civId === null || t.ownerCivId === null) return true;
+    if (u.civId === t.ownerCivId) return false;
+    const owner = ctx.getCiv(t.ownerCivId);
+    const rel = owner?.relations[u.civId];
+    return rel !== 'trade' && rel !== 'alliance';
+  }
+  return false;
+}
+
+function stepUnitAlongTransitLine(
+  ctx: WorldContext,
+  u: UnitAgent,
+  civ: Civilization,
+  line: TransitLine,
+  speed: number,
+  dt: number,
+  sparkColor: string,
+  stopGold: number
+): void {
+  const path = line.path!;
+  const maxIdx = path.length - 1;
+  let dir: 1 | -1 = u.routeDir === -1 ? -1 : 1;
+  let idx =
+    typeof u.routeWaypointIdx === 'number'
+      ? Math.max(0, Math.min(maxIdx, Math.round(u.routeWaypointIdx)))
+      : 0;
+  const target = path[idx];
+  u.tx = target.x + 0.5;
+  u.ty = target.y + 0.5;
+  u.state = dir > 0 ? 'move' : 'return';
+  const dx = u.tx - u.x;
+  const dy = u.ty - u.y;
+  const d = Math.hypot(dx, dy);
+  const step = speed * dt;
+  u.animPhase += dt * 8;
+  if (d <= step + 0.05) {
+    u.x = u.tx;
+    u.y = u.ty;
+    const isStop = Boolean(
+      line.stops?.some((s) => s.x === target.x && s.y === target.y)
+    );
+    idx += dir;
+    if (idx > maxIdx) {
+      idx = Math.max(0, maxIdx - 1);
+      dir = -1;
+      civ.gold += stopGold;
+      ctx.spawnEffect({
+        type: 'spark',
+        x: u.x,
+        y: u.y,
+        timer: 0.45,
+        maxTimer: 0.45,
+        color: sparkColor,
+      });
+    } else if (idx < 0) {
+      idx = Math.min(maxIdx, 1);
+      dir = 1;
+      civ.gold += stopGold;
+      ctx.spawnEffect({
+        type: 'spark',
+        x: u.x,
+        y: u.y,
+        timer: 0.45,
+        maxTimer: 0.45,
+        color: sparkColor,
+      });
+    } else if (isStop) {
+      civ.gold += stopGold * 0.35;
+    }
+    u.routeWaypointIdx = idx;
+    u.routeDir = dir;
+  } else if (d > 0.001) {
+    u.x += (dx / d) * step;
+    u.y += (dy / d) * step;
+  }
+}
+
+export function isUnitGarrisoned(tiles: Tile[][], u: UnitAgent): boolean {
+  if (!isRampartCapableRole(u.role)) return false;
+  const t = tileAt(tiles, u.x, u.y);
+  return Boolean(
+    t &&
+      t.buildProgress >= 100 &&
+      t.ownerCivId === u.civId &&
+      isRampartStructure(t.structure)
+  );
+}
+
+function damageUnit(
+  ctx: WorldContext,
+  target: UnitAgent,
+  rawAmount: number,
+  citadelsByCiv?: Map<number, Tile[]>
+): void {
+  let mult = isUnitGarrisoned(ctx.tiles, target) ? 0.55 : 1;
+  if (target.civId !== null && citadelsByCiv) {
+    const cits = citadelsByCiv.get(target.civId);
+    if (cits && cits.some((c) => Math.hypot(c.x + 0.5 - target.x, c.y + 0.5 - target.y) <= 6.5)) {
+      mult *= 0.75;
+    }
+  }
+  const relicMods = getActiveRelicModifiers(ctx, target.civId);
+  mult *= relicMods.damageTakenMult;
+  target.hp -= Math.max(1, Math.round(rawAmount * mult));
+}
+
+function getUnitVetDamageMult(u: UnitAgent): number {
+  const rank = getUnitVeterancyRank(u.xp ?? 0);
+  return rank === 2 ? 1.4 : rank === 1 ? 1.2 : 1.0;
+}
+
+function grantCombatXp(ctx: WorldContext, u: UnitAgent, gained: number): void {
+  const xpMult = getActiveRelicModifiers(ctx, u.civId).xpMult;
+  const prevRank = getUnitVeterancyRank(u.xp ?? 0);
+  const nextXp = Math.min(250, (u.xp ?? 0) + Math.round(gained * xpMult));
+  u.xp = nextXp;
+  const nextRank = getUnitVeterancyRank(nextXp);
+  if (nextRank > prevRank) {
+    u.maxHp = Math.round(u.maxHp * 1.15);
+    u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * 0.25));
+  }
+}
+
+export function getEffectiveMilitaryStance(civ: Civilization): MilitaryStance {
+  return civ.militaryStance ?? (civ.rallyPoint ? 'rally' : 'guard');
+}
+
+function moveUnit(
+  ctx: WorldContext,
+  u: UnitAgent,
+  dt: number,
+  baseSpeed: number,
+  mode: 'land' | 'water' | 'flying' | 'amphibious'
+): boolean {
+  const { tiles } = ctx;
+  const dx = u.tx - u.x;
+  const dy = u.ty - u.y;
+  const d = Math.hypot(dx, dy);
+  if (d < 0.14) {
+    u.x = u.tx;
+    u.y = u.ty;
+    return true;
+  }
+
+  const cur = tileAt(tiles, u.x, u.y);
+  let speed = baseSpeed;
+  if (mode === 'land' && cur) {
+    if (isRoadPassable(cur)) {
+      const owner = u.civId !== null ? ctx.getCiv(u.civId) : undefined;
+      const transitBoost = owner?.ordinances?.transit_subsidy ? 1.25 : 1.0;
+      const rStyle =
+        cur.structure === 'gate' || cur.structure === 'drawbridge'
+          ? 'cobble'
+          : getEffectiveRoadStyle(cur);
+      const sDef = ROAD_STYLE_DEFS[rStyle];
+      const cobbleLevelMult = 1.55 + Math.max(0, (cur.level ?? 1) - 1) * 0.15;
+      let tierMult =
+        rStyle === 'cobble'
+          ? Math.max(sDef.speedMult, cobbleLevelMult)
+          : sDef.speedMult + (rStyle === 'dirt' ? Math.max(0, (cur.level ?? 1) - 1) * 0.1 : 0);
+      const isEmergencySiren = u.role === 'fire_engine' || u.role === 'medic_cart';
+      const isBusOrEmergency =
+        u.role === 'bus' ||
+        u.role === 'tram' ||
+        isEmergencySiren ||
+        u.role === 'sanitation_truck';
+      const isActiveWalker =
+        u.role === 'villager' ||
+        u.role === 'builder' ||
+        u.role === 'scholar' ||
+        u.role === 'priest' ||
+        u.role === 'trader';
+      if (rStyle === 'bus_tram' && isBusOrEmergency) {
+        tierMult = 2.25;
+      } else if (rStyle === 'bike_green' && isActiveWalker) {
+        tierMult = 1.8;
+      }
+      if (isEmergencySiren) {
+        tierMult *= 1.25;
+      }
+      const skipJamPenalty = isEmergencySiren || (rStyle === 'bus_tram' && isBusOrEmergency);
+      const jamPenalty = skipJamPenalty
+        ? 1.0
+        : Math.max(0.75, 1 - Math.max(0, (cur.trafficLoad ?? 0) - 65) * 0.006);
+      speed *= tierMult * transitBoost * jamPenalty;
+    } else if (cur.structure === 'pedestrian_street' && isMunicipalVehicleRole(u.role)) {
+      speed *= 1.15;
+    } else if (
+      u.civId !== null &&
+      cur.ownerCivId === u.civId &&
+      cur.buildProgress >= 100 &&
+      isRampartCapableRole(u.role) &&
+      isRampartStructure(cur.structure)
+    ) {
+      speed *= 1.45;
+    } else if (u.role === 'ranger' && cur.elevation >= 2) {
+      speed *= 1.25;
+    }
+    if (cur.blessedTimer > 0) speed *= 1.35;
+  } else if (mode === 'amphibious' && cur) {
+    if (cur.elevation > 0) speed *= 0.6;
+    if (cur.blessedTimer > 0) speed *= 1.2;
+  } else if (mode === 'flying' && cur && cur.blessedTimer > 0) {
+    speed *= 1.25;
+  }
+
+  if (u.civId !== null && isCombatUnitRole(u.role)) {
+    speed *= getActiveRelicModifiers(ctx, u.civId).speedMult;
+    if (u.inSupply === false) {
+      speed *= 0.8;
+    }
+  }
+
+  let dirX = dx / d;
+  let dirY = dy / d;
+
+  // Phase 4: Connected Rampart Walk along orthogonal Walls / Gates / Towers / Citadels
+  if (
+    mode === 'land' &&
+    d > 1.05 &&
+    u.civId !== null &&
+    isRampartCapableRole(u.role) &&
+    cur &&
+    cur.ownerCivId === u.civId &&
+    isRampartStructure(cur.structure)
+  ) {
+    const rampStep = findNextRampartStep(ctx, u, u.civId, u.tx, u.ty);
+    if (rampStep) {
+      const rdx = rampStep.x + 0.5 - u.x;
+      const rdy = rampStep.y + 0.5 - u.y;
+      const rd = Math.hypot(rdx, rdy);
+      if (rd > 0.08) {
+        dirX = rdx / rd;
+        dirY = rdy / rd;
+      }
+    }
+  }
+  const isCivilianWalker =
+    u.role === 'villager' ||
+    u.role === 'builder' ||
+    u.role === 'trader' ||
+    u.role === 'priest' ||
+    u.role === 'scholar' ||
+    u.role === 'parade_float' ||
+    isMunicipalVehicleRole(u.role);
+  if (mode === 'land' && isCivilianWalker && d > 2.6 && cur) {
+    let bestRoadDist = d - 0.35;
+    let bestStepX: number | null = null;
+    let bestStepY: number | null = null;
+    for (const [ox, oy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const rt = tileAt(tiles, cur.x + ox + 0.5, cur.y + oy + 0.5);
+      if (!rt) continue;
+      const serviceCanUsePlaza =
+        (u.role === 'fire_engine' ||
+          u.role === 'medic_cart' ||
+          u.role === 'sanitation_truck' ||
+          u.role === 'parade_float') &&
+        rt.structure === 'pedestrian_street';
+      if (
+        !isRoadPassable(rt) &&
+        rt.structure !== 'transit_depot' &&
+        rt.structure !== 'metro_station' &&
+        !serviceCanUsePlaza
+      ) {
+        continue;
+      }
+      if (isBlockedByWall(ctx, u, rt)) continue;
+      const rx = rt.x + 0.5;
+      const ry = rt.y + 0.5;
+      const rem = Math.hypot(u.tx - rx, u.ty - ry);
+      if (rem < bestRoadDist) {
+        bestRoadDist = rem;
+        bestStepX = rx;
+        bestStepY = ry;
+      }
+    }
+    if (bestStepX !== null && bestStepY !== null) {
+      const sdx = bestStepX - u.x;
+      const sdy = bestStepY - u.y;
+      const sd = Math.hypot(sdx, sdy);
+      if (sd > 0.08) {
+        dirX = sdx / sd;
+        dirY = sdy / sd;
+      }
+    }
+  }
+
+  const step = Math.min(d, speed * dt);
+  const nx = u.x + dirX * step;
+  const ny = u.y + dirY * step;
+  const nextTile = tileAt(tiles, nx, ny);
+
+  if (mode === 'flying') {
+    u.x = Math.max(0.5, Math.min(MAP_SIZE - 0.5, nx));
+    u.y = Math.max(0.5, Math.min(MAP_SIZE - 0.5, ny));
+  } else if (mode === 'water') {
+    if (isPassableWater(nextTile) && !isBlockedByWall(ctx, u, nextTile)) {
+      u.x = nx;
+      u.y = ny;
+    } else {
+      return true;
+    }
+  } else if (mode === 'amphibious') {
+    const passableAmp = nextTile !== null && nextTile.terrain !== 'lava' && nextTile.elevation <= 1;
+    if (passableAmp && !isBlockedByWall(ctx, u, nextTile)) {
+      u.x = nx;
+      u.y = ny;
+    } else if (isBlockedByWall(ctx, u, nextTile) && nextTile) {
+      u.tx = nextTile.x + 0.5;
+      u.ty = nextTile.y + 0.5;
+      return true;
+    } else {
+      const altX = u.x + (-dy / d) * step * 0.85;
+      const altY = u.y + (dx / d) * step * 0.85;
+      const altTile = tileAt(tiles, altX, altY);
+      if (altTile && altTile.terrain !== 'lava' && altTile.elevation <= 1 && !isBlockedByWall(ctx, u, altTile)) {
+        u.x = altX;
+        u.y = altY;
+      } else {
+        return true;
+      }
+    }
+  } else {
+    const blockedWall = isBlockedByWall(ctx, u, nextTile);
+    if (!blockedWall && (isPassableLand(nextTile) || !isPassableLand(cur))) {
+      u.x = nx;
+      u.y = ny;
+    } else if (blockedWall && nextTile && isMythicBoss(u.role)) {
+      u.tx = nextTile.x + 0.5;
+      u.ty = nextTile.y + 0.5;
+      return true;
+    } else {
+      // Phase 4: If blocked by an intact enemy wall, funnel through any nearby carved Wall Breach!
+      if (blockedWall) {
+        const breach = findNearestWallBreach(ctx, u.x, u.y, 7);
+        if (breach) {
+          const bdx = breach.x + 0.5 - u.x;
+          const bdy = breach.y + 0.5 - u.y;
+          const bd = Math.hypot(bdx, bdy);
+          if (bd > 0.1) {
+            const bx = u.x + (bdx / bd) * step;
+            const by = u.y + (bdy / bd) * step;
+            const bt = tileAt(tiles, bx, by);
+            if (isPassableLand(bt) && !isBlockedByWall(ctx, u, bt)) {
+              u.x = bx;
+              u.y = by;
+              u.animPhase += dt * 7.5;
+              return false;
+            }
+          }
+        }
+      }
+      // Nudge tangentially around ponds/lava/hostile walls
+      const altX = u.x + (-dy / d) * step * 0.8;
+      const altY = u.y + (dx / d) * step * 0.8;
+      const altTile = tileAt(tiles, altX, altY);
+      if (isPassableLand(altTile) && !isBlockedByWall(ctx, u, altTile)) {
+        u.x = altX;
+        u.y = altY;
+      } else {
+        return true;
+      }
+    }
+  }
+
+  u.animPhase += dt * 7.5;
+  return false;
+}
+
+function findNearestTile(
+  tiles: Tile[][],
+  ox: number,
+  oy: number,
+  radius: number,
+  pred: (t: Tile) => boolean
+): Tile | null {
+  let best: Tile | null = null;
+  let bestDist = Infinity;
+  const minX = Math.max(0, Math.floor(ox - radius));
+  const maxX = Math.min(MAP_SIZE - 1, Math.ceil(ox + radius));
+  const minY = Math.max(0, Math.floor(oy - radius));
+  const maxY = Math.min(MAP_SIZE - 1, Math.ceil(oy + radius));
+
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const t = tiles[y][x];
+      if (!pred(t)) continue;
+      const d = Math.hypot(x + 0.5 - ox, y + 0.5 - oy);
+      if (d < bestDist) {
+        bestDist = d;
+        best = t;
+      }
+    }
+  }
+  return best;
+}
+
+function findDropoff(ctx: WorldContext, civ: Civilization, ox: number, oy: number): { x: number; y: number } {
+  const drop = findNearestTile(
+    ctx.tiles,
+    ox,
+    oy,
+    22,
+    (t) =>
+      t.ownerCivId === civ.id &&
+      t.buildProgress >= 100 &&
+      (t.structure === 'town_hall' ||
+        t.structure === 'market' ||
+        t.structure === 'warehouse' ||
+        t.structure === 'emporium')
+  );
+  if (drop) return { x: drop.x + 0.5, y: drop.y + 0.5 };
+  if (civ.capital) return { x: civ.capital.x + 0.5, y: civ.capital.y + 0.5 };
+  return { x: ox, y: oy };
+}
+
+function isHostilePair(ctx: WorldContext, civA: number | null, civB: number | null): boolean {
+  if (civA === null || civB === null || civA === civB) return false;
+  const a = ctx.getCiv(civA);
+  const b = ctx.getCiv(civB);
+  if (!a || !b) return false;
+  return a.relations[civB] === 'war' || b.relations[civA] === 'war';
+}
+
+function findNearestFoe(
+  ctx: WorldContext,
+  u: UnitAgent,
+  maxDist: number
+): { foe: UnitAgent | null; dist: number } {
+  // Phase 1: Focus-Fire override when unit has an active attack_unit tactical order
+  if (u.orderType === 'attack_unit' && u.orderTargetId !== undefined) {
+    const focused = ctx.units.find((o) => o.id === u.orderTargetId && o.hp > 0);
+    if (focused && (u.isRaider || isHostileUnit(ctx, u.civId, focused))) {
+      return { foe: focused, dist: Math.hypot(focused.x - u.x, focused.y - u.y) };
+    }
+    u.orderType = undefined;
+    u.orderTargetId = undefined;
+  }
+
+  let foe: UnitAgent | null = null;
+  let bestD = maxDist;
+  for (const other of ctx.units) {
+    if (other.hp <= 0 || other.id === u.id) continue;
+    if (
+      isMunicipalVehicleRole(other.role) ||
+      other.role === 'parade_float' ||
+      other.role === 'ferry' ||
+      other.role === 'cargo_ship'
+    ) {
+      continue;
+    }
+    if (u.isRaider) {
+      if (other.isRaider || isMythicBoss(other.role) || other.civId === null) continue;
+    } else {
+      if (!isHostileUnit(ctx, u.civId, other)) continue;
+    }
+    const d = Math.hypot(other.x - u.x, other.y - u.y);
+    if (d < bestD) {
+      bestD = d;
+      foe = other;
+    }
+  }
+  return { foe, dist: bestD };
+}
+
+function findNearestHostileStructure(
+  ctx: WorldContext,
+  civId: number,
+  ox: number,
+  oy: number,
+  radius: number,
+  coastalOnly = false
+): Tile | null {
+  return findNearestTile(ctx.tiles, ox, oy, radius, (t) => {
+    if (t.structure === 'none' || t.structure === 'ruins' || t.ownerCivId === null) return false;
+    if (!isHostilePair(ctx, civId, t.ownerCivId)) return false;
+    if (!coastalOnly) return true;
+    return [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && ctx.tiles[t.y + dy][t.x + dx].elevation === 0);
+  });
+}
+
+function moveToPatrolOrRally(
+  ctx: WorldContext,
+  u: UnitAgent,
+  civ: Civilization,
+  dt: number,
+  patrolSpeed: number,
+  rallySpeed: number,
+  patrolRadius: number,
+  rallySpread: number
+): void {
+  const stance = getEffectiveMilitaryStance(civ);
+  if (stance === 'rally' && civ.rallyPoint) {
+    const isRanged = u.role === 'archer' || u.role === 'mage' || u.role === 'siege';
+    const ringR = isRanged ? rallySpread * 0.65 : rallySpread;
+    const angle = (u.id % 8) * (Math.PI / 4);
+    u.tx = Math.max(1, Math.min(MAP_SIZE - 2, civ.rallyPoint.x + 0.5 + Math.cos(angle) * ringR));
+    u.ty = Math.max(1, Math.min(MAP_SIZE - 2, civ.rallyPoint.y + 0.5 + Math.sin(angle) * ringR));
+    moveUnit(ctx, u, dt, rallySpeed, 'land');
+    return;
+  }
+
+  if (stance === 'guard' && u.stateTimer <= 0) {
+    const guardPost = findNearestTile(
+      ctx.tiles,
+      civ.capital?.x ?? u.x,
+      civ.capital?.y ?? u.y,
+      20,
+      (t) =>
+        t.ownerCivId === civ.id &&
+        t.buildProgress >= 100 &&
+        Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.2 &&
+        (t.structure === 'citadel' ||
+          t.structure === 'watchtower' ||
+          t.structure === 'gate' ||
+          t.structure === 'barracks' ||
+          t.structure === 'town_hall')
+    );
+    if (guardPost && ctx.rng() < 0.72) {
+      u.tx = guardPost.x + 0.5 + (ctx.rng() - 0.5) * 1.4;
+      u.ty = guardPost.y + 0.5 + (ctx.rng() - 0.5) * 1.4;
+      u.stateTimer = 3.2;
+      moveUnit(ctx, u, dt, patrolSpeed, 'land');
+      return;
+    }
+  }
+
+  if (stance === 'assault' && civ.rallyPoint && u.stateTimer <= 0) {
+    const angle = (u.id % 6) * (Math.PI / 3);
+    u.tx = Math.max(1, Math.min(MAP_SIZE - 2, civ.rallyPoint.x + 0.5 + Math.cos(angle) * rallySpread));
+    u.ty = Math.max(1, Math.min(MAP_SIZE - 2, civ.rallyPoint.y + 0.5 + Math.sin(angle) * rallySpread));
+    u.stateTimer = 2.0;
+    moveUnit(ctx, u, dt, rallySpeed, 'land');
+  } else if (u.stateTimer <= 0 && civ.capital) {
+    u.tx = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.x + (ctx.rng() - 0.5) * patrolRadius));
+    u.ty = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.y + (ctx.rng() - 0.5) * patrolRadius));
+    u.stateTimer = 2.8;
+    moveUnit(ctx, u, dt, patrolSpeed, 'land');
+  } else {
+    moveUnit(ctx, u, dt, patrolSpeed, 'land');
+  }
+}
+
+export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
+  if (dt <= 0) return;
+
+  // Phase 3: Evaluate real-time Naval Blockades & Logistics Supply Hubs
+  evaluateNavalBlockades(ctx);
+  const supplyHubsByCiv = collectSupplyHubsByCiv(ctx);
+  const seasonMods = getSeasonalModifiers(ctx.season);
+  const hasAnyDrawbridge = ctx.tiles.some((row) => row.some((t) => t.structure === 'drawbridge'));
+  if (hasAnyDrawbridge) {
+    for (const row of ctx.tiles) {
+      for (const t of row) {
+        if (t.structure === 'drawbridge') {
+          const nextOpen = ctx.units.some(
+            (vu) =>
+              vu.hp > 0 &&
+              (vu.role === 'ferry' || vu.role === 'cargo_ship' || vu.role === 'warship' || vu.role === 'boat') &&
+              Math.hypot(vu.x - (t.x + 0.5), vu.y - (t.y + 0.5)) <= 1.8
+          );
+          if (t.drawbridgeOpen !== nextOpen) {
+            t.drawbridgeOpen = nextOpen;
+            ctx.markTileDirty?.(t.x, t.y);
+          }
+        } else if (t.drawbridgeOpen) {
+          t.drawbridgeOpen = false;
+          ctx.markTileDirty?.(t.x, t.y);
+        }
+      }
+    }
+  }
+
+  // Identify completed War Forges, Granaries, Hospitals, Barracks, Citadels, Sea Forts, and Paladins for aura lookups
+  const forgedCivs = new Set<number>();
+  const granariesByCiv = new Map<number, Tile[]>();
+  const hospitalsByCiv = new Map<number, Tile[]>();
+  const barracksByCiv = new Map<number, Tile[]>();
+  const citadelsByCiv = new Map<number, Tile[]>();
+  const seaFortsByCiv = new Map<number, Tile[]>();
+  const paladinsByCiv = new Map<number, UnitAgent[]>();
+
+  for (const pu of ctx.units) {
+    if (pu.hp > 0 && pu.role === 'paladin' && pu.civId !== null && !pu.isRaider) {
+      const arr = paladinsByCiv.get(pu.civId) ?? [];
+      arr.push(pu);
+      paladinsByCiv.set(pu.civId, arr);
+    }
+  }
+
+  for (let y = 0; y < MAP_SIZE; y++) {
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = ctx.tiles[y][x];
+      if (t.buildProgress < 100 || t.ownerCivId === null) continue;
+      if (t.structure === 'forge') {
+        forgedCivs.add(t.ownerCivId);
+      } else if (t.structure === 'granary') {
+        const list = granariesByCiv.get(t.ownerCivId) ?? [];
+        list.push(t);
+        granariesByCiv.set(t.ownerCivId, list);
+      } else if (t.structure === 'hospital') {
+        const list = hospitalsByCiv.get(t.ownerCivId) ?? [];
+        list.push(t);
+        hospitalsByCiv.set(t.ownerCivId, list);
+      } else if (t.structure === 'barracks') {
+        const list = barracksByCiv.get(t.ownerCivId) ?? [];
+        list.push(t);
+        barracksByCiv.set(t.ownerCivId, list);
+      } else if (t.structure === 'citadel') {
+        const list = citadelsByCiv.get(t.ownerCivId) ?? [];
+        list.push(t);
+        citadelsByCiv.set(t.ownerCivId, list);
+      } else if (t.structure === 'sea_fort') {
+        const list = seaFortsByCiv.get(t.ownerCivId) ?? [];
+        list.push(t);
+        seaFortsByCiv.set(t.ownerCivId, list);
+      }
+    }
+  }
+
+  // 1. Star Citadel, Coastal Sea Fort, Watchtower, Arcane Sanctum & Town Hall Defensive Volleys
+  if (ctx.rng() < dt * 2.2) {
+    const hasWar = ctx.civs.some((c) => Object.values(c.relations).includes('war'));
+    const hasRaiders = ctx.units.some((u) => u.hp > 0 && u.isRaider);
+    for (const target of ctx.units) {
+      if (target.hp <= 0) continue;
+      if (!isMythicBoss(target.role) && !target.isRaider && !(hasWar && target.civId !== null) && !hasRaiders) {
+        continue;
+      }
+
+      const heavyFort = findNearestTile(
+        ctx.tiles,
+        target.x,
+        target.y,
+        8.5,
+        (t) =>
+          t.buildProgress >= 100 &&
+          (t.structure === 'citadel' || t.structure === 'sea_fort') &&
+          t.ownerCivId !== null &&
+          isHostileUnit(ctx, t.ownerCivId, target)
+      );
+      const defender =
+        heavyFort ??
+        findNearestTile(
+          ctx.tiles,
+          target.x,
+          target.y,
+          6.5,
+          (t) =>
+            t.buildProgress >= 100 &&
+            (t.structure === 'watchtower' ||
+              t.structure === 'mage_tower' ||
+              t.structure === 'town_hall' ||
+              t.structure === 'wonder' ||
+              isMegaWonder(t.structure)) &&
+            t.ownerCivId !== null &&
+            isHostileUnit(ctx, t.ownerCivId, target)
+        );
+      if (defender) {
+        const isCitadel = defender.structure === 'citadel';
+        const isSeaFort = defender.structure === 'sea_fort';
+        const isArcane = defender.structure === 'mage_tower';
+        const relicNavalMult = getActiveRelicModifiers(ctx, defender.ownerCivId).navalAtkMult;
+        const baseDmg = isSeaFort
+          ? Math.round((target.role === 'warship' || target.role === 'kraken' ? 48 : 32) * relicNavalMult)
+          : isCitadel
+            ? 30
+            : isArcane
+              ? 22
+              : 16;
+        damageUnit(ctx, target, baseDmg, citadelsByCiv);
+        ctx.spawnEffect({
+          type: isCitadel || isSeaFort || isArcane ? 'projectile' : 'lightning',
+          x: defender.x + 0.5,
+          y: defender.y + 0.25,
+          x2: target.x,
+          y2: target.y,
+          timer: isCitadel || isSeaFort ? 0.34 : isArcane ? 0.28 : 0.22,
+          maxTimer: isCitadel || isSeaFort ? 0.34 : isArcane ? 0.28 : 0.22,
+          color: isSeaFort ? '#38bdf8' : isCitadel ? '#f97316' : isArcane ? '#c084fc' : '#fde047',
+        });
+        if (isCitadel || isSeaFort) {
+          ctx.spawnEffect({
+            type: 'shockwave',
+            x: target.x,
+            y: target.y,
+            timer: 0.3,
+            maxTimer: 0.3,
+            color: isSeaFort ? '#38bdf8' : '#fb923c',
+          });
+        }
+      }
+    }
+  }
+
+  // 2. Step Individual Agents
+  for (const u of ctx.units) {
+    if (u.hp <= 0) continue;
+    u.cooldown = Math.max(0, u.cooldown - dt);
+    u.stateTimer = Math.max(0, u.stateTimer - dt);
+
+    const civ = ctx.getCiv(u.civId);
+    if (civ) u.era = civ.era;
+    const relicMods = getActiveRelicModifiers(ctx, u.civId);
+    updateUnitSupplyRealtime(ctx, u, dt, supplyHubsByCiv, relicMods.extraSupplyRange);
+
+    // Hazard check (lava burns non-flying, non-avatar units; plague weakens exposed land units)
+    const under = tileAt(ctx.tiles, u.x, u.y);
+    if (under && under.terrain === 'lava' && u.role !== 'dragon' && u.role !== 'avatar' && u.role !== 'airship') {
+      u.hp -= 28 * dt;
+    } else if (under && under.plagueTimer > 0 && u.role !== 'airship' && u.role !== 'avatar' && !isMythicBoss(u.role)) {
+      u.hp -= 4.2 * dt;
+    }
+
+    // Hospital, Barracks, Citadel, Sea Fort, Paladin Valor & Relic healing/resupply for wounded friendly units
+    if (civ && u.hp < u.maxHp) {
+      const hospitals = hospitalsByCiv.get(civ.id);
+      if (hospitals && hospitals.some((h) => Math.hypot(h.x + 0.5 - u.x, h.y + 0.5 - u.y) <= 5.2)) {
+        u.hp = Math.min(u.maxHp, u.hp + 9 * dt);
+      }
+      const garrisons = [...(barracksByCiv.get(civ.id) ?? []), ...(citadelsByCiv.get(civ.id) ?? [])];
+      if (garrisons.some((g) => Math.hypot(g.x + 0.5 - u.x, g.y + 0.5 - u.y) <= 4.5)) {
+        u.hp = Math.min(u.maxHp, u.hp + 5.5 * dt);
+      }
+      if (u.role === 'warship' || u.role === 'boat' || u.role === 'ferry' || u.role === 'cargo_ship') {
+        const forts = seaFortsByCiv.get(civ.id) ?? [];
+        if (forts.some((f) => Math.hypot(f.x + 0.5 - u.x, f.y + 0.5 - u.y) <= 6.0)) {
+          u.hp = Math.min(u.maxHp, u.hp + 7.0 * dt);
+        }
+      }
+      const pals = paladinsByCiv.get(civ.id) ?? [];
+      if (pals.some((p) => p.id !== u.id && Math.hypot(p.x - u.x, p.y - u.y) <= 3.8)) {
+        u.hp = Math.min(u.maxHp, u.hp + 4.0 * dt);
+      }
+      if (relicMods.regenPerSec > 0 && u.inSupply !== false) {
+        u.hp = Math.min(u.maxHp, u.hp + relicMods.regenPerSec * dt);
+      }
+      if (getUnitVeterancyRank(u.xp ?? 0) >= 2 && u.cooldown <= 0 && u.inSupply !== false) {
+        u.hp = Math.min(u.maxHp, u.hp + 2.5 * dt);
+      } else if (isCombatUnitRole(u.role) && u.inSupply !== false && u.cooldown <= 0) {
+        u.hp = Math.min(u.maxHp, u.hp + 1.4 * dt);
+      }
+    }
+
+    if (u.role === 'wildlife') {
+      if (u.state === 'idle') {
+        if (u.stateTimer <= 0) {
+          const nx = Math.max(2, Math.min(MAP_SIZE - 3, u.x + (ctx.rng() - 0.5) * 6));
+          const ny = Math.max(2, Math.min(MAP_SIZE - 3, u.y + (ctx.rng() - 0.5) * 6));
+          if (isPassableLand(tileAt(ctx.tiles, nx, ny))) {
+            u.tx = nx;
+            u.ty = ny;
+            u.state = 'move';
+          } else {
+            u.stateTimer = 1.5;
+          }
+        }
+      } else {
+        if (moveUnit(ctx, u, dt, 1.35, 'land')) {
+          u.state = 'idle';
+          u.stateTimer = 1.5 + ctx.rng() * 3.0;
+        }
+      }
+      continue;
+    }
+
+    if (isMythicBoss(u.role)) {
+      // Boss AI: chase nearest unit (preferring avatar/soldiers/ships) or building/wall
+      const isFly = u.role === 'dragon';
+      const isKraken = u.role === 'kraken';
+      const moveMode = isFly ? 'flying' : isKraken ? 'amphibious' : 'land';
+      let targetUnit: UnitAgent | null = null;
+      let minScore = isKraken ? 11 : 9;
+      let minDist = Infinity;
+      for (const other of ctx.units) {
+        if (other.id === u.id || other.hp <= 0 || isMythicBoss(other.role) || other.isRaider) continue;
+        const d = Math.hypot(other.x - u.x, other.y - u.y);
+        const bonus = isKraken && (other.role === 'warship' || other.role === 'boat') ? 2.5 : 0;
+        if (d - bonus < minScore) {
+          minScore = d - bonus;
+          minDist = d;
+          targetUnit = other;
+        }
+      }
+
+      if (targetUnit && minDist <= 2.2 && u.cooldown <= 0) {
+        u.cooldown = isKraken ? 1.25 : 1.3;
+        damageUnit(ctx, targetUnit, u.attack, citadelsByCiv);
+        ctx.spawnEffect({
+          type: isFly ? 'fire_breath' : 'shockwave',
+          x: u.x,
+          y: u.y,
+          x2: targetUnit.x,
+          y2: targetUnit.y,
+          timer: 0.45,
+          maxTimer: 0.45,
+          color: isFly ? '#f97316' : isKraken ? '#2dd4bf' : '#a8a29e',
+        });
+        if (isFly && under && under.elevation > 0 && under.blessedTimer <= 0) {
+          under.onFire = Math.max(under.onFire, 4);
+        }
+      } else {
+        if (u.stateTimer <= 0) {
+          if (targetUnit) {
+            u.tx = targetUnit.x;
+            u.ty = targetUnit.y;
+          } else {
+            const bldg = findNearestTile(ctx.tiles, u.x, u.y, 24, (t) => {
+              if (t.structure === 'none' || t.structure === 'road' || t.structure === 'ruins') return false;
+              if (!isKraken) return true;
+              return (
+                t.elevation <= 1 &&
+                [
+                  [1, 0],
+                  [-1, 0],
+                  [0, 1],
+                  [0, -1],
+                ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && ctx.tiles[t.y + dy][t.x + dx].elevation <= 1)
+              );
+            });
+            if (bldg) {
+              u.tx = bldg.x + 0.5;
+              u.ty = bldg.y + 0.5;
+            } else {
+              u.tx = Math.max(3, Math.min(MAP_SIZE - 4, u.x + (ctx.rng() - 0.5) * 12));
+              u.ty = Math.max(3, Math.min(MAP_SIZE - 4, u.y + (ctx.rng() - 0.5) * 12));
+            }
+          }
+          u.stateTimer = 0.8;
+        }
+        const arrived = moveUnit(ctx, u, dt, isFly ? 4.2 : isKraken ? 3.4 : 2.3, moveMode);
+        const hitTile = tileAt(ctx.tiles, u.tx, u.ty);
+        const nearHit = hitTile && Math.hypot(hitTile.x + 0.5 - u.x, hitTile.y + 0.5 - u.y) <= 1.9;
+        if ((arrived || nearHit) && hitTile && hitTile.structure !== 'none' && hitTile.structure !== 'ruins' && u.cooldown <= 0) {
+          u.cooldown = 1.4;
+          hitTile.hp -= (u.attack * 1.45) / getFortHpMult(ctx, hitTile.ownerCivId);
+          if (isFly && hitTile.blessedTimer <= 0) hitTile.onFire = Math.max(hitTile.onFire, 5);
+          ctx.spawnEffect({
+            type: isFly ? 'fire_breath' : 'shockwave',
+            x: u.x,
+            y: u.y,
+            x2: hitTile.x + 0.5,
+            y2: hitTile.y + 0.5,
+            timer: 0.45,
+            maxTimer: 0.45,
+            color: isFly ? '#ef4444' : isKraken ? '#2dd4bf' : '#cbd5e1',
+          });
+          if (hitTile.hp <= 0) {
+            handleStructureDefeatedInCombat(ctx, hitTile.x, hitTile.y, null, true);
+          }
+        }
+      }
+      continue;
+    }
+
+    // Phase 5: Invasion Raider AI (Warbands & Corsair Raider Fleets)
+    if (u.isRaider) {
+      const isNaval = u.role === 'warship';
+      const isRanged = u.role === 'archer' || u.role === 'siege' || u.role === 'warship' || u.role === 'ranger';
+      const atkRange = isNaval ? 5.0 : u.role === 'siege' ? 5.4 : isRanged ? 4.4 : 1.75;
+      const moveSpd = isNaval ? 3.2 : u.role === 'sapper' ? 3.3 : u.role === 'siege' ? 1.9 : 2.9;
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, 28);
+      if (foe && (u.role !== 'sapper' || bestD <= 2.4)) {
+        if (bestD <= atkRange) {
+          if (u.cooldown <= 0) {
+            u.cooldown = u.role === 'siege' ? 1.7 : 1.15;
+            damageUnit(ctx, foe, u.attack, citadelsByCiv);
+            ctx.spawnEffect({
+              type: isRanged ? 'projectile' : 'spark',
+              x: isRanged ? u.x : foe.x,
+              y: isRanged ? u.y : foe.y,
+              x2: isRanged ? foe.x : undefined,
+              y2: isRanged ? foe.y : undefined,
+              timer: 0.32,
+              maxTimer: 0.32,
+              color: '#ef4444',
+            });
+          }
+        } else {
+          if (isNaval) {
+            const fw = findNearestTile(ctx.tiles, foe.x, foe.y, 4, (t) => isPassableWater(t));
+            if (fw) {
+              u.tx = fw.x + 0.5;
+              u.ty = fw.y + 0.5;
+            }
+          } else {
+            u.tx = foe.x;
+            u.ty = foe.y;
+          }
+          moveUnit(ctx, u, dt, moveSpd, isNaval ? 'water' : 'land');
+        }
+        continue;
+      }
+
+      const bldg = findNearestTile(ctx.tiles, u.x, u.y, 72, (t) => {
+        if (t.structure === 'none' || t.structure === 'road' || t.structure === 'ruins' || t.ownerCivId === null) {
+          return false;
+        }
+        if (u.role === 'sapper' && (t.structure === 'wall' || t.structure === 'gate')) return true;
+        if (!isNaval) return true;
+        return (
+          t.structure === 'sea_fort' ||
+          [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && ctx.tiles[t.y + dy][t.x + dx].elevation === 0)
+        );
+      });
+      if (bldg) {
+        const db = Math.hypot(bldg.x + 0.5 - u.x, bldg.y + 0.5 - u.y);
+        if (db <= atkRange) {
+          if (u.cooldown <= 0) {
+            u.cooldown = u.role === 'siege' ? 1.7 : 1.15;
+            const structMult =
+              u.role === 'sapper'
+                ? bldg.structure === 'wall' || bldg.structure === 'gate'
+                  ? 3.5
+                  : 2.2
+                : u.role === 'siege'
+                  ? 2.4
+                  : 1.2;
+            bldg.hp -= (u.attack * structMult) / getFortHpMult(ctx, bldg.ownerCivId);
+            ctx.spawnEffect({
+              type: isRanged ? 'projectile' : 'shockwave',
+              x: isRanged ? u.x : bldg.x + 0.5,
+              y: isRanged ? u.y : bldg.y + 0.5,
+              x2: isRanged ? bldg.x + 0.5 : undefined,
+              y2: isRanged ? bldg.y + 0.5 : undefined,
+              timer: 0.35,
+              maxTimer: 0.35,
+              color: '#f97316',
+            });
+            if (bldg.hp <= 0) {
+              handleStructureDefeatedInCombat(
+                ctx,
+                bldg.x,
+                bldg.y,
+                null,
+                u.role === 'sapper' || u.role === 'siege'
+              );
+            }
+          }
+        } else if (isNaval) {
+          const sw = findNearestTile(ctx.tiles, bldg.x, bldg.y, 4, (t) => isPassableWater(t));
+          if (sw) {
+            u.tx = sw.x + 0.5;
+            u.ty = sw.y + 0.5;
+            moveUnit(ctx, u, dt, moveSpd, 'water');
+          }
+        } else {
+          u.tx = bldg.x + 0.5;
+          u.ty = bldg.y + 0.5;
+          moveUnit(ctx, u, dt, moveSpd, 'land');
+        }
+      }
+      continue;
+    }
+
+    if (!civ || !civ.isAlive) {
+      u.hp = 0;
+      continue;
+    }
+
+    const deityMods = getDeityModifiers(
+      civ.deityAspect,
+      civ.deityPerkTier ?? 1,
+      (civ.festivalTimer ?? 0) > 0
+    );
+
+    if (u.role === 'avatar') {
+      u.hp = Math.min(u.maxHp, u.hp + 10 * dt);
+      // Radiant healing aura + accelerated building
+      for (const ally of ctx.units) {
+        if (ally.civId === u.civId && ally.id !== u.id && ally.hp > 0 && ally.hp < ally.maxHp) {
+          if (Math.hypot(ally.x - u.x, ally.y - u.y) <= 3.5) {
+            ally.hp = Math.min(ally.maxHp, ally.hp + 12 * dt);
+          }
+        }
+      }
+      const nearBp = findNearestTile(
+        ctx.tiles,
+        u.x,
+        u.y,
+        2.5,
+        (t) => t.ownerCivId === civ.id && t.structure !== 'none' && t.buildProgress < 100
+      );
+      if (nearBp) {
+        nearBp.buildProgress = Math.min(100, nearBp.buildProgress + 20 * dt);
+      }
+
+      // Engage nearby bosses or war enemies
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, 12);
+
+      if (foe) {
+        u.tx = foe.x;
+        u.ty = foe.y;
+        if (bestD <= 2.3 && u.cooldown <= 0) {
+          u.cooldown = 0.85;
+          damageUnit(ctx, foe, u.attack, citadelsByCiv);
+          ctx.spawnEffect({
+            type: 'shockwave',
+            x: foe.x,
+            y: foe.y,
+            timer: 0.45,
+            maxTimer: 0.45,
+            color: '#fde047',
+          });
+        } else {
+          moveUnit(ctx, u, dt, 4.4, 'flying');
+        }
+      } else if (u.orderType === 'move' && u.orderX !== undefined && u.orderY !== undefined) {
+        u.tx = u.orderX;
+        u.ty = u.orderY;
+        if (moveUnit(ctx, u, dt, 4.2, 'flying')) {
+          u.orderType = undefined;
+          u.state = 'patrol';
+        }
+      } else {
+        // March to commanded point or rally banner, or orbit capital
+        const target = u.state === 'move' ? { x: u.tx, y: u.ty } : civ.rallyPoint;
+        if (target) {
+          u.tx = target.x + (civ.rallyPoint ? 0.5 : 0);
+          u.ty = target.y + (civ.rallyPoint ? 0.5 : 0);
+          if (moveUnit(ctx, u, dt, 3.8, 'flying')) {
+            u.state = 'patrol';
+          }
+        } else if (u.stateTimer <= 0 && civ.capital) {
+          u.tx = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.x + (ctx.rng() - 0.5) * 8));
+          u.ty = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.y + (ctx.rng() - 0.5) * 8));
+          u.stateTimer = 2.5;
+          moveUnit(ctx, u, dt, 2.8, 'flying');
+        } else {
+          moveUnit(ctx, u, dt, 2.8, 'flying');
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'builder') {
+      if (u.state === 'idle') {
+        const bp = findNearestTile(
+          ctx.tiles,
+          civ.capital?.x ?? u.x,
+          civ.capital?.y ?? u.y,
+          24,
+          (t) => t.ownerCivId === civ.id && t.structure !== 'none' && t.buildProgress < 100
+        );
+        if (bp) {
+          u.tx = bp.x + 0.5;
+          u.ty = bp.y + 0.5;
+          u.state = 'move';
+        } else if (u.stateTimer <= 0 && civ.capital) {
+          u.tx = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.x + (ctx.rng() - 0.5) * 5));
+          u.ty = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.y + (ctx.rng() - 0.5) * 5));
+          moveUnit(ctx, u, dt, 2.2, 'land');
+          u.stateTimer = 1.6;
+        }
+      } else if (u.state === 'move') {
+        if (moveUnit(ctx, u, dt, 3.2, 'land')) {
+          u.state = 'work';
+        }
+      } else if (u.state === 'work') {
+        u.animPhase += dt * 11;
+        const bp = tileAt(ctx.tiles, u.tx, u.ty);
+        if (!bp || bp.structure === 'none' || bp.buildProgress >= 100) {
+          u.state = 'idle';
+        } else {
+          const boost = bp.blessedTimer > 0 ? 2 : 1;
+          bp.buildProgress = Math.min(
+            100,
+            bp.buildProgress + 36 * boost * deityMods.buildSpeedMult * dt
+          );
+          if (bp.buildProgress >= 100) {
+            ctx.recalculatePopAndCap();
+            ctx.spawnEffect({
+              type: 'spark',
+              x: bp.x + 0.5,
+              y: bp.y + 0.5,
+              timer: 0.6,
+              maxTimer: 0.6,
+              color: civ.accentColor,
+            });
+            u.state = 'idle';
+          }
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'villager') {
+      if (u.state === 'idle') {
+        const originX = civ.capital?.x ?? u.homeX;
+        const originY = civ.capital?.y ?? u.homeY;
+        const needFood = civ.food < 110;
+        const hasNonHostilePartner = ctx.civs.some(
+          (o) => o.isAlive && o.id !== civ.id && areCivsNonHostile(ctx, civ.id, o.id)
+        );
+        const searchR = hasNonHostilePartner ? 26 : 18;
+        const target = findNearestTile(
+          ctx.tiles,
+          originX,
+          originY,
+          searchR,
+          (t) =>
+            (t.ownerCivId !== null &&
+              areCivsNonHostile(ctx, civ.id, t.ownerCivId) &&
+              t.buildProgress >= 100 &&
+              ((needFood && t.structure === 'farm') ||
+                t.structure === 'farm' ||
+                t.structure === 'lumber_camp' ||
+                t.structure === 'mine' ||
+                t.structure === 'workshop' ||
+                t.structure === 'factory' ||
+                t.structure === 'office_tower' ||
+                t.structure === 'market' ||
+                t.structure === 'emporium')) ||
+            (t.elevation > 0 && t.resourceNode !== 'none' && t.resourceAmount > 0)
+        );
+        if (target) {
+          u.tx = target.x + 0.5;
+          u.ty = target.y + 0.5;
+          u.railDestX = target.ownerCivId ?? civ.id;
+          u.state = 'move';
+        } else {
+          u.tx = Math.max(2, Math.min(MAP_SIZE - 3, originX + (ctx.rng() - 0.5) * 6));
+          u.ty = Math.max(2, Math.min(MAP_SIZE - 3, originY + (ctx.rng() - 0.5) * 6));
+          u.railDestX = undefined;
+          u.state = 'move';
+        }
+      } else if (u.state === 'move') {
+        if (u.railDestX !== undefined && u.railDestX !== civ.id && !areCivsNonHostile(ctx, civ.id, u.railDestX)) {
+          u.railDestX = undefined;
+          u.state = 'idle';
+          continue;
+        }
+        const prevX = u.x;
+        const prevY = u.y;
+        const arrived = moveUnit(ctx, u, dt, 2.7, 'land');
+        if (arrived) {
+          u.state = 'work';
+          u.stateTimer = 1.05;
+        } else if (
+          Math.hypot(u.x - prevX, u.y - prevY) < 0.01 * dt &&
+          Math.hypot(u.tx - u.x, u.ty - u.y) > 2.0
+        ) {
+          // Ferry crossing fallback if blocked by water between islands/terminals
+          const nearFerry = ctx.transitLines.find(
+            (l) =>
+              l.mode === 'ferry' &&
+              l.path &&
+              l.path.length >= 2 &&
+              areCivsNonHostile(ctx, civ.id, ctx.tiles[l.from.y]?.[l.from.x]?.ownerCivId ?? l.civId) &&
+              areCivsNonHostile(ctx, civ.id, ctx.tiles[l.to.y]?.[l.to.x]?.ownerCivId ?? l.civId) &&
+              ((Math.hypot(l.from.x + 0.5 - u.x, l.from.y + 0.5 - u.y) <= 6 &&
+                Math.hypot(l.to.x + 0.5 - u.tx, l.to.y + 0.5 - u.ty) <= 14) ||
+                (Math.hypot(l.to.x + 0.5 - u.x, l.to.y + 0.5 - u.y) <= 6 &&
+                  Math.hypot(l.from.x + 0.5 - u.tx, l.from.y + 0.5 - u.ty) <= 14))
+          );
+          if (nearFerry) {
+            const destEnd =
+              Math.hypot(nearFerry.from.x + 0.5 - u.x, nearFerry.from.y + 0.5 - u.y) <= 6
+                ? nearFerry.to
+                : nearFerry.from;
+            u.x = destEnd.x + 0.5;
+            u.y = destEnd.y + 0.5;
+          }
+        }
+      } else if (u.state === 'work') {
+        u.animPhase += dt * 10;
+        if (u.stateTimer <= 0) {
+          const site = tileAt(ctx.tiles, u.tx, u.ty);
+          if (site && site.ownerCivId !== null && !areCivsNonHostile(ctx, civ.id, site.ownerCivId)) {
+            u.carryType = 'none';
+            u.carryAmount = 0;
+            u.railDestX = undefined;
+            u.state = 'idle';
+            continue;
+          }
+          let kind: UnitAgent['carryType'] = 'food';
+          let amt = 8;
+          if (site) {
+            if (site.structure === 'farm' || site.resourceNode === 'berries') {
+              kind = 'food';
+              if (site.structure === 'farm') {
+                amt = 10 + (site.level - 1) * 4;
+                const granaries = granariesByCiv.get(site.ownerCivId ?? civ.id);
+                if (granaries && granaries.some((g) => Math.hypot(g.x - site.x, g.y - site.y) <= 4.5)) {
+                  amt = Math.round(amt * 1.35);
+                }
+              } else {
+                amt = 7;
+              }
+              amt = Math.max(1, Math.round(amt * seasonMods.harvestMult * deityMods.harvestMult));
+            } else if (site.structure === 'lumber_camp' || site.resourceNode === 'timber') {
+              kind = 'wood';
+              amt = site.structure === 'lumber_camp' ? 10 : 8;
+            } else if (site.structure === 'workshop') {
+              kind = 'wood';
+              amt = 11 + (site.level - 1) * 3;
+            } else if (site.structure === 'factory' || site.structure === 'office_tower' || site.structure === 'market' || site.structure === 'emporium') {
+              kind = 'gold';
+              amt = 13 + (site.level - 1) * 4;
+            } else if (site.structure === 'mine' || site.resourceNode === 'stone') {
+              kind = 'stone';
+              amt = site.structure === 'mine' ? 9 : 6;
+            } else if (site.resourceNode === 'gold_ore') {
+              kind = 'gold';
+              amt = 7;
+            }
+            if (site.structure === 'none' && site.resourceAmount > 0) {
+              site.resourceAmount = Math.max(0, site.resourceAmount - 5);
+              if (site.resourceAmount === 0) {
+                site.resourceNode = 'none';
+                if (site.terrain === 'forest') site.terrain = 'grass';
+              }
+            }
+            if (site.blessedTimer > 0) amt = Math.round(amt * 1.6);
+          }
+          u.carryType = kind;
+          u.carryAmount = amt;
+          const drop = findDropoff(ctx, civ, u.x, u.y);
+          u.tx = drop.x;
+          u.ty = drop.y;
+          u.state = 'return';
+        }
+      } else if (u.state === 'return') {
+        const prevX = u.x;
+        const prevY = u.y;
+        const arrived = moveUnit(ctx, u, dt, 2.5, 'land');
+        if (arrived) {
+          if (u.railDestX !== undefined && u.railDestX !== civ.id) {
+            const host = ctx.getCiv(u.railDestX);
+            if (host && areCivsNonHostile(ctx, civ.id, host.id)) {
+              civ.gold += Math.max(2, Math.round(u.carryAmount * 0.6));
+              host.gold += 2;
+              host.knowledge += 0.3;
+            }
+          } else {
+            if (u.carryType === 'food') civ.food += u.carryAmount;
+            else if (u.carryType === 'wood') civ.wood += u.carryAmount;
+            else if (u.carryType === 'stone') civ.stone += u.carryAmount;
+            else if (u.carryType === 'gold') civ.gold += u.carryAmount;
+          }
+          civ.knowledge += 0.6;
+          u.carryType = 'none';
+          u.carryAmount = 0;
+          u.railDestX = undefined;
+          u.state = 'idle';
+        } else if (
+          Math.hypot(u.x - prevX, u.y - prevY) < 0.01 * dt &&
+          Math.hypot(u.tx - u.x, u.ty - u.y) > 2.0
+        ) {
+          const nearFerry = ctx.transitLines.find(
+            (l) =>
+              l.mode === 'ferry' &&
+              l.path &&
+              l.path.length >= 2 &&
+              areCivsNonHostile(ctx, civ.id, ctx.tiles[l.from.y]?.[l.from.x]?.ownerCivId ?? l.civId) &&
+              areCivsNonHostile(ctx, civ.id, ctx.tiles[l.to.y]?.[l.to.x]?.ownerCivId ?? l.civId) &&
+              ((Math.hypot(l.from.x + 0.5 - u.x, l.from.y + 0.5 - u.y) <= 6 &&
+                Math.hypot(l.to.x + 0.5 - u.tx, l.to.y + 0.5 - u.ty) <= 14) ||
+                (Math.hypot(l.to.x + 0.5 - u.x, l.to.y + 0.5 - u.y) <= 6 &&
+                  Math.hypot(l.from.x + 0.5 - u.tx, l.from.y + 0.5 - u.ty) <= 14))
+          );
+          if (nearFerry) {
+            const destEnd =
+              Math.hypot(nearFerry.from.x + 0.5 - u.x, nearFerry.from.y + 0.5 - u.y) <= 6
+                ? nearFerry.to
+                : nearFerry.from;
+            u.x = destEnd.x + 0.5;
+            u.y = destEnd.y + 0.5;
+          }
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'priest') {
+      if (u.state === 'idle') {
+        // Missionary Pilgrimage: peaceful/devout priests may convert non-hostile rival border tiles
+        const missionTarget =
+          ctx.rng() < 0.3
+            ? findNearestTile(
+                ctx.tiles,
+                civ.capital?.x ?? u.x,
+                civ.capital?.y ?? u.y,
+                26,
+                (t) =>
+                  t.ownerCivId !== null &&
+                  t.ownerCivId !== civ.id &&
+                  !isHostilePair(ctx, civ.id, t.ownerCivId) &&
+                  t.elevation > 0 &&
+                  t.terrain !== 'lava' &&
+                  !t.historic &&
+                  !isMegaWonder(t.structure) &&
+                  !isMultiTile(t) &&
+                  t.structure !== 'town_hall' &&
+                  t.structure !== 'wonder' &&
+                  t.structure !== 'dock' &&
+                  t.structure !== 'airdock' &&
+                  t.structure !== 'cargo_seaport' &&
+                  t.structure !== 'ferry_terminal'
+              )
+            : null;
+        if (missionTarget) {
+          u.tx = missionTarget.x + 0.5;
+          u.ty = missionTarget.y + 0.5;
+          u.carryType = 'lore';
+          u.state = 'move';
+        } else {
+          const shrine = findNearestTile(
+            ctx.tiles,
+            civ.capital?.x ?? u.x,
+            civ.capital?.y ?? u.y,
+            20,
+            (t) =>
+              t.ownerCivId === civ.id &&
+              t.buildProgress >= 100 &&
+              (t.structure === 'shrine' || t.structure === 'wonder' || t.structure === 'town_hall')
+          );
+          if (shrine) {
+            u.tx = shrine.x + 0.35 + (ctx.rng() - 0.5) * 0.4;
+            u.ty = shrine.y + 0.65 + (ctx.rng() - 0.5) * 0.4;
+            u.carryType = 'none';
+            u.state = 'move';
+          }
+        }
+      } else if (u.state === 'move') {
+        if (moveUnit(ctx, u, dt, 2.35, 'land')) {
+          u.state = 'work';
+          u.stateTimer = u.carryType === 'lore' ? 1.8 : 2.6;
+        }
+      } else if (u.state === 'work') {
+        u.animPhase += dt * 4;
+        if (u.stateTimer <= 0) {
+          if (u.carryType === 'lore') {
+            const site = tileAt(ctx.tiles, u.x, u.y);
+            if (
+              site &&
+              site.ownerCivId !== null &&
+              site.ownerCivId !== civ.id &&
+              !isHostilePair(ctx, civ.id, site.ownerCivId) &&
+              !site.historic &&
+              !isMegaWonder(site.structure) &&
+              !isMultiTile(site) &&
+              site.structure !== 'town_hall' &&
+              site.structure !== 'wonder' &&
+              site.structure !== 'dock' &&
+              site.structure !== 'airdock' &&
+              site.structure !== 'cargo_seaport' &&
+              site.structure !== 'ferry_terminal'
+            ) {
+              const prevCiv = ctx.getCiv(site.ownerCivId);
+              site.ownerCivId = civ.id;
+              if (site.structure === 'none' || site.structure === 'ruins') {
+                const shrineDef = STRUCTURE_DEFS.shrine;
+                site.structure = 'shrine';
+                site.structureEra = civ.era;
+                site.level = 1;
+                site.hp = shrineDef.maxHp;
+                site.maxHp = shrineDef.maxHp;
+                site.buildProgress = 100;
+              }
+              ctx.recalculatePopAndCap();
+              ctx.addFaith(civ.id === ctx.chosenCivId ? 5 : 2);
+              ctx.spawnEffect({
+                type: 'faith_mote',
+                x: u.x,
+                y: u.y,
+                timer: 1.35,
+                maxTimer: 1.35,
+                color: '#f472b6',
+                label: 'Converted!',
+              });
+              ctx.addChronicle(
+                `${civ.name} missionaries converted a border tile from ${prevCiv?.name ?? 'rivals'}!`,
+                civ.id === ctx.chosenCivId ? 'good' : 'info',
+                { x: site.x, y: site.y }
+              );
+            }
+            u.carryType = 'none';
+            u.state = 'idle';
+            continue;
+          }
+          const isChosen = civ.id === ctx.chosenCivId;
+          const faithGain = isChosen ? 3 : 1.5;
+          ctx.addFaith(faithGain);
+          civ.knowledge += 2.2 + civ.era * 0.6;
+          ctx.spawnEffect({
+            type: 'faith_mote',
+            x: u.x,
+            y: u.y,
+            timer: 1.15,
+            maxTimer: 1.15,
+            color: '#fde047',
+            label: isChosen ? '+3 ⚡' : undefined,
+          });
+          u.state = 'idle';
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'scholar') {
+      if (u.state === 'idle') {
+        const dest =
+          findNearestTile(
+            ctx.tiles,
+            u.x,
+            u.y,
+            22,
+            (t) =>
+              t.ownerCivId === civ.id &&
+              t.buildProgress >= 100 &&
+              Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5 &&
+              (t.structure === 'academy' ||
+                t.structure === 'shrine' ||
+                t.structure === 'wonder' ||
+                t.structure === 'town_hall')
+          ) ??
+          findNearestTile(
+            ctx.tiles,
+            civ.capital?.x ?? u.x,
+            civ.capital?.y ?? u.y,
+            22,
+            (t) =>
+              t.ownerCivId === civ.id &&
+              t.buildProgress >= 100 &&
+              (t.structure === 'academy' || t.structure === 'town_hall')
+          );
+        if (dest) {
+          u.tx = dest.x + 0.35 + (ctx.rng() - 0.5) * 0.4;
+          u.ty = dest.y + 0.65 + (ctx.rng() - 0.5) * 0.4;
+          u.state = 'move';
+        }
+      } else if (u.state === 'move') {
+        if (moveUnit(ctx, u, dt, 2.4, 'land')) {
+          u.state = 'work';
+          u.stateTimer = 2.3;
+        }
+      } else if (u.state === 'work') {
+        u.animPhase += dt * 4.5;
+        if (u.stateTimer <= 0) {
+          const isChosen = civ.id === ctx.chosenCivId;
+          const loreGain = 4.5 + civ.era * 1.2;
+          civ.knowledge += loreGain;
+          if (isChosen) ctx.addFaith(1);
+          ctx.spawnEffect({
+            type: 'faith_mote',
+            x: u.x,
+            y: u.y,
+            timer: 1.05,
+            maxTimer: 1.05,
+            color: '#38bdf8',
+            label: isChosen ? '+Lore' : undefined,
+          });
+          u.state = 'idle';
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'bus' || u.role === 'tram') {
+      const targetMode = u.role === 'tram' ? 'tram' : 'bus';
+      const boundLine =
+        (u.lineId
+          ? ctx.transitLines.find(
+              (l) => l.id === u.lineId && l.civId === civ.id && l.path && l.path.length >= 2
+            )
+          : undefined) ??
+        ctx.transitLines.find(
+          (l) =>
+            l.civId === civ.id &&
+            l.mode === targetMode &&
+            l.path &&
+            l.path.length >= 2 &&
+            ((l.from.x === u.homeX && l.from.y === u.homeY) ||
+              (l.to.x === u.homeX && l.to.y === u.homeY))
+        );
+      if (boundLine && boundLine.path && boundLine.path.length >= 2) {
+        u.lineId = boundLine.id;
+        const speed = (u.role === 'tram' ? 3.4 : 2.9) + (u.era >= 4 ? 0.4 : 0);
+        stepUnitAlongTransitLine(
+          ctx,
+          u,
+          civ,
+          boundLine,
+          speed,
+          dt,
+          u.role === 'tram' ? '#34d399' : '#38bdf8',
+          0.35
+        );
+        continue;
+      }
+      if (u.state === 'idle') {
+        if (Math.hypot(u.x - (u.homeX + 0.5), u.y - (u.homeY + 0.5)) > 3.5) {
+          u.tx = u.homeX + 0.5;
+          u.ty = u.homeY + 0.5;
+          u.state = 'return';
+        } else {
+          const stop = findNearestTile(
+            ctx.tiles,
+            u.x,
+            u.y,
+            26,
+            (t) =>
+              t.ownerCivId === civ.id &&
+              t.buildProgress >= 100 &&
+              Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.5 &&
+              (t.structure === 'road' ||
+                t.structure === 'metro_station' ||
+                t.structure === 'market' ||
+                t.structure === 'emporium' ||
+                t.structure === 'office_tower' ||
+                t.structure === 'apartment' ||
+                t.structure === 'town_hall')
+          );
+          if (stop) {
+            u.tx = stop.x + 0.5;
+            u.ty = stop.y + 0.5;
+            u.state = 'move';
+          }
+        }
+      } else if (moveUnit(ctx, u, dt, u.role === 'tram' ? 3.0 : 2.6, 'land')) {
+        civ.gold += 0.35;
+        if (u.state === 'move') {
+          ctx.spawnEffect({
+            type: 'spark',
+            x: u.x,
+            y: u.y,
+            timer: 0.45,
+            maxTimer: 0.45,
+            color: u.role === 'tram' ? '#34d399' : '#38bdf8',
+          });
+        }
+        u.state = 'idle';
+      }
+      continue;
+    }
+
+    if (u.role === 'train' || u.role === 'freight_train') {
+      const boundRailLine =
+        (u.lineId
+          ? ctx.transitLines.find(
+              (l) => l.id === u.lineId && l.civId === civ.id && l.path && l.path.length >= 2
+            )
+          : undefined) ??
+        ctx.transitLines.find(
+          (l) =>
+            l.civId === civ.id &&
+            (u.role === 'freight_train'
+              ? l.mode === 'freight_rail'
+              : l.mode === 'rail' || l.mode === 'el_rail') &&
+            l.path &&
+            l.path.length >= 2 &&
+            ((l.from.x === u.homeX && l.from.y === u.homeY) ||
+              (l.to.x === u.homeX && l.to.y === u.homeY))
+        );
+      if (boundRailLine && boundRailLine.path && boundRailLine.path.length >= 2) {
+        u.lineId = boundRailLine.id;
+        const railSpeed =
+          u.role === 'freight_train'
+            ? u.era >= 4
+              ? 4.6
+              : 3.7
+            : u.era >= 4
+              ? 5.4
+              : 4.3;
+        stepUnitAlongTransitLine(
+          ctx,
+          u,
+          civ,
+          boundRailLine,
+          railSpeed,
+          dt,
+          u.role === 'freight_train' ? '#ea580c' : '#f59e0b',
+          u.role === 'freight_train' ? 1.15 : 0.9
+        );
+        continue;
+      }
+
+      const tiles = ctx.tiles;
+      let curX = Math.floor(u.x);
+      let curY = Math.floor(u.y);
+      if (!isRailTile(tiles[curY]?.[curX])) {
+        const homeTile = tiles[u.homeY]?.[u.homeX];
+        if (isRailTile(homeTile)) {
+          u.x = u.homeX + 0.5;
+          u.y = u.homeY + 0.5;
+          curX = u.homeX;
+          curY = u.homeY;
+          u.state = 'idle';
+          u.railDestX = undefined;
+          u.railDestY = undefined;
+        } else {
+          u.hp = 0;
+          continue;
+        }
+      }
+
+      if (u.state === 'idle' || u.railDestX === undefined || u.railDestY === undefined) {
+        const visited = new Uint8Array(MAP_SIZE * MAP_SIZE);
+        const dist = new Int16Array(MAP_SIZE * MAP_SIZE).fill(-1);
+        const queue: number[] = [curY * MAP_SIZE + curX];
+        visited[curY * MAP_SIZE + curX] = 1;
+        dist[curY * MAP_SIZE + curX] = 0;
+        const stations: Tile[] = [];
+        let farTile: Tile | null = null;
+        let farDist = 0;
+        let head = 0;
+        while (head < queue.length) {
+          const idx = queue[head++];
+          const dNow = dist[idx];
+          const qx = idx % MAP_SIZE;
+          const qy = Math.floor(idx / MAP_SIZE);
+          const qt = tiles[qy][qx];
+          if (
+            dNow >= 2 &&
+            (qt.structure === 'train_station' ||
+              qt.structure === 'grand_central' ||
+              qt.structure === 'freight_depot')
+          ) {
+            stations.push(qt);
+          }
+          if (dNow > farDist) {
+            farDist = dNow;
+            farTile = qt;
+          }
+          if (dNow >= 160) continue;
+          for (const [ox, oy] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ] as const) {
+            const nx = qx + ox;
+            const ny = qy + oy;
+            if (!inBounds(nx, ny)) continue;
+            const nIdx = ny * MAP_SIZE + nx;
+            if (visited[nIdx] || !isRailTile(tiles[ny][nx])) continue;
+            visited[nIdx] = 1;
+            dist[nIdx] = dNow + 1;
+            queue.push(nIdx);
+          }
+        }
+
+        let destX = curX;
+        let destY = curY;
+        const homeStation = stations.find((s) => s.x === u.homeX && s.y === u.homeY);
+        if (stations.length > 0) {
+          const target = (curX !== u.homeX || curY !== u.homeY) && homeStation
+            ? homeStation
+            : stations[stations.length - 1];
+          destX = target.x;
+          destY = target.y;
+        } else if (curX !== u.homeX || curY !== u.homeY) {
+          if (visited[u.homeY * MAP_SIZE + u.homeX]) {
+            destX = u.homeX;
+            destY = u.homeY;
+          }
+        } else if (farTile && farDist >= 1) {
+          destX = farTile.x;
+          destY = farTile.y;
+        }
+
+        if (destX !== curX || destY !== curY) {
+          const path = findShortestGridPath(
+            { x: curX, y: curY },
+            { x: destX, y: destY },
+            (px, py) => isRailTile(tiles[py]?.[px]),
+            180
+          );
+          if (path && path.length >= 2) {
+            u.railDestX = destX;
+            u.railDestY = destY;
+            u.tx = path[1].x + 0.5;
+            u.ty = path[1].y + 0.5;
+            u.state = 'move';
+          }
+        }
+      } else {
+        const dx = u.tx - u.x;
+        const dy = u.ty - u.y;
+        const d = Math.hypot(dx, dy);
+        const speed = u.era >= 4 ? 5.2 : 4.1;
+        const step = speed * dt;
+        u.animPhase += dt * 9;
+        if (d <= step + 0.04) {
+          u.x = u.tx;
+          u.y = u.ty;
+          const nx = Math.floor(u.x);
+          const ny = Math.floor(u.y);
+          if (nx === u.railDestX && ny === u.railDestY) {
+            civ.gold += 0.9;
+            ctx.spawnEffect({
+              type: 'spark',
+              x: u.x,
+              y: u.y,
+              timer: 0.45,
+              maxTimer: 0.45,
+              color: '#f59e0b',
+            });
+            u.railDestX = undefined;
+            u.railDestY = undefined;
+            u.state = 'idle';
+          } else {
+            const path = findShortestGridPath(
+              { x: nx, y: ny },
+              { x: u.railDestX, y: u.railDestY },
+              (px, py) => isRailTile(tiles[py]?.[px]),
+              180
+            );
+            if (path && path.length >= 2) {
+              u.tx = path[1].x + 0.5;
+              u.ty = path[1].y + 0.5;
+            } else {
+              u.railDestX = undefined;
+              u.railDestY = undefined;
+              u.state = 'idle';
+            }
+          }
+        } else {
+          u.x += (dx / d) * step;
+          u.y += (dy / d) * step;
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'ferry') {
+      const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
+      if (!homeTile || (homeTile.structure !== 'ferry_terminal' && homeTile.structure !== 'dock')) {
+        u.hp = 0;
+        continue;
+      }
+      if (u.railDestX !== undefined && u.railDestY !== undefined) {
+        const destTile = ctx.tiles[u.railDestY]?.[u.railDestX];
+        if (!destTile || (destTile.structure !== 'ferry_terminal' && destTile.structure !== 'dock')) {
+          u.hp = 0;
+          continue;
+        }
+        if (destTile.ownerCivId !== null && !areCivsNonHostile(ctx, civ.id, destTile.ownerCivId)) {
+          u.hp = 0;
+          continue;
+        }
+      }
+      const line =
+        ctx.transitLines.find(
+          (l) =>
+            l.mode === 'ferry' &&
+            l.path &&
+            l.path.length >= 2 &&
+            l.from.x === u.homeX &&
+            l.from.y === u.homeY &&
+            (u.railDestX === undefined || (l.to.x === u.railDestX && l.to.y === u.railDestY))
+        ) ??
+        (u.railDestX === undefined && u.railDestY === undefined
+          ? ctx.transitLines.find(
+              (l) =>
+                l.mode === 'ferry' &&
+                l.path &&
+                l.path.length >= 2 &&
+                ((l.from.x === u.homeX && l.from.y === u.homeY) ||
+                  (l.to.x === u.homeX && l.to.y === u.homeY))
+            )
+          : undefined);
+      if (line) {
+        const fromOwnerId = ctx.tiles[line.from.y]?.[line.from.x]?.ownerCivId ?? line.civId;
+        const destOwnerId = ctx.tiles[line.to.y]?.[line.to.x]?.ownerCivId ?? null;
+        if (
+          (fromOwnerId !== null && !areCivsNonHostile(ctx, civ.id, fromOwnerId)) ||
+          (destOwnerId !== null && !areCivsNonHostile(ctx, civ.id, destOwnerId))
+        ) {
+          u.hp = 0;
+          continue;
+        }
+      } else if (u.railDestX !== undefined && u.railDestY !== undefined) {
+        u.hp = 0;
+        continue;
+      }
+      const speed = (2.8 + civ.era * 0.35) * deityMods.ferrySpeedMult;
+      const waterPath = line?.path?.filter((p) => isNavigableWater(ctx.tiles[p.y]?.[p.x])) ?? [];
+      if (waterPath.length >= 2) {
+        let idx = Math.max(0, Math.min(waterPath.length - 1, Math.round(u.carryAmount)));
+        const target = waterPath[idx];
+        u.tx = target.x + 0.5;
+        u.ty = target.y + 0.5;
+        const dx = u.tx - u.x;
+        const dy = u.ty - u.y;
+        const d = Math.hypot(dx, dy);
+        const step = speed * dt;
+        u.animPhase += dt * 7;
+        if (d <= step + 0.05) {
+          u.x = u.tx;
+          u.y = u.ty;
+          if (u.state !== 'return') {
+            idx++;
+            if (idx >= waterPath.length) {
+              idx = waterPath.length - 1;
+              u.state = 'return';
+              civ.gold += 0.6;
+              ctx.spawnEffect({
+                type: 'spark',
+                x: u.x,
+                y: u.y,
+                timer: 0.4,
+                maxTimer: 0.4,
+                color: '#38bdf8',
+              });
+            }
+          } else {
+            idx--;
+            if (idx < 0) {
+              idx = 0;
+              u.state = 'move';
+              civ.gold += 0.6;
+              ctx.spawnEffect({
+                type: 'spark',
+                x: u.x,
+                y: u.y,
+                timer: 0.4,
+                maxTimer: 0.4,
+                color: '#38bdf8',
+              });
+            }
+          }
+          u.carryAmount = idx;
+        } else if (d > 0.001) {
+          u.x += (dx / d) * step;
+          u.y += (dy / d) * step;
+        }
+      } else {
+        if (u.state === 'idle' || u.stateTimer <= 0) {
+          const waterSpot = findNearestTile(
+            ctx.tiles,
+            u.homeX,
+            u.homeY,
+            16,
+            (t) => isPassableWater(t) && Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.0
+          );
+          if (waterSpot) {
+            u.tx = waterSpot.x + 0.5;
+            u.ty = waterSpot.y + 0.5;
+            u.state = 'move';
+            u.stateTimer = 3.5;
+          }
+        } else if (moveUnit(ctx, u, dt, speed, 'water')) {
+          u.state = 'idle';
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'cargo_ship') {
+      const homePort = ctx.tiles[u.homeY]?.[u.homeX];
+      if (!homePort || homePort.structure !== 'cargo_seaport') {
+        u.hp = 0;
+        continue;
+      }
+      if (homePort.blockaded) {
+        u.stateTimer = 1.0;
+        continue;
+      }
+      const speed =
+        (2.5 + civ.era * 0.35) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0);
+      const { w: pw, h: ph } = getMultiTileSize(homePort);
+      const findPortWater = (): Tile | null => {
+        for (let dy = -1; dy <= ph; dy++) {
+          for (let dx = -1; dx <= pw; dx++) {
+            if (dx >= 0 && dx < pw && dy >= 0 && dy < ph) continue;
+            const nx = homePort.x + dx;
+            const ny = homePort.y + dy;
+            if (inBounds(nx, ny) && isPassableWater(ctx.tiles[ny][nx])) {
+              return ctx.tiles[ny][nx];
+            }
+          }
+        }
+        return null;
+      };
+
+      const curX = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
+      const curY = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
+      if (!isPassableWater(ctx.tiles[curY]?.[curX])) {
+        const pwTile = findPortWater();
+        if (pwTile) {
+          u.x = pwTile.x + 0.5;
+          u.y = pwTile.y + 0.5;
+        }
+      }
+
+      if (u.state === 'idle' || u.railDestX === undefined || u.railDestY === undefined) {
+        const targets = findCargoShipTargets(ctx, civ.id, { x: homePort.x, y: homePort.y });
+        if (targets.length > 0) {
+          const picked = targets[u.id % targets.length];
+          u.railDestX = picked.x;
+          u.railDestY = picked.y;
+          u.state = 'move';
+        } else {
+          u.stateTimer = 2.0;
+        }
+      } else {
+        const destX = u.railDestX;
+        const destY = u.railDestY;
+        const curTileX = Math.floor(u.x);
+        const curTileY = Math.floor(u.y);
+        if (u.state === 'move') {
+          let touchesHostilePort = false;
+          let partnerCivId = 0;
+          for (const [adx, ady] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ] as const) {
+            const pt = ctx.tiles[destY + ady]?.[destX + adx];
+            if (
+              pt &&
+              pt.ownerCivId !== null &&
+              pt.ownerCivId !== civ.id &&
+              (pt.structure === 'dock' ||
+                pt.structure === 'cargo_seaport' ||
+                pt.structure === 'ferry_terminal')
+            ) {
+              if (areCivsNonHostile(ctx, civ.id, pt.ownerCivId)) {
+                partnerCivId = pt.ownerCivId;
+              } else {
+                touchesHostilePort = true;
+              }
+            }
+          }
+          if (touchesHostilePort && partnerCivId === 0) {
+            u.carryAmount = 0;
+            u.railDestX = undefined;
+            u.railDestY = undefined;
+            u.state = 'idle';
+            u.stateTimer = 1.5;
+            continue;
+          }
+          if (curTileX === destX && curTileY === destY) {
+            const homeWater = findPortWater();
+            if (homeWater) {
+              u.carryAmount = partnerCivId;
+              u.railDestX = homeWater.x;
+              u.railDestY = homeWater.y;
+              u.state = 'return';
+            } else {
+              u.carryAmount = 0;
+              u.railDestX = undefined;
+              u.railDestY = undefined;
+              u.state = 'idle';
+            }
+            continue;
+          }
+        } else if (curTileX === destX && curTileY === destY) {
+          const partnerOk =
+            u.carryAmount <= 0 || areCivsNonHostile(ctx, civ.id, Math.round(u.carryAmount));
+          if (partnerOk) {
+            civ.gold += 3 + civ.era;
+            civ.knowledge += 0.8;
+            ctx.spawnEffect({
+              type: 'spark',
+              x: u.x,
+              y: u.y,
+              timer: 0.45,
+              maxTimer: 0.45,
+              color: '#fbbf24',
+            });
+          }
+          u.carryAmount = 0;
+          u.railDestX = undefined;
+          u.railDestY = undefined;
+          u.state = 'idle';
+          continue;
+        }
+        {
+          const path = findShortestGridPath(
+            { x: curTileX, y: curTileY },
+            { x: destX, y: destY },
+            (px, py) => isPassableWater(ctx.tiles[py]?.[px] ?? null),
+            160
+          );
+          if (path && path.length >= 2) {
+            u.tx = path[1].x + 0.5;
+            u.ty = path[1].y + 0.5;
+            const dx = u.tx - u.x;
+            const dy = u.ty - u.y;
+            const d = Math.hypot(dx, dy);
+            const step = speed * dt;
+            u.animPhase += dt * 7;
+            if (d <= step + 0.05) {
+              u.x = u.tx;
+              u.y = u.ty;
+            } else if (d > 0.001) {
+              u.x += (dx / d) * step;
+              u.y += (dy / d) * step;
+            }
+          } else {
+            u.railDestX = undefined;
+            u.railDestY = undefined;
+            u.state = 'idle';
+          }
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'parade_float') {
+      if ((civ.festivalTimer ?? 0) <= 0) {
+        u.hp = 0;
+        continue;
+      }
+      if (u.state === 'idle' || u.stateTimer <= 0) {
+        const roadSpot = findNearestTile(
+          ctx.tiles,
+          civ.capital?.x ?? u.x,
+          civ.capital?.y ?? u.y,
+          18,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            t.buildProgress >= 100 &&
+            (isRoadPassable(t) || t.structure === 'pedestrian_street' || t.structure === 'town_hall') &&
+            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.5
+        );
+        if (roadSpot) {
+          u.tx = roadSpot.x + 0.5;
+          u.ty = roadSpot.y + 0.5;
+          u.state = 'move';
+          u.stateTimer = 4.0;
+        }
+      } else if (moveUnit(ctx, u, dt, 2.3, 'land')) {
+        civ.gold += 0.25;
+        ctx.spawnEffect({
+          type: 'faith_mote',
+          x: u.x,
+          y: u.y,
+          timer: 0.65,
+          maxTimer: 0.65,
+          color: '#fde047',
+        });
+        u.state = 'idle';
+      }
+      continue;
+    }
+
+    if (u.role === 'fire_engine') {
+      const fireSpot = findNearestTile(
+        ctx.tiles,
+        u.x,
+        u.y,
+        28,
+        (t) => t.onFire > 0 && (t.ownerCivId === civ.id || t.ownerCivId === null)
+      );
+      if (fireSpot) {
+        u.tx = fireSpot.x + 0.5;
+        u.ty = fireSpot.y + 0.5;
+        u.state = 'work';
+        const dFire = Math.hypot(u.tx - u.x, u.ty - u.y);
+        if (dFire <= 1.8 || moveUnit(ctx, u, dt, 6.1, 'land')) {
+          for (let fy = -2; fy <= 2; fy++) {
+            for (let fx = -2; fx <= 2; fx++) {
+              const ft = ctx.tiles[fireSpot.y + fy]?.[fireSpot.x + fx];
+              if (ft && ft.onFire > 0) ft.onFire = 0;
+            }
+          }
+          ctx.spawnEffect({
+            type: 'steam',
+            x: u.x,
+            y: u.y,
+            timer: 0.8,
+            maxTimer: 0.8,
+            color: '#bae6fd',
+          });
+          u.state = 'idle';
+        }
+      } else if (u.state === 'idle' || u.stateTimer <= 0) {
+        const patrolRoad = findNearestTile(
+          ctx.tiles,
+          u.homeX + 0.5,
+          u.homeY + 0.5,
+          12,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            (t.structure === 'road' || t.structure === 'fire_station') &&
+            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
+        );
+        if (patrolRoad) {
+          u.tx = patrolRoad.x + 0.5;
+          u.ty = patrolRoad.y + 0.5;
+          u.state = 'patrol';
+          u.stateTimer = 3.5;
+        }
+      } else {
+        if (moveUnit(ctx, u, dt, 2.0, 'land')) {
+          u.state = 'idle';
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'medic_cart') {
+      const sickSpot = findNearestTile(
+        ctx.tiles,
+        u.x,
+        u.y,
+        26,
+        (t) => t.plagueTimer > 0 && t.ownerCivId === civ.id
+      );
+      if (sickSpot) {
+        u.tx = sickSpot.x + 0.5;
+        u.ty = sickSpot.y + 0.5;
+        u.state = 'work';
+        const dSick = Math.hypot(u.tx - u.x, u.ty - u.y);
+        if (dSick <= 1.8 || moveUnit(ctx, u, dt, 5.1, 'land')) {
+          for (let py = -2; py <= 2; py++) {
+            for (let px = -2; px <= 2; px++) {
+              const pt = ctx.tiles[sickSpot.y + py]?.[sickSpot.x + px];
+              if (pt && pt.plagueTimer > 0) pt.plagueTimer = 0;
+            }
+          }
+          for (const ally of ctx.units) {
+            if (ally.civId === civ.id && ally.hp > 0 && Math.hypot(ally.x - u.x, ally.y - u.y) <= 3.5) {
+              ally.hp = Math.min(ally.maxHp, ally.hp + 15);
+            }
+          }
+          ctx.spawnEffect({
+            type: 'faith_mote',
+            x: u.x,
+            y: u.y,
+            timer: 0.75,
+            maxTimer: 0.75,
+            color: '#34d399',
+          });
+          u.state = 'idle';
+        }
+      } else if (u.state === 'idle' || u.stateTimer <= 0) {
+        const patrolRoad = findNearestTile(
+          ctx.tiles,
+          u.homeX + 0.5,
+          u.homeY + 0.5,
+          12,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            (t.structure === 'road' || t.structure === 'hospital') &&
+            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
+        );
+        if (patrolRoad) {
+          u.tx = patrolRoad.x + 0.5;
+          u.ty = patrolRoad.y + 0.5;
+          u.state = 'patrol';
+          u.stateTimer = 3.5;
+        }
+      } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
+        u.state = 'idle';
+      }
+      continue;
+    }
+
+    if (u.role === 'sanitation_truck') {
+      if (u.carryType === 'stone') {
+        u.tx = u.homeX + 0.5;
+        u.ty = u.homeY + 0.5;
+        if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.5 || moveUnit(ctx, u, dt, 2.5, 'land')) {
+          civ.wood += 1.5;
+          civ.stone += 1.0;
+          u.carryType = 'none';
+          u.state = 'idle';
+        }
+      } else {
+        const wasteSpot = findNearestTile(
+          ctx.tiles,
+          u.x,
+          u.y,
+          26,
+          (t) => t.ownerCivId === civ.id && (t.wasteLoad ?? 0) >= 15
+        );
+        if (wasteSpot) {
+          u.tx = wasteSpot.x + 0.5;
+          u.ty = wasteSpot.y + 0.5;
+          u.state = 'work';
+          if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.8 || moveUnit(ctx, u, dt, 2.6, 'land')) {
+            for (let wy = -2; wy <= 2; wy++) {
+              for (let wx = -2; wx <= 2; wx++) {
+                const wt = ctx.tiles[wasteSpot.y + wy]?.[wasteSpot.x + wx];
+                if (wt && wt.ownerCivId === civ.id) wt.wasteLoad = 0;
+              }
+            }
+            u.carryType = 'stone';
+            u.state = 'return';
+          }
+        } else if (u.state === 'idle' || u.stateTimer <= 0) {
+          const patrolRoad = findNearestTile(
+            ctx.tiles,
+            u.homeX + 0.5,
+            u.homeY + 0.5,
+            12,
+            (t) =>
+              t.ownerCivId === civ.id &&
+              (t.structure === 'road' || t.structure === 'recycling_center') &&
+              Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
+          );
+          if (patrolRoad) {
+            u.tx = patrolRoad.x + 0.5;
+            u.ty = patrolRoad.y + 0.5;
+            u.state = 'patrol';
+            u.stateTimer = 3.5;
+          }
+        } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
+          u.state = 'idle';
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'delivery_van') {
+      if (u.carryType === 'gold') {
+        const shop = findNearestTile(
+          ctx.tiles,
+          u.x,
+          u.y,
+          28,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            t.buildProgress >= 100 &&
+            (t.structure === 'market' ||
+              t.structure === 'tavern' ||
+              t.structure === 'emporium' ||
+              t.structure === 'office_tower') &&
+            (t.retailStock ?? 0) < 92
+        ) ??
+          findNearestTile(
+            ctx.tiles,
+            u.x,
+            u.y,
+            28,
+            (t) =>
+              t.ownerCivId === civ.id &&
+              t.buildProgress >= 100 &&
+              (t.structure === 'market' || t.structure === 'tavern' || t.structure === 'emporium')
+          );
+        if (shop) {
+          u.tx = shop.x + 0.5;
+          u.ty = shop.y + 0.5;
+          if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.8 || moveUnit(ctx, u, dt, 2.75, 'land')) {
+            shop.retailStock = 100;
+            civ.gold += 1.2;
+            u.carryType = 'none';
+            u.state = 'idle';
+            ctx.spawnEffect({
+              type: 'spark',
+              x: u.x,
+              y: u.y,
+              timer: 0.45,
+              maxTimer: 0.45,
+              color: '#fbbf24',
+            });
+          }
+        } else {
+          u.carryType = 'none';
+          u.state = 'idle';
+        }
+      } else {
+        const source = findNearestTile(
+          ctx.tiles,
+          u.x,
+          u.y,
+          26,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            t.buildProgress >= 100 &&
+            (t.structure === 'warehouse' || t.structure === 'factory' || t.structure === 'farm')
+        );
+        if (source) {
+          u.tx = source.x + 0.5;
+          u.ty = source.y + 0.5;
+          if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.6 || moveUnit(ctx, u, dt, 2.75, 'land')) {
+            u.carryType = 'gold';
+            u.state = 'move';
+          }
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'trader') {
+      if (u.state === 'idle') {
+        const dest = findNearestTile(
+          ctx.tiles,
+          u.x,
+          u.y,
+          36,
+          (t) =>
+            t.buildProgress >= 100 &&
+            (t.structure === 'market' ||
+              t.structure === 'town_hall' ||
+              t.structure === 'granary' ||
+              t.structure === 'bank' ||
+              t.structure === 'emporium' ||
+              t.structure === 'tavern' ||
+              t.structure === 'office_tower' ||
+              t.structure === 'cargo_seaport' ||
+              t.structure === 'ferry_terminal') &&
+            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 3.5 &&
+            (t.ownerCivId === civ.id ||
+              (t.ownerCivId !== null && areCivsNonHostile(ctx, civ.id, t.ownerCivId)))
+        );
+        if (dest) {
+          u.tx = dest.x + 0.5;
+          u.ty = dest.y + 0.5;
+          u.railDestX = dest.ownerCivId ?? civ.id;
+          u.state = 'move';
+        } else if (ctx.borderConnections && ctx.borderConnections.some((bc) => bc.civId === civ.id && bc.kind !== 'sea')) {
+          const bc = ctx.borderConnections.find((b) => b.civId === civ.id && b.kind !== 'sea')!;
+          u.tx = bc.x + 0.5;
+          u.ty = bc.y + 0.5;
+          u.railDestX = civ.id;
+          u.state = 'move';
+        } else if (civ.cities.length > 1) {
+          const altCity = civ.cities[Math.floor(ctx.rng() * civ.cities.length)];
+          u.tx = altCity.x + 0.5;
+          u.ty = altCity.y + 0.5;
+          u.railDestX = civ.id;
+          u.state = 'move';
+        } else if (civ.capital) {
+          u.tx = civ.capital.x + 0.5;
+          u.ty = civ.capital.y + 0.5;
+          u.railDestX = civ.id;
+          u.state = 'move';
+        }
+      } else {
+        const targetCivId = u.railDestX ?? tileAt(ctx.tiles, u.tx, u.ty)?.ownerCivId ?? null;
+        if (targetCivId !== null && targetCivId !== civ.id && !areCivsNonHostile(ctx, civ.id, targetCivId)) {
+          u.railDestX = undefined;
+          u.state = 'idle';
+          continue;
+        }
+        if (moveUnit(ctx, u, dt, 3.0, 'land')) {
+          const arrivedTile = tileAt(ctx.tiles, u.x, u.y);
+          const arrivalOwner = arrivedTile?.ownerCivId ?? targetCivId;
+          if (arrivalOwner !== null && arrivalOwner !== civ.id && !areCivsNonHostile(ctx, civ.id, arrivalOwner)) {
+            u.railDestX = undefined;
+            u.state = 'idle';
+            continue;
+          }
+          const isPartnerOrOutpost =
+            arrivedTile &&
+            arrivedTile.ownerCivId !== null &&
+            (arrivedTile.ownerCivId !== civ.id || Math.hypot(u.x - u.homeX, u.y - u.homeY) > 7);
+          civ.gold += isPartnerOrOutpost ? 12 : 8;
+          civ.knowledge += 1.6;
+          u.railDestX = undefined;
+          u.state = 'idle';
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'boat') {
+      if (u.state === 'idle') {
+        const waterSpot = findNearestTile(
+          ctx.tiles,
+          u.x,
+          u.y,
+          18,
+          (t) =>
+            isPassableWater(t) &&
+            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.5 &&
+            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) < 12
+        );
+        if (waterSpot && ctx.rng() < 0.75) {
+          u.tx = waterSpot.x + 0.5;
+          u.ty = waterSpot.y + 0.5;
+          u.state = 'move';
+        } else {
+          const homeWater = findNearestTile(ctx.tiles, u.homeX, u.homeY, 3, (t) => isPassableWater(t));
+          if (homeWater) {
+            u.tx = homeWater.x + 0.5;
+            u.ty = homeWater.y + 0.5;
+            u.state = 'return';
+          }
+        }
+      } else if (moveUnit(ctx, u, dt, 2.2 + civ.era * 0.45, 'water')) {
+        if (u.state === 'return') {
+          civ.food += 6 + civ.era * 2;
+          civ.gold += 7 + civ.era * 3;
+          civ.knowledge += 1.5;
+        }
+        u.state = 'idle';
+      }
+      continue;
+    }
+
+    const forgeMult = forgedCivs.has(civ.id) ? 1.25 : 1.0;
+    const pals = paladinsByCiv.get(civ.id) ?? [];
+    const valorMult = pals.some((p) => p.id !== u.id && Math.hypot(p.x - u.x, p.y - u.y) <= 3.8) ? 1.15 : 1.0;
+    const supplyMult = u.inSupply === false ? 0.8 : 1.0;
+    const relicAtkMult = u.role === 'warship' ? relicMods.navalAtkMult : relicMods.landAtkMult;
+    const combatMult =
+      forgeMult *
+      getUnitVetDamageMult(u) *
+      valorMult *
+      supplyMult *
+      relicAtkMult *
+      deityMods.combatAtkMult;
+    const stance = getEffectiveMilitaryStance(civ);
+    const holdingOrder = u.orderType === 'hold';
+    const assaultScan = holdingOrder ? 0 : stance === 'assault' ? 48 : 0;
+
+    // Phase 1: Tactical Move Order (march to ordered waypoint / rampart, engaging only immediate blockers)
+    if (u.orderType === 'move' && u.orderX !== undefined && u.orderY !== undefined) {
+      const distOrder = Math.hypot(u.orderX - u.x, u.orderY - u.y);
+      if (distOrder <= 0.32) {
+        u.x = u.orderX;
+        u.y = u.orderY;
+        u.orderType = undefined;
+        u.stateTimer = 4.5;
+      } else {
+        u.tx = u.orderX;
+        u.ty = u.orderY;
+        const moveMode = u.role === 'warship' ? 'water' : u.role === 'airship' ? 'flying' : 'land';
+        const marchSpeed =
+          u.role === 'cavalry'
+            ? 4.2
+            : u.role === 'ranger'
+              ? 3.6
+              : u.role === 'airship'
+                ? 4.0
+                : u.role === 'siege'
+                  ? 1.95
+                  : 3.1;
+        if (moveUnit(ctx, u, dt, marchSpeed, moveMode)) {
+          u.orderType = undefined;
+          u.stateTimer = 4.0;
+        }
+        continue;
+      }
+    }
+
+    const resolveTargetStructure = (maxR: number, coastalOnly = false): Tile | null => {
+      if (u.orderType === 'attack_tile' && u.orderX !== undefined && u.orderY !== undefined) {
+        const ot = tileAt(ctx.tiles, u.orderX, u.orderY);
+        if (
+          ot &&
+          ot.structure !== 'none' &&
+          ot.structure !== 'ruins' &&
+          ot.ownerCivId !== null &&
+          isHostilePair(ctx, civ.id, ot.ownerCivId)
+        ) {
+          return ot;
+        }
+        u.orderType = undefined;
+      }
+      if (holdingOrder) return null;
+      return findNearestHostileStructure(ctx, civ.id, u.x, u.y, maxR, coastalOnly);
+    };
+
+    const tryAssaultHostileStructure = (
+      attackRange: number,
+      cd: number,
+      structMult: number,
+      moveSpd: number,
+      fxColor: string,
+      ranged: boolean,
+      forceWhenIdle = false
+    ): boolean => {
+      if (holdingOrder) return false;
+      if (!forceWhenIdle && stance !== 'assault' && u.orderType !== 'attack_tile') return false;
+      const targetBldg = resolveTargetStructure(48, false);
+      if (!targetBldg) return false;
+      const db = Math.hypot(targetBldg.x + 0.5 - u.x, targetBldg.y + 0.5 - u.y);
+      if (db <= attackRange) {
+        if (u.cooldown <= 0) {
+          u.cooldown = cd;
+          const isWallOrGate = targetBldg.structure === 'wall' || targetBldg.structure === 'gate';
+          const breachBonus =
+            isWallOrGate && u.role === 'sapper' ? 1.6 : isWallOrGate && u.role === 'siege' ? 1.2 : 1.0;
+          targetBldg.hp -=
+            (u.attack * structMult * breachBonus * combatMult) /
+            getFortHpMult(ctx, targetBldg.ownerCivId);
+          const destroyed = targetBldg.hp <= 0;
+          grantCombatXp(ctx, u, destroyed ? 32 : 14);
+          ctx.spawnEffect({
+            type: ranged ? 'projectile' : u.role === 'sapper' ? 'shockwave' : 'spark',
+            x: ranged ? u.x : targetBldg.x + 0.5,
+            y: ranged ? u.y : targetBldg.y + 0.5,
+            x2: ranged ? targetBldg.x + 0.5 : undefined,
+            y2: ranged ? targetBldg.y + 0.5 : undefined,
+            timer: 0.32,
+            maxTimer: 0.32,
+            color: fxColor,
+          });
+          if (destroyed) {
+            handleStructureDefeatedInCombat(
+              ctx,
+              targetBldg.x,
+              targetBldg.y,
+              civ.id,
+              u.role === 'sapper' || u.role === 'siege'
+            );
+          }
+        }
+      } else {
+        u.tx = targetBldg.x + 0.5;
+        u.ty = targetBldg.y + 0.5;
+        moveUnit(ctx, u, dt, moveSpd, 'land');
+      }
+      return true;
+    };
+
+    if (u.role === 'warship') {
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 5.2 : Math.max(14, assaultScan));
+      if (foe) {
+        if (bestD <= 5.0) {
+          if (u.cooldown <= 0) {
+            u.cooldown = 1.2;
+            damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 7) * combatMult), citadelsByCiv);
+            grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
+            ctx.spawnEffect({
+              type: 'projectile',
+              x: u.x,
+              y: u.y,
+              x2: foe.x,
+              y2: foe.y,
+              timer: 0.34,
+              maxTimer: 0.34,
+              color: '#f97316',
+            });
+          }
+          continue;
+        }
+        if (!holdingOrder) {
+          const foeWater = findNearestTile(ctx.tiles, foe.x, foe.y, 4, (t) => isPassableWater(t));
+          if (foeWater) {
+            u.tx = foeWater.x + 0.5;
+            u.ty = foeWater.y + 0.5;
+            moveUnit(ctx, u, dt, 2.8 + civ.era * 0.45, 'water');
+            continue;
+          }
+        }
+      }
+
+      const hostileCoast = resolveTargetStructure(Math.max(14, assaultScan), true);
+      if (hostileCoast) {
+        const dc = Math.hypot(hostileCoast.x + 0.5 - u.x, hostileCoast.y + 0.5 - u.y);
+        if (dc <= 5.0) {
+          if (u.cooldown <= 0) {
+            u.cooldown = 1.3;
+            hostileCoast.hp -= (u.attack * 1.5 * combatMult) / getFortHpMult(ctx, hostileCoast.ownerCivId);
+            const destroyed = hostileCoast.hp <= 0;
+            grantCombatXp(ctx, u, destroyed ? 32 : 14);
+            ctx.spawnEffect({
+              type: 'projectile',
+              x: u.x,
+              y: u.y,
+              x2: hostileCoast.x + 0.5,
+              y2: hostileCoast.y + 0.5,
+              timer: 0.34,
+              maxTimer: 0.34,
+              color: '#f97316',
+            });
+            if (destroyed) {
+              handleStructureDefeatedInCombat(ctx, hostileCoast.x, hostileCoast.y, civ.id, false);
+            }
+          }
+          continue;
+        }
+        if (!holdingOrder) {
+          const shoreWater = findNearestTile(
+            ctx.tiles,
+            hostileCoast.x,
+            hostileCoast.y,
+            4,
+            (t) => isPassableWater(t)
+          );
+          if (shoreWater) {
+            u.tx = shoreWater.x + 0.5;
+            u.ty = shoreWater.y + 0.5;
+            moveUnit(ctx, u, dt, 2.6 + civ.era * 0.45, 'water');
+            continue;
+          }
+        }
+      }
+
+      if (holdingOrder) continue;
+      if (u.state === 'idle' || u.stateTimer <= 0) {
+        const patrolWater = findNearestTile(
+          ctx.tiles,
+          u.homeX,
+          u.homeY,
+          14,
+          (t) => isPassableWater(t) && Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.5
+        );
+        if (patrolWater) {
+          u.tx = patrolWater.x + 0.5;
+          u.ty = patrolWater.y + 0.5;
+          u.state = 'patrol';
+          u.stateTimer = 4.0;
+        }
+      }
+      if (moveUnit(ctx, u, dt, 2.6 + civ.era * 0.45, 'water')) {
+        civ.gold += 4 + civ.era * 2;
+        civ.knowledge += 1.0;
+        u.state = 'idle';
+        u.stateTimer = 0.6;
+      }
+      continue;
+    }
+
+    if (u.role === 'airship') {
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 5.6 : Math.max(13, assaultScan));
+      if (foe) {
+        if (bestD <= 5.5) {
+          if (u.cooldown <= 0) {
+            u.cooldown = 1.05;
+            damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 7) * combatMult), citadelsByCiv);
+            grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
+            ctx.spawnEffect({
+              type: 'projectile',
+              x: u.x,
+              y: u.y,
+              x2: foe.x,
+              y2: foe.y,
+              timer: 0.3,
+              maxTimer: 0.3,
+              color: civ.era >= 5 ? '#a78bfa' : '#38bdf8',
+            });
+            ctx.spawnEffect({
+              type: 'spark',
+              x: foe.x,
+              y: foe.y,
+              timer: 0.25,
+              maxTimer: 0.25,
+              color: civ.era >= 5 ? '#c4b5fd' : '#7dd3fc',
+            });
+          }
+        } else if (!holdingOrder) {
+          u.tx = foe.x;
+          u.ty = foe.y;
+          moveUnit(ctx, u, dt, 3.8 + (civ.era - 1) * 0.4, 'flying');
+        }
+        continue;
+      }
+
+      const targetBldg = resolveTargetStructure(Math.max(14, assaultScan), false);
+      if (targetBldg) {
+        const db = Math.hypot(targetBldg.x + 0.5 - u.x, targetBldg.y + 0.5 - u.y);
+        if (db <= 5.5) {
+          if (u.cooldown <= 0) {
+            u.cooldown = 1.2;
+            targetBldg.hp -= (u.attack * 1.6 * combatMult) / getFortHpMult(ctx, targetBldg.ownerCivId);
+            const destroyed = targetBldg.hp <= 0;
+            grantCombatXp(ctx, u, destroyed ? 32 : 14);
+            ctx.spawnEffect({
+              type: 'projectile',
+              x: u.x,
+              y: u.y,
+              x2: targetBldg.x + 0.5,
+              y2: targetBldg.y + 0.5,
+              timer: 0.32,
+              maxTimer: 0.32,
+              color: '#38bdf8',
+            });
+            if (destroyed) {
+              handleStructureDefeatedInCombat(ctx, targetBldg.x, targetBldg.y, civ.id, false);
+            }
+          }
+        } else if (!holdingOrder) {
+          u.tx = targetBldg.x + 0.5;
+          u.ty = targetBldg.y + 0.5;
+          moveUnit(ctx, u, dt, 3.8 + (civ.era - 1) * 0.4, 'flying');
+        }
+        continue;
+      }
+
+      if (holdingOrder) continue;
+      if (stance === 'rally' && civ.rallyPoint) {
+        u.tx = civ.rallyPoint.x + 0.5;
+        u.ty = civ.rallyPoint.y + 0.5;
+      } else if (u.state === 'idle' || u.stateTimer <= 0) {
+        const hub = findNearestTile(
+          ctx.tiles,
+          u.x,
+          u.y,
+          44,
+          (t) =>
+            t.buildProgress >= 100 &&
+            (t.structure === 'airdock' ||
+              t.structure === 'town_hall' ||
+              t.structure === 'market' ||
+              t.structure === 'emporium') &&
+            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 5 &&
+            (t.ownerCivId === civ.id ||
+              (t.ownerCivId !== null &&
+                (civ.relations[t.ownerCivId] === 'trade' || civ.relations[t.ownerCivId] === 'alliance')))
+        );
+        if (hub) {
+          u.tx = hub.x + 0.5;
+          u.ty = hub.y + 0.5;
+          u.state = 'move';
+          u.stateTimer = 5.0;
+        } else if (civ.capital) {
+          u.tx = Math.max(3, Math.min(MAP_SIZE - 4, civ.capital.x + (ctx.rng() - 0.5) * 16));
+          u.ty = Math.max(3, Math.min(MAP_SIZE - 4, civ.capital.y + (ctx.rng() - 0.5) * 16));
+          u.state = 'move';
+          u.stateTimer = 4.0;
+        }
+      }
+      if (moveUnit(ctx, u, dt, 3.8 + (civ.era - 1) * 0.4, 'flying')) {
+        civ.gold += 10 + civ.era * 3;
+        civ.knowledge += 2;
+        u.state = 'idle';
+        u.stateTimer = 0.8;
+      }
+      continue;
+    }
+
+    if (u.role === 'archer' || u.role === 'ranger') {
+      const isRanger = u.role === 'ranger';
+      const garrisoned = isUnitGarrisoned(ctx.tiles, u);
+      const baseFire = isRanger ? 4.8 : 4.2;
+      const fireRange = garrisoned ? baseFire + 2.4 : baseFire;
+      const searchRange = holdingOrder ? fireRange : Math.max(garrisoned ? 13 : 10.5, assaultScan);
+      const garrisonMult = garrisoned ? 1.35 : 1.0;
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, searchRange);
+      if (foe) {
+        if (bestD <= fireRange) {
+          if (u.cooldown <= 0) {
+            u.cooldown = isRanger ? 0.92 : 1.05;
+            const monsterHunterMult =
+              isRanger && (isMythicBoss(foe.role) || foe.isRaider) ? 1.35 : 1.0;
+            damageUnit(
+              ctx,
+              foe,
+              Math.round((u.attack + (civ.era - 1) * (isRanger ? 5 : 4)) * combatMult * garrisonMult * monsterHunterMult),
+              citadelsByCiv
+            );
+            grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
+            ctx.spawnEffect({
+              type: 'projectile',
+              x: u.x,
+              y: u.y,
+              x2: foe.x,
+              y2: foe.y,
+              timer: 0.26,
+              maxTimer: 0.26,
+              color: isRanger ? '#34d399' : civ.era >= 4 ? '#38bdf8' : '#fde047',
+            });
+          }
+        } else if (!holdingOrder) {
+          u.tx = foe.x;
+          u.ty = foe.y;
+          moveUnit(ctx, u, dt, isRanger ? 3.5 : 2.95, 'land');
+        }
+      } else if (
+        tryAssaultHostileStructure(
+          baseFire,
+          isRanger ? 1.05 : 1.15,
+          0.95,
+          isRanger ? 3.5 : 2.95,
+          isRanger ? '#34d399' : civ.era >= 4 ? '#38bdf8' : '#fde047',
+          true
+        )
+      ) {
+        // Handled by assault order
+      } else if (holdingOrder) {
+        // Stay stationed
+      } else if (stance === 'rally' && civ.rallyPoint) {
+        moveToPatrolOrRally(ctx, u, civ, dt, isRanger ? 2.9 : 2.4, isRanger ? 3.5 : 2.95, 10, 1.8);
+      } else {
+        // Phase 4: Station on or patrol along connected Walls / Gates / Towers / Citadels!
+        if (garrisoned && u.stateTimer <= 0) {
+          const curX = Math.floor(u.x);
+          const curY = Math.floor(u.y);
+          const adjRamparts: Tile[] = [];
+          for (const [dx, dy] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ] as const) {
+            const nt = ctx.tiles[curY + dy]?.[curX + dx];
+            if (nt && nt.ownerCivId === civ.id && nt.buildProgress >= 100 && isRampartStructure(nt.structure)) {
+              adjRamparts.push(nt);
+            }
+          }
+          if (adjRamparts.length > 0 && ctx.rng() < 0.65) {
+            const pick = adjRamparts[Math.floor(ctx.rng() * adjRamparts.length)];
+            u.tx = pick.x + 0.5;
+            u.ty = pick.y + 0.5;
+            u.stateTimer = 3.2;
+          } else {
+            u.stateTimer = 3.5;
+          }
+        } else if (!garrisoned && u.stateTimer <= 0) {
+          const post = findNearestTile(
+            ctx.tiles,
+            civ.capital?.x ?? u.x,
+            civ.capital?.y ?? u.y,
+            16,
+            (t) =>
+              t.ownerCivId === civ.id &&
+              t.buildProgress >= 100 &&
+              isRampartStructure(t.structure)
+          );
+          if (post) {
+            u.tx = post.x + 0.5;
+            u.ty = post.y + 0.5;
+            u.stateTimer = 4.0;
+          }
+        }
+        moveUnit(ctx, u, dt, isRanger ? 3.0 : 2.4, 'land');
+      }
+      continue;
+    }
+
+    if (u.role === 'sapper') {
+      // Combat Engineers: prioritize hostile fortifications (3.5x wall breach!), else repair damaged friendly walls/forts!
+      const nearWall = !holdingOrder
+        ? findNearestTile(
+            ctx.tiles,
+            u.x,
+            u.y,
+            Math.max(16, assaultScan),
+            (t) =>
+              t.ownerCivId !== null &&
+              isHostilePair(ctx, civ.id, t.ownerCivId) &&
+              (t.structure === 'wall' ||
+                t.structure === 'gate' ||
+                t.structure === 'watchtower' ||
+                t.structure === 'citadel' ||
+                t.structure === 'sea_fort')
+          )
+        : null;
+      if (nearWall) {
+        const dw = Math.hypot(nearWall.x + 0.5 - u.x, nearWall.y + 0.5 - u.y);
+        if (dw <= 1.85) {
+          if (u.cooldown <= 0) {
+            u.cooldown = 1.25;
+            nearWall.hp -= (u.attack * 3.5 * combatMult) / getFortHpMult(ctx, nearWall.ownerCivId);
+            const destroyed = nearWall.hp <= 0;
+            grantCombatXp(ctx, u, destroyed ? 40 : 18);
+            ctx.spawnEffect({
+              type: 'shockwave',
+              x: nearWall.x + 0.5,
+              y: nearWall.y + 0.5,
+              timer: 0.42,
+              maxTimer: 0.42,
+              color: '#f97316',
+            });
+            if (destroyed) {
+              handleStructureDefeatedInCombat(ctx, nearWall.x, nearWall.y, civ.id, true);
+            }
+          }
+        } else {
+          u.tx = nearWall.x + 0.5;
+          u.ty = nearWall.y + 0.5;
+          moveUnit(ctx, u, dt, 3.3, 'land');
+        }
+        continue;
+      }
+
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 1.8 : 7.5);
+      if (foe) {
+        if (bestD <= 1.65) {
+          if (u.cooldown <= 0) {
+            u.cooldown = 1.1;
+            damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 5) * combatMult), citadelsByCiv);
+            grantCombatXp(ctx, u, foe.hp <= 0 ? 30 : 12);
+            ctx.spawnEffect({
+              type: 'spark',
+              x: foe.x,
+              y: foe.y,
+              timer: 0.3,
+              maxTimer: 0.3,
+              color: '#fb923c',
+            });
+          }
+        } else if (!holdingOrder) {
+          u.tx = foe.x;
+          u.ty = foe.y;
+          moveUnit(ctx, u, dt, 3.2, 'land');
+        }
+        continue;
+      }
+
+      if (tryAssaultHostileStructure(1.8, 1.2, 2.4, 3.2, '#f97316', false)) {
+        continue;
+      }
+
+      // Field Engineering: repair damaged friendly fortifications or seal breached walls!
+      if (!holdingOrder) {
+        const repairSite = findNearestTile(
+          ctx.tiles,
+          u.x,
+          u.y,
+          18,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            ((t.breached && t.structure === 'ruins') ||
+              (t.buildProgress >= 100 && isRampartStructure(t.structure) && t.hp < t.maxHp))
+        );
+        if (repairSite) {
+          const dr = Math.hypot(repairSite.x + 0.5 - u.x, repairSite.y + 0.5 - u.y);
+          if (dr <= 1.6) {
+            if (repairSite.breached && repairSite.structure === 'ruins') {
+              const wallDef = STRUCTURE_DEFS.wall;
+              repairSite.breached = false;
+              repairSite.structure = 'wall';
+              repairSite.structureEra = civ.era;
+              repairSite.maxHp = Math.round(wallDef.maxHp * (1 + (civ.era - 1) * 0.35));
+              repairSite.hp = Math.round(repairSite.maxHp * 0.55);
+              repairSite.buildProgress = 100;
+              ctx.spawnEffect({
+                type: 'spark',
+                x: repairSite.x + 0.5,
+                y: repairSite.y + 0.5,
+                timer: 0.55,
+                maxTimer: 0.55,
+                color: '#38bdf8',
+                label: 'SEALED!',
+              });
+            } else {
+              repairSite.hp = Math.min(repairSite.maxHp, repairSite.hp + 28 * dt);
+            }
+          } else {
+            u.tx = repairSite.x + 0.5;
+            u.ty = repairSite.y + 0.5;
+            moveUnit(ctx, u, dt, 3.1, 'land');
+          }
+          continue;
+        }
+        moveToPatrolOrRally(ctx, u, civ, dt, 2.5, 3.1, 10, 1.5);
+      }
+      continue;
+    }
+
+    if (u.role === 'paladin') {
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 1.9 : Math.max(11, assaultScan));
+      if (foe) {
+        if (bestD <= 1.8) {
+          if (u.cooldown <= 0) {
+            u.cooldown = 0.95;
+            damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 7) * combatMult), citadelsByCiv);
+            grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 16);
+            ctx.spawnEffect({
+              type: 'shockwave',
+              x: foe.x,
+              y: foe.y,
+              timer: 0.34,
+              maxTimer: 0.34,
+              color: '#fde047',
+            });
+          }
+        } else if (!holdingOrder) {
+          u.tx = foe.x;
+          u.ty = foe.y;
+          moveUnit(ctx, u, dt, 3.35, 'land');
+        }
+      } else if (!holdingOrder && !tryAssaultHostileStructure(1.8, 1.0, 1.35, 3.35, '#fde047', false)) {
+        moveToPatrolOrRally(ctx, u, civ, dt, 2.7, 3.3, 10, 1.3);
+      }
+      continue;
+    }
+
+    if (u.role === 'cavalry') {
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 1.85 : Math.max(11, assaultScan));
+      if (foe) {
+        if (bestD <= 1.75 && u.cooldown <= 0) {
+          u.cooldown = 0.95;
+          damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 6) * combatMult), citadelsByCiv);
+          grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
+          ctx.spawnEffect({
+            type: 'spark',
+            x: foe.x,
+            y: foe.y,
+            timer: 0.32,
+            maxTimer: 0.32,
+            color: '#fbbf24',
+          });
+        } else if (!holdingOrder) {
+          u.tx = foe.x;
+          u.ty = foe.y;
+          moveUnit(ctx, u, dt, 4.3, 'land');
+        }
+      } else if (!holdingOrder && !tryAssaultHostileStructure(1.8, 1.0, 1.15, 4.2, '#fbbf24', false)) {
+        moveToPatrolOrRally(ctx, u, civ, dt, 3.6, 4.0, 12, 1.5);
+      }
+      continue;
+    }
+
+    if (u.role === 'siege') {
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 5.6 : Math.max(12, assaultScan));
+      if (foe) {
+        if (bestD <= 5.6) {
+          if (u.cooldown <= 0) {
+            u.cooldown = 1.85;
+            damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 8) * combatMult), citadelsByCiv);
+            grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 16);
+            ctx.spawnEffect({
+              type: 'projectile',
+              x: u.x,
+              y: u.y,
+              x2: foe.x,
+              y2: foe.y,
+              timer: 0.42,
+              maxTimer: 0.42,
+              color: '#fb923c',
+            });
+            ctx.spawnEffect({
+              type: 'shockwave',
+              x: foe.x,
+              y: foe.y,
+              timer: 0.38,
+              maxTimer: 0.38,
+              color: '#fb923c',
+            });
+          }
+        } else if (!holdingOrder) {
+          u.tx = foe.x;
+          u.ty = foe.y;
+          moveUnit(ctx, u, dt, 1.85, 'land');
+        }
+        continue;
+      }
+
+      const targetBldg = resolveTargetStructure(Math.max(16, assaultScan), false);
+      if (targetBldg) {
+        const db = Math.hypot(targetBldg.x + 0.5 - u.x, targetBldg.y + 0.5 - u.y);
+        if (db <= 5.6) {
+          if (u.cooldown <= 0) {
+            u.cooldown = 1.85;
+            const wallMult = targetBldg.structure === 'wall' || targetBldg.structure === 'gate' ? 2.6 : 2.2;
+            targetBldg.hp -= (u.attack * wallMult * combatMult) / getFortHpMult(ctx, targetBldg.ownerCivId);
+            const destroyed = targetBldg.hp <= 0;
+            grantCombatXp(ctx, u, destroyed ? 35 : 16);
+            ctx.spawnEffect({
+              type: 'projectile',
+              x: u.x,
+              y: u.y,
+              x2: targetBldg.x + 0.5,
+              y2: targetBldg.y + 0.5,
+              timer: 0.42,
+              maxTimer: 0.42,
+              color: '#fb923c',
+            });
+            ctx.spawnEffect({
+              type: 'shockwave',
+              x: targetBldg.x + 0.5,
+              y: targetBldg.y + 0.5,
+              timer: 0.38,
+              maxTimer: 0.38,
+              color: '#f97316',
+            });
+            if (destroyed) {
+              handleStructureDefeatedInCombat(ctx, targetBldg.x, targetBldg.y, civ.id, true);
+            }
+          }
+        } else if (!holdingOrder) {
+          u.tx = targetBldg.x + 0.5;
+          u.ty = targetBldg.y + 0.5;
+          moveUnit(ctx, u, dt, 1.85, 'land');
+        }
+        continue;
+      }
+
+      if (!holdingOrder) {
+        moveToPatrolOrRally(ctx, u, civ, dt, 1.85, 2.0, 8, 2.0);
+      }
+      continue;
+    }
+
+    if (u.role === 'mage') {
+      // Heal wounded friendly units nearby
+      for (const ally of ctx.units) {
+        if (ally.civId === u.civId && ally.id !== u.id && ally.hp > 0 && ally.hp < ally.maxHp) {
+          if (Math.hypot(ally.x - u.x, ally.y - u.y) <= 3.0) {
+            ally.hp = Math.min(ally.maxHp, ally.hp + 7 * dt);
+          }
+        }
+      }
+
+      const garrisoned = isUnitGarrisoned(ctx.tiles, u);
+      const fireRange = garrisoned ? 6.8 : 4.6;
+      const searchRange = holdingOrder ? fireRange : Math.max(garrisoned ? 12.5 : 10.5, assaultScan);
+      const garrisonMult = garrisoned ? 1.35 : 1.0;
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, searchRange);
+      if (foe) {
+        if (bestD <= fireRange) {
+          if (u.cooldown <= 0) {
+            u.cooldown = 1.15;
+            damageUnit(
+              ctx,
+              foe,
+              Math.round((u.attack + (civ.era - 1) * 6) * combatMult * garrisonMult),
+              citadelsByCiv
+            );
+            grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
+            ctx.spawnEffect({
+              type: 'projectile',
+              x: u.x,
+              y: u.y,
+              x2: foe.x,
+              y2: foe.y,
+              timer: 0.3,
+              maxTimer: 0.3,
+              color: '#c084fc',
+            });
+            ctx.spawnEffect({
+              type: 'spark',
+              x: foe.x,
+              y: foe.y,
+              timer: 0.3,
+              maxTimer: 0.3,
+              color: '#e879f9',
+            });
+          }
+        } else if (!holdingOrder) {
+          u.tx = foe.x;
+          u.ty = foe.y;
+          moveUnit(ctx, u, dt, 2.65, 'land');
+        }
+      } else if (tryAssaultHostileStructure(4.6, 1.2, 1.05, 2.65, '#c084fc', true)) {
+        // Handled by assault order
+      } else {
+        civ.knowledge += 0.9 * dt;
+        if (holdingOrder) {
+          // Hold station
+        } else if (stance === 'rally' && civ.rallyPoint) {
+          moveToPatrolOrRally(ctx, u, civ, dt, 2.5, 2.65, 8, 1.6);
+        } else if (!garrisoned) {
+          if (u.stateTimer <= 0) {
+            const spire = findNearestTile(
+              ctx.tiles,
+              civ.capital?.x ?? u.x,
+              civ.capital?.y ?? u.y,
+              20,
+              (t) =>
+                t.ownerCivId === civ.id &&
+                t.buildProgress >= 100 &&
+                Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5 &&
+                (t.structure === 'citadel' ||
+                  t.structure === 'watchtower' ||
+                  t.structure === 'gate' ||
+                  t.structure === 'mage_tower' ||
+                  t.structure === 'academy' ||
+                  t.structure === 'town_hall')
+            );
+            if (spire) {
+              u.tx = spire.x + 0.5;
+              u.ty = spire.y + 0.5;
+              u.stateTimer = 2.8;
+            } else if (civ.capital) {
+              u.tx = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.x + (ctx.rng() - 0.5) * 7));
+              u.ty = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.y + (ctx.rng() - 0.5) * 7));
+              u.stateTimer = 2.6;
+            }
+          }
+          moveUnit(ctx, u, dt, 2.5, 'land');
+        }
+      }
+      continue;
+    }
+
+    if (u.role === 'soldier') {
+      const { foe, dist: bestD } = findNearestFoe(ctx, u, holdingOrder ? 1.65 : Math.max(9, assaultScan));
+
+      if (foe) {
+        if (bestD <= 1.55 && u.cooldown <= 0) {
+          u.cooldown = 1.1;
+          damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 6) * combatMult), citadelsByCiv);
+          grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
+          ctx.spawnEffect({
+            type: 'spark',
+            x: foe.x,
+            y: foe.y,
+            timer: 0.35,
+            maxTimer: 0.35,
+            color: '#f87171',
+          });
+        } else if (!holdingOrder) {
+          u.tx = foe.x;
+          u.ty = foe.y;
+          moveUnit(ctx, u, dt, 3.0, 'land');
+        }
+      } else if (!holdingOrder && !tryAssaultHostileStructure(1.6, 1.1, 1.05, 3.0, '#f87171', false)) {
+        moveToPatrolOrRally(ctx, u, civ, dt, 2.3, 2.9, 10, 1.4);
+      }
+    }
+  }
+
+  // 3. Collect Dead Units, Award Boss Bounties & Drop Champion War Relics!
+  const alive: UnitAgent[] = [];
+  let diedCount = 0;
+  for (const u of ctx.units) {
+    if (u.hp > 0) {
+      alive.push(u);
+    } else {
+      diedCount++;
+      if (isMythicBoss(u.role)) {
+        const chosen = ctx.getCiv(ctx.chosenCivId);
+        const isKraken = u.role === 'kraken';
+        const goldReward = isKraken ? 140 : 120;
+        const loreReward = isKraken ? 100 : 90;
+        const faithReward = isKraken ? 65 : 60;
+        if (chosen) {
+          chosen.gold += goldReward;
+          chosen.knowledge += loreReward;
+        }
+        ctx.addFaith(faithReward);
+        ctx.spawnEffect({
+          type: 'shockwave',
+          x: u.x,
+          y: u.y,
+          timer: 1.0,
+          maxTimer: 1.0,
+          color: isKraken ? '#2dd4bf' : '#fbbf24',
+          label: `SLAYN! +${faithReward} ⚡`,
+        });
+        const bossTitle =
+          u.role === 'dragon'
+            ? 'Elder Fire Drake'
+            : isKraken
+              ? 'Abyssal Sea Kraken'
+              : 'Colossal Behemoth';
+        ctx.addChronicle(
+          `The ${bossTitle} was vanquished! (+${faithReward} Faith, +${goldReward} Gold, +${loreReward} Lore)`,
+          'good',
+          { x: Math.floor(u.x), y: Math.floor(u.y) }
+        );
+        awardWarRelicDrop(ctx, u.x, u.y, bossTitle);
+      } else if (u.isInvasionLeader) {
+        const chosen = ctx.getCiv(ctx.chosenCivId);
+        if (chosen) {
+          chosen.gold += 55;
+          chosen.knowledge += 35;
+        }
+        ctx.addFaith(25);
+        awardWarRelicDrop(ctx, u.x, u.y, u.role === 'warship' ? 'Corsair Fleet Admiral' : 'Iron Horde Warlord');
+      } else if (u.isRaider) {
+        const chosen = ctx.getCiv(ctx.chosenCivId);
+        if (chosen) chosen.gold += 8;
+        ctx.addFaith(4);
+      } else if (u.role === 'avatar') {
+        const c = ctx.getCiv(u.civId);
+        if (c && c.avatarUnitId === u.id) c.avatarUnitId = null;
+      }
+    }
+  }
+  ctx.units = alive;
+  if (diedCount > 0) {
+    ctx.recalculatePopAndCap();
+  }
+}

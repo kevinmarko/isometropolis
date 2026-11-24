@@ -1,0 +1,661 @@
+import {
+  CIV_PRESETS,
+  STRUCTURE_DEFS,
+  createDefaultBudget,
+  getStructureDensityTier,
+  getStructureZoneCategory,
+} from './constants.ts';
+import {
+  Civilization,
+  Coord,
+  ElevationLevel,
+  EraId,
+  MAP_SIZE,
+  MapPreset,
+  RelationState,
+  ResourceNode,
+  StructureType,
+  TerrainType,
+  Tile,
+  UnitRole,
+  WorldContext,
+} from '../types.ts';
+
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash2D(ix: number, iy: number, seed: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) | 0;
+  n = Math.imul(n, 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function valueNoise(x: number, y: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const a = hash2D(ix, iy, seed);
+  const b = hash2D(ix + 1, iy, seed);
+  const c = hash2D(ix, iy + 1, seed);
+  const d = hash2D(ix + 1, iy + 1, seed);
+  return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v;
+}
+
+function fbm(x: number, y: number, seed: number): number {
+  let val = 0;
+  let amp = 0.55;
+  let freq = 1;
+  let norm = 0;
+  for (let i = 0; i < 4; i++) {
+    val += amp * valueNoise(x * freq, y * freq, seed + i * 97);
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return val / norm;
+}
+
+function dist(x1: number, y1: number, x2: number, y2: number): number {
+  return Math.hypot(x2 - x1, y2 - y1);
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+export interface MapGenResult {
+  tiles: Tile[][];
+  spawns: Coord[];
+}
+
+export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
+  const rng = mulberry32(seed);
+  const tiles: Tile[][] = [];
+  const half = MAP_SIZE / 2;
+  const scale = MAP_SIZE / 84;
+  const sp = (v: number): number => clamp(Math.round(v * scale), 6, MAP_SIZE - 7);
+
+  const presetSpawns: Record<MapPreset, Coord[]> = {
+    living_pantheon: [
+      { x: sp(16), y: sp(45) }, // Solaris (West Peninsula)
+      { x: sp(62), y: sp(20) }, // Azurea (Northeast Haven)
+      { x: sp(62), y: sp(64) }, // Sylvan (Southeast Heartland)
+    ],
+    archipelago_realms: [
+      { x: sp(20), y: sp(21) },
+      { x: sp(63), y: sp(24) },
+      { x: sp(42), y: sp(63) },
+    ],
+    twin_continents: [
+      { x: sp(21), y: sp(36) },
+      { x: sp(62), y: sp(27) },
+      { x: sp(62), y: sp(59) },
+    ],
+    volcanic_caldera: [
+      { x: sp(18), y: sp(21) },
+      { x: sp(64), y: sp(22) },
+      { x: sp(42), y: sp(66) },
+    ],
+  };
+
+  const spawns = presetSpawns[preset];
+  const baseFreq = 0.06 / Math.sqrt(scale);
+
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row: Tile[] = [];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const n = fbm(x * baseFreq, y * baseFreq, seed);
+      const detail = fbm(x * 0.14, y * 0.14, seed + 503);
+      const edgeDist = Math.max(Math.abs(x - half) / half, Math.abs(y - half) / half);
+      const centerDist = dist(x, y, half, half);
+
+      let height = n * 0.85 + detail * 0.25 - Math.pow(edgeDist, 2.4) * 0.55;
+
+      if (preset === 'living_pantheon') {
+        // Central bay at center, ringed by lush fertile continents + eastern ridge
+        const bayRadius = 16 * scale;
+        const spawnRadius = 18 * scale;
+        const nearBay = Math.max(0, 1 - centerDist / bayRadius);
+        height -= nearBay * 0.48;
+        // Smoothly blend toward buildable green terrain (0.44) near each spawn without creating mountain walls
+        for (const s of spawns) {
+          const ds = dist(x, y, s.x, s.y);
+          if (ds < spawnRadius) {
+            const blend = Math.max(0, 1 - ds / spawnRadius);
+            height = height * (1 - blend * 0.8) + 0.44 * (blend * 0.8);
+          }
+        }
+        if (Math.abs(y - spawns[0].y) < 8 * scale && x > 10 * scale && x < 36 * scale) {
+          height = Math.max(height, 0.42);
+        }
+      } else if (preset === 'archipelago_realms') {
+        const islandRad = 15 * scale;
+        height -= 0.14;
+        for (const s of spawns) {
+          const ds = dist(x, y, s.x, s.y);
+          if (ds < islandRad) {
+            const blend = Math.max(0, 1 - ds / islandRad);
+            height = height * (1 - blend * 0.78) + 0.43 * (blend * 0.78);
+          }
+        }
+      } else if (preset === 'twin_continents') {
+        const channel = Math.exp(-Math.pow((x - half) / (6.2 * scale), 2));
+        height = height + 0.06 - channel * 0.52;
+      } else if (preset === 'volcanic_caldera') {
+        height += 0.05;
+        const calderaRad = 9 * scale;
+        if (centerDist < calderaRad) {
+          height += (1 - centerDist / calderaRad) * 0.55;
+        }
+      }
+
+      let elevation: ElevationLevel = 1;
+      let terrain: TerrainType = 'grass';
+      let resourceNode: ResourceNode = 'none';
+      let resourceAmount = 0;
+
+      if (height < 0.25) {
+        elevation = 0;
+        terrain = height < 0.16 ? 'deep_water' : 'water';
+      } else if (height < 0.31) {
+        elevation = 1;
+        terrain = 'sand';
+      } else if (height < 0.56) {
+        elevation = 1;
+        const moist = fbm(x * 0.10 + 30, y * 0.10 + 30, seed + 111);
+        if (moist > 0.64) {
+          terrain = 'forest';
+          resourceNode = 'timber';
+          resourceAmount = 75 + Math.floor(rng() * 45);
+        } else if (moist > 0.52) {
+          terrain = 'fertile';
+          if (rng() < 0.22) {
+            resourceNode = 'berries';
+            resourceAmount = 45;
+          }
+        } else {
+          terrain = 'grass';
+          if (rng() < 0.05) {
+            resourceNode = 'berries';
+            resourceAmount = 40;
+          }
+        }
+      } else if (height < 0.69) {
+        elevation = 2;
+        terrain = 'hill';
+        if (rng() < 0.55) {
+          resourceNode = rng() < 0.28 ? 'gold_ore' : 'stone';
+          resourceAmount = 100 + Math.floor(rng() * 70);
+        }
+      } else {
+        elevation = height > 0.78 ? 4 : 3;
+        terrain = 'mountain';
+        resourceNode = rng() < 0.32 ? 'gold_ore' : 'stone';
+        resourceAmount = 140;
+      }
+
+      if (preset === 'volcanic_caldera' && centerDist < 3.3 * scale) {
+        elevation = 4;
+        terrain = 'lava';
+        resourceNode = 'none';
+        resourceAmount = 0;
+      }
+
+      const moisture =
+        terrain === 'deep_water' || terrain === 'water'
+          ? 100
+          : terrain === 'fertile' || terrain === 'forest'
+            ? 75
+            : terrain === 'sand' || terrain === 'lava'
+              ? 18
+              : 50;
+
+      const fertility =
+        terrain === 'fertile'
+          ? 88
+          : terrain === 'forest'
+            ? 72
+            : terrain === 'grass'
+              ? 60
+              : terrain === 'sand'
+                ? 24
+                : 15;
+
+      row.push({
+        x,
+        y,
+        terrain,
+        elevation,
+        moisture,
+        fertility,
+        resourceNode,
+        resourceAmount,
+        ownerCivId: null,
+        zone: 'none',
+        zoneDensity: 1,
+        structure: 'none',
+        structureEra: 1,
+        level: 1,
+        hp: 0,
+        maxHp: 0,
+        buildProgress: 100,
+        blessedTimer: 0,
+        plagueTimer: 0,
+        onFire: 0,
+        lavaAge: terrain === 'lava' ? 14 : 0,
+        variant: Math.floor(rng() * 4),
+        roadConnected: false,
+        trafficLoad: 0,
+        landValue: terrain === 'water' || terrain === 'deep_water' ? 45 : 38,
+        pollution: 0,
+        powered: false,
+        watered: terrain === 'water' || terrain === 'deep_water' || moisture >= 45,
+        missingUtility: 'none',
+      });
+    }
+    tiles.push(row);
+  }
+
+  // Carve safe fertile clearings at spawns and a coastal bay nearby so docks always fit nicely
+  spawns.forEach((s, idx) => {
+    for (let dy = -6; dy <= 6; dy++) {
+      for (let dx = -6; dx <= 6; dx++) {
+        const tx = s.x + dx;
+        const ty = s.y + dy;
+        if (tx <= 1 || ty <= 1 || tx >= MAP_SIZE - 2 || ty >= MAP_SIZE - 2) continue;
+        const d = Math.hypot(dx, dy);
+        if (d <= 6.2) {
+          const tile = tiles[ty][tx];
+          tile.elevation = 1;
+          tile.terrain = d <= 2.2 ? 'fertile' : 'grass';
+          tile.fertility = 82;
+          tile.moisture = 72;
+          tile.resourceNode = 'none';
+          tile.resourceAmount = 0;
+        }
+      }
+    }
+    // Add a scenic hill with stone/gold slightly offset and a grove nearby
+    const oreX = clamp(s.x + (idx === 0 ? -7 : 7), 2, MAP_SIZE - 3);
+    const oreY = clamp(s.y - 5, 2, MAP_SIZE - 3);
+    tiles[oreY][oreX].elevation = 2;
+    tiles[oreY][oreX].terrain = 'hill';
+    tiles[oreY][oreX].resourceNode = 'gold_ore';
+    tiles[oreY][oreX].resourceAmount = 160;
+    const stX = clamp(oreX + (idx === 0 ? 1 : -1), 2, MAP_SIZE - 3);
+    tiles[oreY][stX].elevation = 2;
+    tiles[oreY][stX].terrain = 'hill';
+    tiles[oreY][stX].resourceNode = 'stone';
+    tiles[oreY][stX].resourceAmount = 160;
+
+    // Guarantee a lush forest patch nearby
+    for (let fy = s.y + 5; fy <= s.y + 6; fy++) {
+      for (let fx = s.x - 2; fx <= s.x + 2; fx++) {
+        if (fx > 1 && fy > 1 && fx < MAP_SIZE - 2 && fy < MAP_SIZE - 2) {
+          const ft = tiles[fy][fx];
+          if (ft.elevation > 0 && ft.terrain !== 'hill') {
+            ft.terrain = 'forest';
+            ft.resourceNode = 'timber';
+            ft.resourceAmount = 95;
+          }
+        }
+      }
+    }
+
+    // In living_pantheon, carve a guaranteed shoreline bay touching (s.x towards center) for active Harbor Docks
+    if (preset === 'living_pantheon') {
+      const bayDirX = s.x < half ? 5 : -5;
+      const bayX = clamp(s.x + bayDirX, 3, MAP_SIZE - 4);
+      const bayY = s.y;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = 0; dx !== (bayDirX > 0 ? 5 : -5); dx += bayDirX > 0 ? 1 : -1) {
+          const wx = clamp(bayX + dx, 2, MAP_SIZE - 3);
+          const wy = clamp(bayY + dy, 2, MAP_SIZE - 3);
+          tiles[wy][wx].elevation = 0;
+          tiles[wy][wx].terrain = 'water';
+          tiles[wy][wx].moisture = 100;
+          tiles[wy][wx].resourceNode = 'none';
+          tiles[wy][wx].resourceAmount = 0;
+        }
+      }
+      // Make land pier tile right beside the bay
+      const pierX = clamp(bayX - (bayDirX > 0 ? 1 : -1), 2, MAP_SIZE - 3);
+      tiles[bayY][pierX].elevation = 1;
+      tiles[bayY][pierX].terrain = 'sand';
+    }
+  });
+
+  return { tiles, spawns };
+}
+
+export function createInitialCivs(spawns: Coord[]): Civilization[] {
+  return CIV_PRESETS.map((p, i) => {
+    const relations: Record<number, RelationState> = {};
+    for (const other of CIV_PRESETS) {
+      if (other.id !== p.id) {
+        const initialTrade = (p.id === 1 && other.id === 2) || (p.id === 2 && other.id === 1);
+        relations[other.id] = initialTrade ? 'trade' : 'neutral';
+      }
+    }
+    const spawn = spawns[i] ? { ...spawns[i] } : null;
+    return {
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      accentColor: p.accentColor,
+      era: 1,
+      isAlive: true,
+      capital: spawn,
+      cities: spawn ? [{ ...spawn }] : [],
+      food: 95,
+      wood: 85,
+      stone: 60,
+      gold: 40,
+      knowledge: i === 0 ? 32 : 18,
+      educationLevel: 25,
+      health: 86,
+      residents: 0,
+      population: 0,
+      housingCap: 8,
+      lastPopGrowth: 0,
+      doctrine: p.doctrine,
+      autoBuild: true,
+      rallyPoint: null,
+      avatarUnitId: null,
+      wonderBuilt: false,
+      taxRate: 9,
+      ordinances: {
+        transit_subsidy: false,
+        clean_air: false,
+        night_markets: false,
+        free_clinics: false,
+      },
+      budget: createDefaultBudget(),
+      relations,
+    };
+  });
+}
+
+function placeCompletedStructure(
+  tiles: Tile[][],
+  x: number,
+  y: number,
+  civId: number,
+  structure: StructureType,
+  era: EraId = 1
+): void {
+  if (x < 0 || y < 0 || x >= MAP_SIZE || y >= MAP_SIZE) return;
+  const tile = tiles[y][x];
+  if (tile.elevation === 0 && structure !== 'bridge') return;
+  const def = STRUCTURE_DEFS[structure];
+  tile.ownerCivId = civId;
+  tile.zone = getStructureZoneCategory(structure);
+  tile.zoneDensity = getStructureDensityTier(structure);
+  tile.structure = structure;
+  tile.structureEra = era;
+  if (structure === 'aqueduct') {
+    tile.waterPipe = true;
+  }
+  tile.level = 1;
+  tile.hp = def.maxHp;
+  tile.maxHp = def.maxHp;
+  tile.buildProgress = 100;
+  tile.resourceNode = 'none';
+  tile.resourceAmount = 0;
+  if (tile.terrain === 'forest' && structure !== 'lumber_camp') {
+    tile.terrain = 'grass';
+  }
+}
+
+export function populateStarterWorlds(
+  ctx: WorldContext,
+  preset: MapPreset,
+  spawns: Coord[]
+): void {
+  const half = MAP_SIZE / 2;
+
+  spawns.forEach((s, idx) => {
+    const civ = ctx.civs[idx];
+    if (!civ) return;
+
+    placeCompletedStructure(ctx.tiles, s.x, s.y, civ.id, 'town_hall', civ.era);
+
+    if (preset === 'living_pantheon') {
+      const landSign = s.x < half ? -1 : 1; // Away from bay water
+      const wallDirX = landSign * 5;
+
+      // Lay a spacious 3x3 / 4x4 gridded village street network around the capitol
+      for (let d = -5; d <= 5; d++) {
+        if (d !== 0) {
+          placeCompletedStructure(ctx.tiles, s.x, s.y + d, civ.id, 'road', 1);
+        }
+      }
+      for (let d = -5; d <= 5; d++) {
+        if (d === 0) continue;
+        // Stop before water bay on bayward side (pierX sits at +-4)
+        if (landSign * d < 0 && Math.abs(d) >= 4) continue;
+        placeCompletedStructure(ctx.tiles, s.x + d, s.y, civ.id, 'road', 1);
+      }
+      // North & South neighborhood cross-streets (y = s.y - 3 and s.y + 3) + inner landward street
+      for (let dx = -4; dx <= 4; dx++) {
+        if (landSign * dx < 0 && Math.abs(dx) >= 4) continue;
+        placeCompletedStructure(ctx.tiles, s.x + dx, s.y - 3, civ.id, 'road', 1);
+        placeCompletedStructure(ctx.tiles, s.x + dx, s.y + 3, civ.id, 'road', 1);
+      }
+      for (let dy = -3; dy <= 3; dy++) {
+        placeCompletedStructure(ctx.tiles, s.x + landSign * 3, s.y + dy, civ.id, 'road', 1);
+      }
+
+      // Preserve exact starter house, hospital, granary, watchtower & market test anchors around plaza
+      // while spreading the town across spacious blocks with pocket-park yards between buildings!
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y - 1, civ.id, 'house', 1);
+      placeCompletedStructure(ctx.tiles, s.x + 1, s.y - 1, civ.id, 'house', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y + 1, civ.id, 'farm', 1);
+      placeCompletedStructure(ctx.tiles, s.x + 1, s.y + 1, civ.id, 'shrine', 1);
+      placeCompletedStructure(ctx.tiles, s.x + 2, s.y + 1, civ.id, 'market', 1);
+      placeCompletedStructure(ctx.tiles, s.x + 2, s.y - 1, civ.id, 'watchtower', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y + 2, civ.id, 'granary', 1);
+      placeCompletedStructure(ctx.tiles, s.x + 2, s.y - 2, civ.id, 'hospital', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y - 2, civ.id, 'house', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y - 2, civ.id, 'villa', 1);
+      placeCompletedStructure(ctx.tiles, s.x + 1, s.y - 2, civ.id, 'townhouse', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y - 1, civ.id, 'townhouse', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 1, civ.id, 'farm', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 2, civ.id, 'aqueduct', 1);
+      placeCompletedStructure(ctx.tiles, s.x + 1, s.y + 2, civ.id, 'amphitheater', 1);
+
+      // Spread outer quarters generously across avenues (leaving green yards & parks between lots!)
+      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y - 2, civ.id, 'villa', 1);
+      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y + 1, civ.id, 'tavern', 1);
+      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y + 4, civ.id, 'farm', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y - 4, civ.id, 'academy', 1);
+      placeCompletedStructure(ctx.tiles, s.x + 2, s.y - 4, civ.id, 'forge', 1);
+      placeCompletedStructure(ctx.tiles, s.x + landSign * 4, s.y - 4, civ.id, 'mage_tower', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 4, civ.id, 'workshop', 1);
+      placeCompletedStructure(ctx.tiles, s.x + landSign * 3, s.y + 4, civ.id, 'aqueduct', 1);
+      placeCompletedStructure(ctx.tiles, s.x + 2, s.y + 5, civ.id, 'house', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 2, s.y + 5, civ.id, 'house', 1);
+
+      // Outer Defensive Wall & Gate
+      placeCompletedStructure(ctx.tiles, s.x + wallDirX, s.y - 2, civ.id, 'wall', 1);
+      placeCompletedStructure(ctx.tiles, s.x + wallDirX, s.y - 1, civ.id, 'wall', 1);
+      placeCompletedStructure(ctx.tiles, s.x + wallDirX, s.y, civ.id, 'gate', 1);
+
+      // Pre-zoned airy outer residential parcels ready for organic growth
+      for (const zCoord of [
+        { x: s.x + landSign * 4, y: s.y - 1 },
+        { x: s.x - 2, y: s.y - 4 },
+        { x: s.x + landSign * 2, y: s.y + 4 },
+      ]) {
+        const starterZoneTile = ctx.tiles[zCoord.y]?.[zCoord.x];
+        if (starterZoneTile && starterZoneTile.structure === 'none' && starterZoneTile.elevation > 0) {
+          starterZoneTile.ownerCivId = civ.id;
+          starterZoneTile.zone = 'residential';
+          starterZoneTile.zoneDensity = 2;
+        }
+      }
+
+      // Harbor Dock at guaranteed shoreline pier
+      const bayDirX = s.x < half ? 4 : -4;
+      const pierX = clamp(s.x + bayDirX, 2, MAP_SIZE - 3);
+      placeCompletedStructure(ctx.tiles, pierX, s.y, civ.id, 'dock', 1);
+
+      // Spawn active starting citizens, builders, priests, specialists, and soldiers!
+      const roles: Array<{ role: UnitRole; dx: number; dy: number; hp: number; atk: number }> = [
+        { role: 'villager', dx: -1.4, dy: 1.2, hp: 70, atk: 5 },
+        { role: 'villager', dx: -2.2, dy: 0.4, hp: 70, atk: 5 },
+        { role: 'villager', dx: 0.3, dy: 2.2, hp: 70, atk: 5 },
+        { role: 'villager', dx: -0.5, dy: -2.1, hp: 70, atk: 5 },
+        { role: 'builder', dx: 0.8, dy: -1.3, hp: 70, atk: 5 },
+        { role: 'priest', dx: 1.1, dy: 1.1, hp: 70, atk: 5 },
+        { role: 'scholar', dx: -1.1, dy: -1.8, hp: 75, atk: 5 },
+        { role: 'trader', dx: 2.0, dy: 0.8, hp: 70, atk: 5 },
+        { role: 'soldier', dx: 2.3, dy: -0.8, hp: 110, atk: 16 },
+        { role: 'archer', dx: 2.1, dy: -1.2, hp: 85, atk: 14 },
+        { role: 'cavalry', dx: -2.2, dy: 1.4, hp: 135, atk: 20 },
+        { role: 'mage', dx: -1.9, dy: -1.8, hp: 90, atk: 22 },
+      ];
+
+      for (const r of roles) {
+        ctx.spawnUnit({
+          role: r.role,
+          civId: civ.id,
+          x: s.x + r.dx,
+          y: s.y + r.dy,
+          tx: s.x + r.dx,
+          ty: s.y + r.dy,
+          state: 'idle',
+          homeX: s.x,
+          homeY: s.y,
+          carryType: 'none',
+          carryAmount: 0,
+          hp: r.hp,
+          maxHp: r.hp,
+          attack: r.atk,
+          cooldown: 0,
+          era: civ.era,
+          animPhase: ctx.rng() * Math.PI * 2,
+          stateTimer: ctx.rng() * 1.2,
+        });
+      }
+
+      // Spawn coastal boat and naval warship in adjacent bay water tiles
+      const waterX = pierX + (s.x < half ? 1 : -1);
+      if (ctx.tiles[s.y]?.[waterX]?.elevation === 0) {
+        ctx.spawnUnit({
+          role: 'boat',
+          civId: civ.id,
+          x: waterX + 0.5,
+          y: s.y + 0.5,
+          tx: waterX + 0.5,
+          ty: s.y + 0.5,
+          state: 'idle',
+          homeX: pierX,
+          homeY: s.y,
+          carryType: 'none',
+          carryAmount: 0,
+          hp: 130,
+          maxHp: 130,
+          attack: 8,
+          cooldown: 0,
+          era: civ.era,
+          animPhase: ctx.rng() * Math.PI * 2,
+          stateTimer: 0.5,
+        });
+      }
+      if (ctx.tiles[s.y + 1]?.[waterX]?.elevation === 0) {
+        ctx.spawnUnit({
+          role: 'warship',
+          civId: civ.id,
+          x: waterX + 0.5,
+          y: s.y + 1.5,
+          tx: waterX + 0.5,
+          ty: s.y + 1.5,
+          state: 'idle',
+          homeX: pierX,
+          homeY: s.y,
+          carryType: 'none',
+          carryAmount: 0,
+          hp: 190,
+          maxHp: 190,
+          attack: 26,
+          cooldown: 0,
+          era: civ.era,
+          animPhase: ctx.rng() * Math.PI * 2,
+          stateTimer: 0.4,
+        });
+      }
+    } else {
+      // Fresh frontier camps for the other map presets
+      placeCompletedStructure(ctx.tiles, s.x + 1, s.y, civ.id, 'road', 1);
+      placeCompletedStructure(ctx.tiles, s.x - 1, s.y, civ.id, 'house', 1);
+      placeCompletedStructure(ctx.tiles, s.x, s.y + 1, civ.id, 'farm', 1);
+      for (let v = 0; v < 4; v++) {
+        ctx.spawnUnit({
+          role: v === 3 ? 'builder' : 'villager',
+          civId: civ.id,
+          x: s.x + (ctx.rng() - 0.5) * 2.5,
+          y: s.y + (ctx.rng() - 0.5) * 2.5,
+          tx: s.x,
+          ty: s.y,
+          state: 'idle',
+          homeX: s.x,
+          homeY: s.y,
+          carryType: 'none',
+          carryAmount: 0,
+          hp: 70,
+          maxHp: 70,
+          attack: 5,
+          cooldown: 0,
+          era: 1,
+          animPhase: ctx.rng() * Math.PI * 2,
+          stateTimer: ctx.rng(),
+        });
+      }
+    }
+  });
+
+  // Ambient wildlife across scenic meadows & woods
+  const targetWild = Math.round(26 * (MAP_SIZE / 84));
+  let placedWild = 0;
+  for (let attempts = 0; attempts < Math.max(220, targetWild * 8) && placedWild < targetWild; attempts++) {
+    const wx = 3 + Math.floor(ctx.rng() * (MAP_SIZE - 6));
+    const wy = 3 + Math.floor(ctx.rng() * (MAP_SIZE - 6));
+    const t = ctx.tiles[wy][wx];
+    if (t.elevation === 1 && t.structure === 'none' && (t.terrain === 'grass' || t.terrain === 'forest')) {
+      ctx.spawnUnit({
+        role: 'wildlife',
+        civId: null,
+        x: wx + 0.5,
+        y: wy + 0.5,
+        tx: wx + 0.5,
+        ty: wy + 0.5,
+        state: 'idle',
+        homeX: wx,
+        homeY: wy,
+        carryType: 'none',
+        carryAmount: 0,
+        hp: 30,
+        maxHp: 30,
+        attack: 0,
+        cooldown: 0,
+        era: 1,
+        animPhase: ctx.rng() * Math.PI * 2,
+        stateTimer: 1 + ctx.rng() * 3,
+      });
+      placedWild++;
+    }
+  }
+}

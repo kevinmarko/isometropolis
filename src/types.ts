@@ -1,0 +1,1057 @@
+export const MAP_SIZE = 192;
+export const TILE_W = 48;
+export const TILE_H = 24;
+export const ELEVATION_PX = 10;
+
+export type EraId = 1 | 2 | 3 | 4 | 5;
+
+export type Season = 'Spring' | 'Summer' | 'Autumn' | 'Winter';
+
+export type TerrainType =
+  | 'deep_water'
+  | 'water'
+  | 'sand'
+  | 'grass'
+  | 'fertile'
+  | 'forest'
+  | 'hill'
+  | 'mountain'
+  | 'lava'
+  | 'scorched';
+
+export type ElevationLevel = 0 | 1 | 2 | 3 | 4;
+
+export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore';
+
+export type ZoneCategory = 'none' | 'residential' | 'commercial' | 'industrial';
+export type ZoneDensity = 1 | 2 | 3;
+
+export type CardinalDir8 = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7; // N, NE, E, SE, S, SW, W, NW
+export type ViewLayerMode = 'surface' | 'underground';
+
+export type RoadStyle =
+  | 'street'
+  | 'dirt'
+  | 'cobble'
+  | 'one_way'
+  | 'tree_avenue'
+  | 'bike_green'
+  | 'bus_tram'
+  | 'avenue_4lane'
+  | 'highway'
+  | 'highway_elevated';
+
+export type BridgeKind =
+  | 'wooden_trestle'
+  | 'causeway'
+  | 'stone_arch'
+  | 'drawbridge'
+  | 'steel_truss'
+  | 'suspension';
+
+export type TransitMode =
+  | 'bus'
+  | 'tram'
+  | 'metro'
+  | 'el_rail'
+  | 'rail'
+  | 'freight_rail'
+  | 'ferry';
+
+export type CommuteMode =
+  | 'walk'
+  | 'car'
+  | 'highway'
+  | 'park_and_ride'
+  | 'bus'
+  | 'tram'
+  | 'subway'
+  | 'rail'
+  | 'ferry';
+
+export interface ElevatedDeckState {
+  kind: 'highway' | 'el_rail';
+  roadDir?: CardinalDir8;
+  partnerOffset?: Coord;
+  interchangeId?: number;
+  isRamp?: boolean;
+  rampConnectDir?: CardinalDir8;
+}
+
+export interface MountainTunnelTube {
+  groupId: number;
+  kind: 'road' | 'rail';
+  axis: 'NS' | 'EW';
+  roadStyle?: RoadStyle;
+  roadDir?: CardinalDir8;
+  ownerCivId: number;
+  isPortal?: boolean;
+  portalDir?: 0 | 2 | 4 | 6;
+}
+
+export interface RciDemand {
+  residential: number;
+  commercial: number;
+  industrial: number;
+}
+
+export type StructureType =
+  | 'none'
+  | 'road'
+  | 'bridge'
+  | 'town_hall'
+  | 'house'
+  | 'townhouse'
+  | 'villa'
+  | 'apartment'
+  | 'farm'
+  | 'lumber_camp'
+  | 'mine'
+  | 'workshop'
+  | 'warehouse'
+  | 'factory'
+  | 'shrine'
+  | 'market'
+  | 'tavern'
+  | 'bank'
+  | 'emporium'
+  | 'dock'
+  | 'barracks'
+  | 'watchtower'
+  | 'citadel'
+  | 'sea_fort'
+  | 'wonder'
+  | 'ruins'
+  | 'wall'
+  | 'gate'
+  | 'aqueduct'
+  | 'granary'
+  | 'hospital'
+  | 'academy'
+  | 'forge'
+  | 'amphitheater'
+  | 'mage_tower'
+  | 'airdock'
+  | 'park'
+  | 'power_plant'
+  | 'transit_depot'
+  | 'metro_station'
+  | 'fire_station'
+  | 'police_station'
+  | 'recycling_center'
+  | 'school'
+  | 'university'
+  | 'office_tower'
+  | 'quay'
+  | 'pedestrian_street'
+  | 'stadium'
+  | 'opera_house'
+  | 'botanical_dome'
+  | 'rail_track'
+  | 'rail_bridge'
+  | 'train_station'
+  | 'mayors_manor'
+  | 'grand_central'
+  | 'stock_exchange'
+  | 'spaceport'
+  | 'ferry_terminal'
+  | 'cargo_seaport'
+  | 'canal'
+  | 'drawbridge'
+  | 'solar_colossus'
+  | 'poseidon_harbor'
+  | 'titan_foundry'
+  | 'world_tree_sanctum'
+  | 'parking_garage'
+  | 'freight_depot'
+  | 'transit_portal'
+  | 'roundabout'
+  | 'toll_booth'
+  | 'highway_ramp'
+  | 'highway_interchange'
+  | 'substation';
+
+export type ToolId =
+  | 'inspect'
+  | 'pan'
+  | 'command_units'
+  | 'smite_clear'
+  | 'rally_banner'
+  | 'zone_res'
+  | 'zone_com'
+  | 'zone_ind'
+  | 'zone_dezone'
+  | 'paint_district'
+  | 'erase_district'
+  | 'civ_road'
+  | 'civ_house'
+  | 'civ_townhouse'
+  | 'civ_villa'
+  | 'civ_apartment'
+  | 'civ_farm'
+  | 'civ_industry'
+  | 'civ_workshop'
+  | 'civ_warehouse'
+  | 'civ_factory'
+  | 'civ_shrine'
+  | 'civ_market'
+  | 'civ_tavern'
+  | 'civ_bank'
+  | 'civ_emporium'
+  | 'civ_office'
+  | 'civ_barracks'
+  | 'civ_defense'
+  | 'civ_citadel'
+  | 'civ_sea_fort'
+  | 'civ_wonder'
+  | 'civ_wall'
+  | 'civ_academy'
+  | 'civ_forge'
+  | 'civ_culture'
+  | 'civ_arcane'
+  | 'civ_muster'
+  | 'raise_land'
+  | 'lower_land'
+  | 'plant_forest'
+  | 'bless_fertility'
+  | 'spawn_ore'
+  | 'rain_cloud'
+  | 'sun_inspire'
+  | 'heal_shield'
+  | 'spark_settlers'
+  | 'summon_avatar'
+  | 'lightning_bolt'
+  | 'meteor_strike'
+  | 'tornado'
+  | 'volcano'
+  | 'civ_aqueduct'
+  | 'civ_granary'
+  | 'civ_hospital'
+  | 'civ_gate'
+  | 'civ_outpost'
+  | 'civ_airdock'
+  | 'civ_park'
+  | 'civ_power'
+  | 'civ_transit'
+  | 'civ_metro'
+  | 'civ_fire'
+  | 'civ_police'
+  | 'civ_sanitation'
+  | 'civ_school'
+  | 'civ_university'
+  | 'civ_quay'
+  | 'civ_plaza'
+  | 'civ_stadium'
+  | 'civ_opera'
+  | 'civ_biodome'
+  | 'civ_rail'
+  | 'civ_train_station'
+  | 'civ_subway'
+  | 'civ_manor'
+  | 'civ_grand_central'
+  | 'civ_exchange'
+  | 'civ_spaceport'
+  | 'spawn_dragon'
+  | 'spawn_behemoth'
+  | 'spawn_kraken'
+  | 'civ_ferry_terminal'
+  | 'civ_cargo_seaport'
+  | 'civ_canal'
+  | 'civ_drawbridge'
+  | 'civ_solar_colossus'
+  | 'civ_poseidon_harbor'
+  | 'civ_titan_foundry'
+  | 'civ_world_tree_sanctum'
+  | 'civ_highway'
+  | 'civ_highway_ramp'
+  | 'civ_interchange_t'
+  | 'civ_interchange_clover'
+  | 'civ_roundabout'
+  | 'civ_toll_booth'
+  | 'civ_bus_stop'
+  | 'civ_tram_stop'
+  | 'civ_parking'
+  | 'civ_el_rail'
+  | 'civ_transit_portal'
+  | 'civ_freight_depot'
+  | 'civ_substation'
+  | 'level_terrain'
+  | 'smooth_slope'
+  | 'carve_river';
+
+export type UtilityShortage = 'none' | 'road' | 'water' | 'power' | 'job';
+
+export type RushHourPhase = 'morning_rush' | 'midday_freight' | 'evening_rush' | 'quiet_night';
+
+export type DistrictSpecialization =
+  | 'general'
+  | 'forestry'
+  | 'mining'
+  | 'agri_food'
+  | 'tech_office'
+  | 'tourism_leisure';
+
+export interface DistrictPolicies {
+  highRiseBan: boolean;
+  ecoDistrict: boolean;
+  freeTransitPass: boolean;
+  taxRelief: boolean;
+}
+
+export type DistrictArchTheme =
+  | 'auto_era'
+  | 'classical_mediterranean'
+  | 'brick_art_deco'
+  | 'glass_metropolis'
+  | 'living_pantheon';
+
+export interface CityDistrict {
+  id: number;
+  civId: number;
+  name: string;
+  color: string;
+  specialization: DistrictSpecialization;
+  policies: DistrictPolicies;
+  archTheme?: DistrictArchTheme;
+}
+
+export interface TransitLine {
+  id: string;
+  civId: number;
+  name?: string;
+  color?: string;
+  from: Coord;
+  to: Coord;
+  mode: TransitMode;
+  serviceKind?: 'passenger' | 'freight' | 'express';
+  fleetSize?: number;
+  fareTier?: 'free' | 'standard' | 'premium';
+  customEdited?: boolean;
+  riders: number;
+  peakLoadPct?: number;
+  fareRevenue?: number;
+  operatingCost?: number;
+  path?: Coord[];
+  stops?: Coord[];
+  isTransferHub?: boolean;
+}
+
+export type OverlayMode =
+  | 'none'
+  | 'realms'
+  | 'zoning'
+  | 'fertility'
+  | 'resources'
+  | 'faith'
+  | 'threats'
+  | 'civic'
+  | 'trade'
+  | 'traffic'
+  | 'land_value'
+  | 'utilities'
+  | 'noise';
+
+export type MapPreset =
+  | 'living_pantheon'
+  | 'archipelago_realms'
+  | 'twin_continents'
+  | 'volcanic_caldera';
+
+export interface Coord {
+  x: number;
+  y: number;
+}
+
+export type CameraRotation = 0 | 1 | 2 | 3;
+export type SurveyGridMode = 'off' | 'build' | 'full';
+export type RoadAutoZoneChoice = 'none' | 'residential' | 'commercial' | 'industrial';
+
+export interface CameraState {
+  x: number;
+  y: number;
+  zoom: number;
+  rotation?: CameraRotation;
+}
+
+export interface Tile {
+  x: number;
+  y: number;
+  terrain: TerrainType;
+  elevation: ElevationLevel;
+  moisture: number;
+  fertility: number;
+  resourceNode: ResourceNode;
+  resourceAmount: number;
+  ownerCivId: number | null;
+  zone: ZoneCategory;
+  zoneDensity: ZoneDensity;
+  structure: StructureType;
+  structureEra: EraId;
+  level: 1 | 2 | 3;
+  hp: number;
+  maxHp: number;
+  buildProgress: number;
+  blessedTimer: number;
+  plagueTimer: number;
+  onFire: number;
+  lavaAge: number;
+  variant: number;
+  roadStyle?: RoadStyle;
+  subwayTunnel?: boolean;
+  hasSubwayStation?: boolean;
+  waterPipe?: boolean;
+  hasRailCrossing?: boolean;
+  hasOverpass?: boolean;
+  isTunnel?: boolean;
+  hasBusStop?: boolean;
+  transferHub?: boolean;
+  roadConnected?: boolean;
+  trafficLoad?: number;
+  landValue?: number;
+  pollution?: number;
+  powered?: boolean;
+  watered?: boolean;
+  missingUtility?: UtilityShortage;
+  transitCoverage?: number;
+  wasteLoad?: number;
+  crimeRisk?: number;
+  fireCoverage?: boolean;
+  safetyCoverage?: boolean;
+  sanitationCoverage?: boolean;
+  educationAccess?: number;
+  districtId?: number | null;
+  retailStock?: number;
+  historic?: boolean;
+  breached?: boolean;
+  blockaded?: boolean;
+  multiTileOrigin?: Coord | null;
+  multiTileSize?: { w: number; h: number } | null;
+  drawbridgeOpen?: boolean;
+  roadDir?: CardinalDir8;
+  diagEdges?: number;
+  bridgeKind?: BridgeKind;
+  bridgeGroupId?: number;
+  elevatedDeck?: ElevatedDeckState;
+  tunnelTube?: MountainTunnelTube;
+  manualStopKind?: 'bus' | 'tram';
+  tollFee?: 1 | 2 | 4;
+  tollRevenue?: number;
+  roadCondition?: number;
+  noiseLevel?: number;
+  parkingOccupancyPct?: number;
+  bottleneckDelaySec?: number;
+  dirFlow?: [number, number, number, number];
+  roadWithin4?: boolean;
+  hasWaterfall?: boolean;
+}
+
+export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
+export type MilitaryStance = 'guard' | 'rally' | 'assault';
+export type MusterRoleChoice =
+  | 'auto'
+  | 'soldier'
+  | 'archer'
+  | 'ranger'
+  | 'cavalry'
+  | 'sapper'
+  | 'siege'
+  | 'mage'
+  | 'paladin'
+  | 'warship';
+export type RelationState = 'war' | 'neutral' | 'trade' | 'alliance';
+export type WarRelicId =
+  | 'sunforged_banner'
+  | 'aegis_bulwark'
+  | 'stormcaller_horn'
+  | 'leviathan_sextant'
+  | 'titan_heartstone';
+
+export interface WarRelicState {
+  id: WarRelicId;
+  unlocked: boolean;
+  equipped: boolean;
+  foundYear?: number;
+}
+
+export type InvasionKind = 'raider_fleet' | 'warband' | 'titan_siege';
+
+export interface InvasionEvent {
+  id: number;
+  kind: InvasionKind;
+  title: string;
+  direction: 'North' | 'South' | 'East' | 'West';
+  spawnX: number;
+  spawnY: number;
+  targetCivId: number;
+  leaderUnitId: number | null;
+  unitIds: number[];
+  active: boolean;
+  startedYear: number;
+}
+export type CityOrdinanceId = 'transit_subsidy' | 'clean_air' | 'night_markets' | 'free_clinics';
+export type DepartmentBudgetId = 'roadsTransit' | 'firePolice' | 'educationHealth' | 'utilities';
+
+export interface DepartmentBudget {
+  roadsTransit: number;
+  firePolice: number;
+  educationHealth: number;
+  utilities: number;
+}
+
+export type DeityAspectId =
+  | 'sun_architect'
+  | 'ocean_sovereign'
+  | 'forge_titan'
+  | 'verdant_shepherd';
+
+export interface BorderEdgeConnection {
+  id: string;
+  side: 'N' | 'S' | 'E' | 'W';
+  x: number;
+  y: number;
+  kind: 'highway' | 'rail' | 'sea';
+  civId: number;
+}
+
+export interface NeighborContract {
+  id: string;
+  kind: 'export_power' | 'export_goods' | 'import_food' | 'import_stone';
+  kindLabel: string;
+  active: boolean;
+  ratePerTick: number;
+  goldDeltaPerTick: number;
+  connectedBy: 'highway' | 'rail' | 'sea';
+}
+
+export interface CivicDilemmaChoice {
+  id: string;
+  label: string;
+  summary: string;
+}
+
+export interface CivicDilemma {
+  id: string;
+  kind: 'worlds_fair' | 'grand_festival' | 'merchant_armada';
+  title: string;
+  description: string;
+  choices: CivicDilemmaChoice[];
+}
+
+export interface CrossCivLaborSummary {
+  residentsWorkingAbroad: number;
+  foreignWorkersIn: number;
+  roadCommuters: number;
+  railCommuters: number;
+  ferryCommuters: number;
+  netWageTaxGold: number;
+  sharedLaborPool: number;
+}
+
+export interface ToolPreviewDetails {
+  totalFaith: number;
+  woodCost: number;
+  stoneCost: number;
+  goldCost: number;
+  housingDelta: number;
+  jobsDelta: number;
+  validTiles: number;
+  label: string;
+}
+
+export interface SeaportExportReport {
+  civId: number;
+  seaportCount: number;
+  activeSeaports: number;
+  blockadedSeaports: number;
+  activeCargoShips: number;
+  surplusGoods: number;
+  exportedGoods: number;
+  goldPerTick: number;
+}
+
+export interface SeasonModifiers {
+  powerDemandMult: number;
+  harvestMult: number;
+  waterDemandMult: number;
+  growthMult: number;
+  label: string;
+}
+
+export interface NightModifiers {
+  isNight: boolean;
+  nightFactor: number;
+  powerDemandMult: number;
+  commercialNightMult: number;
+  industrialDayMult: number;
+  label: string;
+}
+
+export interface DeityModifiers {
+  aspect: DeityAspectId | null;
+  perkTier: number;
+  festivalActive: boolean;
+  faithRateMult: number;
+  knowledgeMult: number;
+  buildSpeedMult: number;
+  harvestMult: number;
+  goodsOutputMult: number;
+  seaportGoldMult: number;
+  ferrySpeedMult: number;
+  healthBonus: number;
+  smogScrubMult: number;
+  popGrowthMult: number;
+  fortHpMult: number;
+  combatAtkMult: number;
+}
+
+export interface MegaWonderDef {
+  type: StructureType;
+  name: string;
+  icon: string;
+  width: number;
+  height: number;
+  minEra: EraId;
+  favoredAspect: DeityAspectId;
+  affinityDiscount: number;
+  coastal?: boolean;
+  summary: string;
+}
+
+export interface CommuteStats {
+  civId: number;
+  totalDailyTrips: number;
+  avgCommuteMin: number;
+  modeSplitPct: Record<CommuteMode, number>;
+  freightRailSharePct: number;
+  parkAndRideTransfers: number;
+  transitRidership: number;
+  transitFareGold: number;
+  transitUpkeepGold: number;
+  fareboxRecoveryPct: number;
+  totalTollGold: number;
+  avgRoadCondition: number;
+  potholedRoadCount: number;
+  avgNoise: number;
+  topBottlenecks: Array<{ x: number; y: number; delaySec: number; vcRatio: number }>;
+}
+
+export interface SimulatedOdFlow {
+  origin: Coord;
+  dest: Coord;
+  category: 'commute' | 'retail' | 'freight' | 'civic';
+  primaryMode: CommuteMode | 'freight_rail';
+  trips: number;
+  travelMin: number;
+  transferPoint?: Coord;
+  path: Coord[];
+}
+
+export interface CorridorDragPlan {
+  mode: 'ortho_l' | 'diagonal_45' | 'straight_lock' | 'block_ring' | 'highway_2wide';
+  coords: Coord[];
+  diagEdgesByKey: Map<string, number>;
+  dirByKey: Map<string, CardinalDir8>;
+  bridgeSpans: Array<{ coords: Coord[]; waterDepth: 'shallow' | 'deep'; spanLen: number }>;
+  tunnelBores: Array<{ entry: Coord; exit: Coord; interior: Coord[]; axis: 'NS' | 'EW' }>;
+  slopeTiles: Coord[];
+  snapTarget?: Coord;
+  cost: { wood: number; stone: number; gold: number; faith: number };
+  valid: boolean;
+  invalidReason?: string;
+}
+
+export interface NewsHeadline {
+  id: string;
+  text: string;
+  severity: 'info' | 'good' | 'warn' | 'urgent' | 'deal';
+  focusTile?: Coord;
+  actionKind?: 'petition' | 'route_query' | 'city_hall';
+}
+
+export type BusinessDealId =
+  | 'regional_highway_grant'
+  | 'freight_logistics_hub'
+  | 'eco_transit_initiative'
+  | 'grand_casino_strip'
+  | 'waste_to_energy'
+  | 'toll_bridge_charter';
+
+export interface ActiveBusinessDeal {
+  id: BusinessDealId;
+  acceptedYear: number;
+  active: boolean;
+}
+
+export interface AdvisorPetition {
+  id: string;
+  dealId: BusinessDealId;
+  advisorName: string;
+  advisorRole: string;
+  title: string;
+  description: string;
+  upsideSummary: string;
+  downsideSummary: string;
+  upfrontGold: number;
+  goldPerTick: number;
+}
+
+export type CreditRating = 'AAA' | 'AA' | 'A' | 'BBB' | 'Junk';
+
+export interface MunicipalBond {
+  id: string;
+  tier: 'civic' | 'infrastructure' | 'megaproject';
+  label: string;
+  principal: number;
+  remainingTicks: number;
+  totalTicks: number;
+  paymentPerTick: number;
+  interestRatePct: number;
+}
+
+export type ScenarioId =
+  | 'gridlock_bay'
+  | 'twin_peaks_pass'
+  | 'archipelago_logistics'
+  | 'caldera_recovery';
+
+export interface ScenarioObjective {
+  id: string;
+  label: string;
+  currentText: string;
+  targetText: string;
+  met: boolean;
+  progressPct: number;
+}
+
+export interface ActiveScenarioState {
+  id: ScenarioId;
+  title: string;
+  startYear: number;
+  deadlineYear: number;
+  completed: boolean;
+  failed: boolean;
+  medal?: 'bronze' | 'silver' | 'gold';
+  objectives: ScenarioObjective[];
+}
+
+export type FollowTarget =
+  | { kind: 'unit'; unitId: number }
+  | { kind: 'transit_line'; lineId: string; vehicleIdx: number };
+
+export interface Civilization {
+  id: number;
+  name: string;
+  color: string;
+  accentColor: string;
+  era: EraId;
+  isAlive: boolean;
+  capital: Coord | null;
+  cities: Coord[];
+  food: number;
+  wood: number;
+  stone: number;
+  gold: number;
+  knowledge: number;
+  educationLevel: number;
+  health: number;
+  residents: number;
+  population: number;
+  housingCap: number;
+  lastPopGrowth?: number;
+  doctrine: CivDoctrine;
+  militaryStance?: MilitaryStance;
+  vassalOf?: number | null;
+  autoBuild: boolean;
+  rallyPoint: Coord | null;
+  avatarUnitId: number | null;
+  wonderBuilt: boolean;
+  taxRate: number;
+  ordinances: Record<CityOrdinanceId, boolean>;
+  budget?: DepartmentBudget;
+  relations: Record<number, RelationState>;
+  deityAspect?: DeityAspectId | null;
+  deityPerkTier?: number;
+  deitySwitchCooldown?: number;
+  festivalTimer?: number;
+  festivalCooldown?: number;
+  neighborContracts?: NeighborContract[];
+  crossCivLabor?: CrossCivLaborSummary;
+  activeDeals?: ActiveBusinessDeal[];
+  bonds?: MunicipalBond[];
+  creditRating?: CreditRating;
+  commuteStats?: CommuteStats;
+}
+
+export type UnitRole =
+  | 'villager'
+  | 'builder'
+  | 'priest'
+  | 'trader'
+  | 'boat'
+  | 'soldier'
+  | 'avatar'
+  | 'dragon'
+  | 'behemoth'
+  | 'wildlife'
+  | 'scholar'
+  | 'archer'
+  | 'ranger'
+  | 'cavalry'
+  | 'sapper'
+  | 'siege'
+  | 'mage'
+  | 'paladin'
+  | 'warship'
+  | 'airship'
+  | 'kraken'
+  | 'bus'
+  | 'tram'
+  | 'fire_engine'
+  | 'medic_cart'
+  | 'sanitation_truck'
+  | 'delivery_van'
+  | 'train'
+  | 'freight_train'
+  | 'ferry'
+  | 'cargo_ship'
+  | 'parade_float';
+
+export interface UnitAgent {
+  id: number;
+  role: UnitRole;
+  civId: number | null;
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+  state: 'idle' | 'move' | 'work' | 'return' | 'patrol' | 'combat';
+  homeX: number;
+  homeY: number;
+  carryType: 'none' | 'food' | 'wood' | 'stone' | 'gold' | 'lore';
+  carryAmount: number;
+  hp: number;
+  maxHp: number;
+  attack: number;
+  cooldown: number;
+  era: EraId;
+  animPhase: number;
+  stateTimer: number;
+  xp?: number;
+  orderType?: 'move' | 'attack_unit' | 'attack_tile' | 'hold';
+  orderX?: number;
+  orderY?: number;
+  orderTargetId?: number;
+  inSupply?: boolean;
+  outOfSupplyTimer?: number;
+  isRaider?: boolean;
+  isInvasionLeader?: boolean;
+  railDestX?: number;
+  railDestY?: number;
+  lineId?: string;
+  routeWaypointIdx?: number;
+  routeDir?: 1 | -1;
+}
+
+export type WeatherType = 'rain' | 'storm' | 'solar_blessing' | 'tornado';
+
+export interface WeatherCell {
+  id: number;
+  type: WeatherType;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  duration: number;
+  maxDuration: number;
+}
+
+export type EffectType =
+  | 'lightning'
+  | 'meteor'
+  | 'shockwave'
+  | 'faith_mote'
+  | 'steam'
+  | 'fire_breath'
+  | 'spark'
+  | 'banner_pulse'
+  | 'projectile'
+  | 'fireworks';
+
+export interface VisualEffect {
+  id: number;
+  type: EffectType;
+  x: number;
+  y: number;
+  x2?: number;
+  y2?: number;
+  timer: number;
+  maxTimer: number;
+  color?: string;
+  label?: string;
+}
+
+export interface OracleReport {
+  id: string;
+  name: string;
+  role: string;
+  status: 'good' | 'warn' | 'urgent';
+  summary: string;
+  details: string[];
+  focusTile?: Coord;
+}
+
+export interface ChronicleEntry {
+  id: number;
+  text: string;
+  severity: 'info' | 'good' | 'warn' | 'urgent';
+  focusTile?: Coord;
+}
+
+export interface HistorySample {
+  year: number;
+  totalPop: number;
+  chosenPop: number;
+  faith: number;
+  avgEra: number;
+  gold?: number;
+  landValue?: number;
+  pollution?: number;
+  traffic?: number;
+  transit?: number;
+  bondDebt?: number;
+}
+
+export type TradeRouteMode = 'land' | 'sea' | 'air';
+
+export interface TradeRoute {
+  id: string;
+  fromCivId: number;
+  toCivId: number;
+  fromCity: Coord;
+  toCity: Coord;
+  mode: TradeRouteMode;
+  goldPerTick: number;
+  active: boolean;
+}
+
+export type VictoryType = 'wonder' | 'faith_culture' | 'diplomatic' | 'conquest';
+
+export interface VictoryProgress {
+  type: VictoryType;
+  label: string;
+  current: number;
+  target: number;
+  pct: number;
+  achieved: boolean;
+}
+
+export interface VictoryRecord {
+  type: VictoryType;
+  winnerCivId: number;
+  winnerName: string;
+  year: number;
+}
+
+export interface WorldSnapshot {
+  version: number;
+  schemaRevision?: number;
+  worldName: string;
+  year: number;
+  month: number;
+  totalTicks: number;
+  faith: number;
+  maxFaith: number;
+  infiniteMana: boolean;
+  dayTime: number;
+  autoCycleDay: boolean;
+  chosenCivId: number;
+  activeZoneDensity?: ZoneDensity;
+  activeRoadStyle?: RoadStyle;
+  activeMusterRole?: MusterRoleChoice;
+  autoZoneGridRoads?: boolean;
+  roadAutoZone?: RoadAutoZoneChoice;
+  tiles: Tile[][];
+  civs: Civilization[];
+  units: UnitAgent[];
+  weather: WeatherCell[];
+  tradeRoutes?: TradeRoute[];
+  districts?: CityDistrict[];
+  transitLines?: TransitLine[];
+  activeDistrictId?: number | null;
+  relics?: WarRelicState[];
+  invasions?: InvasionEvent[];
+  victory?: VictoryRecord | null;
+  borderConnections?: BorderEdgeConnection[];
+  activeDilemma?: CivicDilemma | null;
+  resolvedDilemmaIds?: string[];
+  deityAspect?: DeityAspectId | null;
+  festivalTimer?: number;
+  festivalCooldown?: number;
+  activeBridgeKind?: BridgeKind;
+  autoApproveTunnels?: boolean;
+  pendingPetition?: AdvisorPetition | null;
+  activeScenario?: ActiveScenarioState | null;
+  commuteStatsByCiv?: Record<number, CommuteStats>;
+  history: HistorySample[];
+}
+
+export interface WorldContext {
+  worldName: string;
+  year: number;
+  month: number;
+  totalTicks: number;
+  season: Season;
+  faith: number;
+  maxFaith: number;
+  infiniteMana: boolean;
+  dayTime: number;
+  autoCycleDay: boolean;
+  chosenCivId: number;
+  activeZoneDensity: ZoneDensity;
+  activeRoadStyle: RoadStyle;
+  activeMusterRole: MusterRoleChoice;
+  activeBridgeKind?: BridgeKind;
+  autoApproveTunnels?: boolean;
+  tiles: Tile[][];
+  civs: Civilization[];
+  units: UnitAgent[];
+  weather: WeatherCell[];
+  effects: VisualEffect[];
+  chronicle: ChronicleEntry[];
+  tradeRoutes: TradeRoute[];
+  districts: CityDistrict[];
+  transitLines: TransitLine[];
+  activeDistrictId: number | null;
+  relics: WarRelicState[];
+  invasions: InvasionEvent[];
+  victory: VictoryRecord | null;
+  borderConnections?: BorderEdgeConnection[];
+  activeDilemma?: CivicDilemma | null;
+  resolvedDilemmaIds?: string[];
+  pendingPetition?: AdvisorPetition | null;
+  activeScenario?: ActiveScenarioState | null;
+  newsFeed?: NewsHeadline[];
+  odFlowIndex?: Map<string, SimulatedOdFlow[]>;
+  commuteStatsByCiv?: Map<number, CommuteStats>;
+  history: HistorySample[];
+  nextId(): number;
+  rng(): number;
+  getCiv(id: number | null): Civilization | undefined;
+  addChronicle(
+    text: string,
+    severity: 'info' | 'good' | 'warn' | 'urgent',
+    focusTile?: Coord
+  ): void;
+  addFaith(amount: number): void;
+  spendFaith(amount: number): boolean;
+  spawnEffect(effect: Omit<VisualEffect, 'id'>): void;
+  spawnUnit(unit: Omit<UnitAgent, 'id'>): UnitAgent;
+  destroyStructureAt(x: number, y: number, leaveRuins?: boolean): void;
+  markTileDirty?(x: number, y: number): void;
+  recalculatePopAndCap(): void;
+  previewToolDetails?(tool: ToolId, coords: Coord[]): ToolPreviewDetails;
+  resolveCivicDilemma?(dilemmaId: string, choiceId: string): boolean | void;
+  selectDeityAspect?(aspect: DeityAspectId): boolean | void;
+  triggerStreetFestival?(): boolean | void;
+}

@@ -1,0 +1,186 @@
+import {
+  CityDistrict,
+  Civilization,
+  Coord,
+  DistrictArchTheme,
+  DistrictPolicies,
+  DistrictSpecialization,
+  MAP_SIZE,
+  Tile,
+  WorldContext,
+} from '../types.ts';
+
+export const DISTRICT_THEME_DEFS: Record<
+  DistrictArchTheme,
+  { label: string; summary: string }
+> = {
+  auto_era: {
+    label: 'Auto (Era Adaptive)',
+    summary: 'Transitions naturally from Classical brick to Art Deco and Glass towers with Age.',
+  },
+  classical_mediterranean: {
+    label: 'Classical Mediterranean',
+    summary: 'Limestone colonnades, warm terracotta tiles, and arched plazas.',
+  },
+  brick_art_deco: {
+    label: 'Brick & Art Deco',
+    summary: 'Warm sandstone setbacks, gilded copper crowns, and historic brownstone bays.',
+  },
+  glass_metropolis: {
+    label: 'Glass Metropolis',
+    summary: 'Reflective curtain-wall facades, sky-bridges, and sleek steel louvers.',
+  },
+  living_pantheon: {
+    label: 'Living Pantheon Solarpunk',
+    summary: 'Hanging terraced gardens, biophilic timber fins, and skylight domes.',
+  },
+};
+
+export const DISTRICT_PALETTE = [
+  '#38bdf8',
+  '#f472b6',
+  '#a78bfa',
+  '#34d399',
+  '#fbbf24',
+  '#fb923c',
+] as const;
+
+export const DISTRICT_SPEC_DEFS: Record<
+  DistrictSpecialization,
+  { label: string; badge: string; summary: string }
+> = {
+  general: {
+    label: 'Balanced Mixed Ward',
+    badge: 'Mixed',
+    summary: 'Standard balanced zoning across Residential, Commercial, and Industrial lots.',
+  },
+  forestry: {
+    label: 'Forestry & Timber Guild',
+    badge: 'Forestry',
+    summary: 'Favors Lumber Mills & Workshops (+30% local Wood output).',
+  },
+  mining: {
+    label: 'Mining & Quarry District',
+    badge: 'Mining',
+    summary: 'Favors Mines & Forges (+30% local Stone output).',
+  },
+  agri_food: {
+    label: 'Fertile Farming Greenbelt',
+    badge: 'Farming',
+    summary: 'Favors Farms & Granaries (+30% local Food output & +5 Land Value).',
+  },
+  tech_office: {
+    label: 'High-Tech Office Park',
+    badge: 'Tech HQ',
+    summary: 'Age III+ C/I plots promote cleanly to Office Towers (+25% local Gold & Lore).',
+  },
+  tourism_leisure: {
+    label: 'Tourism & Leisure Quarter',
+    badge: 'Leisure',
+    summary: 'Favors Taverns & Emporiums (+30% local Commerce, Culture & Waterfront Gold).',
+  },
+};
+
+const ATMOSPHERIC_DISTRICT_NAMES = [
+  'Harbor Ward',
+  'Sunlit Promenade',
+  'Amber Heights',
+  "Scholar's Green",
+  'Ironworks Quarter',
+  'Cedar Commons',
+  'Marble Terrace',
+  'Crown Plaza',
+  'Silver Creek',
+  'Old Town Exchange',
+  'Botanic Row',
+  'Skyline Point',
+];
+
+export function createDefaultDistrictPolicies(): DistrictPolicies {
+  return {
+    highRiseBan: false,
+    ecoDistrict: false,
+    freeTransitPass: false,
+    taxRelief: false,
+  };
+}
+
+export function generateDistrictName(civ: Civilization, index: number): string {
+  const prefix = civ.name.slice(0, 3);
+  if (index < ATMOSPHERIC_DISTRICT_NAMES.length) {
+    return ATMOSPHERIC_DISTRICT_NAMES[index];
+  }
+  return `${prefix} Ward ${index + 1}`;
+}
+
+export function getDistrictForTile(ctx: WorldContext, t: Tile): CityDistrict | undefined {
+  if (t.districtId === null || t.districtId === undefined) return undefined;
+  return ctx.districts.find((d) => d.id === t.districtId);
+}
+
+export function ensureActiveDistrict(ctx: WorldContext, civ: Civilization): CityDistrict {
+  if (ctx.activeDistrictId !== null) {
+    const found = ctx.districts.find((d) => d.id === ctx.activeDistrictId && d.civId === civ.id);
+    if (found) return found;
+  }
+  const existingForCiv = ctx.districts.filter((d) => d.civId === civ.id);
+  if (existingForCiv.length > 0 && ctx.activeDistrictId === null) {
+    ctx.activeDistrictId = existingForCiv[0].id;
+    return existingForCiv[0];
+  }
+  const nextIdx = ctx.districts.length;
+  const created: CityDistrict = {
+    id: ctx.nextId(),
+    civId: civ.id,
+    name: generateDistrictName(civ, existingForCiv.length),
+    color: DISTRICT_PALETTE[nextIdx % DISTRICT_PALETTE.length],
+    specialization: 'general',
+    policies: createDefaultDistrictPolicies(),
+    archTheme: 'auto_era',
+  };
+  ctx.districts.push(created);
+  ctx.activeDistrictId = created.id;
+  return created;
+}
+
+export function computeDistrictSummaries(
+  ctx: WorldContext,
+  civId?: number
+): Array<{ district: CityDistrict; tileCount: number; centroid: Coord | null }> {
+  const coordsById = new Map<number, Coord[]>();
+  for (let y = 0; y < MAP_SIZE; y++) {
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const did = ctx.tiles[y][x].districtId;
+      if (did === null || did === undefined) continue;
+      let list = coordsById.get(did);
+      if (!list) {
+        list = [];
+        coordsById.set(did, list);
+      }
+      list.push({ x, y });
+    }
+  }
+
+  const result: Array<{ district: CityDistrict; tileCount: number; centroid: Coord | null }> = [];
+  for (const district of ctx.districts) {
+    if (civId !== undefined && district.civId !== civId) continue;
+    const coords = coordsById.get(district.id) ?? [];
+    let centroid: Coord | null = null;
+    if (coords.length > 0) {
+      const avgX = coords.reduce((s, c) => s + c.x, 0) / coords.length;
+      const avgY = coords.reduce((s, c) => s + c.y, 0) / coords.length;
+      let best = coords[0];
+      let bestD = Infinity;
+      for (const c of coords) {
+        const d = Math.hypot(c.x - avgX, c.y - avgY);
+        if (d < bestD) {
+          bestD = d;
+          best = c;
+        }
+      }
+      centroid = { x: best.x, y: best.y };
+    }
+    result.push({ district, tileCount: coords.length, centroid });
+  }
+  return result;
+}

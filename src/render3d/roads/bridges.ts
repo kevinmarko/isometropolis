@@ -1,0 +1,691 @@
+/**
+ * All 6 BridgeKind archetypes (suspension, steel_truss, stone_arch, causeway,
+ * wooden_trestle, drawbridge) plus rail_bridge and canal drawbridges.
+ */
+import { BridgeKind, Tile } from '../../types.ts';
+import type { ChunkBuildContext } from '../chunkTypes.ts';
+import { WATER_Y, tileBaseY } from '../coords3d.ts';
+import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
+import { emitSlopedBoxSoffit } from './elevated.ts';
+import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt } from './splines.ts';
+import { emitSlopedCurb } from './surfaceRoads.ts';
+
+const C = {
+  asphalt: rgb('#3f454f'),
+  white: rgb('#f1f5f9'),
+  yellow: rgb('#facc15'),
+  concrete: rgb('#9ca3af'),
+  concreteLight: rgb('#cbd5e1'),
+  concreteCap: rgb('#e2e8f0'),
+  girder: rgb('#7f8895'),
+  caisson: rgb('#8f96a0'),
+  // Golden Gate suspension
+  ggRed: rgb('#c93d26'),
+  ggBright: rgb('#e25238'),
+  ggCable: rgb('#d84a30'),
+  beaconRed: rgb('#ef4444'),
+  // Steel truss
+  steelLight: rgb('#cfd9e3'),
+  steelMid: rgb('#889bb0'),
+  steelDark: rgb('#5e7185'),
+  // Stone arch / causeway / drawbridge
+  stoneLight: rgb('#c9bfa9'),
+  stoneMid: rgb('#a39985'),
+  stoneDark: rgb('#787061'),
+  archVault: rgb('#4e473c'),
+  slateRoof: rgb('#334155'),
+  warmLamp: rgb('#fde68a'),
+  // Timber
+  woodDeck: rgb('#8b5a2b'),
+  woodBent: rgb('#693f1c'),
+  woodRail: rgb('#9c6836'),
+  // Rail
+  ballast: rgb('#524e48'),
+  tieWood: rgb('#5a381e'),
+  railSteel: rgb('#dce2ea'),
+  // Canal water under elevated drawbridge
+  canalWater: rgb('#0e7490'),
+  canalStone: rgb('#8d8980'),
+  canalCoping: rgb('#d8d2c2'),
+};
+
+/** Emits a 3D strut/cable cylinder-like box between two 3D points `a` and `b`. */
+function emitStrut3D(g: GeoBatch, a: V3, b: V3, radius: number, col: RGB): void {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const dz = b[2] - a[2];
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-4) return;
+  const ux = dx / len;
+  const uy = dy / len;
+  const uz = dz / len;
+
+  // Orthonormal basis perpendicular to u
+  let px = -uz;
+  let py = 0;
+  let pz = ux;
+  let plen = Math.hypot(px, pz);
+  if (plen < 1e-4) {
+    px = 1;
+    py = 0;
+    pz = 0;
+    plen = 1;
+  } else {
+    px /= plen;
+    pz /= plen;
+  }
+  // q = u x p
+  const qx = uy * pz - uz * py;
+  const qy = uz * px - ux * pz;
+  const qz = ux * py - uy * px;
+
+  const off = (s1: number, s2: number, p: V3): V3 => [
+    p[0] + (px * s1 + qx * s2) * radius,
+    p[1] + (py * s1 + qy * s2) * radius,
+    p[2] + (pz * s1 + qz * s2) * radius,
+  ];
+
+  const a0 = off(1, 1, a), a1 = off(-1, 1, a), a2 = off(-1, -1, a), a3 = off(1, -1, a);
+  const b0 = off(1, 1, b), b1 = off(-1, 1, b), b2 = off(-1, -1, b), b3 = off(1, -1, b);
+  const dark = shade(col, 0.88);
+  g.quad(a0, a1, b1, b0, col);
+  g.quad(a1, a2, b2, b1, dark);
+  g.quad(a2, a3, b3, b2, dark);
+  g.quad(a3, a0, b0, b3, col);
+}
+
+function emitBridgePier(g: GeoBatch, cx: number, cz: number, deckBottomY: number, widthX: number, widthZ: number): void {
+  const bot = WATER_Y - 0.18;
+  const h = deckBottomY - bot;
+  if (h <= 0.02) return;
+  g.box(cx, bot, cz, widthX, h, widthZ, C.caisson, { top: C.concreteLight });
+  g.box(cx, bot, cz, widthX + 0.08, 0.22, widthZ + 0.08, shade(C.caisson, 0.86));
+}
+
+function sampleBridgeTileLine(
+  ctx: ChunkBuildContext,
+  tx: number,
+  ty: number,
+  axis: 'NS' | 'EW',
+  latCenter: number,
+  segs = 4
+): V3[] {
+  const { mesh, tiles } = ctx;
+  const pts: V3[] = [];
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs;
+    const x = axis === 'EW' ? tx + u : latCenter;
+    const z = axis === 'NS' ? ty + u : latCenter;
+    const uSample = i === segs ? 1 - 1e-5 : u;
+    const sx = axis === 'EW' ? tx + uSample : latCenter;
+    const sz = axis === 'NS' ? ty + uSample : latCenter;
+    const y = getRoadDeckHeightAt(mesh, tiles, sx, sz, 'bridge');
+    pts.push([x, y, z]);
+  }
+  return pts;
+}
+
+function emitDashedBridge(g: GeoBatch, pts: V3[], width: number, col: RGB, lift: number, offset = 0): void {
+  const dashLen = 0.16;
+  const gapLen = 0.14;
+  const cycle = dashLen + gapLen;
+  let acc = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    if (len < 1e-4) continue;
+    let d = 0;
+    while (d < len) {
+      const mod = (acc + d) % cycle;
+      if (mod < dashLen) {
+        const take = Math.min(len - d, dashLen - mod);
+        const u0 = d / len;
+        const u1 = (d + take) / len;
+        g.ribbon(
+          [
+            [a[0] + (b[0] - a[0]) * u0, a[1] + (b[1] - a[1]) * u0, a[2] + (b[2] - a[2]) * u0],
+            [a[0] + (b[0] - a[0]) * u1, a[1] + (b[1] - a[1]) * u1, a[2] + (b[2] - a[2]) * u1],
+          ],
+          width,
+          col,
+          lift,
+          offset
+        );
+        d += take;
+      } else {
+        d += Math.min(len - d, cycle - mod);
+      }
+    }
+    acc += len;
+  }
+}
+
+function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): void {
+  const { tiles } = ctx;
+  const gGround = ctx.batches.ground;
+  const gSolid = ctx.batches.solid;
+  const gMetal = ctx.batches.metal;
+  const gEmis = ctx.batches.emissive;
+
+  const info = getBridgeSpanInfo(tiles, tx, ty);
+  const latCount = info.latMax - info.latMin + 1;
+  // For 2-wide suspension bridge, emit unified structure from latPrimary only
+  if (latCount >= 2 && !info.isLatPrimary) return;
+
+  const latCenter = (info.latMin + info.latMax + 1) * 0.5;
+  const deckW = latCount >= 2 ? 1.88 : 0.88;
+  const cableHalfOff = latCount >= 2 ? 0.90 : 0.42;
+
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, latCenter, 4);
+  emitSlopedBoxSoffit(gSolid, pts, deckW, 0.09, C.girder, -0.002);
+  gGround.ribbon(pts, deckW, C.asphalt, 0);
+
+  // Outer concrete/steel barriers + center median if 2-wide
+  emitSlopedCurb(gSolid, pts, deckW * 0.5 - 0.03, 0.068, -0.005, 0.065, C.ggRed, C.ggBright);
+  emitSlopedCurb(gSolid, pts, -(deckW * 0.5 - 0.03), 0.068, -0.005, 0.065, C.ggRed, C.ggBright);
+  if (latCount >= 2) {
+    emitSlopedCurb(gSolid, pts, 0, 0.055, -0.005, 0.065, C.concreteLight, C.concreteCap);
+    gGround.ribbon(pts, 0.018, C.yellow, 0.002, 0.08);
+    gGround.ribbon(pts, 0.018, C.yellow, 0.002, -0.08);
+    emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, 0.46);
+    emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, -0.46);
+  } else {
+    emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, 0);
+  }
+
+  // Parabolic suspension cable profile across the entire span
+  const spanLen = Math.max(1, info.spanLen);
+  const t0S = (info.towerIndices[0] + 0.5) / spanLen;
+  const t1S = (info.towerIndices[info.towerIndices.length - 1] + 0.5) / spanLen;
+  const midDeckY = pts[Math.floor(pts.length / 2)][1];
+  const towerCrownOffset = 1.48;
+  // Base deck height at tower locations (stay level with elevated end)
+  const towerRefY = info.isStartElevated || info.isEndElevated ? Math.max(info.startElevY, info.endElevY) : midDeckY;
+  const towerTopY = towerRefY + towerCrownOffset;
+
+  const cableYAtS = (s: number, localDeckY: number): number => {
+    const lowSagY = towerRefY + 0.15;
+    if (info.towerIndices.length === 1) {
+      const dist = Math.abs(s - t0S) / Math.max(0.25, t0S);
+      const y = towerTopY - (towerTopY - localDeckY) * dist * dist;
+      return Math.max(localDeckY + 0.07, y);
+    }
+    if (s <= t0S) {
+      const u = 1 - s / Math.max(0.05, t0S);
+      const y = towerTopY - (towerTopY - (info.isStartElevated ? info.startElevY : localDeckY)) * (u * u);
+      return Math.max(localDeckY + 0.07, y);
+    }
+    if (s >= t1S) {
+      const u = (s - t1S) / Math.max(0.05, 1 - t1S);
+      const endAnchorY = (info.isEndElevated ? info.endElevY : localDeckY) + 0.09;
+      const y = towerTopY - (towerTopY - endAnchorY) * (u * u);
+      return Math.max(localDeckY + 0.09, y);
+    }
+    // Center parabolic sag between towers
+    const midS = (t0S + t1S) * 0.5;
+    const halfSpan = Math.max(0.05, (t1S - t0S) * 0.5);
+    const u = (s - midS) / halfSpan;
+    return lowSagY + (towerTopY - lowSagY) * (u * u);
+  };
+
+  // Main cables & vertical suspender hangers
+  const cablePtsL: V3[] = [];
+  const cablePtsR: V3[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const u = i / (pts.length - 1);
+    const s = (info.indexInSpan + u) / spanLen;
+    const cy = cableYAtS(s, p[1]);
+    if (info.axis === 'EW') {
+      cablePtsL.push([p[0], cy, p[2] - cableHalfOff]);
+      cablePtsR.push([p[0], cy, p[2] + cableHalfOff]);
+    } else {
+      cablePtsL.push([p[0] - cableHalfOff, cy, p[2]]);
+      cablePtsR.push([p[0] + cableHalfOff, cy, p[2]]);
+    }
+  }
+  for (let i = 0; i < cablePtsL.length - 1; i++) {
+    emitStrut3D(gMetal, cablePtsL[i], cablePtsL[i + 1], 0.026, C.ggCable);
+    emitStrut3D(gMetal, cablePtsR[i], cablePtsR[i + 1], 0.026, C.ggCable);
+  }
+  // Vertical hangers
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i];
+    const cL = cablePtsL[i];
+    const cR = cablePtsR[i];
+    if (cL[1] > p[1] + 0.08) emitStrut3D(gMetal, [cL[0], p[1] + 0.05, cL[2]], cL, 0.011, C.ggBright);
+    if (cR[1] > p[1] + 0.08) emitStrut3D(gMetal, [cR[0], p[1] + 0.05, cR[2]], cR, 0.011, C.ggBright);
+  }
+
+  // Twin H-Towers at towerIndices
+  if (info.towerIndices.includes(info.indexInSpan)) {
+    const txC = info.axis === 'EW' ? tx + 0.5 : latCenter;
+    const tzC = info.axis === 'NS' ? ty + 0.5 : latCenter;
+    const caissonTop = WATER_Y + 0.14;
+    const caissonBot = WATER_Y - 0.18;
+    // Concrete caisson base straddling both cables
+    gSolid.box(
+      txC,
+      caissonBot,
+      tzC,
+      info.axis === 'EW' ? 0.34 : deckW + 0.28,
+      caissonTop - caissonBot,
+      info.axis === 'NS' ? 0.34 : deckW + 0.28,
+      C.caisson,
+      { top: C.concreteLight }
+    );
+
+    const towerH = towerTopY - caissonTop;
+    for (const s of [-1, 1]) {
+      const lx = info.axis === 'EW' ? txC : txC + s * cableHalfOff;
+      const lz = info.axis === 'NS' ? tzC : tzC + s * cableHalfOff;
+      // Stepped Art-Deco Golden Gate tower leg (lower, mid, upper tiers)
+      gMetal.box(lx, caissonTop, lz, 0.14, towerH * 0.45, 0.14, C.ggRed);
+      gMetal.box(lx, caissonTop + towerH * 0.45, lz, 0.11, towerH * 0.32, 0.11, C.ggBright);
+      gMetal.box(lx, caissonTop + towerH * 0.77, lz, 0.085, towerH * 0.23, 0.085, C.ggBright);
+      // Aviation warning beacon at crown
+      gEmis.box(lx, towerTopY + 0.025, lz, 0.045, 0.045, 0.045, C.beaconRed, { e: 1.0 });
+    }
+
+    // Portal cross-struts connecting the two legs
+    const strutHeights = [towerRefY - 0.12, towerRefY + 0.52, towerRefY + 1.02, towerTopY - 0.08];
+    for (const sy of strutHeights) {
+      gMetal.box(
+        txC,
+        sy,
+        tzC,
+        info.axis === 'EW' ? 0.09 : cableHalfOff * 2,
+        0.09,
+        info.axis === 'NS' ? 0.09 : cableHalfOff * 2,
+        C.ggBright
+      );
+    }
+  } else if (info.indexInSpan === info.spanLen - 1 && !info.isEndElevated) {
+    // Support pier under the far-shore approach ramp
+    const p = pts[2];
+    emitBridgePier(gSolid, p[0], p[2], p[1] - 0.09, info.axis === 'EW' ? 0.24 : deckW * 0.75, info.axis === 'NS' ? 0.24 : deckW * 0.75);
+  }
+}
+
+function emitSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number): void {
+  const { tiles } = ctx;
+  const gGround = ctx.batches.ground;
+  const gSolid = ctx.batches.solid;
+  const gMetal = ctx.batches.metal;
+
+  const info = getBridgeSpanInfo(tiles, tx, ty);
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? ty + 0.5 : tx + 0.5, 4);
+  const deckW = 0.88;
+
+  emitSlopedBoxSoffit(gSolid, pts, deckW, 0.08, C.girder, -0.002);
+  gGround.ribbon(pts, deckW, C.asphalt, 0);
+  emitSlopedCurb(gSolid, pts, 0.41, 0.055, -0.005, 0.055, C.concrete, C.concreteCap);
+  emitSlopedCurb(gSolid, pts, -0.41, 0.055, -0.005, 0.055, C.concrete, C.concreteCap);
+  emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, 0);
+
+  // Arch covers central navigable channel (s in [0.18, 0.82] for long spans, or [0, 1] for short spans)
+  const spanLen = Math.max(1, info.spanLen);
+  const archStartS = spanLen >= 6 ? 0.18 : 0.0;
+  const archEndS = spanLen >= 6 ? 0.82 : 1.0;
+  const sMidTile = (info.indexInSpan + 0.5) / spanLen;
+  const ribHalfOff = 0.42;
+
+  const archYAtS = (s: number, baseDeckY: number): number => {
+    if (s < archStartS || s > archEndS) return baseDeckY;
+    const u = (s - archStartS) / Math.max(0.1, archEndS - archStartS);
+    return baseDeckY + Math.sin(u * Math.PI) * 0.92;
+  };
+
+  if (sMidTile >= archStartS - 0.04 && sMidTile <= archEndS + 0.04) {
+    const ribL: V3[] = [];
+    const ribR: V3[] = [];
+    const lowerChordL: V3[] = [];
+    const lowerChordR: V3[] = [];
+
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const u = i / (pts.length - 1);
+      const s = (info.indexInSpan + u) / spanLen;
+      const clampedS = Math.max(archStartS, Math.min(archEndS, s));
+      const ay = archYAtS(clampedS, p[1]);
+      if (info.axis === 'EW') {
+        ribL.push([p[0], ay, p[2] - ribHalfOff]);
+        ribR.push([p[0], ay, p[2] + ribHalfOff]);
+        lowerChordL.push([p[0], p[1] + 0.05, p[2] - ribHalfOff]);
+        lowerChordR.push([p[0], p[1] + 0.05, p[2] + ribHalfOff]);
+      } else {
+        ribL.push([p[0] - ribHalfOff, ay, p[2]]);
+        ribR.push([p[0] + ribHalfOff, ay, p[2]]);
+        lowerChordL.push([p[0] - ribHalfOff, p[1] + 0.05, p[2]]);
+        lowerChordR.push([p[0] + ribHalfOff, p[1] + 0.05, p[2]]);
+      }
+    }
+
+    // Parabolic arch ribs, lower tie chord, vertical hangers, Warren diagonals & overhead wind bracing
+    for (let i = 0; i < ribL.length - 1; i++) {
+      emitStrut3D(gMetal, ribL[i], ribL[i + 1], 0.028, C.steelLight);
+      emitStrut3D(gMetal, ribR[i], ribR[i + 1], 0.028, C.steelLight);
+      emitStrut3D(gMetal, lowerChordL[i], lowerChordL[i + 1], 0.022, C.steelMid);
+      emitStrut3D(gMetal, lowerChordR[i], lowerChordR[i + 1], 0.022, C.steelMid);
+
+      // Vertical posts & diagonals
+      emitStrut3D(gMetal, lowerChordL[i], ribL[i], 0.015, C.steelMid);
+      emitStrut3D(gMetal, lowerChordR[i], ribR[i], 0.015, C.steelMid);
+      emitStrut3D(gMetal, lowerChordL[i], ribL[i + 1], 0.012, C.steelDark);
+      emitStrut3D(gMetal, lowerChordR[i], ribR[i + 1], 0.012, C.steelDark);
+
+      // Overhead lateral wind bracing where arch is high enough for vehicles underneath
+      if (ribL[i][1] > pts[i][1] + 0.34) {
+        emitStrut3D(gMetal, ribL[i], ribR[i], 0.016, C.steelLight);
+        if (i + 1 < ribR.length) {
+          emitStrut3D(gMetal, ribL[i], ribR[i + 1], 0.011, C.steelMid);
+        }
+      }
+    }
+    emitStrut3D(gMetal, lowerChordL[ribL.length - 1], ribL[ribL.length - 1], 0.015, C.steelMid);
+    emitStrut3D(gMetal, lowerChordR[ribR.length - 1], ribR[ribR.length - 1], 0.015, C.steelMid);
+  }
+
+  // Piers at arch abutments & approach viaducts
+  const pierInterval = Math.floor(info.indexInSpan) % 2 === 0;
+  const isArchAbutment =
+    Math.abs((info.indexInSpan + 0.5) / spanLen - archStartS) < 0.08 ||
+    Math.abs((info.indexInSpan + 0.5) / spanLen - archEndS) < 0.08;
+  if (isArchAbutment || (pierInterval && (sMidTile < archStartS || sMidTile > archEndS))) {
+    const p = pts[2];
+    emitBridgePier(
+      gSolid,
+      p[0],
+      p[2],
+      p[1] - 0.08,
+      info.axis === 'EW' ? (isArchAbutment ? 0.34 : 0.20) : 0.82,
+      info.axis === 'NS' ? (isArchAbutment ? 0.34 : 0.20) : 0.82
+    );
+  }
+}
+
+function emitStoneArchTile(ctx: ChunkBuildContext, tx: number, ty: number): void {
+  const { tiles } = ctx;
+  const gGround = ctx.batches.ground;
+  const gSolid = ctx.batches.solid;
+  const info = getBridgeSpanInfo(tiles, tx, ty);
+  const cx = tx + 0.5;
+  const cz = ty + 0.5;
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
+  const deckW = 0.88;
+
+  emitSlopedBoxSoffit(gSolid, pts, deckW, 0.08, C.stoneMid, -0.002);
+  gGround.ribbon(pts, 0.72, C.asphalt, 0);
+  emitSlopedCurb(gSolid, pts, 0.39, 0.075, -0.005, 0.08, C.stoneMid, C.stoneLight);
+  emitSlopedCurb(gSolid, pts, -0.39, 0.075, -0.005, 0.08, C.stoneMid, C.stoneLight);
+  emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, 0);
+
+  // Masonry piers & semicircular arch underneath
+  const deckBot = pts[2][1] - 0.08;
+  const bot = WATER_Y - 0.18;
+  const halfW = 0.38;
+  const pierThick = 0.16;
+  for (const s of [-1, 1]) {
+    const off = 0.42 * s;
+    const px = info.axis === 'EW' ? cx + off : cx;
+    const pz = info.axis === 'NS' ? cz + off : cz;
+    gSolid.box(px, bot, pz, info.axis === 'EW' ? pierThick : 0.80, deckBot - bot, info.axis === 'NS' ? pierThick : 0.80, C.stoneMid);
+  }
+  const springY = WATER_Y + 0.06;
+  const rise = Math.max(0.06, deckBot - 0.02 - springY);
+  const segs = 6;
+  const hw = 0.34;
+  for (let i = 0; i < segs; i++) {
+    const a0 = Math.PI - (i / segs) * Math.PI;
+    const a1 = Math.PI - ((i + 1) / segs) * Math.PI;
+    const u0 = Math.cos(a0) * hw;
+    const u1 = Math.cos(a1) * hw;
+    const y0 = springY + Math.sin(a0) * rise;
+    const y1 = springY + Math.sin(a1) * rise;
+    if (info.axis === 'EW') {
+      gSolid.quad([cx + u0, y0, cz + halfW], [cx + u1, y1, cz + halfW], [cx + u1, deckBot, cz + halfW], [cx + u0, deckBot, cz + halfW], C.stoneLight);
+      gSolid.quad([cx + u1, y1, cz - halfW], [cx + u0, y0, cz - halfW], [cx + u0, deckBot, cz - halfW], [cx + u1, deckBot, cz - halfW], C.stoneMid);
+      gSolid.quad([cx + u0, y0, cz - halfW], [cx + u1, y1, cz - halfW], [cx + u1, y1, cz + halfW], [cx + u0, y0, cz + halfW], C.archVault);
+    } else {
+      gSolid.quad([cx + halfW, y1, cz + u1], [cx + halfW, y0, cz + u0], [cx + halfW, deckBot, cz + u0], [cx + halfW, deckBot, cz + u1], C.stoneLight);
+      gSolid.quad([cx - halfW, y0, cz + u0], [cx - halfW, y1, cz + u1], [cx - halfW, deckBot, cz + u1], [cx - halfW, deckBot, cz + u0], C.stoneMid);
+      gSolid.quad([cx + halfW, y0, cz + u0], [cx + halfW, y1, cz + u1], [cx - halfW, y1, cz + u1], [cx - halfW, y0, cz + u0], C.archVault);
+    }
+  }
+}
+
+function emitCausewayTile(ctx: ChunkBuildContext, tx: number, ty: number): void {
+  const { tiles } = ctx;
+  const gGround = ctx.batches.ground;
+  const gSolid = ctx.batches.solid;
+  const info = getBridgeSpanInfo(tiles, tx, ty);
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? ty + 0.5 : tx + 0.5, 4);
+  const deckY = pts[2][1];
+  const bot = WATER_Y - 0.18;
+
+  // Solid stone embankment down to seabed
+  gSolid.box(tx + 0.5, bot, ty + 0.5, info.axis === 'EW' ? 1.0 : 0.92, deckY - bot - 0.002, info.axis === 'NS' ? 1.0 : 0.92, C.stoneDark, { top: C.stoneLight });
+  gGround.ribbon(pts, 0.74, C.asphalt, 0);
+  emitSlopedCurb(gSolid, pts, 0.41, 0.055, -0.005, 0.07, C.stoneMid, C.stoneLight);
+  emitSlopedCurb(gSolid, pts, -0.41, 0.055, -0.005, 0.07, C.stoneMid, C.stoneLight);
+  emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, 0);
+}
+
+function emitWoodenTrestleTile(ctx: ChunkBuildContext, tx: number, ty: number): void {
+  const { tiles } = ctx;
+  const gGround = ctx.batches.ground;
+  const gSolid = ctx.batches.solid;
+  const info = getBridgeSpanInfo(tiles, tx, ty);
+  const cx = tx + 0.5;
+  const cz = ty + 0.5;
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
+
+  emitSlopedBoxSoffit(gSolid, pts, 0.74, 0.045, C.woodBent, -0.002);
+  gGround.ribbon(pts, 0.68, C.woodDeck, 0);
+  emitSlopedCurb(gSolid, pts, 0.34, 0.065, -0.005, 0.04, C.woodRail, C.woodDeck);
+  emitSlopedCurb(gSolid, pts, -0.34, 0.065, -0.005, 0.04, C.woodRail, C.woodDeck);
+
+  // Timber pile bents with diagonal X-bracing
+  const deckBot = pts[2][1] - 0.045;
+  const bot = WATER_Y - 0.18;
+  for (const u of [-0.25, 0.25]) {
+    const bx = info.axis === 'EW' ? cx + u : cx;
+    const bz = info.axis === 'NS' ? cz + u : cz;
+    for (const side of [-0.28, 0.28]) {
+      const px = info.axis === 'EW' ? bx : bx + side;
+      const pz = info.axis === 'NS' ? bz : bz + side;
+      gSolid.cylinder(px, bot, pz, 0.032, deckBot - bot, C.woodBent, 6);
+    }
+    // Cap beam & X-brace
+    gSolid.box(bx, deckBot - 0.04, bz, info.axis === 'EW' ? 0.07 : 0.68, 0.045, info.axis === 'NS' ? 0.07 : 0.68, C.woodDeck);
+    const pA: V3 = info.axis === 'EW' ? [bx, bot + 0.08, bz - 0.26] : [bx - 0.26, bot + 0.08, bz];
+    const pB: V3 = info.axis === 'EW' ? [bx, deckBot - 0.04, bz + 0.26] : [bx + 0.26, deckBot - 0.04, bz];
+    const pC: V3 = info.axis === 'EW' ? [bx, bot + 0.08, bz + 0.26] : [bx + 0.26, bot + 0.08, bz];
+    const pD: V3 = info.axis === 'EW' ? [bx, deckBot - 0.04, bz - 0.26] : [bx - 0.26, deckBot - 0.04, bz];
+    emitStrut3D(gSolid, pA, pB, 0.016, C.woodBent);
+    emitStrut3D(gSolid, pC, pD, 0.016, C.woodBent);
+  }
+}
+
+function emitDrawbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
+  const { tiles } = ctx;
+  const gGround = ctx.batches.ground;
+  const gSolid = ctx.batches.solid;
+  const gMetal = ctx.batches.metal;
+  const gGlass = ctx.batches.glass;
+  const gEmis = ctx.batches.emissive;
+
+  const info = getBridgeSpanInfo(tiles, tx, ty);
+  const latCount = info.latMax - info.latMin + 1;
+  if (latCount >= 2 && !info.isLatPrimary) return;
+  const cx = tx + 0.5;
+  const cz = ty + 0.5;
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
+  const deckY = pts[2][1];
+  const isOpen = Boolean(t.drawbridgeOpen);
+
+  // If placed on dry land/canal (elevation > 0), emit recessed canal water & bank walls under the drawbridge
+  if (t.structure === 'drawbridge' && t.elevation > 0) {
+    const baseY = tileBaseY(t);
+    const wy = baseY + 0.016;
+    gGlass.quad([tx, wy, ty], [tx, wy, ty + 1], [tx + 1, wy, ty + 1], [tx + 1, wy, ty], C.canalWater, 0.08);
+    const topo = computeRoadTileTopology(tiles, tx, ty);
+    const m = topo.canalMask;
+    const wallTop = baseY + 0.055;
+    const wallBot = baseY - 0.15;
+    if ((m & 1) === 0) gSolid.box(cx, wallBot, ty + 0.06, 1.0, wallTop - wallBot, 0.12, C.canalStone, { top: C.canalCoping });
+    if ((m & 4) === 0) gSolid.box(cx, wallBot, ty + 0.94, 1.0, wallTop - wallBot, 0.12, C.canalStone, { top: C.canalCoping });
+    if ((m & 8) === 0) gSolid.box(tx + 0.06, wallBot, cz, 0.12, wallTop - wallBot, 1.0, C.canalStone, { top: C.canalCoping });
+    if ((m & 2) === 0) gSolid.box(tx + 0.94, wallBot, cz, 0.12, wallTop - wallBot, 1.0, C.canalStone, { top: C.canalCoping });
+  }
+
+  // Twin stone/masonry operator towers on piers at outer span ends (or both sides on 1-tile drawbridge)
+  const emitTowerAt = (px: number, pz: number): void => {
+    const bot = t.elevation > 0 ? tileBaseY(t) - 0.12 : WATER_Y - 0.18;
+    const pierH = deckY - bot;
+    gSolid.box(px, bot, pz, 0.18, pierH, 0.18, C.stoneDark, { top: C.stoneLight });
+    gSolid.box(px, deckY, pz, 0.14, 0.36, 0.14, C.stoneMid, { top: C.stoneLight });
+    gSolid.hipRoof(px, deckY + 0.36, pz, 0.17, 0.17, 0.10, C.slateRoof);
+    gEmis.box(px, deckY + 0.24, pz, 0.15, 0.06, 0.08, C.warmLamp, { e: 0.9 });
+    gEmis.box(px, deckY + 0.47, pz, 0.032, 0.032, 0.032, isOpen ? C.beaconRed : C.warmLamp, { e: 1.0 });
+  };
+
+  if (info.indexInSpan === 0 || info.spanLen === 1) {
+    const ax = info.axis === 'EW' ? tx + 0.09 : cx;
+    const az = info.axis === 'NS' ? ty + 0.09 : cz;
+    emitTowerAt(ax + (info.axis === 'EW' ? 0 : 0.42), az + (info.axis === 'NS' ? 0 : 0.42));
+    emitTowerAt(ax - (info.axis === 'EW' ? 0 : 0.42), az - (info.axis === 'NS' ? 0 : 0.42));
+  }
+  if (info.indexInSpan === info.spanLen - 1 && info.spanLen > 1) {
+    const ax = info.axis === 'EW' ? tx + 0.91 : cx;
+    const az = info.axis === 'NS' ? ty + 0.91 : cz;
+    emitTowerAt(ax + (info.axis === 'EW' ? 0 : 0.42), az + (info.axis === 'NS' ? 0 : 0.42));
+    emitTowerAt(ax - (info.axis === 'EW' ? 0 : 0.42), az - (info.axis === 'NS' ? 0 : 0.42));
+  }
+
+  // Bascule leaves: flat when closed, pivoted ~52° open when drawbridgeOpen === true
+  const leafSides: Array<-1 | 1> = [];
+  if (info.spanLen === 1 || (info.spanLen % 2 === 1 && info.indexInSpan === Math.floor(info.spanLen / 2))) {
+    leafSides.push(-1, 1);
+  } else if (info.spanLen % 2 === 0 && info.indexInSpan === info.spanLen / 2 - 1) {
+    // Left/start side of central opening: hinge at -0.46 (s = +1) rising toward center gap
+    leafSides.push(1);
+  } else if (info.spanLen % 2 === 0 && info.indexInSpan === info.spanLen / 2) {
+    // Right/end side of central opening: hinge at +0.46 (s = -1) rising toward center gap
+    leafSides.push(-1);
+  }
+  if (isOpen && leafSides.length > 0) {
+    const ang = (52 * Math.PI) / 180;
+    const leafLen = 0.44;
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+    for (const s of leafSides) {
+      const hingeU = -0.46 * s;
+      const tipU = hingeU + s * leafLen * cosA;
+      const tipY = deckY + leafLen * sinA;
+      const pHinge: V3 = info.axis === 'EW' ? [cx + hingeU, deckY, cz] : [cx, deckY, cz + hingeU];
+      const pTip: V3 = info.axis === 'EW' ? [cx + tipU, tipY, cz] : [cx, tipY, cz + tipU];
+      emitSlopedBoxSoffit(gMetal, [pHinge, pTip], 0.74, 0.04, C.steelDark, -0.002);
+      gMetal.ribbon([pHinge, pTip], 0.72, C.steelMid, 0);
+      emitStrut3D(
+        gMetal,
+        info.axis === 'EW' ? [pHinge[0], deckY + 0.04, cz - 0.36] : [cx - 0.36, deckY + 0.04, pHinge[2]],
+        info.axis === 'EW' ? [pTip[0], tipY + 0.04, cz - 0.36] : [cx - 0.36, tipY + 0.04, pTip[2]],
+        0.02,
+        C.steelLight
+      );
+      emitStrut3D(
+        gMetal,
+        info.axis === 'EW' ? [pHinge[0], deckY + 0.04, cz + 0.36] : [cx + 0.36, deckY + 0.04, pHinge[2]],
+        info.axis === 'EW' ? [pTip[0], tipY + 0.04, cz + 0.36] : [cx + 0.36, tipY + 0.04, pTip[2]],
+        0.02,
+        C.steelLight
+      );
+    }
+    return;
+  }
+
+  // Closed road deck
+  emitSlopedBoxSoffit(gSolid, pts, 0.80, 0.06, C.steelDark, -0.002);
+  gGround.ribbon(pts, 0.72, C.asphalt, 0);
+  emitSlopedCurb(gMetal, pts, 0.37, 0.055, -0.005, 0.05, C.steelMid, C.steelLight);
+  emitSlopedCurb(gMetal, pts, -0.37, 0.055, -0.005, 0.05, C.steelMid, C.steelLight);
+  emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, 0);
+}
+
+function emitRailBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number): void {
+  const { tiles } = ctx;
+  const gGround = ctx.batches.ground;
+  const gSolid = ctx.batches.solid;
+  const gMetal = ctx.batches.metal;
+
+  const info = getBridgeSpanInfo(tiles, tx, ty);
+  const cx = tx + 0.5;
+  const cz = ty + 0.5;
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
+
+  emitSlopedBoxSoffit(gSolid, pts, 0.72, 0.07, C.steelDark, -0.002);
+  gGround.ribbon(pts, 0.54, C.ballast, 0);
+
+  // Ties & twin steel rails
+  for (let i = 0; i < 6; i++) {
+    const u = (i + 0.5) / 6;
+    const x = info.axis === 'EW' ? tx + u : cx;
+    const z = info.axis === 'NS' ? ty + u : cz;
+    const y = getRoadDeckHeightAt(ctx.mesh, tiles, x, z, 'bridge');
+    gSolid.box(x, y + 0.002, z, info.axis === 'EW' ? 0.05 : 0.34, 0.016, info.axis === 'NS' ? 0.05 : 0.34, C.tieWood);
+  }
+  gMetal.ribbon(pts, 0.025, C.railSteel, 0.022, 0.09);
+  gMetal.ribbon(pts, 0.025, C.railSteel, 0.022, -0.09);
+
+  // Side Warren truss girders
+  const trussH = 0.24;
+  for (const side of [-0.34, 0.34]) {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const ax = info.axis === 'NS' ? a[0] + side : a[0];
+      const az = info.axis === 'EW' ? a[2] + side : a[2];
+      const bx = info.axis === 'NS' ? b[0] + side : b[0];
+      const bz = info.axis === 'EW' ? b[2] + side : b[2];
+      emitStrut3D(gMetal, [ax, a[1] + trussH, az], [bx, b[1] + trussH, bz], 0.018, C.steelLight);
+      emitStrut3D(gMetal, [ax, a[1] + 0.01, az], [ax, a[1] + trussH, az], 0.015, C.steelMid);
+      emitStrut3D(gMetal, [ax, a[1] + 0.01, az], [bx, b[1] + trussH, bz], 0.012, C.steelDark);
+    }
+  }
+
+  if (info.indexInSpan % 2 === 0) {
+    const p = pts[2];
+    emitBridgePier(gSolid, p[0], p[2], p[1] - 0.07, info.axis === 'EW' ? 0.22 : 0.68, info.axis === 'NS' ? 0.22 : 0.68);
+  }
+}
+
+export function emitBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
+  if (t.structure === 'rail_bridge') {
+    emitRailBridgeTile(ctx, tx, ty);
+    return;
+  }
+  if (t.structure === 'drawbridge' || t.bridgeKind === 'drawbridge') {
+    emitDrawbridgeTile(ctx, tx, ty, t);
+    return;
+  }
+  const kind: BridgeKind = t.bridgeKind ?? 'stone_arch';
+  switch (kind) {
+    case 'suspension':
+      emitSuspensionTile(ctx, tx, ty);
+      return;
+    case 'steel_truss':
+      emitSteelTrussTile(ctx, tx, ty);
+      return;
+    case 'stone_arch':
+      emitStoneArchTile(ctx, tx, ty);
+      return;
+    case 'causeway':
+      emitCausewayTile(ctx, tx, ty);
+      return;
+    case 'wooden_trestle':
+      emitWoodenTrestleTile(ctx, tx, ty);
+      return;
+  }
+}

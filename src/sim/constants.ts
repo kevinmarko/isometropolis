@@ -1,0 +1,4001 @@
+import {
+  BridgeKind,
+  CameraRotation,
+  CivDoctrine,
+  Civilization,
+  Coord,
+  DeityAspectId,
+  DepartmentBudget,
+  DepartmentBudgetId,
+  EraId,
+  MegaWonderDef,
+  MilitaryStance,
+  MusterRoleChoice,
+  OverlayMode,
+  RoadStyle,
+  StructureType,
+  ToolId,
+  UnitRole,
+  WarRelicId,
+  WarRelicState,
+  WorldContext,
+  ZoneCategory,
+  ZoneDensity,
+} from '../types.ts';
+
+export interface EraDef {
+  id: EraId;
+  name: string;
+  shortName: string;
+  knowledgeReq: number;
+  popReq: number;
+  boatName: string;
+  soldierName: string;
+  siegeName: string;
+  warshipName: string;
+  airshipName: string;
+  wonderName: string;
+  roofColor: string;
+  wallColor: string;
+  description: string;
+}
+
+export const ERA_DEFS: Record<EraId, EraDef> = {
+  1: {
+    id: 1,
+    name: 'Age I: Dawn Tribes',
+    shortName: 'I · Dawn',
+    knowledgeReq: 0,
+    popReq: 0,
+    boatName: 'Dugout Canoe',
+    soldierName: 'Tribal Spearman',
+    siegeName: 'Battering Ram',
+    warshipName: 'War Canoe',
+    airshipName: 'Sky Kite',
+    wonderName: 'Sun Megalith',
+    roofColor: '#a16207',
+    wallColor: '#d6d3d1',
+    description: 'Bonfire camps, thatched huts, standing megaliths, and dugout canoes.',
+  },
+  2: {
+    id: 2,
+    name: 'Age II: Classical Antiquity',
+    shortName: 'II · Classical',
+    knowledgeReq: 85,
+    popReq: 12,
+    boatName: 'Trireme Galley',
+    soldierName: 'Phalanx Hoplite',
+    siegeName: 'Torsion Ballista',
+    warshipName: 'Fire Trireme',
+    airshipName: 'Wind Barge',
+    wonderName: 'Grand Colosseum',
+    roofColor: '#c2410c',
+    wallColor: '#f1f5f9',
+    description: 'Marble forums, terracotta villas, cobblestoned roads, and columned temples.',
+  },
+  3: {
+    id: 3,
+    name: 'Age III: Medieval Kingdom',
+    shortName: 'III · Medieval',
+    knowledgeReq: 200,
+    popReq: 22,
+    boatName: 'Royal Caravel',
+    soldierName: 'Plated Knight',
+    siegeName: 'Trebuchet',
+    warshipName: 'Royal Galleon',
+    airshipName: 'Clockwork Dirigible',
+    wonderName: 'Heavenly Citadel',
+    roofColor: '#1d4ed8',
+    wallColor: '#cbd5e1',
+    description: 'Castle keeps, timber-gabled townhouses, windmills, cathedrals, and caravels.',
+  },
+  4: {
+    id: 4,
+    name: 'Age IV: Modern Metropolis',
+    shortName: 'IV · Metropolis',
+    knowledgeReq: 380,
+    popReq: 34,
+    boatName: 'Cargo Liner',
+    soldierName: 'Aegis Vanguard',
+    siegeName: 'Pulse Artillery',
+    warshipName: 'Aegis Cruiser',
+    airshipName: 'Aegis Zeppelin',
+    wonderName: 'Sky Arcology',
+    roofColor: '#0284c7',
+    wallColor: '#94a3b8',
+    description: 'Illuminated steel towers, highways, hydro-domes, and the Sky Arcology.',
+  },
+  5: {
+    id: 5,
+    name: 'Age V: Astral Pantheon',
+    shortName: 'V · Astral',
+    knowledgeReq: 620,
+    popReq: 48,
+    boatName: 'Starliner',
+    soldierName: 'Celestial Paladin',
+    siegeName: 'Solar Cannon',
+    warshipName: 'Star Dreadnought',
+    airshipName: 'Astral Skyship',
+    wonderName: 'Pantheon Spire',
+    roofColor: '#8b5cf6',
+    wallColor: '#e2e8f0',
+    description: 'Crystalline spires, astral skyships, golden aqueducts, and the transcendent Pantheon Spire.',
+  },
+};
+
+export interface CivPreset {
+  id: number;
+  name: string;
+  color: string;
+  accentColor: string;
+  doctrine: CivDoctrine;
+  motto: string;
+}
+
+export const CIV_PRESETS: CivPreset[] = [
+  {
+    id: 1,
+    name: 'Solaris',
+    color: '#f59e0b',
+    accentColor: '#fef08a',
+    doctrine: 'balanced',
+    motto: 'Children of the Sunlit Hearth',
+  },
+  {
+    id: 2,
+    name: 'Azurea',
+    color: '#38bdf8',
+    accentColor: '#bae6fd',
+    doctrine: 'peaceful',
+    motto: 'Mariners of the Tides & Stars',
+  },
+  {
+    id: 3,
+    name: 'Sylvan',
+    color: '#34d399',
+    accentColor: '#bbf7d0',
+    doctrine: 'balanced',
+    motto: 'Wardens of the Deepwood',
+  },
+];
+
+export interface StructureDef {
+  type: StructureType;
+  label: string;
+  woodCost: number;
+  stoneCost: number;
+  goldCost: number;
+  maxHp: number;
+  housing: number;
+  minEra: EraId;
+  territoryRadius: number;
+  summary: string;
+}
+
+export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
+  none: {
+    type: 'none',
+    label: 'Empty Land',
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    maxHp: 0,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 0,
+    summary: 'Unclaimed or open terrain.',
+  },
+  road: {
+    type: 'road',
+    label: 'Road',
+    woodCost: 2,
+    stoneCost: 1,
+    goldCost: 0,
+    maxHp: 80,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 1,
+    summary: 'Speeds up villagers and traders (+55% speed). Upgrades cleanly per Age.',
+  },
+  bridge: {
+    type: 'bridge',
+    label: 'Bridge',
+    woodCost: 6,
+    stoneCost: 4,
+    goldCost: 0,
+    maxHp: 110,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 1,
+    summary: 'Carries land traffic cleanly over shallow water.',
+  },
+  town_hall: {
+    type: 'town_hall',
+    label: 'Capitol / Town Hall',
+    woodCost: 30,
+    stoneCost: 20,
+    goldCost: 0,
+    maxHp: 500,
+    housing: 8,
+    minEra: 1,
+    territoryRadius: 10,
+    summary: 'Heart of a civilization. Stores resources, trains leaders, and marks Era.',
+  },
+  house: {
+    type: 'house',
+    label: 'Cottage Dwelling',
+    woodCost: 10,
+    stoneCost: 2,
+    goldCost: 0,
+    maxHp: 120,
+    housing: 6,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Light residential dwelling (+6 base Housing) that evolves across Ages and levels.',
+  },
+  townhouse: {
+    type: 'townhouse',
+    label: 'Row Townhouse',
+    woodCost: 14,
+    stoneCost: 8,
+    goldCost: 4,
+    maxHp: 175,
+    housing: 12,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Medium-density row housing (+12 base Housing, scales strongly per Age & level).',
+  },
+  villa: {
+    type: 'villa',
+    label: 'Garden Villa',
+    woodCost: 14,
+    stoneCost: 10,
+    goldCost: 8,
+    maxHp: 170,
+    housing: 10,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Affluent garden estate (+10 Housing, +Gold/+Lore, and comfort blessing aura r=2).',
+  },
+  apartment: {
+    type: 'apartment',
+    label: 'Apartment High-Rise',
+    woodCost: 20,
+    stoneCost: 18,
+    goldCost: 12,
+    maxHp: 260,
+    housing: 22,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'High-density multi-story complex (+22 base Housing) fueling rapid metropolitan growth.',
+  },
+  farm: {
+    type: 'farm',
+    label: 'Granary Farm',
+    woodCost: 8,
+    stoneCost: 0,
+    goldCost: 0,
+    maxHp: 90,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Cultivates golden wheat & food crops for villagers to harvest.',
+  },
+  lumber_camp: {
+    type: 'lumber_camp',
+    label: 'Lumber Mill',
+    woodCost: 10,
+    stoneCost: 2,
+    goldCost: 0,
+    maxHp: 120,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Processes timber from nearby groves into wood stockpiles.',
+  },
+  mine: {
+    type: 'mine',
+    label: 'Stone & Ore Mine',
+    woodCost: 12,
+    stoneCost: 4,
+    goldCost: 0,
+    maxHp: 150,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Quarries stone and smelts gold veins from hills and scorched rock.',
+  },
+  workshop: {
+    type: 'workshop',
+    label: 'Artisan Workshop',
+    woodCost: 12,
+    stoneCost: 6,
+    goldCost: 2,
+    maxHp: 145,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Light urban craftworks producing Wood, Stone, and Gold on any dry land.',
+  },
+  warehouse: {
+    type: 'warehouse',
+    label: 'Supply Warehouse',
+    woodCost: 14,
+    stoneCost: 10,
+    goldCost: 6,
+    maxHp: 200,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Medium-density logistics depot: citizen dropoff hub boosting nearby Farm & Industry output.',
+  },
+  factory: {
+    type: 'factory',
+    label: 'Heavy Manufactory',
+    woodCost: 20,
+    stoneCost: 20,
+    goldCost: 14,
+    maxHp: 280,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'High-density powerhouse producing massive Wood, Stone & Gold (pair with Hospital/Aqueduct for smog).',
+  },
+  shrine: {
+    type: 'shrine',
+    label: 'Sacred Temple',
+    woodCost: 14,
+    stoneCost: 14,
+    goldCost: 5,
+    maxHp: 220,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 5,
+    summary: 'Priests pray here, generating Divine Faith and Knowledge.',
+  },
+  market: {
+    type: 'market',
+    label: 'Trade Market',
+    woodCost: 16,
+    stoneCost: 8,
+    goldCost: 0,
+    maxHp: 160,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Hub for land caravans generating gold and cross-civ diplomacy.',
+  },
+  tavern: {
+    type: 'tavern',
+    label: 'Inn & Tavern',
+    woodCost: 12,
+    stoneCost: 6,
+    goldCost: 4,
+    maxHp: 150,
+    housing: 3,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Lively hearth (+3 Housing, +Gold, +Civic Health, and +18% citizen immigration/growth).',
+  },
+  bank: {
+    type: 'bank',
+    label: 'Merchant Bank',
+    woodCost: 16,
+    stoneCost: 16,
+    goldCost: 12,
+    maxHp: 220,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Medium-density financial hub (+Gold, +Lore, and +12% commercial trade yield).',
+  },
+  emporium: {
+    type: 'emporium',
+    label: 'Grand Emporium',
+    woodCost: 22,
+    stoneCost: 20,
+    goldCost: 16,
+    maxHp: 270,
+    housing: 2,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: 'High-density trade exchange (+2 Housing, major Gold & Lore, caravan & dropoff hub).',
+  },
+  dock: {
+    type: 'dock',
+    label: 'Harbor Dock',
+    woodCost: 18,
+    stoneCost: 8,
+    goldCost: 0,
+    maxHp: 180,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Launches era-evolving ships across seas for fish, trade gold, and lore.',
+  },
+  barracks: {
+    type: 'barracks',
+    label: 'Garrison Barracks',
+    woodCost: 16,
+    stoneCost: 16,
+    goldCost: 8,
+    maxHp: 260,
+    housing: 3,
+    minEra: 1,
+    territoryRadius: 4,
+    summary:
+      'Dedicated Garrison Compound buildable anywhere on dry land (+3 Housing, trains Infantry & Cavalry, and heals nearby troops +5 HP/s).',
+  },
+  watchtower: {
+    type: 'watchtower',
+    label: 'Bastion Watchtower',
+    woodCost: 10,
+    stoneCost: 16,
+    goldCost: 4,
+    maxHp: 270,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 6,
+    summary:
+      'Fortified Bastion Keep expanding borders (r=6) and firing era-evolving ballista/cannon/laser volleys at raiders & bosses.',
+  },
+  citadel: {
+    type: 'citadel',
+    label: 'Star Citadel',
+    woodCost: 22,
+    stoneCost: 34,
+    goldCost: 22,
+    maxHp: 560,
+    housing: 6,
+    minEra: 2,
+    territoryRadius: 8,
+    summary:
+      'Heavy Vauban star-bastion fortress (Age II+): dual-target artillery battery, +6 Garrison Cap, blocks enemy passage, and grants -25% damage armor aura (r=6.5).',
+  },
+  sea_fort: {
+    type: 'sea_fort',
+    label: 'Coastal Sea Fort',
+    woodCost: 16,
+    stoneCost: 28,
+    goldCost: 18,
+    maxHp: 460,
+    housing: 3,
+    minEra: 2,
+    territoryRadius: 7,
+    summary:
+      'Octagonal harbor casemate bastion (Age II+) on coastal water or shore: breaks enemy Naval Blockades (r=8), repairs ships, and fires heavy anti-ship cannonades.',
+  },
+  wonder: {
+    type: 'wonder',
+    label: 'Grand Wonder',
+    woodCost: 40,
+    stoneCost: 45,
+    goldCost: 30,
+    maxHp: 750,
+    housing: 16,
+    minEra: 2,
+    territoryRadius: 12,
+    summary: 'Monumental marvel granting huge Knowledge, Faith, and prestige.',
+  },
+  ruins: {
+    type: 'ruins',
+    label: 'Ancient Ruins',
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    maxHp: 40,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 0,
+    summary: 'Shattered remnant of battle or disaster. Clearable with Smite/Clear.',
+  },
+  wall: {
+    type: 'wall',
+    label: 'Fortified Wall',
+    woodCost: 4,
+    stoneCost: 6,
+    goldCost: 0,
+    maxHp: 420,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Connected rampart wall that blocks hostile armies & monsters while allies pass freely.',
+  },
+  academy: {
+    type: 'academy',
+    label: 'Lore Academy',
+    woodCost: 14,
+    stoneCost: 12,
+    goldCost: 6,
+    maxHp: 190,
+    housing: 2,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Trains Scholars and generates high Knowledge/Lore to accelerate Age evolution.',
+  },
+  forge: {
+    type: 'forge',
+    label: 'War Forge',
+    woodCost: 14,
+    stoneCost: 14,
+    goldCost: 6,
+    maxHp: 210,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Smelts ore (+Gold/+Stone), boosts army attack by +25%, and unlocks Siege Engines.',
+  },
+  amphitheater: {
+    type: 'amphitheater',
+    label: 'Civic Amphitheater',
+    woodCost: 12,
+    stoneCost: 14,
+    goldCost: 8,
+    maxHp: 200,
+    housing: 4,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: 'Cultural plaza granting +4 Housing, Gold, Lore, Faith, and a nearby speed blessing aura.',
+  },
+  mage_tower: {
+    type: 'mage_tower',
+    label: 'Arcane Sanctum',
+    woodCost: 16,
+    stoneCost: 20,
+    goldCost: 14,
+    maxHp: 280,
+    housing: 1,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: 'Mystic spire training Battle Mages, channeling Faith/Lore, and firing arcane bolts at foes.',
+  },
+  gate: {
+    type: 'gate',
+    label: 'City Gate',
+    woodCost: 4,
+    stoneCost: 8,
+    goldCost: 2,
+    maxHp: 230,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Fortified portal: speeds allies & traders (1.6x) while blocking enemies and bosses; archers/mages may garrison.',
+  },
+  aqueduct: {
+    type: 'aqueduct',
+    label: 'Aqueduct',
+    woodCost: 2,
+    stoneCost: 6,
+    goldCost: 2,
+    maxHp: 170,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary:
+      'Irrigates land, crosses over roads/rails, evolves into buried Water Mains & Hydrants in Age IV+, and supplies entire road-linked blocks.',
+  },
+  granary: {
+    type: 'granary',
+    label: 'Granary',
+    woodCost: 10,
+    stoneCost: 8,
+    goldCost: 3,
+    maxHp: 180,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Food silo (+35% nearby Farm yield) that stabilizes famine and drives house/market density upgrades.',
+  },
+  hospital: {
+    type: 'hospital',
+    label: 'Apothecary Hospital',
+    woodCost: 12,
+    stoneCost: 14,
+    goldCost: 8,
+    maxHp: 210,
+    housing: 1,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: 'Raises Civic Health, cures plague within r=5, and heals nearby friendly units.',
+  },
+  airdock: {
+    type: 'airdock',
+    label: 'Sky Harbor',
+    woodCost: 18,
+    stoneCost: 22,
+    goldCost: 18,
+    maxHp: 260,
+    housing: 0,
+    minEra: 4,
+    territoryRadius: 5,
+    summary: 'Age IV+ aerial port spawning Skyships and unlocking high-tariff intercontinental Air Trade.',
+  },
+  park: {
+    type: 'park',
+    label: 'Civic Park',
+    woodCost: 5,
+    stoneCost: 3,
+    goldCost: 6,
+    maxHp: 90,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Leafy pocket plaza scrubbing industrial smog within 3 tiles and lifting neighborhood Land Value.',
+  },
+  power_plant: {
+    type: 'power_plant',
+    label: 'Power Works',
+    woodCost: 10,
+    stoneCost: 16,
+    goldCost: 16,
+    maxHp: 210,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: 'Municipal generator whose grid power conducts through connected streets & bridges to supercharge districts (+18% output).',
+  },
+  transit_depot: {
+    type: 'transit_depot',
+    label: 'Transit Depot',
+    woodCost: 14,
+    stoneCost: 12,
+    goldCost: 10,
+    maxHp: 170,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Dispatches buses & trams along avenues (range 16), cutting road congestion by up to 38% and gathering fares.',
+  },
+  metro_station: {
+    type: 'metro_station',
+    label: 'Subway Station',
+    woodCost: 12,
+    stoneCost: 22,
+    goldCost: 18,
+    maxHp: 210,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 5,
+    summary: 'Underground Subway Station (Age III+) placed on any road sidewalk, plaza, or open lot; cuts traffic -50% (+16 Land Value).',
+  },
+  fire_station: {
+    type: 'fire_station',
+    label: 'Fire Station',
+    woodCost: 12,
+    stoneCost: 10,
+    goldCost: 6,
+    maxHp: 165,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: 'Covers blocks within r=12 and dispatches rapid Fire Engines along connected streets to extinguish blazes.',
+  },
+  police_station: {
+    type: 'police_station',
+    label: 'Precinct Watch',
+    woodCost: 12,
+    stoneCost: 14,
+    goldCost: 8,
+    maxHp: 175,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Prevents commercial crime risk within r=12, protecting retail throughput and neighborhood Land Value.',
+  },
+  recycling_center: {
+    type: 'recycling_center',
+    label: 'Recycling Works',
+    woodCost: 14,
+    stoneCost: 14,
+    goldCost: 10,
+    maxHp: 180,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Dispatches Sanitation Trucks along streets to scrub waste blocks and reclaim Wood & Stone.',
+  },
+  school: {
+    type: 'school',
+    label: 'Schoolhouse',
+    woodCost: 12,
+    stoneCost: 10,
+    goldCost: 6,
+    maxHp: 155,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: 'Educates young citizens (r=10), lifting Education Level and generating steady Lore.',
+  },
+  university: {
+    type: 'university',
+    label: 'Grand University',
+    woodCost: 18,
+    stoneCost: 22,
+    goldCost: 16,
+    maxHp: 230,
+    housing: 4,
+    minEra: 3,
+    territoryRadius: 5,
+    summary: 'Major research campus (r=18) unlocking high-skill citizens and clean High-Tech Office districts.',
+  },
+  office_tower: {
+    type: 'office_tower',
+    label: 'High-Tech Office',
+    woodCost: 20,
+    stoneCost: 22,
+    goldCost: 18,
+    maxHp: 250,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 4,
+    summary: 'Zero-pollution Tier III skyscraper employing educated professionals for high Gold, Lore & clean Goods.',
+  },
+  quay: {
+    type: 'quay',
+    label: 'Waterfront Quay',
+    woodCost: 4,
+    stoneCost: 8,
+    goldCost: 4,
+    maxHp: 190,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Dressed shoreline masonry seawall & promenade raising coastal Land Value (+22).',
+  },
+  pedestrian_street: {
+    type: 'pedestrian_street',
+    label: 'Pedestrian Plaza',
+    woodCost: 2,
+    stoneCost: 4,
+    goldCost: 2,
+    maxHp: 130,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Car-free mosaic walkway conducting water, power & service access with +18% adjacent Commercial yield.',
+  },
+  stadium: {
+    type: 'stadium',
+    label: 'Grand Stadium',
+    woodCost: 28,
+    stoneCost: 32,
+    goldCost: 26,
+    maxHp: 380,
+    housing: 6,
+    minEra: 3,
+    territoryRadius: 6,
+    summary: '2x2 floodlit arena centerpiece (+Gold, +Health, +18 Land Value). Requires 2x2 flat dry land.',
+  },
+  opera_house: {
+    type: 'opera_house',
+    label: 'Grand Opera House',
+    woodCost: 24,
+    stoneCost: 30,
+    goldCost: 24,
+    maxHp: 350,
+    housing: 4,
+    minEra: 3,
+    territoryRadius: 6,
+    summary: '2x2 cultural hall (+Lore, +Faith, +28 Land Value r=6). Requires 2x2 flat dry land.',
+  },
+  botanical_dome: {
+    type: 'botanical_dome',
+    label: 'Botanical Biodome',
+    woodCost: 22,
+    stoneCost: 28,
+    goldCost: 24,
+    maxHp: 340,
+    housing: 2,
+    minEra: 4,
+    territoryRadius: 6,
+    summary: '2x2 crystal conservatory (-45 Smog r=6, +Education, +Health & +Food). Requires 2x2 flat dry land.',
+  },
+  rail_track: {
+    type: 'rail_track',
+    label: 'Railroad Track',
+    woodCost: 2,
+    stoneCost: 3,
+    goldCost: 1,
+    maxHp: 140,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 1,
+    summary: 'Timber-tie & steel-rail corridor guiding Express & Freight Trains between Train Stations.',
+  },
+  rail_bridge: {
+    type: 'rail_bridge',
+    label: 'Steel Rail Bridge',
+    woodCost: 5,
+    stoneCost: 7,
+    goldCost: 3,
+    maxHp: 180,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 1,
+    summary: 'Trussed steel railway viaduct carrying Trains across rivers, bays, and straits.',
+  },
+  train_station: {
+    type: 'train_station',
+    label: 'Train Station',
+    woodCost: 14,
+    stoneCost: 18,
+    goldCost: 14,
+    maxHp: 240,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: 'Passenger & freight rail terminal (Age II+) dispatching multi-car Trains along Rail Tracks (-38% nearby traffic, +Gold & +Supply).',
+  },
+  mayors_manor: {
+    type: 'mayors_manor',
+    label: "Mayor's Manor",
+    woodCost: 22,
+    stoneCost: 26,
+    goldCost: 18,
+    maxHp: 320,
+    housing: 10,
+    minEra: 2,
+    territoryRadius: 6,
+    summary: "Milestone Reward (Pop ≥ 80): Dignified civic residence granting +10 Housing, +26 Land Value r=6, +Health & +Faith.",
+  },
+  grand_central: {
+    type: 'grand_central',
+    label: 'Grand Central Terminal',
+    woodCost: 24,
+    stoneCost: 34,
+    goldCost: 28,
+    maxHp: 380,
+    housing: 4,
+    minEra: 3,
+    territoryRadius: 7,
+    summary: 'Milestone Reward (2+ Transit Lines): Beaux-Arts rail & metro hub boosting Transit +85 r=8, cutting congestion -48% & yielding Gold.',
+  },
+  stock_exchange: {
+    type: 'stock_exchange',
+    label: 'Royal Stock Exchange',
+    woodCost: 22,
+    stoneCost: 32,
+    goldCost: 35,
+    maxHp: 360,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 6,
+    summary: 'Milestone Reward (Gold ≥ 220 or 4+ Banks/Offices): Financial landmark boosting realm commercial & tax Gold +18% and +Lore.',
+  },
+  spaceport: {
+    type: 'spaceport',
+    label: 'Astral Spaceport',
+    woodCost: 32,
+    stoneCost: 42,
+    goldCost: 45,
+    maxHp: 520,
+    housing: 6,
+    minEra: 5,
+    territoryRadius: 9,
+    summary: 'Milestone Reward (Age V Astral Pantheon): Orbital launch complex granting massive Lore, Gold, Faith & air trade prestige.',
+  },
+  ferry_terminal: {
+    type: 'ferry_terminal',
+    label: 'Ferry Terminal',
+    woodCost: 16,
+    stoneCost: 14,
+    goldCost: 10,
+    maxHp: 210,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Waterfront passenger pier linking islands and canals directly into the city bus, rail, and subway transit grid.',
+  },
+  cargo_seaport: {
+    type: 'cargo_seaport',
+    label: 'Deepwater Cargo Seaport',
+    woodCost: 26,
+    stoneCost: 30,
+    goldCost: 24,
+    maxHp: 360,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 5,
+    summary: '2x2 coastal freight terminal exporting surplus industrial Goods for Gold/t and dispatching container Cargo Ships.',
+  },
+  canal: {
+    type: 'canal',
+    label: 'Navigable Canal',
+    woodCost: 4,
+    stoneCost: 10,
+    goldCost: 4,
+    maxHp: 180,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 1,
+    summary: 'Masonry-lined navigable waterway letting ferries, cargo ships, and warships cut across land to link seas and harbors.',
+  },
+  drawbridge: {
+    type: 'drawbridge',
+    label: 'Lifting Drawbridge',
+    woodCost: 10,
+    stoneCost: 14,
+    goldCost: 8,
+    maxHp: 220,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 2,
+    summary: 'Twin-tower bascule span carrying road traffic across waterways while lifting open for ferries and ships.',
+  },
+  solar_colossus: {
+    type: 'solar_colossus',
+    label: 'Solar Colossus',
+    woodCost: 36,
+    stoneCost: 52,
+    goldCost: 44,
+    maxHp: 880,
+    housing: 8,
+    minEra: 2,
+    territoryRadius: 12,
+    summary: '3x3 Era II Mega-Wonder (Sun Architect affinity): bronze solar beacon surging Faith, Knowledge, and build speed.',
+  },
+  poseidon_harbor: {
+    type: 'poseidon_harbor',
+    label: 'Poseidon Grand Harbor',
+    woodCost: 42,
+    stoneCost: 58,
+    goldCost: 50,
+    maxHp: 940,
+    housing: 10,
+    minEra: 3,
+    territoryRadius: 13,
+    summary: '3x3 Era III Mega-Wonder (Ocean Sovereign affinity): monumental sea-citadel boosting maritime exports and coastal trade.',
+  },
+  titan_foundry: {
+    type: 'titan_foundry',
+    label: 'Titan Forge-Pantheon',
+    woodCost: 44,
+    stoneCost: 66,
+    goldCost: 56,
+    maxHp: 1020,
+    housing: 8,
+    minEra: 4,
+    territoryRadius: 13,
+    summary: '3x3 Era IV Mega-Wonder (Forge Titan affinity): colossal industrial furnace multiplying Goods output and bastion armor.',
+  },
+  world_tree_sanctum: {
+    type: 'world_tree_sanctum',
+    label: 'World-Tree Sanctum',
+    woodCost: 60,
+    stoneCost: 70,
+    goldCost: 68,
+    maxHp: 1200,
+    housing: 18,
+    minEra: 5,
+    territoryRadius: 16,
+    summary: '4x4 Era V Mega-Wonder (Verdant Shepherd affinity): living astral arboretum scrubbing smog and crowning civic health.',
+  },
+  parking_garage: {
+    type: 'parking_garage',
+    label: 'Park-and-Ride Garage',
+    woodCost: 10,
+    stoneCost: 16,
+    goldCost: 14,
+    maxHp: 220,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Multi-deck Park-and-Ride transfer garage (r=2 to rail/metro/ferry/bus stops) letting suburban cars shift onto mass transit.',
+  },
+  freight_depot: {
+    type: 'freight_depot',
+    label: 'Freight Rail Depot',
+    woodCost: 16,
+    stoneCost: 22,
+    goldCost: 18,
+    maxHp: 260,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: '2x1 heavy rail cargo terminal offloading up to 65% of nearby industrial & farm truck trips onto Freight Trains.',
+  },
+  transit_portal: {
+    type: 'transit_portal',
+    label: 'Subway-Rail Portal',
+    woodCost: 8,
+    stoneCost: 16,
+    goldCost: 14,
+    maxHp: 200,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 2,
+    summary: 'Grade-transition ramp linking underground Subway Tunnels seamlessly to surface Rail Tracks or Elevated Rail.',
+  },
+  roundabout: {
+    type: 'roundabout',
+    label: 'Traffic Roundabout',
+    woodCost: 3,
+    stoneCost: 6,
+    goldCost: 4,
+    maxHp: 150,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 1,
+    summary: 'Self-yielding circular intersection eliminating signal wait delay (-75% junction delay) with a landscaped center island.',
+  },
+  toll_booth: {
+    type: 'toll_booth',
+    label: 'Toll Plaza Gate',
+    woodCost: 4,
+    stoneCost: 8,
+    goldCost: 6,
+    maxHp: 160,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 1,
+    summary: 'Automated toll gantry generating steady Gold from passing road traffic while nudging commuters toward mass transit.',
+  },
+  highway_ramp: {
+    type: 'highway_ramp',
+    label: 'Highway On-Ramp',
+    woodCost: 6,
+    stoneCost: 12,
+    goldCost: 10,
+    maxHp: 190,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 1,
+    summary: 'Sloped concrete transition ramp connecting surface streets & avenues directly onto 2-tile Elevated Highways.',
+  },
+  highway_interchange: {
+    type: 'highway_interchange',
+    label: 'Highway Interchange',
+    woodCost: 24,
+    stoneCost: 42,
+    goldCost: 36,
+    maxHp: 340,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 3,
+    summary: 'Grade-separated multi-level T or Cloverleaf interchange weaving crossing expressways with zero signal delay.',
+  },
+  substation: {
+    type: 'substation',
+    label: 'Grid Substation',
+    woodCost: 4,
+    stoneCost: 8,
+    goldCost: 8,
+    maxHp: 140,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 2,
+    summary: 'Compact 1x1 transformer relay extending municipal Grid Power across bridges and rural corridors with zero smog.',
+  },
+};
+
+export type MegaWonderId =
+  | 'solar_colossus'
+  | 'poseidon_harbor'
+  | 'titan_foundry'
+  | 'world_tree_sanctum';
+
+export const MEGA_WONDER_ORDER: readonly MegaWonderId[] = [
+  'solar_colossus',
+  'poseidon_harbor',
+  'titan_foundry',
+  'world_tree_sanctum',
+];
+
+export const MEGA_WONDER_DEFS: Record<MegaWonderId, MegaWonderDef> = {
+  solar_colossus: {
+    type: 'solar_colossus',
+    name: 'Solar Colossus',
+    icon: '☀️',
+    width: 3,
+    height: 3,
+    minEra: 2,
+    favoredAspect: 'sun_architect',
+    affinityDiscount: 0.2,
+    summary: '3x3 Bronze Sun Beacon (Age II+): amplifies Faith, Knowledge & construction tempo.',
+  },
+  poseidon_harbor: {
+    type: 'poseidon_harbor',
+    name: 'Poseidon Grand Harbor',
+    icon: '🔱',
+    width: 3,
+    height: 3,
+    minEra: 3,
+    favoredAspect: 'ocean_sovereign',
+    affinityDiscount: 0.2,
+    coastal: true,
+    summary: '3x3 Maritime Rotunda (Age III+): magnifies Seaport exports, Ferry transit & naval strength.',
+  },
+  titan_foundry: {
+    type: 'titan_foundry',
+    name: 'Titan Forge-Pantheon',
+    icon: '⚒️',
+    width: 3,
+    height: 3,
+    minEra: 4,
+    favoredAspect: 'forge_titan',
+    affinityDiscount: 0.2,
+    summary: '3x3 Heavy Foundry (Age IV+): drives industrial Goods surges & fortress resilience.',
+  },
+  world_tree_sanctum: {
+    type: 'world_tree_sanctum',
+    name: 'World-Tree Sanctum',
+    icon: '🌳',
+    width: 4,
+    height: 4,
+    minEra: 5,
+    favoredAspect: 'verdant_shepherd',
+    affinityDiscount: 0.2,
+    summary: '4x4 Living Arboretum (Age V): purifies pollution, maximizes Civic Health & houses 18 citizens.',
+  },
+};
+
+export function isMegaWonder(st: StructureType): st is MegaWonderId {
+  return (
+    st === 'solar_colossus' ||
+    st === 'poseidon_harbor' ||
+    st === 'titan_foundry' ||
+    st === 'world_tree_sanctum'
+  );
+}
+
+export function getFixedMultiTileDims(st: StructureType): { w: number; h: number } | null {
+  if (st === 'cargo_seaport') return { w: 2, h: 2 };
+  if (st === 'freight_depot') return { w: 2, h: 1 };
+  if (isMegaWonder(st)) {
+    const def = MEGA_WONDER_DEFS[st];
+    return { w: def.width, h: def.height };
+  }
+  return null;
+}
+
+export function isMultiTile2x2(st: StructureType): boolean {
+  return st === 'stadium' || st === 'opera_house' || st === 'botanical_dome';
+}
+
+export function isMultiTilePrimary(t: { x: number; y: number; multiTileOrigin?: Coord | null }): boolean {
+  return !t.multiTileOrigin || (t.multiTileOrigin.x === t.x && t.multiTileOrigin.y === t.y);
+}
+
+export function getMultiTileSize(t: {
+  structure: StructureType;
+  multiTileOrigin?: Coord | null;
+  multiTileSize?: { w: number; h: number } | null;
+}): { w: number; h: number } {
+  if (!t.multiTileOrigin) return { w: 1, h: 1 };
+  if (
+    t.multiTileSize &&
+    Number.isFinite(t.multiTileSize.w) &&
+    Number.isFinite(t.multiTileSize.h) &&
+    t.multiTileSize.w >= 1 &&
+    t.multiTileSize.h >= 1
+  ) {
+    return t.multiTileSize;
+  }
+  const fixed = getFixedMultiTileDims(t.structure);
+  if (fixed) return fixed;
+  return isMultiTile2x2(t.structure) ? { w: 2, h: 2 } : { w: 1, h: 1 };
+}
+
+export function isMultiTile(t: {
+  structure: StructureType;
+  multiTileOrigin?: Coord | null;
+  multiTileSize?: { w: number; h: number } | null;
+}): boolean {
+  if (!t.multiTileOrigin) return false;
+  const size = getMultiTileSize(t);
+  return size.w * size.h > 1;
+}
+
+export function isMultiTileFrontCorner(
+  t: {
+    x: number;
+    y: number;
+    structure: StructureType;
+    multiTileOrigin?: Coord | null;
+    multiTileSize?: { w: number; h: number } | null;
+  },
+  rotation: CameraRotation = 0
+): boolean {
+  if (!isMultiTile(t) || !t.multiTileOrigin) return true;
+  const { w, h } = getMultiTileSize(t);
+  const ox = t.multiTileOrigin.x;
+  const oy = t.multiTileOrigin.y;
+  if (rotation === 1) {
+    return t.x === ox + w - 1 && t.y === oy;
+  }
+  if (rotation === 2) {
+    return t.x === ox && t.y === oy;
+  }
+  if (rotation === 3) {
+    return t.x === ox && t.y === oy + h - 1;
+  }
+  return t.x === ox + w - 1 && t.y === oy + h - 1;
+}
+
+export function getRotatedMultiTileDims(
+  t: {
+    structure: StructureType;
+    multiTileOrigin?: Coord | null;
+    multiTileSize?: { w: number; h: number } | null;
+  },
+  rotation: CameraRotation = 0
+): { mw: number; mh: number } {
+  const { w, h } = getMultiTileSize(t);
+  return rotation % 2 === 0 ? { mw: w, mh: h } : { mw: h, mh: w };
+}
+
+export function canMergeMultiTileBuilding(st: StructureType): boolean {
+  return (
+    st !== 'none' &&
+    st !== 'road' &&
+    st !== 'bridge' &&
+    st !== 'rail_track' &&
+    st !== 'rail_bridge' &&
+    st !== 'pedestrian_street' &&
+    st !== 'quay' &&
+    st !== 'wall' &&
+    st !== 'gate' &&
+    st !== 'aqueduct' &&
+    st !== 'dock' &&
+    st !== 'sea_fort' &&
+    st !== 'ruins' &&
+    st !== 'canal' &&
+    st !== 'drawbridge' &&
+    st !== 'ferry_terminal' &&
+    st !== 'cargo_seaport' &&
+    st !== 'roundabout' &&
+    st !== 'toll_booth' &&
+    st !== 'transit_portal' &&
+    st !== 'highway_ramp' &&
+    st !== 'highway_interchange' &&
+    st !== 'freight_depot' &&
+    !isMegaWonder(st)
+  );
+}
+
+const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
+  'civ_house',
+  'civ_townhouse',
+  'civ_villa',
+  'civ_apartment',
+  'civ_farm',
+  'civ_industry',
+  'civ_workshop',
+  'civ_warehouse',
+  'civ_factory',
+  'civ_shrine',
+  'civ_market',
+  'civ_tavern',
+  'civ_bank',
+  'civ_emporium',
+  'civ_office',
+  'civ_barracks',
+  'civ_defense',
+  'civ_citadel',
+  'civ_wonder',
+  'civ_granary',
+  'civ_hospital',
+  'civ_academy',
+  'civ_forge',
+  'civ_culture',
+  'civ_arcane',
+  'civ_airdock',
+  'civ_park',
+  'civ_power',
+  'civ_transit',
+  'civ_metro',
+  'civ_fire',
+  'civ_police',
+  'civ_sanitation',
+  'civ_school',
+  'civ_university',
+  'civ_train_station',
+  'civ_manor',
+  'civ_grand_central',
+  'civ_exchange',
+  'civ_spaceport',
+  'civ_parking',
+  'civ_freight_depot',
+  'civ_substation',
+]);
+
+export function isSizableDecreeTool(tool: ToolId): boolean {
+  return SIZABLE_DECREE_TOOLS.has(tool);
+}
+
+export function isMunicipalVehicleRole(role: UnitRole): boolean {
+  return (
+    role === 'bus' ||
+    role === 'tram' ||
+    role === 'freight_train' ||
+    role === 'fire_engine' ||
+    role === 'medic_cart' ||
+    role === 'sanitation_truck' ||
+    role === 'delivery_van'
+  );
+}
+
+export interface BridgeKindDef {
+  id: BridgeKind;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  minEra: EraId;
+  allowDeepWater: boolean;
+  maxSpan: number;
+  shipClearance: 'none' | 'small' | 'all';
+  speedMult: number;
+  capMult: number;
+  woodCost: number;
+  stoneCost: number;
+  goldCost: number;
+  allowRoad: boolean;
+  allowRail: boolean;
+  summary: string;
+}
+
+export const BRIDGE_KIND_ORDER: readonly BridgeKind[] = [
+  'wooden_trestle',
+  'causeway',
+  'stone_arch',
+  'drawbridge',
+  'steel_truss',
+  'suspension',
+];
+
+export const BRIDGE_KIND_DEFS: Record<BridgeKind, BridgeKindDef> = {
+  wooden_trestle: {
+    id: 'wooden_trestle',
+    label: 'Wooden Trestle',
+    shortLabel: 'Trestle',
+    icon: '🪵',
+    minEra: 1,
+    allowDeepWater: false,
+    maxSpan: 6,
+    shipClearance: 'none',
+    speedMult: 0.9,
+    capMult: 0.85,
+    woodCost: 3,
+    stoneCost: 0,
+    goldCost: 0,
+    allowRoad: true,
+    allowRail: true,
+    summary: 'Economical shallow-water timber trestle (max 6 tiles, blocks ship passage underneath).',
+  },
+  causeway: {
+    id: 'causeway',
+    label: 'Stone Causeway',
+    shortLabel: 'Causeway',
+    icon: '🪨',
+    minEra: 1,
+    allowDeepWater: false,
+    maxSpan: 10,
+    shipClearance: 'none',
+    speedMult: 1.0,
+    capMult: 1.1,
+    woodCost: 1,
+    stoneCost: 6,
+    goldCost: 1,
+    allowRoad: true,
+    allowRail: true,
+    summary: 'Solid stone embankment spanning shallow bays cleanly (blocks ships underneath).',
+  },
+  stone_arch: {
+    id: 'stone_arch',
+    label: 'Cut-Stone Arch Bridge',
+    shortLabel: 'Stone Arch',
+    icon: '🏛️',
+    minEra: 1,
+    allowDeepWater: false,
+    maxSpan: 12,
+    shipClearance: 'small',
+    speedMult: 1.0,
+    capMult: 1.05,
+    woodCost: 3,
+    stoneCost: 7,
+    goldCost: 2,
+    allowRoad: true,
+    allowRail: true,
+    summary: 'Classic vaulted ashlar masonry arches passing boats & ferries underneath shallow channels.',
+  },
+  drawbridge: {
+    id: 'drawbridge',
+    label: 'Bascule Drawbridge',
+    shortLabel: 'Drawbridge',
+    icon: '🌉',
+    minEra: 2,
+    allowDeepWater: false,
+    maxSpan: 8,
+    shipClearance: 'all',
+    speedMult: 0.95,
+    capMult: 0.95,
+    woodCost: 8,
+    stoneCost: 12,
+    goldCost: 6,
+    allowRoad: true,
+    allowRail: false,
+    summary: 'Lifting twin-tower bascule bridge allowing full ship navigation across canals & harbors.',
+  },
+  steel_truss: {
+    id: 'steel_truss',
+    label: 'Red-Iron Steel Truss',
+    shortLabel: 'Steel Truss',
+    icon: '🔩',
+    minEra: 2,
+    allowDeepWater: true,
+    maxSpan: 20,
+    shipClearance: 'all',
+    speedMult: 1.05,
+    capMult: 1.2,
+    woodCost: 4,
+    stoneCost: 8,
+    goldCost: 6,
+    allowRoad: true,
+    allowRail: true,
+    summary: 'High-clearance riveted Warren truss spanning deep water for heavy roads & railways.',
+  },
+  suspension: {
+    id: 'suspension',
+    label: 'Golden-Gate Suspension',
+    shortLabel: 'Suspension',
+    icon: '🌁',
+    minEra: 3,
+    allowDeepWater: true,
+    maxSpan: 40,
+    shipClearance: 'all',
+    speedMult: 1.15,
+    capMult: 1.45,
+    woodCost: 4,
+    stoneCost: 12,
+    goldCost: 12,
+    allowRoad: true,
+    allowRail: true,
+    summary: 'Monumental tower-and-cable express span crossing deep straits with top capacity & full shipping clearance.',
+  },
+};
+
+export interface RoadStyleDef {
+  id: RoadStyle;
+  label: string;
+  shortLabel: string;
+  bridgeLabel: string;
+  icon: string;
+  defaultLevel: 1 | 2 | 3;
+  minEra: EraId;
+  woodCost: number;
+  stoneCost: number;
+  goldCost: number;
+  bridgeWoodCost: number;
+  bridgeStoneCost: number;
+  bridgeGoldCost: number;
+  speedMult: number;
+  capacityCap: number;
+  lvBonus: number;
+  pollDelta: number;
+  metaBadge: string;
+  summary: string;
+}
+
+export const ROAD_STYLE_ORDER: readonly RoadStyle[] = [
+  'street',
+  'dirt',
+  'cobble',
+  'one_way',
+  'tree_avenue',
+  'bike_green',
+  'bus_tram',
+  'avenue_4lane',
+  'highway',
+];
+
+export const ROAD_STYLE_DEFS: Record<RoadStyle, RoadStyleDef> = {
+  street: {
+    id: 'street',
+    label: 'Small 2-Lane Road',
+    shortLabel: 'Small Rd',
+    bridgeLabel: 'Concrete Girder Bridge',
+    icon: '▫️',
+    defaultLevel: 1,
+    minEra: 1,
+    woodCost: 1,
+    stoneCost: 1,
+    goldCost: 0,
+    bridgeWoodCost: 4,
+    bridgeStoneCost: 3,
+    bridgeGoldCost: 0,
+    speedMult: 1.6,
+    capacityCap: 1.15,
+    lvBonus: 2,
+    pollDelta: 0,
+    metaBadge: '1.6× · 1🪵 1🪨 · Local',
+    summary: 'Everyday compact 2-lane local street & girder bridge; re-click same style to widen Lv.1 → Lv.3.',
+  },
+  dirt: {
+    id: 'dirt',
+    label: 'Dirt Country Lane',
+    shortLabel: 'Dirt',
+    bridgeLabel: 'Timber Trestle Bridge',
+    icon: '🛤️',
+    defaultLevel: 1,
+    minEra: 1,
+    woodCost: 1,
+    stoneCost: 0,
+    goldCost: 0,
+    bridgeWoodCost: 3,
+    bridgeStoneCost: 0,
+    bridgeGoldCost: 0,
+    speedMult: 1.28,
+    capacityCap: 0.82,
+    lvBonus: 0,
+    pollDelta: 0,
+    metaBadge: '1.28× · 1🪵 · Rural',
+    summary: 'Low-cost packed-earth trail & timber trestle bridge; ideal for farms, lumber mills & frontier hamlets.',
+  },
+  cobble: {
+    id: 'cobble',
+    label: 'Cobble Heritage Street',
+    shortLabel: 'Cobble',
+    bridgeLabel: 'Stone Arch Bridge',
+    icon: '🧱',
+    defaultLevel: 1,
+    minEra: 1,
+    woodCost: 2,
+    stoneCost: 1,
+    goldCost: 0,
+    bridgeWoodCost: 6,
+    bridgeStoneCost: 4,
+    bridgeGoldCost: 0,
+    speedMult: 1.55,
+    capacityCap: 1.0,
+    lvBonus: 5,
+    pollDelta: 0,
+    metaBadge: '1.55× · +5 LV · Classic',
+    summary: 'Dressed stone cobblestone street & arched masonry bridge; click existing cobble to widen Lv.1 → Lv.3.',
+  },
+  one_way: {
+    id: 'one_way',
+    label: 'One-Way Arterial',
+    shortLabel: 'One-Way',
+    bridgeLabel: 'One-Way Girder Span',
+    icon: '➡️',
+    defaultLevel: 2,
+    minEra: 2,
+    woodCost: 1,
+    stoneCost: 2,
+    goldCost: 1,
+    bridgeWoodCost: 4,
+    bridgeStoneCost: 5,
+    bridgeGoldCost: 2,
+    speedMult: 1.78,
+    capacityCap: 1.65,
+    lvBonus: 1,
+    pollDelta: 1,
+    metaBadge: '1.78× · Directional · -35% Wait',
+    summary: 'Directional street following drag vector (click again to reverse); cuts intersection signal delay by 35%.',
+  },
+  tree_avenue: {
+    id: 'tree_avenue',
+    label: 'Tree-Lined Avenue',
+    shortLabel: 'Avenue',
+    bridgeLabel: 'Parkway Stone Bridge',
+    icon: '🌳',
+    defaultLevel: 2,
+    minEra: 1,
+    woodCost: 3,
+    stoneCost: 2,
+    goldCost: 2,
+    bridgeWoodCost: 6,
+    bridgeStoneCost: 5,
+    bridgeGoldCost: 3,
+    speedMult: 1.72,
+    capacityCap: 1.7,
+    lvBonus: 12,
+    pollDelta: -10,
+    metaBadge: '1.72× · +12 LV · -10 Smog',
+    summary: 'Planted boulevard median & sidewalk canopy trees scrubbing nearby smog and lifting residential Land Value.',
+  },
+  bike_green: {
+    id: 'bike_green',
+    label: 'Bike-Lane Green Street',
+    shortLabel: 'Bike',
+    bridgeLabel: 'Greenway Cycle Bridge',
+    icon: '🚲',
+    defaultLevel: 2,
+    minEra: 1,
+    woodCost: 2,
+    stoneCost: 2,
+    goldCost: 2,
+    bridgeWoodCost: 5,
+    bridgeStoneCost: 5,
+    bridgeGoldCost: 2,
+    speedMult: 1.68,
+    capacityCap: 1.6,
+    lvBonus: 9,
+    pollDelta: -8,
+    metaBadge: '1.68× · -22% Cars · Eco',
+    summary: 'Protected emerald cycle lanes & rain bioswales cutting car congestion -22% and boosting walker speed.',
+  },
+  bus_tram: {
+    id: 'bus_tram',
+    label: 'Bus & Streetcar Boulevard',
+    shortLabel: 'Transit',
+    bridgeLabel: 'Transit Rail Viaduct',
+    icon: '🚋',
+    defaultLevel: 3,
+    minEra: 2,
+    woodCost: 3,
+    stoneCost: 4,
+    goldCost: 4,
+    bridgeWoodCost: 7,
+    bridgeStoneCost: 7,
+    bridgeGoldCost: 5,
+    speedMult: 1.85,
+    capacityCap: 2.35,
+    lvBonus: 8,
+    pollDelta: -4,
+    metaBadge: '2.25× Bus · +Transit · Age II+',
+    summary: 'Crimson bus-only lanes & embedded streetcar rails boosting Bus & emergency dispatch speed to 2.25× (Age II+).',
+  },
+  avenue_4lane: {
+    id: 'avenue_4lane',
+    label: '4-Lane Grand Boulevard',
+    shortLabel: '4-Lane Blvd',
+    bridgeLabel: '4-Lane Arch Viaduct',
+    icon: '🛣️',
+    defaultLevel: 3,
+    minEra: 2,
+    woodCost: 2,
+    stoneCost: 5,
+    goldCost: 4,
+    bridgeWoodCost: 5,
+    bridgeStoneCost: 9,
+    bridgeGoldCost: 5,
+    speedMult: 1.95,
+    capacityCap: 2.7,
+    lvBonus: 6,
+    pollDelta: 2,
+    metaBadge: '1.95× · 2.7× Cap · Turn Bays',
+    summary: 'Divided 4-lane metropolitan boulevard with landscaped stone median, double-arm lamps & dedicated turn bays.',
+  },
+  highway: {
+    id: 'highway',
+    label: 'Expressway Highway',
+    shortLabel: 'Hwy',
+    bridgeLabel: 'Cable-Stayed Suspension Bridge',
+    icon: '🛣️',
+    defaultLevel: 3,
+    minEra: 3,
+    woodCost: 2,
+    stoneCost: 6,
+    goldCost: 6,
+    bridgeWoodCost: 6,
+    bridgeStoneCost: 10,
+    bridgeGoldCost: 8,
+    speedMult: 2.35,
+    capacityCap: 3.2,
+    lvBonus: -6,
+    pollDelta: 8,
+    metaBadge: '2.35× Speed · Max Cap · Age III+',
+    summary: 'Multi-lane concrete-barrier expressway & cable-stayed suspension bridge built for heavy inter-city speed (Age III+).',
+  },
+  highway_elevated: {
+    id: 'highway_elevated',
+    label: '2-Tile Elevated Highway',
+    shortLabel: 'El-Hwy 2x',
+    bridgeLabel: 'Twin-Deck Suspension Span',
+    icon: '🛣️',
+    defaultLevel: 3,
+    minEra: 3,
+    woodCost: 4,
+    stoneCost: 10,
+    goldCost: 10,
+    bridgeWoodCost: 8,
+    bridgeStoneCost: 14,
+    bridgeGoldCost: 12,
+    speedMult: 2.65,
+    capacityCap: 4.4,
+    lvBonus: -8,
+    pollDelta: 9,
+    metaBadge: '2.65× · Grade-Separated · Age III+',
+    summary: '2-tile-wide dual-carriageway elevated highway on concrete pylons spanning cleanly over surface streets & rails.',
+  },
+};
+
+export function getEffectiveRoadStyle(t: { roadStyle?: RoadStyle }): RoadStyle {
+  return t.roadStyle ?? 'cobble';
+}
+
+export function hasSubwayStation(
+  t: { structure: StructureType; buildProgress: number; hasSubwayStation?: boolean } | undefined
+): boolean {
+  return Boolean(t && (t.hasSubwayStation || (t.structure === 'metro_station' && t.buildProgress >= 80)));
+}
+
+export function hasWaterConduit(
+  t: { structure: StructureType; buildProgress: number; waterPipe?: boolean } | undefined
+): boolean {
+  return Boolean(t && (t.waterPipe || (t.structure === 'aqueduct' && t.buildProgress >= 80)));
+}
+
+export function isWaterPipeEra(era: EraId): boolean {
+  return era >= 4;
+}
+
+export const ZONE_META: Record<
+  Exclude<ZoneCategory, 'none'>,
+  { label: string; short: string; fill: string; stroke: string; solid: string }
+> = {
+  residential: {
+    label: 'Residential Zone',
+    short: 'Res',
+    fill: 'rgba(34, 197, 94, 0.3)',
+    stroke: '#4ade80',
+    solid: '#22c55e',
+  },
+  commercial: {
+    label: 'Commercial Zone',
+    short: 'Com',
+    fill: 'rgba(56, 189, 248, 0.3)',
+    stroke: '#7dd3fc',
+    solid: '#38bdf8',
+  },
+  industrial: {
+    label: 'Industrial Zone',
+    short: 'Ind',
+    fill: 'rgba(245, 158, 11, 0.3)',
+    stroke: '#fcd34d',
+    solid: '#f59e0b',
+  },
+};
+
+export function getStructureZoneCategory(st: StructureType): ZoneCategory {
+  if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'apartment') {
+    return 'residential';
+  }
+  if (st === 'market' || st === 'tavern' || st === 'bank' || st === 'emporium' || st === 'office_tower') {
+    return 'commercial';
+  }
+  if (
+    st === 'lumber_camp' ||
+    st === 'mine' ||
+    st === 'forge' ||
+    st === 'workshop' ||
+    st === 'warehouse' ||
+    st === 'factory'
+  ) {
+    return 'industrial';
+  }
+  return 'none';
+}
+
+export function getStructureDensityTier(st: StructureType): ZoneDensity {
+  if (st === 'apartment' || st === 'emporium' || st === 'factory' || st === 'office_tower') return 3;
+  if (st === 'townhouse' || st === 'villa' || st === 'bank' || st === 'warehouse' || st === 'forge') return 2;
+  return 1;
+}
+
+export interface ToolDef {
+  id: ToolId;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  category: 'command' | 'decree' | 'terraform' | 'blessing' | 'wrath';
+  faithCost: number;
+  woodCost: number;
+  stoneCost: number;
+  goldCost: number;
+  brushRadius: number;
+  dragLine: boolean;
+  shortcut: string;
+  description: string;
+}
+
+export const TOOL_DEFS: Record<ToolId, ToolDef> = {
+  inspect: {
+    id: 'inspect',
+    label: 'Inspect World',
+    shortLabel: 'Inspect',
+    icon: '🔍',
+    category: 'command',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: 'I',
+    description: 'Inspect tile elevation, realm ownership, fertility, structures, and nearby agents.',
+  },
+  pan: {
+    id: 'pan',
+    label: 'Pan Camera',
+    shortLabel: 'Pan',
+    icon: '✋',
+    category: 'command',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: 'H',
+    description: 'Drag to pan the camera (or use WASD / right-mouse drag anytime).',
+  },
+  command_units: {
+    id: 'command_units',
+    label: 'Tactical Squad Command',
+    shortLabel: 'Command',
+    icon: '🎖️',
+    category: 'command',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      'Drag a selection box over friendly troops (or Shift+drag anytime), then right-click or click a target to March, Focus-Fire, or Garrison!',
+  },
+  rally_banner: {
+    id: 'rally_banner',
+    label: 'Rally Banner',
+    shortLabel: 'Rally',
+    icon: '🚩',
+    category: 'command',
+    faithCost: 5,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: 'B',
+    description: 'Plant Chosen Civ rally banner to guide armies and Avatar toward a target.',
+  },
+  smite_clear: {
+    id: 'smite_clear',
+    label: 'Clear / Demolish',
+    shortLabel: 'Clear',
+    icon: '💥',
+    category: 'command',
+    faithCost: 2,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: 'X',
+    description: 'Remove ruins, trees, or unwanted structures across dragged tiles.',
+  },
+  zone_res: {
+    id: 'zone_res',
+    label: 'Zone: Residential Layer',
+    shortLabel: 'Res Zone',
+    icon: '🟩',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag Residential blocks for free (skips roads/walls). Uses Light/Med/High density layer to grow Cottages, Townhouses, Villas & Apartments.',
+  },
+  zone_com: {
+    id: 'zone_com',
+    label: 'Zone: Commercial Layer',
+    shortLabel: 'Com Zone',
+    icon: '🟦',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag Commercial districts for free (skips roads/walls). Sprouts Markets, Taverns, Merchant Banks, Offices & Grand Emporiums with jobs.',
+  },
+  zone_ind: {
+    id: 'zone_ind',
+    label: 'Zone: Industrial Layer',
+    shortLabel: 'Ind Zone',
+    icon: '🟨',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag Industrial districts for free (skips roads/walls). Sprouts Workshops, Mills, Mines, Warehouses & Factories with jobs.',
+  },
+  zone_dezone: {
+    id: 'zone_dezone',
+    label: 'Clear Zone Layer',
+    shortLabel: 'Dezone',
+    icon: '🧹',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Remove RCI zone paint from dragged land (preserves finished landmarks and roads).',
+  },
+  civ_road: {
+    id: 'civ_road',
+    label: 'Decree: Road / Bridge',
+    shortLabel: 'Road',
+    icon: '🛤️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 2,
+    stoneCost: 1,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: 'R',
+    description: 'Drag crisp streets & bridges; click/drag existing roads to widen Lv.1 Street → Lv.2 Avenue → Lv.3 Boulevard.',
+  },
+  civ_house: {
+    id: 'civ_house',
+    label: 'Decree: Housing',
+    shortLabel: 'House',
+    icon: '🏘️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 2,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: 'Z',
+    description: 'Place dwelling blueprints for builders to raise and grow population.',
+  },
+  civ_townhouse: {
+    id: 'civ_townhouse',
+    label: 'Decree: Row Townhouse',
+    shortLabel: 'Townhouse',
+    icon: '🏘️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 8,
+    goldCost: 4,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Medium-density Row Townhouses (+12 base Housing) ideal for bustling avenues.',
+  },
+  civ_villa: {
+    id: 'civ_villa',
+    label: 'Decree: Garden Villa',
+    shortLabel: 'Villa',
+    icon: '🏡',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 10,
+    goldCost: 8,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Affluent Garden Villa (+10 Housing, +Gold/Lore, comfort blessing aura r=2).',
+  },
+  civ_apartment: {
+    id: 'civ_apartment',
+    label: 'Decree: High-Rise Apts',
+    shortLabel: 'Apartment',
+    icon: '🏢',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 20,
+    stoneCost: 18,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'High-density Apartment block (+22 base Housing) for rapid population expansion.',
+  },
+  civ_farm: {
+    id: 'civ_farm',
+    label: 'Decree: Farm',
+    shortLabel: 'Farm',
+    icon: '🌾',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: 'F',
+    description: 'Commission wheat farms on fertile meadows to feed villagers.',
+  },
+  civ_industry: {
+    id: 'civ_industry',
+    label: 'Decree: Mill / Mine',
+    shortLabel: 'Mill/Mine',
+    icon: '⛏️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 2,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Places a Mine on hills/ore/scorched rock, or a Lumber Mill elsewhere.',
+  },
+  civ_workshop: {
+    id: 'civ_workshop',
+    label: 'Decree: Workshop',
+    shortLabel: 'Workshop',
+    icon: '🛠️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 6,
+    goldCost: 2,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Light Artisan Workshop producing Wood, Stone & Gold on any flat land.',
+  },
+  civ_warehouse: {
+    id: 'civ_warehouse',
+    label: 'Decree: Warehouse',
+    shortLabel: 'Warehouse',
+    icon: '📦',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 10,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Medium logistics Warehouse: citizen dropoff hub boosting Food, Wood & Stone output.',
+  },
+  civ_factory: {
+    id: 'civ_factory',
+    label: 'Decree: Manufactory',
+    shortLabel: 'Factory',
+    icon: '🏭',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 20,
+    stoneCost: 20,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'High-density Heavy Manufactory surging Wood, Stone & Gold yields.',
+  },
+  civ_shrine: {
+    id: 'civ_shrine',
+    label: 'Decree: Temple',
+    shortLabel: 'Temple',
+    icon: '⛩️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 14,
+    goldCost: 5,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: 'T',
+    description: 'Build a sacred shrine where priests generate Divine Faith and Knowledge.',
+  },
+  civ_market: {
+    id: 'civ_market',
+    label: 'Decree: Market / Dock',
+    shortLabel: 'Mkt/Dock',
+    icon: '⚓',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 8,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: 'M',
+    description: 'Places a Harbor Dock beside water (launches ships!) or inland Market.',
+  },
+  civ_tavern: {
+    id: 'civ_tavern',
+    label: 'Decree: Inn & Tavern',
+    shortLabel: 'Tavern',
+    icon: '🍺',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 6,
+    goldCost: 4,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Light Inn & Tavern (+3 Housing, +Gold, +Health, and +18% faster population growth).',
+  },
+  civ_bank: {
+    id: 'civ_bank',
+    label: 'Decree: Merchant Bank',
+    shortLabel: 'Bank',
+    icon: '🏦',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 16,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Medium Merchant Bank (+Gold, +Lore, and +12% commercial revenue multiplier).',
+  },
+  civ_emporium: {
+    id: 'civ_emporium',
+    label: 'Decree: Grand Emporium',
+    shortLabel: 'Emporium',
+    icon: '🏬',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 22,
+    stoneCost: 20,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'High-density Grand Emporium (+2 Housing, huge Gold & Lore, and caravan hub).',
+  },
+  civ_barracks: {
+    id: 'civ_barracks',
+    label: 'Decree: Garrison Barracks',
+    shortLabel: 'Barracks',
+    icon: '🛡️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 16,
+    goldCost: 8,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description:
+      'Build a Garrison Barracks anywhere on dry land (+3 Housing, trains Infantry & Cavalry, and heals nearby soldiers).',
+  },
+  civ_defense: {
+    id: 'civ_defense',
+    label: 'Decree: Bastion Watchtower',
+    shortLabel: 'Watchtower',
+    icon: '🏹',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 16,
+    goldCost: 4,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: 'K',
+    description:
+      'Build a fortified Bastion Watchtower (r=6 border expansion, fires era-scaling ballista/cannon/laser volleys at raiders & bosses).',
+  },
+  civ_citadel: {
+    id: 'civ_citadel',
+    label: 'Decree: Star Citadel',
+    shortLabel: 'Citadel',
+    icon: '🏯',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 22,
+    stoneCost: 34,
+    goldCost: 22,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description:
+      'Build a Star Citadel (Age II+): angled star-bastion fortress with dual-target heavy artillery, +6 Garrison Cap, and -25% armor aura.',
+  },
+  civ_sea_fort: {
+    id: 'civ_sea_fort',
+    label: 'Decree: Coastal Sea Fort',
+    shortLabel: 'Sea Fort',
+    icon: '⚓',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 28,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      'Build a Coastal Sea Fort (Age II+) on shallow harbor water or shoreline: breaks Naval Blockades, repairs fleets, and fires heavy anti-ship batteries.',
+  },
+  civ_wonder: {
+    id: 'civ_wonder',
+    label: 'Decree: Wonder',
+    shortLabel: 'Wonder',
+    icon: '🏛️',
+    category: 'decree',
+    faithCost: 25,
+    woodCost: 40,
+    stoneCost: 45,
+    goldCost: 30,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: 'U',
+    description: 'Erect an era-defining Grand Wonder (Age II+ recommended; 1 per realm).',
+  },
+  civ_wall: {
+    id: 'civ_wall',
+    label: 'Decree: City Wall',
+    shortLabel: 'Wall',
+    icon: '🧱',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 4,
+    stoneCost: 6,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag connected ramparts that block monsters and war rivals while allies pass freely.',
+  },
+  civ_academy: {
+    id: 'civ_academy',
+    label: 'Decree: Academy',
+    shortLabel: 'Academy',
+    icon: '📚',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 12,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Build a Lore Academy to train Scholars and surge Knowledge toward the next Age.',
+  },
+  civ_forge: {
+    id: 'civ_forge',
+    label: 'Decree: War Forge',
+    shortLabel: 'Forge',
+    icon: '⚒️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 14,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Build a War Forge (+25% troop attack, +Gold/Stone, and trains Siege Engines).',
+  },
+  civ_culture: {
+    id: 'civ_culture',
+    label: 'Decree: Amphitheater',
+    shortLabel: 'Theater',
+    icon: '🎭',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 14,
+    goldCost: 8,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Build a Civic Amphitheater (+4 Housing, Gold, Lore, and nearby work-speed blessing aura).',
+  },
+  civ_arcane: {
+    id: 'civ_arcane',
+    label: 'Decree: Arcane Sanctum',
+    shortLabel: 'Sanctum',
+    icon: '🔮',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 20,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Erect an Arcane Sanctum that trains Battle Mages and blasts monsters with arcane bolts.',
+  },
+  civ_muster: {
+    id: 'civ_muster',
+    label: 'Decree: Muster Units',
+    shortLabel: 'Muster',
+    icon: '⚔️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 10,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Muster Chosen units (16🌾 10🪙): Skyship near Sky Harbor, Warship on water, Siege near Forge, Mage near Sanctum, Scholar near Academy, or Archer & Cavalry!',
+  },
+  civ_aqueduct: {
+    id: 'civ_aqueduct',
+    label: 'Decree: Aqueduct / Water Pipes',
+    shortLabel: 'Aqueduct',
+    icon: '🚰',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 2,
+    stoneCost: 6,
+    goldCost: 2,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description:
+      'Drag Aqueducts right over roads & rails (evolves into Underground Water Pipes & Hydrants in Age IV+). Road-adjacent city blocks share full utilities.',
+  },
+  civ_granary: {
+    id: 'civ_granary',
+    label: 'Decree: Granary',
+    shortLabel: 'Granary',
+    icon: '🏺',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 8,
+    goldCost: 3,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Build a Granary (+35% nearby Farm yield) to supply dense Lv.2-3 homes and markets.',
+  },
+  civ_hospital: {
+    id: 'civ_hospital',
+    label: 'Decree: Hospital',
+    shortLabel: 'Hospital',
+    icon: '🏥',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 14,
+    goldCost: 8,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Erect an Apothecary Hospital to cure plagues, boost Civic Health, and heal nearby defenders.',
+  },
+  civ_gate: {
+    id: 'civ_gate',
+    label: 'Decree: City Gate',
+    shortLabel: 'Gate',
+    icon: '⛩️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 4,
+    stoneCost: 8,
+    goldCost: 2,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Place a City Gate (or drag Road across Wall) so traders pass fast while enemies & bosses stay out.',
+  },
+  civ_outpost: {
+    id: 'civ_outpost',
+    label: 'Decree: Found Outpost',
+    shortLabel: 'Outpost',
+    icon: '🚩',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 22,
+    stoneCost: 20,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Found a secondary Town Hall outpost (>= 8 tiles from existing halls) to expand trade routes and territory.',
+  },
+  civ_airdock: {
+    id: 'civ_airdock',
+    label: 'Decree: Sky Harbor',
+    shortLabel: 'Skyport',
+    icon: '🎈',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 22,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age IV+ Sky Harbor: builds flying Skyships and opens high-yield Air Trade routes across any obstacle.',
+  },
+  raise_land: {
+    id: 'raise_land',
+    label: 'Raise Land',
+    shortLabel: 'Raise',
+    icon: '⛰️',
+    category: 'terraform',
+    faithCost: 8,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 1,
+    dragLine: false,
+    shortcut: '',
+    description: 'Lift sea floors into islands, valleys into hills, and hills into mountains.',
+  },
+  lower_land: {
+    id: 'lower_land',
+    label: 'Lower Land',
+    shortLabel: 'Lower',
+    icon: '🌊',
+    category: 'terraform',
+    faithCost: 8,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 1,
+    dragLine: false,
+    shortcut: '',
+    description: 'Carve rivers, harbors, moats, and bays out of higher terrain.',
+  },
+  plant_forest: {
+    id: 'plant_forest',
+    label: 'Grow Forest',
+    shortLabel: 'Forest',
+    icon: '🌲',
+    category: 'terraform',
+    faithCost: 6,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 1,
+    dragLine: false,
+    shortcut: 'P',
+    description: 'Sprout lush timber groves and restore wild woodland.',
+  },
+  bless_fertility: {
+    id: 'bless_fertility',
+    label: 'Bless Soil',
+    shortLabel: 'Fertile',
+    icon: '🌱',
+    category: 'terraform',
+    faithCost: 8,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 2,
+    dragLine: false,
+    shortcut: 'Y',
+    description: 'Turn barren sand or scorched earth into lush berry-rich meadows.',
+  },
+  spawn_ore: {
+    id: 'spawn_ore',
+    label: 'Seed Gold & Stone',
+    shortLabel: 'Ore Vein',
+    icon: '🪙',
+    category: 'terraform',
+    faithCost: 10,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 1,
+    dragLine: false,
+    shortcut: 'O',
+    description: 'Infuse earth and hills with rich veins of Stone and Gold Ore.',
+  },
+  rain_cloud: {
+    id: 'rain_cloud',
+    label: 'Rain Cloud',
+    shortLabel: 'Rain',
+    icon: '🌧️',
+    category: 'blessing',
+    faithCost: 14,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 2,
+    dragLine: false,
+    shortcut: 'C',
+    description: 'Summon drifting rain clouds that quench fires, water crops, and cool lava into stone.',
+  },
+  sun_inspire: {
+    id: 'sun_inspire',
+    label: 'Solar Inspire',
+    shortLabel: 'Inspire',
+    icon: '☀️',
+    category: 'blessing',
+    faithCost: 22,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 2,
+    dragLine: false,
+    shortcut: 'N',
+    description: 'Golden Age aura! Doubles work speed & grants +30 Knowledge toward the next Age.',
+  },
+  heal_shield: {
+    id: 'heal_shield',
+    label: 'Sacred Ward',
+    shortLabel: 'Heal',
+    icon: '🛡️',
+    category: 'blessing',
+    faithCost: 16,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 2,
+    dragLine: false,
+    shortcut: 'J',
+    description: 'Restore HP to friendly units & structures and ward off flames.',
+  },
+  spark_settlers: {
+    id: 'spark_settlers',
+    label: 'Spark Citizens',
+    shortLabel: 'Settlers',
+    icon: '✨',
+    category: 'blessing',
+    faithCost: 24,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: 'V',
+    description: 'Bless Chosen Civ with 3 new villagers/builders (or found a fresh camp!).',
+  },
+  summon_avatar: {
+    id: 'summon_avatar',
+    label: 'Divine Avatar',
+    shortLabel: 'Avatar',
+    icon: '🪽',
+    category: 'blessing',
+    faithCost: 45,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: 'L',
+    description: 'Summon the radiant Chosen Avatar hero! Click again to command Avatar march target.',
+  },
+  lightning_bolt: {
+    id: 'lightning_bolt',
+    label: 'Chain Lightning',
+    shortLabel: 'Lightning',
+    icon: '⚡',
+    category: 'wrath',
+    faithCost: 18,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 1,
+    dragLine: false,
+    shortcut: '7',
+    description: 'Hurl chaining sky bolts dealing heavy damage to monsters and enemy forts.',
+  },
+  meteor_strike: {
+    id: 'meteor_strike',
+    label: 'Meteor Impact',
+    shortLabel: 'Meteor',
+    icon: '☄️',
+    category: 'wrath',
+    faithCost: 45,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 2,
+    dragLine: false,
+    shortcut: '8',
+    description: 'Shatter an area with falling starfire, leaving scorched craters and gold veins.',
+  },
+  tornado: {
+    id: 'tornado',
+    label: 'Sky Tornado',
+    shortLabel: 'Tornado',
+    icon: '🌪️',
+    category: 'wrath',
+    faithCost: 30,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 1,
+    dragLine: false,
+    shortcut: '9',
+    description: 'Unleash a roaming vortex ripping roofs and tossing timber along its path.',
+  },
+  volcano: {
+    id: 'volcano',
+    label: 'Erupt Volcano',
+    shortLabel: 'Volcano',
+    icon: '🌋',
+    category: 'wrath',
+    faithCost: 55,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 2,
+    dragLine: false,
+    shortcut: '6',
+    description: 'Raise a peak pouring downhill lava that burns forests and cools to rock in water.',
+  },
+  spawn_dragon: {
+    id: 'spawn_dragon',
+    label: 'Elder Fire Drake',
+    shortLabel: 'Dragon',
+    icon: '🐉',
+    category: 'wrath',
+    faithCost: 50,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Summon a winged Fire Drake boss breathing flame across settlements!',
+  },
+  spawn_behemoth: {
+    id: 'spawn_behemoth',
+    label: 'Stone Behemoth',
+    shortLabel: 'Behemoth',
+    icon: '🗿',
+    category: 'wrath',
+    faithCost: 55,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Unleash an ancient Colossal Behemoth to test towers, armies, and your Avatar!',
+  },
+  spawn_kraken: {
+    id: 'spawn_kraken',
+    label: 'Abyssal Kraken',
+    shortLabel: 'Kraken',
+    icon: '🐙',
+    category: 'wrath',
+    faithCost: 52,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Summon a tentacled Abyssal Sea Kraken boss from the depths to raid fleets and coasts!',
+  },
+  civ_park: {
+    id: 'civ_park',
+    label: 'Decree: Civic Park',
+    shortLabel: 'Park',
+    icon: '🌳',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 5,
+    stoneCost: 3,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Plant a leafy Civic Park scrubbing nearby smog and raising neighborhood Land Value.',
+  },
+  civ_power: {
+    id: 'civ_power',
+    label: 'Decree: Power Works',
+    shortLabel: 'Power',
+    icon: '⚡',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 16,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Build a Power Works whose energy conducts along connected roads to boost city efficiency.',
+  },
+  paint_district: {
+    id: 'paint_district',
+    label: 'Paint Neighborhood District',
+    shortLabel: 'District+',
+    icon: '🗺️',
+    category: 'command',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 1,
+    dragLine: true,
+    shortcut: '',
+    description: 'Paint tiles into the active named District to apply neighborhood specializations and policies.',
+  },
+  erase_district: {
+    id: 'erase_district',
+    label: 'Clear District Assignment',
+    shortLabel: 'District-',
+    icon: '🧹',
+    category: 'command',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 1,
+    dragLine: true,
+    shortcut: '',
+    description: 'Remove neighborhood district boundary assignment from brushed tiles.',
+  },
+  civ_transit: {
+    id: 'civ_transit',
+    label: 'Decree: Transit Depot',
+    shortLabel: 'Bus Depot',
+    icon: '🚌',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 12,
+    goldCost: 10,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Launches looping Buses & Streetcars along streets (Age II+), reducing corridor congestion by up to 38%.',
+  },
+  civ_metro: {
+    id: 'civ_metro',
+    label: 'Decree: Subway Station',
+    shortLabel: 'Subway Stn',
+    icon: '🚇',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 22,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Underground Subway Station (Age III+) — place directly on any road sidewalk, plaza, or open lot (-50% traffic).',
+  },
+  civ_fire: {
+    id: 'civ_fire',
+    label: 'Decree: Fire Station',
+    shortLabel: 'Fire',
+    icon: '🚒',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 10,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Covers blocks within r=12 and dispatches rapid Fire Engines along connected streets to douse blazes.',
+  },
+  civ_police: {
+    id: 'civ_police',
+    label: 'Decree: Precinct Watch',
+    shortLabel: 'Precinct',
+    icon: '🚓',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 14,
+    goldCost: 8,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Protects blocks within r=12 from crime risk (Age II+), safeguarding commercial retail throughput.',
+  },
+  civ_sanitation: {
+    id: 'civ_sanitation',
+    label: 'Decree: Recycling Works',
+    shortLabel: 'Recycle',
+    icon: '♻️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 14,
+    goldCost: 10,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Dispatches Sanitation Trucks along streets (Age II+) to scrub waste & reclaim Wood and Stone.',
+  },
+  civ_school: {
+    id: 'civ_school',
+    label: 'Decree: Schoolhouse',
+    shortLabel: 'School',
+    icon: '🏫',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 10,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Builds basic Education (r=10), lifting Education Level and steady Lore output.',
+  },
+  civ_university: {
+    id: 'civ_university',
+    label: 'Decree: Grand University',
+    shortLabel: 'University',
+    icon: '🎓',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 22,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Age III+ campus (r=18) pushing Education past 58% so high-value districts evolve clean Office Towers.',
+  },
+  civ_office: {
+    id: 'civ_office',
+    label: 'Decree: High-Tech Office',
+    shortLabel: 'Office',
+    icon: '💼',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 20,
+    stoneCost: 22,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Zero-pollution Age III+ Tier III corporate skyscraper yielding high Gold, Lore & clean Goods.',
+  },
+  civ_quay: {
+    id: 'civ_quay',
+    label: 'Decree: Waterfront Quay',
+    shortLabel: 'Quay',
+    icon: '⚓',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 4,
+    stoneCost: 8,
+    goldCost: 4,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag along coastal elevation-1 land bordering water to build dressed stone seawalls (+22 Land Value).',
+  },
+  civ_plaza: {
+    id: 'civ_plaza',
+    label: 'Decree: Pedestrian Plaza',
+    shortLabel: 'Plaza',
+    icon: '🚶',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 2,
+    stoneCost: 4,
+    goldCost: 2,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Car-free mosaic walkway conducting Road, Water & Power with +18% adjacent Commercial yield and café umbrellas.',
+  },
+  civ_stadium: {
+    id: 'civ_stadium',
+    label: 'Monument (2x2): Grand Stadium',
+    shortLabel: 'Stadium 2x2',
+    icon: '🏟️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 28,
+    stoneCost: 32,
+    goldCost: 26,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: '2x2 (or drag up to 3x3) floodlit arena monument (Age III+) granting Gold, Health & +18 Land Value across r=5.',
+  },
+  civ_opera: {
+    id: 'civ_opera',
+    label: 'Monument (2x2): Grand Opera',
+    shortLabel: 'Opera 2x2',
+    icon: '🎼',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 24,
+    stoneCost: 30,
+    goldCost: 24,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: '2x2 (or drag up to 3x3) cultural hall (Age III+) granting Lore, Faith & +28 Land Value across r=6.',
+  },
+  civ_biodome: {
+    id: 'civ_biodome',
+    label: 'Monument (2x2): Botanical Biodome',
+    shortLabel: 'Biodome 2x2',
+    icon: '🌿',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 22,
+    stoneCost: 28,
+    goldCost: 24,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: '2x2 (or drag up to 3x3) geodesic conservatory (Age IV+) scrubbing smog (-45 r=6) & boosting Education, Health & Food.',
+  },
+  civ_rail: {
+    id: 'civ_rail',
+    label: 'Decree: Rail Track / Bridge',
+    shortLabel: 'Rail Track',
+    icon: '🚆',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 2,
+    stoneCost: 3,
+    goldCost: 1,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag steel Rail Tracks on land or Steel Rail Bridges across water (Age II+) to link Train Stations.',
+  },
+  civ_train_station: {
+    id: 'civ_train_station',
+    label: 'Decree: Train Station',
+    shortLabel: 'Train Stn',
+    icon: '🚉',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 18,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Builds a Train Station (Age II+) that dispatches multi-car Passenger & Freight Trains along connected Rail Tracks.',
+  },
+  civ_subway: {
+    id: 'civ_subway',
+    label: 'Decree: Subway Tunnel',
+    shortLabel: 'Subway Line',
+    icon: '🕳️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 1,
+    stoneCost: 3,
+    goldCost: 3,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag underground Subway Tunnels (Age III+) beneath buildings, roads, rivers & hills to link Subway Stations.',
+  },
+  civ_manor: {
+    id: 'civ_manor',
+    label: "Reward: Mayor's Manor",
+    shortLabel: 'Manor ★',
+    icon: '🏰',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 22,
+    stoneCost: 26,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: "Milestone Reward (Pop ≥ 80): Builds the Mayor's Manor (+26 Land Value r=6, +10 Housing, +Health & +Faith).",
+  },
+  civ_grand_central: {
+    id: 'civ_grand_central',
+    label: 'Reward: Grand Central',
+    shortLabel: 'Central ★',
+    icon: '🕰️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 24,
+    stoneCost: 34,
+    goldCost: 28,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Milestone Reward (2+ Transit Lines): Beaux-Arts Grand Central Terminal (+85 Transit r=8, -48% traffic, +Gold).',
+  },
+  civ_exchange: {
+    id: 'civ_exchange',
+    label: 'Reward: Stock Exchange',
+    shortLabel: 'Exchange ★',
+    icon: '📈',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 22,
+    stoneCost: 32,
+    goldCost: 35,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Milestone Reward (Gold ≥ 220 or 4+ Banks/Offices): Royal Stock Exchange (+18% Commercial & Tax Gold, +Lore).',
+  },
+  civ_spaceport: {
+    id: 'civ_spaceport',
+    label: 'Reward: Astral Spaceport',
+    shortLabel: 'Spaceport ★',
+    icon: '🚀',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 32,
+    stoneCost: 42,
+    goldCost: 45,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Milestone Reward (Age V Astral Pantheon): Orbital Launch Complex yielding massive Lore, Gold & Faith.',
+  },
+  civ_ferry_terminal: {
+    id: 'civ_ferry_terminal',
+    label: 'Decree: Ferry Terminal',
+    shortLabel: 'Ferry Pier',
+    icon: '⛴️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 14,
+    goldCost: 10,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Coastal/canal Ferry Terminal (Age II+) linking islands into your bus, rail, and subway transit grid.',
+  },
+  civ_cargo_seaport: {
+    id: 'civ_cargo_seaport',
+    label: 'Decree (2x2): Cargo Seaport',
+    shortLabel: 'Seaport 2x2',
+    icon: '🚢',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 26,
+    stoneCost: 30,
+    goldCost: 24,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2x2 Deepwater Cargo Seaport (Age III+) exporting surplus industrial Goods for Gold/t via container ships.',
+  },
+  civ_canal: {
+    id: 'civ_canal',
+    label: 'Decree: Navigable Canal',
+    shortLabel: 'Canal',
+    icon: '🛶',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 4,
+    stoneCost: 10,
+    goldCost: 4,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Dig navigable masonry Canals (Age II+) across land so ferries, cargo ships, and fleets connect seas.',
+  },
+  civ_drawbridge: {
+    id: 'civ_drawbridge',
+    label: 'Decree: Lifting Drawbridge',
+    shortLabel: 'Drawbridge',
+    icon: '🌉',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 14,
+    goldCost: 8,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Bascule Drawbridge (Age II+) carrying roads across water and canals while lifting open for vessels.',
+  },
+  civ_solar_colossus: {
+    id: 'civ_solar_colossus',
+    label: 'Mega-Wonder (3x3): Solar Colossus',
+    shortLabel: 'Colossus 3x3',
+    icon: '☀️',
+    category: 'decree',
+    faithCost: 30,
+    woodCost: 36,
+    stoneCost: 52,
+    goldCost: 44,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '3x3 Era II Mega-Wonder (Sun Architect affinity): surges Faith, Knowledge & build speed.',
+  },
+  civ_poseidon_harbor: {
+    id: 'civ_poseidon_harbor',
+    label: 'Mega-Wonder (3x3): Poseidon Harbor',
+    shortLabel: 'Poseidon 3x3',
+    icon: '🔱',
+    category: 'decree',
+    faithCost: 35,
+    woodCost: 42,
+    stoneCost: 58,
+    goldCost: 50,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '3x3 Era III Mega-Wonder (Ocean Sovereign affinity): boosts Cargo Seaport exports & Ferry transit.',
+  },
+  civ_titan_foundry: {
+    id: 'civ_titan_foundry',
+    label: 'Mega-Wonder (3x3): Titan Foundry',
+    shortLabel: 'Foundry 3x3',
+    icon: '⚒️',
+    category: 'decree',
+    faithCost: 40,
+    woodCost: 44,
+    stoneCost: 66,
+    goldCost: 56,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '3x3 Era IV Mega-Wonder (Forge Titan affinity): multiplies industrial Goods output & bastion armor.',
+  },
+  civ_world_tree_sanctum: {
+    id: 'civ_world_tree_sanctum',
+    label: 'Mega-Wonder (4x4): World-Tree Sanctum',
+    shortLabel: 'World-Tree 4x4',
+    icon: '🌳',
+    category: 'decree',
+    faithCost: 50,
+    woodCost: 60,
+    stoneCost: 70,
+    goldCost: 68,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '4x4 Era V Mega-Wonder (Verdant Shepherd affinity): purifies smog, crowns Civic Health & houses 18.',
+  },
+  civ_highway: {
+    id: 'civ_highway',
+    label: 'Decree: 2-Tile Elevated Highway',
+    shortLabel: 'El-Highway',
+    icon: '🛣️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 4,
+    stoneCost: 10,
+    goldCost: 10,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag a 2-tile-wide grade-separated Elevated Highway (Age III+) on concrete pylons cleanly over roads, rails & canals.',
+  },
+  civ_highway_ramp: {
+    id: 'civ_highway_ramp',
+    label: 'Decree: Highway On-Ramp',
+    shortLabel: 'On-Ramp',
+    icon: '📐',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 12,
+    goldCost: 10,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Connect an Elevated Highway down to an adjacent street or avenue with a concrete on/off ramp (Age III+).',
+  },
+  civ_interchange_t: {
+    id: 'civ_interchange_t',
+    label: 'Decree (3x3): Highway T-Interchange',
+    shortLabel: 'T-Exchange',
+    icon: '🔀',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 34,
+    goldCost: 28,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '3x3 multi-level T-Interchange (R rotates) linking crossing Elevated Highways with zero signal delay.',
+  },
+  civ_interchange_clover: {
+    id: 'civ_interchange_clover',
+    label: 'Decree (4x4): Cloverleaf Interchange',
+    shortLabel: 'Cloverleaf',
+    icon: '🍀',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 28,
+    stoneCost: 52,
+    goldCost: 44,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '4x4 four-loop Cloverleaf Highway Interchange weaving dual expressways cleanly without stop lights.',
+  },
+  civ_roundabout: {
+    id: 'civ_roundabout',
+    label: 'Decree: Traffic Roundabout',
+    shortLabel: 'Roundabout',
+    icon: '🔄',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 3,
+    stoneCost: 6,
+    goldCost: 4,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Place over any 3/4-way intersection or empty tile to cut signal wait delay by 75% and raise Land Value.',
+  },
+  civ_toll_booth: {
+    id: 'civ_toll_booth',
+    label: 'Decree: Toll Plaza Gate',
+    shortLabel: 'Toll Booth',
+    icon: '🪙',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 4,
+    stoneCost: 8,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Place on a road, bridge, or highway (Age II+) to collect Gold tolls and nudge drivers toward mass transit.',
+  },
+  civ_bus_stop: {
+    id: 'civ_bus_stop',
+    label: 'Decree: Curbside Bus Stop',
+    shortLabel: 'Bus Stop',
+    icon: '🚏',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 2,
+    stoneCost: 2,
+    goldCost: 2,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Place a permanent glass Bus Shelter directly on any existing road without bulldozing.',
+  },
+  civ_tram_stop: {
+    id: 'civ_tram_stop',
+    label: 'Decree: Streetcar / Tram Stop',
+    shortLabel: 'Tram Stop',
+    icon: '🚋',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 3,
+    stoneCost: 3,
+    goldCost: 3,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Place a light-rail Tram platform on any road or transit boulevard (Age II+) to anchor streetcar routes.',
+  },
+  civ_parking: {
+    id: 'civ_parking',
+    label: 'Decree: Park-and-Ride Garage',
+    shortLabel: 'Park & Ride',
+    icon: '🅿️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 16,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Build beside outer Train/Subway/Ferry stations (Age II+) so suburban drivers park and ride mass transit.',
+  },
+  civ_el_rail: {
+    id: 'civ_el_rail',
+    label: 'Decree: Elevated Rail Viaduct',
+    shortLabel: 'El-Rail',
+    icon: '🚝',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 3,
+    stoneCost: 6,
+    goldCost: 4,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag Elevated Rail viaducts (Age III+) directly over existing city streets without demolishing roads.',
+  },
+  civ_transit_portal: {
+    id: 'civ_transit_portal',
+    label: 'Decree: Subway-Rail Portal',
+    shortLabel: 'Rail Portal',
+    icon: '🚇',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 16,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Seamless slope ramp linking underground Subway Tunnels directly onto surface Rail Tracks or Elevated Rail.',
+  },
+  civ_freight_depot: {
+    id: 'civ_freight_depot',
+    label: 'Decree (2x1): Freight Rail Depot',
+    shortLabel: 'Freight Depot',
+    icon: '🚂',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 22,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2x1 heavy rail terminal (Age II+) shifting up to 65% of nearby industrial truck freight onto Freight Trains.',
+  },
+  civ_substation: {
+    id: 'civ_substation',
+    label: 'Decree: Grid Substation',
+    shortLabel: 'Substation',
+    icon: '🔌',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 4,
+    stoneCost: 8,
+    goldCost: 8,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Compact 1x1 power transformer (Age III+) boosting Grid Power conductivity across bridges with zero smog.',
+  },
+  level_terrain: {
+    id: 'level_terrain',
+    label: 'Level / Flatten Terrain',
+    shortLabel: 'Level',
+    icon: '📏',
+    category: 'terraform',
+    faithCost: 6,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 1,
+    dragLine: false,
+    shortcut: '',
+    description: 'Grade dragged dry land cleanly to the starting tile elevation for flat railyards, plazas & bridge heads.',
+  },
+  smooth_slope: {
+    id: 'smooth_slope',
+    label: 'Smooth Hillside Slopes',
+    shortLabel: 'Smooth',
+    icon: '〰️',
+    category: 'terraform',
+    faithCost: 6,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 1,
+    dragLine: false,
+    shortcut: '',
+    description: 'Ease jagged 2-step cliffs into road-friendly 1-step terraces using weighted neighbor elevation averaging.',
+  },
+  carve_river: {
+    id: 'carve_river',
+    label: 'Carve River Channel',
+    shortLabel: 'River',
+    icon: '🏞️',
+    category: 'terraform',
+    faithCost: 10,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Drag a winding elevation-0 river channel with automatic sandy/fertile banks and cliff waterfalls.',
+  },
+};
+
+export interface DepartmentBudgetDef {
+  id: DepartmentBudgetId;
+  label: string;
+  icon: string;
+  summary: string;
+}
+
+export const DEPARTMENT_BUDGET_DEFS: readonly DepartmentBudgetDef[] = [
+  {
+    id: 'roadsTransit',
+    label: 'Roads & Transit',
+    icon: '🚌',
+    summary: 'Scales street capacity, transit coverage radius & road maintenance (50%–150%).',
+  },
+  {
+    id: 'firePolice',
+    label: 'Fire & Safety',
+    icon: '🚒',
+    summary: 'Scales Fire Station & Police Precinct protection radius and crime/fire suppression (50%–150%).',
+  },
+  {
+    id: 'educationHealth',
+    label: 'Schools & Health',
+    icon: '🎓',
+    summary: 'Scales School/University education reach, Hospital clinic aura & civic health (50%–150%).',
+  },
+  {
+    id: 'utilities',
+    label: 'Water & Power',
+    icon: '⚡',
+    summary: 'Scales Power Works output, Recycling waste scrubbing & Aqueduct/Water Main upkeep (50%–150%).',
+  },
+];
+
+export function createDefaultBudget(): DepartmentBudget {
+  return {
+    roadsTransit: 100,
+    firePolice: 100,
+    educationHealth: 100,
+    utilities: 100,
+  };
+}
+
+export function getDepartmentBudgetMult(
+  civ: Pick<Civilization, 'budget'> | undefined,
+  dept: DepartmentBudgetId
+): number {
+  const rawPct = civ?.budget?.[dept];
+  const pct = typeof rawPct === 'number' && Number.isFinite(rawPct) ? rawPct : 100;
+  return Math.max(0.5, Math.min(1.5, pct / 100));
+}
+
+export function getStructureServiceRadius(
+  st: StructureType,
+  civ?: Pick<Civilization, 'budget'>
+): number | null {
+  switch (st) {
+    case 'hospital':
+      return Math.max(3, Math.round(5 * getDepartmentBudgetMult(civ, 'educationHealth')));
+    case 'fire_station':
+      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice')));
+    case 'police_station':
+      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice')));
+    case 'school':
+      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth')));
+    case 'academy':
+      return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth')));
+    case 'university':
+      return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'educationHealth')));
+    case 'park':
+      return 3;
+    case 'metro_station':
+      return 6;
+    case 'train_station':
+      return 6;
+    case 'grand_central':
+      return 8;
+    case 'transit_depot':
+      return 4;
+    case 'parking_garage':
+      return 4;
+    case 'freight_depot':
+      return 6;
+    case 'watchtower':
+      return 6.5;
+    default:
+      return null;
+  }
+}
+
+export interface DeityAspectDef {
+  id: DeityAspectId;
+  name: string;
+  title: string;
+  icon: string;
+  color: string;
+  favoredWonder: MegaWonderId;
+  summary: string;
+  perks: [string, string, string];
+}
+
+export const DEITY_ASPECT_ORDER: readonly DeityAspectId[] = [
+  'sun_architect',
+  'ocean_sovereign',
+  'forge_titan',
+  'verdant_shepherd',
+];
+
+export const DEITY_ASPECT_DEFS: Record<DeityAspectId, DeityAspectDef> = {
+  sun_architect: {
+    id: 'sun_architect',
+    name: 'Sun Architect',
+    title: 'Keeper of Dawn & Monuments',
+    icon: '☀️',
+    color: '#f59e0b',
+    favoredWonder: 'solar_colossus',
+    summary: 'Accelerates Faith generation, Knowledge research, and rapid monument construction.',
+    perks: [
+      'Tier I: +15% Faith & +12% Knowledge & +15% Build Speed',
+      'Tier II: +23% Faith & +18% Knowledge & -20% Solar Colossus cost',
+      'Tier III: +31% Faith & +24% Knowledge & radiant Festival surges',
+    ],
+  },
+  ocean_sovereign: {
+    id: 'ocean_sovereign',
+    name: 'Ocean Sovereign',
+    title: 'Lord of Tides & Maritime Trade',
+    icon: '🔱',
+    color: '#38bdf8',
+    favoredWonder: 'poseidon_harbor',
+    summary: 'Supercharges Cargo Seaport exports, Ferry transit speed, and coastal civic vitality.',
+    perks: [
+      'Tier I: +22% Seaport Export Gold & +25% Ferry Speed',
+      'Tier II: +32% Seaport Export Gold & -20% Poseidon Harbor cost',
+      'Tier III: +42% Seaport Export Gold & +45% Ferry Speed + +5 Health',
+    ],
+  },
+  forge_titan: {
+    id: 'forge_titan',
+    name: 'Forge Titan',
+    title: 'Master of Industry & Bastions',
+    icon: '⚒️',
+    color: '#fb7185',
+    favoredWonder: 'titan_foundry',
+    summary: 'Boosts industrial Goods production, fortification resilience, and martial prowess.',
+    perks: [
+      'Tier I: +16% Goods Output & +15% Fort HP & +12% Combat Attack',
+      'Tier II: +24% Goods Output & +23% Fort HP & -20% Titan Foundry cost',
+      'Tier III: +32% Goods Output & +31% Fort HP & +24% Combat Attack',
+    ],
+  },
+  verdant_shepherd: {
+    id: 'verdant_shepherd',
+    name: 'Verdant Shepherd',
+    title: 'Guardian of Harvests & Clean Skies',
+    icon: '🌿',
+    color: '#34d399',
+    favoredWonder: 'world_tree_sanctum',
+    summary: 'Multiplies farm harvests, scrubs industrial smog, and elevates population growth & Health.',
+    perks: [
+      'Tier I: +18% Harvest & +25% Smog Scrub & +6 Civic Health',
+      'Tier II: +26% Harvest & +14% Pop Growth & -20% World-Tree cost',
+      'Tier III: +34% Harvest & +45% Smog Scrub & +10 Civic Health',
+    ],
+  },
+};
+
+export function getLandmarkUnlockStatus(
+  state: Pick<WorldContext, 'tiles' | 'transitLines' | 'infiniteMana'>,
+  civ: Civilization,
+  st: StructureType
+): { unlocked: boolean; reason: string } {
+  if (state.infiniteMana) {
+    return { unlocked: true, reason: 'Unlocked (Infinite Mana Sandbox)' };
+  }
+  if (st === 'mayors_manor') {
+    const ok = civ.era >= 2 && civ.population >= 80;
+    return {
+      unlocked: ok,
+      reason: ok
+        ? 'Milestone Met: Population ≥ 80 & Age II+'
+        : `Requires Age II+ and 80+ Population (now ${civ.population}/80)`,
+    };
+  }
+  if (st === 'grand_central') {
+    const lines = state.transitLines.filter((l) => l.civId === civ.id).length;
+    const ok = civ.era >= 3 && lines >= 2;
+    return {
+      unlocked: ok,
+      reason: ok
+        ? `Milestone Met: ${lines} Active Transit Lines`
+        : `Requires Age III+ and 2+ Active Transit Lines (now ${lines}/2)`,
+    };
+  }
+  if (st === 'stock_exchange') {
+    let finCount = 0;
+    for (const row of state.tiles) {
+      for (const t of row) {
+        if (
+          t.ownerCivId === civ.id &&
+          t.buildProgress >= 100 &&
+          isMultiTilePrimary(t) &&
+          (t.structure === 'bank' || t.structure === 'office_tower' || t.structure === 'emporium')
+        ) {
+          finCount++;
+        }
+      }
+    }
+    const ok = civ.era >= 3 && (civ.gold >= 220 || finCount >= 4);
+    return {
+      unlocked: ok,
+      reason: ok
+        ? 'Milestone Met: Thriving Financial Sector'
+        : `Requires Age III+ and either 220🪙 Treasury or 4+ Banks/Offices (now ${finCount}/4)`,
+    };
+  }
+  if (st === 'spaceport') {
+    const ok = civ.era >= 5;
+    return {
+      unlocked: ok,
+      reason: ok ? 'Milestone Met: Age V Astral Pantheon' : 'Requires Age V: Astral Pantheon',
+    };
+  }
+  return { unlocked: true, reason: '' };
+}
+
+export interface OverlayDef {
+  id: OverlayMode;
+  label: string;
+  shortcut: string;
+  lowLabel: string;
+  highLabel: string;
+  gradient: string;
+}
+
+export const OVERLAY_DEFS: OverlayDef[] = [
+  {
+    id: 'none',
+    label: 'Normal',
+    shortcut: '0',
+    lowLabel: '',
+    highLabel: '',
+    gradient: '',
+  },
+  {
+    id: 'realms',
+    label: 'Realms',
+    shortcut: '1',
+    lowLabel: 'Wilds',
+    highLabel: 'Claimed',
+    gradient: 'linear-gradient(90deg, #f59e0b, #38bdf8, #34d399)',
+  },
+  {
+    id: 'zoning',
+    label: 'Zones',
+    shortcut: '',
+    lowLabel: 'Res / Com / Ind (I)',
+    highLabel: 'High Density (III)',
+    gradient: 'linear-gradient(90deg, #22c55e, #38bdf8, #f59e0b)',
+  },
+  {
+    id: 'fertility',
+    label: 'Fertility',
+    shortcut: '2',
+    lowLabel: 'Barren',
+    highLabel: 'Lush',
+    gradient: 'linear-gradient(90deg, #78350f, #eab308, #22c55e)',
+  },
+  {
+    id: 'resources',
+    label: 'Resources',
+    shortcut: '3',
+    lowLabel: 'Timber',
+    highLabel: 'Gold/Stone',
+    gradient: 'linear-gradient(90deg, #15803d, #94a3b8, #facc15)',
+  },
+  {
+    id: 'faith',
+    label: 'Blessings',
+    shortcut: '4',
+    lowLabel: 'Secular',
+    highLabel: 'Sacred Aura',
+    gradient: 'linear-gradient(90deg, #1e293b, #38bdf8, #fef08a)',
+  },
+  {
+    id: 'threats',
+    label: 'Threats',
+    shortcut: '5',
+    lowLabel: 'Calm',
+    highLabel: 'Lava/Fire',
+    gradient: 'linear-gradient(90deg, #0f766e, #f97316, #ef4444)',
+  },
+  {
+    id: 'civic',
+    label: 'Civic',
+    shortcut: '6',
+    lowLabel: 'Plague/Dry',
+    highLabel: 'Irrigated',
+    gradient: 'linear-gradient(90deg, #991b1b, #0ea5e9, #34d399)',
+  },
+  {
+    id: 'trade',
+    label: 'Trade',
+    shortcut: '7',
+    lowLabel: 'Local',
+    highLabel: 'Imperial Web',
+    gradient: 'linear-gradient(90deg, #64748b, #f59e0b, #a855f7)',
+  },
+  {
+    id: 'traffic',
+    label: 'Traffic',
+    shortcut: '',
+    lowLabel: 'Clear Street',
+    highLabel: 'Heavy / Gridlock',
+    gradient: 'linear-gradient(90deg, #22c55e, #eab308, #ef4444)',
+  },
+  {
+    id: 'land_value',
+    label: 'Land Val',
+    shortcut: '',
+    lowLabel: 'Smog / Blight',
+    highLabel: 'Prime District',
+    gradient: 'linear-gradient(90deg, #78350f, #38bdf8, #a855f7)',
+  },
+  {
+    id: 'utilities',
+    label: 'Utilities',
+    shortcut: '',
+    lowLabel: 'No Road / Dry',
+    highLabel: 'Road + Water + Power',
+    gradient: 'linear-gradient(90deg, #ef4444, #eab308, #38bdf8, #22c55e)',
+  },
+  {
+    id: 'noise',
+    label: 'Noise',
+    shortcut: '',
+    lowLabel: 'Quiet Park',
+    highLabel: 'Highway / Rail Roar',
+    gradient: 'linear-gradient(90deg, #22c55e, #f59e0b, #ef4444)',
+  },
+];
+
+export interface MilitaryStanceDef {
+  id: MilitaryStance;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  summary: string;
+}
+
+export const MILITARY_STANCE_DEFS: Record<MilitaryStance, MilitaryStanceDef> = {
+  guard: {
+    id: 'guard',
+    label: 'Guard Realm',
+    shortLabel: 'Guard',
+    icon: '🛡️',
+    summary: 'Station troops at Citadels, Watchtowers, Gates & Barracks to protect borders and intercept monsters.',
+  },
+  rally: {
+    id: 'rally',
+    label: 'Hold Rally',
+    shortLabel: 'Rally',
+    icon: '🚩',
+    summary: 'Form a tight defensive battle line around your active Rally Banner.',
+  },
+  assault: {
+    id: 'assault',
+    label: 'Siege Assault',
+    shortLabel: 'Assault',
+    icon: '⚔️',
+    summary: 'Offensive war march! All combat regiments actively seek & besiege hostile rival cities and Mythic Bosses.',
+  },
+};
+
+export interface MusterRoleDef {
+  id: MusterRoleChoice;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  foodCost: number;
+  goldCost: number;
+  squadSize: number;
+  requiresStructure?: StructureType[];
+  summary: string;
+}
+
+export const MUSTER_ROLE_ORDER: readonly MusterRoleChoice[] = [
+  'auto',
+  'soldier',
+  'archer',
+  'ranger',
+  'cavalry',
+  'sapper',
+  'siege',
+  'mage',
+  'paladin',
+  'warship',
+];
+
+export const MUSTER_ROLE_DEFS: Record<MusterRoleChoice, MusterRoleDef> = {
+  auto: {
+    id: 'auto',
+    label: 'Smart Contextual Muster',
+    shortLabel: 'Auto',
+    icon: '✨',
+    foodCost: 16,
+    goldCost: 10,
+    squadSize: 2,
+    summary: 'Automatically trains Warships on water, Siege near Forges, Mages near Sanctums, or Archers & Cavalry.',
+  },
+  soldier: {
+    id: 'soldier',
+    label: 'Heavy Infantry Squad',
+    shortLabel: 'Infantry',
+    icon: '🗡️',
+    foodCost: 14,
+    goldCost: 8,
+    squadSize: 2,
+    summary: 'Trains 2 resilient melee Vanguard Soldiers to hold frontlines and storm enemy fortifications.',
+  },
+  archer: {
+    id: 'archer',
+    label: 'Longbow / Rifle Volleys',
+    shortLabel: 'Archers',
+    icon: '🏹',
+    foodCost: 14,
+    goldCost: 9,
+    squadSize: 2,
+    summary: 'Trains 2 ranged Archers (+35% range & damage when garrisoned on connected Walls, Gates, Towers, or Citadels).',
+  },
+  ranger: {
+    id: 'ranger',
+    label: 'Scout Skirmishers',
+    shortLabel: 'Rangers',
+    icon: '🎯',
+    foodCost: 14,
+    goldCost: 10,
+    squadSize: 2,
+    summary:
+      'Trains 2 swift Scout Skirmishers (+35% damage vs Mythic Bosses & Raiders, rapid hill mobility, and rampart garrisoning).',
+  },
+  cavalry: {
+    id: 'cavalry',
+    label: 'Swift Lancer / Armor',
+    shortLabel: 'Cavalry',
+    icon: '🐎',
+    foodCost: 18,
+    goldCost: 12,
+    squadSize: 1,
+    summary: 'Trains fast hard-hitting Cavalry/Armor ideal for rapid interception and flanking raids.',
+  },
+  sapper: {
+    id: 'sapper',
+    label: 'Combat Engineers & Sappers',
+    shortLabel: 'Sappers',
+    icon: '🧨',
+    foodCost: 15,
+    goldCost: 13,
+    squadSize: 2,
+    requiresStructure: ['forge', 'barracks', 'citadel'],
+    summary:
+      'Requires Barracks, Forge, or Citadel: trains 2 Combat Sappers dealing 3.5× Wall-Breach explosive damage and repairing friendly forts.',
+  },
+  siege: {
+    id: 'siege',
+    label: 'Siege Artillery Battery',
+    shortLabel: 'Siege',
+    icon: '💣',
+    foodCost: 16,
+    goldCost: 16,
+    squadSize: 1,
+    requiresStructure: ['forge', 'citadel'],
+    summary: 'Requires War Forge or Star Citadel: heavy long-range engine dealing 2.6× wall-breach & structural siege damage.',
+  },
+  mage: {
+    id: 'mage',
+    label: 'Arcane Battle Mage',
+    shortLabel: 'Mage',
+    icon: '🔮',
+    foodCost: 14,
+    goldCost: 16,
+    squadSize: 1,
+    requiresStructure: ['mage_tower'],
+    summary: 'Requires Arcane Sanctum: fires piercing arcane bolts, walks connected ramparts, and heals nearby allies.',
+  },
+  paladin: {
+    id: 'paladin',
+    label: 'Order Paladin Champion',
+    shortLabel: 'Paladin',
+    icon: '⚜️',
+    foodCost: 20,
+    goldCost: 18,
+    squadSize: 1,
+    requiresStructure: ['shrine', 'citadel', 'wonder'],
+    summary:
+      'Requires Temple, Citadel, or Wonder: heavy armored champion projecting a Valor Aura (+15% ally attack & +4 HP/s heal within r=3.8).',
+  },
+  warship: {
+    id: 'warship',
+    label: 'Naval Warship',
+    shortLabel: 'Warship',
+    icon: '🚢',
+    foodCost: 16,
+    goldCost: 14,
+    squadSize: 1,
+    summary: 'Muster on water or coastal Harbor Dock: patrols sea lanes, blockades enemy ports, and bombards hostile coasts.',
+  },
+};
+
+const MILITARY_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
+  'command_units',
+  'civ_muster',
+  'rally_banner',
+  'civ_barracks',
+  'civ_defense',
+  'civ_citadel',
+  'civ_sea_fort',
+  'civ_forge',
+  'civ_arcane',
+  'civ_wall',
+  'civ_gate',
+]);
+
+export function isMilitaryTool(tool: ToolId): boolean {
+  return MILITARY_TOOLS.has(tool);
+}
+
+export function isCombatUnitRole(role: UnitRole): boolean {
+  return (
+    role === 'soldier' ||
+    role === 'archer' ||
+    role === 'ranger' ||
+    role === 'cavalry' ||
+    role === 'sapper' ||
+    role === 'siege' ||
+    role === 'mage' ||
+    role === 'paladin' ||
+    role === 'warship' ||
+    role === 'airship' ||
+    role === 'avatar'
+  );
+}
+
+export function getUnitVeterancyRank(xp = 0): 0 | 1 | 2 {
+  if (xp >= 100) return 2;
+  if (xp >= 40) return 1;
+  return 0;
+}
+
+export interface WarRelicDef {
+  id: WarRelicId;
+  name: string;
+  shortName: string;
+  icon: string;
+  summary: string;
+}
+
+export const WAR_RELIC_ORDER: readonly WarRelicId[] = [
+  'sunforged_banner',
+  'aegis_bulwark',
+  'stormcaller_horn',
+  'leviathan_sextant',
+  'titan_heartstone',
+];
+
+export const WAR_RELIC_DEFS: Record<WarRelicId, WarRelicDef> = {
+  sunforged_banner: {
+    id: 'sunforged_banner',
+    name: 'Sunforged Legion Banner',
+    shortName: 'Sun Banner',
+    icon: '🚩',
+    summary: '+18% Attack power to all Chosen Civ land regiments.',
+  },
+  aegis_bulwark: {
+    id: 'aegis_bulwark',
+    name: 'Aegis Star-Bulwark',
+    shortName: 'Aegis Shield',
+    icon: '🛡️',
+    summary: '-20% incoming damage to Chosen units and +25% fortification resilience.',
+  },
+  stormcaller_horn: {
+    id: 'stormcaller_horn',
+    name: 'Stormcaller Warhorn',
+    shortName: 'Stormhorn',
+    icon: '📯',
+    summary: '+22% march speed and +8 tiles expeditionary supply line reach.',
+  },
+  leviathan_sextant: {
+    id: 'leviathan_sextant',
+    name: 'Leviathan Sextant',
+    shortName: 'Sextant',
+    icon: '🧭',
+    summary: '+30% Warship & Sea Fort cannon damage and +25% Sea Trade Gold.',
+  },
+  titan_heartstone: {
+    id: 'titan_heartstone',
+    name: 'Titan Heartstone',
+    shortName: 'Heartstone',
+    icon: '💎',
+    summary: '+3.5 HP/s field regeneration, +50% Veterancy XP, and Muster trains ★ Veterans.',
+  },
+};
+
+export function createInitialWarRelics(): WarRelicState[] {
+  return WAR_RELIC_ORDER.map((id) => ({
+    id,
+    unlocked: false,
+    equipped: false,
+  }));
+}
