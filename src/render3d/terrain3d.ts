@@ -17,22 +17,25 @@ const C = {
   forestFloor: rgb('#4c8a2f'),
   hill: rgb('#69a63d'),
   dryGrass: rgb('#9fb35a'),
-  sand: rgb('#ecd9a6'),
-  sandWet: rgb('#d3bb84'),
+  sand: rgb('#f1dc9c'),
+  sandWet: rgb('#c9ad72'),
   lava: rgb('#d9480f'),
   scorched: rgb('#4b4038'),
   rock: rgb('#cfc2a6'),
   rockDark: rgb('#b6a684'),
   rockLight: rgb('#ddd2bb'),
-  limeA: rgb('#d9cdb4'),
-  limeB: rgb('#c4b394'),
-  limeLedge: rgb('#a8987a'),
+  limeA: rgb('#e6dcc4'),
+  limeB: rgb('#b9a888'),
+  limeLedge: rgb('#8f7f62'),
+  ledgeShadow: rgb('#7e705a'),
+  cliffLip: rgb('#8fcb4f'),
+  rockC: rgb('#76736c'),
   earth: rgb('#755c38'),
   earthDark: rgb('#55402b'),
-  paving: rgb('#c5bfb0'),
+  paving: rgb('#bdb7a8'),
   pavingDark: rgb('#a6a092'),
-  seawall: rgb('#8f877a'),
-  seawallTop: rgb('#d6cfbf'),
+  seawall: rgb('#7d766b'),
+  seawallTop: rgb('#b4aea0'),
   waterline: rgb('#4d5a5c'),
   bank: rgb('#bfa576'),
   riprapA: rgb('#8d8a82'),
@@ -192,14 +195,15 @@ function emitWall(
     // Stratified limestone (cliff) / earth (diorama skirt) bands with chiselled ledges
     const bandH = ELEV_UNIT * (kind === 'cliff' ? 0.22 : 0.42);
     const nb = Math.max(1, Math.ceil(total / bandH));
-    const lipH = lip && kind === 'cliff' && total > 0.08 ? 0.03 : 0;
+    const lipH = lip && kind === 'cliff' && total > 0.08 ? 0.06 : 0;
+    const ledgeH = lipH > 0 ? 0.05 : 0;
     for (let i = 0; i < nb; i++) {
       const f0 = i / nb, f1 = (i + 1) / nb;
       let y0a = la + da * f0, y1a = la + da * f1;
       let y0b = lb + db * f0, y1b = lb + db * f1;
       if (lipH > 0 && i === nb - 1) {
-        y1a = Math.max(y0a, ha - lipH);
-        y1b = Math.max(y0b, hb - lipH);
+        y1a = Math.max(y0a, ha - lipH - ledgeH);
+        y1b = Math.max(y0b, hb - lipH - ledgeH);
       }
       let col: RGB;
       if (kind === 'edge') {
@@ -208,7 +212,8 @@ function emitWall(
         const r = hash01(tx * 3 + i, ty * 5 + i, 11);
         const midY = (y0a + y1a + y0b + y1b) * 0.25;
         col = limestoneAt(midY, r);
-        if (i === 0 && total > ELEV_UNIT * 0.8) col = shade(col, 0.9); // shaded toe
+        if (i === 0 && total > ELEV_UNIT * 0.8) col = shade(col, 0.78); // shaded toe (fake AO)
+        else if (i === 1 && total > ELEV_UNIT * 1.2) col = shade(col, 0.9);
       }
       // Craggy horizontal offset per band for a chiselled look
       const jut = kind === 'cliff' ? (hash01(tx + i, ty - i, 3) - 0.5) * 0.035 : 0;
@@ -218,8 +223,11 @@ function emitWall(
     if (lipH > 0 && lip) {
       // Grass overhang on the cliff crest
       const o = 0.02;
+      // dark ledge shadow under the grass lip, then the bright lip itself
+      emitSegment(g, a[0] + facing[0] * 0.004, a[1] + facing[1] * 0.004, b[0] + facing[0] * 0.004, b[1] + facing[1] * 0.004,
+        Math.max(la, ha - lipH - ledgeH), Math.max(la, ha - lipH), Math.max(lb, hb - lipH - ledgeH), Math.max(lb, hb - lipH), C.ledgeShadow);
       emitSegment(g, a[0] + facing[0] * o, a[1] + facing[1] * o, b[0] + facing[0] * o, b[1] + facing[1] * o,
-        Math.max(la, ha - lipH), ha, Math.max(lb, hb - lipH), hb, lip);
+        Math.max(la, ha - lipH), ha, Math.max(lb, hb - lipH), hb, mix(lip, C.cliffLip, 0.6));
     }
   } else {
     const col = kind === 'seawall' ? C.seawall : kind === 'bank' ? C.bank : C.pavingDark;
@@ -261,21 +269,17 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
 
   // Riprap: low rock clusters armouring seawalls along the waterline
   const emitRiprap = (p0: [number, number], p1: [number, number], facing: [number, number], hx: number, hy: number): void => {
-    if (hash01(hx, hy, 61) > 0.6) return;
-    const n = 3 + Math.floor(hash01(hx, hy, 62) * 2);
+    if (hash01(hx, hy, 61) > 0.4) return;
+    const n = 4 + Math.floor(hash01(hx, hy, 62) * 2);
+    const rocks = [C.riprapA, C.riprapB, C.rockC];
     for (let i = 0; i < n; i++) {
-      const u = (i + 0.2 + hash01(hx, hy, 63 + i) * 0.6) / n;
-      const off = 0.03 + hash01(hx, hy, 70 + i) * 0.05;
+      const u = (i + 0.15 + hash01(hx, hy, 63 + i) * 0.7) / n;
+      const off = 0.02 + hash01(hx, hy, 70 + i) * 0.07;
       const cx = p0[0] + (p1[0] - p0[0]) * u + facing[0] * off;
       const cz = p0[1] + (p1[1] - p0[1]) * u + facing[1] * off;
-      const sz = 0.07 + hash01(hx, hy, 80 + i) * 0.07;
-      const sy = 0.05 + hash01(hx, hy, 90 + i) * 0.05;
-      const col = hash01(hx, hy, 100 + i) < 0.5 ? C.riprapA : C.riprapB;
-      walls.box(cx, WATER_Y - 0.05, cz, sz, sy + 0.05, sz * 0.8, col, {
-        rotY: hash01(hx, hy, 110 + i) * Math.PI,
-        noBottom: true,
-        top: shade(col, 1.08),
-      });
+      const r = 0.06 + hash01(hx, hy, 80 + i) * 0.06;
+      const col = rocks[Math.floor(hash01(hx, hy, 100 + i) * 3)];
+      walls.dome(cx, WATER_Y - 0.03, cz, r, shade(col, 0.92 + hash01(hx, hy, 110 + i) * 0.16), 5, 1, 0.6 + hash01(hx, hy, 120 + i) * 0.3);
     }
   };
 
@@ -323,9 +327,13 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     c = seasonGrass(c, season, hv * ELEV_UNIT);
     if (beach > 0 && cnt > 0) {
       const sdf = shoreSdfAt(tiles, mesh, vx, vy);
-      const wet = Math.min(1, Math.max(0, (sdf + 0.9) / 0.75));
-      const sandC = shade(mix(C.sand, C.sandWet, wet), 0.98 + valueNoise2(vx * 0.3, vy * 0.3, 5) * 0.04);
-      c = mix(c, sandC, Math.min(1, (beach / cnt) * 1.6));
+      // narrow wet band hugging the waterline; beach tapers out by 2.5 tiles inland
+      const wet = Math.min(1, Math.max(0, (sdf + 0.75) / 0.7));
+      const nz = valueNoise2(vx * 0.3, vy * 0.3, 5) - 0.5;
+      const streak = valueNoise2(vx * 1.7 + 3, vy * 0.45, 8) - 0.5;
+      const sandC = shade(mix(C.sand, C.sandWet, wet), 1 + nz * 0.08 + streak * 0.04);
+      const taper = Math.min(1, Math.max(0, (sdf + 2.5) / 0.7));
+      c = mix(c, sandC, Math.min(1, (beach / cnt) * 1.6) * taper);
     }
     vcCache.set(key, c);
     return c;

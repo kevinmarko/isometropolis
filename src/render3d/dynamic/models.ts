@@ -619,7 +619,7 @@ function buildAirship(): THREE.BufferGeometry {
 const ARCHETYPE_SCALE: Partial<Record<ArchetypeId, number>> = {
   sedan: 1.5, taxi: 1.5, van: 1.5, delivery_van: 1.5, cart: 1.5,
   truck: 1.35, bus: 1.35, fire_engine: 1.35, medic_cart: 1.4, sanitation_truck: 1.35,
-  tram: 1.15, ferry: 1.35, cargo_ship: 1.25, boat: 1.6,
+  tram: 1.15, ferry: 1.9, cargo_ship: 1.75, boat: 1.6,
 };
 
 export function createArchetypeGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {

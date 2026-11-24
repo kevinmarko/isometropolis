@@ -23,7 +23,7 @@ const C = {
   asphaltHwy: rgb('#383f48'),
   sidewalk: rgb('#c4beb0'),
   sidewalkJoint: rgb('#b8ae9e'),
-  curb: rgb('#9a958a'),
+  curb: rgb('#8f8a80'),
   curbDark: rgb('#8f8778'),
   white: rgb('#f1f5f9'),
   yellow: rgb('#facc15'),
@@ -723,6 +723,37 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
           gSolid.box(px + (ns ? -sgn * 0.012 : 0), py + 0.024, pz + (ns ? 0 : -sgn * 0.012), ns ? 0.008 : lx, 0.014, ns ? lz : 0.008, C.benchWood);
           gSolid.box(px - (ns ? 0 : 0.04), py, pz - (ns ? 0.04 : 0), 0.008, 0.016, 0.008, C.iron);
           gSolid.box(px + (ns ? 0 : 0.04), py, pz + (ns ? 0.04 : 0), 0.008, 0.016, 0.008, C.iron);
+        }
+      }
+    }
+    // Extra street life on straight blocks: alternate-tile sidewalk tree, hydrant, bin, bollards (deterministic)
+    if (topo.armCount === 2 && !topo.isBend && (topo.orthoMask === 5 || topo.orthoMask === 10)) {
+      const ns2 = topo.orthoMask === 5;
+      const sg = hash01(tx, ty, 101) < 0.5 ? -1 : 1;
+      const sOff = sg * (spec.kRoad + (0.5 - spec.kRoad) * 0.6);
+      if ((tx + ty) % 2 === 0) {
+        const al = 0.25 + hash01(tx, ty, 102) * 0.5;
+        const qx = ns2 ? tx + 0.5 + sOff : tx + al;
+        const qz = ns2 ? ty + al : ty + 0.5 + sOff;
+        const canopy = [rgb('#4f8a3c'), rgb('#6aa448'), rgb('#3f7c35')][Math.floor(hash01(tx, ty, 103) * 3)];
+        emitBroadleafTree(gSolid, qx, yAt(qx, qz) + spec.sidewalkH, qz, 0.45, canopy);
+      } else {
+        const hv2 = hash01(tx, ty, 104);
+        const al = 0.2 + hash01(tx, ty, 105) * 0.6;
+        const qx = ns2 ? tx + 0.5 - sOff : tx + al;
+        const qz = ns2 ? ty + al : ty + 0.5 - sOff;
+        const qy = yAt(qx, qz) + spec.sidewalkH;
+        if (hv2 < 0.3) {
+          gSolid.cylinder(qx, qy, qz, 0.012, 0.03, rgb('#c0392b'), 6);
+          gSolid.box(qx, qy + 0.03, qz, 0.014, 0.006, 0.014, rgb('#c0392b'));
+        } else if (hv2 < 0.55) {
+          gSolid.cylinder(qx, qy, qz, 0.018, 0.04, rgb('#3d4a52'), 6);
+        } else if (hv2 < 0.7) {
+          for (let b = 0; b < 3; b++) {
+            const bx = qx + (ns2 ? 0 : (b - 1) * 0.07);
+            const bz = qz + (ns2 ? (b - 1) * 0.07 : 0);
+            gSolid.cylinder(bx, qy, bz, 0.007, 0.035, rgb('#3d4a52'), 5);
+          }
         }
       }
     }

@@ -76,7 +76,7 @@ export class WakePool {
     this._pos.set(x, WATER_Y + 0.005, z);
     this._euler.set(0, yaw, 0, 'YXZ');
     this._quat.setFromEuler(this._euler);
-    this._scale.set(width * 0.5, 1, length);
+    this._scale.set(width * 0.6, 1, length * 2);
     this._mat.compose(this._pos, this._quat, this._scale);
     this.mesh.setMatrixAt(idx, this._mat);
     this.intensities[idx] = intensity;

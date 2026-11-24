@@ -11,6 +11,8 @@ import { fbm2, terrainSurfaceHeightAt } from './terrainField.ts';
 
 const LEAF: RGB[] = [rgb('#5bb33f'), rgb('#3f9a3a'), rgb('#7bc146'), rgb('#2f7f36'), rgb('#a0cc4d')];
 const PINE: RGB[] = [rgb('#25623a'), rgb('#1f5434'), rgb('#2e7242')];
+const PINE_DARK = rgb('#1d4a2e');
+const BLOB = rgb('#4f7f2f');
 const TRUNK = rgb('#6b4a2e');
 
 export function emitBroadleafTree(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
@@ -27,8 +29,17 @@ export function emitBroadleafTree(g: GeoBatch, x: number, y: number, z: number, 
 
 export function emitConifer(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
   g.box(x, y, z, 0.03 * s, 0.08 * s, 0.03 * s, TRUNK, { noBottom: true });
-  g.cylinder(x, y + 0.06 * s, z, 0.12 * s, 0.22 * s, shade(col, 0.88), 6, 0);
+  g.cylinder(x, y + 0.06 * s, z, 0.12 * s, 0.22 * s, shade(col, 0.82), 6, 0);
   g.cylinder(x, y + 0.17 * s, z, 0.085 * s, 0.2 * s, col, 6, 0);
+}
+
+/** Soft dark contact patch under a tree (flat fan on the ground batch). */
+function emitBlob(g: GeoBatch, x: number, y: number, z: number, r: number): void {
+  const n = 6;
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+    g.tri([x, y, z], [x + Math.cos(a1) * r, y, z + Math.sin(a1) * r], [x + Math.cos(a0) * r, y, z + Math.sin(a0) * r], BLOB);
+  }
 }
 
 const PARK_QUADRANTS: ReadonlyArray<[number, number]> = [
@@ -41,6 +52,7 @@ const PARK_QUADRANTS: ReadonlyArray<[number, number]> = [
 export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1 } = ctx;
   const g = ctx.batches.solid;
+  const gg = ctx.batches.ground;
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -68,18 +80,25 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
       if (t.structure !== 'none' || t.zone !== 'none' || t.elevatedDeck || t.isTunnel || t.tunnelTube) continue;
       // Grove mask: dense clumps on hillsides/forests, open meadows elsewhere
       const grove = fbm2(tx * 0.09, ty * 0.09, 77);
-      const core = grove > 0.56;
-      const edge = !core && grove > 0.46;
+      const core = grove > 0.52;
+      const edge = !core && grove > 0.44;
       const r0 = hash01(tx, ty, 1);
       let count = 0;
       let pineBias = 0.15;
       if (t.terrain === 'forest') count = core ? 5 + Math.floor(r0 * 3) : edge ? 3 + Math.floor(r0 * 2) : 1 + Math.floor(r0 * 2);
-      else if (t.terrain === 'mountain') { count = core ? 2 + Math.floor(r0 * 2) : r0 < 0.3 ? 1 : 0; pineBias = 0.85; }
-      else if (t.terrain === 'hill') { count = core ? 2 + Math.floor(r0 * 2) : edge && r0 < 0.4 ? 1 : 0; pineBias = 0.5; }
+      else if (t.terrain === 'mountain') { count = core ? 3 + Math.floor(r0 * 3) : edge ? (r0 < 0.6 ? 2 : 1) : r0 < 0.3 ? 1 : 0; pineBias = 0.85; }
+      else if (t.terrain === 'hill') { count = core ? 3 + Math.floor(r0 * 3) : edge ? (r0 < 0.65 ? 2 : 1) : r0 < 0.15 ? 1 : 0; pineBias = 0.5; }
       else if (t.terrain === 'grass' || t.terrain === 'fertile') {
-        count = core ? (r0 < 0.45 ? 1 + Math.floor(hash01(tx, ty, 4) * 3) : 0) : r0 < 0.035 ? 1 : 0;
+        count = core ? (r0 < 0.45 ? 1 + Math.floor(hash01(tx, ty, 4) * 3) : 0) : r0 < 0.008 ? 1 : 0;
       }
       if (t.terrain === 'forest' && t.elevation >= 3) pineBias = 0.7;
+      // Cliff-top tiles: a couple of conifers hugging the edge
+      let cliffTop = false;
+      if (t.terrain !== 'forest' || count < 2) {
+        const nb = [tiles[ty - 1]?.[tx], tiles[ty + 1]?.[tx], tiles[ty]?.[tx - 1], tiles[ty]?.[tx + 1]];
+        for (const n of nb) if (n && !isWaterTile(n) && t.elevation - n.elevation >= 1) cliffTop = true;
+        if (cliffTop && count < 2 && t.terrain !== 'sand' && hash01(tx, ty, 5) < 0.8) { count = 2; pineBias = 0.95; }
+      }
       // Hue patches: yellow-green meadows, deeper greens in grove cores
       const hueN = fbm2(tx * 0.13 + 31, ty * 0.13 - 7, 91);
       for (let i = 0; i < count; i++) {
@@ -96,13 +115,16 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         const tall = hash01(tx, ty, 50 + i) < 0.1 ? 1.25 : 1;
         const s = (0.9 + hash01(tx, ty, 30 + i) * 0.45) * tall;
         if (hash01(tx, ty, 40 + i) < pineBias) {
-          emitConifer(g, px, py, pz, s * 1.1, PINE[(tx + ty * 2 + i) % PINE.length]);
+          const pc = hash01(tx, ty, 55 + i) < 0.2 ? PINE_DARK : PINE[(tx + ty * 2 + i) % PINE.length];
+          emitConifer(g, px, py, pz, s * 1.1, pc);
+          emitBlob(gg, px, py + 0.012, pz, 0.13 * s);
         } else {
           const pick = Math.floor(hash01(tx, ty, 45 + i) * LEAF.length);
           let col = LEAF[pick];
           if (core) col = mix(col, LEAF[3], 0.25);
           else col = mix(col, LEAF[4], hueN * 0.35);
           emitBroadleafTree(g, px, py, pz, s, col);
+          emitBlob(gg, px, py + 0.012, pz, 0.15 * s);
         }
       }
     }

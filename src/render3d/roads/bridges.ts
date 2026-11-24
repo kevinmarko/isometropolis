@@ -28,10 +28,11 @@ const C = {
   ggCable: rgb('#a8321f'),
   beaconRed: rgb('#ef4444'),
   // Steel truss
-  steelLight: rgb('#6b7886'),
-  steelMid: rgb('#566270'),
-  steelDark: rgb('#454f5b'),
+  steelLight: rgb('#a8b3bf'),
+  steelMid: rgb('#8e9aa8'),
+  steelDark: rgb('#7a8694'),
   // Stone arch / causeway / drawbridge
+  stoneAbut: rgb('#bfb8a8'),
   stoneLight: rgb('#c9bfa9'),
   stoneMid: rgb('#a39985'),
   stoneDark: rgb('#787061'),
@@ -358,7 +359,7 @@ function emitSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
   const archYAtS = (s: number, baseDeckY: number): number => {
     if (s < archStartS || s > archEndS) return baseDeckY;
     const u = (s - archStartS) / Math.max(0.1, archEndS - archStartS);
-    return baseDeckY + Math.sin(u * Math.PI) * 0.92;
+    return baseDeckY + Math.sin(u * Math.PI) * 1.05;
   };
 
   if (sMidTile >= archStartS - 0.04 && sMidTile <= archEndS + 0.04) {
@@ -388,16 +389,16 @@ function emitSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
 
     // Parabolic arch ribs, lower tie chord, vertical hangers, Warren diagonals & overhead wind bracing
     for (let i = 0; i < ribL.length - 1; i++) {
-      emitStrut3D(gMetal, ribL[i], ribL[i + 1], 0.036, C.steelLight);
-      emitStrut3D(gMetal, ribR[i], ribR[i + 1], 0.036, C.steelLight);
-      emitStrut3D(gMetal, lowerChordL[i], lowerChordL[i + 1], 0.03, C.steelMid);
-      emitStrut3D(gMetal, lowerChordR[i], lowerChordR[i + 1], 0.03, C.steelMid);
+      emitStrut3D(gMetal, ribL[i], ribL[i + 1], 0.05, C.steelLight);
+      emitStrut3D(gMetal, ribR[i], ribR[i + 1], 0.05, C.steelLight);
+      emitStrut3D(gMetal, lowerChordL[i], lowerChordL[i + 1], 0.035, C.steelMid);
+      emitStrut3D(gMetal, lowerChordR[i], lowerChordR[i + 1], 0.035, C.steelMid);
 
       // Vertical posts & diagonals
       emitStrut3D(gMetal, lowerChordL[i], ribL[i], 0.015, C.steelMid);
       emitStrut3D(gMetal, lowerChordR[i], ribR[i], 0.015, C.steelMid);
-      emitStrut3D(gMetal, lowerChordL[i], ribL[i + 1], 0.012, C.steelDark);
-      emitStrut3D(gMetal, lowerChordR[i], ribR[i + 1], 0.012, C.steelDark);
+      emitStrut3D(gMetal, lowerChordL[i], ribL[i + 1], 0.016, C.steelLight);
+      emitStrut3D(gMetal, lowerChordR[i], ribR[i + 1], 0.016, C.steelLight);
 
       // Overhead lateral wind bracing where arch is high enough for vehicles underneath
       if (ribL[i][1] > pts[i][1] + 0.34) {
@@ -416,6 +417,12 @@ function emitSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
   const isArchAbutment =
     Math.abs((info.indexInSpan + 0.5) / spanLen - archStartS) < 0.08 ||
     Math.abs((info.indexInSpan + 0.5) / spanLen - archEndS) < 0.08;
+  if (info.indexInSpan < 0.5 || info.indexInSpan > spanLen - 1.5) {
+    // Stone abutment block where the deck meets land
+    const p = pts[2];
+    const bot = Math.min(WATER_Y - 0.1, p[1] - 0.3);
+    gSolid.box(p[0], bot, p[2], 0.98, p[1] - 0.08 - bot, 0.98, C.stoneAbut, { top: C.stoneLight });
+  }
   if (isArchAbutment || (pierInterval && (sMidTile < archStartS || sMidTile > archEndS))) {
     const p = pts[2];
     emitBridgePier(

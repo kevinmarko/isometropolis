@@ -207,7 +207,14 @@ export function tileShoreSdf(tiles: Tile[][], mesh: TerrainMeshCache, tx: number
 // ---------------------------------------------------------------------------
 
 export const TERRACE_SUB = 5;
-const RISER = 0.12;
+const RISER = 0.09;
+/** Natural relief above the first level is exaggerated so hills/mountains read as tall cliffed massifs. */
+const HILL_GAIN = 1.5;
+
+/** Exaggerate height above one elevation unit (only applied to purely natural terrain; vertex weight blends back to linear). */
+function liftRelief(h: number): number {
+  return h <= ELEV_UNIT ? h : ELEV_UNIT + (h - ELEV_UNIT) * HILL_GAIN;
+}
 
 export function isNaturalTile(mesh: TerrainMeshCache, t: Tile | undefined): boolean {
   if (!t) return false;
@@ -301,7 +308,7 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   const blend = (fx: number, fz: number): number => {
     const h = hLin(fx, fz);
     const w = w00 * (1 - fx) * (1 - fz) + w10 * fx * (1 - fz) + w11 * fx * fz + w01 * (1 - fx) * fz;
-    return w <= 0 ? h : h + (terraceH(hSmooth(fx, fz)) - h) * w;
+    return w <= 0 ? h : h + (terraceH(liftRelief(hSmooth(fx, fz))) - h) * w;
   };
   if (flat) {
     const c = [blend(0, 0), blend(1, 0), blend(0, 1), blend(1, 1)];

@@ -11,7 +11,7 @@ import { isMultiTilePrimary } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { HIGHWAY_DECK_H, groundHeightAt, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
-import { emitBroadleafTree } from '../vegetation3d.ts';
+import { emitConifer } from '../vegetation3d.ts';
 import {
   computeRoadTileTopology,
   getCloverleafPaths,
@@ -938,7 +938,12 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
       [-1, 1],
     ]) {
       const [wx, wz] = toWorld(sx * 1.47, sz * 0.96);
-      emitBroadleafTree(gSolid, wx, baseY + 0.004, wz, 0.34, C.leaf);
+      // Lawn pad plus three pines in each loop eye
+      gSolid.cylinder(wx, baseY + 0.004, wz, 0.28, 0.012, rgb('#7fb55a'), 10);
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * Math.PI * 2 + 0.5;
+        emitConifer(gSolid, wx + Math.cos(a) * 0.12, baseY + 0.016, wz + Math.sin(a) * 0.12, 0.3 + 0.05 * k, rgb('#2f6b3a'));
+      }
     }
   }
 

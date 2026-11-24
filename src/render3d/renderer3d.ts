@@ -284,7 +284,7 @@ const GradeShader = {
     uShadowAmt: { value: 0.06 },
     uHighTint: { value: new THREE.Color('#fff1d6') },
     uHighAmt: { value: 0.04 },
-    uVignette: { value: 0.12 },
+    uVignette: { value: 0.16 },
     uLift: { value: 0.0 },
     uNight: { value: 0.0 },
   },
@@ -318,7 +318,7 @@ void main() {
   // Night (Purkinje-style): dim, unlit surfaces drift to blue-teal while lamps/windows keep their warmth.
   float dim = (1.0 - smoothstep(0.08, 0.55, l)) * uNight;
   float warm = clamp((col.r - col.b) * 2.0, 0.0, 1.0) * smoothstep(0.25, 0.6, l);
-  col = mix(col, vec3(0.7, 0.88, 1.12) * (l * 1.1 + 0.014), dim * 0.55 * (1.0 - warm));
+  col = mix(col, vec3(0.58, 0.70, 1.18) * (l * 1.1 + 0.02), dim * 0.8 * (1.0 - warm));
   float sw = 1.0 - smoothstep(0.0, 0.45, l);
   float hw = smoothstep(0.55, 1.0, l);
   vec3 sT = uShadowTint / max(dot(uShadowTint, LW), 1e-3);
@@ -339,8 +339,8 @@ const C_SUN_GOLD = new THREE.Color('#ffa75e');
 const C_MOON = new THREE.Color('#8fb0ff');
 const C_HEMI_SKY_DAY = new THREE.Color('#bcd8f5');
 const C_HEMI_SKY_GOLD = new THREE.Color('#a9b4e6');
-const C_HEMI_SKY_NIGHT = new THREE.Color('#3a5aa8');
-const C_HEMI_GND_DAY = new THREE.Color('#5d7660');
+const C_HEMI_SKY_NIGHT = new THREE.Color('#4a66b8');
+const C_HEMI_GND_DAY = new THREE.Color('#4c6482');
 const C_HEMI_GND_NIGHT = new THREE.Color('#1d2b4a');
 const C_SKY_TOP_DAY = new THREE.Color('#5fa3d6');
 const C_SKY_HOR_DAY = new THREE.Color('#a7d2ec');
@@ -348,7 +348,7 @@ const C_SKY_TOP_GOLD = new THREE.Color('#6f86c0');
 const C_SKY_HOR_GOLD = new THREE.Color('#f2c79a');
 const C_SKY_TOP_NIGHT = new THREE.Color('#0b1430');
 const C_SKY_HOR_NIGHT = new THREE.Color('#1a2a58');
-const C_FOG_DAY = new THREE.Color('#b9d8ee');
+const C_FOG_DAY = new THREE.Color('#c3dff2');
 const C_FOG_GOLD = new THREE.Color('#e9c9a8');
 const C_FOG_NIGHT = new THREE.Color('#101c3e');
 const C_REFL_DAY = new THREE.Color('#7fb4dc');
@@ -374,7 +374,7 @@ export class Renderer3D {
   private gtao: GTAOPass | null = null;
   private bloom: UnrealBloomPass | null = null;
   private grade: ShaderPass | null = null;
-  private readonly nightAmbient = new THREE.AmbientLight(0x4a64b0, 0);
+  private readonly nightAmbient = new THREE.AmbientLight(0x5a6cc8, 0);
   private readonly fog = new THREE.Fog(0xb9d8ee, 400, 2000);
   private readonly skyTex: THREE.DataTexture;
   private readonly skyData = new Uint8Array(SKY_TEX_H * 4);
@@ -602,7 +602,7 @@ void main() {
     const hi = this.quality === 'high';
     this.sun.shadow.bias = hi ? -0.0003 : -0.0004;
     this.sun.shadow.normalBias = hi ? 0.015 : 0.022;
-    this.sun.shadow.radius = hi ? 2 : 1.5;
+    this.sun.shadow.radius = hi ? 3.2 : 1.8;
   }
 
   public setQuality(q: Quality3D): void {
@@ -644,8 +644,8 @@ void main() {
       try {
         const gtao = new GTAOPass(this.scene, this.camera, halfW, halfH);
         gtao.output = GTAOPass.OUTPUT.Default;
-        gtao.blendIntensity = 0.9;
-        gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 8 });
+        gtao.blendIntensity = 1.0;
+        gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 12 });
         gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 6 });
         composer.addPass(gtao);
         this.gtao = gtao;
@@ -1136,14 +1136,14 @@ void main() {
     const day = 1 - nf;
 
     this.sun.color.copy(C_SUN_DAY).lerp(C_SUN_GOLD, golden * 0.92).lerp(C_MOON, nf);
-    this.sun.intensity = THREE.MathUtils.lerp(2.6, 0.55, nf) * (1 - golden * 0.12);
+    this.sun.intensity = THREE.MathUtils.lerp(3.0, 0.8, nf) * (1 - golden * 0.12);
     this.hemi.color.copy(C_HEMI_SKY_DAY).lerp(C_HEMI_SKY_GOLD, golden * 0.6).lerp(C_HEMI_SKY_NIGHT, nf);
     this.hemi.groundColor.copy(C_HEMI_GND_DAY).lerp(C_HEMI_GND_NIGHT, nf);
-    this.hemi.intensity = THREE.MathUtils.lerp(0.42, 0.42, nf);
+    this.hemi.intensity = THREE.MathUtils.lerp(0.34, 0.55, nf);
     // Night: flat indigo fill so ground/silhouettes stay readable (ref4 blue hour) instead of mud.
-    this.nightAmbient.intensity = 0.4 * nf;
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.28, 0.06, nf);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.0, 1.1, nf);
+    this.nightAmbient.intensity = 0.7 * nf;
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.2, 0.06, nf);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.96, 1.1, nf);
 
     // Sky gradient + fog + glass reflection colour.
     const skyTop = this._cA.copy(C_SKY_TOP_DAY).lerp(C_SKY_TOP_GOLD, golden * 0.7).lerp(C_SKY_TOP_NIGHT, nf);
@@ -1153,8 +1153,8 @@ void main() {
     // Ortho iso: ground view-depth grows ~1.73x the screen-space height. Fade only the far
     // (top) part of the frame by ~15%; never fog the foreground.
     const span = 1.732 * Math.max(halfH, 14);
-    this.fog.near = 400 - span * 0.1;
-    this.fog.far = 400 + span * (nf > 0.5 ? 5.0 : 6.5);
+    this.fog.near = 400 - span * (nf > 0.5 ? 0.1 : 0.2);
+    this.fog.far = 400 + span * (nf > 0.5 ? 5.0 : 3.6);
     setMaterialsSkyColor(this._cC.copy(C_REFL_DAY).lerp(C_SKY_HOR_GOLD, golden * 0.5).lerp(C_REFL_NIGHT, nf));
 
     if (this.grade) {
@@ -1162,11 +1162,11 @@ void main() {
       u.uSat.value = THREE.MathUtils.lerp(0.1, 0.04, nf);
       u.uContrast.value = THREE.MathUtils.lerp(0.08, 0.06, nf);
       (u.uShadowTint.value as THREE.Color).copy(C_GRADE_SH_DAY).lerp(C_GRADE_SH_NIGHT, nf);
-      u.uShadowAmt.value = THREE.MathUtils.lerp(0.06, 0.14, nf);
+      u.uShadowAmt.value = THREE.MathUtils.lerp(0.09, 0.14, nf);
       (u.uHighTint.value as THREE.Color).copy(C_GRADE_HI_DAY).lerp(C_GRADE_HI_NIGHT, nf);
       u.uHighAmt.value = THREE.MathUtils.lerp(0.04, 0.06, nf) + golden * 0.05 * day;
-      u.uVignette.value = THREE.MathUtils.lerp(0.12, 0.2, nf);
-      u.uLift.value = 0.02 * nf;
+      u.uVignette.value = THREE.MathUtils.lerp(0.16, 0.2, nf);
+      u.uLift.value = 0.045 * nf;
       u.uNight.value = nf;
     }
 
@@ -1182,9 +1182,9 @@ void main() {
     if (this.bloom) {
       // Lit windows/lamps only (high threshold) so the night city glows without washing out.
       this.bloom.enabled = nf >= 0.05;
-      this.bloom.strength = THREE.MathUtils.lerp(0.12, 0.5, nf);
-      this.bloom.threshold = THREE.MathUtils.lerp(1.05, 0.88, nf);
-      this.bloom.radius = 0.38;
+      this.bloom.strength = THREE.MathUtils.lerp(0.12, 0.62, nf);
+      this.bloom.threshold = THREE.MathUtils.lerp(1.05, 0.8, nf);
+      this.bloom.radius = THREE.MathUtils.lerp(0.38, 0.5, nf);
     }
     return nf;
   }

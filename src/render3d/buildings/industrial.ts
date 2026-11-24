@@ -509,22 +509,49 @@ function buildAqueduct(lot: Lot): void {
   const chanY = 0.32;
 
   if (era >= 4) {
-    // Pressurized municipal water main / water tower
-    const pipeCol = wc(rgb('#0284c7'));
+    // Pressurized municipal water main: galvanised pipe lying on the ground (saddled where terrain drops
+    // away) with flange bands, a valve + teal hand-wheel at crossings; isolated tile = pale water tower.
+    const pipeCol = wc(rgb('#8d99a4'));
+    const flangeCol = wc(rgb('#5f7380'));
     const steel = wc(P.steel);
     if (!anyNS && !anyEW) {
-      // Elevated municipal water tower
-      for (const [lu, lv] of [[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]]) {
-        f.box(m, lu, minLocalY, lv, 0.028, 0.34 - minLocalY, 0.028, steel);
+      // Elevated municipal water tower (kept low enough to clear park trees)
+      const legTop = 0.22;
+      for (const [lu, lv] of [[-0.12, -0.12], [0.12, -0.12], [-0.12, 0.12], [0.12, 0.12]]) {
+        f.box(m, lu, minLocalY, lv, 0.026, legTop - minLocalY, 0.026, steel);
       }
-      f.cyl(s, 0, 0.34, 0, 0.22, 0.18, wc(P.modern[1]), 12);
-      f.dome(s, 0, 0.52, 0, 0.22, pipeCol, 12, 4, 0.8);
+      f.cyl(s, 0, legTop, 0, 0.19, 0.13, wc(P.modern[1]), 12);
+      f.dome(s, 0, legTop + 0.13, 0, 0.19, wc(rgb('#c9d0d6')), 12, 4, 0.8);
     } else {
-      f.box(s, 0, minLocalY, 0, 0.16, chanY - minLocalY, 0.16, wc(P.concrete[1]));
-      if (conn[0] || (!anyEW && !conn[2])) f.box(m, 0, chanY, hv / 2, 0.12, 0.1, hv, pipeCol);
-      if (conn[2] || (!anyEW && !conn[0])) f.box(m, 0, chanY, -hv / 2, 0.12, 0.1, hv, pipeCol);
-      if (conn[1]) f.hcylU(m, 0, hu, 0, chanY + 0.05, 0.055, pipeCol, 8, false);
-      if (conn[3]) f.hcylU(m, -hu, 0, 0, chanY + 0.05, 0.055, pipeCol, 8, false);
+      const pipeY = 0.06;
+      const r = 0.032, yc = pipeY + r;
+      const edge = 0.5 - 0.012;
+      const runs: [boolean, number, number, boolean][] = [
+        [conn[0], 0, hv, false],
+        [conn[2], -hv, 0, false],
+        [conn[1], 0, hu, true],
+        [conn[3], -hu, 0, true],
+      ];
+      for (const [on, a0, a1, alongU] of runs) {
+        if (!on) continue;
+        if (alongU) {
+          f.hcylU(m, a0, a1, 0, yc, r, pipeCol, 8, false);
+          f.hcylU(m, a0 === 0 ? 0 : -edge, a0 === 0 ? 0.02 : -edge + 0.02, 0, yc, 0.038, flangeCol, 8, false);
+          f.hcylU(m, a0 === 0 ? edge - 0.02 : -0.02, a0 === 0 ? edge : 0, 0, yc, 0.038, flangeCol, 8, false);
+        } else {
+          f.hcylV(m, a0, a1, 0, yc, r, pipeCol, 8, false);
+          f.hcylV(m, a0 === 0 ? 0 : -edge, a0 === 0 ? 0.02 : -edge + 0.02, 0, yc, 0.038, flangeCol, 8, false);
+          f.hcylV(m, a0 === 0 ? edge - 0.02 : -0.02, a0 === 0 ? edge : 0, 0, yc, 0.038, flangeCol, 8, false);
+        }
+      }
+      // Saddle block only where the ground falls away more than 0.1 below the pipe
+      if (pipeY - minLocalY > 0.1) {
+        f.box(s, 0, minLocalY, 0, 0.07, yc - r - minLocalY, 0.07, wc(P.concrete[1]));
+      }
+      if (anyNS && anyEW) {
+        f.box(m, 0, yc + r, 0, 0.05, 0.05, 0.05, wc(rgb('#6e7f8c')));
+        f.cyl(m, 0, yc + r + 0.05, 0, 0.018, 0.008, wc(rgb('#3d8fa6')), 8);
+      }
     }
     void lit;
     return;

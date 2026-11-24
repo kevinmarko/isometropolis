@@ -149,10 +149,10 @@ void main() {
   float bowFoam = smoothstep(0.16, 0.0, v) * smoothstep(0.24, 0.02, ax);
 
   float fade = pow(max(0.0, 1.0 - v), 1.35) * smoothstep(0.0, 0.04, v + 0.03);
-  float alpha = clamp((vArm * 0.85 + innerFoam + bowFoam * 0.9) * fade * vIntensity, 0.0, 0.95);
+  float alpha = clamp((vArm * 1.0 + innerFoam * 1.4 + bowFoam * 1.0) * fade * vIntensity * 1.25, 0.0, 0.85);
   if (alpha < 0.02) discard;
 
-  vec3 dayCol = vec3(0.95, 0.98, 1.0);
+  vec3 dayCol = vec3(0.918, 0.965, 0.973);
   vec3 nightCol = vec3(0.48, 0.58, 0.72);
   vec3 col = mix(dayCol, nightCol, uNight * 0.68);
   gl_FragColor = vec4(col, alpha);

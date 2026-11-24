@@ -76,7 +76,7 @@ function buildTownHall(lot: Lot): void {
   // broad steps and flanking wings (matches ref1_coastal_city.jpg).
   const wall = wc(era >= 5 ? P.marble[0] : LIME_HI);
   const trim = wc(era >= 5 ? P.marble[2] : rgb('#e6dcc6'));
-  const domeCol = wc(era >= 5 ? rgb('#38bdf8') : TEAL);
+  const domeCol = wc(TEAL);
   const cu0 = -0.21, cu1 = 0.21, cv0 = -0.34, cv1 = 0.17;
   // Flanking wings (2 floors, slate hip roofs hidden by parapet)
   for (const side of [-1, 1]) {
