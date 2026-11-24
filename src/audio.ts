@@ -1,124 +1,3 @@
-import type { Season } from './types.ts';
-
-type TimeBand = 'day' | 'dawn' | 'dusk' | 'night';
-
-const SEASON_CHORDS: Record<Season, Record<TimeBand, number[][]>> = {
-  Spring: {
-    day: [
-      [261.63, 329.63, 392.0, 493.88],
-      [293.66, 369.99, 440.0, 523.25],
-      [220.0, 261.63, 329.63, 392.0],
-      [174.61, 220.0, 261.63, 329.63],
-    ],
-    dawn: [
-      [261.63, 329.63, 392.0],
-      [246.94, 329.63, 392.0],
-      [220.0, 293.66, 392.0],
-      [196.0, 293.66, 392.0],
-    ],
-    dusk: [
-      [220.0, 261.63, 329.63, 392.0],
-      [196.0, 246.94, 293.66, 392.0],
-      [174.61, 220.0, 261.63, 329.63],
-      [164.81, 246.94, 329.63],
-    ],
-    night: [
-      [130.81, 196.0, 246.94, 329.63],
-      [110.0, 164.81, 196.0, 261.63],
-      [87.31, 164.81, 220.0, 261.63],
-      [98.0, 146.83, 220.0, 246.94],
-    ],
-  },
-  Summer: {
-    day: [
-      [261.63, 329.63, 392.0, 587.33],
-      [174.61, 220.0, 261.63, 329.63],
-      [196.0, 246.94, 293.66, 440.0],
-      [261.63, 293.66, 392.0, 493.88],
-    ],
-    dawn: [
-      [220.0, 293.66, 392.0],
-      [196.0, 293.66, 392.0],
-      [174.61, 261.63, 349.23],
-      [196.0, 246.94, 329.63],
-    ],
-    dusk: [
-      [174.61, 220.0, 261.63, 329.63],
-      [196.0, 246.94, 329.63],
-      [220.0, 261.63, 329.63, 392.0],
-      [164.81, 220.0, 293.66],
-    ],
-    night: [
-      [130.81, 196.0, 293.66, 329.63],
-      [110.0, 164.81, 220.0, 293.66],
-      [98.0, 164.81, 246.94],
-      [87.31, 146.83, 220.0, 261.63],
-    ],
-  },
-  Autumn: {
-    day: [
-      [146.83, 220.0, 261.63, 329.63],
-      [116.54, 174.61, 220.0, 293.66],
-      [130.81, 196.0, 246.94, 293.66],
-      [110.0, 164.81, 220.0, 261.63],
-    ],
-    dawn: [
-      [146.83, 196.0, 261.63],
-      [130.81, 196.0, 246.94],
-      [116.54, 174.61, 261.63],
-      [110.0, 164.81, 220.0],
-    ],
-    dusk: [
-      [146.83, 220.0, 261.63, 329.63],
-      [130.81, 196.0, 261.63, 329.63],
-      [116.54, 174.61, 220.0, 293.66],
-      [98.0, 146.83, 220.0],
-    ],
-    night: [
-      [110.0, 164.81, 196.0, 261.63],
-      [98.0, 146.83, 196.0, 246.94],
-      [87.31, 130.81, 174.61, 220.0],
-      [82.41, 130.81, 164.81, 220.0],
-    ],
-  },
-  Winter: {
-    day: [
-      [220.0, 261.63, 329.63, 493.88],
-      [174.61, 220.0, 261.63, 329.63],
-      [196.0, 246.94, 293.66, 392.0],
-      [164.81, 246.94, 329.63, 392.0],
-    ],
-    dawn: [
-      [196.0, 261.63, 329.63],
-      [174.61, 246.94, 329.63],
-      [164.81, 246.94, 293.66],
-      [146.83, 220.0, 293.66],
-    ],
-    dusk: [
-      [174.61, 220.0, 293.66, 329.63],
-      [164.81, 220.0, 261.63, 329.63],
-      [146.83, 220.0, 261.63],
-      [130.81, 196.0, 246.94],
-    ],
-    night: [
-      [110.0, 164.81, 220.0, 261.63],
-      [87.31, 130.81, 196.0, 246.94],
-      [98.0, 146.83, 220.0],
-      [82.41, 123.47, 196.0, 246.94],
-    ],
-  },
-};
-
-function getTimeBand(dayTime: number): TimeBand {
-  const safe = Number.isFinite(dayTime) ? dayTime : 0.28;
-  const mod = safe % 1;
-  const t = mod < 0 ? (mod + 1 >= 1 ? 0 : mod + 1) : mod;
-  if (t >= 0.86 || t <= 0.08) return 'night';
-  if (t > 0.68 && t < 0.86) return 'dusk';
-  if (t > 0.08 && t < 0.2) return 'dawn';
-  return 'day';
-}
-
 function disconnectSafe(node: AudioNode | null | undefined): void {
   if (!node) return;
   try {
@@ -132,18 +11,14 @@ export class SoundEngine {
   private ctx: AudioContext | null = null;
   private _muted = false;
   private _masterVolume = 0.75;
-  private _musicMuted = false;
   private _sfxMuted = false;
 
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
-  private musicGain: GainNode | null = null;
 
   private ambNoise: AudioBufferSourceNode | null = null;
   private surfGain: GainNode | null = null;
   private cityGain: GainNode | null = null;
-  private nextChordAt = 0;
-  private chordStep = 0;
 
   public get muted(): boolean {
     return this._muted;
@@ -165,14 +40,6 @@ export class SoundEngine {
     this.setMasterVolume(v);
   }
 
-  public get musicMuted(): boolean {
-    return this._musicMuted;
-  }
-
-  public set musicMuted(b: boolean) {
-    this.setMusicMuted(b);
-  }
-
   public get sfxMuted(): boolean {
     return this._sfxMuted;
   }
@@ -190,13 +57,6 @@ export class SoundEngine {
     }
   }
 
-  public setMusicMuted(b: boolean): void {
-    this._musicMuted = Boolean(b);
-    if (this.ctx && this.musicGain) {
-      this.musicGain.gain.setTargetAtTime(this._musicMuted ? 0 : 1, this.ctx.currentTime, 0.08);
-    }
-  }
-
   public setSfxMuted(b: boolean): void {
     this._sfxMuted = Boolean(b);
     if (this.ctx && this.sfxGain) {
@@ -205,7 +65,7 @@ export class SoundEngine {
   }
 
   private ensureBuses(ctx: AudioContext): void {
-    if (this.masterGain && this.sfxGain && this.musicGain) return;
+    if (this.masterGain && this.sfxGain) return;
     const masterGain = ctx.createGain();
     masterGain.gain.value = this._muted ? 0 : this._masterVolume;
     masterGain.connect(ctx.destination);
@@ -214,13 +74,8 @@ export class SoundEngine {
     sfxGain.gain.value = this._sfxMuted ? 0 : 1;
     sfxGain.connect(masterGain);
 
-    const musicGain = ctx.createGain();
-    musicGain.gain.value = this._musicMuted ? 0 : 1;
-    musicGain.connect(masterGain);
-
     this.masterGain = masterGain;
     this.sfxGain = sfxGain;
-    this.musicGain = musicGain;
   }
 
   private ensureAmbienceNodes(ctx: AudioContext): void {
@@ -284,57 +139,6 @@ export class SoundEngine {
     const targetCity = Math.min(0.02, urbanRatio * 0.024 * zoomFactor);
     this.surfGain.gain.setTargetAtTime(targetSurf, now, 0.2);
     this.cityGain.gain.setTargetAtTime(targetCity, now, 0.2);
-  }
-
-  public updateMusic(dayTime: number, season: Season): void {
-    if (!this.ctx || this.ctx.state !== 'running') return;
-    this.ensureBuses(this.ctx);
-    if (this._muted || this._musicMuted || !this.musicGain) return;
-
-    const now = this.ctx.currentTime;
-    if (now < this.nextChordAt) return;
-
-    const band = getTimeBand(dayTime);
-    const chords = SEASON_CHORDS[season]?.[band] ?? SEASON_CHORDS.Spring.day;
-    const freqs = chords[this.chordStep % chords.length];
-    this.chordStep = (this.chordStep + 1) % chords.length;
-
-    const dur = band === 'night' ? 4.4 : 3.8;
-    this.nextChordAt = now + dur * 0.92;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value =
-      band === 'night' ? 720 : band === 'dusk' || band === 'dawn' ? 980 : season === 'Winter' ? 1280 : 1120;
-    filter.Q.value = 0.6;
-
-    const env = this.ctx.createGain();
-    const peakGain = band === 'night' ? 0.026 : 0.032;
-    env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(peakGain, now + 0.75);
-    env.gain.linearRampToValueAtTime(peakGain * 0.88, now + dur * 0.65);
-    env.gain.exponentialRampToValueAtTime(0.0005, now + dur);
-
-    filter.connect(env);
-    env.connect(this.musicGain);
-
-    let remaining = freqs.length;
-    for (let i = 0; i < freqs.length; i++) {
-      const osc = this.ctx.createOscillator();
-      osc.type = i === 0 ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(freqs[i], now);
-      osc.connect(filter);
-      osc.onended = () => {
-        disconnectSafe(osc);
-        remaining--;
-        if (remaining <= 0) {
-          disconnectSafe(filter);
-          disconnectSafe(env);
-        }
-      };
-      osc.start(now);
-      osc.stop(now + dur + 0.05);
-    }
   }
 
   private ensureContext(): AudioContext | null {

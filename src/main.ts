@@ -880,14 +880,6 @@ if (hud.masterVolumeSlider) {
   });
 }
 
-if (hud.musicMutedSwitch) {
-  hud.musicMutedSwitch.addEventListener('change', () => {
-    sound.setMusicMuted(hud.musicMutedSwitch!.checked);
-    sound.playClick();
-    hud.syncAudioControls(sound, state);
-  });
-}
-
 if (hud.sfxMutedSwitch) {
   hud.sfxMutedSwitch.addEventListener('change', () => {
     sound.setSfxMuted(hud.sfxMutedSwitch!.checked);
@@ -905,7 +897,6 @@ document.getElementById('atmosphere-popover')?.addEventListener('click', (e) => 
   hud.updateMetrics(state, true);
   hud.syncAudioControls(sound, state);
   sound.playClick();
-  sound.updateMusic(state.dayTime, state.season);
 });
 
 if (hud.problemBadgesSwitch) {
@@ -1767,8 +1758,7 @@ function tick(now: number): void {
     }
     const denom = Math.max(1, totalSamples);
     sound.updateAmbience(cam.zoom, waterSamples / denom, urbanSamples / denom);
-    sound.updateMusic(state.dayTime, state.season);
-  }
+    }
 
   startRenderLoop();
 }

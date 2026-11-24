@@ -857,10 +857,9 @@ describe('M1 Pantheon Deity Domains, Festivals & Mega-Wonders (pantheon.ts)', ()
 });
 
 describe('M1 SoundEngine Headless Safety & Controls (audio.ts)', () => {
-  it('supports volume clamping, mute toggles, updateMusic, updateAmbience, and all SFX safely in Node', () => {
+  it('supports volume clamping, mute toggles, updateAmbience, and all SFX safely in Node', () => {
     const sound = new SoundEngine();
     expect(sound.muted).toBe(false);
-    expect(sound.musicMuted).toBe(false);
     expect(sound.sfxMuted).toBe(false);
     expect(sound.masterVolume).toBeGreaterThan(0);
     expect(sound.masterVolume).toBeLessThanOrEqual(1);
@@ -874,8 +873,6 @@ describe('M1 SoundEngine Headless Safety & Controls (audio.ts)', () => {
     sound.setMasterVolume(0.45);
     expect(sound.masterVolume).toBe(0.45);
 
-    sound.setMusicMuted(true);
-    expect(sound.musicMuted).toBe(true);
     sound.setSfxMuted(true);
     expect(sound.sfxMuted).toBe(true);
     sound.muted = true;
@@ -883,11 +880,6 @@ describe('M1 SoundEngine Headless Safety & Controls (audio.ts)', () => {
 
     expect(() => {
       sound.updateAmbience(1.1, 0.25, 0.5);
-      sound.updateMusic(0.28, 'Spring');
-      sound.updateMusic(0.55, 'Summer');
-      sound.updateMusic(0.75, 'Autumn');
-      sound.updateMusic(0.92, 'Winter');
-      sound.updateMusic(0.14, 'Spring');
       sound.playClick();
       sound.playPlace(3);
       sound.playBulldoze();
@@ -1004,30 +996,13 @@ describe('M1 SoundEngine Headless Safety & Controls (audio.ts)', () => {
 
     try {
       const sound = new SoundEngine();
-      // Muting SFX before the first click must NOT block music once a user gesture occurs
       sound.setSfxMuted(true);
-      sound.setMusicMuted(false);
       sound.playClick();
       // No SFX oscillator should have been created while sfxMuted is true
       expect(createdOscs.length).toBe(0);
-
-      // Music MUST still play because AudioContext was created & resumed on playClick()
-      sound.updateMusic(0.35, 'Spring');
-      expect(createdOscs.length).toBeGreaterThanOrEqual(3);
-      const musicOscCount = createdOscs.length;
-      const musicFilterCount = createdFilters.length;
-      // masterGain, sfxGain, musicGain + 1 chord env gain = 4
-      expect(createdGains.length).toBe(4);
-      const chordEnv = createdGains[3];
-      const chordFilter = createdFilters[musicFilterCount - 1];
-
-      // Simulate chord oscillators ending -> every osc, filter, and env disconnects
-      for (let i = 0; i < musicOscCount; i++) {
-        createdOscs[i].onended?.();
-        expect(createdOscs[i].disconnectCalls).toBe(1);
-      }
-      expect(chordFilter.disconnectCalls).toBe(1);
-      expect(chordEnv.disconnectCalls).toBe(1);
+      // Only the master + sfx buses exist (background music was removed)
+      expect(createdGains.length).toBe(2);
+      expect((sound as unknown as Record<string, unknown>).updateMusic).toBeUndefined();
 
       // Now unmute SFX and verify ephemeral SFX nodes disconnect onended
       sound.setSfxMuted(false);

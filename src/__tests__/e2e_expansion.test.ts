@@ -1694,22 +1694,18 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     expect(nightSys.powerDemand!).toBeGreaterThan(daySys.powerDemand!);
   });
 
-  it('T1-F12-03: SoundEngine master volume & separate mutes', () => {
+  it('T1-F12-03: SoundEngine master volume & sfx mute', () => {
     const sound = new SoundEngine();
     sound.setMasterVolume(0.4);
-    sound.setMusicMuted(true);
     sound.setSfxMuted(false);
     expect(sound.masterVolume).toBeCloseTo(0.4, 5);
-    expect(sound.musicMuted).toBe(true);
     expect(sound.sfxMuted).toBe(false);
   });
 
-  it('T1-F12-04: SoundEngine.updateMusic(dayTime, season) safety in headless Node', () => {
-    const sound = new SoundEngine();
-    expect(() => {
-      sound.updateMusic(0.96, 'Winter');
-      sound.updateMusic(0.28, 'Spring');
-    }).not.toThrow();
+  it('T1-F12-04: SoundEngine has no background music API (music removed)', () => {
+    const sound = new SoundEngine() as unknown as Record<string, unknown>;
+    expect(sound.updateMusic).toBeUndefined();
+    expect(sound.setMusicMuted).toBeUndefined();
   });
 
   it('T1-F12-05: SoundEngine.muted legacy toggle compatibility', () => {
@@ -1717,7 +1713,6 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     sound.muted = true;
     expect(() => {
       sound.playClick();
-      sound.updateMusic(0.5, 'Summer');
     }).not.toThrow();
     expect(sound.muted).toBe(true);
   });
@@ -3221,16 +3216,13 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     expect(sound.masterVolume).toBeLessThanOrEqual(1);
   });
 
-  it('T2-F12-03: independent musicMuted vs sfxMuted', () => {
+  it('T2-F12-03: sfxMuted toggles independently of master mute', () => {
     const sound = new SoundEngine();
-    sound.setMusicMuted(true);
     sound.setSfxMuted(false);
-    expect(sound.musicMuted).toBe(true);
     expect(sound.sfxMuted).toBe(false);
-    sound.setMusicMuted(false);
     sound.setSfxMuted(true);
-    expect(sound.musicMuted).toBe(false);
     expect(sound.sfxMuted).toBe(true);
+    expect(sound.muted).toBe(false);
   });
 
   it('T2-F12-04: getNightModifiers out-of-range dayTime (-0.2, 1.4)', () => {
@@ -4296,7 +4288,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     const nMod = getNightModifiers(0.96);
     const econ = computeEconomyBreakdown(w, civ);
     const winterNightPower = evaluateCitySystems(w).get(1)!.powerDemand!;
-    expect(() => sound.updateMusic(0.96, 'Winter')).not.toThrow();
+    expect(() => sound.playClick()).not.toThrow();
     expect(winterNightPower).toBeGreaterThan(springDayPower);
     expect(sMod.powerDemandMult * nMod.powerDemandMult).toBeGreaterThan(1.3);
     expect(Number.isFinite(econ.goldPerTick)).toBe(true);
@@ -4702,11 +4694,9 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     w.autoCycleDay = true;
     w.dayTime = 0;
     sound.setMasterVolume(0.5);
-    sound.setMusicMuted(true);
     sound.setSfxMuted(false);
     for (let i = 0; i < 75; i++) {
       w.stepRealtime(1.0);
-      sound.updateMusic(w.dayTime, w.season);
     }
     w.dayTime = 0.28;
     const dayEcon = computeEconomyBreakdown(w, civ);

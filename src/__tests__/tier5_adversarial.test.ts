@@ -944,7 +944,7 @@ describe('Tier 5 Adversarial Hardening — Render, Audio, UI/Modals & Static Con
     expect(() => renderMinimap(nullCanvas, world, cam, 1280, 720, 'none')).not.toThrow();
   });
 
-  it('SoundEngine clamps masterVolume, updates music/sfx gain nodes, steps seasonal chords, and disconnects ended oscillators', () => {
+  it('SoundEngine clamps masterVolume, updates sfx gain nodes, and disconnects ended oscillators', () => {
     const endedCallbacks: Array<() => void> = [];
     let disconnectedCount = 0;
     const targetValues: number[] = [];
@@ -1006,18 +1006,14 @@ describe('Tier 5 Adversarial Hardening — Render, Audio, UI/Modals & Static Con
       expect(sound.masterVolume).toBe(1);
 
       sound.playClick();
-      sound.setMusicMuted(true);
       sound.setSfxMuted(true);
-      sound.setMusicMuted(false);
       sound.setSfxMuted(false);
       expect(targetValues).toContain(0);
       expect(targetValues).toContain(1);
 
-      for (const season of ['Spring', 'Summer', 'Autumn', 'Winter'] as const) {
-        for (const dayTime of [0.02, 0.14, 0.28, 0.76, 0.96]) {
-          (sound as unknown as { ctx: { currentTime: number } }).ctx.currentTime += 10;
-          sound.updateMusic(dayTime, season);
-        }
+      for (let i = 0; i < 12; i++) {
+        sound.playClick();
+        sound.playPlace(2);
       }
       expect(endedCallbacks.length).toBeGreaterThan(10);
       for (const cb of endedCallbacks) cb();

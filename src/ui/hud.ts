@@ -159,7 +159,6 @@ export class HudView {
   public problemBadgesSwitch = document.getElementById('problem-badges-switch') as HTMLInputElement | null;
   public masterVolumeSlider = document.getElementById('master-volume-slider') as HTMLInputElement | null;
   public masterVolumeOutput = document.getElementById('master-volume-output') as HTMLOutputElement | null;
-  public musicMutedSwitch = document.getElementById('music-muted-switch') as HTMLInputElement | null;
   public sfxMutedSwitch = document.getElementById('sfx-muted-switch') as HTMLInputElement | null;
   private compassReadout = document.getElementById('compass-readout')!;
   private gridModeBtn = document.getElementById('btn-grid-mode') as HTMLButtonElement;
@@ -195,9 +194,6 @@ export class HudView {
     }
     if (this.masterVolumeOutput) {
       this.masterVolumeOutput.textContent = `${volPct}%`;
-    }
-    if (this.musicMutedSwitch) {
-      this.musicMutedSwitch.checked = sound.musicMuted;
     }
     if (this.sfxMutedSwitch) {
       this.sfxMutedSwitch.checked = sound.sfxMuted;
