@@ -158,6 +158,51 @@ describe('AI wishlist scaling (controlled arena)', () => {
   });
 });
 
+describe('AI dead ends: full towns and running out of food', () => {
+  it('a full town (an ordinary building found no site) founds a new town first, on any tick', () => {
+    const { w, civ } = aiArena();
+    civ.era = 4;
+    civ.population = 2000; // town-hall cap 4
+    civ.housingCap = 2000;
+    const stat = createEmptyCounts();
+    stat.farms = 10;
+    stat.halls = 1;
+    const skip = new Set<StructureType>([...PROBED, 'apartment', 'market']);
+    // tick 1 is not a scheduled town-hall attempt tick
+    const opts = { computer: true, skip, tick: 1 };
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, opts)).not.toBe('town_hall');
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, { ...opts, crowded: true })).toBe('town_hall');
+    // ...but not once the civ is at its town cap, and never for the player
+    stat.halls = aiTownHallCap(civ.population, true);
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, { ...opts, crowded: true })).not.toBe('town_hall');
+    stat.halls = 1;
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, { ...opts, computer: false, crowded: true })).not.toBe(
+      'town_hall'
+    );
+  });
+
+  it('a big computer civ low on food keeps building farms past the normal cap', () => {
+    const { w, civ } = aiArena();
+    civ.era = 4;
+    civ.population = 5000;
+    civ.housingCap = 50000;
+    const stat = createEmptyCounts();
+    stat.farms = AI_GROWTH_CFG.farmCap;
+    const eating = (civ.population - 24) * 0.045;
+    const sys = { ...QUIET_SYS, foodConsumedPerTick: eating } as CitySystemsReport;
+    const opts = { computer: true, skip: new Set(PROBED), tick: 1 };
+    civ.food = eating * AI_GROWTH_CFG.foodRunwayTicks * 3; // plenty: normal cap applies
+    expect(chooseAiBuild(w, civ, stat, sys, 120, opts)).not.toBe('farm');
+    civ.food = eating * 10; // ten ticks left
+    expect(chooseAiBuild(w, civ, stat, sys, 120, opts)).toBe('farm');
+    // capped, and the player's auto-build keeps its own rule
+    stat.farms = AI_GROWTH_CFG.maxHungryFarms;
+    expect(chooseAiBuild(w, civ, stat, sys, 120, opts)).not.toBe('farm');
+    stat.farms = 7;
+    expect(chooseAiBuild(w, civ, stat, sys, 120, { ...opts, computer: false })).not.toBe('farm');
+  });
+});
+
 describe('AI pays wood/stone shortfalls with Gold', () => {
   it('a computer civ with no wood or stone still builds, spending Gold', () => {
     const w = new WorldState();
