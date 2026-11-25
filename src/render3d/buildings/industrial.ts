@@ -139,6 +139,70 @@ function isOpenWaterSide(lot: Lot, localSide: number): boolean {
   return false;
 }
 
+const BOAT_HULLS = [rgb('#e9e4d6'), rgb('#3f6f8c'), rgb('#b8503f'), rgb('#d9c48a')];
+
+/** Small moored boat floating at the waterline, long axis along u (alongU) or v. */
+function mooredBoat(f: Lot['f'], u: number, v: number, alongU: boolean, seed: number, boarded: boolean): void {
+  const s = f.b.s, m = f.b.m;
+  const wy = WATER_Y - f.y0;
+  const hull = BOAT_HULLS[Math.abs(seed) % BOAT_HULLS.length];
+  const L = 0.17, W = 0.062;
+  f.box(s, u, wy - 0.03, v, alongU ? L : W, 0.045, alongU ? W : L, shade(hull, 0.9), { top: hull });
+  // bow wedge
+  f.box(s, u + (alongU ? L * 0.5 : 0), wy - 0.03, v + (alongU ? 0 : L * 0.5), alongU ? 0.035 : W * 0.6, 0.04, alongU ? W * 0.6 : 0.035, shade(hull, 0.9), { top: hull });
+  // inner deck + cabin
+  f.box(s, u, wy + 0.013, v, alongU ? L * 0.8 : W * 0.7, 0.004, alongU ? W * 0.7 : L * 0.8, P.woodLight);
+  f.box(s, u - (alongU ? 0.02 : 0), wy + 0.017, v - (alongU ? 0 : 0.02), alongU ? 0.06 : 0.042, 0.032, alongU ? 0.042 : 0.06, P.white, { top: boarded ? shade(P.white, 0.8) : P.red });
+  f.box(f.b.g, u - (alongU ? 0.02 : 0), wy + 0.026, v - (alongU ? 0 : 0.02), alongU ? 0.064 : 0.03, 0.01, alongU ? 0.03 : 0.064, P.winDay);
+  if (!boarded) f.box(m, u + (alongU ? 0.05 : 0), wy + 0.017, v + (alongU ? 0 : 0.05), 0.005, 0.07, 0.005, P.steelDark);
+}
+
+/** Stone planter box with a rounded shrub. */
+function planter(f: Lot['f'], u: number, v: number, y: number, col: RGB, alongU = true): void {
+  f.box(f.b.s, u, y, v, alongU ? 0.06 : 0.026, 0.02, alongU ? 0.026 : 0.06, col, { top: P.lawnDark });
+  f.ellipsoid(f.b.s, u, y + 0.03, v, alongU ? 0.026 : 0.014, 0.016, alongU ? 0.014 : 0.026, P.hedge, 6, 3);
+}
+
+/** Tiny promenade kiosk with striped awning roof. */
+function kiosk(f: Lot['f'], u: number, v: number, y: number, wall: RGB, roof: RGB, lit: number, boarded: boolean): void {
+  f.box(f.b.s, u, y, v, 0.09, 0.05, 0.065, wall, { top: wall });
+  f.box(f.b.g, u, y + 0.014, v + 0.0335, 0.06, 0.022, 0.004, boarded ? P.winDay : lit > 0 ? rgb('#ffd890') : P.winDay);
+  f.hip(f.b.s, u, y + 0.05, v, 0.108, 0.082, 0.026, roof);
+}
+
+
+/** Red/white banded tapered smokestack (aviation-marked) with dark crown. */
+export function bandedStack(f: Lot['f'], u: number, v: number, y: number, h: number, r: number, a: RGB, b: RGB): number {
+  const n = 5;
+  const taper = 0.72;
+  for (let i = 0; i < n; i++) {
+    const t0 = i / n, t1 = (i + 1) / n;
+    const r0 = r * (1 - (1 - taper) * t0), r1 = r * (1 - (1 - taper) * t1);
+    f.cyl(f.b.s, u, y + h * t0, v, r0, h / n + 0.0005, i % 2 === 0 ? a : b, 10, r1);
+  }
+  f.cyl(f.b.m, u, y + h, v, r * taper * 1.04, 0.012, P.steelDark, 10);
+  return y + h + 0.012;
+}
+
+/** Soft steam / smoke plume: a few white puffs drifting up-and-over. */
+export function plume(f: Lot['f'], u: number, y: number, v: number, r: number, n = 4, tint: RGB = rgb('#eceae6')): void {
+  for (let i = 0; i < n; i++) {
+    const k = i / Math.max(1, n - 1);
+    const rr = r * (0.7 + k * 0.7);
+    f.ellipsoid(f.b.s, u + k * r * 1.1, y + rr * 0.8 + k * r * 1.5, v + k * r * 0.5, rr, rr * 0.78, rr, shade(tint, 1 - k * 0.08), 8, 4);
+  }
+}
+
+/** Compact box truck / articulated lorry parked on a yard (cab + trailer). */
+export function lorry(f: Lot['f'], u: number, v: number, y: number, alongU: boolean, body: RGB, cab: RGB): void {
+  const L = 0.15, W = 0.045, H = 0.045;
+  const s = f.b.s;
+  const du = alongU ? 1 : 0, dv = alongU ? 0 : 1;
+  f.box(s, u - du * L * 0.12, y + 0.008, v - dv * L * 0.12, alongU ? L * 0.74 : W, H, alongU ? W : L * 0.74, body, { top: shade(body, 1.08) });
+  f.box(s, u + du * L * 0.42, y + 0.008, v + dv * L * 0.42, alongU ? L * 0.22 : W * 0.95, H * 0.8, alongU ? W * 0.95 : L * 0.22, cab);
+  f.box(f.b.m, u, y + 0.002, v, alongU ? L : W * 0.7, 0.008, alongU ? W * 0.7 : L, P.steelDark);
+}
+
 function buildFarm(lot: Lot): void {
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s;
@@ -637,8 +701,14 @@ function buildWarehouse(lot: Lot): void {
   const gap = 0.022;
   const bw = (u1 - u0 - gap * (bays - 1)) / bays;
   const h = FLOOR_H * 1.85;
-  const wall = wc(era >= 4 ? P.concrete[2] : P.bricks[2]);
-  const roofCol = wc(era >= 4 ? P.slate : P.terracottaDark);
+  // Per-lot colourway: brick / painted steel / pale concrete with matching roof + signage accent
+  const wv = Math.floor(r(5) * 4);
+  const wallSet: RGB[] = [P.bricks[2], rgb('#9fb3c4'), P.concrete[2], rgb('#b9c7b4')];
+  const roofSet: RGB[] = [P.terracottaDark, rgb('#5d7c96'), P.slate, rgb('#5f7f5c')];
+  const signSet: RGB[] = [rgb('#e2b23a'), rgb('#c8452f'), rgb('#2f5f9c'), rgb('#d0822f')];
+  const wall = wc(era >= 4 && wv === 0 ? P.concrete[2] : wallSet[wv]);
+  const roofCol = wc(era >= 4 ? roofSet[(wv + 1) % 4] : P.terracottaDark);
+  const signCol = signSet[(wv + 2) % 4];
 
   // Raised concrete loading dock platform + steel bumper
   f.rbox(s, u0, v1, u1, v1 + 0.052, 0.008, 0.024, wc(P.concrete[1]), { top: wc(P.concrete[0]) });
@@ -655,6 +725,9 @@ function buildWarehouse(lot: Lot): void {
       winH: 0.028,
       lit: boarded ? 0 : lit,
     });
+    // Company sign band above the dock door + painted base stripe
+    f.rbox(s, mid - bw * 0.36, v1 - 0.002, mid + bw * 0.36, v1 + 0.008, 0.008 + h * 0.82, 0.028, wc(signCol));
+    f.rbox(s, bu0, v1 - 0.002, bu1, v1 + 0.003, 0.008, 0.014, wc(signCol));
     // Framed roll-up dock bay door
     const dh = Math.min(0.11, h * 0.56);
     f.face(s, mid, v1, 0, 1, -bw * 0.30, bw * 0.30, 0.032, 0.032 + dh, wc(P.steel), 0, 0.004);
@@ -682,6 +755,7 @@ function buildWarehouse(lot: Lot): void {
   cargoCrates(f, hu - 0.15, hv - 0.065, 0.008, seed, { count: 3, scale: 0.72 });
   if (era >= 4 && !boarded) {
     container(f, Math.max(-hu + 0.13, -0.22), 0.008, hv - 0.065, true, wc(pick(P.containers, r(2))));
+    lorry(f, 0.02, hv - 0.058, 0.008, true, wc(P.white), wc(signCol));
   }
 }
 
@@ -823,15 +897,19 @@ function buildFactory(lot: Lot): void {
       sill: wc(P.limestone[2]),
     });
     const nTeeth = Math.max(2, Math.round((mv1 - mv0) / 0.2));
-    sawtooth(f, u0 + 0.008, mv0 + 0.008, u1 - 0.008, mv1 - 0.008, topY, nTeeth, 0.082, wc(P.slate), P.winDay, 0);
+    const toothRoofs: RGB[] = [P.slate, P.terracottaDark, rgb('#5d7c96'), rgb('#6b6f5a')];
+    sawtooth(f, u0 + 0.008, mv0 + 0.008, u1 - 0.008, mv1 - 0.008, topY, nTeeth, 0.082, wc(toothRoofs[Math.floor(r(9) * 4)]), rgb('#9fb7bf'), 0);
 
     // Rear smokestacks clear of mv0 wall
     for (const sx of [u0 + 0.10, u0 + 0.26]) {
       f.box(s, sx, 0.008, -hv + 0.095, 0.096, 0.072, 0.096, wc(P.bricks[0]));
       f.cyl(s, sx, 0.080, -hv + 0.095, 0.040, 0.44, wc(P.bricks[0]), 10, 0.028);
       f.cyl(m, sx, 0.28, -hv + 0.095, 0.038, 0.010, P.steelDark, 10);
-      f.cyl(s, sx, 0.46, -hv + 0.095, 0.032, 0.032, wc(P.white), 10, 0.034);
+      f.cyl(s, sx, 0.46, -hv + 0.095, 0.032, 0.032, wc(P.red), 10, 0.034);
+      f.cyl(s, sx, 0.492, -hv + 0.095, 0.034, 0.016, wc(P.white), 10, 0.034);
+      if (!boarded) plume(f, sx, 0.508, -hv + 0.095, 0.04, 3, rgb('#bdbbb6'));
     }
+    if (!boarded) lorry(f, hu - 0.18, hv - 0.06, 0.008, true, wc(P.white), wc(P.red));
     awning(f, 0, -0.14, 0.14, mv1, bBase + 0.11, 0.04, wc(P.steelDark));
     cargoCrates(f, hu - 0.14, hv - 0.068, 0.008, seed, { count: 3, scale: 0.7 });
   }
@@ -1128,6 +1206,15 @@ function buildPowerPlant(lot: Lot): void {
     f.box(m, hu * 0.46, 0.008, hv * 0.48, 0.11, 0.08, 0.09, wc(P.steelDark));
     f.cyl(s, hu * 0.43, 0.088, hv * 0.48, 0.012, 0.04, wc(P.terracottaDark), 6);
     f.cyl(s, hu * 0.49, 0.088, hv * 0.48, 0.012, 0.04, wc(P.terracottaDark), 6);
+    // Tall red/white aviation-banded stack + steam plumes (strong silhouette at default zoom)
+    const stTop = bandedStack(f, 0.02, -hv * 0.74, 0.008, 0.78, 0.042, wc(P.red), wc(P.white));
+    if (!boarded) {
+      plume(f, 0.02, stTop, -hv * 0.74, 0.05, 4, rgb('#d9d7d2'));
+      plume(f, ku, 0.378, kv, 0.06, 4);
+      if (lit > 0) f.box(f.b.e, 0.02, stTop + 0.01, -hv * 0.74, 0.016, 0.016, 0.016, BEACON, { e: 1 });
+    }
+    // Light switchyard gravel apron + yellow safety curb
+    f.rbox(s, hu * 0.28, hv * 0.30, hu * 0.64, hv * 0.66, 0.008, 0.004, wc(P.gravel));
   } else if (era <= 2) {
     // Early steam / hydraulic dynamo works (no modern hyperbolic cooling towers)
     const hTop = windowedBlock(
@@ -1201,6 +1288,10 @@ function buildPowerPlant(lot: Lot): void {
     }
     f.cyl(s, 0, 0.008, -hv * 0.48, 0.046, 0.59, wc(P.bricks[1]), 10, 0.030);
     f.cyl(s, 0, 0.52, -hv * 0.48, 0.036, 0.042, wc(P.red), 10, 0.033);
+    if (!boarded) {
+      plume(f, 0, 0.60, -hv * 0.48, 0.04, 3, rgb('#cfcdc8'));
+      for (const cx of [-hu * 0.48, hu * 0.48]) plume(f, cx, 0.376, -hv * 0.42, 0.05, 3);
+    }
     if (lit > 0 && !boarded) {
       f.box(f.b.e, 0, 0.60, -hv * 0.48, 0.020, 0.020, 0.020, BEACON, { e: 1 });
     }
@@ -1435,8 +1526,8 @@ function buildFreightDepot(lot: Lot): void {
   const wbV0 = longU ? shS0 : shL0 + 0.02;
   const wbU1 = longU ? shL1 - 0.02 : shS1;
   const wbV1 = longU ? shS1 : shL1 - 0.02;
-  const shedWall = wc(era <= 3 ? P.bricks[1] : P.concrete[1]);
-  const shedRoof = wc(era <= 3 ? P.terracottaDark : P.slate);
+  const shedWall = wc(era <= 3 ? P.bricks[1] : r(6) > 0.5 ? rgb('#c9d1d4') : P.concrete[1]);
+  const shedRoof = wc(era <= 3 ? P.terracottaDark : r(7) > 0.5 ? rgb('#4f7a96') : rgb('#a5503a'));
   const shedTop = windowedBlock(
     f,
     wbU0,
@@ -1747,8 +1838,8 @@ function buildQuay(lot: Lot): void {
 
   const copW = 0.044;
   const waterCount = waterSides.filter(Boolean).length;
-  let benchPlaced = false;
   let cratesPlaced = false;
+  let kioskPlaced = false;
   let gangwayPlaced = false;
 
   for (let d = 0; d < 4; d++) {
@@ -1767,27 +1858,58 @@ function buildQuay(lot: Lot): void {
       blockaded: lot.t.blockaded,
     });
 
-    // Place lampPost & bench on inner promenade (clear of coping bollards at 0.036 from edge)
-    const lampU = d === 1 ? hu - 0.115 : d === 3 ? -hu + 0.115 : 0;
-    const lampV = d === 0 ? hv - 0.115 : d === 2 ? -hv + 0.115 : 0;
+    // Promenade furniture along this water edge (t = along-edge offset, k = inset from lot edge)
+    const alongU = d === 0 || d === 2;
+    const at = (t: number, k: number): [number, number] =>
+      d === 0 ? [t, hv - k] : d === 1 ? [hu - k, t] : d === 2 ? [t, -hv + k] : [-hu + k, t];
+    // warm cobble inlay stripe along the walkway
+    {
+      const [su0, sv0] = at(-0.4, 0.2);
+      const [su1, sv1] = at(0.4, 0.2 + 0.012);
+      f.rbox(f.b.s, Math.min(su0, su1), Math.min(sv0, sv1), Math.max(su0, su1), Math.max(sv0, sv1), deckY, 0.003, wc(rgb('#b79f7c')));
+    }
     if (!boarded) {
-      if (lot.t.blockaded) {
-        f.box(m, lampU, deckY, lampV, 0.010, 0.09, 0.010, P.steelDark);
-        f.box(f.b.e, lampU, deckY + 0.09, lampV, 0.022, 0.018, 0.022, P.red, { e: 1 });
-      } else {
-        lampPost(f, lampU, lampV, deckY, 0.085, lit > 0);
+      const lampT = r(10 + d) > 0.5 ? 0.3 : -0.3;
+      for (const t of [-lampT, lampT]) {
+        const [lu, lv] = at(t, 0.115);
+        if (lot.t.blockaded) {
+          f.box(m, lu, deckY, lv, 0.010, 0.09, 0.010, P.steelDark);
+          f.box(f.b.e, lu, deckY + 0.09, lv, 0.022, 0.018, 0.022, P.red, { e: 1 });
+        } else {
+          lampPost(f, lu, lv, deckY, 0.085, lit > 0);
+        }
       }
-      if (!benchPlaced) {
-        const bu = d === 1 ? hu - 0.115 : d === 3 ? -hu + 0.115 : -0.18;
-        const bv = d === 0 ? hv - 0.115 : d === 2 ? -hv + 0.115 : -0.18;
-        bench(f, bu, bv, d === 0 || d === 2, deckY);
-        benchPlaced = true;
+      const [bu, bv] = at(0, 0.115);
+      bench(f, bu, bv, alongU, deckY);
+      // planters flanking the bench
+      for (const t of [-0.15, 0.15]) {
+        const [pu, pv] = at(t, 0.115);
+        planter(f, pu, pv, deckY, wc(P.limestone[3]), alongU);
       }
-      if (!cratesPlaced && r(3) > 0.45) {
-        const cu = d === 1 ? hu - 0.14 : d === 3 ? -hu + 0.14 : 0.22;
-        const cv = d === 0 ? hv - 0.14 : d === 2 ? -hv + 0.14 : 0.22;
+      if (!cratesPlaced && r(3) > 0.55) {
+        const [cu, cv] = at(-0.18, 0.2);
         cargoCrates(f, cu, cv, deckY, seed + d, { count: 2, scale: 0.65 });
         cratesPlaced = true;
+      }
+      if (!kioskPlaced && r(5) > 0.5 && (lot.w * lot.h) === 1) {
+        const [ku, kv] = at(0.26, 0.28);
+        kiosk(f, ku, kv, deckY, wc(rgb('#efe3c9')), wc(P.awnings[Math.floor(r(6) * P.awnings.length)]), lit, boarded);
+        kioskPlaced = true;
+        // cafe parasols beside the kiosk
+        for (const dt of [-0.07, -0.15]) {
+          const [qu, qv] = at(0.26 + dt, 0.22);
+          const pc = P.awnings[Math.floor(r(7 + (dt < -0.1 ? 1 : 0)) * P.awnings.length)];
+          f.cyl(f.b.m, qu, deckY, qv, 0.003, 0.045, P.steelDark, 4);
+          f.cyl(f.b.s, qu, deckY + 0.04, qv, 0.034, 0.014, wc(pc), 8, 0.004);
+          f.box(f.b.s, qu, deckY, qv, 0.02, 0.022, 0.02, wc(P.limestone[2]));
+        }
+      }
+      if (r(30 + d) > 0.35) {
+        const tt = r(31 + d) > 0.5 ? -0.3 : 0.3;
+        const [tu, tv] = at(tt, 0.23);
+        f.tree(tu, tv, 0.8, 0.9, false, deckY);
+        const [tu2, tv2] = at(-tt * 0.3, 0.23);
+        f.tree(tu2, tv2, 0.7, 0.8, false, deckY);
       }
     }
 
@@ -1797,6 +1919,13 @@ function buildQuay(lot: Lot): void {
         const pu = d === 1 ? hu + 0.030 : d === 3 ? -hu - 0.030 : t;
         const pv = d === 0 ? hv + 0.030 : d === 2 ? -hv - 0.030 : t;
         timberPiling(f, pu, pv, 0.036, -ELEV_UNIT - 0.16, 0.016, wc(P.timber));
+      }
+      if (!boarded && !lot.t.blockaded && r(20 + d) > 0.45) {
+        const bt = r(21 + d) > 0.5 ? 0.36 : -0.36;
+        const bk = -0.115; // outside the lot edge, over open water
+        const bu = d === 1 ? hu - bk : d === 3 ? -hu + bk : bt;
+        const bv = d === 0 ? hv - bk : d === 2 ? -hv + bk : bt;
+        mooredBoat(f, bu, bv, alongU, Math.floor(r(22 + d) * 100), boarded);
       }
       if (!gangwayPlaced && !boarded && waterCount === 1 && r(7) < 0.34 && d === 0) {
         waterfrontGangway(f, 0, hv - 0.014, hv + 0.10, deckY, -0.12, 0.09, wc(P.wood), P.steelDark);

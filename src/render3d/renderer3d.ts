@@ -15,13 +15,13 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { CameraState, MAP_SIZE, Season, Tile } from '../types.ts';
+import { CameraRotation, CameraState, MAP_SIZE, Season, Tile } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
-import type { TerrainMeshCache } from '../render/terrainMesh.ts';
+import type { TerrainMeshCache, ViewTileCorners } from '../render/terrainMesh.ts';
 import { getCameraRotation } from '../render/isoMath.ts';
 import { computeLightingRig } from '../render/lighting.ts';
-import { CHUNK, CHUNKS_PER_SIDE, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
+import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
 import { syncIsoCamera, towardCameraDir } from './isoCamera.ts';
 import { GeoBatch } from './geoKit.ts';
 import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes.ts';
@@ -37,7 +37,14 @@ import {
   setMaterialsTime,
 } from './materials3d.ts';
 import { buildTerrainChunk } from './terrain3d.ts';
-import { SHORE_HALO, isCoastalTile, waterBitsHash } from './terrainField.ts';
+import {
+  SHORE_HALO,
+  isCoastalTile,
+  isNaturalTile,
+  naturalTileSurface,
+  terrainSurfaceHeightAt,
+  waterBitsHash,
+} from './terrainField.ts';
 import { buildWaterChunk, getWaterMaterial } from './water3d.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
@@ -188,6 +195,43 @@ const BLDG_STAGE_START = ROADS_STAGE_START + CHUNK;
 const MESH_STAGE_START = BLDG_STAGE_START + BLDG_SLICES;
 const _UP = new THREE.Vector3(0, 1, 0);
 
+/**
+ * View-space tile corner heights (elevation levels) of the *rendered* 3D ground. Natural tiles are
+ * terraced and relief-lifted (terrainField liftRelief) in 3D, so linear mesh corners under-report
+ * hills/mountains and screen picking lands on the wrong tile. Pass to screenToTileElevated in 3D.
+ */
+export function surfaceViewTileCorners(
+  mesh: TerrainMeshCache,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  rot: CameraRotation
+): ViewTileCorners {
+  const base = mesh.getViewTileCorners(tiles, tx, ty, rot);
+  const t = tiles[ty]?.[tx];
+  if (!t || !isNaturalTile(mesh, t)) return base;
+  const s = naturalTileSurface(mesh, tiles, tx, ty);
+  const n = s.sub;
+  const h00 = s.sample(0, 0) / ELEV_UNIT;
+  const h10 = s.sample(n, 0) / ELEV_UNIT;
+  const h11 = s.sample(n, n) / ELEV_UNIT;
+  const h01 = s.sample(0, n) / ELEV_UNIT;
+  let hN = h00;
+  let hE = h10;
+  let hS = h11;
+  let hW = h01;
+  if (rot === 1) {
+    hN = h01; hE = h00; hS = h10; hW = h11;
+  } else if (rot === 2) {
+    hN = h11; hE = h01; hS = h00; hW = h10;
+  } else if (rot === 3) {
+    hN = h10; hE = h11; hS = h01; hW = h00;
+  }
+  const maxH = Math.max(hN, hE, hS, hW);
+  const minH = Math.min(hN, hE, hS, hW);
+  return { hN, hE, hS, hW, planar: maxH - minH < 1e-6, maxDelta: maxH - minH };
+}
+
 export function computeShadowHalfExtent(halfExtent: number): number {
   return Math.min(180, Math.ceil((halfExtent * 1.15 + 4) * 2) / 2);
 }
@@ -227,7 +271,8 @@ export function buildMiracleHighlightInstances(
     const cz = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(wz)));
     const t = tiles[cz]?.[cx];
     if (t && isWaterTile(t)) return WATER_Y;
-    return Math.max(WATER_Y, groundHeightAt(mesh, tiles, wx, wz));
+    // Natural hills are relief-lifted in 3D; sample the rendered surface so highlights sit on top of it.
+    return Math.max(WATER_Y, terrainSurfaceHeightAt(mesh, tiles, wx, wz));
   };
 
   for (let i = 0; i < highlights.length; i++) {
@@ -433,7 +478,7 @@ void main() {
   // Night (Purkinje-style): dim, unlit surfaces drift to blue-teal while lamps/windows keep their warmth.
   float dim = (1.0 - smoothstep(0.08, 0.55, l)) * uNight;
   float warm = clamp((col.r - col.b) * 2.0, 0.0, 1.0) * smoothstep(0.25, 0.6, l);
-  col = mix(col, vec3(0.58, 0.70, 1.18) * (l * 1.1 + 0.02), dim * 0.8 * (1.0 - warm));
+  col = mix(col, vec3(0.40, 0.62, 1.12) * (l * 1.05 + 0.015), dim * 0.8 * (1.0 - warm));
   float sw = 1.0 - smoothstep(0.0, 0.45, l);
   float hw = smoothstep(0.55, 1.0, l);
   vec3 sT = uShadowTint / max(dot(uShadowTint, LW), 1e-3);
@@ -450,13 +495,14 @@ void main() {
 };
 
 const C_SUN_DAY = new THREE.Color('#fff0d0');
-const C_SUN_GOLD = new THREE.Color('#ffa75e');
-const C_MOON = new THREE.Color('#8fb0ff');
+const C_SUN_GOLD = new THREE.Color('#ff9440');
+const C_MOON = new THREE.Color('#8aaae8');
 const C_HEMI_SKY_DAY = new THREE.Color('#bcd8f5');
-const C_HEMI_SKY_GOLD = new THREE.Color('#a9b4e6');
-const C_HEMI_SKY_NIGHT = new THREE.Color('#4a66b8');
-const C_HEMI_GND_DAY = new THREE.Color('#4c6482');
-const C_HEMI_GND_NIGHT = new THREE.Color('#1d2b4a');
+const C_HEMI_SKY_GOLD = new THREE.Color('#e9c4aa');
+const C_HEMI_SKY_NIGHT = new THREE.Color('#3a58a4');
+const C_HEMI_GND_DAY = new THREE.Color('#6a7466');
+const C_GOLD_GND = new THREE.Color('#7d5f4c');
+const C_HEMI_GND_NIGHT = new THREE.Color('#14213f');
 const C_SKY_TOP_DAY = new THREE.Color('#5fa3d6');
 const C_SKY_HOR_DAY = new THREE.Color('#a7d2ec');
 const C_SKY_TOP_GOLD = new THREE.Color('#6f86c0');
@@ -489,7 +535,7 @@ export class Renderer3D {
   private gtao: GTAOPass | null = null;
   private bloom: UnrealBloomPass | null = null;
   private grade: ShaderPass | null = null;
-  private readonly nightAmbient = new THREE.AmbientLight(0x5a6cc8, 0);
+  private readonly nightAmbient = new THREE.AmbientLight(0x30438a, 0);
   private readonly fog = new THREE.Fog(0xb9d8ee, 400, 2000);
   private readonly skyTex: THREE.DataTexture;
   private readonly skyData = new Uint8Array(SKY_TEX_H * 4);
@@ -1419,25 +1465,28 @@ void main() {
     this.sun.updateMatrixWorld();
 
     // Warm-hour weight: 1 through golden hour/dawn, easing out into twilight as night takes over.
-    const golden =
-      rig.phase === 'golden_hour' || rig.phase === 'dawn' ? 1 : rig.phase === 'twilight' ? Math.max(0, 1 - nf * 1.6) : 0;
+    // Smooth golden-hour weight around dawn (~0.20) and dusk (~0.70) so 0.25/0.75 both read warm.
+    const tri = (x: number, a: number, b: number, c: number): number =>
+      x <= a || x >= c ? 0 : x < b ? (x - a) / (b - a) : (c - x) / (c - b);
+    const gRaw = Math.max(tri(mod, 0.1, 0.2, 0.32), tri(mod, 0.56, 0.69, 0.82));
+    const golden = THREE.MathUtils.smoothstep(gRaw, 0, 0.8) * Math.max(0, 1 - nf * 1.5);
     const day = 1 - nf;
 
-    this.sun.color.copy(C_SUN_DAY).lerp(C_SUN_GOLD, golden * 0.92).lerp(C_MOON, nf);
-    this.sun.intensity = THREE.MathUtils.lerp(3.0, 0.8, nf) * (1 - golden * 0.12);
-    this.hemi.color.copy(C_HEMI_SKY_DAY).lerp(C_HEMI_SKY_GOLD, golden * 0.6).lerp(C_HEMI_SKY_NIGHT, nf);
-    this.hemi.groundColor.copy(C_HEMI_GND_DAY).lerp(C_HEMI_GND_NIGHT, nf);
-    this.hemi.intensity = THREE.MathUtils.lerp(0.34, 0.55, nf);
+    this.sun.color.copy(C_SUN_DAY).lerp(C_SUN_GOLD, golden * 0.95).lerp(C_MOON, THREE.MathUtils.smoothstep(nf, 0.45, 1.0));
+    this.sun.intensity = THREE.MathUtils.lerp(3.0, 0.9, nf) * (1 + golden * 0.12);
+    this.hemi.color.copy(C_HEMI_SKY_DAY).lerp(C_HEMI_SKY_GOLD, golden * 0.85).lerp(C_HEMI_SKY_NIGHT, THREE.MathUtils.smoothstep(nf, 0.2, 1.0));
+    this.hemi.groundColor.copy(C_HEMI_GND_DAY).lerp(C_GOLD_GND, golden * 0.7).lerp(C_HEMI_GND_NIGHT, nf);
+    this.hemi.intensity = THREE.MathUtils.lerp(0.46, 0.42, nf);
     // Night: flat indigo fill so ground/silhouettes stay readable (ref4 blue hour) instead of mud.
-    this.nightAmbient.intensity = 0.7 * nf;
+    this.nightAmbient.intensity = 0.42 * nf;
     this.scene.environmentIntensity = THREE.MathUtils.lerp(0.2, 0.06, nf);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(0.96, 1.1, nf);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.03, 1.1, nf) + golden * 0.08;
 
     // Sky gradient + fog + glass reflection colour.
     const skyTop = this._cA.copy(C_SKY_TOP_DAY).lerp(C_SKY_TOP_GOLD, golden * 0.7).lerp(C_SKY_TOP_NIGHT, nf);
     const skyHor = this._cB.copy(C_SKY_HOR_DAY).lerp(C_SKY_HOR_GOLD, golden * 0.7).lerp(C_SKY_HOR_NIGHT, nf);
     this.updateSkyTexture(skyTop, skyHor);
-    this.fog.color.copy(C_FOG_DAY).lerp(C_FOG_GOLD, golden * 0.6).lerp(C_FOG_NIGHT, nf);
+    this.fog.color.copy(C_FOG_DAY).lerp(C_FOG_GOLD, golden * 0.8).lerp(C_FOG_NIGHT, nf);
     // Ortho iso: ground view-depth grows ~1.73x the screen-space height. Fade only the far
     // (top) part of the frame by ~15%; never fog the foreground.
     const span = 1.732 * Math.max(halfH, 14);
@@ -1452,7 +1501,7 @@ void main() {
       (u.uShadowTint.value as THREE.Color).copy(C_GRADE_SH_DAY).lerp(C_GRADE_SH_NIGHT, nf);
       u.uShadowAmt.value = THREE.MathUtils.lerp(0.09, 0.14, nf);
       (u.uHighTint.value as THREE.Color).copy(C_GRADE_HI_DAY).lerp(C_GRADE_HI_NIGHT, nf);
-      u.uHighAmt.value = THREE.MathUtils.lerp(0.04, 0.06, nf) + golden * 0.05 * day;
+      u.uHighAmt.value = THREE.MathUtils.lerp(0.04, 0.06, nf) + golden * 0.09 * day;
       u.uVignette.value = THREE.MathUtils.lerp(0.16, 0.2, nf);
       u.uLift.value = 0.045 * nf;
       u.uNight.value = nf;

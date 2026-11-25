@@ -210,10 +210,10 @@ describe('M1 Regressions — R1, R3, R4, R5, R6', () => {
       'autoBuildSwitch',
       'autoGridSwitch',
     ]) {
-      expect(mainTs).toMatch(new RegExp(`hud\\.${sw}\\??\\.blur\\(\\)`));
+      expect(mainTs).toMatch(new RegExp(`blurSwitchIfPointerFocused\\(hud\\.${sw}\\)`));
     }
     expect(mainTs).toContain('isHudSwitch');
-    expect(mainTs).toMatch(/if \(e\.code === 'Space' && isHudSwitch\)/);
+    expect(mainTs).toMatch(/if \(e\.code === 'Space' && isHudSwitch && !switchKeyboardFocused\)/);
     expect(mainTs).toMatch(/activeEl\.closest\([^)]*button/);
 
     // R6: modals.ts Wrath quick-cast & main.ts loadShowcase

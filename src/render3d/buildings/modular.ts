@@ -71,6 +71,25 @@ const MUTED_GLASS = rgb('#86a2b4');
 const MUTED_SOLAR = rgb('#36414c');
 const BRONZE = shade(P.gold, 0.72);
 
+const SHRUBS = [rgb('#3f7c35'), rgb('#4f8f3a'), rgb('#5c9a42'), rgb('#2f6f3a')];
+const BLOOMS = [rgb('#d65a7a'), rgb('#e8c23a'), rgb('#e8e2d6'), rgb('#c8503a'), rgb('#8a6ad0')];
+
+/** Small foundation planting: low shrubs flanking the door + a flowerbed strip (cheap: domes + 1 quad). */
+function gardenBeds(lot: Lot, u0: number, u1: number, v: number, doorU = 0): void {
+  const { f, r } = lot;
+  const n = Math.max(2, Math.min(5, Math.round((u1 - u0) / 0.12)));
+  for (let i = 0; i < n; i++) {
+    const u = u0 + ((i + 0.5) / n) * (u1 - u0);
+    if (Math.abs(u - doorU) < 0.09) continue;
+    const rr = 0.02 + r(120 + i) * 0.016;
+    f.dome(f.b.s, u, 0.008, v + (r(130 + i) - 0.5) * 0.012, rr, pick(SHRUBS, r(140 + i)), 6, 2, 0.9);
+  }
+  if (r(150) > 0.35) {
+    const bu = r(151) > 0.5 ? u1 - 0.1 : u0 + 0.02;
+    f.rbox(f.b.s, bu, v - 0.012, bu + 0.08, v + 0.012, 0.008, 0.006, rgb('#6b4a32'), { top: pick(BLOOMS, r(152)) });
+  }
+}
+
 function buildHouse(lot: Lot): void {
   const { f, hu, hv, style, era, level, r, lit, abandoned, damaged } = lot;
   const s = f.b.s;
@@ -140,7 +159,7 @@ function buildHouse(lot: Lot): void {
   } else {
     // Classical / Brick suburban home with columned front porch, articulated roof & driveway
     const wall = wc(pick(style === 'brick' ? P.bricks : P.paint, r(3)));
-    const roof = wc(r(4) > 0.5 ? P.slate : P.terracottaDark);
+    const roof = wc(pick(P.roofTiles, r(4)));
     const trim = wc(P.white);
     const floors = level >= 3 ? 2 : 1;
     const bu1 = u1 - 0.05, bv1 = v1 - 0.04;
@@ -153,6 +172,7 @@ function buildHouse(lot: Lot): void {
       boarded,
       cornice: false,
       parapet: false,
+      entrance: false,
     }, lot.tx * 73 + lot.ty);
     pitchedRoof(f, u0, v0, bu1, bv1, topY, 0.1, roof, {
       kind: r(5) > 0.45 ? 'hip' : 'gable',
@@ -184,6 +204,7 @@ function buildHouse(lot: Lot): void {
   if (!boarded) {
     f.tree(-hu + 0.1, hv - 0.1, 0.5, r(8));
     if (hu > 0.6) f.tree(hu - 0.1, -hv + 0.1, 0.54, r(9), r(10) > 0.7);
+    if (style !== 'glass' && lot.era > 2) gardenBeds(lot, u0 + 0.02, u1 - 0.1, v1 + 0.065, (u0 + u1) / 2 - 0.02);
   }
 }
 
@@ -208,7 +229,7 @@ function buildTownhouse(lot: Lot): void {
     const pal = style === 'brick' ? P.brownstone : style === 'glass' ? P.modern : style === 'classical' ? P.stucco : i % 2 === 0 ? P.stucco : P.bricks;
     const wall = wc(tintCol(lot, pick(pal, r(20 + i)), 200 + i * 2));
     const trim = wc(style === 'medieval' ? P.timber : pick(P.limestone, r(30 + i)));
-    const roofCol = wc(style === 'medieval' ? P.terracotta : P.slateDark);
+    const roofCol = wc(style === 'medieval' ? P.terracotta : style === 'classical' ? pick(P.roofTiles.slice(4), r(60 + i)) : pick(P.roofTones, r(60 + i)));
     const fl = baseFloors + (i % 2 === 0 && r(40 + i) > 0.6 ? 1 : 0);
     const blind: number[] = [];
     if (i > 0 || adjTown[3]) blind.push(3);
@@ -221,6 +242,7 @@ function buildTownhouse(lot: Lot): void {
       lit,
       boarded,
       blind,
+      entrance: false,
       cornice: style !== 'medieval',
       parapet: style !== 'medieval',
     }, lot.tx * 131 + lot.ty * 17 + i);
@@ -278,7 +300,7 @@ function buildVilla(lot: Lot): void {
   const u0 = -hu + 0.09, u1 = hu - 0.09, v0 = -hv + 0.09, v1 = hv - 0.11;
   const wall = wc(style === 'glass' ? P.modern[0] : style === 'brick' ? P.bricks[4] : pick(P.stucco, r(1)));
   const trim = wc(P.limestone[2]);
-  const roof = wc(style === 'glass' ? P.flatRoof[0] : style === 'brick' ? P.slate : P.terracotta);
+  const roof = wc(style === 'glass' ? P.flatRoof[0] : pick(P.roofTiles, r(14)));
   const fl = Math.min(3, 1 + Math.ceil(level * 0.7));
   const isModern = style === 'glass' || lot.era > 3;
 
@@ -293,6 +315,7 @@ function buildVilla(lot: Lot): void {
     lit,
     boarded,
     floorH: mainFh,
+    entrance: false,
     cornice: isModern,
     parapet: isModern,
   }, lot.tx * 83 + lot.ty);
@@ -310,6 +333,7 @@ function buildVilla(lot: Lot): void {
     boarded,
     floorH: wingFh,
     blind: [2],
+    entrance: false,
     cornice: isModern,
     parapet: isModern,
   }, lot.tx * 89 + lot.ty);
@@ -322,6 +346,7 @@ function buildVilla(lot: Lot): void {
     boarded,
     floorH: wingFh,
     blind: [2],
+    entrance: false,
     cornice: isModern,
     parapet: isModern,
   }, lot.tx * 91 + lot.ty);
@@ -742,7 +767,7 @@ function buildTavern(lot: Lot): void {
   const warmLit = boarded ? 0 : Math.max(lit, lit > 0 ? 0.88 : 0);
   const wall = wc(style === 'medieval' ? P.stucco[0] : style === 'glass' ? P.modern[1] : pick(P.bricks, r(1)));
   const trim = wc(style === 'medieval' ? P.timber : P.limestone[1]);
-  const roof = wc(style === 'medieval' ? P.terracottaDark : P.slateDark);
+  const roof = wc(style === 'medieval' ? P.terracottaDark : pick(P.roofTones, r(7)));
   const awCol = wc(pick(P.awnings, r(2)));
 
   // L-shaped compound massing: 2-floor main hall + 1.5-floor side taproom wing + front-right beer garden patio
@@ -1013,6 +1038,13 @@ function buildEmporium(lot: Lot): void {
     domeOnDrum(f, 0, 0, topY + 0.032, dR, 0.05, wall, wc(P.copper), false, boarded ? 0 : lit);
   }
 
+  // Podium roof terrace clutter where the tower doesn't sit on it
+  if (!boarded && fl > podiumFl) {
+    const ring = [[u0, v0, u1, cv0 - 0.004], [u0, cv1 + 0.004, u1, v1]];
+    for (const [a, b, c, d] of ring) {
+      if (c - a > 0.2 && d - b > 0.1) roofClutter(f, a, b, c, d, pTop, lot.tx * 3 + lot.ty + (b > 0 ? 1 : 0), { green: r(12) < 0.4, wall });
+    }
+  }
   // Grand front entrance marquee + street furniture
   if (!boarded) {
     awning(f, 0, -0.14, 0.14, v1, 0.008 + FLOOR_H * 1.15, 0.052, wc(P.steelDark), 0.016);

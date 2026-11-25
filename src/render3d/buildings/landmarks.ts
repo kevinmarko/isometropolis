@@ -48,6 +48,7 @@ import {
   gantryCrane,
   sawtooth,
 } from './heroKit.ts';
+import { lorry } from './industrial.ts';
 
 export type LandmarkStructureType =
   | 'grand_central'
@@ -92,6 +93,12 @@ function buildGrandCentral(lot: Lot): void {
     const sv1 = sv0 + shedSpan - 0.03;
     const svm = (sv0 + sv1) / 2;
     const rise = Math.min(0.24, shedSpan * 0.62);
+    // Dark arched viaduct portals under each shed on both flanks (breaks up the plain masonry base)
+    for (const [pu, pn] of [[u1, 1], [u0, -1]] as Array<[number, number]>) {
+      const ph = Math.min(shedSpan * 0.34, 0.1);
+      archFace(f, s, pu, svm, pn, 0, 0, ph + 0.012, 0.02, deckY - 0.035, wc(P.limestone[3]), 0, 0.0035);
+      archFace(f, s, pu, svm, pn, 0, 0, ph, 0.02, deckY - 0.042, wc(rgb('#2a2e35')), 0, 0.006);
+    }
     // Platform deck + subtle warm amber platform edge strips inside shed
     f.rbox(s, u0 + 0.02, sv0 + 0.02, u1 - 0.02, sv1 - 0.02, deckY, 0.02, wc(P.limestone[3]));
     if (lit > 0 && !boarded) {
@@ -101,18 +108,22 @@ function buildGrandCentral(lot: Lot): void {
     }
     // Glowing translucent glass barrel vault (fixed barrelU winding!)
     f.barrelU(
-      lit > 0 && !boarded ? e : g,
+      g,
       u0,
       u1,
       sv0,
       sv1,
       deckY + 0.02,
       rise,
-      boarded ? rgb('#232a33') : rgb('#d2c590'),
+      boarded ? rgb('#232a33') : rgb('#93b4c6'),
       12,
-      lit > 0 && !boarded ? 0.42 : 0,
+      0,
       wc(P.steelDark)
     );
+    if (lit > 0 && !boarded) {
+      // warm amber glow lines along the crown: cool glass by day, lantern-lit shed by night
+      f.rbox(e, u0 + 0.05, svm - 0.016, u1 - 0.05, svm + 0.016, deckY + 0.02 + rise - 0.004, 0.012, rgb('#ffcf7a'), { e: 0.8 });
+    }
     // True curved steel arch rib bands along u
     const ribs = 9;
     for (let k = 0; k <= ribs; k++) {
@@ -174,8 +185,31 @@ function buildGrandCentral(lot: Lot): void {
 
   // Twin corner verdigris-copper pavilion cupolas/domes
   const cupV = (headV0 + headV1) / 2;
-  for (const cu of [u0 + 0.22, u1 - 0.22]) {
-    domeOnDrum(f, cu, cupV, roofY + 0.06, 0.115, 0.08, limestone, copper, true, boarded ? 0 : lit);
+  for (const cu of [u0 + 0.42, u1 - 0.42]) {
+    domeOnDrum(f, cu, cupV, roofY + 0.06, 0.105, 0.08, limestone, copper, true, boarded ? 0 : lit);
+  }
+  // Corner pavilion towers with verdigris pyramid caps (Beaux-Arts silhouette, ref4_night_station.jpg)
+  for (const side of [-1, 1]) {
+    const tu0 = side < 0 ? u0 : u1 - 0.19;
+    const tu1 = tu0 + 0.19;
+    const tv0 = headV1 - 0.2, tv1 = headV1 + 0.012;
+    const tTop = 0.015 + headH + 0.2;
+    f.rbox(s, tu0, tv0, tu1, tv1, 0.015, headH + 0.2, limestone, { top: copperDark });
+    band(f, tu0, tv0, tu1, tv1, 0.015 + headH * 0.35, 0.02, 0.008, trim);
+    band(f, tu0, tv0, tu1, tv1, tTop - 0.05, 0.03, 0.012, trim);
+    const tcu = (tu0 + tu1) / 2;
+    const on = lit > 0 && !boarded;
+    archFace(f, s, tcu, tv1, 0, 1, 0, 0.044, 0.1, 0.38, trim, 0, 0.0035);
+    archFace(f, on ? e : s, tcu, tv1, 0, 1, 0, 0.034, 0.112, 0.37, on ? glowCol : glassDay, on ? 0.9 : 0, 0.006);
+    archFace(f, s, tcu, tv1, 0, 1, 0, 0.034, tTop - 0.2, tTop - 0.075, trim, 0, 0.0035);
+    clockFace(f, tcu, tv1 + 0.004, 0, 1, tTop - 0.135, 0.042, on);
+    f.hip(s, tcu, tTop, (tv0 + tv1) / 2, tu1 - tu0 + 0.03, tv1 - tv0 + 0.03, 0.17, copper);
+    f.cyl(f.b.m, tcu, tTop + 0.17, (tv0 + tv1) / 2, 0.006, 0.07, gold, 4);
+  }
+  // Bronze station-name board between towers
+  f.rbox(m, u0 + 0.3, headV1, u1 - 0.3, headV1 + 0.01, 0.17, 0.04, wc(rgb('#2f4a3d')));
+  for (let k = 0; k < 11; k++) {
+    f.box(m, (k - 5) * 0.07, 0.178, headV1 + 0.012, 0.03, 0.024, 0.004, gold);
   }
   // Central sculpted rooftop clock pediment
   f.box(s, 0, roofY, headV1 - 0.06, 0.28, 0.14, 0.1, limestone);
@@ -263,6 +297,12 @@ function buildCargoSeaport(lot: Lot): void {
   // Mobile loader + lamp masts at the quay edge
   if (!boarded) {
     for (const lu of [-hu * 0.8, 0, hu * 0.8]) lampPost(f, lu, hv - 0.06, 0.032, 0.12, lit > 0);
+    // Yard lane stripes + haulage lorries + high-mast floodlight (loading-yard life)
+    for (let k = 0; k < 6; k++) f.rbox(s, -hu * 0.82 + k * hu * 0.3, hv - 0.31, -hu * 0.82 + k * hu * 0.3 + 0.1, hv - 0.3, 0.032, 0.003, P.white);
+    lorry(f, -hu * 0.45, hv - 0.24, 0.032, true, wc(P.white), wc(P.red));
+    lorry(f, hu * 0.08, hv - 0.24, 0.032, true, wc(rgb('#2f5f9c')), wc(P.white));
+    f.cyl(f.b.m, hu - 0.07, 0.032, -0.02, 0.008, 0.42, P.steelDark, 6);
+    f.box(lit > 0 ? f.b.e : f.b.m, hu - 0.07, 0.45, -0.02, 0.05, 0.018, 0.03, lit > 0 ? rgb('#fff1c2') : P.steel, lit > 0 ? { e: 0.9 } : {});
   }
 }
 

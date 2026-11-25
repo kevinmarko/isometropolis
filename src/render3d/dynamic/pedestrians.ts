@@ -89,6 +89,7 @@ interface AmbientWalker {
 }
 
 const MAX_AMBIENT_WALKERS = 480;
+const AMBIENT_REBUILD_MIN_SEC = 2.5;
 
 function parseHexColor(hex: string | undefined, fallback: number): number {
   if (!hex || !hex.startsWith('#')) return fallback;
@@ -121,12 +122,16 @@ export class PedestrianManager {
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
   private lastDirtyVersion = -1;
+  private lastAmbientRebuildSec = -Infinity;
   private frameStamp = 0;
+  /** Scratch result for sampleUnitGroundY (keeps update() allocation-free). */
+  private readonly _groundY = { y: 0, skip: false };
 
   public invalidate(): void {
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.lastDirtyVersion = -1;
+    this.lastAmbientRebuildSec = -Infinity;
   }
 
   public dispose(): void {
@@ -137,14 +142,17 @@ export class PedestrianManager {
     this.lastDirtyVersion = -1;
   }
 
-  private rebuildAmbientIfNeeded(state: WorldState): void {
-    if (
-      this.lastStateRef === state &&
-      this.lastTilesRef === state.tiles &&
-      this.lastDirtyVersion === state.renderDirtyVersion
-    ) {
+  private rebuildAmbientIfNeeded(state: WorldState, timeSec: number): void {
+    const sameWorld = this.lastStateRef === state && this.lastTilesRef === state.tiles;
+    if (sameWorld && this.lastDirtyVersion === state.renderDirtyVersion) {
       return;
     }
+    // The full-map ambient scan costs ~10-15 ms on a 288² map and renderDirtyVersion bumps on every sim
+    // tick, so rebuilding on each bump hitches a frame per tick. Same world → refresh at most every 2.5 s.
+    if (sameWorld && timeSec - this.lastAmbientRebuildSec >= 0 && timeSec - this.lastAmbientRebuildSec < AMBIENT_REBUILD_MIN_SEC) {
+      return;
+    }
+    this.lastAmbientRebuildSec = timeSec;
     this.lastStateRef = state;
     this.lastTilesRef = state.tiles;
     this.lastDirtyVersion = state.renderDirtyVersion;
@@ -346,6 +354,13 @@ export class PedestrianManager {
     }
   }
 
+  private groundResult(y: number, skip: boolean): { y: number; skip: boolean } {
+    const r = this._groundY;
+    r.y = y;
+    r.skip = skip;
+    return r;
+  }
+
   private sampleUnitGroundY(
     mesh: TerrainMeshCache,
     tiles: Tile[][],
@@ -359,24 +374,24 @@ export class PedestrianManager {
     const tile = tiles[ty]?.[tx];
 
     if (u.role === 'warship' || u.role === 'kraken') {
-      if (!tile || !isWaterTile(tile)) return { y: WATER_Y, skip: true };
+      if (!tile || !isWaterTile(tile)) return this.groundResult(WATER_Y, true);
       if (tile.structure !== 'none' && !(tile.structure === 'drawbridge' && tile.drawbridgeOpen)) {
-        return { y: WATER_Y, skip: true };
+        return this.groundResult(WATER_Y, true);
       }
-      return { y: WATER_Y + Math.sin(timeSec * 2.1 + u.id * 1.1 + u.animPhase) * 0.006, skip: false };
+      return this.groundResult(WATER_Y + Math.sin(timeSec * 2.1 + u.id * 1.1 + u.animPhase) * 0.006, false);
     }
 
     if (u.role === 'dragon') {
       const base = terrainSurfaceHeightAt(mesh, tiles, px, pz);
-      return { y: base + 0.95 + Math.sin(timeSec * 3.5 + u.id) * 0.12, skip: false };
+      return this.groundResult(base + 0.95 + Math.sin(timeSec * 3.5 + u.id) * 0.12, false);
     }
 
     if (tile) {
       if (tile.structure === 'drawbridge' && tile.drawbridgeOpen) {
-        return { y: WATER_Y, skip: true };
+        return this.groundResult(WATER_Y, true);
       }
       if ((tile.isTunnel || tile.tunnelTube) && !tile.tunnelTube?.isPortal) {
-        return { y: groundHeightAt(mesh, tiles, px, pz), skip: true };
+        return this.groundResult(groundHeightAt(mesh, tiles, px, pz), true);
       }
     }
 
@@ -389,40 +404,40 @@ export class PedestrianManager {
             : tile.structure === 'sea_fort'
               ? 0.36
               : 0.28;
-      return { y: groundHeightAt(mesh, tiles, px, pz) + battlementH, skip: false };
+      return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + battlementH, false);
     }
 
     if (isNaturalTile(mesh, tile)) {
-      return { y: terrainSurfaceHeightAt(mesh, tiles, px, pz), skip: false };
+      return this.groundResult(terrainSurfaceHeightAt(mesh, tiles, px, pz), false);
     }
 
     if (tile) {
       const st = tile.structure;
       if (st === 'pedestrian_street' || st === 'roundabout' || st === 'toll_booth') {
-        return { y: surfaceRoadYAt(mesh, tiles, px, pz), skip: false };
+        return this.groundResult(surfaceRoadYAt(mesh, tiles, px, pz), false);
       }
       if (st === 'road' || st === 'bridge' || st === 'drawbridge') {
         const spec = roadWidthSpec(tile.roadStyle ?? 'cobble', tile.level);
         const fx = px - tx;
         const fz = pz - ty;
         const onSidewalk = spec.hasSidewalk && Math.max(Math.abs(fx - 0.5), Math.abs(fz - 0.5)) > spec.kRoad;
-        return { y: surfaceRoadYAt(mesh, tiles, px, pz) + (onSidewalk ? spec.sidewalkH : 0), skip: false };
+        return this.groundResult(surfaceRoadYAt(mesh, tiles, px, pz) + (onSidewalk ? spec.sidewalkH : 0), false);
       }
       if (st === 'park') {
         const fx = px - tx;
         const fz = pz - ty;
         const onPlaza = Math.abs(fx - 0.5) < 0.19 || Math.abs(fz - 0.5) < 0.19;
-        return { y: groundHeightAt(mesh, tiles, px, pz) + (onPlaza ? 0.012 : 0.002), skip: false };
+        return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + (onPlaza ? 0.012 : 0.002), false);
       }
       if (st === 'quay' || st === 'dock' || st === 'ferry_terminal') {
-        return { y: groundHeightAt(mesh, tiles, px, pz) + 0.022, skip: false };
+        return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + 0.022, false);
       }
       if (st === 'grand_central' || st === 'train_station') {
-        return { y: groundHeightAt(mesh, tiles, px, pz) + 0.015, skip: false };
+        return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + 0.015, false);
       }
     }
 
-    return { y: groundHeightAt(mesh, tiles, px, pz), skip: false };
+    return this.groundResult(groundHeightAt(mesh, tiles, px, pz), false);
   }
 
   private getUnitTint(state: WorldState, u: UnitAgent): number {
@@ -446,7 +461,7 @@ export class PedestrianManager {
     cullR: number,
     emitter: DynamicEmitter
   ): void {
-    this.rebuildAmbientIfNeeded(state);
+    this.rebuildAmbientIfNeeded(state, timeSec);
     const tiles = state.tiles;
     const cullR2 = cullR <= 0 ? -1 : cullR * cullR;
     const stepDt = clamp(dt, 0, 0.1);

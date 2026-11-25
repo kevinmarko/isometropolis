@@ -179,6 +179,259 @@ function tileHash(x: number, y: number): number {
   return (x * 73 + y * 151 + ((x * y) % 11)) % 10;
 }
 
+// ---------------------------------------------------------------------------
+// Surrounding landscape: organic coastline, rolling hills, groves and meadows around the diorama
+// ---------------------------------------------------------------------------
+
+function latticeN(ix: number, iy: number, seed: number): number {
+  let h = (ix * 374761393 + iy * 668265263 + seed * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+function vnoise(x: number, y: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  let fx = x - ix;
+  let fy = y - iy;
+  fx = fx * fx * (3 - 2 * fx);
+  fy = fy * fy * (3 - 2 * fy);
+  const a = latticeN(ix, iy, seed);
+  const b = latticeN(ix + 1, iy, seed);
+  const c = latticeN(ix, iy + 1, seed);
+  const d = latticeN(ix + 1, iy + 1, seed);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+
+function fbmN(x: number, y: number, seed: number): number {
+  return vnoise(x, y, seed) * 0.55 + vnoise(x * 2.03 + 17.1, y * 2.03 - 9.4, seed + 1) * 0.3 + vnoise(x * 4.1 - 3.3, y * 4.1 + 5.7, seed + 2) * 0.15;
+}
+
+function smoothstepN(a: number, b: number, v: number): number {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+const isWaterT = (t: Tile): boolean => t.terrain === 'water' || t.terrain === 'deep_water';
+
+/**
+ * Replaces the generic noise terrain outside the showcase bounding box with a designed landscape that
+ * continues the diorama's own coastline, cliffs and strait: the bay opens to the south-west with an
+ * organic noise-perturbed shore, headlands and islets; the far shore tapers into a peninsula;
+ * wooded rolling hills, meadows and a couple of lakes fill the north and east; the map is ringed by
+ * open sea. Tiles with structures and the other realms' starter areas are left untouched.
+ */
+function shapeSurroundings(world: WorldState, chosenId: number): void {
+  const N = MAP_SIZE;
+  const OFF = SHOWCASE_OFFSET;
+  const bx0 = BX0 + OFF;
+  const bx1 = BX1 + OFF;
+  const by0 = BY0 + OFF;
+  const by1 = BY1 + OFF;
+  const keep = world.civs
+    .filter((c) => c.id !== chosenId)
+    .flatMap((c) => (c.capital ? [c.capital] : []))
+    .map((c) => ({ x: c.x, y: c.y }));
+  const S = 4242;
+  const inBox = (x: number, y: number): boolean => x >= bx0 && x <= bx1 && y >= by0 && y <= by1;
+  const frozen = (x: number, y: number): boolean => {
+    if (inBox(x, y)) return true;
+    const t = world.tiles[y][x];
+    if (t.structure !== 'none') return true;
+    for (const k of keep) if (Math.hypot(x - k.x, y - k.y) < 15) return true;
+    return false;
+  };
+
+  // 1. Sea mask --------------------------------------------------------------------------------
+  const sea = new Uint8Array(N * N);
+  const anchorD = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      const t = world.tiles[y][x];
+      if (frozen(x, y)) {
+        sea[i] = isWaterT(t) ? 1 : 0;
+        continue;
+      }
+      const lx = x - OFF;
+      const ly = y - OFF;
+      const cx = Math.min(bx1, Math.max(bx0, x));
+      const cy = Math.min(by1, Math.max(by0, y));
+      const dBox = Math.hypot(x - cx, y - cy);
+      anchorD[i] = dBox;
+      const anchorSea = isWaterT(world.tiles[cy][cx]);
+      // Domain-warped coordinates keep every contour organic
+      const wx = lx + (vnoise(lx * 0.045, ly * 0.045, S + 3) - 0.5) * 26;
+      const wy = ly + (vnoise(lx * 0.045 + 40, ly * 0.045 - 20, S + 4) - 0.5) * 26;
+      const shoreN = (fbmN(lx * 0.07, ly * 0.07, S + 5) - 0.5) * 0.42;
+      // Main bay, open to the south-west
+      const e = 1 - Math.hypot((wx - 30) / 78, (wy - 108) / 42);
+      let v = e + shoreN;
+      // Two lakes
+      const l1 = 1 - Math.hypot((wx - 138) / 17, (wy - 22) / 10);
+      const l2 = 1 - Math.hypot((wx + 42) / 15, (wy + 32) / 9);
+      v = Math.max(v, l1 * 0.55 + shoreN * 0.7 - 0.12, l2 * 0.55 + shoreN * 0.7 - 0.12);
+      // Islets in the bay
+      const i1 = 1 - Math.hypot((wx - 2) / 8, (wy - 100) / 6);
+      const i2 = 1 - Math.hypot((wx - 52) / 6, (wy - 124) / 5);
+      v = Math.min(v, 0.35 - Math.max(i1, i2) * 0.9 + shoreN * 0.3);
+      // Open sea around the map border
+      const bd = Math.min(x, y, N - 1 - x, N - 1 - y);
+      const borderSea = (9 + (vnoise(x * 0.09, y * 0.09, S + 6) - 0.5) * 9 - bd) / 9;
+      v = Math.max(v, borderSea);
+      // Continue the diorama's own shoreline outward, fading into the free-form model
+      const w = Math.pow(Math.max(0, 1 - dBox / 12), 1.3);
+      v = v * (1 - w) + (anchorSea ? 0.7 : -0.7) * w;
+      sea[i] = v > 0 ? 1 : 0;
+    }
+  }
+  // Remove one-tile pinches / specks so beaches never get diagonal wedges
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 1; y < N - 1; y++) {
+      for (let x = 1; x < N - 1; x++) {
+        if (frozen(x, y)) continue;
+        const i = y * N + x;
+        const n4 = sea[i - 1] + sea[i + 1] + sea[i - N] + sea[i + N];
+        if (sea[i] === 1 && n4 <= 1) sea[i] = 0;
+        else if (sea[i] === 0 && n4 >= 3) sea[i] = 1;
+      }
+    }
+  }
+
+  // 2. Distance from water for land tiles (chamfer, Chebyshev) ----------------------------------
+  const INF = 999;
+  const dW = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) dW[i] = sea[i] ? 0 : INF;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      let d = dW[i];
+      if (x > 0) d = Math.min(d, dW[i - 1] + 1);
+      if (y > 0) d = Math.min(d, dW[i - N] + 1);
+      if (x > 0 && y > 0) d = Math.min(d, dW[i - N - 1] + 1);
+      if (x < N - 1 && y > 0) d = Math.min(d, dW[i - N + 1] + 1);
+      dW[i] = d;
+    }
+  }
+  for (let y = N - 1; y >= 0; y--) {
+    for (let x = N - 1; x >= 0; x--) {
+      const i = y * N + x;
+      let d = dW[i];
+      if (x < N - 1) d = Math.min(d, dW[i + 1] + 1);
+      if (y < N - 1) d = Math.min(d, dW[i + N] + 1);
+      if (x < N - 1 && y < N - 1) d = Math.min(d, dW[i + N + 1] + 1);
+      if (x > 0 && y < N - 1) d = Math.min(d, dW[i + N - 1] + 1);
+      dW[i] = d;
+    }
+  }
+  // Distance from land for water tiles
+  const dL = new Float32Array(N * N);
+  for (let i = 0; i < N * N; i++) dL[i] = sea[i] ? INF : 0;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      let d = dL[i];
+      if (x > 0) d = Math.min(d, dL[i - 1] + 1);
+      if (y > 0) d = Math.min(d, dL[i - N] + 1);
+      if (x > 0 && y > 0) d = Math.min(d, dL[i - N - 1] + 1);
+      if (x < N - 1 && y > 0) d = Math.min(d, dL[i - N + 1] + 1);
+      dL[i] = d;
+    }
+  }
+  for (let y = N - 1; y >= 0; y--) {
+    for (let x = N - 1; x >= 0; x--) {
+      const i = y * N + x;
+      let d = dL[i];
+      if (x < N - 1) d = Math.min(d, dL[i + 1] + 1);
+      if (y < N - 1) d = Math.min(d, dL[i + N] + 1);
+      if (x < N - 1 && y < N - 1) d = Math.min(d, dL[i + N + 1] + 1);
+      if (x > 0 && y < N - 1) d = Math.min(d, dL[i + N - 1] + 1);
+      dL[i] = d;
+    }
+  }
+
+  // 3. Write tiles -------------------------------------------------------------------------------
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      const t = world.tiles[y][x];
+      if (inBox(x, y)) {
+        // Re-grade shallows so the shelf continues seamlessly across the box edge
+        if (isWaterT(t)) t.terrain = dL[i] <= 2 ? 'water' : 'deep_water';
+        continue;
+      }
+      if (frozen(x, y)) continue;
+      const lx = x - OFF;
+      const ly = y - OFF;
+      t.zone = 'none';
+      t.resourceNode = 'none';
+      t.resourceAmount = 0;
+      t.ownerCivId = null;
+      if (sea[i]) {
+        t.elevation = 0;
+        t.terrain = dL[i] <= 2 ? 'water' : 'deep_water';
+        t.moisture = 100;
+        t.fertility = 0;
+        t.watered = true;
+        continue;
+      }
+      const d = dW[i];
+      const hillN = fbmN(lx * 0.034, ly * 0.034, S + 11);
+      const grove = fbmN(lx * 0.075 + 9, ly * 0.075 - 4, S + 12);
+      const meadow = fbmN(lx * 0.06 - 13, ly * 0.06 + 21, S + 13);
+      // Rolling relief: broad wooded hills well back from the shore
+      let elev = 1;
+      if (d >= 5 && hillN > 0.61) elev = 2;
+      if (d >= 9 && hillN > 0.72) elev = 3;
+      // Continue the diorama's cliffs/terraces outward, stepping down over ~14 tiles
+      const cx = Math.min(bx1, Math.max(bx0, x));
+      const cy = Math.min(by1, Math.max(by0, y));
+      const anchor = world.tiles[cy][cx];
+      if (!isWaterT(anchor) && anchor.elevation > 1) {
+        const dd = anchorD[i] + (vnoise(lx * 0.12, ly * 0.12, S + 14) - 0.5) * 7;
+        const k = 1 - smoothstepN(0, 15, dd);
+        elev = Math.max(elev, Math.round(1 + (anchor.elevation - 1) * k));
+      }
+      let terrain: Tile['terrain'] = 'grass';
+      let node: Tile['resourceNode'] = 'none';
+      let amount = 0;
+      const sandBand = fbmN(lx * 0.09 + 50, ly * 0.09 + 50, S + 15);
+      if (d <= 1 && elev <= 1 && sandBand > 0.4) {
+        terrain = 'sand';
+      } else if (d <= 2 && elev <= 1 && sandBand > 0.58) {
+        terrain = 'sand';
+      } else if (elev >= 3) {
+        terrain = grove > 0.5 ? 'forest' : 'hill';
+      } else if (elev === 2) {
+        terrain = grove > 0.46 ? 'forest' : 'hill';
+        if (terrain === 'hill' && latticeN(x, y, S + 16) < 0.2) {
+          node = latticeN(x, y, S + 17) < 0.3 ? 'gold_ore' : 'stone';
+          amount = 110;
+        }
+      } else if (d >= 3 && grove > 0.56) {
+        terrain = 'forest';
+      } else if (d >= 3 && meadow > 0.58) {
+        terrain = 'fertile';
+      }
+      if (terrain === 'forest') {
+        node = 'timber';
+        amount = 80 + Math.floor(latticeN(x, y, S + 18) * 40);
+      } else if (terrain === 'fertile' && latticeN(x, y, S + 19) < 0.18) {
+        node = 'berries';
+        amount = 45;
+      }
+      t.elevation = elev as 1 | 2 | 3 | 4;
+      t.terrain = terrain;
+      t.resourceNode = node;
+      t.resourceAmount = amount;
+      t.moisture = terrain === 'sand' ? 18 : terrain === 'fertile' || terrain === 'forest' ? 75 : 50;
+      t.fertility = terrain === 'fertile' ? 88 : terrain === 'forest' ? 72 : terrain === 'grass' ? 60 : terrain === 'sand' ? 24 : 15;
+      t.watered = t.moisture >= 45;
+    }
+  }
+}
+
 /**
  * Builds a handcrafted SimCity 3000-style sunlit coastal metropolis ("New Simtropolis Bay"):
  * - Top-left: stepped green terraces (elev 2→3→4) with limestone cliff faces, conifers and a
@@ -319,6 +572,8 @@ export function createShowcaseMetropolis(): WorldState {
       }
     }
   }
+
+  shapeSurroundings(world, chosen.id);
 
   // Districts: brick Art Deco downtown + Mediterranean harbor/far-shore quarter
   const downtown = world.createDistrict(chosen.id, 'Midtown Deco Core');

@@ -1817,8 +1817,13 @@ export class WorldState implements WorldContext {
     return 'Winter';
   }
 
-  public stepRealtime(dt: number): void {
+  /**
+   * @param visualDt wall-clock seconds this sim step represents (defaults to dt). Miracle highlight fades
+   *   are UI feedback and use real time, so they last the same on screen at 1×, 2× and 4× speed.
+   */
+  public stepRealtime(dt: number, visualDt = dt): void {
     if (dt <= 0) return;
+    const visualScale = visualDt >= 0 ? visualDt / dt : 1;
     let rem = dt;
     while (rem > 1e-6) {
       const step = Math.min(rem, 0.25);
@@ -1826,7 +1831,7 @@ export class WorldState implements WorldContext {
       if (this.autoCycleDay) {
         this.dayTime = (this.dayTime + step * 0.014) % 1;
       }
-      stepWeatherRealtime(this, step);
+      stepWeatherRealtime(this, step, step * visualScale);
       stepUnitsRealtime(this, step);
     }
   }

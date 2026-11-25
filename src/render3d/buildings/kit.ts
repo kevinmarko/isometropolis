@@ -39,7 +39,11 @@ export const P = {
   marble: ['#f2efe7', '#ebe6da', '#f6f3ec'].map(rgb),
   paint: ['#c9b48a', '#9fb3a0', '#c08f6a', '#8fa6b8', '#d6c08f', '#b98b7a'].map(rgb),
   curtain: ['#6c8fb0', '#5a7fa3', '#7c9fbd', '#4d7096', '#6a8aa6', '#7fa3b6'].map(rgb),
-  flatRoof: ['#8a847a', '#958f84', '#807b73', '#9e978b'].map(rgb),
+  flatRoof: ['#a8a296', '#b4ad9f', '#9a958c', '#bdb4a2'].map(rgb),
+  /** Varied flat-roof surfaces: gravel, pale tar, sun-bleached membrane, tan. */
+  roofTones: ['#aaa597', '#b9b3a4', '#9c9a95', '#c2b8a2', '#a99d8a', '#b0aca4', '#c7bfae'].map(rgb),
+  /** Pitched roof coverings: terracotta, rust, ochre clay, blue-grey slate. */
+  roofTiles: ['#bf6a47', '#b05a3c', '#c97a52', '#a24d38', '#74808c', '#657484', '#8d6a52'].map(rgb),
   greenRoof: ['#6b9b47', '#5f9042', '#79a853', '#6a9450'].map(rgb),
   terracotta: rgb('#b9603f'),
   terracottaDark: rgb('#9e4f35'),
@@ -481,6 +485,10 @@ export interface WinOpts {
   noFloors?: boolean;
   /** Office use: more floors lit at night, cooler lit palette. */
   office?: boolean;
+  /** Continuous lintel strip above every row (trim colour). */
+  lintel?: RGB | null;
+  /** Thin vertical sash mullion down the middle of wide panes. */
+  mullion?: RGB | null;
 }
 
 /** Day-time window glass: slightly reflective blue. */
@@ -554,6 +562,9 @@ export function windowRows(
     if (o.sill) {
       f.face(f.b.s, cu, cv, nu, nv, -width / 2 + 0.004, width / 2 - 0.004, y - 0.007, y + 0.0005, o.sill, 0, 0.0055);
     }
+    if (o.lintel) {
+      f.face(f.b.s, cu, cv, nu, nv, -width / 2 + 0.004, width / 2 - 0.004, y + wh + 0.0005, y + wh + 0.0085, o.lintel, 0, 0.0055);
+    }
     for (let i = 0; i < bays; i++) {
       const c = -width / 2 + (i + 0.5) * bw;
       const hh = hash01(seed + side * 131 + i * 17, r * 29 + 7, 911);
@@ -568,6 +579,7 @@ export function windowRows(
       } else {
         f.face(sBat, cu, cv, nu, nv, c - hw, c + hw, y, y + wh, day, 0, 0.004);
       }
+      if (o.mullion && hw > 0.04) f.face(f.b.s, cu, cv, nu, nv, c - 0.0022, c + 0.0022, y, y + wh, o.mullion, 0, 0.0052);
     }
   }
 }
@@ -622,6 +634,26 @@ export interface BlockStyle {
   boarded?: boolean;
   /** Office use (night lighting). */
   office?: boolean;
+  /** Draw a street entrance door + canopy on non-shop blocks (default true). */
+  entrance?: boolean;
+  /** Auto rooftop clutter (HVAC, bulkhead, tanks, green roof) on flat roofs (default true). */
+  clutter?: boolean;
+}
+
+/** Linear luminance of an RGB triple. */
+export function lum(c: RGB): number {
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+/**
+ * Flat roofs read as near-black slabs from the iso camera when authored in slate. Replace any
+ * dark roof colour with a deterministic lighter gravel / pale tar tone (keeps weathering tint).
+ */
+export function lightRoof(roof: RGB, seed: number): RGB {
+  if (lum(roof) >= 0.2) return roof;
+  const base = P.roofTones[Math.floor(hash01(seed, 71, 5) * P.roofTones.length) % P.roofTones.length];
+  // inherit abandoned/scorched darkening from the source colour (very dark => weathered)
+  return lum(roof) < 0.04 ? mix(base, roof, 0.55) : base;
 }
 
 const BASE_COURSE = rgb('#4a3a30');
@@ -638,7 +670,10 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
   const blind = st.blind ?? [];
   const b0 = blind.includes(0), b1 = blind.includes(1), b2 = blind.includes(2), b3 = blind.includes(3);
   const ex = (blindSide: boolean, out: number): number => (blindSide ? 0.002 : out);
-  f.rbox(s, u0, v0, u1, v1, y, H, st.wall, { top: st.roof });
+  const roofCol = lightRoof(st.roof, seed);
+  // darker tar edge, lighter gravel/membrane field inset within the coping (reads as a real roof, not a slab)
+  f.rbox(s, u0, v0, u1, v1, y, H, st.wall, { top: shade(roofCol, 0.8) });
+  if (u1 - u0 > 0.16 && v1 - v0 > 0.16) f.flat(s, u0 + 0.026, v0 + 0.026, u1 - 0.026, v1 - 0.026, y + H + 0.0012, roofCol);
   // base course / plinth (0.002 on blind party walls so proud of wall without colliding with neighbour)
   const plinthH = st.shop ? 0.04 : 0.028;
   const plinthCol = st.shop ? mix(st.trim, BASE_COURSE, 0.7) : shade(st.trim, 0.86);
@@ -652,6 +687,8 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
     col: st.win,
     lit: st.lit,
     sill,
+    lintel: shade(st.trim, 0.94),
+    mullion: shade(st.trim, 0.9),
     office: st.office,
   };
   const shopLit = st.lit === 0 ? 0 : Math.min(0.95, (st.lit ?? 0.65) + 0.2);
@@ -663,7 +700,7 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
         bays: Math.max(1, Math.round(width / 0.2)),
         wFrac: 0.8,
         winH: gH * 0.5,
-        col: st.boarded ? shade(P.wood, 0.82) : P.shop,
+        col: st.boarded ? shade(P.wood, 0.82) : st.awning ? mix(rgb('#566a80'), st.awning, 0.18) : rgb('#566a80'),
         lit: st.boarded ? 0 : shopLit,
         warm: true,
         noFloors: true,
@@ -720,9 +757,20 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
     }
   }
   if (st.bands !== false && floors > 1) {
-    // shop-sign / string course on top of ground floor
+    // shop-sign / string course on top of ground floor (coloured fascia on awning'd storefronts)
     const outB = 0.012;
-    f.rbox(s, u0 - ex(b3, outB), v0 - ex(b2, outB), u1 + ex(b1, outB), v1 + ex(b0, outB), y + gH - 0.012, 0.022, st.trim);
+    const fascia = st.shop && st.awning && !st.boarded ? mix(shade(st.awning, 0.78), st.trim, 0.25) : st.trim;
+    f.rbox(s, u0 - ex(b3, outB), v0 - ex(b2, outB), u1 + ex(b1, outB), v1 + ex(b0, outB), y + gH - 0.012, 0.022, fascia);
+  }
+  if (!st.shop && !st.boarded && st.entrance !== false && !b0 && u1 - u0 > 0.2) {
+    // street entrance: recessed door + flat slab canopy on slim posts, door-lamp
+    const eu = ((hash01(seed, 91, 3) - 0.5) * (u1 - u0)) * 0.3;
+    const dw = 0.034;
+    f.face(s, eu, v1, 0, 1, -dw, dw, y + plinthH, y + plinthH + 0.058, BASE_COURSE, 0, 0.0065);
+    f.rbox(s, eu - dw - 0.01, v1, eu + dw + 0.01, v1 + 0.034, y + plinthH + 0.062, 0.008, shade(st.trim, 1.04));
+    f.rbox(s, eu - dw - 0.012, v1 + 0.002, eu - dw - 0.006, v1 + 0.006, y + plinthH, 0.062, shade(st.trim, 0.9));
+    f.rbox(s, eu + dw + 0.006, v1 + 0.002, eu + dw + 0.012, v1 + 0.006, y + plinthH, 0.062, shade(st.trim, 0.9));
+    if (hash01(seed, 92, 3) > 0.45) f.rbox(s, eu - dw - 0.012, v1, eu + dw + 0.012, v1 + 0.02, y, 0.008, shade(st.trim, 0.82));
   }
   if (st.cornice !== false) {
     // projecting two-part cornice, lighter than wall
@@ -736,9 +784,12 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
       f.rbox(s, u0 - ex(b3, 0.03), v0 - ex(b2, 0.03), u1 + ex(b1, 0.03), v1 + ex(b0, 0.03), ty, 0.025, corn);
     }
   }
+  if (st.clutter !== false && st.parapet !== false && st.cornice !== false && !st.boarded && u1 - u0 > 0.22 && v1 - v0 > 0.22 && hash01(seed, 95, 6) < 0.7) {
+    roofClutter(f, u0, v0, u1, v1, y + H, seed * 7 + 3, { green: floors <= 7 && hash01(seed, 96, 6) < 0.3, tank: hash01(seed, 97, 6) < 0.25, wall: st.wall });
+  }
   if (st.parapet !== false) {
-    const pc = mix(st.trim, st.wall, 0.35);
-    parapet(f, u0 - ex(b3, 0.004), v0 - ex(b2, 0.004), u1 + ex(b1, 0.004), v1 + ex(b0, 0.004), y + H, 0.04, 0.02, pc);
+    const pc = mix(shade(st.trim, 1.08), rgb('#efe6d2'), 0.35);
+    parapet(f, u0 - ex(b3, 0.004), v0 - ex(b2, 0.004), u1 + ex(b1, 0.004), v1 + ex(b0, 0.004), y + H, 0.016, 0.02, pc);
   }
   return y + H;
 }
@@ -769,8 +820,9 @@ export function waterTank(f: Frame, u: number, v: number, y: number, s = 1): voi
   f.cyl(f.b.s, u, y + legH + 0.075 * s, v, 0.044 * s, 0.035 * s, shade(P.wood, 0.75), 8, 0);
 }
 
-export function hvac(f: Frame, u: number, v: number, y: number, su: number, sv: number, h: number): void {
-  f.box(f.b.s, u, y, v, su, h, sv, P.hvac, { top: shade(P.hvac, 1.08) });
+const HVAC_COLS: RGB[] = [rgb('#c9ccce'), rgb('#e4e2dc'), rgb('#9fb4a8'), rgb('#b9bcbf'), rgb('#d8b49a')];
+export function hvac(f: Frame, u: number, v: number, y: number, su: number, sv: number, h: number, col: RGB = P.hvac): void {
+  f.box(f.b.s, u, y, v, su, h, sv, col, { top: shade(col, 1.08) });
   if (su > 0.05) f.cyl(f.b.m, u, y + h, v, Math.min(su, sv) * 0.3, 0.008, P.steelDark, 6);
 }
 
@@ -807,7 +859,7 @@ export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: nu
     for (let i = 0; i < n; i++) {
       const su = Math.min(du * 0.6, 0.05 + hash01(seed, i, 5) * 0.06), sv = Math.min(dv * 0.6, 0.04 + hash01(seed, i, 6) * 0.05);
       const pu = a0 + su / 2 + hash01(seed, i, 7) * Math.max(0, du - su), pv = b0 + sv / 2 + hash01(seed, i, 8) * Math.max(0, dv - sv);
-      hvac(f, pu, pv, y, su, sv, 0.025 + hash01(seed, i, 9) * 0.025);
+      hvac(f, pu, pv, y, su, sv, 0.025 + hash01(seed, i, 9) * 0.025, pick(HVAC_COLS, hash01(seed, i, 10)));
     }
     // roof deck material patch / skylight
     if (hash01(seed, 21, 4) > 0.55) {

@@ -26,7 +26,7 @@ import {
 } from './sim/constants.ts';
 import { WorldState } from './sim/engine.ts';
 import { createShowcaseMetropolis } from './sim/showcaseCity.ts';
-import { Renderer3D, type Quality3D } from './render3d/renderer3d.ts';
+import { Renderer3D, surfaceViewTileCorners, type Quality3D } from './render3d/renderer3d.ts';
 import { getMegaWonderUnlockStatus, type MegaWonderId } from './sim/pantheon.ts';
 import {
   BridgeKind,
@@ -140,6 +140,25 @@ function syncHudPlannerToggles(): void {
   hud.autoGridSwitch.checked = state.autoZoneGridRoads;
   hud.syncRoadAutoZoneSelection(state.roadAutoZone);
   hud.syncCompassAndGrid(getCameraRotation(cam), gridMode);
+}
+
+/**
+ * Screen → tile pick. In 3D the natural relief is rendered lifted/terraced, so feed the picker the
+ * rendered surface corners instead of the linear 2D mesh corners (otherwise hills mis-pick).
+ */
+function pickTileAtScreen(sx: number, sy: number): { tx: number; ty: number } {
+  const mesh = getTerrainMeshCache();
+  const in3D = use3D && renderer3d !== null && viewLayer === 'surface';
+  return screenToTileElevated(
+    sx,
+    sy,
+    state.tiles,
+    cam,
+    viewportW,
+    viewportH,
+    mesh,
+    in3D ? (tiles, tx, ty, rot) => surfaceViewTileCorners(mesh, tiles, tx, ty, rot) : undefined
+  );
 }
 
 function rotateCamera(deltaSteps: -1 | 1): void {
@@ -848,25 +867,37 @@ document.getElementById('city-growth-advisor')!.addEventListener('click', (e) =>
   }
 });
 
+/** Drop stale pointer focus from a HUD switch so Space pauses the sim; keep keyboard (Tab) focus intact. */
+function blurSwitchIfPointerFocused(el: HTMLInputElement | null | undefined): void {
+  if (!el) return;
+  let keyboardFocused = false;
+  try {
+    keyboardFocused = el.matches(':focus-visible');
+  } catch {
+    keyboardFocused = false;
+  }
+  if (!keyboardFocused) el.blur();
+}
+
 hud.manaSwitch.addEventListener('change', () => {
   state.infiniteMana = hud.manaSwitch.checked;
   hasUnsavedChanges = true;
   hud.updateMetrics(state, true);
-  hud.manaSwitch.blur();
+  blurSwitchIfPointerFocused(hud.manaSwitch);
   sound.playClick();
 });
 
 hud.cycleSwitch.addEventListener('change', () => {
   state.autoCycleDay = hud.cycleSwitch.checked;
   hasUnsavedChanges = true;
-  hud.cycleSwitch.blur();
+  blurSwitchIfPointerFocused(hud.cycleSwitch);
   sound.playClick();
 });
 
 hud.audioSwitch.addEventListener('change', () => {
   sound.muted = !hud.audioSwitch.checked;
   hud.syncAudioControls(sound, state);
-  hud.audioSwitch.blur();
+  blurSwitchIfPointerFocused(hud.audioSwitch);
   if (!sound.muted) sound.playClick();
 });
 
@@ -894,7 +925,7 @@ if (hud.sfxMutedSwitch) {
     sound.setSfxMuted(hud.sfxMutedSwitch!.checked);
     if (!sound.sfxMuted) sound.playClick();
     hud.syncAudioControls(sound, state);
-    hud.sfxMutedSwitch?.blur();
+    blurSwitchIfPointerFocused(hud.sfxMutedSwitch);
   });
 }
 
@@ -919,7 +950,7 @@ if (hud.problemBadgesSwitch) {
       // Ignore storage write failures
     }
     hud.announce(showProblemBadges ? 'Problem badges shown on map' : 'Problem badges hidden');
-    hud.problemBadgesSwitch?.blur();
+    blurSwitchIfPointerFocused(hud.problemBadgesSwitch);
     sound.playClick();
   });
 }
@@ -928,7 +959,7 @@ hud.autoBuildSwitch.addEventListener('change', () => {
   state.getChosenCiv().autoBuild = hud.autoBuildSwitch.checked;
   hasUnsavedChanges = true;
   hud.updateMetrics(state, true);
-  hud.autoBuildSwitch.blur();
+  blurSwitchIfPointerFocused(hud.autoBuildSwitch);
   sound.playClick();
 });
 
@@ -940,7 +971,7 @@ hud.autoGridSwitch.addEventListener('change', () => {
       ? 'Auto-Grid Streets enabled inside large zones'
       : 'Auto-Grid Streets off — pure 3×3 & 4×4 blocks'
   );
-  hud.autoGridSwitch.blur();
+  blurSwitchIfPointerFocused(hud.autoGridSwitch);
   sound.playClick();
 });
 
@@ -1136,7 +1167,7 @@ function getCanvasCoords(e: PointerEvent | WheelEvent): { sx: number; sy: number
 
 canvas.addEventListener('pointerdown', (e) => {
   const { sx, sy } = getCanvasCoords(e);
-  const picked = screenToTileElevated(sx, sy, state.tiles, cam, viewportW, viewportH, getTerrainMeshCache());
+  const picked = pickTileAtScreen(sx, sy);
   const onMap = inBounds(picked.tx, picked.ty);
 
   if (e.button === 1 || e.button === 2 || (e.button === 0 && (activeTool === 'pan' || keysPressed.has('Space')))) {
@@ -1211,7 +1242,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
 
   const { sx, sy } = getCanvasCoords(e);
-  const picked = screenToTileElevated(sx, sy, state.tiles, cam, viewportW, viewportH, getTerrainMeshCache());
+  const picked = pickTileAtScreen(sx, sy);
   if (inBounds(picked.tx, picked.ty)) {
     hoverTile = { x: picked.tx, y: picked.ty };
     if (isPlacingDrag) {
@@ -1241,7 +1272,7 @@ function finishPointerInteraction(e: PointerEvent): void {
       selectedUnitIds.clear();
     }
     if (distPx < 6) {
-      const picked = screenToTileElevated(x1, y1, state.tiles, cam, viewportW, viewportH, getTerrainMeshCache());
+      const picked = pickTileAtScreen(x1, y1);
       if (inBounds(picked.tx, picked.ty)) {
         selectedTile = { x: picked.tx, y: picked.ty };
         refreshInspector();
@@ -1287,7 +1318,7 @@ function finishPointerInteraction(e: PointerEvent): void {
       pruneSelectedUnits();
       if (selectedUnitIds.size > 0) {
         const { sx, sy } = getCanvasCoords(e);
-        const picked = screenToTileElevated(sx, sy, state.tiles, cam, viewportW, viewportH, getTerrainMeshCache());
+        const picked = pickTileAtScreen(sx, sy);
         if (inBounds(picked.tx, picked.ty)) {
           const res = state.issueTacticalOrder([...selectedUnitIds], { x: picked.tx, y: picked.ty }, 'auto');
           if (res.orderedCount > 0) {
@@ -1535,7 +1566,17 @@ window.addEventListener('keydown', (e) => {
     activeEl.type === 'checkbox' &&
     activeEl.hasAttribute('switch') &&
     !activeEl.closest('dialog, [popover]');
-  if (e.code === 'Space' && isHudSwitch) {
+  // Only steal Space from a switch that was focused by pointer (stale focus after a click). A switch the
+  // user Tabbed to (:focus-visible) must keep native Space-to-toggle or it becomes keyboard-inoperable.
+  let switchKeyboardFocused = false;
+  if (isHudSwitch) {
+    try {
+      switchKeyboardFocused = activeEl.matches(':focus-visible');
+    } catch {
+      switchKeyboardFocused = false;
+    }
+  }
+  if (e.code === 'Space' && isHudSwitch && !switchKeyboardFocused) {
     e.preventDefault();
     activeEl.blur();
     setSpeed(simSpeed === 0 ? 1 : 0);
@@ -1704,7 +1745,7 @@ function tick(now: number): void {
   let didHudUpdate = false;
   if (simSpeed > 0) {
     const simDt = dt * (simSpeed === 1 ? 1.0 : simSpeed === 2 ? 2.0 : 3.6);
-    state.stepRealtime(simDt);
+    state.stepRealtime(simDt, dt);
 
     const tickDuration = simSpeed === 1 ? 1.35 : simSpeed === 2 ? 0.68 : 0.34;
     macroAccum = Math.min(macroAccum + dt, tickDuration * 1.5);

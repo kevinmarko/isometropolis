@@ -167,16 +167,16 @@ class VehicleGeoBuilder {
       const z0 = zs[i], z1 = zs[i + 1];
       const w0b = ws[i] * 0.84, w1b = ws[i + 1] * 0.84;
       const w0t = ws[i] * flare * (i === zs.length - 2 ? bowScale : 1), w1t = ws[i + 1] * flare;
-      // Right hull side (+X)
-      this.quad([w0b, y0, z0], [w1b, y0, z1], [w1t, y1, z1], [w0t, y1, z0], color, 0, t);
+      // Right hull side (+X) (CCW seen from outside so normals face outward)
+      this.quad([w0b, y0, z0], [w0t, y1, z0], [w1t, y1, z1], [w1b, y0, z1], color, 0, t);
       // Left hull side (-X)
-      this.quad([-w1b, y0, z1], [-w0b, y0, z0], [-w0t, y1, z0], [-w1t, y1, z1], shade(color, 0.92), 0, t);
-      // Deck top
-      this.quad([-w0t, y1, z0], [w0t, y1, z0], [w1t, y1, z1], [-w1t, y1, z1], deckColor, 0, t);
+      this.quad([-w1b, y0, z1], [-w1t, y1, z1], [-w0t, y1, z0], [-w0b, y0, z0], shade(color, 0.92), 0, t);
+      // Deck top (normal +Y)
+      this.quad([-w0t, y1, z0], [-w1t, y1, z1], [w1t, y1, z1], [w0t, y1, z0], deckColor, 0, t);
     }
     // Transom stern
     const ws0 = ws[0] * 0.84, wst = ws[0] * flare;
-    this.quad([-ws0, y0, zs[0]], [ws0, y0, zs[0]], [wst, y1, zs[0]], [-wst, y1, zs[0]], shade(color, 0.85), 0, t);
+    this.quad([-ws0, y0, zs[0]], [-wst, y1, zs[0]], [wst, y1, zs[0]], [ws0, y0, zs[0]], shade(color, 0.85), 0, t);
   }
 
   /** Faceted ellipsoid for airship envelope. */
@@ -253,6 +253,11 @@ function addFourWheels(b: VehicleGeoBuilder, w: number, zFront: number, zBack: n
   b.wheelX(wx, r, zFront, r, 0.009, TIRE);
   b.wheelX(-wx, r, zBack, r, 0.009, TIRE);
   b.wheelX(wx, r, zBack, r, 0.009, TIRE);
+  const hub = rgb('#aeb6c1');
+  for (const hz of [zFront, zBack]) {
+    b.wheelX(-wx - 0.0052, r, hz, r * 0.5, 0.002, hub, 6);
+    b.wheelX(wx + 0.0052, r, hz, r * 0.5, 0.002, hub, 6);
+  }
 }
 
 function buildSedan(isTaxi: boolean): THREE.BufferGeometry {
@@ -558,6 +563,11 @@ function buildFerry(): THREE.BufferGeometry {
   b.box(0, 0.148, 0.04, W * 0.42, 0.034, 0.1, rgb('#e2e8f0'));
   b.box(0, 0.16, 0.075, W * 0.38, 0.014, 0.04, WIN_GLASS, { e: 0.95 });
   b.cylinderY(0, 0.182, 0.03, 0.007, 0.005, 0.042, P.steel);
+  // Twin red funnels with dark caps
+  for (const fx of [-W * 0.16, W * 0.16]) {
+    b.box(fx, 0.122, -L * 0.2, 0.028, 0.05, 0.034, P.red);
+    b.box(fx, 0.168, -L * 0.2, 0.03, 0.008, 0.036, rgb('#1e293b'));
+  }
   // Bow & mast navigation lights
   b.box(0, 0.224, 0.03, 0.014, 0.012, 0.014, HL_COL, { e: 2.3 });
   b.box(0, 0.052, L * 0.42, 0.016, 0.012, 0.016, HL_COL, { e: 2.0 });
@@ -1011,7 +1021,10 @@ const ARCHETYPE_SCALE: Partial<Record<ArchetypeId, number>> = {
   sedan: 1.5, taxi: 1.5, van: 1.5, delivery_van: 1.5, cart: 1.5,
   truck: 1.35, bus: 1.35, fire_engine: 1.35, medic_cart: 1.4, sanitation_truck: 1.35,
   tram: 1.15, ferry: 1.9, cargo_ship: 1.75, boat: 1.6,
+  pedestrian: 1.18, commuter: 1.18, worker: 1.18, scholar: 1.18,
 };
+/** Archetypes whose aLimb pivots (y,z in model space) must be scaled together with the positions. */
+const SCALE_LIMB_PIVOTS = new Set<ArchetypeId>(['pedestrian', 'commuter', 'worker', 'scholar']);
 
 export function createArchetypeGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
   const raw = createRawGeometries();
@@ -1019,6 +1032,11 @@ export function createArchetypeGeometries(): Record<ArchetypeId, THREE.BufferGeo
     const k = ARCHETYPE_SCALE[id];
     if (k && k !== 1) {
       raw[id].scale(k, k, k);
+      if (SCALE_LIMB_PIVOTS.has(id)) {
+        const al = raw[id].getAttribute('aLimb') as THREE.BufferAttribute;
+        for (let i = 0; i < al.count; i++) al.setXYZ(i, al.getX(i), al.getY(i) * k, al.getZ(i) * k);
+        al.needsUpdate = true;
+      }
       raw[id].computeBoundingSphere();
       raw[id].computeBoundingBox();
     }

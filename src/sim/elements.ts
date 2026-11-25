@@ -897,7 +897,11 @@ export function castDivinePower(
   return { triggered: false, sound: 'click' };
 }
 
-export function stepWeatherRealtime(ctx: WorldContext, dt: number): void {
+/**
+ * @param highlightDt wall-clock seconds for the purely visual miracle-highlight fade (defaults to dt);
+ *   callers running the sim at 2×/4× pass real time so highlights don't flash by 3.6× faster.
+ */
+export function stepWeatherRealtime(ctx: WorldContext, dt: number, highlightDt = dt): void {
   const remaining = [];
   for (const w of ctx.weather) {
     w.duration -= dt;
@@ -958,7 +962,7 @@ export function stepWeatherRealtime(ctx: WorldContext, dt: number): void {
   }
   ctx.effects = liveEffects;
 
-  stepMiracleHighlightsRealtime(ctx, dt);
+  stepMiracleHighlightsRealtime(ctx, highlightDt);
 }
 
 export function stepElementsTick(ctx: WorldContext): void {

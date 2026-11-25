@@ -246,6 +246,28 @@ export function terraceH(h: number): number {
   return (n + g) * ELEV_UNIT;
 }
 
+const BEACH_NONE = 99;
+const BEACH_W = 1.9;
+
+/** Height cap at mesh vertex (vx,vy): smooth ramp from the shore for low natural land (BEACH_NONE = no cap). */
+function beachCap(mesh: TerrainMeshCache, tiles: Tile[][], vx: number, vy: number): number {
+  const N = MAP_SIZE;
+  if (vx <= 0 || vy <= 0 || vx >= N || vy >= N) return BEACH_NONE;
+  for (let dy = -1; dy <= 0; dy++) {
+    for (let dx = -1; dx <= 0; dx++) {
+      const t = tiles[vy + dy]?.[vx + dx];
+      if (!t) return BEACH_NONE;
+      if (isWaterTile(t)) return BEACH_NONE; // water-touching vertices stay at the waterline
+      if (!isNaturalTile(mesh, t) || t.elevation > 1) return BEACH_NONE;
+    }
+  }
+  const sdf = sampleCentres(getField(tiles, mesh).sdf, vx, vy);
+  const d = -sdf;
+  if (d >= BEACH_W) return BEACH_NONE;
+  const u = Math.max(0, d) / BEACH_W;
+  return ELEV_UNIT * u * u * (3 - 2 * u);
+}
+
 export interface TileSurface {
   /** Sub-grid resolution (1 = plain two-triangle tile). */
   sub: number;
@@ -305,10 +327,18 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
     const r = rowsCache.map((row) => crc(row[0], row[1], row[2], row[3], fx));
     return crc(r[0], r[1], r[2], r[3], fz);
   };
+  // Beach cap: low land within ~2 tiles of water follows the smooth shore field so diagonal / stair-stepped
+  // coastlines ramp gently instead of forming single-corner wedges. Per-vertex, so tile edges still agree.
+  const k00 = beachCap(mesh, tiles, tx, ty), k10 = beachCap(mesh, tiles, tx + 1, ty);
+  const k11 = beachCap(mesh, tiles, tx + 1, ty + 1), k01 = beachCap(mesh, tiles, tx, ty + 1);
+  const anyCap = Math.min(k00, k10, k11, k01) < BEACH_NONE;
   const blend = (fx: number, fz: number): number => {
     const h = hLin(fx, fz);
     const w = w00 * (1 - fx) * (1 - fz) + w10 * fx * (1 - fz) + w11 * fx * fz + w01 * (1 - fx) * fz;
-    return w <= 0 ? h : h + (terraceH(liftRelief(hSmooth(fx, fz))) - h) * w;
+    const v = w <= 0 ? h : h + (terraceH(liftRelief(hSmooth(fx, fz))) - h) * w;
+    if (!anyCap) return v;
+    const cap = k00 * (1 - fx) * (1 - fz) + k10 * fx * (1 - fz) + k11 * fx * fz + k01 * (1 - fx) * fz;
+    return Math.min(v, cap);
   };
   if (flat) {
     const c = [blend(0, 0), blend(1, 0), blend(0, 1), blend(1, 1)];
@@ -318,20 +348,20 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   const cache = new Float32Array((sub + 1) * (sub + 1));
   for (let j = 0; j <= sub; j++) for (let i = 0; i <= sub; i++) cache[j * (sub + 1) + i] = blend(i / sub, j / sub);
   // Collapse to two triangles when the terraced samples are planar (e.g. a whole plateau)
-  const k00 = cache[0], k10 = cache[sub], k01 = cache[sub * (sub + 1)], k11 = cache[(sub + 1) * (sub + 1) - 1];
-  const cDiag = Math.abs(k00 - k11) <= Math.abs(k10 - k01);
+  const q00 = cache[0], q10 = cache[sub], q01 = cache[sub * (sub + 1)], q11 = cache[(sub + 1) * (sub + 1) - 1];
+  const cDiag = Math.abs(q00 - q11) <= Math.abs(q10 - q01);
   let planar = true;
   for (let j = 0; j <= sub && planar; j++) {
     for (let i = 0; i <= sub; i++) {
       const fx = i / sub, fz = j / sub;
       let lin: number;
-      if (cDiag) lin = fx <= fz ? k00 + (k01 - k00) * fz + (k11 - k01) * fx : k00 + (k10 - k00) * fx + (k11 - k10) * fz;
-      else lin = fx + fz <= 1 ? k00 + (k10 - k00) * fx + (k01 - k00) * fz : k11 + (k01 - k11) * (1 - fx) + (k10 - k11) * (1 - fz);
+      if (cDiag) lin = fx <= fz ? q00 + (q01 - q00) * fz + (q11 - q01) * fx : q00 + (q10 - q00) * fx + (q11 - q10) * fz;
+      else lin = fx + fz <= 1 ? q00 + (q10 - q00) * fx + (q01 - q00) * fz : q11 + (q01 - q11) * (1 - fx) + (q10 - q11) * (1 - fz);
       if (Math.abs(lin - cache[j * (sub + 1) + i]) > 1e-4) { planar = false; break; }
     }
   }
   if (planar) {
-    const c = [k00, k10, k01, k11];
+    const c = [q00, q10, q01, q11];
     return { sub: 1, diag00_11: cDiag, sample: (i, j) => c[i + j * 2] };
   }
   return { sub, diag00_11: diag, sample: (i, j) => cache[j * (sub + 1) + i] };

@@ -14,6 +14,7 @@ import {
   V3,
   WIN_DAY,
   beacon,
+  band,
   bench,
   brazier,
   car,
@@ -227,6 +228,22 @@ function buildTownHall(lot: Lot): void {
         overhang: 0.012,
         trim,
       });
+      if (side < 0 && wu1 - wu0 > 0.2) {
+        // Civic clock tower on the outer wing: ashlar shaft, belfry arches, four clock faces, verdigris spire
+        const ku0 = wu0 + 0.01, ku1 = ku0 + 0.15;
+        const kv0 = wv1 - 0.17, kv1 = wv1 + 0.004;
+        const kBase = wTop + 0.07;
+        const kTop = kBase + 0.2;
+        f.rbox(s, ku0, kv0, ku1, kv1, plazaY, kTop - plazaY, wc(LIME_HI), { top: trim });
+        band(f, ku0, kv0, ku1, kv1, kBase, 0.022, 0.008, trim);
+        band(f, ku0, kv0, ku1, kv1, kTop - 0.04, 0.034, 0.012, trim);
+        const kcu = (ku0 + ku1) / 2, kcv = (kv0 + kv1) / 2;
+        clockFace(f, kcu, kv1 + 0.002, 0, 1, kBase + 0.1, 0.04, lit > 0 && !boarded);
+        clockFace(f, ku1 + 0.002, kcv, 1, 0, kBase + 0.1, 0.04, lit > 0 && !boarded);
+        archFace(f, s, kcu, kv1, 0, 1, 0, 0.026, wTop - 0.065, wTop + 0.015, DARK_RECESS, 0, 0.004);
+        f.hip(s, kcu, kTop, kcv, ku1 - ku0 + 0.025, kv1 - kv0 + 0.025, 0.2, wc(TEAL));
+        f.cyl(f.b.m, kcu, kTop + 0.2, kcv, 0.005, 0.07, P.gold, 4);
+      }
     }
   }
 
@@ -496,7 +513,7 @@ function buildHospital(lot: Lot): void {
   const pTop = windowedBlock(f, u0, v0, u1, pv1, plazaY, 2, {
     wall: white,
     trim: wc(P.concrete[1]),
-    roof: wc(P.flatRoof[1]),
+    roof: wc(rgb('#b8c9c6')),
     bayW: 0.15,
     lit,
     boarded,
@@ -521,7 +538,7 @@ function buildHospital(lot: Lot): void {
   const tTop = windowedBlock(f, tu0, tv0, tu1, tv1, pTop, tFl, {
     wall: wc(P.modern[0]),
     trim,
-    roof: wc(P.flatRoof[0]),
+    roof: wc(rgb('#c4d2cf')),
     win: GLASS_DAY,
     lit,
     boarded,
@@ -824,7 +841,7 @@ function buildFireStation(lot: Lot): void {
   const topY = windowedBlock(f, u0, v0, mainU1, v1, 0.008, 2, {
     wall: brick,
     trim: white,
-    roof: wc(P.flatRoof[0]),
+    roof: wc(rgb('#a5503a')),
     bayW: 0.18,
     lit,
     boarded,
@@ -849,13 +866,13 @@ function buildFireStation(lot: Lot): void {
   const tTop = windowedBlock(f, tU0, v0, u1, tV1, 0.008, 4, {
     wall: brick,
     trim: white,
-    roof: wc(P.slateDark),
+    roof: wc(rgb('#a5503a')),
     lit,
     boarded,
     parapet: false,
     blind: [3],
   }, lot.tx * 107 + lot.ty);
-  const rTop = pitchedRoof(f, tU0, v0, u1, tV1, tTop, 0.08, wc(P.slateDark), {
+  const rTop = pitchedRoof(f, tU0, v0, u1, tV1, tTop, 0.08, wc(rgb('#a5503a')), {
     kind: 'hip',
     overhang: 0.012,
     trim: white,
@@ -924,7 +941,7 @@ function buildPoliceStation(lot: Lot): void {
   const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, 2, {
     wall: stone,
     trim: ltrim,
-    roof: wc(P.flatRoof[0]),
+    roof: wc(rgb('#6f8296')),
     bayW: 0.16,
     piers: true,
     lit,
@@ -934,7 +951,7 @@ function buildPoliceStation(lot: Lot): void {
   const top2 = windowedBlock(f, u0 + 0.1, v0 + 0.08, u1 - 0.1, v1 - 0.08, topY, 1, {
     wall: shade(stone, 0.96),
     trim: ltrim,
-    roof: wc(P.flatRoof[1]),
+    roof: wc(rgb('#7b8ea1')),
     lit,
     boarded,
   }, lot.tx * 113 + lot.ty);

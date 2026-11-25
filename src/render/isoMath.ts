@@ -7,7 +7,14 @@ import {
   TILE_W,
   Tile,
 } from '../types.ts';
-import type { TerrainMeshCache } from './terrainMesh.ts';
+import type { TerrainMeshCache, ViewTileCorners } from './terrainMesh.ts';
+
+/**
+ * Optional override for the view-space corner heights (in elevation levels) used by picking.
+ * The 3D renderer exaggerates natural relief (terrainField liftRelief), so it supplies the rendered
+ * surface heights here; the 2D renderer leaves it undefined and the linear mesh corners are used.
+ */
+export type ViewCornerProvider = (tiles: Tile[][], tx: number, ty: number, rot: CameraRotation) => ViewTileCorners;
 
 export const MIN_ZOOM = 0.13;
 export const MAX_ZOOM = 2.8;
@@ -166,7 +173,8 @@ export function screenToTileElevated(
   cam: CameraState,
   viewportW: number,
   viewportH: number,
-  mesh?: TerrainMeshCache
+  mesh?: TerrainMeshCache,
+  cornerProvider?: ViewCornerProvider
 ): { tx: number; ty: number } {
   const rot = getCameraRotation(cam);
   const isoX = (sx - viewportW / 2) / cam.zoom + cam.x;
@@ -181,8 +189,10 @@ export function screenToTileElevated(
 
   // Scan candidate tiles front-to-back in rotated view space (descending rx + ry)
   const candidates: Array<{ tile: Tile; depth: number }> = [];
-  for (let dry = -1; dry <= 3; dry++) {
-    for (let drx = -1; drx <= 3; drx++) {
+  // Lifted 3D relief can rise well above 4 elevation levels, so scan further down-screen when overridden.
+  const reach = cornerProvider ? 6 : 3;
+  for (let dry = -1; dry <= reach; dry++) {
+    for (let drx = -1; drx <= reach; drx++) {
       const crx = baseRx + drx;
       const cry = baseRy + dry;
       const { tx, ty } = unrotateTileIndex(crx, cry, rot);
@@ -196,7 +206,7 @@ export function screenToTileElevated(
   for (const { tile: t } of candidates) {
     const top = tileToScreenElevated(t.x, t.y, t.elevation, cam, viewportW, viewportH);
     if (mesh) {
-      const corners = mesh.getViewTileCorners(tiles, t.x, t.y, rot);
+      const corners = cornerProvider ? cornerProvider(tiles, t.x, t.y, rot) : mesh.getViewTileCorners(tiles, t.x, t.y, rot);
       const pN: [number, number] = [top.x, top.y + (t.elevation - corners.hN) * ELEVATION_PX * z];
       const pE: [number, number] = [top.x + hw, top.y + hh + (t.elevation - corners.hE) * ELEVATION_PX * z];
       const pS: [number, number] = [top.x, top.y + TILE_H * z + (t.elevation - corners.hS) * ELEVATION_PX * z];

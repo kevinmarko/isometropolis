@@ -95,7 +95,7 @@ vec3 cAbyss = pow(vec3(0.071, 0.247, 0.541), vec3(2.2));
 vec3 wc = mix(cLagoon, cShelf, smoothstep(0.1, 1.0, depW));
 wc = mix(wc, cMid, smoothstep(1.5, 1.8, depW));
 wc = mix(wc, cDeep, smoothstep(2.6, 3.2, depW));
-wc = mix(wc, cAbyss, smoothstep(6.5, 8.5, depW));
+wc = mix(wc, cAbyss, smoothstep(5.5, 9.5, depW));
 // faint pale lip on the shelf break (reads as the reef edge in ref art)
 float lip = smoothstep(1.3, 1.52, depW) * (1.0 - smoothstep(1.52, 1.75, depW));
 wc = mix(wc, cShelf * 1.25, lip * 0.35);
