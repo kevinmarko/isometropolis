@@ -303,7 +303,7 @@ try {
   }
 
   // Every switch in src/render3d/perf/perfFlags.ts (keep in sync when one is added).
-  const OFF = { farTrees: false, farThin: false, farBlobs: false, farWater: false, terrainLod: false, tightCull: false, shadowFit: false, shadowRes: false, shadowSun: false, dynShadow: false };
+  const OFF = { farTrees: false, farThin: false, farBlobs: false, farWater: false, farTerrainMerge: false, farStrataBands: false, terrainLod: false, tightCull: false, shadowFit: false, shadowRes: false, shadowSun: false, dynShadow: false };
   const modes = NO_AB ? [['on', null]] : [['off', OFF], ['on', null]];
   const results = [];
   for (const s of shots) {

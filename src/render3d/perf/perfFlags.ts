@@ -16,6 +16,13 @@ export interface PerfAB {
   farBlobs?: boolean;
   /** per-frame: far zoom draws the merged (coplanar-quad) terrain LOD instead of the full terraced mesh. */
   terrainLod?: boolean;
+  /** rebuild: far terrain LOD merges flat plain tiles across the chunk into larger rectangles and slices planar
+   *  riser quads into strata as whole quads (perf/farTerrainMerge.ts). Off = the old far output, byte for byte
+   *  (also disables `farStrataBands`). Near zoom is unaffected either way. */
+  farTerrainMerge?: boolean;
+  /** rebuild (needs `farTerrainMerge`): far terrain risers draw limestone strata two per band (mean colour) instead
+   *  of one per band; the only part of the far terrain merge with a visible per-pixel difference. */
+  farStrataBands?: boolean;
   /** per-frame: tight per-chunk culling against the view + sun-shadow footprint (off = the old padded box test). */
   tightCull?: boolean;
   /** per-frame: shadow camera fitted to the visible ground footprint (off = the old square around the target). */

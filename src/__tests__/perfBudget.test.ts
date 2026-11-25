@@ -40,18 +40,20 @@ import { getTerrainMeshCache } from '../render/sprites.ts';
 /**
  * Triangle budgets (whole 256x256 showcase map, every chunk). Measured 2026-11-25 after the perf-internals round:
  *   layer      near       far
- *   ground   1,292.9k   625.3k   (terrain merged far grid + 1-triangle far tree blobs)
+ *   ground   1,292.9k   408.2k   (terrain merged far grid + far terrain merge + 1-triangle far tree blobs;
+ *                                  far was 625.3k before perf/farTerrainMerge.ts: plain-tile rectangles, per-quad
+ *                                  and paired far strata)
  *   solid      242.6k   174.4k
  *   emissive    51.4k    26.7k
  *   glass        3.2k     2.5k
  *   metal       49.7k    29.3k
  *   water      224.5k   224.5k   (no water LOD yet)
  *   trees    2,719.3k   444.6k   (near: full trees; far: 8/4-triangle trees, dense stands thinned)
- *   TOTAL    4,583.7k 1,527.3k
+ *   TOTAL    4,588.5k 1,310.0k   (far was 1,527.3k before the far terrain merge)
  * Building layers get ~40% headroom (districts/archetypes are still landing); terrain, water and trees ~20-25%.
  */
 const BUDGET: Record<BudgetLayer, { near: number; far: number }> = {
-  ground: { near: 1_550_000, far: 750_000 },
+  ground: { near: 1_550_000, far: 490_000 },
   solid: { near: 340_000, far: 245_000 },
   emissive: { near: 72_000, far: 38_000 },
   glass: { near: 6_000, far: 5_000 },
@@ -59,7 +61,7 @@ const BUDGET: Record<BudgetLayer, { near: number; far: number }> = {
   water: { near: 280_000, far: 140_000 },
   trees: { near: 3_250_000, far: 535_000 },
 };
-const TOTAL_BUDGET = { near: 5_400_000, far: 1_850_000 };
+const TOTAL_BUDGET = { near: 5_400_000, far: 1_650_000 };
 
 describe('scene triangle budget (whole showcase)', () => {
   let lod: SceneBudget;
@@ -96,8 +98,8 @@ describe('scene triangle budget (whole showcase)', () => {
   it('far LOD keeps its savings (content-independent ratios)', () => {
     const L = lod.layers;
     for (const l of BUDGET_LAYERS) expect(L[l].far, l).toBeLessThanOrEqual(L[l].near);
-    // terrain merged grid + far blobs: measured 0.48
-    expect(L.ground.far / L.ground.near).toBeLessThan(0.6);
+    // terrain merged grid + far terrain merge + far blobs: measured 0.32 (0.48 before the far terrain merge)
+    expect(L.ground.far / L.ground.near).toBeLessThan(0.4);
     // far trees: measured 0.16
     expect(L.trees.far / L.trees.near).toBeLessThan(0.25);
     // building LOD (solid + emissive + glass + metal): measured 0.67
@@ -106,7 +108,7 @@ describe('scene triangle budget (whole showcase)', () => {
     expect(bFar / bNear).toBeLessThan(0.8);
     // far water (open water merged, shelf tiles 2x2): measured 0.52
     expect(L.water.far / L.water.near).toBeLessThan(0.6);
-    // whole scene: measured 0.33
+    // whole scene: measured 0.26 (0.33 before the far terrain merge and far water)
     expect(lod.far / lod.near).toBeLessThan(0.42);
   });
 });
