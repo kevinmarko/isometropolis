@@ -1066,6 +1066,90 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 2,
     summary: 'Compact 1x1 transformer relay extending municipal Grid Power across bridges and rural corridors with zero smog.',
   },
+  courthouse: {
+    type: 'courthouse',
+    label: 'Hall of Justice',
+    woodCost: 14,
+    stoneCost: 18,
+    goldCost: 12,
+    maxHp: 190,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Courthouse (Age II+): extends Precinct-grade safety coverage over r=12, adds +2 Gold in fines and +20 Land Value nearby.',
+  },
+  post_office: {
+    type: 'post_office',
+    label: 'Royal Post Office',
+    woodCost: 10,
+    stoneCost: 10,
+    goldCost: 8,
+    maxHp: 150,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Post Office (Age II+): mail sorting hall that lifts commercial Gold +2.6 and Lore +0.8, with +12 Land Value around it.',
+  },
+  museum: {
+    type: 'museum',
+    label: 'City Museum',
+    woodCost: 24,
+    stoneCost: 34,
+    goldCost: 26,
+    maxHp: 240,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 5,
+    summary: '2x2 City Museum (Age III+): tourism Gold +4.5, Lore +5, education aura r=8 and +26 Land Value over r=5.',
+  },
+  lighthouse: {
+    type: 'lighthouse',
+    label: 'Harbour Lighthouse',
+    woodCost: 8,
+    stoneCost: 16,
+    goldCost: 6,
+    maxHp: 170,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: 'Coastal Lighthouse (place on a shore tile): +1.5 Gold, +0.5 Gold per dock, ferry or seaport (max +4) and +12 Land Value; beacon sweeps at night.',
+  },
+  cathedral: {
+    type: 'cathedral',
+    label: 'Grand Cathedral',
+    woodCost: 30,
+    stoneCost: 48,
+    goldCost: 24,
+    maxHp: 280,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 6,
+    summary: '2x2 Grand Cathedral (Age II+): Faith +2.6, Lore +3 and +30 Land Value over r=6. Its spire is a neighbourhood landmark.',
+  },
+  observation_tower: {
+    type: 'observation_tower',
+    label: 'Sky Needle',
+    woodCost: 16,
+    stoneCost: 40,
+    goldCost: 36,
+    maxHp: 230,
+    housing: 0,
+    minEra: 4,
+    territoryRadius: 5,
+    summary: 'Observation tower (Age IV+): tourism Gold +5, Lore +2 and a wide +24 Land Value aura over r=7. Lit crown at night.',
+  },
+  service_plaza: {
+    type: 'service_plaza',
+    label: 'Motorway Service Plaza',
+    woodCost: 8,
+    stoneCost: 10,
+    goldCost: 10,
+    maxHp: 150,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 3,
+    summary: 'Highway services (Age III+): must touch an expressway, elevated highway, ramp or interchange. Earns Gold from passing highway traffic (up to +6).',
+  },
 };
 
 export type MegaWonderId =
@@ -1141,6 +1225,7 @@ export function isMegaWonder(st: StructureType): st is MegaWonderId {
 export function getFixedMultiTileDims(st: StructureType): { w: number; h: number } | null {
   if (st === 'cargo_seaport') return { w: 2, h: 2 };
   if (st === 'freight_depot') return { w: 2, h: 1 };
+  if (st === 'museum' || st === 'cathedral') return { w: 2, h: 2 };
   if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     return { w: def.width, h: def.height };
@@ -1297,6 +1382,8 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_parking',
   'civ_freight_depot',
   'civ_substation',
+  'civ_courthouse',
+  'civ_post_office',
 ]);
 
 export function isSizableDecreeTool(tool: ToolId): boolean {
@@ -1703,6 +1790,23 @@ export const ROAD_STYLE_DEFS: Record<RoadStyle, RoadStyleDef> = {
 
 export function getEffectiveRoadStyle(t: { roadStyle?: RoadStyle }): RoadStyle {
   return t.roadStyle ?? 'cobble';
+}
+
+/**
+ * True for any piece of the motorway network: a surface expressway (or highway bridge), an elevated highway deck,
+ * an on-ramp or an interchange. Used by highway services and regional motorway links.
+ */
+export function isHighwayTile(
+  t: { structure: StructureType; roadStyle?: RoadStyle; elevatedDeck?: { kind: 'highway' | 'el_rail' } } | undefined
+): boolean {
+  if (!t) return false;
+  if (t.elevatedDeck?.kind === 'highway') return true;
+  if (t.structure === 'highway_ramp' || t.structure === 'highway_interchange') return true;
+  if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'drawbridge') {
+    const st = getEffectiveRoadStyle(t);
+    return st === 'highway' || st === 'highway_elevated';
+  }
+  return false;
 }
 
 export function hasSubwayStation(
@@ -3341,6 +3445,111 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     dragLine: true,
     shortcut: '',
     description: 'Compact 1x1 power transformer (Age III+) boosting Grid Power conductivity across bridges with zero smog.',
+  },
+  civ_courthouse: {
+    id: 'civ_courthouse',
+    label: 'Decree: Hall of Justice',
+    shortLabel: 'Courthouse',
+    icon: '⚖️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 18,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Courthouse (Age II+): extends Precinct-grade safety coverage over r=12, adds +2 Gold in fines and +20 Land Value nearby.',
+  },
+  civ_post_office: {
+    id: 'civ_post_office',
+    label: 'Decree: Royal Post Office',
+    shortLabel: 'Post Office',
+    icon: '📮',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 10,
+    goldCost: 8,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Post Office (Age II+): mail sorting hall that lifts commercial Gold +2.6 and Lore +0.8, with +12 Land Value around it.',
+  },
+  civ_museum: {
+    id: 'civ_museum',
+    label: 'Decree: City Museum',
+    shortLabel: 'Museum 2×2',
+    icon: '🏺',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 24,
+    stoneCost: 34,
+    goldCost: 26,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2x2 City Museum (Age III+): tourism Gold +4.5, Lore +5, education aura r=8 and +26 Land Value over r=5.',
+  },
+  civ_lighthouse: {
+    id: 'civ_lighthouse',
+    label: 'Decree: Harbour Lighthouse',
+    shortLabel: 'Lighthouse',
+    icon: '🗼',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 16,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Coastal Lighthouse (place on a shore tile): +1.5 Gold, +0.5 Gold per dock, ferry or seaport (max +4) and +12 Land Value; beacon sweeps at night.',
+  },
+  civ_cathedral: {
+    id: 'civ_cathedral',
+    label: 'Decree: Grand Cathedral',
+    shortLabel: 'Cathedral 2×2',
+    icon: '⛪',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 30,
+    stoneCost: 48,
+    goldCost: 24,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2x2 Grand Cathedral (Age II+): Faith +2.6, Lore +3 and +30 Land Value over r=6. Its spire is a neighbourhood landmark.',
+  },
+  civ_observation_tower: {
+    id: 'civ_observation_tower',
+    label: 'Decree: Sky Needle',
+    shortLabel: 'Sky Needle',
+    icon: '🗼',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 40,
+    goldCost: 36,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Observation tower (Age IV+): tourism Gold +5, Lore +2 and a wide +24 Land Value aura over r=7. Lit crown at night.',
+  },
+  civ_service_plaza: {
+    id: 'civ_service_plaza',
+    label: 'Decree: Motorway Service Plaza',
+    shortLabel: 'Services',
+    icon: '⛽',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 10,
+    goldCost: 10,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Highway services (Age III+): must touch an expressway, elevated highway, ramp or interchange. Earns Gold from passing highway traffic (up to +6).',
   },
   level_terrain: {
     id: 'level_terrain',

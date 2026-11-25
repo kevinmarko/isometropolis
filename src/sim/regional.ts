@@ -63,8 +63,14 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
   };
 
   const inspectBorderTile = (side: 'N' | 'S' | 'E' | 'W', t: Tile | undefined) => {
-    if (!t || t.ownerCivId === null || t.buildProgress < 100) return;
+    if (!t || t.ownerCivId === null) return;
     const civId = t.ownerCivId;
+    // An elevated highway deck is live as soon as it is laid (its ground tile may be empty land), so a 2-tile
+    // El-Hwy that runs off the map edge opens a regional motorway link just like a surface expressway.
+    if (t.elevatedDeck?.kind === 'highway' && !t.elevatedDeck.isRamp) {
+      register(side, t.x, t.y, 'highway', civId);
+    }
+    if (t.buildProgress < 100) return;
     if (
       (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'drawbridge') &&
       getEffectiveRoadStyle(t) === 'highway'
