@@ -57,6 +57,15 @@ export type ArchetypeId =
   | 'canoe'
   | 'trireme'
   | 'tribal_rider'
+  | 'wyrm'
+  | 'sky_drake'
+  | 'star_wyrm'
+  | 'earth_titan'
+  | 'iron_colossus'
+  | 'crystal_titan'
+  | 'leviathan'
+  | 'abyssal_kraken'
+  | 'void_kraken'
   | 'interceptor'
   | 'celestial'
   | 'starbow'
@@ -118,6 +127,15 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'canoe',
   'trireme',
   'tribal_rider',
+  'wyrm',
+  'sky_drake',
+  'star_wyrm',
+  'earth_titan',
+  'iron_colossus',
+  'crystal_titan',
+  'leviathan',
+  'abyssal_kraken',
+  'void_kraken',
   'interceptor',
   'celestial',
   'starbow',
@@ -180,6 +198,15 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   canoe: 32,
   trireme: 32,
   tribal_rider: 48,
+  wyrm: 12,
+  sky_drake: 12,
+  star_wyrm: 12,
+  earth_titan: 12,
+  iron_colossus: 12,
+  crystal_titan: 12,
+  leviathan: 12,
+  abyssal_kraken: 12,
+  void_kraken: 12,
   interceptor: 64,
   celestial: 128,
   starbow: 96,
@@ -243,6 +270,15 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   canoe: true,
   trireme: true,
   tribal_rider: true,
+  wyrm: false, // monster: never realm-tinted
+  sky_drake: false,
+  star_wyrm: false,
+  earth_titan: false,
+  iron_colossus: false,
+  crystal_titan: false,
+  leviathan: false,
+  abyssal_kraken: false,
+  void_kraken: false,
   interceptor: true,
   celestial: true,
   starbow: true,
@@ -306,6 +342,15 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   canoe: true,
   trireme: true,
   tribal_rider: true,
+  wyrm: true,
+  sky_drake: true,
+  star_wyrm: true,
+  earth_titan: true,
+  iron_colossus: true,
+  crystal_titan: true,
+  leviathan: true,
+  abyssal_kraken: true,
+  void_kraken: true,
   interceptor: true,
   celestial: true,
   starbow: true,

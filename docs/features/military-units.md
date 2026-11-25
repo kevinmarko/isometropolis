@@ -222,11 +222,47 @@ Every unit now resolves its model through `resolveUnitArch(u)` in `src/render3d/
   - Capture before-artifacts before changing anything, as the geometry-hash baseline always does.
 - **Lab captures:** `v6_era1_close.png`, `v6_rider_detail.png` and `v6_rider_solo.png`.
 
+## Round 7: monster era variants
+Each monster now has one body builder that takes a palette: `addDragon`, `addBehemoth` and `addKraken`, with the palettes `RED_DRAGON`, `STONE_BEHEMOTH` and `PURPLE_KRAKEN`. A variant is a palette plus a few era add-ons.
+- The base dragon, behemoth and kraken are **byte-identical** to before. A geometry hash was compared before and after the refactor, which proves the palette version reproduces them exactly.
+- All 59 earlier archetypes are unchanged too. 68 archetypes in total.
+- The mapping is in `ERA_KIT`:
+  - `PRIMAL_MONSTERS` is spread into both the Age I and Age II kits;
+  - the modern and astral kits name their monsters directly.
+
+| Archetype | Era | Tris | Look |
+|-----------|-----|-----:|------|
+| wyrm | I–II | 490 | Moss-green scales, pale belly, brown and grey wings, amber maw and eyes, **feathered ruff** behind the head, feather tufts on the wing tips (they flap) |
+| earth_titan | I–II | 340 | Brown rock, bright moss caps, **green life-glow** core and eyes, **a gnarled tree growing from its back** (no crystal shards) |
+| leviathan | I–II | 368 | Deep green, pale tentacle tips, **barnacle** warts, amber eyes, kelp ribbons on the dome |
+| sky_drake | IV | 552 | Gunmetal and slate, pale-cyan wing undersides, armoured head plate, **cyan reactor core** in the chest, **twin tail thrusters**, cyan plasma maw and eyes (night glow), **red strobe** on the tail tip |
+| iron_colossus | IV | 372 | Slate and gunmetal, **cyan reactor core** and eyes, **twin exhaust stacks** with glowing vents and rivet bands, red strobe on the brow |
+| abyssal_kraken | IV | 394 | Near-black, **cyan bioluminescent** tips, spots and eyes (night glow), a **salvaged hull plate** fused to the mantle with a trailing cable, its **red beacon still blinking** |
+| star_wyrm | V | 588 | Indigo scales, **violet crystal wings**, gold horns and claws, a **gold halo crown**, glowing star spots on the body and wings |
+| crystal_titan | V | 352 | Marble body, gold shoulder caps and tusks, violet crystal shards and core, **floating gold halo** |
+| void_kraken | V | 410 | Indigo starfield skin, glowing violet tentacle tips, star-white spots, gold eyes, **a ring of violet light** over the dome |
+
+- **Sim fix, display-only:** `castDivinePower` in `src/sim/elements.ts` spawned god-power dragons, behemoths and krakens with a hardcoded `era: 4`. They now take `chosenCiv.era`.
+  - A monster's `era` drives no gameplay. The only era-dependent unit code is tram and train speed and civ trade, all checked.
+  - Siege bosses already used the attacked city's era. So a Dawn Tribes world now gets a wyrm, not an Age IV sky drake.
+- **Tests (`militaryUnitArch.test.ts`, new `AD8 monster era variants` block):**
+  - the 5-era monster mapping;
+  - every variant is non-tintable, with `aTint = 0` on every vertex, and within the 700-tri budget;
+  - a sim test: a dragon summoned in Age II has `era 2` and renders as `wyrm`; a behemoth summoned in Age V is a `crystal_titan`.
+- **`r2_people_miracles_render.test.ts`:**
+  - Its era-4 spawn test now expects `dynamic-sky_drake`, `-iron_colossus` and `-abyssal_kraken`.
+  - It counts 68 archetypes and treats the three kraken variants as water models.
+  - The six flying and walking variants join the `animatedMinY` sweep, the wyrms' wings through the wing-roll branch.
+- **Lab:** `lab2.html` gained a `?mon=dragon,behemoth,kraken` parameter. Captures:
+  - `v7_monsters_grid.png` (all four tiers);
+  - `v7_monsters_close.png` (land and sea close-ups);
+  - `v7_titans.png` (the behemoths' back features).
+
 ## Not done / follow-ups
-- **Mage, dragon, behemoth and kraken** have no era variants. Monsters are era-less by design.
+- **Mage** has no era variants (wizards are timeless). Nothing else on the AD8 list is open.
 
 ## Verification
-- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`. Round 3: 30 files, 635 tests pass; `npm run test:fast` (what CI runs) 152. Round 4, on `main` after the gameplay overhaul: 36 files, 682 tests; `test:fast` 199. Round 5: 36 files, 683 tests; `test:fast` 195. Round 6: the same 683 and 195. Since PR #14, CI also runs the full suite, so `animatedMinY` is now checked on every push.
+- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`. Round 3: 30 files, 635 tests pass; `npm run test:fast` (what CI runs) 152. Round 4, on `main` after the gameplay overhaul: 36 files, 682 tests; `test:fast` 199. Round 5: 36 files, 683 tests; `test:fast` 195. Round 6: the same 683 and 195. Round 7, on the latest `main`: 38 files, 696 tests; `test:fast` 206. Since PR #14, CI also runs the full suite, so `animatedMinY` is now checked on every push.
 - Visual check:
   - A throwaway lab page in `captures/military-units/` (git-ignored) renders every model with the real `getDynamicVehicleMaterial()`, in 4 realm colours, at game zoom (2.8) and close up.
   - It compares against `main` in a second worktree.
