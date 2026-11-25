@@ -1,15 +1,19 @@
-# CI: on every pull request and on pushes to main, two jobs run in parallel:
+# CI: on pull requests and on pushes to main, two jobs run in parallel:
 #
 # - "Build and fast tests" (~2.5 min): `npm run build` is `tsc --noEmit && vite build`, so it covers the type check
 #   (vitest strips types without checking them, so tests alone would miss type errors), then `npm run test:fast`
 #   (everything except the HEAVY_TESTS in vitest.config.ts). Quick feedback.
-# - "Full test suite" (~10 min): `npm test`, every test including the heavy E2E / simulation / whole-map files.
+# - "Full test suite" (~7.5 min): `npm test`, every test including the heavy E2E / simulation / whole-map files.
 #   GitHub's 2-vCPU runner runs each test ~2.2x slower than a 4-core dev machine, so this job raises the default
 #   per-test timeout to 45 s with TEST_TIMEOUT_MS (vitest.config.ts); the timeout only catches hangs.
+#   To save Actions minutes it skips draft PRs: it runs on pushes to main, manual runs, and PRs that are not drafts
+#   (including the moment a draft is marked "Ready for review", hence `ready_for_review` below).
 name: CI
 
 on:
   pull_request:
+    # The default types plus ready_for_review, so marking a draft ready runs the full suite right away.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch: # "Run workflow" button in the Actions tab
@@ -47,6 +51,8 @@ jobs:
 
   full:
     name: Full test suite
+    # Skipped (shown as such in the checks list) on draft PRs; always runs on push and workflow_dispatch.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
