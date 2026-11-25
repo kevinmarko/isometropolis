@@ -11,10 +11,15 @@
  * test passed. CPU contention from parallel workers stretches those blocked periods, which is why the error
  * looked intermittent.
  *
- * The fix: after each test, wait for one `setImmediate`. Its callback runs in the "check" phase, which comes
+ * The fix: after each test, wait for `setImmediate` twice. Its callback runs in the "check" phase, which comes
  * after "poll", so the loop has to process pending RPC replies before the next test starts. (`setTimeout(0)`
- * would not be enough: it can resolve inside the same timers phase and skip poll.) This adds well under 1 ms
- * per test.
+ * would not be enough: it can resolve inside the same timers phase and skip poll.) The second hop covers tests
+ * that were themselves started from a poll-phase callback: a single immediate would then fire in that same
+ * iteration's check phase without a fresh poll, while an immediate queued from inside an immediate always runs in
+ * the next iteration, after its poll phase. This adds well under 1 ms per test.
+ *
+ * The native setImmediate is captured when this file loads, before any test runs, so a test that calls
+ * vi.useFakeTimers() (which replaces the global) cannot turn this hook into a hang.
  *
  * Limitation: this cannot help a single synchronous test that runs longer than 60 s by itself. Keep each heavy
  * test well under that (the scene budget test in perfBudget.test.ts takes about 11 s alone).
@@ -23,5 +28,6 @@ import { afterEach } from 'vitest';
 
 // Vitest runs in Node, but tsconfig only has browser libs (there is no @types/node), so declare the one Node global this needs.
 declare const setImmediate: (callback: () => void) => unknown;
+const realSetImmediate = setImmediate;
 
-afterEach(() => new Promise<void>((resolve) => setImmediate(resolve)));
+afterEach(() => new Promise<void>((resolve) => realSetImmediate(() => realSetImmediate(resolve))));
