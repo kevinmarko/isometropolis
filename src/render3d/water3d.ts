@@ -39,6 +39,9 @@ interface WaterTile {
   kind: 0 | 1 | 2;
 }
 
+/** World units each merged far open-water rectangle overlaps its neighbours (~0.25 px at zoom 0.75). */
+const FAR_RECT_OVERLAP = 0.01;
+
 export function buildWaterChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1 } = ctx;
   const w = ctx.batches.water;
@@ -110,7 +113,10 @@ export function buildWaterChunk(ctx: ChunkBuildContext): void {
   if (merged) {
     const far = lod!.lodFar!;
     for (const r of merged.rects) {
-      const ax = r.i0, az = r.j0, bx = r.i1, bz = r.j1;
+      // Grown by FAR_RECT_OVERLAP on every side: a big quad's edge passes the vertices its finer neighbours put on
+      // that edge (a T-junction), and rounding then leaves pixel cracks along it. Water is a flat, opaque plane and
+      // these rectangles are open water, so a hair of coplanar overlap into neighbouring water hides nothing.
+      const ax = r.i0 - FAR_RECT_OVERLAP, az = r.j0 - FAR_RECT_OVERLAP, bx = r.i1 + FAR_RECT_OVERLAP, bz = r.j1 + FAR_RECT_OVERLAP;
       if (r.diag) {
         push(far, ax, az, r.a); push(far, ax, bz, r.d); push(far, bx, bz, r.c);
         push(far, ax, az, r.a); push(far, bx, bz, r.c); push(far, bx, az, r.b);
