@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run --testTimeout=15000",
+    "perf:bench": "node tools/perfbench.mjs",
     "test:fast": "vitest run --project fast --testTimeout=15000"
   },
   "dependencies": {
