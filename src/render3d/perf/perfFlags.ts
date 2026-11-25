@@ -25,6 +25,10 @@ export interface PerfAB {
   shadowRes?: boolean;
   /** per-frame: static scene shadows refresh only when the sun moves noticeably (off = the old 0.002 day step). */
   shadowSun?: boolean;
+  /** per-frame: moving casters (vehicles, people, boats) get their own shadow map re-rendered every frame
+   *  (perf/dynShadow.ts), so their shadows follow them and the static map needs no timer refresh (off = moving
+   *  casters in the static map, refreshed every 24 frames near / 96 far). */
+  dynShadow?: boolean;
 }
 
 export function perfOn(key: keyof PerfAB): boolean {

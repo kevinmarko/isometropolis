@@ -54,6 +54,7 @@ import { buildBuildingsChunk } from './buildings3d.ts';
 import { buildVegetationChunk } from './vegetation3d.ts';
 import { DynamicLayer3D } from './dynamic3d.ts';
 import { perfOn } from './perf/perfFlags.ts';
+import { dynShadowMapSize, installDynShadowChunk } from './perf/dynShadow.ts';
 import {
   SHADOW_FAR_TEXEL_PX,
   boxLightRect,
@@ -608,6 +609,19 @@ export class Renderer3D {
   public readonly scene = new THREE.Scene();
   public readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
   private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
+  /** Companion of the sun that only carries the moving-caster shadow map (intensity 0; perf/dynShadow.ts). */
+  private readonly sunDyn = new THREE.DirectionalLight(0xffffff, 0);
+  private dynShadowOk = false;
+  private dynRoot: THREE.Object3D | null = null;
+  /** Moving casters are in the companion map this frame (near zoom); otherwise they are in the static map. */
+  private dynLive = false;
+  /** The companion map must be rendered once (to clear it) although it is idle. */
+  private dynClearPending = true;
+  private readonly _staticShadowLights: THREE.Light[] = [];
+  private readonly _dynShadowLights: THREE.Light[] = [this.sunDyn];
+  /** Sun light/target placement of the last static shadow fit (snapped); the moving-caster map reuses it. */
+  private readonly _shadowLightPos = new THREE.Vector3();
+  private readonly _shadowTargetPos = new THREE.Vector3();
   private readonly hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5b6b3c, 0.55);
   private readonly chunks: ChunkEntry[] = [];
   private composer: EffectComposer | null = null;
@@ -693,7 +707,7 @@ export class Renderer3D {
   private recvMinW = -Infinity;
   private readonly _rebuiltIdx: number[] = [];
   /** Last frame's culling / shadow-map numbers (perf captures, `__isoDebug.r3d().getCullStats()`). */
-  private readonly cullStats = { view: 0, shadowOnly: 0, mapW: 0, mapH: 0, texelPx: 0, shadowRefreshes: 0 };
+  private readonly cullStats = { view: 0, shadowOnly: 0, mapW: 0, mapH: 0, texelPx: 0, shadowRefreshes: 0, dynShadow: 0 };
   private lampPoolsDirty = false;
   private pendingJob: PendingChunkJob | null = null;
   private readonly dirtyQueue: number[] = [];
@@ -713,17 +727,42 @@ export class Renderer3D {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     // Shadow-only caster chunks (SHADOW_ONLY_LAYER) must be drawn by the shadow pass but not the main pass.
+    // With the moving-caster map on, the sun's (static) map is rendered with the dynamic layer hidden and the
+    // companion map with the dynamic layer only (its root passed as the scene). Each light's own
+    // `shadow.needsUpdate` decides whether its map is redrawn this frame.
     const shadowMap = this.renderer.shadowMap;
     const renderShadows = shadowMap.render.bind(shadowMap);
     shadowMap.render = (lights, scene, camera) => {
       const mask = camera.layers.mask;
       camera.layers.enable(SHADOW_ONLY_LAYER);
       try {
-        renderShadows(lights, scene, camera);
+        const dyn = this.sunDyn.castShadow ? this.dynRoot : null;
+        if (!dyn || !lights.includes(this.sunDyn)) {
+          renderShadows(lights, scene, camera);
+          return;
+        }
+        const stat = this._staticShadowLights;
+        stat.length = 0;
+        for (const l of lights) if (l !== this.sunDyn) stat.push(l);
+        const vis = dyn.visible;
+        if (this.dynLive) dyn.visible = false; // idle (far zoom): moving casters stay in the static map
+        try {
+          renderShadows(stat, scene, camera);
+          // The companion pass clears its map first; with the layer hidden (idle, or a hidden dynamic layer) it
+          // stays empty, so no stale moving shadows remain.
+          if (this.sunDyn.shadow.needsUpdate) {
+            dyn.visible = vis && this.dynLive;
+            shadowMap.needsUpdate = true; // the static call above cleared it
+            renderShadows(this._dynShadowLights, dyn as THREE.Scene, camera);
+          }
+        } finally {
+          dyn.visible = vis;
+        }
       } finally {
         camera.layers.mask = mask;
       }
     };
+    this.dynShadowOk = installDynShadowChunk();
     this.renderer.info.autoReset = false;
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -739,10 +778,16 @@ export class Renderer3D {
     this.scene.background = this.skyTex;
     this.scene.fog = this.fog;
     this.sun.castShadow = true;
+    this.sun.shadow.autoUpdate = false; // redrawn only when the render loop sets shadow.needsUpdate
     this.sun.shadow.mapSize.set(4096, 4096);
+    this.sunDyn.castShadow = false; // switched on per frame (`__perfAB.dynShadow`)
+    this.sunDyn.shadow.autoUpdate = false;
     this.applyShadowTierParams();
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
+    // After the sun: shadow-casting lights keep scene order, so the sun is shadow 0 and this is shadow 1.
+    this.scene.add(this.sunDyn);
+    this.scene.add(this.sunDyn.target);
     this.scene.add(this.hemi);
     this.scene.add(this.nightAmbient);
 
@@ -778,6 +823,7 @@ export class Renderer3D {
     this.scene.add(this.miracleRingMesh);
 
     this.dynamic = new DynamicLayer3D(this.scene);
+    this.dynRoot = this.scene.getObjectByName('dynamic-layer-3d') ?? null;
     this.weather = new Weather3D(this.scene);
     this.setupComposer();
   }
@@ -1006,6 +1052,8 @@ void main() {
     this.sun.shadow.normalBias = hi ? 0.015 : 0.022;
     this.shadowBaseRadius = hi ? 3.2 : 1.8;
     this.sun.shadow.radius = this.shadowBaseRadius;
+    this.sunDyn.shadow.bias = this.sun.shadow.bias;
+    this.sunDyn.shadow.normalBias = this.sun.shadow.normalBias;
   }
 
   public setQuality(q: Quality3D): void {
@@ -1176,6 +1224,7 @@ void main() {
     this.miracleRingMesh.geometry.dispose();
     (this.miracleRingMesh.material as THREE.Material).dispose();
     this.sun.shadow.map?.dispose();
+    this.sunDyn.shadow.map?.dispose();
     this.scene.environment?.dispose();
     this.scene.environment = null;
     this.renderer.dispose();
@@ -1747,6 +1796,23 @@ void main() {
       ? sunMovedNoticeably(sunShadowShift(this._lastShadowSunFwd, this._sunFwd), Math.max(yMax, this.casterYMax) - yMin, cam.zoom * PX_PER_UNIT, dayDelta)
       : dayDelta > 0.002;
     const dynFrames = sunPolicy && farTrees ? SHADOW_DYN_FRAMES_FAR : 24;
+    // Moving casters in their own per-frame map (perf/dynShadow.ts) at near zoom: their shadows follow them and the
+    // static map needs no timer refresh. At far zoom (same hysteresis as the coarse shadow texel) a car is ~2 px and
+    // a person sub-pixel, so the ~110k-triangle per-frame pass is not worth it: the companion map idles (cleared,
+    // 512²) and moving casters go back into the static map on its timer. The companion light itself stays on, as
+    // switching `castShadow` changes the light setup and recompiles every material.
+    const dynOn = shadowsOn && this.dynShadowOk && this.dynRoot !== null && perfOn('dynShadow');
+    if (this.sunDyn.castShadow !== dynOn) {
+      this.sunDyn.castShadow = dynOn;
+      this.forceShadowNext = true;
+      this.dynClearPending = true;
+    }
+    const dynLive = dynOn && !this.shadowFarTexel;
+    if (this.dynLive !== dynLive) {
+      this.dynLive = dynLive;
+      this.forceShadowNext = true; // the static map gains or loses the moving casters
+      this.dynClearPending = true;
+    }
     const refresh =
       canShadow &&
       (this.forceShadowNext ||
@@ -1757,7 +1823,7 @@ void main() {
         rot !== this.lastShadowRot ||
         (opts.viewYaw ?? 0) !== this.lastShadowYaw ||
         sunMoved ||
-        (this.shadowFrameCounter % dynFrames === 0 && this.lastBuildMs < 1.0));
+        (!dynLive && this.shadowFrameCounter % dynFrames === 0 && this.lastBuildMs < 1.0));
     // The shadow camera and the off-screen casters only matter on frames that re-render the shadow map, so the
     // fit and the light-space caster test run only then; other frames keep the last refresh's caster set.
     if (refresh) {
@@ -1800,6 +1866,7 @@ void main() {
     this.cullStats.shadowOnly = nShadowOnly;
     if (refresh) {
       this.renderer.shadowMap.needsUpdate = true;
+      this.sun.shadow.needsUpdate = true;
       this.forceShadowNext = false;
       this.lastShadowCamX = target.x;
       this.lastShadowCamZ = target.z;
@@ -1810,6 +1877,13 @@ void main() {
       this._lastShadowSunFwd.copy(this._sunFwd);
       this.cullStats.shadowRefreshes++;
     }
+    if (dynOn && canShadow && (dynLive || this.dynClearPending)) {
+      this.syncDynShadow(dynLive);
+      this.sunDyn.shadow.needsUpdate = true;
+      this.renderer.shadowMap.needsUpdate = true;
+      this.dynClearPending = false;
+    }
+    this.cullStats.dynShadow = dynLive ? 1 : 0;
 
     if (this.gtao) {
       // AO is barely visible zoomed far out or at night; skip the whole pass there (see docs/perf/gtao.md).
@@ -1895,6 +1969,8 @@ void main() {
     this.sun.position.copy(this._snappedTarget).addScaledVector(this._sunFwd, 180);
     this.sun.target.updateMatrixWorld();
     this.sun.updateMatrixWorld();
+    this._shadowTargetPos.copy(this.sun.target.position);
+    this._shadowLightPos.copy(this.sun.position);
     const sc = sm.camera;
     sc.left = -plan.coverU / 2;
     sc.right = plan.coverU / 2;
@@ -1907,6 +1983,40 @@ void main() {
     this.cullStats.mapW = plan.w;
     this.cullStats.mapH = plan.h;
     this.cullStats.texelPx = texel * pxPerUnit;
+  }
+
+  /**
+   * Places the moving-caster shadow camera exactly where the last static fit put the sun's (same light direction,
+   * window and texel grid, so car and building shadows line up) at half the map resolution, with the PCF radius
+   * halved to keep the penumbra's world size.
+   */
+  private syncDynShadow(live: boolean): void {
+    const s = this.sun.shadow;
+    const d = this.sunDyn.shadow;
+    this.sunDyn.position.copy(this._shadowLightPos);
+    this.sunDyn.target.position.copy(this._shadowTargetPos);
+    this.sunDyn.updateMatrixWorld();
+    this.sunDyn.target.updateMatrixWorld();
+    const sc = s.camera;
+    const dc = d.camera;
+    if (dc.left !== sc.left || dc.right !== sc.right || dc.top !== sc.top || dc.bottom !== sc.bottom || dc.near !== sc.near || dc.far !== sc.far) {
+      dc.left = sc.left;
+      dc.right = sc.right;
+      dc.top = sc.top;
+      dc.bottom = sc.bottom;
+      dc.near = sc.near;
+      dc.far = sc.far;
+      dc.updateProjectionMatrix();
+    }
+    const w = live ? dynShadowMapSize(s.mapSize.x) : 512;
+    const h = live ? dynShadowMapSize(s.mapSize.y) : 512;
+    if (d.mapSize.x !== w || d.mapSize.y !== h) {
+      d.mapSize.set(w, h);
+      d.map?.dispose();
+      (d as { map: THREE.WebGLRenderTarget | null }).map = null;
+    }
+    d.radius = Math.max(1, (s.radius * w) / s.mapSize.x);
+    d.intensity = s.intensity;
   }
 
   /** An off-screen chunk can shade the view: its light rect overlaps the last fitted shadow window and it is not
