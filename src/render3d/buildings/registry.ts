@@ -24,6 +24,15 @@ import {
   buildPodiumTower,
 } from './archetypes.ts';
 import { cornerSide, coreFactor } from './kit.ts';
+import {
+  buildBandshell,
+  buildBeauxArtsOpera,
+  buildBiomeDomes,
+  buildBusGarage,
+  buildFootballGround,
+  buildMetroPavilion,
+  buildTudorManor,
+} from './civicVariants.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -87,6 +96,22 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
       if (d === 'oldtown' && lot.w * lot.h === 1 && v2 < 0.4) return buildMixedUse;
       if (d !== 'oldtown' && d !== 'financial' && lot.era >= 3 && lot.w * lot.h === 1 && v2 < 0.5) return buildCornerCafe;
       return null;
+    // AD5 round 3: alternative civic / landmark designs (types the AD6 civic pass does not vary). Each keeps
+    // the original design about half the time so cities differ; modern designs need era 4+.
+    case 'stadium':
+      return lot.era >= 4 && v2 < 0.5 ? buildFootballGround : null;
+    case 'opera_house':
+      return v2 < 0.5 ? buildBeauxArtsOpera : null;
+    case 'botanical_dome':
+      return lot.era >= 4 && v2 < 0.5 ? buildBiomeDomes : null;
+    case 'mayors_manor':
+      return v2 < 0.5 ? buildTudorManor : null;
+    case 'metro_station':
+      return lot.era >= 4 && v2 < 0.5 ? buildMetroPavilion : null;
+    case 'transit_depot':
+      return lot.era >= 4 && v2 < 0.5 ? buildBusGarage : null;
+    case 'amphitheater':
+      return lot.era >= 4 && v2 < 0.5 ? buildBandshell : null;
     case 'townhouse':
       if (d === 'portFringe' && roll < 0.5) return buildLoftWarehouse;
       if (d === 'oldtown') return (l) => BASE_BUILDERS.townhouse({ ...l, style: 'medieval' });
@@ -102,7 +127,7 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
   }
 }
 
-const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'warehouse', 'quay', 'dock', 'emporium', 'tavern']);
+const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'warehouse', 'quay', 'dock', 'emporium', 'tavern', 'stadium', 'opera_house', 'botanical_dome', 'mayors_manor', 'metro_station', 'transit_depot', 'amphitheater']);
 
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
   if (!DISTRICT_TYPES.has(st)) return base;

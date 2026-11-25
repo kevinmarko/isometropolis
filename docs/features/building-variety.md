@@ -76,6 +76,23 @@ Everyday buildings (houses, townhouses, apartments, shops, offices, the port) no
 
 With round 2 included, whole-map `perfBudget` triangles are **4,588.5k near / 1,732.5k far**. `main` is 4,583.7k / 1,732.8k, so near is +0.1% and far is unchanged.
 
+### Round 3: civic and landmark designs (`civicVariants.ts`)
+These are alternative designs for civic and landmark types that the AD6 civic pass does not vary. AD6 (kevinmarko/isometropolis#5) covers the town hall, hospital, school, university, academy, fire station, police station and shrine in `civic.ts`. The new designs live in a separate file, `civicVariants.ts`, and `registry.ts` routes lots to them with a stable per-lot hash, so neither `civic.ts` nor `landmarks.ts` changes and PR #5 merges without conflicts. Each type keeps its original design on about half its lots, so different cities get different landmarks. The modern designs need era 4 or later.
+
+| Type | Original design | New alternative | Near / far tris |
+|---|---|---|---|
+| `stadium` (2x2) | oval athletics bowl | **Football ground**: striped pitch with markings and goals; four separate raked stands in the realm colour (`lot.civCol`); white cantilever roofs with team-colour fascias on the long stands; brick outer facade with arched entrances; scoreboard lit at night; four corner floodlight pylons (`e = 1`) | 856 / 414 |
+| `opera_house` (2x2) | sail-shell opera | **Beaux-Arts opera palace**: limestone block with piers and cornice, a 7-bay arcaded loggia over three steps, an attic with a gilded statue group, a copper auditorium dome, a fly tower with a copper gable, and gilded corner statues | 1122 / 716 |
+| `botanical_dome` (2x2) | Victorian crystal palace | **Geodesic biomes**: three overlapping faceted pale domes on concrete ring walls with grey meridian ribs (near-only), a timber visitor centre with a sedum roof, a pond and planting | 848 / 498 |
+| `mayors_manor` | classical manor | **Tudor-revival manor**: brick range with a steep roof, two cross-gabled wings with half-timbered gables, a gabled porch with lanterns that stay lit (`e = 1`), a bay window, tall chimney stacks, and a forecourt with topiary | 741 / 413 |
+| `metro_station` (era 4+) | Art Nouveau stair | **Modern glass pavilion**: frameless glass box under a thin cantilevered white roof; an "M" totem lit at night (`e = 0.95`); bike racks, bench and trees | 250 / 80 |
+| `transit_depot` (era 4+) | brick barrel-vault depot | **Bus garage**: brick shed with a sawtooth north-light roof and roller doors, buses in the realm colour, and a fuel canopy with a lit fascia | 192 / 150 |
+| `amphitheater` (era 4+) | Roman stone tiers | **Bandshell**: a double-sided quarter-sphere shell, warm-lit inside at night (`e = 0.9`), over a timber stage; semicircular grass terraces with stone risers; light masts | 571 / 480 |
+
+With round 3 included, whole-map `perfBudget` triangles are 4,586.9k near and 1,730.2k far (`main` is 4,583.7k / 1,732.8k). The new `buildingVariety` civic test checks each design for coplanar overlaps, degenerate triangles, staying inside the lot (±0.02), not dipping below ground (≥ −0.005), zero emissive when unlit or abandoned, and at least `e = 0.9` when powered.
+
+A note on the visual check: the first biome capture rendered dark grey. That happened because I had placed the lot away from any road, so the sim marked it abandoned and it rendered in weathered colours. That is correct behaviour. Placed beside a road, the domes render pale as intended.
+
 ### Port (`archetypes.ts`)
 - `buildCorrugatedShed`: 45% of sheds now have brick gable-end walls under a corrugated barrel roof with a ridge ventilator.
 - `buildLoftWarehouse`: 40% get a glass-and-steel penthouse with a timber terrace and steel balconies on alternate bays. Window frames come in black, bottle green or oxblood.

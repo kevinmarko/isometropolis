@@ -22,6 +22,15 @@ import {
   buildPodiumTower,
 } from '../render3d/buildings/archetypes.ts';
 import { BUILDING_BUILDERS } from '../render3d/buildings/registry.ts';
+import {
+  buildBandshell,
+  buildBeauxArtsOpera,
+  buildBiomeDomes,
+  buildBusGarage,
+  buildFootballGround,
+  buildMetroPavilion,
+  buildTudorManor,
+} from '../render3d/buildings/civicVariants.ts';
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
 
 type P2 = [number, number];
@@ -264,6 +273,38 @@ describe('AD5 building variety', () => {
         build((lot) => buildEmptyLot({ ...lot, f: new Frame(shared, lot.f.cx, lot.f.cz, 0, lot.f.rot) }), { seed: 1, tiles, tx, ty });
       }
       expect(coplanarHits([shared.s, shared.e, shared.g, shared.m]), `empty ${zone} merged parcel`).toBe(0);
+    }
+  }, 60_000);
+
+  it('civic / landmark variants: clean, inside the lot, grounded, dark when unlit, lit when powered', () => {
+    const civic: [string, (lot: Lot) => void, number][] = [
+      ['footballGround', buildFootballGround, 2],
+      ['beauxArtsOpera', buildBeauxArtsOpera, 2],
+      ['biomeDomes', buildBiomeDomes, 2],
+      ['tudorManor', buildTudorManor, 1],
+      ['metroPavilion', buildMetroPavilion, 1],
+      ['busGarage', buildBusGarage, 1],
+      ['bandshell', buildBandshell, 1],
+    ];
+    for (const [name, fn, size] of civic) {
+      for (let seed = 0; seed < 4; seed++) {
+        const tx = 4, ty = 3;
+        const r = build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false) });
+        check(`${name} seed=${seed}`, r);
+        // bounds (same tolerances as graphicsMeshAndCache): within the lot +-0.02, never below ground
+        for (const bat of [r.b.s, r.b.e, r.b.g, r.b.m]) {
+          for (let i = 0; i < bat.pos.length; i += 3) {
+            expect(bat.pos[i], `${name} minX`).toBeGreaterThanOrEqual(tx - 0.02);
+            expect(bat.pos[i], `${name} maxX`).toBeLessThanOrEqual(tx + size + 0.02);
+            expect(bat.pos[i + 2], `${name} minZ`).toBeGreaterThanOrEqual(ty - 0.02);
+            expect(bat.pos[i + 2], `${name} maxZ`).toBeLessThanOrEqual(ty + size + 0.02);
+            expect(bat.pos[i + 1], `${name} minY`).toBeGreaterThanOrEqual(-0.005);
+          }
+        }
+        expect(maxEmis(build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false), lit: 0 })), `${name} dark`).toBe(0);
+        expect(maxEmis(build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false), abandoned: true })), `${name} abandoned`).toBe(0);
+        expect(maxEmis(build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false), lit: 0.75 })), `${name} powered`).toBeGreaterThanOrEqual(0.9);
+      }
     }
   }, 60_000);
 });
