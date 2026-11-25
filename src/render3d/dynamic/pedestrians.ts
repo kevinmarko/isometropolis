@@ -2,7 +2,7 @@
  * Articulated 3D people, units, wildlife, and ambient sidewalk/plaza/park/quay pedestrians
  * for DynamicLayer3D. Zero per-frame heap allocations in update().
  */
-import { MAP_SIZE, Tile, UnitAgent, UnitRole } from '../../types.ts';
+import { EraId, MAP_SIZE, Tile, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import { isUnitGarrisoned } from '../../sim/units.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
@@ -46,12 +46,12 @@ const UNIT_ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   scholar: 'scholar',
   priest: 'priest',
   soldier: 'soldier',
-  sapper: 'soldier',
+  sapper: 'sapper',
   archer: 'archer',
-  ranger: 'archer',
+  ranger: 'ranger',
   mage: 'mage',
   cavalry: 'cavalry',
-  paladin: 'cavalry',
+  paladin: 'paladin',
   avatar: 'avatar',
   wildlife: 'wildlife',
   warship: 'warship',
@@ -61,6 +61,45 @@ const UNIT_ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   behemoth: 'behemoth',
   kraken: 'kraken',
 };
+
+/** Infantry roles that a raiding warband renders with the raider (barbarian) model. */
+const RAIDER_INFANTRY = new Set<UnitRole>(['soldier', 'sapper', 'archer', 'ranger']);
+
+type RoleKit = Partial<Record<UnitRole, ArchetypeId>>;
+/** Age I (Dawn Tribes): war paint and flint, wolf pelts, painted bareback ponies, rams, outrigger canoes. */
+const TRIBAL_KIT: RoleKit = { soldier: 'tribesman', archer: 'hunter', cavalry: 'tribal_rider', siege: 'ram', warship: 'canoe' };
+/** Age II (Classical Antiquity): hoplites, Scythian bowmen, chariots, ballistae, triremes. */
+const CLASSICAL_KIT: RoleKit = { soldier: 'hoplite', archer: 'bowman', cavalry: 'chariot', siege: 'ballista', warship: 'trireme' };
+/** Age IV (Modern Metropolis): near-future, after the game's Aegis Vanguard, Pulse Artillery and Aegis Cruiser. */
+const MODERN_KIT: RoleKit = {
+  soldier: 'vanguard',
+  archer: 'marksman',
+  cavalry: 'interceptor',
+  siege: 'pulse_artillery',
+  warship: 'aegis_cruiser',
+};
+/** Age V (Astral Pantheon): marble, gold and violet crystal, after the game's Celestial Paladin, Solar Cannon and Star Dreadnought. */
+const ASTRAL_KIT: RoleKit = {
+  soldier: 'celestial',
+  archer: 'starbow',
+  cavalry: 'pegasus',
+  siege: 'solar_cannon',
+  warship: 'dreadnought',
+};
+/**
+ * Per-era model swaps. Age III (Medieval Kingdom) uses the base models in UNIT_ARCH_MAP, as
+ * does any role a kit leaves out (sapper, ranger, paladin, mage, monsters, civilians).
+ */
+const ERA_KIT: Record<EraId, RoleKit> = { 1: TRIBAL_KIT, 2: CLASSICAL_KIT, 3: {}, 4: MODERN_KIT, 5: ASTRAL_KIT };
+
+/**
+ * Archetype for a live unit: raiding infantry first, then the unit's era kit, then the role's
+ * base model (AD8, docs/features/military-units.md).
+ */
+export function resolveUnitArch(u: Pick<UnitAgent, 'role' | 'era' | 'isRaider'>): ArchetypeId | undefined {
+  if (u.isRaider && RAIDER_INFANTRY.has(u.role)) return 'raider';
+  return ERA_KIT[u.era]?.[u.role] ?? UNIT_ARCH_MAP[u.role];
+}
 
 /** Casual wear: warm, saturated, mid-to-light values so tops pop against asphalt (ad7_people.md). */
 const WARDROBE_PALETTE = [
@@ -854,11 +893,11 @@ export class PedestrianManager {
   }
 
   private getRawUnitTint(state: WorldState, u: UnitAgent): number {
+    if (u.isRaider) return 0xb8382f; // warband colour wins over role colours (raider model)
     if (u.role === 'ranger') return 0x2f6b3c;
     if (u.role === 'sapper') return 0xb45309;
     if (u.role === 'paladin') return 0xeab308;
     if (u.role === 'villager') return WARDROBE_PALETTE[u.id % WARDROBE_PALETTE.length];
-    if (u.isRaider) return 0xb8382f;
     const civ = state.getCiv(u.civId);
     return parseHexColor(civ?.color, 0x2563eb);
   }
@@ -889,7 +928,7 @@ export class PedestrianManager {
     for (let i = 0; i < state.units.length; i++) {
       const u = state.units[i];
       if (u.hp <= 0) continue;
-      const arch = UNIT_ARCH_MAP[u.role];
+      const arch = resolveUnitArch(u);
       if (!arch) continue;
 
       const distToTarget = Math.hypot(u.tx - u.x, u.ty - u.y);
