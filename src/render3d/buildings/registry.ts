@@ -61,16 +61,26 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
 };
 
 /**
+ * AD5 (PR #3 review F2): "modest lot" signal for the mid-rise archetypes. `zoneDensity` is useless here (it is 3 for
+ * every showcase apartment / emporium / office and 1 for nearly every organic one), so gate on the building's own
+ * level (its built height: levels 1-2 are low and mid-rise) or on being out of the dense core, where even a
+ * level-3 building is an everyday mid-rise rather than a landmark tower.
+ */
+export function isMidRiseLot(lot: Lot): boolean {
+  return lot.level <= 2 || coreFactor(lot) < 0.3;
+}
+
+/**
  * District identity (docs/features/buildings-districts.md): picks a district archetype or a style override
  * for the lot, or returns null to keep the base builder. Render-only; never touches the sim.
  */
-function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
+export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
   const roll = lot.r(401);
   // AD5 (docs/art-direction/ad5_building_variety.md): a second, independent roll picks the everyday variants
   const v2 = lot.r(402);
   const small = lot.w * lot.h <= 2;
-  // the new mid-rise archetypes take low / medium density lots; density-3 lots stay towers and courtyard blocks
-  const midRise = lot.density <= 2;
+  // the new mid-rise archetypes take modest lots; the tall, central ones stay towers and courtyard blocks
+  const midRise = isMidRiseLot(lot);
   switch (st) {
     case 'office_tower':
       if (d === 'financial' && roll < 0.7) return v2 < 0.3 ? buildPodiumTower : v2 < 0.42 ? buildFinOffice : buildGlassOffice;

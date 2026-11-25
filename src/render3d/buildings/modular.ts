@@ -375,7 +375,7 @@ function foursquareHouse(lot: Lot, u0: number, v0: number, u1: number, v1: numbe
     for (let k = 1; k < 4; k++) f.face(s, (gu0 + gu1) / 2, bv1, 0, 1, -gw * 0.36, gw * 0.36, 0.01 + k * gh * 0.18, 0.012 + k * gh * 0.18, shade(trim, 0.8), 0, 0.0055);
   });
   if (!boarded) {
-    pad(f, gu0 + 0.01, bv1, gu1 - 0.01, lot.hv - 0.03, wc(P.paving), 0.008, 0.004);
+    pad(f, gu0 + 0.01, bv1, gu1 - 0.01, lot.hv - 0.036, wc(P.paving), 0.008, 0.004); // ends short of the fence rail (hv - 0.03)
     if (r(188) < 0.6) car(f, (gu0 + gu1) / 2, bv1 + 0.06, false, pick(P.cars, r(189)), 0.012);
   }
 }

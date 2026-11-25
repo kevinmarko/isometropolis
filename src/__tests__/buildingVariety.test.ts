@@ -141,7 +141,10 @@ function overlap(p: P2[], q: P2[]): number {
   for (let i = 0; i < 3; i++) { poly = clip(poly, c[i], c[(i + 1) % 3]); if (poly.length < 3) return 0; }
   return area(poly);
 }
-function coplanarHits(bats: GeoBatch[]): number {
+// PR #3 review F5: 2e-5 catches the 12 mm x 40 mm pilaster / plinth overlaps that a 1e-3 threshold let through.
+// The AD5 archetypes and empty lots are held to it; older builders (houses, villas) still have sub-1e-3 overlaps.
+const COPLANAR_STRICT = 2e-5, COPLANAR_LOOSE = 1e-3;
+function coplanarHits(bats: GeoBatch[], minArea = COPLANAR_LOOSE): number {
   interface T { n: number[]; d: number; v: number[]; c: number[]; bb: number[] }
   const buckets = new Map<string, T[]>();
   for (const bat of bats) {
@@ -168,7 +171,7 @@ function coplanarHits(bats: GeoBatch[]): number {
         if (a.bb[1] < q.bb[0] - 1e-4 || q.bb[1] < a.bb[0] - 1e-4 || a.bb[3] < q.bb[2] - 1e-4 || q.bb[3] < a.bb[2] - 1e-4 || a.bb[5] < q.bb[4] - 1e-4 || q.bb[5] < a.bb[4] - 1e-4) continue;
         if (a.n[0] * q.n[0] + a.n[1] * q.n[1] + a.n[2] * q.n[2] <= 0.999 || Math.abs(a.d - q.d) >= 1e-3) continue;
         if (Math.hypot(a.c[0] - q.c[0], a.c[1] - q.c[1], a.c[2] - q.c[2]) <= 0.05) continue;
-        if (overlap(pa, [pr(q.v, 0), pr(q.v, 3), pr(q.v, 6)]) > 1e-3) {
+        if (overlap(pa, [pr(q.v, 0), pr(q.v, 3), pr(q.v, 6)]) > minArea) {
           hits++;
           if (CPDBG) {
             const fx = (v: number[], k: number): string => v.map((x) => x.toFixed(k)).join(',');
@@ -181,7 +184,7 @@ function coplanarHits(bats: GeoBatch[]): number {
   return hits;
 }
 
-function check(label: string, r: Built, expectGeometry = true): void {
+function check(label: string, r: Built, expectGeometry = true, strict = false): void {
   const bats = [r.b.s, r.b.e, r.b.g, r.b.m];
   let tris = 0;
   for (const bat of bats) {
@@ -195,7 +198,7 @@ function check(label: string, r: Built, expectGeometry = true): void {
     }
   }
   if (expectGeometry) expect(tris, `${label}: geometry`).toBeGreaterThan(20);
-  expect(coplanarHits(bats), `${label}: coplanar z-fighting`).toBe(0);
+  expect(coplanarHits(bats, strict ? COPLANAR_STRICT : COPLANAR_LOOSE), `${label}: coplanar z-fighting`).toBe(0);
 }
 
 function maxEmis(r: Built): number {
@@ -225,7 +228,7 @@ describe('AD5 building variety', () => {
         for (const corner of [false, true]) {
           const district: VisualDistrict = seed % 3 === 0 ? 'oldtown' : seed % 3 === 1 ? 'mixed' : 'portFringe';
           const r = build(fn, { seed, tiles: streetTiles(corner), district, level: 1 + (seed % 3), density: 1 + (seed % 3) });
-          check(`${name} seed=${seed} corner=${corner}`, r);
+          check(`${name} seed=${seed} corner=${corner}`, r, true, true);
         }
       }
     }
@@ -279,7 +282,7 @@ describe('AD5 building variety', () => {
       for (const [tx, ty] of [[3, 4], [4, 4], [5, 4], [3, 5], [4, 5], [5, 5], [9, 2]]) {
         for (let seed = 0; seed < 4; seed++) {
           const r = build(buildEmptyLot, { seed, tiles, tx, ty, lit: seed % 2 === 0 ? 0 : 0.7 });
-          check(`empty ${zone} (${tx},${ty}) seed=${seed}`, r);
+          check(`empty ${zone} (${tx},${ty}) seed=${seed}`, r, true, true);
           expect(maxEmis(r)).toBe(0);
         }
       }
@@ -288,7 +291,7 @@ describe('AD5 building variety', () => {
       for (const [tx, ty] of [[3, 4], [4, 4], [5, 4], [3, 5], [4, 5], [5, 5]]) {
         build((lot) => buildEmptyLot({ ...lot, f: new Frame(shared, lot.f.cx, lot.f.cz, 0, lot.f.rot) }), { seed: 1, tiles, tx, ty });
       }
-      expect(coplanarHits([shared.s, shared.e, shared.g, shared.m]), `empty ${zone} merged parcel`).toBe(0);
+      expect(coplanarHits([shared.s, shared.e, shared.g, shared.m], COPLANAR_STRICT), `empty ${zone} merged parcel`).toBe(0);
     }
   }, 60_000);
 

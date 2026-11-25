@@ -9,6 +9,7 @@
  * fire escapes, masts, cleats) goes through `detail()` so the far LOD stays cheap. Nothing is emissive
  * unless `lot.lit > 0` (dark-lot invariant); lamps / signs that must stay on use e >= 0.9.
  */
+import { tileCornerHeights } from '../coords3d.ts';
 import {
   FLOOR_H,
   Frame,
@@ -624,7 +625,17 @@ const MESH = rgb('#8d949a');
  * Adjacent empty lots merge into one parcel. Nothing is emissive (dark-lot rule); props are near-only.
  */
 export function buildEmptyLot(lot: Lot): void {
-  const { f, r } = lot;
+  const { r } = lot;
+  // PR #3 review F4: the terrain under a zoned tile is not flattened (isPad is 0 for empty tiles), so sample its corner
+  // heights, lift the lot to the highest corner and extend the pad down to the lowest one (a skirt, no gap on slopes).
+  let lift = 0, padBottom = 0;
+  if (lot.mesh) {
+    const [h0, h1, h2, h3] = tileCornerHeights(lot.mesh, lot.tiles, lot.tx, lot.ty);
+    const hi = Math.max(h0, h1, h2, h3), lo = Math.min(h0, h1, h2, h3);
+    if (Math.abs(hi - lot.y0) > 1e-4) lift = hi - lot.y0;
+    if (hi - lo > 1e-4) padBottom = -(hi - lo + 0.01);
+  }
+  const f = lift === 0 ? lot.f : new Frame(lot.f.b, lot.f.cx, lot.f.cz, lot.f.y0 + lift, lot.f.rot);
   const s = f.b.s;
   const zone = lot.t.zone;
   const same = neighborLocalSides(lot.tiles, lot.tx, lot.ty, 1, 1, f.rot, (t) => t.structure === 'none' && t.zone === zone);
@@ -636,7 +647,7 @@ export function buildEmptyLot(lot: Lot): void {
   const u0 = same[3] ? -e : -e + ins, u1 = same[1] ? e : e - ins;
   const v0 = same[2] ? -e : -e + ins, v1 = same[0] ? e : e - ins;
   if (gravel) {
-    f.rbox(s, u0, v0, u1, v1, 0, 0.006, shade(LOT_GRAVEL, 0.85), { top: shade(LOT_GRAVEL, 0.96 + r(1802) * 0.08) });
+    f.rbox(s, u0, v0, u1, v1, padBottom, 0.006 - padBottom, shade(LOT_GRAVEL, 0.85), { top: shade(LOT_GRAVEL, 0.96 + r(1802) * 0.08) });
     // tyre tracks: two darker strips running in from the street
     const tu = (r(1803) - 0.5) * 0.3;
     for (const du of [-0.05, 0.05]) f.flat(s, tu + du - 0.016, v0 + 0.08, tu + du + 0.016, v1 - 0.01, 0.008, LOT_TRACK);
@@ -648,7 +659,7 @@ export function buildEmptyLot(lot: Lot): void {
       }
     });
   } else {
-    f.rbox(s, u0, v0, u1, v1, 0, 0.006, shade(LOT_MOWN[0], 0.85), { top: LOT_MOWN[0] });
+    f.rbox(s, u0, v0, u1, v1, padBottom, 0.006 - padBottom, shade(LOT_MOWN[0], 0.85), { top: LOT_MOWN[0] });
     // mown stripes (lighter bands) across u
     const n = 4;
     const w = (v1 - v0) / (n * 2);
