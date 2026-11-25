@@ -8379,6 +8379,19 @@ function drawUtilityAlertBadge(
   ctx.restore();
 }
 
+function drawZonePips(ctx: CanvasRenderingContext2D, t: Tile, sx: number, sy: number, h: number, z: number, color: string): void {
+  const pips = t.zoneDensity;
+  const dotR = Math.max(1.4, 1.9 * z);
+  const startX = sx - ((pips - 1) * 5.2 * z) / 2;
+  const pipY = sy + h * 0.72;
+  ctx.fillStyle = color;
+  for (let i = 0; i < pips; i++) {
+    ctx.beginPath();
+    ctx.arc(startX + i * 5.2 * z, pipY, dotR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function drawZonePad(
   ctx: CanvasRenderingContext2D,
   state: WorldState,
@@ -8398,8 +8411,10 @@ function drawZonePad(
   // In 3D mode, built buildings must never be covered by 2D zoning diamonds or 3x3 parcel gridlines.
   if (overlayOnly && !emptyLot) return;
   // AD5: in 3D, empty zoned lots are real geometry (buildEmptyLot); the translucent pad + parcel lines read as
-  // brown "cracked ground" decals over the grass, so only draw it while zoning (overlay or zone tool active).
-  if (overlayOnly && overlay !== 'zoning' && !activeTool.startsWith('zone_')) return;
+  // brown "cracked ground" decals over the grass, so the full pad is only drawn while zoning (overlay or zone tool
+  // active). Otherwise only the signals the 3D lot cannot show remain: the orange "no road nearby" outline and the
+  // density pips (PR #3 review F3).
+  const signalsOnly = overlayOnly && overlay !== 'zoning' && !activeTool.startsWith('zone_');
   const showFull = overlayOnly ? emptyLot : (emptyLot || overlay === 'zoning' || activeTool.startsWith('zone_'));
   const hw = w * 0.44;
   const hh = h * 0.44;
@@ -8440,7 +8455,14 @@ function drawZonePad(
   ctx.lineTo(sx - hw, sy + h / 2);
   ctx.closePath();
 
-  if (showFull) {
+  if (signalsOnly) {
+    if (needsRoadWarning) {
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = (t.zoneDensity === 3 ? 1.8 : t.zoneDensity === 2 ? 1.4 : 1.05) * z;
+      ctx.stroke();
+    }
+    drawZonePips(ctx, t, sx, sy, h, z, needsRoadWarning ? '#f97316' : meta.solid);
+  } else if (showFull) {
     ctx.fillStyle = meta.fill;
     ctx.fill();
     ctx.strokeStyle = needsRoadWarning ? '#f97316' : meta.stroke;
@@ -8466,18 +8488,7 @@ function drawZonePad(
       ctx.globalAlpha = 1;
     }
 
-    if (emptyLot || overlay === 'zoning') {
-      const pips = t.zoneDensity;
-      const dotR = Math.max(1.4, 1.9 * z);
-      const startX = sx - ((pips - 1) * 5.2 * z) / 2;
-      const pipY = sy + h * 0.72;
-      ctx.fillStyle = needsRoadWarning ? '#f97316' : meta.solid;
-      for (let i = 0; i < pips; i++) {
-        ctx.beginPath();
-        ctx.arc(startX + i * 5.2 * z, pipY, dotR, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    if (emptyLot || overlay === 'zoning') drawZonePips(ctx, t, sx, sy, h, z, needsRoadWarning ? '#f97316' : meta.solid);
   } else {
     ctx.strokeStyle = meta.stroke;
     ctx.globalAlpha = 0.25;
