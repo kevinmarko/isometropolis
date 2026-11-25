@@ -776,6 +776,8 @@ export interface BlockStyle {
   entrance?: boolean;
   /** Auto rooftop clutter (HVAC, bulkhead, tanks, green roof) on flat roofs (default true). */
   clutter?: boolean;
+  /** AD5: split the front (+v) shopfront into independently coloured units (fascia boards, awnings). */
+  shopUnits?: boolean;
 }
 
 /** Linear luminance of an RGB triple. */
@@ -857,7 +859,9 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
   for (const d of sides) {
     const width = d === 0 || d === 2 ? u1 - u0 : v1 - v0;
     const bays = Math.max(1, Math.round(width / (st.bayW ?? 0.1)));
-    if (st.shop && (d === 0 || d === 1 || width > 0.5)) {
+    if (st.shop && st.shopUnits && d === 0 && width > 0.3) {
+      shopfrontUnits(f, u0 + 0.01, u1 - 0.01, v1, y, gH, seed + 5, { lit: st.lit ?? 0.65, boarded: st.boarded, awnings: true, fasciaOut: ex(b0, 0.012) });
+    } else if (st.shop && (d === 0 || d === 1 || width > 0.5)) {
       windowRows(f, u0, v0, u1, v1, d, [y + plinthH + 0.004], seed + 5, {
         bays: Math.max(1, Math.round(width / 0.2)),
         wFrac: 0.8,
@@ -911,6 +915,7 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
     const ay = y + plinthH + gH * 0.5 + 0.012;
     for (const side of st.awningSides ?? [0]) {
       if (blind.includes(side)) continue;
+      if (side === 0 && st.shopUnits && u1 - u0 > 0.3) continue; // per-unit awnings already drawn
       if (side === 0) awning(f, 0, u0 + 0.025, u1 - 0.025, v1, ay, 0.05, st.awning, 0.024);
       else if (side === 1) awning(f, 1, v0 + 0.025, v1 - 0.025, u1, ay, 0.05, st.awning, 0.024);
       else if (side === 2) awning(f, 2, u0 + 0.025, u1 - 0.025, v0, ay, 0.05, st.awning, 0.024);
@@ -2350,6 +2355,8 @@ export interface WingFootprintOpts {
   roof: RGB;
   bayW?: number;
   shop?: boolean;
+  /** AD5: per-unit shopfronts on the +v face (see BlockStyle.shopUnits). */
+  shopUnits?: boolean;
   awning?: RGB | null;
   piers?: boolean;
   lit?: number;
@@ -2398,6 +2405,7 @@ export function lShapeBlock(
     roof: o.roof,
     bayW: o.bayW,
     shop: o.shop,
+    shopUnits: o.shopUnits,
     awning: o.flipV ? o.awning : null,
     piers: o.piers,
     lit: o.lit,
@@ -2412,6 +2420,7 @@ export function lShapeBlock(
     roof: o.roof,
     bayW: o.bayW,
     shop: o.shop,
+    shopUnits: o.shopUnits,
     awning: o.flipV ? null : o.awning,
     piers: o.piers,
     lit: o.lit,
@@ -2455,6 +2464,7 @@ export function uShapeCourtyardBlock(
     roof: o.roof,
     bayW: o.bayW,
     shop: o.shop,
+    shopUnits: o.shopUnits,
     piers: o.piers,
     lit: o.lit,
     boarded: o.boarded,
@@ -2468,6 +2478,7 @@ export function uShapeCourtyardBlock(
     roof: o.roof,
     bayW: o.bayW,
     shop: o.shop,
+    shopUnits: o.shopUnits,
     awning: o.awning,
     piers: o.piers,
     lit: o.lit,
@@ -2483,6 +2494,7 @@ export function uShapeCourtyardBlock(
     roof: o.roof,
     bayW: o.bayW,
     shop: o.shop,
+    shopUnits: o.shopUnits,
     awning: o.awning,
     piers: o.piers,
     lit: o.lit,
@@ -2525,6 +2537,7 @@ export function hShapeBlock(
     roof: o.roof,
     bayW: o.bayW,
     shop: o.shop,
+    shopUnits: o.shopUnits,
     awning: o.awning,
     piers: o.piers,
     lit: o.lit,
@@ -2539,6 +2552,7 @@ export function hShapeBlock(
     roof: o.roof,
     bayW: o.bayW,
     shop: o.shop,
+    shopUnits: o.shopUnits,
     awning: o.awning,
     piers: o.piers,
     lit: o.lit,
@@ -2553,6 +2567,7 @@ export function hShapeBlock(
     roof: o.roof,
     bayW: o.bayW,
     shop: o.shop,
+    shopUnits: o.shopUnits,
     piers: o.piers,
     lit: o.lit,
     boarded: o.boarded,
@@ -2613,4 +2628,288 @@ export function groundPlaza(
     lampPost(f, u1 - 0.045, v1 - 0.045, deckY, 0.085, o.lit ?? true);
   }
   return deckY;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* AD5 everyday-building variety kit (docs/art-direction/ad5_building_variety.md)              */
+/* ------------------------------------------------------------------------------------------ */
+/** Painted timber shopfront fascias: bottle green, oxblood, navy, mustard, teal, cream, black, plum. */
+export const SHOPFRONTS: RGB[] = ['#2f5d45', '#7a2a2a', '#273a5c', '#c99a2e', '#2f7d7d', '#e8dcc0', '#26282b', '#5a3d5e'].map(rgb);
+/** Wider awning palette: the classic six plus cream canvas, wine and sage. */
+export const AWNINGS_X: RGB[] = [...P.awnings, rgb('#e4d8bd'), rgb('#8c2f39'), rgb('#5f7f55')];
+/** Painted terrace row (rainbow-row pastels + warm render). */
+export const PASTEL_ROW: RGB[] = ['#e8b9a4', '#a9c7c0', '#f0d79a', '#c9b6d6', '#b7cfa0', '#efc8a0', '#9fbfd6', '#f2e2c4'].map(rgb);
+/** Cream / white shopfront lettering-board accent. */
+const SIGN_LIGHT = rgb('#ffe7b0');
+
+const ROADISH_SIDES = new Set<string>(['road', 'pedestrian_street', 'roundabout', 'bridge', 'toll_booth', 'highway_ramp', 'drawbridge']);
+
+/** Local sides [0=+v,1=+u,2=-v,3=-u] that face a street (corner lots have two adjacent true sides). */
+export function streetSides(lot: Pick<Lot, 'tiles' | 'tx' | 'ty' | 'w' | 'h' | 'f'>): boolean[] {
+  return neighborLocalSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, lot.f.rot, (t) => ROADISH_SIDES.has(t.structure));
+}
+
+/** Side street on a corner lot: +u (1) or -u (3) when it faces a street besides the front, else -1. */
+export function cornerSide(lot: Pick<Lot, 'tiles' | 'tx' | 'ty' | 'w' | 'h' | 'f'>): number {
+  const s = streetSides(lot);
+  if (!s[0]) return -1;
+  if (s[1]) return 1;
+  if (s[3]) return 3;
+  return -1;
+}
+
+/**
+ * Awning made of alternating colour stripes (fabric look). Each stripe is a full awning segment, so the
+ * valance repeats the stripe colour. Falls back to one plain awning when the span is short.
+ */
+export function stripedAwning(f: Frame, side: number, t0: number, t1: number, edge: number, y: number, depth: number, colA: RGB, colB: RGB, drop = 0.024): void {
+  const n = Math.max(1, Math.round((t1 - t0) / 0.028));
+  if (n < 3) {
+    awning(f, side, t0, t1, edge, y, depth, colA, drop);
+    return;
+  }
+  const w = (t1 - t0) / n;
+  for (let i = 0; i < n; i++) awning(f, side, t0 + i * w, t0 + (i + 1) * w, edge, y, depth, i % 2 === 0 ? colA : colB, drop);
+}
+
+export interface ShopUnitOpts {
+  /** Number of units (default: one per ~0.3 tile). */
+  units?: number;
+  lit: number;
+  boarded?: boolean;
+  /** Draw awnings (default true). */
+  awnings?: boolean;
+  /** Local front side the shopfront is on: 0 (+v) or 1 / 3 (corner returns). */
+  side?: number;
+  /** Fascia offset from the wall (matches windowedBlock's 0.012 band). */
+  fasciaOut?: number;
+  /** Bottom of the fascia band (painted sign boards sit on it). Default y + gH - 0.012. */
+  fasciaY?: number;
+}
+
+/**
+ * Ground-floor shopfront split into independent units: each unit gets its own painted fascia board,
+ * glazing tint, awning colour (plain or striped) and, at night, a lit lettering strip (e = 0.95 so it
+ * survives the window schedule). Draws the glazing itself, so callers skip their own front shop row.
+ * Spans tangent t0..t1 on local side `side` whose wall plane is at `edge` (v1 for side 0, u1 / u0 for 1 / 3).
+ */
+export function shopfrontUnits(f: Frame, t0: number, t1: number, edge: number, y: number, gH: number, seed: number, o: ShopUnitOpts): void {
+  // `t0..t1` and unit ranges are in the "along" coordinate: u for side 0, v for sides 1 / 3.
+  const side = o.side ?? 0;
+  const span = t1 - t0;
+  const n = Math.max(1, o.units ?? Math.round(span / 0.3));
+  const uw = span / n;
+  const s = f.b.s;
+  const [nu, nv] = SIDE_N[side];
+  const out = o.fasciaOut ?? 0.012;
+  const fy = o.fasciaY ?? y + gH - 0.012;
+  const shopLit = o.boarded || o.lit === 0 ? 0 : Math.min(0.95, o.lit + 0.2);
+  const cu = side === 0 ? 0 : edge, cv = side === 0 ? edge : 0;
+  // along range -> face() tangent range (tangent = (nv, -nu): +u on side 0, -v on side 1, +v on side 3)
+  const tan = (a: number, b: number): [number, number] => (side === 1 ? [-b, -a] : [a, b]);
+  const rect = (a: number, b: number, d: number): [number, number, number, number] =>
+    side === 0 ? [a, edge - d, b, edge] : side === 1 ? [edge - d, a, edge, b] : [edge, a, edge + d, b];
+  for (let k = 0; k < n; k++) {
+    const a = t0 + k * uw, b = a + uw;
+    const h1 = hash01(seed + k * 31, side * 7 + 3, 1501);
+    const fascia = o.boarded ? shade(P.wood, 0.8) : pick(SHOPFRONTS, h1);
+    const [ru0, rv0, ru1, rv1] = rect(a + 0.012, b - 0.012, 0.2);
+    windowRows(f, ru0, rv0, ru1, rv1, side, [y + 0.044], seed + k * 13, {
+      bays: Math.max(1, Math.round((uw - 0.024) / 0.11)),
+      wFrac: 0.86,
+      winH: gH * 0.5,
+      col: o.boarded ? shade(P.wood, 0.82) : mix(rgb('#566a80'), fascia, 0.16),
+      lit: shopLit,
+      warm: true,
+      noFloors: true,
+    });
+    // painted sign board on the fascia band (2 mm proud of it)
+    const [fa, fb] = tan(a + 0.008, b - 0.008);
+    f.face(s, cu, cv, nu, nv, fa, fb, fy + 0.003, fy + 0.019, fascia, 0, out + 0.002);
+    if (!o.boarded && shopLit > 0 && h1 < 0.75) {
+      // lit lettering strip: e = 0.95 keeps it on through the night window schedule
+      const lw = Math.min(0.06, uw * 0.28);
+      const [la, lb] = tan((a + b) / 2 - lw, (a + b) / 2 + lw);
+      f.face(f.b.e, cu, cv, nu, nv, la, lb, fy + 0.007, fy + 0.015, SIGN_LIGHT, 0.95, out + 0.004);
+    }
+    if (o.awnings !== false && !o.boarded) {
+      const ac = pick(AWNINGS_X, hash01(seed + k * 17, side + 5, 1502));
+      const ay = y + 0.044 + gH * 0.5 + 0.012;
+      if (hash01(seed + k * 19, side + 9, 1503) < 0.4) stripedAwning(f, side, a + 0.014, b - 0.014, edge, ay, 0.05, ac, rgb('#efe8d8'), 0.022);
+      else awning(f, side, a + 0.014, b - 0.014, edge, ay, 0.05, ac, 0.022);
+    }
+    if (k > 0) {
+      // pilaster between units (near-only)
+      detail(f, () => {
+        const [pu0, pv0, pu1, pv1] = side === 0 ? [a - 0.006, edge, a + 0.006, edge + 0.006] : side === 1 ? [edge, a - 0.006, edge + 0.006, a + 0.006] : [edge - 0.006, a - 0.006, edge, a + 0.006];
+        f.rbox(s, pu0, pv0, pu1, pv1, y, fy - y, shade(fascia, 0.9));
+      });
+    }
+  }
+}
+
+/**
+ * Canted bay-window stack projecting `depth` from the wall on local side 0 (front plane v = edge),
+ * centred at u = uc, `w` wide at the wall, from y0 for `floors` floors of height fh. Returns the top y.
+ */
+export function bayStack(f: Frame, uc: number, edge: number, y0: number, floors: number, fh: number, w: number, depth: number, wall: RGB, trim: RGB, cap: RGB, lit: number, seed: number): number {
+  const s = f.b.s;
+  const y1 = y0 + floors * fh;
+  const A: [number, number] = [uc - w / 2, edge], B: [number, number] = [uc - w * 0.3, edge + depth];
+  const C: [number, number] = [uc + w * 0.3, edge + depth], D: [number, number] = [uc + w / 2, edge];
+  const wq = (p: [number, number], q: [number, number], ya: number, yb: number, col: RGB, bat = s, e = 0): void =>
+    f.quad(bat, [p[0], ya, p[1]], [q[0], ya, q[1]], [q[0], yb, q[1]], [p[0], yb, p[1]], col, e);
+  // walls (travel A->B->C->D keeps the outward normal on the left = away from the building)
+  wq(B, A, y0, y1, shade(wall, 0.94));
+  wq(C, B, y0, y1, wall);
+  wq(D, C, y0, y1, shade(wall, 0.9));
+  // lead / slate cap
+  const capY = y1 + 0.012;
+  f.quad(s, [A[0] - 0.004, capY, A[1]], [D[0] + 0.004, capY, D[1]], [C[0] + 0.003, capY, C[1] + 0.006], [B[0] - 0.003, capY, B[1] + 0.006], cap);
+  wq([B[0] - 0.003, B[1] + 0.006], [A[0] - 0.004, A[1]], y1, capY, shade(cap, 0.85));
+  wq([C[0] + 0.003, C[1] + 0.006], [B[0] - 0.003, B[1] + 0.006], y1, capY, shade(cap, 0.9));
+  wq([D[0] + 0.004, D[1]], [C[0] + 0.003, C[1] + 0.006], y1, capY, shade(cap, 0.8));
+  // windows on all three faces, per floor
+  const lerp = (p: [number, number], q: [number, number], t: number, o: number): [number, number] => {
+    const du = q[0] - p[0], dv = q[1] - p[1];
+    const L = Math.hypot(du, dv) || 1;
+    return [p[0] + du * t + (dv / L) * o, p[1] + dv * t - (du / L) * o];
+  };
+  for (let k = 0; k < floors; k++) {
+    const ya = y0 + k * fh + fh * 0.22, yb = ya + fh * 0.56;
+    for (const [p, q, ff] of [[B, A, 0], [C, B, 1], [D, C, 2]] as [[number, number], [number, number], number][]) {
+      const isLit = lit > 0 && hash01(seed + k * 7 + ff, 33, 1511) < lit * 0.6;
+      const e = isLit ? 0.5 + hash01(seed + k, ff, 1512) * 0.3 : 0;
+      // outward offset: the left normal of travel p->q is (-dv, du); lerp() offsets along (dv, -du) so pass -o
+      const pa = lerp(p, q, 0.16, -0.003), pb = lerp(p, q, 0.84, -0.003);
+      wq(pa, pb, ya, yb, isLit ? mix(WIN_DAY, rgb('#ffcf7a'), 0.1) : WIN_DAY, isLit ? f.b.e : s, e);
+    }
+    if (k > 0) {
+      // floor string course on the bay (near-only)
+      detail(f, () => {
+        const yy = y0 + k * fh - 0.003;
+        wq(lerp(B, A, 0, -0.002), lerp(B, A, 1, -0.002), yy, yy + 0.006, trim);
+        wq(lerp(C, B, 0, -0.002), lerp(C, B, 1, -0.002), yy, yy + 0.006, trim);
+        wq(lerp(D, C, 0, -0.002), lerp(D, C, 1, -0.002), yy, yy + 0.006, trim);
+      });
+    }
+  }
+  return capY;
+}
+
+/**
+ * Row of balconies on the front face (v = edge) between u0..u1 at floor bottom y: slab + front rail.
+ * `iron`: dark wrought-iron rail (near-only). Otherwise a coloured glass/solid panel (core, it carries
+ * the facade colour on modern blocks).
+ */
+export function balconyRow(f: Frame, u0: number, u1: number, edge: number, y: number, depth: number, slab: RGB, rail: RGB, iron: boolean): void {
+  const s = f.b.s;
+  if (iron) {
+    detail(f, () => {
+      f.rbox(s, u0, edge, u1, edge + depth, y, 0.005, slab);
+      f.rbox(f.b.m, u0, edge + depth - 0.003, u1, edge + depth, y + 0.005, 0.02, rail);
+      f.rbox(f.b.m, u0, edge, u0 + 0.003, edge + depth - 0.003, y + 0.005, 0.02, rail);
+      f.rbox(f.b.m, u1 - 0.003, edge, u1, edge + depth - 0.003, y + 0.005, 0.02, rail);
+    });
+    return;
+  }
+  f.rbox(s, u0, edge, u1, edge + depth, y, 0.007, slab);
+  f.rbox(s, u0, edge + depth - 0.004, u1, edge + depth, y + 0.007, 0.024, rail, { top: shade(rail, 1.1) });
+  detail(f, () => {
+    f.rbox(f.b.m, u0, edge, u0 + 0.003, edge + depth - 0.004, y + 0.007, 0.024, P.steelDark);
+    f.rbox(f.b.m, u1 - 0.003, edge, u1, edge + depth - 0.004, y + 0.007, 0.024, P.steelDark);
+  });
+}
+
+/**
+ * Octagonal corner turret from y0 (height h, radius r) with window ring per floor and a conical
+ * (`cone`) or domed cap plus a finial (near-only). Returns the cap top y.
+ */
+export function cornerTurret(f: Frame, u: number, v: number, y0: number, h: number, r: number, wall: RGB, trim: RGB, roofCol: RGB, lit: number, seed: number, cone = true): number {
+  const s = f.b.s;
+  f.cyl(s, u, y0, v, r, h, wall, 8, r, shade(wall, 0.9));
+  const floors = Math.max(1, Math.floor(h / FLOOR_H));
+  const ap = Math.cos(Math.PI / 8);
+  for (let k = 0; k < floors; k++) {
+    const ya = y0 + k * FLOOR_H + FLOOR_H * 0.28, yb = ya + FLOOR_H * 0.5;
+    if (yb > y0 + h - 0.01) break;
+    for (let i = 0; i < 8; i++) {
+      const a0 = (i / 8) * Math.PI * 2, a1 = ((i + 1) / 8) * Math.PI * 2;
+      const P0: [number, number] = [u + Math.cos(a0) * r, v + Math.sin(a0) * r];
+      const P1: [number, number] = [u + Math.cos(a1) * r, v + Math.sin(a1) * r];
+      const am = (a0 + a1) / 2;
+      const off: [number, number] = [Math.cos(am) * 0.003, Math.sin(am) * 0.003];
+      const pa: [number, number] = [P1[0] + (P0[0] - P1[0]) * 0.25 + off[0], P1[1] + (P0[1] - P1[1]) * 0.25 + off[1]];
+      const pb: [number, number] = [P1[0] + (P0[0] - P1[0]) * 0.75 + off[0], P1[1] + (P0[1] - P1[1]) * 0.75 + off[1]];
+      const isLit = lit > 0 && hash01(seed + k * 9 + i, 21, 1521) < lit * 0.55;
+      f.quad(isLit ? f.b.e : s, [pa[0], ya, pa[1]], [pb[0], ya, pb[1]], [pb[0], yb, pb[1]], [pa[0], yb, pa[1]], isLit ? mix(WIN_DAY, rgb('#ffcf7a'), 0.1) : WIN_DAY, isLit ? 0.6 : 0);
+    }
+  }
+  void ap;
+  // cornice ring + cap
+  const ry = y0 + h;
+  f.cyl(s, u, ry, v, r * 1.12, 0.016, trim, 8, r * 1.12, shade(trim, 1.04));
+  let top: number;
+  if (cone) {
+    const ch = r * 2.2;
+    f.cyl(s, u, ry + 0.016, v, r * 1.12, ch, roofCol, 8, 0);
+    top = ry + 0.016 + ch;
+  } else {
+    f.dome(s, u, ry + 0.016, v, r * 1.02, roofCol, 8, 3, 1.15);
+    top = ry + 0.016 + r * 1.17;
+  }
+  detail(f, () => f.cyl(f.b.m, u, top - 0.004, v, 0.004, 0.05, P.gold, 4, 0.001));
+  return top;
+}
+
+/**
+ * Ground-floor arcade (portico / portici) in front of the wall at v = edge: piers on the outer line,
+ * a lintel beam and a slab roof walkway above. `n` openings across u0..u1, `depth` deep, `h` tall.
+ */
+export function arcadeFront(f: Frame, u0: number, u1: number, edge: number, y: number, h: number, depth: number, n: number, col: RGB, slabTop: RGB): number {
+  const s = f.b.s;
+  const pw = Math.min(0.028, ((u1 - u0) / n) * 0.22);
+  for (let i = 0; i <= n; i++) {
+    const pu = u0 + pw / 2 + (i / n) * (u1 - u0 - pw);
+    f.box(s, pu, y, edge + depth - pw / 2, pw, h, pw, col);
+  }
+  // lintel + slab (soffit omitted: noBottom)
+  f.rbox(s, u0, edge, u1, edge + depth, y + h, 0.026, shade(col, 0.96), { top: slabTop });
+  // arch spandrel hint: dark recess faces between piers (near-only)
+  detail(f, () => {
+    for (let i = 0; i < n; i++) {
+      const a = u0 + pw + (i / n) * (u1 - u0 - pw), b = u0 + ((i + 1) / n) * (u1 - u0 - pw);
+      const cu = (a + b) / 2, hw = (b - a) / 2;
+      f.face(s, cu, edge + depth, 0, 1, -hw, -hw * 0.55, y + h - 0.022, y + h, shade(col, 0.88), 0, 0.0015);
+      f.face(s, cu, edge + depth, 0, 1, hw * 0.55, hw, y + h - 0.022, y + h, shade(col, 0.88), 0, 0.0015);
+    }
+  });
+  return y + h + 0.026;
+}
+
+const PARASOLS: RGB[] = ['#e05a47', '#f2c14e', '#2f7d7d', '#efe8d8', '#3a7bd5'].map(rgb);
+
+/** Timber roof deck with planters and parasols (flat roof with a garden / terrace). */
+export function roofDeck(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number): void {
+  const s = f.b.s;
+  if (u1 - u0 < 0.12 || v1 - v0 < 0.1) return;
+  f.rbox(s, u0, v0, u1, v1, y, 0.006, shade(P.woodLight, 0.85), { top: P.woodLight });
+  const yt = y + 0.006;
+  // planter strip along the back edge (core: keeps the green accent when zoomed out)
+  f.rbox(s, u0 + 0.01, v0 + 0.01, u1 - 0.01, v0 + 0.035, yt, 0.014, shade(P.wood, 0.9), { top: P.hedge });
+  detail(f, () => {
+    const n = Math.max(1, Math.round((u1 - u0) / 0.16));
+    for (let i = 0; i < n; i++) {
+      const pu = u0 + ((i + 0.5) / n) * (u1 - u0);
+      const pv = (v0 + v1) / 2 + 0.02;
+      const col = pick(PARASOLS, hash01(seed + i, 5, 1531));
+      f.cyl(f.b.m, pu, yt, pv, 0.003, 0.05, P.steelDark, 4);
+      f.cyl(s, pu, yt + 0.045, pv, 0.036, 0.016, col, 6, 0.002);
+      f.box(s, pu, yt, pv, 0.03, 0.014, 0.03, P.wood);
+    }
+    for (let i = 0; i < 3; i++) {
+      const pu = u0 + 0.02 + hash01(seed, i, 1532) * (u1 - u0 - 0.04);
+      f.dome(s, pu, yt + 0.014, v0 + 0.022, 0.016, pick([P.hedge, rgb('#4f8f3a'), rgb('#5c9a42')], hash01(seed, i, 1533)), 5, 2, 1.1);
+    }
+  });
 }
