@@ -321,6 +321,9 @@ export type DistrictArchTheme =
   | 'glass_metropolis'
   | 'living_pantheon';
 
+export type CongestionPricingTier = 'off' | 'standard' | 'peak_surge';
+export type TransitScheduleMode = 'all_day' | 'rush_express' | 'night_owl';
+
 export interface CityDistrict {
   id: number;
   civId: number;
@@ -329,6 +332,7 @@ export interface CityDistrict {
   specialization: DistrictSpecialization;
   policies: DistrictPolicies;
   archTheme?: DistrictArchTheme;
+  congestionTier?: CongestionPricingTier;
 }
 
 export interface TransitLine {
@@ -340,6 +344,10 @@ export interface TransitLine {
   to: Coord;
   mode: TransitMode;
   serviceKind?: 'passenger' | 'freight' | 'express';
+  schedule?: TransitScheduleMode;
+  headwayMin?: number;
+  overcrowded?: boolean;
+  stationTransferBonus?: number;
   fleetSize?: number;
   fareTier?: 'free' | 'standard' | 'premium';
   customEdited?: boolean;
@@ -539,18 +547,92 @@ export interface NeighborContract {
   connectedBy: 'highway' | 'rail' | 'sea';
 }
 
+export type FactionId = 'merchants' | 'commuters' | 'ecologists' | 'clergy';
+
+export interface FactionStanding {
+  id: FactionId;
+  approval: number;
+  trend: number;
+  status: 'revolt' | 'angry' | 'neutral' | 'pleased' | 'exalted';
+  driverSummary: string;
+}
+
+export type CouncilCrisisKind =
+  | 'transit_strike'
+  | 'smog_walkout'
+  | 'guild_tax_revolt'
+  | 'bond_austerity'
+  | 'sacred_schism'
+  | 'pothole_protest';
+
+export interface ActiveCharterBuff {
+  id: string;
+  label: string;
+  remainingTicks: number;
+  goldMult?: number;
+  transitBoost?: number;
+  pollDelta?: number;
+  faithMult?: number;
+  healthBonus?: number;
+}
+
 export interface CivicDilemmaChoice {
   id: string;
   label: string;
   summary: string;
+  goldCost?: number;
+  faithCost?: number;
+  factionDeltas?: Partial<Record<FactionId, number>>;
 }
 
 export interface CivicDilemma {
   id: string;
-  kind: 'worlds_fair' | 'grand_festival' | 'merchant_armada';
+  kind: 'worlds_fair' | 'grand_festival' | 'merchant_armada' | CouncilCrisisKind;
   title: string;
   description: string;
   choices: CivicDilemmaChoice[];
+  factionId?: FactionId;
+  isCrisis?: boolean;
+  severity?: 'warn' | 'urgent';
+}
+
+export type DiplomaticStandingTier = 'hostile' | 'wary' | 'cordial' | 'trusted' | 'sworn_ally';
+
+export interface BilateralStanding {
+  otherCivId: number;
+  trust: number;
+  tier: DiplomaticStandingTier;
+  trend: number;
+  borderSmogSpillover: number;
+  embargoActive: boolean;
+  sisterCityCompact: boolean;
+  driverSummary: string;
+}
+
+export interface RegionalCompetitionProfile {
+  civId: number;
+  competitivenessScore: number;
+  rank: number;
+  tourismSharePct: number;
+  poachedWorkersDelta: number;
+  competitionGoldPerTick: number;
+  transboundarySmogSent: number;
+  transboundarySmogReceived: number;
+}
+
+export type RegionalBidKind = 'worlds_fair_bid' | 'maritime_regatta' | 'scholars_olympiad';
+
+export interface ActiveRegionalBid {
+  id: string;
+  kind: RegionalBidKind;
+  title: string;
+  summary: string;
+  startedYear: number;
+  remainingTicks: number;
+  totalTicks: number;
+  scoresByCiv: Record<number, number>;
+  boostedByCiv: Record<number, number>;
+  leaderCivId: number | null;
 }
 
 export interface CrossCivLaborSummary {
@@ -645,6 +727,10 @@ export interface CommuteStats {
   transitUpkeepGold: number;
   fareboxRecoveryPct: number;
   totalTollGold: number;
+  congestionZoneGold?: number;
+  rushSurgeActive?: boolean;
+  overcrowdedLineCount?: number;
+  expressLineCount?: number;
   avgRoadCondition: number;
   potholedRoadCount: number;
   avgNoise: number;
@@ -696,6 +782,8 @@ export interface ActiveBusinessDeal {
   id: BusinessDealId;
   acceptedYear: number;
   active: boolean;
+  claimedUpfront?: boolean;
+  cancelledYear?: number;
 }
 
 export interface AdvisorPetition {
@@ -722,6 +810,8 @@ export interface MunicipalBond {
   totalTicks: number;
   paymentPerTick: number;
   interestRatePct: number;
+  arrears?: number;
+  missedPayments?: number;
 }
 
 export type ScenarioId =
@@ -796,6 +886,18 @@ export interface Civilization {
   bonds?: MunicipalBond[];
   creditRating?: CreditRating;
   commuteStats?: CommuteStats;
+  tariffExportMult?: number;
+  seaportCharterMult?: number;
+  tributeCooldowns?: Record<number, number>;
+  factions?: Record<FactionId, FactionStanding>;
+  crisisCooldown?: number;
+  /** Ticks left before each faction can be lobbied again (see LOBBY_COOLDOWN_TICKS). */
+  lobbyCooldowns?: Partial<Record<FactionId, number>>;
+  activeCharterBuffs?: ActiveCharterBuff[];
+  rushHourSurgeTolls?: boolean;
+  diplomacyStandings?: Record<number, BilateralStanding>;
+  regionalCompetition?: RegionalCompetitionProfile;
+  regionalTrophies?: number;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
 }
@@ -1063,6 +1165,7 @@ export interface WorldSnapshot {
   autoApproveTunnels?: boolean;
   pendingPetition?: AdvisorPetition | null;
   activeScenario?: ActiveScenarioState | null;
+  activeRegionalBid?: ActiveRegionalBid | null;
   commuteStatsByCiv?: Record<number, CommuteStats>;
   history: HistorySample[];
 }
@@ -1103,6 +1206,7 @@ export interface WorldContext {
   resolvedDilemmaIds?: string[];
   pendingPetition?: AdvisorPetition | null;
   activeScenario?: ActiveScenarioState | null;
+  activeRegionalBid?: ActiveRegionalBid | null;
   newsFeed?: NewsHeadline[];
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   commuteStatsByCiv?: Map<number, CommuteStats>;

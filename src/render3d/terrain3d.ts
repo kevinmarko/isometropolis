@@ -5,7 +5,7 @@
 import { MAP_SIZE, Season, Tile } from '../types.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
-import { ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
+import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
 import { GeoBatch, RGB, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
 import { fbm2, isNaturalTile, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt } from './roads/splines.ts';
@@ -517,10 +517,47 @@ function streamStillValid(tiles: Tile[][], mesh: TerrainMeshCache, st: Stream): 
 }
 
 /**
+ * Chunks whose share of the scenic streams changed at the last re-trace and must be rebuilt (drained by the
+ * renderer). A stream spans several chunks and each draws only its own part (`emitStreamPart`), but the re-trace
+ * happens lazily inside whichever chunk build first notices the edit, so the other chunks would keep stale parts.
+ */
+const streamDirtyChunks = new Set<number>();
+
+/** Returns and clears the chunk indices (cy * CHUNKS_PER_SIDE + cx) whose stream geometry changed. */
+export function takeStreamDirtyChunks(): number[] {
+  if (streamDirtyChunks.size === 0) return [];
+  const out = [...streamDirtyChunks];
+  streamDirtyChunks.clear();
+  return out;
+}
+
+/** Chunk index -> hash of everything `emitStreamPart` reads for that chunk (sample i, its successor, cascade flag). */
+function streamChunkHashes(streams: Stream[]): Map<number, number> {
+  const out = new Map<number, number>();
+  const q = (v: number): number => Math.round(v * 4096) | 0;
+  for (const st of streams) {
+    const { pts, steep } = st;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const cx = Math.floor(p[0] / CHUNK), cy = Math.floor(p[2] / CHUNK);
+      if (cx < 0 || cy < 0 || cx >= CHUNKS_PER_SIDE || cy >= CHUNKS_PER_SIDE) continue;
+      const idx = cy * CHUNKS_PER_SIDE + cx;
+      const n = pts[i + 1] ?? p;
+      let h = out.get(idx) ?? 17;
+      for (const v of [p[0], p[1], p[2], n[0], n[1], n[2], i === 0 ? 2 : steep[i] ? 1 : 0]) h = (Math.imul(h, 16777619) ^ q(v)) | 0;
+      out.set(idx, h);
+    }
+  }
+  return out;
+}
+
+/**
  * Water features to draw: an edge fall wherever the simulation flags `Tile.hasWaterfall` (a carved river meeting
  * high ground, drawn where the land actually drops), plus up to two scenic hill streams with cascades.
+ * `buildingChunk` is the chunk being built by the caller: it draws the new streams itself, so a re-trace does not
+ * mark it dirty.
  */
-function waterFeaturesFor(tiles: Tile[][], mesh: TerrainMeshCache): { falls: Fall[]; streams: Stream[] } {
+function waterFeaturesFor(tiles: Tile[][], mesh: TerrainMeshCache, buildingChunk = -1): { falls: Fall[]; streams: Stream[] } {
   if (featureCache && featureCache.tiles === tiles && featureCache.mesh === mesh && featureCache.ver === mesh.builtVersion) return featureCache;
   const falls: Fall[] = [];
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -540,6 +577,12 @@ function waterFeaturesFor(tiles: Tile[][], mesh: TerrainMeshCache): { falls: Fal
   // same streams and costs a ~100-tile check instead of a whole-map trace (~0.1 s) on the next chunk build.
   const prev = featureCache && featureCache.tiles === tiles && featureCache.mesh === mesh ? featureCache.streams : null;
   const streams = prev && prev.every((st) => streamStillValid(tiles, mesh, st)) ? prev : traceStreams(tiles, mesh);
+  if (prev && streams !== prev) {
+    // Re-traced under kept streams: every chunk whose stream share differs (old path, new path) must be rebuilt.
+    const before = streamChunkHashes(prev), after = streamChunkHashes(streams);
+    for (const [idx, h] of before) if (after.get(idx) !== h && idx !== buildingChunk) streamDirtyChunks.add(idx);
+    for (const [idx, h] of after) if (before.get(idx) !== h && idx !== buildingChunk) streamDirtyChunks.add(idx);
+  }
   featureCache = { tiles, mesh, ver: mesh.builtVersion, falls, streams };
   return featureCache;
 }
@@ -1229,7 +1272,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   }
 
   // Sim-flagged edge falls whose crest tile lies in this chunk, and this chunk's share of the scenic streams
-  const water = waterFeaturesFor(tiles, mesh);
+  const water = waterFeaturesFor(tiles, mesh, Math.floor(y0 / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x0 / CHUNK));
   for (const fall of water.falls) {
     if (fall.x >= x0 && fall.x < x1 && fall.y >= y0 && fall.y < y1) emitWaterfall(walls, tiles, mesh, fall);
   }

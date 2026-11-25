@@ -146,9 +146,17 @@ export function computeActiveDealsEffects(civ: Civilization): {
 export function generateAdvisorPetition(ctx: WorldContext): AdvisorPetition | null {
   const chosen = ctx.getCiv(ctx.chosenCivId);
   if (!chosen || !chosen.isAlive) return null;
-  const activeSet = new Set((chosen.activeDeals ?? []).filter((d) => d.active).map((d) => d.id));
+  const blockedSet = new Set(
+    (chosen.activeDeals ?? [])
+      .filter(
+        (d) =>
+          d.active ||
+          (d.cancelledYear !== undefined && ctx.year - d.cancelledYear < 2 && !ctx.infiniteMana)
+      )
+      .map((d) => d.id)
+  );
   const candidates = BUSINESS_DEAL_ORDER.filter(
-    (id) => !activeSet.has(id) && BUSINESS_DEAL_DEFS[id].minEra <= chosen.era
+    (id) => !blockedSet.has(id) && BUSINESS_DEAL_DEFS[id].minEra <= chosen.era
   );
   if (candidates.length === 0) return null;
   const chosenId = candidates[Math.abs(ctx.totalTicks + chosen.population) % candidates.length];
@@ -171,16 +179,48 @@ export function acceptBusinessDeal(ctx: WorldContext, dealId: BusinessDealId): b
   const chosen = ctx.getCiv(ctx.chosenCivId);
   const def = BUSINESS_DEAL_DEFS[dealId];
   if (!chosen || !def) return false;
+  if (!ctx.infiniteMana && chosen.era < def.minEra) return false;
   if (!chosen.activeDeals) chosen.activeDeals = [];
-  if (chosen.activeDeals.some((d) => d.id === dealId && d.active)) return false;
+  const existing = chosen.activeDeals.find((d) => d.id === dealId);
+  if (existing?.active) return false;
+  if (
+    existing &&
+    existing.cancelledYear !== undefined &&
+    ctx.year - existing.cancelledYear < 2 &&
+    !ctx.infiniteMana
+  ) {
+    ctx.addChronicle(
+      `"${def.title}" cannot be re-chartered until Year ${existing.cancelledYear + 2}.`,
+      'warn',
+      chosen.capital ?? undefined
+    );
+    return false;
+  }
 
-  chosen.activeDeals.push({ id: dealId, acceptedYear: ctx.year, active: true });
-  chosen.gold += def.upfrontGold;
+  let upfrontGranted = 0;
+  if (existing) {
+    existing.active = true;
+    existing.acceptedYear = ctx.year;
+    if (!existing.claimedUpfront) {
+      existing.claimedUpfront = true;
+      upfrontGranted = def.upfrontGold;
+      chosen.gold += upfrontGranted;
+    }
+  } else {
+    upfrontGranted = def.upfrontGold;
+    chosen.activeDeals.push({
+      id: dealId,
+      acceptedYear: ctx.year,
+      active: true,
+      claimedUpfront: true,
+    });
+    chosen.gold += upfrontGranted;
+  }
   if (ctx.pendingPetition?.dealId === dealId) {
     ctx.pendingPetition = null;
   }
   ctx.addChronicle(
-    `Charter signed: "${def.title}" (+${def.upfrontGold}🪙 upfront, ${def.goldPerTick >= 0 ? '+' : ''}${def.goldPerTick}🪙/t).`,
+    `Charter signed: "${def.title}" (${upfrontGranted > 0 ? `+${upfrontGranted}🪙 upfront, ` : 're-activated, '}${def.goldPerTick >= 0 ? '+' : ''}${def.goldPerTick}🪙/t).`,
     'good',
     chosen.capital ?? undefined
   );
@@ -193,11 +233,22 @@ export function cancelBusinessDeal(ctx: WorldContext, dealId: BusinessDealId): b
   const target = chosen.activeDeals.find((d) => d.id === dealId && d.active);
   if (!target) return false;
   const def = BUSINESS_DEAL_DEFS[dealId];
-  const penalty = Math.min(Math.round(chosen.gold), Math.round((def?.upfrontGold ?? 100) * 0.25));
-  chosen.gold = Math.max(0, chosen.gold - penalty);
+  const buyoutFee = Math.round((def?.upfrontGold ?? 100) * 0.25);
+  if (!ctx.infiniteMana && chosen.gold < buyoutFee) {
+    ctx.addChronicle(
+      `Need ${buyoutFee}🪙 in treasury to buy out "${def?.title ?? dealId}".`,
+      'warn',
+      chosen.capital ?? undefined
+    );
+    return false;
+  }
+  if (!ctx.infiniteMana) {
+    chosen.gold = Math.max(0, chosen.gold - buyoutFee);
+  }
   target.active = false;
+  target.cancelledYear = ctx.year;
   ctx.addChronicle(
-    `Repealed "${def?.title ?? dealId}" (buyout fee -${penalty}🪙).`,
+    `Repealed "${def?.title ?? dealId}" (buyout fee -${buyoutFee}🪙).`,
     'warn',
     chosen.capital ?? undefined
   );

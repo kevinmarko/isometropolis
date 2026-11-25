@@ -64,3 +64,28 @@ An empty zoned tile becomes a tidy lot: either mown grass or a gravel pad (`#a59
 - Lit shopfronts and signs use `e >= 0.9`. Nothing is emissive when `lot.lit === 0`.
 - Stacked flats are at least 0.002 apart, and boxes do not share coplanar faces of different colours (T5-01).
 - Everything is deterministic per lot (`lot.r(salt)` and `hash01`).
+
+## 4. Round 2 additions
+- **Homes**: a bungalow with a full porch and a carport; a Mediterranean house with a loggia and a belvedere; a semi-detached pair in two colours; and two modern types, a cantilevered box stack and a mono-pitch "shed roof" house.
+- **Shops**: a high-street shop row, where each unit is its own building, and a corner café or pub with a tiled front and a pavement terrace.
+- **Offices**: a Streamline Moderne office with a rounded corner and speed stripes, and a contemporary office with terracotta fins.
+- **Street coherence**: townhouse palette families are now chosen per street block rather than per lot.
+
+## 5. Round 3: civic buildings and landmarks
+- The AD6 pass (`civic.ts`) varies the town hall, hospital, school, university, academy, fire station, police station and shrine. This round adds a second design for the types it does not cover, in a separate file so the two passes don't collide:
+  - stadium: football ground with four stands and floodlights;
+  - opera house: Beaux-Arts palace with a copper dome;
+  - botanical dome: geodesic biomes;
+  - mayor's manor: Tudor revival;
+  - metro station: glass pavilion with a lit "M" totem;
+  - transit depot: sawtooth bus garage;
+  - amphitheatre: bandshell over grass terraces.
+- Each new design contrasts with the original, for example modern against historic, or rectangular against oval. Realm colour appears on the stadium seating and the buses, so landmarks still read as belonging to their realm.
+
+## 6. Round 4: more homes, shops and offices
+- **Homes**: a Queen Anne Victorian (polychrome paint, turret, spindle porch), a Dutch-colonial gambrel house with a shed dormer, a modern A-frame cabin, and crow-stepped Dutch gables on brick townhouse rows.
+- **Villas** get their first variants: a long, low Prairie-school villa and a white Modernist villa on pilotis with a pool.
+- **Shops**: a chrome railcar diner, a suburban strip mall with a pylon sign, and a Victorian iron-and-glass market hall. This is the first `market` variant.
+- **Offices**: an Art Deco setback office with a floodlit crown, a Brutalist inverted-ziggurat office, and a Chicago-school brick office with oriels and a ghost sign. Outside the core, low and medium density offices now draw from six designs.
+- **District identity** holds: the old town keeps its villas and terracotta; the strip mall only appears on the suburban edge; the market hall never appears in the financial core; Brutalism waits for era 4.
+

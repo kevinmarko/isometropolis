@@ -28,6 +28,7 @@ import {
 } from './citySystems.ts';
 import { stepAiRivalryForCiv } from './aiRivalry.ts';
 import { computeActiveDealsEffects } from './deals.ts';
+import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
 import { getDistrictForTile } from './districts.ts';
 import {
   computeSeaportExportReport,
@@ -43,6 +44,7 @@ import {
   scanBorderConnections,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
+import { getNightOwlCommercialMultiplier } from './transitEconomics.ts';
 import { AI_HIGHWAY_CFG, aiBuildElevatedHighway, aiBuildInterchange, importGoldNeeded, payWithImports } from './highwayBuild.ts';
 import {
   Civilization,
@@ -1703,9 +1705,22 @@ function lighthouseGold(stat: CivStructureCounts): number {
   return stat.lighthouses * 1.5 + Math.min(4, ports * 0.5);
 }
 
+/** Number of service plazas in the (2r+1)^2 box around (x, y), including the centre tile. */
+function plazasAround(tiles: Tile[][], x: number, y: number, r: number): number {
+  let n = 0;
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      if (tiles[y + dy]?.[x + dx]?.structure === 'service_plaza') n++;
+    }
+  }
+  return n;
+}
+
 /**
- * Motorway service plaza income: 1 Gold for being open plus the traffic load on the highway tiles around it
+ * Motorway service plaza income: a base 1 Gold for being open plus the traffic load on the highway tiles around it
  * (8-neighbourhood, trafficLoad 0..100), capped at 6 Gold per plaza. A plaza beside a busy expressway pays most.
+ * Income is shared, not stacked: each highway tile's traffic is divided among the plazas touching it and the base
+ * is divided among the plazas within 2 tiles, so a row of plazas on one highway earns about what one plaza would.
  */
 export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): number {
   let load = 0;
@@ -1716,11 +1731,13 @@ export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): numbe
       const n = tiles[y + dy]?.[x + dx];
       if (!isHighwayTile(n)) continue;
       touches = true;
-      load += n!.trafficLoad ?? 0;
+      const sharers = Math.max(1, plazasAround(tiles, x + dx, y + dy, 1));
+      load += (n!.trafficLoad ?? 0) / sharers;
     }
   }
   if (!touches) return 0;
-  return Math.min(6, 1 + load / 60);
+  const crowd = Math.max(1, plazasAround(tiles, x, y, 2));
+  return Math.min(6, 1 / crowd + load / 60);
 }
 
 function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: Tile): void {
@@ -1839,7 +1856,8 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2;
   } else if (t.structure === 'service_plaza') {
     c.servicePlazas++;
-    c.servicePlazaGold += servicePlazaGoldAt(ctx.tiles, t.x, t.y);
+    // A plaza with no road connection is closed (renders abandoned) and earns nothing
+    if (t.roadConnected) c.servicePlazaGold += servicePlazaGoldAt(ctx.tiles, t.x, t.y);
   }
   else if (t.structure === 'wall' || t.structure === 'gate') c.walls++;
   else if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'pedestrian_street') {
@@ -1945,7 +1963,9 @@ function computeRawYields(
 } {
   const utilBudgetMult = getDepartmentBudgetMult(civ, 'utilities');
   const powerBoost = 1 + (sys.poweredPct / 100) * 0.16 * utilBudgetMult;
-  const staffing = sys.staffingMult;
+  const factionMods = getFactionYieldModifiers(civ);
+  const charterMods = getCharterBuffModifiers(civ);
+  const staffing = sys.staffingMult * factionMods.staffingMult;
   const retail = sys.retailMult;
   const roadPenalty = clamp(1 - sys.unroadedBuildings * 0.015, 0.72, 1.0);
   const exchangeGoldMult = stat.stockExchanges > 0 ? 1.18 : 1.0;
@@ -1980,7 +2000,9 @@ function computeRawYields(
       civ,
       sys.goodsProduced,
       sys.goodsDemanded,
-      deityMods.seaportGoldMult * (stat.hasPoseidonHarbor ? 1.25 : 1.0)
+      deityMods.seaportGoldMult *
+        (stat.hasPoseidonHarbor ? 1.25 : 1.0) *
+        (civ.seaportCharterMult ?? 1.0)
     );
 
   let contractGold = 0;
@@ -2039,6 +2061,7 @@ function computeRawYields(
     (stat.hasTitanFoundry ? 16 : 0) +
     contractStone;
   const borderTourismGold = civ.population >= 8 ? conns.length * 1.4 : 0;
+  const nightOwlRetailMult = getNightOwlCommercialMultiplier(nightMods.isNight, ctx.transitLines, civ.id);
   const commercialGold =
     (stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
@@ -2062,7 +2085,9 @@ function computeRawYields(
     retail *
     powerBoost *
     roadPenalty *
-    exchangeGoldMult;
+    exchangeGoldMult *
+    factionMods.comTaxGoldMult *
+    nightOwlRetailMult;
   const industrialAndCivicGold =
     (0.6 +
       stat.townhouses * 0.9 +
@@ -2083,8 +2108,13 @@ function computeRawYields(
     (stat.hasSolarColossus ? 12 : 0) +
     (stat.hasPoseidonHarbor ? 16 : 0) +
     (stat.hasTitanFoundry ? 16 : 0);
-  const commuteStats = civ.commuteStats;
-  const tollIncome = commuteStats ? Math.min(40, commuteStats.totalTollGold * 0.35) : 0;
+  const commuteStats = civ.commuteStats ?? ctx.commuteStatsByCiv?.get(civ.id);
+  const tollIncome = commuteStats
+    ? Math.min(
+        55,
+        commuteStats.totalTollGold * 0.35 + (commuteStats.congestionZoneGold ?? 0) * 0.45
+      )
+    : 0;
   const transitNet = commuteStats
     ? Math.max(
         -commuteStats.transitUpkeepGold * 0.25,
@@ -2092,22 +2122,26 @@ function computeRawYields(
       )
     : 0;
   const dealsEff = computeActiveDealsEffects(civ);
+  const regionalCompGold = civ.regionalCompetition?.competitionGoldPerTick ?? 0;
+  const baseNetGold =
+    commercialGold +
+    industrialAndCivicGold +
+    tradeGold +
+    seaportReport.goldPerTick +
+    contractGold +
+    (labor?.netWageTaxGold ?? 0) +
+    regionalCompGold +
+    (festBonuses?.goldBonus ?? 0) +
+    megaWonderGold +
+    tollIncome +
+    transitNet +
+    dealsEff.goldPerTick +
+    sys.taxGoldPerTick * exchangeGoldMult * factionMods.comTaxGoldMult -
+    sys.ordinanceUpkeepPerTick +
+    (civ.wonderBuilt ? 6 : 0);
   const gold = Math.max(
     0.2,
-    commercialGold +
-      industrialAndCivicGold +
-      tradeGold +
-      seaportReport.goldPerTick +
-      contractGold +
-      (labor?.netWageTaxGold ?? 0) +
-      (festBonuses?.goldBonus ?? 0) +
-      megaWonderGold +
-      tollIncome +
-      transitNet +
-      dealsEff.goldPerTick +
-      sys.taxGoldPerTick * exchangeGoldMult -
-      sys.ordinanceUpkeepPerTick +
-      (civ.wonderBuilt ? 6 : 0)
+    baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold
   );
   const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth');
   const lore =
@@ -2138,7 +2172,8 @@ function computeRawYields(
       (stat.hasSolarColossus ? 12 : 0) +
       (stat.hasWorldTree ? 12 : 0) +
       (civ.wonderBuilt ? 5 : 0)) *
-    deityMods.knowledgeMult;
+    deityMods.knowledgeMult *
+    factionMods.loreMult;
   const structureFaith =
     stat.shrines * 0.9 +
     stat.theaters * 0.6 +
@@ -2154,7 +2189,10 @@ function computeRawYields(
     (stat.hasWorldTree ? 5.0 : 0) +
     (festBonuses?.faithBonus ?? 0);
   const chosenFaith =
-    ((civ.id === ctx.chosenCivId ? 2.5 : 0) + structureFaith) * deityMods.faithRateMult;
+    ((civ.id === ctx.chosenCivId ? 2.5 : 0) + structureFaith) *
+    deityMods.faithRateMult *
+    factionMods.faithMult *
+    charterMods.faithMult;
   return { food, foodConsumed, netFood, wood, stone, gold, lore, structureFaith, chosenFaith };
 }
 
@@ -2340,7 +2378,7 @@ export function computeEconomyBreakdown(
     woodPerTick: round1(raw.wood),
     stonePerTick: round1(raw.stone),
     goldPerTick: round1(raw.gold),
-    taxGoldPerTick: round1(sys.taxGoldPerTick),
+    taxGoldPerTick: round1(sys.taxGoldPerTick * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult),
     ordinanceUpkeepPerTick: round1(sys.ordinanceUpkeepPerTick),
     tradeGoldPerTick: round1(tradeGold),
     lorePerTick: round1(raw.lore),
@@ -2535,13 +2573,20 @@ export function computeCityAttractiveness(
   const powerPart = sys.powerStageActive ? sys.poweredPct : 92;
   const utilitiesScore = Math.round(roadPart * 0.35 + waterPart * 0.35 + powerPart * 0.3);
 
+  const factionMods = getFactionYieldModifiers(civ);
+  const charterMods = getCharterBuffModifiers(civ);
+  // civ.health already includes the Eco Wardens bonus (applied once, in stepCivilizationsTick's rawHealth).
+  const effHealth = clamp(civ.health + charterMods.healthBonus, 0, 100);
+  const effTransit = clamp(sys.transitPct + charterMods.transitBoost, 0, 100);
+  const effPollution = Math.max(0, sys.avgPollution + charterMods.pollDelta);
+
   const livabilityScore = clamp(
     Math.round(
-      civ.health * 0.46 +
+      effHealth * 0.46 +
         sys.avgLandValue * 0.32 +
         sys.educationLevel * 0.14 +
-        sys.transitPct * 0.14 -
-        sys.avgPollution * 0.22 -
+        effTransit * 0.14 -
+        effPollution * 0.22 -
         sys.avgCrime * 0.18
     ),
     10,
@@ -2550,6 +2595,9 @@ export function computeCityAttractiveness(
   const taxScore = clamp(Math.round(78 + (9 - taxRate) * 5.5), 18, 100);
 
   // Overall Desirability reflects how strongly people WANT to live here (independent of whether beds are full!)
+  const regionalAppealDelta =
+    Math.round((civ.regionalCompetition?.poachedWorkersDelta ?? 0) * 0.5) +
+    Math.min(8, (civ.regionalTrophies ?? 0) * 2);
   const score = clamp(
     Math.round(
       jobsScore * 0.26 +
@@ -2557,7 +2605,9 @@ export function computeCityAttractiveness(
         utilitiesScore * 0.2 +
         livabilityScore * 0.2 +
         taxScore * 0.12
-    ),
+    ) +
+      factionMods.appealDelta +
+      regionalAppealDelta,
     5,
     100
   );
@@ -3163,6 +3213,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
   // Tally buildings & passive income per civ
   const counts = new Map<number, CivStructureCounts>();
+  const dealCrimeByCiv = new Map<number, number>(); // computeActiveDealsEffects once per civ, not per building
   const loop2Candidates: Tile[] = [];
   const multiTilePrimaryList: Tile[] = [];
   const habitTilesByCiv = new Map<number, Tile[]>();
@@ -3262,10 +3313,15 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             t.plagueTimer = 4;
           }
         }
+        let dealCrime = dealCrimeByCiv.get(civ.id);
+        if (dealCrime === undefined) {
+          dealCrime = Math.round(computeActiveDealsEffects(civ).crimeDelta * 0.3);
+          dealCrimeByCiv.set(civ.id, dealCrime);
+        }
         if (t.safetyCoverage) {
-          t.crimeRisk = Math.max(0, (t.crimeRisk ?? 0) - 10);
+          t.crimeRisk = clamp((t.crimeRisk ?? 0) - 10 + Math.max(0, dealCrime - 2), 0, 100);
         } else {
-          const cg = getStructureDensityTier(t.structure) >= 2 ? 4 : 2;
+          const cg = (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime;
           t.crimeRisk = clamp((t.crimeRisk ?? 0) + cg, 0, 100);
         }
       } else {
@@ -3495,9 +3551,12 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       : null;
 
     const eduHealthMult = getDepartmentBudgetMult(civ, 'educationHealth');
+    const factionMods = getFactionYieldModifiers(civ);
+    const charterMods = getCharterBuffModifiers(civ);
+    const effSmog = Math.max(0, sys.avgPollution + charterMods.pollDelta);
     const smogPenalty = Math.min(
       18,
-      Math.round((sys.avgPollution * 0.28) / Math.max(1, deityMods.smogScrubMult))
+      Math.round((effSmog * 0.28) / Math.max(1, deityMods.smogScrubMult))
     );
     const rawHealth =
       72 +
@@ -3513,6 +3572,9 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       (stat.hasWorldTree ? 10 : 0) +
       deityMods.healthBonus +
       (festBonuses?.healthBonus ?? 0) +
+      charterMods.healthBonus +
+      // Eco Wardens bonus: applied here only (steady-state +3 health); not re-added after smoothing or in appeal.
+      factionMods.healthRecoveryBonus * 3 +
       Math.min(4, stat.bikeStreets * 0.3) +
       (ordinances.free_clinics ? 10 : 0) +
       (civ.food >= Math.min(120, 18 + civ.population * 0.4) ? 6 : -8) -
@@ -3523,7 +3585,10 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       Math.max(0, (taxRate - 11) * 2) -
       stat.plaguedTiles * 8;
     const clampedHealth = Math.max(0, Math.min(100, rawHealth));
-    civ.health = Math.max(0, Math.min(100, Math.round(civ.health * 0.5 + clampedHealth * 0.5)));
+    civ.health = Math.max(
+      0,
+      Math.min(100, Math.round(civ.health * 0.5 + clampedHealth * 0.5))
+    );
 
     // Passive baseline economy scaled by structures, supply chains, power grid & tax policies
     const yields = computeRawYields(ctx, civ, stat, tradeGoldByCiv.get(civ.id) ?? 0, sys);
@@ -3535,7 +3600,12 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
     // Subtle faith trickle from chosen temples, theaters, sanctums & wonders
     if (civ.id === ctx.chosenCivId && yields.structureFaith > 0) {
-      ctx.addFaith(yields.structureFaith * deityMods.faithRateMult);
+      ctx.addFaith(
+        yields.structureFaith *
+          deityMods.faithRateMult *
+          factionMods.faithMult *
+          charterMods.faithMult
+      );
     }
 
     // Organic RCI zoned development & density upgrades (always runs for all civs)

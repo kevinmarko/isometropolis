@@ -8,9 +8,12 @@ import {
   getStructureZoneCategory,
   hasSubwayStation,
   hasWaterConduit,
+  isHighwayTile,
+  isMegaWonder,
   isMultiTile,
   isMultiTilePrimary,
 } from './constants.ts';
+import { computeActiveDealsEffects } from './deals.ts';
 import {
   computeSeaportExportReport,
   isNavigableWater,
@@ -26,6 +29,7 @@ import {
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
+import { getDistrictStreetReliefMult } from './transitEconomics.ts';
 import {
   BorderEdgeConnection,
   CityDistrict,
@@ -120,8 +124,79 @@ export function getRushHourPhase(dayTime: number): {
   return { id: 'quiet_night', label: 'Quiet Night', icon: '🌙', trafficMult: 0.55 };
 }
 
+/**
+ * Per-civ tile census used by the faction/council simulation. It is accumulated inside the existing
+ * owned-tile pass of `evaluateCitySystems` (no extra full-map scan) and exposed on `CitySystemsReport.factionScan`.
+ */
+export interface CivFactionTileScan {
+  activePorts: number;
+  blockadedPorts: number;
+  parksAndBiodomes: number;
+  shrinesAndWonders: number;
+  culturalTemples: number;
+  plaguedTiles: number;
+  roadCount: number;
+  avgRoadCondition: number;
+  potholedRoadCount: number;
+  /** Internal running total behind `avgRoadCondition`. */
+  roadCondSum: number;
+}
+
+export function createFactionTileScan(): CivFactionTileScan {
+  return {
+    activePorts: 0,
+    blockadedPorts: 0,
+    parksAndBiodomes: 0,
+    shrinesAndWonders: 0,
+    culturalTemples: 0,
+    plaguedTiles: 0,
+    roadCount: 0,
+    avgRoadCondition: 100,
+    potholedRoadCount: 0,
+    roadCondSum: 0,
+  };
+}
+
+/** Adds one owned tile to a civ's faction census (same rules wherever it is called from). */
+export function accumulateFactionTileScan(scan: CivFactionTileScan, t: Tile): void {
+  if (t.plagueTimer > 0) scan.plaguedTiles++;
+  if (t.structure === 'none' || t.structure === 'ruins' || t.buildProgress < 100) return;
+
+  if (isRoadPassable(t)) {
+    const cond = typeof t.roadCondition === 'number' ? t.roadCondition : 100;
+    scan.roadCount++;
+    scan.roadCondSum += cond;
+    if (cond < 55) scan.potholedRoadCount++;
+  }
+
+  if (isMultiTile(t) && !isMultiTilePrimary(t)) return;
+
+  const st = t.structure;
+  if (st === 'dock' || st === 'cargo_seaport') {
+    if (t.blockaded) scan.blockadedPorts++;
+    else scan.activePorts++;
+  } else if (st === 'park') {
+    scan.parksAndBiodomes += 1;
+  } else if (st === 'botanical_dome' || st === 'world_tree_sanctum') {
+    scan.parksAndBiodomes += 3;
+  }
+
+  if (st === 'shrine' || st === 'mage_tower' || st === 'wonder' || isMegaWonder(st)) {
+    scan.shrinesAndWonders += st === 'wonder' || isMegaWonder(st) ? 2 : 1;
+  } else if (st === 'amphitheater' || st === 'opera_house') {
+    scan.culturalTemples += 1;
+  }
+}
+
+export function finalizeFactionTileScan(scan: CivFactionTileScan): CivFactionTileScan {
+  scan.avgRoadCondition = scan.roadCount > 0 ? Math.round(scan.roadCondSum / scan.roadCount) : 100;
+  return scan;
+}
+
 export interface CitySystemsReport {
   civId: number;
+  /** Faction census from the shared tile pass; consumers fall back to their own scan when absent. */
+  factionScan?: CivFactionTileScan;
   workforce: number;
   jobsAvailable: number;
   comJobs: number;
@@ -1160,6 +1235,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
 }
 
 interface CivAccum {
+  factionScan: CivFactionTileScan;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -1242,8 +1318,12 @@ export function evaluateCitySystems(
   try {
   const tiles = ctx.tiles;
   const civById = new Map<number, Civilization>();
+  const dealsByCiv = new Map<number, ReturnType<typeof computeActiveDealsEffects>>();
   for (const c of ctx.civs) {
-    if (c.isAlive) civById.set(c.id, c);
+    if (c.isAlive) {
+      civById.set(c.id, c);
+      dealsByCiv.set(c.id, computeActiveDealsEffects(c));
+    }
   }
   const districtById = new Map<number, CityDistrict>();
   for (const d of ctx.districts) {
@@ -1837,6 +1917,25 @@ export function evaluateCitySystems(
           linked = true;
           break;
         }
+      }
+    }
+    if (linked) t.roadConnected = true;
+  }
+
+  // Service plazas are road-served by a connected highway tile they touch, including an elevated highway deck
+  // (whose tile structure is 'none'). Deliberately not applied to other buildings.
+  for (let i = 0; i < roadConnectCandidates.length; i++) {
+    const t = roadConnectCandidates[i];
+    if (t.roadConnected || t.structure !== 'service_plaza') continue;
+    let linked = false;
+    for (let dy = -1; dy <= 1 && !linked; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nt = tiles[t.y + dy]?.[t.x + dx];
+        if (!nt || !nt.roadConnected || !isHighwayTile(nt)) continue;
+        if (t.ownerCivId !== null && nt.ownerCivId !== null && nt.ownerCivId !== t.ownerCivId) continue;
+        linked = true;
+        break;
       }
     }
     if (linked) t.roadConnected = true;
@@ -2775,6 +2874,10 @@ export function evaluateCitySystems(
       if (prev.color) line.color = prev.color;
       if (prev.fleetSize) line.fleetSize = prev.fleetSize;
       if (prev.fareTier) line.fareTier = prev.fareTier;
+      if (prev.schedule) line.schedule = prev.schedule;
+      if (prev.overcrowded !== undefined) line.overcrowded = prev.overcrowded;
+      if (prev.headwayMin !== undefined) line.headwayMin = prev.headwayMin;
+      if (prev.stationTransferBonus !== undefined) line.stationTransferBonus = prev.stationTransferBonus;
     }
   }
 
@@ -2872,10 +2975,13 @@ export function evaluateCitySystems(
       }
       const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
       const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
-      const rawPoll = Math.round(pollGrid[idx]);
+      const ownerDeals = owner ? dealsByCiv.get(owner.id)! : null;
+      const dealPoll = ownerDeals && t.structure !== 'none' ? ownerDeals.pollDelta : 0;
+      const dealTransit = ownerDeals && t.structure !== 'none' ? Math.round(ownerDeals.transitBoost * 0.8) : 0;
+      const rawPoll = Math.round(pollGrid[idx] + dealPoll);
       const poll = rawPoll < 0 ? 0 : rawPoll > 100 ? 100 : rawPoll;
       t.pollution = poll;
-      const rawTrans = Math.round(transitGrid[idx]);
+      const rawTrans = Math.round(transitGrid[idx] + dealTransit);
       t.transitCoverage = rawTrans < 0 ? 0 : rawTrans > 100 ? 100 : rawTrans;
       const rawEdu = Math.round(eduGrid[idx]);
       t.educationAccess = rawEdu < 0 ? 0 : rawEdu > 100 ? 100 : rawEdu;
@@ -3032,6 +3138,7 @@ export function evaluateCitySystems(
     const transitRelief = 1 - Math.min(0.5, (t.transitCoverage ?? 0) * 0.005);
     const subwayOverheadMult = connectedTunnel[idx] ? 0.8 : 1.0;
     const distTransitMult = district?.policies.freeTransitPass ? 0.75 : 1.0;
+    const distCongestionMult = getDistrictStreetReliefMult(district?.congestionTier, rushHour.id);
     const connMult = t.roadConnected ? 1.0 : 0.45;
     t.trafficLoad = clamp(
       Math.round(
@@ -3042,6 +3149,7 @@ export function evaluateCitySystems(
           transitRelief *
           subwayOverheadMult *
           distTransitMult *
+          distCongestionMult *
           connMult) /
           tierCap) *
           1.45
@@ -3077,6 +3185,7 @@ export function evaluateCitySystems(
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
     accumMap.set(civ.id, {
+      factionScan: createFactionTileScan(),
       jobsAvailable: 0,
       resCount: 0,
       comCount: 0,
@@ -3129,6 +3238,7 @@ export function evaluateCitySystems(
     const t = ownedTiles[oi];
     const acc = accumMap.get(t.ownerCivId!);
     if (!acc) continue;
+    accumulateFactionTileScan(acc.factionScan, t);
 
       if (t.districtId) {
         acc.districtTileCount++;
@@ -3378,7 +3488,13 @@ export function evaluateCitySystems(
           ? clamp(1.0 + Math.min(0.08, (effectiveWorkers - acc.jobsAvailable) * 0.002), 1.0, 1.08)
           : clamp(0.84 + 0.16 * (effectiveWorkers / acc.jobsAvailable), 0.84, 1.0);
 
-    const avgCrime = acc.landTileCount > 0 ? Math.round(acc.crimeSum / acc.landTileCount) : 0;
+    const civDeals = computeActiveDealsEffects(civ);
+    const dealCrimeBump = acc.buildingsTotal > 0 ? Math.round(civDeals.crimeDelta * 0.55) : 0;
+    const avgCrime = clamp(
+      (acc.landTileCount > 0 ? Math.round(acc.crimeSum / acc.landTileCount) : 0) + dealCrimeBump,
+      0,
+      100
+    );
     const avgWaste = acc.landTileCount > 0 ? Math.round(acc.wasteSum / acc.landTileCount) : 0;
     const avgRetailStock = acc.retailCount > 0 ? acc.retailStockSum / acc.retailCount : 0;
 
@@ -3435,7 +3551,10 @@ export function evaluateCitySystems(
 
     const festivalActive = (civ.festivalTimer ?? 0) > 0;
     const deityMods = getDeityModifiers(civ.deityAspect, civ.deityPerkTier ?? 1, festivalActive);
-    const seaportGoldMult = deityMods.seaportGoldMult * (acc.hasPoseidonHarbor ? 1.25 : 1.0);
+    const seaportGoldMult =
+      deityMods.seaportGoldMult *
+      (acc.hasPoseidonHarbor ? 1.25 : 1.0) *
+      (civ.seaportCharterMult ?? 1.0);
     const seaportExport = computeSeaportExportReport(
       ctx,
       civ,
@@ -3546,6 +3665,7 @@ export function evaluateCitySystems(
 
     reports.set(civ.id, {
       civId: civ.id,
+      factionScan: finalizeFactionTileScan(acc.factionScan),
       workforce,
       jobsAvailable: acc.jobsAvailable,
       comJobs: acc.comJobs,
