@@ -3,8 +3,10 @@
  */
 import * as THREE from 'three';
 import { getNightUniform, getTimeUniform } from '../materials3d.ts';
+import { peopleGlslHeader } from './peopleLook.ts';
 
 let vehicleMat: THREE.MeshStandardMaterial | null = null;
+let depthMat: THREE.MeshDepthMaterial | null = null;
 let wakeMat: THREE.ShaderMaterial | null = null;
 let trailMat: THREE.MeshBasicMaterial | null = null;
 let materialRefCount = 0;
@@ -30,7 +32,10 @@ export function releaseDynamicMaterials(): void {
  *   - 0.0: non-emissive body/chassis
  *   - 0.01..1.05: cabin/tram/train/ferry windows (dark in daylight, warm amber #ffd078 at night)
  *   - 1.05..2.85: self-colored HDR headlights (#fff4d6), taillights (#ff2424), taxi signs
- *   - >2.85: pulsing emergency strobes (fire_engine / medic_cart)
+ *   - 2.85..4.5: pulsing emergency strobes (fire_engine / medic_cart)
+ *   - >4.5: arcane glow, day and night (mage crystal, monster eyes, magma)
+ * - `aTint >= 2`: civilian "looks" scheme (see peopleLook.ts): per-instance skin/hair/trouser/accent
+ *   colours decoded from the packed instance tint, and per-look part visibility (hidden parts collapse).
  */
 export function getDynamicVehicleMaterial(): THREE.MeshStandardMaterial {
   if (vehicleMat) return vehicleMat;
@@ -50,7 +55,7 @@ export function getDynamicVehicleMaterial(): THREE.MeshStandardMaterial {
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float aEmis;\nattribute float aTint;\nattribute vec3 aLimb;\nattribute float aSwing;\nvarying float vEmis;'
+        '#include <common>\nattribute float aEmis;\nattribute float aTint;\nattribute vec3 aLimb;\nattribute float aSwing;\nvarying float vEmis;\n' + peopleGlslHeader()
       )
       .replace(
         '#include <beginnormal_vertex>',
@@ -96,7 +101,8 @@ if (abs(aLimb.x) > 0.001) {
     transformed.y = aLimb.y + py * dc - pz * ds + abs(ds) * 0.010;
     transformed.z = aLimb.z + py * ds + pz * dc;
   }
-}`
+}
+if (dynHide > 0.5) transformed = vec3(0.0, 0.05, 0.0);`
       )
       .replace(
         '#include <color_vertex>',
@@ -108,8 +114,17 @@ if (abs(aLimb.x) > 0.001) {
 #ifdef USE_COLOR
 \tvColor *= color;
 #endif
+float dynHide = 0.0;
 #ifdef USE_INSTANCING_COLOR
+if (aTint < 1.5) {
 \tvColor.xyz *= mix( vec3( 1.0 ), instanceColor.xyz, aTint );
+} else {
+\tvec3 dynPplCol;
+\tdynPeople(aTint, instanceColor.xyz, dynPplCol, dynHide);
+\tvColor.xyz *= dynPplCol;
+}
+#else
+if (aTint > 1.5) dynHide = float(((int(aTint + 0.5) - 2) >> 3) & 1); // no tint: everyone wears look 0
 #endif`
       );
 
@@ -126,6 +141,10 @@ if (vEmis > 0.01 && vEmis <= 1.05) {
   dynEmisOut = uWindowGlow * (vEmis * dynNightOn * 2.4);
 } else if (vEmis > 1.05 && vEmis <= 2.85) {
   dynEmisOut = vColor.rgb * ((vEmis - 1.0) * dynNightOn * 2.2);
+} else if (vEmis > 4.5) {
+  // Arcane band (AD8 military): self-coloured, slow breathing glow that also shows by day.
+  float dynArc = 0.78 + 0.22 * sin(uTime * 2.6 + vEmis * 7.0);
+  dynEmisOut = vColor.rgb * ((vEmis - 3.5) * dynArc * mix(0.6, 1.5, dynNightOn));
 } else if (vEmis > 2.85) {
   float dynPulse = 0.35 + 0.65 * step(0.0, sin(uTime * 16.0));
   dynEmisOut = vColor.rgb * (2.6 * dynPulse * mix(0.6, 1.4, dynNightOn));
@@ -136,6 +155,62 @@ vec3 totalEmissiveRadiance = emissive + dynEmisOut;`
 
   mat.customProgramCacheKey = () => 'iso-dyn-veh-v3';
   vehicleMat = mat;
+  return mat;
+}
+
+/**
+ * Shadow-map depth material for the dynamic instanced pools (assign as `customDepthMaterial`).
+ * It mirrors the vehicle material's vertex logic: limbs swing in the shadow too, and parts hidden in
+ * a person's look (aTint >= 2 scheme) collapse, so a hidden umbrella or stroller casts no phantom
+ * shadow. Without it three's default depth material would draw every authored part.
+ */
+export function getDynamicDepthMaterial(): THREE.MeshDepthMaterial {
+  if (depthMat) return depthMat;
+  const mat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nattribute float aTint;\nattribute vec3 aLimb;\nattribute float aSwing;\n' + peopleGlslHeader()
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+float dynHide = 0.0;
+#ifdef USE_INSTANCING_COLOR
+if (aTint > 1.5) {
+  vec3 dynPplCol;
+  dynPeople(aTint, instanceColor.xyz, dynPplCol, dynHide);
+}
+#else
+if (aTint > 1.5) dynHide = float(((int(aTint + 0.5) - 2) >> 3) & 1);
+#endif
+if (abs(aLimb.x) > 0.001) {
+  if (aLimb.y < 0.0) {
+    float wingSide = position.x >= 0.0 ? 1.0 : -1.0;
+    float ang = aSwing * aLimb.x * 0.52 * wingSide;
+    float dc = cos(ang);
+    float ds = sin(ang);
+    float pivY = -aLimb.y;
+    float px = transformed.x;
+    float py = transformed.y - pivY;
+    transformed.x = px * dc - py * ds;
+    transformed.y = pivY + px * ds + py * dc;
+  } else {
+    float ang = aSwing * aLimb.x * 0.52;
+    float dc = cos(ang);
+    float ds = sin(ang);
+    float py = transformed.y - aLimb.y;
+    float pz = transformed.z - aLimb.z;
+    transformed.y = aLimb.y + py * dc - pz * ds + abs(ds) * 0.010;
+    transformed.z = aLimb.z + py * ds + pz * dc;
+  }
+}
+if (dynHide > 0.5) transformed = vec3(0.0, 0.05, 0.0);`
+      );
+  };
+  mat.customProgramCacheKey = () => 'iso-dyn-depth-v1';
+  depthMat = mat;
   return mat;
 }
 
@@ -229,6 +304,10 @@ function disposeDynamicMaterialsNow(): void {
   if (vehicleMat) {
     vehicleMat.dispose();
     vehicleMat = null;
+  }
+  if (depthMat) {
+    depthMat.dispose();
+    depthMat = null;
   }
   if (wakeMat) {
     wakeMat.dispose();
