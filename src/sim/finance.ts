@@ -47,13 +47,15 @@ export function computeCreditRating(
   sys?: CitySystemsReport
 ): CreditRating {
   const bonds = civ.bonds ?? [];
-  const totalDebt = bonds.reduce((s, b) => s + b.principal, 0);
+  const totalDebt = bonds.reduce((s, b) => s + b.principal + (b.arrears ?? 0) * 2, 0);
+  const missedTotal = bonds.reduce((s, b) => s + (b.missedPayments ?? 0), 0);
   const taxIncome = sys?.taxGoldPerTick ?? civ.population * 0.1;
   const health = civ.health;
   let score = 70 + Math.min(25, taxIncome * 0.9) + (health - 65) * 0.4;
   if (civ.gold < 15) score -= 25;
   score -= totalDebt * 0.015;
   score -= bonds.length * 6;
+  score -= missedTotal * 14;
   if (score >= 92) return 'AAA';
   if (score >= 76) return 'AA';
   if (score >= 60) return 'A';
@@ -63,7 +65,7 @@ export function computeCreditRating(
 
 export function getTotalBondDebt(civ: Civilization): number {
   return (civ.bonds ?? []).reduce(
-    (s, b) => s + Math.round(b.paymentPerTick * b.remainingTicks),
+    (s, b) => s + Math.round(b.paymentPerTick * b.remainingTicks + (b.arrears ?? 0)),
     0
   );
 }
@@ -119,7 +121,9 @@ export function payoffBond(ctx: WorldContext, bondId: string): { ok: boolean; re
   const idx = civ.bonds.findIndex((b) => b.id === bondId);
   if (idx === -1) return { ok: false, reason: 'Bond not found.' };
   const bond = civ.bonds[idx];
-  const payoffCost = Math.round(bond.principal * (bond.remainingTicks / Math.max(1, bond.totalTicks)));
+  const payoffCost = Math.round(
+    bond.principal * (bond.remainingTicks / Math.max(1, bond.totalTicks)) + (bond.arrears ?? 0)
+  );
   if (!ctx.infiniteMana && civ.gold < payoffCost) {
     return { ok: false, reason: `Need ${payoffCost}🪙 to retire ${bond.label}.` };
   }
@@ -132,20 +136,57 @@ export function payoffBond(ctx: WorldContext, bondId: string): { ok: boolean; re
   return { ok: true };
 }
 
-export function tickBondsForCiv(civ: Civilization): number {
+/**
+ * Bond servicing, per bond per tick:
+ *  - While the term runs (`remainingTicks > 0`) one installment (`paymentPerTick`) falls due and the term
+ *    advances by one tick. Whatever gold is available (up to the installment) is paid; any shortfall moves
+ *    into `arrears` with a 5% late penalty. The installment is never charged twice.
+ *  - After a fully paid installment, spare gold retires arrears at up to half an installment per tick.
+ *  - After the term (`remainingTicks === 0`) no installment is due; only arrears are paid down, at up to a
+ *    full installment per tick. The bond leaves the list once arrears are cleared.
+ * Total repaid = principal + interest + 5% of every shortfall.
+ */
+export function tickBondsForCiv(civ: Civilization, sys?: CitySystemsReport): number {
   if (!civ.bonds || civ.bonds.length === 0) return 0;
   let paid = 0;
+  let hadMissedPayment = false;
   const remaining: MunicipalBond[] = [];
   for (const bond of civ.bonds) {
-    const due = bond.paymentPerTick;
-    civ.gold = Math.max(0, Number((civ.gold - due).toFixed(2)));
-    paid += due;
-    bond.remainingTicks = Math.max(0, bond.remainingTicks - 1);
-    if (bond.remainingTicks > 0) {
+    const scheduled = bond.remainingTicks > 0;
+    let fullyPaid = true;
+    if (scheduled) {
+      const due = bond.paymentPerTick;
+      const actualPaid = Math.min(due, Math.max(0, Number(civ.gold.toFixed(2))));
+      const shortfall = Number(Math.max(0, due - actualPaid).toFixed(2));
+      civ.gold = Math.max(0, Number((civ.gold - actualPaid).toFixed(2)));
+      paid += actualPaid;
+      bond.remainingTicks = Math.max(0, bond.remainingTicks - 1);
+      if (shortfall > 0.005) {
+        fullyPaid = false;
+        bond.arrears = Number(((bond.arrears ?? 0) + shortfall * 1.05).toFixed(2));
+        bond.missedPayments = (bond.missedPayments ?? 0) + 1;
+        hadMissedPayment = true;
+      }
+    }
+    if (fullyPaid && (bond.arrears ?? 0) > 0 && civ.gold > 0) {
+      const rate = scheduled ? bond.paymentPerTick * 0.5 : bond.paymentPerTick;
+      const catchup = Math.min(civ.gold, bond.arrears ?? 0, Number(rate.toFixed(2)));
+      civ.gold = Math.max(0, Number((civ.gold - catchup).toFixed(2)));
+      bond.arrears = Math.max(0, Number(((bond.arrears ?? 0) - catchup).toFixed(2)));
+      paid += catchup;
+      if (bond.arrears <= 0.05) {
+        bond.arrears = 0;
+        bond.missedPayments = 0;
+      }
+    }
+    if (bond.remainingTicks > 0 || (bond.arrears ?? 0) > 0.05) {
       remaining.push(bond);
     }
   }
+  if (hadMissedPayment) {
+    civ.health = Math.max(15, civ.health - 2);
+  }
   civ.bonds = remaining;
-  civ.creditRating = computeCreditRating(civ);
+  civ.creditRating = computeCreditRating(civ, sys);
   return paid;
 }
