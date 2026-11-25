@@ -15,27 +15,59 @@ const PINE_DARK = rgb('#1d4a2e');
 const BLOB = rgb('#4f7f2f');
 const TRUNK = rgb('#6b4a2e');
 
-export function emitBroadleafTree(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
+/** Tapered open frustum (side quads only): the top cap would sit inside the canopy dome and is never seen. */
+function emitConeSkirt(g: GeoBatch, x: number, y0: number, z: number, r0: number, r1: number, h: number, col: RGB, seg: number): void {
+  for (let i = 0; i < seg; i++) {
+    const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+    g.quad(
+      [x + Math.cos(a0) * r0, y0, z + Math.sin(a0) * r0],
+      [x + Math.cos(a0) * r1, y0 + h, z + Math.sin(a0) * r1],
+      [x + Math.cos(a1) * r1, y0 + h, z + Math.sin(a1) * r1],
+      [x + Math.cos(a1) * r0, y0, z + Math.sin(a1) * r0],
+      col
+    );
+  }
+}
+
+/**
+ * Broadleaf tree: trunk + under-skirt + main dome (+ offset secondary dome).
+ * `lite` drops the secondary dome: used on alternate trees of dense stands, where neighbouring canopies
+ * overlap so heavily the lumpy second dome never reads (saves ~30% of the tree).
+ */
+export function emitBroadleafTree(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, lite = false): void {
   g.cylinder(x, y, z, 0.032 * s, 0.17 * s, TRUNK, 4, 0);
   const r = 0.135 * s;
   const cy = y + 0.12 * s;
   // Closed lumpy canopy: shaded under-cone + main dome + offset secondary dome
-  g.cylinder(x, cy, z, r * 0.35, r * 0.62, shade(col, 0.8), 6, r);
+  emitConeSkirt(g, x, cy, z, r * 0.35, r, r * 0.62, shade(col, 0.8), 5);
   g.dome(x, cy + r * 0.62, z, r, col, 6, 2, 1.1);
+  if (lite) return;
   const a = (x * 7.3 + z * 3.1) % (Math.PI * 2);
   const ox = Math.cos(a) * r * 0.45, oz = Math.sin(a) * r * 0.45;
   g.dome(x + ox, cy + r * 0.85, z + oz, r * 0.62, shade(col, 1.07), 5, 2, 1.15);
 }
 
 export function emitConifer(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
-  g.box(x, y, z, 0.03 * s, 0.08 * s, 0.03 * s, TRUNK, { noBottom: true });
-  g.cylinder(x, y + 0.06 * s, z, 0.12 * s, 0.22 * s, shade(col, 0.82), 6, 0);
-  g.cylinder(x, y + 0.17 * s, z, 0.085 * s, 0.2 * s, col, 6, 0);
+  emitConeSkirt(g, x, y, z, 0.021 * s, 0.021 * s, 0.08 * s, TRUNK, 3);
+  g.cylinder(x, y + 0.06 * s, z, 0.12 * s, 0.22 * s, shade(col, 0.82), 5, 0);
+  g.cylinder(x, y + 0.17 * s, z, 0.085 * s, 0.2 * s, col, 5, 0);
+}
+
+/** Far-zoom LOD: one 5-sided cone (5 triangles) in the conifer's mid tone. */
+export function emitFarConifer(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
+  g.cylinder(x, y + 0.03 * s, z, 0.115 * s, 0.34 * s, shade(col, 0.92), 5, 0);
+}
+
+/** Far-zoom LOD: stub trunk + a single 5-sided, 2-ring canopy dome (18 triangles vs 32-47). */
+export function emitFarBroadleaf(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
+  g.cylinder(x, y, z, 0.03 * s, 0.14 * s, TRUNK, 3, 0);
+  const r = 0.14 * s;
+  g.dome(x, y + 0.11 * s, z, r, col, 5, 2, 1.55);
 }
 
 /** Soft dark contact patch under a tree (flat fan on the ground batch). */
 function emitBlob(g: GeoBatch, x: number, y: number, z: number, r: number): void {
-  const n = 6;
+  const n = 5;
   for (let i = 0; i < n; i++) {
     const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
     g.tri([x, y, z], [x + Math.cos(a1) * r, y, z + Math.sin(a1) * r], [x + Math.cos(a0) * r, y, z + Math.sin(a0) * r], BLOB);
@@ -53,6 +85,9 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1 } = ctx;
   const g = ctx.batches.solid;
   const gg = ctx.batches.ground;
+  // Wild trees use a near/far LOD pair when the renderer provides one (park trees always stay full detail in `solid`)
+  const gNear = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeNear : g;
+  const gFar = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeFar : null;
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -85,11 +120,12 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
       const r0 = hash01(tx, ty, 1);
       let count = 0;
       let pineBias = 0.15;
-      if (t.terrain === 'forest') count = core ? 5 + Math.floor(r0 * 3) : edge ? 3 + Math.floor(r0 * 2) : 1 + Math.floor(r0 * 2);
+      // Forest tiles are already clustered by the world generator: keep every forest tile a dense stand
+      if (t.terrain === 'forest') count = core ? 5 + Math.floor(r0 * 3) : edge ? 4 + Math.floor(r0 * 2) : 3 + Math.floor(r0 * 2);
       else if (t.terrain === 'mountain') { count = core ? 3 + Math.floor(r0 * 3) : edge ? (r0 < 0.6 ? 2 : 1) : r0 < 0.3 ? 1 : 0; pineBias = 0.85; }
-      else if (t.terrain === 'hill') { count = core ? 3 + Math.floor(r0 * 3) : edge ? (r0 < 0.65 ? 2 : 1) : r0 < 0.15 ? 1 : 0; pineBias = 0.5; }
+      else if (t.terrain === 'hill') { count = core ? 3 + Math.floor(r0 * 3) : edge ? (r0 < 0.5 ? 1 : 0) : r0 < 0.1 ? 1 : 0; pineBias = 0.5; }
       else if (t.terrain === 'grass' || t.terrain === 'fertile') {
-        count = core ? (r0 < 0.45 ? 1 + Math.floor(hash01(tx, ty, 4) * 3) : 0) : r0 < 0.008 ? 1 : 0;
+        count = core ? (r0 < 0.45 ? 1 + Math.floor(hash01(tx, ty, 4) * 3) : 0) : r0 < 0.03 ? 1 : 0;
       }
       if (t.terrain === 'forest' && t.elevation >= 3) pineBias = 0.7;
       // Cliff-top tiles: a couple of conifers hugging the edge
@@ -97,7 +133,9 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
       if (t.terrain !== 'forest' || count < 2) {
         const nb = [tiles[ty - 1]?.[tx], tiles[ty + 1]?.[tx], tiles[ty]?.[tx - 1], tiles[ty]?.[tx + 1]];
         for (const n of nb) if (n && !isWaterTile(n) && t.elevation - n.elevation >= 1) cliffTop = true;
-        if (cliffTop && count < 2 && t.terrain !== 'sand' && hash01(tx, ty, 5) < 0.8) { count = 2; pineBias = 0.95; }
+        // Only near groves (rarely elsewhere): a conifer on every lip traces the contours as man-made bands
+        const lipP = core || edge ? 0.7 : 0.1;
+        if (cliffTop && count < 2 && t.terrain !== 'sand' && hash01(tx, ty, 5) < lipP) { count = core || edge ? 2 : 1; pineBias = 0.95; }
       }
       // Hue patches: yellow-green meadows, deeper greens in grove cores
       const hueN = fbm2(tx * 0.13 + 31, ty * 0.13 - 7, 91);
@@ -116,15 +154,17 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         const s = (0.9 + hash01(tx, ty, 30 + i) * 0.45) * tall;
         if (hash01(tx, ty, 40 + i) < pineBias) {
           const pc = hash01(tx, ty, 55 + i) < 0.2 ? PINE_DARK : PINE[(tx + ty * 2 + i) % PINE.length];
-          emitConifer(g, px, py, pz, s * 1.1, pc);
-          emitBlob(gg, px, py + 0.012, pz, 0.13 * s);
+          emitConifer(gNear, px, py, pz, s * 1.1, pc);
+          if (gFar) emitFarConifer(gFar, px, py, pz, s * 1.1, pc);
+          if (count < 3 || (i & 1) === 0) emitBlob(gg, px, py + 0.012, pz, 0.13 * s * (count >= 3 ? 1.25 : 1));
         } else {
           const pick = Math.floor(hash01(tx, ty, 45 + i) * LEAF.length);
           let col = LEAF[pick];
           if (core) col = mix(col, LEAF[3], 0.25);
           else col = mix(col, LEAF[4], hueN * 0.35);
-          emitBroadleafTree(g, px, py, pz, s, col);
-          emitBlob(gg, px, py + 0.012, pz, 0.15 * s);
+          emitBroadleafTree(gNear, px, py, pz, s, col, count >= 3 && (i & 1) === 1);
+          if (gFar) emitFarBroadleaf(gFar, px, py, pz, s, col);
+          if (count < 3 || (i & 1) === 0) emitBlob(gg, px, py + 0.012, pz, 0.15 * s * (count >= 3 ? 1.25 : 1));
         }
       }
     }

@@ -161,6 +161,19 @@ const BX1 = 86;
 const BY0 = 42;
 const BY1 = 76;
 
+/** Winding dirt switchback (local bay coords) climbing the western hills to the ridge road at y=43. */
+const SHOWCASE_SWITCHBACK: ReadonlyArray<readonly [number, number]> = [
+  [49, 62], [48, 62], [47, 62], [47, 61], [47, 60], [47, 59], [46, 59], [45, 59],
+  [45, 58], [45, 57], [45, 56], [45, 55], [45, 54], [45, 53], [44, 53], [43, 53],
+  [43, 52], [43, 51], [43, 50], [43, 49], [43, 48], [43, 47], [43, 46], [43, 45],
+  [43, 44], [43, 43],
+];
+/** Hilltop hamlet lots (local bay coords) along the ridge road. */
+const SHOWCASE_HAMLET: ReadonlyArray<readonly [number, number, StructureType]> = [
+  [50, 42, 'villa'], [55, 42, 'villa'], [58, 42, 'park'], [61, 42, 'villa'],
+  [62, 42, 'townhouse'], [44, 50, 'villa'], [44, 47, 'park'],
+];
+
 /**
  * Land mask for the bay diorama. In the default camera (rotation 0) screen-up is low x+y and
  * screen-right is +x/-y, so: x≤48 = top-left hills, y≤46 = top cliffs, y≥68 = bay along the
@@ -351,19 +364,206 @@ function shapeSurroundings(world: WorldState, chosenId: number): void {
     }
   }
 
-  // 3. Write tiles -------------------------------------------------------------------------------
+  // 3. Elevation field ---------------------------------------------------------------------------
+  // Rolling lowlands plus an irregular highland range wrapping the city's north-west. The range follows
+  // domain-warped spines (main ridge + spurs) with noise-varied width and crest height, cut by winding
+  // valleys, so contours are organic instead of bands parallel to the diorama box. The same field also
+  // re-sculpts the box's own hill country (west hills + northern escarpment) so both join seamlessly;
+  // the dirt road, ridge road, hamlet and tunnel keep their elevations and the road keeps a drivable grade.
+  const SPINES: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
+    // Ridges radiate from a summit north-west of the city (spurs and valleys face the city, not a ring)
+    [[30, 30], [14, 22], [-12, 16], [-36, -2]],
+    [[30, 30], [20, 47], [4, 58], [-20, 74]],
+    [[30, 30], [47, 20], [45, -4], [30, -24]],
+    [[30, 30], [48, 39], [66, 38], [88, 36], [108, 22]],
+    [[30, 30], [38, 40], [43, 52]],
+    [[47, 20], [72, 14], [98, 2]],
+  ];
+  const spineNearest = (px: number, py: number): [number, number] => {
+    let best = Infinity;
+    let bs = 0;
+    for (let k = 0; k < SPINES.length; k++) {
+      const sp = SPINES[k];
+      let acc = k * 1000;
+      for (let j = 0; j + 1 < sp.length; j++) {
+        const [ax, ay] = sp[j];
+        const [bx, by] = sp[j + 1];
+        const vx = bx - ax;
+        const vy = by - ay;
+        const L2 = vx * vx + vy * vy;
+        const u = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / L2));
+        const dd = Math.hypot(px - (ax + vx * u), py - (ay + vy * u));
+        if (dd < best) {
+          best = dd;
+          bs = acc + u * Math.sqrt(L2);
+        }
+        acc += Math.sqrt(L2);
+      }
+    }
+    return [best, bs];
+  };
+  /** Continuous highland height (elevation units) at local (lx, ly). */
+  const highland = (lx: number, ly: number): number => {
+    const wx = lx + (vnoise(lx * 0.05, ly * 0.05, S + 31) - 0.5) * 16;
+    const wy = ly + (vnoise(lx * 0.05 + 30, ly * 0.05 - 11, S + 32) - 0.5) * 16;
+    const [dist, s] = spineNearest(wx, wy);
+    // Slightly taller and broader beside the city, lower and patchier farther out
+    const near = 1 - smoothstepN(10, 44, Math.hypot(lx - 42, ly - 40));
+    const width = 6 + 8 * vnoise(s * 0.08, 3.7, S + 33) + 4 * near; // lobes and rounded spurs
+    const dn = dist / width;
+    const crest = 1.3 + 2.1 * vnoise(s * 0.1, 9.1, S + 34) + 0.5 * near; // crest height varies along each ridge
+    let h = 0.7 + crest * (1 - smoothstepN(0, 1.1, dn));
+    // Winding valleys (zero-lines of a smooth noise) notch the flanks into separate spurs
+    const vr = Math.abs(vnoise(wx * 0.04, wy * 0.04, S + 35) * 2 - 1);
+    h -= 2.1 * (1 - smoothstepN(0, 0.16, vr)) * (0.25 + 0.75 * smoothstepN(0.05, 0.5, dn)) * (1 - 0.6 * near);
+    h += (fbmN(lx * 0.09, ly * 0.09, S + 36) - 0.5) * 1.5;
+    return h;
+  };
+  /** Low-frequency warped grove mask: forests come in blobs, not salt-and-pepper. */
+  const groveAt = (lx: number, ly: number): number =>
+    fbmN(lx * 0.08 + 9 + (vnoise(lx * 0.035, ly * 0.035, S + 40) - 0.5) * 1.4, ly * 0.08 - 4, S + 12);
+  // Box hill country (local coords): west hills (x<=48) and the northern escarpment (y<=46)
+  const isHighBox = (lx: number, ly: number): boolean => (lx <= 48 && ly <= 68) || ly <= 46;
+
+  const elevA = new Int8Array(N * N).fill(-1); // -1 = tile not re-sculpted here
+  const pinned = new Uint8Array(N * N);
+  const roadE = new Int8Array(N * N).fill(-1); // grade anchors: hill roads, hamlet lots, tunnel hill
+  const pinLocal = (lx: number, ly: number): void => {
+    const x = lx + OFF;
+    const y = ly + OFF;
+    pinned[y * N + x] = 1;
+    elevA[y * N + x] = world.tiles[y][x].elevation;
+  };
+  for (const [sx, sy] of SHOWCASE_SWITCHBACK) {
+    pinLocal(sx, sy);
+    roadE[(sy + OFF) * N + sx + OFF] = world.tiles[sy + OFF][sx + OFF].elevation;
+  }
+  for (let x = 44; x <= 62; x++) {
+    pinLocal(x, 43);
+    roadE[(43 + OFF) * N + x + OFF] = world.tiles[43 + OFF][x + OFF].elevation;
+  }
+  const anchorLocal = (lx: number, ly: number): void => {
+    pinLocal(lx, ly);
+    roadE[(ly + OFF) * N + lx + OFF] = world.tiles[ly + OFF][lx + OFF].elevation;
+  };
+  // Hamlet lots sit on level ground: their surroundings also stay within one level (no sheer lot edges)
+  for (const [hx, hy] of SHOWCASE_HAMLET) anchorLocal(hx, hy);
+  // Twin-bore tunnel and its portals keep a solid hill mass above them; the harbor cliffs behind the
+  // container port (x<=72) keep their designed heights too
+  for (let y = 42; y <= 46; y++) for (let x = 63; x <= 72; x++) anchorLocal(x, y);
+  // Dramatic limestone cliff: the crest stays at elevation 4 right to the edge above the cliff-foot row,
+  // a three-level face dropping straight onto downtown (irregular edge: shoulders at x=50 and x=57)
+  for (let x = 50; x <= 57; x++) {
+    const edge = x === 50 || x === 57 ? 45 : 46;
+    for (let y = 44; y <= edge; y++) {
+      world.tiles[y + OFF][x + OFF].elevation = 4;
+      pinLocal(x, y);
+    }
+  }
+  // Pinned high ground (ridge road, hamlet, cliff, tunnel) shoulders down into the free field over a
+  // noise-varied 1.5..6 tiles per level, so it never reads as a raised strip along the box edge and the
+  // escarpment/bluff tops alternate between sheer drops and stepped shelves.
+  const pinPts: Array<[number, number, number]> = [];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (pinned[y * N + x] && elevA[y * N + x] >= 2) pinPts.push([x, y, elevA[y * N + x]]);
+  const pinShoulder = (x: number, y: number): number => {
+    const fall = 1.5 + 4.5 * vnoise((x - OFF) * 0.21, (y - OFF) * 0.21, S + 38);
+    let best = 0;
+    for (const [px, py, pe] of pinPts) {
+      const dd = Math.abs(px - x) + Math.abs(py - y);
+      if (dd > 24) continue;
+      best = Math.max(best, pe + 0.3 - Math.hypot(px - x, py - y) / fall);
+    }
+    return best;
+  };
+
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      if (pinned[i]) continue;
+      const t = world.tiles[y][x];
+      const lx = x - OFF;
+      const ly = y - OFF;
+      const box = inBox(x, y);
+      if (box) {
+        if (isWaterT(t) || t.terrain === 'sand' || !isHighBox(lx, ly)) continue;
+      } else if (frozen(x, y) || sea[i]) continue;
+      const d = dW[i];
+      let e = Math.round(Math.max(highland(lx, ly), pinShoulder(x, y)));
+      if (box && ((ly >= 44 && lx >= 58 && lx <= 62) || (lx >= 44 && lx <= 48 && ly >= 47))) {
+        // Escarpment / bluff tops above the city: alternate sheer faces with stepped shelves and spurs
+        e = Math.min(e, 2 + Math.floor(2.99 * vnoise(lx * 0.37 + 0.5, ly * 0.37, S + 41)));
+      }
+      if (!box) {
+        // Rolling relief: broad wooded hills well back from the shore
+        const hillN = fbmN(lx * 0.034, ly * 0.034, S + 11);
+        if (d >= 5 && hillN > 0.61) e = Math.max(e, 2);
+        if (d >= 9 && hillN > 0.72) e = Math.max(e, 3);
+        // Ease down beside the box's lowland (city / far shore) over a few noisy tiles
+        const cx = Math.min(bx1, Math.max(bx0, x));
+        const cy = Math.min(by1, Math.max(by0, y));
+        const anchor = world.tiles[cy][cx];
+        if (!isWaterT(anchor) && !isHighBox(cx - OFF, cy - OFF)) {
+          const dd = anchorD[i] + (vnoise(lx * 0.15, ly * 0.15, S + 14) - 0.5) * 4;
+          e = Math.min(e, 1 + Math.max(0, Math.floor(dd / 2)));
+        }
+      }
+      // Land climbs away from the water: gentle strands in places, sea cliffs in others
+      e = Math.min(e, Math.max(1, Math.round(d * (1 + 1.3 * vnoise(lx * 0.08, ly * 0.08, S + 37)))));
+      elevA[i] = Math.max(1, Math.min(4, e));
+    }
+  }
+  // Drivable grade: ground hugging the hill roads (and hamlet lots / tunnel hill) stays within one level
+  for (let y = 1; y < N - 1; y++) {
+    for (let x = 1; x < N - 1; x++) {
+      const i = y * N + x;
+      if (roadE[i] < 0) continue;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const j = i + dy * N + dx;
+          if (pinned[j] || elevA[j] < 0) continue;
+          elevA[j] = Math.max(roadE[i] - 1, Math.min(roadE[i] + 1, elevA[j]));
+        }
+      }
+    }
+  }
+  // Remove one-tile pimples and pits (they read as noise, not landform)
+  const elevOf = (j: number): number => (elevA[j] >= 0 ? elevA[j] : isWaterT(world.tiles[(j / N) | 0][j % N]) ? -1 : world.tiles[(j / N) | 0][j % N].elevation);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 1; y < N - 1; y++) {
+      for (let x = 1; x < N - 1; x++) {
+        const i = y * N + x;
+        if (pinned[i] || elevA[i] < 0) continue;
+        const nb = [elevOf(i - 1), elevOf(i + 1), elevOf(i - N), elevOf(i + N)].filter((v) => v >= 1);
+        if (nb.length < 3) continue;
+        const e = elevA[i];
+        if (nb.every((v) => v > e)) elevA[i] = Math.min(...nb);
+        else if (nb.every((v) => v < e)) elevA[i] = Math.max(...nb);
+      }
+    }
+  }
+
+  // 4. Write tiles -------------------------------------------------------------------------------
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
       const i = y * N + x;
       const t = world.tiles[y][x];
+      const lx = x - OFF;
+      const ly = y - OFF;
       if (inBox(x, y)) {
         // Re-grade shallows so the shelf continues seamlessly across the box edge
-        if (isWaterT(t)) t.terrain = dL[i] <= 2 ? 'water' : 'deep_water';
+        if (isWaterT(t)) {
+          t.terrain = dL[i] <= 2 ? 'water' : 'deep_water';
+          continue;
+        }
+        if (pinned[i] || elevA[i] < 0) continue;
+        // Re-sculpted box hill country: clustered forest on the slopes, open grass/hill elsewhere
+        const e = elevA[i] as 1 | 2 | 3 | 4;
+        const grove = groveAt(lx, ly);
+        t.elevation = e;
+        t.terrain = e >= 2 ? (grove > (e >= 3 ? 0.55 : 0.53) ? 'forest' : 'hill') : grove > 0.6 ? 'forest' : 'grass';
         continue;
       }
       if (frozen(x, y)) continue;
-      const lx = x - OFF;
-      const ly = y - OFF;
       t.zone = 'none';
       t.resourceNode = 'none';
       t.resourceAmount = 0;
@@ -377,22 +577,9 @@ function shapeSurroundings(world: WorldState, chosenId: number): void {
         continue;
       }
       const d = dW[i];
-      const hillN = fbmN(lx * 0.034, ly * 0.034, S + 11);
-      const grove = fbmN(lx * 0.075 + 9, ly * 0.075 - 4, S + 12);
+      const grove = groveAt(lx, ly);
       const meadow = fbmN(lx * 0.06 - 13, ly * 0.06 + 21, S + 13);
-      // Rolling relief: broad wooded hills well back from the shore
-      let elev = 1;
-      if (d >= 5 && hillN > 0.61) elev = 2;
-      if (d >= 9 && hillN > 0.72) elev = 3;
-      // Continue the diorama's cliffs/terraces outward, stepping down over ~14 tiles
-      const cx = Math.min(bx1, Math.max(bx0, x));
-      const cy = Math.min(by1, Math.max(by0, y));
-      const anchor = world.tiles[cy][cx];
-      if (!isWaterT(anchor) && anchor.elevation > 1) {
-        const dd = anchorD[i] + (vnoise(lx * 0.12, ly * 0.12, S + 14) - 0.5) * 7;
-        const k = 1 - smoothstepN(0, 15, dd);
-        elev = Math.max(elev, Math.round(1 + (anchor.elevation - 1) * k));
-      }
+      const elev = Math.max(1, elevA[i]);
       let terrain: Tile['terrain'] = 'grass';
       let node: Tile['resourceNode'] = 'none';
       let amount = 0;
@@ -402,14 +589,14 @@ function shapeSurroundings(world: WorldState, chosenId: number): void {
       } else if (d <= 2 && elev <= 1 && sandBand > 0.58) {
         terrain = 'sand';
       } else if (elev >= 3) {
-        terrain = grove > 0.5 ? 'forest' : 'hill';
+        terrain = grove > 0.55 ? 'forest' : 'hill';
       } else if (elev === 2) {
-        terrain = grove > 0.46 ? 'forest' : 'hill';
+        terrain = grove > 0.53 ? 'forest' : 'hill';
         if (terrain === 'hill' && latticeN(x, y, S + 16) < 0.2) {
           node = latticeN(x, y, S + 17) < 0.3 ? 'gold_ore' : 'stone';
           amount = 110;
         }
-      } else if (d >= 3 && grove > 0.56) {
+      } else if (d >= 3 && grove > 0.6) {
         terrain = 'forest';
       } else if (d >= 3 && meadow > 0.58) {
         terrain = 'fertile';
@@ -622,12 +809,7 @@ export function createShowcaseMetropolis(): WorldState {
   setLot(world, chosen.id, 59, 56, 1, 1, 'roundabout', 2, D);
 
   // Winding dirt switchback climbing the western terraces to a hilltop hamlet
-  const switchback: Array<[number, number]> = [
-    [49, 62], [48, 62], [47, 62], [47, 61], [47, 60], [47, 59], [46, 59], [45, 59],
-    [45, 58], [45, 57], [45, 56], [45, 55], [45, 54], [45, 53], [44, 53], [43, 53],
-    [43, 52], [43, 51], [43, 50], [43, 49], [43, 48], [43, 47], [43, 46], [43, 45],
-    [43, 44], [43, 43],
-  ];
+  const switchback = SHOWCASE_SWITCHBACK;
   for (let i = 0; i < switchback.length; i++) {
     const [sx, sy] = switchback[i];
     const nxt = switchback[i + 1];
@@ -698,8 +880,27 @@ export function createShowcaseMetropolis(): WorldState {
   setBridgeSpan(world, chosen.id, 73, 83, 62, 'suspension', 'highway', 810, 6);
   setBridgeSpan(world, chosen.id, 73, 83, 63, 'suspension', 'highway', 810, 2);
   setBridgeSpan(world, chosen.id, 73, 83, 52, 'steel_truss', 'street', 811, 2);
+  // Far-shore approach: the first landing tile stays part of the suspension span (deck eases onto land)
+  // so the deck can descend gently over the whole crossing instead of diving at the beach.
+  for (const ay of [62, 63]) {
+    const at = world.tiles[ay + SHOWCASE_OFFSET][84 + SHOWCASE_OFFSET];
+    at.structure = 'bridge';
+    at.structureEra = 4;
+    at.level = 2;
+    at.bridgeKind = 'suspension';
+    at.bridgeGroupId = 810;
+    at.roadStyle = 'highway';
+    at.roadDir = ay === 62 ? 6 : 2;
+    at.roadCondition = 100;
+    at.buildProgress = 100;
+    at.ownerCivId = chosen.id;
+    at.waterPipe = true;
+    at.multiTileOrigin = null;
+    at.multiTileSize = null;
+    world.markTileDirty(84 + SHOWCASE_OFFSET, ay + SHOWCASE_OFFSET);
+  }
   // Far-shore highway landing
-  for (let x = 84; x <= 86; x++) {
+  for (let x = 85; x <= 86; x++) {
     setRoad(world, chosen.id, x, 62, 'highway', 6, H);
     setRoad(world, chosen.id, x, 63, 'highway', 2, H);
   }
@@ -811,10 +1012,7 @@ export function createShowcaseMetropolis(): WorldState {
 
   // Hilltop hamlet along the ridge road
   placeLots(
-    [
-      [50, 42, 'villa', 2], [55, 42, 'villa', 2], [58, 42, 'park', 2], [61, 42, 'villa', 2],
-      [62, 42, 'townhouse', 2], [44, 50, 'villa', 2], [44, 47, 'park', 2],
-    ],
+    SHOWCASE_HAMLET.map(([hx, hy, st]) => [hx, hy, st, 2] as const),
     null
   );
 

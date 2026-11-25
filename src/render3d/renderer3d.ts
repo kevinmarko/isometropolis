@@ -172,6 +172,11 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
   return (Math.imul(h, 16777619) ^ wh) | 0;
 }
 
+function tagLod(m: THREE.Mesh | null, lod: 'near' | 'far'): THREE.Mesh | null {
+  if (m) m.userData.lod = lod;
+  return m;
+}
+
 function makeBatches(): ChunkBatches {
   return {
     solid: new GeoBatch(),
@@ -180,8 +185,13 @@ function makeBatches(): ChunkBatches {
     metal: new GeoBatch(),
     ground: new GeoBatch(),
     water: new GeoBatch(),
+    treeNear: new GeoBatch(),
+    treeFar: new GeoBatch(),
   };
 }
+
+/** Below this camera zoom the far (cheap) vegetation LOD replaces full-detail trees. */
+export const TREE_LOD_ZOOM = 0.75;
 
 export const MAX_LAMP_POOLS = 4096;
 export const MAX_MIRACLE_TILES = 2048;
@@ -363,8 +373,8 @@ interface PendingChunkJob {
   // 1..8: vegetation 2-row slices
   // 9..24: roads row 0..15
   // 25..56: buildings half-row slices (16 rows * 2 halves)
-  // 57..62: batch toMesh (ground, solid, emissive, glass, metal, water)
-  // 63: complete
+  // 57..64: batch toMesh (ground, solid, emissive, glass, metal, water, treeNear, treeFar)
+  // 65: complete
   stage: number;
 }
 
@@ -1092,6 +1102,8 @@ void main() {
     add(batches.glass.toMesh(getGlassMaterial(), true, true, true));
     add(batches.metal.toMesh(getMetalMaterial(), true, true));
     add(batches.water.toMesh(getWaterMaterial(), false, true, true));
+    add(tagLod(batches.treeNear?.toMesh(getStdMaterial(), true, true) ?? null, 'near'));
+    add(tagLod(batches.treeFar?.toMesh(getStdMaterial(), true, true) ?? null, 'far'));
     entry.built = true;
   }
 
@@ -1206,14 +1218,16 @@ void main() {
     else if (meshStage === 3) m = job.batches.glass.toMesh(getGlassMaterial(), true, true, true);
     else if (meshStage === 4) m = job.batches.metal.toMesh(getMetalMaterial(), true, true);
     else if (meshStage === 5) m = job.batches.water.toMesh(getWaterMaterial(), false, true, true);
+    else if (meshStage === 6) m = tagLod(job.batches.treeNear?.toMesh(getStdMaterial(), true, true) ?? null, 'near');
+    else if (meshStage === 7) m = tagLod(job.batches.treeFar?.toMesh(getStdMaterial(), true, true) ?? null, 'far');
 
     if (m) {
       job.meshes.push(m);
       if (m.geometry.boundingBox) job.bounds.union(m.geometry.boundingBox);
     }
 
-    if (meshStage >= 5) {
-      job.stage = MESH_STAGE_START + 6;
+    if (meshStage >= 7) {
+      job.stage = MESH_STAGE_START + 8;
       return true;
     }
     job.stage = s + 1;
@@ -1361,7 +1375,8 @@ void main() {
       if (
         (didWork || performance.now() - t0 > 0.5) &&
         ((meshStage === 1 && job.batches.solid.vertexCount > 15000) ||
-          (meshStage === 2 && job.batches.emissive.vertexCount > 12000))
+          (meshStage === 2 && job.batches.emissive.vertexCount > 12000) ||
+          (meshStage === 6 && (job.batches.treeNear?.vertexCount ?? 0) > 15000))
       ) {
         break;
       }
@@ -1554,6 +1569,7 @@ void main() {
     const halfExtent = Math.max(halfW, halfH);
     const nf = this.updateLighting(dayTime, 'Summer', target, rot, halfExtent, halfH);
 
+    const farTrees = cam.zoom < TREE_LOD_ZOOM;
     // Orthographic frustum culling with world Box3 + shadow caster margin
     const cullR = Math.hypot(halfW, 2 * halfH) + CHUNK * 1.5;
     for (let i = 0; i < this.chunks.length; i++) {
@@ -1570,6 +1586,13 @@ void main() {
       this._padBox.min.y -= 0.5;
       this._padBox.max.y += 0.5;
       c.group.visible = this._frustum.intersectsBox(this._padBox);
+      if (c.group.visible) {
+        const kids = c.group.children;
+        for (let k = 0; k < kids.length; k++) {
+          const lod = kids[k].userData.lod as string | undefined;
+          if (lod) kids[k].visible = (lod === 'far') === farTrees;
+        }
+      }
     }
 
     this.lampPoolMesh.visible = nf > 0.05;

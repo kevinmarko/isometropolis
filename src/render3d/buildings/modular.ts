@@ -1075,10 +1075,10 @@ function buildOfficeTower(lot: Lot): void {
   if (mk === 'brownstone') mk = 'brick';
 
   let arch = r(75);
-  // Hero downtown towers: in the dense core, ~40% of masonry (non-glass) office lots rise 10-14 storeys as
+  // Hero downtown towers: in the dense core, ~half of masonry (non-glass) office lots rise 14-19 storeys as
   // stepped limestone/brick setback towers (archetype 4) so the core has a readable skyline, not glass slabs.
-  if (mk !== 'glass' && !boarded && coreFactor(lot) > 0.7 && hash01(lot.tx, lot.ty, 977) < 0.4) {
-    totalFl = Math.max(totalFl, 10 + Math.floor(r(88) * 5));
+  if (mk !== 'glass' && !boarded && coreFactor(lot) > 0.4 && hash01(lot.tx, lot.ty, 977) < 0.5) {
+    totalFl = Math.max(totalFl, 14 + Math.floor(r(88) * 6));
     arch = 0.85 + r(89) * 0.1;
   }
   const seed = lot.tx * 73 + lot.ty;

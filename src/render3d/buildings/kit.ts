@@ -579,7 +579,7 @@ export function windowRows(
       } else {
         f.face(sBat, cu, cv, nu, nv, c - hw, c + hw, y, y + wh, day, 0, 0.004);
       }
-      if (o.mullion && hw > 0.04) f.face(f.b.s, cu, cv, nu, nv, c - 0.0022, c + 0.0022, y, y + wh, o.mullion, 0, 0.0052);
+      if (o.mullion && hw > 0.065) f.face(f.b.s, cu, cv, nu, nv, c - 0.0022, c + 0.0022, y, y + wh, o.mullion, 0, 0.0052);
     }
   }
 }
@@ -600,13 +600,56 @@ export function band(f: Frame, u0: number, v0: number, u1: number, v1: number, y
   f.rbox(f.b.s, u0 - out, v0 - out, u1 + out, v1 + out, y, h, col);
 }
 
-/** Parapet walls around the roof edge. */
+/** Vertical wall quad from local (ua,va) to (ub,vb); outward normal is the left-hand side of the travel direction. */
+function wallQuad(f: Frame, bat: GeoBatch, ua: number, va: number, ub: number, vb: number, y0: number, y1: number, col: RGB): void {
+  f.quad(bat, [ua, y0, va], [ub, y0, vb], [ub, y1, vb], [ua, y1, va], col);
+}
+
+/**
+ * Parapet walls around the roof edge. Emits only the visible skin (outer wall, inner wall, coping top):
+ * 12 quads instead of four overlapping boxes whose end faces and corner overlaps were buried.
+ */
 export function parapet(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, h: number, th: number, col: RGB): void {
   const s = f.b.s;
-  f.rbox(s, u0, v1 - th, u1, v1, y, h, col);
-  f.rbox(s, u0, v0, u1, v0 + th, y, h, col);
-  f.rbox(s, u0, v0 + th, u0 + th, v1 - th, y, h, col);
-  f.rbox(s, u1 - th, v0 + th, u1, v1 - th, y, h, col);
+  const y1 = y + h;
+  // outer skin
+  wallQuad(f, s, u0, v1, u1, v1, y, y1, col);
+  wallQuad(f, s, u1, v1, u1, v0, y, y1, col);
+  wallQuad(f, s, u1, v0, u0, v0, y, y1, col);
+  wallQuad(f, s, u0, v0, u0, v1, y, y1, col);
+  // inner skin (faces the roof)
+  const iu0 = u0 + th, iu1 = u1 - th, iv0 = v0 + th, iv1 = v1 - th;
+  if (iu1 > iu0 && iv1 > iv0) {
+    wallQuad(f, s, iu1, iv1, iu0, iv1, y, y1, col);
+    wallQuad(f, s, iu0, iv1, iu0, iv0, y, y1, col);
+    wallQuad(f, s, iu0, iv0, iu1, iv0, y, y1, col);
+    wallQuad(f, s, iu1, iv0, iu1, iv1, y, y1, col);
+  }
+  // coping
+  f.flat(s, u0, v1 - th, u1, v1, y1, col);
+  f.flat(s, u0, v0, u1, v0 + th, y1, col);
+  f.flat(s, u0, v0 + th, u0 + th, v1 - th, y1, col);
+  f.flat(s, u1 - th, v0 + th, u1, v1 - th, y1, col);
+}
+
+/**
+ * Slim pilaster standing proud of a wall. Only the three exposed faces are emitted (the back face is
+ * inside the wall; the top is optional because a projecting cornice normally buries it).
+ * (cu, cv) is the wall point at tangent 0, (nu, nv) the outward normal, `c` the tangent offset.
+ */
+function pier(f: Frame, bat: GeoBatch, cu: number, cv: number, nu: number, nv: number, c: number, tw: number, y: number, h: number, depth: number, col: RGB, top: boolean): void {
+  const tu = nv, tv = -nu;
+  const wu = cu + tu * c, wv = cv + tv * c;
+  const hw = tw / 2;
+  const nearL: [number, number] = [wu - tu * hw, wv - tv * hw], nearR: [number, number] = [wu + tu * hw, wv + tv * hw];
+  const farL: [number, number] = [nearL[0] + nu * depth, nearL[1] + nv * depth], farR: [number, number] = [nearR[0] + nu * depth, nearR[1] + nv * depth];
+  const y1 = y + h;
+  wallQuad(f, bat, farL[0], farL[1], farR[0], farR[1], y, y1, col); // front
+  wallQuad(f, bat, farR[0], farR[1], nearR[0], nearR[1], y, y1, col); // +T side
+  wallQuad(f, bat, nearL[0], nearL[1], farL[0], farL[1], y, y1, col); // -T side
+  if (top) {
+    f.quad(bat, [nearL[0], y1, nearL[1]], [farL[0], y1, farL[1]], [farR[0], y1, farR[1]], [nearR[0], y1, nearR[1]], col);
+  }
 }
 
 export interface BlockStyle {
@@ -693,6 +736,7 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
   const blind = st.blind ?? [];
   const b0 = blind.includes(0), b1 = blind.includes(1), b2 = blind.includes(2), b3 = blind.includes(3);
   const ex = (blindSide: boolean, out: number): number => (blindSide ? 0.002 : out);
+  cullBuriedClutter(f, u0, v0, u1, v1, y, y + H);
   const roofCol = variedFlatRoof(f, st.roof, seed);
   // darker tar edge, lighter gravel/membrane field inset within the coping (reads as a real roof, not a slab)
   f.rbox(s, u0, v0, u1, v1, y, H, st.wall, { top: shade(roofCol, 0.8) });
@@ -753,18 +797,17 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
       const bw = width / bays;
       // slim trim-coloured pier on bay boundaries + corner pilasters for narrow facades
       const pierCol = shade(st.trim, 0.97);
-      const tu = nv, tv = -nu;
       const pierH = H - gH - 0.02;
       if (pierH > 0.015) {
         if (st.piers && width > 0.16) {
           for (const c of [-width / 2 + 0.014, width / 2 - 0.014]) {
-            f.box(s, cu + tu * c + nu * 0.005, y + gH, cv + tv * c + nv * 0.005, Math.abs(tu) > 0 ? 0.012 : 0.01, pierH, Math.abs(tv) > 0 ? 0.012 : 0.01, pierCol);
+            pier(f, s, cu, cv, nu, nv, c, 0.012, y + gH, pierH, 0.01, pierCol, st.cornice === false);
           }
         }
         const step = bays >= 4 ? 3 : st.piers && bays >= 2 ? 1 : 99;
         for (let i = step; i < bays; i += step) {
           const c = -width / 2 + i * bw;
-          f.box(s, cu + tu * c + nu * 0.005, y + gH, cv + tv * c + nv * 0.005, Math.abs(tu) > 0 ? 0.016 : 0.01, pierH, Math.abs(tv) > 0 ? 0.016 : 0.01, pierCol);
+          pier(f, s, cu, cv, nu, nv, c, 0.016, y + gH, pierH, 0.01, pierCol, st.cornice === false);
         }
       }
     }
@@ -847,7 +890,7 @@ export function waterTank(f: Frame, u: number, v: number, y: number, s = 1): voi
 const HVAC_COLS: RGB[] = [rgb('#c9ccce'), rgb('#e4e2dc'), rgb('#9fb4a8'), rgb('#b9bcbf'), rgb('#d8b49a')];
 export function hvac(f: Frame, u: number, v: number, y: number, su: number, sv: number, h: number, col: RGB = P.hvac): void {
   f.box(f.b.s, u, y, v, su, h, sv, col, { top: shade(col, 1.08) });
-  if (su > 0.05) f.cyl(f.b.m, u, y + h, v, Math.min(su, sv) * 0.3, 0.008, P.steelDark, 6);
+  if (su > 0.05) f.cyl(f.b.m, u, y + h, v, Math.min(su, sv) * 0.3, 0.008, P.steelDark, 4);
 }
 
 export function roofGarden(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number): void {
@@ -870,7 +913,57 @@ export function roofGarden(f: Frame, u0: number, v0: number, u1: number, v1: num
 }
 
 /** Standard roof clutter: HVAC, stair bulkhead, optional water tank / garden / vents. */
-const clutterLog = new WeakMap<Frame, number[][]>();
+interface ClutterRec {
+  /** world minX, minZ, maxX, maxZ, roof y */
+  bb: number[];
+  /** emitted vertex ranges per batch (vertex indices, [v0, v1)) */
+  ranges: { b: GeoBatch; v0: number; v1: number }[];
+}
+const clutterLog = new WeakMap<Frame, ClutterRec[]>();
+
+/** Removes vertices [v0, v1) from a batch (all attribute arrays). */
+function cutRange(b: GeoBatch, v0: number, v1: number): void {
+  b.pos.splice(v0 * 3, (v1 - v0) * 3);
+  b.nor.splice(v0 * 3, (v1 - v0) * 3);
+  b.col.splice(v0 * 3, (v1 - v0) * 3);
+  b.emis.splice(v0, v1 - v0);
+}
+
+/**
+ * Drops auto roof clutter that a taller block built afterwards completely swallows (podium / lower tiers
+ * under a tower): it is inside the new volume, never visible, and was costing ~100s of triangles per tower.
+ * The new block is the local rect (u0,v0)-(u1,v1) spanning y .. yTop.
+ */
+function cullBuriedClutter(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, yTop: number): void {
+  const log = clutterLog.get(f);
+  if (!log || log.length === 0) return;
+  const pa = f.p(u0, y, v0), pb = f.p(u1, y, v1);
+  const minX = Math.min(pa[0], pb[0]) + 0.003, maxX = Math.max(pa[0], pb[0]) - 0.003;
+  const minZ = Math.min(pa[2], pb[2]) + 0.003, maxZ = Math.max(pa[2], pb[2]) - 0.003;
+  const baseY = pa[1];
+  const topY = f.p(0, yTop, 0)[1];
+  for (let i = log.length - 1; i >= 0; i--) {
+    const rec = log[i];
+    const q = rec.bb;
+    if (q[0] < minX || q[1] < minZ || q[2] > maxX || q[3] > maxZ) continue;
+    if (baseY > q[4] + 0.004) continue;
+    let maxY = q[4];
+    for (const r of rec.ranges) for (let v = r.v0; v < r.v1; v++) if (r.b.pos[v * 3 + 1] > maxY) maxY = r.b.pos[v * 3 + 1];
+    if (topY < maxY + 0.01) continue;
+    // swallowed: cut every range, then shift later records that sit after it in the same batch
+    for (const r of rec.ranges) {
+      const n = r.v1 - r.v0;
+      cutRange(r.b, r.v0, r.v1);
+      for (const o of log) {
+        if (o === rec) continue;
+        for (const or of o.ranges) if (or.b === r.b && or.v0 >= r.v1) { or.v0 -= n; or.v1 -= n; }
+      }
+    }
+    log.splice(i, 1);
+  }
+}
+
+/** Standard roof clutter: HVAC, stair bulkhead, optional water tank / garden / vents. */
 export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: { green?: boolean; tank?: boolean; wall?: RGB } = {}): void {
   // Never stack two clutter sets on the same roof (e.g. windowedBlock auto-clutter + an explicit call):
   // their coplanar HVAC / garden / bulkhead faces would z-fight.
@@ -879,9 +972,20 @@ export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: nu
   let log = clutterLog.get(f);
   if (!log) clutterLog.set(f, (log = []));
   for (const q of log) {
-    if (Math.abs(q[4] - bb[4]) < 0.004 && q[0] < bb[2] && bb[0] < q[2] && q[1] < bb[3] && bb[1] < q[3]) return;
+    if (Math.abs(q.bb[4] - bb[4]) < 0.004 && q.bb[0] < bb[2] && bb[0] < q.bb[2] && q.bb[1] < bb[3] && bb[1] < q.bb[3]) return;
   }
-  log.push(bb);
+  const bats = [f.b.s, f.b.e, f.b.g, f.b.m];
+  const starts = bats.map((b) => b.pos.length / 3);
+  const rec: ClutterRec = { bb, ranges: [] };
+  log.push(rec);
+  emitRoofClutter(f, u0, v0, u1, v1, y, seed, o);
+  for (let i = 0; i < bats.length; i++) {
+    const end = bats[i].pos.length / 3;
+    if (end > starts[i]) rec.ranges.push({ b: bats[i], v0: starts[i], v1: end });
+  }
+}
+
+function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: { green?: boolean; tank?: boolean; wall?: RGB }): void {
   const inset = 0.03;
   const a0 = u0 + inset, a1 = u1 - inset, b0 = v0 + inset, b1 = v1 - inset;
   const du = a1 - a0, dv = b1 - b0;

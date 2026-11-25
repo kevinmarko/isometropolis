@@ -24,6 +24,13 @@ export interface ChunkBatches {
   ground: GeoBatch;
   /** Water surface (water3d only): the `e` channel carries normalized water depth. */
   water: GeoBatch;
+  /**
+   * Optional vegetation LOD pair (vegetation3d only). When both exist, wild trees are emitted twice: full detail
+   * into `treeNear` (shown at normal zoom) and a cheap silhouette into `treeFar` (shown when zoomed far out,
+   * where trees are a few pixels wide). When absent (tests, tools) trees go into `solid` at full detail.
+   */
+  treeNear?: GeoBatch;
+  treeFar?: GeoBatch;
 }
 
 export interface ChunkBuildContext {

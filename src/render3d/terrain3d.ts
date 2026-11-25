@@ -9,13 +9,14 @@ import { GeoBatch, RGB, mix, rgb, shade, V3 } from './geoKit.ts';
 import { fbm2, isNaturalTile, naturalTileSurface, shoreSdfAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt } from './roads/splines.ts';
 
+// Grass family shifted toward olive (AD round 3, item 10: lit grass ~#7a9a48 instead of ~#85b04e)
 const C = {
-  grassA: rgb('#6fae3f'),
-  grassB: rgb('#5a9a35'),
-  grassC: rgb('#86c24c'),
-  fertile: rgb('#7cba48'),
-  forestFloor: rgb('#4c8a2f'),
-  hill: rgb('#69a63d'),
+  grassA: rgb('#66983a'),
+  grassB: rgb('#538731'),
+  grassC: rgb('#7baa46'),
+  fertile: rgb('#72a342'),
+  forestFloor: rgb('#46792b'),
+  hill: rgb('#619138'),
   dryGrass: rgb('#9fb35a'),
   sand: rgb('#f1dc9c'),
   sandWet: rgb('#c9ad72'),
@@ -28,7 +29,7 @@ const C = {
   limeB: rgb('#b9a888'),
   limeLedge: rgb('#8f7f62'),
   ledgeShadow: rgb('#7e705a'),
-  cliffLip: rgb('#8fcb4f'),
+  cliffLip: rgb('#84b249'),
   rockC: rgb('#76736c'),
   earth: rgb('#755c38'),
   earthDark: rgb('#55402b'),
