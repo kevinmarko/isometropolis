@@ -8,6 +8,7 @@ import {
   getStructureZoneCategory,
   hasSubwayStation,
   hasWaterConduit,
+  isMegaWonder,
   isMultiTile,
   isMultiTilePrimary,
 } from './constants.ts';
@@ -122,8 +123,79 @@ export function getRushHourPhase(dayTime: number): {
   return { id: 'quiet_night', label: 'Quiet Night', icon: '🌙', trafficMult: 0.55 };
 }
 
+/**
+ * Per-civ tile census used by the faction/council simulation. It is accumulated inside the existing
+ * owned-tile pass of `evaluateCitySystems` (no extra full-map scan) and exposed on `CitySystemsReport.factionScan`.
+ */
+export interface CivFactionTileScan {
+  activePorts: number;
+  blockadedPorts: number;
+  parksAndBiodomes: number;
+  shrinesAndWonders: number;
+  culturalTemples: number;
+  plaguedTiles: number;
+  roadCount: number;
+  avgRoadCondition: number;
+  potholedRoadCount: number;
+  /** Internal running total behind `avgRoadCondition`. */
+  roadCondSum: number;
+}
+
+export function createFactionTileScan(): CivFactionTileScan {
+  return {
+    activePorts: 0,
+    blockadedPorts: 0,
+    parksAndBiodomes: 0,
+    shrinesAndWonders: 0,
+    culturalTemples: 0,
+    plaguedTiles: 0,
+    roadCount: 0,
+    avgRoadCondition: 100,
+    potholedRoadCount: 0,
+    roadCondSum: 0,
+  };
+}
+
+/** Adds one owned tile to a civ's faction census (same rules wherever it is called from). */
+export function accumulateFactionTileScan(scan: CivFactionTileScan, t: Tile): void {
+  if (t.plagueTimer > 0) scan.plaguedTiles++;
+  if (t.structure === 'none' || t.structure === 'ruins' || t.buildProgress < 100) return;
+
+  if (isRoadPassable(t)) {
+    const cond = typeof t.roadCondition === 'number' ? t.roadCondition : 100;
+    scan.roadCount++;
+    scan.roadCondSum += cond;
+    if (cond < 55) scan.potholedRoadCount++;
+  }
+
+  if (isMultiTile(t) && !isMultiTilePrimary(t)) return;
+
+  const st = t.structure;
+  if (st === 'dock' || st === 'cargo_seaport') {
+    if (t.blockaded) scan.blockadedPorts++;
+    else scan.activePorts++;
+  } else if (st === 'park') {
+    scan.parksAndBiodomes += 1;
+  } else if (st === 'botanical_dome' || st === 'world_tree_sanctum') {
+    scan.parksAndBiodomes += 3;
+  }
+
+  if (st === 'shrine' || st === 'mage_tower' || st === 'wonder' || isMegaWonder(st)) {
+    scan.shrinesAndWonders += st === 'wonder' || isMegaWonder(st) ? 2 : 1;
+  } else if (st === 'amphitheater' || st === 'opera_house') {
+    scan.culturalTemples += 1;
+  }
+}
+
+export function finalizeFactionTileScan(scan: CivFactionTileScan): CivFactionTileScan {
+  scan.avgRoadCondition = scan.roadCount > 0 ? Math.round(scan.roadCondSum / scan.roadCount) : 100;
+  return scan;
+}
+
 export interface CitySystemsReport {
   civId: number;
+  /** Faction census from the shared tile pass; consumers fall back to their own scan when absent. */
+  factionScan?: CivFactionTileScan;
   workforce: number;
   jobsAvailable: number;
   comJobs: number;
@@ -1138,6 +1210,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
 }
 
 interface CivAccum {
+  factionScan: CivFactionTileScan;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -3044,6 +3117,7 @@ export function evaluateCitySystems(
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
     accumMap.set(civ.id, {
+      factionScan: createFactionTileScan(),
       jobsAvailable: 0,
       resCount: 0,
       comCount: 0,
@@ -3096,6 +3170,7 @@ export function evaluateCitySystems(
     const t = ownedTiles[oi];
     const acc = accumMap.get(t.ownerCivId!);
     if (!acc) continue;
+    accumulateFactionTileScan(acc.factionScan, t);
 
       if (t.districtId) {
         acc.districtTileCount++;
@@ -3522,6 +3597,7 @@ export function evaluateCitySystems(
 
     reports.set(civ.id, {
       civId: civ.id,
+      factionScan: finalizeFactionTileScan(acc.factionScan),
       workforce,
       jobsAvailable: acc.jobsAvailable,
       comJobs: acc.comJobs,

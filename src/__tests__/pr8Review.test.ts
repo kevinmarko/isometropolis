@@ -9,7 +9,15 @@ import {
   LOBBY_COOLDOWN_TICKS,
   cloneFactionsRecord,
   createInitialFactions,
+  evaluateCivilizationFactions,
 } from '../sim/factions.ts';
+import {
+  accumulateFactionTileScan,
+  createFactionTileScan,
+  evaluateCitySystems,
+  finalizeFactionTileScan,
+} from '../sim/citySystems.ts';
+import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { searchTools } from '../sim/smartTools.ts';
 import { getTotalBondDebt, tickBondsForCiv } from '../sim/finance.ts';
 import { evaluateMilestoneDilemma, evaluateNeighborContracts } from '../sim/regional.ts';
@@ -345,5 +353,36 @@ describe('PR #8 review: toolbar search, faction defaults, tariff helper', () => 
     });
     expect(base.some((b) => b.goldDeltaPerTick > 0)).toBe(true);
     expect(base.some((b) => b.goldDeltaPerTick < 0)).toBe(true);
+  });
+});
+
+describe('PR #8 review: faction tile census folded into evaluateCitySystems', () => {
+  it('sys.factionScan matches an independent full-map scan for every living civ', () => {
+    const world = createShowcaseMetropolis();
+    world.stepWorldTick();
+    const systems = evaluateCitySystems(world, { reuseBorders: true });
+    for (const civ of world.civs) {
+      if (!civ.isAlive) continue;
+      const scan = systems.get(civ.id)!.factionScan!;
+      expect(scan).toBeDefined();
+      const ref = createFactionTileScan();
+      for (const row of world.tiles) for (const t of row) if (t.ownerCivId === civ.id) accumulateFactionTileScan(ref, t);
+      finalizeFactionTileScan(ref);
+      expect(scan).toEqual(ref);
+    }
+    const mine = systems.get(world.getChosenCiv().id)!.factionScan!;
+    expect(mine.roadCount).toBeGreaterThan(0);
+  });
+
+  it('evaluateCivilizationFactions gives identical standings with and without the shared census', () => {
+    const world = createShowcaseMetropolis();
+    world.stepWorldTick();
+    const civ = world.getChosenCiv();
+    const sys = evaluateCitySystems(world, { reuseBorders: true }).get(civ.id)!;
+    const withScan = evaluateCivilizationFactions(world, civ, sys);
+    const { factionScan: _drop, ...sysNoScan } = sys;
+    void _drop;
+    const without = evaluateCivilizationFactions(world, civ, sysNoScan as typeof sys);
+    expect(without).toEqual(withScan);
   });
 });

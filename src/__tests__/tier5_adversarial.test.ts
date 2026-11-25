@@ -685,13 +685,15 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
     world.stepWorldTick();
     expect(world.activeDilemma?.id).toBe('grand_festival');
     // At 0 gold the 20-gold parade is blocked outright (no free partial reward); the free bazaar works.
+    civ.gold = 0; // the tick above earned a little income
+    const festivalBefore = world.activeFestivalTimer;
     expect(world.resolveCivicDilemma('grand_festival', 'lavish_parade')).toBe(false);
     expect(civ.gold).toBe(0);
-    expect(world.activeFestivalTimer).toBe(0);
+    expect(world.activeFestivalTimer).toBe(festivalBefore);
     civ.gold = 20;
     expect(world.resolveCivicDilemma('grand_festival', 'lavish_parade')).toBe(true);
     expect(civ.gold).toBe(0);
-    expect(world.activeFestivalTimer).toBeGreaterThan(0);
+    expect(world.activeFestivalTimer).toBeGreaterThan(festivalBefore);
     expect(world.resolveCivicDilemma('grand_festival', 'lavish_parade')).toBe(false);
   });
 

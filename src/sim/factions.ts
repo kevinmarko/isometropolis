@@ -1,5 +1,13 @@
-import { CitySystemsReport, createDefaultOrdinances, evaluateCitySystems } from './citySystems.ts';
-import { createDefaultBudget, isMegaWonder, isMultiTile, isMultiTilePrimary } from './constants.ts';
+import {
+  CitySystemsReport,
+  CivFactionTileScan,
+  accumulateFactionTileScan,
+  createDefaultOrdinances,
+  createFactionTileScan,
+  evaluateCitySystems,
+  finalizeFactionTileScan,
+} from './citySystems.ts';
+import { createDefaultBudget } from './constants.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { isRoadPassable } from './maritime.ts';
 import {
@@ -363,75 +371,21 @@ export function createLobbyCharterBuff(factionId: FactionId): ActiveCharterBuff 
   }
 }
 
-interface CivTileFactionScan {
-  activePorts: number;
-  blockadedPorts: number;
-  parksAndBiodomes: number;
-  shrinesAndWonders: number;
-  culturalTemples: number;
-  plaguedTiles: number;
-  roadCount: number;
-  avgRoadCondition: number;
-  potholedRoadCount: number;
-}
-
-function scanCivTilesForFactions(ctx: WorldContext, civId: number): CivTileFactionScan {
-  let activePorts = 0;
-  let blockadedPorts = 0;
-  let parksAndBiodomes = 0;
-  let shrinesAndWonders = 0;
-  let culturalTemples = 0;
-  let plaguedTiles = 0;
-  let roadCount = 0;
-  let roadCondSum = 0;
-  let potholedRoadCount = 0;
-
+/**
+ * Faction tile census. Normally supplied by `evaluateCitySystems` (`sys.factionScan`, accumulated in its
+ * existing owned-tile pass). The full-map fallback below only runs when no report is available (tests, tools).
+ */
+function getFactionTileScan(ctx: WorldContext, civId: number, sys?: CitySystemsReport): CivFactionTileScan {
+  if (sys?.factionScan) return sys.factionScan;
+  const scan = createFactionTileScan();
   for (let y = 0; y < MAP_SIZE; y++) {
     const row = ctx.tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
-      if (t.ownerCivId !== civId) continue;
-      if (t.plagueTimer > 0) plaguedTiles++;
-      if (t.structure === 'none' || t.structure === 'ruins' || t.buildProgress < 100) continue;
-
-      if (isRoadPassable(t)) {
-        const cond = typeof t.roadCondition === 'number' ? t.roadCondition : 100;
-        roadCount++;
-        roadCondSum += cond;
-        if (cond < 55) potholedRoadCount++;
-      }
-
-      if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
-
-      const st = t.structure;
-      if (st === 'dock' || st === 'cargo_seaport') {
-        if (t.blockaded) blockadedPorts++;
-        else activePorts++;
-      } else if (st === 'park') {
-        parksAndBiodomes += 1;
-      } else if (st === 'botanical_dome' || st === 'world_tree_sanctum') {
-        parksAndBiodomes += 3;
-      }
-
-      if (st === 'shrine' || st === 'mage_tower' || st === 'wonder' || isMegaWonder(st)) {
-        shrinesAndWonders += st === 'wonder' || isMegaWonder(st) ? 2 : 1;
-      } else if (st === 'amphitheater' || st === 'opera_house') {
-        culturalTemples += 1;
-      }
+      if (t.ownerCivId === civId) accumulateFactionTileScan(scan, t);
     }
   }
-
-  return {
-    activePorts,
-    blockadedPorts,
-    parksAndBiodomes,
-    shrinesAndWonders,
-    culturalTemples,
-    plaguedTiles,
-    roadCount,
-    avgRoadCondition: roadCount > 0 ? Math.round(roadCondSum / roadCount) : 100,
-    potholedRoadCount,
-  };
+  return finalizeFactionTileScan(scan);
 }
 
 export function evaluateCivilizationFactions(
@@ -443,7 +397,7 @@ export function evaluateCivilizationFactions(
   if (!civ.isAlive) return prev;
 
   const sys = sysOpt ?? evaluateCitySystems(ctx, { reuseBorders: true }).get(civ.id);
-  const scan = scanCivTilesForFactions(ctx, civ.id);
+  const scan = getFactionTileScan(ctx, civ.id, sys);
   const charterMods = getCharterBuffModifiers(civ);
   const deals = computeActiveDealsEffects(civ);
   const activeDealSet = new Set(deals.activeIds);
@@ -1003,7 +957,7 @@ export function evaluateReactiveCouncilCrisis(
   if (ctx.activeDilemma) return null;
 
   const sys = sysOpt ?? evaluateCitySystems(ctx, { reuseBorders: true }).get(civ.id);
-  const scan = scanCivTilesForFactions(ctx, civ.id);
+  const scan = getFactionTileScan(ctx, civ.id, sys);
   const factions = civ.factions ?? createInitialFactions();
   const charterMods = getCharterBuffModifiers(civ);
   const cStats = civ.commuteStats ?? ctx.commuteStatsByCiv?.get(civ.id);
