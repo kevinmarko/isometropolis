@@ -6,7 +6,8 @@
 import { getMultiTileSize, getStructureDensityTier, isMultiTilePrimary } from '../sim/constants.ts';
 import type { DistrictArchTheme, StructureType } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
-import { tileBaseY, hash01 } from './coords3d.ts';
+import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
+import { buildEmptyLot } from './buildings/archetypes.ts';
 import {
   FLOOR_H,
   Frame,
@@ -187,7 +188,9 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
       const layer = STRUCTURE_COVERAGE[t.structure];
-      if (layer === 'empty' || layer === 'transport') continue;
+      // AD5: zoned-but-empty tiles get a tidy 3D lot (gravel / grass, fence, sale board) instead of the 2D pad
+      const emptyZoned = layer === 'empty' && t.zone !== 'none' && !t.elevatedDeck && !t.isTunnel && !t.tunnelTube && !isWaterTile(t);
+      if ((layer === 'empty' && !emptyZoned) || layer === 'transport') continue;
       if (!isMultiTilePrimary(t)) continue;
 
       const sz = getMultiTileSize(t);
@@ -240,6 +243,11 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
         civCol: rgb(civ?.color ?? '#3b82f6'),
         season,
       };
+
+      if (emptyZoned) {
+        buildEmptyLot(lot);
+        continue;
+      }
 
       if (t.buildProgress < 100) {
         const targetH = targetConstructionHeight(t.structure, t.level, sz.w * sz.h);

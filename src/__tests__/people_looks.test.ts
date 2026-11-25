@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createArchetypeGeometries } from '../render3d/dynamic/models.ts';
+import { VehicleGeoBuilder, addHumanoidBase, createArchetypeGeometries } from '../render3d/dynamic/models.ts';
+import { ARCHETYPE_IDS } from '../render3d/dynamic/types.ts';
 import {
   LOOK_DOG,
   LOOK_SEATED,
@@ -62,7 +63,7 @@ describe('ad7 people: packed per-instance looks', () => {
     }
   });
 
-  it('civilian meshes hide the right parts per look, and the classic soldier figure is untouched', () => {
+  it('civilian meshes hide the right parts per look; other archetypes and the classic figure are untouched', () => {
     const geos = createArchetypeGeometries();
     const ped = geos.pedestrian;
     const com = geos.commuter;
@@ -77,12 +78,22 @@ describe('ad7 people: packed per-instance looks', () => {
       expect(visibleTris(ped, look)).toBeLessThanOrEqual(190);
       expect(visibleTris(com, look)).toBeLessThanOrEqual(225);
     }
-    // Classic humanoid (soldiers / archers / mages) keeps only 0..1 tint codes and its old triangle count
-    for (const id of ['soldier', 'archer', 'mage'] as const) {
+    // Only civilian meshes use the people codes (aTint >= 2); every other archetype stays in the classic
+    // 0..1 tint range, so the shader decoder can never hide parts of vehicles, armies or monsters.
+    const civilian = new Set(['pedestrian', 'commuter', 'worker', 'scholar', 'priest']);
+    for (const id of ARCHETYPE_IDS) {
+      if (civilian.has(id)) continue;
       const t = geos[id].getAttribute('aTint');
-      for (let i = 0; i < t.count; i++) expect(t.getX(i)).toBeLessThanOrEqual(1);
+      for (let i = 0; i < t.count; i++) expect(t.getX(i), `${id} aTint`).toBeLessThanOrEqual(1);
     }
-    expect(geos.soldier.getAttribute('position').count / 3).toBe(246);
+    // addHumanoidBase without `looks` still builds the classic figure (pre-ad7 soldier recipe = 246 tris)
+    const classic = new VehicleGeoBuilder();
+    addHumanoidBase(classic, { trouserCol: [0.3, 0.3, 0.35], helmet: 'steel', prop: 'spear_shield' });
+    classic.box(-0.018, 0.072, 0, 0.012, 0.008, 0.015, [0.8, 0.8, 0.85]);
+    classic.box(0.018, 0.072, 0, 0.012, 0.008, 0.015, [0.8, 0.8, 0.85]);
+    const cg = classic.toGeometry();
+    expect(cg.getAttribute('position').count / 3).toBe(246);
+    cg.dispose();
     for (const g of Object.values(geos)) g.dispose();
   });
 

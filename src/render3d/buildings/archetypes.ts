@@ -26,6 +26,8 @@ import {
   jitteredCore,
   lampPost,
   mix,
+  neighborLocalSides,
+  streetSides,
   pad,
   parapet,
   pick,
@@ -37,6 +39,19 @@ import {
   waterTank,
   weatherCol,
   windowRows,
+  AWNINGS_X,
+  PASTEL_ROW,
+  arcadeFront,
+  balconyRow,
+  bayStack,
+  chimneyStack,
+  cornerSide,
+  cornerTurret,
+  mansard,
+  pitchedRoof,
+  roofDeck,
+  roofGarden,
+  windowedBlock,
 } from './kit.ts';
 
 /* ------------------------------------------------------------------------------------------ */
@@ -200,6 +215,7 @@ const LOFT_BRICK: RGB[] = [rgb('#8f4a35'), rgb('#7d4030'), rgb('#9a5a3e'), rgb('
 const LOFT_TRIM = rgb('#d8cbb2');
 const LOFT_IRON = rgb('#2f3438');
 const GHOST_SIGN = rgb('#e6dcc4');
+const LOFT_FRAMES: RGB[] = [LOFT_IRON, rgb('#2f5d45'), rgb('#6e2b2b'), LOFT_IRON];
 
 /**
  * Converted brick warehouse: tall-ceilinged loft floors with big steel-framed windows, a painted ghost sign,
@@ -222,6 +238,9 @@ export function buildLoftWarehouse(lot: Lot): void {
   const trim = wc(LOFT_TRIM);
   const H = floors * fh + 0.03;
   const y0 = 0.008;
+  // AD5 colourways: steel window frames painted black, bottle green or oxblood
+  const frame = pick(LOFT_FRAMES, r(425));
+  const penthouse = !boarded && r(424) < 0.4;
 
   // massing + stone base course + corbelled brick cornice
   f.rbox(s, u0, v0, u1, v1, y0, H, wall, { top: shade(wall, 0.7) });
@@ -242,7 +261,7 @@ export function buildLoftWarehouse(lot: Lot): void {
       lit,
       lintel: trim,
       sill: shade(trim, 0.9),
-      mullion: LOFT_IRON,
+      mullion: frame,
     });
   }
   // ground floor: converted cafe / studio shopfronts under a steel loading-dock canopy
@@ -272,7 +291,18 @@ export function buildLoftWarehouse(lot: Lot): void {
   if (!boarded) {
     // timber roof deck + planters + water tank
     const dv0 = sv1 + 0.02, dv1 = v1 - 0.03;
-    if (dv1 - dv0 > 0.06) {
+    if (dv1 - dv0 > 0.06 && penthouse) {
+      // glass-and-steel penthouse extension set back from the parapet, timber terrace in front
+      const pv1 = dv1 - 0.045;
+      const ph = FLOOR_H * 0.95;
+      f.rbox(s, u0 + 0.05, dv0, u1 - 0.05, pv1, roofY, ph, LOFT_IRON, { top: P.flatRoof[1] });
+      for (const d of [0, 1, 3]) {
+        const width = d === 0 ? u1 - u0 - 0.1 : pv1 - dv0;
+        windowRows(f, u0 + 0.05, dv0, u1 - 0.05, pv1, d, [roofY + 0.012], seed + 40 + d, { bays: Math.max(2, Math.round(width / 0.07)), wFrac: 0.9, winH: ph - 0.024, lit, glass: true, noFloors: true });
+      }
+      f.rbox(s, u0 + 0.03, pv1 + 0.003, u1 - 0.03, dv1, roofY, 0.006, wc(P.woodLight));
+      detail(f, () => f.rbox(f.b.m, u0 + 0.03, dv1 - 0.003, u1 - 0.03, dv1, roofY + 0.006, 0.026, LOFT_IRON));
+    } else if (dv1 - dv0 > 0.06) {
       f.rbox(s, u0 + 0.03, dv0, u1 - 0.03, dv1, roofY, 0.006, wc(P.woodLight));
       detail(f, () => {
         for (let i = 0; i < 3; i++) {
@@ -283,6 +313,16 @@ export function buildLoftWarehouse(lot: Lot): void {
         f.rbox(f.b.m, u0 + 0.03, dv1 - 0.003, u1 - 0.03, dv1, roofY + 0.03, 0.004, LOFT_IRON);
       });
       waterTank(f, u0 + 0.08, (dv0 + dv1) / 2, roofY + 0.006, 0.9);
+    }
+    if (penthouse) {
+      // steel balconies cut into the street face on alternate bays (near-only)
+      const nb = Math.max(2, Math.round((u1 - u0) / 0.13));
+      const bw = (u1 - u0) / nb;
+      for (let k = 2; k < floors; k++) {
+        for (let i = (k % 2); i < nb; i += 2) {
+          balconyRow(f, u0 + i * bw + 0.012, u0 + (i + 1) * bw - 0.012, v1, y0 + k * fh, 0.03, LOFT_IRON, frame, true);
+        }
+      }
     }
     // black steel fire escape zig-zagging down the +u side face (near-only)
     detail(f, () => {
@@ -351,8 +391,18 @@ export function buildCorrugatedShed(lot: Lot): void {
       }
     }
   });
-  // low-pitch double roof (ridge along u) with translucent roof-light strips
   const ry = y0 + H;
+  if (r(436) < 0.45) {
+    // AD5 variant: brick gable-end walls + corrugated barrel roof with a ridge ventilator
+    const brick = wc(tintCol(lot, SHED_BRICK, 437, 0.9));
+    // end walls rise 4 mm into the vault so their tops never share the metal box's roof plane
+    for (const eu of [u0, u1]) f.rbox(s, eu - 0.005, v0 - 0.005, eu + 0.005, v1 + 0.005, y0 + plinthH, H - plinthH + 0.004, brick, { top: shade(brick, 1.08) });
+    f.barrelU(s, u0 - 0.005, u1 + 0.005, v0 - 0.012, v1 + 0.012, ry, 0.11, roofCol, 8, 0, brick);
+    detail(f, () => {
+      f.rbox(m, u0 + 0.06, -0.025 + (v0 + v1) / 2, u1 - 0.06, 0.025 + (v0 + v1) / 2, ry + 0.11 - 0.006, 0.03, shade(roofCol, 0.85), { top: shade(roofCol, 1.1) });
+    });
+  } else {
+  // low-pitch double roof (ridge along u) with translucent roof-light strips
   const rise = 0.05;
   const vm = (v0 + v1) / 2;
   f.quad(s, [u0 - 0.012, ry, v1 + 0.012], [u1 + 0.012, ry, v1 + 0.012], [u1 + 0.012, ry + rise, vm], [u0 - 0.012, ry + rise, vm], roofCol);
@@ -366,6 +416,7 @@ export function buildCorrugatedShed(lot: Lot): void {
     const yA = ry + rise * t0 + 0.003, yB = ry + rise * t1 + 0.003;
     const vA = v1 + 0.012 + (vm - v1 - 0.012) * t0, vB = v1 + 0.012 + (vm - v1 - 0.012) * t1;
     f.quad(f.b.g, [cu - 0.03, yA, vA], [cu + 0.03, yA, vA], [cu + 0.03, yB, vB], [cu - 0.03, yB, vB], boarded ? rgb('#3a4048') : rgb('#cfe0e6'));
+  }
   }
   // roller doors with yellow bumpers on the street face
   const doors = Math.max(1, Math.round((u1 - u0) / 0.3));
@@ -543,4 +594,330 @@ export function marinaPontoons(lot: Lot, d: number, reach = 0.62): void {
     const bu = nMid * nu + tMid * tu, bv = nMid * nv + tMid * tv;
     berthedBoat(f, bu, bv, nu !== 0, WATER_Y - f.y0 + 0.012, Math.floor(hash01(lot.tx + i, lot.ty + d, 471) * 1000));
   }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Empty zoned lot (replaces the 2D "cracked ground" zone pad in 3D; AD5 / review bug 7)       */
+/* ------------------------------------------------------------------------------------------ */
+const LOT_GRAVEL = rgb('#a59a86');
+const LOT_TRACK = rgb('#8f8572');
+const LOT_MOWN: [RGB, RGB] = [rgb('#6f9a44'), rgb('#7ea84e')];
+const LOT_WEEDS: RGB[] = [rgb('#6b8f3a'), rgb('#7d9a45'), rgb('#5f8a3a')];
+const ZONE_SIGN: Record<string, RGB> = { residential: rgb('#4f8a55'), commercial: rgb('#3f6f9a'), industrial: rgb('#c0862e') };
+const SIGN_BOARD = rgb('#f2efe6');
+const PICKET = rgb('#ece6d6');
+const MESH = rgb('#8d949a');
+
+/**
+ * Tidy empty zoned lot: mown-grass or gravel pad (gravel with tyre tracks + weed tufts), a low fence on
+ * the sides that do not continue into another empty lot of the same zone, a "plot for sale" board in the
+ * zone colour facing the street (one per run of lots) and, on industrial lots, a pallet stack.
+ * Adjacent empty lots merge into one parcel. Nothing is emissive (dark-lot rule); props are near-only.
+ */
+export function buildEmptyLot(lot: Lot): void {
+  const { f, r } = lot;
+  const s = f.b.s;
+  const zone = lot.t.zone;
+  const same = neighborLocalSides(lot.tiles, lot.tx, lot.ty, 1, 1, f.rot, (t) => t.structure === 'none' && t.zone === zone);
+  const street = streetSides(lot);
+  const roll = r(1801);
+  const gravel = zone === 'industrial' ? roll < 0.8 : zone === 'commercial' ? roll < 0.55 : roll < 0.25;
+  // pad extents: run to the tile edge where the parcel continues, inset elsewhere
+  const e = 0.5, ins = 0.03;
+  const u0 = same[3] ? -e : -e + ins, u1 = same[1] ? e : e - ins;
+  const v0 = same[2] ? -e : -e + ins, v1 = same[0] ? e : e - ins;
+  if (gravel) {
+    f.rbox(s, u0, v0, u1, v1, 0, 0.006, shade(LOT_GRAVEL, 0.85), { top: shade(LOT_GRAVEL, 0.96 + r(1802) * 0.08) });
+    // tyre tracks: two darker strips running in from the street
+    const tu = (r(1803) - 0.5) * 0.3;
+    for (const du of [-0.05, 0.05]) f.flat(s, tu + du - 0.016, v0 + 0.08, tu + du + 0.016, v1 - 0.01, 0.008, LOT_TRACK);
+    detail(f, () => {
+      for (let i = 0; i < 5; i++) {
+        const wu = u0 + 0.05 + r(1810 + i) * (u1 - u0 - 0.1), wv = v0 + 0.05 + r(1820 + i) * (v1 - v0 - 0.1);
+        if (Math.abs(wu - tu) < 0.08) continue;
+        f.dome(s, wu, 0.006, wv, 0.014 + r(1830 + i) * 0.012, pick(LOT_WEEDS, r(1840 + i)), 5, 2, 0.8);
+      }
+    });
+  } else {
+    f.rbox(s, u0, v0, u1, v1, 0, 0.006, shade(LOT_MOWN[0], 0.85), { top: LOT_MOWN[0] });
+    // mown stripes (lighter bands) across u
+    const n = 4;
+    const w = (v1 - v0) / (n * 2);
+    for (let i = 0; i < n; i++) {
+      const a = v0 + (i * 2 + 1) * w;
+      f.flat(s, u0 + 0.004, a, u1 - 0.004, a + w, 0.008, LOT_MOWN[1]);
+    }
+    detail(f, () => {
+      // a couple of wildflower clumps along the edge
+      for (let i = 0; i < 2; i++) {
+        const wu = u0 + 0.06 + r(1850 + i) * (u1 - u0 - 0.12);
+        f.dome(s, wu, 0.006, v0 + 0.04, 0.018, pick([rgb('#e8c23a'), rgb('#e8e2d6'), rgb('#d65a7a')], r(1855 + i)), 5, 2, 0.7);
+      }
+    });
+  }
+  // fence on the parcel boundary (near-only: sub-pixel when zoomed out)
+  const picket = zone === 'residential';
+  const fh = picket ? 0.03 : 0.045;
+  const fc = picket ? PICKET : MESH;
+  detail(f, () => {
+    const rail = (a0: number, b0: number, a1: number, b1: number): void => {
+      if (picket) {
+        f.rbox(s, a0, b0, a1, b1, 0.006, 0.006, fc);
+        f.rbox(s, a0, b0, a1, b1, 0.024, 0.006, fc);
+      } else {
+        f.rbox(f.b.m, a0, b0, a1, b1, 0.006, fh, mix(MESH, LOT_GRAVEL, 0.35));
+      }
+    };
+    const post = (pu: number, pv: number): void => f.box(f.b.m, pu, 0.006, pv, 0.01, fh + 0.006, 0.01, picket ? shade(PICKET, 0.92) : P.steelDark);
+    const th = 0.005;
+    const gap = 0.16;
+    // front (+v): gate gap in the middle when it faces a street
+    if (!same[0]) {
+      if (street[0]) {
+        rail(u0, v1 - th, -gap / 2, v1);
+        rail(gap / 2, v1 - th, u1, v1);
+        post(-gap / 2, v1 - th / 2);
+        post(gap / 2, v1 - th / 2);
+      } else rail(u0, v1 - th, u1, v1);
+    }
+    if (!same[2]) rail(u0, v0, u1, v0 + th);
+    if (!same[3]) rail(u0, v0 + th, u0 + th, v1 - th);
+    if (!same[1]) rail(u1 - th, v0 + th, u1, v1 - th);
+    for (const [cu, cv, need] of [[u0, v0, !same[2] || !same[3]], [u1, v0, !same[2] || !same[1]], [u0, v1, !same[0] || !same[3]], [u1, v1, !same[0] || !same[1]]] as [number, number, boolean][]) {
+      if (need) post(cu + (cu < 0 ? 0.0035 : -0.0035), cv + (cv < 0 ? 0.0035 : -0.0035)); // 1.5 mm proud of the rails (no coplanar faces)
+    }
+    // "plot for sale" board facing the street: one per run of lots (leftmost along the street)
+    if (street[0] && !same[3] && r(1860) < 0.85) {
+      const su = u0 + 0.12, sv = v1 - 0.05;
+      const sc = ZONE_SIGN[zone] ?? ZONE_SIGN.residential;
+      for (const pu of [su - 0.04, su + 0.04]) f.box(s, pu, 0.006, sv, 0.007, 0.07, 0.007, rgb('#6b5a48'));
+      f.rbox(s, su - 0.052, sv + 0.0035, su + 0.052, sv + 0.0095, 0.05, 0.052, sc, { top: shade(sc, 1.1) });
+      f.face(s, su, sv + 0.0095, 0, 1, -0.044, 0.044, 0.078, 0.094, SIGN_BOARD, 0, 0.0015);
+      f.face(s, su, sv + 0.0095, 0, 1, -0.03, 0.012, 0.06, 0.068, SIGN_BOARD, 0, 0.0015);
+    }
+    if (zone === 'industrial' && r(1870) < 0.6) {
+      // pallet stack + a drum
+      const pu = u1 - 0.12, pv = v0 + 0.12;
+      for (let k = 0; k < 3; k++) f.box(s, pu, 0.006 + k * 0.014, pv, 0.08, 0.012, 0.08, shade(P.woodLight, 0.95 - k * 0.04), { top: P.woodLight });
+      f.cyl(f.b.m, pu - 0.08, 0.006, pv + 0.02, 0.018, 0.045, rgb('#2f5f9c'), 6);
+    }
+  });
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* AD5: Parisian mansard block (mid-rise apartments)                                           */
+/* ------------------------------------------------------------------------------------------ */
+const ZINC: RGB[] = [rgb('#6f7b86'), rgb('#5f6b78'), rgb('#7d868c')];
+
+/**
+ * Haussmann-style limestone mid-rise: shopfront units on the ground floor, continuous wrought-iron
+ * balconies on the 2nd and top floors, a zinc / slate mansard with dormers, paired chimney stacks and,
+ * on a street corner, a domed corner turret.
+ */
+export function buildParisianBlock(lot: Lot): void {
+  const { f, hu, hv, r, abandoned, damaged } = lot;
+  const boarded = abandoned || damaged;
+  const lit = boarded ? 0 : lot.lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
+  const floors = Math.max(4, Math.min(7, 2 + lot.level + lot.density + (lot.w * lot.h >= 2 ? 1 : 0)));
+  const wall = wc(tintCol(lot, pick([...P.limestone, P.stucco[3], P.stucco[0]], r(1901)), 1902, 0.7));
+  const trim = wc(shade(wall, 1.05));
+  const zinc = wc(pick(ZINC, r(1903)));
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.02;
+  const corner = boarded ? -1 : cornerSide(lot);
+  const seed = lot.tx * 113 + lot.ty * 5;
+  const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, floors, {
+    wall, trim, roof: wc(P.flatRoof[1]), bayW: 0.1, wFrac: 0.5, winH: FLOOR_H * 0.66, lit, boarded,
+    shop: true, shopUnits: true, awning: wc(pick(AWNINGS_X, r(1904))), awningSides: corner >= 0 ? [corner] : [],
+    cornice: true, parapet: false, clutter: false,
+  }, seed);
+  const gH = FLOOR_H * 1.5;
+  const fy = (k: number): number => 0.008 + gH + (k - 1) * FLOOR_H; // bottom of floor k (k >= 1)
+  if (!boarded) {
+    balconyRow(f, u0 + 0.008, u1 - 0.008, v1, fy(1), 0.024, trim, P.steelDark, true);
+    if (floors >= 4) balconyRow(f, u0 + 0.008, u1 - 0.008, v1, fy(floors - 1), 0.024, trim, P.steelDark, true);
+  }
+  mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.09, zinc, lit, seed);
+  // paired party-wall chimney stacks on the mansard top
+  for (const cu of [u0 + 0.06, u1 - 0.06]) chimneyStack(f, cu, (v0 + v1) / 2, topY + 0.09, 0.05, wc(P.bricks[3]), 0.05);
+  if (corner >= 0) {
+    const tu = corner === 1 ? u1 - 0.02 : u0 + 0.02;
+    const ty0 = 0.008 + gH;
+    cornerTurret(f, tu, v1 - 0.02, ty0, topY + 0.03 - ty0, 0.075, wall, trim, zinc, lit, seed, false);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* AD5: mixed-use corner building (shops below, flats above)                                   */
+/* ------------------------------------------------------------------------------------------ */
+/**
+ * 3–5 storey shop-house. Street level: independent shopfront units (or an arcade in the old town).
+ * Above: brick / painted render flats with a bay window. Roof: mansard, hip or flat with a roof deck
+ * (old town: terracotta hip). A street corner gets a turret with a conical cap.
+ */
+export function buildMixedUse(lot: Lot): void {
+  const { f, hu, hv, r, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const lit = boarded ? 0 : lot.lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
+  const oldTown = lot.district === 'oldtown';
+  const floors = Math.max(3, Math.min(5, 2 + lot.level + (lot.density >= 2 ? 1 : 0)));
+  const mat = r(1911);
+  const wall = wc(tintCol(lot, oldTown ? pick(P.oldTown, mat) : mat < 0.45 ? pick(P.bricks, r(1912)) : mat < 0.75 ? pick(PASTEL_ROW, r(1912)) : pick(P.stucco, r(1912)), 1913));
+  const trim = wc(oldTown ? P.limestone[2] : mat < 0.45 ? pick(P.limestone, r(1914)) : P.white);
+  const corner = boarded ? -1 : cornerSide(lot);
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - (oldTown ? 0.08 : 0.03);
+  const seed = lot.tx * 127 + lot.ty * 3;
+  const rk = r(1915);
+  const roofKind = oldTown ? 'hip' : rk < 0.35 ? 'mansard' : rk < 0.65 ? 'hip' : 'deck';
+  const roofTile = wc(oldTown ? pick(P.oldTownRoof, r(1916)) : pick(P.roofTiles, r(1916)));
+  const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, floors, {
+    wall, trim, roof: wc(P.flatRoof[0]), bayW: 0.12, lit, boarded,
+    shop: true, shopUnits: !oldTown, awning: oldTown ? null : wc(pick(AWNINGS_X, r(1917))), awningSides: !oldTown && corner >= 0 ? [corner] : [],
+    cornice: !oldTown, parapet: roofKind === 'deck', clutter: false,
+  }, seed);
+  const gH = FLOOR_H * 1.5;
+  if (oldTown) {
+    // portici: arcade carried on piers in front of the shops, walkway slab above
+    arcadeFront(f, u0, u1, v1, 0.008, gH - 0.03, 0.07, Math.max(3, Math.round((u1 - u0) / 0.2)), shade(wall, 0.97), wc(P.limestone[1]));
+  }
+  // bay window over the shops, away from the corner turret
+  const tw = 0.08;
+  if (!boarded && floors >= 3 && u1 - u0 > 0.5) {
+    const bc = corner === 1 ? u0 + (u1 - u0) * 0.33 : corner === 3 ? u1 - (u1 - u0) * 0.33 : 0;
+    bayStack(f, bc, v1, 0.008 + gH + 0.01, floors - 1, (topY - 0.03 - (0.008 + gH + 0.01)) / (floors - 1), 0.15, 0.03, shade(wall, 0.97), trim, oldTown ? roofTile : wc(P.slate), lit, seed);
+  }
+  if (roofKind === 'mansard') {
+    mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.075, wc(P.slate), lit, seed);
+  } else if (roofKind === 'hip') {
+    pitchedRoof(f, u0, v0, u1, v1, topY, oldTown ? 0.1 : 0.12, roofTile, {
+      kind: 'hip', overhang: oldTown ? 0.03 : 0.02, trim, dormers: oldTown ? 0 : 2, lit, seed, chimney: { u: u0 + 0.08, v: v0 + 0.08, col: wc(P.bricks[0]) },
+    });
+  } else if (!boarded) {
+    roofDeck(f, u0 + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, topY, seed);
+  }
+  if (corner >= 0 && !oldTown) {
+    const cu = corner === 1 ? u1 - 0.01 : u0 + 0.01;
+    const y0t = 0.008 + gH;
+    cornerTurret(f, cu, v1 - 0.01, y0t, topY + (roofKind === 'hip' ? 0.05 : 0.02) - y0t, tw, wall, trim, wc(r(1918) < 0.5 ? P.copper : P.slate), lit, seed, true);
+  }
+  if (!boarded) lampPost(f, corner === 1 ? -hu + 0.08 : hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
+  void s;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* AD5: mid-rise ribbon-window office (outside the financial core)                             */
+/* ------------------------------------------------------------------------------------------ */
+const SPANDRELS: RGB[] = [rgb('#e6ddca'), rgb('#b7653f'), rgb('#a59a8a'), rgb('#ece8df'), rgb('#c9a27a')];
+const RIBBON_GLASS = rgb('#55788c');
+
+/**
+ * 5–9 storey office: pilotis ground floor with a recessed glazed lobby, horizontal ribbon windows between
+ * concrete / terracotta spandrel bands with brise-soleil fins, a set-back plant room and a part green roof.
+ */
+export function buildMidRiseOffice(lot: Lot): void {
+  const { f, hu, hv, r, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const lit = boarded ? 0 : lot.lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
+  const area = lot.w * lot.h;
+  const floors = Math.max(5, Math.min(9, 3 + lot.level + lot.density + (area >= 2 ? 1 : 0)));
+  const spand = wc(tintCol(lot, pick(SPANDRELS, r(1921)), 1922, 0.8));
+  const glass = boarded ? rgb('#232a33') : tintCol(lot, RIBBON_GLASS, 1923, 0.8);
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.03;
+  const seed = lot.tx * 131 + lot.ty * 7;
+  // ground: recessed glazed lobby under the oversailing block, carried on pilotis
+  const gH = FLOOR_H * 1.35;
+  const ins = 0.04;
+  f.rbox(s, u0 + ins, v0 + ins, u1 - ins, v1 - ins, 0.008, gH, wc(P.steelDark));
+  for (const d of [0, 1, 3]) {
+    const width = d === 0 ? u1 - u0 - 2 * ins : v1 - v0 - 2 * ins;
+    windowRows(f, u0 + ins, v0 + ins, u1 - ins, v1 - ins, d, [0.02], seed + d, { bays: Math.max(2, Math.round(width / 0.1)), wFrac: 0.9, winH: gH - 0.03, lit, warm: true, noFloors: true, col: glass });
+  }
+  const nP = Math.max(2, Math.round((u1 - u0) / 0.2));
+  for (let i = 0; i <= nP; i++) {
+    const pu = u0 + 0.012 + (i / nP) * (u1 - u0 - 0.024);
+    f.box(s, pu, 0.008, v1 - 0.012, 0.022, gH, 0.022, spand);
+  }
+  // upper block: spandrel body + ribbon windows per floor
+  const y1 = 0.008 + gH;
+  const H = (floors - 1) * FLOOR_H + 0.02;
+  f.rbox(s, u0, v0, u1, v1, y1, H, spand, { top: shade(P.flatRoof[0], 0.95) });
+  const ys = rowYs(y1, floors - 1, FLOOR_H, 0.03);
+  for (const d of [0, 1, 2, 3]) {
+    const width = d === 0 || d === 2 ? u1 - u0 : v1 - v0;
+    windowRows(f, u0, v0, u1, v1, d, ys, seed + 11 + d, { bays: Math.max(3, Math.round(width / 0.055)), wFrac: 0.95, winH: FLOOR_H * 0.5, lit, office: true, col: glass });
+  }
+  // brise-soleil fins above each ribbon on the street faces (near-only)
+  if (!boarded) {
+    detail(f, () => {
+      for (const y of ys) {
+        const fy = y + FLOOR_H * 0.5 + 0.006;
+        f.rbox(s, u0 - 0.002, v1, u1 + 0.002, v1 + 0.016, fy, 0.005, shade(spand, 1.06));
+        f.rbox(s, u1, v0 + 0.002, u1 + 0.016, v1 - 0.002, fy, 0.005, shade(spand, 1.06));
+      }
+    });
+  }
+  const topY = y1 + H;
+  parapet(f, u0, v0, u1, v1, topY, 0.018, 0.012, shade(spand, 1.04));
+  // set-back plant room with louvres + green roof on the rest
+  const pu0 = u0 + (u1 - u0) * 0.3, pu1 = u1 - 0.06, pv0 = v0 + 0.06, pv1 = v0 + (v1 - v0) * 0.55;
+  f.rbox(s, pu0, pv0, pu1, pv1, topY, 0.065, wc(P.concrete[1]), { top: P.flatRoof[2] });
+  detail(f, () => f.face(f.b.m, (pu0 + pu1) / 2, pv1, 0, 1, -(pu1 - pu0) / 2 + 0.01, (pu1 - pu0) / 2 - 0.01, topY + 0.012, topY + 0.05, P.steelDark, 0, 0.002));
+  if (!boarded && r(1924) < 0.6) roofGarden(f, u0 + 0.03, pv1 + 0.02, u1 - 0.03, v1 - 0.03, topY, seed);
+  if (!boarded) lampPost(f, hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* AD5: glass podium + stepped tower (financial core)                                          */
+/* ------------------------------------------------------------------------------------------ */
+/**
+ * Limestone 3-storey podium with an arcade, then a curtain-wall tower in up to three stepped setbacks
+ * (wedding-cake) with planted terraces on each step. Used as a 4th financial-core glass office massing.
+ */
+export function buildPodiumTower(lot: Lot): void {
+  const { f, hu, hv, r, abandoned, damaged, level, density } = lot;
+  const boarded = abandoned || damaged;
+  const lit = boarded ? 0 : lot.lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
+  const area = lot.w * lot.h;
+  const core = jitteredCore(lot, 412);
+  const floors = Math.max(9, Math.min(22, Math.round(8 + 12 * core), 7 + level * 3 + density * 2 + (area >= 4 ? 4 : 0)));
+  const u0 = -hu + MARGIN + 0.02, u1 = hu - MARGIN - 0.02, v0 = -hv + MARGIN + 0.02, v1 = hv - MARGIN - 0.05;
+  const seed = lot.tx * 61 + lot.ty * 13;
+  const stone = wc(tintCol(lot, pick(P.limestone, r(1931)), 1932, 0.6));
+  const pTop = windowedBlock(f, u0, v0, u1, v1, 0.008, 3, {
+    wall: stone, trim: shade(stone, 1.05), roof: wc(P.flatRoof[1]), bayW: 0.12, lit, boarded, piers: true, office: true,
+    shop: true, awning: null, cornice: true, parapet: true, clutter: false,
+  }, seed);
+  arcadeFront(f, u0, u1, v1, 0.008, FLOOR_H * 1.5 - 0.03, 0.05, Math.max(3, Math.round((u1 - u0) / 0.16)), shade(stone, 1.02), wc(P.limestone[1]));
+  const tint = tintCol(lot, pick(CW_GLASS, r(1933)), 1934, 0.9);
+  const tFl = floors - 3;
+  const tiers = tFl >= 12 ? [0.55, 0.28, 0.17] : [0.65, 0.35];
+  const insets = [0.08, 0.15, 0.21];
+  let y = pTop;
+  let prev: [number, number, number, number] = [u0, v0, u1, v1];
+  let rem = tFl;
+  for (let t = 0; t < tiers.length; t++) {
+    const last = t === tiers.length - 1;
+    const fl = last ? Math.max(2, rem) : Math.max(2, Math.round(tFl * tiers[t]));
+    rem -= fl;
+    const k = Math.min(insets[t], (u1 - u0) * 0.3, (v1 - v0) * 0.3);
+    const a0 = u0 + k, a1 = u1 - k, b0 = v0 + k * 0.8, b1 = v1 - k * 1.2;
+    if (a1 - a0 < 0.12 || b1 - b0 < 0.12) break;
+    // planted setback terrace on the step below (edge strip between previous and this tier)
+    if (t > 0 && !boarded) roofGarden(f, prev[0] + 0.02, b1 + 0.01, prev[2] - 0.02, prev[3] - 0.02, y, seed + t);
+    const top = curtainVolume(lot, a0, b0, a1, b1, y, fl, t === 0 ? tint : mix(tint, CW_TOP, 0.12 * t), seed + t * 17, [0, 1, 2, 3], boarded, t === 0);
+    parapet(f, a0, b0, a1, b1, top, 0.018, 0.008, CW_FIN);
+    prev = [a0, b0, a1, b1];
+    y = top;
+  }
+  if (!boarded) roofClutter(f, prev[0], prev[1], prev[2], prev[3], y, seed + 5, { wall: P.concrete[1] });
+  if (lit > 0 && floors >= 12) beacon(f, (prev[0] + prev[2]) / 2, (prev[1] + prev[3]) / 2, y, 0.12);
 }
