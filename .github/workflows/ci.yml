@@ -3,9 +3,12 @@
 # - "Build and fast tests" (~2.5 min): `npm run build` is `tsc --noEmit && vite build`, so it covers the type check
 #   (vitest strips types without checking them, so tests alone would miss type errors), then `npm run test:fast`
 #   (everything except the HEAVY_TESTS in vitest.config.ts). Quick feedback.
-# - "Full test suite" (~10 min): `npm test`, every test including the heavy E2E / simulation / whole-map files.
-#   GitHub's 2-vCPU runner runs each test ~2.2x slower than a 4-core dev machine, so this job raises the default
-#   per-test timeout to 45 s with TEST_TIMEOUT_MS (vitest.config.ts); the timeout only catches hangs.
+# - "Full test suite" (~6 min): `vitest run --project heavy`, only the HEAVY_TESTS (E2E / simulation / whole-map
+#   files). The fast project runs once, in the job above, so together the two jobs cover every test file exactly once
+#   (vitest.config.ts checks when it loads that no test file falls outside both). `npm test` still runs both projects
+#   locally. GitHub's 2-vCPU runner runs each test ~2.2x slower than a 4-core dev machine, so this job raises the
+#   default per-test timeout to 45 s with TEST_TIMEOUT_MS (vitest.config.ts); that timeout is a hard per-test ceiling,
+#   not only a hang detector.
 name: CI
 
 on:
@@ -14,10 +17,11 @@ on:
     branches: [main]
   workflow_dispatch: # "Run workflow" button in the Actions tab
 
-# A newer push to the same PR or branch cancels the run still going for the old one.
+# A newer push to the same PR cancels the run still going for the old one. Runs on main are never cancelled, so every
+# commit that lands on main gets a complete result.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Read-only token: this workflow never writes to the repository.
 permissions:
@@ -60,7 +64,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Full tests (npm test)
-        run: npm test
+      - name: Heavy tests (the fast project runs in the other job)
+        run: npx vitest run --project heavy
         env:
           TEST_TIMEOUT_MS: 45000
