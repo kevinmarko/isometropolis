@@ -24,19 +24,61 @@ export function mix(a: RGB, b: RGB, t: number): RGB {
 
 export type V3 = [number, number, number];
 
+/** Vertex draw ranges of a packed LOD geometry (see `GeoBatch.toGeometry`). */
+export interface GeoLodRange {
+  nearStart: number;
+  nearCount: number;
+  farStart: number;
+  farCount: number;
+}
+
+/** Selects the near or far draw range of a packed LOD geometry; no-op for plain geometries. */
+export function applyGeoLod(g: THREE.BufferGeometry, far: boolean): void {
+  const r = g.userData.lodRange as GeoLodRange | undefined;
+  if (!r) return;
+  const start = far ? r.farStart : r.nearStart;
+  const count = far ? r.farCount : r.nearCount;
+  if (g.drawRange.start !== start || g.drawRange.count !== count) g.setDrawRange(start, count);
+}
+
 export class GeoBatch {
   public pos: number[] = [];
   public nor: number[] = [];
   public col: number[] = [];
   public emis: number[] = [];
   public useEmis = false;
+  /**
+   * Building LOD children (renderer chunks only, see `enableLod`). `lodNear` holds fine detail drawn only at
+   * near zoom, `lodFar` cheap substitutes drawn only at far zoom. `toGeometry` packs them into ONE geometry as
+   * [lodNear | core | lodFar] so each LOD is a contiguous draw range (no extra draw calls).
+   */
+  public lodNear: GeoBatch | null = null;
+  public lodFar: GeoBatch | null = null;
+  /** While set, every triangle is redirected here (kit.ts `detail()` / `farOnly()` scopes). */
+  public sink: GeoBatch | null = null;
+
+  /** Attaches near/far LOD child batches (idempotent). */
+  enableLod(): this {
+    if (!this.lodNear) this.lodNear = new GeoBatch();
+    if (!this.lodFar) this.lodFar = new GeoBatch();
+    return this;
+  }
 
   get vertexCount(): number {
     return this.pos.length / 3;
   }
 
+  /** Vertex count including LOD children (build-budget heuristics). */
+  get totalVertexCount(): number {
+    return this.pos.length / 3 + (this.lodNear ? this.lodNear.pos.length / 3 : 0) + (this.lodFar ? this.lodFar.pos.length / 3 : 0);
+  }
+
   /** Adds a triangle with a computed flat normal. */
   tri(a: V3, b: V3, c: V3, color: RGB, e = 0): void {
+    if (this.sink) {
+      this.sink.tri(a, b, c, color, e);
+      return;
+    }
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let nx = uy * vz - uz * vy;
@@ -235,33 +277,57 @@ export class GeoBatch {
   }
 
   toGeometry(forceEmis = false): THREE.BufferGeometry | null {
-    if (this.pos.length === 0) return null;
-    const n = this.pos.length;
+    const near = this.lodNear && this.lodNear.pos.length > 0 ? this.lodNear : null;
+    const far = this.lodFar && this.lodFar.pos.length > 0 ? this.lodFar : null;
+    const parts: GeoBatch[] = [];
+    if (near) parts.push(near);
+    parts.push(this);
+    if (far) parts.push(far);
+    let n = 0;
+    let useEmis = forceEmis;
+    for (const b of parts) {
+      n += b.pos.length;
+      useEmis = useEmis || b.useEmis;
+    }
+    if (n === 0) return null;
     const posArr = new Float32Array(n);
     const norArr = new Float32Array(n);
     const colArr = new Float32Array(n);
+    const emisArr = useEmis ? new Float32Array(n / 3) : null;
     let minX = Infinity, minY = Infinity, minZ = Infinity;
     let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-    for (let i = 0; i < n; i += 3) {
-      const x = this.pos[i], y = this.pos[i + 1], z = this.pos[i + 2];
-      posArr[i] = x; posArr[i + 1] = y; posArr[i + 2] = z;
-      norArr[i] = this.nor[i]; norArr[i + 1] = this.nor[i + 1]; norArr[i + 2] = this.nor[i + 2];
-      colArr[i] = this.col[i]; colArr[i + 1] = this.col[i + 1]; colArr[i + 2] = this.col[i + 2];
-      if (x < minX) minX = x; if (x > maxX) maxX = x;
-      if (y < minY) minY = y; if (y > maxY) maxY = y;
-      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    let o = 0;
+    for (const b of parts) {
+      const bn = b.pos.length;
+      for (let i = 0; i < bn; i += 3) {
+        const x = b.pos[i], y = b.pos[i + 1], z = b.pos[i + 2];
+        const j = o + i;
+        posArr[j] = x; posArr[j + 1] = y; posArr[j + 2] = z;
+        norArr[j] = b.nor[i]; norArr[j + 1] = b.nor[i + 1]; norArr[j + 2] = b.nor[i + 2];
+        colArr[j] = b.col[i]; colArr[j + 1] = b.col[i + 1]; colArr[j + 2] = b.col[i + 2];
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+      }
+      if (emisArr && b.emis.length === bn / 3) {
+        const vo = o / 3;
+        for (let i = 0; i < b.emis.length; i++) emisArr[vo + i] = b.emis[i];
+      }
+      o += bn;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(norArr, 3));
     g.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
-    if (this.useEmis || forceEmis) {
-      const vc = this.vertexCount;
-      const emisArr = new Float32Array(vc);
-      if (this.emis.length === vc) {
-        for (let i = 0; i < vc; i++) emisArr[i] = this.emis[i];
-      }
-      g.setAttribute('aEmis', new THREE.BufferAttribute(emisArr, 1));
+    if (emisArr) g.setAttribute('aEmis', new THREE.BufferAttribute(emisArr, 1));
+    if (near || far) {
+      // Vertex ranges per LOD: near = [lodNear | core], far = [core | lodFar].
+      const nNear = near ? near.pos.length / 3 : 0;
+      const nCore = this.pos.length / 3;
+      const nFar = far ? far.pos.length / 3 : 0;
+      const lodRange: GeoLodRange = { nearStart: 0, nearCount: nNear + nCore, farStart: nNear, farCount: nCore + nFar };
+      g.userData.lodRange = lodRange;
+      g.setDrawRange(0, lodRange.nearCount);
     }
     g.boundingBox = new THREE.Box3(
       new THREE.Vector3(minX, minY, minZ),

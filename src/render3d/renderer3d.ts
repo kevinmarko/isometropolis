@@ -14,6 +14,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { SharedDepthGTAOPass, makeDepthTarget } from './postfx/sharedDepthGtao';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraRotation, CameraState, MAP_SIZE, Season, Tile } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
@@ -23,7 +24,7 @@ import { getCameraRotation } from '../render/isoMath.ts';
 import { computeLightingRig } from '../render/lighting.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
 import { syncIsoCamera, towardCameraDir } from './isoCamera.ts';
-import { GeoBatch } from './geoKit.ts';
+import { GeoBatch, applyGeoLod } from './geoKit.ts';
 import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes.ts';
 import {
   getEmissiveMaterial,
@@ -179,10 +180,11 @@ function tagLod(m: THREE.Mesh | null, lod: 'near' | 'far'): THREE.Mesh | null {
 
 function makeBatches(): ChunkBatches {
   return {
-    solid: new GeoBatch(),
-    emissive: new GeoBatch(),
-    glass: new GeoBatch(),
-    metal: new GeoBatch(),
+    // Building LOD: near-only detail / far-only substitutes packed into the same meshes (see BLDG_LOD_ZOOM).
+    solid: new GeoBatch().enableLod(),
+    emissive: new GeoBatch().enableLod(),
+    glass: new GeoBatch().enableLod(),
+    metal: new GeoBatch().enableLod(),
     ground: new GeoBatch(),
     water: new GeoBatch(),
     treeNear: new GeoBatch(),
@@ -192,6 +194,12 @@ function makeBatches(): ChunkBatches {
 
 /** Below this camera zoom the far (cheap) vegetation LOD replaces full-detail trees. */
 export const TREE_LOD_ZOOM = 0.75;
+/**
+ * Below this camera zoom buildings switch to their far LOD: near-only detail (roof clutter, props, sills,
+ * mullions, per-pane windows) is dropped and far-only substitutes (merged window bands, cheap lot trees) are
+ * drawn instead. Both live in the same packed geometry, so the switch is a draw-range change.
+ */
+export const BLDG_LOD_ZOOM = 0.65;
 
 export const MAX_LAMP_POOLS = 4096;
 export const MAX_MIRACLE_TILES = 2048;
@@ -441,6 +449,10 @@ export function collectChunksToEnqueueOnDirty(
   return { chunks, fullScan: false };
 }
 
+/** GTAO is skipped below this camera zoom and when the night factor reaches GTAO_MAX_NIGHT. */
+const GTAO_MIN_ZOOM = 0.4;
+const GTAO_MAX_NIGHT = 2;
+
 /**
  * Final colour grade (runs after OutputPass, on display-referred sRGB values):
  * midtone saturation, gentle contrast, cool shadows / warm highlights split-tone, vignette.
@@ -548,6 +560,8 @@ export class Renderer3D {
   private readonly chunks: ChunkEntry[] = [];
   private composer: EffectComposer | null = null;
   private gtao: GTAOPass | null = null;
+  /** Debug/measurement override for the GTAO pass (undefined = automatic zoom/night policy). */
+  public gtaoForce: 'on' | 'off' | undefined;
   private bloom: UnrealBloomPass | null = null;
   private grade: ShaderPass | null = null;
   private readonly nightAmbient = new THREE.AmbientLight(0x30438a, 0);
@@ -934,13 +948,22 @@ void main() {
     this.bloom = null;
     this.grade = null;
     if (this.quality === 'low') return;
-    const composer = new EffectComposer(this.renderer);
+    const useGtao = this.quality === 'high';
+    const composer = useGtao
+      ? new EffectComposer(
+          this.renderer,
+          makeDepthTarget(
+            Math.max(1, Math.floor(this.vw * this.getTierComposerDpr())),
+            Math.max(1, Math.floor(this.vh * this.getTierComposerDpr())),
+          ),
+        )
+      : new EffectComposer(this.renderer);
     composer.addPass(new RenderPass(this.scene, this.camera));
     const halfW = Math.max(1, Math.floor(this.vw * 0.5));
     const halfH = Math.max(1, Math.floor(this.vh * 0.5));
     if (this.quality === 'high') {
       try {
-        const gtao = new GTAOPass(this.scene, this.camera, halfW, halfH);
+        const gtao = new SharedDepthGTAOPass(this.scene, this.camera, halfW, halfH);
         gtao.output = GTAOPass.OUTPUT.Default;
         gtao.blendIntensity = 1.0;
         gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 12 });
@@ -1374,8 +1397,8 @@ void main() {
       const meshStage = job.stage - MESH_STAGE_START;
       if (
         (didWork || performance.now() - t0 > 0.5) &&
-        ((meshStage === 1 && job.batches.solid.vertexCount > 15000) ||
-          (meshStage === 2 && job.batches.emissive.vertexCount > 12000) ||
+        ((meshStage === 1 && job.batches.solid.totalVertexCount > 15000) ||
+          (meshStage === 2 && job.batches.emissive.totalVertexCount > 12000) ||
           (meshStage === 6 && (job.batches.treeNear?.vertexCount ?? 0) > 15000))
       ) {
         break;
@@ -1570,6 +1593,8 @@ void main() {
     const nf = this.updateLighting(dayTime, 'Summer', target, rot, halfExtent, halfH);
 
     const farTrees = cam.zoom < TREE_LOD_ZOOM;
+    // `window.__bldgLod = false` forces full building detail at every zoom (debug A/B for perf captures).
+    const farBldg = cam.zoom < BLDG_LOD_ZOOM && (globalThis as { __bldgLod?: boolean }).__bldgLod !== false;
     // Orthographic frustum culling with world Box3 + shadow caster margin
     const cullR = Math.hypot(halfW, 2 * halfH) + CHUNK * 1.5;
     for (let i = 0; i < this.chunks.length; i++) {
@@ -1591,6 +1616,10 @@ void main() {
         for (let k = 0; k < kids.length; k++) {
           const lod = kids[k].userData.lod as string | undefined;
           if (lod) kids[k].visible = (lod === 'far') === farTrees;
+          else {
+            const geo = (kids[k] as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+            if (geo) applyGeoLod(geo, farBldg);
+          }
         }
       }
     }
@@ -1625,6 +1654,11 @@ void main() {
       this.lastShadowDay = dayTime;
     }
 
+    if (this.gtao) {
+      // AO is barely visible zoomed far out or at night; skip the whole pass there (see docs/perf/gtao.md).
+      const auto = cam.zoom >= GTAO_MIN_ZOOM && nf < GTAO_MAX_NIGHT;
+      this.gtao.enabled = this.gtaoForce === 'on' ? true : this.gtaoForce === 'off' ? false : auto;
+    }
     this.renderer.info.reset();
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);

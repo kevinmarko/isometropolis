@@ -10,7 +10,7 @@ import type { DistrictArchTheme, Tile, StructureType } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { GeoBatch, RGB, V3, rgb, shade, mix } from '../geoKit.ts';
 import { FLOOR_H, ELEV_UNIT, WATER_Y, hash01, isWaterTile } from '../coords3d.ts';
-import { emitBroadleafTree, emitConifer } from '../vegetation3d.ts';
+import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer } from '../vegetation3d.ts';
 import type { WorldState } from '../../sim/engine.ts';
 
 export { rgb, shade, mix, FLOOR_H, ELEV_UNIT, WATER_Y, hash01, isWaterTile };
@@ -21,6 +21,54 @@ export interface Batches {
   e: GeoBatch;
   g: GeoBatch;
   m: GeoBatch;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Building LOD (see docs/perf/building_lod.md)                                                */
+/* ------------------------------------------------------------------------------------------ */
+/** True when this frame's batches carry near/far LOD children (renderer chunks; not tests/tools). */
+export function hasLod(f: Frame): boolean {
+  return f.b.s.lodFar !== null;
+}
+
+function lodScope(f: Frame, far: boolean, fn: () => void): void {
+  const b = f.b;
+  const ps = b.s.sink, pe = b.e.sink, pg = b.g.sink, pm = b.m.sink;
+  b.s.sink = (far ? b.s.lodFar : b.s.lodNear) ?? ps;
+  b.e.sink = (far ? b.e.lodFar : b.e.lodNear) ?? pe;
+  b.g.sink = (far ? b.g.lodFar : b.g.lodNear) ?? pg;
+  b.m.sink = (far ? b.m.lodFar : b.m.lodNear) ?? pm;
+  try {
+    fn();
+  } finally {
+    b.s.sink = ps;
+    b.e.sink = pe;
+    b.g.sink = pg;
+    b.m.sink = pm;
+  }
+}
+
+/**
+ * Emits everything `fn` draws as NEAR-ONLY detail: hidden once the camera zooms out past BLDG_LOD_ZOOM.
+ * Use for small things that are sub-pixel at city scale (roof clutter, lamps, bollards, mullions, sills,
+ * chimneys...). Never use it for massing, roofs or anything that defines the silhouette or the night glow.
+ * Without LOD batches (tests/tools) or inside another LOD scope it just runs `fn` into the current target.
+ */
+export function detail(f: Frame, fn: () => void): void {
+  if (!hasLod(f) || f.b.s.sink) {
+    fn();
+    return;
+  }
+  lodScope(f, false, fn);
+}
+
+/**
+ * Emits a FAR-ONLY substitute (shown only when zoomed out, e.g. merged window bands, cheap trees).
+ * Skipped entirely when the chunk has no LOD batches, so it costs nothing in tests/tools.
+ */
+export function farOnly(f: Frame, fn: () => void): void {
+  if (!hasLod(f) || f.b.s.sink) return;
+  lodScope(f, true, fn);
 }
 
 /** Resolved architectural style family. */
@@ -262,8 +310,15 @@ export class Frame {
   tree(u: number, v: number, s: number, h: number, conifer = false, y = 0): void {
     const q = this.p(u, y, v);
     const col = pick(TREE_COLS, h);
-    if (conifer) emitConifer(this.b.s, q[0], q[1], q[2], s, shade(col, 0.8));
-    else emitBroadleafTree(this.b.s, q[0], q[1], q[2], s, col);
+    // LOD: full tree near, the vegetation far silhouette when zoomed out (same as wild trees).
+    const sb = this.b.s;
+    const near = sb.lodNear && !sb.sink ? sb.lodNear : sb;
+    if (conifer) emitConifer(near, q[0], q[1], q[2], s, shade(col, 0.8));
+    else emitBroadleafTree(near, q[0], q[1], q[2], s, col);
+    if (near !== sb && sb.lodFar) {
+      if (conifer) emitFarConifer(sb.lodFar, q[0], q[1], q[2], s, shade(col, 0.8));
+      else emitFarBroadleaf(sb.lodFar, q[0], q[1], q[2], s, col);
+    }
   }
 }
 
@@ -542,8 +597,14 @@ export function windowRows(
   const base = o.col ?? WIN_DAY;
   const k = Math.min(1, lit / 0.7);
   const rows = rowYs.length;
-  const eBat = f.b.e;
-  const sBat = o.glass ? f.b.e : f.b.s;
+  // LOD: per-pane quads, sills, lintels and mullions are near-only; the far LOD gets one band per run of
+  // equally-lit panes (coverage-matched height so day colour and night glow keep their average).
+  const lod = hasLod(f) && !f.b.s.sink;
+  const eBat = lod ? f.b.e.lodNear! : f.b.e;
+  const sBat = o.glass ? eBat : lod ? f.b.s.lodNear! : f.b.s;
+  const trimBat = lod ? f.b.s.lodNear! : f.b.s;
+  const eFar = lod ? f.b.e.lodFar! : null;
+  const sFar = lod ? (o.glass ? f.b.e.lodFar! : f.b.s.lodFar!) : null;
   for (let r = 0; r < rows; r++) {
     const y = rowYs[r];
     // Floor-level lighting mode (side independent so a whole floor lights up around the tower).
@@ -560,27 +621,54 @@ export function windowRows(
     const fcol = litColor(hash01(seed + r * 5, 77, 811), o.office);
     const dayRow = o.rowCol ? o.rowCol(r, rows) : shade(base, 0.94 + 0.12 * (rows > 1 ? r / (rows - 1) : 0.5));
     if (o.sill) {
-      f.face(f.b.s, cu, cv, nu, nv, -width / 2 + 0.004, width / 2 - 0.004, y - 0.007, y + 0.0005, o.sill, 0, 0.0055);
+      f.face(trimBat, cu, cv, nu, nv, -width / 2 + 0.004, width / 2 - 0.004, y - 0.007, y + 0.0005, o.sill, 0, 0.0055);
     }
     if (o.lintel) {
-      f.face(f.b.s, cu, cv, nu, nv, -width / 2 + 0.004, width / 2 - 0.004, y + wh + 0.0005, y + wh + 0.0085, o.lintel, 0, 0.0055);
+      f.face(trimBat, cu, cv, nu, nv, -width / 2 + 0.004, width / 2 - 0.004, y + wh + 0.0005, y + wh + 0.0085, o.lintel, 0, 0.0055);
     }
+    // far-LOD run state
+    let runLit = false, runN = 0, runC0 = 0, runE = 0;
+    let runCol: RGB = dayRow;
+    const flush = (): void => {
+      if (runN === 0 || !sFar || !eFar) return;
+      const c1 = runC0 + (runN - 1) * bw;
+      const span = c1 - runC0 + 2 * hw;
+      const hh = (wh * Math.min(1, (runN * 2 * hw) / span)) / 2;
+      const ym = y + wh / 2;
+      if (runLit) f.face(eFar, cu, cv, nu, nv, runC0 - hw, c1 + hw, ym - hh, ym + hh, runCol, runE / runN, 0.004);
+      else f.face(sFar, cu, cv, nu, nv, runC0 - hw, c1 + hw, ym - hh, ym + hh, runCol, 0, 0.004);
+      runN = 0;
+    };
     for (let i = 0; i < bays; i++) {
       const c = -width / 2 + (i + 0.5) * bw;
       const hh = hash01(seed + side * 131 + i * 17, r * 29 + 7, 911);
       const isLit = hh < p;
       const alt = hash01(seed + i * 3 + side, r * 11 + 3, 1201) > 0.94;
       const day = alt ? WIN_DAY_ALT : dayRow;
+      let col: RGB = day, e = 0;
       if (isLit) {
         let lc: RGB = o.warm ? SHOP_LIT : fcol;
         if (!o.warm && hash01(seed + i * 7, r + side * 13, 409) > 0.8) lc = litColor(hash01(seed + i, r * 3 + side, 613), o.office);
-        const e = o.warm ? 1 : p === 1 ? 0.8 : 0.42 + hash01(seed + i * 5, r + side * 19, 421) * 0.3;
-        f.face(eBat, cu, cv, nu, nv, c - hw, c + hw, y, y + wh, mix(day, lc, 0.1), e, 0.004);
+        e = o.warm ? 1 : p === 1 ? 0.8 : 0.42 + hash01(seed + i * 5, r + side * 19, 421) * 0.3;
+        col = mix(day, lc, 0.1);
+        f.face(eBat, cu, cv, nu, nv, c - hw, c + hw, y, y + wh, col, e, 0.004);
       } else {
         f.face(sBat, cu, cv, nu, nv, c - hw, c + hw, y, y + wh, day, 0, 0.004);
       }
-      if (o.mullion && hw > 0.065) f.face(f.b.s, cu, cv, nu, nv, c - 0.0022, c + 0.0022, y, y + wh, o.mullion, 0, 0.0052);
+      if (o.mullion && hw > 0.065) f.face(trimBat, cu, cv, nu, nv, c - 0.0022, c + 0.0022, y, y + wh, o.mullion, 0, 0.0052);
+      if (sFar) {
+        if (runN > 0 && runLit !== isLit) flush();
+        if (runN === 0) {
+          runLit = isLit;
+          runC0 = c;
+          runE = 0;
+          runCol = isLit ? col : dayRow;
+        }
+        runN++;
+        runE += e;
+      }
     }
+    flush();
   }
 }
 
@@ -798,7 +886,7 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
       // slim trim-coloured pier on bay boundaries + corner pilasters for narrow facades
       const pierCol = shade(st.trim, 0.97);
       const pierH = H - gH - 0.02;
-      if (pierH > 0.015) {
+      if (pierH > 0.015) detail(f, () => {
         if (st.piers && width > 0.16) {
           for (const c of [-width / 2 + 0.014, width / 2 - 0.014]) {
             pier(f, s, cu, cv, nu, nv, c, 0.012, y + gH, pierH, 0.01, pierCol, st.cornice === false);
@@ -809,7 +897,7 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
           const c = -width / 2 + i * bw;
           pier(f, s, cu, cv, nu, nv, c, 0.016, y + gH, pierH, 0.01, pierCol, st.cornice === false);
         }
-      }
+      });
     }
   }
   if (st.shop && st.awning && !st.boarded) {
@@ -830,14 +918,16 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
     f.rbox(s, u0 - ex(b3, outB), v0 - ex(b2, outB), u1 + ex(b1, outB), v1 + ex(b0, outB), y + gH - 0.012, blind.length > 0 ? 0.0236 : 0.022, fascia);
   }
   if (!st.shop && !st.boarded && st.entrance !== false && !b0 && u1 - u0 > 0.2) {
-    // street entrance: recessed door + flat slab canopy on slim posts, door-lamp
-    const eu = ((hash01(seed, 91, 3) - 0.5) * (u1 - u0)) * 0.3;
-    const dw = 0.034;
-    f.face(s, eu, v1, 0, 1, -dw, dw, y + plinthH, y + plinthH + 0.058, BASE_COURSE, 0, 0.0065);
-    f.rbox(s, eu - dw - 0.01, v1, eu + dw + 0.01, v1 + 0.034, y + plinthH + 0.062, 0.008, shade(st.trim, 1.04));
-    f.rbox(s, eu - dw - 0.012, v1 + 0.002, eu - dw - 0.006, v1 + 0.006, y + plinthH, 0.062, shade(st.trim, 0.9));
-    f.rbox(s, eu + dw + 0.006, v1 + 0.002, eu + dw + 0.012, v1 + 0.006, y + plinthH, 0.062, shade(st.trim, 0.9));
-    if (hash01(seed, 92, 3) > 0.45) f.rbox(s, eu - dw - 0.012, v1, eu + dw + 0.012, v1 + 0.02, y, 0.008, shade(st.trim, 0.82));
+    // street entrance: recessed door + flat slab canopy on slim posts, door-lamp (near-only LOD detail)
+    detail(f, () => {
+      const eu = ((hash01(seed, 91, 3) - 0.5) * (u1 - u0)) * 0.3;
+      const dw = 0.034;
+      f.face(s, eu, v1, 0, 1, -dw, dw, y + plinthH, y + plinthH + 0.058, BASE_COURSE, 0, 0.0065);
+      f.rbox(s, eu - dw - 0.01, v1, eu + dw + 0.01, v1 + 0.034, y + plinthH + 0.062, 0.008, shade(st.trim, 1.04));
+      f.rbox(s, eu - dw - 0.012, v1 + 0.002, eu - dw - 0.006, v1 + 0.006, y + plinthH, 0.062, shade(st.trim, 0.9));
+      f.rbox(s, eu + dw + 0.006, v1 + 0.002, eu + dw + 0.012, v1 + 0.006, y + plinthH, 0.062, shade(st.trim, 0.9));
+      if (hash01(seed, 92, 3) > 0.45) f.rbox(s, eu - dw - 0.012, v1, eu + dw + 0.012, v1 + 0.02, y, 0.008, shade(st.trim, 0.82));
+    });
   }
   if (st.cornice !== false) {
     // projecting two-part cornice, lighter than wall
@@ -869,7 +959,7 @@ export const BEACON = rgb('#ff5a3c');
 
 /** Rooftop mast with an emissive aviation beacon. */
 export function beacon(f: Frame, u: number, v: number, y: number, mast = 0.05): void {
-  f.cyl(f.b.m, u, y, v, 0.005, mast, P.steel, 5, 0.002);
+  detail(f, () => f.cyl(f.b.m, u, y, v, 0.005, mast, P.steel, 5, 0.002));
   f.box(f.b.e, u, y + mast, v, 0.02, 0.02, 0.02, BEACON, { e: 1 });
 }
 
@@ -890,7 +980,7 @@ export function waterTank(f: Frame, u: number, v: number, y: number, s = 1): voi
 const HVAC_COLS: RGB[] = [rgb('#c9ccce'), rgb('#e4e2dc'), rgb('#9fb4a8'), rgb('#b9bcbf'), rgb('#d8b49a')];
 export function hvac(f: Frame, u: number, v: number, y: number, su: number, sv: number, h: number, col: RGB = P.hvac): void {
   f.box(f.b.s, u, y, v, su, h, sv, col, { top: shade(col, 1.08) });
-  if (su > 0.05) f.cyl(f.b.m, u, y + h, v, Math.min(su, sv) * 0.3, 0.008, P.steelDark, 4);
+  if (su > 0.05) detail(f, () => f.cyl(f.b.m, u, y + h, v, Math.min(su, sv) * 0.3, 0.008, P.steelDark, 4));
 }
 
 export function roofGarden(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number): void {
@@ -974,25 +1064,40 @@ export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: nu
   for (const q of log) {
     if (Math.abs(q.bb[4] - bb[4]) < 0.004 && q.bb[0] < bb[2] && bb[0] < q.bb[2] && q.bb[1] < bb[3] && bb[1] < q.bb[3]) return;
   }
-  const bats = [f.b.s, f.b.e, f.b.g, f.b.m];
-  const starts = bats.map((b) => b.pos.length / 3);
   const rec: ClutterRec = { bb, ranges: [] };
   log.push(rec);
-  emitRoofClutter(f, u0, v0, u1, v1, y, seed, o);
-  for (let i = 0; i < bats.length; i++) {
-    const end = bats[i].pos.length / 3;
-    if (end > starts[i]) rec.ranges.push({ b: bats[i], v0: starts[i], v1: end });
-  }
+  // Roof clutter is near-only LOD detail with a flat far substitute (colour patches + bulkhead massing).
+  // Ranges are recorded in the batches that actually receive the geometry so cullBuriedClutter can cut them.
+  const record = (emit: () => void): void => {
+    const bats = [f.b.s, f.b.e, f.b.g, f.b.m].map((b) => b.sink ?? b);
+    const starts = bats.map((b) => b.pos.length / 3);
+    emit();
+    for (let i = 0; i < bats.length; i++) {
+      const end = bats[i].pos.length / 3;
+      if (end > starts[i]) rec.ranges.push({ b: bats[i], v0: starts[i], v1: end });
+    }
+  };
+  detail(f, () => record(() => emitRoofClutter(f, u0, v0, u1, v1, y, seed, o, false)));
+  farOnly(f, () => record(() => emitRoofClutter(f, u0, v0, u1, v1, y, seed, o, true)));
 }
 
-function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: { green?: boolean; tank?: boolean; wall?: RGB }): void {
+/**
+ * `far` = cheap far-LOD substitute with the same layout: flat colour patches for garden / HVAC / skylight, a
+ * plain bulkhead box and a 5-sided tank, so roofs keep their colour and silhouette when zoomed out.
+ */
+function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: { green?: boolean; tank?: boolean; wall?: RGB }, far: boolean): void {
   const inset = 0.03;
   const a0 = u0 + inset, a1 = u1 - inset, b0 = v0 + inset, b1 = v1 - inset;
   const du = a1 - a0, dv = b1 - b0;
   if (du < 0.1 || dv < 0.1) return;
+  const unit = (pu: number, pv: number, su: number, sv: number, h: number, col: RGB): void => {
+    if (far) f.flat(f.b.s, pu - su / 2, pv - sv / 2, pu + su / 2, pv + sv / 2, y + Math.min(h, 0.012), shade(col, 1.08));
+    else hvac(f, pu, pv, y, su, sv, h, col);
+  };
   if (o.green) {
-    roofGarden(f, a0, b0, a0 + du * 0.62, b1, y, seed);
-    hvac(f, a1 - du * 0.17, b0 + dv * 0.25, y, du * 0.2, dv * 0.22, 0.035);
+    if (far) f.flat(f.b.s, a0, b0, a0 + du * 0.62, b1, y + 0.012, pick(P.greenRoof, hash01(seed, 3, 1)));
+    else roofGarden(f, a0, b0, a0 + du * 0.62, b1, y, seed);
+    unit(a1 - du * 0.17, b0 + dv * 0.25, du * 0.2, dv * 0.22, 0.035, P.hvac);
   } else {
     const n = 2 + Math.floor(hash01(seed, 1, 4) * 2);
     // reserve the bulkhead corner so no unit shares a face plane with it
@@ -1002,19 +1107,25 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
       const slot = usable / n;
       const su = Math.min(slot * 0.9, du * 0.6, 0.05 + hash01(seed, i, 5) * 0.06), sv = Math.min(dv * 0.6, 0.04 + hash01(seed, i, 6) * 0.05);
       const pu = a0 + i * slot + su / 2 + hash01(seed, i, 7) * Math.max(0, slot - su), pv = b0 + sv / 2 + hash01(seed, i, 8) * Math.max(0, dv - sv);
-      hvac(f, pu, pv, y, su, sv, 0.025 + hash01(seed, i, 9) * 0.025, pick(HVAC_COLS, hash01(seed, i, 10)));
+      unit(pu, pv, su, sv, 0.025 + hash01(seed, i, 9) * 0.025, pick(HVAC_COLS, hash01(seed, i, 10)));
     }
     // roof deck material patch / skylight
     if (hash01(seed, 21, 4) > 0.55) {
       const sk = Math.min(0.1, du * 0.3);
-      f.box(f.b.g, a0 + sk, y, b0 + dv * 0.5, sk, 0.016, sk * 0.7, rgb('#7fa6c0'));
+      const su = a0 + sk, sv = b0 + dv * 0.5;
+      if (far) f.flat(f.b.g, su - sk / 2, sv - sk * 0.35, su + sk / 2, sv + sk * 0.35, y + 0.0095, rgb('#7fa6c0'));
+      else f.box(f.b.g, su, y, sv, sk, 0.016, sk * 0.7, rgb('#7fa6c0'));
     }
-    if (hash01(seed, 22, 4) > 0.6) f.cyl(f.b.m, a0 + 0.03, y, b1 - 0.03, 0.006, 0.07, P.steelDark, 5);
+    if (!far && hash01(seed, 22, 4) > 0.6) f.cyl(f.b.m, a0 + 0.03, y, b1 - 0.03, 0.006, 0.07, P.steelDark, 5);
   }
   // stair / elevator bulkhead
   const bw = Math.min(0.08, du * 0.3), bd = Math.min(0.07, dv * 0.3);
   f.box(f.b.s, a1 - bw / 2 - 0.01, y, b1 - bd / 2 - 0.01, bw, 0.055, bd, o.wall ?? P.concrete[0], { top: P.flatRoof[0] });
-  if (o.tank) waterTank(f, a0 + du * 0.78, b0 + dv * 0.62, y, 1);
+  if (o.tank) {
+    const tu = a0 + du * 0.78, tv = b0 + dv * 0.62;
+    if (far) f.cyl(f.b.s, tu, y, tv, 0.04, 0.16, P.wood, 5, 0.04, shade(P.wood, 0.75));
+    else waterTank(f, tu, tv, y, 1);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1107,19 +1218,22 @@ export function pad(f: Frame, u0: number, v0: number, u1: number, v1: number, co
 }
 
 export function lampPost(f: Frame, u: number, v: number, y = 0, h = 0.09, lit = true): void {
+  detail(f, () => lampPostRaw(f, u, v, y, h, lit));
+}
+function lampPostRaw(f: Frame, u: number, v: number, y: number, h: number, lit: boolean): void {
   f.box(f.b.m, u, y, v, 0.007, h, 0.007, P.steelDark);
   if (lit) f.box(f.b.e, u, y + h, v, 0.018, 0.012, 0.018, rgb('#f3e2b0'), { e: 1 });
   else f.box(f.b.s, u, y + h, v, 0.018, 0.012, 0.018, rgb('#8b9096'));
 }
 
 export function bench(f: Frame, u: number, v: number, alongU: boolean, y = 0): void {
-  f.box(f.b.s, u, y + 0.01, v, alongU ? 0.05 : 0.016, 0.008, alongU ? 0.016 : 0.05, P.wood);
+  detail(f, () => f.box(f.b.s, u, y + 0.01, v, alongU ? 0.05 : 0.016, 0.008, alongU ? 0.016 : 0.05, P.wood));
 }
 
 export function car(f: Frame, u: number, v: number, alongU: boolean, col: RGB, y = 0): void {
   const L = 0.07, W = 0.034;
   f.box(f.b.m, u, y + 0.006, v, alongU ? L : W, 0.018, alongU ? W : L, col);
-  f.box(f.b.g, u, y + 0.024, v, alongU ? L * 0.55 : W * 0.9, 0.013, alongU ? W * 0.9 : L * 0.55, P.winDay);
+  detail(f, () => f.box(f.b.g, u, y + 0.024, v, alongU ? L * 0.55 : W * 0.9, 0.013, alongU ? W * 0.9 : L * 0.55, P.winDay));
 }
 
 export function container(f: Frame, u: number, y: number, v: number, alongU: boolean, col: RGB): void {
@@ -1177,8 +1291,10 @@ export function towerCrane(f: Frame, u: number, v: number, h: number, jib: numbe
 
 /** Civic/military flagpole with pennant. */
 export function flagPole(f: Frame, u: number, v: number, y: number, h: number, col: RGB): void {
-  f.cyl(f.b.m, u, y, v, 0.005, h, P.white, 6);
-  f.box(f.b.s, u + 0.028, y + h - 0.032, v, 0.052, 0.028, 0.004, col);
+  detail(f, () => {
+    f.cyl(f.b.m, u, y, v, 0.005, h, P.white, 6);
+    f.box(f.b.s, u + 0.028, y + h - 0.032, v, 0.052, 0.028, 0.004, col);
+  });
 }
 
 /** Glowing bronze brazier for shrines, wonders, watchtowers. */
@@ -1543,11 +1659,14 @@ export function chimneyStack(
   col: RGB = P.bricks[0],
   w = 0.042
 ): void {
-  const s = f.b.s;
-  const safeH = Math.max(0.03, h);
-  f.box(s, u, y, v, w, safeH, w, col, { top: shade(col, 0.85) });
-  f.box(s, u, y + safeH, v, w + 0.012, 0.012, w + 0.012, shade(P.limestone[1], 0.92));
-  f.cyl(s, u, y + safeH + 0.012, v, w * 0.24, 0.018, shade(P.terracottaDark, 0.9), 6);
+  // sub-pixel at city scale: near-only LOD detail
+  detail(f, () => {
+    const s = f.b.s;
+    const safeH = Math.max(0.03, h);
+    f.box(s, u, y, v, w, safeH, w, col, { top: shade(col, 0.85) });
+    f.box(s, u, y + safeH, v, w + 0.012, 0.012, w + 0.012, shade(P.limestone[1], 0.92));
+    f.cyl(s, u, y + safeH + 0.012, v, w * 0.24, 0.018, shade(P.terracottaDark, 0.9), 6);
+  });
 }
 
 /**
@@ -1734,10 +1853,12 @@ export function pitchedRoof(
 const BOLLARD_BRONZE = rgb('#a08c6a');
 /** Cast-iron mooring bollard with base plate and mushroom cap (weathered bronze by default). */
 export function mooringBollard(f: Frame, u: number, v: number, y: number, s = 1, col: RGB = BOLLARD_BRONZE): void {
-  const m = f.b.m;
-  f.box(m, u, y, v, 0.022 * s, 0.005 * s, 0.022 * s, shade(col, 0.85));
-  f.cyl(m, u, y + 0.005 * s, v, 0.008 * s, 0.022 * s, col, 6, 0.006 * s);
-  f.cyl(m, u, y + 0.027 * s, v, 0.011 * s, 0.007 * s, shade(col, 1.15), 6, 0.009 * s);
+  detail(f, () => {
+    const m = f.b.m;
+    f.box(m, u, y, v, 0.022 * s, 0.005 * s, 0.022 * s, shade(col, 0.85));
+    f.cyl(m, u, y + 0.005 * s, v, 0.008 * s, 0.022 * s, col, 6, 0.006 * s);
+    f.cyl(m, u, y + 0.027 * s, v, 0.011 * s, 0.007 * s, shade(col, 1.15), 6, 0.009 * s);
+  });
 }
 
 /** Single timber piling anchored to seabed (`botY = -ELEV_UNIT - 0.16`) with iron collar. */
@@ -1753,7 +1874,7 @@ export function timberPiling(
   const h = topY - botY;
   if (h <= 0.01) return;
   f.cyl(f.b.s, u, botY, v, r, h, col, 6, r * 0.95, shade(col, 1.12));
-  f.cyl(f.b.m, u, Math.max(botY + 0.01, topY - 0.028), v, r * 1.06, 0.008, P.steelDark, 6);
+  detail(f, () => f.cyl(f.b.m, u, Math.max(botY + 0.01, topY - 0.028), v, r * 1.06, 0.008, P.steelDark, 6));
 }
 
 /** Paired perimeter timber pilings and optional cross-bracing under a pier deck. */
@@ -1886,8 +2007,10 @@ export function cargoCrates(
   }
   if (o.barrels !== false) {
     const bu = u + 0.032 * sc, bv = v + 0.024 * sc;
-    f.cyl(s, bu, y, bv, 0.012 * sc, 0.028 * sc, P.timber, 6);
-    f.cyl(f.b.m, bu, y + 0.012 * sc, bv, 0.0128 * sc, 0.004 * sc, P.steelDark, 6);
+    detail(f, () => {
+      f.cyl(s, bu, y, bv, 0.012 * sc, 0.028 * sc, P.timber, 6);
+      f.cyl(f.b.m, bu, y + 0.012 * sc, bv, 0.0128 * sc, 0.004 * sc, P.steelDark, 6);
+    });
   }
 }
 

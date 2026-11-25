@@ -15,6 +15,7 @@ import {
   RGB,
   bench,
   constructionSite,
+  detail,
   fireAccents,
   fountain,
   frontRot,
@@ -88,10 +89,12 @@ function buildParkFurniture(lot: Lot): void {
   } else if (variant === 1) {
     // Octagonal Victorian bandstand gazebo
     f.cyl(s, 0, 0.012, 0, 0.16, 0.03, wc(P.limestone[1]), 8);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      f.box(s, Math.cos(a) * 0.13, 0.042, Math.sin(a) * 0.13, 0.014, 0.11, 0.014, wc(P.white));
-    }
+    detail(f, () => {
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        f.box(s, Math.cos(a) * 0.13, 0.042, Math.sin(a) * 0.13, 0.014, 0.11, 0.014, wc(P.white));
+      }
+    });
     f.cyl(s, 0, 0.152, 0, 0.18, 0.11, wc(P.copper), 8, 0.005);
     f.box(f.b.m, 0, 0.262, 0, 0.018, 0.035, 0.018, wc(P.gold));
   } else if (variant === 2) {
@@ -114,7 +117,7 @@ function buildParkFurniture(lot: Lot): void {
     lampPost(f, 0.13, -0.14, 0.008, 0.085, lit > 0);
     for (const [huC, hvC] of [[-hu + 0.08, -hv + 0.08], [hu - 0.08, hv - 0.08]]) {
       f.box(s, huC, 0.008, hvC, 0.075, 0.025, 0.075, wc(P.hedge));
-      f.box(s, huC, 0.033, hvC, 0.022, 0.012, 0.022, r(9) > 0.5 ? rgb('#f472b6') : rgb('#facc15'));
+      detail(f, () => f.box(s, huC, 0.033, hvC, 0.022, 0.012, 0.022, r(9) > 0.5 ? rgb('#f472b6') : rgb('#facc15')));
     }
   }
 }

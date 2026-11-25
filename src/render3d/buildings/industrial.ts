@@ -4,6 +4,7 @@
 import type { Tile } from '../../types.ts';
 import { ROAD_LIFT, tileCornerHeights } from '../coords3d.ts';
 import {
+  detail,
   ELEV_UNIT,
   FLOOR_H,
   Lot,
@@ -160,7 +161,7 @@ function mooredBoat(f: Lot['f'], u: number, v: number, alongU: boolean, seed: nu
 /** Stone planter box with a rounded shrub. */
 function planter(f: Lot['f'], u: number, v: number, y: number, col: RGB, alongU = true): void {
   f.box(f.b.s, u, y, v, alongU ? 0.06 : 0.026, 0.02, alongU ? 0.026 : 0.06, col, { top: P.lawnDark });
-  f.ellipsoid(f.b.s, u, y + 0.03, v, alongU ? 0.026 : 0.014, 0.016, alongU ? 0.014 : 0.026, P.hedge, 6, 3);
+  detail(f, () => f.ellipsoid(f.b.s, u, y + 0.03, v, alongU ? 0.026 : 0.014, 0.016, alongU ? 0.014 : 0.026, P.hedge, 6, 3));
 }
 
 /** Tiny promenade kiosk with striped awning roof. */

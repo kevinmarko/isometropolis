@@ -1,0 +1,47 @@
+import * as THREE from 'three';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+
+/**
+ * GTAOPass that reuses the main RenderPass depth instead of re-rendering the scene into its own
+ * normal/depth target (which doubled the reported triangle count and the vertex work).
+ *
+ * The composer's two ping-pong targets each carry a DepthTexture (see makeDepthTarget). The scene
+ * is rendered into composer.readBuffer by RenderPass; because the composer swaps buffers an odd
+ * number of times per frame, we rebind tDepth to the current readBuffer's depth every render.
+ * Normals are reconstructed from depth in the GTAO shader (NORMAL_VECTOR_TYPE 0).
+ */
+export class SharedDepthGTAOPass extends GTAOPass {
+  constructor(scene: THREE.Scene, camera: THREE.Camera, width: number, height: number) {
+    super(scene, camera, width, height);
+    // Switch to "no normal texture": depth supplied per frame, normals derived from depth.
+    const placeholder = new THREE.DepthTexture(1, 1);
+    this.setGBuffer(placeholder, undefined as unknown as THREE.Texture);
+    // The self-owned G-buffer target is no longer used; free its GPU memory.
+    (this as unknown as { normalRenderTarget: THREE.WebGLRenderTarget }).normalRenderTarget.dispose();
+  }
+
+  override render(
+    renderer: THREE.WebGLRenderer,
+    writeBuffer: THREE.WebGLRenderTarget,
+    readBuffer: THREE.WebGLRenderTarget,
+    deltaTime: number,
+    maskActive: boolean,
+  ): void {
+    const depth = readBuffer.depthTexture;
+    if (!depth) return;
+    this.depthTexture = depth;
+    this.gtaoMaterial.uniforms.tDepth.value = depth;
+    this.pdMaterial.uniforms.tDepth.value = depth;
+    super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+  }
+}
+
+/** Half-float colour target with a depth texture; the composer clones it (depth included) for ping-pong. */
+export function makeDepthTarget(w: number, h: number): THREE.WebGLRenderTarget {
+  const depthTexture = new THREE.DepthTexture(w, h);
+  depthTexture.type = THREE.UnsignedIntType;
+  depthTexture.format = THREE.DepthFormat;
+  const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthTexture });
+  rt.texture.name = 'EffectComposer.rt1';
+  return rt;
+}
