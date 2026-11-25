@@ -1030,11 +1030,11 @@ export class ModalsController {
 
   private buildFactionStandingsGridHtml(state: WorldState, buttonAttr: string): string {
     const chosen = state.getChosenCiv();
-    const factions = chosen.factions ?? createInitialFactions(60);
+    const factions = chosen.factions ?? createInitialFactions();
     return `<div class="city-meters-grid" style="margin-top:6px;">
       ${FACTION_ORDER.map((fid) => {
         const def = FACTION_DEFS[fid];
-        const st = factions[fid] ?? createInitialFactions(60)[fid];
+        const st = factions[fid] ?? createInitialFactions()[fid];
         const statusColor =
           st.status === 'exalted'
             ? '#fde047'

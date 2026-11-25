@@ -117,7 +117,13 @@ export function formatFactionStatusLabel(status: FactionStanding['status']): str
   }
 }
 
-export function createInitialFactions(initialApproval = 60): Record<FactionId, FactionStanding> {
+/** Starting approval for every faction: new worlds, legacy saves without factions and missing values alike. */
+export const DEFAULT_FACTION_APPROVAL = 62;
+
+/** Per-faction lobbying cooldown (ticks). Stops one treasury dump from buying Exalted standing instantly. */
+export const LOBBY_COOLDOWN_TICKS = 10;
+
+export function createInitialFactions(initialApproval = DEFAULT_FACTION_APPROVAL): Record<FactionId, FactionStanding> {
   const base = clamp(Math.round(initialApproval), 0, 100);
   const status = approvalToFactionStatus(base);
   return {
@@ -155,7 +161,7 @@ export function createInitialFactions(initialApproval = 60): Record<FactionId, F
 export function cloneFactionsRecord(
   factions?: Record<FactionId, FactionStanding>
 ): Record<FactionId, FactionStanding> {
-  const defaults = createInitialFactions(60);
+  const defaults = createInitialFactions();
   if (!factions) return defaults;
   const out = { ...defaults };
   for (const id of FACTION_ORDER) {
@@ -164,7 +170,7 @@ export function cloneFactionsRecord(
       const approval = clamp(
         typeof src.approval === 'number' && Number.isFinite(src.approval)
           ? Math.round(src.approval)
-          : 60,
+          : DEFAULT_FACTION_APPROVAL,
         0,
         100
       );
@@ -202,10 +208,10 @@ export function getFactionYieldModifiers(civ: Pick<Civilization, 'factions'>): F
     };
   }
 
-  const mApp = factions.merchants?.approval ?? 60;
-  const cApp = factions.commuters?.approval ?? 60;
-  const eApp = factions.ecologists?.approval ?? 60;
-  const pApp = factions.clergy?.approval ?? 60;
+  const mApp = factions.merchants?.approval ?? DEFAULT_FACTION_APPROVAL;
+  const cApp = factions.commuters?.approval ?? DEFAULT_FACTION_APPROVAL;
+  const eApp = factions.ecologists?.approval ?? DEFAULT_FACTION_APPROVAL;
+  const pApp = factions.clergy?.approval ?? DEFAULT_FACTION_APPROVAL;
 
   const comTaxGoldMult = mApp >= 83 ? 1.12 : mApp < 25 ? 0.84 : 1;
   const staffingMult = cApp >= 83 ? 1.06 : cApp < 25 ? 0.9 : 1;
@@ -301,7 +307,7 @@ export function applyFactionDeltas(
   reasonNote?: string
 ): void {
   if (!civ.factions) {
-    civ.factions = createInitialFactions(60);
+    civ.factions = createInitialFactions();
   }
   if (!deltas) return;
   for (const fid of FACTION_ORDER) {
@@ -311,7 +317,7 @@ export function applyFactionDeltas(
       rawDelta > 0
         ? Math.max(1, Math.round(rawDelta * clamp(positiveScale, 0.25, 1)))
         : Math.round(rawDelta);
-    const cur = civ.factions[fid] ?? createInitialFactions(60)[fid];
+    const cur = civ.factions[fid] ?? createInitialFactions()[fid];
     const nextApproval = clamp(cur.approval + effDelta, 0, 100);
     civ.factions[fid] = {
       id: fid,
@@ -710,7 +716,7 @@ export function evaluateCivilizationFactions(
     fallback: string
   ): FactionStanding => {
     const targetEq = clamp(Math.round(rawEq), 0, 100);
-    const prevApp = prev[id]?.approval ?? 60;
+    const prevApp = prev[id]?.approval ?? DEFAULT_FACTION_APPROVAL;
     const nextApproval = clamp(Math.round(prevApp * 0.65 + targetEq * 0.35), 0, 100);
     const summaryParts: string[] = [];
     if (negList.length > 0 && nextApproval <= 58) {
@@ -776,7 +782,7 @@ export function buildCouncilCrisisDilemma(
   civ: Civilization
 ): CivicDilemma {
   const id = `crisis-${kind}-${ctx.year}-${ctx.totalTicks}`;
-  const factions = civ.factions ?? createInitialFactions(60);
+  const factions = civ.factions ?? createInitialFactions();
 
   switch (kind) {
     case 'transit_strike':
@@ -787,7 +793,7 @@ export function buildCouncilCrisisDilemma(
         description: `Gridlocked corridors and transit grievances in ${civ.name} have sparked a walkout across depots and stations. How will the City Council respond?`,
         factionId: 'commuters',
         isCrisis: true,
-        severity: (factions.commuters?.approval ?? 60) < 25 ? 'urgent' : 'warn',
+        severity: (factions.commuters?.approval ?? DEFAULT_FACTION_APPROVAL) < 25 ? 'urgent' : 'warn',
         choices: [
           {
             id: 'emergency_fare_grant',
@@ -821,7 +827,7 @@ export function buildCouncilCrisisDilemma(
         description: `Choking industrial haze over ${civ.name} has brought Eco Wardens and families into the streets demanding immediate smokestack scrubbers.`,
         factionId: 'ecologists',
         isCrisis: true,
-        severity: (factions.ecologists?.approval ?? 60) < 25 ? 'urgent' : 'warn',
+        severity: (factions.ecologists?.approval ?? DEFAULT_FACTION_APPROVAL) < 25 ? 'urgent' : 'warn',
         choices: [
           {
             id: 'green_scrubber_charter',
@@ -855,7 +861,7 @@ export function buildCouncilCrisisDilemma(
         description: `Counting-houses and harbor factors in ${civ.name} threaten to shutter markets unless punitive municipal levies are rolled back.`,
         factionId: 'merchants',
         isCrisis: true,
-        severity: (factions.merchants?.approval ?? 60) < 25 ? 'urgent' : 'warn',
+        severity: (factions.merchants?.approval ?? DEFAULT_FACTION_APPROVAL) < 25 ? 'urgent' : 'warn',
         choices: [
           {
             id: 'cut_tax_free_trade',
@@ -923,7 +929,7 @@ export function buildCouncilCrisisDilemma(
         description: `Neglected shrines and doctrinal disputes in ${civ.name} have fractured the Pantheon Clergy, threatening civic devotion.`,
         factionId: 'clergy',
         isCrisis: true,
-        severity: (factions.clergy?.approval ?? 60) < 25 ? 'urgent' : 'warn',
+        severity: (factions.clergy?.approval ?? DEFAULT_FACTION_APPROVAL) < 25 ? 'urgent' : 'warn',
         choices: [
           {
             id: 'consecrate_jubilee',
@@ -998,7 +1004,7 @@ export function evaluateReactiveCouncilCrisis(
 
   const sys = sysOpt ?? evaluateCitySystems(ctx, { reuseBorders: true }).get(civ.id);
   const scan = scanCivTilesForFactions(ctx, civ.id);
-  const factions = civ.factions ?? createInitialFactions(60);
+  const factions = civ.factions ?? createInitialFactions();
   const charterMods = getCharterBuffModifiers(civ);
   const cStats = civ.commuteStats ?? ctx.commuteStatsByCiv?.get(civ.id);
 
@@ -1009,10 +1015,10 @@ export function evaluateReactiveCouncilCrisis(
   const potholedRoadCount = Math.max(cStats?.potholedRoadCount ?? 0, scan.potholedRoadCount);
   const effectivePollution = Math.max(0, (sys?.avgPollution ?? 0) + charterMods.pollDelta);
 
-  const merchantsApp = factions.merchants?.approval ?? 60;
-  const commutersApp = factions.commuters?.approval ?? 60;
-  const ecologistsApp = factions.ecologists?.approval ?? 60;
-  const clergyApp = factions.clergy?.approval ?? 60;
+  const merchantsApp = factions.merchants?.approval ?? DEFAULT_FACTION_APPROVAL;
+  const commutersApp = factions.commuters?.approval ?? DEFAULT_FACTION_APPROVAL;
+  const ecologistsApp = factions.ecologists?.approval ?? DEFAULT_FACTION_APPROVAL;
+  const clergyApp = factions.clergy?.approval ?? DEFAULT_FACTION_APPROVAL;
   const taxRate = clamp(Math.round(civ.taxRate ?? 9), 4, 16);
 
   const bonds = civ.bonds ?? [];

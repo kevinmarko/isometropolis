@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
-import { buildCouncilCrisisDilemma, COUNCIL_CRISIS_ORDER } from '../sim/factions.ts';
+import {
+  buildCouncilCrisisDilemma,
+  COUNCIL_CRISIS_ORDER,
+  DEFAULT_FACTION_APPROVAL,
+  FACTION_DEFS,
+  FACTION_ORDER,
+  LOBBY_COOLDOWN_TICKS,
+  cloneFactionsRecord,
+  createInitialFactions,
+} from '../sim/factions.ts';
+import { searchTools } from '../sim/smartTools.ts';
 import { getTotalBondDebt, tickBondsForCiv } from '../sim/finance.ts';
-import { evaluateMilestoneDilemma } from '../sim/regional.ts';
-import type { CivicDilemma, Civilization, MunicipalBond } from '../types.ts';
+import { evaluateMilestoneDilemma, evaluateNeighborContracts } from '../sim/regional.ts';
+import { evaluateTransitLineEconomics } from '../sim/transitEconomics.ts';
+import type { CivicDilemma, Civilization, MunicipalBond, TransitLine, TransitScheduleMode } from '../types.ts';
 
 function makeBond(over: Partial<MunicipalBond> = {}): MunicipalBond {
   return {
@@ -209,5 +220,130 @@ describe('PR #8 review: unaffordable crisis/dilemma options are blocked', () => 
       // the free alternative is still available
       expect(world.resolveCivicDilemma(d.id, d.choices.find((x) => !x.goldCost)!.id)).toBe(true);
     }
+  });
+});
+
+describe('PR #8 review: Rush Express vs All-Day schedule balance', () => {
+  const econ = (schedule: TransitScheduleMode, dayTime: number) => {
+    const line = {
+      id: 'l',
+      civId: 1,
+      mode: 'bus',
+      from: { x: 10, y: 10 },
+      to: { x: 40, y: 10 },
+      riders: 60,
+      fleetSize: 2,
+      schedule,
+      fareTier: 'standard',
+    } as TransitLine;
+    const e = evaluateTransitLineEconomics(line, { dayTime });
+    return {
+      net: e.fareRevenue - e.operatingCost,
+      utility: e.baseUtilityBonus + e.longCommuteExpressBonus,
+      headway: e.headwayMin,
+      fare: e.fareRevenue,
+    };
+  };
+
+  it('All-Day Local beats Rush Express off-peak (midday and night)', () => {
+    for (const dayTime of [0.5, 0.92]) {
+      const allDay = econ('all_day', dayTime);
+      const express = econ('rush_express', dayTime);
+      expect(allDay.net, `net @${dayTime}`).toBeGreaterThan(express.net);
+      expect(allDay.utility, `utility @${dayTime}`).toBeGreaterThanOrEqual(express.utility); // headway utility can clamp
+      expect(allDay.headway, `headway @${dayTime}`).toBeLessThanOrEqual(express.headway);
+    }
+  });
+
+  it('Rush Express beats All-Day at the morning and evening peaks', () => {
+    for (const dayTime of [0.28, 0.7]) {
+      const allDay = econ('all_day', dayTime);
+      const express = econ('rush_express', dayTime);
+      expect(express.net, `net @${dayTime}`).toBeGreaterThan(allDay.net);
+      expect(express.utility, `utility @${dayTime}`).toBeGreaterThan(allDay.utility);
+      expect(express.headway, `headway @${dayTime}`).toBeLessThan(allDay.headway);
+    }
+  });
+});
+
+describe('PR #8 review: lobbying cooldown', () => {
+  it('a faction can be lobbied once per cooldown; 140 gold cannot buy Exalted in one tick', () => {
+    const world = new WorldState();
+    world.infiniteMana = false;
+    const civ = world.getChosenCiv();
+    civ.gold = 1000;
+    const before = civ.factions!.merchants.approval;
+    const first = world.lobbyFaction('merchants');
+    expect(first.ok).toBe(true);
+    const goldAfterFirst = civ.gold;
+    for (let i = 0; i < 3; i++) {
+      const again = world.lobbyFaction('merchants');
+      expect(again.ok).toBe(false);
+    }
+    expect(civ.gold).toBe(goldAfterFirst); // rejected lobbying costs nothing
+    expect(civ.factions!.merchants.approval).toBeLessThanOrEqual(before + 15);
+    expect(civ.lobbyCooldowns!.merchants).toBe(LOBBY_COOLDOWN_TICKS);
+    // other factions are independent
+    expect(world.lobbyFaction('commuters').ok).toBe(true);
+  });
+
+  it('cooldown expires and survives save/load', () => {
+    const world = new WorldState();
+    world.infiniteMana = false;
+    const civ = world.getChosenCiv();
+    civ.gold = 1000;
+    expect(world.lobbyFaction('merchants').ok).toBe(true);
+    const loaded = WorldState.deserialize(world.serialize());
+    expect(loaded.getChosenCiv().lobbyCooldowns!.merchants).toBe(LOBBY_COOLDOWN_TICKS);
+    expect(loaded.lobbyFaction('merchants').ok).toBe(false);
+    loaded.getChosenCiv().lobbyCooldowns = { merchants: 1 };
+    loaded.stepWorldTick();
+    expect(loaded.getChosenCiv().lobbyCooldowns?.merchants ?? 0).toBe(0);
+    loaded.getChosenCiv().gold = 1000;
+    expect(loaded.lobbyFaction('merchants').ok).toBe(true);
+  });
+});
+
+describe('PR #8 review: toolbar search, faction defaults, tariff helper', () => {
+  it('searchTools lists every unlocked hit before any era-locked hit (Enter picks the first unlocked)', () => {
+    for (const q of ['highway', 'subway', 'rail', 'wonder', 'bridge', 'station']) {
+      for (const era of [1, 2, 3] as const) {
+        const hits = searchTools(q, era);
+        const firstLocked = hits.findIndex((h) => !h.unlocked);
+        if (firstLocked >= 0) expect(hits.slice(firstLocked).every((h) => !h.unlocked), `${q}@${era}`).toBe(true);
+      }
+    }
+  });
+
+  it('new worlds, cloned records and legacy saves without factions all default to the same approval', () => {
+    const world = new WorldState();
+    for (const c of world.civs) {
+      if (!c.factions) continue;
+      for (const id of FACTION_ORDER) expect(c.factions[id].approval).toBe(DEFAULT_FACTION_APPROVAL);
+    }
+    expect(cloneFactionsRecord(undefined).merchants.approval).toBe(DEFAULT_FACTION_APPROVAL);
+    const snap = JSON.parse(world.serialize());
+    for (const c of snap.civs) delete c.factions;
+    const legacy = WorldState.deserialize(JSON.stringify(snap));
+    for (const c of legacy.civs) {
+      for (const id of FACTION_ORDER) expect(c.factions![id].approval).toBe(DEFAULT_FACTION_APPROVAL);
+    }
+    expect(createInitialFactions().clergy.approval).toBe(DEFAULT_FACTION_APPROVAL);
+    expect(Object.keys(FACTION_DEFS).length).toBe(FACTION_ORDER.length);
+  });
+
+  it('evaluateNeighborContracts applies the Trade Expo tariff multiplier to exports only', () => {
+    const conns = [{ id: 'c', side: 'E' as const, x: 0, y: 0, kind: 'highway' as const, civId: 1 }];
+    const civ = { id: 1, era: 3 as const, food: 10, stone: 10, gold: 100, population: 30 };
+    const sys = { goodsProduced: 100, goodsDemanded: 10, poweredPct: 100 };
+    const base = evaluateNeighborContracts(conns, { ...civ, tariffExportMult: 1 }, sys);
+    const boosted = evaluateNeighborContracts(conns, { ...civ, tariffExportMult: 1.25 }, sys);
+    expect(boosted.length).toBe(base.length);
+    base.forEach((b, i) => {
+      const expected = b.goldDeltaPerTick > 0 ? Number((b.goldDeltaPerTick * 1.25).toFixed(2)) : b.goldDeltaPerTick;
+      expect(boosted[i].goldDeltaPerTick).toBe(expected);
+    });
+    expect(base.some((b) => b.goldDeltaPerTick > 0)).toBe(true);
+    expect(base.some((b) => b.goldDeltaPerTick < 0)).toBe(true);
   });
 });

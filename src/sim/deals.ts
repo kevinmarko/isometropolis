@@ -123,14 +123,12 @@ export function computeActiveDealsEffects(civ: Civilization): {
   pollDelta: number;
   crimeDelta: number;
   transitBoost: number;
-  delayPenaltySec: number;
   activeIds: BusinessDealId[];
 } {
   let goldPerTick = 0;
   let pollDelta = 0;
   let crimeDelta = 0;
   let transitBoost = 0;
-  let delayPenaltySec = 0;
   const activeIds: BusinessDealId[] = [];
   for (const deal of civ.activeDeals ?? []) {
     if (!deal.active) continue;
@@ -140,12 +138,9 @@ export function computeActiveDealsEffects(civ: Civilization): {
     pollDelta += def.pollDelta;
     crimeDelta += def.crimeDelta;
     transitBoost += def.transitBoost;
-    if (deal.id === 'toll_bridge_charter') {
-      delayPenaltySec += 3;
-    }
     activeIds.push(deal.id);
   }
-  return { goldPerTick, pollDelta, crimeDelta, transitBoost, delayPenaltySec, activeIds };
+  return { goldPerTick, pollDelta, crimeDelta, transitBoost, activeIds };
 }
 
 export function generateAdvisorPetition(ctx: WorldContext): AdvisorPetition | null {

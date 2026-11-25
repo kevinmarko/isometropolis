@@ -664,7 +664,8 @@ export function searchTools(query: string, era: EraId = 5): ToolSearchHit[] {
     else score += 20;
 
     if (PRIMARY_TOOL_SET.has(tid)) score += 8;
-    if (unlocked) score += 4;
+    // Unlocked tools always outrank era-locked ones; relevance only orders within each group.
+    if (unlocked) score += 1000;
 
     scored.push({
       score,

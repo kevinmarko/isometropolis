@@ -45,6 +45,7 @@ import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import {
   SMART_CATEGORIES,
   getSmartCategoryForTool,
+  getToolMinEra,
   recommendSmartToolForTile,
   searchTools,
 } from '../sim/smartTools.ts';
@@ -196,7 +197,9 @@ export class HudView {
       const ke = e as KeyboardEvent;
       if (ke.key === 'Enter' && !ke.isComposing && ke.keyCode !== 229) {
         ke.preventDefault?.();
-        const firstHit = this.toolSearchResults?.querySelector?.<HTMLButtonElement>('button[data-search-tool]');
+        const firstHit = this.toolSearchResults?.querySelector?.<HTMLButtonElement>(
+          'button[data-search-tool]:not([data-era-locked])'
+        );
         const tid = firstHit?.dataset?.searchTool as ToolId | undefined;
         if (tid) {
           this.activateSmartToolChoice(tid);
@@ -932,13 +935,10 @@ export class HudView {
       btn.title = `${TOOL_DEFS[tid].description} — ${status.reason}`;
     }
 
-    const maritimeBtns: Array<[ToolId, EraId]> = [
-      ['civ_ferry_terminal', 2],
-      ['civ_canal', 2],
-      ['civ_drawbridge', 2],
-      ['civ_cargo_seaport', 3],
-    ];
-    for (const [tid, minEra] of maritimeBtns) {
+    // Era gates come from the single table behind getToolMinEra (also used by the engine and tool search).
+    const maritimeBtns: ToolId[] = ['civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport'];
+    for (const tid of maritimeBtns) {
+      const minEra = getToolMinEra(tid);
       const btn = this.getBuildToolbarBtn(tid);
       if (!btn) continue;
       const locked = !state.infiniteMana && chosen.era < minEra;

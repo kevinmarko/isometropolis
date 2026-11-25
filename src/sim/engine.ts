@@ -62,6 +62,7 @@ import {
   getDeityModifiers,
   getMegaWonderUnlockStatus,
 } from './pantheon.ts';
+import { getToolMinEra } from './smartTools.ts';
 import {
   evaluateMilestoneDilemma,
   evaluateNeighborContracts,
@@ -111,6 +112,7 @@ import {
   isDilemmaChoiceAffordable,
   applyFactionDeltas,
   cloneFactionsRecord,
+  LOBBY_COOLDOWN_TICKS,
   createInitialFactions,
   createLobbyCharterBuff,
   evaluateCivilizationFactions,
@@ -504,7 +506,7 @@ export class WorldState implements WorldContext {
     computeRegionalCompetition(this, initSystems);
     for (const c of this.civs) {
       if (!c.factions) {
-        c.factions = createInitialFactions(62);
+        c.factions = createInitialFactions();
       }
     }
     this.syncChosenPantheonState();
@@ -728,6 +730,14 @@ export class WorldState implements WorldContext {
       return { ok: false, message: 'No living Chosen Civilization to convene Council.' };
     }
 
+    const cd = chosen.lobbyCooldowns?.[factionId] ?? 0;
+    if (cd > 0) {
+      return {
+        ok: false,
+        message: `${def.icon} ${def.name} will not take another audience for ${cd} more tick${cd === 1 ? '' : 's'}.`,
+      };
+    }
+
     if (def.lobbyCostGold > 0) {
       if (!this.infiniteMana && chosen.gold < def.lobbyCostGold) {
         return {
@@ -747,6 +757,7 @@ export class WorldState implements WorldContext {
       }
     }
 
+    chosen.lobbyCooldowns = { ...(chosen.lobbyCooldowns ?? {}), [factionId]: LOBBY_COOLDOWN_TICKS };
     applyFactionDeltas(chosen, { [factionId]: 15 }, 1, 'Council lobbying');
     const buff = createLobbyCharterBuff(factionId);
     upsertCharterBuff(chosen, buff);
@@ -2205,6 +2216,13 @@ export class WorldState implements WorldContext {
       civ.creditRating = computeCreditRating(civ, sys);
       tickActiveCharterBuffs(civ);
       civ.crisisCooldown = Math.max(0, (civ.crisisCooldown ?? 0) - 1);
+      if (civ.lobbyCooldowns) {
+        for (const fid of Object.keys(civ.lobbyCooldowns) as FactionId[]) {
+          const left = (civ.lobbyCooldowns[fid] ?? 0) - 1;
+          if (left > 0) civ.lobbyCooldowns[fid] = left;
+          else delete civ.lobbyCooldowns[fid];
+        }
+      }
       civ.factions = evaluateCivilizationFactions(this, civ, sys);
       civ.neighborContracts = evaluateNeighborContracts(
         this.borderConnections,
@@ -2216,14 +2234,7 @@ export class WorldState implements WorldContext {
               poweredPct: sys.poweredPct,
             }
           : undefined
-      ).map((nc) =>
-        nc.goldDeltaPerTick > 0 && (civ.tariffExportMult ?? 1) !== 1
-          ? {
-              ...nc,
-              goldDeltaPerTick: Number((nc.goldDeltaPerTick * (civ.tariffExportMult ?? 1)).toFixed(2)),
-            }
-          : nc
-      );
+            );
     }
 
     const chosenNow = this.getChosenCiv();
@@ -2899,8 +2910,8 @@ export class WorldState implements WorldContext {
 
     if (tool === 'civ_subway') {
       const chosen = this.getChosenCiv();
-      if (!this.infiniteMana && chosen.era < 3) {
-        return emptyDetails(`Requires ${ERA_DEFS[3].name}`);
+      if (!this.infiniteMana && chosen.era < getToolMinEra('civ_subway')) {
+        return emptyDetails(`Requires ${ERA_DEFS[getToolMinEra('civ_subway')].name}`);
       }
       let valid = 0;
       for (const c of coords) {
@@ -2960,7 +2971,7 @@ export class WorldState implements WorldContext {
 
     if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') {
       const stopKind = tool === 'civ_tram_stop' ? 'tram' : 'bus';
-      if (stopKind === 'tram' && !this.infiniteMana && chosen.era < 2) {
+      if (stopKind === 'tram' && !this.infiniteMana && chosen.era < getToolMinEra('civ_tram_stop')) {
         return emptyDetails('Requires Brass/Age II+', 0, 0);
       }
       const validStops = coords.filter((c) => {
@@ -3488,7 +3499,7 @@ export class WorldState implements WorldContext {
       }
       return true;
     }
-    if (st === 'airdock' && chosen.era < 4 && !this.infiniteMana) return false;
+    if (st === 'airdock' && chosen.era < getToolMinEra('civ_airdock') && !this.infiniteMana) return false;
     if (st === 'rail_track') {
       if (t.structure === 'rail_track') return false;
       if (t.structure === 'canal' || t.structure === 'drawbridge') return false;
@@ -4285,7 +4296,7 @@ export class WorldState implements WorldContext {
         this.addChronicle(`${chosen.name} mustered reinforcements (${label.toLowerCase()}) at (${center.x}, ${center.y})!`, 'good', center);
         return { appliedCount: spawnedCount, faithSpent: 0, sound: 'blessing' };
       }
-      if (tool === 'civ_airdock' && chosen.era < 4 && !this.infiniteMana) {
+      if (tool === 'civ_airdock' && chosen.era < getToolMinEra('civ_airdock') && !this.infiniteMana) {
         return {
           appliedCount: 0,
           faithSpent: 0,
@@ -4347,7 +4358,7 @@ export class WorldState implements WorldContext {
       }
 
       if (tool === 'civ_subway') {
-        if (!this.infiniteMana && chosen.era < 3) {
+        if (!this.infiniteMana && chosen.era < getToolMinEra('civ_subway')) {
           return {
             appliedCount: 0,
             faithSpent: 0,
@@ -4396,7 +4407,7 @@ export class WorldState implements WorldContext {
 
       if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') {
         const stopKind = tool === 'civ_tram_stop' ? 'tram' : 'bus';
-        if (stopKind === 'tram' && !this.infiniteMana && chosen.era < 2) {
+        if (stopKind === 'tram' && !this.infiniteMana && chosen.era < getToolMinEra('civ_tram_stop')) {
           return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Streetcar / Tram Stops require Brass Age (Age II+).' };
         }
         let placedStops = 0;
@@ -4423,7 +4434,7 @@ export class WorldState implements WorldContext {
       }
 
       if (tool === 'civ_el_rail') {
-        if (!this.infiniteMana && chosen.era < 3) {
+        if (!this.infiniteMana && chosen.era < getToolMinEra('civ_el_rail')) {
           return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Elevated Rail requires Classical/Industrial Age (Age III+).' };
         }
         let laid = 0;
@@ -5215,6 +5226,7 @@ export class WorldState implements WorldContext {
         bonds: c.bonds ? c.bonds.map((b) => ({ ...b })) : undefined,
         factions: c.factions ? cloneFactionsRecord(c.factions) : undefined,
         crisisCooldown: typeof c.crisisCooldown === 'number' ? c.crisisCooldown : 0,
+        lobbyCooldowns: c.lobbyCooldowns ? { ...c.lobbyCooldowns } : undefined,
         activeCharterBuffs: c.activeCharterBuffs
           ? c.activeCharterBuffs.map((b) => ({ ...b }))
           : undefined,
@@ -5471,11 +5483,13 @@ export class WorldState implements WorldContext {
         activeDeals: Array.isArray(c.activeDeals) ? c.activeDeals.map((d) => ({ ...d })) : undefined,
         bonds: Array.isArray(c.bonds) ? c.bonds.map((b) => ({ ...b })) : undefined,
         tributeCooldowns: c.tributeCooldowns ? { ...c.tributeCooldowns } : undefined,
-        factions: c.factions ? cloneFactionsRecord(c.factions) : createInitialFactions(60),
+        factions: c.factions ? cloneFactionsRecord(c.factions) : createInitialFactions(),
         crisisCooldown:
           typeof c.crisisCooldown === 'number' && Number.isFinite(c.crisisCooldown)
             ? Math.max(0, Math.floor(c.crisisCooldown))
             : 0,
+        lobbyCooldowns:
+          c.lobbyCooldowns && typeof c.lobbyCooldowns === 'object' ? { ...c.lobbyCooldowns } : undefined,
         activeCharterBuffs: Array.isArray(c.activeCharterBuffs)
           ? c.activeCharterBuffs
               .filter((b) => b && typeof b.remainingTicks === 'number' && b.remainingTicks > 0)

@@ -1220,8 +1220,12 @@ export function evaluateCitySystems(
   try {
   const tiles = ctx.tiles;
   const civById = new Map<number, Civilization>();
+  const dealsByCiv = new Map<number, ReturnType<typeof computeActiveDealsEffects>>();
   for (const c of ctx.civs) {
-    if (c.isAlive) civById.set(c.id, c);
+    if (c.isAlive) {
+      civById.set(c.id, c);
+      dealsByCiv.set(c.id, computeActiveDealsEffects(c));
+    }
   }
   const districtById = new Map<number, CityDistrict>();
   for (const d of ctx.districts) {
@@ -2830,7 +2834,7 @@ export function evaluateCitySystems(
       }
       const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
       const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
-      const ownerDeals = owner ? computeActiveDealsEffects(owner) : null;
+      const ownerDeals = owner ? dealsByCiv.get(owner.id)! : null;
       const dealPoll = ownerDeals && t.structure !== 'none' ? ownerDeals.pollDelta : 0;
       const dealTransit = ownerDeals && t.structure !== 'none' ? Math.round(ownerDeals.transitBoost * 0.8) : 0;
       const rawPoll = Math.round(pollGrid[idx] + dealPoll);
@@ -3399,14 +3403,7 @@ export function evaluateCitySystems(
       goodsProduced: acc.goodsProduced,
       goodsDemanded,
       poweredPct,
-    }).map((nc) =>
-      nc.goldDeltaPerTick > 0 && (civ.tariffExportMult ?? 1) !== 1
-        ? {
-            ...nc,
-            goldDeltaPerTick: Number((nc.goldDeltaPerTick * (civ.tariffExportMult ?? 1)).toFixed(2)),
-          }
-        : nc
-    );
+    });
     civ.neighborContracts = neighborContracts;
 
     const festivalActive = (civ.festivalTimer ?? 0) > 0;

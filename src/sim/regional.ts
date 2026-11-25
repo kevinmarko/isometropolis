@@ -164,7 +164,7 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
 
 export function evaluateNeighborContracts(
   connections: BorderEdgeConnection[],
-  civ: Pick<Civilization, 'id' | 'era' | 'food' | 'stone' | 'gold' | 'population'>,
+  civ: Pick<Civilization, 'id' | 'era' | 'food' | 'stone' | 'gold' | 'population' | 'tariffExportMult'>,
   sys?: { goodsProduced?: number; goodsDemanded?: number; poweredPct?: number }
 ): NeighborContract[] {
   const civConns = connections.filter((c) => c.civId === civ.id);
@@ -241,7 +241,14 @@ export function evaluateNeighborContracts(
     });
   }
 
-  return contracts;
+  // Single source of truth for the Trade Expo tariff boost: export income (positive deltas) only.
+  const tariffMult = civ.tariffExportMult ?? 1;
+  if (tariffMult === 1) return contracts;
+  return contracts.map((nc) =>
+    nc.goldDeltaPerTick > 0
+      ? { ...nc, goldDeltaPerTick: Number((nc.goldDeltaPerTick * tariffMult).toFixed(2)) }
+      : nc
+  );
 }
 
 export function evaluateMilestoneDilemma(

@@ -877,6 +877,8 @@ export interface Civilization {
   tributeCooldowns?: Record<number, number>;
   factions?: Record<FactionId, FactionStanding>;
   crisisCooldown?: number;
+  /** Ticks left before each faction can be lobbied again (see LOBBY_COOLDOWN_TICKS). */
+  lobbyCooldowns?: Partial<Record<FactionId, number>>;
   activeCharterBuffs?: ActiveCharterBuff[];
   rushHourSurgeTolls?: boolean;
   diplomacyStandings?: Record<number, BilateralStanding>;

@@ -93,6 +93,10 @@ export interface TransitScheduleDef {
   headwayMult: number;
   fareYieldMult: number;
   upkeepMult: number;
+  /** Multiplier applied instead of `headwayMult` outside the morning/evening peaks (defaults to `headwayMult`). */
+  offPeakHeadwayMult?: number;
+  /** Multiplier applied instead of `fareYieldMult` outside the peaks (defaults to `fareYieldMult`). */
+  offPeakFareYieldMult?: number;
   summary: string;
 }
 
@@ -116,10 +120,16 @@ export const TRANSIT_SCHEDULE_DEFS: Record<TransitScheduleMode, TransitScheduleD
     id: 'rush_express',
     label: '⚡ Rush Express',
     shortLabel: '⚡ Express',
+    // Balance (peak-only specialist): at peak it wins (0.7× headway, 1.25× fares, +0.46 long-commute utility,
+    // 1.12× riders) for 1.15× upkeep. Off-peak it runs limited stops: 1.15× headway, 1.0× fares, no express
+    // bonus, 0.96× riders, still 1.15× upkeep, so All-Day Local is strictly better outside the rush.
     headwayMult: 0.7,
     fareYieldMult: 1.25,
-    upkeepMult: 0.9,
-    summary: '-30% peak headway, +0.32 long-commute utility, 1.25× fare yield, 0.9× upkeep.',
+    upkeepMult: 1.15,
+    offPeakHeadwayMult: 1.15,
+    offPeakFareYieldMult: 1.0,
+    summary:
+      'Peak only: -30% headway, 1.25× fares, +0.36 long-commute utility. Off-peak: +15% headway, no bonus. 1.15× upkeep.',
   },
   night_owl: {
     id: 'night_owl',
@@ -293,9 +303,13 @@ export function evaluateTransitLineEconomics(
       ? line.path.length
       : Math.max(4, Math.round(Math.hypot(line.to.x - line.from.x, line.to.y - line.from.y)) + 2);
   const baseHeadway = getModeBaseHeadway(line.mode, pathLen);
+  const headwayMult = peakRush ? scheduleDef.headwayMult : (scheduleDef.offPeakHeadwayMult ?? scheduleDef.headwayMult);
+  const fareYieldMult = peakRush
+    ? scheduleDef.fareYieldMult
+    : (scheduleDef.offPeakFareYieldMult ?? scheduleDef.fareYieldMult);
   const headwayMin = Math.max(
     2,
-    Math.round((baseHeadway / Math.max(1, fleet * 0.65)) * scheduleDef.headwayMult)
+    Math.round((baseHeadway / Math.max(1, fleet * 0.65)) * headwayMult)
   );
 
   // Detect transfer hub or nearby active Park-and-Ride garage (within 4 tiles)
@@ -416,7 +430,7 @@ export function evaluateTransitLineEconomics(
       : 2;
 
   const fareRevenue = Number(
-    (effectiveRiders * 0.22 * fareTierMult * scheduleDef.fareYieldMult).toFixed(1)
+    (effectiveRiders * 0.22 * fareTierMult * fareYieldMult).toFixed(1)
   );
   const operatingCost = Number((fleet * costPerVehicle * scheduleDef.upkeepMult).toFixed(1));
 
@@ -430,7 +444,7 @@ export function evaluateTransitLineEconomics(
   const baseUtilityBonus =
     headwayUtility + stationTransferBonus + fareUtility + nightUtility + expressBaseUtility + crowdingDrag;
   const longCommuteExpressBonus =
-    schedule === 'rush_express' ? (peakRush ? 0.36 : 0.32) : 0;
+    schedule === 'rush_express' && peakRush ? 0.36 : 0;
 
   return {
     schedule,

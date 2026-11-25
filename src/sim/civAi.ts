@@ -41,6 +41,7 @@ import {
   scanBorderConnections,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
+import { getNightOwlCommercialMultiplier } from './transitEconomics.ts';
 import {
   Civilization,
   EraId,
@@ -1909,13 +1910,7 @@ function computeRawYields(
     (stat.hasTitanFoundry ? 16 : 0) +
     contractStone;
   const borderTourismGold = civ.population >= 8 ? conns.length * 1.4 : 0;
-  const nightOwlRetailMult =
-    nightMods.isNight &&
-    ctx.transitLines.some(
-      (l) => l.civId === civ.id && l.schedule === 'night_owl' && l.mode !== 'freight_rail'
-    )
-      ? 1.06
-      : 1.0;
+  const nightOwlRetailMult = getNightOwlCommercialMultiplier(nightMods.isNight, ctx.transitLines, civ.id);
   const commercialGold =
     (stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
@@ -2414,11 +2409,8 @@ export function computeCityAttractiveness(
 
   const factionMods = getFactionYieldModifiers(civ);
   const charterMods = getCharterBuffModifiers(civ);
-  const effHealth = clamp(
-    civ.health + charterMods.healthBonus + factionMods.healthRecoveryBonus * 2,
-    0,
-    100
-  );
+  // civ.health already includes the Eco Wardens bonus (applied once, in stepCivilizationsTick's rawHealth).
+  const effHealth = clamp(civ.health + charterMods.healthBonus, 0, 100);
   const effTransit = clamp(sys.transitPct + charterMods.transitBoost, 0, 100);
   const effPollution = Math.max(0, sys.avgPollution + charterMods.pollDelta);
 
@@ -2807,6 +2799,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
   // Tally buildings & passive income per civ
   const counts = new Map<number, CivStructureCounts>();
+  const dealCrimeByCiv = new Map<number, number>(); // computeActiveDealsEffects once per civ, not per building
   const loop2Candidates: Tile[] = [];
   const multiTilePrimaryList: Tile[] = [];
   const habitTilesByCiv = new Map<number, Tile[]>();
@@ -2906,7 +2899,11 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             t.plagueTimer = 4;
           }
         }
-        const dealCrime = Math.round(computeActiveDealsEffects(civ).crimeDelta * 0.3);
+        let dealCrime = dealCrimeByCiv.get(civ.id);
+        if (dealCrime === undefined) {
+          dealCrime = Math.round(computeActiveDealsEffects(civ).crimeDelta * 0.3);
+          dealCrimeByCiv.set(civ.id, dealCrime);
+        }
         if (t.safetyCoverage) {
           t.crimeRisk = clamp((t.crimeRisk ?? 0) - 10 + Math.max(0, dealCrime - 2), 0, 100);
         } else {
@@ -3162,6 +3159,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       deityMods.healthBonus +
       (festBonuses?.healthBonus ?? 0) +
       charterMods.healthBonus +
+      // Eco Wardens bonus: applied here only (steady-state +3 health); not re-added after smoothing or in appeal.
       factionMods.healthRecoveryBonus * 3 +
       Math.min(4, stat.bikeStreets * 0.3) +
       (ordinances.free_clinics ? 10 : 0) +
@@ -3175,7 +3173,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     const clampedHealth = Math.max(0, Math.min(100, rawHealth));
     civ.health = Math.max(
       0,
-      Math.min(100, Math.round(civ.health * 0.5 + clampedHealth * 0.5) + factionMods.healthRecoveryBonus)
+      Math.min(100, Math.round(civ.health * 0.5 + clampedHealth * 0.5))
     );
 
     // Passive baseline economy scaled by structures, supply chains, power grid & tax policies
