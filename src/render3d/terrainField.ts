@@ -216,9 +216,17 @@ function liftRelief(h: number): number {
   return h <= ELEV_UNIT ? h : ELEV_UNIT + (h - ELEV_UNIT) * HILL_GAIN;
 }
 
+/** Bored tunnel interior: the road runs underground, so the hill surface above it stays natural. */
+function isTunnelInteriorTile(t: Tile): boolean {
+  return Boolean((t.isTunnel || t.tunnelTube) && !t.tunnelTube?.isPortal && !t.elevatedDeck && t.zone === 'none');
+}
+
 export function isNaturalTile(mesh: TerrainMeshCache, t: Tile | undefined): boolean {
   if (!t) return false;
   if (isWaterTile(t)) return false;
+  // Tunnel interiors keep the terraced (relief-exaggerated) hill surface; treating them as linear
+  // ground used to sink a flat-faced trench ("ghost box") into the hill above every bore.
+  if (isTunnelInteriorTile(t)) return t.terrain !== 'lava' && t.terrain !== 'scorched' && mesh.isPad[t.y * MAP_SIZE + t.x] !== 1;
   if (t.structure !== 'none' || t.zone !== 'none') return false;
   if (t.elevatedDeck || t.isTunnel || t.tunnelTube) return false;
   if (t.terrain === 'lava' || t.terrain === 'scorched') return false;
@@ -248,24 +256,40 @@ export function terraceH(h: number): number {
 
 const BEACH_NONE = 99;
 const BEACH_W = 1.9;
+const SAND_BEACH_W = 1.15;
+const SAND_BLUFF_W = 0.9;
 
-/** Height cap at mesh vertex (vx,vy): smooth ramp from the shore for low natural land (BEACH_NONE = no cap). */
-function beachCap(mesh: TerrainMeshCache, tiles: Tile[][], vx: number, vy: number): number {
+/**
+ * Beach-cap eligibility of mesh vertex (vx,vy): every touching land tile is natural and at most elevation 1
+ * (water-touching vertices are eligible and cap to the waterline). Returns -1 when not eligible, else
+ * 1 for sand-touching vertices (strand + bluff profile) and 0 for grass shores (gentle ramp).
+ */
+function beachVertexKind(mesh: TerrainMeshCache, tiles: Tile[][], vx: number, vy: number): number {
   const N = MAP_SIZE;
-  if (vx <= 0 || vy <= 0 || vx >= N || vy >= N) return BEACH_NONE;
+  if (vx <= 0 || vy <= 0 || vx >= N || vy >= N) return -1;
+  let sandy = 0;
   for (let dy = -1; dy <= 0; dy++) {
     for (let dx = -1; dx <= 0; dx++) {
       const t = tiles[vy + dy]?.[vx + dx];
-      if (!t) return BEACH_NONE;
-      if (isWaterTile(t)) return BEACH_NONE; // water-touching vertices stay at the waterline
-      if (!isNaturalTile(mesh, t) || t.elevation > 1) return BEACH_NONE;
+      if (!t) return -1;
+      if (isWaterTile(t)) continue;
+      if (!isNaturalTile(mesh, t) || t.elevation > 1) return -1;
+      if (t.terrain === 'sand') sandy = 1;
     }
   }
-  const sdf = sampleCentres(getField(tiles, mesh).sdf, vx, vy);
-  const d = -sdf;
-  if (d >= BEACH_W) return BEACH_NONE;
-  const u = Math.max(0, d) / BEACH_W;
-  return ELEV_UNIT * u * u * (3 - 2 * u);
+  return sandy;
+}
+
+/** Cap height for shore distance d (tiles inland); `sandy` in [0,1] blends the two shore profiles. */
+function beachProfile(d: number, sandy: number): number {
+  // Beyond the shore band there is no cap at all (land above the first level near hills must stay free).
+  if (d >= (sandy > 0 ? Math.max(BEACH_W, SAND_BEACH_W + SAND_BLUFF_W) : BEACH_W)) return BEACH_NONE;
+  // Grass shores: smooth ramp over BEACH_W. Sand coves: a flat strand at the waterline, then a crisp
+  // low bluff (the caller terraces the cap) instead of a broad pyramid/trapezoid ramp.
+  const ug = Math.min(1, Math.max(0, d / BEACH_W));
+  const us = Math.min(1, Math.max(0, (d - SAND_BEACH_W) / SAND_BLUFF_W));
+  const g = ug * ug * (3 - 2 * ug), sd = us * us * (3 - 2 * us);
+  return ELEV_UNIT * (g + (sd - g) * sandy);
 }
 
 export interface TileSurface {
@@ -329,18 +353,34 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   };
   // Beach cap: low land within ~2 tiles of water follows the smooth shore field so diagonal / stair-stepped
   // coastlines ramp gently instead of forming single-corner wedges. Per-vertex, so tile edges still agree.
-  const k00 = beachCap(mesh, tiles, tx, ty), k10 = beachCap(mesh, tiles, tx + 1, ty);
-  const k11 = beachCap(mesh, tiles, tx + 1, ty + 1), k01 = beachCap(mesh, tiles, tx, ty + 1);
-  const anyCap = Math.min(k00, k10, k11, k01) < BEACH_NONE;
+  // Sampled from the smooth shore field at every sub-sample (not bilinear between corners), so the bluff
+  // follows the rounded coastline instead of a tile staircase. Tile edges agree: same world positions.
+  const b00 = beachVertexKind(mesh, tiles, tx, ty), b10 = beachVertexKind(mesh, tiles, tx + 1, ty);
+  const b11 = beachVertexKind(mesh, tiles, tx + 1, ty + 1), b01 = beachVertexKind(mesh, tiles, tx, ty + 1);
+  const shoreF = nat && Math.max(b00, b10, b11, b01) >= 0 ? getField(tiles, mesh).sdf : null;
+  // Only tiles whose corners reach into the shore band are capped
+  const anyCap = !!shoreF && [[tx, ty], [tx + 1, ty], [tx, ty + 1], [tx + 1, ty + 1]].some(([x, z]) => -sampleCentres(shoreF, x, z) < BEACH_W + 0.6);
+  const e00 = b00 >= 0 ? 1 : 0, e10 = b10 >= 0 ? 1 : 0, e11 = b11 >= 0 ? 1 : 0, e01 = b01 >= 0 ? 1 : 0;
+  const s00 = Math.max(0, b00), s10 = Math.max(0, b10), s11 = Math.max(0, b11), s01 = Math.max(0, b01);
+  const sdfArr = anyCap ? shoreF : null;
   const blend = (fx: number, fz: number): number => {
     const h = hLin(fx, fz);
     const w = w00 * (1 - fx) * (1 - fz) + w10 * fx * (1 - fz) + w11 * fx * fz + w01 * (1 - fx) * fz;
     const v = w <= 0 ? h : h + (terraceH(liftRelief(hSmooth(fx, fz))) - h) * w;
-    if (!anyCap) return v;
-    const cap = k00 * (1 - fx) * (1 - fz) + k10 * fx * (1 - fz) + k11 * fx * fz + k01 * (1 - fx) * fz;
-    return Math.min(v, cap);
+    if (!anyCap || !sdfArr) return v;
+    const d = -sampleCentres(sdfArr, tx + fx, ty + fz);
+    const sandy = s00 * (1 - fx) * (1 - fz) + s10 * fx * (1 - fz) + s11 * fx * fz + s01 * (1 - fx) * fz;
+    // Eligibility blends per vertex (bilinear), so along any tile edge it depends only on that edge's corners
+    const elig = e00 * (1 - fx) * (1 - fz) + e10 * fx * (1 - fz) + e11 * fx * fz + e01 * (1 - fx) * fz;
+    // Terrace the cap too: the beach stays a flat strand and the climb to the plateau is one crisp riser.
+    const prof = beachProfile(d, sandy);
+    if (prof >= BEACH_NONE) return v;
+    return Math.min(v, terraceH(prof) + (1 - elig) * BEACH_NONE);
   };
-  if (flat) {
+  // Corner-only shortcut only when the smoothed rows feeding every edge are flat too (all 16 blurred
+  // vertices equal): a "flat" tile beside a terraced riser is not linear along its shared edges, and
+  // assuming so tore triangular holes next to terraced neighbours.
+  if (flat && !anyCap && rowsCache.every((row) => row.every((h) => Math.abs(h - rowsCache[1][1]) < 1e-6))) {
     const c = [blend(0, 0), blend(1, 0), blend(0, 1), blend(1, 1)];
     return { sub: 1, diag00_11: diag, sample: (i, j) => c[i + j * 2] };
   }

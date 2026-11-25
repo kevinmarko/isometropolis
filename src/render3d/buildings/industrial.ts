@@ -1915,10 +1915,12 @@ function buildQuay(lot: Lot): void {
 
     // Open-water fender pilings (±0.530 clears terrain3d ±0.512 coping) & optional boat landing stage
     if (isOpenWaterSide(lot, d)) {
-      for (const t of [-0.24, 0.24]) {
+      // sparse, short, weathered-stone fender pilings (dense dark timber read as black stripes down the wall)
+      if (r(40 + d) > 0.6) {
+        const t = r(41 + d) > 0.5 ? -0.24 : 0.24;
         const pu = d === 1 ? hu + 0.030 : d === 3 ? -hu - 0.030 : t;
         const pv = d === 0 ? hv + 0.030 : d === 2 ? -hv - 0.030 : t;
-        timberPiling(f, pu, pv, 0.036, -ELEV_UNIT - 0.16, 0.016, wc(P.timber));
+        timberPiling(f, pu, pv, 0.02, -ELEV_UNIT - 0.16, 0.012, wc(rgb('#a8987a')));
       }
       if (!boarded && !lot.t.blockaded && r(20 + d) > 0.45) {
         const bt = r(21 + d) > 0.5 ? 0.36 : -0.36;

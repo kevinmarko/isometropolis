@@ -216,8 +216,13 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
     return getRoadDeckHeightAt(mesh, tiles, ttx + (EW ? f : latCenter), tty + (EW ? latCenter : f), 'bridge');
   };
   const deckRef = deckAtTower(0);
-  const towerTopY = deckRef + 1.52;
-  const sag = 0.25; // mid-span cable height above deck
+  const deckRef1 = hasTowers ? deckAtTower(1) : deckRef;
+  // Towers rise ~3 tile-heights on screen above the (level) main-span deck; scales down on short spans.
+  const towerH = Math.min(2.2, Math.max(1.3, 0.2 * L));
+  const towerTopY = Math.max(deckRef, deckRef1) + towerH;
+  // Main-cable sag ~0.15 of the tower-to-tower span, but never lower than just above the deck.
+  const mainSpan = hasTowers ? (sT1 - sT0) * L : L;
+  const sag = Math.max(0.3, towerTopY - deckRef - 0.15 * mainSpan); // mid-span cable height above deck
   const anchor0 = (info.startElevY ?? deckRef) + 0.09;
   const anchor1 = (info.endElevY ?? deckRef) + 0.09;
 

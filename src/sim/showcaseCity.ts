@@ -547,13 +547,13 @@ export function createShowcaseMetropolis(): WorldState {
         } else elev = y <= 43 ? 4 : 3;
       } else if (x <= 48) {
         // Western terraced hills
-        if (y >= 66 && x >= 45) sand = true; // sheltered sandy cove
+        if (y >= 67 && x >= 45) sand = true; // sheltered sandy cove (2-tile strand under a grass bluff)
         else if (y >= 65) elev = x <= 44 ? 3 : 2; // sea cliffs dropping into the bay
         else if (y <= 54) elev = x >= 47 ? 3 : 4; // high bluff: 3→1 limestone cliff face onto downtown
         else elev = x >= 47 ? 2 : x >= 44 ? 3 : 4; // stepped terraces 2→3→4
       } else {
         // Flat coastal plain
-        if (x >= 67 && x <= 72 && y >= 65) sand = true; // bridgehead beach
+        if (x >= 67 && x <= 72 && (y >= 67 || (y >= 65 && x >= 71))) sand = true; // bridgehead beach: 2-tile strand, grass behind
         else if (x === 84 && y >= 66) sand = true; // far shore beach
       }
 

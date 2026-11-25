@@ -28,9 +28,9 @@ const C = {
   white: rgb('#f1f5f9'),
   yellow: rgb('#facc15'),
   // Dirt
-  dirt: rgb('#d49a52'),
-  dirtGrain: rgb('#be843e'),
-  dirtRut: rgb('#8c5823'),
+  dirt: rgb('#b58d5e'),
+  dirtGrain: rgb('#a07a50'),
+  dirtRut: rgb('#76593a'),
   grassVerge: rgb('#65a43c'),
   grassVergeDark: rgb('#518930'),
   woodFence: rgb('#7a4820'),
@@ -40,6 +40,7 @@ const C = {
   cobbleB: rgb('#b3a386'),
   cobbleC: rgb('#a39376'),
   iron: rgb('#1e293b'),
+  lampMetal: rgb('#8b95a3'), // lighter galvanised metal for lamp poles/heads (iron read as black mushrooms)
   // Tree avenue / bike green / 4lane
   medianGrass: rgb('#5a9c39'),
   shrub: rgb('#3b7a32'),
@@ -232,10 +233,10 @@ function emitStreetLamp(
   const emis = ctx.batches.emissive;
 
   if (style === 'vintage') {
-    solid.cylinder(x, y, z, 0.022, 0.04, C.iron, 6);
-    metal.cylinder(x, y + 0.04, z, 0.011, height - 0.06, C.iron, 6);
-    solid.box(x, y + height - 0.02, z, 0.042, 0.014, 0.042, C.iron);
-    emis.box(x, y + height - 0.055, z, 0.032, 0.035, 0.032, C.warmLamp, { e: 1.0 });
+    solid.cylinder(x, y, z, 0.022, 0.04, C.lampMetal, 6);
+    metal.cylinder(x, y + 0.04, z, 0.011, height - 0.06, C.lampMetal, 6);
+    solid.box(x, y + height - 0.02, z, 0.026, 0.009, 0.026, C.lampMetal);
+    emis.box(x, y + height - 0.045, z, 0.02, 0.021, 0.02, C.warmLamp, { e: 1.0 });
     if (poolY !== undefined) {
       emitLampPool(emis, x, poolY, z, 0.16);
     }
@@ -243,15 +244,15 @@ function emitStreetLamp(
   }
 
   if (style === 'double') {
-    metal.cylinder(x, y, z, 0.013, height, C.iron, 6);
+    metal.cylinder(x, y, z, 0.013, height, C.lampMetal, 6);
     const lx = armDirX !== 0 || armDirZ !== 0 ? armDirX : 1;
     const lz = armDirX !== 0 || armDirZ !== 0 ? armDirZ : 0;
     const span = 0.085;
-    metal.box(x, y + height - 0.015, z, Math.abs(lx) * span * 2 + 0.02, 0.014, Math.abs(lz) * span * 2 + 0.02, C.iron);
+    metal.box(x, y + height - 0.015, z, Math.abs(lx) * span * 2 + 0.014, 0.009, Math.abs(lz) * span * 2 + 0.014, C.lampMetal);
     for (const s of [-1, 1]) {
       const hx = x + lx * span * s;
       const hz = z + lz * span * s;
-      emis.box(hx, y + height - 0.035, hz, 0.03, 0.02, 0.03, C.warmLamp, { e: 1.0 });
+      emis.box(hx, y + height - 0.03, hz, 0.018, 0.012, 0.018, C.warmLamp, { e: 1.0 });
     }
     if (poolY !== undefined) {
       emitLampPool(emis, x, poolY, z, 0.20);
@@ -260,13 +261,13 @@ function emitStreetLamp(
   }
 
   // modern / highway single arm
-  const col = style === 'highway' ? C.catenaryMetal : C.iron;
+  const col = style === 'highway' ? C.catenaryMetal : C.lampMetal;
   const bulbCol = style === 'highway' ? C.coolLamp : C.warmLamp;
   metal.cylinder(x, y, z, 0.013, height, col, 6);
   const ax = x + armDirX * 0.07;
   const az = z + armDirZ * 0.07;
-  metal.box((x + ax) * 0.5, y + height - 0.012, (z + az) * 0.5, Math.abs(armDirX) * 0.14 + 0.02, 0.012, Math.abs(armDirZ) * 0.14 + 0.02, col);
-  emis.box(ax, y + height - 0.026, az, 0.036, 0.016, 0.036, bulbCol, { e: 1.0 });
+  metal.box((x + ax) * 0.5, y + height - 0.012, (z + az) * 0.5, Math.abs(armDirX) * 0.14 + 0.014, 0.008, Math.abs(armDirZ) * 0.14 + 0.014, col);
+  emis.box(ax, y + height - 0.022, az, 0.022, 0.01, 0.022, bulbCol, { e: 1.0 });
   if (poolY !== undefined) {
     emitLampPool(emis, ax, poolY, az, 0.18, style === 'highway' ? C.asphaltHwy : C.lampPool);
   }

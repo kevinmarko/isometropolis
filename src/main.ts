@@ -1791,6 +1791,9 @@ function tick(now: number): void {
   }
   renderWorld(ctx, state, cam, viewportW, viewportH, {
     overlayOnly: draw3D,
+    overlayCornerProvider: draw3D
+      ? (tiles, tx, ty, rot) => surfaceViewTileCorners(getTerrainMeshCache(), tiles, tx, ty, rot)
+      : undefined,
     hoverTile: isPhotoMode ? null : hoverTile,
     selectedTile: isPhotoMode ? null : selectedTile,
     previewTiles: isPhotoMode ? [] : previewTiles,

@@ -199,8 +199,9 @@ void main() {
 
   vec3 dayCol = vec3(0.918, 0.965, 0.973);
   vec3 nightCol = vec3(0.48, 0.58, 0.72);
-  vec3 col = mix(dayCol, nightCol, uNight * 0.68);
-  gl_FragColor = vec4(col, alpha);
+  vec3 col = mix(dayCol, nightCol, uNight * 0.85);
+  alpha *= 1.0 - 0.55 * uNight;
+  gl_FragColor = vec4(col * (1.0 - 0.3 * uNight), alpha);
 }
 `,
   });

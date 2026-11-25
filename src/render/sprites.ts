@@ -69,6 +69,7 @@ import {
   ViewLayerMode,
 } from '../types.ts';
 import {
+  type ViewCornerProvider,
   computeVisibleViewBounds,
   getCameraRotation,
   inBounds,
@@ -177,6 +178,39 @@ export interface RenderInteractionState {
   virtualTileLookup?: (x: number, y: number) => Tile | null;
   /** 3D mode: the WebGL renderer draws the world; draw only UI overlays on a transparent canvas. */
   overlayOnly?: boolean;
+  /**
+   * 3D mode: rendered (relief-lifted/terraced) view-corner heights, so tile overlays (hover, previews,
+   * zone pads, grid) hug the visible surface instead of the unlifted tile elevation. Unset in 2D.
+   */
+  overlayCornerProvider?: ViewCornerProvider;
+}
+
+/**
+ * Affine screen transform that maps a flat overlay diamond drawn at the tile's (unlifted) elevation onto the
+ * plane through the rendered N/E/W corner heights. Returns null when the surface is already flat at `t.elevation`.
+ */
+export function overlaySurfaceTransform(
+  corners: { hN: number; hE: number; hS: number; hW: number },
+  elevation: number,
+  sx: number,
+  sy: number,
+  tileW: number,
+  tileH: number,
+  zoom: number
+): [number, number, number, number, number, number] | null {
+  const dN = corners.hN - elevation;
+  const dEp = corners.hE - corners.hN;
+  const dWp = corners.hW - corners.hN;
+  if (Math.abs(dN) < 1e-4 && Math.abs(dEp) < 1e-4 && Math.abs(dWp) < 1e-4) return null;
+  const K = ELEVATION_PX * zoom;
+  const hw = tileW * 0.5;
+  const hh = tileH * 0.5;
+  const C = dN + (dEp + dWp) / 2;
+  const kx = (K * (dEp - dWp)) / (2 * hw);
+  const ky = (K * (dEp + dWp)) / (2 * hh);
+  const d = Math.max(0.25, 1 - ky);
+  const kyEff = 1 - d;
+  return [1, -kx, 0, d, 0, -K * C + kx * sx + kyEff * (sy + hh)];
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -9981,6 +10015,20 @@ export function renderWorld(
       const hw = tileW * 0.5;
       const hh = tileH * 0.5;
 
+      // 3D overlay-only mode: lay the tile's overlays on the rendered (lifted) surface, not the flat unlifted one.
+      let overlayLiftPx = 0;
+      let overlayLifted = false;
+      if (oo && interaction.overlayCornerProvider) {
+        const oc = interaction.overlayCornerProvider(state.tiles, x, y, activeRenderRot);
+        const m = overlaySurfaceTransform(oc, t.elevation, sx, sy, tileW, tileH, z);
+        if (m) {
+          ctx.save();
+          ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+          overlayLifted = true;
+        }
+        overlayLiftPx = ((oc.hN + oc.hE + oc.hS + oc.hW) / 4 - t.elevation) * ELEVATION_PX * z;
+      }
+
       // Survey Grid stroke (never draw water diamond gridlines unless gridMode === 'full')
       const isWaterTile = t.terrain === 'water' || t.terrain === 'deep_water';
       const gridSpec = computeSurveyGridAlpha(gridMode, interaction.activeTool, t, interaction.hoverTile);
@@ -10204,8 +10252,16 @@ export function renderWorld(
         ctx.arc(sx - 4.5 * z, sy + tileH * 0.58 - ((interaction.timeSec * 4) % 4) * z, 1.5 * z, 0, Math.PI * 2);
         ctx.fill();
       }
+      if (overlayLifted) ctx.restore();
       if (!interaction.photoModeClean && interaction.showProblemBadges !== false) {
-        drawUtilityAlertBadge(ctx, t, sx, sy, z, interaction.timeSec, interaction.overlay);
+        if (overlayLiftPx !== 0) {
+          ctx.save();
+          ctx.translate(0, -overlayLiftPx);
+          drawUtilityAlertBadge(ctx, t, sx, sy, z, interaction.timeSec, interaction.overlay);
+          ctx.restore();
+        } else {
+          drawUtilityAlertBadge(ctx, t, sx, sy, z, interaction.timeSec, interaction.overlay);
+        }
       }
 
       // Burning Flames & Plague Miasma (2D mode only; 3D mode renders weathering/fire on meshes)
@@ -11318,7 +11374,12 @@ export function renderWorld(
   ) {
     const ht = state.tiles[interaction.hoverTile.y]?.[interaction.hoverTile.x];
     if (ht) {
-      const hp = tileToScreenElevated(ht.x, ht.y, ht.elevation, cam, vw, vh);
+      let hoverElev = ht.elevation;
+      if (interaction.overlayOnly && interaction.overlayCornerProvider) {
+        const hc = interaction.overlayCornerProvider(state.tiles, ht.x, ht.y, activeRenderRot);
+        hoverElev = (hc.hN + hc.hE + hc.hS + hc.hW) / 4;
+      }
+      const hp = tileToScreenElevated(ht.x, ht.y, hoverElev, cam, vw, vh);
       const selCount = interaction.selectedUnitIds?.size ?? 0;
       const toolShort = TOOL_DEFS[interaction.activeTool].shortLabel;
       const previewLabelText = previewDetails?.label ?? interaction.previewLabel;

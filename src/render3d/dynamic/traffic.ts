@@ -59,6 +59,8 @@ const SEDAN_COLORS = [
   0x8b6b4a, // tan
 ];
 
+const BRIGHT_COLORS = [0xd8322a, 0xf2c230, 0x1fa89a, 0x2f6fd6, 0xe0552a];
+
 const VAN_COLORS = [0xf3f1ea, 0xd5dbe2, 0x4a7fb5, 0x4f9a7a, 0xd9a13a];
 const TRUCK_COLORS = [0xb5453a, 0x3f68a5, 0xeeece5, 0x3f8a6a, 0xc98a3a];
 
@@ -826,13 +828,13 @@ export class TrafficManager {
           ? 2
           : 2
         : st.isHighway
-          ? clamp(Math.floor(len / 4.2), 1, 5)
+          ? clamp(Math.floor(len / 2.6), 2, 8)
           : st.isDirt
             ? clamp(Math.floor(len / 7.5), 1, 3)
-            : clamp(Math.floor(len / 5.2), 1, 5);
+            : clamp(Math.floor(len / 4.2), 1, 6);
 
       for (let k = 0; k < count; k++) {
-        if (this.agents.length >= 420) break;
+        if (this.agents.length >= 600) break;
         const h = hash01(si * 37 + k, k * 19, 1337);
         const h2 = hash01(k * 53 + si, si * 11, 4242);
         let archetype: ArchetypeId = 'sedan';
@@ -848,6 +850,9 @@ export class TrafficManager {
         } else {
           if (h < 0.56) {
             archetype = 'sedan';
+            if (hash01(si * 7 + k * 3, k + 5, 9091) < 0.38) {
+              tintHex = BRIGHT_COLORS[Math.floor(h2 * BRIGHT_COLORS.length) % BRIGHT_COLORS.length];
+            }
           } else if (h < 0.74) {
             archetype = 'taxi';
             tintHex = 0xe2b23a;

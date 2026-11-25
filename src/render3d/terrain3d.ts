@@ -6,7 +6,7 @@ import { MAP_SIZE, Season, Tile } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
 import { GeoBatch, RGB, mix, rgb, shade, V3 } from './geoKit.ts';
-import { fbm2, naturalTileSurface, shoreSdfAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
+import { fbm2, isNaturalTile, naturalTileSurface, shoreSdfAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt } from './roads/splines.ts';
 
 const C = {
@@ -95,49 +95,101 @@ function isGrassyGround(t: Tile): boolean {
   return !(t.structure !== 'none' && URBAN_GROUND.has(t.structure));
 }
 
-/** Stratified limestone colour for a riser facet at world height y. */
-function limestoneAt(y: number, salt: number): RGB {
-  const q = Math.floor((y / ELEV_UNIT) * 4 + 0.5);
-  const base = (q & 3) === 3 ? C.limeLedge : q % 2 === 0 ? C.limeA : C.limeB;
-  return shade(base, 0.96 + salt * 0.08);
+/** Height of one limestone stratum (world units). Risers and cliff walls share the same global bands. */
+const STRATA_H = ELEV_UNIT * 0.25;
+const STRATA: RGB[] = [rgb('#e6d8b8'), rgb('#cbb38a'), rgb('#ddcca8'), rgb('#a8916c')];
+
+/** Colour of stratum k (global band index), with a faint per-band value drift so the layers don't tile. */
+function strataColor(k: number): RGB {
+  const base = STRATA[((k % 4) + 4) % 4];
+  return shade(base, 0.97 + hash01(k, 7, 41) * 0.06);
 }
 
-/**
- * Ground triangle with per-vertex colours. Steep facets (terrace risers / cliff slopes) switch to
- * flat stratified limestone so hills read as grass plateaus over layered rock.
- */
-function triGround(g: GeoBatch, a: V3, b: V3, c: V3, ca: RGB, cb: RGB, cc: RGB, jit: number, keepSand = false): void {
+/** Stratified limestone colour at world height y (salt adds a small per-facet value jitter for walls). */
+function limestoneAt(y: number, salt: number): RGB {
+  return shade(strataColor(Math.floor(y / STRATA_H)), 0.98 + salt * 0.04);
+}
+
+/** Pushes one triangle with a shared normal and per-vertex colours. */
+function pushTri(g: GeoBatch, a: V3, b: V3, c: V3, n: V3, ca: RGB, cb: RGB, cc: RGB): void {
+  // Strata clipping can produce collinear/duplicate points; never emit zero-area slivers
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
   const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-  let nx = uy * vz - uz * vy;
-  let ny = uz * vx - ux * vz;
-  let nz = ux * vy - uy * vx;
-  const len = Math.hypot(nx, ny, nz);
-  if (len < 1e-12) return;
-  nx /= len; ny /= len; nz /= len;
-  if (!keepSand) {
-    if (ny < 0.84) {
-      const midY = (a[1] + b[1] + c[1]) / 3;
-      const r = hash01(Math.round(a[0] * 16), Math.round(a[2] * 16), 37);
-      const rock = limestoneAt(midY, r);
-      ca = rock; cb = rock; cc = rock;
-      jit = 1;
-    } else if (ny < 0.93) {
-      // shoulder of a riser: grass lip blending toward rock
-      const midY = (a[1] + b[1] + c[1]) / 3;
-      const rock = limestoneAt(midY, 0.5);
-      const k = (0.93 - ny) / 0.09 * 0.45;
-      ca = mix(ca, rock, k); cb = mix(cb, rock, k); cc = mix(cc, rock, k);
-    }
-  }
+  if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) <= 1e-7) return;
   g.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
   const cols = [ca, cb, cc];
   for (let i = 0; i < 3; i++) {
-    g.nor.push(nx, ny, nz);
+    g.nor.push(n[0], n[1], n[2]);
     const cl = cols[i];
-    g.col.push(Math.min(1, cl[0] * jit), Math.min(1, cl[1] * jit), Math.min(1, cl[2] * jit));
+    g.col.push(Math.min(1, cl[0]), Math.min(1, cl[1]), Math.min(1, cl[2]));
     g.emis.push(0);
   }
+}
+
+/** Clips a convex polygon to y in [y0, y1]. */
+function clipPolyY(poly: V3[], y0: number, y1: number): V3[] {
+  const clip = (pts: V3[], keep: (p: V3) => boolean, yC: number): V3[] => {
+    const out: V3[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      const pin = keep(p), qin = keep(q);
+      if (pin) out.push(p);
+      if (pin !== qin) {
+        const u = (yC - p[1]) / (q[1] - p[1]);
+        out.push([p[0] + (q[0] - p[0]) * u, yC, p[2] + (q[2] - p[2]) * u]);
+      }
+    }
+    return out;
+  };
+  let r = clip(poly, (p) => p[1] >= y0, y0);
+  if (r.length >= 3) r = clip(r, (p) => p[1] <= y1, y1);
+  return r;
+}
+
+function faceNormal(a: V3, b: V3, c: V3): V3 | null {
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+  const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const len = Math.hypot(nx, ny, nz);
+  return len < 1e-12 ? null : [nx / len, ny / len, nz / len];
+}
+
+/**
+ * Ground triangle with per-vertex colours. Steep facets (terrace risers / cliff slopes / beach bluffs)
+ * become horizontal limestone strata: the triangle is sliced at the global stratum heights so every
+ * layer is a crisp horizontal band, and both triangles of a riser quad share one normal (`quadN`) so the
+ * face shades evenly instead of as an alternating sawtooth.
+ * `terraced` = the tile uses the terraced natural surface; linear slopes (roads, zones, tunnel mouths)
+ * keep their grass and only darken a touch with slope instead of blending toward pale rock.
+ */
+function triGround(
+  g: GeoBatch, a: V3, b: V3, c: V3, ca: RGB, cb: RGB, cc: RGB, jit: number,
+  sandy: boolean, terraced: boolean, quadN: V3 | null
+): void {
+  const fn = faceNormal(a, b, c);
+  if (!fn) return;
+  const n = quadN ?? fn;
+  const ny = n[1];
+  if (ny < 0.84 && (terraced || sandy || ny < 0.6)) {
+    const minY = Math.min(a[1], b[1], c[1]), maxY = Math.max(a[1], b[1], c[1]);
+    const k0 = Math.floor(minY / STRATA_H), k1 = Math.floor(maxY / STRATA_H);
+    // Fake AO at the riser toe: the lowest stratum of each riser is a little darker
+    for (let k = k0; k <= k1; k++) {
+      const poly = k0 === k1 ? [a, b, c] : clipPolyY([a, b, c], k * STRATA_H, (k + 1) * STRATA_H);
+      if (poly.length < 3) continue;
+      const col = shade(strataColor(k), k === k0 && k1 > k0 ? 0.9 : 1);
+      for (let i = 1; i < poly.length - 1; i++) pushTri(g, poly[0], poly[i], poly[i + 1], n, col, col, col);
+    }
+    return;
+  }
+  if (ny < 0.93 && !sandy) {
+    // Riser shoulders / linear slopes: keep the grass hue and only deepen it a touch so the slope reads.
+    // (Blending toward pale limestone here produced the washed-out triangles at terrace corners.)
+    const f = 1 - ((0.93 - ny) / 0.09) * (terraced ? 0.08 : 0.1);
+    ca = shade(ca, f); cb = shade(cb, f); cc = shade(cc, f);
+  }
+  const j = (cl: RGB): RGB => [cl[0] * jit, cl[1] * jit, cl[2] * jit];
+  pushTri(g, a, b, c, n === fn ? fn : (ny >= 0.93 ? fn : n), j(ca), j(cb), j(cc));
 }
 
 /** Vertical wall between two ground edges (higher side a0/a1, lower side b0/b1). */
@@ -587,30 +639,12 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         const steep = (maxH - minH) / ELEV_UNIT;
         const grassy = isGrassyGround(t);
         if (grassy) {
-          // Terraced (natural) or linear (roads/zones/smooth-shoreline beaches) surface
-          const isLowBeachSlope =
-            t.terrain === 'sand' &&
-            t.elevation === 1 &&
-            minH < ELEV_UNIT * 0.25 &&
-            maxH <= ELEV_UNIT * 1.05 &&
-            [
-              tiles[ty - 1]?.[tx],
-              tiles[ty + 1]?.[tx],
-              tiles[ty]?.[tx - 1],
-              tiles[ty]?.[tx + 1],
-            ].every((nt) => {
-              if (!nt) return true;
-              if (isWaterTile(nt) || mesh.isPad[nt.y * N + nt.x] === 1) return true;
-              return nt.elevation === 1 && nt.terrain === 'sand';
-            });
-
+          // Terraced (natural) or linear (roads/zones) surface. Beaches go through the natural surface too:
+          // its shore-field cap gives flat strands + crisp bluffs (raw corner heights made sawtooth wedges).
           const surf = naturalTileSurface(mesh, tiles, tx, ty);
-          const diag = isLowBeachSlope ? Math.abs(h00 - h11) <= Math.abs(h10 - h01) : surf.diag00_11;
-          const sub = isLowBeachSlope ? 1 : surf.sub;
-          const sampleH = (i: number, j: number): number => {
-            if (!isLowBeachSlope) return surf.sample(i, j);
-            return j === 0 ? (i === 0 ? h00 : h10) : i === 0 ? h01 : h11;
-          };
+          const diag = surf.diag00_11;
+          const sub = surf.sub;
+          const sampleH = (i: number, j: number): number => surf.sample(i, j);
           const c00 = vertexColor(tx, ty), c10 = vertexColor(tx + 1, ty);
           const c11 = vertexColor(tx + 1, ty + 1), c01 = vertexColor(tx, ty + 1);
           const colAt = (fx: number, fz: number): RGB => {
@@ -622,26 +656,33 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
             ];
           };
           const P = (i: number, j: number): V3 => [tx + i / sub, sampleH(i, j), ty + j / sub];
-          const emit = (a: V3, b: V3, c: V3, salt: number): void => {
+          const terraced = surf.sub > 1 || isNaturalTile(mesh, t);
+          const sandy = t.terrain === 'sand';
+          const emit = (a: V3, b: V3, c: V3, salt: number, quadN: V3 | null): void => {
             const jit = 1 + (hash01(tx * 8 + Math.round((a[0] + b[0] + c[0]) * 4), ty * 8 + Math.round((a[2] + b[2] + c[2]) * 4), 23 + salt) - 0.5) * 0.04;
-            const keepSand = t.terrain === 'sand' && t.elevation <= 1 && (a[1] + b[1] + c[1]) / 3 <= ELEV_UNIT * 1.15;
             triGround(
               g, a, b, c,
               colAt(a[0] - tx, a[2] - ty), colAt(b[0] - tx, b[2] - ty), colAt(c[0] - tx, c[2] - ty),
-              jit,
-              keepSand
+              jit, sandy, terraced, quadN
             );
+          };
+          const emitQuad = (t0: [V3, V3, V3], t1: [V3, V3, V3]): void => {
+            // One shared normal for steep quads (riser faces) so both halves shade identically
+            const n0 = faceNormal(t0[0], t0[1], t0[2]), n1 = faceNormal(t1[0], t1[1], t1[2]);
+            let qn: V3 | null = null;
+            if (n0 && n1 && Math.min(n0[1], n1[1]) < 0.93) {
+              const sx = n0[0] + n1[0], sy = n0[1] + n1[1], sz = n0[2] + n1[2];
+              const l = Math.hypot(sx, sy, sz);
+              if (l > 1e-6) qn = [sx / l, sy / l, sz / l];
+            }
+            emit(t0[0], t0[1], t0[2], 0, qn);
+            emit(t1[0], t1[1], t1[2], 1, qn);
           };
           for (let j = 0; j < sub; j++) {
             for (let i = 0; i < sub; i++) {
               const q00 = P(i, j), q10 = P(i + 1, j), q11 = P(i + 1, j + 1), q01 = P(i, j + 1);
-              if (diag) {
-                emit(q00, q01, q11, 0);
-                emit(q00, q11, q10, 1);
-              } else {
-                emit(q00, q01, q10, 0);
-                emit(q10, q01, q11, 1);
-              }
+              if (diag) emitQuad([q00, q01, q11], [q00, q11, q10]);
+              else emitQuad([q00, q01, q10], [q10, q01, q11]);
             }
           }
         } else {

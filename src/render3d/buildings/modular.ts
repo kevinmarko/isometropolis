@@ -16,6 +16,8 @@ import {
   cargoCrates,
   chamferedBlock,
   chimneyStack,
+  coreFactor,
+  hash01,
   clockFace,
   cornice,
   curtainTower,
@@ -318,6 +320,7 @@ function buildVilla(lot: Lot): void {
     entrance: false,
     cornice: isModern,
     parapet: isModern,
+    clutter: false, // villa places its own roofClutter below (avoid duplicate coplanar roof garden)
   }, lot.tx * 83 + lot.ty);
   // Left & right wings inset on outer u by 0.003, offset +0.002 from backV1, blind: [2]
   const wingW = (u1 - u0) * 0.3;
@@ -1062,7 +1065,7 @@ function buildOfficeTower(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
   const area = lot.w * lot.h;
   const core = jitteredCore(lot);
-  const totalFl = Math.min(22, Math.round(6 + 16 * core), 5 + level * 3 + density * 2 + (area >= 4 ? 4 : 0));
+  let totalFl = Math.min(22, Math.round(6 + 16 * core), 5 + level * 3 + density * 2 + (area >= 4 ? 4 : 0));
   const gr = r(61);
   let mk: MatKind =
     style === 'glass'
@@ -1071,7 +1074,13 @@ function buildOfficeTower(lot: Lot): void {
   if (mk === 'painted') mk = 'limestone';
   if (mk === 'brownstone') mk = 'brick';
 
-  const arch = r(75);
+  let arch = r(75);
+  // Hero downtown towers: in the dense core, ~40% of masonry (non-glass) office lots rise 10-14 storeys as
+  // stepped limestone/brick setback towers (archetype 4) so the core has a readable skyline, not glass slabs.
+  if (mk !== 'glass' && !boarded && coreFactor(lot) > 0.7 && hash01(lot.tx, lot.ty, 977) < 0.4) {
+    totalFl = Math.max(totalFl, 10 + Math.floor(r(88) * 5));
+    arch = 0.85 + r(89) * 0.1;
+  }
   const seed = lot.tx * 73 + lot.ty;
   const awCol = pick(P.awnings, r(5));
 
@@ -1251,14 +1260,14 @@ function buildOfficeTower(lot: Lot): void {
       // Archetype 4: Asymmetric Offset Tower + Podium Roof Terrace (or Classic Setback)
       const pFl = Math.max(2, Math.ceil(totalFl * 0.3));
       const y1 = windowedBlock(f, u0, v0, u1, v1, 0.008, pFl, {
-        wall, trim, roof, shop: true, awning: awCol, piers: true, office: true, lit, boarded,
+        wall, trim, roof, shop: true, awning: awCol, piers: true, office: true, lit, boarded, clutter: false,
       }, seed);
       const ins = Math.min(0.12, (u1 - u0) * 0.13);
       const offV1 = Math.max(v0 + 0.28, v1 - (v1 - v0) * 0.28);
       const t2Fl = Math.max(2, Math.ceil((totalFl - pFl) * 0.6));
       const t3Fl = Math.max(1, totalFl - pFl - t2Fl);
       const y2 = windowedBlock(f, u0 + ins, v0 + 0.04, u1 - ins, offV1, y1, t2Fl, {
-        wall: shade(wall, 1.03), trim, roof, piers: true, office: true, lit, boarded,
+        wall: shade(wall, 1.03), trim, roof, piers: true, office: true, lit, boarded, clutter: false,
       }, lot.tx * 79 + lot.ty);
       const ins2 = Math.min(0.22, (u1 - u0) * 0.22);
       const tu0 = u0 + ins2, tu1 = u1 - ins2, tv0 = v0 + 0.07, tv1 = Math.max(tv0 + 0.18, offV1 - 0.06);

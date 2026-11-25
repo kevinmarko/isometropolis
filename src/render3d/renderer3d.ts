@@ -447,6 +447,7 @@ const GradeShader = {
     uVignette: { value: 0.16 },
     uLift: { value: 0.0 },
     uNight: { value: 0.0 },
+    uGold: { value: 0.0 },
   },
   vertexShader: `
 varying vec2 vUv;
@@ -465,6 +466,7 @@ uniform float uHighAmt;
 uniform float uVignette;
 uniform float uLift;
 uniform float uNight;
+uniform float uGold;
 varying vec2 vUv;
 const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
 void main() {
@@ -479,6 +481,9 @@ void main() {
   float dim = (1.0 - smoothstep(0.08, 0.55, l)) * uNight;
   float warm = clamp((col.r - col.b) * 2.0, 0.0, 1.0) * smoothstep(0.25, 0.6, l);
   col = mix(col, vec3(0.40, 0.62, 1.12) * (l * 1.05 + 0.015), dim * 0.8 * (1.0 - warm));
+  // Golden hour: warm amber wash, slightly deeper/cooler shadows for long-light contrast.
+  col *= mix(vec3(1.0), vec3(1.10, 0.92, 0.72), uGold);
+  col *= 1.0 - 0.12 * uGold * (1.0 - smoothstep(0.0, 0.5, l));
   float sw = 1.0 - smoothstep(0.0, 0.45, l);
   float hw = smoothstep(0.55, 1.0, l);
   vec3 sT = uShadowTint / max(dot(uShadowTint, LW), 1e-3);
@@ -1472,21 +1477,21 @@ void main() {
     const golden = THREE.MathUtils.smoothstep(gRaw, 0, 0.8) * Math.max(0, 1 - nf * 1.5);
     const day = 1 - nf;
 
-    this.sun.color.copy(C_SUN_DAY).lerp(C_SUN_GOLD, golden * 0.95).lerp(C_MOON, THREE.MathUtils.smoothstep(nf, 0.45, 1.0));
-    this.sun.intensity = THREE.MathUtils.lerp(3.0, 0.9, nf) * (1 + golden * 0.12);
-    this.hemi.color.copy(C_HEMI_SKY_DAY).lerp(C_HEMI_SKY_GOLD, golden * 0.85).lerp(C_HEMI_SKY_NIGHT, THREE.MathUtils.smoothstep(nf, 0.2, 1.0));
-    this.hemi.groundColor.copy(C_HEMI_GND_DAY).lerp(C_GOLD_GND, golden * 0.7).lerp(C_HEMI_GND_NIGHT, nf);
-    this.hemi.intensity = THREE.MathUtils.lerp(0.46, 0.42, nf);
+    this.sun.color.copy(C_SUN_DAY).lerp(C_SUN_GOLD, golden * 1.0).lerp(C_MOON, THREE.MathUtils.smoothstep(nf, 0.45, 1.0));
+    this.sun.intensity = THREE.MathUtils.lerp(3.0, 0.9, nf) * (1 + golden * 0.3);
+    this.hemi.color.copy(C_HEMI_SKY_DAY).lerp(C_HEMI_SKY_GOLD, golden * 1.0).lerp(C_HEMI_SKY_NIGHT, THREE.MathUtils.smoothstep(nf, 0.2, 1.0));
+    this.hemi.groundColor.copy(C_HEMI_GND_DAY).lerp(C_GOLD_GND, golden * 0.9).lerp(C_HEMI_GND_NIGHT, nf);
+    this.hemi.intensity = THREE.MathUtils.lerp(0.46, 0.42, nf) - golden * 0.07;
     // Night: flat indigo fill so ground/silhouettes stay readable (ref4 blue hour) instead of mud.
     this.nightAmbient.intensity = 0.42 * nf;
     this.scene.environmentIntensity = THREE.MathUtils.lerp(0.2, 0.06, nf);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.03, 1.1, nf) + golden * 0.08;
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.03, 1.1, nf) + golden * 0.04;
 
     // Sky gradient + fog + glass reflection colour.
-    const skyTop = this._cA.copy(C_SKY_TOP_DAY).lerp(C_SKY_TOP_GOLD, golden * 0.7).lerp(C_SKY_TOP_NIGHT, nf);
-    const skyHor = this._cB.copy(C_SKY_HOR_DAY).lerp(C_SKY_HOR_GOLD, golden * 0.7).lerp(C_SKY_HOR_NIGHT, nf);
+    const skyTop = this._cA.copy(C_SKY_TOP_DAY).lerp(C_SKY_TOP_GOLD, golden * 0.9).lerp(C_SKY_TOP_NIGHT, nf);
+    const skyHor = this._cB.copy(C_SKY_HOR_DAY).lerp(C_SKY_HOR_GOLD, golden * 0.95).lerp(C_SKY_HOR_NIGHT, nf);
     this.updateSkyTexture(skyTop, skyHor);
-    this.fog.color.copy(C_FOG_DAY).lerp(C_FOG_GOLD, golden * 0.8).lerp(C_FOG_NIGHT, nf);
+    this.fog.color.copy(C_FOG_DAY).lerp(C_FOG_GOLD, golden * 0.95).lerp(C_FOG_NIGHT, nf);
     // Ortho iso: ground view-depth grows ~1.73x the screen-space height. Fade only the far
     // (top) part of the frame by ~15%; never fog the foreground.
     const span = 1.732 * Math.max(halfH, 14);
@@ -1505,6 +1510,7 @@ void main() {
       u.uVignette.value = THREE.MathUtils.lerp(0.16, 0.2, nf);
       u.uLift.value = 0.045 * nf;
       u.uNight.value = nf;
+      u.uGold.value = golden * 0.85;
     }
 
     const sc = this.sun.shadow.camera;

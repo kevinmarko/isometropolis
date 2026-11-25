@@ -721,6 +721,19 @@ function getBridgeDeckHeightAtFrac(
     if (info.isStartElevated && info.isEndElevated) {
       return highY;
     }
+    if (info.spanLen >= 5) {
+      // Level main span between the towers; the unavoidable drop between the two abutments is split
+      // evenly over the two side spans so the maximum grade is halved (no one-sided dive).
+      const sA = 0.22;
+      const sB = 0.78;
+      const lenA = sA * info.spanLen;
+      const lenB = (1 - sB) * info.spanLen;
+      const hMid = Math.max(BRIDGE_DECK_Y, (hStart * lenB + hEnd * lenA) / (lenA + lenB));
+      const ease = (k: number): number => 0.5 * smoothstep01(k) + 0.5 * k;
+      if (s <= sA) return hStart + (hMid - hStart) * ease(s / sA);
+      if (s >= sB) return hEnd + (hMid - hEnd) * ease((1 - s) / (1 - sB));
+      return hMid;
+    }
     const lastTowerS = (info.towerIndices[info.towerIndices.length - 1] + 0.8) / Math.max(1, info.spanLen);
     const firstTowerS = (info.towerIndices[0] + 0.5) / Math.max(1, info.spanLen);
     if (info.isStartElevated && !info.isEndElevated) {

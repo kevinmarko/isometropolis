@@ -231,7 +231,7 @@ function buildTownHall(lot: Lot): void {
       if (side < 0 && wu1 - wu0 > 0.2) {
         // Civic clock tower on the outer wing: ashlar shaft, belfry arches, four clock faces, verdigris spire
         const ku0 = wu0 + 0.01, ku1 = ku0 + 0.15;
-        const kv0 = wv1 - 0.17, kv1 = wv1 + 0.004;
+        const kv0 = wv1 - 0.17, kv1 = wv1 + 0.008; // proud of the wing window plane (wv1+0.004) so faces never coincide
         const kBase = wTop + 0.07;
         const kTop = kBase + 0.2;
         f.rbox(s, ku0, kv0, ku1, kv1, plazaY, kTop - plazaY, wc(LIME_HI), { top: trim });

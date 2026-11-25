@@ -139,10 +139,34 @@ export function getMetalMaterial(): THREE.MeshStandardMaterial {
   return metalMat;
 }
 
-/** Terrain: smooth-ish matte with vertex colours. */
+/**
+ * Terrain: matte vertex colours. Not `flatShading`: every GeoBatch triangle already carries its face
+ * normal (identical look), and terrain risers deliberately share one normal per quad so cliff faces
+ * shade evenly instead of as a derivative-normal sawtooth.
+ * Night: high-albedo warm ground (beach sand, pale limestone, paving) is pulled toward a cool, darker
+ * value so it sits in the navy night palette instead of glowing neutral grey under the blue fill.
+ */
 export function getTerrainMaterial(): THREE.MeshStandardMaterial {
   if (!terrainMat) {
-    terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0, flatShading: true });
+    terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0, flatShading: false });
+    terrainMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uNight = nightUniform;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uNight;')
+        .replace(
+          '#include <color_fragment>',
+          [
+            '#include <color_fragment>',
+            'if (uNight > 0.0) {',
+            '  float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));',
+            '  float bright = smoothstep(0.18, 0.6, lum);',
+            '  vec3 cool = vec3(lum) * vec3(0.62, 0.72, 0.95);',
+            '  diffuseColor.rgb = mix(diffuseColor.rgb, cool, uNight * (0.35 + 0.45 * bright));',
+            '}',
+          ].join('\n')
+        );
+    };
+    terrainMat.customProgramCacheKey = () => 'terrain-night1';
   }
   return terrainMat;
 }

@@ -190,8 +190,9 @@ function buildGrandCentral(lot: Lot): void {
   }
   // Corner pavilion towers with verdigris pyramid caps (Beaux-Arts silhouette, ref4_night_station.jpg)
   for (const side of [-1, 1]) {
-    const tu0 = side < 0 ? u0 : u1 - 0.19;
-    const tu1 = tu0 + 0.19;
+    // stand 0.003 proud of the headhouse flank so its parapet / band faces never share a plane with the tower wall
+    const tu0 = side < 0 ? u0 - 0.003 : u1 - 0.19;
+    const tu1 = side < 0 ? tu0 + 0.193 : u1 + 0.003;
     const tv0 = headV1 - 0.2, tv1 = headV1 + 0.012;
     const tTop = 0.015 + headH + 0.2;
     f.rbox(s, tu0, tv0, tu1, tv1, 0.015, headH + 0.2, limestone, { top: copperDark });
@@ -253,7 +254,7 @@ function buildCargoSeaport(lot: Lot): void {
   // Twin blue/orange ship-to-shore gantry cranes straddling the +v berth edge (ref1_coastal_city.jpg)
   const craneBlue = rgb('#2f5f9c'), craneOrange = rgb('#e0802f');
   for (const cu of [-hu * 0.42, hu * 0.42]) {
-    gantryCrane(f, cu, 0.032, hv - 0.2, 1.1, craneBlue, craneOrange, 0.62, boarded ? null : wc(pick(P.containers, r(11 + cu))), lit > 0 && !boarded);
+    gantryCrane(f, cu, 0.032, hv - 0.2, 1.76, craneBlue, craneOrange, 0.72, boarded ? null : wc(pick(P.containers, r(11 + cu))), lit > 0 && !boarded);
   }
 
   // Rear-left customs warehouse with sawtooth roof (north-light glazing) + corrugated side shed
@@ -282,13 +283,13 @@ function buildCargoSeaport(lot: Lot): void {
   f.box(f.b.g, -hu + 0.2, ptTop, 0.07, 0.24, 0.08, 0.24, boarded ? rgb('#232a33') : rgb('#86a2b4'), { e: lit > 0 && !boarded ? 0.65 : 0 });
   if (lot.t.blockaded) f.box(f.b.e, -hu + 0.2, ptTop + 0.09, 0.07, 0.04, 0.03, 0.04, P.red, { e: 1 });
 
-  // Multi-tier colourful shipping container stacks (4 rows x 2 stacks, up to 4 high)
+  // Multi-tier colourful shipping container stacks (4 rows x 2 stacks, 2-3 high)
   for (let row = 0; row < 4; row++) {
     for (let stack = 0; stack < 2; stack++) {
       const cu = 0.2 + stack * 0.3;
       const cv = -hv + 0.43 + row * 0.15;
       if (cv > hv - 0.4) continue;
-      const tiers = 1 + Math.floor(r(30 + row * 3 + stack) * 4);
+      const tiers = 2 + Math.floor(r(30 + row * 3 + stack) * 2); // 2-3 high so the yard reads as stacked cargo
       for (let t = 0; t < tiers; t++) {
         container(f, cu, 0.032 + t * 0.072, cv, true, wc(pick(P.containers, r(50 + row * 7 + stack * 3 + t))));
       }

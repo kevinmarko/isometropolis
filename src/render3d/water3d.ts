@@ -88,9 +88,9 @@ float depW = dep + (nW - 0.5) * 0.35;
 vec3 cFoam = pow(vec3(0.957, 0.984, 0.976), vec3(2.2));
 vec3 cLagoon = pow(vec3(0.27, 0.84, 0.80), vec3(2.2));
 vec3 cShelf = pow(vec3(0.184, 0.780, 0.784), vec3(2.2));
-vec3 cMid = pow(vec3(0.122, 0.525, 0.800), vec3(2.2));
-vec3 cDeep = pow(vec3(0.114, 0.400, 0.722), vec3(2.2));
-vec3 cAbyss = pow(vec3(0.071, 0.247, 0.541), vec3(2.2));
+vec3 cMid = pow(vec3(0.13, 0.52, 0.72), vec3(2.2));
+vec3 cDeep = pow(vec3(0.11, 0.40, 0.62), vec3(2.2));
+vec3 cAbyss = pow(vec3(0.08, 0.30, 0.50), vec3(2.2));
 // foam -> bright lagoon -> turquoise shelf -> crisp cobalt drop-off -> deep -> navy abyss
 vec3 wc = mix(cLagoon, cShelf, smoothstep(0.1, 1.0, depW));
 wc = mix(wc, cMid, smoothstep(1.5, 1.8, depW));
@@ -124,10 +124,14 @@ roughnessFactor = mix(0.22, 0.12, uNight);`
         `#include <emissivemap_fragment>
 {
   float tt = uTime;
-  // daylight sparkle
-  float sp = pow(wNoise(vWPos.xz * 7.0 + vec2(tt * 0.6, -tt * 0.4)), 14.0) * 0.25;
-  // night: amber lamp dots near shore + sparse cool moon streaks
   float dn = max(vDepth, 0.0);
+  // daylight sparkle: rare, soft glints confined to the shallows; fades out as the camera zooms out
+  // (world units per pixel from screen derivatives) so it never turns into static/grain over open water.
+  float pxW = length(fwidth(vWPos.xz));
+  float zoomFade = 1.0 - smoothstep(0.022, 0.034, pxW);
+  float sp = pow(wNoise(vWPos.xz * 7.0 + vec2(tt * 0.6, -tt * 0.4)), 28.0) * 0.07
+    * (1.0 - smoothstep(1.5, 4.0, dn)) * zoomFade;
+  // night: amber lamp dots near shore + sparse cool moon streaks
   float lamp = pow(wNoise(vWPos.xz * vec2(5.0, 1.8) + vec2(tt * 0.25, 0.0)), 10.0) * (1.0 - smoothstep(0.6, 5.0, dn));
   float moon = pow(wNoise(vWPos.xz * vec2(3.0, 1.2) + vec2(-tt * 0.15, tt * 0.1)), 26.0);
   totalEmissiveRadiance += (1.0 - uNight) * sp * vec3(1.0)
@@ -147,7 +151,7 @@ roughnessFactor = mix(0.22, 0.12, uNight);`
 }`
       );
   };
-  mat.customProgramCacheKey = () => 'iso-water-v3';
+  mat.customProgramCacheKey = () => 'iso-water-v4';
   waterMat = mat;
   return mat;
 }

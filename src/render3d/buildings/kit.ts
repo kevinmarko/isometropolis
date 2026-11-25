@@ -656,6 +656,29 @@ export function lightRoof(roof: RGB, seed: number): RGB {
   return lum(roof) < 0.04 ? mix(base, roof, 0.55) : base;
 }
 
+const ROOF_TAR = rgb('#6f6a64');
+const ROOF_GRAVEL = rgb('#8a8178');
+const ROOF_GREEN = rgb('#5f7d4a');
+const COPING_PALE = rgb('#e2d4c7');
+
+/**
+ * Per-lot flat-roof surface so the skyline stops reading as one cream mass: tar ~39%, gravel ~28%,
+ * green (sedum) ~17%, pale membrane ~17% (the 35/25/15/15 target renormalised without terracotta, which is
+ * pitched-roof only). Keyed on the lot centre so every wing of one building shares a surface. Roofs the
+ * caller authored with an intentional hue (copper, teal, green) are left alone; scorched/abandoned dark
+ * tones keep their weathering.
+ */
+export function variedFlatRoof(f: Frame, roof: RGB, seed: number): RGB {
+  const sat = Math.max(roof[0], roof[1], roof[2]) - Math.min(roof[0], roof[1], roof[2]);
+  if (sat > 0.16 || lum(roof) < 0.04) return lightRoof(roof, seed);
+  const k = hash01(Math.round(f.cx * 4), Math.round(f.cz * 4), 331);
+  const jit = 0.94 + hash01(Math.round(f.cx * 4), Math.round(f.cz * 4), 332) * 0.12;
+  if (k < 0.39) return shade(ROOF_TAR, jit);
+  if (k < 0.67) return shade(ROOF_GRAVEL, jit);
+  if (k < 0.84) return shade(ROOF_GREEN, jit);
+  return lightRoof(roof, seed);
+}
+
 const BASE_COURSE = rgb('#4a3a30');
 
 /**
@@ -670,7 +693,7 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
   const blind = st.blind ?? [];
   const b0 = blind.includes(0), b1 = blind.includes(1), b2 = blind.includes(2), b3 = blind.includes(3);
   const ex = (blindSide: boolean, out: number): number => (blindSide ? 0.002 : out);
-  const roofCol = lightRoof(st.roof, seed);
+  const roofCol = variedFlatRoof(f, st.roof, seed);
   // darker tar edge, lighter gravel/membrane field inset within the coping (reads as a real roof, not a slab)
   f.rbox(s, u0, v0, u1, v1, y, H, st.wall, { top: shade(roofCol, 0.8) });
   if (u1 - u0 > 0.16 && v1 - v0 > 0.16) f.flat(s, u0 + 0.026, v0 + 0.026, u1 - 0.026, v1 - 0.026, y + H + 0.0012, roofCol);
@@ -760,7 +783,8 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
     // shop-sign / string course on top of ground floor (coloured fascia on awning'd storefronts)
     const outB = 0.012;
     const fascia = st.shop && st.awning && !st.boarded ? mix(shade(st.awning, 0.78), st.trim, 0.25) : st.trim;
-    f.rbox(s, u0 - ex(b3, outB), v0 - ex(b2, outB), u1 + ex(b1, outB), v1 + ex(b0, outB), y + gH - 0.012, 0.022, fascia);
+    // wing blocks (blind party sides) sit 0.0016 proud so abutting fascia ledges never share a coplanar top
+    f.rbox(s, u0 - ex(b3, outB), v0 - ex(b2, outB), u1 + ex(b1, outB), v1 + ex(b0, outB), y + gH - 0.012, blind.length > 0 ? 0.0236 : 0.022, fascia);
   }
   if (!st.shop && !st.boarded && st.entrance !== false && !b0 && u1 - u0 > 0.2) {
     // street entrance: recessed door + flat slab canopy on slim posts, door-lamp
@@ -788,7 +812,7 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
     roofClutter(f, u0, v0, u1, v1, y + H, seed * 7 + 3, { green: floors <= 7 && hash01(seed, 96, 6) < 0.3, tank: hash01(seed, 97, 6) < 0.25, wall: st.wall });
   }
   if (st.parapet !== false) {
-    const pc = mix(shade(st.trim, 1.08), rgb('#efe6d2'), 0.35);
+    const pc = mix(shade(st.trim, 1.08), COPING_PALE, 0.55); // pale coping keeps the roofline edge readable against darker fields
     parapet(f, u0 - ex(b3, 0.004), v0 - ex(b2, 0.004), u1 + ex(b1, 0.004), v1 + ex(b0, 0.004), y + H, 0.016, 0.02, pc);
   }
   return y + H;
@@ -846,7 +870,18 @@ export function roofGarden(f: Frame, u0: number, v0: number, u1: number, v1: num
 }
 
 /** Standard roof clutter: HVAC, stair bulkhead, optional water tank / garden / vents. */
+const clutterLog = new WeakMap<Frame, number[][]>();
 export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: { green?: boolean; tank?: boolean; wall?: RGB } = {}): void {
+  // Never stack two clutter sets on the same roof (e.g. windowedBlock auto-clutter + an explicit call):
+  // their coplanar HVAC / garden / bulkhead faces would z-fight.
+  const pa = f.p(u0, y, v0), pb = f.p(u1, y, v1);
+  const bb = [Math.min(pa[0], pb[0]), Math.min(pa[2], pb[2]), Math.max(pa[0], pb[0]), Math.max(pa[2], pb[2]), pa[1]];
+  let log = clutterLog.get(f);
+  if (!log) clutterLog.set(f, (log = []));
+  for (const q of log) {
+    if (Math.abs(q[4] - bb[4]) < 0.004 && q[0] < bb[2] && bb[0] < q[2] && q[1] < bb[3] && bb[1] < q[3]) return;
+  }
+  log.push(bb);
   const inset = 0.03;
   const a0 = u0 + inset, a1 = u1 - inset, b0 = v0 + inset, b1 = v1 - inset;
   const du = a1 - a0, dv = b1 - b0;
@@ -856,9 +891,13 @@ export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: nu
     hvac(f, a1 - du * 0.17, b0 + dv * 0.25, y, du * 0.2, dv * 0.22, 0.035);
   } else {
     const n = 2 + Math.floor(hash01(seed, 1, 4) * 2);
+    // reserve the bulkhead corner so no unit shares a face plane with it
+    const usable = Math.max(0.06, du - Math.min(0.08, du * 0.3) - 0.025);
     for (let i = 0; i < n; i++) {
-      const su = Math.min(du * 0.6, 0.05 + hash01(seed, i, 5) * 0.06), sv = Math.min(dv * 0.6, 0.04 + hash01(seed, i, 6) * 0.05);
-      const pu = a0 + su / 2 + hash01(seed, i, 7) * Math.max(0, du - su), pv = b0 + sv / 2 + hash01(seed, i, 8) * Math.max(0, dv - sv);
+      // each unit owns a disjoint u-slot so units never overlap (coplanar faces would z-fight)
+      const slot = usable / n;
+      const su = Math.min(slot * 0.9, du * 0.6, 0.05 + hash01(seed, i, 5) * 0.06), sv = Math.min(dv * 0.6, 0.04 + hash01(seed, i, 6) * 0.05);
+      const pu = a0 + i * slot + su / 2 + hash01(seed, i, 7) * Math.max(0, slot - su), pv = b0 + sv / 2 + hash01(seed, i, 8) * Math.max(0, dv - sv);
       hvac(f, pu, pv, y, su, sv, 0.025 + hash01(seed, i, 9) * 0.025, pick(HVAC_COLS, hash01(seed, i, 10)));
     }
     // roof deck material patch / skylight
@@ -1587,8 +1626,10 @@ export function pitchedRoof(
 /* ------------------------------------------------------------------------------------------ */
 /* Waterfront detail kit (M2.2 / M2.3 dock, ferry_terminal, quay, cargo_seaport)              */
 /* ------------------------------------------------------------------------------------------ */
-/** Cast-iron mooring bollard with base plate and mushroom cap. */
-export function mooringBollard(f: Frame, u: number, v: number, y: number, s = 1, col: RGB = P.steelDark): void {
+/** Weathered bronze / stone tone so bollards read as quiet street furniture, not black stripes. */
+const BOLLARD_BRONZE = rgb('#a08c6a');
+/** Cast-iron mooring bollard with base plate and mushroom cap (weathered bronze by default). */
+export function mooringBollard(f: Frame, u: number, v: number, y: number, s = 1, col: RGB = BOLLARD_BRONZE): void {
   const m = f.b.m;
   f.box(m, u, y, v, 0.022 * s, 0.005 * s, 0.022 * s, shade(col, 0.85));
   f.cyl(m, u, y + 0.005 * s, v, 0.008 * s, 0.022 * s, col, 6, 0.006 * s);
@@ -1682,10 +1723,11 @@ export function seawallCoping(
   };
 
   if (o.bollards) {
-    const n = Math.max(2, Math.round(span / 0.34));
+    // sparse (about one per 0.6 tile of edge) and short
+    const n = Math.max(1, Math.round(span / 0.6));
     for (let i = 0; i < n; i++) {
-      const [bu, bv] = ptAt(n === 1 ? 0.5 : 0.14 + (i / (n - 1)) * 0.72);
-      mooringBollard(f, bu, bv, topY, 0.95);
+      const [bu, bv] = ptAt(n === 1 ? 0.5 : 0.2 + (i / (n - 1)) * 0.6);
+      mooringBollard(f, bu, bv, topY, 0.7);
     }
   }
   if (o.railings) {
