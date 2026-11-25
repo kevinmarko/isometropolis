@@ -85,7 +85,8 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
     case 'office_tower':
       if (d === 'financial' && roll < 0.7) return v2 < 0.3 ? buildPodiumTower : v2 < 0.42 ? buildFinOffice : buildGlassOffice;
       // outside the core: lower offices (ribbon-window, streamline moderne, terracotta fins) instead of another tower
-      if (d !== 'financial' && small && midRise && coreFactor(lot) < 0.4 && v2 < 0.75) {
+      // level-3 offices stay towers wherever they stand; only low / mid-rise ones become the lower designs
+      if (d !== 'financial' && small && midRise && lot.level <= 2 && coreFactor(lot) < 0.4 && v2 < 0.75) {
         // AD5 rounds 2 + 4: six lower-office designs; the brutalist one needs era 4+ (else Chicago brick)
         const k = lot.r(403);
         if (k < 0.2) return buildMidRiseOffice;
