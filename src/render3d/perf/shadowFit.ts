@@ -69,40 +69,41 @@ export function viewReceiverRect(
   out.u0 = Infinity; out.u1 = -Infinity; out.v0 = Infinity; out.v1 = -Infinity;
   // A camera looking (almost) level never meets the slab; fall back to a generous depth.
   const dy = Math.abs(_d.y) < 1e-3 ? -1e-3 : _d.y;
-  for (const sx of [camera.left / z, camera.right / z]) {
-    for (const sy of [camera.bottom / z, camera.top / z]) {
-      const bx = _c.x + _r.x * sx + _u.x * sy;
-      const by = _c.y + _r.y * sx + _u.y * sy;
-      const bz = _c.z + _r.z * sx + _u.z * sy;
-      for (const Y of [yMin, yMax]) {
-        const t = (Y - by) / dy;
-        const px = bx + _d.x * t, py = Y, pz = bz + _d.z * t;
-        const u = px * sunRight.x + py * sunRight.y + pz * sunRight.z;
-        const v = px * sunUp.x + py * sunUp.y + pz * sunUp.z;
-        if (u < out.u0) out.u0 = u;
-        if (u > out.u1) out.u1 = u;
-        if (v < out.v0) out.v0 = v;
-        if (v > out.v1) out.v1 = v;
-      }
-    }
+  // 8 corners unrolled (k: bit0 = right/left, bit1 = top/bottom, bit2 = yMax/yMin); no per-call allocations.
+  for (let k = 0; k < 8; k++) {
+    const sx = (k & 1 ? camera.right : camera.left) / z;
+    const sy = (k & 2 ? camera.top : camera.bottom) / z;
+    const Y = k & 4 ? yMax : yMin;
+    const bx = _c.x + _r.x * sx + _u.x * sy;
+    const by = _c.y + _r.y * sx + _u.y * sy;
+    const bz = _c.z + _r.z * sx + _u.z * sy;
+    const t = (Y - by) / dy;
+    const px = bx + _d.x * t, pz = bz + _d.z * t;
+    const u = px * sunRight.x + Y * sunRight.y + pz * sunRight.z;
+    const v = px * sunUp.x + Y * sunUp.y + pz * sunUp.z;
+    if (u < out.u0) out.u0 = u;
+    if (u > out.u1) out.u1 = u;
+    if (v < out.v0) out.v0 = v;
+    if (v > out.v1) out.v1 = v;
   }
   return out;
 }
 
+/**
+ * Extreme of the linear function p . a over an axis-aligned box: the max for sign = 1, the min for sign = -1
+ * (exact, picks the right corner per axis; module-level so the per-frame callers allocate nothing).
+ */
+export function boxSpan(box: THREE.Box3, a: THREE.Vector3, sign: 1 | -1): number {
+  const lo = box.min, hi = box.max;
+  return (sign * a.x > 0 ? a.x * hi.x : a.x * lo.x) + (sign * a.y > 0 ? a.y * hi.y : a.y * lo.y) + (sign * a.z > 0 ? a.z * hi.z : a.z * lo.z);
+}
+
 /** Light-space bounds of an axis-aligned box (exact: per-axis min/max of a linear function). */
 export function boxLightRect(box: THREE.Box3, sunRight: THREE.Vector3, sunUp: THREE.Vector3, out: LightRect = emptyRect()): LightRect {
-  const lo = box.min, hi = box.max;
-  const span = (a: THREE.Vector3, sign: 1 | -1): number => {
-    let s = 0;
-    s += sign * a.x > 0 ? a.x * hi.x : a.x * lo.x;
-    s += sign * a.y > 0 ? a.y * hi.y : a.y * lo.y;
-    s += sign * a.z > 0 ? a.z * hi.z : a.z * lo.z;
-    return s;
-  };
-  out.u0 = span(sunRight, -1);
-  out.u1 = span(sunRight, 1);
-  out.v0 = span(sunUp, -1);
-  out.v1 = span(sunUp, 1);
+  out.u0 = boxSpan(box, sunRight, -1);
+  out.u1 = boxSpan(box, sunRight, 1);
+  out.v0 = boxSpan(box, sunUp, -1);
+  out.v1 = boxSpan(box, sunUp, 1);
   return out;
 }
 

@@ -10,16 +10,16 @@ Offline cost (node, whole 256x256 showcase, `measureSceneBudget` order, one pass
 
 | step | before the surface memo | after it (`perf/surfaceMemo.ts`) |
 |---|---|---|
-| terrain | ~3.0 s | ~3.0 s |
-| water | ~0.25 s | ~0.25 s |
-| roads | ~0.3 s | ~0.2 s |
-| buildings | ~0.35 s | ~0.3 s |
-| vegetation | **~9.5 s** | ~3.7 s |
-| `toGeometry` (packing) | ~0.35 s | ~0.35 s |
-| **total** | ~13.7 s | ~8 s (exact numbers: docs/features/perf-internals.md) |
-| worst single chunk | ~235 ms | ~190 ms |
+| terrain | ~2.5–2.6 s | ~2.5–2.9 s |
+| water | ~0.2 s | ~0.2 s |
+| roads | ~0.1–0.2 s | ~0.2 s |
+| buildings | ~0.2–0.3 s | ~0.2–0.35 s |
+| vegetation | **~8.3–8.7 s** | ~2.9–3.1 s |
+| `toGeometry` (packing) | ~0.3 s | ~0.3 s |
+| **total** | ~11.9 s | ~6.3–7.1 s |
+| worst single chunk | ~180–220 ms | ~155–250 ms |
 
-With 2 ms per frame, a 30 ms chunk needs about 15 frames. The whole map (~8 s) needs about 4,000 frames, roughly 70 s at 60 fps, before every off-screen chunk exists. Any bulk edit (season change, `loadShowcase`, a large terraform) puts the same amount back in the queue. A worker pool removes almost all of this from the main thread and finishes it N times faster.
+With 2 ms per frame, a 30 ms chunk needs about 15 frames. The whole map (~6.5 s) needs about 3,300 frames, roughly 55 s at 60 fps, before every off-screen chunk exists. Any bulk edit (season change, `loadShowcase`, a large terraform) puts the same amount back in the queue. A worker pool removes almost all of this from the main thread and finishes it N times faster.
 
 The remaining main-thread cost per chunk would be creating the `BufferGeometry` from the transferred arrays (no copy) and the GPU upload on the first draw. That is about 2 MB of vertex data per average chunk (16.7M vertices x 40 B / 256 chunks), roughly 0.3–1 ms per chunk, which the existing `meshStage` slicing can keep spreading over frames.
 

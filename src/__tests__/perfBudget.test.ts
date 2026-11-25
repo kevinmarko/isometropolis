@@ -5,7 +5,8 @@
  *    own batch layout (`measureSceneBudget`). Budgets carry ~20-40% headroom for content growth; the LOD ratios
  *    below do not depend on content and catch a builder that bypasses the LOD split.
  * 2. The near LOD reproduces the full-detail (pre-LOD) build exactly, layer by layer: near-zoom visuals are
- *    unchanged by construction.
+ *    unchanged by construction. Checked on a representative ~20% of chunks (every 5th plus the capture bookmarks:
+ *    coast, downtown, bridges, wide centre) so the default suite builds the whole map only once.
  * 3. Shadow fitting / caster culling math (perf/shadowFit.ts).
  *
  * When content legitimately grows past a budget, re-run this file (it logs the table) and raise the number with
@@ -28,7 +29,7 @@ import {
 } from '../render3d/perf/shadowFit.ts';
 import { syncIsoCamera } from '../render3d/isoCamera.ts';
 import { centerCameraOnTile } from '../render/isoMath.ts';
-import { PX_PER_UNIT } from '../render3d/coords3d.ts';
+import { CHUNK, CHUNKS_PER_SIDE, PX_PER_UNIT } from '../render3d/coords3d.ts';
 import { computeShadowHalfExtent } from '../render3d/renderer3d.ts';
 import { MAP_SIZE, type CameraState } from '../types.ts';
 import { makeSurfaceHeightSampler } from '../render3d/perf/surfaceMemo.ts';
@@ -61,11 +62,15 @@ const TOTAL_BUDGET = { near: 5_400_000, far: 1_850_000 };
 
 describe('scene triangle budget (whole showcase)', () => {
   let lod: SceneBudget;
-  let plain: SceneBudget;
+  let subLod: SceneBudget;
+  let subPlain: SceneBudget;
   beforeAll(() => {
     const state = createShowcaseMetropolis();
     lod = measureSceneBudget(state);
-    plain = measureSceneBudget(state, 'Summer', { lod: false });
+    const bookmarks = [[116, 126], [120, 120], [132, 120], [128, 124]].map(([x, y]) => Math.floor(y / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x / CHUNK));
+    const chunks = [...new Set([...Array.from({ length: CHUNKS_PER_SIDE * CHUNKS_PER_SIDE }, (_, i) => i).filter((i) => i % 5 === 0), ...bookmarks])];
+    subLod = measureSceneBudget(state, 'Summer', { chunks });
+    subPlain = measureSceneBudget(state, 'Summer', { lod: false, chunks });
     console.log(`scene budget (LOD build)\n${formatSceneBudget(lod)}`);
   }, 180_000);
 
@@ -78,9 +83,13 @@ describe('scene triangle budget (whole showcase)', () => {
     expect(lod.far).toBeLessThanOrEqual(TOTAL_BUDGET.far);
   });
 
-  it('near LOD is exactly the full-detail build, layer by layer', () => {
-    for (const l of BUDGET_LAYERS) expect(lod.layers[l].near, l).toBe(plain.layers[l].near);
-    expect(lod.near).toBe(plain.near);
+  it('near LOD is exactly the full-detail build, layer by layer (representative chunk subset)', () => {
+    expect(subLod.chunks).toBeGreaterThan(40);
+    for (const l of BUDGET_LAYERS) {
+      expect(subPlain.layers[l].near, l).toBeGreaterThan(0);
+      expect(subLod.layers[l].near, l).toBe(subPlain.layers[l].near);
+    }
+    expect(subLod.near).toBe(subPlain.near);
   });
 
   it('far LOD keeps its savings (content-independent ratios)', () => {

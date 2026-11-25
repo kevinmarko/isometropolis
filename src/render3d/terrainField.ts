@@ -407,7 +407,10 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   return { sub, diag00_11: diag, sample: (i, j) => cache[j * (sub + 1) + i] };
 }
 
-/** Height of the rendered ground surface at world (X,Z); falls back to groundHeightAt off natural tiles. */
+/**
+ * Height of the rendered ground surface at world (X,Z); falls back to groundHeightAt off natural tiles.
+ * Keep in sync with perf/surfaceMemo.ts (memoised copy used by vegetation; perfBudget.test.ts asserts equality).
+ */
 export function terrainSurfaceHeightAt(mesh: TerrainMeshCache, tiles: Tile[][], x: number, z: number): number {
   const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(x)));
   const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(z)));

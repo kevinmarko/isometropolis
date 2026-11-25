@@ -18,8 +18,9 @@ Before: a chunk group was shown when its bounds, padded by ±3 tiles, touched th
 
 Now (flag `tightCull`, per frame):
 - **Pass 1:** exact box-vs-frustum test with no padding. This also records the height range of what is visible.
-- **Pass 2:** an off-screen chunk is drawn only if it can cast a shadow into the view. Its light-space rectangle has to overlap the shadow window, which is exact for an orthographic sun. Such chunks are put on **layer 1**, which the sun's shadow camera renders and the main camera does not. Off-screen geometry no longer reaches the main pass at all.
-- **Shadow refresh on chunk rebuilds** only happens when the rebuilt chunk is drawn (in view or casting into it). Background builds of far-away chunks no longer re-render the shadow map. Before, every chunk the background queue finished triggered one.
+- **Pass 2:** an off-screen chunk is drawn only if it can cast a shadow into the view. Its light-space rectangle has to overlap the shadow window, which is exact for an orthographic sun. It also must not lie entirely behind (anti-sun of) the farthest visible receiver. Such chunks are put on **layer 1**, which the sun's shadow camera renders and the main camera does not. Off-screen geometry no longer reaches the main pass at all.
+- **Refresh frames only:** the caster test and the shadow fit run only on frames that re-render the shadow map. Other frames reuse the last caster set, since three keeps the last shadow matrix until the next shadow render anyway.
+- **Shadow refresh on chunk rebuilds** only happens when the rebuilt chunk is in view now or was drawn last frame (in view or as a caster). So a caster that stops casting, such as a demolished off-screen tower, still clears its old shadow. Background builds of far-away chunks no longer re-render the shadow map. Before, every chunk the background queue finished triggered one.
 - three.js still sphere-culls each mesh inside a visible group, in both passes.
 
 ### 3. Shadow-map tuning (`perf/shadowFit.ts`, `fitShadowCamera` in `renderer3d.ts`)
@@ -28,11 +29,11 @@ Now (flag `tightCull`, per frame):
   - It also missed receivers. At ground level the view is up to 17% wider than the square along one light axis, and the tops of tall towers at the top of the screen sit 20–30 tiles "behind" the target. Both fell outside the square and got no shadows.
 - **How the fit works.** Receivers = the union over in-view chunks of (chunk box ∩ the view frustum between that chunk's lowest and highest point), projected onto the light axes. Projecting per chunk keeps one tall tower from stretching the whole window.
 - **Texel size never changes at near zoom.** The shadow texel is the old square's (`2·ext / tier size`), so near-zoom shadow sharpness and PCF penumbra are identical. The map shrinks to the fitted window and is allocated non-square, in steps of 256 texels. It grows immediately and shrinks with hysteresis (kept until ~1.5× oversized), so a zoom gesture reallocates only a few times.
-  - If the fitted window would need more than the tier's map, it is cropped rather than coarsened. The crop keeps the visible ground band (lowest visible point + 4) and trims only the tops of the tallest towers.
-- **Lower resolution at wide zoom** (flag `shadowRes`). Below `TREE_LOD_ZOOM`, texels may grow to `SHADOW_FAR_TEXEL_PX = 0.9` screen pixels (high tier was ~0.45 px at every zoom, i.e. 4× oversampled by area). `shadow.radius` is rescaled by `oldTexel / newTexel`, so the penumbra keeps its world size. The medium tier is already near 0.9 px and barely changes.
+  - If the fitted window would need more than the tier's map, it is cropped rather than coarsened. The crop keeps the visible ground (the union of each in-view chunk's terrain-mesh bounds, so lifted hills are included) and trims only the tops of the tallest towers.
+- **Lower resolution at wide zoom** (flag `shadowRes`). Below `TREE_LOD_ZOOM` (with hysteresis: coarse below 0.69, fine above 0.81, so zooming across 0.75 does not reallocate the map each time), texels may grow to `SHADOW_FAR_TEXEL_PX = 0.9` screen pixels (high tier was ~0.45 px at every zoom, i.e. 4× oversampled by area). `shadow.radius` is rescaled by `oldTexel / newTexel`, so the penumbra keeps its world size. The medium tier is already near 0.9 px and barely changes.
 - **Static shadows refresh only when the sun moves noticeably** (flag `shadowSun`).
   - *Before:* the shadow map re-rendered every 0.002 of a day (every ~0.14 s at 1× speed) whatever the zoom, plus every 24 frames for moving casters.
-  - *Sun:* now the sun triggers a refresh only once a shadow tip of the tallest visible caster would move `SUN_SHIFT_PX = 1.5` screen pixels, measured from the sun direction at the last refresh. It is still never more often than the old 0.002 day step.
+  - *Sun:* now the sun triggers a refresh only once a shadow tip of the tallest caster (in view, or off-screen and casting in at the last refresh) would move `SUN_SHIFT_PX = 1.5` screen pixels, measured from the sun direction at the last refresh. It is still never more often than the old 0.002 day step.
   - *Moving casters:* traffic and boats refresh every 24 frames at near zoom (unchanged) and every 96 frames at far zoom, where a car's shadow is ~2 px.
   - *Unchanged:* camera moves, zoom changes and rotation still refresh immediately, as before.
 
@@ -47,17 +48,81 @@ Counted across the whole showcase with temporary counters: 422 street lamps (32.
 
 ### 6. Budget test (`src/__tests__/perfBudget.test.ts`)
 - Per-layer near **and** far triangle budgets for the whole 256² showcase (every chunk, renderer batch layout, via `measureSceneBudget`). Headroom is ~40% for building layers, which the districts work is still filling, and ~20–25% for terrain, water and trees.
-- Near LOD equals the full-detail build exactly, layer by layer. This is the "near visuals unchanged" guarantee: `measureSceneBudget(state, season, { lod: false })` builds with plain batches.
+- Near LOD equals the full-detail build exactly, layer by layer. This is the "near visuals unchanged" guarantee: `measureSceneBudget(state, season, { lod: false })` builds with plain batches. It runs on a representative ~20% of chunks (every 5th plus the bookmark chunks) so the default suite builds the whole map only once; the file runs in ~12 s.
 - Content-independent LOD ratios (far/near): ground < 0.6, trees < 0.25, buildings < 0.8, scene < 0.42. A builder that bypasses the LOD split fails these even when the content grows.
 - Shadow-fit math: receiver containment (random visible points), exact box projection, sun-side caster detection, map planning (old square gives exactly the tier size), window cropping, and a refresh policy that never refreshes faster than the old one.
 - The memoised surface sampler is bit-identical to `terrainSurfaceHeightAt` (20k probes).
 
 ### Bonus: chunk build time (`perf/surfaceMemo.ts`)
-Timing every builder showed **vegetation was ~70% of all chunk build time**. `terrainSurfaceHeightAt` rebuilds a tile's full terraced surface (36 Catmull-Rom/terrace/shore samples) on every call, and each tree probes it 5 times. A per-chunk memo with identical interpolation makes the vegetation builder about 2.6× faster. Chunk building is time-sliced on the main thread (2 ms per frame), so this shortens the time until off-screen chunks exist and reduces frame hitching on edits.
+Timing every builder showed **vegetation was ~70% of all chunk build time**. `terrainSurfaceHeightAt` rebuilds a tile's full terraced surface (36 Catmull-Rom/terrace/shore samples) on every call, and each tree probes it 5 times. A per-chunk memo with identical interpolation makes the vegetation builder about 2.8× faster (8.3–8.7 s to 2.9–3.1 s over the whole map; all builders 11.9 s to 6.3–7.1 s). `terrainSurfaceHeightAt` carries a note to keep the two in sync, and a test asserts they are bit-identical. Chunk building is time-sliced on the main thread (2 ms per frame), so this shortens the time until off-screen chunks exist and reduces frame hitching on edits.
 
 ## Numbers
 
-[[NUMBERS]]
+### Whole-map triangle budget (offline, `measureSceneBudget`, every chunk of the 256² showcase)
+
+| layer | near | far before perf round | far at checkpoint 195a678 | far now |
+|---|---|---|---|---|
+| ground | 1,292.9k | 1,292.9k (no LOD) | 830.8k | **625.3k** |
+| solid | 242.6k | 175.5k | 174.4k | 174.4k |
+| emissive | 51.4k | 26.7k | 26.7k | 26.7k |
+| glass | 3.2k | 2.5k | 2.5k | 2.5k |
+| metal | 49.7k | 29.3k | 29.3k | 29.3k |
+| water | 224.5k | 224.5k | 224.5k | 224.5k |
+| trees | 2,719.3k | 1,146.5k | 444.6k | 444.6k |
+| **total** | **4,583.7k** | **~2,897.9k** | 1,732.8k | **1,527.3k (−47% vs before the round)** |
+
+- "Before perf round" means `__perfAB = { farTrees: false, farThin: false }` with no terrain LOD.
+- Near is identical in every column; the test asserts this exactly on a representative chunk subset.
+- Far ground: −205.5k comes from the far blobs (this round) and −462k from the terrain merge (partial run).
+
+### Live `stats3D` (1440×900, high tier, SwiftShader, same bookmarks as `tools/capture.mjs`)
+
+Base = checkpoint 195a678; after = this branch (`captures/perf_internals/{base,after}_stats.json`).
+- "Main" = a frame without a shadow refresh; "shadow pass" = triangles a refresh frame adds.
+- Refreshes = shadow re-renders in 48 frames with the day cycle advancing at 1× (60 fps assumed).
+
+| shot | zoom | chunks drawn: base → in view + shadow-only | main tris (calls) | shadow pass tris | shadow map | refreshes / 48 frames |
+|---|---|---|---|---|---|---|
+| closeup | 2.6 | 8 → 7 + 3 | 437k → 436k (64 → 63) | 364k → 364k | 4096² → 4096×2560 | 6 → 3 |
+| downtown | 1.65 | 13 → 7 + 6 | 496k → 451k, −9% (67 → 64) | 452k → 377k, −17% | 4096² → 4096×2560 | 6 → 2 |
+| coast | 1.2 | 16 → 10 + 8 | 528k → 512k, −3% (83 → 78) | 437k → 410k, −6% | 4096² → 4096×2560 | 6 → 2 |
+| night | 1.5 | 11 → 10 + 6 | 511k → 511k (87 → 87) | 426k → 409k, −4% | 4096² → 4096×2560 | 6 → 2 |
+| wide | 0.55 | 40 → 32 + 22 | 514k → 454k, −12% (147 → 141) | 315k → 301k, −5% | 4096² → **2048×1024** | 6 → **0** |
+| wide04 | 0.4 | 65 → 50 + 42 | 678k → 574k, −15% (205 → 188) | 373k → 353k, −5% | 4096² → **2048×1024** | 6 → **0** |
+
+These captures predate two review fixes, which can only reduce shadow-pass work further:
+- the anti-sun caster filter;
+- running the shadow fit and caster test only on refresh frames.
+
+They also predate one fix that can raise the refresh rate slightly: taller off-screen casters now count toward the sun-shift test. Taking the shadow pass alone, wide zoom gains most from fill: the map has 1/8 of the texels.
+
+Average refresh cost over time (1× day cycle):
+- **Before:** about 1 frame in 8 paid for a full shadow pass (0.002-day step plus the 24-frame timer).
+- **After, near zoom:** about 1 in 16–24.
+- **After, wide zoom:** the 96-frame timer, plus a refresh whenever the sun has moved a shadow tip 1.5 px.
+
+### Visual A/B (same session, calm weather, all `__perfAB` flags off vs on; `captures/perf_internals/ab_*`, `abdiff_*`)
+
+| shot | mean abs diff (0–255) | pixels changed > 24 | mean RGB off → on |
+|---|---|---|---|
+| closeup | 1.54 | 1.74% | 105.4/111.9/97.7 → 105.4/111.7/97.6 |
+| downtown | 1.03 | 1.14% | identical |
+| coast | 1.12 | 1.13% | 84.2/111.1/103.9 → 84.3/111.1/103.9 |
+| night | 1.53 | 1.87% | 46.7/51.3/81.2 → 46.3/51.0/81.1 |
+| wide | 4.49 | 7.20% | 74.0/113.7/104.5 → 74.1/113.8/104.8 |
+| wide04 | 5.18 | 8.46% | 69.0/111.7/99.2 → 69.1/111.7/99.5 |
+
+- **Near shots:** the diff images show only moving traffic, pedestrians, ferries and water animation. Shadow shapes, softness and placement are unchanged.
+- **Wide shots:** the forest texture changes (far trees, thinning, blobs), and so do moving objects. City silhouettes, roofs and shadows read the same; mean colour is within 0.3.
+
+### Chunk build time (node, whole map, quiet machine, 2 passes each)
+
+| | vegetation | all builders + packing | worst chunk |
+|---|---|---|---|
+| `main` vegetation3d.ts | 8.3–8.7 s | 11.9 s | 183–222 ms |
+| this branch | 2.9–3.1 s (**~2.8× faster**) | 6.3–7.1 s (**−43%**) | 155–249 ms |
+
+Chunks build time-sliced at 2 ms per frame, so the whole map (all off-screen chunks) now finishes in roughly half the frames.
 
 ## Files
 - New: `src/render3d/perf/shadowFit.ts`, `src/render3d/perf/surfaceMemo.ts`, `docs/perf/chunk_worker.md`, this file.
@@ -69,5 +134,5 @@ Timing every builder showed **vegetation was ~70% of all chunk build time**. `te
 - **Far terrain** is still ~0.53M over the map: walls, strata slices and road/zone tiles. Cross-tile merging needs `terrain3d.ts` changes.
 - **Near trees** (2.7M over the map) are untouched by design (near visuals). The zoom band 0.75–1.1 still shows full trees over ~15–20 chunks. A mid LOD there would be the next big win if the art direction accepts it.
 - **Moving-caster shadows** still refresh on a timer (24 frames near, 96 far), so car shadows lag their cars between refreshes, as before. Correct per-frame vehicle shadows would need a separate small dynamic shadow map.
-- **Reallocation hitch:** the shadow-map reallocation on zoom costs one depth-target allocation (a few ms) a handful of times per zoom gesture.
+- **Reallocation hitch:** the shadow-map reallocation on zoom costs one depth-target allocation (a few ms) a handful of times per zoom gesture. Zooming across 0.69 / 0.81 reallocates once in each direction.
 - **Timing caveat:** live numbers were captured with SwiftShader (software GL, headless container), so frame times are not meaningful; triangles and draw calls are. Re-check frame time on a GPU with `__perfAB` A/B.
