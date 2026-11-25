@@ -107,7 +107,7 @@ const WALL_NEIGHBORS = new Set<string>([
   'sea_fort',
 ]);
 
-function isOpenWaterSide(lot: Lot, localSide: number): boolean {
+export function isOpenWaterSide(lot: Lot, localSide: number): boolean {
   const { f, tiles, tx, ty, w, h } = lot;
   const dirOf = (x: number, z: number): number => (z > 0 ? 0 : x > 0 ? 1 : z < 0 ? 2 : 3);
   const worldSide =
@@ -146,7 +146,7 @@ function isOpenWaterSide(lot: Lot, localSide: number): boolean {
 const BOAT_HULLS = [rgb('#e9e4d6'), rgb('#3f6f8c'), rgb('#b8503f'), rgb('#d9c48a')];
 
 /** Small moored boat floating at the waterline, long axis along u (alongU) or v. */
-function mooredBoat(f: Lot['f'], u: number, v: number, alongU: boolean, seed: number, boarded: boolean): void {
+export function mooredBoat(f: Lot['f'], u: number, v: number, alongU: boolean, seed: number, boarded: boolean): void {
   const s = f.b.s, m = f.b.m;
   const wy = WATER_Y - f.y0;
   const hull = BOAT_HULLS[Math.abs(seed) % BOAT_HULLS.length];

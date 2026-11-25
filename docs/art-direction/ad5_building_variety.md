@@ -81,3 +81,17 @@ An empty zoned tile becomes a tidy lot: either mown grass or a gravel pad (`#a59
   - transit depot: sawtooth bus garage;
   - amphitheatre: bandshell over grass terraces.
 - Each new design contrasts with the original, for example modern against historic, or rectangular against oval. Realm colour appears on the stadium seating and the buses, so landmarks still read as belonging to their realm.
+
+## 6. Round 5: industry and the port
+- **Audit.** Factories before era 4 had one look (a brick sawtooth foundry), workshops had one look, and port quays were leisure promenades even in a busy harbour. Nothing in the port stored liquids, and nothing read as an old dock warehouse.
+- **Direction.** Each new design is a recognisable piece of industrial history, so an industrial district reads as layered over time:
+  - the multi-storey textile mill with its stair tower and chimney (1830–1900);
+  - the bonded dock warehouse on cast-iron columns (1840s);
+  - the maltings with its pyramid kilns and white cowls (1850–1920);
+  - the reinforced-concrete daylight factory (1910–30);
+  - the Quonset hut (1940s);
+  - the working quay with transit shed, rail spur and crane (1900–60);
+  - the tank farm and the distribution centre (modern).
+- **Silhouettes.** The textile mill's chimney, the maltings' cowls, the tank farm's cylinders and the Quonset's barrel each give a skyline shape that the existing industrial set lacks.
+- **Rules kept.** Fine props are in `detail()`. Derelict lots are dark and do not smoke. Powered lots keep a light that is not detail-only, with `e >= 0.9`. Each type keeps its original design on part of its lots.
+

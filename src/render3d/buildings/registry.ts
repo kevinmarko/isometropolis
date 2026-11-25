@@ -33,6 +33,16 @@ import {
   buildMetroPavilion,
   buildTudorManor,
 } from './civicVariants.ts';
+import {
+  buildBondedWarehouse,
+  buildDaylightFactory,
+  buildDistributionCentre,
+  buildMaltings,
+  buildQuonsetWorkshop,
+  buildTankFarm,
+  buildTextileMill,
+  buildWorkingQuay,
+} from './industrialVariants.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -119,9 +129,25 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
     case 'house':
       return d === 'oldtown' ? (l) => BASE_BUILDERS.house({ ...l, style: 'medieval', era: Math.max(2, l.era) }) : null;
     case 'warehouse':
+      // AD5 round 5: dock warehouses on the old waterfront, tank farms in the modern port, sheds inland
+      if ((d === 'port' || d === 'portFringe') && lot.era >= 2 && lot.era <= 3 && v2 < 0.5) return buildBondedWarehouse;
+      if (d === 'port' && lot.era >= 4 && v2 < 0.3) return buildTankFarm;
       if (d === 'port' && lot.era >= 3) return roll < 0.75 ? buildCorrugatedShed : null;
+      if (d !== 'port' && lot.era >= 4 && v2 < 0.35) return buildDistributionCentre;
       if (d !== 'port' && lot.era >= 3 && roll < 0.6) return buildLoftWarehouse;
       return null;
+    // AD5 round 5: industrial alternatives. Each keeps the base design part of the time so cities differ.
+    case 'factory':
+      if (lot.era >= 2 && lot.era <= 3 && v2 < 0.4) return buildTextileMill;
+      if (lot.era === 3 && v2 < 0.7) return buildDaylightFactory;
+      if (lot.era === 4 && v2 < 0.35) return buildDaylightFactory;
+      return null;
+    case 'workshop':
+      return lot.era >= 3 && d !== 'oldtown' && v2 < 0.35 ? buildQuonsetWorkshop : null;
+    case 'granary':
+      return lot.era >= 2 && lot.era <= 4 && v2 < 0.45 ? buildMaltings : null;
+    case 'quay':
+      return d === 'port' && lot.era >= 3 && v2 < 0.6 ? buildWorkingQuay : null;
     default:
       return null;
   }
@@ -129,8 +155,11 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
 
 const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'warehouse', 'quay', 'dock', 'emporium', 'tavern', 'stadium', 'opera_house', 'botanical_dome', 'mayors_manor', 'metro_station', 'transit_depot', 'amphitheater']);
 
+/** AD5 round 5: industrial types that pick a variant design (kept apart from DISTRICT_TYPES to ease merges). */
+const AD5_INDUSTRY_TYPES = new Set<M2BuildingStructureType>(['factory', 'workshop', 'granary']);
+
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
-  if (!DISTRICT_TYPES.has(st)) return base;
+  if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st)) return base;
   return (lot: Lot): void => {
     if (!lot.district) lot.district = lotDistrict(lot);
     const v = districtVariant(st, lot, lot.district);

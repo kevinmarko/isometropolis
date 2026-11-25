@@ -93,6 +93,28 @@ With round 3 included, whole-map `perfBudget` triangles are 4,586.9k near and 1,
 
 A note on the visual check: the first biome capture rendered dark grey. That happened because I had placed the lot away from any road, so the sim marked it abandoned and it rendered in weathered colours. That is correct behaviour. Placed beside a road, the domes render pale as intended.
 
+### Round 5: industrial and port designs (`industrialVariants.ts`)
+Before this round, every factory before era 4 was the same brick sawtooth foundry, every workshop was one shed, and a port quay was a leisure promenade even in a working harbour. The new designs live in their own file, `industrialVariants.ts`, so `industrial.ts` keeps its base builders (only `isOpenWaterSide` and `mooredBoat` became exports). `registry.ts` routes lots to them with the same stable per-lot roll (`lot.r(402)`) as the earlier rounds, and every type keeps its original design on a share of its lots.
+
+| Type | When it is picked | New design | Near tris (1x1 / 2x2) | Base design (1x1 / 2x2) |
+|---|---|---|---|---|
+| `factory` | era 2–3, 40% | **Brick textile mill**: 4–6 storeys of small windows with floor bands, a stair tower with a clock (lit at night) and a pyramid roof on the street face, a shallow hipped slate roof, a gabled engine house, a tall round chimney that smokes unless the mill is derelict, bales and a lorry in the yard | 967 / 1423 | 930 / 1162 |
+| `factory` | era 3, a further 30%; era 4, 35% | **Concrete daylight factory**: an exposed frame of piers and spandrels with every bay filled by steel-sash glazing, a glazed roof monitor, a rooftop water tank, a name board on the parapet whose letters glow at night (`e = 0.95`), loading doors under a canopy on half of the ground floor | 658 / 1118 | |
+| `warehouse` | inland, era 4+, 35% (before the loft conversion) | **Distribution centre**: a low box in two-tone cladding with a brand stripe, a row of dock doors with seals (trailers backed into about half), a glazed two-storey office pod, a lit brand logo (`e = 0.95`), roof lights, a floodlight mast (`e = 1`) | ~650 / ~1350 | 384 / 580 |
+| `warehouse` | port or port fringe, era 2–3, 50% | **Bonded dock warehouse** (after Liverpool's Albert Dock): brick upper floors carried on squat cast-iron Doric columns over the quay apron, arched doors in the recessed ground storey, a central stack of loophole doors under a hoist jib, a low hipped roof, gas lanterns on the end piers (`e = 1`), a rail line and bollards on the apron | 1117 / 1938 | |
+| `warehouse` | port, era 4+, 30% (before the corrugated shed) | **Tank farm**: white storage tanks with cone roofs and company bands inside a concrete bund wall (2 on a 1x1 lot, about 6 bigger ones on a 2x2), ladder cages, a pipe rack to a covered tanker loading gantry, a control hut, two floodlight masts | 616 / 1148 | |
+| `workshop` | era 3+, not old town, 35% | **Quonset hut workshop**: corrugated half-cylinder huts on a concrete kerb with painted or timber end walls and sliding doors; one hut gets a lean-to bay with a car on blocks, a big lot gets two huts; a sign board whose lamp stays lit | 421 / 732 | 534 / 603 |
+| `granary` | era 2–4, 45% | **Maltings**: a long low brick block of malting floors with small shuttered windows, a timber hoist lucam breaking the eaves, and one or two square kilns with steep pyramid roofs and white louvred cowls (steam while working) | 525 / 823 | 666 / 1130 |
+| `quay` | port, era 3+, 60% | **Working quay**: the same seawall coping as the promenade quay, but a concrete apron with a corrugated transit shed on the landward half, a rail spur with goods wagons along the berth, a container stack, the harbour crane on the open-water side, fender pilings and sometimes a tug | 751 (1x1) | 658 (1x1) |
+
+Whole-map `perfBudget` triangles with round 5 are 4,654.7k near and 1,744.8k far, against 4,654.6k / 1,744.5k on `main`: flat, because the showcase has few industrial lots of the right era and district. The cost table above is the average over 12 seeds on a street lot.
+
+Design notes:
+- **Every lit design keeps a light that is not detail-only.** `lampPost` draws only in the near LOD, so a building whose only night light is a lamp post goes dark when you zoom out. Each design has at least one light outside `detail()` with `e >= 0.9`: the mill clock, the daylight factory's letters, the distribution centre's logo and mast, the Quonset sign lamp, the maltings mast, the bonded warehouse's pier lanterns, the tank farm's masts and the quay's mast.
+- **Fewer, bigger tanks.** The first tank farm placed about 20 small tanks on a 2x2 lot and read as a tray of tins. The radius now grows with the lot, which gives the scale of a real depot.
+- **Shallow roofs on big blocks.** A hipped roof with a fixed rise looked enormous on a 2x2 mill. The mill and the bonded warehouse now cap the rise at 9% of the depth. Real mills and dock warehouses had low roofs that you barely see from the street.
+- **Merge-friendly routing.** The new types (`factory`, `workshop`, `granary`) join routing through a separate `AD5_INDUSTRY_TYPES` set rather than an edit to the `DISTRICT_TYPES` line, and the new tests are in their own file. That keeps this branch independent of round 4 (kevinmarko/isometropolis#15), which edits those lines.
+
 ### Port (`archetypes.ts`)
 - `buildCorrugatedShed`: 45% of sheds now have brick gable-end walls under a corrugated barrel roof with a ridge ventilator.
 - `buildLoftWarehouse`: 40% get a glass-and-steel penthouse with a timber terrace and steel balconies on alternate bays. Window frames come in black, bottle green or oxblood.
@@ -150,6 +172,11 @@ Average cost per lot, 1x1, from 12 seeds:
   - The round 2 shop and office builders are in the same coplanar, degenerate-triangle and dark-lot sweeps.
   - Unlit and abandoned lots have zero emissive. Lit shop signs reach `e >= 0.9`.
   - Empty lots are clean alone and when merged into one parcel, and are never emissive.
+- `src/__tests__/industrialVariety.test.ts` (round 5, in `HEAVY_TESTS`, ~25 s) checks the industrial and port designs:
+  - The seven land designs build clean geometry (finite, no degenerate triangles, no coplanar z-fighting) and stay inside the lot and above ground on 1x1, 2x1 and 2x2 lots, on mid-block and corner streets, across their eras.
+  - The working quay is clean on lots with water at the front or the side. Only the crane, pilings and boats may reach over the water.
+  - Unlit and derelict lots have zero emissive. Powered lots keep a light with `e >= 0.9`.
+  - The registry really picks each new design for its type, district and era, and keeps the base design on some lots.
 - These still pass: T5-01, T5-07, the dark-lot emissive test, `buildingLod.test.ts`, `perfBudget.test.ts`, the `graphicsMeshAndCache` silhouette pins and the r2 zone-pad overlay test.
 
 ## Captures
