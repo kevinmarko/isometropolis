@@ -3021,6 +3021,8 @@ export interface AiPlanOpts {
   /** Kinds to ignore (e.g. no site found or unaffordable this tick). */
   skip?: ReadonlySet<StructureType>;
   tick: number;
+  /** Site lookup shared with the build loop, so one planning pass searches each kind at most once. */
+  siteFor?: (kind: StructureType) => Tile | null;
 }
 
 /**
@@ -3041,6 +3043,7 @@ export function chooseAiBuild(
   const skip = o.skip;
   const cpu = o.computer;
   const have = (t: StructureType, v: number): number => v + (pend[t] ?? 0);
+  const siteFor = o.siteFor ?? ((k: StructureType) => findBuildSiteForCiv(ctx, civ, k));
   const tgt = (k: AiScaleKey): number => (cpu ? aiScaledTarget(k, pop) : 1);
   const res: { d: StructureType | null } = { d: null };
   const pick = (t: StructureType, cond: boolean | (() => boolean)): void => {
@@ -3065,11 +3068,11 @@ export function chooseAiBuild(
   pick('granary', have('granary', stat.granaries) < tgt('granary') && stat.farms >= 2);
   pick('shrine', have('shrine', stat.shrines) < 1 + Math.floor(era / 2) + (cpu ? Math.floor(pop / 600) : 0));
   pick('academy', have('academy', stat.academies) < 1 + Math.floor(era / 2) + (cpu ? Math.floor(pop / 700) : 0));
-  pick('dock', () => stat.docks < 1 && have('dock', 0) < 1 && !!findBuildSiteForCiv(ctx, civ, 'dock'));
-  pick('mine', () => have('mine', stat.mines) < tgt('mine') && !!findBuildSiteForCiv(ctx, civ, 'mine'));
+  pick('dock', () => stat.docks < 1 && have('dock', 0) < 1 && !!siteFor('dock'));
+  pick('mine', () => have('mine', stat.mines) < tgt('mine') && !!siteFor('mine'));
   pick(
     'lighthouse',
-    () => stat.lighthouses < 1 && stat.docks >= 1 && pop >= 12 && !!findBuildSiteForCiv(ctx, civ, 'lighthouse')
+    () => stat.lighthouses < 1 && stat.docks >= 1 && pop >= 12 && !!siteFor('lighthouse')
   );
   pick('market', have('market', stat.markets) < tgt('market'));
   pick('tavern', have('tavern', stat.taverns) < tgt('tavern') && pop >= 14);
@@ -3119,7 +3122,7 @@ export function chooseAiBuild(
   );
   pick('cathedral', stat.cathedrals < 1 && era >= 2 && pop >= 36);
   pick('museum', stat.museums < 1 && era >= 3 && pop >= 44);
-  pick('service_plaza', () => stat.servicePlazas < 1 && era >= 3 && !!findBuildSiteForCiv(ctx, civ, 'service_plaza'));
+  pick('service_plaza', () => stat.servicePlazas < 1 && era >= 3 && !!siteFor('service_plaza'));
   pick('observation_tower', stat.skyNeedles < 1 && era >= 4 && pop >= 56);
   pick('forge', have('forge', stat.forges) < tgt('forge') && pop >= 10);
   pick('factory', have('factory', stat.factories) < tgt('factory') && era >= 3 && (cpu || civ.stone >= 28));
@@ -3957,6 +3960,12 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       const blueprintCap = aiMaxBlueprints(civ.population, isComputer);
       const pending: Partial<Record<StructureType, number>> = {};
       const skip = new Set<StructureType>();
+      // Site searches are whole-territory scans: remember each result until something is placed
+      const siteCache = new Map<StructureType, Tile | null>();
+      const siteFor = (k: StructureType): Tile | null => {
+        if (!siteCache.has(k)) siteCache.set(k, findBuildSiteForCiv(ctx, civ, k));
+        return siteCache.get(k) ?? null;
+      };
       let built = 0;
       // A pick that cannot be afforded or sited is skipped so the next wish still gets its chance this tick
       for (let attempt = 0; attempt < maxBuilds + 2 && built < maxBuilds; attempt++) {
@@ -3966,6 +3975,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           pending,
           skip,
           tick: ctx.totalTicks,
+          siteFor,
         });
         if (!desired) break;
         const def = STRUCTURE_DEFS[desired];
@@ -3976,7 +3986,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           skip.add(desired);
           continue;
         }
-        const site = findBuildSiteForCiv(ctx, civ, desired);
+        const site = siteFor(desired);
         if (!site) {
           skip.add(desired);
           continue;
@@ -3990,6 +4000,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           continue;
         }
         placeAiStructure(ctx, civ, site, desired);
+        siteCache.clear(); // the map just changed
         pending[desired] = (pending[desired] ?? 0) + 1;
         built++;
       }
