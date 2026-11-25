@@ -8393,6 +8393,9 @@ function drawZonePad(
   const emptyLot = t.structure === 'none' || t.structure === 'ruins';
   // In 3D mode, built buildings must never be covered by 2D zoning diamonds or 3x3 parcel gridlines.
   if (overlayOnly && !emptyLot) return;
+  // AD5: in 3D, empty zoned lots are real geometry (buildEmptyLot); the translucent pad + parcel lines read as
+  // brown "cracked ground" decals over the grass, so only draw it while zoning (overlay or zone tool active).
+  if (overlayOnly && overlay !== 'zoning' && !activeTool.startsWith('zone_')) return;
   const showFull = overlayOnly ? emptyLot : (emptyLot || overlay === 'zoning' || activeTool.startsWith('zone_'));
   const hw = w * 0.44;
   const hh = h * 0.44;
