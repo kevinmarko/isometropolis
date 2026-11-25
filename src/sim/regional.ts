@@ -350,7 +350,7 @@ export function isNonHostileRelation(rel: RelationState | undefined): boolean {
 }
 
 export interface CivLaborInput {
-  civ: Pick<Civilization, 'id' | 'population' | 'taxRate' | 'relations'>;
+  civ: Pick<Civilization, 'id' | 'population' | 'taxRate' | 'relations' | 'diplomacyStandings'>;
   workforce: number;
   jobsAvailable: number;
 }
@@ -578,12 +578,18 @@ export function evaluateCrossCivLabor(
         const sSum = summaries[sender.civ.id];
         const hSum = summaries[host.civ.id];
 
+        const st =
+          sender.civ.diplomacyStandings?.[host.civ.id] ??
+          host.civ.diplomacyStandings?.[sender.civ.id];
+        const diploWageMult =
+          (st?.embargoActive ? 0.6 : 1.0) * (st?.sisterCityCompact ? 1.25 : 1.0);
+
         sSum.residentsWorkingAbroad += flow;
         sSum.roadCommuters += modes.road;
         sSum.railCommuters += modes.rail;
         sSum.ferryCommuters += modes.ferry;
         sSum.netWageTaxGold = Number(
-          (sSum.netWageTaxGold + flow * 0.12 * (0.5 + sender.civ.taxRate / 100)).toFixed(2)
+          (sSum.netWageTaxGold + flow * 0.12 * (0.5 + sender.civ.taxRate / 100) * diploWageMult).toFixed(2)
         );
 
         hSum.foreignWorkersIn += flow;
@@ -591,7 +597,7 @@ export function evaluateCrossCivLabor(
         hSum.railCommuters += modes.rail;
         hSum.ferryCommuters += modes.ferry;
         hSum.netWageTaxGold = Number(
-          (hSum.netWageTaxGold + flow * 0.18 * (0.5 + host.civ.taxRate / 100)).toFixed(2)
+          (hSum.netWageTaxGold + flow * 0.18 * (0.5 + host.civ.taxRate / 100) * diploWageMult).toFixed(2)
         );
         hSum.sharedLaborPool += flow;
       };

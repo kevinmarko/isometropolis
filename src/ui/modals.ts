@@ -19,6 +19,18 @@ import {
 } from '../sim/districts.ts';
 import { BUSINESS_DEAL_DEFS, BUSINESS_DEAL_ORDER, computeActiveDealsEffects } from '../sim/deals.ts';
 import {
+  ALLIANCE_TRUST_REQ,
+  COMPACT_TRUST_REQ,
+  CULTURAL_ENVOY_FAITH_COST,
+  REGIONAL_BID_BOOST_FAITH_COST,
+  REGIONAL_BID_BOOST_GOLD_COST,
+  REGIONAL_BID_DEFS,
+  SISTER_CITY_COMPACT_GOLD_COST,
+  TRADE_PACT_TRUST_REQ,
+  computeRegionalCompetition,
+  getStandingWith,
+} from '../sim/diplomacy.ts';
+import {
   FACTION_DEFS,
   FACTION_ORDER,
   createInitialFactions,
@@ -851,6 +863,15 @@ export class ModalsController {
       };
       const ferryLinesCount = sys.ferryLinesCount ?? 0;
       const powerLoadPct = sys.powerLoadPct ?? 0;
+      const compMap = computeRegionalCompetition(state);
+      const rComp = compMap.get(chosen.id) ?? chosen.regionalCompetition;
+      const poachTxt = rComp
+        ? rComp.poachedWorkersDelta > 0
+          ? `+${rComp.poachedWorkersDelta} attracted`
+          : rComp.poachedWorkersDelta < 0
+            ? `${rComp.poachedWorkersDelta} poached by rivals`
+            : 'Balanced (0)'
+        : 'Balanced';
       this.cityRegionalBody.innerHTML = `
         <div class="regional-grid">
           <div class="regional-card">
@@ -882,6 +903,12 @@ export class ModalsController {
             <div class="insp-k">Abroad: <strong>${labor.residentsWorkingAbroad}</strong> · Foreign Workers In: <strong>${labor.foreignWorkersIn}</strong></div>
             <div class="insp-k">Road: <strong>${labor.roadCommuters}</strong> · Rail: <strong>${labor.railCommuters}</strong> · Ferry: <strong>${labor.ferryCommuters}</strong></div>
             <div class="insp-k">Shared Pool: <strong>${labor.sharedLaborPool}</strong> · Net Wage/Tax: <strong>${labor.netWageTaxGold >= 0 ? '+' : ''}${labor.netWageTaxGold.toFixed(1)}🪙/t</strong></div>
+          </div>
+          <div class="regional-card">
+            <strong>🏆 Regional Competition &amp; Tourism</strong>
+            <div class="insp-k">Rank: <strong>#${rComp?.rank ?? 1}</strong> (Score ${rComp?.competitivenessScore ?? 50}) · Trophies: <strong>${chosen.regionalTrophies ?? 0}</strong></div>
+            <div class="insp-k">Visitor Share: <strong>${rComp?.tourismSharePct ?? 25}%</strong> · Commuter Poaching: <strong>${esc(poachTxt)}</strong></div>
+            <div class="insp-k">Competition Net: <strong>${(rComp?.competitionGoldPerTick ?? 0) >= 0 ? '+' : ''}${(rComp?.competitionGoldPerTick ?? 0).toFixed(1)}🪙/t</strong> · Border Smog Sent/Rcvd: <strong>${rComp?.transboundarySmogSent ?? 0} / ${rComp?.transboundarySmogReceived ?? 0}</strong></div>
           </div>
         </div>
       `;
@@ -1349,11 +1376,33 @@ export class ModalsController {
         const vassalBadge = suzerain
           ? ` · <strong style="color:#fde047">👑 Vassal of ${esc(suzerain.name)}</strong>`
           : '';
+        const standing = !isChosen ? getStandingWith(chosen, civ.id) : null;
+        const civComp = civ.regionalCompetition;
+        const standingColor =
+          !standing
+            ? '#94a3b8'
+            : standing.trust >= 70
+              ? '#4ade80'
+              : standing.trust >= 45
+                ? '#38bdf8'
+                : '#f87171';
+        const standingHtml = standing
+          ? `<div class="insp-k" style="margin-top:4px;">
+              Standing: <strong style="color:${standingColor}">${standing.trust}/100 (${esc(standing.tier.replace('_', ' ').toUpperCase())})</strong>
+              · ${esc(standing.driverSummary)}
+              ${standing.embargoActive ? ' · <strong style="color:#f87171">🚫 Tariff Embargo (-45% trade)</strong>' : ''}
+              ${standing.sisterCityCompact ? ' · <strong style="color:#4ade80">📜 Sister-City Compact (+25% trade &amp; commuters)</strong>' : ''}
+              ${standing.borderSmogSpillover > 0 ? ` · 💨 Smog Spillover: ${standing.borderSmogSpillover}` : ''}
+            </div>`
+          : '';
+        const compBadge = civComp
+          ? ` · Rank #${civComp.rank} (${civComp.tourismSharePct}% Visitors · Tax ${civ.taxRate ?? 9}%)`
+          : '';
         return `<section class="modal-section">
           <div class="advisor-top">
             <div>
               <strong style="color:${civ.color}">${esc(civ.name)}</strong>
-              <span class="insp-k"> · ${esc(ERA_DEFS[civ.era].name)} · ${civ.cities.length || 1} Cities · ${civ.health}% Health · ${stDef.icon} ${esc(stDef.label)}${vassalBadge}</span>
+              <span class="insp-k"> · ${esc(ERA_DEFS[civ.era].name)} · ${civ.cities.length || 1} Cities · ${civ.health}% Health · ${stDef.icon} ${esc(stDef.label)}${esc(compBadge)}${vassalBadge}</span>
             </div>
             <div>
               ${
@@ -1373,20 +1422,23 @@ export class ModalsController {
             🌾 ${Math.floor(civ.food)} · 🪵 ${Math.floor(civ.wood)} · 🪨 ${Math.floor(civ.stone)} · 🪙 ${Math.floor(civ.gold)} ·
             ⚔️ ${soldiers} Forces (${veterans}★ Vet) · 📚 ${scholars} Scholars · ⛵ ${ships} Ships · 🎈 ${skyships} Skyships
           </div>
+          ${standingHtml}
           ${
             !isChosen
               ? `<div class="diplo-row">
                   <span class="insp-k">Treaty:</span>
-                  <button type="button" class="${rel === 'alliance' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="alliance">Alliance</button>
-                  <button type="button" class="${rel === 'trade' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="trade">Trade Pact</button>
+                  <button type="button" class="${rel === 'alliance' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="alliance" title="Requires ${ALLIANCE_TRUST_REQ}+ Trust &amp; 25⚡ Faith">Alliance</button>
+                  <button type="button" class="${rel === 'trade' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="trade" title="Requires ${TRADE_PACT_TRUST_REQ}+ Trust &amp; no Embargo">Trade Pact</button>
                   <button type="button" class="${rel === 'neutral' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="neutral">Peace</button>
                   <button type="button" class="${rel === 'war' ? 'danger-action-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="war">Rivalry War</button>
                 </div>
                 <div class="diplo-row">
                   <span class="insp-k">Envoys:</span>
                   <button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="alliance">Bless Alliance (25⚡)</button>
-                  <button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="gift">Send Gift (30🪙)</button>
-                  <button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="tribute">Demand Tribute</button>
+                  <button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="gift">Send Gift (30🪙 · +18♥)</button>
+                  <button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="envoy">🕊️ Cultural Envoy (${CULTURAL_ENVOY_FAITH_COST}⚡ · +16♥)</button>
+                  <button type="button" class="${standing?.sisterCityCompact ? 'primary-btn' : 'secondary-btn'}" data-action-civ="${civ.id}" data-diplo-action="compact" ${standing?.sisterCityCompact ? 'disabled' : ''}>📜 ${standing?.sisterCityCompact ? 'Compact Active' : `Sister-City (${SISTER_CITY_COMPACT_GOLD_COST}🪙 · ${COMPACT_TRUST_REQ}♥)`}</button>
+                  <button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="tribute">Demand Tribute (-18♥)</button>
                   ${
                     civ.vassalOf === chosen.id
                       ? `<button type="button" class="primary-btn" data-action-civ="${civ.id}" data-diplo-action="annex_vassal">🏛️ Annex Vassal (40⚡)</button>`
@@ -1521,7 +1573,66 @@ export class ModalsController {
       </section>
     `;
 
-    this.pantheonBody.innerHTML = patronSection + victorySection + regionalSection + relicSection + civSections;
+    const compMap = computeRegionalCompetition(state);
+    const activeBid = state.activeRegionalBid;
+    const bidDef = activeBid ? REGIONAL_BID_DEFS[activeBid.kind] : null;
+    const rankedRealms = state.civs
+      .filter((c) => c.isAlive)
+      .sort(
+        (a, b) =>
+          (compMap.get(b.id)?.competitivenessScore ?? 0) -
+          (compMap.get(a.id)?.competitivenessScore ?? 0)
+      );
+    const competitionBannerHtml = `
+      <section class="modal-section" id="pantheon-competition-section">
+        <div class="advisor-top">
+          <strong>🏆 Continental Competitiveness &amp; Summit Bidding</strong>
+          <span class="insp-v">Trophies Won: ${chosen.regionalTrophies ?? 0}</span>
+        </div>
+        <div class="regional-grid" style="margin-top:6px;">
+          ${rankedRealms
+            .map((rciv) => {
+              const p = compMap.get(rciv.id);
+              return `<div class="regional-card" style="${rciv.id === chosen.id ? 'border-color:var(--gold);' : ''}">
+                <strong>#${p?.rank ?? 1} <span style="color:${rciv.color}">${esc(rciv.name)}</span></strong>
+                <div class="insp-k">Score: <strong>${p?.competitivenessScore ?? 50}</strong> · Visitors: <strong>${p?.tourismSharePct ?? 25}%</strong> · Tax: <strong>${rciv.taxRate ?? 9}%</strong></div>
+                <div class="insp-k">Commuter Poaching: <strong>${(p?.poachedWorkersDelta ?? 0) >= 0 ? '+' : ''}${p?.poachedWorkersDelta ?? 0}</strong> (${(p?.competitionGoldPerTick ?? 0) >= 0 ? '+' : ''}${(p?.competitionGoldPerTick ?? 0).toFixed(1)}🪙/t)</div>
+              </div>`;
+            })
+            .join('')}
+        </div>
+        ${
+          activeBid && bidDef
+            ? `<div class="regional-card" style="margin-top:8px;border-color:var(--gold);">
+                <div class="advisor-top">
+                  <strong>${bidDef.icon} Active Bid: ${esc(activeBid.title)} (${activeBid.remainingTicks}t left)</strong>
+                  <span class="insp-v">Leader: ${esc(state.getCiv(activeBid.leaderCivId ?? 0)?.name ?? 'None')}</span>
+                </div>
+                <div class="insp-k">${esc(activeBid.summary)}</div>
+                <div class="insp-k" style="margin-top:4px;">
+                  Scores: ${rankedRealms.map((rc) => `${esc(rc.name)}: <strong>${activeBid.scoresByCiv[rc.id] ?? 0}</strong>`).join(' · ')}
+                </div>
+                <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">
+                  <button type="button" class="primary-btn" data-boost-bid="gold">🏗️ Sponsor Pavilion (+25 pts · ${REGIONAL_BID_BOOST_GOLD_COST}🪙)</button>
+                  <button type="button" class="secondary-btn" data-boost-bid="faith">✨ Bless Delegation (+25 pts · ${REGIONAL_BID_BOOST_FAITH_COST}⚡)</button>
+                </div>
+              </div>`
+            : `<div class="insp-k" style="margin-top:6px;">Next Continental Summit Bid opens automatically in Age II+ every 18 ticks — keep Land Value, Transit &amp; Seaports competitive!</div>`
+        }
+      </section>
+    `;
+
+    this.pantheonBody.innerHTML =
+      patronSection + victorySection + competitionBannerHtml + regionalSection + relicSection + civSections;
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-boost-bid]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = (btn.dataset.boostBid as 'gold' | 'faith') || 'gold';
+        const res = state.boostRegionalBid(mode);
+        this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+        this.renderPantheon();
+      });
+    });
 
     document.getElementById('btn-trigger-festival')?.addEventListener('click', () => {
       if (state.triggerStreetFestival()) {
@@ -1587,6 +1698,17 @@ export class ModalsController {
           this.deps.onStateMutated('Sign Peace or Send Gift (30🪙) before opening a Trade Pact.', 'click');
           return;
         }
+        if (!state.infiniteMana && rel === 'trade' && curRel !== 'trade') {
+          const st = getStandingWith(state.getChosenCiv(), otherId);
+          if (st.embargoActive) {
+            this.deps.onStateMutated('Lift the rival Tariff Embargo (scrub border smog or send a Cultural Envoy) before trading!', 'click');
+            return;
+          }
+          if (st.trust < TRADE_PACT_TRUST_REQ) {
+            this.deps.onStateMutated(`Need ${TRADE_PACT_TRUST_REQ}+ Trust (have ${st.trust}/100) — send a Gift or Cultural Envoy first.`, 'click');
+            return;
+          }
+        }
         state.setDiplomacy(state.chosenCivId, otherId, rel);
         this.deps.onStateMutated(undefined, 'click');
         this.renderPantheon();
@@ -1601,7 +1723,9 @@ export class ModalsController {
           | 'gift'
           | 'tribute'
           | 'vassalize'
-          | 'annex_vassal';
+          | 'annex_vassal'
+          | 'envoy'
+          | 'compact';
         const res = state.executeDiplomacyAction(otherId, action);
         this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
         this.renderPantheon();

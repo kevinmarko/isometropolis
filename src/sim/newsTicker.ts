@@ -58,6 +58,53 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     }
   }
 
+  if (ctx.activeRegionalBid) {
+    const bid = ctx.activeRegionalBid;
+    const leader = bid.leaderCivId !== null ? ctx.getCiv(bid.leaderCivId) : undefined;
+    const leaderScore = bid.leaderCivId !== null ? (bid.scoresByCiv[bid.leaderCivId] ?? 0) : 0;
+    headlines.push({
+      id: `rbid-${bid.id}-${bid.remainingTicks}`,
+      text: `🏆 Regional Bid (${bid.remainingTicks}t left): "${bid.title}" — ${leader?.name ?? 'Solaris'} leads (${leaderScore} pts)!`,
+      severity: leader?.id === chosen.id ? 'good' : 'deal',
+      focusTile: cap,
+    });
+  }
+
+  if (chosen.diplomacyStandings) {
+    for (const st of Object.values(chosen.diplomacyStandings)) {
+      if (!st) continue;
+      const other = ctx.getCiv(st.otherCivId);
+      if (!other || !other.isAlive) continue;
+      if (st.embargoActive && (chosen.relations[other.id] ?? 'neutral') !== 'war') {
+        headlines.push({
+          id: `embargo-${other.id}`,
+          text: `🚫 Tariff Embargo: ${other.name} sanctions ${chosen.name} (Trust ${st.trust}/100${st.borderSmogSpillover > 0 ? ` · Smog ${st.borderSmogSpillover}` : ''})!`,
+          severity: 'warn',
+          focusTile: other.capital ?? cap,
+        });
+      }
+    }
+  }
+
+  if (chosen.regionalCompetition) {
+    const rc = chosen.regionalCompetition;
+    if (rc.poachedWorkersDelta <= -3) {
+      headlines.push({
+        id: `poach-loss-${rc.poachedWorkersDelta}`,
+        text: `📉 Regional Competition: Rivals poaching ${Math.abs(rc.poachedWorkersDelta)} skilled commuters (${rc.competitionGoldPerTick.toFixed(1)}🪙/t) — trim taxes or boost transit!`,
+        severity: 'warn',
+        actionKind: 'city_hall',
+      });
+    } else if (rc.rank === 1 && rc.poachedWorkersDelta >= 3) {
+      headlines.push({
+        id: `poach-win-${rc.tourismSharePct}`,
+        text: `🌟 Regional #1 Magnet: ${chosen.name} captures ${rc.tourismSharePct}% continental visitors (+${rc.competitionGoldPerTick.toFixed(1)}🪙/t)!`,
+        severity: 'good',
+        actionKind: 'city_hall',
+      });
+    }
+  }
+
   if (stats && stats.topBottlenecks.length > 0) {
     const top = stats.topBottlenecks[0];
     headlines.push({

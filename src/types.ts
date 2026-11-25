@@ -582,6 +582,45 @@ export interface CivicDilemma {
   severity?: 'warn' | 'urgent';
 }
 
+export type DiplomaticStandingTier = 'hostile' | 'wary' | 'cordial' | 'trusted' | 'sworn_ally';
+
+export interface BilateralStanding {
+  otherCivId: number;
+  trust: number;
+  tier: DiplomaticStandingTier;
+  trend: number;
+  borderSmogSpillover: number;
+  embargoActive: boolean;
+  sisterCityCompact: boolean;
+  driverSummary: string;
+}
+
+export interface RegionalCompetitionProfile {
+  civId: number;
+  competitivenessScore: number;
+  rank: number;
+  tourismSharePct: number;
+  poachedWorkersDelta: number;
+  competitionGoldPerTick: number;
+  transboundarySmogSent: number;
+  transboundarySmogReceived: number;
+}
+
+export type RegionalBidKind = 'worlds_fair_bid' | 'maritime_regatta' | 'scholars_olympiad';
+
+export interface ActiveRegionalBid {
+  id: string;
+  kind: RegionalBidKind;
+  title: string;
+  summary: string;
+  startedYear: number;
+  remainingTicks: number;
+  totalTicks: number;
+  scoresByCiv: Record<number, number>;
+  boostedByCiv: Record<number, number>;
+  leaderCivId: number | null;
+}
+
 export interface CrossCivLaborSummary {
   residentsWorkingAbroad: number;
   foreignWorkersIn: number;
@@ -840,6 +879,9 @@ export interface Civilization {
   crisisCooldown?: number;
   activeCharterBuffs?: ActiveCharterBuff[];
   rushHourSurgeTolls?: boolean;
+  diplomacyStandings?: Record<number, BilateralStanding>;
+  regionalCompetition?: RegionalCompetitionProfile;
+  regionalTrophies?: number;
 }
 
 export type UnitRole =
@@ -1080,6 +1122,7 @@ export interface WorldSnapshot {
   autoApproveTunnels?: boolean;
   pendingPetition?: AdvisorPetition | null;
   activeScenario?: ActiveScenarioState | null;
+  activeRegionalBid?: ActiveRegionalBid | null;
   commuteStatsByCiv?: Record<number, CommuteStats>;
   history: HistorySample[];
 }
@@ -1120,6 +1163,7 @@ export interface WorldContext {
   resolvedDilemmaIds?: string[];
   pendingPetition?: AdvisorPetition | null;
   activeScenario?: ActiveScenarioState | null;
+  activeRegionalBid?: ActiveRegionalBid | null;
   newsFeed?: NewsHeadline[];
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   commuteStatsByCiv?: Map<number, CommuteStats>;

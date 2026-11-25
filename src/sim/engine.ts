@@ -93,6 +93,19 @@ import {
 } from './districts.ts';
 import { acceptBusinessDeal, cancelBusinessDeal, generateAdvisorPetition } from './deals.ts';
 import {
+  ALLIANCE_TRUST_REQ,
+  COMPACT_TRUST_REQ,
+  CULTURAL_ENVOY_FAITH_COST,
+  SISTER_CITY_COMPACT_GOLD_COST,
+  adjustBilateralTrust,
+  boostActiveRegionalBid,
+  cloneDiplomacyStandings,
+  computeRegionalCompetition,
+  getBilateralTradeMultiplier,
+  getStandingWith,
+  stepDiplomacyAndCompetitionTick,
+} from './diplomacy.ts';
+import {
   FACTION_DEFS,
   applyCouncilCrisisResolution,
   applyFactionDeltas,
@@ -441,6 +454,7 @@ export class WorldState implements WorldContext {
   public resolvedDilemmaIds: string[] = [];
   public pendingPetition: AdvisorPetition | null = null;
   public activeScenario: ActiveScenarioState | null = null;
+  public activeRegionalBid: import('../types.ts').ActiveRegionalBid | null = null;
   public newsFeed: NewsHeadline[] = [];
   public odFlowIndex: Map<string, SimulatedOdFlow[]> = new Map();
   public commuteStatsByCiv: Map<number, CommuteStats> = new Map();
@@ -480,6 +494,7 @@ export class WorldState implements WorldContext {
     const initSystems = evaluateCitySystems(this);
     this.recalculatePopAndCap();
     this.rebuildTradeRoutes();
+    computeRegionalCompetition(this, initSystems);
     for (const c of this.civs) {
       if (!c.factions) {
         c.factions = createInitialFactions(62);
@@ -1199,9 +1214,13 @@ export class WorldState implements WorldContext {
     this.evaluateVictories(true);
   }
 
+  public boostRegionalBid(mode: 'gold' | 'faith' = 'gold'): { ok: boolean; message: string } {
+    return boostActiveRegionalBid(this, this.chosenCivId, mode);
+  }
+
   public executeDiplomacyAction(
     targetCivId: number,
-    action: 'alliance' | 'gift' | 'tribute' | 'vassalize' | 'annex_vassal'
+    action: 'alliance' | 'gift' | 'tribute' | 'vassalize' | 'annex_vassal' | 'envoy' | 'compact'
   ): { ok: boolean; message: string } {
     const chosen = this.getChosenCiv();
     const target = this.getCiv(targetCivId);
@@ -1242,18 +1261,95 @@ export class WorldState implements WorldContext {
     }
 
     const cur = chosen.relations[target.id] ?? 'neutral';
+    const standing = getStandingWith(chosen, target.id);
+
+    if (action === 'envoy') {
+      if (!this.infiniteMana && !this.spendFaith(CULTURAL_ENVOY_FAITH_COST)) {
+        return {
+          ok: false,
+          message: `Need ${CULTURAL_ENVOY_FAITH_COST}⚡ Faith to dispatch a Cultural & Eco Envoy.`,
+        };
+      }
+      const nextSt = adjustBilateralTrust(chosen, target, 16, '+Cultural & Eco Envoy');
+      if (cur === 'war') {
+        this.setDiplomacy(chosen.id, target.id, 'neutral');
+      } else {
+        this.rebuildTradeRoutes();
+      }
+      this.addChronicle(
+        `🕊️ Cultural Envoy warmed relations with ${target.name} (Trust ${nextSt.trust}/100${!nextSt.embargoActive && standing.embargoActive ? ' · Embargo Lifted!' : ''}).`,
+        'good',
+        target.capital ?? undefined
+      );
+      return {
+        ok: true,
+        message: `Cultural Envoy raised Trust with ${target.name} to ${nextSt.trust}/100!`,
+      };
+    }
+
+    if (action === 'compact') {
+      if (cur === 'war') {
+        return { ok: false, message: `End war with ${target.name} before signing a Sister-City Compact.` };
+      }
+      if (!this.infiniteMana && standing.trust < COMPACT_TRUST_REQ) {
+        return {
+          ok: false,
+          message: `Need ${COMPACT_TRUST_REQ}+ Trust with ${target.name} (currently ${standing.trust}/100) for a Sister-City Compact.`,
+        };
+      }
+      if (standing.sisterCityCompact) {
+        return { ok: false, message: `Sister-City Compact already active with ${target.name}.` };
+      }
+      if (!this.infiniteMana && chosen.gold < SISTER_CITY_COMPACT_GOLD_COST) {
+        return {
+          ok: false,
+          message: `Need ${SISTER_CITY_COMPACT_GOLD_COST}🪙 Gold to endow a Sister-City & Transit Compact.`,
+        };
+      }
+      if (!this.infiniteMana) chosen.gold -= SISTER_CITY_COMPACT_GOLD_COST;
+      const nextSt = adjustBilateralTrust(chosen, target, 10, '+Sister-City Compact');
+      nextSt.sisterCityCompact = true;
+      nextSt.embargoActive = false;
+      if (target.diplomacyStandings?.[chosen.id]) {
+        target.diplomacyStandings[chosen.id].sisterCityCompact = true;
+        target.diplomacyStandings[chosen.id].embargoActive = false;
+      }
+      if (cur === 'neutral') {
+        this.setDiplomacy(chosen.id, target.id, 'trade');
+      } else {
+        evaluateCitySystems(this, { reuseBorders: true });
+        this.rebuildTradeRoutes();
+      }
+      this.addChronicle(
+        `📜 Sister-City & Transit Compact signed between ${chosen.name} & ${target.name} (+25% bilateral trade & commuter tax)!`,
+        'good',
+        target.capital ?? undefined
+      );
+      return {
+        ok: true,
+        message: `Signed Sister-City Compact with ${target.name} (+25% bilateral trade & commuters)!`,
+      };
+    }
+
     if (action === 'gift') {
       if (!this.infiniteMana && chosen.gold < 30) {
         return { ok: false, message: `${chosen.name} needs 30🪙 Gold to send a diplomatic gift.` };
       }
       if (!this.infiniteMana) chosen.gold -= 30;
       target.gold += 30;
+      const nextSt = adjustBilateralTrust(chosen, target, 18, '+Diplomatic Gift');
       const nextRel: RelationState =
-        cur === 'war' ? 'neutral' : cur === 'neutral' ? 'trade' : 'alliance';
+        cur === 'war'
+          ? 'neutral'
+          : cur === 'neutral'
+            ? 'trade'
+            : nextSt.trust >= ALLIANCE_TRUST_REQ
+              ? 'alliance'
+              : 'trade';
       this.setDiplomacy(chosen.id, target.id, nextRel);
       return {
         ok: true,
-        message: `${chosen.name} sent 30🪙 to ${target.name} (${nextRel.toUpperCase()}).`,
+        message: `${chosen.name} sent 30🪙 to ${target.name} (${nextRel.toUpperCase()} · Trust ${nextSt.trust}/100).`,
       };
     }
 
@@ -1261,9 +1357,16 @@ export class WorldState implements WorldContext {
       if (cur === 'war' && !this.infiniteMana) {
         return { ok: false, message: `Make peace with ${target.name} via Neutral or Gift before forging an Alliance.` };
       }
+      if (!this.infiniteMana && standing.trust < ALLIANCE_TRUST_REQ) {
+        return {
+          ok: false,
+          message: `Need ${ALLIANCE_TRUST_REQ}+ Trust with ${target.name} (have ${standing.trust}/100) — send a Gift, Envoy, or Trade first.`,
+        };
+      }
       if (!this.infiniteMana && !this.spendFaith(25)) {
         return { ok: false, message: 'Need 25⚡ Faith to bless a Sacred Alliance.' };
       }
+      adjustBilateralTrust(chosen, target, 12, '+Sacred Alliance');
       this.setDiplomacy(chosen.id, target.id, 'alliance');
       return { ok: true, message: `${chosen.name} & ${target.name} sealed a Sacred Alliance!` };
     }
@@ -1292,6 +1395,7 @@ export class WorldState implements WorldContext {
     target.gold = Math.max(0, target.gold - paid);
     chosen.gold += paid;
     chosen.tributeCooldowns = { ...(chosen.tributeCooldowns ?? {}), [target.id]: 6 };
+    adjustBilateralTrust(chosen, target, -18, '-Demanded Tribute');
     if (cur === 'alliance') {
       this.setDiplomacy(chosen.id, target.id, 'trade');
     } else if (cur === 'trade') {
@@ -1376,6 +1480,7 @@ export class WorldState implements WorldContext {
               ? 4.5 + (a.era + b.era) * 0.6
               : 3.5 + (a.era + b.era) * 0.5;
         const allianceMult = rel === 'alliance' ? 1.25 : 1.0;
+        const diploTradeMult = getBilateralTradeMultiplier(a, b);
         const relicMult =
           mode === 'sea' && (a.id === this.chosenCivId || b.id === this.chosenCivId)
             ? chosenSeaMult
@@ -1389,7 +1494,7 @@ export class WorldState implements WorldContext {
           fromCity: { ...a.capital },
           toCity: { ...b.capital },
           mode,
-          goldPerTick: Number((base * allianceMult * relicMult).toFixed(1)),
+          goldPerTick: Number((base * allianceMult * relicMult * diploTradeMult).toFixed(1)),
           active: !seaBlocked,
         });
       }
@@ -2166,6 +2271,7 @@ export class WorldState implements WorldContext {
       }
     }
 
+    stepDiplomacyAndCompetitionTick(this, systemsByCiv);
     evaluateScenarioProgress(this);
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
@@ -5124,6 +5230,9 @@ export class WorldState implements WorldContext {
             }
           : undefined,
         rushHourSurgeTolls: Boolean(c.rushHourSurgeTolls),
+        diplomacyStandings: cloneDiplomacyStandings(c.diplomacyStandings),
+        regionalCompetition: c.regionalCompetition ? { ...c.regionalCompetition } : undefined,
+        regionalTrophies: c.regionalTrophies ?? 0,
       })),
       units: this.units.map((u) => ({ ...u })),
       weather: this.weather.map((w) => ({ ...w })),
@@ -5169,6 +5278,13 @@ export class WorldState implements WorldContext {
         ? {
             ...this.activeScenario,
             objectives: this.activeScenario.objectives.map((o) => ({ ...o })),
+          }
+        : null,
+      activeRegionalBid: this.activeRegionalBid
+        ? {
+            ...this.activeRegionalBid,
+            scoresByCiv: { ...this.activeRegionalBid.scoresByCiv },
+            boostedByCiv: { ...this.activeRegionalBid.boostedByCiv },
           }
         : null,
       deityAspect: this.deityAspect,
@@ -5370,6 +5486,9 @@ export class WorldState implements WorldContext {
               .map((b) => ({ ...b }))
           : undefined,
         rushHourSurgeTolls: Boolean(c.rushHourSurgeTolls),
+        diplomacyStandings: cloneDiplomacyStandings(c.diplomacyStandings),
+        regionalCompetition: c.regionalCompetition ? { ...c.regionalCompetition } : undefined,
+        regionalTrophies: typeof c.regionalTrophies === 'number' ? c.regionalTrophies : 0,
       };
     });
     this.districts = Array.isArray(snap.districts)
@@ -5455,6 +5574,13 @@ export class WorldState implements WorldContext {
       ? {
           ...snap.activeScenario,
           objectives: snap.activeScenario.objectives.map((o) => ({ ...o })),
+        }
+      : null;
+    this.activeRegionalBid = snap.activeRegionalBid
+      ? {
+          ...snap.activeRegionalBid,
+          scoresByCiv: { ...snap.activeRegionalBid.scoresByCiv },
+          boostedByCiv: { ...snap.activeRegionalBid.boostedByCiv },
         }
       : null;
     this.history = (snap.history ?? []).map((h) => ({ ...h }));
@@ -5696,6 +5822,7 @@ export class WorldState implements WorldContext {
       resolvedDilemmaIds: this.resolvedDilemmaIds,
       pendingPetition: this.pendingPetition,
       activeScenario: this.activeScenario,
+      activeRegionalBid: this.activeRegionalBid,
       deityAspect: this.deityAspect,
       festivalTimer: this.festivalTimer,
       festivalCooldown: this.festivalCooldown,

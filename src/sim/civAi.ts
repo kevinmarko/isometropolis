@@ -1970,6 +1970,7 @@ function computeRawYields(
       )
     : 0;
   const dealsEff = computeActiveDealsEffects(civ);
+  const regionalCompGold = civ.regionalCompetition?.competitionGoldPerTick ?? 0;
   const baseNetGold =
     commercialGold +
     industrialAndCivicGold +
@@ -1977,6 +1978,7 @@ function computeRawYields(
     seaportReport.goldPerTick +
     contractGold +
     (labor?.netWageTaxGold ?? 0) +
+    regionalCompGold +
     (festBonuses?.goldBonus ?? 0) +
     megaWonderGold +
     tollIncome +
@@ -2435,6 +2437,9 @@ export function computeCityAttractiveness(
   const taxScore = clamp(Math.round(78 + (9 - taxRate) * 5.5), 18, 100);
 
   // Overall Desirability reflects how strongly people WANT to live here (independent of whether beds are full!)
+  const regionalAppealDelta =
+    Math.round((civ.regionalCompetition?.poachedWorkersDelta ?? 0) * 0.5) +
+    Math.min(8, (civ.regionalTrophies ?? 0) * 2);
   const score = clamp(
     Math.round(
       jobsScore * 0.26 +
@@ -2442,7 +2447,9 @@ export function computeCityAttractiveness(
         utilitiesScore * 0.2 +
         livabilityScore * 0.2 +
         taxScore * 0.12
-    ) + factionMods.appealDelta,
+    ) +
+      factionMods.appealDelta +
+      regionalAppealDelta,
     5,
     100
   );

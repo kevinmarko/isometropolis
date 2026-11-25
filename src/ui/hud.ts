@@ -31,6 +31,7 @@ import {
   isWaterPipeEra,
 } from '../sim/constants.ts';
 import { getDistrictForTile, DISTRICT_SPEC_DEFS } from '../sim/districts.ts';
+import { getStandingWith } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
 import {
@@ -1143,7 +1144,12 @@ export class HudView {
       const borderRail = borders.filter((b) => b.kind === 'rail').length;
       const borderSea = borders.filter((b) => b.kind === 'sea').length;
       const contractGold = contracts.reduce((s, c) => s + c.goldDeltaPerTick, 0);
+      const rComp = chosen.regionalCompetition;
+      const compRankTxt = rComp
+        ? `#${rComp.rank} · ${rComp.tourismSharePct}% tour (${rComp.competitionGoldPerTick >= 0 ? '+' : ''}${rComp.competitionGoldPerTick.toFixed(1)}🪙/t)`
+        : 'Evaluating...';
       const nextRegionalHtml = `
+        <div class="standing-line"><span>Regional Rank</span><span class="insp-k">${esc(compRankTxt)}</span></div>
         <div class="standing-line"><span>Border Links (${borders.length})</span><span class="insp-k">🛣️${borderHwy} · 🚆${borderRail} · ⚓${borderSea}</span></div>
         <div class="standing-line"><span>Off-Map Contracts (${contracts.length})</span><span class="insp-k">${contractGold >= 0 ? '+' : ''}${contractGold.toFixed(1)}🪙/t</span></div>
         <div class="standing-line"><span>Seaport Export</span><span class="insp-k">${seaport.exportedGoods} goods · +${seaport.goldPerTick.toFixed(1)}🪙/t</span></div>
@@ -1171,7 +1177,11 @@ export class HudView {
                   : chosen.relations[c.id] === 'trade'
                     ? 'Trade'
                     : 'Neutral';
-        const status = c.isAlive ? `${ERA_DEFS[c.era].shortName} · ${c.population}👤 · ${rel}` : 'Fallen';
+        const standing = c.id !== chosen.id && c.isAlive ? getStandingWith(chosen, c.id) : null;
+        const trustTag = standing
+          ? ` · ${standing.trust}♥${standing.embargoActive ? '🚫' : standing.sisterCityCompact ? '📜' : ''}`
+          : '';
+        const status = c.isAlive ? `${ERA_DEFS[c.era].shortName} · ${c.population}👤 · ${rel}${trustTag}` : 'Fallen';
         return `<div class="standing-line">
           <span><span class="civ-dot" style="background:${c.color}"></span><strong>${esc(c.name)}</strong></span>
           <span class="insp-k">${esc(status)}</span>
