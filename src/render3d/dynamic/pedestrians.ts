@@ -6,11 +6,38 @@ import { MAP_SIZE, Tile, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import { isUnitGarrisoned } from '../../sim/units.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
-import { WATER_Y, groundHeightAt, hash01, isWaterTile } from '../coords3d.ts';
+import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
+import { CHUNK, WATER_Y, groundHeightAt, hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { isNaturalTile, terrainSurfaceHeightAt } from '../terrainField.ts';
 import { roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
+import { frontRot } from '../buildings/kit.ts';
+import { precipitationAt } from '../fx/weather3d.ts';
 import { ArchetypeId, DynamicEmitter } from './types.ts';
 import { clamp } from './paths.ts';
+import {
+  CivilianArch,
+  LOOK_BACKPACK,
+  LOOK_BAG,
+  LOOK_CASUAL,
+  LOOK_DOG,
+  LOOK_HAT,
+  LOOK_SEATED,
+  LOOK_STROLLER,
+  LOOK_UMBRELLA,
+  RAIN_LOOK,
+  SEAT_HIP_Y,
+  WALK_LOOKS,
+  packPersonTint,
+} from './peopleLook.ts';
+
+/** Sim roles drawn with the civilian "looks" figures (their tint is packed with skin/hair/look). */
+const CIVILIAN_UNIT_ARCH: Partial<Record<UnitRole, CivilianArch>> = {
+  villager: 'pedestrian',
+  trader: 'commuter',
+  builder: 'worker',
+  scholar: 'scholar',
+  priest: 'priest',
+};
 
 const UNIT_ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   villager: 'pedestrian',
@@ -35,32 +62,72 @@ const UNIT_ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   kraken: 'kraken',
 };
 
+/** Casual wear: warm, saturated, mid-to-light values so tops pop against asphalt (ad7_people.md). */
 const WARDROBE_PALETTE = [
-  0xc85a48, // terracotta coat
-  0x3b6e8c, // slate blue
-  0xd49b3b, // ochre mustard
-  0x4f7d58, // sage green
-  0x8b4c65, // plum
-  0xd9cdb8, // warm stone
-  0x5b6b7c, // charcoal blue
-  0xb86f3d, // rust
-  0x2e6f73, // teal
-  0x7a5c43, // chestnut
+  0xd9654b, // terracotta
+  0xe3a83a, // mustard
+  0x7fa36b, // sage
+  0x2f8f8a, // teal
+  0xf08a6c, // coral
+  0xeadfc8, // cream
+  0x6fa8d6, // sky
+  0x9a5a86, // plum
+  0xc0612e, // rust
+  0x3f7a4a, // forest
+  0xe48aa0, // rose
+  0x5d7fb8, // cornflower
+  0xf2f0ea, // white tee
+  0xa48fd1, // lavender
+  0xd8452f, // tomato
+  0x8b8f3c, // olive
 ];
 
+/** Office wear: smarter, but not all dark (camel and cream trench coats, burgundy, grey). */
 const COMMUTER_PALETTE = [
   0x2c3e50, // navy suit
-  0x3f4756, // charcoal
-  0x5c4738, // espresso
-  0x36556b, // slate
-  0x4b5563, // graphite
+  0x45494f, // charcoal
+  0xb58a5a, // camel coat
+  0x7a2e3a, // burgundy
+  0x8d929b, // light grey
+  0xd8ccb2, // cream trench
+  0x3d5a73, // slate
+  0x5b4636, // espresso
+  0x2f5d50, // bottle green
 ];
 
 const WORKER_PALETTE = [
-  0xea580c, // safety orange
-  0xd97706, // amber vest
-  0x2563eb, // utility blue
+  0xf06a14, // safety orange
+  0xf2a30f, // amber vest
+  0x2f6fd6, // utility blue
+  0xc9d62a, // hi-vis lime
 ];
+
+const SCHOLAR_PALETTE = [0x1d4ed8, 0x7a1f2b, 0x1f5131, 0x2b2b33, 0x5b2d7a];
+
+/** Model scale of civilian archetypes (models.ts ARCHETYPE_SCALE); seated people sink by SEAT_HIP_Y × this. */
+const PEOPLE_SCALE = 1.18;
+const CHILD_SCALE = 0.64;
+/** Pavement walking cadence (rad/s of the swing sine) at REF_SPEED; scaled with speed so feet don't skate. */
+const BASE_CADENCE = 8.2;
+const REF_SPEED = 0.4;
+/**
+ * The renderer's cullR is the view half-diagonal plus a CHUNK × 1.5 shadow-caster margin (renderer3d.ts).
+ * Ambient people need almost none of that margin (tiny shadows, harmless pop-in at the edge), so they
+ * use `cullR - PEOPLE_MARGIN_TRIM`. At close zoom that is roughly a third of the area → a third of the cost.
+ */
+const PEOPLE_MARGIN_TRIM = CHUNK * 1.5 - 2;
+/** Ambient people beyond this view radius are thinned (zoomed out, people are a few pixels tall). */
+const THIN_R1 = 20;
+const THIN_R2 = 40;
+/**
+ * Max ambient people emitted per frame (before: ~170 people were drawn at every zoom). Dense views
+ * stride over the list instead of drawing everyone, so dynamic triangles stay bounded.
+ */
+const AMBIENT_BUDGET = 160;
+/** Mid zoom (viewR > THIN_R1): people are ~5 px tall. */
+const AMBIENT_BUDGET_MID = 120;
+/** Zoomed far out (viewR > THIN_R2) people are ~2 px specks: a sprinkle is enough. */
+const AMBIENT_BUDGET_FAR = 80;
 
 interface PersonTrack {
   hx: number;
@@ -71,12 +138,23 @@ interface PersonTrack {
   lastSeenStamp: number;
 }
 
-type AmbientKind = 'sidewalk' | 'plaza_line' | 'park_orbit' | 'promenade_loop';
+/**
+ * sidewalk / plaza_line: ping-pong along a segment. park_orbit / promenade_loop / play: circle.
+ * park_loop: square perimeter path. idle: standing (chatting, window shopping, waiting).
+ * seated: benches, picnic tables, quay edges (absolute seat height).
+ */
+type AmbientKind = 'sidewalk' | 'plaza_line' | 'park_orbit' | 'promenade_loop' | 'park_loop' | 'play' | 'idle' | 'seated';
 
 interface AmbientWalker {
   kind: AmbientKind;
   archetype: ArchetypeId;
-  tintHex: number;
+  /** Coat colour; skin/hair/look are packed into the tint every frame (peopleLook.ts). */
+  coatHex: number;
+  skin: number;
+  hair: number;
+  look: number;
+  /** Look worn in the rain (umbrella), or -1 to keep `look`. */
+  rainLook: number;
   ax: number;
   az: number;
   bx: number;
@@ -86,9 +164,22 @@ interface AmbientWalker {
   speed: number;
   phase: number;
   isRoadSurface: boolean;
+  /** World-space offset from the path (companions walk beside the leader). */
+  offX: number;
+  offZ: number;
+  /** Path phase lag (fraction of a ping-pong leg / loop) behind the group leader. */
+  lag: number;
+  scale: number;
+  /** Swing angular frequency (rad/s); 0 = static. */
+  cadence: number;
+  /** Facing for idle / seated people. */
+  dirX: number;
+  dirZ: number;
+  /** Absolute instance origin height for seated people (NaN = sample the ground). */
+  fixedY: number;
 }
 
-const MAX_AMBIENT_WALKERS = 480;
+const MAX_AMBIENT_WALKERS = 960;
 const AMBIENT_REBUILD_MIN_SEC = 2.5;
 
 function parseHexColor(hex: string | undefined, fallback: number): number {
@@ -114,6 +205,93 @@ function hasNearStructure(tiles: Tile[][], tx: number, ty: number, r: number, ma
     }
   }
   return false;
+}
+
+function isShopfront(t: Tile | undefined): boolean {
+  return !!t && t.zone === 'commercial' && t.structure !== 'none' && t.structure !== 'road' && t.buildProgress >= 100;
+}
+
+const NEIGH4: ReadonlyArray<readonly [number, number]> = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+
+/** Random-person factory: archetype, coat, skin, hair and a dry/rain look, all from a hash stream. */
+type Rand = (salt: number) => number;
+interface PersonSpec {
+  archetype: ArchetypeId;
+  coatHex: number;
+  skin: number;
+  hair: number;
+  look: number;
+  rainLook: number;
+}
+
+function pickFrom<T>(arr: readonly T[], r: number): T {
+  return arr[Math.min(arr.length - 1, Math.floor(r * arr.length))];
+}
+
+function makePerson(arch: CivilianArch, R: Rand, look?: number): PersonSpec {
+  const palette =
+    arch === 'commuter' ? COMMUTER_PALETTE : arch === 'worker' ? WORKER_PALETTE : arch === 'scholar' ? SCHOLAR_PALETTE : WARDROBE_PALETTE;
+  const h = R(3);
+  return {
+    archetype: arch,
+    coatHex: pickFrom(palette, R(1)),
+    skin: Math.floor(R(2) * 8) & 7,
+    hair: h < 0.1 ? 7 : Math.floor(((h - 0.1) / 0.9) * 7) & 7,
+    look: look ?? pickFrom(WALK_LOOKS[arch], R(4)),
+    rainLook: RAIN_LOOK[arch],
+  };
+}
+
+/**
+ * Dog walker / stroller pusher. These looks live in the commuter mesh (fewer instances carry their
+ * hidden triangles), so dress them from the casual wardrobe; hands are busy, so no umbrella in the rain.
+ */
+function makeHandsBusy(R: Rand, look: typeof LOOK_DOG | typeof LOOK_STROLLER): PersonSpec {
+  const spec = makePerson('commuter', R, look);
+  spec.coatHex = pickFrom(WARDROBE_PALETTE, R(1));
+  spec.rainLook = -1;
+  return spec;
+}
+
+function walkerFrom(spec: PersonSpec, kind: AmbientKind, init: Partial<AmbientWalker>): AmbientWalker {
+  return {
+    kind,
+    archetype: spec.archetype,
+    coatHex: spec.coatHex,
+    skin: spec.skin,
+    hair: spec.hair,
+    look: spec.look,
+    rainLook: spec.rainLook,
+    ax: 0,
+    az: 0,
+    bx: 0,
+    bz: 0,
+    radius: 0,
+    yOffset: 0,
+    speed: 0,
+    phase: 0,
+    isRoadSurface: false,
+    offX: 0,
+    offZ: 0,
+    lag: 0,
+    scale: 1,
+    cadence: 0,
+    dirX: 0,
+    dirZ: 1,
+    fixedY: Number.NaN,
+    ...init,
+  };
+}
+
+function cadenceFor(speed: number, scale: number): number {
+  const k = clamp(speed / REF_SPEED, 0.8, 1.45);
+  return BASE_CADENCE * k * (scale < 0.9 ? 1.3 : 1);
+}
+
+/** Debug: `window.__peopleRain = true|false` forces umbrellas on/off (undefined = follow sim weather). */
+function rainOverride(): boolean | undefined {
+  const g = globalThis as { __peopleRain?: boolean };
+  return typeof g.__peopleRain === 'boolean' ? g.__peopleRain : undefined;
 }
 
 export class PedestrianManager {
@@ -161,22 +339,68 @@ export class PedestrianManager {
     const tiles = state.tiles;
     const candidates: AmbientWalker[] = [];
 
-    // 1. Horizontal & vertical paved sidewalk runs
+    // 1. Horizontal & vertical paved sidewalk runs (with companions walking beside the leader)
     const usedH = new Uint8Array(MAP_SIZE * MAP_SIZE);
     const usedV = new Uint8Array(MAP_SIZE * MAP_SIZE);
 
-    const pickSidewalkArchetype = (tx: number, ty: number, salt: number): { arch: ArchetypeId; tint: number } => {
+    const pickSidewalkArch = (tx: number, ty: number, salt: number): CivilianArch => {
       const h = hash01(tx, ty, salt);
       if (h < 0.12 && hasNearStructure(tiles, tx, ty, 3, (s) => s === 'school' || s === 'university' || s === 'academy')) {
-        return { arch: 'scholar', tint: 0x1d4ed8 };
+        return 'scholar';
       }
       if (h < 0.14 && hasNearStructure(tiles, tx, ty, 3, (s) => s === 'factory' || s === 'warehouse' || s === 'cargo_seaport' || s === 'workshop')) {
-        return { arch: 'worker', tint: WORKER_PALETTE[(tx + ty + salt) % WORKER_PALETTE.length] };
+        return 'worker';
       }
-      if (h < 0.45) {
-        return { arch: 'commuter', tint: COMMUTER_PALETTE[(tx * 3 + ty + salt) % COMMUTER_PALETTE.length] };
+      return h < 0.4 ? 'commuter' : 'pedestrian';
+    };
+
+    /**
+     * Pushes a sidewalk leader and maybe a companion (and a child) on the building side of the path.
+     * `outX/outZ` is the unit direction away from the road; `room` is how far they may step that way.
+     */
+    const pushSidewalkGroup = (
+      tx: number,
+      ty: number,
+      salt: number,
+      seg: { ax: number; az: number; bx: number; bz: number; yOffset: number },
+      outX: number,
+      outZ: number,
+      room: number
+    ): void => {
+      const R: Rand = (s) => hash01(tx, ty, salt * 31 + s);
+      const arch = pickSidewalkArch(tx, ty, salt);
+      let spec = makePerson(arch, R);
+      if (arch === 'pedestrian' && R(9) < 0.07) spec = makeHandsBusy(R, LOOK_STROLLER);
+      const speed = 0.3 + R(10) * 0.16;
+      const phase = R(11);
+      const base = { ...seg, speed, phase, isRoadSurface: true };
+      candidates.push(walkerFrom(spec, 'sidewalk', { ...base, cadence: cadenceFor(speed, 1) }));
+      // Figures are ~0.055 wide arms included (0.0234 × 2 × PEOPLE_SCALE): side-by-side needs that much room
+      if (room < 0.05 || spec.look === LOOK_STROLLER || R(12) > 0.38) return;
+      const off = Math.min(0.056, room);
+      const mate: CivilianArch = arch === 'commuter' ? (R(13) < 0.7 ? 'commuter' : 'pedestrian') : arch === 'pedestrian' ? (R(13) < 0.75 ? 'pedestrian' : 'commuter') : arch;
+      candidates.push(
+        walkerFrom(makePerson(mate, (s) => R(40 + s)), 'sidewalk', {
+          ...base,
+          offX: outX * off,
+          offZ: outZ * off,
+          lag: 0.006,
+          cadence: cadenceFor(speed, 1) * 1.04,
+        })
+      );
+      if (arch === 'pedestrian' && R(14) < 0.3) {
+        // A child trotting a little ahead, between the two adults
+        candidates.push(
+          walkerFrom(makePerson('pedestrian', (s) => R(80 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BACKPACK], R(15))), 'sidewalk', {
+            ...base,
+            offX: outX * off * 0.5,
+            offZ: outZ * off * 0.5,
+            lag: -0.055,
+            scale: CHILD_SCALE,
+            cadence: cadenceFor(speed, CHILD_SCALE),
+          })
+        );
       }
-      return { arch: 'pedestrian', tint: WARDROBE_PALETTE[(tx * 7 + ty * 13 + salt) % WARDROBE_PALETTE.length] };
     };
 
     for (let y = 0; y < MAP_SIZE; y++) {
@@ -202,26 +426,13 @@ export class PedestrianManager {
           const len = ex - x;
           if (len >= 2) {
             const lat = spec.kRoad + (0.5 - spec.kRoad) * 0.34;
-            const count = Math.min(8, Math.max(1, Math.floor(len * 0.65)));
+            const room = 0.5 - lat - 0.022;
+            const count = Math.min(12, Math.max(1, Math.round(len * 1.0)));
             for (let k = 0; k < count; k++) {
               const side = k % 2 === 0 ? 1 : -1;
               const zPos = y + 0.5 + side * lat;
               const sampleX = x + Math.min(len - 1, Math.floor(((k + 0.5) / count) * len));
-              const picked = pickSidewalkArchetype(sampleX, y, 17 + k);
-              candidates.push({
-                kind: 'sidewalk',
-                archetype: picked.arch,
-                tintHex: picked.tint,
-                ax: x + 0.15,
-                az: zPos,
-                bx: ex - 0.15,
-                bz: zPos,
-                radius: 0,
-                yOffset: spec.sidewalkH,
-                speed: 0.34 + hash01(sampleX, y, 31 + k) * 0.18,
-                phase: hash01(sampleX, y, 53 + k),
-                isRoadSurface: true,
-              });
+              pushSidewalkGroup(sampleX, y, 17 + k, { ax: x + 0.15, az: zPos, bx: ex - 0.15, bz: zPos, yOffset: spec.sidewalkH }, 0, side, room);
             }
           }
           x = ex;
@@ -254,26 +465,13 @@ export class PedestrianManager {
           const len = ey - y;
           if (len >= 2) {
             const lat = spec.kRoad + (0.5 - spec.kRoad) * 0.34;
-            const count = Math.min(8, Math.max(1, Math.floor(len * 0.65)));
+            const room = 0.5 - lat - 0.022;
+            const count = Math.min(12, Math.max(1, Math.round(len * 1.0)));
             for (let k = 0; k < count; k++) {
               const side = k % 2 === 0 ? 1 : -1;
               const xPos = x + 0.5 + side * lat;
               const sampleY = y + Math.min(len - 1, Math.floor(((k + 0.5) / count) * len));
-              const picked = pickSidewalkArchetype(x, sampleY, 71 + k);
-              candidates.push({
-                kind: 'sidewalk',
-                archetype: picked.arch,
-                tintHex: picked.tint,
-                ax: xPos,
-                az: y + 0.15,
-                bx: xPos,
-                bz: ey - 0.15,
-                radius: 0,
-                yOffset: spec.sidewalkH,
-                speed: 0.34 + hash01(x, sampleY, 97 + k) * 0.18,
-                phase: hash01(x, sampleY, 113 + k),
-                isRoadSurface: true,
-              });
+              pushSidewalkGroup(x, sampleY, 71 + k, { ax: xPos, az: y + 0.15, bx: xPos, bz: ey - 0.15, yOffset: spec.sidewalkH }, side, 0, room);
             }
           }
           y = ey;
@@ -283,63 +481,66 @@ export class PedestrianManager {
       }
     }
 
-    // 2. Pedestrian streets, parks, quays & transit plazas
+    // 2. Shopfronts, pedestrian streets, parks, quays & transit plazas
     for (let y = 0; y < MAP_SIZE; y++) {
       const row = tiles[y];
       for (let x = 0; x < MAP_SIZE; x++) {
         const t = row[x];
         const st = t.structure;
-        if (st === 'pedestrian_street') {
+        const R: Rand = (s) => hash01(x, y, 400 + s);
+        if (isSidewalkRoad(t)) {
+          this.addShopfrontIdlers(tiles, t, x, y, R, candidates);
+        } else if (st === 'pedestrian_street') {
           for (let k = 0; k < 2; k++) {
             const off = k === 0 ? -0.09 : 0.09;
-            candidates.push({
-              kind: 'plaza_line',
-              archetype: k === 0 ? 'pedestrian' : 'commuter',
-              tintHex: WARDROBE_PALETTE[(x * 5 + y * 9 + k) % WARDROBE_PALETTE.length],
-              ax: x + 0.18,
-              az: y + 0.5 + off,
-              bx: x + 0.82,
-              bz: y + 0.5 + off,
-              radius: 0,
-              yOffset: 0,
-              speed: 0.28 + hash01(x, y, 131 + k) * 0.14,
-              phase: hash01(x, y, 149 + k),
-              isRoadSurface: true,
-            });
+            const speed = 0.26 + R(10 + k) * 0.14;
+            candidates.push(
+              walkerFrom(makePerson(k === 0 ? 'pedestrian' : 'commuter', (s) => R(20 + k * 10 + s)), 'plaza_line', {
+                ax: x + 0.18,
+                az: y + 0.5 + off,
+                bx: x + 0.82,
+                bz: y + 0.5 + off,
+                speed,
+                phase: R(12 + k),
+                isRoadSurface: true,
+                cadence: cadenceFor(speed, 1),
+              })
+            );
           }
-        } else if (st === 'park') {
-          candidates.push({
-            kind: 'park_orbit',
-            archetype: 'pedestrian',
-            tintHex: WARDROBE_PALETTE[(x * 11 + y * 3) % WARDROBE_PALETTE.length],
-            ax: x + 0.5,
-            az: y + 0.5,
-            bx: x + 0.5,
-            bz: y + 0.5,
-            radius: 0.172,
-            yOffset: 0.012,
-            speed: 0.24 + hash01(x, y, 173) * 0.1,
-            phase: hash01(x, y, 181),
-            isRoadSurface: false,
-          });
+          if (R(50) < 0.3) this.pushChatPair(x + 0.3 + R(51) * 0.4, y + 0.5 + (R(52) < 0.5 ? -0.2 : 0.2), 0, true, R, candidates);
+        } else if (st === 'park' && isMultiTilePrimary(t)) {
+          this.addParkLife(tiles, t, x, y, R, candidates);
         } else if (st === 'quay' || st === 'ferry_terminal' || st === 'grand_central' || st === 'train_station') {
           const isQuay = st === 'quay' || st === 'ferry_terminal';
-          candidates.push({
-            kind: 'promenade_loop',
-            archetype: isQuay ? 'pedestrian' : 'commuter',
-            tintHex: isQuay
-              ? WARDROBE_PALETTE[(x * 3 + y * 17) % WARDROBE_PALETTE.length]
-              : COMMUTER_PALETTE[(x + y) % COMMUTER_PALETTE.length],
-            ax: x + 0.5,
-            az: y + 0.5,
-            bx: x + 0.5,
-            bz: y + 0.5,
-            radius: isQuay ? 0.24 : 0.28,
-            yOffset: isQuay ? 0.022 : 0.015,
-            speed: 0.28 + hash01(x, y, 193) * 0.12,
-            phase: hash01(x, y, 211),
-            isRoadSurface: false,
-          });
+          const speed = 0.26 + R(1) * 0.12;
+          let spec = makePerson(isQuay ? 'pedestrian' : 'commuter', R);
+          if (isQuay && R(5) < 0.2) spec = makeHandsBusy(R, LOOK_DOG);
+          candidates.push(
+            walkerFrom(spec, 'promenade_loop', {
+              ax: x + 0.5,
+              az: y + 0.5,
+              radius: isQuay ? 0.24 : 0.28,
+              yOffset: isQuay ? 0.022 : 0.015,
+              speed,
+              phase: R(2),
+              cadence: cadenceFor(speed, 1),
+            })
+          );
+          if (isQuay) this.addQuayLife(tiles, x, y, R, candidates);
+          else if (R(30) < 0.6) {
+            // Commuters waiting on the concourse
+            const a = R(31) * Math.PI * 2;
+            candidates.push(
+              walkerFrom(makePerson('commuter', (s) => R(60 + s)), 'idle', {
+                ax: x + 0.5 + Math.cos(a) * 0.12,
+                az: y + 0.5 + Math.sin(a) * 0.12,
+                yOffset: 0.015,
+                phase: R(32),
+                dirX: Math.cos(a + 1.9),
+                dirZ: Math.sin(a + 1.9),
+              })
+            );
+          }
         }
       }
     }
@@ -351,6 +552,205 @@ export class PedestrianManager {
       for (let i = 0; i < MAX_AMBIENT_WALKERS; i++) {
         this.ambient.push(candidates[Math.floor(i * step)]);
       }
+    }
+  }
+
+  /** Two people facing each other (chatting) at a fixed spot; `alongX` sets which axis they stand along. */
+  private pushChatPair(cx: number, cz: number, yOffset: number, roadSurface: boolean, R: Rand, out: AmbientWalker[], alongX = true): void {
+    const gap = 0.023;
+    for (let k = 0; k < 2; k++) {
+      const sgn = k === 0 ? -1 : 1;
+      const arch: CivilianArch = R(70 + k) < 0.35 ? 'commuter' : 'pedestrian';
+      out.push(
+        walkerFrom(makePerson(arch, (s) => R(100 + k * 20 + s), arch === 'pedestrian' ? pickFrom([LOOK_CASUAL, LOOK_BAG, LOOK_HAT], R(72 + k)) : undefined), 'idle', {
+          ax: cx + (alongX ? sgn * gap : 0),
+          az: cz + (alongX ? 0 : sgn * gap),
+          yOffset,
+          isRoadSurface: roadSurface,
+          phase: R(74),
+          dirX: alongX ? -sgn : 0,
+          dirZ: alongX ? 0 : -sgn,
+        })
+      );
+    }
+  }
+
+  /** Chatting pairs and window shoppers on the building edge of sidewalks that front shops. */
+  private addShopfrontIdlers(tiles: Tile[][], t: Tile, x: number, y: number, R: Rand, out: AmbientWalker[]): void {
+    const spec = roadWidthSpec(t.roadStyle ?? 'cobble', t.level);
+    for (let d = 0; d < 4; d++) {
+      const [nx, nz] = NEIGH4[d];
+      if (!isShopfront(tiles[y + nz]?.[x + nx])) continue;
+      if (R(200 + d) > 0.2) continue;
+      const edge = 0.5 - 0.035;
+      if (edge <= spec.kRoad + 0.01) continue;
+      const along = (R(210 + d) - 0.5) * 0.5;
+      const cx = x + 0.5 + nx * edge + (nx === 0 ? along : 0);
+      const cz = y + 0.5 + nz * edge + (nz === 0 ? along : 0);
+      if (R(220 + d) < 0.55) {
+        this.pushChatPair(cx, cz, spec.sidewalkH, true, (s) => R(300 + d * 40 + s), out, nx === 0);
+      } else {
+        // Window shopper facing the shop
+        const arch: CivilianArch = R(230 + d) < 0.3 ? 'commuter' : 'pedestrian';
+        out.push(
+          walkerFrom(makePerson(arch, (s) => R(240 + d * 20 + s)), 'idle', {
+            ax: cx,
+            az: cz,
+            yOffset: spec.sidewalkH,
+            isRoadSurface: true,
+            phase: R(250 + d),
+            dirX: nx,
+            dirZ: nz,
+          })
+        );
+      }
+    }
+  }
+
+  /** Bench + picnic sitters, a perimeter-path walker (dog / stroller / jogger), playground kids. */
+  private addParkLife(tiles: Tile[][], t: Tile, x: number, y: number, R: Rand, out: AmbientWalker[]): void {
+    const sz = getMultiTileSize(t);
+    const rot = ((frontRot(tiles, x, y, sz.w, sz.h) % 4) + 4) % 4;
+    const cx = x + sz.w / 2;
+    const cz = y + sz.h / 2;
+    // Same local frame as buildParkFurniture (buildings3d.ts / kit.ts Frame)
+    const V = [[0, 1], [1, 0], [0, -1], [-1, 0]][rot];
+    const U = [[1, 0], [0, -1], [-1, 0], [0, 1]][rot];
+    const odd = (rot & 1) === 1;
+    const hu = odd ? sz.h / 2 : sz.w / 2;
+    const hv = odd ? sz.w / 2 : sz.h / 2;
+    const wx = (u: number, v: number): number => cx + u * U[0] + v * V[0];
+    const wz = (u: number, v: number): number => cz + u * U[1] + v * V[1];
+    const y0 = tileBaseY(t);
+    const sink = SEAT_HIP_Y * PEOPLE_SCALE;
+
+    // Plaza orbit (existing life), now with a dog walker now and then
+    {
+      const speed = 0.24 + R(1) * 0.1;
+      const spec = R(5) < 0.15 ? makeHandsBusy(R, LOOK_DOG) : makePerson('pedestrian', R);
+      out.push(walkerFrom(spec, 'park_orbit', { ax: cx, az: cz, radius: 0.172, yOffset: 0.012, speed, phase: R(2), cadence: cadenceFor(speed, 1) }));
+    }
+
+    // Bench sitters: benches at local (-0.15, 0.075) and (0.15, -0.075), seat top y0 + 0.026, long along U
+    const benches: ReadonlyArray<readonly [number, number]> = [[-0.15, 0.075], [0.15, -0.075]];
+    for (let i = 0; i < benches.length; i++) {
+      if (R(10 + i) > 0.7) continue;
+      const [bu, bv] = benches[i];
+      const face = bv > 0 ? -1 : 1; // face the central plaza
+      const arch: CivilianArch = R(12 + i) < 0.3 ? 'commuter' : 'pedestrian';
+      out.push(
+        walkerFrom(makePerson(arch, (s) => R(500 + i * 20 + s), LOOK_SEATED), 'seated', {
+          ax: wx(bu, bv - face * 0.004),
+          az: wz(bu, bv - face * 0.004),
+          fixedY: y0 + 0.026 - sink,
+          dirX: V[0] * face,
+          dirZ: V[1] * face,
+          rainLook: -1,
+        })
+      );
+    }
+
+    const k = Math.min(hu, hv) / 0.5;
+    // Picnic table (local fu + 0.02, fv - 0.15) with bench seats at v ± 0.026, seat top y0 + 0.013
+    if (R(20) < 0.45) {
+      const tu = -0.25 * k + 0.02;
+      const tv = 0.23 * k - 0.15;
+      for (let s = 0; s < 2; s++) {
+        if (s === 1 && R(21) < 0.35) break;
+        const sv = s === 0 ? -1 : 1;
+        out.push(
+          walkerFrom(makePerson('pedestrian', (q) => R(540 + s * 20 + q), LOOK_SEATED), 'seated', {
+            ax: wx(tu + (R(22 + s) - 0.5) * 0.03, tv + sv * 0.03),
+            az: wz(tu + (R(22 + s) - 0.5) * 0.03, tv + sv * 0.03),
+            fixedY: y0 + 0.013 - sink,
+            dirX: -V[0] * sv,
+            dirZ: -V[1] * sv,
+            rainLook: -1,
+          })
+        );
+      }
+    }
+
+    // Perimeter loop path (half-size hu - 0.15): dog walker, stroller or jogger
+    {
+      const r = R(30);
+      const jog = r >= 0.6;
+      const loopSpec = jog ? makePerson('pedestrian', (s) => R(560 + s), LOOK_CASUAL) : makeHandsBusy((s) => R(560 + s), r < 0.35 ? LOOK_DOG : LOOK_STROLLER);
+      const speed = jog ? 0.5 + R(31) * 0.1 : 0.2 + R(31) * 0.06;
+      out.push(
+        walkerFrom(loopSpec, 'park_loop', {
+          ax: cx,
+          az: cz,
+          bx: Math.max(0.12, hu - 0.15),
+          bz: Math.max(0.12, hv - 0.15),
+          yOffset: 0.006,
+          speed,
+          phase: R(32),
+          cadence: jog ? BASE_CADENCE * 1.55 : cadenceFor(speed, 1),
+          rainLook: jog ? LOOK_UMBRELLA : -1,
+        })
+      );
+    }
+
+    // Playground kids circling near the swings / slide (local 0.25k, -0.23k)
+    const kids = R(40) < 0.6 ? (R(41) < 0.4 ? 2 : 1) : 0;
+    for (let i = 0; i < kids; i++) {
+      const speed = 0.34 + R(42 + i) * 0.12;
+      const pu = 0.25 * k - 0.025;
+      const pv = -0.23 * k + 0.035;
+      out.push(
+        walkerFrom(makePerson('pedestrian', (s) => R(600 + i * 20 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BACKPACK], R(44 + i))), 'play', {
+          ax: wx(pu, pv),
+          az: wz(pu, pv),
+          radius: 0.06 + i * 0.015,
+          yOffset: 0.006,
+          speed,
+          phase: R(46 + i),
+          scale: CHILD_SCALE,
+          cadence: cadenceFor(speed, CHILD_SCALE),
+          rainLook: -1,
+        })
+      );
+    }
+  }
+
+  /** Quay life: people sitting on the water edge, and onlookers at the rail. */
+  private addQuayLife(tiles: Tile[][], x: number, y: number, R: Rand, out: AmbientWalker[]): void {
+    for (let d = 0; d < 4; d++) {
+      const [nx, nz] = NEIGH4[d];
+      const nt = tiles[y + nz]?.[x + nx];
+      if (!nt || !isWaterTile(nt) || nt.structure !== 'none') continue;
+      const r = R(700 + d);
+      if (r > 0.55) continue;
+      const along = (R(710 + d) - 0.5) * 0.5;
+      const px = x + 0.5 + (nx === 0 ? along : 0);
+      const pz = y + 0.5 + (nz === 0 ? along : 0);
+      if (r < 0.3) {
+        // Sitting on the edge, legs over the water. Seat = quay surface (ground + 0.022)
+        out.push(
+          walkerFrom(makePerson('pedestrian', (s) => R(720 + d * 20 + s), LOOK_SEATED), 'seated', {
+            ax: px + nx * 0.43,
+            az: pz + nz * 0.43,
+            fixedY: Number.NaN,
+            yOffset: 0.022 - SEAT_HIP_Y * PEOPLE_SCALE,
+            dirX: nx,
+            dirZ: nz,
+            rainLook: -1,
+          })
+        );
+      } else {
+        out.push(
+          walkerFrom(makePerson(R(730 + d) < 0.25 ? 'commuter' : 'pedestrian', (s) => R(740 + d * 20 + s)), 'idle', {
+            ax: px + nx * 0.36,
+            az: pz + nz * 0.36,
+            yOffset: 0.022,
+            phase: R(750 + d),
+            dirX: nx,
+            dirZ: nz,
+          })
+        );
+      }
+      return; // one spot per quay tile keeps the edge from crowding
     }
   }
 
@@ -440,7 +840,20 @@ export class PedestrianManager {
     return this.groundResult(groundHeightAt(mesh, tiles, px, pz), false);
   }
 
-  private getUnitTint(state: WorldState, u: UnitAgent): number {
+  private getUnitTint(state: WorldState, u: UnitAgent, raining: boolean): number {
+    const civArch = CIVILIAN_UNIT_ARCH[u.role];
+    if (civArch) {
+      const coat = u.role === 'villager' ? WARDROBE_PALETTE[u.id % WARDROBE_PALETTE.length] : this.getRawUnitTint(state, u);
+      const h = (salt: number): number => hash01(u.id, u.id * 7 + 3, salt);
+      const rainLook = RAIN_LOOK[civArch];
+      const looks = WALK_LOOKS[civArch];
+      const look = raining && rainLook >= 0 ? rainLook : looks[Math.floor(h(3) * looks.length) % looks.length];
+      return packPersonTint(coat, Math.floor(h(1) * 8), Math.floor(h(2) * 8), look);
+    }
+    return this.getRawUnitTint(state, u);
+  }
+
+  private getRawUnitTint(state: WorldState, u: UnitAgent): number {
     if (u.role === 'ranger') return 0x2f6b3c;
     if (u.role === 'sapper') return 0xb45309;
     if (u.role === 'paladin') return 0xeab308;
@@ -464,6 +877,11 @@ export class PedestrianManager {
     this.rebuildAmbientIfNeeded(state, timeSec);
     const tiles = state.tiles;
     const cullR2 = cullR <= 0 ? -1 : cullR * cullR;
+    // Civilians (units and ambient) use the trimmed people radius; armies, ships and monsters keep cullR
+    const viewR = Math.max(8, cullR - PEOPLE_MARGIN_TRIM);
+    const viewR2 = cullR2 < 0 ? -1 : viewR * viewR;
+    const forcedRain = rainOverride();
+    const raining = forcedRain ?? precipitationAt(state.weather, targetX, targetZ, 6) > 0.3;
     const stepDt = clamp(dt, 0, 0.1);
     const stamp = ++this.frameStamp;
 
@@ -526,7 +944,7 @@ export class PedestrianManager {
 
       const ddx = u.x - targetX;
       const ddz = u.y - targetZ;
-      if (ddx * ddx + ddz * ddz > cullR2) continue;
+      if (ddx * ddx + ddz * ddz > (CIVILIAN_UNIT_ARCH[u.role] ? viewR2 : cullR2)) continue;
 
       const sampled = this.sampleUnitGroundY(mesh, tiles, u, u.x, u.y, timeSec);
       if (sampled.skip) continue;
@@ -536,7 +954,7 @@ export class PedestrianManager {
       const bounce = track.moving && u.role !== 'warship' && u.role !== 'siege' && u.role !== 'parade_float' && !isWinged
         ? Math.abs(Math.cos(timeSec * 8.5 + u.id * 1.7)) * 0.0025
         : 0;
-      const tint = this.getUnitTint(state, u);
+      const tint = this.getUnitTint(state, u, raining);
       emitter.emitVehicle(arch, u.x, sampled.y + bounce, u.y, track.hx, 0, track.hz, tint, 1, swing);
     }
 
@@ -547,29 +965,63 @@ export class PedestrianManager {
       }
     }
 
-    // 2. Ambient sidewalk / plaza / park / quay pedestrians
+    // 2. Ambient sidewalk / plaza / park / quay people
     if (cullR2 < 0) return;
+    // Budget: count who is in view (cheap pass over static anchors) and stride down to ~AMBIENT_BUDGET
+    let inView = 0;
     for (let i = 0; i < this.ambient.length; i++) {
       const w = this.ambient[i];
+      const ex = w.ax - targetX;
+      const ez = w.az - targetZ;
+      if (ex * ex + ez * ez <= viewR2) inView++;
+    }
+    const zoomStride = viewR > THIN_R2 ? 3 : viewR > THIN_R1 ? 2 : 1;
+    const budget = viewR > THIN_R2 ? AMBIENT_BUDGET_FAR : viewR > THIN_R1 ? AMBIENT_BUDGET_MID : AMBIENT_BUDGET;
+    const stride = Math.max(zoomStride, Math.ceil(inView / budget));
+    for (let i = 0; i < this.ambient.length; i++) {
+      const w = this.ambient[i];
+      // Thin by phase, not index: companions share their leader's phase, so groups stay together
+      if (stride > 1 && Math.floor(w.phase * 1009) % stride !== 0) continue;
+      if (raining && w.kind === 'seated') continue; // benches empty out in the rain
       let px = w.ax;
       let pz = w.az;
-      let dx = 0;
-      let dz = 1;
+      let dx = w.dirX;
+      let dz = w.dirZ;
+      const moving = w.kind !== 'idle' && w.kind !== 'seated';
 
       if (w.kind === 'sidewalk' || w.kind === 'plaza_line') {
         const segX = w.bx - w.ax;
         const segZ = w.bz - w.az;
         const segLen = Math.hypot(segX, segZ) || 1;
-        const raw = ((timeSec * w.speed) / segLen + w.phase) % 2;
+        let raw = ((timeSec * w.speed) / segLen + w.phase - w.lag / segLen) % 2;
+        if (raw < 0) raw += 2;
         const forward = raw <= 1;
         const u = forward ? raw : 2 - raw;
-        px = w.ax + segX * u;
-        pz = w.az + segZ * u;
+        px = w.ax + segX * u + w.offX;
+        pz = w.az + segZ * u + w.offZ;
         const sgn = forward ? 1 : -1;
         dx = (segX / segLen) * sgn;
         dz = (segZ / segLen) * sgn;
-      } else {
-        const ang = (timeSec * w.speed * 1.8 + w.phase * Math.PI * 2);
+      } else if (w.kind === 'park_loop') {
+        // Square perimeter path, half extents bx (x) / bz (z), walked anticlockwise
+        const ex = w.bx;
+        const ez = w.bz;
+        const per = 4 * (ex + ez);
+        let s = ((timeSec * w.speed + w.phase * per) % per + per) % per;
+        if (s < 2 * ex) {
+          px = w.ax - ex + s; pz = w.az - ez; dx = 1; dz = 0;
+        } else if ((s -= 2 * ex) < 2 * ez) {
+          px = w.ax + ex; pz = w.az - ez + s; dx = 0; dz = 1;
+        } else if ((s -= 2 * ez) < 2 * ex) {
+          px = w.ax + ex - s; pz = w.az + ez; dx = -1; dz = 0;
+        } else {
+          s -= 2 * ex;
+          px = w.ax - ex; pz = w.az + ez - s; dx = 0; dz = -1;
+        }
+      } else if (moving) {
+        // Linear pace ~half the walker speed (circles read as strolling, not orbiting); kids run tight loops
+        const lin = w.speed * (w.kind === 'play' ? 0.45 : 0.5);
+        const ang = (timeSec * lin) / Math.max(0.03, w.radius) + w.phase * Math.PI * 2;
         px = w.ax + Math.cos(ang) * w.radius;
         pz = w.az + Math.sin(ang) * w.radius;
         dx = -Math.sin(ang);
@@ -578,20 +1030,36 @@ export class PedestrianManager {
 
       const ddx = px - targetX;
       const ddz = pz - targetZ;
-      if (ddx * ddx + ddz * ddz > cullR2) continue;
+      if (ddx * ddx + ddz * ddz > viewR2) continue;
 
       const tx = clamp(Math.floor(px), 0, MAP_SIZE - 1);
       const ty = clamp(Math.floor(pz), 0, MAP_SIZE - 1);
       const tile = tiles[ty]?.[tx];
-      if (!tile || isWaterTile(tile) || (tile.structure === 'drawbridge' && tile.drawbridgeOpen)) continue;
+      if (!tile || (tile.structure === 'drawbridge' && tile.drawbridgeOpen)) continue;
+      // Quay-edge sitters dangle their legs over the water; everyone else must stand on land
+      if (isWaterTile(tile) && w.kind !== 'seated') continue;
 
-      const baseY = w.isRoadSurface
-        ? surfaceRoadYAt(mesh, tiles, px, pz)
-        : groundHeightAt(mesh, tiles, px, pz);
-      const swing = Math.sin(timeSec * 8.2 + w.phase * 19.0 + i * 0.7);
-      const bounce = Math.abs(Math.cos(timeSec * 8.2 + w.phase * 19.0 + i * 0.7)) * 0.0022;
+      let y: number;
+      if (!Number.isNaN(w.fixedY)) {
+        y = w.fixedY;
+      } else {
+        const baseY = w.isRoadSurface ? surfaceRoadYAt(mesh, tiles, px, pz) : groundHeightAt(mesh, tiles, w.kind === 'seated' ? w.ax - w.dirX * 0.06 : px, w.kind === 'seated' ? w.az - w.dirZ * 0.06 : pz);
+        y = baseY + w.yOffset;
+      }
 
-      emitter.emitVehicle(w.archetype, px, baseY + w.yOffset + bounce, pz, dx, 0, dz, w.tintHex, 1, swing);
+      let swing = 0;
+      if (moving) {
+        const ph = timeSec * w.cadence + w.phase * 19.0 + i * 0.7;
+        swing = Math.sin(ph);
+        y += Math.abs(Math.cos(ph)) * 0.0022 * w.scale;
+      } else if (w.kind === 'idle') {
+        // Weight shifts / gestures while chatting or waiting
+        swing = 0.14 * Math.sin(timeSec * 1.7 + w.phase * 23.0 + i * 1.3);
+      }
+
+      const look = raining && w.rainLook >= 0 ? w.rainLook : w.look;
+      const tint = packPersonTint(w.coatHex, w.skin, w.hair, look);
+      emitter.emitVehicle(w.archetype, px, y, pz, dx, 0, dz, tint, w.scale, swing);
     }
   }
 }
