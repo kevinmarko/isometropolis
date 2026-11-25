@@ -8,9 +8,9 @@
  * land in `fast` automatically; if one takes more than a few seconds, add it to HEAVY_TESTS.
  * Timings below are summed per-test durations from a full run (4 workers) on 2026-11-25.
  *
- * Every test is followed by one real event-loop turn (src/__tests__/support/yieldBetweenTests.ts). Without it, long
- * files of synchronous tests starve the worker's RPC and the run ends with "Timeout calling onTaskUpdate" (exit 1)
- * even when every test passes.
+ * Every test is followed by one real event-loop turn (src/test/vitestSetup.ts). Without it, long files of
+ * synchronous tests starve the worker's RPC and the run ends with "Timeout calling onTaskUpdate" (exit 1) even when
+ * every test passes.
  */
 import { availableParallelism } from 'node:os';
 import { defineConfig, mergeConfig } from 'vitest/config';
@@ -25,6 +25,15 @@ import viteConfig from './vite.config.ts';
  * repeated --maxWorkers, so a flag in package.json could not be overridden).
  */
 const MAX_WORKERS = Math.max(1, Math.min(4, availableParallelism()));
+
+/**
+ * Default per-test timeout. 15 s is tuned for a 4-core dev machine; tests that are slow by design pass their own
+ * (see src/__tests__/support/timeouts.ts). Set TEST_TIMEOUT_MS to scale it for a slower machine: CI's full-suite job
+ * uses 45 s because GitHub's 2-vCPU runner runs each test ~2.2x slower (e.g. e2e_expansion T4-10: ~10 s locally,
+ * ~23 s there). The timeout only catches hangs; the perf budgets are checked by their own tests. Kept here rather than
+ * as a --testTimeout flag in package.json because a repeated CLI flag could not override it (see MAX_WORKERS).
+ */
+const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 15_000;
 
 export const HEAVY_TESTS = [
   'src/__tests__/e2e_expansion.test.ts', // ~100 s, 214 tests: tiered end-to-end workloads
@@ -45,8 +54,8 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
-      setupFiles: ['./src/__tests__/support/yieldBetweenTests.ts'],
       maxWorkers: MAX_WORKERS,
+      testTimeout: TEST_TIMEOUT_MS,
       // Gives each worker's event loop a turn between tests, so vitest's fixed 60 s worker RPC timeout cannot fire
       // during long runs of synchronous tests, whatever the worker count. See src/test/vitestSetup.ts.
       // Both projects inherit it through `extends: true`.

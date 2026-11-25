@@ -1,9 +1,11 @@
-# CI: type-check, build and run the fast test suite on every pull request and on pushes to main.
+# CI: on every pull request and on pushes to main, two jobs run in parallel:
 #
-# `npm run build` is `tsc --noEmit && vite build`, so this one step covers the type check too (vitest strips types
-# without checking them, so tests alone would miss type errors).
-# `npm run test:fast` is everything except the HEAVY_TESTS in vitest.config.ts (about 15 s of tests). The full suite
-# (`npm test`, ~100 s locally) is still run by hand before merging large changes.
+# - "Build and fast tests" (~2.5 min): `npm run build` is `tsc --noEmit && vite build`, so it covers the type check
+#   (vitest strips types without checking them, so tests alone would miss type errors), then `npm run test:fast`
+#   (everything except the HEAVY_TESTS in vitest.config.ts). Quick feedback.
+# - "Full test suite" (~10 min): `npm test`, every test including the heavy E2E / simulation / whole-map files.
+#   GitHub's 2-vCPU runner runs each test ~2.2x slower than a 4-core dev machine, so this job raises the default
+#   per-test timeout to 45 s with TEST_TIMEOUT_MS (vitest.config.ts); the timeout only catches hangs.
 name: CI
 
 on:
@@ -42,3 +44,23 @@ jobs:
 
       - name: Fast tests
         run: npm run test:fast
+
+  full:
+    name: Full test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Full tests (npm test)
+        run: npm test
+        env:
+          TEST_TIMEOUT_MS: 45000
