@@ -25,8 +25,13 @@ Read this first. It covers how the project works, what has been done and what is
 ```
 npx tsc --noEmit && npm run build && npm test
 ```
-- The full suite is 19 files / 552 tests and takes about 100–130 s.
-- For targeted runs, add `--testTimeout=60000`, since heavy tests time out under load.
+- `npm test` runs the full suite with `--testTimeout=15000`, at most 4 workers and never more than the CPUs (`MAX_WORKERS` in `vitest.config.ts`). It takes about 120–130 s on 4 cores. `npm run test:fast` skips `HEAVY_TESTS` and is what CI runs.
+- Heavy tests and timeouts (fixed 2026-11-25; it used to fail intermittently on 4-core machines):
+  - Heavy tests get their own timeout instead of a raised global one. `perfBudget.test.ts > measures` builds every showcase chunk (~11 s alone: ~7 s vegetation, ~2 s terrain) and uses `it(..., 90_000)`. Do the same for any new test that takes more than ~5 s alone.
+  - `src/test/vitestSetup.ts` (loaded via `test.setupFiles` in `vitest.config.ts`, inherited by both projects) waits for one `setImmediate` after every test. Without it, files full of synchronous tests starve the worker's event loop, and vitest's fixed 60 s worker RPC timeout fires as an unhandled `[vitest-worker]: Timeout calling "onTaskUpdate"` error. `npm test` then exits 1 even though every test passed. Do not remove it.
+  - Options that were considered and not used: `teardownTimeout` only affects closing the worker pool, not this RPC. Fewer workers (the `MAX_WORKERS` cap) only makes the error less frequent: it reproduces with one worker on an idle machine. The RPC timeout has no config option.
+  - Limit: one synchronous test that runs more than 60 s still trips the RPC timeout. Keep heavy tests well under that, or split them.
+- For targeted runs, `npx vitest run <file>` uses the same setup file. Add `--testTimeout=60000` if other heavy tests time out on a slow machine.
 - Tests to watch: `animatedMinY` in the people/models tests (it caps people scale at 1.18), the dark-lot emissive test (nothing may be emissive on unlit lots), and the render3d_core picking test.
 
 ## Visual capture

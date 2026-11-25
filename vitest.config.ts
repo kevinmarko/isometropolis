@@ -20,7 +20,8 @@ import viteConfig from './vite.config.ts';
  * At most 4 workers, and never more than the CPUs this process may use. Many tests are long synchronous loops; with
  * more workers than cores each one runs several times slower. On GitHub's 2-vCPU runner, 4 workers made one file block
  * its worker for over 60 s, which trips vitest's worker RPC timeout ("Timeout calling onTaskUpdate") even though every
- * test passed. Set here rather than as a --maxWorkers flag so the scripts and CI share one value (vitest rejects a
+ * test passed. (The setImmediate yield in src/test/vitestSetup.ts is the actual fix for that error; the cap keeps
+ * tests fast.) Set here rather than as a --maxWorkers flag so the scripts and CI share one value (vitest rejects a
  * repeated --maxWorkers, so a flag in package.json could not be overridden).
  */
 const MAX_WORKERS = Math.max(1, Math.min(4, availableParallelism()));
@@ -45,6 +46,10 @@ export default mergeConfig(
     test: {
       setupFiles: ['./src/__tests__/support/yieldBetweenTests.ts'],
       maxWorkers: MAX_WORKERS,
+      // Gives each worker's event loop a turn between tests, so vitest's fixed 60 s worker RPC timeout cannot fire
+      // during long runs of synchronous tests, whatever the worker count. See src/test/vitestSetup.ts.
+      // Both projects inherit it through `extends: true`.
+      setupFiles: ['src/test/vitestSetup.ts'],
       projects: [
         {
           extends: true,
