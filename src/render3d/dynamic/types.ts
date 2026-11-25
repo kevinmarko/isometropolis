@@ -38,7 +38,31 @@ export type ArchetypeId =
   | 'warship'
   | 'dragon'
   | 'behemoth'
-  | 'kraken';
+  | 'kraken'
+  | 'vanguard'
+  | 'marksman'
+  | 'sapper'
+  | 'ranger'
+  | 'raider'
+  | 'paladin'
+  | 'pulse_artillery'
+  | 'aegis_cruiser'
+  | 'tribesman'
+  | 'hunter'
+  | 'hoplite'
+  | 'bowman'
+  | 'chariot'
+  | 'ram'
+  | 'ballista'
+  | 'canoe'
+  | 'trireme'
+  | 'tribal_rider'
+  | 'interceptor'
+  | 'celestial'
+  | 'starbow'
+  | 'pegasus'
+  | 'solar_cannon'
+  | 'dreadnought';
 
 export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'sedan',
@@ -76,6 +100,30 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'dragon',
   'behemoth',
   'kraken',
+  'vanguard',
+  'marksman',
+  'sapper',
+  'ranger',
+  'raider',
+  'paladin',
+  'pulse_artillery',
+  'aegis_cruiser',
+  'tribesman',
+  'hunter',
+  'hoplite',
+  'bowman',
+  'chariot',
+  'ram',
+  'ballista',
+  'canoe',
+  'trireme',
+  'tribal_rider',
+  'interceptor',
+  'celestial',
+  'starbow',
+  'pegasus',
+  'solar_cannon',
+  'dreadnought',
 ] as const;
 
 export const POOL_CAPS: Record<ArchetypeId, number> = {
@@ -114,6 +162,30 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   dragon: 12,
   behemoth: 12,
   kraken: 12,
+  vanguard: 128,
+  marksman: 96,
+  sapper: 64,
+  ranger: 64,
+  raider: 96,
+  paladin: 32,
+  pulse_artillery: 24,
+  aegis_cruiser: 32,
+  tribesman: 128,
+  hunter: 96,
+  hoplite: 128,
+  bowman: 96,
+  chariot: 48,
+  ram: 24,
+  ballista: 24,
+  canoe: 32,
+  trireme: 32,
+  tribal_rider: 48,
+  interceptor: 64,
+  celestial: 128,
+  starbow: 96,
+  pegasus: 48,
+  solar_cannon: 24,
+  dreadnought: 32,
 };
 
 /** Whether an archetype uses instanceColor tinting (only vertices with aTint > 0 are multiplied). */
@@ -153,6 +225,30 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   dragon: false,
   behemoth: false,
   kraken: false,
+  vanguard: true,
+  marksman: true,
+  sapper: true,
+  ranger: true,
+  raider: true,
+  paladin: true,
+  pulse_artillery: true,
+  aegis_cruiser: true,
+  tribesman: true,
+  hunter: true,
+  hoplite: true,
+  bowman: true,
+  chariot: true,
+  ram: true,
+  ballista: true,
+  canoe: true,
+  trireme: true,
+  tribal_rider: true,
+  interceptor: true,
+  celestial: true,
+  starbow: true,
+  pegasus: true,
+  solar_cannon: true,
+  dreadnought: true,
 };
 
 /** Whether an archetype uses per-instance `aSwing` limb animation in the vertex shader. */
@@ -192,6 +288,30 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   dragon: true,
   behemoth: true,
   kraken: true,
+  vanguard: true,
+  marksman: true,
+  sapper: true,
+  ranger: true,
+  raider: true,
+  paladin: true,
+  pulse_artillery: false, // static, like the solar cannon
+  aegis_cruiser: true,
+  tribesman: true,
+  hunter: true,
+  hoplite: true,
+  bowman: true,
+  chariot: true,
+  ram: true,
+  ballista: false, // static (no moving parts)
+  canoe: true,
+  trireme: true,
+  tribal_rider: true,
+  interceptor: true,
+  celestial: true,
+  starbow: true,
+  pegasus: true,
+  solar_cannon: false, // static, like the cannon
+  dreadnought: true,
 };
 
 export type LayerHint = 'surface' | 'elevated' | 'rail' | 'water' | 'air';

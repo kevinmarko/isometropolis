@@ -7,8 +7,8 @@
     "dev": "vite --port 5189",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run --maxWorkers=4 --testTimeout=15000",
-    "test:fast": "vitest run --project fast --maxWorkers=4 --testTimeout=15000"
+    "test": "vitest run",
+    "test:fast": "vitest run --project fast"
   },
   "dependencies": {
     "@oddbird/popover-polyfill": "^0.7.3",

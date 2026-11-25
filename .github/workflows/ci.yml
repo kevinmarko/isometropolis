@@ -1,0 +1,76 @@
+# CI: on pull requests and on pushes to main, two jobs run in parallel:
+#
+# - "Build and fast tests" (~2.5 min): `npm run build` is `tsc --noEmit && vite build`, so it covers the type check
+#   (vitest strips types without checking them, so tests alone would miss type errors), then `npm run test:fast`
+#   (everything except the HEAVY_TESTS in vitest.config.ts). Quick feedback.
+# - "Full test suite" (~6 min): `vitest run --project heavy`, only the HEAVY_TESTS (E2E / simulation / whole-map
+#   files). The fast project runs once, in the job above, so together the two jobs cover every test file exactly once
+#   (vitest.config.ts checks when it loads that no test file falls outside both). `npm test` still runs both projects
+#   locally. GitHub's 2-vCPU runner runs each test ~2.2x slower than a 4-core dev machine, so this job raises the
+#   default per-test timeout to 45 s with TEST_TIMEOUT_MS (vitest.config.ts); that timeout is a hard per-test ceiling,
+#   not only a hang detector.
+#   To save Actions minutes it skips draft PRs: it runs on pushes to main, manual runs, and PRs that are not drafts
+#   (including the moment a draft is marked "Ready for review", hence `ready_for_review` below).
+name: CI
+
+on:
+  pull_request:
+    # The default types plus ready_for_review, so marking a draft ready runs the full suite right away.
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+# A newer push to the same PR cancels the run still going for the old one. Runs on main are never cancelled, so every
+# commit that lands on main gets a complete result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Read-only token: this workflow never writes to the repository.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and fast tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm # caches ~/.npm keyed on package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check and build
+        run: npm run build
+
+      - name: Fast tests
+        run: npm run test:fast
+
+  full:
+    name: Full test suite
+    # Skipped (shown as such in the checks list) on draft PRs; always runs on push and workflow_dispatch.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Heavy tests (the fast project runs in the other job)
+        run: npx vitest run --project heavy
+        env:
+          TEST_TIMEOUT_MS: 45000

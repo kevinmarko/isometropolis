@@ -13,6 +13,7 @@ import {
   isMultiTile,
   isMultiTilePrimary,
   isMunicipalVehicleRole,
+  isHighwayTile,
 } from './constants.ts';
 import {
   CitySystemsReport,
@@ -41,6 +42,7 @@ import {
   scanBorderConnections,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
+import { getNightOwlCommercialMultiplier } from './transitEconomics.ts';
 import {
   Civilization,
   EraId,
@@ -264,6 +266,10 @@ function hasCivicAuraNearby(ctx: WorldContext, civId: number, x: number, y: numb
         t.structure === 'mayors_manor' ||
         t.structure === 'grand_central' ||
         t.structure === 'stock_exchange' ||
+        t.structure === 'courthouse' ||
+        t.structure === 'museum' ||
+        t.structure === 'cathedral' ||
+        t.structure === 'observation_tower' ||
         t.structure === 'spaceport' ||
         t.structure === 'ferry_terminal' ||
         isMegaWonder(t.structure)
@@ -1491,6 +1497,15 @@ interface CivStructureCounts {
   agriFoodBonus: number;
   techBonus: number;
   tourismGoldBonus: number;
+  courthouses: number;
+  postOffices: number;
+  museums: number;
+  lighthouses: number;
+  cathedrals: number;
+  skyNeedles: number;
+  servicePlazas: number;
+  /** Gold the civ's highway service plazas earn this tick from passing motorway traffic. */
+  servicePlazaGold: number;
   bikeStreets: number;
   dirtRuralBonus: number;
   cobbleMarketBonus: number;
@@ -1570,6 +1585,14 @@ function createEmptyCounts(): CivStructureCounts {
     agriFoodBonus: 0,
     techBonus: 0,
     tourismGoldBonus: 0,
+    courthouses: 0,
+    postOffices: 0,
+    museums: 0,
+    lighthouses: 0,
+    cathedrals: 0,
+    skyNeedles: 0,
+    servicePlazas: 0,
+    servicePlazaGold: 0,
     bikeStreets: 0,
     dirtRuralBonus: 0,
     cobbleMarketBonus: 0,
@@ -1601,6 +1624,48 @@ function hasAdjacentRoadStyle(ctx: WorldContext, x: number, y: number, style: Ro
     if ((n.structure === 'road' || n.structure === 'bridge') && getEffectiveRoadStyle(n) === style) return true;
   }
   return false;
+}
+
+/** Lighthouses: +1.5 Gold each, plus +0.5 per dock / ferry terminal / seaport they guide in (max +4 per civ). */
+function lighthouseGold(stat: CivStructureCounts): number {
+  if (stat.lighthouses <= 0) return 0;
+  const ports = stat.docks + stat.ferryTerminals + stat.cargoSeaports;
+  return stat.lighthouses * 1.5 + Math.min(4, ports * 0.5);
+}
+
+/** Number of service plazas in the (2r+1)^2 box around (x, y), including the centre tile. */
+function plazasAround(tiles: Tile[][], x: number, y: number, r: number): number {
+  let n = 0;
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      if (tiles[y + dy]?.[x + dx]?.structure === 'service_plaza') n++;
+    }
+  }
+  return n;
+}
+
+/**
+ * Motorway service plaza income: a base 1 Gold for being open plus the traffic load on the highway tiles around it
+ * (8-neighbourhood, trafficLoad 0..100), capped at 6 Gold per plaza. A plaza beside a busy expressway pays most.
+ * Income is shared, not stacked: each highway tile's traffic is divided among the plazas touching it and the base
+ * is divided among the plazas within 2 tiles, so a row of plazas on one highway earns about what one plaza would.
+ */
+export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): number {
+  let load = 0;
+  let touches = false;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const n = tiles[y + dy]?.[x + dx];
+      if (!isHighwayTile(n)) continue;
+      touches = true;
+      const sharers = Math.max(1, plazasAround(tiles, x + dx, y + dy, 1));
+      load += (n!.trafficLoad ?? 0) / sharers;
+    }
+  }
+  if (!touches) return 0;
+  const crowd = Math.max(1, plazasAround(tiles, x, y, 2));
+  return Math.min(6, 1 / crowd + load / 60);
 }
 
 function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: Tile): void {
@@ -1707,6 +1772,21 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.theaters++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.75;
   } else if (t.structure === 'mage_tower') c.sanctums++;
+  else if (t.structure === 'courthouse') c.courthouses++;
+  else if (t.structure === 'post_office') c.postOffices++;
+  else if (t.structure === 'museum') {
+    c.museums++;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2;
+  } else if (t.structure === 'lighthouse') c.lighthouses++;
+  else if (t.structure === 'cathedral') c.cathedrals++;
+  else if (t.structure === 'observation_tower') {
+    c.skyNeedles++;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2;
+  } else if (t.structure === 'service_plaza') {
+    c.servicePlazas++;
+    // A plaza with no road connection is closed (renders abandoned) and earns nothing
+    if (t.roadConnected) c.servicePlazaGold += servicePlazaGoldAt(ctx.tiles, t.x, t.y);
+  }
   else if (t.structure === 'wall' || t.structure === 'gate') c.walls++;
   else if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'pedestrian_street') {
     c.roads++;
@@ -1910,13 +1990,7 @@ function computeRawYields(
     (stat.hasTitanFoundry ? 16 : 0) +
     contractStone;
   const borderTourismGold = civ.population >= 8 ? conns.length * 1.4 : 0;
-  const nightOwlRetailMult =
-    nightMods.isNight &&
-    ctx.transitLines.some(
-      (l) => l.civId === civ.id && l.schedule === 'night_owl' && l.mode !== 'freight_rail'
-    )
-      ? 1.06
-      : 1.0;
+  const nightOwlRetailMult = getNightOwlCommercialMultiplier(nightMods.isNight, ctx.transitLines, civ.id);
   const commercialGold =
     (stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
@@ -1931,6 +2005,10 @@ function computeRawYields(
       stat.cobbleMarketBonus +
       stat.techBonus +
       stat.tourismGoldBonus +
+      stat.postOffices * 2.6 +
+      stat.museums * 4.5 +
+      stat.skyNeedles * 5.0 +
+      stat.servicePlazaGold +
       borderTourismGold) *
     staffing *
     retail *
@@ -1951,7 +2029,9 @@ function computeRawYields(
       stat.universities * 1.5 +
       stat.stadiums * 5.5 +
       stat.operaHouses * 3.0 +
-      stat.manors * 3.2) *
+      stat.manors * 3.2 +
+      stat.courthouses * 2.0 +
+      lighthouseGold(stat)) *
     staffing;
   const megaWonderGold =
     (stat.hasSolarColossus ? 12 : 0) +
@@ -2014,6 +2094,10 @@ function computeRawYields(
       stat.spaceports * 11.0 +
       stat.sanctums * 2.8 +
       stat.hospitals * 1.4 +
+      stat.postOffices * 0.8 +
+      stat.museums * 5.0 +
+      stat.cathedrals * 3.0 +
+      stat.skyNeedles * 2.0 +
       stat.techBonus * 0.65 +
       Math.min(18, civ.population * 0.12) +
       (stat.hasSolarColossus ? 12 : 0) +
@@ -2029,6 +2113,7 @@ function computeRawYields(
     stat.spaceports * 2.2 +
     stat.sanctums * 1.2 +
     stat.wonders * 2.5 +
+    stat.cathedrals * 2.6 +
     (stat.hasSolarColossus ? 4.5 : 0) +
     (stat.hasPoseidonHarbor ? 1.5 : 0) +
     (stat.hasTitanFoundry ? 2.0 : 0) +
@@ -2136,6 +2221,10 @@ function evaluateTileUpgradeFactors(
           s.structure === 'mayors_manor' ||
           s.structure === 'grand_central' ||
           s.structure === 'stock_exchange' ||
+          s.structure === 'courthouse' ||
+          s.structure === 'museum' ||
+          s.structure === 'cathedral' ||
+          s.structure === 'observation_tower' ||
           s.structure === 'spaceport' ||
           s.structure === 'wonder' ||
           isMegaWonder(s.structure))
@@ -2417,11 +2506,8 @@ export function computeCityAttractiveness(
 
   const factionMods = getFactionYieldModifiers(civ);
   const charterMods = getCharterBuffModifiers(civ);
-  const effHealth = clamp(
-    civ.health + charterMods.healthBonus + factionMods.healthRecoveryBonus * 2,
-    0,
-    100
-  );
+  // civ.health already includes the Eco Wardens bonus (applied once, in stepCivilizationsTick's rawHealth).
+  const effHealth = clamp(civ.health + charterMods.healthBonus, 0, 100);
   const effTransit = clamp(sys.transitPct + charterMods.transitBoost, 0, 100);
   const effPollution = Math.max(0, sys.avgPollution + charterMods.pollDelta);
 
@@ -2832,6 +2918,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
   // Tally buildings & passive income per civ
   const counts = new Map<number, CivStructureCounts>();
+  const dealCrimeByCiv = new Map<number, number>(); // computeActiveDealsEffects once per civ, not per building
   const loop2Candidates: Tile[] = [];
   const multiTilePrimaryList: Tile[] = [];
   const habitTilesByCiv = new Map<number, Tile[]>();
@@ -2931,7 +3018,11 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             t.plagueTimer = 4;
           }
         }
-        const dealCrime = Math.round(computeActiveDealsEffects(civ).crimeDelta * 0.3);
+        let dealCrime = dealCrimeByCiv.get(civ.id);
+        if (dealCrime === undefined) {
+          dealCrime = Math.round(computeActiveDealsEffects(civ).crimeDelta * 0.3);
+          dealCrimeByCiv.set(civ.id, dealCrime);
+        }
         if (t.safetyCoverage) {
           t.crimeRisk = clamp((t.crimeRisk ?? 0) - 10 + Math.max(0, dealCrime - 2), 0, 100);
         } else {
@@ -3187,6 +3278,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       deityMods.healthBonus +
       (festBonuses?.healthBonus ?? 0) +
       charterMods.healthBonus +
+      // Eco Wardens bonus: applied here only (steady-state +3 health); not re-added after smoothing or in appeal.
       factionMods.healthRecoveryBonus * 3 +
       Math.min(4, stat.bikeStreets * 0.3) +
       (ordinances.free_clinics ? 10 : 0) +
@@ -3204,7 +3296,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     );
     civ.health = Math.max(
       0,
-      Math.min(100, Math.round(civ.health * 0.5 + clampedHealth * 0.5) + factionMods.healthRecoveryBonus)
+      Math.min(100, Math.round(civ.health * 0.5 + clampedHealth * 0.5))
     );
 
     // Passive baseline economy scaled by structures, supply chains, power grid & tax policies
@@ -3667,6 +3759,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       else if (stat.fireStations < 1 && civ.population >= 16) desired = 'fire_station';
       else if (stat.transitDepots < 1 && civ.era >= 2 && civ.population >= 24) desired = 'transit_depot';
       else if (stat.policeStations < 1 && civ.era >= 2 && civ.population >= 28) desired = 'police_station';
+      else if (stat.postOffices < 1 && civ.era >= 2 && civ.population >= 32) desired = 'post_office';
+      else if (stat.courthouses < 1 && civ.era >= 2 && civ.population >= 40 && stat.policeStations >= 1) desired = 'courthouse';
       else if (stat.recyclingCenters < 1 && civ.era >= 2 && civ.population >= 30) desired = 'recycling_center';
       else if (stat.universities < 1 && civ.era >= 3 && civ.population >= 36) desired = 'university';
       else if (stat.metroStations < 2 && civ.era >= 4 && civ.population >= 48) desired = 'metro_station';

@@ -7,9 +7,36 @@
  * A test file is "heavy" when it builds whole worlds, runs long simulations or meshes the full map. New test files
  * land in `fast` automatically; if one takes more than a few seconds, add it to HEAVY_TESTS.
  * Timings below are summed per-test durations from a full run (4 workers) on 2026-11-25.
+ *
+ * Every test is followed by one real event-loop turn (src/test/vitestSetup.ts). Without it, long files of
+ * synchronous tests starve the worker's RPC and the run ends with "Timeout calling onTaskUpdate" (exit 1) even when
+ * every test passes.
  */
+import { existsSync, readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { defineConfig, mergeConfig } from 'vitest/config';
 import viteConfig from './vite.config.ts';
+
+/**
+ * At most 4 workers, and never more than the CPUs this process may use. Many tests are long synchronous loops; with
+ * more workers than cores each one runs several times slower. On GitHub's 2-vCPU runner, 4 workers made one file block
+ * its worker for over 60 s, which trips vitest's worker RPC timeout ("Timeout calling onTaskUpdate") even though every
+ * test passed. (The setImmediate yield in src/test/vitestSetup.ts is the actual fix for that error; the cap keeps
+ * tests fast.) Set here rather than as a --maxWorkers flag so the scripts and CI share one value (vitest rejects a
+ * repeated --maxWorkers, so a flag in package.json could not be overridden).
+ */
+const MAX_WORKERS = Math.max(1, Math.min(4, availableParallelism()));
+
+/**
+ * Default per-test timeout. 15 s is tuned for a 4-core dev machine; tests that are slow by design pass their own
+ * (see src/__tests__/support/timeouts.ts). Set TEST_TIMEOUT_MS to scale it for a slower machine: CI's full-suite job
+ * uses 45 s because GitHub's 2-vCPU runner runs each test ~2.2x slower (e.g. e2e_expansion T4-10: ~10 s locally,
+ * ~23 s there). The timeout is a hard per-test ceiling, not just a hang detector: vitest also fails a synchronous
+ * test that overruns it, after the test finishes (the runner checks `now() - startTime >= timeout`). That is why a
+ * 15 s default flaked on slow machines. The perf budgets are still checked by their own tests. Kept here rather than
+ * as a --testTimeout flag in package.json because a repeated CLI flag could not override it (see MAX_WORKERS).
+ */
+const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 15_000;
 
 export const HEAVY_TESTS = [
   'src/__tests__/e2e_expansion.test.ts', // ~100 s, 214 tests: tiered end-to-end workloads
@@ -21,14 +48,62 @@ export const HEAVY_TESTS = [
   'src/__tests__/expansionFeatures.test.ts', // ~10 s
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
+  'src/__tests__/e2e_update_suite.test.ts', // ~54 s: update-suite E2E (render, camera, miracles, whole-map chunks)
+  'src/__tests__/buildingVariety.test.ts', // ~70 s: sweeps every AD5 building / civic variant for z-fighting and bounds
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];
+
+/**
+ * Guard against silently skipped test files, checked every time this config loads (so every vitest run, both
+ * projects, and CI). A test file is "fast" when it matches ALL_TESTS and is not in HEAVY_TESTS, and "heavy" when it is
+ * in HEAVY_TESTS, so these checks are what make each file belong to exactly one project:
+ *   - every HEAVY_TESTS entry exists and is listed once (a typo'd entry would otherwise be ignored and the file
+ *     would quietly run in `fast` instead);
+ *   - every HEAVY_TESTS entry matches ALL_TESTS (one that doesn't would run in no project at all);
+ *   - no test-looking file (`*.test.*`, `*.spec.*`, `*.e2e.*`) sits anywhere the `src/**\/*.test.ts` glob can't see
+ *     it (a `.tsx`, a `.spec.ts` or a file outside src/ would be skipped by both projects and rot unnoticed).
+ */
+const IGNORED_DIRS = new Set(['node_modules', 'dist', '.git', '.claude', '.anchor']);
+
+function assertEveryTestFileRuns(): void {
+  const dupes = HEAVY_TESTS.filter((f, i) => HEAVY_TESTS.indexOf(f) !== i);
+  if (dupes.length > 0) throw new Error(`vitest.config.ts: duplicate HEAVY_TESTS entries: ${dupes.join(', ')}`);
+  const isRunnable = (f: string): boolean => f.startsWith('src/') && f.endsWith('.test.ts');
+  for (const f of HEAVY_TESTS) {
+    if (!existsSync(f)) throw new Error(`vitest.config.ts: HEAVY_TESTS entry does not exist: ${f}`);
+    if (!isRunnable(f)) throw new Error(`vitest.config.ts: HEAVY_TESTS entry would not match ${ALL_TESTS[0]}: ${f}`);
+  }
+  const skipped: string[] = [];
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const path = dir === '.' ? e.name : `${dir}/${e.name}`;
+      if (e.isDirectory()) {
+        if (!IGNORED_DIRS.has(e.name)) walk(path); // skip, never descend into, node_modules etc.
+      } else if (/\.(test|spec|e2e)\.[cm]?[jt]sx?$/.test(e.name) && !isRunnable(path)) {
+        skipped.push(path);
+      }
+    }
+  };
+  walk('.');
+  if (skipped.length > 0) {
+    throw new Error(
+      `vitest.config.ts: test file(s) that no vitest project would run (move to src/, name *.test.ts): ${skipped.join(', ')}`
+    );
+  }
+}
+assertEveryTestFileRuns();
 
 export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
+      maxWorkers: MAX_WORKERS,
+      testTimeout: TEST_TIMEOUT_MS,
+      // Gives each worker's event loop a turn between tests, so vitest's fixed 60 s worker RPC timeout cannot fire
+      // during long runs of synchronous tests, whatever the worker count. See src/test/vitestSetup.ts.
+      // Both projects inherit it through `extends: true`.
+      setupFiles: ['src/test/vitestSetup.ts'],
       projects: [
         {
           extends: true,

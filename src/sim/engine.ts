@@ -48,6 +48,7 @@ import {
   isMunicipalVehicleRole,
   isSizableDecreeTool,
   isWaterPipeEra,
+  isHighwayTile,
 } from './constants.ts';
 import { planCorridorDrag, stepToCardinalDir8, type CorridorDragRequest } from './roadPlanner.ts';
 import { isNavigableWater } from './maritime.ts';
@@ -62,6 +63,7 @@ import {
   getDeityModifiers,
   getMegaWonderUnlockStatus,
 } from './pantheon.ts';
+import { getToolMinEra } from './smartTools.ts';
 import {
   evaluateMilestoneDilemma,
   evaluateNeighborContracts,
@@ -114,8 +116,10 @@ import {
 import {
   FACTION_DEFS,
   applyCouncilCrisisResolution,
+  isDilemmaChoiceAffordable,
   applyFactionDeltas,
   cloneFactionsRecord,
+  LOBBY_COOLDOWN_TICKS,
   createInitialFactions,
   createLobbyCharterBuff,
   evaluateCivilizationFactions,
@@ -364,6 +368,14 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'highway_ramp',
   'highway_interchange',
   'substation',
+  // Appended (never reorder: indices are the packed save format)
+  'courthouse',
+  'post_office',
+  'museum',
+  'lighthouse',
+  'cathedral',
+  'observation_tower',
+  'service_plaza',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -414,6 +426,12 @@ export interface ToolApplyOutcome {
   sound: 'place' | 'bulldoze' | 'blessing' | 'thunder' | 'roar' | 'click';
   reason?: string;
 }
+
+const LEGACY_CLASSIC_DILEMMA_GOLD_COST: Record<string, number | undefined> = {
+  host_grand_pavilion: 35,
+  lavish_parade: 20,
+  charter_fleet: 25,
+};
 
 export class WorldState implements WorldContext {
   public static readonly WARFARE_PACING_DEFS = WARFARE_PACING_DEFS;
@@ -515,7 +533,7 @@ export class WorldState implements WorldContext {
     computeRegionalCompetition(this, initSystems);
     for (const c of this.civs) {
       if (!c.factions) {
-        c.factions = createInitialFactions(62);
+        c.factions = createInitialFactions();
       }
     }
     this.syncChosenPantheonState();
@@ -740,6 +758,14 @@ export class WorldState implements WorldContext {
       return { ok: false, message: 'No living Chosen Civilization to convene Council.' };
     }
 
+    const cd = chosen.lobbyCooldowns?.[factionId] ?? 0;
+    if (cd > 0) {
+      return {
+        ok: false,
+        message: `${def.icon} ${def.name} will not take another audience for ${cd} more tick${cd === 1 ? '' : 's'}.`,
+      };
+    }
+
     if (def.lobbyCostGold > 0) {
       if (!this.infiniteMana && chosen.gold < def.lobbyCostGold) {
         return {
@@ -759,6 +785,7 @@ export class WorldState implements WorldContext {
       }
     }
 
+    chosen.lobbyCooldowns = { ...(chosen.lobbyCooldowns ?? {}), [factionId]: LOBBY_COOLDOWN_TICKS };
     applyFactionDeltas(chosen, { [factionId]: 15 }, 1, 'Council lobbying');
     const buff = createLobbyCharterBuff(factionId);
     upsertCharterBuff(chosen, buff);
@@ -794,29 +821,22 @@ export class WorldState implements WorldContext {
     if (!choice) return false;
 
     const chosen = this.getChosenCiv();
-    const fundingScale = (cost: number): number =>
-      this.infiniteMana || chosen.gold >= cost ? 1 : Math.max(0.35, chosen.gold / Math.max(1, cost));
-    const faithFundingScale = (cost: number): number =>
-      this.infiniteMana || this.faith >= cost ? 1 : Math.max(0.35, this.faith / Math.max(1, cost));
+    // Costs are all-or-nothing: an unaffordable option is rejected with no state change (no partial funding).
+    if (!isDilemmaChoiceAffordable(choice, chosen.gold, this.faith, this.infiniteMana)) return false;
+    const gCost = choice.goldCost ?? 0;
+    const fCost = choice.faithCost ?? 0;
+    if (!this.infiniteMana) {
+      if (gCost > 0) chosen.gold = Math.max(0, chosen.gold - gCost);
+      if (fCost > 0) this.faith = Math.max(0, this.faith - fCost);
+    }
 
     if (dilemma.isCrisis) {
-      const gCost = choice.goldCost ?? 0;
-      const fCost = choice.faithCost ?? 0;
-      const gScale = gCost > 0 ? fundingScale(gCost) : 1;
-      const fScale = fCost > 0 ? faithFundingScale(fCost) : 1;
-      const scale = Math.min(gScale, fScale);
-      if (!this.infiniteMana) {
-        if (gCost > 0) chosen.gold = Math.max(0, chosen.gold - gCost);
-        if (fCost > 0) this.faith = Math.max(0, this.faith - fCost);
-      }
-      applyCouncilCrisisResolution(this, chosen, dilemma, choice, scale);
+      applyCouncilCrisisResolution(this, chosen, dilemma, choice, 1);
     } else {
       if (choice.id === 'host_grand_pavilion') {
-        const f = fundingScale(35);
-        if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 35);
-        chosen.knowledge += Math.round(45 * f);
-        this.addFaith(Math.round(25 * f));
-        chosen.residents += Math.max(1, Math.round(4 * f));
+        chosen.knowledge += 45;
+        this.addFaith(25);
+        chosen.residents += 4;
       } else if (choice.id === 'trade_expo') {
         chosen.gold += 60;
         chosen.tariffExportMult = Math.max(chosen.tariffExportMult ?? 1, 1.25);
@@ -824,10 +844,8 @@ export class WorldState implements WorldContext {
         chosen.knowledge += 30;
         chosen.educationLevel = clamp((chosen.educationLevel ?? 25) + 8, 10, 100);
       } else if (choice.id === 'lavish_parade') {
-        const f = fundingScale(20);
-        if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 20);
-        this.addFaith(Math.round(30 * f));
-        chosen.health = clamp(chosen.health + Math.round(8 * f), 0, 100);
+        this.addFaith(30);
+        chosen.health = clamp(chosen.health + 8, 0, 100);
         chosen.festivalTimer = Math.max(chosen.festivalTimer ?? 0, STREET_FESTIVAL_DURATION_TICKS);
         chosen.festivalCooldown = Math.max(chosen.festivalCooldown ?? 0, STREET_FESTIVAL_COOLDOWN_TICKS);
         this.syncChosenPantheonState();
@@ -860,10 +878,8 @@ export class WorldState implements WorldContext {
         chosen.gold += 35;
         chosen.food += 18;
       } else if (choice.id === 'charter_fleet') {
-        const f = fundingScale(25);
-        if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 25);
-        chosen.stone += Math.round(40 * f);
-        chosen.wood += Math.round(40 * f);
+        chosen.stone += 40;
+        chosen.wood += 40;
         chosen.seaportCharterMult = Math.max(chosen.seaportCharterMult ?? 1, 1.2);
       } else if (choice.id === 'free_port_tariff') {
         chosen.gold += 45;
@@ -2273,6 +2289,13 @@ export class WorldState implements WorldContext {
       civ.creditRating = computeCreditRating(civ, sys);
       tickActiveCharterBuffs(civ);
       civ.crisisCooldown = Math.max(0, (civ.crisisCooldown ?? 0) - 1);
+      if (civ.lobbyCooldowns) {
+        for (const fid of Object.keys(civ.lobbyCooldowns) as FactionId[]) {
+          const left = (civ.lobbyCooldowns[fid] ?? 0) - 1;
+          if (left > 0) civ.lobbyCooldowns[fid] = left;
+          else delete civ.lobbyCooldowns[fid];
+        }
+      }
       civ.factions = evaluateCivilizationFactions(this, civ, sys);
       civ.neighborContracts = evaluateNeighborContracts(
         this.borderConnections,
@@ -2284,14 +2307,7 @@ export class WorldState implements WorldContext {
               poweredPct: sys.poweredPct,
             }
           : undefined
-      ).map((nc) =>
-        nc.goldDeltaPerTick > 0 && (civ.tariffExportMult ?? 1) !== 1
-          ? {
-              ...nc,
-              goldDeltaPerTick: Number((nc.goldDeltaPerTick * (civ.tariffExportMult ?? 1)).toFixed(2)),
-            }
-          : nc
-      );
+            );
     }
 
     const chosenNow = this.getChosenCiv();
@@ -2763,6 +2779,13 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_transit_portal') return 'transit_portal';
     if (tool === 'civ_freight_depot') return 'freight_depot';
     if (tool === 'civ_substation') return 'substation';
+    if (tool === 'civ_courthouse') return 'courthouse';
+    if (tool === 'civ_post_office') return 'post_office';
+    if (tool === 'civ_museum') return 'museum';
+    if (tool === 'civ_lighthouse') return 'lighthouse';
+    if (tool === 'civ_cathedral') return 'cathedral';
+    if (tool === 'civ_observation_tower') return 'observation_tower';
+    if (tool === 'civ_service_plaza') return 'service_plaza';
     if (tool === 'civ_highway') return t.structure === 'none' ? 'road' : t.structure;
     if (tool === 'civ_el_rail') return t.structure === 'none' ? 'rail_track' : t.structure;
     if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') return t.structure;
@@ -2968,8 +2991,8 @@ export class WorldState implements WorldContext {
 
     if (tool === 'civ_subway') {
       const chosen = this.getChosenCiv();
-      if (!this.infiniteMana && chosen.era < 3) {
-        return emptyDetails(`Requires ${ERA_DEFS[3].name}`);
+      if (!this.infiniteMana && chosen.era < getToolMinEra('civ_subway')) {
+        return emptyDetails(`Requires ${ERA_DEFS[getToolMinEra('civ_subway')].name}`);
       }
       let valid = 0;
       for (const c of coords) {
@@ -3029,7 +3052,7 @@ export class WorldState implements WorldContext {
 
     if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') {
       const stopKind = tool === 'civ_tram_stop' ? 'tram' : 'bus';
-      if (stopKind === 'tram' && !this.infiniteMana && chosen.era < 2) {
+      if (stopKind === 'tram' && !this.infiniteMana && chosen.era < getToolMinEra('civ_tram_stop')) {
         return emptyDetails('Requires Brass/Age II+', 0, 0);
       }
       const validStops = coords.filter((c) => {
@@ -3557,7 +3580,7 @@ export class WorldState implements WorldContext {
       }
       return true;
     }
-    if (st === 'airdock' && chosen.era < 4 && !this.infiniteMana) return false;
+    if (st === 'airdock' && chosen.era < getToolMinEra('civ_airdock') && !this.infiniteMana) return false;
     if (st === 'rail_track') {
       if (t.structure === 'rail_track') return false;
       if (t.structure === 'canal' || t.structure === 'drawbridge') return false;
@@ -3578,6 +3601,32 @@ export class WorldState implements WorldContext {
     }
     if (st === 'highway_ramp') {
       return t.elevation > 0 && t.elevation < 3 && (t.structure === 'none' || t.structure === 'road');
+    }
+    if (st === 'lighthouse') {
+      // Shore tiles only: the beacon has to see open water
+      return [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && isNavigableWater(this.tiles[t.y + dy][t.x + dx]));
+    }
+    if (st === 'service_plaza') {
+      // Highway services must touch an expressway, elevated highway deck, ramp or interchange
+      let touchesHighway = false;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if ((dx || dy) && inBounds(t.x + dx, t.y + dy) && isHighwayTile(this.tiles[t.y + dy][t.x + dx])) touchesHighway = true;
+        }
+      }
+      if (!touchesHighway) return false;
+      // Spacing: income is shared between neighbouring plazas, so crowding them gains nothing
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if ((dx || dy) && inBounds(t.x + dx, t.y + dy) && this.tiles[t.y + dy][t.x + dx].structure === 'service_plaza') return false;
+        }
+      }
+      return true;
     }
     if (st === 'transit_portal') {
       return t.elevation > 0 && t.elevation < 3 && (t.structure === 'none' || t.structure === 'rail_track' || t.structure === 'road');
@@ -4354,7 +4403,7 @@ export class WorldState implements WorldContext {
         this.addChronicle(`${chosen.name} mustered reinforcements (${label.toLowerCase()}) at (${center.x}, ${center.y})!`, 'good', center);
         return { appliedCount: spawnedCount, faithSpent: 0, sound: 'blessing' };
       }
-      if (tool === 'civ_airdock' && chosen.era < 4 && !this.infiniteMana) {
+      if (tool === 'civ_airdock' && chosen.era < getToolMinEra('civ_airdock') && !this.infiniteMana) {
         return {
           appliedCount: 0,
           faithSpent: 0,
@@ -4416,7 +4465,7 @@ export class WorldState implements WorldContext {
       }
 
       if (tool === 'civ_subway') {
-        if (!this.infiniteMana && chosen.era < 3) {
+        if (!this.infiniteMana && chosen.era < getToolMinEra('civ_subway')) {
           return {
             appliedCount: 0,
             faithSpent: 0,
@@ -4465,7 +4514,7 @@ export class WorldState implements WorldContext {
 
       if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') {
         const stopKind = tool === 'civ_tram_stop' ? 'tram' : 'bus';
-        if (stopKind === 'tram' && !this.infiniteMana && chosen.era < 2) {
+        if (stopKind === 'tram' && !this.infiniteMana && chosen.era < getToolMinEra('civ_tram_stop')) {
           return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Streetcar / Tram Stops require Brass Age (Age II+).' };
         }
         let placedStops = 0;
@@ -4492,7 +4541,7 @@ export class WorldState implements WorldContext {
       }
 
       if (tool === 'civ_el_rail') {
-        if (!this.infiniteMana && chosen.era < 3) {
+        if (!this.infiniteMana && chosen.era < getToolMinEra('civ_el_rail')) {
           return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Elevated Rail requires Classical/Industrial Age (Age III+).' };
         }
         let laid = 0;
@@ -5284,6 +5333,7 @@ export class WorldState implements WorldContext {
         bonds: c.bonds ? c.bonds.map((b) => ({ ...b })) : undefined,
         factions: c.factions ? cloneFactionsRecord(c.factions) : undefined,
         crisisCooldown: typeof c.crisisCooldown === 'number' ? c.crisisCooldown : 0,
+        lobbyCooldowns: c.lobbyCooldowns ? { ...c.lobbyCooldowns } : undefined,
         activeCharterBuffs: c.activeCharterBuffs
           ? c.activeCharterBuffs.map((b) => ({ ...b }))
           : undefined,
@@ -5547,11 +5597,13 @@ export class WorldState implements WorldContext {
         activeDeals: Array.isArray(c.activeDeals) ? c.activeDeals.map((d) => ({ ...d })) : undefined,
         bonds: Array.isArray(c.bonds) ? c.bonds.map((b) => ({ ...b })) : undefined,
         tributeCooldowns: c.tributeCooldowns ? { ...c.tributeCooldowns } : undefined,
-        factions: c.factions ? cloneFactionsRecord(c.factions) : createInitialFactions(60),
+        factions: c.factions ? cloneFactionsRecord(c.factions) : createInitialFactions(),
         crisisCooldown:
           typeof c.crisisCooldown === 'number' && Number.isFinite(c.crisisCooldown)
             ? Math.max(0, Math.floor(c.crisisCooldown))
             : 0,
+        lobbyCooldowns:
+          c.lobbyCooldowns && typeof c.lobbyCooldowns === 'object' ? { ...c.lobbyCooldowns } : undefined,
         activeCharterBuffs: Array.isArray(c.activeCharterBuffs)
           ? c.activeCharterBuffs
               .filter((b) => b && typeof b.remainingTicks === 'number' && b.remainingTicks > 0)
@@ -5637,6 +5689,8 @@ export class WorldState implements WorldContext {
           ...snap.activeDilemma,
           choices: snap.activeDilemma.choices.map((ch) => ({
             ...ch,
+            // Older saves stored classic dilemma costs only in the summary text.
+            goldCost: ch.goldCost ?? LEGACY_CLASSIC_DILEMMA_GOLD_COST[ch.id],
             factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
           })),
         }

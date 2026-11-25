@@ -8,6 +8,8 @@ import {
   getStructureZoneCategory,
   hasSubwayStation,
   hasWaterConduit,
+  isHighwayTile,
+  isMegaWonder,
   isMultiTile,
   isMultiTilePrimary,
 } from './constants.ts';
@@ -124,8 +126,79 @@ export function getRushHourPhase(dayTime: number): {
   return { id: 'quiet_night', label: 'Quiet Night', icon: '🌙', trafficMult: 0.55 };
 }
 
+/**
+ * Per-civ tile census used by the faction/council simulation. It is accumulated inside the existing
+ * owned-tile pass of `evaluateCitySystems` (no extra full-map scan) and exposed on `CitySystemsReport.factionScan`.
+ */
+export interface CivFactionTileScan {
+  activePorts: number;
+  blockadedPorts: number;
+  parksAndBiodomes: number;
+  shrinesAndWonders: number;
+  culturalTemples: number;
+  plaguedTiles: number;
+  roadCount: number;
+  avgRoadCondition: number;
+  potholedRoadCount: number;
+  /** Internal running total behind `avgRoadCondition`. */
+  roadCondSum: number;
+}
+
+export function createFactionTileScan(): CivFactionTileScan {
+  return {
+    activePorts: 0,
+    blockadedPorts: 0,
+    parksAndBiodomes: 0,
+    shrinesAndWonders: 0,
+    culturalTemples: 0,
+    plaguedTiles: 0,
+    roadCount: 0,
+    avgRoadCondition: 100,
+    potholedRoadCount: 0,
+    roadCondSum: 0,
+  };
+}
+
+/** Adds one owned tile to a civ's faction census (same rules wherever it is called from). */
+export function accumulateFactionTileScan(scan: CivFactionTileScan, t: Tile): void {
+  if (t.plagueTimer > 0) scan.plaguedTiles++;
+  if (t.structure === 'none' || t.structure === 'ruins' || t.buildProgress < 100) return;
+
+  if (isRoadPassable(t)) {
+    const cond = typeof t.roadCondition === 'number' ? t.roadCondition : 100;
+    scan.roadCount++;
+    scan.roadCondSum += cond;
+    if (cond < 55) scan.potholedRoadCount++;
+  }
+
+  if (isMultiTile(t) && !isMultiTilePrimary(t)) return;
+
+  const st = t.structure;
+  if (st === 'dock' || st === 'cargo_seaport') {
+    if (t.blockaded) scan.blockadedPorts++;
+    else scan.activePorts++;
+  } else if (st === 'park') {
+    scan.parksAndBiodomes += 1;
+  } else if (st === 'botanical_dome' || st === 'world_tree_sanctum') {
+    scan.parksAndBiodomes += 3;
+  }
+
+  if (st === 'shrine' || st === 'mage_tower' || st === 'wonder' || isMegaWonder(st)) {
+    scan.shrinesAndWonders += st === 'wonder' || isMegaWonder(st) ? 2 : 1;
+  } else if (st === 'amphitheater' || st === 'opera_house') {
+    scan.culturalTemples += 1;
+  }
+}
+
+export function finalizeFactionTileScan(scan: CivFactionTileScan): CivFactionTileScan {
+  scan.avgRoadCondition = scan.roadCount > 0 ? Math.round(scan.roadCondSum / scan.roadCount) : 100;
+  return scan;
+}
+
 export interface CitySystemsReport {
   civId: number;
+  /** Faction census from the shared tile pass; consumers fall back to their own scan when absent. */
+  factionScan?: CivFactionTileScan;
   workforce: number;
   jobsAvailable: number;
   comJobs: number;
@@ -839,6 +912,12 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'spaceport',
   'parking_garage',
   'freight_depot',
+  'courthouse',
+  'post_office',
+  'museum',
+  'cathedral',
+  'observation_tower',
+  'service_plaza',
 ]);
 
 export function requiresRoadConnection(st: StructureType): boolean {
@@ -1025,6 +1104,17 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'opera_house':
     case 'botanical_dome':
       return 8;
+    case 'museum':
+    case 'observation_tower':
+      return 6;
+    case 'courthouse':
+    case 'cathedral':
+    case 'post_office':
+      return 5;
+    case 'service_plaza':
+      return 4;
+    case 'lighthouse':
+      return 1;
     case 'transit_depot':
     case 'metro_station':
     case 'fire_station':
@@ -1116,7 +1206,14 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'airdock':
     case 'university':
     case 'botanical_dome':
+    case 'museum':
+    case 'observation_tower':
+    case 'service_plaza':
       return 13 + level;
+    case 'courthouse':
+    case 'post_office':
+    case 'cathedral':
+      return 9 + level;
     case 'town_hall':
     case 'villa':
     case 'townhouse':
@@ -1140,6 +1237,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
 }
 
 interface CivAccum {
+  factionScan: CivFactionTileScan;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -1222,8 +1320,12 @@ export function evaluateCitySystems(
   try {
   const tiles = ctx.tiles;
   const civById = new Map<number, Civilization>();
+  const dealsByCiv = new Map<number, ReturnType<typeof computeActiveDealsEffects>>();
   for (const c of ctx.civs) {
-    if (c.isAlive) civById.set(c.id, c);
+    if (c.isAlive) {
+      civById.set(c.id, c);
+      dealsByCiv.set(c.id, computeActiveDealsEffects(c));
+    }
   }
   const districtById = new Map<number, CityDistrict>();
   for (const d of ctx.districts) {
@@ -1565,7 +1667,7 @@ export function evaluateCitySystems(
           const arr = fireStationsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
           fireStationsByCiv.set(t.ownerCivId, arr);
-        } else if (t.structure === 'police_station' || t.structure === 'citadel') {
+        } else if (t.structure === 'police_station' || t.structure === 'citadel' || t.structure === 'courthouse') {
           const arr = policeStationsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
           policeStationsByCiv.set(t.ownerCivId, arr);
@@ -1643,6 +1745,30 @@ export function evaluateCitySystems(
           break;
         case 'stock_exchange':
           stampField(x, y, 5, lvBonusGrid, 22);
+          break;
+        case 'courthouse':
+          stampField(x, y, 4, lvBonusGrid, 20);
+          break;
+        case 'post_office':
+          stampField(x, y, 3, lvBonusGrid, 12);
+          break;
+        case 'museum':
+          stampField(x, y, 5, lvBonusGrid, 26);
+          stampField(x, y, 8, eduGrid, 30);
+          break;
+        case 'lighthouse':
+          stampField(x, y, 3, lvBonusGrid, 12);
+          break;
+        case 'cathedral':
+          stampField(x, y, 6, lvBonusGrid, 30);
+          break;
+        case 'observation_tower':
+          stampField(x, y, 7, lvBonusGrid, 24);
+          break;
+        case 'service_plaza':
+          // Forecourt fumes, but it is still a commercial node
+          stampField(x, y, 2, pollGrid, 8 * cleanAirMult);
+          stampField(x, y, 2, lvBonusGrid, 4);
           break;
         case 'spaceport':
           stampField(x, y, 7, lvBonusGrid, 20);
@@ -1793,6 +1919,25 @@ export function evaluateCitySystems(
           linked = true;
           break;
         }
+      }
+    }
+    if (linked) t.roadConnected = true;
+  }
+
+  // Service plazas are road-served by a connected highway tile they touch, including an elevated highway deck
+  // (whose tile structure is 'none'). Deliberately not applied to other buildings.
+  for (let i = 0; i < roadConnectCandidates.length; i++) {
+    const t = roadConnectCandidates[i];
+    if (t.roadConnected || t.structure !== 'service_plaza') continue;
+    let linked = false;
+    for (let dy = -1; dy <= 1 && !linked; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nt = tiles[t.y + dy]?.[t.x + dx];
+        if (!nt || !nt.roadConnected || !isHighwayTile(nt)) continue;
+        if (t.ownerCivId !== null && nt.ownerCivId !== null && nt.ownerCivId !== t.ownerCivId) continue;
+        linked = true;
+        break;
       }
     }
     if (linked) t.roadConnected = true;
@@ -2832,7 +2977,7 @@ export function evaluateCitySystems(
       }
       const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
       const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
-      const ownerDeals = owner ? computeActiveDealsEffects(owner) : null;
+      const ownerDeals = owner ? dealsByCiv.get(owner.id)! : null;
       const dealPoll = ownerDeals && t.structure !== 'none' ? ownerDeals.pollDelta : 0;
       const dealTransit = ownerDeals && t.structure !== 'none' ? Math.round(ownerDeals.transitBoost * 0.8) : 0;
       const rawPoll = Math.round(pollGrid[idx] + dealPoll);
@@ -3042,6 +3187,7 @@ export function evaluateCitySystems(
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
     accumMap.set(civ.id, {
+      factionScan: createFactionTileScan(),
       jobsAvailable: 0,
       resCount: 0,
       comCount: 0,
@@ -3094,6 +3240,7 @@ export function evaluateCitySystems(
     const t = ownedTiles[oi];
     const acc = accumMap.get(t.ownerCivId!);
     if (!acc) continue;
+    accumulateFactionTileScan(acc.factionScan, t);
 
       if (t.districtId) {
         acc.districtTileCount++;
@@ -3414,14 +3561,7 @@ export function evaluateCitySystems(
       goodsProduced: acc.goodsProduced,
       goodsDemanded,
       poweredPct,
-    }).map((nc) =>
-      nc.goldDeltaPerTick > 0 && (civ.tariffExportMult ?? 1) !== 1
-        ? {
-            ...nc,
-            goldDeltaPerTick: Number((nc.goldDeltaPerTick * (civ.tariffExportMult ?? 1)).toFixed(2)),
-          }
-        : nc
-    );
+    });
     civ.neighborContracts = neighborContracts;
 
     const festivalActive = (civ.festivalTimer ?? 0) > 0;
@@ -3538,6 +3678,7 @@ export function evaluateCitySystems(
 
     reports.set(civ.id, {
       civId: civ.id,
+      factionScan: finalizeFactionTileScan(acc.factionScan),
       workforce,
       jobsAvailable: acc.jobsAvailable,
       comJobs: acc.comJobs,

@@ -31,7 +31,7 @@ import {
 } from '../render3d/overlays3d.ts';
 import { isPickablePool, pickDynamicAt, trackDynamic, worldToScreen } from '../render3d/dynamicPicker.ts';
 import { groundPointUnder } from '../render/followCam.ts';
-import { TOUR_SEEN_KEY, TOUR_STEPS, TourController, hasSeenTour, markTourSeen, type StorageLike, type TourStep } from '../ui/tour.ts';
+import { TOUR_SEEN_KEY, TOUR_STEPS, TourController, hasSeenTour, markTourSeen, tourEscapeAction, tourDayOverrideFor, type StorageLike, type TourStep } from '../ui/tour.ts';
 import { formatDayTime } from '../ui/uxTooling.ts';
 import { centerCameraOnTile, screenToTileElevated } from '../render/isoMath.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
@@ -512,5 +512,19 @@ describe('ux-tooling: onboarding tour shows once', () => {
     expect(formatDayTime(0.75)).toBe('18:00');
     expect(formatDayTime(1.25)).toBe('06:00');
     expect(formatDayTime(-0.25)).toBe('18:00');
+  });
+});
+
+describe('ux-tooling: tour vs follow camera and time slider', () => {
+  it('Esc releases a live follow first and only skips the tour when nothing is followed', () => {
+    expect(tourEscapeAction(true, true)).toBe('release-follow');
+    expect(tourEscapeAction(true, false)).toBe('skip-tour');
+    expect(tourEscapeAction(false, true)).toBe('none');
+  });
+  it('the time step pins the sun, other steps do not, and no step means no pin', () => {
+    const time = TOUR_STEPS.find((s) => s.id === 'time')!;
+    expect(tourDayOverrideFor(time)).toBe(0.78);
+    expect(tourDayOverrideFor(TOUR_STEPS.find((s) => s.id === 'overlays')!)).toBeNull();
+    expect(tourDayOverrideFor(null)).toBeNull();
   });
 });

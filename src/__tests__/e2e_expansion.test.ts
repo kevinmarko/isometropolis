@@ -3390,7 +3390,12 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     civ.gold = 0;
     const d = w.pendingDilemmas.find((x) => x.id === 'worlds_fair')!;
     expect(d).toBeDefined();
-    const res = w.resolveCivicDilemma(d.id, 'host_grand_pavilion');
+    // Unaffordable options are blocked (no free partial rewards); the free options still resolve.
+    const knowledge0 = civ.knowledge;
+    expect(w.resolveCivicDilemma(d.id, 'host_grand_pavilion')).toBe(false);
+    expect(civ.gold).toBe(0);
+    expect(civ.knowledge).toBe(knowledge0);
+    const res = w.resolveCivicDilemma(d.id, 'civic_scholarship');
     expect(res).toBe(true);
     expect(Number.isFinite(civ.gold)).toBe(true);
     expect(civ.gold).toBeGreaterThanOrEqual(0);

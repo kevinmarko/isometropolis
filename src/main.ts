@@ -51,7 +51,7 @@ import {
 import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
 import { HudView } from './ui/hud.ts';
 import { UxHud } from './ui/uxTooling.ts';
-import { TourController, TOUR_STEPS, hasSeenTour, type TourStep } from './ui/tour.ts';
+import { TourController, TOUR_STEPS, hasSeenTour, tourEscapeAction, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
 import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
@@ -1616,7 +1616,13 @@ window.addEventListener('keydown', (e) => {
       togglePhotoMode(false);
       return;
     }
-    if (tour.active) {
+    const tourEsc = tourEscapeAction(tour.active, followCam.isActive);
+    if (tourEsc === 'release-follow') {
+      followCam.stop();
+      syncFollowCamUI();
+      return;
+    }
+    if (tourEsc === 'skip-tour') {
       tour.skip();
       return;
     }
@@ -1773,6 +1779,7 @@ const ux = new UxHud({
   getDayTime: () => state.dayTime,
   setDayTime: (t) => {
     state.dayTime = t;
+    tourDayOverride = null; // the user took over the sun: stop pinning it
     hasUnsavedChanges = true;
   },
   setDaySpeed: (m) => {
@@ -1789,6 +1796,11 @@ const ux = new UxHud({
 });
 
 function flyTo(x: number, y: number, zoom: number, ms = 1400): void {
+  if (followCam.isActive) {
+    // a flight and the follow camera would fight: the follow pulls the camera back once the flight ends
+    followCam.stop();
+    syncFollowCamUI();
+  }
   const scratch: CameraState = { x: cam.x, y: cam.y, zoom: cam.zoom, rotation: cam.rotation };
   centerCameraOnTile(scratch, x, y);
   const tz = clampZoom(zoom);
@@ -1823,7 +1835,7 @@ const tour: TourController = new TourController({
       hud.syncCompassAndGrid(getCameraRotation(cam), gridMode);
     }
     flyTo(step.focus.x, step.focus.y, step.focus.zoom);
-    tourDayOverride = step.dayTime ?? null;
+    tourDayOverride = tourDayOverrideFor(step);
     if (step.overlays) ux.setOverlays({ traffic: false, landValue: false, pollution: false, ...step.overlays });
     else if (preTourOverlays) ux.setOverlays(preTourOverlays);
   },

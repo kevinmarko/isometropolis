@@ -39,7 +39,7 @@ import {
   setMaterialsSkyColor,
   setMaterialsTime,
 } from './materials3d.ts';
-import { buildTerrainChunk } from './terrain3d.ts';
+import { buildTerrainChunk, takeStreamDirtyChunks } from './terrain3d.ts';
 import {
   SHORE_HALO,
   isCoastalTile,
@@ -1056,6 +1056,23 @@ void main() {
     this.pendingJob = null;
   }
 
+  /**
+   * Rebuilds a chunk even though its tile signature is unchanged (its content depends on something outside the
+   * signature halo, e.g. a scenic stream re-traced from an edit in another chunk). The old meshes stay up until
+   * the rebuild lands.
+   */
+  private forceChunkRebuild(idx: number): void {
+    const entry = this.chunks[idx];
+    if (!entry) return;
+    // A job for this chunk that already emitted its terrain used the old data: make it re-queue on completion.
+    const job = this.pendingJob;
+    if (job && job.idx === idx && job.stage > 0) job.sig = 0x7fffffff;
+    if (!entry.built) return; // unbuilt chunks are queued and built from scratch anyway
+    entry.sig = 0x7fffffff;
+    this.chunkSigs[idx] = 0x7fffffff;
+    this.enqueueChunk(idx, true);
+  }
+
   private enqueueChunk(idx: number, priority = false): void {
     if (!this.dirtyQueueSet.has(idx)) {
       this.dirtyQueueSet.add(idx);
@@ -1309,6 +1326,9 @@ void main() {
       this.dirtySync.lastDirtyArrLen = 0;
       this.scanCursor = 0;
     }
+    // Scenic streams re-traced during an earlier chunk build: rebuild every other chunk whose share changed.
+    // (After invalidateAll every chunk rebuilds anyway; draining still clears the list.)
+    for (const idx of takeStreamDirtyChunks()) this.forceChunkRebuild(idx);
 
     const allBuilt = this.chunks.every((c) => c.built);
     let rebuilt = 0;

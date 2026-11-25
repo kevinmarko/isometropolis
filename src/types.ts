@@ -171,7 +171,14 @@ export type StructureType =
   | 'toll_booth'
   | 'highway_ramp'
   | 'highway_interchange'
-  | 'substation';
+  | 'substation'
+  | 'courthouse'
+  | 'post_office'
+  | 'museum'
+  | 'lighthouse'
+  | 'cathedral'
+  | 'observation_tower'
+  | 'service_plaza';
 
 export type ToolId =
   | 'inspect'
@@ -277,6 +284,13 @@ export type ToolId =
   | 'civ_transit_portal'
   | 'civ_freight_depot'
   | 'civ_substation'
+  | 'civ_courthouse'
+  | 'civ_post_office'
+  | 'civ_museum'
+  | 'civ_lighthouse'
+  | 'civ_cathedral'
+  | 'civ_observation_tower'
+  | 'civ_service_plaza'
   | 'level_terrain'
   | 'smooth_slope'
   | 'carve_river';
@@ -960,6 +974,8 @@ export interface Civilization {
   tributeCooldowns?: Record<number, number>;
   factions?: Record<FactionId, FactionStanding>;
   crisisCooldown?: number;
+  /** Ticks left before each faction can be lobbied again (see LOBBY_COOLDOWN_TICKS). */
+  lobbyCooldowns?: Partial<Record<FactionId, number>>;
   activeCharterBuffs?: ActiveCharterBuff[];
   rushHourSurgeTolls?: boolean;
   diplomacyStandings?: Record<number, BilateralStanding>;

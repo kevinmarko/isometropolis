@@ -81,6 +81,17 @@ export const TOUR_STEPS: readonly TourStep[] = [
   },
 ];
 
+/** What Escape does while the tour may be open: a live follow is released first (as the "life" step promises), else the tour skips. */
+export function tourEscapeAction(tourActive: boolean, following: boolean): 'release-follow' | 'skip-tour' | 'none' {
+  if (!tourActive) return 'none';
+  return following ? 'release-follow' : 'skip-tour';
+}
+
+/** The tour's day-time preview pin for a step (null = unpinned). The slider handler clears the pin when the user drags. */
+export function tourDayOverrideFor(step: TourStep | null): number | null {
+  return step?.dayTime ?? null;
+}
+
 export interface StorageLike {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;

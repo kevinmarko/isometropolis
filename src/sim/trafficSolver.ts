@@ -12,7 +12,6 @@ import {
   WorldContext,
 } from '../types.ts';
 import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation } from './constants.ts';
-import { computeActiveDealsEffects } from './deals.ts';
 import { getNightModifiers } from './seasons.ts';
 import {
   TransitLineEconomicsResult,
@@ -614,8 +613,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       }
     }
 
-    const dealsEff = computeActiveDealsEffects(civ);
-    const dealTransitU = dealsEff.transitBoost * 0.025;
+    // Business-deal transit boost is NOT added here again: it already lifts tile transitCoverage in
+    // evaluateCitySystems, which feeds the TAZ transit score/quality used by this model.
     const hasBus = busCnt > 0;
     const hasTram = tramCnt > 0;
     const hasSubway = metroCnt > 0;
@@ -691,7 +690,6 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             civGarages > 0 && (hasRail || hasSubway || hasBus || hasTram)
               ? 1.25 +
                 transitQuality +
-                dealTransitU +
                 cordonTransitPush +
                 bestAnyBaseU +
                 (isLongCommute ? bestAnyExpressU : 0)
@@ -699,7 +697,6 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const uBus = hasBus
             ? 1.0 +
               transitQuality * 1.1 +
-              dealTransitU +
               cordonTransitPush +
               busNetU +
               (isLongCommute ? busExpressU : 0)
@@ -707,7 +704,6 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const uTram = hasTram
             ? 1.15 +
               transitQuality * 1.15 +
-              dealTransitU +
               cordonTransitPush +
               tramNetU +
               (isLongCommute ? tramExpressU : 0)
@@ -715,7 +711,6 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const uSubway = hasSubway
             ? 1.55 +
               transitQuality * 1.2 +
-              dealTransitU +
               cordonTransitPush +
               metroNetU +
               (isLongCommute ? metroExpressU : 0)
@@ -723,14 +718,12 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const uRail = hasRail
             ? 1.45 +
               transitQuality * 1.1 +
-              dealTransitU +
               cordonTransitPush +
               railNetU +
               (isLongCommute ? railExpressU : 0)
             : -6;
           const uFerry = hasFerry
             ? 0.95 +
-              dealTransitU +
               cordonTransitPush * 0.75 +
               ferryNetU +
               (isLongCommute ? ferryExpressU : 0)

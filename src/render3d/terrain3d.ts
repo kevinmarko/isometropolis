@@ -3,10 +3,11 @@
  * dressed seawalls and diorama edge skirts. Water tiles are skipped (water3d draws them).
  */
 import { MAP_SIZE, Season, Tile } from '../types.ts';
+import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
-import { ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
-import { GeoBatch, RGB, mix, rgb, shade, V3 } from './geoKit.ts';
-import { fbm2, isNaturalTile, naturalTileSurface, shoreSdfAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
+import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
+import { GeoBatch, RGB, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
+import { fbm2, isNaturalTile, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt } from './roads/splines.ts';
 import { emitTerraceGrid } from './perf/terrainLod.ts';
 
@@ -40,8 +41,17 @@ const C = {
   seawallTop: rgb('#e6dcc4'),
   waterline: rgb('#8a8670'),
   bank: rgb('#bfa576'),
-  riprapA: rgb('#a89f8c'),
-  riprapB: rgb('#bdb4a0'),
+  // Rip-rap / boulders (AD round 3 R3 + T2, AD6)
+  riprapA: rgb('#9b958c'),
+  riprapB: rgb('#7e786f'),
+  riprapC: rgb('#aaa398'),
+  boulderA: rgb('#a39a8a'),
+  boulderB: rgb('#8f8678'),
+  boulderC: rgb('#b8ae9c'),
+  fallFoam: rgb('#eaf6f9'),
+  fallSide: rgb('#9fcfe0'),
+  stream: rgb('#4f93b8'),
+  streamHi: rgb('#8cc3d9'),
   snow: rgb('#eef3f7'),
   autumn: rgb('#b8a548'),
   springTint: rgb('#86cc5a'),
@@ -317,6 +327,361 @@ function emitWall(
   }
 }
 
+/** Running counters of decorative terrain features (tests / debugging only; never reset by the game). */
+const FEATURE_STATS = { riprapRocks: 0, boulders: 0, waterfalls: 0 };
+export function terrainFeatureStats(): { riprapRocks: number; boulders: number; waterfalls: number } {
+  return { ...FEATURE_STATS };
+}
+
+/**
+ * Faceted low-poly rock (18 triangles): a jittered 6-sided base ring buried 0.02 below `cy`, a twisted
+ * shoulder ring and an off-centre crown, so it reads as split stone rather than a dome.
+ */
+function emitRock(g: GeoBatch, cx: number, cy: number, cz: number, r: number, h: number, col: RGB, seed: number): void {
+  const n = 6;
+  const base: V3[] = [];
+  const mid: V3[] = [];
+  const rot = hash01(seed, 7, 1) * Math.PI;
+  for (let i = 0; i < n; i++) {
+    const a = rot + (i / n) * Math.PI * 2;
+    const rb = r * (0.85 + hash01(seed, i, 2) * 0.3);
+    base.push([cx + Math.cos(a) * rb, cy - 0.02, cz + Math.sin(a) * rb]);
+    const am = a + Math.PI / n;
+    const rm = r * (0.62 + hash01(seed, i, 3) * 0.22);
+    mid.push([cx + Math.cos(am) * rm, cy + h * (0.5 + hash01(seed, i, 4) * 0.2), cz + Math.sin(am) * rm]);
+  }
+  const top: V3 = [cx + (hash01(seed, 9, 5) - 0.5) * r * 0.4, cy + h, cz + (hash01(seed, 9, 6) - 0.5) * r * 0.4];
+  const hi = shade(col, 1.1);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    g.tri(base[i], mid[i], base[j], col);
+    g.tri(base[j], mid[i], mid[j], col);
+    g.tri(mid[i], top, mid[j], hi);
+  }
+}
+
+/** Quad that always faces up (+Y), whatever order the corners arrive in. */
+function upQuad(g: GeoBatch, a: V3, b: V3, c: V3, d: V3, col: RGB): void {
+  const ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+  if (ny >= 0) g.quad(a, b, c, d, col);
+  else g.quad(a, d, c, b, col);
+}
+
+/* Waterfalls --------------------------------------------------------------------------------- */
+/** Outward directions matching `Lot.waterWorld`: 0=+Z, 1=+X, 2=-Z, 3=-X. */
+const FALL_DIRS: Array<[number, number]> = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+interface Fall {
+  x: number;
+  y: number;
+  dir: number;
+}
+
+/** Corner heights at the two ends of a tile edge, in the same order emitWall uses (p0 then p1). */
+function edgeEnds(mesh: TerrainMeshCache, tiles: Tile[][], x: number, y: number, dir: number): { p0: [number, number]; p1: [number, number]; h0: number; h1: number } {
+  const [h00, h10, h11, h01] = tileCornerHeights(mesh, tiles, x, y);
+  if (dir === 0) return { p0: [x, y + 1], p1: [x + 1, y + 1], h0: h01, h1: h11 };
+  if (dir === 1) return { p0: [x + 1, y], p1: [x + 1, y + 1], h0: h10, h1: h11 };
+  if (dir === 2) return { p0: [x, y], p1: [x + 1, y], h0: h00, h1: h10 };
+  return { p0: [x, y], p1: [x, y + 1], h0: h00, h1: h01 };
+}
+
+interface Stream {
+  /** Dense surface-following samples (y = analytic terrain height). */
+  pts: V3[];
+  /** Per segment i (pts[i] -> pts[i+1]): true where the stream cascades down a terrace riser. */
+  steep: boolean[];
+  src: [number, number];
+  /** Tiles the stream crosses with their traced heights, and the water tile it ends in (cache validation). */
+  tiles: Array<[number, number, number]>;
+  mouth: [number, number];
+}
+let featureCache: { tiles: Tile[][]; mesh: TerrainMeshCache; ver: number; falls: Fall[]; streams: Stream[] } | null = null;
+
+/** Untouched natural land a stream may cross (no structures, zones, decks or tunnels). */
+function streamable(mesh: TerrainMeshCache, t: Tile | undefined): boolean {
+  return Boolean(
+    t && !isWaterTile(t) && t.structure === 'none' && t.zone === 'none' && !t.elevatedDeck && !t.isTunnel && !t.tunnelTube &&
+      isNaturalTile(mesh, t)
+  );
+}
+
+/**
+ * Up to two scenic hill streams. Steepest descent over the tile height grid (raw `mesh.vertexH`, cheap) from a
+ * hashed sample of high natural tiles; a path is kept only if it stays on untouched natural land and reaches
+ * water. Ranked by total drop plus the number of terrace risers it crosses (each becomes a small cascade).
+ * The kept paths are then resampled on the analytic surface (`terrainSurfaceHeightAt`), which is exactly what
+ * the ground mesh draws and what `surfaceViewTileCorners` picks against: the streams are decoration only.
+ */
+function traceStreams(tiles: Tile[][], mesh: TerrainMeshCache): Stream[] {
+  const N = MAP_SIZE, S = mesh.stride;
+  const th = (x: number, y: number): number =>
+    (mesh.vertexH[y * S + x] + mesh.vertexH[y * S + x + 1] + mesh.vertexH[(y + 1) * S + x] + mesh.vertexH[(y + 1) * S + x + 1]) * 0.25;
+  const found: Array<{ path: Array<[number, number]>; mouth: [number, number]; score: number }> = [];
+  for (let y = 2; y < N - 2; y++) {
+    for (let x = 2; x < N - 2; x++) {
+      if (hash01(x, y, 401) > 0.06) continue;
+      const t0 = tiles[y][x];
+      if (!streamable(mesh, t0) || t0.terrain === 'sand' || th(x, y) < 2) continue;
+      const path: Array<[number, number]> = [[x, y]];
+      let cx = x, cy = y;
+      let mouth: [number, number] | null = null;
+      let risers = 0;
+      for (let step = 0; step < 60 && !mouth; step++) {
+        for (const [dx, dy] of FALL_DIRS) {
+          const nt = tiles[cy + dy]?.[cx + dx];
+          if (nt && isWaterTile(nt) && nt.structure === 'none') {
+            mouth = [cx + dx, cy + dy];
+            break;
+          }
+        }
+        if (mouth) break;
+        let bx = -1, by = -1, bh = th(cx, cy) - 0.02;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            const nx = cx + dx, ny = cy + dy;
+            if (nx < 1 || ny < 1 || nx >= N - 1 || ny >= N - 1) continue;
+            const h = th(nx, ny);
+            if (h < bh) { bh = h; bx = nx; by = ny; }
+          }
+        }
+        if (bx < 0 || !streamable(mesh, tiles[by][bx])) break;
+        if (th(cx, cy) - bh >= 0.45) risers++;
+        cx = bx; cy = by;
+        path.push([cx, cy]);
+      }
+      if (!mouth || path.length < 4 || risers < 1) continue;
+      found.push({ path, mouth, score: th(x, y) + risers * 0.6 - path.length * 0.03 + hash01(x, y, 402) * 0.05 });
+    }
+  }
+  found.sort((a, b) => b.score - a.score);
+  const kept: typeof found = [];
+  for (const f of found) {
+    if (kept.length >= 2) break;
+    const [sx, sy] = f.path[0];
+    if (kept.every((k) => Math.max(Math.abs(k.path[0][0] - sx), Math.abs(k.path[0][1] - sy)) >= 24)) kept.push(f);
+  }
+  return kept.map(({ path, mouth }) => {
+    // Control points: jittered tile centres, then the shared edge with the water tile and a step into the water
+    const ctrl: V3[] = path.map(([x, y], i) => {
+      const j = i === 0 ? 0 : 0.22;
+      return [x + 0.5 + (hash01(x, y, 403) - 0.5) * 2 * j, 0, y + 0.5 + (hash01(x, y, 404) - 0.5) * 2 * j];
+    });
+    const [lx, ly] = path[path.length - 1];
+    ctrl.push([(lx + mouth[0]) / 2 + 0.5, 0, (ly + mouth[1]) / 2 + 0.5]);
+    ctrl.push([lx + 0.5 + (mouth[0] - lx) * 0.75, 0, ly + 0.5 + (mouth[1] - ly) * 0.75]);
+    const smooth = smoothPolyline(ctrl, 4);
+    // Resample at ~0.04 tile so the ribbon hugs the terrace risers. A gentle sine meander (0.14 tile, tapered
+    // to zero at source and mouth) keeps straight descents from reading as a pipe; heights still come from the
+    // analytic surface, so the channel stays on the ground.
+    let total = 0;
+    for (let i = 0; i < smooth.length - 1; i++) total += Math.hypot(smooth[i + 1][0] - smooth[i][0], smooth[i + 1][2] - smooth[i][2]);
+    const phase = hash01(path[0][0], path[0][1], 405) * Math.PI * 2;
+    const pts: V3[] = [];
+    let dist = 0;
+    for (let i = 0; i < smooth.length - 1; i++) {
+      const a = smooth[i], b = smooth[i + 1];
+      const segLen = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      const nx = segLen > 1e-6 ? -(b[2] - a[2]) / segLen : 0, nz = segLen > 1e-6 ? (b[0] - a[0]) / segLen : 0;
+      const n = Math.max(1, Math.ceil(segLen / 0.04));
+      for (let k = 0; k < n; k++) {
+        const d = dist + (segLen * k) / n;
+        const taper = Math.min(1, d / 0.6, Math.max(0, total - d) / 0.6);
+        const off = Math.sin(d * 2.4 + phase) * 0.14 * taper;
+        const x = a[0] + ((b[0] - a[0]) * k) / n + nx * off, z = a[2] + ((b[2] - a[2]) * k) / n + nz * off;
+        pts.push([x, Math.max(WATER_Y + 0.004, terrainSurfaceHeightAt(mesh, tiles, x, z)), z]);
+      }
+      dist += segLen;
+    }
+    const last = smooth[smooth.length - 1];
+    pts.push([last[0], Math.max(WATER_Y + 0.004, terrainSurfaceHeightAt(mesh, tiles, last[0], last[2])), last[2]]);
+    const steep: boolean[] = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const dh = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][2] - pts[i][2]) || 1e-6;
+      steep.push((pts[i][1] - pts[i + 1][1]) / dh > 0.9);
+    }
+    return { pts, steep, src: path[0], tiles: path.map(([x, y]) => [x, y, th(x, y)] as [number, number, number]), mouth };
+  });
+}
+
+/** True while every tile a stream crosses is still untouched natural land at its traced height. */
+function streamStillValid(tiles: Tile[][], mesh: TerrainMeshCache, st: Stream): boolean {
+  const S = mesh.stride;
+  for (const [x, y, h] of st.tiles) {
+    if (!streamable(mesh, tiles[y]?.[x])) return false;
+    const now = (mesh.vertexH[y * S + x] + mesh.vertexH[y * S + x + 1] + mesh.vertexH[(y + 1) * S + x] + mesh.vertexH[(y + 1) * S + x + 1]) * 0.25;
+    if (Math.abs(now - h) > 1e-4) return false;
+  }
+  const m = tiles[st.mouth[1]]?.[st.mouth[0]];
+  return Boolean(m && isWaterTile(m) && m.structure === 'none');
+}
+
+/**
+ * Chunks whose share of the scenic streams changed at the last re-trace and must be rebuilt (drained by the
+ * renderer). A stream spans several chunks and each draws only its own part (`emitStreamPart`), but the re-trace
+ * happens lazily inside whichever chunk build first notices the edit, so the other chunks would keep stale parts.
+ */
+const streamDirtyChunks = new Set<number>();
+
+/** Returns and clears the chunk indices (cy * CHUNKS_PER_SIDE + cx) whose stream geometry changed. */
+export function takeStreamDirtyChunks(): number[] {
+  if (streamDirtyChunks.size === 0) return [];
+  const out = [...streamDirtyChunks];
+  streamDirtyChunks.clear();
+  return out;
+}
+
+/** Chunk index -> hash of everything `emitStreamPart` reads for that chunk (sample i, its successor, cascade flag). */
+function streamChunkHashes(streams: Stream[]): Map<number, number> {
+  const out = new Map<number, number>();
+  const q = (v: number): number => Math.round(v * 4096) | 0;
+  for (const st of streams) {
+    const { pts, steep } = st;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const cx = Math.floor(p[0] / CHUNK), cy = Math.floor(p[2] / CHUNK);
+      if (cx < 0 || cy < 0 || cx >= CHUNKS_PER_SIDE || cy >= CHUNKS_PER_SIDE) continue;
+      const idx = cy * CHUNKS_PER_SIDE + cx;
+      const n = pts[i + 1] ?? p;
+      let h = out.get(idx) ?? 17;
+      for (const v of [p[0], p[1], p[2], n[0], n[1], n[2], i === 0 ? 2 : steep[i] ? 1 : 0]) h = (Math.imul(h, 16777619) ^ q(v)) | 0;
+      out.set(idx, h);
+    }
+  }
+  return out;
+}
+
+/**
+ * Water features to draw: an edge fall wherever the simulation flags `Tile.hasWaterfall` (a carved river meeting
+ * high ground, drawn where the land actually drops), plus up to two scenic hill streams with cascades.
+ * `buildingChunk` is the chunk being built by the caller: it draws the new streams itself, so a re-trace does not
+ * mark it dirty.
+ */
+function waterFeaturesFor(tiles: Tile[][], mesh: TerrainMeshCache, buildingChunk = -1): { falls: Fall[]; streams: Stream[] } {
+  if (featureCache && featureCache.tiles === tiles && featureCache.mesh === mesh && featureCache.ver === mesh.builtVersion) return featureCache;
+  const falls: Fall[] = [];
+  for (let y = 0; y < MAP_SIZE; y++) {
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = tiles[y][x];
+      if (!t.hasWaterfall || isWaterTile(t) || t.structure !== 'none') continue;
+      for (let dir = 0; dir < 4; dir++) {
+        const [dx, dy] = FALL_DIRS[dir];
+        const n = tiles[y + dy]?.[x + dx];
+        if (!n || !isWaterTile(n) || n.structure !== 'none') continue;
+        const { h0, h1 } = edgeEnds(mesh, tiles, x, y, dir);
+        if (Math.min(h0, h1) - WATER_Y > ELEV_UNIT * 0.5) falls.push({ x, y, dir });
+      }
+    }
+  }
+  // Re-trace only when the map changed under a kept stream (or on a new map): an edit anywhere else keeps the
+  // same streams and costs a ~100-tile check instead of a whole-map trace (~0.1 s) on the next chunk build.
+  const prev = featureCache && featureCache.tiles === tiles && featureCache.mesh === mesh ? featureCache.streams : null;
+  const streams = prev && prev.every((st) => streamStillValid(tiles, mesh, st)) ? prev : traceStreams(tiles, mesh);
+  if (prev && streams !== prev) {
+    // Re-traced under kept streams: every chunk whose stream share differs (old path, new path) must be rebuilt.
+    const before = streamChunkHashes(prev), after = streamChunkHashes(streams);
+    for (const [idx, h] of before) if (after.get(idx) !== h && idx !== buildingChunk) streamDirtyChunks.add(idx);
+    for (const [idx, h] of after) if (before.get(idx) !== h && idx !== buildingChunk) streamDirtyChunks.add(idx);
+  }
+  featureCache = { tiles, mesh, ver: mesh.builtVersion, falls, streams };
+  return featureCache;
+}
+
+/**
+ * Draws the part of a stream whose segments start inside this chunk: blue channel with a light centre line,
+ * white cascades on steep runs with a foam ring at each cascade foot, a spring pool at the source and foam at
+ * the mouth. Counted once, by the chunk holding the source.
+ */
+function emitStreamPart(g: GeoBatch, st: Stream, x0: number, y0: number, x1: number, y1: number): void {
+  const inChunk = (p: V3): boolean => p[0] >= x0 && p[0] < x1 && p[2] >= y0 && p[2] < y1;
+  const { pts, steep } = st;
+  let i = 0;
+  while (i < pts.length - 1) {
+    if (!inChunk(pts[i])) { i++; continue; }
+    const cls = steep[i];
+    const run: V3[] = [pts[i]];
+    let j = i;
+    while (j < pts.length - 1 && steep[j] === cls && inChunk(pts[j])) {
+      run.push(pts[j + 1]);
+      j++;
+    }
+    if (cls) {
+      g.ribbon(run, 0.15, C.fallFoam, 0.016);
+      const foot = run[run.length - 1];
+      g.cylinder(foot[0], foot[1] - 0.008, foot[2], 0.1, 0.024, shade(C.fallSide, 1.1), 8);
+    } else {
+      g.ribbon(run, 0.13, C.stream, 0.014);
+      g.ribbon(run, 0.045, C.streamHi, 0.017);
+    }
+    i = j;
+  }
+  const [sx, sy] = st.src;
+  if (sx >= x0 && sx < x1 && sy >= y0 && sy < y1) {
+    const p = pts[0];
+    g.cylinder(p[0], p[1] - 0.01, p[2], 0.085, 0.024, C.stream, 8);
+    FEATURE_STATS.waterfalls++;
+  }
+  const m = pts[pts.length - 1];
+  if (inChunk(m)) g.cylinder(m[0], WATER_Y - 0.012, m[2], 0.15, 0.02, C.fallFoam, 10);
+}
+
+/** Debug / docs: where the current map's scenic streams and sim waterfalls are (source, mouth, sample count). */
+export function terrainWaterFeatures(tiles: Tile[][], mesh: TerrainMeshCache): {
+  falls: Array<{ x: number; y: number; dir: number }>;
+  streams: Array<{ src: [number, number]; mouth: [number, number]; samples: number; cascades: number }>;
+} {
+  const w = waterFeaturesFor(tiles, mesh);
+  return {
+    falls: w.falls.map((f) => ({ ...f })),
+    streams: w.streams.map((st) => ({ src: st.src, mouth: st.mouth, samples: st.pts.length, cascades: st.steep.filter(Boolean).length })),
+  };
+}
+
+/** Fall sheet standing proud of the cliff strata, a short stream channel above it and a foam apron below. */
+function emitWaterfall(g: GeoBatch, tiles: Tile[][], mesh: TerrainMeshCache, fall: Fall): void {
+  const { p0, p1, h0, h1 } = edgeEnds(mesh, tiles, fall.x, fall.y, fall.dir);
+  const [fx, fz] = FALL_DIRS[fall.dir];
+  let tx = p1[0] - p0[0], tz = p1[1] - p0[1];
+  // Quad (Alo, Blo, Bhi, Ahi) along +T faces (-tz, tx): flip T so the sheet faces out over the water
+  if (-tz * fx + tx * fz < 0) { tx = -tx; tz = -tz; }
+  const cu = 0.5 + (hash01(fall.x, fall.y, 51) - 0.5) * 0.2;
+  const cx = p0[0] + (p1[0] - p0[0]) * cu, cz = p0[1] + (p1[1] - p0[1]) * cu;
+  const topY = h0 + (h1 - h0) * cu;
+  const rows = 5;
+  const P = (t: number, k: number): V3 => {
+    const f = k / rows;
+    const o = 0.032 + 0.034 * Math.pow(f, 0.7);
+    return [cx + tx * t + fx * o, topY - (topY - WATER_Y) * f, cz + tz * t + fz * o];
+  };
+  const strips: Array<[number, number, RGB]> = [[-0.1, -0.034, C.fallSide], [-0.034, 0.034, C.fallFoam], [0.034, 0.1, C.fallSide]];
+  for (const [ta, tb, col] of strips) {
+    for (let k = 0; k < rows; k++) {
+      const c = shade(col, k % 2 === 0 ? 1 : 0.95);
+      g.quad(P(ta, k + 1), P(tb, k + 1), P(tb, k), P(ta, k), c);
+    }
+  }
+  // Lip: the sheet's top edge folds back onto the crest so the stream visibly pours over it
+  upQuad(g, [cx - tx * 0.1, topY + 0.004, cz - tz * 0.1], [cx + tx * 0.1, topY + 0.004, cz + tz * 0.1], P(0.1, 0), P(-0.1, 0), C.fallFoam);
+
+  // Stream channel inland (follows the analytic surface, which is exactly what the ground mesh draws)
+  const pts: V3[] = [];
+  for (let i = 0; i <= 5; i++) {
+    const d = 0.02 + i * 0.09;
+    const wob = Math.sin(i * 1.3 + fall.x) * 0.03 * (i / 5);
+    const x = cx - fx * d + tx * wob, z = cz - fz * d + tz * wob;
+    pts.push([x, Math.max(terrainSurfaceHeightAt(mesh, tiles, x, z), i === 0 ? topY : -1e9), z]);
+  }
+  g.ribbon(pts, 0.1, C.stream, 0.012);
+  g.ribbon(pts, 0.035, C.streamHi, 0.014);
+  const end = pts[pts.length - 1];
+  g.cylinder(end[0], end[1] - 0.01, end[2], 0.075, 0.022, C.stream, 8);
+
+  // Foam apron where the sheet hits the water
+  g.cylinder(cx + fx * 0.12, WATER_Y - 0.012, cz + fz * 0.12, 0.19, 0.014, shade(C.fallSide, 1.12), 10);
+  g.cylinder(cx + fx * 0.09, WATER_Y - 0.012, cz + fz * 0.09, 0.12, 0.022, C.fallFoam, 10);
+  FEATURE_STATS.waterfalls++;
+}
+
 export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
   const g = ctx.batches.ground;
@@ -324,20 +689,55 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   const N = MAP_SIZE;
   const EDGE_BOTTOM = -1.1;
 
-  // Riprap: low rock clusters armouring seawalls along the waterline
-  const emitRiprap = (p0: [number, number], p1: [number, number], facing: [number, number], hx: number, hy: number): void => {
-    if (hash01(hx, hy, 61) > 0.4) return;
-    const n = 4 + Math.floor(hash01(hx, hy, 62) * 2);
-    const rocks = [C.riprapA, C.riprapB, C.rockC];
-    for (let i = 0; i < n; i++) {
-      const u = (i + 0.15 + hash01(hx, hy, 63 + i) * 0.7) / n;
-      const off = 0.02 + hash01(hx, hy, 70 + i) * 0.07;
-      const cx = p0[0] + (p1[0] - p0[0]) * u + facing[0] * off;
-      const cz = p0[1] + (p1[1] - p0[1]) * u + facing[1] * off;
-      const r = 0.06 + hash01(hx, hy, 80 + i) * 0.06;
-      const col = rocks[Math.floor(hash01(hx, hy, 100 + i) * 3)];
-      walls.dome(cx, WATER_Y - 0.03, cz, r, shade(col, 0.92 + hash01(hx, hy, 110 + i) * 0.16), 5, 1, 0.6 + hash01(hx, hy, 120 + i) * 0.3);
+  // Small rocks are near-only LOD detail on renderer chunks (sub-pixel when zoomed out); tests build plain batches
+  const nearRocks = walls.lodNear ?? walls;
+
+  // Rip-rap (AD round 3 R3): a continuous two-row rubble toe on every seawall, a sparse row under natural
+  // cliffs. Far LOD swaps the rocks for one dark sloped rubble strip so the wall foot still reads.
+  const emitRiprap = (p0: [number, number], p1: [number, number], facing: [number, number], hx: number, hy: number, full: boolean): void => {
+    const rocks = [C.riprapA, C.riprapB, C.riprapC];
+    // [count, base offset, offset jitter, radius, height factor]
+    const rows: Array<[number, number, number, number, number]> = full
+      ? [[4, 0.035, 0.035, 0.08, 0.8], [3, 0.115, 0.05, 0.062, 0.55]]
+      : [[4, 0.04, 0.06, 0.075, 0.65]];
+    let k = 0;
+    for (const [n, off0, offJ, r0, hk] of rows) {
+      for (let i = 0; i < n; i++, k++) {
+        const u = (i + 0.2 + hash01(hx, hy, 63 + k) * 0.6) / n;
+        const off = off0 + hash01(hx, hy, 70 + k) * offJ;
+        const cx = p0[0] + (p1[0] - p0[0]) * u + facing[0] * off;
+        const cz = p0[1] + (p1[1] - p0[1]) * u + facing[1] * off;
+        const r = r0 * (0.75 + hash01(hx, hy, 80 + k) * 0.5);
+        const col = shade(rocks[Math.floor(hash01(hx, hy, 100 + k) * 3)], 0.92 + hash01(hx, hy, 110 + k) * 0.16);
+        emitRock(nearRocks, cx, WATER_Y - 0.008, cz, r, r * hk, col, hx * 131 + hy * 17 + k);
+      }
     }
+    FEATURE_STATS.riprapRocks += k;
+    if (full && walls.lodFar) {
+      const o0 = 0.01, o1 = 0.17;
+      upQuad(
+        walls.lodFar,
+        [p0[0] + facing[0] * o0, WATER_Y + 0.035, p0[1] + facing[1] * o0],
+        [p1[0] + facing[0] * o0, WATER_Y + 0.035, p1[1] + facing[1] * o0],
+        [p1[0] + facing[0] * o1, WATER_Y - 0.02, p1[1] + facing[1] * o1],
+        [p0[0] + facing[0] * o1, WATER_Y - 0.02, p0[1] + facing[1] * o1],
+        shade(C.riprapB, 0.95)
+      );
+    }
+  };
+
+  // Fallen rock at the foot of a dry cliff (T2): reads as scree rather than a placed prop
+  const emitScree = (p0: [number, number], p1: [number, number], facing: [number, number], lo: Tile, hx: number, hy: number): void => {
+    if (lo.structure !== 'none' || lo.zone !== 'none' || lo.elevatedDeck || lo.isTunnel || lo.tunnelTube) return;
+    const u = 0.25 + hash01(hx, hy, 311) * 0.5;
+    const off = 0.07 + hash01(hx, hy, 312) * 0.06;
+    const x = p0[0] + (p1[0] - p0[0]) * u + facing[0] * off;
+    const z = p0[1] + (p1[1] - p0[1]) * u + facing[1] * off;
+    if (x <= 0 || z <= 0 || x >= N || z >= N) return;
+    const r = 0.05 + hash01(hx, hy, 313) * 0.035;
+    const col = [C.boulderA, C.boulderB, C.boulderC][Math.floor(hash01(hx, hy, 314) * 3)];
+    emitRock(nearRocks, x, terrainSurfaceHeightAt(mesh, tiles, x, z), z, r, r * 0.8, col, hx * 7 + hy * 13);
+    FEATURE_STATS.boulders++;
   };
 
   // Per-vertex ground colour (smooth large-scale grass variation, coastal-only beaches, crease shading)
@@ -776,7 +1176,11 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           isCanalOrDrawbridge(tiles[ty + p1dy]?.[tx + p1dx]) ||
           isCanalOrDrawbridge(tiles[ny + p1dy]?.[nx + p1dx]);
 
-        if (loWater && (kind === 'seawall' || (kind === 'cliff' && hiTile.terrain !== 'sand' && hash01(hiTile.x, hiTile.y, 64) < 0.5))) emitRiprap(p0, p1, facing, hiTile.x * 7 + side.length, hiTile.y);
+        if (loWater && (kind === 'seawall' || (kind === 'cliff' && hiTile.terrain !== 'sand' && hash01(hiTile.x, hiTile.y, 64) < 0.5))) {
+          emitRiprap(p0, p1, facing, hiTile.x * 7 + side.length, hiTile.y, kind === 'seawall');
+        } else if (!loWater && kind === 'cliff' && drop >= 0.9 && hash01(hiTile.x * 3 + side.length, hiTile.y, 310) < 0.16) {
+          emitScree(p0, p1, facing, meHigher ? n : t, hiTile.x * 3 + side.length, hiTile.y);
+        }
         if (!hasMasonry) {
           const lip = kind === 'cliff' && !hiPad && isGrassyGround(hiTile) && hiTile.terrain !== 'sand' ? seasonGrass(C.fertile, season, 0) : null;
           emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, lip);
@@ -838,4 +1242,39 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       if (ty === N - 1) emitBorder([tx, N], [tx + 1, N], b01, b11, [0, 1], 4, 8, 2, -1, 0, 1, 0, 'Z_CONST', N);
     }
   }
+
+  // Rocky outcrops on open hillsides (T2). Same grove mask as vegetation3d, so stones sit in the meadows
+  // between tree stands; steeper tiles get more. The largest stone of each outcrop stays in the far LOD.
+  for (let ty = y0; ty < y1; ty++) {
+    for (let tx = x0; tx < x1; tx++) {
+      const t = tiles[ty][tx];
+      if (t.terrain !== 'hill' && t.terrain !== 'mountain') continue;
+      if (isWaterTile(t) || t.structure !== 'none' || t.zone !== 'none' || t.elevatedDeck || t.isTunnel || t.tunnelTube) continue;
+      if (fbm2(tx * 0.09, ty * 0.09, 77) > 0.44) continue;
+      const [h00, h10, h11, h01] = tileCornerHeights(mesh, tiles, tx, ty);
+      const steep = (Math.max(h00, h10, h11, h01) - Math.min(h00, h10, h11, h01)) / ELEV_UNIT;
+      const p = (t.terrain === 'mountain' ? 0.35 : 0.16) + Math.min(0.35, steep * 0.3);
+      if (hash01(tx, ty, 301) >= p) continue;
+      const n = 2 + Math.floor(hash01(tx, ty, 302) * 3);
+      const ocx = tx + 0.3 + hash01(tx, ty, 303) * 0.4;
+      const ocz = ty + 0.3 + hash01(tx, ty, 304) * 0.4;
+      for (let i = 0; i < n; i++) {
+        const a = hash01(tx, ty, 305 + i) * Math.PI * 2;
+        const d = i === 0 ? 0 : 0.07 + hash01(tx, ty, 315 + i) * 0.09;
+        const x = ocx + Math.cos(a) * d, z = ocz + Math.sin(a) * d;
+        const r = i === 0 ? 0.08 + hash01(tx, ty, 325 + i) * 0.05 : 0.035 + hash01(tx, ty, 325 + i) * 0.04;
+        const col = [C.boulderA, C.boulderB, C.boulderC][Math.floor(hash01(tx, ty, 335 + i) * 3)];
+        const target = i === 0 ? walls : nearRocks;
+        emitRock(target, x, terrainSurfaceHeightAt(mesh, tiles, x, z), z, r, r * (0.7 + hash01(tx, ty, 345 + i) * 0.4), col, tx * 31 + ty * 7 + i);
+        FEATURE_STATS.boulders++;
+      }
+    }
+  }
+
+  // Sim-flagged edge falls whose crest tile lies in this chunk, and this chunk's share of the scenic streams
+  const water = waterFeaturesFor(tiles, mesh, Math.floor(y0 / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x0 / CHUNK));
+  for (const fall of water.falls) {
+    if (fall.x >= x0 && fall.x < x1 && fall.y >= y0 && fall.y < y1) emitWaterfall(walls, tiles, mesh, fall);
+  }
+  for (const st of water.streams) emitStreamPart(walls, st, x0, y0, x1, y1);
 }

@@ -262,7 +262,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
     expect(next1).toBe('rush_express');
     const expressLine = world.transitLines.find((l) => l.id === line.id)!;
     expect(expressLine.headwayMin!).toBeLessThan(allDayHeadway);
-    expect(expressLine.operatingCost!).toBeLessThan(allDayCost);
+    expect(expressLine.operatingCost!).toBeGreaterThan(allDayCost); // 1.15x upkeep buys the peak benefits
     expect(expressLine.fareRevenue!).toBeGreaterThan(allDayFare);
     expect(civ.commuteStats!.expressLineCount).toBe(1);
     expect(civ.commuteStats!.modeSplitPct.bus).toBeGreaterThan(allDayBusShare);

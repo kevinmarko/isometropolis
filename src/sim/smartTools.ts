@@ -98,7 +98,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     'Smart Roads & Highways',
     'Roads',
     '🛣️',
-    ['civ_road', 'civ_roundabout', 'civ_highway'],
+    ['civ_road', 'civ_roundabout', 'civ_highway', 'civ_service_plaza'],
     [
       {
         id: 'roads-interchanges-walls',
@@ -166,7 +166,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'civic-landmarks-wonders',
-        summary: '🏛️ Culture, Landmarks & Wonders (19)',
+        summary: '🏛️ Culture, Landmarks & Wonders (25)',
         tools: [
           'civ_plaza',
           'civ_academy',
@@ -178,6 +178,12 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_stadium',
           'civ_opera',
           'civ_biodome',
+          'civ_courthouse',
+          'civ_post_office',
+          'civ_museum',
+          'civ_lighthouse',
+          'civ_cathedral',
+          'civ_observation_tower',
           'civ_manor',
           'civ_grand_central',
           'civ_exchange',
@@ -335,6 +341,13 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_transit_portal: 'transit_portal',
   civ_freight_depot: 'freight_depot',
   civ_substation: 'substation',
+  civ_courthouse: 'courthouse',
+  civ_post_office: 'post_office',
+  civ_museum: 'museum',
+  civ_lighthouse: 'lighthouse',
+  civ_cathedral: 'cathedral',
+  civ_observation_tower: 'observation_tower',
+  civ_service_plaza: 'service_plaza',
 };
 
 const MEGA_WONDER_TOOL_MAP: Partial<Record<ToolId, MegaWonderId>> = {
@@ -664,7 +677,8 @@ export function searchTools(query: string, era: EraId = 5): ToolSearchHit[] {
     else score += 20;
 
     if (PRIMARY_TOOL_SET.has(tid)) score += 8;
-    if (unlocked) score += 4;
+    // Unlocked tools always outrank era-locked ones; relevance only orders within each group.
+    if (unlocked) score += 1000;
 
     scored.push({
       score,

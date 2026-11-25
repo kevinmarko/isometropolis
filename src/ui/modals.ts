@@ -42,6 +42,7 @@ import {
   FACTION_ORDER,
   createInitialFactions,
   formatFactionStatusLabel,
+  isDilemmaChoiceAffordable,
 } from '../sim/factions.ts';
 import { BOND_TIERS, computeCreditRating, getTotalBondDebt } from '../sim/finance.ts';
 import { SCENARIO_DEFS, SCENARIO_ORDER } from '../sim/scenarios.ts';
@@ -597,8 +598,15 @@ export class ModalsController {
       this.dilemmaDesc.textContent = dilemma.description;
     }
 
+    const dState = this.deps.getState();
+    const dChosen = dState.getChosenCiv();
+    const affordable = dilemma.choices.map((c) =>
+      isDilemmaChoiceAffordable(c, dChosen.gold, dState.faith, dState.infiniteMana)
+    );
+    const firstOk = Math.max(0, affordable.indexOf(true));
     this.dilemmaChoices.innerHTML = dilemma.choices
       .map((c, idx) => {
+        const canPay = affordable[idx];
         const costBadges: string[] = [];
         if (c.goldCost && c.goldCost > 0) costBadges.push(`${c.goldCost}🪙`);
         if (c.faithCost && c.faithCost > 0) costBadges.push(`${c.faithCost}⚡`);
@@ -615,7 +623,7 @@ export class ModalsController {
               })
               .join('')
           : '';
-        return `<button type="submit" value="${esc(c.id)}" class="dilemma-choice-btn" ${idx === 0 ? 'autofocus' : ''}>
+        return `<button type="submit" value="${esc(c.id)}" class="dilemma-choice-btn" ${idx === firstOk ? 'autofocus' : ''}${canPay ? '' : ` disabled aria-disabled="true" title="Can't afford: need ${costBadges.join(' + ')}"`}>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;">
             <strong>${esc(c.label)}</strong>
             ${costBadges.length > 0 ? `<span class="insp-k" style="font-weight:700;color:#fde047;">${costBadges.join(' · ')}</span>` : ''}
@@ -1142,11 +1150,11 @@ export class ModalsController {
 
   private buildFactionStandingsGridHtml(state: WorldState, buttonAttr: string): string {
     const chosen = state.getChosenCiv();
-    const factions = chosen.factions ?? createInitialFactions(60);
+    const factions = chosen.factions ?? createInitialFactions();
     return `<div class="city-meters-grid" style="margin-top:6px;">
       ${FACTION_ORDER.map((fid) => {
         const def = FACTION_DEFS[fid];
-        const st = factions[fid] ?? createInitialFactions(60)[fid];
+        const st = factions[fid] ?? createInitialFactions()[fid];
         const statusColor =
           st.status === 'exalted'
             ? '#fde047'

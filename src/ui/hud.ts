@@ -45,6 +45,7 @@ import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import {
   SMART_CATEGORIES,
   getSmartCategoryForTool,
+  getToolMinEra,
   recommendSmartToolForTile,
   searchTools,
 } from '../sim/smartTools.ts';
@@ -197,7 +198,9 @@ export class HudView {
       const ke = e as KeyboardEvent;
       if (ke.key === 'Enter' && !ke.isComposing && ke.keyCode !== 229) {
         ke.preventDefault?.();
-        const firstHit = this.toolSearchResults?.querySelector?.<HTMLButtonElement>('button[data-search-tool]');
+        const firstHit = this.toolSearchResults?.querySelector?.<HTMLButtonElement>(
+          'button[data-search-tool]:not([data-era-locked])'
+        );
         const tid = firstHit?.dataset?.searchTool as ToolId | undefined;
         if (tid) {
           this.activateSmartToolChoice(tid);
@@ -933,15 +936,33 @@ export class HudView {
       btn.title = `${TOOL_DEFS[tid].description} — ${status.reason}`;
     }
 
-    const maritimeBtns: Array<[ToolId, EraId]> = [
-      ['civ_ferry_terminal', 2],
-      ['civ_canal', 2],
-      ['civ_drawbridge', 2],
-      ['civ_cargo_seaport', 3],
-    ];
-    for (const [tid, minEra] of maritimeBtns) {
+    // Era gates come from the single table behind getToolMinEra (also used by the engine and tool search).
+    const maritimeBtns: ToolId[] = ['civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport'];
+    for (const tid of maritimeBtns) {
+      const minEra = getToolMinEra(tid);
       const btn = this.getBuildToolbarBtn(tid);
       if (!btn) continue;
+      const locked = !state.infiniteMana && chosen.era < minEra;
+      btn.dataset.eraLocked = String(locked);
+      btn.title = locked
+        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[minEra].name}`
+        : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
+    }
+
+    // Civic / landmark / highway-services expansion: same era-lock treatment as the maritime buttons
+    const civicExpansionBtns: Array<[ToolId, StructureType]> = [
+      ['civ_courthouse', 'courthouse'],
+      ['civ_post_office', 'post_office'],
+      ['civ_museum', 'museum'],
+      ['civ_lighthouse', 'lighthouse'],
+      ['civ_cathedral', 'cathedral'],
+      ['civ_observation_tower', 'observation_tower'],
+      ['civ_service_plaza', 'service_plaza'],
+    ];
+    for (const [tid, st] of civicExpansionBtns) {
+      const btn = this.getBuildToolbarBtn(tid);
+      if (!btn) continue;
+      const minEra = STRUCTURE_DEFS[st].minEra;
       const locked = !state.infiniteMana && chosen.era < minEra;
       btn.dataset.eraLocked = String(locked);
       btn.title = locked

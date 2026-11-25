@@ -502,8 +502,14 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
     world.pendingDilemmas = [smogCrisis];
     world.activeDilemma = smogCrisis;
     civ.gold = 0;
-    expect(world.resolveCivicDilemma(smogCrisis.id, 'green_scrubber_charter')).toBe(true);
+    world.faith = 0;
+    expect(world.resolveCivicDilemma(smogCrisis.id, 'green_scrubber_charter')).toBe(false);
     expect(civ.gold).toBe(0);
+    expect(civ.ordinances.clean_air).toBeFalsy();
+    civ.gold = 200;
+    world.faith = 200;
+    expect(world.resolveCivicDilemma(smogCrisis.id, 'green_scrubber_charter')).toBe(true);
+    expect(civ.gold).toBeGreaterThanOrEqual(0);
     expect(civ.ordinances.clean_air).toBe(true);
     expect(world.tiles[20][21].pollution).toBeLessThan(50);
 
@@ -550,7 +556,10 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
     expect(bondCrisis.kind).toBe('bond_austerity');
     world.pendingDilemmas = [bondCrisis];
     world.activeDilemma = bondCrisis;
-    world.faith = 0; // Verify faithCost=30 at faith=0 still resolves cleanly!
+    world.faith = 0; // faithCost=30 at faith=0 is blocked: no free arrears wipe
+    expect(world.resolveCivicDilemma(bondCrisis.id, 'divine_treasury_bailout')).toBe(false);
+    expect(civ.bonds[0].arrears).toBe(24);
+    world.faith = 30;
     expect(world.resolveCivicDilemma(bondCrisis.id, 'divine_treasury_bailout')).toBe(true);
     expect(world.faith).toBe(0);
     expect(civ.bonds[0].arrears).toBe(0);
