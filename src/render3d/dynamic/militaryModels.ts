@@ -62,6 +62,7 @@ export interface MilitaryGeoBuilder {
 }
 
 export type MilitaryArchetypeId =
+  | 'tribal_rider'
   | 'vanguard'
   | 'marksman'
   | 'interceptor'
@@ -1355,7 +1356,53 @@ function buildBowman(b: MilitaryGeoBuilder): void {
   beam(b, bow[0], bow[6], 0.0012, 0.0012, CREAM, { limb: armL });
 }
 
-/** Ages I–II cavalry: two-horse war chariot with realm saddle-cloths, plumes and breastwork. */
+/**
+ * Age I cavalry: bareback warrior on a dun pony. Realm colour is painted on the horse itself
+ * (zig-zags on shoulder and rump) as well as on the hide blanket, so ownership shows from
+ * the flank too. Age II keeps the chariot, so the two eras read apart at a glance.
+ */
+function buildTribalRider(b: MilitaryGeoBuilder): void {
+  const nod = addHorse(b, 0, 0, rgb('#a07850'), rgb('#3a2a1c'), rgb('#2a2522'));
+  // Realm hide blanket draped over the back (no saddle) with a dark fringe hem
+  b.taperedBox(0, 0.042, -0.006, 0.037, 0.034, 0.033, 0.034, 0.032, 0, REALM, { t: 1 });
+  b.box(0, 0.040, -0.006, 0.038, 0.004, 0.035, HIDE_DK);
+  // Painted zig-zags on both shoulders and both haunches, a feather braided into the mane
+  for (const s of [-1, 1]) {
+    for (const zc of [0.026, -0.036]) {
+      const c: V3 = [s * 0.0158, 0.058, zc];
+      const n: V3 = [s, 0, 0];
+      stripe(b, c, n, -0.006, 0.006, 0, -0.002, 0.0028, REALM, { t: 1 });
+      stripe(b, c, n, 0, -0.002, 0.006, 0.006, 0.0028, REALM, { t: 1 });
+    }
+  }
+  beam(b, [0, 0.100, 0.052], [0.004, 0.118, 0.046], 0.005, 0.0015, REALM, { t: 1, w1: 0.0015, h1: 0.001, limb: nod });
+
+  // Rider: bare legs astride, hide wrap, bare chest with realm war paint, fur over one shoulder
+  for (const s of [-1, 1]) {
+    beam(b, [s * 0.010, 0.078, -0.004], [s * 0.021, 0.052, 0.006], 0.008, 0.009, shade(SKIN, 0.9));
+    b.box(s * 0.021, 0.044, 0.006, 0.008, 0.010, 0.011, HIDE_DK);
+  }
+  b.box(0, 0.074, -0.004, 0.028, 0.008, 0.021, HIDE);
+  b.taperedBox(0, 0.078, -0.004, 0.026, 0.018, 0.034, 0.020, 0.030, 0, SKIN);
+  for (const y of [0.088, 0.094]) b.box(0.006, y, 0.0058, 0.010, 0.0028, 0.0015, REALM, { t: 1 });
+  beam(b, [-0.017, 0.107, -0.004], [0.012, 0.080, -0.004], 0.0215, 0.008, FUR);
+  // Left hand gripping the mane, head with hair, realm headband and two feathers
+  beam(b, [-0.019, 0.104, -0.004], [-0.006, 0.090, 0.018], 0.008, 0.008, SKIN);
+  b.box(0, 0.108, -0.004, 0.010, 0.005, 0.010, SKIN);
+  b.box(0, 0.111, -0.0035, 0.021, 0.020, 0.021, SKIN);
+  b.box(0, 0.117, 0.0072, 0.021, 0.003, 0.0013, REALM, { t: 1 });
+  b.box(0, 0.129, -0.004, 0.022, 0.005, 0.021, HAIR);
+  b.box(0, 0.125, -0.0035, 0.0222, 0.0035, 0.0212, REALM_DK, { t: 1 });
+  beam(b, [0.005, 0.128, -0.012], [0.009, 0.152, -0.022], 0.005, 0.0015, REALM, { t: 1, w1: 0.0015, h1: 0.001 });
+  beam(b, [-0.004, 0.128, -0.013], [-0.006, 0.146, -0.024], 0.0045, 0.0015, CREAM, { w1: 0.0015, h1: 0.001 });
+  // Right arm raising a flint spear with a realm tassel
+  beam(b, [0.019, 0.104, -0.004], [0.025, 0.118, 0.006], 0.008, 0.008, SKIN);
+  beam(b, [0.026, 0.070, -0.020], [0.026, 0.168, 0.030], 0.003, 0.003, WOOD);
+  octa(b, [0.026, 0.176, 0.034], 0.0035, 0.010, FLINT, {}, 0.002);
+  beam(b, [0.026, 0.164, 0.028], [0.030, 0.150, 0.024], 0.004, 0.0012, REALM, { t: 1, w1: 0.001 });
+}
+
+/** Age II cavalry (Age I has the tribal rider): two-horse war chariot with realm saddle-cloths, plumes and breastwork. */
 function buildChariot(b: MilitaryGeoBuilder): void {
   const OZ = 0.052;
   const mane = rgb('#2b1d14');
@@ -1973,6 +2020,7 @@ const MILITARY_SCALE: Record<MilitaryArchetypeId, number> = {
   ballista: 1.25,
   canoe: 1,
   trireme: 1,
+  tribal_rider: 1.3,
   celestial: 1.45,
   starbow: 1.45,
   pegasus: 1.4,
@@ -2008,6 +2056,7 @@ const BUILDERS: Record<MilitaryArchetypeId, (b: MilitaryGeoBuilder) => void> = {
   ballista: buildBallista,
   canoe: buildCanoe,
   trireme: buildTrireme,
+  tribal_rider: buildTribalRider,
   celestial: buildCelestial,
   starbow: buildStarbow,
   pegasus: buildPegasus,

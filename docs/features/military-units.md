@@ -122,7 +122,7 @@ Every unit now resolves its model through `resolveUnitArch(u)` in `src/render3d/
 | hunter | archer (I) | 1.45 | 324 | Wolf pelt worn as a hood (snout and ears), wolf mantle, bare arms, bark quiver, short self bow | Dyed tunic, hide cloak and hem |
 | hoplite | soldier (II) | 1.45 | 386 | Corinthian helm with a T opening, fanned crest and tail, linen cuirass and pteruges, bronze greaves that stride with the legs, bronze-rimmed aspis with a cream Λ, dory with a bronze head and butt spike | Crest, aspis face, chlamys, skirt hem |
 | bowman | archer (II) | 1.45 | 366 | Forward-curling Phrygian cap with lappets, beard, gorytos with a gold plaque, double-curved Scythian bow | Tunic, sleeves, skirt, cap |
-| chariot | cavalry (I and II) | 1.3 | 660 | Two trotting horses (no ears) with plumes, yoke and pole, two-wheeled car, warrior in a bronze helm with a shield on his back and a raised spear | Saddle-cloths, plumes, breastwork and side panels, crest, back shield, pennant |
+| chariot | cavalry (II; I until round 6) | 1.3 | 660 | Two trotting horses (no ears) with plumes, yoke and pole, two-wheeled car, warrior in a bronze helm with a shield on his back and a raised spear | Saddle-cloths, plumes, breastwork and side panels, crest, back shield, pennant |
 | ram | siege (I) | 1.25 | 456 | Wheeled shed, steep gabled hide roof with seams and a ridge pole, log on chains with a bronze ram's head that **swings fore and aft** while moving | Roof (the biggest top-down realm surface of any unit), seams, pennant |
 | ballista | siege (II) | 1.25 | 454 | Wheeled platform, stock, torsion frame with sinew springs and bronze washers, arms, bowstring, bolt, winch. Static. | Platform, front board, pennant |
 | canoe | warship (I) | 1.0 | 386 | Dugout hull, carved prow and stern posts, outrigger float on booms, crab-claw sail that **sways**, four paddlers whose paddles **sweep** | Sheer band, prow head, sail (two tones), paddler tunics |
@@ -202,12 +202,31 @@ Every unit now resolves its model through `resolveUnitArch(u)` in `src/render3d/
   - Because `ArchetypeId` is a union type, the type checker flagged every test still naming a retired id.
 - **Lab captures:** `v5_era4_close.png`, `v5_era4_detail.png`, `v5_cruiser.png` and `v5_era4_night.png`.
 
+## Round 6: a dedicated Age I cavalry
+- `TRIBAL_KIT.cavalry` is now `tribal_rider`. The chariot stays as Age II's cavalry, so the two eras no longer share a model.
+
+| Archetype | Replaces (era) | Scale | Tris | Look | Realm colour on |
+|-----------|----------------|------:|-----:|------|-----------------|
+| tribal_rider | cavalry (I) | 1.3 | 492 | Dun pony (`addHorse`, trots, nods), no saddle, feather braided into the mane, bare-chested rider with a hide wrap and fur over one shoulder, headband and two feathers, one hand in the mane, raised flint spear with a tassel | Long hide blanket down the flanks, **chevrons painted on the horse's shoulders and haunches**, chest war paint, eye band, headband, feather, tassel |
+
+- **Painted on the horse:** realm colour sits on the horse's own coat as well as on the blanket. Painted war horses are a real tribal practice, and it gives a flank read even where the rider covers the blanket.
+- The first blanket was a short pad and was mostly hidden by the rider's legs. It now hangs to the belly.
+- **Existing models unchanged:** a geometry hash of all 58 earlier archetypes is identical before and after. 59 archetypes in total; pool cap 48, tinted and animated.
+- **Tests:**
+  - The kit table's Age I cavalry is `tribal_rider`.
+  - Raiding cavalry resolves to the tribal rider in Age I and to the chariot in Age II.
+  - The rider is in the budget and tint check and the `animatedMinY` sweep.
+  - The render test expects 59 archetypes.
+- **Process note:**
+  - A byte-for-byte screenshot comparison once said "no change" after an edit. The reason: the "before" image had been saved *after* the edit.
+  - Capture before-artifacts before changing anything, as the geometry-hash baseline always does.
+- **Lab captures:** `v6_era1_close.png`, `v6_rider_detail.png` and `v6_rider_solo.png`.
+
 ## Not done / follow-ups
-- **A dedicated era I cavalry.** Ages I and II share the chariot. A bareback horse archer would be a more "tribal" Age I option.
 - **Mage, dragon, behemoth and kraken** have no era variants. Monsters are era-less by design.
 
 ## Verification
-- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`. Round 3: 30 files, 635 tests pass; `npm run test:fast` (what CI runs) 152. Round 4, on `main` after the gameplay overhaul: 36 files, 682 tests; `test:fast` 199. Round 5: 36 files, 683 tests; `test:fast` 195.
+- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`. Round 3: 30 files, 635 tests pass; `npm run test:fast` (what CI runs) 152. Round 4, on `main` after the gameplay overhaul: 36 files, 682 tests; `test:fast` 199. Round 5: 36 files, 683 tests; `test:fast` 195. Round 6: the same 683 and 195. Since PR #14, CI also runs the full suite, so `animatedMinY` is now checked on every push.
 - Visual check:
   - A throwaway lab page in `captures/military-units/` (git-ignored) renders every model with the real `getDynamicVehicleMaterial()`, in 4 realm colours, at game zoom (2.8) and close up.
   - It compares against `main` in a second worktree.

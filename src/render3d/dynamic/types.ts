@@ -56,6 +56,7 @@ export type ArchetypeId =
   | 'ballista'
   | 'canoe'
   | 'trireme'
+  | 'tribal_rider'
   | 'interceptor'
   | 'celestial'
   | 'starbow'
@@ -116,6 +117,7 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'ballista',
   'canoe',
   'trireme',
+  'tribal_rider',
   'interceptor',
   'celestial',
   'starbow',
@@ -177,6 +179,7 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   ballista: 24,
   canoe: 32,
   trireme: 32,
+  tribal_rider: 48,
   interceptor: 64,
   celestial: 128,
   starbow: 96,
@@ -239,6 +242,7 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   ballista: true,
   canoe: true,
   trireme: true,
+  tribal_rider: true,
   interceptor: true,
   celestial: true,
   starbow: true,
@@ -301,6 +305,7 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   ballista: false, // static (no moving parts)
   canoe: true,
   trireme: true,
+  tribal_rider: true,
   interceptor: true,
   celestial: true,
   starbow: true,

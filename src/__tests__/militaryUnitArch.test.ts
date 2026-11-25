@@ -9,7 +9,7 @@ const arch = (role: UnitRole, era: EraId, isRaider = false) => resolveUnitArch({
 describe('AD8 military unit archetype mapping (role, era, raider)', () => {
   it('swaps soldier, archer, cavalry, siege and warship models per era', () => {
     const kits: Record<EraId, [string, string, string, string, string]> = {
-      1: ['tribesman', 'hunter', 'chariot', 'ram', 'canoe'],
+      1: ['tribesman', 'hunter', 'tribal_rider', 'ram', 'canoe'],
       2: ['hoplite', 'bowman', 'chariot', 'ballista', 'trireme'],
       3: ['soldier', 'archer', 'cavalry', 'siege', 'warship'],
       4: ['vanguard', 'marksman', 'interceptor', 'pulse_artillery', 'aegis_cruiser'],
@@ -44,7 +44,8 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
       expect(arch(role, 5, true)).toBe('raider');
     }
     expect(arch('cavalry', 3, true)).toBe('cavalry');
-    expect(arch('cavalry', 1, true)).toBe('chariot');
+    expect(arch('cavalry', 1, true)).toBe('tribal_rider');
+    expect(arch('cavalry', 2, true)).toBe('chariot');
     expect(arch('siege', 4, true)).toBe('pulse_artillery');
     expect(arch('cavalry', 5, true)).toBe('pegasus');
     expect(arch('villager', 3)).toBe('pedestrian');
@@ -53,7 +54,7 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
   it('every resolved archetype has a geometry with realm-tintable parts', () => {
     const geos = createArchetypeGeometries();
     const ids = [
-      ...['tribesman', 'hunter', 'hoplite', 'bowman', 'chariot', 'ram', 'ballista', 'canoe', 'trireme'],
+      ...['tribesman', 'hunter', 'tribal_rider', 'hoplite', 'bowman', 'chariot', 'ram', 'ballista', 'canoe', 'trireme'],
       ...['vanguard', 'marksman', 'interceptor', 'pulse_artillery', 'aegis_cruiser'],
       ...['celestial', 'starbow', 'pegasus', 'solar_cannon', 'dreadnought'],
       ...['sapper', 'ranger', 'raider', 'paladin'],

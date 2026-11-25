@@ -52,13 +52,14 @@ Five roles change kit with the unit's era (`UnitAgent.era`). The table is `ERA_K
 |------|---------------|------------------------|----------------------|----------------------|-------------------|
 | soldier | tribesman | hoplite | soldier (knight) | vanguard | celestial |
 | archer | hunter | bowman | archer (longbow) | marksman | starbow |
-| cavalry | chariot | chariot | cavalry (lancer) | interceptor | pegasus |
+| cavalry | tribal_rider | chariot | cavalry (lancer) | interceptor | pegasus |
 | siege | ram | ballista | siege (trebuchet) | pulse_artillery | solar_cannon |
 | warship | canoe | trireme | warship (galley) | aegis_cruiser | dreadnought |
 
 - **Age I, materials before metal:** skin and war paint, hide, fur, flint, bone and feathers. Silhouette hooks:
   - tribesman: tall oval shield and feathers;
   - hunter: wolf-pelt hood with ears;
+  - tribal rider: one bareback rider on a dun pony. The **horse itself is painted** with realm zig-zags on shoulder and haunch, under a long realm hide blanket. One horse and one rider read differently from Age II's two-horse chariot.
   - ram: steep gabled shed roof;
   - canoe: outrigger and crab-claw sail.
 - **Age II, bronze and linen:**

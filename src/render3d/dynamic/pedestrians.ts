@@ -66,8 +66,8 @@ const UNIT_ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
 const RAIDER_INFANTRY = new Set<UnitRole>(['soldier', 'sapper', 'archer', 'ranger']);
 
 type RoleKit = Partial<Record<UnitRole, ArchetypeId>>;
-/** Age I (Dawn Tribes): war paint and flint, wolf pelts, chariots, rams, outrigger canoes. */
-const TRIBAL_KIT: RoleKit = { soldier: 'tribesman', archer: 'hunter', cavalry: 'chariot', siege: 'ram', warship: 'canoe' };
+/** Age I (Dawn Tribes): war paint and flint, wolf pelts, painted bareback ponies, rams, outrigger canoes. */
+const TRIBAL_KIT: RoleKit = { soldier: 'tribesman', archer: 'hunter', cavalry: 'tribal_rider', siege: 'ram', warship: 'canoe' };
 /** Age II (Classical Antiquity): hoplites, Scythian bowmen, chariots, ballistae, triremes. */
 const CLASSICAL_KIT: RoleKit = { soldier: 'hoplite', archer: 'bowman', cavalry: 'chariot', siege: 'ballista', warship: 'trireme' };
 /** Age IV (Modern Metropolis): near-future, after the game's Aegis Vanguard, Pulse Artillery and Aegis Cruiser. */
