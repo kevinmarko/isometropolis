@@ -2,6 +2,11 @@ import { evaluateCitySystems } from './citySystems.ts';
 import { computeCityAttractiveness } from './civAi.ts';
 import { ERA_DEFS } from './constants.ts';
 import { getActiveInvasion } from './warfare.ts';
+import {
+  WARFARE_PACING_DEFS,
+  WORLD_TENSION_TIER_DEFS,
+  evaluateWorldTension,
+} from './worldTension.ts';
 import { MAP_SIZE, OracleReport, WorldContext } from '../types.ts';
 
 export function generateOracleReports(ctx: WorldContext): OracleReport[] {
@@ -96,13 +101,17 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
     focusTile: chosen.capital ?? undefined,
   });
 
-  // 3. Warmaster (Rivals, Invasions, Naval Blockades, Relics & Vassals)
+  // 3. Warmaster (Rivals, Invasions, Naval Blockades, Relics, Vassals & World Tension)
   const activeInvasion = getActiveInvasion(ctx);
+  const scoutAlert = ctx.pendingScoutAlert ?? null;
+  const tension = ctx.worldTension ?? evaluateWorldTension(ctx);
+  const pacingDef = WARFARE_PACING_DEFS[ctx.warfarePacingMode ?? 'dynamic_tension'];
+  const tierDef = WORLD_TENSION_TIER_DEFS[tension.tier];
   const vassals = ctx.civs.filter((c) => c.isAlive && c.vassalOf === chosen.id);
   const unlockedRelics = (ctx.relics ?? []).filter((r) => r.unlocked).length;
   const equippedRelics = (ctx.relics ?? []).filter((r) => r.unlocked && r.equipped).length;
   let marshalStatus: 'good' | 'warn' | 'urgent' = 'good';
-  let marshalSummary = `${chosen.name} borders are serene (${vassals.length} Vassal(s), ${equippedRelics}/3 War Relics active).`;
+  let marshalSummary = `${chosen.name} borders are ${tierDef.label.toLowerCase()} (Tension ${tension.score}/100, ${vassals.length} Vassal(s), ${equippedRelics}/3 War Relics active).`;
   let marshalFocus = chosen.capital ?? undefined;
   if (activeInvasion) {
     marshalStatus = 'urgent';
@@ -114,6 +123,9 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
       boss.role === 'dragon' ? 'Elder Fire Drake' : boss.role === 'kraken' ? 'Abyssal Sea Kraken' : 'Stone Behemoth';
     marshalSummary = `MYTHIC THREAT: ${bossName} stalks the world (${Math.ceil(boss.hp)} HP) — slay it to claim a War Relic!`;
     marshalFocus = { x: Math.floor(boss.x), y: Math.floor(boss.y) };
+  } else if (scoutAlert) {
+    marshalStatus = 'urgent';
+    marshalSummary = `🔭 SCOUT WARNING (${scoutAlert.direction}): Raiders arriving in ${scoutAlert.ticksUntilArrival} tick(s)!`;
   } else if (blockadedDocks > 0) {
     marshalStatus = 'urgent';
     marshalSummary = `NAVAL BLOCKADE: ${blockadedDocks} Harbor Dock(s) blockaded! Decree a Sea Fort or muster Warships.`;
@@ -121,6 +133,9 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   } else if (warRivals.length > 0) {
     marshalStatus = 'warn';
     marshalSummary = `Open conflict with ${warRivals.map((c) => c.name).join(', ')}! Box-select squads (🎖️ Command / Shift+Drag) & right-click targets.`;
+  } else if (tension.tier === 'armed_standoff' || tension.tier === 'flashpoint') {
+    marshalStatus = 'warn';
+    marshalSummary = `${tierDef.icon} World Tension ${tension.score}/100 (${tierDef.label}) — bolster Watchtowers, Citadels, or garrisons to deter raids!`;
   }
   reports.push({
     id: 'marshal',
@@ -129,6 +144,7 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
     status: marshalStatus,
     summary: marshalSummary,
     details: [
+      `World Tension: ${tension.score}/100 (${tierDef.label}) · Garrison Deterrence: -${tension.garrisonDeterrence} · Pacing: ${pacingDef.label} — ${tension.driverSummary}.`,
       avatar
         ? `Divine Avatar active (${Math.ceil(avatar.hp)}/${avatar.maxHp} HP) · Relics unlocked: ${unlockedRelics}/5 (${equippedRelics} slotted).`
         : `Champion War Relics: ${unlockedRelics}/5 unlocked (${equippedRelics}/3 slotted) · Vassals paying tribute: ${vassals.length}.`,

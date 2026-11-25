@@ -11,6 +11,11 @@ import {
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import {
+  WARFARE_PACING_DEFS,
+  evaluateWorldTension,
+  stepScoutAndTensionTick,
+} from './worldTension.ts';
+import {
   Coord,
   EraId,
   InvasionEvent,
@@ -1182,10 +1187,11 @@ export function awardWarRelicDrop(
   return uncollected;
 }
 
-function findEdgeSpawnForInvasion(
+export function findEdgeSpawnForInvasion(
   ctx: WorldContext,
   target: Coord,
-  waterSpawn: boolean
+  waterSpawn: boolean,
+  preferredDirection?: 'North' | 'South' | 'East' | 'West'
 ): { x: number; y: number; direction: 'North' | 'South' | 'East' | 'West' } | null {
   const candidates: Array<{ x: number; y: number; direction: 'North' | 'South' | 'East' | 'West'; score: number }> = [];
   const margin = 4;
@@ -1230,13 +1236,23 @@ function findEdgeSpawnForInvasion(
   }
 
   if (candidates.length === 0) return null;
+  if (preferredDirection) {
+    const dirMatches = candidates.filter((c) => c.direction === preferredDirection);
+    if (dirMatches.length > 0) {
+      dirMatches.sort((a, b) => b.score - a.score);
+      return dirMatches[0];
+    }
+  }
   candidates.sort((a, b) => b.score - a.score);
   return candidates[0];
 }
 
+const mythicSpoilsAwarded = new WeakSet<InvasionEvent>();
+
 export function triggerInvasionEvent(
   ctx: WorldContext,
-  preferredKind?: InvasionKind
+  preferredKind?: InvasionKind,
+  preferredDirection?: 'North' | 'South' | 'East' | 'West'
 ): InvasionEvent | null {
   const chosen = ctx.getCiv(ctx.chosenCivId) ?? ctx.civs.find((c) => c.isAlive);
   if (!chosen || !chosen.isAlive) return null;
@@ -1247,13 +1263,18 @@ export function triggerInvasionEvent(
     ? [preferredKind]
     : ['warband', 'raider_fleet', 'titan_siege'];
   let selectedKind: InvasionKind = kinds[Math.floor(ctx.rng() * kinds.length)];
-  let spawn = findEdgeSpawnForInvasion(ctx, target, selectedKind === 'raider_fleet');
+  let spawn = findEdgeSpawnForInvasion(
+    ctx,
+    target,
+    selectedKind === 'raider_fleet',
+    preferredDirection
+  );
   if (!spawn && selectedKind === 'raider_fleet') {
     selectedKind = 'warband';
-    spawn = findEdgeSpawnForInvasion(ctx, target, false);
+    spawn = findEdgeSpawnForInvasion(ctx, target, false, preferredDirection);
   } else if (!spawn) {
     selectedKind = 'raider_fleet';
-    spawn = findEdgeSpawnForInvasion(ctx, target, true);
+    spawn = findEdgeSpawnForInvasion(ctx, target, true, preferredDirection);
   }
   if (!spawn) return null;
 
@@ -1358,30 +1379,77 @@ export function triggerInvasionEvent(
 
 export function stepInvasionsTick(ctx: WorldContext, allowAutoSpawn = true): InvasionEvent | null {
   const aliveIds = new Set(ctx.units.filter((u) => u.hp > 0).map((u) => u.id));
+  const mode = ctx.warfarePacingMode ?? 'dynamic_tension';
+  const isMythic = mode === 'mythic_trials';
+  let justRepelled = false;
+
   for (const inv of ctx.invasions) {
     if (!inv.active) continue;
     inv.unitIds = inv.unitIds.filter((id) => aliveIds.has(id));
-    if (inv.unitIds.length === 0) {
-      inv.active = false;
+
+    const leaderSlain = inv.leaderUnitId !== null && !aliveIds.has(inv.leaderUnitId);
+    if (isMythic && leaderSlain && inv.unitIds.length > 0 && !mythicSpoilsAwarded.has(inv)) {
+      mythicSpoilsAwarded.add(inv);
+      const bonusGold = WARFARE_PACING_DEFS.mythic_trials.bonusSpoilsGold;
+      const bonusFaith = WARFARE_PACING_DEFS.mythic_trials.bonusSpoilsFaith;
       const chosen = ctx.getCiv(ctx.chosenCivId);
       if (chosen) {
-        chosen.gold += 65;
+        chosen.gold += bonusGold;
+      }
+      ctx.addFaith(bonusFaith);
+      ctx.addChronicle(
+        `🔥 MYTHIC WAR SPOILS: Slaying the ${inv.title} commander yielded +${bonusGold}🪙 Gold & +${bonusFaith}⚡ Faith!`,
+        'good',
+        chosen?.capital ?? { x: inv.spawnX, y: inv.spawnY }
+      );
+    }
+
+    if (inv.unitIds.length === 0) {
+      inv.active = false;
+      justRepelled = true;
+      const awardMythicBonus = isMythic && !mythicSpoilsAwarded.has(inv);
+      if (awardMythicBonus) {
+        mythicSpoilsAwarded.add(inv);
+      }
+      const bonusGold = awardMythicBonus ? WARFARE_PACING_DEFS.mythic_trials.bonusSpoilsGold : 0;
+      const bonusFaith = awardMythicBonus ? WARFARE_PACING_DEFS.mythic_trials.bonusSpoilsFaith : 0;
+      const totalGold = 65 + bonusGold;
+      const totalFaith = 30 + bonusFaith;
+      const chosen = ctx.getCiv(ctx.chosenCivId);
+      if (chosen) {
+        chosen.gold += totalGold;
         chosen.knowledge += 35;
       }
-      ctx.addFaith(30);
+      ctx.addFaith(totalFaith);
       ctx.addChronicle(
-        `🏆 INVASION REPELLED: ${inv.title} has been crushed! (+65🪙 Gold, +35📜 Lore, +30⚡ Faith)`,
+        awardMythicBonus
+          ? `🏆 MYTHIC INVASION REPELLED: ${inv.title} has been crushed! (+${totalGold}🪙 Gold incl. +${bonusGold}🪙 Mythic Spoils, +35📜 Lore, +${totalFaith}⚡ Faith incl. +${bonusFaith}⚡ Mythic Spoils)`
+          : `🏆 INVASION REPELLED: ${inv.title} has been crushed! (+65🪙 Gold, +35📜 Lore, +30⚡ Faith)`,
         'good',
         chosen?.capital ?? { x: inv.spawnX, y: inv.spawnY }
       );
     }
   }
 
-  const hasActive = ctx.invasions.some((inv) => inv.active);
-  if (allowAutoSpawn && !hasActive && ctx.year >= 6 && ctx.totalTicks > 0 && ctx.totalTicks % 54 === 0) {
-    return triggerInvasionEvent(ctx);
+  ctx.worldTension = evaluateWorldTension(ctx);
+  if (mode === 'peaceful_builder') {
+    if (ctx.pendingScoutAlert) {
+      const chosen = ctx.getCiv(ctx.chosenCivId);
+      ctx.pendingScoutAlert = null;
+      ctx.addChronicle(
+        '🛡️ Deterred by your bolstered defenses, the raiders withdrew!',
+        'good',
+        chosen?.capital ?? undefined
+      );
+    }
+    return null;
   }
-  return null;
+
+  if (!allowAutoSpawn) {
+    return null;
+  }
+
+  return stepScoutAndTensionTick(ctx, justRepelled);
 }
 
 export function getActiveInvasion(ctx: WorldContext): InvasionEvent | null {
