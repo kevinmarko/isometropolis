@@ -9,6 +9,8 @@ import { INDUSTRIAL_BUILDERS, IndustrialStructureType } from './industrial.ts';
 import { CIVIC_BUILDERS, CivicStructureType } from './civic.ts';
 import { LANDMARK_BUILDERS, LandmarkStructureType } from './landmarks.ts';
 import { WONDER_BUILDERS, WonderStructureType } from './wonders.ts';
+import { lotDistrict, VisualDistrict } from './districtStyle.ts';
+import { buildCorrugatedShed, buildGlassOffice, buildLoftWarehouse } from './archetypes.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -20,13 +22,56 @@ export type M2BuildingStructureType =
   | LandmarkStructureType
   | WonderStructureType;
 
-export const BUILDING_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
+const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
   ...INDUSTRIAL_BUILDERS,
   ...CIVIC_BUILDERS,
   ...LANDMARK_BUILDERS,
   ...WONDER_BUILDERS,
 };
+
+/**
+ * District identity (docs/features/buildings-districts.md): picks a district archetype or a style override
+ * for the lot, or returns null to keep the base builder. Render-only; never touches the sim.
+ */
+function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
+  const roll = lot.r(401);
+  switch (st) {
+    case 'office_tower':
+      return d === 'financial' && roll < 0.7 ? buildGlassOffice : null;
+    case 'apartment':
+      if ((d === 'portFringe' || d === 'port') && roll < 0.8) return buildLoftWarehouse;
+      if (d === 'oldtown') return (l) => BASE_BUILDERS.apartment({ ...l, style: 'medieval' });
+      return null;
+    case 'townhouse':
+      if (d === 'portFringe' && roll < 0.5) return buildLoftWarehouse;
+      if (d === 'oldtown') return (l) => BASE_BUILDERS.townhouse({ ...l, style: 'medieval' });
+      return null;
+    case 'house':
+      return d === 'oldtown' ? (l) => BASE_BUILDERS.house({ ...l, style: 'medieval', era: Math.max(2, l.era) }) : null;
+    case 'warehouse':
+      if (d === 'port' && lot.era >= 3) return roll < 0.75 ? buildCorrugatedShed : null;
+      if (d !== 'port' && lot.era >= 3 && roll < 0.6) return buildLoftWarehouse;
+      return null;
+    default:
+      return null;
+  }
+}
+
+const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'warehouse', 'quay', 'dock']);
+
+function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
+  if (!DISTRICT_TYPES.has(st)) return base;
+  return (lot: Lot): void => {
+    if (!lot.district) lot.district = lotDistrict(lot);
+    const v = districtVariant(st, lot, lot.district);
+    (v ?? base)(lot);
+  };
+}
+
+export const BUILDING_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = Object.fromEntries(
+  (Object.keys(BASE_BUILDERS) as M2BuildingStructureType[]).map((k) => [k, withDistrict(k, BASE_BUILDERS[k])])
+) as Record<M2BuildingStructureType, LotBuilder>;
 
 export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   none: 'empty',

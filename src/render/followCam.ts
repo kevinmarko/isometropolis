@@ -10,6 +10,22 @@ import {
   WorldContext,
 } from '../types.ts';
 import { getCameraRotation, rotateGridCoord } from './isoMath.ts';
+import { worldToViewGrid } from '../render3d/isoCamera.ts';
+import { prettyKind, isPedestrianKind } from '../render3d/dynamicPicker.ts';
+
+/** A procedural (renderer-owned) car / pedestrian being followed; tracked frame to frame by `tracker`. */
+export interface ProceduralFollowTarget {
+  kind: string;
+  x: number;
+  y: number;
+  z: number;
+  /** Estimated ground speed in tiles per second. */
+  speed: number;
+  /** Seconds since the instance was last found. */
+  lostSec: number;
+  ageSec: number;
+}
+export type ProceduralTracker = (kind: string, x: number, z: number) => { x: number; y: number; z: number } | null;
 
 const PRIORITY_ROLES: ReadonlyArray<UnitAgent['role']> = [
   'train',
@@ -26,17 +42,54 @@ const PRIORITY_ROLES: ReadonlyArray<UnitAgent['role']> = [
 
 export class FollowCamController {
   public target: FollowTarget | null = null;
+  /** Click-picked car/pedestrian from the 3D dynamic layer (no sim unit behind it). */
+  public procedural: ProceduralFollowTarget | null = null;
+  private tracker: ProceduralTracker | null = null;
   private paused = false;
 
   public get isActive(): boolean {
-    return this.target !== null;
+    return this.target !== null || this.procedural !== null;
   }
 
   public stop(): void {
     this.target = null;
+    this.procedural = null;
+  }
+
+  public setProceduralTracker(fn: ProceduralTracker | null): void {
+    this.tracker = fn;
+  }
+
+  /** Lock onto a picked 3D car/pedestrian. */
+  public followProcedural(hit: { kind: string; x: number; y: number; z: number }): void {
+    this.target = null;
+    this.procedural = { kind: hit.kind, x: hit.x, y: hit.y, z: hit.z, speed: 0, lostSec: 0, ageSec: 0 };
+  }
+
+  private stepProcedural(dt: number): boolean {
+    const p = this.procedural;
+    if (!p) return false;
+    p.ageSec += dt;
+    const found = this.tracker ? this.tracker(p.kind, p.x, p.z) : null;
+    if (found) {
+      const d = Math.hypot(found.x - p.x, found.z - p.z);
+      p.speed += (d / Math.max(0.005, dt) - p.speed) * Math.min(1, dt * 4);
+      p.x = found.x;
+      p.y = found.y;
+      p.z = found.z;
+      p.lostSec = 0;
+    } else {
+      p.lostSec += dt;
+      if (p.lostSec > 1.2) {
+        this.procedural = null; // despawned / culled: release the camera
+        return false;
+      }
+    }
+    return true;
   }
 
   public pickTarget(state: WorldContext, nearCoord?: Coord): FollowTarget | null {
+    this.procedural = null;
     const alive = state.units.filter((u) => u.hp > 0);
     if (alive.length === 0) {
       const routedLine = state.transitLines.find((l) => l.civId === state.chosenCivId && l.path && l.path.length >= 2)
@@ -75,6 +128,7 @@ export class FollowCamController {
   }
 
   public cycleTarget(state: WorldContext, delta = 1): FollowTarget | null {
+    this.procedural = null;
     const candidates = state.units.filter((u) => u.hp > 0);
     if (candidates.length === 0) return this.pickTarget(state);
     candidates.sort((a, b) => {
@@ -123,6 +177,15 @@ export class FollowCamController {
   }
 
   public updateCamera(cam: CameraState, state: WorldContext, dt: number): boolean {
+    if (this.procedural && !this.paused) {
+      if (!this.stepProcedural(dt)) return false;
+      const rot = getCameraRotation(cam);
+      const [rx, ry] = worldToViewGrid(this.procedural.x, this.procedural.z, rot);
+      const alpha = Math.min(1, 1 - Math.exp(-9 * Math.max(0.01, dt)));
+      cam.x += ((rx - ry) * 24 - cam.x) * alpha;
+      cam.y += ((rx + ry) * 12 - cam.y) * alpha;
+      return true;
+    }
     if (!this.target || this.paused) return false;
     const pos = this.getWorldCoord(state);
     if (!pos) return false;
@@ -139,6 +202,22 @@ export class FollowCamController {
   }
 
   public describeCommuteDiary(state: WorldContext): { title: string; html: string } {
+    if (this.procedural) {
+      const p = this.procedural;
+      const gx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(p.x)));
+      const gy = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(p.z)));
+      const t = state.tiles[gy]?.[gx];
+      const district = t ? getDistrictForTile(state, t) : undefined;
+      const walker = isPedestrianKind(p.kind);
+      return {
+        title: `${walker ? '🚶' : '🚗'} ${prettyKind(p.kind)}`,
+        html: `
+          <div>Grid: <strong>(${gx}, ${gy})</strong>${district ? ` · Ward: <strong>${district.name}</strong>` : ''}</div>
+          <div>Speed: <strong>${p.speed.toFixed(1)} tiles/s</strong> · Following for <strong>${Math.floor(p.ageSec)}s</strong></div>
+          ${t ? `<div>Traffic: <strong>${t.trafficLoad ?? 0}%</strong> · Noise: <strong>${t.noiseLevel ?? 0} dB</strong></div>` : ''}
+        `,
+      };
+    }
     if (!this.target) {
       return { title: '🎥 Follow-Cam Inactive', html: '<div>Select a moving vehicle or unit and press Shift+F.</div>' };
     }

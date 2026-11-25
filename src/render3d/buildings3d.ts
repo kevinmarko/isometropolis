@@ -24,6 +24,7 @@ import {
   pad,
   parapet,
   railWorldSides,
+  towerCrane,
   resolveStyle,
   rgb,
   waterWorldSides,
@@ -81,6 +82,14 @@ function buildParkFurniture(lot: Lot): void {
   pad(f, -hu + 0.03, -0.055, hu - 0.03, 0.055, wc(P.gravel), 0.004, 0.006);
   // Central stone plaza disk
   f.cyl(s, 0, 0.006, 0, 0.19, 0.006, wc(P.limestone[2]), 12);
+  // Perimeter loop path joining the cross walkways
+  {
+    const pu = hu - 0.15, pv = hv - 0.15, pw = 0.02;
+    pad(f, -pu - pw, -pv - pw, pu + pw, -pv + pw, wc(P.gravel), 0.004, 0.006);
+    pad(f, -pu - pw, pv - pw, pu + pw, pv + pw, wc(P.gravel), 0.004, 0.006);
+    pad(f, -pu - pw, -pv - pw, -pu + pw, pv + pw, wc(P.gravel), 0.004, 0.006);
+    pad(f, pu - pw, -pv - pw, pu + pw, pv + pw, wc(P.gravel), 0.004, 0.006);
+  }
 
   const variant = ((lot.t.variant | 0) + Math.floor(r(1) * 4)) % 4;
   if (variant === 0) {
@@ -107,6 +116,50 @@ function buildParkFurniture(lot: Lot): void {
     f.box(s, 0, 0.012, 0, 0.14, 0.035, 0.14, wc(P.limestone[1]));
     f.cyl(s, 0, 0.047, 0, 0.052, 0.22, wc(P.limestone[2]), 4, 0.028);
     f.cyl(f.b.m, 0, 0.267, 0, 0.028, 0.045, wc(P.gold), 4, 0.002);
+  }
+
+  // Playground (sandpit, swing set, slide) in one quadrant, flower bed + picnic table in another
+  {
+    const k = Math.min(hu, hv) / 0.5;
+    const cu = 0.25 * k, cv = -0.23 * k;
+    const sand = rgb('#e3d3a1'), red = rgb('#d9483b'), blue = rgb('#3b82c4'), sun = rgb('#f2c230');
+    pad(f, cu - 0.1, cv - 0.1, cu + 0.1, cv + 0.1, wc(sand), 0.005, 0.004);
+    detail(f, () => {
+      const m = f.b.m;
+      // swing set: top bar on two A-frames, two seats on ropes
+      const bz = cv - 0.07;
+      f.box(m, cu - 0.02, 0.07, bz, 0.13, 0.006, 0.006, wc(P.steel));
+      for (const du of [-0.085, 0.045]) {
+        f.box(m, cu + du, 0.009, bz - 0.014, 0.005, 0.064, 0.005, wc(P.steel));
+        f.box(m, cu + du, 0.009, bz + 0.014, 0.005, 0.064, 0.005, wc(P.steel));
+      }
+      for (const du of [-0.05, -0.01]) {
+        f.box(m, cu + du - 0.009, 0.03, bz, 0.002, 0.04, 0.002, wc(P.steelDark));
+        f.box(m, cu + du + 0.009, 0.03, bz, 0.002, 0.04, 0.002, wc(P.steelDark));
+        f.box(s, cu + du, 0.026, bz, 0.022, 0.004, 0.01, wc(red));
+      }
+      // slide: platform tower + stepped chute
+      const tu = cu + 0.055, tv = cv + 0.03;
+      f.box(s, tu, 0.005, tv, 0.03, 0.05, 0.03, wc(blue));
+      f.box(s, tu, 0.055, tv, 0.036, 0.006, 0.036, wc(red));
+      for (let i = 0; i < 4; i++) f.box(m, tu - 0.03 - i * 0.014, 0.05 - i * 0.012, tv, 0.016, 0.006, 0.02, wc(sun));
+      // sandpit toy: little bucket
+      f.cyl(s, cu - 0.05, 0.009, cv + 0.05, 0.008, 0.01, wc(red), 6, 0.006);
+    });
+    // flower bed + picnic table in the quiet quadrant
+    const fu = -0.25 * k, fv = 0.23 * k;
+    f.rbox(s, fu - 0.09, fv - 0.05, fu + 0.09, fv + 0.05, 0.008, 0.016, wc(P.hedge));
+    detail(f, () => {
+      const cols = [rgb('#f472b6'), rgb('#facc15'), rgb('#f87171'), rgb('#c084fc')];
+      for (let i = 0; i < 6; i++) {
+        f.box(s, fu - 0.07 + i * 0.028, 0.024, fv + (i % 2 ? 0.015 : -0.015), 0.014, 0.008, 0.014, cols[(i + Math.floor(r(11) * 4)) % 4]);
+      }
+      const tu = fu + 0.02, tv = fv - 0.15;
+      f.box(s, tu, 0.016, tv, 0.07, 0.006, 0.03, wc(P.wood));
+      f.box(s, tu, 0.008, tv - 0.026, 0.07, 0.005, 0.012, wc(P.woodLight));
+      f.box(s, tu, 0.008, tv + 0.026, 0.07, 0.005, 0.012, wc(P.woodLight));
+      for (const du of [-0.026, 0.026]) f.box(s, tu + du, 0.008, tv, 0.006, 0.01, 0.034, wc(P.wood));
+    });
   }
 
   // Park benches, corner flower hedges & lamps
@@ -191,6 +244,11 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       if (t.buildProgress < 100) {
         const targetH = targetConstructionHeight(t.structure, t.level, sz.w * sz.h);
         constructionSite(f, hu, hv, targetH, t.buildProgress, tx * 131 + ty, lit > 0);
+        // Low-rise sites get a small tower crane too (constructionSite adds one only for tall targets)
+        if (targetH <= 0.5) {
+          const ch = 0.2 + targetH * 0.8;
+          towerCrane(f, -hu + 0.1, hv - 0.1, ch, Math.min(0.5, hu * 2 - 0.2), true, lit > 0);
+        }
         continue;
       }
 

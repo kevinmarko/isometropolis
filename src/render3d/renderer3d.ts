@@ -24,6 +24,7 @@ import { getCameraRotation } from '../render/isoMath.ts';
 import { computeLightingRig } from '../render/lighting.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
 import { syncIsoCamera, towardCameraDir } from './isoCamera.ts';
+import { applyViewYaw } from './cameraTween.ts';
 import { GeoBatch, applyGeoLod } from './geoKit.ts';
 import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes.ts';
 import {
@@ -34,6 +35,7 @@ import {
   getStdMaterial,
   getTerrainMaterial,
   setMaterialsNightFactor,
+  setMaterialsDayTime,
   setMaterialsSkyColor,
   setMaterialsTime,
 } from './materials3d.ts';
@@ -51,6 +53,8 @@ import { buildRoadsChunk } from './roads3d.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
 import { buildVegetationChunk } from './vegetation3d.ts';
 import { DynamicLayer3D } from './dynamic3d.ts';
+import { perfOn } from './perf/perfFlags.ts';
+import { Weather3D } from './fx/weather3d.ts';
 
 export type Quality3D = 'low' | 'medium' | 'high';
 
@@ -60,9 +64,11 @@ export interface Render3DOptions {
   seasonOverride?: Season | null;
   hidden?: boolean;
   deferChunkSync?: boolean;
+  /** Visual-only camera yaw offset (radians) used to animate 90 degree rotations; see cameraTween.ts. */
+  viewYaw?: number;
 }
 
-const BUILDERS: ChunkBuilder[] = [buildTerrainChunk, buildWaterChunk, buildRoadsChunk, buildBuildingsChunk, buildVegetationChunk];
+export const BUILDERS: ChunkBuilder[] = [buildTerrainChunk, buildWaterChunk, buildRoadsChunk, buildBuildingsChunk, buildVegetationChunk];
 
 const STR_SIG_MAP = new Map<string, number>();
 let nextStrSigId = 1;
@@ -173,19 +179,25 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
   return (Math.imul(h, 16777619) ^ wh) | 0;
 }
 
+function tagTerrain(m: THREE.Mesh | null): THREE.Mesh | null {
+  if (m) m.userData.terrain = true;
+  return m;
+}
+
 function tagLod(m: THREE.Mesh | null, lod: 'near' | 'far'): THREE.Mesh | null {
   if (m) m.userData.lod = lod;
   return m;
 }
 
-function makeBatches(): ChunkBatches {
+export function makeBatches(): ChunkBatches {
   return {
     // Building LOD: near-only detail / far-only substitutes packed into the same meshes (see BLDG_LOD_ZOOM).
     solid: new GeoBatch().enableLod(),
     emissive: new GeoBatch().enableLod(),
     glass: new GeoBatch().enableLod(),
     metal: new GeoBatch().enableLod(),
-    ground: new GeoBatch(),
+    // Terrain far LOD: full terraced grid near, merged coplanar grid far (perf/terrainLod.ts, TERRAIN_LOD_ZOOM).
+    ground: new GeoBatch().enableLod(),
     water: new GeoBatch(),
     treeNear: new GeoBatch(),
     treeFar: new GeoBatch(),
@@ -200,6 +212,8 @@ export const TREE_LOD_ZOOM = 0.75;
  * drawn instead. Both live in the same packed geometry, so the switch is a draw-range change.
  */
 export const BLDG_LOD_ZOOM = 0.65;
+/** Below this zoom the ground mesh draws its merged far LOD (perf/terrainLod.ts); same switch as the trees. */
+export const TERRAIN_LOD_ZOOM = 0.75;
 
 export const MAX_LAMP_POOLS = 4096;
 export const MAX_MIRACLE_TILES = 2048;
@@ -470,6 +484,9 @@ const GradeShader = {
     uLift: { value: 0.0 },
     uNight: { value: 0.0 },
     uGold: { value: 0.0 },
+    uAutumn: { value: 0.0 }, // weather-sky: seasonal grade (fx/weather3d.ts)
+    uWinterG: { value: 0.0 },
+    uWetG: { value: 0.0 },
   },
   vertexShader: `
 varying vec2 vUv;
@@ -489,6 +506,9 @@ uniform float uVignette;
 uniform float uLift;
 uniform float uNight;
 uniform float uGold;
+uniform float uAutumn;
+uniform float uWinterG;
+uniform float uWetG;
 varying vec2 vUv;
 const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
 void main() {
@@ -506,6 +526,12 @@ void main() {
   // Golden hour: warm amber wash, slightly deeper/cooler shadows for long-light contrast.
   col *= mix(vec3(1.0), vec3(1.10, 0.92, 0.72), uGold);
   col *= 1.0 - 0.12 * uGold * (1.0 - smoothstep(0.0, 0.5, l));
+  // Seasons: autumn amber, winter cool/desaturated; rain overcast greys and dims the scene.
+  col *= mix(vec3(1.0), vec3(1.07, 0.97, 0.83), uAutumn);
+  float aFol = clamp((col.g - col.r) * 3.0, 0.0, 1.0) * (1.0 - smoothstep(0.85, 1.05, col.b / max(col.g, 1e-3))) * uAutumn;
+  col = mix(col, vec3(mix(col.r, col.g, 0.8) * 1.05, col.g * 0.8, col.b * 0.7), aFol * 0.6);
+  col = mix(col, vec3(l), uWinterG * 0.14) * mix(vec3(1.0), vec3(0.93, 0.98, 1.07), uWinterG);
+  col = mix(col, vec3(l) * vec3(0.93, 0.98, 1.05), uWetG * 0.4) * (1.0 - 0.09 * uWetG);
   float sw = 1.0 - smoothstep(0.0, 0.45, l);
   float hw = smoothstep(0.55, 1.0, l);
   vec3 sT = uShadowTint / max(dot(uShadowTint, LW), 1e-3);
@@ -587,6 +613,7 @@ export class Renderer3D {
   private vh = 1;
   private dpr = 1;
   private readonly dynamic: DynamicLayer3D;
+  private readonly weather: Weather3D;
   private readonly lampPoolMesh: THREE.InstancedMesh;
   private readonly miracleTileMesh: THREE.InstancedMesh;
   private readonly miracleTileColorArr = new Float32Array(MAX_MIRACLE_TILES * 3);
@@ -689,6 +716,7 @@ export class Renderer3D {
     this.scene.add(this.miracleRingMesh);
 
     this.dynamic = new DynamicLayer3D(this.scene);
+    this.weather = new Weather3D(this.scene);
     this.setupComposer();
   }
 
@@ -1119,7 +1147,7 @@ void main() {
         if (m.geometry.boundingBox) entry.bounds.union(m.geometry.boundingBox);
       }
     };
-    add(batches.ground.toMesh(getTerrainMaterial(), false, true));
+    add(tagTerrain(batches.ground.toMesh(getTerrainMaterial(), false, true)));
     add(batches.solid.toMesh(getStdMaterial(), true, true));
     add(batches.emissive.toMesh(getEmissiveMaterial(), true, true, true));
     add(batches.glass.toMesh(getGlassMaterial(), true, true, true));
@@ -1235,7 +1263,7 @@ void main() {
 
     const meshStage = s - MESH_STAGE_START;
     let m: THREE.Mesh | null = null;
-    if (meshStage === 0) m = job.batches.ground.toMesh(getTerrainMaterial(), false, true);
+    if (meshStage === 0) m = tagTerrain(job.batches.ground.toMesh(getTerrainMaterial(), false, true));
     else if (meshStage === 1) m = job.batches.solid.toMesh(getStdMaterial(), true, true);
     else if (meshStage === 2) m = job.batches.emissive.toMesh(getEmissiveMaterial(), true, true, true);
     else if (meshStage === 3) m = job.batches.glass.toMesh(getGlassMaterial(), true, true, true);
@@ -1468,6 +1496,7 @@ void main() {
     const rig = computeLightingRig(dayTime, season);
     const nf = rig.nightFactor;
     setMaterialsNightFactor(nf);
+    setMaterialsDayTime(dayTime);
 
     // Sun from screen-left, slightly behind (rotates with camera so the look stays consistent):
     // screen-left faces are sunlit, shadows fall to the lower-right like the reference art.
@@ -1582,6 +1611,7 @@ void main() {
     setMaterialsTime(opts.timeSec);
 
     const target = syncIsoCamera(this.camera, cam, vw, vh);
+    if (opts.viewYaw) applyViewYaw(this.camera, target, opts.viewYaw); // smooth 90 degree rotation tween (ux-tooling)
     this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
     const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec, target);
@@ -1591,10 +1621,21 @@ void main() {
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
     const nf = this.updateLighting(dayTime, 'Summer', target, rot, halfExtent, halfH);
+    // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
+    const overcast = this.weather.update(
+      {
+        camera: this.camera, target, halfW, halfH, zoom: cam.zoom, dpr: this.renderer.getPixelRatio(), dayTime,
+        nightFactor: nf, timeSec: opts.timeSec, season: opts.seasonOverride ?? state.season, weather: state.weather,
+      },
+      this.grade?.uniforms
+    );
+    this.sun.intensity *= 1 - 0.5 * overcast;
+    this.hemi.intensity *= 1 + 0.25 * overcast;
 
     const farTrees = cam.zoom < TREE_LOD_ZOOM;
     // `window.__bldgLod = false` forces full building detail at every zoom (debug A/B for perf captures).
     const farBldg = cam.zoom < BLDG_LOD_ZOOM && (globalThis as { __bldgLod?: boolean }).__bldgLod !== false;
+    const farTerrain = cam.zoom < TERRAIN_LOD_ZOOM && perfOn('terrainLod');
     // Orthographic frustum culling with world Box3 + shadow caster margin
     const cullR = Math.hypot(halfW, 2 * halfH) + CHUNK * 1.5;
     for (let i = 0; i < this.chunks.length; i++) {
@@ -1618,7 +1659,7 @@ void main() {
           if (lod) kids[k].visible = (lod === 'far') === farTrees;
           else {
             const geo = (kids[k] as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
-            if (geo) applyGeoLod(geo, farBldg);
+            if (geo) applyGeoLod(geo, kids[k].userData.terrain ? farTerrain : farBldg);
           }
         }
       }

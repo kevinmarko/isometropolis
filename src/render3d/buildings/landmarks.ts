@@ -15,6 +15,7 @@ import {
   bench,
   car,
   clockFace,
+  detail,
   container,
   domeOnDrum,
   flagPole,
@@ -59,6 +60,25 @@ export type LandmarkStructureType =
   | 'airdock'
   | 'spaceport';
 
+/**
+ * Ground floodlights washing a landmark's front facade. Only emitted when the lot is lit (so the dark-lot
+ * "nothing emissive" invariant holds). `aEmis` 1.0 keeps them outside the window light schedule.
+ */
+export function floodlights(lot: Lot, f: Lot['f'], hu: number, hv: number, y = 0.02, count = 4): void {
+  if (!(lot.lit > 0) || lot.abandoned || lot.damaged) return;
+  const flood = rgb('#fff1c9');
+  detail(f, () => {
+    for (let i = 0; i < count; i++) {
+      const u = count === 1 ? 0 : -hu * 0.72 + (i / (count - 1)) * hu * 1.44;
+      const v = hv - 0.035;
+      f.box(f.b.m, u, y, v, 0.012, 0.016, 0.012, P.steelDark);
+      f.box(f.b.e, u, y + 0.016, v - 0.004, 0.034, 0.013, 0.014, flood, { e: 1 });
+      // upward spill: a short, slim glowing wash on the lit stone above the lamp
+      f.box(f.b.e, u, y + 0.03, v - 0.016, 0.02, 0.05, 0.004, rgb('#ffe9b0'), { e: 1 });
+    }
+  });
+}
+
 function buildGrandCentral(lot: Lot): void {
   // Align barrel-vaulted train sheds along incoming rail axis (`u`)
   const alignSwap = (lot.railSides[0] || lot.railSides[2]) && !(lot.railSides[1] || lot.railSides[3]);
@@ -68,6 +88,7 @@ function buildGrandCentral(lot: Lot): void {
   const { lit, abandoned, damaged, civCol } = lot;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
+  floodlights(lot, f, hu, hv, 0.016, 5);
 
   // Granite terminal plaza
   pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.limestone[1]), 0, 0.015);
@@ -347,7 +368,7 @@ function emitStrut(
 
 function buildStadium(lot: Lot): void {
   const { f, hu, hv, lit, abandoned, damaged, civCol } = lot;
-  const s = f.b.s, m = f.b.m, e = f.b.e;
+  const s = f.b.s, m = f.b.m, e = f.b.e, g = f.b.g;
   const boarded = abandoned || damaged;
   const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
@@ -505,6 +526,38 @@ function buildStadium(lot: Lot): void {
     emitStrut(f, m, bPost, bTipIn, 0.011, 0.008, roofTrim, 4);
   }
 
+  // 4b. Covered arena variant (AD B2): the canopy ring closes into a proper roof — a tensioned membrane
+  // rising to a glass skylight band at ~60% of the radius, then a steel cap and a lantern oculus.
+  if (lot.r(480) < 0.6) {
+    const rSkyO = R * 0.42, rSkyI = R * 0.3;
+    const yMem = yCanIn + 0.07, ySky = yMem + 0.03, yCap = ySky + 0.05;
+    const membrane = wc(rgb('#eeeae2'));
+    const capCol = wc(rgb('#9aa3ab'));
+    const sky = rgb('#9fc4d8');
+    for (let i = 0; i < segs; i++) {
+      const a0 = ((i - 0.5) / segs) * Math.PI * 2;
+      const a1 = ((i + 0.5) / segs) * Math.PI * 2;
+      const k = 0.95 + (i % 2) * 0.05;
+      f.quad(s, pt(rCanIn, yCanIn, a0), pt(rSkyO, yMem, a0), pt(rSkyO, yMem, a1), pt(rCanIn, yCanIn, a1), shade(membrane, k));
+      f.quad(g, pt(rSkyO, yMem, a0), pt(rSkyI, ySky, a0), pt(rSkyI, ySky, a1), pt(rSkyO, yMem, a1), sky, active ? 0.45 : 0);
+      f.quad(s, pt(rSkyI, ySky, a0), pt(rSkyI * 0.35, yCap, a0), pt(rSkyI * 0.35, yCap, a1), pt(rSkyI, ySky, a1), shade(capCol, k));
+      f.tri(s, pt(rSkyI * 0.35, yCap, a0), [0, yCap + 0.012, 0], pt(rSkyI * 0.35, yCap, a1), capCol);
+    }
+    detail(f, () => {
+      // radial roof ribs over the membrane + HVAC pods on the outer roof ring
+      for (let i = 0; i < segs; i += 2) {
+        const a = ((i - 0.5) / segs) * Math.PI * 2;
+        emitStrut(f, m, pt(rCanIn, yCanIn + 0.004, a), pt(rSkyI, ySky + 0.004, a), 0.006, 0.005, roofTrim, 4);
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + 0.3;
+        const rr = (rCanIn + rCanOut) / 2;
+        const yy = yCanOut + (yCanIn - yCanOut) * ((rCanOut - rr) / (rCanOut - rCanIn));
+        f.box(s, Math.cos(a) * rr, yy, Math.sin(a) * rr, 0.05, 0.026, 0.04, wc(P.hvac));
+      }
+    });
+  }
+
   // 5. Bracketed north scoreboard (grounded onto cornice at yCorn)
   const sbV = -rOut * 0.92;
   for (const su of [-0.15, 0.15]) {
@@ -610,6 +663,7 @@ function buildOperaHouse(lot: Lot): void {
   const boarded = abandoned || damaged;
   const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
+  floodlights(lot, f, hu, hv, 0.02, 4);
 
   // 1. Stone harbor promenade apron + recessed reflecting pool basins + central promenade bridge
   const deckY = groundPlaza(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, 0, {

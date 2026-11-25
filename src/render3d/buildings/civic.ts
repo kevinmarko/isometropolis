@@ -60,6 +60,7 @@ import {
   uShapeCourtyardBlock,
   waterfrontGangway,
 } from './heroKit.ts';
+import { floodlights } from './landmarks.ts';
 
 export type CivicStructureType =
   | 'town_hall'
@@ -173,6 +174,7 @@ function buildTownHall(lot: Lot): void {
     curb: wc(P.limestone[2]),
     h: 0.01,
   });
+  floodlights(lot, f, hu, hv, plazaY, 4);
 
   if (era <= 1) {
     // Timber-and-stone chieftain longhouse with articulated pitched roof & chimney

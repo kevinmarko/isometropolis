@@ -73,7 +73,7 @@ function isBlockedWaterBridge(tiles: Tile[][], tx: number, ty: number, strictTow
   return false;
 }
 
-function isNavigableWaterForVessel(tiles: Tile[][], wx: number, wz: number): boolean {
+export function isNavigableWaterForVessel(tiles: Tile[][], wx: number, wz: number): boolean {
   if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
   if (wx < 0 || wx >= MAP_SIZE || wz < 0 || wz >= MAP_SIZE) return false;
   const tx = Math.floor(wx);

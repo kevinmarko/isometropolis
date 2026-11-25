@@ -42,6 +42,7 @@ import {
   archFace,
   sawtooth,
 } from './heroKit.ts';
+import { floodlights } from './landmarks.ts';
 
 export type WonderStructureType =
   | 'wonder'
@@ -130,6 +131,7 @@ function buildWonder(lot: Lot): void {
     lamps: !boarded && hu >= 0.9 && hv >= 0.9,
     lit: lit > 0,
   });
+  floodlights(lot, f, hu, hv, baseY, 4);
 
   const gold = wc(P.gold);
   const limeHi = wc(LIME_HI);
@@ -350,6 +352,7 @@ function buildSolarColossus(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, limeHi, 0, 0.036);
   f.rbox(s, -hu + 0.14, -hv + 0.14, hu - 0.14, hv - 0.14, 0.036, 0.036, marble2);
   const deckY = 0.072;
+  floodlights(lot, f, hu, hv, 0.036, 4);
 
   // 2. Stone-rimmed reflecting pool + central bridge walkway + cypresses + lamps
   const poolV0 = 0.24, poolV1 = hv - 0.22;
@@ -449,6 +452,7 @@ function buildPoseidonHarbor(lot: Lot): void {
   const aqua = wc(TEAL);
   const gold = wc(P.gold);
   const pileBot = -ELEV_UNIT - 0.16;
+  floodlights(lot, f, Math.max(0.1, (hu - 0.21) / 0.72), hv, 0.09, 2);
 
   // 1. U-shaped marble & verdigris breakwater moles strictly inside [-hu+0.02..hu-0.02, -hv+0.02..hv-0.02]
   f.rbox(s, -hu + 0.402, -hv + 0.02, hu - 0.402, -hv + 0.40, 0, 0.09, marble);
@@ -547,6 +551,7 @@ function buildTitanFoundry(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, basalt, 0, 0.036);
   parapet(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0.036, 0.022, 0.032, conc);
   f.rbox(s, -hu + 0.06, hv - 0.11, hu - 0.06, hv - 0.06, 0.036, 0.004, wc(shade(P.yellow, 0.82)));
+  floodlights(lot, f, hu, hv, 0.036, 4);
 
   // Industrial rail siding & timber sleepers (split clear of central casting trough)
   for (let i = -5; i <= 5; i++) {
@@ -642,6 +647,7 @@ function buildWorldTreeSanctum(lot: Lot): void {
   parapet(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, 0.008, 0.016, 0.024, stoneLo);
   parapet(f, -1.84, -1.84, 1.84, 1.84, 0.008, 0.022, 0.028, stone);
   f.flat(g, -1.812, -1.812, 1.812, 1.812, 0.016, P.water);
+  floodlights(lot, f, hu, hv, 0.025, 4);
 
   // Inner sanctuary terrace & raised lawn
   f.rbox(s, -1.62, -1.62, 1.62, 1.62, 0.008, 0.064, stone);

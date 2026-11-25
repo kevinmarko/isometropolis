@@ -6,7 +6,8 @@
 import { MAP_SIZE } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { groundHeightAt, hash01, isWaterTile } from './coords3d.ts';
-import { GeoBatch, RGB, mix, rgb, shade } from './geoKit.ts';
+import { GeoBatch, RGB, V3, mix, rgb, shade } from './geoKit.ts';
+import { perfOn } from './perf/perfFlags.ts';
 import { fbm2, terrainSurfaceHeightAt } from './terrainField.ts';
 
 const LEAF: RGB[] = [rgb('#5bb33f'), rgb('#3f9a3a'), rgb('#7bc146'), rgb('#2f7f36'), rgb('#a0cc4d')];
@@ -53,16 +54,56 @@ export function emitConifer(g: GeoBatch, x: number, y: number, z: number, s: num
   g.cylinder(x, y + 0.17 * s, z, 0.085 * s, 0.2 * s, col, 5, 0);
 }
 
-/** Far-zoom LOD: one 5-sided cone (5 triangles) in the conifer's mid tone. */
-export function emitFarConifer(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
+/** Pre-perf-round far LODs, kept for the `__perfAB.farTrees = false` A/B switch. */
+function emitFarConiferV1(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
   g.cylinder(x, y + 0.03 * s, z, 0.115 * s, 0.34 * s, shade(col, 0.92), 5, 0);
 }
-
-/** Far-zoom LOD: stub trunk + a single 5-sided, 2-ring canopy dome (18 triangles vs 32-47). */
-export function emitFarBroadleaf(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
+function emitFarBroadleafV1(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
   g.cylinder(x, y, z, 0.03 * s, 0.14 * s, TRUNK, 3, 0);
   const r = 0.14 * s;
   g.dome(x, y + 0.11 * s, z, r, col, 5, 2, 1.55);
+}
+
+// Far-LOD corner directions: on the diagonals, so every camera rotation (which looks down a diagonal) sees two
+// faces (one sunlit, one shaded) and the full 2r silhouette width.
+const DIAG = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75].map((a) => [Math.cos(a), Math.sin(a)] as const);
+
+/** Four-sided pyramid side faces (no base). */
+function emitPyramid(g: GeoBatch, x: number, y0: number, z: number, r: number, h: number, col: RGB): void {
+  const apex: V3 = [x, y0 + h, z];
+  for (let i = 0; i < 4; i++) {
+    const [c0, s0] = DIAG[i], [c1, s1] = DIAG[(i + 1) & 3];
+    g.tri([x + c0 * r, y0, z + s0 * r], apex, [x + c1 * r, y0, z + s1 * r], col);
+  }
+}
+
+/**
+ * Far-zoom LOD (trees are ~5 px wide there): one 4-sided pyramid, 4 triangles
+ * (the pre-perf-round version was a 5-sided cone; see `__perfAB.farTrees`).
+ */
+export function emitFarConifer(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
+  if (!perfOn('farTrees')) return emitFarConiferV1(g, x, y, z, s, col);
+  emitPyramid(g, x, y + 0.03 * s, z, 0.12 * s, 0.34 * s, shade(col, 0.92));
+}
+
+/**
+ * Far-zoom LOD: a 4-sided bipyramid canopy whose lower point doubles as the trunk, 8 triangles
+ * (the pre-perf-round version was a stub trunk + 2-ring dome, 18 triangles; see `__perfAB.farTrees`).
+ */
+export function emitFarBroadleaf(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
+  if (!perfOn('farTrees')) return emitFarBroadleafV1(g, x, y, z, s, col);
+  // Low-pitched top (a steep one catches the full sun and reads as a bright yellow spike) over a deep underside.
+  const r = 0.155 * s;
+  const ye = y + 0.22 * s;
+  const top: V3 = [x, y + 0.31 * s, z];
+  const bot: V3 = [x, y + 0.03 * s, z];
+  const under = shade(col, 0.82);
+  for (let i = 0; i < 4; i++) {
+    const [c0, s0] = DIAG[i], [c1, s1] = DIAG[(i + 1) & 3];
+    const a: V3 = [x + c0 * r, ye, z + s0 * r], b: V3 = [x + c1 * r, ye, z + s1 * r];
+    g.tri(a, top, b, col);
+    g.tri(b, bot, a, under);
+  }
 }
 
 /** Soft dark contact patch under a tree (flat fan on the ground batch). */
@@ -73,6 +114,9 @@ function emitBlob(g: GeoBatch, x: number, y: number, z: number, r: number): void
     g.tri([x, y, z], [x + Math.cos(a1) * r, y, z + Math.sin(a1) * r], [x + Math.cos(a0) * r, y, z + Math.sin(a0) * r], BLOB);
   }
 }
+
+/** Canopy growth of the far-LOD survivors when dense stands are thinned (2/3 of the trees, ~1.22x the area each). */
+const FAR_THIN_GROW = 1.1;
 
 const PARK_QUADRANTS: ReadonlyArray<[number, number]> = [
   [-0.29, -0.29],
@@ -139,6 +183,10 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
       }
       // Hue patches: yellow-green meadows, deeper greens in grove cores
       const hueN = fbm2(tx * 0.13 + 31, ty * 0.13 - 7, 91);
+      // Far LOD of dense stands: every third tree is dropped and the survivors grow a little, so the canopy
+      // still reads as closed at ~5 px per tree (see `__perfAB.farThin`).
+      const thin = gFar !== null && count >= 4 && perfOn('farThin');
+      const farGrow = thin ? FAR_THIN_GROW : 1;
       for (let i = 0; i < count; i++) {
         const px = tx + 0.12 + hash01(tx, ty, 10 + i) * 0.76;
         const pz = ty + 0.12 + hash01(tx, ty, 20 + i) * 0.76;
@@ -155,7 +203,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         if (hash01(tx, ty, 40 + i) < pineBias) {
           const pc = hash01(tx, ty, 55 + i) < 0.2 ? PINE_DARK : PINE[(tx + ty * 2 + i) % PINE.length];
           emitConifer(gNear, px, py, pz, s * 1.1, pc);
-          if (gFar) emitFarConifer(gFar, px, py, pz, s * 1.1, pc);
+          if (gFar && (!thin || i % 3 !== 2)) emitFarConifer(gFar, px, py, pz, s * 1.1 * farGrow, pc);
           if (count < 3 || (i & 1) === 0) emitBlob(gg, px, py + 0.012, pz, 0.13 * s * (count >= 3 ? 1.25 : 1));
         } else {
           const pick = Math.floor(hash01(tx, ty, 45 + i) * LEAF.length);
@@ -163,7 +211,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
           if (core) col = mix(col, LEAF[3], 0.25);
           else col = mix(col, LEAF[4], hueN * 0.35);
           emitBroadleafTree(gNear, px, py, pz, s, col, count >= 3 && (i & 1) === 1);
-          if (gFar) emitFarBroadleaf(gFar, px, py, pz, s, col);
+          if (gFar && (!thin || i % 3 !== 2)) emitFarBroadleaf(gFar, px, py, pz, s * farGrow, col);
           if (count < 3 || (i & 1) === 0) emitBlob(gg, px, py + 0.012, pz, 0.15 * s * (count >= 3 ? 1.25 : 1));
         }
       }

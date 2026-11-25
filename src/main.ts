@@ -50,6 +50,13 @@ import {
 } from './types.ts';
 import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
 import { HudView } from './ui/hud.ts';
+import { UxHud } from './ui/uxTooling.ts';
+import { TourController, TOUR_STEPS, hasSeenTour, type TourStep } from './ui/tour.ts';
+import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
+import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
+import { RotationTween } from './render3d/cameraTween.ts';
+import { cameraLookTarget } from './render3d/isoCamera.ts';
+import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render3d/dynamicPicker.ts';
 import { ModalsController } from './ui/modals.ts';
 import './style.css';
 
@@ -96,6 +103,7 @@ function syncRendererButton(): void {
 const sound = new SoundEngine();
 const hud = new HudView();
 
+let startedFreshShowcase = false; // set by loadInitialWorld (function hoisting) when no autosave exists
 let state = loadInitialWorld();
 let activeTool: ToolId = 'inspect';
 let overlay: OverlayMode = 'none';
@@ -127,6 +135,25 @@ const undergroundFilters: UndergroundFilters = {
 let photoMode = false;
 let photoDayTimeOverride: number | null = null;
 const followCam = new FollowCamController();
+followCam.setProceduralTracker((kind, x, z) => (renderer3d ? trackDynamic(renderer3d.scene, kind, x, z) : null));
+
+// ---- ux-tooling state: smooth rotation, day speed, 3D overlays, click inspection, tour
+const rotTween = new RotationTween();
+let daySpeed = 1;
+let dataOverlays: DataOverlays3D | null = null;
+let buildingHighlight: BuildingHighlight | null = null;
+let inspectedBuilding: { x: number; y: number } | null = null;
+let tourDayOverride: number | null = null;
+let wasFollowing = false;
+let flight: { sx: number; sy: number; sz: number; tx: number; ty: number; tz: number; t0: number; dur: number } | null = null;
+let preTourOverlays: DataOverlayFlags | null = null;
+const prefersReducedMotion = (): boolean => {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+};
 let showProblemBadges = true;
 try {
   if (localStorage.getItem(PROBLEM_BADGES_KEY) === 'false') {
@@ -161,8 +188,12 @@ function pickTileAtScreen(sx: number, sy: number): { tx: number; ty: number } {
   );
 }
 
-function rotateCamera(deltaSteps: -1 | 1): void {
+function rotateCamera(deltaSteps: -1 | 1, quiet = false): void {
+  const prevRot = getCameraRotation(cam);
   const nextRot = rotateCameraBy(cam, deltaSteps, state.tiles, viewportW, viewportH, getTerrainMeshCache());
+  // cam.rotation is already final (state + picking exact); the 3D view swings there over ~300 ms.
+  if (use3D && renderer3d && viewLayer === 'surface' && !prefersReducedMotion()) rotTween.start(prevRot, nextRot, performance.now());
+  if (quiet) return;
   hud.syncCompassAndGrid(nextRot, gridMode);
   const heading = getCompassHeadingLabel(nextRot);
   hud.announce(`Rotated camera 90° — Compass ${heading.full}`);
@@ -222,6 +253,7 @@ function loadInitialWorld(): WorldState {
   } catch {
     // Ignore stale/invalid localStorage and start fresh Simtropolis Bay
   }
+  startedFreshShowcase = true;
   return createShowcaseMetropolis();
 }
 
@@ -1166,6 +1198,8 @@ function getCanvasCoords(e: PointerEvent | WheelEvent): { sx: number; sy: number
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (rotTween.active(performance.now())) return; // picking is suspended while the view swings to its new heading
+  flight = null;
   const { sx, sy } = getCanvasCoords(e);
   const picked = pickTileAtScreen(sx, sy);
   const onMap = inBounds(picked.tx, picked.ty);
@@ -1197,10 +1231,14 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
+  if (e.button === 0 && activeTool === 'inspect' && tryFollowDynamicAt(sx, sy)) return;
+
   if (e.button === 0 && onMap) {
     hoverTile = { x: picked.tx, y: picked.ty };
     selectedTile = { x: picked.tx, y: picked.ty };
     refreshInspector();
+    if (activeTool === 'inspect') openBuildingInspect(picked.tx, picked.ty);
+    else closeBuildingInspect();
 
     if (activeTool === 'inspect') {
       const unitNear = state.selectCombatUnitNear(picked.tx + 0.5, picked.ty + 0.5, 1.4);
@@ -1241,6 +1279,7 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
 
+  if (rotTween.active(performance.now())) return; // no hover picking mid-rotation
   const { sx, sy } = getCanvasCoords(e);
   const picked = pickTileAtScreen(sx, sy);
   if (inBounds(picked.tx, picked.ty)) {
@@ -1434,6 +1473,7 @@ canvas.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault();
+    flight = null;
     const { sx, sy } = getCanvasCoords(e);
     const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
     zoomAtScreenPoint(cam, cam.zoom * factor, sx, sy, viewportW, viewportH);
@@ -1545,6 +1585,14 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (photoMode) {
       togglePhotoMode(false);
+      return;
+    }
+    if (tour.active) {
+      tour.skip();
+      return;
+    }
+    if (ux.cardVisible) {
+      closeBuildingInspect();
       return;
     }
     if (followCam.isActive) {
@@ -1691,6 +1739,121 @@ function startRenderLoop(): void {
   }
 }
 
+// ---------------------------------------------------------------- ux-tooling: HUD, tour, click inspection
+const ux = new UxHud({
+  getDayTime: () => state.dayTime,
+  setDayTime: (t) => {
+    state.dayTime = t;
+    hasUnsavedChanges = true;
+  },
+  setDaySpeed: (m) => {
+    daySpeed = m;
+  },
+  onOverlays: () => {
+    sound.playClick();
+  },
+  onReplayTour: () => startTour(),
+  onTourNext: () => tour.next(),
+  onTourBack: () => tour.back(),
+  onTourSkip: () => tour.skip(),
+  onCardClose: () => closeBuildingInspect(),
+});
+
+function flyTo(x: number, y: number, zoom: number, ms = 1400): void {
+  const scratch: CameraState = { x: cam.x, y: cam.y, zoom: cam.zoom, rotation: cam.rotation };
+  centerCameraOnTile(scratch, x, y);
+  const tz = clampZoom(zoom);
+  if (prefersReducedMotion() || ms <= 0) {
+    cam.x = scratch.x;
+    cam.y = scratch.y;
+    cam.zoom = tz;
+    flight = null;
+    return;
+  }
+  flight = { sx: cam.x, sy: cam.y, sz: cam.zoom, tx: scratch.x, ty: scratch.y, tz, t0: performance.now(), dur: ms };
+}
+
+function stepFlight(nowMs: number): void {
+  if (!flight) return;
+  const t = Math.min(1, (nowMs - flight.t0) / flight.dur);
+  const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  cam.x = flight.sx + (flight.tx - flight.sx) * e;
+  cam.y = flight.sy + (flight.ty - flight.sy) * e;
+  cam.zoom = flight.sz + (flight.tz - flight.sz) * e;
+  if (t >= 1) flight = null;
+}
+
+const tour: TourController = new TourController({
+  onStep: (step: TourStep, i: number, total: number) => {
+    if (!preTourOverlays) preTourOverlays = { ...ux.flags };
+    ux.showTourStep(step, i, total);
+    if (step.rot !== undefined) {
+      for (let guard = 0; guard < 4 && getCameraRotation(cam) !== step.rot; guard++) rotateCamera(1, true);
+    }
+    flyTo(step.focus.x, step.focus.y, step.focus.zoom);
+    tourDayOverride = step.dayTime ?? null;
+    if (step.overlays) ux.setOverlays({ traffic: false, landValue: false, pollution: false, ...step.overlays });
+    else if (preTourOverlays) ux.setOverlays(preTourOverlays);
+  },
+  onEnd: () => {
+    ux.hideTour();
+    tourDayOverride = null;
+    if (preTourOverlays) ux.setOverlays(preTourOverlays);
+    preTourOverlays = null;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    hud.announce('Tour finished');
+  },
+});
+
+function startTour(): void {
+  if (tour.active) return;
+  closeBuildingInspect();
+  tour.start();
+}
+
+function closeBuildingInspect(): void {
+  inspectedBuilding = null;
+  ux.hideBuildingCard();
+  buildingHighlight?.hide();
+}
+
+function openBuildingInspect(tx: number, ty: number): void {
+  const t = state.tiles[ty]?.[tx];
+  const in3D = use3D && renderer3d !== null && viewLayer === 'surface';
+  if (!t || !in3D || !isInspectableBuilding(t)) {
+    closeBuildingInspect();
+    return;
+  }
+  const r = renderer3d!;
+  if (!buildingHighlight) buildingHighlight = new BuildingHighlight(r.scene);
+  const o = t.multiTileOrigin;
+  const fp = footprintOf(t, tx, ty);
+  buildingHighlight.show(r.scene, fp);
+  inspectedBuilding = o ? { x: o.x, y: o.y } : { x: tx, y: ty };
+  ux.showBuildingCard({ tile: t, x: inspectedBuilding.x, y: inspectedBuilding.y });
+}
+
+/** Click a 3D car / pedestrian (inspect tool): lock the follow camera onto it. Returns true when one was hit. */
+function tryFollowDynamicAt(sx: number, sy: number): boolean {
+  if (!(use3D && renderer3d && viewLayer === 'surface')) return false;
+  const hit = pickDynamicAt(renderer3d.scene, renderer3d.camera, sx, sy, viewportW, viewportH);
+  if (!hit) return false;
+  closeBuildingInspect();
+  followCam.followProcedural(hit);
+  syncFollowCamUI();
+  hud.announce(`Following ${prettyKind(hit.kind)} — Esc to stop`);
+  sound.playClick();
+  return true;
+}
+
+if (!startedFreshShowcase || hasSeenTour() || (typeof navigator !== 'undefined' && navigator.webdriver)) {
+  // no auto tour: returning players, already-seen, or automation (keeps capture/test runs clean)
+} else {
+  setTimeout(() => {
+    if (!tour.active && !document.querySelector('dialog[open]:not([popover])')) startTour();
+  }, 2200);
+}
+
 function tick(now: number): void {
   rafId = null;
   if (isViewportSkipped || document.hidden) return;
@@ -1734,9 +1897,13 @@ function tick(now: number): void {
     followCam.stop();
     syncFollowCamUI();
   }
-  if (!manualPanning && followCam.isActive) {
+  if (manualPanning) flight = null;
+  if (flight) stepFlight(performance.now());
+  else if (!manualPanning && followCam.isActive) {
     followCam.updateCamera(cam, state, dt);
   }
+  if (wasFollowing && !followCam.isActive) syncFollowCamUI(); // tracked car/pedestrian despawned
+  wasFollowing = followCam.isActive;
 
   const isPhotoMode = photoMode || document.body.classList.contains('photo-mode');
 
@@ -1746,6 +1913,9 @@ function tick(now: number): void {
   if (simSpeed > 0) {
     const simDt = dt * (simSpeed === 1 ? 1.0 : simSpeed === 2 ? 2.0 : 3.6);
     state.stepRealtime(simDt, dt);
+    if (daySpeed !== 1 && state.autoCycleDay) {
+      state.dayTime = (((state.dayTime + simDt * 0.014 * (daySpeed - 1)) % 1) + 1) % 1; // engine already advanced 1x
+    }
 
     const tickDuration = simSpeed === 1 ? 1.35 : simSpeed === 2 ? 0.68 : 0.34;
     macroAccum = Math.min(macroAccum + dt, tickDuration * 1.5);
@@ -1782,13 +1952,37 @@ function tick(now: number): void {
 
   const draw3D = use3D && renderer3d !== null && viewLayer === 'surface';
   if (canvas3d) canvas3d.hidden = !draw3D;
+  const nowPerf = performance.now();
+  const viewYaw = draw3D ? rotTween.yawAt(nowPerf) : 0;
   if (draw3D) {
-    renderer3d!.render(state, cam, viewportW, viewportH, {
+    const r3 = renderer3d!;
+    if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
+    const lookAt = cameraLookTarget(cam);
+    dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, ux.flags, now / 1000, dt, lookAt.x, lookAt.z);
+    buildingHighlight?.update(nowPerf);
+    if (inspectedBuilding) {
+      const bt = state.tiles[inspectedBuilding.y]?.[inspectedBuilding.x];
+      if (!bt || !isInspectableBuilding(bt)) closeBuildingInspect();
+    }
+    r3.render(state, cam, viewportW, viewportH, {
       timeSec: now / 1000,
-      dayTimeOverride: photoDayTimeOverride,
+      dayTimeOverride: photoDayTimeOverride ?? tourDayOverride,
       deferChunkSync: didMacroTick,
+      viewYaw,
     });
+    if (buildingHighlight?.visible && ux.cardVisible && !viewYaw) {
+      const sp = worldToScreen(r3.camera, buildingHighlight.anchor, viewportW, viewportH);
+      ux.placeBuildingCard(sp.x, sp.y, viewportW, viewportH);
+    }
   }
+  ux.syncTime(photoDayTimeOverride ?? tourDayOverride ?? state.dayTime);
+  if (viewYaw) {
+    // the 2D overlay layer is drawn for the final heading; hide it while the 3D view swings there
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
+  } else
   renderWorld(ctx, state, cam, viewportW, viewportH, {
     overlayOnly: draw3D,
     overlayCornerProvider: draw3D
@@ -1898,8 +2092,27 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
     setQuality3D: (q: Quality3D) => renderer3d?.setQuality(q),
     stats3D: () => renderer3d?.getStats() ?? null,
     r3d: () => renderer3d,
+    /** ux-tooling hooks for captures/tests. */
+    ux: {
+      startTour: () => startTour(),
+      tourStep: (i: number) => {
+        startTour();
+        for (let k = 0; k < i; k++) tour.next();
+      },
+      endTour: () => tour.skip(),
+      setOverlays: (f: Partial<DataOverlayFlags>) => ux.setOverlays(f),
+      flags: () => ({ ...ux.flags }),
+      rotate: (d: -1 | 1) => rotateCamera(d),
+      rotating: () => rotTween.active(performance.now()),
+      inspectBuilding: (x: number, y: number) => openBuildingInspect(x, y),
+      closeInspect: () => closeBuildingInspect(),
+      followAtScreen: (sx: number, sy: number) => tryFollowDynamicAt(sx, sy),
+      overlayTris: () => (dataOverlays ? { traffic: dataOverlays.triangleCount('traffic'), landValue: dataOverlays.triangleCount('landValue'), pollution: dataOverlays.triangleCount('pollution'), buildMs: dataOverlays.lastBuildMs } : null),
+      tourSteps: TOUR_STEPS.length,
+    },
     /** Screenshot prep: pause sim, suppress & close dialogs. */
     shotMode: (on = true) => {
+      if (on && tour.active) tour.skip();
       debugNoDilemmas = on;
       simSpeed = on ? 0 : 1;
       document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((dlg) => dlg.close());

@@ -1,0 +1,297 @@
+/**
+ * ux-tooling HUD: time-of-day slider + day speed, 3D data-overlay toggles, building info card and the tour card.
+ *
+ * All DOM is injected from here (and its stylesheet from UX_CSS) so index.html / style.css stay untouched and the
+ * controls degrade to nothing if an anchor element is missing. main.ts wires the callbacks.
+ */
+import { STRUCTURE_DEFS } from '../sim/constants.ts';
+import type { Tile } from '../types.ts';
+import { DataOverlayFlags, DataOverlayId, landValueColor, pollutionColor, trafficColor } from '../render3d/overlays3d.ts';
+import type { TourStep } from './tour.ts';
+
+export const DAY_SPEED_KEY = 'isometropolis_day_speed_v1';
+export const DAY_SPEEDS = [0.25, 0.5, 1, 2, 4, 8] as const;
+
+export const UX_CSS = `
+.ux-time{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid var(--border-subtle);border-radius:999px;background:rgba(26,37,59,.6);font-size:11px;color:var(--text-muted)}
+.ux-time input[type=range]{width:96px;accent-color:var(--accent)}
+.ux-time select{background:#15171a;color:var(--text-main);border:1px solid var(--border-subtle);border-radius:6px;font-size:11px;padding:1px 2px}
+.ux-time-readout{min-width:38px;text-align:right;font-variant-numeric:tabular-nums;color:var(--text-main)}
+#ux-overlays-card .ux-ov-row{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}
+#ux-overlays-card .ux-ov-grad{height:5px;border-radius:999px;border:1px solid var(--border-subtle);opacity:.35}
+#ux-overlays-card button[aria-pressed=true]+.ux-ov-grad{opacity:1}
+#ux-overlays-card .ux-ov-grid{display:grid;grid-template-columns:1fr;gap:2px}
+.ux-tour-replay{margin-top:4px;width:100%}
+.ux-card{position:absolute;z-index:30;min-width:190px;max-width:250px;padding:8px 10px;border-radius:10px;background:rgba(11,18,34,.95);border:1px solid var(--border-accent);box-shadow:0 8px 24px rgba(0,0,0,.45);color:var(--text-main);font-size:12px;line-height:1.4;pointer-events:auto}
+.ux-card h3{margin:0 18px 4px 0;font-size:13px;color:var(--gold)}
+.ux-card .ux-close{position:absolute;top:4px;right:6px;background:none;border:0;color:var(--text-muted);cursor:pointer;font-size:14px}
+.ux-card dl{display:grid;grid-template-columns:auto 1fr;gap:1px 8px;margin:0}
+.ux-card dt{color:var(--text-muted)}.ux-card dd{margin:0;text-align:right}
+.ux-tour{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:40;width:min(420px,calc(100% - 24px));padding:12px 14px;border-radius:12px;background:rgba(11,18,34,.96);border:1px solid var(--border-accent);box-shadow:0 12px 36px rgba(0,0,0,.55);color:var(--text-main);font-size:13px;line-height:1.45}
+.ux-tour h3{margin:0 0 4px;font-size:15px;color:var(--gold)}
+.ux-tour p{margin:0 0 10px}
+.ux-tour-bar{display:flex;align-items:center;gap:8px}
+.ux-tour-step{flex:1;color:var(--text-muted);font-size:11px}
+.ux-tour-anchor{outline:2px solid #ffc94a!important;outline-offset:2px;box-shadow:0 0 0 6px rgba(255,201,74,.25)!important;animation:uxPulse 1.1s ease-in-out infinite}
+@keyframes uxPulse{50%{box-shadow:0 0 0 10px rgba(255,201,74,.05)}}
+@media (prefers-reduced-motion:reduce){.ux-tour-anchor{animation:none}}
+body.photo-mode .ux-card,body.photo-mode .ux-tour{display:none}
+`;
+
+function gradientCss(fn: (v: number) => [number, number, number]): string {
+  const stops: string[] = [];
+  for (let i = 0; i <= 8; i++) {
+    const c = fn(i / 8);
+    stops.push(`rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)}) ${(i / 8) * 100}%`);
+  }
+  return `linear-gradient(90deg,${stops.join(',')})`;
+}
+
+/** "HH:MM" for a 0..1 day fraction. */
+export function formatDayTime(t: number): string {
+  const m = Math.round((((t % 1) + 1) % 1) * 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+export interface UxDeps {
+  getDayTime(): number;
+  setDayTime(t: number): void;
+  setDaySpeed(mult: number): void;
+  onOverlays(flags: DataOverlayFlags): void;
+  onReplayTour(): void;
+  onTourNext(): void;
+  onTourBack(): void;
+  onTourSkip(): void;
+  onCardClose(): void;
+}
+
+export interface BuildingCardInfo {
+  tile: Tile;
+  x: number;
+  y: number;
+}
+
+export function buildingCardRows(t: Tile): Array<[string, string]> {
+  const def = STRUCTURE_DEFS[t.structure];
+  const rows: Array<[string, string]> = [];
+  rows.push(['Level', `${t.level}`]);
+  if (def && t.maxHp > 0) rows.push(['Condition', `${Math.round((t.hp / Math.max(1, t.maxHp)) * 100)}%`]);
+  if (t.zone && t.zone !== 'none') rows.push(['Zone', `${t.zone}${t.zoneDensity ? ' / ' + t.zoneDensity : ''}`]);
+  if (t.powered !== undefined) rows.push(['Power', t.powered ? 'On' : 'Off']);
+  if (t.watered !== undefined) rows.push(['Water', t.watered ? 'On' : 'Off']);
+  if (t.landValue !== undefined) rows.push(['Land value', `${Math.round(t.landValue)}`]);
+  if (t.pollution !== undefined) rows.push(['Pollution', `${Math.round(t.pollution)}`]);
+  if (t.noiseLevel !== undefined) rows.push(['Noise', `${Math.round(t.noiseLevel)} dB`]);
+  if (t.crimeRisk !== undefined) rows.push(['Crime risk', `${Math.round(t.crimeRisk)}`]);
+  if (t.historic) rows.push(['Status', 'Historic']);
+  return rows;
+}
+
+export class UxHud {
+  private readonly slider: HTMLInputElement | null = null;
+  private readonly readout: HTMLElement | null = null;
+  private readonly speedSel: HTMLSelectElement | null = null;
+  private readonly card: HTMLElement;
+  private readonly tour: HTMLElement;
+  private dragging = false;
+  private lastSynced = -1;
+  public readonly flags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false };
+  private anchored: Element[] = [];
+  private readonly toggleBtns = new Map<DataOverlayId, HTMLButtonElement>();
+
+  constructor(private readonly deps: UxDeps, doc: Document = document) {
+    const style = doc.createElement('style');
+    style.id = 'ux-tooling-style';
+    style.textContent = UX_CSS;
+    doc.head.appendChild(style);
+
+    // ---- time of day + day speed, next to the Day Cycle toggle
+    const cycleLabel = doc.getElementById('cycle-switch')?.closest('label');
+    if (cycleLabel) {
+      const wrap = doc.createElement('div');
+      wrap.className = 'ux-time';
+      wrap.id = 'ux-time';
+      wrap.innerHTML = `<span aria-hidden="true">🕑</span>
+        <input id="ux-time-slider" type="range" min="0" max="1000" step="1" aria-label="Time of day" title="Time of day (drag to scrub the sun)">
+        <span class="ux-time-readout" id="ux-time-readout" aria-live="off">--:--</span>
+        <select id="ux-day-speed" aria-label="Day speed" title="Day cycle speed">${DAY_SPEEDS.map((s) => `<option value="${s}"${s === 1 ? ' selected' : ''}>${s}×</option>`).join('')}</select>`;
+      cycleLabel.insertAdjacentElement('afterend', wrap);
+      this.slider = wrap.querySelector('#ux-time-slider');
+      this.readout = wrap.querySelector('#ux-time-readout');
+      this.speedSel = wrap.querySelector('#ux-day-speed');
+      this.slider!.addEventListener('input', () => {
+        this.dragging = true;
+        const t = Number(this.slider!.value) / 1000;
+        this.deps.setDayTime(t);
+        if (this.readout) this.readout.textContent = formatDayTime(t);
+      });
+      this.slider!.addEventListener('change', () => {
+        this.dragging = false;
+      });
+      this.speedSel!.addEventListener('change', () => {
+        const m = Number(this.speedSel!.value);
+        this.deps.setDaySpeed(m);
+        try {
+          localStorage.setItem(DAY_SPEED_KEY, String(m));
+        } catch {
+          /* ignore */
+        }
+      });
+      try {
+        const saved = Number(localStorage.getItem(DAY_SPEED_KEY));
+        if (saved && (DAY_SPEEDS as readonly number[]).includes(saved)) {
+          this.speedSel!.value = String(saved);
+          this.deps.setDaySpeed(saved);
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    // ---- 3D data overlays card
+    const ovCard = doc.getElementById('overlay-toolbar')?.closest('.panel-card');
+    const card = doc.createElement('section');
+    card.className = 'panel-card';
+    card.id = 'ux-overlays-card';
+    card.innerHTML = `<h2 class="panel-heading">3D Data Overlays</h2>
+      <div class="ux-ov-grid">
+        ${(
+          [
+            ['traffic', 'Traffic heatmap', trafficColor, 'Road congestion painted on the roads'],
+            ['landValue', 'Land value', landValueColor, 'Neighbourhood land value tint'],
+            ['pollution', 'Pollution', pollutionColor, 'Smog and industrial pollution tint'],
+          ] as const
+        )
+          .map(
+            ([id, label, fn, tip]) =>
+              `<div class="ux-ov-row"><div class="overlay-grid" style="grid-template-columns:1fr"><button type="button" data-ux-overlay="${id}" aria-pressed="false" title="${tip}">${label}</button></div><div class="ux-ov-grad" style="background:${gradientCss(fn)}"></div></div>`
+          )
+          .join('')}
+      </div>
+      <button type="button" class="secondary-btn ux-tour-replay" id="ux-tour-replay" title="Replay the guided tour">Replay tour</button>`;
+    if (ovCard) ovCard.insertAdjacentElement('afterend', card);
+    else doc.querySelector('.side-panel, aside')?.appendChild(card);
+    card.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ux-overlay]');
+      if (btn) {
+        const id = btn.dataset.uxOverlay as DataOverlayId;
+        this.setOverlay(id, !this.flags[id]);
+        return;
+      }
+      if ((e.target as HTMLElement).closest('#ux-tour-replay')) this.deps.onReplayTour();
+    });
+    card.querySelectorAll<HTMLButtonElement>('button[data-ux-overlay]').forEach((b) => this.toggleBtns.set(b.dataset.uxOverlay as DataOverlayId, b));
+
+    // ---- floating cards live inside the viewport
+    const host = (doc.querySelector('.viewport-wrap') as HTMLElement | null) ?? doc.body;
+    this.card = doc.createElement('div');
+    this.card.className = 'ux-card';
+    this.card.id = 'ux-building-card';
+    this.card.hidden = true;
+    host.appendChild(this.card);
+    this.card.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('.ux-close')) this.deps.onCardClose();
+    });
+
+    this.tour = doc.createElement('div');
+    this.tour.className = 'ux-tour';
+    this.tour.id = 'ux-tour';
+    this.tour.setAttribute('role', 'dialog');
+    this.tour.setAttribute('aria-label', 'Guided tour');
+    this.tour.hidden = true;
+    host.appendChild(this.tour);
+    this.tour.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-tour]');
+      if (!b) return;
+      if (b.dataset.tour === 'next') this.deps.onTourNext();
+      else if (b.dataset.tour === 'back') this.deps.onTourBack();
+      else this.deps.onTourSkip();
+    });
+  }
+
+  // ------------------------------------------------------------------ time of day
+  /** Keep the slider in step with the simulation clock (no-op while the user is dragging). */
+  public syncTime(t: number): void {
+    if (!this.slider || this.dragging) return;
+    const v = Math.round((((t % 1) + 1) % 1) * 1000);
+    if (v === this.lastSynced) return;
+    this.lastSynced = v;
+    this.slider.value = String(v);
+    if (this.readout) this.readout.textContent = formatDayTime(t);
+  }
+
+  // ------------------------------------------------------------------ overlays
+  public setOverlay(id: DataOverlayId, on: boolean, silent = false): void {
+    this.flags[id] = on;
+    this.toggleBtns.get(id)?.setAttribute('aria-pressed', String(on));
+    if (!silent) this.deps.onOverlays({ ...this.flags });
+  }
+
+  public setOverlays(partial: Partial<DataOverlayFlags>): void {
+    for (const k of Object.keys(partial) as DataOverlayId[]) this.setOverlay(k, !!partial[k], true);
+    this.deps.onOverlays({ ...this.flags });
+  }
+
+  // ------------------------------------------------------------------ building card
+  public showBuildingCard(info: BuildingCardInfo): void {
+    const def = STRUCTURE_DEFS[info.tile.structure];
+    const rows = buildingCardRows(info.tile)
+      .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`)
+      .join('');
+    this.card.innerHTML = `<button type="button" class="ux-close" aria-label="Close building card">✕</button>
+      <h3>${def?.label ?? info.tile.structure}</h3>
+      <div style="color:var(--text-muted);margin-bottom:4px">Lot (${info.x}, ${info.y})</div>
+      <dl>${rows}</dl>`;
+    this.card.hidden = false;
+  }
+
+  public hideBuildingCard(): void {
+    this.card.hidden = true;
+  }
+
+  public get cardVisible(): boolean {
+    return !this.card.hidden;
+  }
+
+  /** Position the card so it sits beside the building's screen anchor, clamped inside the viewport. */
+  public placeBuildingCard(sx: number, sy: number, vw: number, vh: number): void {
+    if (this.card.hidden) return;
+    const w = this.card.offsetWidth || 210;
+    const h = this.card.offsetHeight || 150;
+    const x = Math.max(8, Math.min(vw - w - 8, sx + 18));
+    const y = Math.max(8, Math.min(vh - h - 8, sy - h / 2));
+    this.card.style.left = `${Math.round(x)}px`;
+    this.card.style.top = `${Math.round(y)}px`;
+  }
+
+  // ------------------------------------------------------------------ tour
+  public showTourStep(step: TourStep, index: number, total: number): void {
+    const last = index === total - 1;
+    this.tour.innerHTML = `<h3>${step.title}</h3><p>${step.body}</p>
+      <div class="ux-tour-bar"><span class="ux-tour-step">Step ${index + 1} of ${total}</span>
+        <button type="button" class="secondary-btn" data-tour="skip">Skip tour</button>
+        <button type="button" class="secondary-btn" data-tour="back"${index === 0 ? ' disabled' : ''}>Back</button>
+        <button type="button" class="nav-btn accent-btn" data-tour="next">${last ? 'Finish' : 'Next'}</button></div>`;
+    this.tour.hidden = false;
+    for (const el of this.anchored) el.classList.remove('ux-tour-anchor');
+    this.anchored = [];
+    if (step.anchor) {
+      const el = document.querySelector(step.anchor);
+      if (el) {
+        el.classList.add('ux-tour-anchor');
+        this.anchored.push(el);
+      }
+    }
+    this.tour.querySelector<HTMLButtonElement>('[data-tour="next"]')?.focus({ preventScroll: true });
+  }
+
+  public hideTour(): void {
+    this.tour.hidden = true;
+    for (const el of this.anchored) el.classList.remove('ux-tour-anchor');
+    this.anchored = [];
+  }
+
+  public get tourVisible(): boolean {
+    return !this.tour.hidden;
+  }
+}

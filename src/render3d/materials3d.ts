@@ -9,6 +9,8 @@ import * as THREE from 'three';
 
 const nightUniform = { value: 0 };
 const timeUniform = { value: 0 };
+/** Hour of day 0..24 (drives per-window light schedules in patchEmissive; no geometry rebuilds). */
+const hourUniform = { value: 12 };
 /** Sky colour reflected by glass/metal (linear), updated by the renderer with the day cycle. */
 const skyReflectUniform = { value: new THREE.Color('#8fc3ea') };
 
@@ -17,12 +19,124 @@ export function setMaterialsSkyColor(c: THREE.Color): void {
   skyReflectUniform.value.copy(c);
 }
 
+/**
+ * Weather uniforms shared by the std (roofs, walls, trees, roads) and terrain materials. Driven by
+ * `fx/weather3d.ts`; all default to 0 so the materials look exactly as before when the weather is clear.
+ */
+const wxUniforms = {
+  uWinter: { value: 0 }, // 0..1 snow cover on up-facing surfaces
+  uWet: { value: 0 }, // 0..1 rain wetness (darker + sheen on roads, puddles on flat ground)
+  uCloud: { value: 0 }, // 0..1 strength of drifting cloud shadows
+  uWxTime: timeUniform,
+  uWxSky: skyReflectUniform,
+};
+
+export function getWeatherUniforms(): typeof wxUniforms {
+  return wxUniforms;
+}
+
+export function setMaterialsWeather(winter: number, wet: number, cloud: number): void {
+  wxUniforms.uWinter.value = winter;
+  wxUniforms.uWet.value = wet;
+  wxUniforms.uCloud.value = cloud;
+}
+
+const WX_VERT_DECL = 'varying vec3 vWxPos;';
+const WX_FRAG_DECL = `uniform float uWinter;
+uniform float uWet;
+uniform float uCloud;
+uniform float uWxTime;
+uniform vec3 uWxSky;
+varying vec3 vWxPos;
+float wxH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wxN(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(wxH(i),wxH(i+vec2(1.0,0.0)),f.x), mix(wxH(i+vec2(0.0,1.0)),wxH(i+vec2(1.0,1.0)),f.x), f.y); }`;
+
+/** Drifting cloud shadows: multiplies the albedo by a slowly scrolling two-octave noise mask. */
+const WX_CLOUD = `
+if (uCloud > 0.001) {
+  vec2 cp = vWxPos.xz * 0.032 + vec2(uWxTime * 0.021, uWxTime * 0.009);
+  float cn = wxN(cp) * 0.62 + wxN(cp * 2.3 + 7.1) * 0.38;
+  diffuseColor.rgb *= 1.0 - uCloud * 0.3 * smoothstep(0.46, 0.68, cn);
+}`;
+
+/**
+ * Snow cover + rain wetness, evaluated once the shading normal exists. Up-facing surfaces (roofs, tree
+ * tops, grass) turn white by `uWinter`; asphalt (dark, low-saturation, flat) is "ploughed" and keeps
+ * most of its colour. In rain, up-facing surfaces darken, roads gain a sky-reflection sheen and flat
+ * ground collects glossy puddles.
+ */
+const WX_SURFACE = `
+{
+  vec3 wxUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+  float upN = clamp(dot(normal, wxUp), 0.0, 1.0);
+  float lumC = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  float mxc = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+  float mnc = min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+  float sat = (mxc - mnc) / max(mxc, 1e-3);
+  float road = (1.0 - smoothstep(0.075, 0.17, lumC)) * (1.0 - smoothstep(0.22, 0.4, sat)) * smoothstep(0.7, 0.95, upN);
+  if (uWinter > 0.001) {
+    float sn = wxN(vWxPos.xz * 2.1);
+    float cover = uWinter * smoothstep(0.6, 0.86, upN + (sn - 0.5) * 0.14) * (1.0 - 0.85 * road);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.79, 0.86), cover);
+    roughnessFactor = mix(roughnessFactor, 0.95, cover);
+  }
+  if (uWet > 0.001) {
+    float wetM = uWet * smoothstep(0.2, 0.95, upN);
+    float flatUp = smoothstep(0.85, 0.99, upN);
+    float pud = smoothstep(0.56, 0.7, wxN(vWxPos.xz * 0.55 + 3.7));
+    float puddle = uWet * flatUp * pud * (0.35 + 0.65 * road);
+    diffuseColor.rgb *= 1.0 - wetM * (0.14 + 0.24 * road) - puddle * 0.22;
+    roughnessFactor = mix(roughnessFactor, mix(0.5, 0.15, road), wetM);
+    roughnessFactor = mix(roughnessFactor, 0.04, puddle);
+    float fres = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.0);
+    totalEmissiveRadiance += uWxSky * ((wetM * (0.04 + 0.34 * road) + puddle * 0.45) * (0.25 + 0.75 * fres));
+  }
+}`;
+
+/** Adds the weather varyings/uniforms/effects to a std-like material's compiled shader. */
+function patchWeather(shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string }): void {
+  Object.assign(shader.uniforms, wxUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>\n${WX_VERT_DECL}`)
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWxPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${WX_FRAG_DECL}`)
+    .replace('#include <color_fragment>', `#include <color_fragment>${WX_CLOUD}`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${WX_SURFACE}`);
+}
+
 export function setMaterialsNightFactor(nf: number): void {
   nightUniform.value = nf;
 }
 export function setMaterialsTime(t: number): void {
   timeUniform.value = t;
 }
+/** dayTime is 0..1 (0 = midnight). */
+export function setMaterialsDayTime(dayTime: number): void {
+  hourUniform.value = (((dayTime % 1) + 1) % 1) * 24;
+}
+export function getHourUniform(): { value: number } {
+  return hourUniform;
+}
+
+const sstep = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/**
+ * Fraction of windows switched off at `hour` (0..24). Residential: from ~23:00 up to ~70% dark by 01:00-02:00,
+ * recovering by ~04:00. Office: dims through the evening to ~92% dark, a few stay lit. CPU mirror of the GLSL
+ * `winOffFrac` in patchEmissive (kept in sync by nightLights.test.ts).
+ */
+export function windowOffFraction(hour: number, office: boolean): number {
+  const hs = hour < 12 ? hour + 24 : hour;
+  if (office) {
+    return (0.55 * sstep(17.5, 21.0, hs) + 0.37 * sstep(21.0, 23.5, hs)) * (1 - sstep(29.0, 31.0, hs));
+  }
+  return 0.72 * sstep(22.8, 25.5, hs) * (1 - sstep(26.5, 28.2, hs));
+}
+
 export function getNightUniform(): { value: number } {
   return nightUniform;
 }
@@ -36,6 +150,15 @@ export function getTimeUniform(): { value: number } {
  * window tints still read as light, then lifted towards the warm incandescent base `uGlow`.
  * `reflect` adds a cheap view-dependent sky reflection (glass/metal) that fades out at night.
  */
+/** GLSL mirror of windowOffFraction (hs = hour shifted so 0..12 becomes 24..36). */
+const WIN_SCHEDULE_GLSL = [
+  'float winOffFrac(float hs, float office) {',
+  '  float res = 0.72 * smoothstep(22.8, 25.5, hs) * (1.0 - smoothstep(26.5, 28.2, hs));',
+  '  float off = (0.55 * smoothstep(17.5, 21.0, hs) + 0.37 * smoothstep(21.0, 23.5, hs)) * (1.0 - smoothstep(29.0, 31.0, hs));',
+  '  return mix(res, off, office);',
+  '}',
+].join('\n');
+
 function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, strength: number, reflect = 0): void {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = nightUniform;
@@ -43,13 +166,14 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     shader.uniforms.uGlowStrength = { value: strength };
     shader.uniforms.uSkyReflect = skyReflectUniform;
     shader.uniforms.uReflect = { value: reflect };
+    shader.uniforms.uHour = hourUniform;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nvarying float vEmis;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;');
+      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nvarying float vEmis;\nvarying vec3 vWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nvarying float vEmis;'
+        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uHour;\nvarying float vEmis;\nvarying vec3 vWPos;\n' + WIN_SCHEDULE_GLSL
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
@@ -59,20 +183,31 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '  float vmax = max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));',
           '  vec3 hue = vColor.rgb / vmax;',
           '  vec3 glowCol = mix(uGlow, hue * mix(vec3(1.0), uGlow, 0.25) * 1.1, 0.62);',
-          '  float e = vEmis * uNight * uGlowStrength;',
+          '  float vE = vEmis;',
+          '  if (vEmis < 0.9 && uNight > 0.0) {',
+          '    float hs = uHour < 12.0 ? uHour + 24.0 : uHour;',
+          '    float off = winOffFrac(hs, clamp(smoothstep(0.45, 0.9, vWPos.y) * 0.7 + step(hue.r * 0.95, hue.b) * 0.35, 0.0, 1.0));',
+          '    if (vEmis > 0.78) off *= 0.35;',
+          '    vec2 hq = vec2(floor(vEmis * 4096.0), floor(dot(vColor.rgb, vec3(1.0, 7.3, 13.1)) * 2048.0));',
+          '    float rnd = fract(sin(dot(hq, vec2(12.9898, 78.233))) * 43758.5453);',
+          '    float on = smoothstep(off, off + 0.04, rnd);',
+          '    vE = vEmis * on;',
+          '    diffuseColor.rgb = mix(vec3(0.07, 0.1, 0.14), diffuseColor.rgb, on);',
+          '  }',
+          '  float e = vE * uNight * uGlowStrength;',
           '  totalEmissiveRadiance += glowCol * e;',
-          '  diffuseColor.rgb *= 1.0 - clamp(vEmis * uNight, 0.0, 1.0) * 0.55;',
+          '  diffuseColor.rgb *= 1.0 - clamp(vE * uNight, 0.0, 1.0) * 0.55;',
           '  if (uReflect > 0.0) {',
           '    vec3 vN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));',
           '    float fres = pow(1.0 - clamp(abs(dot(vN, normalize(vViewPosition))), 0.0, 1.0), 2.0);',
-          '    float skyAmt = uReflect * (0.35 + 0.65 * fres) * (1.0 - clamp(vEmis * uNight * 1.5, 0.0, 1.0));',
+          '    float skyAmt = uReflect * (0.35 + 0.65 * fres) * (1.0 - clamp(vE * uNight * 1.5, 0.0, 1.0));',
           '    totalEmissiveRadiance += uSkyReflect * skyAmt;',
           '  }',
           '}',
         ].join('\n')
       );
   };
-  mat.customProgramCacheKey = () => `emis2-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
+  mat.customProgramCacheKey = () => `emis3-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
 }
 
 /** Sky-reflection only (no aEmis attribute required), for painted metal. */
@@ -108,6 +243,8 @@ let terrainMat: THREE.MeshStandardMaterial | null = null;
 export function getStdMaterial(): THREE.MeshStandardMaterial {
   if (!stdMat) {
     stdMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.0, flatShading: true });
+    stdMat.onBeforeCompile = (shader) => patchWeather(shader);
+    stdMat.customProgramCacheKey = () => 'std-wx1';
   }
   return stdMat;
 }
@@ -151,6 +288,7 @@ export function getTerrainMaterial(): THREE.MeshStandardMaterial {
     terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0, flatShading: false });
     terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uNight = nightUniform;
+      patchWeather(shader);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uNight;')
         .replace(
@@ -166,7 +304,7 @@ export function getTerrainMaterial(): THREE.MeshStandardMaterial {
           ].join('\n')
         );
     };
-    terrainMat.customProgramCacheKey = () => 'terrain-night1';
+    terrainMat.customProgramCacheKey = () => 'terrain-wx1';
   }
   return terrainMat;
 }

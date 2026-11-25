@@ -8,6 +8,7 @@ import { ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights }
 import { GeoBatch, RGB, mix, rgb, shade, V3 } from './geoKit.ts';
 import { fbm2, isNaturalTile, naturalTileSurface, shoreSdfAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt } from './roads/splines.ts';
+import { emitTerraceGrid } from './perf/terrainLod.ts';
 
 // Grass family shifted toward olive (AD round 3, item 10: lit grass ~#7a9a48 instead of ~#85b04e)
 const C = {
@@ -113,6 +114,7 @@ function limestoneAt(y: number, salt: number): RGB {
 
 /** Pushes one triangle with a shared normal and per-vertex colours. */
 function pushTri(g: GeoBatch, a: V3, b: V3, c: V3, n: V3, ca: RGB, cb: RGB, cc: RGB): void {
+  if (g.sink) g = g.sink; // LOD scopes (perf/terrainLod.ts)
   // Strata clipping can produce collinear/duplicate points; never emit zero-area slivers
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
   const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -679,13 +681,11 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
             emit(t0[0], t0[1], t0[2], 0, qn);
             emit(t1[0], t1[1], t1[2], 1, qn);
           };
-          for (let j = 0; j < sub; j++) {
-            for (let i = 0; i < sub; i++) {
-              const q00 = P(i, j), q10 = P(i + 1, j), q11 = P(i + 1, j + 1), q01 = P(i, j + 1);
-              if (diag) emitQuad([q00, q01, q11], [q00, q11, q10]);
-              else emitQuad([q00, q01, q10], [q10, q01, q11]);
-            }
-          }
+          // Full grid (plus a merged far-LOD grid on renderer chunks: perf/terrainLod.ts)
+          emitTerraceGrid(g, sub, diag, P, (q00, q10, q11, q01, dg) => {
+            if (dg) emitQuad([q00, q01, q11], [q00, q11, q10]);
+            else emitQuad([q00, q01, q10], [q10, q01, q11]);
+          });
         } else {
           const useDiag00_11 = Math.abs(h00 - h11) <= Math.abs(h10 - h01);
           const avg = (h00 + h10 + h11 + h01) / 4;

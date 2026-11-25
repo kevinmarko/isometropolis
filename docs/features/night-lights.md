@@ -1,0 +1,21 @@
+# Night lights
+
+## Built
+- **Window light schedules (shader only, no chunk rebuilds).** `patchEmissive` in `src/render3d/materials3d.ts` now takes an `uHour` uniform (set from `setMaterialsDayTime(dayTime)` in `renderer3d.updateLighting`). Each emissive pane hashes its own `aEmis` and vertex colour (both constant per pane) and compares that against `winOffFrac(hour, officeHint)`.
+  - Residential: dark fraction ramps from 22:48 to 72% by about 01:30, recovering to ~0 by about 04:00.
+  - Office: ramps from 17:30 to 92% dark by 23:30, so a few stay lit. Recovers 05:00 to 07:00.
+  - Office hint comes from existing data: world height (`vWPos.y`, tall tiers) plus cool-white window hue. No new attribute.
+  - Panes with `aEmis >= 0.9` (lamps, signs, bridge lights, floodlights) are never scheduled; the fully-lit slabs (0.8) and shops dim at 35% of the rate. Off panes are re-darkened to a glass tone so they do not show the pale lit vertex colour.
+  - CPU mirror: `windowOffFraction(hour, office)` (kept in sync by `nightLights.test.ts`).
+- **Car head/tail lights**: already present (`addHeadAndTailLights` in `dynamic/models.ts`, HDR emissive via `dynamic/materials.ts`, plus curved night trails in `trails.ts`). Left as is; a ground beam wedge was not added because the dynamic material tints by vertex colour and a pale quad would show in daylight.
+- **Lamp pools**: existing instanced additive pools in `renderer3d` (`MAX_LAMP_POOLS`) judged good at night captures, unchanged.
+- **Bridge cable lights**: a warm 0.032 emissive bulb at every hanger top on both main cables (`roads/bridges.ts`, `C.cableLight`).
+- **Landmark floodlights**: `floodlights(lot, ...)` in `buildings/landmarks.ts` (exported). Four or five ground fixtures with an upward spill strip, only when `lot.lit > 0` and not abandoned/damaged. Applied to Grand Central and Opera House.
+
+## Tuning
+Edit the ramps in `windowOffFraction` and the matching GLSL `WIN_SCHEDULE_GLSL` (both). Bridge bulb size/spacing: the `gEmis.box` call in `emitSuspensionTile`.
+
+## Known gaps
+- Town hall (`civic.ts`) and wonders (`wonders.ts`) are not floodlit; call the exported `floodlights()` from those builders.
+- Per-pane hash is not floor-correlated, and far-LOD merged bands hash per run.
+- No headlight ground beams.

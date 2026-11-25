@@ -39,6 +39,7 @@ const C = {
   archVault: rgb('#4e473c'),
   slateRoof: rgb('#334155'),
   warmLamp: rgb('#fde68a'),
+  cableLight: rgb('#ffe3a6'),
   // Timber
   woodDeck: rgb('#8b5a2b'),
   woodBent: rgb('#693f1c'),
@@ -269,6 +270,8 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
       const a = cableAt(u, side, dy + 0.06);
       const b = cableAt(u, side, cy);
       emitStrut3D(gMetal, a, b, 0.0085, C.ggHanger);
+      // String of small warm lights along the main cable (night glow, `aEmis` 1.0 so the window schedule leaves it lit).
+      gEmis.box(b[0], b[1] + 0.016, b[2], 0.032, 0.032, 0.032, C.cableLight, { e: 1.0 });
     }
   }
 

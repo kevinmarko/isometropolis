@@ -1,0 +1,107 @@
+/**
+ * Render-only district identity (docs/features/buildings-districts.md).
+ *
+ * Neighbourhoods read differently by deriving a visual district per lot from what is already on the map,
+ * never from new sim state:
+ *  - `oldtown`   : low-rise blocks along cobbled streets, or low-density classical-Mediterranean wards.
+ *                  Terracotta pitched roofs, narrow ochre/stucco facades, courtyard insulae.
+ *  - `financial` : the dense office/bank core (coreFactor). Glass curtain-wall offices.
+ *  - `port`      : lots near warehouses / factories / cargo port. Corrugated metal sheds, brick, cranes.
+ *  - `portFringe`: residential at the edge of the port. Brick warehouse loft conversions.
+ *  - `mixed`     : everything else (unchanged look).
+ *
+ * The classification reads tile structures/road styles/district themes only. It is recomputed per lot build
+ * (~400 tile reads, far cheaper than the building geometry), so edits re-classify neighbours on rebuild.
+ */
+import type { StructureType, Tile, DistrictArchTheme } from '../../types.ts';
+import { coreFactor } from './kit.ts';
+
+export type VisualDistrict = 'oldtown' | 'financial' | 'port' | 'portFringe' | 'mixed';
+
+/** Tunables (see the feature doc). */
+export const DISTRICT_TUNING = {
+  /** coreFactor at or above which a lot belongs to the financial core. */
+  financialCore: 0.45,
+  /** Weighted industrial score (radius PORT_R, linear falloff) for the port district. */
+  portScore: 2.2,
+  /** Lower bound of the port fringe (loft conversions). */
+  fringeScore: 0.9,
+  portR: 5,
+  /** Cobbled street within this Chebyshev distance makes a lot old town. */
+  cobbleR: 2,
+  /** Classical-Mediterranean wards below this coreFactor read as old town. */
+  medCore: 0.3,
+};
+
+const PORT_W: Partial<Record<StructureType, number>> = {
+  cargo_seaport: 3,
+  freight_depot: 1.6,
+  warehouse: 1.1,
+  factory: 1.1,
+  power_plant: 0.9,
+  recycling_center: 0.9,
+  forge: 0.6,
+  workshop: 0.5,
+  substation: 0.4,
+  transit_depot: 0.4,
+};
+
+interface DistrictLot {
+  tiles: Tile[][];
+  tx: number;
+  ty: number;
+  w: number;
+  h: number;
+  theme?: DistrictArchTheme;
+}
+
+/** Weighted industrial/port density around the lot centre (0 = none). */
+export function portScore(lot: DistrictLot): number {
+  const R = DISTRICT_TUNING.portR;
+  const cx = lot.tx + (lot.w - 1) / 2, cy = lot.ty + (lot.h - 1) / 2;
+  let score = 0;
+  const seen = new Set<number>();
+  for (let y = Math.floor(cy) - R; y <= Math.ceil(cy) + R; y++) {
+    const row = lot.tiles[y];
+    if (!row) continue;
+    for (let x = Math.floor(cx) - R; x <= Math.ceil(cx) + R; x++) {
+      const t = row[x];
+      if (!t) continue;
+      const w = PORT_W[t.structure];
+      if (!w) continue;
+      // multi-tile structures count once (at their origin)
+      const o = t.multiTileOrigin;
+      const key = o ? o.y * 100000 + o.x : y * 100000 + x;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const d = Math.hypot(x - cx, y - cy);
+      if (d < R) score += w * (1 - d / R);
+    }
+  }
+  return score;
+}
+
+function cobbleNear(lot: DistrictLot): boolean {
+  const R = DISTRICT_TUNING.cobbleR;
+  for (let y = lot.ty - R; y < lot.ty + lot.h + R; y++) {
+    const row = lot.tiles[y];
+    if (!row) continue;
+    for (let x = lot.tx - R; x < lot.tx + lot.w + R; x++) {
+      const t = row[x];
+      if (t && t.structure === 'road' && t.roadStyle === 'cobble') return true;
+    }
+  }
+  return false;
+}
+
+/** Classifies the visual district of a lot. Deterministic, render-only. */
+export function lotDistrict(lot: DistrictLot): VisualDistrict {
+  const core = coreFactor(lot);
+  const ps = portScore(lot);
+  let d: VisualDistrict = 'mixed';
+  if (ps >= DISTRICT_TUNING.portScore) d = 'port';
+  else if (core >= DISTRICT_TUNING.financialCore) d = 'financial';
+  else if (cobbleNear(lot) || (lot.theme === 'classical_mediterranean' && core < DISTRICT_TUNING.medCore)) d = 'oldtown';
+  else if (ps >= DISTRICT_TUNING.fringeScore) d = 'portFringe';
+  return d;
+}

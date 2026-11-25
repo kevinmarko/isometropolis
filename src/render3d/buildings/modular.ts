@@ -36,6 +36,7 @@ import {
   lotMaterialKind,
   lotWalls,
   mansard,
+  octRoofCrown,
   mix,
   neighborLocalSides,
   pad,
@@ -221,18 +222,20 @@ function buildTownhouse(lot: Lot): void {
   const uStart = adjTown[3] ? -hu + 0.01 : -hu + MARGIN;
   const uEnd = adjTown[1] ? hu - 0.01 : hu - MARGIN;
   const v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.04;
-  const bays = Math.max(2, Math.round((uEnd - uStart) / 0.42));
+  const oldTown = lot.district === 'oldtown';
+  // Old town: narrow 3-bay-wide burgher houses, each its own colour and gable (district identity)
+  const bays = Math.max(2, Math.round((uEnd - uStart) / (oldTown ? 0.29 : 0.42)));
   const bayW = (uEnd - uStart) / bays;
   const baseFloors = Math.min(4, 2 + level);
 
   for (let i = 0; i < bays; i++) {
     const bu0 = uStart + i * bayW + (i === 0 ? 0 : 0.006);
     const bu1 = uStart + (i + 1) * bayW - (i === bays - 1 ? 0 : 0.006);
-    const pal = style === 'brick' ? P.brownstone : style === 'glass' ? P.modern : style === 'classical' ? P.stucco : i % 2 === 0 ? P.stucco : P.bricks;
-    const wall = wc(tintCol(lot, pick(pal, r(20 + i)), 200 + i * 2));
-    const trim = wc(style === 'medieval' ? P.timber : pick(P.limestone, r(30 + i)));
-    const roofCol = wc(style === 'medieval' ? P.terracotta : style === 'classical' ? pick(P.roofTiles.slice(4), r(60 + i)) : pick(P.roofTones, r(60 + i)));
-    const fl = baseFloors + (i % 2 === 0 && r(40 + i) > 0.6 ? 1 : 0);
+    const pal = oldTown ? P.oldTown : style === 'brick' ? P.brownstone : style === 'glass' ? P.modern : style === 'classical' ? P.stucco : i % 2 === 0 ? P.stucco : P.bricks;
+    const wall = wc(tintCol(lot, pick(pal, oldTown ? hash01(lot.tx * 7 + i, lot.ty, 205) : r(20 + i)), 200 + i * 2));
+    const trim = wc(oldTown ? pick(P.limestone, r(30 + i)) : style === 'medieval' ? P.timber : pick(P.limestone, r(30 + i)));
+    const roofCol = wc(oldTown ? pick(P.oldTownRoof, hash01(lot.tx * 7 + i, lot.ty, 206)) : style === 'medieval' ? P.terracotta : style === 'classical' ? pick(P.roofTiles.slice(4), r(60 + i)) : pick(P.roofTones, r(60 + i)));
+    const fl = oldTown ? Math.max(2, Math.min(4, baseFloors - 1 + Math.floor(hash01(lot.tx * 7 + i, lot.ty, 207) * 3))) : baseFloors + (i % 2 === 0 && r(40 + i) > 0.6 ? 1 : 0);
     const blind: number[] = [];
     if (i > 0 || adjTown[3]) blind.push(3);
     if (i < bays - 1 || adjTown[1]) blind.push(1);
@@ -606,12 +609,14 @@ function buildApartment(lot: Lot): void {
         wall, trim, roof, shop: true, awning: awningCol, piers: mk === 'brick' && lowerFl >= 5, lit, boarded,
       }, lot.tx * 109 + lot.ty);
       let topY = topLow;
+      let chamferTop = false;
       let tu0 = u0, tu1 = u1, tv0 = v0, tv1 = v1;
       if (fl >= 6) {
         const remFl = fl - lowerFl;
         if (r(28) > 0.5) {
           const ins = (u1 - u0) * 0.12;
           tu0 = u0 + ins; tu1 = u1 - ins; tv0 = v0 + ins; tv1 = v1 - ins;
+          chamferTop = true;
           topY = chamferedBlock(f, tu0, tv0, tu1, tv1, topLow, remFl, (tu1 - tu0) * 0.16, {
             wall: shade(wall, 1.04), trim, roof, piers: true, lit, boarded,
           }, lot.tx * 113 + lot.ty);
@@ -630,6 +635,9 @@ function buildApartment(lot: Lot): void {
           decoCrown(f, tu0, tv0, tu1, tv1, topY, wall, trim, lit, lot.tx * 7 + lot.ty);
         } else if ((mk === 'brick' || mk === 'brownstone') && fl < 6 && r(15) < 0.3) {
           mansard(f, tu0 - 0.002, tv0 - 0.002, tu1 + 0.002, tv1 + 0.002, topY + 0.04, 0.07, wc(P.slate), lit, lot.tx * 3 + lot.ty);
+        } else if (chamferTop && tu1 - tu0 > 0.6) {
+          // B2: big octagonal block gets a stepped roof ring, skylight band and HVAC instead of a flat lid
+          octRoofCrown(f, tu0, tv0, tu1, tv1, topY, (tu1 - tu0) * 0.16, roof, lot.tx * 29 + lot.ty, lit);
         } else if (r(16) < 0.92) {
           roofClutter(f, tu0, tv0, tu1, tv1, topY, lot.tx * 29 + lot.ty, { green: r(12) < 0.25, tank: r(13) < 0.34, wall });
           if (fl > 12 && lit > 0) beacon(f, (tu0 + tu1) / 2, (tv0 + tv1) / 2, topY, 0.08);

@@ -2,6 +2,7 @@
  * Industrial, resource, utility & infrastructure 3D generators (17 types).
  */
 import type { Tile } from '../../types.ts';
+import { harbourCrane, marinaPontoons } from './archetypes.ts';
 import { ROAD_LIFT, tileCornerHeights } from '../coords3d.ts';
 import {
   detail,
@@ -20,6 +21,8 @@ import {
   flagPole,
   hvac,
   isWaterTile,
+  hash01,
+  SIDE_N,
   lampPost,
   neighborLocalSides,
   orientedFrame,
@@ -1822,6 +1825,31 @@ function buildAqueduct(lot: Lot): void {
   }
 }
 
+/**
+ * Marina sites: quays in clusters of ~3 (hash on 3x3 blocks), with open water at least 3 tiles out on local
+ * side `d`, and no ferry terminal / dock within 2 tiles (keeps ferry approaches clear).
+ */
+function marinaSite(lot: Lot, d: number): boolean {
+  const { f, tiles, tx, ty } = lot;
+  if (lot.w * lot.h !== 1) return false;
+  if (hash01(Math.floor(tx / 3), Math.floor(ty / 3), 515) > 0.5) return false;
+  const [nu, nv] = SIDE_N[d];
+  const dx = Math.round(nu * f.Ux + nv * f.Vx), dz = Math.round(nu * f.Uz + nv * f.Vz);
+  for (let k = 1; k <= 3; k++) {
+    for (const o of [-1, 0, 1]) {
+      const t = tiles[ty + dz * k + dx * o]?.[tx + dx * k + dz * o];
+      if (!t || !isWaterTile(t) || t.structure !== 'none') return false;
+    }
+  }
+  for (let y = ty - 2; y <= ty + 2; y++) {
+    for (let x = tx - 2; x <= tx + 2; x++) {
+      const st = tiles[y]?.[x]?.structure;
+      if (st === 'ferry_terminal' || st === 'dock' || st === 'cargo_seaport') return false;
+    }
+  }
+  return true;
+}
+
 function buildQuay(lot: Lot): void {
   const { f, hu, hv, waterSides, r, lit, abandoned, damaged } = lot;
   const m = f.b.m;
@@ -1842,6 +1870,7 @@ function buildQuay(lot: Lot): void {
   let cratesPlaced = false;
   let kioskPlaced = false;
   let gangwayPlaced = false;
+  let craneDone = false;
 
   for (let d = 0; d < 4; d++) {
     if (!waterSides[d]) continue;
@@ -1914,8 +1943,20 @@ function buildQuay(lot: Lot): void {
       }
     }
 
+    // District identity: a gantry crane on port quays, a leisure marina elsewhere (archetypes.ts)
+    let marina = false;
+    if (isOpenWaterSide(lot, d) && !boarded && !lot.t.blockaded) {
+      if (lot.district === 'port' && !craneDone && r(461) < 0.8) {
+        harbourCrane(lot, d, deckY);
+        craneDone = true;
+      } else if (lot.district !== 'port' && marinaSite(lot, d)) {
+        marinaPontoons(lot, d);
+        marina = true;
+      }
+    }
+
     // Open-water fender pilings (±0.530 clears terrain3d ±0.512 coping) & optional boat landing stage
-    if (isOpenWaterSide(lot, d)) {
+    if (isOpenWaterSide(lot, d) && !marina) {
       // sparse, short, weathered-stone fender pilings (dense dark timber read as black stripes down the wall)
       if (r(40 + d) > 0.6) {
         const t = r(41 + d) > 0.5 ? -0.24 : 0.24;

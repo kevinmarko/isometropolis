@@ -63,3 +63,21 @@ npx tsc --noEmit && npm run build && npm test
 - 2026-11-25 (building LOD): building detail is split into near-only/far-only ranges packed into the same chunk meshes (`detail()`/`farOnly()` in kit.ts, `BLDG_LOD_ZOOM = 0.65`, no extra draw calls). Far building triangles fall by 48% (210k to 109k); wide stats3D falls 12.7% (781k to 682k) with near views unchanged. See `docs/perf/building_lod.md`. `window.__bldgLod = false` turns it off for A/B. 551 tests pass.
 - Improvement backlog: `docs/IMPROVEMENT_IDEAS.md`.
 - 2026-11-25: map shrunk from 288² to 256² (about 21% less area, city chunk-aligned). 288² saves are centre-cropped, with a test in bughunt.test.ts. The capture bookmarks moved by −16. All 552 tests pass.
+- 2026-11-25, in progress: backlog build-out with 7 parallel agents (everything in IMPROVEMENT_IDEAS.md except the cinematic camera). Each one documents its work in docs/features/<task>.md.
+  - weather-sky: rain and snow, wet roads, snow on roofs, fog, cloud shadows, seasonal grade.
+  - night-lights: window schedules, headlights, lamp pools, bridge lights, floodlights.
+  - water-shore: foam, shallows gradient, reflections.
+  - city-life: birds, boats, trains, construction animation, parks.
+  - buildings-districts (Opus): districts, new archetypes, rip-rap, boulders, streams, empty lots.
+  - perf-internals (Opus): tree and terrain LOD, culling, shadows, instancing, worker design, budget test.
+  - ux-tooling: smooth rotation, time slider, 3D overlays, click inspection, onboarding, test:fast, visual regression, building guide.
+  - Deferred until all 7 finish: split renderer3d.ts into modules.
+- 2026-11-25 (night-lights): per-window light schedules in the emissive/glass shader (`uHour`, `windowOffFraction`), lit suspension cables, landmark floodlights (Grand Central, Opera). See `docs/features/night-lights.md`.
+- 2026-11-25 (water-shore): lapping foam band, sand-to-turquoise shallows and fake vertex-colour building reflections in water3d.ts + `render3d/water/shoreReflect.ts`; no new draw calls or triangles. See `docs/features/water-shore.md`.
+- 2026-11-25 (city life): gulls, sailboats/kayaks (dynamic/birds.ts, boats.ts), low-rise construction cranes, park paths/playground/picnic; trains already existed. About +5 draw calls, <3k triangles. See `docs/features/city-life.md`.
+- 2026-11-25 (weather-sky): rain/snow particles, wet roads, shader snow cover, cloud shadows, dawn fog banks, seasonal grade (fx/weather3d.ts, driven by sim weather + season; debug via window.__wx). See docs/features/weather-sky.md.
+- 2026-11-25 checkpoint: the session crashed with 3 agents unfinished.
+  - Done: night-lights, water-shore, city-life, weather-sky.
+  - Partial (no feature doc yet): buildings-districts (district palettes, archetypes.ts/districtStyle.ts, stadium roof), perf-internals (perf/terrainLod.ts, sceneBudget.ts, perfFlags.ts, vegetation changes, perfBudget.test.ts), ux-tooling (time slider, cameraTween, overlays3d, dynamicPicker, inspectHighlight, ui/tour.ts).
+  - Fixed at checkpoint: an undeclared glass batch `g` in buildStadium; birds/boats ignored cullR=0.
+  - 574 tests pass.

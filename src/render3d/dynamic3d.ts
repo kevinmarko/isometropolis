@@ -25,6 +25,8 @@ import { NightTrailPool } from './dynamic/trails.ts';
 import { TrafficManager } from './dynamic/traffic.ts';
 import { TransitManager } from './dynamic/transit.ts';
 import { PedestrianManager } from './dynamic/pedestrians.ts';
+import { BirdFlocks } from './dynamic/birds.ts';
+import { BoatFleet } from './dynamic/boats.ts';
 
 export class DynamicLayer3D {
   private readonly root = new THREE.Group();
@@ -39,6 +41,8 @@ export class DynamicLayer3D {
   private readonly traffic = new TrafficManager();
   private readonly transit = new TransitManager();
   private readonly pedestrians = new PedestrianManager();
+  private readonly birds: BirdFlocks;
+  private readonly boats: BoatFleet;
 
   private lastTimeSec = -1;
   private lastStateRef: WorldState | null = null;
@@ -103,6 +107,8 @@ export class DynamicLayer3D {
     this.swingAttrs = swingAttrs;
     this.wakes = new WakePool(this.root);
     this.trails = new NightTrailPool(this.root);
+    this.birds = new BirdFlocks(this.root);
+    this.boats = new BoatFleet(this.root);
 
     this.emitter = {
       emitVehicle: (id, x, y, z, dx, dy, dz, tintHex, scale = 1, swing = 0) => {
@@ -206,12 +212,17 @@ export class DynamicLayer3D {
       this.traffic.invalidate();
       this.transit.invalidate();
       this.pedestrians.invalidate();
+      this.birds.invalidate();
+      this.boats.invalidate();
     }
     mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
 
     this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
+
+    this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
+    this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter);
 
     // Commit GPU buffers only for active pools
     for (let i = 0; i < ARCHETYPE_IDS.length; i++) {
@@ -249,6 +260,8 @@ export class DynamicLayer3D {
     this.traffic.dispose();
     this.transit.dispose();
     this.pedestrians.dispose();
+    this.birds.dispose();
+    this.boats.dispose();
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.root.removeFromParent();

@@ -1,0 +1,28 @@
+/**
+ * Debug A/B switches for the perf-internals work. Every optimisation is ON by default; set a field of
+ * `window.__perfAB` to `false` in the browser to turn that optimisation off, e.g.
+ *   window.__perfAB = { farTrees: false }; __isoDebug.r3d().invalidateAll();
+ * Build-time switches (marked "rebuild") only take effect for chunks built after the change, so call
+ * `invalidateAll()` after flipping them. Per-frame switches take effect on the next frame.
+ */
+export interface PerfAB {
+  /** rebuild: 8-triangle bipyramid far broadleaf / 4-triangle far conifer (off = the old 18 / 5 triangle trees). */
+  farTrees?: boolean;
+  /** rebuild: dense stands drop every third tree in the far LOD (survivors grow to keep canopy cover). */
+  farThin?: boolean;
+  /** per-frame: far zoom draws the merged (coplanar-quad) terrain LOD instead of the full terraced mesh. */
+  terrainLod?: boolean;
+  /** per-frame: tight per-chunk culling against the view + sun-shadow footprint (off = the old padded box test). */
+  tightCull?: boolean;
+  /** per-frame: shadow camera fitted to the visible ground footprint (off = the old square around the target). */
+  shadowFit?: boolean;
+  /** per-frame: shadow map resolution drops at wide zoom (off = always the tier size). */
+  shadowRes?: boolean;
+  /** per-frame: static scene shadows refresh only when the sun moves noticeably (off = the old 0.002 day step). */
+  shadowSun?: boolean;
+}
+
+export function perfOn(key: keyof PerfAB): boolean {
+  const ab = (globalThis as { __perfAB?: PerfAB }).__perfAB;
+  return !ab || ab[key] !== false;
+}

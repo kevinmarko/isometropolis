@@ -12,6 +12,7 @@ import { GeoBatch, RGB, V3, rgb, shade, mix } from '../geoKit.ts';
 import { FLOOR_H, ELEV_UNIT, WATER_Y, hash01, isWaterTile } from '../coords3d.ts';
 import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer } from '../vegetation3d.ts';
 import type { WorldState } from '../../sim/engine.ts';
+import type { VisualDistrict } from './districtStyle.ts';
 
 export { rgb, shade, mix, FLOOR_H, ELEV_UNIT, WATER_Y, hash01, isWaterTile };
 export type { RGB, V3 };
@@ -93,6 +94,10 @@ export const P = {
   /** Pitched roof coverings: terracotta, rust, ochre clay, blue-grey slate. */
   roofTiles: ['#bf6a47', '#b05a3c', '#c97a52', '#a24d38', '#74808c', '#657484', '#8d6a52'].map(rgb),
   greenRoof: ['#6b9b47', '#5f9042', '#79a853', '#6a9450'].map(rgb),
+  /** Old-town facades: ochre, sienna, cream and faded rose stucco (district identity). */
+  oldTown: ['#e6c38f', '#d7a36d', '#efdab3', '#c98d5d', '#e2b98a', '#eed9bd', '#cf9a78', '#dcb47a'].map(rgb),
+  /** Old-town roof tiles: terracotta family only (no slate). */
+  oldTownRoof: ['#b8603f', '#a9553a', '#c46e48', '#9e4b34', '#b96a4a'].map(rgb),
   terracotta: rgb('#b9603f'),
   terracottaDark: rgb('#9e4f35'),
   slate: rgb('#4f5862'),
@@ -370,6 +375,8 @@ export interface Lot {
   /** Civilization accent colour. */
   civCol: RGB;
   season: string;
+  /** Render-only visual district (see districtStyle.ts); set by the registry dispatcher. */
+  district?: VisualDistrict;
 }
 
 export const MARGIN = 0.06;
@@ -2260,6 +2267,50 @@ export function chamferedBlock(
     }
   }
   return y + H;
+}
+
+/**
+ * B2 roof fix for big octagonal (chamfered) blocks: a stepped two-tier roof ring, a glass skylight band at
+ * ~60% of the radius and HVAC units, so the largest downtown mass no longer reads as a featureless lid.
+ * Call only on a topmost chamfered roof. Returns the top y.
+ */
+export function octRoofCrown(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, chamfer: number, roof: RGB, seed: number, lit = 0): number {
+  const du = u1 - u0, dv = v1 - v0;
+  if (du < 0.36 || dv < 0.36) return y;
+  const step = Math.min(0.07, du * 0.09);
+  const c = Math.max(0.02, chamfer);
+  const tier1 = shade(roof, 0.92);
+  emitOctPrism(f, u0 + step, v0 + step, u1 - step, v1 - step, y, 0.026, c * 0.8, shade(roof, 0.8), tier1);
+  const y2 = y + 0.026;
+  const s2 = step * 2.2;
+  emitOctPrism(f, u0 + s2, v0 + s2, u1 - s2, v1 - s2, y2, 0.02, c * 0.6, shade(roof, 0.86), roof);
+  const y3 = y2 + 0.02;
+  // skylight band: flat octagonal glass ring between 48% and 62% of the half extents
+  const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+  const ring = (k: number): [number, number][] => {
+    const hu = (du / 2) * k, hv = (dv / 2) * k, cc = c * k;
+    return [
+      [um - hu + cc, vm + hv], [um + hu - cc, vm + hv], [um + hu, vm + hv - cc], [um + hu, vm - hv + cc],
+      [um + hu - cc, vm - hv], [um - hu + cc, vm - hv], [um - hu, vm - hv + cc], [um - hu, vm + hv - cc],
+    ];
+  };
+  const ro = ring(0.62), ri = ring(0.46);
+  const sky = rgb('#9fc4d8');
+  const yy = y3 + 0.003;
+  for (let i = 0; i < 8; i++) {
+    const j = (i + 1) % 8;
+    f.quad(f.b.g, [ro[i][0], yy, ro[i][1]], [ro[j][0], yy, ro[j][1]], [ri[j][0], yy, ri[j][1]], [ri[i][0], yy, ri[i][1]], sky, lit > 0 ? 0.3 : 0);
+  }
+  // HVAC units on the inner deck, near-only
+  detail(f, () => {
+    const n = 4 + Math.floor(hash01(seed, 5, 91) * 3);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + 0.4;
+      const pu = um + Math.cos(a) * du * 0.18, pv = vm + Math.sin(a) * dv * 0.18;
+      hvac(f, pu, pv, y3, 0.05, 0.04, 0.022 + hash01(seed, i, 92) * 0.014, pick(HVAC_COLS, hash01(seed, i, 93)));
+    }
+  });
+  return y3;
 }
 
 /** Octagonal chamfered podium of explicit height h (for towers, banks, and emporia). Returns y + h. */
