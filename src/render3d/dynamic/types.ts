@@ -46,7 +46,16 @@ export type ArchetypeId =
   | 'raider'
   | 'paladin'
   | 'cannon'
-  | 'steamship';
+  | 'steamship'
+  | 'tribesman'
+  | 'hunter'
+  | 'hoplite'
+  | 'bowman'
+  | 'chariot'
+  | 'ram'
+  | 'ballista'
+  | 'canoe'
+  | 'trireme';
 
 export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'sedan',
@@ -92,6 +101,15 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'paladin',
   'cannon',
   'steamship',
+  'tribesman',
+  'hunter',
+  'hoplite',
+  'bowman',
+  'chariot',
+  'ram',
+  'ballista',
+  'canoe',
+  'trireme',
 ] as const;
 
 export const POOL_CAPS: Record<ArchetypeId, number> = {
@@ -138,6 +156,15 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   paladin: 32,
   cannon: 24,
   steamship: 32,
+  tribesman: 128,
+  hunter: 96,
+  hoplite: 128,
+  bowman: 96,
+  chariot: 48,
+  ram: 24,
+  ballista: 24,
+  canoe: 32,
+  trireme: 32,
 };
 
 /** Whether an archetype uses instanceColor tinting (only vertices with aTint > 0 are multiplied). */
@@ -185,6 +212,15 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   paladin: true,
   cannon: true,
   steamship: true,
+  tribesman: true,
+  hunter: true,
+  hoplite: true,
+  bowman: true,
+  chariot: true,
+  ram: true,
+  ballista: true,
+  canoe: true,
+  trireme: true,
 };
 
 /** Whether an archetype uses per-instance `aSwing` limb animation in the vertex shader. */
@@ -232,6 +268,15 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   paladin: true,
   cannon: false,
   steamship: true,
+  tribesman: true,
+  hunter: true,
+  hoplite: true,
+  bowman: true,
+  chariot: true,
+  ram: true,
+  ballista: false, // static, like the cannon
+  canoe: true,
+  trireme: true,
 };
 
 export type LayerHint = 'surface' | 'elevated' | 'rail' | 'water' | 'air';

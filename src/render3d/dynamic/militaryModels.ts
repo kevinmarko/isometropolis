@@ -62,6 +62,15 @@ export interface MilitaryGeoBuilder {
 }
 
 export type MilitaryArchetypeId =
+  | 'tribesman'
+  | 'hunter'
+  | 'chariot'
+  | 'ram'
+  | 'canoe'
+  | 'hoplite'
+  | 'bowman'
+  | 'ballista'
+  | 'trireme'
   | 'musketeer'
   | 'rifleman'
   | 'sapper'
@@ -106,6 +115,20 @@ const ARCANE_VIOLET = rgb('#9b4dff');
 const ARCANE_AMBER = rgb('#ffd23f');
 const MAGMA = rgb('#ff7a1a');
 const KRAKEN_EYE = rgb('#3ff0d0');
+// Ages I–II (bronze age / classical)
+const HIDE = rgb('#9b7650');
+const HIDE_DK = rgb('#6e5238');
+const FUR = rgb('#7d6b55');
+const WOLF = rgb('#8c8a84');
+const WOLF_LT = rgb('#b3b0a8');
+const HAIR = rgb('#2b1d14');
+const FLINT = rgb('#55545c');
+const BRONZE = rgb('#c08a3e');
+const BRONZE_DK = rgb('#8a5f2a');
+const LINEN = rgb('#ebe3cc');
+const LINEN_DK = rgb('#cfc4a6');
+const SINEW = rgb('#b8a27a');
+const SLIT = rgb('#1f2430');
 
 /** aEmis value for the arcane (day + night, breathing) glow band. */
 const ARCANE = 5.0;
@@ -297,6 +320,88 @@ function pennant(
   dtri(b, P0, P1, N, color, color, p);
   dtri(b, P0, N, T0, color, color, p);
   dtri(b, P1, T1, N, color, color, p);
+}
+
+/**
+ * Oval slab (tall hide shield, painted eye): front fan, back fan and rim, facing n.
+ * The front gets `frontT` (realm paint), the back and rim stay untinted. 4 * seg tris.
+ */
+function ovalShield(
+  b: MilitaryGeoBuilder,
+  c: V3,
+  n: V3,
+  rw: number,
+  rh: number,
+  seg: number,
+  thick: number,
+  front: RGB,
+  frontT: number,
+  back: RGB,
+  rim: RGB,
+  limb: Limb = NO_LIMB
+): void {
+  const d = norm(n);
+  const [s, v] = frame(d);
+  const f = add(c, mul(d, thick * 0.5));
+  const k = sub(c, mul(d, thick * 0.5));
+  const ring = (o: V3, i: number): V3 => {
+    const ang = (i / seg) * Math.PI * 2;
+    return add(add(o, mul(s, Math.cos(ang) * rw)), mul(v, Math.sin(ang) * rh));
+  };
+  for (let i = 0; i < seg; i++) {
+    face(b, [f, ring(f, i), ring(f, i + 1)], c, front, { t: frontT, limb });
+    face(b, [k, ring(k, i + 1), ring(k, i)], c, back, { limb });
+    face(b, [ring(f, i), ring(f, i + 1), ring(k, i + 1), ring(k, i)], c, rim, { limb });
+  }
+}
+
+/**
+ * Painted stripe on a plane through c facing n: from (u0, w0) to (u1, w1) in the plane's
+ * (horizontal, up) coordinates. One-sided quad, 2 tris. Used for shield emblems and eyes.
+ */
+function stripe(
+  b: MilitaryGeoBuilder,
+  c: V3,
+  n: V3,
+  u0: number,
+  w0: number,
+  u1: number,
+  w1: number,
+  width: number,
+  color: RGB,
+  p: Paint = {}
+): void {
+  const d = norm(n);
+  const [s, v] = frame(d);
+  const P0 = add(add(c, mul(s, u0)), mul(v, w0));
+  const P1 = add(add(c, mul(s, u1)), mul(v, w1));
+  const q = mul(norm(cross(d, sub(P1, P0))), width * 0.5);
+  face(b, [sub(P0, q), add(P0, q), add(P1, q), sub(P1, q)], sub(c, d), color, p);
+}
+
+/**
+ * Flat double-sided oar from a (loom, width w0) to c (blade, width w1), lying in the plane
+ * spanned by the oar and the horizontal. 4 tris (a third of a beam: triremes carry dozens).
+ */
+function flatOar(b: MilitaryGeoBuilder, a: V3, c: V3, w0: number, w1: number, p: Paint): void {
+  const side = norm(cross([0, 1, 0], sub(c, a)));
+  const A0 = add(a, mul(side, w0 * 0.5)), A1 = sub(a, mul(side, w0 * 0.5));
+  const C0 = add(c, mul(side, w1 * 0.5)), C1 = sub(c, mul(side, w1 * 0.5));
+  dtri(b, A0, C0, C1, WOOD, WOOD_DK, p);
+  dtri(b, A0, C1, A1, WOOD, WOOD_DK, p);
+}
+
+/** Half-width of a VehicleGeoBuilder.shipHull at deck level for a given z (same stations). */
+function hullHalfTop(len: number, beamW: number, sternScale: number): (z: number) => number {
+  const hl = len * 0.5, hb = beamW * 0.5;
+  const zs = [-hl, -hl * 0.34, 0, hl * 0.32, hl];
+  const ws = [hb * sternScale, hb, hb, hb * 0.82, 0.004];
+  return (z: number): number => {
+    for (let i = 0; i < zs.length - 1; i++) {
+      if (z <= zs[i + 1]) return (ws[i] + (ws[i + 1] - ws[i]) * ((z - zs[i]) / (zs[i + 1] - zs[i]))) * 1.08;
+    }
+    return ws[ws.length - 1];
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -492,34 +597,59 @@ interface KnightOpts {
   paladin: boolean;
 }
 
-function buildMountedKnight(b: MilitaryGeoBuilder, o: KnightOpts): void {
-  const { coat, mane, hoof } = o;
+/**
+ * Horse (legs, barrel, chest, neck, head, ears, mane, tail) offset by (ox, oz). Legs trot in
+ * diagonal pairs, the head nods and the tail flicks. Returns the head-nod limb so tack (a
+ * chamfron, a plume) can move with the head. Shared by the knights and the chariot team.
+ */
+function addHorse(
+  b: MilitaryGeoBuilder,
+  ox: number,
+  oz: number,
+  coat: RGB,
+  mane: RGB,
+  hoof: RGB,
+  ears = true
+): Limb {
+  const P = (x: number, y: number, z: number): V3 => [x + ox, y, z + oz];
   const LEG_Y = 0.044;
   // Diagonal pairs (FL+BR, FR+BL) share a phase: a trot.
-  const legs: Array<[number, number, number, Limb]> = [
-    [-0.012, 0.034, 0.034, [0.7, LEG_Y, 0.034]],
-    [0.012, 0.034, 0.034, [-0.7, LEG_Y, 0.034]],
-    [-0.012, -0.036, -0.038, [-0.7, LEG_Y, -0.036]],
-    [0.012, -0.036, -0.038, [0.7, LEG_Y, -0.036]],
+  const legs: Array<[number, number, number, number]> = [
+    [-0.012, 0.034, 0.034, 0.7],
+    [0.012, 0.034, 0.034, -0.7],
+    [-0.012, -0.036, -0.038, -0.7],
+    [0.012, -0.036, -0.038, 0.7],
   ];
-  for (const [x, zTop, zBot, limb] of legs) {
-    beam(b, [x, LEG_Y, zTop], [x, 0.006, zBot], 0.009, 0.010, coat, { w1: 0.007, h1: 0.008, limb });
+  for (const [x, zTop, zBot, amp] of legs) {
+    const limb: Limb = [amp, LEG_Y, zTop + oz];
+    beam(b, P(x, LEG_Y, zTop), P(x, 0.006, zBot), 0.009, 0.010, coat, { w1: 0.007, h1: 0.008, limb });
     // Hoof centred under the pivot (see addTrooper note on swing clearance)
-    b.box(x, 0, zTop + 0.001, 0.009, 0.007, 0.011, hoof, { limb });
+    b.box(x + ox, 0, zTop + 0.001 + oz, 0.009, 0.007, 0.011, hoof, { limb });
   }
 
   // Barrel, chest, rump
-  beam(b, [0, 0.056, -0.047], [0, 0.057, 0.040], 0.030, 0.030, coat, { w1: 0.032, h1: 0.032 });
-  beam(b, [0, 0.055, 0.030], [0, 0.060, 0.049], 0.028, 0.030, coat, { w1: 0.020, h1: 0.022 });
+  beam(b, P(0, 0.056, -0.047), P(0, 0.057, 0.040), 0.030, 0.030, coat, { w1: 0.032, h1: 0.032 });
+  beam(b, P(0, 0.055, 0.030), P(0, 0.060, 0.049), 0.028, 0.030, coat, { w1: 0.020, h1: 0.022 });
 
   // Neck + head + ears + mane nod together; tail flicks
-  const nod: Limb = [0.12, 0.062, 0.040];
-  beam(b, [0, 0.062, 0.040], [0, 0.094, 0.060], 0.016, 0.020, coat, { w1: 0.013, h1: 0.015, limb: nod });
-  beam(b, [0, 0.099, 0.055], [0, 0.084, 0.084], 0.013, 0.017, coat, { w1: 0.010, h1: 0.010, limb: nod });
-  beam(b, [-0.004, 0.100, 0.057], [-0.005, 0.111, 0.054], 0.003, 0.004, coat, { w1: 0.001, h1: 0.002, limb: nod });
-  beam(b, [0.004, 0.100, 0.057], [0.005, 0.111, 0.054], 0.003, 0.004, coat, { w1: 0.001, h1: 0.002, limb: nod });
-  beam(b, [0, 0.071, 0.037], [0, 0.104, 0.054], 0.005, 0.008, mane, { limb: nod });
-  beam(b, [0, 0.066, -0.047], [0, 0.034, -0.062], 0.007, 0.009, mane, { w1: 0.004, h1: 0.005, limb: [0.35, 0.066, -0.047] });
+  const nod: Limb = [0.12, 0.062, 0.040 + oz];
+  beam(b, P(0, 0.062, 0.040), P(0, 0.094, 0.060), 0.016, 0.020, coat, { w1: 0.013, h1: 0.015, limb: nod });
+  beam(b, P(0, 0.099, 0.055), P(0, 0.084, 0.084), 0.013, 0.017, coat, { w1: 0.010, h1: 0.010, limb: nod });
+  if (ears) {
+    beam(b, P(-0.004, 0.100, 0.057), P(-0.005, 0.111, 0.054), 0.003, 0.004, coat, { w1: 0.001, h1: 0.002, limb: nod });
+    beam(b, P(0.004, 0.100, 0.057), P(0.005, 0.111, 0.054), 0.003, 0.004, coat, { w1: 0.001, h1: 0.002, limb: nod });
+  }
+  beam(b, P(0, 0.071, 0.037), P(0, 0.104, 0.054), 0.005, 0.008, mane, { limb: nod });
+  beam(b, P(0, 0.066, -0.047), P(0, 0.034, -0.062), 0.007, 0.009, mane, {
+    w1: 0.004,
+    h1: 0.005,
+    limb: [0.35, 0.066, -0.047 + oz],
+  });
+  return nod;
+}
+
+function buildMountedKnight(b: MilitaryGeoBuilder, o: KnightOpts): void {
+  const nod = addHorse(b, 0, 0, o.coat, o.mane, o.hoof);
   if (o.paladin) {
     // Steel chamfron over the face with a gold crest
     beam(b, [0, 0.1005, 0.0575], [0, 0.0875, 0.0835], 0.0145, 0.0185, STEEL_LT, { w1: 0.0115, h1: 0.0115, limb: nod });
@@ -649,16 +779,7 @@ function buildWarship(b: MilitaryGeoBuilder): void {
   const castle = rgb('#6e4e35');
   b.shipHull(L, W, -0.012, DECK, 0.9, 0.78, hull, deck);
 
-  // Half-width of the hull top at z (matches VehicleGeoBuilder.shipHull stations)
-  const hl = L * 0.5, hb = W * 0.5;
-  const zs = [-hl, -hl * 0.34, 0, hl * 0.32, hl];
-  const ws = [hb * 0.78, hb, hb, hb * 0.82, 0.004];
-  const halfTop = (z: number): number => {
-    for (let i = 0; i < zs.length - 1; i++) {
-      if (z <= zs[i + 1]) return (ws[i] + (ws[i + 1] - ws[i]) * ((z - zs[i]) / (zs[i + 1] - zs[i]))) * 1.08;
-    }
-    return ws[ws.length - 1];
-  };
+  const halfTop = hullHalfTop(L, W, 0.78);
 
   // Stern castle with lit gallery windows + lantern; forecastle; bronze ram; bowsprit
   b.box(0, DECK, -0.272, 0.19, 0.040, 0.15, castle, { top: deck });
@@ -1117,6 +1238,407 @@ function buildSteamship(b: MilitaryGeoBuilder): void {
 }
 
 // ---------------------------------------------------------------------------
+// Age I (Dawn Tribes) and Age II (Classical Antiquity) kits
+// ---------------------------------------------------------------------------
+/** Leg limbs of addTrooper (for gear that must stride with the legs, like greaves). */
+const TROOPER_LEG_L: Limb = [1.0, HIP_Y, 0.002];
+const TROOPER_LEG_R: Limb = [-1.0, HIP_Y, 0.002];
+
+/** Age I spearman: bare chest with realm war paint, hide kilt, fur sash, feathers, flint spear, tall hide shield. */
+function buildTribesman(b: MilitaryGeoBuilder): void {
+  const { armL, armR } = addTrooper(b, { body: SKIN, sleeve: SKIN, legs: shade(SKIN, 0.9), ampL: 0.2, ampR: 0.2 });
+  // Hide kilt + belt, fur sash from the left shoulder to the right hip, bone necklace
+  b.taperedBox(0, 0.022, 0, 0.033, 0.023, 0.036, 0.0245, 0.020, 0, HIDE);
+  b.box(0, 0.040, 0, 0.0335, 0.005, 0.0235, LEATHER_DK);
+  beam(b, [-0.018, 0.075, 0], [0.014, 0.041, 0], 0.0245, 0.009, FUR);
+  b.box(0, 0.0705, 0.0108, 0.016, 0.003, 0.003, BONE);
+  // Realm war paint: two chest stripes and a mask band across the eyes
+  b.box(-0.008, 0.052, 0.0108, 0.010, 0.003, 0.002, REALM, { t: 1 });
+  b.box(-0.008, 0.046, 0.0108, 0.010, 0.003, 0.002, REALM, { t: 1 });
+  b.box(0, 0.089, 0.012, 0.0245, 0.0035, 0.0015, REALM, { t: 1 });
+  // Hair with a topknot, realm headband, two tall feathers
+  b.box(0, 0.100, -0.001, 0.025, 0.005, 0.024, HAIR);
+  cyl(b, [0, 0.105, -0.004], [0, 0.113, -0.006], 0.005, 0.0035, 5, HAIR, { cap0: null });
+  b.box(0, 0.0955, 0.0005, 0.0252, 0.004, 0.0242, REALM_DK, { t: 1 });
+  beam(b, [0.006, 0.099, -0.010], [0.010, 0.128, -0.020], 0.0055, 0.0015, REALM, { t: 1, w1: 0.0015, h1: 0.001 });
+  beam(b, [-0.004, 0.099, -0.011], [-0.006, 0.122, -0.022], 0.005, 0.0015, CREAM, { w1: 0.0015, h1: 0.001 });
+
+  // Tall oval hide shield on the left arm: realm face with a bone-white stripe
+  const sc: V3 = [-0.032, 0.051, 0.007];
+  const sn = norm([-0.82, 0, 0.57]);
+  ovalShield(b, sc, sn, 0.0135, 0.025, 8, 0.004, REALM, 1, HIDE_DK, HIDE, armL);
+  stripe(b, add(sc, mul(sn, 0.0024)), sn, 0, -0.021, 0, 0.021, 0.0045, BONE, { limb: armL });
+
+  // Spear: wooden shaft, leather binding, knapped flint head, realm feather tassel
+  beam(b, [0.026, 0.006, 0.010], [0.026, 0.138, 0.016], 0.0032, 0.0032, WOOD, { limb: armR });
+  b.box(0.026, 0.132, 0.0157, 0.0045, 0.006, 0.0045, LEATHER_DK, { limb: armR });
+  octa(b, [0.026, 0.149, 0.0165], 0.0042, 0.012, FLINT, { limb: armR }, 0.0022);
+  beam(b, [0.026, 0.134, 0.0158], [0.031, 0.119, 0.012], 0.004, 0.0012, REALM, { t: 1, w1: 0.001, limb: armR });
+}
+
+/** Age I archer: wolf-pelt headdress (snout and ears), realm-dyed tunic and cloak, short self bow. */
+function buildHunter(b: MilitaryGeoBuilder): void {
+  const { armL } = addTrooper(b, { body: REALM_MID, bodyT: 1, sleeve: SKIN, legs: HIDE_DK, ampL: 0.2, ampR: 0.6 });
+  b.taperedBox(0, 0.024, 0, 0.033, 0.023, 0.035, 0.0245, 0.018, 0, HIDE);
+  b.box(0, 0.040, 0, 0.0335, 0.005, 0.0235, LEATHER_DK);
+  // Realm-painted hide cloak down the back, dark hem
+  b.taperedBox(0, 0.028, -0.0145, 0.028, 0.005, 0.040, 0.006, 0.042, 0.0005, REALM, { t: 1 });
+  b.box(0, 0.027, -0.0148, 0.029, 0.004, 0.0062, REALM_DK, { t: 1 });
+  // Wolf pelt: shoulder mantle and the head worn as a hood (skull cap, snout over the brow, ears)
+  b.box(0, 0.067, -0.002, 0.043, 0.009, 0.027, WOLF, { top: WOLF_LT });
+  b.taperedBox(0, 0.095, -0.001, 0.027, 0.027, 0.022, 0.020, 0.011, 0, WOLF, { top: WOLF_LT });
+  beam(b, [0, 0.101, 0.008], [0, 0.098, 0.024], 0.011, 0.008, WOLF, { w1: 0.006, h1: 0.005 });
+  b.box(0, 0.0965, 0.0245, 0.003, 0.003, 0.002, SLIT);
+  for (const s of [-1, 1]) {
+    beam(b, [s * 0.0075, 0.105, -0.002], [s * 0.009, 0.117, -0.004], 0.006, 0.003, WOLF, { w1: 0.0012, h1: 0.001 });
+  }
+  // Bark quiver on the back with pale fletchings
+  beam(b, [0.010, 0.040, -0.021], [-0.006, 0.086, -0.024], 0.010, 0.008, rgb('#7d6a52'));
+  beam(b, [-0.006, 0.086, -0.024], [-0.009, 0.096, -0.025], 0.009, 0.007, CREAM, { w1: 0.006, h1: 0.004 });
+  // Short self bow in the left hand (gentle three-segment arc) + string
+  const x = -0.027;
+  const bow: V3[] = [
+    [x, 0.016, 0.006],
+    [x, 0.038, 0.016],
+    [x, 0.062, 0.016],
+    [x, 0.084, 0.006],
+  ];
+  for (let i = 0; i < 3; i++) beam(b, bow[i], bow[i + 1], 0.0034, 0.0034, rgb('#a07040'), { limb: armL });
+  beam(b, bow[0], bow[3], 0.0012, 0.0012, CREAM, { limb: armL });
+}
+
+/** Age II heavy infantry: Corinthian helm with a tall realm crest, linen cuirass, greaves, aspis, dory. */
+function buildHoplite(b: MilitaryGeoBuilder): void {
+  const { armL, armR } = addTrooper(b, { body: LINEN, sleeve: SKIN, legs: SKIN, ampL: 0.12, ampR: 0.15 });
+  // Pteruges skirt with a dark realm hem, bronze belt, linen shoulder yoke
+  b.taperedBox(0, 0.024, 0, 0.033, 0.023, 0.035, 0.0245, 0.018, 0, LINEN_DK);
+  b.box(0, 0.0235, 0, 0.0345, 0.004, 0.0255, REALM_DK, { t: 1 });
+  b.box(0, 0.040, 0, 0.0335, 0.005, 0.0235, BRONZE);
+  b.box(0, 0.070, 0, 0.041, 0.006, 0.0235, LINEN);
+  // Bronze greaves stride with the legs
+  b.box(-0.0085, 0.012, 0, 0.0125, 0.018, 0.013, BRONZE, { limb: TROOPER_LEG_L });
+  b.box(0.0085, 0.012, 0, 0.0125, 0.018, 0.013, BRONZE, { limb: TROOPER_LEG_R });
+  // Realm chlamys (short cloak) down the back
+  b.taperedBox(0, 0.034, -0.0145, 0.036, 0.005, 0.042, 0.006, 0.038, 0.002, REALM, { t: 1 });
+
+  // Corinthian helm: full bronze face with a T-shaped opening, dome, crest stand,
+  // tall realm horsehair crest running front to back with a tail down the neck
+  b.box(0, 0.077, 0.0005, 0.027, 0.026, 0.026, BRONZE);
+  b.taperedBox(0, 0.103, 0.0005, 0.027, 0.026, 0.019, 0.018, 0.006, 0, BRONZE);
+  b.box(0, 0.090, 0.0137, 0.018, 0.0035, 0.0012, SLIT);
+  b.box(0, 0.080, 0.0137, 0.005, 0.010, 0.0012, SLIT);
+  b.box(0, 0.109, 0.0005, 0.004, 0.004, 0.012, BRONZE_DK);
+  b.taperedBox(0, 0.112, -0.002, 0.0055, 0.022, 0.006, 0.040, 0.019, -0.004, REALM, { t: 1 });
+  beam(b, [0, 0.128, -0.022], [0, 0.100, -0.028], 0.006, 0.005, REALM, { t: 1, w1: 0.004, h1: 0.003 });
+
+  // Aspis: big bronze-rimmed round shield across the front-left, realm face, cream lambda
+  const sc: V3 = [-0.030, 0.053, 0.011];
+  const sn = norm([-0.62, 0, 0.78]);
+  cyl(b, sub(sc, mul(sn, 0.0025)), add(sc, mul(sn, 0.0025)), 0.0255, 0.0255, 10, BRONZE, {
+    limb: armL,
+    cap0: WOOD_DK,
+    capT0: 0,
+    cap1: BRONZE,
+  });
+  const face0 = add(sc, mul(sn, 0.0029));
+  disc(b, face0, sn, 0.0215, 10, REALM, { t: 1, limb: armL });
+  const emb = add(sc, mul(sn, 0.0033));
+  stripe(b, emb, sn, 0, 0.012, -0.0095, -0.009, 0.004, CREAM, { limb: armL });
+  stripe(b, emb, sn, 0, 0.012, 0.0095, -0.009, 0.004, CREAM, { limb: armL });
+
+  // Dory: long ash spear with a bronze leaf head and a butt spike
+  beam(b, [0.026, 0.006, 0.010], [0.026, 0.172, 0.017], 0.0030, 0.0030, WOOD, { limb: armR });
+  octa(b, [0.026, 0.181, 0.0173], 0.0040, 0.011, BRONZE, { limb: armR }, 0.0022);
+  beam(b, [0.026, 0.006, 0.010], [0.026, 0.017, 0.0105], 0.0038, 0.0038, BRONZE_DK, { limb: armR });
+}
+
+/** Age II archer: realm tunic, forward-curling Phrygian cap, beard, gorytos, double-curved bow. */
+function buildBowman(b: MilitaryGeoBuilder): void {
+  const { armL } = addTrooper(b, {
+    body: REALM,
+    bodyT: 1,
+    sleeve: REALM_MID,
+    sleeveT: 1,
+    legs: rgb('#6a5a45'),
+    ampL: 0.2,
+    ampR: 0.6,
+  });
+  b.taperedBox(0, 0.024, 0, 0.033, 0.023, 0.035, 0.0245, 0.018, 0, REALM, { t: 1 });
+  b.box(0, 0.023, 0, 0.0345, 0.004, 0.0255, CREAM);
+  b.box(0, 0.040, 0, 0.0335, 0.005, 0.0235, LEATHER_DK);
+  b.box(0, 0.040, 0.012, 0.005, 0.004, 0.002, GOLD);
+  // Dark beard
+  b.taperedBox(0, 0.074, 0.0112, 0.006, 0.004, 0.016, 0.005, 0.012, 0, HAIR);
+  // Phrygian cap: brim band over the head, soft cone leaning back then curling forward, lappets
+  b.box(0, 0.094, 0.0005, 0.0255, 0.008, 0.0245, REALM_DK, { t: 1 });
+  cyl(b, [0, 0.101, -0.002], [0, 0.116, 0.002], 0.0125, 0.007, 6, REALM_DK, { t: 1, cap0: null, cap1: null });
+  cyl(b, [0, 0.116, 0.002], [0, 0.113, 0.016], 0.007, 0, 6, REALM_DK, { t: 1, cap0: null });
+  for (const s of [-1, 1]) b.box(s * 0.0128, 0.080, -0.002, 0.003, 0.015, 0.012, REALM_DK, { t: 1 });
+  // Gorytos (bow case + quiver) on the back-left: leather, gold plaque, fletchings
+  beam(b, [-0.014, 0.026, -0.017], [-0.017, 0.060, -0.012], 0.014, 0.007, LEATHER, { w1: 0.012, h1: 0.006 });
+  b.box(-0.015, 0.036, -0.0207, 0.008, 0.010, 0.0012, GOLD);
+  beam(b, [-0.017, 0.060, -0.012], [-0.018, 0.068, -0.011], 0.010, 0.005, CREAM, { w1: 0.007, h1: 0.003 });
+  // Scythian bow: double-curved "cupid's bow" in the left hand + string
+  const x = -0.027;
+  const bow: V3[] = [
+    [x, 0.026, 0.010],
+    [x, 0.034, 0.019],
+    [x, 0.044, 0.013],
+    [x, 0.050, 0.015],
+    [x, 0.056, 0.013],
+    [x, 0.066, 0.019],
+    [x, 0.074, 0.010],
+  ];
+  for (let i = 0; i < bow.length - 1; i++) beam(b, bow[i], bow[i + 1], 0.0032, 0.0032, WOOD_DK, { limb: armL });
+  beam(b, bow[0], bow[6], 0.0012, 0.0012, CREAM, { limb: armL });
+}
+
+/** Ages I–II cavalry: two-horse war chariot with realm saddle-cloths, plumes and breastwork. */
+function buildChariot(b: MilitaryGeoBuilder): void {
+  const OZ = 0.052;
+  const mane = rgb('#2b1d14');
+  const hoof = rgb('#2a2522');
+  for (const [ox, coat] of [
+    [-0.019, rgb('#7c4a2d')],
+    [0.019, rgb('#5e3b26')],
+  ] as Array<[number, RGB]>) {
+    // Ears left off: the realm plume stands where they would be (two horses are costly)
+    const nod = addHorse(b, ox, OZ, coat, mane, hoof, false);
+    b.box(ox, 0.060, OZ - 0.004, 0.034, 0.015, 0.040, REALM, { t: 1 });
+    beam(b, [ox, 0.103, OZ + 0.058], [ox, 0.119, OZ + 0.050], 0.004, 0.007, REALM, { t: 1, w1: 0.002, h1: 0.004, limb: nod });
+  }
+  // Yoke across the withers, draught pole back to the car
+  beam(b, [-0.034, 0.078, OZ + 0.036], [0.034, 0.078, OZ + 0.036], 0.005, 0.005, WOOD_DK);
+  beam(b, [0, 0.030, -0.034], [0, 0.074, OZ + 0.040], 0.005, 0.005, WOOD_DK);
+
+  // Car: two wheels (8 seg: a vertex sits at the very bottom), floor, realm breastwork, bronze rail
+  const CZ = -0.054;
+  for (const x of [-0.036, 0.036]) b.wheelX(x, 0.026, CZ, 0.026, 0.006, WOOD_DK, 8);
+  b.box(0, 0.026, CZ, 0.054, 0.005, 0.040, WOOD);
+  b.box(0, 0.031, CZ + 0.0185, 0.056, 0.032, 0.004, REALM, { t: 1 });
+  for (const s of [-1, 1]) b.box(s * 0.027, 0.031, CZ, 0.004, 0.022, 0.034, REALM_DK, { t: 1 });
+  beam(b, [-0.028, 0.064, CZ + 0.0185], [0.028, 0.064, CZ + 0.0185], 0.003, 0.003, BRONZE);
+
+  // Warrior: linen corslet, bronze helm with realm crest, shield on the back, hands on the reins, raised spear
+  // (legs are hidden behind the breastwork, so the torso starts at its rim)
+  const z = CZ - 0.002;
+  b.taperedBox(0, 0.058, z, 0.026, 0.018, 0.034, 0.020, 0.030, 0, LINEN);
+  beam(b, [0.019, 0.085, z], [0.016, 0.068, z + 0.016], 0.008, 0.009, SKIN);
+  beam(b, [-0.019, 0.085, z], [-0.023, 0.068, z + 0.010], 0.008, 0.009, SKIN);
+  b.box(0, 0.088, z, 0.010, 0.005, 0.010, SKIN);
+  b.box(0, 0.092, z + 0.0005, 0.022, 0.021, 0.021, SKIN);
+  b.taperedBox(0, 0.104, z, 0.024, 0.023, 0.017, 0.016, 0.010, 0, BRONZE);
+  b.taperedBox(0, 0.112, z - 0.001, 0.005, 0.024, 0.005, 0.028, 0.010, -0.002, REALM, { t: 1 });
+  const bs: V3 = [0, 0.074, z - 0.0145];
+  cyl(b, add(bs, [0, 0, 0.002]), sub(bs, [0, 0, 0.002]), 0.016, 0.016, 6, BRONZE, { cap0: null, cap1: REALM, capT1: 1 });
+  beam(b, [-0.024, 0.062, z + 0.010], [-0.026, 0.156, z + 0.022], 0.003, 0.003, WOOD);
+  octa(b, [-0.026, 0.163, z + 0.023], 0.0035, 0.009, BRONZE, {}, 0.002);
+  pennant(b, -0.026, 0.152, z + 0.021, 0.014, 0.024, 0, -1, REALM, { t: 1 });
+}
+
+/** Age I siege: wheeled shed with a steep realm-painted hide roof and a swinging ram's-head log. */
+function buildRam(b: MilitaryGeoBuilder): void {
+  const iron = rgb('#3b4350');
+  for (const x of [-0.044, 0.044]) {
+    for (const z of [-0.046, 0.046]) b.wheelX(x, 0.016, z, 0.016, 0.008, WOOD_DK, 8);
+    b.box(x * 0.84, 0.018, 0, 0.008, 0.010, 0.140, WOOD);
+  }
+  // Corner posts and eave beams
+  for (const x of [-0.036, 0.036]) {
+    for (const z of [-0.062, 0.062]) beam(b, [x, 0.026, z], [x, 0.084, z], 0.006, 0.006, WOOD_DK);
+    beam(b, [x, 0.084, -0.068], [x, 0.084, 0.068], 0.006, 0.006, WOOD_DK);
+  }
+  // Gabled roof of realm-painted hides (the big top-down read), darker hide underneath,
+  // dark realm seams and hems, ridge pole, plain hide gable ends
+  const L = 0.074;
+  for (const s of [-1, 1]) {
+    const roof: V3[] = [
+      [s * 0.048, 0.080, -L],
+      [s * 0.048, 0.080, L],
+      [0, 0.124, L],
+      [0, 0.124, -L],
+    ];
+    face(b, roof, [0, 0.090, 0], REALM, { t: 1 });
+    face(b, roof, [s * 0.060, 0.200, 0], HIDE_DK, {});
+    beam(b, [s * 0.047, 0.081, -L], [s * 0.047, 0.081, L], 0.006, 0.004, REALM_DK, { t: 1 });
+    for (const z of [-0.025, 0.025]) {
+      beam(b, [s * 0.048, 0.0805, z], [0, 0.1245, z], 0.004, 0.0025, REALM_DK, { t: 1 });
+    }
+  }
+  beam(b, [0, 0.124, -0.080], [0, 0.124, 0.080], 0.006, 0.006, WOOD_DK);
+  for (const z of [-L, L]) face(b, [[-0.048, 0.080, z], [0.048, 0.080, z], [0, 0.124, z]], [0, 0.090, 0], HIDE, {});
+
+  // Ram log on chains from the ridge: swings fore and aft while the shed rolls
+  const swing: Limb = [0.25, 0.122, 0];
+  cyl(b, [0, 0.050, -0.088], [0, 0.050, 0.098], 0.0085, 0.0085, 6, WOOD, { limb: swing, cap0: WOOD_DK });
+  for (const z of [-0.045, 0.045]) beam(b, [0, 0.122, z], [0, 0.058, z], 0.0025, 0.0025, iron, { limb: swing });
+  // Bronze ram's head: block, snout, curled horns
+  b.box(0, 0.040, 0.104, 0.020, 0.020, 0.016, BRONZE, { limb: swing });
+  beam(b, [0, 0.050, 0.110], [0, 0.046, 0.124], 0.014, 0.014, BRONZE, { w1: 0.008, h1: 0.008, limb: swing });
+  for (const s of [-1, 1]) {
+    beam(b, [s * 0.009, 0.058, 0.104], [s * 0.016, 0.062, 0.096], 0.005, 0.005, BRONZE_DK, { limb: swing });
+    beam(b, [s * 0.016, 0.062, 0.096], [s * 0.016, 0.049, 0.094], 0.004, 0.004, BRONZE_DK, { w1: 0.002, h1: 0.002, limb: swing });
+  }
+  // Realm pennant on a pole at the back
+  beam(b, [-0.036, 0.084, -0.066], [-0.036, 0.170, -0.066], 0.003, 0.003, WOOD_DK);
+  pennant(b, -0.036, 0.166, -0.066, 0.026, 0.032, 0, -1, REALM, { t: 1 });
+}
+
+/** Age II siege: torsion ballista on a realm-painted wheeled platform (static, like the cannon). */
+function buildBallista(b: MilitaryGeoBuilder): void {
+  for (const x of [-0.040, 0.040]) for (const z of [-0.040, 0.040]) b.wheelX(x, 0.016, z, 0.016, 0.007, WOOD_DK, 8);
+  b.box(0, 0.020, 0, 0.074, 0.008, 0.104, REALM_MID, { t: 1 });
+  b.box(0, 0.019, 0, 0.076, 0.003, 0.106, WOOD_DK);
+  b.box(0, 0.026, 0.051, 0.074, 0.024, 0.004, REALM, { t: 1 });
+  // Pedestal and the stock (slider) running fore and aft
+  b.box(0, 0.028, -0.004, 0.016, 0.030, 0.016, WOOD_DK);
+  beam(b, [0, 0.062, -0.058], [0, 0.068, 0.050], 0.012, 0.007, WOOD);
+  // Torsion frame: crossbeams, stanchions, two sinew spring bundles with bronze washers
+  b.box(0, 0.052, 0.036, 0.056, 0.006, 0.012, WOOD_DK);
+  b.box(0, 0.090, 0.036, 0.056, 0.006, 0.012, WOOD_DK);
+  for (const s of [-1, 1]) {
+    b.box(s * 0.026, 0.058, 0.036, 0.005, 0.032, 0.010, WOOD_DK);
+    cyl(b, [s * 0.012, 0.054, 0.036], [s * 0.012, 0.092, 0.036], 0.0055, 0.0055, 6, SINEW, { cap0: null, cap1: null });
+    cyl(b, [s * 0.012, 0.096, 0.036], [s * 0.012, 0.0995, 0.036], 0.0075, 0.0075, 6, BRONZE);
+    // Arm swept out and back from the spring, bowstring to the trigger claw
+    beam(b, [s * 0.012, 0.073, 0.040], [s * 0.058, 0.073, 0.016], 0.005, 0.006, WOOD_DK, { w1: 0.003, h1: 0.004 });
+    beam(b, [s * 0.058, 0.073, 0.016], [0, 0.071, -0.030], 0.0014, 0.0014, CREAM);
+  }
+  // Bolt on the slider: iron head forward, fletched tail
+  beam(b, [0, 0.0725, -0.030], [0, 0.0745, 0.070], 0.0025, 0.0025, WOOD_DK);
+  cyl(b, [0, 0.0745, 0.070], [0, 0.075, 0.086], 0.0035, 0, 4, STEEL_DK);
+  b.box(0, 0.070, -0.028, 0.007, 0.006, 0.010, CREAM);
+  // Winch drum with crank handles at the back
+  cyl(b, [-0.016, 0.066, -0.054], [0.016, 0.066, -0.054], 0.004, 0.004, 6, WOOD_DK);
+  for (const s of [-1, 1]) beam(b, [s * 0.017, 0.066, -0.054], [s * 0.017, 0.078, -0.060], 0.002, 0.002, WOOD);
+  // Realm pennant on a pole at the rear-left corner
+  beam(b, [-0.034, 0.024, -0.050], [-0.034, 0.140, -0.050], 0.003, 0.003, WOOD_DK);
+  pennant(b, -0.034, 0.136, -0.050, 0.024, 0.030, 0, -1, REALM, { t: 1 });
+}
+
+/** Age I warship: outrigger war canoe with carved posts, realm crab-claw sail and four paddlers. */
+function buildCanoe(b: MilitaryGeoBuilder): void {
+  const L = 0.56, W = 0.11, DECK = 0.030;
+  const hull = rgb('#6b4a2e');
+  b.shipHull(L, W, -0.012, DECK, 0.9, 0.55, hull, rgb('#3e2a1a'));
+  const halfTop = hullHalfTop(L, W, 0.55);
+  // Realm band painted along both sides of the sheer
+  const zs = [-0.18, -0.06, 0.06, 0.18];
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < zs.length - 1; i++) {
+      const p0: V3 = [s * halfTop(zs[i]) * 0.985, DECK - 0.005, zs[i]];
+      const p1: V3 = [s * halfTop(zs[i + 1]) * 0.985, DECK - 0.005, zs[i + 1]];
+      beam(b, p0, p1, 0.002, 0.006, REALM, { t: 1 });
+    }
+  }
+  // Carved prow (realm-painted head) and stern posts
+  beam(b, [0, DECK - 0.006, L * 0.5 - 0.02], [0, DECK + 0.050, L * 0.5 + 0.015], 0.008, 0.010, hull, { w1: 0.005, h1: 0.006 });
+  octa(b, [0, DECK + 0.054, L * 0.5 + 0.017], 0.006, 0.008, REALM, { t: 1 });
+  beam(b, [0, DECK - 0.006, -L * 0.5 + 0.02], [0, DECK + 0.040, -L * 0.5 - 0.012], 0.008, 0.010, hull, { w1: 0.005, h1: 0.006 });
+  // Outrigger float on the right with two booms
+  beam(b, [0.115, 0.003, -0.150], [0.115, 0.003, 0.150], 0.014, 0.012, WOOD_DK, { w1: 0.008, h1: 0.008 });
+  for (const z of [-0.075, 0.115]) beam(b, [0, DECK + 0.004, z], [0.117, 0.012, z], 0.005, 0.004, WOOD);
+
+  // Crab-claw sail between two spars, stepped forward of the paddlers; sways under way
+  const base: V3 = [0, DECK, 0.075];
+  const sway: Limb = [0.10, DECK, 0.075];
+  const tipA: V3 = [0, 0.235, 0.010], tipB: V3 = [0, 0.150, -0.115], notch: V3 = [0, 0.165, -0.035];
+  beam(b, base, tipA, 0.004, 0.004, WOOD_DK, { limb: sway });
+  beam(b, base, tipB, 0.004, 0.004, WOOD_DK, { limb: sway });
+  dtri(b, base, tipA, notch, REALM, REALM, { t: 1, limb: sway });
+  dtri(b, base, notch, tipB, REALM_MID, REALM_MID, { t: 1, limb: sway });
+
+  // Paddlers in realm tunics, alternating sides; paddles sweep in time
+  [-0.18, -0.11, -0.04, 0.16].forEach((z, i) => {
+    const s = i % 2 ? 1 : -1;
+    b.box(0, DECK - 0.004, z, 0.020, 0.020, 0.014, REALM, { t: 1 });
+    b.box(0, DECK + 0.016, z + 0.001, 0.013, 0.013, 0.013, SKIN);
+    b.box(0, DECK + 0.026, z + 0.001, 0.0135, 0.004, 0.0135, HAIR);
+    const limb: Limb = [0.35, DECK + 0.010, z];
+    beam(b, [s * 0.010, DECK + 0.016, z + 0.004], [s * 0.060, -0.006, z - 0.010], 0.0025, 0.0025, WOOD, {
+      w1: 0.010,
+      h1: 0.0025,
+      limb,
+    });
+  });
+}
+
+/** Age II warship: trireme with three banks of oars, painted eyes, bronze ram, aphlaston, realm sail. */
+function buildTrireme(b: MilitaryGeoBuilder): void {
+  const L = 0.86, W = 0.17, DECK = 0.044;
+  const hull = rgb('#2f2a26');
+  const wale = rgb('#5a4632');
+  b.shipHull(L, W, -0.012, DECK, 0.9, 0.62, hull, rgb('#b89b72'));
+  const halfTop = hullHalfTop(L, W, 0.62);
+  const outX = halfTop(0) + 0.004;
+  // Outrigger oar boxes along both sides (the top bank rows from these)
+  for (const s of [-1, 1]) b.box(s * outX, DECK - 0.014, -0.04, 0.012, 0.016, 0.24, wale);
+
+  // Painted eyes on the bow
+  for (const s of [-1, 1]) {
+    const ez = 0.30;
+    const n = norm([s, 0.05, 0.25]);
+    const c: V3 = [s * (halfTop(ez) * 0.98 + 0.001), 0.022, ez];
+    stripe(b, c, n, -0.011 * s, 0, 0.011 * s, 0, 0.010, CREAM);
+    stripe(b, add(c, mul(n, 0.0006)), n, -0.003, 0, 0.003, 0, 0.007, SLIT);
+  }
+  // Bronze ram at the waterline, bow post
+  beam(b, [0, 0.000, 0.40], [0, 0.004, 0.49], 0.022, 0.016, BRONZE, { w1: 0.004, h1: 0.004 });
+  beam(b, [0, DECK, 0.40], [0, DECK + 0.034, 0.445], 0.010, 0.010, hull, { w1: 0.006, h1: 0.006 });
+  // Aphlaston: the stern sweeps up and forward in a curved fan with realm-painted tips
+  const aft: V3[] = [
+    [0, DECK - 0.004, -0.40],
+    [0, DECK + 0.040, -0.445],
+    [0, DECK + 0.090, -0.440],
+    [0, DECK + 0.120, -0.405],
+  ];
+  for (let i = 0; i < 3; i++) beam(b, aft[i], aft[i + 1], 0.012 - i * 0.002, 0.010 - i * 0.002, hull);
+  for (const s of [-1, 1]) {
+    beam(b, aft[2], [s * 0.012, DECK + 0.134, -0.392], 0.004, 0.003, REALM, { t: 1, w1: 0.002, h1: 0.002 });
+  }
+  octa(b, aft[3], 0.005, 0.006, REALM, { t: 1 });
+  // Two steering oars at the stern quarters
+  for (const s of [-1, 1]) {
+    beam(b, [s * 0.060, DECK + 0.020, -0.34], [s * 0.080, -0.010, -0.40], 0.004, 0.004, WOOD, { w1: 0.012, h1: 0.003 });
+  }
+
+  // Mast, yard, one big realm sail with a dark hem and a cream sun disc (billows)
+  const mz = 0.02;
+  cyl(b, [0, DECK, mz], [0, 0.33, mz], 0.007, 0.005, 6, WOOD_DK, { cap0: null });
+  beam(b, [-0.130, 0.300, mz + 0.008], [0.130, 0.300, mz + 0.008], 0.005, 0.005, WOOD_DK);
+  const sailLimb: Limb = [0.12, 0.297, mz + 0.012];
+  b.box(0, 0.165, mz + 0.014, 0.236, 0.132, 0.004, REALM, { t: 1, limb: sailLimb });
+  b.box(0, 0.140, mz + 0.014, 0.232, 0.025, 0.004, REALM_DK, { t: 1, limb: sailLimb });
+  disc(b, [0, 0.231, mz + 0.0165], [0, 0, 1], 0.030, 8, CREAM, { limb: sailLimb });
+  disc(b, [0, 0.231, mz + 0.0115], [0, 0, -1], 0.030, 8, CREAM, { limb: sailLimb });
+  pennant(b, 0, 0.332, mz, 0.018, 0.10, 0, -1, REALM, { t: 1, limb: [0.3, 0.323, mz] });
+
+  // Three banks of oars per side (flat blades), all sweeping in time. Each bank is shifted
+  // 0.02 along the hull so the banks stay visible as separate oars from the side.
+  const banks = [
+    { y: DECK - 0.006, x: outX + 0.006, reach: 0.120, dz: 0 },
+    { y: 0.026, x: halfTop(0) * 0.97, reach: 0.104, dz: 0.040 },
+    { y: 0.012, x: halfTop(0) * 0.90, reach: 0.090, dz: 0.080 },
+  ];
+  for (const s of [-1, 1]) {
+    for (const bank of banks) {
+      for (const z0 of [-0.15, -0.09, -0.03, 0.03, 0.09]) {
+        const z = z0 - bank.dz * 0.5;
+        flatOar(b, [s * bank.x, bank.y, z], [s * (bank.x + bank.reach), -0.006, z - 0.014], 0.003, 0.010, {
+          limb: [0.35, bank.y, z],
+        });
+      }
+    }
+    // Marines' shields hung on the rail aft of the oars (realm and bronze, alternating)
+    [-0.27, -0.215, 0.135].forEach((z, i) => {
+      disc(b, [s * (halfTop(z) + 0.003), DECK - 0.002, z], [s, 0.15, 0], 0.013, 8, i % 2 ? BRONZE : REALM, {
+        t: i % 2 ? 0 : 1,
+      });
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
 /** Uniform visual scale per military archetype (limb pivots are scaled with it). */
@@ -1138,6 +1660,15 @@ const MILITARY_SCALE: Record<MilitaryArchetypeId, number> = {
   paladin: 1.4,
   cannon: 1.25,
   steamship: 1,
+  tribesman: 1.45,
+  hunter: 1.45,
+  hoplite: 1.45,
+  bowman: 1.45,
+  chariot: 1.3,
+  ram: 1.25,
+  ballista: 1.25,
+  canoe: 1,
+  trireme: 1,
 };
 
 const BUILDERS: Record<MilitaryArchetypeId, (b: MilitaryGeoBuilder) => void> = {
@@ -1158,6 +1689,15 @@ const BUILDERS: Record<MilitaryArchetypeId, (b: MilitaryGeoBuilder) => void> = {
   paladin: buildPaladin,
   cannon: buildCannon,
   steamship: buildSteamship,
+  tribesman: buildTribesman,
+  hunter: buildHunter,
+  hoplite: buildHoplite,
+  bowman: buildBowman,
+  chariot: buildChariot,
+  ram: buildRam,
+  ballista: buildBallista,
+  canoe: buildCanoe,
+  trireme: buildTrireme,
 };
 
 function scaleWithPivots(g: THREE.BufferGeometry, k: number): void {

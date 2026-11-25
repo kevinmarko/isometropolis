@@ -7,19 +7,26 @@ import { ARCHETYPE_IDS } from '../render3d/dynamic/types.ts';
 const arch = (role: UnitRole, era: EraId, isRaider = false) => resolveUnitArch({ role, era, isRaider });
 
 describe('AD8 military unit archetype mapping (role, era, raider)', () => {
-  it('keeps classic gear before Age IV and switches to gunpowder gear from Age IV', () => {
-    for (const era of [1, 2, 3] as EraId[]) {
-      expect(arch('soldier', era)).toBe('soldier');
-      expect(arch('archer', era)).toBe('archer');
-      expect(arch('siege', era)).toBe('siege');
-      expect(arch('warship', era)).toBe('warship');
+  it('swaps soldier, archer, cavalry, siege and warship models per era', () => {
+    const kits: Record<EraId, [string, string, string, string, string]> = {
+      1: ['tribesman', 'hunter', 'chariot', 'ram', 'canoe'],
+      2: ['hoplite', 'bowman', 'chariot', 'ballista', 'trireme'],
+      3: ['soldier', 'archer', 'cavalry', 'siege', 'warship'],
+      4: ['musketeer', 'rifleman', 'cavalry', 'cannon', 'steamship'],
+      5: ['musketeer', 'rifleman', 'cavalry', 'cannon', 'steamship'],
+    };
+    for (const era of [1, 2, 3, 4, 5] as EraId[]) {
+      const [soldier, archer, cavalry, siege, warship] = kits[era];
+      expect(arch('soldier', era), `era ${era} soldier`).toBe(soldier);
+      expect(arch('archer', era), `era ${era} archer`).toBe(archer);
+      expect(arch('cavalry', era), `era ${era} cavalry`).toBe(cavalry);
+      expect(arch('siege', era), `era ${era} siege`).toBe(siege);
+      expect(arch('warship', era), `era ${era} warship`).toBe(warship);
     }
-    for (const era of [4, 5] as EraId[]) {
-      expect(arch('soldier', era)).toBe('musketeer');
-      expect(arch('archer', era)).toBe('rifleman');
-      expect(arch('siege', era)).toBe('cannon');
-      expect(arch('warship', era)).toBe('steamship');
-    }
+  });
+
+  it('falls back to the base model when the era is missing (older saves)', () => {
+    expect(resolveUnitArch({ role: 'soldier', era: undefined as unknown as EraId, isRaider: false })).toBe('soldier');
   });
 
   it('gives sapper, ranger and paladin their own models in every era', () => {
@@ -27,7 +34,6 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
       expect(arch('sapper', era)).toBe('sapper');
       expect(arch('ranger', era)).toBe('ranger');
       expect(arch('paladin', era)).toBe('paladin');
-      expect(arch('cavalry', era)).toBe('cavalry');
       expect(arch('mage', era)).toBe('mage');
     }
   });
@@ -38,13 +44,18 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
       expect(arch(role, 5, true)).toBe('raider');
     }
     expect(arch('cavalry', 3, true)).toBe('cavalry');
+    expect(arch('cavalry', 1, true)).toBe('chariot');
     expect(arch('siege', 4, true)).toBe('cannon');
     expect(arch('villager', 3)).toBe('pedestrian');
   });
 
   it('every resolved archetype has a geometry with realm-tintable parts', () => {
     const geos = createArchetypeGeometries();
-    for (const id of ['musketeer', 'rifleman', 'sapper', 'ranger', 'raider', 'paladin', 'cannon', 'steamship'] as const) {
+    const ids = [
+      ...['tribesman', 'hunter', 'hoplite', 'bowman', 'chariot', 'ram', 'ballista', 'canoe', 'trireme'],
+      ...['musketeer', 'rifleman', 'sapper', 'ranger', 'raider', 'paladin', 'cannon', 'steamship'],
+    ] as const;
+    for (const id of ids) {
       const g = geos[id];
       expect(g, id).toBeDefined();
       const t = g.getAttribute('aTint');

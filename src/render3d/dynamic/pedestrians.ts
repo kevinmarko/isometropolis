@@ -2,7 +2,7 @@
  * Articulated 3D people, units, wildlife, and ambient sidewalk/plaza/park/quay pedestrians
  * for DynamicLayer3D. Zero per-frame heap allocations in update().
  */
-import { MAP_SIZE, Tile, UnitAgent, UnitRole } from '../../types.ts';
+import { EraId, MAP_SIZE, Tile, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import { isUnitGarrisoned } from '../../sim/units.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
@@ -62,24 +62,29 @@ const UNIT_ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   kraken: 'kraken',
 };
 
-/** Era from which units switch to gunpowder gear (Age IV: Modern Metropolis). */
-const GUNPOWDER_ERA = 4;
 /** Infantry roles that a raiding warband renders with the raider (barbarian) model. */
 const RAIDER_INFANTRY = new Set<UnitRole>(['soldier', 'sapper', 'archer', 'ranger']);
 
+type RoleKit = Partial<Record<UnitRole, ArchetypeId>>;
+/** Age I (Dawn Tribes): war paint and flint, wolf pelts, chariots, rams, outrigger canoes. */
+const TRIBAL_KIT: RoleKit = { soldier: 'tribesman', archer: 'hunter', cavalry: 'chariot', siege: 'ram', warship: 'canoe' };
+/** Age II (Classical Antiquity): hoplites, Scythian bowmen, chariots, ballistae, triremes. */
+const CLASSICAL_KIT: RoleKit = { soldier: 'hoplite', archer: 'bowman', cavalry: 'chariot', siege: 'ballista', warship: 'trireme' };
+/** Age IV+ (Modern Metropolis, Astral Pantheon): gunpowder gear. */
+const GUNPOWDER_KIT: RoleKit = { soldier: 'musketeer', archer: 'rifleman', siege: 'cannon', warship: 'steamship' };
 /**
- * Archetype for a live unit: role base model, swapped for raider and era variants
- * (AD8, docs/features/military-units.md).
+ * Per-era model swaps. Age III (Medieval Kingdom) uses the base models in UNIT_ARCH_MAP, as
+ * does any role a kit leaves out (sapper, ranger, paladin, mage, monsters, civilians).
+ */
+const ERA_KIT: Record<EraId, RoleKit> = { 1: TRIBAL_KIT, 2: CLASSICAL_KIT, 3: {}, 4: GUNPOWDER_KIT, 5: GUNPOWDER_KIT };
+
+/**
+ * Archetype for a live unit: raiding infantry first, then the unit's era kit, then the role's
+ * base model (AD8, docs/features/military-units.md).
  */
 export function resolveUnitArch(u: Pick<UnitAgent, 'role' | 'era' | 'isRaider'>): ArchetypeId | undefined {
   if (u.isRaider && RAIDER_INFANTRY.has(u.role)) return 'raider';
-  if (u.era >= GUNPOWDER_ERA) {
-    if (u.role === 'soldier') return 'musketeer';
-    if (u.role === 'archer') return 'rifleman';
-    if (u.role === 'siege') return 'cannon';
-    if (u.role === 'warship') return 'steamship';
-  }
-  return UNIT_ARCH_MAP[u.role];
+  return ERA_KIT[u.era]?.[u.role] ?? UNIT_ARCH_MAP[u.role];
 }
 
 /** Casual wear: warm, saturated, mid-to-light values so tops pop against asphalt (ad7_people.md). */

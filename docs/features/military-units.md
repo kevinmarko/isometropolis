@@ -76,7 +76,7 @@ All animation comes from geometry `aLimb` only. `pedestrians.ts` (which emits un
 ## Round 2: role variants and era IV+ gear
 Every unit now resolves its model through `resolveUnitArch(u)` in `src/render3d/dynamic/pedestrians.ts`. It replaces the plain `UNIT_ARCH_MAP[u.role]` lookup and applies these rules in order:
 1. **Raiders.** Raiding infantry (soldier, sapper, archer, ranger) render as `raider`. Raiding cavalry, mages and siege keep their own models. Raiders are always tinted warband red (`0xb8382f`); that check now runs before the ranger, sapper and paladin role tints.
-2. **Era IV and later** (`GUNPOWDER_ERA = 4`, "Age IV: Modern Metropolis", which also covers Age V):
+2. **Era IV and later** ("Age IV: Modern Metropolis", which also covers Age V; since round 3 this is the `GUNPOWDER_KIT` entry of `ERA_KIT`):
    - soldier becomes `musketeer`;
    - archer becomes `rifleman`;
    - siege becomes `cannon`;
@@ -107,15 +107,60 @@ Every unit now resolves its model through `resolveUnitArch(u)` in `src/render3d/
   - `src/__tests__/militaryUnitArch.test.ts` covers the era, role and raider rules, the realm-tinted parts and a 700-triangle budget.
   - `r2_people_miracles_render.test.ts` now expects the era-4 meshes (its units spawn at era 4), checks 43 archetypes and adds the six new animated land models to the `animatedMinY` sweep.
 
+## Round 3: Ages I and II
+`resolveUnitArch` now reads a per-era kit table, `ERA_KIT` in `pedestrians.ts`, instead of an `era >= 4` branch.
+- Raiding infantry is still checked first.
+- Then `ERA_KIT[u.era][u.role]`, then the role's base model.
+- Age III's kit is empty, so it uses the base (medieval) models.
+- A unit with no era (an older save) falls back to the base model.
+
+| Archetype | Replaces (era) | Scale | Tris | Look | Realm colour on |
+|-----------|----------------|------:|-----:|------|-----------------|
+| tribesman | soldier (I) | 1.45 | 357 | Bare chest, hide kilt, fur sash, bone necklace, topknot, two feathers, tall oval hide shield with a bone stripe, flint-headed spear with a feather tassel | War-paint chest stripes and eye mask, headband, feather, shield face, tassel |
+| hunter | archer (I) | 1.45 | 324 | Wolf pelt worn as a hood (snout and ears), wolf mantle, bare arms, bark quiver, short self bow | Dyed tunic, hide cloak and hem |
+| hoplite | soldier (II) | 1.45 | 386 | Corinthian helm with a T opening, fanned crest and tail, linen cuirass and pteruges, bronze greaves that stride with the legs, bronze-rimmed aspis with a cream Λ, dory with a bronze head and butt spike | Crest, aspis face, chlamys, skirt hem |
+| bowman | archer (II) | 1.45 | 366 | Forward-curling Phrygian cap with lappets, beard, gorytos with a gold plaque, double-curved Scythian bow | Tunic, sleeves, skirt, cap |
+| chariot | cavalry (I and II) | 1.3 | 660 | Two trotting horses (no ears) with plumes, yoke and pole, two-wheeled car, warrior in a bronze helm with a shield on his back and a raised spear | Saddle-cloths, plumes, breastwork and side panels, crest, back shield, pennant |
+| ram | siege (I) | 1.25 | 456 | Wheeled shed, steep gabled hide roof with seams and a ridge pole, log on chains with a bronze ram's head that **swings fore and aft** while moving | Roof (the biggest top-down realm surface of any unit), seams, pennant |
+| ballista | siege (II) | 1.25 | 454 | Wheeled platform, stock, torsion frame with sinew springs and bronze washers, arms, bowstring, bolt, winch. Static. | Platform, front board, pennant |
+| canoe | warship (I) | 1.0 | 386 | Dugout hull, carved prow and stern posts, outrigger float on booms, crab-claw sail that **sways**, four paddlers whose paddles **sweep** | Sheer band, prow head, sail (two tones), paddler tunics |
+| trireme | warship (II) | 1.0 | 418 | Dark hull, outrigger oar boxes, **three staggered banks of 5 oars a side** (flat blades, so 30 oars cost 120 tris), painted bow eyes, bronze ram, aphlaston stern, steering oars, sail with a cream sun disc that **billows**, marines' shields | Sail and hem, aphlaston tips, masthead pennant, alternate shields |
+
+- **New helpers in `militaryModels.ts`:**
+  - `ovalShield`: front fan, back fan and rim;
+  - `stripe`: a painted bar on any plane (the Λ and the bow eyes);
+  - `flatOar`: a 4-tri double-sided oar;
+  - `hullHalfTop`: the warship's hull-width function, now shared.
+- **`addHorse()`:** the horse was extracted from `buildMountedKnight` so the chariot can harness two.
+  - It takes an offset and an `ears` flag.
+  - A geometry hash of all 43 earlier archetypes was identical before and after the refactor.
+- **Registered in `types.ts`:** 52 archetypes now.
+  - Pool caps: tribesman and hoplite 128, hunter and bowman 96, chariot 48, canoe and trireme 32, ram and ballista 24.
+  - All nine are tinted. All are animated except the ballista.
+- **Tests:**
+  - `militaryUnitArch.test.ts` checks the full 5-era by 5-role table, the missing-era fallback and raiding chariots, and puts all 17 era and role models under the 700-triangle budget with tinted parts.
+  - `r2_people_miracles_render.test.ts`:
+    - now expects 52 archetypes;
+    - treats canoe and trireme as water models;
+    - adds tribesman, hunter, hoplite, bowman, chariot and ram to the `animatedMinY` sweep.
+- **Why the chariot is over the cavalry budget:** two horses cost about 190 tris each. The first draft was 822. Hidden detail was cut to reach 660: crew legs behind the breastwork, the axle and hubs under the floor, saddle-cloth hems, reins, and the horses' ears (the plume replaces them).
+
 ## Not done / follow-ups
-- **Era I and II looks.** Bronze-age spears and hoplite shields would be the next era tier.
 - **Era IV cavalry** (dragoons or hussars) and an era V "astral" kit.
+- **A dedicated era I cavalry.** Ages I and II share the chariot. A bareback horse archer would be a more "tribal" Age I option.
 - **Mage, dragon, behemoth and kraken** have no era variants. Monsters are era-less by design.
 
 ## Verification
-- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`.
+- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`. Round 3: 30 files, 635 tests pass; `npm run test:fast` (what CI runs) 152.
 - Visual check:
   - A throwaway lab page in `captures/military-units/` (git-ignored) renders every model with the real `getDynamicVehicleMaterial()`, in 4 realm colours, at game zoom (2.8) and close up.
   - It compares against `main` in a second worktree.
   - Captures: `compare_z28.png`, `after_infantry.png`, `after_cav_siege.png`, `after_monsters.png` and `after_night.png`.
   - Round 2 uses `lab2.html` (with `?land=` and `?ship=` parameters): `v2_overview.png`, `v2_infantry.png` and `v2_heavy.png`.
+  - Round 3, also `lab2.html`:
+    - `v3_era1_close.png` and `v3_era2_close.png` (four realms each);
+    - `v3_era1_detail.png` and `v3_era2_detail.png`;
+    - `v3_canoe.png` and `v3_trireme.png`.
+  - Fixes from looking at round 3:
+    - In side view the trireme's three oar banks overlapped into five lines, so they are now staggered 0.02 along the hull.
+    - The hoplite crest read as a hat brim, so it is now taller and fans out at the top.

@@ -46,14 +46,33 @@ Scope: the instanced unit models in `src/render3d/dynamic/militaryModels.ts`. Th
 - Use the 1.05–2.85 band for things that should light up only at night, such as the warship stern lantern.
 
 ## Era
-- From **Age IV: Modern Metropolis** (`UnitAgent.era >= 4`), units switch to gunpowder gear:
-  - soldier becomes a **musketeer** (shako, realm coat, crossbelts, bayonet musket);
-  - archer becomes a **rifleman** (slouch hat, rifle at the ready);
-  - the trebuchet becomes a **field cannon**;
-  - the galley becomes a **steam ironclad** (realm-banded funnels).
-- Realm colour moves to coats, funnel bands and guidons, so ownership still reads at a glance.
-- Ages I–III keep the medieval-fantasy kit. Monsters are era-less.
-- The mapping lives in `resolveUnitArch()` in `pedestrians.ts`.
+Five roles change kit with the unit's era (`UnitAgent.era`). The table is `ERA_KIT` in `pedestrians.ts`, read by `resolveUnitArch()`.
+
+| Role | I Dawn Tribes | II Classical Antiquity | III Medieval Kingdom | IV–V Modern / Astral |
+|------|---------------|------------------------|----------------------|----------------------|
+| soldier | tribesman | hoplite | soldier (knight) | musketeer |
+| archer | hunter | bowman | archer (longbow) | rifleman |
+| cavalry | chariot | chariot | cavalry (lancer) | cavalry |
+| siege | ram | ballista | siege (trebuchet) | cannon |
+| warship | canoe | trireme | warship (galley) | steamship |
+
+- **Age I, materials before metal:** skin and war paint, hide, fur, flint, bone and feathers. Silhouette hooks:
+  - tribesman: tall oval shield and feathers;
+  - hunter: wolf-pelt hood with ears;
+  - ram: steep gabled shed roof;
+  - canoe: outrigger and crab-claw sail.
+- **Age II, bronze and linen:**
+  - hoplite: Corinthian helm, tall front-to-back crest, big round aspis with a Λ;
+  - bowman: Phrygian cap that curls forward;
+  - chariot: two horses and a car;
+  - ballista: torsion springs and arms;
+  - trireme: three banks of oars, painted bow eyes, aphlaston stern.
+- **Where realm colour goes in early eras:**
+  - war paint and headbands; dyed tunics and hide cloaks; shield faces; crests and caps;
+  - saddle-cloths and plumes; the ram's hide roof; the ballista platform;
+  - sails and paddler tunics.
+- **From Age IV:** realm colour moves to coats, funnel bands and guidons, so ownership still reads at a glance.
+- Sapper, ranger, paladin, raider, mage and the monsters are the same in every era.
 
 ## Role variants
 - **Sapper:** pick, powder keg and lamp helmet (engineer).
@@ -71,6 +90,7 @@ Scope: the instanced unit models in `src/render3d/dynamic/militaryModels.ts`. Th
 - The marching bob (vertical bounce) already comes from `pedestrians.ts`.
 
 ## Budget
-- Humanoid infantry: at most about 400 triangles. Cavalry: at most about 550.
+- Humanoid infantry: at most about 400 triangles. Cavalry: at most about 550. The two-horse chariot: at most about 680.
+  - To fit, the chariot horses drop their ears (`addHorse(..., ears = false)`); the realm plume stands in their place.
 - Siege and warship: at most about 650 each. Monsters: at most about 700 each (pool caps are 12).
 - Everything stays in the single instanced draw per archetype, with no new materials or textures.
