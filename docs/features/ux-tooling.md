@@ -36,6 +36,16 @@ The partial run (checkpoint 195a678) landed most of the in-game features. This p
 7. **The tour turned the long way round** (three +90 steps for one -90). It now uses `shortestRotationSteps` and syncs the compass.
 8. The building card follows its building during the swing instead of freezing.
 
+## Fixed in the second review pass
+1. **Mid-swing picks used the wrong camera.** `pickTileAtScreen` rebuilt the swung camera at the pointer event's time, but the screen shows the frame drawn earlier. At the swing's fastest point the view turns ~15 degrees per 60 fps frame, so one frame of skew moved a click up to 5.4 tiles at the screen corners (9.4 at 30 fps). The render loop now records the frame's tween time (`RotationTween.markDrawn` / `drawnMs`) and picking uses it. In the browser (SwiftShader, default 300 ms swing, click 30 ms after a frame) the old code picked 400-500 px from the cursor; the new one picks the tile under it (0-15 px from its centre).
+2. **Fast panning starved the tints.** A running tint job was thrown away whenever the view moved more than `TINT_RECENTRE` (14 tiles), so at ~45 tiles/s no tint ever finished. A running job now finishes; the follow-up starts from the newest centre. Only re-enabling the layer or a new map abandons a job.
+3. **Re-enabling a tint faded in the old one** (stale values, possibly another window) while the new build ran. Switching a layer off now drops its "has geometry" flag, so it fades in only once fresh.
+4. **Wheel zoom and WASD/arrow pans during a swing** worked in the final heading's screen space while the picture was still swung (the cursor anchor drifted; keys panned sideways). Both now snap the swing to its end first, as a drag-pan already did.
+5. **Follow tracking after a hitch.** The tracker sees positions placed by the previous render, i.e. moved over the previous frame's dt, but prediction used the current dt: after 16 ms then 100 ms it overshot ~0.8 tile at 10 tiles/s and could latch onto the next train carriage. It now uses the previous frame's dt.
+6. **Tint builds cache terrain heights** (`TileHeightCache`, shared by both tints): land value 56.5 ms -> 10.1 ms per rebuild on the showcase city once warm (61.6 ms cold), output identical to the old code up to float32 rounding. See below for the invalidation rules. Also fixed: a tint window entirely off the map (view panned past an edge) no longer allocates a negative-size array.
+7. **The mid-swing ray pick** memoises the tile surface across its samples (`surfaceHeightSampler`, ~12 samples per tile) and starts at `maxSurfaceHeight` (the highest tile's lifted height plus one terrace step) instead of a fixed Y = 4. It also clamps the march step (`MIN_PICK_STEP`): a step of 0 used to loop forever.
+8. **visual-regress** refuses (exit 2) to capture from a build without `__isoDebug.freezeTime`, instead of silently writing references with moving cars and water.
+
 ## Overlays are a separate layer
 `DataOverlays3D` owns one `THREE.Group` (`data-overlays-3d`) with three transparent, vertex-coloured meshes: `depthWrite:false`, polygon offset, no shadows, frustum culling off. It never writes to tiles or calls into the chunk pipeline. Checks:
 - unit test (`uxTooling.test.ts`): own group, tiles unchanged, fade-in, rebuild cadence, dispose removes it;
@@ -50,7 +60,7 @@ Tints are **time-sliced** (`tintGeometryJob`, a generator that yields after ever
 | Land value switched on | 4.6–5.0 ms | 4.2 ms | 20 (~0.33 s) |
 | Recentre with all three on | 5.4–5.9 ms | 4.4 ms | 20 |
 
-Before time-slicing, land value cost one 60 ms frame (417 ms before the first review fix). The total work is unchanged (~65 ms) but spread out. About 70% of it is terrain-surface evaluation (`naturalTileSurface`); caching it across rebuilds would cut the total too, but it would need invalidation that tracks the beach and shore-distance fields, so it was left out. Building the highlight adds 2 draw calls while a card is open. stats3D with everything off is unchanged (coast 87 calls / 511k triangles in this environment).
+Before time-slicing, land value cost one 60 ms frame (417 ms before the first review fix). The total work was then unchanged (~65 ms) but spread out; about 70% of it was terrain-surface evaluation (`naturalTileSurface`). The second review pass caches those heights across rebuilds (`TileHeightCache`, 9 samples per tile), which takes a warm land-value rebuild to ~10 ms. A tile's entry is reused while (a) the mesh's `geoVersion` is unchanged (it bumps when elevation, water or building pads change, which also covers the shore-distance field: that is derived from the water tiles) and (b) its 3x3 neighbourhood has the same natural / sand flags (zoning, roads, decks, tunnels and lava change whether a tile is terraced; sand changes the beach profile). Those are all the inputs of `naturalTileSurface`; a test checks cached and fresh builds stay identical after zoning and after raising a hill. Building the highlight adds 2 draw calls while a card is open. stats3D with everything off is unchanged (coast 87 calls / 511k triangles in this environment).
 
 ## Tuning
 - Rotation: `ROTATION_TWEEN_MS` (cameraTween.ts). Debug: `__isoDebug.ux.setRotateMs(ms)`.
@@ -64,7 +74,7 @@ Before time-slicing, land value cost one 60 ms frame (417 ms before the first re
 ## Files
 - In game: src/main.ts, src/ui/uxTooling.ts, src/ui/tour.ts, src/render3d/cameraTween.ts, src/render3d/overlays3d.ts, src/render3d/dynamicPicker.ts, src/render3d/inspectHighlight.ts, src/render/followCam.ts, plus a small hook in renderer3d.ts (`viewYaw` / `viewOffset` options).
 - Tooling: vitest.config.ts, package.json (`test:fast`), tools/captureLib.mjs, tools/capture.mjs, tools/visual-regress.mjs, docs/guides/adding-a-building.md.
-- Tests: src/__tests__/uxTooling.test.ts (27 tests, about 0.2 s).
+- Tests: src/__tests__/uxTooling.test.ts (37 tests, about 2.5 s; the overlay tests build tints one row per frame).
 
 ## Known gaps
 - Overlays are shown in the 3D surface view only. The 2D overlay modes (`OverlayMode`) are separate and unchanged.

@@ -98,6 +98,11 @@ export class TerrainMeshCache {
   private readonly tileWaterKey = new Uint8Array(MAP_SIZE * MAP_SIZE);
   private waterDirty = true;
   public builtVersion = -1;
+  /**
+   * Bumps whenever the height field (vertexH / isPad) actually changes. `builtVersion` follows renderDirtyVersion,
+   * which also bumps on every sim tick, so caches of derived heights key on this instead.
+   */
+  public geoVersion = 0;
 
   public invalidate(): void {
     this.builtVersion = -1;
@@ -149,6 +154,7 @@ export class TerrainMeshCache {
     }
 
     if (!geoChanged) return;
+    this.geoVersion++;
 
     // 2. Derive continuous vertex heightfield (129x129)
     for (let vy = 0; vy <= N; vy++) {
