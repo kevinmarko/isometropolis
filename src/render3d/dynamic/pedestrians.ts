@@ -159,14 +159,54 @@ const PEOPLE_MARGIN_TRIM = CHUNK * 1.5 - 2;
 const THIN_R1 = 20;
 const THIN_R2 = 40;
 /**
- * Max ambient people emitted per frame (before: ~170 people were drawn at every zoom). Dense views
- * stride over the list instead of drawing everyone, so dynamic triangles stay bounded.
+ * Max ambient people emitted per frame (before: ~170 people were drawn at every zoom). The budget is a
+ * continuous function of the view radius (no steps while zooming) and is enforced exactly by a keep-hash
+ * cutoff in `update`, so panning only fades individual walkers in and out.
  */
 const AMBIENT_BUDGET = 160;
 /** Mid zoom (viewR > THIN_R1): people are ~5 px tall. */
 const AMBIENT_BUDGET_MID = 120;
 /** Zoomed far out (viewR > THIN_R2) people are ~2 px specks: a sprinkle is enough. */
 const AMBIENT_BUDGET_FAR = 80;
+/** Blend widths of the budget / sparse-view thinning between the zoom bands. */
+const THIN_BLEND_1 = 6;
+const THIN_BLEND_2 = 10;
+/**
+ * Seated people sit on benches / picnic tables / quay edges that are `detail()` props (near LOD only).
+ * Full strength up to this view radius, none from THIN_R1 on (camera zoom does not reach the people
+ * layer, so the view radius stands in for the building LOD switch).
+ */
+const SITTER_FULL_R = 14;
+const KEEP_BINS = 1024;
+
+function smoothstep01(t: number): number {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  return c * c * (3 - 2 * c);
+}
+
+/** Continuous ambient-people budget for a given people view radius. */
+export function ambientBudgetFor(viewR: number): number {
+  if (viewR <= THIN_R1) return AMBIENT_BUDGET;
+  if (viewR < THIN_R1 + THIN_BLEND_1) return AMBIENT_BUDGET + (AMBIENT_BUDGET_MID - AMBIENT_BUDGET) * smoothstep01((viewR - THIN_R1) / THIN_BLEND_1);
+  if (viewR <= THIN_R2) return AMBIENT_BUDGET_MID;
+  if (viewR < THIN_R2 + THIN_BLEND_2) return AMBIENT_BUDGET_MID + (AMBIENT_BUDGET_FAR - AMBIENT_BUDGET_MID) * smoothstep01((viewR - THIN_R2) / THIN_BLEND_2);
+  return AMBIENT_BUDGET_FAR;
+}
+
+/** Fraction of in-view walkers kept in sparse views when zoomed out (replaces the old 1/2, 1/3 strides). */
+function zoomKeepFor(viewR: number): number {
+  if (viewR <= THIN_R1) return 1;
+  if (viewR < THIN_R1 + THIN_BLEND_1) return 1 - 0.5 * smoothstep01((viewR - THIN_R1) / THIN_BLEND_1);
+  if (viewR <= THIN_R2) return 0.5;
+  if (viewR < THIN_R2 + THIN_BLEND_2) return 0.5 - (0.5 - 1 / 3) * smoothstep01((viewR - THIN_R2) / THIN_BLEND_2);
+  return 1 / 3;
+}
+
+/** Stable hash into [0,1). */
+function keepHash(v: number): number {
+  const x = Math.sin(v * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
 
 interface PersonTrack {
   hx: number;
@@ -216,6 +256,8 @@ interface AmbientWalker {
   dirZ: number;
   /** Absolute instance origin height for seated people (NaN = sample the ground). */
   fixedY: number;
+  /** Stable keep-hash in [0,1): the lowest values stay when the crowd is thinned (companions share their leader's). */
+  keep: number;
 }
 
 const MAX_AMBIENT_WALKERS = 960;
@@ -318,6 +360,7 @@ function walkerFrom(spec: PersonSpec, kind: AmbientKind, init: Partial<AmbientWa
     dirX: 0,
     dirZ: 1,
     fixedY: Number.NaN,
+    keep: 0,
     ...init,
   };
 }
@@ -343,6 +386,17 @@ export class PedestrianManager {
   private frameStamp = 0;
   /** Scratch result for sampleUnitGroundY (keeps update() allocation-free). */
   private readonly _groundY = { y: 0, skip: false };
+  // Per-frame scratch for the ambient budget pass (positions of every walker, keep-hash histogram)
+  private readonly _ax = new Float32Array(MAX_AMBIENT_WALKERS);
+  private readonly _az = new Float32Array(MAX_AMBIENT_WALKERS);
+  private readonly _adx = new Float32Array(MAX_AMBIENT_WALKERS);
+  private readonly _adz = new Float32Array(MAX_AMBIENT_WALKERS);
+  private readonly _aok = new Uint8Array(MAX_AMBIENT_WALKERS);
+  private readonly _bins = new Uint16Array(KEEP_BINS);
+  /** Eligible walkers inside the view last frame, before thinning (for tests / debugging). */
+  public lastAmbientInView = 0;
+  /** Seated people emitted last frame (for tests / debugging). */
+  public lastAmbientSeated = 0;
 
   public invalidate(): void {
     this.lastStateRef = null;
@@ -547,7 +601,7 @@ export class PedestrianManager {
             );
           }
           if (R(50) < 0.3) this.pushChatPair(x + 0.3 + R(51) * 0.4, y + 0.5 + (R(52) < 0.5 ? -0.2 : 0.2), 0, true, R, candidates);
-        } else if (st === 'park' && isMultiTilePrimary(t)) {
+        } else if (st === 'park' && isMultiTilePrimary(t) && t.buildProgress >= 100) {
           this.addParkLife(tiles, t, x, y, R, candidates);
         } else if (st === 'quay' || st === 'ferry_terminal' || st === 'grand_central' || st === 'train_station') {
           const isQuay = st === 'quay' || st === 'ferry_terminal';
@@ -591,6 +645,12 @@ export class PedestrianManager {
       for (let i = 0; i < MAX_AMBIENT_WALKERS; i++) {
         this.ambient.push(candidates[Math.floor(i * step)]);
       }
+    }
+    // Stable keep-hash: from the phase (companions share it, so groups thin together); sitters have no
+    // phase, so they hash their seat position.
+    for (let i = 0; i < this.ambient.length; i++) {
+      const w = this.ambient[i];
+      w.keep = w.phase !== 0 ? keepHash(w.phase * 1009) : keepHash(w.ax * 7.131 + w.az * 3.771);
     }
   }
 
@@ -1006,22 +1066,17 @@ export class PedestrianManager {
 
     // 2. Ambient sidewalk / plaza / park / quay people
     if (cullR2 < 0) return;
-    // Budget: count who is in view (cheap pass over static anchors) and stride down to ~AMBIENT_BUDGET
+    // Budget: pass 1 finds every walker's real position and whether it is eligible and in view; a keep-hash
+    // histogram then gives the exact cutoff that leaves at most the budget, so a small change in the
+    // in-view count only changes a few walkers (no stride cliffs). Pass 2 emits.
+    const bins = this._bins;
+    bins.fill(0);
+    const sitFrac = smoothstep01((THIN_R1 - viewR) / (THIN_R1 - SITTER_FULL_R));
     let inView = 0;
     for (let i = 0; i < this.ambient.length; i++) {
       const w = this.ambient[i];
-      const ex = w.ax - targetX;
-      const ez = w.az - targetZ;
-      if (ex * ex + ez * ez <= viewR2) inView++;
-    }
-    const zoomStride = viewR > THIN_R2 ? 3 : viewR > THIN_R1 ? 2 : 1;
-    const budget = viewR > THIN_R2 ? AMBIENT_BUDGET_FAR : viewR > THIN_R1 ? AMBIENT_BUDGET_MID : AMBIENT_BUDGET;
-    const stride = Math.max(zoomStride, Math.ceil(inView / budget));
-    for (let i = 0; i < this.ambient.length; i++) {
-      const w = this.ambient[i];
-      // Thin by phase, not index: companions share their leader's phase, so groups stay together
-      if (stride > 1 && Math.floor(w.phase * 1009) % stride !== 0) continue;
-      if (raining && w.kind === 'seated') continue; // benches empty out in the rain
+      this._aok[i] = 0;
+      if (w.kind === 'seated' && (raining || w.keep >= sitFrac)) continue; // no benches at this LOD / in the rain
       let px = w.ax;
       let pz = w.az;
       let dx = w.dirX;
@@ -1070,6 +1125,29 @@ export class PedestrianManager {
       const ddx = px - targetX;
       const ddz = pz - targetZ;
       if (ddx * ddx + ddz * ddz > viewR2) continue;
+      this._ax[i] = px;
+      this._az[i] = pz;
+      this._adx[i] = dx;
+      this._adz[i] = dz;
+      this._aok[i] = 1;
+      inView++;
+      bins[(w.keep * KEEP_BINS) | 0]++;
+    }
+    this.lastAmbientInView = inView;
+    const limit = Math.min(ambientBudgetFor(viewR), Math.ceil(inView * zoomKeepFor(viewR)));
+    this.lastAmbientSeated = 0;
+    let cutoff = 0; // keep-bins below this stay
+    for (let acc = 0; cutoff < KEEP_BINS && acc + bins[cutoff] <= limit; cutoff++) acc += bins[cutoff];
+    for (let i = 0; i < this.ambient.length; i++) {
+      if (this._aok[i] === 0) continue;
+      const w = this.ambient[i];
+      if (((w.keep * KEEP_BINS) | 0) >= cutoff) continue;
+      if (w.kind === 'seated') this.lastAmbientSeated++;
+      const px = this._ax[i];
+      const pz = this._az[i];
+      const dx = this._adx[i];
+      const dz = this._adz[i];
+      const moving = w.kind !== 'idle' && w.kind !== 'seated';
 
       const tx = clamp(Math.floor(px), 0, MAP_SIZE - 1);
       const ty = clamp(Math.floor(pz), 0, MAP_SIZE - 1);
