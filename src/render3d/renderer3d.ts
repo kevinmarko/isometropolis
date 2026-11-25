@@ -215,7 +215,8 @@ export function makeBatches(): ChunkBatches {
     metal: new GeoBatch().enableLod(),
     // Terrain far LOD: full terraced grid near, merged coplanar grid far (perf/terrainLod.ts, TERRAIN_LOD_ZOOM).
     ground: new GeoBatch().enableLod(),
-    water: new GeoBatch(),
+    // Water far LOD: open water merged, shelf tiles 2x2 (water3d.ts, `__perfAB.farWater`); switches with terrain.
+    water: new GeoBatch().enableLod(),
     treeNear: new GeoBatch(),
     treeFar: new GeoBatch(),
   };
@@ -1216,7 +1217,7 @@ void main() {
     add(batches.emissive.toMesh(getEmissiveMaterial(), true, true, true));
     add(batches.glass.toMesh(getGlassMaterial(), true, true, true));
     add(batches.metal.toMesh(getMetalMaterial(), true, true));
-    add(batches.water.toMesh(getWaterMaterial(), false, true, true));
+    add(tagTerrain(batches.water.toMesh(getWaterMaterial(), false, true, true)));
     add(tagLod(batches.treeNear?.toMesh(getStdMaterial(), true, true) ?? null, 'near'));
     add(tagLod(batches.treeFar?.toMesh(getStdMaterial(), true, true) ?? null, 'far'));
     entry.built = true;
@@ -1332,7 +1333,7 @@ void main() {
     else if (meshStage === 2) m = job.batches.emissive.toMesh(getEmissiveMaterial(), true, true, true);
     else if (meshStage === 3) m = job.batches.glass.toMesh(getGlassMaterial(), true, true, true);
     else if (meshStage === 4) m = job.batches.metal.toMesh(getMetalMaterial(), true, true);
-    else if (meshStage === 5) m = job.batches.water.toMesh(getWaterMaterial(), false, true, true);
+    else if (meshStage === 5) m = tagTerrain(job.batches.water.toMesh(getWaterMaterial(), false, true, true));
     else if (meshStage === 6) m = tagLod(job.batches.treeNear?.toMesh(getStdMaterial(), true, true) ?? null, 'near');
     else if (meshStage === 7) m = tagLod(job.batches.treeFar?.toMesh(getStdMaterial(), true, true) ?? null, 'far');
 

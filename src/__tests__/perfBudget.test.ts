@@ -56,7 +56,7 @@ const BUDGET: Record<BudgetLayer, { near: number; far: number }> = {
   emissive: { near: 72_000, far: 38_000 },
   glass: { near: 6_000, far: 5_000 },
   metal: { near: 70_000, far: 41_000 },
-  water: { near: 280_000, far: 280_000 },
+  water: { near: 280_000, far: 140_000 },
   trees: { near: 3_250_000, far: 535_000 },
 };
 const TOTAL_BUDGET = { near: 5_400_000, far: 1_850_000 };
@@ -104,6 +104,8 @@ describe('scene triangle budget (whole showcase)', () => {
     const bNear = L.solid.near + L.emissive.near + L.glass.near + L.metal.near;
     const bFar = L.solid.far + L.emissive.far + L.glass.far + L.metal.far;
     expect(bFar / bNear).toBeLessThan(0.8);
+    // far water (open water merged, shelf tiles 2x2): measured 0.52
+    expect(L.water.far / L.water.near).toBeLessThan(0.6);
     // whole scene: measured 0.33
     expect(lod.far / lod.near).toBeLessThan(0.42);
   });
