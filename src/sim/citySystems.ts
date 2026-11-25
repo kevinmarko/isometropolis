@@ -28,6 +28,7 @@ import {
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
 import { evaluateUtilityPeakCrises } from './gridCrises.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
+import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { getDistrictStreetReliefMult } from './transitEconomics.ts';
 import {
   BorderEdgeConnection,
@@ -3358,12 +3359,15 @@ export function evaluateCitySystems(
     const deliveryStockBoost = (avgRetailStock / 100) * 0.12;
     const crimeDrag = avgCrime >= 65 ? 0.8 : 1.0;
     const maxRetailCap = nightMods.commercialNightMult > 1 ? 1.55 : 1.42;
+    const spReport = evaluateSpatialSupplyChain(ctx, civ);
+    civ.supplyChainReport = spReport;
     const retailMult = Number(
       clamp(
         (0.72 + Math.min(1.3, acc.goodsProduced / goodsDemanded) * 0.28 + nightBoost + deliveryStockBoost) *
           crimeDrag *
-          nightMods.commercialNightMult,
-        0.58,
+          nightMods.commercialNightMult *
+          spReport.spatialSupplyMult,
+        0.55,
         maxRetailCap
       ).toFixed(2)
     );
