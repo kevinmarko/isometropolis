@@ -1909,6 +1909,13 @@ function computeRawYields(
     (stat.hasTitanFoundry ? 16 : 0) +
     contractStone;
   const borderTourismGold = civ.population >= 8 ? conns.length * 1.4 : 0;
+  const nightOwlRetailMult =
+    nightMods.isNight &&
+    ctx.transitLines.some(
+      (l) => l.civId === civ.id && l.schedule === 'night_owl' && l.mode !== 'freight_rail'
+    )
+      ? 1.06
+      : 1.0;
   const commercialGold =
     (stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
@@ -1929,7 +1936,8 @@ function computeRawYields(
     powerBoost *
     roadPenalty *
     exchangeGoldMult *
-    factionMods.comTaxGoldMult;
+    factionMods.comTaxGoldMult *
+    nightOwlRetailMult;
   const industrialAndCivicGold =
     (0.6 +
       stat.townhouses * 0.9 +
@@ -1948,8 +1956,13 @@ function computeRawYields(
     (stat.hasSolarColossus ? 12 : 0) +
     (stat.hasPoseidonHarbor ? 16 : 0) +
     (stat.hasTitanFoundry ? 16 : 0);
-  const commuteStats = civ.commuteStats;
-  const tollIncome = commuteStats ? Math.min(40, commuteStats.totalTollGold * 0.35) : 0;
+  const commuteStats = civ.commuteStats ?? ctx.commuteStatsByCiv?.get(civ.id);
+  const tollIncome = commuteStats
+    ? Math.min(
+        55,
+        commuteStats.totalTollGold * 0.35 + (commuteStats.congestionZoneGold ?? 0) * 0.45
+      )
+    : 0;
   const transitNet = commuteStats
     ? Math.max(
         -commuteStats.transitUpkeepGold * 0.25,

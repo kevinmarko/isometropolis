@@ -126,6 +126,10 @@ import {
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
 import { stepUnitsRealtime } from './units.ts';
 import {
+  CONGESTION_TIER_DEFS,
+  TRANSIT_SCHEDULE_ORDER,
+} from './transitEconomics.ts';
+import {
   ActiveScenarioState,
   AdvisorPetition,
   BorderEdgeConnection,
@@ -139,6 +143,7 @@ import {
   CivicDilemma,
   Civilization,
   CommuteStats,
+  CongestionPricingTier,
   Coord,
   CorridorDragPlan,
   CrossCivLaborSummary,
@@ -178,6 +183,7 @@ import {
   TradeRoute,
   TransitLine,
   TransitMode,
+  TransitScheduleMode,
   UnitAgent,
   UnitRole,
   UtilityShortage,
@@ -1085,6 +1091,33 @@ export class WorldState implements WorldContext {
     return true;
   }
 
+  public setDistrictCongestionTier(districtId: number, tier: CongestionPricingTier): boolean {
+    const d = this.districts.find((dist) => dist.id === districtId);
+    const def = CONGESTION_TIER_DEFS[tier];
+    if (!d || !def) return false;
+    d.congestionTier = tier;
+    this.addChronicle(
+      tier === 'off'
+        ? `${d.name} lifted its congestion pricing cordon.`
+        : `${d.name} enacted ${def.label} congestion pricing.`,
+      'info'
+    );
+    evaluateCitySystems(this, { reuseBorders: true });
+    return true;
+  }
+
+  public toggleRushHourSurgeTolls(civId = this.chosenCivId): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ) return false;
+    civ.rushHourSurgeTolls = !civ.rushHourSurgeTolls;
+    this.addChronicle(
+      `${civ.name} ${civ.rushHourSurgeTolls ? 'enabled' : 'disabled'} Rush-Hour Surge Tolls (1.75× peak / 0.85× night).`,
+      'info'
+    );
+    evaluateCitySystems(this, { reuseBorders: true });
+    return civ.rushHourSurgeTolls;
+  }
+
   public setBrushSize(size: 1 | 3 | 5): void {
     this.terraformBrushRadius = size === 1 ? 0 : size === 3 ? 1 : 2;
   }
@@ -1660,6 +1693,7 @@ export class WorldState implements WorldContext {
     color?: string;
     fleetSize?: number;
     fareTier?: 'free' | 'standard' | 'premium';
+    schedule?: TransitScheduleMode;
   }): TransitLine | null {
     const civId = opts.civId ?? this.chosenCivId;
     const fromTile = this.tiles[opts.from.y]?.[opts.from.x];
@@ -1735,6 +1769,7 @@ export class WorldState implements WorldContext {
       to: { x: opts.to.x, y: opts.to.y },
       mode: opts.mode,
       serviceKind: opts.mode === 'freight_rail' ? 'freight' : 'passenger',
+      schedule: opts.schedule ?? 'all_day',
       fleetSize,
       fareTier: opts.fareTier ?? 'standard',
       customEdited: true,
@@ -1749,7 +1784,7 @@ export class WorldState implements WorldContext {
 
   public updateTransitLine(
     lineId: string,
-    patch: Partial<Pick<TransitLine, 'name' | 'color' | 'fleetSize' | 'fareTier' | 'stops'>>
+    patch: Partial<Pick<TransitLine, 'name' | 'color' | 'fleetSize' | 'fareTier' | 'stops' | 'schedule'>>
   ): boolean {
     const line = this.transitLines.find((l) => l.id === lineId);
     if (!line) return false;
@@ -1765,12 +1800,26 @@ export class WorldState implements WorldContext {
     if (patch.fareTier !== undefined) {
       line.fareTier = patch.fareTier;
     }
+    if (patch.schedule !== undefined) {
+      line.schedule = patch.schedule;
+    }
     if (patch.stops !== undefined) {
       line.stops = patch.stops.map((s) => ({ x: s.x, y: s.y }));
       line.customEdited = true;
     }
     evaluateCitySystems(this, { reuseBorders: true });
     return true;
+  }
+
+  public cycleTransitLineSchedule(lineId: string): TransitScheduleMode | null {
+    const line = this.transitLines.find((l) => l.id === lineId);
+    if (!line) return null;
+    const cur = line.schedule ?? 'all_day';
+    const curIdx = TRANSIT_SCHEDULE_ORDER.indexOf(cur);
+    const next = TRANSIT_SCHEDULE_ORDER[(curIdx + 1) % TRANSIT_SCHEDULE_ORDER.length];
+    line.schedule = next;
+    evaluateCitySystems(this, { reuseBorders: true });
+    return next;
   }
 
   public deleteTransitLine(lineId: string): boolean {
@@ -5074,6 +5123,7 @@ export class WorldState implements WorldContext {
               topBottlenecks: c.commuteStats.topBottlenecks.map((b) => ({ ...b })),
             }
           : undefined,
+        rushHourSurgeTolls: Boolean(c.rushHourSurgeTolls),
       })),
       units: this.units.map((u) => ({ ...u })),
       weather: this.weather.map((w) => ({ ...w })),
@@ -5085,10 +5135,15 @@ export class WorldState implements WorldContext {
       districts: this.districts.map((d) => ({
         ...d,
         archTheme: d.archTheme ?? 'auto_era',
+        congestionTier: d.congestionTier ?? 'off',
         policies: { ...d.policies },
       })),
       transitLines: this.transitLines.map((tl) => ({
         ...tl,
+        schedule: tl.schedule ?? 'all_day',
+        headwayMin: tl.headwayMin,
+        overcrowded: Boolean(tl.overcrowded),
+        stationTransferBonus: tl.stationTransferBonus ?? 0,
         from: { ...tl.from },
         to: { ...tl.to },
         path: tl.path ? tl.path.map((p) => ({ ...p })) : undefined,
@@ -5314,12 +5369,14 @@ export class WorldState implements WorldContext {
               .filter((b) => b && typeof b.remainingTicks === 'number' && b.remainingTicks > 0)
               .map((b) => ({ ...b }))
           : undefined,
+        rushHourSurgeTolls: Boolean(c.rushHourSurgeTolls),
       };
     });
     this.districts = Array.isArray(snap.districts)
       ? snap.districts.map((d) => ({
           ...d,
           archTheme: (d.archTheme ?? 'auto_era') as DistrictArchTheme,
+          congestionTier: (d.congestionTier ?? 'off') as CongestionPricingTier,
           policies: { ...createDefaultDistrictPolicies(), ...(d.policies ?? {}) },
         }))
       : [];
@@ -5338,6 +5395,11 @@ export class WorldState implements WorldContext {
                   : '#22d3ee'),
           fleetSize: typeof tl.fleetSize === 'number' && tl.fleetSize >= 1 ? tl.fleetSize : 1,
           fareTier: tl.fareTier ?? 'standard',
+          schedule: (tl.schedule ?? 'all_day') as TransitScheduleMode,
+          headwayMin: typeof tl.headwayMin === 'number' ? tl.headwayMin : undefined,
+          overcrowded: Boolean(tl.overcrowded),
+          stationTransferBonus:
+            typeof tl.stationTransferBonus === 'number' ? tl.stationTransferBonus : 0,
           serviceKind: tl.serviceKind ?? (tl.mode === 'freight_rail' ? 'freight' : 'passenger'),
           customEdited: Boolean(tl.customEdited),
           from: { ...tl.from },

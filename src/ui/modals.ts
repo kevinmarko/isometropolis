@@ -40,12 +40,18 @@ import {
   getMegaWonderUnlockStatus,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
+import {
+  CONGESTION_TIER_DEFS,
+  CONGESTION_TIER_ORDER,
+  TRANSIT_SCHEDULE_DEFS,
+} from '../sim/transitEconomics.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import {
   BridgeKind,
   BusinessDealId,
   CityOrdinanceId,
   CivicDilemma,
+  CongestionPricingTier,
   Coord,
   DeityAspectId,
   DepartmentBudgetId,
@@ -236,6 +242,16 @@ export class ModalsController {
       const state = this.deps.getState();
       const chosen = state.getChosenCiv();
 
+      if (op === 'toggle-surge-tolls') {
+        const active = state.toggleRushHourSurgeTolls(chosen.id);
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          `Rush-Hour Surge Tolls ${active ? 'enabled (1.75× peak)' : 'disabled'}.`,
+          'click'
+        );
+        return;
+      }
+
       if (op === 'auto-line') {
         const hubs: Coord[] = [];
         const candidates: Coord[] = [];
@@ -300,6 +316,15 @@ export class ModalsController {
           this.renderCityHall();
           this.deps.onStateMutated(`${line.name ?? line.id} fare set to ${nextFare}.`, 'click');
         }
+      } else if (op === 'schedule-cycle') {
+        const nextSched = state.cycleTransitLineSchedule(lineId);
+        if (nextSched) {
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            `${line.name ?? line.id} schedule set to ${TRANSIT_SCHEDULE_DEFS[nextSched].shortLabel}.`,
+            'click'
+          );
+        }
       } else if (op === 'delete') {
         if (state.deleteTransitLine(lineId)) {
           this.renderCityHall();
@@ -342,6 +367,22 @@ export class ModalsController {
       if (state.setDistrictTheme(activeId, theme)) {
         this.renderCityHall();
         this.deps.onStateMutated(`District architectural theme updated.`, 'click');
+      }
+    });
+
+    this.districtEditor.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-congestion-tier]');
+      if (!btn) return;
+      const tier = btn.dataset.congestionTier as CongestionPricingTier | undefined;
+      const activeId = Number(this.districtSelect.value);
+      if (!tier || !activeId) return;
+      const state = this.deps.getState();
+      if (state.setDistrictCongestionTier(activeId, tier)) {
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          `District congestion cordon set to ${CONGESTION_TIER_DEFS[tier].label}.`,
+          'click'
+        );
       }
     });
 
@@ -689,23 +730,39 @@ export class ModalsController {
       const cStats = chosen.commuteStats ?? state.commuteStatsByCiv.get(chosen.id);
       const civLines = state.transitLines.filter((l) => l.civId === chosen.id);
       const ms = cStats?.modeSplitPct;
+      const surgeOn = Boolean(chosen.rushHourSurgeTolls);
+      const cordonGold = cStats?.congestionZoneGold ?? 0;
+      const expressCount =
+        cStats?.expressLineCount ?? civLines.filter((l) => l.schedule === 'rush_express').length;
+      const crowdedCount =
+        cStats?.overcrowdedLineCount ?? civLines.filter((l) => l.overcrowded).length;
+      const surgeBtnHtml = `<button type="button" class="mini-btn" data-transit-op="toggle-surge-tolls" aria-pressed="${surgeOn ? 'true' : 'false'}" title="Scale Toll Booth fees 1.75x in Morning/Evening Rush and 0.85x at Quiet Night">${surgeOn ? '⚡ Surge Tolls: ON (1.75×)' : '🛣️ Surge Tolls: OFF'}</button>`;
       const splitHtml = cStats && ms
         ? `<div class="regional-card" style="margin-bottom:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
               <strong>🚦 Mode Split &amp; Network Performance</strong>
-              <button type="button" class="mini-btn" data-transit-op="auto-line">+ Connect Custom Line</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${surgeBtnHtml}
+                <button type="button" class="mini-btn" data-transit-op="auto-line">+ Connect Custom Line</button>
+              </div>
             </div>
             <div class="insp-k" style="margin-top:4px;">
-              Avg Commute: <strong>${cStats.avgCommuteMin}m</strong> · Ridership: <strong>${cStats.transitRidership}</strong> · Farebox: <strong>+${cStats.transitFareGold}🪙 / -${cStats.transitUpkeepGold}🪙 (${cStats.fareboxRecoveryPct}%)</strong> · Tolls: <strong>+${cStats.totalTollGold}🪙</strong> · Pavement: <strong>${cStats.avgRoadCondition}%</strong> (${cStats.potholedRoadCount} potholes) · Avg Noise: <strong>${cStats.avgNoise} dB</strong>
+              Avg Commute: <strong>${cStats.avgCommuteMin}m</strong> · Ridership: <strong>${cStats.transitRidership}</strong> · Farebox: <strong>+${cStats.transitFareGold}🪙 / -${cStats.transitUpkeepGold}🪙 (${cStats.fareboxRecoveryPct}%)</strong> · Tolls: <strong>+${cStats.totalTollGold}🪙${cStats.rushSurgeActive ? ' ⚡' : ''}</strong> · Cordon: <strong>+${cordonGold}🪙</strong> · Express: <strong>${expressCount}</strong> · Overcrowded: <strong>${crowdedCount > 0 ? `⚠️ ${crowdedCount} &gt;90% load` : '0 (&le;90% load)'}</strong>
+            </div>
+            <div class="insp-k" style="margin-top:4px;">
+              Pavement: <strong>${cStats.avgRoadCondition}%</strong> (${cStats.potholedRoadCount} potholes) · Avg Noise: <strong>${cStats.avgNoise} dB</strong>
             </div>
             <div class="insp-k" style="margin-top:4px;">
               🚶 Walk <strong>${ms.walk}%</strong> · 🚗 Car <strong>${ms.car}%</strong> · 🛣️ Hwy <strong>${ms.highway}%</strong> · 🅿️ P&amp;R <strong>${ms.park_and_ride}%</strong> · 🚌 Bus <strong>${ms.bus}%</strong> · 🚋 Tram <strong>${ms.tram}%</strong> · 🚇 Sub <strong>${ms.subway}%</strong> · 🚆 Rail <strong>${ms.rail}%</strong> · ⛴️ Ferry <strong>${ms.ferry}%</strong>
             </div>
           </div>`
         : `<div class="regional-card" style="margin-bottom:8px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
               <span class="insp-k">Build Roads, Transit Depots, Rail Stations, Tram Stops, or Ferry Terminals to track OD Mode Split.</span>
-              <button type="button" class="mini-btn" data-transit-op="auto-line">+ Connect Line</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                ${surgeBtnHtml}
+                <button type="button" class="mini-btn" data-transit-op="auto-line">+ Connect Line</button>
+              </div>
             </div>
           </div>`;
       const linesHtml =
@@ -715,16 +772,21 @@ export class ModalsController {
               .map((l) => {
                 const fleet = l.fleetSize ?? 1;
                 const fare = l.fareTier ?? 'standard';
+                const sched = l.schedule ?? 'all_day';
+                const schedLabel = TRANSIT_SCHEDULE_DEFS[sched]?.shortLabel ?? '🕒 All-Day';
+                const headway = l.headwayMin ?? 10;
+                const hasHubBonus = (l.stationTransferBonus ?? 0) > 0 || Boolean(l.isTransferHub);
                 const label = l.name ?? `${l.mode.toUpperCase()} (${l.from.x},${l.from.y}→${l.to.x},${l.to.y})`;
                 return `<div class="regional-card">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                     <strong><span class="civ-dot" style="background:${l.color ?? '#22d3ee'}"></span>${esc(label)}</strong>
-                    <span class="insp-k">${l.riders} riders · ${l.peakLoadPct ?? 0}% load${l.isTransferHub ? ' · ★Hub' : ''}</span>
+                    <span class="insp-k">Every ${headway}m · ${l.riders} riders · ${l.peakLoadPct ?? 0}% load${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}</span>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                     <button type="button" class="mini-btn" data-transit-op="fleet-down" data-line-id="${esc(l.id)}" title="Decrease fleet">− Fleet</button>
                     <span class="insp-k"><strong>${fleet}</strong> veh</span>
                     <button type="button" class="mini-btn" data-transit-op="fleet-up" data-line-id="${esc(l.id)}" title="Increase fleet">+ Fleet</button>
+                    <button type="button" class="mini-btn" data-transit-op="schedule-cycle" data-line-id="${esc(l.id)}" title="Cycle line schedule">${esc(schedLabel)}</button>
                     <button type="button" class="mini-btn" data-transit-op="fare-cycle" data-line-id="${esc(l.id)}" title="Cycle fare tier">Fare: ${esc(fare)}</button>
                     <button type="button" class="mini-btn" data-transit-op="delete" data-line-id="${esc(l.id)}" title="Delete line">✕</button>
                   </div>
@@ -863,6 +925,31 @@ export class ModalsController {
         const pol = toggle.dataset.districtPolicy as keyof DistrictPolicies | undefined;
         if (pol) toggle.checked = Boolean(activeDist.policies?.[pol]);
       }
+
+      let congRow = document.getElementById('city-district-congestion-row');
+      if (!congRow) {
+        congRow = document.createElement('div');
+        congRow.id = 'city-district-congestion-row';
+        congRow.className = 'ord-row';
+        congRow.style.marginTop = '8px';
+        congRow.style.flexWrap = 'wrap';
+        congRow.style.gap = '8px';
+        this.districtEditor.appendChild(congRow);
+      }
+      const curCongTier: CongestionPricingTier = activeDist.congestionTier ?? 'off';
+      const curCongDef = CONGESTION_TIER_DEFS[curCongTier] ?? CONGESTION_TIER_DEFS.off;
+      const tierBtnsHtml = CONGESTION_TIER_ORDER.map((tier) => {
+        const def = CONGESTION_TIER_DEFS[tier];
+        const active = tier === curCongTier;
+        return `<button type="button" class="${active ? 'primary-btn' : 'mini-btn'}" data-congestion-tier="${tier}" aria-pressed="${active ? 'true' : 'false'}">${esc(def.shortLabel)}</button>`;
+      }).join('');
+      congRow.innerHTML = `
+        <div>
+          <strong>Congestion Pricing Cordon</strong>
+          <div class="city-subhint">${esc(curCongDef.summary)}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${tierBtnsHtml}</div>
+      `;
     }
 
     this.citySectorTbody.innerHTML = sys.sectors

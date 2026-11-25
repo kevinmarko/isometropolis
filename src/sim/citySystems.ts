@@ -27,6 +27,7 @@ import {
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
+import { getDistrictStreetReliefMult } from './transitEconomics.ts';
 import {
   BorderEdgeConnection,
   CityDistrict,
@@ -2728,6 +2729,10 @@ export function evaluateCitySystems(
       if (prev.color) line.color = prev.color;
       if (prev.fleetSize) line.fleetSize = prev.fleetSize;
       if (prev.fareTier) line.fareTier = prev.fareTier;
+      if (prev.schedule) line.schedule = prev.schedule;
+      if (prev.overcrowded !== undefined) line.overcrowded = prev.overcrowded;
+      if (prev.headwayMin !== undefined) line.headwayMin = prev.headwayMin;
+      if (prev.stationTransferBonus !== undefined) line.stationTransferBonus = prev.stationTransferBonus;
     }
   }
 
@@ -2988,6 +2993,7 @@ export function evaluateCitySystems(
     const transitRelief = 1 - Math.min(0.5, (t.transitCoverage ?? 0) * 0.005);
     const subwayOverheadMult = connectedTunnel[idx] ? 0.8 : 1.0;
     const distTransitMult = district?.policies.freeTransitPass ? 0.75 : 1.0;
+    const distCongestionMult = getDistrictStreetReliefMult(district?.congestionTier, rushHour.id);
     const connMult = t.roadConnected ? 1.0 : 0.45;
     t.trafficLoad = clamp(
       Math.round(
@@ -2998,6 +3004,7 @@ export function evaluateCitySystems(
           transitRelief *
           subwayOverheadMult *
           distTransitMult *
+          distCongestionMult *
           connMult) /
           tierCap) *
           1.45
