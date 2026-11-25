@@ -30,6 +30,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/simulation_expansion.test.ts', // ~11 s
   'src/__tests__/expansionFeatures.test.ts', // ~10 s
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
+  'src/__tests__/aiGrowth.test.ts', // ~30 s: 150-tick whole-world AI sim
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
 ];
 
