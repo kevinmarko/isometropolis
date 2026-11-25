@@ -224,9 +224,9 @@ function assertValidBatch(batch: GeoBatch, label: string): void {
 
 describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', () => {
   it('R2: all 35 dynamic archetypes have finite geometry, grounded min.y, and articulated aLimb attributes', () => {
-    expect(ARCHETYPE_IDS.length).toBe(52);
+    expect(ARCHETYPE_IDS.length).toBe(58);
     const geos = createArchetypeGeometries();
-    const waterIds = new Set(['ferry', 'cargo_ship', 'boat', 'warship', 'steamship', 'canoe', 'trireme', 'kraken']);
+    const waterIds = new Set(['ferry', 'cargo_ship', 'boat', 'warship', 'steamship', 'canoe', 'trireme', 'dreadnought', 'kraken']);
 
     for (const id of ARCHETYPE_IDS) {
       const g = geos[id];
@@ -318,7 +318,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
       ['archer', 22.5, 23.5, 'dynamic-rifleman'],
       ['ranger', 23.5, 23.5, 'dynamic-ranger'],
       ['mage', 24.5, 23.5, 'dynamic-mage'],
-      ['cavalry', 25.5, 23.5, 'dynamic-cavalry'],
+      ['cavalry', 25.5, 23.5, 'dynamic-hussar'],
       ['paladin', 26.5, 23.5, 'dynamic-paladin'],
       ['avatar', 27.5, 23.5, 'dynamic-avatar'],
       ['wildlife', 28.5, 23.5, 'dynamic-wildlife'],
@@ -884,6 +884,10 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
       'bowman',
       'chariot',
       'ram',
+      'hussar',
+      'celestial',
+      'starbow',
+      'pegasus',
     ] as const;
 
     const geos = createArchetypeGeometries();

@@ -70,13 +70,21 @@ type RoleKit = Partial<Record<UnitRole, ArchetypeId>>;
 const TRIBAL_KIT: RoleKit = { soldier: 'tribesman', archer: 'hunter', cavalry: 'chariot', siege: 'ram', warship: 'canoe' };
 /** Age II (Classical Antiquity): hoplites, Scythian bowmen, chariots, ballistae, triremes. */
 const CLASSICAL_KIT: RoleKit = { soldier: 'hoplite', archer: 'bowman', cavalry: 'chariot', siege: 'ballista', warship: 'trireme' };
-/** Age IV+ (Modern Metropolis, Astral Pantheon): gunpowder gear. */
-const GUNPOWDER_KIT: RoleKit = { soldier: 'musketeer', archer: 'rifleman', siege: 'cannon', warship: 'steamship' };
+/** Age IV (Modern Metropolis): gunpowder gear and hussars. */
+const GUNPOWDER_KIT: RoleKit = { soldier: 'musketeer', archer: 'rifleman', cavalry: 'hussar', siege: 'cannon', warship: 'steamship' };
+/** Age V (Astral Pantheon): marble, gold and violet crystal, after the game's Celestial Paladin, Solar Cannon and Star Dreadnought. */
+const ASTRAL_KIT: RoleKit = {
+  soldier: 'celestial',
+  archer: 'starbow',
+  cavalry: 'pegasus',
+  siege: 'solar_cannon',
+  warship: 'dreadnought',
+};
 /**
  * Per-era model swaps. Age III (Medieval Kingdom) uses the base models in UNIT_ARCH_MAP, as
  * does any role a kit leaves out (sapper, ranger, paladin, mage, monsters, civilians).
  */
-const ERA_KIT: Record<EraId, RoleKit> = { 1: TRIBAL_KIT, 2: CLASSICAL_KIT, 3: {}, 4: GUNPOWDER_KIT, 5: GUNPOWDER_KIT };
+const ERA_KIT: Record<EraId, RoleKit> = { 1: TRIBAL_KIT, 2: CLASSICAL_KIT, 3: {}, 4: GUNPOWDER_KIT, 5: ASTRAL_KIT };
 
 /**
  * Archetype for a live unit: raiding infantry first, then the unit's era kit, then the role's

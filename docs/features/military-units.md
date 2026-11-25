@@ -145,13 +145,40 @@ Every unit now resolves its model through `resolveUnitArch(u)` in `src/render3d/
     - adds tribesman, hunter, hoplite, bowman, chariot and ram to the `animatedMinY` sweep.
 - **Why the chariot is over the cavalry budget:** two horses cost about 190 tris each. The first draft was 822. Hidden detail was cut to reach 660: crew legs behind the breastwork, the axle and hubs under the floor, saddle-cloth hems, reins, and the horses' ears (the plume replaces them).
 
+## Round 4: Age IV cavalry and the Age V kit
+- `GUNPOWDER_KIT` now also maps cavalry to **hussar**.
+- Age V gets its own `ASTRAL_KIT` instead of reusing the gunpowder kit. Its looks follow the game's own Age V names in `sim/constants.ts`: "Celestial Paladin", "Solar Cannon", "Star Dreadnought".
+
+| Archetype | Replaces (era) | Scale | Tris | Look | Realm colour on |
+|-----------|----------------|------:|-----:|------|-----------------|
+| hussar | cavalry (IV) | 1.4 | 544 | Black horse (`addHorse`), pointed shabraque with a cream edge, sheepskin, white breeches, black boots, gold frogging, pelisse with fur trim, moustache, busby with a bag and a plume, curved sabre raised | Shabraque, dolman, pelisse (dark), raised sleeve, busby bag |
+| celestial | soldier (V) | 1.45 | 366 | Marble plate, flared gold-rimmed pauldrons, smooth helm with a **glowing visor** and gold crest fin, **glowing halo**, glaive with a violet crystal blade, hexagonal shield with a glowing six-point star | Tabard, shield field |
+| starbow | archer (V) | 1.45 | 296 | Marble helm with a glowing visor and a swept realm fin, marble shoulder plate, gold-hemmed cloak, a crystal floating over the shoulder, **bow and string of violet light** with a gold grip | Tunic (mid realm), cloak, fin |
+| pegasus | cavalry (V) | 1.4 | 522 | White horse with a gold mane and hooves and a forehead gem, **feathered wings with gold leading edges that flap (wing roll) while moving**, celestial rider with a halo, lance of light | Caparison, rider's surcoat, pennant |
+| solar_cannon | siege (V) | 1.25 | 266 | Marble hover sled on four **glowing anti-grav pads** (they touch the ground), gold mounts, marble barrel with three gold rings, violet crystal focus lens, **sky-facing gold solar dish** with a glowing core. Static. | Sled side panels, guidon |
+| dreadnought | warship (V) | 1.0 | 314 | Marble hull, **glowing violet keel line**, stepped marble citadel with gold tiers and night-lit windows, crystal spire, twin-gun turret, gold ram blade | Two big **solar fins** on gold spars (they flex under way), stern ensign |
+
+- **New helper:** `halo()`, a flat double-sided ring (4 tris per segment).
+- **Registered in `types.ts`:** 58 archetypes.
+  - Pool caps: celestial 128, starbow 96, hussar 64, pegasus 48, dreadnought 32, solar cannon 24.
+  - All six are tinted. All are animated except the solar cannon.
+- **Existing models unchanged:** a geometry hash of all 52 earlier archetypes is identical before and after.
+- **Tests:**
+  - `militaryUnitArch.test.ts`: Age IV cavalry → hussar, the full Age V kit, raiding pegasi, and the six new models in the budget and tint check.
+  - `r2_people_miracles_render.test.ts`:
+    - expects 58 archetypes;
+    - its era-4 cavalry now spawns `dynamic-hussar`;
+    - treats the dreadnought as a water model;
+    - adds hussar, celestial, starbow and pegasus to the `animatedMinY` sweep. The pegasus wings use the wing-roll branch of that check.
+- **Lab captures:** `v4_era4_close.png`, `v4_era5_close.png`, `v4_era5_detail.png`, `v4_dreadnought.png` and `v4_era5_night.png`. At night the Age V army reads as halos, crystals and bows of light.
+
 ## Not done / follow-ups
-- **Era IV cavalry** (dragoons or hussars) and an era V "astral" kit.
+- **Age IV naming mismatch.** The game calls its Age IV units "Aegis Vanguard", "Pulse Artillery" and "Aegis Cruiser", which is near-future, while the art kit is 19th-century gunpowder (musketeer, cannon, ironclad, hussar). Either the names or the models could move. That's a design call.
 - **A dedicated era I cavalry.** Ages I and II share the chariot. A bareback horse archer would be a more "tribal" Age I option.
 - **Mage, dragon, behemoth and kraken** have no era variants. Monsters are era-less by design.
 
 ## Verification
-- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`. Round 3: 30 files, 635 tests pass; `npm run test:fast` (what CI runs) 152.
+- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`. Round 3: 30 files, 635 tests pass; `npm run test:fast` (what CI runs) 152. Round 4, on `main` after the gameplay overhaul: 36 files, 682 tests; `test:fast` 199.
 - Visual check:
   - A throwaway lab page in `captures/military-units/` (git-ignored) renders every model with the real `getDynamicVehicleMaterial()`, in 4 realm colours, at game zoom (2.8) and close up.
   - It compares against `main` in a second worktree.

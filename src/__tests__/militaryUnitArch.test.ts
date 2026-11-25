@@ -12,8 +12,8 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
       1: ['tribesman', 'hunter', 'chariot', 'ram', 'canoe'],
       2: ['hoplite', 'bowman', 'chariot', 'ballista', 'trireme'],
       3: ['soldier', 'archer', 'cavalry', 'siege', 'warship'],
-      4: ['musketeer', 'rifleman', 'cavalry', 'cannon', 'steamship'],
-      5: ['musketeer', 'rifleman', 'cavalry', 'cannon', 'steamship'],
+      4: ['musketeer', 'rifleman', 'hussar', 'cannon', 'steamship'],
+      5: ['celestial', 'starbow', 'pegasus', 'solar_cannon', 'dreadnought'],
     };
     for (const era of [1, 2, 3, 4, 5] as EraId[]) {
       const [soldier, archer, cavalry, siege, warship] = kits[era];
@@ -46,6 +46,7 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
     expect(arch('cavalry', 3, true)).toBe('cavalry');
     expect(arch('cavalry', 1, true)).toBe('chariot');
     expect(arch('siege', 4, true)).toBe('cannon');
+    expect(arch('cavalry', 5, true)).toBe('pegasus');
     expect(arch('villager', 3)).toBe('pedestrian');
   });
 
@@ -54,6 +55,7 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
     const ids = [
       ...['tribesman', 'hunter', 'hoplite', 'bowman', 'chariot', 'ram', 'ballista', 'canoe', 'trireme'],
       ...['musketeer', 'rifleman', 'sapper', 'ranger', 'raider', 'paladin', 'cannon', 'steamship'],
+      ...['hussar', 'celestial', 'starbow', 'pegasus', 'solar_cannon', 'dreadnought'],
     ] as const;
     for (const id of ids) {
       const g = geos[id];

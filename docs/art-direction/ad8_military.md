@@ -42,19 +42,19 @@ Scope: the instanced unit models in `src/render3d/dynamic/militaryModels.ts`. Th
   - 0.01–1.05: amber window glow, night only. **Not** for magic.
   - 1.05–2.85: self-coloured glow, night only (lanterns).
   - Above 2.85: emergency strobes.
-- This pass adds an **arcane band** (`aEmis > 4.5`). It is a self-coloured, slowly breathing glow that also shows **in daylight** and gets stronger at night. Use it only for magic: the mage crystal, monster eyes and the magma core.
+- This pass adds an **arcane band** (`aEmis > 4.5`). It is a self-coloured, slowly breathing glow that also shows **in daylight** and gets stronger at night. Use it only for magic: the mage crystal, monster eyes, the magma core, the paladin's cross and the Age V astral kit (halos, crystals, light weapons).
 - Use the 1.05–2.85 band for things that should light up only at night, such as the warship stern lantern.
 
 ## Era
 Five roles change kit with the unit's era (`UnitAgent.era`). The table is `ERA_KIT` in `pedestrians.ts`, read by `resolveUnitArch()`.
 
-| Role | I Dawn Tribes | II Classical Antiquity | III Medieval Kingdom | IV–V Modern / Astral |
-|------|---------------|------------------------|----------------------|----------------------|
-| soldier | tribesman | hoplite | soldier (knight) | musketeer |
-| archer | hunter | bowman | archer (longbow) | rifleman |
-| cavalry | chariot | chariot | cavalry (lancer) | cavalry |
-| siege | ram | ballista | siege (trebuchet) | cannon |
-| warship | canoe | trireme | warship (galley) | steamship |
+| Role | I Dawn Tribes | II Classical Antiquity | III Medieval Kingdom | IV Modern Metropolis | V Astral Pantheon |
+|------|---------------|------------------------|----------------------|----------------------|-------------------|
+| soldier | tribesman | hoplite | soldier (knight) | musketeer | celestial |
+| archer | hunter | bowman | archer (longbow) | rifleman | starbow |
+| cavalry | chariot | chariot | cavalry (lancer) | hussar | pegasus |
+| siege | ram | ballista | siege (trebuchet) | cannon | solar_cannon |
+| warship | canoe | trireme | warship (galley) | steamship | dreadnought |
 
 - **Age I, materials before metal:** skin and war paint, hide, fur, flint, bone and feathers. Silhouette hooks:
   - tribesman: tall oval shield and feathers;
@@ -71,7 +71,18 @@ Five roles change kit with the unit's era (`UnitAgent.era`). The table is `ERA_K
   - war paint and headbands; dyed tunics and hide cloaks; shield faces; crests and caps;
   - saddle-cloths and plumes; the ram's hide roof; the ballista platform;
   - sails and paddler tunics.
-- **From Age IV:** realm colour moves to coats, funnel bands and guidons, so ownership still reads at a glance.
+- **Age IV, gunpowder:** realm colour moves to coats, funnel bands and guidons, so ownership still reads at a glance.
+  - The hussar completes the kit: black horse, realm shabraque and dolman, gold frogging, a pelisse slung over one shoulder, a busby and a raised sabre.
+- **Age V, Astral Pantheon:** marble, gold and violet crystal, taken from the era's own city palette (violet `#8b5cf6` roofs, marble walls, golden aqueducts).
+  - The game's names are the brief: "Celestial Paladin", "Solar Cannon", "Star Dreadnought".
+  - Silhouette hooks:
+    - celestial: a **glowing halo** floating above the helm;
+    - starbow: a bow made of light;
+    - pegasus: spread feathered wings;
+    - solar cannon: a sky-facing gold dish;
+    - dreadnought: two realm solar fins and a crystal spire.
+  - Glow: halos, visors, crystals, the bow of light, hover pads and the keel line use the arcane band, so the army reads by day and turns into a field of lights at night. The dreadnought's citadel windows use the night-only lantern band.
+  - Realm colour sits on tabards, cloaks, the helm fin, shield fields, caparisons, the sled's side panels, solar fins and pennants. Marble and gold stay untinted.
 - Sapper, ranger, paladin, raider, mage and the monsters are the same in every era.
 
 ## Role variants

@@ -62,6 +62,12 @@ export interface MilitaryGeoBuilder {
 }
 
 export type MilitaryArchetypeId =
+  | 'hussar'
+  | 'celestial'
+  | 'starbow'
+  | 'pegasus'
+  | 'solar_cannon'
+  | 'dreadnought'
   | 'tribesman'
   | 'hunter'
   | 'chariot'
@@ -129,6 +135,11 @@ const LINEN = rgb('#ebe3cc');
 const LINEN_DK = rgb('#cfc4a6');
 const SINEW = rgb('#b8a27a');
 const SLIT = rgb('#1f2430');
+// Age V (Astral Pantheon): marble, gold and violet crystal, matching the era's spires and roofs
+const MARBLE = rgb('#eef1f5');
+const MARBLE_DK = rgb('#b8c0cc');
+const ASTRAL = rgb('#a78bfa');
+const HALO_GOLD = rgb('#ffe39a');
 
 /** aEmis value for the arcane (day + night, breathing) glow band. */
 const ARCANE = 5.0;
@@ -389,6 +400,18 @@ function flatOar(b: MilitaryGeoBuilder, a: V3, c: V3, w0: number, w1: number, p:
   const C0 = add(c, mul(side, w1 * 0.5)), C1 = sub(c, mul(side, w1 * 0.5));
   dtri(b, A0, C0, C1, WOOD, WOOD_DK, p);
   dtri(b, A0, C1, A1, WOOD, WOOD_DK, p);
+}
+
+/** Flat double-sided ring lying horizontally at c (a halo). 4 * seg tris. */
+function halo(b: MilitaryGeoBuilder, c: V3, rOut: number, rIn: number, seg: number, color: RGB, p: Paint = {}): void {
+  const at = (r: number, i: number): V3 => {
+    const ang = (i / seg) * Math.PI * 2;
+    return [c[0] + Math.cos(ang) * r, c[1], c[2] + Math.sin(ang) * r];
+  };
+  for (let i = 0; i < seg; i++) {
+    dtri(b, at(rOut, i), at(rOut, i + 1), at(rIn, i + 1), color, color, p);
+    dtri(b, at(rOut, i), at(rIn, i + 1), at(rIn, i), color, color, p);
+  }
 }
 
 /** Half-width of a VehicleGeoBuilder.shipHull at deck level for a given z (same stations). */
@@ -1639,6 +1662,227 @@ function buildTrireme(b: MilitaryGeoBuilder): void {
 }
 
 // ---------------------------------------------------------------------------
+// Age IV cavalry (completes the gunpowder kit) and the Age V (Astral Pantheon) kit
+// ---------------------------------------------------------------------------
+/** Age IV+ light cavalry: black horse, realm shabraque, dolman with gold frogging, pelisse, busby, raised sabre. */
+function buildHussar(b: MilitaryGeoBuilder): void {
+  const black = rgb('#1c1a1d');
+  const glove = rgb('#f0ead8');
+  addHorse(b, 0, 0, rgb('#2a211c'), rgb('#151010'), rgb('#1c1815'));
+  // Shabraque: realm saddle cloth with a cream edge and pointed rear flaps, sheepskin on top
+  b.box(0, 0.050, -0.010, 0.036, 0.022, 0.050, REALM, { t: 1 });
+  b.box(0, 0.048, -0.010, 0.037, 0.004, 0.051, CREAM);
+  for (const s of [-1, 1]) {
+    dtri(b, [s * 0.0185, 0.072, -0.035], [s * 0.0185, 0.050, -0.035], [s * 0.0185, 0.050, -0.052], REALM, REALM, { t: 1 });
+  }
+  b.box(0, 0.071, -0.006, 0.024, 0.005, 0.028, CREAM);
+
+  // Rider: white breeches, black boots, realm dolman with gold frogging and sash
+  for (const s of [-1, 1]) {
+    beam(b, [s * 0.010, 0.080, -0.004], [s * 0.022, 0.054, 0.006], 0.008, 0.009, CREAM);
+    b.box(s * 0.022, 0.044, 0.006, 0.009, 0.014, 0.012, black);
+  }
+  b.taperedBox(0, 0.076, -0.004, 0.027, 0.019, 0.034, 0.021, 0.030, 0, REALM, { t: 1 });
+  for (const y of [0.084, 0.090, 0.096]) b.box(0, y, 0.0068, 0.020, 0.0022, 0.0015, GOLD);
+  b.box(0, 0.078, -0.004, 0.029, 0.005, 0.0215, GOLD);
+  // Pelisse slung over the left shoulder: dark realm with white fur trim at hem and collar
+  b.box(-0.0175, 0.082, -0.007, 0.013, 0.026, 0.026, REALM_DK, { t: 1 });
+  b.box(-0.0175, 0.080, -0.007, 0.0135, 0.004, 0.0265, CREAM);
+  b.box(-0.0175, 0.106, -0.007, 0.0135, 0.004, 0.0265, CREAM);
+  b.box(-0.012, 0.082, 0.010, 0.007, 0.006, 0.007, glove);
+  // Head with a moustache; tall fur busby with a hanging realm bag and a white plume
+  b.box(0, 0.106, -0.004, 0.010, 0.005, 0.010, SKIN);
+  b.box(0, 0.109, -0.0035, 0.021, 0.020, 0.021, SKIN);
+  b.box(0, 0.113, 0.0072, 0.012, 0.0025, 0.0015, HAIR);
+  cyl(b, [0, 0.124, -0.004], [0, 0.148, -0.004], 0.0122, 0.0128, 8, black, { cap0: null });
+  beam(b, [0.004, 0.146, -0.004], [0.014, 0.133, -0.006], 0.006, 0.006, REALM, { t: 1, w1: 0.004, h1: 0.004 });
+  b.box(0, 0.144, 0.0075, 0.004, 0.004, 0.003, GOLD);
+  beam(b, [0, 0.146, 0.006], [0, 0.167, 0.003], 0.004, 0.004, CREAM, { w1: 0.006, h1: 0.006 });
+  // Right arm raised with a curved sabre (gold hilt, steel blade, swept tip)
+  beam(b, [0.0195, 0.103, -0.004], [0.026, 0.120, 0.004], 0.008, 0.009, REALM, { t: 1 });
+  b.box(0.026, 0.116, 0.005, 0.007, 0.006, 0.007, glove);
+  beam(b, [0.026, 0.118, 0.006], [0.026, 0.126, 0.007], 0.0028, 0.0028, GOLD);
+  beam(b, [0.026, 0.126, 0.007], [0.028, 0.170, 0.004], 0.0018, 0.0045, STEEL_LT);
+  beam(b, [0.028, 0.170, 0.004], [0.027, 0.182, -0.004], 0.0016, 0.0035, STEEL_LT, { w1: 0.0005, h1: 0.001 });
+}
+
+/** Age V soldier (the game's "Celestial Paladin"): marble plate, realm tabard, glowing halo, crystal glaive, star shield. */
+function buildCelestial(b: MilitaryGeoBuilder): void {
+  const { armL, armR } = addTrooper(b, { body: MARBLE, sleeve: MARBLE_DK, legs: MARBLE_DK, ampL: 0.15, ampR: 0.15 });
+  // Realm tabard with gold hem and belt
+  b.taperedBox(0, 0.024, 0, 0.033, 0.023, 0.036, 0.024, 0.046, 0, REALM, { t: 1 });
+  b.box(0, 0.023, 0, 0.0345, 0.004, 0.0245, GOLD);
+  b.box(0, 0.040, 0, 0.036, 0.005, 0.026, GOLD);
+  // Flared marble pauldrons with gold rims
+  for (const s of [-1, 1]) {
+    b.taperedBox(s * 0.0235, 0.064, 0, 0.012, 0.016, 0.020, 0.018, 0.012, 0, MARBLE);
+    b.box(s * 0.0235, 0.075, 0, 0.0205, 0.0025, 0.0185, GOLD);
+  }
+  // Smooth marble helm, glowing visor slit, gold crest fin
+  b.box(0, 0.077, 0.0005, 0.026, 0.026, 0.025, MARBLE);
+  b.taperedBox(0, 0.103, 0.0005, 0.026, 0.025, 0.016, 0.016, 0.006, 0, MARBLE);
+  b.box(0, 0.090, 0.0132, 0.018, 0.003, 0.0012, ASTRAL, { e: ARCANE });
+  b.taperedBox(0, 0.106, -0.001, 0.003, 0.020, 0.002, 0.030, 0.012, -0.004, GOLD);
+  // Halo: a glowing gold ring floating above the head (reads from the iso camera)
+  halo(b, [0, 0.128, -0.002], 0.015, 0.0105, 10, HALO_GOLD, { e: ARCANE });
+  // Glaive: marble shaft, gold collar, glowing violet crystal blade
+  beam(b, [0.026, 0.006, 0.010], [0.026, 0.142, 0.016], 0.0032, 0.0032, MARBLE_DK, { limb: armR });
+  b.box(0.026, 0.138, 0.0157, 0.0055, 0.006, 0.0055, GOLD, { limb: armR });
+  octa(b, [0.026, 0.158, 0.0167], 0.0045, 0.015, ASTRAL, { e: ARCANE, limb: armR }, 0.0024);
+  // Hexagonal shield: realm field, gold rim, glowing six-point star
+  const sc: V3 = [-0.032, 0.052, 0.008];
+  const sn = norm([-0.82, 0, 0.57]);
+  ovalShield(b, sc, sn, 0.017, 0.021, 6, 0.004, REALM, 1, MARBLE_DK, GOLD, armL);
+  const em = add(sc, mul(sn, 0.0024));
+  for (const a of [0, Math.PI / 3, -Math.PI / 3]) {
+    const dx = Math.sin(a) * 0.010, dy = Math.cos(a) * 0.010;
+    stripe(b, em, sn, -dx, -dy, dx, dy, 0.0026, ASTRAL, { e: ARCANE, limb: armL });
+  }
+}
+
+/** Age V archer: marble helm with a swept realm fin, realm cloak, floating crystal, a bow of violet light. */
+function buildStarbow(b: MilitaryGeoBuilder): void {
+  const { armL } = addTrooper(b, { body: REALM_MID, bodyT: 1, sleeve: MARBLE, legs: MARBLE_DK, ampL: 0.2, ampR: 0.6 });
+  b.box(0, 0.040, 0, 0.0335, 0.005, 0.0235, GOLD);
+  // Marble shoulder plate, realm cloak down the back with a gold hem
+  b.box(0, 0.068, -0.002, 0.043, 0.008, 0.026, MARBLE);
+  b.taperedBox(0, 0.026, -0.016, 0.046, 0.006, 0.040, 0.006, 0.046, 0.006, REALM, { t: 1 });
+  b.box(0, 0.0255, -0.017, 0.047, 0.004, 0.0075, GOLD);
+  // Marble helm with a glowing visor and a long swept-back realm fin
+  b.box(0, 0.077, 0.0005, 0.026, 0.026, 0.025, MARBLE);
+  b.box(0, 0.089, 0.0132, 0.020, 0.0035, 0.0012, ASTRAL, { e: ARCANE });
+  beam(b, [0, 0.103, 0.006], [0, 0.112, -0.030], 0.004, 0.010, REALM, { t: 1, w1: 0.002, h1: 0.003 });
+  // A crystal floats over the right shoulder
+  octa(b, [0.021, 0.114, -0.010], 0.0045, 0.0075, ASTRAL, { e: ARCANE });
+  // Bow of light: glowing violet limbs, gold grip, pale glowing string
+  const x = -0.027;
+  const bow: V3[] = [
+    [x, 0.008, 0.006],
+    [x, 0.026, 0.017],
+    [x, 0.050, 0.020],
+    [x, 0.074, 0.017],
+    [x, 0.092, 0.006],
+  ];
+  for (let i = 0; i < 4; i++) beam(b, bow[i], bow[i + 1], 0.003, 0.003, ASTRAL, { e: ARCANE, limb: armL });
+  b.box(x, 0.046, 0.020, 0.0055, 0.008, 0.0055, GOLD, { limb: armL });
+  beam(b, bow[0], bow[4], 0.0012, 0.0012, rgb('#ddd6fe'), { e: ARCANE, limb: armL });
+}
+
+/** Age V cavalry: winged white horse with a gold mane, celestial rider with a halo and a lance of light. */
+function buildPegasus(b: MilitaryGeoBuilder): void {
+  const nod = addHorse(b, 0, 0, rgb('#f4f1ea'), rgb('#e9c46a'), GOLD);
+  octa(b, [0, 0.1005, 0.064], 0.0025, 0.003, ASTRAL, { e: ARCANE, limb: nod });
+  // Short realm caparison with a gold hem, marble saddle
+  b.taperedBox(0, 0.048, -0.004, 0.038, 0.058, 0.034, 0.054, 0.024, 0, REALM, { t: 1 });
+  b.box(0, 0.046, -0.004, 0.039, 0.003, 0.059, GOLD);
+  b.box(0, 0.071, -0.006, 0.022, 0.006, 0.026, MARBLE_DK);
+  // Feathered wings from the withers; the wing roll (negative pivot y) flaps them in flight
+  const wing: Limb = [0.7, -0.072, 0];
+  const top = rgb('#fbfaf6'), under = rgb('#d9d3c4');
+  for (const s of [-1, 1]) {
+    const R: V3 = [s * 0.014, 0.072, 0.022];
+    const E: V3 = [s * 0.060, 0.102, 0.010];
+    const T: V3 = [s * 0.112, 0.118, -0.018];
+    const P1: V3 = [s * 0.092, 0.100, -0.040];
+    const P2: V3 = [s * 0.062, 0.086, -0.046];
+    const B: V3 = [s * 0.016, 0.072, -0.020];
+    for (const [p, q, r] of [[R, E, B], [E, P2, B], [E, T, P1], [E, P1, P2]] as Array<[V3, V3, V3]>) {
+      dtri(b, p, q, r, top, under, { limb: wing });
+    }
+    beam(b, R, E, 0.004, 0.004, GOLD, { limb: wing });
+    beam(b, E, T, 0.0035, 0.0035, GOLD, { w1: 0.0015, h1: 0.0015, limb: wing });
+  }
+  // Rider: marble armour, realm surcoat, gold belt, glowing visor, halo
+  for (const s of [-1, 1]) {
+    beam(b, [s * 0.010, 0.080, -0.004], [s * 0.022, 0.054, 0.006], 0.008, 0.009, MARBLE_DK);
+    b.box(s * 0.022, 0.044, 0.006, 0.009, 0.012, 0.013, MARBLE);
+    b.taperedBox(s * 0.0215, 0.100, -0.004, 0.015, 0.017, 0.010, 0.013, 0.009, 0, MARBLE);
+  }
+  b.taperedBox(0, 0.076, -0.004, 0.028, 0.019, 0.036, 0.021, 0.032, 0, REALM, { t: 1 });
+  b.box(0, 0.080, -0.004, 0.030, 0.005, 0.021, GOLD);
+  b.box(-0.021, 0.084, -0.002, 0.009, 0.022, 0.010, MARBLE);
+  b.box(0, 0.108, -0.004, 0.011, 0.004, 0.011, MARBLE_DK);
+  b.box(0, 0.111, -0.004, 0.022, 0.021, 0.022, MARBLE);
+  b.box(0, 0.121, 0.0072, 0.016, 0.003, 0.0012, ASTRAL, { e: ARCANE });
+  halo(b, [0, 0.141, -0.005], 0.014, 0.0098, 10, HALO_GOLD, { e: ARCANE });
+  // Lance of light: gold shaft, glowing crystal point, realm pennant
+  beam(b, [0.021, 0.104, -0.004], [0.023, 0.088, 0.012], 0.009, 0.009, MARBLE);
+  beam(b, [0.024, 0.076, -0.040], [0.024, 0.122, 0.108], 0.004, 0.004, GOLD);
+  cyl(b, [0.024, 0.122, 0.108], [0.024, 0.130, 0.130], 0.005, 0, 4, ASTRAL, { e: ARCANE, cap0: ASTRAL });
+  pennant(b, 0.024, 0.124, 0.098, 0.013, 0.024, 0, -1, REALM, { t: 1 });
+}
+
+/** Age V siege (the game's "Solar Cannon"): hover sled on glowing pads, ringed barrel, crystal lens, solar dish. */
+function buildSolarCannon(b: MilitaryGeoBuilder): void {
+  // Four glowing anti-grav pads carry the sled (they touch the ground, so minY = 0)
+  for (const x of [-0.030, 0.030]) for (const z of [-0.040, 0.040]) b.box(x, 0, z, 0.018, 0.004, 0.018, ASTRAL, { e: ARCANE });
+  b.taperedBox(0, 0.004, 0, 0.074, 0.104, 0.064, 0.090, 0.016, 0, MARBLE_DK);
+  b.box(0, 0.020, 0, 0.066, 0.004, 0.092, MARBLE);
+  for (const s of [-1, 1]) {
+    b.box(s * 0.0345, 0.008, 0, 0.003, 0.011, 0.074, REALM, { t: 1 });
+    b.box(s * 0.016, 0.024, 0.004, 0.006, 0.026, 0.014, GOLD);
+  }
+  // Barrel: marble tube with three gold rings, violet crystal focus lens at the muzzle
+  const br0: V3 = [0, 0.040, -0.040], br1: V3 = [0, 0.050, 0.070];
+  cyl(b, br0, br1, 0.0115, 0.0085, 8, MARBLE);
+  for (const t of [0.15, 0.45, 0.75]) {
+    const r = 0.0115 + (0.0085 - 0.0115) * t + 0.0015;
+    cyl(b, lerp3(br0, br1, t), lerp3(br0, br1, t + 0.06), r, r, 8, GOLD, { cap0: null, cap1: null });
+  }
+  octa(b, [0, 0.0508, 0.082], 0.008, 0.008, ASTRAL, { e: ARCANE }, 0.012);
+  // Solar collector dish at the breech: gold mirror tilted to the sky, glowing core, strut
+  const dn = norm([0, 0.8, -0.6]);
+  beam(b, [0, 0.040, -0.040], [0, 0.060, -0.049], 0.004, 0.004, GOLD);
+  disc(b, [0, 0.062, -0.050], dn, 0.026, 10, HALO_GOLD);
+  disc(b, sub([0, 0.062, -0.050], mul(dn, 0.0008)), mul(dn, -1), 0.026, 10, GOLD);
+  octa(b, add([0, 0.062, -0.050], mul(dn, 0.003)), 0.004, 0.004, ASTRAL, { e: ARCANE });
+  // Realm guidon on a gold staff
+  beam(b, [-0.030, 0.020, -0.046], [-0.030, 0.120, -0.046], 0.0025, 0.0025, GOLD);
+  pennant(b, -0.030, 0.118, -0.046, 0.020, 0.026, 0, -1, REALM, { t: 1 });
+}
+
+/** Age V warship (the game's "Star Dreadnought"): marble hull, glowing keel, stepped citadel, crystal spire, realm solar fins. */
+function buildDreadnought(b: MilitaryGeoBuilder): void {
+  const L = 0.84, W = 0.20, DECK = 0.046;
+  b.shipHull(L, W, -0.012, DECK, 0.9, 0.7, MARBLE_DK, MARBLE);
+  const halfTop = hullHalfTop(L, W, 0.7);
+  // Glowing violet keel line along both sides at the waterline
+  const zs = [-0.28, -0.05, 0.13, 0.26];
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < zs.length - 1; i++) {
+      const p0: V3 = [s * halfTop(zs[i]) * 0.86, 0.004, zs[i]];
+      const p1: V3 = [s * halfTop(zs[i + 1]) * 0.86, 0.004, zs[i + 1]];
+      beam(b, p0, p1, 0.002, 0.004, ASTRAL, { e: ARCANE });
+    }
+  }
+  // Stepped marble citadel with gold tiers, night-lit violet windows, crystal spire
+  b.box(0, DECK, -0.06, 0.110, 0.030, 0.22, MARBLE);
+  b.box(0, DECK + 0.012, -0.06, 0.1115, 0.005, 0.18, ASTRAL, { e: LANTERN });
+  b.box(0, DECK + 0.030, -0.07, 0.080, 0.004, 0.16, GOLD);
+  b.box(0, DECK + 0.034, -0.08, 0.070, 0.026, 0.12, MARBLE);
+  b.box(0, DECK + 0.060, -0.085, 0.052, 0.003, 0.085, GOLD);
+  b.box(0, DECK + 0.063, -0.09, 0.040, 0.020, 0.060, MARBLE);
+  cyl(b, [0, DECK + 0.083, -0.09], [0, DECK + 0.088, -0.09], 0.012, 0.009, 6, GOLD);
+  octa(b, [0, DECK + 0.118, -0.09], 0.010, 0.030, ASTRAL, { e: ARCANE });
+  // Solar fins: two big realm sails angled out from the citadel on gold spars; they flex under way
+  const fin: Limb = [0.10, DECK + 0.060, -0.05];
+  for (const s of [-1, 1]) {
+    const A: V3 = [s * 0.030, DECK + 0.050, 0.03];
+    const Bp: V3 = [s * 0.030, DECK + 0.040, -0.17];
+    const T: V3 = [s * 0.150, DECK + 0.170, -0.10];
+    dtri(b, A, Bp, T, REALM, REALM_DK, { t: 1, limb: fin });
+    beam(b, A, T, 0.004, 0.004, GOLD, { limb: fin });
+  }
+  // Forward turret with twin gold barrels, gold ram blade at the bow
+  cyl(b, [0, DECK, 0.17], [0, DECK + 0.020, 0.17], 0.030, 0.026, 8, MARBLE, { cap0: null });
+  for (const x of [-0.009, 0.009]) beam(b, [x, DECK + 0.011, 0.19], [x, DECK + 0.011, 0.25], 0.006, 0.006, GOLD);
+  beam(b, [0, 0.004, 0.40], [0, 0.010, 0.46], 0.016, 0.020, GOLD, { w1: 0.002, h1: 0.004 });
+  // Realm ensign on a gold staff at the stern
+  beam(b, [0, DECK, -0.38], [0, 0.140, -0.40], 0.004, 0.004, GOLD);
+  b.box(0, 0.106, -0.42, 0.003, 0.030, 0.040, REALM, { t: 1 });
+}
+
+// ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
 /** Uniform visual scale per military archetype (limb pivots are scaled with it). */
@@ -1669,6 +1913,12 @@ const MILITARY_SCALE: Record<MilitaryArchetypeId, number> = {
   ballista: 1.25,
   canoe: 1,
   trireme: 1,
+  hussar: 1.4,
+  celestial: 1.45,
+  starbow: 1.45,
+  pegasus: 1.4,
+  solar_cannon: 1.25,
+  dreadnought: 1,
 };
 
 const BUILDERS: Record<MilitaryArchetypeId, (b: MilitaryGeoBuilder) => void> = {
@@ -1698,6 +1948,12 @@ const BUILDERS: Record<MilitaryArchetypeId, (b: MilitaryGeoBuilder) => void> = {
   ballista: buildBallista,
   canoe: buildCanoe,
   trireme: buildTrireme,
+  hussar: buildHussar,
+  celestial: buildCelestial,
+  starbow: buildStarbow,
+  pegasus: buildPegasus,
+  solar_cannon: buildSolarCannon,
+  dreadnought: buildDreadnought,
 };
 
 function scaleWithPivots(g: THREE.BufferGeometry, k: number): void {
