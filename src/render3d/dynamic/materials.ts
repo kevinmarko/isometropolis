@@ -30,7 +30,8 @@ export function releaseDynamicMaterials(): void {
  *   - 0.0: non-emissive body/chassis
  *   - 0.01..1.05: cabin/tram/train/ferry windows (dark in daylight, warm amber #ffd078 at night)
  *   - 1.05..2.85: self-colored HDR headlights (#fff4d6), taillights (#ff2424), taxi signs
- *   - >2.85: pulsing emergency strobes (fire_engine / medic_cart)
+ *   - 2.85..4.5: pulsing emergency strobes (fire_engine / medic_cart)
+ *   - >4.5: arcane glow, day and night (mage crystal, monster eyes, magma)
  */
 export function getDynamicVehicleMaterial(): THREE.MeshStandardMaterial {
   if (vehicleMat) return vehicleMat;
@@ -126,6 +127,10 @@ if (vEmis > 0.01 && vEmis <= 1.05) {
   dynEmisOut = uWindowGlow * (vEmis * dynNightOn * 2.4);
 } else if (vEmis > 1.05 && vEmis <= 2.85) {
   dynEmisOut = vColor.rgb * ((vEmis - 1.0) * dynNightOn * 2.2);
+} else if (vEmis > 4.5) {
+  // Arcane band (AD8 military): self-coloured, slow breathing glow that also shows by day.
+  float dynArc = 0.78 + 0.22 * sin(uTime * 2.6 + vEmis * 7.0);
+  dynEmisOut = vColor.rgb * ((vEmis - 3.5) * dynArc * mix(0.6, 1.5, dynNightOn));
 } else if (vEmis > 2.85) {
   float dynPulse = 0.35 + 0.65 * step(0.0, sin(uTime * 16.0));
   dynEmisOut = vColor.rgb * (2.6 * dynPulse * mix(0.6, 1.4, dynNightOn));
