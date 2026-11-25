@@ -64,7 +64,7 @@ Before time-slicing, land value cost one 60 ms frame (417 ms before the first re
 ## Files
 - In game: src/main.ts, src/ui/uxTooling.ts, src/ui/tour.ts, src/render3d/cameraTween.ts, src/render3d/overlays3d.ts, src/render3d/dynamicPicker.ts, src/render3d/inspectHighlight.ts, src/render/followCam.ts, plus a small hook in renderer3d.ts (`viewYaw` / `viewOffset` options).
 - Tooling: vitest.config.ts, package.json (`test:fast`), tools/captureLib.mjs, tools/capture.mjs, tools/visual-regress.mjs, docs/guides/adding-a-building.md.
-- Tests: src/__tests__/uxTooling.test.ts (26 tests, about 0.1 s).
+- Tests: src/__tests__/uxTooling.test.ts (27 tests, about 0.2 s).
 
 ## Known gaps
 - Overlays are shown in the 3D surface view only. The 2D overlay modes (`OverlayMode`) are separate and unchanged.
