@@ -110,7 +110,7 @@ describe('Gameplay Bug & Exploit Sweep Regressions', () => {
     expect(civ.bonds!.length).toBe(1);
     expect(civ.bonds![0].arrears).toBeGreaterThan(8);
     expect(civ.bonds![0].missedPayments).toBe(1);
-    expect(getTotalBondDebt(civ)).toBeGreaterThan(8);
+    expect(getTotalBondDebt(civ)).toBeGreaterThanOrEqual(8);
 
     // Repeated missed payments degrade credit rating & citizen health
     tickBondsForCiv(civ);

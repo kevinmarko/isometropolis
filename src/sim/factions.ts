@@ -1050,6 +1050,21 @@ export function evaluateReactiveCouncilCrisis(
   return null;
 }
 
+/**
+ * Whether a dilemma/crisis choice's listed cost can be paid right now. Unaffordable choices are blocked
+ * outright (UI disables them, `resolveCivicDilemma` rejects them) so a bankrupt city can never take a
+ * funded option's benefits for free. Every dilemma/crisis carries at least one 0-cost option.
+ */
+export function isDilemmaChoiceAffordable(
+  choice: Pick<CivicDilemmaChoice, 'goldCost' | 'faithCost'>,
+  gold: number,
+  faith: number,
+  infinite = false
+): boolean {
+  if (infinite) return true;
+  return gold + 1e-9 >= (choice.goldCost ?? 0) && faith + 1e-9 >= (choice.faithCost ?? 0);
+}
+
 export function applyCouncilCrisisResolution(
   ctx: WorldContext,
   civ: Civilization,

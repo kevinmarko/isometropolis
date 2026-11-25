@@ -108,6 +108,7 @@ import {
 import {
   FACTION_DEFS,
   applyCouncilCrisisResolution,
+  isDilemmaChoiceAffordable,
   applyFactionDeltas,
   cloneFactionsRecord,
   createInitialFactions,
@@ -403,6 +404,12 @@ export interface ToolApplyOutcome {
   sound: 'place' | 'bulldoze' | 'blessing' | 'thunder' | 'roar' | 'click';
   reason?: string;
 }
+
+const LEGACY_CLASSIC_DILEMMA_GOLD_COST: Record<string, number | undefined> = {
+  host_grand_pavilion: 35,
+  lavish_parade: 20,
+  charter_fleet: 25,
+};
 
 export class WorldState implements WorldContext {
   public worldName = 'Aethelgard Pantheon';
@@ -775,29 +782,22 @@ export class WorldState implements WorldContext {
     if (!choice) return false;
 
     const chosen = this.getChosenCiv();
-    const fundingScale = (cost: number): number =>
-      this.infiniteMana || chosen.gold >= cost ? 1 : Math.max(0.35, chosen.gold / Math.max(1, cost));
-    const faithFundingScale = (cost: number): number =>
-      this.infiniteMana || this.faith >= cost ? 1 : Math.max(0.35, this.faith / Math.max(1, cost));
+    // Costs are all-or-nothing: an unaffordable option is rejected with no state change (no partial funding).
+    if (!isDilemmaChoiceAffordable(choice, chosen.gold, this.faith, this.infiniteMana)) return false;
+    const gCost = choice.goldCost ?? 0;
+    const fCost = choice.faithCost ?? 0;
+    if (!this.infiniteMana) {
+      if (gCost > 0) chosen.gold = Math.max(0, chosen.gold - gCost);
+      if (fCost > 0) this.faith = Math.max(0, this.faith - fCost);
+    }
 
     if (dilemma.isCrisis) {
-      const gCost = choice.goldCost ?? 0;
-      const fCost = choice.faithCost ?? 0;
-      const gScale = gCost > 0 ? fundingScale(gCost) : 1;
-      const fScale = fCost > 0 ? faithFundingScale(fCost) : 1;
-      const scale = Math.min(gScale, fScale);
-      if (!this.infiniteMana) {
-        if (gCost > 0) chosen.gold = Math.max(0, chosen.gold - gCost);
-        if (fCost > 0) this.faith = Math.max(0, this.faith - fCost);
-      }
-      applyCouncilCrisisResolution(this, chosen, dilemma, choice, scale);
+      applyCouncilCrisisResolution(this, chosen, dilemma, choice, 1);
     } else {
       if (choice.id === 'host_grand_pavilion') {
-        const f = fundingScale(35);
-        if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 35);
-        chosen.knowledge += Math.round(45 * f);
-        this.addFaith(Math.round(25 * f));
-        chosen.residents += Math.max(1, Math.round(4 * f));
+        chosen.knowledge += 45;
+        this.addFaith(25);
+        chosen.residents += 4;
       } else if (choice.id === 'trade_expo') {
         chosen.gold += 60;
         chosen.tariffExportMult = Math.max(chosen.tariffExportMult ?? 1, 1.25);
@@ -805,10 +805,8 @@ export class WorldState implements WorldContext {
         chosen.knowledge += 30;
         chosen.educationLevel = clamp((chosen.educationLevel ?? 25) + 8, 10, 100);
       } else if (choice.id === 'lavish_parade') {
-        const f = fundingScale(20);
-        if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 20);
-        this.addFaith(Math.round(30 * f));
-        chosen.health = clamp(chosen.health + Math.round(8 * f), 0, 100);
+        this.addFaith(30);
+        chosen.health = clamp(chosen.health + 8, 0, 100);
         chosen.festivalTimer = Math.max(chosen.festivalTimer ?? 0, STREET_FESTIVAL_DURATION_TICKS);
         chosen.festivalCooldown = Math.max(chosen.festivalCooldown ?? 0, STREET_FESTIVAL_COOLDOWN_TICKS);
         this.syncChosenPantheonState();
@@ -841,10 +839,8 @@ export class WorldState implements WorldContext {
         chosen.gold += 35;
         chosen.food += 18;
       } else if (choice.id === 'charter_fleet') {
-        const f = fundingScale(25);
-        if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 25);
-        chosen.stone += Math.round(40 * f);
-        chosen.wood += Math.round(40 * f);
+        chosen.stone += 40;
+        chosen.wood += 40;
         chosen.seaportCharterMult = Math.max(chosen.seaportCharterMult ?? 1, 1.2);
       } else if (choice.id === 'free_port_tariff') {
         chosen.gold += 45;
@@ -5561,6 +5557,8 @@ export class WorldState implements WorldContext {
           ...snap.activeDilemma,
           choices: snap.activeDilemma.choices.map((ch) => ({
             ...ch,
+            // Older saves stored classic dilemma costs only in the summary text.
+            goldCost: ch.goldCost ?? LEGACY_CLASSIC_DILEMMA_GOLD_COST[ch.id],
             factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
           })),
         }

@@ -2840,6 +2840,11 @@ progress.sys-progress::-moz-progress-bar {
   text-align: left;
 }
 
+.dilemma-choice-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .dilemma-choice-btn strong {
   color: var(--gold);
   font-size: 13px;

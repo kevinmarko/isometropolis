@@ -263,6 +263,7 @@ export function evaluateMilestoneDilemma(
         {
           id: 'host_grand_pavilion',
           label: 'Host Grand Pavilion',
+          goldCost: 35,
           summary: 'Spend 35 Gold for +45 Knowledge, +25 Faith & visitor boom.',
         },
         {
@@ -289,6 +290,7 @@ export function evaluateMilestoneDilemma(
         {
           id: 'lavish_parade',
           label: 'Sponsor Lavish Parade',
+          goldCost: 20,
           summary: 'Spend 20 Gold for +30 Faith, +8 Health & spark a Street Festival.',
         },
         {
@@ -331,6 +333,7 @@ export function evaluateMilestoneDilemma(
         {
           id: 'charter_fleet',
           label: 'Charter Merchant Fleet',
+          goldCost: 25,
           summary: 'Spend 25 Gold to gain +40 Stone/Wood cargo & spur Seaport exports.',
         },
         {
