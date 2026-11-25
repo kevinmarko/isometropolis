@@ -595,9 +595,9 @@ describe('M8 3D Core — Tile Picking & 2D/3D Camera Projection Parity', () => {
     }
 
     // clampZoom bounds
-    expect(MIN_ZOOM).toBe(0.20);
+    expect(MIN_ZOOM).toBe(0.13);
     expect(MAX_ZOOM).toBe(2.8);
-    expect(clampZoom(0.05)).toBe(0.20);
+    expect(clampZoom(0.05)).toBe(0.13);
     expect(clampZoom(1.5)).toBe(1.5);
     expect(clampZoom(9.0)).toBe(2.8);
 

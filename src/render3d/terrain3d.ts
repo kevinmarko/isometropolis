@@ -90,7 +90,7 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number): RGB 
 
 /** Ground that should read as continuous grass/beach (natural land, roads, rails, empty zones). */
 function isGrassyGround(t: Tile): boolean {
-  if (t.terrain === 'lava' || t.terrain === 'scorched') return false;
+  if (t.terrain === 'lava' || (t.terrain === 'scorched' && t.onFire > 0)) return false;
   if (t.structure === 'farm' || t.structure === 'park') return false;
   return !(t.structure !== 'none' && URBAN_GROUND.has(t.structure));
 }
@@ -106,7 +106,7 @@ function limestoneAt(y: number, salt: number): RGB {
  * Ground triangle with per-vertex colours. Steep facets (terrace risers / cliff slopes) switch to
  * flat stratified limestone so hills read as grass plateaus over layered rock.
  */
-function triGround(g: GeoBatch, a: V3, b: V3, c: V3, ca: RGB, cb: RGB, cc: RGB, jit: number): void {
+function triGround(g: GeoBatch, a: V3, b: V3, c: V3, ca: RGB, cb: RGB, cc: RGB, jit: number, keepSand = false): void {
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
   const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
   let nx = uy * vz - uz * vy;
@@ -115,18 +115,20 @@ function triGround(g: GeoBatch, a: V3, b: V3, c: V3, ca: RGB, cb: RGB, cc: RGB, 
   const len = Math.hypot(nx, ny, nz);
   if (len < 1e-12) return;
   nx /= len; ny /= len; nz /= len;
-  if (ny < 0.84) {
-    const midY = (a[1] + b[1] + c[1]) / 3;
-    const r = hash01(Math.round(a[0] * 16), Math.round(a[2] * 16), 37);
-    const rock = limestoneAt(midY, r);
-    ca = rock; cb = rock; cc = rock;
-    jit = 1;
-  } else if (ny < 0.93) {
-    // shoulder of a riser: grass lip blending toward rock
-    const midY = (a[1] + b[1] + c[1]) / 3;
-    const rock = limestoneAt(midY, 0.5);
-    const k = (0.93 - ny) / 0.09 * 0.45;
-    ca = mix(ca, rock, k); cb = mix(cb, rock, k); cc = mix(cc, rock, k);
+  if (!keepSand) {
+    if (ny < 0.84) {
+      const midY = (a[1] + b[1] + c[1]) / 3;
+      const r = hash01(Math.round(a[0] * 16), Math.round(a[2] * 16), 37);
+      const rock = limestoneAt(midY, r);
+      ca = rock; cb = rock; cc = rock;
+      jit = 1;
+    } else if (ny < 0.93) {
+      // shoulder of a riser: grass lip blending toward rock
+      const midY = (a[1] + b[1] + c[1]) / 3;
+      const rock = limestoneAt(midY, 0.5);
+      const k = (0.93 - ny) / 0.09 * 0.45;
+      ca = mix(ca, rock, k); cb = mix(cb, rock, k); cc = mix(cc, rock, k);
+    }
   }
   g.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
   const cols = [ca, cb, cc];
@@ -230,7 +232,7 @@ function emitWall(
         Math.max(la, ha - lipH), ha, Math.max(lb, hb - lipH), hb, mix(lip, C.cliffLip, 0.6));
     }
   } else {
-    const col = kind === 'seawall' ? C.seawall : kind === 'bank' ? C.bank : C.pavingDark;
+    const col = kind === 'seawall' ? C.seawall : kind === 'bank' ? C.sandWet : C.pavingDark;
     emitSegment(g, a[0], a[1], b[0], b[1], la, ha, lb, hb, col);
     if (kind === 'seawall') {
       // Masonry coping line
@@ -290,7 +292,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     const key = vy * S + vx;
     const hit = vcCache.get(key);
     if (hit) return hit;
-    let cnt = 0, forest = 0, fertile = 0, hill = 0, beach = 0, dry = 0;
+    let cnt = 0, forest = 0, fertile = 0, hill = 0, beach = 0, dry = 0, scorched = 0;
     for (let dy = -1; dy <= 0; dy++) {
       for (let dx = -1; dx <= 0; dx++) {
         const nt = tiles[vy + dy]?.[vx + dx];
@@ -299,6 +301,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         if (nt.terrain === 'forest') forest++;
         else if (nt.terrain === 'fertile') fertile++;
         else if (nt.terrain === 'hill' || nt.terrain === 'mountain') hill++;
+        else if (nt.terrain === 'scorched' && nt.onFire <= 0) scorched++;
         else if (nt.terrain === 'sand') {
           if (tileShoreSdf(tiles, mesh, nt.x, nt.y) >= -1.7) beach++;
           else dry++;
@@ -311,8 +314,12 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     if (cnt > 0) {
       if (forest) c = mix(c, C.forestFloor, 0.45 * (forest / cnt));
       if (hill) c = mix(c, C.hill, 0.2 * (hill / cnt));
-      if (fertile) c = mix(c, C.fertile, 0.3 * (fertile / cnt));
+      if (fertile) c = mix(c, C.fertile, 0.2 * (fertile / cnt));
       if (dry) c = mix(c, C.dryGrass, 0.3 * (dry / cnt));
+      if (scorched) {
+        c = mix(c, C.dryGrass, 0.35 * (scorched / cnt));
+        c = mix(c, C.scorched, 0.20 * (scorched / cnt));
+      }
     }
     // Concave creases slightly darker, convex ridges slightly lighter
     const hv = mesh.vertexH[key];
@@ -327,13 +334,14 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     c = seasonGrass(c, season, hv * ELEV_UNIT);
     if (beach > 0 && cnt > 0) {
       const sdf = shoreSdfAt(tiles, mesh, vx, vy);
-      // narrow wet band hugging the waterline; beach tapers out by 2.5 tiles inland
+      // narrow wet band hugging the waterline; beach tapers out by 2.5 tiles inland and fades off above elev 1.25
       const wet = Math.min(1, Math.max(0, (sdf + 0.75) / 0.7));
       const nz = valueNoise2(vx * 0.3, vy * 0.3, 5) - 0.5;
       const streak = valueNoise2(vx * 1.7 + 3, vy * 0.45, 8) - 0.5;
       const sandC = shade(mix(C.sand, C.sandWet, wet), 1 + nz * 0.08 + streak * 0.04);
       const taper = Math.min(1, Math.max(0, (sdf + 2.5) / 0.7));
-      c = mix(c, sandC, Math.min(1, (beach / cnt) * 1.6) * taper);
+      const lowBeach = Math.max(0, Math.min(1, (1.25 - hv) / 0.25));
+      c = mix(c, sandC, Math.min(1, (beach / cnt) * 1.6) * taper * lowBeach);
     }
     vcCache.set(key, c);
     return c;
@@ -579,9 +587,30 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         const steep = (maxH - minH) / ELEV_UNIT;
         const grassy = isGrassyGround(t);
         if (grassy) {
-          // Terraced (natural) or linear (roads/zones) surface with smooth per-vertex grass colours
+          // Terraced (natural) or linear (roads/zones/smooth-shoreline beaches) surface
+          const isLowBeachSlope =
+            t.terrain === 'sand' &&
+            t.elevation === 1 &&
+            minH < ELEV_UNIT * 0.25 &&
+            maxH <= ELEV_UNIT * 1.05 &&
+            [
+              tiles[ty - 1]?.[tx],
+              tiles[ty + 1]?.[tx],
+              tiles[ty]?.[tx - 1],
+              tiles[ty]?.[tx + 1],
+            ].every((nt) => {
+              if (!nt) return true;
+              if (isWaterTile(nt) || mesh.isPad[nt.y * N + nt.x] === 1) return true;
+              return nt.elevation === 1 && nt.terrain === 'sand';
+            });
+
           const surf = naturalTileSurface(mesh, tiles, tx, ty);
-          const sub = surf.sub;
+          const diag = isLowBeachSlope ? Math.abs(h00 - h11) <= Math.abs(h10 - h01) : surf.diag00_11;
+          const sub = isLowBeachSlope ? 1 : surf.sub;
+          const sampleH = (i: number, j: number): number => {
+            if (!isLowBeachSlope) return surf.sample(i, j);
+            return j === 0 ? (i === 0 ? h00 : h10) : i === 0 ? h01 : h11;
+          };
           const c00 = vertexColor(tx, ty), c10 = vertexColor(tx + 1, ty);
           const c11 = vertexColor(tx + 1, ty + 1), c01 = vertexColor(tx, ty + 1);
           const colAt = (fx: number, fz: number): RGB => {
@@ -592,19 +621,21 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
               c00[2] * w00 + c10[2] * w10 + c11[2] * w11 + c01[2] * w01,
             ];
           };
-          const P = (i: number, j: number): V3 => [tx + i / sub, surf.sample(i, j), ty + j / sub];
+          const P = (i: number, j: number): V3 => [tx + i / sub, sampleH(i, j), ty + j / sub];
           const emit = (a: V3, b: V3, c: V3, salt: number): void => {
             const jit = 1 + (hash01(tx * 8 + Math.round((a[0] + b[0] + c[0]) * 4), ty * 8 + Math.round((a[2] + b[2] + c[2]) * 4), 23 + salt) - 0.5) * 0.04;
+            const keepSand = t.terrain === 'sand' && t.elevation <= 1 && (a[1] + b[1] + c[1]) / 3 <= ELEV_UNIT * 1.15;
             triGround(
               g, a, b, c,
               colAt(a[0] - tx, a[2] - ty), colAt(b[0] - tx, b[2] - ty), colAt(c[0] - tx, c[2] - ty),
-              jit
+              jit,
+              keepSand
             );
           };
           for (let j = 0; j < sub; j++) {
             for (let i = 0; i < sub; i++) {
               const q00 = P(i, j), q10 = P(i + 1, j), q11 = P(i + 1, j + 1), q01 = P(i, j + 1);
-              if (surf.diag00_11) {
+              if (diag) {
                 emit(q00, q01, q11, 0);
                 emit(q00, q11, q10, 1);
               } else {
@@ -670,8 +701,15 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         const facing: [number, number] =
           side === 'E' ? (meHigher ? [1, 0] : [-1, 0]) : meHigher ? [0, 1] : [0, -1];
         const drop = Math.max(hiA - loA, hiB - loB) / ELEV_UNIT;
+        const sandSeawallWing = loWater && !hiPad && hiTile.terrain === 'sand' && Math.max(hiA, hiB) > ELEV_UNIT * 0.35;
         const kind: 'cliff' | 'seawall' | 'pad' | 'bank' =
-          loWater && hiPad ? 'seawall' : hiPad && drop < 1.6 ? 'pad' : loWater && !hiPad && hiTile.terrain === 'sand' ? 'bank' : 'cliff';
+          loWater && (hiPad || sandSeawallWing)
+            ? 'seawall'
+            : hiPad && drop < 1.6
+              ? 'pad'
+              : loWater && !hiPad && hiTile.terrain === 'sand'
+                ? 'bank'
+                : 'cliff';
 
         const isCanalOrDrawbridge = (tile: Tile | undefined): boolean =>
           Boolean(tile && (tile.structure === 'canal' || isPrimaryDrawbridge(tile)));

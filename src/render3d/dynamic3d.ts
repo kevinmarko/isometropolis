@@ -7,6 +7,7 @@ import type { WorldState } from '../sim/engine.ts';
 import { computeLightingRig } from '../render/lighting.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import {
+  ARCHETYPE_ANIMATED,
   ARCHETYPE_IDS,
   ARCHETYPE_TINTABLE,
   ArchetypeId,
@@ -23,6 +24,7 @@ import { WakePool } from './dynamic/wakes.ts';
 import { NightTrailPool } from './dynamic/trails.ts';
 import { TrafficManager } from './dynamic/traffic.ts';
 import { TransitManager } from './dynamic/transit.ts';
+import { PedestrianManager } from './dynamic/pedestrians.ts';
 
 export class DynamicLayer3D {
   private readonly root = new THREE.Group();
@@ -30,12 +32,17 @@ export class DynamicLayer3D {
   private readonly geometries: Record<ArchetypeId, THREE.BufferGeometry>;
   private readonly pools: Record<ArchetypeId, THREE.InstancedMesh>;
   private readonly activeCounts: Record<ArchetypeId, number>;
+  private readonly swingArrays: Record<ArchetypeId, Float32Array>;
+  private readonly swingAttrs: Record<ArchetypeId, THREE.InstancedBufferAttribute>;
   private readonly wakes: WakePool;
   private readonly trails: NightTrailPool;
   private readonly traffic = new TrafficManager();
   private readonly transit = new TransitManager();
+  private readonly pedestrians = new PedestrianManager();
 
   private lastTimeSec = -1;
+  private lastStateRef: WorldState | null = null;
+  private lastTilesRef: unknown = null;
   private disposed = false;
 
   // Pre-allocated math scratch (zero per-frame heap allocations)
@@ -58,11 +65,18 @@ export class DynamicLayer3D {
 
     const pools = {} as Record<ArchetypeId, THREE.InstancedMesh>;
     const counts = {} as Record<ArchetypeId, number>;
+    const swingArrays = {} as Record<ArchetypeId, Float32Array>;
+    const swingAttrs = {} as Record<ArchetypeId, THREE.InstancedBufferAttribute>;
 
     for (let i = 0; i < ARCHETYPE_IDS.length; i++) {
       const id = ARCHETYPE_IDS[i];
       const cap = POOL_CAPS[id];
       const geo = this.geometries[id];
+      const swingArr = new Float32Array(cap);
+      const swingAttr = new THREE.InstancedBufferAttribute(swingArr, 1);
+      swingAttr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aSwing', swingAttr);
+
       const mesh = new THREE.InstancedMesh(geo, this.vehicleMat, cap);
       mesh.name = `dynamic-${id}`;
       mesh.frustumCulled = false;
@@ -79,15 +93,19 @@ export class DynamicLayer3D {
       this.root.add(mesh);
       pools[id] = mesh;
       counts[id] = 0;
+      swingArrays[id] = swingArr;
+      swingAttrs[id] = swingAttr;
     }
 
     this.pools = pools;
     this.activeCounts = counts;
+    this.swingArrays = swingArrays;
+    this.swingAttrs = swingAttrs;
     this.wakes = new WakePool(this.root);
     this.trails = new NightTrailPool(this.root);
 
     this.emitter = {
-      emitVehicle: (id, x, y, z, dx, dy, dz, tintHex, scale = 1) => {
+      emitVehicle: (id, x, y, z, dx, dy, dz, tintHex, scale = 1, swing = 0) => {
         const idx = this.activeCounts[id];
         if (idx >= POOL_CAPS[id]) return;
         this.activeCounts[id] = idx + 1;
@@ -104,6 +122,7 @@ export class DynamicLayer3D {
 
         const mesh = this.pools[id];
         mesh.setMatrixAt(idx, this._mat);
+        this.swingArrays[id][idx] = swing;
         if (ARCHETYPE_TINTABLE[id]) {
           this._col.setHex(tintHex);
           mesh.setColorAt(idx, this._col);
@@ -180,10 +199,19 @@ export class DynamicLayer3D {
     this.trails.reset();
 
     const mesh = getTerrainMeshCache();
+    if (this.lastStateRef !== state || this.lastTilesRef !== state.tiles) {
+      this.lastStateRef = state;
+      this.lastTilesRef = state.tiles;
+      mesh.invalidate();
+      this.traffic.invalidate();
+      this.transit.invalidate();
+      this.pedestrians.invalidate();
+    }
     mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
 
     this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
+    this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
 
     // Commit GPU buffers only for active pools
     for (let i = 0; i < ARCHETYPE_IDS.length; i++) {
@@ -194,6 +222,9 @@ export class DynamicLayer3D {
       inst.visible = count > 0;
       if (count > 0) {
         inst.instanceMatrix.needsUpdate = true;
+        if (ARCHETYPE_ANIMATED[id]) {
+          this.swingAttrs[id].needsUpdate = true;
+        }
         if (ARCHETYPE_TINTABLE[id] && inst.instanceColor) {
           inst.instanceColor.needsUpdate = true;
         }
@@ -217,6 +248,9 @@ export class DynamicLayer3D {
     releaseDynamicMaterials();
     this.traffic.dispose();
     this.transit.dispose();
+    this.pedestrians.dispose();
+    this.lastStateRef = null;
+    this.lastTilesRef = null;
     this.root.removeFromParent();
     this.root.clear();
   }

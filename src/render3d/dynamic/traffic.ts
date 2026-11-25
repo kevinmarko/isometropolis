@@ -80,6 +80,7 @@ export class TrafficManager {
   private agents: RoadAgent[] = [];
   private signalMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
   private lastStateRef: WorldState | null = null;
+  private lastTilesRef: unknown = null;
   private lastDirtyVersion = -1;
   private lastOdCount = -1;
 
@@ -89,22 +90,32 @@ export class TrafficManager {
   private readonly trailPts = new Float32Array(9 * 3);
   private readonly heightScratch: HeightSample = { y: 0, hidden: false };
 
+  public invalidate(): void {
+    this.lastStateRef = null;
+    this.lastTilesRef = null;
+    this.lastDirtyVersion = -1;
+  }
+
   public dispose(): void {
     this.streams.length = 0;
     this.agents.length = 0;
     this.lastStateRef = null;
+    this.lastTilesRef = null;
+    this.lastDirtyVersion = -1;
   }
 
   private rebuildIfNeeded(state: WorldState, mesh: TerrainMeshCache): void {
     const odCount = state.odFlowIndex ? state.odFlowIndex.size : 0;
     if (
       this.lastStateRef === state &&
+      this.lastTilesRef === state.tiles &&
       this.lastDirtyVersion === state.renderDirtyVersion &&
       this.lastOdCount === odCount
     ) {
       return;
     }
     this.lastStateRef = state;
+    this.lastTilesRef = state.tiles;
     this.lastDirtyVersion = state.renderDirtyVersion;
     this.lastOdCount = odCount;
 

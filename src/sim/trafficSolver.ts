@@ -12,7 +12,7 @@ import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation } fro
 
 const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
 const TAZ_CELL = 16;
-const TAZ_GRID = MAP_SIZE / TAZ_CELL; // 8 x 8 = 64
+const TAZ_GRID = MAP_SIZE / TAZ_CELL; // 18 x 18 = 324
 
 // Reusable typed buffers (zero GC pressure in 60 FPS ticks)
 const DIST_BUF = new Float32Array(TOTAL_TILES);
@@ -198,7 +198,7 @@ function runShortestSurfaceOrHwyPath(
   start: Coord,
   goal: Coord,
   allowOneWayReverse = false,
-  maxExpand = 380
+  maxExpand = 560
 ): { path: Coord[]; usedHighway: boolean; totalCost: number } | null {
   const sIdx = start.y * MAP_SIZE + start.x;
   const gIdx = goal.y * MAP_SIZE + goal.x;
@@ -272,7 +272,7 @@ function runShortestSurfaceOrHwyPath(
   let usedHighway = false;
   let cur = gIdx;
   let guard = 0;
-  while (cur !== -1 && guard < 240) {
+  while (cur !== -1 && guard < 360) {
     const px = cur % MAP_SIZE;
     const py = (cur / MAP_SIZE) | 0;
     path.push({ x: px, y: py });
@@ -284,7 +284,7 @@ function runShortestSurfaceOrHwyPath(
   return { path, usedHighway, totalCost: DIST_BUF[gIdx] };
 }
 
-export function runMultiModalTrafficSolver(state: WorldContext): void {
+export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: Tile[]): void {
   DIR_FLOW_BUF.fill(0);
   CAR_VOL_BUF.fill(0);
   HWY_VOL_BUF.fill(0);
@@ -336,58 +336,66 @@ export function runMultiModalTrafficSolver(state: WorldContext): void {
     if (civ.isAlive) ownedByCiv.set(civ.id, []);
   }
 
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = tiles[y];
-    const tazRow = Math.floor(y / TAZ_CELL) * TAZ_GRID;
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = row[x];
-      if (
-        t.structure === 'metro_station' ||
-        hasSubwayStation(t) ||
-        t.structure === 'train_station' ||
-        t.structure === 'grand_central' ||
-        t.structure === 'ferry_terminal' ||
-        t.structure === 'transit_depot' ||
-        t.manualStopKind !== undefined
-      ) {
-        transitStationCoords.push(t);
-      }
-      if (t.ownerCivId !== null) {
-        const ownedArr = ownedByCiv.get(t.ownerCivId);
-        if (ownedArr) ownedArr.push(t);
-      }
-      if (t.structure === 'none') continue;
-      if (t.structure === 'parking_garage') garageCoords.push(t);
-      if (t.structure === 'freight_depot') freightDepots.push(t);
-      if (t.structure === 'cargo_seaport' || t.structure === 'emporium' || t.structure === 'grand_central') {
-        freightSinks.push(t);
-      }
+  const processSolverTile = (t: Tile): void => {
+    if (
+      t.structure === 'metro_station' ||
+      hasSubwayStation(t) ||
+      t.structure === 'train_station' ||
+      t.structure === 'grand_central' ||
+      t.structure === 'ferry_terminal' ||
+      t.structure === 'transit_depot' ||
+      t.manualStopKind !== undefined
+    ) {
+      transitStationCoords.push(t);
+    }
+    if (t.ownerCivId !== null) {
+      const ownedArr = ownedByCiv.get(t.ownerCivId);
+      if (ownedArr) ownedArr.push(t);
+    }
+    if (t.structure === 'none') return;
+    if (t.structure === 'parking_garage') garageCoords.push(t);
+    if (t.structure === 'freight_depot') freightDepots.push(t);
+    if (t.structure === 'cargo_seaport' || t.structure === 'emporium' || t.structure === 'grand_central') {
+      freightSinks.push(t);
+    }
 
-      if (t.ownerCivId === null) continue;
-      const list = ensureTazList(t.ownerCivId);
-      const taz = list[tazRow + Math.floor(x / TAZ_CELL)];
-      if (isDriveable(t)) {
-        if (!taz.roadAnchor) taz.roadAnchor = { x, y };
-        if ((t.transitCoverage ?? 0) > taz.transitScore) {
-          taz.transitScore = t.transitCoverage ?? 0;
-        }
+    if (t.ownerCivId === null) return;
+    const list = ensureTazList(t.ownerCivId);
+    const taz = list[((t.y / TAZ_CELL) | 0) * TAZ_GRID + ((t.x / TAZ_CELL) | 0)];
+    if (isDriveable(t)) {
+      if (!taz.roadAnchor) taz.roadAnchor = { x: t.x, y: t.y };
+      if ((t.transitCoverage ?? 0) > taz.transitScore) {
+        taz.transitScore = t.transitCoverage ?? 0;
       }
-      const zCat = getStructureZoneCategory(t.structure);
-      if (zCat === 'residential') {
-        taz.workers += t.level * (t.zoneDensity ?? 1) * 4;
-      } else if (zCat === 'commercial') {
-        taz.jobs += t.level * 5;
-      } else if (zCat === 'industrial' || t.structure === 'farm' || t.structure === 'mine' || t.structure === 'lumber_camp') {
-        taz.jobs += t.level * 4;
-        taz.freightOut += t.level * 6;
-      }
+    }
+    const zCat = getStructureZoneCategory(t.structure);
+    if (zCat === 'residential') {
+      taz.workers += t.level * (t.zoneDensity ?? 1) * 4;
+    } else if (zCat === 'commercial') {
+      taz.jobs += t.level * 5;
+    } else if (zCat === 'industrial' || t.structure === 'farm' || t.structure === 'mine' || t.structure === 'lumber_camp') {
+      taz.jobs += t.level * 4;
+      taz.freightOut += t.level * 6;
+    }
 
-      // Stationary industrial / power / transit acoustic emissions
-      const idx = y * MAP_SIZE + x;
-      if (t.structure === 'factory' || t.structure === 'power_plant' || t.structure === 'spaceport') {
-        NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], t.structure === 'spaceport' ? 88 : 68);
-      } else if (t.structure === 'rail_track' || t.elevatedDeck?.kind === 'el_rail') {
-        NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], t.tunnelTube ? 14 : 46);
+    // Stationary industrial / power / transit acoustic emissions
+    const idx = t.y * MAP_SIZE + t.x;
+    if (t.structure === 'factory' || t.structure === 'power_plant' || t.structure === 'spaceport') {
+      NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], t.structure === 'spaceport' ? 88 : 68);
+    } else if (t.structure === 'rail_track' || t.elevatedDeck?.kind === 'el_rail') {
+      NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], t.tunnelTube ? 14 : 46);
+    }
+  };
+
+  if (scanTilesOpt) {
+    for (let i = 0; i < scanTilesOpt.length; i++) {
+      processSolverTile(scanTilesOpt[i]);
+    }
+  } else {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = tiles[y];
+      for (let x = 0; x < MAP_SIZE; x++) {
+        processSolverTile(row[x]);
       }
     }
   }
@@ -742,7 +750,7 @@ export function runMultiModalTrafficSolver(state: WorldContext): void {
   state.commuteStatsByCiv = commuteByCiv;
 }
 
-export function stampRoadWithin4(tiles: Tile[][]): void {
+export function stampRoadWithin4(tiles: Tile[][], driveableTilesOpt?: Tile[]): void {
   const stamp = nextSolverStamp();
   const dist = DIST_BUF;
   const qx = HEAP_NODE;
@@ -750,21 +758,34 @@ export function stampRoadWithin4(tiles: Tile[][]): void {
   let head = 0;
   let tail = 0;
 
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = tiles[y];
-    const rowBase = y * MAP_SIZE;
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = row[x];
-      if (isDriveable(t)) {
-        const idx = rowBase + x;
-        SOLVER_STAMP_BUF[idx] = stamp;
-        dist[idx] = 0;
-        t.roadWithin4 = true;
-        qx[tail] = x;
-        qy[tail] = y;
-        tail++;
-      } else {
-        t.roadWithin4 = false;
+  if (driveableTilesOpt) {
+    for (let i = 0; i < driveableTilesOpt.length; i++) {
+      const t = driveableTilesOpt[i];
+      const idx = t.y * MAP_SIZE + t.x;
+      SOLVER_STAMP_BUF[idx] = stamp;
+      dist[idx] = 0;
+      t.roadWithin4 = true;
+      qx[tail] = t.x;
+      qy[tail] = t.y;
+      tail++;
+    }
+  } else {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = tiles[y];
+      const rowBase = y * MAP_SIZE;
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = row[x];
+        if (isDriveable(t)) {
+          const idx = rowBase + x;
+          SOLVER_STAMP_BUF[idx] = stamp;
+          dist[idx] = 0;
+          t.roadWithin4 = true;
+          qx[tail] = x;
+          qy[tail] = y;
+          tail++;
+        } else if (t.roadWithin4) {
+          t.roadWithin4 = false;
+        }
       }
     }
   }

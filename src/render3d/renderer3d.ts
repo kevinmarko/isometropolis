@@ -21,7 +21,7 @@ import { getTerrainMeshCache } from '../render/sprites.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { getCameraRotation } from '../render/isoMath.ts';
 import { computeLightingRig } from '../render/lighting.ts';
-import { CHUNK, CHUNKS_PER_SIDE, PX_PER_UNIT, ROAD_LIFT, groundHeightAt, tileBaseY } from './coords3d.ts';
+import { CHUNK, CHUNKS_PER_SIDE, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
 import { syncIsoCamera, towardCameraDir } from './isoCamera.ts';
 import { GeoBatch } from './geoKit.ts';
 import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes.ts';
@@ -176,14 +176,129 @@ function makeBatches(): ChunkBatches {
   };
 }
 
-const MAX_LAMP_POOLS = 1536;
+export const MAX_LAMP_POOLS = 4096;
+export const MAX_MIRACLE_TILES = 2048;
+export const MAX_MIRACLE_RINGS = 32;
 const SLICE_BUDGET_MS = 2.0;
+const INITIAL_SLICE_BUDGET_MS = 6.0;
 const VEG_SLICES = 8;
 const BLDG_SLICES = CHUNK * 2;
 const ROADS_STAGE_START = 1 + VEG_SLICES;
 const BLDG_STAGE_START = ROADS_STAGE_START + CHUNK;
 const MESH_STAGE_START = BLDG_STAGE_START + BLDG_SLICES;
 const _UP = new THREE.Vector3(0, 1, 0);
+
+export function computeShadowHalfExtent(halfExtent: number): number {
+  return Math.min(180, Math.ceil((halfExtent * 1.15 + 4) * 2) / 2);
+}
+
+export interface MiracleHighlightInstanceData {
+  tileCount: number;
+  ringCount: number;
+}
+
+const _mhMat = new THREE.Matrix4();
+const _mhPos = new THREE.Vector3();
+const _mhQuat = new THREE.Quaternion();
+const _mhScale = new THREE.Vector3();
+const _mhNorm = new THREE.Vector3();
+const _mhCol = new THREE.Color();
+
+export function buildMiracleHighlightInstances(
+  state: Pick<WorldState, 'tiles' | 'miracleHighlights'>,
+  mesh: TerrainMeshCache,
+  tileMatrices: Float32Array,
+  tileColors: Float32Array,
+  tileAlphas: Float32Array,
+  ringMatrices: Float32Array,
+  ringColors: Float32Array,
+  ringAlphas: Float32Array
+): MiracleHighlightInstanceData {
+  const highlights = state.miracleHighlights;
+  if (!highlights || highlights.length === 0) {
+    return { tileCount: 0, ringCount: 0 };
+  }
+  const tiles = state.tiles;
+  let tileCount = 0;
+  let ringCount = 0;
+
+  const sampleGroundOrWater = (wx: number, wz: number): number => {
+    const cx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(wx)));
+    const cz = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(wz)));
+    const t = tiles[cz]?.[cx];
+    if (t && isWaterTile(t)) return WATER_Y;
+    return Math.max(WATER_Y, groundHeightAt(mesh, tiles, wx, wz));
+  };
+
+  for (let i = 0; i < highlights.length; i++) {
+    const mh = highlights[i];
+    const tNorm = Math.max(0, Math.min(1, mh.timer / Math.max(1e-3, mh.maxDuration)));
+    if (tNorm <= 0) continue;
+    const fade = tNorm * tNorm * (3 - 2 * tNorm);
+    const tileAlpha = 0.50 * fade;
+    const ringAlpha = 0.78 * fade;
+    _mhCol.set(mh.color || '#fde047');
+
+    const emitTile = (tx: number, ty: number): void => {
+      if (tileCount >= MAX_MIRACLE_TILES) return;
+      if (tx < 0 || tx >= MAP_SIZE || ty < 0 || ty >= MAP_SIZE) return;
+      const lx = tx + 0.5;
+      const lz = ty + 0.5;
+      const y = sampleGroundOrWater(lx, lz) + 0.045;
+      const hx = sampleGroundOrWater(lx + 0.2, lz) - sampleGroundOrWater(lx - 0.2, lz);
+      const hz = sampleGroundOrWater(lx, lz + 0.2) - sampleGroundOrWater(lx, lz - 0.2);
+      _mhNorm.set(-hx, 0.4, -hz).normalize();
+      _mhQuat.setFromUnitVectors(_UP, _mhNorm);
+      _mhPos.set(lx, y, lz);
+      _mhScale.set(1, 1, 1);
+      _mhMat.compose(_mhPos, _mhQuat, _mhScale);
+      _mhMat.toArray(tileMatrices, tileCount * 16);
+      const cOff = tileCount * 3;
+      tileColors[cOff] = _mhCol.r;
+      tileColors[cOff + 1] = _mhCol.g;
+      tileColors[cOff + 2] = _mhCol.b;
+      tileAlphas[tileCount] = tileAlpha;
+      tileCount++;
+    };
+
+    if (mh.tiles && mh.tiles.length > 0) {
+      for (let k = 0; k < mh.tiles.length && tileCount < MAX_MIRACLE_TILES; k++) {
+        emitTile(mh.tiles[k].x, mh.tiles[k].y);
+      }
+    } else {
+      const r = Math.max(0.5, mh.radius);
+      const x0 = Math.max(0, Math.floor(mh.x - r));
+      const x1 = Math.min(MAP_SIZE - 1, Math.ceil(mh.x + r));
+      const y0 = Math.max(0, Math.floor(mh.y - r));
+      const y1 = Math.min(MAP_SIZE - 1, Math.ceil(mh.y + r));
+      for (let ty = y0; ty <= y1 && tileCount < MAX_MIRACLE_TILES; ty++) {
+        for (let tx = x0; tx <= x1 && tileCount < MAX_MIRACLE_TILES; tx++) {
+          if (Math.hypot(tx + 0.5 - mh.x, ty + 0.5 - mh.y) <= r + 0.25) {
+            emitTile(tx, ty);
+          }
+        }
+      }
+    }
+
+    if (ringCount < MAX_MIRACLE_RINGS) {
+      const ry = sampleGroundOrWater(mh.x, mh.y) + 0.055;
+      const rScale = Math.max(0.5, mh.radius) * (0.9 + 0.15 * (1 - tNorm));
+      _mhQuat.identity();
+      _mhPos.set(mh.x, ry, mh.y);
+      _mhScale.set(rScale, 1, rScale);
+      _mhMat.compose(_mhPos, _mhQuat, _mhScale);
+      _mhMat.toArray(ringMatrices, ringCount * 16);
+      const cOff = ringCount * 3;
+      ringColors[cOff] = _mhCol.r;
+      ringColors[cOff + 1] = _mhCol.g;
+      ringColors[cOff + 2] = _mhCol.b;
+      ringAlphas[ringCount] = ringAlpha;
+      ringCount++;
+    }
+  }
+
+  return { tileCount, ringCount };
+}
 
 interface ChunkEntry {
   group: THREE.Group;
@@ -392,11 +507,22 @@ export class Renderer3D {
   private scanCursor = 0;
   private lastSeason: Season | null = null;
   private lastStateRef: WorldState | null = null;
+  private lastTilesRef: unknown = null;
   private vw = 1;
   private vh = 1;
   private dpr = 1;
   private readonly dynamic: DynamicLayer3D;
   private readonly lampPoolMesh: THREE.InstancedMesh;
+  private readonly miracleTileMesh: THREE.InstancedMesh;
+  private readonly miracleTileColorArr = new Float32Array(MAX_MIRACLE_TILES * 3);
+  private readonly miracleTileColorAttr: THREE.InstancedBufferAttribute;
+  private readonly miracleTileAlphaArr = new Float32Array(MAX_MIRACLE_TILES);
+  private readonly miracleTileAlphaAttr: THREE.InstancedBufferAttribute;
+  private readonly miracleRingMesh: THREE.InstancedMesh;
+  private readonly miracleRingColorArr = new Float32Array(MAX_MIRACLE_RINGS * 3);
+  private readonly miracleRingColorAttr: THREE.InstancedBufferAttribute;
+  private readonly miracleRingAlphaArr = new Float32Array(MAX_MIRACLE_RINGS);
+  private readonly miracleRingAlphaAttr: THREE.InstancedBufferAttribute;
   private readonly _frustum = new THREE.Frustum();
   private readonly _projScreenMatrix = new THREE.Matrix4();
   private readonly _padBox = new THREE.Box3();
@@ -460,12 +586,123 @@ export class Renderer3D {
       const group = new THREE.Group();
       group.matrixAutoUpdate = false;
       this.scene.add(group);
-      this.chunks.push({ group, sig: 0, built: false, bounds: new THREE.Box3() });
+      this.chunks.push({ group, sig: 0x7fffffff, built: false, bounds: new THREE.Box3() });
     }
     this.lampPoolMesh = this.createLampPoolMesh();
     this.scene.add(this.lampPoolMesh);
+
+    const tileGeo = new THREE.PlaneGeometry(0.96, 0.96);
+    tileGeo.rotateX(-Math.PI / 2);
+    this.miracleTileColorAttr = new THREE.InstancedBufferAttribute(this.miracleTileColorArr, 3);
+    this.miracleTileColorAttr.setUsage(THREE.DynamicDrawUsage);
+    this.miracleTileAlphaAttr = new THREE.InstancedBufferAttribute(this.miracleTileAlphaArr, 1);
+    this.miracleTileAlphaAttr.setUsage(THREE.DynamicDrawUsage);
+    tileGeo.setAttribute('aColor', this.miracleTileColorAttr);
+    tileGeo.setAttribute('aAlpha', this.miracleTileAlphaAttr);
+    this.miracleTileMesh = this.createMiracleMesh(tileGeo, MAX_MIRACLE_TILES, true);
+    this.scene.add(this.miracleTileMesh);
+
+    const ringGeo = new THREE.RingGeometry(0.88, 1.0, 48);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.miracleRingColorAttr = new THREE.InstancedBufferAttribute(this.miracleRingColorArr, 3);
+    this.miracleRingColorAttr.setUsage(THREE.DynamicDrawUsage);
+    this.miracleRingAlphaAttr = new THREE.InstancedBufferAttribute(this.miracleRingAlphaArr, 1);
+    this.miracleRingAlphaAttr.setUsage(THREE.DynamicDrawUsage);
+    ringGeo.setAttribute('aColor', this.miracleRingColorAttr);
+    ringGeo.setAttribute('aAlpha', this.miracleRingAlphaAttr);
+    this.miracleRingMesh = this.createMiracleMesh(ringGeo, MAX_MIRACLE_RINGS, false);
+    this.scene.add(this.miracleRingMesh);
+
     this.dynamic = new DynamicLayer3D(this.scene);
     this.setupComposer();
+  }
+
+  private createMiracleMesh(geo: THREE.BufferGeometry, cap: number, softTile: boolean): THREE.InstancedMesh {
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: `
+attribute vec3 aColor;
+attribute float aAlpha;
+varying vec3 vColor;
+varying float vAlpha;
+varying vec2 vUv;
+void main() {
+  vColor = aColor;
+  vAlpha = aAlpha;
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+}`,
+      fragmentShader: softTile
+        ? `
+varying vec3 vColor;
+varying float vAlpha;
+varying vec2 vUv;
+void main() {
+  float d = max(abs(vUv.x - 0.5), abs(vUv.y - 0.5));
+  float edge = smoothstep(0.5, 0.34, d);
+  float alpha = vAlpha * (0.68 + 0.32 * edge);
+  if (alpha < 0.005) discard;
+  gl_FragColor = vec4(vColor, alpha);
+}`
+        : `
+varying vec3 vColor;
+varying float vAlpha;
+void main() {
+  if (vAlpha < 0.005) discard;
+  gl_FragColor = vec4(vColor, vAlpha);
+}`,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.NormalBlending,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    const inst = new THREE.InstancedMesh(geo, mat, cap);
+    inst.count = 0;
+    inst.frustumCulled = false;
+    inst.renderOrder = 2;
+    inst.matrixAutoUpdate = false;
+    inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    inst.visible = false;
+    return inst;
+  }
+
+  private updateMiracleHighlights(state: WorldState): void {
+    if (!state.miracleHighlights || state.miracleHighlights.length === 0) {
+      this.miracleTileMesh.count = 0;
+      this.miracleTileMesh.visible = false;
+      this.miracleRingMesh.count = 0;
+      this.miracleRingMesh.visible = false;
+      return;
+    }
+    const mesh = getTerrainMeshCache();
+    mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
+    const res = buildMiracleHighlightInstances(
+      state,
+      mesh,
+      this.miracleTileMesh.instanceMatrix.array as Float32Array,
+      this.miracleTileColorArr,
+      this.miracleTileAlphaArr,
+      this.miracleRingMesh.instanceMatrix.array as Float32Array,
+      this.miracleRingColorArr,
+      this.miracleRingAlphaArr
+    );
+    this.miracleTileMesh.count = res.tileCount;
+    this.miracleTileMesh.visible = res.tileCount > 0;
+    if (res.tileCount > 0) {
+      this.miracleTileMesh.instanceMatrix.needsUpdate = true;
+      this.miracleTileColorAttr.needsUpdate = true;
+      this.miracleTileAlphaAttr.needsUpdate = true;
+    }
+    this.miracleRingMesh.count = res.ringCount;
+    this.miracleRingMesh.visible = res.ringCount > 0;
+    if (res.ringCount > 0) {
+      this.miracleRingMesh.instanceMatrix.needsUpdate = true;
+      this.miracleRingColorAttr.needsUpdate = true;
+      this.miracleRingAlphaAttr.needsUpdate = true;
+    }
   }
 
   private createLampPoolMesh(): THREE.InstancedMesh {
@@ -705,10 +942,20 @@ void main() {
     this.pendingJob = null;
   }
 
-  private enqueueChunk(idx: number): void {
+  private enqueueChunk(idx: number, priority = false): void {
     if (!this.dirtyQueueSet.has(idx)) {
       this.dirtyQueueSet.add(idx);
-      this.dirtyQueue.push(idx);
+      if (priority) {
+        this.dirtyQueue.unshift(idx);
+      } else {
+        this.dirtyQueue.push(idx);
+      }
+    } else if (priority) {
+      const pos = this.dirtyQueue.indexOf(idx);
+      if (pos > 0) {
+        this.dirtyQueue.splice(pos, 1);
+        this.dirtyQueue.unshift(idx);
+      }
     }
   }
 
@@ -724,6 +971,9 @@ void main() {
     this.cancelPendingJob();
     this.dirtyQueue.length = 0;
     this.dirtyQueueSet.clear();
+    this.lastStateRef = null;
+    this.lastTilesRef = null;
+    this.lastSeason = null;
     if (this.composer) {
       const passes = (this.composer as { passes?: Array<{ dispose?: () => void }> }).passes ?? [];
       for (const pass of passes) {
@@ -744,6 +994,10 @@ void main() {
     this.dynamic.dispose();
     this.lampPoolMesh.geometry.dispose();
     (this.lampPoolMesh.material as THREE.Material).dispose();
+    this.miracleTileMesh.geometry.dispose();
+    (this.miracleTileMesh.material as THREE.Material).dispose();
+    this.miracleRingMesh.geometry.dispose();
+    (this.miracleRingMesh.material as THREE.Material).dispose();
     this.sun.shadow.map?.dispose();
     this.scene.environment?.dispose();
     this.scene.environment = null;
@@ -915,16 +1169,23 @@ void main() {
     return false;
   }
 
-  private syncChunks(state: WorldState, season: Season, now: number): number {
+  private syncChunks(state: WorldState, season: Season, now: number, target: THREE.Vector3): number {
     const t0 = performance.now();
     const mesh = getTerrainMeshCache();
-    mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
-    const stateChanged = this.lastStateRef !== state;
+    const prevState = this.lastStateRef;
+    const stateOrTilesChanged = prevState !== state || this.lastTilesRef !== state.tiles;
     const seasonChanged = this.lastSeason !== season;
-    if (stateChanged || seasonChanged) {
+    if (stateOrTilesChanged) {
+      mesh.invalidate();
       this.lastStateRef = state;
+      this.lastTilesRef = state.tiles;
+    }
+    mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
+    if (stateOrTilesChanged || seasonChanged) {
       this.lastSeason = season;
-      this.invalidateAll();
+      if (prevState !== null || seasonChanged) {
+        this.invalidateAll();
+      }
       this.dirtySync.lastDirtyVersion = -1;
       this.dirtySync.lastFullDirtyVersion = -1;
       this.dirtySync.lastDirtyArrLen = 0;
@@ -935,24 +1196,43 @@ void main() {
     let rebuilt = 0;
 
     if (!allBuilt) {
+      let queuedNew = false;
       for (let i = 0; i < this.chunks.length; i++) {
         const entry = this.chunks[i];
         if (entry.built) continue;
         const cx = i % CHUNKS_PER_SIDE;
         const cy = Math.floor(i / CHUNKS_PER_SIDE);
-        entry.sig = computeChunkSignature(state.tiles, cx, cy);
-        this.chunkSigs[i] = entry.sig;
-        this.buildChunk(state, i, season);
-        rebuilt++;
+        this._padBox.min.set(cx * CHUNK - 4, -2, cy * CHUNK - 4);
+        this._padBox.max.set((cx + 1) * CHUNK + 4, 14, (cy + 1) * CHUNK + 4);
+        if (this._frustum.intersectsBox(this._padBox)) {
+          entry.sig = computeChunkSignature(state.tiles, cx, cy);
+          this.chunkSigs[i] = entry.sig;
+          this.buildChunk(state, i, season);
+          rebuilt++;
+        } else if (!this.dirtyQueueSet.has(i) && this.pendingJob?.idx !== i) {
+          this.enqueueChunk(i);
+          queuedNew = true;
+        }
       }
-      this.dirtySync.lastDirtyVersion = state.renderDirtyVersion;
-      this.dirtySync.lastFullDirtyVersion = state.renderFullDirtyVersion;
-      this.dirtySync.lastDirtyArrLen = state.dirtyTileCoords.length;
+      if (queuedNew && this.dirtyQueue.length > 1) {
+        this.dirtyQueue.sort((a, b) => {
+          const ax = (a % CHUNKS_PER_SIDE + 0.5) * CHUNK - target.x;
+          const az = (Math.floor(a / CHUNKS_PER_SIDE) + 0.5) * CHUNK - target.z;
+          const bx = (b % CHUNKS_PER_SIDE + 0.5) * CHUNK - target.x;
+          const bz = (Math.floor(b / CHUNKS_PER_SIDE) + 0.5) * CHUNK - target.z;
+          return ax * ax + az * az - (bx * bx + bz * bz);
+        });
+      }
+      if (this.dirtySync.lastDirtyVersion === -1) {
+        this.dirtySync.lastDirtyVersion = state.renderDirtyVersion;
+        this.dirtySync.lastFullDirtyVersion = state.renderFullDirtyVersion;
+        this.dirtySync.lastDirtyArrLen = state.dirtyTileCoords.length;
+      }
       if (rebuilt > 0) {
         this.lastBuildMs = performance.now() - t0;
         this.lampPoolsDirty = true;
+        return rebuilt;
       }
-      return rebuilt;
     }
 
     if (state.renderDirtyVersion !== this.dirtySync.lastDirtyVersion) {
@@ -965,7 +1245,12 @@ void main() {
         this.chunkSigs
       );
       for (const idx of chunks) {
-        this.enqueueChunk(idx);
+        const cx = idx % CHUNKS_PER_SIDE;
+        const cy = Math.floor(idx / CHUNKS_PER_SIDE);
+        this._padBox.min.set(cx * CHUNK - 4, -2, cy * CHUNK - 4);
+        this._padBox.max.set((cx + 1) * CHUNK + 4, 14, (cy + 1) * CHUNK + 4);
+        const inViewOrBuilt = Boolean(this.chunks[idx]?.built) || this._frustum.intersectsBox(this._padBox);
+        this.enqueueChunk(idx, inViewOrBuilt);
       }
       if (fullScan) {
         this.lastSigCheck = -1;
@@ -973,22 +1258,25 @@ void main() {
     }
 
     // Incremental round-robin signature scan (queues any drifted chunks without blocking)
-    const scanCount = this.lastSigCheck < 0 ? 4 : 1;
-    this.lastSigCheck = now;
-    for (let step = 0; step < scanCount; step++) {
-      const i = this.scanCursor;
-      this.scanCursor = (this.scanCursor + 1) % this.chunks.length;
-      const cx = i % CHUNKS_PER_SIDE;
-      const cy = Math.floor(i / CHUNKS_PER_SIDE);
-      const sig = computeChunkSignature(state.tiles, cx, cy);
-      if (this.chunks[i].sig !== sig) {
-        this.enqueueChunk(i);
+    if (allBuilt) {
+      const scanCount = this.lastSigCheck < 0 ? 4 : 1;
+      this.lastSigCheck = now;
+      for (let step = 0; step < scanCount; step++) {
+        const i = this.scanCursor;
+        this.scanCursor = (this.scanCursor + 1) % this.chunks.length;
+        const cx = i % CHUNKS_PER_SIDE;
+        const cy = Math.floor(i / CHUNKS_PER_SIDE);
+        const sig = computeChunkSignature(state.tiles, cx, cy);
+        if (this.chunks[i].sig !== sig) {
+          this.enqueueChunk(i);
+        }
       }
     }
 
-    // Time-sliced incremental chunk rebuild within SLICE_BUDGET_MS
+    // Time-sliced incremental chunk rebuild within budget
+    const budgetMs = allBuilt ? SLICE_BUDGET_MS : INITIAL_SLICE_BUDGET_MS;
     let didWork = false;
-    while (performance.now() - t0 < SLICE_BUDGET_MS || (!didWork && performance.now() - t0 < SLICE_BUDGET_MS * 1.35)) {
+    while (performance.now() - t0 < budgetMs || (!didWork && performance.now() - t0 < budgetMs * 1.35)) {
       if (!this.pendingJob) {
         let nextIdx = -1;
         let nextSig = 0;
@@ -998,7 +1286,7 @@ void main() {
           const cx = cand % CHUNKS_PER_SIDE;
           const cy = Math.floor(cand / CHUNKS_PER_SIDE);
           const sig = computeChunkSignature(state.tiles, cx, cy);
-          if (this.chunks[cand].sig !== sig) {
+          if (!this.chunks[cand].built || this.chunks[cand].sig !== sig) {
             nextIdx = cand;
             nextSig = sig;
             break;
@@ -1048,7 +1336,7 @@ void main() {
         if (computeChunkSignature(state.tiles, cx, cy) !== entry.sig) {
           this.enqueueChunk(job.idx);
         }
-        break;
+        if (allBuilt) break;
       }
     }
 
@@ -1106,13 +1394,13 @@ void main() {
     // Lower midday sun than before (0.62 rad) so cast shadows are longer and faces separate.
     const warmHour = rig.phase === 'golden_hour' || rig.phase === 'dawn' ? 1 : 0;
     const elev = THREE.MathUtils.lerp(0.62, 0.42, Math.min(1, Math.abs(mod - 0.45) * 2.2)) - warmHour * 0.1;
-    const dist = 150;
+    const dist = 180;
     const cosE = Math.cos(elev);
     this._sunFwd.set(hx * cosE, Math.sin(elev), hz * cosE).normalize();
     this._sunRight.crossVectors(_UP, this._sunFwd).normalize();
     this._sunUp.crossVectors(this._sunFwd, this._sunRight);
 
-    const ext = Math.min(64, Math.ceil((halfExtent * 1.15 + 4) * 2) / 2);
+    const ext = computeShadowHalfExtent(halfExtent);
     const mapSize = Math.max(1, this.sun.shadow.mapSize.x);
     const texelWorld = (2 * ext) / mapSize;
     const u = Math.round(target.dot(this._sunRight) / texelWorld) * texelWorld;
@@ -1176,7 +1464,7 @@ void main() {
     sc.top = ext;
     sc.bottom = -ext;
     sc.near = 1;
-    sc.far = 400;
+    sc.far = 450;
     sc.updateProjectionMatrix();
 
     if (this.bloom) {
@@ -1199,9 +1487,12 @@ void main() {
     void opts.seasonOverride;
     const dayTime = opts.dayTimeOverride ?? state.dayTime;
     setMaterialsTime(opts.timeSec);
-    const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec);
 
     const target = syncIsoCamera(this.camera, cam, vw, vh);
+    this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
+    const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec, target);
+
     const rot = getCameraRotation(cam);
     const halfW = vw / 2 / (cam.zoom * PX_PER_UNIT);
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
@@ -1210,8 +1501,6 @@ void main() {
 
     // Orthographic frustum culling with world Box3 + shadow caster margin
     const cullR = Math.hypot(halfW, 2 * halfH) + CHUNK * 1.5;
-    this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
-    this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
     for (let i = 0; i < this.chunks.length; i++) {
       const c = this.chunks[i];
       if (c.bounds.isEmpty()) {
@@ -1234,6 +1523,7 @@ void main() {
       this.lampPoolsDirty = false;
     }
     this.dynamic.update(state, opts.timeSec, nf, target, cullR);
+    this.updateMiracleHighlights(state);
 
     this.shadowFrameCounter++;
     if (

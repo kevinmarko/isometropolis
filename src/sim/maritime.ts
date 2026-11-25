@@ -50,7 +50,8 @@ export function computeSeaportExportReport(
   civ: Pick<Civilization, 'id' | 'era'>,
   goodsProduced: number,
   goodsDemanded: number,
-  goldMult = 1.0
+  goldMult = 1.0,
+  seaportTilesOpt?: Tile[]
 ): SeaportExportReport {
   const safeProduced = Math.max(0, Number.isFinite(goodsProduced) ? goodsProduced : 0);
   const safeDemanded = Math.max(0, Number.isFinite(goodsDemanded) ? goodsDemanded : 0);
@@ -60,11 +61,11 @@ export function computeSeaportExportReport(
   let activeSeaports = 0;
   let blockadedSeaports = 0;
 
-  for (const row of ctx.tiles) {
-    if (!row) continue;
-    for (const t of row) {
-      if (!t) continue;
+  if (seaportTilesOpt) {
+    for (let i = 0; i < seaportTilesOpt.length; i++) {
+      const t = seaportTilesOpt[i];
       if (
+        t &&
         t.ownerCivId === civ.id &&
         t.structure === 'cargo_seaport' &&
         t.buildProgress >= 100 &&
@@ -75,6 +76,26 @@ export function computeSeaportExportReport(
           blockadedSeaports++;
         } else {
           activeSeaports++;
+        }
+      }
+    }
+  } else {
+    for (const row of ctx.tiles) {
+      if (!row) continue;
+      for (const t of row) {
+        if (!t) continue;
+        if (
+          t.ownerCivId === civ.id &&
+          t.structure === 'cargo_seaport' &&
+          t.buildProgress >= 100 &&
+          isMultiTilePrimary(t)
+        ) {
+          seaportCount++;
+          if (t.blockaded) {
+            blockadedSeaports++;
+          } else {
+            activeSeaports++;
+          }
         }
       }
     }

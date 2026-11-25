@@ -5,6 +5,27 @@
 import type { GeoBatch } from '../geoKit.ts';
 import { Frame, P, RGB, rgb, shade } from './kit.ts';
 
+export {
+  pitchedRoof,
+  chimneyStack,
+  mooringBollard,
+  timberPiling,
+  pierPilings,
+  seawallCoping,
+  cargoCrates,
+  waterfrontGangway,
+  plinth,
+  cornice,
+  awning,
+  chamferedBlock,
+  chamferedPodium,
+  lShapeBlock,
+  uShapeCourtyardBlock,
+  hShapeBlock,
+  groundPlaza,
+} from './kit.ts';
+export type { PitchedRoofOpts, WingFootprintOpts, GroundPlazaOpts } from './kit.ts';
+
 export const TEAL = rgb('#5fa08c');
 export const TEAL_DARK = rgb('#4a8676');
 export const LIME_HI = rgb('#d9cfb8');

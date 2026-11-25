@@ -105,6 +105,7 @@ import {
   castDivinePower,
   computeAreaDisc,
   stepElementsTick,
+  stepMiracleHighlightsRealtime,
   stepWeatherRealtime,
 } from './elements.ts';
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
@@ -131,24 +132,29 @@ import {
   DistrictArchTheme,
   DistrictPolicies,
   DistrictSpecialization,
+  ElevationLevel,
+  EraId,
   HistorySample,
   InvasionEvent,
   InvasionKind,
   MAP_SIZE,
   MapPreset,
   MilitaryStance,
+  MiracleHighlight,
   MunicipalBond,
   MusterRoleChoice,
   NeighborContract,
   NewsHeadline,
   OracleReport,
   RelationState,
+  ResourceNode,
   RoadAutoZoneChoice,
   RoadStyle,
   ScenarioId,
   Season,
   SimulatedOdFlow,
   StructureType,
+  TerrainType,
   Tile,
   ToolId,
   ToolPreviewDetails,
@@ -157,6 +163,7 @@ import {
   TransitMode,
   UnitAgent,
   UnitRole,
+  UtilityShortage,
   VictoryProgress,
   VictoryRecord,
   WarRelicId,
@@ -185,6 +192,166 @@ const REZONEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'warehouse',
   'factory',
 ]);
+
+const PACKED_TERRAINS: readonly TerrainType[] = [
+  'deep_water',
+  'water',
+  'sand',
+  'grass',
+  'fertile',
+  'forest',
+  'hill',
+  'mountain',
+  'lava',
+  'scorched',
+];
+
+const PACKED_RESOURCES: readonly ResourceNode[] = [
+  'none',
+  'berries',
+  'timber',
+  'stone',
+  'gold_ore',
+];
+
+const PACKED_ZONES: readonly ZoneCategory[] = [
+  'none',
+  'residential',
+  'commercial',
+  'industrial',
+];
+
+const PACKED_ROAD_STYLES: readonly RoadStyle[] = [
+  'street',
+  'dirt',
+  'cobble',
+  'one_way',
+  'tree_avenue',
+  'bike_green',
+  'bus_tram',
+  'avenue_4lane',
+  'highway',
+  'highway_elevated',
+];
+
+const PACKED_MISSING_UTILS: readonly UtilityShortage[] = [
+  'none',
+  'road',
+  'water',
+  'power',
+  'job',
+];
+
+const PACKED_STRUCTURES: readonly StructureType[] = [
+  'none',
+  'road',
+  'bridge',
+  'town_hall',
+  'house',
+  'townhouse',
+  'villa',
+  'apartment',
+  'farm',
+  'lumber_camp',
+  'mine',
+  'workshop',
+  'warehouse',
+  'factory',
+  'shrine',
+  'market',
+  'tavern',
+  'bank',
+  'emporium',
+  'dock',
+  'barracks',
+  'watchtower',
+  'citadel',
+  'sea_fort',
+  'wonder',
+  'ruins',
+  'wall',
+  'gate',
+  'aqueduct',
+  'granary',
+  'hospital',
+  'academy',
+  'forge',
+  'amphitheater',
+  'mage_tower',
+  'airdock',
+  'park',
+  'power_plant',
+  'transit_depot',
+  'metro_station',
+  'fire_station',
+  'police_station',
+  'recycling_center',
+  'school',
+  'university',
+  'office_tower',
+  'quay',
+  'pedestrian_street',
+  'stadium',
+  'opera_house',
+  'botanical_dome',
+  'rail_track',
+  'rail_bridge',
+  'train_station',
+  'mayors_manor',
+  'grand_central',
+  'stock_exchange',
+  'spaceport',
+  'ferry_terminal',
+  'cargo_seaport',
+  'canal',
+  'drawbridge',
+  'solar_colossus',
+  'poseidon_harbor',
+  'titan_foundry',
+  'world_tree_sanctum',
+  'parking_garage',
+  'freight_depot',
+  'transit_portal',
+  'roundabout',
+  'toll_booth',
+  'highway_ramp',
+  'highway_interchange',
+  'substation',
+];
+
+const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
+const PACKED_RESOURCE_IDX = new Map<string, number>(PACKED_RESOURCES.map((v, i) => [v, i]));
+const PACKED_ZONE_IDX = new Map<string, number>(PACKED_ZONES.map((v, i) => [v, i]));
+const PACKED_ROAD_STYLE_IDX = new Map<string, number>(PACKED_ROAD_STYLES.map((v, i) => [v, i]));
+const PACKED_MISSING_UTIL_IDX = new Map<string, number>(PACKED_MISSING_UTILS.map((v, i) => [v, i]));
+const PACKED_STRUCTURE_IDX = new Map<string, number>(PACKED_STRUCTURES.map((v, i) => [v, i]));
+
+function encodeBytesBase64(bytes: Uint8Array): string {
+  const CHUNK_SIZE = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+    const sub = bytes.subarray(i, Math.min(i + CHUNK_SIZE, bytes.length));
+    parts.push(String.fromCharCode.apply(null, sub as unknown as number[]));
+  }
+  return btoa(parts.join(''));
+}
+
+function decodeBase64Bytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+interface PackedSnapshotPayload extends Omit<WorldSnapshot, 'tiles'> {
+  tileEncoding?: string;
+  mapSize?: number;
+  packedTiles?: string;
+  tileExtras?: Array<[number, Record<string, unknown>]>;
+  tiles?: Tile[][];
+}
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -229,13 +396,14 @@ export class WorldState implements WorldContext {
 
   private undoStack: Array<{ label: string; snapshot: WorldSnapshot }> = [];
   private redoStack: Array<{ label: string; snapshot: WorldSnapshot }> = [];
-  private readonly maxHistory = 25;
+  private readonly maxHistory = 16;
 
   public tiles: Tile[][];
   public civs: Civilization[];
   public units: UnitAgent[] = [];
   public weather: WeatherCell[] = [];
   public effects: VisualEffect[] = [];
+  public miracleHighlights: MiracleHighlight[] = [];
   public chronicle: ChronicleEntry[] = [];
   public tradeRoutes: TradeRoute[] = [];
   public districts: CityDistrict[] = [];
@@ -1526,18 +1694,28 @@ export class WorldState implements WorldContext {
   public undo(): { restored: boolean; label?: string } {
     const entry = this.undoStack.pop();
     if (!entry) return { restored: false };
+    const preservedAutoBuild = new Map(this.civs.map((c) => [c.id, c.autoBuild]));
     this.redoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
     if (this.redoStack.length > this.maxHistory) this.redoStack.shift();
     this.restoreFromSnapshot(entry.snapshot);
+    for (const c of this.civs) {
+      const saved = preservedAutoBuild.get(c.id);
+      if (typeof saved === 'boolean') c.autoBuild = saved;
+    }
     return { restored: true, label: entry.label };
   }
 
   public redo(): { restored: boolean; label?: string } {
     const entry = this.redoStack.pop();
     if (!entry) return { restored: false };
+    const preservedAutoBuild = new Map(this.civs.map((c) => [c.id, c.autoBuild]));
     this.undoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
     if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
     this.restoreFromSnapshot(entry.snapshot);
+    for (const c of this.civs) {
+      const saved = preservedAutoBuild.get(c.id);
+      if (typeof saved === 'boolean') c.autoBuild = saved;
+    }
     return { restored: true, label: entry.label };
   }
 
@@ -1650,6 +1828,24 @@ export class WorldState implements WorldContext {
       }
       stepWeatherRealtime(this, step);
       stepUnitsRealtime(this, step);
+    }
+  }
+
+  public stepVisualEffectsRealtime(dt: number): void {
+    if (dt <= 0) return;
+    let rem = dt;
+    while (rem > 1e-6) {
+      const step = Math.min(rem, 0.25);
+      rem -= step;
+      stepMiracleHighlightsRealtime(this, step);
+      if (this.effects.length > 0) {
+        const liveEffects: VisualEffect[] = [];
+        for (const fx of this.effects) {
+          fx.timer -= step;
+          if (fx.timer > 0) liveEffects.push(fx);
+        }
+        this.effects = liveEffects;
+      }
     }
   }
 
@@ -1912,6 +2108,15 @@ export class WorldState implements WorldContext {
         return ring.slice(0, 128);
       }
 
+      let effEnd = end;
+      const adx = Math.abs(end.x - start.x);
+      const ady = Math.abs(end.y - start.y);
+      if (opts?.straightLock) {
+        effEnd = adx >= ady ? { x: end.x, y: start.y } : { x: start.x, y: end.y };
+      } else if (Math.max(adx, ady) >= 3 && Math.min(adx, ady) === 1) {
+        effEnd = adx > ady ? { x: end.x, y: start.y } : { x: start.x, y: end.y };
+      }
+
       const traceL = (horizontalFirst: boolean): Coord[] => {
         const pts: Coord[] = [];
         const seen = new Set<string>();
@@ -1923,35 +2128,35 @@ export class WorldState implements WorldContext {
           }
         };
         const walkX = (yFixed: number): void => {
-          const sx = Math.sign(end.x - start.x);
+          const sx = Math.sign(effEnd.x - start.x);
           let x = start.x;
           while (true) {
             pushPt(x, yFixed);
-            if (x === end.x) break;
+            if (x === effEnd.x) break;
             x += sx;
           }
         };
         const walkY = (xFixed: number): void => {
-          const sy = Math.sign(end.y - start.y);
+          const sy = Math.sign(effEnd.y - start.y);
           let y = start.y;
           while (true) {
             pushPt(xFixed, y);
-            if (y === end.y) break;
+            if (y === effEnd.y) break;
             y += sy;
           }
         };
         if (horizontalFirst) {
           walkX(start.y);
-          walkY(end.x);
+          walkY(effEnd.x);
         } else {
           walkY(start.x);
-          walkX(end.y);
+          walkX(effEnd.y);
         }
         return pts.slice(0, 120);
       };
 
       const pH = traceL(true);
-      if (start.x === end.x || start.y === end.y) return pH;
+      if (start.x === effEnd.x || start.y === effEnd.y) return pH;
       const pV = traceL(false);
       if (tool !== 'civ_road') {
         return opts?.flipBend ? pV : pH;
@@ -4639,22 +4844,38 @@ export class WorldState implements WorldContext {
       roadAutoZone: this.roadAutoZone,
       activeBridgeKind: this.activeBridgeKind,
       autoApproveTunnels: this.autoApproveTunnels,
-      tiles: this.tiles.map((r) =>
-        r.map((t) => ({
-          ...t,
-          drawbridgeOpen: t.drawbridgeOpen ? true : undefined,
-          multiTileOrigin: t.multiTileOrigin ? { ...t.multiTileOrigin } : null,
-          multiTileSize: t.multiTileSize ? { ...t.multiTileSize } : null,
-          elevatedDeck: t.elevatedDeck
-            ? {
+      tiles: (() => {
+        const srcRows = this.tiles;
+        const h = srcRows.length;
+        const outRows: Tile[][] = new Array(h);
+        for (let y = 0; y < h; y++) {
+          const srcRow = srcRows[y];
+          const w = srcRow.length;
+          const outRow: Tile[] = new Array(w);
+          for (let x = 0; x < w; x++) {
+            const t = srcRow[x];
+            const c: Tile = { ...t };
+            c.drawbridgeOpen = t.drawbridgeOpen ? true : undefined;
+            c.multiTileOrigin = t.multiTileOrigin ? { x: t.multiTileOrigin.x, y: t.multiTileOrigin.y } : null;
+            c.multiTileSize = t.multiTileSize ? { w: t.multiTileSize.w, h: t.multiTileSize.h } : null;
+            if (t.elevatedDeck) {
+              c.elevatedDeck = {
                 ...t.elevatedDeck,
-                partnerOffset: t.elevatedDeck.partnerOffset ? { ...t.elevatedDeck.partnerOffset } : undefined,
-              }
-            : undefined,
-          tunnelTube: t.tunnelTube ? { ...t.tunnelTube } : undefined,
-          dirFlow: t.dirFlow ? ([...t.dirFlow] as [number, number, number, number]) : undefined,
-        }))
-      ),
+                partnerOffset: t.elevatedDeck.partnerOffset
+                  ? { x: t.elevatedDeck.partnerOffset.x, y: t.elevatedDeck.partnerOffset.y }
+                  : undefined,
+              };
+            } else {
+              c.elevatedDeck = undefined;
+            }
+            c.tunnelTube = t.tunnelTube ? { ...t.tunnelTube } : undefined;
+            c.dirFlow = t.dirFlow ? [t.dirFlow[0], t.dirFlow[1], t.dirFlow[2], t.dirFlow[3]] : undefined;
+            outRow[x] = c;
+          }
+          outRows[y] = outRow;
+        }
+        return outRows;
+      })(),
       civs: this.civs.map((c) => ({
         ...c,
         capital: c.capital ? { ...c.capital } : null,
@@ -4863,6 +5084,7 @@ export class WorldState implements WorldContext {
             : 0;
       return {
         ...c,
+        autoBuild: c.autoBuild ?? true,
         vassalOf: c.vassalOf ?? null,
         capital: c.capital ? { ...c.capital } : null,
         cities: Array.isArray(c.cities) ? c.cities.map((ct) => ({ ...ct })) : c.capital ? [{ ...c.capital }] : [],
@@ -4984,6 +5206,7 @@ export class WorldState implements WorldContext {
       : null;
     this.history = (snap.history ?? []).map((h) => ({ ...h }));
     this.effects = [];
+    this.miracleHighlights = [];
     this.markAllRenderDirty();
 
     let maxId = 100;
@@ -5003,97 +5226,191 @@ export class WorldState implements WorldContext {
   }
 
   public serialize(): string {
-    const compactTiles: Array<Array<Record<string, unknown>>> = new Array(this.tiles.length);
-    for (let y = 0; y < this.tiles.length; y++) {
+    const mapSize = this.tiles.length;
+    const totalTiles = mapSize * mapSize;
+    const bytes = new Uint8Array(totalTiles * 11);
+    const tileExtras: Array<[number, Record<string, unknown>]> = [];
+
+    for (let y = 0; y < mapSize; y++) {
       const row = this.tiles[y];
-      const outRow: Array<Record<string, unknown>> = new Array(row.length);
-      for (let x = 0; x < row.length; x++) {
+      for (let x = 0; x < mapSize; x++) {
         const t = row[x];
-        const ct: Record<string, unknown> = {
-          x: t.x,
-          y: t.y,
-          terrain: t.terrain,
-          elevation: t.elevation,
-          moisture: t.moisture,
-          fertility: t.fertility,
-          variant: t.variant,
+        const tileIdx = y * mapSize + x;
+        const base = tileIdx * 11;
+        let extra: Record<string, unknown> | null = null;
+        const setExtra = (k: string, v: unknown) => {
+          if (!extra) extra = {};
+          extra[k] = v;
         };
-        if (t.resourceNode !== 'none') ct.resourceNode = t.resourceNode;
-        if (t.resourceAmount !== 0) ct.resourceAmount = t.resourceAmount;
-        if (t.ownerCivId !== null) ct.ownerCivId = t.ownerCivId;
-        if (t.structure !== 'none') {
-          ct.structure = t.structure;
-          ct.zone = t.zone;
-          ct.zoneDensity = t.zoneDensity;
-          ct.structureEra = t.structureEra;
-          ct.level = t.level;
+
+        const tIdx = PACKED_TERRAIN_IDX.get(t.terrain);
+        const elevValid = Number.isInteger(t.elevation) && t.elevation >= 0 && t.elevation <= 4;
+        if (tIdx === undefined) setExtra('tn', t.terrain);
+        if (!elevValid) setExtra('el', t.elevation);
+        bytes[base] = ((tIdx ?? 0) & 0x0f) | (((elevValid ? t.elevation : 0) & 0x07) << 4);
+
+        if (Number.isInteger(t.moisture) && t.moisture >= 0 && t.moisture <= 254) {
+          bytes[base + 1] = t.moisture;
         } else {
-          if (t.zone !== 'none') ct.zone = t.zone;
-          if (t.zoneDensity !== 1) ct.zoneDensity = t.zoneDensity;
-          if (t.structureEra !== 1) ct.structureEra = t.structureEra;
-          if (t.level !== 1) ct.level = t.level;
+          bytes[base + 1] = 255;
+          setExtra('mo', t.moisture);
         }
-        if (t.hp !== 0) ct.hp = t.hp;
-        if (t.maxHp !== 0) ct.maxHp = t.maxHp;
-        if (t.buildProgress !== 100) ct.buildProgress = t.buildProgress;
-        if (t.blessedTimer !== 0) ct.blessedTimer = t.blessedTimer;
-        if (t.plagueTimer !== 0) ct.plagueTimer = t.plagueTimer;
-        if (t.onFire !== 0) ct.onFire = t.onFire;
-        if (t.lavaAge !== 0) ct.lavaAge = t.lavaAge;
-        if (t.roadStyle !== undefined) ct.roadStyle = t.roadStyle;
-        if (t.subwayTunnel) ct.subwayTunnel = true;
-        if (t.hasSubwayStation) ct.hasSubwayStation = true;
-        if (t.waterPipe) ct.waterPipe = true;
-        if (t.hasRailCrossing) ct.hasRailCrossing = true;
-        if (t.hasOverpass) ct.hasOverpass = true;
-        if (t.isTunnel) ct.isTunnel = true;
-        if (t.hasBusStop) ct.hasBusStop = true;
-        if (t.transferHub) ct.transferHub = true;
-        if (t.roadConnected) ct.roadConnected = true;
-        if (t.trafficLoad) ct.trafficLoad = t.trafficLoad;
-        if (t.landValue !== undefined) ct.landValue = t.landValue;
-        if (t.pollution) ct.pollution = t.pollution;
-        if (t.powered) ct.powered = true;
-        if (t.watered) ct.watered = true;
-        if (t.missingUtility && t.missingUtility !== 'none') ct.missingUtility = t.missingUtility;
-        if (t.transitCoverage) ct.transitCoverage = t.transitCoverage;
-        if (t.wasteLoad !== undefined && t.wasteLoad !== 0) ct.wasteLoad = t.wasteLoad;
-        if (t.crimeRisk !== undefined && t.crimeRisk !== 0) ct.crimeRisk = t.crimeRisk;
-        if (t.fireCoverage) ct.fireCoverage = true;
-        if (t.safetyCoverage) ct.safetyCoverage = true;
-        if (t.sanitationCoverage) ct.sanitationCoverage = true;
-        if (t.educationAccess) ct.educationAccess = t.educationAccess;
-        if (t.districtId != null) ct.districtId = t.districtId;
-        if (t.retailStock !== undefined) ct.retailStock = t.retailStock;
-        if (t.historic) ct.historic = true;
-        if (t.breached) ct.breached = true;
-        if (t.blockaded) ct.blockaded = true;
-        if (t.multiTileOrigin) ct.multiTileOrigin = t.multiTileOrigin;
-        if (t.multiTileSize) ct.multiTileSize = t.multiTileSize;
-        if (t.drawbridgeOpen) ct.drawbridgeOpen = true;
-        if (t.roadDir !== undefined) ct.roadDir = t.roadDir;
-        if (t.diagEdges) ct.diagEdges = t.diagEdges;
-        if (t.bridgeKind !== undefined) ct.bridgeKind = t.bridgeKind;
-        if (t.bridgeGroupId !== undefined) ct.bridgeGroupId = t.bridgeGroupId;
-        if (t.elevatedDeck !== undefined) ct.elevatedDeck = t.elevatedDeck;
-        if (t.tunnelTube !== undefined) ct.tunnelTube = t.tunnelTube;
-        if (t.manualStopKind !== undefined) ct.manualStopKind = t.manualStopKind;
-        if (t.tollFee !== undefined) ct.tollFee = t.tollFee;
-        if (t.tollRevenue !== undefined) ct.tollRevenue = t.tollRevenue;
-        if (t.roadCondition !== undefined && t.roadCondition !== 100) ct.roadCondition = t.roadCondition;
-        if (t.noiseLevel) ct.noiseLevel = t.noiseLevel;
-        if (t.parkingOccupancyPct !== undefined) ct.parkingOccupancyPct = t.parkingOccupancyPct;
-        if (t.bottleneckDelaySec !== undefined) ct.bottleneckDelaySec = t.bottleneckDelaySec;
-        if (t.dirFlow !== undefined) ct.dirFlow = t.dirFlow;
-        if (t.roadWithin4) ct.roadWithin4 = true;
-        if (t.hasWaterfall) ct.hasWaterfall = true;
-        outRow[x] = ct;
+
+        if (Number.isInteger(t.fertility) && t.fertility >= 0 && t.fertility <= 254) {
+          bytes[base + 2] = t.fertility;
+        } else {
+          bytes[base + 2] = 255;
+          setExtra('fe', t.fertility);
+        }
+
+        if (t.landValue === undefined) {
+          bytes[base + 3] = 255;
+        } else if (Number.isInteger(t.landValue) && t.landValue >= 0 && t.landValue <= 253) {
+          bytes[base + 3] = t.landValue;
+        } else {
+          bytes[base + 3] = 254;
+          setExtra('lv', t.landValue);
+        }
+
+        const varValid = Number.isInteger(t.variant) && t.variant >= 0 && t.variant <= 15;
+        if (!varValid) setExtra('va', t.variant);
+        const rIdx = PACKED_RESOURCE_IDX.get(t.resourceNode);
+        if (rIdx === undefined) setExtra('rn', t.resourceNode);
+        bytes[base + 4] = ((varValid ? t.variant : 0) & 0x0f) | (((rIdx ?? 15) & 0x0f) << 4);
+
+        if (t.ownerCivId === null) {
+          bytes[base + 5] = 0;
+        } else if (Number.isInteger(t.ownerCivId) && t.ownerCivId >= 1 && t.ownerCivId <= 254) {
+          bytes[base + 5] = t.ownerCivId;
+        } else {
+          bytes[base + 5] = 255;
+          setExtra('oc', t.ownerCivId);
+        }
+
+        const sIdx = PACKED_STRUCTURE_IDX.get(t.structure);
+        if (sIdx !== undefined && sIdx <= 254) {
+          bytes[base + 6] = sIdx;
+        } else {
+          bytes[base + 6] = 255;
+          setExtra('su', t.structure);
+        }
+
+        const zIdx = PACKED_ZONE_IDX.get(t.zone);
+        if (zIdx === undefined) setExtra('zo', t.zone);
+        const zdValid = Number.isInteger(t.zoneDensity) && t.zoneDensity >= 1 && t.zoneDensity <= 3;
+        if (!zdValid) setExtra('zd', t.zoneDensity);
+        const seValid = Number.isInteger(t.structureEra) && t.structureEra >= 1 && t.structureEra <= 8;
+        if (!seValid) setExtra('se', t.structureEra);
+        bytes[base + 7] =
+          ((zIdx ?? 0) & 0x03) |
+          ((((zdValid ? t.zoneDensity - 1 : 0) & 0x03) << 2)) |
+          ((((seValid ? t.structureEra - 1 : 0) & 0x07) << 4));
+
+        const lvlValid = Number.isInteger(t.level) && t.level >= 1 && t.level <= 3;
+        if (!lvlValid) setExtra('lv2', t.level);
+        let rsCode = 0;
+        if (t.roadStyle !== undefined) {
+          const rsIdx = PACKED_ROAD_STYLE_IDX.get(t.roadStyle);
+          if (rsIdx !== undefined) {
+            rsCode = rsIdx + 1;
+          } else {
+            rsCode = 15;
+            setExtra('rsy', t.roadStyle);
+          }
+        }
+        bytes[base + 8] = (((lvlValid ? t.level - 1 : 0) & 0x03)) | ((rsCode & 0x0f) << 2);
+
+        const muUndef = t.missingUtility === undefined ? 1 : 0;
+        let muCode = 0;
+        if (t.missingUtility !== undefined) {
+          const muIdx = PACKED_MISSING_UTIL_IDX.get(t.missingUtility);
+          if (muIdx !== undefined) {
+            muCode = muIdx;
+          } else {
+            muCode = 7;
+            setExtra('mu', t.missingUtility);
+          }
+        }
+        const bp100 = t.buildProgress === 100 ? 1 : 0;
+        if (!bp100) setExtra('bp', t.buildProgress);
+        const rcUndef = t.roadCondition === undefined ? 1 : 0;
+        const rc100 = t.roadCondition === 100 ? 1 : 0;
+        if (!rcUndef && !rc100) setExtra('rc', t.roadCondition);
+        bytes[base + 10] =
+          (muCode & 0x07) |
+          (bp100 << 3) |
+          (rcUndef << 4) |
+          (rc100 << 5) |
+          (muUndef << 6);
+
+        if (t.resourceAmount !== 0) setExtra('ra', t.resourceAmount);
+        if (t.hp !== 0) setExtra('hp', t.hp);
+        if (t.maxHp !== 0) setExtra('mh', t.maxHp);
+        if (t.blessedTimer !== 0) setExtra('bt', t.blessedTimer);
+        if (t.plagueTimer !== 0) setExtra('pt', t.plagueTimer);
+        if (t.onFire !== 0) setExtra('of', t.onFire);
+        if (t.lavaAge !== 0) setExtra('la', t.lavaAge);
+        if (t.subwayTunnel) setExtra('st', 1);
+        if (t.hasSubwayStation) setExtra('ss', 1);
+        if (t.waterPipe) setExtra('wp', 1);
+        if (t.hasRailCrossing) setExtra('rcx', 1);
+        if (t.hasOverpass) setExtra('ov', 1);
+        if (t.isTunnel) setExtra('it', 1);
+        if (t.hasBusStop) setExtra('bs', 1);
+        if (t.transferHub) setExtra('th', 1);
+        if (t.trafficLoad) setExtra('tl', t.trafficLoad);
+        if (t.pollution) setExtra('pl', t.pollution);
+        if (t.transitCoverage) setExtra('tc', t.transitCoverage);
+        if (t.wasteLoad !== undefined) setExtra('wl', t.wasteLoad);
+        if (t.crimeRisk !== undefined) setExtra('cr', t.crimeRisk);
+        if (t.educationAccess) setExtra('ea', t.educationAccess);
+        if (t.districtId != null) setExtra('di', t.districtId);
+        if (t.retailStock !== undefined) setExtra('rs', t.retailStock);
+        if (t.historic) setExtra('hi', 1);
+        if (t.breached) setExtra('br', 1);
+        if (t.blockaded) setExtra('bl', 1);
+        if (t.multiTileOrigin) setExtra('mto', t.multiTileOrigin);
+        if (t.multiTileSize) setExtra('mts', t.multiTileSize);
+        if (t.drawbridgeOpen) setExtra('do', 1);
+        if (t.roadDir !== undefined) setExtra('rd', t.roadDir);
+        if (t.diagEdges) setExtra('de', t.diagEdges);
+        if (t.bridgeKind !== undefined) setExtra('bk', t.bridgeKind);
+        if (t.bridgeGroupId !== undefined) setExtra('bg', t.bridgeGroupId);
+        if (t.elevatedDeck !== undefined) setExtra('ed', t.elevatedDeck);
+        if (t.tunnelTube !== undefined) setExtra('tt', t.tunnelTube);
+        if (t.manualStopKind !== undefined) setExtra('ms', t.manualStopKind);
+        if (t.tollFee !== undefined) setExtra('tf', t.tollFee);
+        if (t.tollRevenue !== undefined) setExtra('tr', t.tollRevenue);
+        if (t.noiseLevel) setExtra('nl', t.noiseLevel);
+        if (t.parkingOccupancyPct !== undefined) setExtra('po', t.parkingOccupancyPct);
+        if (t.bottleneckDelaySec !== undefined) setExtra('bd', t.bottleneckDelaySec);
+        if (t.dirFlow !== undefined) setExtra('df', t.dirFlow);
+        if (t.hasWaterfall) setExtra('wf', 1);
+
+        const hasExtra = extra !== null ? 1 : 0;
+        if (hasExtra) {
+          tileExtras.push([tileIdx, extra!]);
+        }
+
+        bytes[base + 9] =
+          (t.watered ? 1 : 0) |
+          (t.roadConnected ? 2 : 0) |
+          (t.powered ? 4 : 0) |
+          (t.fireCoverage ? 8 : 0) |
+          (t.safetyCoverage ? 16 : 0) |
+          (t.sanitationCoverage ? 32 : 0) |
+          (t.roadWithin4 ? 64 : 0) |
+          (hasExtra << 7);
       }
-      compactTiles[y] = outRow;
     }
+
     return JSON.stringify({
       version: 6,
       schemaRevision: 7,
+      tileEncoding: 'packed_b64_v1',
+      mapSize,
+      packedTiles: encodeBytesBase64(bytes),
+      tileExtras,
       worldName: this.worldName,
       year: this.year,
       month: this.month,
@@ -5111,7 +5428,6 @@ export class WorldState implements WorldContext {
       roadAutoZone: this.roadAutoZone,
       activeBridgeKind: this.activeBridgeKind,
       autoApproveTunnels: this.autoApproveTunnels,
-      tiles: compactTiles,
       civs: this.civs,
       units: this.units,
       weather: this.weather,
@@ -5132,6 +5448,140 @@ export class WorldState implements WorldContext {
       festivalCooldown: this.festivalCooldown,
       history: this.history,
     });
+  }
+
+  private static decodePackedTiles(raw: PackedSnapshotPayload): Tile[][] {
+    const mapSize = raw.mapSize;
+    if (typeof mapSize !== 'number' || !Number.isInteger(mapSize) || mapSize < 32 || mapSize > MAP_SIZE) {
+      throw new Error('Invalid IsoPantheon world snapshot');
+    }
+    const bytes = decodeBase64Bytes(raw.packedTiles ?? '');
+    if (bytes.length !== mapSize * mapSize * 11) {
+      throw new Error('Invalid IsoPantheon packed tile buffer');
+    }
+    const extraMap = new Map<number, Record<string, unknown>>();
+    if (Array.isArray(raw.tileExtras)) {
+      for (const pair of raw.tileExtras) {
+        if (Array.isArray(pair) && pair.length >= 2 && typeof pair[0] === 'number' && pair[1]) {
+          extraMap.set(pair[0], pair[1]);
+        }
+      }
+    }
+
+    const tiles: Tile[][] = new Array(mapSize);
+    for (let y = 0; y < mapSize; y++) {
+      const row: Tile[] = new Array(mapSize);
+      for (let x = 0; x < mapSize; x++) {
+        const tileIdx = y * mapSize + x;
+        const base = tileIdx * 11;
+        const b0 = bytes[base];
+        const b1 = bytes[base + 1];
+        const b2 = bytes[base + 2];
+        const b3 = bytes[base + 3];
+        const b4 = bytes[base + 4];
+        const b5 = bytes[base + 5];
+        const b6 = bytes[base + 6];
+        const b7 = bytes[base + 7];
+        const b8 = bytes[base + 8];
+        const b9 = bytes[base + 9];
+        const b10 = bytes[base + 10];
+        const ex = (b9 & 128) !== 0 ? extraMap.get(tileIdx) : undefined;
+
+        const rsCode = (b8 >> 2) & 0x0f;
+        const muCode = b10 & 0x07;
+        const muUndef = (b10 & 64) !== 0;
+
+        const t: Tile = {
+          x,
+          y,
+          terrain: (ex?.tn as TerrainType) ?? PACKED_TERRAINS[b0 & 0x0f] ?? 'grass',
+          elevation: (ex?.el as ElevationLevel) ?? (((b0 >> 4) & 0x07) as ElevationLevel),
+          moisture: b1 === 255 ? ((ex?.mo as number) ?? 0) : b1,
+          fertility: b2 === 255 ? ((ex?.fe as number) ?? 0) : b2,
+          resourceNode: (ex?.rn as ResourceNode) ?? PACKED_RESOURCES[(b4 >> 4) & 0x0f] ?? 'none',
+          resourceAmount: (ex?.ra as number) ?? 0,
+          ownerCivId: b5 === 0 ? null : b5 === 255 ? ((ex?.oc as number | null) ?? null) : b5,
+          zone: (ex?.zo as ZoneCategory) ?? PACKED_ZONES[b7 & 0x03] ?? 'none',
+          zoneDensity: (ex?.zd as 1 | 2 | 3) ?? ((((b7 >> 2) & 0x03) + 1) as 1 | 2 | 3),
+          structure: (ex?.su as StructureType) ?? (b6 === 255 ? 'none' : (PACKED_STRUCTURES[b6] ?? 'none')),
+          structureEra: (ex?.se as EraId) ?? ((((b7 >> 4) & 0x07) + 1) as EraId),
+          level: (ex?.lv2 as 1 | 2 | 3) ?? (((b8 & 0x03) + 1) as 1 | 2 | 3),
+          hp: (ex?.hp as number) ?? 0,
+          maxHp: (ex?.mh as number) ?? 0,
+          buildProgress: (b10 & 8) !== 0 ? 100 : ((ex?.bp as number) ?? 0),
+          blessedTimer: (ex?.bt as number) ?? 0,
+          plagueTimer: (ex?.pt as number) ?? 0,
+          onFire: (ex?.of as number) ?? 0,
+          lavaAge: (ex?.la as number) ?? 0,
+          variant: ex && 'va' in ex ? (ex.va as number) : b4 & 0x0f,
+          watered: (b9 & 1) !== 0,
+          roadConnected: (b9 & 2) !== 0,
+          powered: (b9 & 4) !== 0,
+          fireCoverage: (b9 & 8) !== 0,
+          safetyCoverage: (b9 & 16) !== 0,
+          sanitationCoverage: (b9 & 32) !== 0,
+          roadWithin4: (b9 & 64) !== 0,
+        };
+
+        if (b3 !== 255) {
+          t.landValue = b3 === 254 ? (ex?.lv as number | undefined) : b3;
+        }
+        if (rsCode !== 0) {
+          t.roadStyle = rsCode === 15 ? (ex?.rsy as RoadStyle | undefined) : PACKED_ROAD_STYLES[rsCode - 1];
+        }
+        if (!muUndef) {
+          t.missingUtility = muCode === 7 ? (ex?.mu as UtilityShortage | undefined) : PACKED_MISSING_UTILS[muCode];
+        }
+        if ((b10 & 32) !== 0) {
+          t.roadCondition = 100;
+        } else if ((b10 & 16) === 0 && ex && 'rc' in ex) {
+          t.roadCondition = ex.rc as number;
+        }
+
+        if (ex) {
+          if (ex.st) t.subwayTunnel = true;
+          if (ex.ss) t.hasSubwayStation = true;
+          if (ex.wp) t.waterPipe = true;
+          if (ex.rcx) t.hasRailCrossing = true;
+          if (ex.ov) t.hasOverpass = true;
+          if (ex.it) t.isTunnel = true;
+          if (ex.bs) t.hasBusStop = true;
+          if (ex.th) t.transferHub = true;
+          if (ex.tl !== undefined) t.trafficLoad = ex.tl as number;
+          if (ex.pl !== undefined) t.pollution = ex.pl as number;
+          if (ex.tc !== undefined) t.transitCoverage = ex.tc as number;
+          if (ex.wl !== undefined) t.wasteLoad = ex.wl as number;
+          if (ex.cr !== undefined) t.crimeRisk = ex.cr as number;
+          if (ex.ea !== undefined) t.educationAccess = ex.ea as number;
+          if (ex.di !== undefined) t.districtId = ex.di as number;
+          if (ex.rs !== undefined) t.retailStock = ex.rs as number;
+          if (ex.hi) t.historic = true;
+          if (ex.br) t.breached = true;
+          if (ex.bl) t.blockaded = true;
+          if (ex.mto) t.multiTileOrigin = ex.mto as Coord;
+          if (ex.mts) t.multiTileSize = ex.mts as { w: number; h: number };
+          if (ex.do) t.drawbridgeOpen = true;
+          if (ex.rd !== undefined) t.roadDir = ex.rd as CardinalDir8;
+          if (ex.de !== undefined) t.diagEdges = ex.de as number;
+          if (ex.bk !== undefined) t.bridgeKind = ex.bk as BridgeKind;
+          if (ex.bg !== undefined) t.bridgeGroupId = ex.bg as number;
+          if (ex.ed !== undefined) t.elevatedDeck = ex.ed as Tile['elevatedDeck'];
+          if (ex.tt !== undefined) t.tunnelTube = ex.tt as Tile['tunnelTube'];
+          if (ex.ms !== undefined) t.manualStopKind = ex.ms as 'bus' | 'tram';
+          if (ex.tf !== undefined) t.tollFee = ex.tf as 1 | 2 | 4;
+          if (ex.tr !== undefined) t.tollRevenue = ex.tr as number;
+          if (ex.nl !== undefined) t.noiseLevel = ex.nl as number;
+          if (ex.po !== undefined) t.parkingOccupancyPct = ex.po as number;
+          if (ex.bd !== undefined) t.bottleneckDelaySec = ex.bd as number;
+          if (ex.df !== undefined) t.dirFlow = ex.df as [number, number, number, number];
+          if (ex.wf) t.hasWaterfall = true;
+        }
+
+        row[x] = t;
+      }
+      tiles[y] = row;
+    }
+    return tiles;
   }
 
   private static expandLegacySnapshot(snap: WorldSnapshot): { snap: WorldSnapshot; expandedFrom: number | null } {
@@ -5226,6 +5676,7 @@ export class WorldState implements WorldContext {
             from: shiftCoord(tl.from),
             to: shiftCoord(tl.to),
             path: tl.path ? tl.path.map(shiftCoord) : undefined,
+            stops: tl.stops ? tl.stops.map(shiftCoord) : undefined,
           }))
         : [],
     };
@@ -5233,8 +5684,20 @@ export class WorldState implements WorldContext {
   }
 
   public static deserialize(json: string): WorldState {
-    const rawSnap = JSON.parse(json) as WorldSnapshot;
-    if (!rawSnap || !Array.isArray(rawSnap.tiles)) {
+    const parsed = JSON.parse(json) as PackedSnapshotPayload;
+    if (!parsed) {
+      throw new Error('Invalid IsoPantheon world snapshot');
+    }
+    let rawSnap: WorldSnapshot;
+    if (Array.isArray(parsed.tiles)) {
+      rawSnap = parsed as WorldSnapshot;
+    } else if (parsed.tileEncoding === 'packed_b64_v1' && typeof parsed.packedTiles === 'string') {
+      const tiles = WorldState.decodePackedTiles(parsed);
+      rawSnap = {
+        ...(parsed as Omit<PackedSnapshotPayload, 'tiles'>),
+        tiles,
+      } as WorldSnapshot;
+    } else {
       throw new Error('Invalid IsoPantheon world snapshot');
     }
     const { snap, expandedFrom } = WorldState.expandLegacySnapshot(rawSnap);

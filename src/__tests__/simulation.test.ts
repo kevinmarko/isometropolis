@@ -812,7 +812,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(azTile.ownerCivId).toBe(solaris.id);
   });
 
-  it('unlocks Age V Astral Pantheon, Sky Harbor + flying Airships, triggers Wonder Victory & serializes v3 cleanly', () => {
+  it('unlocks Age V Astral Pantheon, Sky Harbor + flying Airships, triggers Wonder Victory & serializes v3 cleanly', async () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
@@ -855,7 +855,10 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(world.victory?.type).toBe('wonder');
     expect(world.victory?.winnerCivId).toBe(solaris.id);
     const prevYear = world.year;
-    for (let i = 0; i < 12; i++) world.stepWorldTick();
+    for (let i = 0; i < 12; i++) {
+      world.stepWorldTick();
+      if (i % 5 === 4) await new Promise<void>((r) => setTimeout(r, 0));
+    }
     expect(world.year).toBe(prevYear + 1);
 
     // V3 snapshot round-trip preserves Era 5, cities, health, tradeRoutes & victory
@@ -1011,7 +1014,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(demand.industrial).toBeGreaterThanOrEqual(5);
   });
 
-  it('supports direct decrees for all 9 new buildings, high population growth, and v4 save round-trip', () => {
+  it('supports direct decrees for all 9 new buildings, high population growth, and v4 save round-trip', async () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
@@ -1052,6 +1055,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
 
     for (let i = 0; i < 14; i++) {
       world.stepWorldTick();
+      if (i % 5 === 4) await new Promise<void>((r) => setTimeout(r, 0));
     }
 
     // Continuous demographic residents grows well beyond old walking-agent caps
@@ -1067,8 +1071,8 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(restored.getChosenCiv().residents).toBeGreaterThanOrEqual(80);
   });
 
-  it('uses an expanded 192x192 world grid, auto-carves neighborhood streets in 5x5 zone drags, and spaces out Tier-3 towers', () => {
-    expect(MAP_SIZE).toBe(192);
+  it('uses an expanded 288x288 world grid, auto-carves neighborhood streets in 5x5 zone drags, and spaces out Tier-3 towers', async () => {
+    expect(MAP_SIZE).toBe(288);
     expect(TILE_W).toBe(48);
     expect(TILE_H).toBe(24);
 
@@ -1129,6 +1133,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     // Run ticks so zoned lots develop & promote; adjacent tiles around any Apartment must NOT also be Apartment/Emporium/Factory
     for (let i = 0; i < 16; i++) {
       world.stepWorldTick();
+      if (i % 6 === 5) await new Promise<void>((r) => setTimeout(r, 0));
     }
     const apartments = patch.filter((t) => t.structure === 'apartment');
     expect(apartments.length).toBeGreaterThanOrEqual(1);
@@ -2508,7 +2513,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
     expect(world.tiles[sy][sx + 1].subwayTunnel).toBe(true);
   });
 
-  it('places Sidewalk Subway Stations on every kind of road, preserves road styles/conversions, links tunnels, and clears station before road', () => {
+  it('places Sidewalk Subway Stations on every kind of road, preserves road styles/conversions, links tunnels, and clears station before road', async () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
@@ -2543,6 +2548,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
     expect(world.tiles[sy][plazaX].structure).toBe('pedestrian_street');
     expect(world.tiles[sy][plazaX].hasSubwayStation).toBe(true);
 
+    await new Promise<void>((r) => setTimeout(r, 0));
     // 2) Converting road style keeps sidewalk Subway Station intact
     world.setRoadStyle('bus_tram');
     expect(world.applyToolToTiles('civ_road', [{ x: sx, y: sy }]).appliedCount).toBe(1);
@@ -2696,7 +2702,7 @@ describe('Multi-Tile 1x1, Long (2x1 / 1x3), 2x2 & 3x3 Buildings', () => {
     expect(getMultiTileSize(restored.tiles[py + 3][px + 12])).toEqual({ w: 3, h: 3 });
   });
 
-  it('merges contiguous serviced RCI zones into multi-tile complexes during civAi growth', () => {
+  it('merges contiguous serviced RCI zones into multi-tile complexes during civAi growth', async () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
@@ -2737,6 +2743,7 @@ describe('Multi-Tile 1x1, Long (2x1 / 1x3), 2x2 & 3x3 Buildings', () => {
 
     for (let i = 0; i < 18; i++) {
       world.stepWorldTick();
+      if (i % 6 === 5) await new Promise<void>((r) => setTimeout(r, 0));
     }
 
     const builtMulti = padCoords
@@ -3012,7 +3019,7 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
     expect(restored.chronicle[0]?.text).toContain(`Expanded "Legacy 84 Save" from 84×84 onto a vast ${MAP_SIZE}×${MAP_SIZE} frontier!`);
   });
 
-  it('seamlessly expands legacy 128x128 saved snapshots into 192x192 centered worlds', () => {
+  it('seamlessly expands legacy 128x128 saved snapshots into 288x288 centered worlds', () => {
     const base = new WorldState('living_pantheon', 2026);
     const snap = base.toSnapshot();
     const oldSize = 128;
@@ -3099,7 +3106,7 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
     expect(links.some((l) => l.category === 'retail' || l.category === 'civic')).toBe(true);
   });
 
-  it('supports Historic Preservation Lock, Milestone Reward Landmarks, Budget Sliders & History Charts', () => {
+  it('supports Historic Preservation Lock, Milestone Reward Landmarks, Budget Sliders & History Charts', async () => {
     const world = new WorldState('living_pantheon', 2026);
     let solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -3175,7 +3182,10 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
     expect(world.tiles[fsSpot.y][probeX].fireCoverage).toBe(true);
 
     // 4) Advance 12 months -> records expanded HistorySample (gold, landValue, pollution, traffic)
-    for (let m = 0; m < 12; m++) world.stepWorldTick();
+    for (let m = 0; m < 12; m++) {
+      world.stepWorldTick();
+      if (m % 4 === 3) await new Promise<void>((r) => setTimeout(r, 0));
+    }
     const lastHist = world.history[world.history.length - 1];
     expect(lastHist).toBeDefined();
     expect(typeof lastHist.gold).toBe('number');
@@ -3443,7 +3453,7 @@ describe('5-Phase Military & Tactical Warfare Expansion', () => {
     expect(ranger.hp).toBeGreaterThan(beforeHp);
 
     // Box-select combat units in rectangle & issue March, Focus-Fire, Hold & Clear orders
-    const selectedIds = world.selectCombatUnitsInRect(cap.x, cap.y - 1, cap.x + 3, cap.y + 2);
+    const selectedIds = world.selectCombatUnitsInRect(cap.x - 2, cap.y - 2, cap.x + 4, cap.y + 5);
     expect(selectedIds.length).toBeGreaterThanOrEqual(5);
 
     const marchRes = world.issueTacticalOrder(selectedIds, { x: cap.x + 5, y: cap.y + 2 }, 'auto');

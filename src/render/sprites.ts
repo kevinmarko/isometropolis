@@ -8357,9 +8357,9 @@ function drawZonePad(
   if (t.zone === 'none') return;
   const meta = ZONE_META[t.zone];
   const emptyLot = t.structure === 'none' || t.structure === 'ruins';
-  const showFull = emptyLot || overlay === 'zoning' || activeTool.startsWith('zone_');
-  // In 3D the 2D overlay sits on top of the buildings, so the faint built-lot outline would show through facades.
-  if (!showFull && overlayOnly) return;
+  // In 3D mode, built buildings must never be covered by 2D zoning diamonds or 3x3 parcel gridlines.
+  if (overlayOnly && !emptyLot) return;
+  const showFull = overlayOnly ? emptyLot : (emptyLot || overlay === 'zoning' || activeTool.startsWith('zone_'));
   const hw = w * 0.44;
   const hh = h * 0.44;
 
@@ -10092,11 +10092,6 @@ export function renderWorld(
 
       }
 
-      // Blessed golden shimmer
-      if (!pmClean && t.blessedTimer > 0) {
-        drawDiamond(ctx, sx, sy, tileW, tileH, 'rgba(253, 224, 71, 0.22)');
-      }
-
       // Colored Civ Territory Borders (only shown in Realms overlay so beaches/forests stay clean) & District Borders
       if (!pmClean && interaction.overlay === 'realms') {
         drawTerritoryBorders(ctx, state, t, sx, sy, tileW, tileH, z);
@@ -10198,7 +10193,7 @@ export function renderWorld(
         });
       }
       }
-      if (!pmClean && (t.wasteLoad ?? 0) >= 65 && t.elevation > 0 && t.structure !== 'none') {
+      if (!oo && !pmClean && (t.wasteLoad ?? 0) >= 65 && t.elevation > 0 && t.structure !== 'none') {
         ctx.fillStyle = '#1e293b';
         ctx.beginPath();
         ctx.arc(sx - 6 * z, sy + tileH * 0.72, 2.2 * z, 0, Math.PI * 2);
@@ -10213,8 +10208,8 @@ export function renderWorld(
         drawUtilityAlertBadge(ctx, t, sx, sy, z, interaction.timeSec, interaction.overlay);
       }
 
-      // Burning Flames & Plague Miasma
-      if (!pmClean && t.onFire > 0) {
+      // Burning Flames & Plague Miasma (2D mode only; 3D mode renders weathering/fire on meshes)
+      if (!oo && !pmClean && t.onFire > 0) {
         const flick = Math.sin(interaction.timeSec * 14 + x * 2) * 3 * z;
         ctx.fillStyle = 'rgba(249, 115, 22, 0.85)';
         ctx.beginPath();
@@ -10227,14 +10222,14 @@ export function renderWorld(
         ctx.beginPath();
         ctx.arc(sx, sy + 9 * z, 3 * z, 0, Math.PI * 2);
         ctx.fill();
-      } else if (!pmClean && t.plagueTimer > 0) {
+      } else if (!oo && !pmClean && t.plagueTimer > 0) {
         const spore = Math.sin(interaction.timeSec * 5 + x + y) * 2.5 * z;
         ctx.fillStyle = 'rgba(168, 85, 247, 0.7)';
         ctx.beginPath();
         ctx.arc(sx - 4 * z, sy + 3 * z + spore, 3.2 * z, 0, Math.PI * 2);
         ctx.arc(sx + 5 * z, sy + 6 * z - spore, 2.8 * z, 0, Math.PI * 2);
         ctx.fill();
-      } else if (!pmClean && (t.pollution ?? 0) >= 55 && t.elevation > 0) {
+      } else if (!oo && !pmClean && (t.pollution ?? 0) >= 55 && t.elevation > 0) {
         const drift = ((interaction.timeSec * 0.4 + x * 0.13 + y * 0.17) % 1);
         ctx.fillStyle = `rgba(120, 113, 108, ${(0.32 * (1 - drift)).toFixed(2)})`;
         ctx.beginPath();
@@ -10252,45 +10247,85 @@ export function renderWorld(
           (b.role === 'dragon' || b.role === 'airship' ? 1 : 0)
       );
       for (const u of bucket) {
-        if (
-          oo &&
-          (u.role === 'bus' ||
-            u.role === 'tram' ||
-            u.role === 'fire_engine' ||
-            u.role === 'medic_cart' ||
-            u.role === 'sanitation_truck' ||
-            u.role === 'delivery_van' ||
-            u.role === 'train' ||
-            u.role === 'freight_train' ||
-            u.role === 'ferry' ||
-            u.role === 'cargo_ship' ||
-            u.role === 'boat' ||
-            u.role === 'airship')
-        ) {
-          if (u.role === 'airship') {
-            const isSel = Boolean(interaction.selectedUnitIds?.has(u.id));
-            if (isSel || u.hp < u.maxHp || u.isInvasionLeader || getUnitVeterancyRank(u.xp ?? 0) >= 1 || u.inSupply === false) {
-              const tx = clamp(Math.floor(u.x), 0, MAP_SIZE - 1);
-              const ty = clamp(Math.floor(u.y), 0, MAP_SIZE - 1);
-              const elev = state.tiles[ty]?.[tx]?.elevation ?? 0;
-              const screen = tileToScreenElevated(u.x - 0.5, u.y - 0.5, elev, cam, vw, vh);
-              const z = cam.zoom * 0.78;
-              const cy = screen.y + (TILE_H * cam.zoom) / 2;
-              const hoverY = cy - 26 * z - Math.sin(interaction.timeSec * 3.6 + u.animPhase) * 3 * z;
-              if (isSel) {
-                ctx.save();
-                ctx.strokeStyle = '#4ade80';
-                ctx.lineWidth = Math.max(1.4, 1.9 * z);
-                ctx.beginPath();
-                ctx.ellipse(screen.x, cy + 1.6 * z, 12 * z, 12 * z * 0.48, 0, 0, Math.PI * 2);
-                ctx.stroke();
-                ctx.fillStyle = 'rgba(74, 222, 128, 0.16)';
-                ctx.fill();
-                ctx.restore();
-              }
-              drawUnitCombatHud(ctx, u, screen.x, hoverY - 12 * z, z);
-            }
+        if (oo) {
+          if (pmClean) continue;
+          const isSel = Boolean(interaction.selectedUnitIds?.has(u.id));
+          const isCombatRole =
+            u.role === 'soldier' ||
+            u.role === 'archer' ||
+            u.role === 'ranger' ||
+            u.role === 'sapper' ||
+            u.role === 'mage' ||
+            u.role === 'cavalry' ||
+            u.role === 'paladin' ||
+            u.role === 'avatar' ||
+            u.role === 'siege' ||
+            u.role === 'warship' ||
+            u.role === 'dragon' ||
+            u.role === 'behemoth' ||
+            u.role === 'kraken' ||
+            u.role === 'airship';
+          const showHud =
+            isSel ||
+            (isCombatRole &&
+              (u.hp < u.maxHp ||
+                u.isInvasionLeader ||
+                getUnitVeterancyRank(u.xp ?? 0) >= 1 ||
+                u.inSupply === false));
+          if (!showHud) continue;
+
+          const tx = clamp(Math.floor(u.x), 0, MAP_SIZE - 1);
+          const ty = clamp(Math.floor(u.y), 0, MAP_SIZE - 1);
+          const tile = state.tiles[ty]?.[tx];
+          const elev = tile?.elevation ?? 0;
+          const screen = tileToScreenElevated(u.x - 0.5, u.y - 0.5, elev, cam, vw, vh);
+          const uz = cam.zoom * 0.78;
+          const garrisoned = isUnitGarrisoned(state.tiles, u);
+          const battlementLift = garrisoned
+            ? tile?.structure === 'citadel'
+              ? 15 * uz
+              : tile?.structure === 'watchtower'
+                ? 14 * uz
+                : tile?.structure === 'sea_fort'
+                  ? 12 * uz
+                  : 9 * uz
+            : 0;
+          const cy = screen.y + (TILE_H * cam.zoom) / 2 - battlementLift;
+          if (isSel) {
+            const selR =
+              u.role === 'warship' ||
+              u.role === 'airship' ||
+              u.role === 'siege' ||
+              u.role === 'cargo_ship' ||
+              u.role === 'ferry' ||
+              u.role === 'dragon' ||
+              u.role === 'behemoth' ||
+              u.role === 'kraken'
+                ? 12 * uz
+                : 7.8 * uz;
+            ctx.save();
+            ctx.strokeStyle = '#4ade80';
+            ctx.lineWidth = Math.max(1.4, 1.9 * uz);
+            ctx.beginPath();
+            ctx.ellipse(screen.x, cy + 1.6 * uz, selR, selR * 0.48, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(74, 222, 128, 0.16)';
+            ctx.fill();
+            ctx.restore();
           }
+          const hudOffset =
+            u.role === 'airship'
+              ? 38 * uz + Math.sin(interaction.timeSec * 3.6 + u.animPhase) * 3 * uz
+              : u.role === 'dragon'
+                ? 44 * uz + Math.sin(interaction.timeSec * 4 + u.animPhase) * 5 * uz
+                : u.role === 'behemoth' || u.role === 'kraken'
+                  ? 25 * uz
+                  : u.role === 'avatar'
+                    ? 23 * uz
+                    : u.role === 'cavalry' || u.role === 'paladin'
+                      ? 19 * uz
+                      : 15 * uz;
+          drawUnitCombatHud(ctx, u, screen.x, cy - hudOffset, uz);
           continue;
         }
         drawUnitAgent(
@@ -10596,8 +10631,16 @@ export function renderWorld(
   if (showSubwayXray) {
     ctx.save();
     ctx.lineCap = 'round';
-    for (let ty = 0; ty < MAP_SIZE; ty++) {
-      for (let tx = 0; tx < MAP_SIZE; tx++) {
+    const sb0 = unrotateTileIndex(bounds.minRx, bounds.minRy, activeRenderRot);
+    const sb1 = unrotateTileIndex(bounds.maxRx, bounds.minRy, activeRenderRot);
+    const sb2 = unrotateTileIndex(bounds.minRx, bounds.maxRy, activeRenderRot);
+    const sb3 = unrotateTileIndex(bounds.maxRx, bounds.maxRy, activeRenderRot);
+    const txMin = clamp(Math.min(sb0.tx, sb1.tx, sb2.tx, sb3.tx), 0, MAP_SIZE - 1);
+    const txMax = clamp(Math.max(sb0.tx, sb1.tx, sb2.tx, sb3.tx), 0, MAP_SIZE - 1);
+    const tyMin = clamp(Math.min(sb0.ty, sb1.ty, sb2.ty, sb3.ty), 0, MAP_SIZE - 1);
+    const tyMax = clamp(Math.max(sb0.ty, sb1.ty, sb2.ty, sb3.ty), 0, MAP_SIZE - 1);
+    for (let ty = tyMin; ty <= tyMax; ty++) {
+      for (let tx = txMin; tx <= txMax; tx++) {
         const t = state.tiles[ty][tx];
         const isHub = hasSubwayStation(t);
         if (!t.subwayTunnel && !isHub) continue;
@@ -10841,26 +10884,77 @@ export function renderWorld(
     }
   }
 
-  // Atmospheric Ambient Bird Flocks gliding smoothly across world
-  ctx.strokeStyle = nightFactor > 0.5 ? 'rgba(226, 232, 240, 0.35)' : 'rgba(248, 250, 252, 0.8)';
-  ctx.lineWidth = 1.4;
-  for (let i = 0; i < 4; i++) {
-    const fx = ((interaction.timeSec * (18 + i * 5) + i * 240) % (vw + 160)) - 80;
-    const fy = 70 + i * 95 + Math.sin(interaction.timeSec + i) * 18;
-    for (let b = 0; b < 3; b++) {
-      const bx = fx - b * 14;
-      const by = fy + Math.abs(b - 1) * 7;
-      const wing = Math.sin(interaction.timeSec * 8 + b) * 3;
+  // 2D fallback transient Miracle Highlights (smooth fade-out to zero, never persistent)
+  if (!oo && !pmClean && state.miracleHighlights && state.miracleHighlights.length > 0) {
+    ctx.save();
+    for (const mh of state.miracleHighlights) {
+      const tNorm = clamp(mh.timer / Math.max(1e-3, mh.maxDuration), 0, 1);
+      if (tNorm <= 0) continue;
+      const fade = tNorm * tNorm * (3 - 2 * tNorm);
+      const col = mh.color || '#fde047';
+      ctx.globalAlpha = 0.45 * fade;
+      if (mh.tiles && mh.tiles.length > 0) {
+        for (const c of mh.tiles) {
+          const mt = state.tiles[c.y]?.[c.x];
+          if (!mt) continue;
+          const sp = tileToScreenElevated(c.x, c.y, mt.elevation, cam, vw, vh);
+          drawDiamond(ctx, sp.x, sp.y, tileW, tileH, col);
+        }
+      } else {
+        const r = Math.max(0.5, mh.radius);
+        const x0 = clamp(Math.floor(mh.x - r), 0, MAP_SIZE - 1);
+        const x1 = clamp(Math.ceil(mh.x + r), 0, MAP_SIZE - 1);
+        const y0 = clamp(Math.floor(mh.y - r), 0, MAP_SIZE - 1);
+        const y1 = clamp(Math.ceil(mh.y + r), 0, MAP_SIZE - 1);
+        for (let ty = y0; ty <= y1; ty++) {
+          for (let tx = x0; tx <= x1; tx++) {
+            if (Math.hypot(tx + 0.5 - mh.x, ty + 0.5 - mh.y) <= r + 0.25) {
+              const mt = state.tiles[ty]?.[tx];
+              if (!mt) continue;
+              const sp = tileToScreenElevated(tx, ty, mt.elevation, cam, vw, vh);
+              drawDiamond(ctx, sp.x, sp.y, tileW, tileH, col);
+            }
+          }
+        }
+      }
+      const cTx = clamp(Math.floor(mh.x), 0, MAP_SIZE - 1);
+      const cTy = clamp(Math.floor(mh.y), 0, MAP_SIZE - 1);
+      const cElev = state.tiles[cTy]?.[cTx]?.elevation ?? 1;
+      const cp = tileToScreenElevated(mh.x - 0.5, mh.y - 0.5, cElev, cam, vw, vh);
+      const cy = cp.y + (TILE_H * z) / 2;
+      const rx = Math.max(0.5, mh.radius) * (TILE_W * 0.48) * z * (0.9 + 0.15 * (1 - tNorm));
+      ctx.globalAlpha = 0.72 * fade;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(1.5, 2.2 * z);
       ctx.beginPath();
-      ctx.moveTo(bx - 5, by - wing);
-      ctx.lineTo(bx, by);
-      ctx.lineTo(bx + 5, by - wing);
+      ctx.ellipse(cp.x, cy, rx, rx * 0.5, 0, 0, Math.PI * 2);
       ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Atmospheric Ambient Bird Flocks gliding smoothly across world
+  if (!pmClean) {
+    ctx.strokeStyle = nightFactor > 0.5 ? 'rgba(226, 232, 240, 0.35)' : 'rgba(248, 250, 252, 0.8)';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 4; i++) {
+      const fx = ((interaction.timeSec * (18 + i * 5) + i * 240) % (vw + 160)) - 80;
+      const fy = 70 + i * 95 + Math.sin(interaction.timeSec + i) * 18;
+      for (let b = 0; b < 3; b++) {
+        const bx = fx - b * 14;
+        const by = fy + Math.abs(b - 1) * 7;
+        const wing = Math.sin(interaction.timeSec * 8 + b) * 3;
+        ctx.beginPath();
+        ctx.moveTo(bx - 5, by - wing);
+        ctx.lineTo(bx, by);
+        ctx.lineTo(bx + 5, by - wing);
+        ctx.stroke();
+      }
     }
   }
 
   // Visual Effects (Lightning, Meteors, Shockwaves, Faith Motes, Steam, Fire Breath)
-  for (const fx of state.effects) {
+  if (!pmClean) for (const fx of state.effects) {
     const alpha = clamp(fx.timer / fx.maxTimer, 0, 1);
     const elev = state.tiles[clamp(Math.floor(fx.y), 0, MAP_SIZE - 1)]?.[clamp(Math.floor(fx.x), 0, MAP_SIZE - 1)]?.elevation ?? 1;
     const p1 = tileToScreenElevated(fx.x - 0.5, fx.y - 0.5, elev, cam, vw, vh);
@@ -11009,8 +11103,8 @@ export function renderWorld(
     }
   }
 
-  // Drifting Weather Cells (Rain Clouds, Solar Inspiration, Tornados)
-  for (const w of state.weather) {
+  // Drifting Weather Cells (Rain Clouds, Tornados — solar_blessing uses transient miracleHighlights)
+  if (!pmClean) for (const w of state.weather) {
     const sc = tileToScreenElevated(w.x - 0.5, w.y - 0.5, 4, cam, vw, vh);
     const cy = sc.y - 16 * z;
     if (w.type === 'rain' || w.type === 'storm') {
@@ -11034,9 +11128,6 @@ export function renderWorld(
         ctx.lineTo(dx - 4 * z, dy + 10 * z);
         ctx.stroke();
       }
-    } else if (w.type === 'solar_blessing') {
-      const r = w.radius * 18 * z;
-      drawAtlasGlow(ctx, 'amber', sc.x, cy + 28 * z, r, 0.36);
     } else if (w.type === 'tornado') {
       const spin = Math.sin(interaction.timeSec * 15) * 6 * z;
       ctx.strokeStyle = 'rgba(226, 232, 240, 0.78)';

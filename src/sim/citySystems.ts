@@ -275,6 +275,10 @@ const EVAL_OWNER_BUF = new Int16Array(TOTAL_TILES);
 const EVAL_Q_IDX_BUF = new Int32Array(TOTAL_TILES * 4);
 const EVAL_Q_DIST_BUF = new Int16Array(TOTAL_TILES * 4);
 const EVAL_Q_CIV_BUF = new Int16Array(TOTAL_TILES * 4);
+const EVAL_WSEED_X_BUF = new Int16Array(TOTAL_TILES * 2);
+const EVAL_WSEED_Y_BUF = new Int16Array(TOTAL_TILES * 2);
+const EVAL_WSEED_CIV_BUF = new Int16Array(TOTAL_TILES * 2);
+const EVAL_WSEED_RAD_BUF = new Uint8Array(TOTAL_TILES * 2);
 let evalBuffersInUse = false;
 
 function isNavigableWaterFast(t: Tile | undefined): boolean {
@@ -297,7 +301,7 @@ export function findShortestGridPath(
   start: Coord,
   goal: Coord,
   passable: (x: number, y: number) => boolean,
-  maxSteps = 260
+  maxSteps = 380
 ): Coord[] | null {
   if (!inBounds(start.x, start.y) || !inBounds(goal.x, goal.y)) return null;
   if (!passable(start.x, start.y) || !passable(goal.x, goal.y)) return null;
@@ -1237,7 +1241,19 @@ export function evaluateCitySystems(
   const powerRoadQueue: { x: number; y: number; dist: number; civId: number }[] = [];
   const powerSeedList: { x: number; y: number; civId: number; radMax: number }[] = [];
   const waterRoadQueue: { x: number; y: number; dist: number; civId: number }[] = [];
-  const waterSeedList: { x: number; y: number; civId: number | null; radMax: number }[] = [];
+  const waterSeedX = reuseBufs ? EVAL_WSEED_X_BUF : new Int16Array(TOTAL_TILES * 2);
+  const waterSeedY = reuseBufs ? EVAL_WSEED_Y_BUF : new Int16Array(TOTAL_TILES * 2);
+  const waterSeedCiv = reuseBufs ? EVAL_WSEED_CIV_BUF : new Int16Array(TOTAL_TILES * 2);
+  const waterSeedRad = reuseBufs ? EVAL_WSEED_RAD_BUF : new Uint8Array(TOTAL_TILES * 2);
+  let waterSeedLen = 0;
+  const pushWaterSeed = (x: number, y: number, civId: number | null, radMax: number): void => {
+    if (waterSeedLen >= waterSeedX.length) return;
+    waterSeedX[waterSeedLen] = x;
+    waterSeedY[waterSeedLen] = y;
+    waterSeedCiv[waterSeedLen] = civId === null ? -1 : civId;
+    waterSeedRad[waterSeedLen] = radMax;
+    waterSeedLen++;
+  };
   const transitRoadQueue: { x: number; y: number; dist: number; civId: number }[] = [];
   const metroStationsByCiv = new Map<number, Tile[]>();
   const trainStationsByCiv = new Map<number, Tile[]>();
@@ -1256,6 +1272,9 @@ export function evaluateCitySystems(
   const jobCheckTiles: Tile[] = [];
   const ownedTiles: Tile[] = [];
   const roadLikeTiles: Tile[] = [];
+  const driveableTiles: Tile[] = [];
+  const solverScanTiles: Tile[] = [];
+  const cityBlockSeeds: Tile[] = [];
   const kernel2 = getStampKernel(2);
   const ownerGrid = reuseBufs ? EVAL_OWNER_BUF : new Int16Array(TOTAL_TILES);
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -1321,18 +1340,20 @@ export function evaluateCitySystems(
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       const idx = rowBase + x;
-      t.roadConnected = false;
-      t.trafficLoad = 0;
-      t.powered = false;
-      t.watered = false;
-      t.missingUtility = 'none';
-      t.transitCoverage = 0;
-      t.fireCoverage = false;
-      t.safetyCoverage = false;
-      t.sanitationCoverage = false;
-      t.educationAccess = 0;
-      t.hasBusStop = t.manualStopKind === 'bus';
-      t.transferHub = false;
+      if (t.roadConnected !== false) t.roadConnected = false;
+      if (t.trafficLoad !== 0) t.trafficLoad = 0;
+      if (t.powered !== false) t.powered = false;
+      if (t.watered !== false) t.watered = false;
+      if (t.missingUtility !== 'none') t.missingUtility = 'none';
+      if (t.transitCoverage !== 0) t.transitCoverage = 0;
+      if (t.fireCoverage !== false) t.fireCoverage = false;
+      if (t.safetyCoverage !== false) t.safetyCoverage = false;
+      if (t.sanitationCoverage !== false) t.sanitationCoverage = false;
+      if (t.educationAccess !== 0) t.educationAccess = 0;
+      const wantBusStop = t.manualStopKind === 'bus';
+      if (t.hasBusStop !== wantBusStop) t.hasBusStop = wantBusStop;
+      if (t.transferHub !== false) t.transferHub = false;
+      if (t.roadWithin4 !== false) t.roadWithin4 = false;
       if (t.manualStopKind && t.ownerCivId !== null && isRoadPassable(t)) {
         stampField(x, y, 4, transitGrid, t.manualStopKind === 'tram' ? 66 : 58, t.ownerCivId);
         if (t.manualStopKind === 'tram') {
@@ -1392,35 +1413,49 @@ export function evaluateCitySystems(
           lvBonusGrid[idx] = 54;
         }
         if (isShore) {
-          waterSeedList.push({ x, y, civId: null, radMax: 3 });
+          pushWaterSeed(x, y, null, 3);
         }
       } else if (t.moisture >= 45) {
         t.watered = true;
       }
 
-      if (t.ownerCivId !== null) {
+      const hasOwner = t.ownerCivId !== null;
+      if (hasOwner) {
         ownedTiles.push(t);
+      }
+
+      if (hasOwner || t.structure !== 'none' || t.hasSubwayStation || t.manualStopKind !== undefined) {
+        solverScanTiles.push(t);
+      }
+      if (t.zone !== 'none' || (t.structure !== 'none' && t.structure !== 'ruins')) {
+        if (isCityBlockTile(t)) {
+          cityBlockSeeds.push(t);
+        }
       }
 
       if (t.waterPipe && t.ownerCivId !== null) {
         t.watered = true;
         waterRoadDist[idx] = 0;
         waterRoadQueue.push({ x, y, dist: 0, civId: t.ownerCivId });
-        waterSeedList.push({ x, y, civId: t.ownerCivId, radMax: 4 });
+        pushWaterSeed(x, y, t.ownerCivId, 4);
         if (t.structure !== 'aqueduct') {
           stampField(x, y, 2, lvBonusGrid, 6);
         }
       }
 
-      if (isRoadPassable(t)) {
+      const roadPassable = isRoadPassable(t);
+      if (roadPassable) {
         roadLikeTiles.push(t);
+      }
+      if (roadPassable || t.structure === 'pedestrian_street') {
+        driveableTiles.push(t);
       }
       if (t.structure === 'none') continue;
       if (t.structure === 'aqueduct' && !t.waterPipe && t.buildProgress >= 80 && t.ownerCivId !== null) {
         t.watered = true;
         waterRoadDist[idx] = 0;
         waterRoadQueue.push({ x, y, dist: 0, civId: t.ownerCivId });
-        waterSeedList.push({ x, y, civId: t.ownerCivId, radMax: 4 });
+        pushWaterSeed(x, y, t.ownerCivId, 4);
       }
       if (isMultiTilePrimary(t)) {
         if (isMultiTile(t)) {
@@ -1458,7 +1493,7 @@ export function evaluateCitySystems(
       if (t.structure === 'canal' && t.buildProgress >= 80) {
         t.watered = true;
         stampField(x, y, 2, lvBonusGrid, 10);
-        waterSeedList.push({ x, y, civId: t.ownerCivId, radMax: 3 });
+        pushWaterSeed(x, y, t.ownerCivId, 3);
       } else if (t.structure === 'drawbridge' && t.buildProgress >= 80) {
         t.watered = true;
         stampField(x, y, 2, lvBonusGrid, 4);
@@ -1764,20 +1799,12 @@ export function evaluateCitySystems(
   // its interior aqueduct/power sources onto adjacent roads!
   const visitedBlock = reuseBufs ? (EVAL_BLOCK_VISITED_BUF.fill(0), EVAL_BLOCK_VISITED_BUF) : new Uint8Array(TOTAL_TILES);
   const blockComponents: { tiles: Tile[]; ownerCivId: number | null }[] = [];
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = tiles[y];
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const root = row[x];
-      const rootIdx = y * MAP_SIZE + x;
-      if (
-        visitedBlock[rootIdx] ||
-        root.elevation <= 0 ||
-        root.terrain === 'lava' ||
-        (root.zone === 'none' && (root.structure === 'none' || root.structure === 'ruins')) ||
-        !isCityBlockTile(root)
-      ) {
-        continue;
-      }
+  for (let bi = 0; bi < cityBlockSeeds.length; bi++) {
+    const root = cityBlockSeeds[bi];
+    const rootIdx = root.y * MAP_SIZE + root.x;
+    if (visitedBlock[rootIdx]) {
+      continue;
+    }
 
       const compTiles: Tile[] = [];
       const bq: Tile[] = [root];
@@ -1838,7 +1865,7 @@ export function evaluateCitySystems(
           if (rt.ownerCivId !== null && rt.ownerCivId !== waterCiv) continue;
           waterRoadDist[rIdx] = 1;
           rt.watered = true;
-          waterSeedList.push({ x: rt.x, y: rt.y, civId: waterCiv, radMax: 3 });
+          pushWaterSeed(rt.x, rt.y, waterCiv, 3);
           waterRoadQueue.push({ x: rt.x, y: rt.y, dist: 1, civId: waterCiv });
         }
       }
@@ -1855,7 +1882,6 @@ export function evaluateCitySystems(
         }
       }
       blockComponents.push({ tiles: compTiles, ownerCivId: root.ownerCivId });
-    }
   }
 
   // Pass 2A-Transit: Transit Depot bus/tram conduction along streets (range 16)
@@ -1901,7 +1927,7 @@ export function evaluateCitySystems(
       if (waterRoadDist[nIdx] !== -1 && waterRoadDist[nIdx] <= nextDist) continue;
       waterRoadDist[nIdx] = nextDist;
       nt.watered = true;
-      waterSeedList.push({ x: nx, y: ny, civId: cur.civId, radMax: 3 });
+      pushWaterSeed(nx, ny, cur.civId, 3);
       waterRoadQueue.push({ x: nx, y: ny, dist: nextDist, civId: cur.civId });
     }
   }
@@ -1913,16 +1939,15 @@ export function evaluateCitySystems(
   const wRadQCiv = reuseBufs ? EVAL_WRAD_Q_CIV_BUF : new Int16Array(TOTAL_TILES * 4);
   let wRadQLen = 0;
   for (let passRad = 4; passRad >= 3; passRad--) {
-    for (let i = 0; i < waterSeedList.length; i++) {
-      const seed = waterSeedList[i];
-      if (seed.radMax !== passRad) continue;
-      const sIdx = seed.y * MAP_SIZE + seed.x;
-      if (wRadRem[sIdx] >= seed.radMax) continue;
-      wRadRem[sIdx] = seed.radMax;
+    for (let i = 0; i < waterSeedLen; i++) {
+      if (waterSeedRad[i] !== passRad) continue;
+      const sIdx = waterSeedY[i] * MAP_SIZE + waterSeedX[i];
+      if (wRadRem[sIdx] >= passRad) continue;
+      wRadRem[sIdx] = passRad;
       if (wRadQLen < wRadQIdx.length) {
         wRadQIdx[wRadQLen] = sIdx;
-        wRadQRem[wRadQLen] = seed.radMax;
-        wRadQCiv[wRadQLen] = seed.civId === null ? -1 : seed.civId;
+        wRadQRem[wRadQLen] = passRad;
+        wRadQCiv[wRadQLen] = waterSeedCiv[i];
         wRadQLen++;
       }
     }
@@ -1949,6 +1974,7 @@ export function evaluateCitySystems(
         const nIdx = rowBase + nx;
         if (wRadRem[nIdx] >= nextRem) continue;
         const nt = nRow[nx];
+        if (curCiv === -1 && nt.elevation === 0 && nt.terrain !== 'lava') continue;
         if (curCiv !== -1 && nt.ownerCivId !== null && nt.ownerCivId !== curCiv) continue;
         wRadRem[nIdx] = nextRem;
         nt.watered = true;
@@ -2287,7 +2313,7 @@ export function evaluateCitySystems(
                   pt.tunnelTube?.kind === 'rail')
             );
           },
-          180
+          260
         );
         if (!tunnelPath) {
           const portalBridgePath = findShortestGridPath(
@@ -2303,7 +2329,7 @@ export function evaluateCitySystems(
                     isRailTile(pt))
               );
             },
-            180
+            260
           );
           if (portalBridgePath && portalBridgePath.some((p) => tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
             tunnelPath = portalBridgePath;
@@ -2339,7 +2365,7 @@ export function evaluateCitySystems(
           stations[i],
           stations[j],
           (px, py) => isRailTile(tiles[py]?.[px]),
-          220
+          340
         );
         if (railPath) {
           let elDeckCount = 0;
@@ -2376,7 +2402,7 @@ export function evaluateCitySystems(
             (px === dep.x && py === dep.y) ||
             (px === dst.x && py === dst.y) ||
             isRailTile(tiles[py]?.[px]),
-          220
+          340
         );
         if (fPath && fPath.length >= 2) {
           transitLines.push({
@@ -2410,7 +2436,7 @@ export function evaluateCitySystems(
           const pt = tiles[py]?.[px];
           return Boolean(pt && isNetworkAnchorTile(pt));
         },
-        160
+        240
       );
       if (tramPath && tramPath.length >= 2) {
         const stopsOnRoute = tramStops
@@ -2479,7 +2505,7 @@ export function evaluateCitySystems(
             if (isRoadLike(pt.structure) || isNetworkAnchor(pt.structure)) return true;
             return Math.abs(px - dTile.x) + Math.abs(py - dTile.y) <= 2 || Math.abs(px - goal.x) + Math.abs(py - goal.y) <= 2;
           },
-          180
+          260
         );
         if (busPath && busPath.length >= 3) {
           const stops: Coord[] = [];
@@ -2619,7 +2645,7 @@ export function evaluateCitySystems(
             (px === a.x && py === a.y) ||
             (px === b.x && py === b.y) ||
             isNavigableWater(tiles[py]?.[px]),
-          Math.min(160, Math.ceil(d * 2.1) + 16)
+          Math.min(180, Math.ceil(d * 2.1) + 16)
         );
         if (waterPath && waterPath.length >= 4) {
           transitLines.push({
@@ -2668,7 +2694,7 @@ export function evaluateCitySystems(
               (px === a.x && py === a.y) ||
               (px === b.x && py === b.y) ||
               isNavigableWater(tiles[py]?.[px]),
-            Math.min(160, Math.ceil(d * 2.1) + 16)
+            Math.min(180, Math.ceil(d * 2.1) + 16)
           );
           if (waterPath && waterPath.length >= 4) {
             transitLines.push({
@@ -2924,7 +2950,7 @@ export function evaluateCitySystems(
             st === 'pedestrian_street'
           );
         },
-        110
+        170
       );
       if (!corridor || corridor.length < 3) continue;
       const sharedTransit = Math.min(orig.transit, dst.transit);
@@ -2988,8 +3014,8 @@ export function evaluateCitySystems(
   }
 
   // Stamp 4-tile road proximity field & run 2-iteration BPR/MSA multi-modal OD traffic solver
-  stampRoadWithin4(tiles);
-  runMultiModalTrafficSolver(ctx);
+  stampRoadWithin4(tiles, driveableTiles);
+  runMultiModalTrafficSolver(ctx, solverScanTiles);
   for (let oi = 0; oi < ownedTiles.length; oi++) {
     const nt = ownedTiles[oi];
     if ((nt.noiseLevel ?? 0) > 65 && getStructureZoneCategory(nt.structure) === 'residential') {
@@ -3367,7 +3393,8 @@ export function evaluateCitySystems(
       civ,
       acc.goodsProduced,
       goodsDemanded,
-      seaportGoldMult
+      seaportGoldMult,
+      seaportsByCiv.get(civ.id) ?? []
     );
     const ferryLinesCount = transitLines.filter(
       (l) =>

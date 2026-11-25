@@ -2,21 +2,46 @@
  * Wonders & Mega-Wonders 3D generators (5 types):
  * wonder, solar_colossus (3x3), poseidon_harbor (3x3), titan_foundry (3x3), world_tree_sanctum (4x4).
  */
+import type { V3 } from '../geoKit.ts';
 import {
+  BEACON,
   ELEV_UNIT,
   P,
   Lot,
   RGB,
+  bench,
   brazier,
+  cargoCrates,
+  chamferedPodium,
+  cornice,
+  decoCrown,
   domeOnDrum,
+  flagPole,
+  groundPlaza,
+  lampPost,
   lawn,
   orientedFrame,
   pad,
+  parapet,
+  pierPilings,
+  plinth,
   portico,
   rgb,
+  seawallCoping,
   shade,
+  waterfrontGangway,
   weatherCol,
 } from './kit.ts';
+import {
+  BRICK,
+  CONCRETE,
+  LIME_HI,
+  LIME_LO,
+  SANDSTONE,
+  TEAL,
+  archFace,
+  sawtooth,
+} from './heroKit.ts';
 
 export type WonderStructureType =
   | 'wonder'
@@ -25,216 +50,702 @@ export type WonderStructureType =
   | 'titan_foundry'
   | 'world_tree_sanctum';
 
+const BRONZE = rgb('#8f6834');
+const BRONZE_HI = rgb('#b68b4a');
+const GLASS_MUTED = rgb('#86a2b4');
+const GLASS_CONSERVATORY = rgb('#9cb4aa');
+const EMBER_WARM = rgb('#d97724');
+const EMBER_CORE = rgb('#e8a248');
+const LANTERN_WARM = rgb('#ffcf7a');
+
+/** Outward-wound 3D tapered tube/branch from p0 to p1. */
+function emitTube(
+  f: Lot['f'],
+  bat: Lot['f']['b']['s'],
+  p0: V3,
+  p1: V3,
+  r0: number,
+  r1: number,
+  col: RGB,
+  seg = 6
+): void {
+  const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-5) return;
+  const d: V3 = [dx / len, dy / len, dz / len];
+  const up: V3 = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const ux = up[1] * d[2] - up[2] * d[1];
+  const uy = up[2] * d[0] - up[0] * d[2];
+  const uz = up[0] * d[1] - up[1] * d[0];
+  const ul = Math.hypot(ux, uy, uz) || 1;
+  const u: V3 = [ux / ul, uy / ul, uz / ul];
+  const v: V3 = [
+    u[1] * d[2] - u[2] * d[1],
+    u[2] * d[0] - u[0] * d[2],
+    u[0] * d[1] - u[1] * d[0],
+  ];
+  const pt = (p: V3, r: number, a: number): V3 => {
+    const ca = Math.cos(a), sa = Math.sin(a);
+    return [p[0] + (u[0] * ca + v[0] * sa) * r, p[1] + (u[1] * ca + v[1] * sa) * r, p[2] + (u[2] * ca + v[2] * sa) * r];
+  };
+  for (let i = 0; i < seg; i++) {
+    const a0 = (i / seg) * Math.PI * 2;
+    const a1 = ((i + 1) / seg) * Math.PI * 2;
+    f.quad(bat, pt(p0, r0, a0), pt(p1, r1, a0), pt(p1, r1, a1), pt(p0, r0, a1), col);
+  }
+}
+
+/** Portico with non-coplanar pediment (>= 0.004 tympanum separation from gable roof). */
+function emitPortico(
+  f: Lot['f'],
+  u0: number,
+  u1: number,
+  v: number,
+  depth: number,
+  y: number,
+  colH: number,
+  n: number,
+  col: RGB,
+  roofCol: RGB
+): void {
+  const top = portico(f, u0, u1, v, depth, y, colH, n, col, false);
+  const ph = (u1 - u0) * 0.2;
+  f.gable(f.b.s, (u0 + u1) / 2, top, v - depth / 2, u1 - u0 + 0.02, depth + 0.014, ph, roofCol, false, 0.004);
+  f.tri(f.b.s, [u0 - 0.006, top, v + 0.015], [u1 + 0.006, top, v + 0.015], [(u0 + u1) / 2, top + ph, v + 0.015], shade(col, 0.97));
+}
+
 function buildWonder(lot: Lot): void {
-  const { f, hu, hv, era, lit, abandoned, damaged } = lot;
-  const s = f.b.s;
+  const { f, hu, hv, era, lit, abandoned, damaged, r } = lot;
+  const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
   const boarded = abandoned || damaged;
+  const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
-  pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.limestone[1]), 0, 0.015);
+
+  const minH = Math.min(hu, hv);
+  const baseY = groundPlaza(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, 0, {
+    col: wc(P.limestone[2]),
+    curb: wc(LIME_LO),
+    h: 0.016,
+    planters: hu >= 0.9 && hv >= 0.9,
+    lamps: !boarded && hu >= 0.9 && hv >= 0.9,
+    lit: lit > 0,
+  });
 
   const gold = wc(P.gold);
+  const limeHi = wc(LIME_HI);
+  const limeLo = wc(LIME_LO);
+
   if (era <= 2) {
-    // 4-tiered sandstone & lapis ziggurat + golden summit + twin obelisks
-    const sand = wc(rgb('#d6be8a'));
-    const lapis = wc(rgb('#1d4ed8'));
-    let y = 0.015;
+    // Terraced Sandstone Ziggurat & Grounded Sun Sanctuary
+    const sand = wc(SANDSTONE);
+    const frieze = wc(P.terracottaDark);
+    const m0 = Math.max(0.05, minH * 0.12);
+    const maxInset = minH * 0.56;
+    const stepInset = (maxInset - m0) / 3;
+    let y = baseY;
     for (let k = 0; k < 4; k++) {
-      const m = 0.06 + k * 0.08;
-      const h = 0.1;
-      f.rbox(s, -hu + m, -hv + m, hu - m, hv - m, y, h, k === 2 ? lapis : sand);
-      y += h;
+      const ins = m0 + k * stepInset;
+      const tierH = 0.095;
+      plinth(f, -hu + ins, -hv + ins, hu - ins, hv - ins, y, 0.016, limeHi, 0.005);
+      f.rbox(s, -hu + ins, -hv + ins, hu - ins, hv - ins, y + 0.016, tierH - 0.016, k === 2 ? frieze : sand);
+      y += tierH;
     }
-    // Grand front ceremonial staircase
-    f.rbox(s, -0.09, 0.02, 0.09, hv - 0.05, 0.015, 0.32, shade(sand, 0.92));
-    // Golden sanctuary & levitating pyramidion
-    f.box(s, 0, y, 0, 0.16, 0.12, 0.16, gold);
-    if (!boarded && lit > 0) {
-      f.box(f.b.e, 0, y + 0.18, 0, 0.08, 0.09, 0.08, rgb('#fde047'), { e: 1, rotY: 0.78 });
-      brazier(f, -hu + 0.1, hv - 0.08, 0.015, 0.9, true);
-      brazier(f, hu - 0.1, hv - 0.08, 0.015, 0.9, true);
+
+    // Discrete stepped ceremonial staircase along +v with stone balustrades & braziers
+    const stairV1 = hv - m0 + 0.02;
+    const stairV0 = hv - maxInset + 0.002;
+    const sw = Math.min(0.18, minH * 0.28);
+    const steps = 7;
+    const dv = (stairV1 - stairV0) / steps;
+    const dh = (y - baseY - 0.008) / steps;
+    for (let i = 0; i < steps; i++) {
+      const sv1 = stairV1 - i * dv;
+      const sv0 = sv1 - dv;
+      f.rbox(s, -sw / 2, sv0, sw / 2, sv1, baseY, (i + 1) * dh, limeHi);
+    }
+    for (const sideSign of [-1, 1]) {
+      const bu = sideSign * (sw / 2 + 0.016);
+      for (let i = 0; i < steps; i++) {
+        const sv1 = stairV1 - i * dv;
+        const sv0 = sv1 - dv;
+        f.rbox(s, bu - 0.014, sv0, bu + 0.014, sv1, baseY, (i + 1) * dh + 0.022, limeLo);
+      }
+      brazier(f, sideSign * (sw / 2 + 0.065), hv - m0 - 0.01, baseY, 0.9, active);
+    }
+
+    // Grounded summit sanctuary & obelisk-pyramidion (no air gap)
+    const shrineR = Math.min(0.22, minH * 0.26);
+    f.rbox(s, -shrineR, -shrineR, shrineR, shrineR, y, 0.03, limeHi);
+    f.rbox(s, -shrineR * 0.72, -shrineR * 0.72, shrineR * 0.72, shrineR * 0.72, y + 0.03, 0.09, wc(BRONZE));
+    f.rbox(s, -shrineR * 0.48, -shrineR * 0.48, shrineR * 0.48, shrineR * 0.48, y + 0.12, 0.022, gold);
+    f.cyl(
+      active ? e : s,
+      0,
+      y + 0.142,
+      0,
+      shrineR * 0.36,
+      0.14,
+      active ? LANTERN_WARM : gold,
+      4,
+      0.003,
+      undefined,
+      active ? 0.65 : 0
+    );
+
+    if (minH >= 0.9 && !boarded) {
+      for (const [tu, tv, sd] of [
+        [-hu + 0.14, hv - 0.14, 1],
+        [hu - 0.14, hv - 0.14, 2],
+      ]) {
+        f.tree(tu, tv, 0.7, r(sd), false, baseY);
+      }
     }
   } else if (era <= 4) {
-    // Grand classical pantheon / cathedral monument with twin spires + copper dome
+    // Beaux-Arts Pantheon / Cathedral (portico clears twin detailed corner bell-towers)
     const marble = wc(P.marble[0]);
-    const u0 = -hu + 0.08, u1 = hu - 0.08, v0 = -hv + 0.08, v1 = hv - 0.12;
-    f.rbox(s, u0, v0, u1, v1, 0.015, 0.24, marble);
-    portico(f, -hu * 0.55, hu * 0.55, v1 + 0.06, 0.08, 0.015, 0.2, 6, marble, true, wc(P.copper));
-    domeOnDrum(f, 0, -0.04, 0.255, Math.min(0.22, hu * 0.36), 0.09, marble, wc(P.copper), true, boarded ? 0 : lit);
-    for (const su of [u0 + 0.09, u1 - 0.09]) {
-      f.box(s, su, 0.255, v1 - 0.08, 0.1, 0.24, 0.1, marble);
-      f.hip(s, su, 0.495, v1 - 0.08, 0.11, 0.11, 0.14, wc(P.copper));
+    const copper = wc(TEAL);
+    const u0 = -hu + Math.max(0.08, hu * 0.12);
+    const u1 = -u0;
+    const v0 = -hv + Math.max(0.08, hv * 0.12);
+    const v1 = hv - Math.max(0.14, hv * 0.18);
+    const cellaH = 0.25;
+
+    plinth(f, u0, v0, u1, v1, baseY, 0.028, limeLo, 0.006);
+    const wallY = baseY + 0.028;
+    f.rbox(s, u0, v0, u1, v1, wallY, cellaH, marble, { top: wc(P.flatRoof[0]) });
+    const roofY = cornice(f, u0, v0, u1, v1, wallY + cellaH, limeHi, 0.018, 0.024);
+    parapet(f, u0, v0, u1, v1, roofY, 0.022, 0.018, limeHi);
+
+    // Arched windows on +u and -u flanks
+    const vSpan = v1 - v0;
+    const bays = Math.max(2, Math.round(vSpan / 0.24));
+    for (const [uu, nu] of [[u1, 1], [u0, -1]] as Array<[number, number]>) {
+      for (let i = 0; i < bays; i++) {
+        const tc = ((i + 0.5) / bays - 0.5) * vSpan * 0.82;
+        const hw = Math.min(0.052, (vSpan / bays) * 0.28);
+        archFace(f, s, uu, (v0 + v1) / 2, nu, 0, tc, hw + 0.01, wallY + 0.02, wallY + cellaH - 0.03, limeHi, 0, 0.003);
+        archFace(f, active ? e : s, uu, (v0 + v1) / 2, nu, 0, tc, hw, wallY + 0.028, wallY + cellaH - 0.04, active ? LANTERN_WARM : P.winDay, active ? 0.72 : 0, 0.006);
+      }
+    }
+
+    // Inset portico clearing corner bell-towers cleanly at 1x1..4x4
+    const pHalf = Math.min(hu * 0.36, (u1 - u0) * 0.26);
+    emitPortico(f, -pHalf, pHalf, v1 + 0.06, 0.08, baseY, 0.21, hu >= 0.9 ? 6 : 4, marble, copper);
+
+    // Central scaled domeOnDrum
+    const domeR = Math.min(0.42, minH * 0.34);
+    const drumH = Math.min(0.16, 0.08 + minH * 0.05);
+    domeOnDrum(f, 0, -0.04, roofY, domeR, drumH, marble, copper, true, boarded ? 0 : lit);
+
+    // Twin detailed corner bell-towers
+    const tw = Math.min(0.11, (u1 - u0) * 0.11);
+    const tuOff = u1 - u0 > 0.5 ? Math.max(tw * 0.8, (u1 - u0) * 0.13) : tw * 0.75;
+    for (const su of [u0 + tuOff, u1 - tuOff]) {
+      const tv = v1 - tw * 0.8;
+      f.box(s, su, roofY, tv, tw, 0.18, tw, marble);
+      f.box(s, su, roofY + 0.18, tv, tw + 0.014, 0.018, tw + 0.014, limeHi);
+      archFace(f, active ? e : s, su, tv + tw / 2, 0, 1, 0, tw * 0.26, roofY + 0.04, roofY + 0.15, active ? LANTERN_WARM : P.winDay, active ? 0.7 : 0, 0.004);
+      f.cyl(s, su, roofY + 0.198, tv, tw * 0.44, 0.036, marble, 8);
+      f.dome(s, su, roofY + 0.234, tv, tw * 0.46, copper, 8, 3, 1.15);
+      f.cyl(m, su, roofY + 0.234 + tw * 0.52, tv, 0.005, 0.036, gold, 5, 0);
     }
   } else {
-    // Era 5 crystalline eco-spire arcology
-    const m = f.b.m;
-    const white = wc(P.modern[0]);
-    const baseR = Math.min(hu, hv);
-    f.cyl(s, 0, 0.015, 0, baseR * 0.78, 0.1, white, 12);
-    f.cyl(f.b.g, 0, 0.115, 0, baseR * 0.45, 0.65, rgb('#38bdf8'), 8, 0.08);
-    f.cyl(m, 0, 0.765, 0, 0.02, 0.25, gold, 6);
-    if (lit > 0 && !boarded) {
-      f.box(f.b.e, 0, 0.55, 0, 0.22, 0.04, 0.22, rgb('#22d3ee'), { e: 1 });
+    // Era 5: Warm Limestone & Muted-Glass Eco-Arcology Spire
+    const glassCol = boarded ? rgb('#232a33') : GLASS_MUTED;
+    const p1U0 = -hu + Math.max(0.08, hu * 0.1);
+    const p1U1 = -p1U0;
+    const p1V0 = -hv + Math.max(0.08, hv * 0.1);
+    const p1V1 = -p1V0;
+    const pod1Top = chamferedPodium(f, p1U0, p1V0, p1U1, p1V1, baseY, 0.13, minH * 0.22, limeHi, limeLo, wc(P.flatRoof[0]), {
+      lit,
+      boarded,
+      floors: 1,
+      seed: lot.tx * 17 + lot.ty,
+    });
+    const ins2 = Math.max(0.05, minH * 0.12);
+    const p2U0 = p1U0 + ins2, p2U1 = p1U1 - ins2;
+    const p2V0 = p1V0 + ins2, p2V1 = p1V1 - ins2;
+    const pod2Chamfer = Math.max(0.02, Math.min(minH * 0.18, (p2U1 - p2U0) * 0.26, (p2V1 - p2V0) * 0.26));
+    const pod2Top = chamferedPodium(f, p2U0, p2V0, p2U1, p2V1, pod1Top, 0.11, pod2Chamfer, wc(P.modern[0]), limeHi, wc(P.flatRoof[1]), {
+      lit,
+      boarded,
+      floors: 1,
+      seed: lot.tx * 29 + lot.ty,
+    });
+    let shaftY = pod2Top;
+    if (minH >= 0.85) {
+      const lawnCol = wc(P.lawn);
+      const lu0 = p2U0 + 0.06, lu1 = p2U1 - 0.06;
+      const lv0 = p2V0 + 0.06, lv1 = p2V1 - 0.06;
+      const lc = Math.max(0.02, Math.min(pod2Chamfer, (lu1 - lu0) * 0.28, (lv1 - lv0) * 0.28));
+      const ly0 = pod2Top, ly1 = pod2Top + 0.008;
+      const turfRing: [number, number][] = [
+        [lu0 + lc, lv1],
+        [lu1 - lc, lv1],
+        [lu1, lv1 - lc],
+        [lu1, lv0 + lc],
+        [lu1 - lc, lv0],
+        [lu0 + lc, lv0],
+        [lu0, lv0 + lc],
+        [lu0, lv1 - lc],
+      ];
+      const turfSide = shade(lawnCol, 0.85);
+      const turfDiag = shade(lawnCol, 0.80);
+      for (let k = 0; k < 8; k++) {
+        const [ua, va] = turfRing[k];
+        const [ub, vb] = turfRing[(k + 1) % 8];
+        f.quad(s, [ua, ly0, va], [ub, ly0, vb], [ub, ly1, vb], [ua, ly1, va], k % 2 === 0 ? turfSide : turfDiag);
+        f.tri(s, [0, ly1, 0], [ua, ly1, va], [ub, ly1, vb], lawnCol);
+      }
+      shaftY = ly1;
+      if (!boarded) {
+        const treeOff = pod2Chamfer * 0.5 + 0.14;
+        for (const [tu, tv, sd] of [
+          [p2U0 + treeOff, p2V1 - treeOff, 1],
+          [p2U1 - treeOff, p2V1 - treeOff, 2],
+        ]) {
+          f.tree(tu, tv, 0.48, r(sd), false, shaftY);
+        }
+      }
     }
+
+    const baseR = minH * 0.40;
+    const topR = minH * 0.15;
+    const spireH = 0.46 + minH * 0.16;
+    f.cyl(g, 0, shaftY, 0, baseR, spireH, glassCol, 8, topR, undefined, active ? 0.35 : 0);
+
+    // 8 limestone structural ribs & 3 ring spandrels
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      emitTube(f, s, [ca * (baseR + 0.004), shaftY, sa * (baseR + 0.004)], [ca * (topR + 0.004), shaftY + spireH, sa * (topR + 0.004)], 0.008, 0.005, limeHi, 4);
+    }
+    for (const frac of [0.3, 0.62, 0.92]) {
+      const rr = baseR + (topR - baseR) * frac + 0.008;
+      f.cyl(s, 0, shaftY + spireH * frac, 0, rr, 0.018, limeHi, 8);
+    }
+
+    const crownR = topR * 0.92;
+    const crownTop = decoCrown(f, -crownR, -crownR, crownR, crownR, shaftY + spireH, wc(P.modern[0]), limeHi, active ? lit : 0, lot.tx * 13 + lot.ty, false);
+    f.cyl(m, 0, crownTop, 0, 0.012, 0.18, gold, 6, 0.003);
+    if (active) f.box(e, 0, crownTop + 0.18, 0, 0.02, 0.02, 0.02, BEACON, { e: 1 });
   }
 }
 
 function buildSolarColossus(lot: Lot): void {
-  const { f, hu, hv, lit, abandoned, damaged } = lot;
-  const s = f.b.s, m = f.b.m;
+  const { f, hu, hv, lit, abandoned, damaged, r } = lot;
+  const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
   const boarded = abandoned || damaged;
+  const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   const marble = wc(P.marble[0]);
+  const marble2 = wc(P.marble[1]);
+  const limeHi = wc(LIME_HI);
   const gold = wc(P.gold);
-  const bronze = wc(rgb('#b45309'));
-  // 2-stepped marble & gold temenos
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, marble, 0, 0.04);
-  f.rbox(s, -hu + 0.14, -hv + 0.14, hu - 0.14, hv - 0.14, 0.04, 0.04, wc(P.marble[1]));
-  // Sunburst floor inlay & reflecting pool
-  f.rbox(f.b.g, -0.45, 0.22, 0.45, hv - 0.22, 0.08, 0.008, P.water);
-  // NW & NE classical porticos
-  portico(f, -hu + 0.22, -0.35, -hv + 0.34, 0.12, 0.08, 0.26, 4, marble, true, gold);
-  portico(f, 0.35, hu - 0.22, -hv + 0.34, 0.12, 0.08, 0.26, 4, marble, true, gold);
+  const bronze = wc(BRONZE);
+  const bronzeHi = wc(BRONZE_HI);
 
-  // Tiered bronze pedestal & colossal Helios arch cradling glowing sun-disc
-  f.cyl(s, 0, 0.08, -0.1, 0.38, 0.2, marble, 12, 0.32);
-  f.cyl(m, 0, 0.28, -0.1, 0.28, 0.22, bronze, 12, 0.24);
-  // Colossus legs & raised arms
-  f.box(m, -0.14, 0.5, -0.1, 0.1, 0.38, 0.1, bronze);
-  f.box(m, 0.14, 0.5, -0.1, 0.1, 0.38, 0.1, bronze);
-  f.box(m, 0, 0.86, -0.1, 0.34, 0.28, 0.14, bronze);
-  f.box(m, -0.22, 1.05, -0.1, 0.07, 0.34, 0.07, bronze);
-  f.box(m, 0.22, 1.05, -0.1, 0.07, 0.34, 0.07, bronze);
-  // Glowing golden sun-disc
-  const active = lit > 0 && !boarded;
-  f.cyl(active ? f.b.e : s, 0, 1.28, -0.1, 0.18, 0.06, active ? rgb('#fde047') : bronze, 14, 0.18, undefined, active ? 1 : 0);
-  if (active) {
-    f.box(f.b.e, 0, 1.28, -0.1, 0.24, 0.24, 0.07, rgb('#f59e0b'), { e: 1 });
+  // 1. Two-tier marble temenos
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, limeHi, 0, 0.036);
+  f.rbox(s, -hu + 0.14, -hv + 0.14, hu - 0.14, hv - 0.14, 0.036, 0.036, marble2);
+  const deckY = 0.072;
+
+  // 2. Stone-rimmed reflecting pool + central bridge walkway + cypresses + lamps
+  const poolV0 = 0.24, poolV1 = hv - 0.22;
+  parapet(f, -0.52, poolV0, 0.52, poolV1, deckY, 0.022, 0.03, marble);
+  f.flat(g, -0.49, poolV0 + 0.03, 0.49, poolV1 - 0.03, deckY + 0.012, P.water);
+  f.rbox(s, -0.1, poolV0, 0.1, poolV1, deckY, 0.024, marble);
+  if (!boarded) {
+    for (const su of [-0.64, 0.64]) lampPost(f, su, 0.72, deckY, 0.1, lit > 0);
+    for (const su of [-0.78, 0.78]) f.tree(su, 0.56, 0.85, r(11 + su), true, deckY);
   }
-  // 4 corner braziers
-  for (const [bu, bv] of [[-hu + 0.2, -hv + 0.2], [hu - 0.2, -hv + 0.2], [-hu + 0.2, hv - 0.2], [hu - 0.2, hv - 0.2]]) {
-    brazier(f, bu, bv, 0.04, 1.3, lit > 0 && !boarded);
+
+  // 4 corner braziers on dressed stone pedestals
+  for (const [bu, bv] of [[-hu + 0.24, -hv + 0.24], [hu - 0.24, -hv + 0.24], [-hu + 0.24, hv - 0.24], [hu - 0.24, hv - 0.24]]) {
+    f.box(s, bu, 0.036, bv, 0.12, 0.044, 0.12, marble);
+    brazier(f, bu, bv, 0.08, 1.25, active);
   }
+
+  // 3. Enclosed NW & NE sanctuary cella wings behind the porticos (no freestanding column screens)
+  const cellaH = 0.255;
+  for (const [wu0, wu1] of [[-hu + 0.24, -0.34], [0.34, hu - 0.24]] as Array<[number, number]>) {
+    f.rbox(s, wu0, -hv + 0.18, wu1, -hv + 0.48, deckY, cellaH, marble);
+    cornice(f, wu0, -hv + 0.18, wu1, -hv + 0.48, deckY + cellaH, limeHi, 0.016, 0.02);
+    f.hip(s, (wu0 + wu1) / 2, deckY + cellaH + 0.02, -hv + 0.33, wu1 - wu0 + 0.04, 0.34, 0.1, wc(P.terracotta));
+    emitPortico(f, wu0, wu1, -hv + 0.60, 0.12, deckY, 0.22, 4, marble, gold);
+  }
+
+  // 4. Monumental Bronze Helios Colossus & Non-Overlapping Armillary Sun-Disc at (0, -0.18)
+  const cz = -0.18;
+  const podTop = chamferedPodium(f, -0.4, cz - 0.4, 0.4, cz + 0.4, deckY, 0.24, 0.16, marble, bronze, marble2, {
+    lit: 0,
+    boarded,
+    floors: 1,
+    seed: lot.tx * 7 + lot.ty,
+  });
+  f.cyl(m, 0, podTop, cz, 0.28, 0.22, bronze, 12, 0.24);
+  const standY = podTop + 0.22;
+
+  // Stone foot plinths + sculpted bronze legs, torso, cloak, sun-crown & raised arms
+  for (const lu of [-0.13, 0.13]) {
+    f.box(s, lu, standY, cz, 0.14, 0.03, 0.16, marble);
+    f.cyl(m, lu, standY + 0.03, cz, 0.068, 0.36, bronze, 8, 0.056);
+  }
+  const waistY = standY + 0.38;
+  f.cyl(m, 0, waistY, cz, 0.15, 0.1, bronze, 8, 0.13);
+  f.cyl(m, 0, waistY + 0.09, cz, 0.14, 0.24, bronze, 8, 0.18);
+  f.box(m, 0, waistY + 0.16, cz, 0.21, 0.14, 0.17, gold);
+  const headY = waistY + 0.33;
+  f.cyl(m, 0, headY, cz, 0.068, 0.11, bronzeHi, 10, 0.056);
+
+  // Radial 7-ray Helios sun-crown
+  for (let i = 0; i < 7; i++) {
+    const ang = -0.75 * Math.PI * 0.5 + (i / 6) * 0.75 * Math.PI;
+    const p0: V3 = [Math.sin(ang) * 0.05, headY + 0.08 + Math.cos(ang) * 0.04, cz];
+    const p1: V3 = [Math.sin(ang) * 0.17, headY + 0.10 + Math.cos(ang) * 0.16, cz];
+    emitTube(f, m, p0, p1, 0.014, 0.002, gold, 4);
+  }
+
+  // Raised arms cradling single non-overlapping armillary sun-disc
+  const discY = headY + 0.28;
+  for (const sideSign of [-1, 1]) {
+    emitTube(f, m, [sideSign * 0.17, waistY + 0.28, cz], [sideSign * 0.24, headY + 0.12, cz], 0.042, 0.034, bronze, 6);
+    emitTube(f, m, [sideSign * 0.24, headY + 0.12, cz], [sideSign * 0.19, discY - 0.02, cz], 0.034, 0.026, bronzeHi, 6);
+  }
+  // Outer bronze armillary ring (12 chord tubes, zero Z-fighting)
+  const ringSegs = 12;
+  const ringR = 0.20;
+  for (let i = 0; i < ringSegs; i++) {
+    const a0 = (i / ringSegs) * Math.PI * 2;
+    const a1 = ((i + 1) / ringSegs) * Math.PI * 2;
+    emitTube(
+      f,
+      m,
+      [Math.cos(a0) * ringR, discY + Math.sin(a0) * ringR, cz],
+      [Math.cos(a1) * ringR, discY + Math.sin(a1) * ringR, cz],
+      0.016,
+      0.016,
+      bronzeHi,
+      5
+    );
+  }
+  // Single non-overlapping vertical sun-disc ellipsoid
+  f.ellipsoid(active ? e : m, 0, discY, cz, 0.13, 0.13, 0.034, active ? LANTERN_WARM : gold, 12, 6, active ? 0.85 : 0);
 }
 
 function buildPoseidonHarbor(lot: Lot): void {
   const waterIdx = lot.waterWorld.findIndex(Boolean);
   const rot = waterIdx >= 0 ? waterIdx : lot.f.rot;
-  const { f, hu, hv } = orientedFrame(lot, rot);
-  const s = f.b.s, m = f.b.m, g = f.b.g;
-  const { lit, abandoned, damaged } = lot;
+  const { f, hu, hv, waterSides } = orientedFrame(lot, rot);
+  const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
+  const { lit, abandoned, damaged, civCol } = lot;
   const boarded = abandoned || damaged;
+  const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   const marble = wc(P.marble[0]);
-  const aqua = wc(P.copper);
+  const limeHi = wc(LIME_HI);
+  const aqua = wc(TEAL);
   const gold = wc(P.gold);
-  // U-shaped limestone & verdigris breakwater moles framing a turquoise lagoon
   const pileBot = -ELEV_UNIT - 0.16;
-  f.rbox(s, -hu + 0.02, -hv + 0.02, hu - 0.02, -hv + 0.38, 0, 0.08, marble);
-  f.rbox(s, -hu + 0.02, -hv + 0.02, -hu + 0.36, hv + 0.1, 0, 0.08, marble);
-  f.rbox(s, hu - 0.36, -hv + 0.02, hu - 0.02, hv + 0.1, 0, 0.08, marble);
-  // Breakwater pilings into seabed
-  f.rbox(s, -hu + 0.04, hv - 0.02, -hu + 0.34, hv + 0.1, pileBot, -pileBot, wc(P.concrete[2]));
-  f.rbox(s, hu - 0.34, hv - 0.02, hu - 0.04, hv + 0.1, pileBot, -pileBot, wc(P.concrete[2]));
-  // Lagoon water basin
-  f.rbox(g, -hu + 0.36, -hv + 0.38, hu - 0.36, hv - 0.02, 0.008, 0.014, P.water);
 
-  // Twin lighthouse gate pylons at sea entrance (+v)
-  for (const lu of [-hu + 0.19, hu - 0.19]) {
-    f.cyl(s, lu, 0.08, hv - 0.08, 0.13, 0.42, marble, 10, 0.1);
-    if (!boarded && lit > 0) {
-      f.box(f.b.e, lu, 0.5, hv - 0.08, 0.12, 0.08, 0.12, lot.t.blockaded ? P.red : rgb('#38bdf8'), { e: 1 });
-    }
-    f.dome(s, lu, 0.58, hv - 0.08, 0.11, aqua, 10, 3, 1.1);
+  // 1. U-shaped marble & verdigris breakwater moles strictly inside [-hu+0.02..hu-0.02, -hv+0.02..hv-0.02]
+  f.rbox(s, -hu + 0.402, -hv + 0.02, hu - 0.402, -hv + 0.40, 0, 0.09, marble);
+  f.rbox(s, -hu + 0.02, -hv + 0.02, -hu + 0.40, hv - 0.02, 0, 0.09, marble);
+  f.rbox(s, hu - 0.40, -hv + 0.02, hu - 0.02, hv - 0.02, 0, 0.09, marble);
+
+  // Inner lagoon seabed apron + glossy water surface
+  f.flat(s, -hu + 0.40, -hv + 0.40, hu - 0.40, hv - 0.02, 0.008, wc(P.slateDark));
+  f.flat(g, -hu + 0.40, -hv + 0.40, hu - 0.40, hv - 0.02, 0.022, P.water);
+
+  // Seawall coping with bollards & railings along inner lagoon walls and outer pier heads
+  seawallCoping(f, 0, -hu + 0.42, -hv + 0.34, hu - 0.42, -hv + 0.40, 0.09, limeHi, {
+    bollards: true,
+    lamps: !boarded,
+    lit: lit > 0,
+    blockaded: lot.t.blockaded,
+  });
+  seawallCoping(f, 1, -hu + 0.34, -hv + 0.42, -hu + 0.40, hv - 0.06, 0.09, limeHi, { bollards: true, railings: true });
+  seawallCoping(f, 3, hu - 0.40, -hv + 0.42, hu - 0.34, hv - 0.06, 0.09, limeHi, { bollards: true, railings: true });
+  seawallCoping(f, 0, -hu + 0.04, hv - 0.08, -hu + 0.38, hv - 0.02, 0.09, limeHi, { bollards: true });
+  seawallCoping(f, 0, hu - 0.38, hv - 0.08, hu - 0.04, hv - 0.02, 0.09, limeHi, { bollards: true });
+
+  // Seabed pilings under harbor mouth pier heads only when +v borders water (strictly inside lot bounds)
+  if (waterSides[0]) {
+    pierPilings(f, -hu + 0.06, hv - 0.16, -hu + 0.36, hv - 0.03, 0.088, false, { botY: pileBot, col: wc(P.timber) });
+    pierPilings(f, hu - 0.36, hv - 0.16, hu - 0.06, hv - 0.03, 0.088, false, { botY: pileBot, col: wc(P.timber) });
   }
 
-  // Central circular colonnaded marble sea-rotunda + Poseidon trident spire
-  f.cyl(s, 0, 0.01, -0.05, 0.42, 0.1, marble, 16);
-  const rTop = domeOnDrum(f, 0, -0.05, 0.11, 0.28, 0.18, marble, aqua, true, boarded ? 0 : lit);
-  f.cyl(m, 0, rTop - 0.04, -0.05, 0.02, 0.32, gold, 8);
-  f.box(m, 0, rTop + 0.24, -0.05, 0.16, 0.025, 0.025, gold);
-  f.box(m, -0.07, rTop + 0.29, -0.05, 0.02, 0.1, 0.02, gold);
-  f.box(m, 0.07, rTop + 0.29, -0.05, 0.02, 0.1, 0.02, gold);
+  // Inner lagoon boat-landing floating piers + waterfrontGangway steps
+  for (const sideSign of [-1, 1]) {
+    const spurU0 = sideSign < 0 ? -hu + 0.402 : hu - 0.64;
+    const spurU1 = sideSign < 0 ? -hu + 0.64 : hu - 0.402;
+    f.rbox(s, spurU0, -0.05, spurU1, 0.22, 0, 0.09, marble);
+    const pierU0 = sideSign < 0 ? -hu + 0.42 : hu - 0.62;
+    const pierU1 = sideSign < 0 ? -hu + 0.62 : hu - 0.42;
+    const pierMid = (pierU0 + pierU1) / 2;
+    waterfrontGangway(f, pierMid, 0.22, 0.56, 0.09, 0.032, 0.1, wc(P.wood), P.steelDark);
+    f.rbox(s, pierU0, 0.56, pierU1, 0.96, 0.022, 0.012, wc(P.wood));
+    pierPilings(f, pierU0, 0.56, pierU1, 0.96, 0.032, true, { botY: pileBot, step: 0.2, r: 0.016, col: wc(P.timber) });
+  }
+
+  // Rear sea-colonnade pavilions, cargo crates & flagpoles
+  for (const pu of [-0.88, 0.88]) {
+    f.rbox(s, pu - 0.24, -hv + 0.08, pu + 0.24, -hv + 0.32, 0.09, 0.12, marble);
+    f.hip(s, pu, 0.21, -hv + 0.2, 0.5, 0.26, 0.075, aqua);
+    archFace(f, active ? e : s, pu, -hv + 0.32, 0, 1, 0, 0.07, 0.1, 0.19, active ? LANTERN_WARM : P.winDay, active ? 0.7 : 0, 0.004);
+  }
+  cargoCrates(f, -hu + 0.21, 0.05, 0.09, lot.tx * 11 + lot.ty, { count: 3, scale: 1.1 });
+  if (!boarded) {
+    flagPole(f, -hu + 0.21, -0.5, 0.09, 0.16, civCol);
+    flagPole(f, hu - 0.21, -0.5, 0.09, 0.16, civCol);
+  }
+
+  // 2. Twin lighthouse gate pylons with unconditional structural mullions (never floating)
+  for (const lu of [-hu + 0.21, hu - 0.21]) {
+    const lv = hv - 0.2;
+    f.cyl(s, lu, 0.09, lv, 0.15, 0.06, limeHi, 8);
+    f.cyl(s, lu, 0.15, lv, 0.13, 0.41, marble, 10, 0.1);
+    f.cyl(m, lu, 0.56, lv, 0.125, 0.022, wc(P.copperDark), 10);
+    // Permanent 4-corner structural lantern cage
+    for (const [du, dv] of [[-0.054, -0.054], [0.054, -0.054], [-0.054, 0.054], [0.054, 0.054]]) {
+      f.box(m, lu + du, 0.582, lv + dv, 0.016, 0.08, 0.016, P.steelDark);
+    }
+    const lanternCol = active ? (lot.t.blockaded ? P.red : LANTERN_WARM) : P.winDay;
+    f.box(active ? e : s, lu, 0.582, lv, 0.096, 0.076, 0.096, lanternCol, active ? { e: 1 } : {});
+    f.dome(s, lu, 0.662, lv, 0.11, aqua, 10, 4, 1.15);
+    f.cyl(m, lu, 0.662 + 0.125, lv, 0.006, 0.05, gold, 6, 0);
+  }
+
+  // 3. Central island marble sea-rotunda grounded at y = 0 + arched causeway + non-overlapping trident
+  const iz = -0.05;
+  f.cyl(s, 0, 0, iz, 0.46, 0.11, limeHi, 16);
+  f.cyl(s, 0, 0.11, iz, 0.39, 0.04, marble, 16);
+  // Arched causeway bridge from rear mole (-1.10) to island (-0.44)
+  f.rbox(s, -0.14, -hv + 0.4, 0.14, iz - 0.4, 0.09, 0.025, marble);
+  for (const pv of [-0.88, -0.66]) f.box(s, 0, 0, pv, 0.24, 0.09, 0.06, limeHi);
+  for (const pu of [-0.13, 0.13]) f.rbox(s, pu - 0.01, -hv + 0.4, pu + 0.01, iz - 0.4, 0.115, 0.018, limeHi);
+
+  const rTop = domeOnDrum(f, 0, iz, 0.15, 0.28, 0.18, marble, aqua, true, boarded ? 0 : lit);
+  f.cyl(m, 0, rTop - 0.01, iz, 0.012, 0.28, gold, 8, 0.008);
+  f.box(m, 0, rTop + 0.18, iz, 0.15, 0.018, 0.018, gold);
+  f.cyl(m, -0.068, rTop + 0.195, iz, 0.01, 0.11, gold, 6, 0.002);
+  f.cyl(m, 0.068, rTop + 0.195, iz, 0.01, 0.11, gold, 6, 0.002);
 }
 
 function buildTitanFoundry(lot: Lot): void {
   const { f, hu, hv, lit, abandoned, damaged } = lot;
-  const s = f.b.s, m = f.b.m;
+  const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
   const boarded = abandoned || damaged;
+  const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
-  const basalt = wc(rgb('#2c3036'));
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, basalt, 0, 0.035);
-  // Yellow hazard stripes
-  f.rbox(s, -hu + 0.04, hv - 0.09, hu - 0.04, hv - 0.04, 0.035, 0.008, P.yellow);
+  // 1. Basalt & concrete yard + perimeter curb + rail siding + cargo/ingots
+  const basalt = wc(rgb('#36393f'));
+  const conc = wc(CONCRETE);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, basalt, 0, 0.036);
+  parapet(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0.036, 0.022, 0.032, conc);
+  f.rbox(s, -hu + 0.06, hv - 0.11, hu - 0.06, hv - 0.06, 0.036, 0.004, wc(shade(P.yellow, 0.82)));
 
-  // 3-bay sawtooth steel forge cathedral glowing fiery orange inside
-  const hallU0 = -hu + 0.26, hallU1 = hu - 0.26, hallV0 = -hv + 0.2, hallV1 = hv - 0.28;
-  const bw = (hallU1 - hallU0) / 3;
-  f.rbox(s, hallU0, hallV0, hallU1, hallV1, 0.035, 0.36, wc(P.steelDark));
+  // Industrial rail siding & timber sleepers (split clear of central casting trough)
+  for (let i = -5; i <= 5; i++) {
+    const su = i * 0.24;
+    if (Math.abs(su) < 0.30) continue;
+    f.box(s, su, 0.036, 0.76, 0.03, 0.008, 0.11, wc(P.timber));
+  }
+  for (const [ru0, ru1] of [[-hu + 0.12, -0.25], [0.25, hu - 0.12]] as Array<[number, number]>) {
+    f.rbox(m, ru0, 0.72, ru1, 0.734, 0.044, 0.01, P.steel);
+    f.rbox(m, ru0, 0.786, ru1, 0.8, 0.044, 0.01, P.steel);
+  }
+  cargoCrates(f, -hu + 0.24, 0.94, 0.036, lot.tx * 23 + lot.ty, { count: 4, scale: 1.2 });
+  // Stacked bronze/steel ingots
+  for (let row = 0; row < 2; row++) {
+    for (let k = 0; k < 3; k++) {
+      f.box(m, hu - 0.38 + k * 0.07, 0.036 + row * 0.028, 0.92, 0.056, 0.026, 0.08, row === 0 ? P.steel : BRONZE);
+    }
+  }
+
+  // 2. Brick & steel 3-bay forge cathedral with north-light sawtooth roof
+  const hallU0 = -hu + 0.34, hallU1 = hu - 0.34, hallV0 = -hv + 0.24, hallV1 = 0.34;
+  plinth(f, hallU0, hallV0, hallU1, hallV1, 0.036, 0.036, conc, 0.006);
+  f.rbox(s, hallU0, hallV0, hallU1, hallV1, 0.072, 0.368, wc(BRICK), { top: wc(P.slateDark) });
+  cornice(f, hallU0, hallV0, hallU1, hallV1, 0.44, conc, 0.014, 0.018);
+
+  const baySpan = (hallU1 - hallU0) / 3;
+  for (let i = 0; i <= 3; i++) {
+    const pu = hallU0 + i * baySpan;
+    f.box(m, pu, 0.072, hallV1 + 0.006, 0.028, 0.368, 0.016, P.steelDark);
+  }
   for (let i = 0; i < 3; i++) {
-    const bu0 = hallU0 + i * bw, bu1 = bu0 + bw;
-    f.prismU(s, bu0, bu1, hallV0, hallV1, 0.395, 0.14, wc(P.slate), basalt);
+    const cu = hallU0 + (i + 0.5) * baySpan;
+    archFace(f, s, cu, hallV1, 0, 1, 0, 0.14, 0.072, 0.28, P.steelDark, 0, 0.004);
+    archFace(f, active ? e : s, cu, hallV1, 0, 1, 0, 0.11, 0.072, 0.255, active ? EMBER_WARM : rgb('#222830'), active ? 0.85 : 0, 0.008);
   }
-  if (lit > 0 && !boarded) {
-    // Glowing molten cascade & furnace bays
-    f.face(f.b.e, 0, hallV1, 0, 1, -0.32, 0.32, 0.045, 0.26, rgb('#f97316'), 1, 0.008);
-    f.rbox(f.b.e, -0.18, hallV1, 0.18, hv - 0.12, 0.036, 0.014, rgb('#fde047'), { e: 1 });
-  } else {
-    f.face(s, 0, hallV1, 0, 1, -0.32, 0.32, 0.045, 0.26, rgb('#1e293b'), 0, 0.008);
+  sawtooth(f, hallU0 - 0.02, hallV0 - 0.02, hallU1 + 0.02, hallV1 + 0.02, 0.458, 3, 0.13, wc(P.slateDark), rgb('#9fb7bf'), active ? 0.25 : 0);
+
+  // 3. Stone-and-iron molten casting trough & crucible spout
+  parapet(f, -0.24, hallV1 + 0.002, 0.24, 1.02, 0.036, 0.052, 0.05, P.steelDark);
+  f.rbox(s, -0.24, hallV1 + 0.002, -0.19, 1.02, 0.088, 0.012, conc);
+  f.rbox(s, 0.19, hallV1 + 0.002, 0.24, 1.02, 0.088, 0.012, conc);
+  f.flat(active ? e : s, -0.19, hallV1 + 0.052, 0.19, 0.97, 0.054, active ? EMBER_CORE : P.steelDark, active ? 0.85 : 0);
+  f.hcylV(m, hallV1 - 0.01, hallV1 + 0.08, 0, 0.11, 0.045, P.steelDark, 8);
+
+  // 4. 4 Riveted blast-furnace smokestacks on brick bases with flush iron crowns
+  for (const [su, sv] of [[-hu + 0.18, -hv + 0.26], [hu - 0.18, -hv + 0.26], [-hu + 0.18, 0.24], [hu - 0.18, 0.24]]) {
+    f.cyl(s, su, 0.036, sv, 0.115, 0.12, wc(BRICK), 8);
+    f.cyl(m, su, 0.156, sv, 0.092, 0.74, wc(P.steelDark), 10, 0.062);
+    for (const ry of [0.34, 0.56, 0.76]) {
+      f.cyl(m, su, ry, sv, 0.092 - (ry - 0.156) * 0.036, 0.016, P.steel, 10);
+    }
+    f.cyl(m, su, 0.896, sv, 0.062, 0.04, P.steelDark, 10, 0.078);
+    if (active) {
+      f.cyl(e, su, 0.936, sv, 0.046, 0.008, EMBER_WARM, 8, 0.046, undefined, 0.85);
+    }
   }
 
-  // 4 tall riveted blast-furnace smokestacks with glowing ember tops
-  for (const [su, sv] of [[-hu + 0.16, -hv + 0.22], [hu - 0.16, -hv + 0.22], [-hu + 0.16, 0.24], [hu - 0.16, 0.24]]) {
-    f.cyl(m, su, 0.035, sv, 0.09, 0.82, wc(P.steelDark), 10, 0.06);
-    if (!boarded && lit > 0) f.box(f.b.e, su, 0.86, sv, 0.07, 0.03, 0.07, rgb('#f97316'), { e: 1 });
+  // 5. Articulated overhead bridge gantry crane (+v casting yard)
+  const gv = 1.14;
+  const craneYel = wc(shade(P.yellow, 0.85));
+  for (const gu of [-1.22, 1.22]) {
+    f.box(s, gu, 0.036, gv, 0.12, 0.04, 0.24, conc);
+    emitTube(f, m, [gu, 0.076, gv - 0.08], [gu, 0.52, gv - 0.05], 0.02, 0.016, craneYel, 4);
+    emitTube(f, m, [gu, 0.076, gv + 0.08], [gu, 0.52, gv + 0.05], 0.02, 0.016, craneYel, 4);
   }
-  // Overhead yellow gantry bridge crane
-  f.box(m, -hu + 0.22, 0.035, hv - 0.16, 0.04, 0.45, 0.04, P.yellow);
-  f.box(m, hu - 0.22, 0.035, hv - 0.16, 0.04, 0.45, 0.04, P.yellow);
-  f.box(m, 0, 0.48, hv - 0.16, hu * 2 - 0.4, 0.045, 0.05, P.yellow);
+  f.rbox(m, -1.26, gv - 0.06, 1.26, gv - 0.02, 0.52, 0.048, craneYel);
+  f.rbox(m, -1.26, gv + 0.02, 1.26, gv + 0.06, 0.52, 0.048, craneYel);
+  // Trolley, cab, hoist cables & suspended iron pouring ladle
+  const tu = 0.24;
+  f.box(m, tu, 0.568, gv, 0.14, 0.036, 0.14, P.steelDark);
+  f.box(m, tu, 0.518, gv - 0.075, 0.06, 0.032, 0.05, P.steelDark);
+  f.box(g, tu, 0.458, gv - 0.09, 0.08, 0.065, 0.065, boarded ? rgb('#232a33') : GLASS_MUTED, { e: active ? 0.5 : 0 });
+  for (const du of [-0.03, 0.03]) {
+    f.box(m, tu + du, 0.28, gv, 0.008, 0.29, 0.008, P.steel);
+  }
+  f.cyl(m, tu, 0.2, gv, 0.052, 0.08, P.steelDark, 8, 0.06);
+  if (active) f.cyl(e, tu, 0.28, gv, 0.044, 0.006, EMBER_CORE, 8, 0.044, undefined, 0.85);
 }
 
 function buildWorldTreeSanctum(lot: Lot): void {
   const { f, hu, hv, r, lit, abandoned, damaged } = lot;
-  const s = f.b.s, g = f.b.g;
+  const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
   const boarded = abandoned || damaged;
+  const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
-  // 2-tiered jade-limestone & emerald terrace ringed by cyan bio-canal
-  const jade = wc(rgb('#a7f3d0'));
-  const stone = wc(P.limestone[2]);
-  lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawn));
-  f.rbox(g, -hu + 0.16, -hv + 0.16, hu - 0.16, hv - 0.16, 0.008, 0.012, rgb('#22d3ee'), { e: lit > 0 && !boarded ? 0.4 : 0 });
-  f.rbox(s, -hu + 0.28, -hv + 0.28, hu - 0.28, hv - 0.28, 0.008, 0.06, stone);
+  const stone = wc(LIME_HI);
+  const stoneLo = wc(LIME_LO);
+  const marble = wc(P.marble[0]);
 
-  // 4 corner geodesic glass conservatory shrines & groves
-  for (const [cu, cv] of [[-hu + 0.45, -hv + 0.45], [hu - 0.45, -hv + 0.45], [-hu + 0.45, hv - 0.45], [hu - 0.45, hv - 0.45]]) {
-    f.cyl(s, cu, 0.068, cv, 0.24, 0.04, stone, 10);
-    f.dome(g, cu, 0.108, cv, 0.22, boarded ? rgb('#232a33') : jade, 10, 4, 1.0);
-    f.tree(cu * 0.72, cv * 0.72, 0.75, r(Math.abs(cu * 10)));
-  }
+  // 1. Outer lawn, stone curb, canal ring (P.water) & 4 cardinal stone footbridges
+  lawn(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.lawn));
+  parapet(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, 0.008, 0.016, 0.024, stoneLo);
+  parapet(f, -1.84, -1.84, 1.84, 1.84, 0.008, 0.022, 0.028, stone);
+  f.flat(g, -1.812, -1.812, 1.812, 1.812, 0.016, P.water);
 
-  // Colossal silver-barked gnarled World-Tree with root buttresses & multi-tiered canopy
-  const silver = wc(rgb('#d6d3d1'));
-  for (const [ru, rv] of [[-0.24, -0.24], [0.24, -0.24], [-0.24, 0.24], [0.24, 0.24]]) {
-    f.box(s, ru, 0.068, rv, 0.16, 0.24, 0.16, shade(silver, 0.88), { rotY: 0.5 });
+  // Inner sanctuary terrace & raised lawn
+  f.rbox(s, -1.62, -1.62, 1.62, 1.62, 0.008, 0.064, stone);
+  lawn(f, -1.56, -1.56, 1.56, 1.56, wc(P.lawn), 0.072);
+
+  // 4 cardinal stone footbridges + axial stone avenues
+  for (const sgn of [-1, 1]) {
+    const bv0 = sgn < 0 ? -1.88 : 1.62;
+    const bv1 = sgn < 0 ? -1.62 : 1.88;
+    f.rbox(s, -0.14, bv0, 0.14, bv1, 0.032, 0.04, marble);
+    f.box(s, 0, 0.008, (bv0 + bv1) / 2, 0.22, 0.024, 0.08, stoneLo);
+    for (const pu of [-0.13, 0.13]) f.rbox(s, pu - 0.012, bv0, pu + 0.012, bv1, 0.072, 0.02, stone);
+
+    const bu0 = sgn < 0 ? -1.88 : 1.62;
+    const bu1 = sgn < 0 ? -1.62 : 1.88;
+    f.rbox(s, bu0, -0.14, bu1, 0.14, 0.032, 0.04, marble);
+    f.box(s, (bu0 + bu1) / 2, 0.008, 0, 0.08, 0.024, 0.22, stoneLo);
+    for (const pv of [-0.13, 0.13]) f.rbox(s, bu0, pv - 0.012, bu1, pv + 0.012, 0.072, 0.02, stone);
   }
-  f.cyl(s, 0, 0.068, 0, 0.28, 0.92, silver, 12, 0.18);
-  if (!boarded && lit > 0) {
-    // Pulsing emerald astral bark veins
+  const aveCol = wc(P.marble[1]);
+  f.rbox(s, -0.11, 0.5, 0.11, 1.56, 0.08, 0.004, aveCol);
+  f.rbox(s, -0.11, -1.56, 0.11, -0.5, 0.08, 0.004, aveCol);
+  f.rbox(s, 0.5, -0.11, 1.56, 0.11, 0.08, 0.004, aveCol);
+  f.rbox(s, -1.56, -0.11, -0.5, 0.11, 0.08, 0.004, aveCol);
+
+  // 2. 4 Corner geodesic conservatory shrines strictly inside terrace (±1.24, zero overhang)
+  const glassCol = boarded ? rgb('#232a33') : GLASS_CONSERVATORY;
+  for (const [cu, cv] of [[-1.24, -1.24], [1.24, -1.24], [-1.24, 1.24], [1.24, 1.24]]) {
+    f.cyl(s, cu, 0.08, cv, 0.21, 0.065, stone, 10);
     for (const [nu, nv] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
-      f.face(f.b.e, nu * 0.22, nv * 0.22, nu, nv, -0.025, 0.025, 0.14, 0.88, rgb('#34d399'), 1, 0.01);
+      archFace(f, active ? e : s, cu + nu * 0.198, cv + nv * 0.198, nu, nv, 0, 0.04, 0.086, 0.136, active ? LANTERN_WARM : P.winDay, active ? 0.65 : 0, 0.004);
+    }
+    f.dome(g, cu, 0.145, cv, 0.195, glassCol, 10, 4, 1.0);
+    // 4 steel meridian ribs
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2;
+      const ribR = 0.203;
+      const da = 0.04;
+      for (let j = 0; j < 3; j++) {
+        const p0 = (j / 3) * Math.PI * 0.45;
+        const p1 = ((j + 1) / 3) * Math.PI * 0.45;
+        const vp = (ang: number, p: number): V3 => [cu + Math.cos(ang) * Math.cos(p) * ribR, 0.145 + Math.sin(p) * ribR, cv + Math.sin(ang) * Math.cos(p) * ribR];
+        f.quad(m, vp(a - da, p0), vp(a - da, p1), vp(a + da, p1), vp(a + da, p0), P.steelDark);
+      }
+    }
+    f.cyl(m, cu, 0.34, cv, 0.006, 0.036, wc(P.gold), 5, 0);
+    if (active) f.box(e, cu, 0.148, cv, 0.042, 0.06, 0.042, LANTERN_WARM, { e: 0.85 });
+  }
+
+  // 3. Explicitly grounded grove trees at y = 0.080 + benches & lamps
+  if (!boarded) {
+    for (const [tu, tv, sd] of [
+      [-0.84, -1.28, 1], [0.84, -1.28, 2], [-0.84, 1.28, 3], [0.84, 1.28, 4],
+      [-1.28, -0.84, 5], [1.28, -0.84, 6], [-1.28, 0.84, 7], [1.28, 0.84, 8],
+    ]) {
+      f.tree(tu, tv, 0.82, r(sd), false, 0.08);
+    }
+    for (const sgn of [-1, 1]) {
+      lampPost(f, sgn * 0.18, 1.5, 0.08, 0.095, lit > 0);
+      lampPost(f, sgn * 0.18, -1.5, 0.08, 0.095, lit > 0);
+      bench(f, sgn * 0.2, 0.92, false, 0.08);
+      bench(f, sgn * 0.2, -0.92, false, 0.08);
     }
   }
-  // 5 lush canopy spheres
-  const leaf = wc(rgb('#22c55e'));
-  f.ellipsoid(s, 0, 1.18, 0, 0.76, 0.42, 0.76, leaf, 12, 6);
-  f.ellipsoid(s, -0.45, 0.98, 0.2, 0.44, 0.3, 0.44, shade(leaf, 0.9), 10, 5);
-  f.ellipsoid(s, 0.45, 0.98, -0.2, 0.44, 0.3, 0.44, shade(leaf, 1.05), 10, 5);
-  f.ellipsoid(s, 0.2, 1.02, 0.45, 0.42, 0.28, 0.42, shade(leaf, 0.95), 10, 5);
-  f.ellipsoid(s, -0.2, 1.38, -0.1, 0.48, 0.3, 0.48, rgb('#4ade80'), 10, 5);
+
+  // 4. Sculpted marble root-ring dais, 6 root buttresses, silver-ash trunk, proud alcoves & multi-lobe natural canopy
+  f.cyl(s, 0, 0.08, 0, 0.52, 0.044, marble, 16);
+  const daisY = 0.124;
+  const silver = wc(rgb('#cfc8bc'));
+  f.cyl(s, 0, daisY, 0, 0.26, 0.92, silver, 12, 0.17);
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2 + 0.26;
+    emitTube(f, s, [Math.cos(a) * 0.44, daisY, Math.sin(a) * 0.44], [Math.cos(a) * 0.17, daisY + 0.24, Math.sin(a) * 0.17], 0.07, 0.048, shade(silver, 0.9), 6);
+  }
+  // 4 proud stone sanctum alcoves outside r = 0.26
+  for (const [nu, nv] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    f.box(s, nu * 0.265, daisY, nv * 0.265, 0.075, 0.24, 0.075, stone);
+    archFace(f, active ? e : s, nu * 0.303, nv * 0.303, nu, nv, 0, 0.022, daisY + 0.04, daisY + 0.2, active ? LANTERN_WARM : P.winDay, active ? 0.85 : 0, 0.004);
+  }
+
+  // 4 primary boughs supporting outer foliage lobes
+  const boughs: Array<[number, number, number]> = [
+    [-0.44, 1.04, 0.2],
+    [0.44, 1.04, -0.2],
+    [0.2, 1.06, 0.44],
+    [-0.2, 1.06, -0.44],
+  ];
+  for (const [bu, by, bv] of boughs) {
+    emitTube(f, s, [0, 0.86, 0], [bu, by, bv], 0.08, 0.045, shade(silver, 0.92), 6);
+  }
+
+  // 8-lobe natural P.lawn / P.hedge / P.lawnDark foliage canopy
+  const leafA = wc(P.lawn);
+  const leafB = wc(P.lawnDark);
+  const leafC = wc(P.hedge);
+  const leafHi = wc(shade(P.lawn, 1.08));
+  f.ellipsoid(s, 0, 1.24, 0, 0.72, 0.38, 0.72, leafA, 12, 6);
+  f.ellipsoid(s, -0.14, 1.44, -0.08, 0.48, 0.26, 0.48, leafHi, 10, 5);
+  f.ellipsoid(s, -0.46, 1.08, 0.22, 0.42, 0.28, 0.42, leafB, 10, 5);
+  f.ellipsoid(s, 0.46, 1.08, -0.22, 0.42, 0.28, 0.42, leafHi, 10, 5);
+  f.ellipsoid(s, 0.22, 1.1, 0.46, 0.4, 0.26, 0.4, leafA, 10, 5);
+  f.ellipsoid(s, -0.22, 1.1, -0.46, 0.4, 0.26, 0.4, leafC, 10, 5);
+  f.ellipsoid(s, 0.36, 1.28, 0.28, 0.36, 0.24, 0.36, leafB, 10, 5);
+  f.ellipsoid(s, -0.34, 1.26, -0.28, 0.36, 0.24, 0.36, leafC, 10, 5);
 }
 
 export const WONDER_BUILDERS: Record<WonderStructureType, (lot: Lot) => void> = {

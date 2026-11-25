@@ -2269,7 +2269,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
       scripts?: Record<string, string>;
     };
     expect(pkg.scripts?.dev).toContain('--port 5189');
-    expect(MAP_SIZE).toBe(192);
+    expect(MAP_SIZE).toBe(288);
     expect(TILE_W).toBe(48);
     expect(TILE_H).toBe(24);
     const settledFiles = [
@@ -4656,7 +4656,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     expect(w.tiles[49][52].roadConnected).toBe(true);
   }, 15_000);
 
-  it('T4-03: Four-Season & Day-Night Cycle (12 months + 24h loop + night_markets + SoundEngine)', () => {
+  it('T4-03: Four-Season & Day-Night Cycle (12 months + 24h loop + night_markets + SoundEngine)', async () => {
     const w = createIsolatedWorld('living_pantheon', 2026);
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
@@ -4686,6 +4686,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
       w.stepWorldTick();
       const econ = computeEconomyBreakdown(w, civ);
       seasonFood.set(w.season, Math.max(seasonFood.get(w.season) ?? 0, econ.foodPerTick));
+      if (i % 4 === 3) await new Promise<void>((r) => setTimeout(r, 0));
     }
     expect(seasonFood.size).toBe(4);
     expect(seasonFood.get('Summer')!).toBeGreaterThanOrEqual(seasonFood.get('Spring')! * 1.18);
@@ -5015,7 +5016,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     expect(loadedV6.tiles[57][58].structure).toBe('cargo_seaport');
   });
 
-  it('T4-10: Full-Stack Live Simulation Stress Run (36 ticks + 120 realtime steps, 0 NaNs)', () => {
+  it('T4-10: Full-Stack Live Simulation Stress Run (36 ticks + 120 realtime steps, 0 NaNs)', async () => {
     const w = createIsolatedWorld('living_pantheon', 2026);
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
@@ -5112,9 +5113,11 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
         const d = w.pendingDilemmas[0];
         w.resolveCivicDilemma(d.id, d.choices[0].id);
       }
+      if (i % 6 === 5) await new Promise<void>((r) => setTimeout(r, 0));
     }
     for (let i = 0; i < 120; i++) {
       w.stepRealtime(0.25);
+      if (i % 40 === 39) await new Promise<void>((r) => setTimeout(r, 0));
     }
 
     expect(w.history.length).toBeGreaterThan(historyBefore);

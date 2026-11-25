@@ -21,7 +21,24 @@ export type ArchetypeId =
   | 'ferry'
   | 'cargo_ship'
   | 'boat'
-  | 'airship';
+  | 'airship'
+  | 'pedestrian'
+  | 'commuter'
+  | 'worker'
+  | 'scholar'
+  | 'priest'
+  | 'soldier'
+  | 'archer'
+  | 'mage'
+  | 'cavalry'
+  | 'avatar'
+  | 'siege'
+  | 'parade_float'
+  | 'wildlife'
+  | 'warship'
+  | 'dragon'
+  | 'behemoth'
+  | 'kraken';
 
 export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'sedan',
@@ -42,6 +59,23 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'cargo_ship',
   'boat',
   'airship',
+  'pedestrian',
+  'commuter',
+  'worker',
+  'scholar',
+  'priest',
+  'soldier',
+  'archer',
+  'mage',
+  'cavalry',
+  'avatar',
+  'siege',
+  'parade_float',
+  'wildlife',
+  'warship',
+  'dragon',
+  'behemoth',
+  'kraken',
 ] as const;
 
 export const POOL_CAPS: Record<ArchetypeId, number> = {
@@ -63,6 +97,23 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   cargo_ship: 24,
   boat: 32,
   airship: 16,
+  pedestrian: 512,
+  commuter: 256,
+  worker: 96,
+  scholar: 48,
+  priest: 32,
+  soldier: 128,
+  archer: 96,
+  mage: 48,
+  cavalry: 64,
+  avatar: 8,
+  siege: 24,
+  parade_float: 16,
+  wildlife: 128,
+  warship: 32,
+  dragon: 12,
+  behemoth: 12,
+  kraken: 12,
 };
 
 /** Whether an archetype uses instanceColor tinting (only vertices with aTint > 0 are multiplied). */
@@ -85,6 +136,62 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   cargo_ship: false,
   boat: true,
   airship: true,
+  pedestrian: true,
+  commuter: true,
+  worker: true,
+  scholar: true,
+  priest: true,
+  soldier: true,
+  archer: true,
+  mage: true,
+  cavalry: true,
+  avatar: true,
+  siege: true,
+  parade_float: true,
+  wildlife: false,
+  warship: true,
+  dragon: false,
+  behemoth: false,
+  kraken: false,
+};
+
+/** Whether an archetype uses per-instance `aSwing` limb animation in the vertex shader. */
+export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
+  sedan: false,
+  taxi: false,
+  van: false,
+  delivery_van: false,
+  truck: false,
+  bus: false,
+  fire_engine: false,
+  medic_cart: false,
+  sanitation_truck: false,
+  cart: false,
+  tram: false,
+  train_loco: false,
+  train_coach: false,
+  freight_car: false,
+  ferry: false,
+  cargo_ship: false,
+  boat: false,
+  airship: false,
+  pedestrian: true,
+  commuter: true,
+  worker: true,
+  scholar: true,
+  priest: true,
+  soldier: true,
+  archer: true,
+  mage: true,
+  cavalry: true,
+  avatar: true,
+  siege: false,
+  parade_float: false,
+  wildlife: true,
+  warship: false,
+  dragon: true,
+  behemoth: true,
+  kraken: true,
 };
 
 export type LayerHint = 'surface' | 'elevated' | 'rail' | 'water' | 'air';
@@ -101,7 +208,7 @@ export const DIR8_VEC: Record<CardinalDir8, readonly [number, number]> = {
 };
 
 export interface DynamicEmitter {
-  /** Submit a vehicle/vessel/airship instance for this frame. */
+  /** Submit a vehicle/vessel/airship/pedestrian instance for this frame. */
   emitVehicle(
     id: ArchetypeId,
     x: number,
@@ -111,7 +218,8 @@ export interface DynamicEmitter {
     dy: number,
     dz: number,
     tintHex: number,
-    scale?: number
+    scale?: number,
+    swing?: number
   ): void;
   /** Submit a V-wake behind a moving water vessel. */
   emitWake(x: number, z: number, dx: number, dz: number, length: number, width: number, intensity?: number): void;

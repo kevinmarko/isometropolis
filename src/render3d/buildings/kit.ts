@@ -607,6 +607,8 @@ export interface BlockStyle {
   winH?: number;
   shop?: boolean;
   awning?: RGB | null;
+  /** Local side indices [0=+v, 1=+u, 2=-v, 3=-u] for shop awnings (default [0]). */
+  awningSides?: number[];
   cornice?: boolean;
   parapet?: boolean;
   bands?: boolean;
@@ -667,7 +669,14 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
         noFloors: true,
       });
     } else {
-      windowRows(f, u0, v0, u1, v1, d, [y + 0.025], seed + 5, { ...wo, bays, lit: st.boarded ? 0 : wo.lit });
+      const gWinH = Math.min(wo.winH ?? fh * 0.62, Math.max(0.02, gH - plinthH - 0.014));
+      windowRows(f, u0, v0, u1, v1, d, [y + plinthH + 0.004], seed + 5, {
+        ...wo,
+        winH: gWinH,
+        sill: null,
+        bays,
+        lit: st.boarded ? 0 : wo.lit,
+      });
     }
     if (st.boarded) {
       const [nu, nv] = SIDE_N[d];
@@ -682,21 +691,33 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
       const cu = d === 1 ? u1 : d === 3 ? u0 : (u0 + u1) / 2;
       const cv = d === 0 ? v1 : d === 2 ? v0 : (v0 + v1) / 2;
       const bw = width / bays;
-      // slim trim-coloured pier on every 3rd bay line (vertical modulation at game zoom)
+      // slim trim-coloured pier on bay boundaries + corner pilasters for narrow facades
       const pierCol = shade(st.trim, 0.97);
       const tu = nv, tv = -nu;
-      for (let i = 3; i < bays; i += 3) {
-        const c = -width / 2 + i * bw;
-        f.box(s, cu + tu * c + nu * 0.005, y + gH, cv + tv * c + nv * 0.005, Math.abs(tu) > 0 ? 0.016 : 0.01, H - gH - 0.02, Math.abs(tv) > 0 ? 0.016 : 0.01, pierCol);
+      const pierH = H - gH - 0.02;
+      if (pierH > 0.015) {
+        if (st.piers && width > 0.16) {
+          for (const c of [-width / 2 + 0.014, width / 2 - 0.014]) {
+            f.box(s, cu + tu * c + nu * 0.005, y + gH, cv + tv * c + nv * 0.005, Math.abs(tu) > 0 ? 0.012 : 0.01, pierH, Math.abs(tv) > 0 ? 0.012 : 0.01, pierCol);
+          }
+        }
+        const step = bays >= 4 ? 3 : st.piers && bays >= 2 ? 1 : 99;
+        for (let i = step; i < bays; i += step) {
+          const c = -width / 2 + i * bw;
+          f.box(s, cu + tu * c + nu * 0.005, y + gH, cv + tv * c + nv * 0.005, Math.abs(tu) > 0 ? 0.016 : 0.01, pierH, Math.abs(tv) > 0 ? 0.016 : 0.01, pierCol);
+        }
       }
     }
   }
   if (st.shop && st.awning && !st.boarded) {
-    // sloped awning over the street-facing shopfront (front side only)
     const ay = y + plinthH + gH * 0.5 + 0.012;
-    const au0 = u0 + 0.025, au1 = u1 - 0.025;
-    f.quad(s, [au0, ay + 0.02, v1 + 0.004], [au1, ay + 0.02, v1 + 0.004], [au1, ay - 0.004, v1 + 0.05], [au0, ay - 0.004, v1 + 0.05], st.awning);
-    f.quad(s, [au0, ay - 0.004, v1 + 0.05], [au1, ay - 0.004, v1 + 0.05], [au1, ay - 0.012, v1 + 0.05], [au0, ay - 0.012, v1 + 0.05], shade(st.awning, 0.8));
+    for (const side of st.awningSides ?? [0]) {
+      if (blind.includes(side)) continue;
+      if (side === 0) awning(f, 0, u0 + 0.025, u1 - 0.025, v1, ay, 0.05, st.awning, 0.024);
+      else if (side === 1) awning(f, 1, v0 + 0.025, v1 - 0.025, u1, ay, 0.05, st.awning, 0.024);
+      else if (side === 2) awning(f, 2, u0 + 0.025, u1 - 0.025, v0, ay, 0.05, st.awning, 0.024);
+      else awning(f, 3, v0 + 0.025, v1 - 0.025, u0, ay, 0.05, st.awning, 0.024);
+    }
   }
   if (st.bands !== false && floors > 1) {
     // shop-sign / string course on top of ground floor
@@ -784,8 +805,8 @@ export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: nu
   } else {
     const n = 2 + Math.floor(hash01(seed, 1, 4) * 2);
     for (let i = 0; i < n; i++) {
-      const su = 0.05 + hash01(seed, i, 5) * 0.06, sv = 0.04 + hash01(seed, i, 6) * 0.05;
-      const pu = a0 + su / 2 + hash01(seed, i, 7) * (du - su), pv = b0 + sv / 2 + hash01(seed, i, 8) * (dv - sv);
+      const su = Math.min(du * 0.6, 0.05 + hash01(seed, i, 5) * 0.06), sv = Math.min(dv * 0.6, 0.04 + hash01(seed, i, 6) * 0.05);
+      const pu = a0 + su / 2 + hash01(seed, i, 7) * Math.max(0, du - su), pv = b0 + sv / 2 + hash01(seed, i, 8) * Math.max(0, dv - sv);
       hvac(f, pu, pv, y, su, sv, 0.025 + hash01(seed, i, 9) * 0.025);
     }
     // roof deck material patch / skylight
@@ -1298,4 +1319,926 @@ export function curtainTower(lot: Lot, u0: number, v0: number, u1: number, v1: n
     roofClutter(f, mu - hu, mv - hv, mu + hu, mv + hv, cy, seed, { wall: P.concrete[0] });
   }
   return cy;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Articulated pitched / dormered roofs & chimneys (M2.1+)                                     */
+/* ------------------------------------------------------------------------------------------ */
+export interface PitchedRoofOpts {
+  kind?: 'gable' | 'hip' | 'clipped_gable';
+  ridgeU?: boolean;
+  overhang?: number;
+  thickness?: number;
+  trim?: RGB;
+  gableWall?: RGB;
+  ridgeCap?: boolean;
+  dormers?: number;
+  lit?: number;
+  seed?: number;
+  chimney?: boolean | { u?: number; v?: number; col?: RGB; h?: number };
+}
+
+/** Brick/stone chimney stack with corbelled cap and clay flue pot. */
+export function chimneyStack(
+  f: Frame,
+  u: number,
+  v: number,
+  y: number,
+  h = 0.14,
+  col: RGB = P.bricks[0],
+  w = 0.042
+): void {
+  const s = f.b.s;
+  const safeH = Math.max(0.03, h);
+  f.box(s, u, y, v, w, safeH, w, col, { top: shade(col, 0.85) });
+  f.box(s, u, y + safeH, v, w + 0.012, 0.012, w + 0.012, shade(P.limestone[1], 0.92));
+  f.cyl(s, u, y + safeH + 0.012, v, w * 0.24, 0.018, shade(P.terracottaDark, 0.9), 6);
+}
+
+/**
+ * Articulated pitched roof (gable, hip, or clipped_gable) with overhanging eave fascia,
+ * roof slab thickness, ridge cap, optional dormers, and optional chimney. Returns ridge top y.
+ */
+export function pitchedRoof(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  h: number,
+  col: RGB,
+  o: PitchedRoofOpts = {}
+): number {
+  const s = f.b.s;
+  const du = u1 - u0, dv = v1 - v0;
+  if (du < 0.02 || dv < 0.02 || h <= 0.005) return y;
+  const kind = o.kind ?? 'gable';
+  const ridgeU = o.ridgeU ?? du >= dv;
+  const ov = Math.min(o.overhang ?? 0.024, du * 0.25, dv * 0.25);
+  const th = Math.min(o.thickness ?? 0.014, h * 0.4);
+  const trimCol = o.trim ?? shade(col, 0.84);
+  const gableCol = o.gableWall ?? shade(col, 0.82);
+  const darkSlope = shade(col, 0.91);
+  const sideSlope = shade(col, 0.87);
+
+  // Crisp eave fascia collar seated clear of any cornice below
+  f.rbox(s, u0 - ov * 0.6, v0 - ov * 0.6, u1 + ov * 0.6, v1 + ov * 0.6, y - 0.003, 0.009, trimCol);
+
+  const eu0 = u0 - ov, eu1 = u1 + ov, ev0 = v0 - ov, ev1 = v1 + ov;
+  const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+  const yTop = y + h + th;
+
+  if (kind === 'gable') {
+    if (ridgeU) {
+      f.tri(s, [u0, y, v0], [u0, y, v1], [u0, y + h, vm], gableCol);
+      f.tri(s, [u1, y, v1], [u1, y, v0], [u1, y + h, vm], gableCol);
+      f.quad(s, [eu0, y + th, ev1], [eu1, y + th, ev1], [eu1, yTop, vm], [eu0, yTop, vm], col);
+      f.quad(s, [eu1, y + th, ev0], [eu0, y + th, ev0], [eu0, yTop, vm], [eu1, yTop, vm], darkSlope);
+      // Eaves & rakes
+      f.quad(s, [eu0, y, ev1], [eu1, y, ev1], [eu1, y + th, ev1], [eu0, y + th, ev1], trimCol);
+      f.quad(s, [eu1, y, ev0], [eu0, y, ev0], [eu0, y + th, ev0], [eu1, y + th, ev0], trimCol);
+      f.quad(s, [eu0, y, ev1], [eu0, y + th, ev1], [eu0, yTop, vm], [eu0, y + h, vm], trimCol);
+      f.quad(s, [eu0, y, ev0], [eu0, y + h, vm], [eu0, yTop, vm], [eu0, y + th, ev0], trimCol);
+      f.quad(s, [eu1, y, ev1], [eu1, y + h, vm], [eu1, yTop, vm], [eu1, y + th, ev1], trimCol);
+      f.quad(s, [eu1, y, ev0], [eu1, y + th, ev0], [eu1, yTop, vm], [eu1, y + h, vm], trimCol);
+      if (o.ridgeCap !== false) f.rbox(s, eu0, vm - 0.009, eu1, vm + 0.009, yTop - 0.002, 0.013, shade(col, 0.78));
+    } else {
+      f.tri(s, [u1, y, v0], [u0, y, v0], [um, y + h, v0], gableCol);
+      f.tri(s, [u0, y, v1], [u1, y, v1], [um, y + h, v1], gableCol);
+      f.quad(s, [eu0, y + th, ev0], [eu0, y + th, ev1], [um, yTop, ev1], [um, yTop, ev0], darkSlope);
+      f.quad(s, [eu1, y + th, ev1], [eu1, y + th, ev0], [um, yTop, ev0], [um, yTop, ev1], col);
+      // Eaves & rakes
+      f.quad(s, [eu0, y, ev0], [eu0, y, ev1], [eu0, y + th, ev1], [eu0, y + th, ev0], trimCol);
+      f.quad(s, [eu1, y, ev1], [eu1, y, ev0], [eu1, y + th, ev0], [eu1, y + th, ev1], trimCol);
+      f.quad(s, [eu0, y, ev1], [um, y + h, v1], [um, yTop, ev1], [eu0, y + th, ev1], trimCol);
+      f.quad(s, [eu1, y, ev1], [eu1, y + th, ev1], [um, yTop, ev1], [um, y + h, v1], trimCol);
+      f.quad(s, [eu0, y, ev0], [eu0, y + th, ev0], [um, yTop, ev0], [um, y + h, v0], trimCol);
+      f.quad(s, [eu1, y, ev0], [um, y + h, v0], [um, yTop, ev0], [eu1, y + th, ev0], trimCol);
+      if (o.ridgeCap !== false) f.rbox(s, um - 0.009, ev0, um + 0.009, ev1, yTop - 0.002, 0.013, shade(col, 0.78));
+    }
+  } else if (kind === 'hip') {
+    // Eave fascia rim
+    f.quad(s, [eu0, y, ev1], [eu1, y, ev1], [eu1, y + th, ev1], [eu0, y + th, ev1], trimCol);
+    f.quad(s, [eu1, y, ev0], [eu0, y, ev0], [eu0, y + th, ev0], [eu1, y + th, ev0], trimCol);
+    f.quad(s, [eu1, y, ev1], [eu1, y, ev0], [eu1, y + th, ev0], [eu1, y + th, ev1], trimCol);
+    f.quad(s, [eu0, y, ev0], [eu0, y, ev1], [eu0, y + th, ev1], [eu0, y + th, ev0], trimCol);
+    const edu = eu1 - eu0, edv = ev1 - ev0;
+    const yt = y + th;
+    if (Math.abs(edu - edv) < 0.01) {
+      f.tri(s, [eu1, yt, ev0], [eu0, yt, ev0], [um, yTop, vm], darkSlope);
+      f.tri(s, [eu0, yt, ev1], [eu1, yt, ev1], [um, yTop, vm], col);
+      f.tri(s, [eu0, yt, ev0], [eu0, yt, ev1], [um, yTop, vm], sideSlope);
+      f.tri(s, [eu1, yt, ev1], [eu1, yt, ev0], [um, yTop, vm], sideSlope);
+      if (o.ridgeCap !== false) f.box(s, um, yTop - 0.002, vm, 0.022, 0.014, 0.022, shade(col, 0.78));
+    } else if (edu > edv) {
+      const inset = (edu - edv) / 2;
+      const ru0 = um - inset, ru1 = um + inset;
+      f.quad(s, [eu1, yt, ev0], [eu0, yt, ev0], [ru0, yTop, vm], [ru1, yTop, vm], darkSlope);
+      f.quad(s, [eu0, yt, ev1], [eu1, yt, ev1], [ru1, yTop, vm], [ru0, yTop, vm], col);
+      f.tri(s, [eu0, yt, ev0], [eu0, yt, ev1], [ru0, yTop, vm], sideSlope);
+      f.tri(s, [eu1, yt, ev1], [eu1, yt, ev0], [ru1, yTop, vm], sideSlope);
+      if (o.ridgeCap !== false) f.rbox(s, ru0, vm - 0.009, ru1, vm + 0.009, yTop - 0.002, 0.013, shade(col, 0.78));
+    } else {
+      const inset = (edv - edu) / 2;
+      const rv0 = vm - inset, rv1 = vm + inset;
+      f.quad(s, [eu0, yt, ev0], [eu0, yt, ev1], [um, yTop, rv1], [um, yTop, rv0], sideSlope);
+      f.quad(s, [eu1, yt, ev1], [eu1, yt, ev0], [um, yTop, rv0], [um, yTop, rv1], col);
+      f.tri(s, [eu1, yt, ev0], [eu0, yt, ev0], [um, yTop, rv0], darkSlope);
+      f.tri(s, [eu0, yt, ev1], [eu1, yt, ev1], [um, yTop, rv1], darkSlope);
+      if (o.ridgeCap !== false) f.rbox(s, um - 0.009, rv0, um + 0.009, rv1, yTop - 0.002, 0.013, shade(col, 0.78));
+    }
+  } else {
+    // clipped_gable (jerkinhead)
+    const clipFrac = 0.68;
+    const yt = y + th;
+    const yClip = y + h * clipFrac;
+    const yClipT = yt + h * clipFrac;
+    if (ridgeU) {
+      const clipIn = Math.min(du * 0.2, dv * 0.32);
+      const halfV = (dv / 2) * (1 - clipFrac);
+      const halfEV = ((ev1 - ev0) / 2) * (1 - clipFrac);
+      // Lower gable end walls
+      f.quad(s, [u0, y, v0], [u0, y, v1], [u0, yClip, vm + halfV], [u0, yClip, vm - halfV], gableCol);
+      f.quad(s, [u1, y, v1], [u1, y, v0], [u1, yClip, vm - halfV], [u1, yClip, vm + halfV], gableCol);
+      // Eaves fascia
+      f.quad(s, [eu0, y, ev1], [eu1, y, ev1], [eu1, yt, ev1], [eu0, yt, ev1], trimCol);
+      f.quad(s, [eu1, y, ev0], [eu0, y, ev0], [eu0, yt, ev0], [eu1, yt, ev0], trimCol);
+      // Coplanar split slopes (+v and -v)
+      f.quad(s, [eu0, yt, ev1], [eu1, yt, ev1], [eu1, yClipT, vm + halfEV], [eu0, yClipT, vm + halfEV], col);
+      f.quad(s, [eu0, yClipT, vm + halfEV], [eu1, yClipT, vm + halfEV], [u1 - clipIn, yTop, vm], [u0 + clipIn, yTop, vm], col);
+      f.quad(s, [eu1, yt, ev0], [eu0, yt, ev0], [eu0, yClipT, vm - halfEV], [eu1, yClipT, vm - halfEV], darkSlope);
+      f.quad(s, [eu1, yClipT, vm - halfEV], [eu0, yClipT, vm - halfEV], [u0 + clipIn, yTop, vm], [u1 - clipIn, yTop, vm], darkSlope);
+      // Clipped hip bevels
+      f.tri(s, [eu0, yClipT, vm - halfEV], [eu0, yClipT, vm + halfEV], [u0 + clipIn, yTop, vm], sideSlope);
+      f.tri(s, [eu1, yClipT, vm + halfEV], [eu1, yClipT, vm - halfEV], [u1 - clipIn, yTop, vm], sideSlope);
+      if (o.ridgeCap !== false) f.rbox(s, u0 + clipIn, vm - 0.009, u1 - clipIn, vm + 0.009, yTop - 0.002, 0.013, shade(col, 0.78));
+    } else {
+      const clipIn = Math.min(dv * 0.2, du * 0.32);
+      const halfU = (du / 2) * (1 - clipFrac);
+      const halfEU = ((eu1 - eu0) / 2) * (1 - clipFrac);
+      f.quad(s, [u1, y, v0], [u0, y, v0], [um - halfU, yClip, v0], [um + halfU, yClip, v0], gableCol);
+      f.quad(s, [u0, y, v1], [u1, y, v1], [um + halfU, yClip, v1], [um - halfU, yClip, v1], gableCol);
+      f.quad(s, [eu0, y, ev0], [eu0, y, ev1], [eu0, yt, ev1], [eu0, yt, ev0], trimCol);
+      f.quad(s, [eu1, y, ev1], [eu1, y, ev0], [eu1, yt, ev0], [eu1, yt, ev1], trimCol);
+      f.quad(s, [eu1, yt, ev1], [eu1, yt, ev0], [um + halfEU, yClipT, ev0], [um + halfEU, yClipT, ev1], col);
+      f.quad(s, [um + halfEU, yClipT, ev1], [um + halfEU, yClipT, ev0], [um, yTop, v0 + clipIn], [um, yTop, v1 - clipIn], col);
+      f.quad(s, [eu0, yt, ev0], [eu0, yt, ev1], [um - halfEU, yClipT, ev1], [um - halfEU, yClipT, ev0], darkSlope);
+      f.quad(s, [um - halfEU, yClipT, ev0], [um - halfEU, yClipT, ev1], [um, yTop, v1 - clipIn], [um, yTop, v0 + clipIn], darkSlope);
+      f.tri(s, [um + halfEU, yClipT, ev0], [um - halfEU, yClipT, ev0], [um, yTop, v0 + clipIn], sideSlope);
+      f.tri(s, [um - halfEU, yClipT, ev1], [um + halfEU, yClipT, ev1], [um, yTop, v1 - clipIn], sideSlope);
+      if (o.ridgeCap !== false) f.rbox(s, um - 0.009, v0 + clipIn, um + 0.009, v1 - clipIn, yTop - 0.002, 0.013, shade(col, 0.78));
+    }
+  }
+
+  // Dormers on primary visible slope
+  const dormers = Math.max(0, Math.min(3, Math.floor(o.dormers ?? 0)));
+  const span = ridgeU ? du : dv;
+  const slopeSpan = ridgeU ? dv : du;
+  if (dormers > 0 && span >= 0.24 && slopeSpan >= 0.2) {
+    const dW = Math.min(0.075, span * 0.22);
+    const dD = Math.min(0.065, slopeSpan * 0.26);
+    const dH = Math.max(0.032, h * 0.45);
+    const dY = y + th + h * 0.26;
+    const lit = o.lit ?? 0;
+    const seed = o.seed ?? 1;
+    for (let k = 0; k < dormers; k++) {
+      const t = (k + 0.5) / dormers - 0.5;
+      const duOff = ridgeU ? um + t * span * 0.72 : u1 - slopeSpan * 0.24;
+      const dvOff = ridgeU ? v1 - slopeSpan * 0.24 : vm + t * span * 0.72;
+      const winCol = WIN_DAY;
+      const isLit = lit > 0 && hash01(seed + k, 13, 19) < lit;
+      if (ridgeU) {
+        f.box(s, duOff, dY, dvOff, dW, dH, dD, gableCol);
+        f.gable(s, duOff, dY + dH, dvOff, dW, dD, dH * 0.55, col, false, 0.008);
+        f.face(isLit ? f.b.e : s, duOff, dvOff + dD / 2, 0, 1, -dW * 0.28, dW * 0.28, dY + dH * 0.18, dY + dH * 0.85, isLit ? mix(winCol, rgb('#ffcf7a'), 0.12) : winCol, isLit ? 0.85 : 0, 0.002);
+      } else {
+        f.box(s, duOff, dY, dvOff, dD, dH, dW, gableCol);
+        f.gable(s, duOff, dY + dH, dvOff, dD, dW, dH * 0.55, col, true, 0.008);
+        f.face(isLit ? f.b.e : s, duOff + dD / 2, dvOff, 1, 0, -dW * 0.28, dW * 0.28, dY + dH * 0.18, dY + dH * 0.85, isLit ? mix(winCol, rgb('#ffcf7a'), 0.12) : winCol, isLit ? 0.85 : 0, 0.002);
+      }
+    }
+  }
+
+  // Optional chimney anchored below slope
+  if (o.chimney) {
+    const ch = o.chimney === true ? {} : o.chimney;
+    const cu = ch.u ?? (ridgeU ? u1 - Math.min(0.08, du * 0.22) : um + du * 0.18);
+    const cv = ch.v ?? (ridgeU ? v0 + Math.min(0.08, dv * 0.24) : v0 + Math.min(0.08, dv * 0.22));
+    const chH = ch.h ?? h * 0.58 + 0.065;
+    chimneyStack(f, cu, cv, y + h * 0.42, chH, ch.col ?? P.bricks[0], 0.04);
+  }
+
+  return yTop;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Waterfront detail kit (M2.2 / M2.3 dock, ferry_terminal, quay, cargo_seaport)              */
+/* ------------------------------------------------------------------------------------------ */
+/** Cast-iron mooring bollard with base plate and mushroom cap. */
+export function mooringBollard(f: Frame, u: number, v: number, y: number, s = 1, col: RGB = P.steelDark): void {
+  const m = f.b.m;
+  f.box(m, u, y, v, 0.022 * s, 0.005 * s, 0.022 * s, shade(col, 0.85));
+  f.cyl(m, u, y + 0.005 * s, v, 0.008 * s, 0.022 * s, col, 6, 0.006 * s);
+  f.cyl(m, u, y + 0.027 * s, v, 0.011 * s, 0.007 * s, shade(col, 1.15), 6, 0.009 * s);
+}
+
+/** Single timber piling anchored to seabed (`botY = -ELEV_UNIT - 0.16`) with iron collar. */
+export function timberPiling(
+  f: Frame,
+  u: number,
+  v: number,
+  topY: number,
+  botY = -ELEV_UNIT - 0.16,
+  r = 0.022,
+  col: RGB = P.timber
+): void {
+  const h = topY - botY;
+  if (h <= 0.01) return;
+  f.cyl(f.b.s, u, botY, v, r, h, col, 6, r * 0.95, shade(col, 1.12));
+  f.cyl(f.b.m, u, Math.max(botY + 0.01, topY - 0.028), v, r * 1.06, 0.008, P.steelDark, 6);
+}
+
+/** Paired perimeter timber pilings and optional cross-bracing under a pier deck. */
+export function pierPilings(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  deckY: number,
+  alongV: boolean,
+  o: { botY?: number; step?: number; r?: number; col?: RGB; capCol?: RGB; crossBrace?: boolean } = {}
+): void {
+  const botY = o.botY ?? -ELEV_UNIT - 0.16;
+  const step = Math.max(0.1, o.step ?? 0.22);
+  const r = o.r ?? 0.022;
+  const col = o.col ?? P.timber;
+  const capCol = o.capCol ?? shade(col, 0.85);
+  const cross = o.crossBrace !== false;
+  if (alongV) {
+    const len = v1 - v0;
+    const count = Math.max(2, Math.round(len / step) + 1);
+    for (let i = 0; i < count; i++) {
+      const pv = v0 + r + (i / Math.max(1, count - 1)) * Math.max(0.02, len - r * 2);
+      timberPiling(f, u0 + r, pv, deckY, botY, r, col);
+      timberPiling(f, u1 - r, pv, deckY, botY, r, col);
+      if (cross) f.rbox(f.b.s, u0 + r, pv - 0.008, u1 - r, pv + 0.008, deckY - 0.036, 0.014, capCol);
+    }
+  } else {
+    const len = u1 - u0;
+    const count = Math.max(2, Math.round(len / step) + 1);
+    for (let i = 0; i < count; i++) {
+      const pu = u0 + r + (i / Math.max(1, count - 1)) * Math.max(0.02, len - r * 2);
+      timberPiling(f, pu, v0 + r, deckY, botY, r, col);
+      timberPiling(f, pu, v1 - r, deckY, botY, r, col);
+      if (cross) f.rbox(f.b.s, pu - 0.008, v0 + r, pu + 0.008, v1 - r, deckY - 0.036, 0.014, capCol);
+    }
+  }
+}
+
+/** Dressed stone seawall coping curb with optional bollards, safety rails, lamps, or blockade markers. */
+export function seawallCoping(
+  f: Frame,
+  side: number,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  col: RGB = P.limestone[1],
+  o: { h?: number; w?: number; bollards?: boolean; lamps?: boolean; lit?: boolean; blockaded?: boolean; railings?: boolean } = {}
+): void {
+  const s = f.b.s;
+  const h = o.h ?? 0.024;
+  const w = o.w ?? 0.044;
+  const topY = y + h;
+  const horiz = side === 0 || side === 2;
+  const span = horiz ? u1 - u0 : v1 - v0;
+  if (span < 0.05) return;
+
+  if (side === 0) f.rbox(s, u0, v1 - w, u1, v1, y, h, col, { top: shade(col, 1.06) });
+  else if (side === 1) f.rbox(s, u1 - w, v0, u1, v1, y, h, col, { top: shade(col, 1.06) });
+  else if (side === 2) f.rbox(s, u0, v0, u1, v0 + w, y, h, col, { top: shade(col, 1.06) });
+  else f.rbox(s, u0, v0, u0 + w, v1, y, h, col, { top: shade(col, 1.06) });
+
+  const ptAt = (frac: number): [number, number] => {
+    if (side === 0) return [u0 + frac * (u1 - u0), v1 - w * 0.5];
+    if (side === 1) return [u1 - w * 0.5, v0 + frac * (v1 - v0)];
+    if (side === 2) return [u0 + frac * (u1 - u0), v0 + w * 0.5];
+    return [u0 + w * 0.5, v0 + frac * (v1 - v0)];
+  };
+
+  if (o.bollards) {
+    const n = Math.max(2, Math.round(span / 0.34));
+    for (let i = 0; i < n; i++) {
+      const [bu, bv] = ptAt(n === 1 ? 0.5 : 0.14 + (i / (n - 1)) * 0.72);
+      mooringBollard(f, bu, bv, topY, 0.95);
+    }
+  }
+  if (o.railings) {
+    const n = Math.max(2, Math.round(span / 0.18) + 1);
+    for (let i = 0; i < n; i++) {
+      const [pu, pv] = ptAt(0.06 + (i / (n - 1)) * 0.88);
+      f.box(f.b.m, pu, topY, pv, 0.007, 0.034, 0.007, P.steelDark);
+    }
+    const [au, av] = ptAt(0.06);
+    const [bu, bv] = ptAt(0.94);
+    f.rbox(f.b.m, Math.min(au, bu) - 0.003, Math.min(av, bv) - 0.003, Math.max(au, bu) + 0.003, Math.max(av, bv) + 0.003, topY + 0.03, 0.005, P.steel);
+  }
+  if (o.lamps) {
+    const [lu, lv] = ptAt(0.5);
+    lampPost(f, lu, lv, topY, 0.085, o.lit ?? true);
+  }
+  if (o.blockaded) {
+    for (const frac of [0.28, 0.72]) {
+      const [bu, bv] = ptAt(frac);
+      f.box(s, bu, topY, bv, 0.026, 0.028, 0.026, P.red);
+      f.box(s, bu, topY + 0.028, bv, 0.022, 0.012, 0.022, P.white);
+    }
+  }
+}
+
+/** Cluster of wooden cargo crates, strapped pallet box, and banded barrels grounded at y. */
+export function cargoCrates(
+  f: Frame,
+  u: number,
+  v: number,
+  y: number,
+  seed: number,
+  o: { count?: number; scale?: number; barrels?: boolean } = {}
+): void {
+  const s = f.b.s;
+  const sc = o.scale ?? 1;
+  const count = Math.max(1, Math.min(4, o.count ?? 3));
+  const offsets: [number, number, number, number, number][] = [
+    [-0.024 * sc, -0.018 * sc, 0.042 * sc, 0.032 * sc, 0.036 * sc],
+    [0.026 * sc, -0.014 * sc, 0.034 * sc, 0.026 * sc, 0.034 * sc],
+    [-0.014 * sc, 0.024 * sc, 0.036 * sc, 0.028 * sc, 0.032 * sc],
+    [0.022 * sc, 0.022 * sc, 0.03 * sc, 0.022 * sc, 0.03 * sc],
+  ];
+  const cols = [P.wood, P.woodLight, shade(P.timber, 1.25)];
+  for (let i = 0; i < count; i++) {
+    const [du, dv, su, sh, sv] = offsets[i];
+    const col = pick(cols, hash01(seed + i, 31, 47));
+    f.box(s, u + du, y, v + dv, su, sh, sv, col, { top: shade(col, 1.08) });
+  }
+  if (count >= 2 && hash01(seed, 7, 53) > 0.35) {
+    f.box(s, u - 0.022 * sc, y + 0.032 * sc, v - 0.016 * sc, 0.024 * sc, 0.022 * sc, 0.024 * sc, P.woodLight);
+  }
+  if (o.barrels !== false) {
+    const bu = u + 0.032 * sc, bv = v + 0.024 * sc;
+    f.cyl(s, bu, y, bv, 0.012 * sc, 0.028 * sc, P.timber, 6);
+    f.cyl(f.b.m, bu, y + 0.012 * sc, bv, 0.0128 * sc, 0.004 * sc, P.steelDark, 6);
+  }
+}
+
+function emitSlopedRailBeam(
+  f: Frame,
+  bat: GeoBatch,
+  sideU: number,
+  v0: number,
+  v1: number,
+  y0: number,
+  y1: number,
+  bh: number,
+  thick: number,
+  col: RGB
+): void {
+  const flip = v1 < v0;
+  const va = flip ? v1 : v0;
+  const vb = flip ? v0 : v1;
+  if (vb - va < 1e-4) return;
+  const ya = flip ? y1 : y0;
+  const yb = flip ? y0 : y1;
+  const ht = thick / 2;
+  const u0 = sideU - ht;
+  const u1 = sideU + ht;
+  const a00: V3 = [u0, ya, va], a10: V3 = [u1, ya, va];
+  const a01: V3 = [u0, ya + bh, va], a11: V3 = [u1, ya + bh, va];
+  const b00: V3 = [u0, yb, vb], b10: V3 = [u1, yb, vb];
+  const b01: V3 = [u0, yb + bh, vb], b11: V3 = [u1, yb + bh, vb];
+  const dark = shade(col, 0.9);
+  f.quad(bat, a10, a11, b11, b10, col); // +u
+  f.quad(bat, b00, b01, a01, a00, col); // -u
+  f.quad(bat, a01, b01, b11, a11, shade(col, 1.06)); // top
+  f.quad(bat, a00, a10, b10, b00, dark); // bottom
+  f.quad(bat, a10, a00, a01, a11, dark); // -v cap
+  f.quad(bat, b00, b10, b11, b01, dark); // +v cap
+}
+
+/** Stepped timber/steel gangway connecting upper bulkhead y0 at v0 to lower pier deck y1 at v1. */
+export function waterfrontGangway(
+  f: Frame,
+  u: number,
+  v0: number,
+  v1: number,
+  y0: number,
+  y1: number,
+  w = 0.08,
+  col: RGB = P.wood,
+  railCol: RGB = P.steelDark
+): void {
+  const s = f.b.s, m = f.b.m;
+  const steps = 5;
+  const hw = w / 2;
+  const dv = (v1 - v0) / steps;
+  const dy = (y1 - y0) / steps;
+  const yFloor = Math.min(y0, y1);
+  for (let i = 0; i < steps; i++) {
+    const va = v0 + i * dv, vb = va + dv;
+    const ya = y0 + i * dy;
+    const base = Math.min(ya, y0 + (i + 1) * dy) - 0.01;
+    f.rbox(s, u - hw, Math.min(va, vb), u + hw, Math.max(va, vb), Math.max(yFloor, base), Math.abs(dy) + 0.012, col, { top: shade(col, 1.08) });
+  }
+  // 3D closed stringers & safety rails (visible from all isometric rotations under THREE.FrontSide)
+  for (const sideU of [u - hw - 0.005, u + hw + 0.005]) {
+    emitSlopedRailBeam(f, m, sideU, v0, v1, y0 + 0.001, y1 + 0.001, 0.014, 0.006, railCol);
+    for (const frac of [0, 0.5, 1]) {
+      const pv = v0 + (v1 - v0) * frac;
+      const py = y0 + (y1 - y0) * frac;
+      f.box(m, sideU, py, pv, 0.007, 0.042, 0.007, railCol);
+    }
+    emitSlopedRailBeam(f, m, sideU, v0, v1, y0 + 0.037, y1 + 0.037, 0.006, 0.006, railCol);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Architectural trim, chamfered & multi-wing footprint helpers (M2.1+)                        */
+/* ------------------------------------------------------------------------------------------ */
+/** Grounded stone plinth course around a rect, returning top y. */
+export function plinth(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  h = 0.028,
+  col: RGB = shade(P.limestone[1], 0.85),
+  out = 0.006
+): number {
+  f.rbox(f.b.s, u0 - out, v0 - out, u1 + out, v1 + out, y, h, col, { top: shade(col, 1.06) });
+  return y + h;
+}
+
+/** Two-tier projecting classical cornice, returning top y. */
+export function cornice(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  col: RGB,
+  out = 0.02,
+  h = 0.026
+): number {
+  const s = f.b.s;
+  const h1 = h * 0.4;
+  f.rbox(s, u0 - out * 0.55, v0 - out * 0.55, u1 + out * 0.55, v1 + out * 0.55, y, h1, shade(col, 0.92));
+  f.rbox(s, u0 - out, v0 - out, u1 + out, v1 + out, y + h1, h - h1, col, { top: shade(col, 1.04) });
+  return y + h;
+}
+
+/** Sloped fabric/metal shop awning with front valance on any local side (0=+v, 1=+u, 2=-v, 3=-u). */
+export function awning(
+  f: Frame,
+  side: number,
+  t0: number,
+  t1: number,
+  edgeCoord: number,
+  y: number,
+  depth: number,
+  col: RGB,
+  drop = 0.024
+): void {
+  const s = f.b.s;
+  const val = shade(col, 0.8);
+  const valH = 0.01;
+  if (side === 0) {
+    f.quad(s, [t0, y + drop, edgeCoord + 0.004], [t1, y + drop, edgeCoord + 0.004], [t1, y, edgeCoord + depth], [t0, y, edgeCoord + depth], col);
+    f.quad(s, [t0, y, edgeCoord + depth], [t1, y, edgeCoord + depth], [t1, y - valH, edgeCoord + depth], [t0, y - valH, edgeCoord + depth], val);
+  } else if (side === 1) {
+    f.quad(s, [edgeCoord + 0.004, y + drop, t1], [edgeCoord + 0.004, y + drop, t0], [edgeCoord + depth, y, t0], [edgeCoord + depth, y, t1], col);
+    f.quad(s, [edgeCoord + depth, y, t1], [edgeCoord + depth, y, t0], [edgeCoord + depth, y - valH, t0], [edgeCoord + depth, y - valH, t1], val);
+  } else if (side === 2) {
+    f.quad(s, [t1, y + drop, edgeCoord - 0.004], [t0, y + drop, edgeCoord - 0.004], [t0, y, edgeCoord - depth], [t1, y, edgeCoord - depth], col);
+    f.quad(s, [t1, y, edgeCoord - depth], [t0, y, edgeCoord - depth], [t0, y - valH, edgeCoord - depth], [t1, y - valH, edgeCoord - depth], val);
+  } else {
+    f.quad(s, [edgeCoord - 0.004, y + drop, t0], [edgeCoord - 0.004, y + drop, t1], [edgeCoord - depth, y, t1], [edgeCoord - depth, y, t0], col);
+    f.quad(s, [edgeCoord - depth, y, t0], [edgeCoord - depth, y, t1], [edgeCoord - depth, y - valH, t1], [edgeCoord - depth, y - valH, t0], val);
+  }
+}
+
+function emitOctPrism(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  h: number,
+  chamfer: number,
+  wall: RGB,
+  topCol: RGB
+): void {
+  const s = f.b.s;
+  const c = Math.max(0.01, Math.min(chamfer, (u1 - u0) * 0.28, (v1 - v0) * 0.28));
+  const y1 = y + h;
+  const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+  const ring: [number, number][] = [
+    [u0 + c, v1],
+    [u1 - c, v1],
+    [u1, v1 - c],
+    [u1, v0 + c],
+    [u1 - c, v0],
+    [u0 + c, v0],
+    [u0, v0 + c],
+    [u0, v1 - c],
+  ];
+  const diag = shade(wall, 0.94);
+  for (let i = 0; i < 8; i++) {
+    const [ua, va] = ring[i];
+    const [ub, vb] = ring[(i + 1) % 8];
+    const col = i % 2 === 0 ? wall : diag;
+    f.quad(s, [ua, y, va], [ub, y, vb], [ub, y1, vb], [ua, y1, va], col);
+    f.tri(s, [um, y1, vm], [ua, y1, va], [ub, y1, vb], topCol);
+  }
+}
+
+/** Octagonal corner-chamfered block with cardinal windows, plinth, cornice, and bevel trim. Returns top y. */
+export function chamferedBlock(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  floors: number,
+  chamfer: number,
+  st: BlockStyle,
+  seed: number
+): number {
+  const fh = st.floorH ?? FLOOR_H;
+  const gH = st.shop ? fh * 1.5 : fh;
+  const H = gH + (floors - 1) * fh + 0.025;
+  const c = Math.max(0.02, Math.min(chamfer, (u1 - u0) * 0.26, (v1 - v0) * 0.26));
+  const plinthH = st.shop ? 0.04 : 0.028;
+  const plinthCol = st.shop ? mix(st.trim, BASE_COURSE, 0.7) : shade(st.trim, 0.86);
+
+  emitOctPrism(f, u0, v0, u1, v1, y, H, c, st.wall, st.roof);
+  emitOctPrism(f, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, y, plinthH, c + 0.003, plinthCol, plinthCol);
+
+  if (st.cornice !== false) {
+    const corn = mix(st.trim, rgb('#e8dcc0'), 0.5);
+    emitOctPrism(f, u0 - 0.012, v0 - 0.012, u1 + 0.012, v1 + 0.012, y + H - 0.028, 0.026, c + 0.005, corn, corn);
+  }
+
+  const wo: WinOpts = {
+    wFrac: st.wFrac ?? 0.62,
+    winH: st.winH ?? fh * 0.62,
+    col: st.win,
+    lit: st.boarded ? 0 : st.lit,
+    sill: shade(st.trim, 1.02),
+    office: st.office,
+  };
+  const ys = rowYs(y + gH, floors - 1, fh);
+  const gWinH = Math.min(wo.winH ?? fh * 0.62, Math.max(0.02, gH - plinthH - 0.014));
+  const uSpan = u1 - u0 - 2 * c, vSpan = v1 - v0 - 2 * c;
+  if (uSpan > 0.06) {
+    const uBays = Math.max(1, Math.round(uSpan / (st.bayW ?? 0.1)));
+    for (const d of [0, 2]) {
+      windowRows(f, u0 + c, v0, u1 - c, v1, d, [y + plinthH + 0.004], seed + 5, { ...wo, winH: gWinH, sill: null, bays: uBays });
+      windowRows(f, u0 + c, v0, u1 - c, v1, d, ys, seed, { ...wo, bays: uBays });
+    }
+  }
+  if (vSpan > 0.06) {
+    const vBays = Math.max(1, Math.round(vSpan / (st.bayW ?? 0.1)));
+    for (const d of [1, 3]) {
+      windowRows(f, u0, v0 + c, u1, v1 - c, d, [y + plinthH + 0.004], seed + 5, { ...wo, winH: gWinH, sill: null, bays: vBays });
+      windowRows(f, u0, v0 + c, u1, v1 - c, d, ys, seed, { ...wo, bays: vBays });
+    }
+  }
+  // Vertical window slit on diagonal corner chamfers for mid/high-rise articulation
+  if (floors >= 2 && !st.boarded) {
+    const bevelPts: [number, number, number, number][] = [
+      [u1 - c * 0.5, v1 - c * 0.5, Math.SQRT1_2, Math.SQRT1_2],
+      [u1 - c * 0.5, v0 + c * 0.5, Math.SQRT1_2, -Math.SQRT1_2],
+      [u0 + c * 0.5, v0 + c * 0.5, -Math.SQRT1_2, -Math.SQRT1_2],
+      [u0 + c * 0.5, v1 - c * 0.5, -Math.SQRT1_2, Math.SQRT1_2],
+    ];
+    const hw = Math.min(0.028, c * 0.36);
+    const lit = st.lit ?? 0.65;
+    for (let k = 0; k < 4; k++) {
+      const [cu, cv, nu, nv] = bevelPts[k];
+      for (let r = 0; r < ys.length; r++) {
+        const isLit = lit > 0 && hash01(seed + k * 19, r * 11, 617) < lit * 0.6;
+        f.face(isLit ? f.b.e : f.b.s, cu, cv, nu, nv, -hw, hw, ys[r], ys[r] + (wo.winH ?? fh * 0.62), st.win ?? WIN_DAY, isLit ? 0.6 : 0, 0.003);
+      }
+    }
+  }
+  return y + H;
+}
+
+/** Octagonal chamfered podium of explicit height h (for towers, banks, and emporia). Returns y + h. */
+export function chamferedPodium(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  h: number,
+  chamfer: number,
+  wall: RGB,
+  trim: RGB,
+  roof: RGB,
+  o: { lit?: number; boarded?: boolean; shop?: boolean; floors?: number; seed?: number } = {}
+): number {
+  const fl = o.floors ?? Math.max(1, Math.round(h / FLOOR_H));
+  const c = Math.max(0.02, Math.min(chamfer, (u1 - u0) * 0.26, (v1 - v0) * 0.26));
+  const fh = Math.max(0.05, (h - 0.025) / (o.shop ? fl + 0.5 : fl));
+  return chamferedBlock(f, u0, v0, u1, v1, y, fl, c, {
+    wall,
+    trim,
+    roof,
+    shop: o.shop,
+    lit: o.lit,
+    boarded: o.boarded,
+    floorH: fh,
+    cornice: true,
+    parapet: false,
+  }, o.seed ?? 1);
+}
+
+export interface WingFootprintOpts {
+  wall: RGB;
+  trim: RGB;
+  roof: RGB;
+  bayW?: number;
+  shop?: boolean;
+  awning?: RGB | null;
+  piers?: boolean;
+  lit?: number;
+  boarded?: boolean;
+  office?: boolean;
+  floorH?: number;
+  courtyardCol?: RGB;
+  seed: number;
+}
+
+/**
+ * Non-overlapping L-shaped masonry block with blind junction face and distinct wing height
+ * (zero coplanar Z-fighting). Returns top heights and the open corner courtRect.
+ */
+export function lShapeBlock(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  floors: number,
+  o: WingFootprintOpts & { flipU?: boolean; flipV?: boolean; wingFrac?: number }
+): { topY: number; wingTopY: number; mainRect: [number, number, number, number]; wingRect: [number, number, number, number]; courtRect: [number, number, number, number] } {
+  const du = u1 - u0, dv = v1 - v0;
+  const wf = o.wingFrac ?? 0.48;
+  const fh = o.floorH ?? FLOOR_H;
+  const wingFl = Math.max(1, floors - 1);
+  const wingFh = wingFl === floors ? fh * 0.86 : fh;
+
+  const vSplit = o.flipV ? v0 + dv * (1 - wf) : v0 + dv * wf;
+  const mainV0 = o.flipV ? vSplit : v0;
+  const mainV1 = o.flipV ? v1 : vSplit;
+  const wingV0 = o.flipV ? v0 : vSplit + 0.002;
+  const wingV1 = o.flipV ? vSplit - 0.002 : v1;
+
+  const uSplit = o.flipU ? u1 - du * wf : u0 + du * wf;
+  const wingU0 = o.flipU ? uSplit : u0 + 0.004;
+  const wingU1 = o.flipU ? u1 - 0.004 : uSplit;
+  const courtU0 = o.flipU ? u0 : uSplit + 0.004;
+  const courtU1 = o.flipU ? uSplit - 0.004 : u1;
+
+  const topY = windowedBlock(f, u0, mainV0, u1, mainV1, y, floors, {
+    wall: o.wall,
+    trim: o.trim,
+    roof: o.roof,
+    bayW: o.bayW,
+    shop: o.shop,
+    awning: o.flipV ? o.awning : null,
+    piers: o.piers,
+    lit: o.lit,
+    boarded: o.boarded,
+    office: o.office,
+    floorH: fh,
+  }, o.seed);
+
+  const wingTopY = windowedBlock(f, wingU0, wingV0, wingU1, wingV1, y, wingFl, {
+    wall: shade(o.wall, 0.98),
+    trim: o.trim,
+    roof: o.roof,
+    bayW: o.bayW,
+    shop: o.shop,
+    awning: o.flipV ? null : o.awning,
+    piers: o.piers,
+    lit: o.lit,
+    boarded: o.boarded,
+    office: o.office,
+    floorH: wingFh,
+    blind: [o.flipV ? 0 : 2],
+  }, o.seed + 17);
+
+  const courtRect: [number, number, number, number] = [courtU0, o.flipV ? v0 : vSplit + 0.004, courtU1, o.flipV ? vSplit - 0.004 : v1];
+  if (o.courtyardCol && courtRect[2] - courtRect[0] > 0.06 && courtRect[3] - courtRect[1] > 0.06) {
+    pad(f, courtRect[0], courtRect[1], courtRect[2], courtRect[3], o.courtyardCol, y, 0.007);
+  }
+  return { topY, wingTopY, mainRect: [u0, mainV0, u1, mainV1], wingRect: [wingU0, wingV0, wingU1, wingV1], courtRect };
+}
+
+/**
+ * Non-overlapping U-shaped courtyard building (rear pavilion + two flanking wings).
+ * Wings are inset by 0.003 on u, offset 0.002 on v, blind on -v, and distinct in height.
+ */
+export function uShapeCourtyardBlock(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  floors: number,
+  o: WingFootprintOpts & { wingDepthFrac?: number; wingFloors?: number }
+): { topY: number; wingTopY: number; courtRect: [number, number, number, number] } {
+  const du = u1 - u0, dv = v1 - v0;
+  const fh = o.floorH ?? FLOOR_H;
+  const backV1 = v0 + dv * (o.wingDepthFrac ?? 0.48);
+  const wingW = du * 0.3;
+  const wingFl = o.wingFloors ?? Math.max(1, floors - 1);
+  const wingFh = wingFl === floors ? fh * 0.86 : fh;
+
+  const topY = windowedBlock(f, u0, v0, u1, backV1, y, floors, {
+    wall: o.wall,
+    trim: o.trim,
+    roof: o.roof,
+    bayW: o.bayW,
+    shop: o.shop,
+    piers: o.piers,
+    lit: o.lit,
+    boarded: o.boarded,
+    office: o.office,
+    floorH: fh,
+  }, o.seed);
+
+  const wingTopY = windowedBlock(f, u0 + 0.004, backV1 + 0.002, u0 + wingW, v1, y, wingFl, {
+    wall: shade(o.wall, 0.98),
+    trim: o.trim,
+    roof: o.roof,
+    bayW: o.bayW,
+    shop: o.shop,
+    awning: o.awning,
+    piers: o.piers,
+    lit: o.lit,
+    boarded: o.boarded,
+    office: o.office,
+    floorH: wingFh,
+    blind: [2],
+  }, o.seed + 13);
+
+  windowedBlock(f, u1 - wingW, backV1 + 0.002, u1 - 0.004, v1, y, wingFl, {
+    wall: shade(o.wall, 0.98),
+    trim: o.trim,
+    roof: o.roof,
+    bayW: o.bayW,
+    shop: o.shop,
+    awning: o.awning,
+    piers: o.piers,
+    lit: o.lit,
+    boarded: o.boarded,
+    office: o.office,
+    floorH: wingFh,
+    blind: [2],
+  }, o.seed + 29);
+
+  const courtRect: [number, number, number, number] = [u0 + wingW + 0.004, backV1 + 0.004, u1 - wingW - 0.004, v1];
+  if (o.courtyardCol && courtRect[2] - courtRect[0] > 0.06 && courtRect[3] - courtRect[1] > 0.06) {
+    pad(f, courtRect[0], courtRect[1], courtRect[2], courtRect[3], o.courtyardCol, y, 0.007);
+  }
+  return { topY, wingTopY, courtRect };
+}
+
+/**
+ * Non-overlapping H-shaped building (two flanking wings + recessed central bridge bar).
+ */
+export function hShapeBlock(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  floors: number,
+  o: WingFootprintOpts & { bridgeFloors?: number }
+): { topY: number; bridgeTopY: number } {
+  const du = u1 - u0, dv = v1 - v0;
+  const fh = o.floorH ?? FLOOR_H;
+  const wingW = du * 0.31;
+  const bridgeFl = o.bridgeFloors ?? Math.max(1, floors - 1);
+  const bridgeFh = bridgeFl === floors ? fh * 0.84 : fh;
+  const vInset = dv * 0.22;
+
+  const topY = windowedBlock(f, u0, v0, u0 + wingW, v1, y, floors, {
+    wall: o.wall,
+    trim: o.trim,
+    roof: o.roof,
+    bayW: o.bayW,
+    shop: o.shop,
+    awning: o.awning,
+    piers: o.piers,
+    lit: o.lit,
+    boarded: o.boarded,
+    office: o.office,
+    floorH: fh,
+  }, o.seed);
+
+  windowedBlock(f, u1 - wingW, v0, u1, v1, y, floors, {
+    wall: o.wall,
+    trim: o.trim,
+    roof: o.roof,
+    bayW: o.bayW,
+    shop: o.shop,
+    awning: o.awning,
+    piers: o.piers,
+    lit: o.lit,
+    boarded: o.boarded,
+    office: o.office,
+    floorH: fh,
+  }, o.seed + 19);
+
+  const bridgeTopY = windowedBlock(f, u0 + wingW + 0.002, v0 + vInset, u1 - wingW - 0.002, v1 - vInset, y, bridgeFl, {
+    wall: shade(o.wall, 1.03),
+    trim: o.trim,
+    roof: o.roof,
+    bayW: o.bayW,
+    shop: o.shop,
+    piers: o.piers,
+    lit: o.lit,
+    boarded: o.boarded,
+    office: o.office,
+    floorH: bridgeFh,
+    blind: [1, 3],
+  }, o.seed + 37);
+
+  return { topY, bridgeTopY };
+}
+
+export interface GroundPlazaOpts {
+  col?: RGB;
+  curb?: RGB;
+  h?: number;
+  planters?: boolean;
+  benches?: boolean;
+  lamps?: boolean;
+  lit?: boolean;
+  fountain?: boolean;
+}
+
+/** Grounded stone plaza with curb border, inset paver deck, and optional planters, benches, lamps, or fountain. */
+export function groundPlaza(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y = 0,
+  o: GroundPlazaOpts = {}
+): number {
+  const du = u1 - u0, dv = v1 - v0;
+  if (du < 0.04 || dv < 0.04) return y;
+  const h = Math.max(0.006, o.h ?? 0.008);
+  const curb = o.curb ?? P.limestone[1];
+  const col = o.col ?? P.limestone[2];
+  pad(f, u0, v0, u1, v1, curb, y, h);
+  const top = y + h;
+  if (du > 0.08 && dv > 0.08) {
+    f.rbox(f.b.s, u0 + 0.018, v0 + 0.018, u1 - 0.018, v1 - 0.018, top, 0.003, shade(col, 0.9), { top: col });
+  }
+  const deckY = du > 0.08 && dv > 0.08 ? top + 0.003 : top;
+  const um = (u0 + u1) / 2, vm = (v0 + v1) / 2;
+  if (o.fountain && du >= 0.28 && dv >= 0.28) {
+    fountain(f, um, vm, Math.min(0.12, Math.min(du, dv) * 0.28), deckY, o.lit ?? true);
+  }
+  if (o.planters && du >= 0.18 && dv >= 0.18) {
+    for (const [pu, pv] of [[u0 + 0.045, v1 - 0.045], [u1 - 0.045, v1 - 0.045]]) {
+      f.box(f.b.s, pu, deckY, pv, 0.044, 0.016, 0.044, curb);
+      f.box(f.b.s, pu, deckY + 0.016, pv, 0.036, 0.014, 0.036, P.hedge);
+    }
+  }
+  if (o.benches && du >= 0.16 && dv >= 0.12) {
+    bench(f, um, v0 + Math.min(0.055, dv * 0.25), true, deckY);
+  }
+  if (o.lamps && du >= 0.12 && dv >= 0.12) {
+    lampPost(f, u1 - 0.045, v1 - 0.045, deckY, 0.085, o.lit ?? true);
+  }
+  return deckY;
 }

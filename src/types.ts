@@ -1,4 +1,4 @@
-export const MAP_SIZE = 192;
+export const MAP_SIZE = 288;
 export const TILE_W = 48;
 export const TILE_H = 24;
 export const ELEVATION_PX = 10;
@@ -891,6 +891,34 @@ export interface VisualEffect {
   label?: string;
 }
 
+export type MiracleHighlightKind =
+  | 'bless_fertility'
+  | 'spawn_ore'
+  | 'rain_cloud'
+  | 'sun_inspire'
+  | 'heal_shield'
+  | 'spark_settlers'
+  | 'summon_avatar'
+  | 'lightning_bolt'
+  | 'meteor_strike'
+  | 'tornado'
+  | 'volcano'
+  | 'spawn_dragon'
+  | 'spawn_behemoth'
+  | 'spawn_kraken';
+
+export interface MiracleHighlight {
+  id: number;
+  kind: MiracleHighlightKind;
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  timer: number;
+  maxDuration: number;
+  tiles?: Coord[];
+}
+
 export interface OracleReport {
   id: string;
   name: string;
@@ -1018,6 +1046,7 @@ export interface WorldContext {
   units: UnitAgent[];
   weather: WeatherCell[];
   effects: VisualEffect[];
+  miracleHighlights?: MiracleHighlight[];
   chronicle: ChronicleEntry[];
   tradeRoutes: TradeRoute[];
   districts: CityDistrict[];

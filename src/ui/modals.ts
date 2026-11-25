@@ -1566,7 +1566,7 @@ export class ModalsController {
           power === 'spawn_dragon' ||
           power === 'spawn_behemoth' ||
           power === 'spawn_kraken'
-            ? { x: Math.min(52, center.x + 6), y: Math.min(52, center.y + 4) }
+            ? { x: Math.min(MAP_SIZE - 2, center.x + 6), y: Math.min(MAP_SIZE - 2, center.y + 4) }
             : center;
         const res = state.applyToolToTiles(power, [offset]);
         if (res.appliedCount > 0) {

@@ -56,17 +56,6 @@ import {
   ZoneDensity,
 } from '../types.ts';
 
-function findFirstTile(tiles: Tile[][], pred: (t: Tile) => boolean): Tile | undefined {
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = tiles[y];
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = row[x];
-      if (pred(t)) return t;
-    }
-  }
-  return undefined;
-}
-
 function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
 }
@@ -103,12 +92,15 @@ function isVehicleUnitRole(role: UnitRole): boolean {
 }
 
 function hasRoadNearby(ctx: WorldContext, x: number, y: number, radius = 2): boolean {
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (!inBounds(nx, ny)) continue;
-      const t = ctx.tiles[ny][nx];
+  const yLo = y >= radius ? y - radius : 0;
+  const yHi = y + radius < MAP_SIZE ? y + radius : MAP_SIZE - 1;
+  const xLo = x >= radius ? x - radius : 0;
+  const xHi = x + radius < MAP_SIZE ? x + radius : MAP_SIZE - 1;
+  const tiles = ctx.tiles;
+  for (let ny = yLo; ny <= yHi; ny++) {
+    const row = tiles[ny];
+    for (let nx = xLo; nx <= xHi; nx++) {
+      const t = row[nx];
       if (
         isRoadPassable(t) ||
         t.structure === 'town_hall' ||
@@ -124,12 +116,15 @@ function hasRoadNearby(ctx: WorldContext, x: number, y: number, radius = 2): boo
 }
 
 function hasWaterNearby(ctx: WorldContext, x: number, y: number, radius = 4): boolean {
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (!inBounds(nx, ny)) continue;
-      const t = ctx.tiles[ny][nx];
+  const yLo = y >= radius ? y - radius : 0;
+  const yHi = y + radius < MAP_SIZE ? y + radius : MAP_SIZE - 1;
+  const xLo = x >= radius ? x - radius : 0;
+  const xHi = x + radius < MAP_SIZE ? x + radius : MAP_SIZE - 1;
+  const tiles = ctx.tiles;
+  for (let ny = yLo; ny <= yHi; ny++) {
+    const row = tiles[ny];
+    for (let nx = xLo; nx <= xHi; nx++) {
+      const t = row[nx];
       if (
         t.elevation === 0 ||
         t.moisture >= 45 ||
@@ -153,19 +148,22 @@ const HEAVY_TIER3_STRUCTS: ReadonlySet<StructureType> = new Set([
 
 function countOrthogonalBuildings(ctx: WorldContext, x: number, y: number): number {
   let count = 0;
-  for (const [dx, dy] of [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ]) {
-    const nx = x + dx;
-    const ny = y + dy;
-    if (!inBounds(nx, ny)) continue;
-    const st = ctx.tiles[ny][nx].structure;
-    if (st !== 'none' && st !== 'road' && st !== 'bridge' && st !== 'ruins') {
-      count++;
-    }
+  const tiles = ctx.tiles;
+  if (x + 1 < MAP_SIZE) {
+    const st = tiles[y][x + 1].structure;
+    if (st !== 'none' && st !== 'road' && st !== 'bridge' && st !== 'ruins') count++;
+  }
+  if (x > 0) {
+    const st = tiles[y][x - 1].structure;
+    if (st !== 'none' && st !== 'road' && st !== 'bridge' && st !== 'ruins') count++;
+  }
+  if (y + 1 < MAP_SIZE) {
+    const st = tiles[y + 1][x].structure;
+    if (st !== 'none' && st !== 'road' && st !== 'bridge' && st !== 'ruins') count++;
+  }
+  if (y > 0) {
+    const st = tiles[y - 1][x].structure;
+    if (st !== 'none' && st !== 'road' && st !== 'bridge' && st !== 'ruins') count++;
   }
   return count;
 }
@@ -185,30 +183,42 @@ function hasAdjacentHighRise(ctx: WorldContext, ox: number, oy: number, mw = 1, 
   return false;
 }
 
-function syncMultiTileProgressAndLevels(ctx: WorldContext): void {
+function syncMultiTileProgressAndLevels(ctx: WorldContext, primariesOpt?: Tile[]): void {
+  const syncOne = (t: Tile): void => {
+    const x = t.x;
+    const y = t.y;
+    const { w: mw, h: mh } = getMultiTileSize(t);
+    let maxProg = t.buildProgress;
+    let maxLvl = t.level;
+    for (let dy = 0; dy < mh; dy++) {
+      for (let dx = 0; dx < mw; dx++) {
+        const cell = ctx.tiles[y + dy]?.[x + dx];
+        if (!cell) continue;
+        if (cell.buildProgress > maxProg) maxProg = cell.buildProgress;
+        if (cell.level > maxLvl) maxLvl = cell.level;
+      }
+    }
+    for (let dy = 0; dy < mh; dy++) {
+      for (let dx = 0; dx < mw; dx++) {
+        const cell = ctx.tiles[y + dy]?.[x + dx];
+        if (!cell) continue;
+        cell.buildProgress = maxProg;
+        cell.level = maxLvl;
+      }
+    }
+  };
+  if (primariesOpt) {
+    for (let i = 0; i < primariesOpt.length; i++) {
+      const t = primariesOpt[i];
+      if (isMultiTile(t) && isMultiTilePrimary(t)) syncOne(t);
+    }
+    return;
+  }
   for (let y = 0; y < MAP_SIZE; y++) {
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = ctx.tiles[y][x];
       if (!isMultiTile(t) || !isMultiTilePrimary(t)) continue;
-      const { w: mw, h: mh } = getMultiTileSize(t);
-      let maxProg = t.buildProgress;
-      let maxLvl = t.level;
-      for (let dy = 0; dy < mh; dy++) {
-        for (let dx = 0; dx < mw; dx++) {
-          const cell = ctx.tiles[y + dy]?.[x + dx];
-          if (!cell) continue;
-          if (cell.buildProgress > maxProg) maxProg = cell.buildProgress;
-          if (cell.level > maxLvl) maxLvl = cell.level;
-        }
-      }
-      for (let dy = 0; dy < mh; dy++) {
-        for (let dx = 0; dx < mw; dx++) {
-          const cell = ctx.tiles[y + dy]?.[x + dx];
-          if (!cell) continue;
-          cell.buildProgress = maxProg;
-          cell.level = maxLvl;
-        }
-      }
+      syncOne(t);
     }
   }
 }
@@ -526,10 +536,11 @@ export function computeRciDemand(ctx: WorldContext, civ: Civilization, sysOpt?: 
   return { residential: d.residential, commercial: d.commercial, industrial: d.industrial };
 }
 
-const ZONE_ROAD_BUF = new Uint8Array(MAP_SIZE * MAP_SIZE);
-const ZONE_WATER_BUF = new Uint8Array(MAP_SIZE * MAP_SIZE);
-const ZONE_POWER_BUF = new Uint8Array(MAP_SIZE * MAP_SIZE);
-const ZONE_VISITED_BUF = new Uint8Array(MAP_SIZE * MAP_SIZE);
+const ZONE_ROAD_BUF = new Uint32Array(MAP_SIZE * MAP_SIZE);
+const ZONE_WATER_BUF = new Uint32Array(MAP_SIZE * MAP_SIZE);
+const ZONE_POWER_BUF = new Uint32Array(MAP_SIZE * MAP_SIZE);
+const ZONE_VISITED_BUF = new Uint32Array(MAP_SIZE * MAP_SIZE);
+let zoneStampCounter = 1;
 const TERR_DIST_BUF = new Float32Array(MAP_SIZE * MAP_SIZE);
 const TERR_OWNER_BUF = new Int16Array(MAP_SIZE * MAP_SIZE);
 
@@ -562,14 +573,9 @@ function getTerrKernel(rad: number): TerrKernel {
   return k;
 }
 
-function processZonesForCiv(ctx: WorldContext, civ: Civilization, demand: RciDemand): void {
-  const localRoadBlock = ZONE_ROAD_BUF.fill(0);
-  const localWaterBlock = ZONE_WATER_BUF.fill(0);
-  const localPowerBlock = ZONE_POWER_BUF.fill(0);
-  const visitedComp = ZONE_VISITED_BUF.fill(0);
-
-  const isHabitBlockTile = (t: Tile): boolean =>
-    t.ownerCivId === civ.id &&
+function isHabitBlockTileForCiv(t: Tile, civId: number): boolean {
+  return (
+    t.ownerCivId === civId &&
     t.elevation > 0 &&
     t.elevation <= 2 &&
     (t.zone !== 'none' ||
@@ -583,138 +589,176 @@ function processZonesForCiv(ctx: WorldContext, civ: Civilization, demand: RciDem
         t.structure !== 'canal' &&
         t.structure !== 'pedestrian_street' &&
         t.structure !== 'rail_track' &&
-        t.structure !== 'rail_bridge'));
+        t.structure !== 'rail_bridge'))
+  );
+}
 
-  const zonedTiles: Tile[] = [];
+function processZonesForCiv(
+  ctx: WorldContext,
+  civ: Civilization,
+  demand: RciDemand,
+  habitTilesOpt?: Tile[],
+  zonedTilesOpt?: Tile[]
+): void {
+  zoneStampCounter++;
+  if (zoneStampCounter >= 0xfffffffe) {
+    ZONE_ROAD_BUF.fill(0);
+    ZONE_WATER_BUF.fill(0);
+    ZONE_POWER_BUF.fill(0);
+    ZONE_VISITED_BUF.fill(0);
+    zoneStampCounter = 1;
+  }
+  const stamp = zoneStampCounter;
+  const localRoadBlock = ZONE_ROAD_BUF;
+  const localWaterBlock = ZONE_WATER_BUF;
+  const localPowerBlock = ZONE_POWER_BUF;
+  const visitedComp = ZONE_VISITED_BUF;
+
+  const isHabitBlockTile = (t: Tile): boolean => isHabitBlockTileForCiv(t, civ.id);
+
+  const zonedTiles: Tile[] = zonedTilesOpt ?? [];
+
+  const floodFromRoot = (root: Tile, idx: number): void => {
+    const comp: Tile[] = [root];
+    visitedComp[idx] = stamp;
+    let head = 0;
+    let hasRoad = false;
+    let hasWater = false;
+    let hasPower = false;
+
+    while (head < comp.length) {
+      const cur = comp[head++];
+      if (!hasRoad && (cur.roadConnected || cur.roadWithin4 || hasRoadNearby(ctx, cur.x, cur.y, 4))) hasRoad = true;
+      if (!hasWater && (cur.watered || hasWaterNearby(ctx, cur.x, cur.y, 4))) hasWater = true;
+      if (!hasPower && cur.powered) hasPower = true;
+
+      if (cur.x + 1 < MAP_SIZE) {
+        const nt = ctx.tiles[cur.y][cur.x + 1];
+        if (
+          isRoadPassable(nt) ||
+          nt.structure === 'pedestrian_street' ||
+          nt.structure === 'town_hall' ||
+          nt.structure === 'metro_station' ||
+          nt.structure === 'train_station' ||
+          nt.structure === 'grand_central'
+        ) {
+          hasRoad = true;
+          if (nt.watered) hasWater = true;
+          if (nt.powered) hasPower = true;
+        } else {
+          const nIdx = cur.y * MAP_SIZE + (cur.x + 1);
+          if (visitedComp[nIdx] !== stamp && isHabitBlockTile(nt)) {
+            visitedComp[nIdx] = stamp;
+            comp.push(nt);
+          }
+        }
+      }
+      if (cur.x > 0) {
+        const nt = ctx.tiles[cur.y][cur.x - 1];
+        if (
+          isRoadPassable(nt) ||
+          nt.structure === 'pedestrian_street' ||
+          nt.structure === 'town_hall' ||
+          nt.structure === 'metro_station' ||
+          nt.structure === 'train_station' ||
+          nt.structure === 'grand_central'
+        ) {
+          hasRoad = true;
+          if (nt.watered) hasWater = true;
+          if (nt.powered) hasPower = true;
+        } else {
+          const nIdx = cur.y * MAP_SIZE + (cur.x - 1);
+          if (visitedComp[nIdx] !== stamp && isHabitBlockTile(nt)) {
+            visitedComp[nIdx] = stamp;
+            comp.push(nt);
+          }
+        }
+      }
+      if (cur.y + 1 < MAP_SIZE) {
+        const nt = ctx.tiles[cur.y + 1][cur.x];
+        if (
+          isRoadPassable(nt) ||
+          nt.structure === 'pedestrian_street' ||
+          nt.structure === 'town_hall' ||
+          nt.structure === 'metro_station' ||
+          nt.structure === 'train_station' ||
+          nt.structure === 'grand_central'
+        ) {
+          hasRoad = true;
+          if (nt.watered) hasWater = true;
+          if (nt.powered) hasPower = true;
+        } else {
+          const nIdx = (cur.y + 1) * MAP_SIZE + cur.x;
+          if (visitedComp[nIdx] !== stamp && isHabitBlockTile(nt)) {
+            visitedComp[nIdx] = stamp;
+            comp.push(nt);
+          }
+        }
+      }
+      if (cur.y > 0) {
+        const nt = ctx.tiles[cur.y - 1][cur.x];
+        if (
+          isRoadPassable(nt) ||
+          nt.structure === 'pedestrian_street' ||
+          nt.structure === 'town_hall' ||
+          nt.structure === 'metro_station' ||
+          nt.structure === 'train_station' ||
+          nt.structure === 'grand_central'
+        ) {
+          hasRoad = true;
+          if (nt.watered) hasWater = true;
+          if (nt.powered) hasPower = true;
+        } else {
+          const nIdx = (cur.y - 1) * MAP_SIZE + cur.x;
+          if (visitedComp[nIdx] !== stamp && isHabitBlockTile(nt)) {
+            visitedComp[nIdx] = stamp;
+            comp.push(nt);
+          }
+        }
+      }
+    }
+
+    if (hasRoad || hasWater || hasPower) {
+      for (const cell of comp) {
+        const cIdx = cell.y * MAP_SIZE + cell.x;
+        if (hasRoad) localRoadBlock[cIdx] = stamp;
+        if (hasWater) localWaterBlock[cIdx] = stamp;
+        if (hasPower) localPowerBlock[cIdx] = stamp;
+      }
+    }
+  };
 
   // Flood-fill contiguous zoned/built blocks: if ANY side touches a road (or watered/powered street),
   // every cell of the block (including 3x3 and 4x4 interiors!) inherits that connectivity.
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = ctx.tiles[y];
-    const rowBase = y * MAP_SIZE;
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const root = row[x];
-      if (
-        root.ownerCivId === civ.id &&
-        root.zone !== 'none' &&
-        root.elevation > 0 &&
-        root.elevation <= 3 &&
-        root.onFire <= 0 &&
-        root.plagueTimer <= 0 &&
-        (!isMultiTile(root) || isMultiTilePrimary(root))
-      ) {
-        zonedTiles.push(root);
-      }
-      const idx = rowBase + x;
-      if (visitedComp[idx]) continue;
+  if (habitTilesOpt) {
+    for (let hi = 0; hi < habitTilesOpt.length; hi++) {
+      const root = habitTilesOpt[hi];
+      const idx = root.y * MAP_SIZE + root.x;
+      if (visitedComp[idx] === stamp) continue;
       if (!isHabitBlockTile(root)) continue;
-
-      const comp: Tile[] = [root];
-      visitedComp[idx] = 1;
-      let head = 0;
-      let hasRoad = false;
-      let hasWater = false;
-      let hasPower = false;
-
-      while (head < comp.length) {
-        const cur = comp[head++];
-        if (!hasRoad && (cur.roadConnected || cur.roadWithin4 || hasRoadNearby(ctx, cur.x, cur.y, 4))) hasRoad = true;
-        if (!hasWater && (cur.watered || hasWaterNearby(ctx, cur.x, cur.y, 4))) hasWater = true;
-        if (!hasPower && cur.powered) hasPower = true;
-
-        if (cur.x + 1 < MAP_SIZE) {
-          const nt = ctx.tiles[cur.y][cur.x + 1];
-          if (
-            isRoadPassable(nt) ||
-            nt.structure === 'pedestrian_street' ||
-            nt.structure === 'town_hall' ||
-            nt.structure === 'metro_station' ||
-            nt.structure === 'train_station' ||
-            nt.structure === 'grand_central'
-          ) {
-            hasRoad = true;
-            if (nt.watered) hasWater = true;
-            if (nt.powered) hasPower = true;
-          } else {
-            const nIdx = cur.y * MAP_SIZE + (cur.x + 1);
-            if (!visitedComp[nIdx] && isHabitBlockTile(nt)) {
-              visitedComp[nIdx] = 1;
-              comp.push(nt);
-            }
-          }
+      floodFromRoot(root, idx);
+    }
+  } else {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = ctx.tiles[y];
+      const rowBase = y * MAP_SIZE;
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const root = row[x];
+        if (
+          root.ownerCivId === civ.id &&
+          root.zone !== 'none' &&
+          root.elevation > 0 &&
+          root.elevation <= 3 &&
+          root.onFire <= 0 &&
+          root.plagueTimer <= 0 &&
+          (!isMultiTile(root) || isMultiTilePrimary(root))
+        ) {
+          zonedTiles.push(root);
         }
-        if (cur.x > 0) {
-          const nt = ctx.tiles[cur.y][cur.x - 1];
-          if (
-            isRoadPassable(nt) ||
-            nt.structure === 'pedestrian_street' ||
-            nt.structure === 'town_hall' ||
-            nt.structure === 'metro_station' ||
-            nt.structure === 'train_station' ||
-            nt.structure === 'grand_central'
-          ) {
-            hasRoad = true;
-            if (nt.watered) hasWater = true;
-            if (nt.powered) hasPower = true;
-          } else {
-            const nIdx = cur.y * MAP_SIZE + (cur.x - 1);
-            if (!visitedComp[nIdx] && isHabitBlockTile(nt)) {
-              visitedComp[nIdx] = 1;
-              comp.push(nt);
-            }
-          }
-        }
-        if (cur.y + 1 < MAP_SIZE) {
-          const nt = ctx.tiles[cur.y + 1][cur.x];
-          if (
-            isRoadPassable(nt) ||
-            nt.structure === 'pedestrian_street' ||
-            nt.structure === 'town_hall' ||
-            nt.structure === 'metro_station' ||
-            nt.structure === 'train_station' ||
-            nt.structure === 'grand_central'
-          ) {
-            hasRoad = true;
-            if (nt.watered) hasWater = true;
-            if (nt.powered) hasPower = true;
-          } else {
-            const nIdx = (cur.y + 1) * MAP_SIZE + cur.x;
-            if (!visitedComp[nIdx] && isHabitBlockTile(nt)) {
-              visitedComp[nIdx] = 1;
-              comp.push(nt);
-            }
-          }
-        }
-        if (cur.y > 0) {
-          const nt = ctx.tiles[cur.y - 1][cur.x];
-          if (
-            isRoadPassable(nt) ||
-            nt.structure === 'pedestrian_street' ||
-            nt.structure === 'town_hall' ||
-            nt.structure === 'metro_station' ||
-            nt.structure === 'train_station' ||
-            nt.structure === 'grand_central'
-          ) {
-            hasRoad = true;
-            if (nt.watered) hasWater = true;
-            if (nt.powered) hasPower = true;
-          } else {
-            const nIdx = (cur.y - 1) * MAP_SIZE + cur.x;
-            if (!visitedComp[nIdx] && isHabitBlockTile(nt)) {
-              visitedComp[nIdx] = 1;
-              comp.push(nt);
-            }
-          }
-        }
-      }
-
-      if (hasRoad || hasWater || hasPower) {
-        for (const cell of comp) {
-          const cIdx = cell.y * MAP_SIZE + cell.x;
-          if (hasRoad) localRoadBlock[cIdx] = 1;
-          if (hasWater) localWaterBlock[cIdx] = 1;
-          if (hasPower) localPowerBlock[cIdx] = 1;
-        }
+        const idx = rowBase + x;
+        if (visitedComp[idx] === stamp) continue;
+        if (!isHabitBlockTile(root)) continue;
+        floodFromRoot(root, idx);
       }
     }
   }
@@ -722,9 +766,9 @@ function processZonesForCiv(ctx: WorldContext, civ: Civilization, demand: RciDem
   const getShare = (x: number, y: number): BlockInfraShare => {
     const idx = y * MAP_SIZE + x;
     return {
-      road: localRoadBlock[idx] === 1,
-      water: localWaterBlock[idx] === 1,
-      power: localPowerBlock[idx] === 1,
+      road: localRoadBlock[idx] === stamp,
+      water: localWaterBlock[idx] === stamp,
+      power: localPowerBlock[idx] === stamp,
     };
   };
 
@@ -746,6 +790,7 @@ function processZonesForCiv(ctx: WorldContext, civ: Civilization, demand: RciDem
         Boolean(t.roadConnected) ||
         Boolean(t.roadWithin4) ||
         share.road ||
+        touchesRoad ||
         hasRoadNearby(ctx, x, y, 4);
       const lvScore =
         t.zone === 'residential'
@@ -753,10 +798,12 @@ function processZonesForCiv(ctx: WorldContext, civ: Civilization, demand: RciDem
           : t.zone === 'commercial'
             ? ((t.landValue ?? 40) - 40) * 0.14
             : 0;
+      const roadScore = touchesRoad ? 22 : hasRoadNearby(ctx, x, y, 2) ? 12 : blockConnected ? 10 : 0;
+      const waterOk = Boolean(t.watered) || share.water || hasWaterNearby(ctx, x, y, 4);
       const infraScore =
-        (touchesRoad ? 22 : hasRoadNearby(ctx, x, y, 2) ? 12 : blockConnected ? 10 : 0) +
+        roadScore +
         (t.roadConnected || share.road ? 12 : 0) +
-        (t.watered || share.water || hasWaterNearby(ctx, x, y, 4) ? 10 : 0) +
+        (waterOk ? 10 : 0) +
         (t.powered || share.power ? 8 : 0) +
         t.zoneDensity * 6 +
         lvScore -
@@ -1118,7 +1165,8 @@ export function recalculateTerritories(ctx: WorldContext): void {
         continue;
       }
       const o = ownerMap[rowBase + x];
-      t.ownerCivId = o === -1 ? null : o;
+      const nextOwner = o === -1 ? null : o;
+      if (t.ownerCivId !== nextOwner) t.ownerCivId = nextOwner;
     }
   }
 }
@@ -1534,18 +1582,22 @@ function createEmptyCounts(): CivStructureCounts {
 }
 
 function hasAdjacentRoadStyle(ctx: WorldContext, x: number, y: number, style: RoadStyle): boolean {
-  const dirs = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ];
-  for (const [dx, dy] of dirs) {
-    if (!inBounds(x + dx, y + dy)) continue;
-    const neighbor = ctx.tiles[y + dy][x + dx];
-    if ((neighbor.structure === 'road' || neighbor.structure === 'bridge') && getEffectiveRoadStyle(neighbor) === style) {
-      return true;
-    }
+  const tiles = ctx.tiles;
+  if (x + 1 < MAP_SIZE) {
+    const n = tiles[y][x + 1];
+    if ((n.structure === 'road' || n.structure === 'bridge') && getEffectiveRoadStyle(n) === style) return true;
+  }
+  if (x > 0) {
+    const n = tiles[y][x - 1];
+    if ((n.structure === 'road' || n.structure === 'bridge') && getEffectiveRoadStyle(n) === style) return true;
+  }
+  if (y + 1 < MAP_SIZE) {
+    const n = tiles[y + 1][x];
+    if ((n.structure === 'road' || n.structure === 'bridge') && getEffectiveRoadStyle(n) === style) return true;
+  }
+  if (y > 0) {
+    const n = tiles[y - 1][x];
+    if ((n.structure === 'road' || n.structure === 'bridge') && getEffectiveRoadStyle(n) === style) return true;
   }
   return false;
 }
@@ -1674,12 +1726,14 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   }
 
   if (getStructureZoneCategory(t.structure) === 'commercial') {
-    const nearPlaza = [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && ctx.tiles[t.y + dy][t.x + dx].structure === 'pedestrian_street');
+    const tiles = ctx.tiles;
+    const x = t.x;
+    const y = t.y;
+    const nearPlaza =
+      (x + 1 < MAP_SIZE && tiles[y][x + 1].structure === 'pedestrian_street') ||
+      (x > 0 && tiles[y][x - 1].structure === 'pedestrian_street') ||
+      (y + 1 < MAP_SIZE && tiles[y + 1][x].structure === 'pedestrian_street') ||
+      (y > 0 && tiles[y - 1][x].structure === 'pedestrian_street');
     if (nearPlaza) {
       c.plazaComGoldBonus += 0.75;
     }
@@ -1770,9 +1824,11 @@ function computeRawYields(
     : null;
 
   const conns = (
-    ctx.borderConnections && ctx.borderConnections.length > 0
-      ? ctx.borderConnections
-      : scanBorderConnections(ctx.tiles)
+    sys.seaportExport !== undefined
+      ? (ctx.borderConnections ?? [])
+      : ctx.borderConnections && ctx.borderConnections.length > 0
+        ? ctx.borderConnections
+        : scanBorderConnections(ctx.tiles)
   ).filter((c) => c.civId === civ.id);
   const contracts =
     civ.neighborContracts ??
@@ -2709,23 +2765,58 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
   // Tally buildings & passive income per civ
   const counts = new Map<number, CivStructureCounts>();
+  const loop2Candidates: Tile[] = [];
+  const multiTilePrimaryList: Tile[] = [];
+  const habitTilesByCiv = new Map<number, Tile[]>();
+  const zonedTilesByCiv = new Map<number, Tile[]>();
+  const ownedStructTilesByCiv = new Map<number, Tile[]>();
 
   for (const civ of ctx.civs) {
     counts.set(civ.id, createEmptyCounts());
+    habitTilesByCiv.set(civ.id, []);
+    zonedTilesByCiv.set(civ.id, []);
+    ownedStructTilesByCiv.set(civ.id, []);
     civ.capital = null;
     civ.cities = [];
   }
 
   for (let y = 0; y < MAP_SIZE; y++) {
+    const row = ctx.tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
-      const t = ctx.tiles[y][x];
-      if (t.plagueTimer > 0 && t.ownerCivId !== null) {
-        const c = counts.get(t.ownerCivId);
+      const t = row[x];
+      const ownerId = t.ownerCivId;
+      if (ownerId !== null) {
+        if (
+          t.zone !== 'none' &&
+          t.elevation > 0 &&
+          t.elevation <= 3 &&
+          t.onFire <= 0 &&
+          t.plagueTimer <= 0 &&
+          (!isMultiTile(t) || isMultiTilePrimary(t))
+        ) {
+          zonedTilesByCiv.get(ownerId)?.push(t);
+        }
+        if (isHabitBlockTileForCiv(t, ownerId)) {
+          habitTilesByCiv.get(ownerId)?.push(t);
+        }
+      }
+      if (t.plagueTimer > 0 && ownerId !== null) {
+        const c = counts.get(ownerId);
         if (c) c.plaguedTiles++;
       }
-      if (t.ownerCivId === null || t.structure === 'none' || t.structure === 'ruins') continue;
-      const c = counts.get(t.ownerCivId);
-      const civ = ctx.getCiv(t.ownerCivId);
+      const isLoop2Relevant =
+        t.plagueTimer > 0 ||
+        (ownerId !== null && (t.structure === 'road' || UPGRADABLE_STRUCTURES.has(t.structure)));
+      if (isLoop2Relevant) {
+        loop2Candidates.push(t);
+      }
+      if (ownerId === null || t.structure === 'none' || t.structure === 'ruins') continue;
+      ownedStructTilesByCiv.get(ownerId)?.push(t);
+      if (isMultiTile(t) && isMultiTilePrimary(t)) {
+        multiTilePrimaryList.push(t);
+      }
+      const c = counts.get(ownerId);
+      const civ = ctx.getCiv(ownerId);
       if (!c || !civ) continue;
 
       if (t.buildProgress < 100) {
@@ -2837,99 +2928,99 @@ export function stepCivilizationsTick(ctx: WorldContext): {
   const systemsByCiv = evaluateCitySystems(ctx);
   const widenedRoadCivs = new Set<number>();
 
-  for (let y = 0; y < MAP_SIZE; y++) {
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = ctx.tiles[y][x];
+  for (let li = 0; li < loop2Candidates.length; li++) {
+    const t = loop2Candidates[li];
+    const x = t.x;
+    const y = t.y;
+    if (t.plagueTimer > 0) {
+      const owner = t.ownerCivId !== null ? ctx.getCiv(t.ownerCivId) : undefined;
+      const decay = owner?.ordinances?.free_clinics ? 2 : 1;
+      t.plagueTimer = Math.max(0, t.plagueTimer - decay);
       if (t.plagueTimer > 0) {
-        const owner = t.ownerCivId !== null ? ctx.getCiv(t.ownerCivId) : undefined;
-        const decay = owner?.ordinances?.free_clinics ? 2 : 1;
-        t.plagueTimer = Math.max(0, t.plagueTimer - decay);
-        if (t.plagueTimer > 0) {
-          if (t.structure !== 'none' && t.structure !== 'ruins' && t.structure !== 'hospital') {
-            t.hp = Math.max(20, t.hp - 2);
-          }
-          const spreadChance = owner?.ordinances?.free_clinics ? 0.07 : 0.14;
-          if (ctx.rng() < spreadChance) {
-            const dirs = [
-              [1, 0],
-              [-1, 0],
-              [0, 1],
-              [0, -1],
-            ];
-            const [dx, dy] = dirs[Math.floor(ctx.rng() * dirs.length)];
-            if (inBounds(x + dx, y + dy)) {
-              const nt = ctx.tiles[y + dy][x + dx];
-              if (
-                nt.ownerCivId !== null &&
-                nt.blessedTimer <= 0 &&
-                nt.plagueTimer === 0 &&
-                UPGRADABLE_STRUCTURES.has(nt.structure) &&
-                !hasNearbyTile(ctx.tiles, nt.x, nt.y, 5, (s) => s.structure === 'hospital' && s.buildProgress >= 100)
-              ) {
-                nt.plagueTimer = 5;
-              }
+        if (t.structure !== 'none' && t.structure !== 'ruins' && t.structure !== 'hospital') {
+          t.hp = Math.max(20, t.hp - 2);
+        }
+        const spreadChance = owner?.ordinances?.free_clinics ? 0.07 : 0.14;
+        if (ctx.rng() < spreadChance) {
+          const dirs = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ];
+          const [dx, dy] = dirs[Math.floor(ctx.rng() * dirs.length)];
+          if (inBounds(x + dx, y + dy)) {
+            const nt = ctx.tiles[y + dy][x + dx];
+            if (
+              nt.ownerCivId !== null &&
+              nt.blessedTimer <= 0 &&
+              nt.plagueTimer === 0 &&
+              UPGRADABLE_STRUCTURES.has(nt.structure) &&
+              !hasNearbyTile(ctx.tiles, nt.x, nt.y, 5, (s) => s.structure === 'hospital' && s.buildProgress >= 100)
+            ) {
+              nt.plagueTimer = 5;
             }
           }
         }
-        continue;
       }
+      continue;
+    }
 
-      if (t.structure === 'road' && t.ownerCivId !== null && !widenedRoadCivs.has(t.ownerCivId)) {
-        const roadOwner = ctx.getCiv(t.ownerCivId);
-        const tl = t.trafficLoad ?? 0;
-        if (roadOwner) {
-          if (t.level === 1 && tl >= 68 && roadOwner.stone >= 6 && roadOwner.gold >= 6 && ctx.rng() < 0.35) {
-            t.level = 2;
-            t.roadStyle = 'tree_avenue';
-            roadOwner.stone -= 3;
-            roadOwner.gold -= 3;
-            widenedRoadCivs.add(t.ownerCivId);
-          } else if (
-            t.level === 2 &&
-            tl >= 82 &&
-            roadOwner.era >= 2 &&
-            roadOwner.stone >= 10 &&
-            roadOwner.gold >= 10 &&
-            ctx.rng() < 0.25
-          ) {
-            t.level = 3;
-            t.roadStyle = roadOwner.era >= 3 && tl >= 88 ? 'highway' : 'bus_tram';
-            roadOwner.stone -= 5;
-            roadOwner.gold -= 6;
-            widenedRoadCivs.add(t.ownerCivId);
-          }
+    if (t.structure === 'road' && t.ownerCivId !== null && !widenedRoadCivs.has(t.ownerCivId)) {
+      const roadOwner = ctx.getCiv(t.ownerCivId);
+      const tl = t.trafficLoad ?? 0;
+      if (roadOwner) {
+        if (t.level === 1 && tl >= 68 && roadOwner.stone >= 6 && roadOwner.gold >= 6 && ctx.rng() < 0.35) {
+          t.level = 2;
+          t.roadStyle = 'tree_avenue';
+          roadOwner.stone -= 3;
+          roadOwner.gold -= 3;
+          widenedRoadCivs.add(t.ownerCivId);
+        } else if (
+          t.level === 2 &&
+          tl >= 82 &&
+          roadOwner.era >= 2 &&
+          roadOwner.stone >= 10 &&
+          roadOwner.gold >= 10 &&
+          ctx.rng() < 0.25
+        ) {
+          t.level = 3;
+          t.roadStyle = roadOwner.era >= 3 && tl >= 88 ? 'highway' : 'bus_tram';
+          roadOwner.stone -= 5;
+          roadOwner.gold -= 6;
+          widenedRoadCivs.add(t.ownerCivId);
         }
       }
+    }
 
-      if (t.ownerCivId === null || t.buildProgress < 100 || !UPGRADABLE_STRUCTURES.has(t.structure)) {
-        continue;
-      }
+    if (t.ownerCivId === null || t.buildProgress < 100 || !UPGRADABLE_STRUCTURES.has(t.structure)) {
+      continue;
+    }
 
-      const { hasRoad, hasWater, hasSupply, hasCivicAura, needsPower, hasPower } =
-        evaluateTileUpgradeFactors(ctx, t);
+    const { hasRoad, hasWater, hasSupply, hasCivicAura, needsPower, hasPower } =
+      evaluateTileUpgradeFactors(ctx, t);
 
-      const eligibleLevel: 1 | 2 | 3 =
-        hasRoad && hasWater && hasSupply && hasCivicAura && (!needsPower || hasPower)
-          ? 3
-          : hasRoad && hasWater && hasSupply
-            ? 2
-            : t.level;
+    const eligibleLevel: 1 | 2 | 3 =
+      hasRoad && hasWater && hasSupply && hasCivicAura && (!needsPower || hasPower)
+        ? 3
+        : hasRoad && hasWater && hasSupply
+          ? 2
+          : t.level;
 
-      if (eligibleLevel > t.level) {
-        t.level = (t.level + 1) as 1 | 2 | 3;
-        const mult = 1 + (t.structureEra - 1) * 0.35 + (t.level - 1) * 0.25;
-        t.maxHp = Math.round(STRUCTURE_DEFS[t.structure].maxHp * mult);
-        t.hp = t.maxHp;
-        ctx.markTileDirty?.(t.x, t.y);
-        ctx.spawnEffect({
-          type: 'spark',
-          x: t.x + 0.5,
-          y: t.y + 0.5,
-          timer: 0.55,
-          maxTimer: 0.55,
-          color: t.level === 3 ? '#fde047' : '#38bdf8',
-        });
-      }
+    if (eligibleLevel > t.level) {
+      t.level = (t.level + 1) as 1 | 2 | 3;
+      const mult = 1 + (t.structureEra - 1) * 0.35 + (t.level - 1) * 0.25;
+      t.maxHp = Math.round(STRUCTURE_DEFS[t.structure].maxHp * mult);
+      t.hp = t.maxHp;
+      ctx.markTileDirty?.(t.x, t.y);
+      ctx.spawnEffect({
+        type: 'spark',
+        x: t.x + 0.5,
+        y: t.y + 0.5,
+        timer: 0.55,
+        maxTimer: 0.55,
+        color: t.level === 3 ? '#fde047' : '#38bdf8',
+      });
     }
   }
 
@@ -2947,7 +3038,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     }
   }
 
-  syncMultiTileProgressAndLevels(ctx);
+  syncMultiTileProgressAndLevels(ctx, multiTilePrimaryList);
   for (const civ of ctx.civs) {
     const stat = counts.get(civ.id)!;
     if (stat.halls === 0) {
@@ -2956,6 +3047,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       continue;
     }
     civ.isAlive = true;
+    const civStructTiles = ownedStructTilesByCiv.get(civ.id) ?? [];
     const sys = systemsByCiv.get(civ.id) ?? createEmptyReport(ctx, civ);
     const ordinances = civ.ordinances ?? createDefaultOrdinances();
     const taxRate = civ.taxRate ?? 9;
@@ -2963,9 +3055,10 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     // Dense city blight outbreak risk if overcrowded without Hospital
     const blightChance = ordinances.free_clinics ? 0.016 : 0.035;
     if (civ.population >= 18 && stat.hospitals === 0 && ctx.rng() < blightChance && civ.capital) {
-      const victim = findFirstTile(
-        ctx.tiles,
-        (t) =>
+      let victim: Tile | undefined;
+      for (let si = 0; si < civStructTiles.length; si++) {
+        const t = civStructTiles[si];
+        if (
           t.ownerCivId === civ.id &&
           t.buildProgress >= 100 &&
           t.blessedTimer <= 0 &&
@@ -2975,7 +3068,11 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             t.structure === 'villa' ||
             t.structure === 'apartment' ||
             t.structure === 'farm')
-      );
+        ) {
+          victim = t;
+          break;
+        }
+      }
       if (victim) {
         victim.plagueTimer = 6;
         ctx.addChronicle(
@@ -3045,7 +3142,13 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
     // Organic RCI zoned development & density upgrades (always runs for all civs)
     const rciDemand = computeRciDemand(ctx, civ, sys);
-    processZonesForCiv(ctx, civ, rciDemand);
+    processZonesForCiv(
+      ctx,
+      civ,
+      rciDemand,
+      habitTilesByCiv.get(civ.id),
+      zonedTilesByCiv.get(civ.id)
+    );
 
     // Phase 1, 2 & 5 Municipal Transit, Dispatch & Freight Fleet Spawning
     const spawnFleetVehicle = (
@@ -3056,10 +3159,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       if (targetCap <= 0 || ctx.units.length >= 260) return;
       const existing = ctx.units.filter((u) => u.civId === civ.id && u.role === role).length;
       if (existing >= targetCap) return;
-      const homeTile = findFirstTile(
-        ctx.tiles,
-        (t) => t.ownerCivId === civ.id && t.buildProgress >= 100 && homePred(t)
-      );
+      let homeTile: Tile | undefined;
+      for (let si = 0; si < civStructTiles.length; si++) {
+        const t = civStructTiles[si];
+        if (t.ownerCivId === civ.id && t.buildProgress >= 100 && homePred(t)) {
+          homeTile = t;
+          break;
+        }
+      }
       if (!homeTile) return;
       ctx.spawnUnit({
         role,
@@ -3223,18 +3330,16 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       ).length;
       if (existingShips < cargoCap) {
         const activePorts: Tile[] = [];
-        for (let py = 0; py < MAP_SIZE; py++) {
-          for (let px = 0; px < MAP_SIZE; px++) {
-            const pt = ctx.tiles[py][px];
-            if (
-              pt.ownerCivId === civ.id &&
-              pt.structure === 'cargo_seaport' &&
-              pt.buildProgress >= 100 &&
-              isMultiTilePrimary(pt) &&
-              !pt.blockaded
-            ) {
-              activePorts.push(pt);
-            }
+        for (let si = 0; si < civStructTiles.length; si++) {
+          const pt = civStructTiles[si];
+          if (
+            pt.ownerCivId === civ.id &&
+            pt.structure === 'cargo_seaport' &&
+            pt.buildProgress >= 100 &&
+            isMultiTilePrimary(pt) &&
+            !pt.blockaded
+          ) {
+            activePorts.push(pt);
           }
         }
         const port = activePorts[existingShips % Math.max(1, activePorts.length)];
@@ -3360,10 +3465,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           role = 'villager';
         }
       } else if (role === 'airship') {
-        const port = findFirstTile(
-          ctx.tiles,
-          (t) => t.ownerCivId === civ.id && t.structure === 'airdock' && t.buildProgress >= 100
-        );
+        let port: Tile | undefined;
+        for (let si = 0; si < civStructTiles.length; si++) {
+          const t = civStructTiles[si];
+          if (t.ownerCivId === civ.id && t.structure === 'airdock' && t.buildProgress >= 100) {
+            port = t;
+            break;
+          }
+        }
         if (port) {
           spawnX = port.x + 0.5;
           spawnY = port.y + 0.5;
@@ -3418,13 +3527,11 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       }
       if (sys.unroadedBuildings > 0 && ctx.totalTicks % 2 === 1) {
         let repaired = 0;
-        for (let y = 0; y < MAP_SIZE && repaired < 2; y++) {
-          for (let x = 0; x < MAP_SIZE && repaired < 2; x++) {
-            const bt = ctx.tiles[y][x];
-            if (bt.ownerCivId === civ.id && bt.missingUtility === 'road') {
-              connectSiteToRoadNetwork(ctx, civ, bt);
-              repaired++;
-            }
+        for (let si = 0; si < civStructTiles.length && repaired < 2; si++) {
+          const bt = civStructTiles[si];
+          if (bt.ownerCivId === civ.id && bt.missingUtility === 'road') {
+            connectSiteToRoadNetwork(ctx, civ, bt);
+            repaired++;
           }
         }
       }

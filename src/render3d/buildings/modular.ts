@@ -8,36 +8,52 @@ import {
   P,
   Lot,
   RGB,
+  awning,
   band,
+  beacon,
   bench,
   car,
+  cargoCrates,
+  chamferedBlock,
+  chimneyStack,
+  clockFace,
+  cornice,
+  curtainTower,
+  decoCrown,
   domeOnDrum,
   fence,
   fountain,
+  glassAllowed,
+  groundPlaza,
+  hShapeBlock,
+  hvac,
+  jitteredCore,
+  lShapeBlock,
   lampPost,
   lawn,
+  lotMaterialKind,
+  lotWalls,
+  mansard,
+  mix,
   neighborLocalSides,
   pad,
+  parapet,
   pick,
+  pitchedRoof,
+  plinth,
   portico,
   rgb,
   roofClutter,
   roofGarden,
   shade,
+  tintCol,
+  uShapeCourtyardBlock,
   weatherCol,
   windowedBlock,
   windowsAround,
   MatKind,
-  curtainTower,
-  decoCrown,
-  lotMaterialKind,
-  lotWalls,
-  mansard,
-  tintCol,
-  beacon,
-  glassAllowed,
-  jitteredCore,
 } from './kit.ts';
+import { archFace } from './heroKit.ts';
 
 export type ModularStructureType =
   | 'house'
@@ -50,6 +66,10 @@ export type ModularStructureType =
   | 'emporium'
   | 'office_tower'
   | 'stock_exchange';
+
+const MUTED_GLASS = rgb('#86a2b4');
+const MUTED_SOLAR = rgb('#36414c');
+const BRONZE = shade(P.gold, 0.72);
 
 function buildHouse(lot: Lot): void {
   const { f, hu, hv, style, era, level, r, lit, abandoned, damaged } = lot;
@@ -67,33 +87,66 @@ function buildHouse(lot: Lot): void {
   if (style === 'medieval' || era <= 2) {
     const wall = wc(pick(P.stucco, r(1)));
     const roof = wc(era === 1 ? P.thatch : P.terracotta);
+    const timber = wc(P.timber);
     const h = FLOOR_H * (level >= 2 ? 1.55 : 1.15);
-    f.rbox(s, u0, v0, u1, v1, 0.008, h, wall, { top: roof });
-    // Timber framing bands
-    band(f, u0, v0, u1, v1, 0.008 + h * 0.55, 0.012, 0.005, wc(P.timber));
-    f.gable(s, (u0 + u1) / 2, 0.008 + h, (v0 + v1) / 2, u1 - u0, v1 - v0, 0.11, roof, true, 0.02);
-    f.box(s, u1 - 0.08, 0.008 + h, v0 + 0.06, 0.04, 0.14, 0.04, wc(P.bricks[0]));
-    windowsAround(f, u0, v0, u1, v1, [0.035], lot.tx * 97 + lot.ty, { bays: 2, lit: boarded ? 0 : lit, wFrac: 0.42 });
+    const bodyBase = 0.008;
+    const pTop = plinth(f, u0, v0, u1, v1, bodyBase, 0.024, wc(P.concrete[3]), 0.004);
+    f.rbox(s, u0, v0, u1, v1, bodyBase, h, wall, { top: roof });
+    // Timber bressummer beam + corner framing posts (clear of plinth & eave collar)
+    band(f, u0, v0, u1, v1, bodyBase + h * 0.56, 0.012, 0.005, timber);
+    const postH = Math.max(0.02, bodyBase + h - 0.005 - pTop);
+    for (const [pu, pv] of [[u0 + 0.004, v0 + 0.004], [u1 - 0.004, v0 + 0.004], [u0 + 0.004, v1 - 0.004], [u1 - 0.004, v1 - 0.004]]) {
+      f.box(s, pu, pTop, pv, 0.014, postH, 0.014, timber);
+    }
+    // Front door & step
+    f.rbox(s, -0.035, v1, 0.035, v1 + 0.024, bodyBase, 0.014, wc(P.concrete[2]));
+    f.face(s, 0, v1, 0, 1, -0.024, 0.024, pTop, pTop + 0.056, wc(P.door), 0, 0.004);
+    const winYs = level >= 2 ? [pTop + 0.006, bodyBase + h * 0.62] : [pTop + 0.006];
+    windowsAround(f, u0, v0, u1, v1, winYs, lot.tx * 97 + lot.ty, { bays: 2, lit: boarded ? 0 : lit, wFrac: 0.42, winH: FLOOR_H * 0.44 });
+    pitchedRoof(f, u0, v0, u1, v1, bodyBase + h, 0.11, roof, {
+      kind: 'gable',
+      ridgeU: true,
+      overhang: 0.024,
+      gableWall: wall,
+      trim: timber,
+      dormers: level >= 2 ? 1 : 0,
+      lit: boarded ? 0 : lit,
+      seed: lot.tx * 97 + lot.ty,
+      chimney: { u: u1 - 0.08, v: v0 + 0.07, col: wc(P.bricks[0]) },
+    });
   } else if (style === 'glass' || era >= 5) {
-    // Cantilevered modernist pavilion
+    // Cantilevered modernist pavilion with muted charcoal photovoltaic array
     const wall = wc(pick(P.modern, r(2)));
     const trim = wc(P.woodLight);
     const h1 = FLOOR_H * 1.1;
-    f.rbox(s, u0, v0, u1 - 0.06, v1, 0.008, h1, wall, { top: trim });
-    f.rbox(s, u0 + 0.04, v0 + 0.02, u1 + 0.02, v1 - 0.02, 0.008 + h1, FLOOR_H * 0.95, trim, { top: wc(P.flatRoof[0]) });
-    // Large modern glass strip
-    f.face(f.b.g, 0, v1, 0, 1, u0 + 0.04, u1 - 0.1, 0.025, 0.008 + h1 * 0.82, boarded ? rgb('#232a33') : P.winDay, lit > 0 && !boarded ? 0.4 : 0, 0.005);
-    windowsAround(f, u0 + 0.04, v0 + 0.02, u1 + 0.02, v1 - 0.02, [0.008 + h1 + 0.02], lot.tx * 67 + lot.ty, { bays: 2, lit: boarded ? 0 : lit, wFrac: 0.65 });
-    // Solar panel
-    f.rbox(f.b.g, u0 + 0.08, v0 + 0.08, u1 - 0.04, v1 - 0.08, 0.008 + h1 + FLOOR_H * 0.95, 0.008, rgb('#1d4ed8'));
+    const base = 0.008;
+    const pTop = plinth(f, u0, v0, u1 - 0.06, v1, base, 0.022, wc(P.concrete[2]), 0.004);
+    f.rbox(s, u0, v0, u1 - 0.06, v1, base, h1, wall, { top: trim });
+    const upY = base + h1;
+    const upH = FLOOR_H * 0.95;
+    f.rbox(s, u0 + 0.04, v0 + 0.02, u1 + 0.01, v1 - 0.02, upY, upH, trim, { top: wc(P.flatRoof[0]) });
+    // Front door & dark-steel framed modern glass strip
+    f.face(s, u1 - 0.085, v1, 0, 1, -0.022, 0.022, pTop, pTop + 0.056, wc(P.door), 0, 0.004);
+    f.face(f.b.g, 0, v1, 0, 1, u0 + 0.04, u1 - 0.12, pTop + 0.004, base + h1 * 0.84, boarded ? rgb('#232a33') : P.winDay, lit > 0 && !boarded ? 0.4 : 0, 0.005);
+    for (const mu of [u0 + 0.04, (u0 + u1 - 0.08) / 2, u1 - 0.12]) {
+      f.box(f.b.m, mu, pTop + 0.004, v1 + 0.003, 0.007, base + h1 * 0.84 - (pTop + 0.004), 0.007, P.steelDark);
+    }
+    windowsAround(f, u0 + 0.04, v0 + 0.02, u1 + 0.01, v1 - 0.02, [upY + 0.022], lot.tx * 67 + lot.ty, { bays: 2, lit: boarded ? 0 : lit, wFrac: 0.62 });
+    const roofY = upY + upH;
+    parapet(f, u0 + 0.04, v0 + 0.02, u1 + 0.01, v1 - 0.02, roofY, 0.018, 0.012, wc(P.concrete[2]));
+    // Muted dark-charcoal solar array framed by steel rails
+    f.rbox(f.b.m, u0 + 0.075, v0 + 0.075, u1 - 0.035, v1 - 0.075, roofY, 0.006, P.steel);
+    f.rbox(f.b.g, u0 + 0.082, v0 + 0.082, u1 - 0.042, v1 - 0.082, roofY + 0.006, 0.007, boarded ? rgb('#232a33') : MUTED_SOLAR);
   } else {
-    // Classical / Brick suburban home with porch & garage wing
+    // Classical / Brick suburban home with columned front porch, articulated roof & driveway
     const wall = wc(pick(style === 'brick' ? P.bricks : P.paint, r(3)));
     const roof = wc(r(4) > 0.5 ? P.slate : P.terracottaDark);
+    const trim = wc(P.white);
     const floors = level >= 3 ? 2 : 1;
-    const topY = windowedBlock(f, u0, v0, u1 - 0.05, v1 - 0.04, 0.008, floors, {
+    const bu1 = u1 - 0.05, bv1 = v1 - 0.04;
+    const topY = windowedBlock(f, u0, v0, bu1, bv1, 0.008, floors, {
       wall,
-      trim: wc(P.white),
+      trim,
       roof,
       bayW: 0.16,
       lit,
@@ -101,16 +154,36 @@ function buildHouse(lot: Lot): void {
       cornice: false,
       parapet: false,
     }, lot.tx * 73 + lot.ty);
-    if (r(5) > 0.45) f.hip(s, (u0 + u1 - 0.05) / 2, topY, (v0 + v1 - 0.04) / 2, u1 - u0 - 0.03, v1 - v0 - 0.02, 0.1, roof);
-    else f.gable(s, (u0 + u1 - 0.05) / 2, topY, (v0 + v1 - 0.04) / 2, u1 - u0 - 0.05, v1 - v0 - 0.04, 0.1, roof, true, 0.02);
-    // Front porch + steps
-    f.rbox(s, u0 + 0.06, v1 - 0.04, u1 - 0.1, v1 + 0.03, 0.008, 0.02, wc(P.limestone[1]));
-    f.rbox(s, u0 + 0.06, v1 - 0.04, u1 - 0.1, v1 + 0.03, 0.008 + FLOOR_H * 0.85, 0.012, roof);
-    if (!boarded && r(6) > 0.35) car(f, u1 - 0.04, v1 - 0.02, false, pick(P.cars, r(7)), 0.008);
+    pitchedRoof(f, u0, v0, bu1, bv1, topY, 0.1, roof, {
+      kind: r(5) > 0.45 ? 'hip' : 'gable',
+      ridgeU: true,
+      overhang: 0.024,
+      gableWall: wall,
+      trim,
+      dormers: floors >= 2 ? 1 : 0,
+      lit: boarded ? 0 : lit,
+      seed: lot.tx * 73 + lot.ty,
+      chimney: { u: bu1 - 0.07, v: v0 + 0.06, col: wc(P.bricks[0]) },
+    });
+    // Front door & grounded porch with supporting columns
+    const pu0 = u0 + 0.06, pu1 = u1 - 0.1;
+    const porchFloorTop = 0.028;
+    const porchRoofY = 0.008 + FLOOR_H * 0.85;
+    f.rbox(s, pu0, bv1, pu1, v1 + 0.03, 0.008, 0.02, wc(P.limestone[1]));
+    f.face(s, (pu0 + pu1) / 2, bv1, 0, 1, -0.022, 0.022, porchFloorTop, porchFloorTop + 0.056, wc(P.door), 0, 0.005);
+    const colH = porchRoofY - porchFloorTop;
+    for (const cu of [pu0 + 0.015, (pu0 + pu1) / 2, pu1 - 0.015]) {
+      f.box(s, cu, porchFloorTop, v1 + 0.018, 0.014, colH, 0.014, trim);
+    }
+    f.rbox(s, pu0 - 0.006, bv1 + 0.015, pu1 + 0.006, v1 + 0.04, porchRoofY, 0.012, roof, { top: shade(roof, 1.06) });
+    if (!boarded && r(6) > 0.35) {
+      pad(f, u1 - 0.085, v1 - 0.075, u1 + 0.005, v1 + 0.035, wc(P.paving), 0.008, 0.006);
+      car(f, u1 - 0.04, v1 - 0.02, false, pick(P.cars, r(7)), 0.014);
+    }
   }
   if (!boarded) {
-    f.tree(-hu + 0.08, hv - 0.09, 0.52, r(8));
-    if (hu > 0.6) f.tree(hu - 0.1, -hv + 0.1, 0.58, r(9), r(10) > 0.7);
+    f.tree(-hu + 0.1, hv - 0.1, 0.5, r(8));
+    if (hu > 0.6) f.tree(hu - 0.1, -hv + 0.1, 0.54, r(9), r(10) > 0.7);
   }
 }
 
@@ -132,9 +205,9 @@ function buildTownhouse(lot: Lot): void {
   for (let i = 0; i < bays; i++) {
     const bu0 = uStart + i * bayW + (i === 0 ? 0 : 0.006);
     const bu1 = uStart + (i + 1) * bayW - (i === bays - 1 ? 0 : 0.006);
-    const pal = style === 'brick' ? P.brownstone : style === 'glass' ? P.modern : style === 'classical' ? P.stucco : P.paint;
+    const pal = style === 'brick' ? P.brownstone : style === 'glass' ? P.modern : style === 'classical' ? P.stucco : i % 2 === 0 ? P.stucco : P.bricks;
     const wall = wc(tintCol(lot, pick(pal, r(20 + i)), 200 + i * 2));
-    const trim = wc(pick(P.limestone, r(30 + i)));
+    const trim = wc(style === 'medieval' ? P.timber : pick(P.limestone, r(30 + i)));
     const roofCol = wc(style === 'medieval' ? P.terracotta : P.slateDark);
     const fl = baseFloors + (i % 2 === 0 && r(40 + i) > 0.6 ? 1 : 0);
     const blind: number[] = [];
@@ -148,17 +221,47 @@ function buildTownhouse(lot: Lot): void {
       lit,
       boarded,
       blind,
-      cornice: true,
+      cornice: style !== 'medieval',
       parapet: style !== 'medieval',
     }, lot.tx * 131 + lot.ty * 17 + i);
-    // Front stoop
-    f.rbox(s, (bu0 + bu1) / 2 - 0.055, v1, (bu0 + bu1) / 2 + 0.055, v1 + 0.05, 0.008, 0.032, trim);
+    // 2-tier front stoop with wrought-iron railings & front door
+    const um = (bu0 + bu1) / 2;
+    f.rbox(s, um - 0.055, v1, um + 0.055, v1 + 0.05, 0.008, 0.016, shade(trim, 0.92));
+    f.rbox(s, um - 0.048, v1, um + 0.048, v1 + 0.034, 0.024, 0.016, trim);
+    f.face(s, um, v1, 0, 1, -0.02, 0.02, 0.04, 0.04 + 0.054, wc(P.door), 0, 0.005);
+    for (const su of [um - 0.048, um + 0.048]) {
+      f.box(f.b.m, su, 0.024, v1 + 0.044, 0.006, 0.036, 0.006, P.steelDark);
+      f.box(f.b.m, su, 0.054, v1 + 0.024, 0.006, 0.005, 0.042, P.steelDark);
+    }
+    // Optional projecting bay-window stack on brick/classical units
+    if ((style === 'brick' || style === 'classical') && r(45 + i) > 0.6 && fl >= 2 && bu1 - bu0 > 0.28) {
+      const bayU0 = um + 0.055, bayU1 = Math.min(bu1 - 0.03, um + 0.145);
+      if (bayU1 - bayU0 > 0.06) {
+        f.rbox(s, bayU0, v1, bayU1, v1 + 0.022, 0.04, (fl - 1) * FLOOR_H + 0.04, shade(wall, 0.96), { top: trim });
+      }
+    }
     if (style === 'medieval') {
-      f.gable(s, (bu0 + bu1) / 2, topY, (v0 + v1) / 2, bu1 - bu0, v1 - v0, 0.1, roofCol, false, 0.01);
+      pitchedRoof(f, bu0, v0, bu1, v1, topY, 0.1, roofCol, {
+        kind: 'gable',
+        ridgeU: false,
+        overhang: 0.0055,
+        gableWall: wall,
+        trim,
+        dormers: 1,
+        lit: boarded ? 0 : lit,
+        seed: lot.tx + i,
+        chimney: { u: bu1 - 0.045, v: v0 + 0.06, col: wc(P.bricks[0]) },
+      });
     } else if (style === 'classical') {
       mansard(f, bu0 + 0.005, v0 + 0.005, bu1 - 0.005, v1 - 0.005, topY + 0.04, 0.06, roofCol, lit, lot.tx + i);
-    } else if (i === 0 && r(50) > 0.65 && !boarded) {
-      roofClutter(f, bu0, v0, bu1, v1, topY, lot.tx + i, { tank: false, wall });
+      chimneyStack(f, bu1 - 0.045, v0 + 0.06, topY + 0.06, 0.07, wc(P.bricks[0]), 0.032);
+    } else {
+      if (r(50 + i) > 0.25 && !boarded) {
+        roofClutter(f, bu0, v0, bu1, v1, topY, lot.tx + i, { tank: false, wall });
+      }
+      if (i === 0 || r(52 + i) > 0.45) {
+        chimneyStack(f, bu1 - 0.04, v0 + 0.06, topY, 0.075, wc(P.bricks[0]), 0.032);
+      }
     }
   }
   if (!boarded && r(55) > 0.5) lampPost(f, 0, hv - 0.04, 0.008, 0.085, lit > 0);
@@ -177,9 +280,11 @@ function buildVilla(lot: Lot): void {
   const trim = wc(P.limestone[2]);
   const roof = wc(style === 'glass' ? P.flatRoof[0] : style === 'brick' ? P.slate : P.terracotta);
   const fl = Math.min(3, 1 + Math.ceil(level * 0.7));
+  const isModern = style === 'glass' || lot.era > 3;
 
-  // Main rear pavilion + two courtyard wings (U-shape)
-  const backV0 = v0, backV1 = v0 + (v1 - v0) * 0.56;
+  // Main rear pavilion + two courtyard wings (U-shape with non-overlapping blind abutments)
+  const backV0 = v0, backV1 = v0 + (v1 - v0) * 0.54;
+  const mainFh = fl === 1 ? FLOOR_H * 1.12 : FLOOR_H;
   const topY = windowedBlock(f, u0, backV0, u1, backV1, 0.008, fl, {
     wall,
     trim,
@@ -187,57 +292,103 @@ function buildVilla(lot: Lot): void {
     bayW: 0.15,
     lit,
     boarded,
-    parapet: style === 'glass' || lot.era > 3,
+    floorH: mainFh,
+    cornice: isModern,
+    parapet: isModern,
   }, lot.tx * 83 + lot.ty);
-  // Left & right wings
+  // Left & right wings inset on outer u by 0.003, offset +0.002 from backV1, blind: [2]
   const wingW = (u1 - u0) * 0.3;
-  const wTop = windowedBlock(f, u0, backV1, u0 + wingW, v1 - 0.04, 0.008, Math.max(1, fl - 1), {
-    wall,
+  const wingFl = Math.max(1, fl - 1);
+  const wingFh = wingFl === fl ? FLOOR_H * 0.86 : FLOOR_H;
+  const wV0 = backV1 + 0.002, wV1 = v1 - 0.04;
+  const wTop = windowedBlock(f, u0 + 0.003, wV0, u0 + wingW, wV1, 0.008, wingFl, {
+    wall: shade(wall, 0.98),
     trim,
     roof,
     bayW: 0.14,
     lit,
     boarded,
-    parapet: style === 'glass' || lot.era > 3,
+    floorH: wingFh,
+    blind: [2],
+    cornice: isModern,
+    parapet: isModern,
   }, lot.tx * 89 + lot.ty);
-  windowedBlock(f, u1 - wingW, backV1, u1, v1 - 0.04, 0.008, Math.max(1, fl - 1), {
-    wall,
+  windowedBlock(f, u1 - wingW, wV0, u1 - 0.003, wV1, 0.008, wingFl, {
+    wall: shade(wall, 0.98),
     trim,
     roof,
     bayW: 0.14,
     lit,
     boarded,
-    parapet: style === 'glass' || lot.era > 3,
+    floorH: wingFh,
+    blind: [2],
+    cornice: isModern,
+    parapet: isModern,
   }, lot.tx * 91 + lot.ty);
 
-  if (style !== 'glass' && lot.era <= 3) {
-    f.hip(s, (u0 + u1) / 2, topY, (backV0 + backV1) / 2, u1 - u0 + 0.02, backV1 - backV0 + 0.02, 0.1, roof);
-    f.hip(s, u0 + wingW / 2, wTop, (backV1 + v1 - 0.04) / 2, wingW + 0.01, v1 - 0.04 - backV1 + 0.02, 0.07, roof);
-    f.hip(s, u1 - wingW / 2, wTop, (backV1 + v1 - 0.04) / 2, wingW + 0.01, v1 - 0.04 - backV1 + 0.02, 0.07, roof);
+  if (!isModern) {
+    pitchedRoof(f, u0, backV0, u1, backV1, topY, 0.1, roof, {
+      kind: 'hip',
+      overhang: 0.022,
+      trim,
+      dormers: fl >= 2 ? 1 : 0,
+      lit: boarded ? 0 : lit,
+      seed: lot.tx * 83 + lot.ty,
+      chimney: { u: u1 - 0.09, v: backV0 + 0.06, col: wc(P.bricks[0]) },
+    });
+    chimneyStack(f, u0 + 0.09, backV0 + 0.06, topY + 0.04, 0.085, wc(P.bricks[0]), 0.036);
+    pitchedRoof(f, u0 + 0.003, wV0, u0 + wingW, wV1, wTop, 0.068, roof, { kind: 'hip', overhang: 0.014, trim });
+    pitchedRoof(f, u1 - wingW, wV0, u1 - 0.003, wV1, wTop, 0.068, roof, { kind: 'hip', overhang: 0.014, trim });
+    // 4-column courtyard loggia arcade along backV1
+    const cSpan = u1 - wingW - (u0 + wingW) - 0.04;
+    if (cSpan > 0.12) {
+      const lU0 = -cSpan / 2, lU1 = cSpan / 2;
+      for (let k = 0; k < 4; k++) {
+        const cu = lU0 + (k / 3) * cSpan;
+        f.cyl(s, cu, 0.015, backV1 + 0.036, 0.011, FLOOR_H * 0.72, trim, 6);
+      }
+      f.rbox(s, lU0 - 0.01, backV1 + 0.004, lU1 + 0.01, backV1 + 0.048, 0.015 + FLOOR_H * 0.72, 0.014, roof, { top: shade(roof, 1.06) });
+    }
+  } else {
+    // Modernist villa accents: wood soffit bands, pergola & roof garden/HVAC
+    band(f, u0, backV0, u1, backV1, topY - 0.01, 0.012, 0.018, wc(P.woodLight));
+    if (!boarded) {
+      roofClutter(f, u0, backV0, u1, backV1, topY, lot.tx * 5 + lot.ty, { green: r(11) > 0.4, tank: false, wall });
+      // Timber pergola over courtyard edge
+      const pW = Math.min(0.18, (u1 - u0 - wingW * 2) * 0.7);
+      if (pW > 0.08) {
+        for (const pu of [-pW / 2, pW / 2]) f.box(s, pu, 0.015, backV1 + 0.045, 0.012, FLOOR_H * 0.76, 0.012, wc(P.woodLight));
+        for (let b = 0; b < 4; b++) {
+          const bv = backV1 + 0.015 + (b / 3) * 0.045;
+          f.rbox(s, -pW / 2 - 0.01, bv - 0.005, pW / 2 + 0.01, bv + 0.005, 0.015 + FLOOR_H * 0.76, 0.01, wc(P.woodLight));
+        }
+      }
+    }
   }
-  // Courtyard stone terrace & swimming pool
-  pad(f, u0 + wingW, backV1, u1 - wingW, v1 - 0.03, wc(P.limestone[2]), 0.008, 0.007);
+  // Courtyard stone terrace, walkway & swimming pool
+  pad(f, u0 + wingW + 0.002, backV1 + 0.002, u1 - wingW - 0.002, v1 - 0.03, wc(P.limestone[2]), 0.008, 0.007);
+  f.rbox(s, -0.045, v1 - 0.03, 0.045, hv - 0.025, 0.008, 0.006, trim);
+  // Stone gate piers flanking front fence gap
+  for (const gu of [-0.11, 0.11]) f.box(s, gu, 0.008, hv - 0.028, 0.04, 0.056, 0.04, trim);
   if (!boarded) {
     const pw = (u1 - u0 - wingW * 2) * 0.65;
     if (pw > 0.08) {
-      f.rbox(s, -pw / 2 - 0.01, backV1 + 0.04, pw / 2 + 0.01, v1 - 0.07, 0.014, 0.008, trim);
-      f.rbox(f.b.g, -pw / 2, backV1 + 0.05, pw / 2, v1 - 0.08, 0.016, 0.007, P.water);
+      f.rbox(s, -pw / 2 - 0.01, backV1 + 0.055, pw / 2 + 0.01, v1 - 0.065, 0.015, 0.007, trim);
+      f.rbox(f.b.g, -pw / 2, backV1 + 0.065, pw / 2, v1 - 0.075, 0.016, 0.008, P.water);
     }
-    f.tree(-hu + 0.07, hv - 0.08, 0.55, r(12), style === 'classical');
-    f.tree(hu - 0.07, hv - 0.08, 0.55, r(13), style === 'classical');
+    f.tree(-hu + 0.1, hv - 0.1, 0.5, r(12), style === 'classical');
+    f.tree(hu - 0.1, hv - 0.1, 0.5, r(13), style === 'classical');
   }
 }
 
 function buildApartment(lot: Lot): void {
   const { f, hu, hv, style, level, density, era, r, lit, abandoned, damaged } = lot;
-  const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
 
   const area = lot.w * lot.h;
   const historic = style === 'medieval' || era <= 2;
-  // Height falloff from the district core (ref1: low-rise fabric stepping down to the edge).
   const core = jitteredCore(lot);
   const floors = Math.min(
     18,
@@ -245,50 +396,93 @@ function buildApartment(lot: Lot): void {
     Math.max(3, 2 + level * 2 + density + (area >= 4 ? 3 : 0) + (r(1) > 0.6 ? 1 : 0))
   );
   let mk: MatKind = historic || style === 'pantheon' ? 'brick' : lotMaterialKind(lot);
-  // 30% of non-core residential lots become 3-5 floor brownstone rows
   const lowRise = !historic && style !== 'pantheon' && core < 0.6 && r(21) < 0.3;
   if (lowRise) mk = 'brownstone';
-  // occasional front setback with forecourt + street tree on small lots
   const sb = !historic && area < 4 && r(17) < 0.3 ? 0.05 : 0;
-  // 1x1 non-core lots: ~70% coverage footprint with side gaps and an occasional courtyard tree
   const gap = !historic && area < 2 && core < 0.7 ? 0.05 : 0;
   const u0 = -hu + MARGIN + gap, u1 = hu - MARGIN - gap, v0 = -hv + MARGIN + gap, v1 = hv - MARGIN - gap - sb;
-  if (sb > 0 && !boarded) f.tree(hu - 0.1, hv - 0.06, 0.5, r(18));
-  if (gap > 0 && !boarded && r(22) < 0.33) f.tree(-hu + 0.09, -hv + 0.09, 0.45, r(23));
+  if (sb > 0 && !boarded) f.tree(hu - 0.1, hv - 0.08, 0.48, r(18));
+  if (gap > 0 && !boarded && r(22) < 0.33) f.tree(-hu + 0.1, -hv + 0.1, 0.44, r(23));
+
+  const arch = r(26);
+  const seed = lot.tx * 101 + lot.ty;
 
   if (historic) {
-    // Courtyard insula
+    // Articulated perimeter courtyard insula (non-overlapping 4 wings + terracotta pitched roofs)
     const wall = wc(pick(P.bricks, r(2)));
+    const trim = wc(P.limestone[1]);
     const roof = wc(P.terracotta);
     const fl = Math.min(5, floors);
-    const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, fl, {
-      wall,
-      trim: wc(P.limestone[1]),
-      roof,
-      shop: true,
-      awning: pick(P.awnings, r(3)),
-      lit,
-      boarded,
-      parapet: false,
-    }, lot.tx * 101 + lot.ty);
-    f.hip(s, 0, topY, 0, u1 - u0 + 0.02, v1 - v0 + 0.02, 0.12, roof);
+    const du = u1 - u0, dv = v1 - v0;
+    const wD = Math.min(du, dv) * 0.32;
+    if (du > 0.64 && dv > 0.64) {
+      const fTop = windowedBlock(f, u0, v1 - wD, u1, v1, 0.008, fl, {
+        wall, trim, roof, shop: true, awning: pick(P.awnings, r(3)), lit, boarded, cornice: false, parapet: false,
+      }, seed);
+      const bTop = windowedBlock(f, u0, v0, u1, v0 + wD, 0.008, fl, {
+        wall, trim, roof, lit, boarded, cornice: false, parapet: false,
+      }, seed + 5);
+      const sideFl = Math.max(1, fl - 1);
+      const sideFh = sideFl === fl ? FLOOR_H * 0.86 : FLOOR_H;
+      const sv0 = v0 + wD + 0.002, sv1 = v1 - wD - 0.002;
+      const sTopL = windowedBlock(f, u0 + 0.003, sv0, u0 + wD, sv1, 0.008, sideFl, {
+        wall: shade(wall, 0.98), trim, roof, lit, boarded, blind: [0, 2], floorH: sideFh, cornice: false, parapet: false,
+      }, seed + 11);
+      windowedBlock(f, u1 - wD, sv0, u1 - 0.003, sv1, 0.008, sideFl, {
+        wall: shade(wall, 0.98), trim, roof, lit, boarded, blind: [0, 2], floorH: sideFh, cornice: false, parapet: false,
+      }, seed + 17);
+      pitchedRoof(f, u0, v1 - wD, u1, v1, fTop, 0.09, roof, { kind: 'hip', overhang: 0.016, trim, dormers: 2, lit: boarded ? 0 : lit, seed, chimney: { u: u1 - 0.08, v: v1 - wD * 0.5, col: wc(P.bricks[0]) } });
+      pitchedRoof(f, u0, v0, u1, v0 + wD, bTop, 0.09, roof, { kind: 'hip', overhang: 0.016, trim, chimney: { u: u0 + 0.08, v: v0 + wD * 0.5, col: wc(P.bricks[0]) } });
+      pitchedRoof(f, u0 + 0.003, sv0, u0 + wD, sv1, sTopL, 0.06, roof, { kind: 'gable', ridgeU: false, overhang: 0.01, trim, gableWall: wall });
+      pitchedRoof(f, u1 - wD, sv0, u1 - 0.003, sv1, sTopL, 0.06, roof, { kind: 'gable', ridgeU: false, overhang: 0.01, trim, gableWall: wall });
+      groundPlaza(f, u0 + wD + 0.004, sv0 + 0.002, u1 - wD - 0.004, sv1 - 0.002, 0.008, { col: wc(P.lawn), curb: trim, benches: !boarded });
+      if (!boarded && du > 0.8) f.tree(0, 0, 0.45, r(29));
+    } else {
+      const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, fl, {
+        wall, trim, roof, shop: true, awning: pick(P.awnings, r(3)), lit, boarded, cornice: false, parapet: false,
+      }, seed);
+      pitchedRoof(f, u0, v0, u1, v1, topY, 0.11, roof, {
+        kind: r(4) > 0.45 ? 'clipped_gable' : 'hip',
+        overhang: 0.022,
+        gableWall: wall,
+        trim,
+        dormers: 2,
+        lit: boarded ? 0 : lit,
+        seed,
+        chimney: true,
+      });
+    }
   } else if (mk === 'glass') {
-    // Sleek curtain-wall podium + glass tower (setbacks on taller ones)
     const podiumFl = Math.min(3, Math.ceil(floors * 0.25));
-    const pTop = windowedBlock(f, u0, v0, u1, v1, 0.008, podiumFl, {
-      wall: wc(P.concrete[1]),
-      trim: wc(P.steel),
-      roof: wc(P.flatRoof[1]),
-      shop: true,
-      awning: pick(P.awnings, r(4)),
-      lit,
-      boarded,
-    }, lot.tx * 103 + lot.ty);
     const tFl = Math.max(3, floors - podiumFl);
-    const ins = (u1 - u0) * 0.09;
-    curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, v1 - ins, pTop, tFl, { boarded, setbacks: tFl >= 9 && r(19) < 0.4, needle: tFl >= 13 && r(20) < 0.35 });
+    if (arch >= 0.78 && u1 - u0 > 0.65) {
+      // Chamfered podium + asymmetric offset curtain tower with roof garden terrace
+      const pTop = chamferedBlock(f, u0, v0, u1, v1, 0.008, podiumFl, 0.1, {
+        wall: wc(P.concrete[1]), trim: wc(P.steel), roof: wc(P.flatRoof[1]), shop: true, lit, boarded,
+      }, seed + 3);
+      const ins = (u1 - u0) * 0.1;
+      const offV1 = Math.max(v0 + ins + 0.28, v1 - (v1 - v0) * 0.26);
+      curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, offV1, pTop, tFl, { boarded, setbacks: tFl >= 9 && r(19) < 0.4, needle: tFl >= 13 && r(20) < 0.35 });
+      if (!boarded && v1 - offV1 > 0.14) roofGarden(f, u0 + ins + 0.02, offV1 + 0.02, u1 - ins - 0.02, v1 - 0.04, pTop, lot.tx + 7);
+    } else if (arch >= 0.28 && arch < 0.54 && u1 - u0 > 0.64) {
+      // L-shaped podium + corner plaza + glass tower
+      const l = lShapeBlock(f, u0, v0, u1, v1, 0.008, podiumFl, {
+        wall: wc(P.concrete[1]), trim: wc(P.steel), roof: wc(P.flatRoof[1]), shop: true, lit, boarded, flipU: r(27) > 0.5, courtyardCol: wc(P.limestone[2]), seed,
+      });
+      if (!boarded) {
+        const cu = (l.courtRect[0] + l.courtRect[2]) / 2, cv = (l.courtRect[1] + l.courtRect[3]) / 2;
+        f.tree(cu, cv, 0.44, r(28));
+      }
+      const ins = 0.06;
+      curtainTower(lot, l.mainRect[0] + ins, l.mainRect[1] + ins, l.mainRect[2] - ins, l.mainRect[3] - ins, l.topY, tFl, { boarded, setbacks: tFl >= 9 && r(19) < 0.4 });
+    } else {
+      const pTop = windowedBlock(f, u0, v0, u1, v1, 0.008, podiumFl, {
+        wall: wc(P.concrete[1]), trim: wc(P.steel), roof: wc(P.flatRoof[1]), shop: true, awning: pick(P.awnings, r(4)), lit, boarded,
+      }, lot.tx * 103 + lot.ty);
+      const ins = (u1 - u0) * 0.09;
+      curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, v1 - ins, pTop, tFl, { boarded, setbacks: tFl >= 9 && r(19) < 0.4, needle: tFl >= 13 && r(20) < 0.35 });
+    }
   } else if (style === 'pantheon') {
-    // Terraced white eco-arcology with planted setbacks
     let cy = 0.008;
     let inset = 0;
     const tiers = area >= 4 ? 3 : 2;
@@ -296,58 +490,122 @@ function buildApartment(lot: Lot): void {
       const tu0 = u0 + inset, tu1 = u1 - inset, tv0 = v0 + inset, tv1 = v1 - inset;
       const tierFl = Math.max(2, Math.round(floors / tiers));
       const nextY = windowedBlock(f, tu0, tv0, tu1, tv1, cy, tierFl, {
-        wall: wc(P.marble[t % P.marble.length]),
-        trim: wc(P.limestone[2]),
-        roof: wc(P.greenRoof[0]),
-        shop: t === 0,
-        lit,
-        boarded,
+        wall: wc(P.marble[t % P.marble.length]), trim: wc(P.limestone[2]), roof: wc(P.greenRoof[0]), shop: t === 0, lit, boarded,
       }, lot.tx * 107 + lot.ty + t);
       if (!boarded) roofGarden(f, tu0 + 0.02, tv0 + 0.02, tu1 - 0.02, tv1 - 0.02, nextY, lot.tx + t);
       cy = nextY;
       inset += Math.min(0.14, (u1 - u0) * 0.14);
     }
   } else {
-    // Masonry mid/high-rise: material, tint, setbacks and crown vary per lot (ref1 mix of brick / stone / brownstone)
+    // Masonry mid/high-rise with courtyard, L-shape, H/U-shape, chamfered, and asymmetric podium variety
     const { wall: w0, trim: t0 } = lotWalls(lot, mk);
     const wall = wc(w0);
     const trim = wc(t0);
     const roof = wc(pick(P.flatRoof, r(10)));
     const fl = mk === 'brownstone' ? Math.max(3, Math.min(5, floors)) : floors;
-    const setback = (fl >= 7 && r(14) < 0.55) || (area >= 4 && fl >= 7);
-    const lowerFl = setback ? Math.max(4, Math.ceil(fl * 0.55)) : fl;
-    const topLow = windowedBlock(f, u0, v0, u1, v1, 0.008, lowerFl, {
-      wall,
-      trim,
-      roof,
-      shop: true,
-      awning: pick(P.awnings, r(11)),
-      piers: mk === 'brick' && lowerFl >= 5,
-      lit,
-      boarded,
-    }, lot.tx * 109 + lot.ty);
-    let topY = topLow;
-    let tu0 = u0, tu1 = u1, tv0 = v0, tv1 = v1;
-    if (setback) {
-      const ins = (u1 - u0) * 0.15;
-      tu0 = u0 + ins; tu1 = u1 - ins; tv0 = v0 + ins; tv1 = v1 - ins;
-      topY = windowedBlock(f, tu0, tv0, tu1, tv1, topLow, fl - lowerFl, {
-        wall: shade(wall, 1.04),
-        trim,
-        roof,
-        piers: true,
-        lit,
-        boarded,
-      }, lot.tx * 113 + lot.ty);
-    }
-    if (!boarded) {
-      if (fl > 9 && (mk === 'limestone' || mk === 'brick' || mk === 'concrete') && r(24) < 0.2) {
-        decoCrown(f, tu0, tv0, tu1, tv1, topY, wall, trim, lit, lot.tx * 7 + lot.ty);
-      } else if ((mk === 'brick' || mk === 'brownstone') && !setback && fl <= 9 && r(15) < 0.25) {
-        mansard(f, tu0 - 0.002, tv0 - 0.002, tu1 + 0.002, tv1 + 0.002, topY + 0.04, 0.07, wc(P.slate), lit, lot.tx * 3 + lot.ty);
-      } else if (r(16) < 0.92) {
-        roofClutter(f, tu0, tv0, tu1, tv1, topY, lot.tx * 29 + lot.ty, { green: r(12) < 0.25, tank: r(13) < 0.34, wall });
-        if (fl > 12 && lit > 0) beacon(f, (tu0 + tu1) / 2, (tv0 + tv1) / 2, topY + 0.055);
+    const awningCol = pick(P.awnings, r(11));
+
+    if (area >= 2 && arch < 0.28) {
+      // Multi-tile Perimeter Courtyard Insula
+      const du = u1 - u0, dv = v1 - v0;
+      const wD = Math.min(du, dv) * 0.28;
+      const fTop = windowedBlock(f, u0, v1 - wD, u1, v1, 0.008, fl, {
+        wall, trim, roof, shop: true, awning: awningCol, piers: mk === 'brick', lit, boarded,
+      }, seed);
+      const bTop = windowedBlock(f, u0, v0, u1, v0 + wD, 0.008, fl, {
+        wall, trim, roof, piers: mk === 'brick', lit, boarded,
+      }, seed + 7);
+      const sv0 = v0 + wD + 0.002, sv1 = v1 - wD - 0.002;
+      windowedBlock(f, u0 + 0.003, sv0, u0 + wD, sv1, 0.008, Math.max(2, fl - 1), {
+        wall: shade(wall, 0.98), trim, roof, lit, boarded, blind: [0, 2],
+      }, seed + 13);
+      windowedBlock(f, u1 - wD, sv0, u1 - 0.003, sv1, 0.008, Math.max(2, fl - 1), {
+        wall: shade(wall, 0.98), trim, roof, lit, boarded, blind: [0, 2],
+      }, seed + 19);
+      groundPlaza(f, u0 + wD + 0.004, sv0 + 0.002, u1 - wD - 0.004, sv1 - 0.002, 0.008, {
+        col: wc(P.limestone[2]), curb: trim, fountain: !boarded, benches: !boarded, lit: lit > 0,
+      });
+      if (!boarded) {
+        roofClutter(f, u0, v1 - wD, u1, v1, fTop, seed, { wall });
+        roofClutter(f, u0, v0, u1, v0 + wD, bTop, seed + 3, { green: r(12) < 0.3, wall });
+      }
+    } else if (arch < 0.54) {
+      // L-Shape Wing + Pocket Forecourt
+      const l = lShapeBlock(f, u0, v0, u1, v1, 0.008, fl, {
+        wall, trim, roof, shop: true, awning: awningCol, piers: mk === 'brick' && fl >= 5, lit, boarded, flipU: r(27) > 0.5, seed,
+      });
+      if (!boarded) {
+        groundPlaza(f, l.courtRect[0], l.courtRect[1], l.courtRect[2], l.courtRect[3], 0.008, {
+          col: wc(P.limestone[2]), curb: trim, benches: true, lamps: true, lit: lit > 0,
+        });
+        const cu = (l.courtRect[0] + l.courtRect[2]) / 2, cv = (l.courtRect[1] + l.courtRect[3]) / 2;
+        if (l.courtRect[2] - l.courtRect[0] > 0.18) f.tree(cu, cv, 0.45, r(31));
+        if (fl > 9 && (mk === 'limestone' || mk === 'brick') && r(24) < 0.3) {
+          decoCrown(f, l.mainRect[0], l.mainRect[1], l.mainRect[2], l.mainRect[3], l.topY, wall, trim, lit, seed);
+        } else {
+          roofClutter(f, l.mainRect[0], l.mainRect[1], l.mainRect[2], l.mainRect[3], l.topY, seed, { green: r(12) < 0.25, tank: r(13) < 0.34, wall });
+        }
+      }
+    } else if (arch < 0.78) {
+      // H-Shape (large) or U-Shape Courtyard (1x1)
+      if (area >= 2 || u1 - u0 > 0.76) {
+        const h = hShapeBlock(f, u0, v0, u1, v1, 0.008, fl, {
+          wall, trim, roof, shop: true, awning: awningCol, piers: mk === 'brick', lit, boarded, seed,
+        });
+        if (!boarded) {
+          const wW = (u1 - u0) * 0.31;
+          groundPlaza(f, u0 + wW + 0.004, v1 - (v1 - v0) * 0.22 + 0.004, u1 - wW - 0.004, v1, 0.008, {
+            col: wc(P.limestone[2]), curb: trim, planters: true, lamps: true, lit: lit > 0,
+          });
+          roofClutter(f, u0, v0, u0 + wW, v1, h.topY, seed + 5, { wall });
+          roofClutter(f, u1 - wW, v0, u1, v1, h.topY, seed + 9, { tank: r(13) < 0.4, wall });
+        }
+      } else {
+        const uRes = uShapeCourtyardBlock(f, u0, v0, u1, v1, 0.008, fl, {
+          wall, trim, roof, shop: true, awning: awningCol, piers: mk === 'brick', lit, boarded, seed,
+        });
+        if (!boarded) {
+          groundPlaza(f, uRes.courtRect[0], uRes.courtRect[1], uRes.courtRect[2], uRes.courtRect[3], 0.008, {
+            col: wc(P.limestone[2]), curb: trim, planters: true, benches: true,
+          });
+          roofClutter(f, u0, v0, u1, v0 + (v1 - v0) * 0.48, uRes.topY, seed + 7, { green: r(12) < 0.25, wall });
+        }
+      }
+    } else {
+      // Corner-Chamfered / Asymmetric Offset Podium-Terrace
+      const lowerFl = fl >= 6 ? Math.max(2, Math.ceil(fl * 0.45)) : fl;
+      const topLow = windowedBlock(f, u0, v0, u1, v1, 0.008, lowerFl, {
+        wall, trim, roof, shop: true, awning: awningCol, piers: mk === 'brick' && lowerFl >= 5, lit, boarded,
+      }, lot.tx * 109 + lot.ty);
+      let topY = topLow;
+      let tu0 = u0, tu1 = u1, tv0 = v0, tv1 = v1;
+      if (fl >= 6) {
+        const remFl = fl - lowerFl;
+        if (r(28) > 0.5) {
+          const ins = (u1 - u0) * 0.12;
+          tu0 = u0 + ins; tu1 = u1 - ins; tv0 = v0 + ins; tv1 = v1 - ins;
+          topY = chamferedBlock(f, tu0, tv0, tu1, tv1, topLow, remFl, (tu1 - tu0) * 0.16, {
+            wall: shade(wall, 1.04), trim, roof, piers: true, lit, boarded,
+          }, lot.tx * 113 + lot.ty);
+        } else {
+          // Asymmetric offset tower pushed toward -v leaving front roof terrace
+          const ins = (u1 - u0) * 0.1;
+          tu0 = u0 + ins; tu1 = u1 - ins; tv0 = v0 + 0.04; tv1 = Math.max(tv0 + 0.26, v1 - (v1 - v0) * 0.28);
+          topY = windowedBlock(f, tu0, tv0, tu1, tv1, topLow, remFl, {
+            wall: shade(wall, 1.04), trim, roof, piers: true, lit, boarded,
+          }, lot.tx * 113 + lot.ty);
+          if (!boarded && v1 - tv1 > 0.14) roofGarden(f, u0 + 0.03, tv1 + 0.02, u1 - 0.03, v1 - 0.03, topLow, lot.tx + 11);
+        }
+      }
+      if (!boarded) {
+        if (fl > 9 && (mk === 'limestone' || mk === 'brick' || mk === 'concrete') && r(24) < 0.25) {
+          decoCrown(f, tu0, tv0, tu1, tv1, topY, wall, trim, lit, lot.tx * 7 + lot.ty);
+        } else if ((mk === 'brick' || mk === 'brownstone') && fl < 6 && r(15) < 0.3) {
+          mansard(f, tu0 - 0.002, tv0 - 0.002, tu1 + 0.002, tv1 + 0.002, topY + 0.04, 0.07, wc(P.slate), lit, lot.tx * 3 + lot.ty);
+        } else if (r(16) < 0.92) {
+          roofClutter(f, tu0, tv0, tu1, tv1, topY, lot.tx * 29 + lot.ty, { green: r(12) < 0.25, tank: r(13) < 0.34, wall });
+          if (fl > 12 && lit > 0) beacon(f, (tu0 + tu1) / 2, (tv0 + tv1) / 2, topY, 0.08);
+        }
       }
     }
   }
@@ -362,11 +620,14 @@ function buildMarket(lot: Lot): void {
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.gravel));
+  groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, {
+    col: wc(P.gravel),
+    curb: wc(P.limestone[1]),
+  });
 
   const variant = Math.floor(r(1) * 3);
   if (variant === 0 && style !== 'glass') {
-    // Open-air striped market stalls + fountain
+    // Open-air striped market stalls with cargo crates & ridge-attached lanterns
     const cols = Math.max(2, Math.round(hu * 2));
     const rows = Math.max(2, Math.round(hv * 2));
     for (let i = 0; i < cols; i++) {
@@ -375,36 +636,98 @@ function buildMarket(lot: Lot): void {
         const su = -hu + 0.22 + i * ((hu * 2 - 0.44) / Math.max(1, cols - 1));
         const sv = -hv + 0.22 + j * ((hv * 2 - 0.44) / Math.max(1, rows - 1));
         const aw = wc(pick(P.awnings, r(10 + i * 3 + j)));
-        f.box(s, su, 0.008, sv, 0.18, 0.045, 0.12, wc(P.woodLight));
+        // Stone/timber stall counter
+        f.box(s, su, 0.011, sv, 0.18, 0.045, 0.12, wc(P.woodLight), { top: wc(P.wood) });
         for (const [du, dv] of [[-0.08, -0.05], [0.08, -0.05], [-0.08, 0.05], [0.08, 0.05]]) {
-          f.box(s, su + du, 0.053, sv + dv, 0.01, 0.055, 0.01, wc(P.timber));
+          f.box(s, su + du, 0.056, sv + dv, 0.01, 0.055, 0.01, wc(P.timber));
         }
-        f.gable(s, su, 0.108, sv, 0.2, 0.14, 0.045, aw, true, 0.01);
-        if (lit > 0 && !boarded) f.box(f.b.e, su, 0.095, sv, 0.03, 0.015, 0.03, rgb('#fde68a'), { e: 1 });
+        // Ridge beam + pitched canopy (eave overhang + valance)
+        f.box(s, su, 0.111, sv, 0.17, 0.008, 0.01, wc(P.timber));
+        pitchedRoof(f, su - 0.095, sv - 0.065, su + 0.095, sv + 0.065, 0.111, 0.042, aw, {
+          kind: 'gable',
+          ridgeU: true,
+          overhang: 0.01,
+          thickness: 0.008,
+          trim: shade(aw, 0.8),
+          gableWall: shade(aw, 0.85),
+          ridgeCap: false,
+        });
+        // Hanging warm lantern mounted directly onto ridge beam underside (zero floating)
+        if (lit > 0 && !boarded) {
+          f.box(f.b.m, su, 0.103, sv, 0.008, 0.012, 0.008, P.steelDark);
+          f.box(f.b.e, su, 0.091, sv, 0.022, 0.014, 0.022, rgb('#ffd890'), { e: 0.9 });
+        }
+        if (!boarded && (i + j) % 2 === 0) {
+          cargoCrates(f, su + 0.05, sv + 0.075, 0.011, lot.tx * 17 + i * 5 + j, { count: 2, scale: 0.72, barrels: false });
+        }
       }
     }
-    if (lot.w >= 2 && !boarded) fountain(f, 0, 0, 0.18, 0.008, lit > 0);
+    if (!boarded) {
+      if (lot.w >= 2) fountain(f, 0, 0, 0.17, 0.011, lit > 0);
+      bench(f, -hu + 0.12, hv - 0.05, true, 0.011);
+      lampPost(f, hu - 0.1, hv - 0.05, 0.011, 0.085, lit > 0);
+    }
   } else if (style === 'glass' || variant === 2) {
-    // Glass-vaulted galleria market hall
+    // Glass-vaulted galleria market hall with steel arch ribs & muted slate glass
     const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
-    const h = FLOOR_H * 1.4;
-    f.rbox(s, u0, v0, u1, v1, 0.008, h, wc(P.limestone[1]));
-    windowsAround(f, u0, v0, u1, v1, [0.025], lot.tx * 41 + lot.ty, { wFrac: 0.72, winH: h * 0.65, lit: boarded ? 0 : lit });
-    f.barrelU(f.b.g, u0 + 0.02, u1 - 0.02, v0 + 0.04, v1 - 0.04, 0.008 + h, 0.16, boarded ? rgb('#232a33') : rgb('#e5c787'), 10, lit > 0 && !boarded ? 0.65 : 0, wc(P.steelDark));
+    const h = FLOOR_H * 1.45;
+    const pTop = plinth(f, u0, v0, u1, v1, 0.011, 0.028, wc(P.concrete[3]), 0.005);
+    f.rbox(s, u0, v0, u1, v1, 0.011, h, wc(P.limestone[1]));
+    windowsAround(f, u0, v0, u1, v1, [pTop + 0.004], lot.tx * 41 + lot.ty, { wFrac: 0.72, winH: h - 0.05, lit: boarded ? 0 : lit, sill: wc(P.limestone[2]) });
+    // Corner masonry piers
+    for (const [pu, pv] of [[u0 + 0.01, v0 + 0.01], [u1 - 0.01, v0 + 0.01], [u0 + 0.01, v1 - 0.01], [u1 - 0.01, v1 - 0.01]]) {
+      f.box(s, pu, pTop, pv, 0.024, h - 0.028, 0.024, wc(P.limestone[2]));
+    }
+    const roofY = cornice(f, u0, v0, u1, v1, 0.011 + h, wc(P.limestone[2]), 0.018, 0.02);
+    const gCol = boarded ? rgb('#232a33') : MUTED_GLASS;
+    f.barrelU(f.b.g, u0 + 0.02, u1 - 0.02, v0 + 0.04, v1 - 0.04, roofY, 0.15, gCol, 10, lit > 0 && !boarded ? 0.5 : 0, wc(P.steelDark));
+    // Structural steel arch ribs along galleria vault
+    for (const frac of [0.25, 0.5, 0.75]) {
+      const ru = u0 + 0.02 + frac * (u1 - u0 - 0.04);
+      f.barrelU(f.b.m, ru - 0.008, ru + 0.008, v0 + 0.036, v1 - 0.036, roofY, 0.155, P.steelDark, 10);
+    }
+    awning(f, 0, -0.14, 0.14, v1, pTop + 0.065, 0.048, wc(P.steelDark), 0.018);
   } else {
-    // Brick covered market hall with clerestory gable
+    // Brick covered market hall with arcade bays & glazed clerestory monitor roof
     const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
-    const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, {
-      wall: wc(pick(P.bricks, r(3))),
-      trim: wc(P.limestone[2]),
-      roof: wc(P.slate),
-      shop: true,
-      awning: pick(P.awnings, r(4)),
-      lit,
-      boarded,
-      parapet: false,
-    }, lot.tx * 43 + lot.ty);
-    f.gable(s, 0, topY, 0, u1 - u0, v1 - v0, 0.13, wc(P.terracotta), true, 0.02);
+    const h = FLOOR_H * 1.65;
+    const wall = wc(pick(P.bricks, r(3)));
+    const trim = wc(P.limestone[2]);
+    const pTop = plinth(f, u0, v0, u1, v1, 0.011, 0.032, wc(P.concrete[3]), 0.005);
+    f.rbox(s, u0, v0, u1, v1, 0.011, h, wall, { top: wc(P.slate) });
+    // Arched market arcade bays on all 4 facades (clear of plinth)
+    const archH = h - 0.05;
+    for (const [side, span] of [[0, u1 - u0], [1, v1 - v0], [2, u1 - u0], [3, v1 - v0]] as const) {
+      const bays = Math.max(2, Math.round(span / 0.24));
+      const bw = span / bays;
+      for (let i = 0; i < bays; i++) {
+        const tc = -span / 2 + (i + 0.5) * bw;
+        const hw = Math.min(0.06, bw * 0.34);
+        const isLit = !boarded && lit > 0;
+        const cu = side === 1 ? u1 : side === 3 ? u0 : (u0 + u1) / 2;
+        const cv = side === 0 ? v1 : side === 2 ? v0 : (v0 + v1) / 2;
+        const nu = side === 1 ? 1 : side === 3 ? -1 : 0;
+        const nv = side === 0 ? 1 : side === 2 ? -1 : 0;
+        archFace(f, isLit ? f.b.e : f.b.g, cu, cv, nu, nv, tc, hw, pTop + 0.004, pTop + archH, P.shop, isLit ? 0.65 : 0, 0.004, 6);
+      }
+    }
+    for (const [pu, pv] of [[u0 + 0.01, v0 + 0.01], [u1 - 0.01, v0 + 0.01], [u0 + 0.01, v1 - 0.01], [u1 - 0.01, v1 - 0.01]]) {
+      f.box(s, pu, pTop, pv, 0.028, h - 0.032, 0.028, trim);
+    }
+    const cTop = cornice(f, u0, v0, u1, v1, 0.011 + h, trim, 0.018, 0.022);
+    const roofCol = wc(P.terracotta);
+    pitchedRoof(f, u0, v0, u1, v1, cTop, 0.11, roofCol, { kind: 'gable', ridgeU: true, overhang: 0.024, gableWall: wall, trim, ridgeCap: false });
+    // Raised clerestory monitor along ridge
+    const mV = Math.min(0.14, (v1 - v0) * 0.3);
+    const mTop = cTop + 0.075;
+    f.rbox(s, u0 + 0.06, -mV / 2, u1 - 0.06, mV / 2, mTop, 0.055, trim);
+    windowsAround(f, u0 + 0.06, -mV / 2, u1 - 0.06, mV / 2, [mTop + 0.008], lot.tx * 19, { wFrac: 0.72, winH: 0.036, lit: boarded ? 0 : lit, sill: null }, [0, 2]);
+    pitchedRoof(f, u0 + 0.06, -mV / 2, u1 - 0.06, mV / 2, mTop + 0.055, 0.045, roofCol, { kind: 'gable', ridgeU: true, overhang: 0.014, trim });
+    if (!boarded) {
+      awning(f, 0, u0 + 0.04, u1 - 0.04, v1, pTop + 0.075, 0.046, wc(pick(P.awnings, r(4))), 0.02);
+      cargoCrates(f, u1 - 0.1, v1 + 0.028, 0.011, lot.tx * 7 + lot.ty, { count: 2, scale: 0.58 });
+      bench(f, u0 + 0.12, hv - 0.045, true, 0.011);
+    }
   }
 }
 
@@ -415,35 +738,87 @@ function buildTavern(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
 
-  const u0 = -hu + MARGIN + 0.02, u1 = hu - MARGIN - 0.02, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.08;
+  const u0 = -hu + MARGIN + 0.02, u1 = hu - MARGIN - 0.02, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.06;
   const warmLit = boarded ? 0 : Math.max(lit, lit > 0 ? 0.88 : 0);
   const wall = wc(style === 'medieval' ? P.stucco[0] : style === 'glass' ? P.modern[1] : pick(P.bricks, r(1)));
   const trim = wc(style === 'medieval' ? P.timber : P.limestone[1]);
   const roof = wc(style === 'medieval' ? P.terracottaDark : P.slateDark);
-  const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, {
+  const awCol = wc(pick(P.awnings, r(2)));
+
+  // L-shaped compound massing: 2-floor main hall + 1.5-floor side taproom wing + front-right beer garden patio
+  const l = lShapeBlock(f, u0, v0, u1, v1, 0.008, 2, {
     wall,
     trim,
     roof,
     shop: true,
-    awning: pick(P.awnings, r(2)),
+    awning: awCol,
+    piers: style !== 'medieval',
     lit: warmLit,
     boarded,
-    parapet: style !== 'medieval',
-  }, lot.tx * 59 + lot.ty);
+    floorH: FLOOR_H,
+    wingFrac: 0.46,
+    seed: lot.tx * 59 + lot.ty,
+  });
+
   if (style === 'medieval') {
-    f.gable(s, 0, topY, (v0 + v1) / 2, u1 - u0, v1 - v0, 0.14, roof, false, 0.02);
-    f.box(s, u1 - 0.08, topY, v0 + 0.08, 0.045, 0.16, 0.045, wc(P.bricks[0]));
+    // Timber framing accents on main hall & pitched gable roofs + chimney
+    band(f, l.mainRect[0], l.mainRect[1], l.mainRect[2], l.mainRect[3], 0.008 + FLOOR_H * 1.5, 0.012, 0.004, trim);
+    pitchedRoof(f, l.mainRect[0], l.mainRect[1], l.mainRect[2], l.mainRect[3], l.topY, 0.13, roof, {
+      kind: 'gable',
+      ridgeU: true,
+      overhang: 0.022,
+      gableWall: wall,
+      trim,
+      dormers: 1,
+      lit: warmLit,
+      seed: lot.tx * 59 + lot.ty,
+      chimney: { u: l.mainRect[2] - 0.07, v: l.mainRect[1] + 0.06, col: wc(P.bricks[0]) },
+    });
+    pitchedRoof(f, l.wingRect[0], l.wingRect[1], l.wingRect[2], l.wingRect[3], l.wingTopY, 0.075, roof, {
+      kind: 'gable',
+      ridgeU: false,
+      overhang: 0.014,
+      gableWall: wall,
+      trim,
+    });
+  } else if (style === 'glass') {
+    // Modern timber soffit & rooftop terrace pergola
+    band(f, l.mainRect[0], l.mainRect[1], l.mainRect[2], l.mainRect[3], l.topY - 0.014, 0.012, 0.016, wc(P.woodLight));
+    if (!boarded) roofClutter(f, l.mainRect[0], l.mainRect[1], l.mainRect[2], l.mainRect[3], l.topY, lot.tx * 3 + lot.ty, { green: true, wall });
   } else if (style === 'brick' || r(3) > 0.5) {
-    mansard(f, u0, v0, u1, v1, topY + 0.04, 0.06, wc(P.slate), lit, lot.tx);
+    mansard(f, l.mainRect[0], l.mainRect[1], l.mainRect[2], l.mainRect[3], l.topY + 0.04, 0.06, wc(P.slate), lit, lot.tx);
+    chimneyStack(f, l.mainRect[2] - 0.07, l.mainRect[1] + 0.06, l.topY + 0.04, 0.1, wc(P.bricks[0]), 0.04);
   } else if (!boarded) {
-    roofClutter(f, u0, v0, u1, v1, topY, lot.tx * 3 + lot.ty, { wall });
+    roofClutter(f, l.mainRect[0], l.mainRect[1], l.mainRect[2], l.mainRect[3], l.topY, lot.tx * 3 + lot.ty, { wall });
+    chimneyStack(f, l.mainRect[2] - 0.07, l.mainRect[1] + 0.06, l.topY, 0.1, wc(P.bricks[0]), 0.04);
   }
-  // Glowing tavern sign & outdoor beer-garden tables
+
+  // Freestanding timber & wrought-iron tavern signpost at patio entrance (clear of wing awning & cornice)
+  const postU = l.courtRect[0] + 0.04;
+  const postV = hv - 0.045;
+  f.box(s, postU, 0.008, postV, 0.012, 0.122, 0.012, wc(P.timber));
+  f.rbox(f.b.m, postU + 0.006, postV - 0.004, postU + 0.054, postV + 0.004, 0.114, 0.007, P.steelDark);
+  f.box(f.b.m, postU + 0.018, 0.11, postV, 0.004, 0.004, 0.004, P.steelDark);
+  f.box(f.b.m, postU + 0.042, 0.11, postV, 0.004, 0.004, 0.004, P.steelDark);
+  f.box(s, postU + 0.03, 0.082, postV, 0.036, 0.028, 0.008, wc(P.timber));
+  if (lit > 0 && !boarded) {
+    f.face(f.b.e, postU + 0.03, postV + 0.004, 0, 1, -0.013, 0.013, 0.086, 0.106, rgb('#ffe3a8'), 0.85, 0.001);
+    f.face(f.b.e, postU + 0.03, postV - 0.004, 0, -1, -0.013, 0.013, 0.086, 0.106, rgb('#ffe3a8'), 0.85, 0.001);
+  }
+
   if (!boarded) {
-    if (lit > 0) f.box(f.b.e, 0, 0.008 + FLOOR_H * 1.4, v1 + 0.02, 0.12, 0.04, 0.015, rgb('#f59e0b'), { e: 1 });
-    bench(f, -0.14, hv - 0.06, true, 0.008);
-    bench(f, 0.14, hv - 0.06, true, 0.008);
-    lampPost(f, u0 + 0.04, hv - 0.04, 0.008, 0.085, lit > 0);
+    const cu = (l.courtRect[0] + l.courtRect[2]) / 2;
+    const cv = (l.courtRect[1] + l.courtRect[3]) / 2;
+    groundPlaza(f, l.courtRect[0], l.courtRect[1], l.courtRect[2], l.courtRect[3], 0.008, {
+      col: wc(P.limestone[2]),
+      curb: wc(P.limestone[1]),
+      planters: true,
+    });
+    // Timber beer-garden table + benches + harbor lamp
+    f.box(s, cu, 0.019, cv, 0.05, 0.024, 0.036, wc(P.wood), { top: wc(P.woodLight) });
+    bench(f, cu, cv + 0.038, true, 0.019);
+    bench(f, cu, cv - 0.038, true, 0.019);
+    lampPost(f, l.courtRect[2] - 0.04, hv - 0.04, 0.008, 0.085, lit > 0);
   }
 }
 
@@ -455,25 +830,97 @@ function buildBank(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[1]), 0, 0.012);
 
   const u0 = -hu + MARGIN + 0.02, u1 = hu - MARGIN - 0.02, v0 = -hv + MARGIN + 0.02, v1 = hv - MARGIN - 0.08;
-  const wall = wc(style === 'glass' ? P.slate : pick(P.marble, r(1)));
   const trim = wc(P.limestone[2]);
 
   if (style === 'glass') {
-    const fl = 3 + level * 2;
-    const topY = windowedBlock(f, u0, v0, u1, v1, 0.012, fl, {
-      wall: wc(P.steelDark),
-      trim: wc(P.steel),
+    // Limestone & dark-steel colonnaded banking hall + muted slate-glass curtain tower / atrium skylight
+    const pTop = windowedBlock(f, u0, v0, u1, v1, 0.012, 2, {
+      wall: wc(P.limestone[1]),
+      trim,
       roof: wc(P.flatRoof[0]),
-      win: rgb('#60a5fa'),
+      win: P.winDay,
+      shop: true,
+      piers: true,
+      office: true,
+      lit,
+      boarded,
+    }, lot.tx * 61 + lot.ty);
+    awning(f, 0, -0.18, 0.18, v1, 0.012 + FLOOR_H * 1.15, 0.05, P.steelDark, 0.015);
+    const ins = (u1 - u0) * 0.1;
+    const execFl = 2 + level * 2;
+    const tTop = curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, v1 - ins, pTop, execFl, {
+      boarded,
+      lit,
+      seed: lot.tx * 61 + lot.ty,
+    });
+    // Atrium skylight cap
+    f.box(f.b.m, 0, tTop, (v0 + v1) / 2, (u1 - u0 - ins * 2) * 0.52, 0.01, (v1 - v0 - ins * 2) * 0.52, P.steelDark);
+    f.box(f.b.g, 0, tTop + 0.01, (v0 + v1) / 2, (u1 - u0 - ins * 2) * 0.46, 0.02, (v1 - v0 - ins * 2) * 0.46, boarded ? rgb('#232a33') : MUTED_GLASS);
+  } else if (style === 'brick') {
+    // Beaux-Arts / Art Deco brick & limestone bank with rusticated ground arcade
+    const wall = wc(pick(P.bricks, r(1)));
+    const pTop = plinth(f, u0, v0, u1, v1, 0.012, 0.034, wc(P.limestone[3]), 0.007);
+    const gH = FLOOR_H * 1.45;
+    f.rbox(s, u0, v0, u1, v1, 0.012, gH, wc(P.limestone[1]));
+    for (const [side, span] of [[0, u1 - u0], [1, v1 - v0], [2, u1 - u0], [3, v1 - v0]] as const) {
+      const bays = Math.max(2, Math.round(span / 0.2));
+      const bw = span / bays;
+      for (let i = 0; i < bays; i++) {
+        const tc = -span / 2 + (i + 0.5) * bw;
+        const hw = Math.min(0.05, bw * 0.32);
+        const isLit = !boarded && lit > 0;
+        const cu = side === 1 ? u1 : side === 3 ? u0 : (u0 + u1) / 2;
+        const cv = side === 0 ? v1 : side === 2 ? v0 : (v0 + v1) / 2;
+        const nu = side === 1 ? 1 : side === 3 ? -1 : 0;
+        const nv = side === 0 ? 1 : side === 2 ? -1 : 0;
+        archFace(f, isLit ? f.b.e : f.b.g, cu, cv, nu, nv, tc, hw, pTop + 0.004, 0.012 + gH - 0.015, P.winDay, isLit ? 0.65 : 0, 0.004, 6);
+      }
+    }
+    const bandTop = cornice(f, u0, v0, u1, v1, 0.012 + gH, trim, 0.014, 0.018);
+    const upperFl = 1 + Math.min(2, level);
+    const topY = windowedBlock(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, bandTop, upperFl, {
+      wall,
+      trim,
+      roof: wc(P.slate),
+      bayW: 0.14,
       lit,
       boarded,
       piers: true,
+      office: true,
     }, lot.tx * 61 + lot.ty);
-    f.rbox(s, u0 + 0.1, v0 + 0.1, u1 - 0.1, v1 - 0.1, topY, 0.09, wc(P.steel));
-  } else {
-    // Classical marble temple bank with portico + verdigris copper dome
-    const fl = 2 + Math.min(2, level);
+    portico(f, -Math.min(0.24, (u1 - u0) * 0.34), Math.min(0.24, (u1 - u0) * 0.34), v1 + 0.055, 0.075, 0.012, FLOOR_H * 1.25, 4, trim, true, wc(P.copper));
+    f.box(f.b.g, 0, topY, (v0 + v1) / 2, (u1 - u0) * 0.4, 0.025, (v1 - v0) * 0.4, boarded ? rgb('#232a33') : MUTED_GLASS);
+  } else if (style === 'medieval') {
+    // Warm dressed limestone guildhall with stone buttresses, slate pitched roof & clock gable
+    const wall = wc(P.limestone[1]);
+    const fl = 2 + Math.min(1, level);
     const topY = windowedBlock(f, u0, v0, u1, v1, 0.012, fl, {
+      wall,
+      trim,
+      roof: wc(P.slate),
+      bayW: 0.15,
+      lit,
+      boarded,
+      piers: true,
+      cornice: false,
+      parapet: false,
+    }, lot.tx * 61 + lot.ty);
+    pitchedRoof(f, u0, v0, u1, v1, topY, 0.13, wc(P.slate), {
+      kind: 'gable',
+      ridgeU: false,
+      overhang: 0.022,
+      gableWall: wall,
+      trim,
+      chimney: { u: u1 - 0.08, v: v0 + 0.08, col: wc(P.limestone[3]) },
+    });
+    clockFace(f, 0, v1, 0, 1, topY + 0.055, 0.036, !boarded && lit > 0);
+    archFace(f, s, 0, v1, 0, 1, 0, 0.05, 0.04, 0.012 + FLOOR_H * 0.9, wc(P.door), 0, 0.005, 6);
+  } else {
+    // Classical marble temple bank with deeper stylobate, portico + verdigris copper dome
+    const wall = wc(pick(P.marble, r(1)));
+    const fl = 2 + Math.min(2, level);
+    const styTop = plinth(f, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, 0.012, 0.036, wc(P.limestone[3]), 0.008);
+    const topY = windowedBlock(f, u0, v0, u1, v1, styTop, fl, {
       wall,
       trim,
       roof: wc(P.limestone[0]),
@@ -481,40 +928,96 @@ function buildBank(lot: Lot): void {
       lit,
       boarded,
       piers: true,
+      office: true,
     }, lot.tx * 61 + lot.ty);
-    portico(f, -Math.min(0.28, (u1 - u0) * 0.36), Math.min(0.28, (u1 - u0) * 0.36), v1 + 0.055, 0.08, 0.012, FLOOR_H * 1.35, 4, trim, true, wc(P.copper));
+    portico(f, -Math.min(0.28, (u1 - u0) * 0.36), Math.min(0.28, (u1 - u0) * 0.36), v1 + 0.055, 0.08, 0.012, FLOOR_H * 1.45, 4, trim, true, wc(P.copper));
     domeOnDrum(f, 0, (v0 + v1) / 2, topY, Math.min(0.18, (u1 - u0) * 0.25), 0.07, wall, wc(P.copper), true, boarded ? 0 : lit);
+    if (!boarded) {
+      for (const pu of [-hu + 0.12, hu - 0.12]) {
+        f.box(s, pu, 0.012, hv - 0.05, 0.048, 0.02, 0.048, trim);
+        f.box(s, pu, 0.032, hv - 0.05, 0.038, 0.016, 0.038, P.hedge);
+        lampPost(f, pu * 0.72, hv - 0.04, 0.012, 0.085, lit > 0);
+      }
+    }
   }
 }
 
 function buildEmporium(lot: Lot): void {
   const { f, hu, hv, style, level, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
 
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
   const fl = Math.min(6, 2 + level + (lot.w >= 2 ? 1 : 0));
-  const wall = wc(style === 'glass' ? P.modern[0] : pick(P.limestone, r(1)));
-  const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, fl, {
+  const wall = wc(style === 'glass' ? P.modern[0] : style === 'brick' ? pick(P.bricks, r(1)) : pick(P.limestone, r(1)));
+  const trim = wc(P.limestone[3]);
+  const awCol = wc(pick(P.awnings, r(2)));
+
+  // 2-floor grand retail podium with awnings on both +v and +u street fronts
+  const podiumFl = Math.min(2, fl);
+  const pTop = windowedBlock(f, u0, v0, u1, v1, 0.008, podiumFl, {
     wall,
-    trim: wc(P.limestone[3]),
+    trim,
     roof: wc(P.slate),
     shop: true,
-    awning: pick(P.awnings, r(2)),
+    awning: awCol,
+    awningSides: [0, 1],
     piers: true,
     lit,
     boarded,
   }, lot.tx * 67 + lot.ty);
 
-  // Glass galleria barrel skylight + corner lanterns
-  const skU = (u1 - u0) * 0.62, skV = (v1 - v0) * 0.56;
-  f.barrelU(f.b.g, -skU / 2, skU / 2, -skV / 2, skV / 2, topY, 0.11, boarded ? rgb('#232a33') : rgb('#d9b87a'), 10, lit > 0 && !boarded ? 0.55 : 0, wc(P.copperDark));
-  if (style === 'glass' && !boarded) {
-    f.cyl(f.b.m, 0, topY + 0.11, 0, 0.015, 0.14, P.steel, 6);
-    if (lit > 0) f.box(f.b.e, 0, topY + 0.25, 0, 0.035, 0.025, 0.035, rgb('#38bdf8'), { e: 1 });
+  let topY = pTop;
+  let cu0 = u0, cu1 = u1, cv0 = v0, cv1 = v1;
+  if (fl > podiumFl) {
+    const ins = Math.min(0.05, (u1 - u0) * 0.08);
+    cu0 = u0 + ins; cu1 = u1 - ins; cv0 = v0 + ins; cv1 = v1 - ins;
+    topY = windowedBlock(f, cu0, cv0, cu1, cv1, pTop, fl - podiumFl, {
+      wall: shade(wall, 1.03),
+      trim,
+      roof: wc(P.slate),
+      piers: true,
+      lit,
+      boarded,
+    }, lot.tx * 71 + lot.ty);
+  }
+
+  // Non-intersecting roof crown: either barrel galleria skylight OR attic plinth + copper dome (never both overlapping!)
+  const skU = (cu1 - cu0) * 0.62, skV = (cv1 - cv0) * 0.54;
+  if (style === 'glass') {
+    const gCol = boarded ? rgb('#232a33') : MUTED_GLASS;
+    f.rbox(s, -skU / 2 - 0.015, -skV / 2 - 0.015, skU / 2 + 0.015, skV / 2 + 0.015, topY, 0.025, trim);
+    f.barrelU(f.b.g, -skU / 2, skU / 2, -skV / 2, skV / 2, topY + 0.025, 0.1, gCol, 10, lit > 0 && !boarded ? 0.45 : 0, P.steelDark);
+    for (const frac of [0.25, 0.5, 0.75]) {
+      const ru = -skU / 2 + frac * skU;
+      f.barrelU(f.b.m, ru - 0.007, ru + 0.007, -skV / 2 - 0.003, skV / 2 + 0.003, topY + 0.025, 0.104, P.steelDark, 10);
+    }
+    if (!boarded) {
+      if (fl >= 5 && lit > 0) beacon(f, 0, topY > pTop ? cv0 + 0.06 : -skV / 2 - 0.04, topY, 0.08);
+      else hvac(f, cu1 - 0.08, cv0 + 0.07, topY, 0.06, 0.05, 0.03);
+    }
+  } else if (r(3) > 0.5) {
+    // Galleria barrel vault with limestone end pediments (no domeOnDrum)
+    const gCol = boarded ? rgb('#232a33') : MUTED_GLASS;
+    f.barrelU(f.b.g, -skU / 2, skU / 2, -skV / 2, skV / 2, topY, 0.1, gCol, 10, lit > 0 && !boarded ? 0.45 : 0, wc(P.copperDark));
+    for (const frac of [0.33, 0.67]) {
+      const ru = -skU / 2 + frac * skU;
+      f.barrelU(f.b.m, ru - 0.007, ru + 0.007, -skV / 2 - 0.002, skV / 2 + 0.002, topY, 0.104, wc(P.copperDark), 10);
+    }
   } else {
-    domeOnDrum(f, 0, 0, topY, Math.min(0.14, (u1 - u0) * 0.18), 0.05, wall, wc(P.copper), false, boarded ? 0 : lit);
+    // Attic plinth + verdigris copper dome (no barrelU)
+    const dR = Math.min(0.14, (cu1 - cu0) * 0.2);
+    f.rbox(s, -dR * 1.25, -dR * 1.25, dR * 1.25, dR * 1.25, topY, 0.032, trim);
+    domeOnDrum(f, 0, 0, topY + 0.032, dR, 0.05, wall, wc(P.copper), false, boarded ? 0 : lit);
+  }
+
+  // Grand front entrance marquee + street furniture
+  if (!boarded) {
+    awning(f, 0, -0.14, 0.14, v1, 0.008 + FLOOR_H * 1.15, 0.052, wc(P.steelDark), 0.016);
+    lampPost(f, -hu + 0.08, hv - 0.04, 0.008, 0.085, lit > 0);
+    lampPost(f, hu - 0.08, hv - 0.04, 0.008, 0.085, lit > 0);
   }
 }
 
@@ -536,130 +1039,279 @@ function buildOfficeTower(lot: Lot): void {
   if (mk === 'painted') mk = 'limestone';
   if (mk === 'brownstone') mk = 'brick';
 
+  const arch = r(75);
+  const seed = lot.tx * 73 + lot.ty;
+  const awCol = pick(P.awnings, r(5));
+
   if (mk === 'glass') {
-    // Sleek curtain-wall skyscraper (twin towers on 2x2+)
     const podiumFl = 2;
-    const pTop = windowedBlock(f, u0, v0, u1, v1, 0.008, podiumFl, {
-      wall: wc(P.concrete[1]),
-      trim: wc(P.steel),
-      roof: wc(P.flatRoof[0]),
-      shop: true,
-      lit,
-      boarded,
-    }, lot.tx * 71 + lot.ty);
-    if (area >= 4) {
+    const tFl = Math.max(3, totalFl - podiumFl);
+
+    if (area >= 4 && arch >= 0.5 && arch < 0.72 && r(76) > 0.5) {
+      // H-shape corporate complex with glazed central atrium spine
+      const wall = wc(P.concrete[1]);
+      const trim = wc(P.steel);
+      const roof = wc(P.flatRoof[0]);
+      const h = hShapeBlock(f, u0, v0, u1, v1, 0.008, podiumFl, {
+        wall, trim, roof, shop: true, office: true, lit, boarded, seed,
+      });
+      const wW = (u1 - u0) * 0.31;
+      curtainTower(lot, u0 + 0.03, v0 + 0.03, u0 + wW - 0.03, v1 - 0.03, h.topY, tFl, { boarded, seed: seed + 1, setbacks: r(70) < 0.4 });
+      curtainTower(lot, u1 - wW + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, h.topY, Math.max(3, tFl - 2), { boarded, seed: seed + 17 });
+      if (!boarded) {
+        groundPlaza(f, u0 + wW + 0.004, v1 - (v1 - v0) * 0.22 + 0.004, u1 - wW - 0.004, v1, 0.008, {
+          col: wc(P.limestone[2]), curb: trim, fountain: true, lamps: true, lit: lit > 0,
+        });
+      }
+    } else if (area >= 4) {
+      // Twin curtain-wall slabs + framed steel/glass skybridge
+      const pTop = windowedBlock(f, u0, v0, u1, v1, 0.008, podiumFl, {
+        wall: wc(P.concrete[1]), trim: wc(P.steel), roof: wc(P.flatRoof[0]), shop: true, office: true, lit, boarded,
+      }, lot.tx * 71 + lot.ty);
       const gap = 0.08;
-      curtainTower(lot, u0 + 0.06, v0 + 0.08, -gap, v1 - 0.08, pTop, totalFl - podiumFl, { boarded, seed: lot.tx * 37 + lot.ty + 1, setbacks: r(70) < 0.4 });
-      curtainTower(lot, gap, v0 + 0.08, u1 - 0.06, v1 - 0.08, pTop, totalFl - podiumFl - 2, { boarded, seed: lot.tx * 37 + lot.ty + 17, needle: totalFl >= 14 });
-      // Skybridge
-      const sbY = pTop + Math.floor((totalFl - podiumFl) * 0.55) * FLOOR_H;
-      f.rbox(f.b.g, -gap - 0.004, -0.12, gap + 0.004, 0.12, sbY, FLOOR_H * 0.9, boarded ? rgb('#232a33') : rgb('#6f93b3'), { e: lit > 0 && !boarded ? 0.6 : 0 });
-    } else {
-      const ins = 0.06;
-      const tFl = totalFl - podiumFl;
+      curtainTower(lot, u0 + 0.06, v0 + 0.08, -gap, v1 - 0.08, pTop, tFl, { boarded, seed: lot.tx * 37 + lot.ty + 1, setbacks: r(70) < 0.4 });
+      curtainTower(lot, gap, v0 + 0.08, u1 - 0.06, v1 - 0.08, pTop, Math.max(3, tFl - 2), { boarded, seed: lot.tx * 37 + lot.ty + 17, needle: totalFl >= 14 });
+      // Framed skybridge (steel soffit, roof cap, mullions & muted glass)
+      const sbY = pTop + Math.floor(tFl * 0.55) * FLOOR_H;
+      const sbH = FLOOR_H * 0.9;
+      f.rbox(f.b.m, -gap - 0.004, -0.125, gap + 0.004, 0.125, sbY - 0.012, 0.012, P.steelDark);
+      f.rbox(f.b.g, -gap - 0.004, -0.12, gap + 0.004, 0.12, sbY, sbH, boarded ? rgb('#232a33') : MUTED_GLASS, { e: lit > 0 && !boarded ? 0.55 : 0 });
+      f.rbox(f.b.m, -gap - 0.004, -0.125, gap + 0.004, 0.125, sbY + sbH, 0.012, P.steelDark);
+      for (const mu of [-gap * 0.5, 0, gap * 0.5]) {
+        f.box(f.b.m, mu, sbY, 0.122, 0.007, sbH, 0.007, P.steelDark);
+        f.box(f.b.m, mu, sbY, -0.122, 0.007, sbH, 0.007, P.steelDark);
+      }
+    } else if (arch < 0.25) {
+      // Chamfered podium + curtain tower
+      const pTop = chamferedBlock(f, u0, v0, u1, v1, 0.008, podiumFl, (u1 - u0) * 0.15, {
+        wall: wc(P.concrete[1]), trim: wc(P.steel), roof: wc(P.flatRoof[0]), shop: true, office: true, lit, boarded,
+      }, seed + 5);
+      const ins = 0.08;
       curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, v1 - ins, pTop, tFl, {
-        boarded,
-        seed: lot.tx * 37 + lot.ty + 3,
-        needle: tFl >= 13 && r(72) < 0.5,
-        setbacks: tFl >= 8 && r(73) < 0.35,
+        boarded, seed: lot.tx * 37 + lot.ty + 3, needle: tFl >= 13 && r(72) < 0.5, setbacks: tFl >= 8 && r(73) < 0.35,
+      });
+    } else if (arch >= 0.72) {
+      // Full podium + asymmetric offset curtain tower + front podium roof terrace
+      const pTop = windowedBlock(f, u0, v0, u1, v1, 0.008, podiumFl, {
+        wall: wc(P.concrete[1]), trim: wc(P.steel), roof: wc(P.flatRoof[0]), shop: true, office: true, lit, boarded,
+      }, lot.tx * 71 + lot.ty);
+      const ins = 0.06;
+      const offV1 = Math.max(v0 + ins + 0.3, v1 - (v1 - v0) * 0.26);
+      curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, offV1, pTop, tFl, {
+        boarded, seed: lot.tx * 37 + lot.ty + 9, needle: tFl >= 13 && r(72) < 0.45,
+      });
+      if (!boarded && v1 - offV1 > 0.14) {
+        roofGarden(f, u0 + 0.03, offV1 + 0.02, u1 - 0.03, v1 - 0.03, pTop, lot.tx + 15);
+      }
+    } else {
+      const pTop = windowedBlock(f, u0, v0, u1, v1, 0.008, podiumFl, {
+        wall: wc(P.concrete[1]), trim: wc(P.steel), roof: wc(P.flatRoof[0]), shop: true, office: true, lit, boarded,
+      }, lot.tx * 71 + lot.ty);
+      const ins = 0.06;
+      curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, v1 - ins, pTop, tFl, {
+        boarded, seed: lot.tx * 37 + lot.ty + 3, needle: tFl >= 13 && r(72) < 0.5, setbacks: tFl >= 8 && r(73) < 0.35,
       });
     }
   } else {
-    // Stepped Art Deco / Limestone / Brick skyscraper (matches ref1_coastal_city.jpg)
+    // Masonry skyscraper with 4 distinct architectural archetypes
     const { wall: w0, trim: t0 } = lotWalls(lot, mk, 63);
     const wall = wc(w0);
     const trim = wc(t0);
     const roof = wc(P.flatRoof[0]);
-    const t1Fl = Math.max(3, Math.ceil(totalFl * 0.45));
-    const t2Fl = Math.max(2, Math.ceil(totalFl * 0.35));
-    const t3Fl = Math.max(1, totalFl - t1Fl - t2Fl);
 
-    const y1 = windowedBlock(f, u0, v0, u1, v1, 0.008, t1Fl, {
-      wall,
-      trim,
-      roof,
-      shop: true,
-      awning: pick(P.awnings, r(5)),
-      piers: true,
-      office: true,
-      lit,
-      boarded,
-    }, lot.tx * 73 + lot.ty);
-    const ins1 = Math.min(0.16, (u1 - u0) * 0.15);
-    const y2 = windowedBlock(f, u0 + ins1, v0 + ins1, u1 - ins1, v1 - ins1, y1, t2Fl, {
-      wall: shade(wall, 1.03),
-      trim,
-      roof,
-      piers: true,
-      office: true,
-      lit,
-      boarded,
-    }, lot.tx * 79 + lot.ty);
-    const ins2 = Math.min(0.28, (u1 - u0) * 0.27);
-    const y3 = windowedBlock(f, u0 + ins2, v0 + ins2, u1 - ins2, v1 - ins2, y2, t3Fl, {
-      wall: shade(wall, 1.06),
-      trim,
-      roof,
-      piers: true,
-      office: true,
-      lit,
-      boarded,
-    }, lot.tx * 83 + lot.ty);
-    // Art Deco stepped crown (3 tiers, gold finial) on tall towers, flat roof + clutter on shorter ones
-    const cw = u1 - u0 - ins2 * 2, cd = v1 - v0 - ins2 * 2;
-    if (totalFl > 9 && cw > 0.14 && cd > 0.14 && r(25) < 0.45) {
-      decoCrown(f, u0 + ins2, v0 + ins2, u1 - ins2, v1 - ins2, y3, wall, trim, boarded ? 0 : lit, lot.tx * 11 + lot.ty);
-    } else if (!boarded) {
-      roofClutter(f, u0 + ins2, v0 + ins2, u1 - ins2, v1 - ins2, y3, lot.tx * 13 + lot.ty, { tank: r(13) < 0.34, wall });
-      if (totalFl > 12 && lit > 0) beacon(f, (u0 + u1) / 2, (v0 + v1) / 2, y3 + 0.055);
+    if (arch < 0.25) {
+      // Archetype 1: Full-lot podium + Octagonal Chamfered Shaft + Crown
+      const pFl = Math.max(2, Math.round(totalFl * 0.22));
+      const y1 = windowedBlock(f, u0, v0, u1, v1, 0.008, pFl, {
+        wall, trim, roof, shop: true, awning: awCol, piers: true, office: true, lit, boarded,
+      }, seed);
+      const ins = Math.min(0.12, (u1 - u0) * 0.12);
+      const sFl = Math.max(3, totalFl - pFl);
+      const cu0 = u0 + ins, cu1 = u1 - ins, cv0 = v0 + ins, cv1 = v1 - ins;
+      const y2 = chamferedBlock(f, cu0, cv0, cu1, cv1, y1, sFl, (cu1 - cu0) * 0.18, {
+        wall: shade(wall, 1.04), trim, roof, piers: true, office: true, lit, boarded,
+      }, seed + 11);
+      if (!boarded) {
+        if (totalFl > 9 && cu1 - cu0 > 0.22) {
+          decoCrown(f, cu0 + 0.03, cv0 + 0.03, cu1 - 0.03, cv1 - 0.03, y2, wall, trim, lit, lot.tx * 11 + lot.ty);
+        } else {
+          roofClutter(f, cu0 + 0.02, cv0 + 0.02, cu1 - 0.02, cv1 - 0.02, y2, seed + 19, { wall });
+        }
+      }
+    } else if (arch < 0.5) {
+      // Archetype 2: L-Shape Tower + Corner Public Plaza
+      const pFl = 2;
+      const l = lShapeBlock(f, u0, v0, u1, v1, 0.008, pFl, {
+        wall, trim, roof, shop: true, awning: awCol, piers: true, office: true, lit, boarded, flipU: r(77) > 0.5, seed,
+      });
+      if (!boarded) {
+        groundPlaza(f, l.courtRect[0], l.courtRect[1], l.courtRect[2], l.courtRect[3], 0.008, {
+          col: wc(P.limestone[2]), curb: trim, fountain: area >= 2, benches: true, lamps: true, lit: lit > 0,
+        });
+        if (area < 2 && l.courtRect[2] - l.courtRect[0] > 0.16) {
+          f.tree((l.courtRect[0] + l.courtRect[2]) / 2, (l.courtRect[1] + l.courtRect[3]) / 2, 0.44, r(78));
+        }
+      }
+      const remFl = Math.max(3, totalFl - pFl);
+      const wingFl = Math.max(2, Math.round(remFl * 0.62));
+      const mU0 = l.mainRect[0] + 0.04, mV0 = l.mainRect[1] + 0.04, mU1 = l.mainRect[2] - 0.04, mV1 = l.mainRect[3] - 0.04;
+      const wU0 = l.wingRect[0] + 0.03, wV0 = l.wingRect[1] + 0.042, wU1 = l.wingRect[2] - 0.03, wV1 = l.wingRect[3] - 0.04;
+      const yMain = windowedBlock(f, mU0, mV0, mU1, mV1, l.topY, remFl, {
+        wall: shade(wall, 1.03), trim, roof, piers: true, office: true, lit, boarded,
+      }, seed + 13);
+      if (wU1 - wU0 > 0.14 && wV1 - wV0 > 0.14) {
+        const yWing = windowedBlock(f, wU0, Math.max(mV1 + 0.003, wV0), wU1, wV1, l.wingTopY, wingFl, {
+          wall: shade(wall, 0.99), trim, roof, piers: true, office: true, lit, boarded, blind: [2],
+        }, seed + 23);
+        if (!boarded) roofClutter(f, wU0, Math.max(mV1 + 0.003, wV0), wU1, wV1, yWing, seed + 29, { green: style === 'pantheon', wall });
+      }
+      if (!boarded) {
+        if (totalFl > 9 && mU1 - mU0 > 0.18 && mV1 - mV0 > 0.18 && r(25) < 0.5) {
+          decoCrown(f, mU0, mV0, mU1, mV1, yMain, wall, trim, lit, lot.tx * 11 + lot.ty);
+        } else {
+          roofClutter(f, mU0, mV0, mU1, mV1, yMain, seed + 31, { tank: r(13) < 0.34, wall });
+          if (totalFl > 12 && lit > 0) beacon(f, (mU0 + mU1) / 2, (mV0 + mV1) / 2, yMain, 0.08);
+        }
+      }
+    } else if (arch < 0.72) {
+      // Archetype 3: H-Shape Complex (2x2) or U-Shape Entry Forecourt Podium (1x1)
+      if (area >= 4) {
+        const hFl = Math.max(4, Math.round(totalFl * 0.65));
+        const h = hShapeBlock(f, u0, v0, u1, v1, 0.008, hFl, {
+          wall, trim, roof, shop: true, awning: awCol, piers: true, office: true, lit, boarded, bridgeFloors: Math.max(2, Math.round(hFl * 0.45)), seed,
+        });
+        const wW = (u1 - u0) * 0.31;
+        const capFl = Math.max(2, totalFl - hFl);
+        const lCap = windowedBlock(f, u0 + 0.03, v0 + 0.04, u0 + wW - 0.03, v1 - 0.04, h.topY, capFl, {
+          wall: shade(wall, 1.05), trim, roof, piers: true, office: true, lit, boarded,
+        }, seed + 17);
+        const rCap = windowedBlock(f, u1 - wW + 0.03, v0 + 0.04, u1 - 0.03, v1 - 0.04, h.topY, Math.max(1, capFl - 1), {
+          wall: shade(wall, 1.05), trim, roof, piers: true, office: true, lit, boarded,
+        }, seed + 23);
+        if (!boarded) {
+          groundPlaza(f, u0 + wW + 0.004, v1 - (v1 - v0) * 0.22 + 0.004, u1 - wW - 0.004, v1, 0.008, {
+            col: wc(P.limestone[2]), curb: trim, fountain: true, lamps: true, lit: lit > 0,
+          });
+          roofClutter(f, u0 + 0.03, v0 + 0.04, u0 + wW - 0.03, v1 - 0.04, lCap, seed + 29, { wall });
+          roofClutter(f, u1 - wW + 0.03, v0 + 0.04, u1 - 0.03, v1 - 0.04, rCap, seed + 37, { wall });
+        }
+      } else {
+        const uRes = uShapeCourtyardBlock(f, u0, v0, u1, v1, 0.008, 2, {
+          wall, trim, roof, shop: true, awning: awCol, piers: true, office: true, lit, boarded, seed,
+        });
+        if (!boarded) {
+          groundPlaza(f, uRes.courtRect[0], uRes.courtRect[1], uRes.courtRect[2], uRes.courtRect[3], 0.008, {
+            col: wc(P.limestone[2]), curb: trim, planters: true, lamps: true, lit: lit > 0,
+          });
+        }
+        const remFl = Math.max(3, totalFl - 2);
+        const ins = Math.min(0.14, (u1 - u0) * 0.14);
+        const bv1 = v0 + (v1 - v0) * 0.48;
+        const y2 = windowedBlock(f, u0 + ins, v0 + 0.04, u1 - ins, Math.max(v0 + 0.24, bv1 - 0.02), uRes.topY, remFl, {
+          wall: shade(wall, 1.04), trim, roof, piers: true, office: true, lit, boarded,
+        }, seed + 19);
+        if (!boarded) {
+          if (totalFl > 9 && r(25) < 0.45) decoCrown(f, u0 + ins, v0 + 0.04, u1 - ins, Math.max(v0 + 0.24, bv1 - 0.02), y2, wall, trim, lit, lot.tx * 11 + lot.ty);
+          else roofClutter(f, u0 + ins, v0 + 0.04, u1 - ins, Math.max(v0 + 0.24, bv1 - 0.02), y2, seed + 41, { wall });
+        }
+      }
+    } else {
+      // Archetype 4: Asymmetric Offset Tower + Podium Roof Terrace (or Classic Setback)
+      const pFl = Math.max(2, Math.ceil(totalFl * 0.3));
+      const y1 = windowedBlock(f, u0, v0, u1, v1, 0.008, pFl, {
+        wall, trim, roof, shop: true, awning: awCol, piers: true, office: true, lit, boarded,
+      }, seed);
+      const ins = Math.min(0.12, (u1 - u0) * 0.13);
+      const offV1 = Math.max(v0 + 0.28, v1 - (v1 - v0) * 0.28);
+      const t2Fl = Math.max(2, Math.ceil((totalFl - pFl) * 0.6));
+      const t3Fl = Math.max(1, totalFl - pFl - t2Fl);
+      const y2 = windowedBlock(f, u0 + ins, v0 + 0.04, u1 - ins, offV1, y1, t2Fl, {
+        wall: shade(wall, 1.03), trim, roof, piers: true, office: true, lit, boarded,
+      }, lot.tx * 79 + lot.ty);
+      const ins2 = Math.min(0.22, (u1 - u0) * 0.22);
+      const tu0 = u0 + ins2, tu1 = u1 - ins2, tv0 = v0 + 0.07, tv1 = Math.max(tv0 + 0.18, offV1 - 0.06);
+      const y3 = windowedBlock(f, tu0, tv0, tu1, tv1, y2, t3Fl, {
+        wall: shade(wall, 1.06), trim, roof, piers: true, office: true, lit, boarded,
+      }, lot.tx * 83 + lot.ty);
+      if (!boarded && v1 - offV1 > 0.14) {
+        roofGarden(f, u0 + 0.03, offV1 + 0.02, u1 - 0.03, v1 - 0.03, y1, lot.tx + 7);
+        bench(f, 0, v1 - 0.06, true, y1 + 0.012);
+      }
+      if (!boarded) {
+        if (totalFl > 9 && tu1 - tu0 > 0.14 && tv1 - tv0 > 0.14 && r(25) < 0.45) {
+          decoCrown(f, tu0, tv0, tu1, tv1, y3, wall, trim, lit, lot.tx * 11 + lot.ty);
+        } else {
+          roofClutter(f, tu0, tv0, tu1, tv1, y3, lot.tx * 13 + lot.ty, { tank: r(13) < 0.34, wall });
+          if (totalFl > 12 && lit > 0) beacon(f, (tu0 + tu1) / 2, (tv0 + tv1) / 2, y3, 0.08);
+        }
+      }
+      if (!boarded && style === 'pantheon') roofGarden(f, u0 + ins, v0 + 0.04, u1 - ins, offV1, y2, lot.tx);
     }
-    if (!boarded && style === 'pantheon') roofGarden(f, u0 + ins1, v0 + ins1, u1 - ins1, v1 - ins1, y2, lot.tx);
   }
 }
 
 function buildStockExchange(lot: Lot): void {
   const { f, hu, hv, lit, abandoned, damaged } = lot;
-  const s = f.b.s;
+  const s = f.b.s, m = f.b.m;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.marble[1]), 0, 0.015);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[1]), 0, 0.015);
 
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.06;
   const marble = wc(P.marble[0]);
-  const obs = wc(rgb('#1e293b'));
-  const gold = wc(P.gold);
+  const stoneWall = wc(P.limestone[1]);
+  const stoneTrim = wc(P.limestone[3]);
+  const bronze = wc(BRONZE);
+  const copper = wc(P.copper);
 
-  // Classical podium + 6-column portico
-  const pTop = windowedBlock(f, u0, v0, u1, v1, 0.015, 2, {
+  // Rusticated stone plinth + dressed warm limestone/marble classical podium + 6-column portico
+  const styTop = plinth(f, u0 - 0.008, v0 - 0.008, u1 + 0.008, v1 + 0.008, 0.015, 0.036, wc(P.concrete[3]), 0.006);
+  const pTop = windowedBlock(f, u0, v0, u1, v1, styTop, 2, {
     wall: marble,
-    trim: gold,
+    trim: stoneTrim,
     roof: wc(P.slate),
+    win: P.winDay,
     bayW: 0.16,
     lit,
     boarded,
     piers: true,
+    office: true,
   }, lot.tx * 91 + lot.ty);
-  portico(f, -Math.min(0.32, (u1 - u0) * 0.38), Math.min(0.32, (u1 - u0) * 0.38), v1 + 0.055, 0.08, 0.015, FLOOR_H * 1.4, 6, marble, true, gold);
-  // Illuminated ticker ribbon band around podium mezzanine
-  if (lit > 0 && !boarded) {
-    f.rbox(f.b.e, u0 - 0.008, v0 - 0.008, u1 + 0.008, v1 + 0.008, 0.015 + FLOOR_H * 1.05, 0.022, rgb('#4ade80'), { e: 1 });
-  }
-  // Stepped obsidian & gold exchange tower behind
+  const porticoHalfW = hu < 0.7 ? 0.21 : Math.min(0.32, (u1 - u0) * 0.38);
+  portico(f, -porticoHalfW, porticoHalfW, v1 + 0.055, 0.08, 0.015, FLOOR_H * 1.55, 6, marble, true, copper);
+
+  // Carved stone & muted bronze entablature frieze around mezzanine
+  band(f, u0, v0, u1, v1, styTop + FLOOR_H * 1.02, 0.022, 0.014, stoneTrim);
+  f.rbox(m, u0 - 0.016, v0 - 0.016, u1 + 0.016, v1 + 0.016, styTop + FLOOR_H * 1.07, 0.008, bronze);
+
+  // Upper warm granite/limestone & muted bronze financial tower
   const ins = Math.min(0.18, (u1 - u0) * 0.2);
   const tTop = windowedBlock(f, u0 + ins, v0 + ins, u1 - ins, v1 - ins, pTop, 6 + lot.level * 2, {
-    wall: obs,
-    trim: gold,
-    roof: obs,
-    win: rgb('#fbbf24'),
+    wall: stoneWall,
+    trim: stoneTrim,
+    roof: wc(P.slate),
+    win: P.winDay,
     lit,
     boarded,
     piers: true,
+    office: true,
   }, lot.tx * 97 + lot.ty);
-  decoCrown(f, u0 + ins, v0 + ins, u1 - ins, v1 - ins, tTop, obs, gold, boarded ? 0 : lit, lot.tx * 5 + lot.ty);
-  // Forecourt golden bull pedestal
+  decoCrown(f, u0 + ins, v0 + ins, u1 - ins, v1 - ins, tTop, stoneWall, mix(stoneTrim, bronze, 0.35), boarded ? 0 : lit, lot.tx * 5 + lot.ty);
+
+  // Forecourt granite plinth + multi-part bronze bull sculpture + twin lamps & planters
   if (!boarded) {
-    f.box(s, hu - 0.16, 0.015, hv - 0.08, 0.07, 0.03, 0.05, marble);
-    f.box(f.b.m, hu - 0.16, 0.045, hv - 0.08, 0.05, 0.03, 0.028, gold);
+    const bu = hu - 0.11, bv = hv - 0.075;
+    f.box(s, bu, 0.015, bv, 0.075, 0.026, 0.052, wc(P.concrete[3]));
+    // Multi-part bronze bull (torso, shoulder hump, neck/head, twin horns)
+    f.box(m, bu, 0.041, bv, 0.044, 0.024, 0.022, bronze);
+    f.box(m, bu - 0.012, 0.047, bv, 0.022, 0.022, 0.024, bronze);
+    f.box(m, bu - 0.028, 0.052, bv, 0.016, 0.016, 0.016, bronze);
+    f.box(m, bu - 0.032, 0.066, bv - 0.009, 0.01, 0.006, 0.004, P.gold);
+    f.box(m, bu - 0.032, 0.066, bv + 0.009, 0.01, 0.006, 0.004, P.gold);
+    lampPost(f, -hu + 0.12, hv - 0.05, 0.015, 0.09, lit > 0);
+    lampPost(f, -hu + 0.24, hv - 0.05, 0.015, 0.09, lit > 0);
+    f.box(s, -hu + 0.18, 0.015, hv - 0.05, 0.048, 0.016, 0.038, stoneTrim);
+    f.box(s, -hu + 0.18, 0.031, hv - 0.05, 0.038, 0.014, 0.028, P.hedge);
   }
 }
 

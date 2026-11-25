@@ -3,6 +3,7 @@
  * grand_central, cargo_seaport, stadium, opera_house, botanical_dome, airdock, spaceport.
  */
 import { HIGHWAY_DECK_H } from '../coords3d.ts';
+import type { V3 } from '../geoKit.ts';
 import {
   ELEV_UNIT,
   FLOOR_H,
@@ -11,24 +12,42 @@ import {
   Lot,
   RGB,
   band,
+  bench,
   car,
   clockFace,
   container,
   domeOnDrum,
   flagPole,
   fountain,
+  groundPlaza,
   lampPost,
   lawn,
+  mix,
   orientedFrame,
   pad,
   parapet,
   pick,
+  plinth,
   rgb,
   shade,
   weatherCol,
   windowedBlock,
 } from './kit.ts';
-import { LIME_HI, SANDSTONE, TEAL, TEAL_DARK, archFace, gantryCrane, sawtooth } from './heroKit.ts';
+import {
+  BEACON,
+} from './kit.ts';
+import {
+  BRICK,
+  CONCRETE,
+  LIME_HI,
+  LIME_LO,
+  SANDSTONE,
+  TEAL,
+  TEAL_DARK,
+  archFace,
+  gantryCrane,
+  sawtooth,
+} from './heroKit.ts';
 
 export type LandmarkStructureType =
   | 'grand_central'
@@ -226,7 +245,7 @@ function buildCargoSeaport(lot: Lot): void {
     lit,
     boarded,
   }, lot.tx * 71 + lot.ty);
-  f.box(f.b.g, -hu + 0.2, ptTop, 0.07, 0.24, 0.08, 0.24, rgb('#38bdf8'), { e: lit > 0 && !boarded ? 0.65 : 0 });
+  f.box(f.b.g, -hu + 0.2, ptTop, 0.07, 0.24, 0.08, 0.24, boarded ? rgb('#232a33') : rgb('#86a2b4'), { e: lit > 0 && !boarded ? 0.65 : 0 });
   if (lot.t.blockaded) f.box(f.b.e, -hu + 0.2, ptTop + 0.09, 0.07, 0.04, 0.03, 0.04, P.red, { e: 1 });
 
   // Multi-tier colourful shipping container stacks (4 rows x 2 stacks, up to 4 high)
@@ -247,166 +266,753 @@ function buildCargoSeaport(lot: Lot): void {
   }
 }
 
+/** Helper: outward-wound 3D beam/tube along arbitrary direction p0 -> p1. */
+function emitStrut(
+  f: Lot['f'],
+  bat: Lot['f']['b']['s'],
+  p0: V3,
+  p1: V3,
+  r0: number,
+  r1: number,
+  col: RGB,
+  seg = 6
+): void {
+  const dx = p1[0] - p0[0], dy = p1[1] - p0[1], dz = p1[2] - p0[2];
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-5) return;
+  const d: V3 = [dx / len, dy / len, dz / len];
+  const up: V3 = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  // u = normalize(up x d), v = normalize(u x d) => v x u = +d
+  const ux = up[1] * d[2] - up[2] * d[1];
+  const uy = up[2] * d[0] - up[0] * d[2];
+  const uz = up[0] * d[1] - up[1] * d[0];
+  const ul = Math.hypot(ux, uy, uz) || 1;
+  const u: V3 = [ux / ul, uy / ul, uz / ul];
+  const v: V3 = [
+    u[1] * d[2] - u[2] * d[1],
+    u[2] * d[0] - u[0] * d[2],
+    u[0] * d[1] - u[1] * d[0],
+  ];
+  const pt = (p: V3, r: number, a: number): V3 => {
+    const ca = Math.cos(a), sa = Math.sin(a);
+    return [p[0] + (u[0] * ca + v[0] * sa) * r, p[1] + (u[1] * ca + v[1] * sa) * r, p[2] + (u[2] * ca + v[2] * sa) * r];
+  };
+  for (let i = 0; i < seg; i++) {
+    const a0 = (i / seg) * Math.PI * 2;
+    const a1 = ((i + 1) / seg) * Math.PI * 2;
+    f.quad(bat, pt(p0, r0, a0), pt(p1, r1, a0), pt(p1, r1, a1), pt(p0, r0, a1), col);
+  }
+}
+
 function buildStadium(lot: Lot): void {
-  const { f, hu, hv, lit, abandoned, damaged } = lot;
-  const s = f.b.s, m = f.b.m;
+  const { f, hu, hv, lit, abandoned, damaged, civCol } = lot;
+  const s = f.b.s, m = f.b.m, e = f.b.e;
   const boarded = abandoned || damaged;
+  const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
-  pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.paving), 0, 0.012);
+
+  // 1. Grand concourse plaza
+  const baseY = groundPlaza(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, 0, {
+    col: wc(P.paving),
+    curb: wc(P.limestone[1]),
+    h: 0.014,
+  });
 
   const R = Math.min(hu, hv) - 0.08;
-  const stone = wc(P.limestone[1]);
-  // Sunken emerald soccer pitch + red running track
-  f.cyl(s, 0, 0.012, 0, R * 0.68, 0.008, wc(rgb('#b91c1c')), 16);
-  f.rbox(s, -R * 0.44, -R * 0.3, R * 0.44, R * 0.3, 0.02, 0.006, wc(rgb('#16a34a')));
-  f.rbox(s, -0.006, -R * 0.28, 0.006, R * 0.28, 0.026, 0.004, P.white);
+  const segs = 20;
+  const pt = (r: number, y: number, a: number): V3 => [Math.cos(a) * r, y, Math.sin(a) * r];
 
-  // 16-sided stepped travertine bowl + cantilevered canopy ring
-  const segs = 16;
-  const wallU = f.odd ? 0.36 : 0.24, wallV = f.odd ? 0.24 : 0.36;
-  const seatU = f.odd ? 0.32 : 0.16, seatV = f.odd ? 0.16 : 0.32;
-  const canU = f.odd ? 0.38 : 0.28, canV = f.odd ? 0.28 : 0.38;
-  const pilU = f.odd ? 0.08 : 0.04, pilV = f.odd ? 0.04 : 0.08;
+  // 2. Sunken athletic field: elliptical clay running track + mowed striped turf pitch + goal frames
+  const ruTrack = R * 0.58, rvTrack = R * 0.48;
+  const trackBot = baseY;
+  const trackTop = baseY + 0.004;
+  const trackCol = wc(BRICK);
   for (let i = 0; i < segs; i++) {
-    const a = (i / segs) * Math.PI * 2;
-    const ca = Math.cos(a), sa = Math.sin(a);
-    const rotY = a - (f.rot * Math.PI) / 2;
-    f.box(s, ca * R * 0.84, 0.012, sa * R * 0.84, wallU, 0.24, wallV, stone, { rotY });
-    // Tiered seating
-    f.box(s, ca * R * 0.72, 0.012, sa * R * 0.72, seatU, 0.14, seatV, wc(P.concrete[2]), { rotY });
-    // Canopy roof wedge
-    f.box(s, ca * R * 0.82, 0.255, sa * R * 0.82, canU, 0.022, canV, wc(P.white), { rotY });
-    if (lit > 0 && !boarded && i % 2 === 0) {
-      f.box(f.b.e, ca * R * 0.96, 0.12, sa * R * 0.96, pilU, 0.08, pilV, rgb('#fde68a'), { e: 1, rotY });
+    const a0 = (i / segs) * Math.PI * 2;
+    const a1 = ((i + 1) / segs) * Math.PI * 2;
+    const p0Top: V3 = [Math.cos(a0) * ruTrack, trackTop, Math.sin(a0) * rvTrack];
+    const p1Top: V3 = [Math.cos(a1) * ruTrack, trackTop, Math.sin(a1) * rvTrack];
+    const p0Bot: V3 = [p0Top[0], trackBot, p0Top[2]];
+    const p1Bot: V3 = [p1Top[0], trackBot, p1Top[2]];
+    f.tri(s, [0, trackTop, 0], p1Top, p0Top, trackCol);
+    f.quad(s, p0Bot, p0Top, p1Top, p1Bot, shade(trackCol, 0.85));
+  }
+  // Inner chalk lane ring (0.002 above trackTop, zero Z-fighting)
+  const laneY = trackTop + 0.002;
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI * 2;
+    const a1 = ((i + 1) / segs) * Math.PI * 2;
+    const pIn0: V3 = [Math.cos(a0) * ruTrack * 0.88, laneY, Math.sin(a0) * rvTrack * 0.88];
+    const pIn1: V3 = [Math.cos(a1) * ruTrack * 0.88, laneY, Math.sin(a1) * rvTrack * 0.88];
+    const pOut0: V3 = [Math.cos(a0) * ruTrack * 0.91, laneY, Math.sin(a0) * rvTrack * 0.91];
+    const pOut1: V3 = [Math.cos(a1) * ruTrack * 0.91, laneY, Math.sin(a1) * rvTrack * 0.91];
+    f.quad(s, pOut0, pIn0, pIn1, pOut1, wc(P.white));
+  }
+
+  // Striped mowed turf pitch (P.lawn / P.lawnDark)
+  const pitchU = R * 0.41, pitchV = R * 0.27;
+  const pitchBot = laneY;
+  const pitchTop = pitchBot + 0.004;
+  const strips = 8;
+  const stripW = (pitchU * 2) / strips;
+  for (let i = 0; i < strips; i++) {
+    const su0 = -pitchU + i * stripW;
+    const su1 = su0 + stripW;
+    f.rbox(s, su0, -pitchV, su1, pitchV, pitchBot, 0.004, wc(i % 2 === 0 ? P.lawn : P.lawnDark));
+  }
+  // White pitch markings (0.002 proud, non-overlapping)
+  const markCol = wc(P.white);
+  f.rbox(s, -0.004, -pitchV + 0.014, 0.004, pitchV - 0.014, pitchTop, 0.002, markCol);
+  f.rbox(s, -pitchU + 0.01, pitchV - 0.018, pitchU - 0.01, pitchV - 0.01, pitchTop, 0.002, markCol);
+  f.rbox(s, -pitchU + 0.01, -pitchV + 0.01, pitchU - 0.01, -pitchV + 0.018, pitchTop, 0.002, markCol);
+  f.rbox(s, -pitchU + 0.01, -pitchV + 0.018, -pitchU + 0.018, pitchV - 0.018, pitchTop, 0.002, markCol);
+  f.rbox(s, pitchU - 0.018, -pitchV + 0.018, pitchU - 0.01, pitchV - 0.018, pitchTop, 0.002, markCol);
+  // Center circle ring
+  const ccY = pitchTop + 0.002;
+  for (let i = 0; i < 12; i++) {
+    const a0 = (i / 12) * Math.PI * 2;
+    const a1 = ((i + 1) / 12) * Math.PI * 2;
+    f.quad(s, pt(0.068, ccY, a0), pt(0.06, ccY, a0), pt(0.06, ccY, a1), pt(0.068, ccY, a1), markCol);
+  }
+  // Twin 3D goal frames
+  for (const gu of [-pitchU + 0.014, pitchU - 0.014]) {
+    f.box(m, gu, pitchTop, -0.052, 0.006, 0.026, 0.006, markCol);
+    f.box(m, gu, pitchTop, 0.052, 0.006, 0.026, 0.006, markCol);
+    f.box(m, gu, pitchTop + 0.026, 0, 0.006, 0.006, 0.11, markCol);
+  }
+
+  // 3. Continuous 20-segment travertine arena bowl (zero intersecting boxes)
+  const rOut = R * 0.94, rPlinth = rOut + 0.014, rCorn = rOut + 0.016;
+  const rMid = R * 0.78, rSeatMid = R * 0.69, rIn = R * 0.60;
+  const yPlinth = baseY + 0.032;
+  const yWallTop = baseY + 0.228;
+  const yCorn = yWallTop + 0.026;
+  const yTier1Bot = baseY + 0.040;
+  const yTier1Top = baseY + 0.125;
+  const yTier2Bot = baseY + 0.145;
+  const yTier2Top = baseY + 0.225;
+
+  const rCanOut = rOut + 0.022, rCanIn = R * 0.66;
+  const yCanOut = yCorn + 0.018, yCanIn = yCorn + 0.056;
+  const canThick = 0.012;
+
+  const limeHi = wc(LIME_HI);
+  const limeLo = wc(LIME_LO);
+  const marble = wc(P.marble[0]);
+  const seatLow = wc(P.concrete[2]);
+  const seatHigh = wc(shade(P.terracotta, 0.92));
+  const roofTop = wc(P.white);
+  const roofSoffit = wc(P.steel);
+  const roofTrim = wc(P.steelDark);
+
+  const cosHalfSeg = Math.cos(Math.PI / segs);
+  const chordMidR = rOut * cosHalfSeg;
+
+  for (let i = 0; i < segs; i++) {
+    // Offset by -0.5 segment so segment midpoints i=0,5,10,15 align with +u, +v, -u, -v
+    const a0 = ((i - 0.5) / segs) * Math.PI * 2;
+    const a1 = ((i + 0.5) / segs) * Math.PI * 2;
+    const aMid = (a0 + a1) * 0.5;
+    const shadeK = 0.96 + (i % 2) * 0.04;
+
+    // Outer plinth & cornice & travertine drum wall (outward winding)
+    f.quad(s, pt(rPlinth, baseY, a0), pt(rPlinth, yPlinth, a0), pt(rPlinth, yPlinth, a1), pt(rPlinth, baseY, a1), limeLo);
+    f.quad(s, pt(rPlinth, yPlinth, a0), pt(rOut, yPlinth, a0), pt(rOut, yPlinth, a1), pt(rPlinth, yPlinth, a1), shade(limeLo, 1.06));
+    f.quad(s, pt(rOut, yPlinth, a0), pt(rOut, yWallTop, a0), pt(rOut, yWallTop, a1), pt(rOut, yPlinth, a1), shade(limeHi, shadeK));
+    f.quad(s, pt(rOut, yWallTop, a0), pt(rCorn, yWallTop, a0), pt(rCorn, yWallTop, a1), pt(rOut, yWallTop, a1), shade(marble, 0.85));
+    f.quad(s, pt(rCorn, yWallTop, a0), pt(rCorn, yCorn, a0), pt(rCorn, yCorn, a1), pt(rCorn, yWallTop, a1), marble);
+    f.quad(s, pt(rCorn, yCorn, a0), pt(rMid, yCorn, a0), pt(rMid, yCorn, a1), pt(rCorn, yCorn, a1), shade(marble, 1.04));
+
+    // Pilaster rib at segment boundary a0
+    const pilC = pt(rOut + 0.004, yPlinth, a0);
+    f.box(s, pilC[0], yPlinth, pilC[2], 0.022, yWallTop - yPlinth, 0.022, limeLo);
+
+    // Outer facade bays: 4 cardinal portal arches (i=0,5,10,15) + upper gallery arcade windows
+    const nu = Math.cos(aMid), nv = Math.sin(aMid);
+    const cu = nu * chordMidR, cv = nv * chordMidR;
+    if (i % 5 === 0) {
+      archFace(f, s, cu, cv, nu, nv, 0, 0.068, yPlinth, yPlinth + 0.14, limeLo, 0, 0.004);
+      archFace(f, active ? e : s, cu, cv, nu, nv, 0, 0.052, yPlinth, yPlinth + 0.125, active ? rgb('#ffcf7a') : rgb('#2a313a'), active ? 0.9 : 0, 0.008);
+    } else {
+      archFace(f, active ? e : s, cu, cv, nu, nv, 0, 0.036, yPlinth + 0.06, yWallTop - 0.03, active ? rgb('#ffd890') : P.winDay, active ? 0.72 : 0, 0.004);
+    }
+
+    // Stepped interior seating bowl (inward + upward normals)
+    f.quad(s, pt(rIn, baseY + 0.004, a1), pt(rIn, yTier1Bot, a1), pt(rIn, yTier1Bot, a0), pt(rIn, baseY + 0.004, a0), limeLo);
+    f.quad(s, pt(rSeatMid, yTier1Top, a0), pt(rIn, yTier1Bot, a0), pt(rIn, yTier1Bot, a1), pt(rSeatMid, yTier1Top, a1), shade(seatLow, shadeK));
+    f.quad(s, pt(rSeatMid, yTier1Top, a1), pt(rSeatMid, yTier2Bot, a1), pt(rSeatMid, yTier2Bot, a0), pt(rSeatMid, yTier1Top, a0), limeLo);
+    f.quad(s, pt(rMid, yTier2Top, a0), pt(rSeatMid, yTier2Bot, a0), pt(rSeatMid, yTier2Bot, a1), pt(rMid, yTier2Top, a1), shade(seatHigh, shadeK));
+    f.quad(s, pt(rMid, yTier2Top, a1), pt(rMid, yCorn, a1), pt(rMid, yCorn, a0), pt(rMid, yTier2Top, a0), limeHi);
+
+    // Vomitory portal accents on inner upper bowl wall
+    if (i % 5 === 0) {
+      const ivu = Math.cos(aMid) * (rMid * cosHalfSeg), ivv = Math.sin(aMid) * (rMid * cosHalfSeg);
+      f.face(s, ivu, ivv, -nu, -nv, -0.045, 0.045, yTier2Bot + 0.01, yTier2Top + 0.015, rgb('#252b33'), 0, 0.004);
+    }
+
+    // 4. Cantilevered roof canopy + soffit + inner/outer fascia + grounded rib brackets
+    f.quad(s, pt(rCanOut, yCanOut, a0), pt(rCanIn, yCanIn, a0), pt(rCanIn, yCanIn, a1), pt(rCanOut, yCanOut, a1), shade(roofTop, shadeK));
+    f.quad(m, pt(rCanIn, yCanIn - canThick, a0), pt(rCanOut, yCanOut - canThick, a0), pt(rCanOut, yCanOut - canThick, a1), pt(rCanIn, yCanIn - canThick, a1), roofSoffit);
+    f.quad(m, pt(rCanOut, yCanOut - canThick, a0), pt(rCanOut, yCanOut, a0), pt(rCanOut, yCanOut, a1), pt(rCanOut, yCanOut - canThick, a1), roofTrim);
+    f.quad(m, pt(rCanIn, yCanIn - canThick, a1), pt(rCanIn, yCanIn, a1), pt(rCanIn, yCanIn, a0), pt(rCanIn, yCanIn - canThick, a0), roofTrim);
+
+    // Grounded structural rib bracket connecting cornice top (yCorn) to canopy soffit
+    const bPost = pt(rOut * 0.96, yCorn, a0);
+    const bTopOut = pt(rOut * 0.96, yCanOut - canThick + 0.004, a0);
+    const bTipIn = pt(rCanIn + 0.02, yCanIn - canThick + 0.003, a0);
+    emitStrut(f, m, bPost, bTopOut, 0.012, 0.012, roofTrim, 4);
+    emitStrut(f, m, bPost, bTipIn, 0.011, 0.008, roofTrim, 4);
+  }
+
+  // 5. Bracketed north scoreboard (grounded onto cornice at yCorn)
+  const sbV = -rOut * 0.92;
+  for (const su of [-0.15, 0.15]) {
+    f.box(m, su, yCorn, sbV, 0.024, 0.11, 0.024, roofTrim);
+  }
+  f.box(s, 0, yCorn + 0.06, sbV, 0.44, 0.125, 0.036, roofTrim);
+  f.face(s, 0, sbV, 0, 1, -0.19, 0.19, yCorn + 0.072, yCorn + 0.172, rgb('#2c3540'), 0, 0.021);
+  if (active) {
+    f.face(e, 0, sbV, 0, 1, -0.16, -0.02, yCorn + 0.09, yCorn + 0.155, rgb('#e8c97a'), 0.9, 0.024);
+    f.face(e, 0, sbV, 0, 1, 0.02, 0.16, yCorn + 0.09, yCorn + 0.155, rgb('#e8c97a'), 0.9, 0.024);
+  }
+
+  // 6. 4 Grounded corner floodlight truss towers
+  for (const [fu, fv] of [[-R * 0.78, -R * 0.78], [R * 0.78, -R * 0.78], [-R * 0.78, R * 0.78], [R * 0.78, R * 0.78]]) {
+    f.box(s, fu, baseY, fv, 0.075, 0.036, 0.075, wc(CONCRETE));
+    f.cyl(m, fu, baseY + 0.036, fv, 0.022, 0.52, wc(P.steel), 6, 0.014);
+    f.box(m, fu, baseY + 0.556, fv, 0.105, 0.022, 0.038, roofTrim);
+    f.box(s, fu, baseY + 0.54, fv, 0.095, 0.042, 0.034, roofTrim);
+    const faceDir = fv < 0 ? 1 : -1;
+    f.face(active ? e : s, fu, fv, 0, faceDir, -0.04, 0.04, baseY + 0.544, baseY + 0.578, active ? rgb('#fef0c0') : P.winDay, active ? 1 : 0, 0.02);
+  }
+
+  // Entrance forecourt props (+v)
+  if (!boarded) {
+    for (const fu of [-0.26, 0.26]) flagPole(f, fu, hv - 0.055, baseY, 0.14, civCol);
+    for (const lu of [-0.42, 0.42]) lampPost(f, lu, hv - 0.055, baseY, 0.09, lit > 0);
+    bench(f, -0.14, hv - 0.055, true, baseY);
+    bench(f, 0.14, hv - 0.055, true, baseY);
+  }
+}
+
+/** Lofted non-overlapping acoustic shell sail with ceramic exterior, stone lip ribs, and bounded curved glass curtain. */
+function emitAcousticShell(
+  f: Lot['f'],
+  uSpan: number,
+  vBack: number,
+  vFront: number,
+  baseY: number,
+  rise: number,
+  ceramic: RGB,
+  ribCol: RGB,
+  glassBat: Lot['f']['b']['g'],
+  glassCol: RGB,
+  glassE: number,
+  mullionCol: RGB
+): void {
+  const s = f.b.s;
+  const segs = 10;
+  const slices = 5;
+  const hwBack = uSpan * 0.36;
+  const hwFront = uSpan * 0.50;
+  const hBack = rise * 0.36;
+  const hFront = rise;
+
+  const pt = (t: number, i: number, scale = 1): V3 => {
+    const frac = i / segs;
+    const th = frac * Math.PI;
+    const hw = (hwBack + (hwFront - hwBack) * t) * scale;
+    const h = (hBack + (hFront - hBack) * (0.25 * t + 0.75 * Math.sqrt(t))) * scale;
+    const u = -Math.cos(th) * hw;
+    const y = baseY + Math.pow(Math.sin(th), 0.78) * h;
+    const v = vBack + t * (vFront - vBack) + t * 0.045 * Math.sin(th);
+    return [u, y, v];
+  };
+
+  // Lofted outer shell surface (outward normals)
+  for (let si = 0; si < slices; si++) {
+    const t0 = si / slices;
+    const t1 = (si + 1) / slices;
+    const col = shade(ceramic, 0.96 + (si % 2) * 0.03);
+    for (let i = 0; i < segs; i++) {
+      f.quad(s, pt(t0, i), pt(t1, i), pt(t1, i + 1), pt(t0, i + 1), col);
     }
   }
-  // North-end LED scoreboard + 4 corner floodlight masts
-  if (!boarded) {
-    f.box(s, 0, 0.27, -R * 0.86, 0.42, 0.14, 0.03, P.steelDark);
-    if (lit > 0) f.box(f.b.e, 0, 0.28, -R * 0.84, 0.36, 0.1, 0.032, rgb('#38bdf8'), { e: 1 });
-    for (const [fu, fv] of [[-R * 0.75, -R * 0.75], [R * 0.75, -R * 0.75], [-R * 0.75, R * 0.75], [R * 0.75, R * 0.75]]) {
-      f.cyl(m, fu, 0.012, fv, 0.018, 0.56, P.steel, 6);
-      if (lit > 0) f.box(f.b.e, fu, 0.57, fv, 0.09, 0.055, 0.09, rgb('#fef9c3'), { e: 1 });
-    }
+  // Back wall enclosure at t=0 (outward normal -v)
+  const backCenter: V3 = [0, baseY, vBack];
+  for (let i = 0; i < segs; i++) {
+    f.tri(s, backCenter, pt(0, i), pt(0, i + 1), shade(ceramic, 0.88));
+  }
+  // Sculpted stone lip arch rim along front edge (t=1)
+  for (let i = 0; i < segs; i++) {
+    const pA = pt(1, i, 1.015), pB = pt(1, i + 1, 1.015);
+    emitStrut(f, s, pA, pB, 0.011, 0.011, ribCol, 4);
+  }
+  // Bounded curved glass curtain fan strictly inside the front shell arch (vFront - 0.012)
+  const glassCenter: V3 = [0, baseY, vFront - 0.012];
+  const gPt = (i: number): V3 => {
+    const p = pt(1, i, 0.94);
+    return [p[0], Math.max(baseY, p[1]), p[2] - 0.012];
+  };
+  for (let i = 0; i < segs; i++) {
+    f.tri(glassBat, glassCenter, gPt(i + 1), gPt(i), glassCol, glassE);
+  }
+  // Curved fan mullions inside glass mouth
+  for (const mi of [2, 4, 5, 6, 8]) {
+    emitStrut(f, s, glassCenter, gPt(mi), 0.005, 0.005, mullionCol, 4);
   }
 }
 
 function buildOperaHouse(lot: Lot): void {
-  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, lit, abandoned, damaged, civCol } = lot;
   const s = f.b.s, g = f.b.g, e = f.b.e;
   const boarded = abandoned || damaged;
+  const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
-  // Harbor reflecting pool base + stepped travertine podium
-  pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.water), 0, 0.01);
-  f.rbox(s, -hu + 0.08, -hv + 0.08, hu - 0.08, hv - 0.12, 0.01, 0.09, wc(P.limestone[2]));
-  // Crimson-carpet grand front staircase
-  f.rbox(s, -0.24, hv - 0.2, 0.24, hv - 0.04, 0.01, 0.045, wc(P.red));
-  f.rbox(s, -0.2, hv - 0.24, 0.2, hv - 0.1, 0.055, 0.049, wc(P.red));
 
-  // Soaring overlapping ivory acoustic shell sails + warm glowing foyer curtains
-  const ivory = wc(rgb('#fffdf8'));
-  const shells: Array<[number, number, number, number, number, number]> = [
-    [-0.22, 0.22, -0.35, 0.05, 0.44, 0.1],
-    [-0.36, 0.36, -0.1, 0.34, 0.54, 0.1],
-    [-0.28, 0.28, 0.18, 0.54, 0.38, 0.1],
-  ];
-  for (const [su0, su1, sv0, sv1, rise, baseY] of shells) {
-    f.barrelV(s, su0, su1, sv0, sv1, baseY, rise, ivory, 10, 0, ivory);
-    if (lit > 0 && !boarded) {
-      f.face(e, (su0 + su1) / 2, sv1, 0, 1, (su0 - su1) * 0.34, (su1 - su0) * 0.34, baseY + 0.02, baseY + rise * 0.65, rgb('#fde08d'), 1, 0.008);
-    } else {
-      f.face(g, (su0 + su1) / 2, sv1, 0, 1, (su0 - su1) * 0.34, (su1 - su0) * 0.34, baseY + 0.02, baseY + rise * 0.65, P.winDay, 0, 0.008);
+  // 1. Stone harbor promenade apron + recessed reflecting pool basins + central promenade bridge
+  const deckY = groundPlaza(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, 0, {
+    col: wc(P.limestone[1]),
+    curb: wc(LIME_LO),
+    h: 0.015,
+  });
+  const poolV0 = hv - 0.34, poolV1 = hv - 0.05;
+  const poolH = 0.005;
+  const copingCol = wc(P.marble[1]);
+  // Left & right recessed reflecting pools with stone coping and fountains
+  for (const [pu0, pu1] of [[-hu + 0.07, -0.252], [0.252, hu - 0.07]] as Array<[number, number]>) {
+    parapet(f, pu0, poolV0, pu1, poolV1, deckY, 0.013, 0.025, copingCol);
+    f.flat(g, pu0 + 0.025, poolV0 + 0.025, pu1 - 0.025, poolV1 - 0.025, deckY + poolH, P.water);
+    if (!boarded) {
+      fountain(f, (pu0 + pu1) / 2, (poolV0 + poolV1) / 2, 0.09, deckY + poolH, lit > 0);
     }
   }
-  if (!boarded) {
-    fountain(f, -hu + 0.18, hv - 0.14, 0.1, 0.01, lit > 0);
-    lampPost(f, hu - 0.16, hv - 0.08, 0.01, 0.09, lit > 0);
+  // Central promenade bridge across the front pool
+  f.rbox(s, -0.25, poolV0, 0.25, poolV1, deckY, 0.012, copingCol);
+  for (const ru of [-0.24, 0.24]) {
+    f.rbox(s, ru - 0.01, poolV0, ru + 0.01, poolV1, deckY + 0.012, 0.014, wc(LIME_HI));
   }
+
+  // 2. Two-tier travertine podium & flanked ceremonial staircase (no clipping)
+  const limeHi = wc(LIME_HI);
+  const limeLo = wc(LIME_LO);
+  const pod1Y = deckY;
+  const pod1Top = pod1Y + 0.045;
+  plinth(f, -hu + 0.09, -hv + 0.09, hu - 0.09, hv - 0.25, pod1Y, 0.018, limeLo, 0.008);
+  f.rbox(s, -hu + 0.09, -hv + 0.09, hu - 0.09, hv - 0.25, pod1Y, 0.045, limeHi);
+
+  const pod2Top = pod1Top + 0.052;
+  f.rbox(s, -hu + 0.14, -hv + 0.13, hu - 0.14, hv - 0.31, pod1Top, 0.052, wc(P.marble[1]));
+  // Podium flank colonnade pilasters
+  for (let i = 0; i < 6; i++) {
+    const pv = -hv + 0.20 + (i / 5) * (hv - 0.31 - (-hv + 0.20) - 0.08);
+    f.box(s, -hu + 0.132, pod1Top, pv, 0.02, 0.05, 0.026, limeLo);
+    f.box(s, hu - 0.132, pod1Top, pv, 0.02, 0.05, 0.026, limeLo);
+  }
+
+  // Ceremonial staircase (6 discrete risers + crimson runner + stone cheek walls)
+  const stairV1 = hv - 0.20;
+  const stairV0 = hv - 0.31;
+  const steps = 6;
+  const stepDv = (stairV1 - stairV0) / steps;
+  const stepDh = (pod2Top - pod1Y) / steps;
+  for (let i = 0; i < steps; i++) {
+    const sv1 = stairV1 - i * stepDv;
+    const sv0 = sv1 - stepDv;
+    const sh = (i + 1) * stepDh;
+    f.rbox(s, -0.21, sv0, 0.21, sv1, pod1Y, sh, copingCol);
+    f.rbox(s, -0.13, sv0 + 0.002, 0.13, sv1 - 0.001, pod1Y + sh, 0.003, wc(P.red));
+  }
+  for (const cu of [-0.228, 0.228]) {
+    f.rbox(s, cu - 0.018, stairV0, cu + 0.018, stairV1, pod1Y, pod2Top - pod1Y + 0.008, limeHi);
+  }
+
+  // 3. Three sculpted, non-overlapping tapered acoustic shell vaults + bounded curved glass curtains
+  const ceramic = wc(P.marble[0]);
+  const shellGlass = active ? rgb('#ffd890') : P.winDay;
+  const glassBat = active ? e : g;
+  const glassE = active ? 0.85 : 0;
+
+  // Collar connector walls between the 3 shell bays
+  f.rbox(s, -0.34, -0.07, 0.34, -0.02, pod2Top, 0.15, limeLo);
+  f.rbox(s, -0.38, 0.29, 0.38, 0.34, pod2Top, 0.14, limeLo);
+
+  emitAcousticShell(f, 0.56, -0.34, -0.06, pod2Top, 0.44, ceramic, limeLo, glassBat, shellGlass, glassE, limeHi);
+  emitAcousticShell(f, 0.84, -0.03, 0.30, pod2Top, 0.58, ceramic, limeLo, glassBat, shellGlass, glassE, limeHi);
+  emitAcousticShell(f, 0.62, 0.33, 0.58, pod2Top, 0.40, ceramic, limeLo, glassBat, shellGlass, glassE, limeHi);
+
+  // 4. Rear limestone fly-tower & copper crown (-v)
+  const flyH = 0.31;
+  f.rbox(s, -0.38, -hv + 0.16, 0.38, -0.35, pod2Top, flyH, limeHi, { top: wc(TEAL) });
+  for (const pu of [-0.36, -0.18, 0, 0.18, 0.36]) {
+    f.box(s, pu, pod2Top, -hv + 0.155, 0.024, flyH, 0.02, limeLo);
+  }
+  f.rbox(s, -0.395, -hv + 0.145, 0.395, -0.335, pod2Top + flyH, 0.028, wc(TEAL), { top: wc(TEAL_DARK) });
+
+  // Terrace lamps, benches & flagpoles
+  if (!boarded) {
+    for (const lu of [-hu + 0.14, hu - 0.14]) {
+      lampPost(f, lu, hv - 0.08, deckY, 0.095, lit > 0);
+      lampPost(f, lu, 0.15, pod1Top, 0.09, lit > 0);
+      flagPole(f, lu, -0.35, pod1Top, 0.14, civCol);
+    }
+    bench(f, -0.58, hv - 0.03, true, deckY);
+    bench(f, 0.58, hv - 0.03, true, deckY);
+  }
+}
+
+/** Iron-and-glass Victorian conservatory rotunda with archFace drum windows, 12 meridian ribs, and lantern cupola. */
+function emitConservatoryRotunda(
+  f: Lot['f'],
+  u: number,
+  v: number,
+  y: number,
+  r: number,
+  drumH: number,
+  hScale: number,
+  stone: RGB,
+  glassCol: RGB,
+  ironCol: RGB,
+  gold: RGB,
+  active: boolean
+): void {
+  const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
+  const segs = 12;
+  const plinthH = 0.024;
+  f.cyl(s, u, y, v, r * 1.06, plinthH, shade(stone, 0.88), segs);
+  f.cyl(s, u, y + plinthH, v, r, drumH, stone, segs);
+  const cornY = y + plinthH + drumH;
+  f.cyl(s, u, cornY, v, r * 1.05, 0.014, shade(stone, 1.05), segs);
+  const dy = cornY + 0.014;
+
+  // Arched conservatory drum windows
+  const winY0 = y + plinthH + 0.01;
+  const winY1 = cornY - 0.012;
+  if (winY1 > winY0 + 0.015) {
+    const chordR = r * Math.cos(Math.PI / segs);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      archFace(f, active ? e : s, u + ca * chordR, v + sa * chordR, ca, sa, 0, r * 0.16, winY0, winY1, active ? rgb('#ffd890') : P.winDay, active ? 0.65 : 0, 0.005);
+    }
+  }
+
+  // Glazed dome
+  const domeR = r * 0.98;
+  f.dome(g, u, dy, v, domeR, glassCol, segs, 5, hScale);
+
+  // 12 Meridian iron ribs slightly proud of glass dome (same outward winding as GeoBatch.dome)
+  const ribR = r * 1.005;
+  const ribRings = 4;
+  for (let k = 0; k < segs; k++) {
+    const a = (k / segs) * Math.PI * 2;
+    const da = 0.022;
+    for (let j = 0; j < ribRings; j++) {
+      const p0 = (j / ribRings) * Math.PI * 0.46;
+      const p1 = ((j + 1) / ribRings) * Math.PI * 0.46;
+      const vPt = (ang: number, p: number): V3 => [
+        u + Math.cos(ang) * Math.cos(p) * ribR,
+        dy + Math.sin(p) * ribR * hScale,
+        v + Math.sin(ang) * Math.cos(p) * ribR,
+      ];
+      f.quad(m, vPt(a - da, p0), vPt(a - da, p1), vPt(a + da, p1), vPt(a + da, p0), ironCol);
+    }
+  }
+
+  // Glazed lantern cupola & gold finial
+  const apexY = dy + domeR * hScale - 0.01;
+  f.cyl(m, u, apexY, v, r * 0.19, 0.042, ironCol, 8);
+  if (active) {
+    f.cyl(e, u, apexY + 0.006, v, r * 0.15, 0.03, rgb('#ffcf7a'), 8, r * 0.15, undefined, 0.85);
+  }
+  f.dome(g, u, apexY + 0.042, v, r * 0.20, glassCol, 8, 2, 1.15);
+  f.cyl(m, u, apexY + 0.042 + r * 0.22, v, 0.006, 0.048, gold, 5, 0);
 }
 
 function buildBotanicalDome(lot: Lot): void {
   const { f, hu, hv, r, lit, abandoned, damaged } = lot;
-  const s = f.b.s, g = f.b.g;
+  const s = f.b.s, g = f.b.g, m = f.b.m;
   const boarded = abandoned || damaged;
+  const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
-  lawn(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.lawn));
 
-  const stone = wc(P.limestone[2]);
-  const domeGlass = boarded ? rgb('#232a33') : rgb('#6ee7b7');
-  const domeSpecs: Array<[number, number, number, number]> = [
-    [0, -0.05, Math.min(0.46, hu * 0.48), 1.05],
-    [-hu * 0.46, hv * 0.35, 0.24, 1.0],
-    [hu * 0.46, hv * 0.35, 0.24, 1.0],
-  ];
-  for (const [du, dv, dr, hs] of domeSpecs) {
-    f.cyl(s, du, 0.008, dv, dr * 1.04, 0.07, stone, 12);
-    f.dome(g, du, 0.078, dv, dr, domeGlass, 12, 5, hs);
-    if (lit > 0 && !boarded) {
-      f.rbox(f.b.e, du - dr * 0.45, dv - dr * 0.45, du + dr * 0.45, dv + dr * 0.45, 0.079, 0.01, rgb('#34d399'), { e: 1 });
+  // 1. Parterre lawn, stone curb & non-overlapping gravel paths
+  lawn(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.lawn));
+  const curbCol = wc(LIME_LO);
+  const stone = wc(LIME_HI);
+  parapet(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, 0.008, 0.014, 0.022, curbCol);
+
+  const gravel = wc(P.gravel);
+  const pondV0 = hv - 0.34, pondV1 = hv - 0.11;
+  f.rbox(s, -0.09, -hv + 0.04, 0.09, pondV0, 0.008, 0.004, gravel);
+  f.rbox(s, -hu + 0.04, -0.08, -0.092, 0.08, 0.008, 0.004, gravel);
+  f.rbox(s, 0.092, -0.08, hu - 0.04, 0.08, 0.008, 0.004, gravel);
+
+  // Manicured rear parterre hedge beds
+  for (const [hu0, hu1] of [[-hu + 0.16, -0.26], [0.26, hu - 0.16]] as Array<[number, number]>) {
+    f.rbox(s, hu0, -hv + 0.16, hu1, -0.34, 0.008, 0.018, wc(P.hedge));
+  }
+
+  // 2. Victorian Crystal Palace conservatory complex
+  const glassCol = boarded ? rgb('#232a33') : rgb('#9ebfc2');
+  const ironCol = wc(TEAL_DARK);
+  const gold = wc(P.gold);
+
+  const mainR = Math.min(0.36, hu * 0.36);
+  const wingU = hu * 0.68;
+  const wingR = Math.min(0.19, hu * 0.19);
+  emitConservatoryRotunda(f, 0, -0.08, 0.008, mainR, 0.105, 1.08, stone, glassCol, ironCol, gold, active);
+  emitConservatoryRotunda(f, -wingU, -0.06, 0.008, wingR, 0.075, 1.0, stone, glassCol, ironCol, gold, active);
+  emitConservatoryRotunda(f, wingU, -0.06, 0.008, wingR, 0.075, 1.0, stone, glassCol, ironCol, gold, active);
+
+  // Connecting glazed barrel transept galleries (spanning clear gap between central and wing rotundas)
+  const gapIn = mainR - 0.02;
+  const gapOut = wingU - wingR + 0.02;
+  if (gapOut > gapIn + 0.02) {
+    for (const sideSign of [-1, 1]) {
+      const gu0 = sideSign < 0 ? -gapOut : gapIn;
+      const gu1 = sideSign < 0 ? -gapIn : gapOut;
+      f.rbox(s, gu0, -0.14, gu1, 0.02, 0.008, 0.056, stone);
+      f.barrelU(g, gu0, gu1, -0.135, 0.015, 0.064, 0.075, glassCol, 10, active ? 0.25 : 0, glassCol);
+      for (const frac of [0.2, 0.5, 0.8]) {
+        const ru = gu0 + (gu1 - gu0) * frac;
+        f.barrelU(m, ru - 0.006, ru + 0.006, -0.138, 0.018, 0.064, 0.078, ironCol, 10);
+      }
     }
   }
-  // Outdoor koi pond & trees
-  f.rbox(g, -0.22, hv - 0.28, 0.22, hv - 0.08, 0.01, 0.008, P.water);
+
+  // Front glass entrance vestibule portico
+  f.rbox(s, -0.14, 0.24, 0.14, 0.45, 0.008, 0.058, stone);
+  f.barrelV(g, -0.125, 0.125, 0.24, 0.445, 0.066, 0.095, glassCol, 10, active ? 0.25 : 0, glassCol);
+  f.barrelV(m, -0.128, 0.128, 0.435, 0.45, 0.066, 0.098, ironCol, 10);
+  archFace(f, active ? f.b.e : s, 0, 0.45, 0, 1, 0, 0.055, 0.012, 0.11, active ? rgb('#ffd890') : P.winDay, active ? 0.75 : 0, 0.004);
+
+  // 3. Stone-rimmed reflecting/koi pond + fountain + explicitly grounded trees & benches
+  parapet(f, -0.23, pondV0, 0.23, pondV1, 0.008, 0.018, 0.022, stone);
+  f.flat(g, -0.208, pondV0 + 0.022, 0.208, pondV1 - 0.022, 0.016, P.water);
   if (!boarded) {
-    f.tree(-hu + 0.14, -hv + 0.16, 0.65, r(1));
-    f.tree(hu - 0.14, -hv + 0.16, 0.65, r(2));
+    fountain(f, 0, (pondV0 + pondV1) / 2, 0.062, 0.016, lit > 0);
+    for (const [tu, tv, sd] of [
+      [-hu + 0.18, -hv + 0.18, 1],
+      [hu - 0.18, -hv + 0.18, 2],
+      [-hu + 0.18, hv - 0.18, 3],
+      [hu - 0.18, hv - 0.18, 4],
+    ]) {
+      f.tree(tu, tv, 0.72, r(sd), false, 0.008);
+    }
+    bench(f, -0.34, hv - 0.16, false, 0.008);
+    bench(f, 0.34, hv - 0.16, false, 0.008);
+    lampPost(f, -0.16, hv - 0.06, 0.012, 0.085, lit > 0);
+    lampPost(f, 0.16, hv - 0.06, 0.012, 0.085, lit > 0);
   }
 }
 
 function buildAirdock(lot: Lot): void {
   const { f, hu, hv, lit, abandoned, damaged } = lot;
-  const s = f.b.s, m = f.b.m;
+  const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
   const boarded = abandoned || damaged;
+  const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, 0.01);
 
-  // Glowing landing circle ring
-  if (lit > 0 && !boarded) {
-    f.rbox(f.b.e, -hu * 0.6, hv * 0.15, hu * 0.6, hv * 0.65, 0.011, 0.006, rgb('#38bdf8'), { e: 1 });
+  const minH = Math.min(hu, hv);
+  const sc = Math.min(1.8, minH / 0.5);
+
+  // 1. Asphalt & concrete landing apron
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, 0.01);
+  const hangarV0 = -hv + 0.06;
+  const hangarV1 = -hv + hv * 2 * 0.42;
+  const apronV0 = hangarV1 + 0.055;
+  const apronV1 = hv - 0.06;
+  const apronU0 = -hu + 0.06;
+  const apronU1 = hu - 0.06;
+  if (apronV1 - apronV0 > 0.1 && apronU1 - apronU0 > 0.1) {
+    f.rbox(s, apronU0, apronV0, apronU1, apronV1, 0.01, 0.003, wc(P.concrete[2]));
   }
-  // Dirigible hangar barrel vault + concourse
-  f.rbox(s, -hu + 0.08, -hv + 0.08, hu - 0.08, 0.04, 0.01, 0.06, wc(P.concrete[1]));
-  f.barrelU(f.b.m, -hu + 0.08, hu - 0.08, -hv + 0.08, 0.04, 0.07, 0.2, wc(P.steel), 10, 0, wc(P.steelDark));
-  // Tall air-traffic control spire + twin mooring pylons
-  f.cyl(s, hu - 0.14, 0.01, hv - 0.14, 0.055, 0.42, wc(P.modern[0]), 10, 0.045);
-  f.box(f.b.g, hu - 0.14, 0.43, hv - 0.14, 0.14, 0.065, 0.14, rgb('#38bdf8'), { e: lit > 0 && !boarded ? 0.7 : 0 });
-  for (const mu of [-hu + 0.14, 0]) {
-    f.cyl(m, mu, 0.01, hv - 0.14, 0.018, 0.24, P.steel, 6);
-    if (lit > 0 && !boarded) f.box(f.b.e, mu, 0.25, hv - 0.14, 0.026, 0.02, 0.026, rgb('#a78bfa'), { e: 1 });
+  // Muted landing pad markings in s batch
+  const padU = 0;
+  const padV = (apronV0 + apronV1) / 2;
+  const markR = Math.min((apronU1 - apronU0) * 0.24, (apronV1 - apronV0) * 0.32, 0.22);
+  if (markR > 0.05) {
+    const yel = wc(shade(P.yellow, 0.85));
+    const wht = wc(P.white);
+    f.rbox(s, padU - markR, padV + markR - 0.014, padU + markR, padV + markR, 0.013, 0.002, yel);
+    f.rbox(s, padU - markR, padV - markR, padU + markR, padV - markR + 0.014, 0.013, 0.002, yel);
+    f.rbox(s, padU - markR * 0.42, padV - 0.012, padU + markR * 0.42, padV + 0.012, 0.013, 0.002, wht);
+    f.rbox(s, padU - 0.012, padV - markR * 0.42, padU + 0.012, padV - 0.013, 0.013, 0.002, wht);
+    f.rbox(s, padU - 0.012, padV + 0.013, padU + 0.012, padV + markR * 0.42, 0.013, 0.002, wht);
   }
+
+  // 2. Ribbed steel dirigible hangar & Art Deco passenger terminal concourse
+  const hangarU0 = -hu + 0.06, hangarU1 = hu - 0.06;
+  const vaultV1 = hangarV1 - 0.04;
+  f.rbox(s, hangarU0, hangarV0, hangarU1, vaultV1, 0.01, 0.022, wc(P.concrete[1]));
+  f.rbox(s, hangarU0, hangarV0, hangarU1, vaultV1, 0.032, 0.03, wc(LIME_HI));
+  const rise = Math.min(0.24 * sc, (vaultV1 - hangarV0) * 0.62);
+  f.barrelU(m, hangarU0, hangarU1, hangarV0 + 0.012, vaultV1 - 0.012, 0.062, rise, wc(P.steel), 12, 0, wc(P.steelDark));
+  const ribs = hu >= 0.9 ? 8 : 5;
+  for (let k = 0; k <= ribs; k++) {
+    const ru = hangarU0 + (k / ribs) * (hangarU1 - hangarU0);
+    f.barrelU(m, ru - 0.008, ru + 0.008, hangarV0 + 0.008, vaultV1 - 0.008, 0.062, rise + 0.007, wc(P.steelDark), 12);
+  }
+  // Recessed dark hangar bay door on +u end
+  const doorHw = Math.min(0.11 * sc, (vaultV1 - hangarV0) * 0.34);
+  f.face(s, hangarU1, (hangarV0 + vaultV1) / 2, 1, 0, -doorHw, doorHw, 0.032, 0.062 + rise * 0.68, rgb('#1f262e'), 0, 0.004);
+
+  // Art Deco passenger terminal gallery along +v of hangar
+  const termU1 = Math.max(hangarU0 + 0.14, hangarU1 - 0.06);
+  windowedBlock(f, hangarU0 + 0.02, vaultV1 + 0.003, termU1, hangarV1 + 0.04, 0.01, 1, {
+    wall: wc(LIME_HI),
+    trim: wc(LIME_LO),
+    roof: wc(P.flatRoof[0]),
+    shop: true,
+    awning: wc(P.terracottaDark),
+    lit,
+    boarded,
+    floorH: 0.07,
+    blind: [2],
+  }, lot.tx * 37 + lot.ty);
+
+  // 3. Grounded tapered ATC spire with muted slate glass cab
+  const atcU = hu - Math.min(0.16, hu * 0.28);
+  const atcV = hv - Math.min(0.16, hv * 0.28);
+  const tSc = Math.min(1.4, sc);
+  f.box(s, atcU, 0.01, atcV, 0.11 * tSc, 0.035, 0.11 * tSc, wc(LIME_HI));
+  const shaftH = 0.28 * tSc;
+  f.cyl(s, atcU, 0.045, atcV, 0.046 * tSc, shaftH, wc(P.modern[0]), 10, 0.036 * tSc);
+  const collarY = 0.045 + shaftH;
+  f.cyl(s, atcU, collarY, atcV, 0.038 * tSc, 0.024, wc(P.concrete[2]), 10, 0.062 * tSc);
+  const cabY = collarY + 0.024;
+  f.cyl(g, atcU, cabY, atcV, 0.06 * tSc, 0.052, boarded ? rgb('#232a33') : rgb('#86a2b4'), 8, 0.068 * tSc, undefined, active ? 0.55 : 0);
+  const roofY = cabY + 0.052;
+  f.cyl(s, atcU, roofY, atcV, 0.076 * tSc, 0.016, wc(P.concrete[2]), 8, 0.066 * tSc);
+  f.cyl(m, atcU, roofY + 0.016, atcV, 0.005, 0.055, P.steel, 6, 0.002);
+  if (active) f.box(e, atcU, roofY + 0.071, atcV, 0.018, 0.018, 0.018, BEACON, { e: 1 });
+
+  // 4. Grounded steel lattice mooring mast with docking collar & BEACON
+  const mastU = -hu + Math.min(0.16, hu * 0.28);
+  const mastV = hv - Math.min(0.16, hv * 0.28);
+  f.box(s, mastU, 0.013, mastV, 0.075, 0.024, 0.075, wc(CONCRETE));
+  const mastH = 0.25 * tSc;
+  const mastTop = 0.037 + mastH;
+  for (const [du, dv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    emitStrut(f, m, [mastU + du * 0.024, 0.037, mastV + dv * 0.024], [mastU + du * 0.012, mastTop, mastV + dv * 0.012], 0.004, 0.003, P.steel, 4);
+  }
+  f.cyl(m, mastU, mastTop, mastV, 0.03, 0.014, P.steelDark, 8);
+  if (active) f.box(e, mastU, mastTop + 0.014, mastV, 0.02, 0.02, 0.02, BEACON, { e: 1 });
 }
 
 function buildSpaceport(lot: Lot): void {
   const { f, hu, hv, lit, abandoned, damaged, civCol } = lot;
-  const s = f.b.s, m = f.b.m;
+  const s = f.b.s, m = f.b.m, e = f.b.e;
   const boarded = abandoned || damaged;
+  const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
+
+  const minH = Math.min(hu, hv);
+  const sc = Math.min(1.8, minH / 0.5);
+
+  // 1. Concrete launch complex & crawlerway
   pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.concrete[1]), 0, 0.014);
+  const lu = hu * 0.48, lv = 0.02;
+  f.rbox(s, -0.05 * sc, -0.03, lu, 0.07, 0.014, 0.003, wc(P.concrete[3]));
 
-  // Vehicle Assembly Hangar (left rear)
-  const vabH = 0.46;
-  f.rbox(s, -hu + 0.08, -hv + 0.08, -0.04, 0.08, 0.014, vabH, wc(P.white), { top: wc(P.slate) });
-  f.rbox(s, -hu + 0.075, -hv + 0.075, -0.035, 0.085, vabH * 0.72, 0.04, civCol);
-  f.face(s, (-hu + 0.04) / 2, 0.08, 0, 1, -0.1, 0.1, 0.02, vabH * 0.68, rgb('#0f172a'), 0, 0.005);
+  // 2. VAB high-bay & Mission Control wing (-u, -v quadrant)
+  const vabU0 = -hu + 0.05;
+  const vabU1 = -0.04 * sc;
+  const vabV0 = -hv + 0.05;
+  const vabV1 = -0.035;
+  const vabH = 0.40 * Math.min(1.45, sc);
+  plinth(f, vabU0, vabV0, vabU1, vabV1, 0.014, 0.024, wc(P.steelDark), 0.004);
+  f.rbox(s, vabU0, vabV0, vabU1, vabV1, 0.014, vabH, wc(P.modern[0]), { top: wc(P.slate) });
+  // Muted aerospace accent band (neutralizes Azurea cyan civCol)
+  const accent = wc(mix(civCol, P.slate, 0.6));
+  f.rbox(s, vabU0 - 0.004, vabV0 - 0.004, vabU1 + 0.004, vabV1 + 0.004, 0.014 + vabH * 0.76, 0.034, accent);
+  // Structural vertical steel piers
+  for (let i = 0; i < 3; i++) {
+    const pu = vabU0 + 0.04 + (i / 2) * Math.max(0.04, vabU1 - vabU0 - 0.08);
+    f.box(s, pu, 0.014, vabV1 + 0.005, 0.016, vabH, 0.01, wc(P.steelDark));
+  }
+  // Recessed rocket-assembly bay door facing +u toward launch pad (clears plinth & 0.004 piers)
+  const bayHw = Math.min(0.11, (vabV1 - vabV0) * 0.3);
+  f.face(s, vabU1, (vabV0 + vabV1) / 2, 1, 0, -bayHw, bayHw, 0.04, 0.014 + vabH * 0.7, rgb('#1a222c'), 0, 0.005);
+  f.box(s, (vabU0 + vabU1) / 2, 0.014 + vabH, (vabV0 + vabV1) / 2, Math.min(0.12, (vabU1 - vabU0) * 0.4), 0.026, Math.min(0.1, (vabV1 - vabV0) * 0.35), wc(P.hvac));
 
-  // Twin white LOX spheres + radar dish
-  f.ellipsoid(s, -hu + 0.16, 0.1, hv - 0.18, 0.08, 0.075, 0.08, wc(P.white), 10, 6);
-  f.ellipsoid(s, -hu + 0.34, 0.1, hv - 0.18, 0.08, 0.075, 0.08, wc(P.white), 10, 6);
+  // Mission Control wing + grounded Radar Tracking Dish
+  const mcU1 = Math.max(vabU0 + 0.14, vabU1 - 0.02);
+  const mcV1 = Math.min(hv - 0.24, 0.11 * Math.min(1.4, sc));
+  const mcTop = windowedBlock(f, vabU0 + 0.01, vabV1 + 0.004, mcU1, mcV1, 0.014, 1, {
+    wall: wc(P.modern[1]),
+    trim: wc(P.steel),
+    roof: wc(P.flatRoof[0]),
+    lit,
+    boarded,
+    floorH: 0.068,
+    blind: [2],
+  }, lot.tx * 53 + lot.ty);
+  const dishU = (vabU0 + 0.01 + mcU1) / 2;
+  const dishV = (vabV1 + 0.004 + mcV1) / 2;
+  f.cyl(m, dishU, mcTop, dishV, 0.02, 0.036, P.steelDark, 8);
+  f.cyl(s, dishU, mcTop + 0.036, dishV, 0.016, 0.022, wc(P.white), 10, 0.044);
+  f.cyl(m, dishU, mcTop + 0.058, dishV, 0.004, 0.03, P.steel, 5, 0.001);
 
-  // Concrete flame-trench launch pad + red umbilical gantry + orbital rocket
-  const lu = hu * 0.42, lv = 0.02;
-  f.box(s, lu, 0.014, lv, 0.42, 0.06, 0.42, wc(P.concrete[3]));
-  // Red steel umbilical gantry tower
-  f.box(m, lu - 0.13, 0.074, lv - 0.08, 0.065, 0.68, 0.065, P.red);
-  f.box(m, lu - 0.06, 0.56, lv - 0.04, 0.14, 0.022, 0.03, P.red);
-  // Multi-stage white/black orbital rocket + 2 side boosters
-  f.cyl(s, lu, 0.074, lv, 0.045, 0.52, wc(P.white), 12);
-  f.cyl(s, lu, 0.594, lv, 0.045, 0.14, wc(P.white), 12, 0.002);
-  f.cyl(s, lu - 0.06, 0.074, lv + 0.04, 0.024, 0.34, wc(P.concrete[0]), 8, 0.008);
-  f.cyl(s, lu + 0.06, 0.074, lv + 0.04, 0.024, 0.34, wc(P.concrete[0]), 8, 0.008);
-  if (lit > 0 && !boarded) {
-    f.box(f.b.e, lu - 0.13, 0.76, lv - 0.08, 0.028, 0.024, 0.028, P.red, { e: 1 });
-    f.box(f.b.e, lu, 0.078, lv, 0.18, 0.014, 0.18, rgb('#f97316'), { e: 1 });
+  // 3. Twin cryogenic LOX spheres grounded on 4 steel cradle legs + horizontal manifold pipe
+  const loxR = Math.min(0.068 * Math.min(1.5, sc), (hu - 0.12) * 0.18, (hv - 0.16) * 0.28);
+  const loxV = hv - 0.075 - loxR;
+  const loxU1 = -hu + 0.075 + loxR;
+  const loxU2 = loxU1 + loxR * 2.35;
+  const loxYc = 0.014 + loxR + 0.03;
+  for (const cx of [loxU1, loxU2]) {
+    if (cx + loxR > -0.02) continue;
+    for (const [du, dv] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      f.box(m, cx + du * loxR * 0.56, 0.014, loxV + dv * loxR * 0.56, 0.012, loxR + 0.03, 0.012, P.steelDark);
+    }
+    f.cyl(m, cx, 0.014 + loxR * 0.38, loxV, loxR * 0.85, 0.012, P.steel, 10);
+    f.ellipsoid(s, cx, loxYc, loxV, loxR, loxR * 0.96, loxR, wc(P.white), 10, 6);
+  }
+  const pipeEnd = Math.max(loxU1 + 0.04, lu - 0.12);
+  f.hcylU(m, loxU1, pipeEnd, loxV, 0.028, 0.011, wc(P.steel), 6);
+  f.box(s, (loxU1 + pipeEnd) / 2, 0.014, loxV, 0.02, 0.016, 0.024, wc(CONCRETE));
+
+  // 4. Launch mount, grounded blast deflector, multi-tier umbilical tower & multi-stage rocket (+u)
+  const padW = Math.min(0.36, hu * 0.72);
+  const padTop = 0.072;
+  f.box(s, lu, 0.014, lv, padW, 0.058, padW, wc(P.concrete[3]));
+  f.box(s, lu, padTop, lv, padW * 0.54, 0.008, padW * 0.54, P.steelDark);
+  const deckY = padTop + 0.008;
+
+  // Multi-tier red steel umbilical truss tower
+  const tu = lu - padW * 0.34, tv = lv - padW * 0.24;
+  const rSc = Math.min(1.4, sc);
+  const towerH = 0.62 * rSc;
+  for (const [du, dv] of [[-0.024, -0.024], [0.024, -0.024], [-0.024, 0.024], [0.024, 0.024]]) {
+    f.box(m, tu + du, padTop, tv + dv, 0.01, towerH, 0.01, P.red);
+  }
+  for (let k = 1; k <= 5; k++) {
+    const cy = padTop + (k / 5) * towerH - 0.007;
+    f.box(m, tu, cy, tv, 0.066, 0.012, 0.066, shade(P.red, 0.88));
+  }
+  // Connected swing umbilical arm reaching directly to rocket core
+  const armY = padTop + towerH * 0.78;
+  emitStrut(f, m, [tu, armY, tv], [lu, armY, lv], 0.012, 0.01, P.red, 4);
+  // Grounded lightning rod mast & BEACON
+  const mastTop = padTop + towerH + 0.05;
+  f.cyl(m, tu, padTop + towerH, tv, 0.005, 0.05, P.steel, 5, 0.002);
+  if (active) f.box(e, tu, mastTop, tv, 0.02, 0.02, 0.02, BEACON, { e: 1 });
+
+  // Multi-stage orbital rocket + side boosters grounded on hold-down deck
+  f.cyl(m, lu, deckY, lv, 0.044, 0.028, P.steelDark, 12, 0.038);
+  const coreY = deckY + 0.028;
+  const coreH = 0.32 * rSc;
+  f.cyl(s, lu, coreY, lv, 0.04, coreH, wc(P.white), 12);
+  const interY = coreY + coreH;
+  f.cyl(m, lu, interY, lv, 0.041, 0.024, P.steelDark, 12);
+  const upperY = interY + 0.024;
+  f.cyl(s, lu, upperY, lv, 0.04, 0.1 * rSc, wc(P.white), 12);
+  f.cyl(s, lu, upperY + 0.1 * rSc, lv, 0.04, 0.1 * rSc, wc(P.white), 12, 0.003);
+  for (const bu of [lu - 0.056, lu + 0.056]) {
+    f.cyl(m, bu, deckY, lv + 0.02, 0.022, 0.018, P.steelDark, 8);
+    f.cyl(s, bu, deckY + 0.018, lv + 0.02, 0.021, 0.26 * rSc, wc(P.concrete[0]), 8);
+    f.cyl(s, bu, deckY + 0.018 + 0.26 * rSc, lv + 0.02, 0.021, 0.048 * rSc, wc(P.concrete[0]), 8, 0.004);
   }
 }
 

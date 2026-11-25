@@ -3,10 +3,47 @@ import {
   Coord,
   ElevationLevel,
   MAP_SIZE,
+  MiracleHighlight,
+  MiracleHighlightKind,
   Tile,
   ToolId,
   WorldContext,
 } from '../types.ts';
+
+function pushMiracleHighlight(
+  ctx: WorldContext,
+  kind: MiracleHighlightKind,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+  maxDuration: number,
+  tiles?: Coord[]
+): void {
+  if (!ctx.miracleHighlights) ctx.miracleHighlights = [];
+  if (ctx.miracleHighlights.length >= 24) ctx.miracleHighlights.shift();
+  ctx.miracleHighlights.push({
+    id: ctx.nextId(),
+    kind,
+    x,
+    y,
+    radius,
+    color,
+    timer: maxDuration,
+    maxDuration,
+    tiles: tiles ? tiles.map((c) => ({ x: c.x, y: c.y })) : undefined,
+  });
+}
+
+export function stepMiracleHighlightsRealtime(ctx: WorldContext, dt: number): void {
+  if (!ctx.miracleHighlights || ctx.miracleHighlights.length === 0 || dt <= 0) return;
+  const live: MiracleHighlight[] = [];
+  for (const mh of ctx.miracleHighlights) {
+    mh.timer -= dt;
+    if (mh.timer > 0) live.push(mh);
+  }
+  ctx.miracleHighlights = live;
+}
 
 function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
@@ -48,6 +85,7 @@ export function applyTerraformTool(
     ? ctx.tiles[coords[0].y][coords[0].x].elevation
     : 1;
   const carvedRiverCoords: Coord[] = [];
+  const miracleTouched: Coord[] = [];
 
   for (const c of coords) {
     if (!inBounds(c.x, c.y)) continue;
@@ -194,6 +232,7 @@ export function applyTerraformTool(
           t.resourceNode = 'berries';
           t.resourceAmount = 70;
         }
+        miracleTouched.push({ x: c.x, y: c.y });
         changed++;
       }
     } else if (tool === 'spawn_ore') {
@@ -203,6 +242,7 @@ export function applyTerraformTool(
         t.resourceNode = ctx.rng() < 0.42 ? 'gold_ore' : 'stone';
         t.resourceAmount = 150;
         t.blessedTimer = Math.max(t.blessedTimer, 8);
+        miracleTouched.push({ x: c.x, y: c.y });
         changed++;
       }
     }
@@ -229,6 +269,30 @@ export function applyTerraformTool(
       maxTimer: 0.7,
       color: kind === 'ore' ? '#facc15' : kind === 'lower' ? '#38bdf8' : '#4ade80',
     });
+    if ((tool === 'bless_fertility' || tool === 'spawn_ore') && miracleTouched.length > 0) {
+      let sx = 0;
+      let sy = 0;
+      for (const tc of miracleTouched) {
+        sx += tc.x + 0.5;
+        sy += tc.y + 0.5;
+      }
+      const cx = sx / miracleTouched.length;
+      const cy = sy / miracleTouched.length;
+      let maxDist = 0;
+      for (const tc of miracleTouched) {
+        maxDist = Math.max(maxDist, Math.hypot(tc.x + 0.5 - cx, tc.y + 0.5 - cy));
+      }
+      pushMiracleHighlight(
+        ctx,
+        tool,
+        cx,
+        cy,
+        Math.max(1.2, maxDist + 0.6),
+        tool === 'spawn_ore' ? '#facc15' : '#4ade80',
+        tool === 'spawn_ore' ? 1.6 : 1.8,
+        miracleTouched
+      );
+    }
   }
 
   return { changed, kind };
@@ -285,6 +349,7 @@ export function castDivinePower(
         : doused > 0
           ? `Sacred rain doused ${doused} burning fires.`
           : 'Drifting rain clouds nourish nearby farmlands.';
+    pushMiracleHighlight(ctx, 'rain_cloud', center.x + 0.5, center.y + 0.5, 4.5, '#38bdf8', 1.8);
     ctx.addChronicle(detail, 'good', center);
     return { triggered: true, sound: 'blessing', message: detail };
   }
@@ -329,6 +394,7 @@ export function castDivinePower(
       color: '#fde047',
       label: '+30 Lore',
     });
+    pushMiracleHighlight(ctx, 'sun_inspire', center.x + 0.5, center.y + 0.5, 4.5, '#fde047', 2.0);
     const msg = `Solar Inspiration illuminates ${blessedCiv.name}! Work speed doubled (+30 Knowledge).`;
     ctx.addChronicle(msg, 'good', center);
     return { triggered: true, sound: 'blessing', message: msg };
@@ -365,6 +431,7 @@ export function castDivinePower(
       color: '#38bdf8',
       label: 'Ward!',
     });
+    pushMiracleHighlight(ctx, 'heal_shield', center.x + 0.5, center.y + 0.5, 4.5, '#38bdf8', 1.8);
     const msg = 'Sacred Ward cured plagues, restored health, and warded off flames.';
     ctx.addChronicle(msg, 'good', center);
     return { triggered: true, sound: 'blessing', message: msg };
@@ -443,6 +510,7 @@ export function castDivinePower(
       color: chosenCiv.color,
       label: foundedOutpost ? 'Outpost +3' : '+3 Citizens',
     });
+    pushMiracleHighlight(ctx, 'spark_settlers', center.x + 0.5, center.y + 0.5, 1.8, chosenCiv.color, 1.6);
     const msg = foundedOutpost
       ? `3 settlers founded a new ${chosenCiv.name} Outpost and Trade hub!`
       : `3 eager settlers answered the call for ${chosenCiv.name}!`;
@@ -467,6 +535,7 @@ export function castDivinePower(
         color: '#fde047',
         label: 'Avatar March!',
       });
+      pushMiracleHighlight(ctx, 'summon_avatar', center.x + 0.5, center.y + 0.5, 2.2, '#fde047', 2.0);
       return {
         triggered: true,
         sound: 'blessing',
@@ -504,6 +573,7 @@ export function castDivinePower(
       color: '#fde047',
       label: 'DIVINE AVATAR!',
     });
+    pushMiracleHighlight(ctx, 'summon_avatar', center.x + 0.5, center.y + 0.5, 2.2, '#fde047', 2.0);
     const msg = `A radiant Divine Avatar descends for ${chosenCiv.name}!`;
     ctx.addChronicle(msg, 'good', center);
     return { triggered: true, sound: 'blessing', message: msg };
@@ -576,6 +646,7 @@ export function castDivinePower(
       struckUnits > 0
         ? `Chain Lightning blasted ${struckUnits} nearby targets!`
         : `Thunderbolt struck (${center.x}, ${center.y})!`;
+    pushMiracleHighlight(ctx, 'lightning_bolt', center.x + 0.5, center.y + 0.5, 2.5, '#7dd3fc', 1.5);
     ctx.addChronicle(msg, 'warn', center);
     return { triggered: true, sound: 'thunder', message: msg };
   }
@@ -631,6 +702,7 @@ export function castDivinePower(
     }
 
     const msg = `A blazing Meteor shattered the earth near (${center.x}, ${center.y})!`;
+    pushMiracleHighlight(ctx, 'meteor_strike', center.x + 0.5, center.y + 0.5, 3.5, '#fb923c', 2.0);
     ctx.addChronicle(msg, 'urgent', center);
     return { triggered: true, sound: 'thunder', message: msg };
   }
@@ -648,6 +720,7 @@ export function castDivinePower(
       maxDuration: 18,
     });
     const msg = `A howling Sky Tornado formed near (${center.x}, ${center.y})!`;
+    pushMiracleHighlight(ctx, 'tornado', center.x + 0.5, center.y + 0.5, 2.5, '#cbd5e1', 1.8);
     ctx.addChronicle(msg, 'urgent', center);
     return { triggered: true, sound: 'thunder', message: msg };
   }
@@ -688,6 +761,7 @@ export function castDivinePower(
       color: '#ef4444',
       label: 'ERUPTION!',
     });
+    pushMiracleHighlight(ctx, 'volcano', center.x + 0.5, center.y + 0.5, 3.0, '#ef4444', 2.2);
     const msg = `Volcano erupted at (${center.x}, ${center.y}), pouring rivers of magma!`;
     ctx.addChronicle(msg, 'urgent', center);
     return { triggered: true, sound: 'thunder', message: msg };
@@ -715,6 +789,7 @@ export function castDivinePower(
       stateTimer: 0,
     });
     const msg = `An Elder Fire Drake swooped into the realm at (${center.x}, ${center.y})!`;
+    pushMiracleHighlight(ctx, 'spawn_dragon', center.x + 0.5, center.y + 0.5, 2.5, '#fb923c', 1.8);
     ctx.addChronicle(msg, 'urgent', center);
     return { triggered: true, sound: 'roar', message: msg };
   }
@@ -741,6 +816,7 @@ export function castDivinePower(
       stateTimer: 0,
     });
     const msg = `A Colossal Stone Behemoth rose from the earth at (${center.x}, ${center.y})!`;
+    pushMiracleHighlight(ctx, 'spawn_behemoth', center.x + 0.5, center.y + 0.5, 2.5, '#a8a29e', 1.8);
     ctx.addChronicle(msg, 'urgent', center);
     return { triggered: true, sound: 'roar', message: msg };
   }
@@ -813,6 +889,7 @@ export function castDivinePower(
       maxTimer: 0.9,
     });
     const msg = `An Abyssal Sea Kraken surfaced at (${kx}, ${ky})!`;
+    pushMiracleHighlight(ctx, 'spawn_kraken', kx + 0.5, ky + 0.5, 3.0, '#2dd4bf', 1.8);
     ctx.addChronicle(msg, 'urgent', { x: kx, y: ky });
     return { triggered: true, sound: 'roar', message: msg };
   }
@@ -880,6 +957,8 @@ export function stepWeatherRealtime(ctx: WorldContext, dt: number): void {
     if (fx.timer > 0) liveEffects.push(fx);
   }
   ctx.effects = liveEffects;
+
+  stepMiracleHighlightsRealtime(ctx, dt);
 }
 
 export function stepElementsTick(ctx: WorldContext): void {
@@ -981,8 +1060,8 @@ export function stepElementsTick(ctx: WorldContext): void {
           coolLavaTile(ctx, t, 0.6);
         }
       } else {
-        // Gentle ecosystem recovery on scorched land with high moisture
-        if (t.terrain === 'scorched' && t.moisture > 55 && ctx.rng() < 0.08) {
+        // Ecosystem recovery on scorched land once fires go out (faster with high moisture)
+        if (t.terrain === 'scorched' && t.onFire <= 0 && ctx.rng() < (t.moisture > 55 ? 0.16 : 0.08)) {
           t.terrain = 'grass';
           t.fertility = Math.max(t.fertility, 48);
           ctx.markTileDirty?.(x, y);

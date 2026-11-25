@@ -82,21 +82,46 @@ function countRoadDegree(state: WorldState, x: number, y: number): number {
   return deg;
 }
 
+function clampStraightAxisDrift(start: Coord, end: Coord): Coord {
+  const adx = Math.abs(end.x - start.x);
+  const ady = Math.abs(end.y - start.y);
+  if (Math.max(adx, ady) >= 3 && Math.min(adx, ady) === 1) {
+    return adx > ady ? { x: end.x, y: start.y } : { x: start.x, y: end.y };
+  }
+  return end;
+}
+
 function findSnapEndpoint(state: WorldState, start: Coord, end: Coord, tool: ToolId): Coord | undefined {
   if (tool !== 'civ_road' && tool !== 'civ_highway' && tool !== 'civ_rail') return undefined;
   const cur = state.tiles[end.y]?.[end.x];
   if (!cur) return undefined;
-  if (cur.structure === 'road' || cur.structure === 'bridge' || cur.structure === 'highway_ramp') return undefined;
-  if (Math.abs(end.x - start.x) + Math.abs(end.y - start.y) < 1) return undefined;
+  if (
+    cur.structure === 'road' ||
+    cur.structure === 'bridge' ||
+    cur.structure === 'roundabout' ||
+    cur.structure === 'highway_ramp' ||
+    cur.structure === 'rail_track' ||
+    cur.structure === 'rail_bridge' ||
+    cur.elevatedDeck?.kind === 'highway'
+  ) {
+    return undefined;
+  }
+  const dragDx = end.x - start.x;
+  const dragDy = end.y - start.y;
+  if (Math.abs(dragDx) + Math.abs(dragDy) < 1) return undefined;
+  const horizStraight = dragDy === 0 && dragDx !== 0;
+  const vertStraight = dragDx === 0 && dragDy !== 0;
 
   let best: Coord | undefined;
-  let bestScore = -1;
+  let bestScore = 0;
   for (const [dx, dy] of [
     [0, -1],
     [1, 0],
     [0, 1],
     [-1, 0],
   ]) {
+    if (horizStraight && (dy !== 0 || dx !== Math.sign(dragDx))) continue;
+    if (vertStraight && (dx !== 0 || dy !== Math.sign(dragDy))) continue;
     const nx = end.x + dx;
     const ny = end.y + dy;
     const nt = state.tiles[ny]?.[nx];
@@ -127,10 +152,27 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
     y: Math.max(0, Math.min(MAP_SIZE - 1, Math.round(req.end.y))),
   };
 
+  const isBlockRing = req.tool === 'civ_road' && Boolean(req.blockRing);
+  if (!req.straightLock && !isBlockRing) {
+    end = clampStraightAxisDrift(start, end);
+  }
+
   let snapTarget: Coord | undefined;
   if (req.snap && !req.straightLock && !req.blockRing) {
+    const preSnapIsDiag45 =
+      Boolean(req.allowDiagonal) &&
+      (req.tool === 'civ_road' || req.tool === 'civ_rail') &&
+      Math.abs(end.x - start.x) >= 2 &&
+      Math.abs(end.y - start.y) >= 2 &&
+      Math.abs(Math.abs(end.x - start.x) - Math.abs(end.y - start.y)) <= 1;
     const snapped = findSnapEndpoint(state, start, end, req.tool);
-    if (snapped) {
+    if (
+      snapped &&
+      (!preSnapIsDiag45 ||
+        (Math.abs(snapped.x - start.x) >= 2 &&
+          Math.abs(snapped.y - start.y) >= 2 &&
+          Math.abs(Math.abs(snapped.x - start.x) - Math.abs(snapped.y - start.y)) <= 1))
+    ) {
       end = snapped;
       snapTarget = snapped;
     }

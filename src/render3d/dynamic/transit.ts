@@ -413,6 +413,7 @@ export class TransitManager {
   private lastLineCount = -1;
   private lastDirtyVersion = -1;
   private lastStateRef: WorldState | null = null;
+  private lastTilesRef: unknown = null;
   private frameStamp = 0;
 
   private readonly sampleOut = new Float64Array(6);
@@ -421,23 +422,33 @@ export class TransitManager {
   private readonly heightScratch: HeightSample = { y: 0, hidden: false };
   private readonly lineUnitCounts = new Map<string, number>();
 
+  public invalidate(): void {
+    this.lastStateRef = null;
+    this.lastTilesRef = null;
+    this.lastDirtyVersion = -1;
+  }
+
   public dispose(): void {
     this.unitTracks.clear();
     this.transitSplines.length = 0;
     this.lineUnitCounts.clear();
     this.lastStateRef = null;
+    this.lastTilesRef = null;
+    this.lastDirtyVersion = -1;
   }
 
   private rebuildTransitSplinesIfNeeded(state: WorldState, mesh: TerrainMeshCache): void {
     const lineCount = state.transitLines.length;
     if (
       this.lastStateRef === state &&
+      this.lastTilesRef === state.tiles &&
       this.lastDirtyVersion === state.renderDirtyVersion &&
       this.lastLineCount === lineCount
     ) {
       return;
     }
     this.lastStateRef = state;
+    this.lastTilesRef = state.tiles;
     this.lastDirtyVersion = state.renderDirtyVersion;
     this.lastLineCount = lineCount;
     this.transitSplines.length = 0;

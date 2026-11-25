@@ -9,7 +9,7 @@ import {
 } from '../types.ts';
 import type { TerrainMeshCache } from './terrainMesh.ts';
 
-export const MIN_ZOOM = 0.20;
+export const MIN_ZOOM = 0.13;
 export const MAX_ZOOM = 2.8;
 
 export function inBounds(tx: number, ty: number): boolean {

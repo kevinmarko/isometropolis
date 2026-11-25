@@ -12,8 +12,8 @@ import { createScratchCanvas, getScratch2D, type ScratchCanvas } from './texture
 export type ZoomLodTier = 0 | 1 | 2; // 0: <=0.50 (0.5x), 1: <=1.15 (1.0x), 2: >1.15 (1.75x)
 
 export const CHUNK_TILES = 16;
-export const CHUNK_GRID = MAP_SIZE / CHUNK_TILES; // 12 x 12 = 144 chunks
-const MAX_CACHED_CHUNKS = 36;
+export const CHUNK_GRID = MAP_SIZE / CHUNK_TILES; // 18 x 18 = 324 chunks
+const MAX_CACHED_CHUNKS = 108;
 const MAX_REBUILDS_PER_FRAME = 3;
 
 export function getZoomLodTier(zoom: number): { tier: ZoomLodTier; scale: number } {

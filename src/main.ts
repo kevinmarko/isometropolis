@@ -243,7 +243,13 @@ const modals = new ModalsController({
   getState: () => state,
   replaceState: (nextState) => {
     state = nextState;
+    hoverTile = null;
     selectedTile = null;
+    previewTiles = [];
+    previewCostFaith = 0;
+    previewLabel = '';
+    previewDetails = null;
+    currentCorridorPlan = null;
     selectedUnitIds.clear();
     hud.resetInvasionDismissal();
     hud.setSelectedSquadCount(0, state);
@@ -846,18 +852,21 @@ hud.manaSwitch.addEventListener('change', () => {
   state.infiniteMana = hud.manaSwitch.checked;
   hasUnsavedChanges = true;
   hud.updateMetrics(state, true);
+  hud.manaSwitch.blur();
   sound.playClick();
 });
 
 hud.cycleSwitch.addEventListener('change', () => {
   state.autoCycleDay = hud.cycleSwitch.checked;
   hasUnsavedChanges = true;
+  hud.cycleSwitch.blur();
   sound.playClick();
 });
 
 hud.audioSwitch.addEventListener('change', () => {
   sound.muted = !hud.audioSwitch.checked;
   hud.syncAudioControls(sound, state);
+  hud.audioSwitch.blur();
   if (!sound.muted) sound.playClick();
 });
 
@@ -885,6 +894,7 @@ if (hud.sfxMutedSwitch) {
     sound.setSfxMuted(hud.sfxMutedSwitch!.checked);
     if (!sound.sfxMuted) sound.playClick();
     hud.syncAudioControls(sound, state);
+    hud.sfxMutedSwitch?.blur();
   });
 }
 
@@ -909,6 +919,7 @@ if (hud.problemBadgesSwitch) {
       // Ignore storage write failures
     }
     hud.announce(showProblemBadges ? 'Problem badges shown on map' : 'Problem badges hidden');
+    hud.problemBadgesSwitch?.blur();
     sound.playClick();
   });
 }
@@ -917,6 +928,7 @@ hud.autoBuildSwitch.addEventListener('change', () => {
   state.getChosenCiv().autoBuild = hud.autoBuildSwitch.checked;
   hasUnsavedChanges = true;
   hud.updateMetrics(state, true);
+  hud.autoBuildSwitch.blur();
   sound.playClick();
 });
 
@@ -928,6 +940,7 @@ hud.autoGridSwitch.addEventListener('change', () => {
       ? 'Auto-Grid Streets enabled inside large zones'
       : 'Auto-Grid Streets off — pure 3×3 & 4×4 blocks'
   );
+  hud.autoGridSwitch.blur();
   sound.playClick();
 });
 
@@ -1378,6 +1391,13 @@ function finishPointerInteraction(e: PointerEvent): void {
 
 canvas.addEventListener('pointerup', finishPointerInteraction);
 canvas.addEventListener('pointercancel', finishPointerInteraction);
+canvas.addEventListener('pointerleave', () => {
+  if (!isPlacingDrag && !isPanning && !isBoxSelecting) {
+    hoverTile = null;
+    updatePreview();
+    refreshInspector();
+  }
+});
 
 canvas.addEventListener(
   'wheel',
@@ -1508,6 +1528,18 @@ window.addEventListener('keydown', (e) => {
       refreshInspector();
       return;
     }
+  }
+
+  const isHudSwitch =
+    activeEl instanceof HTMLInputElement &&
+    activeEl.type === 'checkbox' &&
+    activeEl.hasAttribute('switch') &&
+    !activeEl.closest('dialog, [popover]');
+  if (e.code === 'Space' && isHudSwitch) {
+    e.preventDefault();
+    activeEl.blur();
+    setSpeed(simSpeed === 0 ? 1 : 0);
+    return;
   }
 
   if (
@@ -1701,6 +1733,8 @@ function tick(now: number): void {
         refreshInspector();
       }
     }
+  } else {
+    state.stepVisualEffectsRealtime(dt);
   }
 
   maybeOpenPendingDilemma();
@@ -1829,14 +1863,25 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
     loadShowcase: () => {
       const next = createShowcaseMetropolis();
       state = next;
+      hoverTile = null;
       selectedTile = null;
+      previewTiles = [];
+      previewCostFaith = 0;
+      previewLabel = '';
+      previewDetails = null;
+      currentCorridorPlan = null;
       selectedUnitIds.clear();
       followCam.stop();
       syncFollowCamUI();
-      const cap = state.getChosenCiv().capital ?? { x: 58, y: 58 };
+      hud.resetInvasionDismissal();
+      hud.setSelectedSquadCount(0, state);
+      cam.rotation = 0;
+      const cap = state.getChosenCiv().capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
       centerCameraOnTile(cam, cap.x, cap.y);
       cam.zoom = 1.38;
+      syncHudPlannerToggles();
       hud.updateMetrics(state, true);
+      hud.updateInspector(null, state, routeQueryActive);
     },
   };
 }

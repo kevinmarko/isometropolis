@@ -50,9 +50,54 @@ export function getDynamicVehicleMaterial(): THREE.MeshStandardMaterial {
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float aEmis;\nattribute float aTint;\nvarying float vEmis;'
+        '#include <common>\nattribute float aEmis;\nattribute float aTint;\nattribute vec3 aLimb;\nattribute float aSwing;\nvarying float vEmis;'
       )
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;')
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+float dynLimbAng = 0.0;
+if (abs(aLimb.x) > 0.001) {
+  if (aLimb.y < 0.0) {
+    float wingSide = position.x >= 0.0 ? 1.0 : -1.0;
+    dynLimbAng = aSwing * aLimb.x * 0.52 * wingSide;
+    float dc = cos(dynLimbAng);
+    float ds = sin(dynLimbAng);
+    float nx = objectNormal.x * dc - objectNormal.y * ds;
+    float ny = objectNormal.x * ds + objectNormal.y * dc;
+    objectNormal.x = nx;
+    objectNormal.y = ny;
+  } else {
+    dynLimbAng = aSwing * aLimb.x * 0.52;
+    float dc = cos(dynLimbAng);
+    float ds = sin(dynLimbAng);
+    float ny = objectNormal.y * dc - objectNormal.z * ds;
+    float nz = objectNormal.y * ds + objectNormal.z * dc;
+    objectNormal.y = ny;
+    objectNormal.z = nz;
+  }
+}`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vEmis = aEmis;
+if (abs(aLimb.x) > 0.001) {
+  float dc = cos(dynLimbAng);
+  float ds = sin(dynLimbAng);
+  if (aLimb.y < 0.0) {
+    float pivY = -aLimb.y;
+    float px = transformed.x;
+    float py = transformed.y - pivY;
+    transformed.x = px * dc - py * ds;
+    transformed.y = pivY + px * ds + py * dc;
+  } else {
+    float py = transformed.y - aLimb.y;
+    float pz = transformed.z - aLimb.z;
+    transformed.y = aLimb.y + py * dc - pz * ds + abs(ds) * 0.010;
+    transformed.z = aLimb.z + py * ds + pz * dc;
+  }
+}`
+      )
       .replace(
         '#include <color_vertex>',
         `#if defined( USE_COLOR_ALPHA )
@@ -89,7 +134,7 @@ vec3 totalEmissiveRadiance = emissive + dynEmisOut;`
       );
   };
 
-  mat.customProgramCacheKey = () => 'iso-dyn-veh-v1';
+  mat.customProgramCacheKey = () => 'iso-dyn-veh-v3';
   vehicleMat = mat;
   return mat;
 }
