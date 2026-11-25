@@ -42,7 +42,7 @@ import {
   scanBorderConnections,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
-import { AI_HIGHWAY_CFG, aiBuildElevatedHighway } from './highwayBuild.ts';
+import { AI_HIGHWAY_CFG, aiBuildElevatedHighway, aiBuildInterchange } from './highwayBuild.ts';
 import {
   Civilization,
   EraId,
@@ -3771,7 +3771,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
     // Elevated expressway bypass over congested streets (computer-run civs only; see highwayBuild.ts)
     if (civ.id !== ctx.chosenCivId && ctx.totalTicks % AI_HIGHWAY_CFG.everyTicks === 5) {
-      aiBuildElevatedHighway(ctx, civ);
+      if (!aiBuildElevatedHighway(ctx, civ)) aiBuildInterchange(ctx, civ);
     }
 
     // Diplomacy transitions based on doctrine

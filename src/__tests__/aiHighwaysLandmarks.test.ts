@@ -8,14 +8,19 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { lighthouseBeacon } from '../render3d/buildings/civicExpansion.ts';
-import { BEAM_CFG, LighthouseBeams } from '../render3d/dynamic/lighthouseBeams.ts';
+import { BEAM_CFG, LighthouseBeams, clearLength } from '../render3d/dynamic/lighthouseBeams.ts';
+import { tileBaseY } from '../render3d/coords3d.ts';
 import { findBuildSiteForCiv, placeAiStructure } from '../sim/civAi.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
   AI_HIGHWAY_CFG,
   aiBuildElevatedHighway,
+  aiBuildInterchange,
   aiHighwayCost,
+  aiInterchangeCost,
+  applyElevatedBypass,
+  countCivInterchanges,
   countCivRamps,
   planElevatedBypass,
   stampElevatedHighwayPair,
@@ -122,15 +127,61 @@ describe('shared El-Hwy stamping', () => {
 });
 
 describe('AI elevated bypass', () => {
-  it('plans a straight bypass that never crosses a building, with free ramp sites and real link roads', () => {
+  it('plans a bypass that never crosses a building, with free ramp sites and real link roads', () => {
     const { w, civ } = aiArena();
     downtown(w, civ);
     const plan = planElevatedBypass(w.tiles, civ);
     expect(plan).not.toBeNull();
+    expect(plan!.len).toBe(plan!.sections.length);
     expect(plan!.len).toBeGreaterThanOrEqual(AI_HIGHWAY_CFG.minLen);
     expect(plan!.len).toBeLessThanOrEqual(AI_HIGHWAY_CFG.maxLen);
-    expect([2, 4]).toContain(plan!.dir);
+    // Consecutive sections are neighbours (one continuous carriageway)
+    for (let i = 1; i < plan!.sections.length; i++) {
+      const a = plan!.sections[i - 1], b = plan!.sections[i];
+      expect(Math.abs(a.x - b.x) + Math.abs(a.y - b.y)).toBe(1);
+    }
     for (const link of plan!.links) expect(link.length).toBeLessThanOrEqual(AI_HIGHWAY_CFG.linkDist);
+  });
+
+  it('bends round a corner with a 2x2 elbow when no straight route fits', () => {
+    const { w, civ } = aiArena();
+    // Fill the arena with houses, leaving an L-shaped 2-wide corridor: west-east along rows 40-41 (x 34..47),
+    // then north-south down columns 46-47 (y 40..53), with a street at each far end
+    for (let y = A0; y < A1; y++) for (let x = A0; x < A1; x++) w.tiles[y][x].structure = 'house';
+    for (let x = 34; x <= 47; x++) for (const y of [40, 41]) w.tiles[y][x].structure = 'none';
+    for (let y = 40; y <= 53; y++) for (const x of [46, 47]) w.tiles[y][x].structure = 'none';
+    for (const y of [40, 41, 42]) w.tiles[y][33].structure = 'road';
+    for (const x of [45, 46, 47, 48]) w.tiles[54][x].structure = 'road';
+    civ.capital = { x: 44, y: 46 };
+    civ.cities = [{ x: 44, y: 46 }];
+    const plan = planElevatedBypass(w.tiles, civ)!;
+    expect(plan).not.toBeNull();
+    expect(plan.bends).toBe(1);
+    w.totalTicks = 5;
+    for (const row of w.tiles) for (const t of row) if (t.ownerCivId === civ.id) t.trafficLoad = 0;
+    expect(aiBuildElevatedHighway(w, civ)).toBe(true);
+    // The elbow: a 2x2 block of decks with exactly one N/S exit and one E/W exit (what the renderer sweeps)
+    const deck = (x: number, y: number): boolean => {
+      const t = w.tiles[y]?.[x];
+      return !!t?.elevatedDeck && t.elevatedDeck.kind === 'highway' && !t.elevatedDeck.isRamp;
+    };
+    let elbows = 0;
+    for (let y = A0; y < A1 - 1; y++) {
+      for (let x = A0; x < A1 - 1; x++) {
+        if (!deck(x, y) || !deck(x + 1, y) || !deck(x, y + 1) || !deck(x + 1, y + 1)) continue;
+        const n = deck(x, y - 1) && deck(x + 1, y - 1), s = deck(x, y + 2) && deck(x + 1, y + 2);
+        const wv = deck(x - 1, y) && deck(x - 1, y + 1), e = deck(x + 2, y) && deck(x + 2, y + 1);
+        if (n !== s && wv !== e) elbows++;
+      }
+    }
+    expect(elbows).toBe(1);
+    // Nothing but the corridor was decked, and both ends reach their street
+    for (let y = A0; y < A1; y++) for (let x = A0; x < A1; x++) if (deck(x, y)) expect(w.tiles[y][x].structure).toBe('none');
+    const ramps = w.tiles.flat().filter((t) => t.structure === 'highway_ramp' && t.ownerCivId === civ.id);
+    expect(ramps.length).toBe(4);
+    expect(ramps.some((r) => streetConnected(w, r, w.tiles[41][33]))).toBe(true);
+    expect(ramps.some((r) => streetConnected(w, r, w.tiles[54][46]))).toBe(true);
+    expect(w.chronicle.some((e) => /sweeping bend/.test(e.text))).toBe(true);
   });
 
   it('builds decks, four ramps and link roads; every end reaches the main street; it pays for it', () => {
@@ -218,6 +269,65 @@ describe('AI elevated bypass', () => {
     expect(civ.stone).toBe(0);
     expect(civ.gold).toBeGreaterThanOrEqual(AI_HIGHWAY_CFG.goldReserve);
     expect(civ.gold).toBeLessThan(5000 - aiHighwayCost(AI_HIGHWAY_CFG.minLen).gold);
+  });
+});
+
+describe('AI cloverleaf interchange', () => {
+  /** A straight north-south bypass down columns 50-51 (rows 35..55) over an east-west street on row 45. */
+  function bypassOverStreet(w: WorldState, civ: Civilization): void {
+    for (let x = 38; x <= 62; x++) {
+      const r = w.tiles[45][x];
+      r.structure = 'road';
+      r.trafficLoad = 80;
+    }
+    const sections = [];
+    for (let y = 35; y <= 55; y++) sections.push({ x: 50, y, dir: 4 as const });
+    applyElevatedBypass(w.tiles, {
+      sections,
+      ramps: [{ x: 50, y: 34, connectDir: 4 }, { x: 51, y: 34, connectDir: 4 }, { x: 50, y: 56, connectDir: 0 }, { x: 51, y: 56, connectDir: 0 }],
+      len: sections.length,
+      bends: 0,
+      score: 0,
+      links: [[], []],
+    }, civ.id, 4);
+  }
+
+  it('drops a 4x4 cloverleaf centred on the deck where the bypass crosses a street, once per bypass', () => {
+    const { w, civ } = aiArena();
+    bypassOverStreet(w, civ);
+    const gold = civ.gold;
+    expect(aiBuildInterchange(w, civ)).toBe(true);
+    expect(countCivInterchanges(w.tiles, civ.id)).toBe(1);
+    // Columns 49..52 (deck 50-51 plus one either side) so the flyover centre (origin + 2 = 51) is the median seam
+    for (let y = 44; y <= 47; y++) {
+      for (let x = 49; x <= 52; x++) {
+        const t = w.tiles[y][x];
+        expect(t.structure).toBe('highway_interchange');
+        expect(t.multiTileOrigin).toEqual({ x: 49, y: 44 });
+        expect(t.multiTileSize).toEqual({ w: 4, h: 4 });
+        expect(t.elevatedDeck?.roadDir).toBe(4);
+      }
+    }
+    // The motorway carries on straight either side, and the street still meets the junction on both flanks
+    expect(w.tiles[43][50].elevatedDeck?.roadDir).toBe(4);
+    expect(w.tiles[48][51].elevatedDeck?.roadDir).toBe(0);
+    expect(w.tiles[45][48].structure).toBe('road');
+    expect(w.tiles[45][53].structure).toBe('road');
+    expect(civ.gold).toBeLessThanOrEqual(gold - aiInterchangeCost().gold);
+    // One per bypass
+    expect(aiBuildInterchange(w, civ)).toBe(false);
+  });
+
+  it('waits for Age IV and a bypass, and never builds for the player', () => {
+    const { w, civ } = aiArena();
+    expect(aiBuildInterchange(w, civ)).toBe(false); // no bypass yet
+    bypassOverStreet(w, civ);
+    civ.era = 3;
+    expect(aiBuildInterchange(w, civ)).toBe(false);
+    civ.era = 4;
+    const chosen = w.getChosenCiv();
+    expect(aiBuildInterchange(w, chosen)).toBe(false);
+    expect(aiBuildInterchange(w, civ)).toBe(true);
   });
 });
 
@@ -336,6 +446,36 @@ describe('rotating lighthouse beam', () => {
     expect(lighthouseBeacon(t, world.tiles)).toBeNull();
     t = setup(1, 3);
     expect(lighthouseBeacon(t, world.tiles)).not.toBeNull();
+  });
+
+  it('stops at a hill: a cone pointing into high ground is cut short, one pointing out to sea is not', () => {
+    const t = setup(1, 4); // sea to the east
+    const b = lighthouseBeacon(t, world.tiles, 4)!;
+    // A ridge two tiles west, high enough to stand above the lantern
+    for (let y = OY - 3; y <= OY + 3; y++) for (const x of [OX - 2, OX - 3]) world.tiles[y][x].elevation = 4;
+    expect(tileBaseY(world.tiles[OY][OX - 2])).toBeGreaterThan(b.y);
+    const west = clearLength(world.tiles, b.x, b.y, b.z, -Math.PI / 2);
+    const east = clearLength(world.tiles, b.x, b.y, b.z, Math.PI / 2);
+    expect(west).toBeLessThan(2);
+    expect(west).toBeGreaterThan(1);
+    expect(east).toBe(BEAM_CFG.length);
+    // Drawn: two cone instances, the westward one scaled down
+    const root = new THREE.Group();
+    const beams = new LighthouseBeams(root);
+    // Choose a time whose yaw points the first cone due west
+    const phase = (() => { beams.update(world, 0, 0.9, b.x, b.z, 40); const m = new THREE.Matrix4(); (root.children[0] as THREE.InstancedMesh).getMatrixAt(0, m); return Math.atan2(m.elements[8], m.elements[10]); })();
+    const tWest = (-Math.PI / 2 - phase) / BEAM_CFG.spin;
+    beams.update(world, tWest, 0.9, b.x, b.z, 40);
+    expect(beams.lastCones).toBe(2);
+    const inst = root.children[0] as THREE.InstancedMesh;
+    const m = new THREE.Matrix4();
+    inst.getMatrixAt(0, m);
+    const scale0 = new THREE.Vector3().setFromMatrixScale(m).x;
+    inst.getMatrixAt(1, m);
+    const scale1 = new THREE.Vector3().setFromMatrixScale(m).x;
+    expect(scale0).toBeCloseTo(west / BEAM_CFG.length, 2);
+    expect(scale1).toBeCloseTo(1, 5);
+    beams.dispose();
   });
 
   it('sweeps round at night in one draw call and switches off by day', () => {
