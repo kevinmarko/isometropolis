@@ -1,0 +1,714 @@
+import type {
+  ActiveRegionalBid,
+  BilateralStanding,
+  Civilization,
+  DiplomaticStandingTier,
+  RegionalBidKind,
+  RegionalCompetitionProfile,
+  Tile,
+  WorldContext,
+} from '../types.ts';
+import type { CitySystemsReport } from './citySystems.ts';
+import { upsertCharterBuff } from './factions.ts';
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+export const ALLIANCE_TRUST_REQ = 65;
+export const COMPACT_TRUST_REQ = 62;
+export const TRADE_PACT_TRUST_REQ = 45;
+export const CULTURAL_ENVOY_FAITH_COST = 15;
+export const SISTER_CITY_COMPACT_GOLD_COST = 40;
+export const REGIONAL_BID_BOOST_GOLD_COST = 40;
+export const REGIONAL_BID_BOOST_FAITH_COST = 18;
+
+export const REGIONAL_BID_DEFS: Record<
+  RegionalBidKind,
+  { kind: RegionalBidKind; title: string; icon: string; summary: string; totalTicks: number }
+> = {
+  worlds_fair_bid: {
+    kind: 'worlds_fair_bid',
+    title: "Continental World's Fair Host Bid",
+    icon: '🎡',
+    summary: 'Realms compete on Land Value, Culture/Landmarks, Transit & Clean Air to host the World Expo.',
+    totalTicks: 10,
+  },
+  maritime_regatta: {
+    kind: 'maritime_regatta',
+    title: 'Grand Maritime & Harbor Regatta',
+    icon: '⛵',
+    summary: 'Seaports, Ferries, Trade Routes & clean coastal waters vie for the Golden Sextant Charter.',
+    totalTicks: 10,
+  },
+  scholars_olympiad: {
+    kind: 'scholars_olympiad',
+    title: 'Astral Scholars & Lore Olympiad',
+    icon: '🔭',
+    summary: 'Academies, Universities, Education & Lore output compete for continental research prestige.',
+    totalTicks: 10,
+  },
+};
+
+export const REGIONAL_BID_ORDER: readonly RegionalBidKind[] = [
+  'worlds_fair_bid',
+  'maritime_regatta',
+  'scholars_olympiad',
+];
+
+export function trustToStandingTier(
+  trust: number,
+  relation?: Civilization['relations'][number]
+): DiplomaticStandingTier {
+  if (relation === 'war' || trust < 25) return 'hostile';
+  if (relation === 'alliance' && trust >= 72) return 'sworn_ally';
+  if (trust >= 70) return 'trusted';
+  if (trust >= 45) return 'cordial';
+  return 'wary';
+}
+
+export function getStandingWith(
+  civ: Pick<Civilization, 'id' | 'relations' | 'diplomacyStandings' | 'doctrine'>,
+  otherId: number
+): BilateralStanding {
+  const existing = civ.diplomacyStandings?.[otherId];
+  if (existing) return existing;
+  const rel = civ.relations?.[otherId] ?? 'neutral';
+  const baseTrust =
+    rel === 'war'
+      ? 15
+      : rel === 'alliance'
+        ? 78
+        : rel === 'trade'
+          ? 64
+          : civ.doctrine === 'conquest'
+            ? 46
+            : 55;
+  return {
+    otherCivId: otherId,
+    trust: baseTrust,
+    tier: trustToStandingTier(baseTrust, rel),
+    trend: 0,
+    borderSmogSpillover: 0,
+    embargoActive: false,
+    sisterCityCompact: false,
+    driverSummary: rel === 'war' ? 'Active hostilities' : 'Baseline diplomatic relations',
+  };
+}
+
+export function cloneDiplomacyStandings(
+  rec: Record<number, BilateralStanding> | undefined
+): Record<number, BilateralStanding> | undefined {
+  if (!rec) return undefined;
+  const out: Record<number, BilateralStanding> = {};
+  for (const [k, v] of Object.entries(rec)) {
+    if (!v) continue;
+    out[Number(k)] = { ...v };
+  }
+  return out;
+}
+
+export function adjustBilateralTrust(
+  a: Civilization,
+  b: Civilization,
+  delta: number,
+  reasonSummary?: string
+): BilateralStanding {
+  if (!a.diplomacyStandings) a.diplomacyStandings = {};
+  if (!b.diplomacyStandings) b.diplomacyStandings = {};
+
+  const curAB = getStandingWith(a, b.id);
+  const curBA = getStandingWith(b, a.id);
+  const rel = a.relations[b.id] ?? 'neutral';
+
+  const nextTrustAB = clamp(Math.round(curAB.trust + delta), 0, 100);
+  const nextTrustBA = clamp(Math.round(curBA.trust + delta), 0, 100);
+
+  const embargoCleared = nextTrustAB >= 40 && delta > 0 ? false : curAB.embargoActive;
+
+  const updatedAB: BilateralStanding = {
+    ...curAB,
+    trust: nextTrustAB,
+    tier: trustToStandingTier(nextTrustAB, rel),
+    trend: nextTrustAB - curAB.trust,
+    embargoActive: embargoCleared,
+    driverSummary: reasonSummary ?? curAB.driverSummary,
+  };
+  const updatedBA: BilateralStanding = {
+    ...curBA,
+    trust: nextTrustBA,
+    tier: trustToStandingTier(nextTrustBA, b.relations[a.id] ?? rel),
+    trend: nextTrustBA - curBA.trust,
+    embargoActive: nextTrustBA >= 40 && delta > 0 ? false : curBA.embargoActive,
+    driverSummary: reasonSummary ?? curBA.driverSummary,
+  };
+  a.diplomacyStandings[b.id] = updatedAB;
+  b.diplomacyStandings[a.id] = updatedBA;
+  return updatedAB;
+}
+
+/**
+ * Scans border tiles where a civilization's industrial/road pollution spills within 3 tiles
+ * of another civilization's owned land or shared coastal harbor waters.
+ */
+export function scanTransboundaryPollution(tiles: Tile[][]): {
+  pairSpillover: Map<string, number>;
+  sentByCiv: Map<number, number>;
+  receivedByCiv: Map<number, number>;
+} {
+  const pairSum = new Map<string, number>();
+  const pairCnt = new Map<string, number>();
+  const h = tiles.length;
+  const w = tiles[0]?.length ?? 0;
+
+  for (let y = 0; y < h; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    for (let x = 0; x < w; x++) {
+      const t = row[x];
+      if (!t || t.ownerCivId === null) continue;
+      const poll = t.pollution ?? 0;
+      const isCleanPark = t.structure === 'park' || t.structure === 'botanical_dome' || t.structure === 'world_tree_sanctum';
+      if (poll < 24 && !isCleanPark) continue;
+
+      // Sample 3-tile cardinal/diagonal border neighborhood for foreign owned tiles
+      const checkOffsets: ReadonlyArray<readonly [number, number]> = [
+        [2, 0],
+        [-2, 0],
+        [0, 2],
+        [0, -2],
+        [3, 0],
+        [-3, 0],
+        [0, 3],
+        [0, -3],
+        [2, 2],
+        [-2, -2],
+        [2, -2],
+        [-2, 2],
+      ];
+      const seenNeighbors = new Set<number>();
+      for (let oi = 0; oi < checkOffsets.length; oi++) {
+        const nx = x + checkOffsets[oi][0];
+        const ny = y + checkOffsets[oi][1];
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nt = tiles[ny]?.[nx];
+        if (!nt || nt.ownerCivId === null || nt.ownerCivId === t.ownerCivId) continue;
+        if (seenNeighbors.has(nt.ownerCivId)) continue;
+        seenNeighbors.add(nt.ownerCivId);
+
+        const key = `${t.ownerCivId}->${nt.ownerCivId}`;
+        const excess = isCleanPark ? -8 : Math.max(0, poll - 20);
+        pairSum.set(key, (pairSum.get(key) ?? 0) + excess);
+        pairCnt.set(key, (pairCnt.get(key) ?? 0) + 1);
+      }
+    }
+  }
+
+  const pairSpillover = new Map<string, number>();
+  const sentByCiv = new Map<number, number>();
+  const receivedByCiv = new Map<number, number>();
+
+  for (const [key, sum] of pairSum.entries()) {
+    const cnt = pairCnt.get(key) ?? 1;
+    // Scale by both intensity and breadth of polluted border (capped 0..60)
+    const raw = (sum / Math.max(1, cnt)) * Math.min(1.6, 0.55 + cnt * 0.12);
+    const val = clamp(Math.round(raw), -10, 60);
+    pairSpillover.set(key, val);
+    if (val > 0) {
+      const [fromStr, toStr] = key.split('->');
+      const fromId = Number(fromStr);
+      const toId = Number(toStr);
+      sentByCiv.set(fromId, (sentByCiv.get(fromId) ?? 0) + val);
+      receivedByCiv.set(toId, (receivedByCiv.get(toId) ?? 0) + val);
+    }
+  }
+
+  return { pairSpillover, sentByCiv, receivedByCiv };
+}
+
+export function getBilateralTradeMultiplier(a: Civilization, b: Civilization): number {
+  const stAB = a.diplomacyStandings?.[b.id];
+  const stBA = b.diplomacyStandings?.[a.id];
+  const embargo = Boolean(stAB?.embargoActive || stBA?.embargoActive);
+  const compact = Boolean(stAB?.sisterCityCompact || stBA?.sisterCityCompact);
+  const avgTrust = ((stAB?.trust ?? 55) + (stBA?.trust ?? 55)) * 0.5;
+  let mult = 1.0;
+  if (embargo) mult *= 0.55;
+  if (compact) mult *= 1.25;
+  if (avgTrust >= 75) mult *= 1.1;
+  else if (avgTrust < 32) mult *= 0.82;
+  return Number(mult.toFixed(3));
+}
+
+export function computeRegionalCompetition(
+  ctx: WorldContext,
+  systemsByCiv?: Map<number, CitySystemsReport>,
+  spilloverOpt?: ReturnType<typeof scanTransboundaryPollution>
+): Map<number, RegionalCompetitionProfile> {
+  const spillover = spilloverOpt ?? scanTransboundaryPollution(ctx.tiles);
+  const aliveCivs = ctx.civs.filter((c) => c.isAlive);
+  const out = new Map<number, RegionalCompetitionProfile>();
+  if (aliveCivs.length === 0) return out;
+
+  const rawScores = new Map<number, number>();
+  for (const civ of aliveCivs) {
+    const sys = systemsByCiv?.get(civ.id);
+    const taxRate = civ.taxRate ?? 9;
+    const taxPull = (11 - taxRate) * 2.8; // Lower tax attracts regional business & commuters
+    const lvScore = (sys?.avgLandValue ?? 45) * 0.34;
+    const smogDrag = (sys?.avgPollution ?? 12) * 0.36;
+    const transitScore = (sys?.transitPct ?? 0) * 0.24 + (sys?.ferryLinesCount ?? 0) * 4;
+    const eduScore = (sys?.educationLevel ?? civ.educationLevel ?? 25) * 0.2;
+    const healthScore = (civ.health ?? 75) * 0.14;
+    const wonderScore = (civ.wonderBuilt ? 12 : 0) + (civ.regionalTrophies ?? 0) * 6 + civ.era * 3.5;
+    const compScore = clamp(
+      Math.round(22 + taxPull + lvScore - smogDrag + transitScore + eduScore + healthScore + wonderScore),
+      8,
+      120
+    );
+    rawScores.set(civ.id, compScore);
+  }
+
+  const sorted = [...aliveCivs].sort(
+    (a, b) => (rawScores.get(b.id) ?? 0) - (rawScores.get(a.id) ?? 0)
+  );
+  const rankMap = new Map<number, number>();
+  sorted.forEach((c, idx) => rankMap.set(c.id, idx + 1));
+
+  // Softmax-weighted tourism share across living realms (sums to 100%)
+  const weights = aliveCivs.map((c) => Math.exp((rawScores.get(c.id) ?? 40) / 22));
+  const weightSum = weights.reduce((s, w) => s + w, 0) || 1;
+  const shareByCiv = new Map<number, number>();
+  let shareAccum = 0;
+  for (let i = 0; i < aliveCivs.length; i++) {
+    const cid = aliveCivs[i].id;
+    const pct =
+      i === aliveCivs.length - 1
+        ? Math.max(0, 100 - shareAccum)
+        : Math.round((weights[i] / weightSum) * 100);
+    shareByCiv.set(cid, pct);
+    shareAccum += pct;
+  }
+
+  const avgCompScore =
+    aliveCivs.reduce((s, c) => s + (rawScores.get(c.id) ?? 50), 0) / Math.max(1, aliveCivs.length);
+  const avgTaxRate =
+    aliveCivs.reduce((s, c) => s + (c.taxRate ?? 9), 0) / Math.max(1, aliveCivs.length);
+
+  for (const civ of aliveCivs) {
+    const myScore = rawScores.get(civ.id) ?? 50;
+    const rank = rankMap.get(civ.id) ?? 1;
+    const tourismSharePct = shareByCiv.get(civ.id) ?? Math.round(100 / aliveCivs.length);
+    const equalShare = 100 / Math.max(1, aliveCivs.length);
+
+    // Commuter & shopper poaching driven by competitiveness & tax differential vs non-hostile peers
+    let nonHostilePeers = 0;
+    let compactBonusCount = 0;
+    let embargoPenaltyCount = 0;
+    for (const other of aliveCivs) {
+      if (other.id === civ.id) continue;
+      if ((civ.relations[other.id] ?? 'neutral') !== 'war') {
+        nonHostilePeers++;
+        const st = civ.diplomacyStandings?.[other.id];
+        if (st?.sisterCityCompact) compactBonusCount++;
+        if (st?.embargoActive) embargoPenaltyCount++;
+      }
+    }
+
+    let poachedWorkersDelta = 0;
+    let competitionGoldPerTick = 0;
+    if (nonHostilePeers > 0 && aliveCivs.length > 1) {
+      const scoreEdge = myScore - avgCompScore;
+      const taxEdge = avgTaxRate - (civ.taxRate ?? 9);
+      poachedWorkersDelta = clamp(
+        Math.round(scoreEdge * 0.16 + taxEdge * 0.55 + compactBonusCount * 2 - embargoPenaltyCount * 2),
+        -8,
+        10
+      );
+      const tourismEdgeGold = ((tourismSharePct - equalShare) / 10) * (1.1 + civ.era * 0.35);
+      const poachGold = poachedWorkersDelta * 0.42;
+      const compactGold = compactBonusCount * 1.6;
+      const embargoLoss = embargoPenaltyCount * 1.8;
+      competitionGoldPerTick = Number(
+        clamp(tourismEdgeGold + poachGold + compactGold - embargoLoss, -4.5, 12.0).toFixed(2)
+      );
+    }
+
+    const profile: RegionalCompetitionProfile = {
+      civId: civ.id,
+      competitivenessScore: myScore,
+      rank,
+      tourismSharePct,
+      poachedWorkersDelta,
+      competitionGoldPerTick,
+      transboundarySmogSent: spillover.sentByCiv.get(civ.id) ?? 0,
+      transboundarySmogReceived: spillover.receivedByCiv.get(civ.id) ?? 0,
+    };
+    civ.regionalCompetition = profile;
+    out.set(civ.id, profile);
+  }
+
+  return out;
+}
+
+function computeBidIncrementForCiv(
+  ctx: WorldContext,
+  civ: Civilization,
+  kind: RegionalBidKind,
+  sys?: CitySystemsReport
+): number {
+  if (kind === 'worlds_fair_bid') {
+    const lv = sys?.avgLandValue ?? 45;
+    const clean = Math.max(0, 45 - (sys?.avgPollution ?? 15));
+    const transit = sys?.transitPct ?? 0;
+    return Math.max(3, Math.round(lv * 0.14 + clean * 0.12 + transit * 0.1 + civ.era * 2));
+  }
+  if (kind === 'maritime_regatta') {
+    const portGold = sys?.seaportExport?.goldPerTick ?? 0;
+    const ferries = sys?.ferryLinesCount ?? 0;
+    const routes = ctx.tradeRoutes.filter(
+      (r) => r.active && (r.fromCivId === civ.id || r.toCivId === civ.id)
+    ).length;
+    return Math.max(3, Math.round(4 + portGold * 0.45 + ferries * 4 + routes * 3 + civ.era * 1.5));
+  }
+  const edu = sys?.educationLevel ?? civ.educationLevel ?? 25;
+  const offices = sys?.officeCount ?? 0;
+  return Math.max(3, Math.round(edu * 0.18 + offices * 2.5 + Math.min(12, civ.knowledge * 0.04) + civ.era * 2));
+}
+
+export function boostActiveRegionalBid(
+  ctx: WorldContext,
+  civId: number,
+  mode: 'gold' | 'faith' = 'gold'
+): { ok: boolean; message: string } {
+  const bid = ctx.activeRegionalBid;
+  if (!bid || bid.remainingTicks <= 0) {
+    return { ok: false, message: 'No active Regional Summit Bid is underway right now.' };
+  }
+  const civ = ctx.getCiv(civId);
+  if (!civ || !civ.isAlive) {
+    return { ok: false, message: 'Civilization is not active.' };
+  }
+  const alreadyBoosted = bid.boostedByCiv[civ.id] ?? 0;
+  if (!ctx.infiniteMana && alreadyBoosted >= 2) {
+    return { ok: false, message: `${civ.name} already sponsored 2 maximum bid surges for "${bid.title}".` };
+  }
+  if (mode === 'gold') {
+    if (!ctx.infiniteMana && civ.gold < REGIONAL_BID_BOOST_GOLD_COST) {
+      return {
+        ok: false,
+        message: `Need ${REGIONAL_BID_BOOST_GOLD_COST}🪙 Gold to sponsor a Regional Bid Pavilion.`,
+      };
+    }
+    if (!ctx.infiniteMana) civ.gold -= REGIONAL_BID_BOOST_GOLD_COST;
+  } else {
+    if (!ctx.infiniteMana && !ctx.spendFaith(REGIONAL_BID_BOOST_FAITH_COST)) {
+      return {
+        ok: false,
+        message: `Need ${REGIONAL_BID_BOOST_FAITH_COST}⚡ Faith to bless the Regional Bid.`,
+      };
+    }
+  }
+
+  bid.scoresByCiv[civ.id] = (bid.scoresByCiv[civ.id] ?? 0) + 25;
+  bid.boostedByCiv[civ.id] = alreadyBoosted + 1;
+  let bestCiv: number | null = null;
+  let bestScore = -1;
+  for (const [k, sc] of Object.entries(bid.scoresByCiv)) {
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestCiv = Number(k);
+    }
+  }
+  bid.leaderCivId = bestCiv;
+  ctx.addChronicle(
+    `🏆 ${civ.name} surged +25 pts in "${bid.title}" (now ${bid.scoresByCiv[civ.id]} pts)!`,
+    'good',
+    civ.capital ?? undefined
+  );
+  return {
+    ok: true,
+    message: `${civ.name} surged +25 Bid Score in "${bid.title}"!`,
+  };
+}
+
+export function stepDiplomacyAndCompetitionTick(
+  ctx: WorldContext,
+  systemsByCiv?: Map<number, CitySystemsReport>
+): void {
+  const spillover = scanTransboundaryPollution(ctx.tiles);
+  const aliveCivs = ctx.civs.filter((c) => c.isAlive);
+
+  // 1) Step Pairwise Trust, Border Pollution Spillover, Embargoes & Sister-City Compacts
+  for (let i = 0; i < aliveCivs.length; i++) {
+    for (let j = i + 1; j < aliveCivs.length; j++) {
+      const a = aliveCivs[i];
+      const b = aliveCivs[j];
+      if (!a.diplomacyStandings) a.diplomacyStandings = {};
+      if (!b.diplomacyStandings) b.diplomacyStandings = {};
+
+      const rel = a.relations[b.id] ?? 'neutral';
+      const prevAB = getStandingWith(a, b.id);
+      const prevBA = getStandingWith(b, a.id);
+
+      const smogAtoB = spillover.pairSpillover.get(`${a.id}->${b.id}`) ?? 0;
+      const smogBtoA = spillover.pairSpillover.get(`${b.id}->${a.id}`) ?? 0;
+
+      const sharedRoute = ctx.tradeRoutes.some(
+        (r) =>
+          r.active &&
+          ((r.fromCivId === a.id && r.toCivId === b.id) || (r.fromCivId === b.id && r.toCivId === a.id))
+      );
+      const sharedCommuters =
+        ((a.crossCivLabor?.residentsWorkingAbroad ?? 0) > 0 &&
+          (b.crossCivLabor?.foreignWorkersIn ?? 0) > 0) ||
+        ((b.crossCivLabor?.residentsWorkingAbroad ?? 0) > 0 &&
+          (a.crossCivLabor?.foreignWorkersIn ?? 0) > 0);
+
+      const computeTargetTrust = (viewer: Civilization, subject: Civilization, smogFromSubject: number, compact: boolean): { target: number; summary: string } => {
+        if (rel === 'war') {
+          return { target: 10, summary: 'Open warfare between realms' };
+        }
+        let target = 54;
+        const notes: string[] = [];
+        if (rel === 'alliance') {
+          target += 24;
+          notes.push('+Alliance');
+        } else if (rel === 'trade') {
+          target += 10;
+          notes.push('+Trade Pact');
+        }
+        if (sharedRoute) {
+          target += 8;
+          notes.push('+Active Caravans/Ships');
+        }
+        if (sharedCommuters) {
+          target += 6;
+          notes.push('+Shared Commuters');
+        }
+        if (compact) {
+          target += 10;
+          notes.push('+Sister-City Compact');
+        }
+        if (viewer.doctrine === 'peaceful' && subject.doctrine === 'peaceful') {
+          target += 6;
+          notes.push('+Shared Peace');
+        } else if (subject.doctrine === 'conquest' && subject.militaryStance === 'assault') {
+          target -= 12;
+          notes.push('-Aggressive Armies');
+        }
+        if (smogFromSubject >= 8) {
+          const pen = Math.min(28, Math.round(smogFromSubject * 0.7));
+          target -= pen;
+          notes.push(`-${pen} Border Smog`);
+        } else if (smogFromSubject < 0) {
+          target += 5;
+          notes.push('+Greenbelt Border');
+        }
+        return {
+          target: clamp(target, 5, 98),
+          summary: notes.length > 0 ? notes.slice(0, 3).join(' · ') : 'Steady border relations',
+        };
+      };
+
+      const compact = Boolean(prevAB.sisterCityCompact || prevBA.sisterCityCompact) && rel !== 'war';
+      // B's view of A (stored on A's standing entry for B so player sees how B feels about A!)
+      const evalBofA = computeTargetTrust(b, a, smogAtoB, compact);
+      const evalAofB = computeTargetTrust(a, b, smogBtoA, compact);
+
+      const nextTrustAB =
+        rel === 'war'
+          ? Math.min(18, Math.round(prevAB.trust * 0.5 + 8))
+          : clamp(Math.round(prevAB.trust * 0.72 + evalBofA.target * 0.28), 0, 100);
+      const nextTrustBA =
+        rel === 'war'
+          ? Math.min(18, Math.round(prevBA.trust * 0.5 + 8))
+          : clamp(Math.round(prevBA.trust * 0.72 + evalAofB.target * 0.28), 0, 100);
+
+      // Rival Tariff Embargo trigger: heavy border smog (>= 26) or collapsed trust (<= 24)
+      let embargoOnA = prevAB.embargoActive;
+      if (rel !== 'war' && b.vassalOf !== a.id && a.vassalOf !== b.id) {
+        if (!embargoOnA && (nextTrustAB <= 24 || smogAtoB >= 26)) {
+          embargoOnA = true;
+          if (rel === 'trade') {
+            a.relations[b.id] = 'neutral';
+            b.relations[a.id] = 'neutral';
+          }
+          if (a.id === ctx.chosenCivId || b.id === ctx.chosenCivId) {
+            ctx.addChronicle(
+              `🚫 TARIFF EMBARGO: ${b.name} sanctioned ${a.name} over ${smogAtoB >= 26 ? `border smog spillover (${smogAtoB})` : `low diplomatic trust (${nextTrustAB}/100)`}!`,
+              'warn',
+              b.capital ?? a.capital ?? undefined
+            );
+          }
+        } else if (embargoOnA && nextTrustAB >= 42 && smogAtoB < 18) {
+          embargoOnA = false;
+          if (a.id === ctx.chosenCivId || b.id === ctx.chosenCivId) {
+            ctx.addChronicle(
+              `🤝 ${b.name} lifted its Tariff Embargo on ${a.name} as border relations recovered.`,
+              'good',
+              a.capital ?? undefined
+            );
+          }
+        }
+      } else if (rel === 'war') {
+        embargoOnA = true;
+      }
+
+      a.diplomacyStandings[b.id] = {
+        otherCivId: b.id,
+        trust: nextTrustAB,
+        tier: trustToStandingTier(nextTrustAB, a.relations[b.id]),
+        trend: nextTrustAB - prevAB.trust,
+        borderSmogSpillover: Math.max(0, smogAtoB),
+        embargoActive: embargoOnA,
+        sisterCityCompact: compact,
+        driverSummary: evalBofA.summary,
+      };
+      b.diplomacyStandings[a.id] = {
+        otherCivId: a.id,
+        trust: nextTrustBA,
+        tier: trustToStandingTier(nextTrustBA, b.relations[a.id]),
+        trend: nextTrustBA - prevBA.trust,
+        borderSmogSpillover: Math.max(0, smogBtoA),
+        embargoActive: embargoOnA,
+        sisterCityCompact: compact,
+        driverSummary: evalAofB.summary,
+      };
+
+      // Warm high-trust peaceful neighbors into automatic Trade Pact offers
+      if (
+        a.relations[b.id] === 'neutral' &&
+        !embargoOnA &&
+        nextTrustAB >= 76 &&
+        b.doctrine !== 'conquest'
+      ) {
+        a.relations[b.id] = 'trade';
+        b.relations[a.id] = 'trade';
+        if (a.id === ctx.chosenCivId || b.id === ctx.chosenCivId) {
+          ctx.addChronicle(
+            `📜 High mutual trust (${nextTrustAB}/100) inspired a spontaneous Trade Pact between ${a.name} & ${b.name}!`,
+            'good',
+            a.capital ?? undefined
+          );
+        }
+      }
+    }
+  }
+
+  // 2) Compute Regional Competitiveness, Tourism Share & Worker/Shopper Poaching
+  const compMap = computeRegionalCompetition(ctx, systemsByCiv, spillover);
+
+  // Rival AI tax competition: AI realms trailing in regional rank may trim high tax rates to compete for commuters
+  if (ctx.totalTicks % 6 === 0) {
+    for (const civ of aliveCivs) {
+      if (civ.id === ctx.chosenCivId || !civ.autoBuild) continue;
+      const prof = compMap.get(civ.id);
+      if (!prof) continue;
+      if (prof.rank > 1 && civ.gold >= 90 && (civ.taxRate ?? 9) > 7) {
+        civ.taxRate = Math.max(6, (civ.taxRate ?? 9) - 1);
+      } else if (civ.gold < 20 && (civ.taxRate ?? 9) < 11) {
+        civ.taxRate = Math.min(12, (civ.taxRate ?? 9) + 1);
+      }
+    }
+  }
+
+  // 3) Step Contested Regional Summit Bids (Era 2+ across living realms)
+  const maxEra = aliveCivs.reduce((m, c) => Math.max(m, c.era), 1);
+  if (ctx.activeRegionalBid) {
+    const bid = ctx.activeRegionalBid;
+    for (const civ of aliveCivs) {
+      const inc = computeBidIncrementForCiv(ctx, civ, bid.kind, systemsByCiv?.get(civ.id));
+      bid.scoresByCiv[civ.id] = (bid.scoresByCiv[civ.id] ?? 0) + inc;
+
+      // Rival AI bid competition: wealthy rivals boost their bid once to contest #1!
+      if (
+        civ.id !== ctx.chosenCivId &&
+        civ.autoBuild &&
+        civ.gold >= 110 &&
+        (bid.boostedByCiv[civ.id] ?? 0) === 0 &&
+        bid.remainingTicks <= 5
+      ) {
+        civ.gold -= 35;
+        bid.scoresByCiv[civ.id] += 20;
+        bid.boostedByCiv[civ.id] = 1;
+      }
+    }
+
+    let leaderId: number | null = null;
+    let bestScore = -1;
+    for (const civ of aliveCivs) {
+      const sc = bid.scoresByCiv[civ.id] ?? 0;
+      if (sc > bestScore) {
+        bestScore = sc;
+        leaderId = civ.id;
+      }
+    }
+    bid.leaderCivId = leaderId;
+    bid.remainingTicks = Math.max(0, bid.remainingTicks - 1);
+
+    if (bid.remainingTicks === 0 && leaderId !== null) {
+      const winner = ctx.getCiv(leaderId);
+      if (winner) {
+        winner.gold += 120;
+        winner.knowledge += 45;
+        winner.regionalTrophies = (winner.regionalTrophies ?? 0) + 1;
+        upsertCharterBuff(winner, {
+          id: 'regional_champion',
+          label: `🏆 ${bid.title} Host`,
+          remainingTicks: 18,
+          goldMult: 1.12,
+          transitBoost: 10,
+          healthBonus: 4,
+        });
+        if (winner.id === ctx.chosenCivId) {
+          ctx.addFaith(25);
+          ctx.addChronicle(
+            `🏆 REGIONAL VICTORY: ${winner.name} won "${bid.title}" (${bestScore} pts — +120🪙, +45 Lore, +25⚡ & Host Prestige)!`,
+            'good',
+            winner.capital ?? undefined
+          );
+        } else {
+          const chosenScore = bid.scoresByCiv[ctx.chosenCivId] ?? 0;
+          ctx.addChronicle(
+            `📣 Rival ${winner.name} won "${bid.title}" (${bestScore} pts vs your ${chosenScore} pts), attracting regional prestige & visitors!`,
+            'warn',
+            winner.capital ?? undefined
+          );
+        }
+      }
+      ctx.activeRegionalBid = null;
+    }
+  } else if (aliveCivs.length >= 2 && maxEra >= 2 && ctx.totalTicks >= 12 && ctx.totalTicks % 18 === 0) {
+    const kind = REGIONAL_BID_ORDER[Math.floor(ctx.totalTicks / 18) % REGIONAL_BID_ORDER.length];
+    const def = REGIONAL_BID_DEFS[kind];
+    const scoresByCiv: Record<number, number> = {};
+    for (const civ of aliveCivs) {
+      scoresByCiv[civ.id] = computeBidIncrementForCiv(ctx, civ, kind, systemsByCiv?.get(civ.id));
+    }
+    let leaderCivId: number | null = aliveCivs[0]?.id ?? null;
+    for (const civ of aliveCivs) {
+      if ((scoresByCiv[civ.id] ?? 0) > (scoresByCiv[leaderCivId ?? 0] ?? -1)) {
+        leaderCivId = civ.id;
+      }
+    }
+    const started: ActiveRegionalBid = {
+      id: `rbid-${kind}-${ctx.year}-${ctx.totalTicks}`,
+      kind,
+      title: def.title,
+      summary: def.summary,
+      startedYear: ctx.year,
+      remainingTicks: def.totalTicks,
+      totalTicks: def.totalTicks,
+      scoresByCiv,
+      boostedByCiv: {},
+      leaderCivId,
+    };
+    ctx.activeRegionalBid = started;
+    ctx.addChronicle(
+      `${def.icon} REGIONAL BID OPENED: "${def.title}" (${def.totalTicks} ticks — compete against rival realms in Pantheon)!`,
+      'info',
+      ctx.getCiv(ctx.chosenCivId)?.capital ?? undefined
+    );
+  }
+}
