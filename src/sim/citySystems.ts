@@ -835,6 +835,12 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'spaceport',
   'parking_garage',
   'freight_depot',
+  'courthouse',
+  'post_office',
+  'museum',
+  'cathedral',
+  'observation_tower',
+  'service_plaza',
 ]);
 
 export function requiresRoadConnection(st: StructureType): boolean {
@@ -1021,6 +1027,17 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'opera_house':
     case 'botanical_dome':
       return 8;
+    case 'museum':
+    case 'observation_tower':
+      return 6;
+    case 'courthouse':
+    case 'cathedral':
+    case 'post_office':
+      return 5;
+    case 'service_plaza':
+      return 4;
+    case 'lighthouse':
+      return 1;
     case 'transit_depot':
     case 'metro_station':
     case 'fire_station':
@@ -1112,7 +1129,14 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'airdock':
     case 'university':
     case 'botanical_dome':
+    case 'museum':
+    case 'observation_tower':
+    case 'service_plaza':
       return 13 + level;
+    case 'courthouse':
+    case 'post_office':
+    case 'cathedral':
+      return 9 + level;
     case 'town_hall':
     case 'villa':
     case 'townhouse':
@@ -1561,7 +1585,7 @@ export function evaluateCitySystems(
           const arr = fireStationsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
           fireStationsByCiv.set(t.ownerCivId, arr);
-        } else if (t.structure === 'police_station' || t.structure === 'citadel') {
+        } else if (t.structure === 'police_station' || t.structure === 'citadel' || t.structure === 'courthouse') {
           const arr = policeStationsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
           policeStationsByCiv.set(t.ownerCivId, arr);
@@ -1639,6 +1663,30 @@ export function evaluateCitySystems(
           break;
         case 'stock_exchange':
           stampField(x, y, 5, lvBonusGrid, 22);
+          break;
+        case 'courthouse':
+          stampField(x, y, 4, lvBonusGrid, 20);
+          break;
+        case 'post_office':
+          stampField(x, y, 3, lvBonusGrid, 12);
+          break;
+        case 'museum':
+          stampField(x, y, 5, lvBonusGrid, 26);
+          stampField(x, y, 8, eduGrid, 30);
+          break;
+        case 'lighthouse':
+          stampField(x, y, 3, lvBonusGrid, 12);
+          break;
+        case 'cathedral':
+          stampField(x, y, 6, lvBonusGrid, 30);
+          break;
+        case 'observation_tower':
+          stampField(x, y, 7, lvBonusGrid, 24);
+          break;
+        case 'service_plaza':
+          // Forecourt fumes, but it is still a commercial node
+          stampField(x, y, 2, pollGrid, 8 * cleanAirMult);
+          stampField(x, y, 2, lvBonusGrid, 4);
           break;
         case 'spaceport':
           stampField(x, y, 7, lvBonusGrid, 20);

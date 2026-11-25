@@ -1,6 +1,6 @@
 /**
- * Exhaustive 74-StructureType coverage registry for M2 3D buildings & parks.
- * Partition: 1 empty ('none') + 11 M1 transport ('roads3d.ts') + 1 park ('vegetation3d.ts'+'buildings3d.ts') + 61 M2 buildings = 74.
+ * Exhaustive 81-StructureType coverage registry for M2 3D buildings & parks.
+ * Partition: 1 empty ('none') + 11 M1 transport ('roads3d.ts') + 1 park ('vegetation3d.ts'+'buildings3d.ts') + 68 M2 buildings = 81.
  */
 import type { StructureType } from '../../types.ts';
 import type { Lot } from './kit.ts';
@@ -224,6 +224,14 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   poseidon_harbor: 'building',
   titan_foundry: 'building',
   world_tree_sanctum: 'building',
+  // Civic, landmark and highway-services expansion (7), see docs/features/civic-landmarks-highways.md
+  courthouse: 'building',
+  post_office: 'building',
+  museum: 'building',
+  lighthouse: 'building',
+  cathedral: 'building',
+  observation_tower: 'building',
+  service_plaza: 'building',
 };
 
 export function assertStructureCoverage(): {
