@@ -136,6 +136,13 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   highway_ramp: true,
   highway_interchange: true,
   substation: true,
+  courthouse: true,
+  post_office: true,
+  museum: true,
+  lighthouse: true,
+  cathedral: true,
+  observation_tower: true,
+  service_plaza: true,
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -651,10 +658,10 @@ beforeAll(() => {
 // TIER 1: Parameterized & Isolated Feature Coverage
 // ---------------------------------------------------------------------------
 
-describe('Tier 1 — StructureType × 74 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 74 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(74);
-    expect(NON_NONE_STRUCTURES).toHaveLength(73);
+describe('Tier 1 — StructureType × 81 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
+  it('enforces exact 81 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(81);
+    expect(NON_NONE_STRUCTURES).toHaveLength(80);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);
@@ -1538,5 +1545,5 @@ describe('Tier 4 — Real-World Showcase Metropolis Chunk Build & Invariants', (
     expect(totalSolid).toBeGreaterThan(0);
     expect(totalWater).toBeGreaterThan(0);
     expect(totalEmis).toBeGreaterThan(0);
-  });
+  }, 60_000); // whole-map build: ~11-17 s on a 4-core runner, over the suite's 15 s default under load
 });

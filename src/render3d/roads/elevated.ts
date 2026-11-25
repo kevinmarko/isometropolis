@@ -21,16 +21,17 @@ import {
 import { emitSlopedCurb } from './surfaceRoads.ts';
 
 const C = {
-  asphalt: rgb('#4a4c50'),
-  asphaltRamp: rgb('#505258'),
+  // AD round 3 R2 / AD6: warm the deck toward ref3 (#7d7670) without going pale; concrete stays warm-cream
+  asphalt: rgb('#55524e'),
+  asphaltRamp: rgb('#5a5753'),
   girder: rgb('#6a6f76'),
-  fascia: rgb('#b9b5ab'),
-  soffit: rgb('#5a5f66'),
-  barrier: rgb('#d9d6cd'),
-  barrierShade: rgb('#c3c0b7'),
-  barrierCap: rgb('#ebe8df'),
-  pier: rgb('#a8a39a'),
-  pierCap: rgb('#b7b2a8'),
+  fascia: rgb('#c4bdb0'),
+  soffit: rgb('#5e5c5a'),
+  barrier: rgb('#cfc8bb'),
+  barrierShade: rgb('#bab3a6'),
+  barrierCap: rgb('#e4ded2'),
+  pier: rgb('#aaa499'),
+  pierCap: rgb('#bdb6aa'),
   footing: rgb('#8e8a82'),
   white: rgb('#eef1f4'),
   yellow: rgb('#e2b23a'),

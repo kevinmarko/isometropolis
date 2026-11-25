@@ -1,4 +1,3 @@
-/// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -16,10 +15,5 @@ export default defineConfig({
   },
   optimizeDeps: {
     exclude: ['input-switch-polyfill'],
-  },
-  test: {
-    // Gives each worker's event loop a turn between tests, so vitest's 60 s worker RPC timeout cannot fire
-    // during long runs of synchronous tests. See src/test/vitestSetup.ts.
-    setupFiles: ['src/test/vitestSetup.ts'],
   },
 });

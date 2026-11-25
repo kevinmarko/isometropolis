@@ -4614,6 +4614,10 @@ function drawStructureSprite(
   const palIdx = ((t.x * 11 + t.y * 5 + t.variant) >>> 0) % 6;
   const bSeed = (t.x * 73 + t.y * 137 + t.variant * 19) >>> 0;
 
+  if (drawCivicExpansionSprite(ctx, t, sx, sy, w, h, z, centerY, nightFactor, litWin, civColor, timeSec)) {
+    return;
+  }
+
   if (st === 'ruins') {
     if (t.breached) {
       // Breached Rampart Gap: flanking shattered stone bastion stubs + scorched breach lane & smoldering rubble
@@ -9541,6 +9545,13 @@ function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile): Stru
   if (tool === 'civ_transit_portal') return 'transit_portal';
   if (tool === 'civ_freight_depot') return 'freight_depot';
   if (tool === 'civ_substation') return 'substation';
+  if (tool === 'civ_courthouse') return 'courthouse';
+  if (tool === 'civ_post_office') return 'post_office';
+  if (tool === 'civ_museum') return 'museum';
+  if (tool === 'civ_lighthouse') return 'lighthouse';
+  if (tool === 'civ_cathedral') return 'cathedral';
+  if (tool === 'civ_observation_tower') return 'observation_tower';
+  if (tool === 'civ_service_plaza') return 'service_plaza';
   return 'none';
 }
 
@@ -11447,4 +11458,78 @@ export function renderWorld(
     activeEmissiveQueue = prevQueue;
     activeVirtualTileLookup = prevVirtualLookup;
   }
+}
+
+/**
+ * Simple 2D-canvas fallback for the civic / landmark / highway-services expansion (the 3D renderer has the real
+ * models). Returns false for any other structure.
+ */
+function drawCivicExpansionSprite(
+  ctx: CanvasRenderingContext2D,
+  t: Tile,
+  sx: number,
+  sy: number,
+  w: number,
+  h: number,
+  z: number,
+  centerY: number,
+  nightFactor: number,
+  litWin: boolean,
+  civColor: string,
+  timeSec: number
+): boolean {
+  const st = t.structure;
+  const box = (dx: number, dy: number, bw: number, bd: number, bh: number, top: string, left: string, right: string) =>
+    drawIsoBox(ctx, sx + dx * z, centerY + dy * z, bw * z, bd * z, bh * z, top, left, right);
+  const glow = (x: number, y: number, r: number, col: string) => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(sx + x * z, centerY + y * z, r * z, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  switch (st) {
+    case 'courthouse':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(214, 211, 209, 0.5)', '#a8a29e', 0.82);
+      box(0, 1, 18, 9, 7, '#e7e5e4', '#d6d3d1', '#a8a29e');
+      box(0, 0, 10, 5, 12, '#64748b', '#e7e5e4', '#cbd5e1');
+      break;
+    case 'post_office':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(214, 211, 209, 0.45)', '#a8a29e', 0.8);
+      box(0, 0, 16, 8, 8, '#991b1b', '#e7d3b0', '#c9b28b');
+      glow(5, -2, 1.4, '#dc2626');
+      break;
+    case 'museum':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(214, 211, 209, 0.5)', '#a8a29e', 0.86);
+      box(0, 0, 20, 10, 9, '#f5f5f4', '#e7e5e4', '#d6d3d1');
+      box(0, -2, 8, 4, 13, '#5f8f86', '#e7e5e4', '#d6d3d1');
+      break;
+    case 'cathedral':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(214, 211, 209, 0.5)', '#a8a29e', 0.86);
+      box(0, 1, 18, 8, 10, '#475569', '#d6c7a1', '#b8a57c');
+      box(-4, -2, 4, 4, 22, '#334155', '#d6c7a1', '#b8a57c');
+      box(4, -2, 4, 4, 22, '#334155', '#d6c7a1', '#b8a57c');
+      break;
+    case 'lighthouse': {
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(168, 162, 158, 0.45)', '#78716c', 0.7);
+      box(0, 0, 5, 3, 22, '#f5f5f4', '#f5f5f4', '#e7e5e4');
+      box(0, -1, 5, 3, 6, '#b91c1c', '#dc2626', '#b91c1c');
+      if (nightFactor > 0.2) glow(0, -26, 2.2 + 0.6 * Math.sin(timeSec * 3), 'rgba(254, 240, 138, 0.9)');
+      break;
+    }
+    case 'observation_tower':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(203, 213, 225, 0.45)', '#94a3b8', 0.78);
+      box(0, 0, 3, 2, 34, '#cbd5e1', '#e2e8f0', '#94a3b8');
+      box(0, -30, 9, 5, 4, '#1e293b', '#94a3b8', '#64748b');
+      if (litWin) glow(0, -36, 1.6, 'rgba(147, 197, 253, 0.95)');
+      break;
+    case 'service_plaza':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(82, 82, 91, 0.55)', '#3f3f46', 0.9);
+      box(0, 2, 16, 8, 1.5, '#f97316', '#e5e7eb', '#d1d5db');
+      box(-5, 0, 6, 4, 5, civColor, '#e5e7eb', '#d1d5db');
+      if (litWin) glow(4, -2, 1.3, 'rgba(253, 224, 71, 0.9)');
+      break;
+    default:
+      return false;
+  }
+  return true;
 }

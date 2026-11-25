@@ -13,6 +13,7 @@ import {
   isMultiTile,
   isMultiTilePrimary,
   isMunicipalVehicleRole,
+  isHighwayTile,
 } from './constants.ts';
 import {
   CitySystemsReport,
@@ -263,6 +264,10 @@ function hasCivicAuraNearby(ctx: WorldContext, civId: number, x: number, y: numb
         t.structure === 'mayors_manor' ||
         t.structure === 'grand_central' ||
         t.structure === 'stock_exchange' ||
+        t.structure === 'courthouse' ||
+        t.structure === 'museum' ||
+        t.structure === 'cathedral' ||
+        t.structure === 'observation_tower' ||
         t.structure === 'spaceport' ||
         t.structure === 'ferry_terminal' ||
         isMegaWonder(t.structure)
@@ -1490,6 +1495,15 @@ interface CivStructureCounts {
   agriFoodBonus: number;
   techBonus: number;
   tourismGoldBonus: number;
+  courthouses: number;
+  postOffices: number;
+  museums: number;
+  lighthouses: number;
+  cathedrals: number;
+  skyNeedles: number;
+  servicePlazas: number;
+  /** Gold the civ's highway service plazas earn this tick from passing motorway traffic. */
+  servicePlazaGold: number;
   bikeStreets: number;
   dirtRuralBonus: number;
   cobbleMarketBonus: number;
@@ -1569,6 +1583,14 @@ function createEmptyCounts(): CivStructureCounts {
     agriFoodBonus: 0,
     techBonus: 0,
     tourismGoldBonus: 0,
+    courthouses: 0,
+    postOffices: 0,
+    museums: 0,
+    lighthouses: 0,
+    cathedrals: 0,
+    skyNeedles: 0,
+    servicePlazas: 0,
+    servicePlazaGold: 0,
     bikeStreets: 0,
     dirtRuralBonus: 0,
     cobbleMarketBonus: 0,
@@ -1600,6 +1622,33 @@ function hasAdjacentRoadStyle(ctx: WorldContext, x: number, y: number, style: Ro
     if ((n.structure === 'road' || n.structure === 'bridge') && getEffectiveRoadStyle(n) === style) return true;
   }
   return false;
+}
+
+/** Lighthouses: +1.5 Gold each, plus +0.5 per dock / ferry terminal / seaport they guide in (max +4 per civ). */
+function lighthouseGold(stat: CivStructureCounts): number {
+  if (stat.lighthouses <= 0) return 0;
+  const ports = stat.docks + stat.ferryTerminals + stat.cargoSeaports;
+  return stat.lighthouses * 1.5 + Math.min(4, ports * 0.5);
+}
+
+/**
+ * Motorway service plaza income: 1 Gold for being open plus the traffic load on the highway tiles around it
+ * (8-neighbourhood, trafficLoad 0..100), capped at 6 Gold per plaza. A plaza beside a busy expressway pays most.
+ */
+export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): number {
+  let load = 0;
+  let touches = false;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const n = tiles[y + dy]?.[x + dx];
+      if (!isHighwayTile(n)) continue;
+      touches = true;
+      load += n!.trafficLoad ?? 0;
+    }
+  }
+  if (!touches) return 0;
+  return Math.min(6, 1 + load / 60);
 }
 
 function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: Tile): void {
@@ -1706,6 +1755,20 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.theaters++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.75;
   } else if (t.structure === 'mage_tower') c.sanctums++;
+  else if (t.structure === 'courthouse') c.courthouses++;
+  else if (t.structure === 'post_office') c.postOffices++;
+  else if (t.structure === 'museum') {
+    c.museums++;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2;
+  } else if (t.structure === 'lighthouse') c.lighthouses++;
+  else if (t.structure === 'cathedral') c.cathedrals++;
+  else if (t.structure === 'observation_tower') {
+    c.skyNeedles++;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2;
+  } else if (t.structure === 'service_plaza') {
+    c.servicePlazas++;
+    c.servicePlazaGold += servicePlazaGoldAt(ctx.tiles, t.x, t.y);
+  }
   else if (t.structure === 'wall' || t.structure === 'gate') c.walls++;
   else if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'pedestrian_street') {
     c.roads++;
@@ -1918,6 +1981,10 @@ function computeRawYields(
       stat.cobbleMarketBonus +
       stat.techBonus +
       stat.tourismGoldBonus +
+      stat.postOffices * 2.6 +
+      stat.museums * 4.5 +
+      stat.skyNeedles * 5.0 +
+      stat.servicePlazaGold +
       borderTourismGold) *
     staffing *
     retail *
@@ -1936,7 +2003,9 @@ function computeRawYields(
       stat.universities * 1.5 +
       stat.stadiums * 5.5 +
       stat.operaHouses * 3.0 +
-      stat.manors * 3.2) *
+      stat.manors * 3.2 +
+      stat.courthouses * 2.0 +
+      lighthouseGold(stat)) *
     staffing;
   const megaWonderGold =
     (stat.hasSolarColossus ? 12 : 0) +
@@ -1988,6 +2057,10 @@ function computeRawYields(
       stat.spaceports * 11.0 +
       stat.sanctums * 2.8 +
       stat.hospitals * 1.4 +
+      stat.postOffices * 0.8 +
+      stat.museums * 5.0 +
+      stat.cathedrals * 3.0 +
+      stat.skyNeedles * 2.0 +
       stat.techBonus * 0.65 +
       Math.min(18, civ.population * 0.12) +
       (stat.hasSolarColossus ? 12 : 0) +
@@ -2002,6 +2075,7 @@ function computeRawYields(
     stat.spaceports * 2.2 +
     stat.sanctums * 1.2 +
     stat.wonders * 2.5 +
+    stat.cathedrals * 2.6 +
     (stat.hasSolarColossus ? 4.5 : 0) +
     (stat.hasPoseidonHarbor ? 1.5 : 0) +
     (stat.hasTitanFoundry ? 2.0 : 0) +
@@ -2106,6 +2180,10 @@ function evaluateTileUpgradeFactors(
           s.structure === 'mayors_manor' ||
           s.structure === 'grand_central' ||
           s.structure === 'stock_exchange' ||
+          s.structure === 'courthouse' ||
+          s.structure === 'museum' ||
+          s.structure === 'cathedral' ||
+          s.structure === 'observation_tower' ||
           s.structure === 'spaceport' ||
           s.structure === 'wonder' ||
           isMegaWonder(s.structure))
@@ -3582,6 +3660,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       else if (stat.fireStations < 1 && civ.population >= 16) desired = 'fire_station';
       else if (stat.transitDepots < 1 && civ.era >= 2 && civ.population >= 24) desired = 'transit_depot';
       else if (stat.policeStations < 1 && civ.era >= 2 && civ.population >= 28) desired = 'police_station';
+      else if (stat.postOffices < 1 && civ.era >= 2 && civ.population >= 32) desired = 'post_office';
+      else if (stat.courthouses < 1 && civ.era >= 2 && civ.population >= 40 && stat.policeStations >= 1) desired = 'courthouse';
       else if (stat.recyclingCenters < 1 && civ.era >= 2 && civ.population >= 30) desired = 'recycling_center';
       else if (stat.universities < 1 && civ.era >= 3 && civ.population >= 36) desired = 'university';
       else if (stat.metroStations < 2 && civ.era >= 4 && civ.population >= 48) desired = 'metro_station';
