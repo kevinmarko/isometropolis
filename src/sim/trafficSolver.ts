@@ -1,14 +1,29 @@
 import {
   CardinalDir8,
+  CityDistrict,
   CommuteMode,
   CommuteStats,
+  CongestionPricingTier,
   Coord,
   MAP_SIZE,
+  RushHourPhase,
   SimulatedOdFlow,
   Tile,
   WorldContext,
 } from '../types.ts';
 import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation } from './constants.ts';
+import { getNightModifiers } from './seasons.ts';
+import {
+  TransitLineEconomicsResult,
+  evaluateTransitLineEconomics,
+  getDistrictCarUtilityDrag,
+  getDistrictCordonCharge,
+  getDistrictRoadImpedancePenalty,
+  getDistrictTransitUtilityBoost,
+  getHigherCongestionTier,
+  getRushHourWindow,
+  getTollSurgeMultiplier,
+} from './transitEconomics.ts';
 
 const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
 const TAZ_CELL = 16;
@@ -16,6 +31,7 @@ const TAZ_GRID = MAP_SIZE / TAZ_CELL; // 18 x 18 = 324
 
 // Reusable typed buffers (zero GC pressure in 60 FPS ticks)
 const DIST_BUF = new Float32Array(TOTAL_TILES);
+const TIME_BUF = new Float32Array(TOTAL_TILES);
 const PREV_BUF = new Int32Array(TOTAL_TILES);
 const SOLVER_STAMP_BUF = new Uint32Array(TOTAL_TILES);
 let solverStampCounter = 1;
@@ -82,6 +98,9 @@ class BinaryMinHeap {
 }
 
 const SOLVER_HEAP = new BinaryMinHeap();
+let activeSolverRushPhase: RushHourPhase = 'morning_rush';
+const activeDistrictById = new Map<number, CityDistrict>();
+const activeSurgeByCiv = new Map<number, boolean>();
 
 function isDriveable(t: Tile | undefined): boolean {
   if (!t) return false;
@@ -123,7 +142,7 @@ function isStepAllowedByOneWay(fromT: Tile, dx: number, dy: number): boolean {
   return !(dx === -vec[0] && dy === -vec[1]);
 }
 
-function tileBprImpedance(t: Tile, flow: number, dx: number, dy: number): number {
+function tilePhysicalBprCost(t: Tile, flow: number, dx: number, dy: number): number {
   const dist = dx !== 0 && dy !== 0 ? 1.414 : 1.0;
   const rStyle = getEffectiveRoadStyle(t);
   let speed = 1.0;
@@ -152,11 +171,28 @@ function tileBprImpedance(t: Tile, flow: number, dx: number, dy: number): number
     speed *= 0.65; // Pothole penalty
   }
   const bpr = flow > 0 ? 1 + 0.18 * Math.pow(flow / Math.max(1, cap), 3.2) : 1;
-  let cost = (dist / speed) * bpr;
+  return (dist / speed) * bpr;
+}
+
+function tilePricingImpedance(t: Tile, fromDistrictId: number | null): number {
+  let feePenalty = 0;
   if (t.structure === 'toll_booth') {
-    cost += (t.tollFee ?? 2) * 2.2;
+    const surgeOn = t.ownerCivId !== null ? (activeSurgeByCiv.get(t.ownerCivId) ?? false) : false;
+    const surgeMult = getTollSurgeMultiplier(surgeOn, activeSolverRushPhase);
+    feePenalty += (t.tollFee ?? 2) * surgeMult * 2.2;
   }
-  return cost;
+  if (t.districtId != null) {
+    const distObj = activeDistrictById.get(t.districtId);
+    const tier = distObj?.congestionTier;
+    if (tier && tier !== 'off') {
+      feePenalty += getDistrictRoadImpedancePenalty(
+        tier,
+        activeSolverRushPhase,
+        fromDistrictId !== t.districtId
+      );
+    }
+  }
+  return feePenalty;
 }
 
 function emptyModeSplit(): Record<CommuteMode, number> {
@@ -199,12 +235,19 @@ function runShortestSurfaceOrHwyPath(
   goal: Coord,
   allowOneWayReverse = false,
   maxExpand = 560
-): { path: Coord[]; usedHighway: boolean; totalCost: number } | null {
+): {
+  path: Coord[];
+  usedHighway: boolean;
+  totalCost: number;
+  travelTimeCost: number;
+  highestCordonTier: CongestionPricingTier;
+} | null {
   const sIdx = start.y * MAP_SIZE + start.x;
   const gIdx = goal.y * MAP_SIZE + goal.x;
   const stamp = nextSolverStamp();
   SOLVER_STAMP_BUF[sIdx] = stamp;
   DIST_BUF[sIdx] = 0;
+  TIME_BUF[sIdx] = 0;
   PREV_BUF[sIdx] = -1;
   SOLVER_HEAP.reset();
   SOLVER_HEAP.push(sIdx, 0);
@@ -219,9 +262,11 @@ function runShortestSurfaceOrHwyPath(
     }
     expanded++;
     const curDist = DIST_BUF[cur];
+    const curTime = TIME_BUF[cur];
     const cx = cur % MAP_SIZE;
     const cy = (cur / MAP_SIZE) | 0;
     const ct = tiles[cy][cx];
+    const ctDistId = ct.districtId ?? null;
 
     const ctDiag = ct.diagEdges ?? 0;
     const dirLim = ctDiag === 0 ? 4 : 8;
@@ -255,11 +300,14 @@ function runShortestSurfaceOrHwyPath(
           deckPenalty = 6.0;
         }
       }
-      const nextCost = curDist + tileBprImpedance(nt, vol, dx, dy) + slopePenalty + deckPenalty;
+      const stepPhysical = tilePhysicalBprCost(nt, vol, dx, dy) + slopePenalty + deckPenalty;
+      const stepPricing = tilePricingImpedance(nt, ctDistId);
+      const nextCost = curDist + stepPhysical + stepPricing;
       const prevDist = SOLVER_STAMP_BUF[nIdx] === stamp ? DIST_BUF[nIdx] : 1e9;
       if (nextCost < prevDist) {
         SOLVER_STAMP_BUF[nIdx] = stamp;
         DIST_BUF[nIdx] = nextCost;
+        TIME_BUF[nIdx] = curTime + stepPhysical;
         PREV_BUF[nIdx] = cur;
         SOLVER_HEAP.push(nIdx, nextCost);
       }
@@ -270,18 +318,32 @@ function runShortestSurfaceOrHwyPath(
 
   const path: Coord[] = [];
   let usedHighway = false;
+  let highestCordonTier: CongestionPricingTier = 'off';
   let cur = gIdx;
   let guard = 0;
   while (cur !== -1 && guard < 360) {
     const px = cur % MAP_SIZE;
     const py = (cur / MAP_SIZE) | 0;
+    const pt = tiles[py][px];
     path.push({ x: px, y: py });
-    if (tiles[py][px].elevatedDeck?.kind === 'highway') usedHighway = true;
+    if (pt.elevatedDeck?.kind === 'highway') usedHighway = true;
+    if (pt.districtId != null) {
+      const dt = activeDistrictById.get(pt.districtId)?.congestionTier;
+      if (dt && dt !== 'off') {
+        highestCordonTier = getHigherCongestionTier(highestCordonTier, dt);
+      }
+    }
     cur = PREV_BUF[cur];
     guard++;
   }
   path.reverse();
-  return { path, usedHighway, totalCost: DIST_BUF[gIdx] };
+  return {
+    path,
+    usedHighway,
+    totalCost: DIST_BUF[gIdx],
+    travelTimeCost: TIME_BUF[gIdx],
+    highestCordonTier,
+  };
 }
 
 export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: Tile[]): void {
@@ -289,6 +351,21 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
   CAR_VOL_BUF.fill(0);
   HWY_VOL_BUF.fill(0);
   NOISE_BUF.fill(0);
+
+  const rushWindow = getRushHourWindow(state.dayTime);
+  const nightMods = getNightModifiers(state.dayTime);
+  activeSolverRushPhase = rushWindow.id;
+
+  activeDistrictById.clear();
+  for (let di = 0; di < state.districts.length; di++) {
+    const d = state.districts[di];
+    activeDistrictById.set(d.id, d);
+  }
+  activeSurgeByCiv.clear();
+  for (let ci = 0; ci < state.civs.length; ci++) {
+    const c = state.civs[ci];
+    activeSurgeByCiv.set(c.id, Boolean(c.rushHourSurgeTolls));
+  }
 
   const tiles = state.tiles;
   const odIndex = new Map<string, SimulatedOdFlow[]>();
@@ -306,6 +383,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     freightOut: number;
     roadAnchor: Coord | null;
     transitScore: number;
+    cordonTier: CongestionPricingTier;
   }
   const tazByCiv = new Map<number, TazNode[]>();
   const ensureTazList = (civId: number): TazNode[] => {
@@ -322,6 +400,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             freightOut: 0,
             roadAnchor: null,
             transitScore: 0,
+            cordonTier: 'off',
           });
         }
       }
@@ -344,7 +423,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       t.structure === 'grand_central' ||
       t.structure === 'ferry_terminal' ||
       t.structure === 'transit_depot' ||
-      t.manualStopKind !== undefined
+      t.manualStopKind !== undefined ||
+      Boolean(t.hasBusStop)
     ) {
       transitStationCoords.push(t);
     }
@@ -362,6 +442,12 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     if (t.ownerCivId === null) return;
     const list = ensureTazList(t.ownerCivId);
     const taz = list[((t.y / TAZ_CELL) | 0) * TAZ_GRID + ((t.x / TAZ_CELL) | 0)];
+    if (t.districtId != null) {
+      const dTier = activeDistrictById.get(t.districtId)?.congestionTier;
+      if (dTier && dTier !== 'off') {
+        taz.cordonTier = getHigherCongestionTier(taz.cordonTier, dTier);
+      }
+    }
     if (isDriveable(t)) {
       if (!taz.roadAnchor) taz.roadAnchor = { x: t.x, y: t.y };
       if ((t.transitCoverage ?? 0) > taz.transitScore) {
@@ -407,6 +493,19 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         nearbyStations++;
       }
     }
+    if (nearbyStations === 0) {
+      for (let li = 0; li < state.transitLines.length; li++) {
+        const tl = state.transitLines[li];
+        if (tl.civId !== g.ownerCivId) continue;
+        if (
+          Math.hypot(tl.from.x - g.x, tl.from.y - g.y) <= 4.5 ||
+          Math.hypot(tl.to.x - g.x, tl.to.y - g.y) <= 4.5 ||
+          (tl.stops && tl.stops.some((st) => Math.hypot(st.x - g.x, st.y - g.y) <= 4.5))
+        ) {
+          nearbyStations++;
+        }
+      }
+    }
     const baseOcc = nearbyStations > 0 ? Math.min(96, 38 + nearbyStations * 22 + (g.trafficLoad ?? 20) * 0.4) : 14;
     g.parkingOccupancyPct = Math.round(baseOcc);
   }
@@ -425,16 +524,109 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       .slice(0, 8);
 
     const civLines = state.transitLines.filter((l) => l.civId === civ.id);
-    const hasBus = civLines.some((l) => l.mode === 'bus');
-    const hasTram = civLines.some((l) => l.mode === 'tram');
-    const hasSubway = civLines.some((l) => l.mode === 'metro');
-    const hasRail = civLines.some(
-      (l) => l.mode === 'rail' || l.mode === 'el_rail' || l.mode === 'freight_rail'
+    const civActiveGarages = garageCoords.filter(
+      (g) => g.ownerCivId === civ.id && (g.parkingOccupancyPct ?? 0) >= 35
     );
-    const hasFerry = civLines.some((l) => l.mode === 'ferry');
-    const civGarages = garageCoords.filter((g) => g.ownerCivId === civ.id && (g.parkingOccupancyPct ?? 0) >= 35).length;
+    const civGarages = civActiveGarages.length;
     const civFreightDepots = freightDepots.filter((d) => d.ownerCivId === civ.id);
     const hasRailSinks = freightSinks.some((s) => s.ownerCivId === civ.id);
+
+    // Evaluate per-line transit economics (headway, hub/garage transfer bonus, schedule, crowding)
+    const lineEconMap = new Map<string, TransitLineEconomicsResult>();
+    let overcrowdedLineCount = 0;
+    let expressLineCount = 0;
+    let bestHeadwayMin = 12;
+    let bestTransferBonus = 0;
+    let passengerLineCount = 0;
+
+    let busBaseU = -99;
+    let busExpressU = 0;
+    let busCnt = 0;
+    let tramBaseU = -99;
+    let tramExpressU = 0;
+    let tramCnt = 0;
+    let metroBaseU = -99;
+    let metroExpressU = 0;
+    let metroCnt = 0;
+    let railBaseU = -99;
+    let railExpressU = 0;
+    let railCnt = 0;
+    let ferryBaseU = -99;
+    let ferryExpressU = 0;
+    let ferryCnt = 0;
+    let bestAnyBaseU = 0;
+    let bestAnyExpressU = 0;
+    let hasAnyPassengerEcon = false;
+
+    for (let li = 0; li < civLines.length; li++) {
+      const line = civLines[li];
+      const econ = evaluateTransitLineEconomics(line, {
+        tiles,
+        dayTime: state.dayTime,
+        rushPhase: rushWindow.id,
+        isNight: nightMods.isNight,
+        activeGarages: civActiveGarages,
+      });
+      lineEconMap.set(line.id, econ);
+      line.schedule = econ.schedule;
+      line.headwayMin = econ.headwayMin;
+      line.stationTransferBonus = econ.stationTransferBonus;
+      line.overcrowded = econ.overcrowded;
+      line.peakLoadPct = econ.peakLoadPct;
+      line.fareRevenue = econ.fareRevenue;
+      line.operatingCost = econ.operatingCost;
+
+      if (econ.overcrowded) overcrowdedLineCount++;
+      if (econ.schedule === 'rush_express') expressLineCount++;
+      if (line.mode !== 'freight_rail') {
+        passengerLineCount++;
+        if (econ.headwayMin < bestHeadwayMin) bestHeadwayMin = econ.headwayMin;
+        if (econ.stationTransferBonus > bestTransferBonus) bestTransferBonus = econ.stationTransferBonus;
+        if (!hasAnyPassengerEcon || econ.baseUtilityBonus > bestAnyBaseU) {
+          bestAnyBaseU = econ.baseUtilityBonus;
+          hasAnyPassengerEcon = true;
+        }
+        if (econ.longCommuteExpressBonus > bestAnyExpressU) {
+          bestAnyExpressU = econ.longCommuteExpressBonus;
+        }
+      }
+      if (line.mode === 'bus') {
+        busCnt++;
+        if (econ.baseUtilityBonus > busBaseU) busBaseU = econ.baseUtilityBonus;
+        if (econ.longCommuteExpressBonus > busExpressU) busExpressU = econ.longCommuteExpressBonus;
+      } else if (line.mode === 'tram') {
+        tramCnt++;
+        if (econ.baseUtilityBonus > tramBaseU) tramBaseU = econ.baseUtilityBonus;
+        if (econ.longCommuteExpressBonus > tramExpressU) tramExpressU = econ.longCommuteExpressBonus;
+      } else if (line.mode === 'metro') {
+        metroCnt++;
+        if (econ.baseUtilityBonus > metroBaseU) metroBaseU = econ.baseUtilityBonus;
+        if (econ.longCommuteExpressBonus > metroExpressU) metroExpressU = econ.longCommuteExpressBonus;
+      } else if (line.mode === 'rail' || line.mode === 'el_rail') {
+        railCnt++;
+        if (econ.baseUtilityBonus > railBaseU) railBaseU = econ.baseUtilityBonus;
+        if (econ.longCommuteExpressBonus > railExpressU) railExpressU = econ.longCommuteExpressBonus;
+      } else if (line.mode === 'ferry') {
+        ferryCnt++;
+        if (econ.baseUtilityBonus > ferryBaseU) ferryBaseU = econ.baseUtilityBonus;
+        if (econ.longCommuteExpressBonus > ferryExpressU) ferryExpressU = econ.longCommuteExpressBonus;
+      }
+    }
+
+    // Business-deal transit boost is NOT added here again: it already lifts tile transitCoverage in
+    // evaluateCitySystems, which feeds the TAZ transit score/quality used by this model.
+    const hasBus = busCnt > 0;
+    const hasTram = tramCnt > 0;
+    const hasSubway = metroCnt > 0;
+    const hasRail = railCnt > 0 || civLines.some((l) => l.mode === 'freight_rail');
+    const hasFerry = ferryCnt > 0;
+    const busNetU = hasBus ? busBaseU + Math.min(0.18, (busCnt - 1) * 0.06) : 0;
+    const tramNetU = hasTram ? tramBaseU + Math.min(0.18, (tramCnt - 1) * 0.06) : 0;
+    const metroNetU = hasSubway ? metroBaseU + Math.min(0.18, (metroCnt - 1) * 0.06) : 0;
+    const railNetU = railCnt > 0 ? railBaseU + Math.min(0.18, (railCnt - 1) * 0.06) : 0;
+    const ferryNetU = hasFerry ? ferryBaseU + Math.min(0.18, (ferryCnt - 1) * 0.06) : 0;
+    const allPassengerLinesCrowded =
+      passengerLineCount > 0 && overcrowdedLineCount >= passengerLineCount;
 
     const modeSums = emptyModeSplit();
     let totalTrips = 0;
@@ -462,16 +654,80 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const odRes = runShortestSurfaceOrHwyPath(tiles, orig.roadAnchor, dst.roadAnchor);
           const transitQuality = (orig.transitScore + dst.transitScore) * 0.005;
 
+          const origAnchorDistId = tiles[orig.roadAnchor.y][orig.roadAnchor.x].districtId;
+          const dstAnchorDistId = tiles[dst.roadAnchor.y][dst.roadAnchor.x].districtId;
+          let pairCordonTier = getHigherCongestionTier(orig.cordonTier, dst.cordonTier);
+          if (origAnchorDistId != null) {
+            pairCordonTier = getHigherCongestionTier(
+              pairCordonTier,
+              activeDistrictById.get(origAnchorDistId)?.congestionTier
+            );
+          }
+          if (dstAnchorDistId != null) {
+            pairCordonTier = getHigherCongestionTier(
+              pairCordonTier,
+              activeDistrictById.get(dstAnchorDistId)?.congestionTier
+            );
+          }
+          if (odRes) {
+            pairCordonTier = getHigherCongestionTier(pairCordonTier, odRes.highestCordonTier);
+          }
+          const cordonTransitPush = getDistrictTransitUtilityBoost(pairCordonTier, rushWindow.id);
+          const cordonCarDrag = getDistrictCarUtilityDrag(pairCordonTier, rushWindow.id);
+          const isLongCommute = distTiles >= 10;
+
           // Multinomial Logit utility weights
           const uWalk = distTiles <= 8 ? 1.8 - distTiles * 0.16 : -6;
-          const uCar = 1.4 - (odRes ? odRes.totalCost * 0.04 : 0.8) - (odRes?.usedHighway ? 0.2 : 0);
-          const uHwy = odRes?.usedHighway ? 1.85 - odRes.totalCost * 0.03 : -6;
-          const uPnR = civGarages > 0 && (hasRail || hasSubway || hasBus) ? 1.25 + transitQuality : -6;
-          const uBus = hasBus ? 1.0 + transitQuality * 1.1 : -6;
-          const uTram = hasTram ? 1.15 + transitQuality * 1.15 : -6;
-          const uSubway = hasSubway ? 1.55 + transitQuality * 1.2 : -6;
-          const uRail = hasRail ? 1.45 + transitQuality * 1.1 : -6;
-          const uFerry = hasFerry ? 0.95 : -6;
+          const uCar =
+            1.4 -
+            (odRes ? odRes.totalCost * 0.04 : 0.8) -
+            (odRes?.usedHighway ? 0.2 : 0) -
+            cordonCarDrag;
+          const uHwy = odRes?.usedHighway
+            ? 1.85 - odRes.totalCost * 0.03 - cordonCarDrag * 0.85
+            : -6;
+          const uPnR =
+            civGarages > 0 && (hasRail || hasSubway || hasBus || hasTram)
+              ? 1.25 +
+                transitQuality +
+                cordonTransitPush +
+                bestAnyBaseU +
+                (isLongCommute ? bestAnyExpressU : 0)
+              : -6;
+          const uBus = hasBus
+            ? 1.0 +
+              transitQuality * 1.1 +
+              cordonTransitPush +
+              busNetU +
+              (isLongCommute ? busExpressU : 0)
+            : -6;
+          const uTram = hasTram
+            ? 1.15 +
+              transitQuality * 1.15 +
+              cordonTransitPush +
+              tramNetU +
+              (isLongCommute ? tramExpressU : 0)
+            : -6;
+          const uSubway = hasSubway
+            ? 1.55 +
+              transitQuality * 1.2 +
+              cordonTransitPush +
+              metroNetU +
+              (isLongCommute ? metroExpressU : 0)
+            : -6;
+          const uRail = hasRail
+            ? 1.45 +
+              transitQuality * 1.1 +
+              cordonTransitPush +
+              railNetU +
+              (isLongCommute ? railExpressU : 0)
+            : -6;
+          const uFerry = hasFerry
+            ? 0.95 +
+              cordonTransitPush * 0.75 +
+              ferryNetU +
+              (isLongCommute ? ferryExpressU : 0)
+            : -6;
 
           const ew = Math.exp(uWalk);
           const ec = Math.exp(uCar);
@@ -485,26 +741,31 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const sumExp = ew + ec + eh + ep + eb + et + es + er + ef;
 
           let bestMode: CommuteMode = odRes?.usedHighway ? 'highway' : 'car';
+          const invSum = 1 / sumExp;
+          const sw = ew * invSum;
+          const sc = ec * invSum;
+          const sh = eh * invSum;
+          const sp = ep * invSum;
+          const sb = eb * invSum;
+          const st = et * invSum;
+          const ss = es * invSum;
+          const sr = er * invSum;
+          const sf = ef * invSum;
+          const weightedTrips = pairTrips * msaStep;
+          modeSums.walk += weightedTrips * sw;
+          modeSums.car += weightedTrips * sc;
+          modeSums.highway += weightedTrips * sh;
+          modeSums.park_and_ride += weightedTrips * sp;
+          modeSums.bus += weightedTrips * sb;
+          modeSums.tram += weightedTrips * st;
+          modeSums.subway += weightedTrips * ss;
+          modeSums.rail += weightedTrips * sr;
+          modeSums.ferry += weightedTrips * sf;
+
+          let iter1CarShare = sc + sh;
+          let iter1WalkShare = sw;
+          let iter1TransitShare = sp + sb + st + ss + sr + sf;
           if (iter === 1) {
-            const invSum = 1 / sumExp;
-            const sw = ew * invSum;
-            const sc = ec * invSum;
-            const sh = eh * invSum;
-            const sp = ep * invSum;
-            const sb = eb * invSum;
-            const st = et * invSum;
-            const ss = es * invSum;
-            const sr = er * invSum;
-            const sf = ef * invSum;
-            modeSums.walk += pairTrips * sw;
-            modeSums.car += pairTrips * sc;
-            modeSums.highway += pairTrips * sh;
-            modeSums.park_and_ride += pairTrips * sp;
-            modeSums.bus += pairTrips * sb;
-            modeSums.tram += pairTrips * st;
-            modeSums.subway += pairTrips * ss;
-            modeSums.rail += pairTrips * sr;
-            modeSums.ferry += pairTrips * sf;
             let bestShare = 0;
             if (sw > bestShare) { bestShare = sw; bestMode = 'walk'; }
             if (sc > bestShare) { bestShare = sc; bestMode = 'car'; }
@@ -540,7 +801,26 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             }
 
             if (iter === 1) {
-              const travelMin = Math.max(2, Math.round(odRes.totalCost * 0.85));
+              const carMin = odRes.travelTimeCost * 0.85;
+              const walkMin = distTiles * 0.85;
+              const fastModeFactor = hasSubway || railCnt > 0 ? 0.34 : hasTram ? 0.44 : 0.52;
+              const expressSpeedMult = isLongCommute && expressLineCount > 0 ? 0.78 : 1.0;
+              const transitWaitMin = Math.max(
+                0.6,
+                bestHeadwayMin * 0.16 -
+                  bestTransferBonus * 1.6 +
+                  (allPassengerLinesCrowded ? 1.8 : 0)
+              );
+              const transitMin = Math.max(
+                2,
+                distTiles * fastModeFactor * expressSpeedMult + transitWaitMin
+              );
+              const travelMin = Math.max(
+                2,
+                Math.round(
+                  iter1CarShare * carMin + iter1WalkShare * walkMin + iter1TransitShare * transitMin
+                )
+              );
               totalTrips += pairTrips;
               totalWeightedMin += pairTrips * travelMin;
               const key = `${orig.roadAnchor.x},${orig.roadAnchor.y}`;
@@ -565,6 +845,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         }
       }
     }
+
+    parkAndRideTransfers += Math.round(modeSums.park_and_ride);
 
     // Freight Depot rail offload fraction (shifts up to 65% of nearby truck freight onto freight_rail)
     let freightOffloadPct = 0;
@@ -603,12 +885,18 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     }
 
     let totalTollGold = 0;
+    let rawCongestionZoneGold = 0;
+    let pricedRoadTilesCount = 0;
     let roadCondSum = 0;
     let roadCnt = 0;
     let potholedRoadCount = 0;
     let noiseSum = 0;
     let noiseCnt = 0;
     const bottlenecks: Array<{ x: number; y: number; delaySec: number; vcRatio: number }> = [];
+    const civTollSurgeMult = getTollSurgeMultiplier(civ.rushHourSurgeTolls, rushWindow.id);
+    const civHasPeakSurgeDistrict = state.districts.some(
+      (d) => d.civId === civ.id && d.congestionTier === 'peak_surge'
+    );
 
     const civOwned = ownedByCiv.get(civ.id) ?? [];
     for (let oi = 0; oi < civOwned.length; oi++) {
@@ -635,12 +923,28 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         roadCondSum += cond;
         if (cond < 60) potholedRoadCount++;
 
-        // Toll Booth revenue collection
+        // Toll Booth revenue collection (with Rush-Hour Surge Tolls scaling)
         if (t.structure === 'toll_booth') {
-          const fee = t.tollFee ?? 2;
-          const tollIncome = Math.max(1, Math.round(((cVol + (t.trafficLoad ?? 10) * 0.25) / 14) * fee));
+          const effFee = (t.tollFee ?? 2) * civTollSurgeMult;
+          const tollIncome = Math.max(
+            1,
+            Math.round(((cVol + (t.trafficLoad ?? 10) * 0.25) / 14) * effFee)
+          );
           t.tollRevenue = tollIncome;
           totalTollGold += tollIncome;
+        }
+
+        // District Congestion Pricing Cordon revenue collection
+        if (t.districtId != null) {
+          const distObj = activeDistrictById.get(t.districtId);
+          const cordonCharge = getDistrictCordonCharge(distObj?.congestionTier, rushWindow.id);
+          if (cordonCharge > 0) {
+            const pricedAutoFlow = cVol * 0.75 + hVol * 0.25 + (t.trafficLoad ?? 8) * 0.22;
+            if (pricedAutoFlow > 0.25) {
+              rawCongestionZoneGold += (pricedAutoFlow / 18) * cordonCharge;
+              pricedRoadTilesCount++;
+            }
+          }
         }
 
         // Freight offload relief on nearby streets
@@ -700,29 +1004,24 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       }
     }
 
-    // Line metrics & farebox computation
+    // Aggregate pre-evaluated line farebox & ridership metrics
     let transitRidership = 0;
-    let transitFareGold = 0;
-    let transitUpkeepGold = 0;
-    for (const line of civLines) {
-      const fleet = line.fleetSize ?? 1;
-      const fareMult =
-        line.fareTier === 'free' ? 0 : line.fareTier === 'premium' ? 1.5 : 1.0;
-      const effRiders = Math.round(line.riders * (0.75 + fleet * 0.28) * (line.fareTier === 'free' ? 1.3 : 1.0));
-      const costPerVehicle =
-        line.mode === 'rail' ||
-        line.mode === 'metro' ||
-        line.mode === 'el_rail' ||
-        line.mode === 'freight_rail'
-          ? 4
-          : 2;
-      line.fareRevenue = Math.round(effRiders * 0.22 * fareMult);
-      line.operatingCost = fleet * costPerVehicle;
-      line.peakLoadPct = Math.min(100, Math.round((effRiders / Math.max(1, fleet * 28)) * 100));
-      transitRidership += effRiders;
-      transitFareGold += line.fareRevenue;
-      transitUpkeepGold += line.operatingCost;
+    let rawTransitFareGold = 0;
+    let rawTransitUpkeepGold = 0;
+    for (let li = 0; li < civLines.length; li++) {
+      const line = civLines[li];
+      const econ = lineEconMap.get(line.id);
+      if (!econ) continue;
+      transitRidership += econ.effectiveRiders;
+      rawTransitFareGold += econ.fareRevenue;
+      rawTransitUpkeepGold += econ.operatingCost;
     }
+    const transitFareGold = Number(rawTransitFareGold.toFixed(1));
+    const transitUpkeepGold = Number(rawTransitUpkeepGold.toFixed(1));
+    const congestionZoneGold =
+      pricedRoadTilesCount > 0 ? Math.max(1, Math.round(rawCongestionZoneGold)) : 0;
+    const rushSurgeActive =
+      rushWindow.isPeakRush && (Boolean(civ.rushHourSurgeTolls) || civHasPeakSurgeDistrict);
 
     bottlenecks.sort((a, b) => b.delaySec - a.delaySec);
     const stats: CommuteStats = {
@@ -737,6 +1036,10 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       transitUpkeepGold,
       fareboxRecoveryPct: transitUpkeepGold > 0 ? Math.round((transitFareGold / transitUpkeepGold) * 100) : 100,
       totalTollGold,
+      congestionZoneGold,
+      rushSurgeActive,
+      overcrowdedLineCount,
+      expressLineCount,
       avgRoadCondition: roadCnt > 0 ? Math.round(roadCondSum / roadCnt) : 100,
       potholedRoadCount,
       avgNoise: noiseCnt > 0 ? Math.round(noiseSum / noiseCnt) : 0,

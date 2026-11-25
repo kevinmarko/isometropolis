@@ -170,7 +170,7 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
 
 export function evaluateNeighborContracts(
   connections: BorderEdgeConnection[],
-  civ: Pick<Civilization, 'id' | 'era' | 'food' | 'stone' | 'gold' | 'population'>,
+  civ: Pick<Civilization, 'id' | 'era' | 'food' | 'stone' | 'gold' | 'population' | 'tariffExportMult'>,
   sys?: { goodsProduced?: number; goodsDemanded?: number; poweredPct?: number }
 ): NeighborContract[] {
   const civConns = connections.filter((c) => c.civId === civ.id);
@@ -247,7 +247,14 @@ export function evaluateNeighborContracts(
     });
   }
 
-  return contracts;
+  // Single source of truth for the Trade Expo tariff boost: export income (positive deltas) only.
+  const tariffMult = civ.tariffExportMult ?? 1;
+  if (tariffMult === 1) return contracts;
+  return contracts.map((nc) =>
+    nc.goldDeltaPerTick > 0
+      ? { ...nc, goldDeltaPerTick: Number((nc.goldDeltaPerTick * tariffMult).toFixed(2)) }
+      : nc
+  );
 }
 
 export function evaluateMilestoneDilemma(
@@ -269,6 +276,7 @@ export function evaluateMilestoneDilemma(
         {
           id: 'host_grand_pavilion',
           label: 'Host Grand Pavilion',
+          goldCost: 35,
           summary: 'Spend 35 Gold for +45 Knowledge, +25 Faith & visitor boom.',
         },
         {
@@ -295,6 +303,7 @@ export function evaluateMilestoneDilemma(
         {
           id: 'lavish_parade',
           label: 'Sponsor Lavish Parade',
+          goldCost: 20,
           summary: 'Spend 20 Gold for +30 Faith, +8 Health & spark a Street Festival.',
         },
         {
@@ -337,6 +346,7 @@ export function evaluateMilestoneDilemma(
         {
           id: 'charter_fleet',
           label: 'Charter Merchant Fleet',
+          goldCost: 25,
           summary: 'Spend 25 Gold to gain +40 Stone/Wood cargo & spur Seaport exports.',
         },
         {
@@ -356,7 +366,7 @@ export function isNonHostileRelation(rel: RelationState | undefined): boolean {
 }
 
 export interface CivLaborInput {
-  civ: Pick<Civilization, 'id' | 'population' | 'taxRate' | 'relations'>;
+  civ: Pick<Civilization, 'id' | 'population' | 'taxRate' | 'relations' | 'diplomacyStandings'>;
   workforce: number;
   jobsAvailable: number;
 }
@@ -584,12 +594,18 @@ export function evaluateCrossCivLabor(
         const sSum = summaries[sender.civ.id];
         const hSum = summaries[host.civ.id];
 
+        const st =
+          sender.civ.diplomacyStandings?.[host.civ.id] ??
+          host.civ.diplomacyStandings?.[sender.civ.id];
+        const diploWageMult =
+          (st?.embargoActive ? 0.6 : 1.0) * (st?.sisterCityCompact ? 1.25 : 1.0);
+
         sSum.residentsWorkingAbroad += flow;
         sSum.roadCommuters += modes.road;
         sSum.railCommuters += modes.rail;
         sSum.ferryCommuters += modes.ferry;
         sSum.netWageTaxGold = Number(
-          (sSum.netWageTaxGold + flow * 0.12 * (0.5 + sender.civ.taxRate / 100)).toFixed(2)
+          (sSum.netWageTaxGold + flow * 0.12 * (0.5 + sender.civ.taxRate / 100) * diploWageMult).toFixed(2)
         );
 
         hSum.foreignWorkersIn += flow;
@@ -597,7 +613,7 @@ export function evaluateCrossCivLabor(
         hSum.railCommuters += modes.rail;
         hSum.ferryCommuters += modes.ferry;
         hSum.netWageTaxGold = Number(
-          (hSum.netWageTaxGold + flow * 0.18 * (0.5 + host.civ.taxRate / 100)).toFixed(2)
+          (hSum.netWageTaxGold + flow * 0.18 * (0.5 + host.civ.taxRate / 100) * diploWageMult).toFixed(2)
         );
         hSum.sharedLaborPool += flow;
       };

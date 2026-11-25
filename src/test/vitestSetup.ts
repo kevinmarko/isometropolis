@@ -1,0 +1,27 @@
+/**
+ * Global vitest setup (wired up through `test.setupFiles` in vite.config.ts).
+ *
+ * Why this exists: vitest workers talk to the main process over RPC (birpc). Every call, including the
+ * `onTaskUpdate` progress reports the runner sends while tests run, has a fixed 60 s reply timeout. Vitest does
+ * not expose that limit as an option. The reply only gets read when the worker's event loop reaches its poll
+ * phase. Between tests the runner awaits only promises (microtasks), so a file full of CPU-bound synchronous
+ * tests (simulation.test.ts, e2e_expansion.test.ts, render3d_*) can keep the loop from ever reaching poll. Once
+ * the loop does turn, the timers phase runs before poll, so the expired 60 s timer fires first. Vitest then
+ * reports an unhandled `[vitest-worker]: Timeout calling "onTaskUpdate"` error and exits 1, even when every
+ * test passed. CPU contention from parallel workers stretches those blocked periods, which is why the error
+ * looked intermittent.
+ *
+ * The fix: after each test, wait for one `setImmediate`. Its callback runs in the "check" phase, which comes
+ * after "poll", so the loop has to process pending RPC replies before the next test starts. (`setTimeout(0)`
+ * would not be enough: it can resolve inside the same timers phase and skip poll.) This adds well under 1 ms
+ * per test.
+ *
+ * Limitation: this cannot help a single synchronous test that runs longer than 60 s by itself. Keep each heavy
+ * test well under that (the scene budget test in perfBudget.test.ts takes about 11 s alone).
+ */
+import { afterEach } from 'vitest';
+
+// Vitest runs in Node, but tsconfig only has browser libs (there is no @types/node), so declare the one Node global this needs.
+declare const setImmediate: (callback: () => void) => unknown;
+
+afterEach(() => new Promise<void>((resolve) => setImmediate(resolve)));
