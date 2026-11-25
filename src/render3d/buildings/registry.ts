@@ -14,8 +14,12 @@ import {
   buildCorrugatedShed,
   buildGlassOffice,
   buildLoftWarehouse,
+  buildCornerCafe,
+  buildFinOffice,
   buildMidRiseOffice,
   buildMixedUse,
+  buildShopRow,
+  buildStreamlineOffice,
   buildParisianBlock,
   buildPodiumTower,
 } from './archetypes.ts';
@@ -52,9 +56,12 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
   const midRise = lot.density <= 2;
   switch (st) {
     case 'office_tower':
-      if (d === 'financial' && roll < 0.7) return v2 < 0.3 ? buildPodiumTower : buildGlassOffice;
-      // outside the core: lower ribbon-window offices instead of another masonry tower
-      if (d !== 'financial' && small && midRise && coreFactor(lot) < 0.4 && v2 < 0.5) return buildMidRiseOffice;
+      if (d === 'financial' && roll < 0.7) return v2 < 0.3 ? buildPodiumTower : v2 < 0.42 ? buildFinOffice : buildGlassOffice;
+      // outside the core: lower offices (ribbon-window, streamline moderne, terracotta fins) instead of another tower
+      if (d !== 'financial' && small && midRise && coreFactor(lot) < 0.4 && v2 < 0.6) {
+        const k = lot.r(403);
+        return k < 0.4 ? buildMidRiseOffice : k < 0.7 ? buildStreamlineOffice : buildFinOffice;
+      }
       return null;
     case 'apartment':
       if ((d === 'portFringe' || d === 'port') && roll < 0.8) return buildLoftWarehouse;
@@ -70,10 +77,15 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
       return null;
     case 'emporium':
       // shop-houses and corner buildings for everyday commercial lots (the department store stays downtown)
-      if (d !== 'financial' && lot.era >= 3 && small && midRise && v2 < (cornerSide(lot) >= 0 ? 0.7 : 0.4)) return buildMixedUse;
+      if (d !== 'financial' && lot.era >= 3 && small && midRise) {
+        const corner = cornerSide(lot) >= 0;
+        if (v2 < (corner ? 0.45 : 0.25)) return buildMixedUse;
+        if (v2 < (corner ? 0.7 : 0.55)) return buildShopRow;
+      }
       return null;
     case 'tavern':
       if (d === 'oldtown' && lot.w * lot.h === 1 && v2 < 0.4) return buildMixedUse;
+      if (d !== 'oldtown' && d !== 'financial' && lot.era >= 3 && lot.w * lot.h === 1 && v2 < 0.5) return buildCornerCafe;
       return null;
     case 'townhouse':
       if (d === 'portFringe' && roll < 0.5) return buildLoftWarehouse;

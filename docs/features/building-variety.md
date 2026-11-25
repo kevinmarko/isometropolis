@@ -40,6 +40,42 @@ Everyday buildings (houses, townhouses, apartments, shops, offices, the port) no
 | `buildPodiumTower` | A limestone podium with an arcade, then a curtain-wall tower in 2–3 stepped setbacks with planted terraces. | `office_tower` in the financial core: 30% of the glass-office share. |
 | `buildEmptyLot` | See "Empty lots" below. | `buildings3d.ts` for any zoned tile with `structure === 'none'`. |
 
+### Round 2: more homes, shops and offices
+**Houses** (`modular.ts`). `buildHouse` now chooses between 6 suburban types and 3 modern types:
+- `bungalowHouse`: a wide single-storey house with a low hip roof, a full-width porch on posts, and a carport with a car.
+- `mediterraneanHouse` (classical style): white stucco, a terracotta hip roof, three dark arches across the ground-floor loggia, and a belvedere tower at a back corner.
+- `duplexHouse`: a semi-detached pair. The two halves have different colours, share one roof, have their doors side by side at the party wall, and have bay windows at the outer ends.
+- `boxStackHouse` (modern): a white render ground box under a timber-clad upper box that is shifted across and cantilevered toward the street, with full-height glazing and a driveway.
+- `shedRoofHouse` (modern): one steep mono-pitch roof in dark standing-seam metal, a tall back wall and a glazed street front.
+- Townhouse palettes (brownstone/brick versus a pastel row) are now chosen per 3x3-tile block instead of per lot, so neighbouring lots along a street match.
+
+**Shops** (`archetypes.ts`):
+- `buildShopRow`: a high-street parade of narrow independent shop buildings on one lot. Each has its own wall colour, its own height (2–3 floors), shopfront units, and a flat parapet, street gable or mansard roof. On a corner, the end unit's shopfront returns round the side.
+- `buildCornerCafe`: a café or pub. The ground floor is glazed tile with a sign band and lit lettering (`e = 0.95`) on the street and corner faces. Brick or stucco flats sit above under a hip or flat roof. It has striped awnings and a pavement terrace with planters, tables and parasols.
+
+**Offices** (`archetypes.ts`):
+- `buildStreamlineOffice`: Streamline Moderne. A rounded street corner (a 16-sided drum quarter) with ribbon windows wrapping round it, three accent "speed stripes", a vertical name fin with a neon edge (`e = 0.95`) and a plant room.
+- `buildFinOffice`: a contemporary office. A glass box behind vertical terracotta, sage or cream ceramic fins on all faces, a double-height stone lobby, a recessed glass top floor and a roof garden. The fins are near-only boxes. For the far LOD they become cheap front quads, so the striped look survives zooming out.
+
+**Routing** (`registry.ts`):
+
+| Lot | Choices |
+|---|---|
+| `office_tower` outside the financial core (density ≤ 2, `coreFactor < 0.4`), 60% of lots | 40% `buildMidRiseOffice`, 30% `buildStreamlineOffice`, 30% `buildFinOffice` |
+| `office_tower` in the financial core | 30% `buildPodiumTower`, 12% `buildFinOffice`, otherwise curtain-wall glass |
+| `emporium` (era 3 or later, density ≤ 2, not in the core), corner lots | 45% `buildMixedUse`, 25% `buildShopRow` |
+| `emporium`, mid-block lots | 25% `buildMixedUse`, 30% `buildShopRow` |
+| `tavern` outside the old town and the core (1x1 lot, era 3 or later) | 50% `buildCornerCafe` |
+
+| Round 2 builder | Near tris | Far tris |
+|---|---|---|
+| shopRow | 575 | 348 |
+| cornerCafe | 748 | 415 |
+| streamline | 1036 | 492 |
+| finOffice | 1479 | 410 |
+
+With round 2 included, whole-map `perfBudget` triangles are **4,588.5k near / 1,732.5k far**. `main` is 4,583.7k / 1,732.8k, so near is +0.1% and far is unchanged.
+
 ### Port (`archetypes.ts`)
 - `buildCorrugatedShed`: 45% of sheds now have brick gable-end walls under a corrugated barrel roof with a ridge ventilator.
 - `buildLoftWarehouse`: 40% get a glass-and-steel penthouse with a timber terrace and steel balconies on alternate bays. Window frames come in black, bottle green or oxblood.
@@ -93,7 +129,8 @@ Average cost per lot, 1x1, from 12 seeds:
 ## Tests
 - `src/__tests__/buildingVariety.test.ts` (new) checks four things:
   - Every new archetype and everyday type, on mid-block and corner lots, in the old-town, mixed and port-fringe districts, builds finite geometry with no degenerate triangles and no coplanar z-fighting. It uses the same probe as T5-01.
-  - Houses, townhouses, apartments, emporiums and offices give at least 5 distinct looks over 12 lots.
+  - Townhouses, apartments, emporiums and offices give at least 5 distinct looks over 12 lots. Houses must give at least 8 distinct looks over 80 lots, which exercises every house type.
+  - The round 2 shop and office builders are in the same coplanar, degenerate-triangle and dark-lot sweeps.
   - Unlit and abandoned lots have zero emissive. Lit shop signs reach `e >= 0.9`.
   - Empty lots are clean alone and when merged into one parcel, and are never emissive.
 - These still pass: T5-01, T5-07, the dark-lot emissive test, `buildingLod.test.ts`, `perfBudget.test.ts`, the `graphicsMeshAndCache` silhouette pins and the r2 zone-pad overlay test.

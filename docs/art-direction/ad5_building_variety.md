@@ -64,3 +64,9 @@ An empty zoned tile becomes a tidy lot: either mown grass or a gravel pad (`#a59
 - Lit shopfronts and signs use `e >= 0.9`. Nothing is emissive when `lot.lit === 0`.
 - Stacked flats are at least 0.002 apart, and boxes do not share coplanar faces of different colours (T5-01).
 - Everything is deterministic per lot (`lot.r(salt)` and `hash01`).
+
+## 4. Round 2 additions
+- **Homes**: a bungalow with a full porch and a carport; a Mediterranean house with a loggia and a belvedere; a semi-detached pair in two colours; and two modern types, a cantilevered box stack and a mono-pitch "shed roof" house.
+- **Shops**: a high-street shop row, where each unit is its own building, and a corner café or pub with a tiled front and a pavement terrace.
+- **Offices**: a Streamline Moderne office with a rounded corner and speed stripes, and a contemporary office with terracotta fins.
+- **Street coherence**: townhouse palette families are now chosen per street block rather than per lot.

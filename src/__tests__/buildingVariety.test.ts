@@ -8,8 +8,12 @@ import type { StructureType, Tile, ZoneCategory } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
 import {
+  buildCornerCafe,
   buildCorrugatedShed,
   buildEmptyLot,
+  buildFinOffice,
+  buildShopRow,
+  buildStreamlineOffice,
   buildGlassOffice,
   buildLoftWarehouse,
   buildMidRiseOffice,
@@ -183,6 +187,10 @@ const NEW_ARCHETYPES: [string, (lot: Lot) => void][] = [
   ['loft', buildLoftWarehouse],
   ['shed', buildCorrugatedShed],
   ['glassOffice', buildGlassOffice],
+  ['shopRow', buildShopRow],
+  ['cornerCafe', buildCornerCafe],
+  ['streamlineOffice', buildStreamlineOffice],
+  ['finOffice', buildFinOffice],
 ];
 
 describe('AD5 building variety', () => {
@@ -203,7 +211,7 @@ describe('AD5 building variety', () => {
     const types: StructureType[] = ['house', 'townhouse', 'apartment', 'emporium', 'tavern', 'office_tower'];
     for (const st of types) {
       const sigs = new Set<string>();
-      for (let seed = 0; seed < 12; seed++) {
+      for (let seed = 0; seed < (st === 'house' ? 80 : 12); seed++) {
         const style = styles[seed % styles.length];
         const era = style === 'medieval' ? 2 : style === 'glass' ? 5 : style === 'classical' ? 3 : 4;
         const r = build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, tiles: streetTiles(seed % 2 === 1), level: 1 + (seed % 3) });
@@ -212,7 +220,7 @@ describe('AD5 building variety', () => {
         sigs.add(`${Math.round(tris / 25)}`);
       }
       // tavern only varies in the old town (district routing), so it is checked for cleanliness only
-      if (st !== 'tavern') expect(sigs.size, `${st}: distinct looks over 12 lots`).toBeGreaterThanOrEqual(5);
+      if (st !== 'tavern') expect(sigs.size, `${st}: distinct looks`).toBeGreaterThanOrEqual(st === 'house' ? 8 : 5);
     }
   }, 90_000);
 
