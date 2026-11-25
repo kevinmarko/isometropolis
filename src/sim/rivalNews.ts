@@ -42,7 +42,8 @@ export interface RivalStanding {
   isPlayer: boolean;
 }
 
-export const STANDINGS_INTERVAL = 12;
+/** Ticks between standings lines (~54 s at normal speed). At 12 they were a third of the chronicle and buried war news. */
+export const STANDINGS_INTERVAL = 40;
 export const OVERTAKE_MARGIN = 0.05;
 export const OVERTAKE_COOLDOWN = 8;
 export const MAX_ITEMS_PER_TICK = 2;
