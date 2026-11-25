@@ -20,6 +20,7 @@ import {
   DataOverlays3D,
   OVERLAY_REFRESH_SEC,
   OVERLAY_VERSION_MIN_SEC,
+  TINT_RADIUS,
   buildTintGeometry,
   buildTrafficGeometry,
   isOverlayRoadTile,
@@ -338,6 +339,36 @@ describe('ux-tooling: 3D data overlays are a separate layer', () => {
     expect(JSON.stringify(tiles[120].slice(100, 110))).toBe(snapshot);
     ov.dispose();
     expect(scene.getObjectByName('data-overlays-3d')).toBeUndefined();
+  });
+
+  it('builds tints a few rows per frame (no one-frame hitch) and only shows them once complete', () => {
+    const scene = new THREE.Scene();
+    const ov = new DataOverlays3D(scene);
+    ov.tintSliceMs = 0; // worst case: exactly one tile row per update
+    const lv = ov.group.children.find((m) => m.name === 'overlay-landValue') as THREE.Mesh;
+    const flags = { traffic: false, landValue: true, pollution: false };
+    const cx = 128;
+    const cz = 124;
+    let frames = 0;
+    let t = 20;
+    ov.update(tiles, mesh, 1, flags, t, 0.016, cx, cz);
+    frames++;
+    expect(ov.triangleCount('landValue')).toBe(0); // first frame: one row built, nothing swapped in yet
+    expect(lv.visible).toBe(false); // no fading in of an empty mesh
+    while (ov.triangleCount('landValue') === 0 && frames < 500) {
+      t += 0.016;
+      ov.update(tiles, mesh, 1, flags, t, 0.016, cx, cz);
+      frames++;
+    }
+    const rows = 2 * TINT_RADIUS + 1;
+    expect(frames).toBeGreaterThanOrEqual(rows); // spread over (at least) one update per row ...
+    expect(frames).toBeLessThanOrEqual(rows + 2); // ... and never restarted while in progress
+    const sync = buildTintGeometry(tiles, mesh, 'landValue', { x0: cx - TINT_RADIUS, x1: cx + TINT_RADIUS, y0: cz - TINT_RADIUS, y1: cz + TINT_RADIUS });
+    expect(ov.triangleCount('landValue')).toBe(sync.indices.length / 3); // identical result to the one-shot build
+    for (let k = 0; k < 40; k++) ov.update(tiles, mesh, 1, flags, (t += 0.016), 0.016, cx, cz); // ~120 ms ease to full
+    expect(lv.visible).toBe(true);
+    expect((lv.material as THREE.MeshBasicMaterial).opacity).toBe(1);
+    ov.dispose();
   });
 });
 

@@ -30,6 +30,12 @@ export const OVERLAY_VERSION_MIN_SEC = 0.5;
  */
 export const TINT_REFRESH_SEC = 10;
 export const TINT_VERSION_MIN_SEC = 3;
+/**
+ * Main-thread budget (ms) per frame for building tints. A land-value tint costs ~60 ms on the showcase city (70% of
+ * it terrain-surface evaluation), so it is built a few rows per frame and swapped in when complete, instead of in
+ * one frame-long hitch. The previous tint stays visible meanwhile.
+ */
+export const TINT_SLICE_MS = 3;
 export const TERRAIN_LIFT = 0.035;
 export const ROAD_LIFT_3D = 0.045;
 /** Road ribbons stay this far (tile units) off tile edges that do not continue into another road tile. */
@@ -195,12 +201,26 @@ function tileHeightSampler(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, 
   };
 }
 
+/** Builds the tint synchronously (tests, tools). The renderer uses `tintGeometryJob` to spread it over frames. */
 export function buildTintGeometry(
   tiles: Tile[][],
   mesh: TerrainMeshCache,
   kind: 'landValue' | 'pollution',
   win?: TileWindow
 ): OverlayGeometryData {
+  const job = tintGeometryJob(tiles, mesh, kind, win);
+  let r = job.next();
+  while (!r.done) r = job.next();
+  return r.value;
+}
+
+/** Same as buildTintGeometry, but yields after every tile row so the caller can stop at a frame budget. */
+export function* tintGeometryJob(
+  tiles: Tile[][],
+  mesh: TerrainMeshCache,
+  kind: 'landValue' | 'pollution',
+  win?: TileWindow
+): Generator<void, OverlayGeometryData, void> {
   const b = new Builder();
   const N = MAP_SIZE;
   const wx0 = Math.max(0, win?.x0 ?? 0);
@@ -272,6 +292,7 @@ export function buildTintGeometry(
       }
       b.tiles++;
     }
+    yield; // row done: the caller may stop here and resume next frame
   }
   return b.finish();
 }
@@ -303,13 +324,20 @@ interface Layer {
   wasOn: boolean;
   cx: number;
   cz: number;
+  /** In-progress time-sliced tint build (null when idle). */
+  job: Generator<void, OverlayGeometryData, void> | null;
+  /** True once the layer has geometry to show (it only fades in then). */
+  hasGeo: boolean;
 }
 
 export class DataOverlays3D {
   public readonly group = new THREE.Group();
   private readonly layers: Layer[] = [];
-  /** Total ms spent rebuilding overlay geometry in the most recent update() that rebuilt anything (all layers). */
+  private updateOrder: Layer[] = [];
+  /** Main-thread ms spent on overlay geometry in the most recent update() that did any (all layers, incl. tint slices). */
   public lastBuildMs = 0;
+  /** Per-frame tint build budget (ms); see TINT_SLICE_MS. One tint row per update is built regardless, so jobs finish. */
+  public tintSliceMs = TINT_SLICE_MS;
   private lastNowSec = -1;
 
   constructor(scene: THREE.Scene) {
@@ -324,8 +352,9 @@ export class DataOverlays3D {
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       this.group.add(mesh);
-      this.layers.push({ id, mesh, mat, lastBuildSec: -1e9, lastVersion: -1, lastTiles: null, wasOn: false, cx: -1e9, cz: -1e9 });
+      this.layers.push({ id, mesh, mat, lastBuildSec: -1e9, lastVersion: -1, lastTiles: null, wasOn: false, cx: -1e9, cz: -1e9, job: null, hasGeo: false });
     }
+    this.updateOrder = [...this.layers].sort((a, b) => Number(b.id === 'traffic') - Number(a.id === 'traffic'));
     scene.add(this.group);
   }
 
@@ -337,6 +366,7 @@ export class DataOverlays3D {
     ng.setAttribute('color', new THREE.BufferAttribute(data.colors, 4));
     ng.setIndex(new THREE.BufferAttribute(data.indices, 1));
     layer.mesh.geometry = ng;
+    layer.hasGeo = true;
   }
 
   /** Call once per frame before rendering. `nowSec` is wall-clock seconds. */
@@ -356,14 +386,18 @@ export class DataOverlays3D {
     void dtSec;
     let buildMs = 0;
     let built = false;
-    for (const layer of this.layers) {
+    const deadline = performance.now() + this.tintSliceMs; // shared by all tint layers this frame
+    let tintProgressed = false; // one row per frame is guaranteed overall (not per layer), so jobs always finish
+    // Traffic first: its ~3 ms synchronous rebuild then counts against the frame budget the tints share.
+    for (const layer of this.updateOrder) {
       const on = flags[layer.id];
-      const target = on ? 1 : 0;
+      const target = on && layer.hasGeo ? 1 : 0;
       const fade = Math.max(0, Math.min(1, layer.mat.opacity + (target - layer.mat.opacity) * Math.min(1, dt * 9)));
       layer.mat.opacity = Math.abs(fade - target) < 0.01 ? target : fade;
       layer.mesh.visible = layer.mat.opacity > 0.01;
       if (!on) {
         layer.wasOn = false;
+        layer.job = null;
         continue;
       }
       const tint = layer.id !== 'traffic';
@@ -374,26 +408,41 @@ export class DataOverlays3D {
         (layer.lastVersion !== renderVersion && since >= (tint ? TINT_VERSION_MIN_SEC : OVERLAY_VERSION_MIN_SEC)) ||
         (tint && Math.hypot(centreX - layer.cx, centreZ - layer.cz) > TINT_RECENTRE) ||
         since >= (tint ? TINT_REFRESH_SEC : OVERLAY_REFRESH_SEC);
-      if (!stale) continue;
-      const t0 = performance.now();
-      const data =
-        layer.id === 'traffic'
-          ? buildTrafficGeometry(tiles, mesh)
-          : buildTintGeometry(tiles, mesh, layer.id, {
-              x0: Math.floor(centreX - TINT_RADIUS),
-              x1: Math.ceil(centreX + TINT_RADIUS),
-              y0: Math.floor(centreZ - TINT_RADIUS),
-              y1: Math.ceil(centreZ + TINT_RADIUS),
-            });
-      this.apply(layer, data);
-      buildMs += performance.now() - t0;
-      built = true;
-      layer.lastBuildSec = nowSec;
-      layer.lastVersion = renderVersion;
-      layer.lastTiles = tiles;
-      layer.cx = centreX;
-      layer.cz = centreZ;
-      layer.wasOn = true;
+      if (stale) {
+        // Stamp the request now so a build in progress is not restarted every frame.
+        layer.lastBuildSec = nowSec;
+        layer.lastVersion = renderVersion;
+        layer.lastTiles = tiles;
+        layer.cx = centreX;
+        layer.cz = centreZ;
+        layer.wasOn = true;
+        if (tint) {
+          layer.job = tintGeometryJob(tiles, mesh, layer.id as 'landValue' | 'pollution', {
+            x0: Math.floor(centreX - TINT_RADIUS),
+            x1: Math.ceil(centreX + TINT_RADIUS),
+            y0: Math.floor(centreZ - TINT_RADIUS),
+            y1: Math.ceil(centreZ + TINT_RADIUS),
+          });
+        } else {
+          const t0 = performance.now();
+          this.apply(layer, buildTrafficGeometry(tiles, mesh)); // ~3 ms: not worth slicing
+          buildMs += performance.now() - t0;
+          built = true;
+          tintProgressed = true; // this frame already paid for traffic: tints only use what budget is left
+        }
+      }
+      if (layer.job && (!tintProgressed || performance.now() < deadline)) {
+        const t0 = performance.now();
+        tintProgressed = true;
+        let r = layer.job.next();
+        while (!r.done && performance.now() < deadline) r = layer.job.next();
+        if (r.done) {
+          this.apply(layer, r.value);
+          layer.job = null;
+        }
+        buildMs += performance.now() - t0;
+        built = true;
+      }
     }
     if (built) this.lastBuildMs = buildMs;
   }
@@ -413,5 +462,6 @@ export class DataOverlays3D {
     this.group.removeFromParent();
     this.group.clear();
     this.layers.length = 0;
+    this.updateOrder = [];
   }
 }
