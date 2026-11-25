@@ -8,9 +8,9 @@
  * land in `fast` automatically; if one takes more than a few seconds, add it to HEAVY_TESTS.
  * Timings below are summed per-test durations from a full run (4 workers) on 2026-11-25.
  *
- * Every test is followed by one real event-loop turn (src/__tests__/support/yieldBetweenTests.ts). Without it, long
- * files of synchronous tests starve the worker's RPC and the run ends with "Timeout calling onTaskUpdate" (exit 1)
- * even when every test passes.
+ * Every test is followed by one real event-loop turn (src/test/vitestSetup.ts). Without it, long files of
+ * synchronous tests starve the worker's RPC and the run ends with "Timeout calling onTaskUpdate" (exit 1) even when
+ * every test passes.
  */
 import { availableParallelism } from 'node:os';
 import { defineConfig, mergeConfig } from 'vitest/config';
@@ -20,7 +20,8 @@ import viteConfig from './vite.config.ts';
  * At most 4 workers, and never more than the CPUs this process may use. Many tests are long synchronous loops; with
  * more workers than cores each one runs several times slower. On GitHub's 2-vCPU runner, 4 workers made one file block
  * its worker for over 60 s, which trips vitest's worker RPC timeout ("Timeout calling onTaskUpdate") even though every
- * test passed. Set here rather than as a --maxWorkers flag so the scripts and CI share one value (vitest rejects a
+ * test passed. (The setImmediate yield in src/test/vitestSetup.ts is the actual fix for that error; the cap keeps
+ * tests fast.) Set here rather than as a --maxWorkers flag so the scripts and CI share one value (vitest rejects a
  * repeated --maxWorkers, so a flag in package.json could not be overridden).
  */
 const MAX_WORKERS = Math.max(1, Math.min(4, availableParallelism()));
@@ -44,6 +45,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/expansionFeatures.test.ts', // ~10 s
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
+  'src/__tests__/buildingVariety.test.ts', // ~25 s: sweeps every AD5 building / civic variant for z-fighting and bounds
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];
@@ -52,9 +54,12 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
-      setupFiles: ['./src/__tests__/support/yieldBetweenTests.ts'],
       maxWorkers: MAX_WORKERS,
       testTimeout: TEST_TIMEOUT_MS,
+      // Gives each worker's event loop a turn between tests, so vitest's fixed 60 s worker RPC timeout cannot fire
+      // during long runs of synchronous tests, whatever the worker count. See src/test/vitestSetup.ts.
+      // Both projects inherit it through `extends: true`.
+      setupFiles: ['src/test/vitestSetup.ts'],
       projects: [
         {
           extends: true,

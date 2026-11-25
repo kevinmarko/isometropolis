@@ -8,8 +8,12 @@ import type { StructureType, Tile, ZoneCategory } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
 import {
+  buildCornerCafe,
   buildCorrugatedShed,
   buildEmptyLot,
+  buildFinOffice,
+  buildShopRow,
+  buildStreamlineOffice,
   buildGlassOffice,
   buildLoftWarehouse,
   buildMidRiseOffice,
@@ -18,6 +22,15 @@ import {
   buildPodiumTower,
 } from '../render3d/buildings/archetypes.ts';
 import { BUILDING_BUILDERS } from '../render3d/buildings/registry.ts';
+import {
+  buildBandshell,
+  buildBeauxArtsOpera,
+  buildBiomeDomes,
+  buildBusGarage,
+  buildFootballGround,
+  buildMetroPavilion,
+  buildTudorManor,
+} from '../render3d/buildings/civicVariants.ts';
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
 
 type P2 = [number, number];
@@ -183,6 +196,10 @@ const NEW_ARCHETYPES: [string, (lot: Lot) => void][] = [
   ['loft', buildLoftWarehouse],
   ['shed', buildCorrugatedShed],
   ['glassOffice', buildGlassOffice],
+  ['shopRow', buildShopRow],
+  ['cornerCafe', buildCornerCafe],
+  ['streamlineOffice', buildStreamlineOffice],
+  ['finOffice', buildFinOffice],
 ];
 
 describe('AD5 building variety', () => {
@@ -203,7 +220,7 @@ describe('AD5 building variety', () => {
     const types: StructureType[] = ['house', 'townhouse', 'apartment', 'emporium', 'tavern', 'office_tower'];
     for (const st of types) {
       const sigs = new Set<string>();
-      for (let seed = 0; seed < 12; seed++) {
+      for (let seed = 0; seed < (st === 'house' ? 80 : 12); seed++) {
         const style = styles[seed % styles.length];
         const era = style === 'medieval' ? 2 : style === 'glass' ? 5 : style === 'classical' ? 3 : 4;
         const r = build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, tiles: streetTiles(seed % 2 === 1), level: 1 + (seed % 3) });
@@ -212,7 +229,7 @@ describe('AD5 building variety', () => {
         sigs.add(`${Math.round(tris / 25)}`);
       }
       // tavern only varies in the old town (district routing), so it is checked for cleanliness only
-      if (st !== 'tavern') expect(sigs.size, `${st}: distinct looks over 12 lots`).toBeGreaterThanOrEqual(5);
+      if (st !== 'tavern') expect(sigs.size, `${st}: distinct looks`).toBeGreaterThanOrEqual(st === 'house' ? 8 : 5);
     }
   }, 90_000);
 
@@ -256,6 +273,38 @@ describe('AD5 building variety', () => {
         build((lot) => buildEmptyLot({ ...lot, f: new Frame(shared, lot.f.cx, lot.f.cz, 0, lot.f.rot) }), { seed: 1, tiles, tx, ty });
       }
       expect(coplanarHits([shared.s, shared.e, shared.g, shared.m]), `empty ${zone} merged parcel`).toBe(0);
+    }
+  }, 60_000);
+
+  it('civic / landmark variants: clean, inside the lot, grounded, dark when unlit, lit when powered', () => {
+    const civic: [string, (lot: Lot) => void, number][] = [
+      ['footballGround', buildFootballGround, 2],
+      ['beauxArtsOpera', buildBeauxArtsOpera, 2],
+      ['biomeDomes', buildBiomeDomes, 2],
+      ['tudorManor', buildTudorManor, 1],
+      ['metroPavilion', buildMetroPavilion, 1],
+      ['busGarage', buildBusGarage, 1],
+      ['bandshell', buildBandshell, 1],
+    ];
+    for (const [name, fn, size] of civic) {
+      for (let seed = 0; seed < 4; seed++) {
+        const tx = 4, ty = 3;
+        const r = build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false) });
+        check(`${name} seed=${seed}`, r);
+        // bounds (same tolerances as graphicsMeshAndCache): within the lot +-0.02, never below ground
+        for (const bat of [r.b.s, r.b.e, r.b.g, r.b.m]) {
+          for (let i = 0; i < bat.pos.length; i += 3) {
+            expect(bat.pos[i], `${name} minX`).toBeGreaterThanOrEqual(tx - 0.02);
+            expect(bat.pos[i], `${name} maxX`).toBeLessThanOrEqual(tx + size + 0.02);
+            expect(bat.pos[i + 2], `${name} minZ`).toBeGreaterThanOrEqual(ty - 0.02);
+            expect(bat.pos[i + 2], `${name} maxZ`).toBeLessThanOrEqual(ty + size + 0.02);
+            expect(bat.pos[i + 1], `${name} minY`).toBeGreaterThanOrEqual(-0.005);
+          }
+        }
+        expect(maxEmis(build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false), lit: 0 })), `${name} dark`).toBe(0);
+        expect(maxEmis(build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false), abandoned: true })), `${name} abandoned`).toBe(0);
+        expect(maxEmis(build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false), lit: 0.75 })), `${name} powered`).toBeGreaterThanOrEqual(0.9);
+      }
     }
   }, 60_000);
 });
