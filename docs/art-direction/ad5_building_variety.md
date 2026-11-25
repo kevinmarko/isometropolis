@@ -1,0 +1,66 @@
+# AD5: Everyday building variety
+
+Scope: houses, townhouses, villas, mid-rise apartments, shops and mixed-use, corner buildings, offices, the port district and empty lots. Civic buildings, landmarks, wonders, terrain and roads belong to the other art director.
+
+Reference look: a bright, warm, tidy miniature city. Cream limestone and red brick walls, darker and varied roofs, small saturated accents at street level (awnings, shopfronts, doors), with a glass core and a working port.
+
+## 1. Audit: where variety collapses
+
+I measured the showcase city with a throw-away audit. It builds every everyday lot on its own and gives it a signature made of its triangle count, height and main roof colour.
+
+| Type | Lots | Distinct looks | Largest clone group |
+|---|---|---|---|
+| house | 10 | 4 | 5 |
+| townhouse | 32 | 18 | 6 |
+| apartment | 42 | 26 | 9 |
+| villa | 18 | 11 | 4 |
+| office_tower | 16 | 16 | 1 |
+| emporium | 7 | 6 | 2 |
+
+The variety collapses in these places:
+
+1. **Style picks one branch per type.** `resolveStyle(theme, era)` gives one style per district. Inside that style, `buildHouse` and `buildTownhouse` each have exactly one massing. A brick-style district therefore builds the same porch house with one hipped or gabled roof, again and again. Only the colour changes.
+2. **Townhouse roofs are tied to style.** Medieval townhouses always get a gable, classical ones always a mansard, and everything else always a flat roof. A brick street is one unbroken flat parapet line.
+3. **Apartment façades are all the same `windowedBlock`.** Shapes vary (courtyard, L, H, U, chamfer), but the façade never does. There are no balconies, bay windows or turrets, and the mansard appears only on small brick blocks (30% of fewer than 6 floors).
+4. **Shopfronts are a single colour per building.** `windowedBlock({shop})` draws one long glass band with one awning colour. A street of shops reads as one long shop.
+5. **There is no mixed-use or corner building.** Commercial lots are markets, taverns, emporiums, banks or office towers. There is no 3–4-storey shop-with-flats, and nothing reacts to a corner.
+6. **Offices outside the core are towers too.** Masonry office lots get at least 6 floors with a full tower recipe. There is no lower mid-rise office with ribbon windows.
+7. **The port is two archetypes.** It has the corrugated shed and the loft conversion. Each comes with a single roof form.
+8. **Empty lots are not 3D at all.** `buildings3d.ts` skips `structure === 'none'`. What players see as brown cracked decals is the 2D zone pad: a translucent amber, green or blue diamond with 3x3 parcel gridlines. The 3D overlay (`overlayOnly`) draws it on top of the grass at all times, not only in zoning mode.
+
+## 2. Direction
+
+### Roofs
+- Pitched (residential): gable, hip, clipped gable, and a **cross-gable** L-plan. Old town keeps terracotta only.
+- **Mansard** with dormers: slate on Parisian-style mid-rises and townhouses, and on some corner buildings.
+- **Flat with roof gardens or roof decks**: timber deck, planters and parasols on townhouses and mid-rise flats. This adds green and warm accents to the roofscape.
+- **Front-gable townhouses** on mixed streets, so the roofline is broken into a saw edge.
+
+### Façade elements
+- **Bay windows**: canted three-face stacks on brick and classical townhouses, houses and apartments.
+- **Balconies**: wrought-iron balconies on the 2nd and top floors of Parisian blocks. Slab balconies with coloured glass panels on modern blocks.
+- **Arcades**: a ground-floor colonnade with arches on old-town commercial buildings (portici) and on mid-rise offices.
+- **Corner turrets**: an octagonal turret with a conical or domed cap on corner mixed-use buildings and some corner apartments.
+- **Awnings**: per shop unit, from a wider palette, with optional two-tone stripes.
+
+### Shopfront colourways
+Painted timber shopfront fascias, one per unit: bottle green `#2f5d45`, oxblood `#7a2a2a`, navy `#273a5c`, mustard `#c99a2e`, teal `#2f7d7d`, cream `#e8dcc0`, black `#26282b` and plum `#5a3d5e`. Awnings come from `P.awnings` plus a striped cream variant. Shop glass stays dark (`#566a80` mix) by day. At night it is warm `#ffd890` with `e >= 0.9`, so it survives the window schedule.
+
+### Offices
+- **Mid-rise ribbon office** (5–9 floors) outside the core: horizontal glass ribbons between concrete or terracotta spandrels, a recessed colonnade ground floor and a plant-room crown.
+- **Podium-plus-tower glass office**: a 3-storey limestone podium with an arcade, then a glass tower with 2–3 stepped setbacks.
+
+### Districts (identity is preserved)
+- **Old town**: terracotta pitched roofs only, ochre and stucco, narrow plots. New variants here are a jettied half-timbered house, front-gable townhouses and an arcaded shop-house.
+- **Financial core**: glass. The new podium-plus-tower joins the three curtain-wall massings. Mid-rise ribbon offices stay out of the core.
+- **Port**: corrugated metal and brick. A new brick-gable-end shed with a corrugated barrel roof. The loft conversion gains a glass penthouse and steel balconies.
+- **Mixed**: the most variety. Parisian blocks, painted townhouse rows, mixed-use corners and cross-gable houses.
+
+### Empty lots
+An empty zoned tile becomes a tidy lot: either mown grass or a gravel pad (`#a59a86`) with tyre patches and a few weed tufts. It gets a low post-and-rail or mesh fence on the sides that do not touch another empty lot. Street-facing lots get a "plot for sale" board in the zone colour (green, blue or amber, muted). Industrial lots get a pallet stack. Nothing on the lot is emissive. In 3D, the 2D zone diamond is drawn only in zoning mode or with a zone tool active.
+
+## 3. Rules
+- Small props and fine façade detail (railings, mullions, balcony rails, signs, weeds, pallets, fence posts) go in `detail()`. Massing, roofs, bay and turret bodies, awnings and fascias stay in the core batches.
+- Lit shopfronts and signs use `e >= 0.9`. Nothing is emissive when `lot.lit === 0`.
+- Stacked flats are at least 0.002 apart, and boxes do not share coplanar faces of different colours (T5-01).
+- Everything is deterministic per lot (`lot.r(salt)` and `hash01`).
