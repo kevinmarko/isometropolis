@@ -1148,7 +1148,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 3,
     territoryRadius: 3,
-    summary: 'Highway services (Age III+): must touch an expressway, elevated highway, ramp or interchange. Earns Gold from passing highway traffic (up to +6).',
+    summary: 'Highway services (Age III+): must touch an expressway, elevated highway, ramp or interchange. Earns Gold from passing highway traffic (up to +6), shared with neighbouring plazas; keep plazas at least 3 tiles apart.',
   },
 };
 
@@ -3547,9 +3547,9 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     stoneCost: 10,
     goldCost: 10,
     brushRadius: 0,
-    dragLine: true,
+    dragLine: false,
     shortcut: '',
-    description: 'Highway services (Age III+): must touch an expressway, elevated highway, ramp or interchange. Earns Gold from passing highway traffic (up to +6).',
+    description: 'Highway services (Age III+): must touch an expressway, elevated highway, ramp or interchange. Earns Gold from passing highway traffic (up to +6), shared with neighbouring plazas; keep plazas at least 3 tiles apart.',
   },
   level_terrain: {
     id: 'level_terrain',

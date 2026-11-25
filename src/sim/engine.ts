@@ -3548,12 +3548,20 @@ export class WorldState implements WorldContext {
     }
     if (st === 'service_plaza') {
       // Highway services must touch an expressway, elevated highway deck, ramp or interchange
+      let touchesHighway = false;
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
-          if ((dx || dy) && inBounds(t.x + dx, t.y + dy) && isHighwayTile(this.tiles[t.y + dy][t.x + dx])) return true;
+          if ((dx || dy) && inBounds(t.x + dx, t.y + dy) && isHighwayTile(this.tiles[t.y + dy][t.x + dx])) touchesHighway = true;
         }
       }
-      return false;
+      if (!touchesHighway) return false;
+      // Spacing: income is shared between neighbouring plazas, so crowding them gains nothing
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if ((dx || dy) && inBounds(t.x + dx, t.y + dy) && this.tiles[t.y + dy][t.x + dx].structure === 'service_plaza') return false;
+        }
+      }
+      return true;
     }
     if (st === 'transit_portal') {
       return t.elevation > 0 && t.elevation < 3 && (t.structure === 'none' || t.structure === 'rail_track' || t.structure === 'road');

@@ -14,8 +14,16 @@ import {
   buildCorrugatedShed,
   buildGlassOffice,
   buildLoftWarehouse,
+  buildArtDecoOffice,
+  buildBrutalistOffice,
+  buildChicagoOffice,
   buildCornerCafe,
+  buildDiner,
   buildFinOffice,
+  buildMarketHall,
+  buildModernistVilla,
+  buildPrairieVilla,
+  buildStripMall,
   buildMidRiseOffice,
   buildMixedUse,
   buildShopRow,
@@ -77,9 +85,15 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
     case 'office_tower':
       if (d === 'financial' && roll < 0.7) return v2 < 0.3 ? buildPodiumTower : v2 < 0.42 ? buildFinOffice : buildGlassOffice;
       // outside the core: lower offices (ribbon-window, streamline moderne, terracotta fins) instead of another tower
-      if (d !== 'financial' && small && midRise && coreFactor(lot) < 0.4 && v2 < 0.6) {
+      if (d !== 'financial' && small && midRise && coreFactor(lot) < 0.4 && v2 < 0.75) {
+        // AD5 rounds 2 + 4: six lower-office designs; the brutalist one needs era 4+ (else Chicago brick)
         const k = lot.r(403);
-        return k < 0.4 ? buildMidRiseOffice : k < 0.7 ? buildStreamlineOffice : buildFinOffice;
+        if (k < 0.2) return buildMidRiseOffice;
+        if (k < 0.35) return buildStreamlineOffice;
+        if (k < 0.5) return buildFinOffice;
+        if (k < 0.7) return buildArtDecoOffice;
+        if (k < 0.85 && lot.era >= 4) return buildBrutalistOffice;
+        return buildChicagoOffice;
       }
       return null;
     case 'apartment':
@@ -100,10 +114,22 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
         const corner = cornerSide(lot) >= 0;
         if (v2 < (corner ? 0.45 : 0.25)) return buildMixedUse;
         if (v2 < (corner ? 0.7 : 0.55)) return buildShopRow;
+        // AD5 round 4: car-era strip mall on the suburban edge
+        if (lot.era >= 4 && coreFactor(lot) < 0.35 && v2 < 0.88) return buildStripMall;
       }
+      return null;
+    case 'market':
+      // AD5 round 4: Victorian iron-and-glass market hall (the open-air / modern markets stay as they are)
+      return d !== 'financial' && lot.era >= 2 && lot.era <= 4 && v2 < 0.4 ? buildMarketHall : null;
+    case 'villa':
+      // AD5 round 4: Prairie-school (era 3+) and Modernist (era 4+) villas; old town keeps its villas
+      if (d === 'oldtown') return null;
+      if (lot.era >= 4 && v2 < 0.3) return buildModernistVilla;
+      if (lot.era >= 3 && v2 < 0.58) return buildPrairieVilla;
       return null;
     case 'tavern':
       if (d === 'oldtown' && lot.w * lot.h === 1 && v2 < 0.4) return buildMixedUse;
+      if (d !== 'oldtown' && d !== 'financial' && lot.era >= 4 && lot.w * lot.h === 1 && v2 >= 0.3 && v2 < 0.55) return buildDiner;
       if (d !== 'oldtown' && d !== 'financial' && lot.era >= 3 && lot.w * lot.h === 1 && v2 < 0.5) return buildCornerCafe;
       return null;
     // AD5 round 3: alternative civic / landmark designs (types the AD6 civic pass does not vary). Each keeps
@@ -153,7 +179,7 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
   }
 }
 
-const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'warehouse', 'quay', 'dock', 'emporium', 'tavern', 'stadium', 'opera_house', 'botanical_dome', 'mayors_manor', 'metro_station', 'transit_depot', 'amphitheater']);
+const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'villa', 'market', 'warehouse', 'quay', 'dock', 'emporium', 'tavern', 'stadium', 'opera_house', 'botanical_dome', 'mayors_manor', 'metro_station', 'transit_depot', 'amphitheater']);
 
 /** AD5 round 5: industrial types that pick a variant design (kept apart from DISTRICT_TYPES to ease merges). */
 const AD5_INDUSTRY_TYPES = new Set<M2BuildingStructureType>(['factory', 'workshop', 'granary']);

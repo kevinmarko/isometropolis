@@ -1633,9 +1633,22 @@ function lighthouseGold(stat: CivStructureCounts): number {
   return stat.lighthouses * 1.5 + Math.min(4, ports * 0.5);
 }
 
+/** Number of service plazas in the (2r+1)^2 box around (x, y), including the centre tile. */
+function plazasAround(tiles: Tile[][], x: number, y: number, r: number): number {
+  let n = 0;
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      if (tiles[y + dy]?.[x + dx]?.structure === 'service_plaza') n++;
+    }
+  }
+  return n;
+}
+
 /**
- * Motorway service plaza income: 1 Gold for being open plus the traffic load on the highway tiles around it
+ * Motorway service plaza income: a base 1 Gold for being open plus the traffic load on the highway tiles around it
  * (8-neighbourhood, trafficLoad 0..100), capped at 6 Gold per plaza. A plaza beside a busy expressway pays most.
+ * Income is shared, not stacked: each highway tile's traffic is divided among the plazas touching it and the base
+ * is divided among the plazas within 2 tiles, so a row of plazas on one highway earns about what one plaza would.
  */
 export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): number {
   let load = 0;
@@ -1646,11 +1659,13 @@ export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): numbe
       const n = tiles[y + dy]?.[x + dx];
       if (!isHighwayTile(n)) continue;
       touches = true;
-      load += n!.trafficLoad ?? 0;
+      const sharers = Math.max(1, plazasAround(tiles, x + dx, y + dy, 1));
+      load += (n!.trafficLoad ?? 0) / sharers;
     }
   }
   if (!touches) return 0;
-  return Math.min(6, 1 + load / 60);
+  const crowd = Math.max(1, plazasAround(tiles, x, y, 2));
+  return Math.min(6, 1 / crowd + load / 60);
 }
 
 function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: Tile): void {
@@ -1769,7 +1784,8 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2;
   } else if (t.structure === 'service_plaza') {
     c.servicePlazas++;
-    c.servicePlazaGold += servicePlazaGoldAt(ctx.tiles, t.x, t.y);
+    // A plaza with no road connection is closed (renders abandoned) and earns nothing
+    if (t.roadConnected) c.servicePlazaGold += servicePlazaGoldAt(ctx.tiles, t.x, t.y);
   }
   else if (t.structure === 'wall' || t.structure === 'gate') c.walls++;
   else if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'pedestrian_street') {

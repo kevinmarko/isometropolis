@@ -93,6 +93,41 @@ With round 3 included, whole-map `perfBudget` triangles are 4,586.9k near and 1,
 
 A note on the visual check: the first biome capture rendered dark grey. That happened because I had placed the lot away from any road, so the sim marked it abandoned and it rendered in weathered colours. That is correct behaviour. Placed beside a road, the domes render pale as intended.
 
+### Round 4: more homes, shops and offices, and the first villa and market variants
+Every new design is routed per lot by a stable hash, so a street mixes them, and each takes a share that used to fall through to the original design. All existing designs keep their share.
+
+**Homes** (`modular.ts`, picked inside `buildHouse` / `buildTownhouse`):
+
+| Design | Where | What makes it read |
+|---|---|---|
+| **Queen Anne Victorian** | suburban houses (era 3–4), ~9% of non-classical lots and ~7% of classical ones | polychrome paint (sage, rose, mustard, slate blue, lavender) with a contrasting trim; a two-storey body under a steep slate hip; a projecting front gable bay with an accent-coloured gable and fish-scale bands; an octagonal corner turret with a witch's-hat cone; a spindle porch with a small pediment over the steps |
+| **Dutch-colonial gambrel** | suburban houses, ~7% of non-classical lots | a new `gambrelRoof` kit helper (steep lower slopes, shallow upper slopes, wall-coloured pentagon gables); a full-width shed dormer on the front lower slope; a pedimented door hood; an outside brick end chimney; a glazed sunroom wing. Barn red, grey-blue, cream and sage clapboard |
+| **A-frame cabin** | modern houses (glass style or era 5), ~17% | a steep two-slope roof down to a stone base, a fully glazed street gable in a timber frame that glows at night, a deck with a rail, a stove pipe and a woodpile |
+| **Crow-stepped gables** | brick townhouse rows and the port fringe: about half of the street-gable units | a new `steppedGable` kit helper: four or five brick tiers that each rise clear of the roof slope, with stone copings, a finial and a hoist beam. Brick streets now get a Low Countries canal-house skyline |
+
+**Villas** (`archetypes.ts`). This is the first time `villa` is routed; until now every villa used the one U-plan builder. Old-town villas keep it.
+- **Prairie-school villa** (non-old-town villas: ~58% in era 3, ~28% from era 4 once the Modernist villa takes its share): a long, low composition, with a two-storey centre and single-storey wings under very shallow hips with deep eaves. It has continuous stone sill bands, ribbon casements, one broad chimney mass, and a raised terrace with planter urns and a clipped hedge. The roofs are mostly slate or green.
+- **Modernist villa** (era 4+, ~30%): a white upper box with one continuous ribbon window on slim round pilotis over a recessed dark-glazed ground floor. It has a curved solarium screen and a timber roof terrace, an external ramp to the roof, a garden pool (new `gardenPool` helper; its underwater light is `e = 0.9` when powered, off otherwise) and a gravel forecourt.
+
+**Shops** (`archetypes.ts`):
+- **Chrome diner** (`tavern`, era 4+, 1x1, ~25%): a stainless "railcar" body with rounded ends and a barrel monitor roof, a coloured enamel stripe, warm wrap-round windows and a vestibule. It has a neon roof edge, a roof sign and a kerbside pole sign (all `e = 0.95`, so they stay lit all night) and a small car park with bay lines and cars. It takes part of the corner-café share in era 4+.
+- **Strip mall** (`emporium`, era 4+, on the suburban edge only: `coreFactor < 0.35`): one storey of independent shop units (reusing `shopfrontUnits`) behind a continuous canopy on posts, with a raised sign parapet. A car park sits out front with bay lines, cars, light poles and a trolley corral, and a pylon sign whose three tenant panels stay lit (`e = 0.95`).
+- **Iron-and-glass market hall** (`market`, eras 2–4, ~40%, never in the financial core). This is the first time `market` is routed. It has brick side walls with tall warm windows and a glazed iron barrel vault (glass batch) with iron ribs, half of them near-only, plus a ridge lantern. The street gable is a semicircular brick wall carrying the vault's profile, with a stone coping, a fan (lunette) window with iron spokes that glows warm at night (`e = 0.9`), a clock, an arched entrance and two arched windows. Striped stalls spill onto the forecourt.
+
+**Offices** (`archetypes.ts`). Low and medium density outside the core now draws from six designs instead of three, and on 75% of eligible lots instead of 60%. The split is mid-rise ribbon 20%, Streamline 15%, terracotta fins 15%, **Art Deco 20%**, **Brutalist 15%** (era 4+; otherwise Chicago) and **Chicago 15%**.
+- **Art Deco setback office** (6–10 storeys): cream terracotta with continuous vertical piers and dark metal spandrels, two wedding-cake setbacks, and the kit's stepped `decoCrown` with a gold finial. The crown corners are floodlit (`e = 0.95`). The tall lobby has a bronze surround, a stepped bronze canopy and a chevron frieze above the shopfronts.
+- **Brutalist office** (5–9 storeys, era 4+): dark board-marked concrete in three bands, each cantilevering further out than the one below (an inverted ziggurat; the top band oversails the bottom by 0.1 per side), with a down-facing soffit so the overhang reads solid. It has deep-set dark windows, a projecting floor ledge on every storey, a dark lobby behind three massive piers, and two windowless stair cores on the side ends that rise past the roof.
+- **Chicago-school office** (6–8 storeys): a two-storey stone base with shop units, a brick shaft of wide three-part windows between piers with two projecting copper-capped oriel bays, and an attic storey under a heavy bracketed cornice. It has a rooftop water tank, and on a party wall that faces no street, a faded painted advertisement (a "ghost sign": a darkened panel with three bands of faded lettering).
+
+#### Bugs the new test caught (and why the fixes are shaped the way they are)
+The round-4 test runs the same coplanar probe as T5-01 over every new design. It flagged four real z-fights before anything shipped:
+1. **Diner:** the enamel stripe boxes ended exactly on the body box's end planes. Both are inside the round end caps, so you'd never see it, but the GPU would still fight over those pixels at grazing angles. Fix: inset the stripe ends 2 mm.
+2. **A-frame:** its gravel path ran over the front walkway that `buildHouse` lays for every house (both are flat tops at nearly the same height). Fix: the path stops where the walkway starts.
+3. **Strip mall / Art Deco:** the sign parapet and the bronze entrance surround sat exactly on the plane of trim that `windowedBlock` already draws (the parapet face at `v1 + 0.004` and the stall riser at `v1 + 0.006`). Fix: bring them forward to `v1 + 0.012` and `v1 + 0.014`.
+4. **Chicago ghost sign:** on blind party walls, each stacked `windowedBlock` adds a base course only 2 mm proud of the wall, exactly where the sign panel sat. Fix: the panel at 5 mm and the lettering at 8 mm.
+
+The general lesson: anything you add in front of a `windowedBlock` face needs an offset that is not 0.002, 0.004 or 0.006. Those are taken by its plinth, parapet and shop trim.
+
 ### Round 5: industrial and port designs (`industrialVariants.ts`)
 Before this round, every factory before era 4 was the same brick sawtooth foundry, every workshop was one shed, and a port quay was a leisure promenade even in a working harbour. The new designs live in their own file, `industrialVariants.ts`, so `industrial.ts` keeps its base builders (only `isOpenWaterSide` and `mooredBoat` became exports). `registry.ts` routes lots to them with the same stable per-lot roll (`lot.r(402)`) as the earlier rounds, and every type keeps its original design on a share of its lots.
 
@@ -107,7 +142,7 @@ Before this round, every factory before era 4 was the same brick sawtooth foundr
 | `granary` | era 2–4, 45% | **Maltings**: a long low brick block of malting floors with small shuttered windows, a timber hoist lucam breaking the eaves, and one or two square kilns with steep pyramid roofs and white louvred cowls (steam while working) | 525 / 823 | 666 / 1130 |
 | `quay` | port, era 3+, 60% | **Working quay**: the same seawall coping as the promenade quay, but a concrete apron with a corrugated transit shed on the landward half, a rail spur with goods wagons along the berth, a container stack, the harbour crane on the open-water side, fender pilings and sometimes a tug | 751 (1x1) | 658 (1x1) |
 
-Whole-map `perfBudget` triangles with round 5 are 4,654.7k near and 1,744.8k far, against 4,654.6k / 1,744.5k on `main`: flat, because the showcase has few industrial lots of the right era and district. The cost table above is the average over 12 seeds on a street lot.
+Whole-map `perfBudget` triangles with round 5 (merged with `main`, which now includes round 4) are 4,654.1k near and 1,744.6k far, against 4,654.0k / 1,744.2k on `main`: flat (+0.02%), because the showcase has few industrial lots of the right era and district. The cost table above is the average over 12 seeds on a street lot.
 
 Design notes:
 - **Every lit design keeps a light that is not detail-only.** `lampPost` draws only in the near LOD, so a building whose only night light is a lamp post goes dark when you zoom out. Each design has at least one light outside `detail()` with `e >= 0.9`: the mill clock, the daylight factory's letters, the distribution centre's logo and mast, the Quonset sign lamp, the maltings mast, the bonded warehouse's pier lanterns, the tank farm's masts and the quay's mast.
@@ -165,6 +200,24 @@ Average cost per lot, 1x1, from 12 seeds:
 | glassOffice (existing) | 911 | 242 |
 | apartment base (existing) | 944 | 456 |
 
+### Round 4 numbers
+Whole-map `perfBudget` on this branch (merged with the latest `main`, which now includes AD6): **4,654.0k near / 1,744.2k far**, against 4,654.6k / 1,744.5k without round 4. That is flat, because most showcase lots are density 3 or old town, which keep their existing designs. The real cost shows on player-zoned low and medium density streets, so here it is per building (1x1 except the 2x2 market hall, 12 seeds):
+
+| Builder | Near tris | Far tris |
+|---|---|---|
+| prairieVilla | 590 | 390 |
+| modernistVilla | 553 | 351 |
+| diner | 513 | 462 |
+| stripMall | 508 | 292 |
+| marketHall (2x2) | 1009 | 689 |
+| artDecoOffice | 1524 | 510 |
+| brutalistOffice | 1258 | 344 |
+| chicagoOffice | 1112 | 472 |
+| midRiseOffice (existing, for scale) | 1113 | 385 |
+| cornerCafe (existing, for scale) | 607 | 293 |
+
+The Art Deco office is the heaviest up close (its stepped crown and piers), but its far LOD drops to a third. Railings, mullions, ribs, bay lines, fins, brackets and sign lettering are all near-only.
+
 ## Tests
 - `src/__tests__/buildingVariety.test.ts` (new) checks four things:
   - Every new archetype and everyday type, on mid-block and corner lots, in the old-town, mixed and port-fringe districts, builds finite geometry with no degenerate triangles and no coplanar z-fighting. It uses the same probe as T5-01.
@@ -172,6 +225,10 @@ Average cost per lot, 1x1, from 12 seeds:
   - The round 2 shop and office builders are in the same coplanar, degenerate-triangle and dark-lot sweeps.
   - Unlit and abandoned lots have zero emissive. Lit shop signs reach `e >= 0.9`.
   - Empty lots are clean alone and when merged into one parcel, and are never emissive.
+- Round 4 adds two tests:
+  - The eight new archetypes are built on 1x1, 1x1-corner, 2x1 and 2x2-corner lots in the mixed and port-fringe districts. Each must be finite, non-degenerate and coplanar-free, stay inside the lot (±0.02) and above ground, and have zero emissive when unlit or abandoned. The signed ones (diner, strip mall, Art Deco) must reach `e >= 0.9` when powered.
+  - Houses (brick era 4, classical era 3, glass era 5; 60 seeds each) and brick / port-fringe townhouses (24 seeds each) run through the routed builders, which exercises the Queen Anne, gambrel, A-frame and stepped-gable branches with the same cleanliness, bounds and dark-lot checks. They must also give at least 6 distinct looks (3 for glass-style houses, whose four designs include two in the same triangle-count bucket) and 4 for townhouses.
+  - Debug aid: `CPDBG=1 npx vitest run src/__tests__/buildingVariety.test.ts` prints every offending face pair (normal, vertices, colours). That is how each of the four fixes above was found in one step.
 - `src/__tests__/industrialVariety.test.ts` (round 5, in `HEAVY_TESTS`, ~25 s) checks the industrial and port designs:
   - The seven land designs build clean geometry (finite, no degenerate triangles, no coplanar z-fighting) and stay inside the lot and above ground on 1x1, 2x1 and 2x2 lots, on mid-block and corner streets, across their eras.
   - The working quay is clean on lots with water at the front or the side. Only the crane, pilings and boats may reach over the water.
@@ -182,7 +239,11 @@ Average cost per lot, 1x1, from 12 seeds:
 ## Captures
 `captures/ad5/` is git-ignored. It holds an after-change downtown view, a close-up, a night view and a crop of the empty lots. The captures were taken with headless Chromium (SwiftShader). The showcase was mutated so that the new archetypes appear in it: density 3 → 2 on everyday commercial and residential lots, and 40 empty tiles beside roads zoned. The script is not committed.
 
+Round 4 captures are in `captures/ad5/r4/`: day close-ups of all twelve designs and night shots of the diner, strip mall, Art Deco office, Chicago office and market hall. A temporary, uncommitted hook in `registry.ts` / `modular.ts` (`window.__ad5Force`) forced a chosen design onto chosen tiles. The gallery sat on the showcase's eastern edge, where the ground is flat; the camera's `focusTile` ignores elevation, so hillside lots drift out of frame. That edge is off the power grid, so for the night shots the tiles' `powered` / `missingUtility` were pinned with property getters. The sim re-derives them every tick, and unpowered lots are correctly dark.
+
 ## Known gaps
 - Turrets and bay windows are only placed on the street face (+v) and the corner. Side streets get shopfront returns but no bays.
 - `buildMixedUse` and `buildParisianBlock` are 1x1 or 1x2 only. Bigger lots keep the courtyard, L, H and U blocks.
-- Townhouse rows choose a palette per lot, not per street. Two adjacent lots can still pick different palette families.
+- Townhouse palette families are chosen per street block (round 2), but the block grid is a fixed 3x3 tiles, so a long street can still change family mid-way.
+- The round-4 house types are chosen by hash, not by neighbourhood, so a Queen Anne can stand next to an A-frame in a mixed suburb. That is fine for an organic suburb; a planned estate of identical houses would need a district-level choice.
+- The strip mall's car park faces whichever side the lot's frame faces, which on a corner lot can be the side street.

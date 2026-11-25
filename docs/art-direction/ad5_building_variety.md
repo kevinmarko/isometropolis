@@ -82,7 +82,14 @@ An empty zoned tile becomes a tidy lot: either mown grass or a gravel pad (`#a59
   - amphitheatre: bandshell over grass terraces.
 - Each new design contrasts with the original, for example modern against historic, or rectangular against oval. Realm colour appears on the stadium seating and the buses, so landmarks still read as belonging to their realm.
 
-## 6. Round 5: industry and the port
+## 6. Round 4: more homes, shops and offices
+- **Homes**: a Queen Anne Victorian (polychrome paint, turret, spindle porch), a Dutch-colonial gambrel house with a shed dormer, a modern A-frame cabin, and crow-stepped Dutch gables on brick townhouse rows.
+- **Villas** get their first variants: a long, low Prairie-school villa and a white Modernist villa on pilotis with a pool.
+- **Shops**: a chrome railcar diner, a suburban strip mall with a pylon sign, and a Victorian iron-and-glass market hall. This is the first `market` variant.
+- **Offices**: an Art Deco setback office with a floodlit crown, a Brutalist inverted-ziggurat office, and a Chicago-school brick office with oriels and a ghost sign. Outside the core, low and medium density offices now draw from six designs.
+- **District identity** holds: the old town keeps its villas and terracotta; the strip mall only appears on the suburban edge; the market hall never appears in the financial core; Brutalism waits for era 4.
+
+## 7. Round 5: industry and the port
 - **Audit.** Factories before era 4 had one look (a brick sawtooth foundry), workshops had one look, and port quays were leisure promenades even in a busy harbour. Nothing in the port stored liquids, and nothing read as an old dock warehouse.
 - **Direction.** Each new design is a recognisable piece of industrial history, so an industrial district reads as layered over time:
   - the multi-storey textile mill with its stair tower and chimney (1830–1900);

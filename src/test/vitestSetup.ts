@@ -1,5 +1,5 @@
 /**
- * Global vitest setup (wired up through `test.setupFiles` in vite.config.ts).
+ * Global vitest setup (wired up through `test.setupFiles` in vitest.config.ts).
  *
  * Why this exists: vitest workers talk to the main process over RPC (birpc). Every call, including the
  * `onTaskUpdate` progress reports the runner sends while tests run, has a fixed 60 s reply timeout. Vitest does
