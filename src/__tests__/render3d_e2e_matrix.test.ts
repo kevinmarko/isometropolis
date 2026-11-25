@@ -1538,5 +1538,5 @@ describe('Tier 4 — Real-World Showcase Metropolis Chunk Build & Invariants', (
     expect(totalSolid).toBeGreaterThan(0);
     expect(totalWater).toBeGreaterThan(0);
     expect(totalEmis).toBeGreaterThan(0);
-  });
+  }, 60_000); // whole-map build: ~11-17 s on a 4-core runner, over the suite's 15 s default under load
 });

@@ -19,10 +19,13 @@ import {
   brazier,
   car,
   clockFace,
+  detail,
   domeOnDrum,
   fence,
   flagPole,
   fountain,
+  hash01,
+  hvac,
   isWaterTile,
   lampPost,
   lawn,
@@ -36,6 +39,7 @@ import {
   weatherCol,
   windowRows,
   windowedBlock,
+  WATER_Y,
 } from './kit.ts';
 import {
   BRICK,
@@ -61,6 +65,7 @@ import {
   waterfrontGangway,
 } from './heroKit.ts';
 import { floodlights } from './landmarks.ts';
+import { CIV, blueLamps, civicVariant, hoop, marinaReach, parasol, pinnacle, ringBand, smallBoat, type SmallBoatKind } from './civicKit.ts';
 
 export type CivicStructureType =
   | 'town_hall'
@@ -196,6 +201,11 @@ function buildTownHall(lot: Lot): void {
       brazier(f, Math.min(0.18, hu * 0.34), v1 + 0.06, plazaY, 0.9, lit > 0);
       flagPole(f, 0, (v0 + v1) / 2, rTop, 0.13, civCol);
     }
+    return;
+  }
+
+  if (civicVariant(lot, 2, 1) === 1) {
+    townHallBelfry(lot, plazaY);
     return;
   }
 
@@ -508,6 +518,11 @@ function buildHospital(lot: Lot): void {
     return;
   }
 
+  if (civicVariant(lot, 2, 4) === 1) {
+    hospitalTwinSlab(lot, plazaY);
+    return;
+  }
+
   // Era >= 4: Modern clinical podium + grounded ambulance portico + slate-glass tower + elevated helipad
   const white = wc(P.white);
   const trim = wc(P.limestone[2]);
@@ -592,6 +607,11 @@ function buildSchool(lot: Lot): void {
     h: 0.008,
   });
 
+  if (era >= 2 && civicVariant(lot, 2, 5) === 1) {
+    schoolLPlan(lot, plazaY);
+    return;
+  }
+
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.07;
   const brick = wc(era <= 2 ? P.stucco[0] : BRICK);
   const trim = wc(era <= 2 ? P.timber : LIME_HI);
@@ -648,6 +668,10 @@ function buildUniversity(lot: Lot): void {
   const seed = lot.tx * 97 + lot.ty;
 
   lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.lawn));
+  if (era >= 2 && civicVariant(lot, 2, 6) === 1) {
+    universityGothic(lot);
+    return;
+  }
 
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.06;
   const du = u1 - u0, dv = v1 - v0;
@@ -778,6 +802,10 @@ function buildAcademy(lot: Lot): void {
   });
 
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.05;
+  if (era >= 2 && civicVariant(lot, 2, 7) === 1) {
+    libraryAlt(lot, plazaY, u0, v0, u1, v1);
+    return;
+  }
 
   if (era >= 4) {
     // Modern Science Academy & Planetarium (AD2/AD4 slate glass + limestone, zero banned hex)
@@ -832,6 +860,15 @@ function buildFireStation(lot: Lot): void {
   const seed = lot.tx * 103 + lot.ty;
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt));
+  const fireDesign = civicVariant(lot, 3, 2);
+  if (fireDesign === 2 && lot.era >= 4) {
+    fireStationModern(lot);
+    return;
+  }
+  if (fireDesign >= 1) {
+    fireStationCream(lot);
+    return;
+  }
 
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.1;
   const brick = wc(BRICK);
@@ -936,6 +973,11 @@ function buildPoliceStation(lot: Lot): void {
       brazier(f, -0.13, v1 + 0.05, plazaY, 0.85, lit > 0);
       brazier(f, 0.13, v1 + 0.05, plazaY, 0.85, lit > 0);
     }
+    return;
+  }
+
+  if (era >= 3 && civicVariant(lot, 2, 3) === 1) {
+    policeTurret(lot, plazaY, u0, v0, u1, v1);
     return;
   }
 
@@ -1293,6 +1335,13 @@ function buildTrainStation(lot: Lot): void {
 function buildWaterfrontPier(lot: Lot, isFerry: boolean): void {
   const waterIdx = lot.waterWorld.findIndex(Boolean);
   const rot = waterIdx >= 0 ? waterIdx : lot.f.rot;
+  if (!isFerry) {
+    const reach = marinaReach(lot);
+    if (reach >= 1) {
+      buildMarina(lot, rot, reach);
+      return;
+    }
+  }
   const { f, hu, hv } = orientedFrame(lot, rot);
   const s = f.b.s, m = f.b.m;
   const { lit, abandoned, damaged, civCol } = lot;
@@ -1412,6 +1461,101 @@ function buildWaterfrontPier(lot: Lot, isFerry: boolean): void {
   }
 }
 
+/**
+ * Marina (AD6): a `dock` on a leisure waterfront (homes / parks nearby, no industry; see `marinaReach`).
+ * Boat club + terrace on the quay, a fixed landing stage, then a floating spine pontoon with finger berths and
+ * moored small craft. `reach` = open-water tiles in front (1 or 2) and sets the pontoon length.
+ */
+function buildMarina(lot: Lot, rot: number, reach: number): void {
+  const { f, hu, hv } = orientedFrame(lot, rot);
+  const s = f.b.s;
+  const { lit, abandoned, damaged, civCol } = lot;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 131 + lot.ty + 7;
+
+  pad(f, -hu + 0.01, -hv + 0.01, hu - 0.01, hv - 0.01, wc(P.paving), 0, 0.014);
+  const copingV1 = hv - 0.014;
+  for (const [a, b] of [[-hu + 0.01, -0.085], [0.085, hu - 0.01]] as Array<[number, number]>) {
+    seawallCoping(f, 0, a, -hv + 0.01, b, copingV1, 0.014, wc(P.limestone[1]), {
+      bollards: true,
+      railings: true,
+      lamps: !boarded,
+      lit: lit > 0,
+      blockaded: lot.t.blockaded,
+    });
+  }
+
+  // Boat club: white clapboard, blue gable roof, terrace with parasols
+  const white = wc(CIV.clapboard);
+  const clubRoof = wc(CIV.clubRoof);
+  const cu0 = -hu + 0.07, cu1 = Math.min(hu * 0.25, hu - 0.3), cv0 = -hv + 0.06, cv1 = 0.04;
+  const top = windowedBlock(f, cu0, cv0, cu1, cv1, 0.014, 1, {
+    wall: white,
+    trim: wc(P.white),
+    roof: clubRoof,
+    bayW: 0.12,
+    lit,
+    boarded,
+    parapet: false,
+  }, seed);
+  pitchedRoof(f, cu0, cv0, cu1, cv1, top, 0.09, clubRoof, { kind: 'gable', overhang: 0.016, trim: wc(P.white), gableWall: white });
+  const tu0 = cu1 + 0.03, tu1 = hu - 0.06;
+  pad(f, tu0, cv0 + 0.04, tu1, cv1, wc(CIV.teak), 0.014, 0.006);
+  if (!boarded) {
+    parasol(f, tu0 + (tu1 - tu0) * 0.3, (cv0 + cv1) / 2 + 0.02, 0.02, wc(P.red));
+    parasol(f, tu0 + (tu1 - tu0) * 0.72, (cv0 + cv1) / 2 - 0.06, 0.02, wc(CIV.canvas));
+    flagPole(f, tu1 - 0.02, cv1 + 0.06, 0.014, 0.17, civCol);
+  }
+
+  // Fixed landing stage on pilings (same level as the dock pier), then a second gangway down to the pontoon
+  const wy = WATER_Y - lot.y0;
+  const stageY = -0.18, stageTop = stageY + 0.025;
+  const pontTop = wy + 0.03;
+  const botY = -ELEV_UNIT - 0.16;
+  waterfrontGangway(f, 0, hv - 0.03, hv + 0.18, 0.014, stageTop, 0.12, wc(P.wood), P.steelDark);
+  f.rbox(s, -0.1, hv + 0.02, 0.1, hv + 0.2, stageY, 0.025, wc(P.woodLight));
+  pierPilings(f, -0.1, hv + 0.04, 0.1, hv + 0.18, stageY, true, { botY, step: 0.14, col: wc(P.timber), crossBrace: true });
+  const vS0 = hv + 0.36;
+  waterfrontGangway(f, 0, hv + 0.17, vS0 + 0.03, stageTop, pontTop, 0.07, wc(P.wood), P.steelDark);
+
+  // Floating spine pontoon + finger berths (grey floats, warm timber decking)
+  const fingers = reach >= 2 ? 3 : 2;
+  const vS1 = vS0 + 0.12 + fingers * 0.17 - 0.06;
+  const floatCol = wc(CIV.float), deck = wc(CIV.pontoon);
+  f.rbox(s, -0.03, vS0, 0.03, vS1, wy - 0.012, 0.042, floatCol, { top: deck });
+  const fv: number[] = [];
+  for (let k = 0; k < fingers; k++) fv.push(vS0 + 0.1 + k * 0.17);
+  for (const vf of fv) {
+    f.rbox(s, 0.03, vf - 0.011, 0.2, vf + 0.011, wy - 0.012, 0.042, floatCol, { top: deck });
+    f.rbox(s, -0.2, vf - 0.011, -0.03, vf + 0.011, wy - 0.012, 0.042, floatCol, { top: deck });
+  }
+
+  // Moored craft in the berths between fingers (kinds rotate per lot; there is always one red runabout)
+  const kinds: SmallBoatKind[] = ['sail', 'runabout', 'cruiser', 'sail'];
+  const k0 = seed % kinds.length;
+  let slot = 0;
+  for (let k = 0; k < fingers - 1; k++) {
+    const bv = (fv[k] + fv[k + 1]) / 2;
+    for (const side of [-1, 1] as const) {
+      const kind = kinds[(k0 + slot++) % kinds.length];
+      const len = kind === 'cruiser' ? 0.15 : kind === 'sail' ? 0.14 : 0.11;
+      const dir: 1 | -1 = hash01(lot.tx + slot, lot.ty, 77) < 0.5 ? 1 : -1;
+      smallBoat(f, side * (0.042 + len / 2), bv, wy, len, kind === 'runabout' ? 0.05 : 0.06, dir, kind);
+    }
+  }
+
+  if (!boarded) {
+    lampPost(f, -0.022, vS0 + 0.185, pontTop, 0.075, on);
+    lampPost(f, 0.022, vS1 - 0.03, pontTop, 0.075, on);
+  }
+  if (!boarded && (lit > 0 || lot.t.blockaded)) {
+    f.box(f.b.m, -0.018, pontTop, vS1 - 0.02, 0.01, 0.07, 0.01, P.steelDark);
+    f.box(f.b.e, -0.018, pontTop + 0.07, vS1 - 0.02, 0.02, 0.018, 0.02, lot.t.blockaded ? P.red : WARM_LAMP, { e: 1 });
+  }
+}
+
 function buildShrine(lot: Lot): void {
   const { f, hu, hv, era, lit, abandoned, damaged } = lot;
   const s = f.b.s;
@@ -1436,6 +1580,11 @@ function buildShrine(lot: Lot): void {
       brazier(f, -hu + 0.12, hv - 0.09, 0.014, 0.85, lit > 0);
       brazier(f, hu - 0.12, hv - 0.09, 0.014, 0.85, lit > 0);
     }
+    return;
+  }
+
+  if (civicVariant(lot, 2, 8) === 1) {
+    shrinePagoda(lot);
     return;
   }
 
@@ -1983,6 +2132,615 @@ function buildRuins(lot: Lot): void {
   f.dome(s, -0.18, 0.008, 0.25, 0.042, P.hedge, 6, 2, 0.9);
   f.box(s, 0.24, 0.008, 0.26, 0.055, 0.026, 0.045, shade(stone, 0.86), { rotY: 0.4 });
   f.tree(0.18, -0.02, 0.52, r(3));
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* AD6 civic alternative designs (docs/art-direction/ad6_civic_waterfront.md)                   */
+/* Each keeps its type's identity cue (flag/clock, red bays, blue lamp, red cross, bell, dome,   */
+/* sanctuary glow) and changes massing + palette, so repeats read as siblings, not clones.      */
+/* ------------------------------------------------------------------------------------------ */
+
+/** Town hall B: brick civic hall with a front belfry tower and copper spire. */
+function townHallBelfry(lot: Lot, plazaY: number): void {
+  const { f, hu, hv, era, lit, abandoned, damaged, civCol } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 71 + lot.ty + 5;
+  const wall = wc(era >= 5 ? LIME_HI : BRICK);
+  const trim = wc(era >= 5 ? P.marble[2] : LIME_HI);
+  const roof = wc(P.slateDark);
+  const copper = wc(TEAL);
+
+  const u0 = -hu + 0.08, u1 = hu - 0.08, v0 = -hv + 0.12, v1 = hv - 0.26;
+  const floors = hu >= 0.85 && hv >= 0.85 ? 4 : 3;
+  const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, floors, {
+    wall,
+    trim,
+    roof,
+    bayW: 0.11,
+    piers: true,
+    lit,
+    boarded,
+    shop: false,
+    parapet: false,
+    entrance: false,
+  }, seed);
+  pitchedRoof(f, u0, v0, u1, v1, topY, 0.12, roof, {
+    kind: 'hip',
+    overhang: 0.018,
+    trim,
+    chimney: ridgeChimney(u0, v0, u1, v1, wall, { kind: 'hip', avoidU: [-0.12, 0.12] }),
+  });
+
+  // Belfry tower standing proud of the facade (its own faces never share the hall's planes)
+  const tw = Math.min(0.085, hu * 0.17);
+  const tv0 = v1 - 0.12, tv1 = v1 + 0.07;
+  const tcv = (tv0 + tv1) / 2;
+  const towerTop = topY + 0.3;
+  f.rbox(s, -tw, tv0, tw, tv1, plazaY, towerTop - plazaY, wall, { top: trim });
+  band(f, -tw, tv0, tw, tv1, plazaY + FLOOR_H * 1.25, 0.018, 0.008, trim);
+  band(f, -tw, tv0, tw, tv1, topY + 0.03, 0.02, 0.009, trim);
+  band(f, -tw, tv0, tw, tv1, towerTop - 0.036, 0.03, 0.013, trim);
+
+  // Belfry openings on the three free faces + clock faces below them
+  const by0 = towerTop - 0.13, by1 = towerTop - 0.045;
+  const ohw = tw * 0.5;
+  archFace(f, s, 0, tv1, 0, 1, 0, ohw + 0.008, by0, by1, trim, 0, 0.0035);
+  archFace(f, s, 0, tv1, 0, 1, 0, ohw, by0 + 0.006, by1 - 0.004, DARK_RECESS, 0, 0.006);
+  for (const sg of [-1, 1]) {
+    archFace(f, s, sg * tw, tcv, sg, 0, 0, ohw + 0.008, by0, by1, trim, 0, 0.0035);
+    archFace(f, s, sg * tw, tcv, sg, 0, 0, ohw, by0 + 0.006, by1 - 0.004, DARK_RECESS, 0, 0.006);
+    clockFace(f, sg * (tw + 0.002), tcv, sg, 0, topY + 0.11, 0.032, on);
+  }
+  clockFace(f, 0, tv1 + 0.002, 0, 1, topY + 0.11, 0.034, on);
+  f.hip(s, 0, towerTop, tcv, tw * 2 + 0.03, tv1 - tv0 + 0.03, 0.26, copper);
+  f.cyl(f.b.m, 0, towerTop + 0.26, tcv, 0.005, 0.06, P.gold, 4);
+
+  // Arched entrance at the tower foot with a two-step stoop
+  f.rbox(s, -0.07, tv1 - 0.002, 0.07, tv1 + 0.045, plazaY, 0.012, shade(trim, 0.9));
+  archFace(f, s, 0, tv1, 0, 1, 0, 0.042, plazaY + 0.012, plazaY + 0.13, trim, 0, 0.0035);
+  archFace(f, on ? f.b.e : s, 0, tv1, 0, 1, 0, 0.032, plazaY + 0.012, plazaY + 0.12, on ? WARM_GLOW : wc(P.door), on ? 0.85 : 0, 0.006);
+
+  if (!boarded) {
+    fountain(f, 0, hv - 0.068, Math.min(0.05, hv * 0.08), plazaY, lit > 0);
+    lampPost(f, -hu + 0.07, hv - 0.06, plazaY, 0.09, lit > 0);
+    lampPost(f, hu - 0.07, hv - 0.06, plazaY, 0.09, lit > 0);
+    bench(f, -hu + 0.14, hv - 0.14, true, plazaY);
+    bench(f, hu - 0.14, hv - 0.14, true, plazaY);
+    flagPole(f, -tw - 0.05, tv1 + 0.03, plazaY, 0.2, civCol);
+    flagPole(f, tw + 0.05, tv1 + 0.03, plazaY, 0.2, wc(P.white));
+  }
+}
+
+/** Fire station B: cream brick, hose tower on the left, three square bays, flat parapet roof. */
+function fireStationCream(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 103 + lot.ty + 3;
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.1;
+  const brick = wc(CIV.creamBrick);
+  const trim = wc(CIV.creamBrickTrim);
+  const red = wc(CIV.fireRed);
+  const towerW = Math.min(0.2, (u1 - u0) * 0.25);
+  const tU1 = u0 + towerW;
+  const mainU0 = tU1 + 0.004;
+  const fh = 0.13;
+
+  windowedBlock(f, mainU0, v0, u1, v1, 0.008, 2, {
+    wall: brick,
+    trim,
+    roof: wc(P.flatRoof[0]),
+    bayW: 0.16,
+    lit,
+    boarded,
+    blind: [3],
+    entrance: false,
+    floorH: fh,
+  }, seed);
+  ringBand(f, mainU0, v0, u1, v1, 0.008 + fh, 0.012, 0.006, red);
+
+  // Three square apparatus bays with white surrounds and panelled red doors
+  const span = u1 - mainU0;
+  const bayHW = Math.min(0.07, (span / 3) * 0.36);
+  const bays: number[] = [];
+  for (let i = 0; i < 3; i++) bays.push(mainU0 + span * ((i + 0.5) / 3));
+  for (const gu of bays) {
+    f.rbox(s, gu - bayHW - 0.012, v1 - 0.002, gu + bayHW + 0.012, v1 + 0.016, 0.008, fh - 0.006, trim);
+    f.face(s, gu, v1 + 0.016, 0, 1, -bayHW, bayHW, 0.008, fh - 0.018, red, 0, 0.003);
+    for (const py of [0.045, 0.075, 0.105]) {
+      f.face(s, gu, v1 + 0.016, 0, 1, -bayHW * 0.86, bayHW * 0.86, py, py + 0.005, shade(red, 0.72), 0, 0.005);
+    }
+  }
+
+  // Hose-drying tower on the left with a flat parapet roof and a beacon
+  const tV1 = v0 + Math.min(0.26, (v1 - v0) * 0.7);
+  const tTop = windowedBlock(f, u0, v0, tU1, tV1, 0.008, 4, {
+    wall: brick,
+    trim,
+    roof: wc(P.flatRoof[0]),
+    lit,
+    boarded,
+    blind: [1],
+    entrance: false,
+    clutter: false,
+  }, seed + 11);
+  const tCU = (u0 + tU1) / 2, tCV = (v0 + tV1) / 2;
+  ringBand(f, u0, v0, tU1, tV1, tTop - 0.047, 0.016, 0.006, red);
+  if (lit > 0 && !boarded) {
+    beacon(f, tCU, tCV, tTop + 0.016, 0.04);
+  } else {
+    f.cyl(m, tCU, tTop + 0.016, tCV, 0.005, 0.04, P.steelDark, 5, 0.002);
+  }
+
+  if (!boarded) {
+    const fU = bays[1], fV = v1 + 0.062;
+    f.box(m, fU, 0.014, fV, 0.11, 0.026, 0.04, P.red);
+    f.box(f.b.g, fU + 0.03, 0.04, fV, 0.036, 0.014, 0.036, WIN_DAY);
+    f.box(s, fU - 0.015, 0.04, fV, 0.068, 0.008, 0.022, P.white);
+    lampPost(f, u0 + 0.04, hv - 0.05, 0.008, 0.085, lit > 0);
+  }
+}
+
+/** Fire station C (era >= 4): concrete hall, red fascia, glazed bays and a red lattice drill tower. */
+function fireStationModern(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 103 + lot.ty + 7;
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.1;
+  const red = wc(CIV.fireRed);
+  const drillW = Math.min(0.15, (u1 - u0) * 0.2);
+  const mainU1 = u1 - drillW - 0.02;
+  const fh = 0.125;
+
+  const topY = windowedBlock(f, u0, v0, mainU1, v1, 0.008, 2, {
+    wall: wc(CIV.concrete),
+    trim: wc(CIV.concreteDark),
+    roof: wc(P.flatRoof[0]),
+    win: GLASS_DAY,
+    bayW: 0.18,
+    lit,
+    boarded,
+    blind: [1],
+    entrance: false,
+    clutter: false,
+    floorH: fh,
+  }, seed);
+  ringBand(f, u0, v0, mainU1, v1, topY - 0.047, 0.026, 0.008, red);
+  detail(f, () => {
+    const ru = (u0 + mainU1) / 2;
+    hvac(f, ru - (mainU1 - u0) * 0.22, (v0 + v1) / 2 - 0.04, topY, 0.07, 0.05, 0.035);
+    hvac(f, ru + (mainU1 - u0) * 0.18, (v0 + v1) / 2 + 0.05, topY, 0.05, 0.05, 0.03);
+  });
+
+  // Two wide glazed apparatus bays in red frames (warm glow inside when lit)
+  const span = mainU1 - u0;
+  const bayHW = Math.min(0.1, span * 0.2);
+  for (const gu of [u0 + span * 0.27, u0 + span * 0.73]) {
+    f.rbox(s, gu - bayHW - 0.012, v1 - 0.002, gu + bayHW + 0.012, v1 + 0.014, 0.008, fh - 0.004, red);
+    f.face(on ? f.b.e : f.b.g, gu, v1 + 0.014, 0, 1, -bayHW, bayHW, 0.008, fh - 0.016, on ? WARM_LAMP : GLASS_DAY, on ? 0.55 : 0, 0.003);
+    for (const py of [0.05, 0.085]) {
+      f.face(s, gu, v1 + 0.014, 0, 1, -bayHW, bayHW, py, py + 0.004, wc(CIV.concreteDark), 0, 0.005);
+    }
+  }
+
+  // Lattice drill tower: red posts (core silhouette) + braces (near-only detail)
+  const dU0 = u1 - drillW, dV0 = v0, dV1 = v0 + drillW;
+  const H = 0.5;
+  const pu = [dU0 + 0.006, u1 - 0.006], pv = [dV0 + 0.006, dV1 - 0.006];
+  f.rbox(s, dU0 - 0.008, dV0 - 0.008, u1 + 0.008, dV1 + 0.008, 0.008, 0.012, wc(CIV.concreteDark));
+  for (const a of pu) for (const b of pv) f.box(m, a, 0.02, b, 0.012, H, 0.012, red);
+  detail(f, () => {
+    for (let k = 1; k <= 4; k++) {
+      const y = 0.02 + (H * k) / 5;
+      for (const b of pv) f.box(m, (dU0 + u1) / 2, y, b, drillW - 0.012, 0.008, 0.008, red);
+      for (const a of pu) f.box(m, a, y + 0.014, (dV0 + dV1) / 2, 0.008, 0.008, drillW - 0.012, red);
+    }
+  });
+  f.rbox(s, dU0 - 0.004, dV0 - 0.004, u1 + 0.004, dV1 + 0.004, 0.02 + H, 0.014, wc(CIV.concreteDark));
+  if (on) beacon(f, (dU0 + u1) / 2, (dV0 + dV1) / 2, 0.034 + H, 0.04);
+
+  if (!boarded) {
+    const fU = u0 + span * 0.27, fV = v1 + 0.062;
+    f.box(m, fU, 0.014, fV, 0.11, 0.026, 0.04, P.red);
+    f.box(f.b.g, fU + 0.03, 0.04, fV, 0.036, 0.014, 0.036, WIN_DAY);
+    f.box(s, fU - 0.015, 0.04, fV, 0.068, 0.008, 0.022, P.white);
+    lampPost(f, u1 - 0.04, hv - 0.05, 0.008, 0.085, lit > 0);
+  }
+}
+
+/** Police B (era >= 3): three-storey brick precinct, blue hip roof, conical corner turret, blue lamps. */
+function policeTurret(lot: Lot, plazaY: number, u0: number, v0: number, u1: number, v1: number): void {
+  const { f, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 109 + lot.ty + 3;
+  const brick = wc(BRICK);
+  const trim = wc(LIME_HI);
+  const roof = wc(CIV.policeBlueRoof);
+
+  const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, 3, {
+    wall: brick,
+    trim,
+    roof,
+    bayW: 0.13,
+    lit,
+    boarded,
+    parapet: false,
+    entrance: false,
+  }, seed);
+  pitchedRoof(f, u0, v0, u1, v1, topY, 0.1, roof, { kind: 'hip', overhang: 0.016, trim });
+
+  // Corner turret (8-sided, so none of its faces lines up with the block's walls) with a blue cone
+  const tr = Math.min(0.075, (u1 - u0) * 0.11);
+  const tcu = u0 + tr * 0.4, tcv = v1 - tr * 0.4;
+  f.cyl(s, tcu, plazaY, tcv, tr, topY + 0.06 - plazaY, brick, 8, tr, trim);
+  f.cyl(s, tcu, topY + 0.02, tcv, tr + 0.008, 0.016, trim, 8);
+  f.cyl(s, tcu, topY + 0.06, tcv, tr + 0.012, 0.14, roof, 8, 0);
+  f.cyl(m, tcu, topY + 0.2, tcv, 0.004, 0.04, P.gold, 4);
+
+  emitFrontEntry(f, 0, v1, plazaY, 0.046, 0.095, trim, wc(P.door));
+  blueLamps(f, 0.078, v1 + 0.032, plazaY, on);
+
+  if (!boarded) {
+    car(f, u1 - 0.09, v1 + 0.06, true, wc(P.cars[3]), plazaY);
+    lampPost(f, u1 - 0.04, v1 + 0.05, plazaY, 0.085, lit > 0);
+  }
+}
+
+/** Hospital B (era >= 4): podium with twin ward slabs, a glass skybridge, green roof and helipad. */
+function hospitalTwinSlab(lot: Lot, plazaY: number): void {
+  const { f, hu, hv, level, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 79 + lot.ty + 21;
+  const white = wc(P.white);
+  const trim = wc(P.limestone[2]);
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
+  const pv1 = v1 - 0.04;
+
+  const pTop = windowedBlock(f, u0, v0, u1, pv1, plazaY, 1, {
+    wall: white,
+    trim: wc(P.concrete[1]),
+    roof: wc(rgb('#b8c9c6')),
+    bayW: 0.15,
+    lit,
+    boarded,
+    clutter: false,
+    floorH: FLOOR_H * 1.2,
+  }, seed);
+
+  // Ambulance canopy (same identity cue as design A)
+  const canHalf = Math.min(0.14, (u1 - u0) * 0.24);
+  const canY = plazaY + FLOOR_H * 1.15;
+  f.rbox(s, -canHalf, pv1 - 0.002, canHalf, pv1 + 0.055, canY, 0.018, wc(P.red));
+  for (const cu of [-canHalf + 0.018, canHalf - 0.018]) {
+    f.cyl(f.b.m, cu, plazaY, pv1 + 0.042, 0.008, canY - plazaY, P.steel, 6);
+  }
+  if (on) f.box(f.b.e, 0, canY + 0.004, pv1 + 0.056, canHalf * 1.1, 0.01, 0.004, WARM_LAMP, { e: 1 });
+
+  // Twin ward slabs of different heights
+  const gap = 0.06;
+  const tv0 = v0 + 0.05, tv1 = pv1 - 0.06;
+  const L: [number, number] = [u0 + 0.02, -gap];
+  const R: [number, number] = [gap, u1 - 0.02];
+  const slab = (r: [number, number], fl: number, sd: number, clutter: boolean): number =>
+    windowedBlock(f, r[0], tv0, r[1], tv1, pTop, fl, {
+      wall: wc(P.modern[0]),
+      trim,
+      roof: wc(rgb('#c4d2cf')),
+      win: GLASS_DAY,
+      lit,
+      boarded,
+      piers: true,
+      entrance: false,
+      clutter,
+    }, sd);
+  const topL = slab(L, 3 + level, seed + 1, false);
+  const topR = slab(R, 2 + level, seed + 2, true);
+
+  // Glass skybridge between the slabs (ends buried 0.01 inside each slab)
+  const bcv = (tv0 + tv1) / 2;
+  const bY = pTop + FLOOR_H * 1.1;
+  f.rbox(f.b.m, L[1] - 0.01, bcv - 0.05, R[0] + 0.01, bcv + 0.05, bY - 0.008, 0.008, P.steel);
+  f.rbox(f.b.g, L[1] - 0.01, bcv - 0.046, R[0] + 0.01, bcv + 0.046, bY, FLOOR_H * 0.85, GLASS_VAULT);
+
+  // Green roof between and in front of the slabs
+  pad(f, L[1] + 0.004, tv0 + 0.01, R[0] - 0.004, bcv - 0.06, P.lawn, pTop, 0.006);
+  pad(f, u0 + 0.03, tv1 + 0.012, u1 - 0.03, pv1 - 0.03, shade(P.lawn, 0.92), pTop, 0.006);
+
+  // Red cross plaque on the lower slab
+  const rcu = (R[0] + R[1]) / 2;
+  f.box(s, rcu, topR - 0.11, tv1 + 0.008, 0.125, 0.125, 0.012, white);
+  const crossV = tv1 + 0.016;
+  f.box(s, rcu, topR - 0.152, crossV, 0.028, 0.088, 0.006, P.red);
+  f.box(s, rcu - 0.029, topR - 0.122, crossV, 0.03, 0.028, 0.006, P.red);
+  f.box(s, rcu + 0.029, topR - 0.122, crossV, 0.03, 0.028, 0.006, P.red);
+
+  // Helipad on the taller slab
+  const lcu = (L[0] + L[1]) / 2;
+  const hR = Math.min(0.13, (L[1] - L[0]) * 0.4, (tv1 - tv0) * 0.36);
+  f.cyl(s, lcu, topL, bcv, hR, 0.048, wc(P.concrete[0]), 12);
+  const hY = topL + 0.048;
+  const barLen = hR * 0.65, barOff = hR * 0.28;
+  f.box(s, lcu - barOff, hY, bcv, 0.018, 0.005, barLen, P.red);
+  f.box(s, lcu + barOff, hY, bcv, 0.018, 0.005, barLen, P.red);
+  f.box(s, lcu, hY, bcv, barOff * 2 - 0.018, 0.005, 0.018, P.red);
+  const bOff = hR * 0.68;
+  for (const [bu, bv] of [[lcu - bOff, bcv - bOff], [lcu + bOff, bcv + bOff]]) {
+    f.box(f.b.m, bu, hY, bv, 0.018, 0.006, 0.018, P.steelDark);
+    f.box(on ? f.b.e : s, bu, hY + 0.006, bv, 0.014, 0.012, 0.014, on ? BEACON : P.steelDark, on ? { e: 1 } : {});
+  }
+
+  if (!boarded) {
+    lampPost(f, -hu + 0.07, hv - 0.05, plazaY, 0.085, lit > 0);
+    lampPost(f, hu - 0.07, hv - 0.05, plazaY, 0.085, lit > 0);
+  }
+}
+
+/** School B (era >= 2): L-plan with a tall gym wing, schoolyard with a hoop, and a bell-cote clock. */
+function schoolLPlan(lot: Lot, plazaY: number): void {
+  const { f, hu, hv, era, r, lit, abandoned, damaged, civCol } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 89 + lot.ty + 13;
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.04;
+  const brick = wc(era <= 2 ? P.stucco[1] : P.bricks[0]);
+  const trim = wc(era <= 2 ? P.limestone[2] : P.limestone[1]);
+  const roof = wc(era <= 2 ? P.terracottaDark : P.terracotta);
+  const flip = r(11) < 0.5;
+  const vSplit = v0 + (v1 - v0) * 0.48;
+
+  const topY = windowedBlock(f, u0, v0, u1, vSplit, plazaY, 2, {
+    wall: brick,
+    trim,
+    roof,
+    bayW: 0.13,
+    lit,
+    boarded,
+    parapet: false,
+    entrance: false,
+  }, seed);
+  pitchedRoof(f, u0, v0, u1, vSplit, topY, 0.1, roof, {
+    kind: 'gable',
+    ridgeU: true,
+    overhang: 0.018,
+    trim,
+    gableWall: brick,
+  });
+
+  // Gym wing: one tall storey, gable end to the street
+  const wW = (u1 - u0) * 0.42;
+  const wu0 = flip ? u1 - wW : u0 + 0.004;
+  const wu1 = flip ? u1 - 0.004 : u0 + wW;
+  const gymTop = windowedBlock(f, wu0, vSplit + 0.002, wu1, v1, plazaY, 1, {
+    wall: shade(brick, 0.97),
+    trim,
+    roof,
+    bayW: 0.12,
+    lit,
+    boarded,
+    parapet: false,
+    entrance: false,
+    blind: [2],
+    floorH: FLOOR_H * 1.5,
+  }, seed + 5);
+  pitchedRoof(f, wu0, vSplit + 0.002, wu1, v1, gymTop, 0.08, roof, {
+    kind: 'gable',
+    ridgeU: false,
+    overhang: 0.012,
+    trim,
+    gableWall: shade(brick, 0.97),
+  });
+
+  // Schoolyard in the open corner
+  const yu0 = flip ? u0 : wu1 + 0.006;
+  const yu1 = flip ? wu0 - 0.006 : u1;
+  const ycu = (yu0 + yu1) / 2;
+  pad(f, yu0, vSplit + 0.006, yu1, v1 + 0.02, wc(rgb('#b9b2a4')), plazaY, 0.004);
+  emitFrontEntry(f, ycu, vSplit, plazaY, 0.04, 0.09, trim, wc(P.door));
+
+  // Bell-cote with clock on the main ridge above the yard
+  const cv = (v0 + vSplit) / 2;
+  f.box(s, ycu, topY, cv, 0.1, 0.17, 0.1, trim);
+  const cTop = pitchedRoof(f, ycu - 0.052, cv - 0.052, ycu + 0.052, cv + 0.052, topY + 0.17, 0.08, wc(TEAL), {
+    kind: 'hip',
+    overhang: 0.01,
+    trim,
+  });
+  f.cyl(f.b.m, ycu, cTop, cv, 0.005, 0.045, P.gold, 5, 0.001);
+  clockFace(f, ycu, cv + 0.052, 0, 1, topY + 0.125, 0.028, on);
+
+  if (!boarded) {
+    hoop(f, flip ? yu0 + 0.05 : yu1 - 0.05, vSplit + 0.03, plazaY + 0.004, 1);
+    f.tree(flip ? hu - 0.09 : -hu + 0.09, hv - 0.06, 0.42, r(1));
+    lampPost(f, ycu, hv - 0.05, plazaY, 0.08, lit > 0);
+    flagPole(f, flip ? -hu + 0.08 : hu - 0.08, hv - 0.06, plazaY, 0.16, civCol);
+  }
+}
+
+/** University B (era >= 2): sandstone collegiate quad with a gothic gate tower instead of a dome. */
+function universityGothic(lot: Lot): void {
+  const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 97 + lot.ty + 31;
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.06;
+  const du = u1 - u0, dv = v1 - v0;
+  const wall = wc(era <= 2 ? LIME_LO : CIV.sandstone);
+  const trim = wc(era <= 2 ? P.limestone[2] : CIV.creamBrickTrim);
+  const roofCol = wc(P.slateDark);
+  const backV1 = v0 + dv * 0.46;
+  const wingW = du * 0.27;
+
+  const topY = windowedBlock(f, u0, v0, u1, backV1, 0.008, 3, {
+    wall, trim, roof: roofCol, bayW: 0.12, piers: true, lit, boarded, parapet: false, entrance: false,
+  }, seed);
+  const wTopL = windowedBlock(f, u0 + 0.004, backV1 + 0.002, u0 + wingW, v1, 0.008, 2, {
+    wall: shade(wall, 0.97), trim, roof: roofCol, bayW: 0.12, lit, boarded, parapet: false, blind: [2], entrance: false,
+  }, seed + 13);
+  const wTopR = windowedBlock(f, u1 - wingW, backV1 + 0.002, u1 - 0.004, v1, 0.008, 2, {
+    wall: shade(wall, 0.97), trim, roof: roofCol, bayW: 0.12, lit, boarded, parapet: false, blind: [2], entrance: false,
+  }, seed + 29);
+
+  const tw = Math.min(0.09, du * 0.12);
+  pitchedRoof(f, u0, v0, u1, backV1, topY, 0.15, roofCol, {
+    kind: 'gable',
+    overhang: 0.016,
+    trim,
+    gableWall: wall,
+    chimney: ridgeChimney(u0, v0, u1, backV1, wall, { kind: 'gable', avoidU: [-tw - 0.06, tw + 0.06] }),
+  });
+  for (const [wa, wb, wt] of [[u0 + 0.004, u0 + wingW, wTopL], [u1 - wingW, u1 - 0.004, wTopR]] as Array<[number, number, number]>) {
+    pitchedRoof(f, wa, backV1 + 0.002, wb, v1, wt, 0.11, roofCol, {
+      kind: 'gable', ridgeU: false, overhang: 0.012, trim, gableWall: shade(wall, 0.97),
+    });
+    // Gothic pinnacles flanking each wing's street gable
+    pinnacle(f, wa + 0.012, wt, v1 + 0.006, 0.012, 0.09, trim);
+    pinnacle(f, wb - 0.012, wt, v1 + 0.006, 0.012, 0.09, trim);
+  }
+
+  // Gate tower on the rear hall, standing proud into the quad
+  const tv0 = backV1 - 0.1, tv1 = backV1 + 0.035;
+  const tcv = (tv0 + tv1) / 2;
+  const towerTop = topY + 0.27;
+  f.rbox(s, -tw, tv0, tw, tv1, 0.009, towerTop - 0.009, wall, { top: trim });
+  band(f, -tw, tv0, tw, tv1, topY + 0.21, 0.018, 0.008, trim);
+  archFace(f, s, 0, tv1, 0, 1, 0, 0.05, 0.014, 0.15, trim, 0, 0.0035);
+  archFace(f, s, 0, tv1, 0, 1, 0, 0.04, 0.014, 0.14, DARK_RECESS, 0, 0.006);
+  archFace(f, s, 0, tv1, 0, 1, 0, 0.03, topY - 0.12, topY + 0.07, trim, 0, 0.0035);
+  archFace(f, on ? f.b.e : s, 0, tv1, 0, 1, 0, 0.021, topY - 0.11, topY + 0.06, on ? WARM_GLOW : GLASS_DAY, on ? 0.7 : 0, 0.006);
+  clockFace(f, 0, tv1 + 0.002, 0, 1, topY + 0.15, 0.032, on);
+  f.rbox(s, -tw - 0.008, tv0 - 0.008, tw + 0.008, tv1 + 0.008, towerTop, 0.02, trim);
+  for (const a of [-tw, tw]) for (const b of [tv0, tv1]) pinnacle(f, a, towerTop + 0.02, b, 0.016, 0.1, trim);
+  f.hip(s, 0, towerTop + 0.02, tcv, tw * 2 - 0.03, tv1 - tv0 - 0.03, 0.15, roofCol);
+  f.cyl(f.b.m, 0, towerTop + 0.17, tcv, 0.004, 0.05, P.gold, 4);
+
+  // Grass quad with a stone path to the gate
+  const qU0 = u0 + wingW + 0.004, qU1 = u1 - wingW - 0.004;
+  const qV0 = tv1 + 0.004, qV1 = v1 + 0.03;
+  if (qU1 - qU0 > 0.12 && qV1 - qV0 > 0.08) {
+    const quadY = groundPlaza(f, qU0, qV0, qU1, qV1, 0.008, { col: wc(P.lawn), curb: trim, h: 0.006 });
+    pad(f, -0.03, qV0 + 0.002, 0.03, qV1 - 0.002, wc(P.paving), quadY, 0.003);
+    if (!boarded) {
+      f.tree(qU0 + 0.05, (qV0 + qV1) / 2, 0.34, r(5), false, quadY);
+      f.tree(qU1 - 0.05, (qV0 + qV1) / 2, 0.34, r(6), false, quadY);
+      lampPost(f, 0.06, qV1 - 0.04, quadY, 0.08, lit > 0);
+    }
+  }
+}
+
+/**
+ * Library B (the `academy` type). Era 2-3: domed reading-room rotunda on a stepped octagonal drum behind a
+ * flat-topped colonnade. Era 4+: limestone stacks behind a full-height glazed atrium.
+ */
+function libraryAlt(lot: Lot, plazaY: number, u0: number, v0: number, u1: number, v1: number): void {
+  const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 101 + lot.ty + 17;
+
+  if (era >= 4) {
+    const wall = wc(LIME_HI);
+    const trim = wc(P.limestone[2]);
+    const topY = windowedBlock(f, u0, v0, u1, v1 - 0.04, plazaY, 3, {
+      wall, trim, roof: wc(P.flatRoof[0]), win: GLASS_DAY, bayW: 0.12, piers: true, lit, boarded, entrance: false,
+    }, seed);
+    const aw = Math.min(0.16, (u1 - u0) * 0.24);
+    const av = v1 - 0.04;
+    const aH = topY - plazaY - 0.012;
+    f.rbox(f.b.g, -aw, av - 0.002, aw, av + 0.06, plazaY, aH, GLASS_VAULT, on ? { e: 0.45 } : {});
+    f.rbox(s, -aw - 0.008, av - 0.002, aw + 0.008, av + 0.068, plazaY + aH, 0.012, trim);
+    detail(f, () => {
+      for (let i = 0; i <= 4; i++) {
+        f.box(m, -aw + (i / 4) * aw * 2, plazaY, av + 0.062, 0.006, aH, 0.004, P.steelDark);
+      }
+      for (let k = 1; k <= 2; k++) {
+        f.box(m, 0, plazaY + (aH * k) / 3, av + 0.066, aw * 2, 0.005, 0.004, P.steelDark);
+      }
+    });
+    if (!boarded) {
+      lampPost(f, -aw - 0.06, hv - 0.05, plazaY, 0.085, lit > 0);
+      lampPost(f, aw + 0.06, hv - 0.05, plazaY, 0.085, lit > 0);
+      f.tree(hu - 0.08, hv - 0.08, 0.42, r(4));
+    }
+    return;
+  }
+
+  const wall = wc(CIV.creamBrickTrim);
+  const trim = wc(P.limestone[2]);
+  const vb1 = v1 - 0.04;
+  const topY = windowedBlock(f, u0, v0, u1, vb1, plazaY, 1, {
+    wall, trim, roof: wc(P.slate), piers: true, lit, boarded, entrance: false, clutter: false, floorH: FLOOR_H * 1.5,
+  }, seed);
+  const cv = (v0 + vb1) / 2;
+  const dr = Math.min(0.2, (u1 - u0) * 0.3, (vb1 - v0) * 0.32);
+  // Stepped octagonal drum (two set-backs) clears the 0.016 parapet
+  f.cyl(s, 0, topY, cv, dr * 1.18, 0.03, trim, 8);
+  f.cyl(s, 0, topY + 0.03, cv, dr * 1.08, 0.03, shade(trim, 0.95), 8);
+  domeOnDrum(f, 0, cv, topY + 0.06, dr * 0.92, 0.05, wall, wc(P.copperDark), false, boarded ? 0 : lit);
+  const portHalf = Math.min(0.18, (u1 - u0) * 0.3);
+  portico(f, -portHalf, portHalf, v1 + 0.02, 0.06, plazaY, FLOOR_H * 1.5, 6, trim, false, wc(P.slate));
+  if (!boarded) {
+    lampPost(f, -portHalf - 0.05, hv - 0.05, plazaY, 0.085, lit > 0);
+    lampPost(f, portHalf + 0.05, hv - 0.05, plazaY, 0.085, lit > 0);
+  }
+}
+
+/** Temple B (the `shrine` type, era >= 2): three-tier pagoda on a stylobate, lacquer columns, gold finial. */
+function shrinePagoda(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const lacquer = wc(CIV.lacquer);
+  const roof = wc(CIV.pagodaRoof);
+  const sty = plinth(f, -hu + 0.1, -hv + 0.1, hu - 0.1, hv - 0.1, 0.014, 0.024, wc(P.marble[0]), 0);
+
+  let y = sty;
+  let w = Math.min(hu, hv) * 0.42;
+  let ridge = y;
+  for (let k = 0; k < 3; k++) {
+    const wh = k === 0 ? 0.13 : 0.075;
+    f.rbox(s, -w, -w, w, w, y, wh, wc(CIV.templeWall));
+    for (const a of [-1, 1]) for (const b of [-1, 1]) f.cyl(s, a * (w + 0.004), y, b * (w + 0.004), 0.011, wh, lacquer, 6);
+    if (k === 0) {
+      archFace(f, on ? f.b.e : s, 0, w, 0, 1, 0, Math.min(0.045, w * 0.3), y, y + 0.1, on ? WARM_GLOW : wc(P.door), on ? 0.85 : 0, 0.005);
+    }
+    ridge = pitchedRoof(f, -w, -w, w, w, y + wh, 0.07, roof, { kind: 'hip', overhang: 0.04, trim: lacquer });
+    y = y + wh + 0.035;
+    w *= 0.72;
+  }
+  f.cyl(f.b.m, 0, ridge - 0.01, 0, 0.007, 0.12, P.gold, 6);
+  for (const ry of [0.03, 0.055, 0.08]) f.cyl(f.b.m, 0, ridge - 0.01 + ry, 0, 0.016, 0.006, P.gold, 6);
+
+  // Front gate: two lacquer posts and a double lintel
+  const gv = hv - 0.05;
+  for (const sg of [-1, 1]) f.box(s, sg * 0.1, 0.014, gv, 0.018, 0.16, 0.018, lacquer);
+  f.box(s, 0, 0.174, gv, 0.27, 0.014, 0.022, lacquer, { top: wc(rgb('#2f2a28')) });
+  f.box(s, 0, 0.14, gv, 0.2, 0.01, 0.014, lacquer);
+
+  if (!boarded) {
+    brazier(f, -hu + 0.12, hv - 0.08, 0.014, 0.85, lit > 0);
+    brazier(f, hu - 0.12, hv - 0.08, 0.014, 0.85, lit > 0);
+  }
 }
 
 export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
