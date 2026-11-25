@@ -12,7 +12,7 @@ This round fixes all of that in three parts, built in parallel and merged on thi
 
 | Part | Module | Tuning table | Tests |
 |---|---|---|---|
-| Growth | `src/sim/civAi.ts` (planning and recruitment) | `AI_GROWTH_CFG` | `aiGrowth.test.ts` (10) |
+| Growth | `src/sim/civAi.ts` (planning and recruitment) | `AI_GROWTH_CFG` | `aiGrowth.test.ts` (12) |
 | Rivalry and war | `src/sim/aiRivalry.ts` (new) | `AI_RIVALRY_CFG` | `aiRivalry.test.ts` (15) |
 | Rival news | `src/sim/rivalNews.ts` (new) | constants at the top | `rivalNews.test.ts` (8) |
 
@@ -29,7 +29,13 @@ None of it acts for the player's civ, apart from news written *to* the player.
   - Service and economy targets are `1 + floor(pop / N)` with a cap. For example: a school per 250 pop (max 8), a market per 200 (max 10), a hospital per 400 (max 6), barracks per 500 (max 6).
   - Housing is skipped on 1 plan in 3, so it can't crowd out services.
 - **Imports.** A civ short only of wood or stone pays the gap in Gold (5 per unit, keeping 200 in reserve). This uses the same `payWithImports` as the highway bypasses. When the first wish can't be paid for or sited, the next one is tried in the same tick.
-- **More towns.** Town-hall cap is `2 + floor(pop / 900)`, up to 5. A site is tried every 6th tick.
+- **More towns.** Town-hall cap is `2 + floor(pop / 900)`, up to 5. A site is tried every 6th tick, and at once when the town is full (below).
+- **Full towns found new ones.** When an ordinary building finds no site, the build loop marks the plan `crowded` and the next wish is a new town hall, on any tick.
+  - Before this, a full town kept wishing for houses, markets and schools it had no room for. Those five failures used up the loop's tries (`maxBuilds + 2`) before it reached the town hall, about 30 places down the list, so the civ never grew again.
+  - Seen on seed 2026 after `main` was merged in: Azurea froze at pop 2,009 and 1 town from tick ~85, with 14k Gold and a free town-hall site. With the fix it has 5 towns and ~13k pop by tick 300.
+- **Farms follow hunger.** Farms are capped at 10 while food is plentiful. Once the reserve covers fewer than 80 ticks of eating (`foodRunwayTicks`), the cap becomes `10 + pop / 250`, up to 70.
+  - People eat 0.045 food per tick each, so a 14k city eats ~630 per tick, far more than 10 farms grow. Big civs used to run dry around tick 320.
+  - Now Sylvan's reserve falls ~90 per tick at 15k pop instead of ~340, and Azurea's holds steady.
 - **Bigger armies, and a fixed unit cap.**
   - Per-civ army cap is `34 + 8×era + pop/80 (≤ 40) + 2 per barracks`, hard-capped at 80.
   - The world cap of 240 now counts only civ-owned, non-vehicle units. The old check counted ~80 wildlife and traffic vehicles, so it was full by tick ~30 and no civ could ever replace a loss. That is also why wars never had consequences.
@@ -101,6 +107,7 @@ The war code adds under 1 ms. At normal speed a world tick runs every 1.35 s, so
 
 ## Knobs
 
+- **AI food:** `foodRunwayTicks`, `popPerHungryFarm` and `maxHungryFarms` in `AI_GROWTH_CFG`.
 - **AI too strong or too weak:** the `scale` table and `popPer*` values in `AI_GROWTH_CFG` (bigger numbers mean fewer services per person, so less growth), and `doubleBuildGold` / `tripleBuildGold`.
 - **More or fewer wars:** `declareThreshold`, `declareChance`, `rivalFocusGain`, and `doctrineGainMult` in `AI_RIVALRY_CFG`.
 - **Shorter or longer wars:** `exhaustionBase` and `exhaustionCasualtyMult`, `sueForPeaceStrengthRatio`, and `truceTicks`.
@@ -110,6 +117,7 @@ The war code adds under 1 ms. At normal speed a world tick runs every 1.35 s, so
 
 - Spread the per-structure upkeep across ticks, or move the macro tick to a worker, so 3× speed stays smooth with big AI cities.
 - Naval invasions, so island maps get wars too.
+- Population levels off at ~13–15k once a civ has 5 full towns. Raising `maxTownHalls`, or letting towns build taller, would lift that ceiling.
 - Gold still piles up (130–150k by tick 300). Add a sink: AI wonders, mercenaries, or bribes for peace.
 - Rival news could report wars and armies on the march using `getAiCampaignInfo()`.
 - When an AI that started a war sues for peace or reaches exhaustion, the player's relation also returns to neutral. The player can re-declare. Consider a "refuse peace" choice.

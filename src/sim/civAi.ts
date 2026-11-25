@@ -2983,6 +2983,14 @@ export const AI_GROWTH_CFG = {
   /** Farm cap for computer civs (2 + pop / 24, was capped at 7). */
   farmCap: 10,
   /**
+   * Hungry farms: once a computer civ's food reserve covers fewer than `foodRunwayTicks` ticks of eating, its farm
+   * cap becomes `farmCap + pop / popPerHungryFarm` (up to `maxHungryFarms`). People eat 0.045/tick each, so a 14k
+   * city eats ~630/tick, far more than 10 farms grow; big civs used to run dry around tick 300.
+   */
+  foodRunwayTicks: 80,
+  popPerHungryFarm: 250,
+  maxHungryFarms: 70,
+  /**
    * Agent cap: base + era step, plus pop and barracks bonuses, hard-capped per civ. `civUnitCap` replaces the old
    * `ctx.units.length >= 240` test for civ spawns: that total includes ~80 ambient wildlife and traffic vehicles, so
    * it was already full by tick ~30 and froze every roster. It now counts civ-owned, non-vehicle units only.
@@ -3074,6 +3082,12 @@ export interface AiPlanOpts {
   tick: number;
   /** Site lookup shared with the build loop, so one planning pass searches each kind at most once. */
   siteFor?: (kind: StructureType) => Tile | null;
+  /**
+   * Set by the build loop once an ordinary building found no site this tick: the town has no free lots left.
+   * A computer civ that may still found towns then tries a new town hall first instead of waiting for its
+   * every-Nth-tick attempt, which a full town's other (site-less) wishes could crowd out for good.
+   */
+  crowded?: boolean;
 }
 
 /**
@@ -3112,7 +3126,16 @@ export function chooseAiBuild(
     era >= 3 && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
   const tallTowns = cpu && have('town_hall', stat.halls) < aiTownHallCap(pop, true);
 
-  pick('farm', have('farm', stat.farms) < Math.min(cpu ? AI_GROWTH_CFG.farmCap : 7, 2 + Math.floor(pop / 24)));
+  // A full town (see AiPlanOpts.crowded) founds a new one before anything else
+  pick('town_hall', !!o.crowded && tallTowns && era >= 2);
+  const eating = sys.foodConsumedPerTick ?? 0;
+  const hungry = cpu && eating > 0 && civ.food < eating * AI_GROWTH_CFG.foodRunwayTicks;
+  const farmCap = !cpu
+    ? 7
+    : hungry
+      ? Math.min(AI_GROWTH_CFG.maxHungryFarms, AI_GROWTH_CFG.farmCap + Math.floor(pop / AI_GROWTH_CFG.popPerHungryFarm))
+      : AI_GROWTH_CFG.farmCap;
+  pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
   pick(housingKind, nearCap && housingTurn);
   pick('lumber_camp', have('lumber_camp', stat.mills) < tgt('lumberCamp'));
   pick('workshop', have('workshop', stat.workshops) < tgt('workshop'));
@@ -4038,6 +4061,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         return siteCache.get(k) ?? null;
       };
       let built = 0;
+      let crowded = false;
       // A pick that cannot be afforded or sited is skipped so the next wish still gets its chance this tick
       for (let attempt = 0; attempt < maxBuilds + 2 && built < maxBuilds; attempt++) {
         if (stat.blueprints + built >= blueprintCap) break;
@@ -4047,6 +4071,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           skip,
           tick: ctx.totalTicks,
           siteFor,
+          crowded,
         });
         if (!desired) break;
         const def = STRUCTURE_DEFS[desired];
@@ -4060,6 +4085,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         const site = siteFor(desired);
         if (!site) {
           skip.add(desired);
+          if (desired !== 'town_hall') crowded = true;
           continue;
         }
         if (inKind) {
