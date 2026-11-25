@@ -258,11 +258,34 @@ Each monster now has one body builder that takes a palette: `addDragon`, `addBeh
   - `v7_monsters_close.png` (land and sea close-ups);
   - `v7_titans.png` (the behemoths' back features).
 
+## Round 8: mage era variants
+`ERA_KIT` now maps the mage role too:
+- Age I `shaman`, Age II `oracle`, Age III the base `mage`, Age IV `technomancer`, Age V `astral_sage`.
+- Each is built on `addTrooper`'s robe option. The base wizard is untouched: all 68 earlier archetypes are byte-identical (geometry hash). 72 archetypes in total.
+
+| Archetype | Era | Tris | Look | Realm colour on |
+|-----------|-----|-----:|------|-----------------|
+| shaman | I | 356 | Hide robe, fur mantle, bone necklace, white face paint, deer-skull cap with **branching antlers**, gnarled staff with an animal skull and a **green spirit flame** | Robe, feather on the staff |
+| oracle | II | 308 | White linen robe with a gold hem, dark hair, **gold laurel wreath**, scroll, bronze staff with a **glowing sun disc** | **Himation** across the chest and down the back |
+| technomancer | IV | 396 | Long coat with a slate collar, wild white hair, **goggles with cyan lenses**, power gauntlet, **tesla rod** with three coil rings and a caged energy orb, **hovering drone** with a cyan eye and a red strobe | Coat, sleeves |
+| astral_sage | V | 360 | Marble robe with gold trim, long white beard, **crown of five glowing stars**, gold staff with an **orrery** (violet crystal, gold ring, orbiting star) | Tall mantle and collar, **front stole** |
+
+- **Glow:** the staff head is arcane (day and night) in every era.
+  - The technomancer's goggles, buckle and gauntlet use the lantern band (night only), and its drone light uses the strobe band, like the rest of Age IV.
+  - At night every mage reads as its staff light: a green flame, a gold sun, a violet crystal, a cyan coil or a crown of stars.
+- **Fixes from looking at the screenshots:**
+  - The astral sage showed almost no realm colour from the front (its mantle hangs behind). It now has a realm stole down the front of the robe.
+  - The technomancer was trimmed from 420 to 396 tris (two hair tufts).
+- **Tests:**
+  - `militaryUnitArch.test.ts` checks the 5-era mage mapping and puts the four variants in the budget and tint check.
+  - `r2_people_miracles_render.test.ts`: its era-4 mage now spawns `dynamic-technomancer`, it counts 72 archetypes, and the four variants are in the `animatedMinY` sweep.
+- **Lab captures:** `v8_mages_close.png`, `v8_mages_detail.png` and `v8_mages_night.png`.
+
 ## Not done / follow-ups
-- **Mage** has no era variants (wizards are timeless). Nothing else on the AD8 list is open.
+- None on the AD8 list. Every military role and monster has a look per era. Sapper, ranger, paladin and raider are deliberately era-less: they are role identities rather than era gear.
 
 ## Verification
-- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`. Round 3: 30 files, 635 tests pass; `npm run test:fast` (what CI runs) 152. Round 4, on `main` after the gameplay overhaul: 36 files, 682 tests; `test:fast` 199. Round 5: 36 files, 683 tests; `test:fast` 195. Round 6: the same 683 and 195. Round 7, on the latest `main`: 38 files, 696 tests; `test:fast` 206. Since PR #14, CI also runs the full suite, so `animatedMinY` is now checked on every push.
+- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`. Round 3: 30 files, 635 tests pass; `npm run test:fast` (what CI runs) 152. Round 4, on `main` after the gameplay overhaul: 36 files, 682 tests; `test:fast` 199. Round 5: 36 files, 683 tests; `test:fast` 195. Round 6: the same 683 and 195. Round 7, on the latest `main`: 43 files, 803 tests; `test:fast` 215. Round 8: 43 files, 804 tests; `test:fast` 216. Since PR #14, CI also runs the full suite, so `animatedMinY` is now checked on every push.
 - Visual check:
   - A throwaway lab page in `captures/military-units/` (git-ignored) renders every model with the real `getDynamicVehicleMaterial()`, in 4 realm colours, at game zoom (2.8) and close up.
   - It compares against `main` in a second worktree.

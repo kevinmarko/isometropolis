@@ -66,6 +66,10 @@ export type ArchetypeId =
   | 'leviathan'
   | 'abyssal_kraken'
   | 'void_kraken'
+  | 'shaman'
+  | 'oracle'
+  | 'technomancer'
+  | 'astral_sage'
   | 'interceptor'
   | 'celestial'
   | 'starbow'
@@ -136,6 +140,10 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'leviathan',
   'abyssal_kraken',
   'void_kraken',
+  'shaman',
+  'oracle',
+  'technomancer',
+  'astral_sage',
   'interceptor',
   'celestial',
   'starbow',
@@ -207,6 +215,10 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   leviathan: 12,
   abyssal_kraken: 12,
   void_kraken: 12,
+  shaman: 48,
+  oracle: 48,
+  technomancer: 48,
+  astral_sage: 48,
   interceptor: 64,
   celestial: 128,
   starbow: 96,
@@ -279,6 +291,10 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   leviathan: false,
   abyssal_kraken: false,
   void_kraken: false,
+  shaman: true,
+  oracle: true,
+  technomancer: true,
+  astral_sage: true,
   interceptor: true,
   celestial: true,
   starbow: true,
@@ -351,6 +367,10 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   leviathan: true,
   abyssal_kraken: true,
   void_kraken: true,
+  shaman: true,
+  oracle: true,
+  technomancer: true,
+  astral_sage: true,
   interceptor: true,
   celestial: true,
   starbow: true,

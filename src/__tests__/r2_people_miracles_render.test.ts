@@ -224,7 +224,7 @@ function assertValidBatch(batch: GeoBatch, label: string): void {
 
 describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', () => {
   it('R2: all 35 dynamic archetypes have finite geometry, grounded min.y, and articulated aLimb attributes', () => {
-    expect(ARCHETYPE_IDS.length).toBe(68);
+    expect(ARCHETYPE_IDS.length).toBe(72);
     const geos = createArchetypeGeometries();
     const waterIds = new Set(['ferry', 'cargo_ship', 'boat', 'warship', 'aegis_cruiser', 'canoe', 'trireme', 'dreadnought', 'kraken', 'leviathan', 'abyssal_kraken', 'void_kraken']);
 
@@ -317,7 +317,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
       ['sapper', 28.5, 22.5, 'dynamic-sapper'],
       ['archer', 22.5, 23.5, 'dynamic-marksman'],
       ['ranger', 23.5, 23.5, 'dynamic-ranger'],
-      ['mage', 24.5, 23.5, 'dynamic-mage'],
+      ['mage', 24.5, 23.5, 'dynamic-technomancer'],
       ['cavalry', 25.5, 23.5, 'dynamic-interceptor'],
       ['paladin', 26.5, 23.5, 'dynamic-paladin'],
       ['avatar', 27.5, 23.5, 'dynamic-avatar'],
@@ -884,6 +884,10 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
       'bowman',
       'chariot',
       'tribal_rider',
+      'shaman',
+      'oracle',
+      'technomancer',
+      'astral_sage',
       'wyrm',
       'sky_drake',
       'star_wyrm',
