@@ -1,0 +1,384 @@
+import {
+  getDepartmentBudgetMult,
+  isMultiTile,
+  isMultiTilePrimary,
+} from './constants.ts';
+import { getSeasonalModifiers } from './seasons.ts';
+import type {
+  Civilization,
+  GridCrisisStatus,
+  GridPriorityMode,
+  Tile,
+  UtilityPeakReport,
+  WaterPressureStatus,
+  WorldContext,
+} from '../types.ts';
+
+export interface GridPriorityDef {
+  id: GridPriorityMode;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  summary: string;
+}
+
+export const GRID_PRIORITY_ORDER: readonly GridPriorityMode[] = [
+  'balanced',
+  'protect_homes',
+  'protect_industry',
+  'emergency_peaking',
+];
+
+export const GRID_PRIORITY_DEFS: Record<GridPriorityMode, GridPriorityDef> = {
+  balanced: {
+    id: 'balanced',
+    label: '⚖️ Balanced Load-Shedding',
+    shortLabel: '⚖️ Balanced',
+    icon: '⚖️',
+    summary: 'Shares brownout strain evenly across industry and homes when overloaded.',
+  },
+  protect_homes: {
+    id: 'protect_homes',
+    label: '🏠 Residential Priority',
+    shortLabel: '🏠 Homes First',
+    icon: '🏠',
+    summary:
+      'Shields residential health and appeal (0 health penalty), shedding industrial & commercial load first.',
+  },
+  protect_industry: {
+    id: 'protect_industry',
+    label: '🏭 Industrial Priority',
+    shortLabel: '🏭 Industry First',
+    icon: '🏭',
+    summary:
+      'Keeps factories running at near-full output (96%), shifting rolling brownouts onto homes (-3 to -6 health).',
+  },
+  emergency_peaking: {
+    id: 'emergency_peaking',
+    label: '🔥 Emergency Peaking Turbines',
+    shortLabel: '🔥 Peaking (+38%)',
+    icon: '🔥',
+    summary:
+      'Burns emergency treasury fuel to boost effective power capacity by +38% and avert Winter/Night brownouts.',
+  },
+};
+
+export function isValidGridPriorityMode(value: unknown): value is GridPriorityMode {
+  return (
+    value === 'balanced' ||
+    value === 'protect_homes' ||
+    value === 'protect_industry' ||
+    value === 'emergency_peaking'
+  );
+}
+
+export function formatGridStatusLabel(status: GridCrisisStatus): string {
+  switch (status) {
+    case 'nominal':
+      return 'Nominal';
+    case 'peaking_strain':
+      return 'Peaking Strain';
+    case 'rolling_brownouts':
+      return 'Rolling Brownouts';
+    case 'grid_blackout':
+      return 'Blackout';
+  }
+}
+
+export function formatWaterStatusLabel(status: WaterPressureStatus): string {
+  switch (status) {
+    case 'pressurized':
+      return 'Pressurized';
+    case 'summer_drawdown':
+      return 'Summer Drawdown';
+    case 'low_pressure':
+      return 'Low Pressure';
+  }
+}
+
+export interface UtilityPeakInputs {
+  basePowerCapacity: number;
+  powerDemand: number;
+  powerPlants: number;
+  powerStageActive: boolean;
+  buildingsTotal: number;
+  wateredBuildings?: number;
+  unwateredBuildings?: number;
+  utilBudgetMult?: number;
+  ownedTiles?: ReadonlyArray<Tile>;
+  substationCount?: number;
+  aqueductCount?: number;
+  domeCount?: number;
+  granaryCount?: number;
+  waterPipeCount?: number;
+}
+
+interface ScannedUtilityBuffers {
+  substationCount: number;
+  aqueductCount: number;
+  domeCount: number;
+  granaryCount: number;
+  waterPipeCount: number;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function scanCivUtilityBuffers(
+  ctx: WorldContext,
+  civId: number,
+  ownedTiles?: ReadonlyArray<Tile>
+): ScannedUtilityBuffers {
+  let substationCount = 0;
+  let aqueductCount = 0;
+  let domeCount = 0;
+  let granaryCount = 0;
+  let waterPipeCount = 0;
+
+  const visitTile = (t: Tile): void => {
+    if (t.ownerCivId !== civId) return;
+    if (t.waterPipe || (t.structure === 'aqueduct' && t.buildProgress >= 100)) {
+      waterPipeCount++;
+    }
+    if (t.structure === 'none' || t.buildProgress < 100) return;
+    if (isMultiTile(t) && !isMultiTilePrimary(t)) return;
+
+    if (t.structure === 'substation') substationCount++;
+    else if (t.structure === 'aqueduct') aqueductCount++;
+    else if (t.structure === 'botanical_dome') domeCount++;
+    else if (t.structure === 'granary') granaryCount++;
+  };
+
+  if (ownedTiles) {
+    for (let i = 0; i < ownedTiles.length; i++) {
+      visitTile(ownedTiles[i]);
+    }
+  } else {
+    const rows = ctx.tiles;
+    for (let y = 0; y < rows.length; y++) {
+      const row = rows[y];
+      for (let x = 0; x < row.length; x++) {
+        visitTile(row[x]);
+      }
+    }
+  }
+
+  return {
+    substationCount,
+    aqueductCount,
+    domeCount,
+    granaryCount,
+    waterPipeCount,
+  };
+}
+
+/**
+ * Pure peak-load power & seasonal water pressure evaluator.
+ * Evaluates Substation surge relays (+12% each up to +48%), Emergency Peaking Turbines (+38%),
+ * Winter/Night demand spikes, load-shedding policy trade-offs, and Summer Drought Drawdown.
+ */
+export function evaluateUtilityPeakCrises(
+  ctx: WorldContext,
+  civ: Civilization,
+  inputs: UtilityPeakInputs
+): UtilityPeakReport {
+  const priorityMode: GridPriorityMode = isValidGridPriorityMode(civ.gridPriorityMode)
+    ? civ.gridPriorityMode
+    : 'balanced';
+
+  const needScan =
+    inputs.substationCount === undefined ||
+    inputs.aqueductCount === undefined ||
+    inputs.domeCount === undefined ||
+    inputs.granaryCount === undefined ||
+    inputs.waterPipeCount === undefined;
+  const scanned = needScan
+    ? scanCivUtilityBuffers(ctx, civ.id, inputs.ownedTiles)
+    : null;
+
+  const substationCount = inputs.substationCount ?? scanned!.substationCount;
+  const aqueductCount = inputs.aqueductCount ?? scanned!.aqueductCount;
+  const domeCount = inputs.domeCount ?? scanned!.domeCount;
+  const granaryCount = inputs.granaryCount ?? scanned!.granaryCount;
+  const waterPipeCount = inputs.waterPipeCount ?? scanned!.waterPipeCount;
+
+  // Each completed substation adds +12% surge capacity buffer, capped at +48%
+  const substationBufferBonusPct = Math.min(48, Math.max(0, substationCount) * 12);
+  const bufferedPowerCap =
+    Math.max(0, inputs.basePowerCapacity) * (1 + substationBufferBonusPct / 100);
+  const peakingMult = priorityMode === 'emergency_peaking' ? 1.38 : 1.0;
+  const effectivePowerCap = Number((bufferedPowerCap * peakingMult).toFixed(1));
+
+  const hasGridActivity =
+    inputs.buildingsTotal > 0 && (inputs.powerStageActive || inputs.powerPlants > 0);
+  const powerLoadPct = hasGridActivity
+    ? Math.round((Math.max(0, inputs.powerDemand) / Math.max(1, effectivePowerCap)) * 100)
+    : 0;
+
+  let gridStatus: GridCrisisStatus = 'nominal';
+  if (inputs.powerStageActive && inputs.buildingsTotal > 0) {
+    if (inputs.powerPlants <= 0 || effectivePowerCap <= 0 || powerLoadPct > 135) {
+      gridStatus = 'grid_blackout';
+    } else if (powerLoadPct >= 106) {
+      gridStatus = 'rolling_brownouts';
+    } else if (powerLoadPct >= 86) {
+      gridStatus = 'peaking_strain';
+    } else {
+      gridStatus = 'nominal';
+    }
+  }
+
+  let brownoutBuildingCount = 0;
+  if (gridStatus === 'rolling_brownouts') {
+    const overloadFrac = clamp(
+      (inputs.powerDemand - effectivePowerCap) / Math.max(1, inputs.powerDemand),
+      0.06,
+      0.65
+    );
+    brownoutBuildingCount = Math.max(
+      1,
+      Math.min(inputs.buildingsTotal, Math.round(inputs.buildingsTotal * overloadFrac))
+    );
+  } else if (gridStatus === 'grid_blackout') {
+    if (effectivePowerCap <= 0) {
+      brownoutBuildingCount = inputs.buildingsTotal;
+    } else {
+      const overloadFrac = clamp(
+        (inputs.powerDemand - effectivePowerCap) / Math.max(1, inputs.powerDemand),
+        0.3,
+        1.0
+      );
+      brownoutBuildingCount = Math.max(
+        1,
+        Math.min(inputs.buildingsTotal, Math.round(inputs.buildingsTotal * overloadFrac))
+      );
+    }
+  }
+
+  // Emergency Peaking Turbines fuel burn based on surge overload above substation-buffered capacity
+  const overloadMw = Math.max(0, inputs.powerDemand - bufferedPowerCap);
+  const peakingFuelCostGold =
+    priorityMode === 'emergency_peaking' && (inputs.powerStageActive || inputs.powerPlants > 0)
+      ? Math.round(overloadMw * 0.35 + 3.5)
+      : 0;
+
+  // Policy-specific industrial output & residential health consequences
+  let industrialOutputMult = 1.0;
+  let residentialHealthDelta = 0;
+
+  if (gridStatus === 'rolling_brownouts') {
+    const severity = clamp((powerLoadPct - 106) / 29, 0, 1);
+    switch (priorityMode) {
+      case 'protect_homes':
+        industrialOutputMult = Number((0.82 - severity * 0.14).toFixed(2)); // 0.68..0.82
+        residentialHealthDelta = 0;
+        break;
+      case 'protect_industry':
+        industrialOutputMult = 0.96;
+        residentialHealthDelta = -Math.round(3 + severity * 3); // -3..-6
+        break;
+      case 'emergency_peaking':
+        industrialOutputMult = Number((0.92 - severity * 0.06).toFixed(2));
+        residentialHealthDelta = -Math.round(1 + severity);
+        break;
+      case 'balanced':
+      default:
+        industrialOutputMult = Number((0.88 - severity * 0.08).toFixed(2));
+        residentialHealthDelta = -Math.round(2 + severity * 2);
+        break;
+    }
+  } else if (gridStatus === 'grid_blackout') {
+    const hasAnyGeneration = inputs.powerPlants > 0 && effectivePowerCap > 0;
+    switch (priorityMode) {
+      case 'protect_homes':
+        industrialOutputMult = hasAnyGeneration ? 0.68 : 0.55;
+        residentialHealthDelta = hasAnyGeneration ? 0 : -3;
+        break;
+      case 'protect_industry':
+        industrialOutputMult = hasAnyGeneration ? 0.96 : 0.72;
+        residentialHealthDelta = -6;
+        break;
+      case 'emergency_peaking':
+        industrialOutputMult = hasAnyGeneration ? 0.84 : 0.65;
+        residentialHealthDelta = -3;
+        break;
+      case 'balanced':
+      default:
+        industrialOutputMult = hasAnyGeneration ? 0.72 : 0.6;
+        residentialHealthDelta = -5;
+        break;
+    }
+  }
+
+  // Summer Drought Drawdown & Reservoir/Aqueduct Water Pressure
+  const utilBudgetMult = inputs.utilBudgetMult ?? getDepartmentBudgetMult(civ, 'utilities');
+  const seasonMods = getSeasonalModifiers(ctx.season);
+  const waterCheckActive = civ.era >= 2 && civ.population >= 28 && inputs.buildingsTotal > 0;
+
+  let waterStatus: WaterPressureStatus = 'pressurized';
+  let lowPressureBuildingCount = 0;
+
+  if (waterCheckActive) {
+    const netPipeTiles = Math.max(0, waterPipeCount - aqueductCount);
+    const waterSupplyCap =
+      (22 +
+        aqueductCount * 26 +
+        domeCount * 22 +
+        granaryCount * 9 +
+        Math.min(26, netPipeTiles * 0.65)) *
+      utilBudgetMult;
+    const waterDemand = civ.population * seasonMods.waterDemandMult;
+    const waterLoadRatio = waterDemand / Math.max(1, waterSupplyCap);
+
+    if (
+      waterLoadRatio > 1.24 ||
+      (ctx.season === 'Summer' && waterLoadRatio > 1.15 && aqueductCount === 0)
+    ) {
+      waterStatus = 'low_pressure';
+      const deficitFrac = clamp(
+        (waterDemand - waterSupplyCap) / Math.max(1, waterDemand),
+        0.12,
+        0.75
+      );
+      lowPressureBuildingCount = Math.max(
+        1,
+        Math.min(inputs.buildingsTotal, Math.round(inputs.buildingsTotal * deficitFrac))
+      );
+    } else if (ctx.season === 'Summer' && waterLoadRatio > 0.95) {
+      waterStatus = 'summer_drawdown';
+      const deficitFrac = clamp((waterLoadRatio - 0.95) * 0.85, 0.06, 0.45);
+      lowPressureBuildingCount = Math.max(
+        1,
+        Math.min(inputs.buildingsTotal, Math.round(inputs.buildingsTotal * deficitFrac))
+      );
+    } else if (waterLoadRatio > 1.15) {
+      waterStatus = 'low_pressure';
+      const deficitFrac = clamp(
+        (waterDemand - waterSupplyCap) / Math.max(1, waterDemand),
+        0.08,
+        0.6
+      );
+      lowPressureBuildingCount = Math.max(
+        1,
+        Math.min(inputs.buildingsTotal, Math.round(inputs.buildingsTotal * deficitFrac))
+      );
+    }
+  }
+
+  return {
+    civId: civ.id,
+    gridStatus,
+    waterStatus,
+    priorityMode,
+    effectivePowerCap,
+    powerLoadPct,
+    substationCount,
+    substationBufferBonusPct,
+    brownoutBuildingCount,
+    lowPressureBuildingCount,
+    peakingFuelCostGold,
+    industrialOutputMult,
+    residentialHealthDelta,
+  };
+}

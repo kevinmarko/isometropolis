@@ -142,6 +142,7 @@ import {
   CONGESTION_TIER_DEFS,
   TRANSIT_SCHEDULE_ORDER,
 } from './transitEconomics.ts';
+import { GRID_PRIORITY_DEFS, isValidGridPriorityMode } from './gridCrises.ts';
 import {
   ActiveScenarioState,
   AdvisorPetition,
@@ -168,6 +169,7 @@ import {
   ElevationLevel,
   EraId,
   FactionId,
+  GridPriorityMode,
   HistorySample,
   InvasionEvent,
   InvasionKind,
@@ -1131,6 +1133,20 @@ export class WorldState implements WorldContext {
     );
     evaluateCitySystems(this, { reuseBorders: true });
     return civ.rushHourSurgeTolls;
+  }
+
+  public setGridPriorityMode(mode: GridPriorityMode, civId = this.chosenCivId): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ || !isValidGridPriorityMode(mode)) return false;
+    civ.gridPriorityMode = mode;
+    const def = GRID_PRIORITY_DEFS[mode];
+    this.addChronicle(
+      `${civ.name} set utility grid policy to ${def.label}.`,
+      mode === 'emergency_peaking' ? 'warn' : 'info',
+      civ.capital ?? undefined
+    );
+    evaluateCitySystems(this, { reuseBorders: true });
+    return true;
   }
 
   public setBrushSize(size: 1 | 3 | 5): void {
@@ -5233,6 +5249,10 @@ export class WorldState implements WorldContext {
         diplomacyStandings: cloneDiplomacyStandings(c.diplomacyStandings),
         regionalCompetition: c.regionalCompetition ? { ...c.regionalCompetition } : undefined,
         regionalTrophies: c.regionalTrophies ?? 0,
+        gridPriorityMode: isValidGridPriorityMode(c.gridPriorityMode)
+          ? c.gridPriorityMode
+          : 'balanced',
+        utilityPeakReport: c.utilityPeakReport ? { ...c.utilityPeakReport } : undefined,
       })),
       units: this.units.map((u) => ({ ...u })),
       weather: this.weather.map((w) => ({ ...w })),
@@ -5489,6 +5509,10 @@ export class WorldState implements WorldContext {
         diplomacyStandings: cloneDiplomacyStandings(c.diplomacyStandings),
         regionalCompetition: c.regionalCompetition ? { ...c.regionalCompetition } : undefined,
         regionalTrophies: typeof c.regionalTrophies === 'number' ? c.regionalTrophies : 0,
+        gridPriorityMode: isValidGridPriorityMode(c.gridPriorityMode)
+          ? c.gridPriorityMode
+          : 'balanced',
+        utilityPeakReport: c.utilityPeakReport ? { ...c.utilityPeakReport } : undefined,
       };
     });
     this.districts = Array.isArray(snap.districts)

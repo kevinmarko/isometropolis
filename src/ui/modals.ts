@@ -1,5 +1,12 @@
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
-import { ORDINANCE_DEFS } from '../sim/citySystems.ts';
+import { CitySystemsReport, ORDINANCE_DEFS } from '../sim/citySystems.ts';
+import {
+  GRID_PRIORITY_DEFS,
+  GRID_PRIORITY_ORDER,
+  evaluateUtilityPeakCrises,
+  formatGridStatusLabel,
+  formatWaterStatusLabel,
+} from '../sim/gridCrises.ts';
 import {
   BRIDGE_KIND_DEFS,
   BRIDGE_KIND_ORDER,
@@ -72,6 +79,7 @@ import {
   DistrictSpecialization,
   EraId,
   FactionId,
+  GridPriorityMode,
   HistorySample,
   InvasionKind,
   MAP_SIZE,
@@ -424,6 +432,21 @@ export class ModalsController {
       const target = e.target as HTMLElement | null;
       if (!target || typeof target.closest !== 'function') return;
 
+      const gridBtn = target.closest<HTMLButtonElement>('button[data-grid-priority]');
+      if (gridBtn?.dataset.gridPriority) {
+        const mode = gridBtn.dataset.gridPriority as GridPriorityMode;
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        if (state.setGridPriorityMode(mode, chosen.id)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            `Grid load policy set to ${GRID_PRIORITY_DEFS[mode].label}.`,
+            mode === 'emergency_peaking' ? 'thunder' : 'click'
+          );
+        }
+        return;
+      }
+
       const lobbyBtn = target.closest<HTMLButtonElement>('button[data-lobby-faction]');
       if (lobbyBtn?.dataset.lobbyFaction) {
         const fid = lobbyBtn.dataset.lobbyFaction as FactionId;
@@ -738,6 +761,8 @@ export class ModalsController {
     this.progTransit.value = Math.min(100, sys.transitPct);
     this.valTransit.textContent = `${sys.transitPct}% Transit · ${sys.servicePct}% Svc`;
 
+    this.renderGridPrioritySection(state, chosen, sys);
+
     if (this.cityTransitBody) {
       const cStats = chosen.commuteStats ?? state.commuteStatsByCiv.get(chosen.id);
       const civLines = state.transitLines.filter((l) => l.civId === chosen.id);
@@ -990,6 +1015,98 @@ export class ModalsController {
         </tr>`
       )
       .join('');
+  }
+
+  private renderGridPrioritySection(
+    state: WorldState,
+    chosen = state.getChosenCiv(),
+    sys?: CitySystemsReport
+  ): void {
+    let section = document.getElementById('city-grid-priority-section') as HTMLElement | null;
+    if (!section && typeof document.createElement === 'function') {
+      section = document.createElement('section');
+      section.id = 'city-grid-priority-section';
+      section.className = 'modal-section';
+      const metersEl =
+        document.getElementById('city-meters-grid') ??
+        (typeof this.progPower?.closest === 'function'
+          ? this.progPower.closest('.city-meters-grid')
+          : null);
+      const metersSection =
+        metersEl && typeof metersEl.closest === 'function' ? metersEl.closest('section') : null;
+      const transitSection = document.getElementById('city-transit-section');
+      if (metersSection?.parentElement) {
+        metersSection.parentElement.insertBefore(section, metersSection.nextSibling);
+      } else if (transitSection?.parentElement) {
+        transitSection.parentElement.insertBefore(section, transitSection);
+      } else {
+        const dlgBody =
+          typeof this.cityDialog.querySelector === 'function'
+            ? this.cityDialog.querySelector('.dialog-body')
+            : null;
+        dlgBody?.appendChild(section);
+      }
+    }
+    if (!section) return;
+
+    const seasonMods = getSeasonalModifiers(state.season);
+    const nightMods = getNightModifiers(state.dayTime);
+    const peak =
+      chosen.utilityPeakReport ??
+      evaluateUtilityPeakCrises(state, chosen, {
+        basePowerCapacity: sys?.powerCapacity ?? 0,
+        powerDemand: sys?.powerDemand ?? 1,
+        powerPlants: (sys?.powerCapacity ?? 0) > 0 ? 1 : 0,
+        powerStageActive: sys?.powerStageActive ?? (chosen.era >= 3 && chosen.population >= 40),
+        buildingsTotal: Math.max(1, chosen.cities.length),
+      });
+
+    const statusLabel = formatGridStatusLabel(peak.gridStatus);
+    const statusColor =
+      peak.gridStatus === 'nominal'
+        ? '#4ade80'
+        : peak.gridStatus === 'peaking_strain'
+          ? '#fbbf24'
+          : peak.gridStatus === 'rolling_brownouts'
+            ? '#fb923c'
+            : '#f87171';
+    const waterLabel = formatWaterStatusLabel(peak.waterStatus);
+    const waterColor =
+      peak.waterStatus === 'pressurized'
+        ? '#38bdf8'
+        : peak.waterStatus === 'summer_drawdown'
+          ? '#fbbf24'
+          : '#f87171';
+    const dayPhaseWord = nightMods.isNight
+      ? 'Night'
+      : nightMods.nightFactor > 0
+        ? 'Dusk/Dawn'
+        : 'Day';
+    const curDef = GRID_PRIORITY_DEFS[peak.priorityMode];
+    const modeBtnsHtml = GRID_PRIORITY_ORDER.map((mode) => {
+      const def = GRID_PRIORITY_DEFS[mode];
+      const active = mode === peak.priorityMode;
+      return `<button type="button" class="${active ? 'primary-btn' : 'mini-btn'}" data-grid-priority="${mode}" aria-pressed="${active ? 'true' : 'false'}" title="${esc(def.summary)}">${esc(def.label)}</button>`;
+    }).join('');
+
+    section.innerHTML = `
+      <div class="slider-header">
+        <h3>⚡ Peak-Load Grid &amp; Seasonal Pressure</h3>
+        <span class="tax-output" style="color:${statusColor};">${esc(statusLabel)} · ${peak.powerLoadPct}% Load</span>
+      </div>
+      <div class="regional-card" style="margin-top:6px;">
+        <div class="insp-k">
+          Grid Status: <strong style="color:${statusColor};">${esc(statusLabel)}</strong> (${(sys?.powerDemand ?? 0).toFixed(1)} / ${peak.effectivePowerCap.toFixed(1)} MW${peak.brownoutBuildingCount > 0 ? ` · ${peak.brownoutBuildingCount} brownouts` : ''}) · Multipliers: <strong>${esc(state.season)} ×${seasonMods.powerDemandMult.toFixed(2)} · ${dayPhaseWord} ×${nightMods.powerDemandMult.toFixed(2)}</strong>
+        </div>
+        <div class="insp-k" style="margin-top:4px;">
+          Substation Buffer: <strong>+${peak.substationBufferBonusPct}%</strong> (${peak.substationCount} relay${peak.substationCount === 1 ? '' : 's'}) · Water Pressure: <strong style="color:${waterColor};">${esc(waterLabel)}</strong>${peak.lowPressureBuildingCount > 0 ? ` (${peak.lowPressureBuildingCount} bldgs · Water ×${seasonMods.waterDemandMult.toFixed(2)})` : ` (Water ×${seasonMods.waterDemandMult.toFixed(2)})`} · Peaking Fuel: <strong>${peak.peakingFuelCostGold > 0 ? `-${peak.peakingFuelCostGold}🪙/t` : '0🪙/t'}</strong>
+        </div>
+        <div class="insp-k" style="margin-top:4px;">
+          Active Policy: <strong>${esc(curDef.label)}</strong> — Ind Output <strong>${Math.round(peak.industrialOutputMult * 100)}%</strong> · Res Health <strong>${peak.residentialHealthDelta >= 0 ? `+${peak.residentialHealthDelta}` : `${peak.residentialHealthDelta}`}</strong> · ${esc(curDef.summary)}
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${modeBtnsHtml}</div>
+      </div>
+    `;
   }
 
   private formatCharterBuffSummary(buff: {

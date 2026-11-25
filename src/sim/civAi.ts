@@ -1879,7 +1879,8 @@ function computeRawYields(
   const foodConsumed = sys.foodConsumedPerTick;
   const netFood = food - foodConsumed;
 
-  const indOutputMult = nightMods.industrialDayMult * deityMods.goodsOutputMult;
+  const gridIndMult = civ.utilityPeakReport?.industrialOutputMult ?? 1.0;
+  const indOutputMult = nightMods.industrialDayMult * deityMods.goodsOutputMult * gridIndMult;
   const wood =
     (1.2 +
       stat.mills * 3.0 +
@@ -1971,6 +1972,7 @@ function computeRawYields(
     : 0;
   const dealsEff = computeActiveDealsEffects(civ);
   const regionalCompGold = civ.regionalCompetition?.competitionGoldPerTick ?? 0;
+  const peakingFuelCost = civ.utilityPeakReport?.peakingFuelCostGold ?? 0;
   const baseNetGold =
     commercialGold +
     industrialAndCivicGold +
@@ -1985,7 +1987,8 @@ function computeRawYields(
     transitNet +
     dealsEff.goldPerTick +
     sys.taxGoldPerTick * exchangeGoldMult * factionMods.comTaxGoldMult -
-    sys.ordinanceUpkeepPerTick +
+    sys.ordinanceUpkeepPerTick -
+    peakingFuelCost +
     (civ.wonderBuilt ? 6 : 0);
   const gold = Math.max(
     0.2,
@@ -2422,6 +2425,26 @@ export function computeCityAttractiveness(
   const effTransit = clamp(sys.transitPct + charterMods.transitBoost, 0, 100);
   const effPollution = Math.max(0, sys.avgPollution + charterMods.pollDelta);
 
+  const peakReport = civ.utilityPeakReport;
+  const gridLivabilityDrag =
+    peakReport?.gridStatus === 'grid_blackout'
+      ? peakReport.priorityMode === 'protect_homes'
+        ? 5
+        : 14
+      : peakReport?.gridStatus === 'rolling_brownouts'
+        ? peakReport.priorityMode === 'protect_homes'
+          ? 2
+          : peakReport.priorityMode === 'protect_industry'
+            ? 9
+            : 6
+        : 0;
+  const waterLivabilityDrag =
+    peakReport?.waterStatus === 'low_pressure'
+      ? 4
+      : peakReport?.waterStatus === 'summer_drawdown'
+        ? 2
+        : 0;
+
   const livabilityScore = clamp(
     Math.round(
       effHealth * 0.46 +
@@ -2429,7 +2452,9 @@ export function computeCityAttractiveness(
         sys.educationLevel * 0.14 +
         effTransit * 0.14 -
         effPollution * 0.22 -
-        sys.avgCrime * 0.18
+        sys.avgCrime * 0.18 -
+        gridLivabilityDrag -
+        waterLivabilityDrag
     ),
     10,
     100
@@ -3172,7 +3197,11 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       Math.min(12, Math.floor((sys.unwateredBuildings + sys.unpoweredBuildings * 0.5) * 0.6)) -
       Math.max(0, (taxRate - 11) * 2) -
       stat.plaguedTiles * 8;
-    const clampedHealth = Math.max(0, Math.min(100, rawHealth));
+    const peakHealthDelta = civ.utilityPeakReport?.residentialHealthDelta ?? 0;
+    const clampedHealth = Math.max(
+      0,
+      Math.min(100, Math.min(100, rawHealth) + peakHealthDelta)
+    );
     civ.health = Math.max(
       0,
       Math.min(100, Math.round(civ.health * 0.5 + clampedHealth * 0.5) + factionMods.healthRecoveryBonus)

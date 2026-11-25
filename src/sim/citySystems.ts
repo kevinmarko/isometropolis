@@ -26,6 +26,7 @@ import {
   type CivLaborInput,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
+import { evaluateUtilityPeakCrises } from './gridCrises.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { getDistrictStreetReliefMult } from './transitEconomics.ts';
 import {
@@ -3383,17 +3384,27 @@ export function evaluateCitySystems(
     const avgPollution =
       acc.landTileCount > 0 ? Math.round(acc.pollSum / acc.landTileCount) : 0;
 
+    const waterStageActive = civ.era >= 2 && civ.population >= 24;
+    const powerStageActive = civ.era >= 3 && civ.population >= 40;
     const utilBudgetMult = getDepartmentBudgetMult(civ, 'utilities');
     const powerDemand = Number(
       (Math.max(1, acc.rawPowerDemandUnits) * seasonMods.powerDemandMult * nightMods.powerDemandMult).toFixed(1)
     );
-    const powerCapacity = Number((acc.powerPlants * (45 + civ.era * 12) * utilBudgetMult).toFixed(1));
-    const powerLoadPct =
-      powerCapacity > 0
-        ? Math.round((powerDemand / powerCapacity) * 100)
-        : acc.buildingsTotal > 0
-          ? 100
-          : 0;
+    const basePowerCapacity = Number((acc.powerPlants * (45 + civ.era * 12) * utilBudgetMult).toFixed(1));
+    const peakReport = evaluateUtilityPeakCrises(ctx, civ, {
+      basePowerCapacity,
+      powerDemand,
+      powerPlants: acc.powerPlants,
+      powerStageActive,
+      buildingsTotal: acc.buildingsTotal,
+      wateredBuildings: acc.wateredBuildings,
+      unwateredBuildings: acc.unwateredBuildings,
+      utilBudgetMult,
+      ownedTiles,
+    });
+    civ.utilityPeakReport = peakReport;
+    const powerCapacity = peakReport.effectivePowerCap;
+    const powerLoadPct = peakReport.powerLoadPct;
 
     const neighborContracts = evaluateNeighborContracts(borderConnections, civ, {
       goodsProduced: acc.goodsProduced,
@@ -3459,8 +3470,6 @@ export function evaluateCitySystems(
 
     const totalShortages =
       acc.unroadedBuildings + acc.unwateredBuildings + acc.unpoweredBuildings + acc.joblessBuildings;
-    const waterStageActive = civ.era >= 2 && civ.population >= 24;
-    const powerStageActive = civ.era >= 3 && civ.population >= 40;
     const districtCount = ctx.districts.filter((d) => d.civId === civ.id).length;
     const civBorderCount = borderConnections.filter((c) => c.civId === civ.id).length;
 
