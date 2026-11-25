@@ -1,3 +1,4 @@
+import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
 import { generateOracleReports } from './advisors.ts';
 import {
   checkAndAdvanceEra,
@@ -426,6 +427,7 @@ export class WorldState implements WorldContext {
   public pendingDilemmas: CivicDilemma[] = [];
   public activeDilemma: CivicDilemma | null = null;
   public resolvedDilemmaIds: string[] = [];
+  public rivalNews?: RivalNewsState;
   public pendingPetition: AdvisorPetition | null = null;
   public activeScenario: ActiveScenarioState | null = null;
   public newsFeed: NewsHeadline[] = [];
@@ -1967,6 +1969,7 @@ export class WorldState implements WorldContext {
     }
 
     evaluateScenarioProgress(this);
+    stepRivalNews(this);
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
     return { eraAdvanced };
@@ -4974,6 +4977,7 @@ export class WorldState implements WorldContext {
           }
         : null,
       resolvedDilemmaIds: [...this.resolvedDilemmaIds],
+      rivalNews: this.rivalNews ? JSON.parse(JSON.stringify(this.rivalNews)) : undefined,
       pendingPetition: this.pendingPetition ? { ...this.pendingPetition } : null,
       activeScenario: this.activeScenario
         ? {
@@ -5237,6 +5241,7 @@ export class WorldState implements WorldContext {
     this.resolvedDilemmaIds = Array.isArray(snap.resolvedDilemmaIds)
       ? [...snap.resolvedDilemmaIds]
       : [];
+    this.rivalNews = snap.rivalNews ? JSON.parse(JSON.stringify(snap.rivalNews)) : undefined;
     this.pendingPetition = snap.pendingPetition ? { ...snap.pendingPetition } : null;
     this.activeScenario = snap.activeScenario
       ? {

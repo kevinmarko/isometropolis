@@ -1029,6 +1029,7 @@ export interface WorldSnapshot {
   borderConnections?: BorderEdgeConnection[];
   activeDilemma?: CivicDilemma | null;
   resolvedDilemmaIds?: string[];
+  rivalNews?: import('./sim/rivalNews.ts').RivalNewsState;
   deityAspect?: DeityAspectId | null;
   festivalTimer?: number;
   festivalCooldown?: number;
