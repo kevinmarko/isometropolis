@@ -1,0 +1,516 @@
+/**
+ * ux-tooling: rotation tween maths (incl. picking mid-swing), 3D data-overlay colour ramps and layer behaviour,
+ * click-picking of cars/people, the follow camera's ground correction and the tour's show-once logic.
+ * Pure / light-weight only (no WorldState), so it runs in the `fast` project.
+ */
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import {
+  ROTATION_TWEEN_MS,
+  RotationTween,
+  applyViewYaw,
+  easeInOutCubic,
+  pickGroundAtScreen,
+  shortestRotationSteps,
+  tweenedCamera,
+  yawDeltaForRotation,
+} from '../render3d/cameraTween.ts';
+import { cameraLookTarget, syncIsoCamera } from '../render3d/isoCamera.ts';
+import {
+  DataOverlays3D,
+  OVERLAY_REFRESH_SEC,
+  OVERLAY_VERSION_MIN_SEC,
+  TINT_RADIUS,
+  buildTintGeometry,
+  buildTrafficGeometry,
+  isOverlayRoadTile,
+  landValueColor,
+  pollutionColor,
+  tintValue,
+  trafficColor,
+} from '../render3d/overlays3d.ts';
+import { isPickablePool, pickDynamicAt, trackDynamic, worldToScreen } from '../render3d/dynamicPicker.ts';
+import { groundPointUnder } from '../render/followCam.ts';
+import { TOUR_SEEN_KEY, TOUR_STEPS, TourController, hasSeenTour, markTourSeen, type StorageLike, type TourStep } from '../ui/tour.ts';
+import { formatDayTime } from '../ui/uxTooling.ts';
+import { centerCameraOnTile, screenToTileElevated } from '../render/isoMath.ts';
+import { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { CameraState, MAP_SIZE, Tile } from '../types.ts';
+
+const VW = 1280;
+const VH = 800;
+
+function camAt(tx: number, ty: number, rotation: 0 | 1 | 2 | 3, zoom = 1.2): CameraState {
+  const cam: CameraState = { x: 0, y: 0, zoom, rotation };
+  centerCameraOnTile(cam, tx, ty);
+  return cam;
+}
+
+function project(camera: THREE.Camera, p: THREE.Vector3): { x: number; y: number } {
+  return worldToScreen(camera, p, VW, VH);
+}
+
+/** Flat MAP_SIZE² grass grid (a few fields only; enough for the terrain cache and the overlays). */
+function flatTiles(elevation = 0): Tile[][] {
+  const rows: Tile[][] = [];
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row: Tile[] = [];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      row.push({ x, y, elevation, terrain: 'grass', structure: 'none', level: 0, hp: 0, maxHp: 0 } as unknown as Tile);
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+// --------------------------------------------------------------------------------------------- rotation tween
+describe('ux-tooling: rotation tween maths', () => {
+  it('each 90 degree step is a quarter turn, and opposite steps cancel', () => {
+    for (let r = 0; r < 4; r++) {
+      expect(Math.abs(yawDeltaForRotation(r, (r + 1) % 4))).toBeCloseTo(Math.PI / 2, 9);
+      expect(yawDeltaForRotation(r, (r + 1) % 4)).toBeCloseTo(-yawDeltaForRotation((r + 1) % 4, r), 9);
+      expect(yawDeltaForRotation(r, r)).toBe(0);
+    }
+  });
+
+  it('applying the full yaw (and target offset) to the new heading reproduces the old heading camera exactly', () => {
+    for (let from = 0; from < 4; from++) {
+      for (const d of [1, -1]) {
+        const to = (from + d + 4) % 4;
+        const oldCam = new THREE.OrthographicCamera();
+        const newCam = new THREE.OrthographicCamera();
+        // cam.x/y are view-grid coordinates, so the same tile centred at two headings gives slightly different
+        // look targets: the offset carries the difference (as in main.ts rotateCamera).
+        const c0 = camAt(120, 120, from as 0);
+        const c1 = camAt(120, 120, to as 0);
+        const t0 = syncIsoCamera(oldCam, c0, VW, VH);
+        const t1 = syncIsoCamera(newCam, c1, VW, VH);
+        applyViewYaw(newCam, t1, yawDeltaForRotation(from, to), { x: t0.x - t1.x, z: t0.z - t1.z });
+        const p = new THREE.Vector3(117.3, 0.4, 125.8);
+        const a = project(oldCam, p);
+        const b = project(newCam, p);
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1e-6 * VW + 1e-3);
+      }
+    }
+  });
+
+  it('shortestRotationSteps picks the short way round', () => {
+    expect(shortestRotationSteps(0, 0)).toBe(0);
+    expect(shortestRotationSteps(0, 1)).toBe(1);
+    expect(shortestRotationSteps(0, 3)).toBe(-1);
+    expect(shortestRotationSteps(1, 0)).toBe(-1);
+    expect(shortestRotationSteps(3, 1)).toBe(2);
+    expect(shortestRotationSteps(3, 0)).toBe(1);
+  });
+
+  it('easeInOutCubic is clamped, monotonic and symmetric', () => {
+    expect(easeInOutCubic(-1)).toBe(0);
+    expect(easeInOutCubic(0)).toBe(0);
+    expect(easeInOutCubic(0.5)).toBeCloseTo(0.5, 12);
+    expect(easeInOutCubic(1)).toBe(1);
+    expect(easeInOutCubic(2)).toBe(1);
+    let prev = 0;
+    for (let i = 1; i <= 100; i++) {
+      const v = easeInOutCubic(i / 100);
+      expect(v).toBeGreaterThanOrEqual(prev);
+      expect(v + easeInOutCubic(1 - i / 100)).toBeCloseTo(1, 12);
+      prev = v;
+    }
+  });
+
+  it('decays the yaw and look-target offset to zero over the tween duration', () => {
+    const tw = new RotationTween();
+    expect(tw.active(0)).toBe(false);
+    tw.start(0, 1, 1000, ROTATION_TWEEN_MS, { x: 10, z: 20 }, { x: 11, z: 19.5 });
+    expect(tw.active(1000)).toBe(true);
+    expect(tw.yawAt(1000)).toBeCloseTo(yawDeltaForRotation(0, 1), 12);
+    expect(tw.offsetAt(1000)).toEqual({ x: -1, z: 0.5 });
+    const mid = tw.yawAt(1000 + ROTATION_TWEEN_MS / 2);
+    expect(Math.abs(mid)).toBeCloseTo(Math.PI / 4, 9);
+    expect(tw.yawAt(1000 + ROTATION_TWEEN_MS)).toBe(0);
+    expect(tw.offsetAt(1000 + ROTATION_TWEEN_MS)).toEqual({ x: 0, z: 0 });
+    expect(tw.active(1000 + ROTATION_TWEEN_MS + 1)).toBe(false);
+  });
+
+  it('retargeting mid-flight keeps the drawn view continuous (no jump on a second key press)', () => {
+    const tw = new RotationTween();
+    const c0 = camAt(110, 130, 0);
+    const c1 = { ...c0, rotation: 1 as const };
+    centerCameraOnTile(c1, 111, 129);
+    const c2 = { ...c1, rotation: 2 as const };
+    centerCameraOnTile(c2, 112, 128);
+    tw.start(0, 1, 0, 300, cameraLookTarget(c0), cameraLookTarget(c1));
+    const t = 120;
+    const before = tweenedCamera(new THREE.OrthographicCamera(), c1, VW, VH, tw.yawAt(t), tw.offsetAt(t));
+    tw.start(1, 2, t, 300, cameraLookTarget(c1), cameraLookTarget(c2));
+    const after = tweenedCamera(new THREE.OrthographicCamera(), c2, VW, VH, tw.yawAt(t), tw.offsetAt(t));
+    for (const p of [new THREE.Vector3(110, 0, 130), new THREE.Vector3(118, 1.2, 124)]) {
+      const a = project(before, p);
+      const b = project(after, p);
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1e-3);
+    }
+  });
+
+  it('the first tween frame shows the old view, even though rotateCameraBy moved the look target', () => {
+    const c0 = camAt(120, 120, 0);
+    c0.x += 7; // look target off a tile centre, as after panning
+    const c1 = { ...c0, rotation: 1 as const };
+    centerCameraOnTile(c1, 120, 120); // what rotateCameraBy does: re-centre on the tile
+    const tw = new RotationTween();
+    tw.start(0, 1, 0, 300, cameraLookTarget(c0), cameraLookTarget(c1));
+    const oldView = new THREE.OrthographicCamera();
+    syncIsoCamera(oldView, c0, VW, VH);
+    const first = tweenedCamera(new THREE.OrthographicCamera(), c1, VW, VH, tw.yawAt(0), tw.offsetAt(0));
+    const yawOnly = tweenedCamera(new THREE.OrthographicCamera(), c1, VW, VH, tw.yawAt(0));
+    const p = new THREE.Vector3(123, 0, 117);
+    const a = project(oldView, p);
+    const b = project(first, p);
+    const c = project(yawOnly, p);
+    expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1e-3);
+    expect(Math.hypot(a.x - c.x, a.y - c.y)).toBeGreaterThan(5); // without the offset the picture would jump
+  });
+});
+
+describe('ux-tooling: picking stays correct during the rotation tween', () => {
+  const hills = (x: number, z: number) => 0.6 + 0.8 * Math.sin(x * 0.3) * Math.cos(z * 0.21);
+
+  it('a click on the drawn position of a ground point picks that point, at any tween phase', () => {
+    const c1 = camAt(120, 120, 1);
+    const tw = new RotationTween();
+    tw.start(0, 1, 0, 300, { x: 119.4, z: 121.2 }, cameraLookTarget(c1));
+    const cam3 = new THREE.OrthographicCamera();
+    for (const t of [0, 40, 150, 260, 300]) {
+      tweenedCamera(cam3, c1, VW, VH, tw.yawAt(t), tw.offsetAt(t));
+      for (const [x, z] of [[120.5, 120.5], [114.2, 126.7], [127.9, 113.1]]) {
+        const p = new THREE.Vector3(x, hills(x, z), z);
+        const s = project(cam3, p);
+        const hit = pickGroundAtScreen(cam3, s.x, s.y, VW, VH, hills);
+        expect(Math.hypot(hit.x - x, hit.z - z)).toBeLessThan(0.02);
+      }
+    }
+  });
+
+  it('at rest, the ray picker agrees with the legacy screen->tile picker on flat ground', () => {
+    const tiles = flatTiles(0);
+    for (const rot of [0, 1, 2, 3] as const) {
+      const cam = camAt(128, 124, rot, 1.4);
+      const cam3 = new THREE.OrthographicCamera();
+      syncIsoCamera(cam3, cam, VW, VH);
+      const edge = (v: number) => Math.abs(v - Math.round(v)) < 0.01;
+      let agree = 0;
+      let n = 0;
+      for (let sy = 60; sy < VH; sy += 97) {
+        for (let sx = 40; sx < VW; sx += 113) {
+          const legacy = screenToTileElevated(sx, sy, tiles, cam, VW, VH);
+          const hit = pickGroundAtScreen(cam3, sx, sy, VW, VH, () => 0);
+          n++;
+          if (legacy.tx === Math.floor(hit.x) && legacy.ty === Math.floor(hit.z)) agree++;
+          // the sample grid lands a few clicks exactly on a tile border, where either answer is right
+          else expect(edge(hit.x) || edge(hit.z)).toBe(true);
+        }
+      }
+      expect(agree / n).toBeGreaterThan(0.9);
+    }
+  });
+});
+
+// --------------------------------------------------------------------------------------------- overlays
+describe('ux-tooling: 3D data overlay colour mapping', () => {
+  const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+
+  it('ramps hit their end stops and clamp out-of-range input', () => {
+    expect(near(trafficColor(0), [0.13, 0.77, 0.37])).toBe(true);
+    expect(near(trafficColor(1), [0.62, 0.05, 0.2])).toBe(true);
+    expect(near(trafficColor(-3), trafficColor(0))).toBe(true);
+    expect(near(trafficColor(7), trafficColor(1))).toBe(true);
+    expect(near(landValueColor(1.5), landValueColor(1))).toBe(true);
+    expect(near(pollutionColor(-1), pollutionColor(0))).toBe(true);
+  });
+
+  it('traffic goes green -> amber -> red as load rises', () => {
+    const free = trafficColor(0.05);
+    const busy = trafficColor(0.38);
+    const jam = trafficColor(0.7);
+    expect(free[1]).toBeGreaterThan(free[0]); // green dominant
+    expect(busy[0]).toBeGreaterThan(0.8); // amber: high red and green
+    expect(busy[1]).toBeGreaterThan(0.6);
+    expect(jam[0]).toBeGreaterThan(jam[1] * 2); // red dominant
+  });
+
+  it('interpolates continuously (no seams between stops) and stays in 0..1', () => {
+    for (const f of [trafficColor, landValueColor, pollutionColor]) {
+      let prev = f(0);
+      for (let i = 1; i <= 200; i++) {
+        const c = f(i / 200);
+        for (let k = 0; k < 3; k++) {
+          expect(c[k]).toBeGreaterThanOrEqual(0);
+          expect(c[k]).toBeLessThanOrEqual(1);
+          expect(Math.abs(c[k] - prev[k])).toBeLessThan(0.06);
+        }
+        prev = c;
+      }
+    }
+  });
+
+  it('only land tiles carry a tint; land value defaults to a neutral 40', () => {
+    const land = { elevation: 1, terrain: 'grass' } as unknown as Tile;
+    expect(tintValue(land, 'landValue')).toBeCloseTo(0.4, 9);
+    expect(tintValue({ ...land, landValue: 90 } as Tile, 'landValue')).toBeCloseTo(0.9, 9);
+    expect(tintValue({ ...land, pollution: 25 } as Tile, 'pollution')).toBeCloseTo(0.25, 9);
+    expect(tintValue({ elevation: 0, terrain: 'water' } as unknown as Tile, 'landValue')).toBeNaN();
+    expect(tintValue(undefined, 'pollution')).toBeNaN();
+  });
+
+  it('road detection covers bridges and highway decks but not buried tunnels', () => {
+    expect(isOverlayRoadTile({ structure: 'road' } as Tile)).toBe(true);
+    expect(isOverlayRoadTile({ structure: 'bridge' } as Tile)).toBe(true);
+    expect(isOverlayRoadTile({ structure: 'none', elevatedDeck: { kind: 'highway' } } as unknown as Tile)).toBe(true);
+    expect(isOverlayRoadTile({ structure: 'road', isTunnel: true } as Tile)).toBe(false);
+    expect(isOverlayRoadTile({ structure: 'villa' } as unknown as Tile)).toBe(false);
+  });
+});
+
+describe('ux-tooling: 3D data overlays are a separate layer', () => {
+  const tiles = flatTiles(1);
+  for (let x = 100; x < 110; x++) {
+    tiles[120][x].structure = 'road';
+    tiles[120][x].trafficLoad = (x - 100) * 10;
+  }
+  tiles[125][105].pollution = 60;
+  const mesh = new TerrainMeshCache();
+  mesh.rebuildIfNeeded(tiles, 1);
+
+  it('builds one traffic quad per road tile with load-coloured vertices', () => {
+    const g = buildTrafficGeometry(tiles, mesh);
+    expect(g.tileCount).toBe(10);
+    expect(g.indices.length).toBe(10 * 6);
+    expect(g.positions.every(Number.isFinite)).toBe(true);
+    // first road tile (load 0) is green, last (load 90) is red
+    const first = Array.from(g.colors.slice(0, 3));
+    const last = Array.from(g.colors.slice(g.colors.length - 4, g.colors.length - 1));
+    expect(first[1]).toBeGreaterThan(first[0]);
+    expect(last[0]).toBeGreaterThan(last[1]);
+  });
+
+  it('pollution tint skips clean land and stays inside the view window', () => {
+    const g = buildTintGeometry(tiles, mesh, 'pollution', { x0: 95, y0: 115, x1: 115, y1: 135 });
+    expect(g.tileCount).toBeGreaterThan(0);
+    expect(g.tileCount).toBeLessThanOrEqual(9); // the polluted tile and the neighbours its corners bleed into
+    for (let i = 0; i < g.positions.length; i += 3) {
+      expect(g.positions[i]).toBeGreaterThanOrEqual(95);
+      expect(g.positions[i]).toBeLessThanOrEqual(116);
+    }
+  });
+
+  it('lives in its own scene group, never touches the tiles, fades in and rate-limits version-driven rebuilds', () => {
+    const scene = new THREE.Scene();
+    const ov = new DataOverlays3D(scene);
+    const group = scene.getObjectByName('data-overlays-3d')!;
+    expect(group).toBe(ov.group);
+    expect(group.children.every((m) => (m as THREE.Mesh).material && !(m as THREE.Mesh).castShadow)).toBe(true);
+    const snapshot = JSON.stringify(tiles[120].slice(100, 110));
+    const traffic = group.children.find((m) => m.name === 'overlay-traffic') as THREE.Mesh;
+    const off = { traffic: false, landValue: false, pollution: false };
+    const on = { ...off, traffic: true };
+
+    ov.update(tiles, mesh, 1, off, 10, 0.016, 105, 120);
+    expect(traffic.visible).toBe(false);
+    expect(ov.triangleCount('traffic')).toBe(0);
+
+    ov.update(tiles, mesh, 1, on, 10.0, 0.016, 105, 120);
+    const geo1 = traffic.geometry;
+    expect(ov.triangleCount('traffic')).toBe(20);
+    for (let t = 10.016; t < 10.5; t += 0.016) ov.update(tiles, mesh, 1, on, t, 0.016, 105, 120);
+    expect((traffic.material as THREE.MeshBasicMaterial).opacity).toBe(1);
+    expect(traffic.visible).toBe(true);
+
+    // a version bump right after a build waits for OVERLAY_VERSION_MIN_SEC; then rebuilds
+    ov.update(tiles, mesh, 2, on, 10.1, 0.016, 105, 120);
+    expect(traffic.geometry).toBe(geo1);
+    ov.update(tiles, mesh, 2, on, 10 + OVERLAY_VERSION_MIN_SEC + 0.01, 0.016, 105, 120);
+    const geo2 = traffic.geometry;
+    expect(geo2).not.toBe(geo1);
+    // steady version: only the periodic refresh rebuilds
+    ov.update(tiles, mesh, 2, on, 10 + OVERLAY_VERSION_MIN_SEC + 0.5, 0.016, 105, 120);
+    expect(traffic.geometry).toBe(geo2);
+    ov.update(tiles, mesh, 2, on, 10 + OVERLAY_VERSION_MIN_SEC + OVERLAY_REFRESH_SEC + 0.02, 0.016, 105, 120);
+    expect(traffic.geometry).not.toBe(geo2);
+
+    expect(JSON.stringify(tiles[120].slice(100, 110))).toBe(snapshot);
+    ov.dispose();
+    expect(scene.getObjectByName('data-overlays-3d')).toBeUndefined();
+  });
+
+  it('builds tints a few rows per frame (no one-frame hitch) and only shows them once complete', () => {
+    const scene = new THREE.Scene();
+    const ov = new DataOverlays3D(scene);
+    ov.tintSliceMs = 0; // worst case: exactly one tile row per update
+    const lv = ov.group.children.find((m) => m.name === 'overlay-landValue') as THREE.Mesh;
+    const flags = { traffic: false, landValue: true, pollution: false };
+    const cx = 128;
+    const cz = 124;
+    let frames = 0;
+    let t = 20;
+    ov.update(tiles, mesh, 1, flags, t, 0.016, cx, cz);
+    frames++;
+    expect(ov.triangleCount('landValue')).toBe(0); // first frame: one row built, nothing swapped in yet
+    expect(lv.visible).toBe(false); // no fading in of an empty mesh
+    while (ov.triangleCount('landValue') === 0 && frames < 500) {
+      t += 0.016;
+      ov.update(tiles, mesh, 1, flags, t, 0.016, cx, cz);
+      frames++;
+    }
+    const rows = 2 * TINT_RADIUS + 1;
+    expect(frames).toBeGreaterThanOrEqual(rows); // spread over (at least) one update per row ...
+    expect(frames).toBeLessThanOrEqual(rows + 2); // ... and never restarted while in progress
+    const sync = buildTintGeometry(tiles, mesh, 'landValue', { x0: cx - TINT_RADIUS, x1: cx + TINT_RADIUS, y0: cz - TINT_RADIUS, y1: cz + TINT_RADIUS });
+    expect(ov.triangleCount('landValue')).toBe(sync.indices.length / 3); // identical result to the one-shot build
+    for (let k = 0; k < 40; k++) ov.update(tiles, mesh, 1, flags, (t += 0.016), 0.016, cx, cz); // ~120 ms ease to full
+    expect(lv.visible).toBe(true);
+    expect((lv.material as THREE.MeshBasicMaterial).opacity).toBe(1);
+    ov.dispose();
+  });
+});
+
+// --------------------------------------------------------------------------------------------- click-follow
+describe('ux-tooling: picking cars and people', () => {
+  const makePool = (name: string, positions: Array<[number, number, number]>) => {
+    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial(), 8);
+    im.name = name;
+    im.count = positions.length;
+    positions.forEach(([x, y, z], i) => im.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, y, z)));
+    return im;
+  };
+
+  it('returns the WORLD position of the clicked car (regression: projection used to clobber it)', () => {
+    const root = new THREE.Group();
+    root.add(makePool('dynamic-sedan', [[116.3, 0.35, 128.6], [119, 0.35, 124]]));
+    const camera = new THREE.OrthographicCamera();
+    syncIsoCamera(camera, camAt(117, 127, 0, 2.4), VW, VH);
+    const s = project(camera, new THREE.Vector3(116.3, 0.39, 128.6));
+    const hit = pickDynamicAt(root, camera, s.x, s.y, VW, VH);
+    expect(hit).not.toBeNull();
+    expect(hit!.kind).toBe('sedan');
+    expect(hit!.x).toBeCloseTo(116.3, 4);
+    expect(hit!.y).toBeCloseTo(0.35, 4);
+    expect(hit!.z).toBeCloseTo(128.6, 4);
+    expect(trackDynamic(root, 'sedan', hit!.x + 0.2, hit!.z)).toEqual({ x: expect.closeTo(116.3, 4), y: expect.closeTo(0.35, 4), z: expect.closeTo(128.6, 4) });
+  });
+
+  it('ignores ambient pools (wakes, trails, birds, boats) that have nothing to follow', () => {
+    for (const n of ['dynamic-wakes', 'dynamic-night-trails', 'dynamic-birds-0', 'dynamic-sailboats', 'dynamic-kayaks']) {
+      expect(isPickablePool(n)).toBe(false);
+    }
+    for (const n of ['dynamic-sedan', 'dynamic-bus', 'dynamic-pedestrian', 'dynamic-tram']) expect(isPickablePool(n)).toBe(true);
+    const root = new THREE.Group();
+    root.add(makePool('dynamic-wakes', [[116.3, 0.0, 128.6]]));
+    const camera = new THREE.OrthographicCamera();
+    syncIsoCamera(camera, camAt(117, 127, 0, 2.4), VW, VH);
+    const s = project(camera, new THREE.Vector3(116.3, 0.04, 128.6));
+    expect(pickDynamicAt(root, camera, s.x, s.y, VW, VH)).toBeNull();
+  });
+
+  it('the follow camera centres an elevated car where it is drawn, not on the ground below it', () => {
+    for (const rot of [0, 1, 2, 3]) {
+      const camera = new THREE.OrthographicCamera();
+      syncIsoCamera(camera, camAt(120, 120, rot as 0), VW, VH);
+      const car = new THREE.Vector3(121.2, 1.6, 118.4);
+      const [gx, gz] = groundPointUnder(car.x, car.y, car.z, rot);
+      const a = project(camera, car);
+      const b = project(camera, new THREE.Vector3(gx, 0, gz));
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1e-3);
+    }
+  });
+});
+
+// --------------------------------------------------------------------------------------------- tour
+class MemStorage implements StorageLike {
+  public readonly data = new Map<string, string>();
+  getItem(k: string): string | null {
+    return this.data.get(k) ?? null;
+  }
+  setItem(k: string, v: string): void {
+    this.data.set(k, v);
+  }
+}
+
+describe('ux-tooling: onboarding tour shows once', () => {
+  const run = (storage: StorageLike | null) => {
+    const seen: string[] = [];
+    let ended: boolean | null = null;
+    const tc = new TourController({ onStep: (s: TourStep) => seen.push(s.id), onEnd: (c) => (ended = c) }, TOUR_STEPS, storage);
+    return { tc, seen, ended: () => ended };
+  };
+
+  it('is unseen on a fresh profile and remembered after finishing', () => {
+    const st = new MemStorage();
+    expect(hasSeenTour(st)).toBe(false);
+    const { tc, seen, ended } = run(st);
+    tc.start();
+    for (let i = 0; i < TOUR_STEPS.length; i++) tc.next();
+    expect(seen).toEqual(TOUR_STEPS.map((s) => s.id));
+    expect(ended()).toBe(true);
+    expect(tc.active).toBe(false);
+    expect(st.getItem(TOUR_SEEN_KEY)).toBe('1');
+    expect(hasSeenTour(st)).toBe(true);
+  });
+
+  it('skipping also counts as seen (never nag twice)', () => {
+    const st = new MemStorage();
+    const { tc, ended } = run(st);
+    tc.start();
+    tc.next();
+    tc.skip();
+    expect(ended()).toBe(false);
+    expect(hasSeenTour(st)).toBe(true);
+  });
+
+  it('nothing is marked seen while the tour is still running, and back stops at the first step', () => {
+    const st = new MemStorage();
+    const { tc, seen } = run(st);
+    tc.start();
+    tc.back();
+    expect(tc.index).toBe(0);
+    tc.next();
+    tc.back();
+    expect(seen).toEqual([TOUR_STEPS[0].id, TOUR_STEPS[1].id, TOUR_STEPS[0].id]);
+    expect(hasSeenTour(st)).toBe(false);
+  });
+
+  it('survives missing or throwing storage (private mode)', () => {
+    const throwing: StorageLike = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      },
+    };
+    expect(hasSeenTour(null)).toBe(false);
+    expect(hasSeenTour(throwing)).toBe(false);
+    expect(() => markTourSeen(throwing)).not.toThrow();
+    const { tc, ended } = run(throwing);
+    tc.start();
+    tc.skip();
+    expect(ended()).toBe(false);
+  });
+
+  it('every step targets a tile on the map, a valid heading and a sane zoom', () => {
+    for (const s of TOUR_STEPS) {
+      expect(s.focus.x).toBeGreaterThanOrEqual(0);
+      expect(s.focus.x).toBeLessThan(MAP_SIZE);
+      expect(s.focus.y).toBeGreaterThanOrEqual(0);
+      expect(s.focus.y).toBeLessThan(MAP_SIZE);
+      expect(s.focus.zoom).toBeGreaterThan(0.3);
+      if (s.rot !== undefined) expect([0, 1, 2, 3]).toContain(s.rot);
+    }
+  });
+
+  it('formats the time-of-day readout', () => {
+    expect(formatDayTime(0)).toBe('00:00');
+    expect(formatDayTime(0.5)).toBe('12:00');
+    expect(formatDayTime(0.75)).toBe('18:00');
+    expect(formatDayTime(1.25)).toBe('06:00');
+    expect(formatDayTime(-0.25)).toBe('18:00');
+  });
+});

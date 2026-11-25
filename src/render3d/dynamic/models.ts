@@ -7,8 +7,26 @@ import { RGB, V3, rgb, shade } from '../geoKit.ts';
 import { P } from '../buildings/kit.ts';
 import type { ArchetypeId } from './types.ts';
 import { createMilitaryGeometries } from './militaryModels.ts';
+import {
+  LOOK_BACKPACK,
+  LOOK_BAG,
+  LOOK_DOG,
+  LOOK_HAT,
+  LOOK_SEATED,
+  LOOK_STROLLER,
+  LOOK_UMBRELLA,
+  ROLE_ACCENT,
+  ROLE_COAT,
+  ROLE_DOG,
+  ROLE_HAIR,
+  ROLE_PLAIN,
+  ROLE_SKIN,
+  ROLE_TROUSER,
+  onlyIn,
+  peopleCode,
+} from './peopleLook.ts';
 
-class VehicleGeoBuilder {
+export class VehicleGeoBuilder {
   private pos: number[] = [];
   private nor: number[] = [];
   private col: number[] = [];
@@ -655,7 +673,7 @@ const STEEL_MID = rgb('#64748b');
 const GOLD_COL = rgb('#eab308');
 const CREAM_ROBE = rgb('#f4efe6');
 
-interface HumanoidOpts {
+export interface HumanoidOpts {
   robe?: boolean;
   coatCol?: RGB;
   coatTint?: number;
@@ -663,9 +681,23 @@ interface HumanoidOpts {
   hairCol?: RGB;
   helmet?: 'none' | 'safety' | 'mortarboard' | 'circlet' | 'steel' | 'hood' | 'wizard';
   prop?: 'none' | 'briefcase' | 'wrench' | 'ledger' | 'staff' | 'spear_shield' | 'bow_quiver' | 'mage_staff';
+  /**
+   * Civilian v2 figure with 8 per-instance looks (peopleLook.ts). When omitted the classic figure is
+   * built exactly as before, so existing callers (soldier, archer, mage, militaryModels.ts) don't shift.
+   * `helmet` / `prop` are ignored in v2; the civilian builders add their own headgear and props.
+   */
+  looks?: CivilianLooks;
 }
 
-function addHumanoidBase(b: VehicleGeoBuilder, opts: HumanoidOpts): void {
+/**
+ * Shared humanoid body. Default (no `looks`): the classic soldier-compatible figure, unchanged.
+ * With `looks`: the civilian v2 figure (inverted-taper torso, hair styles, per-look arms/legs).
+ */
+export function addHumanoidBase(b: VehicleGeoBuilder, opts: HumanoidOpts): void {
+  if (opts.looks) {
+    addCivilianFigure(b, opts, opts.looks);
+    return;
+  }
   const coatCol = opts.coatCol ?? WHITE;
   const coatTint = opts.coatTint ?? 1;
   const trouserCol = opts.trouserCol ?? TROUSER_COL;
@@ -752,62 +784,384 @@ function addHumanoidBase(b: VehicleGeoBuilder, opts: HumanoidOpts): void {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Civilian figure v2: one mesh, 8 looks (see peopleLook.ts). Skin, hair, trousers and accents
+// come from per-instance palettes; optional parts carry a hide mask and collapse in the shader.
+// ---------------------------------------------------------------------------------------------
+
+type Limb = readonly [number, number, number];
+export type HairStyle = 'short' | 'long' | 'bald';
+export type ArmPose = 'swing' | 'fwd';
+
+/** Per-look body configuration for a civilian mesh (8 entries each, indexed by look). */
+export interface CivilianLooks {
+  hair: readonly HairStyle[];
+  armR: readonly ArmPose[];
+  armL: readonly ArmPose[];
+  /** Looks drawn in the seated pose (thighs forward, shins down; seat contact at SEAT_HIP_Y). */
+  seated?: readonly number[];
+}
+
+/** Hide mask: hidden in every look where `vis(look)` is false. */
+function hideWhere(vis: (look: number) => boolean): number {
+  let m = 0;
+  for (let l = 0; l < 8; l++) if (!vis(l)) m |= 1 << l;
+  return m;
+}
+const ALL_HIDDEN = 0xff;
+
+const CIV_LEG_L: Limb = [1.0, 0.040, 0.002];
+const CIV_LEG_R: Limb = [-1.0, 0.040, 0.002];
+const CIV_ARM_L: Limb = [-0.85, 0.0705, 0];
+const CIV_ARM_R: Limb = [0.85, 0.0705, 0];
+const CIV_SHOULDER_X = 0.0195;
+const CIV_SHOULDER_Y = 0.0705;
+const CIV_SLEEVE = 0.0235;
+const CIV_HAND = 0.0068;
+/** Bottom of a hanging (swing-pose) hand. */
+const CIV_HAND_Y0 = CIV_SHOULDER_Y - CIV_SLEEVE - CIV_HAND;
+const CIV_ARM_FWD = (40 * Math.PI) / 180;
+const PROP_DARK = rgb('#2c2d33');
+
+/** Centre of a forward-posed hand (side -1 = left, +1 = right) for props held in front. */
+function civHandFwd(side: number): V3 {
+  const reach = CIV_SLEEVE + CIV_HAND * 0.5;
+  return [side * CIV_SHOULDER_X, CIV_SHOULDER_Y - Math.cos(CIV_ARM_FWD) * reach, Math.sin(CIV_ARM_FWD) * reach];
+}
+
+interface PartOpts {
+  top?: RGB;
+  side?: RGB;
+  t?: number;
+  limb?: Limb;
+}
+
+/** Oriented box: centre plus three right-handed half-extent axis vectors (same face order as box()). */
+function obox(b: VehicleGeoBuilder, c: V3, ex: V3, ey: V3, ez: V3, color: RGB, opts: PartOpts = {}): void {
+  const P3 = (sx: number, sy: number, sz: number): V3 => [
+    c[0] + sx * ex[0] + sy * ey[0] + sz * ez[0],
+    c[1] + sx * ex[1] + sy * ey[1] + sz * ez[1],
+    c[2] + sx * ex[2] + sy * ey[2] + sz * ez[2],
+  ];
+  const p000 = P3(-1, -1, -1), p100 = P3(1, -1, -1), p110 = P3(1, -1, 1), p010 = P3(-1, -1, 1);
+  const p001 = P3(-1, 1, -1), p101 = P3(1, 1, -1), p111 = P3(1, 1, 1), p011 = P3(-1, 1, 1);
+  const top = opts.top ?? color;
+  const side = opts.side ?? shade(color, 0.92);
+  const t = opts.t ?? 0;
+  const limb = opts.limb ?? ([0, 0, 0] as const);
+  b.quad(p001, p011, p111, p101, top, 0, t, limb);
+  b.quad(p010, p110, p111, p011, side, 0, t, limb);
+  b.quad(p100, p000, p001, p101, side, 0, t, limb);
+  b.quad(p110, p100, p101, p111, side, 0, t, limb);
+  b.quad(p000, p010, p011, p001, side, 0, t, limb);
+  b.quad(p000, p100, p110, p010, shade(side, 0.75), 0, t, limb);
+}
+
+/** Square-section rod from a to c (leashes, shafts, planks). */
+function rod(b: VehicleGeoBuilder, a: V3, c: V3, th: number, color: RGB, opts: PartOpts = {}): void {
+  const d: V3 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const len = Math.hypot(d[0], d[1], d[2]) || 1;
+  const u: V3 = [d[0] / len, d[1] / len, d[2] / len];
+  const ref: V3 = Math.abs(u[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  // x = ref × u (normalised), z = x × u  => (x, u, z) right-handed
+  let x: V3 = [ref[1] * u[2] - ref[2] * u[1], ref[2] * u[0] - ref[0] * u[2], ref[0] * u[1] - ref[1] * u[0]];
+  const xl = Math.hypot(x[0], x[1], x[2]) || 1;
+  x = [x[0] / xl, x[1] / xl, x[2] / xl];
+  const z: V3 = [x[1] * u[2] - x[2] * u[1], x[2] * u[0] - x[0] * u[2], x[0] * u[1] - x[1] * u[0]];
+  const h = th * 0.5;
+  obox(
+    b,
+    [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (a[2] + c[2]) / 2],
+    [x[0] * h, x[1] * h, x[2] * h],
+    [u[0] * len * 0.5, u[1] * len * 0.5, u[2] * len * 0.5],
+    [z[0] * h, z[1] * h, z[2] * h],
+    color,
+    opts
+  );
+}
+
+/** Static arm angled forward from the shoulder (sleeve + hand). */
+function armForward(b: VehicleGeoBuilder, side: number, sleeveCol: RGB, sleeveT: number, mask: number): void {
+  const ca = Math.cos(CIV_ARM_FWD), sa = Math.sin(CIV_ARM_FWD);
+  const down: V3 = [0, -ca, sa];
+  const at = (dist: number): V3 => [side * CIV_SHOULDER_X, CIV_SHOULDER_Y + down[1] * dist, down[2] * dist];
+  const axes = (hx: number, hy: number, hz: number): [V3, V3, V3] => [[hx, 0, 0], [0, ca * hy, -sa * hy], [0, sa * hz, ca * hz]];
+  const [sx, sy, sz] = axes(0.0039, CIV_SLEEVE * 0.5, 0.0044);
+  obox(b, at(CIV_SLEEVE * 0.5), sx, sy, sz, sleeveCol, { t: sleeveT });
+  const [hx, hy, hz] = axes(0.0036, CIV_HAND * 0.5, 0.0041);
+  obox(b, at(CIV_SLEEVE + CIV_HAND * 0.5), hx, hy, hz, WHITE, { t: peopleCode(ROLE_SKIN, mask) });
+}
+
+function addCivilianFigure(b: VehicleGeoBuilder, opts: HumanoidOpts, L: CivilianLooks): void {
+  const seated = new Set(L.seated ?? []);
+  const coatCol = opts.coatCol ?? WHITE;
+  const coatCode = (m = 0): number => peopleCode(opts.coatTint === 0 ? ROLE_PLAIN : ROLE_COAT, m);
+  const trCol = opts.trouserCol ?? WHITE;
+  const trCode = (m = 0): number => peopleCode(opts.trouserCol ? ROLE_PLAIN : ROLE_TROUSER, m);
+  const stand = hideWhere((l) => !seated.has(l));
+  const sit = hideWhere((l) => seated.has(l));
+
+  // Standing legs + shoes (minY === 0), contralateral swing
+  if (stand !== ALL_HIDDEN) {
+    for (const [sx, limb] of [[-1, CIV_LEG_L], [1, CIV_LEG_R]] as const) {
+      b.box(sx * 0.0062, 0, 0.0025, 0.0095, 0.0075, 0.0165, SHOE_COL, { t: peopleCode(ROLE_PLAIN, stand), limb });
+      b.box(sx * 0.0062, 0.0075, 0, 0.0092, 0.033, 0.0115, trCol, { t: trCode(stand), limb });
+    }
+  }
+  // Seated legs: thighs forward from the seat, shins down, feet together
+  if (sit !== ALL_HIDDEN) {
+    b.box(0, 0.034, 0.009, 0.021, 0.009, 0.024, trCol, { t: trCode(sit) });
+    b.box(0, 0.017, 0.0195, 0.020, 0.019, 0.010, trCol, { t: trCode(sit), top: shade(trCol, 0.9) });
+    b.box(0, 0.011, 0.023, 0.021, 0.0065, 0.016, SHOE_COL, { t: peopleCode(ROLE_PLAIN, sit) });
+  }
+
+  if (opts.robe) {
+    b.taperedBox(0, 0.012, 0, 0.036, 0.025, 0.028, 0.019, 0.032, 0, coatCol, { t: coatCode() });
+    b.taperedBox(0, 0.044, 0, 0.028, 0.019, 0.0315, 0.0185, 0.028, 0, coatCol, { t: coatCode() });
+    b.box(0, 0.042, 0, 0.0295, 0.005, 0.0205, BELT_COL, { t: peopleCode(ROLE_PLAIN) });
+  } else {
+    // Shoulders wider than hips (inverted taper) so the silhouette reads as a person, not a pin
+    b.taperedBox(0, 0.038, 0, 0.026, 0.0165, 0.0315, 0.0185, 0.034, 0, coatCol, { t: coatCode() });
+  }
+
+  // Arms: swinging (with hands) and/or static forward poses, per look
+  for (const side of [-1, 1] as const) {
+    const poses = side < 0 ? L.armL : L.armR;
+    const limb = side < 0 ? CIV_ARM_L : CIV_ARM_R;
+    const mSwing = hideWhere((l) => poses[l] === 'swing');
+    const mFwd = hideWhere((l) => poses[l] === 'fwd');
+    if (mSwing !== ALL_HIDDEN) {
+      b.box(side * CIV_SHOULDER_X, CIV_SHOULDER_Y - CIV_SLEEVE, 0, 0.0078, CIV_SLEEVE + 0.0005, 0.0088, coatCol, { t: coatCode(mSwing), limb });
+      b.box(side * CIV_SHOULDER_X, CIV_HAND_Y0, 0, 0.0072, CIV_HAND, 0.0082, WHITE, { t: peopleCode(ROLE_SKIN, mSwing), limb });
+    }
+    if (mFwd !== ALL_HIDDEN) armForward(b, side, coatCol, coatCode(mFwd), mFwd);
+  }
+
+  // Head (slightly large, miniature charm) + hair
+  b.box(0, 0.072, 0, 0.021, 0.022, 0.020, WHITE, { t: peopleCode(ROLE_SKIN) });
+  const hTop = hideWhere((l) => L.hair[l] !== 'bald');
+  const hShort = hideWhere((l) => L.hair[l] === 'short');
+  const hLong = hideWhere((l) => L.hair[l] === 'long');
+  if (hTop !== ALL_HIDDEN) b.box(0, 0.0895, -0.001, 0.0232, 0.007, 0.0222, WHITE, { t: peopleCode(ROLE_HAIR, hTop) });
+  if (hShort !== ALL_HIDDEN) b.box(0, 0.0785, -0.0094, 0.0228, 0.0145, 0.004, WHITE, { t: peopleCode(ROLE_HAIR, hShort) });
+  if (hLong !== ALL_HIDDEN) b.box(0, 0.063, -0.0098, 0.0236, 0.030, 0.005, WHITE, { t: peopleCode(ROLE_HAIR, hLong) });
+}
+
+function addUmbrella(b: VehicleGeoBuilder, mask: number): void {
+  const h = civHandFwd(1);
+  const apex: V3 = [0.005, 0.1215, 0.009];
+  rod(b, [h[0], h[1] - 0.003, h[2]], apex, 0.0022, PROP_DARK, { t: peopleCode(ROLE_PLAIN, mask) });
+  // Canopy: a shallow 7-panel cone (one triangle per panel; same winding as cylinderY sides)
+  const seg = 7, r = 0.033, cy = 0.109;
+  const tip: V3 = [apex[0], cy + 0.0125, apex[2]];
+  for (let i = 0; i < seg; i++) {
+    const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+    const b0: V3 = [apex[0] + Math.cos(a0) * r, cy, apex[2] + Math.sin(a0) * r];
+    const b1: V3 = [apex[0] + Math.cos(a1) * r, cy, apex[2] + Math.sin(a1) * r];
+    b.tri(b0, tip, b1, i % 2 ? shade(WHITE, 0.9) : WHITE, 0, peopleCode(ROLE_ACCENT, mask));
+  }
+}
+
+function addDogOnLeash(b: VehicleGeoBuilder, mask: number): void {
+  const dogT = peopleCode(ROLE_DOG, mask);
+  const dx = 0.031;
+  b.box(dx, 0.0095, 0.041, 0.0085, 0.009, 0.022, WHITE, { t: dogT });
+  b.box(dx, 0.0145, 0.055, 0.0085, 0.0095, 0.0095, WHITE, { t: dogT });
+  rod(b, [dx, 0.016, 0.031], [dx, 0.026, 0.025], 0.0026, WHITE, { t: dogT });
+  // Front and hind leg pairs swing in opposition with the owner's stride
+  b.box(dx, 0, 0.047, 0.0085, 0.0098, 0.0035, WHITE, { t: dogT, limb: [1.0, 0.0098, 0.047] });
+  b.box(dx, 0, 0.034, 0.0085, 0.0098, 0.0035, WHITE, { t: dogT, limb: [-1.0, 0.0098, 0.034] });
+  rod(b, civHandFwd(1), [dx, 0.021, 0.0535], 0.0013, PROP_DARK, { t: peopleCode(ROLE_PLAIN, mask) });
+}
+
+function addStroller(b: VehicleGeoBuilder, mask: number): void {
+  const acc = peopleCode(ROLE_ACCENT, mask);
+  const pl = peopleCode(ROLE_PLAIN, mask);
+  const h = civHandFwd(1);
+  const hz = h[2] + 0.002;
+  b.box(0, h[1] - 0.0015, hz, 0.036, 0.003, 0.003, PROP_DARK, { t: pl });
+  b.box(0, 0.015, 0.043, 0.020, 0.0155, 0.026, WHITE, { t: acc });
+  b.taperedBox(0, 0.0305, 0.0365, 0.020, 0.013, 0.016, 0.007, 0.011, -0.002, shade(WHITE, 0.82), { t: acc });
+  b.box(0, 0, 0.034, 0.022, 0.0085, 0.0075, TIRE, { t: pl });
+  b.box(0, 0, 0.052, 0.022, 0.0085, 0.0075, TIRE, { t: pl });
+}
+
+/** Bag carried in a swinging hand (side -1 left, +1 right). */
+function addHandBag(b: VehicleGeoBuilder, side: number, mask: number, role = ROLE_ACCENT, col: RGB = WHITE, sz = [0.0048, 0.0125, 0.0135]): void {
+  b.box(side * (CIV_SHOULDER_X + 0.0005), CIV_HAND_Y0 - sz[1] + 0.0025, 0.001, sz[0], sz[1], sz[2], col, {
+    t: peopleCode(role, mask),
+    limb: side < 0 ? CIV_ARM_L : CIV_ARM_R,
+  });
+}
+
+function addBackpack(b: VehicleGeoBuilder, mask: number, role = ROLE_ACCENT): void {
+  b.box(0, 0.045, -0.0128, 0.0205, 0.0235, 0.0085, WHITE, { t: peopleCode(role, mask) });
+}
+
+const S = 'short', LG = 'long', BALD = 'bald', SW = 'swing', FW = 'fwd';
+
+/**
+ * Pedestrian looks: 0 casual, 1 handbag, 2 cap, 3 umbrella, 4 backpack, 5 backpack + long hair,
+ * 6 handbag + cap, 7 seated. (Dog and stroller live in the commuter mesh: there are ~4x fewer
+ * commuters on screen, so their hidden triangles cost less there.)
+ */
+export const PEDESTRIAN_LOOKS: CivilianLooks = {
+  hair: [S, LG, S, LG, S, LG, S, LG],
+  armR: [SW, SW, SW, FW, SW, SW, SW, FW],
+  armL: [SW, SW, SW, SW, SW, SW, SW, FW],
+  seated: [LOOK_SEATED],
+};
+
 function buildPedestrian(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  addHumanoidBase(b, { helmet: 'none', prop: 'none' });
+  addHumanoidBase(b, { looks: PEDESTRIAN_LOOKS });
+  addHandBag(b, -1, onlyIn(LOOK_BAG, 6));
+  // Cap: crown + forward brim
+  b.box(0, 0.0935, -0.001, 0.0244, 0.0068, 0.0236, WHITE, { t: peopleCode(ROLE_ACCENT, onlyIn(LOOK_HAT, 6)) });
+  b.box(0, 0.0935, 0.0135, 0.0205, 0.0026, 0.0095, WHITE, { t: peopleCode(ROLE_ACCENT, onlyIn(LOOK_HAT, 6)) });
+  addUmbrella(b, onlyIn(LOOK_UMBRELLA));
+  addBackpack(b, onlyIn(LOOK_BACKPACK, 5));
   return b.toGeometry();
 }
+
+/**
+ * Commuter looks: 0-2 briefcase (2 + fedora), 3 umbrella, 4 backpack, 5 dog walker, 6 stroller,
+ * 7 seated + newspaper. Looks 5-6 drop the shirt and tie: pedestrians.ts dresses them casually.
+ */
+export const COMMUTER_LOOKS: CivilianLooks = {
+  hair: [S, LG, S, LG, S, LG, S, LG],
+  armR: [SW, SW, SW, FW, SW, FW, FW, FW],
+  armL: [SW, SW, SW, SW, SW, SW, FW, FW],
+  seated: [LOOK_SEATED],
+};
 
 function buildCommuter(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  addHumanoidBase(b, { trouserCol: rgb('#1e293b'), helmet: 'none', prop: 'briefcase' });
-  // Crisp collar lapel
-  b.box(0, 0.072, 0.009, 0.010, 0.005, 0.004, CREAM_ROBE);
+  addHumanoidBase(b, { looks: COMMUTER_LOOKS });
+  // Shirt front + tie under the suit jacket
+  const office = onlyIn(0, 1, 2, 3, 4, 7);
+  b.box(0, 0.058, 0.0086, 0.009, 0.0135, 0.0022, CREAM_ROBE, { t: peopleCode(ROLE_PLAIN, office) });
+  b.box(0, 0.0515, 0.0098, 0.0032, 0.0175, 0.0014, WHITE, { t: peopleCode(ROLE_ACCENT, office) });
+  addHandBag(b, 1, onlyIn(0, 1, 2), ROLE_PLAIN, LEATHER_DARK, [0.0062, 0.0165, 0.021]);
+  addHandBag(b, -1, onlyIn(LOOK_UMBRELLA), ROLE_PLAIN, LEATHER_DARK, [0.0062, 0.0165, 0.021]);
+  // Fedora
+  const felt = rgb('#2f2b29');
+  b.box(0, 0.0935, -0.001, 0.0225, 0.0095, 0.0215, felt, { t: peopleCode(ROLE_PLAIN, onlyIn(LOOK_HAT)) });
+  b.box(0, 0.0925, -0.001, 0.034, 0.0022, 0.032, shade(felt, 1.15), { t: peopleCode(ROLE_PLAIN, onlyIn(LOOK_HAT)) });
+  addUmbrella(b, onlyIn(LOOK_UMBRELLA));
+  addBackpack(b, onlyIn(LOOK_BACKPACK), ROLE_PLAIN);
+  addDogOnLeash(b, onlyIn(LOOK_DOG));
+  addStroller(b, onlyIn(LOOK_STROLLER));
+  // Newspaper across the lap when seated
+  b.box(0, 0.0465, 0.017, 0.03, 0.0018, 0.0145, rgb('#ece7dc'), { t: peopleCode(ROLE_PLAIN, onlyIn(LOOK_SEATED)) });
   return b.toGeometry();
 }
+
+/** Worker looks: hair short 0-3 / long 4-7; props wrench, toolbox, shoulder plank, clipboard. */
+export const WORKER_LOOKS: CivilianLooks = {
+  hair: [S, S, S, S, LG, LG, LG, LG],
+  armR: [SW, SW, FW, FW, SW, SW, FW, FW],
+  armL: [SW, SW, SW, SW, SW, SW, SW, SW],
+};
 
 function buildWorker(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  addHumanoidBase(b, { trouserCol: DENIM_COL, helmet: 'safety', prop: 'wrench' });
-  // Reflective safety belt band
-  b.box(0, 0.052, 0, 0.032, 0.005, 0.020, rgb('#fde047'));
+  addHumanoidBase(b, { trouserCol: DENIM_COL, looks: WORKER_LOOKS });
+  // Reflective vest band + hard hat
+  b.box(0, 0.052, 0, 0.0322, 0.0045, 0.0196, rgb('#fde047'), { t: peopleCode(ROLE_PLAIN) });
+  const hat = rgb('#f2b51d');
+  b.box(0, 0.0915, 0.0012, 0.0265, 0.0035, 0.028, shade(hat, 0.92), { t: peopleCode(ROLE_PLAIN) });
+  b.taperedBox(0, 0.095, 0, 0.0245, 0.0245, 0.017, 0.017, 0.009, 0, hat, { t: peopleCode(ROLE_PLAIN) });
+  // Wrench (swinging right hand)
+  b.box(CIV_SHOULDER_X, CIV_HAND_Y0 - 0.002, 0.008, 0.0045, 0.0055, 0.02, STEEL_LIGHT, { t: peopleCode(ROLE_PLAIN, onlyIn(0, 4)), limb: CIV_ARM_R });
+  // Toolbox (swinging left hand)
+  addHandBag(b, -1, onlyIn(1, 5), ROLE_PLAIN, rgb('#c2410c'), [0.0075, 0.012, 0.021]);
+  // Plank over the shoulder, steadied by the forward right hand
+  const hp = civHandFwd(1);
+  rod(b, [hp[0] - 0.002, hp[1] + 0.001, hp[2] + 0.016], [hp[0] - 0.004, 0.094, -0.036], 0.0052, P.woodLight, { t: peopleCode(ROLE_PLAIN, onlyIn(2, 6)) });
+  // Clipboard held in front
+  b.box(hp[0] - 0.006, hp[1] - 0.004, hp[2] + 0.004, 0.014, 0.017, 0.0024, rgb('#efe6d2'), { t: peopleCode(ROLE_PLAIN, onlyIn(3, 7)) });
   return b.toGeometry();
 }
+
+/** Scholar looks: hair varies; ledger (even looks) or scroll (odd looks). */
+export const SCHOLAR_LOOKS: CivilianLooks = {
+  hair: [S, S, LG, LG, S, LG, S, LG],
+  armR: [SW, SW, SW, SW, SW, SW, SW, SW],
+  armL: [SW, SW, SW, SW, SW, SW, SW, SW],
+};
 
 function buildScholar(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  addHumanoidBase(b, { robe: true, helmet: 'mortarboard', prop: 'ledger' });
+  addHumanoidBase(b, { robe: true, looks: SCHOLAR_LOOKS });
+  // Mortarboard + gold tassel
+  const navy = rgb('#1e293b');
+  b.box(0, 0.0895, -0.001, 0.0226, 0.0068, 0.0222, navy, { t: peopleCode(ROLE_PLAIN) });
+  b.box(0, 0.0963, 0, 0.031, 0.0032, 0.031, navy, { t: peopleCode(ROLE_PLAIN) });
+  b.box(0.0135, 0.0905, 0.0125, 0.0028, 0.0062, 0.0028, GOLD_COL, { t: peopleCode(ROLE_PLAIN) });
+  // Ledger in the left hand / scroll in the right hand
+  b.box(-CIV_SHOULDER_X - 0.0015, CIV_HAND_Y0 - 0.002, 0.006, 0.0105, 0.0045, 0.015, rgb('#f4ebdc'), { t: peopleCode(ROLE_PLAIN, onlyIn(0, 2, 4, 6)), limb: CIV_ARM_L, top: rgb('#7c2d12') });
+  rod(b, [CIV_SHOULDER_X, CIV_HAND_Y0 + 0.002, -0.006], [CIV_SHOULDER_X, CIV_HAND_Y0 + 0.002, 0.014], 0.0042, rgb('#efe2c4'), { t: peopleCode(ROLE_PLAIN, onlyIn(1, 3, 5, 7)), limb: CIV_ARM_R });
   return b.toGeometry();
 }
 
+/** Priest looks: short / long / bald; staff in most looks, an open book held forward in 4-5. */
+export const PRIEST_LOOKS: CivilianLooks = {
+  hair: [S, LG, BALD, S, LG, BALD, S, BALD],
+  armR: [SW, SW, SW, SW, FW, FW, SW, SW],
+  armL: [SW, SW, SW, SW, FW, FW, SW, SW],
+};
+
 function buildPriest(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  addHumanoidBase(b, { robe: true, coatCol: CREAM_ROBE, coatTint: 0, helmet: 'circlet', prop: 'staff' });
-  // Tintable ceremonial stole down the front
-  b.box(0, 0.022, 0.011, 0.010, 0.052, 0.004, WHITE, { t: 1 });
+  addHumanoidBase(b, { robe: true, coatCol: CREAM_ROBE, coatTint: 0, looks: PRIEST_LOOKS });
+  // Tintable ceremonial stole + gold circlet
+  b.box(0, 0.022, 0.0108, 0.0095, 0.05, 0.0035, WHITE, { t: peopleCode(ROLE_COAT) });
+  b.box(0, 0.0885, 0, 0.0226, 0.0038, 0.0216, GOLD_COL, { t: peopleCode(ROLE_PLAIN) });
+  // Staff + finial in the swinging right hand
+  const staffMask = onlyIn(0, 1, 2, 3, 6, 7);
+  b.cylinderY(CIV_SHOULDER_X + 0.003, 0.004, 0.006, 0.0025, 0.0025, 0.094, GOLD_COL, 5, 0, peopleCode(ROLE_PLAIN, staffMask), CIV_ARM_R);
+  b.box(CIV_SHOULDER_X + 0.003, 0.098, 0.006, 0.0085, 0.0085, 0.0085, GOLD_COL, { t: peopleCode(ROLE_PLAIN, staffMask), limb: CIV_ARM_R });
+  // Open book held in both forward hands
+  const hb = civHandFwd(1);
+  b.box(0, hb[1] + 0.001, hb[2] + 0.002, 0.026, 0.003, 0.016, rgb('#f6efe0'), { t: peopleCode(ROLE_PLAIN, onlyIn(4, 5)), side: rgb('#7c2d12') });
   return b.toGeometry();
 }
 
 function buildAvatar(): THREE.BufferGeometry {
+  // Radiant champion: civ-tinted tunic and cape (classic 0..1 tint, not the looks scheme), golden armour
   const b = new VehicleGeoBuilder();
-  const wingLimb: readonly [number, number, number] = [0.65, -0.095, 0];
-  // Tall radiant champion (minY === 0)
-  b.box(-0.010, 0, 0, 0.013, 0.048, 0.015, GOLD_COL, { limb: [0.9, 0.046, 0] });
-  b.box(0.010, 0, 0, 0.013, 0.048, 0.015, GOLD_COL, { limb: [-0.9, 0.046, 0] });
-  b.taperedBox(0, 0.046, 0, 0.040, 0.024, 0.034, 0.020, 0.048, 0, WHITE, { t: 1 });
-  b.box(0, 0.048, 0, 0.042, 0.008, 0.025, GOLD_COL);
-  // Arms + radiant greatsword
-  b.box(-0.025, 0.056, 0, 0.011, 0.036, 0.012, GOLD_COL, { limb: [-0.7, 0.088, 0] });
-  b.box(0.025, 0.056, 0, 0.011, 0.036, 0.012, GOLD_COL, { limb: [0.7, 0.088, 0] });
-  b.box(0.026, 0.056, 0.016, 0.005, 0.075, 0.009, rgb('#fef9c3'), { e: 1.2, limb: [0.7, 0.088, 0] });
-  // Head & floating halo
-  b.box(0, 0.096, 0, 0.024, 0.024, 0.024, rgb('#fef08a'), { e: 0.8 });
-  b.cylinderY(0, 0.130, 0, 0.020, 0.020, 0.005, rgb('#fde047'), 10, 1.2);
+  const wingLimb: Limb = [0.65, -0.095, 0];
+  const glow = rgb('#fef08a');
+  const legL: Limb = [0.9, 0.046, 0.002];
+  const legR: Limb = [-0.9, 0.046, 0.002];
+  const armL: Limb = [-0.7, 0.084, 0];
+  const armR: Limb = [0.7, 0.084, 0];
+  // Greaves + sabatons (minY === 0)
+  for (const [x, limb] of [[-0.010, legL], [0.010, legR]] as const) {
+    b.box(x, 0, 0.002, 0.013, 0.010, 0.019, shade(GOLD_COL, 0.78), { limb });
+    b.box(x, 0.010, 0, 0.012, 0.038, 0.014, GOLD_COL, { limb });
+  }
+  // Tunic skirt, breastplate, cape
+  b.taperedBox(0, 0.030, 0, 0.040, 0.026, 0.033, 0.022, 0.022, 0, WHITE, { t: 1 });
+  b.taperedBox(0, 0.052, 0, 0.033, 0.021, 0.042, 0.024, 0.032, 0, GOLD_COL, { top: shade(GOLD_COL, 1.08) });
+  b.taperedBox(0, 0.020, -0.0145, 0.046, 0.004, 0.038, 0.004, 0.064, 0.001, WHITE, { t: 1, side: shade(WHITE, 0.82) });
+  // Arms + radiant greatsword with a gold guard
+  b.box(-0.0265, 0.050, 0, 0.011, 0.034, 0.012, GOLD_COL, { limb: armL });
+  b.box(0.0265, 0.050, 0, 0.011, 0.034, 0.012, GOLD_COL, { limb: armR });
+  b.box(0.027, 0.056, 0.016, 0.005, 0.075, 0.009, glow, { e: 1.2, limb: armR });
+  b.box(0.027, 0.058, 0.016, 0.004, 0.003, 0.02, GOLD_COL, { limb: armR });
+  // Face, golden hair, crown, floating halo
+  b.box(0, 0.084, 0, 0.022, 0.022, 0.021, rgb('#f3d2a8'));
+  b.box(0, 0.1, -0.002, 0.0235, 0.0075, 0.0225, rgb('#e9c46a'));
+  b.box(0, 0.088, -0.0105, 0.0235, 0.016, 0.004, rgb('#e9c46a'));
+  b.taperedBox(0, 0.104, 0, 0.022, 0.021, 0.026, 0.025, 0.007, 0, GOLD_COL);
+  b.cylinderY(0, 0.124, 0, 0.019, 0.019, 0.004, glow, 10, 1.2);
   // Swept luminous wings
-  b.tri([-0.012, 0.088, -0.010], [-0.076, 0.135, -0.024], [-0.045, 0.065, -0.018], rgb('#fef08a'), 1.2, 0, wingLimb);
-  b.tri([-0.012, 0.088, -0.010], [-0.045, 0.065, -0.018], [-0.076, 0.135, -0.024], rgb('#fef08a'), 1.2, 0, wingLimb);
-  b.tri([0.012, 0.088, -0.010], [0.076, 0.135, -0.024], [0.045, 0.065, -0.018], rgb('#fef08a'), 1.2, 0, wingLimb);
-  b.tri([0.012, 0.088, -0.010], [0.045, 0.065, -0.018], [0.076, 0.135, -0.024], rgb('#fef08a'), 1.2, 0, wingLimb);
+  b.tri([-0.012, 0.088, -0.012], [-0.076, 0.135, -0.026], [-0.045, 0.065, -0.020], glow, 1.2, 0, wingLimb);
+  b.tri([-0.012, 0.088, -0.012], [-0.045, 0.065, -0.020], [-0.076, 0.135, -0.026], glow, 1.2, 0, wingLimb);
+  b.tri([0.012, 0.088, -0.012], [0.076, 0.135, -0.026], [0.045, 0.065, -0.020], glow, 1.2, 0, wingLimb);
+  b.tri([0.012, 0.088, -0.012], [0.045, 0.065, -0.020], [0.076, 0.135, -0.026], glow, 1.2, 0, wingLimb);
   return b.toGeometry();
 }
 
@@ -861,10 +1215,10 @@ const ARCHETYPE_SCALE: Partial<Record<ArchetypeId, number>> = {
   sedan: 1.5, taxi: 1.5, van: 1.5, delivery_van: 1.5, cart: 1.5,
   truck: 1.35, bus: 1.35, fire_engine: 1.35, medic_cart: 1.4, sanitation_truck: 1.35,
   tram: 1.15, ferry: 1.9, cargo_ship: 1.75, boat: 1.6,
-  pedestrian: 1.18, commuter: 1.18, worker: 1.18, scholar: 1.18,
+  pedestrian: 1.18, commuter: 1.18, worker: 1.18, scholar: 1.18, priest: 1.18,
 };
 /** Archetypes whose aLimb pivots (y,z in model space) must be scaled together with the positions. */
-const SCALE_LIMB_PIVOTS = new Set<ArchetypeId>(['pedestrian', 'commuter', 'worker', 'scholar']);
+const SCALE_LIMB_PIVOTS = new Set<ArchetypeId>(['pedestrian', 'commuter', 'worker', 'scholar', 'priest']);
 
 export function createArchetypeGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
   const raw = createRawGeometries();

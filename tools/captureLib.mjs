@@ -1,0 +1,123 @@
+// Shared headless-capture helpers for tools/capture.mjs and tools/visual-regress.mjs.
+// The dev server must be running on http://127.0.0.1:5189/ (npm run dev).
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+
+const require = createRequire(import.meta.url);
+
+export const BASE_URL = process.env.ISO_URL || 'http://127.0.0.1:5189/';
+export const VIEWPORT = { width: 1440, height: 900 };
+
+/** The bookmarks listed in docs/HANDOFF.md ("Visual capture"). Format: name:x,y,zoom,dayTime,rot */
+export const DEFAULT_SHOTS =
+  'coast:116,126,1.2,0.38,0;downtown:120,120,1.65,0.38,0;bridges:132,120,1.15,0.38,0;closeup:118,125,2.6,0.40,0;people:116,126,2.75,0.40,0;wide:128,124,0.55,0.38,0;night:116,124,1.5,0.92,0';
+
+export function parseShots(spec = process.env.SHOTS || DEFAULT_SHOTS) {
+  return spec
+    .split(';')
+    .filter(Boolean)
+    .map((s) => {
+      const [name, rest] = s.split(':');
+      const [x, y, zoom, day, rot] = rest.split(',').map(Number);
+      return { name, x, y, zoom, day, rot: rot || 0 };
+    });
+}
+
+/**
+ * Playwright + GPU flags. Prefers the lead's macOS setup (Chrome + Metal ANGLE via PLAYWRIGHT_PATH or the old
+ * npx cache path); otherwise uses whatever `require('playwright')` resolves with its bundled Chromium and
+ * SwiftShader, which is what Linux CI / cloud sessions have.
+ */
+export function loadPlaywright() {
+  const macPath = '/Users/kevinlee/.npm/_npx/e41f203b7505f1fb/node_modules/playwright';
+  const explicit = process.env.PLAYWRIGHT_PATH;
+  const candidates = [explicit, fs.existsSync(macPath) ? macPath : null, 'playwright'].filter(Boolean);
+  for (const c of candidates) {
+    try {
+      const pw = require(c);
+      const isMac = process.platform === 'darwin';
+      return {
+        chromium: pw.chromium,
+        launchOptions: isMac
+          ? { channel: 'chrome', headless: true, args: ['--use-gl=angle', '--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }
+          : { headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
+      };
+    } catch {
+      // try the next candidate
+    }
+  }
+  throw new Error('playwright not found: set PLAYWRIGHT_PATH or install it (npm i -D playwright)');
+}
+
+/**
+ * Open the game and return `shoot(shot, file)` that frames a bookmark and writes a PNG.
+ * `freezeTime` pins the animation clock (cars, people, water) so repeated captures match; capture.mjs leaves it
+ * off to keep its art-review output identical to before. `clipToView` crops shots to the 3D canvas.
+ */
+export async function openCapture({ settleMs = 3500, freezeTime = null, clipToView = false } = {}) {
+  const { chromium, launchOptions } = loadPlaywright();
+  const browser = await chromium.launch(launchOptions);
+  const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 180000 });
+
+  // Concurrent edits trigger Vite full reloads that reset the camera; re-init and retry when that happens.
+  async function ensureInit() {
+    await page.waitForFunction(() => !!window.__isoDebug, null, { timeout: 180000 });
+    const ok = await page.evaluate(() => window.__capInit === true).catch(() => false);
+    if (ok) return;
+    await page.evaluate((ft) => {
+      const d = window.__isoDebug;
+      d.setRenderer3D(true);
+      d.loadShowcase();
+      d.shotMode(true);
+      if (ft !== null && d.freezeTime) d.freezeTime(ft);
+      window.__capInit = true;
+    }, freezeTime);
+  }
+
+  async function shoot(s, file) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        await ensureInit();
+        await page.evaluate((s) => {
+          const d = window.__isoDebug;
+          d.cam.rotation = s.rot;
+          d.focusTile(s.x, s.y, s.zoom);
+          d.setDayTime(s.day);
+          d.shotMode(true);
+          window.__capShot = s.name;
+        }, s);
+        await page.waitForTimeout(settleMs); // let time-sliced chunk rebuilds finish
+        const still = await page.evaluate((n) => window.__capInit === true && window.__capShot === n, s.name);
+        if (!still) continue; // page reloaded while settling
+        // clipToView: only the 3D canvas (HUD text such as the scrolling gazette ticker is not part of the render)
+        const clip = clipToView
+          ? await page.evaluate(() => {
+              const r = document.getElementById('city-canvas-3d')?.getBoundingClientRect();
+              return r && r.width > 0 ? { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) } : null;
+            })
+          : null;
+        await page.screenshot(clip ? { path: file, clip } : { path: file });
+        const after = await page.evaluate((n) => window.__capInit === true && window.__capShot === n, s.name);
+        if (after) return true;
+      } catch {
+        await page.waitForTimeout(1500); // navigation in progress
+      }
+    }
+    return false;
+  }
+
+  return {
+    browser,
+    page,
+    errors,
+    shoot,
+    stats: () => page.evaluate(() => window.__isoDebug.stats3D()),
+    close: () => browser.close(),
+  };
+}

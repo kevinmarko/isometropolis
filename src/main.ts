@@ -54,7 +54,9 @@ import { UxHud } from './ui/uxTooling.ts';
 import { TourController, TOUR_STEPS, hasSeenTour, type TourStep } from './ui/tour.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
-import { RotationTween } from './render3d/cameraTween.ts';
+import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
+import { terrainSurfaceHeightAt } from './render3d/terrainField.ts';
+import { OrthographicCamera, type Object3D } from 'three';
 import { cameraLookTarget } from './render3d/isoCamera.ts';
 import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render3d/dynamicPicker.ts';
 import { ModalsController } from './ui/modals.ts';
@@ -135,10 +137,23 @@ const undergroundFilters: UndergroundFilters = {
 let photoMode = false;
 let photoDayTimeOverride: number | null = null;
 const followCam = new FollowCamController();
-followCam.setProceduralTracker((kind, x, z) => (renderer3d ? trackDynamic(renderer3d.scene, kind, x, z) : null));
+let dynamicRootCache: Object3D | null = null;
+/** The cars/people layer root (cached): picking and per-frame tracking walk ~35 pools, not the whole scene. */
+function dynamicRoot(): Object3D | null {
+  if (!renderer3d) return null;
+  if (!dynamicRootCache || dynamicRootCache.parent !== renderer3d.scene) {
+    dynamicRootCache = renderer3d.scene.getObjectByName('dynamic-layer-3d') ?? renderer3d.scene;
+  }
+  return dynamicRootCache;
+}
+followCam.setProceduralTracker((kind, x, z) => {
+  const root = dynamicRoot();
+  return root ? trackDynamic(root, kind, x, z) : null;
+});
 
 // ---- ux-tooling state: smooth rotation, day speed, 3D overlays, click inspection, tour
 const rotTween = new RotationTween();
+let rotTweenMs = ROTATION_TWEEN_MS; // debug: __isoDebug.ux.setRotateMs() stretches it for tests
 let daySpeed = 1;
 let dataOverlays: DataOverlays3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
@@ -147,6 +162,8 @@ let tourDayOverride: number | null = null;
 let wasFollowing = false;
 let flight: { sx: number; sy: number; sz: number; tx: number; ty: number; tz: number; t0: number; dur: number } | null = null;
 let preTourOverlays: DataOverlayFlags | null = null;
+/** Debug/visual-regression: pin the renderer's animation clock (water, traffic, people) to a fixed second. */
+let frozenTimeSec: number | null = null;
 const prefersReducedMotion = (): boolean => {
   try {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -173,9 +190,18 @@ function syncHudPlannerToggles(): void {
  * Screen → tile pick. In 3D the natural relief is rendered lifted/terraced, so feed the picker the
  * rendered surface corners instead of the linear 2D mesh corners (otherwise hills mis-pick).
  */
+const tweenPickCamera = new OrthographicCamera(-1, 1, 1, -1, 1, 1000);
+
 function pickTileAtScreen(sx: number, sy: number): { tx: number; ty: number } {
   const mesh = getTerrainMeshCache();
   const in3D = use3D && renderer3d !== null && viewLayer === 'surface';
+  const nowMs = performance.now();
+  if (in3D && rotTween.active(nowMs)) {
+    // Mid-rotation the picture is drawn by a swung camera, not the one `cam` describes: cast the real view ray.
+    tweenedCamera(tweenPickCamera, cam, viewportW, viewportH, rotTween.yawAt(nowMs), rotTween.offsetAt(nowMs));
+    const hit = pickGroundAtScreen(tweenPickCamera, sx, sy, viewportW, viewportH, (x, z) => terrainSurfaceHeightAt(mesh, state.tiles, x, z));
+    return { tx: Math.floor(hit.x), ty: Math.floor(hit.z) };
+  }
   return screenToTileElevated(
     sx,
     sy,
@@ -190,9 +216,12 @@ function pickTileAtScreen(sx: number, sy: number): { tx: number; ty: number } {
 
 function rotateCamera(deltaSteps: -1 | 1, quiet = false): void {
   const prevRot = getCameraRotation(cam);
+  const prevTarget = cameraLookTarget(cam);
   const nextRot = rotateCameraBy(cam, deltaSteps, state.tiles, viewportW, viewportH, getTerrainMeshCache());
-  // cam.rotation is already final (state + picking exact); the 3D view swings there over ~300 ms.
-  if (use3D && renderer3d && viewLayer === 'surface' && !prefersReducedMotion()) rotTween.start(prevRot, nextRot, performance.now());
+  // cam.rotation is already final (state + 2D maths exact); the 3D view swings (and pans) there over ~300 ms.
+  if (use3D && renderer3d && viewLayer === 'surface' && !prefersReducedMotion()) {
+    rotTween.start(prevRot, nextRot, performance.now(), rotTweenMs, prevTarget, cameraLookTarget(cam));
+  } else rotTween.cancel();
   if (quiet) return;
   hud.syncCompassAndGrid(nextRot, gridMode);
   const heading = getCompassHeadingLabel(nextRot);
@@ -1198,7 +1227,6 @@ function getCanvasCoords(e: PointerEvent | WheelEvent): { sx: number; sy: number
 }
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (rotTween.active(performance.now())) return; // picking is suspended while the view swings to its new heading
   flight = null;
   const { sx, sy } = getCanvasCoords(e);
   const picked = pickTileAtScreen(sx, sy);
@@ -1206,6 +1234,8 @@ canvas.addEventListener('pointerdown', (e) => {
 
   if (e.button === 1 || e.button === 2 || (e.button === 0 && (activeTool === 'pan' || keysPressed.has('Space')))) {
     isPanning = true;
+    // Pan deltas apply in the final heading: snap any rotation swing there so the drag matches the picture.
+    rotTween.cancel();
     panButton = e.button;
     panStartClientX = e.clientX;
     panStartClientY = e.clientY;
@@ -1279,7 +1309,6 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
 
-  if (rotTween.active(performance.now())) return; // no hover picking mid-rotation
   const { sx, sy } = getCanvasCoords(e);
   const picked = pickTileAtScreen(sx, sy);
   if (inBounds(picked.tx, picked.ty)) {
@@ -1788,7 +1817,10 @@ const tour: TourController = new TourController({
     if (!preTourOverlays) preTourOverlays = { ...ux.flags };
     ux.showTourStep(step, i, total);
     if (step.rot !== undefined) {
-      for (let guard = 0; guard < 4 && getCameraRotation(cam) !== step.rot; guard++) rotateCamera(1, true);
+      const steps = shortestRotationSteps(getCameraRotation(cam), step.rot);
+      if (steps === -1) rotateCamera(-1, true);
+      else for (let k = 0; k < steps; k++) rotateCamera(1, true);
+      hud.syncCompassAndGrid(getCameraRotation(cam), gridMode);
     }
     flyTo(step.focus.x, step.focus.y, step.focus.zoom);
     tourDayOverride = step.dayTime ?? null;
@@ -1836,7 +1868,7 @@ function openBuildingInspect(tx: number, ty: number): void {
 /** Click a 3D car / pedestrian (inspect tool): lock the follow camera onto it. Returns true when one was hit. */
 function tryFollowDynamicAt(sx: number, sy: number): boolean {
   if (!(use3D && renderer3d && viewLayer === 'surface')) return false;
-  const hit = pickDynamicAt(renderer3d.scene, renderer3d.camera, sx, sy, viewportW, viewportH);
+  const hit = pickDynamicAt(dynamicRoot() ?? renderer3d.scene, renderer3d.camera, sx, sy, viewportW, viewportH);
   if (!hit) return false;
   closeBuildingInspect();
   followCam.followProcedural(hit);
@@ -1954,6 +1986,8 @@ function tick(now: number): void {
   if (canvas3d) canvas3d.hidden = !draw3D;
   const nowPerf = performance.now();
   const viewYaw = draw3D ? rotTween.yawAt(nowPerf) : 0;
+  const viewOffset = draw3D ? rotTween.offsetAt(nowPerf) : undefined;
+  const swinging = draw3D && rotTween.active(nowPerf);
   if (draw3D) {
     const r3 = renderer3d!;
     if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
@@ -1965,18 +1999,19 @@ function tick(now: number): void {
       if (!bt || !isInspectableBuilding(bt)) closeBuildingInspect();
     }
     r3.render(state, cam, viewportW, viewportH, {
-      timeSec: now / 1000,
+      timeSec: frozenTimeSec ?? now / 1000,
       dayTimeOverride: photoDayTimeOverride ?? tourDayOverride,
       deferChunkSync: didMacroTick,
       viewYaw,
+      viewOffset,
     });
-    if (buildingHighlight?.visible && ux.cardVisible && !viewYaw) {
+    if (buildingHighlight?.visible && ux.cardVisible) {
       const sp = worldToScreen(r3.camera, buildingHighlight.anchor, viewportW, viewportH);
       ux.placeBuildingCard(sp.x, sp.y, viewportW, viewportH);
     }
   }
   ux.syncTime(photoDayTimeOverride ?? tourDayOverride ?? state.dayTime);
-  if (viewYaw) {
+  if (swinging) {
     // the 2D overlay layer is drawn for the final heading; hide it while the 3D view swings there
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1995,7 +2030,7 @@ function tick(now: number): void {
     previewLabel,
     activeTool,
     overlay: isPhotoMode ? 'none' : overlay,
-    timeSec: now / 1000,
+    timeSec: frozenTimeSec ?? now / 1000,
     routeQueryActive: isPhotoMode ? false : routeQueryActive,
     selectedUnitIds: isPhotoMode ? undefined : selectedUnitIds,
     selectionScreenRect: isPhotoMode ? null : selectionScreenRect,
@@ -2104,11 +2139,24 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       flags: () => ({ ...ux.flags }),
       rotate: (d: -1 | 1) => rotateCamera(d),
       rotating: () => rotTween.active(performance.now()),
+      setRotateMs: (ms: number) => {
+        rotTweenMs = Math.max(1, ms);
+      },
+      /** Viewport (canvas) size in CSS px: the space pickAt / followAtScreen coordinates live in. */
+      viewport: () => ({ w: viewportW, h: viewportH }),
       inspectBuilding: (x: number, y: number) => openBuildingInspect(x, y),
       closeInspect: () => closeBuildingInspect(),
       followAtScreen: (sx: number, sy: number) => tryFollowDynamicAt(sx, sy),
+      followState: () => (followCam.procedural ? { ...followCam.procedural } : null),
       overlayTris: () => (dataOverlays ? { traffic: dataOverlays.triangleCount('traffic'), landValue: dataOverlays.triangleCount('landValue'), pollution: dataOverlays.triangleCount('pollution'), buildMs: dataOverlays.lastBuildMs } : null),
       tourSteps: TOUR_STEPS.length,
+      /** Screen -> tile exactly as a click would resolve it (honours the rotation tween). */
+      pickAt: (sx: number, sy: number) => pickTileAtScreen(sx, sy),
+      surfaceHeight: (x: number, z: number) => terrainSurfaceHeightAt(getTerrainMeshCache(), state.tiles, x, z),
+    },
+    /** Freeze (seconds) or release (null) the visual animation clock so repeated captures match pixel for pixel. */
+    freezeTime: (sec: number | null) => {
+      frozenTimeSec = sec;
     },
     /** Screenshot prep: pause sim, suppress & close dialogs. */
     shotMode: (on = true) => {
