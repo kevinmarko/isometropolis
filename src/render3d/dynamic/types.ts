@@ -38,7 +38,15 @@ export type ArchetypeId =
   | 'warship'
   | 'dragon'
   | 'behemoth'
-  | 'kraken';
+  | 'kraken'
+  | 'musketeer'
+  | 'rifleman'
+  | 'sapper'
+  | 'ranger'
+  | 'raider'
+  | 'paladin'
+  | 'cannon'
+  | 'steamship';
 
 export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'sedan',
@@ -76,6 +84,14 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'dragon',
   'behemoth',
   'kraken',
+  'musketeer',
+  'rifleman',
+  'sapper',
+  'ranger',
+  'raider',
+  'paladin',
+  'cannon',
+  'steamship',
 ] as const;
 
 export const POOL_CAPS: Record<ArchetypeId, number> = {
@@ -114,6 +130,14 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   dragon: 12,
   behemoth: 12,
   kraken: 12,
+  musketeer: 128,
+  rifleman: 96,
+  sapper: 64,
+  ranger: 64,
+  raider: 96,
+  paladin: 32,
+  cannon: 24,
+  steamship: 32,
 };
 
 /** Whether an archetype uses instanceColor tinting (only vertices with aTint > 0 are multiplied). */
@@ -153,6 +177,14 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   dragon: false,
   behemoth: false,
   kraken: false,
+  musketeer: true,
+  rifleman: true,
+  sapper: true,
+  ranger: true,
+  raider: true,
+  paladin: true,
+  cannon: true,
+  steamship: true,
 };
 
 /** Whether an archetype uses per-instance `aSwing` limb animation in the vertex shader. */
@@ -192,6 +224,14 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   dragon: true,
   behemoth: true,
   kraken: true,
+  musketeer: true,
+  rifleman: true,
+  sapper: true,
+  ranger: true,
+  raider: true,
+  paladin: true,
+  cannon: false,
+  steamship: true,
 };
 
 export type LayerHint = 'surface' | 'elevated' | 'rail' | 'water' | 'air';

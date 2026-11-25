@@ -46,8 +46,20 @@ Scope: the instanced unit models in `src/render3d/dynamic/militaryModels.ts`. Th
 - Use the 1.05–2.85 band for things that should light up only at night, such as the warship stern lantern.
 
 ## Era
-- The sim exposes `UnitAgent.era` (1–5), but the archetype is chosen in `pedestrians.ts` (`UNIT_ARCH_MAP`), which this pass does not own. So one model per type for now, with a classic medieval-fantasy kit.
-- Follow-up: era variants (gunpowder musketeer at era 4 or later, a cannon instead of the trebuchet, steam warship) need new `ArchetypeId`s plus an era-aware lookup in `pedestrians.ts`.
+- From **Age IV: Modern Metropolis** (`UnitAgent.era >= 4`), units switch to gunpowder gear:
+  - soldier becomes a **musketeer** (shako, realm coat, crossbelts, bayonet musket);
+  - archer becomes a **rifleman** (slouch hat, rifle at the ready);
+  - the trebuchet becomes a **field cannon**;
+  - the galley becomes a **steam ironclad** (realm-banded funnels).
+- Realm colour moves to coats, funnel bands and guidons, so ownership still reads at a glance.
+- Ages I–III keep the medieval-fantasy kit. Monsters are era-less.
+- The mapping lives in `resolveUnitArch()` in `pedestrians.ts`.
+
+## Role variants
+- **Sapper:** pick, powder keg and lamp helmet (engineer).
+- **Ranger:** tattered cape, recurve bow and a hawk on the shoulder (scout).
+- **Paladin:** white horse, winged helm, glowing cross and holy standard (holy knight).
+- **Raider:** horns, fur, axe and a painted shield (barbarian warband). Raiders are always warband red, so they never get confused with a red realm's line troops, whose silhouettes are disciplined.
 
 ## Animation
 - `aSwing` (−1..1, per instance) drives the limbs. Units only swing while moving, except winged units.

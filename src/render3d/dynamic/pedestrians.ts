@@ -46,12 +46,12 @@ const UNIT_ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   scholar: 'scholar',
   priest: 'priest',
   soldier: 'soldier',
-  sapper: 'soldier',
+  sapper: 'sapper',
   archer: 'archer',
-  ranger: 'archer',
+  ranger: 'ranger',
   mage: 'mage',
   cavalry: 'cavalry',
-  paladin: 'cavalry',
+  paladin: 'paladin',
   avatar: 'avatar',
   wildlife: 'wildlife',
   warship: 'warship',
@@ -61,6 +61,26 @@ const UNIT_ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   behemoth: 'behemoth',
   kraken: 'kraken',
 };
+
+/** Era from which units switch to gunpowder gear (Age IV: Modern Metropolis). */
+const GUNPOWDER_ERA = 4;
+/** Infantry roles that a raiding warband renders with the raider (barbarian) model. */
+const RAIDER_INFANTRY = new Set<UnitRole>(['soldier', 'sapper', 'archer', 'ranger']);
+
+/**
+ * Archetype for a live unit: role base model, swapped for raider and era variants
+ * (AD8, docs/features/military-units.md).
+ */
+export function resolveUnitArch(u: Pick<UnitAgent, 'role' | 'era' | 'isRaider'>): ArchetypeId | undefined {
+  if (u.isRaider && RAIDER_INFANTRY.has(u.role)) return 'raider';
+  if (u.era >= GUNPOWDER_ERA) {
+    if (u.role === 'soldier') return 'musketeer';
+    if (u.role === 'archer') return 'rifleman';
+    if (u.role === 'siege') return 'cannon';
+    if (u.role === 'warship') return 'steamship';
+  }
+  return UNIT_ARCH_MAP[u.role];
+}
 
 /** Casual wear: warm, saturated, mid-to-light values so tops pop against asphalt (ad7_people.md). */
 const WARDROBE_PALETTE = [
@@ -854,11 +874,11 @@ export class PedestrianManager {
   }
 
   private getRawUnitTint(state: WorldState, u: UnitAgent): number {
+    if (u.isRaider) return 0xb8382f; // warband colour wins over role colours (raider model)
     if (u.role === 'ranger') return 0x2f6b3c;
     if (u.role === 'sapper') return 0xb45309;
     if (u.role === 'paladin') return 0xeab308;
     if (u.role === 'villager') return WARDROBE_PALETTE[u.id % WARDROBE_PALETTE.length];
-    if (u.isRaider) return 0xb8382f;
     const civ = state.getCiv(u.civId);
     return parseHexColor(civ?.color, 0x2563eb);
   }
@@ -889,7 +909,7 @@ export class PedestrianManager {
     for (let i = 0; i < state.units.length; i++) {
       const u = state.units[i];
       if (u.hp <= 0) continue;
-      const arch = UNIT_ARCH_MAP[u.role];
+      const arch = resolveUnitArch(u);
       if (!arch) continue;
 
       const distToTarget = Math.hypot(u.tx - u.x, u.ty - u.y);
