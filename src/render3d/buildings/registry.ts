@@ -10,7 +10,16 @@ import { CIVIC_BUILDERS, CivicStructureType } from './civic.ts';
 import { LANDMARK_BUILDERS, LandmarkStructureType } from './landmarks.ts';
 import { WONDER_BUILDERS, WonderStructureType } from './wonders.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
-import { buildCorrugatedShed, buildGlassOffice, buildLoftWarehouse } from './archetypes.ts';
+import {
+  buildCorrugatedShed,
+  buildGlassOffice,
+  buildLoftWarehouse,
+  buildMidRiseOffice,
+  buildMixedUse,
+  buildParisianBlock,
+  buildPodiumTower,
+} from './archetypes.ts';
+import { cornerSide, coreFactor } from './kit.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -36,12 +45,35 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
  */
 function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
   const roll = lot.r(401);
+  // AD5 (docs/art-direction/ad5_building_variety.md): a second, independent roll picks the everyday variants
+  const v2 = lot.r(402);
+  const small = lot.w * lot.h <= 2;
+  // the new mid-rise archetypes take low / medium density lots; density-3 lots stay towers and courtyard blocks
+  const midRise = lot.density <= 2;
   switch (st) {
     case 'office_tower':
-      return d === 'financial' && roll < 0.7 ? buildGlassOffice : null;
+      if (d === 'financial' && roll < 0.7) return v2 < 0.3 ? buildPodiumTower : buildGlassOffice;
+      // outside the core: lower ribbon-window offices instead of another masonry tower
+      if (d !== 'financial' && small && midRise && coreFactor(lot) < 0.4 && v2 < 0.5) return buildMidRiseOffice;
+      return null;
     case 'apartment':
       if ((d === 'portFringe' || d === 'port') && roll < 0.8) return buildLoftWarehouse;
-      if (d === 'oldtown') return (l) => BASE_BUILDERS.apartment({ ...l, style: 'medieval' });
+      if (d === 'oldtown') {
+        if (small && midRise && cornerSide(lot) >= 0 && v2 < 0.35) return buildMixedUse;
+        return (l) => BASE_BUILDERS.apartment({ ...l, style: 'medieval' });
+      }
+      if (lot.era >= 3 && lot.style !== 'glass' && lot.style !== 'pantheon' && small && midRise && coreFactor(lot) < 0.55) {
+        const corner = cornerSide(lot) >= 0;
+        if (v2 < (corner ? 0.25 : 0.12)) return buildMixedUse;
+        if (v2 < (corner ? 0.5 : 0.37)) return buildParisianBlock;
+      }
+      return null;
+    case 'emporium':
+      // shop-houses and corner buildings for everyday commercial lots (the department store stays downtown)
+      if (d !== 'financial' && lot.era >= 3 && small && midRise && v2 < (cornerSide(lot) >= 0 ? 0.7 : 0.4)) return buildMixedUse;
+      return null;
+    case 'tavern':
+      if (d === 'oldtown' && lot.w * lot.h === 1 && v2 < 0.4) return buildMixedUse;
       return null;
     case 'townhouse':
       if (d === 'portFringe' && roll < 0.5) return buildLoftWarehouse;
@@ -58,7 +90,7 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
   }
 }
 
-const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'warehouse', 'quay', 'dock']);
+const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'warehouse', 'quay', 'dock', 'emporium', 'tavern']);
 
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
   if (!DISTRICT_TYPES.has(st)) return base;

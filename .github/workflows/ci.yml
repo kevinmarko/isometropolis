@@ -1,0 +1,44 @@
+# CI: type-check, build and run the fast test suite on every pull request and on pushes to main.
+#
+# `npm run build` is `tsc --noEmit && vite build`, so this one step covers the type check too (vitest strips types
+# without checking them, so tests alone would miss type errors).
+# `npm run test:fast` is everything except the HEAVY_TESTS in vitest.config.ts (about 15 s of tests). The full suite
+# (`npm test`, ~100 s locally) is still run by hand before merging large changes.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+# A newer push to the same PR or branch cancels the run still going for the old one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Read-only token: this workflow never writes to the repository.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and fast tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm # caches ~/.npm keyed on package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check and build
+        run: npm run build
+
+      - name: Fast tests
+        run: npm run test:fast
