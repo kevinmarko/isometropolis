@@ -93,6 +93,21 @@ import {
 } from './districts.ts';
 import { acceptBusinessDeal, cancelBusinessDeal, generateAdvisorPetition } from './deals.ts';
 import {
+  FACTION_DEFS,
+  applyCouncilCrisisResolution,
+  applyFactionDeltas,
+  cloneFactionsRecord,
+  createInitialFactions,
+  createLobbyCharterBuff,
+  evaluateCivilizationFactions,
+  evaluateReactiveCouncilCrisis,
+  getCharterBuffModifiers,
+  getFactionYieldModifiers,
+  tickActiveCharterBuffs,
+  upsertCharterBuff,
+} from './factions.ts';
+import { generateCityHeadlines } from './newsTicker.ts';
+import {
   computeCreditRating,
   getTotalBondDebt,
   issueBond,
@@ -134,6 +149,7 @@ import {
   DistrictSpecialization,
   ElevationLevel,
   EraId,
+  FactionId,
   HistorySample,
   InvasionEvent,
   InvasionKind,
@@ -458,8 +474,14 @@ export class WorldState implements WorldContext {
     const initSystems = evaluateCitySystems(this);
     this.recalculatePopAndCap();
     this.rebuildTradeRoutes();
+    for (const c of this.civs) {
+      if (!c.factions) {
+        c.factions = createInitialFactions(62);
+      }
+    }
     this.syncChosenPantheonState();
     this.recordHistorySample(initSystems.get(this.chosenCivId));
+    this.newsFeed = generateCityHeadlines(this);
     this.addChronicle(
       `Welcome, Patron Deity! Guide ${this.getCiv(this.chosenCivId)?.name ?? 'Solaris'} across 5 Ages or reshape the world.`,
       'info',
@@ -668,6 +690,57 @@ export class WorldState implements WorldContext {
     return true;
   }
 
+  public lobbyFaction(factionId: FactionId): { ok: boolean; message: string } {
+    const def = FACTION_DEFS[factionId];
+    if (!def) {
+      return { ok: false, message: 'Unknown civic faction.' };
+    }
+    const chosen = this.getChosenCiv();
+    if (!chosen || !chosen.isAlive) {
+      return { ok: false, message: 'No living Chosen Civilization to convene Council.' };
+    }
+
+    if (def.lobbyCostGold > 0) {
+      if (!this.infiniteMana && chosen.gold < def.lobbyCostGold) {
+        return {
+          ok: false,
+          message: `${chosen.name} needs ${def.lobbyCostGold}🪙 Gold to lobby ${def.name}.`,
+        };
+      }
+      if (!this.infiniteMana) {
+        chosen.gold = Math.max(0, chosen.gold - def.lobbyCostGold);
+      }
+    } else if (def.lobbyCostFaith > 0) {
+      if (!this.spendFaith(def.lobbyCostFaith)) {
+        return {
+          ok: false,
+          message: `Need ${def.lobbyCostFaith}⚡ Faith to appease ${def.name}.`,
+        };
+      }
+    }
+
+    applyFactionDeltas(chosen, { [factionId]: 15 }, 1, 'Council lobbying');
+    const buff = createLobbyCharterBuff(factionId);
+    upsertCharterBuff(chosen, buff);
+
+    if (chosen.capital) {
+      this.spawnEffect({
+        type: 'spark',
+        x: chosen.capital.x + 0.5,
+        y: chosen.capital.y + 0.5,
+        timer: 0.9,
+        maxTimer: 0.9,
+        color: def.color,
+        label: `${def.icon} +15`,
+      });
+    }
+    const standing = chosen.factions![factionId];
+    const msg = `Lobbied ${def.icon} ${def.name}: approval now ${standing.approval}/100 (${buff.label}, ${buff.remainingTicks}t).`;
+    this.addChronicle(msg, 'good', chosen.capital ?? undefined);
+    this.newsFeed = generateCityHeadlines(this);
+    return { ok: true, message: msg };
+  }
+
   public resolveCivicDilemma(dilemmaId: string, choiceId: string): boolean {
     const idx = this.pendingDilemmas.findIndex((d) => d.id === dilemmaId);
     const dilemma =
@@ -683,63 +756,82 @@ export class WorldState implements WorldContext {
     const chosen = this.getChosenCiv();
     const fundingScale = (cost: number): number =>
       this.infiniteMana || chosen.gold >= cost ? 1 : Math.max(0.35, chosen.gold / Math.max(1, cost));
-    if (choice.id === 'host_grand_pavilion') {
-      const f = fundingScale(35);
-      if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 35);
-      chosen.knowledge += Math.round(45 * f);
-      this.addFaith(Math.round(25 * f));
-      chosen.residents += Math.max(1, Math.round(4 * f));
-    } else if (choice.id === 'trade_expo') {
-      chosen.gold += 60;
-      chosen.tariffExportMult = Math.max(chosen.tariffExportMult ?? 1, 1.25);
-    } else if (choice.id === 'civic_scholarship') {
-      chosen.knowledge += 30;
-      chosen.educationLevel = clamp((chosen.educationLevel ?? 25) + 8, 10, 100);
-    } else if (choice.id === 'lavish_parade') {
-      const f = fundingScale(20);
-      if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 20);
-      this.addFaith(Math.round(30 * f));
-      chosen.health = clamp(chosen.health + Math.round(8 * f), 0, 100);
-      chosen.festivalTimer = Math.max(chosen.festivalTimer ?? 0, STREET_FESTIVAL_DURATION_TICKS);
-      chosen.festivalCooldown = Math.max(chosen.festivalCooldown ?? 0, STREET_FESTIVAL_COOLDOWN_TICKS);
-      this.syncChosenPantheonState();
-      if (
-        chosen.capital &&
-        !this.units.some((u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float')
-      ) {
-        this.spawnUnit({
-          role: 'parade_float',
-          civId: chosen.id,
-          x: chosen.capital.x + 0.5,
-          y: chosen.capital.y + 0.5,
-          tx: chosen.capital.x + 0.5,
-          ty: chosen.capital.y + 0.5,
-          state: 'idle',
-          homeX: chosen.capital.x,
-          homeY: chosen.capital.y,
-          carryType: 'none',
-          carryAmount: 0,
-          hp: 95,
-          maxHp: 95,
-          attack: 0,
-          cooldown: 0,
-          era: chosen.era,
-          animPhase: this.rng() * 6,
-          stateTimer: 0.1,
-        });
+    const faithFundingScale = (cost: number): number =>
+      this.infiniteMana || this.faith >= cost ? 1 : Math.max(0.35, this.faith / Math.max(1, cost));
+
+    if (dilemma.isCrisis) {
+      const gCost = choice.goldCost ?? 0;
+      const fCost = choice.faithCost ?? 0;
+      const gScale = gCost > 0 ? fundingScale(gCost) : 1;
+      const fScale = fCost > 0 ? faithFundingScale(fCost) : 1;
+      const scale = Math.min(gScale, fScale);
+      if (!this.infiniteMana) {
+        if (gCost > 0) chosen.gold = Math.max(0, chosen.gold - gCost);
+        if (fCost > 0) this.faith = Math.max(0, this.faith - fCost);
       }
-    } else if (choice.id === 'guild_bazaar') {
-      chosen.gold += 35;
-      chosen.food += 18;
-    } else if (choice.id === 'charter_fleet') {
-      const f = fundingScale(25);
-      if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 25);
-      chosen.stone += Math.round(40 * f);
-      chosen.wood += Math.round(40 * f);
-      chosen.seaportCharterMult = Math.max(chosen.seaportCharterMult ?? 1, 1.2);
-    } else if (choice.id === 'free_port_tariff') {
-      chosen.gold += 45;
-      chosen.knowledge += 15;
+      applyCouncilCrisisResolution(this, chosen, dilemma, choice, scale);
+    } else {
+      if (choice.id === 'host_grand_pavilion') {
+        const f = fundingScale(35);
+        if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 35);
+        chosen.knowledge += Math.round(45 * f);
+        this.addFaith(Math.round(25 * f));
+        chosen.residents += Math.max(1, Math.round(4 * f));
+      } else if (choice.id === 'trade_expo') {
+        chosen.gold += 60;
+        chosen.tariffExportMult = Math.max(chosen.tariffExportMult ?? 1, 1.25);
+      } else if (choice.id === 'civic_scholarship') {
+        chosen.knowledge += 30;
+        chosen.educationLevel = clamp((chosen.educationLevel ?? 25) + 8, 10, 100);
+      } else if (choice.id === 'lavish_parade') {
+        const f = fundingScale(20);
+        if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 20);
+        this.addFaith(Math.round(30 * f));
+        chosen.health = clamp(chosen.health + Math.round(8 * f), 0, 100);
+        chosen.festivalTimer = Math.max(chosen.festivalTimer ?? 0, STREET_FESTIVAL_DURATION_TICKS);
+        chosen.festivalCooldown = Math.max(chosen.festivalCooldown ?? 0, STREET_FESTIVAL_COOLDOWN_TICKS);
+        this.syncChosenPantheonState();
+        if (
+          chosen.capital &&
+          !this.units.some((u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float')
+        ) {
+          this.spawnUnit({
+            role: 'parade_float',
+            civId: chosen.id,
+            x: chosen.capital.x + 0.5,
+            y: chosen.capital.y + 0.5,
+            tx: chosen.capital.x + 0.5,
+            ty: chosen.capital.y + 0.5,
+            state: 'idle',
+            homeX: chosen.capital.x,
+            homeY: chosen.capital.y,
+            carryType: 'none',
+            carryAmount: 0,
+            hp: 95,
+            maxHp: 95,
+            attack: 0,
+            cooldown: 0,
+            era: chosen.era,
+            animPhase: this.rng() * 6,
+            stateTimer: 0.1,
+          });
+        }
+      } else if (choice.id === 'guild_bazaar') {
+        chosen.gold += 35;
+        chosen.food += 18;
+      } else if (choice.id === 'charter_fleet') {
+        const f = fundingScale(25);
+        if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 25);
+        chosen.stone += Math.round(40 * f);
+        chosen.wood += Math.round(40 * f);
+        chosen.seaportCharterMult = Math.max(chosen.seaportCharterMult ?? 1, 1.2);
+      } else if (choice.id === 'free_port_tariff') {
+        chosen.gold += 45;
+        chosen.knowledge += 15;
+      }
+      if (choice.factionDeltas) {
+        applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
+      }
     }
 
     if (!this.resolvedDilemmaIds.includes(dilemma.id)) {
@@ -756,6 +848,7 @@ export class WorldState implements WorldContext {
       'good',
       chosen.capital ?? undefined
     );
+    this.newsFeed = generateCityHeadlines(this);
     return true;
   }
 
@@ -1902,8 +1995,11 @@ export class WorldState implements WorldContext {
       chosenPre.deityPerkTier ?? 1,
       (chosenPre.festivalTimer ?? 0) > 0
     );
+    const chosenCouncilFaithMult =
+      getFactionYieldModifiers(chosenPre).faithMult *
+      getCharterBuffModifiers(chosenPre).faithMult;
     if (!this.infiniteMana) {
-      this.addFaith(2.5 * chosenDeityMods.faithRateMult);
+      this.addFaith(2.5 * chosenDeityMods.faithRateMult * chosenCouncilFaithMult);
     }
 
     stepElementsTick(this);
@@ -1957,6 +2053,9 @@ export class WorldState implements WorldContext {
       const sys = systemsByCiv.get(civ.id);
       tickBondsForCiv(civ, sys);
       civ.creditRating = computeCreditRating(civ, sys);
+      tickActiveCharterBuffs(civ);
+      civ.crisisCooldown = Math.max(0, (civ.crisisCooldown ?? 0) - 1);
+      civ.factions = evaluateCivilizationFactions(this, civ, sys);
       civ.neighborContracts = evaluateNeighborContracts(
         this.borderConnections,
         civ,
@@ -1996,12 +2095,32 @@ export class WorldState implements WorldContext {
           'info',
           chosenNow.capital ?? undefined
         );
+      } else if (
+        this.totalTicks >= 8 &&
+        (chosenNow.crisisCooldown ?? 0) <= 0 &&
+        this.pendingDilemmas.length === 0
+      ) {
+        const crisis = evaluateReactiveCouncilCrisis(
+          this,
+          chosenNow,
+          systemsByCiv.get(chosenNow.id)
+        );
+        if (crisis) {
+          this.pendingDilemmas.push(crisis);
+          this.activeDilemma = this.pendingDilemmas[0] ?? null;
+          this.addChronicle(
+            `🏛️ COUNCIL CRISIS: ${crisis.title} demands immediate action!`,
+            crisis.severity === 'urgent' ? 'urgent' : 'warn',
+            chosenNow.capital ?? undefined
+          );
+        }
       }
     }
 
     evaluateScenarioProgress(this);
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
+    this.newsFeed = generateCityHeadlines(this);
     return { eraAdvanced };
   }
 
@@ -4943,6 +5062,11 @@ export class WorldState implements WorldContext {
         crossCivLabor: c.crossCivLabor ? { ...c.crossCivLabor } : undefined,
         activeDeals: c.activeDeals ? c.activeDeals.map((d) => ({ ...d })) : undefined,
         bonds: c.bonds ? c.bonds.map((b) => ({ ...b })) : undefined,
+        factions: c.factions ? cloneFactionsRecord(c.factions) : undefined,
+        crisisCooldown: typeof c.crisisCooldown === 'number' ? c.crisisCooldown : 0,
+        activeCharterBuffs: c.activeCharterBuffs
+          ? c.activeCharterBuffs.map((b) => ({ ...b }))
+          : undefined,
         commuteStats: c.commuteStats
           ? {
               ...c.commuteStats,
@@ -4978,7 +5102,10 @@ export class WorldState implements WorldContext {
       activeDilemma: this.activeDilemma
         ? {
             ...this.activeDilemma,
-            choices: this.activeDilemma.choices.map((ch) => ({ ...ch })),
+            choices: this.activeDilemma.choices.map((ch) => ({
+              ...ch,
+              factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
+            })),
           }
         : null,
       resolvedDilemmaIds: [...this.resolvedDilemmaIds],
@@ -5177,6 +5304,16 @@ export class WorldState implements WorldContext {
         activeDeals: Array.isArray(c.activeDeals) ? c.activeDeals.map((d) => ({ ...d })) : undefined,
         bonds: Array.isArray(c.bonds) ? c.bonds.map((b) => ({ ...b })) : undefined,
         tributeCooldowns: c.tributeCooldowns ? { ...c.tributeCooldowns } : undefined,
+        factions: c.factions ? cloneFactionsRecord(c.factions) : createInitialFactions(60),
+        crisisCooldown:
+          typeof c.crisisCooldown === 'number' && Number.isFinite(c.crisisCooldown)
+            ? Math.max(0, Math.floor(c.crisisCooldown))
+            : 0,
+        activeCharterBuffs: Array.isArray(c.activeCharterBuffs)
+          ? c.activeCharterBuffs
+              .filter((b) => b && typeof b.remainingTicks === 'number' && b.remainingTicks > 0)
+              .map((b) => ({ ...b }))
+          : undefined,
       };
     });
     this.districts = Array.isArray(snap.districts)
@@ -5241,7 +5378,10 @@ export class WorldState implements WorldContext {
     this.activeDilemma = snap.activeDilemma
       ? {
           ...snap.activeDilemma,
-          choices: snap.activeDilemma.choices.map((ch) => ({ ...ch })),
+          choices: snap.activeDilemma.choices.map((ch) => ({
+            ...ch,
+            factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
+          })),
         }
       : null;
     this.pendingDilemmas = this.activeDilemma ? [this.activeDilemma] : [];

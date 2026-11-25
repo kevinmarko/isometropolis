@@ -1,3 +1,4 @@
+import { FACTION_DEFS, FACTION_ORDER } from './factions.ts';
 import { NewsHeadline, WorldContext } from '../types.ts';
 
 export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
@@ -37,6 +38,26 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     });
   }
 
+  if (ctx.activeDilemma) {
+    if (ctx.activeDilemma.isCrisis) {
+      headlines.push({
+        id: `crisis-${ctx.activeDilemma.id}`,
+        text: `🏛️ COUNCIL CRISIS: ${ctx.activeDilemma.title} — Convene City Council to respond!`,
+        severity: ctx.activeDilemma.severity ?? 'urgent',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    } else {
+      headlines.push({
+        id: `dilemma-${ctx.activeDilemma.id}`,
+        text: `⚖️ Civic Dilemma: ${ctx.activeDilemma.title} awaits your decree.`,
+        severity: 'deal',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    }
+  }
+
   if (stats && stats.topBottlenecks.length > 0) {
     const top = stats.topBottlenecks[0];
     headlines.push({
@@ -55,6 +76,39 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
       severity: 'warn',
       actionKind: 'city_hall',
     });
+  }
+
+  if (chosen.factions) {
+    for (const fid of FACTION_ORDER) {
+      const st = chosen.factions[fid];
+      if (!st) continue;
+      const def = FACTION_DEFS[fid];
+      if (st.status === 'revolt') {
+        headlines.push({
+          id: `fac-revolt-${fid}`,
+          text: `${def.icon} ${def.name} IN REVOLT (${st.approval}/100): ${st.driverSummary} — ${def.revoltPenaltySummary}!`,
+          severity: 'urgent',
+          focusTile: cap,
+          actionKind: 'city_hall',
+        });
+      } else if (st.status === 'angry') {
+        headlines.push({
+          id: `fac-angry-${fid}`,
+          text: `${def.icon} ${def.name} Unrest (${st.approval}/100): ${st.driverSummary}.`,
+          severity: 'warn',
+          focusTile: cap,
+          actionKind: 'city_hall',
+        });
+      } else if (st.status === 'exalted') {
+        headlines.push({
+          id: `fac-exalted-${fid}`,
+          text: `${def.icon} ${def.name} EXALTED (${st.approval}/100): ${def.exaltedPerkSummary}!`,
+          severity: 'good',
+          focusTile: cap,
+          actionKind: 'city_hall',
+        });
+      }
+    }
   }
 
   if (stats && stats.avgNoise >= 55) {

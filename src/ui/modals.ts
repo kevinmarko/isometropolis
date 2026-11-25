@@ -18,6 +18,12 @@ import {
   computeDistrictSummaries,
 } from '../sim/districts.ts';
 import { BUSINESS_DEAL_DEFS, BUSINESS_DEAL_ORDER, computeActiveDealsEffects } from '../sim/deals.ts';
+import {
+  FACTION_DEFS,
+  FACTION_ORDER,
+  createInitialFactions,
+  formatFactionStatusLabel,
+} from '../sim/factions.ts';
 import { BOND_TIERS, computeCreditRating, getTotalBondDebt } from '../sim/finance.ts';
 import { SCENARIO_DEFS, SCENARIO_ORDER } from '../sim/scenarios.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
@@ -47,6 +53,7 @@ import {
   DistrictPolicies,
   DistrictSpecialization,
   EraId,
+  FactionId,
   HistorySample,
   InvasionKind,
   MAP_SIZE,
@@ -360,6 +367,58 @@ export class ModalsController {
       }
     });
 
+    this.cityDialog.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target || typeof target.closest !== 'function') return;
+
+      const lobbyBtn = target.closest<HTMLButtonElement>('button[data-lobby-faction]');
+      if (lobbyBtn?.dataset.lobbyFaction) {
+        const fid = lobbyBtn.dataset.lobbyFaction as FactionId;
+        const state = this.deps.getState();
+        const res = state.lobbyFaction(fid);
+        this.renderCityHall();
+        this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+        return;
+      }
+
+      const acceptBtn = target.closest<HTMLButtonElement>('button[data-council-deal-accept]');
+      if (acceptBtn?.dataset.councilDealAccept) {
+        const dealId = acceptBtn.dataset.councilDealAccept as BusinessDealId;
+        const state = this.deps.getState();
+        if (state.acceptDeal(dealId)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            `Signed "${BUSINESS_DEAL_DEFS[dealId].title}" charter!`,
+            'blessing'
+          );
+        }
+        return;
+      }
+
+      const cancelBtn = target.closest<HTMLButtonElement>('button[data-council-deal-cancel]');
+      if (cancelBtn?.dataset.councilDealCancel) {
+        const dealId = cancelBtn.dataset.councilDealCancel as BusinessDealId;
+        const state = this.deps.getState();
+        if (state.cancelDeal(dealId)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            `Repealed "${BUSINESS_DEAL_DEFS[dealId].title}".`,
+            'click'
+          );
+        }
+        return;
+      }
+
+      const crisisBtn = target.closest<HTMLButtonElement>('button[data-open-council-crisis]');
+      if (crisisBtn) {
+        const state = this.deps.getState();
+        const pending = state.activeDilemma;
+        if (!pending) return;
+        if (this.cityDialog.open) this.cityDialog.close('');
+        this.openDilemma(pending);
+      }
+    });
+
     this.cityHistorySvg.addEventListener('click', (e) => {
       const txt = (e.target as SVGElement).closest<SVGElement>('[data-series]');
       const s = txt?.getAttribute('data-series');
@@ -440,15 +499,54 @@ export class ModalsController {
     if (!this.dilemmaDialog || !this.dilemmaTitle || !this.dilemmaDesc || !this.dilemmaChoices) return;
     if (this.dilemmaDialog.open || this.activeDilemmaId !== null || document.querySelector('dialog[open]')) return;
     this.activeDilemmaId = dilemma.id;
-    this.dilemmaTitle.textContent = dilemma.title;
-    this.dilemmaDesc.textContent = dilemma.description;
+    const crisisPrefix = dilemma.isCrisis
+      ? dilemma.severity === 'urgent'
+        ? '🚨 URGENT COUNCIL CRISIS · '
+        : '⚠️ CITY COUNCIL CRISIS · '
+      : '';
+    this.dilemmaTitle.textContent = `${crisisPrefix}${dilemma.title}`;
+    if (dilemma.isCrisis) {
+      const sevLabel = dilemma.severity === 'urgent' ? 'URGENT EMERGENCY' : 'COUNCIL ALERT';
+      const sevBg =
+        dilemma.severity === 'urgent'
+          ? 'rgba(239,68,68,0.22);border:1px solid #f87171;color:#fecaca'
+          : 'rgba(245,158,11,0.22);border:1px solid #fbbf24;color:#fde68a';
+      const facNote =
+        dilemma.factionId && FACTION_DEFS[dilemma.factionId]
+          ? ` · ${FACTION_DEFS[dilemma.factionId].icon} ${esc(FACTION_DEFS[dilemma.factionId].name)}`
+          : '';
+      this.dilemmaDesc.innerHTML = `<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:700;margin-bottom:6px;background:${sevBg}">${sevLabel}${facNote}</span><br />${esc(dilemma.description)}`;
+    } else {
+      this.dilemmaDesc.textContent = dilemma.description;
+    }
+
     this.dilemmaChoices.innerHTML = dilemma.choices
-      .map(
-        (c, idx) => `<button type="submit" value="${esc(c.id)}" class="dilemma-choice-btn" ${idx === 0 ? 'autofocus' : ''}>
-          <strong>${esc(c.label)}</strong>
+      .map((c, idx) => {
+        const costBadges: string[] = [];
+        if (c.goldCost && c.goldCost > 0) costBadges.push(`${c.goldCost}🪙`);
+        if (c.faithCost && c.faithCost > 0) costBadges.push(`${c.faithCost}⚡`);
+        const deltaPills = c.factionDeltas
+          ? FACTION_ORDER.filter((fid) => typeof c.factionDeltas?.[fid] === 'number' && c.factionDeltas[fid] !== 0)
+              .map((fid) => {
+                const delta = c.factionDeltas![fid]!;
+                const fdef = FACTION_DEFS[fid];
+                const pos = delta > 0;
+                const style = pos
+                  ? 'background:rgba(34,197,94,0.18);border:1px solid rgba(74,222,128,0.55);color:#bbf7d0;'
+                  : 'background:rgba(239,68,68,0.18);border:1px solid rgba(248,113,113,0.55);color:#fecaca;';
+                return `<span class="faction-delta-pill" style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:700;${style}">${pos ? '+' : ''}${delta} ${fdef.icon} ${esc(fdef.shortName)}</span>`;
+              })
+              .join('')
+          : '';
+        return `<button type="submit" value="${esc(c.id)}" class="dilemma-choice-btn" ${idx === 0 ? 'autofocus' : ''}>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;">
+            <strong>${esc(c.label)}</strong>
+            ${costBadges.length > 0 ? `<span class="insp-k" style="font-weight:700;color:#fde047;">${costBadges.join(' · ')}</span>` : ''}
+          </div>
           <span>${esc(c.summary)}</span>
-        </button>`
-      )
+          ${deltaPills ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:4px;">${deltaPills}</div>` : ''}
+        </button>`;
+      })
       .join('');
     this.dilemmaDialog.returnValue = '';
     this.dilemmaDialog.showModal();
@@ -727,6 +825,8 @@ export class ModalsController {
       `;
     }
 
+    this.renderCityCouncilSection(state, chosen);
+
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
       const ordId = toggle.dataset.ordinance as CityOrdinanceId | undefined;
       if (ordId) toggle.checked = Boolean(chosen.ordinances?.[ordId]);
@@ -776,6 +876,171 @@ export class ModalsController {
         </tr>`
       )
       .join('');
+  }
+
+  private formatCharterBuffSummary(buff: {
+    goldMult?: number;
+    transitBoost?: number;
+    pollDelta?: number;
+    faithMult?: number;
+    healthBonus?: number;
+  }): string {
+    const parts: string[] = [];
+    if (buff.goldMult !== undefined && buff.goldMult !== 1) {
+      const pct = Math.round((buff.goldMult - 1) * 100);
+      parts.push(`${pct >= 0 ? '+' : ''}${pct}% Gold`);
+    }
+    if (buff.transitBoost !== undefined && buff.transitBoost !== 0) {
+      parts.push(`${buff.transitBoost >= 0 ? '+' : ''}${buff.transitBoost}% Transit`);
+    }
+    if (buff.pollDelta !== undefined && buff.pollDelta !== 0) {
+      parts.push(`${buff.pollDelta >= 0 ? '+' : ''}${buff.pollDelta} Smog`);
+    }
+    if (buff.faithMult !== undefined && buff.faithMult !== 1) {
+      const pct = Math.round((buff.faithMult - 1) * 100);
+      parts.push(`${pct >= 0 ? '+' : ''}${pct}% Faith`);
+    }
+    if (buff.healthBonus !== undefined && buff.healthBonus !== 0) {
+      parts.push(`${buff.healthBonus >= 0 ? '+' : ''}${buff.healthBonus} Health`);
+    }
+    return parts.join(' · ') || 'Civic decree';
+  }
+
+  private buildFactionStandingsGridHtml(state: WorldState, buttonAttr: string): string {
+    const chosen = state.getChosenCiv();
+    const factions = chosen.factions ?? createInitialFactions(60);
+    return `<div class="city-meters-grid" style="margin-top:6px;">
+      ${FACTION_ORDER.map((fid) => {
+        const def = FACTION_DEFS[fid];
+        const st = factions[fid] ?? createInitialFactions(60)[fid];
+        const statusColor =
+          st.status === 'exalted'
+            ? '#fde047'
+            : st.status === 'pleased'
+              ? '#4ade80'
+              : st.status === 'neutral'
+                ? '#94a3b8'
+                : st.status === 'angry'
+                  ? '#fb923c'
+                  : '#f87171';
+        const barFill =
+          st.status === 'exalted'
+            ? 'linear-gradient(90deg, #22c55e, #fde047)'
+            : st.status === 'pleased'
+              ? 'linear-gradient(90deg, #38bdf8, #4ade80)'
+              : st.status === 'neutral'
+                ? 'linear-gradient(90deg, #64748b, #38bdf8)'
+                : 'linear-gradient(90deg, #f97316, #ef4444)';
+        const trendStr = st.trend > 0 ? `+${st.trend}` : st.trend < 0 ? `${st.trend}` : '±0';
+        const activeModLine =
+          st.status === 'exalted'
+            ? `<span style="color:#fde047;font-weight:700;">★ Active Perk: ${esc(def.exaltedPerkSummary)}</span>`
+            : st.status === 'revolt'
+              ? `<span style="color:#fca5a5;font-weight:700;">⚠️ Revolt Penalty: ${esc(def.revoltPenaltySummary)}</span>`
+              : `<span>Exalted (83+): ${esc(def.exaltedPerkSummary)} · Revolt (&lt;25): ${esc(def.revoltPenaltySummary)}</span>`;
+        return `<div class="meter-card" data-faction-card="${fid}" style="border-color:${st.status === 'revolt' ? '#ef4444' : st.status === 'exalted' ? '#eab308' : 'var(--border-subtle)'};">
+          <div class="meter-head">
+            <strong>${def.icon} ${esc(def.name)}</strong>
+            <span class="meter-val" style="color:${statusColor};">${formatFactionStatusLabel(st.status)} · ${st.approval}/100 (${trendStr})</span>
+          </div>
+          <progress class="sys-progress" max="100" value="${st.approval}" style="--progress-bar-fill: ${barFill}"></progress>
+          <div class="city-subhint" style="margin-top:4px;">${activeModLine}</div>
+          <div class="city-subhint">${esc(st.driverSummary)}</div>
+          <div style="margin-top:6px;display:flex;justify-content:flex-end;">
+            <button type="button" class="mini-btn" ${buttonAttr}="${fid}">🤝 Lobby · ${esc(def.lobbyLabel)}</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
+
+  private renderCityCouncilSection(state: WorldState, chosen = state.getChosenCiv()): void {
+    let section = document.getElementById('city-council-factions-section') as HTMLElement | null;
+    if (!section && typeof document.createElement === 'function') {
+      section = document.createElement('section');
+      section.id = 'city-council-factions-section';
+      section.className = 'modal-section';
+      const ordInput =
+        typeof this.cityDialog.querySelector === 'function'
+          ? this.cityDialog.querySelector('input[data-ordinance]')
+          : null;
+      const ordSection = ordInput && typeof ordInput.closest === 'function' ? ordInput.closest('section') : null;
+      if (ordSection?.parentElement) {
+        ordSection.parentElement.insertBefore(section, ordSection);
+      } else {
+        const dlgBody =
+          typeof this.cityDialog.querySelector === 'function'
+            ? this.cityDialog.querySelector('.dialog-body')
+            : null;
+        dlgBody?.appendChild(section);
+      }
+    }
+    if (!section) return;
+
+    const charterBuffs = (chosen.activeCharterBuffs ?? []).filter((b) => b.remainingTicks > 0);
+    const dealsEff = computeActiveDealsEffects(chosen);
+    const activeDeals = new Set(dealsEff.activeIds);
+    const pendingDilemma = state.activeDilemma;
+
+    const crisisBannerHtml = pendingDilemma
+      ? `<div class="ord-row" style="margin-bottom:8px;border-color:${pendingDilemma.isCrisis ? '#f87171' : '#fbbf24'};background:${pendingDilemma.isCrisis ? 'rgba(127,29,29,0.32)' : 'rgba(120,53,15,0.28)'};">
+          <div>
+            <strong>${pendingDilemma.isCrisis ? '🚨 Active Council Crisis' : '⚖️ Pending Civic Dilemma'}: ${esc(pendingDilemma.title)}</strong>
+            <div class="city-subhint">${esc(pendingDilemma.description)}</div>
+          </div>
+          <button type="button" class="primary-btn" data-open-council-crisis="1">Convene Council</button>
+        </div>`
+      : '';
+
+    const charterPillsHtml =
+      charterBuffs.length > 0
+        ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
+            ${charterBuffs
+              .map(
+                (b) =>
+                  `<span class="growth-chip" data-tone="good" style="padding:3px 8px;font-size:11px;">📜 <strong>${esc(b.label)}</strong> · ${esc(this.formatCharterBuffSummary(b))} (${b.remainingTicks}t)</span>`
+              )
+              .join('')}
+          </div>`
+        : `<p class="city-subhint" style="margin-top:8px;">Active Council Charters: None currently enacted (lobby a faction or resolve a Council Crisis to enact timed charters).</p>`;
+
+    const councilDealsHtml = `
+      <div style="margin-top:10px;">
+        <div class="advisor-top" style="margin-bottom:6px;">
+          <strong>💼 Council Business Deals &amp; Municipal Charters (${activeDeals.size}/6 signed · ${dealsEff.goldPerTick >= 0 ? '+' : ''}${dealsEff.goldPerTick.toFixed(1)}🪙/t)</strong>
+        </div>
+        <div class="regional-grid">
+          ${BUSINESS_DEAL_ORDER.map((id) => {
+            const def = BUSINESS_DEAL_DEFS[id];
+            const isActive = activeDeals.has(id);
+            const eraOk = state.infiniteMana || chosen.era >= def.minEra;
+            return `<div class="regional-card" style="${isActive ? 'border-color:var(--gold);' : ''}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <strong>${esc(def.title)}</strong>
+                ${
+                  isActive
+                    ? `<button type="button" class="mini-btn" data-council-deal-cancel="${id}">Repeal (-25%)</button>`
+                    : `<button type="button" class="mini-btn" data-council-deal-accept="${id}" ${eraOk ? '' : 'disabled'}>${eraOk ? `Sign (+${def.upfrontGold}🪙)` : `Age ${def.minEra}+`}</button>`
+                }
+              </div>
+              <div class="insp-k" style="color:#86efac;margin-top:3px;">${esc(def.upsideSummary)}</div>
+              <div class="insp-k" style="color:#fdba74;">${esc(def.downsideSummary)}</div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    section.innerHTML = `
+      <div class="slider-header">
+        <h3>🏛️ City Council, Living Factions &amp; Charters</h3>
+        <span class="insp-k">${charterBuffs.length} Charter Buff(s)${(chosen.crisisCooldown ?? 0) > 0 ? ` · Council Truce ${chosen.crisisCooldown}t` : ''}</span>
+      </div>
+      ${crisisBannerHtml}
+      ${this.buildFactionStandingsGridHtml(state, 'data-lobby-faction')}
+      ${charterPillsHtml}
+      ${councilDealsHtml}
+    `;
   }
 
   private renderHistoryChart(
@@ -1430,21 +1695,33 @@ export class ModalsController {
 
     const dilemma = state.activeDilemma;
     const dilemmaHtml = dilemma
-      ? `<div class="advisor-card deal" style="border:1px solid var(--gold);background:rgba(120,53,15,0.28);margin-bottom:10px;padding:10px;border-radius:8px;">
+      ? `<div class="advisor-card deal" style="border:1px solid ${dilemma.isCrisis ? '#f87171' : 'var(--gold)'};background:${dilemma.isCrisis ? 'rgba(127,29,29,0.28)' : 'rgba(120,53,15,0.28)'};margin-bottom:10px;padding:10px;border-radius:8px;">
           <div class="advisor-top">
-            <strong>⚖️ Civic Dilemma Pending: ${esc(dilemma.title)}</strong>
-            <span class="insp-k">Civic Decree</span>
+            <strong>${dilemma.isCrisis ? '🚨 Council Crisis' : '⚖️ Civic Dilemma Pending'}: ${esc(dilemma.title)}</strong>
+            <span class="insp-k">${dilemma.isCrisis ? (dilemma.severity === 'urgent' ? 'Urgent Crisis' : 'Council Alert') : 'Civic Decree'}</span>
           </div>
           <p style="margin:4px 0;">${esc(dilemma.description)}</p>
           <div style="display:flex;gap:8px;margin-top:6px;">
-            <button type="button" class="primary-btn" id="btn-open-pending-dilemma">Address Dilemma</button>
+            <button type="button" class="primary-btn" id="btn-open-pending-dilemma">${dilemma.isCrisis ? 'Convene Council' : 'Address Dilemma'}</button>
           </div>
         </div>`
       : '';
 
+    const charterBuffs = (chosen.activeCharterBuffs ?? []).filter((b) => b.remainingTicks > 0);
+    const oraclesFactionsHtml = `
+      <section class="modal-section" style="margin-bottom:10px;">
+        <div class="advisor-top">
+          <strong>🏛️ Living Civic Factions &amp; Council Standing</strong>
+          <span class="insp-k">${charterBuffs.length} Active Charter(s)</span>
+        </div>
+        ${this.buildFactionStandingsGridHtml(state, 'data-oracle-lobby-faction')}
+      </section>
+    `;
+
     this.oraclesBody.innerHTML =
       dilemmaHtml +
       petitionHtml +
+      oraclesFactionsHtml +
       dealsHtml +
       reports
         .map(
@@ -1482,6 +1759,15 @@ export class ModalsController {
           this.renderOracles();
           this.deps.onStateMutated(`Repealed "${BUSINESS_DEAL_DEFS[dealId].title}".`, 'click');
         }
+      });
+    });
+
+    this.oraclesBody.querySelectorAll<HTMLButtonElement>('[data-oracle-lobby-faction]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const fid = btn.dataset.oracleLobbyFaction as FactionId;
+        const res = state.lobbyFaction(fid);
+        this.renderOracles();
+        this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
       });
     });
 
