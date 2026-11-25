@@ -1,0 +1,460 @@
+import { getNightModifiers } from './seasons.ts';
+import type {
+  CongestionPricingTier,
+  RushHourPhase,
+  Tile,
+  TransitLine,
+  TransitMode,
+  TransitScheduleMode,
+} from '../types.ts';
+
+export interface CongestionTierDef {
+  id: CongestionPricingTier;
+  label: string;
+  shortLabel: string;
+  peakChargeGold: number;
+  offPeakChargeGold: number;
+  peakBprImpedance: number;
+  offPeakBprImpedance: number;
+  entryCrossingImpedance: number;
+  peakStreetReliefMult: number;
+  offPeakStreetReliefMult: number;
+  peakTransitUtilityBoost: number;
+  offPeakTransitUtilityBoost: number;
+  peakCarUtilityDrag: number;
+  offPeakCarUtilityDrag: number;
+  summary: string;
+}
+
+export const CONGESTION_TIER_ORDER: readonly CongestionPricingTier[] = [
+  'off',
+  'standard',
+  'peak_surge',
+];
+
+export const CONGESTION_TIER_DEFS: Record<CongestionPricingTier, CongestionTierDef> = {
+  off: {
+    id: 'off',
+    label: 'Off',
+    shortLabel: 'Off',
+    peakChargeGold: 0,
+    offPeakChargeGold: 0,
+    peakBprImpedance: 0,
+    offPeakBprImpedance: 0,
+    entryCrossingImpedance: 0,
+    peakStreetReliefMult: 1.0,
+    offPeakStreetReliefMult: 1.0,
+    peakTransitUtilityBoost: 0,
+    offPeakTransitUtilityBoost: 0,
+    peakCarUtilityDrag: 0,
+    offPeakCarUtilityDrag: 0,
+    summary: 'No cordon toll, 0 impedance, 0% street relief.',
+  },
+  standard: {
+    id: 'standard',
+    label: 'Cordon Toll 2🪙',
+    shortLabel: 'Standard (2🪙)',
+    peakChargeGold: 2,
+    offPeakChargeGold: 2,
+    peakBprImpedance: 0.75,
+    offPeakBprImpedance: 0.65,
+    entryCrossingImpedance: 2.2,
+    peakStreetReliefMult: 0.82,
+    offPeakStreetReliefMult: 0.82,
+    peakTransitUtilityBoost: 0.35,
+    offPeakTransitUtilityBoost: 0.35,
+    peakCarUtilityDrag: 0.32,
+    offPeakCarUtilityDrag: 0.28,
+    summary: '2🪙 cordon charge, -18% local street traffic, and +0.35 transit mode utility.',
+  },
+  peak_surge: {
+    id: 'peak_surge',
+    label: 'Peak Surge Cordon 5🪙',
+    shortLabel: 'Peak Surge (5🪙)',
+    peakChargeGold: 5,
+    offPeakChargeGold: 1.5,
+    peakBprImpedance: 1.45,
+    offPeakBprImpedance: 0.48,
+    entryCrossingImpedance: 3.6,
+    peakStreetReliefMult: 0.68,
+    offPeakStreetReliefMult: 0.86,
+    peakTransitUtilityBoost: 0.65,
+    offPeakTransitUtilityBoost: 0.25,
+    peakCarUtilityDrag: 0.58,
+    offPeakCarUtilityDrag: 0.22,
+    summary: '5🪙 rush cordon (1.5🪙 off-peak), -32% peak street load, and +0.65 rush transit/P&R utility.',
+  },
+};
+
+export interface TransitScheduleDef {
+  id: TransitScheduleMode;
+  label: string;
+  shortLabel: string;
+  headwayMult: number;
+  fareYieldMult: number;
+  upkeepMult: number;
+  summary: string;
+}
+
+export const TRANSIT_SCHEDULE_ORDER: readonly TransitScheduleMode[] = [
+  'all_day',
+  'rush_express',
+  'night_owl',
+];
+
+export const TRANSIT_SCHEDULE_DEFS: Record<TransitScheduleMode, TransitScheduleDef> = {
+  all_day: {
+    id: 'all_day',
+    label: '🕒 All-Day Local',
+    shortLabel: '🕒 All-Day',
+    headwayMult: 1.0,
+    fareYieldMult: 1.0,
+    upkeepMult: 1.0,
+    summary: 'Standard headway, 1.0× upkeep & fare yield, serves all stops steadily.',
+  },
+  rush_express: {
+    id: 'rush_express',
+    label: '⚡ Rush Express',
+    shortLabel: '⚡ Express',
+    headwayMult: 0.7,
+    fareYieldMult: 1.25,
+    upkeepMult: 0.9,
+    summary: '-30% peak headway, +0.32 long-commute utility, 1.25× fare yield, 0.9× upkeep.',
+  },
+  night_owl: {
+    id: 'night_owl',
+    label: '🌙 24h Night Owl',
+    shortLabel: '🌙 Night Owl',
+    headwayMult: 1.12,
+    fareYieldMult: 1.0,
+    upkeepMult: 1.2,
+    summary: 'Full 24h service (1.2× upkeep), +0.35 night transit utility, and +6% night commercial gold.',
+  },
+};
+
+export function getRushHourWindow(dayTime: number): {
+  id: RushHourPhase;
+  isPeakRush: boolean;
+  trafficMult: number;
+} {
+  if (dayTime >= 0.18 && dayTime <= 0.345) {
+    return { id: 'morning_rush', isPeakRush: true, trafficMult: 1.3 };
+  }
+  if (dayTime > 0.345 && dayTime <= 0.625) {
+    return { id: 'midday_freight', isPeakRush: false, trafficMult: 1.0 };
+  }
+  if (dayTime > 0.625 && dayTime <= 0.805) {
+    return { id: 'evening_rush', isPeakRush: true, trafficMult: 1.28 };
+  }
+  return { id: 'quiet_night', isPeakRush: false, trafficMult: 0.55 };
+}
+
+export function isPeakRushPhase(phase: RushHourPhase): boolean {
+  return phase === 'morning_rush' || phase === 'evening_rush';
+}
+
+export function getDistrictCordonCharge(
+  tier: CongestionPricingTier | undefined,
+  rushPhase: RushHourPhase
+): number {
+  const def = CONGESTION_TIER_DEFS[tier ?? 'off'] ?? CONGESTION_TIER_DEFS.off;
+  return isPeakRushPhase(rushPhase) ? def.peakChargeGold : def.offPeakChargeGold;
+}
+
+export function getDistrictRoadImpedancePenalty(
+  tier: CongestionPricingTier | undefined,
+  rushPhase: RushHourPhase,
+  isEntryCrossing = false
+): number {
+  const def = CONGESTION_TIER_DEFS[tier ?? 'off'] ?? CONGESTION_TIER_DEFS.off;
+  if (def.id === 'off') return 0;
+  const peak = isPeakRushPhase(rushPhase);
+  const perTile = peak ? def.peakBprImpedance : def.offPeakBprImpedance;
+  const crossing = isEntryCrossing ? def.entryCrossingImpedance * (peak ? 1.0 : 0.55) : 0;
+  return perTile + crossing;
+}
+
+export function getDistrictStreetReliefMult(
+  tier: CongestionPricingTier | undefined,
+  rushPhase: RushHourPhase
+): number {
+  const def = CONGESTION_TIER_DEFS[tier ?? 'off'] ?? CONGESTION_TIER_DEFS.off;
+  return isPeakRushPhase(rushPhase) ? def.peakStreetReliefMult : def.offPeakStreetReliefMult;
+}
+
+export function getDistrictTransitUtilityBoost(
+  tier: CongestionPricingTier | undefined,
+  rushPhase: RushHourPhase
+): number {
+  const def = CONGESTION_TIER_DEFS[tier ?? 'off'] ?? CONGESTION_TIER_DEFS.off;
+  return isPeakRushPhase(rushPhase) ? def.peakTransitUtilityBoost : def.offPeakTransitUtilityBoost;
+}
+
+export function getDistrictCarUtilityDrag(
+  tier: CongestionPricingTier | undefined,
+  rushPhase: RushHourPhase
+): number {
+  const def = CONGESTION_TIER_DEFS[tier ?? 'off'] ?? CONGESTION_TIER_DEFS.off;
+  return isPeakRushPhase(rushPhase) ? def.peakCarUtilityDrag : def.offPeakCarUtilityDrag;
+}
+
+export function getHigherCongestionTier(
+  a: CongestionPricingTier | undefined,
+  b: CongestionPricingTier | undefined
+): CongestionPricingTier {
+  const rank = (t: CongestionPricingTier | undefined): number =>
+    t === 'peak_surge' ? 2 : t === 'standard' ? 1 : 0;
+  return rank(b) > rank(a) ? (b ?? 'off') : (a ?? 'off');
+}
+
+export function getTollSurgeMultiplier(
+  rushHourSurgeTolls: boolean | undefined,
+  rushPhase: RushHourPhase
+): number {
+  if (!rushHourSurgeTolls) return 1.0;
+  if (isPeakRushPhase(rushPhase)) return 1.75;
+  if (rushPhase === 'quiet_night') return 0.85;
+  return 1.0;
+}
+
+export function getModeVehicleCapacity(mode: TransitMode): number {
+  switch (mode) {
+    case 'metro':
+      return 64;
+    case 'rail':
+    case 'el_rail':
+      return 58;
+    case 'freight_rail':
+      return 68;
+    case 'tram':
+      return 44;
+    case 'ferry':
+      return 34;
+    case 'bus':
+    default:
+      return 32;
+  }
+}
+
+function getModeBaseHeadway(mode: TransitMode, pathLen: number): number {
+  switch (mode) {
+    case 'metro':
+      return 8 + pathLen * 0.2;
+    case 'rail':
+    case 'el_rail':
+      return 9 + pathLen * 0.22;
+    case 'freight_rail':
+      return 12 + pathLen * 0.25;
+    case 'tram':
+      return 10 + pathLen * 0.28;
+    case 'ferry':
+      return 13 + pathLen * 0.35;
+    case 'bus':
+    default:
+      return 11 + pathLen * 0.32;
+  }
+}
+
+export interface TransitEconomicsContext {
+  tiles?: Tile[][];
+  dayTime: number;
+  rushPhase?: RushHourPhase;
+  isNight?: boolean;
+  activeGarages?: ReadonlyArray<{ x: number; y: number; parkingOccupancyPct?: number }>;
+}
+
+export interface TransitLineEconomicsResult {
+  schedule: TransitScheduleMode;
+  headwayMin: number;
+  stationTransferBonus: number;
+  vehicleCapacity: number;
+  effectiveRiders: number;
+  peakLoadPct: number;
+  overcrowded: boolean;
+  fareRevenue: number;
+  operatingCost: number;
+  baseUtilityBonus: number;
+  longCommuteExpressBonus: number;
+}
+
+export function evaluateTransitLineEconomics(
+  line: TransitLine,
+  context: TransitEconomicsContext
+): TransitLineEconomicsResult {
+  const schedule: TransitScheduleMode = line.schedule ?? 'all_day';
+  const scheduleDef = TRANSIT_SCHEDULE_DEFS[schedule] ?? TRANSIT_SCHEDULE_DEFS.all_day;
+  const rushPhase = context.rushPhase ?? getRushHourWindow(context.dayTime).id;
+  const peakRush = isPeakRushPhase(rushPhase);
+  const isNight = context.isNight ?? getNightModifiers(context.dayTime).isNight;
+
+  const fleet = Math.max(1, line.fleetSize ?? 1);
+  const pathLen =
+    line.path && line.path.length >= 2
+      ? line.path.length
+      : Math.max(4, Math.round(Math.hypot(line.to.x - line.from.x, line.to.y - line.from.y)) + 2);
+  const baseHeadway = getModeBaseHeadway(line.mode, pathLen);
+  const headwayMin = Math.max(
+    2,
+    Math.round((baseHeadway / Math.max(1, fleet * 0.65)) * scheduleDef.headwayMult)
+  );
+
+  // Detect transfer hub or nearby active Park-and-Ride garage (within 4 tiles)
+  let hasTransferSynergy = Boolean(line.isTransferHub);
+  const anchors = [line.from, line.to, ...(line.stops ?? [])];
+  if (!hasTransferSynergy && context.tiles) {
+    const tiles = context.tiles;
+    const h = tiles.length;
+    const w = h > 0 ? tiles[0].length : 0;
+    for (let i = 0; i < anchors.length && !hasTransferSynergy; i++) {
+      const pt = anchors[i];
+      const t = tiles[pt.y]?.[pt.x];
+      if (
+        t &&
+        (t.transferHub ||
+          t.structure === 'grand_central' ||
+          t.structure === 'metro_station' ||
+          Boolean(t.hasSubwayStation))
+      ) {
+        hasTransferSynergy = true;
+        break;
+      }
+      if (context.activeGarages) {
+        for (let gi = 0; gi < context.activeGarages.length; gi++) {
+          const g = context.activeGarages[gi];
+          if ((g.parkingOccupancyPct ?? 0) >= 35 && Math.hypot(g.x - pt.x, g.y - pt.y) <= 4.5) {
+            hasTransferSynergy = true;
+            break;
+          }
+        }
+      } else if (w > 0) {
+        const y0 = Math.max(0, pt.y - 4);
+        const y1 = Math.min(h - 1, pt.y + 4);
+        const x0 = Math.max(0, pt.x - 4);
+        const x1 = Math.min(w - 1, pt.x + 4);
+        for (let gy = y0; gy <= y1 && !hasTransferSynergy; gy++) {
+          for (let gx = x0; gx <= x1; gx++) {
+            const gt = tiles[gy][gx];
+            if (
+              gt.structure === 'parking_garage' &&
+              (gt.parkingOccupancyPct ?? 0) >= 35 &&
+              Math.hypot(gx - pt.x, gy - pt.y) <= 4.5
+            ) {
+              hasTransferSynergy = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+  } else if (!hasTransferSynergy && context.activeGarages) {
+    for (let i = 0; i < anchors.length && !hasTransferSynergy; i++) {
+      const pt = anchors[i];
+      for (let gi = 0; gi < context.activeGarages.length; gi++) {
+        const g = context.activeGarages[gi];
+        if ((g.parkingOccupancyPct ?? 0) >= 35 && Math.hypot(g.x - pt.x, g.y - pt.y) <= 4.5) {
+          hasTransferSynergy = true;
+          break;
+        }
+      }
+    }
+  }
+  const stationTransferBonus = hasTransferSynergy ? 0.22 : 0;
+
+  const vehicleCapacity = getModeVehicleCapacity(line.mode);
+  const totalCapacity = Math.max(1, fleet * vehicleCapacity);
+  const fleetInducedMult = 1 + Math.min(0.36, (fleet - 1) * 0.08);
+  const fareRiderMult =
+    line.fareTier === 'free' ? 1.3 : line.fareTier === 'premium' ? 0.92 : 1.0;
+  const scheduleRiderMult =
+    schedule === 'rush_express'
+      ? peakRush
+        ? 1.12
+        : 0.96
+      : schedule === 'night_owl'
+        ? isNight
+          ? 1.24
+          : 1.02
+        : 1.0;
+
+  const baseDemandRiders = Math.max(
+    1,
+    Math.round(line.riders * fleetInducedMult * fareRiderMult * scheduleRiderMult)
+  );
+  const unconstrainedRiders = Math.max(
+    1,
+    Math.round(baseDemandRiders * (1 + stationTransferBonus))
+  );
+
+  const rushLoadFactor = peakRush
+    ? schedule === 'rush_express'
+      ? 1.12
+      : 1.25
+    : rushPhase === 'midday_freight'
+      ? 1.0
+      : schedule === 'night_owl'
+        ? 0.85
+        : 0.6;
+  const peakLoadPct = Math.min(
+    100,
+    Math.max(0, Math.round(((baseDemandRiders * rushLoadFactor) / totalCapacity) * 100))
+  );
+  const overcrowded = peakLoadPct >= 90;
+
+  const softCap = Math.round(totalCapacity * 0.92);
+  const effectiveRiders =
+    overcrowded && unconstrainedRiders > softCap
+      ? softCap + Math.round((unconstrainedRiders - softCap) * 0.2)
+      : unconstrainedRiders;
+
+  const fareTierMult = line.fareTier === 'free' ? 0 : line.fareTier === 'premium' ? 1.5 : 1.0;
+  const costPerVehicle =
+    line.mode === 'rail' ||
+    line.mode === 'metro' ||
+    line.mode === 'el_rail' ||
+    line.mode === 'freight_rail'
+      ? 4
+      : 2;
+
+  const fareRevenue = Number(
+    (effectiveRiders * 0.22 * fareTierMult * scheduleDef.fareYieldMult).toFixed(1)
+  );
+  const operatingCost = Number((fleet * costPerVehicle * scheduleDef.upkeepMult).toFixed(1));
+
+  // Mode-choice Logit utility delta from headway quality, hub transfer, fare, schedule & crowding
+  const headwayUtility = Math.max(-0.1, Math.min(0.42, (12 - headwayMin) * 0.045));
+  const fareUtility = line.fareTier === 'free' ? 0.18 : line.fareTier === 'premium' ? -0.08 : 0;
+  const nightUtility = schedule === 'night_owl' && isNight ? 0.35 : 0;
+  const expressBaseUtility = schedule === 'rush_express' && peakRush ? 0.1 : 0;
+  const crowdingDrag = overcrowded ? -0.28 : 0;
+
+  const baseUtilityBonus =
+    headwayUtility + stationTransferBonus + fareUtility + nightUtility + expressBaseUtility + crowdingDrag;
+  const longCommuteExpressBonus =
+    schedule === 'rush_express' ? (peakRush ? 0.36 : 0.32) : 0;
+
+  return {
+    schedule,
+    headwayMin,
+    stationTransferBonus,
+    vehicleCapacity,
+    effectiveRiders,
+    peakLoadPct,
+    overcrowded,
+    fareRevenue,
+    operatingCost,
+    baseUtilityBonus,
+    longCommuteExpressBonus,
+  };
+}
+
+export function getNightOwlCommercialMultiplier(
+  isNight: boolean,
+  transitLines: ReadonlyArray<TransitLine>,
+  civId: number
+): number {
+  if (!isNight) return 1.0;
+  const hasNightOwl = transitLines.some(
+    (l) => l.civId === civId && l.schedule === 'night_owl' && l.mode !== 'freight_rail'
+  );
+  return hasNightOwl ? 1.06 : 1.0;
+}
