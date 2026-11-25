@@ -16,6 +16,7 @@ import {
 } from './dynamic/types.ts';
 import {
   acquireDynamicMaterials,
+  getDynamicDepthMaterial,
   getDynamicVehicleMaterial,
   releaseDynamicMaterials,
 } from './dynamic/materials.ts';
@@ -86,6 +87,8 @@ export class DynamicLayer3D {
       mesh.frustumCulled = false;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      // Shadows follow limb swing and hide parts not worn in a person's look (see peopleLook.ts)
+      mesh.customDepthMaterial = getDynamicDepthMaterial();
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       if (ARCHETYPE_TINTABLE[id]) {
         // Initialize instanceColor buffer at construction so DynamicDrawUsage is ready
