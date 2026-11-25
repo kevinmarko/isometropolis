@@ -18,9 +18,15 @@ Before: a chunk group was shown when its bounds, padded by ±3 tiles, touched th
 
 Now (flag `tightCull`, per frame):
 - **Pass 1:** exact box-vs-frustum test with no padding. This also records the height range of what is visible.
-- **Pass 2:** an off-screen chunk is drawn only if it can cast a shadow into the view. Its light-space rectangle has to overlap the shadow window, which is exact for an orthographic sun. It also must not lie entirely behind (anti-sun of) the farthest visible receiver. Such chunks are put on **layer 1**, which the sun's shadow camera renders and the main camera does not. Off-screen geometry no longer reaches the main pass at all.
+- **Pass 2:** an off-screen chunk is drawn only if it can cast a shadow into the view. Its light-space rectangle has to overlap the shadow window, which is exact for an orthographic sun. It also must not lie entirely behind (anti-sun of) the farthest visible receiver. Such chunks are put on **layer 1**, and the main camera only sees layer 0. Note: three r170's shadow pass tests each object's layers against the *rendering* (main) camera, not the shadow camera (`WebGLShadowMap.renderObject`). So the renderer wraps `renderer.shadowMap.render` and enables layer 1 on that camera only while the shadow map renders. Off-screen geometry never reaches the main pass, but does reach the shadow pass.
 - **Refresh frames only:** the caster test and the shadow fit run only on frames that re-render the shadow map. Other frames reuse the last caster set, since three keeps the last shadow matrix until the next shadow render anyway.
-- **Shadow refresh on chunk rebuilds** only happens when the rebuilt chunk is in view now or was drawn last frame (in view or as a caster). So a caster that stops casting, such as a demolished off-screen tower, still clears its old shadow. Background builds of far-away chunks no longer re-render the shadow map. Before, every chunk the background queue finished triggered one.
+- **Shadow refresh on chunk rebuilds** only happens when the rebuilt chunk:
+  - is in view now;
+  - was drawn last frame (in view or as a caster), so a demolished off-screen tower clears its old shadow;
+  - or now casts into the current shadow window (a new tower, or a sun-side neighbour finishing its first build after load).
+
+  Background builds of chunks that cannot shade the view no longer re-render the shadow map. Before, every chunk the background queue finished triggered one.
+- **Other refresh triggers** for the fitted window: pan, zoom, 90° rotation (including every frame of the rotation tween, since the fit depends on the frustum's yaw), window resize and quality changes.
 - three.js still sphere-culls each mesh inside a visible group, in both passes.
 
 ### 3. Shadow-map tuning (`perf/shadowFit.ts`, `fitShadowCamera` in `renderer3d.ts`)
@@ -134,5 +140,6 @@ Chunks build time-sliced at 2 ms per frame, so the whole map (all off-screen chu
 - **Far terrain** is still ~0.53M over the map: walls, strata slices and road/zone tiles. Cross-tile merging needs `terrain3d.ts` changes.
 - **Near trees** (2.7M over the map) are untouched by design (near visuals). The zoom band 0.75–1.1 still shows full trees over ~15–20 chunks. A mid LOD there would be the next big win if the art direction accepts it.
 - **Moving-caster shadows** still refresh on a timer (24 frames near, 96 far), so car shadows lag their cars between refreshes, as before. Correct per-frame vehicle shadows would need a separate small dynamic shadow map.
+- **GPU texture limit:** the planned map size is capped at `renderer.capabilities.maxTextureSize`. Otherwise three would clamp it on render and the next fit would reallocate it again.
 - **Reallocation hitch:** the shadow-map reallocation on zoom costs one depth-target allocation (a few ms) a handful of times per zoom gesture. Zooming across 0.69 / 0.81 reallocates once in each direction.
 - **Timing caveat:** live numbers were captured with SwiftShader (software GL, headless container), so frame times are not meaningful; triangles and draw calls are. Re-check frame time on a GPU with `__perfAB` A/B.
