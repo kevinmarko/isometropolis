@@ -30,9 +30,20 @@ const args = Object.fromEntries(
   })
 );
 const update = !!args.update;
-const threshold = Number(args.threshold ?? 0.01);
-const pixelTol = Number(args['pixel-tol'] ?? 16);
-const maxMean = Number(args['max-mean'] ?? 3);
+/** A numeric flag, or exit 2: a missing value (`--threshold`) or NaN would otherwise make every shot pass. */
+function numArg(name, def, min, max) {
+  const raw = args[name];
+  if (raw === undefined) return def;
+  const v = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+  if (!Number.isFinite(v) || v < min || v > max) {
+    console.error(`--${name} needs a number in [${min}, ${max}], got ${raw === true ? '(no value)' : JSON.stringify(raw)}`);
+    process.exit(2);
+  }
+  return v;
+}
+const threshold = numArg('threshold', 0.01, 0, 1);
+const pixelTol = numArg('pixel-tol', 16, 0, 255);
+const maxMean = numArg('max-mean', 3, 0, 255);
 const refDir = String(args.ref ?? 'captures/reference');
 const outDir = String(args.out ?? 'captures/visual-regress');
 const only = typeof args.shots === 'string' ? new Set(args.shots.split(',')) : null;

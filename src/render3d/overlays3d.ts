@@ -12,8 +12,8 @@
 import * as THREE from 'three';
 import { MAP_SIZE, Tile } from '../types.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
-import { BRIDGE_DECK_Y, HIGHWAY_DECK_H, isWaterTile } from './coords3d.ts';
-import { terrainSurfaceHeightAt } from './terrainField.ts';
+import { BRIDGE_DECK_Y, HIGHWAY_DECK_H, groundHeightAt, isWaterTile } from './coords3d.ts';
+import { isNaturalTile, naturalTileSurface, terrainSurfaceHeightAt } from './terrainField.ts';
 
 export type DataOverlayId = 'traffic' | 'landValue' | 'pollution';
 export type DataOverlayFlags = Record<DataOverlayId, boolean>;
@@ -24,6 +24,12 @@ export const OVERLAY_REFRESH_SEC = 1.5;
  * alone may trigger a rebuild at most this often. Toggling a layer or moving the view far still rebuilds at once.
  */
 export const OVERLAY_VERSION_MIN_SEC = 0.5;
+/**
+ * Land value and pollution change slowly and a tint rebuild is the expensive one, so tints refresh on their own
+ * slower clock: periodically every TINT_REFRESH_SEC, on a version change at most every TINT_VERSION_MIN_SEC.
+ */
+export const TINT_REFRESH_SEC = 10;
+export const TINT_VERSION_MIN_SEC = 3;
 export const TERRAIN_LIFT = 0.035;
 export const ROAD_LIFT_3D = 0.045;
 /** Road ribbons stay this far (tile units) off tile edges that do not continue into another road tile. */
@@ -164,6 +170,31 @@ export interface TileWindow {
   y1: number;
 }
 
+/**
+ * Height sampler for one tile in tile-local (u, w) in 0..1. Builds the tile's terrain surface ONCE and interpolates
+ * it exactly like terrainSurfaceHeightAt, which would otherwise rebuild naturalTileSurface on every call (that was
+ * ~417 ms per land-value rebuild on the showcase city).
+ */
+function tileHeightSampler(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): (u: number, w: number) => number {
+  if (!isNaturalTile(mesh, tiles[ty]?.[tx])) return (u, w) => groundHeightAt(mesh, tiles, tx + u, ty + w);
+  const s = naturalTileSurface(mesh, tiles, tx, ty);
+  return (u, w) => {
+    const fx = Math.max(0, Math.min(1, u)) * s.sub;
+    const fz = Math.max(0, Math.min(1, w)) * s.sub;
+    const i = Math.min(s.sub - 1, Math.floor(fx));
+    const j = Math.min(s.sub - 1, Math.floor(fz));
+    const uu = fx - i;
+    const vv = fz - j;
+    const a = s.sample(i, j);
+    const b = s.sample(i + 1, j);
+    const c = s.sample(i + 1, j + 1);
+    const d = s.sample(i, j + 1);
+    if (s.diag00_11) return uu <= vv ? a + (d - a) * vv + (c - d) * uu : a + (b - a) * uu + (c - b) * vv;
+    if (uu + vv <= 1) return a + (b - a) * uu + (d - a) * vv;
+    return c + (d - c) * (1 - uu) + (b - c) * (1 - vv);
+  };
+}
+
 export function buildTintGeometry(
   tiles: Tile[][],
   mesh: TerrainMeshCache,
@@ -172,8 +203,15 @@ export function buildTintGeometry(
 ): OverlayGeometryData {
   const b = new Builder();
   const N = MAP_SIZE;
-  const vals = new Float32Array(N * N);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) vals[y * N + x] = tintValue(tiles[y]?.[x], kind);
+  const wx0 = Math.max(0, win?.x0 ?? 0);
+  const wx1 = Math.min(N - 1, win?.x1 ?? N - 1);
+  const wy0 = Math.max(0, win?.y0 ?? 0);
+  const wy1 = Math.min(N - 1, win?.y1 ?? N - 1);
+  // Only the window plus a one-tile ring (corner averaging reads neighbours) is ever read.
+  const vals = new Float32Array(N * N).fill(NaN);
+  for (let y = Math.max(0, wy0 - 1); y <= Math.min(N - 1, wy1 + 1); y++) {
+    for (let x = Math.max(0, wx0 - 1); x <= Math.min(N - 1, wx1 + 1); x++) vals[y * N + x] = tintValue(tiles[y]?.[x], kind);
+  }
   const ramp3 = kind === 'landValue' ? landValueColor : pollutionColor;
   const cornerVal = (cx: number, cy: number): number => {
     let s = 0;
@@ -193,19 +231,14 @@ export function buildTintGeometry(
     return n ? s / n : NaN;
   };
   const alphaFor = (v: number): number => (kind === 'pollution' ? TINT_ALPHA * Math.min(1, v * 1.6) : TINT_ALPHA);
-  const wx0 = Math.max(0, win?.x0 ?? 0);
-  const wx1 = Math.min(N - 1, win?.x1 ?? N - 1);
-  const wy0 = Math.max(0, win?.y0 ?? 0);
-  const wy1 = Math.min(N - 1, win?.y1 ?? N - 1);
   for (let ty = wy0; ty <= wy1; ty++) {
     for (let tx = wx0; tx <= wx1; tx++) {
       const v0 = vals[ty * N + tx];
       if (v0 !== v0) continue;
       const cv = [cornerVal(tx, ty), cornerVal(tx + 1, ty), cornerVal(tx + 1, ty + 1), cornerVal(tx, ty + 1)].map((v) => (v === v ? v : v0));
       if (kind === 'pollution' && Math.max(...cv) < 0.03) continue;
-      const hx = [0, 1, 1, 0];
-      const hz = [0, 0, 1, 1];
-      const h = hx.map((_, i) => terrainSurfaceHeightAt(mesh, tiles, tx + hx[i], ty + hz[i]));
+      const hAt = tileHeightSampler(mesh, tiles, tx, ty);
+      const h = [hAt(0, 0), hAt(1, 0), hAt(1, 1), hAt(0, 1)];
       const flat = Math.max(...h) - Math.min(...h) < FLAT_EPS;
       const push = (u: number, w: number, v: number, y: number): number => {
         const c = ramp3(v);
@@ -224,7 +257,7 @@ export function buildTintGeometry(
             const u = i / 2;
             const w = j / 2;
             const v = lerp(lerp(cv[0], cv[1], u), lerp(cv[3], cv[2], u), w);
-            ids.push(push(u, w, v, terrainSurfaceHeightAt(mesh, tiles, tx + u, ty + w)));
+            ids.push(push(u, w, v, hAt(u, w)));
           }
         }
         for (let j = 0; j < 2; j++) {
@@ -275,6 +308,7 @@ interface Layer {
 export class DataOverlays3D {
   public readonly group = new THREE.Group();
   private readonly layers: Layer[] = [];
+  /** Total ms spent rebuilding overlay geometry in the most recent update() that rebuilt anything (all layers). */
   public lastBuildMs = 0;
   private lastNowSec = -1;
 
@@ -320,6 +354,8 @@ export class DataOverlays3D {
     const dt = this.lastNowSec < 0 ? 1 : Math.max(0, Math.min(0.5, nowSec - this.lastNowSec));
     this.lastNowSec = nowSec;
     void dtSec;
+    let buildMs = 0;
+    let built = false;
     for (const layer of this.layers) {
       const on = flags[layer.id];
       const target = on ? 1 : 0;
@@ -330,12 +366,14 @@ export class DataOverlays3D {
         layer.wasOn = false;
         continue;
       }
+      const tint = layer.id !== 'traffic';
+      const since = nowSec - layer.lastBuildSec;
       const stale =
         !layer.wasOn ||
         layer.lastTiles !== tiles ||
-        (layer.lastVersion !== renderVersion && nowSec - layer.lastBuildSec >= OVERLAY_VERSION_MIN_SEC) ||
-        (layer.id !== 'traffic' && Math.hypot(centreX - layer.cx, centreZ - layer.cz) > TINT_RECENTRE) ||
-        nowSec - layer.lastBuildSec >= OVERLAY_REFRESH_SEC;
+        (layer.lastVersion !== renderVersion && since >= (tint ? TINT_VERSION_MIN_SEC : OVERLAY_VERSION_MIN_SEC)) ||
+        (tint && Math.hypot(centreX - layer.cx, centreZ - layer.cz) > TINT_RECENTRE) ||
+        since >= (tint ? TINT_REFRESH_SEC : OVERLAY_REFRESH_SEC);
       if (!stale) continue;
       const t0 = performance.now();
       const data =
@@ -348,7 +386,8 @@ export class DataOverlays3D {
               y1: Math.ceil(centreZ + TINT_RADIUS),
             });
       this.apply(layer, data);
-      this.lastBuildMs = performance.now() - t0;
+      buildMs += performance.now() - t0;
+      built = true;
       layer.lastBuildSec = nowSec;
       layer.lastVersion = renderVersion;
       layer.lastTiles = tiles;
@@ -356,6 +395,7 @@ export class DataOverlays3D {
       layer.cz = centreZ;
       layer.wasOn = true;
     }
+    if (built) this.lastBuildMs = buildMs;
   }
 
   /** Vertex count of an overlay's current mesh (debug / tests). */

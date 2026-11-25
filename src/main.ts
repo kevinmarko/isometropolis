@@ -56,7 +56,7 @@ import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts'
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
 import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
 import { terrainSurfaceHeightAt } from './render3d/terrainField.ts';
-import { OrthographicCamera } from 'three';
+import { OrthographicCamera, type Object3D } from 'three';
 import { cameraLookTarget } from './render3d/isoCamera.ts';
 import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render3d/dynamicPicker.ts';
 import { ModalsController } from './ui/modals.ts';
@@ -137,7 +137,19 @@ const undergroundFilters: UndergroundFilters = {
 let photoMode = false;
 let photoDayTimeOverride: number | null = null;
 const followCam = new FollowCamController();
-followCam.setProceduralTracker((kind, x, z) => (renderer3d ? trackDynamic(renderer3d.scene, kind, x, z) : null));
+let dynamicRootCache: Object3D | null = null;
+/** The cars/people layer root (cached): picking and per-frame tracking walk ~35 pools, not the whole scene. */
+function dynamicRoot(): Object3D | null {
+  if (!renderer3d) return null;
+  if (!dynamicRootCache || dynamicRootCache.parent !== renderer3d.scene) {
+    dynamicRootCache = renderer3d.scene.getObjectByName('dynamic-layer-3d') ?? renderer3d.scene;
+  }
+  return dynamicRootCache;
+}
+followCam.setProceduralTracker((kind, x, z) => {
+  const root = dynamicRoot();
+  return root ? trackDynamic(root, kind, x, z) : null;
+});
 
 // ---- ux-tooling state: smooth rotation, day speed, 3D overlays, click inspection, tour
 const rotTween = new RotationTween();
@@ -1222,6 +1234,8 @@ canvas.addEventListener('pointerdown', (e) => {
 
   if (e.button === 1 || e.button === 2 || (e.button === 0 && (activeTool === 'pan' || keysPressed.has('Space')))) {
     isPanning = true;
+    // Pan deltas apply in the final heading: snap any rotation swing there so the drag matches the picture.
+    rotTween.cancel();
     panButton = e.button;
     panStartClientX = e.clientX;
     panStartClientY = e.clientY;
@@ -1854,7 +1868,7 @@ function openBuildingInspect(tx: number, ty: number): void {
 /** Click a 3D car / pedestrian (inspect tool): lock the follow camera onto it. Returns true when one was hit. */
 function tryFollowDynamicAt(sx: number, sy: number): boolean {
   if (!(use3D && renderer3d && viewLayer === 'surface')) return false;
-  const hit = pickDynamicAt(renderer3d.scene, renderer3d.camera, sx, sy, viewportW, viewportH);
+  const hit = pickDynamicAt(dynamicRoot() ?? renderer3d.scene, renderer3d.camera, sx, sy, viewportW, viewportH);
   if (!hit) return false;
   closeBuildingInspect();
   followCam.followProcedural(hit);

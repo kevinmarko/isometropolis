@@ -85,6 +85,8 @@ export class FollowCamController {
   private stepProcedural(dt: number): boolean {
     const p = this.procedural;
     if (!p) return false;
+    // A zero/negative frame time (stale rAF timestamp) would turn the velocity filter below backwards: skip it.
+    if (!(dt > 0)) return true;
     p.ageSec += dt;
     // Search where it should be now, not where it was: in a queue of identical cars the nearest instance to the
     // old spot is often the car behind.
@@ -102,6 +104,9 @@ export class FollowCamController {
       p.z = found.z;
       p.lostSec = 0;
     } else {
+      // Dead-reckon while unmatched, so the search window keeps up with a fast vehicle across missed frames.
+      p.x = px;
+      p.z = pz;
       p.lostSec += dt;
       if (p.lostSec > 1.2) {
         this.procedural = null; // despawned / culled: release the camera

@@ -155,7 +155,10 @@ const _ray = new THREE.Raycaster();
 const _ndc = new THREE.Vector2();
 
 export interface GroundPickOptions {
-  /** Highest surface the ray can hit (world Y); marching starts here. */
+  /**
+   * Highest surface the ray can hit (world Y); marching starts here. Default 4: the top elevation level (4) is
+   * about 2 world units after the hill lift (showcase peak 1.87). Every unit of headroom costs ~25 wasted samples.
+   */
   maxY?: number;
   /** Lowest surface (world Y); marching stops here. */
   minY?: number;
@@ -177,7 +180,7 @@ export function pickGroundAtScreen(
   heightAt: (x: number, z: number) => number,
   opts: GroundPickOptions = {}
 ): { x: number; y: number; z: number } {
-  const maxY = opts.maxY ?? 16;
+  const maxY = opts.maxY ?? 4;
   const minY = opts.minY ?? -3;
   const step = opts.step ?? 0.08;
   _ndc.set((sx / vw) * 2 - 1, -(sy / vh) * 2 + 1);

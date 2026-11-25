@@ -41,11 +41,11 @@ The partial run (checkpoint 195a678) landed most of the in-game features. This p
 - unit test (`uxTooling.test.ts`): own group, tiles unchanged, fade-in, rebuild cadence, dispose removes it;
 - browser: `renderDirtyVersion` is unchanged by toggles, and chunk-mesh churn while toggling five times (5) equals a no-toggle control window (4: background lazy chunk builds).
 
-Cost: 0 draw calls and 0 triangles while off (meshes invisible); +1 draw call per layer when on. At the default downtown view: traffic 864 triangles, land value 23.8k (an 89x89 tile window around the view centre, sloped tiles 2x2), pollution 872. A full rebuild of all three takes about 7.5 ms on SwiftShader. Building the highlight adds 2 draw calls while a card is open. stats3D with everything off is unchanged (coast 87 calls / 511k triangles in this environment).
+Cost: 0 draw calls and 0 triangles while off (meshes invisible); +1 draw call per layer when on. At the default downtown view: traffic 864 triangles, land value 23.8k (an 89x89 tile window around the view centre, sloped tiles 2x2), pollution 872. Build cost on the showcase city (CPU, measured in Node): land value 60 ms, pollution 2.9 ms, traffic 3.2 ms. Land value was 417 ms before the code review fix, which builds each tile's terrain surface once instead of on every height lookup. An earlier version of this doc said 7.5 ms for all three, but `lastBuildMs` only held the last layer built; it now holds the total for an update. Traffic refreshes every 1.5 s. The tints refresh every 10 s and on a world change at most every 3 s, plus immediately on toggle or after the view moves 14 tiles. Those immediate rebuilds are where the remaining ~60 ms land-value hitch shows. Building the highlight adds 2 draw calls while a card is open. stats3D with everything off is unchanged (coast 87 calls / 511k triangles in this environment).
 
 ## Tuning
 - Rotation: `ROTATION_TWEEN_MS` (cameraTween.ts). Debug: `__isoDebug.ux.setRotateMs(ms)`.
-- Overlays: `OVERLAY_REFRESH_SEC`, `OVERLAY_VERSION_MIN_SEC`, `TINT_RADIUS`/`TINT_RECENTRE`, `*_ALPHA`, `ROAD_INSET` and the colour ramps `trafficColor` / `landValueColor` / `pollutionColor`.
+- Overlays: `OVERLAY_REFRESH_SEC`, `OVERLAY_VERSION_MIN_SEC` (traffic), `TINT_REFRESH_SEC`, `TINT_VERSION_MIN_SEC` (tints), `TINT_RADIUS`/`TINT_RECENTRE`, `*_ALPHA`, `ROAD_INSET` and the colour ramps `trafficColor` / `landValueColor` / `pollutionColor`.
 - Picking: the `maxPx` pick radius in `pickDynamicAt`, and the tracker `radius` in `trackDynamic`.
 - Tour: `TOUR_STEPS` in tour.ts (focus, `rot`, `dayTime`, `overlays`, `anchor` selector).
 
