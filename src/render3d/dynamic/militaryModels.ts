@@ -62,7 +62,11 @@ export interface MilitaryGeoBuilder {
 }
 
 export type MilitaryArchetypeId =
-  | 'hussar'
+  | 'vanguard'
+  | 'marksman'
+  | 'interceptor'
+  | 'pulse_artillery'
+  | 'aegis_cruiser'
   | 'celestial'
   | 'starbow'
   | 'pegasus'
@@ -77,14 +81,10 @@ export type MilitaryArchetypeId =
   | 'bowman'
   | 'ballista'
   | 'trireme'
-  | 'musketeer'
-  | 'rifleman'
   | 'sapper'
   | 'ranger'
   | 'raider'
   | 'paladin'
-  | 'cannon'
-  | 'steamship'
   | 'soldier'
   | 'archer'
   | 'mage'
@@ -140,6 +140,14 @@ const MARBLE = rgb('#eef1f5');
 const MARBLE_DK = rgb('#b8c0cc');
 const ASTRAL = rgb('#a78bfa');
 const HALO_GOLD = rgb('#ffe39a');
+// Age IV (Modern Metropolis): gunmetal and slate after the era's steel towers, cyan night lights
+const GUNMETAL = rgb('#3f4650');
+const SLATE = rgb('#94a3b8');
+const SLATE_DK = rgb('#64748b');
+const CYAN = rgb('#38bdf8');
+const VISOR = rgb('#0f172a');
+/** aEmis for blinking beacons (the strobe band in materials.ts; self-coloured, day and night). */
+const STROBE = 3.2;
 
 /** aEmis value for the arcane (day + night, breathing) glow band. */
 const ARCANE = 5.0;
@@ -400,6 +408,35 @@ function flatOar(b: MilitaryGeoBuilder, a: V3, c: V3, w0: number, w1: number, p:
   const C0 = add(c, mul(side, w1 * 0.5)), C1 = sub(c, mul(side, w1 * 0.5));
   dtri(b, A0, C0, C1, WOOD, WOOD_DK, p);
   dtri(b, A0, C1, A1, WOOD, WOOD_DK, p);
+}
+
+/**
+ * Rectangular plate centred at c facing n (half sizes hw across, hh up): front face, back
+ * face and four edges. The front gets `frontT`. 12 tris.
+ */
+function slab(
+  b: MilitaryGeoBuilder,
+  c: V3,
+  n: V3,
+  hw: number,
+  hh: number,
+  thick: number,
+  front: RGB,
+  frontT: number,
+  back: RGB,
+  edge: RGB,
+  limb: Limb = NO_LIMB,
+  frontE = 0
+): void {
+  const d = norm(n);
+  const [s, v] = frame(d);
+  const corner = (o: V3, i: number, j: number): V3 => add(add(o, mul(s, hw * i)), mul(v, hh * j));
+  const f = add(c, mul(d, thick * 0.5)), k = sub(c, mul(d, thick * 0.5));
+  const F = [corner(f, -1, -1), corner(f, 1, -1), corner(f, 1, 1), corner(f, -1, 1)];
+  const K = [corner(k, -1, -1), corner(k, 1, -1), corner(k, 1, 1), corner(k, -1, 1)];
+  face(b, F, c, front, { t: frontT, e: frontE, limb });
+  face(b, K, c, back, { limb });
+  for (let i = 0; i < 4; i++) face(b, [F[i], F[(i + 1) % 4], K[(i + 1) % 4], K[i]], c, edge, { limb });
 }
 
 /** Flat double-sided ring lying horizontally at c (a halo). 4 * seg tris. */
@@ -1055,7 +1092,7 @@ function buildKraken(b: MilitaryGeoBuilder): void {
 }
 
 // ---------------------------------------------------------------------------
-// Role variants and era IV+ (gunpowder) gear
+// Role variants (sapper, ranger, raider; the paladin lives with the knights)
 // ---------------------------------------------------------------------------
 /** Ragged double-sided cape hanging behind the shoulders with a zig-zag (tattered) hem. */
 function jaggedCape(b: MilitaryGeoBuilder, color: RGB, t: number, yTop = 0.070): void {
@@ -1070,44 +1107,6 @@ function jaggedCape(b: MilitaryGeoBuilder, color: RGB, t: number, yTop = 0.070):
     dtri(b, up[i], up[i + 1], lo[i + 1], color, color, { t });
     dtri(b, up[i], lo[i + 1], lo[i], color, color, { t });
   }
-}
-
-/** Era IV+ line infantry (replaces the soldier): shako, realm coat, crossbelts, bayonet musket. */
-function buildMusketeer(b: MilitaryGeoBuilder): void {
-  const { armR } = addTrooper(b, { body: REALM, bodyT: 1, legs: CREAM, ampL: 0.6, ampR: 0.15 });
-  const black = rgb('#1f2430');
-  // Coat skirts behind, white crossbelts, gold collar, cartridge box
-  b.taperedBox(0, 0.022, -0.004, 0.032, 0.016, 0.031, 0.018, 0.020, 0, REALM_DK, { t: 1 });
-  beam(b, [-0.016, 0.073, 0.0118], [0.014, 0.043, 0.0106], 0.0042, 0.0016, CREAM);
-  beam(b, [0.016, 0.073, 0.0119], [-0.014, 0.043, 0.0107], 0.0042, 0.0016, CREAM);
-  b.box(0, 0.072, 0, 0.024, 0.004, 0.0235, GOLD);
-  b.box(0.010, 0.040, -0.013, 0.013, 0.010, 0.006, black);
-  // Shako: visor, tall black cylinder, gold plate, realm pompom
-  b.box(0, 0.093, 0.0075, 0.022, 0.003, 0.010, black);
-  cyl(b, [0, 0.093, 0], [0, 0.117, 0], 0.0125, 0.0138, 6, black, { cap0: null });
-  b.box(0, 0.101, 0.0122, 0.008, 0.009, 0.002, GOLD);
-  octa(b, [0, 0.121, 0.006], 0.004, 0.005, REALM, { t: 1 });
-  // Musket at "shoulder arms" on the right: stock, steel barrel, bayonet
-  beam(b, [0.026, 0.040, 0.005], [0.024, 0.128, -0.003], 0.0045, 0.004, WOOD, { w1: 0.003, h1: 0.003, limb: armR });
-  beam(b, [0.024, 0.090, -0.0005], [0.024, 0.142, -0.0045], 0.0022, 0.0022, STEEL_DK, { limb: armR });
-  beam(b, [0.024, 0.141, -0.0045], [0.024, 0.163, -0.0062], 0.0018, 0.0012, STEEL_LT, { w1: 0.0004, h1: 0.0004, limb: armR });
-}
-
-/** Era IV+ skirmisher (replaces the archer): slouch hat, rifle at the ready, pack and bedroll. */
-function buildRifleman(b: MilitaryGeoBuilder): void {
-  addTrooper(b, { body: REALM_MID, bodyT: 1, legs: rgb('#4a4232'), ampL: 0.12, ampR: 0.12 });
-  b.box(0, 0.040, 0, 0.033, 0.006, 0.023, LEATHER_DK);
-  // Pack + rolled blanket, powder horn
-  b.box(0, 0.048, -0.0155, 0.026, 0.024, 0.010, LEATHER);
-  cyl(b, [-0.015, 0.0775, -0.0155], [0.015, 0.0775, -0.0155], 0.0055, 0.0055, 6, rgb('#8d8577'));
-  beam(b, [0.015, 0.050, 0.009], [0.021, 0.039, 0.013], 0.005, 0.005, BONE, { w1: 0.002, h1: 0.002 });
-  // Wide-brimmed slouch hat with a realm band
-  cyl(b, [0, 0.096, 0], [0, 0.0985, 0], 0.021, 0.021, 8, LEATHER_DK);
-  cyl(b, [0, 0.0985, 0], [0, 0.103, 0], 0.0128, 0.0124, 6, REALM_DK, { t: 1, cap0: null, cap1: null });
-  cyl(b, [0, 0.103, 0], [0, 0.111, -0.001], 0.0124, 0.010, 6, LEATHER_DK, { cap0: null });
-  // Long rifle held across the body at the ready (both hands, so it stays put)
-  beam(b, [0.021, 0.040, 0.013], [-0.002, 0.066, 0.017], 0.0045, 0.004, WOOD, { w1: 0.0035, h1: 0.0035 });
-  beam(b, [-0.002, 0.066, 0.017], [-0.024, 0.093, 0.021], 0.0022, 0.0022, STEEL_DK);
 }
 
 /** Sapper: realm tunic, leather apron, kettle helmet with a lamp, pickaxe, powder keg. */
@@ -1198,66 +1197,6 @@ function buildRaider(b: MilitaryGeoBuilder): void {
   // Bearded axe in the right hand
   beam(b, [0.026, 0.030, 0.012], [0.026, 0.094, 0.016], 0.0032, 0.0032, WOOD, { limb: armR });
   beam(b, [0.026, 0.087, 0.017], [0.026, 0.081, 0.033], 0.002, 0.012, STEEL_LT, { w1: 0.002, h1: 0.022, limb: armR });
-}
-
-/** Era IV+ field gun (replaces the trebuchet): spoked wheels, realm-painted carriage, bronze barrel. */
-function buildCannon(b: MilitaryGeoBuilder): void {
-  const bronze = rgb('#b07a2a');
-  const iron = rgb('#3b4350');
-  for (const x of [-0.031, 0.031]) b.wheelX(x, 0.024, 0, 0.024, 0.006, WOOD_DK, 12); // 12 seg: a vertex sits at the very bottom
-  beam(b, [-0.035, 0.024, 0], [0.035, 0.024, 0], 0.005, 0.005, iron);
-  // Trail down to the ground + realm-painted cheeks
-  beam(b, [0, 0.026, 0.002], [0, 0.0062, -0.088], 0.016, 0.010, WOOD, { w1: 0.011, h1: 0.0075 });
-  for (const x of [-0.0095, 0.0095]) {
-    beam(b, [x, 0.040, 0.012], [x, 0.016, -0.050], 0.004, 0.016, REALM_MID, { t: 1, h1: 0.010 });
-  }
-  // Barrel: breech knob, tapering bronze tube, muzzle swell, dark bore
-  cyl(b, [0, 0.044, -0.021], [0, 0.050, 0.074], 0.0118, 0.0080, 8, bronze);
-  cyl(b, [0, 0.050, 0.071], [0, 0.0505, 0.081], 0.0098, 0.0098, 8, bronze, { cap1: rgb('#1a1410') });
-  octa(b, [0, 0.0435, -0.026], 0.005, 0.005, bronze);
-  // Ramrod along the trail, small realm guidon at the trail end
-  beam(b, [0.012, 0.016, -0.030], [0.016, 0.009, -0.080], 0.002, 0.002, WOOD_DK);
-  beam(b, [-0.006, 0.010, -0.078], [-0.006, 0.072, -0.080], 0.0025, 0.0025, WOOD_DK);
-  pennant(b, -0.006, 0.070, -0.080, 0.018, 0.024, 0, -1, REALM, { t: 1 });
-}
-
-/** Era IV+ steam ironclad (replaces the galley): casemate, banded funnels, turret, ram bow. */
-function buildSteamship(b: MilitaryGeoBuilder): void {
-  const DECK = 0.046;
-  const ironHull = rgb('#3b4350');
-  const ironMid = rgb('#5b6472');
-  const black = rgb('#1c2026');
-  b.shipHull(0.80, 0.22, -0.012, DECK, 0.9, 0.84, ironHull, rgb('#8a7a62'));
-  // Sloped armoured casemate with gun ports and protruding muzzles
-  b.taperedBox(0, DECK, -0.03, 0.150, 0.30, 0.118, 0.27, 0.036, 0, ironMid, { top: rgb('#6e7785') });
-  for (const s of [-1, 1]) {
-    for (const z of [-0.11, -0.03, 0.05]) {
-      beam(b, [s * 0.066, 0.064, z], [s * 0.086, 0.064, z], 0.008, 0.008, black);
-    }
-  }
-  // Fore turret with twin guns, pilot house with lit windows
-  cyl(b, [0, DECK, 0.205], [0, DECK + 0.024, 0.205], 0.036, 0.034, 8, ironMid, { cap0: null });
-  for (const x of [-0.009, 0.009]) beam(b, [x, DECK + 0.013, 0.225], [x, DECK + 0.013, 0.285], 0.007, 0.007, black);
-  b.box(0, DECK + 0.036, 0.095, 0.050, 0.026, 0.040, ironMid);
-  b.box(0, DECK + 0.050, 0.1152, 0.040, 0.007, 0.002, rgb('#ffd078'), { e: 0.9 });
-  // Bronze ram at the waterline
-  beam(b, [0, 0.002, 0.35], [0, 0.008, 0.44], 0.018, 0.014, rgb('#b07a2a'), { w1: 0.003, h1: 0.004 });
-  // Twin funnels: black with a broad realm band; smoke puffs sway while steaming
-  for (const z of [0.010, -0.090]) {
-    const y0 = DECK + 0.036;
-    cyl(b, [0, y0, z], [0, 0.150, z], 0.020, 0.020, 8, black, { cap0: null, cap1: null });
-    cyl(b, [0, 0.150, z], [0, 0.174, z], 0.0205, 0.0205, 8, REALM, { t: 1, cap0: null, cap1: null });
-    cyl(b, [0, 0.174, z], [0, 0.186, z], 0.022, 0.022, 8, black, { cap0: null, cap1: rgb('#0d0f12') });
-    const smoke: Limb = [0.25, 0.186, z];
-    octa(b, [0, 0.205, z - 0.012], 0.020, 0.015, rgb('#c9ccd1'), { limb: smoke });
-    octa(b, [0, 0.226, z - 0.038], 0.016, 0.012, rgb('#dde0e4'), { limb: smoke });
-  }
-  // Signal mast with a realm pennant, stern ensign
-  cyl(b, [0, DECK + 0.024, 0.15], [0, 0.29, 0.15], 0.005, 0.0035, 6, black, { cap0: null });
-  beam(b, [-0.05, 0.25, 0.15], [0.05, 0.25, 0.15], 0.003, 0.003, black);
-  pennant(b, 0, 0.29, 0.15, 0.018, 0.09, 0, -1, REALM, { t: 1, limb: [0.3, 0.281, 0.15] });
-  beam(b, [0, DECK, -0.375], [0, 0.135, -0.39], 0.004, 0.004, black);
-  b.box(0, 0.102, -0.41, 0.003, 0.030, 0.040, REALM, { t: 1 });
 }
 
 // ---------------------------------------------------------------------------
@@ -1662,50 +1601,8 @@ function buildTrireme(b: MilitaryGeoBuilder): void {
 }
 
 // ---------------------------------------------------------------------------
-// Age IV cavalry (completes the gunpowder kit) and the Age V (Astral Pantheon) kit
+// Age V (Astral Pantheon) kit
 // ---------------------------------------------------------------------------
-/** Age IV+ light cavalry: black horse, realm shabraque, dolman with gold frogging, pelisse, busby, raised sabre. */
-function buildHussar(b: MilitaryGeoBuilder): void {
-  const black = rgb('#1c1a1d');
-  const glove = rgb('#f0ead8');
-  addHorse(b, 0, 0, rgb('#2a211c'), rgb('#151010'), rgb('#1c1815'));
-  // Shabraque: realm saddle cloth with a cream edge and pointed rear flaps, sheepskin on top
-  b.box(0, 0.050, -0.010, 0.036, 0.022, 0.050, REALM, { t: 1 });
-  b.box(0, 0.048, -0.010, 0.037, 0.004, 0.051, CREAM);
-  for (const s of [-1, 1]) {
-    dtri(b, [s * 0.0185, 0.072, -0.035], [s * 0.0185, 0.050, -0.035], [s * 0.0185, 0.050, -0.052], REALM, REALM, { t: 1 });
-  }
-  b.box(0, 0.071, -0.006, 0.024, 0.005, 0.028, CREAM);
-
-  // Rider: white breeches, black boots, realm dolman with gold frogging and sash
-  for (const s of [-1, 1]) {
-    beam(b, [s * 0.010, 0.080, -0.004], [s * 0.022, 0.054, 0.006], 0.008, 0.009, CREAM);
-    b.box(s * 0.022, 0.044, 0.006, 0.009, 0.014, 0.012, black);
-  }
-  b.taperedBox(0, 0.076, -0.004, 0.027, 0.019, 0.034, 0.021, 0.030, 0, REALM, { t: 1 });
-  for (const y of [0.084, 0.090, 0.096]) b.box(0, y, 0.0068, 0.020, 0.0022, 0.0015, GOLD);
-  b.box(0, 0.078, -0.004, 0.029, 0.005, 0.0215, GOLD);
-  // Pelisse slung over the left shoulder: dark realm with white fur trim at hem and collar
-  b.box(-0.0175, 0.082, -0.007, 0.013, 0.026, 0.026, REALM_DK, { t: 1 });
-  b.box(-0.0175, 0.080, -0.007, 0.0135, 0.004, 0.0265, CREAM);
-  b.box(-0.0175, 0.106, -0.007, 0.0135, 0.004, 0.0265, CREAM);
-  b.box(-0.012, 0.082, 0.010, 0.007, 0.006, 0.007, glove);
-  // Head with a moustache; tall fur busby with a hanging realm bag and a white plume
-  b.box(0, 0.106, -0.004, 0.010, 0.005, 0.010, SKIN);
-  b.box(0, 0.109, -0.0035, 0.021, 0.020, 0.021, SKIN);
-  b.box(0, 0.113, 0.0072, 0.012, 0.0025, 0.0015, HAIR);
-  cyl(b, [0, 0.124, -0.004], [0, 0.148, -0.004], 0.0122, 0.0128, 8, black, { cap0: null });
-  beam(b, [0.004, 0.146, -0.004], [0.014, 0.133, -0.006], 0.006, 0.006, REALM, { t: 1, w1: 0.004, h1: 0.004 });
-  b.box(0, 0.144, 0.0075, 0.004, 0.004, 0.003, GOLD);
-  beam(b, [0, 0.146, 0.006], [0, 0.167, 0.003], 0.004, 0.004, CREAM, { w1: 0.006, h1: 0.006 });
-  // Right arm raised with a curved sabre (gold hilt, steel blade, swept tip)
-  beam(b, [0.0195, 0.103, -0.004], [0.026, 0.120, 0.004], 0.008, 0.009, REALM, { t: 1 });
-  b.box(0.026, 0.116, 0.005, 0.007, 0.006, 0.007, glove);
-  beam(b, [0.026, 0.118, 0.006], [0.026, 0.126, 0.007], 0.0028, 0.0028, GOLD);
-  beam(b, [0.026, 0.126, 0.007], [0.028, 0.170, 0.004], 0.0018, 0.0045, STEEL_LT);
-  beam(b, [0.028, 0.170, 0.004], [0.027, 0.182, -0.004], 0.0016, 0.0035, STEEL_LT, { w1: 0.0005, h1: 0.001 });
-}
-
 /** Age V soldier (the game's "Celestial Paladin"): marble plate, realm tabard, glowing halo, crystal glaive, star shield. */
 function buildCelestial(b: MilitaryGeoBuilder): void {
   const { armL, armR } = addTrooper(b, { body: MARBLE, sleeve: MARBLE_DK, legs: MARBLE_DK, ampL: 0.15, ampR: 0.15 });
@@ -1883,6 +1780,173 @@ function buildDreadnought(b: MilitaryGeoBuilder): void {
 }
 
 // ---------------------------------------------------------------------------
+// Age IV (Modern Metropolis) kit: near-future, after the game's Aegis Vanguard,
+// Pulse Artillery and Aegis Cruiser. Gunmetal and slate, cyan lights that come on at
+// night (lantern band), blinking beacons (strobe band). Age V's glow is magic and shows
+// by day too; Age IV's is technology and mostly a night read.
+// ---------------------------------------------------------------------------
+/** Age IV soldier ("Aegis Vanguard"): power armour, realm plates, cyan visor, tall aegis shield, pulse carbine. */
+function buildVanguard(b: MilitaryGeoBuilder): void {
+  const { armL, armR } = addTrooper(b, { body: GUNMETAL, sleeve: SLATE_DK, legs: GUNMETAL, ampL: 0.12, ampR: 0.15 });
+  // Realm chest plate, utility belt, knee pads that stride with the legs
+  b.box(0, 0.046, 0.0105, 0.030, 0.026, 0.004, REALM, { t: 1 });
+  b.box(0, 0.040, 0, 0.0345, 0.006, 0.024, SLATE_DK);
+  b.box(-0.0085, 0.020, 0.0015, 0.0125, 0.008, 0.0135, SLATE, { limb: TROOPER_LEG_L });
+  b.box(0.0085, 0.020, 0.0015, 0.0125, 0.008, 0.0135, SLATE, { limb: TROOPER_LEG_R });
+  // Angular realm pauldrons with slate trim
+  for (const s of [-1, 1]) {
+    b.box(s * 0.0245, 0.063, 0, 0.017, 0.013, 0.019, REALM, { t: 1 });
+    b.box(s * 0.0245, 0.0615, 0, 0.0175, 0.003, 0.0195, SLATE);
+  }
+  // Backpack power cell with a cyan light strip
+  b.box(0, 0.046, -0.016, 0.024, 0.026, 0.010, SLATE_DK);
+  b.box(0, 0.050, -0.0213, 0.016, 0.003, 0.0012, CYAN, { e: LANTERN });
+  // Full helm: gunmetal shell, wraparound cyan visor, short antenna
+  b.box(0, 0.077, 0.0005, 0.026, 0.026, 0.025, GUNMETAL);
+  b.taperedBox(0, 0.103, 0.0005, 0.026, 0.025, 0.018, 0.017, 0.005, 0, GUNMETAL);
+  b.box(0, 0.087, 0.0128, 0.022, 0.006, 0.0015, VISOR);
+  b.box(0, 0.0885, 0.0136, 0.018, 0.003, 0.0012, CYAN, { e: LANTERN });
+  beam(b, [0.0135, 0.092, -0.004], [0.0145, 0.112, -0.008], 0.0012, 0.0012, SLATE_DK);
+  // Aegis shield: tall rectangular realm-framed plate with a glowing cyan panel and a view slit
+  const sc: V3 = [-0.032, 0.052, 0.010];
+  const sn = norm([-0.82, 0, 0.57]);
+  slab(b, sc, sn, 0.0145, 0.027, 0.004, REALM, 1, GUNMETAL, SLATE, armL);
+  slab(b, add(sc, mul(sn, 0.0024)), sn, 0.0105, 0.020, 0.001, rgb('#7dd3fc'), 0, SLATE, SLATE, armL, LANTERN);
+  stripe(b, add(sc, mul(sn, 0.0031)), sn, -0.007, 0.013, 0.007, 0.013, 0.0025, VISOR, { limb: armL });
+  // Pulse carbine held low and forward: body, magazine, cyan muzzle ring
+  beam(b, [0.026, 0.040, -0.006], [0.026, 0.050, 0.030], 0.0055, 0.008, GUNMETAL, { limb: armR });
+  b.box(0.026, 0.034, 0.010, 0.004, 0.008, 0.006, SLATE_DK, { limb: armR });
+  cyl(b, [0.026, 0.0502, 0.030], [0.026, 0.051, 0.036], 0.0038, 0.0038, 6, CYAN, { e: LANTERN, limb: armR });
+}
+
+/** Age IV ranged: realm tactical cloak, scope-lens helm with antenna, long rail rifle with cyan coils. */
+function buildMarksman(b: MilitaryGeoBuilder): void {
+  addTrooper(b, { body: SLATE_DK, sleeve: SLATE_DK, legs: GUNMETAL, ampL: 0.12, ampR: 0.12 });
+  b.box(0, 0.040, 0, 0.0345, 0.006, 0.024, GUNMETAL);
+  // Realm tactical cloak: shoulder mantle and a panel down the back
+  b.box(0, 0.068, -0.002, 0.043, 0.008, 0.026, REALM, { t: 1 });
+  b.taperedBox(0, 0.030, -0.016, 0.044, 0.006, 0.040, 0.006, 0.040, 0.006, REALM, { t: 1 });
+  b.box(0, 0.029, -0.017, 0.045, 0.004, 0.0075, REALM_DK, { t: 1 });
+  // Helm with a glowing scope lens over the right eye and a tall antenna
+  b.box(0, 0.094, 0.0005, 0.0255, 0.010, 0.0245, GUNMETAL);
+  b.taperedBox(0, 0.104, 0.0005, 0.0255, 0.0245, 0.018, 0.017, 0.004, 0, GUNMETAL);
+  cyl(b, [0.006, 0.090, 0.012], [0.006, 0.090, 0.018], 0.0038, 0.0038, 6, GUNMETAL, { cap1: CYAN });
+  b.box(0.006, 0.0875, 0.0182, 0.005, 0.005, 0.0008, CYAN, { e: LANTERN });
+  beam(b, [-0.010, 0.100, -0.006], [-0.012, 0.132, -0.012], 0.0012, 0.0012, SLATE_DK);
+  octa(b, [-0.012, 0.133, -0.012], 0.0018, 0.0022, rgb('#ef4444'), { e: STROBE });
+  // Rail rifle held across the body (both hands): stock, long barrel, scope, three cyan coils
+  beam(b, [0.021, 0.040, 0.013], [-0.002, 0.066, 0.017], 0.0055, 0.006, GUNMETAL, { w1: 0.004, h1: 0.004 });
+  const m0: V3 = [-0.002, 0.066, 0.017], m1: V3 = [-0.034, 0.108, 0.024];
+  beam(b, m0, m1, 0.0028, 0.0028, SLATE_DK);
+  beam(b, [0.004, 0.064, 0.016], [-0.008, 0.080, 0.019], 0.0035, 0.0035, VISOR);
+  for (const t of [0.3, 0.55, 0.8]) {
+    cyl(b, lerp3(m0, m1, t), lerp3(m0, m1, t + 0.05), 0.0032, 0.0032, 6, CYAN, { e: LANTERN, cap0: null, cap1: null });
+  }
+  // Compact pack with a second antenna
+  b.box(0, 0.048, -0.0175, 0.020, 0.020, 0.008, GUNMETAL);
+}
+
+/** Age IV cavalry: hover bike on glowing pads, realm fairings and tail fins, crouched rider, blinking tail light. */
+function buildInterceptor(b: MilitaryGeoBuilder): void {
+  // Hover pads under nose and tail (glow at night); the bike floats just above them
+  b.box(0, 0.003, 0.040, 0.020, 0.003, 0.022, CYAN, { e: LANTERN });
+  b.box(0, 0.003, -0.044, 0.026, 0.003, 0.024, CYAN, { e: LANTERN });
+  b.box(0, 0.006, 0.040, 0.016, 0.012, 0.016, SLATE_DK);
+  b.box(0, 0.006, -0.044, 0.020, 0.012, 0.018, SLATE_DK);
+  // Body: long tapered gunmetal hull, realm front cowl, two engine nacelles with cyan exhausts
+  beam(b, [0, 0.030, -0.070], [0, 0.026, 0.078], 0.030, 0.022, GUNMETAL, { w1: 0.010, h1: 0.010 });
+  beam(b, [0, 0.038, 0.004], [0, 0.031, 0.072], 0.034, 0.014, REALM, { t: 1, w1: 0.014, h1: 0.006 });
+  for (const s of [-1, 1]) {
+    cyl(b, [s * 0.022, 0.028, -0.074], [s * 0.022, 0.028, -0.016], 0.0095, 0.0085, 8, SLATE, { cap0: CYAN });
+    b.box(s * 0.022, 0.0265, -0.0745, 0.012, 0.003, 0.0012, CYAN, { e: LANTERN });
+    // Realm tail fins
+    dtri(b, [s * 0.010, 0.038, -0.050], [s * 0.010, 0.040, -0.074], [s * 0.024, 0.062, -0.078], REALM, REALM_DK, { t: 1 });
+  }
+  // Windscreen and headlight; red tail strobe
+  dtri(b, [-0.012, 0.040, 0.038], [0.012, 0.040, 0.038], [0, 0.056, 0.030], rgb('#7dd3fc'), rgb('#7dd3fc'));
+  b.box(0, 0.024, 0.077, 0.008, 0.005, 0.003, rgb('#e0f2fe'), { e: LANTERN });
+  b.box(0, 0.034, -0.071, 0.010, 0.004, 0.003, rgb('#ef4444'), { e: STROBE });
+  // Rider crouched over the bars: legs along the hull, realm jacket, arms to the grips, visor helm
+  for (const s of [-1, 1]) {
+    beam(b, [s * 0.009, 0.050, -0.022], [s * 0.017, 0.036, 0.002], 0.009, 0.010, GUNMETAL);
+    b.box(s * 0.017, 0.028, 0.004, 0.008, 0.010, 0.012, BOOT);
+    beam(b, [s * 0.015, 0.074, -0.002], [s * 0.014, 0.052, 0.032], 0.008, 0.008, SLATE_DK);
+  }
+  beam(b, [0, 0.050, -0.024], [0, 0.076, 0.000], 0.026, 0.017, REALM, { t: 1 });
+  b.box(0, 0.074, 0.004, 0.021, 0.020, 0.021, GUNMETAL);
+  b.box(0, 0.082, 0.0148, 0.016, 0.005, 0.0012, CYAN, { e: LANTERN });
+  // Antenna with a realm pennant that flicks in the slipstream
+  beam(b, [0.012, 0.036, -0.064], [0.012, 0.110, -0.070], 0.0015, 0.0015, SLATE_DK);
+  pennant(b, 0.012, 0.108, -0.070, 0.012, 0.022, 0, -1, REALM, { t: 1, limb: [0.35, 0.102, -0.070] });
+}
+
+/** Age IV siege ("Pulse Artillery"): tracked gun, realm side skirts, long barrel with cyan emitter rings, amber beacon. */
+function buildPulseArtillery(b: MilitaryGeoBuilder): void {
+  const tread = rgb('#1f2328');
+  // Tracks with road-wheel hubs, realm side skirts over them
+  for (const s of [-1, 1]) {
+    b.taperedBox(s * 0.036, 0, 0, 0.016, 0.108, 0.016, 0.122, 0.018, 0, tread);
+    for (const z of [-0.040, 0, 0.040]) b.box(s * 0.0445, 0.004, z, 0.002, 0.010, 0.010, SLATE_DK);
+    b.box(s * 0.036, 0.018, 0, 0.019, 0.004, 0.124, REALM, { t: 1 });
+    b.box(s * 0.0455, 0.010, 0, 0.002, 0.009, 0.120, REALM_DK, { t: 1 });
+  }
+  // Hull and turret with a realm band, rear radiator fins, hatch
+  b.taperedBox(0, 0.018, -0.004, 0.056, 0.112, 0.050, 0.098, 0.020, 0, GUNMETAL);
+  b.taperedBox(0, 0.038, -0.014, 0.046, 0.052, 0.036, 0.040, 0.020, 0, SLATE);
+  b.box(0, 0.044, -0.014, 0.0445, 0.005, 0.0505, REALM, { t: 1 });
+  for (const x of [-0.010, 0, 0.010]) b.box(x, 0.040, -0.044, 0.004, 0.016, 0.010, SLATE_DK);
+  b.box(-0.008, 0.058, -0.022, 0.012, 0.003, 0.012, GUNMETAL);
+  // Long barrel raised forward: three cyan emitter rings and a glowing muzzle
+  const g0: V3 = [0, 0.050, 0.008], g1: V3 = [0, 0.070, 0.116];
+  cyl(b, g0, g1, 0.0065, 0.0055, 8, SLATE_DK, { cap1: CYAN, capT1: 0 });
+  for (const t of [0.55, 0.72, 0.89]) {
+    cyl(b, lerp3(g0, g1, t), lerp3(g0, g1, t + 0.045), 0.0085, 0.0085, 8, CYAN, { e: LANTERN, cap0: null, cap1: null });
+  }
+  // Amber beacon on the turret, antenna with a realm pennant
+  cyl(b, [0.012, 0.058, -0.024], [0.012, 0.064, -0.024], 0.003, 0.003, 6, rgb('#fbbf24'), { e: STROBE });
+  beam(b, [-0.016, 0.058, -0.030], [-0.016, 0.130, -0.034], 0.0018, 0.0018, SLATE_DK);
+  pennant(b, -0.016, 0.128, -0.034, 0.018, 0.026, 0, -1, REALM, { t: 1 });
+}
+
+/** Age IV warship ("Aegis Cruiser"): grey stealth hull, realm bow stripe, radar dome and strobe, helipad. */
+function buildAegisCruiser(b: MilitaryGeoBuilder): void {
+  const L = 0.82, W = 0.18, DECK = 0.044;
+  const grey = rgb('#7b8794');
+  b.shipHull(L, W, -0.012, DECK, 0.9, 0.8, grey, rgb('#4b5563'));
+  const halfTop = hullHalfTop(L, W, 0.8);
+  // Realm racing stripe on both sides of the bow: a wide band and a thin one (coast-guard style)
+  for (const s of [-1, 1]) {
+    const z = 0.22;
+    const n = norm([s, 0.02, 0.22]);
+    const c: V3 = [s * (halfTop(z) * 0.985 + 0.0008), 0.020, z];
+    stripe(b, c, n, -0.020 * s, -0.020, 0.010 * s, 0.026, 0.024, REALM, { t: 1 });
+    stripe(b, add(c, mul([0, 0, -1], 0.030)), n, -0.020 * s, -0.020, 0.010 * s, 0.026, 0.008, REALM_DK, { t: 1 });
+  }
+  // Angular stealth superstructure with a realm roof (the big top-down ownership read, since
+  // a modern warship has no sails), lit bridge band, stack with a deep realm band
+  b.taperedBox(0, DECK, -0.04, 0.10, 0.16, 0.072, 0.12, 0.040, 0, SLATE);
+  b.box(0, DECK + 0.040, -0.04, 0.070, 0.003, 0.118, REALM, { t: 1 });
+  b.box(0, DECK + 0.028, 0.0185, 0.074, 0.006, 0.004, rgb('#cbd5e1'), { e: 0.9 });
+  b.taperedBox(0, DECK + 0.040, -0.08, 0.040, 0.040, 0.030, 0.030, 0.026, 0, SLATE_DK);
+  b.box(0, DECK + 0.052, -0.08, 0.031, 0.014, 0.031, REALM, { t: 1 });
+  // Lattice mast with a white radar dome and a red strobe at the top
+  b.taperedBox(0, DECK + 0.040, -0.030, 0.028, 0.028, 0.006, 0.006, 0.090, 0, SLATE);
+  octa(b, [0, DECK + 0.136, -0.030], 0.016, 0.014, rgb('#e2e8f0'));
+  octa(b, [0, DECK + 0.154, -0.030], 0.003, 0.004, rgb('#ef4444'), { e: STROBE });
+  // Forward missile deck and gun turret with a single long barrel, bow sonar knuckle
+  b.box(0, DECK, 0.115, 0.060, 0.004, 0.060, GUNMETAL);
+  b.taperedBox(0, DECK, 0.20, 0.034, 0.040, 0.024, 0.030, 0.016, 0, SLATE);
+  beam(b, [0, DECK + 0.010, 0.215], [0, DECK + 0.012, 0.29], 0.004, 0.004, SLATE_DK);
+  // Stern helipad with a white H
+  b.box(0, DECK, -0.30, 0.13, 0.002, 0.12, rgb('#3f4650'));
+  for (const x of [-0.018, 0.018]) b.box(x, DECK + 0.002, -0.30, 0.006, 0.001, 0.050, CREAM);
+  b.box(0, DECK + 0.002, -0.30, 0.036, 0.001, 0.006, CREAM);
+  // Realm ensign on the stern staff (flaps under way)
+  beam(b, [0, DECK, -0.385], [0, 0.130, -0.395], 0.003, 0.003, SLATE_DK);
+  pennant(b, 0, 0.128, -0.395, 0.024, 0.040, 0, -1, REALM, { t: 1, limb: [0.3, 0.116, -0.395] });
+}
+
+// ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
 /** Uniform visual scale per military archetype (limb pivots are scaled with it). */
@@ -1896,14 +1960,10 @@ const MILITARY_SCALE: Record<MilitaryArchetypeId, number> = {
   dragon: 1,
   behemoth: 1,
   kraken: 1,
-  musketeer: 1.45,
-  rifleman: 1.45,
   sapper: 1.45,
   ranger: 1.45,
   raider: 1.45,
   paladin: 1.4,
-  cannon: 1.25,
-  steamship: 1,
   tribesman: 1.45,
   hunter: 1.45,
   hoplite: 1.45,
@@ -1913,12 +1973,16 @@ const MILITARY_SCALE: Record<MilitaryArchetypeId, number> = {
   ballista: 1.25,
   canoe: 1,
   trireme: 1,
-  hussar: 1.4,
   celestial: 1.45,
   starbow: 1.45,
   pegasus: 1.4,
   solar_cannon: 1.25,
   dreadnought: 1,
+  vanguard: 1.45,
+  marksman: 1.45,
+  interceptor: 1.4,
+  pulse_artillery: 1.25,
+  aegis_cruiser: 1,
 };
 
 const BUILDERS: Record<MilitaryArchetypeId, (b: MilitaryGeoBuilder) => void> = {
@@ -1931,14 +1995,10 @@ const BUILDERS: Record<MilitaryArchetypeId, (b: MilitaryGeoBuilder) => void> = {
   dragon: buildDragon,
   behemoth: buildBehemoth,
   kraken: buildKraken,
-  musketeer: buildMusketeer,
-  rifleman: buildRifleman,
   sapper: buildSapper,
   ranger: buildRanger,
   raider: buildRaider,
   paladin: buildPaladin,
-  cannon: buildCannon,
-  steamship: buildSteamship,
   tribesman: buildTribesman,
   hunter: buildHunter,
   hoplite: buildHoplite,
@@ -1948,12 +2008,16 @@ const BUILDERS: Record<MilitaryArchetypeId, (b: MilitaryGeoBuilder) => void> = {
   ballista: buildBallista,
   canoe: buildCanoe,
   trireme: buildTrireme,
-  hussar: buildHussar,
   celestial: buildCelestial,
   starbow: buildStarbow,
   pegasus: buildPegasus,
   solar_cannon: buildSolarCannon,
   dreadnought: buildDreadnought,
+  vanguard: buildVanguard,
+  marksman: buildMarksman,
+  interceptor: buildInterceptor,
+  pulse_artillery: buildPulseArtillery,
+  aegis_cruiser: buildAegisCruiser,
 };
 
 function scaleWithPivots(g: THREE.BufferGeometry, k: number): void {

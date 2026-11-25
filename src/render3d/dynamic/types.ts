@@ -39,14 +39,14 @@ export type ArchetypeId =
   | 'dragon'
   | 'behemoth'
   | 'kraken'
-  | 'musketeer'
-  | 'rifleman'
+  | 'vanguard'
+  | 'marksman'
   | 'sapper'
   | 'ranger'
   | 'raider'
   | 'paladin'
-  | 'cannon'
-  | 'steamship'
+  | 'pulse_artillery'
+  | 'aegis_cruiser'
   | 'tribesman'
   | 'hunter'
   | 'hoplite'
@@ -56,7 +56,7 @@ export type ArchetypeId =
   | 'ballista'
   | 'canoe'
   | 'trireme'
-  | 'hussar'
+  | 'interceptor'
   | 'celestial'
   | 'starbow'
   | 'pegasus'
@@ -99,14 +99,14 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'dragon',
   'behemoth',
   'kraken',
-  'musketeer',
-  'rifleman',
+  'vanguard',
+  'marksman',
   'sapper',
   'ranger',
   'raider',
   'paladin',
-  'cannon',
-  'steamship',
+  'pulse_artillery',
+  'aegis_cruiser',
   'tribesman',
   'hunter',
   'hoplite',
@@ -116,7 +116,7 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'ballista',
   'canoe',
   'trireme',
-  'hussar',
+  'interceptor',
   'celestial',
   'starbow',
   'pegasus',
@@ -160,14 +160,14 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   dragon: 12,
   behemoth: 12,
   kraken: 12,
-  musketeer: 128,
-  rifleman: 96,
+  vanguard: 128,
+  marksman: 96,
   sapper: 64,
   ranger: 64,
   raider: 96,
   paladin: 32,
-  cannon: 24,
-  steamship: 32,
+  pulse_artillery: 24,
+  aegis_cruiser: 32,
   tribesman: 128,
   hunter: 96,
   hoplite: 128,
@@ -177,7 +177,7 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   ballista: 24,
   canoe: 32,
   trireme: 32,
-  hussar: 64,
+  interceptor: 64,
   celestial: 128,
   starbow: 96,
   pegasus: 48,
@@ -222,14 +222,14 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   dragon: false,
   behemoth: false,
   kraken: false,
-  musketeer: true,
-  rifleman: true,
+  vanguard: true,
+  marksman: true,
   sapper: true,
   ranger: true,
   raider: true,
   paladin: true,
-  cannon: true,
-  steamship: true,
+  pulse_artillery: true,
+  aegis_cruiser: true,
   tribesman: true,
   hunter: true,
   hoplite: true,
@@ -239,7 +239,7 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   ballista: true,
   canoe: true,
   trireme: true,
-  hussar: true,
+  interceptor: true,
   celestial: true,
   starbow: true,
   pegasus: true,
@@ -284,24 +284,24 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   dragon: true,
   behemoth: true,
   kraken: true,
-  musketeer: true,
-  rifleman: true,
+  vanguard: true,
+  marksman: true,
   sapper: true,
   ranger: true,
   raider: true,
   paladin: true,
-  cannon: false,
-  steamship: true,
+  pulse_artillery: false, // static, like the solar cannon
+  aegis_cruiser: true,
   tribesman: true,
   hunter: true,
   hoplite: true,
   bowman: true,
   chariot: true,
   ram: true,
-  ballista: false, // static, like the cannon
+  ballista: false, // static (no moving parts)
   canoe: true,
   trireme: true,
-  hussar: true,
+  interceptor: true,
   celestial: true,
   starbow: true,
   pegasus: true,

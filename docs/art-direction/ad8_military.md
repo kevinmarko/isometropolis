@@ -40,8 +40,8 @@ Scope: the instanced unit models in `src/render3d/dynamic/militaryModels.ts`. Th
 ## Glow
 - `aEmis` bands in `materials.ts`:
   - 0.01–1.05: amber window glow, night only. **Not** for magic.
-  - 1.05–2.85: self-coloured glow, night only (lanterns).
-  - Above 2.85: emergency strobes.
+  - 1.05–2.85: self-coloured glow, night only (lanterns). Age IV's cyan visors and light strips use this band.
+  - Above 2.85 (up to 4.5): blinking strobes, self-coloured, day and night. Emergency vehicles use it, and so do Age IV's beacons (`STROBE = 3.2`).
 - This pass adds an **arcane band** (`aEmis > 4.5`). It is a self-coloured, slowly breathing glow that also shows **in daylight** and gets stronger at night. Use it only for magic: the mage crystal, monster eyes, the magma core, the paladin's cross and the Age V astral kit (halos, crystals, light weapons).
 - Use the 1.05–2.85 band for things that should light up only at night, such as the warship stern lantern.
 
@@ -50,11 +50,11 @@ Five roles change kit with the unit's era (`UnitAgent.era`). The table is `ERA_K
 
 | Role | I Dawn Tribes | II Classical Antiquity | III Medieval Kingdom | IV Modern Metropolis | V Astral Pantheon |
 |------|---------------|------------------------|----------------------|----------------------|-------------------|
-| soldier | tribesman | hoplite | soldier (knight) | musketeer | celestial |
-| archer | hunter | bowman | archer (longbow) | rifleman | starbow |
-| cavalry | chariot | chariot | cavalry (lancer) | hussar | pegasus |
-| siege | ram | ballista | siege (trebuchet) | cannon | solar_cannon |
-| warship | canoe | trireme | warship (galley) | steamship | dreadnought |
+| soldier | tribesman | hoplite | soldier (knight) | vanguard | celestial |
+| archer | hunter | bowman | archer (longbow) | marksman | starbow |
+| cavalry | chariot | chariot | cavalry (lancer) | interceptor | pegasus |
+| siege | ram | ballista | siege (trebuchet) | pulse_artillery | solar_cannon |
+| warship | canoe | trireme | warship (galley) | aegis_cruiser | dreadnought |
 
 - **Age I, materials before metal:** skin and war paint, hide, fur, flint, bone and feathers. Silhouette hooks:
   - tribesman: tall oval shield and feathers;
@@ -71,8 +71,23 @@ Five roles change kit with the unit's era (`UnitAgent.era`). The table is `ERA_K
   - war paint and headbands; dyed tunics and hide cloaks; shield faces; crests and caps;
   - saddle-cloths and plumes; the ram's hide roof; the ballista platform;
   - sails and paddler tunics.
-- **Age IV, gunpowder:** realm colour moves to coats, funnel bands and guidons, so ownership still reads at a glance.
-  - The hussar completes the kit: black horse, realm shabraque and dolman, gold frogging, a pelisse slung over one shoulder, a busby and a raised sabre.
+- **Age IV, Modern Metropolis (near-future):** the game's names are the brief: "Aegis Vanguard", "Pulse Artillery", "Aegis Cruiser". The materials are gunmetal and slate, after the era's steel towers (`#94a3b8` walls, `#0284c7` roofs).
+  - Silhouette hooks:
+    - vanguard: a tall rectangular **aegis shield** with a glowing panel;
+    - marksman: a very long rail rifle and an antenna;
+    - interceptor: a **hover bike**;
+    - pulse artillery: a tracked tank shape with a long emitter-ringed barrel;
+    - aegis cruiser: a grey stealth hull with a helipad "H" and a radar dome.
+  - **Light language:**
+    - Age IV technology glows in cyan only at night (the lantern band), plus small **blinking beacons** (the strobe band). That echoes the era's "illuminated steel towers".
+    - Age V magic glows day and night (the arcane band).
+    - The two eras read differently in the dark: a city of lights versus a field of halos.
+  - **Realm colour:**
+    - chest plates and pauldrons, the aegis shield frame, tactical cloaks;
+    - the bike's cowl and tail fins, the artillery's track skirts and turret band;
+    - on the cruiser, the **superstructure roof**, the stack band and the bow racing stripe.
+  - A modern warship has no sails, so its roof carries the realm colour. A first pass with only a hull stripe was unreadable from above.
+  - Replaced the round-2 musket kit (musketeer, rifleman, cannon, steamship) and the round-4 hussar, which did not match the game's Age IV names.
 - **Age V, Astral Pantheon:** marble, gold and violet crystal, taken from the era's own city palette (violet `#8b5cf6` roofs, marble walls, golden aqueducts).
   - The game's names are the brief: "Celestial Paladin", "Solar Cannon", "Star Dreadnought".
   - Silhouette hooks:

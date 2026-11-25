@@ -12,7 +12,7 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
       1: ['tribesman', 'hunter', 'chariot', 'ram', 'canoe'],
       2: ['hoplite', 'bowman', 'chariot', 'ballista', 'trireme'],
       3: ['soldier', 'archer', 'cavalry', 'siege', 'warship'],
-      4: ['musketeer', 'rifleman', 'hussar', 'cannon', 'steamship'],
+      4: ['vanguard', 'marksman', 'interceptor', 'pulse_artillery', 'aegis_cruiser'],
       5: ['celestial', 'starbow', 'pegasus', 'solar_cannon', 'dreadnought'],
     };
     for (const era of [1, 2, 3, 4, 5] as EraId[]) {
@@ -45,7 +45,7 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
     }
     expect(arch('cavalry', 3, true)).toBe('cavalry');
     expect(arch('cavalry', 1, true)).toBe('chariot');
-    expect(arch('siege', 4, true)).toBe('cannon');
+    expect(arch('siege', 4, true)).toBe('pulse_artillery');
     expect(arch('cavalry', 5, true)).toBe('pegasus');
     expect(arch('villager', 3)).toBe('pedestrian');
   });
@@ -54,8 +54,9 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
     const geos = createArchetypeGeometries();
     const ids = [
       ...['tribesman', 'hunter', 'hoplite', 'bowman', 'chariot', 'ram', 'ballista', 'canoe', 'trireme'],
-      ...['musketeer', 'rifleman', 'sapper', 'ranger', 'raider', 'paladin', 'cannon', 'steamship'],
-      ...['hussar', 'celestial', 'starbow', 'pegasus', 'solar_cannon', 'dreadnought'],
+      ...['vanguard', 'marksman', 'interceptor', 'pulse_artillery', 'aegis_cruiser'],
+      ...['celestial', 'starbow', 'pegasus', 'solar_cannon', 'dreadnought'],
+      ...['sapper', 'ranger', 'raider', 'paladin'],
     ] as const;
     for (const id of ids) {
       const g = geos[id];

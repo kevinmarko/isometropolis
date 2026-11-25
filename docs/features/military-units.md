@@ -74,6 +74,8 @@ All animation comes from geometry `aLimb` only. `pedestrians.ts` (which emits un
 - Worst case with every pool full (pool caps x triangles) is about 170k triangles. Real scenes have only a few dozen units.
 
 ## Round 2: role variants and era IV+ gear
+> **Retired in round 5.** The musketeer, rifleman, cannon and steamship below were replaced by the near-future Age IV kit, to match the game's Age IV names. Their builders are in git history: commits `bf21956` (round 2) and `e60ac09` (the hussar, round 4). The sapper, ranger, raider and paladin from this round are unchanged.
+
 Every unit now resolves its model through `resolveUnitArch(u)` in `src/render3d/dynamic/pedestrians.ts`. It replaces the plain `UNIT_ARCH_MAP[u.role]` lookup and applies these rules in order:
 1. **Raiders.** Raiding infantry (soldier, sapper, archer, ranger) render as `raider`. Raiding cavalry, mages and siege keep their own models. Raiders are always tinted warband red (`0xb8382f`); that check now runs before the ranger, sapper and paladin role tints.
 2. **Era IV and later** ("Age IV: Modern Metropolis", which also covers Age V; since round 3 this is the `GUNPOWDER_KIT` entry of `ERA_KIT`):
@@ -146,6 +148,8 @@ Every unit now resolves its model through `resolveUnitArch(u)` in `src/render3d/
 - **Why the chariot is over the cavalry budget:** two horses cost about 190 tris each. The first draft was 822. Hidden detail was cut to reach 660: crew legs behind the breastwork, the axle and hubs under the floor, saddle-cloth hems, reins, and the horses' ears (the plume replaces them).
 
 ## Round 4: Age IV cavalry and the Age V kit
+> The hussar from this round was retired in round 5, along with the rest of the musket kit. The Age V kit is unchanged.
+
 - `GUNPOWDER_KIT` now also maps cavalry to **hussar**.
 - Age V gets its own `ASTRAL_KIT` instead of reusing the gunpowder kit. Its looks follow the game's own Age V names in `sim/constants.ts`: "Celestial Paladin", "Solar Cannon", "Star Dreadnought".
 
@@ -172,13 +176,38 @@ Every unit now resolves its model through `resolveUnitArch(u)` in `src/render3d/
     - adds hussar, celestial, starbow and pegasus to the `animatedMinY` sweep. The pegasus wings use the wing-roll branch of that check.
 - **Lab captures:** `v4_era4_close.png`, `v4_era5_close.png`, `v4_era5_detail.png`, `v4_dreadnought.png` and `v4_era5_night.png`. At night the Age V army reads as halos, crystals and bows of light.
 
+## Round 5: Age IV redesigned as near-future
+- The game names its Age IV units "Aegis Vanguard", "Pulse Artillery" and "Aegis Cruiser", but rounds 2 and 4 had given it a 19th-century musket kit. The models now follow the names.
+- `ERA_KIT[4]` is `MODERN_KIT`. The five musket-era archetypes were **retired** (removed from the code and the registry, not left unused), and five new ones take their slots. The registry is still 58 archetypes.
+
+| Archetype | Replaces (era) | Scale | Tris | Look | Realm colour on |
+|-----------|----------------|------:|-----:|------|-----------------|
+| vanguard | soldier (IV) | 1.45 | 386 | Gunmetal power armour, knee pads that stride with the legs, backpack power cell, full helm with a **cyan visor**, **tall rectangular aegis shield** with a glowing panel and a view slit, pulse carbine with a cyan muzzle ring | Chest plate, pauldrons, shield frame |
+| marksman | archer (IV) | 1.45 | 344 | Slate fatigues, helm with a **glowing scope lens** and an antenna tipped by a blinking red light, **long rail rifle** with three cyan coils held across the body | Tactical cloak (mantle, back panel, hem) |
+| interceptor | cavalry (IV) | 1.4 | 316 | **Hover bike** on two glowing pads, gunmetal hull, engine nacelles with cyan exhausts, windscreen, headlight, **blinking red tail light**, crouched rider with a visor helm, antenna pennant that **flicks** | Front cowl, tail fins, rider's jacket, pennant |
+| pulse_artillery | siege (IV) | 1.25 | 350 | **Tracked** gun: treads with hubs, hull, turret, radiator fins, hatch, long barrel with **three cyan emitter rings**, **amber beacon** (strobe). Static. | Track skirts, turret band, pennant |
+| aegis_cruiser | warship (IV) | 1.0 | 224 | Grey stealth hull, lit bridge band, lattice mast with a white **radar dome** and a **red strobe**, missile deck, gun turret, **stern helipad with a white H** | **Superstructure roof**, stack band, bow racing stripes, ensign (flaps) |
+
+- **New helper:** `slab()`, a rectangular plate (the aegis shield).
+  - New palette: gunmetal, slate, cyan and visor black, plus `STROBE = 3.2` for the strobe band.
+- **Light language:** Age IV technology lights up at night (cyan, lantern band) and blinks (strobe band); Age V magic glows day and night. So the two late eras look different even in the dark.
+- **Fixes from looking at the screenshots:**
+  - The first cruiser carried its realm colour only on a narrow hull stripe, unreadable from above. It now has a realm superstructure roof, a deeper stack band and wider bow stripes.
+  - The vanguard was trimmed from 434 to 386 tris (helmet ear modules and belt pouches, invisible at game zoom).
+- **Existing models unchanged:** a geometry hash of all 48 kept archetypes is identical before and after. The 5 retired ones are gone.
+- **Tests:**
+  - Both test files name the new ids.
+  - The era-4 spawn test now expects `dynamic-vanguard`, `-marksman`, `-interceptor`, `-pulse_artillery` and `-aegis_cruiser`.
+  - The aegis cruiser is a water model, and vanguard, marksman and interceptor are in the `animatedMinY` sweep.
+  - Because `ArchetypeId` is a union type, the type checker flagged every test still naming a retired id.
+- **Lab captures:** `v5_era4_close.png`, `v5_era4_detail.png`, `v5_cruiser.png` and `v5_era4_night.png`.
+
 ## Not done / follow-ups
-- **Age IV naming mismatch.** The game calls its Age IV units "Aegis Vanguard", "Pulse Artillery" and "Aegis Cruiser", which is near-future, while the art kit is 19th-century gunpowder (musketeer, cannon, ironclad, hussar). Either the names or the models could move. That's a design call.
 - **A dedicated era I cavalry.** Ages I and II share the chariot. A bareback horse archer would be a more "tribal" Age I option.
 - **Mage, dragon, behemoth and kraken** have no era variants. Monsters are era-less by design.
 
 ## Verification
-- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`. Round 3: 30 files, 635 tests pass; `npm run test:fast` (what CI runs) 152. Round 4, on `main` after the gameplay overhaul: 36 files, 682 tests; `test:fast` 199.
+- `npx tsc --noEmit && npm run build && npm test`: 24 files, 574 tests pass, including `animatedMinY`, unit and warfare tests (round 1). Round 2: 28 files, 613 tests pass on top of the merged `main`. Round 3: 30 files, 635 tests pass; `npm run test:fast` (what CI runs) 152. Round 4, on `main` after the gameplay overhaul: 36 files, 682 tests; `test:fast` 199. Round 5: 36 files, 683 tests; `test:fast` 195.
 - Visual check:
   - A throwaway lab page in `captures/military-units/` (git-ignored) renders every model with the real `getDynamicVehicleMaterial()`, in 4 realm colours, at game zoom (2.8) and close up.
   - It compares against `main` in a second worktree.
