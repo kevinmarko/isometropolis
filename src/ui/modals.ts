@@ -2132,12 +2132,46 @@ export class ModalsController {
     const bossCount = state.units.filter(
       (u) => u.role === 'dragon' || u.role === 'behemoth' || u.role === 'kraken'
     ).length;
+    const tension = state.getWorldTension();
+    const tierDef = WorldState.WORLD_TENSION_TIER_DEFS[tension.tier];
+    const activePacing = state.warfarePacingMode;
+    const activePacingDef = WorldState.WARFARE_PACING_DEFS[activePacing];
+    const scoutAlert = state.pendingScoutAlert;
 
     this.miraclesBody.innerHTML = `
       <p style="margin:0;color:#94a3b8;">
         Channel immediate divine miracles around <strong>${esc(chosen.name)}</strong> (${center.x}, ${center.y}), or unleash mythic trials!
         Current active mythic bosses: <strong>${bossCount}</strong>.
       </p>
+      ${
+        scoutAlert
+          ? `<div class="ord-row" style="border-color:#ef4444;background:rgba(239,68,68,0.14);margin-top:8px;">
+              <div>
+                <strong style="color:#fca5a5;">🔭 SCOUT WARNING (${esc(scoutAlert.direction)})</strong>
+                <div class="insp-k">Hostile <strong>${esc(scoutAlert.kind)}</strong> (~${scoutAlert.estimatedStrength} strength) arriving in <strong>${scoutAlert.ticksUntilArrival} tick(s)</strong>! Raise Garrison Deterrence to push Tension &lt; 25 or rally squads.</div>
+              </div>
+            </div>`
+          : ''
+      }
+      <section class="modal-section" style="margin-top:10px;">
+        <div class="advisor-top">
+          <strong>🛡️ Warfare &amp; Threat Pacing Mode</strong>
+          <span class="insp-k" style="color:${tierDef.color};font-weight:600;">${tierDef.icon} World Tension: ${tension.score}/100 (${esc(tierDef.label)}) · Deterrence: -${tension.garrisonDeterrence}</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+          ${WorldState.WARFARE_PACING_ORDER.map((mode) => {
+            const def = WorldState.WARFARE_PACING_DEFS[mode];
+            const btnClass = mode === activePacing ? 'primary-btn' : 'secondary-btn';
+            return `<button type="button" class="${btnClass}" data-miracles-pacing-mode="${mode}">${def.icon} ${esc(def.shortLabel)}</button>`;
+          }).join('')}
+        </div>
+        <div class="insp-k" style="margin-top:6px;">
+          <strong>${esc(activePacingDef.label)}:</strong> ${esc(activePacingDef.summary)}
+        </div>
+        <div class="insp-k" style="margin-top:3px;">
+          Wealth Exposure: +${tension.unprotectedWealthFactor} · Diplomatic Friction: +${tension.diplomaticFrictionFactor} · Garrison Deterrence: -${tension.garrisonDeterrence} — ${esc(tension.driverSummary)}
+        </div>
+      </section>
       <div class="disaster-grid">
         <button type="button" class="primary-btn" data-quick-power="summon_avatar">🪽 Summon Divine Avatar (45 ⚡)</button>
         <button type="button" class="primary-btn" data-quick-power="sun_inspire">☀️ Golden Age Inspiration (22 ⚡)</button>
@@ -2172,6 +2206,20 @@ export class ModalsController {
         </div>
       </div>
     `;
+
+    this.miraclesBody
+      .querySelectorAll<HTMLButtonElement>('[data-miracles-pacing-mode]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.miraclesPacingMode as import('../types.ts').WarfarePacingMode;
+          state.setWarfarePacingMode(mode);
+          this.deps.onStateMutated(
+            `Warfare pacing set to ${WorldState.WARFARE_PACING_DEFS[mode].label}`,
+            'click'
+          );
+          this.renderMiracles();
+        });
+      });
 
     this.miraclesBody.querySelectorAll<HTMLButtonElement>('[data-quick-power]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2235,12 +2283,48 @@ export class ModalsController {
 
   private renderWorld(): void {
     const state = this.deps.getState();
+    const tension = state.getWorldTension();
+    const tierDef = WorldState.WORLD_TENSION_TIER_DEFS[tension.tier];
+    const activePacing = state.warfarePacingMode;
+    const activePacingDef = WorldState.WARFARE_PACING_DEFS[activePacing];
+    const scoutAlert = state.pendingScoutAlert;
+
     this.worldBody.innerHTML = `
       <section class="modal-section">
         <h3>World Name</h3>
         <div style="display:flex;gap:8px;">
           <input type="text" id="world-name-input" class="text-input" value="${esc(state.worldName)}" maxlength="32" />
           <button type="button" id="btn-rename-world" class="primary-btn">Rename</button>
+        </div>
+      </section>
+
+      <section class="modal-section">
+        <h3>🛡️ Warfare &amp; Threat Pacing Mode</h3>
+        ${
+          scoutAlert
+            ? `<div class="ord-row" style="border-color:#ef4444;background:rgba(239,68,68,0.14);margin-bottom:8px;">
+                <div>
+                  <strong style="color:#fca5a5;">🔭 SCOUT WARNING (${esc(scoutAlert.direction)})</strong>
+                  <div class="insp-k">Hostile <strong>${esc(scoutAlert.kind)}</strong> (~${scoutAlert.estimatedStrength} strength) arriving in <strong>${scoutAlert.ticksUntilArrival} tick(s)</strong>!</div>
+                </div>
+              </div>`
+            : ''
+        }
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${WorldState.WARFARE_PACING_ORDER.map((mode) => {
+            const def = WorldState.WARFARE_PACING_DEFS[mode];
+            const btnClass = mode === activePacing ? 'primary-btn' : 'secondary-btn';
+            return `<button type="button" class="${btnClass}" data-world-pacing-mode="${mode}">${def.icon} ${esc(def.shortLabel)}</button>`;
+          }).join('')}
+        </div>
+        <div class="insp-k" style="margin-top:6px;">
+          <strong style="color:${tierDef.color};">${tierDef.icon} World Tension: ${tension.score}/100 (${esc(tierDef.label)})</strong>
+          · Unprotected Wealth: +${tension.unprotectedWealthFactor}
+          · Diplomatic Friction: +${tension.diplomaticFrictionFactor}
+          · Garrison Deterrence: -${tension.garrisonDeterrence}
+        </div>
+        <div class="insp-k" style="margin-top:3px;">
+          ${esc(tension.driverSummary)} — <em>${esc(activePacingDef.summary)}</em>
         </div>
       </section>
 
@@ -2287,6 +2371,20 @@ export class ModalsController {
         this.deps.onStateMutated(`World renamed to ${val}`, 'click');
       }
     });
+
+    this.worldBody
+      .querySelectorAll<HTMLButtonElement>('[data-world-pacing-mode]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.worldPacingMode as import('../types.ts').WarfarePacingMode;
+          state.setWarfarePacingMode(mode);
+          this.deps.onStateMutated(
+            `Warfare pacing set to ${WorldState.WARFARE_PACING_DEFS[mode].label}`,
+            'click'
+          );
+          this.renderWorld();
+        });
+      });
 
     this.worldBody.querySelectorAll<HTMLButtonElement>('[data-scenario-id]').forEach((btn) => {
       btn.addEventListener('click', () => {

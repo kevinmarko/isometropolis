@@ -84,6 +84,12 @@ import {
   triggerInvasionEvent,
 } from './warfare.ts';
 import {
+  WARFARE_PACING_DEFS,
+  WARFARE_PACING_ORDER,
+  WORLD_TENSION_TIER_DEFS,
+  evaluateWorldTension,
+} from './worldTension.ts';
+import {
   DISTRICT_PALETTE,
   DISTRICT_SPEC_DEFS,
   DISTRICT_THEME_DEFS,
@@ -188,6 +194,7 @@ import {
   RoadAutoZoneChoice,
   RoadStyle,
   ScenarioId,
+  ScoutWarningAlert,
   Season,
   SimulatedOdFlow,
   StructureType,
@@ -204,12 +211,14 @@ import {
   UtilityShortage,
   VictoryProgress,
   VictoryRecord,
+  WarfarePacingMode,
   WarRelicId,
   WarRelicState,
   WeatherCell,
   VisualEffect,
   WorldContext,
   WorldSnapshot,
+  WorldTensionReport,
   ZoneCategory,
   ZoneDensity,
 } from '../types.ts';
@@ -407,6 +416,10 @@ export interface ToolApplyOutcome {
 }
 
 export class WorldState implements WorldContext {
+  public static readonly WARFARE_PACING_DEFS = WARFARE_PACING_DEFS;
+  public static readonly WARFARE_PACING_ORDER = WARFARE_PACING_ORDER;
+  public static readonly WORLD_TENSION_TIER_DEFS = WORLD_TENSION_TIER_DEFS;
+
   public worldName = 'Aethelgard Pantheon';
   public year = 1;
   public month = 1;
@@ -449,6 +462,9 @@ export class WorldState implements WorldContext {
   public activeDistrictId: number | null = null;
   public relics: WarRelicState[] = createInitialWarRelics();
   public invasions: InvasionEvent[] = [];
+  public warfarePacingMode: WarfarePacingMode = 'dynamic_tension';
+  public worldTension: WorldTensionReport | undefined;
+  public pendingScoutAlert: ScoutWarningAlert | null = null;
   public victory: VictoryRecord | null = null;
   public borderConnections: BorderEdgeConnection[] = [];
   public pendingDilemmas: CivicDilemma[] = [];
@@ -503,6 +519,7 @@ export class WorldState implements WorldContext {
       }
     }
     this.syncChosenPantheonState();
+    this.worldTension = evaluateWorldTension(this);
     this.recordHistorySample(initSystems.get(this.chosenCivId));
     this.newsFeed = generateCityHeadlines(this);
     this.addChronicle(
@@ -957,6 +974,37 @@ export class WorldState implements WorldContext {
 
   public getActiveInvasionEvent(): InvasionEvent | null {
     return getActiveInvasion(this);
+  }
+
+  public getWorldTension(): WorldTensionReport {
+    if (!this.worldTension || this.worldTension.pacingMode !== this.warfarePacingMode) {
+      this.worldTension = evaluateWorldTension(this);
+    }
+    return this.worldTension;
+  }
+
+  public setWarfarePacingMode(mode: WarfarePacingMode): WarfarePacingMode {
+    if (!WARFARE_PACING_DEFS[mode]) {
+      return this.warfarePacingMode;
+    }
+    this.warfarePacingMode = mode;
+    const def = WARFARE_PACING_DEFS[mode];
+    const hadScoutAlert = this.pendingScoutAlert !== null;
+    if (mode === 'peaceful_builder' && this.pendingScoutAlert) {
+      this.pendingScoutAlert = null;
+    }
+    this.worldTension = evaluateWorldTension(this);
+    const chosen = this.getChosenCiv();
+    this.addChronicle(
+      mode === 'peaceful_builder' && hadScoutAlert
+        ? `${def.label} enabled — 🛡️ Deterred by your bolstered defenses, the raiders withdrew!`
+        : `Warfare pacing set to ${def.label} — ${def.summary}`,
+      mode === 'mythic_trials' ? 'warn' : 'info',
+      chosen?.capital ?? undefined
+    );
+    this.newsFeed = generateCityHeadlines(this);
+    this.markAllRenderDirty();
+    return this.warfarePacingMode;
   }
 
   public hasRealmStructure(civId: number, structures: readonly StructureType[]): boolean {
@@ -2288,6 +2336,7 @@ export class WorldState implements WorldContext {
     }
 
     stepDiplomacyAndCompetitionTick(this, systemsByCiv);
+    this.worldTension = evaluateWorldTension(this);
     evaluateScenarioProgress(this);
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
@@ -5281,6 +5330,9 @@ export class WorldState implements WorldContext {
       activeDistrictId: this.activeDistrictId,
       relics: this.relics.map((r) => ({ ...r })),
       invasions: this.invasions.map((inv) => ({ ...inv })),
+      warfarePacingMode: this.warfarePacingMode,
+      worldTension: this.worldTension ? { ...this.worldTension } : undefined,
+      pendingScoutAlert: this.pendingScoutAlert ? { ...this.pendingScoutAlert } : null,
       victory: this.victory ? { ...this.victory } : null,
       borderConnections: this.borderConnections.map((bc) => ({ ...bc })),
       activeDilemma: this.activeDilemma
@@ -5594,6 +5646,12 @@ export class WorldState implements WorldContext {
       ? [...snap.resolvedDilemmaIds]
       : [];
     this.pendingPetition = snap.pendingPetition ? { ...snap.pendingPetition } : null;
+    this.warfarePacingMode =
+      snap.warfarePacingMode && WARFARE_PACING_DEFS[snap.warfarePacingMode]
+        ? snap.warfarePacingMode
+        : 'dynamic_tension';
+    this.pendingScoutAlert = snap.pendingScoutAlert ? { ...snap.pendingScoutAlert } : null;
+    this.worldTension = snap.worldTension ? { ...snap.worldTension } : undefined;
     this.activeScenario = snap.activeScenario
       ? {
           ...snap.activeScenario,
@@ -5626,6 +5684,9 @@ export class WorldState implements WorldContext {
     this.recalculatePopAndCap();
     this.rebuildTradeRoutes();
     this.syncChosenPantheonState();
+    if (!this.worldTension) {
+      this.worldTension = evaluateWorldTension(this);
+    }
   }
 
   public serialize(): string {
@@ -5840,6 +5901,9 @@ export class WorldState implements WorldContext {
       activeDistrictId: this.activeDistrictId,
       relics: this.relics,
       invasions: this.invasions,
+      warfarePacingMode: this.warfarePacingMode,
+      worldTension: this.worldTension,
+      pendingScoutAlert: this.pendingScoutAlert,
       victory: this.victory,
       borderConnections: this.borderConnections,
       activeDilemma: this.activeDilemma,
