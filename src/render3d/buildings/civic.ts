@@ -65,6 +65,7 @@ import {
   waterfrontGangway,
 } from './heroKit.ts';
 import { floodlights } from './landmarks.ts';
+import { buildCourthouse, buildMuseum, buildPostOffice, buildServicePlaza } from './civicExpansion.ts';
 import { CIV, blueLamps, civicVariant, hoop, marinaReach, parasol, pinnacle, ringBand, smallBoat, type SmallBoatKind } from './civicKit.ts';
 
 export type CivicStructureType =
@@ -89,7 +90,11 @@ export type CivicStructureType =
   | 'sea_fort'
   | 'amphitheater'
   | 'mage_tower'
-  | 'ruins';
+  | 'ruins'
+  | 'courthouse'
+  | 'post_office'
+  | 'museum'
+  | 'service_plaza';
 
 const GLASS_DAY = rgb('#86a2b4');
 const GLASS_VAULT = rgb('#9fb7bf');
@@ -2766,4 +2771,8 @@ export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   amphitheater: buildAmphitheater,
   mage_tower: buildMageTower,
   ruins: buildRuins,
+  courthouse: buildCourthouse,
+  post_office: buildPostOffice,
+  museum: buildMuseum,
+  service_plaza: buildServicePlaza,
 };

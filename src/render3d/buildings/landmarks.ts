@@ -50,6 +50,7 @@ import {
   sawtooth,
 } from './heroKit.ts';
 import { lorry } from './industrial.ts';
+import { buildCathedral, buildLighthouse, buildObservationTower } from './civicExpansion.ts';
 
 export type LandmarkStructureType =
   | 'grand_central'
@@ -58,7 +59,10 @@ export type LandmarkStructureType =
   | 'opera_house'
   | 'botanical_dome'
   | 'airdock'
-  | 'spaceport';
+  | 'spaceport'
+  | 'lighthouse'
+  | 'cathedral'
+  | 'observation_tower';
 
 /**
  * Ground floodlights washing a landmark's front facade. Only emitted when the lot is lit (so the dark-lot
@@ -1122,4 +1126,7 @@ export const LANDMARK_BUILDERS: Record<LandmarkStructureType, (lot: Lot) => void
   botanical_dome: buildBotanicalDome,
   airdock: buildAirdock,
   spaceport: buildSpaceport,
+  lighthouse: buildLighthouse,
+  cathedral: buildCathedral,
+  observation_tower: buildObservationTower,
 };

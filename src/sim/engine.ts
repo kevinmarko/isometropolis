@@ -48,6 +48,7 @@ import {
   isMunicipalVehicleRole,
   isSizableDecreeTool,
   isWaterPipeEra,
+  isHighwayTile,
 } from './constants.ts';
 import { planCorridorDrag, stepToCardinalDir8, type CorridorDragRequest } from './roadPlanner.ts';
 import { isNavigableWater } from './maritime.ts';
@@ -318,6 +319,14 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'highway_ramp',
   'highway_interchange',
   'substation',
+  // Appended (never reorder: indices are the packed save format)
+  'courthouse',
+  'post_office',
+  'museum',
+  'lighthouse',
+  'cathedral',
+  'observation_tower',
+  'service_plaza',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -2382,6 +2391,13 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_transit_portal') return 'transit_portal';
     if (tool === 'civ_freight_depot') return 'freight_depot';
     if (tool === 'civ_substation') return 'substation';
+    if (tool === 'civ_courthouse') return 'courthouse';
+    if (tool === 'civ_post_office') return 'post_office';
+    if (tool === 'civ_museum') return 'museum';
+    if (tool === 'civ_lighthouse') return 'lighthouse';
+    if (tool === 'civ_cathedral') return 'cathedral';
+    if (tool === 'civ_observation_tower') return 'observation_tower';
+    if (tool === 'civ_service_plaza') return 'service_plaza';
     if (tool === 'civ_highway') return t.structure === 'none' ? 'road' : t.structure;
     if (tool === 'civ_el_rail') return t.structure === 'none' ? 'rail_track' : t.structure;
     if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') return t.structure;
@@ -3197,6 +3213,24 @@ export class WorldState implements WorldContext {
     }
     if (st === 'highway_ramp') {
       return t.elevation > 0 && t.elevation < 3 && (t.structure === 'none' || t.structure === 'road');
+    }
+    if (st === 'lighthouse') {
+      // Shore tiles only: the beacon has to see open water
+      return [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && isNavigableWater(this.tiles[t.y + dy][t.x + dx]));
+    }
+    if (st === 'service_plaza') {
+      // Highway services must touch an expressway, elevated highway deck, ramp or interchange
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if ((dx || dy) && inBounds(t.x + dx, t.y + dy) && isHighwayTile(this.tiles[t.y + dy][t.x + dx])) return true;
+        }
+      }
+      return false;
     }
     if (st === 'transit_portal') {
       return t.elevation > 0 && t.elevation < 3 && (t.structure === 'none' || t.structure === 'rail_track' || t.structure === 'road');

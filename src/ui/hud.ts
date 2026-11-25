@@ -808,6 +808,27 @@ export class HudView {
         : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
     }
 
+    // Civic / landmark / highway-services expansion: same era-lock treatment as the maritime buttons
+    const civicExpansionBtns: Array<[ToolId, StructureType]> = [
+      ['civ_courthouse', 'courthouse'],
+      ['civ_post_office', 'post_office'],
+      ['civ_museum', 'museum'],
+      ['civ_lighthouse', 'lighthouse'],
+      ['civ_cathedral', 'cathedral'],
+      ['civ_observation_tower', 'observation_tower'],
+      ['civ_service_plaza', 'service_plaza'],
+    ];
+    for (const [tid, st] of civicExpansionBtns) {
+      const btn = this.getBuildToolbarBtn(tid);
+      if (!btn) continue;
+      const minEra = STRUCTURE_DEFS[st].minEra;
+      const locked = !state.infiniteMana && chosen.era < minEra;
+      btn.dataset.eraLocked = String(locked);
+      btn.title = locked
+        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[minEra].name}`
+        : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
+    }
+
     const megaWonderBtns: Array<[ToolId, MegaWonderId]> = [
       ['civ_solar_colossus', 'solar_colossus'],
       ['civ_poseidon_harbor', 'poseidon_harbor'],

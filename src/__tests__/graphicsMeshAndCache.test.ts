@@ -462,18 +462,18 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
     baseMesh.rebuildIfNeeded(baseWorld.tiles, baseWorld.renderDirtyVersion);
   });
 
-  it('assertStructureCoverage partitions all 74 StructureTypes and materials3d exposes valid PBR singletons', () => {
+  it('assertStructureCoverage partitions all 81 StructureTypes and materials3d exposes valid PBR singletons', () => {
     const counts = assertStructureCoverage();
     expect(counts).toEqual({
-      total: 74,
-      building: 61,
+      total: 81,
+      building: 68,
       park: 1,
       transport: 11,
       empty: 1,
     });
 
     const builderKeys = Object.keys(BUILDING_BUILDERS);
-    expect(builderKeys.length).toBe(61);
+    expect(builderKeys.length).toBe(68);
     for (const [st, layer] of Object.entries(STRUCTURE_COVERAGE)) {
       if (layer === 'building') {
         expect(typeof BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS]).toBe('function');
