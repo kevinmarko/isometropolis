@@ -7,6 +7,10 @@
  * A test file is "heavy" when it builds whole worlds, runs long simulations or meshes the full map. New test files
  * land in `fast` automatically; if one takes more than a few seconds, add it to HEAVY_TESTS.
  * Timings below are summed per-test durations from a full run (4 workers) on 2026-11-25.
+ *
+ * Every test is followed by one real event-loop turn (src/__tests__/support/yieldBetweenTests.ts). Without it, long
+ * files of synchronous tests starve the worker's RPC and the run ends with "Timeout calling onTaskUpdate" (exit 1)
+ * even when every test passes.
  */
 import { availableParallelism } from 'node:os';
 import { defineConfig, mergeConfig } from 'vitest/config';
@@ -39,6 +43,7 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
+      setupFiles: ['./src/__tests__/support/yieldBetweenTests.ts'],
       maxWorkers: MAX_WORKERS,
       projects: [
         {
