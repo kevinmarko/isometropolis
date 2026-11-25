@@ -87,20 +87,23 @@ Base = checkpoint 195a678; after = this branch (`captures/perf_internals/{base,a
 - "Main" = a frame without a shadow refresh; "shadow pass" = triangles a refresh frame adds.
 - Refreshes = shadow re-renders in 48 frames with the day cycle advancing at 1× (60 fps assumed).
 
-| shot | zoom | chunks drawn: base → in view + shadow-only | main tris (calls) | shadow pass tris | shadow map | refreshes / 48 frames |
-|---|---|---|---|---|---|---|
-| closeup | 2.6 | 8 → 7 + 3 | 437k → 436k (64 → 63) | 364k → 364k | 4096² → 4096×2560 | 6 → 3 |
-| downtown | 1.65 | 13 → 7 + 6 | 496k → 451k, −9% (67 → 64) | 452k → 377k, −17% | 4096² → 4096×2560 | 6 → 2 |
-| coast | 1.2 | 16 → 10 + 8 | 528k → 512k, −3% (83 → 78) | 437k → 410k, −6% | 4096² → 4096×2560 | 6 → 2 |
-| night | 1.5 | 11 → 10 + 6 | 511k → 511k (87 → 87) | 426k → 409k, −4% | 4096² → 4096×2560 | 6 → 2 |
-| wide | 0.55 | 40 → 32 + 22 | 514k → 454k, −12% (147 → 141) | 315k → 301k, −5% | 4096² → **2048×1024** | 6 → **0** |
-| wide04 | 0.4 | 65 → 50 + 42 | 678k → 574k, −15% (205 → 188) | 373k → 353k, −5% | 4096² → **2048×1024** | 6 → **0** |
+| shot | zoom | chunks drawn: base → in view + shadow-only | main tris (calls) | shadow pass tris per refresh | shadow map | refreshes / 48 frames | shadow tris per frame, averaged |
+|---|---|---|---|---|---|---|---|
+| closeup | 2.6 | 8 → 7 + 3 | 437k → 436k (64 → 63) | 364k → 381k, +5% | 4096² → 4096×2560 | 6 → 3 | 45k → 24k, **−48%** |
+| downtown | 1.65 | 13 → 7 + 6 | 496k → 451k, −9% (67 → 64) | 452k → 469k, +4% | 4096² → 4096×2560 | 6 → 2 | 57k → 20k, **−65%** |
+| coast | 1.2 | 16 → 10 + 8 | 528k → 512k, −3% (83 → 78) | 437k → 510k, +17% | 4096² → 4096×2560 | 6 → 2 | 55k → 21k, **−61%** |
+| night | 1.5 | 11 → 10 + 7 | 511k → 511k (87 → 87) | 426k → 522k, +22% | 4096² → 4096×2560 | 6 → 2 | 53k → 22k, **−59%** |
+| wide | 0.55 | 40 → 32 + 22 | 514k → 454k, −12% (147 → 141) | 315k → 344k, +9% | 4096² → **2048×1024** | 6 → **0** | 39k → ~4k, **−91%** |
+| wide04 | 0.4 | 65 → 50 + 42 | 678k → 574k, −15% (205 → 188) | 373k → 442k, +19% | 4096² → **2048×1024** | 6 → **0** | 47k → ~5k, **−90%** |
 
-These captures predate two review fixes, which can only reduce shadow-pass work further:
-- the anti-sun caster filter;
-- running the shadow fit and caster test only on refresh frames.
+"Averaged" = shadow-pass triangles × refreshes / 48 frames. At wide zoom, 0 refreshes in 48 frames means only the 96-frame moving-caster timer runs, about 1 refresh in 96 frames.
 
-They also predate one fix that can raise the refresh rate slightly: taller off-screen casters now count toward the sun-shift test. Taking the shadow pass alone, wide zoom gains most from fill: the map has 1/8 of the texels.
+**Why each refresh now draws more triangles than base:**
+- An earlier capture of this branch showed shadow-pass cuts of −5% to −17%. Those numbers were wrong. Off-screen caster chunks were put on layer 1, but three's shadow pass tests layers against the main camera, so they were never drawn. That was a bug: their shadows were missing. It is fixed (see section 2), and the table above was re-captured after the fix.
+- Base was also cheaper because its square window missed receivers (screen corners, tower tops; see section 3), so it rendered incomplete shadows.
+- The fitted window covers those receivers, and every chunk that can shade them is drawn. So one refresh now costs about as much as base or a little more (+4% to +22%). At wide zoom it writes 1/8 of the depth texels.
+
+The saving comes from refreshing 2–6× less often.
 
 Average refresh cost over time (1× day cycle):
 - **Before:** about 1 frame in 8 paid for a full shadow pass (0.002-day step plus the 24-frame timer).
