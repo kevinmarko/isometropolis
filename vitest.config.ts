@@ -12,8 +12,18 @@
  * files of synchronous tests starve the worker's RPC and the run ends with "Timeout calling onTaskUpdate" (exit 1)
  * even when every test passes.
  */
+import { availableParallelism } from 'node:os';
 import { defineConfig, mergeConfig } from 'vitest/config';
 import viteConfig from './vite.config.ts';
+
+/**
+ * At most 4 workers, and never more than the CPUs this process may use. Many tests are long synchronous loops; with
+ * more workers than cores each one runs several times slower. On GitHub's 2-vCPU runner, 4 workers made one file block
+ * its worker for over 60 s, which trips vitest's worker RPC timeout ("Timeout calling onTaskUpdate") even though every
+ * test passed. Set here rather than as a --maxWorkers flag so the scripts and CI share one value (vitest rejects a
+ * repeated --maxWorkers, so a flag in package.json could not be overridden).
+ */
+const MAX_WORKERS = Math.max(1, Math.min(4, availableParallelism()));
 
 export const HEAVY_TESTS = [
   'src/__tests__/e2e_expansion.test.ts', // ~100 s, 214 tests: tiered end-to-end workloads
@@ -34,6 +44,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       setupFiles: ['./src/__tests__/support/yieldBetweenTests.ts'],
+      maxWorkers: MAX_WORKERS,
       projects: [
         {
           extends: true,
