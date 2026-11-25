@@ -19,6 +19,11 @@ export type DataOverlayId = 'traffic' | 'landValue' | 'pollution';
 export type DataOverlayFlags = Record<DataOverlayId, boolean>;
 
 export const OVERLAY_REFRESH_SEC = 1.5;
+/**
+ * `renderDirtyVersion` bumps on every sim macro tick (0.34 s at 3x speed), not only on edits, so a version change
+ * alone may trigger a rebuild at most this often. Toggling a layer or moving the view far still rebuilds at once.
+ */
+export const OVERLAY_VERSION_MIN_SEC = 0.5;
 export const TERRAIN_LIFT = 0.035;
 export const ROAD_LIFT_3D = 0.045;
 /** Road ribbons stay this far (tile units) off tile edges that do not continue into another road tile. */
@@ -328,7 +333,7 @@ export class DataOverlays3D {
       const stale =
         !layer.wasOn ||
         layer.lastTiles !== tiles ||
-        layer.lastVersion !== renderVersion ||
+        (layer.lastVersion !== renderVersion && nowSec - layer.lastBuildSec >= OVERLAY_VERSION_MIN_SEC) ||
         (layer.id !== 'traffic' && Math.hypot(centreX - layer.cx, centreZ - layer.cz) > TINT_RECENTRE) ||
         nowSec - layer.lastBuildSec >= OVERLAY_REFRESH_SEC;
       if (!stale) continue;

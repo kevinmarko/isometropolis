@@ -10,7 +10,20 @@ import {
   WorldContext,
 } from '../types.ts';
 import { getCameraRotation, rotateGridCoord } from './isoMath.ts';
-import { worldToViewGrid } from '../render3d/isoCamera.ts';
+import { towardCameraDir, worldToViewGrid } from '../render3d/isoCamera.ts';
+
+/** cot(30 deg): horizontal run of the iso view ray per unit of height. */
+const VIEW_RAY_RUN = Math.sqrt(3);
+
+/**
+ * Ground-plane (Y=0) point whose screen position matches world point (x, y, z) at heading `rot`. The camera's
+ * look target lives on Y=0, so centring on an elevated car (bridge deck, hill) must slide back along the view ray.
+ */
+export function groundPointUnder(x: number, y: number, z: number, rot: number): [number, number] {
+  const [dx, dz] = towardCameraDir(rot);
+  const k = (Math.max(0, y) * VIEW_RAY_RUN) / Math.SQRT2;
+  return [x - dx * k, z - dz * k];
+}
 import { prettyKind, isPedestrianKind } from '../render3d/dynamicPicker.ts';
 
 /** A procedural (renderer-owned) car / pedestrian being followed; tracked frame to frame by `tracker`. */
@@ -21,6 +34,9 @@ export interface ProceduralFollowTarget {
   z: number;
   /** Estimated ground speed in tiles per second. */
   speed: number;
+  /** Smoothed ground velocity (tiles/s); predicts where to look for the instance next frame. */
+  vx: number;
+  vz: number;
   /** Seconds since the instance was last found. */
   lostSec: number;
   ageSec: number;
@@ -63,17 +79,24 @@ export class FollowCamController {
   /** Lock onto a picked 3D car/pedestrian. */
   public followProcedural(hit: { kind: string; x: number; y: number; z: number }): void {
     this.target = null;
-    this.procedural = { kind: hit.kind, x: hit.x, y: hit.y, z: hit.z, speed: 0, lostSec: 0, ageSec: 0 };
+    this.procedural = { kind: hit.kind, x: hit.x, y: hit.y, z: hit.z, speed: 0, vx: 0, vz: 0, lostSec: 0, ageSec: 0 };
   }
 
   private stepProcedural(dt: number): boolean {
     const p = this.procedural;
     if (!p) return false;
     p.ageSec += dt;
-    const found = this.tracker ? this.tracker(p.kind, p.x, p.z) : null;
+    // Search where it should be now, not where it was: in a queue of identical cars the nearest instance to the
+    // old spot is often the car behind.
+    const px = p.x + p.vx * dt;
+    const pz = p.z + p.vz * dt;
+    const found = this.tracker ? this.tracker(p.kind, px, pz) : null;
     if (found) {
-      const d = Math.hypot(found.x - p.x, found.z - p.z);
-      p.speed += (d / Math.max(0.005, dt) - p.speed) * Math.min(1, dt * 4);
+      const idt = 1 / Math.max(0.005, dt);
+      const k = Math.min(1, dt * 4);
+      p.vx += ((found.x - p.x) * idt - p.vx) * k;
+      p.vz += ((found.z - p.z) * idt - p.vz) * k;
+      p.speed = Math.hypot(p.vx, p.vz);
       p.x = found.x;
       p.y = found.y;
       p.z = found.z;
@@ -180,7 +203,9 @@ export class FollowCamController {
     if (this.procedural && !this.paused) {
       if (!this.stepProcedural(dt)) return false;
       const rot = getCameraRotation(cam);
-      const [rx, ry] = worldToViewGrid(this.procedural.x, this.procedural.z, rot);
+      const p = this.procedural;
+      const [gx, gz] = groundPointUnder(p.x, p.y, p.z, rot);
+      const [rx, ry] = worldToViewGrid(gx, gz, rot);
       const alpha = Math.min(1, 1 - Math.exp(-9 * Math.max(0.01, dt)));
       cam.x += ((rx - ry) * 24 - cam.x) * alpha;
       cam.y += ((rx + ry) * 12 - cam.y) * alpha;

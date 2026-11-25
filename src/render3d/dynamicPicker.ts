@@ -6,6 +6,7 @@
  * "followed" vehicle is tracked frame to frame as the nearest instance of the same pool to its last position.
  */
 import * as THREE from 'three';
+import { ARCHETYPE_IDS } from './dynamic/types.ts';
 
 export interface DynamicHit {
   /** Archetype id, e.g. 'sedan', 'pedestrian'. */
@@ -17,9 +18,21 @@ export interface DynamicHit {
   distPx: number;
 }
 
+/**
+ * Only the agent archetype pools are clickable. Other `dynamic-*` instanced meshes (boat wakes, night light trails,
+ * gull flocks, sailboats/kayaks) are ambient effects with no stable identity to follow.
+ */
+const AGENT_POOLS = new Set<string>(ARCHETYPE_IDS.map((id) => `dynamic-${id}`));
+
+export function isPickablePool(name: string): boolean {
+  return AGENT_POOLS.has(name);
+}
+
 const PED_KINDS = new Set(['pedestrian', 'commuter', 'worker', 'scholar', 'priest', 'soldier', 'archer']);
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
+/** Separate scratch for projection: worldToScreen is called with `_p` as its argument (aliasing bug otherwise). */
+const _proj = new THREE.Vector3();
 
 export function isPedestrianKind(kind: string): boolean {
   return PED_KINDS.has(kind) || /^(mage|paladin|ranger|cavalry|trader|sapper)/.test(kind);
@@ -29,7 +42,7 @@ function poolsOf(root: THREE.Object3D): THREE.InstancedMesh[] {
   const out: THREE.InstancedMesh[] = [];
   root.traverse((o) => {
     const im = o as THREE.InstancedMesh;
-    if (im.isInstancedMesh && im.name.startsWith('dynamic-') && im.visible && im.count > 0) out.push(im);
+    if (im.isInstancedMesh && isPickablePool(im.name) && im.visible && im.count > 0) out.push(im);
   });
   return out;
 }
@@ -41,8 +54,8 @@ export function kindOfPool(poolName: string): string {
 
 /** Project a world point to CSS-pixel screen coordinates for an orthographic/perspective camera. */
 export function worldToScreen(camera: THREE.Camera, p: THREE.Vector3, vw: number, vh: number): { x: number; y: number } {
-  _p.copy(p).project(camera);
-  return { x: (_p.x * 0.5 + 0.5) * vw, y: (-_p.y * 0.5 + 0.5) * vh };
+  _proj.copy(p).project(camera);
+  return { x: (_proj.x * 0.5 + 0.5) * vw, y: (-_proj.y * 0.5 + 0.5) * vh };
 }
 
 /**
