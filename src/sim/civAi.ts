@@ -4,6 +4,7 @@ import {
   canMergeMultiTileBuilding,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
+  getFixedMultiTileDims,
   getMultiTileSize,
   getStructureDensityTier,
   getStructureZoneCategory,
@@ -41,6 +42,7 @@ import {
   scanBorderConnections,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
+import { AI_HIGHWAY_CFG, aiBuildElevatedHighway } from './highwayBuild.ts';
 import {
   Civilization,
   EraId,
@@ -1289,7 +1291,66 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
   return true;
 }
 
-function findBuildSiteForCiv(
+function touchesNavigableWater(ctx: WorldContext, x: number, y: number): boolean {
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    if (inBounds(x + dx, y + dy) && isNavigableWater(ctx.tiles[y + dy][x + dx])) return true;
+  }
+  return false;
+}
+
+function touchesHighway(ctx: WorldContext, x: number, y: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if ((dx || dy) && inBounds(x + dx, y + dy) && isHighwayTile(ctx.tiles[y + dy][x + dx])) return true;
+    }
+  }
+  return false;
+}
+
+/** Every cell of a w x h footprint (origin top-left) is empty, level, buildable and this civ's or unclaimed. */
+function footprintFree(ctx: WorldContext, civ: Civilization, x: number, y: number, w: number, h: number, elevation: number): boolean {
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      if (!inBounds(x + dx, y + dy)) return false;
+      const c = ctx.tiles[y + dy][x + dx];
+      if (c.structure !== 'none' || c.elevatedDeck || c.elevation !== elevation || c.terrain === 'lava') return false;
+      if (c.ownerCivId !== null && c.ownerCivId !== civ.id) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Stamp an AI build at `site` (the origin, top-left, for multi-tile footprints) and link it to the street network.
+ * Fixed-footprint landmarks (museum, cathedral: 2x2) fill every cell, like the player's decree. Does not charge.
+ */
+export function placeAiStructure(ctx: WorldContext, civ: Civilization, site: Tile, kind: StructureType): void {
+  const def = STRUCTURE_DEFS[kind];
+  const dims = getFixedMultiTileDims(kind) ?? { w: 1, h: 1 };
+  const multi = dims.w * dims.h > 1;
+  const hp = Math.round(def.maxHp * (1 + (civ.era - 1) * 0.35) * (1 + (dims.w * dims.h - 1) * 0.35));
+  for (let dy = 0; dy < dims.h; dy++) {
+    for (let dx = 0; dx < dims.w; dx++) {
+      const cell = ctx.tiles[site.y + dy][site.x + dx];
+      if (multi && cell.terrain === 'forest') cell.terrain = 'grass';
+      cell.ownerCivId = civ.id;
+      cell.structure = kind;
+      cell.structureEra = civ.era;
+      cell.level = 1;
+      cell.maxHp = hp;
+      cell.hp = cell.maxHp;
+      cell.buildProgress = kind === 'park' ? 100 : 15;
+      cell.resourceNode = 'none';
+      cell.resourceAmount = 0;
+      cell.multiTileOrigin = multi ? { x: site.x, y: site.y } : null;
+      cell.multiTileSize = multi ? { ...dims } : null;
+      ctx.markTileDirty?.(cell.x, cell.y);
+    }
+  }
+  connectSiteToRoadNetwork(ctx, civ, site);
+}
+
+export function findBuildSiteForCiv(
   ctx: WorldContext,
   civ: Civilization,
   kind: StructureType
@@ -1310,7 +1371,8 @@ function findBuildSiteForCiv(
         const y = cy + dy;
         if (!inBounds(x, y)) continue;
         const t = ctx.tiles[y][x];
-        if (t.structure !== 'none' || t.elevation === 0 || t.elevation >= 3 || t.terrain === 'lava') {
+        // Never build under an elevated deck (El-Hwy / el-rail)
+        if (t.structure !== 'none' || t.elevatedDeck || t.elevation === 0 || t.elevation >= 3 || t.terrain === 'lava') {
           continue;
         }
         if (t.ownerCivId !== null && t.ownerCivId !== civ.id) continue;
@@ -1339,11 +1401,16 @@ function findBuildSiteForCiv(
         }
 
         if (kind === 'dock' && !nearWater) continue;
+        // Same placement rules as the player's decrees (engine.ts canPlaceDecreeAt / canPlaceMultiTileAt)
+        if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) continue;
+        if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) continue;
+        const fixedDims = getFixedMultiTileDims(kind);
+        if (fixedDims && !footprintFree(ctx, civ, x, y, fixedDims.w, fixedDims.h, t.elevation)) continue;
         if (kind === 'mine' && t.resourceNode !== 'stone' && t.resourceNode !== 'gold_ore' && t.terrain !== 'hill' && t.terrain !== 'scorched') {
           continue;
         }
         const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
-        if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock') continue;
+        if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') continue;
         if (requiresRoadConnection(kind) && !hasRoadNearby(ctx, x, y, 3)) {
           // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
           if (civ.capital && hasRoadNearby(ctx, civ.capital.x, civ.capital.y, 4)) continue;
@@ -1391,6 +1458,10 @@ function findBuildSiteForCiv(
           }
         }
         if (kind === 'airdock' && d >= 3) score += 7;
+        // Lighthouses guard the harbour; plazas want the busiest stretch of motorway; landmarks sit near the centre
+        if (kind === 'lighthouse' && hasNearbyTile(ctx.tiles, x, y, 4, (n) => n.structure === 'dock' || n.structure === 'ferry_terminal' || n.structure === 'cargo_seaport')) score += 12;
+        if (kind === 'service_plaza') score += servicePlazaGoldAt(ctx.tiles, x, y) * 4;
+        if ((kind === 'museum' || kind === 'cathedral' || kind === 'observation_tower') && d <= 9) score += 8;
         // Encourage road frontage with breathing room
         if (
           inBounds(x + 1, y) && ctx.tiles[y][x + 1].structure === 'road' ||
@@ -3632,6 +3703,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       else if (stat.academies < 1 + Math.floor(civ.era / 2)) desired = 'academy';
       else if (stat.docks < 1 && findBuildSiteForCiv(ctx, civ, 'dock')) desired = 'dock';
       else if (stat.mines < 1 && findBuildSiteForCiv(ctx, civ, 'mine')) desired = 'mine';
+      else if (stat.lighthouses < 1 && stat.docks >= 1 && civ.population >= 12 && findBuildSiteForCiv(ctx, civ, 'lighthouse')) desired = 'lighthouse';
       else if (stat.markets < 1) desired = 'market';
       else if (stat.taverns < 1 && civ.population >= 14) desired = 'tavern';
       else if (stat.warehouses < 1 && civ.era >= 2) desired = 'warehouse';
@@ -3665,6 +3737,10 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       else if (stat.recyclingCenters < 1 && civ.era >= 2 && civ.population >= 30) desired = 'recycling_center';
       else if (stat.universities < 1 && civ.era >= 3 && civ.population >= 36) desired = 'university';
       else if (stat.metroStations < 2 && civ.era >= 4 && civ.population >= 48) desired = 'metro_station';
+      else if (stat.cathedrals < 1 && civ.era >= 2 && civ.population >= 36) desired = 'cathedral';
+      else if (stat.museums < 1 && civ.era >= 3 && civ.population >= 44) desired = 'museum';
+      else if (stat.servicePlazas < 1 && civ.era >= 3 && findBuildSiteForCiv(ctx, civ, 'service_plaza')) desired = 'service_plaza';
+      else if (stat.skyNeedles < 1 && civ.era >= 4 && civ.population >= 56) desired = 'observation_tower';
       else if (stat.forges < 1 && civ.population >= 10) desired = 'forge';
       else if (stat.factories < 1 && civ.era >= 3 && civ.stone >= 28) desired = 'factory';
       else if (stat.emporiums < 1 && civ.era >= 3 && civ.gold >= 38) desired = 'emporium';
@@ -3687,20 +3763,15 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             civ.wood -= def.woodCost;
             civ.stone -= def.stoneCost;
             civ.gold -= def.goldCost;
-            site.ownerCivId = civ.id;
-            site.structure = desired;
-            site.structureEra = civ.era;
-            site.level = 1;
-            site.maxHp = Math.round(def.maxHp * (1 + (civ.era - 1) * 0.35));
-            site.hp = site.maxHp;
-            site.buildProgress = desired === 'park' ? 100 : 15;
-            site.resourceNode = 'none';
-            site.resourceAmount = 0;
-            ctx.markTileDirty?.(site.x, site.y);
-            connectSiteToRoadNetwork(ctx, civ, site);
+            placeAiStructure(ctx, civ, site, desired);
           }
         }
       }
+    }
+
+    // Elevated expressway bypass over congested streets (computer-run civs only; see highwayBuild.ts)
+    if (civ.id !== ctx.chosenCivId && ctx.totalTicks % AI_HIGHWAY_CFG.everyTicks === 5) {
+      aiBuildElevatedHighway(ctx, civ);
     }
 
     // Diplomacy transitions based on doctrine
