@@ -62,24 +62,76 @@ Counted across the whole showcase with temporary counters: 422 street lamps (32.
 ### Bonus: chunk build time (`perf/surfaceMemo.ts`)
 Timing every builder showed **vegetation was ~70% of all chunk build time**. `terrainSurfaceHeightAt` rebuilds a tile's full terraced surface (36 Catmull-Rom/terrace/shore samples) on every call, and each tree probes it 5 times. A per-chunk memo with identical interpolation makes the vegetation builder about 2.8× faster (8.3–8.7 s to 2.9–3.1 s over the whole map; all builders 11.9 s to 6.3–7.1 s). `terrainSurfaceHeightAt` carries a note to keep the two in sync, and a test asserts they are bit-identical. Chunk building is time-sliced on the main thread (2 ms per frame), so this shortens the time until off-screen chunks exist and reduces frame hitching on edits.
 
+### 7. Far water LOD (`water3d.ts`, flag `farWater`)
+- Shore tiles with any sample at depth < 1.0 (foam, swash, surf line) stay in `core` at full detail.
+- Mid-depth tiles (1.0–4.2) drop from 4×4 to 2×2 cells in `lodFar`, reusing the same depth samples.
+- Open water (depth ≥ 4.2, the reflection-tint cutoff) is greedily merged into rectangles in `lodFar`.
+  - A rectangle is accepted only if the depth field stays within 0.1 of its two-triangle surface. The shader's depth bands, wobble and swell are per-fragment and look the same.
+  - Each rectangle overlaps its neighbours by 0.01 world units (~0.25 px at zoom 0.75). A browser A/B showed pixel cracks along the merged edges: T-junctions where finer neighbour tiles put vertices on a big quad's edge. Water is a flat, opaque plane, so the overlap is invisible.
+- The water batch gets LOD in `makeBatches`, and the water mesh is tagged `terrain`, so it switches with the ground at zoom 0.75.
+- Result: water 224.5k → 116.2k far (−48%), near unchanged.
+- `src/__tests__/waterFarLod.test.ts` compares the near range triangle for triangle (position, normal, colour, depth) with the plain build for every water chunk.
+
+### 8. Far terrain merge (`perf/farTerrainMerge.ts`, `terrain3d.ts`, flags `farTerrainMerge`, `farStrataBands`)
+- Of the 625k far ground triangles, 534k were terrain: riser strata 301k, flat merged grid 168k, flat plain tiles 64k.
+- Changes, far only:
+  - flat plain tiles merge into chunk-wide rectangles: −45k;
+  - planar riser quads are cut into strata as whole quads: −37k;
+  - far risers draw two strata per band in their mean colour: −134k. One stratum is ≤1.9 px at zoom 0.75.
+- Result: far ground 625k → 408k (−35%), near unchanged.
+  - `src/__tests__/farTerrainMerge.test.ts` checks the near range as an exact multiset of attribute bits on bay, hills, downtown, bridge and corner chunks.
+  - A whole-map hash check was run once: 986 batches.
+- Visual change: mean colour within 0.1/255. Strata stripes at far zoom are half as frequent. The browser A/B shows no cracks on merged plains.
+
+### 9. Moving-caster shadows (`perf/dynShadow.ts`, `renderer3d.ts`, flag `dynShadow`)
+- **Before:** cars, people and boats were in the static shadow map. It re-rendered every 24 frames near zoom (96 far) just for them, and their shadows lagged between refreshes.
+- **Now, near zoom:** a companion directional light (intensity 0) carries a per-frame map with only the dynamic layer.
+  - It uses the same direction, window and texel grid as the static map's last fit, at half its resolution, with the PCF radius halved.
+  - A patch to three's `lights_fragment_begin` multiplies both maps into the sun's light. `src/__tests__/dynShadow.test.ts` runs three's own loop unroller over the patch.
+  - The static map drops its timer. Live: 2 → 0 static refreshes per 48 frames at closeup and downtown.
+- **Cost:** the dynamic layer is ~110–120k triangles in 18 calls (pedestrians ~40%), drawn every frame. Closeup quiet frame: 472k → 585k triangles, 64 → 82 calls.
+- **Far zoom** (below 0.69, the coarse-texel hysteresis): a car is ~2 px and a person sub-pixel, so the per-frame pass is not worth it.
+  - The companion map idles (cleared, 512²), and moving casters go back into the static map on its 96-frame timer.
+  - The light stays on, because toggling `castShadow` changes the light setup and recompiles every material.
+  - Wide-zoom numbers are identical with the flag on or off.
+- **Open question:** the second shadow lookup per pixel costs fragment time. Whether it pays off at near zoom has to be measured on a GPU (`npm run perf:bench`, `__perfAB.dynShadow`).
+
+### 10. GPU benchmark (`tools/perfbench.mjs`, `npm run perf:bench`, `docs/perf/perfbench.md`)
+- What it measures, per bookmark, with all `__perfAB` flags off and then on, in a static and a day-cycle run:
+  - rAF median and p95 frame times;
+  - CPU ms in `render()`;
+  - GPU ms via `EXT_disjoint_timer_query_webgl2`;
+  - triangles, calls and shadow refreshes.
+- How it runs: headed Chrome with Metal ANGLE on macOS, vsync off. It warns when the GL renderer is software.
+- Not yet run on a real GPU.
+
+### 11. Test infrastructure: vitest `onTaskUpdate` timeout
+- **Symptom:** `npm test` exited 1 with every test passing. This was also the case on `main`.
+- **Cause:**
+  - A worker's RPC to vitest's main process arms a 60 s timer.
+  - Files of synchronous tests never let the worker's event loop reach its I/O phase. `e2e_expansion` blocked it for 67.7 s.
+  - When the loop finally turns, Node runs timers before I/O, so the timer fires first.
+- **Fix:** `src/__tests__/setup/yieldEventLoop.ts` (vitest `setupFiles`) yields one macrotask before each test. The worst block is now 11.7 s, and the suite is no slower.
+
 ## Numbers
 
 ### Whole-map triangle budget (offline, `measureSceneBudget`, every chunk of the 256² showcase)
 
-| layer | near | far before perf round | far at checkpoint 195a678 | far now |
-|---|---|---|---|---|
-| ground | 1,292.9k | 1,292.9k (no LOD) | 830.8k | **625.3k** |
-| solid | 242.6k | 175.5k | 174.4k | 174.4k |
-| emissive | 51.4k | 26.7k | 26.7k | 26.7k |
-| glass | 3.2k | 2.5k | 2.5k | 2.5k |
-| metal | 49.7k | 29.3k | 29.3k | 29.3k |
-| water | 224.5k | 224.5k | 224.5k | 224.5k |
-| trees | 2,719.3k | 1,146.5k | 444.6k | 444.6k |
-| **total** | **4,583.7k** | **~2,897.9k** | 1,732.8k | **1,527.3k (−47% vs before the round)** |
+| layer | near | far before perf round | far at checkpoint 195a678 | far, first round | far now |
+|---|---|---|---|---|---|
+| ground | 1,292.9k | 1,292.9k (no LOD) | 830.8k | 625.3k | **408.2k** |
+| solid | 247.7k | 175.5k | 174.4k | 174.4k | 177.0k |
+| emissive | 51.5k | 26.7k | 26.7k | 26.7k | 27.0k |
+| glass | 3.1k | 2.5k | 2.5k | 2.5k | 2.5k |
+| metal | 49.4k | 29.3k | 29.3k | 29.3k | 26.1k |
+| water | 224.5k | 224.5k | 224.5k | 224.5k | **116.2k** |
+| trees | 2,719.3k | 1,146.5k | 444.6k | 444.6k | 444.6k |
+| **total** | **4,588.5k** | **~2,897.9k** | 1,732.8k | 1,527.3k | **1,201.6k (−59% vs before the round)** |
 
 - "Before perf round" means `__perfAB = { farTrees: false, farThin: false }` with no terrain LOD.
-- Near is identical in every column; the test asserts this exactly on a representative chunk subset.
-- Far ground: −205.5k comes from the far blobs (this round) and −462k from the terrain merge (partial run).
+- Near is identical in every column for the same content. It rose from 4,583.7k to 4,588.5k only because `main`'s new building content (AD5) was merged in; the building-layer changes in the last column come from that too.
+- The test asserts near equals the full-detail build on a representative chunk subset. The water and terrain tests compare whole attribute sets.
+- Far ground: −205.5k from the far blobs and −217k from the far terrain merge (both this round), and −462k from the terrain merge of the partial run.
 
 ### Live `stats3D` (1440×900, high tier, SwiftShader, same bookmarks as `tools/capture.mjs`)
 
@@ -134,15 +186,15 @@ Average refresh cost over time (1× day cycle):
 Chunks build time-sliced at 2 ms per frame, so the whole map (all off-screen chunks) now finishes in roughly half the frames.
 
 ## Files
-- New: `src/render3d/perf/shadowFit.ts`, `src/render3d/perf/surfaceMemo.ts`, `docs/perf/chunk_worker.md`, this file.
-- Changed: `src/render3d/vegetation3d.ts` (far blobs, memoised sampler), `src/render3d/perf/perfFlags.ts`, `src/render3d/perf/sceneBudget.ts` (`lod: false` reference build), `src/render3d/renderer3d.ts` (chunk visibility loop, `fitShadowCamera`, shadow setup and refresh policy, rebuilt-chunk tracking in `syncChunks`), `src/__tests__/perfBudget.test.ts`.
+- New: `src/render3d/perf/shadowFit.ts`, `src/render3d/perf/surfaceMemo.ts`, `src/render3d/perf/farTerrainMerge.ts`, `src/render3d/perf/dynShadow.ts`, `src/__tests__/setup/yieldEventLoop.ts`, `src/__tests__/{waterFarLod,farTerrainMerge,dynShadow}.test.ts`, `tools/perfbench.mjs`, `docs/perf/perfbench.md`, `docs/perf/chunk_worker.md`, this file.
+- Changed: `src/render3d/vegetation3d.ts` (far blobs, memoised sampler), `src/render3d/water3d.ts` (far LOD), `src/render3d/terrain3d.ts` (far merge hooks), `vitest.config.ts` (`setupFiles`), `package.json` (`perf:bench`), `src/render3d/perf/perfFlags.ts`, `src/render3d/perf/sceneBudget.ts` (`lod: false` reference build), `src/render3d/renderer3d.ts` (chunk visibility loop, `fitShadowCamera`, shadow setup and refresh policy, rebuilt-chunk tracking in `syncChunks`), `src/__tests__/perfBudget.test.ts`.
 - Captures: `captures/perf_internals/` (git-ignored): `base_*` = checkpoint, `after_*` = this round, `ab_off_*` / `ab_on_*` = same-session A/B, `diff_*`.
 
 ## Known gaps
-- **Water has no far LOD.** It is 224.5k triangles near and far, now the largest far layer after ground and trees. `water3d.ts` belongs to water-shore.
-- **Far terrain** is still ~0.53M over the map: walls, strata slices and road/zone tiles. Cross-tile merging needs `terrain3d.ts` changes.
+- **Water shore tiles** (depth < 1.0) stay at full detail at far zoom: 77k of water's 116k far triangles. Dropping them to 2×2 would save ~45k but change the foam shape.
+- **Flat terraced grid** (168k far) is not merged across tiles; that needs a chunk-level grid mixing tile resolutions. A "very far" draw range below zoom ~0.4 with 4 strata per band would save ~70k more, but needs a third packed range in `geoKit`.
 - **Near trees** (2.7M over the map) are untouched by design (near visuals). The zoom band 0.75–1.1 still shows full trees over ~15–20 chunks. A mid LOD there would be the next big win if the art direction accepts it.
-- **Moving-caster shadows** still refresh on a timer (24 frames near, 96 far), so car shadows lag their cars between refreshes, as before. Correct per-frame vehicle shadows would need a separate small dynamic shadow map.
+- **Moving-caster shadows at far zoom** still use the static map's 96-frame timer (cars ~2 px there). At near zoom they are per-frame (section 9), at a triangle and fragment cost still to be measured on a GPU.
 - **GPU texture limit:** the planned map size is capped at `renderer.capabilities.maxTextureSize`. Otherwise three would clamp it on render and the next fit would reallocate it again.
 - **Reallocation hitch:** the shadow-map reallocation on zoom costs one depth-target allocation (a few ms) a handful of times per zoom gesture. Zooming across 0.69 / 0.81 reallocates once in each direction.
-- **Timing caveat:** live numbers were captured with SwiftShader (software GL, headless container), so frame times are not meaningful; triangles and draw calls are. Re-check frame time on a GPU with `__perfAB` A/B.
+- **Timing caveat:** live numbers were captured with SwiftShader (software GL, headless container), so frame times are not meaningful; triangles and draw calls are. `npm run perf:bench` on a real GPU gives frame, CPU and GPU times per flag; it has not been run yet.
