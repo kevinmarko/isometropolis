@@ -453,6 +453,7 @@ export interface Tile {
   dirFlow?: [number, number, number, number];
   roadWithin4?: boolean;
   hasWaterfall?: boolean;
+  stockout?: boolean;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -619,6 +620,88 @@ export interface ActiveRegionalBid {
   scoresByCiv: Record<number, number>;
   boostedByCiv: Record<number, number>;
   leaderCivId: number | null;
+}
+
+export type GridPriorityMode =
+  | 'balanced'
+  | 'protect_homes'
+  | 'protect_industry'
+  | 'emergency_peaking';
+
+export type GridCrisisStatus =
+  | 'nominal'
+  | 'peaking_strain'
+  | 'rolling_brownouts'
+  | 'grid_blackout';
+
+export type WaterPressureStatus = 'pressurized' | 'summer_drawdown' | 'low_pressure';
+
+export interface UtilityPeakReport {
+  civId: number;
+  gridStatus: GridCrisisStatus;
+  waterStatus: WaterPressureStatus;
+  priorityMode: GridPriorityMode;
+  effectivePowerCap: number;
+  powerLoadPct: number;
+  substationCount: number;
+  substationBufferBonusPct: number;
+  brownoutBuildingCount: number;
+  lowPressureBuildingCount: number;
+  peakingFuelCostGold: number;
+  industrialOutputMult: number;
+  residentialHealthDelta: number;
+}
+
+export type CommodityKind =
+  | 'raw_timber'
+  | 'raw_stone'
+  | 'raw_ore'
+  | 'grain_food'
+  | 'manufactured_goods';
+
+export interface DistrictSupplyStatus {
+  districtId: number;
+  districtName: string;
+  supplyAccessPct: number;
+  stockout: boolean;
+  bottleneckBlocked: boolean;
+  railOrPortBypassed: boolean;
+  retailEfficiencyMult: number;
+}
+
+export interface SpatialSupplyChainReport {
+  civId: number;
+  extractorCount: number;
+  processorCount: number;
+  warehouseAndDepotCount: number;
+  rawToFactoryReachPct: number;
+  factoryToRetailReachPct: number;
+  stockoutBuildingCount: number;
+  jammedFreightCorridors: number;
+  logisticsHubBonusPct: number;
+  spatialSupplyMult: number;
+  districtStatuses: DistrictSupplyStatus[];
+}
+
+export type WarfarePacingMode = 'peaceful_builder' | 'dynamic_tension' | 'mythic_trials';
+export type WorldTensionTier = 'serene' | 'border_friction' | 'armed_standoff' | 'flashpoint';
+
+export interface ScoutWarningAlert {
+  id: string;
+  kind: InvasionKind;
+  direction: 'North' | 'South' | 'East' | 'West';
+  ticksUntilArrival: number;
+  estimatedStrength: number;
+}
+
+export interface WorldTensionReport {
+  score: number;
+  tier: WorldTensionTier;
+  pacingMode: WarfarePacingMode;
+  unprotectedWealthFactor: number;
+  diplomaticFrictionFactor: number;
+  garrisonDeterrence: number;
+  driverSummary: string;
 }
 
 export interface CrossCivLaborSummary {
@@ -882,6 +965,9 @@ export interface Civilization {
   diplomacyStandings?: Record<number, BilateralStanding>;
   regionalCompetition?: RegionalCompetitionProfile;
   regionalTrophies?: number;
+  gridPriorityMode?: GridPriorityMode;
+  utilityPeakReport?: UtilityPeakReport;
+  supplyChainReport?: SpatialSupplyChainReport;
 }
 
 export type UnitRole =
@@ -1123,6 +1209,9 @@ export interface WorldSnapshot {
   pendingPetition?: AdvisorPetition | null;
   activeScenario?: ActiveScenarioState | null;
   activeRegionalBid?: ActiveRegionalBid | null;
+  warfarePacingMode?: WarfarePacingMode;
+  worldTension?: WorldTensionReport;
+  pendingScoutAlert?: ScoutWarningAlert | null;
   commuteStatsByCiv?: Record<number, CommuteStats>;
   history: HistorySample[];
 }
@@ -1164,6 +1253,9 @@ export interface WorldContext {
   pendingPetition?: AdvisorPetition | null;
   activeScenario?: ActiveScenarioState | null;
   activeRegionalBid?: ActiveRegionalBid | null;
+  warfarePacingMode?: WarfarePacingMode;
+  worldTension?: WorldTensionReport;
+  pendingScoutAlert?: ScoutWarningAlert | null;
   newsFeed?: NewsHeadline[];
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   commuteStatsByCiv?: Map<number, CommuteStats>;
