@@ -22,6 +22,8 @@ import {
   beacon,
   container,
   detail,
+  farOnly,
+  stripedAwning,
   hash01,
   jitteredCore,
   lampPost,
@@ -39,6 +41,7 @@ import {
   waterTank,
   weatherCol,
   windowRows,
+  windowsAround,
   AWNINGS_X,
   PASTEL_ROW,
   arcadeFront,
@@ -920,4 +923,260 @@ export function buildPodiumTower(lot: Lot): void {
   }
   if (!boarded) roofClutter(f, prev[0], prev[1], prev[2], prev[3], y, seed + 5, { wall: P.concrete[1] });
   if (lit > 0 && floors >= 12) beacon(f, (prev[0] + prev[2]) / 2, (prev[1] + prev[3]) / 2, y, 0.12);
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* AD5 round 2: shop row (high-street parade)                                                  */
+/* ------------------------------------------------------------------------------------------ */
+const SHOPROW_WALLS: RGB[] = [...P.bricks.slice(0, 4), ...PASTEL_ROW.slice(0, 5), P.stucco[0], P.limestone[0], P.limestone[2]];
+
+/**
+ * Row of narrow independent shop buildings on one lot: each unit has its own wall colour, height (2–3
+ * floors), shopfront and roof (flat parapet, street gable or mansard), so the parade reads as a real
+ * high street. Unit party walls are blind; a corner end unit returns its shopfront round the corner.
+ */
+export function buildShopRow(lot: Lot): void {
+  const { f, hu, hv, abandoned, damaged } = lot;
+  const boarded = abandoned || damaged;
+  const lit = boarded ? 0 : lot.lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.03;
+  const corner = boarded ? -1 : cornerSide(lot);
+  const bays = Math.max(2, Math.round((u1 - u0) / 0.3));
+  const bw = (u1 - u0) / bays;
+  for (let i = 0; i < bays; i++) {
+    const hb = (salt: number): number => hash01(lot.tx * 11 + i, lot.ty * 3, salt);
+    const bu0 = u0 + i * bw + (i === 0 ? 0 : 0.006);
+    const bu1 = u0 + (i + 1) * bw - (i === bays - 1 ? 0 : 0.006);
+    const wall = wc(tintCol(lot, pick(SHOPROW_WALLS, hb(1941)), 1942 + i));
+    const trim = wc(hb(1943) < 0.5 ? P.white : pick(P.limestone, hb(1944)));
+    const fl = 2 + (hb(1945) < 0.4 ? 1 : 0);
+    const rk = hb(1946);
+    const roofKind = rk < 0.45 ? 'flat' : rk < 0.72 ? 'gable' : 'mansard';
+    const blind: number[] = [];
+    if (i > 0) blind.push(3);
+    if (i < bays - 1) blind.push(1);
+    const sideShop = (corner === 1 && i === bays - 1) || (corner === 3 && i === 0);
+    const topY = windowedBlock(f, bu0, v0, bu1, v1, 0.008, fl, {
+      wall, trim, roof: wc(pick(P.flatRoof, hb(1947))), bayW: 0.1, lit, boarded, blind,
+      shop: true, shopUnits: true, awning: sideShop ? wc(pick(AWNINGS_X, hb(1948))) : null, awningSides: sideShop ? [corner] : [],
+      cornice: true, parapet: roofKind !== 'gable', clutter: roofKind === 'flat',
+    }, lot.tx * 137 + lot.ty * 5 + i * 7);
+    if (roofKind === 'gable') {
+      pitchedRoof(f, bu0, v0, bu1, v1, topY, 0.1, wc(pick(P.roofTiles, hb(1949))), {
+        kind: 'gable', ridgeU: false, overhang: 0.006, gableWall: wall, trim, lit, seed: lot.tx + i,
+      });
+    } else if (roofKind === 'mansard') {
+      mansard(f, bu0 + 0.005, v0 + 0.005, bu1 - 0.005, v1 - 0.005, topY + 0.016, 0.065, wc(P.slate), lit, lot.tx + i);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* AD5 round 2: corner cafe / pub                                                              */
+/* ------------------------------------------------------------------------------------------ */
+const CAFE_TILES: RGB[] = ['#2f5d45', '#7a2a2a', '#273a5c', '#26282b', '#3f6f5a'].map(rgb);
+
+/**
+ * Corner cafe / pub: glazed-tile ground floor with a sign band and lit lettering, brick or stucco flats
+ * above (hip or flat roof), a striped awning and a pavement terrace with tables, parasols and planters.
+ */
+export function buildCornerCafe(lot: Lot): void {
+  const { f, hu, hv, r, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const lit = boarded ? 0 : lot.lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
+  const corner = boarded ? -1 : cornerSide(lot);
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.12;
+  const seed = lot.tx * 139 + lot.ty * 9;
+  const tile = wc(pick(CAFE_TILES, r(1951)));
+  const upper = wc(r(1952) < 0.55 ? pick(P.bricks, r(1953)) : pick(P.stucco, r(1953)));
+  const trim = wc(P.white);
+  const y1 = windowedBlock(f, u0, v0, u1, v1, 0.008, 1, {
+    wall: tile, trim: shade(tile, 1.3), roof: wc(P.flatRoof[1]), bayW: 0.12, lit, boarded,
+    shop: true, awning: null, cornice: false, parapet: false, clutter: false, entrance: false,
+  }, seed);
+  // sign band round the ground floor + lit lettering on the street face(s)
+  f.rbox(s, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, y1 - 0.036, 0.026, shade(tile, 0.8), { top: shade(tile, 0.9) });
+  if (lit > 0) {
+    f.face(f.b.e, 0, v1, 0, 1, -(u1 - u0) * 0.3, (u1 - u0) * 0.3, y1 - 0.029, y1 - 0.017, rgb('#ffe7b0'), 0.95, 0.012);
+    if (corner >= 0) {
+      const eu = corner === 1 ? u1 : u0;
+      f.face(f.b.e, eu, (v0 + v1) / 2, corner === 1 ? 1 : -1, 0, -(v1 - v0) * 0.3, (v1 - v0) * 0.3, y1 - 0.029, y1 - 0.017, rgb('#ffe7b0'), 0.95, 0.012);
+    }
+  }
+  const fl = 1 + (lot.level >= 2 ? 1 : 0);
+  const hip = r(1954) < 0.5;
+  const top = windowedBlock(f, u0, v0, u1, v1, y1, fl, { wall: upper, trim, roof: wc(P.flatRoof[0]), bayW: 0.13, lit, boarded, entrance: false, cornice: !hip, parapet: !hip, clutter: !hip }, seed + 3);
+  if (hip) pitchedRoof(f, u0, v0, u1, v1, top, 0.09, wc(pick(P.roofTiles, r(1955))), { kind: 'hip', overhang: 0.02, trim, dormers: 1, lit, seed, chimney: { u: u0 + 0.07, v: v0 + 0.07, col: wc(P.bricks[0]) } });
+  if (boarded) return;
+  const ay = 0.008 + 0.04 + FLOOR_H * 0.75 + 0.012;
+  const ac = wc(pick(AWNINGS_X, r(1956)));
+  stripedAwning(f, 0, u0 + 0.02, u1 - 0.02, v1, ay, 0.06, ac, rgb('#efe8d8'), 0.022);
+  if (corner >= 0) stripedAwning(f, corner, v0 + 0.03, v1 - 0.02, corner === 1 ? u1 : u0, ay, 0.05, ac, rgb('#efe8d8'), 0.022);
+  // pavement terrace: planter boxes on the kerb line, tables with parasols (near-only)
+  const tv = (v1 + hv - 0.02) / 2 + 0.01;
+  f.rbox(s, u0 + 0.01, hv - 0.045, u0 + 0.11, hv - 0.025, 0.008, 0.022, wc(P.wood), { top: P.hedge });
+  f.rbox(s, u1 - 0.11, hv - 0.045, u1 - 0.01, hv - 0.025, 0.008, 0.022, wc(P.wood), { top: P.hedge });
+  detail(f, () => {
+    const n = Math.max(2, Math.round((u1 - u0) / 0.2));
+    for (let i = 0; i < n; i++) {
+      const tu = u0 + 0.06 + (i / Math.max(1, n - 1)) * (u1 - u0 - 0.12);
+      f.box(s, tu, 0.008, tv, 0.03, 0.022, 0.03, rgb('#e8e2d6'));
+      f.cyl(f.b.m, tu, 0.03, tv, 0.003, 0.03, P.steelDark, 4);
+      f.cyl(s, tu, 0.055, tv, 0.04, 0.016, pick([ac, rgb('#efe8d8')], hash01(seed + i, 1, 1957)), 6, 0.002);
+    }
+  });
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* AD5 round 2: Streamline Moderne office (rounded corner)                                     */
+/* ------------------------------------------------------------------------------------------ */
+const MODERNE_WALLS: RGB[] = ['#f1ece0', '#e8e0cf', '#d8e6dc', '#f0dcc8', '#e6e2d8'].map(rgb);
+const MODERNE_ACCENTS: RGB[] = ['#2f6f8f', '#b8382f', '#2f5d45', '#c99a2e'].map(rgb);
+
+/**
+ * 4–7 storey Streamline Moderne office: a rounded street corner, continuous ribbon windows wrapping it,
+ * three "speed stripe" bands under the roof, a vertical name fin with a neon edge (e = 0.95, stays lit)
+ * and a set-back plant room.
+ */
+export function buildStreamlineOffice(lot: Lot): void {
+  const { f, hu, hv, r, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const lit = boarded ? 0 : lot.lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
+  const floors = Math.max(4, Math.min(7, 2 + lot.level + lot.density + (lot.w * lot.h >= 2 ? 1 : 0)));
+  const wall = wc(tintCol(lot, pick(MODERNE_WALLS, r(1961)), 1962, 0.6));
+  const accent = wc(pick(MODERNE_ACCENTS, r(1963)));
+  const glass = boarded ? rgb('#232a33') : rgb('#4f6878');
+  const roofCol = wc(P.flatRoof[2]);
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.02;
+  const seed = lot.tx * 149 + lot.ty * 3;
+  const sg = cornerSide(lot) === 3 ? -1 : 1;
+  const R = Math.min(0.15, (u1 - u0) * 0.2, (v1 - v0) * 0.3);
+  const y0 = 0.008;
+  const gH = FLOOR_H * 1.3;
+  const H = gH + (floors - 1) * FLOOR_H + 0.02;
+  const uc = sg > 0 ? u1 - R : u0 + R, vc = v1 - R;
+  // massing: back slab + front slab short of the corner + quarter-round corner drum (16-sided)
+  f.rbox(s, u0, v0, u1, vc, y0, H, wall, { top: roofCol });
+  const bu0 = sg > 0 ? u0 : uc, bu1 = sg > 0 ? uc : u1;
+  f.rbox(s, bu0, vc, bu1, v1, y0, H, wall, { top: roofCol });
+  f.cyl(s, uc, y0, vc, R, H, wall, 16, R, roofCol);
+  // ribbon windows on the flat faces (ground floor = warm lobby / shop glazing)
+  const ys = rowYs(y0 + gH, floors - 1, FLOOR_H, 0.028);
+  const flat: [number, number, number, number, number][] = [
+    [bu0, vc, bu1, v1, 0],
+    [u0, v0, u1, vc, 2],
+    [u0, v0, u1, vc, sg > 0 ? 3 : 1],
+    [sg > 0 ? u0 : u1 - 0.001, vc, sg > 0 ? u0 + 0.001 : u1, v1, sg > 0 ? 3 : 1],
+    [u0, v0, u1, vc, sg > 0 ? 1 : 3],
+  ];
+  for (const [a0, b0, a1, b1, d] of flat) {
+    const width = d === 0 || d === 2 ? a1 - a0 : b1 - b0;
+    if (width < 0.06) continue;
+    windowRows(f, a0, b0, a1, b1, d, ys, seed + d, { bays: Math.max(2, Math.round(width / 0.05)), wFrac: 0.95, winH: FLOOR_H * 0.45, lit, office: true, col: glass });
+    windowRows(f, a0, b0, a1, b1, d, [y0 + 0.02], seed + 9 + d, { bays: Math.max(1, Math.round(width / 0.1)), wFrac: 0.88, winH: gH - 0.04, lit, warm: true, noFloors: true, col: glass });
+  }
+  // ribbons wrapping the drum: the four 22.5-degree facets of the street quarter
+  const aStart = sg > 0 ? 0 : 4;
+  for (let k = 0; k < floors; k++) {
+    const ya = k === 0 ? y0 + 0.02 : ys[k - 1], yb = ya + (k === 0 ? gH - 0.04 : FLOOR_H * 0.45);
+    for (let i = aStart; i < aStart + 4; i++) {
+      const a0 = (i / 16) * Math.PI * 2, a1 = ((i + 1) / 16) * Math.PI * 2, am = (a0 + a1) / 2;
+      const o: [number, number] = [Math.cos(am) * 0.003, Math.sin(am) * 0.003];
+      const P1: [number, number] = [uc + Math.cos(a1) * R + o[0], vc + Math.sin(a1) * R + o[1]];
+      const P0: [number, number] = [uc + Math.cos(a0) * R + o[0], vc + Math.sin(a0) * R + o[1]];
+      const isLit = lit > 0 && hash01(seed + k * 5 + i, 7, 1964) < (k === 0 ? 0.9 : lit * 0.7);
+      const e = isLit ? (k === 0 ? 1 : 0.6) : 0;
+      f.quad(isLit ? f.b.e : s, [P1[0], ya, P1[1]], [P0[0], ya, P0[1]], [P0[0], yb, P0[1]], [P1[0], yb, P1[1]], isLit ? mix(glass, rgb('#ffd890'), 0.1) : glass, e);
+    }
+  }
+  // speed stripes under the roof (flat faces + rings round the drum)
+  for (let k = 0; k < 3; k++) {
+    const sy = y0 + H - 0.05 + k * 0.014;
+    f.cyl(s, uc, sy, vc, R + 0.002, 0.005, accent, 16, R + 0.002, accent);
+    f.face(s, (bu0 + bu1) / 2, v1, 0, 1, -(bu1 - bu0) / 2, (bu1 - bu0) / 2, sy, sy + 0.005, accent, 0, 0.002);
+    f.face(s, sg > 0 ? u1 : u0, (v0 + vc) / 2, sg, 0, sg > 0 ? -(vc - v0) / 2 : -(vc - v0) / 2, (vc - v0) / 2, sy, sy + 0.005, accent, 0, 0.002);
+  }
+  // name fin at the far end of the front with a neon edge; set-back plant room
+  const fu = sg > 0 ? u0 + 0.07 : u1 - 0.07;
+  f.rbox(s, fu - 0.012, v1, fu + 0.012, v1 + 0.035, y0 + gH, H - gH + 0.1, accent, { top: shade(accent, 1.1) });
+  if (lit > 0) f.face(f.b.e, fu, v1 + 0.035, 0, 1, -0.004, 0.004, y0 + gH + 0.02, y0 + H + 0.09, rgb('#ffb0a0'), 0.95, 0.002);
+  const pu0 = sg > 0 ? u0 + 0.06 : u0 + (u1 - u0) * 0.45, pu1 = sg > 0 ? u0 + (u1 - u0) * 0.55 : u1 - 0.06;
+  f.rbox(s, pu0, v0 + 0.06, pu1, v0 + 0.06 + (vc - v0) * 0.5, y0 + H, 0.06, wall, { top: roofCol });
+  detail(f, () => {
+    f.rbox(s, pu0 + 0.01, v0 + 0.06 + (vc - v0) * 0.5, pu1 - 0.01, v0 + 0.065 + (vc - v0) * 0.5, y0 + H + 0.015, 0.006, accent);
+    if (!boarded) lampPost(f, sg > 0 ? -hu + 0.06 : hu - 0.06, hv - 0.03, 0.008, 0.085, lit > 0);
+  });
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* AD5 round 2: contemporary terracotta-fin office                                             */
+/* ------------------------------------------------------------------------------------------ */
+const FIN_COLS: RGB[] = ['#b7653f', '#c47a4f', '#a85a3a', '#d09a6a', '#9aa58f', '#d8d0c0'].map(rgb);
+
+/**
+ * 5–9 storey contemporary office: a glass box screened by vertical terracotta (or sage / cream ceramic)
+ * fins, a double-height stone lobby, a recessed glass top floor and a planted roof terrace in front of it.
+ * Fins are near-only boxes with a cheap far-only front-quad substitute so the striped read survives.
+ */
+export function buildFinOffice(lot: Lot): void {
+  const { f, hu, hv, r, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const lit = boarded ? 0 : lot.lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
+  const floors = Math.max(5, Math.min(9, 3 + lot.level + lot.density + (lot.w * lot.h >= 2 ? 1 : 0)));
+  const fin = wc(tintCol(lot, pick(FIN_COLS, r(1971)), 1972, 0.7));
+  const glass = boarded ? rgb('#232a33') : tintCol(lot, rgb('#6f8fa2'), 1973, 0.8);
+  const stone = wc(pick(P.limestone, r(1974)));
+  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.03;
+  const seed = lot.tx * 151 + lot.ty * 7;
+  const y0 = 0.008;
+  const gH = FLOOR_H * 1.6;
+  const H = gH + (floors - 2) * FLOOR_H + 0.02;
+  // stone lobby band + glass body
+  f.rbox(s, u0, v0, u1, v1, y0, gH, stone);
+  windowsAround(f, u0, v0, u1, v1, [y0 + 0.016], seed, { bays: 4, wFrac: 0.85, winH: gH - 0.03, lit, warm: true, noFloors: true, col: glass });
+  const y1 = y0 + gH;
+  f.rbox(s, u0, v0, u1, v1, y1, H - gH, rgb('#2e3a44'), { top: wc(P.flatRoof[1]) });
+  const ys = rowYs(y1, floors - 2, FLOOR_H, 0.012);
+  for (const d of [0, 1, 2, 3]) {
+    const width = d === 0 || d === 2 ? u1 - u0 : v1 - v0;
+    windowRows(f, u0, v0, u1, v1, d, ys, seed + 3 + d, { bays: Math.max(3, Math.round(width / 0.06)), wFrac: 0.9, winH: FLOOR_H * 0.8, lit, glass: true, office: true, col: glass });
+  }
+  const top = y0 + H;
+  // vertical fins on every face
+  if (!boarded) {
+    for (const d of [0, 1, 2, 3]) {
+      const [nu, nv] = SIDE_N[d];
+      const width = d === 0 || d === 2 ? u1 - u0 : v1 - v0;
+      const cu = d === 1 ? u1 : d === 3 ? u0 : (u0 + u1) / 2;
+      const cv = d === 0 ? v1 : d === 2 ? v0 : (v0 + v1) / 2;
+      const n = Math.max(4, Math.round(width / 0.06));
+      for (let i = 1; i < n; i++) {
+        const c = -width / 2 + (i / n) * width;
+        const tu = nv, tv = -nu;
+        const pu = cu + nu * 0.0095 + tu * c, pv = cv + nv * 0.0095 + tv * c;
+        detail(f, () => f.box(s, pu, y1, pv, nu !== 0 ? 0.018 : 0.008, H - gH - 0.004, nu !== 0 ? 0.008 : 0.018, fin, { top: shade(fin, 1.08) }));
+        farOnly(f, () => f.face(s, cu, cv, nu, nv, c - 0.004, c + 0.004, y1, top - 0.004, fin, 0, 0.0185));
+      }
+    }
+  }
+  parapet(f, u0, v0, u1, v1, top, 0.016, 0.01, fin);
+  // recessed glass top floor at the back, roof terrace garden in front of it
+  const t0 = u0 + 0.06, t1 = u1 - 0.06, s0 = v0 + 0.06, s1 = v1 - Math.max(0.14, (v1 - v0) * 0.3);
+  f.rbox(s, t0, s0, t1, s1, top, FLOOR_H, rgb('#2e3a44'), { top: wc(P.flatRoof[2]) });
+  windowsAround(f, t0, s0, t1, s1, [top + 0.01], seed + 11, { bays: Math.max(3, Math.round((t1 - t0) / 0.07)), wFrac: 0.92, winH: FLOOR_H * 0.82, lit, glass: true, office: true, col: glass });
+  if (!boarded) {
+    roofGarden(f, u0 + 0.03, s1 + 0.02, u1 - 0.03, v1 - 0.03, top, seed);
+    roofClutter(f, t0, s0, t1, s1, top + FLOOR_H, seed + 5, { wall: P.concrete[1] });
+  }
 }
