@@ -11,6 +11,7 @@ import {
   isMultiTile,
   isMultiTilePrimary,
 } from './constants.ts';
+import { computeActiveDealsEffects } from './deals.ts';
 import {
   computeSeaportExportReport,
   isNavigableWater,
@@ -2824,10 +2825,13 @@ export function evaluateCitySystems(
       }
       const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
       const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
-      const rawPoll = Math.round(pollGrid[idx]);
+      const ownerDeals = owner ? computeActiveDealsEffects(owner) : null;
+      const dealPoll = ownerDeals && t.structure !== 'none' ? ownerDeals.pollDelta : 0;
+      const dealTransit = ownerDeals && t.structure !== 'none' ? Math.round(ownerDeals.transitBoost * 0.8) : 0;
+      const rawPoll = Math.round(pollGrid[idx] + dealPoll);
       const poll = rawPoll < 0 ? 0 : rawPoll > 100 ? 100 : rawPoll;
       t.pollution = poll;
-      const rawTrans = Math.round(transitGrid[idx]);
+      const rawTrans = Math.round(transitGrid[idx] + dealTransit);
       t.transitCoverage = rawTrans < 0 ? 0 : rawTrans > 100 ? 100 : rawTrans;
       const rawEdu = Math.round(eduGrid[idx]);
       t.educationAccess = rawEdu < 0 ? 0 : rawEdu > 100 ? 100 : rawEdu;
@@ -3330,7 +3334,13 @@ export function evaluateCitySystems(
           ? clamp(1.0 + Math.min(0.08, (effectiveWorkers - acc.jobsAvailable) * 0.002), 1.0, 1.08)
           : clamp(0.84 + 0.16 * (effectiveWorkers / acc.jobsAvailable), 0.84, 1.0);
 
-    const avgCrime = acc.landTileCount > 0 ? Math.round(acc.crimeSum / acc.landTileCount) : 0;
+    const civDeals = computeActiveDealsEffects(civ);
+    const dealCrimeBump = acc.buildingsTotal > 0 ? Math.round(civDeals.crimeDelta * 0.55) : 0;
+    const avgCrime = clamp(
+      (acc.landTileCount > 0 ? Math.round(acc.crimeSum / acc.landTileCount) : 0) + dealCrimeBump,
+      0,
+      100
+    );
     const avgWaste = acc.landTileCount > 0 ? Math.round(acc.wasteSum / acc.landTileCount) : 0;
     const avgRetailStock = acc.retailCount > 0 ? acc.retailStockSum / acc.retailCount : 0;
 
@@ -3382,12 +3392,22 @@ export function evaluateCitySystems(
       goodsProduced: acc.goodsProduced,
       goodsDemanded,
       poweredPct,
-    });
+    }).map((nc) =>
+      nc.goldDeltaPerTick > 0 && (civ.tariffExportMult ?? 1) !== 1
+        ? {
+            ...nc,
+            goldDeltaPerTick: Number((nc.goldDeltaPerTick * (civ.tariffExportMult ?? 1)).toFixed(2)),
+          }
+        : nc
+    );
     civ.neighborContracts = neighborContracts;
 
     const festivalActive = (civ.festivalTimer ?? 0) > 0;
     const deityMods = getDeityModifiers(civ.deityAspect, civ.deityPerkTier ?? 1, festivalActive);
-    const seaportGoldMult = deityMods.seaportGoldMult * (acc.hasPoseidonHarbor ? 1.25 : 1.0);
+    const seaportGoldMult =
+      deityMods.seaportGoldMult *
+      (acc.hasPoseidonHarbor ? 1.25 : 1.0) *
+      (civ.seaportCharterMult ?? 1.0);
     const seaportExport = computeSeaportExportReport(
       ctx,
       civ,

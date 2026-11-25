@@ -42,7 +42,7 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
     preset: 'archipelago_realms',
     seed: 9103,
     durationYears: 14,
-    summary: 'Span island straits with Passenger Ferries & Freight Rail: establish 1+ Ferry Line, reach Freight Share ≥20%, and sustain +20 Gold/t.',
+    summary: 'Span island straits with Passenger Ferries & Freight Rail: establish 1+ Ferry Line, reach Freight Share ≥20%, and build a 400🪙 Treasury Reserve.',
     startingGoldBonus: 300,
   },
   caldera_recovery: {
@@ -126,13 +126,67 @@ export function evaluateScenarioProgress(ctx: WorldContext): ActiveScenarioState
     : 0;
 
   let tunnelOrBridgeCount = 0;
+  const seenLinkGroups = new Set<string>();
+  const visitedUnGrouped = new Set<number>();
+  const h = ctx.tiles.length;
+  const w = ctx.tiles[0]?.length ?? 0;
+  const isSpanTile = (t: typeof ctx.tiles[0][0] | undefined): boolean =>
+    Boolean(
+      t &&
+        t.ownerCivId === chosen.id &&
+        (t.tunnelTube || t.structure === 'bridge' || t.elevatedDeck?.kind === 'highway')
+    );
+
   let smogSum = 0;
   let landCnt = 0;
-  for (const row of ctx.tiles) {
-    for (const t of row) {
+  for (let y = 0; y < h; y++) {
+    const row = ctx.tiles[y];
+    for (let x = 0; x < w; x++) {
+      const t = row[x];
       if (t.ownerCivId === chosen.id) {
-        if (t.tunnelTube || t.structure === 'bridge' || t.elevatedDeck?.kind === 'highway') {
-          tunnelOrBridgeCount++;
+        if (isSpanTile(t)) {
+          if (t.tunnelTube) {
+            const key = `tun:${t.tunnelTube.groupId}`;
+            if (!seenLinkGroups.has(key)) {
+              seenLinkGroups.add(key);
+              tunnelOrBridgeCount++;
+            }
+          } else if (t.bridgeGroupId !== undefined) {
+            const key = `brg:${t.bridgeGroupId}`;
+            if (!seenLinkGroups.has(key)) {
+              seenLinkGroups.add(key);
+              tunnelOrBridgeCount++;
+            }
+          } else {
+            const idx = y * w + x;
+            if (!visitedUnGrouped.has(idx)) {
+              tunnelOrBridgeCount++;
+              const q = [idx];
+              visitedUnGrouped.add(idx);
+              while (q.length > 0) {
+                const cur = q.pop()!;
+                const cx = cur % w;
+                const cy = (cur / w) | 0;
+                for (const [dx, dy] of [
+                  [1, 0],
+                  [-1, 0],
+                  [0, 1],
+                  [0, -1],
+                ]) {
+                  const nx = cx + dx;
+                  const ny = cy + dy;
+                  if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                  const nIdx = ny * w + nx;
+                  if (visitedUnGrouped.has(nIdx)) continue;
+                  const nt = ctx.tiles[ny][nx];
+                  if (isSpanTile(nt) && !nt.tunnelTube && nt.bridgeGroupId === undefined) {
+                    visitedUnGrouped.add(nIdx);
+                    q.push(nIdx);
+                  }
+                }
+              }
+            }
+          }
         }
         if (t.elevation > 0) {
           landCnt++;

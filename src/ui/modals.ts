@@ -1224,6 +1224,17 @@ export class ModalsController {
       btn.addEventListener('click', () => {
         const otherId = Number(btn.dataset.diploCiv);
         const rel = btn.dataset.diploRel as RelationState;
+        const curRel = state.getChosenCiv().relations[otherId] ?? 'neutral';
+        if (!state.infiniteMana && rel === 'alliance' && curRel !== 'alliance') {
+          const res = state.executeDiplomacyAction(otherId, 'alliance');
+          this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+          this.renderPantheon();
+          return;
+        }
+        if (!state.infiniteMana && rel === 'trade' && curRel === 'war') {
+          this.deps.onStateMutated('Sign Peace or Send Gift (30🪙) before opening a Trade Pact.', 'click');
+          return;
+        }
         state.setDiplomacy(state.chosenCivId, otherId, rel);
         this.deps.onStateMutated(undefined, 'click');
         this.renderPantheon();

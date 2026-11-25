@@ -681,20 +681,25 @@ export class WorldState implements WorldContext {
     if (!choice) return false;
 
     const chosen = this.getChosenCiv();
+    const fundingScale = (cost: number): number =>
+      this.infiniteMana || chosen.gold >= cost ? 1 : Math.max(0.35, chosen.gold / Math.max(1, cost));
     if (choice.id === 'host_grand_pavilion') {
-      chosen.gold = Math.max(0, chosen.gold - 35);
-      chosen.knowledge += 45;
-      this.addFaith(25);
-      chosen.residents += 4;
+      const f = fundingScale(35);
+      if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 35);
+      chosen.knowledge += Math.round(45 * f);
+      this.addFaith(Math.round(25 * f));
+      chosen.residents += Math.max(1, Math.round(4 * f));
     } else if (choice.id === 'trade_expo') {
       chosen.gold += 60;
+      chosen.tariffExportMult = Math.max(chosen.tariffExportMult ?? 1, 1.25);
     } else if (choice.id === 'civic_scholarship') {
       chosen.knowledge += 30;
       chosen.educationLevel = clamp((chosen.educationLevel ?? 25) + 8, 10, 100);
     } else if (choice.id === 'lavish_parade') {
-      chosen.gold = Math.max(0, chosen.gold - 20);
-      this.addFaith(30);
-      chosen.health = clamp(chosen.health + 8, 0, 100);
+      const f = fundingScale(20);
+      if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 20);
+      this.addFaith(Math.round(30 * f));
+      chosen.health = clamp(chosen.health + Math.round(8 * f), 0, 100);
       chosen.festivalTimer = Math.max(chosen.festivalTimer ?? 0, STREET_FESTIVAL_DURATION_TICKS);
       chosen.festivalCooldown = Math.max(chosen.festivalCooldown ?? 0, STREET_FESTIVAL_COOLDOWN_TICKS);
       this.syncChosenPantheonState();
@@ -727,9 +732,11 @@ export class WorldState implements WorldContext {
       chosen.gold += 35;
       chosen.food += 18;
     } else if (choice.id === 'charter_fleet') {
-      chosen.gold = Math.max(0, chosen.gold - 25);
-      chosen.stone += 40;
-      chosen.wood += 40;
+      const f = fundingScale(25);
+      if (!this.infiniteMana) chosen.gold = Math.max(0, chosen.gold - 25);
+      chosen.stone += Math.round(40 * f);
+      chosen.wood += Math.round(40 * f);
+      chosen.seaportCharterMult = Math.max(chosen.seaportCharterMult ?? 1, 1.2);
     } else if (choice.id === 'free_port_tariff') {
       chosen.gold += 45;
       chosen.knowledge += 15;
@@ -1136,9 +1143,29 @@ export class WorldState implements WorldContext {
     }
 
     // Demand Tribute
-    const paid = Math.min(25, Math.max(8, Math.floor(target.gold * 0.45)));
+    if (cur === 'war') {
+      return {
+        ok: false,
+        message: `${target.name} rejects tribute demands while at war!`,
+      };
+    }
+    const cd = chosen.tributeCooldowns?.[target.id] ?? 0;
+    if (!this.infiniteMana && cd > 0) {
+      return {
+        ok: false,
+        message: `${target.name} refused further tribute (${cd} tick cooldown).`,
+      };
+    }
+    const paid = Math.min(25, Math.floor(target.gold * 0.45));
+    if (paid < 1) {
+      return {
+        ok: false,
+        message: `${target.name}'s treasury is depleted (${Math.floor(target.gold)}🪙) — no tribute available.`,
+      };
+    }
     target.gold = Math.max(0, target.gold - paid);
     chosen.gold += paid;
+    chosen.tributeCooldowns = { ...(chosen.tributeCooldowns ?? {}), [target.id]: 6 };
     if (cur === 'alliance') {
       this.setDiplomacy(chosen.id, target.id, 'trade');
     } else if (cur === 'trade') {
@@ -1270,7 +1297,7 @@ export class WorldState implements WorldContext {
       (c) => !c.isAlive || c.vassalOf === chosen.id
     ).length;
     const alliedCount = aliveOthers.filter((c) => chosen.relations[c.id] === 'alliance').length;
-    const diploTarget = Math.max(2, aliveOthers.length);
+    const diploTarget = aliveOthers.length > 0 ? aliveOthers.length : 2;
 
     const wonderScore = (chosen.wonderBuilt ? 1 : 0) + (chosen.era >= 5 ? 1 : 0);
     const cultureScore = Math.floor(chosen.knowledge + holySites * 45);
@@ -1919,8 +1946,16 @@ export class WorldState implements WorldContext {
 
     for (const civ of this.civs) {
       if (!civ.isAlive) continue;
+      if (civ.tributeCooldowns) {
+        for (const k of Object.keys(civ.tributeCooldowns)) {
+          const numK = Number(k);
+          const nextCd = Math.max(0, (civ.tributeCooldowns[numK] ?? 0) - 1);
+          if (nextCd > 0) civ.tributeCooldowns[numK] = nextCd;
+          else delete civ.tributeCooldowns[numK];
+        }
+      }
       const sys = systemsByCiv.get(civ.id);
-      tickBondsForCiv(civ);
+      tickBondsForCiv(civ, sys);
       civ.creditRating = computeCreditRating(civ, sys);
       civ.neighborContracts = evaluateNeighborContracts(
         this.borderConnections,
@@ -1932,6 +1967,13 @@ export class WorldState implements WorldContext {
               poweredPct: sys.poweredPct,
             }
           : undefined
+      ).map((nc) =>
+        nc.goldDeltaPerTick > 0 && (civ.tariffExportMult ?? 1) !== 1
+          ? {
+              ...nc,
+              goldDeltaPerTick: Number((nc.goldDeltaPerTick * (civ.tariffExportMult ?? 1)).toFixed(2)),
+            }
+          : nc
       );
     }
 
@@ -5132,6 +5174,9 @@ export class WorldState implements WorldContext {
           ? c.neighborContracts.map((nc) => ({ ...nc }))
           : undefined,
         crossCivLabor: c.crossCivLabor ? { ...c.crossCivLabor } : undefined,
+        activeDeals: Array.isArray(c.activeDeals) ? c.activeDeals.map((d) => ({ ...d })) : undefined,
+        bonds: Array.isArray(c.bonds) ? c.bonds.map((b) => ({ ...b })) : undefined,
+        tributeCooldowns: c.tributeCooldowns ? { ...c.tributeCooldowns } : undefined,
       };
     });
     this.districts = Array.isArray(snap.districts)

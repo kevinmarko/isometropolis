@@ -1845,7 +1845,9 @@ function computeRawYields(
       civ,
       sys.goodsProduced,
       sys.goodsDemanded,
-      deityMods.seaportGoldMult * (stat.hasPoseidonHarbor ? 1.25 : 1.0)
+      deityMods.seaportGoldMult *
+        (stat.hasPoseidonHarbor ? 1.25 : 1.0) *
+        (civ.seaportCharterMult ?? 1.0)
     );
 
   let contractGold = 0;
@@ -2864,10 +2866,11 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             t.plagueTimer = 4;
           }
         }
+        const dealCrime = Math.round(computeActiveDealsEffects(civ).crimeDelta * 0.3);
         if (t.safetyCoverage) {
-          t.crimeRisk = Math.max(0, (t.crimeRisk ?? 0) - 10);
+          t.crimeRisk = clamp((t.crimeRisk ?? 0) - 10 + Math.max(0, dealCrime - 2), 0, 100);
         } else {
-          const cg = getStructureDensityTier(t.structure) >= 2 ? 4 : 2;
+          const cg = (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime;
           t.crimeRisk = clamp((t.crimeRisk ?? 0) + cg, 0, 100);
         }
       } else {

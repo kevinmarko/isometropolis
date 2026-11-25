@@ -9,6 +9,7 @@ import {
   WorldContext,
 } from '../types.ts';
 import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation } from './constants.ts';
+import { computeActiveDealsEffects } from './deals.ts';
 
 const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
 const TAZ_CELL = 16;
@@ -425,6 +426,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       .slice(0, 8);
 
     const civLines = state.transitLines.filter((l) => l.civId === civ.id);
+    const dealsEff = computeActiveDealsEffects(civ);
+    const dealTransitU = dealsEff.transitBoost * 0.025;
     const hasBus = civLines.some((l) => l.mode === 'bus');
     const hasTram = civLines.some((l) => l.mode === 'tram');
     const hasSubway = civLines.some((l) => l.mode === 'metro');
@@ -466,12 +469,12 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const uWalk = distTiles <= 8 ? 1.8 - distTiles * 0.16 : -6;
           const uCar = 1.4 - (odRes ? odRes.totalCost * 0.04 : 0.8) - (odRes?.usedHighway ? 0.2 : 0);
           const uHwy = odRes?.usedHighway ? 1.85 - odRes.totalCost * 0.03 : -6;
-          const uPnR = civGarages > 0 && (hasRail || hasSubway || hasBus) ? 1.25 + transitQuality : -6;
-          const uBus = hasBus ? 1.0 + transitQuality * 1.1 : -6;
-          const uTram = hasTram ? 1.15 + transitQuality * 1.15 : -6;
-          const uSubway = hasSubway ? 1.55 + transitQuality * 1.2 : -6;
-          const uRail = hasRail ? 1.45 + transitQuality * 1.1 : -6;
-          const uFerry = hasFerry ? 0.95 : -6;
+          const uPnR = civGarages > 0 && (hasRail || hasSubway || hasBus) ? 1.25 + transitQuality + dealTransitU : -6;
+          const uBus = hasBus ? 1.0 + transitQuality * 1.1 + dealTransitU : -6;
+          const uTram = hasTram ? 1.15 + transitQuality * 1.15 + dealTransitU : -6;
+          const uSubway = hasSubway ? 1.55 + transitQuality * 1.2 + dealTransitU : -6;
+          const uRail = hasRail ? 1.45 + transitQuality * 1.1 + dealTransitU : -6;
+          const uFerry = hasFerry ? 0.95 + dealTransitU : -6;
 
           const ew = Math.exp(uWalk);
           const ec = Math.exp(uCar);
