@@ -2741,7 +2741,7 @@ export function shopfrontUnits(f: Frame, t0: number, t1: number, edge: number, y
     if (k > 0) {
       // pilaster between units (near-only)
       detail(f, () => {
-        const [pu0, pv0, pu1, pv1] = side === 0 ? [a - 0.006, edge, a + 0.006, edge + 0.006] : side === 1 ? [edge, a - 0.006, edge + 0.006, a + 0.006] : [edge - 0.006, a - 0.006, edge, a + 0.006];
+        const [pu0, pv0, pu1, pv1] = side === 0 ? [a - 0.006, edge, a + 0.006, edge + 0.008] : side === 1 ? [edge, a - 0.006, edge + 0.008, a + 0.006] : [edge - 0.008, a - 0.006, edge, a + 0.006];
         f.rbox(s, pu0, pv0, pu1, pv1, y, fy - y, shade(fascia, 0.9));
       });
     }
@@ -2760,15 +2760,15 @@ export function bayStack(f: Frame, uc: number, edge: number, y0: number, floors:
   const wq = (p: [number, number], q: [number, number], ya: number, yb: number, col: RGB, bat = s, e = 0): void =>
     f.quad(bat, [p[0], ya, p[1]], [q[0], ya, q[1]], [q[0], yb, q[1]], [p[0], yb, p[1]], col, e);
   // walls (travel A->B->C->D keeps the outward normal on the left = away from the building)
-  wq(B, A, y0, y1, shade(wall, 0.94));
-  wq(C, B, y0, y1, wall);
-  wq(D, C, y0, y1, shade(wall, 0.9));
+  wq(A, B, y0, y1, shade(wall, 0.94));
+  wq(B, C, y0, y1, wall);
+  wq(C, D, y0, y1, shade(wall, 0.9));
   // lead / slate cap
   const capY = y1 + 0.012;
-  f.quad(s, [A[0] - 0.004, capY, A[1]], [D[0] + 0.004, capY, D[1]], [C[0] + 0.003, capY, C[1] + 0.006], [B[0] - 0.003, capY, B[1] + 0.006], cap);
-  wq([B[0] - 0.003, B[1] + 0.006], [A[0] - 0.004, A[1]], y1, capY, shade(cap, 0.85));
-  wq([C[0] + 0.003, C[1] + 0.006], [B[0] - 0.003, B[1] + 0.006], y1, capY, shade(cap, 0.9));
-  wq([D[0] + 0.004, D[1]], [C[0] + 0.003, C[1] + 0.006], y1, capY, shade(cap, 0.8));
+  f.quad(s, [A[0] - 0.004, capY, A[1]], [B[0] - 0.003, capY, B[1] + 0.006], [C[0] + 0.003, capY, C[1] + 0.006], [D[0] + 0.004, capY, D[1]], cap);
+  wq([A[0] - 0.004, A[1]], [B[0] - 0.003, B[1] + 0.006], y1, capY, shade(cap, 0.85));
+  wq([B[0] - 0.003, B[1] + 0.006], [C[0] + 0.003, C[1] + 0.006], y1, capY, shade(cap, 0.9));
+  wq([C[0] + 0.003, C[1] + 0.006], [D[0] + 0.004, D[1]], y1, capY, shade(cap, 0.8));
   // windows on all three faces, per floor
   const lerp = (p: [number, number], q: [number, number], t: number, o: number): [number, number] => {
     const du = q[0] - p[0], dv = q[1] - p[1];
@@ -2777,7 +2777,7 @@ export function bayStack(f: Frame, uc: number, edge: number, y0: number, floors:
   };
   for (let k = 0; k < floors; k++) {
     const ya = y0 + k * fh + fh * 0.22, yb = ya + fh * 0.56;
-    for (const [p, q, ff] of [[B, A, 0], [C, B, 1], [D, C, 2]] as [[number, number], [number, number], number][]) {
+    for (const [p, q, ff] of [[A, B, 0], [B, C, 1], [C, D, 2]] as [[number, number], [number, number], number][]) {
       const isLit = lit > 0 && hash01(seed + k * 7 + ff, 33, 1511) < lit * 0.6;
       const e = isLit ? 0.5 + hash01(seed + k, ff, 1512) * 0.3 : 0;
       // outward offset: the left normal of travel p->q is (-dv, du); lerp() offsets along (dv, -du) so pass -o
@@ -2788,9 +2788,9 @@ export function bayStack(f: Frame, uc: number, edge: number, y0: number, floors:
       // floor string course on the bay (near-only)
       detail(f, () => {
         const yy = y0 + k * fh - 0.003;
-        wq(lerp(B, A, 0, -0.002), lerp(B, A, 1, -0.002), yy, yy + 0.006, trim);
-        wq(lerp(C, B, 0, -0.002), lerp(C, B, 1, -0.002), yy, yy + 0.006, trim);
-        wq(lerp(D, C, 0, -0.002), lerp(D, C, 1, -0.002), yy, yy + 0.006, trim);
+        wq(lerp(A, B, 0, -0.002), lerp(A, B, 1, -0.002), yy, yy + 0.006, trim);
+        wq(lerp(B, C, 0, -0.002), lerp(B, C, 1, -0.002), yy, yy + 0.006, trim);
+        wq(lerp(C, D, 0, -0.002), lerp(C, D, 1, -0.002), yy, yy + 0.006, trim);
       });
     }
   }
