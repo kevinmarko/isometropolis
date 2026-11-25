@@ -25,6 +25,7 @@ import {
   rectsOverlap,
   sunMovedNoticeably,
   sunShadowShift,
+  unionRect,
   viewReceiverRect,
 } from '../render3d/perf/shadowFit.ts';
 import { syncIsoCamera } from '../render3d/isoCamera.ts';
@@ -83,7 +84,7 @@ describe('scene triangle budget (whole showcase)', () => {
     expect(lod.far).toBeLessThanOrEqual(TOTAL_BUDGET.far);
   });
 
-  it('near LOD is exactly the full-detail build, layer by layer (representative chunk subset)', () => {
+  it('near LOD keeps the full-detail triangle count, layer by layer (representative chunk subset)', () => {
     expect(subLod.chunks).toBeGreaterThan(40);
     for (const l of BUDGET_LAYERS) {
       expect(subPlain.layers[l].near, l).toBeGreaterThan(0);
@@ -201,6 +202,15 @@ describe('shadow fit and caster culling (perf/shadowFit.ts)', () => {
     expect(r.u0).toBe(Math.max(b.u0, v.u0));
     expect(r.v1).toBe(Math.min(b.v1, v.v1));
     expect(r.u1 - r.u0).toBeLessThanOrEqual(Math.min(b.u1 - b.u0, v.u1 - v.u0));
+  });
+
+  it('an empty receiver rect (box and view slab disjoint) does not grow the union', () => {
+    const acc = { u0: 25, u1: 40, v0: 0, v1: 5 };
+    unionRect(acc, { u0: 20, u1: 10, v0: 1, v1: 2 });
+    unionRect(acc, { u0: 30, u1: 31, v0: 9, v1: 3 });
+    expect(acc).toEqual({ u0: 25, u1: 40, v0: 0, v1: 5 });
+    unionRect(acc, { u0: 41, u1: 42, v0: 1, v1: 2 });
+    expect(acc.u1).toBe(42);
   });
 
   it('box light rect is exact and finds off-screen casters on the sun side only', () => {

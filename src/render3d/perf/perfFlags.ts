@@ -18,7 +18,8 @@ export interface PerfAB {
   tightCull?: boolean;
   /** per-frame: shadow camera fitted to the visible ground footprint (off = the old square around the target). */
   shadowFit?: boolean;
-  /** per-frame: shadow map resolution drops at wide zoom (off = always the tier size). */
+  /** per-frame: coarser shadow texel (up to SHADOW_FAR_TEXEL_PX screen px) below the far-zoom threshold (off = the
+   *  tier's texel at every zoom; the map is still sized to the fitted window, see `shadowFit`). */
   shadowRes?: boolean;
   /** per-frame: static scene shadows refresh only when the sun moves noticeably (off = the old 0.002 day step). */
   shadowSun?: boolean;

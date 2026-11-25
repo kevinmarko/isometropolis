@@ -111,8 +111,10 @@ export function rectsOverlap(a: LightRect, b: LightRect, margin = 0): boolean {
   return a.u0 <= b.u1 + margin && a.u1 >= b.u0 - margin && a.v0 <= b.v1 + margin && a.v1 >= b.v0 - margin;
 }
 
-/** Smallest rectangle containing both (grows `a` in place). */
+/** Smallest rectangle containing both (grows `a` in place). An empty `b` (u0 > u1 or v0 > v1, e.g. a chunk
+ *  receiver rect whose box and view slab do not overlap) adds nothing. */
 export function unionRect(a: LightRect, b: LightRect): LightRect {
+  if (b.u0 > b.u1 || b.v0 > b.v1) return a;
   if (b.u0 < a.u0) a.u0 = b.u0;
   if (b.u1 > a.u1) a.u1 = b.u1;
   if (b.v0 < a.v0) a.v0 = b.v0;
