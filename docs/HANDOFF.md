@@ -81,3 +81,4 @@ npx tsc --noEmit && npm run build && npm test
   - Partial (no feature doc yet): buildings-districts (district palettes, archetypes.ts/districtStyle.ts, stadium roof), perf-internals (perf/terrainLod.ts, sceneBudget.ts, perfFlags.ts, vegetation changes, perfBudget.test.ts), ux-tooling (time slider, cameraTween, overlays3d, dynamicPicker, inspectHighlight, ui/tour.ts).
   - Fixed at checkpoint: an undeclared glass batch `g` in buildStadium; birds/boats ignored cullR=0.
   - 574 tests pass.
+- 2026-11-25 (AD8 military units): soldier/archer/mage/cavalry/siege/warship/dragon/behemoth/kraken rebuilt in new `dynamic/militaryModels.ts` (models.ts only imports + registers), realm colour on surcoats/cloaks/robes/caparisons/sails/flags, trebuchet + oared galley, sail/oar/counterweight/horse-nod animation, arcane emissive band (`aEmis > 4.5`) in dynamic/materials.ts; 288–476 tris per model (was 108–276). See docs/features/military-units.md. 574 tests pass.

@@ -185,10 +185,10 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   mage: true,
   cavalry: true,
   avatar: true,
-  siege: false,
+  siege: true, // counterweight pendulum (AD8)
   parade_float: false,
   wildlife: true,
-  warship: false,
+  warship: true, // sails, oars, pennant (AD8)
   dragon: true,
   behemoth: true,
   kraken: true,
