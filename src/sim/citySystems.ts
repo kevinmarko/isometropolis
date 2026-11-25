@@ -8,6 +8,7 @@ import {
   getStructureZoneCategory,
   hasSubwayStation,
   hasWaterConduit,
+  isHighwayTile,
   isMegaWonder,
   isMultiTile,
   isMultiTilePrimary,
@@ -1916,6 +1917,25 @@ export function evaluateCitySystems(
           linked = true;
           break;
         }
+      }
+    }
+    if (linked) t.roadConnected = true;
+  }
+
+  // Service plazas are road-served by a connected highway tile they touch, including an elevated highway deck
+  // (whose tile structure is 'none'). Deliberately not applied to other buildings.
+  for (let i = 0; i < roadConnectCandidates.length; i++) {
+    const t = roadConnectCandidates[i];
+    if (t.roadConnected || t.structure !== 'service_plaza') continue;
+    let linked = false;
+    for (let dy = -1; dy <= 1 && !linked; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nt = tiles[t.y + dy]?.[t.x + dx];
+        if (!nt || !nt.roadConnected || !isHighwayTile(nt)) continue;
+        if (t.ownerCivId !== null && nt.ownerCivId !== null && nt.ownerCivId !== t.ownerCivId) continue;
+        linked = true;
+        break;
       }
     }
     if (linked) t.roadConnected = true;
