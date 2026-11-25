@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { RGB, V3, rgb, shade } from '../geoKit.ts';
 import { P } from '../buildings/kit.ts';
 import type { ArchetypeId } from './types.ts';
+import { createMilitaryGeometries } from './militaryModels.ts';
 
 class VehicleGeoBuilder {
   private pos: number[] = [];
@@ -787,60 +788,6 @@ function buildPriest(): THREE.BufferGeometry {
   return b.toGeometry();
 }
 
-function buildSoldier(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  addHumanoidBase(b, { trouserCol: STEEL_MID, helmet: 'steel', prop: 'spear_shield' });
-  // Shoulder pauldrons
-  b.box(-0.018, 0.072, 0, 0.012, 0.008, 0.015, STEEL_LIGHT);
-  b.box(0.018, 0.072, 0, 0.012, 0.008, 0.015, STEEL_LIGHT);
-  return b.toGeometry();
-}
-
-function buildArcher(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  addHumanoidBase(b, { trouserCol: rgb('#3f3529'), helmet: 'hood', prop: 'bow_quiver' });
-  return b.toGeometry();
-}
-
-function buildMage(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  addHumanoidBase(b, { robe: true, helmet: 'wizard', prop: 'mage_staff' });
-  return b.toGeometry();
-}
-
-function buildCavalry(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  const horseCoat = rgb('#7c4a2d');
-  const horseMane = rgb('#2b1d14');
-  const legFL: readonly [number, number, number] = [0.75, 0.036, 0.030];
-  const legFR: readonly [number, number, number] = [-0.75, 0.036, 0.030];
-  const legBL: readonly [number, number, number] = [-0.75, 0.036, -0.030];
-  const legBR: readonly [number, number, number] = [0.75, 0.036, -0.030];
-
-  // 4 horse legs (minY === 0)
-  b.box(-0.014, 0, 0.030, 0.010, 0.038, 0.010, horseCoat, { limb: legFL });
-  b.box(0.014, 0, 0.030, 0.010, 0.038, 0.010, horseCoat, { limb: legFR });
-  b.box(-0.014, 0, -0.030, 0.010, 0.038, 0.010, horseCoat, { limb: legBL });
-  b.box(0.014, 0, -0.030, 0.010, 0.038, 0.010, horseCoat, { limb: legBR });
-
-  // Horse barrel, saddle cloth, neck, head, tail
-  b.box(0, 0.036, 0, 0.038, 0.032, 0.082, horseCoat);
-  b.box(0, 0.044, -0.004, 0.041, 0.025, 0.038, WHITE, { t: 1 });
-  b.taperedBox(0, 0.056, 0.036, 0.022, 0.022, 0.018, 0.018, 0.034, 0.012, horseCoat);
-  b.box(0, 0.082, 0.056, 0.018, 0.016, 0.026, horseCoat);
-  b.box(0, 0.062, 0.027, 0.008, 0.034, 0.009, horseMane);
-  b.box(0, 0.034, -0.044, 0.008, 0.030, 0.008, horseMane);
-
-  // Armored rider
-  b.taperedBox(0, 0.068, -0.004, 0.028, 0.018, 0.026, 0.016, 0.034, 0, WHITE, { t: 1 });
-  b.box(0, 0.102, -0.004, 0.019, 0.019, 0.019, SKIN_COL);
-  b.box(0, 0.114, -0.004, 0.022, 0.009, 0.022, STEEL_LIGHT);
-  // Shield & angled lance
-  b.box(-0.022, 0.072, 0.004, 0.005, 0.024, 0.022, WHITE, { t: 1 });
-  b.cylinderY(0.022, 0.065, 0.018, 0.0025, 0.0025, 0.095, GOLD_COL, 6);
-  return b.toGeometry();
-}
-
 function buildAvatar(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
   const wingLimb: readonly [number, number, number] = [0.65, -0.095, 0];
@@ -861,19 +808,6 @@ function buildAvatar(): THREE.BufferGeometry {
   b.tri([-0.012, 0.088, -0.010], [-0.045, 0.065, -0.018], [-0.076, 0.135, -0.024], rgb('#fef08a'), 1.2, 0, wingLimb);
   b.tri([0.012, 0.088, -0.010], [0.076, 0.135, -0.024], [0.045, 0.065, -0.018], rgb('#fef08a'), 1.2, 0, wingLimb);
   b.tri([0.012, 0.088, -0.010], [0.045, 0.065, -0.018], [0.076, 0.135, -0.024], rgb('#fef08a'), 1.2, 0, wingLimb);
-  return b.toGeometry();
-}
-
-function buildSiege(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  const timber = rgb('#784c2a');
-  const iron = rgb('#334155');
-  addFourWheels(b, 0.092, 0.046, -0.046, 0.018);
-  b.box(0, 0.016, 0, 0.076, 0.022, 0.125, timber);
-  b.box(0, 0.038, -0.01, 0.056, 0.016, 0.095, WHITE, { t: 1 });
-  // Iron cannon barrel & trunnions
-  b.box(0, 0.042, 0.015, 0.038, 0.032, 0.095, iron);
-  b.box(0, 0.048, 0.072, 0.026, 0.024, 0.035, rgb('#b45309'));
   return b.toGeometry();
 }
 
@@ -919,100 +853,6 @@ function buildWildlife(): THREE.BufferGeometry {
   b.box(0.008, 0.075, 0.036, 0.004, 0.016, 0.004, antler);
   b.box(-0.012, 0.084, 0.036, 0.009, 0.004, 0.004, antler);
   b.box(0.012, 0.084, 0.036, 0.009, 0.004, 0.004, antler);
-  return b.toGeometry();
-}
-
-function buildWarship(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  const L = 0.76, W = 0.24;
-  b.shipHull(L, W, -0.012, 0.052, 0.9, 0.78, rgb('#4b3525'), rgb('#b89b72'));
-  // Forecastle & quarterdeck + gilded gunwale stripe
-  b.box(0, 0.052, -L * 0.28, W * 0.74, 0.034, L * 0.28, rgb('#6e4e35'));
-  b.box(0, 0.052, L * 0.30, W * 0.68, 0.022, L * 0.20, rgb('#6e4e35'));
-  // Twin masts & billowing sails (tintable)
-  b.cylinderY(0, 0.052, 0.04, 0.008, 0.006, 0.28, rgb('#5c4028'));
-  b.cylinderY(0, 0.052, -0.14, 0.007, 0.005, 0.22, rgb('#5c4028'));
-  b.box(0, 0.13, 0.05, W * 0.85, 0.13, 0.012, CREAM_ROBE);
-  b.box(0, 0.12, -0.13, W * 0.70, 0.10, 0.012, CREAM_ROBE);
-  // Pennant flag
-  b.box(0, 0.31, 0.02, 0.006, 0.022, 0.055, WHITE, { t: 1 });
-  return b.toGeometry();
-}
-
-function buildDragon(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  const crimson = rgb('#b91c1c');
-  const belly = rgb('#f59e0b');
-  const wingCol = rgb('#7f1d1d');
-  const wingLimb: readonly [number, number, number] = [0.85, -0.075, 0];
-
-  // Legs/claws resting at minY === 0 in geometry
-  b.box(-0.04, 0, 0.02, 0.024, 0.05, 0.028, crimson);
-  b.box(0.04, 0, 0.02, 0.024, 0.05, 0.028, crimson);
-  // Body, belly, neck, horned head, tail
-  b.box(0, 0.048, 0, 0.082, 0.068, 0.22, crimson);
-  b.box(0, 0.042, 0.01, 0.068, 0.018, 0.18, belly);
-  b.taperedBox(0, 0.078, 0.13, 0.048, 0.048, 0.038, 0.042, 0.065, 0.035, crimson);
-  b.box(0, 0.125, 0.18, 0.046, 0.038, 0.072, crimson);
-  b.box(-0.018, 0.145, 0.20, 0.010, 0.010, 0.012, rgb('#fde047'), { e: 1.6 });
-  b.box(0.018, 0.145, 0.20, 0.010, 0.010, 0.012, rgb('#fde047'), { e: 1.6 });
-  b.taperedBox(0, 0.056, -0.17, 0.052, 0.14, 0.014, 0.02, 0.032, -0.05, crimson);
-
-  // Swept dragon wings (flap around Z via wingLimb)
-  b.tri([-0.035, 0.095, 0.05], [-0.30, 0.20, -0.04], [-0.14, 0.06, -0.12], wingCol, 0, 0, wingLimb);
-  b.tri([-0.035, 0.095, 0.05], [-0.14, 0.06, -0.12], [-0.30, 0.20, -0.04], wingCol, 0, 0, wingLimb);
-  b.tri([0.035, 0.095, 0.05], [0.30, 0.20, -0.04], [0.14, 0.06, -0.12], wingCol, 0, 0, wingLimb);
-  b.tri([0.035, 0.095, 0.05], [0.14, 0.06, -0.12], [0.30, 0.20, -0.04], wingCol, 0, 0, wingLimb);
-  return b.toGeometry();
-}
-
-function buildBehemoth(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  const stoneDark = rgb('#44403c');
-  const stoneMid = rgb('#78716c');
-  const magma = rgb('#f97316');
-  const lLeg: readonly [number, number, number] = [0.75, 0.08, 0];
-  const rLeg: readonly [number, number, number] = [-0.75, 0.08, 0];
-  const lArm: readonly [number, number, number] = [-0.75, 0.16, 0.01];
-  const rArm: readonly [number, number, number] = [0.75, 0.16, 0.01];
-
-  // Heavy articulated legs (minY === 0, tapered sole for clean stride clearance)
-  b.taperedBox(-0.042, 0, 0, 0.048, 0.020, 0.048, 0.055, 0.085, 0, stoneDark, { limb: lLeg });
-  b.taperedBox(0.042, 0, 0, 0.048, 0.020, 0.048, 0.055, 0.085, 0, stoneDark, { limb: rLeg });
-  // Massive broad torso + magma core
-  b.taperedBox(0, 0.082, 0, 0.14, 0.085, 0.17, 0.095, 0.11, 0, stoneMid);
-  b.box(0, 0.11, 0.046, 0.06, 0.05, 0.012, magma, { e: 1.4 });
-  // Heavy arms & fists
-  b.box(-0.105, 0.075, 0.01, 0.042, 0.105, 0.048, stoneDark, { limb: lArm });
-  b.box(0.105, 0.075, 0.01, 0.042, 0.105, 0.048, stoneDark, { limb: rArm });
-  // Horned rocky head & magma eyes
-  b.box(0, 0.192, 0.01, 0.072, 0.052, 0.068, stoneMid);
-  b.box(-0.018, 0.214, 0.046, 0.014, 0.012, 0.008, rgb('#fbbf24'), { e: 1.5 });
-  b.box(0.018, 0.214, 0.046, 0.014, 0.012, 0.008, rgb('#fbbf24'), { e: 1.5 });
-  return b.toGeometry();
-}
-
-function buildKraken(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  const mantle = rgb('#581c87');
-  const tentacle = rgb('#7e22ce');
-  const eyeTeal = rgb('#2dd4bf');
-
-  // Domed mantle
-  b.cylinderY(0, 0.01, 0, 0.11, 0.08, 0.12, mantle, 10);
-  b.cylinderY(0, 0.13, 0, 0.08, 0.02, 0.06, mantle, 10);
-  b.box(-0.036, 0.065, 0.095, 0.018, 0.018, 0.012, eyeTeal, { e: 1.6 });
-  b.box(0.036, 0.065, 0.095, 0.018, 0.018, 0.012, eyeTeal, { e: 1.6 });
-
-  // 8 radiating tentacles
-  for (let i = 0; i < 8; i++) {
-    const ang = (i / 8) * Math.PI * 2;
-    const cx = Math.cos(ang) * 0.17;
-    const cz = Math.sin(ang) * 0.17;
-    const sway: readonly [number, number, number] = [i % 2 === 0 ? 0.55 : -0.55, 0.02, 0];
-    b.box(cx, -0.01, cz, 0.032, 0.042, 0.16, tentacle, { rotY: -ang + Math.PI * 0.5, limb: sway });
-    b.box(Math.cos(ang) * 0.25, 0.01, Math.sin(ang) * 0.25, 0.024, 0.075, 0.024, tentacle, { limb: sway });
-  }
   return b.toGeometry();
 }
 
@@ -1069,17 +909,9 @@ function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
     worker: buildWorker(),
     scholar: buildScholar(),
     priest: buildPriest(),
-    soldier: buildSoldier(),
-    archer: buildArcher(),
-    mage: buildMage(),
-    cavalry: buildCavalry(),
     avatar: buildAvatar(),
-    siege: buildSiege(),
     parade_float: buildParadeFloat(),
     wildlife: buildWildlife(),
-    warship: buildWarship(),
-    dragon: buildDragon(),
-    behemoth: buildBehemoth(),
-    kraken: buildKraken(),
+    ...createMilitaryGeometries(() => new VehicleGeoBuilder()),
   };
 }

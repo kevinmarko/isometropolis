@@ -1,0 +1,64 @@
+# AD8: Military Units
+
+Scope: the instanced unit models in `src/render3d/dynamic/militaryModels.ts`. These are soldier, archer, mage, cavalry, siege, warship, dragon, behemoth and kraken. Civilians and `addHumanoidBase` belong to the people art director.
+
+## Style target: chunky, heroic tabletop miniatures
+- Think painted 28 mm wargame miniatures seen from the iso camera. Heads, hands, weapons and shields are a little oversized. Shoulders are broad and stances are planted. Every part is a clean faceted block, never fiddly.
+- Military units are **about 1.45x** raw scale (cavalry 1.4x), against 1.18x for civilians. A soldier should stand slightly taller than a commuter and read as "someone important" in a crowd.
+- **Silhouette first.** At gameplay zoom (about 1.0–1.6), each type has to be recognisable from its outline alone, before colour:
+
+  | Unit | Silhouette hook |
+  |------|-----------------|
+  | Soldier | Round shield on the left, upright spear with a pennant on the right, crested helm |
+  | Archer | Hooded cloak, tall bow arc held out to the side, arrow fletchings over the shoulder |
+  | Mage | Long flared robe, tall crooked pointed hat, staff topped by a glowing crystal |
+  | Cavalry | Horse plus rider: long horse body, raised head, lance angled forward |
+  | Siege | Wheeled trebuchet: A-frame, long raised throwing arm and hanging counterweight |
+  | Warship | Square sails on two masts, a row of oars, shields along the gunwale, a long pennant |
+  | Dragon | Bat wings with finger bones, S-curved neck, horned head, spade tail |
+  | Behemoth | Hunched stone golem with boulder shoulders, knuckle-dragging arms, magma chest |
+  | Kraken | Dome mantle with huge eyes and tentacles that rise and curl out of the water |
+
+## Realm colour
+- The instance colour (`emitVehicle` `tintHex`) is the owner's realm colour; `getUnitTint` in `pedestrians.ts` picks it. It multiplies only vertices with `aTint > 0`.
+- Put realm colour on the **largest surfaces the iso camera sees from above**:
+  - tabards, shield faces and helmet crests;
+  - cloaks and hoods, robes and hats;
+  - the horse caparison;
+  - sails and banners.
+- A darker realm shade comes from tinting a grey base (`shade(WHITE, 0.6)`, `t: 1`). Use it for trim, so one tint gives two tones.
+- Steel, leather, wood, skin and gold stay untinted. That keeps materials readable and stops a unit turning into one flat colour blob.
+- Every land unit carries **one small realm flag or pennant**: on the spear, the lance, the trebuchet or the mast.
+- Monsters (dragon, behemoth, kraken) are not tinted. They are neutral threats and have their own fixed palettes.
+
+## Palette (untinted parts)
+- Steel: `#c9d2dc` light, `#8a96a3` mid, `#4b5563` dark.
+- Leather: `#7a4b2a`. Dark leather: `#4a2f1f`. Wood: `#8b5a2b`. Dark wood: `#5a3a22`.
+- Gold trim: `#e0a82e`. Cream cloth: `#efe6d2`. Skin: `#efc39c`.
+- Arcane glow: violet `#9b4dff` for the mage crystal, amber `#ffd23f` for dragon eyes, magma `#ff7a1a` for the behemoth, teal `#3ff0d0` for kraken eyes.
+
+## Glow
+- `aEmis` bands in `materials.ts`:
+  - 0.01–1.05: amber window glow, night only. **Not** for magic.
+  - 1.05–2.85: self-coloured glow, night only (lanterns).
+  - Above 2.85: emergency strobes.
+- This pass adds an **arcane band** (`aEmis > 4.5`). It is a self-coloured, slowly breathing glow that also shows **in daylight** and gets stronger at night. Use it only for magic: the mage crystal, monster eyes and the magma core.
+- Use the 1.05–2.85 band for things that should light up only at night, such as the warship stern lantern.
+
+## Era
+- The sim exposes `UnitAgent.era` (1–5), but the archetype is chosen in `pedestrians.ts` (`UNIT_ARCH_MAP`), which this pass does not own. So one model per type for now, with a classic medieval-fantasy kit.
+- Follow-up: era variants (gunpowder musketeer at era 4 or later, a cannon instead of the trebuchet, steam warship) need new `ArchetypeId`s plus an era-aware lookup in `pedestrians.ts`.
+
+## Animation
+- `aSwing` (−1..1, per instance) drives the limbs. Units only swing while moving, except winged units.
+  - Infantry: full leg stride, but **shield and weapon arms are held almost still** (small amplitude). That gives a disciplined march and reads differently from civilians' loose arm swing.
+  - Cavalry: diagonal-pair trot on all four legs, plus a small head nod and a tail flick.
+  - Siege: the counterweight swings like a pendulum while the engine rolls.
+  - Warship: sails billow, the oars sweep and the pennant flaps.
+  - Dragon: wings flap all the time. Behemoth: stomps with counter-swinging arms. Kraken: tentacles wave.
+- The marching bob (vertical bounce) already comes from `pedestrians.ts`.
+
+## Budget
+- Humanoid infantry: at most about 400 triangles. Cavalry: at most about 550.
+- Siege and warship: at most about 650 each. Monsters: at most about 700 each (pool caps are 12).
+- Everything stays in the single instanced draw per archetype, with no new materials or textures.
