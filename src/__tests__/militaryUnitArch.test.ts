@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { EraId, UnitRole } from '../types.ts';
 import { resolveUnitArch } from '../render3d/dynamic/pedestrians.ts';
 import { createArchetypeGeometries } from '../render3d/dynamic/models.ts';
-import { ARCHETYPE_IDS } from '../render3d/dynamic/types.ts';
+import { ARCHETYPE_IDS, ARCHETYPE_TINTABLE } from '../render3d/dynamic/types.ts';
+import { WorldState } from '../sim/engine.ts';
 
 const arch = (role: UnitRole, era: EraId, isRaider = false) => resolveUnitArch({ role, era, isRaider });
 
@@ -69,5 +70,53 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
       expect(g.getAttribute('position').count / 3, `${id} triangle budget`).toBeLessThanOrEqual(700);
     }
     for (const id of ARCHETYPE_IDS) geos[id].dispose();
+  });
+});
+
+describe('AD8 monster era variants', () => {
+  const MONSTER_KITS: Record<EraId, [string, string, string]> = {
+    1: ['wyrm', 'earth_titan', 'leviathan'],
+    2: ['wyrm', 'earth_titan', 'leviathan'],
+    3: ['dragon', 'behemoth', 'kraken'],
+    4: ['sky_drake', 'iron_colossus', 'abyssal_kraken'],
+    5: ['star_wyrm', 'crystal_titan', 'void_kraken'],
+  };
+
+  it('gives dragon, behemoth and kraken a look per era (primal, base, machine age, astral)', () => {
+    for (const era of [1, 2, 3, 4, 5] as EraId[]) {
+      const [dragon, behemoth, kraken] = MONSTER_KITS[era];
+      expect(arch('dragon', era), `era ${era} dragon`).toBe(dragon);
+      expect(arch('behemoth', era), `era ${era} behemoth`).toBe(behemoth);
+      expect(arch('kraken', era), `era ${era} kraken`).toBe(kraken);
+    }
+  });
+
+  it('never realm-tints a monster variant and keeps each within the monster budget', () => {
+    const geos = createArchetypeGeometries();
+    const variants = [...new Set(Object.values(MONSTER_KITS).flat())];
+    for (const id of variants) {
+      expect(ARCHETYPE_TINTABLE[id as keyof typeof ARCHETYPE_TINTABLE], `${id} tintable flag`).toBe(false);
+      const g = geos[id as keyof typeof geos];
+      const t = g.getAttribute('aTint');
+      for (let i = 0; i < t.count; i++) expect(t.getX(i), `${id} aTint`).toBe(0);
+      expect(g.getAttribute('position').count / 3, `${id} triangle budget`).toBeLessThanOrEqual(700);
+    }
+    for (const id of ARCHETYPE_IDS) geos[id].dispose();
+  });
+
+  it("summons god-power monsters in the summoner's era (it was hardcoded to Age IV)", () => {
+    const world = new WorldState('living_pantheon', 2026);
+    const civ = world.getChosenCiv();
+    world.infiniteMana = true;
+    civ.era = 2;
+    world.applyToolToTiles('spawn_dragon', [civ.capital!]);
+    const dragon = world.units.find((u) => u.role === 'dragon');
+    expect(dragon?.era).toBe(2);
+    expect(resolveUnitArch(dragon!)).toBe('wyrm');
+    civ.era = 5;
+    world.applyToolToTiles('spawn_behemoth', [civ.capital!]);
+    const behemoth = world.units.find((u) => u.role === 'behemoth');
+    expect(behemoth?.era).toBe(5);
+    expect(resolveUnitArch(behemoth!)).toBe('crystal_titan');
   });
 });
