@@ -45,7 +45,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/expansionFeatures.test.ts', // ~10 s
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
-  'src/__tests__/buildingVariety.test.ts', // ~25 s: sweeps every AD5 building / civic variant for z-fighting and bounds
+  'src/__tests__/buildingVariety.test.ts', // ~70 s: sweeps every AD5 building / civic variant for z-fighting and bounds
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];
