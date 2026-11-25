@@ -10,6 +10,8 @@ export interface PerfAB {
   farTrees?: boolean;
   /** rebuild: dense stands drop every third tree in the far LOD (survivors grow to keep canopy cover). */
   farThin?: boolean;
+  /** rebuild: tree contact blobs are near-only; the far LOD gets one area-matched triangle per surviving tree (off = the 5-triangle fan at every zoom). */
+  farBlobs?: boolean;
   /** per-frame: far zoom draws the merged (coplanar-quad) terrain LOD instead of the full terraced mesh. */
   terrainLod?: boolean;
   /** per-frame: tight per-chunk culling against the view + sun-shadow footprint (off = the old padded box test). */

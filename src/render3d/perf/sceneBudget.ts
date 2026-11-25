@@ -62,8 +62,12 @@ function countBatches(b: ChunkBatches, out: SceneBudget): void {
   if (meshes > 0) out.chunks++;
 }
 
-/** Builds every chunk of `state` (renderer batch layout) and returns the scene triangle budget. */
-export function measureSceneBudget(state: WorldState, season: Season = 'Summer'): SceneBudget {
+/**
+ * Builds every chunk of `state` (renderer batch layout) and returns the scene triangle budget.
+ * `lod: false` builds with plain batches (no packed near/far children, like tests and tools do), which is the
+ * full-detail reference the near LOD must reproduce exactly.
+ */
+export function measureSceneBudget(state: WorldState, season: Season = 'Summer', opts: { lod?: boolean } = {}): SceneBudget {
   const t0 = performance.now();
   const mesh = getTerrainMeshCache();
   mesh.invalidate();
@@ -74,6 +78,12 @@ export function measureSceneBudget(state: WorldState, season: Season = 'Summer')
   for (let cy = 0; cy < CHUNKS_PER_SIDE; cy++) {
     for (let cx = 0; cx < CHUNKS_PER_SIDE; cx++) {
       const batches = makeBatches();
+      if (opts.lod === false) {
+        for (const k of ['ground', 'solid', 'emissive', 'glass', 'metal', 'water'] as const) {
+          batches[k].lodNear = null;
+          batches[k].lodFar = null;
+        }
+      }
       const ctx: ChunkBuildContext = {
         state,
         tiles: state.tiles,
