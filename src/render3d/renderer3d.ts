@@ -66,6 +66,8 @@ export interface Render3DOptions {
   deferChunkSync?: boolean;
   /** Visual-only camera yaw offset (radians) used to animate 90 degree rotations; see cameraTween.ts. */
   viewYaw?: number;
+  /** Visual-only look-target shift (world units) that accompanies `viewYaw`; see cameraTween.ts. */
+  viewOffset?: { x: number; z: number };
 }
 
 export const BUILDERS: ChunkBuilder[] = [buildTerrainChunk, buildWaterChunk, buildRoadsChunk, buildBuildingsChunk, buildVegetationChunk];
@@ -1611,7 +1613,7 @@ void main() {
     setMaterialsTime(opts.timeSec);
 
     const target = syncIsoCamera(this.camera, cam, vw, vh);
-    if (opts.viewYaw) applyViewYaw(this.camera, target, opts.viewYaw); // smooth 90 degree rotation tween (ux-tooling)
+    if (opts.viewYaw || opts.viewOffset) applyViewYaw(this.camera, target, opts.viewYaw ?? 0, opts.viewOffset); // smooth 90 degree rotation tween (ux-tooling)
     this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
     const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec, target);
