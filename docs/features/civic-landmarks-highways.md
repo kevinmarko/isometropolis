@@ -194,8 +194,48 @@ The lighthouse model now turns its frame towards the sea (`orientedFrame(lot, se
 - **No beam** for Age I, unpowered, damaged or unfinished lighthouses.
 - **Beam motion.** One draw call; it turns exactly `spin` radians per second, hides by day, and is culled out of range.
 
+## Round 3: bends, interchanges, beam occlusion
+
+### Bypasses can bend
+
+`planElevatedBypass` now plans either a straight bypass or an **L**: two arms (at least 3 spans each) joined by a 2×2 elbow.
+
+**Why no new rendering was needed.** The renderer already sweeps a curved elbow wherever a 2×2 block of decks has exactly one exit on the north/south axis and one on the east/west axis (`find2x2CornerBlock` in `render3d/roads/elevated.ts`). That is the layout the player's L-shaped El-Hwy drag produces. So an L is simply `[horizontal arm][2×2 corner][vertical arm]`, with each arm on the corner's own rows and columns.
+
+**Rules for an L.**
+- A bend costs 1.5 score points, so a straight route wins a tie.
+- Every plan must keep clear of other decks: no existing deck may touch it. A second bypass laid alongside the first could otherwise form a 2×2 block that the renderer would misread as an elbow.
+
+**Plan format.** Plans are now a list of cross-sections (`sections`) plus four ramps, instead of a start point, a direction and a length.
+
+### AI cloverleaf interchanges
+
+From Age IV, the AI drops one **4×4 cloverleaf per bypass** where the bypass crosses a busy perpendicular street (`findInterchangeSite`, `aiBuildInterchange`).
+
+**Alignment.** A 4×4 cloverleaf lines up with a 2-wide deck when it covers the deck's two columns plus one either side. Its flyover centre (origin + 2) then sits exactly on the deck's median seam, which is how the showcase city attaches its cloverleaf.
+
+**Where it may go.**
+- The street must reach the footprint on both flanks.
+- The flank tiles must be empty or street.
+- The motorway must continue straight on both sides, so the junction is mid-span, not a stub.
+- Among valid sites, the busiest crossing wins.
+
+**Cost.** The player's interchange price, base × (1 + 15 × 0.6) = ×10, paid with gold imports like the bypass.
+
+### The beam stops at terrain
+
+Each lighthouse now draws its two cones as separate instances (still one draw call). Every frame, each cone is marched along its current heading in 0.12-tile steps. It is cut short where the base of the tile underneath rises above the lantern (`clearLength`). A shortened cone is scaled uniformly, so it keeps its shape and still fades to nothing exactly where it meets the hill.
+
+Correction to Round 2: the beam was always hidden by a hill *between the camera and the lighthouse*, because it is drawn with a depth test. What it lacked was being blocked by a hill *in its own path*.
+
+### Tests (added to `aiHighwaysLandmarks.test.ts`, now 14)
+
+- **Bend.** Houses fill an arena except for an L-shaped 2-wide corridor. The planner finds the bend; exactly one elbow block forms; nothing outside the corridor is decked; both ends reach their streets.
+- **Interchange.** It is placed centred on the deck where the bypass crosses a street, and the motorway continues on both sides. The limit is one per bypass. The Age IV, bypass and player gates hold.
+- **Beam occlusion.** A ridge two tiles west cuts the westward cone to between 1 and 2 tiles, while the seaward cone stays full length. The drawn instance scales match.
+
 ## Follow-ups (not done)
 
-- AI civs still do not build **interchanges**; bypasses join streets only through ramps.
-- AI bypasses are always straight. Longer routes with bends would need a corridor planner that turns while staying 2-wide.
-- The beam is not occluded by terrain. It is additive light, so a hill between the camera and the lighthouse does not hide it.
+- Bypasses bend at most once. More bends would need a planner that searches paths rather than enumerating shapes.
+- The beam ignores tall buildings in its path; only terrain blocks it.
+- AI interchanges are always the 4×4 cloverleaf; the 3×3 T is not used, because its 3-wide flyover does not centre on a 2-wide deck.
