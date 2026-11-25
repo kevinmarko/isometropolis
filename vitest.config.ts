@@ -25,6 +25,15 @@ import viteConfig from './vite.config.ts';
  */
 const MAX_WORKERS = Math.max(1, Math.min(4, availableParallelism()));
 
+/**
+ * Default per-test timeout. 15 s is tuned for a 4-core dev machine; tests that are slow by design pass their own
+ * (see src/__tests__/support/timeouts.ts). Set TEST_TIMEOUT_MS to scale it for a slower machine: CI's full-suite job
+ * uses 45 s because GitHub's 2-vCPU runner runs each test ~2.2x slower (e.g. e2e_expansion T4-10: ~10 s locally,
+ * ~23 s there). The timeout only catches hangs; the perf budgets are checked by their own tests. Kept here rather than
+ * as a --testTimeout flag in package.json because a repeated CLI flag could not override it (see MAX_WORKERS).
+ */
+const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 15_000;
+
 export const HEAVY_TESTS = [
   'src/__tests__/e2e_expansion.test.ts', // ~100 s, 214 tests: tiered end-to-end workloads
   'src/__tests__/simulation.test.ts', // ~85 s: full civ simulation runs
@@ -45,6 +54,7 @@ export default mergeConfig(
     test: {
       setupFiles: ['./src/__tests__/support/yieldBetweenTests.ts'],
       maxWorkers: MAX_WORKERS,
+      testTimeout: TEST_TIMEOUT_MS,
       projects: [
         {
           extends: true,
