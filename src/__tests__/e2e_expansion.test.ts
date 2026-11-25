@@ -2269,7 +2269,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
       scripts?: Record<string, string>;
     };
     expect(pkg.scripts?.dev).toContain('--port 5189');
-    expect(MAP_SIZE).toBe(288);
+    expect(MAP_SIZE).toBe(256);
     expect(TILE_W).toBe(48);
     expect(TILE_H).toBe(24);
     const settledFiles = [

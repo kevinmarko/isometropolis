@@ -90,7 +90,7 @@ describe('bughunt: miracle highlight fade uses wall-clock time', () => {
   });
 });
 
-describe('bughunt: legacy 192² save migrates onto the 288² map', () => {
+describe('bughunt: legacy 192² save migrates onto the 256² map', () => {
   it('embeds tiles centred and shifts civ/unit coordinates by the same offset', () => {
     const world = baseWorld();
     const snap = world.toSnapshot();
@@ -115,8 +115,8 @@ describe('bughunt: legacy 192² save migrates onto the 288² map', () => {
       invasions: [],
     };
     const restored = WorldState.deserialize(JSON.stringify(legacy));
-    const shift = (288 - OLD) / 2;
-    expect(restored.tiles.length).toBe(288);
+    const shift = (256 - OLD) / 2;
+    expect(restored.tiles.length).toBe(256);
     expect(restored.tiles[5 + shift][7 + shift].terrain).toBe(tiles[5][7].terrain);
     expect(restored.tiles[5 + shift][7 + shift].x).toBe(7 + shift);
     for (const c of restored.civs) {
@@ -151,4 +151,50 @@ describe('bughunt: ambient pedestrians do not rescan the whole map on every sim 
     pm.update(other, mesh, 1 / 60, 12.7, 0, 144, 144, 40, em);
     expect(spyState()).toBe(12.7);
   });
+});
+
+describe('bughunt: 288² saves from the previous map size are centre-cropped onto the 256² map', () => {
+  it('keeps the centre, shifts coordinates and drops units outside the crop', () => {
+    const world = baseWorld();
+    const snap = world.toSnapshot();
+    const OLD = 288;
+    const N = snap.tiles.length; // 256
+    const pad = (OLD - N) / 2; // 16
+    const tiles = [];
+    for (let y = 0; y < OLD; y++) {
+      const row = [];
+      for (let x = 0; x < OLD; x++) {
+        const sx = Math.min(N - 1, Math.max(0, x - pad));
+        const sy = Math.min(N - 1, Math.max(0, y - pad));
+        row.push({ ...snap.tiles[sy][sx], x, y, multiTileOrigin: null, multiTileSize: null });
+      }
+      tiles.push(row);
+    }
+    const unit = snap.units[0];
+    const legacy = {
+      ...snap,
+      tiles,
+      civs: snap.civs.map((c) => ({ ...c, capital: { x: 150, y: 140 }, cities: [{ x: 150, y: 140 }], rallyPoint: null })),
+      units: unit
+        ? [
+            { ...unit, id: 900001, x: 150, y: 140, tx: 150, ty: 140, homeX: 150, homeY: 140 },
+            { ...unit, id: 900002, x: 3, y: 3, tx: 3, ty: 3, homeX: 3, homeY: 3 },
+          ]
+        : [],
+      weather: [],
+      transitLines: [],
+      invasions: [],
+    };
+    const restored = WorldState.deserialize(JSON.stringify(legacy));
+    expect(restored.tiles.length).toBe(N);
+    expect(restored.tiles[0].length).toBe(N);
+    expect(restored.tiles[100][120].terrain).toBe(tiles[100 + pad][120 + pad].terrain);
+    expect(restored.tiles[100][120].x).toBe(120);
+    for (const c of restored.civs) {
+      if (c.capital) expect(c.capital).toEqual({ x: 150 - pad, y: 140 - pad });
+    }
+    if (unit) {
+      expect(restored.units.some((u) => u.id === 900002)).toBe(false);
+    }
+  }, 60000);
 });

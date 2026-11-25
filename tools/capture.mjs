@@ -12,7 +12,7 @@ const outDir = process.argv[2] || 'captures';
 const label = process.argv[3] || 'shot';
 fs.mkdirSync(outDir, { recursive: true });
 
-const DEFAULT = 'coast:132,142,1.2,0.38,0;downtown:136,136,1.65,0.38,0;bridges:148,136,1.15,0.38,0;closeup:134,141,2.6,0.40,0;people:132,142,2.75,0.40,0;wide:144,140,0.55,0.38,0;night:132,140,1.5,0.92,0';
+const DEFAULT = 'coast:116,126,1.2,0.38,0;downtown:120,120,1.65,0.38,0;bridges:132,120,1.15,0.38,0;closeup:118,125,2.6,0.40,0;people:116,126,2.75,0.40,0;wide:128,124,0.55,0.38,0;night:116,124,1.5,0.92,0';
 const shots = (process.env.SHOTS || DEFAULT).split(';').filter(Boolean).map((s) => {
   const [name, rest] = s.split(':');
   const [x, y, zoom, day, rot] = rest.split(',').map(Number);

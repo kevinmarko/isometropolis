@@ -512,7 +512,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
     expect(mock.fillStyles).not.toContain('rgba(253, 224, 71, 0.22)');
     expect(mock.fillRectCalls).toBeGreaterThan(0); // 2D fallback still draws units
 
-    // 4. Subway X-ray viewport bounding on 288x288 (must not scan all 82,944 tiles)
+    // 4. Subway X-ray viewport bounding on 256x256 (must not scan all 82,944 tiles)
     let tileReads = 0;
     const origRows = world.tiles;
     const proxiedRows = origRows.map((row) =>
@@ -667,9 +667,9 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
     expect(rEnd.ringCount).toBe(0);
   });
 
-  it('R4: Renderer3D scaling constants (MAX_LAMP_POOLS, computeShadowHalfExtent, 18x18=324 chunks)', () => {
+  it('R4: Renderer3D scaling constants (MAX_LAMP_POOLS, computeShadowHalfExtent, 16x16=256 chunks)', () => {
     expect(MAX_LAMP_POOLS).toBeGreaterThanOrEqual(4096);
-    expect(CHUNKS_PER_SIDE).toBe(18);
+    expect(CHUNKS_PER_SIDE).toBe(16);
     expect(computeShadowHalfExtent(163.2)).toBe(180);
     expect(computeShadowHalfExtent(20)).toBe(27);
 

@@ -1071,8 +1071,8 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(restored.getChosenCiv().residents).toBeGreaterThanOrEqual(80);
   });
 
-  it('uses an expanded 288x288 world grid, auto-carves neighborhood streets in 5x5 zone drags, and spaces out Tier-3 towers', async () => {
-    expect(MAP_SIZE).toBe(288);
+  it('uses an expanded 256x256 world grid, auto-carves neighborhood streets in 5x5 zone drags, and spaces out Tier-3 towers', async () => {
+    expect(MAP_SIZE).toBe(256);
     expect(TILE_W).toBe(48);
     expect(TILE_H).toBe(24);
 
@@ -3019,7 +3019,7 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
     expect(restored.chronicle[0]?.text).toContain(`Expanded "Legacy 84 Save" from 84×84 onto a vast ${MAP_SIZE}×${MAP_SIZE} frontier!`);
   });
 
-  it('seamlessly expands legacy 128x128 saved snapshots into 288x288 centered worlds', () => {
+  it('seamlessly expands legacy 128x128 saved snapshots into 256x256 centered worlds', () => {
     const base = new WorldState('living_pantheon', 2026);
     const snap = base.toSnapshot();
     const oldSize = 128;

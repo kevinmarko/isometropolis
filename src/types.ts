@@ -1,4 +1,6 @@
-export const MAP_SIZE = 288;
+export const MAP_SIZE = 256;
+/** Largest save size we still load (older 288² saves are centre-cropped onto MAP_SIZE). */
+export const LEGACY_MAX_MAP_SIZE = 288;
 export const TILE_W = 48;
 export const TILE_H = 24;
 export const ELEVATION_PX = 10;

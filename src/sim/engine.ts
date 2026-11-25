@@ -138,6 +138,7 @@ import {
   InvasionEvent,
   InvasionKind,
   MAP_SIZE,
+  LEGACY_MAX_MAP_SIZE,
   MapPreset,
   MilitaryStance,
   MiracleHighlight,
@@ -5457,7 +5458,7 @@ export class WorldState implements WorldContext {
 
   private static decodePackedTiles(raw: PackedSnapshotPayload): Tile[][] {
     const mapSize = raw.mapSize;
-    if (typeof mapSize !== 'number' || !Number.isInteger(mapSize) || mapSize < 32 || mapSize > MAP_SIZE) {
+    if (typeof mapSize !== 'number' || !Number.isInteger(mapSize) || mapSize < 32 || mapSize > LEGACY_MAX_MAP_SIZE) {
       throw new Error('Invalid IsoPantheon world snapshot');
     }
     const bytes = decodeBase64Bytes(raw.packedTiles ?? '');
@@ -5594,11 +5595,14 @@ export class WorldState implements WorldContext {
     if (oldSize === MAP_SIZE) {
       return { snap, expandedFrom: null };
     }
-    if (oldSize < 32 || oldSize > MAP_SIZE || !Array.isArray(snap.tiles[0]) || snap.tiles[0].length !== oldSize) {
+    if (oldSize < 32 || oldSize > LEGACY_MAX_MAP_SIZE || !Array.isArray(snap.tiles[0]) || snap.tiles[0].length !== oldSize) {
       throw new Error('Invalid IsoPantheon world snapshot');
     }
 
+    // Negative when the save is larger than the current map (e.g. 288² saves on the 256² map):
+    // the save is centre-cropped, dropping the outer wilderness ring.
     const offset = Math.floor((MAP_SIZE - oldSize) / 2);
+    const inMap = (x: number, y: number) => x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
     let derivedSeed = 2026;
     for (let i = 0; i < (snap.worldName ?? '').length; i++) {
       derivedSeed = (derivedSeed * 31 + snap.worldName.charCodeAt(i)) | 0;
@@ -5626,13 +5630,15 @@ export class WorldState implements WorldContext {
         const src = snap.tiles[oy][ox];
         const nx = ox + offset;
         const ny = oy + offset;
+        if (!inMap(nx, ny)) continue;
+        const mo = src.multiTileOrigin
+          ? { x: src.multiTileOrigin.x + offset, y: src.multiTileOrigin.y + offset }
+          : null;
         backdrop[ny][nx] = {
           ...src,
           x: nx,
           y: ny,
-          multiTileOrigin: src.multiTileOrigin
-            ? { x: src.multiTileOrigin.x + offset, y: src.multiTileOrigin.y + offset }
-            : null,
+          multiTileOrigin: mo && inMap(mo.x, mo.y) ? mo : null,
         };
       }
     }
@@ -5652,7 +5658,7 @@ export class WorldState implements WorldContext {
         cities: Array.isArray(c.cities) ? c.cities.map(shiftCoord) : c.capital ? [shiftCoord(c.capital)] : [],
         rallyPoint: c.rallyPoint ? shiftCoord(c.rallyPoint) : null,
       })),
-      units: (snap.units ?? []).map((u) => ({
+      units: (snap.units ?? []).filter((u) => inMap(u.x + offset, u.y + offset)).map((u) => ({
         ...u,
         x: u.x + offset,
         y: u.y + offset,
@@ -5663,7 +5669,7 @@ export class WorldState implements WorldContext {
         orderX: typeof u.orderX === 'number' ? u.orderX + offset : undefined,
         orderY: typeof u.orderY === 'number' ? u.orderY + offset : undefined,
       })),
-      weather: (snap.weather ?? []).map((w) => ({
+      weather: (snap.weather ?? []).filter((w) => inMap(w.x + offset, w.y + offset)).map((w) => ({
         ...w,
         x: w.x + offset,
         y: w.y + offset,
@@ -5719,7 +5725,9 @@ export class WorldState implements WorldContext {
     world.chronicle = [];
     if (expandedFrom !== null) {
       world.addChronicle(
-        `Expanded "${world.worldName}" from ${expandedFrom}×${expandedFrom} onto a vast ${MAP_SIZE}×${MAP_SIZE} frontier!`,
+        expandedFrom > MAP_SIZE
+          ? `Fitted "${world.worldName}" from ${expandedFrom}×${expandedFrom} onto the ${MAP_SIZE}×${MAP_SIZE} map.`
+          : `Expanded "${world.worldName}" from ${expandedFrom}×${expandedFrom} onto a vast ${MAP_SIZE}×${MAP_SIZE} frontier!`,
         'good'
       );
     } else {

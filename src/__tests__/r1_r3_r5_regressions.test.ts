@@ -225,12 +225,12 @@ describe('M1 Regressions — R1, R3, R4, R5, R6', () => {
   });
 
   // =========================================================================
-  // R4 — Map Expansion (288x288), Zoom, Compact Save & Legacy Migration
+  // R4 — Map Expansion (256x256), Zoom, Compact Save & Legacy Migration
   // =========================================================================
   it('R4: map constants, MIN_ZOOM, compact showcase save < 2.5 MB, and lossless tile round-trip', () => {
-    expect(MAP_SIZE).toBe(288);
-    expect(CHUNKS_PER_SIDE).toBe(18);
-    expect(SHOWCASE_OFFSET).toBe(80);
+    expect(MAP_SIZE).toBe(256);
+    expect(CHUNKS_PER_SIDE).toBe(16);
+    expect(SHOWCASE_OFFSET).toBe(64);
     expect(MIN_ZOOM).toBe(0.13);
     expect(clampZoom(0.05)).toBe(0.13);
 
@@ -251,13 +251,13 @@ describe('M1 Regressions — R1, R3, R4, R5, R6', () => {
     expect(compactJson.length).toBeLessThan(2_500_000);
     const parsedMeta = JSON.parse(compactJson) as { tileEncoding?: string; mapSize?: number };
     expect(parsedMeta.tileEncoding).toBe('packed_b64_v1');
-    expect(parsedMeta.mapSize).toBe(288);
+    expect(parsedMeta.mapSize).toBe(256);
 
     const fromCompact = WorldState.deserialize(compactJson);
     const fromFull = WorldState.deserialize(JSON.stringify(showcase.toSnapshot()));
 
-    expect(fromCompact.tiles.length).toBe(288);
-    expect(fromCompact.tiles[0].length).toBe(288);
+    expect(fromCompact.tiles.length).toBe(256);
+    expect(fromCompact.tiles[0].length).toBe(256);
     expect(fromCompact.units.length).toBe(fromFull.units.length);
     expect(fromCompact.transitLines.length).toBe(fromFull.transitLines.length);
 
@@ -296,7 +296,7 @@ describe('M1 Regressions — R1, R3, R4, R5, R6', () => {
     expect(mismatches).toEqual([]);
   });
 
-  it('R4: expandLegacySnapshot centers 192x192 and 128x128 saves onto 288x288 including transitLines[].stops', () => {
+  it('R4: expandLegacySnapshot centers 192x192 and 128x128 saves onto 256x256 including transitLines[].stops', () => {
     const base = new WorldState('living_pantheon', 106);
 
     for (const oldSize of [192, 128]) {
@@ -330,7 +330,7 @@ describe('M1 Regressions — R1, R3, R4, R5, R6', () => {
       ];
 
       const restored = WorldState.deserialize(JSON.stringify(snap));
-      expect(restored.tiles.length).toBe(288);
+      expect(restored.tiles.length).toBe(256);
       const line = restored.transitLines.find((l) => l.id === 'legacy-bus');
       expect(line).toBeDefined();
       expect(line?.from).toEqual({ x: 20 + offset, y: 20 + offset });
