@@ -26,6 +26,7 @@ import {
   linkDisconnectedRoadIslands,
   requiresRoadConnection,
 } from './citySystems.ts';
+import { stepAiRivalryForCiv } from './aiRivalry.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { getDistrictForTile } from './districts.ts';
 import {
@@ -4011,7 +4012,9 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       if (!aiBuildElevatedHighway(ctx, civ)) aiBuildInterchange(ctx, civ);
     }
 
-    // Diplomacy transitions based on doctrine
+    // Diplomacy transitions based on doctrine. AI wars (tension, declarations, peace, field campaigns) are handled
+    // by the rivalry module, which never acts for the player's civ.
+    stepAiRivalryForCiv(ctx, civ);
     for (const other of ctx.civs) {
       if (other.id === civ.id || !other.isAlive) continue;
       if (civ.vassalOf === other.id || other.vassalOf === civ.id) {
@@ -4020,15 +4023,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         continue;
       }
       if (civ.vassalOf != null) continue;
-      if (civ.doctrine === 'conquest' && civ.relations[other.id] === 'neutral' && ctx.rng() < 0.04) {
-        civ.relations[other.id] = 'war';
-        other.relations[civ.id] = 'war';
-        ctx.addChronicle(
-          `${civ.name} declared rivalry war against ${other.name}!`,
-          'warn',
-          civ.capital ?? undefined
-        );
-      } else if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'neutral' && ctx.rng() < 0.08) {
+      if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'neutral' && ctx.rng() < 0.08) {
         civ.relations[other.id] = 'trade';
         other.relations[civ.id] = 'trade';
       } else if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'trade' && civ.era >= 3 && ctx.rng() < 0.03) {

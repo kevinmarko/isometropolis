@@ -796,6 +796,32 @@ export interface Civilization {
   bonds?: MunicipalBond[];
   creditRating?: CreditRating;
   commuteStats?: CommuteStats;
+  /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
+  aiRivalry?: AiRivalryState;
+}
+
+/** One war as remembered by a computer-run civ (keyed by the enemy's civ id in {@link AiRivalryState.wars}). */
+export interface AiWarRecord {
+  /** World tick the war began (or when this civ first noticed it). */
+  startTick: number;
+  /** True when this civ declared the war. */
+  aggressor: boolean;
+  /** 0..100; at 100 the war is ended by treaty. */
+  exhaustion: number;
+  /** Own / enemy military strength and city counts at the start, to judge how the war is going. */
+  startStrength: number;
+  enemyStartStrength: number;
+  startCities: number;
+  enemyStartCities: number;
+}
+
+export interface AiRivalryState {
+  /** Tension toward each other civ id, 0..100. War is considered once it passes the declaration threshold. */
+  tension: Record<number, number>;
+  /** Wars this civ is fighting, keyed by enemy civ id. */
+  wars: Record<number, AiWarRecord>;
+  /** World tick before which this civ will not declare war on that civ again (post-treaty truce). */
+  truceUntil: Record<number, number>;
 }
 
 export type UnitRole =

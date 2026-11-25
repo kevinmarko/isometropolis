@@ -113,6 +113,7 @@ import {
 } from './elements.ts';
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
 import { stepUnitsRealtime } from './units.ts';
+import { cloneAiRivalryState } from './aiRivalry.ts';
 import {
   ActiveScenarioState,
   AdvisorPetition,
@@ -4911,6 +4912,7 @@ export class WorldState implements WorldContext {
         crossCivLabor: c.crossCivLabor ? { ...c.crossCivLabor } : undefined,
         activeDeals: c.activeDeals ? c.activeDeals.map((d) => ({ ...d })) : undefined,
         bonds: c.bonds ? c.bonds.map((b) => ({ ...b })) : undefined,
+        aiRivalry: cloneAiRivalryState(c.aiRivalry),
         commuteStats: c.commuteStats
           ? {
               ...c.commuteStats,
@@ -5143,6 +5145,7 @@ export class WorldState implements WorldContext {
           ? c.neighborContracts.map((nc) => ({ ...nc }))
           : undefined,
         crossCivLabor: c.crossCivLabor ? { ...c.crossCivLabor } : undefined,
+        aiRivalry: cloneAiRivalryState(c.aiRivalry),
       };
     });
     this.districts = Array.isArray(snap.districts)
