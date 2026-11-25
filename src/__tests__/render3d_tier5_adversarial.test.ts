@@ -859,7 +859,7 @@ describe('Tier 5 Adversarial — Geometry, Visual Parity & Z-Fighting Guards', (
       }
     }
     expect(totalDegen).toBe(0);
-  });
+  }, 60_000); // whole-map build: ~11-17 s on a 4-core runner, over the suite's 15 s default under load
 
   // 8. Tunnel Portal Twin-Bore & Chunk-Straddling Ownership
   it('T5-08: twin-bore tunnelTube straddling chunk border (15,20)/(16,20) emits once from lesser coord and interior emits 0', () => {

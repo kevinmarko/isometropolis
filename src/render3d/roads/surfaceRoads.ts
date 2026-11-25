@@ -40,7 +40,13 @@ const C = {
   cobbleB: rgb('#b3a386'),
   cobbleC: rgb('#a39376'),
   iron: rgb('#1e293b'),
-  lampMetal: rgb('#8b95a3'), // lighter galvanised metal for lamp poles/heads (iron read as black mushrooms)
+  lampMetal: rgb('#8b95a3'), // galvanised metal (catenary-era fittings)
+  // AD round 3 V1 / AD6: cast-iron slate poles, small dark heads over an always-lit warm lens
+  lampPole: rgb('#4b535d'),
+  lampHead: rgb('#2f343a'),
+  shelterFrame: rgb('#5a6470'),
+  shelterRoof: rgb('#9fc4d8'),
+  advert: rgb('#eef3f6'),
   // Tree avenue / bike green / 4lane
   medianGrass: rgb('#5a9c39'),
   shrub: rgb('#3b7a32'),
@@ -233,10 +239,12 @@ function emitStreetLamp(
   const emis = ctx.batches.emissive;
 
   if (style === 'vintage') {
-    solid.cylinder(x, y, z, 0.022, 0.04, C.lampMetal, 6);
-    metal.cylinder(x, y + 0.04, z, 0.011, height - 0.06, C.lampMetal, 6);
-    solid.box(x, y + height - 0.02, z, 0.026, 0.009, 0.026, C.lampMetal);
-    emis.box(x, y + height - 0.045, z, 0.02, 0.021, 0.02, C.warmLamp, { e: 1.0 });
+    // Cast-iron lantern: plinth, slim shaft, glowing lantern body under a small pointed cap and finial
+    solid.cylinder(x, y, z, 0.018, 0.035, C.lampPole, 6);
+    metal.cylinder(x, y + 0.035, z, 0.009, height - 0.06, C.lampPole, 6);
+    emis.box(x, y + height - 0.045, z, 0.016, 0.024, 0.016, C.warmLamp, { e: 1.0 });
+    solid.cylinder(x, y + height - 0.021, z, 0.014, 0.016, C.lampHead, 4, 0);
+    solid.box(x, y + height - 0.049, z, 0.019, 0.004, 0.019, C.lampHead);
     if (poolY !== undefined) {
       emitLampPool(emis, x, poolY, z, 0.16);
     }
@@ -244,15 +252,17 @@ function emitStreetLamp(
   }
 
   if (style === 'double') {
-    metal.cylinder(x, y, z, 0.013, height, C.lampMetal, 6);
+    metal.cylinder(x, y, z, 0.012, height, C.lampPole, 6);
     const lx = armDirX !== 0 || armDirZ !== 0 ? armDirX : 1;
     const lz = armDirX !== 0 || armDirZ !== 0 ? armDirZ : 0;
     const span = 0.085;
-    metal.box(x, y + height - 0.015, z, Math.abs(lx) * span * 2 + 0.014, 0.009, Math.abs(lz) * span * 2 + 0.014, C.lampMetal);
+    metal.box(x, y + height - 0.015, z, Math.abs(lx) * span * 2 + 0.012, 0.008, Math.abs(lz) * span * 2 + 0.012, C.lampPole);
     for (const s of [-1, 1]) {
       const hx = x + lx * span * s;
       const hz = z + lz * span * s;
-      emis.box(hx, y + height - 0.03, hz, 0.018, 0.012, 0.018, C.warmLamp, { e: 1.0 });
+      // Lens body (lit sides read from the iso camera) under a thin dark cap
+      emis.box(hx, y + height - 0.03, hz, 0.012, 0.009, 0.012, C.warmLamp, { e: 1.0 });
+      solid.box(hx, y + height - 0.021, hz, 0.016, 0.004, 0.016, C.lampHead);
     }
     if (poolY !== undefined) {
       emitLampPool(emis, x, poolY, z, 0.20);
@@ -260,14 +270,17 @@ function emitStreetLamp(
     return;
   }
 
-  // modern / highway single arm
-  const col = style === 'highway' ? C.catenaryMetal : C.lampMetal;
+  // modern / highway single arm: slim cobra head, about 0.6x the old glowing slab
+  const col = style === 'highway' ? C.catenaryMetal : C.lampPole;
   const bulbCol = style === 'highway' ? C.coolLamp : C.warmLamp;
-  metal.cylinder(x, y, z, 0.013, height, col, 6);
+  metal.cylinder(x, y, z, 0.012, height, col, 6);
   const ax = x + armDirX * 0.07;
   const az = z + armDirZ * 0.07;
-  metal.box((x + ax) * 0.5, y + height - 0.012, (z + az) * 0.5, Math.abs(armDirX) * 0.14 + 0.014, 0.008, Math.abs(armDirZ) * 0.14 + 0.014, col);
-  emis.box(ax, y + height - 0.022, az, 0.022, 0.01, 0.022, bulbCol, { e: 1.0 });
+  metal.box((x + ax) * 0.5, y + height - 0.012, (z + az) * 0.5, Math.abs(armDirX) * 0.14 + 0.012, 0.007, Math.abs(armDirZ) * 0.14 + 0.012, col);
+  const hl = 0.022, hw = 0.013;
+  const hsx = Math.abs(armDirX) > 0 ? hl : hw, hsz = Math.abs(armDirX) > 0 ? hw : hl;
+  emis.box(ax, y + height - 0.021, az, hsx * 0.8, 0.007, hsz * 0.8, bulbCol, { e: 1.0 });
+  solid.box(ax, y + height - 0.014, az, hsx, 0.005, hsz, C.lampHead);
   if (poolY !== undefined) {
     emitLampPool(emis, ax, poolY, az, 0.18, style === 'highway' ? C.asphaltHwy : C.lampPool);
   }
@@ -518,11 +531,25 @@ function emitRoadOverlays(
     const glass = ctx.batches.glass;
     const emis = ctx.batches.emissive;
     const roofCol = isTram ? C.tramAmber : C.busBlue;
-    // Steel posts & roof canopy
-    solid.box(sx, sy + 0.125, sz, 0.22, 0.02, 0.11, roofCol, { rotY });
-    glass.box(sx, sy + 0.01, sz, 0.19, 0.11, 0.016, C.glassTint, { rotY, e: 0.3 });
+    // V1 / AD6: slate frame on four posts, glazed roof, route-colour fascia, glazed back wall, lit advert end panel
+    const cr = Math.cos(rotY), sr = Math.sin(rotY);
+    const at = (lx: number, lz: number): [number, number] => [sx + lx * cr - lz * sr, sz + lx * sr + lz * cr];
+    const metal = ctx.batches.metal;
+    for (const lx of [-0.095, 0.095]) {
+      for (const lz of [-0.045, 0.045]) {
+        const [px, pz] = at(lx, lz);
+        metal.box(px, sy, pz, 0.008, 0.125, 0.008, C.shelterFrame, { rotY });
+      }
+    }
+    solid.box(sx, sy + 0.125, sz, 0.22, 0.008, 0.11, C.shelterFrame, { rotY });
+    glass.box(sx, sy + 0.133, sz, 0.2, 0.005, 0.094, C.shelterRoof, { rotY });
+    const [fx, fz] = at(0, 0.0575);
+    solid.box(fx, sy + 0.116, fz, 0.22, 0.017, 0.005, roofCol, { rotY });
+    const [bx, bz] = at(0, -0.04);
+    glass.box(bx, sy + 0.012, bz, 0.18, 0.105, 0.008, C.glassTint, { rotY, e: 0.3 });
     emitBench(solid, sx, sy, sz + (isNS ? 0 : 0.03), rotY);
-    emis.box(sx, sy + 0.125, sz, 0.06, 0.014, 0.12, roofCol, { rotY, e: 0.85 });
+    const [ax2, az2] = at(0.085, 0.005);
+    emis.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.advert, { rotY, e: 0.85 });
   }
 
   // Subway entrance stairwell & cyan canopy

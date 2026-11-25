@@ -50,6 +50,7 @@ import {
   sawtooth,
 } from './heroKit.ts';
 import { lorry } from './industrial.ts';
+import { buildCathedral, buildLighthouse, buildObservationTower } from './civicExpansion.ts';
 
 export type LandmarkStructureType =
   | 'grand_central'
@@ -58,7 +59,10 @@ export type LandmarkStructureType =
   | 'opera_house'
   | 'botanical_dome'
   | 'airdock'
-  | 'spaceport';
+  | 'spaceport'
+  | 'lighthouse'
+  | 'cathedral'
+  | 'observation_tower';
 
 /**
  * Ground floodlights washing a landmark's front facade. Only emitted when the lot is lit (so the dark-lot
@@ -127,7 +131,8 @@ function buildGrandCentral(lot: Lot): void {
       archFace(f, e, u1, svm, 1, 0, 0, shedSpan * 0.4, deckY + 0.02, deckY + rise * 0.95, rgb('#ffcf7a'), 0.7, 0.006);
       archFace(f, e, u0, svm, -1, 0, 0, shedSpan * 0.4, deckY + 0.02, deckY + rise * 0.95, rgb('#ffcf7a'), 0.7, 0.006);
     }
-    // Glowing translucent glass barrel vault (fixed barrelU winding!)
+    // Glass barrel vault (AD round 3 C1 / AD6): pale grey-green glass `#a9c3c8` with lighter glazed end
+    // lunettes, so the sheds read as glass and iron, not a saturated blue-yellow tube.
     f.barrelU(
       g,
       u0,
@@ -136,20 +141,21 @@ function buildGrandCentral(lot: Lot): void {
       sv1,
       deckY + 0.02,
       rise,
-      boarded ? rgb('#232a33') : rgb('#93b4c6'),
+      boarded ? rgb('#232a33') : wc(rgb('#a9c3c8')),
       12,
       0,
-      wc(P.steelDark)
+      boarded ? wc(P.steelDark) : wc(rgb('#cfe0e2'))
     );
     if (lit > 0 && !boarded) {
       // warm amber glow lines along the crown: cool glass by day, lantern-lit shed by night
       f.rbox(e, u0 + 0.05, svm - 0.016, u1 - 0.05, svm + 0.016, deckY + 0.02 + rise - 0.004, 0.012, rgb('#ffcf7a'), { e: 0.8 });
     }
-    // True curved steel arch rib bands along u
-    const ribs = 9;
+    // Five wrought-iron arch ribs per vault (C1: fewer, heavier ribs read as structure, not caterpillar segments)
+    const ribs = 4;
+    const ironRib = wc(rgb('#4a5550'));
     for (let k = 0; k <= ribs; k++) {
       const ru = u0 + (k / ribs) * (u1 - u0);
-      f.barrelU(m, ru - 0.012, ru + 0.012, sv0 - 0.003, sv1 + 0.003, deckY + 0.02, rise + 0.007, P.steelDark, 10);
+      f.barrelU(m, ru - 0.0175, ru + 0.0175, sv0 - 0.003, sv1 + 0.003, deckY + 0.02, rise + 0.007, ironRib, 10);
     }
   }
 
@@ -245,8 +251,9 @@ function buildGrandCentral(lot: Lot): void {
     for (const lu of [u0 + 0.1, -0.24, 0.24, u1 - 0.1]) {
       lampPost(f, lu, hv - 0.04, 0.015, 0.1, lit > 0);
     }
-    car(f, -0.35, hv - 0.035, true, P.yellow, 0.015);
-    car(f, 0.32, hv - 0.035, true, P.yellow, 0.015);
+    // Taxis park between the floodlights, which stand on the same row at u = 0, ±0.36·hu and ±0.72·hu
+    car(f, -hu * 0.54, hv - 0.035, true, P.yellow, 0.015);
+    car(f, hu * 0.54, hv - 0.035, true, P.yellow, 0.015);
     flagPole(f, 0, headV1 - 0.06, roofY + 0.22, 0.12, civCol);
   }
 }
@@ -1119,4 +1126,7 @@ export const LANDMARK_BUILDERS: Record<LandmarkStructureType, (lot: Lot) => void
   botanical_dome: buildBotanicalDome,
   airdock: buildAirdock,
   spaceport: buildSpaceport,
+  lighthouse: buildLighthouse,
+  cathedral: buildCathedral,
+  observation_tower: buildObservationTower,
 };
