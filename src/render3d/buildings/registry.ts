@@ -57,6 +57,7 @@ import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmiss
 import { pickExtractionVariant } from './extractionVariants.ts';
 import { pickWorkshopVariant } from './workshopVariants.ts';
 import { pickCommerceVariant } from './commerceVariants.ts';
+import { pickHomeVariant } from './homeVariants.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -234,6 +235,7 @@ const AD5_RURAL_UTILITY_TYPES = new Set<M2BuildingStructureType>(['farm', 'subst
 const AD5_R7_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistrict) => LotBuilder | null> = [
   pickExtractionVariant, // lumber_camp, mine, forge (salts 411-419)
   pickWorkshopVariant, // workshop, factory, early warehouse (421-429)
+  pickHomeVariant, // house, villa, early townhouse / apartment (431-439)
   pickCommerceVariant, // market, bank, tavern, early emporium (441-449)
 ];
 const AD5_R7_TYPES = new Set<M2BuildingStructureType>(['lumber_camp', 'mine', 'forge', 'bank']);
