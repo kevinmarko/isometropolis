@@ -31,6 +31,7 @@ import {
   isWaterPipeEra,
 } from '../sim/constants.ts';
 import { getDistrictForTile, DISTRICT_SPEC_DEFS } from '../sim/districts.ts';
+import { getStandingWith } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
 import {
@@ -41,6 +42,13 @@ import {
   type MegaWonderId,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
+import {
+  SMART_CATEGORIES,
+  getSmartCategoryForTool,
+  getToolMinEra,
+  recommendSmartToolForTile,
+  searchTools,
+} from '../sim/smartTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import {
   CameraRotation,
@@ -164,6 +172,13 @@ export class HudView {
   private gridModeBtn = document.getElementById('btn-grid-mode') as HTMLButtonElement;
   private undoBtn = document.getElementById('btn-undo') as HTMLButtonElement;
   private redoBtn = document.getElementById('btn-redo') as HTMLButtonElement;
+  private toolSearchInput = document.getElementById('tool-quick-search') as HTMLInputElement | null;
+  private toolSearchResults = document.getElementById('tool-search-results') as HTMLElement | null;
+  private flyoutSearch = document.getElementById('flyout-search') as (HTMLElement & {
+    showPopover?: () => void;
+    hidePopover?: () => void;
+  }) | null;
+  private currentSearchEra: EraId = 1;
   private toolBtnCache = new Map<ToolId, HTMLButtonElement | null>();
   private lastMetricsKey = '';
   private lastRciHtml = '';
@@ -173,6 +188,122 @@ export class HudView {
   private lastCensusHtml = '';
   private lastRegionalHtml = '';
   private lastStandingsHtml = '';
+
+  constructor() {
+    this.toolSearchInput?.addEventListener?.('input', () => {
+      this.renderToolSearchResults(this.toolSearchInput?.value ?? '');
+    });
+    this.toolSearchInput?.addEventListener?.('keydown', (e: Event) => {
+      const ke = e as KeyboardEvent;
+      if (ke.key === 'Enter' && !ke.isComposing && ke.keyCode !== 229) {
+        ke.preventDefault?.();
+        const firstHit = this.toolSearchResults?.querySelector?.<HTMLButtonElement>(
+          'button[data-search-tool]:not([data-era-locked])'
+        );
+        const tid = firstHit?.dataset?.searchTool as ToolId | undefined;
+        if (tid) {
+          this.activateSmartToolChoice(tid);
+          this.flyoutSearch?.hidePopover?.();
+        }
+      }
+    });
+    this.toolSearchResults?.addEventListener?.('click', (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      const btn =
+        (typeof target?.closest === 'function'
+          ? target.closest<HTMLButtonElement>('button[data-search-tool]')
+          : null) ?? (target?.dataset?.searchTool ? (target as HTMLButtonElement) : null);
+      const tid = btn?.dataset?.searchTool as ToolId | undefined;
+      if (!tid) return;
+      this.activateSmartToolChoice(tid);
+      this.flyoutSearch?.hidePopover?.();
+    });
+    this.flyoutSearch?.addEventListener?.('toggle', (e: Event) => {
+      const newState = (e as { newState?: string }).newState;
+      const isOpen = newState
+        ? newState === 'open'
+        : Boolean(this.flyoutSearch?.matches?.(':popover-open, .\\:popover-open'));
+      if (isOpen) {
+        this.renderToolSearchResults(this.toolSearchInput?.value ?? '');
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => this.toolSearchInput?.focus?.());
+        } else {
+          this.toolSearchInput?.focus?.();
+        }
+      }
+    });
+    this.inspectorEl?.addEventListener?.('click', (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      const btn =
+        (typeof target?.closest === 'function'
+          ? target.closest<HTMLButtonElement>('button[data-smart-tool]')
+          : null) ?? (target?.dataset?.smartTool ? (target as HTMLButtonElement) : null);
+      const tid = btn?.dataset?.smartTool as ToolId | undefined;
+      if (!tid) return;
+      const roadStyle = btn?.dataset?.smartRoadStyle as RoadStyle | undefined;
+      this.activateSmartToolChoice(tid, roadStyle);
+    });
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('keydown', (e: KeyboardEvent) => {
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+          if (document.querySelector?.('dialog[open]:not([popover])')) return;
+          e.preventDefault();
+          try {
+            this.flyoutSearch?.showPopover?.();
+          } catch {
+            // Ignore if already open
+          }
+          this.renderToolSearchResults(this.toolSearchInput?.value ?? '');
+          this.toolSearchInput?.focus?.();
+        }
+      });
+    }
+  }
+
+  public activateSmartToolChoice(tid: ToolId, roadStyle?: RoadStyle): boolean {
+    if (roadStyle) {
+      const styleBtn = document.querySelector<HTMLButtonElement>(
+        `#road-style-toolbar button[data-road-style="${roadStyle}"]`
+      );
+      if (styleBtn && typeof styleBtn.click === 'function') {
+        styleBtn.click();
+        return true;
+      }
+    }
+    const toolBtn =
+      this.getBuildToolbarBtn(tid) ??
+      document.querySelector<HTMLButtonElement>(`#build-toolbar button[data-tool="${tid}"]`);
+    if (toolBtn && typeof toolBtn.click === 'function') {
+      toolBtn.click();
+      return true;
+    }
+    return false;
+  }
+
+  public renderToolSearchResults(query: string, era: EraId = this.currentSearchEra): void {
+    if (!this.toolSearchResults) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      this.toolSearchResults.innerHTML =
+        '<div class="tool-search-empty">Type a keyword (e.g. bridge, subway, hospital, wonder, dragon) to jump to any tool.</div>';
+      return;
+    }
+    const hits = searchTools(trimmed, era).slice(0, 12);
+    if (hits.length === 0) {
+      this.toolSearchResults.innerHTML = `<div class="tool-search-empty">No tools match "${esc(trimmed)}".</div>`;
+      return;
+    }
+    this.toolSearchResults.innerHTML = hits
+      .map((h) => {
+        const catDef = SMART_CATEGORIES[h.category];
+        const lockAttr = h.unlocked ? '' : ' data-era-locked="true"';
+        return `<button type="button" class="tool-search-hit" data-search-tool="${h.tool}"${lockAttr} title="${esc(TOOL_DEFS[h.tool].description)}">
+          <span><span aria-hidden="true">${h.icon}</span> ${esc(h.label)}</span>
+          <span class="tool-search-cat">${catDef.icon} ${esc(catDef.railLabel)}</span>
+        </button>`;
+      })
+      .join('');
+  }
 
   private getBuildToolbarBtn(tid: ToolId): HTMLButtonElement | null {
     let btn = this.toolBtnCache.get(tid);
@@ -288,13 +419,24 @@ export class HudView {
   }
 
   public syncToolSelection(tool: ToolId, state?: WorldState): void {
+    if (state) {
+      this.currentSearchEra = state.infiniteMana ? 5 : state.getChosenCiv().era;
+    }
     const buttons = document.querySelectorAll<HTMLButtonElement>('#build-toolbar button[data-tool]');
-    let activeCat = 'inspect';
+    let activeCat: string = getSmartCategoryForTool(tool);
     for (const btn of buttons) {
       const isMatch = btn.dataset.tool === tool;
       btn.setAttribute('aria-pressed', String(isMatch));
       if (isMatch) {
-        const flyout = btn.closest<HTMLElement>('.rail-flyout');
+        const subpalette =
+          typeof btn.closest === 'function'
+            ? btn.closest<HTMLDetailsElement>('details.smart-subpalette')
+            : null;
+        if (subpalette && !subpalette.open) {
+          subpalette.open = true;
+        }
+        const flyout =
+          typeof btn.closest === 'function' ? btn.closest<HTMLElement>('.rail-flyout') : null;
         if (flyout?.id.startsWith('flyout-')) {
           activeCat = flyout.id.replace('flyout-', '');
         }
@@ -662,6 +804,7 @@ export class HudView {
 
   public updateMetrics(state: WorldState, force = false): void {
     const chosen = state.getChosenCiv();
+    this.currentSearchEra = state.infiniteMana ? 5 : chosen.era;
     const rush = getRushHourPhase(state.dayTime);
     let relicBits = 0;
     for (let i = 0; i < state.relics.length; i++) {
@@ -792,15 +935,33 @@ export class HudView {
       btn.title = `${TOOL_DEFS[tid].description} — ${status.reason}`;
     }
 
-    const maritimeBtns: Array<[ToolId, EraId]> = [
-      ['civ_ferry_terminal', 2],
-      ['civ_canal', 2],
-      ['civ_drawbridge', 2],
-      ['civ_cargo_seaport', 3],
-    ];
-    for (const [tid, minEra] of maritimeBtns) {
+    // Era gates come from the single table behind getToolMinEra (also used by the engine and tool search).
+    const maritimeBtns: ToolId[] = ['civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport'];
+    for (const tid of maritimeBtns) {
+      const minEra = getToolMinEra(tid);
       const btn = this.getBuildToolbarBtn(tid);
       if (!btn) continue;
+      const locked = !state.infiniteMana && chosen.era < minEra;
+      btn.dataset.eraLocked = String(locked);
+      btn.title = locked
+        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[minEra].name}`
+        : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
+    }
+
+    // Civic / landmark / highway-services expansion: same era-lock treatment as the maritime buttons
+    const civicExpansionBtns: Array<[ToolId, StructureType]> = [
+      ['civ_courthouse', 'courthouse'],
+      ['civ_post_office', 'post_office'],
+      ['civ_museum', 'museum'],
+      ['civ_lighthouse', 'lighthouse'],
+      ['civ_cathedral', 'cathedral'],
+      ['civ_observation_tower', 'observation_tower'],
+      ['civ_service_plaza', 'service_plaza'],
+    ];
+    for (const [tid, st] of civicExpansionBtns) {
+      const btn = this.getBuildToolbarBtn(tid);
+      if (!btn) continue;
+      const minEra = STRUCTURE_DEFS[st].minEra;
       const locked = !state.infiniteMana && chosen.era < minEra;
       btn.dataset.eraLocked = String(locked);
       btn.title = locked
@@ -1004,7 +1165,12 @@ export class HudView {
       const borderRail = borders.filter((b) => b.kind === 'rail').length;
       const borderSea = borders.filter((b) => b.kind === 'sea').length;
       const contractGold = contracts.reduce((s, c) => s + c.goldDeltaPerTick, 0);
+      const rComp = chosen.regionalCompetition;
+      const compRankTxt = rComp
+        ? `#${rComp.rank} · ${rComp.tourismSharePct}% tour (${rComp.competitionGoldPerTick >= 0 ? '+' : ''}${rComp.competitionGoldPerTick.toFixed(1)}🪙/t)`
+        : 'Evaluating...';
       const nextRegionalHtml = `
+        <div class="standing-line"><span>Regional Rank</span><span class="insp-k">${esc(compRankTxt)}</span></div>
         <div class="standing-line"><span>Border Links (${borders.length})</span><span class="insp-k">🛣️${borderHwy} · 🚆${borderRail} · ⚓${borderSea}</span></div>
         <div class="standing-line"><span>Off-Map Contracts (${contracts.length})</span><span class="insp-k">${contractGold >= 0 ? '+' : ''}${contractGold.toFixed(1)}🪙/t</span></div>
         <div class="standing-line"><span>Seaport Export</span><span class="insp-k">${seaport.exportedGoods} goods · +${seaport.goldPerTick.toFixed(1)}🪙/t</span></div>
@@ -1032,7 +1198,11 @@ export class HudView {
                   : chosen.relations[c.id] === 'trade'
                     ? 'Trade'
                     : 'Neutral';
-        const status = c.isAlive ? `${ERA_DEFS[c.era].shortName} · ${c.population}👤 · ${rel}` : 'Fallen';
+        const standing = c.id !== chosen.id && c.isAlive ? getStandingWith(chosen, c.id) : null;
+        const trustTag = standing
+          ? ` · ${standing.trust}♥${standing.embargoActive ? '🚫' : standing.sisterCityCompact ? '📜' : ''}`
+          : '';
+        const status = c.isAlive ? `${ERA_DEFS[c.era].shortName} · ${c.population}👤 · ${rel}${trustTag}` : 'Fallen';
         return `<div class="standing-line">
           <span><span class="civ-dot" style="background:${c.color}"></span><strong>${esc(c.name)}</strong></span>
           <span class="insp-k">${esc(status)}</span>
@@ -1488,11 +1658,28 @@ export class HudView {
           </div>`
         : '';
 
+    const chosen = state.getChosenCiv();
+    const effectiveEra: EraId = state.infiniteMana ? 5 : chosen.era;
+    const smartRec = recommendSmartToolForTile(tile, effectiveEra);
+    const smartFixHtml = `<div class="insp-smart-fix">
+        <div class="insp-smart-copy">
+          <span class="insp-smart-tag">✨ Smart Fix / Next Action</span>
+          <span class="insp-smart-reason">${esc(smartRec.reason)}</span>
+        </div>
+        <button
+          type="button"
+          class="mini-btn smart-fix-pill"
+          data-smart-tool="${smartRec.tool}"${smartRec.roadStyle ? ` data-smart-road-style="${smartRec.roadStyle}"` : ''}
+          title="Select ${esc(TOOL_DEFS[smartRec.tool].label)}"
+        >${esc(smartRec.label)}</button>
+      </div>`;
+
     this.inspectorEl.innerHTML = `
       <div class="insp-head-row">
         <div><strong>Tile (${tile.x}, ${tile.y})</strong> · ${esc(stName)}${monumentNote}</div>
         ${actionsHtml}
       </div>
+      ${smartFixHtml}
       <div class="insp-grid">
         <span class="insp-k">Terrain / Elev</span><span class="insp-v">${esc(tile.terrain)} · Lv ${tile.elevation}</span>
         <span class="insp-k">Realm</span><span class="insp-v">${esc(owner)}</span>

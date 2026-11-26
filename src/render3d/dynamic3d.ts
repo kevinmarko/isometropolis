@@ -28,6 +28,7 @@ import { TransitManager } from './dynamic/transit.ts';
 import { PedestrianManager } from './dynamic/pedestrians.ts';
 import { BirdFlocks } from './dynamic/birds.ts';
 import { BoatFleet } from './dynamic/boats.ts';
+import { LighthouseBeams } from './dynamic/lighthouseBeams.ts';
 
 export class DynamicLayer3D {
   private readonly root = new THREE.Group();
@@ -44,6 +45,7 @@ export class DynamicLayer3D {
   private readonly pedestrians = new PedestrianManager();
   private readonly birds: BirdFlocks;
   private readonly boats: BoatFleet;
+  private readonly beams: LighthouseBeams;
 
   private lastTimeSec = -1;
   private lastStateRef: WorldState | null = null;
@@ -112,6 +114,7 @@ export class DynamicLayer3D {
     this.trails = new NightTrailPool(this.root);
     this.birds = new BirdFlocks(this.root);
     this.boats = new BoatFleet(this.root);
+    this.beams = new LighthouseBeams(this.root);
 
     this.emitter = {
       emitVehicle: (id, x, y, z, dx, dy, dz, tintHex, scale = 1, swing = 0) => {
@@ -217,6 +220,7 @@ export class DynamicLayer3D {
       this.pedestrians.invalidate();
       this.birds.invalidate();
       this.boats.invalidate();
+      this.beams.invalidate();
     }
     mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
 
@@ -226,6 +230,7 @@ export class DynamicLayer3D {
 
     this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
     this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter);
+    this.beams.update(state, timeSec, nightFactor, target.x, target.z, cullR);
 
     // Commit GPU buffers only for active pools
     for (let i = 0; i < ARCHETYPE_IDS.length; i++) {
@@ -265,6 +270,7 @@ export class DynamicLayer3D {
     this.pedestrians.dispose();
     this.birds.dispose();
     this.boats.dispose();
+    this.beams.dispose();
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.root.removeFromParent();

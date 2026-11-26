@@ -106,12 +106,9 @@ Timing every builder showed **vegetation was ~70% of all chunk build time**. `te
 - Run on an Apple M4 (Metal) on 2026-11-26; results under "Real GPU" in Numbers.
 
 ### 11. Test infrastructure: vitest `onTaskUpdate` timeout
-- **Symptom:** `npm test` exited 1 with every test passing. This was also the case on `main`.
-- **Cause:**
-  - A worker's RPC to vitest's main process arms a 60 s timer.
-  - Files of synchronous tests never let the worker's event loop reach its I/O phase. `e2e_expansion` blocked it for 67.7 s.
-  - When the loop finally turns, Node runs timers before I/O, so the timer fires first.
-- **Fix:** `src/__tests__/setup/yieldEventLoop.ts` (vitest `setupFiles`) yields one macrotask before each test. The worst block is now 11.7 s, and the suite is no slower.
+- **Symptom:** `npm test` exited 1 with every test passing (also on `main`).
+- **Cause:** a worker's RPC to vitest's main process arms a 60 s timer. A file of synchronous tests never lets the worker's event loop reach its I/O phase (`e2e_expansion` measured 67.7 s), and when the loop turns, Node runs timers before I/O.
+- **Fix:** this branch first added a per-test yield, which cut the worst block to 11.7 s. `main` fixed the same cause independently and more thoroughly (`src/test/vitestSetup.ts`: a double `setImmediate` after each test, so the poll phase is guaranteed to run). The branch's version was dropped in favour of `main`'s when merging.
 
 ## Numbers
 
@@ -202,8 +199,8 @@ The first light-pass table reported "200/200 shadow refreshes" for every "on" ro
 Chunks build time-sliced at 2 ms per frame, so the whole map (all off-screen chunks) now finishes in roughly half the frames.
 
 ## Files
-- New: `src/render3d/perf/shadowFit.ts`, `src/render3d/perf/surfaceMemo.ts`, `src/render3d/perf/farTerrainMerge.ts`, `src/render3d/perf/dynShadow.ts`, `src/__tests__/setup/yieldEventLoop.ts`, `src/__tests__/{waterFarLod,farTerrainMerge,dynShadow}.test.ts`, `tools/perfbench.mjs`, `docs/perf/perfbench.md`, `docs/perf/chunk_worker.md`, this file.
-- Changed: `src/render3d/vegetation3d.ts` (far blobs, memoised sampler), `src/render3d/water3d.ts` (far LOD), `src/render3d/terrain3d.ts` (far merge hooks), `vitest.config.ts` (`setupFiles`), `package.json` (`perf:bench`), `src/render3d/perf/perfFlags.ts`, `src/render3d/perf/sceneBudget.ts` (`lod: false` reference build), `src/render3d/renderer3d.ts` (chunk visibility loop, `fitShadowCamera`, shadow setup and refresh policy, rebuilt-chunk tracking in `syncChunks`), `src/__tests__/perfBudget.test.ts`.
+- New: `src/render3d/perf/shadowFit.ts`, `src/render3d/perf/surfaceMemo.ts`, `src/render3d/perf/farTerrainMerge.ts`, `src/render3d/perf/dynShadow.ts`, `src/__tests__/{waterFarLod,farTerrainMerge,dynShadow}.test.ts`, `tools/perfbench.mjs`, `docs/perf/perfbench.md`, `docs/perf/chunk_worker.md`, this file.
+- Changed: `src/render3d/vegetation3d.ts` (far blobs, memoised sampler), `src/render3d/water3d.ts` (far LOD), `src/render3d/terrain3d.ts` (far merge hooks), `package.json` (`perf:bench`), `src/render3d/perf/perfFlags.ts`, `src/render3d/perf/sceneBudget.ts` (`lod: false` reference build), `src/render3d/renderer3d.ts` (chunk visibility loop, `fitShadowCamera`, shadow setup and refresh policy, rebuilt-chunk tracking in `syncChunks`), `src/__tests__/perfBudget.test.ts`.
 - Captures: `captures/perf_internals/` (git-ignored): `base_*` = checkpoint, `after_*` = this round, `ab_off_*` / `ab_on_*` = same-session A/B, `diff_*`.
 
 ## Known gaps

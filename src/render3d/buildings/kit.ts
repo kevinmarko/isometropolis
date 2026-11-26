@@ -2741,7 +2741,7 @@ export function shopfrontUnits(f: Frame, t0: number, t1: number, edge: number, y
     if (k > 0) {
       // pilaster between units (near-only)
       detail(f, () => {
-        const [pu0, pv0, pu1, pv1] = side === 0 ? [a - 0.006, edge, a + 0.006, edge + 0.006] : side === 1 ? [edge, a - 0.006, edge + 0.006, a + 0.006] : [edge - 0.006, a - 0.006, edge, a + 0.006];
+        const [pu0, pv0, pu1, pv1] = side === 0 ? [a - 0.006, edge, a + 0.006, edge + 0.008] : side === 1 ? [edge, a - 0.006, edge + 0.008, a + 0.006] : [edge - 0.008, a - 0.006, edge, a + 0.006];
         f.rbox(s, pu0, pv0, pu1, pv1, y, fy - y, shade(fascia, 0.9));
       });
     }
@@ -2760,15 +2760,15 @@ export function bayStack(f: Frame, uc: number, edge: number, y0: number, floors:
   const wq = (p: [number, number], q: [number, number], ya: number, yb: number, col: RGB, bat = s, e = 0): void =>
     f.quad(bat, [p[0], ya, p[1]], [q[0], ya, q[1]], [q[0], yb, q[1]], [p[0], yb, p[1]], col, e);
   // walls (travel A->B->C->D keeps the outward normal on the left = away from the building)
-  wq(B, A, y0, y1, shade(wall, 0.94));
-  wq(C, B, y0, y1, wall);
-  wq(D, C, y0, y1, shade(wall, 0.9));
+  wq(A, B, y0, y1, shade(wall, 0.94));
+  wq(B, C, y0, y1, wall);
+  wq(C, D, y0, y1, shade(wall, 0.9));
   // lead / slate cap
   const capY = y1 + 0.012;
-  f.quad(s, [A[0] - 0.004, capY, A[1]], [D[0] + 0.004, capY, D[1]], [C[0] + 0.003, capY, C[1] + 0.006], [B[0] - 0.003, capY, B[1] + 0.006], cap);
-  wq([B[0] - 0.003, B[1] + 0.006], [A[0] - 0.004, A[1]], y1, capY, shade(cap, 0.85));
-  wq([C[0] + 0.003, C[1] + 0.006], [B[0] - 0.003, B[1] + 0.006], y1, capY, shade(cap, 0.9));
-  wq([D[0] + 0.004, D[1]], [C[0] + 0.003, C[1] + 0.006], y1, capY, shade(cap, 0.8));
+  f.quad(s, [A[0] - 0.004, capY, A[1]], [B[0] - 0.003, capY, B[1] + 0.006], [C[0] + 0.003, capY, C[1] + 0.006], [D[0] + 0.004, capY, D[1]], cap);
+  wq([A[0] - 0.004, A[1]], [B[0] - 0.003, B[1] + 0.006], y1, capY, shade(cap, 0.85));
+  wq([B[0] - 0.003, B[1] + 0.006], [C[0] + 0.003, C[1] + 0.006], y1, capY, shade(cap, 0.9));
+  wq([C[0] + 0.003, C[1] + 0.006], [D[0] + 0.004, D[1]], y1, capY, shade(cap, 0.8));
   // windows on all three faces, per floor
   const lerp = (p: [number, number], q: [number, number], t: number, o: number): [number, number] => {
     const du = q[0] - p[0], dv = q[1] - p[1];
@@ -2777,7 +2777,7 @@ export function bayStack(f: Frame, uc: number, edge: number, y0: number, floors:
   };
   for (let k = 0; k < floors; k++) {
     const ya = y0 + k * fh + fh * 0.22, yb = ya + fh * 0.56;
-    for (const [p, q, ff] of [[B, A, 0], [C, B, 1], [D, C, 2]] as [[number, number], [number, number], number][]) {
+    for (const [p, q, ff] of [[A, B, 0], [B, C, 1], [C, D, 2]] as [[number, number], [number, number], number][]) {
       const isLit = lit > 0 && hash01(seed + k * 7 + ff, 33, 1511) < lit * 0.6;
       const e = isLit ? 0.5 + hash01(seed + k, ff, 1512) * 0.3 : 0;
       // outward offset: the left normal of travel p->q is (-dv, du); lerp() offsets along (dv, -du) so pass -o
@@ -2788,9 +2788,9 @@ export function bayStack(f: Frame, uc: number, edge: number, y0: number, floors:
       // floor string course on the bay (near-only)
       detail(f, () => {
         const yy = y0 + k * fh - 0.003;
-        wq(lerp(B, A, 0, -0.002), lerp(B, A, 1, -0.002), yy, yy + 0.006, trim);
-        wq(lerp(C, B, 0, -0.002), lerp(C, B, 1, -0.002), yy, yy + 0.006, trim);
-        wq(lerp(D, C, 0, -0.002), lerp(D, C, 1, -0.002), yy, yy + 0.006, trim);
+        wq(lerp(A, B, 0, -0.002), lerp(A, B, 1, -0.002), yy, yy + 0.006, trim);
+        wq(lerp(B, C, 0, -0.002), lerp(B, C, 1, -0.002), yy, yy + 0.006, trim);
+        wq(lerp(C, D, 0, -0.002), lerp(C, D, 1, -0.002), yy, yy + 0.006, trim);
       });
     }
   }
@@ -2910,6 +2910,82 @@ export function roofDeck(f: Frame, u0: number, v0: number, u1: number, v1: numbe
     for (let i = 0; i < 3; i++) {
       const pu = u0 + 0.02 + hash01(seed, i, 1532) * (u1 - u0 - 0.04);
       f.dome(s, pu, yt + 0.014, v0 + 0.022, 0.016, pick([P.hedge, rgb('#4f8f3a'), rgb('#5c9a42')], hash01(seed, i, 1533)), 5, 2, 1.1);
+    }
+  });
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* AD5 round 4 kit: gambrel roof, Dutch stepped gable, swimming pool                           */
+/* ------------------------------------------------------------------------------------------ */
+
+/**
+ * Gambrel ("barn" / Dutch-colonial) roof over u0..u1 x v0..v1 springing at y, ridge along u at y + h.
+ * Each side has a steep lower slope (to the knee at 20% of the half-depth in, 62% of the height) and a
+ * shallow upper slope. Gable ends are wall-coloured pentagons in the wall planes u0 / u1; the slopes run
+ * `ov` past them. Returns the ridge y.
+ */
+export function gambrelRoof(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, h: number, col: RGB, gableWall: RGB, ov = 0.014): number {
+  const s = f.b.s;
+  const vm = (v0 + v1) / 2, hd = (v1 - v0) / 2;
+  const vk0 = v0 + hd * 0.2, vk1 = v1 - hd * 0.2, yk = y + h * 0.62, yr = y + h;
+  const a0 = u0 - ov, a1 = u1 + ov;
+  // eave drip: carry the steep slope a little past the wall line
+  const e = 0.012, drop = (e * (yk - y)) / (hd * 0.2);
+  const lo = shade(col, 0.9), hi = shade(col, 1.04);
+  // front (+v) lower + upper, back (-v) lower + upper (winding as prismU: outward normal up / away)
+  f.quad(s, [a0, y - drop, v1 + e], [a1, y - drop, v1 + e], [a1, yk, vk1], [a0, yk, vk1], col);
+  f.quad(s, [a0, yk, vk1], [a1, yk, vk1], [a1, yr, vm], [a0, yr, vm], hi);
+  f.quad(s, [a1, y - drop, v0 - e], [a0, y - drop, v0 - e], [a0, yk, vk0], [a1, yk, vk0], lo);
+  f.quad(s, [a1, yk, vk0], [a0, yk, vk0], [a0, yr, vm], [a1, yr, vm], shade(hi, 0.92));
+  // gable pentagons (fan from the lower eave corner)
+  f.tri(s, [u1, y, v1], [u1, y, v0], [u1, yk, vk0], gableWall);
+  f.tri(s, [u1, y, v1], [u1, yk, vk0], [u1, yr, vm], gableWall);
+  f.tri(s, [u1, y, v1], [u1, yr, vm], [u1, yk, vk1], gableWall);
+  f.tri(s, [u0, y, v0], [u0, y, v1], [u0, yk, vk1], gableWall);
+  f.tri(s, [u0, y, v0], [u0, yk, vk1], [u0, yr, vm], gableWall);
+  f.tri(s, [u0, y, v0], [u0, yr, vm], [u0, yk, vk0], gableWall);
+  return yr;
+}
+
+/**
+ * Dutch stepped ("crow-step") gable on the street face of a front-gabled roof: `steps` brick tiers in
+ * the wall colour, each a little narrower than the roof triangle at its foot so the triangle stays
+ * hidden behind it, each rising clear of the roof slope, with stone copings and a finial block on top.
+ * The tiers stand 0.004 proud of the
+ * wall plane v = edge (no coplanar faces with the roof's own gable triangle). Returns the top y.
+ */
+export function steppedGable(f: Frame, u0: number, u1: number, edge: number, y: number, h: number, wall: RGB, coping: RGB, steps = 4): number {
+  const s = f.b.s;
+  const um = (u0 + u1) / 2, hw = (u1 - u0) / 2;
+  const sh = h / steps;
+  // every tier clears the roof slope at its outer edge by sh + lift (crow-steps read above the tiles)
+  const lift = Math.min(0.022, sh * 0.6);
+  for (let k = 0; k < steps; k++) {
+    const w = hw * (1 - k / steps) + 0.004;
+    const ya = y + k * sh + (k > 0 ? lift : 0);
+    f.rbox(s, um - w, edge - 0.022, um + w, edge + 0.004, ya, sh + (k === 0 ? lift : 0), wall, { top: coping });
+  }
+  // finial block + hoist beam (near-only)
+  const top = y + h + lift;
+  f.rbox(s, um - 0.014, edge - 0.018, um + 0.014, edge + 0.002, top, 0.03, wall, { top: coping });
+  detail(f, () => f.box(s, um, y + h * 0.62, edge + 0.02, 0.01, 0.01, 0.04, P.timber));
+  return top + 0.03;
+}
+
+/**
+ * Garden swimming pool sunk in a paved surround: coping kerb, water surface, a lit underwater glow at
+ * night (e = 0.9 so the window schedule leaves it on; none when unlit) and two loungers (near-only).
+ */
+export function gardenPool(f: Frame, u0: number, v0: number, u1: number, v1: number, lit: number, seed: number): void {
+  const s = f.b.s;
+  f.rbox(s, u0 - 0.03, v0 - 0.03, u1 + 0.03, v1 + 0.03, 0, 0.01, P.limestone[2]);
+  f.rbox(s, u0, v0, u1, v1, 0.01, 0.004, P.white);
+  if (lit > 0) f.flat(f.b.e, u0 + 0.008, v0 + 0.008, u1 - 0.008, v1 - 0.008, 0.016, rgb('#6fd0e6'), 0.9);
+  else f.flat(s, u0 + 0.008, v0 + 0.008, u1 - 0.008, v1 - 0.008, 0.016, rgb('#4fb4d4'));
+  detail(f, () => {
+    for (let i = 0; i < 2; i++) {
+      const lu = u0 + 0.02 + i * 0.05;
+      f.box(s, lu, 0.01, v1 + 0.016, 0.03, 0.006, 0.05, pick([P.white, rgb('#2f7d7d'), rgb('#e05a47')], hash01(seed, i, 1541)));
     }
   });
 }

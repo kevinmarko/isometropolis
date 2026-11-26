@@ -4614,6 +4614,10 @@ function drawStructureSprite(
   const palIdx = ((t.x * 11 + t.y * 5 + t.variant) >>> 0) % 6;
   const bSeed = (t.x * 73 + t.y * 137 + t.variant * 19) >>> 0;
 
+  if (drawCivicExpansionSprite(ctx, t, sx, sy, w, h, z, centerY, nightFactor, litWin, civColor, timeSec)) {
+    return;
+  }
+
   if (st === 'ruins') {
     if (t.breached) {
       // Breached Rampart Gap: flanking shattered stone bastion stubs + scorched breach lane & smoldering rubble
@@ -8375,6 +8379,19 @@ function drawUtilityAlertBadge(
   ctx.restore();
 }
 
+function drawZonePips(ctx: CanvasRenderingContext2D, t: Tile, sx: number, sy: number, h: number, z: number, color: string): void {
+  const pips = t.zoneDensity;
+  const dotR = Math.max(1.4, 1.9 * z);
+  const startX = sx - ((pips - 1) * 5.2 * z) / 2;
+  const pipY = sy + h * 0.72;
+  ctx.fillStyle = color;
+  for (let i = 0; i < pips; i++) {
+    ctx.beginPath();
+    ctx.arc(startX + i * 5.2 * z, pipY, dotR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function drawZonePad(
   ctx: CanvasRenderingContext2D,
   state: WorldState,
@@ -8394,8 +8411,10 @@ function drawZonePad(
   // In 3D mode, built buildings must never be covered by 2D zoning diamonds or 3x3 parcel gridlines.
   if (overlayOnly && !emptyLot) return;
   // AD5: in 3D, empty zoned lots are real geometry (buildEmptyLot); the translucent pad + parcel lines read as
-  // brown "cracked ground" decals over the grass, so only draw it while zoning (overlay or zone tool active).
-  if (overlayOnly && overlay !== 'zoning' && !activeTool.startsWith('zone_')) return;
+  // brown "cracked ground" decals over the grass, so the full pad is only drawn while zoning (overlay or zone tool
+  // active). Otherwise only the signals the 3D lot cannot show remain: the orange "no road nearby" outline and the
+  // density pips (PR #3 review F3).
+  const signalsOnly = overlayOnly && overlay !== 'zoning' && !activeTool.startsWith('zone_');
   const showFull = overlayOnly ? emptyLot : (emptyLot || overlay === 'zoning' || activeTool.startsWith('zone_'));
   const hw = w * 0.44;
   const hh = h * 0.44;
@@ -8436,7 +8455,14 @@ function drawZonePad(
   ctx.lineTo(sx - hw, sy + h / 2);
   ctx.closePath();
 
-  if (showFull) {
+  if (signalsOnly) {
+    if (needsRoadWarning) {
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = (t.zoneDensity === 3 ? 1.8 : t.zoneDensity === 2 ? 1.4 : 1.05) * z;
+      ctx.stroke();
+    }
+    drawZonePips(ctx, t, sx, sy, h, z, needsRoadWarning ? '#f97316' : meta.solid);
+  } else if (showFull) {
     ctx.fillStyle = meta.fill;
     ctx.fill();
     ctx.strokeStyle = needsRoadWarning ? '#f97316' : meta.stroke;
@@ -8462,18 +8488,7 @@ function drawZonePad(
       ctx.globalAlpha = 1;
     }
 
-    if (emptyLot || overlay === 'zoning') {
-      const pips = t.zoneDensity;
-      const dotR = Math.max(1.4, 1.9 * z);
-      const startX = sx - ((pips - 1) * 5.2 * z) / 2;
-      const pipY = sy + h * 0.72;
-      ctx.fillStyle = needsRoadWarning ? '#f97316' : meta.solid;
-      for (let i = 0; i < pips; i++) {
-        ctx.beginPath();
-        ctx.arc(startX + i * 5.2 * z, pipY, dotR, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    if (emptyLot || overlay === 'zoning') drawZonePips(ctx, t, sx, sy, h, z, needsRoadWarning ? '#f97316' : meta.solid);
   } else {
     ctx.strokeStyle = meta.stroke;
     ctx.globalAlpha = 0.25;
@@ -9541,6 +9556,13 @@ function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile): Stru
   if (tool === 'civ_transit_portal') return 'transit_portal';
   if (tool === 'civ_freight_depot') return 'freight_depot';
   if (tool === 'civ_substation') return 'substation';
+  if (tool === 'civ_courthouse') return 'courthouse';
+  if (tool === 'civ_post_office') return 'post_office';
+  if (tool === 'civ_museum') return 'museum';
+  if (tool === 'civ_lighthouse') return 'lighthouse';
+  if (tool === 'civ_cathedral') return 'cathedral';
+  if (tool === 'civ_observation_tower') return 'observation_tower';
+  if (tool === 'civ_service_plaza') return 'service_plaza';
   return 'none';
 }
 
@@ -11447,4 +11469,78 @@ export function renderWorld(
     activeEmissiveQueue = prevQueue;
     activeVirtualTileLookup = prevVirtualLookup;
   }
+}
+
+/**
+ * Simple 2D-canvas fallback for the civic / landmark / highway-services expansion (the 3D renderer has the real
+ * models). Returns false for any other structure.
+ */
+function drawCivicExpansionSprite(
+  ctx: CanvasRenderingContext2D,
+  t: Tile,
+  sx: number,
+  sy: number,
+  w: number,
+  h: number,
+  z: number,
+  centerY: number,
+  nightFactor: number,
+  litWin: boolean,
+  civColor: string,
+  timeSec: number
+): boolean {
+  const st = t.structure;
+  const box = (dx: number, dy: number, bw: number, bd: number, bh: number, top: string, left: string, right: string) =>
+    drawIsoBox(ctx, sx + dx * z, centerY + dy * z, bw * z, bd * z, bh * z, top, left, right);
+  const glow = (x: number, y: number, r: number, col: string) => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(sx + x * z, centerY + y * z, r * z, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  switch (st) {
+    case 'courthouse':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(214, 211, 209, 0.5)', '#a8a29e', 0.82);
+      box(0, 1, 18, 9, 7, '#e7e5e4', '#d6d3d1', '#a8a29e');
+      box(0, 0, 10, 5, 12, '#64748b', '#e7e5e4', '#cbd5e1');
+      break;
+    case 'post_office':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(214, 211, 209, 0.45)', '#a8a29e', 0.8);
+      box(0, 0, 16, 8, 8, '#991b1b', '#e7d3b0', '#c9b28b');
+      glow(5, -2, 1.4, '#dc2626');
+      break;
+    case 'museum':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(214, 211, 209, 0.5)', '#a8a29e', 0.86);
+      box(0, 0, 20, 10, 9, '#f5f5f4', '#e7e5e4', '#d6d3d1');
+      box(0, -2, 8, 4, 13, '#5f8f86', '#e7e5e4', '#d6d3d1');
+      break;
+    case 'cathedral':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(214, 211, 209, 0.5)', '#a8a29e', 0.86);
+      box(0, 1, 18, 8, 10, '#475569', '#d6c7a1', '#b8a57c');
+      box(-4, -2, 4, 4, 22, '#334155', '#d6c7a1', '#b8a57c');
+      box(4, -2, 4, 4, 22, '#334155', '#d6c7a1', '#b8a57c');
+      break;
+    case 'lighthouse': {
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(168, 162, 158, 0.45)', '#78716c', 0.7);
+      box(0, 0, 5, 3, 22, '#f5f5f4', '#f5f5f4', '#e7e5e4');
+      box(0, -1, 5, 3, 6, '#b91c1c', '#dc2626', '#b91c1c');
+      if (nightFactor > 0.2) glow(0, -26, 2.2 + 0.6 * Math.sin(timeSec * 3), 'rgba(254, 240, 138, 0.9)');
+      break;
+    }
+    case 'observation_tower':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(203, 213, 225, 0.45)', '#94a3b8', 0.78);
+      box(0, 0, 3, 2, 34, '#cbd5e1', '#e2e8f0', '#94a3b8');
+      box(0, -30, 9, 5, 4, '#1e293b', '#94a3b8', '#64748b');
+      if (litWin) glow(0, -36, 1.6, 'rgba(147, 197, 253, 0.95)');
+      break;
+    case 'service_plaza':
+      drawParcelPad(ctx, sx, sy, w, h, 'rgba(82, 82, 91, 0.55)', '#3f3f46', 0.9);
+      box(0, 2, 16, 8, 1.5, '#f97316', '#e5e7eb', '#d1d5db');
+      box(-5, 0, 6, 4, 5, civColor, '#e5e7eb', '#d1d5db');
+      if (litWin) glow(4, -2, 1.3, 'rgba(253, 224, 71, 0.9)');
+      break;
+    default:
+      return false;
+  }
+  return true;
 }

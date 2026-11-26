@@ -224,9 +224,9 @@ function assertValidBatch(batch: GeoBatch, label: string): void {
 
 describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', () => {
   it('R2: all 35 dynamic archetypes have finite geometry, grounded min.y, and articulated aLimb attributes', () => {
-    expect(ARCHETYPE_IDS.length).toBe(35);
+    expect(ARCHETYPE_IDS.length).toBe(68);
     const geos = createArchetypeGeometries();
-    const waterIds = new Set(['ferry', 'cargo_ship', 'boat', 'warship', 'kraken']);
+    const waterIds = new Set(['ferry', 'cargo_ship', 'boat', 'warship', 'aegis_cruiser', 'canoe', 'trireme', 'dreadnought', 'kraken', 'leviathan', 'abyssal_kraken', 'void_kraken']);
 
     for (const id of ARCHETYPE_IDS) {
       const g = geos[id];
@@ -313,21 +313,21 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
       ['builder', 24.5, 22.5, 'dynamic-worker'],
       ['scholar', 25.5, 22.5, 'dynamic-scholar'],
       ['priest', 26.5, 22.5, 'dynamic-priest'],
-      ['soldier', 27.5, 22.5, 'dynamic-soldier'],
-      ['sapper', 28.5, 22.5, 'dynamic-soldier'],
-      ['archer', 22.5, 23.5, 'dynamic-archer'],
-      ['ranger', 23.5, 23.5, 'dynamic-archer'],
+      ['soldier', 27.5, 22.5, 'dynamic-vanguard'],
+      ['sapper', 28.5, 22.5, 'dynamic-sapper'],
+      ['archer', 22.5, 23.5, 'dynamic-marksman'],
+      ['ranger', 23.5, 23.5, 'dynamic-ranger'],
       ['mage', 24.5, 23.5, 'dynamic-mage'],
-      ['cavalry', 25.5, 23.5, 'dynamic-cavalry'],
-      ['paladin', 26.5, 23.5, 'dynamic-cavalry'],
+      ['cavalry', 25.5, 23.5, 'dynamic-interceptor'],
+      ['paladin', 26.5, 23.5, 'dynamic-paladin'],
       ['avatar', 27.5, 23.5, 'dynamic-avatar'],
       ['wildlife', 28.5, 23.5, 'dynamic-wildlife'],
-      ['siege', 22.5, 24.5, 'dynamic-siege'],
+      ['siege', 22.5, 24.5, 'dynamic-pulse_artillery'],
       ['parade_float', 23.5, 24.5, 'dynamic-parade_float'],
-      ['dragon', 24.5, 24.5, 'dynamic-dragon'],
-      ['behemoth', 25.5, 24.5, 'dynamic-behemoth'],
-      ['warship', 22.5, 30.5, 'dynamic-warship'],
-      ['kraken', 25.5, 30.5, 'dynamic-kraken'],
+      ['dragon', 24.5, 24.5, 'dynamic-sky_drake'],
+      ['behemoth', 25.5, 24.5, 'dynamic-iron_colossus'],
+      ['warship', 22.5, 30.5, 'dynamic-aegis_cruiser'],
+      ['kraken', 25.5, 30.5, 'dynamic-abyssal_kraken'],
     ];
 
     for (const [role, x, y] of rolesAndCoords) {
@@ -872,6 +872,29 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
       'wildlife',
       'behemoth',
       'dragon',
+      'vanguard',
+      'marksman',
+      'sapper',
+      'ranger',
+      'raider',
+      'paladin',
+      'tribesman',
+      'hunter',
+      'hoplite',
+      'bowman',
+      'chariot',
+      'tribal_rider',
+      'wyrm',
+      'sky_drake',
+      'star_wyrm',
+      'earth_titan',
+      'iron_colossus',
+      'crystal_titan',
+      'ram',
+      'interceptor',
+      'celestial',
+      'starbow',
+      'pegasus',
     ] as const;
 
     const geos = createArchetypeGeometries();

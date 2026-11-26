@@ -5,43 +5,44 @@ import {
   centerCameraOnTile,
   screenToTileElevated,
   tileToScreenElevated,
-} from '../src/render/isoMath.ts';
-import { renderWorld } from '../src/render/sprites.ts';
-import { TerrainMeshCache } from '../src/render/terrainMesh.ts';
-import { getTextureAtlas } from '../src/render/textureAtlas.ts';
+} from '../render/isoMath.ts';
+import { renderWorld } from '../render/sprites.ts';
+import { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { getTextureAtlas } from '../render/textureAtlas.ts';
 import {
   BUILDING_BUILDERS,
   STRUCTURE_COVERAGE,
   assertStructureCoverage,
   buildBuildingsChunk,
-} from '../src/render3d/buildings3d.ts';
-import type { M2BuildingStructureType } from '../src/render3d/buildings/registry.ts';
-import type { ChunkBatches, ChunkBuildContext } from '../src/render3d/chunkTypes.ts';
+} from '../render3d/buildings3d.ts';
+import type { M2BuildingStructureType } from '../render3d/buildings/registry.ts';
+import type { ChunkBatches, ChunkBuildContext } from '../render3d/chunkTypes.ts';
 import {
   CHUNK,
   CHUNKS_PER_SIDE,
   ELEV_UNIT,
   WATER_Y,
   groundHeightAt,
-} from '../src/render3d/coords3d.ts';
-import { DynamicLayer3D } from '../src/render3d/dynamic3d.ts';
-import { GeoBatch } from '../src/render3d/geoKit.ts';
+} from '../render3d/coords3d.ts';
+import { DynamicLayer3D } from '../render3d/dynamic3d.ts';
+import { GeoBatch } from '../render3d/geoKit.ts';
 import {
   MAX_MIRACLE_RINGS,
   MAX_MIRACLE_TILES,
   buildMiracleHighlightInstances,
-} from '../src/render3d/renderer3d.ts';
-import { evaluateCitySystems } from '../src/sim/citySystems.ts';
+} from '../render3d/renderer3d.ts';
+import { evaluateCitySystems } from '../sim/citySystems.ts';
 import {
   STRUCTURE_DEFS,
   ZONE_META,
   getFixedMultiTileDims,
   isMultiTile2x2,
-} from '../src/sim/constants.ts';
-import { WorldState } from '../src/sim/engine.ts';
-import { planCorridorDrag, stepToCardinalDir8 } from '../src/sim/roadPlanner.ts';
-import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../src/sim/showcaseCity.ts';
+} from '../sim/constants.ts';
+import { WorldState } from '../sim/engine.ts';
+import { planCorridorDrag, stepToCardinalDir8 } from '../sim/roadPlanner.ts';
+import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import {
+  LEGACY_MAX_MAP_SIZE,
   MAP_SIZE,
   type CameraState,
   type Coord,
@@ -56,11 +57,21 @@ import {
   type ToolId,
   type UnitRole,
   type WorldSnapshot,
-} from '../src/types.ts';
+} from '../types.ts';
 
 // ---------------------------------------------------------------------------
 // Opaque-Box Snapshot Cache & Arena Setup Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Several tests were written when the map was larger (LEGACY_MAX_MAP_SIZE, the largest save still loaded) and probe
+ * tiles near its far edge as `<old coordinate> + SHIFT`. SHIFT moves those probes onto the real MAP_SIZE, keeping
+ * their distance from the far edge. LAST is the last valid tile index.
+ */
+const SHIFT = MAP_SIZE - LEGACY_MAX_MAP_SIZE;
+const LAST = MAP_SIZE - 1;
+/** Where a legacy save of `oldSize` tiles is embedded in the map (engine's migration centres it). */
+const legacyOffset = (oldSize: number): number => Math.floor((MAP_SIZE - oldSize) / 2);
 
 const SNAP_CACHE = new Map<string, WorldSnapshot>();
 
@@ -1190,11 +1201,12 @@ describe('Tier 1 — Feature Coverage', () => {
   });
 
   describe('F2 (R2) — 3D Building Designs, Grounding & Palette', () => {
-    it('T1-F2-01: enforces 61 BUILDING_BUILDERS in 74-type registry and validates all 10 modular buildings grounded in footprint', () => {
+    it('T1-F2-01: enforces one BUILDING_BUILDER per building-layer type in the registry and validates all 10 modular buildings grounded in footprint', () => {
       const cov = assertStructureCoverage();
-      expect(cov.total).toBe(74);
-      expect(cov.building).toBe(61);
-      expect(Object.keys(BUILDING_BUILDERS)).toHaveLength(61);
+      const layers = Object.values(STRUCTURE_COVERAGE);
+      expect(cov.total).toBe(layers.length);
+      expect(cov.building).toBe(layers.filter((l) => l === 'building').length);
+      expect(Object.keys(BUILDING_BUILDERS)).toHaveLength(cov.building);
       expect(STRUCTURE_COVERAGE.park).toBe('park');
 
       const y0 = ELEV_UNIT;
@@ -1283,10 +1295,10 @@ describe('Tier 1 — Feature Coverage', () => {
       }
     });
 
-    it('T1-F2-05: produces >= 55/61 distinct architectural signatures across BUILDING_BUILDERS', () => {
+    it('T1-F2-05: produces >= 90% distinct architectural signatures across BUILDING_BUILDERS', () => {
       const signatures = new Set<string>();
       const allKeys = Object.keys(BUILDING_BUILDERS) as M2BuildingStructureType[];
-      expect(allKeys).toHaveLength(61);
+      expect(allKeys).toHaveLength(assertStructureCoverage().building);
       for (const st of allKeys) {
         const b = inspectBuildingType(st);
         const w = (b.maxX - b.minX).toFixed(2);
@@ -1294,7 +1306,7 @@ describe('Tier 1 — Feature Coverage', () => {
         const d = (b.maxZ - b.minZ).toFixed(2);
         signatures.add(`${b.vertexCount}|${w}|${h}|${d}|${b.glassVerts > 0}|${b.metalVerts > 0}`);
       }
-      expect(signatures.size).toBeGreaterThanOrEqual(55);
+      expect(signatures.size).toBeGreaterThanOrEqual(Math.floor(allKeys.length * 0.9));
     });
 
     it('T1-F2-06: produces distinct era (1 vs 4) and DistrictArchTheme (brick_art_deco vs glass_metropolis) geometry', () => {
@@ -1552,39 +1564,38 @@ describe('Tier 1 — Feature Coverage', () => {
     });
   });
 
-  describe('F5 (R4) — Map Size +50% (288×288) & Gameplay Scaling', () => {
-    it('T1-F5-01: enforces MAP_SIZE === 288 (+50% over 192), SHOWCASE_OFFSET === 80, and CHUNKS_PER_SIDE === 18', () => {
-      expect(MAP_SIZE).toBe(288);
-      expect(SHOWCASE_OFFSET).toBe(80);
-      expect(CHUNKS_PER_SIDE).toBe(18);
+  describe('F5 (R4) — Map Size (MAP_SIZE×MAP_SIZE) & Gameplay Scaling', () => {
+    it('T1-F5-01: MAP_SIZE, SHOWCASE_OFFSET and CHUNKS_PER_SIDE are consistent with each other', () => {
+      expect(MAP_SIZE % CHUNK).toBe(0);
+      expect(CHUNKS_PER_SIDE).toBe(MAP_SIZE / CHUNK);
+      expect(SHOWCASE_OFFSET).toBe(Math.floor((MAP_SIZE - 128) / 2));
+      expect(LEGACY_MAX_MAP_SIZE).toBeGreaterThanOrEqual(MAP_SIZE);
     });
 
-    it('T1-F5-02: generates 288×288 grids and valid in-bounds capitals across all 4 map presets', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F5-02: generates MAP_SIZE×MAP_SIZE grids and valid in-bounds capitals across all 4 map presets', () => {
       for (const preset of ['living_pantheon', 'archipelago_realms', 'twin_continents', 'volcanic_caldera'] as const) {
         const w = createIsolatedWorld(preset, 2026);
-        expect(w.tiles).toHaveLength(288);
-        expect(w.tiles[0]).toHaveLength(288);
-        expect(w.tiles[287][287]).toBeDefined();
+        expect(w.tiles).toHaveLength(MAP_SIZE);
+        expect(w.tiles[0]).toHaveLength(MAP_SIZE);
+        expect(w.tiles[LAST][LAST]).toBeDefined();
         for (const civ of w.civs) {
           if (civ.capital) {
             expect(civ.capital.x).toBeGreaterThanOrEqual(0);
-            expect(civ.capital.x).toBeLessThan(288);
+            expect(civ.capital.x).toBeLessThan(MAP_SIZE);
             expect(civ.capital.y).toBeGreaterThanOrEqual(0);
-            expect(civ.capital.y).toBeLessThan(288);
+            expect(civ.capital.y).toBeLessThan(MAP_SIZE);
           }
         }
       }
     });
 
-    it('T1-F5-03: supports road drag, zoning, and building placement near both (5,5) and (275,275)', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F5-03: supports road drag, zoning, and building placement near both (5,5) and (243,243)', () => {
       const world = createIsolatedWorld();
       clearFlatArena(world, 2, 2, 12, 12, 1, 1, 'grass');
-      clearFlatArena(world, 268, 268, 14, 14, 1, 1, 'grass');
+      clearFlatArena(world, (268 + SHIFT), (268 + SHIFT), 14, 14, 1, 1, 'grass');
       world.infiniteMana = true;
 
-      for (const [ox, oy] of [[4, 5], [270, 274]] as const) {
+      for (const [ox, oy] of [[4, 5], [(270 + SHIFT), (274 + SHIFT)]] as const) {
         const plan = world.planCorridor({ tool: 'civ_road', start: { x: ox, y: oy }, end: { x: ox + 6, y: oy } });
         expect(plan.valid).toBe(true);
         expect(world.applyCorridorPlan(plan).appliedCount).toBeGreaterThan(0);
@@ -1596,15 +1607,14 @@ describe('Tier 1 — Feature Coverage', () => {
       }
     });
 
-    it('T1-F5-04: evaluateCitySystems and traffic solver operate cleanly for cities near (270,270)', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F5-04: evaluateCitySystems and traffic solver operate cleanly for cities near (238,238)', () => {
       const world = createIsolatedWorld();
-      clearFlatArena(world, 264, 264, 16, 16, 1, 1, 'grass');
-      placeStructureFixture(world, 268, 268, 'town_hall');
-      placeStructureFixture(world, 269, 268, 'road');
-      placeStructureFixture(world, 270, 268, 'road');
-      placeStructureFixture(world, 270, 269, 'house');
-      placeStructureFixture(world, 269, 269, 'market');
+      clearFlatArena(world, (264 + SHIFT), (264 + SHIFT), 16, 16, 1, 1, 'grass');
+      placeStructureFixture(world, (268 + SHIFT), (268 + SHIFT), 'town_hall');
+      placeStructureFixture(world, (269 + SHIFT), (268 + SHIFT), 'road');
+      placeStructureFixture(world, (270 + SHIFT), (268 + SHIFT), 'road');
+      placeStructureFixture(world, (270 + SHIFT), (269 + SHIFT), 'house');
+      placeStructureFixture(world, (269 + SHIFT), (269 + SHIFT), 'market');
       const report = evaluateCitySystems(world);
       expect(report.size).toBeGreaterThan(0);
       const civReport = report.get(1);
@@ -1614,15 +1624,14 @@ describe('Tier 1 — Feature Coverage', () => {
       expect(civReport!.roadTiles).toBeGreaterThanOrEqual(2);
     });
 
-    it('T1-F5-05: unit spawning and realtime/macro stepping function cleanly near (275,275)', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F5-05: unit spawning and realtime/macro stepping function cleanly near (243,243)', () => {
       const world = createIsolatedWorld();
-      clearFlatArena(world, 270, 270, 12, 12, 1, 1, 'grass');
-      spawnUnitFixture(world, 'villager', 274.5, 275.5, 1);
-      spawnUnitFixture(world, 'soldier', 275.5, 275.5, 1);
+      clearFlatArena(world, (270 + SHIFT), (270 + SHIFT), 12, 12, 1, 1, 'grass');
+      spawnUnitFixture(world, 'villager', (274.5 + SHIFT), (275.5 + SHIFT), 1);
+      spawnUnitFixture(world, 'soldier', (275.5 + SHIFT), (275.5 + SHIFT), 1);
       for (let i = 0; i < 5; i++) world.stepRealtime(0.2);
       world.stepWorldTick();
-      const near = world.units.filter((u) => u.x >= 270 && u.y >= 270);
+      const near = world.units.filter((u) => u.x >= (270 + SHIFT) && u.y >= (270 + SHIFT));
       expect(near.length).toBeGreaterThanOrEqual(2);
       for (const u of near) {
         expect(Number.isFinite(u.x)).toBe(true);
@@ -1630,71 +1639,68 @@ describe('Tier 1 — Feature Coverage', () => {
       }
     });
 
-    it('T1-F5-06: MIN_ZOOM <= 0.15 allows framing the full 288×288 world in a 1440×900 viewport', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F5-06: MIN_ZOOM <= 0.15 allows framing the full MAP_SIZE×MAP_SIZE world in a 1440×900 viewport', () => {
       expect(MIN_ZOOM).toBeLessThanOrEqual(0.15);
       const cam: CameraState = { x: 0, y: 0, zoom: MIN_ZOOM, rotation: 0 };
-      centerCameraOnTile(cam, 144, 144);
+      centerCameraOnTile(cam, MAP_SIZE / 2, MAP_SIZE / 2);
       const nw = tileToScreenElevated(0, 0, 1, cam, 1440, 900);
-      const se = tileToScreenElevated(287, 287, 1, cam, 1440, 900);
+      const se = tileToScreenElevated(LAST, LAST, 1, cam, 1440, 900);
       expect(nw.y).toBeGreaterThanOrEqual(-50);
       expect(se.y).toBeLessThanOrEqual(950);
     });
   });
 
-  describe('F6 (R4) — Save Compaction & Legacy 192→288 Migration', () => {
-    it('T1-F6-01: WorldState.serialize() for a 288×288 showcase world fits comfortably below 2.5 MB UTF-8', () => {
-      expect(MAP_SIZE).toBe(288);
+  describe('F6 (R4) — Save Compaction & Legacy 192→256 Migration', () => {
+    it('T1-F6-01: WorldState.serialize() for a MAP_SIZE×MAP_SIZE showcase world fits comfortably below 2.5 MB UTF-8', () => {
       const showcase = createShowcaseMetropolis();
       const json = showcase.serialize();
       const bytes = new TextEncoder().encode(json).byteLength;
       expect(bytes).toBeLessThan(2.5 * 1024 * 1024);
     });
 
-    it('T1-F6-02: 288×288 serialize() -> deserialize() round-trip preserves dimensions, structures, civs, units, and transitLines', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F6-02: MAP_SIZE×MAP_SIZE serialize() -> deserialize() round-trip preserves dimensions, structures, civs, units, and transitLines', () => {
       const showcase = createShowcaseMetropolis();
       const cap = showcase.getChosenCiv().capital!;
       const json = showcase.serialize();
       const restored = WorldState.deserialize(json);
-      expect(restored.tiles).toHaveLength(288);
-      expect(restored.tiles[0]).toHaveLength(288);
+      expect(restored.tiles).toHaveLength(MAP_SIZE);
+      expect(restored.tiles[0]).toHaveLength(MAP_SIZE);
       expect(restored.getChosenCiv().capital).toEqual(cap);
       expect(restored.transitLines.length).toBe(showcase.transitLines.length);
       expect(restored.units.length).toBeGreaterThan(0);
     });
 
-    it('T1-F6-03: legacy 192×192 snapshot deserializes and shifts structures by offset=48 into 288×288', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F6-03: legacy 192×192 snapshot deserializes and shifts structures by the centring offset into MAP_SIZE×MAP_SIZE', () => {
       const legacy = buildLegacySnapshot(192, { x: 20, y: 25, st: 'town_hall' });
       const migrated = WorldState.deserialize(JSON.stringify(legacy));
-      expect(migrated.tiles).toHaveLength(288);
-      expect(migrated.tiles[25 + 48][20 + 48].structure).toBe('town_hall');
+      expect(migrated.tiles).toHaveLength(MAP_SIZE);
+      const off = legacyOffset(192);
+      expect(migrated.tiles[25 + off][20 + off].structure).toBe('town_hall');
     });
 
-    it('T1-F6-04: legacy 128×128 snapshot deserializes and shifts multi-tile origin by offset=80 into 288×288', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F6-04: legacy 128×128 snapshot deserializes and shifts multi-tile origin by the centring offset into MAP_SIZE×MAP_SIZE', () => {
       const legacy = buildLegacySnapshot(128, { x: 30, y: 35, st: 'market' });
       const migrated = WorldState.deserialize(JSON.stringify(legacy));
-      expect(migrated.tiles).toHaveLength(288);
-      const mt = migrated.tiles[35 + 80][30 + 80];
+      expect(migrated.tiles).toHaveLength(MAP_SIZE);
+      const off = legacyOffset(128);
+      const mt = migrated.tiles[35 + off][30 + off];
       expect(mt.structure).toBe('market');
       if (mt.multiTileOrigin) {
-        expect(mt.multiTileOrigin).toEqual({ x: 110, y: 115 });
+        expect(mt.multiTileOrigin).toEqual({ x: 30 + off, y: 35 + off });
       }
     });
 
-    it('T1-F6-05: legacy 192×192 migration shifts civ capitals, cities, rallyPoint, units, weather, and transitLines by +48', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F6-05: legacy 192×192 migration shifts civ capitals, cities, rallyPoint, units, weather, and transitLines by the centring offset', () => {
       const legacy = buildLegacySnapshot(192);
       const migrated = WorldState.deserialize(JSON.stringify(legacy));
       const civ = migrated.getChosenCiv();
-      expect(civ.capital).toEqual({ x: 24 + 48, y: 28 + 48 });
-      expect(civ.rallyPoint).toEqual({ x: 26 + 48, y: 29 + 48 });
-      expect(migrated.units[0].x).toBeCloseTo(24.5 + 48, 2);
-      expect(migrated.units[0].y).toBeCloseTo(28.5 + 48, 2);
-      expect(migrated.weather[0].x).toBeCloseTo(25 + 48, 2);
-      expect(migrated.transitLines[0].from).toEqual({ x: 24 + 48, y: 28 + 48 });
+      const off = legacyOffset(192);
+      expect(civ.capital).toEqual({ x: 24 + off, y: 28 + off });
+      expect(civ.rallyPoint).toEqual({ x: 26 + off, y: 29 + off });
+      expect(migrated.units[0].x).toBeCloseTo(24.5 + off, 2);
+      expect(migrated.units[0].y).toBeCloseTo(28.5 + off, 2);
+      expect(migrated.weather[0].x).toBeCloseTo(25 + off, 2);
+      expect(migrated.transitLines[0].from).toEqual({ x: 24 + off, y: 28 + off });
     });
   });
 
@@ -1966,24 +1972,22 @@ describe('Tier 1 — Feature Coverage', () => {
   });
 
   describe('F8 (R6) — Wrath Placement, Showcase Capital & Stability', () => {
-    it('T1-F8-01: wrath powers apply cleanly at coordinates > 52 ((138,146) and (260,260)) without clamping to 52', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F8-01: wrath powers apply cleanly at coordinates > 52 ((138,146) and (228,228)) without clamping to 52', () => {
       const world = createIsolatedWorld();
       clearFlatArena(world, 130, 138, 16, 16, 1, 1, 'grass');
-      clearFlatArena(world, 252, 252, 16, 16, 1, 1, 'grass');
+      clearFlatArena(world, (252 + SHIFT), (252 + SHIFT), 16, 16, 1, 1, 'grass');
       world.infiniteMana = true;
 
       const r1 = world.applyToolToTiles('meteor_strike', [{ x: 138, y: 146 }]);
       expect(r1.appliedCount).toBeGreaterThan(0);
       expect(world.tiles[146][138].terrain).toBe('scorched');
 
-      const r2 = world.applyToolToTiles('volcano', [{ x: 260, y: 260 }]);
+      const r2 = world.applyToolToTiles('volcano', [{ x: (260 + SHIFT), y: (260 + SHIFT) }]);
       expect(r2.appliedCount).toBeGreaterThan(0);
-      expect(world.tiles[260][260].elevation).toBeGreaterThanOrEqual(3);
+      expect(world.tiles[(260 + SHIFT)][(260 + SHIFT)].elevation).toBeGreaterThanOrEqual(3);
     });
 
-    it('T1-F8-02: createShowcaseMetropolis() capital is centered past old 52 clamp ((132,142) at 288×288)', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F8-02: createShowcaseMetropolis() capital is centered past old 52 clamp (at MAP_SIZE×MAP_SIZE)', () => {
       const showcase = createShowcaseMetropolis();
       const cap = showcase.getChosenCiv().capital;
       expect(cap).not.toBeNull();
@@ -2010,8 +2014,7 @@ describe('Tier 1 — Feature Coverage', () => {
       }
     });
 
-    it('T1-F8-04: renderWorld overlayOnly:true across all 4 rotations on 288×288 has zero NaNs and balanced save/restore', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T1-F8-04: renderWorld overlayOnly:true across all 4 rotations on MAP_SIZE×MAP_SIZE has zero NaNs and balanced save/restore', () => {
       const showcase = createShowcaseMetropolis();
       const cap = showcase.getChosenCiv().capital!;
       const mock = createStrictMockCanvas2D();
@@ -2087,19 +2090,18 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
       expect(pV.coords.every((c) => c.x === 30)).toBe(true);
     });
 
-    it('T2-F1-03: drags touching (0,0) and (287,287) borders stay in bounds with no hook', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T2-F1-03: drags touching (0,0) and (255,255) borders stay in bounds with no hook', () => {
       const world = createIsolatedWorld();
       clearFlatArena(world, 0, 0, 12, 6, 1, 1, 'grass');
-      clearFlatArena(world, 276, 282, 12, 6, 1, 1, 'grass');
+      clearFlatArena(world, (276 + SHIFT), (282 + SHIFT), 12, 6, 1, 1, 'grass');
 
       const nw = world.planCorridor({ tool: 'civ_road', start: { x: 0, y: 1 }, end: { x: 8, y: 0 }, snap: true });
       expect(nw.valid).toBe(true);
       expect(nw.coords.every((c) => c.y === 1 && c.x >= 0 && c.x <= 8)).toBe(true);
 
-      const se = world.planCorridor({ tool: 'civ_road', start: { x: 279, y: 287 }, end: { x: 287, y: 286 }, snap: true });
+      const se = world.planCorridor({ tool: 'civ_road', start: { x: (279 + SHIFT), y: LAST }, end: { x: LAST, y: (286 + SHIFT) }, snap: true });
       expect(se.valid).toBe(true);
-      expect(se.coords.every((c) => c.y === 287 && c.x >= 279 && c.x <= 287)).toBe(true);
+      expect(se.coords.every((c) => c.y === LAST && c.x >= (279 + SHIFT) && c.x <= LAST)).toBe(true);
     });
 
     it('T2-F1-04: out-of-bounds drag coordinates clamp safely or return invalid without throwing', () => {
@@ -2304,19 +2306,18 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
       dyn.dispose();
     });
 
-    it('T2-F3-03: pedestrians near corners (1,1) and (286,286) ground cleanly without OOB errors', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T2-F3-03: pedestrians near corners (1,1) and (254,254) ground cleanly without OOB errors', () => {
       const world = createIsolatedWorld();
       clearWholeMap(world, 'grass', 1);
       spawnUnitFixture(world, 'villager', 1.2, 1.2, 1);
-      spawnUnitFixture(world, 'trader', 286.5, 286.5, 1);
+      spawnUnitFixture(world, 'trader', (286.5 + SHIFT), (286.5 + SHIFT), 1);
       const scene = new THREE.Scene();
       const dyn = new DynamicLayer3D(scene);
       invokeDynamicUpdate(dyn, world, 0.016, 1.0, 0.38, new THREE.Vector3(1.5, 0, 1.5), 32, 0);
       const c1 = collectDynamicStats(scene);
       expect(c1.allFinite).toBe(true);
       expect(c1.pedestrianInstances).toBeGreaterThanOrEqual(1);
-      invokeDynamicUpdate(dyn, world, 0.016, 1.1, 0.38, new THREE.Vector3(286.5, 0, 286.5), 32, 0);
+      invokeDynamicUpdate(dyn, world, 0.016, 1.1, 0.38, new THREE.Vector3((286.5 + SHIFT), 0, (286.5 + SHIFT)), 32, 0);
       const c2 = collectDynamicStats(scene);
       expect(c2.allFinite).toBe(true);
       expect(c2.pedestrianInstances).toBeGreaterThanOrEqual(1);
@@ -2460,11 +2461,10 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
     });
   });
 
-  describe('F5 (R4) Map 288×288 Boundaries', () => {
-    it('T2-F5-01: all 4 corner tiles (0,0), (287,0), (0,287), (287,287) exist with matching x/y indices', () => {
-      expect(MAP_SIZE).toBe(288);
+  describe('F5 (R4) Map MAP_SIZE×MAP_SIZE Boundaries', () => {
+    it('T2-F5-01: all 4 corner tiles (0,0), (255,0), (0,255), (255,255) exist with matching x/y indices', () => {
       const world = createIsolatedWorld();
-      for (const [x, y] of [[0, 0], [287, 0], [0, 287], [287, 287]] as const) {
+      for (const [x, y] of [[0, 0], [LAST, 0], [0, LAST], [LAST, LAST]] as const) {
         const t = world.tiles[y]?.[x];
         expect(t).toBeDefined();
         expect(t.x).toBe(x);
@@ -2472,7 +2472,7 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
       }
     });
 
-    it('T2-F5-02: out-of-bounds applyToolToTiles at (-1,-1) and (288,288) returns appliedCount=0 without throwing', () => {
+    it('T2-F5-02: out-of-bounds applyToolToTiles at (-1,-1) and (256,256) returns appliedCount=0 without throwing', () => {
       const world = createIsolatedWorld();
       world.infiniteMana = true;
       expect(world.applyToolToTiles('civ_road', [{ x: -1, y: -1 }]).appliedCount).toBe(0);
@@ -2480,11 +2480,10 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
     });
 
     it('T2-F5-03: tileToScreenElevated and screenToTileElevated round-trip at corners across rotations 0..3', () => {
-      expect(MAP_SIZE).toBe(288);
       const world = createIsolatedWorld();
       clearWholeMap(world, 'grass', 1);
       for (const rotation of [0, 1, 2, 3] as const) {
-        for (const [tx, ty] of [[0, 0], [144, 144], [287, 287]] as const) {
+        for (const [tx, ty] of [[0, 0], [MAP_SIZE / 2, MAP_SIZE / 2], [LAST, LAST]] as const) {
           const cam: CameraState = { x: 0, y: 0, zoom: 1.0, rotation };
           centerCameraOnTile(cam, tx, ty);
           const sc = tileToScreenElevated(tx, ty, 1, cam, 1280, 720);
@@ -2494,32 +2493,29 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
       }
     });
 
-    it('T2-F5-04: edge chunk (17,17) covering [272..287] builds 3D building geometry cleanly', () => {
-      expect(MAP_SIZE).toBe(288);
-      expect(CHUNKS_PER_SIDE).toBe(18);
+    it('T2-F5-04: the last chunk (far-corner edge) builds 3D building geometry cleanly', () => {
       const world = createIsolatedWorld();
       clearWholeMap(world, 'sand', 1);
-      placeStructureFixture(world, 286, 286, 'office_tower');
+      placeStructureFixture(world, (286 + SHIFT), (286 + SHIFT), 'office_tower');
       world.markAllRenderDirty();
       const mesh = new TerrainMeshCache();
       mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
-      const ctx = makeChunkCtx(world, mesh, 17, 17);
+      const ctx = makeChunkCtx(world, mesh, CHUNKS_PER_SIDE - 1, CHUNKS_PER_SIDE - 1);
       buildBuildingsChunk(ctx);
       const b = measureBatches(ctx.batches);
       expect(b.nonFinite).toBe(0);
       expect(b.triangleCount).toBeGreaterThanOrEqual(24);
     });
 
-    it('T2-F5-05: renderWorld centered on (285,285) at zoom=0.14 and zoom=2.8 produces zero non-finite calls', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T2-F5-05: renderWorld centered on (253,253) at zoom=0.14 and zoom=2.8 produces zero non-finite calls', () => {
       const world = createIsolatedWorld();
       const mock = createStrictMockCanvas2D();
       for (const zoom of [0.14, 2.8]) {
         const cam: CameraState = { x: 0, y: 0, zoom, rotation: 0 };
-        centerCameraOnTile(cam, 285, 285);
+        centerCameraOnTile(cam, (285 + SHIFT), (285 + SHIFT));
         mock.reset();
         renderWorld(mock.ctx, world, cam, 1280, 720, {
-          hoverTile: { x: 285, y: 285 },
+          hoverTile: { x: (285 + SHIFT), y: (285 + SHIFT) },
           selectedTile: null,
           previewTiles: [],
           previewCostFaith: 0,
@@ -2538,8 +2534,7 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
   });
 
   describe('F6 (R4) Save Compaction & Migration Boundaries', () => {
-    it('T2-F6-01: heavily built 288×288 world still serializes well below 5 MB localStorage quota (< 3.5 MB)', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T2-F6-01: heavily built MAP_SIZE×MAP_SIZE world still serializes well below 5 MB localStorage quota (< 3.5 MB)', () => {
       const world = createShowcaseMetropolis();
       for (let y = 10; y < 70; y += 2) {
         for (let x = 10; x < 70; x += 2) {
@@ -2552,25 +2547,24 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
       expect(bytes).toBeLessThan(3.5 * 1024 * 1024);
     });
 
-    it('T2-F6-02: legacy 192×192 snapshot with coastal water edge expands smoothly onto 288×288', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T2-F6-02: legacy 192×192 snapshot with coastal water edge expands smoothly onto MAP_SIZE×MAP_SIZE', () => {
       const legacy = buildLegacySnapshot(192);
       for (let y = 0; y < 192; y++) {
         legacy.tiles[y][191].elevation = 0;
         legacy.tiles[y][191].terrain = 'water';
       }
       const migrated = WorldState.deserialize(JSON.stringify(legacy));
-      expect(migrated.tiles).toHaveLength(288);
-      expect(migrated.tiles[48 + 50][48 + 191].terrain).toBe('water');
-      expect(migrated.tiles[48 + 50][48 + 192]).toBeDefined();
+      expect(migrated.tiles).toHaveLength(MAP_SIZE);
+      const off = legacyOffset(192);
+      expect(migrated.tiles[off + 50][off + 191].terrain).toBe('water');
+      expect(migrated.tiles[off + 50][off + 192]).toBeDefined();
     });
 
-    it('T2-F6-03: legacy 32×32 minimum snapshot expands cleanly onto 288×288 (offset=128)', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T2-F6-03: legacy 32×32 minimum snapshot expands cleanly onto MAP_SIZE×MAP_SIZE', () => {
       const legacy = buildLegacySnapshot(32, { x: 10, y: 12, st: 'shrine' });
       const migrated = WorldState.deserialize(JSON.stringify(legacy));
-      expect(migrated.tiles).toHaveLength(288);
-      expect(migrated.tiles[12 + 128][10 + 128].structure).toBe('shrine');
+      expect(migrated.tiles).toHaveLength(MAP_SIZE);
+      expect(migrated.tiles[12 + legacyOffset(32)][10 + legacyOffset(32)].structure).toBe('shrine');
     });
 
     it('T2-F6-04: malformed snapshot (invalid size or missing tiles) throws cleanly', () => {
@@ -2578,13 +2572,12 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
       expect(() => WorldState.deserialize('{"worldName":"bad"}')).toThrow(/Invalid IsoPantheon/);
     });
 
-    it('T2-F6-05: legacy 192×192 snapshot with multiTileOrigin near far edge shifts cleanly inside [0..287]', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T2-F6-05: legacy 192×192 snapshot with multiTileOrigin near far edge shifts cleanly inside the map', () => {
       const legacy = buildLegacySnapshot(192, { x: 188, y: 188, st: 'stadium' });
       const migrated = WorldState.deserialize(JSON.stringify(legacy));
-      const mt = migrated.tiles[188 + 48][188 + 48];
+      const mt = migrated.tiles[188 + legacyOffset(192)][188 + legacyOffset(192)];
       expect(mt.structure).toBe('stadium');
-      expect(mt.multiTileOrigin).toEqual({ x: 236, y: 236 });
+      expect(mt.multiTileOrigin).toEqual({ x: 188 + legacyOffset(192), y: 188 + legacyOffset(192) });
     });
   });
 
@@ -2652,12 +2645,11 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
   });
 
   describe('F8 (R6) Wrath & Stability Boundaries', () => {
-    it('T2-F8-01: spawn_kraken on deep water at (260,260) (>52) spawns near target without clamping to 52', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T2-F8-01: spawn_kraken on deep water at (228,228) (>52) spawns near target without clamping to 52', () => {
       const world = createIsolatedWorld();
-      clearFlatArena(world, 250, 250, 20, 20, null, 0, 'deep_water');
+      clearFlatArena(world, (250 + SHIFT), (250 + SHIFT), 20, 20, null, 0, 'deep_water');
       world.infiniteMana = true;
-      const res = world.applyToolToTiles('spawn_kraken', [{ x: 260, y: 260 }]);
+      const res = world.applyToolToTiles('spawn_kraken', [{ x: (260 + SHIFT), y: (260 + SHIFT) }]);
       expect(res.appliedCount).toBeGreaterThan(0);
       const kraken = world.units.find((u) => u.role === 'kraken');
       expect(kraken).toBeDefined();
@@ -2666,7 +2658,6 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
     });
 
     it('T2-F8-02: spawn_dragon and spawn_behemoth at (140,145) (>52) spawn near target coordinate', () => {
-      expect(MAP_SIZE).toBe(288);
       const world = createIsolatedWorld();
       clearFlatArena(world, 134, 138, 16, 16, 1, 1, 'grass');
       world.infiniteMana = true;
@@ -2678,14 +2669,13 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
       expect(behemoth!.y).toBeGreaterThan(100);
     });
 
-    it('T2-F8-03: renderWorld underground view at far corner (275,275) on 288×288 produces zero non-finite calls', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T2-F8-03: renderWorld underground view at far corner (243,243) on MAP_SIZE×MAP_SIZE produces zero non-finite calls', () => {
       const world = createIsolatedWorld();
-      world.tiles[275][275].waterPipe = true;
-      world.tiles[275][275].subwayTunnel = true;
+      world.tiles[(275 + SHIFT)][(275 + SHIFT)].waterPipe = true;
+      world.tiles[(275 + SHIFT)][(275 + SHIFT)].subwayTunnel = true;
       const mock = createStrictMockCanvas2D();
       const cam: CameraState = { x: 0, y: 0, zoom: 1.2, rotation: 0 };
-      centerCameraOnTile(cam, 275, 275);
+      centerCameraOnTile(cam, (275 + SHIFT), (275 + SHIFT));
       renderWorld(mock.ctx, world, cam, 1280, 720, {
         hoverTile: null,
         selectedTile: null,
@@ -2702,8 +2692,7 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
       expect(mock.saveDepth).toBe(0);
     });
 
-    it('T2-F8-04: 12 macro ticks on fresh 288×288 world produce zero NaN resource/population values', () => {
-      expect(MAP_SIZE).toBe(288);
+    it('T2-F8-04: 12 macro ticks on fresh MAP_SIZE×MAP_SIZE world produce zero NaN resource/population values', () => {
       const world = createIsolatedWorld();
       for (let i = 0; i < 12; i++) world.stepWorldTick();
       for (const civ of world.civs) {
@@ -2735,19 +2724,18 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
 // ===========================================================================
 
 describe('Tier 3 — Cross-Feature Combinations', () => {
-  it('T3-01 (F1×F5): straight cardinal drags with ±1 jitter at (270,270) and (8,8) on 288×288 stay hook-free', () => {
-    expect(MAP_SIZE).toBe(288);
+  it('T3-01 (F1×F5): straight cardinal drags with ±1 jitter at (238,238) and (8,8) on MAP_SIZE×MAP_SIZE stay hook-free', () => {
     const world = createIsolatedWorld();
     clearFlatArena(world, 4, 4, 20, 20, 1, 1, 'grass');
-    clearFlatArena(world, 260, 260, 22, 22, 1, 1, 'grass');
+    clearFlatArena(world, (260 + SHIFT), (260 + SHIFT), 22, 22, 1, 1, 'grass');
 
     const pNW = world.planCorridor({ tool: 'civ_road', start: { x: 8, y: 8 }, end: { x: 18, y: 7 }, snap: true });
     expect(pNW.valid).toBe(true);
     expect(pNW.coords.every((c) => c.y === 8)).toBe(true);
 
-    const pSE = world.planCorridor({ tool: 'civ_road', start: { x: 270, y: 270 }, end: { x: 269, y: 280 }, snap: true });
+    const pSE = world.planCorridor({ tool: 'civ_road', start: { x: (270 + SHIFT), y: (270 + SHIFT) }, end: { x: (269 + SHIFT), y: (280 + SHIFT) }, snap: true });
     expect(pSE.valid).toBe(true);
-    expect(pSE.coords.every((c) => c.x === 270)).toBe(true);
+    expect(pSE.coords.every((c) => c.x === (270 + SHIFT))).toBe(true);
   });
 
   it('T3-02 (F1×F4): straight road applyCorridorPlan + undo() + redo() preserves straight road and autoBuild=true', () => {
@@ -2769,20 +2757,19 @@ describe('Tier 3 — Cross-Feature Combinations', () => {
     expect(world.getChosenCiv().autoBuild).toBe(true);
   });
 
-  it('T3-03 (F2×F5): edge chunk (17,17) on 288×288 builds grounded house, office_tower, and coastal dock cleanly', () => {
-    expect(MAP_SIZE).toBe(288);
+  it('T3-03 (F2×F5): the last chunk on MAP_SIZE×MAP_SIZE builds grounded house, office_tower, and coastal dock cleanly', () => {
     const world = createIsolatedWorld();
     clearWholeMap(world, 'sand', 1);
-    placeStructureFixture(world, 274, 274, 'house');
-    placeStructureFixture(world, 278, 276, 'office_tower');
-    placeStructureFixture(world, 282, 280, 'dock');
-    world.tiles[281][282].elevation = 0;
-    world.tiles[281][282].terrain = 'water';
+    placeStructureFixture(world, (274 + SHIFT), (274 + SHIFT), 'house');
+    placeStructureFixture(world, (278 + SHIFT), (276 + SHIFT), 'office_tower');
+    placeStructureFixture(world, (282 + SHIFT), (280 + SHIFT), 'dock');
+    world.tiles[(281 + SHIFT)][(282 + SHIFT)].elevation = 0;
+    world.tiles[(281 + SHIFT)][(282 + SHIFT)].terrain = 'water';
     world.markAllRenderDirty();
 
     const mesh = new TerrainMeshCache();
     mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
-    const ctx = makeChunkCtx(world, mesh, 17, 17);
+    const ctx = makeChunkCtx(world, mesh, CHUNKS_PER_SIDE - 1, CHUNKS_PER_SIDE - 1);
     buildBuildingsChunk(ctx);
     const b = measureBatches(ctx.batches);
     expect(b.nonFinite).toBe(0);
@@ -2835,8 +2822,7 @@ describe('Tier 3 — Cross-Feature Combinations', () => {
     expect(mock.strokeCalls).toBeLessThanOrEqual(12);
   });
 
-  it('T3-05 (F4×F6): legacy 192×192 snapshot migrated to 288×288 retains autoBuild=true across macro ticks and undo', () => {
-    expect(MAP_SIZE).toBe(288);
+  it('T3-05 (F4×F6): legacy 192×192 snapshot migrated to MAP_SIZE×MAP_SIZE retains autoBuild=true across macro ticks and undo', () => {
     const legacy = buildLegacySnapshot(192, { x: 25, y: 25, st: 'town_hall' });
     const stripped: WorldSnapshot = {
       ...legacy,
@@ -2867,15 +2853,14 @@ describe('Tier 3 — Cross-Feature Combinations', () => {
     expect(hasActiveMiracleHighlight(world)).toBe(false);
   });
 
-  it('T3-07 (F7×F8): wrath (meteor_strike) and heal_shield at (250,250) (>52) apply at target and fade cleanly while paused', () => {
-    expect(MAP_SIZE).toBe(288);
+  it('T3-07 (F7×F8): wrath (meteor_strike) and heal_shield at (218,218) (>52) apply at target and fade cleanly while paused', () => {
     const world = createIsolatedWorld();
-    clearFlatArena(world, 244, 244, 14, 14, 1, 1, 'grass');
+    clearFlatArena(world, (244 + SHIFT), (244 + SHIFT), 14, 14, 1, 1, 'grass');
     world.units = [];
     world.infiniteMana = true;
-    expect(world.applyToolToTiles('meteor_strike', [{ x: 250, y: 250 }]).appliedCount).toBeGreaterThan(0);
-    expect(world.applyToolToTiles('heal_shield', [{ x: 247, y: 247 }]).appliedCount).toBeGreaterThan(0);
-    expect(world.tiles[250][250].terrain).toBe('scorched');
+    expect(world.applyToolToTiles('meteor_strike', [{ x: (250 + SHIFT), y: (250 + SHIFT) }]).appliedCount).toBeGreaterThan(0);
+    expect(world.applyToolToTiles('heal_shield', [{ x: (247 + SHIFT), y: (247 + SHIFT) }]).appliedCount).toBeGreaterThan(0);
+    expect(world.tiles[(250 + SHIFT)][(250 + SHIFT)].terrain).toBe('scorched');
     expect(hasActiveMiracleHighlight(world)).toBe(true);
     for (let i = 0; i < 30; i++) world.stepRealtime(0.1);
     expect(world.effects).toHaveLength(0);
@@ -2934,9 +2919,8 @@ describe('Tier 3 — Cross-Feature Combinations', () => {
 // ===========================================================================
 
 describe('Tier 4 — Real-World Application Scenarios', () => {
-  it('T4-01: Showcase Metropolis full-stack 288×288 daytime build (324 chunks + 3D people + zero 2D bleed)', () => {
-    expect(MAP_SIZE).toBe(288);
-    expect(SHOWCASE_OFFSET).toBe(80);
+  it('T4-01: Showcase Metropolis full-stack MAP_SIZE×MAP_SIZE daytime build (every chunk + 3D people + zero 2D bleed)', () => {
+    expect(SHOWCASE_OFFSET).toBe(Math.floor((MAP_SIZE - 128) / 2));
     const showcase = createShowcaseMetropolis();
     const cap = showcase.getChosenCiv().capital!;
     expect(cap.x).toBeGreaterThan(100);
@@ -2994,27 +2978,26 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
     expect(mock.nonFiniteArgs).toEqual([]);
   });
 
-  it('T4-02: Far-frontier city founding & expansion near (260,260) with autobuild + straight roads + amphitheater', () => {
-    expect(MAP_SIZE).toBe(288);
+  it('T4-02: Far-frontier city founding & expansion near (228,228) with autobuild + straight roads + amphitheater', () => {
     const world = createIsolatedWorld('living_pantheon', 2026, false);
-    clearFlatArena(world, 250, 250, 24, 24, 1, 1, 'grass');
+    clearFlatArena(world, (250 + SHIFT), (250 + SHIFT), 24, 24, 1, 1, 'grass');
     world.infiniteMana = true;
 
-    const r1 = world.planCorridor({ tool: 'civ_road', start: { x: 254, y: 260 }, end: { x: 268, y: 259 }, snap: true });
-    expect(r1.coords.every((c) => c.y === 260)).toBe(true);
+    const r1 = world.planCorridor({ tool: 'civ_road', start: { x: (254 + SHIFT), y: (260 + SHIFT) }, end: { x: (268 + SHIFT), y: (259 + SHIFT) }, snap: true });
+    expect(r1.coords.every((c) => c.y === (260 + SHIFT))).toBe(true);
     expect(world.applyCorridorPlan(r1).appliedCount).toBeGreaterThan(0);
 
-    const r2 = world.planCorridor({ tool: 'civ_road', start: { x: 260, y: 254 }, end: { x: 261, y: 268 }, snap: true });
-    expect(r2.coords.every((c) => c.x === 260)).toBe(true);
+    const r2 = world.planCorridor({ tool: 'civ_road', start: { x: (260 + SHIFT), y: (254 + SHIFT) }, end: { x: (261 + SHIFT), y: (268 + SHIFT) }, snap: true });
+    expect(r2.coords.every((c) => c.x === (260 + SHIFT))).toBe(true);
     expect(world.applyCorridorPlan(r2).appliedCount).toBeGreaterThan(0);
 
-    world.applyToolToTiles('civ_outpost', [{ x: 257, y: 257 }]);
-    world.applyToolToTiles('civ_culture', [{ x: 262, y: 257 }]);
-    world.applyToolToTiles('civ_market', [{ x: 257, y: 262 }]);
+    world.applyToolToTiles('civ_outpost', [{ x: (257 + SHIFT), y: (257 + SHIFT) }]);
+    world.applyToolToTiles('civ_culture', [{ x: (262 + SHIFT), y: (257 + SHIFT) }]);
+    world.applyToolToTiles('civ_market', [{ x: (257 + SHIFT), y: (262 + SHIFT) }]);
     world.applyToolToTiles('zone_res', [
-      { x: 255, y: 261 },
-      { x: 256, y: 261 },
-      { x: 257, y: 261 },
+      { x: (255 + SHIFT), y: (261 + SHIFT) },
+      { x: (256 + SHIFT), y: (261 + SHIFT) },
+      { x: (257 + SHIFT), y: (261 + SHIFT) },
     ]);
 
     for (let i = 0; i < 12; i++) world.stepWorldTick();
@@ -3031,7 +3014,7 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
 
     const mock = createStrictMockCanvas2D();
     const cam: CameraState = { x: 0, y: 0, zoom: 1.4, rotation: 0 };
-    centerCameraOnTile(cam, 260, 260);
+    centerCameraOnTile(cam, (260 + SHIFT), (260 + SHIFT));
     renderWorld(mock.ctx, world, cam, 1280, 720, {
       hoverTile: null,
       selectedTile: null,
@@ -3063,7 +3046,6 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
   });
 
   it('T4-03: Paused miracle & wrath intervention lifecycle (heal_shield, bless_fertility, sun_inspire, meteor_strike > 52)', () => {
-    expect(MAP_SIZE).toBe(288);
     const world = createIsolatedWorld();
     clearFlatArena(world, 130, 130, 28, 28, 1, 1, 'grass');
     world.units = [];
@@ -3135,16 +3117,15 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
     expect(mock.drawImageCalls).toBe(0);
   });
 
-  it('T4-04: Legacy 192×192 save migration into 288×288 + continued frontier road building & save compaction', () => {
-    expect(MAP_SIZE).toBe(288);
+  it('T4-04: Legacy 192×192 save migration into MAP_SIZE×MAP_SIZE + continued frontier road building & save compaction', () => {
     const legacy = buildLegacySnapshot(192, { x: 90, y: 90, st: 'market' });
     const migrated = WorldState.deserialize(JSON.stringify(legacy));
-    expect(migrated.tiles).toHaveLength(288);
-    expect(migrated.tiles[90 + 48][90 + 48].structure).toBe('market');
+    expect(migrated.tiles).toHaveLength(MAP_SIZE);
+    expect(migrated.tiles[90 + legacyOffset(192)][90 + legacyOffset(192)].structure).toBe('market');
     expect(migrated.getChosenCiv().autoBuild).toBe(true);
 
-    clearFlatArena(migrated, 240, 134, 20, 10, 1, 1, 'grass');
-    const road = migrated.planCorridor({ tool: 'civ_road', start: { x: 242, y: 138 }, end: { x: 256, y: 137 }, snap: true });
+    clearFlatArena(migrated, 240 + SHIFT, 134, 20, 10, 1, 1, 'grass');
+    const road = migrated.planCorridor({ tool: 'civ_road', start: { x: 242 + SHIFT, y: 138 }, end: { x: 256 + SHIFT, y: 137 }, snap: true });
     expect(road.coords.every((c) => c.y === 138)).toBe(true);
     expect(migrated.applyCorridorPlan(road).appliedCount).toBeGreaterThan(0);
 
@@ -3157,7 +3138,6 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
   });
 
   it('T4-05: End-to-end mixed gameplay stress (roads, zones, 10 miracles, undo/redo, serialize/deserialize)', () => {
-    expect(MAP_SIZE).toBe(288);
     const world = createIsolatedWorld('living_pantheon', 2026, false);
     clearFlatArena(world, 20, 20, 40, 40, 1, 1, 'grass');
     world.infiniteMana = true;
@@ -3194,7 +3174,7 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
     for (let i = 0; i < 8; i++) world.stepWorldTick();
 
     const roundTripped = WorldState.deserialize(world.serialize());
-    expect(roundTripped.tiles).toHaveLength(288);
+    expect(roundTripped.tiles).toHaveLength(MAP_SIZE);
     expect(roundTripped.getChosenCiv().autoBuild).toBe(true);
     for (const c of roundTripped.civs) {
       expect(Number.isFinite(c.population)).toBe(true);

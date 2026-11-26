@@ -784,7 +784,8 @@ export function castDivinePower(
       maxHp: 520,
       attack: 36,
       cooldown: 0,
-      era: 4,
+      // Monsters' era is display-only (no stat depends on it): match the summoner's age
+      era: chosenCiv.era,
       animPhase: 0,
       stateTimer: 0,
     });
@@ -811,7 +812,8 @@ export function castDivinePower(
       maxHp: 720,
       attack: 44,
       cooldown: 0,
-      era: 4,
+      // Monsters' era is display-only (no stat depends on it): match the summoner's age
+      era: chosenCiv.era,
       animPhase: 0,
       stateTimer: 0,
     });
@@ -868,7 +870,8 @@ export function castDivinePower(
       maxHp: 640,
       attack: 40,
       cooldown: 0,
-      era: 4,
+      // Monsters' era is display-only (no stat depends on it): match the summoner's age
+      era: chosenCiv.era,
       animPhase: 0,
       stateTimer: 0,
     });

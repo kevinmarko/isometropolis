@@ -38,7 +38,40 @@ export type ArchetypeId =
   | 'warship'
   | 'dragon'
   | 'behemoth'
-  | 'kraken';
+  | 'kraken'
+  | 'vanguard'
+  | 'marksman'
+  | 'sapper'
+  | 'ranger'
+  | 'raider'
+  | 'paladin'
+  | 'pulse_artillery'
+  | 'aegis_cruiser'
+  | 'tribesman'
+  | 'hunter'
+  | 'hoplite'
+  | 'bowman'
+  | 'chariot'
+  | 'ram'
+  | 'ballista'
+  | 'canoe'
+  | 'trireme'
+  | 'tribal_rider'
+  | 'wyrm'
+  | 'sky_drake'
+  | 'star_wyrm'
+  | 'earth_titan'
+  | 'iron_colossus'
+  | 'crystal_titan'
+  | 'leviathan'
+  | 'abyssal_kraken'
+  | 'void_kraken'
+  | 'interceptor'
+  | 'celestial'
+  | 'starbow'
+  | 'pegasus'
+  | 'solar_cannon'
+  | 'dreadnought';
 
 export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'sedan',
@@ -76,6 +109,39 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'dragon',
   'behemoth',
   'kraken',
+  'vanguard',
+  'marksman',
+  'sapper',
+  'ranger',
+  'raider',
+  'paladin',
+  'pulse_artillery',
+  'aegis_cruiser',
+  'tribesman',
+  'hunter',
+  'hoplite',
+  'bowman',
+  'chariot',
+  'ram',
+  'ballista',
+  'canoe',
+  'trireme',
+  'tribal_rider',
+  'wyrm',
+  'sky_drake',
+  'star_wyrm',
+  'earth_titan',
+  'iron_colossus',
+  'crystal_titan',
+  'leviathan',
+  'abyssal_kraken',
+  'void_kraken',
+  'interceptor',
+  'celestial',
+  'starbow',
+  'pegasus',
+  'solar_cannon',
+  'dreadnought',
 ] as const;
 
 export const POOL_CAPS: Record<ArchetypeId, number> = {
@@ -114,6 +180,39 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   dragon: 12,
   behemoth: 12,
   kraken: 12,
+  vanguard: 128,
+  marksman: 96,
+  sapper: 64,
+  ranger: 64,
+  raider: 96,
+  paladin: 32,
+  pulse_artillery: 24,
+  aegis_cruiser: 32,
+  tribesman: 128,
+  hunter: 96,
+  hoplite: 128,
+  bowman: 96,
+  chariot: 48,
+  ram: 24,
+  ballista: 24,
+  canoe: 32,
+  trireme: 32,
+  tribal_rider: 48,
+  wyrm: 12,
+  sky_drake: 12,
+  star_wyrm: 12,
+  earth_titan: 12,
+  iron_colossus: 12,
+  crystal_titan: 12,
+  leviathan: 12,
+  abyssal_kraken: 12,
+  void_kraken: 12,
+  interceptor: 64,
+  celestial: 128,
+  starbow: 96,
+  pegasus: 48,
+  solar_cannon: 24,
+  dreadnought: 32,
 };
 
 /** Whether an archetype uses instanceColor tinting (only vertices with aTint > 0 are multiplied). */
@@ -153,6 +252,39 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   dragon: false,
   behemoth: false,
   kraken: false,
+  vanguard: true,
+  marksman: true,
+  sapper: true,
+  ranger: true,
+  raider: true,
+  paladin: true,
+  pulse_artillery: true,
+  aegis_cruiser: true,
+  tribesman: true,
+  hunter: true,
+  hoplite: true,
+  bowman: true,
+  chariot: true,
+  ram: true,
+  ballista: true,
+  canoe: true,
+  trireme: true,
+  tribal_rider: true,
+  wyrm: false, // monster: never realm-tinted
+  sky_drake: false,
+  star_wyrm: false,
+  earth_titan: false,
+  iron_colossus: false,
+  crystal_titan: false,
+  leviathan: false,
+  abyssal_kraken: false,
+  void_kraken: false,
+  interceptor: true,
+  celestial: true,
+  starbow: true,
+  pegasus: true,
+  solar_cannon: true,
+  dreadnought: true,
 };
 
 /** Whether an archetype uses per-instance `aSwing` limb animation in the vertex shader. */
@@ -192,6 +324,39 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   dragon: true,
   behemoth: true,
   kraken: true,
+  vanguard: true,
+  marksman: true,
+  sapper: true,
+  ranger: true,
+  raider: true,
+  paladin: true,
+  pulse_artillery: false, // static, like the solar cannon
+  aegis_cruiser: true,
+  tribesman: true,
+  hunter: true,
+  hoplite: true,
+  bowman: true,
+  chariot: true,
+  ram: true,
+  ballista: false, // static (no moving parts)
+  canoe: true,
+  trireme: true,
+  tribal_rider: true,
+  wyrm: true,
+  sky_drake: true,
+  star_wyrm: true,
+  earth_titan: true,
+  iron_colossus: true,
+  crystal_titan: true,
+  leviathan: true,
+  abyssal_kraken: true,
+  void_kraken: true,
+  interceptor: true,
+  celestial: true,
+  starbow: true,
+  pegasus: true,
+  solar_cannon: false, // static, like the cannon
+  dreadnought: true,
 };
 
 export type LayerHint = 'surface' | 'elevated' | 'rail' | 'water' | 'air';

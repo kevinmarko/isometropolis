@@ -162,43 +162,57 @@
 
       <!-- Main 3-Column Workspace -->
       <div class="workspace">
-        <!-- Left 64px Warm Graphite & Brass Icon Rail + Popover Flyouts -->
+        <!-- Left 64px Warm Graphite & Brass Icon Rail + 6 Context-Smart Popover Flyouts -->
         <aside class="left-dock" aria-label="Tool categories and powers">
           <div id="build-toolbar" class="icon-rail-shell">
             <nav class="icon-rail" aria-label="Build categories">
+              <button type="button" id="rail-btn-search" class="rail-btn rail-search-btn" popovertarget="flyout-search" style="--rail-anchor:--ra-search" title="Quick Tool Finder — Search all 106 tools (Ctrl/⌘+K)">
+                <span class="rail-ico" aria-hidden="true">🔎</span>
+                <span class="rail-lbl">Find</span>
+              </button>
               <button type="button" id="rail-btn-inspect" class="rail-btn" data-rail-cat="inspect" data-active-cat="true" popovertarget="flyout-inspect" style="--rail-anchor:--ra-inspect" title="Inspect, Camera &amp; Commands">
                 <span class="rail-ico" aria-hidden="true">🔍</span>
                 <span class="rail-lbl">Inspect</span>
               </button>
-              <button type="button" id="rail-btn-zones" class="rail-btn" data-rail-cat="zones" popovertarget="flyout-zones" style="--rail-anchor:--ra-zones" title="RCI Zones &amp; Districts">
+              <button type="button" id="rail-btn-zones" class="rail-btn" data-rail-cat="zones" popovertarget="flyout-zones" style="--rail-anchor:--ra-zones" title="RCI Zones, Districts &amp; Architect Direct Plop">
                 <span class="rail-ico" aria-hidden="true">🟩</span>
                 <span class="rail-lbl">Zones</span>
               </button>
-              <button type="button" id="rail-btn-roads" class="rail-btn" data-rail-cat="roads" popovertarget="flyout-roads" style="--rail-anchor:--ra-roads" title="Roads, Highways, Interchanges &amp; Bridges">
+              <button type="button" id="rail-btn-roads" class="rail-btn" data-rail-cat="roads" popovertarget="flyout-roads" style="--rail-anchor:--ra-roads" title="Smart Road Corridor, Bridges, Tunnels &amp; Highways">
                 <span class="rail-ico" aria-hidden="true">🛣️</span>
                 <span class="rail-lbl">Roads</span>
               </button>
-              <button type="button" id="rail-btn-transit" class="rail-btn" data-rail-cat="transit" popovertarget="flyout-transit" style="--rail-anchor:--ra-transit" title="Rail, Subway, El-Rail, Trams, Ferries &amp; Freight">
+              <button type="button" id="rail-btn-transit" class="rail-btn" data-rail-cat="transit" popovertarget="flyout-transit" style="--rail-anchor:--ra-transit" title="Rail, Subway, Bus, Ferries, Seaports &amp; Canals">
                 <span class="rail-ico" aria-hidden="true">🚇</span>
                 <span class="rail-lbl">Transit</span>
               </button>
-              <button type="button" id="rail-btn-build" class="rail-btn" data-rail-cat="build" popovertarget="flyout-build" style="--rail-anchor:--ra-build" title="Housing, Commerce, Offices &amp; Industry">
-                <span class="rail-ico" aria-hidden="true">🏘️</span>
-                <span class="rail-lbl">Build</span>
-              </button>
-              <button type="button" id="rail-btn-civic" class="rail-btn" data-rail-cat="civic" popovertarget="flyout-civic" style="--rail-anchor:--ra-civic" title="Civic Services, Landmarks, Faith &amp; Defense">
+              <button type="button" id="rail-btn-civic" class="rail-btn" data-rail-cat="civic" popovertarget="flyout-civic" style="--rail-anchor:--ra-civic" title="Civic Utilities, Services, Wonders &amp; Defense">
                 <span class="rail-ico" aria-hidden="true">🏛️</span>
-                <span class="rail-lbl">Civic/War</span>
+                <span class="rail-lbl">Civic</span>
               </button>
-              <button type="button" id="rail-btn-terraform" class="rail-btn" data-rail-cat="terraform" popovertarget="flyout-terraform" style="--rail-anchor:--ra-terraform" title="Terrain Brush, Level, Smooth &amp; Carve River">
-                <span class="rail-ico" aria-hidden="true">⛰️</span>
-                <span class="rail-lbl">Terrain</span>
-              </button>
-              <button type="button" id="rail-btn-miracles" class="rail-btn" data-rail-cat="miracles" popovertarget="flyout-miracles" style="--rail-anchor:--ra-miracles" title="Divine Blessings, Wrath &amp; Mythic Bosses">
+              <button type="button" id="rail-btn-miracles" class="rail-btn" data-rail-cat="miracles" popovertarget="flyout-miracles" style="--rail-anchor:--ra-miracles" title="Pantheon &amp; Earth — Terraforming, Blessings &amp; Wrath">
                 <span class="rail-ico" aria-hidden="true">⚡</span>
-                <span class="rail-lbl">Miracles</span>
+                <span class="rail-lbl">Pantheon</span>
               </button>
             </nav>
+
+            <!-- Quick Tool Finder Popover -->
+            <div id="flyout-search" popover="auto" class="tool-search-popover" style="--rail-anchor:--ra-search" aria-label="Quick tool search">
+              <div class="flyout-head">
+                <span>🔎 Quick Tool Finder</span>
+                <button type="button" class="close-x" popovertarget="flyout-search" popovertargetaction="hide" aria-label="Close Quick Tool Finder">✕</button>
+              </div>
+              <label for="tool-quick-search" class="visually-hidden">Search all 106 tools</label>
+              <input
+                id="tool-quick-search"
+                type="search"
+                class="tool-search-input"
+                placeholder="Search bridge, subway, power, wonder…"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <div id="tool-search-results" class="tool-search-results" role="region" aria-label="Matching tools"></div>
+            </div>
 
             <!-- Flyout 1: Inspect, Squad & Demolish -->
             <div id="flyout-inspect" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-inspect" aria-label="Inspect and Command tools">
@@ -210,17 +224,11 @@
                 <button type="button" data-tool="inspect" aria-pressed="true" title="Inspect world (I)">
                   <span class="t-ico" aria-hidden="true">🔍</span><span class="t-lbl">Inspect</span>
                 </button>
-                <button type="button" data-tool="pan" aria-pressed="false" title="Pan camera (H)">
-                  <span class="t-ico" aria-hidden="true">✋</span><span class="t-lbl">Pan</span>
+                <button type="button" data-tool="smite_clear" aria-pressed="false" title="Clear trees/ruins/buildings (X)">
+                  <span class="t-ico" aria-hidden="true">💥</span><span class="t-lbl">Demolish</span>
                 </button>
                 <button type="button" data-tool="command_units" aria-pressed="false" title="Squad Command — Drag box to select regiments">
                   <span class="t-ico" aria-hidden="true">🎖️</span><span class="t-lbl">Command</span>
-                </button>
-                <button type="button" data-tool="rally_banner" aria-pressed="false" title="Rally Chosen troops (5⚡, B)">
-                  <span class="t-ico" aria-hidden="true">🚩</span><span class="t-lbl">Rally 5⚡</span>
-                </button>
-                <button type="button" data-tool="smite_clear" aria-pressed="false" title="Clear trees/ruins/buildings (X)">
-                  <span class="t-ico" aria-hidden="true">💥</span><span class="t-lbl">Demolish</span>
                 </button>
                 <button type="button" id="flyout-btn-follow-cam" class="flyout-action-btn" title="Ride a Bus, Tram, Train, Ferry or Ship (Shift+F)">
                   <span class="t-ico" aria-hidden="true">🎥</span><span class="t-lbl">Follow-Cam</span>
@@ -229,9 +237,20 @@
                   <span class="t-ico" aria-hidden="true">📷</span><span class="t-lbl">Photo Mode</span>
                 </button>
               </div>
+              <details class="smart-subpalette">
+                <summary>🚩 Camera Pan &amp; Rally (2)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Camera pan and rally banner" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="pan" aria-pressed="false" title="Pan camera (H)">
+                    <span class="t-ico" aria-hidden="true">✋</span><span class="t-lbl">Pan</span>
+                  </button>
+                  <button type="button" data-tool="rally_banner" aria-pressed="false" title="Rally Chosen troops (5⚡, B)">
+                    <span class="t-ico" aria-hidden="true">🚩</span><span class="t-lbl">Rally 5⚡</span>
+                  </button>
+                </div>
+              </details>
             </div>
 
-            <!-- Flyout 2: Zones & Districts -->
+            <!-- Flyout 2: Zones, Districts & Architect Direct Plop -->
             <div id="flyout-zones" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-zones" aria-label="Zoning and District tools">
               <div class="flyout-head">
                 <span>🟩 Zoning &amp; Districts</span>
@@ -269,41 +288,73 @@
                   <span class="t-ico" aria-hidden="true">🧹</span><span class="t-lbl">District-</span>
                 </button>
               </div>
+              <details class="smart-subpalette">
+                <summary>🏗️ Architect Direct Plop (14)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Architect direct plop structures" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_house" aria-pressed="false" title="Cottage Dwelling (Z)">
+                    <span class="t-ico" aria-hidden="true">🏘️</span><span class="t-lbl">House</span>
+                  </button>
+                  <button type="button" data-tool="civ_townhouse" aria-pressed="false" title="Row Townhouse — Tier II">
+                    <span class="t-ico" aria-hidden="true">🏠</span><span class="t-lbl">Townhouse</span>
+                  </button>
+                  <button type="button" data-tool="civ_villa" aria-pressed="false" title="Garden Villa — Tier II">
+                    <span class="t-ico" aria-hidden="true">🏡</span><span class="t-lbl">Villa</span>
+                  </button>
+                  <button type="button" data-tool="civ_apartment" aria-pressed="false" title="Apartment High-Rise — Tier III">
+                    <span class="t-ico" aria-hidden="true">🏢</span><span class="t-lbl">High-Rise</span>
+                  </button>
+                  <button type="button" data-tool="civ_market" aria-pressed="false" title="Market or Harbor Dock (M)">
+                    <span class="t-ico" aria-hidden="true">⛵</span><span class="t-lbl">Mkt/Dock</span>
+                  </button>
+                  <button type="button" data-tool="civ_tavern" aria-pressed="false" title="Inn &amp; Tavern">
+                    <span class="t-ico" aria-hidden="true">🍺</span><span class="t-lbl">Tavern</span>
+                  </button>
+                  <button type="button" data-tool="civ_bank" aria-pressed="false" title="Merchant Bank">
+                    <span class="t-ico" aria-hidden="true">🏦</span><span class="t-lbl">Bank</span>
+                  </button>
+                  <button type="button" data-tool="civ_emporium" aria-pressed="false" title="Grand Emporium">
+                    <span class="t-ico" aria-hidden="true">🏬</span><span class="t-lbl">Emporium</span>
+                  </button>
+                  <button type="button" data-tool="civ_office" aria-pressed="false" title="High-Tech Office Tower (Age III+)">
+                    <span class="t-ico" aria-hidden="true">💼</span><span class="t-lbl">Office</span>
+                  </button>
+                  <button type="button" data-tool="civ_farm" aria-pressed="false" title="Wheat Farm (F)">
+                    <span class="t-ico" aria-hidden="true">🌾</span><span class="t-lbl">Farm</span>
+                  </button>
+                  <button type="button" data-tool="civ_industry" aria-pressed="false" title="Lumber Mill or Ore Mine">
+                    <span class="t-ico" aria-hidden="true">⛏️</span><span class="t-lbl">Mill/Mine</span>
+                  </button>
+                  <button type="button" data-tool="civ_workshop" aria-pressed="false" title="Artisan Workshop">
+                    <span class="t-ico" aria-hidden="true">🪚</span><span class="t-lbl">Workshop</span>
+                  </button>
+                  <button type="button" data-tool="civ_warehouse" aria-pressed="false" title="Supply Warehouse">
+                    <span class="t-ico" aria-hidden="true">📦</span><span class="t-lbl">Warehouse</span>
+                  </button>
+                  <button type="button" data-tool="civ_factory" aria-pressed="false" title="Heavy Manufactory">
+                    <span class="t-ico" aria-hidden="true">🏭</span><span class="t-lbl">Factory</span>
+                  </button>
+                </div>
+              </details>
             </div>
 
-            <!-- Flyout 3: Roads, Bridges & Highways -->
+            <!-- Flyout 3: Smart Roads, Bridges, Tunnels & Highways -->
             <div id="flyout-roads" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-roads" aria-label="Road, Highway and Bridge tools">
               <div class="flyout-head">
-                <span>🛣️ Roads &amp; Highways</span>
+                <span>🛣️ Smart Roads &amp; Highways</span>
                 <button type="button" class="close-x" popovertarget="flyout-roads" popovertargetaction="hide" aria-label="Close Roads flyout">✕</button>
               </div>
               <div role="toolbar" focusgroup="toolbar wrap" aria-label="Road corridors" aria-controls="city-canvas" class="tool-group">
-                <button type="button" data-tool="civ_road" aria-pressed="false" title="Road / Bridge / Tunnel (R) — Drag 90° L, 45° diag, Shift=straight lock, Alt=ring">
-                  <span class="t-ico" aria-hidden="true">🛤️</span><span class="t-lbl">Road</span>
+                <button type="button" data-tool="civ_road" aria-pressed="false" title="Smart Corridor: Road / Bridge / Tunnel (R) — Auto-bridges water &amp; bores mountain tunnels">
+                  <span class="t-ico" aria-hidden="true">🛤️</span><span class="t-lbl">Smart Road</span>
                 </button>
-                <button type="button" data-tool="civ_highway" aria-pressed="false" title="2-Tile Twin Elevated Expressway over streets, rivers &amp; rails (Age III+)">
-                  <span class="t-ico" aria-hidden="true">🛣️</span><span class="t-lbl">El-Hwy 2×</span>
-                </button>
-                <button type="button" data-tool="civ_highway_ramp" aria-pressed="false" title="Highway On/Off Ramp (Age III+) — R rotates">
-                  <span class="t-ico" aria-hidden="true">↗️</span><span class="t-lbl">Hwy Ramp</span>
-                </button>
-                <button type="button" data-tool="civ_interchange_t" aria-pressed="false" title="3×3 T-Interchange (Age III+) — R rotates">
-                  <span class="t-ico" aria-hidden="true">🔀</span><span class="t-lbl">T-Intch 3×3</span>
-                </button>
-                <button type="button" data-tool="civ_interchange_clover" aria-pressed="false" title="4×4 Full Cloverleaf Interchange (Age IV+) — R rotates">
-                  <span class="t-ico" aria-hidden="true">✳️</span><span class="t-lbl">Clover 4×4</span>
+                <button type="button" data-tool="civ_service_plaza" aria-pressed="false" title="Motorway Service Plaza (Age III+) — place beside a highway, ramp or interchange; earns Gold from highway traffic">
+                  <span class="t-ico" aria-hidden="true">⛽</span><span class="t-lbl">Services</span>
                 </button>
                 <button type="button" data-tool="civ_roundabout" aria-pressed="false" title="Traffic Roundabout — Cuts junction signal wait -75%">
                   <span class="t-ico" aria-hidden="true">🔄</span><span class="t-lbl">Roundabout</span>
                 </button>
-                <button type="button" data-tool="civ_toll_booth" aria-pressed="false" title="Toll Plaza Gantry (Age II+) — Collects Gold from passing cars">
-                  <span class="t-ico" aria-hidden="true">🚧</span><span class="t-lbl">Toll Booth</span>
-                </button>
-                <button type="button" data-tool="civ_wall" aria-pressed="false" title="City Wall ramparts (4🪵 6🪨)">
-                  <span class="t-ico" aria-hidden="true">🧱</span><span class="t-lbl">Wall</span>
-                </button>
-                <button type="button" data-tool="civ_gate" aria-pressed="false" title="City Gate conducting roads through walls">
-                  <span class="t-ico" aria-hidden="true">⛩️</span><span class="t-lbl">Gate</span>
+                <button type="button" data-tool="civ_highway" aria-pressed="false" title="2-Tile Twin Elevated Expressway over streets, rivers &amp; rails (Age III+)">
+                  <span class="t-ico" aria-hidden="true">🛣️</span><span class="t-lbl">El-Hwy 2×</span>
                 </button>
                 <button type="button" id="btn-road-ring-mode" class="flyout-action-btn" aria-pressed="false" title="Toggle Perimeter Block Ring Drag ([▭ Ring] / Alt+Drag)">
                   <span class="t-ico" aria-hidden="true">▭</span><span class="t-lbl">Block Ring</span>
@@ -334,6 +385,29 @@
                   <button type="button" data-road-zone="industrial" aria-pressed="false">🟨 Ind</button>
                 </div>
               </div>
+              <details class="smart-subpalette">
+                <summary>🔀 Interchanges, Tolls &amp; Walls (6)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Interchanges, tolls and walls" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_highway_ramp" aria-pressed="false" title="Highway On/Off Ramp (Age III+) — R rotates">
+                    <span class="t-ico" aria-hidden="true">↗️</span><span class="t-lbl">Hwy Ramp</span>
+                  </button>
+                  <button type="button" data-tool="civ_interchange_t" aria-pressed="false" title="3×3 T-Interchange (Age III+) — R rotates">
+                    <span class="t-ico" aria-hidden="true">🔀</span><span class="t-lbl">T-Intch 3×3</span>
+                  </button>
+                  <button type="button" data-tool="civ_interchange_clover" aria-pressed="false" title="4×4 Full Cloverleaf Interchange (Age IV+) — R rotates">
+                    <span class="t-ico" aria-hidden="true">✳️</span><span class="t-lbl">Clover 4×4</span>
+                  </button>
+                  <button type="button" data-tool="civ_toll_booth" aria-pressed="false" title="Toll Plaza Gantry (Age II+) — Collects Gold from passing cars">
+                    <span class="t-ico" aria-hidden="true">🚧</span><span class="t-lbl">Toll Booth</span>
+                  </button>
+                  <button type="button" data-tool="civ_wall" aria-pressed="false" title="City Wall ramparts (4🪵 6🪨)">
+                    <span class="t-ico" aria-hidden="true">🧱</span><span class="t-lbl">Wall</span>
+                  </button>
+                  <button type="button" data-tool="civ_gate" aria-pressed="false" title="City Gate conducting roads through walls">
+                    <span class="t-ico" aria-hidden="true">⛩️</span><span class="t-lbl">Gate</span>
+                  </button>
+                </div>
+              </details>
             </div>
 
             <!-- Flyout 4: Multi-Modal Transit & Maritime -->
@@ -346,23 +420,11 @@
                 <button type="button" data-tool="civ_rail" aria-pressed="false" title="Surface Railroad Track / Bridge (Age II+)">
                   <span class="t-ico" aria-hidden="true">🚆</span><span class="t-lbl">Rail Track</span>
                 </button>
-                <button type="button" data-tool="civ_el_rail" aria-pressed="false" title="Elevated Rail Over Roads (Age III+)">
-                  <span class="t-ico" aria-hidden="true">🚝</span><span class="t-lbl">El-Rail</span>
-                </button>
                 <button type="button" data-tool="civ_subway" aria-pressed="false" title="Subway Tunnel Bore (Age III+)">
                   <span class="t-ico" aria-hidden="true">🕳️</span><span class="t-lbl">Subway Line</span>
                 </button>
-                <button type="button" data-tool="civ_transit_portal" aria-pressed="false" title="Subway-to-Rail Portal Ramp (Age III+)">
-                  <span class="t-ico" aria-hidden="true">⛩️</span><span class="t-lbl">Rail Portal</span>
-                </button>
-                <button type="button" data-tool="civ_transit" aria-pressed="false" title="Bus &amp; Tram Depot (Age II+)">
-                  <span class="t-ico" aria-hidden="true">🚌</span><span class="t-lbl">Bus Depot</span>
-                </button>
                 <button type="button" data-tool="civ_bus_stop" aria-pressed="false" title="Curbside Bus Shelter on existing street">
                   <span class="t-ico" aria-hidden="true">🚏</span><span class="t-lbl">Bus Stop</span>
-                </button>
-                <button type="button" data-tool="civ_tram_stop" aria-pressed="false" title="Streetcar Tram Platform (Age II+)">
-                  <span class="t-ico" aria-hidden="true">🚋</span><span class="t-lbl">Tram Stop</span>
                 </button>
                 <button type="button" data-tool="civ_train_station" aria-pressed="false" title="Passenger Rail Station (Age II+)">
                   <span class="t-ico" aria-hidden="true">🚉</span><span class="t-lbl">Train Stn</span>
@@ -373,83 +435,48 @@
                 <button type="button" data-tool="civ_parking" aria-pressed="false" title="Park-and-Ride Garage (Age II+)">
                   <span class="t-ico" aria-hidden="true">🅿️</span><span class="t-lbl">Park &amp; Ride</span>
                 </button>
-                <button type="button" data-tool="civ_freight_depot" aria-pressed="false" title="2×1 Freight Rail Terminal (Age II+) — Offloads truck freight">
-                  <span class="t-ico" aria-hidden="true">📦</span><span class="t-lbl">Freight 2×1</span>
-                </button>
                 <button type="button" data-tool="civ_ferry_terminal" aria-pressed="false" title="Passenger Ferry Terminal (Age II+)">
                   <span class="t-ico" aria-hidden="true">⛴️</span><span class="t-lbl">Ferry Pier</span>
                 </button>
                 <button type="button" data-tool="civ_cargo_seaport" aria-pressed="false" title="2×2 Deepwater Cargo Seaport (Age III+)">
                   <span class="t-ico" aria-hidden="true">🚢</span><span class="t-lbl">Seaport 2×2</span>
                 </button>
-                <button type="button" data-tool="civ_airdock" aria-pressed="false" title="Sky Harbor (Age IV+)">
-                  <span class="t-ico" aria-hidden="true">🎈</span><span class="t-lbl">Skyport</span>
-                </button>
-                <button type="button" data-tool="civ_canal" aria-pressed="false" title="Navigable Canal (Age II+)">
-                  <span class="t-ico" aria-hidden="true">🛶</span><span class="t-lbl">Canal</span>
-                </button>
-                <button type="button" data-tool="civ_drawbridge" aria-pressed="false" title="Lifting Drawbridge (Age II+)">
-                  <span class="t-ico" aria-hidden="true">🌉</span><span class="t-lbl">Drawbridge</span>
-                </button>
-                <button type="button" data-tool="civ_quay" aria-pressed="false" title="Waterfront Quay Promenade">
-                  <span class="t-ico" aria-hidden="true">⚓</span><span class="t-lbl">Quay</span>
-                </button>
               </div>
+              <details class="smart-subpalette">
+                <summary>🚝 Depots, Canals &amp; Specialist Transit (9)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Depots, canals and specialist transit" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_el_rail" aria-pressed="false" title="Elevated Rail Over Roads (Age III+)">
+                    <span class="t-ico" aria-hidden="true">🚝</span><span class="t-lbl">El-Rail</span>
+                  </button>
+                  <button type="button" data-tool="civ_transit_portal" aria-pressed="false" title="Subway-to-Rail Portal Ramp (Age III+)">
+                    <span class="t-ico" aria-hidden="true">⛩️</span><span class="t-lbl">Rail Portal</span>
+                  </button>
+                  <button type="button" data-tool="civ_transit" aria-pressed="false" title="Bus &amp; Tram Depot (Age II+)">
+                    <span class="t-ico" aria-hidden="true">🚌</span><span class="t-lbl">Bus Depot</span>
+                  </button>
+                  <button type="button" data-tool="civ_tram_stop" aria-pressed="false" title="Streetcar Tram Platform (Age II+)">
+                    <span class="t-ico" aria-hidden="true">🚋</span><span class="t-lbl">Tram Stop</span>
+                  </button>
+                  <button type="button" data-tool="civ_freight_depot" aria-pressed="false" title="2×1 Freight Rail Terminal (Age II+) — Offloads truck freight">
+                    <span class="t-ico" aria-hidden="true">📦</span><span class="t-lbl">Freight 2×1</span>
+                  </button>
+                  <button type="button" data-tool="civ_airdock" aria-pressed="false" title="Sky Harbor (Age IV+)">
+                    <span class="t-ico" aria-hidden="true">🎈</span><span class="t-lbl">Skyport</span>
+                  </button>
+                  <button type="button" data-tool="civ_canal" aria-pressed="false" title="Navigable Canal (Age II+)">
+                    <span class="t-ico" aria-hidden="true">🛶</span><span class="t-lbl">Canal</span>
+                  </button>
+                  <button type="button" data-tool="civ_drawbridge" aria-pressed="false" title="Lifting Drawbridge (Age II+)">
+                    <span class="t-ico" aria-hidden="true">🌉</span><span class="t-lbl">Drawbridge</span>
+                  </button>
+                  <button type="button" data-tool="civ_quay" aria-pressed="false" title="Waterfront Quay Promenade">
+                    <span class="t-ico" aria-hidden="true">⚓</span><span class="t-lbl">Quay</span>
+                  </button>
+                </div>
+              </details>
             </div>
 
-            <!-- Flyout 5: Residential, Commercial & Industrial -->
-            <div id="flyout-build" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-build" aria-label="RCI Structure decrees">
-              <div class="flyout-head">
-                <span>🏘️ Housing, Markets &amp; Works</span>
-                <button type="button" class="close-x" popovertarget="flyout-build" popovertargetaction="hide" aria-label="Close Build flyout">✕</button>
-              </div>
-              <div role="toolbar" focusgroup="toolbar wrap" aria-label="RCI structures" aria-controls="city-canvas" class="tool-group">
-                <button type="button" data-tool="civ_house" aria-pressed="false" title="Cottage Dwelling (Z)">
-                  <span class="t-ico" aria-hidden="true">🏘️</span><span class="t-lbl">House</span>
-                </button>
-                <button type="button" data-tool="civ_townhouse" aria-pressed="false" title="Row Townhouse — Tier II">
-                  <span class="t-ico" aria-hidden="true">🏠</span><span class="t-lbl">Townhouse</span>
-                </button>
-                <button type="button" data-tool="civ_villa" aria-pressed="false" title="Garden Villa — Tier II">
-                  <span class="t-ico" aria-hidden="true">🏡</span><span class="t-lbl">Villa</span>
-                </button>
-                <button type="button" data-tool="civ_apartment" aria-pressed="false" title="Apartment High-Rise — Tier III">
-                  <span class="t-ico" aria-hidden="true">🏢</span><span class="t-lbl">High-Rise</span>
-                </button>
-                <button type="button" data-tool="civ_market" aria-pressed="false" title="Market or Harbor Dock (M)">
-                  <span class="t-ico" aria-hidden="true">⛵</span><span class="t-lbl">Mkt/Dock</span>
-                </button>
-                <button type="button" data-tool="civ_tavern" aria-pressed="false" title="Inn &amp; Tavern">
-                  <span class="t-ico" aria-hidden="true">🍺</span><span class="t-lbl">Tavern</span>
-                </button>
-                <button type="button" data-tool="civ_bank" aria-pressed="false" title="Merchant Bank">
-                  <span class="t-ico" aria-hidden="true">🏦</span><span class="t-lbl">Bank</span>
-                </button>
-                <button type="button" data-tool="civ_emporium" aria-pressed="false" title="Grand Emporium">
-                  <span class="t-ico" aria-hidden="true">🏬</span><span class="t-lbl">Emporium</span>
-                </button>
-                <button type="button" data-tool="civ_office" aria-pressed="false" title="High-Tech Office Tower (Age III+)">
-                  <span class="t-ico" aria-hidden="true">💼</span><span class="t-lbl">Office</span>
-                </button>
-                <button type="button" data-tool="civ_farm" aria-pressed="false" title="Wheat Farm (F)">
-                  <span class="t-ico" aria-hidden="true">🌾</span><span class="t-lbl">Farm</span>
-                </button>
-                <button type="button" data-tool="civ_industry" aria-pressed="false" title="Lumber Mill or Ore Mine">
-                  <span class="t-ico" aria-hidden="true">⛏️</span><span class="t-lbl">Mill/Mine</span>
-                </button>
-                <button type="button" data-tool="civ_workshop" aria-pressed="false" title="Artisan Workshop">
-                  <span class="t-ico" aria-hidden="true">🪚</span><span class="t-lbl">Workshop</span>
-                </button>
-                <button type="button" data-tool="civ_warehouse" aria-pressed="false" title="Supply Warehouse">
-                  <span class="t-ico" aria-hidden="true">📦</span><span class="t-lbl">Warehouse</span>
-                </button>
-                <button type="button" data-tool="civ_factory" aria-pressed="false" title="Heavy Manufactory">
-                  <span class="t-ico" aria-hidden="true">🏭</span><span class="t-lbl">Factory</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- Flyout 6: Civic Services, Landmarks, Pantheon & Defense -->
+            <!-- Flyout 5: Civic Services, Landmarks, Pantheon & Defense -->
             <div id="flyout-civic" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-civic" aria-label="Civic, Landmarks, Pantheon and Defense tools">
               <div class="flyout-head">
                 <span>🏛️ Civic, Wonders &amp; Defense</span>
@@ -490,91 +517,107 @@
                   <div id="mil-relics-toolbar" class="hud-toolbar mil-relics-btns" role="toolbar" focusgroup="toolbar wrap" aria-label="Champion War Relics" aria-controls="city-canvas"></div>
                 </details>
               </div>
-              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Civic utilities and landmarks" aria-controls="city-canvas" class="tool-group">
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Civic utilities and services" aria-controls="city-canvas" class="tool-group">
                 <button type="button" data-tool="civ_aqueduct" aria-pressed="false" title="Water Pipe / Aqueduct"><span class="t-ico">🚰</span><span class="t-lbl">Aqueduct</span></button>
                 <button type="button" data-tool="civ_power" aria-pressed="false" title="Municipal Power Works"><span class="t-ico">⚡</span><span class="t-lbl">Power</span></button>
-                <button type="button" data-tool="civ_substation" aria-pressed="false" title="Grid Substation Relay (1×1, Age III+)"><span class="t-ico">🔌</span><span class="t-lbl">Substation</span></button>
                 <button type="button" data-tool="civ_park" aria-pressed="false" title="Civic Park (-Smog +LV)"><span class="t-ico">🌳</span><span class="t-lbl">Park</span></button>
-                <button type="button" data-tool="civ_plaza" aria-pressed="false" title="Pedestrian Plaza"><span class="t-ico">🚶</span><span class="t-lbl">Plaza</span></button>
                 <button type="button" data-tool="civ_fire" aria-pressed="false" title="Fire Station"><span class="t-ico">🚒</span><span class="t-lbl">Fire</span></button>
                 <button type="button" data-tool="civ_police" aria-pressed="false" title="Precinct Watch"><span class="t-ico">🚓</span><span class="t-lbl">Precinct</span></button>
                 <button type="button" data-tool="civ_sanitation" aria-pressed="false" title="Recycling Works"><span class="t-ico">♻️</span><span class="t-lbl">Recycle</span></button>
                 <button type="button" data-tool="civ_hospital" aria-pressed="false" title="Hospital"><span class="t-ico">🏥</span><span class="t-lbl">Hospital</span></button>
                 <button type="button" data-tool="civ_school" aria-pressed="false" title="Schoolhouse"><span class="t-ico">🏫</span><span class="t-lbl">School</span></button>
-                <button type="button" data-tool="civ_academy" aria-pressed="false" title="Lore Academy"><span class="t-ico">📚</span><span class="t-lbl">Academy</span></button>
                 <button type="button" data-tool="civ_university" aria-pressed="false" title="Grand University"><span class="t-ico">🎓</span><span class="t-lbl">University</span></button>
-                <button type="button" data-tool="civ_granary" aria-pressed="false" title="Granary"><span class="t-ico">🏺</span><span class="t-lbl">Granary</span></button>
-                <button type="button" data-tool="civ_outpost" aria-pressed="false" title="Found Outpost Town Hall"><span class="t-ico">🏕️</span><span class="t-lbl">Outpost</span></button>
-                <button type="button" data-tool="civ_barracks" aria-pressed="false" title="Garrison Barracks"><span class="t-ico">🛡️</span><span class="t-lbl">Barracks</span></button>
-                <button type="button" data-tool="civ_defense" aria-pressed="false" title="Watchtower (K)"><span class="t-ico">🏹</span><span class="t-lbl">Watchtower</span></button>
-                <button type="button" data-tool="civ_citadel" aria-pressed="false" title="Star Citadel"><span class="t-ico">🏯</span><span class="t-lbl">Citadel</span></button>
-                <button type="button" data-tool="civ_sea_fort" aria-pressed="false" title="Coastal Sea Fort"><span class="t-ico">⚓</span><span class="t-lbl">Sea Fort</span></button>
-                <button type="button" data-tool="civ_muster" aria-pressed="false" title="Muster Regiment"><span class="t-ico">⚔️</span><span class="t-lbl">Muster</span></button>
-                <button type="button" data-tool="civ_shrine" aria-pressed="false" title="Sacred Temple (T)"><span class="t-ico">🕍</span><span class="t-lbl">Temple</span></button>
-                <button type="button" data-tool="civ_culture" aria-pressed="false" title="Amphitheater"><span class="t-ico">🎭</span><span class="t-lbl">Theater</span></button>
-                <button type="button" data-tool="civ_arcane" aria-pressed="false" title="Arcane Sanctum"><span class="t-ico">🔮</span><span class="t-lbl">Sanctum</span></button>
-                <button type="button" data-tool="civ_forge" aria-pressed="false" title="War Forge"><span class="t-ico">⚒️</span><span class="t-lbl">Forge</span></button>
-                <button type="button" data-tool="civ_stadium" aria-pressed="false" title="2×2 Grand Stadium"><span class="t-ico">🏟️</span><span class="t-lbl">Stadium 2×2</span></button>
-                <button type="button" data-tool="civ_opera" aria-pressed="false" title="2×2 Grand Opera House"><span class="t-ico">🎼</span><span class="t-lbl">Opera 2×2</span></button>
-                <button type="button" data-tool="civ_biodome" aria-pressed="false" title="2×2 Botanical Biodome"><span class="t-ico">🌿</span><span class="t-lbl">Biodome 2×2</span></button>
-                <button type="button" data-tool="civ_manor" aria-pressed="false" title="Milestone: Mayor's Manor"><span class="t-ico">🎩</span><span class="t-lbl">Manor ★</span></button>
-                <button type="button" data-tool="civ_grand_central" aria-pressed="false" title="Milestone: Grand Central Terminal"><span class="t-ico">🕰️</span><span class="t-lbl">Central ★</span></button>
-                <button type="button" data-tool="civ_exchange" aria-pressed="false" title="Milestone: Stock Exchange"><span class="t-ico">📈</span><span class="t-lbl">Exchange ★</span></button>
-                <button type="button" data-tool="civ_spaceport" aria-pressed="false" title="Milestone: Astral Spaceport"><span class="t-ico">🚀</span><span class="t-lbl">Spaceport ★</span></button>
-                <button type="button" data-tool="civ_wonder" aria-pressed="false" title="Grand Wonder Ziggurat (U)"><span class="t-ico">🏛️</span><span class="t-lbl">Wonder</span></button>
-                <button type="button" data-tool="civ_solar_colossus" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">☀️</span><span class="t-lbl">Colossus 3×3</span></button>
-                <button type="button" data-tool="civ_poseidon_harbor" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🔱</span><span class="t-lbl">Poseidon 3×3</span></button>
-                <button type="button" data-tool="civ_titan_foundry" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">⚒️</span><span class="t-lbl">Foundry 3×3</span></button>
-                <button type="button" data-tool="civ_world_tree_sanctum" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🌳</span><span class="t-lbl">World-Tree 4×4</span></button>
               </div>
+              <details class="smart-subpalette">
+                <summary>🏛️ Culture, Landmarks &amp; Wonders (19)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Culture, landmarks and wonders" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_plaza" aria-pressed="false" title="Pedestrian Plaza"><span class="t-ico">🚶</span><span class="t-lbl">Plaza</span></button>
+                  <button type="button" data-tool="civ_academy" aria-pressed="false" title="Lore Academy"><span class="t-ico">📚</span><span class="t-lbl">Academy</span></button>
+                  <button type="button" data-tool="civ_granary" aria-pressed="false" title="Granary"><span class="t-ico">🏺</span><span class="t-lbl">Granary</span></button>
+                  <button type="button" data-tool="civ_outpost" aria-pressed="false" title="Found Outpost Town Hall"><span class="t-ico">🏕️</span><span class="t-lbl">Outpost</span></button>
+                  <button type="button" data-tool="civ_shrine" aria-pressed="false" title="Sacred Temple (T)"><span class="t-ico">🕍</span><span class="t-lbl">Temple</span></button>
+                  <button type="button" data-tool="civ_culture" aria-pressed="false" title="Amphitheater"><span class="t-ico">🎭</span><span class="t-lbl">Theater</span></button>
+                  <button type="button" data-tool="civ_arcane" aria-pressed="false" title="Arcane Sanctum"><span class="t-ico">🔮</span><span class="t-lbl">Sanctum</span></button>
+                  <button type="button" data-tool="civ_stadium" aria-pressed="false" title="2×2 Grand Stadium"><span class="t-ico">🏟️</span><span class="t-lbl">Stadium 2×2</span></button>
+                  <button type="button" data-tool="civ_opera" aria-pressed="false" title="2×2 Grand Opera House"><span class="t-ico">🎼</span><span class="t-lbl">Opera 2×2</span></button>
+                  <button type="button" data-tool="civ_biodome" aria-pressed="false" title="2×2 Botanical Biodome"><span class="t-ico">🌿</span><span class="t-lbl">Biodome 2×2</span></button>
+                  <button type="button" data-tool="civ_courthouse" aria-pressed="false" title="Hall of Justice — Courthouse (Age II+)"><span class="t-ico">⚖️</span><span class="t-lbl">Courthouse</span></button>
+                  <button type="button" data-tool="civ_post_office" aria-pressed="false" title="Royal Post Office (Age II+)"><span class="t-ico">📮</span><span class="t-lbl">Post Office</span></button>
+                  <button type="button" data-tool="civ_museum" aria-pressed="false" title="2×2 City Museum (Age III+)"><span class="t-ico">🏺</span><span class="t-lbl">Museum 2×2</span></button>
+                  <button type="button" data-tool="civ_lighthouse" aria-pressed="false" title="Harbour Lighthouse — place on a shore tile"><span class="t-ico">🗼</span><span class="t-lbl">Lighthouse</span></button>
+                  <button type="button" data-tool="civ_cathedral" aria-pressed="false" title="2×2 Grand Cathedral (Age II+)"><span class="t-ico">⛪</span><span class="t-lbl">Cathedral 2×2</span></button>
+                  <button type="button" data-tool="civ_observation_tower" aria-pressed="false" title="Sky Needle observation tower (Age IV+)"><span class="t-ico">📡</span><span class="t-lbl">Sky Needle</span></button>
+                  <button type="button" data-tool="civ_manor" aria-pressed="false" title="Milestone: Mayor's Manor"><span class="t-ico">🎩</span><span class="t-lbl">Manor ★</span></button>
+                  <button type="button" data-tool="civ_grand_central" aria-pressed="false" title="Milestone: Grand Central Terminal"><span class="t-ico">🕰️</span><span class="t-lbl">Central ★</span></button>
+                  <button type="button" data-tool="civ_exchange" aria-pressed="false" title="Milestone: Stock Exchange"><span class="t-ico">📈</span><span class="t-lbl">Exchange ★</span></button>
+                  <button type="button" data-tool="civ_spaceport" aria-pressed="false" title="Milestone: Astral Spaceport"><span class="t-ico">🚀</span><span class="t-lbl">Spaceport ★</span></button>
+                  <button type="button" data-tool="civ_wonder" aria-pressed="false" title="Grand Wonder Ziggurat (U)"><span class="t-ico">🏛️</span><span class="t-lbl">Wonder</span></button>
+                  <button type="button" data-tool="civ_solar_colossus" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">☀️</span><span class="t-lbl">Colossus 3×3</span></button>
+                  <button type="button" data-tool="civ_poseidon_harbor" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🔱</span><span class="t-lbl">Poseidon 3×3</span></button>
+                  <button type="button" data-tool="civ_titan_foundry" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">⚒️</span><span class="t-lbl">Foundry 3×3</span></button>
+                  <button type="button" data-tool="civ_world_tree_sanctum" aria-pressed="false" aria-disabled="true" data-era-locked="true"><span class="t-ico">🌳</span><span class="t-lbl">World-Tree 4×4</span></button>
+                </div>
+              </details>
+              <details class="smart-subpalette">
+                <summary>🛡️ Grid Relay, Forts &amp; Garrison (7)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Grid relay, forts and garrison" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_substation" aria-pressed="false" title="Grid Substation Relay (1×1, Age III+)"><span class="t-ico">🔌</span><span class="t-lbl">Substation</span></button>
+                  <button type="button" data-tool="civ_barracks" aria-pressed="false" title="Garrison Barracks"><span class="t-ico">🛡️</span><span class="t-lbl">Barracks</span></button>
+                  <button type="button" data-tool="civ_defense" aria-pressed="false" title="Watchtower (K)"><span class="t-ico">🏹</span><span class="t-lbl">Watchtower</span></button>
+                  <button type="button" data-tool="civ_citadel" aria-pressed="false" title="Star Citadel"><span class="t-ico">🏯</span><span class="t-lbl">Citadel</span></button>
+                  <button type="button" data-tool="civ_sea_fort" aria-pressed="false" title="Coastal Sea Fort"><span class="t-ico">⚓</span><span class="t-lbl">Sea Fort</span></button>
+                  <button type="button" data-tool="civ_muster" aria-pressed="false" title="Muster Regiment"><span class="t-ico">⚔️</span><span class="t-lbl">Muster</span></button>
+                  <button type="button" data-tool="civ_forge" aria-pressed="false" title="War Forge"><span class="t-ico">⚒️</span><span class="t-lbl">Forge</span></button>
+                </div>
+              </details>
             </div>
 
-            <!-- Flyout 7: Terraforming & Brushes -->
-            <div id="flyout-terraform" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-terraform" aria-label="Terraforming brushes and earth shaping">
+            <!-- Flyout 6: Pantheon & Earth (Terraforming, Blessings & Wrath) -->
+            <div id="flyout-miracles" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-miracles" aria-label="Pantheon, Terraforming, Blessings and Mythic Bosses">
               <div class="flyout-head">
-                <span>⛰️ Earthworks &amp; Brush</span>
-                <button type="button" class="close-x" popovertarget="flyout-terraform" popovertargetaction="hide" aria-label="Close Terraform flyout">✕</button>
+                <span>⚡ Pantheon &amp; Earth</span>
+                <button type="button" class="close-x" popovertarget="flyout-miracles" popovertargetaction="hide" aria-label="Close Pantheon flyout">✕</button>
               </div>
               <div class="density-picker-card">
-                <span class="density-picker-lbl">Brush Radius</span>
+                <span class="density-picker-lbl">Earthworks Brush Radius</span>
                 <div id="brush-size-toolbar" class="hud-toolbar density-btns" role="toolbar" focusgroup="toolbar wrap" aria-label="Terraform brush size">
                   <button type="button" data-brush-size="1" aria-pressed="true">1×1</button>
                   <button type="button" data-brush-size="3" aria-pressed="false">3×3</button>
                   <button type="button" data-brush-size="5" aria-pressed="false">5×5</button>
                 </div>
               </div>
-              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Terraforming tools" aria-controls="city-canvas" class="tool-group">
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Earthworks and weather" aria-controls="city-canvas" class="tool-group">
                 <button type="button" data-tool="raise_land" aria-pressed="false" title="Raise terrain elevation (8⚡)"><span class="t-ico">⛰️</span><span class="t-lbl">Raise</span></button>
                 <button type="button" data-tool="lower_land" aria-pressed="false" title="Lower terrain / carve water (8⚡)"><span class="t-ico">🌊</span><span class="t-lbl">Lower</span></button>
                 <button type="button" data-tool="level_terrain" aria-pressed="false" title="Level terrain plateau to center elevation (8⚡)"><span class="t-ico">📏</span><span class="t-lbl">Level</span></button>
                 <button type="button" data-tool="smooth_slope" aria-pressed="false" title="Smooth terraced hillslopes (6⚡)"><span class="t-ico">〰️</span><span class="t-lbl">Smooth</span></button>
                 <button type="button" data-tool="carve_river" aria-pressed="false" title="Carve flowing river &amp; cliff waterfalls (10⚡)"><span class="t-ico">🏞️</span><span class="t-lbl">River</span></button>
-                <button type="button" data-tool="plant_forest" aria-pressed="false" title="Plant woodland (P)"><span class="t-ico">🌲</span><span class="t-lbl">Forest</span></button>
-                <button type="button" data-tool="bless_fertility" aria-pressed="false" title="Bless fertile meadow (Y)"><span class="t-ico">🌱</span><span class="t-lbl">Fertile</span></button>
-                <button type="button" data-tool="spawn_ore" aria-pressed="false" title="Seed stone &amp; gold veins (O)"><span class="t-ico">🪙</span><span class="t-lbl">Ore</span></button>
-              </div>
-            </div>
-
-            <!-- Flyout 8: Miracles & Bosses -->
-            <div id="flyout-miracles" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-miracles" aria-label="Miracles, Weather and Mythic Bosses">
-              <div class="flyout-head">
-                <span>⚡ Miracles &amp; Wrath</span>
-                <button type="button" class="close-x" popovertarget="flyout-miracles" popovertargetaction="hide" aria-label="Close Miracles flyout">✕</button>
-              </div>
-              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Miracles and bosses" aria-controls="city-canvas" class="tool-group">
                 <button type="button" data-tool="rain_cloud" aria-pressed="false" title="Summon Rain Cloud (C)"><span class="t-ico">🌧️</span><span class="t-lbl">Rain</span></button>
-                <button type="button" data-tool="sun_inspire" aria-pressed="false" title="Solar Inspire (N)"><span class="t-ico">☀️</span><span class="t-lbl">Inspire</span></button>
-                <button type="button" data-tool="heal_shield" aria-pressed="false" title="Sacred Ward (J)"><span class="t-ico">🛡️</span><span class="t-lbl">Heal</span></button>
-                <button type="button" data-tool="spark_settlers" aria-pressed="false" title="Spawn Settlers (V)"><span class="t-ico">✨</span><span class="t-lbl">Settlers</span></button>
-                <button type="button" data-tool="summon_avatar" aria-pressed="false" title="Divine Avatar (L)"><span class="t-ico">🪽</span><span class="t-lbl">Avatar</span></button>
-                <button type="button" data-tool="lightning_bolt" aria-pressed="false" title="Chain Lightning (7)"><span class="t-ico">⚡</span><span class="t-lbl">Lightning</span></button>
-                <button type="button" data-tool="meteor_strike" aria-pressed="false" title="Meteor Strike (8)"><span class="t-ico">☄️</span><span class="t-lbl">Meteor</span></button>
-                <button type="button" data-tool="tornado" aria-pressed="false" title="Sky Tornado (9)"><span class="t-ico">🌪️</span><span class="t-lbl">Tornado</span></button>
-                <button type="button" data-tool="volcano" aria-pressed="false" title="Erupt Volcano (6)"><span class="t-ico">🌋</span><span class="t-lbl">Volcano</span></button>
-                <button type="button" data-tool="spawn_dragon" aria-pressed="false"><span class="t-ico">🐉</span><span class="t-lbl">Dragon</span></button>
-                <button type="button" data-tool="spawn_behemoth" aria-pressed="false"><span class="t-ico">🗿</span><span class="t-lbl">Behemoth</span></button>
-                <button type="button" data-tool="spawn_kraken" aria-pressed="false"><span class="t-ico">🐙</span><span class="t-lbl">Kraken</span></button>
               </div>
+              <details class="smart-subpalette">
+                <summary>✨ Blessings, Flora &amp; Ore (7)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Blessings, flora and ore" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="plant_forest" aria-pressed="false" title="Plant woodland (P)"><span class="t-ico">🌲</span><span class="t-lbl">Forest</span></button>
+                  <button type="button" data-tool="bless_fertility" aria-pressed="false" title="Bless fertile meadow (Y)"><span class="t-ico">🌱</span><span class="t-lbl">Fertile</span></button>
+                  <button type="button" data-tool="spawn_ore" aria-pressed="false" title="Seed stone &amp; gold veins (O)"><span class="t-ico">🪙</span><span class="t-lbl">Ore</span></button>
+                  <button type="button" data-tool="sun_inspire" aria-pressed="false" title="Solar Inspire (N)"><span class="t-ico">☀️</span><span class="t-lbl">Inspire</span></button>
+                  <button type="button" data-tool="heal_shield" aria-pressed="false" title="Sacred Ward (J)"><span class="t-ico">🛡️</span><span class="t-lbl">Heal</span></button>
+                  <button type="button" data-tool="spark_settlers" aria-pressed="false" title="Spawn Settlers (V)"><span class="t-ico">✨</span><span class="t-lbl">Settlers</span></button>
+                  <button type="button" data-tool="summon_avatar" aria-pressed="false" title="Divine Avatar (L)"><span class="t-ico">🪽</span><span class="t-lbl">Avatar</span></button>
+                </div>
+              </details>
+              <details class="smart-subpalette">
+                <summary>🌋 Wrath &amp; Mythic Bosses (7)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Wrath and mythic bosses" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="lightning_bolt" aria-pressed="false" title="Chain Lightning (7)"><span class="t-ico">⚡</span><span class="t-lbl">Lightning</span></button>
+                  <button type="button" data-tool="meteor_strike" aria-pressed="false" title="Meteor Strike (8)"><span class="t-ico">☄️</span><span class="t-lbl">Meteor</span></button>
+                  <button type="button" data-tool="tornado" aria-pressed="false" title="Sky Tornado (9)"><span class="t-ico">🌪️</span><span class="t-lbl">Tornado</span></button>
+                  <button type="button" data-tool="volcano" aria-pressed="false" title="Erupt Volcano (6)"><span class="t-ico">🌋</span><span class="t-lbl">Volcano</span></button>
+                  <button type="button" data-tool="spawn_dragon" aria-pressed="false"><span class="t-ico">🐉</span><span class="t-lbl">Dragon</span></button>
+                  <button type="button" data-tool="spawn_behemoth" aria-pressed="false"><span class="t-ico">🗿</span><span class="t-lbl">Behemoth</span></button>
+                  <button type="button" data-tool="spawn_kraken" aria-pressed="false"><span class="t-ico">🐙</span><span class="t-lbl">Kraken</span></button>
+                </div>
+              </details>
             </div>
           </div>
         </aside>

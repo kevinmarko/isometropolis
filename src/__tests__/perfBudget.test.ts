@@ -36,20 +36,20 @@ import { MAP_SIZE, type CameraState } from '../types.ts';
 import { makeSurfaceHeightSampler } from '../render3d/perf/surfaceMemo.ts';
 import { terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
+import { WHOLE_MAP_BUILD_TIMEOUT_MS } from './support/timeouts.ts';
 
 /**
- * Triangle budgets (whole 256x256 showcase map, every chunk). Measured 2026-11-25 after the perf-internals round:
+ * Triangle budgets (whole 256x256 showcase map, every chunk). Measured 2026-11-26 after merging main (AD5/AD6
+ * buildings, rock outcrops and streams):
  *   layer      near       far
- *   ground   1,292.9k   408.2k   (terrain merged far grid + far terrain merge + 1-triangle far tree blobs;
- *                                  far was 625.3k before perf/farTerrainMerge.ts: plain-tile rectangles, per-quad
- *                                  and paired far strata)
- *   solid      242.6k   174.4k
- *   emissive    51.4k    26.7k
- *   glass        3.2k     2.5k
- *   metal       49.7k    29.3k
- *   water      224.5k   224.5k   (no water LOD yet)
+ *   ground   1,292.9k   408.2k   (terrain merged far grid + far terrain merge + 1-triangle far tree blobs)
+ *   solid      313.6k   189.9k   (main's outcrops/streams/civic designs: only ~8% near headroom left)
+ *   emissive    51.5k    27.1k
+ *   glass        2.7k     2.2k
+ *   metal       47.7k    24.7k
+ *   water      224.5k   116.2k   (far: open water merged, shelf tiles 2x2)
  *   trees    2,719.3k   444.6k   (near: full trees; far: 8/4-triangle trees, dense stands thinned)
- *   TOTAL    4,588.5k 1,310.0k   (far was 1,527.3k before the far terrain merge)
+ *   TOTAL    4,652.4k 1,212.9k   (far was ~2,898k before the perf work)
  * Building layers get ~40% headroom (districts/archetypes are still landing); terrain, water and trees ~20-25%.
  */
 const BUDGET: Record<BudgetLayer, { near: number; far: number }> = {
@@ -75,7 +75,7 @@ describe('scene triangle budget (whole showcase)', () => {
     subLod = measureSceneBudget(state, 'Summer', { chunks });
     subPlain = measureSceneBudget(state, 'Summer', { lod: false, chunks });
     console.log(`scene budget (LOD build)\n${formatSceneBudget(lod)}`);
-  }, 180_000);
+  }, 2 * WHOLE_MAP_BUILD_TIMEOUT_MS); // one whole-map build plus two ~20% subset builds
 
   it('stays within the per-layer near and far budgets', () => {
     for (const l of BUDGET_LAYERS) {

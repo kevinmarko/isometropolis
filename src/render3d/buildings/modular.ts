@@ -23,6 +23,10 @@ import {
   clockFace,
   cornice,
   cornerSide,
+  cornerTurret,
+  gambrelRoof,
+  steppedGable,
+  lum,
   curtainTower,
   detail,
   decoCrown,
@@ -119,12 +123,32 @@ function buildHouse(lot: Lot): void {
 
   // AD5: one of several house types per style (was one massing per style)
   const hv2 = r(160);
+  const suburban = style !== 'medieval' && era > 2 && style !== 'glass' && era < 5;
+  const modern = !(style === 'medieval' || era <= 2) && (style === 'glass' || era >= 5);
   if ((style === 'medieval' || era <= 2) && hv2 < 0.45) {
     jettiedHouse(lot, u0, v0, u1, v1);
-  } else if (style !== 'medieval' && era > 2 && style !== 'glass' && era < 5 && hv2 < 0.33) {
+  } else if (suburban && hv2 < 0.2) {
     crossGableHouse(lot, u0, v0, u1, v1);
-  } else if (style !== 'medieval' && era > 2 && style !== 'glass' && era < 5 && hv2 < 0.62) {
+  } else if (suburban && hv2 < 0.38) {
     foursquareHouse(lot, u0, v0, u1, v1);
+  } else if (suburban && hv2 < 0.54) {
+    bungalowHouse(lot, u0, v0, u1, v1);
+  } else if (suburban && hv2 < 0.7) {
+    duplexHouse(lot, u0, v0, u1, v1);
+  } else if (suburban && style === 'classical' && hv2 < 0.86) {
+    mediterraneanHouse(lot, u0, v0, u1, v1);
+  } else if (suburban && hv2 < 0.86) {
+    // AD5 round 4: Victorian and Dutch-colonial (non-classical streets; classical gets Victorian below)
+    if (hv2 < 0.79) queenAnneHouse(lot, u0, v0, u1, v1);
+    else gambrelHouse(lot, u0, v0, u1, v1);
+  } else if (suburban && style === 'classical' && hv2 < 0.93) {
+    queenAnneHouse(lot, u0, v0, u1, v1);
+  } else if (modern && hv2 < 0.34) {
+    boxStackHouse(lot, u0, v0, u1, v1);
+  } else if (modern && hv2 < 0.67) {
+    shedRoofHouse(lot, u0, v0, u1, v1);
+  } else if (modern && hv2 < 0.84) {
+    aFrameHouse(lot, u0, v0, u1, v1);
   } else if (style === 'medieval' || era <= 2) {
     const wall = wc(pick(P.stucco, r(1)));
     const roof = wc(era === 1 ? P.thatch : P.terracotta);
@@ -351,8 +375,351 @@ function foursquareHouse(lot: Lot, u0: number, v0: number, u1: number, v1: numbe
     for (let k = 1; k < 4; k++) f.face(s, (gu0 + gu1) / 2, bv1, 0, 1, -gw * 0.36, gw * 0.36, 0.01 + k * gh * 0.18, 0.012 + k * gh * 0.18, shade(trim, 0.8), 0, 0.0055);
   });
   if (!boarded) {
-    pad(f, gu0 + 0.01, bv1, gu1 - 0.01, lot.hv - 0.03, wc(P.paving), 0.008, 0.004);
+    pad(f, gu0 + 0.01, bv1, gu1 - 0.01, lot.hv - 0.036, wc(P.paving), 0.008, 0.004); // ends short of the fence rail (hv - 0.03)
     if (r(188) < 0.6) car(f, (gu0 + gu1) / 2, bv1 + 0.06, false, pick(P.cars, r(189)), 0.012);
+  }
+}
+
+/** Wide single-storey bungalow: low hip roof, full-width porch on posts, side carport with a car. */
+function bungalowHouse(lot: Lot, u0: number, v0: number, u1: number, v1: number): void {
+  const { f, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const wall = wc(tintCol(lot, pick(r(191) < 0.5 ? PASTEL_ROW : P.paint, r(192)), 193));
+  const roof = wc(pick(P.roofTiles, r(194)));
+  const trim = wc(P.white);
+  const seed = lot.tx * 71 + lot.ty * 5;
+  const cw = Math.min(0.17, (u1 - u0) * 0.26);
+  const flip = r(195) < 0.5;
+  const bu0 = flip ? u0 + cw + 0.01 : u0, bu1 = flip ? u1 : u1 - cw - 0.01;
+  const bv0 = v0 + 0.02, bv1 = v1 - 0.06;
+  const top = windowedBlock(f, bu0, bv0, bu1, bv1, 0.008, 1, { wall, trim, roof, bayW: 0.13, wFrac: 0.55, floorH: FLOOR_H * 1.05, lit, boarded, cornice: false, parapet: false, entrance: false, clutter: false }, seed);
+  pitchedRoof(f, bu0, bv0, bu1, bv1, top, 0.07, roof, { kind: 'hip', overhang: 0.034, trim, lit: boarded ? 0 : lit, seed, chimney: { u: (bu0 + bu1) / 2, v: bv0 + 0.07, col: wc(P.bricks[2]) } });
+  // full-width porch: deck, slab roof on posts, door
+  const py = 0.008 + FLOOR_H * 0.82;
+  f.rbox(s, bu0 + 0.02, bv1, bu1 - 0.02, bv1 + 0.07, 0.008, 0.014, wc(P.woodLight));
+  f.rbox(s, bu0 + 0.016, bv1 + 0.003, bu1 - 0.016, bv1 + 0.076, py, 0.01, shade(roof, 0.95), { top: roof });
+  f.face(s, (bu0 + bu1) / 2, bv1, 0, 1, -0.022, 0.022, 0.022, 0.08, wc(pick(DOORS, r(196))), 0, 0.006);
+  detail(f, () => {
+    const n = Math.max(2, Math.round((bu1 - bu0) / 0.16));
+    for (let i = 0; i <= n; i++) f.box(s, bu0 + 0.03 + (i / n) * (bu1 - bu0 - 0.06), 0.022, bv1 + 0.064, 0.01, py - 0.022, 0.01, trim);
+  });
+  // carport: slab on four posts, car underneath
+  const cu0 = flip ? u0 : u1 - cw, cu1 = flip ? u0 + cw : u1;
+  f.rbox(s, cu0, bv0 + 0.1, cu1, v1, py + 0.004, 0.01, shade(trim, 0.9), { top: shade(roof, 0.9) });
+  for (const pu of [cu0 + 0.01, cu1 - 0.01]) for (const pv of [bv0 + 0.11, v1 - 0.01]) f.box(s, pu, 0.008, pv, 0.01, py - 0.004, 0.01, trim);
+  if (!boarded) {
+    pad(f, cu0 + 0.004, bv0 + 0.1, cu1 - 0.004, lot.hv - 0.03, wc(P.paving), 0.008, 0.004);
+    if (r(197) < 0.7) car(f, (cu0 + cu1) / 2, v1 - 0.06, false, pick(P.cars, r(198)), 0.014);
+  }
+}
+
+/** Classical / Mediterranean house: white stucco, terracotta hip roof, arched loggia and a belvedere tower. */
+function mediterraneanHouse(lot: Lot, u0: number, v0: number, u1: number, v1: number): void {
+  const { f, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const wall = wc(pick([P.stucco[3], P.stucco[0], P.stucco[5], P.marble[0]], r(201)));
+  const roof = wc(pick(P.oldTownRoof, r(202)));
+  const trim = wc(P.limestone[2]);
+  const seed = lot.tx * 79 + lot.ty * 11;
+  const bv1 = v1 - 0.03;
+  const top = windowedBlock(f, u0, v0, u1, bv1, 0.008, 2, { wall, trim, roof, bayW: 0.15, wFrac: 0.4, lit, boarded, cornice: false, parapet: false, entrance: false, clutter: false }, seed);
+  pitchedRoof(f, u0, v0, u1, bv1, top, 0.075, roof, { kind: 'hip', overhang: 0.03, trim, lit: boarded ? 0 : lit, seed });
+  // arched ground-floor loggia: three dark arches across the front (proud of the windows)
+  const n = 3;
+  const span = (u1 - u0) * 0.62;
+  for (let i = 0; i < n; i++) {
+    const tc = -span / 2 + ((i + 0.5) / n) * span;
+    archFace(f, s, 0, bv1, 0, 1, tc, Math.min(0.04, span / n / 2 - 0.012), 0.036, 0.008 + FLOOR_H * 0.92, wc(shade(P.door, 1.25)), 0, 0.006, 6);
+  }
+  // belvedere tower at a back corner, one storey above the eaves
+  const flip = r(203) < 0.5;
+  const tw = Math.min(0.15, (u1 - u0) * 0.3);
+  const tu0 = flip ? u1 - tw - 0.02 : u0 + 0.02, tu1 = tu0 + tw;
+  const tv0 = v0 + 0.02, tv1 = tv0 + tw;
+  const tTop = top + 0.075 + 0.03;
+  f.rbox(s, tu0, tv0, tu1, tv1, top - 0.02, tTop - top + 0.02, wall);
+  windowsAround(f, tu0, tv0, tu1, tv1, [tTop - FLOOR_H * 0.62], seed + 3, { bays: 1, wFrac: 0.5, winH: FLOOR_H * 0.45, lit: boarded ? 0 : lit }, [0, 1, 3]);
+  pitchedRoof(f, tu0, tv0, tu1, tv1, tTop, 0.05, roof, { kind: 'hip', overhang: 0.016, trim });
+}
+
+/** Semi-detached pair: two mirrored halves in different colours under one roof, bays at the outer ends. */
+function duplexHouse(lot: Lot, u0: number, v0: number, u1: number, v1: number): void {
+  const { f, r, lit, abandoned, damaged, style } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const pal = style === 'brick' ? P.bricks : PASTEL_ROW;
+  const wallA = wc(pick(pal, r(205))), wallB = wc(pick(pal, (r(205) + 0.37) % 1));
+  const roof = wc(pick(P.roofTiles, r(206)));
+  const trim = wc(P.white);
+  const seed = lot.tx * 83 + lot.ty * 13;
+  const um = (u0 + u1) / 2;
+  const bv1 = v1 - 0.04;
+  const fl = lot.level >= 2 ? 2 : 1;
+  const tA = windowedBlock(f, u0, v0, um - 0.006, bv1, 0.008, fl, { wall: wallA, trim, roof, bayW: 0.14, lit, boarded, blind: [1], cornice: false, parapet: false, entrance: false, clutter: false }, seed);
+  windowedBlock(f, um + 0.006, v0, u1, bv1, 0.008, fl, { wall: wallB, trim, roof, bayW: 0.14, lit, boarded, blind: [3], cornice: false, parapet: false, entrance: false, clutter: false }, seed + 7);
+  pitchedRoof(f, u0, v0, u1, bv1, tA, 0.1, roof, { kind: r(207) < 0.5 ? 'gable' : 'hip', ridgeU: true, overhang: 0.024, gableWall: shade(trim, 0.95), trim, dormers: 2, lit: boarded ? 0 : lit, seed, chimney: { u: um, v: (v0 + bv1) / 2 - 0.03, col: wc(P.bricks[0]) } });
+  // doors side by side at the party wall, shared hood; bay windows at the outer ends
+  for (const [dc, k] of [[um - 0.05, 0], [um + 0.05, 1]] as [number, number][]) {
+    f.face(s, dc, bv1, 0, 1, -0.02, 0.02, 0.036, 0.092, wc(pick(DOORS, r(208 + k))), 0, 0.006);
+  }
+  f.rbox(s, um - 0.085, bv1, um + 0.085, bv1 + 0.034, 0.1, 0.01, shade(roof, 0.95), { top: roof });
+  f.rbox(s, um - 0.085, bv1, um + 0.085, bv1 + 0.04, 0.008, 0.014, wc(P.limestone[1]));
+  if (!boarded && um - u0 > 0.26) {
+    const bw = Math.min(0.13, (um - u0) * 0.42);
+    const fh = (tA - 0.05) / fl;
+    bayStack(f, u0 + 0.03 + bw / 2, bv1, 0.036, fl, fh, bw, 0.028, shade(wallA, 0.97), trim, roof, lit, seed);
+    bayStack(f, u1 - 0.03 - bw / 2, bv1, 0.036, fl, fh, bw, 0.028, shade(wallB, 0.97), trim, roof, lit, seed + 5);
+  }
+}
+
+/** Modern house: white render ground box with a timber-clad upper box cantilevered toward the street. */
+function boxStackHouse(lot: Lot, u0: number, v0: number, u1: number, v1: number): void {
+  const { f, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const render = wc(pick(P.modern, r(211)));
+  const clad = wc(pick([rgb('#8a6a4a'), rgb('#a07a52'), rgb('#4a4440'), rgb('#6e5a48')], r(212)));
+  const seed = lot.tx * 89 + lot.ty * 3;
+  const flip = r(213) < 0.5;
+  const h1 = FLOOR_H * 1.05, h2 = FLOOR_H * 0.98;
+  const y0 = 0.008;
+  // ground box
+  const g0 = flip ? u0 + 0.1 : u0, g1 = flip ? u1 : u1 - 0.1;
+  const pTop = plinth(f, g0, v0 + 0.02, g1, v1 - 0.06, y0, 0.016, wc(P.concrete[2]), 0.004);
+  f.rbox(s, g0, v0 + 0.02, g1, v1 - 0.06, y0, h1, render, { top: wc(P.flatRoof[1]) });
+  windowRows(f, g0, v0 + 0.02, g1, v1 - 0.06, 0, [pTop + 0.004], seed, { bays: Math.max(2, Math.round((g1 - g0) / 0.12)), wFrac: 0.9, winH: h1 - 0.04, lit: boarded ? 0 : lit, glass: true, noFloors: true });
+  windowsAround(f, g0, v0 + 0.02, g1, v1 - 0.06, [pTop + 0.01], seed + 1, { bays: 2, wFrac: 0.6, lit: boarded ? 0 : lit }, [1, 2, 3]);
+  // upper timber box, shifted across and cantilevered 0.05 toward the street
+  const a0 = flip ? u0 : u0 + 0.1, a1 = flip ? u1 - 0.1 : u1;
+  const b0 = v0 + 0.08, b1 = v1 - 0.01;
+  const y1 = y0 + h1;
+  f.rbox(s, a0, b0, a1, b1, y1, h2, clad, { top: shade(P.flatRoof[0], 0.95) });
+  windowRows(f, a0, b0, a1, b1, 0, [y1 + 0.015], seed + 2, { bays: 1, wFrac: 0.6, winH: h2 - 0.03, lit: boarded ? 0 : lit, glass: true, noFloors: true });
+  windowsAround(f, a0, b0, a1, b1, [y1 + 0.02], seed + 3, { bays: 2, wFrac: 0.45, lit: boarded ? 0 : lit }, [1, 3]);
+  parapet(f, a0, b0, a1, b1, y1 + h2, 0.012, 0.008, shade(clad, 0.85));
+  detail(f, () => {
+    // vertical board joints on the timber box
+    const n = Math.max(4, Math.round((a1 - a0) / 0.03));
+    for (let i = 1; i < n; i++) {
+      const t = -(a1 - a0) / 2 + (i / n) * (a1 - a0);
+      f.face(s, (a0 + a1) / 2, b1, 0, 1, t - 0.0015, t + 0.0015, y1 + 0.002, y1 + 0.012, shade(clad, 0.8), 0, 0.002);
+    }
+  });
+  if (!boarded) {
+    // driveway on the open side only (clear of the centre walkway)
+    pad(f, flip ? u0 + 0.005 : u1 - 0.1, v1 - 0.06, flip ? u0 + 0.1 : u1 - 0.005, lot.hv - 0.03, wc(P.limestone[2]), 0.008, 0.004);
+    if (r(214) < 0.6) car(f, flip ? u0 + 0.05 : u1 - 0.05, v1 - 0.02, false, pick(P.cars, r(215)), 0.012);
+  }
+}
+
+/** Modern house with a single steep mono-pitch (shed) roof in dark standing-seam metal and a clerestory. */
+function shedRoofHouse(lot: Lot, u0: number, v0: number, u1: number, v1: number): void {
+  const { f, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const wall = wc(pick([P.modern[0], P.modern[3], rgb('#3a3632'), rgb('#c9b89a')], r(221)));
+  const metal = wc(pick([rgb('#3d4247'), rgb('#5a6068'), rgb('#6b4a3a')], r(222)));
+  const seed = lot.tx * 97 + lot.ty * 7;
+  const bv0 = v0 + 0.02, bv1 = v1 - 0.05;
+  const y0 = 0.008;
+  const hLow = FLOOR_H * 1.2, hHigh = FLOOR_H * 2.1;
+  const pTop = plinth(f, u0, bv0, u1, bv1, y0, 0.016, wc(P.concrete[2]), 0.004);
+  f.rbox(s, u0, bv0, u1, bv1, y0, hLow, wall);
+  windowRows(f, u0, bv0, u1, bv1, 0, [pTop + 0.004], seed, { bays: Math.max(2, Math.round((u1 - u0) / 0.13)), wFrac: 0.8, winH: hLow - 0.04, lit: boarded ? 0 : lit, glass: true, noFloors: true });
+  windowsAround(f, u0, bv0, u1, bv1, [pTop + 0.01], seed + 1, { bays: 2, wFrac: 0.5, lit: boarded ? 0 : lit }, [1, 3]);
+  // back wall rises to the high eave; side walls are trapezoids; roof slopes down toward the street
+  const yL = y0 + hLow, yH = y0 + hHigh;
+  f.quad(s, [u1, yL, bv0], [u0, yL, bv0], [u0, yH, bv0], [u1, yH, bv0], wall);
+  f.tri(s, [u1, yL, bv1], [u1, yL, bv0], [u1, yH, bv0], shade(wall, 0.95));
+  f.tri(s, [u0, yL, bv0], [u0, yL, bv1], [u0, yH, bv0], shade(wall, 0.9));
+  const ov = 0.025;
+  f.quad(s, [u0 - ov, yL + 0.002, bv1 + ov], [u1 + ov, yL + 0.002, bv1 + ov], [u1 + ov, yH + 0.006, bv0 - ov * 0.4], [u0 - ov, yH + 0.006, bv0 - ov * 0.4], metal);
+  // dark slatted soffit band under the low eave (near-only)
+  detail(f, () => {
+    for (let k = 0; k < 6; k++) f.face(s, (u0 + u1) / 2, bv1, 0, 1, -(u1 - u0) / 2 + 0.02 + k * ((u1 - u0 - 0.04) / 6), -(u1 - u0) / 2 + 0.02 + (k + 0.5) * ((u1 - u0 - 0.04) / 6), yL - 0.03, yL - 0.012, shade(metal, 0.8), 0, 0.006);
+  });
+  if (!boarded) pad(f, u0 + 0.04, bv1, u0 + 0.14, lot.hv - 0.03, wc(P.paving), 0.008, 0.004);
+}
+
+/** AD5 round 4: Victorian "painted lady" body colours and contrasting trims. */
+const QA_BODY: RGB[] = ['#9fb39a', '#c98f8a', '#d6b45a', '#7f97ad', '#a99bb8', '#e9d2ad', '#8fae9e'].map(rgb);
+const QA_TRIM: RGB[] = ['#f2f0ea', '#7a2a2a', '#2f5d45', '#efe3c9', '#3b4a5c'].map(rgb);
+
+/**
+ * Queen Anne Victorian: two-storey body under a steep hip roof, a projecting front gable bay with a
+ * patterned (accent-coloured) gable, an octagonal corner turret with a witch's-hat cone, a spindle
+ * porch between them and tall brick chimneys. Polychrome paint: body / contrasting trim / accent.
+ */
+function queenAnneHouse(lot: Lot, u0: number, v0: number, u1: number, v1: number): void {
+  const { f, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const L = boarded ? 0 : lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const body = wc(tintCol(lot, pick(QA_BODY, r(231)), 232, 0.8));
+  const trim = wc(pick(QA_TRIM, r(233)));
+  const accent = wc(pick(QA_BODY, r(238)));
+  const roof = wc(pick([P.slate, P.slateDark, rgb('#6b4a5a'), rgb('#4a5a4a'), P.roofTiles[3]], r(235)));
+  const seed = lot.tx * 101 + lot.ty * 13;
+  const flip = r(236) < 0.5;
+  const vb = v1 - 0.13;
+  const top = windowedBlock(f, u0, v0, u1, vb, 0.008, 2, { wall: body, trim, roof, bayW: 0.13, wFrac: 0.42, lit: L, boarded, cornice: false, parapet: false, entrance: false, clutter: false }, seed);
+  pitchedRoof(f, u0, v0, u1, vb, top, 0.14, roof, {
+    kind: 'hip', overhang: 0.022, trim, dormers: 0, lit: L, seed,
+    chimney: { u: flip ? u0 + 0.08 : u1 - 0.08, v: v0 + 0.07, col: wc(P.bricks[2]), h: 0.2 },
+  });
+  // projecting front gable bay (two storeys) on one side
+  const bw = Math.min(0.2, (u1 - u0) * 0.36);
+  const fu0 = flip ? u0 + 0.003 : u1 - bw, fu1 = flip ? u0 + bw : u1 - 0.003;
+  const fTop = windowedBlock(f, fu0, vb + 0.002, fu1, v1 - 0.02, 0.008, 2, { wall: body, trim, roof, bayW: 0.1, wFrac: 0.5, lit: L, boarded, cornice: false, parapet: false, entrance: false, clutter: false, blind: [2] }, seed + 3);
+  pitchedRoof(f, fu0, vb + 0.002, fu1, v1 - 0.02, fTop, 0.12, roof, { kind: 'gable', ridgeU: false, overhang: 0.016, gableWall: accent, trim });
+  // fish-scale band across the gable foot (near-only)
+  detail(f, () => {
+    for (let k = 0; k < 3; k++) f.face(s, (fu0 + fu1) / 2, v1 - 0.02, 0, 1, -(fu1 - fu0) * (0.4 - k * 0.1), (fu1 - fu0) * (0.4 - k * 0.1), fTop + 0.012 + k * 0.022, fTop + 0.018 + k * 0.022, trim, 0, 0.003);
+  });
+  // corner turret on the other front corner, rising past the eaves into a witch's-hat cone
+  const tr = Math.min(0.058, (u1 - u0) * 0.1);
+  const tu = flip ? u1 - tr - 0.004 : u0 + tr + 0.004;
+  cornerTurret(f, tu, vb + 0.012, 0.008, top + 0.05 - 0.008, tr, body, trim, roof, L, seed, true);
+  // spindle porch between turret and gable bay: deck, posts, roof slab with a little pediment over the steps
+  const pa = flip ? fu1 + 0.01 : tu + tr + 0.012, pb = flip ? tu - tr - 0.012 : fu0 - 0.01;
+  if (pb - pa > 0.1) {
+    const py = 0.008 + FLOOR_H * 0.85;
+    const pc = (pa + pb) / 2;
+    f.rbox(s, pa, vb, pb, vb + 0.075, 0.008, 0.016, wc(P.woodLight), { top: shade(wc(P.woodLight), 1.05) });
+    f.rbox(s, pa - 0.004, vb + 0.002, pb + 0.004, vb + 0.082, py, 0.01, trim, { top: roof });
+    pitchedRoof(f, pc - 0.045, vb + 0.03, pc + 0.045, vb + 0.082, py + 0.01, 0.035, roof, { kind: 'gable', ridgeU: false, overhang: 0.004, gableWall: trim, trim });
+    f.face(s, pc, vb, 0, 1, -0.02, 0.02, 0.024, 0.086, wc(pick(DOORS, r(237))), 0, 0.005);
+    f.rbox(s, pc - 0.03, vb + 0.075, pc + 0.03, vb + 0.1, 0.008, 0.008, wc(P.limestone[1]));
+    detail(f, () => {
+      const n = Math.max(2, Math.round((pb - pa) / 0.07));
+      for (let i = 0; i <= n; i++) f.box(s, pa + 0.008 + (i / n) * (pb - pa - 0.016), 0.024, vb + 0.07, 0.008, py - 0.024, 0.008, trim);
+      // spindle rail
+      f.rbox(s, pa + 0.004, vb + 0.068, pc - 0.035, vb + 0.074, 0.05, 0.005, trim);
+      f.rbox(s, pc + 0.035, vb + 0.068, pb - 0.004, vb + 0.074, 0.05, 0.005, trim);
+    });
+  }
+}
+
+/** Dutch-colonial gambrel cottage barn reds, greys and creams with white or black trim. */
+const GAMBREL_WALLS: RGB[] = ['#8a3a2e', '#c9d3d6', '#efe3c9', '#9fb3a0', '#d6c08f', '#e9e8e4', '#7f97ad'].map(rgb);
+
+/**
+ * Dutch-colonial house: one storey of clapboard under a gambrel ("barn") roof whose steep lower slopes
+ * hold a full-width shed dormer on the street side, a pedimented door hood, an outside brick end
+ * chimney and a low sunroom wing at the other end.
+ */
+function gambrelHouse(lot: Lot, u0: number, v0: number, u1: number, v1: number): void {
+  const { f, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const L = boarded ? 0 : lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const wall = wc(tintCol(lot, pick(GAMBREL_WALLS, r(241)), 242, 0.7));
+  const dark = lum(wall) < 0.25;
+  const trim = wc(dark || r(243) < 0.7 ? P.white : rgb('#26282b'));
+  const roof = wc(pick([P.slate, rgb('#5a5450'), rgb('#6b5a4a'), P.roofTiles[5], rgb('#3e4650')], r(244)));
+  const seed = lot.tx * 103 + lot.ty * 17;
+  const flip = r(245) < 0.5;
+  const sw = Math.min(0.13, (u1 - u0) * 0.22);
+  const bu0 = flip ? u0 + sw + 0.004 : u0 + 0.04, bu1 = flip ? u1 - 0.04 : u1 - sw - 0.004;
+  const bv0 = v0 + 0.03, bv1 = v1 - 0.05;
+  const top = windowedBlock(f, bu0, bv0, bu1, bv1, 0.008, 1, { wall, trim, roof, bayW: 0.12, wFrac: 0.42, floorH: FLOOR_H * 1.1, lit: L, boarded, cornice: false, parapet: false, entrance: false, clutter: false }, seed);
+  const h = Math.min(0.17, (bv1 - bv0) * 0.5);
+  const ridge = gambrelRoof(f, bu0, bv0, bu1, bv1, top, h, roof, wall, 0.014);
+  // full-width shed dormer standing on the front lower slope, its face just behind the wall line
+  const hd = (bv1 - bv0) / 2;
+  const yk = top + h * 0.62, vk1 = bv1 - hd * 0.2;
+  const du0 = bu0 + 0.05, du1 = bu1 - 0.05, dv = bv1 - 0.008;
+  if (du1 - du0 > 0.12) {
+    f.rbox(s, du0, vk1 - 0.02, du1, dv, top, yk - 0.004 - top, wall, { top: shade(roof, 1.08) });
+    windowRows(f, du0, vk1 - 0.02, du1, dv, 0, [top + 0.026], seed + 5, { bays: Math.max(2, Math.round((du1 - du0) / 0.09)), wFrac: 0.5, winH: 0.036, lit: L, noFloors: true });
+    // dormer eave lip
+    f.rbox(s, du0 - 0.006, dv - 0.004, du1 + 0.006, dv + 0.012, yk - 0.006, 0.006, shade(roof, 0.92));
+  }
+  // door with pedimented hood + stoop
+  const dc = (bu0 + bu1) / 2 + (flip ? -0.04 : 0.04);
+  f.face(s, dc, bv1, 0, 1, -0.022, 0.022, 0.03, 0.092, wc(pick(DOORS, r(246))), 0, 0.005);
+  f.rbox(s, dc - 0.045, bv1, dc + 0.045, bv1 + 0.04, 0.008, 0.012, wc(P.limestone[1]));
+  pitchedRoof(f, dc - 0.04, bv1, dc + 0.04, bv1 + 0.03, 0.1, 0.03, trim, { kind: 'gable', ridgeU: true, overhang: 0.004, gableWall: trim, trim });
+  // outside end chimney (brick) on the far gable, clear of the wall plane
+  const cu = flip ? bu1 + 0.024 : bu0 - 0.024;
+  f.rbox(s, cu - 0.02, (bv0 + bv1) / 2 - 0.035, cu + 0.02, (bv0 + bv1) / 2 + 0.035, 0.008, ridge - 0.008 + 0.03, wc(P.bricks[1]), { top: shade(wc(P.bricks[1]), 0.8) });
+  // sunroom wing: low glazed box with a flat roof at the other end
+  const su0 = flip ? u0 + 0.01 : bu1 + 0.004, su1 = flip ? bu0 - 0.004 : u1 - 0.01;
+  if (su1 - su0 > 0.06) {
+    const sv0 = bv0 + 0.05, sv1 = bv1 - 0.02;
+    f.rbox(s, su0, sv0, su1, sv1, 0.008, FLOOR_H * 0.85, trim, { top: wc(P.flatRoof[1]) });
+    windowsAround(f, su0, sv0, su1, sv1, [0.024], seed + 7, { bays: 2, wFrac: 0.8, winH: FLOOR_H * 0.6, lit: L, glass: true, noFloors: true }, [0, flip ? 3 : 1]);
+  }
+  if (!boarded) gardenBeds(lot, bu0 + 0.02, bu1 - 0.02, bv1 + 0.03, dc);
+}
+
+/**
+ * Modern A-frame cabin: a steep two-slope roof down to a low stone base, the street gable fully glazed
+ * in a timber frame (warm glow at night), a timber deck with a rail, a stove-pipe flue and a woodpile.
+ */
+function aFrameHouse(lot: Lot, u0: number, v0: number, u1: number, v1: number): void {
+  const { f, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const L = boarded ? 0 : lit;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const roof = wc(pick([rgb('#3d4247'), rgb('#5a3a2e'), rgb('#4a5a48'), rgb('#6b4a3a'), rgb('#2f3a44')], r(251)));
+  const timber = wc(pick([rgb('#9a7650'), rgb('#b08a5a'), rgb('#7a5a3c')], r(252)));
+  const seed = lot.tx * 107 + lot.ty * 19;
+  const w = Math.min(0.46, u1 - u0 - 0.08);
+  const um = (u0 + u1) / 2 + (r(253) - 0.5) * (u1 - u0 - w - 0.04);
+  const a0 = um - w / 2, a1 = um + w / 2;
+  const b0 = v0 + 0.04, b1 = Math.min(v1 - 0.06, b0 + 0.44);
+  const y0 = 0.008;
+  // low fieldstone base
+  f.rbox(s, a0 + 0.01, b0, a1 - 0.01, b1, y0, 0.02, wc(P.concrete[3]), { top: wc(P.concrete[1]) });
+  const yb = y0 + 0.02;
+  const yA = yb + w * 0.78;
+  const ov = 0.03;
+  // slopes (ridge along v, running past both gables)
+  f.quad(s, [a1, yb, b1 + ov], [a1, yb, b0 - ov], [um, yA, b0 - ov], [um, yA, b1 + ov], roof);
+  f.quad(s, [a0, yb, b0 - ov], [a0, yb, b1 + ov], [um, yA, b1 + ov], [um, yA, b0 - ov], shade(roof, 0.88));
+  // back gable (timber) and glazed street gable in a timber frame
+  f.tri(s, [a1 - 0.006, yb, b0 + 0.006], [a0 + 0.006, yb, b0 + 0.006], [um, yA - 0.008, b0 + 0.006], timber);
+  f.tri(s, [a0 + 0.006, yb, b1 - 0.006], [a1 - 0.006, yb, b1 - 0.006], [um, yA - 0.008, b1 - 0.006], timber);
+  const isLit = L > 0 && hash01(seed, 1, 254) < 0.4 + L * 0.5;
+  const gIn = 0.022;
+  const gy0 = yb + 0.01, gy1 = yA - 0.008 - gIn * 1.9;
+  const ga0 = a0 + 0.006 + gIn * 1.3, ga1 = a1 - 0.006 - gIn * 1.3;
+  f.tri(isLit ? f.b.e : f.b.g, [ga0, gy0, b1 - 0.003], [ga1, gy0, b1 - 0.003], [um, gy1, b1 - 0.003], isLit ? mix(rgb('#4a5a6a'), rgb('#ffcf7a'), 0.35) : rgb('#5d7a8c'), isLit ? 0.8 : 0);
+  detail(f, () => {
+    // mullions + transom
+    for (const t of [-0.33, 0, 0.33]) {
+      const mu = um + t * (ga1 - ga0) * 0.5;
+      const mh = (gy1 - gy0) * (1 - Math.abs(t));
+      f.box(s, mu, gy0, b1 - 0.002, 0.006, mh, 0.004, timber);
+    }
+    f.box(s, um, gy0 + (gy1 - gy0) * 0.45, b1 - 0.002, (ga1 - ga0) * 0.55, 0.006, 0.004, timber);
+    // stove pipe on the right slope
+    f.cyl(f.b.m, um + w * 0.18, yb + (yA - yb) * 0.6, (b0 + b1) / 2 - 0.06, 0.008, 0.11, P.steelDark, 6);
+    // woodpile against the back gable
+    f.rbox(s, a0 + 0.05, b0 - 0.04, a0 + 0.15, b0 - 0.008, y0, 0.03, wc(P.wood), { top: wc(P.woodLight) });
+  });
+  // deck in front of the glazed gable, with a rail
+  const dv1 = Math.min(lot.hv - 0.05, b1 + 0.1);
+  f.rbox(s, a0 - 0.02, b1, a1 + 0.02, dv1, y0, 0.014, timber, { top: shade(timber, 1.08) });
+  detail(f, () => {
+    f.rbox(s, a0 - 0.02, dv1 - 0.005, um - 0.04, dv1, 0.022, 0.024, shade(timber, 0.85));
+    f.rbox(s, um + 0.04, dv1 - 0.005, a1 + 0.02, dv1, 0.022, 0.024, shade(timber, 0.85));
+  });
+  if (!boarded) {
+    // gravel path from the deck to the house walkway (which starts at v1), never over it
+    if (v1 - 0.002 - dv1 > 0.02) pad(f, um - 0.035, dv1, um + 0.035, v1 - 0.002, wc(P.gravel), 0.008, 0.004);
+    lot.f.tree(a1 + 0.08 < lot.hu - 0.05 ? a1 + 0.08 : a0 - 0.08, b0 + 0.08, 0.5, r(255), true);
   }
 }
 
@@ -369,7 +736,8 @@ function buildTownhouse(lot: Lot): void {
   const v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.04;
   const oldTown = lot.district === 'oldtown';
   // AD5: a whole terrace row shares a palette family: brownstone/brick, or a painted pastel row
-  const pastelRow = !oldTown && style !== 'medieval' && style !== 'glass' && r(170) < 0.3;
+  // keyed on a 3x3-tile block (not the lot) so neighbouring lots along one street share the palette family
+  const pastelRow = !oldTown && style !== 'medieval' && style !== 'glass' && hash01(Math.floor(lot.tx / 3), Math.floor(lot.ty / 3), 170) < 0.3;
   // Old town: narrow 3-bay-wide burgher houses, each its own colour and gable (district identity)
   const bays = Math.max(2, Math.round((uEnd - uStart) / (oldTown ? 0.29 : 0.42)));
   const bayW = (uEnd - uStart) / bays;
@@ -396,6 +764,8 @@ function buildTownhouse(lot: Lot): void {
       style === 'medieval' || oldTown ? 'gable'
         : style === 'classical' ? (rk < 0.65 ? 'mansard' : 'flat')
           : rk < 0.38 ? 'flat' : rk < 0.6 ? 'frontGable' : rk < 0.8 ? 'mansard' : 'deck';
+    // AD5 round 4: brick rows turn about half their street gables into Dutch crow-stepped gables
+    const stepGable = roofKind === 'frontGable' && (style === 'brick' || lot.district === 'portFringe') && hb(214) < 0.55;
     const isShop = (corner === 1 && i === bays - 1) || (corner === 3 && i === 0);
     const flatTop = roofKind === 'flat' || roofKind === 'deck';
     const topY = windowedBlock(f, bu0, v0, bu1, v1, 0.008, fl, {
@@ -457,6 +827,13 @@ function buildTownhouse(lot: Lot): void {
       // seated on the parapet coping (the old +0.04 left a visible gap under the slate)
       mansard(f, bu0 + 0.005, v0 + 0.005, bu1 - 0.005, v1 - 0.005, topY + 0.016, 0.07, style === 'classical' ? roofCol : wc(P.slate), lit, lot.tx + i);
       chimneyStack(f, bu1 - 0.045, v0 + 0.06, topY + 0.05, 0.07, wc(P.bricks[0]), 0.032);
+    } else if (roofKind === 'frontGable' && stepGable) {
+      const gh = Math.min(0.15, (bu1 - bu0) * 0.55);
+      pitchedRoof(f, bu0, v0, bu1, v1, topY, gh, wc(pick([P.slate, P.roofTiles[3], P.roofTiles[1]], hb(212))), {
+        kind: 'gable', ridgeU: false, overhang: 0.002, gableWall: wall, trim, dormers: 0, lit: boarded ? 0 : lit, seed: lot.tx + i,
+        chimney: { u: bu1 - 0.045, v: v0 + 0.06, col: wc(P.bricks[0]) },
+      });
+      steppedGable(f, bu0, bu1, v1, topY - 0.003, gh, wall, wc(P.limestone[2]), hb(215) < 0.5 ? 4 : 5);
     } else if (roofKind === 'frontGable') {
       pitchedRoof(f, bu0, v0, bu1, v1, topY, 0.11, wc(pick(P.roofTiles, hb(212))), {
         kind: hb(213) < 0.3 ? 'clipped_gable' : 'gable',

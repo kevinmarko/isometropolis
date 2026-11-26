@@ -4,6 +4,7 @@ import {
   canMergeMultiTileBuilding,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
+  getFixedMultiTileDims,
   getMultiTileSize,
   getStructureDensityTier,
   getStructureZoneCategory,
@@ -13,6 +14,7 @@ import {
   isMultiTile,
   isMultiTilePrimary,
   isMunicipalVehicleRole,
+  isHighwayTile,
 } from './constants.ts';
 import {
   CitySystemsReport,
@@ -24,7 +26,9 @@ import {
   linkDisconnectedRoadIslands,
   requiresRoadConnection,
 } from './citySystems.ts';
+import { stepAiRivalryForCiv } from './aiRivalry.ts';
 import { computeActiveDealsEffects } from './deals.ts';
+import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
 import { getDistrictForTile } from './districts.ts';
 import {
   computeSeaportExportReport,
@@ -40,6 +44,8 @@ import {
   scanBorderConnections,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
+import { getNightOwlCommercialMultiplier } from './transitEconomics.ts';
+import { AI_HIGHWAY_CFG, aiBuildElevatedHighway, aiBuildInterchange, importGoldNeeded, payWithImports } from './highwayBuild.ts';
 import {
   Civilization,
   EraId,
@@ -263,6 +269,10 @@ function hasCivicAuraNearby(ctx: WorldContext, civId: number, x: number, y: numb
         t.structure === 'mayors_manor' ||
         t.structure === 'grand_central' ||
         t.structure === 'stock_exchange' ||
+        t.structure === 'courthouse' ||
+        t.structure === 'museum' ||
+        t.structure === 'cathedral' ||
+        t.structure === 'observation_tower' ||
         t.structure === 'spaceport' ||
         t.structure === 'ferry_terminal' ||
         isMegaWonder(t.structure)
@@ -1284,7 +1294,66 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
   return true;
 }
 
-function findBuildSiteForCiv(
+function touchesNavigableWater(ctx: WorldContext, x: number, y: number): boolean {
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    if (inBounds(x + dx, y + dy) && isNavigableWater(ctx.tiles[y + dy][x + dx])) return true;
+  }
+  return false;
+}
+
+function touchesHighway(ctx: WorldContext, x: number, y: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if ((dx || dy) && inBounds(x + dx, y + dy) && isHighwayTile(ctx.tiles[y + dy][x + dx])) return true;
+    }
+  }
+  return false;
+}
+
+/** Every cell of a w x h footprint (origin top-left) is empty, level, buildable and this civ's or unclaimed. */
+function footprintFree(ctx: WorldContext, civ: Civilization, x: number, y: number, w: number, h: number, elevation: number): boolean {
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      if (!inBounds(x + dx, y + dy)) return false;
+      const c = ctx.tiles[y + dy][x + dx];
+      if (c.structure !== 'none' || c.elevatedDeck || c.elevation !== elevation || c.terrain === 'lava') return false;
+      if (c.ownerCivId !== null && c.ownerCivId !== civ.id) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Stamp an AI build at `site` (the origin, top-left, for multi-tile footprints) and link it to the street network.
+ * Fixed-footprint landmarks (museum, cathedral: 2x2) fill every cell, like the player's decree. Does not charge.
+ */
+export function placeAiStructure(ctx: WorldContext, civ: Civilization, site: Tile, kind: StructureType): void {
+  const def = STRUCTURE_DEFS[kind];
+  const dims = getFixedMultiTileDims(kind) ?? { w: 1, h: 1 };
+  const multi = dims.w * dims.h > 1;
+  const hp = Math.round(def.maxHp * (1 + (civ.era - 1) * 0.35) * (1 + (dims.w * dims.h - 1) * 0.35));
+  for (let dy = 0; dy < dims.h; dy++) {
+    for (let dx = 0; dx < dims.w; dx++) {
+      const cell = ctx.tiles[site.y + dy][site.x + dx];
+      if (multi && cell.terrain === 'forest') cell.terrain = 'grass';
+      cell.ownerCivId = civ.id;
+      cell.structure = kind;
+      cell.structureEra = civ.era;
+      cell.level = 1;
+      cell.maxHp = hp;
+      cell.hp = cell.maxHp;
+      cell.buildProgress = kind === 'park' ? 100 : 15;
+      cell.resourceNode = 'none';
+      cell.resourceAmount = 0;
+      cell.multiTileOrigin = multi ? { x: site.x, y: site.y } : null;
+      cell.multiTileSize = multi ? { ...dims } : null;
+      ctx.markTileDirty?.(cell.x, cell.y);
+    }
+  }
+  connectSiteToRoadNetwork(ctx, civ, site);
+}
+
+export function findBuildSiteForCiv(
   ctx: WorldContext,
   civ: Civilization,
   kind: StructureType
@@ -1305,7 +1374,8 @@ function findBuildSiteForCiv(
         const y = cy + dy;
         if (!inBounds(x, y)) continue;
         const t = ctx.tiles[y][x];
-        if (t.structure !== 'none' || t.elevation === 0 || t.elevation >= 3 || t.terrain === 'lava') {
+        // Never build under an elevated deck (El-Hwy / el-rail)
+        if (t.structure !== 'none' || t.elevatedDeck || t.elevation === 0 || t.elevation >= 3 || t.terrain === 'lava') {
           continue;
         }
         if (t.ownerCivId !== null && t.ownerCivId !== civ.id) continue;
@@ -1334,11 +1404,16 @@ function findBuildSiteForCiv(
         }
 
         if (kind === 'dock' && !nearWater) continue;
+        // Same placement rules as the player's decrees (engine.ts canPlaceDecreeAt / canPlaceMultiTileAt)
+        if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) continue;
+        if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) continue;
+        const fixedDims = getFixedMultiTileDims(kind);
+        if (fixedDims && !footprintFree(ctx, civ, x, y, fixedDims.w, fixedDims.h, t.elevation)) continue;
         if (kind === 'mine' && t.resourceNode !== 'stone' && t.resourceNode !== 'gold_ore' && t.terrain !== 'hill' && t.terrain !== 'scorched') {
           continue;
         }
         const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
-        if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock') continue;
+        if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') continue;
         if (requiresRoadConnection(kind) && !hasRoadNearby(ctx, x, y, 3)) {
           // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
           if (civ.capital && hasRoadNearby(ctx, civ.capital.x, civ.capital.y, 4)) continue;
@@ -1386,6 +1461,10 @@ function findBuildSiteForCiv(
           }
         }
         if (kind === 'airdock' && d >= 3) score += 7;
+        // Lighthouses guard the harbour; plazas want the busiest stretch of motorway; landmarks sit near the centre
+        if (kind === 'lighthouse' && hasNearbyTile(ctx.tiles, x, y, 4, (n) => n.structure === 'dock' || n.structure === 'ferry_terminal' || n.structure === 'cargo_seaport')) score += 12;
+        if (kind === 'service_plaza') score += servicePlazaGoldAt(ctx.tiles, x, y) * 4;
+        if ((kind === 'museum' || kind === 'cathedral' || kind === 'observation_tower') && d <= 9) score += 8;
         // Encourage road frontage with breathing room
         if (
           inBounds(x + 1, y) && ctx.tiles[y][x + 1].structure === 'road' ||
@@ -1423,7 +1502,7 @@ const UPGRADABLE_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'factory',
 ]);
 
-interface CivStructureCounts {
+export interface CivStructureCounts {
   halls: number;
   houses: number;
   townhouses: number;
@@ -1490,6 +1569,15 @@ interface CivStructureCounts {
   agriFoodBonus: number;
   techBonus: number;
   tourismGoldBonus: number;
+  courthouses: number;
+  postOffices: number;
+  museums: number;
+  lighthouses: number;
+  cathedrals: number;
+  skyNeedles: number;
+  servicePlazas: number;
+  /** Gold the civ's highway service plazas earn this tick from passing motorway traffic. */
+  servicePlazaGold: number;
   bikeStreets: number;
   dirtRuralBonus: number;
   cobbleMarketBonus: number;
@@ -1501,7 +1589,7 @@ interface CivStructureCounts {
   indLotCells: number;
 }
 
-function createEmptyCounts(): CivStructureCounts {
+export function createEmptyCounts(): CivStructureCounts {
   return {
     halls: 0,
     houses: 0,
@@ -1569,6 +1657,14 @@ function createEmptyCounts(): CivStructureCounts {
     agriFoodBonus: 0,
     techBonus: 0,
     tourismGoldBonus: 0,
+    courthouses: 0,
+    postOffices: 0,
+    museums: 0,
+    lighthouses: 0,
+    cathedrals: 0,
+    skyNeedles: 0,
+    servicePlazas: 0,
+    servicePlazaGold: 0,
     bikeStreets: 0,
     dirtRuralBonus: 0,
     cobbleMarketBonus: 0,
@@ -1600,6 +1696,48 @@ function hasAdjacentRoadStyle(ctx: WorldContext, x: number, y: number, style: Ro
     if ((n.structure === 'road' || n.structure === 'bridge') && getEffectiveRoadStyle(n) === style) return true;
   }
   return false;
+}
+
+/** Lighthouses: +1.5 Gold each, plus +0.5 per dock / ferry terminal / seaport they guide in (max +4 per civ). */
+function lighthouseGold(stat: CivStructureCounts): number {
+  if (stat.lighthouses <= 0) return 0;
+  const ports = stat.docks + stat.ferryTerminals + stat.cargoSeaports;
+  return stat.lighthouses * 1.5 + Math.min(4, ports * 0.5);
+}
+
+/** Number of service plazas in the (2r+1)^2 box around (x, y), including the centre tile. */
+function plazasAround(tiles: Tile[][], x: number, y: number, r: number): number {
+  let n = 0;
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      if (tiles[y + dy]?.[x + dx]?.structure === 'service_plaza') n++;
+    }
+  }
+  return n;
+}
+
+/**
+ * Motorway service plaza income: a base 1 Gold for being open plus the traffic load on the highway tiles around it
+ * (8-neighbourhood, trafficLoad 0..100), capped at 6 Gold per plaza. A plaza beside a busy expressway pays most.
+ * Income is shared, not stacked: each highway tile's traffic is divided among the plazas touching it and the base
+ * is divided among the plazas within 2 tiles, so a row of plazas on one highway earns about what one plaza would.
+ */
+export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): number {
+  let load = 0;
+  let touches = false;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const n = tiles[y + dy]?.[x + dx];
+      if (!isHighwayTile(n)) continue;
+      touches = true;
+      const sharers = Math.max(1, plazasAround(tiles, x + dx, y + dy, 1));
+      load += (n!.trafficLoad ?? 0) / sharers;
+    }
+  }
+  if (!touches) return 0;
+  const crowd = Math.max(1, plazasAround(tiles, x, y, 2));
+  return Math.min(6, 1 / crowd + load / 60);
 }
 
 function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: Tile): void {
@@ -1706,6 +1844,21 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.theaters++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.75;
   } else if (t.structure === 'mage_tower') c.sanctums++;
+  else if (t.structure === 'courthouse') c.courthouses++;
+  else if (t.structure === 'post_office') c.postOffices++;
+  else if (t.structure === 'museum') {
+    c.museums++;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2;
+  } else if (t.structure === 'lighthouse') c.lighthouses++;
+  else if (t.structure === 'cathedral') c.cathedrals++;
+  else if (t.structure === 'observation_tower') {
+    c.skyNeedles++;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2;
+  } else if (t.structure === 'service_plaza') {
+    c.servicePlazas++;
+    // A plaza with no road connection is closed (renders abandoned) and earns nothing
+    if (t.roadConnected) c.servicePlazaGold += servicePlazaGoldAt(ctx.tiles, t.x, t.y);
+  }
   else if (t.structure === 'wall' || t.structure === 'gate') c.walls++;
   else if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'pedestrian_street') {
     c.roads++;
@@ -1810,7 +1963,9 @@ function computeRawYields(
 } {
   const utilBudgetMult = getDepartmentBudgetMult(civ, 'utilities');
   const powerBoost = 1 + (sys.poweredPct / 100) * 0.16 * utilBudgetMult;
-  const staffing = sys.staffingMult;
+  const factionMods = getFactionYieldModifiers(civ);
+  const charterMods = getCharterBuffModifiers(civ);
+  const staffing = sys.staffingMult * factionMods.staffingMult;
   const retail = sys.retailMult;
   const roadPenalty = clamp(1 - sys.unroadedBuildings * 0.015, 0.72, 1.0);
   const exchangeGoldMult = stat.stockExchanges > 0 ? 1.18 : 1.0;
@@ -1845,7 +2000,9 @@ function computeRawYields(
       civ,
       sys.goodsProduced,
       sys.goodsDemanded,
-      deityMods.seaportGoldMult * (stat.hasPoseidonHarbor ? 1.25 : 1.0)
+      deityMods.seaportGoldMult *
+        (stat.hasPoseidonHarbor ? 1.25 : 1.0) *
+        (civ.seaportCharterMult ?? 1.0)
     );
 
   let contractGold = 0;
@@ -1904,6 +2061,7 @@ function computeRawYields(
     (stat.hasTitanFoundry ? 16 : 0) +
     contractStone;
   const borderTourismGold = civ.population >= 8 ? conns.length * 1.4 : 0;
+  const nightOwlRetailMult = getNightOwlCommercialMultiplier(nightMods.isNight, ctx.transitLines, civ.id);
   const commercialGold =
     (stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
@@ -1918,12 +2076,18 @@ function computeRawYields(
       stat.cobbleMarketBonus +
       stat.techBonus +
       stat.tourismGoldBonus +
+      stat.postOffices * 2.6 +
+      stat.museums * 4.5 +
+      stat.skyNeedles * 5.0 +
+      stat.servicePlazaGold +
       borderTourismGold) *
     staffing *
     retail *
     powerBoost *
     roadPenalty *
-    exchangeGoldMult;
+    exchangeGoldMult *
+    factionMods.comTaxGoldMult *
+    nightOwlRetailMult;
   const industrialAndCivicGold =
     (0.6 +
       stat.townhouses * 0.9 +
@@ -1936,14 +2100,21 @@ function computeRawYields(
       stat.universities * 1.5 +
       stat.stadiums * 5.5 +
       stat.operaHouses * 3.0 +
-      stat.manors * 3.2) *
+      stat.manors * 3.2 +
+      stat.courthouses * 2.0 +
+      lighthouseGold(stat)) *
     staffing;
   const megaWonderGold =
     (stat.hasSolarColossus ? 12 : 0) +
     (stat.hasPoseidonHarbor ? 16 : 0) +
     (stat.hasTitanFoundry ? 16 : 0);
-  const commuteStats = civ.commuteStats;
-  const tollIncome = commuteStats ? Math.min(40, commuteStats.totalTollGold * 0.35) : 0;
+  const commuteStats = civ.commuteStats ?? ctx.commuteStatsByCiv?.get(civ.id);
+  const tollIncome = commuteStats
+    ? Math.min(
+        55,
+        commuteStats.totalTollGold * 0.35 + (commuteStats.congestionZoneGold ?? 0) * 0.45
+      )
+    : 0;
   const transitNet = commuteStats
     ? Math.max(
         -commuteStats.transitUpkeepGold * 0.25,
@@ -1951,22 +2122,26 @@ function computeRawYields(
       )
     : 0;
   const dealsEff = computeActiveDealsEffects(civ);
+  const regionalCompGold = civ.regionalCompetition?.competitionGoldPerTick ?? 0;
+  const baseNetGold =
+    commercialGold +
+    industrialAndCivicGold +
+    tradeGold +
+    seaportReport.goldPerTick +
+    contractGold +
+    (labor?.netWageTaxGold ?? 0) +
+    regionalCompGold +
+    (festBonuses?.goldBonus ?? 0) +
+    megaWonderGold +
+    tollIncome +
+    transitNet +
+    dealsEff.goldPerTick +
+    sys.taxGoldPerTick * exchangeGoldMult * factionMods.comTaxGoldMult -
+    sys.ordinanceUpkeepPerTick +
+    (civ.wonderBuilt ? 6 : 0);
   const gold = Math.max(
     0.2,
-    commercialGold +
-      industrialAndCivicGold +
-      tradeGold +
-      seaportReport.goldPerTick +
-      contractGold +
-      (labor?.netWageTaxGold ?? 0) +
-      (festBonuses?.goldBonus ?? 0) +
-      megaWonderGold +
-      tollIncome +
-      transitNet +
-      dealsEff.goldPerTick +
-      sys.taxGoldPerTick * exchangeGoldMult -
-      sys.ordinanceUpkeepPerTick +
-      (civ.wonderBuilt ? 6 : 0)
+    baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold
   );
   const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth');
   const lore =
@@ -1988,12 +2163,17 @@ function computeRawYields(
       stat.spaceports * 11.0 +
       stat.sanctums * 2.8 +
       stat.hospitals * 1.4 +
+      stat.postOffices * 0.8 +
+      stat.museums * 5.0 +
+      stat.cathedrals * 3.0 +
+      stat.skyNeedles * 2.0 +
       stat.techBonus * 0.65 +
       Math.min(18, civ.population * 0.12) +
       (stat.hasSolarColossus ? 12 : 0) +
       (stat.hasWorldTree ? 12 : 0) +
       (civ.wonderBuilt ? 5 : 0)) *
-    deityMods.knowledgeMult;
+    deityMods.knowledgeMult *
+    factionMods.loreMult;
   const structureFaith =
     stat.shrines * 0.9 +
     stat.theaters * 0.6 +
@@ -2002,13 +2182,17 @@ function computeRawYields(
     stat.spaceports * 2.2 +
     stat.sanctums * 1.2 +
     stat.wonders * 2.5 +
+    stat.cathedrals * 2.6 +
     (stat.hasSolarColossus ? 4.5 : 0) +
     (stat.hasPoseidonHarbor ? 1.5 : 0) +
     (stat.hasTitanFoundry ? 2.0 : 0) +
     (stat.hasWorldTree ? 5.0 : 0) +
     (festBonuses?.faithBonus ?? 0);
   const chosenFaith =
-    ((civ.id === ctx.chosenCivId ? 2.5 : 0) + structureFaith) * deityMods.faithRateMult;
+    ((civ.id === ctx.chosenCivId ? 2.5 : 0) + structureFaith) *
+    deityMods.faithRateMult *
+    factionMods.faithMult *
+    charterMods.faithMult;
   return { food, foodConsumed, netFood, wood, stone, gold, lore, structureFaith, chosenFaith };
 }
 
@@ -2106,6 +2290,10 @@ function evaluateTileUpgradeFactors(
           s.structure === 'mayors_manor' ||
           s.structure === 'grand_central' ||
           s.structure === 'stock_exchange' ||
+          s.structure === 'courthouse' ||
+          s.structure === 'museum' ||
+          s.structure === 'cathedral' ||
+          s.structure === 'observation_tower' ||
           s.structure === 'spaceport' ||
           s.structure === 'wonder' ||
           isMegaWonder(s.structure))
@@ -2190,7 +2378,7 @@ export function computeEconomyBreakdown(
     woodPerTick: round1(raw.wood),
     stonePerTick: round1(raw.stone),
     goldPerTick: round1(raw.gold),
-    taxGoldPerTick: round1(sys.taxGoldPerTick),
+    taxGoldPerTick: round1(sys.taxGoldPerTick * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult),
     ordinanceUpkeepPerTick: round1(sys.ordinanceUpkeepPerTick),
     tradeGoldPerTick: round1(tradeGold),
     lorePerTick: round1(raw.lore),
@@ -2385,13 +2573,20 @@ export function computeCityAttractiveness(
   const powerPart = sys.powerStageActive ? sys.poweredPct : 92;
   const utilitiesScore = Math.round(roadPart * 0.35 + waterPart * 0.35 + powerPart * 0.3);
 
+  const factionMods = getFactionYieldModifiers(civ);
+  const charterMods = getCharterBuffModifiers(civ);
+  // civ.health already includes the Eco Wardens bonus (applied once, in stepCivilizationsTick's rawHealth).
+  const effHealth = clamp(civ.health + charterMods.healthBonus, 0, 100);
+  const effTransit = clamp(sys.transitPct + charterMods.transitBoost, 0, 100);
+  const effPollution = Math.max(0, sys.avgPollution + charterMods.pollDelta);
+
   const livabilityScore = clamp(
     Math.round(
-      civ.health * 0.46 +
+      effHealth * 0.46 +
         sys.avgLandValue * 0.32 +
         sys.educationLevel * 0.14 +
-        sys.transitPct * 0.14 -
-        sys.avgPollution * 0.22 -
+        effTransit * 0.14 -
+        effPollution * 0.22 -
         sys.avgCrime * 0.18
     ),
     10,
@@ -2400,6 +2595,9 @@ export function computeCityAttractiveness(
   const taxScore = clamp(Math.round(78 + (9 - taxRate) * 5.5), 18, 100);
 
   // Overall Desirability reflects how strongly people WANT to live here (independent of whether beds are full!)
+  const regionalAppealDelta =
+    Math.round((civ.regionalCompetition?.poachedWorkersDelta ?? 0) * 0.5) +
+    Math.min(8, (civ.regionalTrophies ?? 0) * 2);
   const score = clamp(
     Math.round(
       jobsScore * 0.26 +
@@ -2407,7 +2605,9 @@ export function computeCityAttractiveness(
         utilitiesScore * 0.2 +
         livabilityScore * 0.2 +
         taxScore * 0.12
-    ),
+    ) +
+      factionMods.appealDelta +
+      regionalAppealDelta,
     5,
     100
   );
@@ -2752,6 +2952,277 @@ export function diagnoseTileUpgrade(ctx: WorldContext, t: Tile): TileUpgradeDiag
   };
 }
 
+/**
+ * AI growth tuning. Measured before this existed (headless sims): AI civs planned once per two ticks, only with
+ * < 2 blueprints, one structure per plan, so the cadence (not resources) capped them; Gold piled up to 50-100k
+ * unused, every service building stayed at one copy however big the city got, the town-hall cap was a flat 2 and the
+ * rosters were identical for every civ all game. Everything here applies to computer civs only unless noted; the
+ * player's own auto-build keeps its old pace and wishlist.
+ */
+export const AI_GROWTH_CFG = {
+  /** Computer civs plan every tick (was every 2nd); the player's auto-build still plans every 2nd tick. */
+  planEveryTicks: 1,
+  playerPlanEveryTicks: 2,
+  /** Concurrent blueprints: 2 + one per `popPerExtraBlueprint` pop, capped. The player stays at 2. */
+  baseBlueprints: 2,
+  popPerExtraBlueprint: 350,
+  maxBlueprints: 5,
+  playerBlueprints: 2,
+  /** A treasury at or above this allows a second build in the same tick (a third at the higher mark). */
+  doubleBuildGold: 1500,
+  tripleBuildGold: 6000,
+  /** Housing is wanted while pop + 4 + this fraction of pop reaches the cap... */
+  housingMarginPopFrac: 0.04,
+  /** ...but is skipped on 1 of every N plans, so services and economy are not starved by the housing branch. */
+  housingSkipEvery: 3,
+  /** Town halls: 2 + one per `popPerTownHall` pop, capped. A site scan is costly, so try every Nth tick. */
+  townHallBase: 2,
+  popPerTownHall: 900,
+  maxTownHalls: 5,
+  townHallTryEvery: 6,
+  /** Farm cap for computer civs (2 + pop / 24, was capped at 7). */
+  farmCap: 10,
+  /**
+   * Hungry farms: once a computer civ's food reserve covers fewer than `foodRunwayTicks` ticks of eating, its farm
+   * cap becomes `farmCap + pop / popPerHungryFarm` (up to `maxHungryFarms`). People eat 0.045/tick each, so a 14k
+   * city eats ~630/tick, far more than 10 farms grow; big civs used to run dry around tick 300.
+   */
+  foodRunwayTicks: 80,
+  popPerHungryFarm: 250,
+  maxHungryFarms: 70,
+  /**
+   * Agent cap: base + era step, plus pop and barracks bonuses, hard-capped per civ. `civUnitCap` replaces the old
+   * `ctx.units.length >= 240` test for civ spawns: that total includes ~80 ambient wildlife and traffic vehicles, so
+   * it was already full by tick ~30 and froze every roster. It now counts civ-owned, non-vehicle units only.
+   */
+  agentsBase: 34,
+  agentsPerEra: 8,
+  popPerExtraAgent: 80,
+  maxExtraAgentsFromPop: 40,
+  agentsPerBarracks: 2,
+  maxAgentsPerCiv: 80,
+  civUnitCap: 240,
+  /**
+   * Scaled wishlist for computer civs: target = 1 + floor(pop / popPer), capped at `max`. The old unlock gates
+   * (era, minimum pop) still apply to the first copy.
+   */
+  scale: {
+    school: { popPer: 250, max: 8 },
+    hospital: { popPer: 400, max: 6 },
+    fireStation: { popPer: 350, max: 7 },
+    policeStation: { popPer: 400, max: 6 },
+    market: { popPer: 200, max: 10 },
+    tavern: { popPer: 300, max: 5 },
+    bank: { popPer: 450, max: 5 },
+    emporium: { popPer: 600, max: 4 },
+    factory: { popPer: 500, max: 6 },
+    barracks: { popPer: 500, max: 6 },
+    warehouse: { popPer: 600, max: 4 },
+    workshop: { popPer: 700, max: 4 },
+    forge: { popPer: 800, max: 3 },
+    lumberCamp: { popPer: 600, max: 4 },
+    mine: { popPer: 800, max: 3 },
+    granary: { popPer: 500, max: 4 },
+    academy: { popPer: 700, max: 4 },
+    shrine: { popPer: 600, max: 4 },
+    university: { popPer: 900, max: 4 },
+    amphitheater: { popPer: 500, max: 4 },
+    transitDepot: { popPer: 800, max: 4 },
+    metroStation: { popPer: 700, max: 6 },
+    postOffice: { popPer: 700, max: 4 },
+    courthouse: { popPer: 900, max: 3 },
+    recyclingCenter: { popPer: 800, max: 3 },
+    watchtower: { popPer: 700, max: 6 },
+  },
+} as const;
+
+export type AiScaleKey = keyof typeof AI_GROWTH_CFG.scale;
+
+/** Wishlist target for `key` at `pop` (computer civs). */
+export function aiScaledTarget(key: AiScaleKey, pop: number): number {
+  const s = AI_GROWTH_CFG.scale[key];
+  return Math.min(s.max, 1 + Math.floor(Math.max(0, pop) / s.popPer));
+}
+
+/** How many blueprints a civ may have in flight at once. */
+export function aiMaxBlueprints(pop: number, computer: boolean): number {
+  if (!computer) return AI_GROWTH_CFG.playerBlueprints;
+  return Math.min(
+    AI_GROWTH_CFG.maxBlueprints,
+    AI_GROWTH_CFG.baseBlueprints + Math.floor(Math.max(0, pop) / AI_GROWTH_CFG.popPerExtraBlueprint)
+  );
+}
+
+/** Computer civs found more towns as they grow: 2 + floor(pop / 900), max 5. The player's auto-build stays at 2. */
+export function aiTownHallCap(pop: number, computer = true): number {
+  if (!computer) return 2;
+  return Math.min(
+    AI_GROWTH_CFG.maxTownHalls,
+    AI_GROWTH_CFG.townHallBase + Math.floor(Math.max(0, pop) / AI_GROWTH_CFG.popPerTownHall)
+  );
+}
+
+/** Per-civ cap on people/army units. Computer civs scale with population and barracks; the player's is unchanged. */
+export function aiMaxAgentsPerCiv(era: number, pop: number, barracks: number, computer = true): number {
+  const base = AI_GROWTH_CFG.agentsBase + era * AI_GROWTH_CFG.agentsPerEra;
+  if (!computer) return base;
+  const extra =
+    Math.min(AI_GROWTH_CFG.maxExtraAgentsFromPop, Math.floor(Math.max(0, pop) / AI_GROWTH_CFG.popPerExtraAgent)) +
+    Math.max(0, barracks) * AI_GROWTH_CFG.agentsPerBarracks;
+  return Math.min(AI_GROWTH_CFG.maxAgentsPerCiv, base + extra);
+}
+
+export interface AiPlanOpts {
+  /** True for a computer-run civ (scaled wishlist, wider housing margin, town-hall growth). */
+  computer: boolean;
+  /** Structures already placed this tick that `stat` does not know about yet. */
+  pending?: Partial<Record<StructureType, number>>;
+  /** Kinds to ignore (e.g. no site found or unaffordable this tick). */
+  skip?: ReadonlySet<StructureType>;
+  tick: number;
+  /** Site lookup shared with the build loop, so one planning pass searches each kind at most once. */
+  siteFor?: (kind: StructureType) => Tile | null;
+  /**
+   * Set by the build loop once an ordinary building found no site this tick: the town has no free lots left.
+   * A computer civ that may still found towns then tries a new town hall first instead of waiting for its
+   * every-Nth-tick attempt, which a full town's other (site-less) wishes could crowd out for good.
+   */
+  crowded?: boolean;
+}
+
+/**
+ * The AI wishlist: the first structure the civ still wants, in priority order, or null. Pure apart from the
+ * site probes for coast / mine / landmark kinds.
+ */
+export function chooseAiBuild(
+  ctx: WorldContext,
+  civ: Civilization,
+  stat: CivStructureCounts,
+  sys: CitySystemsReport,
+  totalHousing: number,
+  o: AiPlanOpts
+): StructureType | null {
+  const pop = civ.population;
+  const era = civ.era;
+  const pend = o.pending ?? {};
+  const skip = o.skip;
+  const cpu = o.computer;
+  const have = (t: StructureType, v: number): number => v + (pend[t] ?? 0);
+  const siteFor = o.siteFor ?? ((k: StructureType) => findBuildSiteForCiv(ctx, civ, k));
+  const tgt = (k: AiScaleKey): number => (cpu ? aiScaledTarget(k, pop) : 1);
+  const res: { d: StructureType | null } = { d: null };
+  const pick = (t: StructureType, cond: boolean | (() => boolean)): void => {
+    if (res.d !== null || (skip && skip.has(t))) return;
+    if (typeof cond === 'function' ? cond() : cond) res.d = t;
+  };
+
+  const pendingHousingCap =
+    ((pend.house ?? 0) + (pend.townhouse ?? 0) + (pend.villa ?? 0) + (pend.apartment ?? 0)) * 7;
+  const nearCap = cpu
+    ? pop + 4 + pop * AI_GROWTH_CFG.housingMarginPopFrac >= civ.housingCap + pendingHousingCap
+    : pop + 4 >= civ.housingCap;
+  const housingTurn = !cpu || (o.tick + civ.id) % AI_GROWTH_CFG.housingSkipEvery !== 0;
+  const housingKind: StructureType =
+    era >= 3 && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
+  const tallTowns = cpu && have('town_hall', stat.halls) < aiTownHallCap(pop, true);
+
+  // A full town (see AiPlanOpts.crowded) founds a new one before anything else
+  pick('town_hall', !!o.crowded && tallTowns && era >= 2);
+  const eating = sys.foodConsumedPerTick ?? 0;
+  const hungry = cpu && eating > 0 && civ.food < eating * AI_GROWTH_CFG.foodRunwayTicks;
+  const farmCap = !cpu
+    ? 7
+    : hungry
+      ? Math.min(AI_GROWTH_CFG.maxHungryFarms, AI_GROWTH_CFG.farmCap + Math.floor(pop / AI_GROWTH_CFG.popPerHungryFarm))
+      : AI_GROWTH_CFG.farmCap;
+  pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
+  pick(housingKind, nearCap && housingTurn);
+  pick('lumber_camp', have('lumber_camp', stat.mills) < tgt('lumberCamp'));
+  pick('workshop', have('workshop', stat.workshops) < tgt('workshop'));
+  pick('granary', have('granary', stat.granaries) < tgt('granary') && stat.farms >= 2);
+  pick('shrine', have('shrine', stat.shrines) < 1 + Math.floor(era / 2) + (cpu ? Math.floor(pop / 600) : 0));
+  pick('academy', have('academy', stat.academies) < 1 + Math.floor(era / 2) + (cpu ? Math.floor(pop / 700) : 0));
+  pick('dock', () => stat.docks < 1 && have('dock', 0) < 1 && !!siteFor('dock'));
+  pick('mine', () => have('mine', stat.mines) < tgt('mine') && !!siteFor('mine'));
+  pick(
+    'lighthouse',
+    () => stat.lighthouses < 1 && stat.docks >= 1 && pop >= 12 && !!siteFor('lighthouse')
+  );
+  pick('market', have('market', stat.markets) < tgt('market'));
+  pick('tavern', have('tavern', stat.taverns) < tgt('tavern') && pop >= 14);
+  pick('warehouse', have('warehouse', stat.warehouses) < tgt('warehouse') && era >= 2);
+  pick('bank', have('bank', stat.banks) < tgt('bank') && era >= 2 && pop >= 24);
+  pick('hospital', have('hospital', stat.hospitals) < tgt('hospital') && (pop >= 10 || stat.plaguedTiles > 0));
+  pick(
+    'aqueduct',
+    (stat.aqueducts < 2 && totalHousing >= 3) ||
+      (sys.waterStageActive &&
+        sys.wateredPct < 82 &&
+        have('aqueduct', stat.aqueducts) < Math.ceil((totalHousing + stat.factories + stat.markets + 4) / 12))
+  );
+  pick(
+    'park',
+    have('park', stat.parks) < 1 + Math.floor((totalHousing + stat.factories) / 5) &&
+      (sys.avgPollution >= 12 || totalHousing >= 5)
+  );
+  pick(
+    'power_plant',
+    (era >= 1 && stat.powerPlants < 1 && totalHousing + stat.factories + stat.workshops >= 6) ||
+      (era >= 2 &&
+        sys.poweredPct < 82 &&
+        have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14))
+  );
+  // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
+  pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
+  pick('school', have('school', stat.schools) < tgt('school') && pop >= 15);
+  pick('fire_station', have('fire_station', stat.fireStations) < tgt('fireStation') && pop >= 16);
+  pick('transit_depot', have('transit_depot', stat.transitDepots) < tgt('transitDepot') && era >= 2 && pop >= 24);
+  pick('police_station', have('police_station', stat.policeStations) < tgt('policeStation') && era >= 2 && pop >= 28);
+  pick('post_office', have('post_office', stat.postOffices) < tgt('postOffice') && era >= 2 && pop >= 32);
+  pick(
+    'courthouse',
+    have('courthouse', stat.courthouses) < tgt('courthouse') && era >= 2 && pop >= 40 && stat.policeStations >= 1
+  );
+  pick(
+    'recycling_center',
+    have('recycling_center', stat.recyclingCenters) < tgt('recyclingCenter') && era >= 2 && pop >= 30
+  );
+  pick('university', have('university', stat.universities) < tgt('university') && era >= 3 && pop >= 36);
+  pick(
+    'metro_station',
+    have('metro_station', stat.metroStations) < (cpu ? Math.max(2, aiScaledTarget('metroStation', pop)) : 2) &&
+      era >= 4 &&
+      pop >= 48
+  );
+  pick('cathedral', stat.cathedrals < 1 && era >= 2 && pop >= 36);
+  pick('museum', stat.museums < 1 && era >= 3 && pop >= 44);
+  pick('service_plaza', () => stat.servicePlazas < 1 && era >= 3 && !!siteFor('service_plaza'));
+  pick('observation_tower', stat.skyNeedles < 1 && era >= 4 && pop >= 56);
+  pick('forge', have('forge', stat.forges) < tgt('forge') && pop >= 10);
+  pick('factory', have('factory', stat.factories) < tgt('factory') && era >= 3 && (cpu || civ.stone >= 28));
+  pick('emporium', have('emporium', stat.emporiums) < tgt('emporium') && era >= 3 && (cpu || civ.gold >= 38));
+  pick(
+    'barracks',
+    have('barracks', stat.barracks) < tgt('barracks') + (cpu && civ.doctrine === 'conquest' ? 1 : 0) && pop >= 11
+  );
+  pick('amphitheater', have('amphitheater', stat.theaters) < tgt('amphitheater') && pop >= 12);
+  pick('mage_tower', stat.sanctums < 1 && era >= 2);
+  pick('airdock', stat.airports < 1 && era >= 4);
+  pick(
+    'watchtower',
+    have('watchtower', stat.towers) < (cpu ? tgt('watchtower') : 2) + (civ.doctrine === 'conquest' ? 1 : 0)
+  );
+  // The player's auto-build keeps its original late town-hall rule
+  pick('town_hall', !cpu && stat.halls < 2 && era >= 2 && civ.gold >= 30 && civ.stone >= 25);
+  pick('wonder', era >= 2 && !civ.wonderBuilt && civ.gold >= 60 && civ.stone >= 50);
+  // Fallback housing: while housing is thin, or (computer civs) when nothing else is wanted and the cap is near
+  pick(
+    era >= 3 ? 'apartment' : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',
+    totalHousing < 6 + era * 3 || (cpu && nearCap)
+  );
+  return res.d;
+}
+
 export function stepCivilizationsTick(ctx: WorldContext): {
   eraAdvanced: boolean;
   systemsByCiv: Map<number, CitySystemsReport>;
@@ -2765,6 +3236,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
   // Tally buildings & passive income per civ
   const counts = new Map<number, CivStructureCounts>();
+  const dealCrimeByCiv = new Map<number, number>(); // computeActiveDealsEffects once per civ, not per building
   const loop2Candidates: Tile[] = [];
   const multiTilePrimaryList: Tile[] = [];
   const habitTilesByCiv = new Map<number, Tile[]>();
@@ -2864,10 +3336,15 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             t.plagueTimer = 4;
           }
         }
+        let dealCrime = dealCrimeByCiv.get(civ.id);
+        if (dealCrime === undefined) {
+          dealCrime = Math.round(computeActiveDealsEffects(civ).crimeDelta * 0.3);
+          dealCrimeByCiv.set(civ.id, dealCrime);
+        }
         if (t.safetyCoverage) {
-          t.crimeRisk = Math.max(0, (t.crimeRisk ?? 0) - 10);
+          t.crimeRisk = clamp((t.crimeRisk ?? 0) - 10 + Math.max(0, dealCrime - 2), 0, 100);
         } else {
-          const cg = getStructureDensityTier(t.structure) >= 2 ? 4 : 2;
+          const cg = (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime;
           t.crimeRisk = clamp((t.crimeRisk ?? 0) + cg, 0, 100);
         }
       } else {
@@ -3097,9 +3574,12 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       : null;
 
     const eduHealthMult = getDepartmentBudgetMult(civ, 'educationHealth');
+    const factionMods = getFactionYieldModifiers(civ);
+    const charterMods = getCharterBuffModifiers(civ);
+    const effSmog = Math.max(0, sys.avgPollution + charterMods.pollDelta);
     const smogPenalty = Math.min(
       18,
-      Math.round((sys.avgPollution * 0.28) / Math.max(1, deityMods.smogScrubMult))
+      Math.round((effSmog * 0.28) / Math.max(1, deityMods.smogScrubMult))
     );
     const rawHealth =
       72 +
@@ -3115,6 +3595,9 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       (stat.hasWorldTree ? 10 : 0) +
       deityMods.healthBonus +
       (festBonuses?.healthBonus ?? 0) +
+      charterMods.healthBonus +
+      // Eco Wardens bonus: applied here only (steady-state +3 health); not re-added after smoothing or in appeal.
+      factionMods.healthRecoveryBonus * 3 +
       Math.min(4, stat.bikeStreets * 0.3) +
       (ordinances.free_clinics ? 10 : 0) +
       (civ.food >= Math.min(120, 18 + civ.population * 0.4) ? 6 : -8) -
@@ -3125,7 +3608,10 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       Math.max(0, (taxRate - 11) * 2) -
       stat.plaguedTiles * 8;
     const clampedHealth = Math.max(0, Math.min(100, rawHealth));
-    civ.health = Math.max(0, Math.min(100, Math.round(civ.health * 0.5 + clampedHealth * 0.5)));
+    civ.health = Math.max(
+      0,
+      Math.min(100, Math.round(civ.health * 0.5 + clampedHealth * 0.5))
+    );
 
     // Passive baseline economy scaled by structures, supply chains, power grid & tax policies
     const yields = computeRawYields(ctx, civ, stat, tradeGoldByCiv.get(civ.id) ?? 0, sys);
@@ -3137,7 +3623,12 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
     // Subtle faith trickle from chosen temples, theaters, sanctums & wonders
     if (civ.id === ctx.chosenCivId && yields.structureFaith > 0) {
-      ctx.addFaith(yields.structureFaith * deityMods.faithRateMult);
+      ctx.addFaith(
+        yields.structureFaith *
+          deityMods.faithRateMult *
+          factionMods.faithMult *
+          charterMods.faithMult
+      );
     }
 
     // Organic RCI zoned development & density upgrades (always runs for all civs)
@@ -3395,15 +3886,21 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     }
 
     // Spawn citizens / boats / specialists when food & housing allow
-    const maxAgentsPerCiv = 34 + civ.era * 8;
+    const maxAgentsPerCiv = aiMaxAgentsPerCiv(civ.era, civ.population, stat.barracks, civ.id !== ctx.chosenCivId);
     const civUnits = ctx.units.filter(
       (u) => u.civId === civ.id && u.role !== 'avatar' && !isVehicleUnitRole(u.role)
     );
+    // Civ-owned people/army units across all civs (wildlife and traffic vehicles are not part of the roster cap)
+    let civOwnedUnitCount = 0;
+    for (let ui = 0; ui < ctx.units.length; ui++) {
+      const u = ctx.units[ui];
+      if (u.civId !== null && u.role !== 'avatar' && !isVehicleUnitRole(u.role)) civOwnedUnitCount++;
+    }
     const spawnBudget =
       civ.residents - civUnits.length >= 6 && civ.food >= 42 && civUnits.length + 1 < maxAgentsPerCiv ? 2 : 1;
     for (let spawnIdx = 0; spawnIdx < spawnBudget; spawnIdx++) {
       if (
-        ctx.units.length >= 240 ||
+        civOwnedUnitCount >= AI_GROWTH_CFG.civUnitCap ||
         civUnits.length + spawnIdx >= maxAgentsPerCiv ||
         civUnits.length + spawnIdx >= civ.housingCap ||
         civ.food < 22 ||
@@ -3419,7 +3916,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       const rc = (r: UnitRole): number => roleCounts[r] ?? 0;
 
       let role: UnitRole = 'villager';
-      if (rc('builder') < 2 + Math.min(2, stat.blueprints)) {
+      if (rc('builder') < 2 + Math.min(civ.id === ctx.chosenCivId ? 2 : 4, stat.blueprints)) {
         role = 'builder';
       } else if (rc('priest') < Math.max(1, stat.shrines)) {
         role = 'priest';
@@ -3441,9 +3938,9 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         role = 'sapper';
       } else if (rc('siege') < Math.min(2, stat.forges + stat.citadels)) {
         role = 'siege';
-      } else if ((stat.barracks > 0 || stat.towers > 0) && civ.era >= 2 && rc('ranger') < 1 + Math.min(1, stat.citadels)) {
+      } else if ((stat.barracks > 0 || stat.towers > 0) && civ.era >= 2 && rc('ranger') < 1 + Math.min(1, stat.citadels) + (civ.id === ctx.chosenCivId ? 0 : Math.floor(stat.barracks / 2))) {
         role = 'ranger';
-      } else if (rc('archer') < 1 + stat.towers + stat.citadels + (civ.doctrine === 'conquest' ? 1 : 0)) {
+      } else if (rc('archer') < 1 + stat.towers + stat.citadels + (civ.doctrine === 'conquest' ? 1 : 0) + (civ.id === ctx.chosenCivId ? 0 : stat.barracks)) {
         role = 'archer';
       } else if ((stat.barracks > 0 || stat.citadels > 0) && stat.farms > 0 && rc('cavalry') < 1 + stat.barracks + stat.citadels) {
         role = 'cavalry';
@@ -3518,6 +4015,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         stateTimer: 0.2,
       });
       roleCounts[role] = (roleCounts[role] ?? 0) + 1;
+      civOwnedUnitCount++;
     }
 
     // Autonomous Road & Utility Repair + Blueprint Planning (skipped for Chosen Civ only when Auto-Build is turned off)
@@ -3537,93 +4035,82 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       }
     }
 
+    const isComputer = civ.id !== ctx.chosenCivId;
+    const planEvery = isComputer ? AI_GROWTH_CFG.planEveryTicks : AI_GROWTH_CFG.playerPlanEveryTicks;
     const shouldPlan =
       (civ.id !== ctx.chosenCivId || civ.autoBuild) &&
-      stat.blueprints < 2 &&
-      ctx.totalTicks % 2 === 0;
+      stat.blueprints < aiMaxBlueprints(civ.population, isComputer) &&
+      ctx.totalTicks % planEvery === 0;
 
     if (shouldPlan) {
-      let desired: StructureType | null = null;
-      if (stat.farms < Math.min(7, 2 + Math.floor(civ.population / 24))) desired = 'farm';
-      else if (civ.population + 4 >= civ.housingCap) {
-        desired = civ.era >= 3 && civ.stone >= 22 ? 'apartment' : civ.era >= 2 ? 'townhouse' : 'house';
-      } else if (stat.mills < 1) desired = 'lumber_camp';
-      else if (stat.workshops < 1) desired = 'workshop';
-      else if (stat.granaries < 1 && stat.farms >= 2) desired = 'granary';
-      else if (stat.shrines < 1 + Math.floor(civ.era / 2)) desired = 'shrine';
-      else if (stat.academies < 1 + Math.floor(civ.era / 2)) desired = 'academy';
-      else if (stat.docks < 1 && findBuildSiteForCiv(ctx, civ, 'dock')) desired = 'dock';
-      else if (stat.mines < 1 && findBuildSiteForCiv(ctx, civ, 'mine')) desired = 'mine';
-      else if (stat.markets < 1) desired = 'market';
-      else if (stat.taverns < 1 && civ.population >= 14) desired = 'tavern';
-      else if (stat.warehouses < 1 && civ.era >= 2) desired = 'warehouse';
-      else if (stat.banks < 1 && civ.era >= 2 && civ.population >= 24) desired = 'bank';
-      else if (stat.hospitals < 1 && (civ.population >= 10 || stat.plaguedTiles > 0)) desired = 'hospital';
-      else if (
-        (stat.aqueducts < 2 && totalHousing >= 3) ||
-        (sys.waterStageActive &&
-          sys.wateredPct < 82 &&
-          stat.aqueducts < Math.ceil((totalHousing + stat.factories + stat.markets + 4) / 12))
-      ) {
-        desired = 'aqueduct';
-      } else if (
-        stat.parks < 1 + Math.floor((totalHousing + stat.factories) / 5) &&
-        (sys.avgPollution >= 12 || totalHousing >= 5)
-      ) {
-        desired = 'park';
-      } else if (
-        (civ.era >= 1 && stat.powerPlants < 1 && totalHousing + stat.factories + stat.workshops >= 6) ||
-        (civ.era >= 2 &&
-          sys.poweredPct < 82 &&
-          stat.powerPlants < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14))
-      ) {
-        desired = 'power_plant';
-      } else if (stat.schools < 1 && civ.population >= 15) desired = 'school';
-      else if (stat.fireStations < 1 && civ.population >= 16) desired = 'fire_station';
-      else if (stat.transitDepots < 1 && civ.era >= 2 && civ.population >= 24) desired = 'transit_depot';
-      else if (stat.policeStations < 1 && civ.era >= 2 && civ.population >= 28) desired = 'police_station';
-      else if (stat.recyclingCenters < 1 && civ.era >= 2 && civ.population >= 30) desired = 'recycling_center';
-      else if (stat.universities < 1 && civ.era >= 3 && civ.population >= 36) desired = 'university';
-      else if (stat.metroStations < 2 && civ.era >= 4 && civ.population >= 48) desired = 'metro_station';
-      else if (stat.forges < 1 && civ.population >= 10) desired = 'forge';
-      else if (stat.factories < 1 && civ.era >= 3 && civ.stone >= 28) desired = 'factory';
-      else if (stat.emporiums < 1 && civ.era >= 3 && civ.gold >= 38) desired = 'emporium';
-      else if (stat.barracks < 1 && civ.population >= 11) desired = 'barracks';
-      else if (stat.theaters < 1 && civ.population >= 12) desired = 'amphitheater';
-      else if (stat.sanctums < 1 && civ.era >= 2) desired = 'mage_tower';
-      else if (stat.airports < 1 && civ.era >= 4) desired = 'airdock';
-      else if (stat.towers < (civ.doctrine === 'conquest' ? 3 : 2)) desired = 'watchtower';
-      else if (stat.halls < 2 && civ.era >= 2 && civ.gold >= 30 && civ.stone >= 25) desired = 'town_hall';
-      else if (civ.era >= 2 && !civ.wonderBuilt && civ.gold >= 60 && civ.stone >= 50) desired = 'wonder';
-      else if (totalHousing < 6 + civ.era * 3) {
-        desired = civ.era >= 3 ? 'apartment' : civ.era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house';
-      }
-
-      if (desired) {
+      // A rich computer civ may start a second (or third) build in the same tick
+      const maxBuilds = !isComputer
+        ? 1
+        : civ.gold >= AI_GROWTH_CFG.tripleBuildGold
+          ? 3
+          : civ.gold >= AI_GROWTH_CFG.doubleBuildGold
+            ? 2
+            : 1;
+      const blueprintCap = aiMaxBlueprints(civ.population, isComputer);
+      const pending: Partial<Record<StructureType, number>> = {};
+      const skip = new Set<StructureType>();
+      // Site searches are whole-territory scans: remember each result until something is placed
+      const siteCache = new Map<StructureType, Tile | null>();
+      const siteFor = (k: StructureType): Tile | null => {
+        if (!siteCache.has(k)) siteCache.set(k, findBuildSiteForCiv(ctx, civ, k));
+        return siteCache.get(k) ?? null;
+      };
+      let built = 0;
+      let crowded = false;
+      // A pick that cannot be afforded or sited is skipped so the next wish still gets its chance this tick
+      for (let attempt = 0; attempt < maxBuilds + 2 && built < maxBuilds; attempt++) {
+        if (stat.blueprints + built >= blueprintCap) break;
+        const desired = chooseAiBuild(ctx, civ, stat, sys, totalHousing, {
+          computer: isComputer,
+          pending,
+          skip,
+          tick: ctx.totalTicks,
+          siteFor,
+          crowded,
+        });
+        if (!desired) break;
         const def = STRUCTURE_DEFS[desired];
-        if (civ.wood >= def.woodCost && civ.stone >= def.stoneCost && civ.gold >= def.goldCost) {
-          const site = findBuildSiteForCiv(ctx, civ, desired);
-          if (site) {
-            civ.wood -= def.woodCost;
-            civ.stone -= def.stoneCost;
-            civ.gold -= def.goldCost;
-            site.ownerCivId = civ.id;
-            site.structure = desired;
-            site.structureEra = civ.era;
-            site.level = 1;
-            site.maxHp = Math.round(def.maxHp * (1 + (civ.era - 1) * 0.35));
-            site.hp = site.maxHp;
-            site.buildProgress = desired === 'park' ? 100 : 15;
-            site.resourceNode = 'none';
-            site.resourceAmount = 0;
-            ctx.markTileDirty?.(site.x, site.y);
-            connectSiteToRoadNetwork(ctx, civ, site);
-          }
+        const cost = { wood: def.woodCost, stone: def.stoneCost, gold: def.goldCost };
+        const inKind = civ.wood >= cost.wood && civ.stone >= cost.stone && civ.gold >= cost.gold;
+        // Computer civs pay a wood/stone shortfall with Gold (5 per unit, 200 kept in reserve); the player never does
+        if (!inKind && !(isComputer && Number.isFinite(importGoldNeeded(civ, cost)))) {
+          skip.add(desired);
+          continue;
         }
+        const site = siteFor(desired);
+        if (!site) {
+          skip.add(desired);
+          if (desired !== 'town_hall') crowded = true;
+          continue;
+        }
+        if (inKind) {
+          civ.wood -= cost.wood;
+          civ.stone -= cost.stone;
+          civ.gold -= cost.gold;
+        } else if (!payWithImports(civ, cost)) {
+          skip.add(desired);
+          continue;
+        }
+        placeAiStructure(ctx, civ, site, desired);
+        siteCache.clear(); // the map just changed
+        pending[desired] = (pending[desired] ?? 0) + 1;
+        built++;
       }
     }
 
-    // Diplomacy transitions based on doctrine
+    // Elevated expressway bypass over congested streets (computer-run civs only; see highwayBuild.ts)
+    if (civ.id !== ctx.chosenCivId && ctx.totalTicks % AI_HIGHWAY_CFG.everyTicks === 5) {
+      if (!aiBuildElevatedHighway(ctx, civ)) aiBuildInterchange(ctx, civ);
+    }
+
+    // Diplomacy transitions based on doctrine. AI wars (tension, declarations, peace, field campaigns) are handled
+    // by the rivalry module, which never acts for the player's civ.
+    stepAiRivalryForCiv(ctx, civ);
     for (const other of ctx.civs) {
       if (other.id === civ.id || !other.isAlive) continue;
       if (civ.vassalOf === other.id || other.vassalOf === civ.id) {
@@ -3632,15 +4119,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         continue;
       }
       if (civ.vassalOf != null) continue;
-      if (civ.doctrine === 'conquest' && civ.relations[other.id] === 'neutral' && ctx.rng() < 0.04) {
-        civ.relations[other.id] = 'war';
-        other.relations[civ.id] = 'war';
-        ctx.addChronicle(
-          `${civ.name} declared rivalry war against ${other.name}!`,
-          'warn',
-          civ.capital ?? undefined
-        );
-      } else if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'neutral' && ctx.rng() < 0.08) {
+      if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'neutral' && ctx.rng() < 0.08) {
         civ.relations[other.id] = 'trade';
         other.relations[civ.id] = 'trade';
       } else if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'trade' && civ.era >= 3 && ctx.rng() < 0.03) {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { WHOLE_MAP_BUILD_TIMEOUT_MS } from './support/timeouts.ts';
 import { centerCameraOnTile, clampZoom, screenToTileElevated, tileToScreenElevated } from '../render/isoMath.ts';
 import { renderWorld } from '../render/sprites.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
@@ -542,7 +543,7 @@ describe('Tier 5 Adversarial — Geometry, Visual Parity & Z-Fighting Guards', (
         expect(hits, `coplanar Z-fighting on villa era=5 theme=${theme} level=${level}`).toEqual([]);
       }
     }
-  }, 15_000);
+  }, WHOLE_MAP_BUILD_TIMEOUT_MS); // meshes all showcase buildings: ~5 s on 4 cores, ~12 s on a 2-vCPU CI runner
 
   // 2. grand_central Night Emissive Differential
   it('T5-02: grand_central emits emissive > 0 when powered/healthy and 0 when unpowered, road-disconnected, or plagued', () => {
@@ -859,7 +860,7 @@ describe('Tier 5 Adversarial — Geometry, Visual Parity & Z-Fighting Guards', (
       }
     }
     expect(totalDegen).toBe(0);
-  });
+  }, WHOLE_MAP_BUILD_TIMEOUT_MS);
 
   // 8. Tunnel Portal Twin-Bore & Chunk-Straddling Ownership
   it('T5-08: twin-bore tunnelTube straddling chunk border (15,20)/(16,20) emits once from lesser coord and interior emits 0', () => {

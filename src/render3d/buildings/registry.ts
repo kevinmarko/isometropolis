@@ -1,6 +1,6 @@
 /**
- * Exhaustive 74-StructureType coverage registry for M2 3D buildings & parks.
- * Partition: 1 empty ('none') + 11 M1 transport ('roads3d.ts') + 1 park ('vegetation3d.ts'+'buildings3d.ts') + 61 M2 buildings = 74.
+ * Exhaustive 81-StructureType coverage registry for M2 3D buildings & parks.
+ * Partition: 1 empty ('none') + 11 M1 transport ('roads3d.ts') + 1 park ('vegetation3d.ts'+'buildings3d.ts') + 68 M2 buildings = 81.
  */
 import type { StructureType } from '../../types.ts';
 import type { Lot } from './kit.ts';
@@ -14,12 +14,43 @@ import {
   buildCorrugatedShed,
   buildGlassOffice,
   buildLoftWarehouse,
+  buildArtDecoOffice,
+  buildBrutalistOffice,
+  buildChicagoOffice,
+  buildCornerCafe,
+  buildDiner,
+  buildFinOffice,
+  buildMarketHall,
+  buildModernistVilla,
+  buildPrairieVilla,
+  buildStripMall,
   buildMidRiseOffice,
   buildMixedUse,
+  buildShopRow,
+  buildStreamlineOffice,
   buildParisianBlock,
   buildPodiumTower,
 } from './archetypes.ts';
 import { cornerSide, coreFactor } from './kit.ts';
+import {
+  buildBandshell,
+  buildBeauxArtsOpera,
+  buildBiomeDomes,
+  buildBusGarage,
+  buildFootballGround,
+  buildMetroPavilion,
+  buildTudorManor,
+} from './civicVariants.ts';
+import {
+  buildBondedWarehouse,
+  buildDaylightFactory,
+  buildDistributionCentre,
+  buildMaltings,
+  buildQuonsetWorkshop,
+  buildTankFarm,
+  buildTextileMill,
+  buildWorkingQuay,
+} from './industrialVariants.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -40,21 +71,41 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
 };
 
 /**
+ * AD5 (PR #3 review F2): "modest lot" signal for the mid-rise archetypes. `zoneDensity` is useless here (it is 3 for
+ * every showcase apartment / emporium / office and 1 for nearly every organic one), so gate on the building's own
+ * level (its built height: levels 1-2 are low and mid-rise) or on being out of the dense core, where even a
+ * level-3 building is an everyday mid-rise rather than a landmark tower.
+ */
+export function isMidRiseLot(lot: Lot): boolean {
+  return lot.level <= 2 || coreFactor(lot) < 0.3;
+}
+
+/**
  * District identity (docs/features/buildings-districts.md): picks a district archetype or a style override
  * for the lot, or returns null to keep the base builder. Render-only; never touches the sim.
  */
-function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
+export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
   const roll = lot.r(401);
   // AD5 (docs/art-direction/ad5_building_variety.md): a second, independent roll picks the everyday variants
   const v2 = lot.r(402);
   const small = lot.w * lot.h <= 2;
-  // the new mid-rise archetypes take low / medium density lots; density-3 lots stay towers and courtyard blocks
-  const midRise = lot.density <= 2;
+  // the new mid-rise archetypes take modest lots; the tall, central ones stay towers and courtyard blocks
+  const midRise = isMidRiseLot(lot);
   switch (st) {
     case 'office_tower':
-      if (d === 'financial' && roll < 0.7) return v2 < 0.3 ? buildPodiumTower : buildGlassOffice;
-      // outside the core: lower ribbon-window offices instead of another masonry tower
-      if (d !== 'financial' && small && midRise && coreFactor(lot) < 0.4 && v2 < 0.5) return buildMidRiseOffice;
+      if (d === 'financial' && roll < 0.7) return v2 < 0.3 ? buildPodiumTower : v2 < 0.42 ? buildFinOffice : buildGlassOffice;
+      // outside the core: lower offices (ribbon-window, streamline moderne, terracotta fins) instead of another tower
+      // level-3 offices stay towers wherever they stand; only low / mid-rise ones become the lower designs
+      if (d !== 'financial' && small && midRise && lot.level <= 2 && coreFactor(lot) < 0.4 && v2 < 0.75) {
+        // AD5 rounds 2 + 4: six lower-office designs; the brutalist one needs era 4+ (else Chicago brick)
+        const k = lot.r(403);
+        if (k < 0.2) return buildMidRiseOffice;
+        if (k < 0.35) return buildStreamlineOffice;
+        if (k < 0.5) return buildFinOffice;
+        if (k < 0.7) return buildArtDecoOffice;
+        if (k < 0.85 && lot.era >= 4) return buildBrutalistOffice;
+        return buildChicagoOffice;
+      }
       return null;
     case 'apartment':
       if ((d === 'portFringe' || d === 'port') && roll < 0.8) return buildLoftWarehouse;
@@ -70,11 +121,44 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
       return null;
     case 'emporium':
       // shop-houses and corner buildings for everyday commercial lots (the department store stays downtown)
-      if (d !== 'financial' && lot.era >= 3 && small && midRise && v2 < (cornerSide(lot) >= 0 ? 0.7 : 0.4)) return buildMixedUse;
+      if (d !== 'financial' && lot.era >= 3 && small && midRise) {
+        const corner = cornerSide(lot) >= 0;
+        if (v2 < (corner ? 0.45 : 0.25)) return buildMixedUse;
+        if (v2 < (corner ? 0.7 : 0.55)) return buildShopRow;
+        // AD5 round 4: car-era strip mall on the suburban edge
+        if (lot.era >= 4 && coreFactor(lot) < 0.35 && v2 < 0.88) return buildStripMall;
+      }
+      return null;
+    case 'market':
+      // AD5 round 4: Victorian iron-and-glass market hall (the open-air / modern markets stay as they are)
+      return d !== 'financial' && lot.era >= 2 && lot.era <= 4 && v2 < 0.4 ? buildMarketHall : null;
+    case 'villa':
+      // AD5 round 4: Prairie-school (era 3+) and Modernist (era 4+) villas; old town keeps its villas
+      if (d === 'oldtown') return null;
+      if (lot.era >= 4 && v2 < 0.3) return buildModernistVilla;
+      if (lot.era >= 3 && v2 < 0.58) return buildPrairieVilla;
       return null;
     case 'tavern':
       if (d === 'oldtown' && lot.w * lot.h === 1 && v2 < 0.4) return buildMixedUse;
+      if (d !== 'oldtown' && d !== 'financial' && lot.era >= 4 && lot.w * lot.h === 1 && v2 >= 0.3 && v2 < 0.55) return buildDiner;
+      if (d !== 'oldtown' && d !== 'financial' && lot.era >= 3 && lot.w * lot.h === 1 && v2 < 0.5) return buildCornerCafe;
       return null;
+    // AD5 round 3: alternative civic / landmark designs (types the AD6 civic pass does not vary). Each keeps
+    // the original design about half the time so cities differ; modern designs need era 4+.
+    case 'stadium':
+      return lot.era >= 4 && v2 < 0.5 ? buildFootballGround : null;
+    case 'opera_house':
+      return v2 < 0.5 ? buildBeauxArtsOpera : null;
+    case 'botanical_dome':
+      return lot.era >= 4 && v2 < 0.5 ? buildBiomeDomes : null;
+    case 'mayors_manor':
+      return v2 < 0.5 ? buildTudorManor : null;
+    case 'metro_station':
+      return lot.era >= 4 && v2 < 0.5 ? buildMetroPavilion : null;
+    case 'transit_depot':
+      return lot.era >= 4 && v2 < 0.5 ? buildBusGarage : null;
+    case 'amphitheater':
+      return lot.era >= 4 && v2 < 0.5 ? buildBandshell : null;
     case 'townhouse':
       if (d === 'portFringe' && roll < 0.5) return buildLoftWarehouse;
       if (d === 'oldtown') return (l) => BASE_BUILDERS.townhouse({ ...l, style: 'medieval' });
@@ -82,18 +166,37 @@ function districtVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistric
     case 'house':
       return d === 'oldtown' ? (l) => BASE_BUILDERS.house({ ...l, style: 'medieval', era: Math.max(2, l.era) }) : null;
     case 'warehouse':
+      // AD5 round 5: dock warehouses on the old waterfront, tank farms in the modern port, sheds inland
+      if ((d === 'port' || d === 'portFringe') && lot.era >= 2 && lot.era <= 3 && v2 < 0.5) return buildBondedWarehouse;
+      if (d === 'port' && lot.era >= 4 && v2 < 0.3) return buildTankFarm;
       if (d === 'port' && lot.era >= 3) return roll < 0.75 ? buildCorrugatedShed : null;
+      if (d !== 'port' && lot.era >= 4 && v2 < 0.35) return buildDistributionCentre;
       if (d !== 'port' && lot.era >= 3 && roll < 0.6) return buildLoftWarehouse;
       return null;
+    // AD5 round 5: industrial alternatives. Each keeps the base design part of the time so cities differ.
+    case 'factory':
+      if (lot.era >= 2 && lot.era <= 3 && v2 < 0.4) return buildTextileMill;
+      if (lot.era === 3 && v2 < 0.7) return buildDaylightFactory;
+      if (lot.era === 4 && v2 < 0.35) return buildDaylightFactory;
+      return null;
+    case 'workshop':
+      return lot.era >= 3 && d !== 'oldtown' && v2 < 0.35 ? buildQuonsetWorkshop : null;
+    case 'granary':
+      return lot.era >= 2 && lot.era <= 4 && v2 < 0.45 ? buildMaltings : null;
+    case 'quay':
+      return d === 'port' && lot.era >= 3 && v2 < 0.6 ? buildWorkingQuay : null;
     default:
       return null;
   }
 }
 
-const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'warehouse', 'quay', 'dock', 'emporium', 'tavern']);
+const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'villa', 'market', 'warehouse', 'quay', 'dock', 'emporium', 'tavern', 'stadium', 'opera_house', 'botanical_dome', 'mayors_manor', 'metro_station', 'transit_depot', 'amphitheater']);
+
+/** AD5 round 5: industrial types that pick a variant design (kept apart from DISTRICT_TYPES to ease merges). */
+const AD5_INDUSTRY_TYPES = new Set<M2BuildingStructureType>(['factory', 'workshop', 'granary']);
 
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
-  if (!DISTRICT_TYPES.has(st)) return base;
+  if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st)) return base;
   return (lot: Lot): void => {
     if (!lot.district) lot.district = lotDistrict(lot);
     const v = districtVariant(st, lot, lot.district);
@@ -187,6 +290,14 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   poseidon_harbor: 'building',
   titan_foundry: 'building',
   world_tree_sanctum: 'building',
+  // Civic, landmark and highway-services expansion (7), see docs/features/civic-landmarks-highways.md
+  courthouse: 'building',
+  post_office: 'building',
+  museum: 'building',
+  lighthouse: 'building',
+  cathedral: 'building',
+  observation_tower: 'building',
+  service_plaza: 'building',
 };
 
 export function assertStructureCoverage(): {

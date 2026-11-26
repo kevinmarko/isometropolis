@@ -1,0 +1,697 @@
+import { ERA_DEFS, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
+import { MEGA_WONDER_DEFS, type MegaWonderId } from './pantheon.ts';
+import type { EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
+
+export type SmartCategoryId = 'inspect' | 'zones' | 'roads' | 'transit' | 'civic' | 'miracles';
+
+export const SMART_CATEGORY_ORDER: readonly SmartCategoryId[] = [
+  'inspect',
+  'zones',
+  'roads',
+  'transit',
+  'civic',
+  'miracles',
+];
+
+export interface SmartSubpaletteDef {
+  id: string;
+  summary: string;
+  tools: readonly ToolId[];
+}
+
+export interface SmartCategoryDef {
+  id: SmartCategoryId;
+  label: string;
+  railLabel: string;
+  icon: string;
+  primaryTools: readonly ToolId[];
+  subpalettes: readonly SmartSubpaletteDef[];
+  allTools: readonly ToolId[];
+}
+
+function defineCategory(
+  id: SmartCategoryId,
+  label: string,
+  railLabel: string,
+  icon: string,
+  primaryTools: readonly ToolId[],
+  subpalettes: readonly SmartSubpaletteDef[]
+): SmartCategoryDef {
+  const secondary = subpalettes.flatMap((sp) => sp.tools);
+  return {
+    id,
+    label,
+    railLabel,
+    icon,
+    primaryTools,
+    subpalettes,
+    allTools: [...primaryTools, ...secondary],
+  };
+}
+
+export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
+  inspect: defineCategory(
+    'inspect',
+    'Inspect & Command',
+    'Inspect',
+    '🔍',
+    ['inspect', 'smite_clear', 'command_units'],
+    [
+      {
+        id: 'inspect-secondary',
+        summary: '🚩 Camera Pan & Rally (2)',
+        tools: ['pan', 'rally_banner'],
+      },
+    ]
+  ),
+  zones: defineCategory(
+    'zones',
+    'Zoning & Districts',
+    'Zones',
+    '🟩',
+    ['zone_res', 'zone_com', 'zone_ind', 'zone_dezone', 'paint_district', 'erase_district'],
+    [
+      {
+        id: 'zones-architect-plop',
+        summary: '🏗️ Architect Direct Plop (14)',
+        tools: [
+          'civ_house',
+          'civ_townhouse',
+          'civ_villa',
+          'civ_apartment',
+          'civ_market',
+          'civ_tavern',
+          'civ_bank',
+          'civ_emporium',
+          'civ_office',
+          'civ_farm',
+          'civ_industry',
+          'civ_workshop',
+          'civ_warehouse',
+          'civ_factory',
+        ],
+      },
+    ]
+  ),
+  roads: defineCategory(
+    'roads',
+    'Smart Roads & Highways',
+    'Roads',
+    '🛣️',
+    ['civ_road', 'civ_roundabout', 'civ_highway', 'civ_service_plaza'],
+    [
+      {
+        id: 'roads-interchanges-walls',
+        summary: '🔀 Interchanges, Tolls & Walls (6)',
+        tools: [
+          'civ_highway_ramp',
+          'civ_interchange_t',
+          'civ_interchange_clover',
+          'civ_toll_booth',
+          'civ_wall',
+          'civ_gate',
+        ],
+      },
+    ]
+  ),
+  transit: defineCategory(
+    'transit',
+    'Transit & Maritime',
+    'Transit',
+    '🚇',
+    [
+      'civ_rail',
+      'civ_subway',
+      'civ_bus_stop',
+      'civ_train_station',
+      'civ_metro',
+      'civ_parking',
+      'civ_ferry_terminal',
+      'civ_cargo_seaport',
+    ],
+    [
+      {
+        id: 'transit-specialist',
+        summary: '🚝 Depots, Canals & Specialist Transit (9)',
+        tools: [
+          'civ_el_rail',
+          'civ_transit_portal',
+          'civ_transit',
+          'civ_tram_stop',
+          'civ_freight_depot',
+          'civ_airdock',
+          'civ_canal',
+          'civ_drawbridge',
+          'civ_quay',
+        ],
+      },
+    ]
+  ),
+  civic: defineCategory(
+    'civic',
+    'Civic, Wonders & Defense',
+    'Civic',
+    '🏛️',
+    [
+      'civ_aqueduct',
+      'civ_power',
+      'civ_park',
+      'civ_fire',
+      'civ_police',
+      'civ_sanitation',
+      'civ_hospital',
+      'civ_school',
+      'civ_university',
+    ],
+    [
+      {
+        id: 'civic-landmarks-wonders',
+        summary: '🏛️ Culture, Landmarks & Wonders (25)',
+        tools: [
+          'civ_plaza',
+          'civ_academy',
+          'civ_granary',
+          'civ_outpost',
+          'civ_shrine',
+          'civ_culture',
+          'civ_arcane',
+          'civ_stadium',
+          'civ_opera',
+          'civ_biodome',
+          'civ_courthouse',
+          'civ_post_office',
+          'civ_museum',
+          'civ_lighthouse',
+          'civ_cathedral',
+          'civ_observation_tower',
+          'civ_manor',
+          'civ_grand_central',
+          'civ_exchange',
+          'civ_spaceport',
+          'civ_wonder',
+          'civ_solar_colossus',
+          'civ_poseidon_harbor',
+          'civ_titan_foundry',
+          'civ_world_tree_sanctum',
+        ],
+      },
+      {
+        id: 'civic-defense-garrison',
+        summary: '🛡️ Grid Relay, Forts & Garrison (7)',
+        tools: [
+          'civ_substation',
+          'civ_barracks',
+          'civ_defense',
+          'civ_citadel',
+          'civ_sea_fort',
+          'civ_muster',
+          'civ_forge',
+        ],
+      },
+    ]
+  ),
+  miracles: defineCategory(
+    'miracles',
+    'Pantheon & Earth',
+    'Pantheon',
+    '⚡',
+    ['raise_land', 'lower_land', 'level_terrain', 'smooth_slope', 'carve_river', 'rain_cloud'],
+    [
+      {
+        id: 'miracles-blessings-flora',
+        summary: '✨ Blessings, Flora & Ore (7)',
+        tools: [
+          'plant_forest',
+          'bless_fertility',
+          'spawn_ore',
+          'sun_inspire',
+          'heal_shield',
+          'spark_settlers',
+          'summon_avatar',
+        ],
+      },
+      {
+        id: 'miracles-wrath-bosses',
+        summary: '🌋 Wrath & Mythic Bosses (7)',
+        tools: [
+          'lightning_bolt',
+          'meteor_strike',
+          'tornado',
+          'volcano',
+          'spawn_dragon',
+          'spawn_behemoth',
+          'spawn_kraken',
+        ],
+      },
+    ]
+  ),
+};
+
+export const PRIMARY_SMART_TOOLS: readonly ToolId[] = SMART_CATEGORY_ORDER.flatMap(
+  (cat) => SMART_CATEGORIES[cat].primaryTools
+);
+
+export const ALL_SMART_TOOLS: readonly ToolId[] = SMART_CATEGORY_ORDER.flatMap(
+  (cat) => SMART_CATEGORIES[cat].allTools
+);
+
+const PRIMARY_TOOL_SET: ReadonlySet<ToolId> = new Set(PRIMARY_SMART_TOOLS);
+
+const TOOL_CATEGORY_MAP: ReadonlyMap<ToolId, SmartCategoryId> = (() => {
+  const map = new Map<ToolId, SmartCategoryId>();
+  for (const catId of SMART_CATEGORY_ORDER) {
+    for (const tid of SMART_CATEGORIES[catId].allTools) {
+      map.set(tid, catId);
+    }
+  }
+  return map;
+})();
+
+export function getSmartCategoryForTool(tool: ToolId): SmartCategoryId {
+  return TOOL_CATEGORY_MAP.get(tool) ?? 'inspect';
+}
+
+export function isPrimarySmartTool(tool: ToolId): boolean {
+  return PRIMARY_TOOL_SET.has(tool);
+}
+
+const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
+  civ_road: 'road',
+  civ_house: 'house',
+  civ_townhouse: 'townhouse',
+  civ_villa: 'villa',
+  civ_apartment: 'apartment',
+  civ_farm: 'farm',
+  civ_industry: 'lumber_camp',
+  civ_workshop: 'workshop',
+  civ_warehouse: 'warehouse',
+  civ_factory: 'factory',
+  civ_shrine: 'shrine',
+  civ_market: 'market',
+  civ_tavern: 'tavern',
+  civ_bank: 'bank',
+  civ_emporium: 'emporium',
+  civ_office: 'office_tower',
+  civ_barracks: 'barracks',
+  civ_defense: 'watchtower',
+  civ_citadel: 'citadel',
+  civ_sea_fort: 'sea_fort',
+  civ_wonder: 'wonder',
+  civ_wall: 'wall',
+  civ_academy: 'academy',
+  civ_forge: 'forge',
+  civ_culture: 'amphitheater',
+  civ_arcane: 'mage_tower',
+  civ_aqueduct: 'aqueduct',
+  civ_granary: 'granary',
+  civ_hospital: 'hospital',
+  civ_gate: 'gate',
+  civ_outpost: 'town_hall',
+  civ_airdock: 'airdock',
+  civ_park: 'park',
+  civ_power: 'power_plant',
+  civ_transit: 'transit_depot',
+  civ_metro: 'metro_station',
+  civ_fire: 'fire_station',
+  civ_police: 'police_station',
+  civ_sanitation: 'recycling_center',
+  civ_school: 'school',
+  civ_university: 'university',
+  civ_quay: 'quay',
+  civ_plaza: 'pedestrian_street',
+  civ_stadium: 'stadium',
+  civ_opera: 'opera_house',
+  civ_biodome: 'botanical_dome',
+  civ_rail: 'rail_track',
+  civ_train_station: 'train_station',
+  civ_manor: 'mayors_manor',
+  civ_grand_central: 'grand_central',
+  civ_exchange: 'stock_exchange',
+  civ_spaceport: 'spaceport',
+  civ_ferry_terminal: 'ferry_terminal',
+  civ_cargo_seaport: 'cargo_seaport',
+  civ_canal: 'canal',
+  civ_drawbridge: 'drawbridge',
+  civ_highway_ramp: 'highway_ramp',
+  civ_interchange_t: 'highway_interchange',
+  civ_interchange_clover: 'highway_interchange',
+  civ_roundabout: 'roundabout',
+  civ_toll_booth: 'toll_booth',
+  civ_parking: 'parking_garage',
+  civ_transit_portal: 'transit_portal',
+  civ_freight_depot: 'freight_depot',
+  civ_substation: 'substation',
+  civ_courthouse: 'courthouse',
+  civ_post_office: 'post_office',
+  civ_museum: 'museum',
+  civ_lighthouse: 'lighthouse',
+  civ_cathedral: 'cathedral',
+  civ_observation_tower: 'observation_tower',
+  civ_service_plaza: 'service_plaza',
+};
+
+const MEGA_WONDER_TOOL_MAP: Partial<Record<ToolId, MegaWonderId>> = {
+  civ_solar_colossus: 'solar_colossus',
+  civ_poseidon_harbor: 'poseidon_harbor',
+  civ_titan_foundry: 'titan_foundry',
+  civ_world_tree_sanctum: 'world_tree_sanctum',
+};
+
+const SPECIAL_TOOL_MIN_ERA: Partial<Record<ToolId, EraId>> = {
+  civ_subway: 3,
+  civ_el_rail: 3,
+  civ_highway: 3,
+  civ_highway_ramp: 3,
+  civ_interchange_t: 3,
+  civ_interchange_clover: 4,
+  civ_tram_stop: 2,
+  civ_airdock: 4,
+};
+
+export function getToolMinEra(tool: ToolId): EraId {
+  const special = SPECIAL_TOOL_MIN_ERA[tool];
+  if (special) return special;
+  const mw = MEGA_WONDER_TOOL_MAP[tool];
+  if (mw) return MEGA_WONDER_DEFS[mw].minEra;
+  const st = TOOL_STRUCTURE_MAP[tool];
+  if (st) return STRUCTURE_DEFS[st].minEra;
+  return 1;
+}
+
+export interface SmartTileRecommendation {
+  tool: ToolId;
+  roadStyle?: RoadStyle;
+  label: string;
+  reason: string;
+}
+
+export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileRecommendation {
+  // 1. Open water / deep_water -> auto-bridge with Smart Road (or ferry/canal)
+  if ((tile.terrain === 'water' || tile.terrain === 'deep_water') && tile.structure === 'none') {
+    return {
+      tool: 'civ_road',
+      label: '🌉 Auto-Bridge Road',
+      reason: 'Smart Corridor automatically spans bridges across water.',
+    };
+  }
+
+  // 2. High mountain / steep hill (elev >= 3) -> auto-bore tunnel with Smart Road
+  if (
+    (tile.terrain === 'mountain' || tile.elevation >= 3) &&
+    tile.structure === 'none' &&
+    !tile.tunnelTube
+  ) {
+    return {
+      tool: 'civ_road',
+      label: '🕳️ Bore Mountain Tunnel',
+      reason: 'Smart Corridor bores a mountain tunnel directly through steep peaks.',
+    };
+  }
+
+  // 3. Active fire -> Fire Station
+  if (tile.onFire > 0) {
+    return {
+      tool: 'civ_fire',
+      label: '🚒 Build Fire Station',
+      reason: 'Active blaze on tile — dispatch Fire Engines along connected streets.',
+    };
+  }
+
+  // 4. Ruins -> Demolish / Clear
+  if (tile.structure === 'ruins') {
+    return {
+      tool: 'smite_clear',
+      label: '💥 Clear Ruins',
+      reason: 'Demolish shattered ruins so the lot can redevelop.',
+    };
+  }
+
+  // 5. Congested corridor (trafficLoad >= 65)
+  if ((tile.trafficLoad ?? 0) >= 65) {
+    if (era >= 3 && (tile.trafficLoad ?? 0) >= 82 && !tile.subwayTunnel) {
+      return {
+        tool: 'civ_subway',
+        label: '🚇 Bore Subway Line',
+        reason: 'Severe gridlock — underground Subway relief cuts corridor traffic by 50%.',
+      };
+    }
+    if (tile.structure === 'bridge') {
+      const targetStyle: RoadStyle = era >= 2 ? 'avenue_4lane' : 'tree_avenue';
+      return {
+        tool: 'civ_road',
+        roadStyle: targetStyle,
+        label: era >= 2 ? '═ Widen to 4-Lane Bridge' : '🌳 Upgrade Bridge Deck',
+        reason: 'Congested bridge crossing — upgrade deck style for higher capacity.',
+      };
+    }
+    if (
+      era >= 2 &&
+      tile.structure === 'road' &&
+      (!tile.roadStyle ||
+        tile.roadStyle === 'dirt' ||
+        tile.roadStyle === 'street' ||
+        tile.roadStyle === 'cobble')
+    ) {
+      return {
+        tool: 'civ_road',
+        roadStyle: 'avenue_4lane',
+        label: '═ Upgrade to 4-Lane Blvd',
+        reason: 'Heavy street congestion — widen into a 4-Lane Boulevard.',
+      };
+    }
+    return {
+      tool: 'civ_roundabout',
+      label: '🔄 Place Roundabout',
+      reason: 'Congested junction — Roundabout cuts signal wait delay by 75%.',
+    };
+  }
+
+  // 6. Utility shortages on structures
+  if (tile.missingUtility === 'water') {
+    return {
+      tool: 'civ_aqueduct',
+      label: era >= 4 ? '🚰 Lay Water Main' : '🏛️ Build Aqueduct',
+      reason: 'Structure lacks water — connect an Aqueduct or Water Pipe.',
+    };
+  }
+
+  if (tile.missingUtility === 'power') {
+    return {
+      tool: 'civ_power',
+      label: '⚡ Build Power Works',
+      reason: 'Structure lacks electricity — connect Power Works to the street grid.',
+    };
+  }
+
+  if (tile.missingUtility === 'road') {
+    return {
+      tool: 'civ_road',
+      label: '🛤️ Connect Street',
+      reason: 'Structure is isolated from the road network (-45% capacity).',
+    };
+  }
+
+  // 7. Crime, Waste, and Smog pressures
+  if ((tile.crimeRisk ?? 0) >= 55) {
+    return {
+      tool: 'civ_police',
+      label: '🚓 Build Precinct Watch',
+      reason: 'High crime risk is hurting safety and commercial throughput.',
+    };
+  }
+
+  if ((tile.wasteLoad ?? 0) >= 55) {
+    return {
+      tool: 'civ_sanitation',
+      label: '♻️ Build Recycling Works',
+      reason: 'High street waste — dispatch Sanitation Trucks to clean blocks.',
+    };
+  }
+
+  if ((tile.pollution ?? 0) >= 45) {
+    return {
+      tool: 'civ_park',
+      label: '🌳 Plant Civic Park',
+      reason: 'Heavy smog — Civic Park scrubs pollution and lifts Land Value.',
+    };
+  }
+
+  // 8. Bare road-adjacent buildable land -> Zone Residential
+  if (tile.roadWithin4 && tile.structure === 'none' && tile.zone === 'none') {
+    return {
+      tool: 'zone_res',
+      label: '🟩 Zone Residential',
+      reason: 'Road-ready vacant land — drag Residential Zone to grow free housing.',
+    };
+  }
+
+  // 9. Natural resource / fertile / unroaded wild land fallbacks
+  if (tile.structure === 'none') {
+    if (tile.resourceNode === 'gold_ore' || tile.resourceNode === 'stone') {
+      return {
+        tool: 'civ_industry',
+        label: '⛏️ Build Ore Mine',
+        reason: 'Mineral deposit — place a Mine to harvest Stone and Gold.',
+      };
+    }
+    if (tile.terrain === 'fertile' && tile.fertility >= 65) {
+      return {
+        tool: 'civ_farm',
+        label: '🌾 Plant Wheat Farm',
+        reason: 'Fertile meadow — commission a Farm to boost Food supply.',
+      };
+    }
+    return {
+      tool: 'civ_road',
+      label: '🛤️ Extend Smart Road',
+      reason: 'Extend a street corridor to unlock zoning and utilities here.',
+    };
+  }
+
+  return {
+    tool: 'inspect',
+    label: '🔍 Lot Healthy',
+    reason: `Utilities, traffic, and ${ERA_DEFS[era].shortName} services are operating smoothly.`,
+  };
+}
+
+const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
+  inspect: 'query info examine select lot tile',
+  pan: 'hand drag move camera scroll',
+  command_units: 'squad army troops military select order',
+  rally_banner: 'flag army march troops',
+  smite_clear: 'bulldoze demolish clear destroy remove trees ruins',
+  zone_res: 'residential housing homes rci green zone',
+  zone_com: 'commercial shops retail offices rci blue zone',
+  zone_ind: 'industrial factories farms works rci yellow zone',
+  zone_dezone: 'unzone clear remove zone',
+  paint_district: 'neighborhood borough policy specialization',
+  erase_district: 'clear remove neighborhood borough',
+  civ_road: 'smart corridor road street bridge tunnel avenue boulevard causeway overpass',
+  civ_roundabout: 'traffic circle rotary intersection congestion junction',
+  civ_highway: 'expressway freeway motorway viaduct elevated highway',
+  civ_highway_ramp: 'onramp offramp exit slip highway ramp',
+  civ_interchange_t: 'highway junction flyover t-interchange',
+  civ_interchange_clover: 'cloverleaf highway junction expressway',
+  civ_toll_booth: 'toll gate plaza gantry revenue traffic',
+  civ_wall: 'rampart fortification defense barrier',
+  civ_gate: 'gatehouse portal wall road defense',
+  civ_rail: 'train railroad railway bridge track',
+  civ_el_rail: 'elevated rail monorail viaduct metro',
+  civ_subway: 'metro underground subway tunnel bore tube',
+  civ_transit_portal: 'subway rail ramp portal transition',
+  civ_transit: 'bus streetcar tram depot garage',
+  civ_bus_stop: 'bus shelter curbside transit stop',
+  civ_tram_stop: 'streetcar light rail tram platform',
+  civ_train_station: 'railway passenger terminal depot',
+  civ_metro: 'subway metro underground entrance station',
+  civ_parking: 'park and ride garage car commuter',
+  civ_freight_depot: 'cargo train logistics freight rail terminal',
+  civ_ferry_terminal: 'boat ship passenger pier harbor water',
+  civ_cargo_seaport: 'port container ship maritime export dock',
+  civ_airdock: 'airport zeppelin skyship aviation air trade',
+  civ_canal: 'waterway channel ditch ship ferry',
+  civ_drawbridge: 'bascule bridge canal water',
+  civ_quay: 'seawall promenade waterfront embankment',
+  civ_aqueduct: 'water pipe main hydrant utility irrigation',
+  civ_power: 'electricity power plant generator energy utility',
+  civ_substation: 'transformer relay power grid electricity',
+  civ_park: 'trees plaza smog pollution land value',
+  civ_plaza: 'pedestrian street walkway car-free',
+  civ_fire: 'firefighter fire engine station safety blaze',
+  civ_police: 'crime safety cop precinct watch law',
+  civ_sanitation: 'garbage trash waste recycling dump cleanliness',
+  civ_hospital: 'health clinic doctor plague medic',
+  civ_school: 'education elementary lore students',
+  civ_academy: 'scholar lore research knowledge',
+  civ_university: 'college campus research education high-tech',
+  civ_wonder: 'ziggurat monument marvel prestige',
+  civ_solar_colossus: 'wonder mega-wonder sun monument colossus',
+  civ_poseidon_harbor: 'wonder mega-wonder ocean sea monument poseidon',
+  civ_titan_foundry: 'wonder mega-wonder forge industry monument titan',
+  civ_world_tree_sanctum: 'wonder mega-wonder nature tree monument',
+  raise_land: 'hill mountain elevation up terraform earth',
+  lower_land: 'dig water valley sea down terraform',
+  level_terrain: 'flatten plateau grade terrace terraform',
+  smooth_slope: 'soften cliff terrace grade road slope',
+  carve_river: 'water stream waterfall channel river',
+  plant_forest: 'trees woods timber grove nature',
+  bless_fertility: 'soil meadow farm crop lush',
+  spawn_ore: 'gold stone mine mineral vein',
+  rain_cloud: 'weather water douse fire storm miracle',
+  sun_inspire: 'golden age boost lore miracle',
+  heal_shield: 'ward repair cure hp miracle',
+  spark_settlers: 'villagers citizens population spawn miracle',
+  summon_avatar: 'hero champion deity unit miracle',
+  lightning_bolt: 'smite storm zap disaster wrath',
+  meteor_strike: 'asteroid crater starfire disaster wrath',
+  tornado: 'twister cyclone wind storm disaster wrath',
+  volcano: 'lava eruption mountain disaster wrath',
+  spawn_dragon: 'boss monster drake fire wyrm wrath',
+  spawn_behemoth: 'boss monster golem titan colossus wrath',
+  spawn_kraken: 'boss monster sea squid leviathan wrath',
+};
+
+export interface ToolSearchHit {
+  tool: ToolId;
+  label: string;
+  icon: string;
+  category: SmartCategoryId;
+  unlocked: boolean;
+}
+
+export function searchTools(query: string, era: EraId = 5): ToolSearchHit[] {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return [];
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+
+  const scored: Array<{ hit: ToolSearchHit; score: number }> = [];
+
+  for (const tid of ALL_SMART_TOOLS) {
+    const def = TOOL_DEFS[tid];
+    const cat = getSmartCategoryForTool(tid);
+    const catDef = SMART_CATEGORIES[cat];
+    const kw = TOOL_KEYWORDS[tid] ?? '';
+    const labelLower = def.label.toLowerCase();
+    const shortLower = def.shortLabel.toLowerCase();
+    const idLower = tid.toLowerCase();
+    const descLower = def.description.toLowerCase();
+    const shortcutLower = def.shortcut.toLowerCase();
+    const haystack = `${idLower} ${shortLower} ${labelLower} ${descLower} ${kw} ${catDef.label.toLowerCase()} ${shortcutLower}`;
+
+    let matchesAll = true;
+    for (const tok of tokens) {
+      if (!haystack.includes(tok)) {
+        matchesAll = false;
+        break;
+      }
+    }
+    if (!matchesAll) continue;
+
+    const unlocked = era >= getToolMinEra(tid);
+    let score = 0;
+    if (shortLower === trimmed || idLower === trimmed || shortcutLower === trimmed) score += 120;
+    else if (shortLower.startsWith(trimmed) || labelLower.startsWith(trimmed)) score += 80;
+    else if (labelLower.includes(trimmed) || shortLower.includes(trimmed)) score += 55;
+    else if (kw.includes(trimmed)) score += 40;
+    else score += 20;
+
+    if (PRIMARY_TOOL_SET.has(tid)) score += 8;
+    // Unlocked tools always outrank era-locked ones; relevance only orders within each group.
+    if (unlocked) score += 1000;
+
+    scored.push({
+      score,
+      hit: {
+        tool: tid,
+        label: def.shortLabel || def.label,
+        icon: def.icon,
+        category: cat,
+        unlocked,
+      },
+    });
+  }
+
+  scored.sort((a, b) => b.score - a.score || a.hit.label.localeCompare(b.hit.label));
+  return scored.map((s) => s.hit);
+}

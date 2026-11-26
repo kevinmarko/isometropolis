@@ -114,6 +114,20 @@ export class RotationTween {
     return this.remaining(nowMs) > 0;
   }
 
+  /**
+   * performance.now() of the frame currently on screen (see `markDrawn`). Pointer events arrive between frames, and
+   * at the swing's fastest point the view turns ~15 degrees per 60 fps frame, so picking must rebuild the camera
+   * at this time, not at the event's: one frame of skew moved clicks up to ~5 tiles at the screen corners.
+   * Before the first marked frame (or after a `start` that no frame has drawn yet) the pick sees the old heading,
+   * which is exactly what the screen still shows.
+   */
+  public drawnMs = -Infinity;
+
+  /** Record the tween time used to render the frame now on screen. Call once per rendered 3D frame. */
+  public markDrawn(nowMs: number): void {
+    this.drawnMs = nowMs;
+  }
+
   public cancel(): void {
     this.running = false;
     this.yaw0 = 0;
@@ -152,6 +166,8 @@ export function tweenedCamera(
 }
 
 const _ray = new THREE.Raycaster();
+/** Smallest accepted march step (tiles): finer than this only costs samples. */
+export const MIN_PICK_STEP = 0.005;
 const _ndc = new THREE.Vector2();
 
 export interface GroundPickOptions {
@@ -162,7 +178,7 @@ export interface GroundPickOptions {
   maxY?: number;
   /** Lowest surface (world Y); marching stops here. */
   minY?: number;
-  /** Horizontal march step in tiles (smaller = finer, slower). */
+  /** Horizontal march step in tiles (smaller = finer, slower). Clamped to at least MIN_PICK_STEP. */
   step?: number;
 }
 
@@ -182,7 +198,8 @@ export function pickGroundAtScreen(
 ): { x: number; y: number; z: number } {
   const maxY = opts.maxY ?? 4;
   const minY = opts.minY ?? -3;
-  const step = opts.step ?? 0.08;
+  // A zero / negative / NaN step would never advance the march below (an endless loop on the main thread).
+  const step = Math.max(MIN_PICK_STEP, opts.step ?? 0.08) || 0.08;
   _ndc.set((sx / vw) * 2 - 1, -(sy / vh) * 2 + 1);
   _ray.setFromCamera(_ndc, camera);
   const o = _ray.ray.origin;

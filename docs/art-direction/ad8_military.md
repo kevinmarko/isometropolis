@@ -29,7 +29,7 @@ Scope: the instanced unit models in `src/render3d/dynamic/militaryModels.ts`. Th
 - A darker realm shade comes from tinting a grey base (`shade(WHITE, 0.6)`, `t: 1`). Use it for trim, so one tint gives two tones.
 - Steel, leather, wood, skin and gold stay untinted. That keeps materials readable and stops a unit turning into one flat colour blob.
 - Every land unit carries **one small realm flag or pennant**: on the spear, the lance, the trebuchet or the mast.
-- Monsters (dragon, behemoth, kraken) are not tinted. They are neutral threats and have their own fixed palettes.
+- Monsters (dragon, behemoth, kraken) are never tinted, in any era. They are neutral threats with their own palettes per era (see Era). A test asserts every monster variant has `aTint = 0`.
 
 ## Palette (untinted parts)
 - Steel: `#c9d2dc` light, `#8a96a3` mid, `#4b5563` dark.
@@ -40,14 +40,88 @@ Scope: the instanced unit models in `src/render3d/dynamic/militaryModels.ts`. Th
 ## Glow
 - `aEmis` bands in `materials.ts`:
   - 0.01–1.05: amber window glow, night only. **Not** for magic.
-  - 1.05–2.85: self-coloured glow, night only (lanterns).
-  - Above 2.85: emergency strobes.
-- This pass adds an **arcane band** (`aEmis > 4.5`). It is a self-coloured, slowly breathing glow that also shows **in daylight** and gets stronger at night. Use it only for magic: the mage crystal, monster eyes and the magma core.
+  - 1.05–2.85: self-coloured glow, night only (lanterns). Age IV's cyan visors and light strips use this band.
+  - Above 2.85 (up to 4.5): blinking strobes, self-coloured, day and night. Emergency vehicles use it, and so do Age IV's beacons (`STROBE = 3.2`).
+- This pass adds an **arcane band** (`aEmis > 4.5`). It is a self-coloured, slowly breathing glow that also shows **in daylight** and gets stronger at night. Use it only for magic: the mage crystal, monster eyes, the magma core, the paladin's cross and the Age V astral kit (halos, crystals, light weapons).
 - Use the 1.05–2.85 band for things that should light up only at night, such as the warship stern lantern.
 
 ## Era
-- The sim exposes `UnitAgent.era` (1–5), but the archetype is chosen in `pedestrians.ts` (`UNIT_ARCH_MAP`), which this pass does not own. So one model per type for now, with a classic medieval-fantasy kit.
-- Follow-up: era variants (gunpowder musketeer at era 4 or later, a cannon instead of the trebuchet, steam warship) need new `ArchetypeId`s plus an era-aware lookup in `pedestrians.ts`.
+Five roles change kit with the unit's era (`UnitAgent.era`). The table is `ERA_KIT` in `pedestrians.ts`, read by `resolveUnitArch()`.
+
+| Role | I Dawn Tribes | II Classical Antiquity | III Medieval Kingdom | IV Modern Metropolis | V Astral Pantheon |
+|------|---------------|------------------------|----------------------|----------------------|-------------------|
+| soldier | tribesman | hoplite | soldier (knight) | vanguard | celestial |
+| archer | hunter | bowman | archer (longbow) | marksman | starbow |
+| cavalry | tribal_rider | chariot | cavalry (lancer) | interceptor | pegasus |
+| siege | ram | ballista | siege (trebuchet) | pulse_artillery | solar_cannon |
+| warship | canoe | trireme | warship (galley) | aegis_cruiser | dreadnought |
+
+- **Age I, materials before metal:** skin and war paint, hide, fur, flint, bone and feathers. Silhouette hooks:
+  - tribesman: tall oval shield and feathers;
+  - hunter: wolf-pelt hood with ears;
+  - tribal rider: one bareback rider on a dun pony. The **horse itself is painted** with realm zig-zags on shoulder and haunch, under a long realm hide blanket. One horse and one rider read differently from Age II's two-horse chariot.
+  - ram: steep gabled shed roof;
+  - canoe: outrigger and crab-claw sail.
+- **Age II, bronze and linen:**
+  - hoplite: Corinthian helm, tall front-to-back crest, big round aspis with a Λ;
+  - bowman: Phrygian cap that curls forward;
+  - chariot: two horses and a car;
+  - ballista: torsion springs and arms;
+  - trireme: three banks of oars, painted bow eyes, aphlaston stern.
+- **Where realm colour goes in early eras:**
+  - war paint and headbands; dyed tunics and hide cloaks; shield faces; crests and caps;
+  - saddle-cloths and plumes; the ram's hide roof; the ballista platform;
+  - sails and paddler tunics.
+- **Age IV, Modern Metropolis (near-future):** the game's names are the brief: "Aegis Vanguard", "Pulse Artillery", "Aegis Cruiser". The materials are gunmetal and slate, after the era's steel towers (`#94a3b8` walls, `#0284c7` roofs).
+  - Silhouette hooks:
+    - vanguard: a tall rectangular **aegis shield** with a glowing panel;
+    - marksman: a very long rail rifle and an antenna;
+    - interceptor: a **hover bike**;
+    - pulse artillery: a tracked tank shape with a long emitter-ringed barrel;
+    - aegis cruiser: a grey stealth hull with a helipad "H" and a radar dome.
+  - **Light language:**
+    - Age IV technology glows in cyan only at night (the lantern band), plus small **blinking beacons** (the strobe band). That echoes the era's "illuminated steel towers".
+    - Age V magic glows day and night (the arcane band).
+    - The two eras read differently in the dark: a city of lights versus a field of halos.
+  - **Realm colour:**
+    - chest plates and pauldrons, the aegis shield frame, tactical cloaks;
+    - the bike's cowl and tail fins, the artillery's track skirts and turret band;
+    - on the cruiser, the **superstructure roof**, the stack band and the bow racing stripe.
+  - A modern warship has no sails, so its roof carries the realm colour. A first pass with only a hull stripe was unreadable from above.
+  - Replaced the round-2 musket kit (musketeer, rifleman, cannon, steamship) and the round-4 hussar, which did not match the game's Age IV names.
+- **Age V, Astral Pantheon:** marble, gold and violet crystal, taken from the era's own city palette (violet `#8b5cf6` roofs, marble walls, golden aqueducts).
+  - The game's names are the brief: "Celestial Paladin", "Solar Cannon", "Star Dreadnought".
+  - Silhouette hooks:
+    - celestial: a **glowing halo** floating above the helm;
+    - starbow: a bow made of light;
+    - pegasus: spread feathered wings;
+    - solar cannon: a sky-facing gold dish;
+    - dreadnought: two realm solar fins and a crystal spire.
+  - Glow: halos, visors, crystals, the bow of light, hover pads and the keel line use the arcane band, so the army reads by day and turns into a field of lights at night. The dreadnought's citadel windows use the night-only lantern band.
+  - Realm colour sits on tabards, cloaks, the helm fin, shield fields, caparisons, the sled's side panels, solar fins and pennants. Marble and gold stay untinted.
+- **Monsters** change skin with the era too: one body per monster, a palette and a few add-ons per era.
+  - Ages I–II, **primal**:
+    - wyrm: moss green, with a feathered ruff and feathered wing tips;
+    - earth titan: brown rock with a green life-glow and a **tree on its back**;
+    - leviathan: deep green and barnacled, with kelp.
+  - Age III: the base dragon, behemoth and kraken.
+  - Age IV, **machine age**, in Age IV's light language (cyan night glow, red strobe beacons):
+    - sky drake: gunmetal armour, reactor core, tail thrusters;
+    - iron colossus: slate and gunmetal, with **twin smokestacks**;
+    - abyssal kraken: near-black, with cyan bioluminescence and a salvaged hull plate.
+  - Age V, **astral**, in Age V's light language (violet and gold glow, day and night):
+    - star wyrm: indigo, with violet crystal wings, a gold halo crown and star spots;
+    - crystal titan: marble and violet crystal, with a gold halo;
+    - void kraken: an indigo starfield skin with a ring of light.
+  - The game's own names guide this: the Age IV+ siege boss is the "Dread Sky-Drake", the behemoth boss is the "Colossus Titan".
+- A monster's era is the attacked city's era for siege bosses. For god-power summons it is the summoning civ's era. The summons used to be hardcoded to Age IV; that was fixed in round 7. It is display-only.
+- Sapper, ranger, paladin, raider and mage are the same in every era.
+
+## Role variants
+- **Sapper:** pick, powder keg and lamp helmet (engineer).
+- **Ranger:** tattered cape, recurve bow and a hawk on the shoulder (scout).
+- **Paladin:** white horse, winged helm, glowing cross and holy standard (holy knight).
+- **Raider:** horns, fur, axe and a painted shield (barbarian warband). Raiders are always warband red, so they never get confused with a red realm's line troops, whose silhouettes are disciplined.
 
 ## Animation
 - `aSwing` (−1..1, per instance) drives the limbs. Units only swing while moving, except winged units.
@@ -59,6 +133,7 @@ Scope: the instanced unit models in `src/render3d/dynamic/militaryModels.ts`. Th
 - The marching bob (vertical bounce) already comes from `pedestrians.ts`.
 
 ## Budget
-- Humanoid infantry: at most about 400 triangles. Cavalry: at most about 550.
+- Humanoid infantry: at most about 400 triangles. Cavalry: at most about 550. The two-horse chariot: at most about 680.
+  - To fit, the chariot horses drop their ears (`addHorse(..., ears = false)`); the realm plume stands in their place.
 - Siege and warship: at most about 650 each. Monsters: at most about 700 each (pool caps are 12).
 - Everything stays in the single instanced draw per archetype, with no new materials or textures.
