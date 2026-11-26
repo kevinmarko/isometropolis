@@ -88,6 +88,8 @@ import {
   subjugateVassal,
   toggleWarRelicEquipped,
   triggerInvasionEvent,
+  triggerTrialInvasion,
+  type TrialInvasionResult,
 } from './warfare.ts';
 import {
   WARFARE_PACING_DEFS,
@@ -1086,6 +1088,11 @@ export class WorldState implements WorldContext {
 
   public triggerInvasion(kind?: InvasionKind): InvasionEvent | null {
     return triggerInvasionEvent(this, kind);
+  }
+
+  /** Miracles-panel trial: like {@link triggerInvasion} but reports whether a raid was already under way. */
+  public triggerTrialInvasion(kind?: InvasionKind): TrialInvasionResult {
+    return triggerTrialInvasion(this, kind);
   }
 
   public getActiveInvasionEvent(): InvasionEvent | null {

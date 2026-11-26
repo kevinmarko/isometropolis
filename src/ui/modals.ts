@@ -2736,11 +2736,20 @@ export class ModalsController {
     this.miraclesBody.querySelectorAll<HTMLButtonElement>('[data-trigger-invasion]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const kind = btn.dataset.triggerInvasion as InvasionKind;
-        const inv = state.triggerInvasion(kind);
-        if (inv) {
+        const res = state.triggerTrialInvasion(kind);
+        if (res.status === 'spawned') {
+          const inv = res.invasion;
           this.deps.focusTile({ x: inv.spawnX, y: inv.spawnY });
           this.deps.onStateMutated(`${inv.title} sighted from the ${inv.direction}!`, 'roar');
           void closeTopLayer(this.miraclesDialog);
+        } else if (res.status === 'already_active') {
+          // No new raid spawned: show the one already under way instead of announcing a fake one.
+          const inv = res.invasion;
+          this.deps.focusTile({ x: inv.spawnX, y: inv.spawnY });
+          this.deps.onStateMutated(`${inv.title} is already under way. Deal with it first.`, 'click');
+          void closeTopLayer(this.miraclesDialog);
+        } else {
+          this.deps.onStateMutated('No raiders could find a landing site for this trial.', 'click');
         }
       });
     });

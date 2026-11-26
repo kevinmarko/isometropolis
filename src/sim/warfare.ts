@@ -1471,6 +1471,23 @@ export function stepInvasionsTick(ctx: WorldContext, allowAutoSpawn = true): Inv
   return stepScoutAndTensionTick(ctx, justRepelled, tension);
 }
 
+/** Result of a player-requested (Miracles panel) invasion trial. */
+export type TrialInvasionResult =
+  | { status: 'spawned'; invasion: InvasionEvent }
+  | { status: 'already_active'; invasion: InvasionEvent }
+  | { status: 'no_spawn'; invasion: null };
+
+/**
+ * Start a raid trial for the player. Unlike {@link triggerInvasionEvent} (which hands back the running raid when one
+ * is active, so callers cannot tell), this says whether a new raid actually spawned.
+ */
+export function triggerTrialInvasion(ctx: WorldContext, kind?: InvasionKind): TrialInvasionResult {
+  const existing = getActiveInvasion(ctx);
+  if (existing) return { status: 'already_active', invasion: existing };
+  const invasion = triggerInvasionEvent(ctx, kind);
+  return invasion ? { status: 'spawned', invasion } : { status: 'no_spawn', invasion: null };
+}
+
 export function getActiveInvasion(ctx: WorldContext): InvasionEvent | null {
   return ctx.invasions.find((inv) => inv.active) ?? null;
 }
