@@ -128,3 +128,8 @@ Sound. I found no blocking bugs. The money paths cannot push a treasury below ze
 | Grain import per-tick cost | read from code: O(1) per civ | not measured |
 
 Scratch scripts are in `/private/tmp/claude-501/-Users-kevinlee--gemini-antigravity-scratch-isometropolis/f2043cba-57ae-4820-b8fa-aed616f4bb07/scratchpad/rev-pr23/`.
+
+## Resolution
+
+- #1 fixed (branch worktree-agent-a64cc07443a6d6677). `considerDeclaration` now caches a per-candidate "no land route" verdict (`landUnreachableUntil`, same 50-tick window as `unreachableUntil`). A candidate with a cached verdict skips the BFS, and the sea search still runs for the first eligible candidate, so the war target and sea route are unchanged. Test `src/__tests__/aiRivalryLandRouteCache.test.ts` checks the BFS count (via `aiRivalryPerf.landRouteFields`) and the unchanged target/route.
+- #2-#6 not touched (nice-to-have).

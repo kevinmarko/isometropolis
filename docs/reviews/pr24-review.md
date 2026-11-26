@@ -81,3 +81,9 @@ Clean render work with no blocking issues. Variant picks are deterministic. Seas
 - Tests run: `ruralUtilityVariety.test.ts` and `powerVariety.test.ts` (single worker, 11 tests, 2.3 s, all pass).
 
 Scratch scripts are in `/private/tmp/claude-501/-Users-kevinlee--gemini-antigravity-scratch-isometropolis/f2043cba-57ae-4820-b8fa-aed616f4bb07/scratchpad/rev-pr24/` (`tris.ts`, `float.ts`, `wide.ts`).
+
+## Resolution
+
+- #1 fixed (branch worktree-agent-a64cc07443a6d6677). Near / far triangles, 1x1 era 5 (before to after): dairy 892 / 300 to 520 / 236, grain 879 / 544 to 555 / 430, orchard 1138 / 614 to 550 / 356, vineyard 896 / 422 to 428 / 252. 2x2: grain 1248 / 748 to 650 / 514, orchard 982 / 536 to 636 / 430. Done by merging per-row soil strips into one slab, fewer and cheaper trees (3x3 or 4x3 grid), fewer hoops, posts, barrels and cows, and coarser cylinders and domes. The budget test now caps farms at 620 / 460 (1x1) and 720 / 560 (2x2).
+- #3 fixed for orchard crowns: trunks are now 4-triangle cones drawn in the core, so crowns do not float in the far view (test added). Far-view lamps are intentional and left alone.
+- #2, #4, #5 not touched (nice-to-have).
