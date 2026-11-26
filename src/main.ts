@@ -1783,6 +1783,11 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   keysPressed.delete(e.code);
 });
+// Keys released while the window is unfocused never send keyup: forget them, or WASD keeps panning on return.
+window.addEventListener('blur', () => {
+  keysPressed.clear();
+  cancelPointerGestures(true);
+});
 
 // Initial HUD Sync & 60 FPS Game Loop
 hud.syncToolSelection(activeTool, state);
