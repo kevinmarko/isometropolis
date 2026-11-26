@@ -8,7 +8,8 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import { groundHeightAt, hash01, isWaterTile } from './coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from './geoKit.ts';
 import { perfOn } from './perf/perfFlags.ts';
-import { fbm2, terrainSurfaceHeightAt } from './terrainField.ts';
+import { fbm2 } from './terrainField.ts';
+import { makeSurfaceHeightSampler } from './perf/surfaceMemo.ts';
 
 const LEAF: RGB[] = [rgb('#5bb33f'), rgb('#3f9a3a'), rgb('#7bc146'), rgb('#2f7f36'), rgb('#a0cc4d')];
 const PINE: RGB[] = [rgb('#25623a'), rgb('#1f5434'), rgb('#2e7242')];
@@ -115,6 +116,28 @@ function emitBlob(g: GeoBatch, x: number, y: number, z: number, r: number): void
   }
 }
 
+/** Circumradius ratio of a triangle with the same area as the 5-gon blob fan (2.378 r^2 = 1.299 R^2). */
+const FAR_BLOB_R = 1.353;
+
+/**
+ * Contact blob with a far LOD. On renderer chunks (ground batch with LOD children) the 5-triangle fan goes to
+ * the near-only range and, when the tree survives far-LOD thinning, a single area-matched triangle goes to the
+ * far-only range; the ground switches LOD together with the trees (TERRAIN_LOD_ZOOM == TREE_LOD_ZOOM). Batches
+ * without LOD children (tests, tools) get the fan in the core, byte-identical to before. See `__perfAB.farBlobs`.
+ */
+function emitTreeBlob(g: GeoBatch, x: number, y: number, z: number, r: number, farKeep: boolean, farR: number, salt: number): void {
+  if (!g.lodNear || !g.lodFar || g.sink || !perfOn('farBlobs')) {
+    emitBlob(g, x, y, z, r);
+    return;
+  }
+  emitBlob(g.lodNear, x, y, z, r);
+  if (!farKeep) return;
+  const R = farR * FAR_BLOB_R;
+  const a = salt * Math.PI * 2;
+  const p = (k: number): [number, number, number] => [x + Math.cos(a + (k * Math.PI * 2) / 3) * R, y, z + Math.sin(a + (k * Math.PI * 2) / 3) * R];
+  g.lodFar.tri(p(2), p(1), p(0), BLOB); // decreasing angle = upward normal (same winding as the fan)
+}
+
 /** Canopy growth of the far-LOD survivors when dense stands are thinned (2/3 of the trees, ~1.22x the area each). */
 const FAR_THIN_GROW = 1.1;
 
@@ -132,6 +155,8 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   // Wild trees use a near/far LOD pair when the renderer provides one (park trees always stay full detail in `solid`)
   const gNear = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeNear : g;
   const gFar = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeFar : null;
+  // terrainSurfaceHeightAt with each tile's surface built once per chunk (perf/surfaceMemo.ts; identical results)
+  const surfH = makeSurfaceHeightSampler(mesh, tiles);
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -191,28 +216,31 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         const px = tx + 0.12 + hash01(tx, ty, 10 + i) * 0.76;
         const pz = ty + 0.12 + hash01(tx, ty, 20 + i) * 0.76;
         if (px >= MAP_SIZE || pz >= MAP_SIZE) continue;
-        const py = terrainSurfaceHeightAt(mesh, tiles, px, pz);
+        const py = surfH(px, pz);
         // Keep trees off terrace risers / cliff faces
-        const hx = terrainSurfaceHeightAt(mesh, tiles, Math.min(MAP_SIZE - 0.001, px + 0.07), pz);
-        const hz = terrainSurfaceHeightAt(mesh, tiles, px, Math.min(MAP_SIZE - 0.001, pz + 0.07));
-        const hx2 = terrainSurfaceHeightAt(mesh, tiles, Math.max(0, px - 0.07), pz);
-        const hz2 = terrainSurfaceHeightAt(mesh, tiles, px, Math.max(0, pz - 0.07));
+        const hx = surfH(Math.min(MAP_SIZE - 0.001, px + 0.07), pz);
+        const hz = surfH(px, Math.min(MAP_SIZE - 0.001, pz + 0.07));
+        const hx2 = surfH(Math.max(0, px - 0.07), pz);
+        const hz2 = surfH(px, Math.max(0, pz - 0.07));
         if (Math.max(Math.abs(hx - hx2), Math.abs(hz - hz2)) > 0.07) continue;
         const tall = hash01(tx, ty, 50 + i) < 0.1 ? 1.25 : 1;
         const s = (0.9 + hash01(tx, ty, 30 + i) * 0.45) * tall;
+        const farKeep = !thin || i % 3 !== 2; // survives far-LOD thinning
         if (hash01(tx, ty, 40 + i) < pineBias) {
           const pc = hash01(tx, ty, 55 + i) < 0.2 ? PINE_DARK : PINE[(tx + ty * 2 + i) % PINE.length];
           emitConifer(gNear, px, py, pz, s * 1.1, pc);
-          if (gFar && (!thin || i % 3 !== 2)) emitFarConifer(gFar, px, py, pz, s * 1.1 * farGrow, pc);
-          if (count < 3 || (i & 1) === 0) emitBlob(gg, px, py + 0.012, pz, 0.13 * s * (count >= 3 ? 1.25 : 1));
+          if (gFar && farKeep) emitFarConifer(gFar, px, py, pz, s * 1.1 * farGrow, pc);
+          const br = 0.13 * s * (count >= 3 ? 1.25 : 1);
+          if (count < 3 || (i & 1) === 0) emitTreeBlob(gg, px, py + 0.012, pz, br, farKeep, br * farGrow, hash01(tx, ty, 85 + i));
         } else {
           const pick = Math.floor(hash01(tx, ty, 45 + i) * LEAF.length);
           let col = LEAF[pick];
           if (core) col = mix(col, LEAF[3], 0.25);
           else col = mix(col, LEAF[4], hueN * 0.35);
           emitBroadleafTree(gNear, px, py, pz, s, col, count >= 3 && (i & 1) === 1);
-          if (gFar && (!thin || i % 3 !== 2)) emitFarBroadleaf(gFar, px, py, pz, s * farGrow, col);
-          if (count < 3 || (i & 1) === 0) emitBlob(gg, px, py + 0.012, pz, 0.15 * s * (count >= 3 ? 1.25 : 1));
+          if (gFar && farKeep) emitFarBroadleaf(gFar, px, py, pz, s * farGrow, col);
+          const br = 0.15 * s * (count >= 3 ? 1.25 : 1);
+          if (count < 3 || (i & 1) === 0) emitTreeBlob(gg, px, py + 0.012, pz, br, farKeep, br * farGrow, hash01(tx, ty, 85 + i));
         }
       }
     }
