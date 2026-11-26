@@ -14,7 +14,7 @@ This round fixes all of that in three parts, built in parallel and merged on thi
 |---|---|---|---|
 | Growth | `src/sim/civAi.ts` (planning and recruitment) | `AI_GROWTH_CFG` | `aiGrowth.test.ts` (19) |
 | Rivalry and war | `src/sim/aiRivalry.ts` (new) | `AI_RIVALRY_CFG` | `aiRivalry.test.ts` (15) |
-| Naval invasions | `src/sim/aiNaval.ts` (new) | `AI_NAVAL_CFG` | `aiNaval.test.ts` (14) |
+| Naval invasions | `src/sim/aiNaval.ts` (new) | `AI_NAVAL_CFG` | `aiNaval.test.ts` (24) |
 | Rival news | `src/sim/rivalNews.ts` (new) | constants at the top | `rivalNews.test.ts` (8), `warNews.test.ts` (12, with peace offers) |
 
 None of it acts for the player's civ, apart from news written *to* the player.
@@ -44,6 +44,11 @@ None of it acts for the player's civ, apart from news written *to* the player.
   - **Grand charters.** Past those 7, a very rich civ can buy up to 3 more towns (8th to 10th) for 100,000, 200,000 and 300,000 Gold. Population must still justify each one (a 10th town needs ~7,200 pop).
     - The reserve is bigger too: after paying, the civ must still hold its whole comfortable treasury (`aiCharterReserve`, below), not just 5,000. So a grand charter only ever spends surplus Gold that the budget governor and festivals were not using anyway.
     - Effect with grain imports, at tick 650: Sylvan buys an 8th town on seeds 7 and 99 and grows to 19.8k and 20.5k (from 17.6k and 18.3k), with its Gold down from 216k to 122k and from 186k to 91k. By tick 400 the new town is too new to show in population.
+  - **Saving for a town (`aiTownSavingGoal`).** A full civ whose next town needs a charter holds the fee back from the budget governor and grand festivals, which then only count `gold − fee`. "Full" means an ordinary building found no lot in the last 30 ticks (`markAiTownsCrowded`, set by the build loop). It saves only while a town-hall site exists (checked every 20 ticks), or the Gold would just sit there.
+    - The bug it fixes: seed 99 Azurea stopped at exactly 14,103 pop from tick ~360, with 7 full towns and 90–140k Gold. A grand charter needed 100k + its 48k treasury = 148k. But a grand festival fires at 2.5× the treasury (~120k) and costs ~64k, and its 60-tick cooldown ended just as the pile climbed back. So the festival always spent the money first, and the civ never grew again. Seed 2026 Azurea had the same stall at 20,771 from tick ~500.
+    - The pattern: a small, frequent spender with a lower trigger always beats a big, rare purchase that needs the money to pile up. The cure is to earmark the big purchase's money while it is wanted.
+    - Effect at tick 650: every computer civ on seeds 2026, 7 and 99 reaches 9 towns. Seed 99 Azurea 14.1k → 20.2k, Sylvan 20.5k → 24.6k; seed 7 Azurea 17.8k → 21.5k, Sylvan 19.8k → 22.0k; seed 2026 Azurea 20.8k → 23.1k. Tick cost unchanged.
+    - The trade: a civ saving for its 9th or 10th town (200k or 300k plus the treasury) holds a bigger pile meanwhile: up to ~260k, or ~300k after the Wave 3 finance changes (seed 99 at tick 650). Once it has all 10 towns, it has nothing to save for and the sinks take the surplus again.
 - **Mercenaries (a Gold sink).** A computer civ at war, with more than 8,000 Gold, hires up to 2 soldiers, archers or cavalry per tick at its capital (`hireAiMercenaries`). Each costs 350 × era Gold.
   - They count against the same army cap and world unit cap as recruits, so they replace losses rather than growing armies without limit.
   - At most one "Azurea is hiring mercenaries for its war with Sylvan." line every 40 ticks.
@@ -119,14 +124,19 @@ When no land route links a computer civ to its target, `considerDeclaration` ask
   - `minGoldToDeclare` Gold (600);
   - 1.15× the usual strength ratio.
 - **The route.**
-  - The fleet launches from one of the civ's ports. AI civs often have a single dock on a lake, so it can also launch from a stretch of the civ's own coast that faces other water.
+  - The fleet launches from one of the civ's ports. AI civs often have a single dock on a lake, so it can also launch from a stretch of the civ's own coast that faces other water, or from unowned coast within 24 tiles of its towns (`coastLaunchRadius`). A port is still required.
+    - Without the unowned coast, Sylvan's only dock on `twin_continents` seed 2026 sits on a 322-tile lake and no sea war was possible at all.
   - It sails along a water route of at most 340 tiles.
   - It lands on a free land tile within 44 tiles of the enemy's nearest town hall, and at most 48 land-route tiles from it.
   - The chronicle names the crossing: "Sylvan declared war on Solaris, citing an old rivalry, and is launching a fleet across the sea!" (or "across the strait" for routes up to 45 tiles).
 - **The four phases**, saved as the optional `AiRivalryState.naval`:
-  1. **Muster.** The field army marches to the launch site and the civ's warships gather on the water beside it. Troops board once 75% of the army is there, or after 30 ticks.
+  1. **Muster.** The field army marches to the launch site (`musterShare`: 90% of it for a conquest doctrine, 85% balanced, 70% peaceful) and the civ's warships gather on the water beside it.
+     - **Marines.** AI rosters are mostly villagers, so field armies are small (Sylvan at tick 250: 5 combat units in 80 slots). While mustering, the civ hires marines at the port: 100 Gold per era each, 2,000 kept in reserve, up to 3 a tick and 18 a voyage, until it has 20 field troops. The world unit cap gets 18 units of slack for them.
+     - The fleet needs `minLandingForce` (8) troops to sail. Troops board once 90% of the army is there, or after 30 ticks with the minimum. A muster that never reaches the minimum is cancelled after `musterMaxTicks` (90).
   2. **Sailing.**
-     - Each ship carries 5 troops. If the navy is too small, the civ buys up to 4 transports at 250 Gold each. Transports are ordinary warships and stay in its navy afterwards.
+     - Each ship carries 5 troops. If the navy is too small, the civ buys up to 8 transports at 250 Gold each. If its seats plus the transports it can afford would fall short of the minimum force, it does not sail, and spends nothing.
+     - Transports bought for a voyage (`boughtShipIds`) are scrapped once they carry nobody: when they get home, when the voyage ends, or at once if they were not needed at boarding. The civ's own ships stay. Riders are always put ashore first.
+     - Carriers that reach the landing wait offshore and land together, waiting at most `assembleTicks` (12) for stragglers, so the force does not arrive one ship at a time.
      - A boarded unit rides its ship (`UnitAgent.embarkedOn`) and drowns if the ship sinks.
      - Escorts break off to fight enemy units within 8 tiles.
      - You get one urgent warning when an enemy fleet is 25 water tiles from your coast: "Sylvan's invasion fleet is nearing your coast at (x, y)!".
@@ -142,12 +152,16 @@ When no land route links a computer civ to its target, `considerDeclaration` ask
   - **Peace mid-voyage:** the fleet turns back. Troops already ashore are shipped home at once.
   - **The civ falls, or the player takes it over:** everyone aboard is put ashore.
 - **Results over 400 ticks:**
-  - `twin_continents`, seed 2026: Sylvan declared a war by sea on Solaris at tick 169 and set sail at 175 (1 ship, 3 troops). It reached the coast at 260 and landed at 267. The landing force was wiped out at 289, and peace came at 324. Seeds 7 and 42 had no war at all.
-  - `archipelago_realms`, seeds 2026, 7 and 42: one war each, but a land war. Sylvan reaches Solaris over bridges.
+  - `twin_continents`, seed 2026: Sylvan declares war on Solaris by sea at tick 229, hires 15 marines and sails at 238 with 4 ships and 16 troops. The coast warning comes at 322 and the whole force lands together at 330. It is wiped out at 347: all 16 took the same damage at once from tick 341, so probably the player's defences.
+    - Before these changes, on the same base, no sea war happened: the route searches at ticks 219, 299 and 349 all failed. The earlier "1 ship, 3 troops" run no longer reproduces after the main merges.
+  - `twin_continents`, seeds 7 and 42: no war. `findSeaRoute` finds no route from Sylvan to Solaris.
+  - `archipelago_realms`, seed 2026: a land war (declared 194, peace 354), no sea war. Sylvan reaches Solaris over bridges.
   - `living_pantheon`, seeds 2026 and 7: land wars as before (declared at ticks 144 and 149).
 - **Cost:**
   - On average 0.3–0.5 ms per tick on the island maps, against a 190–230 ms world tick.
-  - Each route search is capped at `maxFieldsPerSearch` distance fields, and a civ searches for at most one sea route per evaluation. A tick that runs a search can still spike to ~25–35 ms. A failed search is retried after 50 ticks.
+  - The route search is a resumable job (`seaRouteJob`): 2 distance fields per call (`fieldsPerSlice`), so a search takes a few ticks, at ~9 ms for the first call and ~4.5 ms for later ones. A one-shot search cost ~20 ms median and 31–40 ms worst (`twin_continents` 2026, tick 222, Sylvan to Solaris). One field is ~3.8 ms.
+  - Answers, including "no route", are cached per civ, target and launch site for `routeCacheTicks` (40). The cache is dropped early when the civ's ports or the target's towns change, or the cached route no longer holds (town hall gone, landing built over, launch site lost). The muster keeps the route warm, so boarding normally finds it ready.
+  - A civ searches for at most one sea route per evaluation, and `considerDeclaration` waits for a pending search instead of marking the target unreachable.
 
 ### 2b. Peace offers: accept or refuse (`peaceOffers.ts`)
 
@@ -196,17 +210,23 @@ Late tick, `living_pantheon` seed 2026, ticks 300–340:
 | Before (vite-node) | 234 ms | 331 ms |
 | After (vite-node) | 171 ms | 260 ms |
 | After (bundled, plain Node, closer to the browser build) | 135 ms | 232 ms |
+| After pass split (vite-node) | 100–116 ms | 172–281 ms |
+| After pass split (bundled) | 63–73 ms | 114–117 ms |
 
 On a heavily loaded machine, with both versions run back to back, the median dropped from 199–206 ms to 151–157 ms.
 
+The pass-split rows were measured again on the later code (after the Wave 3 merge), before and after the split, run alternately: vite-node 197–199 → 100–116 ms median, bundled 167–168 → 63–73 ms. That later "before" is higher than the 171 / 135 ms above because Wave 3 added work.
+
 Where a late tick goes now (vite-node):
 
-| Part | Before | After |
-|---|---|---|
-| `evaluateCitySystems`, before civ growth | ~77 ms | ~64 ms |
-| `evaluateCitySystems`, after civ growth | ~75 ms | ~65 ms |
-| AI site planning | ~30 ms | ~17 ms |
-| Territory and population | ~10 ms | ~8 ms |
+| Part | Before | After tile shape | After pass split |
+|---|---|---|---|
+| `evaluateCitySystems`, before civ growth | ~77 ms | ~64 ms | ~30 ms |
+| `evaluateCitySystems`, after civ growth | ~75 ms | ~65 ms | ~29 ms |
+| AI site planning | ~30 ms | ~17 ms | unchanged |
+| Territory and population | ~10 ms | ~8 ms | unchanged |
+
+**Second fix: stay under V8's size limit.** V8 never optimizes a function whose bytecode is over 60 KiB (`--max-optimized-bytecode-size`, 61,440 bytes). `evaluateCitySystems` had grown to ~70 KB, so both runs per tick stayed in the slow tiers. Its three largest passes (emitters, transit lines, traffic and fields) are now closures, defined and called in place, each optimized on its own. They share the same variables and run in the same order, so seed 2026 at tick 340 and `archipelago_realms` seed 7 at tick 220 are bit-identical (sha256 over every tile, civ, unit, the chronicle and the RNG tail). `jitBytecodeBudget.test.ts` bundles the sim, reads the bytecode sizes from `node --print-bytecode`, and fails if any of the four goes over the limit again.
 
 The war code adds under 1 ms.
 
@@ -215,21 +235,21 @@ The game runs one world tick every 1.35 s at 1×, 0.68 s at 2× and 0.34 s at 3�
 ## Knobs
 
 - **AI food:** `foodRunwayTicks`, `popPerHungryFarm` and `maxHungryFarms` in `AI_GROWTH_CFG`.
-- **Gold sinks:** `charterTowns`, `charterGold` and `charterReserveGold` (town charters); `grandCharterTowns` and `grandCharterGold` (grand charters); `grainRunwayTicks`, `grainGoldPerFood`, `grainReserveGold` and `grainNewsEvery` (grain imports); `mercPerTick`, `mercGoldPerEra`, `mercReserveGold` and `mercNewsEvery` (mercenaries), all in `AI_GROWTH_CFG`.
+- **Gold sinks:** `charterTowns`, `charterGold` and `charterReserveGold` (town charters); `grandCharterTowns` and `grandCharterGold` (grand charters); `grainRunwayTicks`, `grainGoldPerFood`, `grainReserveGold` and `grainNewsEvery` (grain imports); `savingCrowdedTicks` and `savingSiteCheckTicks` (saving for a town); `mercPerTick`, `mercGoldPerEra`, `mercReserveGold` and `mercNewsEvery` (mercenaries), all in `AI_GROWTH_CFG`.
 - **Peacetime spending:** `treasuryBaseGold` and `treasuryGoldPerPop` (the comfortable treasury); `budgetEvery`, `budgetStep`, `budgetMax` and `budgetRaiseMult` (the governor); `festivalTriggerMult`, `festivalGoldBase`, `festivalGoldPerPop` and `festivalCooldownTicks` (grand festivals), all in `AI_GROWTH_CFG`.
 - **AI too strong or too weak:** the `scale` table and `popPer*` values in `AI_GROWTH_CFG` (bigger numbers mean fewer services per person, so less growth), and `doubleBuildGold` / `tripleBuildGold`.
 - **More or fewer wars:** `declareThreshold`, `declareChance`, `rivalFocusGain`, and `doctrineGainMult` in `AI_RIVALRY_CFG`.
-- **Naval invasions:** `enabled` switches them off. `minWarshipsToDeclare`, `minGoldToDeclare` and `strengthRatioMult` set how hard a sea war is to start. `maxSeaRouteTiles`, `landingSearchRadius` and `maxLandingRouteDist` set how far a fleet reaches. `troopsPerShip`, `maxTransports` and `transportGoldCost` set fleet size. All are in `AI_NAVAL_CFG`.
+- **Naval invasions:** `enabled` switches them off. `minWarshipsToDeclare`, `minGoldToDeclare` and `strengthRatioMult` set how hard a sea war is to start. `maxSeaRouteTiles`, `landingSearchRadius` and `maxLandingRouteDist` set how far a fleet reaches. `troopsPerShip`, `maxTransports` and `transportGoldCost` set fleet size. `musterShare`, `minLandingForce`, `musterMaxTicks`, `marineTarget`, `maxMarines`, `marineGoldPerEra`, `marineReserveGold` and `assembleTicks` set the landing force. `fieldsPerSlice`, `routeCacheTicks` and `coastLaunchRadius` set the route search. All are in `AI_NAVAL_CFG`.
 - **Shorter or longer wars:** `exhaustionBase` and `exhaustionCasualtyMult`, `sueForPeaceStrengthRatio`, and `truceTicks`.
 - **News volume:** `STANDINGS_INTERVAL`, the overtake margin and cooldown, the per-tick cap, `ARMY_NEWS_COOLDOWN`, `ARMY_MIN_UNITS` and `WAR_DRAG_INTERVAL` in `rivalNews.ts`.
 - **Peace offers:** `peaceOfferExpiryTicks`, `peaceRefuseCooldown`, `peaceRefusedExhaustion`, `indemnityBase`, `indemnityPerYear`, `indemnityMaxPurseShare` and `maxPeaceRefusals` in `AI_RIVALRY_CFG`.
 
 ## Follow-ups
 
-- Naval: a sea-route search can spike a tick to ~25–35 ms. Spread it over several ticks, or cache routes per civ pair.
-- Naval: only one sea war in the runs measured (`twin_continents`, seed 2026), and it failed. Larger landing forces, or escorts that wait for the transports, would make it a real threat.
-- Naval: bought transports stay in the navy after the war. Scrap them, or count them against the fleet cap.
-- Tick cost: `evaluateCitySystems` still runs twice per tick, once before and once after civ growth (~2×60 ms), and its first full-map pass is the largest part. Next options, in order: skip or narrow the second run when growth changed no tiles, make the pass incremental, or move the macro tick to a worker if 3× speed needs more headroom.
-- Population now reaches ~20k with 8 towns by tick 650. A civ needs a lot of Gold to get past 8 (200k for the 9th on top of its treasury), so in 650 ticks none has. Letting towns build taller would lift the ceiling further; tried "redevelop small homes into apartments" and "modernise old buildings", but neither changed anything (few small homes are left, and modernisation already happens for free).
-- Seed 99 Azurea stops at exactly 14,103 pop with 7 towns, with or without grand charters and grain, from about tick 400. Its 13k–38k food and 116k Gold rule out hunger and money. Likely housing land around its towns; worth a site-finder trace like the one in "Peacetime spending".
-- Gold: grand charters and grain take a further 40–50% off the biggest piles by tick 650 (to ~90–120k). A full civ still banks Gold between purchases. An overseas colony (a town on another island, via the naval transports) is the remaining sink idea.
+- Naval: `twin_continents` seeds 7 and 42 still find no sea route from Sylvan to Solaris. Check `landingSearchRadius` and `maxLandingRouteDist`, and whether inland targets need a longer land leg.
+- Naval: the 16-troop landing on `twin_continents` 2026 still dies within ~17 ticks of landing, to something that hurts all of them at once. Look at the landing spot, and at siege or support units.
+- Naval: buy extra escort warships for a voyage, if enemy fleets ever matter.
+- Tick cost: `evaluateCitySystems` still runs twice per tick (~2×30 ms now). Skipping the second run never fires (growth changes 26–86 tiles and every civ's stocks each late tick), and narrowing it changes the final, hashed state. Next options: an incremental pass (hard to keep bit-identical, since the Float32 grid sums depend on order) or moving the macro tick to a worker. `stepUnitsRealtime` (`units.ts`, ~73 KB of bytecode) is over the same V8 limit and is the next cheap win, for the realtime step.
+- Population now reaches ~20–25k with 9 towns by tick 650 (it was ~17–18k with 7). Letting towns build taller would lift the ceiling further; tried "redevelop small homes into apartments" and "modernise old buildings", but neither changed anything (few small homes are left, and modernisation already happens for free).
+- A hungry civ's farm cap jumps from 10 to `10 + pop / 250` at once: seed 99 Azurea built 58 farms in 20 ticks. They take lots off the streets, which housing cannot use, so this did not cause the stall. But a gentler ramp, or farms preferring the edge of town, would leave more room in new towns.
+- Gold: between town purchases, a civ saving for its 9th or 10th town holds up to ~300k. After the 10th, the peacetime sinks take over again. An overseas colony (a town on another island, via the naval transports) is the remaining sink idea.

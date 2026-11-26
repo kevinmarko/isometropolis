@@ -13,7 +13,9 @@ import {
   aiTownHallCap,
   aiTownCharterFee,
   aiCharterReserve,
+  aiTownSavingGoal,
   buyAiGrain,
+  markAiTownsCrowded,
   chooseAiBuild,
   createEmptyCounts,
   aiComfortableTreasury,
@@ -385,6 +387,72 @@ describe('AI peacetime Gold sinks: budget governor and grand festivals', () => {
     expect(JSON.stringify(player.budget ?? null)).toBe(playerBudget);
     // Price is always covered with the comfortable treasury left over
     expect(aiFestivalGold(pop)).toBeLessThan(aiComfortableTreasury(pop) * (AI_GROWTH_CFG.festivalTriggerMult - 1));
+  });
+});
+
+describe('AI saving for a town (seed 99 Azurea stall)', () => {
+  /** Claim (or free) every land tile in a square around the arena's centre, so a town-hall site does (not) exist. */
+  function setOwnership(w: WorldState, owner: number | null, r: number): void {
+    for (let y = 50 - r; y <= 50 + r; y++) {
+      for (let x = 50 - r; x <= 50 + r; x++) {
+        const t = w.tiles[y][x];
+        if (x >= A0 && x < A1 && y >= A0 && y < A1) continue; // the arena stays the civ's
+        t.terrain = 'grass';
+        t.elevation = 1;
+        t.structure = 'none';
+        t.elevatedDeck = undefined;
+        t.ownerCivId = owner;
+      }
+    }
+  }
+
+  it('a full civ whose next town needs a charter saves the fee, only while crowded and with a town site', () => {
+    const { w, civ } = aiArena();
+    setOwnership(w, null, 24); // free land just outside the arena: a town-hall site exists
+    civ.population = 12000;
+    const grand = AI_GROWTH_CFG.maxTownHalls + AI_GROWTH_CFG.charterTowns;
+    w.totalTicks = 1000;
+    expect(aiTownSavingGoal(w, civ, grand)).toBe(0); // not crowded
+    markAiTownsCrowded(w, civ);
+    expect(aiTownSavingGoal(w, civ, grand)).toBe(AI_GROWTH_CFG.grandCharterGold);
+    expect(aiTownSavingGoal(w, civ, AI_GROWTH_CFG.maxTownHalls)).toBe(AI_GROWTH_CFG.charterGold);
+    expect(aiTownSavingGoal(w, civ, 2)).toBe(0); // the next town is free: nothing to save for
+    expect(aiTownSavingGoal(w, civ, grand + AI_GROWTH_CFG.grandCharterTowns)).toBe(0); // no charter left
+    w.totalTicks += AI_GROWTH_CFG.savingCrowdedTicks + 1;
+    expect(aiTownSavingGoal(w, civ, grand)).toBe(0); // towns not full lately
+    const player = w.civs.find((c) => c.id === w.chosenCivId)!;
+    player.population = 12000;
+    markAiTownsCrowded(w, player);
+    expect(aiTownSavingGoal(w, player, grand)).toBe(0);
+  });
+
+  it('no saving when there is nowhere to found a town (the pile would just sit there)', () => {
+    const { w, civ } = aiArena();
+    setOwnership(w, civ.id, 26); // every tile in reach is already the civ's: no unowned land for a town hall
+    civ.population = 12000;
+    w.totalTicks = 1000;
+    markAiTownsCrowded(w, civ);
+    expect(aiTownSavingGoal(w, civ, AI_GROWTH_CFG.maxTownHalls + AI_GROWTH_CFG.charterTowns)).toBe(0);
+  });
+
+  it('saving holds back grand festivals and winds the budget down until the town is paid for', () => {
+    const { w, civ } = aiArena();
+    for (const c of w.civs) if (c.id !== civ.id) civ.relations[c.id] = c.relations[civ.id] = 'neutral';
+    const pop = 14000;
+    const treasury = aiComfortableTreasury(pop);
+    civ.population = pop;
+    civ.festivalTimer = civ.festivalCooldown = 0;
+    civ.budget = { roadsTransit: 150, firePolice: 150, educationHealth: 150, utilities: 150 };
+    w.totalTicks = AI_GROWTH_CFG.budgetEvery * 40;
+    // Seed 99 Azurea at the stall: ~131k Gold, past the festival trigger, saving for a 100k grand charter
+    civ.gold = treasury * AI_GROWTH_CFG.festivalTriggerMult + 10000;
+    const saving = AI_GROWTH_CFG.grandCharterGold;
+    const r = stepAiPeacetimeSpending(w, civ, saving);
+    expect(r.festivalGold).toBe(0);
+    expect(r.budget).toBe('lowered'); // spare Gold (pile minus savings) is under the treasury
+    expect(civ.budget.roadsTransit).toBe(140);
+    // Without the savings goal the same civ throws the festival that used to eat the charter money
+    expect(stepAiPeacetimeSpending(w, civ).festivalGold).toBe(aiFestivalGold(pop));
   });
 });
 

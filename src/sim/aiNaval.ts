@@ -82,12 +82,18 @@ export const AI_NAVAL_CFG = {
   citiesTried: 3,
   /** Distance fields (~3-4 ms each on a full map) one route search may build before giving up; bounds the spike. */
   maxFieldsPerSearch: 8,
+  /** Fields built per call by the time-sliced search the AI uses (a search then takes several ticks, not one spike). */
+  fieldsPerSlice: 2,
+  /** A found (or failed) route is reused this many ticks unless a port or the target's towns change. */
+  routeCacheTicks: 40,
+  /** Free (unowned) coast within this many tiles of one of the civ's towns also counts as a launch site. */
+  coastLaunchRadius: 24,
 
   // ---- Fleet ----
   /** Troops carried per ship. */
   troopsPerShip: 5,
-  /** Transports a civ may buy per voyage, and their Gold cost. Transports are warships and stay in the navy. */
-  maxTransports: 4,
+  /** Transports a civ may buy per voyage, and their Gold cost. Bought transports are scrapped when the voyage ends. */
+  maxTransports: 8,
   transportGoldCost: 250,
   transportHp: 190,
   transportHpPerEra: 35,
@@ -95,11 +101,30 @@ export const AI_NAVAL_CFG = {
   transportAttackPerEra: 8,
 
   // ---- Muster ----
+  /** Share of the land army sent by sea, by doctrine (at least `minHomeGuard` stay home). */
+  musterShare: { conquest: 0.9, balanced: 0.85, peaceful: 0.7 } as Record<string, number>,
+  /**
+   * Marines: the computer civs' rosters are usually full of villagers, so the fleet's own army would be a handful of
+   * troops. While mustering, a civ that is rich enough hires marines at the port (Gold per era each, no food, like
+   * mercenaries) until its field army reaches `marineTarget`, at most `maxMarines` per voyage.
+   */
+  marineTarget: 20,
+  maxMarines: 18,
+  marinesPerTick: 3,
+  marineGoldPerEra: 100,
+  marineReserveGold: 2000,
+  /** Marines are not hired once this many people and soldiers (all civs) are on the map, plus `maxMarines` of slack:
+   *  the world cap (AI_GROWTH_CFG.civUnitCap) is usually reached, and an invasion's few marines are worth the overshoot. */
+  unitCap: 240,
+  /** The fleet does not sail with fewer troops than this (mercenaries hired during the war join the muster). */
+  minLandingForce: 8,
+  /** A muster that has not reached `minLandingForce` after this many ticks is cancelled (and retried later). */
+  musterMaxTicks: 90,
   /** Troops within this land-route distance of the port are ready to board. */
   musterRadius: 4,
   /** Board once this share of the army is ready... */
-  musterReadyShare: 0.75,
-  /** ...or after this many ticks with at least `minFieldArmy` ready. Twice this with too few ready cancels. */
+  musterReadyShare: 0.9,
+  /** ...or after this many ticks with at least `minLandingForce` ready. */
   musterTimeoutTicks: 30,
   /** Ships this close (tiles) to the port's water can take troops aboard. */
   boardingDist: 3.5,
@@ -116,6 +141,8 @@ export const AI_NAVAL_CFG = {
   voyageTicksPerTile: 0.6,
   /** Warn the player once when an enemy fleet gets this close (water route tiles) to the landing. */
   fleetWarningDist: 25,
+  /** Carriers wait offshore for each other, then land together; the wait for stragglers is capped at this. */
+  assembleTicks: 12,
   /** Ships this close (water route tiles) to the port are home. */
   homeArrivalDist: 3,
   /** Escorts with an enemy unit this close stop and fight. */
@@ -182,6 +209,9 @@ export function cloneAiNavalVoyage(raw: unknown): AiNavalVoyage | undefined {
     troopIds: cloneIds(v.troopIds),
     boardedCount: Math.max(0, Math.floor(finite(v.boardedCount, 0))),
     warned: Boolean(v.warned),
+    ...(Array.isArray(v.boughtShipIds) && cloneIds(v.boughtShipIds).length > 0 ? { boughtShipIds: cloneIds(v.boughtShipIds) } : {}),
+    ...(typeof v.marinesHired === 'number' && v.marinesHired > 0 ? { marinesHired: Math.floor(v.marinesHired) } : {}),
+    ...(typeof v.stagedTick === 'number' && Number.isFinite(v.stagedTick) ? { stagedTick: v.stagedTick } : {}),
   };
 }
 
@@ -225,9 +255,23 @@ export function getAiNavalInfo(
 // Transient caches (rebuilt on demand, never saved)
 // ============================================================================
 
+interface RouteCacheEntry {
+  /** Ports, target towns and map the answer was computed for; any change invalidates it. */
+  sig: string;
+  tilesRef: unknown;
+  tick: number;
+  /** The answer once the search has finished (null = no route). */
+  done: boolean;
+  route: SeaRoute | null;
+  /** The unfinished search, resumed a few distance fields per call. */
+  job?: Generator<void, SeaRoute | null, void>;
+}
+
 interface NavalTransient {
   fields: Map<string, RouteField>;
   progress: Map<number, { best: number; stuck: number }>;
+  /** Sea routes by target civ (and launch site), see `cachedSeaRoute`. */
+  routes: Map<string, RouteCacheEntry>;
 }
 const transientByWorld = new WeakMap<WorldContext, Map<number, NavalTransient>>();
 
@@ -239,7 +283,7 @@ function getTransient(ctx: WorldContext, civId: number): NavalTransient {
   }
   let t = byCiv.get(civId);
   if (!t) {
-    t = { fields: new Map(), progress: new Map() };
+    t = { fields: new Map(), progress: new Map(), routes: new Map() };
     byCiv.set(civId, t);
   }
   return t;
@@ -298,6 +342,11 @@ function isOwnPort(t: Tile | undefined, civId: number): boolean {
   return Boolean(
     t && t.ownerCivId === civId && t.buildProgress >= 100 && AI_NAVAL_CFG.portStructures.includes(t.structure)
   );
+}
+
+/** A stretch of coast a fleet may still set out from: the civ's own land or free land, passable on foot. */
+function isCoastSite(t: Tile | undefined, civId: number): boolean {
+  return Boolean(t && (t.ownerCivId === civId || t.ownerCivId === null) && t.elevation >= 1 && isPassableLandTile(t));
 }
 
 /** Navigable water next to a port (orthogonal first, then within 2 tiles), or null. */
@@ -373,7 +422,16 @@ interface LaunchSite {
   coast: boolean;
 }
 
-/** Free tiles of the civ's own coast (land beside navigable water), nearest the capital first. */
+function nearOwnTown(civ: Civilization, x: number, y: number): boolean {
+  const r = AI_NAVAL_CFG.coastLaunchRadius;
+  for (const c of civ.cities) if (Math.abs(c.x - x) <= r && Math.abs(c.y - y) <= r && Math.hypot(c.x - x, c.y - y) <= r) return true;
+  return false;
+}
+
+/**
+ * Free tiles of the civ's own coast, or unowned coast within `coastLaunchRadius` of its towns (land beside navigable
+ * water), nearest the capital first.
+ */
 function coastSites(ctx: WorldContext, civ: Civilization): LaunchSite[] {
   const out: LaunchSite[] = [];
   const cap = civ.capital ?? civ.cities[0] ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
@@ -382,7 +440,9 @@ function coastSites(ctx: WorldContext, civ: Civilization): LaunchSite[] {
     if (!row) continue;
     for (let x = 1; x < MAP_SIZE - 1; x++) {
       const t = row[x];
-      if (t.ownerCivId !== civ.id || t.elevation < 1 || (t.structure !== 'none' && t.structure !== 'road')) continue;
+      const own = t.ownerCivId === civ.id;
+      if ((!own && t.ownerCivId !== null) || t.elevation < 1 || (t.structure !== 'none' && t.structure !== 'road')) continue;
+      if (!own && !nearOwnTown(civ, x, y)) continue; // free coast only counts near the civ's towns
       if (!isPassableLandTile(t)) continue;
       for (const [dx, dy] of N4) {
         if (isNavigableWater(ctx.tiles[y + dy]?.[x + dx])) {
@@ -410,6 +470,23 @@ export function findSeaRoute(
   target: Civilization,
   only?: { port: Coord; coast: boolean }
 ): SeaRoute | null {
+  const job = seaRouteJob(ctx, civ, target, only);
+  for (;;) {
+    const r = job.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * The route search as a resumable job: it yields between its distance fields, so a caller can spread the
+ * ~3-4 ms fields over several ticks (`cachedSeaRoute`) instead of paying for all of them in one.
+ */
+function* seaRouteJob(
+  ctx: WorldContext,
+  civ: Civilization,
+  target: Civilization,
+  only?: { port: Coord; coast: boolean }
+): Generator<void, SeaRoute | null, void> {
   const cfg = AI_NAVAL_CFG;
   const cities = civCities(target);
   if (cities.length === 0) return null;
@@ -424,7 +501,7 @@ export function findSeaRoute(
   if (only) {
     const t = ctx.tiles[only.port.y]?.[only.port.x];
     const water = t ? waterBeside(ctx, only.port.x, only.port.y) : null;
-    const ok = only.coast ? t?.ownerCivId === civ.id && t.elevation >= 1 && isPassableLandTile(t) : isOwnPort(t, civ.id);
+    const ok = only.coast ? isCoastSite(t, civ.id) : isOwnPort(t, civ.id);
     if (!ok || !water) return null;
     sites = [{ port: { ...only.port }, water, coast: only.coast }];
   } else {
@@ -438,13 +515,18 @@ export function findSeaRoute(
   const cityFields = new Map<number, RouteField>();
   let searches = 0;
   let fields = 0;
+  const shared: { land?: Uint8Array; water?: Uint8Array } = {}; // passability grids, built once per search
+  let built = false; // a job yields between distance fields, so each resume does at most one
+  yield; // finding the ports and coast sites is a slice of its own
   for (const { port, water, coast } of sites) {
     if (searches >= cfg.launchSitesTried || fields >= cfg.maxFieldsPerSearch) break;
     if (tried[water.y * MAP_SIZE + water.x]) continue;
     let m = musters.find((e) => e.field.dist[port.y * MAP_SIZE + port.x] >= 0);
     if (!m) {
       fields++;
-      const field = buildRouteField(ctx, port.x, port.y, 'land');
+      if (built) yield;
+      built = true;
+      const field = buildRouteField(ctx, port.x, port.y, 'land', shared);
       let reach = 0;
       for (const u of troops) if (routeDistanceAt(field, u.x, u.y) >= 0) reach++;
       m = { field, reach };
@@ -455,7 +537,9 @@ export function findSeaRoute(
     if (fields >= cfg.maxFieldsPerSearch) break;
     searches++;
     fields++;
-    const sea = buildRouteField(ctx, water.x, water.y, 'water');
+    if (built) yield;
+    built = true;
+    const sea = buildRouteField(ctx, water.x, water.y, 'water', shared);
     for (let i = 0; i < sea.dist.length; i++) if (sea.dist[i] >= 0) tried[i] = 1;
     const byDist = [...cities].sort(
       (a, b) => Math.hypot(a.x - port.x, a.y - port.y) - Math.hypot(b.x - port.x, b.y - port.y)
@@ -468,7 +552,9 @@ export function findSeaRoute(
       if (!landField) {
         if (fields >= cfg.maxFieldsPerSearch) break;
         fields++;
-        landField = buildRouteField(ctx, city.x, city.y, 'land');
+        if (built) yield;
+        built = true;
+        landField = buildRouteField(ctx, city.x, city.y, 'land', shared);
         cityFields.set(key, landField);
       }
       const found = findLanding(ctx, city, landField, sea);
@@ -487,6 +573,87 @@ export function findSeaRoute(
     }
   }
   return null;
+}
+
+// ---- Cached, time-sliced route search ----
+
+function routeKey(target: Civilization, only?: { port: Coord; coast: boolean }): string {
+  return only ? `${target.id}|${only.port.x},${only.port.y},${only.coast ? 1 : 0}` : `${target.id}|*`;
+}
+
+/** What a cached answer depends on: the civ's ports and the target's towns. */
+function routeSignature(ctx: WorldContext, civ: Civilization, target: Civilization): string {
+  const ports = findPorts(ctx, civ)
+    .map((p) => `${p.port.x},${p.port.y}`)
+    .join(';');
+  const towns = civCities(target)
+    .map((c) => `${c.x},${c.y}`)
+    .join(';');
+  return `${ports}|${towns}`;
+}
+
+/** A cached route still makes sense: the town is still the enemy's, the landing is free and the launch site is usable. */
+function routeStillValid(ctx: WorldContext, civ: Civilization, target: Civilization, r: SeaRoute): boolean {
+  const hall = ctx.tiles[r.target.y]?.[r.target.x];
+  if (!hall || hall.ownerCivId !== target.id || hall.structure !== 'town_hall') return false;
+  const land = ctx.tiles[r.landing.y]?.[r.landing.x];
+  if (!land || land.structure !== 'none') return false;
+  const site = ctx.tiles[r.port.y]?.[r.port.x];
+  return r.fromCoast ? isCoastSite(site, civ.id) : isOwnPort(site, civ.id);
+}
+
+/**
+ * `findSeaRoute` for the per-tick AI code: the answer (a route or "none") is kept per (civ, target, launch site) for
+ * `routeCacheTicks`, and dropped early when the civ's ports or the target's towns change. A search that is not cached
+ * runs `fieldsPerSlice` distance fields per call and reports `pending` until it finishes, so no single tick pays for
+ * a whole search. `sliced = false` finishes the search now.
+ */
+function cachedSeaRoute(
+  ctx: WorldContext,
+  civ: Civilization,
+  target: Civilization,
+  only?: { port: Coord; coast: boolean },
+  sliced = true
+): { route: SeaRoute | null; pending: boolean } {
+  const cfg = AI_NAVAL_CFG;
+  const t = getTransient(ctx, civ.id);
+  const key = routeKey(target, only);
+  const sig = routeSignature(ctx, civ, target);
+  let e = t.routes.get(key);
+  if (
+    e &&
+    (e.sig !== sig ||
+      e.tilesRef !== ctx.tiles ||
+      ctx.totalTicks < e.tick ||
+      (e.done && ctx.totalTicks - e.tick >= cfg.routeCacheTicks) ||
+      (e.done && e.route && !routeStillValid(ctx, civ, target, e.route)))
+  ) {
+    t.routes.delete(key);
+    e = undefined;
+  }
+  if (!e) {
+    if (t.routes.size >= 12) t.routes.clear();
+    e = { sig, tilesRef: ctx.tiles, tick: ctx.totalTicks, done: false, route: null, job: seaRouteJob(ctx, civ, target, only) };
+    t.routes.set(key, e);
+  }
+  let steps = 0;
+  while (!e.done && (!sliced || steps < cfg.fieldsPerSlice)) {
+    steps++;
+    const r = e.job!.next();
+    if (r.done) {
+      e.done = true;
+      e.route = r.value;
+      e.tick = ctx.totalTicks;
+      e.job = undefined;
+    }
+  }
+  return e.done ? { route: e.route, pending: false } : { route: null, pending: true };
+}
+
+/** True while the time-sliced search for a route from `civ` to `target` is still running. */
+export function isSeaSearchPending(ctx: WorldContext, civ: Civilization, target: Civilization): boolean {
+  const e = getTransient(ctx, civ.id).routes.get(routeKey(target));
+  return Boolean(e && !e.done);
 }
 
 function civWarships(ctx: WorldContext, civId: number): UnitAgent[] {
@@ -513,12 +680,15 @@ export function planSeaInvasion(
   ctx: WorldContext,
   civ: Civilization,
   target: Civilization,
-  targetStrength: number
+  targetStrength: number,
+  sliced = false
 ): SeaRoute | null {
   if (!canLaunchFleet(ctx, civ)) return null;
   const ratio = (AI_RIVALRY_CFG.strengthRatioToDeclare[civ.doctrine] ?? Infinity) * AI_NAVAL_CFG.strengthRatioMult;
   if (!(getCivMilitaryStrength(ctx, civ.id) >= targetStrength * ratio)) return null;
-  return findSeaRoute(ctx, civ, target);
+  // The AI's own declaration check searches a few fields per call (see `isSeaSearchPending`); callers that want an
+  // answer now (tests, tools) get the whole search at once.
+  return sliced ? cachedSeaRoute(ctx, civ, target).route : findSeaRoute(ctx, civ, target);
 }
 
 /** Begin a sea invasion (muster phase) along `route`. */
@@ -564,6 +734,38 @@ function releaseShip(u: UnitAgent, home: Coord): void {
   u.state = 'idle';
   u.homeX = home.x;
   u.homeY = home.y;
+}
+
+/** Retire a ship bought for a voyage (its riders must already be ashore): it leaves the navy, so the fleet cap holds. */
+function scrapShip(s: UnitAgent): void {
+  s.hp = 0;
+  s.orderType = undefined;
+  s.orderX = undefined;
+  s.orderY = undefined;
+  s.orderTargetId = undefined;
+}
+
+/**
+ * Scrap the voyage's bought ships (just `only` when given) that carry nobody. Called once a ship is home or the voyage
+ * is over, so bought transports do not pile up in the navy after the war.
+ */
+function scrapBought(ctx: WorldContext, v: AiNavalVoyage, only?: UnitAgent): void {
+  if (!v.boughtShipIds || v.boughtShipIds.length === 0) return;
+  const carrying = new Set<number>();
+  for (const u of ctx.units) if (u.hp > 0 && u.embarkedOn !== undefined) carrying.add(u.embarkedOn);
+  const byId = unitsById(ctx);
+  const keep: number[] = [];
+  for (const id of v.boughtShipIds) {
+    const s = byId.get(id);
+    if (!s || s.hp <= 0) continue; // sunk already
+    if ((only && s !== only) || carrying.has(id)) {
+      keep.push(id);
+      continue;
+    }
+    scrapShip(s);
+  }
+  if (keep.length > 0) v.boughtShipIds = keep;
+  else delete v.boughtShipIds;
 }
 
 /**
@@ -665,6 +867,7 @@ function endVoyage(ctx: WorldContext, civ: Civilization, state: AiRivalryState, 
     if (u && u.hp > 0 && u.embarkedOn !== undefined) aboard.push(u);
   }
   putAshore(ctx, civ, aboard, v.port, v.port);
+  scrapBought(ctx, v);
   delete state.naval;
   state.navalCooldownUntil = Math.max(state.navalCooldownUntil ?? 0, ctx.totalTicks + cooldown);
   getTransient(ctx, civ.id).progress.clear();
@@ -768,12 +971,15 @@ export function stepAiNaval(
     // No voyage yet: the army waits at home (as before) while the civ looks for a way across.
     for (const u of land) if (u.orderType !== undefined) clearUnitOrder(u);
     if (ctx.totalTicks < (state.navalCooldownUntil ?? 0)) return;
-    const route = canLaunchFleet(ctx, civ) ? findSeaRoute(ctx, civ, enemy) : null;
+    const found = canLaunchFleet(ctx, civ) ? cachedSeaRoute(ctx, civ, enemy) : { route: null, pending: false };
+    if (found.pending) return; // the search carries on next tick
+    const route = found.route;
     if (!route) {
       state.navalCooldownUntil = ctx.totalTicks + AI_NAVAL_CFG.replanCooldownTicks;
       return;
     }
     startSeaInvasion(ctx, civ, enemy, route);
+    if (state.naval) stepMuster(ctx, civ, state, state.naval, enemy, land); // the army is on the march this very tick
     return;
   }
 
@@ -807,9 +1013,7 @@ function stepMuster(
     endVoyage(ctx, civ, state, cfg.replanCooldownTicks);
   };
   const portTile = ctx.tiles[v.port.y]?.[v.port.x];
-  const portOk = v.fromCoast
-    ? portTile?.ownerCivId === civ.id && portTile.elevation >= 1 && isPassableLandTile(portTile)
-    : isOwnPort(portTile, civ.id);
+  const portOk = v.fromCoast ? isCoastSite(portTile, civ.id) : isOwnPort(portTile, civ.id);
   if (!portOk || !isNavigableWater(ctx.tiles[v.homeWater.y]?.[v.homeWater.x])) {
     cancel(); // the port (or stretch of coast) was lost or destroyed
     return;
@@ -822,13 +1026,18 @@ function stepMuster(
   const levyable = Math.min(cfg.maxTransports, Math.floor(Math.max(0, civ.gold) / cfg.transportGoldCost));
   const capacity = (ships.length + levyable) * cfg.troopsPerShip;
   const reach = land.filter((u) => u.embarkedOn === undefined && routeDistanceAt(muster, u.x, u.y) >= 0);
-  const share = rcfg.fieldShare[civ.doctrine] ?? 0.6;
+  const share = cfg.musterShare[civ.doctrine] ?? rcfg.fieldShare[civ.doctrine] ?? 0.6;
   const size = Math.min(Math.round(land.length * share), land.length - rcfg.minHomeGuard, reach.length, capacity);
+
+  const hiring = hireMarines(ctx, civ, v, enemy, land.length);
+
+  // Warm the route for the launch site while the army gathers, so setting sail never waits on a search.
+  cachedSeaRoute(ctx, civ, enemy, { port: v.port, coast: v.fromCoast === true });
 
   if (size < rcfg.minFieldArmy) {
     for (const u of land) if (u.orderType !== undefined) clearUnitOrder(u);
     v.troopIds = [];
-    if (age >= cfg.musterTimeoutTicks * 2) cancel();
+    if (age >= cfg.musterMaxTicks) cancel();
     return;
   }
 
@@ -866,13 +1075,77 @@ function stepMuster(
   v.troopIds = members.map((u) => u.id);
   v.shipIds = ships.map((s) => s.id);
 
-  const enough = ready.length >= Math.max(rcfg.minFieldArmy, Math.ceil(members.length * cfg.musterReadyShare));
-  const late = age >= cfg.musterTimeoutTicks && ready.length >= rcfg.minFieldArmy;
+  // The fleet needs a real landing force: with fewer troops than `minLandingForce` it keeps waiting (mercenaries hired
+  // for the war march to the port and join), and gives up after `musterMaxTicks`.
+  // A civ that is still hiring marines waits for them (up to the muster timeout) rather than sailing short-handed.
+  const enough =
+    !hiring && ready.length >= Math.max(cfg.minLandingForce, Math.ceil(members.length * cfg.musterReadyShare));
+  const late = age >= cfg.musterTimeoutTicks && ready.length >= cfg.minLandingForce;
   if (enough || late) {
     embark(ctx, civ, state, v, enemy, ready, ships);
-  } else if (age >= cfg.musterTimeoutTicks * 2) {
+  } else if (age >= cfg.musterMaxTicks) {
     cancel();
   }
+}
+
+/** Hire marines at the port while the field army is below `marineTarget` (Gold only; never for the player's civ). */
+function hireMarines(ctx: WorldContext, civ: Civilization, v: AiNavalVoyage, enemy: Civilization, have: number): boolean {
+  const cfg = AI_NAVAL_CFG;
+  if (civ.id === ctx.chosenCivId) return false;
+  const price = cfg.marineGoldPerEra * Math.max(1, civ.era);
+  const era = Math.max(0, civ.era - 1);
+  let world = 0;
+  for (const u of ctx.units) if (u.civId !== null && u.hp > 0) world++;
+  const hiredBefore = v.marinesHired ?? 0;
+  let hired = 0;
+  while (
+    hired < cfg.marinesPerTick &&
+    hiredBefore + hired < cfg.maxMarines &&
+    have + hired < cfg.marineTarget &&
+    world + hired < cfg.unitCap + cfg.maxMarines &&
+    civ.gold - price >= cfg.marineReserveGold
+  ) {
+    const spots = landSpotsNear(ctx, v.port.x, v.port.y, 5);
+    const spot = spots.length > 0 ? spots[(hiredBefore + hired) % spots.length] : null;
+    const x = (spot ? spot.x : v.port.x) + 0.5;
+    const y = (spot ? spot.y : v.port.y) + 0.5;
+    const hp = 115 + era * 20;
+    civ.gold -= price;
+    ctx.spawnUnit({
+      role: 'soldier',
+      civId: civ.id,
+      x,
+      y,
+      tx: x,
+      ty: y,
+      state: 'idle',
+      homeX: v.port.x,
+      homeY: v.port.y,
+      carryType: 'none',
+      carryAmount: 0,
+      hp,
+      maxHp: hp,
+      attack: 16 + era * 5,
+      cooldown: 0,
+      era: civ.era,
+      animPhase: 0,
+      stateTimer: 0.2,
+    });
+    hired++;
+  }
+  const more = have + hired < cfg.marineTarget && hiredBefore + hired < cfg.maxMarines && world + hired < cfg.unitCap + cfg.maxMarines && civ.gold - price >= cfg.marineReserveGold;
+  if (hired === 0) return more;
+  v.marinesHired = hiredBefore + hired;
+  if (hiredBefore === 0) {
+    chronicle(
+      ctx,
+      `${civ.name} is hiring marines for its invasion of ${enemy.name}.`,
+      enemy.id === ctx.chosenCivId,
+      false,
+      v.port
+    );
+  }
+  return more;
 }
 
 function embark(
@@ -889,8 +1162,11 @@ function embark(
     for (const u of ready) if (u.orderType !== undefined) clearUnitOrder(u);
     endVoyage(ctx, civ, state, cfg.replanCooldownTicks);
   };
-  // The target town may have changed hands since the war began: refresh the route from this port.
-  const route = findSeaRoute(ctx, civ, enemy, { port: v.port, coast: v.fromCoast === true });
+  // The target town may have changed hands since the war began: refresh the route from this port (warmed up during
+  // the muster; a search that has expired takes a few ticks, the troops simply wait).
+  const found = cachedSeaRoute(ctx, civ, enemy, { port: v.port, coast: v.fromCoast === true });
+  if (found.pending) return;
+  const route = found.route;
   if (!route) {
     fail();
     return;
@@ -906,6 +1182,12 @@ function embark(
     0,
     Math.min(need, cfg.maxTransports, Math.floor(Math.max(0, civ.gold) / cfg.transportGoldCost))
   );
+  // Too few seats for a real landing force: do not spend Gold on a voyage that cannot sail.
+  if (Math.min(boarders.length, (carriers.length + levy) * cfg.troopsPerShip) < cfg.minLandingForce) {
+    fail();
+    return;
+  }
+  const bought: number[] = [];
   const era = Math.max(0, civ.era - 1);
   for (let i = 0; i < levy; i++) {
     const hp = cfg.transportHp + era * cfg.transportHpPerEra;
@@ -940,12 +1222,9 @@ function embark(
     }
     civ.gold -= cfg.transportGoldCost;
     carriers.push(t);
+    bought.push(t.id);
   }
   boarders.length = Math.min(boarders.length, carriers.length * cfg.troopsPerShip);
-  if (boarders.length < AI_RIVALRY_CFG.minFieldArmy) {
-    fail();
-    return;
-  }
   for (let i = 0; i < boarders.length; i++) {
     const u = boarders[i];
     const ship = carriers[Math.floor(i / cfg.troopsPerShip)];
@@ -962,7 +1241,11 @@ function embark(
   // Every other warship on these waters escorts the fleet.
   const sea = getField(ctx, civ.id, 'water', route.landingWater.x, route.landingWater.y);
   const escorts = ships.filter((s) => !usedIds.has(s.id) && routeDistanceAt(sea, s.x, s.y) >= 0);
-  for (const s of carriers) if (!usedIds.has(s.id) && !escorts.includes(s)) releaseShip(s, v.homeWater);
+  for (const s of carriers) {
+    if (usedIds.has(s.id) || escorts.includes(s)) continue;
+    if (bought.includes(s.id)) scrapShip(s);
+    else releaseShip(s, v.homeWater);
+  }
 
   v.landing = { ...route.landing };
   v.landingWater = { ...route.landingWater };
@@ -971,6 +1254,9 @@ function embark(
   v.shipIds = [...usedCarriers, ...escorts].map((s) => s.id);
   v.troopIds = boarders.map((u) => u.id);
   v.boardedCount = boarders.length;
+  const boughtLive = bought.filter((id) => v.shipIds.includes(id));
+  if (boughtLive.length > 0) v.boughtShipIds = boughtLive;
+  delete v.stagedTick;
   v.phase = 'sailing';
   v.phaseTick = ctx.totalTicks;
   getTransient(ctx, civ.id).progress.clear();
@@ -1088,13 +1374,29 @@ function stepSailing(
   const lx = v.landing.x + 0.5;
   const ly = v.landing.y + 0.5;
   let closest = Infinity;
+  // Beachhead: carriers that arrive wait offshore for the rest and everyone lands together (so the landing force is
+  // one body, not a trickle), but the wait for stragglers is capped at `assembleTicks`.
+  const atLanding = (s: UnitAgent): boolean => {
+    const dd = routeDistanceAt(sea, s.x, s.y);
+    return (dd >= 0 && dd <= cfg.landingDist) || Math.hypot(s.x - lx, s.y - ly) <= cfg.unloadRadius;
+  };
+  let carriersN = 0;
+  let arrivedN = 0;
+  for (const s of ships) {
+    if (!ridersByShip.has(s.id)) continue;
+    carriersN++;
+    if (atLanding(s)) arrivedN++;
+  }
+  if (arrivedN > 0 && v.stagedTick === undefined) v.stagedTick = ctx.totalTicks;
+  const together =
+    arrivedN === carriersN || (v.stagedTick !== undefined && ctx.totalTicks - v.stagedTick >= cfg.assembleTicks);
   for (const s of ships) {
     const riders = ridersByShip.get(s.id);
     const d = routeDistanceAt(sea, s.x, s.y);
     if (riders) {
       if (d >= 0) closest = Math.min(closest, d);
-      if ((d >= 0 && d <= cfg.landingDist) || Math.hypot(s.x - lx, s.y - ly) <= cfg.unloadRadius) {
-        putAshore(ctx, civ, riders, v.landing, v.landing);
+      if (atLanding(s)) {
+        if (together) putAshore(ctx, civ, riders, v.landing, v.landing);
         holdShip(s);
         continue;
       }
@@ -1232,6 +1534,7 @@ function sailShipsHome(ctx: WorldContext, civ: Civilization, v: AiNavalVoyage, f
     if (force || arrived || d < 0) {
       putAshore(ctx, civ, riders.get(s.id) ?? [], v.port, v.port);
       releaseShip(s, v.homeWater);
+      scrapBought(ctx, v, s);
       continue;
     }
     const p = shipProgress(ctx, civ.id, s.id, d);

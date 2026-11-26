@@ -1214,6 +1214,12 @@ export interface AiNavalVoyage {
   boardedCount: number;
   /** True once the player has been warned about this fleet. */
   warned: boolean;
+  /** Ships bought for this voyage; they are scrapped when it ends. Absent in old saves (nothing to scrap). */
+  boughtShipIds?: number[];
+  /** Marines hired at the port during this voyage's muster (capped by `maxMarines`). */
+  marinesHired?: number;
+  /** World tick the first carrier reached the landing and began waiting for the rest (the fleet lands together). */
+  stagedTick?: number;
 }
 
 export type UnitRole =

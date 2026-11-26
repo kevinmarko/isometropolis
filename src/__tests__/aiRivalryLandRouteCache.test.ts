@@ -108,7 +108,7 @@ describe('considerDeclaration land-route cache', () => {
     expect(aiRivalryPerf.landRouteFields - before).toBe(4);
   });
 
-  it('still picks the same target and sea route: first candidate fails by sea, the second is tried next evaluation', () => {
+  it('still picks the same target and sea route: first candidate fails by sea, the second is searched from the next evaluation', () => {
     // Civ 2 matches civ 3's strength: too strong for an amphibious war. Civ 1 is defenceless, so it is the target.
     const w = arena({ dock: true, rivalSoldiers: 8 });
     const before = aiRivalryPerf.landRouteFields;
@@ -116,8 +116,15 @@ describe('considerDeclaration land-route cache', () => {
     expect(w.getCiv(3)!.relations[1]).toBe('neutral'); // evaluation 1: civ 2 fails by sea; civ 1 waits (one sea search)
     expect(getAiNavalInfo(w, 3)).toBeNull();
     expect(aiRivalryPerf.landRouteFields - before).toBe(2);
-    w.totalTicks += 5;
-    evaluate(w);
+    // From evaluation 2 civ 1's sea search runs as a time-sliced job (aiNaval `seaRouteJob`, a few distance fields
+    // per call), so the war comes once it finishes. Every evaluation stays inside the 50-tick land-verdict window.
+    let evaluations = 1;
+    while (w.getCiv(3)!.relations[1] !== 'war' && evaluations < 9) {
+      w.totalTicks += 5;
+      evaluate(w);
+      evaluations++;
+      if (w.getCiv(3)!.relations[1] !== 'war') expect(getAiNavalInfo(w, 3)).toBeNull(); // still searching
+    }
     expect(w.getCiv(3)!.relations[1]).toBe('war');
     expect(w.getCiv(3)!.relations[2]).toBe('neutral');
     const info = getAiNavalInfo(w, 3)!;
@@ -126,6 +133,6 @@ describe('considerDeclaration land-route cache', () => {
     expect(w.getCiv(3)!.aiRivalry!.naval!.port).toEqual({ x: 131, y: 128 });
     expect(info.target).toEqual(HALLS[1]);
     expect(info.landing.x).toBeLessThan(100); // on the enemy's side of the strait
-    expect(aiRivalryPerf.landRouteFields - before).toBe(2); // the second evaluation reused both cached verdicts
+    expect(aiRivalryPerf.landRouteFields - before).toBe(2); // every later evaluation reused both cached verdicts
   });
 });
