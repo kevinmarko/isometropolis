@@ -13,7 +13,7 @@ import { buildRoadsChunk } from '../render3d/roads3d.ts';
 import { CHUNK } from '../render3d/coords3d.ts';
 import { WorldState } from '../sim/engine.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
-import { ensureElRailRamps, isElRailDeck, isElRailRamp, isGroundTrack, syncElRailRamps } from '../sim/elRailRamps.ts';
+import { EL_RAIL_RESYNC_TICKS, ensureElRailRamps, isElRailDeck, isElRailRamp, isGroundTrack, syncElRailRamps } from '../sim/elRailRamps.ts';
 import { computeRoadTileTopology } from '../render3d/roads/splines.ts';
 import { RAIL_GAUGE_HALF, RAIL_TRACK_OFFSET, railTrackFactorAt } from '../render3d/roads/railGeom.ts';
 import { MAP_SIZE, type Tile, type TransitLine } from '../types.ts';
@@ -441,5 +441,99 @@ describe('AD9 el-rail ramps: convergent fix-up (review transit-ad9 #1, #2, #3, #
     const t1 = performance.now();
     for (let i = 0; i < 1000; i++) syncElRailRamps(empty);
     expect(performance.now() - t1).toBeLessThan(25);
+  });
+});
+
+describe('AD9 el-rail ramps: round-2 review (#2 junctions, #5 resync, #10 non-track joins and old saves)', () => {
+  it('never slopes a T-junction viaduct tile: the branch deck keeps meeting a level deck', () => {
+    const w = flatWorld();
+    layout(w, 30, 39, 40, 40);
+    w.tiles[Y][41].structure = 'house';
+    // Branch going south from tile 38 (the tile behind the end tile)
+    w.tiles[Y + 1][38].elevatedDeck = { kind: 'el_rail', roadDir: 4 };
+    w.tiles[Y + 2][38].elevatedDeck = { kind: 'el_rail', roadDir: 4 };
+    w.markAllRenderDirty();
+    ensureElRailRamps(w.tiles);
+    expect(isElRailDeck(w.tiles[Y][38])).toBe(true);
+    expect(isElRailDeck(w.tiles[Y][39])).toBe(true);
+    expect(isElRailDeck(w.tiles[Y + 1][38])).toBe(true);
+    expect(ensureElRailRamps(w.tiles)).toEqual([]);
+
+    // The junction at the end tile itself (L shape) is level too
+    const l = flatWorld();
+    layout(l, 30, 39, 40, 40);
+    l.tiles[Y][41].structure = 'house';
+    l.tiles[Y - 1][39].elevatedDeck = { kind: 'el_rail', roadDir: 0 };
+    l.markAllRenderDirty();
+    ensureElRailRamps(l.tiles);
+    expect(isElRailDeck(l.tiles[Y][39])).toBe(true);
+    expect(isElRailDeck(l.tiles[Y][38])).toBe(true);
+  });
+
+  it('a junction at a level crossing is left alone instead of sloping the junction tile', () => {
+    const w = flatWorld();
+    layout(w, 30, 39, 41, 41);
+    w.tiles[Y][40].structure = 'road';
+    w.tiles[Y][40].hasRailCrossing = true;
+    w.tiles[Y + 1][39].elevatedDeck = { kind: 'el_rail', roadDir: 4 };
+    w.markAllRenderDirty();
+    ensureElRailRamps(w.tiles);
+    expect(isElRailDeck(w.tiles[Y][39])).toBe(true);
+    // The same fixture without the branch does ramp the end tile
+    const n = flatWorld();
+    layout(n, 30, 39, 41, 41);
+    n.tiles[Y][40].structure = 'road';
+    n.tiles[Y][40].hasRailCrossing = true;
+    n.markAllRenderDirty();
+    ensureElRailRamps(n.tiles);
+    expect(isElRailRamp(n.tiles[Y][39])).toBe(true);
+  });
+
+  it('the safety-net resync repairs an unmarked tile write within about a minute of play', () => {
+    expect(EL_RAIL_RESYNC_TICKS).toBeLessThanOrEqual(48);
+    const w = flatWorld();
+    layout(w, 30, 39, 40, 46);
+    expect(syncElRailRamps(w)).toBeGreaterThan(0);
+    w.tiles[Y][41].elevatedDeck = undefined;
+    w.totalTicks += EL_RAIL_RESYNC_TICKS - 1;
+    expect(syncElRailRamps(w)).toBe(0);
+    w.totalTicks += 1;
+    expect(syncElRailRamps(w)).toBe(1);
+    expect(isElRailRamp(w.tiles[Y][41])).toBe(true);
+  });
+
+  it('a viaduct ending at a station, rail bridge or depot ramps on its own side', () => {
+    for (const structure of ['train_station', 'rail_bridge', 'transit_depot', 'freight_depot'] as const) {
+      const w = flatWorld();
+      layout(w, 30, 39, 41, 41);
+      w.tiles[Y][40].structure = structure;
+      w.markAllRenderDirty();
+      ensureElRailRamps(w.tiles);
+      expect(isElRailRamp(w.tiles[Y][39]), structure).toBe(true);
+      expect(ensureElRailRamps(w.tiles), structure).toEqual([]);
+    }
+  });
+
+  it('an old-save steep crossing ramp on a viaduct tile over track keeps its player tile', () => {
+    const w = flatWorld();
+    layout(w, 30, 38, 41, 41);
+    w.tiles[Y][39].structure = 'rail_track';
+    w.tiles[Y][39].elevatedDeck = { kind: 'el_rail', roadDir: 2, isRamp: true, rampConnectDir: 2, rampLen: 1, rampStep: 0 }; // no rampOrigin
+    w.tiles[Y][40].structure = 'road';
+    w.tiles[Y][40].hasRailCrossing = true;
+    w.markAllRenderDirty();
+    ensureElRailRamps(w.tiles);
+    expect(w.tiles[Y][39].elevatedDeck?.kind).toBe('el_rail');
+    expect(w.tiles[Y][39].structure).toBe('rail_track');
+    expect(ensureElRailRamps(w.tiles)).toEqual([]);
+    // An old ground-side ramp (downhill neighbour is track) is still taken for a ground-origin ramp
+    const g = flatWorld();
+    layout(g, 30, 39, 40, 43);
+    g.tiles[Y][40].elevatedDeck = { kind: 'el_rail', roadDir: 2, isRamp: true, rampConnectDir: 2, rampLen: 2, rampStep: 1 };
+    g.tiles[Y][41].elevatedDeck = { kind: 'el_rail', roadDir: 2, isRamp: true, rampConnectDir: 2, rampLen: 2, rampStep: 0 };
+    g.markAllRenderDirty();
+    ensureElRailRamps(g.tiles);
+    expect(row(g, 38, 42)).toBe('D D R21 R20 T');
+    expect(g.tiles[Y][40].elevatedDeck?.rampOrigin).toBe('ground');
   });
 });
