@@ -75,7 +75,15 @@ export type ArchetypeId =
   | 'starbow'
   | 'pegasus'
   | 'solar_cannon'
-  | 'dreadnought';
+  | 'dreadnought'
+  // AD9 transit rolling stock
+  | 'train_cab'
+  | 'emu_cab'
+  | 'emu_car'
+  | 'freight_loco'
+  | 'tank_car'
+  | 'hopper_car'
+  | 'bus_trailer';
 
 export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'sedan',
@@ -150,6 +158,13 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'pegasus',
   'solar_cannon',
   'dreadnought',
+  'train_cab',
+  'emu_cab',
+  'emu_car',
+  'freight_loco',
+  'tank_car',
+  'hopper_car',
+  'bus_trailer',
 ] as const;
 
 export const POOL_CAPS: Record<ArchetypeId, number> = {
@@ -163,10 +178,10 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   medic_cart: 24,
   sanitation_truck: 24,
   cart: 64,
-  tram: 48,
-  train_loco: 36,
-  train_coach: 72,
-  freight_car: 48,
+  tram: 96,
+  train_loco: 48,
+  train_coach: 192,
+  freight_car: 96,
   ferry: 32,
   cargo_ship: 24,
   boat: 32,
@@ -225,6 +240,13 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   pegasus: 48,
   solar_cannon: 24,
   dreadnought: 32,
+  train_cab: 64,
+  emu_cab: 96,
+  emu_car: 96,
+  freight_loco: 32,
+  tank_car: 64,
+  hopper_car: 64,
+  bus_trailer: 48,
 };
 
 /** Whether an archetype uses instanceColor tinting (only vertices with aTint > 0 are multiplied). */
@@ -301,6 +323,13 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   pegasus: true,
   solar_cannon: true,
   dreadnought: true,
+  train_cab: true,
+  emu_cab: true,
+  emu_car: true,
+  freight_loco: true,
+  tank_car: true,
+  hopper_car: true,
+  bus_trailer: true,
 };
 
 /** Whether an archetype uses per-instance `aSwing` limb animation in the vertex shader. */
@@ -377,6 +406,13 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   pegasus: true,
   solar_cannon: false, // static, like the cannon
   dreadnought: true,
+  train_cab: false,
+  emu_cab: false,
+  emu_car: false,
+  freight_loco: false,
+  tank_car: false,
+  hopper_car: false,
+  bus_trailer: false,
 };
 
 export type LayerHint = 'surface' | 'elevated' | 'rail' | 'water' | 'air';

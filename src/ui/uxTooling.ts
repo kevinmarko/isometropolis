@@ -6,7 +6,8 @@
  */
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import type { Tile } from '../types.ts';
-import { DataOverlayFlags, DataOverlayId, landValueColor, pollutionColor, trafficColor } from '../render3d/overlays3d.ts';
+import { DataOverlayFlags, UxOverlayId, landValueColor, pollutionColor, trafficColor } from '../render3d/overlays3d.ts';
+import { transitLegendColor } from '../render3d/transitOverlay3d.ts';
 import type { TourStep } from './tour.ts';
 
 export const DAY_SPEED_KEY = 'isometropolis_day_speed_v1';
@@ -95,9 +96,9 @@ export class UxHud {
   private readonly tour: HTMLElement;
   private dragging = false;
   private lastSynced = -1;
-  public readonly flags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false };
+  public readonly flags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false, transit: false };
   private anchored: Element[] = [];
-  private readonly toggleBtns = new Map<DataOverlayId, HTMLButtonElement>();
+  private readonly toggleBtns = new Map<UxOverlayId, HTMLButtonElement>();
 
   constructor(private readonly deps: UxDeps, doc: Document = document) {
     const style = doc.createElement('style');
@@ -160,6 +161,7 @@ export class UxHud {
             ['traffic', 'Traffic heatmap', trafficColor, 'Road congestion painted on the roads'],
             ['landValue', 'Land value', landValueColor, 'Neighbourhood land value tint'],
             ['pollution', 'Pollution', pollutionColor, 'Smog and industrial pollution tint'],
+            ['transit', 'Transit lines', transitLegendColor, 'Every bus, tram, rail, metro and ferry line in its own colour, with its stops'],
           ] as const
         )
           .map(
@@ -174,13 +176,13 @@ export class UxHud {
     card.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ux-overlay]');
       if (btn) {
-        const id = btn.dataset.uxOverlay as DataOverlayId;
+        const id = btn.dataset.uxOverlay as UxOverlayId;
         this.setOverlay(id, !this.flags[id]);
         return;
       }
       if ((e.target as HTMLElement).closest('#ux-tour-replay')) this.deps.onReplayTour();
     });
-    card.querySelectorAll<HTMLButtonElement>('button[data-ux-overlay]').forEach((b) => this.toggleBtns.set(b.dataset.uxOverlay as DataOverlayId, b));
+    card.querySelectorAll<HTMLButtonElement>('button[data-ux-overlay]').forEach((b) => this.toggleBtns.set(b.dataset.uxOverlay as UxOverlayId, b));
 
     // ---- floating cards live inside the viewport
     const host = (doc.querySelector('.viewport-wrap') as HTMLElement | null) ?? doc.body;
@@ -221,14 +223,14 @@ export class UxHud {
   }
 
   // ------------------------------------------------------------------ overlays
-  public setOverlay(id: DataOverlayId, on: boolean, silent = false): void {
+  public setOverlay(id: UxOverlayId, on: boolean, silent = false): void {
     this.flags[id] = on;
     this.toggleBtns.get(id)?.setAttribute('aria-pressed', String(on));
     if (!silent) this.deps.onOverlays({ ...this.flags });
   }
 
   public setOverlays(partial: Partial<DataOverlayFlags>): void {
-    for (const k of Object.keys(partial) as DataOverlayId[]) this.setOverlay(k, !!partial[k], true);
+    for (const k of Object.keys(partial) as UxOverlayId[]) this.setOverlay(k, !!partial[k], true);
     this.deps.onOverlays({ ...this.flags });
   }
 

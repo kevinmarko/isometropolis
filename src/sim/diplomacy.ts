@@ -10,6 +10,7 @@ import type {
 } from '../types.ts';
 import type { CitySystemsReport } from './citySystems.ts';
 import { upsertCharterBuff } from './factions.ts';
+import { applyFlatTaxRate } from './macroFinance.ts';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -518,6 +519,21 @@ export function stepDiplomacyAndCompetitionTick(
   const spillover = scanTransboundaryPollution(ctx.tiles);
   const aliveCivs = ctx.civs.filter((c) => c.isAlive);
 
+  // 0) Sanctions end with their target: a fallen realm can't be traded with, so drop the flag (and its industry
+  //    boost, export drag and world-tension friction) instead of leaving it in force forever.
+  for (const civ of aliveCivs) {
+    const standings = civ.diplomacyStandings;
+    if (!standings) continue;
+    for (const key of Object.keys(standings)) {
+      const st = standings[Number(key)];
+      if (!st?.sanctionActive) continue;
+      const other = ctx.getCiv(Number(key));
+      if (!other || !other.isAlive) {
+        standings[Number(key)] = { ...st, sanctionActive: false, driverSummary: 'Trade Sanctions Lapsed' };
+      }
+    }
+  }
+
   // 1) Step Pairwise Trust, Border Pollution Spillover, Embargoes & Sister-City Compacts
   for (let i = 0; i < aliveCivs.length; i++) {
     for (let j = i + 1; j < aliveCivs.length; j++) {
@@ -674,7 +690,7 @@ export function stepDiplomacyAndCompetitionTick(
         borderSmogSpillover: Math.max(0, smogAtoB),
         embargoActive: embargoOnA,
         sisterCityCompact: compact,
-        sanctionActive,
+        sanctionActive: Boolean(prevAB.sanctionActive), // one-sided: set only on the imposer's standing
         envoyCooldown: nextCooldownAB,
         driverSummary: summaryBofA,
       };
@@ -686,7 +702,7 @@ export function stepDiplomacyAndCompetitionTick(
         borderSmogSpillover: Math.max(0, smogBtoA),
         embargoActive: embargoOnA,
         sisterCityCompact: compact,
-        sanctionActive,
+        sanctionActive: Boolean(prevBA.sanctionActive),
         envoyCooldown: nextCooldownBA,
         driverSummary: summaryAofB,
       };
@@ -737,9 +753,9 @@ export function stepDiplomacyAndCompetitionTick(
       const prof = compMap.get(civ.id);
       if (!prof) continue;
       if (prof.rank > 1 && civ.gold >= 90 && (civ.taxRate ?? 9) > 7) {
-        civ.taxRate = Math.max(6, (civ.taxRate ?? 9) - 1);
+        applyFlatTaxRate(civ, Math.max(6, (civ.taxRate ?? 9) - 1));
       } else if (civ.gold < 20 && (civ.taxRate ?? 9) < 11) {
-        civ.taxRate = Math.min(12, (civ.taxRate ?? 9) + 1);
+        applyFlatTaxRate(civ, Math.min(12, (civ.taxRate ?? 9) + 1));
       }
     }
   }
@@ -824,7 +840,7 @@ export function stepDiplomacyAndCompetitionTick(
       }
     }
     const started: ActiveRegionalBid = {
-      id: `rbid-${kind}-${ctx.year}-${ctx.totalTicks}`,
+      id: `rbid-${kind}-${ctx.paceYear}-${ctx.totalTicks}`,
       kind,
       title: def.title,
       summary: def.summary,

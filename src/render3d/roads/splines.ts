@@ -4,6 +4,7 @@
  *
  * ZERO `three` or DOM imports — runs deterministically in Node/Vitest and browser.
  */
+import { elRailRampFraction } from '../../sim/elRailRamps.ts';
 import { CardinalDir8, MAP_SIZE, RoadStyle, Tile } from '../../types.ts';
 import { getMultiTileSize } from '../../sim/constants.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
@@ -184,6 +185,7 @@ function isInterchangeCrossConnected(nt: Tile, nx: number, ny: number, fromDirFr
 
 function isRampConnectedFromDir(nt: Tile, dirFromSelfToNeighbor: 1 | 2 | 4 | 8): boolean {
   if (nt.structure !== 'highway_ramp' && !nt.elevatedDeck?.isRamp) return false;
+  if (nt.elevatedDeck?.kind === 'el_rail') return false; // AD9 el-rail ramps carry trains, never a road arm
   const rdir = nt.elevatedDeck?.rampConnectDir;
   if (rdir === undefined) return true;
   // Neighbor's low end is opposite to rampConnectDir
@@ -766,6 +768,17 @@ function getBridgeDeckHeightAtFrac(
 /**
  * Deterministic deck top Y at continuous world (x, z) for M1 geometry and M3 vehicles/trains.
  */
+/** Deck height on an el-rail ramp tile at world (x, z): surface track level at the low end, viaduct deck at the top. */
+export function elRailRampHeightAt(mesh: TerrainMeshCache, tiles: Tile[][], x: number, z: number): number {
+  const tx = Math.floor(x);
+  const ty = Math.floor(z);
+  const t = tiles[ty]?.[tx];
+  const low = surfaceRoadYAt(mesh, tiles, x, z);
+  if (!t) return low;
+  const high = Math.max(tileBaseY(t), groundHeightAt(mesh, tiles, x, z)) + HIGHWAY_DECK_H;
+  return low + (high - low) * elRailRampFraction(t, x - tx, z - ty);
+}
+
 export function getRoadDeckHeightAt(
   mesh: TerrainMeshCache,
   tiles: Tile[][],
@@ -781,6 +794,11 @@ export function getRoadDeckHeightAt(
   const fz = cz - ty;
   const t = tiles[ty]?.[tx];
   if (!t) return ROAD_LIFT;
+
+  // AD9 el-rail ramp (sim/elRailRamps.ts): eased slope from ground track up to the viaduct deck, on every layer
+  if (t.elevatedDeck?.kind === 'el_rail' && t.elevatedDeck.isRamp) {
+    return elRailRampHeightAt(mesh, tiles, cx, cz);
+  }
 
   if (layer === 'surface') {
     return surfaceRoadYAt(mesh, tiles, cx, cz);
@@ -1159,7 +1177,7 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
     // Detect adjacent highway_ramp tiles along the 4x4 perimeter in local coords and emit rotated elevated slip connectors
     const checkRampNeighbor = (rx: number, rz: number): boolean => {
       const nt = tiles[rz]?.[rx];
-      return Boolean(nt && (nt.structure === 'highway_ramp' || nt.elevatedDeck?.isRamp));
+      return Boolean(nt && (nt.structure === 'highway_ramp' || (nt.elevatedDeck?.isRamp && nt.elevatedDeck.kind !== 'el_rail')));
     };
 
     // Slip connectors stay at deck height and swing round the outside of the loops before

@@ -42,6 +42,8 @@ import {
   type MegaWonderId,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
+import { formatCalendarDate } from '../sim/calendar.ts';
+import { scenarioTimeLeftLabel } from '../sim/scenarios.ts';
 import {
   SMART_CATEGORIES,
   getSmartCategoryForTool,
@@ -604,7 +606,7 @@ export class HudView {
       ? `🏅 WON (${(sc.medal ?? 'gold').toUpperCase()})`
       : sc.failed
         ? '❌ Deadline Expired'
-        : `⏳ Yr ${state.year}/${sc.deadlineYear}`;
+        : `⏳ ${scenarioTimeLeftLabel(state, sc)}`;
     const rows = sc.objectives
       .map(
         (o) =>
@@ -860,7 +862,7 @@ export class HudView {
     const eraDef = ERA_DEFS[chosen.era];
 
     this.cityNameLabel.textContent = state.worldName;
-    this.dateLabel.textContent = `Yr ${state.year} · ${state.season}`;
+    this.dateLabel.textContent = formatCalendarDate(state.year, state.month);
     this.rushPhaseBadge.textContent = `${rush.icon} ${rush.label}`;
     this.eraBadge.textContent = eraDef.shortName;
 

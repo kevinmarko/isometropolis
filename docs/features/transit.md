@@ -1,0 +1,57 @@
+# transit (AD9)
+
+How transit lines look and move: the service model, rolling stock, track, catenary, tramways, el-rail ramps, the 3D line overlay and the underground view. Art direction and the audit: `docs/art-direction/ad9_transit.md`.
+
+## Service model (`render3d/dynamic/transitService.ts`, pure)
+
+- `planLineRoute(line, tiles)`: the drawn route of a non-ferry line. Keeps the longest run of the path whose steps are neighbours or whose straight chord stays on running tiles (a failed routing segment no longer becomes a straight line through buildings; sparse waypoint paths from old saves still work). Trims endpoint tiles the mode cannot run on (station, depot, town hall), so vehicles terminate on the track or kerb beside them. Returns stop indices: rail / el-rail stop on tiles that are or touch a `train_station` / `grand_central`; buses at `line.stops`, `hasBusStop` and manual bus stops; trams at `line.stops` and manual tram stops; freight and ferries only at the termini. No path, no route: the line puts no vehicles on the map.
+- `buildServiceProfile(stops, TRANSIT_MODE_SPECS[mode])` / `sampleServiceProfile(profile, t, out)`: out-and-back timetable with trapezoidal accel / brake legs, a dwell at each stop and a terminus dwell, sampled allocation-free (binary search over phases). `out.dir` turns half way through a terminus dwell.
+- Fleets: vehicle `v` of a line samples at `t + phase + (base + v) / slots * cycle`. Lines with the same mode, endpoints and route length share one timetable (`routeKey`), so e.g. an auto el-rail line and a custom line on the same viaduct are spaced across their combined fleet.
+- `transitLineColor(line)`: `line.color` when it is `#rrggbb`, else `TRANSIT_MODE_PALETTE[mode][hash(id) % n]`. Used by vehicle livery, line cards, the 3D overlay and the underground view.
+- `consistFor(mode, articulatedBus, maxLen)`: cars front-first with offsets from the consist centre. Rail: `train_loco`, 3 × `train_coach`, `train_cab` (flipped). El-rail: `emu_cab`, 2 × `emu_car`, `emu_cab` (flipped). Freight: `freight_loco` + 5 wagons (container / tank / hopper, fixed tints). Tram: two `tram` sections back to back. Bus: `bus` (+ `bus_trailer` when fleet >= 3 or overcrowded). Middle cars are dropped to fit short routes.
+
+## Moving fleet (`dynamic/transit.ts`)
+
+- Splines are rebuilt when the state, tiles, `renderDirtyVersion` or line count change; profiles, consists and route keys are built then, nothing per frame.
+- Trains and trams keep their orientation (push-pull / double-ended) and run right-hand: lateral `dir * RAIL_TRACK_OFFSET * railTrackFactorAt(...)` (`TRAM_TRACK_OFFSET` for trams), faded to the centreline over the last 0.9 tile at each terminus (`TERMINUS_CROSSOVER`). Buses keep the right-hand lane offset, faded the same way before they turn. Ferries turn and skip wakes while docked.
+- Rail cars ride `railHeadLiftAt` above the deck / surface and, on el-rail ramps, pitch from two height samples 0.12 either side of the car centre.
+- Live train / tram / bus `UnitAgent`s with a `lineId` take that line's colour; trains are a loco + coach + cab (freight: loco + tank + container).
+- Night trails start at the leading end of the consist.
+
+## Track and wires (`roads/railGeom.ts`, `roads/railTrack.ts`)
+
+- Constants shared with the vehicles: `RAIL_TRACK_OFFSET` 0.125, `RAIL_GAUGE_HALF` 0.058, `RAIL_HEAD_Y` 0.05 (0.028 on level crossings), `RAIL_WIRE_H` 0.19; trams `TRAM_TRACK_OFFSET` 0.105, `TRAM_GAUGE_HALF` 0.04, `TRAM_WIRE_H` 0.20.
+- Double track (`isDoubleTrackTile`): rail_track, rail_bridge, road level crossings, el-rail decks (incl. ramps). Single track: portals, stations, depots, transit portals. `emitDoubleTrackAlong(ctx, pts, factor, wires, ballast)` lays ballast, sleepers (near-only), 4 rails and contact wires (near-only); `factor(u)` tapers the tracks into one on arms that lead to a single-track neighbour (`railEdgeFactor`). `railTrackFactorAt(tiles, x, z, dx, dz)` is the same taper for a vehicle, only along its direction of travel (a station beside a through line does not pinch it).
+- `emitCatenaryPortal`: two masts and a headspan beam with droppers, near-only. Main line: every other two-ended track tile. Viaduct: every other tile on the parapets. Ramps: mid-ramp on alternate tiles.
+- `nearOnly(batch, fn)` redirects a batch to its near LOD child (see `docs/features/perf-internals.md`).
+
+## Street tramway (`roads/tramway.ts`)
+
+`evaluateCitySystems` stamps `Tile.tramRouteMask` (N=1, E=2, S=4, W=8; derived, not saved) on road tiles along tram line paths; it is part of the chunk signature, so tram line edits rebuild only the affected chunks. `emitTramwayTile` lays a grooved double track along the masked arms (straight, curved through the centre, or arms for tees) with contact wires and span-wire poles every other straight tile. `bus_tram` streets skip their old single track and catenary where a tram line runs.
+
+## El-rail ramps (`sim/elRailRamps.ts`)
+
+`ensureElRailRamps(tiles)` runs first in every `evaluateCitySystems` (so the el-rail tool, the showcase and loading a save all go through it) and returns changed tiles (marked dirty). A level el-rail deck tile whose neighbour along its axis is ground `rail_track` (or a level crossing) gets a ramp: 2 tiles on the ground side, else 2 tiles on the viaduct side when both stand on open ground and the viaduct continues behind them, else a 1-tile ramp (on the viaduct end for a crossing). A ramp is an `el_rail` `elevatedDeck` with `isRamp`, `rampConnectDir` (downhill), `rampLen` (1 | 2) and `rampStep` (0 = low end). Ramps whose viaduct has gone revert to plain track. Saved with the deck object, so old saves load unchanged and get ramps on their first evaluation.
+
+`elRailRampFraction` (smoothstep over the ramp length) drives `elRailRampHeightAt` in `roads/splines.ts`, which `getRoadDeckHeightAt` returns on ramp tiles for every layer. `emitElRailRampTile` (`roads/elevated.ts`) draws the sloped deck slab, brick retaining walls from the ground to the soffit, parapets fading to nothing near grade, and the track and wires on the slope. Road traffic ignores el-rail ramps.
+
+## Stations
+
+`buildTrainStation` (`buildings/civic.ts`) raises the platform and glass vault to the viaduct only when the adjacent rail is an el-rail deck; beside surface track it builds a ground platform at railhead height with a yellow edge line and the low canopy.
+
+## 3D line overlay (`render3d/transitOverlay3d.ts`)
+
+"Transit lines" button in the 3D Data Overlays card (`ui/uxTooling.ts`, flag `ux.flags.transit`). `TransitLineOverlay3D` is created lazily in `main.ts`, one transparent depth-tested mesh (1 draw call), rebuilt while shown when the line signature or tiles change, or at most once a second on a render version change. `buildTransitOverlayGeometry(lines, tiles, mesh)` is pure apart from height sampling.
+
+## Underground view (`render/undergroundRenderer.ts`)
+
+Tunnel bores are neutral; each metro line is stroked in its colour (parallel lines side by side), with station roundels and 3-car trains on the metro service profile (cached per path array in a WeakMap).
+
+## Tests
+
+- `src/__tests__/transitAd9.test.ts` (fast): profile (dwell, speed limits, continuity, wrap, direction), headway separation, stop lists, projection, colours, consists, new models, double-track offsets and taper, near-only wires, tram centre paths, tram route stamping and track, station platform height, route trimming and gaps, fleet consists on the tracks and dwelling at a mid station, pathless lines, overlay geometry.
+- `src/__tests__/elRailRamps.test.ts` (fast): tool placement inserts a ramp, load fixes direct joins, viaduct-side and crossing fallbacks, removal, height continuity, rendered slope and walls, train height and pitch on the ramp.
+
+## Tuning
+
+`TRANSIT_MODE_SPECS` (speeds, dwell), `TRANSIT_MODE_PALETTE`, `CAR_LENGTH`, `TERMINUS_CROSSOVER`, the railGeom constants, `TRANSIT_OVERLAY_*`.

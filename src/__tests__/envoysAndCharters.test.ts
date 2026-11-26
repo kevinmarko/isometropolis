@@ -6,6 +6,7 @@ import {
   stepDiplomacyAndCompetitionTick,
 } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
+import { evaluateWorldTension } from '../sim/worldTension.ts';
 import {
   COLONY_CHARTER_ORDER,
   ENVOY_COOLDOWN_TICKS,
@@ -15,6 +16,7 @@ import {
   evaluateColonyChartersTick,
   executeEnvoyMission,
   getActiveSanctionEffects,
+  getColonyCharterDeterrence,
   listManageableColonies,
   setColonyCharter,
   tickEnvoyCooldowns,
@@ -242,8 +244,12 @@ describe('Wave 3: Envoy Operations, Trade Sanctions & Colony Charters', () => {
     expect(eff1.domesticIndustryMult).toBeCloseTo(1.06, 3);
     expect(eff1.exportDragMult).toBeCloseTo(0.93, 3);
     expect(eff1.diplomaticFrictionBonus).toBe(5);
-    // Rival1 also experiences effects from the sanction imposed against it
-    expect(getActiveSanctionEffects(rival1).activeSanctionCount).toBe(1);
+    // PR #29 review #4: the sanctioned rival gets no protectionist industry boost of its own
+    expect(getActiveSanctionEffects(rival1).activeSanctionCount).toBe(0);
+    expect(getActiveSanctionEffects(rival1).domesticIndustryMult).toBe(1);
+    stepDiplomacyAndCompetitionTick(world);
+    expect(getActiveSanctionEffects(rival1).activeSanctionCount).toBe(0);
+    expect(getActiveSanctionEffects(chosen).activeSanctionCount).toBe(1);
 
     // Impose a second sanction on rival2 and test cap behavior
     toggleTradeSanction(world, rival2.id);
@@ -258,6 +264,32 @@ describe('Wave 3: Envoy Operations, Trade Sanctions & Colony Charters', () => {
     expect(offRes.ok).toBe(true);
     expect(offRes.sanctionActive).toBe(false);
     expect(getActiveSanctionEffects(chosen).activeSanctionCount).toBe(1);
+  });
+
+  it('ends a sanction when its target falls, and can still lift one held against a dead realm', () => {
+    const world = new WorldState();
+    world.infiniteMana = false;
+    const chosen = world.getChosenCiv();
+    const [rival1, rival2] = world.civs.filter((c) => c.id !== chosen.id && c.isAlive);
+
+    expect(toggleTradeSanction(world, rival1.id).sanctionActive).toBe(true);
+    expect(toggleTradeSanction(world, rival2.id).sanctionActive).toBe(true);
+    expect(getActiveSanctionEffects(chosen).activeSanctionCount).toBe(2);
+
+    // rival2 falls: "Lift Sanction" still works on it (it used to fail with "Select a living foreign realm")
+    rival2.isAlive = false;
+    const lifted = toggleTradeSanction(world, rival2.id);
+    expect(lifted.ok).toBe(true);
+    expect(lifted.sanctionActive).toBe(false);
+    // ...but a new sanction on a dead realm is still refused
+    expect(toggleTradeSanction(world, rival2.id).ok).toBe(false);
+
+    // rival1 falls with the sanction still on: the next diplomacy tick lets it lapse
+    rival1.isAlive = false;
+    stepDiplomacyAndCompetitionTick(world);
+    expect(getStandingWith(chosen, rival1.id).sanctionActive).toBe(false);
+    expect(getActiveSanctionEffects(chosen).activeSanctionCount).toBe(0);
+    expect(getActiveSanctionEffects(chosen).domesticIndustryMult).toBe(1);
   });
 
   it('listManageableColonies & setColonyCharter manage secondary cities and vassals while pruning stale entries', () => {
@@ -301,6 +333,14 @@ describe('Wave 3: Envoy Operations, Trade Sanctions & Colony Charters', () => {
     const secondTown = { x: 90, y: 90 };
     chosen.cities = [chosen.capital!, secondTown];
 
+    // PR #29 review #7: an unchartered town (the default for every civ, AI included) pays nothing
+    chosen.colonyCharters = undefined;
+    const goldBefore = chosen.gold;
+    const unchartered = evaluateColonyChartersTick(world, chosen);
+    expect(unchartered.goldDelta).toBe(0);
+    expect(unchartered.foodDelta).toBe(0);
+    expect(chosen.gold).toBe(goldBefore);
+
     // Compare secondary town breadbasket yield vs vassal breadbasket yield (1.5x!)
     setColonyCharter(world, 'city:90,90', 'breadbasket');
     const townFoodYield = evaluateColonyChartersTick(world, chosen).foodDelta;
@@ -338,6 +378,17 @@ describe('Wave 3: Envoy Operations, Trade Sanctions & Colony Charters', () => {
       stateTimer: 1,
     });
 
+    const awaySoldier = world.spawnUnit({
+      ...injuredSoldier,
+      x: 3.5,
+      y: 3.5,
+      tx: 3.5,
+      ty: 3.5,
+      hp: 60,
+    });
+    world.tiles[chosen.capital!.y][chosen.capital!.x].ownerCivId = chosen.id;
+    world.tiles[3][3].ownerCivId = null;
+
     const loreBefore = chosen.knowledge;
     const faithBefore = world.faith;
     const tickYield = evaluateColonyChartersTick(world, chosen);
@@ -347,5 +398,14 @@ describe('Wave 3: Envoy Operations, Trade Sanctions & Colony Charters', () => {
     expect(chosen.knowledge).toBeCloseTo(loreBefore + tickYield.knowledgeDelta, 2);
     expect(world.faith).toBeCloseTo(faithBefore + tickYield.faithDelta, 2);
     expect(injuredSoldier.hp).toBeGreaterThan(60);
+    // Garrison healing reaches only troops on the realm's own soil
+    expect(awaySoldier.hp).toBe(60);
+    // ...and Frontier Garrison deterrence now reaches World Tension (it used to be discarded)
+    expect(getColonyCharterDeterrence(world, chosen)).toBe(tickYield.deterrenceBonus);
+    const withGarrison = evaluateWorldTension(world).garrisonDeterrence;
+    chosen.colonyCharters = {};
+    const without = evaluateWorldTension(world).garrisonDeterrence;
+    expect(withGarrison).toBeGreaterThan(without);
+    expect(withGarrison).toBe(Math.min(50, without + tickYield.deterrenceBonus)); // garrisonDeterrence caps at 50
   });
 });

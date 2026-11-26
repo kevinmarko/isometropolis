@@ -48,8 +48,9 @@ export const CRISIS_DEFS: Record<CrisisKind, CrisisDef> = {
   },
   disasters: {
     id: 'disasters',
-    label: '☣️ Plagues & Council Crises',
-    summary: 'Random plague & blight outbreaks and reactive Council Crisis dilemmas (your miracles still work).',
+    label: '☣️ Disasters, Plague & Blight',
+    summary:
+      'Plague outbreaks & transit contagion, Council Crisis dilemmas, coastal storms & floods (including tornado flooding), urban blight, fire-tripped substation outages, and emergency-mode upkeep. Your miracles still cast.',
   },
 };
 

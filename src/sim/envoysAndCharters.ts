@@ -391,7 +391,17 @@ export function toggleTradeSanction(
 ): { ok: boolean; sanctionActive: boolean; reason?: string } {
   const actorCiv = ctx.getCiv(actorCivId);
   const targetCiv = ctx.getCiv(targetCivId);
-  if (!actorCiv || !actorCiv.isAlive || !targetCiv || !targetCiv.isAlive || targetCiv.id === actorCiv.id) {
+  // A sanction on a realm that has since fallen can still be lifted; only imposing one needs a living target.
+  const liftingFromDead =
+    Boolean(targetCiv && !targetCiv.isAlive) &&
+    Boolean(actorCiv?.diplomacyStandings?.[targetCivId]?.sanctionActive);
+  if (
+    !actorCiv ||
+    !actorCiv.isAlive ||
+    !targetCiv ||
+    (!targetCiv.isAlive && !liftingFromDead) ||
+    targetCiv.id === actorCiv.id
+  ) {
     return {
       ok: false,
       sanctionActive: false,
@@ -409,6 +419,9 @@ export function toggleTradeSanction(
     adjustBilateralTrust(actorCiv, targetCiv, -10, '-Trade Sanctions Imposed');
   }
 
+  // `sanctionActive` is one-sided: it marks the realm that IMPOSES the sanction (so only the imposer gets the
+  // domestic-industry boost and export drag). Trade and trust effects read either side. Lifting clears both
+  // sides, which also repairs older saves that mirrored the flag onto the target.
   const updatedAB = getStandingWith(actorCiv, targetCiv.id);
   const updatedBA = getStandingWith(targetCiv, actorCiv.id);
   actorCiv.diplomacyStandings[targetCiv.id] = {
@@ -418,7 +431,7 @@ export function toggleTradeSanction(
   };
   targetCiv.diplomacyStandings[actorCiv.id] = {
     ...updatedBA,
-    sanctionActive: nextActive,
+    sanctionActive: nextActive ? Boolean(updatedBA.sanctionActive) : false,
     driverSummary: nextActive ? `-Sanctioned by ${actorCiv.name}` : 'Trade Sanctions Lifted',
   };
 
@@ -703,6 +716,31 @@ export function setColonyCharter(
   return { ok: true };
 }
 
+/** The manageable colonies that have an explicitly assigned charter (see `setColonyCharter`). */
+export function listCharteredColonies(
+  ctx: WorldContext,
+  civ: Civilization
+): ColonyCharterAssignment[] {
+  const charters = civ.colonyCharters;
+  if (!charters) return [];
+  return listManageableColonies(ctx, civ).filter((col) => isValidColonyCharterKind(charters[col.key]));
+}
+
+/**
+ * Garrison Deterrence the civ's chartered colonies add to World Tension (Frontier Garrison +8, Balanced Ward +2,
+ * era-scaled like the other charter yields). Read by worldTension.ts.
+ */
+export function getColonyCharterDeterrence(ctx: WorldContext, civ: Civilization): number {
+  if (!civ.isAlive) return 0;
+  const eraScale = 1 + civ.era * 0.35;
+  let raw = 0;
+  for (const col of listCharteredColonies(ctx, civ)) {
+    const roleMult = col.key.startsWith('vassal:') ? 1.5 : 1.0;
+    raw += COLONY_CHARTER_DEFS[col.kind].baseYields.deterrence * eraScale * roleMult;
+  }
+  return Math.round(raw);
+}
+
 export interface ColonyCharterTickYields {
   foodDelta: number;
   woodDelta: number;
@@ -728,7 +766,9 @@ export function evaluateColonyChartersTick(
   };
   if (!civ.isAlive) return zero;
 
-  const colonies = listManageableColonies(ctx, civ);
+  // Only colonies given an explicit charter pay tribute: an unchartered town or vassal (every AI one, and the
+  // player's until they pick a charter) yields nothing, so charters are a choice rather than free income.
+  const colonies = listCharteredColonies(ctx, civ);
   if (colonies.length === 0) return zero;
 
   const eraScale = 1 + civ.era * 0.35;
@@ -777,9 +817,12 @@ export function evaluateColonyChartersTick(
   }
 
   if (totalUnitHeal > 0) {
+    // Garrison field hospitals reach troops on the realm's own soil, not every unit anywhere on the map
     const healAmt = Math.max(1, Math.round(totalUnitHeal));
     for (const u of ctx.units) {
       if (u.hp > 0 && u.hp < u.maxHp && u.civId === civ.id) {
+        const tile = ctx.tiles[Math.floor(u.y)]?.[Math.floor(u.x)];
+        if (!tile || tile.ownerCivId !== civ.id) continue;
         u.hp = Math.min(u.maxHp, u.hp + healAmt);
       }
     }

@@ -78,6 +78,14 @@ export interface ElevatedDeckState {
   interchangeId?: number;
   isRamp?: boolean;
   rampConnectDir?: CardinalDir8;
+  /** AD9 el-rail ramps (sim/elRailRamps.ts): ramp length in tiles and this tile's step (0 = low end). */
+  rampLen?: 1 | 2;
+  rampStep?: 0 | 1;
+  /**
+   * AD9 el-rail ramps: what the tile was before the fix-up sloped it. 'viaduct' = a player-built deck tile (it
+   * reverts to level deck, never disappears); 'ground' = plain ground track (the deck is removed again).
+   */
+  rampOrigin?: 'ground' | 'viaduct';
 }
 
 export interface MountainTunnelTube {
@@ -335,6 +343,8 @@ export interface CityDistrict {
   policies: DistrictPolicies;
   archTheme?: DistrictArchTheme;
   congestionTier?: CongestionPricingTier;
+  /** `totalTicks` until which an Urban Renewal Grant shields this district from new blight. */
+  renewalUntilTick?: number;
 }
 
 export interface TransitLine {
@@ -460,6 +470,11 @@ export interface Tile {
   elevatedDeck?: ElevatedDeckState;
   tunnelTube?: MountainTunnelTube;
   manualStopKind?: 'bus' | 'tram';
+  /**
+   * AD9: derived each evaluateCitySystems pass (not saved): which road neighbours (N=1, E=2, S=4, W=8) a tram line's
+   * route continues to from this tile. The 3D road builder lays tram track and overhead wire along these arms.
+   */
+  tramRouteMask?: number;
   tollFee?: 1 | 2 | 4;
   tollRevenue?: number;
   roadCondition?: number;
@@ -1113,6 +1128,10 @@ export interface Civilization {
   emergencyMode?: EmergencyResponseMode;
   hazardReport?: HazardResilienceReport;
   substationOutageTicks?: number;
+  /** Transit-contagion spreads in the civ's current outbreak (disasters.ts). 0 = no outbreak running. */
+  contagionOutbreakSpreads?: number;
+  /** Ticks before a new transit-contagion outbreak can start after the last one burned out. */
+  contagionCooldownTicks?: number;
   taxPolicy?: TaxPolicy;
   reserveFundGold?: number;
   envoyPrestigeCount?: number;
@@ -1281,6 +1300,8 @@ export interface WeatherCell {
   radius: number;
   duration: number;
   maxDuration: number;
+  /** Natural storms (disasters.ts) end at this `totalTicks`, so they also expire in headless tick-only runs. */
+  expiresAtTick?: number;
 }
 
 export type EffectType =
@@ -1354,7 +1375,12 @@ export interface ChronicleEntry {
 }
 
 export interface HistorySample {
+  /** Calendar year when sampled (a label; samples are taken every 12 ticks on the pace clock, see sim/calendar.ts). */
   year: number;
+  /** Calendar month (1..12) when sampled. Missing on saves from before calendar pacing. */
+  month?: number;
+  /** `totalTicks` when sampled. Missing on saves from before calendar pacing. */
+  tick?: number;
   totalPop: number;
   chosenPop: number;
   faith: number;
@@ -1405,6 +1431,11 @@ export interface WorldSnapshot {
   year: number;
   month: number;
   totalTicks: number;
+  /** Calendar pacing (sim/calendar.ts). All four are missing on older saves; see restoreFromSnapshot. */
+  yearLengthTicks?: number;
+  calendarTick?: number;
+  paceYear?: number;
+  paceMonth?: number;
   faith: number;
   maxFaith: number;
   infiniteMana: boolean;
@@ -1453,10 +1484,31 @@ export interface WorldSnapshot {
 
 export interface WorldContext {
   worldName: string;
+  /**
+   * Visible calendar year: the date on the HUD. **Slow**: one year every `yearLengthTicks` ticks, ~90 min at 1× by
+   * default (sim/calendar.ts). Read it only for date labels and seasonal logic. A rule written in elapsed years
+   * ("after 5 years", "a 2-year cooldown", building age) must read `paceYear`: on this clock it would take ~333× longer
+   * than intended. Tests run on a 12-tick year where the two clocks are equal, so they cannot catch that mistake;
+   * `src/__tests__/calendarClockGuard.test.ts` fails on any new `ctx.year` / `.month` read under src/sim instead.
+   */
   year: number;
+  /** Visible calendar month 1..12 (slow, like `year`): labels and seasons only. Elapsed-time rules use `paceMonth`. */
   month: number;
   totalTicks: number;
   season: Season;
+  /**
+   * Pace-clock year: advances every 12 macro ticks (`CLASSIC_YEAR_TICKS`) whatever the calendar length, like the old
+   * calendar year. **This is the clock for gameplay**: every rule written in years (raid gates, deal cooldowns,
+   * scenario deadlines, building age, year-stamped ids) reads this, not `year`. Not shown to players as a date; to
+   * describe a span in words use `describeCalendarSpan` / `formatTicksAsRealTime`.
+   */
+  paceYear: number;
+  /** Pace-clock month 1..12 (one per tick). */
+  paceMonth: number;
+  /** Macro ticks per visible calendar year (player setting; 12 = classic). */
+  yearLengthTicks: number;
+  /** Tick offset within the visible calendar year, 0..yearLengthTicks-1. */
+  calendarTick: number;
   faith: number;
   maxFaith: number;
   infiniteMana: boolean;

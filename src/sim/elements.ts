@@ -416,6 +416,7 @@ export function castDivinePower(
         if (t.structure !== 'none' && t.structure !== 'ruins') {
           t.hp = t.maxHp;
         }
+        ctx.markTileDirty?.(tx, ty);
       }
     }
     for (const u of ctx.units) {

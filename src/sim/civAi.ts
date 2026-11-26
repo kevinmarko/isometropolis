@@ -1181,7 +1181,10 @@ export function recalculateTerritories(ctx: WorldContext): void {
       }
       const o = ownerMap[rowBase + x];
       const nextOwner = o === -1 ? null : o;
-      if (t.ownerCivId !== nextOwner) t.ownerCivId = nextOwner;
+      if (t.ownerCivId !== nextOwner) {
+        t.ownerCivId = nextOwner;
+        ctx.markTileDirty?.(x, y);
+      }
     }
   }
 }
@@ -1221,6 +1224,7 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
       const t = ctx.tiles[y][x];
       if (t.ownerCivId === civ.id && (t.structure === 'aqueduct' || t.waterPipe)) {
         t.structureEra = nextEra;
+        ctx.markTileDirty?.(x, y);
         if (t.structure === 'aqueduct') {
           t.waterPipe = true;
           t.maxHp = Math.round(STRUCTURE_DEFS.aqueduct.maxHp * (1 + (nextEra - 1) * 0.35 + (t.level - 1) * 0.25));
@@ -1254,6 +1258,7 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
         }
         t.maxHp = Math.round(STRUCTURE_DEFS[t.structure].maxHp * (1 + (nextEra - 1) * 0.35 + (t.level - 1) * 0.25));
         t.hp = t.maxHp;
+        ctx.markTileDirty?.(x, y);
       }
     }
   }
@@ -2189,7 +2194,10 @@ function computeRawYields(
   const regionalCompGold = civ.regionalCompetition?.competitionGoldPerTick ?? 0;
   const peakingFuelCost = civ.utilityPeakReport?.peakingFuelCostGold ?? 0;
   const rawMobilizationCost = civ.hazardReport?.mobilizationUpkeepGold ?? 0;
-  const mobilizationCost = civ.gold >= rawMobilizationCost ? rawMobilizationCost : 0;
+  // Checked together with the peaking fuel bill so the two can't jointly push the treasury negative. An unpaid
+  // mode is stood down to Standby before the next hazard roll (disasters.ts standDownUnpaidEmergencyModes).
+  const mobilizationCost =
+    civ.gold >= rawMobilizationCost + peakingFuelCost ? rawMobilizationCost : 0;
   const baseNetGold =
     commercialGold +
     industrialAndCivicGold +
@@ -2538,6 +2546,17 @@ export interface CityAttractivenessReport {
   rci: DetailedRciDemand;
   pillars: AttractivenessPillar[];
   recommendations: BuildRecommendation[];
+}
+
+/**
+ * Health lost to plagued tiles: 8 per tile in a town of up to 40 homes (unchanged), scaled down by city size
+ * beyond that so a metropolis is hit by the share of its city that is sick, not the raw tile count. Capped at
+ * 40. (Unscaled, 24 plagued tiles in the ~600-building showcase cost -192 health and crashed it below 25.)
+ */
+export function plagueHealthPenalty(plaguedTiles: number, totalHousing: number): number {
+  if (plaguedTiles <= 0) return 0;
+  const sizeScale = Math.min(1, 40 / Math.max(40, totalHousing));
+  return Math.min(40, Math.round(plaguedTiles * 8 * sizeScale));
 }
 
 export function computeProjectedPopDelta(
@@ -3702,6 +3721,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           100,
           t.buildProgress + Math.round((baseContractorGain + roadStepBonus) * deityMods.buildSpeedMult)
         );
+        ctx.markTileDirty?.(x, y);
         if (t.buildProgress < 100) {
           c.blueprints++;
           if (isMultiTilePrimary(t)) c.unfinished[t.structure] = (c.unfinished[t.structure] ?? 0) + 1;
@@ -3740,6 +3760,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             ctx.rng() < 0.025
           ) {
             t.plagueTimer = 4;
+            ctx.markTileDirty?.(x, y);
           }
         }
         let dealCrime = dealCrimeByCiv.get(civ.id);
@@ -3768,6 +3789,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             const ny = y + hy;
             if (inBounds(nx, ny) && ctx.tiles[ny][nx].plagueTimer > 0) {
               ctx.tiles[ny][nx].plagueTimer = Math.max(0, ctx.tiles[ny][nx].plagueTimer - 5);
+              if (ctx.tiles[ny][nx].plagueTimer === 0) ctx.markTileDirty?.(nx, ny);
             }
           }
         }
@@ -3803,6 +3825,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       // Gradually modernize existing buildings after Era upgrade (preserving historic-locked facades)
       if (canRedevelopTile(ctx, t) && t.structureEra < civ.era && ctx.rng() < 0.08) {
         t.structureEra = civ.era;
+        ctx.markTileDirty?.(x, y);
       }
     }
   }
@@ -3816,11 +3839,15 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     const x = t.x;
     const y = t.y;
     // With disasters off, any lingering plague clears at once (no spread, no hp drain).
-    if (t.plagueTimer > 0 && !disastersOn) t.plagueTimer = 0;
+    if (t.plagueTimer > 0 && !disastersOn) {
+      t.plagueTimer = 0;
+      ctx.markTileDirty?.(x, y);
+    }
     if (t.plagueTimer > 0) {
       const owner = t.ownerCivId !== null ? ctx.getCiv(t.ownerCivId) : undefined;
       const decay = owner?.ordinances?.free_clinics ? 2 : 1;
       t.plagueTimer = Math.max(0, t.plagueTimer - decay);
+      if (t.plagueTimer === 0) ctx.markTileDirty?.(x, y);
       if (t.plagueTimer > 0) {
         if (t.structure !== 'none' && t.structure !== 'ruins' && t.structure !== 'hospital') {
           t.hp = Math.max(20, t.hp - 2);
@@ -3844,6 +3871,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
               !hasNearbyTile(ctx.tiles, nt.x, nt.y, 5, (s) => s.structure === 'hospital' && s.buildProgress >= 100)
             ) {
               nt.plagueTimer = 5;
+              ctx.markTileDirty?.(nt.x, nt.y);
             }
           }
         }
@@ -3858,6 +3886,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         if (t.level === 1 && tl >= 68 && roadOwner.stone >= 6 && roadOwner.gold >= 6 && ctx.rng() < 0.35) {
           t.level = 2;
           t.roadStyle = 'tree_avenue';
+          ctx.markTileDirty?.(x, y);
           roadOwner.stone -= 3;
           roadOwner.gold -= 3;
           widenedRoadCivs.add(t.ownerCivId);
@@ -3871,6 +3900,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         ) {
           t.level = 3;
           t.roadStyle = roadOwner.era >= 3 && tl >= 88 ? 'highway' : 'bus_tram';
+          ctx.markTileDirty?.(x, y);
           roadOwner.stone -= 5;
           roadOwner.gold -= 6;
           widenedRoadCivs.add(t.ownerCivId);
@@ -3960,6 +3990,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       }
       if (victim) {
         victim.plagueTimer = 6;
+        ctx.markTileDirty?.(victim.x, victim.y);
         ctx.addChronicle(
           `Blight broke out in overcrowding within ${civ.name}! Build a Hospital or cast Sacred Ward.`,
           'warn',
@@ -4014,7 +4045,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       smogPenalty -
       Math.min(12, Math.floor((sys.unwateredBuildings + sys.unpoweredBuildings * 0.5) * 0.6)) -
       Math.max(0, (taxRate - 11) * 2) -
-      stat.plaguedTiles * 8;
+      plagueHealthPenalty(stat.plaguedTiles, totalHousing);
     const peakHealthDelta = civ.utilityPeakReport?.residentialHealthDelta ?? 0;
     const clampedHealth = Math.max(
       0,
