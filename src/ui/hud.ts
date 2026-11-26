@@ -50,6 +50,7 @@ import {
   searchTools,
 } from '../sim/smartTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
+import { isSupplyChainStructure } from '../sim/supplyChain.ts';
 import {
   CameraRotation,
   CivDoctrine,
@@ -1571,6 +1572,14 @@ export class HudView {
     if ((tile.educationAccess ?? 0) >= 20) serviceBadges.push(`🎓${tile.educationAccess}%`);
     const serviceSummary = serviceBadges.length > 0 ? serviceBadges.join(' ') : 'Basic';
     const isShop = tile.structure === 'market' || tile.structure === 'tavern' || tile.structure === 'emporium';
+    const showSupplyStatus = tile.buildProgress >= 80 && isSupplyChainStructure(tile.structure);
+    const supplyInspectorRow = showSupplyStatus
+      ? `<span class="insp-k">📦 Supply:</span><span class="insp-v"> ${
+          tile.stockout || tile.blockaded
+            ? '⚠️ Stockout (Freight Jam/Cut)'
+            : `✅ Stocked (${tile.retailStock ?? 75}%)`
+        }</span>`
+      : '';
     const mt = getMultiTileSize(tile);
     const monumentNote =
       mt.w * mt.h > 1
@@ -1690,6 +1699,7 @@ export class HudView {
         <span class="insp-k">Land Val / Smog</span><span class="insp-v">${tile.elevation > 0 ? `${tile.landValue ?? 40} · ${tile.pollution ?? 0} smog` : 'Coast'}</span>
         <span class="insp-k">Services</span><span class="insp-v">${esc(serviceSummary)}</span>
         <span class="insp-k">Waste / Crime / Stock</span><span class="insp-v">${tile.wasteLoad ?? 0}🗑️ · ${tile.crimeRisk ?? 0}⚖️${isShop ? ` · ${tile.retailStock ?? 0}%📦` : ''}</span>
+        ${supplyInspectorRow}
         <span class="insp-k">Resources</span><span class="insp-v">${tile.resourceNode === 'none' ? '—' : `${tile.resourceNode} (${tile.resourceAmount})`}</span>
         <span class="insp-k">Build / HP</span><span class="insp-v">${tile.structure === 'none' ? '—' : `${Math.round(tile.buildProgress)}% · ${Math.ceil(tile.hp)}/${tile.maxHp}${esc(housingInfo)}`}</span>
         <span class="insp-k">Status</span><span class="insp-v">${esc(hazard)}</span>
