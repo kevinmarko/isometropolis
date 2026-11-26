@@ -57,6 +57,8 @@ Columns:
   fill, shadows, post), otherwise CPU-bound (draw calls, culling).
 - **triangles / calls**: from `renderer.info` of the last render call of each frame (median). These are the
   deterministic numbers and match the SwiftShader measurements.
-- **shadow/N**: shadow-map refreshes among the measured frames.
+- **static shadow/N**: frames that re-rendered the static sun shadow map, from the renderer's own counter.
+- **moving-caster map/N**: frames with the per-frame vehicle/people shadow map live (`__perfAB.dynShadow`, near zoom only). That map re-renders every frame by design, so it is not counted as a static refresh.
+- **GPU ms** is best read as off vs on. On Metal ANGLE the timer query can span pipelined work, so it can exceed the rAF frame time.
 
 Noise: run on AC power, close other heavy apps, and repeat; differences under about 5% are within run-to-run noise.

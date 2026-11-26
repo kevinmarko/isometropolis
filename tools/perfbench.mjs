@@ -149,11 +149,15 @@ const INSTALL = () => {
       q = gl.createQuery();
       gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
     }
+    const st0 = r.getCullStats().shadowRefreshes;
     orig(...a);
     if (q) gl.endQuery(ext.TIME_ELAPSED_EXT);
     if (!P.recording) return;
     const info = r.renderer.info.render;
-    const rec = { cpu: r.lastFrameMs, tris: info.triangles, calls: info.calls, shadow: P.shadowThis, gpu: null };
+    // Static shadow-map refreshes come from the renderer's own counter: `shadowMap.needsUpdate` is also set every
+    // frame for the moving-caster map (`__perfAB.dynShadow`, near zoom), which is reported separately as `dyn`.
+    const cs = r.getCullStats();
+    const rec = { cpu: r.lastFrameMs, tris: info.triangles, calls: info.calls, shadow: cs.shadowRefreshes !== st0, dyn: !!cs.dynShadow, gpu: null };
     P.rec.push(rec);
     if (q) P.pending.push({ q, rec });
   };
@@ -260,6 +264,7 @@ function summarize(run) {
     triangles: med(run.rec.map((r) => r.tris)),
     calls: med(run.rec.map((r) => r.calls)),
     shadowRefreshes: run.rec.filter((r) => r.shadow).length,
+    dynFrames: run.rec.filter((r) => r.dyn).length,
     renderCalls: run.rec.length,
     disjoint: run.disjoint,
   };
@@ -327,7 +332,7 @@ try {
         const sum = summarize(run);
         results.push({ shot: s.name, mode: label, scenario, buildMs: built.ms, ...sum });
         console.log(
-          `${s.name.padEnd(9)} ${label.padEnd(3)} ${scenario.padEnd(6)} frame ${sum.frameMedian.toFixed(2)}/${sum.frameP95.toFixed(2)} ms  cpu ${sum.cpuMedian.toFixed(2)}  gpu ${sum.gpuMedian === null ? 'n/a' : sum.gpuMedian.toFixed(2)}  tris ${Math.round(sum.triangles)}  calls ${sum.calls}  shadow ${sum.shadowRefreshes}/${sum.renderCalls}`,
+          `${s.name.padEnd(9)} ${label.padEnd(3)} ${scenario.padEnd(6)} frame ${sum.frameMedian.toFixed(2)}/${sum.frameP95.toFixed(2)} ms  cpu ${sum.cpuMedian.toFixed(2)}  gpu ${sum.gpuMedian === null ? 'n/a' : sum.gpuMedian.toFixed(2)}  tris ${Math.round(sum.triangles)}  calls ${sum.calls}  shadow ${sum.shadowRefreshes}/${sum.renderCalls}  dynMap ${sum.dynFrames}/${sum.renderCalls}`,
         );
       }
     }
@@ -342,19 +347,19 @@ try {
   lines.push(`- Browser: ${via}${HEADLESS ? ', headless' : ', headed'}; viewport ${VIEW.width}x${VIEW.height} @${DPR}x; tier ${TIER || 'default'}; ${FRAMES} frames (+${WARMUP} warm-up); vsync ${flag('vsync') ? 'on' : 'off'}`);
   lines.push(`- GL renderer: \`${gpuInfo.glRenderer}\`; GPU timer query: ${gpuInfo.timerQuery ? 'yes' : 'no'}`);
   if (software) lines.push('', '> **WARNING: software GL (SwiftShader/llvmpipe). Times are NOT meaningful; only triangles, calls and shadow refreshes are.**');
-  lines.push('', 'Frame = rAF delta (median / p95). CPU = `Renderer3D.lastFrameMs`. GPU = timer query over the whole render (n/a if unsupported). Shadow = shadow-map refreshes in the measured frames.', '');
+  lines.push('', 'Frame = rAF delta (median / p95). CPU = `Renderer3D.lastFrameMs`. GPU = timer query over the whole render (n/a if unsupported). Static shadow = frames that re-rendered the static sun map (renderer counter). Moving-caster map = frames with the per-frame vehicle/people shadow map live (`dynShadow`, near zoom). GPU ms is a relative measure: on Metal ANGLE the timer can span pipelined work, so compare off vs on rather than reading it as frame cost.', '');
   for (const scenario of ['static', 'cycle']) {
     lines.push(`## ${scenario === 'static' ? 'Static (frozen day)' : `Day cycle (${DAY_SPEED}/s, shadow refreshes)`}`, '');
-    lines.push('| shot | mode | frame med | frame p95 | cpu med | gpu med | triangles | calls | shadow/' + FRAMES + ' |');
-    lines.push('|---|---|---:|---:|---:|---:|---:|---:|---:|');
+    lines.push('| shot | mode | frame med | frame p95 | cpu med | gpu med | triangles | calls | static shadow/' + FRAMES + ' | moving-caster map/' + FRAMES + ' |');
+    lines.push('|---|---|---:|---:|---:|---:|---:|---:|---:|---:|');
     for (const s of shots) {
       const rs = results.filter((r) => r.shot === s.name && r.scenario === scenario);
       const off = rs.find((r) => r.mode === 'off');
       const on = rs.find((r) => r.mode === 'on');
-      const row = (r) => `| ${s.name} | ${r.mode} | ${f(r.frameMedian)} | ${f(r.frameP95)} | ${f(r.cpuMedian)} | ${f(r.gpuMedian)} | ${Math.round(r.triangles)} | ${r.calls} | ${r.shadowRefreshes} |`;
+      const row = (r) => `| ${s.name} | ${r.mode} | ${f(r.frameMedian)} | ${f(r.frameP95)} | ${f(r.cpuMedian)} | ${f(r.gpuMedian)} | ${Math.round(r.triangles)} | ${r.calls} | ${r.shadowRefreshes} | ${r.dynFrames} |`;
       if (off) lines.push(row(off));
       if (on) lines.push(row(on));
-      if (off && on) lines.push(`| | **change** | ${pct(off.frameMedian, on.frameMedian)} | ${pct(off.frameP95, on.frameP95)} | ${pct(off.cpuMedian, on.cpuMedian)} | ${pct(off.gpuMedian, on.gpuMedian)} | ${pct(off.triangles, on.triangles)} | ${pct(off.calls, on.calls)} | ${off.shadowRefreshes}->${on.shadowRefreshes} |`);
+      if (off && on) lines.push(`| | **change** | ${pct(off.frameMedian, on.frameMedian)} | ${pct(off.frameP95, on.frameP95)} | ${pct(off.cpuMedian, on.cpuMedian)} | ${pct(off.gpuMedian, on.gpuMedian)} | ${pct(off.triangles, on.triangles)} | ${pct(off.calls, on.calls)} | ${off.shadowRefreshes}->${on.shadowRefreshes} | ${off.dynFrames}->${on.dynFrames} |`);
     }
     lines.push('');
   }

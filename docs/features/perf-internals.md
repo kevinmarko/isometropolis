@@ -94,7 +94,7 @@ Timing every builder showed **vegetation was ~70% of all chunk build time**. `te
   - The companion map idles (cleared, 512²), and moving casters go back into the static map on its 96-frame timer.
   - The light stays on, because toggling `castShadow` changes the light setup and recompiles every material.
   - Wide-zoom numbers are identical with the flag on or off.
-- **Open question:** the second shadow lookup per pixel costs fragment time. Whether it pays off at near zoom has to be measured on a GPU (`npm run perf:bench`, `__perfAB.dynShadow`).
+- **Measured on a real GPU** (Apple M4, Metal, 2880×1800; only `dynShadow` off vs on): +0.5–0.6 ms GPU at closeup (+9–12%) and +0.9–1.1 ms at downtown (+13–17%), with CPU unchanged. Static refreshes drop from 6 to 0–3 per 150 frames, which also removes the periodic full-shadow-pass spike. Kept on: correct moving shadows for about 1 ms of GPU on an M4 at 2× DPR. On a weak GPU this is the first switch to turn off.
 
 ### 10. GPU benchmark (`tools/perfbench.mjs`, `npm run perf:bench`, `docs/perf/perfbench.md`)
 - What it measures, per bookmark, with all `__perfAB` flags off and then on, in a static and a day-cycle run:
@@ -103,7 +103,7 @@ Timing every builder showed **vegetation was ~70% of all chunk build time**. `te
   - GPU ms via `EXT_disjoint_timer_query_webgl2`;
   - triangles, calls and shadow refreshes.
 - How it runs: headed Chrome with Metal ANGLE on macOS, vsync off. It warns when the GL renderer is software.
-- Not yet run on a real GPU.
+- Run on an Apple M4 (Metal) on 2026-11-26; results under "Real GPU" in Numbers.
 
 ### 11. Test infrastructure: vitest `onTaskUpdate` timeout
 - **Symptom:** `npm test` exited 1 with every test passing. This was also the case on `main`.
@@ -162,6 +162,22 @@ Average refresh cost over time (1× day cycle):
 - **After, near zoom:** about 1 in 16–24.
 - **After, wide zoom:** the 96-frame timer, plus a refresh whenever the sun has moved a shadow tip 1.5 px.
 
+### Real GPU (`npm run perf:bench`, Apple M4 Mac mini, Chrome + Metal ANGLE, 1440×900 at 2× DPR, vsync off)
+The Mac was busy with other work (load average 8–13 on 10 cores), so CPU ms is noisy. GPU ms (timer queries) and triangle/call counts are not affected by CPU load, and "off" and "on" ran back to back. On Metal ANGLE the GPU timer spans pipelined work, so compare off vs on rather than reading it as a frame budget.
+
+**All switches off vs on** (100–200 frames, two instrumented runs agree):
+
+| shot | GPU ms off → on | triangles off → on | static refreshes |
+|---|---|---|---|
+| closeup | 5.5 → 6.5 (+17%, includes the moving-caster map) | 473k → 583k | timer → 0 (map per frame) |
+| wide 0.55 | 8.9 → 6.7–6.8 (**−24%**) | 659k → 430k (**−35%**) | 4–16 → 1–2 per 100 frames |
+
+**Only `dynShadow` off vs on** (150 frames): see section 9. The cost is +0.5–1.1 ms GPU at near zoom, with CPU unchanged.
+
+**Finding for the next round:** at wide zoom the rAF frame is ~20 ms in both modes, while `render()` takes ~1.2 ms of CPU and the GPU ~7–9 ms. About 10 ms per frame goes somewhere outside `Renderer3D.render`: main-thread work such as the dynamic layer update, sim ticks or the HUD. That is not caused by this branch (the same with all switches off), and it is the next thing to profile.
+
+The first light-pass table reported "200/200 shadow refreshes" for every "on" row. The benchmark then counted every `shadowMap.needsUpdate`, which the moving-caster map sets each frame. One wide row also came from a run that had not settled (the first Chrome launch while the Mac's load was at 23). The tool now counts static refreshes from the renderer and reports the moving-caster map in its own column.
+
 ### Visual A/B (same session, calm weather, all `__perfAB` flags off vs on; `captures/perf_internals/ab_*`, `abdiff_*`)
 
 | shot | mean abs diff (0–255) | pixels changed > 24 | mean RGB off → on |
@@ -197,4 +213,4 @@ Chunks build time-sliced at 2 ms per frame, so the whole map (all off-screen chu
 - **Moving-caster shadows at far zoom** still use the static map's 96-frame timer (cars ~2 px there). At near zoom they are per-frame (section 9), at a triangle and fragment cost still to be measured on a GPU.
 - **GPU texture limit:** the planned map size is capped at `renderer.capabilities.maxTextureSize`. Otherwise three would clamp it on render and the next fit would reallocate it again.
 - **Reallocation hitch:** the shadow-map reallocation on zoom costs one depth-target allocation (a few ms) a handful of times per zoom gesture. Zooming across 0.69 / 0.81 reallocates once in each direction.
-- **Timing caveat:** live numbers were captured with SwiftShader (software GL, headless container), so frame times are not meaningful; triangles and draw calls are. `npm run perf:bench` on a real GPU gives frame, CPU and GPU times per flag; it has not been run yet.
+- **Timing caveat:** live numbers were captured with SwiftShader (software GL, headless container), so frame times are not meaningful; triangles and draw calls are. `npm run perf:bench` gave real-GPU numbers on an M4 (above). They are relative measures on a busy machine; a full 6-shot run on an idle machine would tighten them.
