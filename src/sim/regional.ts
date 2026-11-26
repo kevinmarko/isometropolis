@@ -48,9 +48,9 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
     y: number,
     kind: 'highway' | 'rail' | 'sea',
     civId: number
-  ) => {
+  ): boolean => {
     const key = `${civId}:${side}:${kind}`;
-    if (seen.has(key)) return;
+    if (seen.has(key)) return false;
     seen.add(key);
     connections.push({
       id: `${side.toLowerCase()}_${kind}_civ${civId}`,
@@ -60,6 +60,7 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
       kind,
       civId,
     });
+    return true;
   };
 
   const inspectBorderTile = (side: 'N' | 'S' | 'E' | 'W', t: Tile | undefined) => {
@@ -99,12 +100,9 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
   // Port-connected sea lanes: BFS from each civ's completed ports over navigable water to border edges.
   // Prevents unowned ocean edges from falsely counting as sea border connections.
   const portSeedsByCiv = new Map<number, number[]>();
-  const dirs = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ];
+  // Neighbour order (E, W, S, N) is part of the result: it decides which border tile a lane is first registered at.
+  const DIR_X = [1, -1, 0, 0];
+  const DIR_Y = [0, 0, 1, -1];
 
   for (let y = 0; y < h; y++) {
     const row = grid[y];
@@ -120,9 +118,9 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
       if (isNavigableWater(t)) {
         list.push(y * w + x);
       }
-      for (const [dx, dy] of dirs) {
-        const nx = x + dx;
-        const ny = y + dy;
+      for (let d = 0; d < 4; d++) {
+        const nx = x + DIR_X[d];
+        const ny = y + DIR_Y[d];
         if (nx >= 0 && ny >= 0 && nx < w && ny < h && isNavigableWater(grid[ny]?.[nx])) {
           list.push(ny * w + nx);
         }
@@ -130,36 +128,52 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
     }
   }
 
+  let visited: Uint8Array | null = null;
+  let queue: Int32Array | null = null;
   for (const [civId, seeds] of portSeedsByCiv.entries()) {
     if (seeds.length === 0) continue;
-    const visited = new Uint8Array(w * h);
-    const queue: number[] = [];
+    // The BFS only ever registers this civ's four sea lanes. Once all four are registered (here or by the edge scan
+    // above) the rest of the flood cannot change the result, so it stops there instead of flooding the whole ocean.
+    let seaSidesLeft =
+      (seen.has(`${civId}:N:sea`) ? 0 : 1) +
+      (seen.has(`${civId}:S:sea`) ? 0 : 1) +
+      (seen.has(`${civId}:W:sea`) ? 0 : 1) +
+      (seen.has(`${civId}:E:sea`) ? 0 : 1);
+    if (seaSidesLeft === 0) continue;
+    if (!visited || !queue) {
+      visited = new Uint8Array(w * h);
+      queue = new Int32Array(w * h);
+    } else {
+      visited.fill(0);
+    }
+    let qLen = 0;
     for (const idx of seeds) {
       if (!visited[idx]) {
         visited[idx] = 1;
-        queue.push(idx);
+        queue[qLen++] = idx;
       }
     }
     let head = 0;
-    while (head < queue.length) {
+    while (head < qLen) {
       const idx = queue[head++];
       const cx = idx % w;
       const cy = Math.floor(idx / w);
 
-      if (cy === 0) register('N', cx, cy, 'sea', civId);
-      if (cy === h - 1) register('S', cx, cy, 'sea', civId);
-      if (cx === 0) register('W', cx, cy, 'sea', civId);
-      if (cx === w - 1) register('E', cx, cy, 'sea', civId);
+      if (cy === 0 && register('N', cx, cy, 'sea', civId)) seaSidesLeft--;
+      if (cy === h - 1 && register('S', cx, cy, 'sea', civId)) seaSidesLeft--;
+      if (cx === 0 && register('W', cx, cy, 'sea', civId)) seaSidesLeft--;
+      if (cx === w - 1 && register('E', cx, cy, 'sea', civId)) seaSidesLeft--;
+      if (seaSidesLeft === 0) break;
 
-      for (const [dx, dy] of dirs) {
-        const nx = cx + dx;
-        const ny = cy + dy;
+      for (let d = 0; d < 4; d++) {
+        const nx = cx + DIR_X[d];
+        const ny = cy + DIR_Y[d];
         if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
         const nIdx = ny * w + nx;
         if (visited[nIdx]) continue;
         if (isNavigableWater(grid[ny]?.[nx])) {
           visited[nIdx] = 1;
-          queue.push(nIdx);
+          queue[qLen++] = nIdx;
         }
       }
     }
