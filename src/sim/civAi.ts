@@ -3103,6 +3103,15 @@ export const AI_GROWTH_CFG = {
   grainReserveGold: 10000,
   grainNewsEvery: 60,
   /**
+   * Saving for a town: a computer civ whose towns are full (an ordinary building found no lot within the last
+   * `savingCrowdedTicks` ticks) and whose next town needs a charter holds the charter fee back from the budget
+   * governor and grand festivals, as long as a town-hall site exists (rechecked every `savingSiteCheckTicks`).
+   * Without this a frequent festival always spent the pile before it reached a grand charter's price, and the civ
+   * stopped growing for good (seed 99 Azurea at 14,103 pop).
+   */
+  savingCrowdedTicks: 30,
+  savingSiteCheckTicks: 20,
+  /**
    * A site search that found nothing is trusted for this many ticks before that kind is searched again (any civ).
    * Planning runs every tick, and the coast / motorway / 2x2 landmark probes and a full town's wishes used to
    * rescan the whole territory every tick only to fail again: the AI site search cost 8x what it did before.
@@ -3515,15 +3524,48 @@ export function aiFestivalGold(pop: number): number {
   return Math.round(AI_GROWTH_CFG.festivalGoldBase + AI_GROWTH_CFG.festivalGoldPerPop * Math.max(0, pop));
 }
 
+/** Per civ: last tick an ordinary building found no lot (its towns are full). Transient, like the site misses. */
+const aiCrowdedAt = new WeakMap<Civilization, number>();
+/** Per civ: whether a town-hall site existed at the last check, and the tick it may be rechecked. */
+const aiHallSiteCheck = new WeakMap<Civilization, { ok: boolean; until: number }>();
+
+/** Record that a civ's towns are full this tick (the build loop calls this; tests may too). */
+export function markAiTownsCrowded(ctx: WorldContext, civ: Civilization): void {
+  aiCrowdedAt.set(civ, ctx.totalTicks);
+}
+
+/**
+ * Gold a computer civ is saving towards its next town: the charter fee while its towns are full, its next town
+ * needs a charter (a finite fee above 0) and a town-hall site exists; otherwise 0. The peacetime sinks treat this
+ * much of the pile as spoken for (see `savingCrowdedTicks`).
+ */
+export function aiTownSavingGoal(ctx: WorldContext, civ: Civilization, halls: number): number {
+  const cfg = AI_GROWTH_CFG;
+  if (civ.id === ctx.chosenCivId || !civ.isAlive) return 0;
+  const crowdedAt = aiCrowdedAt.get(civ);
+  if (crowdedAt === undefined || ctx.totalTicks - crowdedAt > cfg.savingCrowdedTicks) return 0;
+  const fee = aiTownCharterFee(halls, civ.population);
+  if (!(fee > 0) || !Number.isFinite(fee)) return 0;
+  let check = aiHallSiteCheck.get(civ);
+  if (!check || ctx.totalTicks >= check.until) {
+    check = { ok: !!findBuildSiteForCiv(ctx, civ, 'town_hall'), until: ctx.totalTicks + cfg.savingSiteCheckTicks };
+    aiHallSiteCheck.set(civ, check);
+  }
+  return check.ok ? fee : 0;
+}
+
 /**
  * Peacetime Gold sinks for computer civs (never the player's): a budget governor that funds departments above 100%
  * while the treasury is flush (wider hospital/fire/police/school coverage, more lore; the upkeep is a steady drain),
  * and a Gold-paid grand festival (growth, build speed, fireworks) when the pile is far past need. At war the budget
- * winds back to 100 so the money goes to mercenaries instead. Returns what it did, for tests.
+ * winds back to 100 so the money goes to mercenaries instead. `savingFor` Gold (see `aiTownSavingGoal`) is
+ * held back: a civ saving for a town winds its budget down and throws no festival until it can pay. Returns what it
+ * did, for tests.
  */
 export function stepAiPeacetimeSpending(
   ctx: WorldContext,
-  civ: Civilization
+  civ: Civilization,
+  savingFor = 0
 ): { budget: 'raised' | 'lowered' | null; festivalGold: number } {
   const cfg = AI_GROWTH_CFG;
   const out: { budget: 'raised' | 'lowered' | null; festivalGold: number } = { budget: null, festivalGold: 0 };
@@ -3536,18 +3578,20 @@ export function stepAiPeacetimeSpending(
     }
   }
   const treasury = aiComfortableTreasury(civ.population);
+  /** Gold the sinks may count: the pile minus what is being saved for a town. */
+  const spare = civ.gold - Math.max(0, savingFor);
 
   if (ctx.totalTicks % cfg.budgetEvery === 0) {
     if (!civ.budget) civ.budget = createDefaultBudget();
     const b = civ.budget;
-    if (!atWar && civ.gold > treasury * cfg.budgetRaiseMult) {
+    if (!atWar && spare > treasury * cfg.budgetRaiseMult) {
       for (const d of BUDGET_DEPTS) {
         if (b[d] < cfg.budgetMax) {
           b[d] = Math.min(cfg.budgetMax, b[d] + cfg.budgetStep);
           out.budget = 'raised';
         }
       }
-    } else if (atWar || civ.gold < treasury) {
+    } else if (atWar || spare < treasury) {
       for (const d of BUDGET_DEPTS) {
         if (b[d] > 100) {
           b[d] = Math.max(100, b[d] - cfg.budgetStep);
@@ -3561,10 +3605,10 @@ export function stepAiPeacetimeSpending(
     !atWar &&
     (civ.festivalTimer ?? 0) <= 0 &&
     (civ.festivalCooldown ?? 0) <= 0 &&
-    civ.gold > treasury * cfg.festivalTriggerMult
+    spare > treasury * cfg.festivalTriggerMult
   ) {
     const price = aiFestivalGold(civ.population);
-    if (civ.gold - price >= treasury) {
+    if (spare - price >= treasury) {
       civ.gold -= price;
       civ.festivalTimer = STREET_FESTIVAL_DURATION_TICKS;
       civ.festivalCooldown = cfg.festivalCooldownTicks;
@@ -4397,7 +4441,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       civOwnedUnitCount
     );
     // Peacetime Gold sinks (computer civs: department budgets over 100%, Gold-paid festivals)
-    stepAiPeacetimeSpending(ctx, civ);
+    stepAiPeacetimeSpending(ctx, civ, aiTownSavingGoal(ctx, civ, stat.halls));
     buyAiGrain(ctx, civ, sys.foodConsumedPerTick ?? 0);
 
     // Autonomous Road & Utility Repair + Blueprint Planning (skipped for Chosen Civ only when Auto-Build is turned off)
@@ -4514,6 +4558,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         pending[desired] = (pending[desired] ?? 0) + 1;
         built++;
       }
+      if (crowded && isComputer) markAiTownsCrowded(ctx, civ);
     }
 
     // Elevated expressway bypass over congested streets (computer-run civs only; see highwayBuild.ts)
