@@ -1842,6 +1842,7 @@ void main() {
       {
         camera: this.camera, target, halfW, halfH, zoom: cam.zoom, dpr: this.renderer.getPixelRatio(), dayTime,
         nightFactor: nf, timeSec: opts.timeSec, season: opts.seasonOverride ?? state.season, weather: state.weather,
+        yearFrac: opts.seasonOverride || typeof state.getYearFraction !== 'function' ? undefined : state.getYearFraction(),
       },
       this.grade?.uniforms
     );

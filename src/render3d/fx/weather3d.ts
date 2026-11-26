@@ -72,6 +72,22 @@ export function seasonLook(season: Season): SeasonLook {
   }
 }
 
+/**
+ * Season look blended across the calendar year, so a 90-minute year fades between looks instead of jumping at each
+ * season boundary. `yearFrac` is 0..1 through the year (WorldState.getYearFraction; 0 = first day of Spring).
+ * Autumn colour creeps in over the last third of Summer; snow cover builds over late Autumn and melts in the first
+ * quarter of Spring. Without `yearFrac` this is the discrete `seasonLook`. Flurries (and rain vs snow) stay tied to
+ * the sim season, because the sim's weather cells follow it.
+ */
+export function seasonLookAt(season: Season, yearFrac?: number): SeasonLook {
+  const base = seasonLook(season);
+  if (yearFrac === undefined || !Number.isFinite(yearFrac)) return base;
+  const y = ((yearFrac % 1) + 1) % 1;
+  const autumn = smooth(0.42, 0.56, y) * (1 - smooth(0.7, 0.8, y));
+  const winter = Math.max(smooth(0.7, 0.8, y), 1 - smooth(0, 0.06, y));
+  return { winter, autumn, flurry: base.flurry };
+}
+
 /** 0..1 bell centred on dawn (day fraction ~0.2). */
 export function dawnFactor(dayTime: number): number {
   const m = ((dayTime % 1) + 1) % 1;
@@ -237,6 +253,8 @@ export interface WeatherFrame {
   nightFactor: number;
   timeSec: number;
   season: Season;
+  /** 0..1 through the calendar year, for the gradual season blend (seasonLookAt). Omit for discrete looks. */
+  yearFrac?: number;
   weather: readonly WeatherCell[] | undefined;
 }
 
@@ -351,10 +369,10 @@ export class Weather3D {
     this.lastT = f.timeSec;
     const dbg = (globalThis as { __wx?: WeatherDebugOverride }).__wx;
     const season = dbg?.season ?? f.season;
-    const look = seasonLook(season);
+    const look = seasonLookAt(season, dbg?.season ? undefined : f.yearFrac);
     const reach = 0.55 * Math.max(f.halfW, f.halfH) + 4;
     const cellP = precipitationAt(f.weather, f.target.x, f.target.z, reach);
-    const isWinter = look.winter > 0.5;
+    const isWinter = season === 'Winter';
     let rainT = isWinter ? 0 : cellP;
     let snowT = isWinter ? Math.max(cellP, look.flurry) : 0;
     let fogT = dawnFactor(f.dayTime) * 0.9 + cellP * 0.25;
