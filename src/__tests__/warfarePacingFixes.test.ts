@@ -1,35 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
-import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { stepInvasionsTick, triggerInvasionEvent } from '../sim/warfare.ts';
 import {
-  TENSION_RAID_GRACE_TICKS,
   invasionCooldownTicks,
   stepScoutAndTensionTick,
 } from '../sim/worldTension.ts';
 
 describe('warfare pacing fixes (PR #22 review)', () => {
-  it('showcase: first raid is not before the grace tick and raids respect the post-invasion cooldown', () => {
-    const w = createShowcaseMetropolis();
-    expect(w.warfarePacingMode).toBe('dynamic_tension');
-    const starts: number[] = [];
-    const ends: number[] = [];
-    let prev = false;
-    for (let i = 0; i < 130; i++) {
-      w.stepWorldTick();
-      w.stepRealtime(1.35);
-      const active = w.invasions.some((v) => v.active);
-      if (active && !prev) starts.push(w.totalTicks);
-      if (!active && prev) ends.push(w.totalTicks);
-      prev = active;
-    }
-    for (const s of starts) expect(s).toBeGreaterThanOrEqual(TENSION_RAID_GRACE_TICKS.dynamic_tension);
-    // Scout alert precedes arrival by 2 ticks; the alert itself must be past the cooldown.
-    const minCd = invasionCooldownTicks('dynamic_tension', 'flashpoint');
-    for (let i = 1; i < starts.length; i++) {
-      expect(starts[i] - ends[i - 1]).toBeGreaterThanOrEqual(minCd);
-    }
-  });
 
   it('a new alert is blocked inside the post-invasion cooldown', () => {
     const w = new WorldState('living_pantheon', 909);

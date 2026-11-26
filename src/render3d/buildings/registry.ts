@@ -51,6 +51,9 @@ import {
   buildTextileMill,
   buildWorkingQuay,
 } from './industrialVariants.ts';
+import { buildDairyFarm, buildGrainFarm, buildLonghouseFarm, buildOrchard, buildVineyard } from './ruralVariants.ts';
+import { buildCoalStation, buildGasPeaker, buildGasworks, buildSolarFarm, buildWindFarm } from './powerVariants.ts';
+import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmissionYard, isLoneAqueduct } from './utilityVariants.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -185,6 +188,29 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       return lot.era >= 2 && lot.era <= 4 && v2 < 0.45 ? buildMaltings : null;
     case 'quay':
       return d === 'port' && lot.era >= 3 && v2 < 0.6 ? buildWorkingQuay : null;
+    // AD5 round 6: the agricultural edge and utilities. The base farm (homestead / windmill / barn / greenhouse)
+    // and the base substation keep roughly 40% of lots in every era.
+    case 'farm':
+      if (lot.era <= 1) return v2 < 0.45 ? buildLonghouseFarm : null;
+      if (lot.era === 2) return v2 < 0.3 ? buildLonghouseFarm : v2 < 0.45 ? buildOrchard : v2 < 0.6 ? buildVineyard : null;
+      if (lot.era === 3) return v2 < 0.3 ? buildDairyFarm : v2 < 0.45 ? buildOrchard : v2 < 0.6 ? buildVineyard : null;
+      return v2 < 0.25 ? buildGrainFarm : v2 < 0.45 ? buildDairyFarm : v2 < 0.55 ? buildOrchard : v2 < 0.65 ? buildVineyard : null;
+    case 'substation':
+      if (lot.era <= 3) return v2 < 0.5 ? buildBrickSubstation : null;
+      if (lot.era === 4) return v2 < 0.3 ? buildBrickSubstation : v2 < 0.6 ? buildTransmissionYard : null;
+      // compact gas-insulated halls suit the dense core; open switching yards the edge
+      if (d === 'financial') return v2 < 0.75 ? buildGisHall : null;
+      return v2 < 0.3 ? buildTransmissionYard : v2 < 0.6 ? buildGisHall : null;
+    case 'aqueduct':
+      // only a lone tile (the base draws a castellum / water tower there); runs of aqueduct stay as they are
+      return lot.era >= 3 && v2 < 0.55 && isLoneAqueduct(lot) ? buildPumpingStation : null;
+    // power stations follow the fuel: town gas, then coal, then gas turbines and renewables. The base plant keeps
+    // 25-60% of lots; in era 4 it is the domed (nuclear-looking) station, the only one, so it keeps 40%.
+    case 'power_plant':
+      if (lot.era <= 2) return v2 < 0.4 ? buildGasworks : null;
+      if (lot.era === 3) return v2 < 0.3 ? buildGasworks : v2 < 0.65 ? buildCoalStation : null;
+      if (lot.era === 4) return v2 < 0.35 ? buildCoalStation : v2 < 0.6 ? buildGasPeaker : null;
+      return v2 < 0.25 ? buildWindFarm : v2 < 0.5 ? buildSolarFarm : v2 < 0.75 ? buildGasPeaker : null;
     default:
       return null;
   }
@@ -195,8 +221,11 @@ const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartm
 /** AD5 round 5: industrial types that pick a variant design (kept apart from DISTRICT_TYPES to ease merges). */
 const AD5_INDUSTRY_TYPES = new Set<M2BuildingStructureType>(['factory', 'workshop', 'granary']);
 
+/** AD5 round 6: farm, utility and power types that pick a variant design (own set, again to ease merges). */
+const AD5_RURAL_UTILITY_TYPES = new Set<M2BuildingStructureType>(['farm', 'substation', 'aqueduct', 'power_plant']);
+
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
-  if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st)) return base;
+  if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st) && !AD5_RURAL_UTILITY_TYPES.has(st)) return base;
   return (lot: Lot): void => {
     if (!lot.district) lot.district = lotDistrict(lot);
     const v = districtVariant(st, lot, lot.district);
