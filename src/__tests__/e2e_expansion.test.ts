@@ -2687,7 +2687,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     expect(w.tiles[51][51].ownerCivId).toBe(2);
   });
 
-  it('T2-F05-03: smite_clear strips hasSubwayStation then waterPipe then road cleanly', () => {
+  it('T2-F05-03: smite_clear strips a buried waterPipe first, then removes the road and its subway station in one click', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     w.getChosenCiv().era = 4;
@@ -2697,15 +2697,12 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     t.waterPipe = true;
 
     expect(w.applyToolToTiles('smite_clear', [{ x: 50, y: 50 }]).appliedCount).toBe(1);
-    expect(t.hasSubwayStation).toBe(false);
-    expect(t.waterPipe).toBe(true);
-    expect(t.structure).toBe('road');
-
-    expect(w.applyToolToTiles('smite_clear', [{ x: 50, y: 50 }]).appliedCount).toBe(1);
     expect(t.waterPipe).toBe(false);
     expect(t.structure).toBe('road');
 
+    // Changed from the old station-first sequence: the station no longer costs its own click (road bug fix).
     expect(w.applyToolToTiles('smite_clear', [{ x: 50, y: 50 }]).appliedCount).toBe(1);
+    expect(t.hasSubwayStation).toBe(false);
     expect(t.structure).toBe('none');
   });
 

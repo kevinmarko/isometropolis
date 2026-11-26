@@ -402,6 +402,35 @@ export class HudView {
     this.statusLiveEl.textContent = message;
   }
 
+  private toastEl: HTMLElement | null = null;
+  private toastTimer: number | undefined;
+
+  /**
+   * A tool failed or did nothing: announce it to screen readers (as `announce` does) and also flash a short visible
+   * notice, because the live region is sr-only and sighted players otherwise see no reason at all.
+   */
+  public announceFailure(message: string): void {
+    this.announce(message);
+    this.showToast(message);
+  }
+
+  /** Short-lived visible notice near the bottom of the map. aria-hidden: `announce` already voices it. */
+  public showToast(message: string, ms = 3200): void {
+    if (typeof document === 'undefined' || !message) return;
+    let el = this.toastEl;
+    if (!el || !el.isConnected) {
+      el = document.createElement('div');
+      el.className = 'tool-toast';
+      el.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(el);
+      this.toastEl = el;
+    }
+    el.textContent = message;
+    el.classList.add('show');
+    if (this.toastTimer !== undefined) window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => el?.classList.remove('show'), ms);
+  }
+
   public setSelectedSquadCount(count: number, state?: WorldState): void {
     this.selectedSquadCount = count;
     if (state) {

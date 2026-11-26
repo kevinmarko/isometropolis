@@ -3006,3 +3006,34 @@ body.photo-mode .scenario-objectives-pill {
 .photo-mode-bar[hidden] {
   display: none !important;
 }
+
+/* Short visible notice for tool failures (HudView.showToast); the sr-only status line still voices it. */
+.tool-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  z-index: 150;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 8px 14px;
+  border: 1px solid var(--border-accent);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-main);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 8px);
+}
+
+.tool-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tool-toast {
+    transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+}

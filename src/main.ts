@@ -1101,7 +1101,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
       } else if (res.reason) {
         state.addChronicle(res.reason, 'warn');
         hud.updateMetrics(state, true);
-        hud.announce(res.reason);
+        hud.announceFailure(res.reason);
         sound.playAlert();
       }
     }
@@ -1250,7 +1250,18 @@ document.getElementById('btn-recenter')!.addEventListener('click', () => {
 });
 
 // Canvas Pointer Interaction
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+// Right-click while a build drag (or box-select) is in progress cancels it instead of committing. Browsers report a
+// chorded right button as `contextmenu` (not a second pointerdown), so this is the reliable place to catch it.
+function cancelDragOnRightClick(): boolean {
+  if (!isPlacingDrag && !isBoxSelecting) return false;
+  cancelPointerGestures(false);
+  hud.announce('Cancelled');
+  return true;
+}
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  cancelDragOnRightClick();
+});
 
 function getCanvasCoords(e: PointerEvent | WheelEvent): { sx: number; sy: number } {
   const rect = canvas.getBoundingClientRect();
@@ -1259,6 +1270,7 @@ function getCanvasCoords(e: PointerEvent | WheelEvent): { sx: number; sy: number
 
 canvas.addEventListener('pointerdown', (e) => {
   flight = null;
+  if (e.button === 2 && cancelDragOnRightClick()) return;
   const { sx, sy } = getCanvasCoords(e);
   const picked = pickTileAtScreen(sx, sy);
   const onMap = inBounds(picked.tx, picked.ty);
@@ -1464,7 +1476,7 @@ function finishPointerInteraction(e: PointerEvent): void {
       } else if (res.reason) {
         state.addChronicle(res.reason, 'warn');
         hud.updateMetrics(state, true);
-        hud.announce(res.reason);
+        hud.announceFailure(res.reason);
         sound.playAlert();
       }
     };
@@ -1526,7 +1538,15 @@ function finishPointerInteraction(e: PointerEvent): void {
 }
 
 canvas.addEventListener('pointerup', finishPointerInteraction);
-canvas.addEventListener('pointercancel', finishPointerInteraction);
+// A cancelled pointer (touch interrupted, system gesture, lost capture) must drop the drag, never build it.
+canvas.addEventListener('pointercancel', (e) => {
+  if (isPlacingDrag || isBoxSelecting) {
+    cancelPointerGestures(false);
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    return;
+  }
+  finishPointerInteraction(e);
+});
 
 /**
  * Drop an in-progress build drag or squad box-select without committing it (Escape), and with `includePan` a pan

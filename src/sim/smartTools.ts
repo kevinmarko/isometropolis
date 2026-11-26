@@ -98,7 +98,9 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     'Smart Roads & Highways',
     'Roads',
     '🛣️',
-    ['civ_road', 'civ_roundabout', 'civ_highway', 'civ_service_plaza'],
+    // smite_clear (Demolish) is also listed here so roads and bridges can be removed without leaving the Roads
+    // flyout; it stays owned by Inspect (first category wins in getSmartCategoryForTool).
+    ['civ_road', 'civ_roundabout', 'civ_highway', 'civ_service_plaza', 'smite_clear'],
     [
       {
         id: 'roads-interchanges-walls',
@@ -247,13 +249,14 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
   ),
 };
 
-export const PRIMARY_SMART_TOOLS: readonly ToolId[] = SMART_CATEGORY_ORDER.flatMap(
-  (cat) => SMART_CATEGORIES[cat].primaryTools
-);
+// A tool can be listed in more than one category (Demolish is in Inspect and Roads); these lists stay unique.
+export const PRIMARY_SMART_TOOLS: readonly ToolId[] = [
+  ...new Set(SMART_CATEGORY_ORDER.flatMap((cat) => SMART_CATEGORIES[cat].primaryTools)),
+];
 
-export const ALL_SMART_TOOLS: readonly ToolId[] = SMART_CATEGORY_ORDER.flatMap(
-  (cat) => SMART_CATEGORIES[cat].allTools
-);
+export const ALL_SMART_TOOLS: readonly ToolId[] = [
+  ...new Set(SMART_CATEGORY_ORDER.flatMap((cat) => SMART_CATEGORIES[cat].allTools)),
+];
 
 const PRIMARY_TOOL_SET: ReadonlySet<ToolId> = new Set(PRIMARY_SMART_TOOLS);
 
@@ -261,7 +264,7 @@ const TOOL_CATEGORY_MAP: ReadonlyMap<ToolId, SmartCategoryId> = (() => {
   const map = new Map<ToolId, SmartCategoryId>();
   for (const catId of SMART_CATEGORY_ORDER) {
     for (const tid of SMART_CATEGORIES[catId].allTools) {
-      map.set(tid, catId);
+      if (!map.has(tid)) map.set(tid, catId);
     }
   }
   return map;
