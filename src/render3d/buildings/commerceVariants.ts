@@ -10,8 +10,8 @@
  *           → macellum (era 2): ring of tabernae round a court with a round tholos in the middle
  *           → market cross (era 3+, old town): timber guildhall over an open stone arcade, a cupola, a stone cross
  *           → canopy market (era 4): farmers' market sheds with striped canopies, produce tables, string lights
- *           → food-truck lot (era 4–5): trucks (hover pods in era 5) round picnic tables and festoon lights
- *           → floating bazaar (era 5): stall discs hovering round a crystal pylon, light pools under them
+ *           → food-truck yard (era 4–5): 1.5-storey seating pavilion with tables, festoons and a kiosk; trucks behind
+ *           → floating bazaar (era 5): four rising tiers of canopied stall platforms round a tall beacon spire
  *  bank     → treasury (era 1–2): era 1 a log strongroom on a stone platform; era 2 a marble distyle treasury
  *           → strong tower (era 1–3): round stone vault tower in a walled yard with a counting hut
  *           → money-changer's loggia (era 2–3): bankers' tables under a colonnade / arcade, strongroom behind
@@ -25,7 +25,7 @@
  *           → coaching inn (era 2–4): front range over a carriage arch, stable wing and coach yard
  *           → pub (era 3–5): tiled ground floor, etched windows, fascia, hanging baskets and sign (ale-stake era 3)
  *           → brewpub (era 4–5): copper tanks in a glass tank room before a brick hall, beer garden
- *           → skyport cantina (era 5): domed cantina, landing pad with a parked skiff, neon sign, mast
+ *           → skyport cantina (era 5): two-tier domed cantina with roof terrace, raised pad with a parked ship, patio
  *  emporium → caravanserai (era 1–2): walled court with a tall gate portal, camels and bales
  *           → tabernae row (era 2): two-storey row of shop bays behind a portico, goods spilling out
  *
@@ -503,37 +503,81 @@ export function buildCanopyMarket(lot: Lot): void {
   else f.face(s, 0, sv, 0, 1, -0.12, 0.12, Y0 + 0.138, Y0 + 0.156, P.white, 0, 0.010);
 }
 
-/** Era 4–5 food-truck lot: a row of trucks (hover pods in era 5) facing picnic tables under festoon lights. */
+/**
+ * Era 4–5 food-truck yard: a covered seating pavilion (corrugated gable in era 4, membrane barrel in era 5) over the
+ * front of the lot with picnic tables, festoon lights and a kiosk, planters at the kerb, and food trucks (hover pods
+ * in era 5) parked along the back with their hatches toward the tables.
+ */
 export function buildFoodTruckLot(lot: Lot): void {
   const c = ctx(lot, 446);
   const { f, s, m, hu, hv, wc, boarded, lit } = c;
   const hover = lot.era >= 5;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(hover ? rgb('#c9ced6') : P.asphalt));
+  // paved deck under the pavilion (front ~60% of the lot)
+  const pu0 = -hu + 0.06, pu1 = hu - 0.06, pv0 = -hv + 0.3, pv1 = hv - 0.075;
+  const deck = wc(hover ? rgb('#e6e9ee') : rgb('#b9b3a6'));
+  f.rbox(s, pu0, pv0, pu1, pv1, Y0, 0.004, shade(deck, 0.9), { top: deck });
+  const dy = Y0 + 0.004;
+  detail(f, () => {
+    for (let k = 1; k < 4; k++) {
+      const jv = pv0 + (k / 4) * (pv1 - pv0);
+      f.flat(s, pu0 + 0.01, jv - 0.002, pu1 - 0.01, jv + 0.002, dy + 0.002, shade(deck, 0.82));
+    }
+  });
+  // pavilion: steel posts and a roof about 1.5 storeys up
+  const eave = Y0 + FLOOR_H * 1.5;
+  const ridge = eave + Math.min(0.07, (pv1 - pv0) * 0.2);
+  for (const pu of [pu0 + 0.012, pu1 - 0.012]) for (const pv of [pv0 + 0.012, pv1 - 0.012]) f.box(m, pu, dy, pv, 0.012, eave - dy, 0.012, P.steelDark);
+  if (pu1 - pu0 > 0.6) detail(f, () => { for (const pv of [pv0 + 0.012, pv1 - 0.012]) f.box(m, (pu0 + pu1) / 2, dy, pv, 0.01, eave - dy, 0.01, P.steelDark); });
+  const roofCol = wc(hover ? rgb('#f2f0ea') : pick([rgb('#8a9096'), rgb('#a24d38'), rgb('#2f5d45'), rgb('#c99a2e')], rr(c, 445)));
+  const ov = 0.012, vm = (pv0 + pv1) / 2;
+  if (hover) {
+    f.barrelU(s, pu0 - ov, pu1 + ov, pv0 - ov, pv1 + ov, eave, ridge - eave + 0.02, roofCol, 8, 0, shade(roofCol, 0.9));
+  } else {
+    sheet(c, [pu0 - ov, eave, pv1 + ov], [pu1 + ov, eave, pv1 + ov], [pu1 + ov, ridge, vm], [pu0 - ov, ridge, vm], roofCol, shade(roofCol, 0.7));
+    sheet(c, [pu0 - ov, ridge, vm], [pu1 + ov, ridge, vm], [pu1 + ov, eave, pv0 - ov], [pu0 - ov, eave, pv0 - ov], shade(roofCol, 0.9), shade(roofCol, 0.7));
+    for (const ue of [pu0 - ov, pu1 + ov]) {
+      f.tri(s, [ue, eave, pv0 - ov], [ue, eave, pv1 + ov], [ue, ridge, vm], shade(roofCol, 0.8));
+      f.tri(s, [ue, ridge, vm], [ue, eave, pv1 + ov], [ue, eave, pv0 - ov], shade(roofCol, 0.8));
+    }
+  }
+  // festoon bulbs under the roof (stay lit on powered lots)
+  const nb = 5;
+  for (let i = 0; i < nb; i++) lamp(c, pu0 + 0.03 + ((i + 0.5) / nb) * (pu1 - pu0 - 0.06), eave - 0.022, vm, 0.01, WARM, 0.95);
+  // kiosk / toilet block under the +u end of the pavilion, serving window toward the street
+  const ku0 = pu1 - 0.15, ku1 = pu1 - 0.035, kv0 = pv1 - 0.14, kv1 = pv1 - 0.035;
+  const kiosk = wc(hover ? rgb('#3a7bd5') : pick([rgb('#e2b23a'), rgb('#2f7d7d'), rgb('#c8503a')], rr(c, 446)));
+  f.rbox(s, ku0, kv0, ku1, kv1, dy, 0.09, kiosk, { top: shade(kiosk, 0.85) });
+  opening(c, (ku0 + ku1) / 2, kv1, 0, 1, -0.035, 0.035, dy + 0.04, dy + 0.075, 0.003, 0.95);
+  door(c, ku0, (kv0 + kv1) / 2, -1, 0, 0, 0.03, dy, 0.065, wc(P.steelDark));
+  // planters at the kerb
+  for (const t of [-1, 1]) {
+    f.box(s, t * (hu - 0.12), Y0, hv - 0.045, 0.1, 0.02, 0.026, wc(P.concrete[2]));
+    f.box(s, t * (hu - 0.12), Y0 + 0.02, hv - 0.045, 0.088, 0.014, 0.018, wc(P.hedge));
+  }
+  // trucks along the back
   const u0 = -hu + 0.07, u1 = hu - 0.07;
-  const n = Math.max(2, Math.min(3, Math.floor((u1 - u0) / 0.24)));
-  const tv = -hv + 0.16;
-  const L = Math.min(0.19, (u1 - u0) / n - 0.05), W = 0.08;
+  const n = Math.max(1, Math.min(2, Math.floor((u1 - u0) / 0.3)));
+  const tv = -hv + 0.14;
+  const L = Math.min(0.26, (u1 - u0) / n - 0.08), W = 0.08;
   for (let k = 0; k < n; k++) {
     const tu = u0 + ((k + 0.5) / n) * (u1 - u0);
     const body = wc(pick([rgb('#e8e3d6'), rgb('#e2b23a'), rgb('#3a7bd5'), rgb('#c8503a'), rgb('#2f7d7d'), rgb('#e88aa8')], hash01(c.seed, k, 443)));
     const lift = hover ? 0.03 : 0.016;
     const H = 0.075;
     if (hover) {
-      // hover pod: rounded body on an emitter, light pool on the ground
       f.cyl(m, tu, Y0 + 0.006, tv, 0.02, lift - 0.006, P.steelDark, 6);
-      if (lit > 0) f.cyl(c.e, tu, Y0, tv, 0.06, 0.003, rgb('#7ae8ff'), 8, 0.06, undefined, 0.95);
+      if (lit > 0) f.cyl(c.e, tu, Y0, tv, 0.06, 0.003, rgb('#7ae8ff'), 6, 0.06, undefined, 0.95);
       f.rbox(s, tu - L / 2 + W / 2, tv - W / 2, tu + L / 2 - W / 2, tv + W / 2, Y0 + lift, H, body, { top: shade(body, 1.06) });
-      for (const t of [-1, 1]) f.cyl(s, tu + t * (L / 2 - W / 2), Y0 + lift, tv, W / 2, H, body, 8, W / 2, shade(body, 1.06));
+      for (const t of [-1, 1]) f.cyl(s, tu + t * (L / 2 - W / 2), Y0 + lift, tv, W / 2, H, body, 6, W / 2, shade(body, 1.06));
     } else {
       f.rbox(s, tu - L / 2, tv - W / 2, tu + L / 2 - 0.045, tv + W / 2, Y0 + lift, H, body, { top: shade(body, 1.06) });
-      // cab
       f.rbox(s, tu + L / 2 - 0.043, tv - W / 2 + 0.004, tu + L / 2, tv + W / 2 - 0.004, Y0 + lift, H * 0.7, body, { top: shade(body, 0.95) });
       f.face(f.b.g, tu + L / 2, tv, 1, 0, -W / 2 + 0.012, W / 2 - 0.012, Y0 + lift + H * 0.38, Y0 + lift + H * 0.64, P.winDay, 0, 0.002);
       detail(f, () => {
-        for (const wu of [tu - L / 2 + 0.03, tu + L / 2 - 0.03]) f.hcylV(m, tv + W / 2 - 0.006, tv + W / 2 + 0.004, wu, Y0 + 0.014, 0.014, rgb('#222428'), 6, true);
+        for (const wu of [tu - L / 2 + 0.03, tu + L / 2 - 0.03]) f.hcylV(m, tv + W / 2 - 0.006, tv + W / 2 + 0.004, wu, Y0 + 0.014, 0.014, rgb('#222428'), 5, true);
       });
     }
-    // serving hatch toward the tables (+v), awning flap above it, roof sign
     const hw = Math.min(0.05, L * 0.3);
     opening(c, tu - 0.01, tv + W / 2, 0, 1, -hw, hw, Y0 + lift + H * 0.38, Y0 + lift + H * 0.82, 0.003, 0.95);
     sheet(c, [tu - 0.01 - hw - 0.006, Y0 + lift + H * 0.88, tv + W / 2 + 0.002], [tu - 0.01 + hw + 0.006, Y0 + lift + H * 0.88, tv + W / 2 + 0.002], [tu - 0.01 + hw + 0.006, Y0 + lift + H * 0.8, tv + W / 2 + 0.04], [tu - 0.01 - hw - 0.006, Y0 + lift + H * 0.8, tv + W / 2 + 0.04], shade(body, 0.8), shade(body, 0.6));
@@ -542,60 +586,65 @@ export function buildFoodTruckLot(lot: Lot): void {
       if (lit > 0) f.face(c.e, tu - 0.02, tv + 0.004, 0, 1, -0.024, 0.024, Y0 + lift + H + 0.005, Y0 + lift + H + 0.017, pick(NEON, hash01(c.seed, k, 444)), 0.95, 0.002);
     });
   }
-  // picnic tables and festoon lights between two poles
-  const pv = Math.min(hv - 0.12, tv + W / 2 + 0.17);
-  for (const t of [-1, 1]) f.box(m, t * (u1 - 0.02), Y0, pv, 0.008, 0.12, 0.008, P.steelDark);
-  const nb = 5;
-  for (let i = 0; i < nb; i++) {
-    const bu = -(u1 - 0.02) + ((i + 0.5) / nb) * 2 * (u1 - 0.02);
-    lamp(c, bu, Y0 + 0.108 - Math.sin(((i + 0.5) / nb) * Math.PI) * 0.014, pv, 0.009, WARM, 0.95);
-  }
   if (boarded) return;
   detail(f, () => {
-    const nt = Math.max(2, Math.min(3, Math.round((u1 - u0) / 0.3)));
+    // picnic tables under the pavilion, clear of the kiosk
+    const tu1 = ku0 - 0.03;
+    const nt = Math.max(2, Math.min(4, Math.round((tu1 - pu0) / 0.2)));
     for (let i = 0; i < nt; i++) {
-      const pu = u0 + 0.05 + ((i + 0.5) / nt) * (u1 - u0 - 0.1);
-      f.box(s, pu, Y0 + 0.022, pv - 0.06, 0.07, 0.006, 0.036, wc(P.woodLight));
-      for (const t of [-1, 1]) f.box(s, pu, Y0, pv - 0.06 + t * 0.03, 0.07, 0.014, 0.012, wc(P.wood));
+      const pu = pu0 + 0.04 + ((i + 0.5) / nt) * (tu1 - pu0 - 0.04);
+      f.box(s, pu, dy + 0.022, vm, 0.07, 0.006, 0.036, wc(P.woodLight));
+      for (const t of [-1, 1]) f.box(s, pu, dy, vm + t * 0.03, 0.07, 0.014, 0.012, wc(P.wood));
     }
-    if (!hover) car(f, u1 - 0.06, hv - 0.06, true, pick(P.cars, rr(c, 447)), 0);
   });
 }
 
-/** Era 5 floating bazaar: stall discs hovering round a crystal pylon, each casting a light pool at night. */
+/**
+ * Era 5 floating bazaar: four tiers of hovering stall platforms rising round a tall beacon spire, each under a broad
+ * coloured canopy and casting a light pool at night, over a plaza with a paving cross and planters.
+ */
 export function buildFloatingBazaar(lot: Lot): void {
   const c = ctx(lot, 448);
   const { f, s, m, g, hu, hv, wc, boarded, lit } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#d8dde6')));
-  const R = Math.min(hu, hv) * 0.8;
-  f.cyl(s, 0, Y0, 0, R, 0.003, wc(rgb('#c4ccd8')), 12);
-  const py = Y0 + 0.003;
-  // central pylon with a crystal tip (glows on powered lots)
-  f.cyl(s, 0, py, 0, 0.04, 0.02, wc(SKY_METAL), 8);
-  f.cyl(s, 0, py + 0.02, 0, 0.026, 0.2, wc(SKY_METAL), 8, 0.012);
+  // paving cross (the second strip stands 0.002 proud of the first)
+  f.rbox(s, -hu + 0.06, -0.03, hu - 0.06, 0.03, Y0, 0.003, wc(rgb('#c4ccd8')));
+  f.rbox(s, -0.03, -hv + 0.06, 0.03, hv - 0.06, Y0, 0.005, wc(rgb('#b4bccb')));
+  // tall beacon spire with a halo ring and a crystal tip (glows on powered lots)
+  const accent = wc(pick([rgb('#3a7bd5'), rgb('#8a3a6a'), rgb('#2f7d7d')], rr(c, 445)));
+  f.cyl(s, 0, Y0 + 0.005, 0, 0.05, 0.03, wc(SKY_METAL), 6);
+  f.cyl(s, 0, Y0 + 0.035, 0, 0.03, 0.3, wc(SKY_METAL), 6, 0.012);
+  f.cyl(m, 0, Y0 + 0.2, 0, 0.046, 0.008, accent, 6);
   const tipCol = pick([rgb('#9ee8ff'), rgb('#d6a8ff'), rgb('#ffe08a')], rr(c, 443));
-  if (lit > 0) f.cyl(c.e, 0, py + 0.22, 0, 0.022, 0.06, tipCol, 6, 0, undefined, 0.95);
-  else f.cyl(g, 0, py + 0.22, 0, 0.022, 0.06, shade(tipCol, 0.7), 6, 0);
-  const n = Math.max(4, Math.min(5, Math.round(R * 8)));
-  const a0 = rr(c, 444) * Math.PI * 2;
-  for (let i = 0; i < n; i++) {
-    const a = a0 + (i / n) * Math.PI * 2;
-    const su = Math.cos(a) * R * 0.7, sv = Math.sin(a) * R * 0.7;
-    const dy = py + 0.05 + 0.035 * hash01(c.seed, i, 445);
-    const fab = wc(pick(AWNINGS_X, hash01(c.seed, i, 446)));
-    f.cyl(s, su, dy, sv, 0.05, 0.01, wc(SKY_METAL), 8);
-    f.cyl(m, su, dy - 0.016, sv, 0.014, 0.016, P.steelDark, 5, 0.024);
-    f.box(m, su, dy + 0.01, sv, 0.005, 0.07, 0.005, P.steel);
-    f.cyl(s, su, dy + 0.06, sv, 0.055, 0.03, fab, 8, 0);
-    if (lit > 0) f.cyl(c.e, su, py, sv, 0.04, 0.002, rgb('#7ae8ff'), 6, 0.04, undefined, 0.95);
+  if (lit > 0) f.cyl(c.e, 0, Y0 + 0.335, 0, 0.024, 0.07, tipCol, 6, 0, undefined, 0.95);
+  else f.cyl(g, 0, Y0 + 0.335, 0, 0.024, 0.07, shade(tipCol, 0.7), 6, 0);
+  // four stall platforms on rising tiers
+  const K = Math.min(hu, hv);
+  const Rp = K * 0.48, pr = K * 0.34;
+  const a0 = Math.floor(rr(c, 444) * 4) * (Math.PI / 2) + Math.PI / 4;
+  for (let k = 0; k < 4; k++) {
+    const a = a0 + k * (Math.PI / 2);
+    const su = Math.cos(a) * Rp, sv = Math.sin(a) * Rp;
+    const ty = Y0 + 0.06 + k * 0.05;
+    const fab = wc(pick(AWNINGS_X, hash01(c.seed, k, 446)));
+    f.cyl(s, su, ty, sv, pr, 0.014, wc(SKY_METAL), 6);
+    f.cyl(m, su, ty - 0.02, sv, 0.012, 0.02, P.steelDark, 5, pr * 0.4);
+    f.box(m, su, ty + 0.014, sv, 0.006, 0.06, 0.006, P.steel);
+    f.cyl(s, su, ty + 0.074, sv, pr * 1.12, 0.035, fab, 6, 0);
+    if (lit > 0) f.cyl(c.e, su, Y0, sv, pr * 0.7, 0.008, rgb('#7ae8ff'), 6, pr * 0.7, undefined, 0.95);
     if (!boarded) {
       detail(f, () => {
-        for (let k = 0; k < 3; k++) {
-          const ka = (k / 3) * Math.PI * 2 + a;
-          f.box(s, su + Math.cos(ka) * 0.028, dy + 0.01, sv + Math.sin(ka) * 0.028, 0.016, 0.012, 0.016, pick(PRODUCE, hash01(c.seed + i, k, 447)));
+        for (let j = 0; j < 2; j++) {
+          const ja = a + Math.PI / 2 + j * Math.PI;
+          f.box(s, su + Math.cos(ja) * pr * 0.5, ty + 0.014, sv + Math.sin(ja) * pr * 0.5, 0.03, 0.016, 0.03, pick(PRODUCE, hash01(c.seed + k, j, 447)));
         }
       });
     }
+  }
+  // planters at the back corners
+  for (const t of [-1, 1]) {
+    f.box(s, t * (hu - 0.08), Y0, -hv + 0.08, 0.06, 0.022, 0.06, wc(SKY_METAL));
+    f.box(s, t * (hu - 0.08), Y0 + 0.022, -hv + 0.08, 0.05, 0.02, 0.05, wc(P.hedge));
   }
 }
 
@@ -1235,53 +1284,101 @@ export function buildBrewpub(lot: Lot): void {
   });
 }
 
-/** Era 5 skyport cantina: domed cantina, landing pad with a parked skiff, mast with beacon, neon sign. */
+/**
+ * Era 5 skyport cantina: a two-tier domed cantina (wide drum, roof terrace with parasols, upper drum and dome, comms
+ * mast with a beacon), a raised landing pad on legs with a ship parked on it, a shaded patio by the door, a paved
+ * path, cactus planters and a neon pylon sign.
+ */
 export function buildCantina(lot: Lot): void {
   const c = ctx(lot, 448);
   const { f, s, m, g, hu, hv, wc, boarded, lit } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#d9c49a')));
   const adobe = wc(pick([rgb('#efe6d4'), rgb('#e6d2b0'), rgb('#f2ece2')], rr(c, 443)));
-  const cu = -hu * 0.3, cv = -hv * 0.18, R = Math.min(hu, hv) * 0.36;
-  f.cyl(s, cu, Y0, cv, R, 0.055, adobe, 14);
-  f.dome(s, cu, Y0 + 0.055, cv, R, shade(adobe, 1.03), 14, 4, 0.7);
-  // round door and porthole windows (lit)
-  opening(c, cu, cv + R, 0, 1, -0.022, 0.022, Y0, Y0 + 0.045, 0.006, 0.95);
-  for (const a of [Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.1]) {
+  const K = Math.min(hu, hv);
+  const cu = -hu * 0.22, cv = -hv * 0.12, R = K * 0.42;
+  // paved path from the street to the door
+  f.rbox(s, cu - 0.04, cv + R * 0.9, cu + 0.04, hv - 0.03, Y0, 0.003, wc(rgb('#bfa77c')));
+  // lower drum, terrace deck, upper drum and dome
+  const H1 = 0.075;
+  f.cyl(s, cu, Y0, cv, R, H1, adobe, 14);
+  f.cyl(s, cu, Y0 + H1, cv, R + 0.014, 0.012, shade(adobe, 0.85), 14);
+  const ty = Y0 + H1 + 0.012;
+  const R2 = R * 0.62, H2 = 0.06;
+  f.cyl(s, cu, ty, cv, R2, H2, shade(adobe, 1.03), 12);
+  f.dome(s, cu, ty + H2, cv, R2, shade(adobe, 1.06), 12, 4, 0.75);
+  // door on the front facet, round windows on other facets (all lit warm at night)
+  const Ra = R * Math.cos(Math.PI / 14);
+  opening(c, cu, cv + Ra, 0, 1, -0.024, 0.024, Y0, Y0 + 0.055, 0.004, 0.95);
+  for (const k of [1, 5, 10, 12]) {
+    const a = ((k + 0.5) / 14) * Math.PI * 2;
     const ca = Math.cos(a), sa = Math.sin(a);
-    opening(c, cu + ca * R, cv + sa * R, ca, sa, -0.01, 0.01, Y0 + 0.02, Y0 + 0.04, 0.006, 0.9);
+    opening(c, cu + ca * Ra, cv + sa * Ra, ca, sa, -0.012, 0.012, Y0 + 0.028, Y0 + 0.05, 0.004, 0.9);
   }
-  // neon sign on two posts over the door
-  const sv = cv + R + 0.05;
-  for (const t of [-1, 1]) f.box(m, cu + t * 0.06, Y0, sv, 0.006, 0.11, 0.006, P.steelDark);
-  f.rbox(s, cu - 0.07, sv - 0.006, cu + 0.07, sv + 0.006, Y0 + 0.11, 0.03, wc(rgb('#2a2c34')));
-  const neon = pick(NEON, rr(c, 444));
-  for (const nv of [1, -1]) {
-    if (lit > 0) f.face(c.e, cu, sv, 0, nv, -0.058, 0.058, Y0 + 0.116, Y0 + 0.134, neon, 0.95, 0.008);
-    else f.face(s, cu, sv, 0, nv, -0.058, 0.058, Y0 + 0.116, Y0 + 0.134, shade(neon, 0.5), 0, 0.008);
+  const Rb = R2 * Math.cos(Math.PI / 12);
+  for (const k of [1, 2, 3]) {
+    const a = ((k + 0.5) / 12) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    opening(c, cu + ca * Rb, cv + sa * Rb, ca, sa, -0.01, 0.01, ty + 0.02, ty + 0.042, 0.004, 0.9);
   }
-  // landing pad with rim markers and a parked skiff
-  const pu = hu * 0.42, pv = -hv * 0.1, pr = Math.min(0.14, hu * 0.35);
-  f.cyl(s, pu, Y0, pv, pr, 0.012, wc(rgb('#4a4f5a')), 12);
+  // parasols on the roof terrace
+  const rm = (R + R2) / 2;
+  for (const a of [Math.PI * 0.15, Math.PI * 0.85]) {
+    const pu = cu + Math.cos(a) * rm, pv = cv + Math.sin(a) * rm;
+    f.box(m, pu, ty, pv, 0.005, 0.05, 0.005, P.steel);
+    f.cyl(s, pu, ty + 0.05, pv, 0.04, 0.018, wc(pick(AWNINGS_X, hash01(c.seed, Math.round(a * 10), 446))), 6, 0);
+  }
+  // comms mast on the terrace with a dish and a beacon
+  const ma = Math.PI * 1.25;
+  const mu = cu + Math.cos(ma) * rm, mv = cv + Math.sin(ma) * rm;
+  f.box(m, mu, ty, mv, 0.008, 0.17, 0.008, P.steel);
+  f.dome(m, mu, ty + 0.12, mv, 0.026, wc(SKY_METAL), 8, 2, 0.4);
+  lamp(c, mu, ty + 0.17, mv, 0.014, rgb('#ff5a3c'));
+  // shaded patio in front of the door
+  const av0 = cv + R * 0.85, av1 = Math.min(hv - 0.1, cv + R + 0.12);
+  const awn = wc(pick([rgb('#c8503a'), rgb('#2f7d7d'), rgb('#e2b23a')], rr(c, 447)));
+  sheet(c, [cu - 0.1, Y0 + 0.072, av0], [cu + 0.1, Y0 + 0.072, av0], [cu + 0.1, Y0 + 0.056, av1], [cu - 0.1, Y0 + 0.056, av1], awn, shade(awn, 0.7));
+  for (const t of [-1, 1]) f.box(m, cu + t * 0.094, Y0, av1 - 0.006, 0.006, 0.056, 0.006, P.steelDark);
+  // raised landing pad on legs with a parked ship and rim markers
+  const pu = hu * 0.52, pv = -hv * 0.38, pr = K * 0.3;
+  const padY = Y0 + 0.05;
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI * 2 + 0.5;
+    f.box(m, pu + Math.cos(a) * pr * 0.6, Y0, pv + Math.sin(a) * pr * 0.6, 0.014, padY - Y0, 0.014, P.steelDark);
+  }
+  f.cyl(s, pu, padY, pv, pr, 0.014, wc(rgb('#4a4f5a')), 12);
+  const pt = padY + 0.014;
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2;
-    lamp(c, pu + Math.cos(a) * pr * 0.85, Y0 + 0.012, pv + Math.sin(a) * pr * 0.85, 0.01, rgb('#7ae8ff'), 0.95);
+    lamp(c, pu + Math.cos(a) * pr * 0.86, pt, pv + Math.sin(a) * pr * 0.86, 0.01, rgb('#7ae8ff'), 0.95);
   }
   const hull = wc(pick([rgb('#c8503a'), rgb('#e8e3d6'), rgb('#3a7bd5')], rr(c, 445)));
-  f.ellipsoid(m, pu, Y0 + 0.04, pv, 0.07, 0.022, 0.035, hull, 8, 4);
-  f.ellipsoid(g, pu + 0.02, Y0 + 0.056, pv, 0.025, 0.014, 0.018, rgb('#8fb4c8'), 6, 3);
-  detail(f, () => {
-    for (const t of [-1, 1]) f.box(m, pu - 0.05, Y0 + 0.04, pv + t * 0.04, 0.03, 0.006, 0.03, shade(hull, 0.8));
-  });
-  // comms mast with a beacon
-  const mu = cu - R * 0.6, mv = cv - R * 0.6;
-  f.box(m, mu, Y0 + 0.04, mv, 0.008, 0.18, 0.008, P.steel);
-  f.dome(m, mu, Y0 + 0.17, mv, 0.026, wc(SKY_METAL), 8, 2, 0.4);
-  if (lit > 0) f.box(c.e, mu, Y0 + 0.22, mv, 0.014, 0.014, 0.014, rgb('#ff5a3c'), { e: 1 });
+  const sl = pr * 0.68;
+  f.ellipsoid(m, pu, pt + 0.03, pv, sl, 0.028, 0.045, hull, 10, 4);
+  f.ellipsoid(g, pu + sl * 0.35, pt + 0.05, pv, 0.03, 0.016, 0.02, rgb('#8fb4c8'), 6, 3);
+  f.box(m, pu - sl * 0.25, pt + 0.026, pv, 0.05, 0.006, pr * 1.4, shade(hull, 0.8));
+  f.box(m, pu - sl * 0.85, pt + 0.03, pv, 0.012, 0.04, 0.008, shade(hull, 0.8));
+  if (lit > 0) f.box(c.e, pu - sl - 0.006, pt + 0.022, pv, 0.008, 0.016, 0.03, rgb('#7ae8ff'), { e: 0.95 });
+  // neon pylon sign at the street corner
+  const su = hu - 0.09, sv = hv - 0.07;
+  f.box(m, su, Y0, sv, 0.012, 0.14, 0.012, P.steelDark);
+  f.rbox(s, su - 0.05, sv - 0.008, su + 0.05, sv + 0.008, Y0 + 0.14, 0.036, wc(rgb('#2a2c34')));
+  const neon = pick(NEON, rr(c, 444));
+  for (const nv of [1, -1]) {
+    if (lit > 0) f.face(c.e, su, sv, 0, nv, -0.042, 0.042, Y0 + 0.146, Y0 + 0.17, neon, 0.95, 0.010);
+    else f.face(s, su, sv, 0, nv, -0.042, 0.042, Y0 + 0.146, Y0 + 0.17, shade(neon, 0.5), 0, 0.010);
+  }
+  // cactus planters along the path
+  for (const t of [-1, 1]) {
+    const qu = cu + t * 0.075, qv = hv - 0.07;
+    f.cyl(s, qu, Y0, qv, 0.02, 0.02, wc(P.terracotta), 6);
+    f.cyl(s, qu, Y0 + 0.02, qv, 0.008, 0.045, wc(rgb('#5f8f4a')), 6, 0.006);
+  }
   if (boarded) return;
   detail(f, () => {
-    // moisture vaporator and outdoor tables
-    f.cyl(m, hu - 0.07, Y0, hv - 0.08, 0.012, 0.11, wc(SKY_METAL), 6, 0.006);
-    for (let i = 0; i < 2; i++) f.cyl(s, -0.05 + i * 0.12, Y0, hv - 0.09, 0.022, 0.024, wc(SKY_METAL), 8);
+    // patio tables, a ladder up to the pad and a moisture vaporator
+    for (const t of [-1, 1]) f.cyl(s, cu + t * 0.05, Y0, (av0 + av1) / 2 + 0.03, 0.018, 0.024, wc(SKY_METAL), 8);
+    f.box(m, pu - pr * 0.9, Y0, pv + pr * 0.4, 0.02, padY - Y0, 0.006, P.steel);
+    f.cyl(m, -hu + 0.07, Y0, hv - 0.08, 0.012, 0.11, wc(SKY_METAL), 6, 0.006);
   });
 }
 
