@@ -336,6 +336,29 @@ function tramStepBit(p: Coord, q: Coord | undefined): number {
   return q.y < p.y ? 1 : q.x > p.x ? 2 : q.y > p.y ? 4 : 8;
 }
 
+/** Cheap numeric hash of what the transit renderers show per line: id, colour, fleet, stops, path and crowding. */
+function transitLinesSignature(lines: readonly TransitLine[] | undefined): number {
+  let h = lines?.length ?? 0;
+  if (!lines) return h;
+  const mix = (n: number): void => {
+    h = (Math.imul(h, 31) + n) | 0;
+  };
+  for (const l of lines) {
+    mix(l.id.length);
+    for (let i = 0; i < l.id.length; i++) mix(l.id.charCodeAt(i));
+    const c = l.color ?? '';
+    for (let i = 0; i < c.length; i++) mix(c.charCodeAt(i));
+    mix(l.fleetSize ?? 1);
+    mix(l.overcrowded ? 1 : 0);
+    mix(l.stops?.length ?? 0);
+    if (l.stops) for (const s of l.stops) mix(s.x * 997 + s.y);
+    const p = l.path;
+    mix(p?.length ?? 0);
+    if (p) for (const q of p) mix(q.x * 997 + q.y);
+  }
+  return h;
+}
+
 function stampTramRouteMasks(ctx: WorldContext, tiles: Tile[][], lines: readonly TransitLine[]): void {
   let prev = TRAM_MASK_TILES.get(tiles);
   if (!prev) {
@@ -3059,6 +3082,10 @@ export function evaluateCitySystems(
     }
   }
 
+  // Auto lines are rebuilt as new objects every evaluation: bump the version only when something a renderer shows changed.
+  if (ctx.transitLinesVersion !== undefined && transitLinesSignature(ctx.transitLines) !== transitLinesSignature(transitLines)) {
+    ctx.transitLinesVersion++;
+  }
   ctx.transitLines = transitLines;
   // AD9: stamp tram routes on their road tiles (render-only: the 3D road builder lays track + overhead wire there).
   // Masks are built in a scratch buffer and written back only where they changed, marking those tiles render-dirty
