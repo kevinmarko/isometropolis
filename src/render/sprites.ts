@@ -10186,7 +10186,8 @@ export function renderWorld(
       }
 
       // Interactive Brush / Blueprint Preview Highlight + Service Coverage Highlights
-      if (!pmClean && effectivePreviewSet.has(`${x},${y}`)) {
+      // size check first: the key string would otherwise be built for every visible tile every frame
+      if (!pmClean && effectivePreviewSet.size > 0 && effectivePreviewSet.has(`${x},${y}`)) {
         const isWrath = TOOL_DEFS[interaction.activeTool].category === 'wrath';
         const color = isWrath
           ? 'rgba(239, 68, 68, 0.55)'
@@ -10279,14 +10280,9 @@ export function renderWorld(
       }
       if (overlayLifted) ctx.restore();
       if (!interaction.photoModeClean && interaction.showProblemBadges !== false) {
-        if (overlayLiftPx !== 0) {
-          ctx.save();
-          ctx.translate(0, -overlayLiftPx);
-          drawUtilityAlertBadge(ctx, t, sx, sy, z, interaction.timeSec, interaction.overlay);
-          ctx.restore();
-        } else {
-          drawUtilityAlertBadge(ctx, t, sx, sy, z, interaction.timeSec, interaction.overlay);
-        }
+        // The badge uses sy only as a y position, so lifting it onto the 3D surface is a plain offset (no
+        // save/translate/restore for every visible tile: the badge returns early for almost all of them).
+        drawUtilityAlertBadge(ctx, t, sx, sy - overlayLiftPx, z, interaction.timeSec, interaction.overlay);
       }
 
       // Burning Flames & Plague Miasma (2D mode only; 3D mode renders weathering/fire on meshes)
