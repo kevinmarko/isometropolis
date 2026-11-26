@@ -2,6 +2,7 @@ import {
   ERA_DEFS,
   STRUCTURE_DEFS,
   canMergeMultiTileBuilding,
+  createDefaultBudget,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
   getFixedMultiTileDims,
@@ -38,6 +39,7 @@ import {
 import {
   computeStreetFestivalBonuses,
   getDeityModifiers,
+  STREET_FESTIVAL_DURATION_TICKS,
 } from './pantheon.ts';
 import {
   evaluateNeighborContracts,
@@ -3018,6 +3020,28 @@ export const AI_GROWTH_CFG = {
   mercGoldPerEra: 350,
   mercReserveGold: 8000,
   mercNewsEvery: 40,
+  /**
+   * Peacetime Gold sinks (see stepAiPeacetimeSpending). A computer civ's comfortable treasury is
+   * `treasuryBaseGold` + `treasuryGoldPerPop` × pop. Every `budgetEvery` ticks the budget governor raises each
+   * department budget by `budgetStep` (up to `budgetMax`) while the civ is at peace and holds over
+   * `budgetRaiseMult` × that treasury, and lowers it back toward 100 at war or below the treasury. Upkeep for budgets
+   * over 100 is billed by citySystems (about 2 × (1.4 + pop / 40) Gold a tick at 150 everywhere).
+   */
+  treasuryBaseGold: 20000,
+  treasuryGoldPerPop: 2,
+  budgetEvery: 10,
+  budgetStep: 10,
+  budgetMax: 150,
+  budgetRaiseMult: 2,
+  /**
+   * Grand festivals: at peace, over `festivalTriggerMult` × the treasury and off cooldown, a computer civ pays
+   * `festivalGoldBase` + `festivalGoldPerPop` × pop for a street festival (the player's costs Faith). Priced at about
+   * three to four times what the festival's own Gold bonus pays back, so it is a net sink.
+   */
+  festivalTriggerMult: 2.5,
+  festivalGoldBase: 8000,
+  festivalGoldPerPop: 4,
+  festivalCooldownTicks: 60,
   /** Farm cap for computer civs (2 + pop / 24, was capped at 7). */
   farmCap: 10,
   /**
@@ -3366,6 +3390,82 @@ export function hireAiMercenaries(
     }
   }
   return hired;
+}
+
+const BUDGET_DEPTS = ['roadsTransit', 'firePolice', 'educationHealth', 'utilities'] as const;
+
+/** Treasury a computer civ keeps before the peacetime sinks start spending (see AI_GROWTH_CFG). */
+export function aiComfortableTreasury(pop: number): number {
+  return AI_GROWTH_CFG.treasuryBaseGold + AI_GROWTH_CFG.treasuryGoldPerPop * Math.max(0, pop);
+}
+
+/** Gold a computer civ pays for a grand festival at this population. */
+export function aiFestivalGold(pop: number): number {
+  return Math.round(AI_GROWTH_CFG.festivalGoldBase + AI_GROWTH_CFG.festivalGoldPerPop * Math.max(0, pop));
+}
+
+/**
+ * Peacetime Gold sinks for computer civs (never the player's): a budget governor that funds departments above 100%
+ * while the treasury is flush (wider hospital/fire/police/school coverage, more lore; the upkeep is a steady drain),
+ * and a Gold-paid grand festival (growth, build speed, fireworks) when the pile is far past need. At war the budget
+ * winds back to 100 so the money goes to mercenaries instead. Returns what it did, for tests.
+ */
+export function stepAiPeacetimeSpending(
+  ctx: WorldContext,
+  civ: Civilization
+): { budget: 'raised' | 'lowered' | null; festivalGold: number } {
+  const cfg = AI_GROWTH_CFG;
+  const out: { budget: 'raised' | 'lowered' | null; festivalGold: number } = { budget: null, festivalGold: 0 };
+  if (civ.id === ctx.chosenCivId || !civ.isAlive) return out;
+  let atWar = false;
+  for (const other of ctx.civs) {
+    if (other.id !== civ.id && other.isAlive && civ.relations[other.id] === 'war') {
+      atWar = true;
+      break;
+    }
+  }
+  const treasury = aiComfortableTreasury(civ.population);
+
+  if (ctx.totalTicks % cfg.budgetEvery === 0) {
+    if (!civ.budget) civ.budget = createDefaultBudget();
+    const b = civ.budget;
+    if (!atWar && civ.gold > treasury * cfg.budgetRaiseMult) {
+      for (const d of BUDGET_DEPTS) {
+        if (b[d] < cfg.budgetMax) {
+          b[d] = Math.min(cfg.budgetMax, b[d] + cfg.budgetStep);
+          out.budget = 'raised';
+        }
+      }
+    } else if (atWar || civ.gold < treasury) {
+      for (const d of BUDGET_DEPTS) {
+        if (b[d] > 100) {
+          b[d] = Math.max(100, b[d] - cfg.budgetStep);
+          out.budget = 'lowered';
+        }
+      }
+    }
+  }
+
+  if (
+    !atWar &&
+    (civ.festivalTimer ?? 0) <= 0 &&
+    (civ.festivalCooldown ?? 0) <= 0 &&
+    civ.gold > treasury * cfg.festivalTriggerMult
+  ) {
+    const price = aiFestivalGold(civ.population);
+    if (civ.gold - price >= treasury) {
+      civ.gold -= price;
+      civ.festivalTimer = STREET_FESTIVAL_DURATION_TICKS;
+      civ.festivalCooldown = cfg.festivalCooldownTicks;
+      out.festivalGold = price;
+      ctx.addChronicle(
+        `${civ.name} threw a grand festival in its streets (${price.toLocaleString('en-US')} Gold).`,
+        'info',
+        civ.capital ?? undefined
+      );
+    }
+  }
+  return out;
 }
 
 export function stepCivilizationsTick(ctx: WorldContext): {
@@ -4162,6 +4262,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       maxAgentsPerCiv,
       civOwnedUnitCount
     );
+    // Peacetime Gold sinks (computer civs: department budgets over 100%, Gold-paid festivals)
+    stepAiPeacetimeSpending(ctx, civ);
 
     // Autonomous Road & Utility Repair + Blueprint Planning (skipped for Chosen Civ only when Auto-Build is turned off)
     if (civ.id !== ctx.chosenCivId || civ.autoBuild) {

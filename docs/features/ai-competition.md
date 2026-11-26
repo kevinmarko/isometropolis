@@ -12,7 +12,7 @@ This round fixes all of that in three parts, built in parallel and merged on thi
 
 | Part | Module | Tuning table | Tests |
 |---|---|---|---|
-| Growth | `src/sim/civAi.ts` (planning and recruitment) | `AI_GROWTH_CFG` | `aiGrowth.test.ts` (15) |
+| Growth | `src/sim/civAi.ts` (planning and recruitment) | `AI_GROWTH_CFG` | `aiGrowth.test.ts` (19) |
 | Rivalry and war | `src/sim/aiRivalry.ts` (new) | `AI_RIVALRY_CFG` | `aiRivalry.test.ts` (15) |
 | Rival news | `src/sim/rivalNews.ts` (new) | constants at the top | `rivalNews.test.ts` (8), `warNews.test.ts` (12, with peace offers) |
 
@@ -44,6 +44,16 @@ None of it acts for the player's civ, apart from news written *to* the player.
   - They count against the same army cap and world unit cap as recruits, so they replace losses rather than growing armies without limit.
   - At most one "Azurea is hiring mercenaries for its war with Sylvan." line every 40 ticks.
   - Never for the player's civ, never at peace.
+- **Peacetime spending (two Gold sinks, `stepAiPeacetimeSpending`).** Both measure against a "comfortable treasury" of `20,000 + 2 × pop` Gold (`aiComfortableTreasury`), about 54k for a 17k city. Never for the player's civ.
+  - **Budget governor.** Every 10 ticks, a civ at peace holding more than twice that treasury raises all four department budgets by 10, up to 150%. At war, or below the treasury, it lowers them by 10 back to 100% (never lower), so wartime Gold goes to mercenaries.
+    - What the money buys: the same as the player's budget sliders. Hospital, fire, police and school radii grow up to 1.5×, along with education lore, road capacity and power.
+    - What it costs: citySystems already bills budgets above 100% as upkeep, `(sum of % over 100) / 100 × (1.4 + pop / 40)` Gold a tick. At 150% everywhere that is about 860 Gold a tick for a 17k city, roughly half its peacetime income.
+  - **Grand festivals.** A civ at peace, holding more than 2.5× the treasury, with no festival running or cooling down, pays `8,000 + 4 × pop` Gold (`aiFestivalGold`, ~76k at 17k) for an 18-tick street festival: faster growth and building, and fireworks over its capital. The cooldown is 60 ticks after the festival ends. The player's festival costs Faith instead.
+    - Still a net sink: the festival's own Gold bonus pays back about 920 × 18 ≈ 17k of the 76k.
+    - Chronicle: "Azurea threw a grand festival in its streets (76,000 Gold)."
+  - Effect on seed 2026, tick 400 (no wars late in the run): Azurea 263k → 157k Gold, Sylvan 220k → 133k.
+  - Population: unchanged or a little higher across 3 seeds (computer civs' total at tick 350: seed 7 29.6k → 29.6k, seed 99 29.5k → 30.5k).
+    - One run stalled: seed 2026 Azurea at 13.6k instead of 16.7k. It wasn't the budget itself (site finding never reads it). Different Gold timing made Azurea buy both charter towns before tick 300, on cramped sites, and it ran out of building land. The 7-town limit (see Follow-ups) is the real ceiling.
 - **Bigger armies, and a fixed unit cap.**
   - Per-civ army cap is `34 + 8×era + pop/80 (≤ 40) + 2 per barracks`, hard-capped at 80.
   - The world cap of 240 now counts only civ-owned, non-vehicle units. The old check counted ~80 wildlife and traffic vehicles, so it was full by tick ~30 and no civ could ever replace a loss. That is also why wars never had consequences.
@@ -158,6 +168,7 @@ The game runs one world tick every 1.35 s at 1×, 0.68 s at 2× and 0.34 s at 3�
 
 - **AI food:** `foodRunwayTicks`, `popPerHungryFarm` and `maxHungryFarms` in `AI_GROWTH_CFG`.
 - **Gold sinks:** `charterTowns`, `charterGold` and `charterReserveGold` (town charters); `mercPerTick`, `mercGoldPerEra`, `mercReserveGold` and `mercNewsEvery` (mercenaries), all in `AI_GROWTH_CFG`.
+- **Peacetime spending:** `treasuryBaseGold` and `treasuryGoldPerPop` (the comfortable treasury); `budgetEvery`, `budgetStep`, `budgetMax` and `budgetRaiseMult` (the governor); `festivalTriggerMult`, `festivalGoldBase`, `festivalGoldPerPop` and `festivalCooldownTicks` (grand festivals), all in `AI_GROWTH_CFG`.
 - **AI too strong or too weak:** the `scale` table and `popPer*` values in `AI_GROWTH_CFG` (bigger numbers mean fewer services per person, so less growth), and `doubleBuildGold` / `tripleBuildGold`.
 - **More or fewer wars:** `declareThreshold`, `declareChance`, `rivalFocusGain`, and `doctrineGainMult` in `AI_RIVALRY_CFG`.
 - **Shorter or longer wars:** `exhaustionBase` and `exhaustionCasualtyMult`, `sueForPeaceStrengthRatio`, and `truceTicks`.
@@ -169,4 +180,4 @@ The game runs one world tick every 1.35 s at 1×, 0.68 s at 2× and 0.34 s at 3�
 - Tick cost: `evaluateCitySystems` still runs twice per tick, once before and once after civ growth (~2×60 ms), and its first full-map pass is the largest part. Next options, in order: skip or narrow the second run when growth changed no tiles, make the pass incremental, or move the macro tick to a worker if 3× speed needs more headroom.
 - Naval invasions, so island maps get wars too.
 - Population now levels off at ~17–18k with 7 towns (5 free plus 2 chartered). Letting towns build taller would lift it further; tried "redevelop small homes into apartments" and "modernise old buildings", but neither changed anything (few small homes are left, and modernisation already happens for free).
-- Gold still piles up: ~200–250k per big civ by tick 400, even after 75k of charters. Mercenaries only spend during wars. A steady peacetime sink (AI wonders, upkeep that grows with city size) would be the next step.
+- Gold: the peacetime sinks above cut big civs' piles by ~40% at tick 400 (to ~130–160k), but a civ whose towns are all full still banks some 1,500 Gold a tick, because income is floored at +0.2 and the budget can only absorb up to ~860. Next steps: let a full civ buy grain or found an overseas colony, and lift the 7-town limit for very rich civs.

@@ -14,8 +14,12 @@ import {
   aiTownCharterFee,
   chooseAiBuild,
   createEmptyCounts,
+  aiComfortableTreasury,
+  aiFestivalGold,
   hireAiMercenaries,
+  stepAiPeacetimeSpending,
 } from '../sim/civAi.ts';
+import { computeStreetFestivalBonuses } from '../sim/pantheon.ts';
 import type { CitySystemsReport } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import type { Civilization, StructureType } from '../types.ts';
@@ -252,6 +256,94 @@ describe('AI Gold sinks: town charters and mercenaries', () => {
     player.gold = 20000;
     player.relations[civ.id] = 'war';
     expect(hireAiMercenaries(w, player, 10, 80, 50)).toBe(0);
+  });
+});
+
+describe('AI peacetime Gold sinks: budget governor and grand festivals', () => {
+  /** An arena civ at peace with everyone, on a budget-review tick, with no festival running. */
+  function peacefulRich(pop: number, goldMult: number): { w: WorldState; civ: Civilization } {
+    const { w, civ } = aiArena();
+    for (const c of w.civs) {
+      if (c.id === civ.id) continue;
+      civ.relations[c.id] = c.relations[civ.id] = 'neutral';
+    }
+    civ.population = pop;
+    civ.gold = aiComfortableTreasury(pop) * goldMult;
+    civ.festivalTimer = 0;
+    civ.festivalCooldown = 0;
+    civ.budget = { roadsTransit: 100, firePolice: 100, educationHealth: 100, utilities: 100 };
+    w.totalTicks = AI_GROWTH_CFG.budgetEvery * 30;
+    return { w, civ };
+  }
+
+  it('a flush computer civ at peace raises every department budget step by step, capped', () => {
+    const { w, civ } = peacefulRich(5000, AI_GROWTH_CFG.budgetRaiseMult + 0.5);
+    civ.festivalCooldown = 999; // isolate the governor
+    expect(stepAiPeacetimeSpending(w, civ).budget).toBe('raised');
+    expect(civ.budget).toEqual({ roadsTransit: 110, firePolice: 110, educationHealth: 110, utilities: 110 });
+    for (let i = 0; i < 20; i++) {
+      w.totalTicks += AI_GROWTH_CFG.budgetEvery;
+      stepAiPeacetimeSpending(w, civ);
+    }
+    expect(Object.values(civ.budget!).every((v) => v === AI_GROWTH_CFG.budgetMax)).toBe(true);
+    // Off the review tick nothing changes
+    w.totalTicks += 1;
+    civ.gold = 0;
+    expect(stepAiPeacetimeSpending(w, civ).budget).toBeNull();
+  });
+
+  it('war or a thin treasury winds the budget back to 100, never below', () => {
+    const { w, civ } = peacefulRich(5000, 1.5); // between the treasury and the raise mark: hold
+    civ.festivalCooldown = 999;
+    civ.budget = { roadsTransit: 130, firePolice: 130, educationHealth: 130, utilities: 130 };
+    expect(stepAiPeacetimeSpending(w, civ).budget).toBeNull();
+    const enemy = w.civs.find((c) => c.id !== civ.id)!;
+    civ.relations[enemy.id] = enemy.relations[civ.id] = 'war';
+    civ.gold = aiComfortableTreasury(5000) * 10; // rich, but at war
+    expect(stepAiPeacetimeSpending(w, civ).budget).toBe('lowered');
+    expect(civ.budget.roadsTransit).toBe(120);
+    civ.relations[enemy.id] = enemy.relations[civ.id] = 'neutral';
+    civ.gold = 0; // poor
+    for (let i = 0; i < 10; i++) {
+      w.totalTicks += AI_GROWTH_CFG.budgetEvery;
+      stepAiPeacetimeSpending(w, civ);
+    }
+    expect(civ.budget).toEqual({ roadsTransit: 100, firePolice: 100, educationHealth: 100, utilities: 100 });
+  });
+
+  it('a very rich computer civ at peace pays Gold for a festival that costs far more than it pays back', () => {
+    const pop = 12000;
+    const { w, civ } = peacefulRich(pop, AI_GROWTH_CFG.festivalTriggerMult + 1);
+    const gold0 = civ.gold;
+    const price = aiFestivalGold(pop);
+    expect(stepAiPeacetimeSpending(w, civ).festivalGold).toBe(price);
+    expect(civ.gold).toBe(gold0 - price);
+    expect(civ.festivalTimer).toBeGreaterThan(0);
+    expect(civ.festivalCooldown).toBe(AI_GROWTH_CFG.festivalCooldownTicks);
+    // A net sink: the festival's own Gold bonus over its whole run pays back well under half the price
+    const payback = computeStreetFestivalBonuses(civ.deityAspect, pop).goldBonus * civ.festivalTimer!;
+    expect(payback).toBeLessThan(price / 2);
+    // Not again while it runs or cools down
+    expect(stepAiPeacetimeSpending(w, civ).festivalGold).toBe(0);
+  });
+
+  it('no festival below the trigger, at war, or for the player; the treasury is always kept', () => {
+    const pop = 12000;
+    const { w, civ } = peacefulRich(pop, AI_GROWTH_CFG.festivalTriggerMult - 0.2);
+    expect(stepAiPeacetimeSpending(w, civ).festivalGold).toBe(0);
+    civ.gold = aiComfortableTreasury(pop) * 10;
+    const enemy = w.civs.find((c) => c.id !== civ.id)!;
+    civ.relations[enemy.id] = enemy.relations[civ.id] = 'war';
+    expect(stepAiPeacetimeSpending(w, civ).festivalGold).toBe(0);
+    const player = w.civs.find((c) => c.id === w.chosenCivId)!;
+    player.population = pop;
+    player.gold = aiComfortableTreasury(pop) * 10;
+    player.festivalTimer = player.festivalCooldown = 0;
+    const playerBudget = JSON.stringify(player.budget ?? null);
+    expect(stepAiPeacetimeSpending(w, player)).toEqual({ budget: null, festivalGold: 0 });
+    expect(JSON.stringify(player.budget ?? null)).toBe(playerBudget);
+    // Price is always covered with the comfortable treasury left over
+    expect(aiFestivalGold(pop)).toBeLessThan(aiComfortableTreasury(pop) * (AI_GROWTH_CFG.festivalTriggerMult - 1));
   });
 });
 
