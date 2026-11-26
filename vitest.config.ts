@@ -51,6 +51,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
   'src/__tests__/e2e_update_suite.test.ts', // ~54 s: update-suite E2E (render, camera, miracles, whole-map chunks)
   'src/__tests__/buildingVariety.test.ts', // ~70 s: sweeps every AD5 building / civic variant for z-fighting and bounds
+  'src/__tests__/spatialSupplyChainOracle.test.ts', // ~40 s: showcase + organic sims checked call-by-call vs an oracle
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];
