@@ -42,7 +42,7 @@ import {
   type MegaWonderId,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
-import { formatCalendarDate } from '../sim/calendar.ts';
+import { formatGameDate } from '../sim/calendar.ts';
 import { scenarioTimeLeftLabel } from '../sim/scenarios.ts';
 import {
   SMART_CATEGORIES,
@@ -862,7 +862,7 @@ export class HudView {
     const eraDef = ERA_DEFS[chosen.era];
 
     this.cityNameLabel.textContent = state.worldName;
-    this.dateLabel.textContent = formatCalendarDate(state.year, state.month);
+    this.dateLabel.textContent = formatGameDate(state.paceYear, state.season);
     this.rushPhaseBadge.textContent = `${rush.icon} ${rush.label}`;
     this.eraBadge.textContent = eraDef.shortName;
 

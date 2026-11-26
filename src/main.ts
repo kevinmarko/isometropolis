@@ -512,7 +512,7 @@ function exportPhotoPostcard(): void {
   octx.font = `700 ${Math.round(18 * dpr)}px Inter, system-ui, sans-serif`;
   octx.textAlign = 'left';
   octx.fillText(
-    `${state.worldName} · Year ${state.year} · ${chosen.name} (Pop ${chosen.population})`,
+    `${state.worldName} · Year ${state.paceYear} · ${chosen.name} (Pop ${chosen.population})`,
     pad,
     outCanvas.height - Math.round(16 * dpr)
   );
@@ -521,7 +521,7 @@ function exportPhotoPostcard(): void {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `isometropolis-yr${state.year}.png`;
+    a.download = `isometropolis-yr${state.paceYear}.png`;
     a.click();
     URL.revokeObjectURL(url);
     hud.announce('Saved Isometric Postcard PNG');

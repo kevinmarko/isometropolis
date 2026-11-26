@@ -2,9 +2,10 @@
  * Source guard for the two clocks (docs/features/calendar-pacing.md; docs/reviews/calendar-pacing-review.md #3, #6;
  * docs/reviews/calendar-r2-review.md #6).
  *
- * `year` / `month` are the slow visible calendar (one year per ~2 h by default). Rules written in elapsed years
- * must read the pace clock (`paceYear` / `paceMonth`, one year per 12 ticks). The rest of the suite cannot catch a
- * rule on the wrong clock: src/test/vitestSetup.ts gives tests a 12-tick year, where both clocks are equal. PR #29's
+ * `year` / `month` are the slow season cycle (one cycle per ~1 h by default), never shown as a date. Rules written
+ * in elapsed years, and every year label, must read the pace clock (`paceYear` / `paceMonth`, one year per
+ * `paceYearTicks`, 96 ticks in production). The rest of the suite cannot catch a rule on the wrong clock:
+ * src/test/vitestSetup.ts gives tests a 12-tick season cycle and a 12-tick pace year, where both clocks are equal. PR #29's
  * building age shipped that way and was only caught by hand.
  *
  * So this test scans src/sim (rules) and src/ui, src/render, src/render3d and src/main.ts (labels only) for every
@@ -15,8 +16,9 @@
  * If it fails on your change:
  *   - an elapsed-time rule ("after N years", cooldowns, deadlines, ages, "years of war") -> read `paceYear` /
  *     `paceMonth` (or `ticksUntilPaceYear`, `describeCalendarSpan`);
- *   - a date label, a seasonal rule or calendar plumbing -> add the line to ALLOWED (sim) or LABELS (ui, render,
- *     main) with the reason, and set its `count`.
+ *   - a date label -> show `formatGameDate(paceYear, season)`, the one date format;
+ *   - a seasonal rule or calendar plumbing -> add the line to ALLOWED (sim) or LABELS (ui, render, main) with the
+ *     reason, and set its `count`.
  * The scan is textual: a read through an alias (`const k = 'year'; ctx[k]`) or a spread is out of its reach.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -44,8 +46,8 @@ const ALLOWED: Allowed[] = [
   { file: 'sim/engine.ts', count: 1, line: 'seasonForMonth(this.month)', why: 'season from the calendar' },
   { file: 'sim/engine.ts', count: 1, line: 'isSnowyWinter(this.worldSeed, winterYearAt(this.year,', why: 'visual snowy/mild winter pick follows the visible seasons' },
   { file: 'sim/engine.ts', count: 1, line: 'this.year++;', why: 'calendar year roll (advanceCalendars)' },
-  { file: 'sim/engine.ts', count: 4, line: 'year: this.year,', why: 'victory record, history sample label, toSnapshot, serialize' },
-  { file: 'sim/engine.ts', count: 3, line: 'month: this.month,', why: 'history sample label, toSnapshot, serialize' },
+  { file: 'sim/engine.ts', count: 2, line: 'year: this.year,', why: 'toSnapshot, serialize' },
+  { file: 'sim/engine.ts', count: 2, line: 'month: this.month,', why: 'toSnapshot, serialize' },
   { file: 'sim/engine.ts', count: 1, line: 'this.year = snap.year', why: 'restoreFromSnapshot' },
   { file: 'sim/engine.ts', count: 1, line: 'this.month = typeof snap.month', why: 'restoreFromSnapshot' },
   { file: 'sim/engine.ts', count: 1, line: 'Math.floor(this.month) || 1', why: 'old-save migration: the old calendar was the pace clock' },
@@ -56,14 +58,7 @@ const ALLOWED: Allowed[] = [
     line: 'Number.isFinite(ctx.paceYear) ? ctx.paceYear : Number.isFinite(ctx.year) ? ctx.year : 1',
     why: 'building age reads paceYear; `year` is only a fallback for fixtures without a pace clock',
   },
-  // Date labels.
-  { file: 'sim/engine.ts', count: 1, line: 'in Year ${this.year}!', why: 'victory chronicle text' },
-  { file: 'sim/engine.ts', count: 1, line: '(Year ${world.year})', why: 'restore chronicle text' },
-  { file: 'sim/regional.ts', count: 1, line: 'In Year ${ctx.year}', why: "World's Fair dilemma text" },
-  { file: 'sim/regional.ts', count: 1, line: "Pick<WorldContext, 'year' | 'tiles'>", why: "evaluateMilestoneDilemma, for the text above" },
-  { file: 'sim/warfare.ts', count: 1, line: 'slot.foundYear = ctx.year;', why: 'relic label' },
-  { file: 'sim/warfare.ts', count: 1, line: 'startedYear: ctx.year,', why: 'war metadata, never read' },
-  { file: 'sim/diplomacy.ts', count: 1, line: 'startedYear: ctx.year,', why: 'metadata, never read' },
+  // No date labels: every year shown to players is the pace year (formatGameDate), so labels read paceYear.
 ];
 
 /**
@@ -71,19 +66,17 @@ const ALLOWED: Allowed[] = [
  * adjust them here.
  */
 const LABELS: Allowed[] = [
-  { file: 'main.ts', count: 2, line: 'state.year', why: 'screenshot caption and file name' },
-  { file: 'ui/hud.ts', count: 1, line: 'formatCalendarDate(state.year, state.month)', why: 'date label' },
-  { file: 'ui/modals.ts', count: 1, line: 'formatCalendarDate(s.year, s.month)', why: 'history sample date label' },
-  { file: 'ui/modals.ts', count: 1, line: 'year: state.year,', why: 'live history sample label' },
-  { file: 'ui/modals.ts', count: 1, line: 'month: state.month,', why: 'live history sample label' },
+  // Every year shown to players is the pace year; these read `.year` on a history sample or the victory record, which
+  // store the pace year (older samples: see HistorySample.year).
+  { file: 'ui/modals.ts', count: 1, line: 'seasonForMonth(s.month)', why: 'older history samples: season from their stored month' },
+  { file: 'ui/modals.ts', count: 1, line: 'formatGameDate(s.year, season)', why: 'history sample date label (pace year)' },
   {
     file: 'ui/modals.ts',
     count: 1,
     line: 'lastRaw.year === state.paceYear',
     why: 'old samples without a tick stored the pace year in `year`; compares against the pace clock on purpose',
   },
-  { file: 'ui/modals.ts', count: 1, line: 'Yr ${state.victory.year}', why: 'victory record label' },
-  { file: 'ui/modals.ts', count: 1, line: 'formatCalendarDate(state.year, state.month)', why: 'Calendar Pace "Today" label' },
+  { file: 'ui/modals.ts', count: 1, line: 'Yr ${state.victory.year}', why: 'victory record label (stores the pace year)' },
 ];
 
 const LINE_PATTERNS: RegExp[] = [
@@ -218,8 +211,8 @@ describe('calendar clock guard', () => {
     expect(simFiles.length).toBeGreaterThan(20);
     expect(
       checkAllowlist(simFiles, ALLOWED),
-      'These read the slow visible calendar (~2 h per year). Elapsed-time rules must use paceYear / paceMonth; ' +
-        'for a label or seasonal rule, add the line to ALLOWED (with its count) in calendarClockGuard.test.ts.'
+      'These read the slow season cycle (~1 h per cycle). Elapsed-time rules and year labels must use paceYear / ' +
+        'paceMonth; for seasonal plumbing, add the line to ALLOWED (with its count) in calendarClockGuard.test.ts.'
     ).toEqual([]);
   });
 

@@ -35,7 +35,7 @@ import {
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { subjugateVassal } from './warfare.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
-import { CLASSIC_YEAR_TICKS, describeCalendarSpan } from './calendar.ts';
+import { describeCalendarSpan } from './calendar.ts';
 import {
   AiRivalryState,
   AiWarRecord,
@@ -810,8 +810,8 @@ export function endWarBookkeeping(ctx: WorldContext, a: Civilization, b: Civiliz
 /** Treaty: back to neutral, truce on both sides, chronicle. `suedBy` names the side that asked for peace. */
 export function makeAiPeace(ctx: WorldContext, a: Civilization, b: Civilization, suedBy: Civilization | null): void {
   const rec = a.aiRivalry?.wars[b.id] ?? b.aiRivalry?.wars[a.id];
-  // Told in calendar words for this world's year length ("3 years" on the classic calendar, "4 months" on 90 min).
-  const span = describeCalendarSpan(rec ? ctx.totalTicks - rec.startTick : ctx.yearLengthTicks, ctx.yearLengthTicks);
+  // Told in pace (gameplay) years, the year on the HUD: "3 years" is 288 ticks in production, 36 on a 12-tick year.
+  const span = describeCalendarSpan(rec ? ctx.totalTicks - rec.startTick : ctx.paceYearTicks, ctx.paceYearTicks);
   a.relations[b.id] = 'neutral';
   b.relations[a.id] = 'neutral';
   endWarBookkeeping(ctx, a, b);
@@ -844,8 +844,9 @@ function proposePeaceToPlayer(
     endWarBookkeeping(ctx, civ, player);
     return;
   }
-  // Indemnity per pace year of war (12 ticks each, sim/calendar.ts): a balance rule, so not the visible calendar.
-  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / CLASSIC_YEAR_TICKS));
+  // Indemnity per pace year of war (`paceYearTicks`, 96 in production; sim/calendar.ts): a yearly rule, so it follows
+  // the gameplay year shown on the HUD, not the season cycle.
+  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / ctx.paceYearTicks));
   const purse = Math.max(0, civ.gold) * cfg.indemnityMaxPurseShare;
   const indemnity =
     kind === 'sues'
