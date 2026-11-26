@@ -402,6 +402,8 @@ interface CachedTransitSpline {
    * one timetable: their vehicles are spaced evenly across the combined fleet so they never stack on one track.
    */
   routeKey: string;
+  /** True when the line runs the canonical route backwards (its endpoints sort after the far end's). */
+  reversed: boolean;
   groupBase: number;
   groupTotal: number;
   groupPhase: number;
@@ -448,6 +450,7 @@ export class TransitManager {
   private readonly unitTracks = new Map<number, UnitTrack>();
   private transitSplines: CachedTransitSpline[] = [];
   private lastLineCount = -1;
+  private lastLinesVersion = -1;
   private lastDirtyVersion = -1;
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
@@ -465,6 +468,7 @@ export class TransitManager {
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.lastDirtyVersion = -1;
+    this.lastLinesVersion = -1;
   }
 
   public dispose(): void {
@@ -474,12 +478,16 @@ export class TransitManager {
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.lastDirtyVersion = -1;
+    this.lastLinesVersion = -1;
   }
 
   private rebuildTransitSplinesIfNeeded(state: WorldState, mesh: TerrainMeshCache): void {
     const lineCount = state.transitLines.length;
+    // Line edits (colour, fleet, stops, consist) change no tile; WorldState.transitLinesVersion marks them
+    const linesVersion = (state as { transitLinesVersion?: number }).transitLinesVersion ?? 0;
     if (
       this.lastStateRef === state &&
+      this.lastLinesVersion === linesVersion &&
       this.lastTilesRef === state.tiles &&
       this.lastDirtyVersion === state.renderDirtyVersion &&
       this.lastLineCount === lineCount
@@ -490,6 +498,7 @@ export class TransitManager {
     this.lastTilesRef = state.tiles;
     this.lastDirtyVersion = state.renderDirtyVersion;
     this.lastLineCount = lineCount;
+    this.lastLinesVersion = linesVersion;
     this.transitSplines.length = 0;
     this.lineTint.clear();
 
@@ -530,10 +539,17 @@ export class TransitManager {
       if (pts.length < 2) continue;
       const first = pts[0];
       const last = pts[pts.length - 1];
-      // Route shape hash too, so two different routes between the same endpoints never share a timetable
+      // Route shape hash too, so two different routes between the same endpoints never share a timetable.
+      // Direction-independent: A->B and B->A on one track hash alike and share one timetable (see `reversed`).
+      const reversed = first[0] > last[0] || (first[0] === last[0] && first[1] > last[1]);
+      const ea = reversed ? last : first;
+      const eb = reversed ? first : last;
       let shape = 0;
-      for (let k = 0; k < pts.length; k++) shape = (Math.imul(shape, 31) + Math.round(pts[k][0] * 2) * 1031 + Math.round(pts[k][1] * 2)) | 0;
-      const routeKey = `${line.mode}|${first[0]},${first[1]}|${last[0]},${last[1]}|${pts.length}|${shape}`;
+      for (let k = 0; k < pts.length; k++) {
+        const p = pts[reversed ? pts.length - 1 - k : k];
+        shape = (Math.imul(shape, 31) + Math.round(p[0] * 2) * 1031 + Math.round(p[1] * 2)) | 0;
+      }
+      const routeKey = `${line.mode}|${ea[0]},${ea[1]}|${eb[0]},${eb[1]}|${pts.length}|${shape}`;
 
       const layerHint: LayerHint = line.mode === 'ferry' ? 'water' : isRailMode(line.mode) ? 'rail' : 'surface';
 
@@ -564,6 +580,7 @@ export class TransitManager {
         maxS,
         turnsAtTerminus: line.mode === 'bus' || line.mode === 'ferry',
         routeKey,
+        reversed,
         groupBase: 0,
         groupTotal: 1,
         groupPhase: i * 0.37,
@@ -857,7 +874,8 @@ export class TransitManager {
       const rail = isRailMode(mode);
       const cycle = ts.profile.cycle;
       // Even headway: vehicles share one timetable offset by cycle / fleet (never bunch); lines are de-synced.
-      const lineOffset = ts.groupPhase * cycle;
+      // A reversed line on the same corridor runs half a cycle behind so the two directions never bunch
+      const lineOffset = (ts.groupPhase + (ts.reversed ? 0.5 : 0)) * cycle;
       const slots = Math.max(ts.groupTotal, ts.groupBase + desired);
 
       for (let v = 0; v < remaining; v++) {
