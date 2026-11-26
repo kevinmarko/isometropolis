@@ -115,6 +115,8 @@ import {
   computeRegionalCompetition,
   getBilateralTradeMultiplier,
   getStandingWith,
+  isSanctionActiveBetween,
+  SANCTION_TRADE_ROUTE_MULT,
   stepDiplomacyAndCompetitionTick,
 } from './diplomacy.ts';
 import {
@@ -1833,6 +1835,7 @@ export class WorldState implements WorldContext {
               : 3.5 + (a.era + b.era) * 0.5;
         const allianceMult = rel === 'alliance' ? 1.25 : 1.0;
         const diploTradeMult = getBilateralTradeMultiplier(a, b);
+        const sanctionBaked = isSanctionActiveBetween(a, b);
         const relicMult =
           mode === 'sea' && (a.id === this.chosenCivId || b.id === this.chosenCivId)
             ? chosenSeaMult
@@ -1848,6 +1851,13 @@ export class WorldState implements WorldContext {
           mode,
           goldPerTick: Number((base * allianceMult * relicMult * diploTradeMult).toFixed(1)),
           active: !seaBlocked,
+          ...(sanctionBaked
+            ? {
+                unsanctionedGoldPerTick: Number(
+                  ((base * allianceMult * relicMult * diploTradeMult) / SANCTION_TRADE_ROUTE_MULT).toFixed(1)
+                ),
+              }
+            : {}),
         });
       }
     }

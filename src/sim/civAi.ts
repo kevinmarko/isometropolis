@@ -2063,9 +2063,7 @@ function computeRawYields(
       sys.goodsDemanded,
       deityMods.seaportGoldMult *
         (stat.hasPoseidonHarbor ? 1.25 : 1.0) *
-        (civ.seaportCharterMult ?? 1.0) *
-        macroSeaportMult *
-        sanctions.exportDragMult
+        (civ.seaportCharterMult ?? 1.0)
     );
 
   let contractGold = 0;
