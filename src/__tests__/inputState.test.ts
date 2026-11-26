@@ -56,6 +56,24 @@ describe('input state: held keys', () => {
   });
 });
 
+describe('input state: loading a world', () => {
+  it('Load from browser storage drops the old world selection and preview, as a dialog load does', () => {
+    const at = mainSrc.indexOf('loadFromLocalStorage: () => {');
+    expect(at).toBeGreaterThan(0);
+    const body = mainSrc.slice(at, mainSrc.indexOf('return true;', at));
+    for (const reset of [
+      'selectedTile = null',
+      'hoverTile = null',
+      'previewTiles = []',
+      'currentCorridorPlan = null',
+      'selectedUnitIds.clear()',
+      'hud.setSelectedSquadCount(0, state)',
+    ]) {
+      expect(body, reset).toContain(reset);
+    }
+  });
+});
+
 describe('input state: road-only modes stay on roads', () => {
   it('the Block Ring toggle only shapes Smart Road drags, so rail / highway keep end-snapping', () => {
     expect(fnBody('updatePreview')).toContain(

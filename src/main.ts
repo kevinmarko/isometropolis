@@ -379,6 +379,18 @@ const modals = new ModalsController({
         return false;
       }
       state = WorldState.deserialize(raw);
+      // As replaceState does: the old world's pinned tile, ghost preview and squad ids mean nothing in this one
+      // (a kept squad id could order a different unit of the loaded world).
+      hoverTile = null;
+      selectedTile = null;
+      previewTiles = [];
+      previewCostFaith = 0;
+      previewLabel = '';
+      previewDetails = null;
+      currentCorridorPlan = null;
+      selectedUnitIds.clear();
+      hud.setSelectedSquadCount(0, state);
+      hud.updateInspector(null, state, routeQueryActive);
       const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
       centerCameraOnTile(cam, cap.x, cap.y);
       syncHudPlannerToggles();
