@@ -45,6 +45,9 @@ function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
 }
 
+/** Seconds an idle cargo ship with no reachable trade target waits before searching again. */
+export const CARGO_SHIP_RETRY_S = 2.0;
+
 function tileAt(tiles: Tile[][], fx: number, fy: number): Tile | null {
   const tx = Math.floor(fx);
   const ty = Math.floor(fy);
@@ -1719,6 +1722,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     }
 
     if (u.state === 'idle' || u.railDestX === undefined || u.railDestY === undefined) {
+      // findCargoShipTargets is a water BFS over up to the whole map: an idle ship (e.g. one whose last search found
+      // nowhere to go) waits out its stateTimer, counted down for every unit at the top of the unit loop, first.
+      if (u.state === 'idle' && u.stateTimer > 0) return;
       const targets = findCargoShipTargets(ctx, civ.id, { x: homePort.x, y: homePort.y });
       if (targets.length > 0) {
         const picked = targets[u.id % targets.length];
@@ -1726,7 +1732,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         u.railDestY = picked.y;
         u.state = 'move';
       } else {
-        u.stateTimer = 2.0;
+        u.railDestX = undefined;
+        u.railDestY = undefined;
+        u.state = 'idle';
+        u.stateTimer = CARGO_SHIP_RETRY_S;
       }
     } else {
       const destX = u.railDestX;
