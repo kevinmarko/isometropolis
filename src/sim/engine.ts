@@ -498,6 +498,12 @@ const LEGACY_CLASSIC_DILEMMA_GOLD_COST: Record<string, number | undefined> = {
   charter_fleet: 25,
 };
 
+/** Options for a new world (see the WorldState constructor). */
+export interface WorldOptions {
+  /** false: no computer civilizations (solo city building). Default true. */
+  rivals?: boolean;
+}
+
 export class WorldState implements WorldContext {
   public static readonly WARFARE_PACING_DEFS = WARFARE_PACING_DEFS;
   public static readonly WARFARE_PACING_ORDER = WARFARE_PACING_ORDER;
@@ -624,7 +630,11 @@ export class WorldState implements WorldContext {
   /** The seed the world was created with. Feeds the visual-only snowy/mild winter pick (sim/seasons.ts). */
   public worldSeed = 2026;
 
-  constructor(preset: MapPreset = 'living_pantheon', seed = 2026, skipInit = false) {
+  /**
+   * @param opts.rivals false starts a solo world: only the player's civilization, no computer civs (pure city
+   *   building). Barbarian raids are separate and follow the Raids crisis switch.
+   */
+  constructor(preset: MapPreset = 'living_pantheon', seed = 2026, skipInit = false, opts: WorldOptions = {}) {
     this.worldSeed = seed;
     this.randFn = mulberry32(seed);
     if (skipInit) {
@@ -634,7 +644,10 @@ export class WorldState implements WorldContext {
     }
     const { tiles, spawns } = createWorldMap(preset, seed);
     this.tiles = tiles;
-    this.civs = createInitialCivs(spawns);
+    const civs = createInitialCivs(spawns);
+    // The player's civ is the first preset (id 1); a solo world keeps only it.
+    this.civs = opts.rivals === false ? civs.filter((c) => c.id === this.chosenCivId) : civs;
+    if (opts.rivals === false) for (const c of this.civs) c.relations = {};
 
     if (preset === 'living_pantheon') {
       this.worldName = 'Pantheon Valley';

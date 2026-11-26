@@ -653,6 +653,8 @@ export class HudView {
     const civButtons = document.querySelectorAll<HTMLButtonElement>('#civ-selector button[data-civ]');
     for (const btn of civButtons) {
       btn.setAttribute('aria-pressed', String(Number(btn.dataset.civ) === state.chosenCivId));
+      // A solo world (no rival civilizations) has no Azurea or Sylvan to switch to.
+      btn.hidden = !state.getCiv(Number(btn.dataset.civ));
     }
     this.chosenCardTitle.textContent = `${chosen.name} Patronage`;
     this.autoBuildSwitch.checked = chosen.autoBuild;

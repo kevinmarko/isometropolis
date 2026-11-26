@@ -181,6 +181,10 @@ export interface ModalsDependencies {
   loadFromLocalStorage: () => boolean;
 }
 
+
+/** The World dialog's "Rival civilizations" choice for newly generated maps; kept while the page is open. */
+let newWorldRivals = true;
+
 export class ModalsController {
   private pantheonDialog = document.getElementById('pantheon-dialog') as HTMLDialogElement;
   private pantheonBody = document.getElementById('pantheon-dialog-body')!;
@@ -2877,6 +2881,10 @@ export class ModalsController {
 
       <section class="modal-section">
         <h3>Generate New ${MAP_SIZE}×${MAP_SIZE} World (${(MAP_SIZE * MAP_SIZE).toLocaleString()} Tiles)</h3>
+        <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin-bottom:6px;" title="Untick for pure city building: your civilization alone, no computer players. Barbarian raids follow the Raids switch under Crises.">
+          <input type="checkbox" id="chk-new-world-rivals" ${newWorldRivals ? 'checked' : ''} />
+          <span>⚔️ Rival civilizations (computer players) on the maps below</span>
+        </label>
         <div class="preset-grid">
           <button type="button" id="btn-load-sc3k-showcase" class="primary-btn">🏙️ SimCity 3000 Showcase Metropolis</button>
           <button type="button" class="secondary-btn" data-preset="living_pantheon">🏛️ Pantheon Valley (Bustling Start)</button>
@@ -2954,6 +2962,11 @@ export class ModalsController {
     // New worlds use the player's calendar pace (not the current world's, which is Classic during a scenario).
     const keepYearLength = CALENDAR_DEFAULTS.playerYearLengthTicks ?? CALENDAR_DEFAULTS.yearLengthTicks;
 
+    const rivalsChk = document.getElementById('chk-new-world-rivals') as HTMLInputElement | null;
+    rivalsChk?.addEventListener('change', () => {
+      newWorldRivals = rivalsChk.checked;
+    });
+
     this.worldBody.querySelectorAll<HTMLButtonElement>('[data-scenario-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const sid = btn.dataset.scenarioId as ScenarioId;
@@ -2976,7 +2989,7 @@ export class ModalsController {
       btn.addEventListener('click', () => {
         const preset = btn.dataset.preset as MapPreset;
         const seed = Math.floor(Date.now() % 100000);
-        const next = new WorldState(preset, seed);
+        const next = new WorldState(preset, seed, false, { rivals: newWorldRivals });
         next.setYearLengthTicks(keepYearLength);
         this.deps.replaceState(next, preset);
         void closeTopLayer(this.worldDialog);
