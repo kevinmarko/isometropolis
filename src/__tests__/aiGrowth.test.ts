@@ -5,6 +5,7 @@
  * assertions use wide margins.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { yieldToEventLoop } from './support/eventLoop.ts';
 import {
   AI_GROWTH_CFG,
   aiMaxAgentsPerCiv,
@@ -252,7 +253,7 @@ describe('AI pays wood/stone shortfalls with Gold', () => {
 });
 
 describe('AI growth in a whole world', () => {
-  it('computer civs build far more than the old one-per-two-ticks pace and spread to more towns', () => {
+  it('computer civs build far more than the old one-per-two-ticks pace and spread to more towns', async () => {
     const w = new WorldState();
     const ticks = 150;
     const structures = (id: number): number => {
@@ -264,7 +265,10 @@ describe('AI growth in a whole world', () => {
     };
     const ais = w.civs.filter((c) => c.id !== w.chosenCivId);
     const start = new Map(ais.map((c) => [c.id, structures(c.id)]));
-    for (let i = 0; i < ticks; i++) w.stepWorldTick();
+    for (let i = 0; i < ticks; i++) {
+      await yieldToEventLoop(); // one event-loop turn per tick: see support/eventLoop.ts
+      w.stepWorldTick();
+    }
     const oldMax = ticks / 2; // one structure per second tick
     for (const c of ais) {
       expect(structures(c.id) - (start.get(c.id) ?? 0), `civ ${c.id}`).toBeGreaterThan(oldMax * 1.3);
@@ -349,10 +353,14 @@ describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
     }
   };
 
-  beforeAll(() => {
+  // async with a yield per tick: 300 synchronous ticks blocked the worker's event loop for ~86 s on a 2-core machine,
+  // past vitest's fixed 60 s worker RPC timeout ("Timeout calling onTaskUpdate"). The afterEach yield in
+  // src/test/vitestSetup.ts runs between tests, never inside a hook.
+  beforeAll(async () => {
     w = new WorldState('living_pantheon', 2026);
     let parks = playerPlacements(w, 0).parks;
     for (let i = 0; i < 300; i++) {
+      await yieldToEventLoop();
       w.stepWorldTick();
       const p = playerPlacements(w, parks);
       playerBuilds += p.placed;
