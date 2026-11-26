@@ -143,6 +143,7 @@ import {
   tickBondsForCiv,
 } from './finance.ts';
 import {
+  applyFlatTaxRate,
   cloneMacroCycle,
   createInitialMacroCycle,
   depositReserveFund,
@@ -1116,7 +1117,7 @@ export class WorldState implements WorldContext {
       const offCount = CRISIS_KINDS.filter((k) => !isCrisisEnabled(this, k)).length;
       this.addChronicle(
         offCount === CRISIS_KINDS.length
-          ? '🌿 Crises off — relaxed mode: no blackouts, stockouts, raids, AI wars on you or plagues.'
+          ? '🌿 Crises off — relaxed mode: no blackouts, stockouts, raids, AI wars on you or disasters (plague, blight, floods).'
           : offCount > 0
             ? `🌿 Crisis settings updated: ${offCount} of ${CRISIS_KINDS.length} crisis types are off.`
             : '⚠️ All crises are back on.',
@@ -1157,7 +1158,7 @@ export class WorldState implements WorldContext {
   public setTaxRate(civId: number, rate: number): number {
     const c = this.getCiv(civId);
     if (!c) return 9;
-    c.taxRate = Math.max(4, Math.min(16, Math.round(rate)));
+    applyFlatTaxRate(c, rate); // also moves a split R/C/I policy, which is what income reads once it exists
     evaluateCitySystems(this, { reuseBorders: true });
     return c.taxRate;
   }
@@ -1985,6 +1986,8 @@ export class WorldState implements WorldContext {
       t.waterPipe = false;
     }
     t.historic = false;
+    t.builtYear = undefined; // a rebuilt lot is a new building: neighborhoods.ts re-stamps its age
+    t.blightLevel = 0;
     t.breached = false;
     t.blockaded = false;
     t.drawbridgeOpen = false;

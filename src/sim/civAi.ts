@@ -2189,7 +2189,10 @@ function computeRawYields(
   const regionalCompGold = civ.regionalCompetition?.competitionGoldPerTick ?? 0;
   const peakingFuelCost = civ.utilityPeakReport?.peakingFuelCostGold ?? 0;
   const rawMobilizationCost = civ.hazardReport?.mobilizationUpkeepGold ?? 0;
-  const mobilizationCost = civ.gold >= rawMobilizationCost ? rawMobilizationCost : 0;
+  // Checked together with the peaking fuel bill so the two can't jointly push the treasury negative. An unpaid
+  // mode is stood down to Standby before the next hazard roll (disasters.ts standDownUnpaidEmergencyModes).
+  const mobilizationCost =
+    civ.gold >= rawMobilizationCost + peakingFuelCost ? rawMobilizationCost : 0;
   const baseNetGold =
     commercialGold +
     industrialAndCivicGold +

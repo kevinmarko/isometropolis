@@ -335,6 +335,8 @@ export interface CityDistrict {
   policies: DistrictPolicies;
   archTheme?: DistrictArchTheme;
   congestionTier?: CongestionPricingTier;
+  /** `totalTicks` until which an Urban Renewal Grant shields this district from new blight. */
+  renewalUntilTick?: number;
 }
 
 export interface TransitLine {
@@ -1281,6 +1283,8 @@ export interface WeatherCell {
   radius: number;
   duration: number;
   maxDuration: number;
+  /** Natural storms (disasters.ts) end at this `totalTicks`, so they also expire in headless tick-only runs. */
+  expiresAtTick?: number;
 }
 
 export type EffectType =

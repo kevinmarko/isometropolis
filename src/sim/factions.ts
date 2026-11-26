@@ -11,6 +11,7 @@ import { createDefaultBudget } from './constants.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { applyFlatTaxRate, getTaxFactionDeltas } from './macroFinance.ts';
 import {
   ActiveCharterBuff,
   CivicDilemma,
@@ -690,6 +691,25 @@ export function evaluateCivilizationFactions(
     };
   };
 
+  // Split-sector & Land-Value Tax reactions (on top of the flat-rate merchant reaction above), once the realm
+  // uses a split tax schedule: high business tax or LVT irks merchants, LVT pleases commuters and ecologists.
+  if (civ.taxPolicy) {
+    const td = getTaxFactionDeltas(civ.taxPolicy);
+    const tag = (lvt: number) => (lvt > 0 ? `${lvt}% LVT schedule` : 'split tax schedule');
+    if (td.merchants !== 0) {
+      merchantsEq += td.merchants;
+      (td.merchants > 0 ? merchantPos : merchantNeg).push(tag(civ.taxPolicy.landValueTaxPct));
+    }
+    if (td.commuters !== 0) {
+      commutersEq += td.commuters;
+      (td.commuters > 0 ? commuterPos : commuterNeg).push(tag(civ.taxPolicy.landValueTaxPct));
+    }
+    if (td.ecologists !== 0) {
+      ecologistsEq += td.ecologists;
+      (td.ecologists > 0 ? ecoPos : ecoNeg).push(tag(civ.taxPolicy.landValueTaxPct));
+    }
+  }
+
   return {
     merchants: buildStanding(
       'merchants',
@@ -953,7 +973,7 @@ export function evaluateReactiveCouncilCrisis(
   sysOpt?: CitySystemsReport
 ): CivicDilemma | null {
   if (!civ.isAlive) return null;
-  // Reactive Council Crises are switched off with the "Plagues & Council Crises" crisis setting.
+  // Reactive Council Crises are switched off with the "Disasters, Plague & Blight" crisis setting.
   if (!isCrisisEnabled(ctx, 'disasters')) return null;
   if (ctx.totalTicks < 8) return null;
   if ((civ.crisisCooldown ?? 0) > 0) return null;
@@ -1146,7 +1166,7 @@ export function applyCouncilCrisisResolution(
 
     // --- guild_tax_revolt ---
     case 'cut_tax_free_trade': {
-      civ.taxRate = clamp(Math.min(10, (civ.taxRate ?? 9) - 3), 4, 16);
+      applyFlatTaxRate(civ, Math.min(10, (civ.taxRate ?? 9) - 3));
       upsertCharterBuff(civ, {
         id: 'charter_free_trade_guild',
         label: 'Free-Trade Guild Charter',
@@ -1156,7 +1176,7 @@ export function applyCouncilCrisisResolution(
       break;
     }
     case 'merchant_rebates': {
-      civ.taxRate = clamp((civ.taxRate ?? 9) - 1, 4, 16);
+      applyFlatTaxRate(civ, (civ.taxRate ?? 9) - 1);
       upsertCharterBuff(civ, {
         id: 'charter_merchant_rebate',
         label: 'Commercial Tariff Rebate',
