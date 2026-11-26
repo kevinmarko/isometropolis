@@ -41,6 +41,13 @@ export const AI_RIVALRY_CFG = {
   /** No AI war declarations before this world tick or before this era. */
   minWarTick: 40,
   minWarEra: 2,
+  /**
+   * New-game grace: no AI civ declares war on the player's civ before this world tick (about 4 min at 1x). Applies
+   * to the showcase and to organic starts alike (both begin at tick 0); loaded games past it are unaffected. It only
+   * protects the player; AI-vs-AI wars still follow `minWarTick`. Kept local on purpose so a later world-tension
+   * pacing setting can raise or replace it.
+   */
+  newGamePlayerGraceTick: 180,
 
   // ---- Tension growth per evaluation (multiplied by the doctrine factor) ----
   /** Toward the "main rival": the highest-scoring living civ we are not allied with. */
@@ -91,6 +98,12 @@ export const AI_RIVALRY_CFG = {
   exhaustionWinningRelief: 2,
   /** Sue for peace when own strength drops below this share of the enemy's. */
   sueForPeaceStrengthRatio: 0.35,
+  /** Gifts and envoys end an AI's war only once the war is this old and the AI is exhausted or outmatched... */
+  peaceExhaustion: 60,
+  peaceStrengthRatio: 0.8,
+  /** ...or when the offered gold is at least this share of the aggressor's treasury (min `peaceMinGold`). */
+  peaceGoldShare: 0.25,
+  peaceMinGold: 300,
   /** Ticks both sides refuse to declare on each other after a treaty. */
   truceTicks: 60,
   /** Tension toward the former enemy after a treaty. */
@@ -732,6 +745,24 @@ export function makeAiPeace(ctx: WorldContext, a: Civilization, b: Civilization,
   ctx.addChronicle(text, involvesPlayer ? 'good' : 'info', a.capital ?? b.capital ?? undefined);
 }
 
+/**
+ * Does an AI that declared war on the player accept a peace offer (a gift or envoy) right now? Wars the player
+ * started, or that the AI did not start, are not gated. Otherwise the AI accepts when it is exhausted
+ * (`peaceExhaustion`) or outmatched (`peaceStrengthRatio`) and the war has run `minWarTicks`, or when `offerGold`
+ * covers a share of its treasury. A token gift therefore cannot switch off a war the AI is winning.
+ */
+export function aiAcceptsPeaceOffer(ctx: WorldContext, ai: Civilization, player: Civilization, offerGold: number): boolean {
+  const rec = ai.aiRivalry?.wars[player.id];
+  if (!rec || !rec.aggressor) return true;
+  const cfg = AI_RIVALRY_CFG;
+  const price = Math.max(cfg.peaceMinGold, ai.gold * cfg.peaceGoldShare);
+  if (offerGold >= price) return true;
+  if (ctx.totalTicks - rec.startTick < cfg.minWarTicks) return false;
+  const myStr = getCivMilitaryStrength(ctx, ai.id);
+  const enStr = getCivMilitaryStrength(ctx, player.id);
+  return rec.exhaustion >= cfg.peaceExhaustion || (enStr > 0 && myStr < enStr * cfg.peaceStrengthRatio);
+}
+
 /** Make the AI's war records match its relations (wars started elsewhere, wars ended elsewhere). */
 function syncWarRecords(ctx: WorldContext, civ: Civilization, state: AiRivalryState): void {
   for (const key of Object.keys(state.wars)) {
@@ -819,6 +850,7 @@ function considerDeclaration(
   const cfg = AI_RIVALRY_CFG;
   if (civ.doctrine === 'peaceful' || civ.vassalOf != null) return null;
   if (ctx.totalTicks < cfg.minWarTick || civ.era < cfg.minWarEra) return null;
+  const playerGrace = ctx.totalTicks < cfg.newGamePlayerGraceTick;
   if (!civ.capital) return null;
   for (const other of ctx.civs) {
     if (other.id !== civ.id && other.isAlive && civ.relations[other.id] === 'war') return null; // one war at a time
@@ -832,6 +864,7 @@ function considerDeclaration(
   for (const other of ctx.civs) {
     if (other.id === civ.id || !other.isAlive || isVassalPair(civ, other)) continue;
     if (civ.cities.length === 0 || other.cities.length === 0) continue;
+    if (playerGrace && other.id === ctx.chosenCivId) continue;
     const rel = civ.relations[other.id] ?? 'neutral';
     if (rel !== 'neutral' && rel !== 'trade') continue;
     if (ctx.totalTicks < (state.truceUntil[other.id] ?? 0)) continue;
