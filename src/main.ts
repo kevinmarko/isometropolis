@@ -1581,10 +1581,13 @@ minimapCanvas.addEventListener('pointerdown', (e) => {
 minimapCanvas.addEventListener('pointermove', (e) => {
   if (minimapDragging) panFromMinimapEvent(e);
 });
-minimapCanvas.addEventListener('pointerup', (e) => {
+function endMinimapDrag(e: PointerEvent): void {
   minimapDragging = false;
   if (minimapCanvas.hasPointerCapture(e.pointerId)) minimapCanvas.releasePointerCapture(e.pointerId);
-});
+}
+minimapCanvas.addEventListener('pointerup', endMinimapDrag);
+// Without this a cancelled touch / pen drag left minimapDragging set, and plain hovering kept moving the camera.
+minimapCanvas.addEventListener('pointercancel', endMinimapDrag);
 
 // Keyboard Shortcuts (WASD free for camera!)
 window.addEventListener('keydown', (e) => {
@@ -1814,6 +1817,7 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => {
   keysPressed.clear();
   cancelPointerGestures(true);
+  minimapDragging = false;
 });
 
 // Initial HUD Sync & 60 FPS Game Loop

@@ -34,6 +34,12 @@ describe('input state: nothing stays stuck', () => {
     }
     expect(cancel).toContain('updatePreview()');
   });
+
+  it('a cancelled or blurred minimap drag stops panning', () => {
+    expect(mainSrc).toContain("minimapCanvas.addEventListener('pointercancel', endMinimapDrag);");
+    const at = mainSrc.indexOf("window.addEventListener('blur'");
+    expect(mainSrc.slice(at, mainSrc.indexOf('});', at))).toContain('minimapDragging = false');
+  });
 });
 
 describe('input state: held keys', () => {
