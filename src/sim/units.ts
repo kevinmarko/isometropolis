@@ -474,23 +474,53 @@ function findNearestTile(
   radius: number,
   pred: (t: Tile) => boolean
 ): Tile | null {
-  let best: Tile | null = null;
-  let bestDist = Infinity;
+  // Same answer as a row-major scan of the square keeping the first strictly nearer hit: least distance, ties to
+  // the least (y, x). Rows and columns go outward from the origin and stop once a leg alone exceeds the best
+  // distance (hypot is never below either leg), and `pred` (pure) only runs on tiles that could still win.
   const minX = Math.max(0, Math.floor(ox - radius));
   const maxX = Math.min(MAP_SIZE - 1, Math.ceil(ox + radius));
   const minY = Math.max(0, Math.floor(oy - radius));
   const maxY = Math.min(MAP_SIZE - 1, Math.ceil(oy + radius));
+  if (!(minX <= maxX && minY <= maxY)) return null;
+  const cx = Math.min(maxX, Math.max(minX, Math.floor(ox)));
+  const cy = Math.min(maxY, Math.max(minY, Math.floor(oy)));
+  let best: Tile | null = null;
+  let bestDist = Infinity;
+  let bestX = 0;
+  let bestY = 0;
 
-  for (let y = minY; y <= maxY; y++) {
-    for (let x = minX; x <= maxX; x++) {
-      const t = tiles[y][x];
-      if (!pred(t)) continue;
-      const d = Math.hypot(x + 0.5 - ox, y + 0.5 - oy);
-      if (d < bestDist) {
-        bestDist = d;
-        best = t;
+  for (let step = 0; ; step++) {
+    let scanned = false;
+    for (let side = 0; side < 2; side++) {
+      const y = side === 0 ? cy + step : cy - 1 - step;
+      if (y < minY || y > maxY) continue;
+      const dy = y + 0.5 - oy;
+      if (Math.abs(dy) > bestDist) continue; // rows farther out on this side are farther still
+      scanned = true;
+      const row = tiles[y];
+      for (let dir = 0; dir < 2; dir++) {
+        const inc = dir === 0 ? 1 : -1;
+        for (let x = dir === 0 ? cx : cx - 1; x >= minX && x <= maxX; x += inc) {
+          const dx = x + 0.5 - ox;
+          if (Math.abs(dx) > bestDist) break;
+          const t = row[x];
+          let d: number;
+          if (best === null) {
+            if (!pred(t)) continue;
+            d = Math.hypot(dx, dy);
+          } else {
+            d = Math.hypot(dx, dy);
+            if (d > bestDist || (d === bestDist && (y > bestY || (y === bestY && x > bestX)))) continue;
+            if (!pred(t)) continue;
+          }
+          best = t;
+          bestDist = d;
+          bestX = x;
+          bestY = y;
+        }
       }
     }
+    if (!scanned) break;
   }
   return best;
 }
