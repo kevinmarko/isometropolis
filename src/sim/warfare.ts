@@ -10,6 +10,7 @@ import {
   isMultiTilePrimary,
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 import {
   WARFARE_PACING_DEFS,
   evaluateWorldTension,
@@ -407,6 +408,8 @@ export function subjugateVassal(
   for (const other of ctx.civs) {
     if (other.id === suzerainId || other.id === vassalId || !other.isAlive) continue;
     if (suzerain.relations[other.id] === 'war') {
+      // With AI wars on the player switched off, an AI vassal does not join a war against the player.
+      if (other.id === ctx.chosenCivId && vassalId !== ctx.chosenCivId && !isCrisisEnabled(ctx, 'aiWars')) continue;
       vassal.relations[other.id] = 'war';
       other.relations[vassalId] = 'war';
     }
@@ -500,6 +503,7 @@ export function stepVassalTributeTick(ctx: WorldContext): void {
     for (const other of ctx.civs) {
       if (other.id === civ.id || other.id === suzerain.id || !other.isAlive) continue;
       if (suzerain.relations[other.id] === 'war' && civ.relations[other.id] !== 'war') {
+        if (other.id === ctx.chosenCivId && civ.id !== ctx.chosenCivId && !isCrisisEnabled(ctx, 'aiWars')) continue;
         civ.relations[other.id] = 'war';
         other.relations[civ.id] = 'war';
       }
@@ -1437,7 +1441,10 @@ export function stepInvasionsTick(ctx: WorldContext, allowAutoSpawn = true): Inv
   // The single per-tick world-tension scan; stepScoutAndTensionTick reuses it.
   const tension = evaluateWorldTension(ctx);
   ctx.worldTension = tension;
-  if (mode === 'peaceful_builder' || !allowAutoSpawn) {
+  // Raids switched off in Crisis settings act like Peaceful City-Builder pacing for auto-raids only; trials
+  // triggered from the Miracles panel go through triggerInvasionEvent and are unaffected.
+  const raidsOn = isCrisisEnabled(ctx, 'raids');
+  if (mode === 'peaceful_builder' || !allowAutoSpawn || !raidsOn) {
     if (ctx.pendingScoutAlert) {
       // Auto-raids are off, so a pending alert must not freeze: stand it down.
       const chosen = ctx.getCiv(ctx.chosenCivId);
@@ -1446,7 +1453,9 @@ export function stepInvasionsTick(ctx: WorldContext, allowAutoSpawn = true): Inv
       ctx.addChronicle(
         mode === 'peaceful_builder'
           ? '🕊️ Peaceful City-Builder: the scouted raiders stood down.'
-          : '🔭 The scouted raiders stood down; auto-raids are disabled.',
+          : !raidsOn
+            ? '🕊️ Raids are switched off: the scouted raiders stood down.'
+            : '🔭 The scouted raiders stood down; auto-raids are disabled.',
         'good',
         chosen?.capital ?? undefined
       );

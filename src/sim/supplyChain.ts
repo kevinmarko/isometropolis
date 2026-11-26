@@ -18,6 +18,7 @@ import {
   isMultiTilePrimary,
 } from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 
 const MAX_TILES = MAP_SIZE * MAP_SIZE;
 const LAYER_COUNT = 3; // 0 = Road/Street, 1 = Freight Rail, 2 = Canal/Maritime
@@ -1005,11 +1006,13 @@ class SupplyChainScratch {
   }
 
   evaluate(
-    ctx: Pick<WorldContext, 'tiles' | 'districts'>,
+    ctx: Pick<WorldContext, 'tiles' | 'districts' | 'crisisSettings'>,
     civ: Pick<Civilization, 'id' | 'era' | 'population'>,
     scanHints: SupplyChainScanHints | undefined
   ): SpatialSupplyChainReport {
     const civId = civ.id;
+    // Supply-chain crises switched off: nothing stocks out and the civ-wide multiplier never drops below 1.
+    const supplyCrisesOn = isCrisisEnabled(ctx, 'supplyChain');
     this.resetForCall(ctx, civId);
     const { tiles, w, h, activeRail, railCompStamp, railQueue } = this;
     const {
@@ -1326,6 +1329,12 @@ class SupplyChainScratch {
         }
       }
 
+      if (stockout && !supplyCrisesOn) {
+        stockout = false;
+        bottleneckBlocked = false;
+        accessScore = Math.max(accessScore, 100);
+      }
+
       if (stockout) {
         stockoutBuildingCount++;
         const nextStock = Math.max(12, (com.retailStock ?? 50) - 28);
@@ -1440,7 +1449,8 @@ class SupplyChainScratch {
       }
 
       const distStockout =
-        comCount > 0 ? comStockouts > 0 : sampleCount > 0 && indBlockadedCount === sampleCount;
+        supplyCrisesOn &&
+        (comCount > 0 ? comStockouts > 0 : sampleCount > 0 && indBlockadedCount === sampleCount);
       const supplyAccessPct =
         sampleCount > 0
           ? clamp(Math.round(accessSum / sampleCount), 0, 140)
@@ -1494,6 +1504,10 @@ class SupplyChainScratch {
       const rawMult = 1.0 + hubBonus * (1 - stockoutRatio) - stockoutRatio * 0.28 - rawGap * 0.1;
       spatialSupplyMult = Number(clamp(rawMult, 0.72, 1.18).toFixed(2));
     }
+    if (!supplyCrisesOn) {
+      // Keep the logistics-hub bonus, but no shortfall can pull the multiplier under 1.
+      spatialSupplyMult = Number(clamp(1.0 + hubBonus, 1.0, 1.18).toFixed(2));
+    }
 
     return {
       civId,
@@ -1539,7 +1553,7 @@ const EMPTY_TILES: Tile[] = [];
 let sharedScratch: SupplyChainScratch | null = null;
 
 export function evaluateSpatialSupplyChain(
-  ctx: Pick<WorldContext, 'tiles' | 'districts'>,
+  ctx: Pick<WorldContext, 'tiles' | 'districts' | 'crisisSettings'>,
   civ: Pick<Civilization, 'id' | 'era' | 'population'>,
   scanHints?: SupplyChainScanHints
 ): SpatialSupplyChainReport {

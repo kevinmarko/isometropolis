@@ -27,6 +27,7 @@ import {
   requiresRoadConnection,
 } from './citySystems.ts';
 import { stepAiRivalryForCiv } from './aiRivalry.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
 import { getDistrictForTile } from './districts.ts';
@@ -3323,6 +3324,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 } {
   let eraAdvanced = false;
   const seasonMods = getSeasonalModifiers(ctx.season);
+  // Random plague & blight outbreaks (and their spread) are a crisis the player can switch off.
+  const disastersOn = isCrisisEnabled(ctx, 'disasters');
 
   if (ctx.totalTicks % 6 === 0) {
     cleanupRedundantRoadBlobs(ctx, 16);
@@ -3427,7 +3430,13 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         } else {
           const wg = t.structure === 'factory' || t.structure === 'market' ? 5 : 3;
           t.wasteLoad = clamp((t.wasteLoad ?? 0) + wg, 0, 100);
-          if ((t.wasteLoad ?? 0) >= 82 && t.plagueTimer === 0 && t.blessedTimer <= 0 && ctx.rng() < 0.025) {
+          if (
+            disastersOn &&
+            (t.wasteLoad ?? 0) >= 82 &&
+            t.plagueTimer === 0 &&
+            t.blessedTimer <= 0 &&
+            ctx.rng() < 0.025
+          ) {
             t.plagueTimer = 4;
           }
         }
@@ -3504,6 +3513,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     const t = loop2Candidates[li];
     const x = t.x;
     const y = t.y;
+    // With disasters off, any lingering plague clears at once (no spread, no hp drain).
+    if (t.plagueTimer > 0 && !disastersOn) t.plagueTimer = 0;
     if (t.plagueTimer > 0) {
       const owner = t.ownerCivId !== null ? ctx.getCiv(t.ownerCivId) : undefined;
       const decay = owner?.ordinances?.free_clinics ? 2 : 1;
@@ -3626,7 +3637,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
     // Dense city blight outbreak risk if overcrowded without Hospital
     const blightChance = ordinances.free_clinics ? 0.016 : 0.035;
-    if (civ.population >= 18 && stat.hospitals === 0 && ctx.rng() < blightChance && civ.capital) {
+    if (disastersOn && civ.population >= 18 && stat.hospitals === 0 && ctx.rng() < blightChance && civ.capital) {
       let victim: Tile | undefined;
       for (let si = 0; si < civStructTiles.length; si++) {
         const t = civStructTiles[si];
