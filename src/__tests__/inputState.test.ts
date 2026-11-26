@@ -34,3 +34,12 @@ describe('input state: nothing stays stuck', () => {
     expect(cancel).toContain('updatePreview()');
   });
 });
+
+describe('input state: tool changes during a drag', () => {
+  it('switching tools mid-drag cancels the drag instead of committing it with the new tool', () => {
+    const body = fnBody('selectTool');
+    const cancelAt = body.indexOf('if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);');
+    expect(cancelAt).toBeGreaterThan(0);
+    expect(cancelAt).toBeLessThan(body.indexOf('activeTool = tool;'));
+  });
+});

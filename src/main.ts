@@ -523,6 +523,8 @@ function maybeOpenPendingDilemma(): void {
 }
 
 function selectTool(tool: ToolId): void {
+  // A shortcut pressed mid-drag must not hand the dragged path to the new tool (X would demolish a road drag).
+  if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);
   activeTool = tool;
   hud.syncToolSelection(tool, state);
   if (tool === 'civ_road') {
