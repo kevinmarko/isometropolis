@@ -693,7 +693,7 @@ export function stepDiplomacyAndCompetitionTick(
       }
     }
     const started: ActiveRegionalBid = {
-      id: `rbid-${kind}-${ctx.year}-${ctx.totalTicks}`,
+      id: `rbid-${kind}-${ctx.paceYear}-${ctx.totalTicks}`,
       kind,
       title: def.title,
       summary: def.summary,

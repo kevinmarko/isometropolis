@@ -95,7 +95,7 @@ export function issueBond(
   const paymentPerTick = Number((totalRepay / def.totalTicks).toFixed(2));
 
   const bond: MunicipalBond = {
-    id: `bond-${tier}-${ctx.year}-${ctx.nextId()}`,
+    id: `bond-${tier}-${ctx.paceYear}-${ctx.nextId()}`,
     tier,
     label: def.label,
     principal: def.principal,
