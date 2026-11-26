@@ -2397,18 +2397,25 @@ export class WorldState implements WorldContext {
 
   public recalculatePopAndCap(): void {
     const agentsByCiv = new Map<number, number>();
+    // getCiv() is a linear find; this runs for every built tile, so look civs up by id once (first match wins, as
+    // in getCiv).
+    const civById = new Map<number, Civilization>();
     for (const civ of this.civs) {
       civ.housingCap = 0;
       civ.population = 0;
       civ.wonderBuilt = false;
       agentsByCiv.set(civ.id, 0);
+      if (!civById.has(civ.id)) civById.set(civ.id, civ);
     }
 
     for (let y = 0; y < MAP_SIZE; y++) {
+      const row = this.tiles[y];
       for (let x = 0; x < MAP_SIZE; x++) {
-        const t = this.tiles[y][x];
+        const t = row[x];
+        // Cheap ownership / empty-lot test first: most of the map is unowned wilderness.
+        if (t.ownerCivId === null || t.structure === 'none') continue;
         const isRci = getStructureZoneCategory(t.structure) !== 'none';
-        if (t.ownerCivId === null || t.structure === 'none' || (!isRci && t.buildProgress < 100)) continue;
+        if (!isRci && t.buildProgress < 100) continue;
         if (
           (isMultiTile2x2(t.structure) ||
             getFixedMultiTileDims(t.structure) !== null ||
@@ -2417,7 +2424,7 @@ export class WorldState implements WorldContext {
         ) {
           continue;
         }
-        const civ = this.getCiv(t.ownerCivId);
+        const civ = civById.get(t.ownerCivId);
         if (!civ) continue;
         const def = STRUCTURE_DEFS[t.structure];
         let houseCap = def.housing;
@@ -6426,6 +6433,8 @@ export class WorldState implements WorldContext {
       borderConnections: this.borderConnections,
       activeDilemma: this.activeDilemma,
       resolvedDilemmaIds: this.resolvedDilemmaIds,
+      // Rival-news bookkeeping (what was already announced). Plain JSON; older saves lack it and start fresh.
+      rivalNews: this.rivalNews,
       pendingPetition: this.pendingPetition,
       pendingPeaceOffer: this.pendingPeaceOffer,
       activeScenario: this.activeScenario,
