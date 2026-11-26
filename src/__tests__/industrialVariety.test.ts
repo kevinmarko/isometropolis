@@ -1,8 +1,14 @@
 /**
  * AD5 round 5 (docs/features/building-variety.md): the industrial and port designs in industrialVariants.ts build
  * finite, non-degenerate geometry with no coplanar z-fighting, stay inside their lot (quays may reach over the
- * water), go fully dark when unlit or derelict, keep a light that reads at night when powered, and are actually
- * picked by the registry. Uses its own copy of the buildingVariety harness so the two files merge independently.
+ * water), go fully dark when unlit, derelict or damaged, keep a light that reads at night when powered, and are
+ * actually picked by the registry. Uses its own copy of the buildingVariety harness so the two files merge
+ * independently.
+ *
+ * Batches are built with LOD enabled, as the renderer does, and every check runs on the near view (core + lodNear)
+ * and the far view (core + lodFar) separately: the far view has no detail() geometry yet must still keep a bright
+ * light. Each loop collects problems into a list and asserts once, so a failure names the design, rotation and
+ * coordinate without paying for one expect() call per vertex.
  */
 import { describe, expect, it } from 'vitest';
 import type { StructureType, Tile } from '../types.ts';
@@ -38,14 +44,31 @@ interface Built {
   b: { s: GeoBatch; e: GeoBatch; g: GeoBatch; m: GeoBatch };
 }
 
+type View = 'near' | 'far' | 'all';
+const KEYS = ['s', 'e', 'g', 'm'] as const;
+
+/** The batches drawn in one LOD view: near = core + lodNear, far = core + lodFar, all = every batch. */
+function views(r: Built, view: View): GeoBatch[] {
+  const out: GeoBatch[] = [];
+  for (const k of KEYS) {
+    const bat = r.b[k];
+    out.push(bat);
+    if (view !== 'far' && bat.lodNear) out.push(bat.lodNear);
+    if (view !== 'near' && bat.lodFar) out.push(bat.lodFar);
+  }
+  return out;
+}
+const VIEWS: View[] = ['near', 'far'];
+
 function build(
   fn: (lot: Lot) => void,
-  o: { st?: StructureType; tiles?: Tile[][]; tx?: number; ty?: number; seed: number; style?: Style; era?: number; lit?: number; abandoned?: boolean; district?: VisualDistrict; level?: number; density?: number; w?: number; h?: number; water?: boolean[] }
+  o: { st?: StructureType; tiles?: Tile[][]; tx?: number; ty?: number; seed: number; style?: Style; era?: number; lit?: number; abandoned?: boolean; district?: VisualDistrict; level?: number; density?: number; w?: number; h?: number; water?: boolean[]; rot?: number; damaged?: boolean }
 ): Built {
   const tiles = o.tiles ?? mkTiles();
   const tx = o.tx ?? 5, ty = o.ty ?? 5, w = o.w ?? 1, h = o.h ?? 1;
-  const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
-  const rot = frontRot(tiles, tx, ty, w, h);
+  const mk = (): GeoBatch => new GeoBatch().enableLod();
+  const b = { s: mk(), e: mk(), g: mk(), m: mk() };
+  const rot = o.rot ?? frontRot(tiles, tx, ty, w, h);
   const f = new Frame(b, tx + w / 2, ty + h / 2, 0, rot);
   const none = [false, false, false, false];
   const lot: Lot = {
@@ -73,7 +96,7 @@ function build(
     railWorld: none,
     lit: o.lit ?? 0.7,
     abandoned: !!o.abandoned,
-    damaged: false,
+    damaged: !!o.damaged,
     scorched: false,
     civCol: rgb('#3b82f6'),
     season: 'Summer',
@@ -153,29 +176,40 @@ function coplanarHits(bats: GeoBatch[]): number {
   return hits;
 }
 
-function check(label: string, r: Built, expectGeometry = true): void {
-  const bats = [r.b.s, r.b.e, r.b.g, r.b.m];
+/** Finite, non-degenerate, enough geometry and no coplanar overlap, on each LOD view. Returns problem strings. */
+function check(label: string, r: Built, expectGeometry = true): string[] {
+  const out: string[] = [];
   let tris = 0;
-  for (const bat of bats) {
+  for (const bat of views(r, 'all')) {
     tris += bat.pos.length / 9;
-    for (const x of bat.pos) expect(Number.isFinite(x), `${label}: finite`).toBe(true);
+    for (let i = 0; i < bat.pos.length; i++) {
+      if (!Number.isFinite(bat.pos[i])) { out.push(`${label}: non-finite coordinate at index ${i}`); break; }
+    }
     for (let i = 0; i < bat.pos.length; i += 9) {
       const ax = bat.pos[i + 3] - bat.pos[i], ay = bat.pos[i + 4] - bat.pos[i + 1], az = bat.pos[i + 5] - bat.pos[i + 2];
       const bx = bat.pos[i + 6] - bat.pos[i], by = bat.pos[i + 7] - bat.pos[i + 1], bz = bat.pos[i + 8] - bat.pos[i + 2];
       const a2 = Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
-      expect(a2, `${label}: degenerate triangle`).toBeGreaterThan(1e-8);
+      if (!(a2 > 1e-8)) { out.push(`${label}: degenerate triangle at vertex ${i / 3}`); break; }
     }
   }
-  if (expectGeometry) expect(tris, `${label}: geometry`).toBeGreaterThan(20);
-  expect(coplanarHits(bats), `${label}: coplanar z-fighting`).toBe(0);
+  if (expectGeometry && tris <= 20) out.push(`${label}: geometry (${tris} tris)`);
+  for (const v of VIEWS) {
+    const hits = coplanarHits(views(r, v));
+    if (hits !== 0) out.push(`${label}: ${hits} coplanar z-fighting pair(s) in ${v} view`);
+  }
+  return out;
 }
 
-function maxEmis(r: Built): number {
+function maxEmis(bats: GeoBatch[]): number {
   let m = 0;
-  for (const bat of [r.b.s, r.b.e, r.b.g, r.b.m]) for (const e of bat.emis) m = Math.max(m, e);
+  for (const bat of bats) for (const e of bat.emis) m = Math.max(m, e);
   return m;
 }
 
+/** Assert once; the message lists up to 12 offenders (each already names design, rotation and size). */
+function expectNone(problems: string[]): void {
+  expect(problems.length, problems.slice(0, 12).join('\n') + (problems.length > 12 ? `\n... ${problems.length - 12} more` : '')).toBe(0);
+}
 
 type Builder = (lot: Lot) => void;
 
@@ -194,19 +228,25 @@ function waterTiles(side: 0 | 1): Tile[][] {
 
 const SIZES: [number, number][] = [[1, 1], [2, 1], [2, 2]];
 
-/** World-space bounds: inside the lot +-0.02 and never below ground, except `reach` metres over the water side. */
-function expectInside(label: string, r: Built, tx: number, ty: number, w: number, h: number, waterSide = -1): void {
+/** World-space bounds on every batch (LOD ones included): inside the lot +-0.02 and never below ground, except `reach` metres over the water side. */
+function inside(label: string, r: Built, tx: number, ty: number, w: number, h: number, waterSide = -1): string[] {
   const reach = 0.95;
-  for (const bat of [r.b.s, r.b.e, r.b.g, r.b.m]) {
+  const lo = [tx - 0.02, ty - 0.02];
+  const hi = [tx + w + 0.02 + (waterSide === 1 ? reach : 0), ty + h + 0.02 + (waterSide === 0 ? reach : 0)];
+  const out: string[] = [];
+  for (const bat of views(r, 'all')) {
     for (let i = 0; i < bat.pos.length; i += 3) {
       const x = bat.pos[i], y = bat.pos[i + 1], z = bat.pos[i + 2];
-      expect(x, `${label} minX`).toBeGreaterThanOrEqual(tx - 0.02);
-      expect(x, `${label} maxX`).toBeLessThanOrEqual(tx + w + 0.02 + (waterSide === 1 ? reach : 0));
-      expect(z, `${label} minZ`).toBeGreaterThanOrEqual(ty - 0.02);
-      expect(z, `${label} maxZ`).toBeLessThanOrEqual(ty + h + 0.02 + (waterSide === 0 ? reach : 0));
-      if (waterSide < 0) expect(y, `${label} minY`).toBeGreaterThanOrEqual(-0.005);
+      let bad = '';
+      if (x < lo[0]) bad = `minX ${x}`;
+      else if (x > hi[0]) bad = `maxX ${x}`;
+      else if (z < lo[1]) bad = `minZ ${z}`;
+      else if (z > hi[1]) bad = `maxZ ${z}`;
+      else if (waterSide < 0 && y < -0.005) bad = `minY ${y}`;
+      if (bad) { out.push(`${label}: outside lot, ${bad} at vertex ${i / 3}`); break; }
     }
   }
+  return out;
 }
 
 const LAND: [string, Builder, number[]][] = [
@@ -221,6 +261,7 @@ const LAND: [string, Builder, number[]][] = [
 
 describe('AD5 round 5: industrial and port variety', () => {
   it('land designs: clean, inside the lot, grounded on 1x1 / 2x1 / 2x2 street and corner lots', () => {
+    const problems: string[] = [];
     for (const [name, fn, eras] of LAND) {
       for (const [w, h] of SIZES) {
         for (const corner of [false, true]) {
@@ -229,45 +270,75 @@ describe('AD5 round 5: industrial and port variety', () => {
             const tx = 4, ty = 6 - h;
             const label = `${name} ${w}x${h} corner=${corner} era=${era} seed=${seed}`;
             const r = build(fn, { seed, tx, ty, w, h, era, level: 1 + seed, tiles: streetTiles(corner) });
-            check(label, r);
-            expectInside(label, r, tx, ty, w, h);
+            problems.push(...check(label, r), ...inside(label, r, tx, ty, w, h));
           }
         }
       }
     }
+    expectNone(problems);
+  }, 120_000);
+
+  it('land designs: clean and inside the lot at all 4 rotations on 1x1, 1x2, 2x1 and 2x2 lots', () => {
+    const problems: string[] = [];
+    for (const [name, fn, eras] of LAND) {
+      for (const [w, h] of [[1, 1], [1, 2], [2, 1], [2, 2]] as [number, number][]) {
+        for (let rot = 0; rot < 4; rot++) {
+          for (let seed = 0; seed < 2; seed++) {
+            const era = eras[seed % eras.length];
+            const label = `${name} ${w}x${h} rot=${rot} era=${era} seed=${seed}`;
+            const r = build(fn, { seed, tx: 4, ty: 4, w, h, era, level: 1 + seed * 2, rot });
+            problems.push(...check(label, r), ...inside(label, r, 4, 4, w, h));
+          }
+        }
+      }
+    }
+    expectNone(problems);
   }, 120_000);
 
   it('working quay: clean on front- and side-water lots; crane and boats only reach over the water', () => {
+    const problems: string[] = [];
     for (const side of [0, 1] as const) {
-      for (const [w, h] of [[1, 1], [2, 1]] as [number, number][]) {
+      for (const [w, h] of [[1, 1], [2, 1], [1, 2]] as [number, number][]) {
         for (let seed = 0; seed < 4; seed++) {
           // lot touching the water on world side `side`
           const tx = side === 1 ? 7 - w : 5, ty = side === 0 ? 7 - h : 5;
           const water = [side === 0, side === 1, false, false];
           const label = `workingQuay side=${side} ${w}x${h} seed=${seed}`;
           const r = build(buildWorkingQuay, { st: 'quay', seed, tx, ty, w, h, era: 3 + (seed % 3), tiles: waterTiles(side), water, district: 'port' });
-          check(label, r);
-          expectInside(label, r, tx, ty, w, h, side);
+          problems.push(...check(label, r), ...inside(label, r, tx, ty, w, h, side));
         }
       }
     }
+    expectNone(problems);
   }, 60_000);
 
-  it('dark lots: nothing emissive when unlit or derelict; a light that reads at night when powered (e >= 0.9)', () => {
+  it('dark lots: nothing emissive when unlit, derelict or damaged; powered keeps an e >= 0.9 light outside detail() (far view)', () => {
     const all: [string, Builder, number][] = [...LAND.map(([n, f, e]) => [n, f, e[0]] as [string, Builder, number]), ['workingQuay', buildWorkingQuay, 4]];
+    const problems: string[] = [];
     for (const [name, fn, era] of all) {
-      for (const [w, h] of SIZES) {
+      for (const [w, h] of [...SIZES, [1, 2]] as [number, number][]) {
         for (let seed = 0; seed < 3; seed++) {
           const quay = name === 'workingQuay';
           const o = quay
             ? { st: 'quay' as StructureType, seed, tx: 5, ty: 7 - h, w, h, era, tiles: waterTiles(0), water: [true, false, false, false] }
             : { seed, tx: 4, ty: 6 - h, w, h, era, tiles: streetTiles(false) };
-          expect(maxEmis(build(fn, { ...o, lit: 0 })), `${name} ${w}x${h} dark`).toBe(0);
-          expect(maxEmis(build(fn, { ...o, abandoned: true })), `${name} ${w}x${h} abandoned`).toBe(0);
-          expect(maxEmis(build(fn, { ...o, lit: 0.75 })), `${name} ${w}x${h} powered`).toBeGreaterThanOrEqual(0.9);
+          const tag = `${name} ${w}x${h} seed=${seed}`;
+          // dark means dark in every LOD batch, not just the core
+          const dark = maxEmis(views(build(fn, { ...o, lit: 0 }), 'all'));
+          if (dark !== 0) problems.push(`${tag}: unlit emissive ${dark}`);
+          const derelict = maxEmis(views(build(fn, { ...o, abandoned: true }), 'all'));
+          if (derelict !== 0) problems.push(`${tag}: derelict emissive ${derelict}`);
+          const damaged = maxEmis(views(build(fn, { ...o, damaged: true, lit: 0.2 }), 'all'));
+          if (damaged !== 0) problems.push(`${tag}: damaged emissive ${damaged}`);
+          const powered = build(fn, { ...o, lit: 0.75 });
+          for (const v of VIEWS) {
+            const e = maxEmis(views(powered, v));
+            if (e < 0.9) problems.push(`${tag}: powered ${v} view brightest e=${e} < 0.9`);
+          }
         }
       }
     }
+    expectNone(problems);
   }, 60_000);
 
   it('registry routes factory / warehouse / workshop / granary / quay lots to the new designs part of the time', () => {
@@ -282,7 +353,7 @@ describe('AD5 round 5: industrial and port variety', () => {
       { st: 'granary', district: 'mixed', era: 3, style: 'brick', expect: [['maltings', buildMaltings]] },
       { st: 'quay', district: 'port', era: 4, style: 'brick', expect: [['workingQuay', buildWorkingQuay]], water: true },
     ];
-    const tris = (r: Built): number => [r.b.s, r.b.e, r.b.g, r.b.m].reduce((a, b) => a + b.pos.length / 9, 0);
+    const tris = (r: Built): number => views(r, 'all').reduce((a, b) => a + b.pos.length / 9, 0);
     for (const c of cases) {
       const seen = new Map<number, number>();
       const want = new Map<string, number>();
