@@ -5868,6 +5868,7 @@ export class WorldState implements WorldContext {
         if (t.historic) setExtra('hi', 1);
         if (t.breached) setExtra('br', 1);
         if (t.blockaded) setExtra('bl', 1);
+        if (t.stockout !== undefined) setExtra('so', t.stockout ? 1 : 0);
         if (t.multiTileOrigin) setExtra('mto', t.multiTileOrigin);
         if (t.multiTileSize) setExtra('mts', t.multiTileSize);
         if (t.drawbridgeOpen) setExtra('do', 1);
@@ -6061,6 +6062,7 @@ export class WorldState implements WorldContext {
           if (ex.hi) t.historic = true;
           if (ex.br) t.breached = true;
           if (ex.bl) t.blockaded = true;
+          if (ex.so !== undefined) t.stockout = Boolean(ex.so);
           if (ex.mto) t.multiTileOrigin = ex.mto as Coord;
           if (ex.mts) t.multiTileSize = ex.mts as { w: number; h: number };
           if (ex.do) t.drawbridgeOpen = true;
