@@ -15,7 +15,8 @@ export const WHOLE_MAP_BUILD_TIMEOUT_MS = 60_000;
 
 /**
  * Tests that step the whole showcase world (or a full new world) for 40-130 ticks with every system on: AI rivalry
- * grace, warfare pacing, world tension and the grid / water crises at city scale (the `*.showcase.test.ts` files).
+ * grace, warfare pacing, world tension and the grid / water crises at city scale (the `*.showcase.test.ts` files),
+ * plus the whole-map tree-vs-stream check, which builds every showcase chunk's vegetation four times.
  * They take ~20-80 s locally and ~2.2x that on GitHub's 2-vCPU runner (up to ~175 s), far over the 15 s default.
  * 300 s keeps headroom while still catching a hang.
  */
