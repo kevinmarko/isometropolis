@@ -151,6 +151,7 @@ export function tileSig(t: Tile): number {
     h = (Math.imul(h, 31) + ((ed.partnerOffset?.x ?? 0) | 0)) | 0;
     h = (Math.imul(h, 31) + ((ed.partnerOffset?.y ?? 0) | 0)) | 0;
     h = (Math.imul(h, 31) + ((ed.interchangeId ?? -1) | 0)) | 0;
+    h = (Math.imul(h, 31) + (ed.rampLen ?? 0) * 3 + (ed.rampStep ?? 0)) | 0;
   }
   if (t.tunnelTube) {
     const tt = t.tunnelTube;

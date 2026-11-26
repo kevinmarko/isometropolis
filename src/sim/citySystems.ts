@@ -1,3 +1,4 @@
+import { ensureElRailRamps } from './elRailRamps.ts';
 import {
   ROAD_STYLE_DEFS,
   STRUCTURE_DEFS,
@@ -1320,6 +1321,8 @@ export function evaluateCitySystems(
   evalBuffersInUse = true;
   try {
   const tiles = ctx.tiles;
+  // AD9: an el-rail viaduct never meets ground track directly; insert / repair / drop ramps first.
+  for (const rt of ensureElRailRamps(tiles)) ctx.markTileDirty?.(rt.x, rt.y);
   const civById = new Map<number, Civilization>();
   const dealsByCiv = new Map<number, ReturnType<typeof computeActiveDealsEffects>>();
   for (const c of ctx.civs) {

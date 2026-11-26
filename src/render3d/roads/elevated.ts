@@ -21,6 +21,7 @@ import {
   getRoadDeckHeightAt,
 } from './splines.ts';
 import { emitSlopedCurb } from './surfaceRoads.ts';
+import { elRailRampFraction } from '../../sim/elRailRamps.ts';
 
 /** Highway deck surface colour; shared by tunnel approach roads so the tones match. */
 export const HIGHWAY_DECK_ASPHALT = rgb('#55524e');
@@ -850,6 +851,80 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
     const lp = W(0.5, side, deckY + parH);
     gMetal.cylinder(lp[0], lp[1], lp[2], 0.011, 0.17, C.pole, 5);
     gEmis.box(lp[0], lp[1] + 0.17, lp[2], 0.036, 0.036, 0.036, C.warmLamp, { e: 1.0 });
+  }
+}
+
+/**
+ * AD9 el-rail ramp (sim/elRailRamps.ts): the deck slopes from the viaduct down to grade on an eased vertical curve,
+ * carried by brick retaining walls that close the embankment (full height under the high end, down to nothing at
+ * the low end), with stone-capped parapets that fade out as the deck reaches the ground. Ballast, double track,
+ * sleepers and contact wire follow the slope; a mast portal stands mid-ramp on alternate tiles.
+ */
+export function emitElRailRampTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
+  const { tiles, mesh } = ctx;
+  const gSolid = ctx.batches.solid;
+  const gMetal = ctx.batches.metal;
+  const down = (t.elevatedDeck?.rampConnectDir ?? 4) as 0 | 2 | 4 | 6;
+  const ux = down === 2 ? 1 : down === 6 ? -1 : 0;
+  const uz = down === 4 ? 1 : down === 0 ? -1 : 0;
+  const nX = -uz;
+  const nZ = ux;
+  const cx = tx + 0.5;
+  const cz = ty + 0.5;
+  // a = 0 at the uphill edge (towards the viaduct), 1 at the downhill edge (towards the ground track)
+  const W = (a: number, o: number, y: number): V3 => [cx + ux * (a - 0.5) + nX * o, y, cz + uz * (a - 0.5) + nZ * o];
+  const N = 8;
+  const pts: V3[] = [];
+  const frac: number[] = [];
+  for (let i = 0; i <= N; i++) {
+    const a = Math.min(1 - 1e-4, Math.max(1e-4, i / N));
+    const p = W(a, 0, 0);
+    const y = getRoadDeckHeightAt(mesh, tiles, p[0], p[2], 'surface');
+    pts.push([p[0], y, p[2]]);
+    frac.push(elRailRampFraction(t, p[0] - tx, p[2] - ty));
+  }
+  const F = buildDeckFrames(pts);
+  if (F.length < 2) return;
+
+  const D = 0.075;
+  const hwD = 0.41;
+  const hwW = 0.335;
+  const parH = 0.075;
+  const parT = 0.05;
+  // Deck slab with a stone cornice edge
+  emitProfile(gSolid, F, [[-hwD, -D], [hwD, -D], [hwD, 0], [-hwD, 0]], [C.stoneMid, C.stoneLight, null, C.stoneLight]);
+
+  for (const s of [-1, 1]) {
+    const nh: V3 = [nX * s, 0, nZ * s];
+    for (let i = 0; i < N; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const a0 = i / N;
+      const a1 = (i + 1) / N;
+      // Retaining wall from the ground up to the deck soffit
+      const g0 = groundHeightAt(mesh, tiles, W(a0, s * hwW, 0)[0], W(a0, s * hwW, 0)[2]) - 0.04;
+      const g1 = groundHeightAt(mesh, tiles, W(a1, s * hwW, 0)[0], W(a1, s * hwW, 0)[2]) - 0.04;
+      const top0 = p0[1] - D;
+      const top1 = p1[1] - D;
+      if (top0 > g0 + 0.002 || top1 > g1 + 0.002) {
+        orientedQuad(gSolid, W(a0, s * hwW, g0), W(a1, s * hwW, g1), W(a1, s * hwW, Math.max(g1, top1)), W(a0, s * hwW, Math.max(g0, top0)), C.brick, nh);
+      }
+      // Parapet fading out towards the ground
+      const h0 = parH * Math.min(1, frac[i] * 1.6);
+      const h1 = parH * Math.min(1, frac[i + 1] * 1.6);
+      if (h0 + h1 < 0.004) continue;
+      const oOut = s * hwD;
+      const oIn = s * (hwD - parT);
+      orientedQuad(gSolid, W(a0, oOut, p0[1]), W(a1, oOut, p1[1]), W(a1, oOut, p1[1] + h1), W(a0, oOut, p0[1] + h0), C.brick, nh);
+      orientedQuad(gSolid, W(a0, oIn, p0[1]), W(a1, oIn, p1[1]), W(a1, oIn, p1[1] + h1), W(a0, oIn, p0[1] + h0), C.brickDark, [-nh[0], 0, -nh[2]]);
+      orientedQuad(gSolid, W(a0, oIn, p0[1] + h0), W(a1, oIn, p1[1] + h1), W(a1, oOut, p1[1] + h1), W(a0, oOut, p0[1] + h0), C.stoneLight, [0, 1, 0]);
+    }
+  }
+  emitDoubleTrackAlong(ctx, pts, () => 1, true, true);
+  if ((tx + ty) % 2 === 0) {
+    const mid = pts[N >> 1];
+    const fm = frac[N >> 1];
+    emitCatenaryPortal(gMetal, mid, ux, uz, hwD - parT * 0.5, mid[1] + parH * Math.min(1, fm * 1.6), mid[1] + RAIL_HEAD_Y + RAIL_WIRE_H);
   }
 }
 

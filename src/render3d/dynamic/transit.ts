@@ -17,6 +17,7 @@ import {
   sampleWorldHeight,
 } from './paths.ts';
 import { RAIL_TRACK_OFFSET, TRAM_TRACK_OFFSET, railHeadLiftAt, railTrackFactorAt } from '../roads/railGeom.ts';
+import { isElRailRamp } from '../../sim/elRailRamps.ts';
 import {
   CAR_LENGTH,
   ConsistCar,
@@ -928,7 +929,23 @@ export class TransitManager {
           sampleWorldHeight(mesh, tiles, px, pz, ts.layerHint, this.heightScratch);
           if (this.heightScratch.hidden) continue;
           const wy = this.heightScratch.y + (rail ? railHeadLiftAt(tiles, px, pz) : 0);
-          emitter.emitVehicle(car.arch, px, wy, pz, hx, hy, hz, car.tint >= 0 ? car.tint : ts.tintHex, 1);
+          let pitchY = hy;
+          if (rail) {
+            // AD9 el-rail ramps: pitch from the ramp's own eased height profile under the car's bogies, so the car
+            // tilts exactly with the drawn slope (the route spline only has vertices at tile centres).
+            const hl = Math.hypot(hx, hz) || 1;
+            const fx = px + (hx / hl) * 0.12;
+            const fz = pz + (hz / hl) * 0.12;
+            const bx = px - (hx / hl) * 0.12;
+            const bz = pz - (hz / hl) * 0.12;
+            if (isElRailRamp(tiles[Math.floor(fz)]?.[Math.floor(fx)]) || isElRailRamp(tiles[Math.floor(bz)]?.[Math.floor(bx)])) {
+              sampleWorldHeight(mesh, tiles, fx, fz, ts.layerHint, this.heightScratch);
+              const yf = this.heightScratch.y;
+              sampleWorldHeight(mesh, tiles, bx, bz, ts.layerHint, this.heightScratch);
+              pitchY = ((yf - this.heightScratch.y) / 0.24) * hl;
+            }
+          }
+          emitter.emitVehicle(car.arch, px, wy, pz, hx, pitchY, hz, car.tint >= 0 ? car.tint : ts.tintHex, 1);
         }
 
         // Curved night light trail behind the leading end of passenger vehicles

@@ -78,6 +78,9 @@ export interface ElevatedDeckState {
   interchangeId?: number;
   isRamp?: boolean;
   rampConnectDir?: CardinalDir8;
+  /** AD9 el-rail ramps (sim/elRailRamps.ts): ramp length in tiles and this tile's step (0 = low end). */
+  rampLen?: 1 | 2;
+  rampStep?: 0 | 1;
 }
 
 export interface MountainTunnelTube {
