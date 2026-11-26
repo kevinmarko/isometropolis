@@ -54,6 +54,7 @@ const C = {
   stream: rgb('#4f93b8'),
   streamHi: rgb('#8cc3d9'),
   snow: rgb('#eef3f7'),
+  frost: rgb('#a9b3ad'), // mild winter: cold, muted, snowless
   autumn: rgb('#b8a548'),
   springTint: rgb('#86cc5a'),
   plaza: rgb('#d8d2c3'),
@@ -70,24 +71,25 @@ const URBAN_GROUND = new Set<string>([
   'transit_portal', 'airdock', 'spaceport', 'botanical_dome',
 ]);
 
-function seasonGrass(base: RGB, season: Season, h: number): RGB {
-  if (season === 'Winter') return mix(base, C.snow, 0.82);
+/** Winter is only white in a snowy winter (sim/seasons.ts); a mild one is a cold, muted, snowless frost. */
+function seasonGrass(base: RGB, season: Season, h: number, snowy = true): RGB {
+  if (season === 'Winter') return snowy ? mix(base, C.snow, 0.82) : mix(base, C.frost, 0.5);
   if (season === 'Autumn') return mix(base, C.autumn, 0.45 + h * 0.1);
   if (season === 'Spring') return mix(base, C.springTint, 0.25);
   return base;
 }
 
-function groundColor(t: Tile, season: Season, steep: number, avgH: number): RGB {
+function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy = true): RGB {
   const v = hash01(t.x, t.y, 7);
   if (t.terrain === 'lava') return C.lava;
   if (t.terrain === 'scorched') return C.scorched;
   if (t.structure !== 'none' && URBAN_GROUND.has(t.structure)) return mix(C.paving, C.pavingDark, v * 0.5);
-  if (t.structure === 'farm') return seasonGrass(mix(C.farm, C.grassA, (t.x + t.y) % 2 === 0 ? 0.15 : 0.45), season, 0);
-  if (t.structure === 'park') return seasonGrass(mix(C.grassC, C.grassA, v * 0.4), season, 0);
+  if (t.structure === 'farm') return seasonGrass(mix(C.farm, C.grassA, (t.x + t.y) % 2 === 0 ? 0.15 : 0.45), season, 0, snowy);
+  if (t.structure === 'park') return seasonGrass(mix(C.grassC, C.grassA, v * 0.4), season, 0, snowy);
   if (steep >= 1.35) {
     const band = Math.floor(avgH / (ELEV_UNIT * 0.5)) % 3;
     const rock = band === 0 ? C.rock : band === 1 ? C.rockLight : C.rockDark;
-    return season === 'Winter' && steep < 2 ? mix(rock, C.snow, 0.4) : shade(rock, 0.94 + v * 0.1);
+    return season === 'Winter' && snowy && steep < 2 ? mix(rock, C.snow, 0.4) : shade(rock, 0.94 + v * 0.1);
   }
   if (t.terrain === 'sand') return mix(C.sand, C.sandWet, v * 0.35);
   let base: RGB;
@@ -98,7 +100,7 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number): RGB 
   if (steep >= 0.8) base = mix(base, C.rock, (steep - 0.8) * 0.9);
   // Subtle altitude brightening for terraced highlands
   base = shade(base, 1 + Math.min(0.04, avgH * 0.03));
-  return seasonGrass(base, season, avgH);
+  return seasonGrass(base, season, avgH, snowy);
 }
 
 /** Ground that should read as continuous grass/beach (natural land, roads, rails, empty zones). */
@@ -773,6 +775,8 @@ function emitWaterfall(g: GeoBatch, tiles: Tile[][], mesh: TerrainMeshCache, fal
 
 export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
+  // Snowy vs mild winter (visual only). Stable between season changes, which already rebuild every chunk.
+  const snowy = typeof ctx.state.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter();
   const g = ctx.batches.ground;
   const walls = ctx.batches.solid;
   const N = MAP_SIZE;
@@ -883,7 +887,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     if (lap > 0.03) c = shade(c, 0.94);
     else if (lap < -0.03) c = shade(c, 1.04);
     c = shade(c, 1 + Math.min(0.04, hv * ELEV_UNIT * 0.03));
-    c = seasonGrass(c, season, hv * ELEV_UNIT);
+    c = seasonGrass(c, season, hv * ELEV_UNIT, snowy);
     if (beach > 0 && cnt > 0) {
       const sdf = shoreSdfAt(tiles, mesh, vx, vy);
       // narrow wet band hugging the waterline; beach tapers out by 2.5 tiles inland and fades off above elev 1.25
@@ -1206,7 +1210,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         } else {
           const useDiag00_11 = Math.abs(h00 - h11) <= Math.abs(h10 - h01);
           const avg = (h00 + h10 + h11 + h01) / 4;
-          const col = groundColor(t, season, steep, avg);
+          const col = groundColor(t, season, steep, avg, snowy);
           const p00: V3 = [tx, h00, ty], p10: V3 = [tx + 1, h10, ty];
           const p11: V3 = [tx + 1, h11, ty + 1], p01: V3 = [tx, h01, ty + 1];
           // Split along the flatter diagonal for crisp facets
@@ -1299,7 +1303,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           emitScree(p0, p1, facing, meHigher ? n : t, hiTile.x * 3 + side.length, hiTile.y);
         }
         if (!hasMasonry) {
-          const lip = kind === 'cliff' && !hiPad && isGrassyGround(hiTile) && hiTile.terrain !== 'sand' ? seasonGrass(C.fertile, season, 0) : null;
+          const lip = kind === 'cliff' && !hiPad && isGrassyGround(hiTile) && hiTile.terrain !== 'sand' ? seasonGrass(C.fertile, season, 0, snowy) : null;
           emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiTile.x, hiTile.y, lip);
           return;
         }

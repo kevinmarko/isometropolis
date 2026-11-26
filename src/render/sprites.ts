@@ -4562,6 +4562,11 @@ function dispatchArtDirectorArchitecture(ac: ArchLotContext): boolean {
   );
 }
 
+/** Snowy-vs-mild winter flag (visual only); tolerates partial test states. */
+function isSnowyNow(state: WorldState): boolean {
+  return typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter();
+}
+
 function drawStructureSprite(
   ctx: CanvasRenderingContext2D,
   state: WorldState,
@@ -4585,8 +4590,9 @@ function drawStructureSprite(
   const civAccent = ownerCiv?.accentColor ?? '#fef08a';
   const deityAspect = ownerCiv?.deityAspect ?? state.deityAspect ?? null;
   const festivalActive = Boolean((ownerCiv?.festivalTimer ?? 0) > 0);
-  const isWinter = state.season === 'Winter';
-  const smokeStrength = isWinter || nightFactor > 0.25 ? 1.35 : 1;
+  // Snow caps only in a snowy winter (sim/seasons.ts); a mild winter is just as cold, so the smoke still thickens.
+  const isWinter = state.season === 'Winter' && isSnowyNow(state);
+  const smokeStrength = state.season === 'Winter' || nightFactor > 0.25 ? 1.35 : 1;
 
   if (st === 'road' || st === 'bridge' || st === 'roundabout' || st === 'toll_booth') {
     drawRoadOrBridge(ctx, state, t, sx, sy, w, h, z, nightFactor, timeSec, collectEmissives);
@@ -9775,6 +9781,7 @@ export function renderWorld(
   try {
   const effectiveDayTime = interaction.photoDayTimeOverride ?? state.dayTime;
   const effectiveSeason = interaction.photoSeasonOverride ?? state.season;
+  const snowyWinterNow = isSnowyNow(state);
   const lightingRig = computeLightingRig(effectiveDayTime, effectiveSeason);
   const nightFactor = lightingRig.nightFactor;
   const atlas = getTextureAtlas(ctx);
@@ -10073,7 +10080,8 @@ export function renderWorld(
         lightingRig,
         atlas,
         gridStroke,
-        gridSpec.isMajor4x4 ? 0.95 : 0.65
+        gridSpec.isMajor4x4 ? 0.95 : 0.65,
+        snowyWinterNow
       );
       const dyE = (t.elevation - tileCorners.hE) * ELEVATION_PX * z;
       const dyS = (t.elevation - tileCorners.hS) * ELEVATION_PX * z;

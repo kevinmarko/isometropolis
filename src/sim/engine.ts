@@ -200,6 +200,7 @@ import {
   ticksUntilPaceYear,
   yearFraction,
 } from './calendar.ts';
+import { isSnowyWinter, winterYearAt } from './seasons.ts';
 import {
   CONGESTION_TIER_DEFS,
   TRANSIT_SCHEDULE_ORDER,
@@ -611,8 +612,11 @@ export class WorldState implements WorldContext {
   private entityIdCounter = 1;
   private chronicleIdCounter = 1;
   private randFn: () => number;
+  /** The seed the world was created with. Feeds the visual-only snowy/mild winter pick (sim/seasons.ts). */
+  public worldSeed = 2026;
 
   constructor(preset: MapPreset = 'living_pantheon', seed = 2026, skipInit = false) {
+    this.worldSeed = seed;
     this.randFn = mulberry32(seed);
     if (skipInit) {
       this.tiles = [];
@@ -2509,6 +2513,15 @@ export class WorldState implements WorldContext {
   /** 0..1 through the current calendar season (for gradual seasonal visuals). Pure: the renderer calls it per frame. */
   public getSeasonProgress(): number {
     return seasonProgress(this.effectiveCalendarTick(), this.yearLengthTicks);
+  }
+
+  /**
+   * Whether the winter this moment belongs to is a snowy one (visual only; see sim/seasons.ts). The one place the
+   * renderers read it: the Autumn build-up, Winter itself and the early-Spring melt all share one winter's answer, and it
+   * only changes together with a season change (Summer to Autumn).
+   */
+  public getSnowyWinter(): boolean {
+    return isSnowyWinter(this.worldSeed, winterYearAt(this.year, this.getYearFraction()));
   }
 
   /** 0..1 through the calendar year (0 = first day of Spring). Pure: the renderer calls it per frame. */
