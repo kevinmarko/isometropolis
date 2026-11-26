@@ -51,7 +51,7 @@ export const EMERGENCY_MODE_DEFS: Record<EmergencyResponseMode, EmergencyModeDef
     icon: '☣️',
     baseUpkeepGold: 10,
     summary:
-      'Screens crowded transit hubs (-20% ridership), cuts epidemic risk by 65%, and blocks transit-corridor plague contagion.',
+      'Screens crowded transit hubs: cuts epidemic risk by 65% and blocks transit-corridor plague contagion.',
   },
   fire_brigade_surge: {
     id: 'fire_brigade_surge',
@@ -103,12 +103,41 @@ export function cloneHazardReport(report: unknown): HazardResilienceReport | und
   };
 }
 
-export function getFloodTileOutputMult(t: Pick<Tile, 'floodTimer'>): number {
-  return (t.floodTimer ?? 0) > 0 ? 0.55 : 1.0;
+/** Per-tick treasury upkeep of an emergency mode (0 for standby): base fee + 0.02 per resident. */
+export function getEmergencyModeUpkeepGold(
+  civ: Pick<Civilization, 'population'>,
+  mode: EmergencyResponseMode | undefined
+): number {
+  if (!mode || mode === 'standby' || !isValidEmergencyResponseMode(mode)) return 0;
+  return EMERGENCY_MODE_DEFS[mode].baseUpkeepGold + Math.round(Math.max(0, civ.population) * 0.02);
 }
 
-export function getQuarantineRidershipMult(mode?: EmergencyResponseMode): number {
-  return mode === 'quarantine_protocol' ? 0.8 : 1.0;
+/**
+ * Emergency crews only work while they are paid. Before this tick's hazards roll, any civ that can't cover its
+ * mode's upkeep together with this tick's peaking-fuel bill (both are charged from the same treasury) stands its
+ * crews down to Standby, so an unpaid mode never gives free flood, quarantine or fire-brigade protection.
+ */
+export function standDownUnpaidEmergencyModes(ctx: WorldContext): void {
+  for (let i = 0; i < ctx.civs.length; i++) {
+    const civ = ctx.civs[i];
+    const mode = civ.emergencyMode;
+    if (!civ.isAlive || !mode || mode === 'standby') continue;
+    const upkeep = getEmergencyModeUpkeepGold(civ, mode);
+    const fuel = Math.max(0, civ.utilityPeakReport?.peakingFuelCostGold ?? 0);
+    if (civ.gold >= upkeep + fuel) continue;
+    civ.emergencyMode = 'standby';
+    if (civ.hazardReport) {
+      civ.hazardReport.emergencyMode = 'standby';
+      civ.hazardReport.mobilizationUpkeepGold = 0;
+    }
+    if (civ.id === ctx.chosenCivId) {
+      ctx.addChronicle(
+        `${EMERGENCY_MODE_DEFS[mode].label} stood down: the treasury can't cover its ${upkeep}🪙/t upkeep${fuel > 0 ? ` on top of ${fuel}🪙 peaking fuel` : ''}. Emergency dispatch is back on Standby.`,
+        'warn',
+        civ.capital ?? undefined
+      );
+    }
+  }
 }
 
 const UPGRADABLE_CONTAGION_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -369,11 +398,7 @@ export function evaluateHazardResilience(
     ? Math.max(0, Math.round(civ.substationOutageTicks ?? 0))
     : 0;
 
-  const mobilizationUpkeepGold =
-    !disastersOn || emergencyMode === 'standby'
-      ? 0
-      : EMERGENCY_MODE_DEFS[emergencyMode].baseUpkeepGold +
-        Math.round(Math.max(0, civ.population) * 0.02);
+  const mobilizationUpkeepGold = disastersOn ? getEmergencyModeUpkeepGold(civ, emergencyMode) : 0;
 
   const report: HazardResilienceReport = {
     civId: civ.id,
@@ -389,6 +414,95 @@ export function evaluateHazardResilience(
   };
   civ.hazardReport = report;
   return report;
+}
+
+// --- Natural coastal storms (the storm half of Storm Surge & River Inundation) ---
+
+/** No natural storms in a realm's first ticks, so a new city can settle before its shore is tested. */
+export const NATURAL_STORM_GRACE_TICKS = 36;
+/** Per-tick chance a natural storm forms while none is active (~one storm per 60-70 ticks). */
+export const NATURAL_STORM_CHANCE_PER_TICK = 1 / 60;
+/** Ticks a natural storm lasts. Stored as `expiresAtTick` so headless runs (no stepRealtime) still end it. */
+export const NATURAL_STORM_TICKS = 6;
+const NATURAL_STORM_RADIUS = 4.5;
+const NATURAL_STORM_SEARCH_RADIUS = 12;
+/** Real seconds per sim tick at 1x (main.ts), so the storm's visual duration matches its tick lifetime. */
+const SECONDS_PER_TICK = 1.35;
+
+/**
+ * Deterministic [0, 1) roll keyed on the tick and a salt. Natural storms use this instead of `ctx.rng`, so
+ * adding them leaves the main RNG stream (and every seeded run's other rolls) unchanged.
+ */
+function stormRoll(tick: number, salt: number): number {
+  let h = (Math.imul(tick | 0, 374761393) + Math.imul(salt | 0, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  h = Math.imul(h ^ (h >>> 15), 2246822519);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+function isNaturalStorm(w: { type: string; expiresAtTick?: number }): boolean {
+  return w.type === 'storm' && typeof w.expiresAtTick === 'number';
+}
+
+/**
+ * Expires natural storms whose tick lifetime is over and, gated by the `disasters` crisis switch, occasionally
+ * forms a new one over a vulnerable stretch of some realm's shoreline near one of its towns.
+ */
+export function stepNaturalStormsTick(ctx: WorldContext): void {
+  const tick = ctx.totalTicks ?? 0;
+  if (ctx.weather.some((w) => isNaturalStorm(w) && (w.expiresAtTick as number) <= tick)) {
+    ctx.weather = ctx.weather.filter((w) => !isNaturalStorm(w) || (w.expiresAtTick as number) > tick);
+  }
+  if (!isCrisisEnabled(ctx, 'disasters')) {
+    if (ctx.weather.some(isNaturalStorm)) ctx.weather = ctx.weather.filter((w) => !isNaturalStorm(w));
+    return;
+  }
+  if (tick < NATURAL_STORM_GRACE_TICKS) return;
+  if (ctx.weather.some(isNaturalStorm)) return;
+  if (stormRoll(tick, 1) >= NATURAL_STORM_CHANCE_PER_TICK) return;
+
+  const towns: { civ: Civilization; c: Coord }[] = [];
+  for (const civ of ctx.civs) {
+    if (!civ.isAlive) continue;
+    for (const c of civ.cities) towns.push({ civ, c });
+  }
+  if (towns.length === 0) return;
+  const town = towns[Math.min(towns.length - 1, Math.floor(stormRoll(tick, 2) * towns.length))];
+
+  const rows = ctx.tiles;
+  const candidates: Tile[] = [];
+  const r = NATURAL_STORM_SEARCH_RADIUS;
+  for (let y = Math.max(0, town.c.y - r); y <= Math.min(rows.length - 1, town.c.y + r); y++) {
+    const row = rows[y];
+    for (let x = Math.max(0, town.c.x - r); x <= Math.min(row.length - 1, town.c.x + r); x++) {
+      if (isVulnerableLowlandTile(rows, row[x])) candidates.push(row[x]);
+    }
+  }
+  if (candidates.length === 0) return;
+  const eye = candidates[Math.min(candidates.length - 1, Math.floor(stormRoll(tick, 3) * candidates.length))];
+
+  const duration = NATURAL_STORM_TICKS * SECONDS_PER_TICK;
+  ctx.weather.push({
+    id: ctx.nextId(),
+    type: 'storm',
+    x: eye.x + 0.5,
+    y: eye.y + 0.5,
+    vx: (stormRoll(tick, 4) - 0.5) * 0.3,
+    vy: (stormRoll(tick, 5) - 0.5) * 0.3,
+    radius: NATURAL_STORM_RADIUS,
+    duration,
+    maxDuration: duration,
+    expiresAtTick: tick + NATURAL_STORM_TICKS,
+  });
+  if (town.civ.id === ctx.chosenCivId) {
+    ctx.addChronicle(
+      `🌀 A coastal storm is battering the shore near (${eye.x}, ${eye.y}): unprotected lowlands may flood. Quays, canals and Flood Crews hold the water back.`,
+      'warn',
+      { x: eye.x, y: eye.y }
+    );
+  }
 }
 
 export interface StepCascadingDisastersOpts {
@@ -408,6 +522,7 @@ export function stepCascadingDisastersTick(
   ctx: WorldContext,
   opts?: StepCascadingDisastersOpts
 ): void {
+  stepNaturalStormsTick(ctx);
   if (!isCrisisEnabled(ctx, 'disasters')) {
     if (!opts?.tilesFloodCleared) {
       const rows = ctx.tiles;
@@ -433,6 +548,8 @@ export function stepCascadingDisastersTick(
     }
     return;
   }
+
+  standDownUnpaidEmergencyModes(ctx);
 
   // Track which civs already had an active outage prior to this tick's decrement (to avoid chronicle spam)
   const hadPriorOutage = new Set<number>();
@@ -484,7 +601,11 @@ export function stepCascadingDisastersTick(
           w.type === 'tornado' && dist <= Math.max(1.5, w.radius * 0.75);
         const baseChance = isTornadoCore ? 1.0 : w.type === 'tornado' ? 0.6 : 0.45;
         const chance = mobilized ? baseChance * 0.5 : baseChance;
-        const shouldFlood = chance >= 1.0 ? true : ctx.rng() < chance;
+        const shouldFlood =
+          chance >= 1.0
+            ? true
+            : (isNaturalStorm(w) ? stormRoll(ctx.totalTicks ?? 0, 100 + y * 4096 + x) : ctx.rng()) <
+              chance;
         if (!shouldFlood) continue;
 
         t.floodTimer = Math.max(t.floodTimer ?? 0, 3);

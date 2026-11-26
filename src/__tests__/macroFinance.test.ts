@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
-import type { WorldContext } from '../types.ts';
+import type { CivicDilemma, CivicDilemmaChoice, WorldContext } from '../types.ts';
+import { getCachedCitySystems } from '../sim/citySystems.ts';
+import { applyCouncilCrisisResolution, evaluateCivilizationFactions } from '../sim/factions.ts';
 import {
   MACRO_CYCLE_DEFS,
   MACRO_CYCLE_ORDER,
@@ -9,7 +11,12 @@ import {
   computeSplitTaxGoldPerTick,
   createDefaultTaxPolicy,
   createInitialMacroCycle,
+  RESERVE_FUND_MAX_INTEREST_PER_TICK,
+  RESERVE_FUND_WITHDRAWAL_FEE_PCT,
+  applyFlatTaxRate,
+  computeReserveWithdrawalFee,
   depositReserveFund,
+  getReserveWithdrawStepAmount,
   getTaxFactionDeltas,
   normalizeTaxPolicy,
   stepMacroEconomyTick,
@@ -230,7 +237,7 @@ describe('Wave 3 Municipal Finance 2.0 & Macro Economy', () => {
     expect(issued.bond!.interestRatePct).toBe(boomRate);
   });
 
-  it('validates Sovereign Reserve deposits/withdrawals, caps 2% compound interest at +18/t, and boosts credit rating', () => {
+  it('validates Sovereign Reserve deposits/withdrawals, pays only a small capped yield, charges a withdrawal fee, and boosts credit rating', () => {
     const { world, ctx } = makeWorldCtx();
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
@@ -246,17 +253,19 @@ describe('Wave 3 Municipal Finance 2.0 & Macro Economy', () => {
     expect(dep.balance).toBe(200);
     expect(civ.gold).toBe(100);
 
-    // Compound interest: 200 -> +4 -> 204 -> +4.08 -> 208.08
-    expect(stepReserveFundTick(civ)).toBe(4);
-    expect(civ.reserveFundGold).toBe(204);
-    expect(stepReserveFundTick(civ)).toBe(4.08);
-    expect(civ.reserveFundGold).toBe(208.08);
+    // 0.2% per tick: 200 -> +0.4 -> 200.4 -> +0.4 (rounded) -> 200.8
+    expect(stepReserveFundTick(civ)).toBe(0.4);
+    expect(civ.reserveFundGold).toBe(200.4);
+    expect(stepReserveFundTick(civ)).toBe(0.4);
+    expect(civ.reserveFundGold).toBe(200.8);
 
-    // Cap at +18 gold/tick when balance is large
+    // PR #29 review #2: yield only on the first 1000 in the reserve, so never more than +2/tick
+    expect(RESERVE_FUND_MAX_INTEREST_PER_TICK).toBe(2);
     civ.reserveFundGold = 1500;
-    const cappedYield = stepReserveFundTick(civ);
-    expect(cappedYield).toBe(18);
-    expect(civ.reserveFundGold).toBe(1518);
+    expect(stepReserveFundTick(civ)).toBe(2);
+    expect(civ.reserveFundGold).toBe(1502);
+    civ.reserveFundGold = 1_000_000;
+    expect(stepReserveFundTick(civ)).toBe(2);
 
     // Credit rating boost (+12 score from >=960 reserve upgrades borderline AA -> AAA)
     civ.bonds = [];
@@ -270,13 +279,132 @@ describe('Wave 3 Municipal Finance 2.0 & Macro Economy', () => {
     expect(ratingWithoutReserve).toBe('AA');
     expect(ratingWithReserve).toBe('AAA');
 
-    // Withdraw validation
+    // Withdraw validation; a voluntary withdrawal pays the 10% early-withdrawal fee
     expect(withdrawReserveFund(ctx, -10).ok).toBe(false);
     expect(withdrawReserveFund(ctx, 2000).ok).toBe(false);
     const wd = withdrawReserveFund(ctx, 400);
     expect(wd.ok).toBe(true);
     expect(wd.balance).toBe(560);
-    expect(civ.gold).toBe(500);
+    expect(wd.feeGold).toBe(40);
+    expect(civ.gold).toBe(100 + 400 - 40);
+    expect(RESERVE_FUND_WITHDRAWAL_FEE_PCT).toBe(10);
+  });
+
+  it('cannot out-earn ordinary play: deposit-wait-withdraw loses money for ~50 ticks and never pays more than +2/tick', () => {
+    const civ = new WorldState().getChosenCiv();
+    // Park 100 for 40 ticks, then take it all out: the fee eats more than the yield
+    civ.reserveFundGold = 100;
+    for (let i = 0; i < 40; i++) stepReserveFundTick(civ);
+    const bal = civ.reserveFundGold!;
+    expect(bal - computeReserveWithdrawalFee(bal)).toBeLessThan(100);
+    // A huge balance still pays at most the cap (it used to pay 2%/tick compounding, i.e. doubling every ~35 ticks)
+    civ.reserveFundGold = 5000;
+    let earned = 0;
+    for (let i = 0; i < 100; i++) earned += stepReserveFundTick(civ);
+    expect(earned).toBeLessThanOrEqual(100 * RESERVE_FUND_MAX_INTEREST_PER_TICK);
+  });
+
+  it('covers a negative treasury from the reserve automatically, fee-free', () => {
+    const civ = new WorldState().getChosenCiv();
+    civ.gold = -30;
+    civ.reserveFundGold = 50;
+    stepReserveFundTick(civ);
+    expect(civ.gold).toBe(0);
+    expect(civ.reserveFundGold).toBeCloseTo(20 + 20 * 0.002, 5);
+    civ.gold = -100;
+    civ.reserveFundGold = 25;
+    expect(stepReserveFundTick(civ)).toBe(0);
+    expect(civ.gold).toBe(-75);
+    expect(civ.reserveFundGold).toBe(0);
+  });
+
+  it('lets the Withdraw step empty a reserve holding less than 100 (PR #29 review #10)', () => {
+    const { world, ctx } = makeWorldCtx();
+    world.infiniteMana = false;
+    const civ = world.getChosenCiv();
+    expect(getReserveWithdrawStepAmount(250)).toBe(100);
+    expect(getReserveWithdrawStepAmount(undefined)).toBe(0);
+    civ.reserveFundGold = 102;
+    expect(withdrawReserveFund(ctx, getReserveWithdrawStepAmount(civ.reserveFundGold)).ok).toBe(true);
+    expect(civ.reserveFundGold).toBe(2);
+    const last = withdrawReserveFund(ctx, getReserveWithdrawStepAmount(civ.reserveFundGold));
+    expect(last.ok).toBe(true);
+    expect(civ.reserveFundGold).toBe(0);
+  });
+
+  it('keeps the tax slider, dilemma tax cuts and AI tax moves working once a split tax policy exists (PR #29 review #3)', () => {
+    const world = new WorldState();
+    const civ = world.getChosenCiv();
+    // No split policy: plain taxRate
+    expect(applyFlatTaxRate(civ, 12)).toBe(12);
+    expect(civ.taxPolicy).toBeUndefined();
+
+    // With a split policy, the slider shifts R/C/I together (keeping the spread and the LVT)
+    world.setTaxPolicy({ residentialTaxPct: 8, commercialTaxPct: 12, industrialTaxPct: 10, landValueTaxPct: 3 });
+    expect(civ.taxRate).toBe(10);
+    const goldAt10 = getCachedCitySystems(world, civ.id)?.taxGoldPerTick ?? 0;
+    expect(world.setTaxRate(civ.id, 6)).toBe(6);
+    expect(civ.taxPolicy).toEqual({
+      residentialTaxPct: 4,
+      commercialTaxPct: 8,
+      industrialTaxPct: 6,
+      landValueTaxPct: 3,
+    });
+    const goldAt6 = getCachedCitySystems(world, civ.id)?.taxGoldPerTick ?? 0;
+    if (goldAt10 > 0) expect(goldAt6).toBeLessThan(goldAt10);
+
+    // Sectors pinned at a bound: the others keep moving until the average matches
+    civ.taxPolicy = { residentialTaxPct: 16, commercialTaxPct: 4, industrialTaxPct: 10, landValueTaxPct: 0 };
+    expect(applyFlatTaxRate(civ, 12)).toBe(12);
+    expect(civ.taxPolicy.residentialTaxPct).toBe(16);
+    expect(applyFlatTaxRate(civ, 16)).toBe(16);
+    expect(applyFlatTaxRate(civ, 2)).toBe(4);
+    expect(civ.taxPolicy).toEqual({
+      residentialTaxPct: 4,
+      commercialTaxPct: 4,
+      industrialTaxPct: 4,
+      landValueTaxPct: 0,
+    });
+
+    // The "cut taxes" dilemma choice now lowers the split rates too, so its cost is real
+    civ.taxPolicy = { residentialTaxPct: 12, commercialTaxPct: 12, industrialTaxPct: 12, landValueTaxPct: 0 };
+    syncEffectiveTaxRate(civ);
+    applyCouncilCrisisResolution(
+      world,
+      civ,
+      { title: 'Guild Tax Revolt' } as CivicDilemma,
+      { id: 'cut_tax_free_trade', factionDeltas: {} } as unknown as CivicDilemmaChoice,
+      1
+    );
+    expect(civ.taxRate).toBe(9);
+    expect(civ.taxPolicy).toEqual({
+      residentialTaxPct: 9,
+      commercialTaxPct: 9,
+      industrialTaxPct: 9,
+      landValueTaxPct: 0,
+    });
+  });
+
+  it('applies split-tax faction reactions and advertises no macro effect the sim does not apply (PR #29 review #6)', () => {
+    const world = new WorldState();
+    const civ = world.getChosenCiv();
+    const prev = civ.factions ? JSON.parse(JSON.stringify(civ.factions)) : undefined;
+    civ.taxPolicy = undefined;
+    const flat = evaluateCivilizationFactions(world, civ);
+    civ.factions = prev ? JSON.parse(JSON.stringify(prev)) : undefined;
+    civ.taxPolicy = { residentialTaxPct: 8, commercialTaxPct: 9, industrialTaxPct: 9, landValueTaxPct: 6 };
+    const lvt = evaluateCivilizationFactions(world, civ);
+    const deltas = getTaxFactionDeltas(civ.taxPolicy);
+    expect(deltas.ecologists).toBeGreaterThan(0);
+    expect(deltas.merchants).toBeLessThan(0);
+    expect(lvt.ecologists.approval).toBeGreaterThan(flat.ecologists.approval);
+    expect(lvt.merchants.approval).toBeLessThanOrEqual(flat.merchants.approval);
+
+    // buildMaterialCostMult is never read by construction costs, so no cycle may claim a material-cost effect
+    for (const kind of MACRO_CYCLE_ORDER) {
+      expect(MACRO_CYCLE_DEFS[kind].summary).not.toMatch(/material cost/i);
+      expect(MACRO_CYCLE_DEFS[kind].buildMaterialCostMult).toBe(1);
+    }
   });
 
   it('refinances bonds when credit & macro cycle improve, lowering paymentPerTick and charging 3% closing fee', () => {

@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultOrdinances, evaluateCitySystems } from '../sim/citySystems.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
-import { createDefaultCrisisSettings } from '../sim/crisisSettings.ts';
+import { CRISIS_DEFS, createDefaultCrisisSettings } from '../sim/crisisSettings.ts';
 import {
   EMERGENCY_MODE_DEFS,
   EMERGENCY_MODE_ORDER,
   cloneHazardReport,
+  NATURAL_STORM_GRACE_TICKS,
+  NATURAL_STORM_TICKS,
   evaluateHazardResilience,
-  getFloodTileOutputMult,
-  getQuarantineRidershipMult,
+  getEmergencyModeUpkeepGold,
   isValidEmergencyResponseMode,
   stepCascadingDisastersTick,
+  stepNaturalStormsTick,
 } from '../sim/disasters.ts';
 import { stepElementsTick } from '../sim/elements.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -68,7 +70,7 @@ function placeStructure(
 }
 
 describe('Cascading Disasters, Flood Engineering & Emergency Response', () => {
-  it('exports all EmergencyResponseMode definitions, output/ridership multipliers, and hazard report cloning', () => {
+  it('exports all EmergencyResponseMode definitions, upkeep, and hazard report cloning', () => {
     expect(EMERGENCY_MODE_ORDER).toEqual([
       'standby',
       'flood_mobilization',
@@ -88,13 +90,18 @@ describe('Cascading Disasters, Flood Engineering & Emergency Response', () => {
     expect(isValidEmergencyResponseMode('martial_law')).toBe(false);
     expect(isValidEmergencyResponseMode(null)).toBe(false);
 
-    expect(getFloodTileOutputMult({ floodTimer: 0 })).toBe(1.0);
-    expect(getFloodTileOutputMult({ floodTimer: undefined })).toBe(1.0);
-    expect(getFloodTileOutputMult({ floodTimer: 2 })).toBe(0.55);
+    expect(getEmergencyModeUpkeepGold({ population: 500 }, 'standby')).toBe(0);
+    expect(getEmergencyModeUpkeepGold({ population: 500 }, undefined)).toBe(0);
+    expect(getEmergencyModeUpkeepGold({ population: 500 }, 'quarantine_protocol')).toBe(10 + 10);
+    // PR #29 review #6: no summary advertises an effect the sim never applies
+    expect(EMERGENCY_MODE_DEFS.quarantine_protocol.summary).not.toMatch(/ridership/i);
 
-    expect(getQuarantineRidershipMult('standby')).toBe(1.0);
-    expect(getQuarantineRidershipMult(undefined)).toBe(1.0);
-    expect(getQuarantineRidershipMult('quarantine_protocol')).toBe(0.8);
+    // PR #29 review #9: the 'disasters' switch says what it covers (the internal key is unchanged)
+    expect(CRISIS_DEFS.disasters.id).toBe('disasters');
+    expect(CRISIS_DEFS.disasters.label).toMatch(/Disasters.*Plague.*Blight/);
+    for (const hazard of [/plague/i, /contagion/i, /Council Crisis/, /flood/i, /blight/i, /substation/i, /upkeep/i]) {
+      expect(CRISIS_DEFS.disasters.summary).toMatch(hazard);
+    }
 
     expect(cloneHazardReport(undefined)).toBeUndefined();
     const original = {
@@ -158,7 +165,6 @@ describe('Cascading Disasters, Flood Engineering & Emergency Response', () => {
     for (const ft of floodedAfterStorm) {
       expect(ft.floodTimer).toBe(3);
       expect(ft.hp).toBe(ft.maxHp - 6);
-      expect(getFloodTileOutputMult(ft)).toBe(0.55);
     }
 
     const duringRep = evaluateHazardResilience(world, civ, { civOwnedTiles: coastalTiles });
@@ -172,7 +178,6 @@ describe('Cascading Disasters, Flood Engineering & Emergency Response', () => {
     expect(floodedAfterStorm[0].floodTimer).toBe(1);
     stepElementsTick(world);
     expect(floodedAfterStorm[0].floodTimer).toBe(0);
-    expect(getFloodTileOutputMult(floodedAfterStorm[0])).toBe(1.0);
   });
 
   it('shields coastal lowlands with Quays, Canals, Poseidon Harbor, upland forest watersheds, and flood_mobilization', () => {
@@ -465,5 +470,100 @@ describe('Cascading Disasters, Flood Engineering & Emergency Response', () => {
     expect(floodedHouse.floodTimer).toBe(0);
     expect(civ.substationOutageTicks).toBe(0);
     expect(evaluateCitySystems(world).get(civ.id)).toBeDefined();
+  });
+  it('forms natural coastal storms (gated by the disasters switch) that flood unprotected shore and expire by tick', () => {
+    const world = new WorldState('living_pantheon', 4242);
+    const civ = world.getChosenCiv();
+    clearTestMap(world, civ.id);
+    world.weather = [];
+    for (const other of world.civs) other.cities = [];
+    civ.cities = [{ x: 57, y: 56 }];
+    const shore: Tile[] = [];
+    for (let x = 48; x <= 66; x++) {
+      world.tiles[50][x].elevation = 0;
+      world.tiles[50][x].terrain = 'water';
+      world.tiles[50][x].ownerCivId = null;
+      shore.push(placeStructure(world, x, 51, 'house', civ.id, 3));
+    }
+
+    // Storms never consume the main RNG stream, so seeded runs keep their other rolls
+    let rngCalls = 0;
+    const realRng = world.rng.bind(world);
+    world.rng = () => {
+      rngCalls++;
+      return realRng();
+    };
+
+    // Nothing during the grace period
+    for (world.totalTicks = 0; world.totalTicks < NATURAL_STORM_GRACE_TICKS; world.totalTicks++) {
+      stepNaturalStormsTick(world);
+    }
+    expect(world.weather.length).toBe(0);
+
+    // A storm forms within a few hundred ticks, over this town's vulnerable shore
+    let formedAt = -1;
+    for (let i = 0; i < 2000 && formedAt < 0; i++) {
+      stepNaturalStormsTick(world);
+      if (world.weather.length > 0) formedAt = world.totalTicks;
+      else world.totalTicks++;
+    }
+    expect(formedAt).toBeGreaterThanOrEqual(NATURAL_STORM_GRACE_TICKS);
+    const storm = { ...world.weather[0] };
+    expect(storm.type).toBe('storm');
+    expect(storm.expiresAtTick).toBe(formedAt + NATURAL_STORM_TICKS);
+    expect(Math.abs(storm.y - 51.5)).toBeLessThanOrEqual(3);
+
+    // It floods the unprotected shore while it lasts, then expires on its own in a tick-only run
+    let flooded = 0;
+    for (let i = 0; i < NATURAL_STORM_TICKS; i++) {
+      stepCascadingDisastersTick(world);
+      flooded = Math.max(flooded, shore.filter((t) => (t.floodTimer ?? 0) > 0).length);
+      world.totalTicks++;
+    }
+    expect(flooded).toBeGreaterThan(0);
+    stepNaturalStormsTick(world);
+    expect(world.weather.some((w) => w.id === storm.id)).toBe(false);
+    expect(rngCalls).toBe(0);
+
+    // Switching disasters off removes natural storms and stops new ones
+    world.weather = [{ ...storm, expiresAtTick: world.totalTicks + 5 }];
+    world.crisisSettings = { ...createDefaultCrisisSettings(), disasters: false };
+    for (let i = 0; i < 300; i++, world.totalTicks++) stepNaturalStormsTick(world);
+    expect(world.weather.length).toBe(0);
+  });
+
+  it('stands an unpaid emergency mode down to Standby before hazards roll (upkeep checked with peaking fuel)', () => {
+    const world = new WorldState('living_pantheon', 515);
+    const civ = world.getChosenCiv();
+    clearTestMap(world, civ.id);
+    world.weather = [];
+    world.chronicle = [];
+    civ.population = 200; // upkeep 8 + 4 = 12 for flood crews
+
+    civ.emergencyMode = 'flood_mobilization';
+    civ.gold = 40;
+    stepCascadingDisastersTick(world);
+    expect(civ.emergencyMode).toBe('flood_mobilization'); // affordable: stays on
+
+    // 20 gold covers the 12 upkeep alone, but not together with a 15 gold peaking-fuel bill
+    civ.gold = 20;
+    civ.utilityPeakReport = {
+      ...(civ.utilityPeakReport ?? {}),
+      peakingFuelCostGold: 15,
+    } as typeof civ.utilityPeakReport;
+    stepCascadingDisastersTick(world);
+    expect(civ.emergencyMode).toBe('standby');
+    expect(world.chronicle.some((c) => c.text.includes('stood down'))).toBe(true);
+
+    // A broke civ gets no free quarantine either
+    civ.utilityPeakReport = {
+      ...(civ.utilityPeakReport ?? {}),
+      peakingFuelCostGold: 0,
+    } as typeof civ.utilityPeakReport;
+    civ.emergencyMode = 'quarantine_protocol';
+    civ.gold = 3;
+    stepCascadingDisastersTick(world);
+    expect(civ.emergencyMode).toBe('standby');
+    expect(evaluateHazardResilience(world, civ, { civOwnedTiles: [] }).mobilizationUpkeepGold).toBe(0);
   });
 });

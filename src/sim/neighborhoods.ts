@@ -18,6 +18,87 @@ import {
 import { isCrisisEnabled } from './crisisSettings.ts';
 
 export const DISTRICT_RENEWAL_GRANT_GOLD_COST = 55;
+/** Ticks an Urban Renewal Grant shields its district from new blight (and speeds recovery). */
+export const DISTRICT_RENEWAL_GRANT_TICKS = 40;
+
+/**
+ * Blight thresholds and per-tick rates. A building only blights while it breaches a threshold AND no matching
+ * service reaches it; any real service coverage (sanitation, police, a nearby park, an Eco-Scrubber district or
+ * an active Renewal Grant) makes it recover instead. Rates are slow: one unserviced breach takes ~18 ticks to
+ * reach the 35% "blighted" line and ~50 to max out.
+ */
+export const BLIGHT_POLLUTION_THRESHOLD = 58;
+export const BLIGHT_CRIME_THRESHOLD = 60;
+export const BLIGHT_WASTE_THRESHOLD = 60;
+export const BLIGHT_RISE_PER_BREACH = 2;
+export const BLIGHT_MAX_RISE_PER_TICK = 6;
+
+const PARK_RELIEF_RADIUS = 3;
+
+function isParkReliefStructure(st: StructureType): boolean {
+  return st === 'park' || st === 'botanical_dome' || st === 'world_tree_sanctum';
+}
+
+function hasParkNearby(tiles: Tile[][] | undefined, t: Tile, civId: number | null): boolean {
+  if (!tiles) return false;
+  const minY = Math.max(0, t.y - PARK_RELIEF_RADIUS);
+  const maxY = Math.min(tiles.length - 1, t.y + PARK_RELIEF_RADIUS);
+  for (let y = minY; y <= maxY; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    const minX = Math.max(0, t.x - PARK_RELIEF_RADIUS);
+    const maxX = Math.min(row.length - 1, t.x + PARK_RELIEF_RADIUS);
+    for (let x = minX; x <= maxX; x++) {
+      const s = row[x];
+      if (s.buildProgress >= 100 && s.ownerCivId === civId && isParkReliefStructure(s.structure)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function isDistrictRenewalActive(
+  ctx: Pick<WorldContext, 'totalTicks'>,
+  district: CityDistrict | undefined
+): boolean {
+  const until = district?.renewalUntilTick;
+  return typeof until === 'number' && Number.isFinite(until) && (ctx.totalTicks ?? 0) < until;
+}
+
+/**
+ * One tick's change to a completed building's `blightLevel` (positive = blighting, negative = recovering).
+ * Service coverage wins over threshold breaches; only an unserviced breach adds blight.
+ */
+export function computeBlightTickDelta(
+  ctx: Pick<WorldContext, 'tiles'>,
+  t: Tile,
+  district: CityDistrict | undefined,
+  renewalActive = false
+): number {
+  const breaches =
+    ((t.pollution ?? 0) >= BLIGHT_POLLUTION_THRESHOLD ? 1 : 0) +
+    ((t.crimeRisk ?? 0) >= BLIGHT_CRIME_THRESHOLD ? 1 : 0) +
+    ((t.wasteLoad ?? 0) >= BLIGHT_WASTE_THRESHOLD ? 1 : 0);
+  const eco = Boolean(district?.policies.ecoDistrict);
+  const cur = t.blightLevel ?? 0;
+
+  if (renewalActive) return cur > 0 ? -Math.min(cur, 8) : 0;
+
+  const serviced =
+    eco ||
+    Boolean(t.sanitationCoverage) ||
+    Boolean(t.safetyCoverage) ||
+    (breaches > 0 && hasParkNearby(ctx.tiles, t, t.ownerCivId));
+
+  if (breaches > 0 && !serviced) {
+    return Math.min(BLIGHT_MAX_RISE_PER_TICK, breaches * BLIGHT_RISE_PER_BREACH);
+  }
+  if (cur <= 0) return 0;
+  let recovery = breaches > 0 ? 4 : serviced ? 6 : (t.landValue ?? 45) >= 55 ? 4 : 2;
+  if (eco) recovery += 4; // Eco-Scrubber Mandate accelerates recovery
+  return -Math.min(cur, recovery);
+}
 
 export interface NeighborhoodEvalOptions {
   civOwnedTiles?: ReadonlyArray<Tile>;
@@ -358,6 +439,12 @@ export function evaluateNeighborhoods(
     if (!isPrimary) return;
 
     if (t.buildProgress < 100 || !isNeighborhoodBuildingStructure(t.structure)) {
+      // A lot under (re)construction, in ruins or cleared is not the old building any more: the next
+      // completed structure is stamped fresh and starts unblighted.
+      if (advanceTick) {
+        if (t.builtYear !== undefined) t.builtYear = undefined;
+        if (t.blightLevel) t.blightLevel = 0;
+      }
       if (t.historic && t.structure !== 'none') {
         bucket.historicLotCount++;
       }
@@ -380,20 +467,10 @@ export function evaluateNeighborhoods(
 
     if (advanceTick) {
       if (disastersEnabled) {
-        const pollutedOrUnsafe =
-          (t.pollution ?? 0) >= 58 ||
-          (t.crimeRisk ?? 0) >= 60 ||
-          (t.wasteLoad ?? 0) >= 60;
-        if (pollutedOrUnsafe) {
-          t.blightLevel = clamp((t.blightLevel ?? 0) + 12, 0, 100);
-          syncBlight = true;
-        } else if (
-          t.sanitationCoverage ||
-          t.safetyCoverage ||
-          district?.policies.ecoDistrict ||
-          (t.landValue ?? 45) >= 55
-        ) {
-          t.blightLevel = Math.max(0, (t.blightLevel ?? 0) - 10);
+        const renewalActive = isDistrictRenewalActive(ctx, district);
+        const delta = computeBlightTickDelta(ctx, t, district, renewalActive);
+        if (delta !== 0) {
+          t.blightLevel = clamp((t.blightLevel ?? 0) + delta, 0, 100);
           syncBlight = true;
         }
       } else {
@@ -558,8 +635,8 @@ export function canRedevelopTile(ctx: Pick<WorldContext, 'districts'>, tile: Til
 
 /**
  * Launches a 55-Gold Urban Renewal Grant in `districtId` (free when `ctx.infiniteMana` is true):
- * clears `blightLevel = 0`, cuts `wasteLoad` and `crimeRisk` by 25, lifts `landValue` by +8 on all
- * tiles in the district, and records a Chronicle entry.
+ * clears `blightLevel = 0`, cuts `wasteLoad` and `crimeRisk` by 25 on all tiles in the district, shields the
+ * district from new blight for `DISTRICT_RENEWAL_GRANT_TICKS`, and records a Chronicle entry.
  */
 export function triggerDistrictRenewalGrant(
   ctx: WorldContext,
@@ -631,9 +708,10 @@ export function triggerDistrictRenewalGrant(
   }
 
   const clearedTiles = blightedCleared > 0 ? blightedCleared : districtTileCount;
+  district.renewalUntilTick = (ctx.totalTicks ?? 0) + DISTRICT_RENEWAL_GRANT_TICKS;
 
   ctx.addChronicle?.(
-    `Urban Renewal Grant revitalized ${district.name}, clearing blight and boosting property appeal.`,
+    `Urban Renewal Grant revitalized ${district.name}, clearing blight and shielding it from new blight for ${DISTRICT_RENEWAL_GRANT_TICKS} ticks.`,
     'good',
     focusTile
   );

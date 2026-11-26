@@ -20,6 +20,7 @@ export interface MacroCycleDef {
   seaportGoldMult: number;
   officeGoldMult: number;
   harvestMult: number;
+  /** Not applied to construction costs yet (kept at 1.0 so saves keep their shape); no summary advertises it. */
   buildMaterialCostMult: number;
   summary: string;
 }
@@ -44,7 +45,7 @@ export const MACRO_CYCLE_DEFS: Record<MacroCycleKind, MacroCycleDef> = {
     officeGoldMult: 1.0,
     harvestMult: 1.0,
     buildMaterialCostMult: 1.0,
-    summary: 'Steady regional trade, baseline bond coupons, and stable material prices.',
+    summary: 'Steady regional trade and baseline bond coupons.',
   },
   maritime_boom: {
     kind: 'maritime_boom',
@@ -67,8 +68,8 @@ export const MACRO_CYCLE_DEFS: Record<MacroCycleKind, MacroCycleDef> = {
     seaportGoldMult: 1.0,
     officeGoldMult: 1.0,
     harvestMult: 1.0,
-    buildMaterialCostMult: 1.22,
-    summary: 'Tight timber and quarry supply (+22% construction material cost, +1% bond coupon).',
+    buildMaterialCostMult: 1.0,
+    summary: 'Tight timber and quarry supply tightens credit (+1% bond coupon).',
   },
   tech_renaissance: {
     kind: 'tech_renaissance',
@@ -91,8 +92,8 @@ export const MACRO_CYCLE_DEFS: Record<MacroCycleKind, MacroCycleDef> = {
     seaportGoldMult: 1.0,
     officeGoldMult: 1.0,
     harvestMult: 1.25,
-    buildMaterialCostMult: 0.92,
-    summary: 'Abundant granaries and timber yards (+25% harvest yield, -8% construction material cost).',
+    buildMaterialCostMult: 1.0,
+    summary: 'Abundant granaries and timber yards (+25% harvest yield).',
   },
   credit_crunch: {
     kind: 'credit_crunch',
@@ -103,8 +104,8 @@ export const MACRO_CYCLE_DEFS: Record<MacroCycleKind, MacroCycleDef> = {
     seaportGoldMult: 0.9,
     officeGoldMult: 0.92,
     harvestMult: 1.0,
-    buildMaterialCostMult: 1.08,
-    summary: 'Tightening regional liquidity (+2% bond coupon, -10% seaport gold, -8% office gold, +8% material cost).',
+    buildMaterialCostMult: 1.0,
+    summary: 'Tightening regional liquidity (+2% bond coupon, -10% seaport gold, -8% office gold).',
   },
 };
 
@@ -310,6 +311,40 @@ export function syncEffectiveTaxRate(civ: Civilization): TaxPolicy {
   return normalized;
 }
 
+/**
+ * Sets the civ's overall tax level. Without a split policy this is just `taxRate`. With one (income then comes from
+ * `taxPolicy`, not `taxRate`), it shifts the residential, commercial and industrial rates together, keeping their
+ * spread and the LVT, until their average matches, so the City Hall slider, dilemma tax cuts and AI tax moves still
+ * change tax income. Returns the resulting effective rate.
+ */
+export function applyFlatTaxRate(civ: Civilization, rate: number): number {
+  const target = clamp(Math.round(Number.isFinite(rate) ? rate : (civ.taxRate ?? 9)), 4, 16);
+  if (!civ.taxPolicy) {
+    civ.taxRate = target;
+    return target;
+  }
+  syncEffectiveTaxRate(civ);
+  for (let i = 0; i < 12 && civ.taxRate !== target; i++) {
+    const p = civ.taxPolicy;
+    const avg = (p.residentialTaxPct + p.commercialTaxPct + p.industrialTaxPct) / 3;
+    const delta = Math.round(target - avg) || Math.sign(target - civ.taxRate);
+    const before = `${p.residentialTaxPct}/${p.commercialTaxPct}/${p.industrialTaxPct}`;
+    civ.taxPolicy = normalizeTaxPolicy(
+      {
+        ...p,
+        residentialTaxPct: p.residentialTaxPct + delta,
+        commercialTaxPct: p.commercialTaxPct + delta,
+        industrialTaxPct: p.industrialTaxPct + delta,
+      },
+      civ.taxRate
+    );
+    syncEffectiveTaxRate(civ);
+    const after = `${civ.taxPolicy.residentialTaxPct}/${civ.taxPolicy.commercialTaxPct}/${civ.taxPolicy.industrialTaxPct}`;
+    if (after === before) break; // every sector is pinned at a bound
+  }
+  return civ.taxRate;
+}
+
 export interface SplitTaxInputs {
   population: number;
   comJobs: number;
@@ -421,8 +456,29 @@ export function getTaxFactionDeltas(policy: TaxPolicy): {
 
 // --- Sovereign Rainy-Day Reserve Fund ---
 
-export const RESERVE_FUND_INTEREST_RATE = 0.02;
-export const RESERVE_FUND_MAX_INTEREST_PER_TICK = 18;
+/**
+ * The reserve is a rainy-day buffer, not an investment. It pays a small capped yield (0.2%/tick on at most
+ * RESERVE_FUND_INTEREST_CAP_BALANCE, so never more than +2/tick), voluntary withdrawals pay a 10% early-withdrawal
+ * fee (break-even only after ~50 ticks parked), and it pays out automatically, fee-free, whenever the treasury goes
+ * negative. Parking gold here can never out-earn spending it on the city.
+ */
+export const RESERVE_FUND_INTEREST_RATE = 0.002;
+export const RESERVE_FUND_INTEREST_CAP_BALANCE = 1000;
+export const RESERVE_FUND_MAX_INTEREST_PER_TICK = Number(
+  (RESERVE_FUND_INTEREST_CAP_BALANCE * RESERVE_FUND_INTEREST_RATE).toFixed(2)
+);
+export const RESERVE_FUND_WITHDRAWAL_FEE_PCT = 10;
+/** Step the UI's Withdraw button takes: a fixed 100, or everything that is left when the reserve holds less. */
+export const RESERVE_FUND_WITHDRAW_STEP = 100;
+
+export function getReserveWithdrawStepAmount(balance: number | undefined): number {
+  const bal = Math.max(0, Number((balance ?? 0).toFixed(2)));
+  return Math.min(RESERVE_FUND_WITHDRAW_STEP, bal);
+}
+
+export function computeReserveWithdrawalFee(amount: number): number {
+  return Number((Math.max(0, amount) * (RESERVE_FUND_WITHDRAWAL_FEE_PCT / 100)).toFixed(2));
+}
 
 export function depositReserveFund(
   ctx: WorldContext,
@@ -463,7 +519,7 @@ export function withdrawReserveFund(
   ctx: WorldContext,
   amount: number,
   civId = ctx.chosenCivId
-): { ok: boolean; balance: number; reason?: string } {
+): { ok: boolean; balance: number; received?: number; feeGold?: number; reason?: string } {
   const civ = ctx.getCiv(civId);
   if (!civ || !civ.isAlive) {
     return { ok: false, balance: 0, reason: 'No active civilization found.' };
@@ -480,23 +536,39 @@ export function withdrawReserveFund(
       reason: `Sovereign Reserve only holds ${curBalance}🪙.`,
     };
   }
+  const feeGold = ctx.infiniteMana ? 0 : computeReserveWithdrawalFee(cleanAmount);
+  const received = Number((cleanAmount - feeGold).toFixed(2));
   const nextBalance = Math.max(0, Number((curBalance - cleanAmount).toFixed(2)));
   civ.reserveFundGold = nextBalance;
-  civ.gold = Number((civ.gold + cleanAmount).toFixed(2));
+  civ.gold = Number((civ.gold + received).toFixed(2));
   civ.creditRating = computeCreditRating(civ);
   ctx.addChronicle(
-    `Withdrew ${cleanAmount}🪙 from Sovereign Reserve (remaining ${nextBalance}🪙).`,
+    `Withdrew ${cleanAmount}🪙 from Sovereign Reserve${feeGold > 0 ? ` (${feeGold}🪙 early-withdrawal fee)` : ''} (remaining ${nextBalance}🪙).`,
     'info',
     civ.capital ?? undefined
   );
-  return { ok: true, balance: nextBalance };
+  return { ok: true, balance: nextBalance, received, feeGold };
 }
 
+/**
+ * Per-tick reserve step: first covers a negative treasury from the reserve, fee-free (what a rainy-day fund is
+ * for), then adds the capped yield. Returns the interest earned this tick.
+ */
 export function stepReserveFundTick(civ: Civilization): number {
-  const principal = Math.max(0, civ.reserveFundGold ?? 0);
+  let principal = Math.max(0, civ.reserveFundGold ?? 0);
   if (principal <= 0) return 0;
+  if (civ.gold < 0) {
+    const draw = Number(Math.min(principal, -civ.gold).toFixed(2));
+    principal = Number((principal - draw).toFixed(2));
+    civ.gold = Number((civ.gold + draw).toFixed(2));
+    civ.reserveFundGold = principal;
+    if (principal <= 0) return 0;
+  }
   const interest = Number(
-    Math.min(RESERVE_FUND_MAX_INTEREST_PER_TICK, principal * RESERVE_FUND_INTEREST_RATE).toFixed(2)
+    Math.min(
+      RESERVE_FUND_MAX_INTEREST_PER_TICK,
+      Math.min(principal, RESERVE_FUND_INTEREST_CAP_BALANCE) * RESERVE_FUND_INTEREST_RATE
+    ).toFixed(2)
   );
   if (interest <= 0) return 0;
   civ.reserveFundGold = Number((principal + interest).toFixed(2));
