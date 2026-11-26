@@ -373,6 +373,7 @@ const modals = new ModalsController({
     else if (sfx === 'click') sound.playClick();
   },
   saveToLocalStorage: () => saveWorld(false),
+  getSecondsPerTick: () => (simSpeed === 0 ? null : secondsPerWorldTick(simSpeed)),
   loadFromLocalStorage: () => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -553,6 +554,11 @@ function selectOverlay(mode: OverlayMode): void {
   overlay = mode;
   hud.syncOverlaySelection(mode);
   sound.playClick();
+}
+
+/** Wall-clock seconds per world (macro) tick at a running sim speed (no ticks run at speed 0). */
+function secondsPerWorldTick(speed: typeof simSpeed): number {
+  return speed === 1 ? 1.35 : speed === 2 ? 0.68 : 0.34;
 }
 
 function setSpeed(speed: 0 | 1 | 2 | 4): void {
@@ -2046,7 +2052,7 @@ function tick(now: number): void {
       state.dayTime = (((state.dayTime + simDt * 0.014 * (daySpeed - 1)) % 1) + 1) % 1; // engine already advanced 1x
     }
 
-    const tickDuration = simSpeed === 1 ? 1.35 : simSpeed === 2 ? 0.68 : 0.34;
+    const tickDuration = secondsPerWorldTick(simSpeed);
     macroAccum = Math.min(macroAccum + dt, tickDuration * 1.5);
     if (macroAccum >= tickDuration) {
       macroAccum -= tickDuration;

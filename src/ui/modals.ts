@@ -87,6 +87,7 @@ import {
   presetForYearLength,
   setYearLengthPreference,
 } from '../sim/calendar.ts';
+import { peaceCountdownText, peaceOfferDialogStatus, peaceResolvedMessage } from './peaceOfferStatus.ts';
 
 /** Chart / table label for a history sample: its calendar date ("Yr 3 · Mid Summer"), or "Yr N" on old saves. */
 function historyDateLabel(s: HistorySample): string {
@@ -172,6 +173,8 @@ export interface ModalsDependencies {
   onStateMutated: (announcement?: string, sound?: 'click' | 'place' | 'blessing' | 'thunder' | 'era' | 'roar') => void;
   saveToLocalStorage: () => void;
   loadFromLocalStorage: () => boolean;
+  /** Wall-clock seconds per world tick at the current sim speed, or null while paused (peace-offer countdown). */
+  getSecondsPerTick?: () => number | null;
 }
 
 export class ModalsController {
@@ -241,6 +244,7 @@ export class ModalsController {
   private activeDilemmaId: string | null = null;
 
   private peaceDialog = document.getElementById('peace-dialog') as HTMLDialogElement | null;
+  private peaceCountdownTimer: ReturnType<typeof setInterval> | null = null;
 
   private deps: ModalsDependencies;
 
@@ -711,46 +715,112 @@ export class ModalsController {
     }
   }
 
-  /** Show the pending peace offer (Accept / Refuse). Opened from the news ticker; never pops up by itself. */
+  /**
+   * Show the pending peace offer (Accept / Refuse). Opened from the news ticker; never pops up by itself.
+   * The sim keeps running behind it, so the countdown is refreshed while it is open, and an offer that is settled
+   * meanwhile (auto-accepted on expiry, or voided) turns the dialog into a notice instead of a dead Accept / Refuse.
+   */
   public openPeaceOffer(): void {
     const dlg = this.peaceDialog;
     const state = this.deps.getState();
     const offer = state.pendingPeaceOffer;
     if (!dlg || !offer || dlg.open || document.querySelector('dialog[open]')) return;
+    this.stopPeaceCountdown();
+    const offerRef = { id: offer.id, fromCivId: offer.fromCivId };
     const from = state.getCiv(offer.fromCivId);
     const name = esc(from?.name ?? 'The enemy');
     const desc = document.getElementById('peace-desc');
     const terms = document.getElementById('peace-terms');
+    const accept = document.getElementById('btn-accept-peace');
+    const refuse = document.getElementById('btn-refuse-peace');
+    // The dialog is reused: undo a previous "settled" notice.
+    if (accept) accept.textContent = 'Accept peace';
+    if (refuse) refuse.hidden = false;
     if (desc) {
       desc.innerHTML =
         offer.kind === 'sues'
           ? `<strong>${name}</strong> is losing the war and sues for peace.`
           : `<strong>${name}</strong> and your realm are both worn out. They propose a white peace.`;
     }
-    if (terms) {
-      const secs = Math.max(0, Math.round((offer.expiresTick - state.totalTicks) * 1.35));
-      terms.innerHTML =
-        (offer.indemnity > 0 ? `Terms: they pay you <strong>${offer.indemnity} 🪙</strong>. ` : 'Terms: no payment either way. ') +
-        `A truce follows. If you refuse, the war continues. Unanswered, the offer is accepted in about ${secs} s.`;
-    }
+    const termsLead =
+      (offer.indemnity > 0 ? `Terms: they pay you <strong>${offer.indemnity} 🪙</strong>. ` : 'Terms: no payment either way. ') +
+      'A truce follows. If you refuse, the war continues. ';
     const close = (): void => {
+      this.stopPeaceCountdown();
       if (dlg.open) dlg.close('');
     };
-    const accept = document.getElementById('btn-accept-peace');
-    const refuse = document.getElementById('btn-refuse-peace');
+    /** Replace Accept / Refuse with an honest notice of how the offer was settled. */
+    const showSettled = (message: string): void => {
+      this.stopPeaceCountdown();
+      if (desc) desc.textContent = message;
+      if (terms) terms.textContent = '';
+      if (refuse) refuse.hidden = true;
+      if (accept) {
+        accept.textContent = 'OK';
+        accept.onclick = close;
+      }
+      this.deps.onStateMutated(message);
+    };
+    /** Refresh the countdown, or switch to a notice once the offer is no longer pending. */
+    const refresh = (): void => {
+      const status = peaceOfferDialogStatus(this.deps.getState(), offerRef);
+      const settled = peaceResolvedMessage(status);
+      if (settled !== null) {
+        showSettled(settled);
+      } else if (terms && status.kind === 'pending') {
+        const secondsPerTick = this.deps.getSecondsPerTick ? this.deps.getSecondsPerTick() : 1.35;
+        terms.innerHTML = termsLead + peaceCountdownText(status.ticksLeft, secondsPerTick);
+      }
+    };
+    /** Accept / Refuse found the offer gone (or void): say what happened rather than closing silently. */
+    const explainFailure = (): void => {
+      const status = peaceOfferDialogStatus(this.deps.getState(), offerRef);
+      showSettled(peaceResolvedMessage(status) ?? 'The peace offer could not be answered.');
+    };
     if (accept) {
       accept.onclick = () => {
-        close();
-        if (state.acceptPeaceOffer()) this.deps.onStateMutated('Peace signed.', 'blessing');
+        if (this.deps.getState().acceptPeaceOffer()) {
+          close();
+          this.deps.onStateMutated('Peace signed.', 'blessing');
+        } else {
+          explainFailure();
+        }
       };
     }
     if (refuse) {
       refuse.onclick = () => {
-        close();
-        if (state.refusePeaceOffer()) this.deps.onStateMutated('Peace refused. The war goes on.', 'click');
+        if (this.deps.getState().refusePeaceOffer()) {
+          close();
+          this.deps.onStateMutated('Peace refused. The war goes on.', 'click');
+        } else {
+          explainFailure();
+        }
       };
     }
+    refresh();
+    const timer = setInterval(() => {
+      if (!dlg.open) {
+        if (this.peaceCountdownTimer === timer) this.stopPeaceCountdown();
+        return;
+      }
+      refresh();
+    }, 250);
+    this.peaceCountdownTimer = timer;
+    dlg.addEventListener(
+      'close',
+      () => {
+        if (this.peaceCountdownTimer === timer) this.stopPeaceCountdown();
+      },
+      { once: true }
+    );
     dlg.showModal();
+  }
+
+  private stopPeaceCountdown(): void {
+    if (this.peaceCountdownTimer !== null) {
+      clearInterval(this.peaceCountdownTimer);
+      this.peaceCountdownTimer = null;
+    }
   }
 
   public isDilemmaActive(): boolean {
