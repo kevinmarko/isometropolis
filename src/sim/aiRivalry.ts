@@ -663,13 +663,20 @@ interface WorldCampaigns {
   byCiv: Map<number, CampaignState>;
   /** "civId:targetId" -> tick until which the target is known to be out of land reach. */
   unreachableUntil: Map<string, number>;
+  /**
+   * "civId:targetId" -> tick until which the target is known to have no land route (cached BFS verdict, so the
+   * second and later war candidates of an evaluation do not rebuild a route field each time).
+   */
+  landUnreachableUntil: Map<string, number>;
 }
+/** Counters for tests: how many land route fields `considerDeclaration` has built. */
+export const aiRivalryPerf = { landRouteFields: 0 };
 const campaignsByWorld = new WeakMap<WorldContext, WorldCampaigns>();
 
 function getWorldCampaigns(ctx: WorldContext): WorldCampaigns {
   let w = campaignsByWorld.get(ctx);
   if (!w) {
-    w = { byCiv: new Map(), unreachableUntil: new Map() };
+    w = { byCiv: new Map(), unreachableUntil: new Map(), landUnreachableUntil: new Map() };
     campaignsByWorld.set(ctx, w);
   }
   return w;
@@ -1011,8 +1018,18 @@ function considerDeclaration(
     if ((campaigns.unreachableUntil.get(key) ?? -1) > ctx.totalTicks) continue;
     const city = nearestCityTo(target, civ.capital);
     if (!city) continue;
-    const field = buildRouteField(ctx, city.x, city.y);
-    if (!capitalReachable(field, civ)) {
+    // A cached "no land route" verdict skips the BFS (each costs about 3-4 ms) for a candidate we cannot sea-search now.
+    const landKnownUnreachable = (campaigns.landUnreachableUntil.get(key) ?? -1) > ctx.totalTicks;
+    if (landKnownUnreachable && seaSearched) continue;
+    let field: RouteField | null = null;
+    let landReachable = false;
+    if (!landKnownUnreachable) {
+      aiRivalryPerf.landRouteFields++;
+      field = buildRouteField(ctx, city.x, city.y);
+      landReachable = capitalReachable(field, civ);
+      if (!landReachable) campaigns.landUnreachableUntil.set(key, ctx.totalTicks + cfg.unreachableRetryTicks);
+    }
+    if (!landReachable || field === null) {
       // No land route: a civ with a port (and enough Gold and strength for an amphibious war) can go by sea.
       if (seaSearched) continue;
       seaSearched = true;
