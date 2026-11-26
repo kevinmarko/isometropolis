@@ -277,7 +277,8 @@ export class HudView {
       this.getBuildToolbarBtn(tid) ??
       document.querySelector<HTMLButtonElement>(`#build-toolbar button[data-tool="${tid}"]`);
     if (toolBtn && typeof toolBtn.click === 'function') {
-      toolBtn.click();
+      // A toolbar click on the active tool now turns it off: Quick Find / Smart Fix only ever select, so skip it.
+      if (toolBtn.getAttribute?.('aria-pressed') !== 'true') toolBtn.click();
       return true;
     }
     return false;
@@ -457,7 +458,7 @@ export class HudView {
     if (tool === 'civ_road' && state) {
       const styleDef = ROAD_STYLE_DEFS[state.activeRoadStyle];
       this.bannerToolName.textContent = `${styleDef.icon} ${styleDef.label}`;
-      this.bannerToolDesc.textContent = `${styleDef.summary} (R: Flip Bend · Shift+Drag: Block Ring · [ / ] cycles · Builds over lots, Rail & Hills)`;
+      this.bannerToolDesc.textContent = `${styleDef.summary} (R: Flip Bend · Shift+Drag: Straight · Alt+Drag: Block Ring · [ / ] cycles · Builds over lots, Rail & Hills)`;
       this.syncRoadAutoZoneSelection(state.roadAutoZone);
       this.announce(`Selected ${styleDef.label}`);
       return;

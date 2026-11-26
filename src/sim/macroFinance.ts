@@ -1,0 +1,504 @@
+import {
+  Civilization,
+  MacroCycleKind,
+  MacroCycleState,
+  TaxPolicy,
+  WorldContext,
+} from '../types.ts';
+import { computeCreditRating } from './finance.ts';
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+export interface MacroCycleDef {
+  kind: MacroCycleKind;
+  label: string;
+  icon: string;
+  durationTicks: number;
+  bondRateDeltaPct: number;
+  seaportGoldMult: number;
+  officeGoldMult: number;
+  harvestMult: number;
+  buildMaterialCostMult: number;
+  summary: string;
+}
+
+export const MACRO_CYCLE_ORDER: readonly MacroCycleKind[] = [
+  'balanced_growth',
+  'maritime_boom',
+  'materials_shortage',
+  'tech_renaissance',
+  'harvest_bounty',
+  'credit_crunch',
+];
+
+export const MACRO_CYCLE_DEFS: Record<MacroCycleKind, MacroCycleDef> = {
+  balanced_growth: {
+    kind: 'balanced_growth',
+    label: 'Balanced Expansion',
+    icon: '⚖️',
+    durationTicks: 14,
+    bondRateDeltaPct: 0,
+    seaportGoldMult: 1.0,
+    officeGoldMult: 1.0,
+    harvestMult: 1.0,
+    buildMaterialCostMult: 1.0,
+    summary: 'Steady regional trade, baseline bond coupons, and stable material prices.',
+  },
+  maritime_boom: {
+    kind: 'maritime_boom',
+    label: 'Maritime Boom',
+    icon: '⚓',
+    durationTicks: 14,
+    bondRateDeltaPct: -1,
+    seaportGoldMult: 1.25,
+    officeGoldMult: 1.05,
+    harvestMult: 1.0,
+    buildMaterialCostMult: 1.0,
+    summary: 'Surging ocean freight (+25% seaport gold, +5% office yield, -1% bond coupon).',
+  },
+  materials_shortage: {
+    kind: 'materials_shortage',
+    label: 'Materials Shortage',
+    icon: '🧱',
+    durationTicks: 12,
+    bondRateDeltaPct: 1,
+    seaportGoldMult: 1.0,
+    officeGoldMult: 1.0,
+    harvestMult: 1.0,
+    buildMaterialCostMult: 1.22,
+    summary: 'Tight timber and quarry supply (+22% construction material cost, +1% bond coupon).',
+  },
+  tech_renaissance: {
+    kind: 'tech_renaissance',
+    label: 'Tech Renaissance',
+    icon: '💡',
+    durationTicks: 14,
+    bondRateDeltaPct: -1,
+    seaportGoldMult: 1.05,
+    officeGoldMult: 1.24,
+    harvestMult: 1.0,
+    buildMaterialCostMult: 1.0,
+    summary: 'Commercial innovation boom (+24% office gold, +5% seaport gold, -1% bond coupon).',
+  },
+  harvest_bounty: {
+    kind: 'harvest_bounty',
+    label: 'Harvest Bounty',
+    icon: '🌾',
+    durationTicks: 14,
+    bondRateDeltaPct: 0,
+    seaportGoldMult: 1.0,
+    officeGoldMult: 1.0,
+    harvestMult: 1.25,
+    buildMaterialCostMult: 0.92,
+    summary: 'Abundant granaries and timber yards (+25% harvest yield, -8% construction material cost).',
+  },
+  credit_crunch: {
+    kind: 'credit_crunch',
+    label: 'Credit Crunch',
+    icon: '📉',
+    durationTicks: 12,
+    bondRateDeltaPct: 2,
+    seaportGoldMult: 0.9,
+    officeGoldMult: 0.92,
+    harvestMult: 1.0,
+    buildMaterialCostMult: 1.08,
+    summary: 'Tightening regional liquidity (+2% bond coupon, -10% seaport gold, -8% office gold, +8% material cost).',
+  },
+};
+
+function formatMacroHeadline(current: MacroCycleKind, nextForecast: MacroCycleKind): string {
+  const curDef = MACRO_CYCLE_DEFS[current];
+  const nextDef = MACRO_CYCLE_DEFS[nextForecast];
+  return `${curDef.icon} ${curDef.label}: ${curDef.summary} · Forecast: ${nextDef.icon} ${nextDef.label}`;
+}
+
+export function buildMacroCycleState(
+  current: MacroCycleKind,
+  nextForecast: MacroCycleKind = current === 'maritime_boom' ? 'balanced_growth' : 'maritime_boom',
+  remainingTicks?: number
+): MacroCycleState {
+  const safeCurrent = MACRO_CYCLE_DEFS[current] ? current : 'balanced_growth';
+  const safeNext =
+    MACRO_CYCLE_DEFS[nextForecast] && nextForecast !== safeCurrent
+      ? nextForecast
+      : safeCurrent === 'maritime_boom'
+        ? 'balanced_growth'
+        : 'maritime_boom';
+  const def = MACRO_CYCLE_DEFS[safeCurrent];
+  const totalTicks = def.durationTicks;
+  const rem =
+    typeof remainingTicks === 'number' && Number.isFinite(remainingTicks)
+      ? Math.max(1, Math.round(remainingTicks))
+      : totalTicks;
+  return {
+    current: safeCurrent,
+    nextForecast: safeNext,
+    remainingTicks: rem,
+    totalTicks,
+    bondRateDeltaPct: def.bondRateDeltaPct,
+    seaportGoldMult: def.seaportGoldMult,
+    officeGoldMult: def.officeGoldMult,
+    harvestMult: def.harvestMult,
+    buildMaterialCostMult: def.buildMaterialCostMult,
+    headline: formatMacroHeadline(safeCurrent, safeNext),
+  };
+}
+
+export function createInitialMacroCycle(): MacroCycleState {
+  return buildMacroCycleState('balanced_growth', 'maritime_boom', 14);
+}
+
+export function cloneMacroCycle(m?: MacroCycleState): MacroCycleState | undefined {
+  if (!m) return undefined;
+  const current = MACRO_CYCLE_DEFS[m.current] ? m.current : 'balanced_growth';
+  const nextForecast =
+    MACRO_CYCLE_DEFS[m.nextForecast] && m.nextForecast !== current
+      ? m.nextForecast
+      : current === 'maritime_boom'
+        ? 'balanced_growth'
+        : 'maritime_boom';
+  const def = MACRO_CYCLE_DEFS[current];
+  return {
+    current,
+    nextForecast,
+    remainingTicks:
+      typeof m.remainingTicks === 'number' && Number.isFinite(m.remainingTicks)
+        ? Math.max(0, Math.round(m.remainingTicks))
+        : def.durationTicks,
+    totalTicks:
+      typeof m.totalTicks === 'number' && Number.isFinite(m.totalTicks) && m.totalTicks > 0
+        ? Math.round(m.totalTicks)
+        : def.durationTicks,
+    bondRateDeltaPct:
+      typeof m.bondRateDeltaPct === 'number' && Number.isFinite(m.bondRateDeltaPct)
+        ? m.bondRateDeltaPct
+        : def.bondRateDeltaPct,
+    seaportGoldMult:
+      typeof m.seaportGoldMult === 'number' && Number.isFinite(m.seaportGoldMult)
+        ? m.seaportGoldMult
+        : def.seaportGoldMult,
+    officeGoldMult:
+      typeof m.officeGoldMult === 'number' && Number.isFinite(m.officeGoldMult)
+        ? m.officeGoldMult
+        : def.officeGoldMult,
+    harvestMult:
+      typeof m.harvestMult === 'number' && Number.isFinite(m.harvestMult)
+        ? m.harvestMult
+        : def.harvestMult,
+    buildMaterialCostMult:
+      typeof m.buildMaterialCostMult === 'number' && Number.isFinite(m.buildMaterialCostMult)
+        ? m.buildMaterialCostMult
+        : def.buildMaterialCostMult,
+    headline: m.headline || formatMacroHeadline(current, nextForecast),
+  };
+}
+
+export function stepMacroEconomyTick(ctx: WorldContext): MacroCycleState {
+  if (!ctx.macroCycle) {
+    ctx.macroCycle = createInitialMacroCycle();
+  }
+  const state = ctx.macroCycle;
+  const chosenCapital = ctx.getCiv(ctx.chosenCivId)?.capital ?? undefined;
+
+  state.remainingTicks = Math.floor(state.remainingTicks) - 1;
+
+  if (state.remainingTicks === 3) {
+    const forecastKind = MACRO_CYCLE_DEFS[state.nextForecast] ? state.nextForecast : 'maritime_boom';
+    const nextDef = MACRO_CYCLE_DEFS[forecastKind];
+    const forecastSeverity = nextDef.bondRateDeltaPct > 0 ? 'warn' : 'info';
+    ctx.addChronicle(
+      `Macro Forecast (3 ticks): ${nextDef.icon} ${nextDef.label} approaching — ${nextDef.summary}`,
+      forecastSeverity,
+      chosenCapital
+    );
+  }
+
+  if (state.remainingTicks <= 0) {
+    const nextKind = MACRO_CYCLE_DEFS[state.nextForecast] ? state.nextForecast : 'maritime_boom';
+    const candidates = MACRO_CYCLE_ORDER.filter((k) => k !== nextKind);
+    const rawRng = typeof ctx.rng === 'function' ? ctx.rng() : 0;
+    const pickIdx = clamp(Math.floor(rawRng * candidates.length), 0, candidates.length - 1);
+    const upcomingForecast = candidates[pickIdx];
+
+    const def = MACRO_CYCLE_DEFS[nextKind];
+    state.current = nextKind;
+    state.nextForecast = upcomingForecast;
+    state.totalTicks = def.durationTicks;
+    state.remainingTicks = def.durationTicks;
+    state.bondRateDeltaPct = def.bondRateDeltaPct;
+    state.seaportGoldMult = def.seaportGoldMult;
+    state.officeGoldMult = def.officeGoldMult;
+    state.harvestMult = def.harvestMult;
+    state.buildMaterialCostMult = def.buildMaterialCostMult;
+    state.headline = formatMacroHeadline(nextKind, upcomingForecast);
+
+    const shiftSeverity =
+      def.bondRateDeltaPct > 0
+        ? 'warn'
+        : def.seaportGoldMult > 1 || def.officeGoldMult > 1 || def.harvestMult > 1
+          ? 'good'
+          : 'info';
+    ctx.addChronicle(
+      `Macro Cycle Shift: ${def.icon} ${def.label} (${def.durationTicks}t) — ${def.summary}`,
+      shiftSeverity,
+      chosenCapital
+    );
+  }
+
+  return state;
+}
+
+// --- Split Sector Taxes & Georgist Land-Value Tax ---
+
+export function createDefaultTaxPolicy(baseRate = 9): TaxPolicy {
+  const clamped = clamp(Math.round(Number.isFinite(baseRate) ? baseRate : 9), 4, 16);
+  return {
+    residentialTaxPct: clamped,
+    commercialTaxPct: clamped,
+    industrialTaxPct: clamped,
+    landValueTaxPct: 0,
+  };
+}
+
+export function normalizeTaxPolicy(
+  policy: Partial<TaxPolicy> | undefined,
+  fallbackTaxRate = 9
+): TaxPolicy {
+  const fb = clamp(Math.round(Number.isFinite(fallbackTaxRate) ? fallbackTaxRate : 9), 4, 16);
+  if (!policy) {
+    return createDefaultTaxPolicy(fb);
+  }
+  const r =
+    typeof policy.residentialTaxPct === 'number' && Number.isFinite(policy.residentialTaxPct)
+      ? clamp(Math.round(policy.residentialTaxPct), 4, 16)
+      : fb;
+  const c =
+    typeof policy.commercialTaxPct === 'number' && Number.isFinite(policy.commercialTaxPct)
+      ? clamp(Math.round(policy.commercialTaxPct), 4, 16)
+      : fb;
+  const i =
+    typeof policy.industrialTaxPct === 'number' && Number.isFinite(policy.industrialTaxPct)
+      ? clamp(Math.round(policy.industrialTaxPct), 4, 16)
+      : fb;
+  const lvt =
+    typeof policy.landValueTaxPct === 'number' && Number.isFinite(policy.landValueTaxPct)
+      ? clamp(Math.round(policy.landValueTaxPct), 0, 6)
+      : 0;
+  return {
+    residentialTaxPct: r,
+    commercialTaxPct: c,
+    industrialTaxPct: i,
+    landValueTaxPct: lvt,
+  };
+}
+
+export function syncEffectiveTaxRate(civ: Civilization): TaxPolicy {
+  const normalized = normalizeTaxPolicy(civ.taxPolicy, civ.taxRate ?? 9);
+  civ.taxPolicy = normalized;
+  civ.taxRate = clamp(
+    Math.round(
+      (normalized.residentialTaxPct +
+        normalized.commercialTaxPct +
+        normalized.industrialTaxPct) /
+        3
+    ),
+    4,
+    16
+  );
+  return normalized;
+}
+
+export interface SplitTaxInputs {
+  population: number;
+  comJobs: number;
+  indJobs: number;
+  goodsProduced: number;
+  avgLandValue: number;
+  highValueTileCount?: number;
+  retailMult: number;
+}
+
+export interface SplitTaxBreakdown {
+  totalTaxGold: number;
+  resTaxGold: number;
+  comTaxGold: number;
+  indTaxGold: number;
+  lvtGold: number;
+}
+
+export function computeSplitTaxGoldPerTick(
+  civ: Civilization,
+  inputs: SplitTaxInputs
+): SplitTaxBreakdown {
+  const policy = normalizeTaxPolicy(civ.taxPolicy, civ.taxRate ?? 9);
+  const pop = Math.max(0, inputs.population);
+  const comJobs = Math.max(0, inputs.comJobs);
+  const indJobs = Math.max(0, inputs.indJobs);
+  const goodsProduced = Math.max(0, inputs.goodsProduced);
+  const retailMult = Math.max(0, inputs.retailMult);
+  const excessLv = Math.max(0, inputs.avgLandValue - 50);
+  const hvTiles = Math.max(0, inputs.highValueTileCount ?? 0);
+
+  const baselinePopBase = pop * 0.28 * (0.75 + retailMult * 0.25);
+  const jobShare =
+    pop > 0 && (comJobs > 0 || indJobs > 0)
+      ? Math.min(0.55, (comJobs + indJobs) / Math.max(1, pop * 1.1))
+      : 0;
+
+  const resBase = baselinePopBase * (1 - jobShare);
+  const comBase = comJobs > 0 ? comJobs * 0.24 * (0.65 + retailMult * 0.35) : 0;
+  const indBase =
+    indJobs > 0 ? indJobs * 0.21 + Math.min(indJobs * 0.12, goodsProduced * 0.06) : 0;
+
+  const resTaxGold = Number((resBase * (policy.residentialTaxPct / 100)).toFixed(2));
+  const comTaxGold = Number((comBase * (policy.commercialTaxPct / 100)).toFixed(2));
+  const indTaxGold = Number((indBase * (policy.industrialTaxPct / 100)).toFixed(2));
+
+  const lvtBase = excessLv * (0.4 + pop * 0.012 + hvTiles * 0.035);
+  const lvtGold =
+    policy.landValueTaxPct > 0 && excessLv > 0
+      ? Number((lvtBase * (policy.landValueTaxPct / 100)).toFixed(2))
+      : 0;
+
+  const totalTaxGold = Number((resTaxGold + comTaxGold + indTaxGold + lvtGold).toFixed(2));
+  return {
+    totalTaxGold,
+    resTaxGold,
+    comTaxGold,
+    indTaxGold,
+    lvtGold,
+  };
+}
+
+export function getTaxFactionDeltas(policy: TaxPolicy): {
+  merchants: number;
+  commuters: number;
+  ecologists: number;
+} {
+  const p = normalizeTaxPolicy(policy);
+
+  const bizTaxAvg = p.commercialTaxPct * 0.65 + p.industrialTaxPct * 0.35;
+  let merchants = 0;
+  if (bizTaxAvg < 9) {
+    merchants += Math.round((9 - bizTaxAvg) * 2.5);
+  } else if (bizTaxAvg > 10) {
+    merchants -= Math.round((bizTaxAvg - 10) * 3);
+  }
+  if (p.landValueTaxPct >= 5) {
+    merchants -= 2;
+  }
+
+  let commuters = 0;
+  if (p.residentialTaxPct < 9) {
+    commuters += Math.round((9 - p.residentialTaxPct) * 2);
+  } else if (p.residentialTaxPct > 10) {
+    commuters -= Math.round((p.residentialTaxPct - 10) * 2.5);
+  }
+  commuters += Math.round(p.landValueTaxPct * 1.5);
+
+  let ecologists = p.landValueTaxPct * 2;
+  if (p.residentialTaxPct <= 8 && p.landValueTaxPct > 0) {
+    ecologists += 9 - p.residentialTaxPct;
+  }
+  if (p.industrialTaxPct >= 12) {
+    ecologists += Math.round((p.industrialTaxPct - 11) * 1.2);
+  } else if (p.industrialTaxPct <= 6) {
+    ecologists -= Math.round((7 - p.industrialTaxPct) * 1.5);
+  }
+
+  const clean = (n: number) => {
+    const c = clamp(Math.round(n), -20, 20);
+    return c === 0 ? 0 : c;
+  };
+  return {
+    merchants: clean(merchants),
+    commuters: clean(commuters),
+    ecologists: clean(ecologists),
+  };
+}
+
+// --- Sovereign Rainy-Day Reserve Fund ---
+
+export const RESERVE_FUND_INTEREST_RATE = 0.02;
+export const RESERVE_FUND_MAX_INTEREST_PER_TICK = 18;
+
+export function depositReserveFund(
+  ctx: WorldContext,
+  amount: number,
+  civId = ctx.chosenCivId
+): { ok: boolean; balance: number; reason?: string } {
+  const civ = ctx.getCiv(civId);
+  if (!civ || !civ.isAlive) {
+    return { ok: false, balance: 0, reason: 'No active civilization found.' };
+  }
+  const curBalance = Math.max(0, Number((civ.reserveFundGold ?? 0).toFixed(2)));
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, balance: curBalance, reason: 'Deposit amount must be positive.' };
+  }
+  const cleanAmount = Number(amount.toFixed(2));
+  if (!ctx.infiniteMana && civ.gold < cleanAmount) {
+    return {
+      ok: false,
+      balance: curBalance,
+      reason: `Need ${cleanAmount}🪙 in treasury to deposit into the Sovereign Reserve.`,
+    };
+  }
+  if (!ctx.infiniteMana) {
+    civ.gold = Math.max(0, Number((civ.gold - cleanAmount).toFixed(2)));
+  }
+  const nextBalance = Number((curBalance + cleanAmount).toFixed(2));
+  civ.reserveFundGold = nextBalance;
+  civ.creditRating = computeCreditRating(civ);
+  ctx.addChronicle(
+    `Deposited ${cleanAmount}🪙 into Sovereign Reserve (balance ${nextBalance}🪙).`,
+    'info',
+    civ.capital ?? undefined
+  );
+  return { ok: true, balance: nextBalance };
+}
+
+export function withdrawReserveFund(
+  ctx: WorldContext,
+  amount: number,
+  civId = ctx.chosenCivId
+): { ok: boolean; balance: number; reason?: string } {
+  const civ = ctx.getCiv(civId);
+  if (!civ || !civ.isAlive) {
+    return { ok: false, balance: 0, reason: 'No active civilization found.' };
+  }
+  const curBalance = Math.max(0, Number((civ.reserveFundGold ?? 0).toFixed(2)));
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, balance: curBalance, reason: 'Withdrawal amount must be positive.' };
+  }
+  const cleanAmount = Number(amount.toFixed(2));
+  if (curBalance < cleanAmount) {
+    return {
+      ok: false,
+      balance: curBalance,
+      reason: `Sovereign Reserve only holds ${curBalance}🪙.`,
+    };
+  }
+  const nextBalance = Math.max(0, Number((curBalance - cleanAmount).toFixed(2)));
+  civ.reserveFundGold = nextBalance;
+  civ.gold = Number((civ.gold + cleanAmount).toFixed(2));
+  civ.creditRating = computeCreditRating(civ);
+  ctx.addChronicle(
+    `Withdrew ${cleanAmount}🪙 from Sovereign Reserve (remaining ${nextBalance}🪙).`,
+    'info',
+    civ.capital ?? undefined
+  );
+  return { ok: true, balance: nextBalance };
+}
+
+export function stepReserveFundTick(civ: Civilization): number {
+  const principal = Math.max(0, civ.reserveFundGold ?? 0);
+  if (principal <= 0) return 0;
+  const interest = Number(
+    Math.min(RESERVE_FUND_MAX_INTEREST_PER_TICK, principal * RESERVE_FUND_INTEREST_RATE).toFixed(2)
+  );
+  if (interest <= 0) return 0;
+  civ.reserveFundGold = Number((principal + interest).toFixed(2));
+  return interest;
+}

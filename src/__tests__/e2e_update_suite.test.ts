@@ -3005,7 +3005,12 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
     expect(sys).toBeDefined();
     expect(world.getChosenCiv().autoBuild).toBe(true);
 
-    for (let i = 0; i < 50; i++) world.stepRealtime(0.1);
+    // Run both per-frame steps like main.ts: stepRealtime moves units, stepVisualEffectsRealtime fades effects
+    // (e.g. the 0.45 s spark when an AI civ finishes a building on the last tick).
+    for (let i = 0; i < 50; i++) {
+      world.stepRealtime(0.1);
+      world.stepVisualEffectsRealtime(0.1);
+    }
     expect(world.effects).toHaveLength(0);
     expect(hasActiveMiracleHighlight(world)).toBe(false);
     const mh3d = measureMiracle3D(world);

@@ -312,6 +312,8 @@ export interface DistrictPolicies {
   ecoDistrict: boolean;
   freeTransitPass: boolean;
   taxRelief: boolean;
+  historicPreservation?: boolean;
+  inclusionaryZoning?: boolean;
 }
 
 export type DistrictArchTheme =
@@ -468,6 +470,9 @@ export interface Tile {
   roadWithin4?: boolean;
   hasWaterfall?: boolean;
   stockout?: boolean;
+  builtYear?: number;
+  blightLevel?: number;
+  floodTimer?: number;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -609,6 +614,8 @@ export interface BilateralStanding {
   borderSmogSpillover: number;
   embargoActive: boolean;
   sisterCityCompact: boolean;
+  sanctionActive?: boolean;
+  envoyCooldown?: number;
   driverSummary: string;
 }
 
@@ -697,6 +704,105 @@ export interface SpatialSupplyChainReport {
   logisticsHubBonusPct: number;
   spatialSupplyMult: number;
   districtStatuses: DistrictSupplyStatus[];
+}
+
+export type NeighborhoodStatus =
+  | 'balanced'
+  | 'heritage_quarter'
+  | 'gentrifying'
+  | 'affordability_squeeze'
+  | 'blighted';
+
+export interface DistrictNeighborhoodReport {
+  districtId: number;
+  districtName: string;
+  status: NeighborhoodStatus;
+  avgBuildingAgeYears: number;
+  heritageScore: number;
+  historicLotCount: number;
+  blightPct: number;
+  affordabilityPct: number;
+  tourismHeritageMult: number;
+  laborStaffingMult: number;
+}
+
+export interface NeighborhoodCivReport {
+  civId: number;
+  avgBuildingAgeYears: number;
+  heritageScore: number;
+  historicLotCount: number;
+  blightPct: number;
+  affordabilityPct: number;
+  tourismHeritageMult: number;
+  laborStaffingMult: number;
+  districtReports: DistrictNeighborhoodReport[];
+}
+
+export type EmergencyResponseMode =
+  | 'standby'
+  | 'flood_mobilization'
+  | 'quarantine_protocol'
+  | 'fire_brigade_surge';
+
+export interface HazardResilienceReport {
+  civId: number;
+  emergencyMode: EmergencyResponseMode;
+  floodResiliencePct: number;
+  seawallProtectedTiles: number;
+  vulnerableLowlandTiles: number;
+  activeFloodedTiles: number;
+  epidemicRiskPct: number;
+  activePlagueTiles: number;
+  substationOutageTicks: number;
+  mobilizationUpkeepGold: number;
+}
+
+export interface TaxPolicy {
+  residentialTaxPct: number;
+  commercialTaxPct: number;
+  industrialTaxPct: number;
+  landValueTaxPct: number;
+}
+
+export type MacroCycleKind =
+  | 'balanced_growth'
+  | 'maritime_boom'
+  | 'materials_shortage'
+  | 'tech_renaissance'
+  | 'harvest_bounty'
+  | 'credit_crunch';
+
+export interface MacroCycleState {
+  current: MacroCycleKind;
+  nextForecast: MacroCycleKind;
+  remainingTicks: number;
+  totalTicks: number;
+  bondRateDeltaPct: number;
+  seaportGoldMult: number;
+  officeGoldMult: number;
+  harvestMult: number;
+  buildMaterialCostMult: number;
+  headline: string;
+}
+
+export type EnvoyMissionKind =
+  | 'broker_rival_truce'
+  | 'recruit_master_scholars'
+  | 'counter_tariff_compact'
+  | 'recon_frontier';
+
+export type ColonyCharterKind =
+  | 'balanced_ward'
+  | 'breadbasket'
+  | 'mining_colony'
+  | 'free_port'
+  | 'frontier_garrison'
+  | 'scholarly_abbey';
+
+export interface ColonyCharterAssignment {
+  key: string;
+  kind: ColonyCharterKind;
+  label: string;
 }
 
 export type WarfarePacingMode = 'peaceful_builder' | 'dynamic_tension' | 'mythic_trials';
@@ -869,7 +975,7 @@ export interface NewsHeadline {
   text: string;
   severity: 'info' | 'good' | 'warn' | 'urgent' | 'deal';
   focusTile?: Coord;
-  actionKind?: 'petition' | 'route_query' | 'city_hall';
+  actionKind?: 'petition' | 'route_query' | 'city_hall' | 'peace';
 }
 
 export type BusinessDealId =
@@ -1003,6 +1109,14 @@ export interface Civilization {
   gridPriorityMode?: GridPriorityMode;
   utilityPeakReport?: UtilityPeakReport;
   supplyChainReport?: SpatialSupplyChainReport;
+  neighborhoodReport?: NeighborhoodCivReport;
+  emergencyMode?: EmergencyResponseMode;
+  hazardReport?: HazardResilienceReport;
+  substationOutageTicks?: number;
+  taxPolicy?: TaxPolicy;
+  reserveFundGold?: number;
+  envoyPrestigeCount?: number;
+  colonyCharters?: Record<string, ColonyCharterKind>;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
 }
@@ -1020,6 +1134,24 @@ export interface AiWarRecord {
   enemyStartStrength: number;
   startCities: number;
   enemyStartCities: number;
+  /** Player peace offers only: number of times the player has refused this AI's offer in this war. */
+  peaceRefusals?: number;
+  /** Player peace offers only: no new offer before this world tick (set when the player refuses). */
+  peaceRefusedUntil?: number;
+}
+
+/** A computer civ at war with the player asks for peace (or is spent). Pending until accepted, refused or expired. */
+export interface PeaceOffer {
+  id: number;
+  /** The AI civ making the offer. */
+  fromCivId: number;
+  /** 'sues': it is losing badly and pays an indemnity. 'exhausted': both sides are spent, no payment. */
+  kind: 'sues' | 'exhausted';
+  /** Gold the AI hands over on acceptance (0 for 'exhausted'). */
+  indemnity: number;
+  createdTick: number;
+  /** World tick at which an unanswered offer is accepted automatically. */
+  expiresTick: number;
 }
 
 export interface AiRivalryState {
@@ -1029,6 +1161,40 @@ export interface AiRivalryState {
   wars: Record<number, AiWarRecord>;
   /** World tick before which this civ will not declare war on that civ again (post-treaty truce). */
   truceUntil: Record<number, number>;
+  /** The sea invasion in progress, if any (see sim/aiNaval.ts). Absent on old saves. */
+  naval?: AiNavalVoyage;
+  /** No new sea invasion is planned before this world tick (after a failed or finished one). */
+  navalCooldownUntil?: number;
+}
+
+/** Stages of a computer civ's sea invasion: gather at the port, cross the water, fight ashore, sail home. */
+export type AiNavalPhase = 'muster' | 'sailing' | 'ashore' | 'returning';
+
+/** A computer civ's sea invasion (one at a time), saved with the civ in {@link AiRivalryState.naval}. */
+export interface AiNavalVoyage {
+  enemyId: number;
+  phase: AiNavalPhase;
+  /** World tick the voyage was planned / the current phase began. */
+  startTick: number;
+  phaseTick: number;
+  /** Own port (dock, seaport or sea fort) the army gathers at, and the navigable water next to it. */
+  port: Coord;
+  homeWater: Coord;
+  /** True when `port` is a stretch of the civ's own coast (its ports face other waters). */
+  fromCoast?: boolean;
+  /** Free land tile the army comes ashore on, the water next to it, and the enemy town hall it marches on. */
+  landing: Coord;
+  landingWater: Coord;
+  target: Coord;
+  /** Water route length (tiles) from the port to the landing when it was planned. */
+  seaTiles: number;
+  /** Ships of the fleet (carriers and escorts) and the troops of the expedition. */
+  shipIds: number[];
+  troopIds: number[];
+  /** How many troops went aboard (0 until the fleet sails). */
+  boardedCount: number;
+  /** True once the player has been warned about this fleet. */
+  warned: boolean;
 }
 
 export type UnitRole =
@@ -1099,6 +1265,8 @@ export interface UnitAgent {
   lineId?: string;
   routeWaypointIdx?: number;
   routeDir?: 1 | -1;
+  /** Id of the ship this land unit is riding on (computer civ sea invasions, sim/aiNaval.ts). */
+  embarkedOn?: number;
 }
 
 export type WeatherType = 'rain' | 'storm' | 'solar_blessing' | 'tornado';
@@ -1279,6 +1447,7 @@ export interface WorldSnapshot {
   activeBridgeKind?: BridgeKind;
   autoApproveTunnels?: boolean;
   pendingPetition?: AdvisorPetition | null;
+  pendingPeaceOffer?: PeaceOffer | null;
   activeScenario?: ActiveScenarioState | null;
   activeRegionalBid?: ActiveRegionalBid | null;
   warfarePacingMode?: WarfarePacingMode;
@@ -1287,6 +1456,7 @@ export interface WorldSnapshot {
   lastScoutResolvedTick?: number;
   lastInvasionEndTick?: number;
   crisisSettings?: CrisisSettings;
+  macroCycle?: MacroCycleState;
   commuteStatsByCiv?: Record<number, CommuteStats>;
   history: HistorySample[];
 }
@@ -1339,6 +1509,7 @@ export interface WorldContext {
   activeDilemma?: CivicDilemma | null;
   resolvedDilemmaIds?: string[];
   pendingPetition?: AdvisorPetition | null;
+  pendingPeaceOffer?: PeaceOffer | null;
   activeScenario?: ActiveScenarioState | null;
   activeRegionalBid?: ActiveRegionalBid | null;
   warfarePacingMode?: WarfarePacingMode;
@@ -1347,6 +1518,7 @@ export interface WorldContext {
   lastScoutResolvedTick?: number;
   lastInvasionEndTick?: number;
   crisisSettings?: CrisisSettings;
+  macroCycle?: MacroCycleState;
   newsFeed?: NewsHeadline[];
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   commuteStatsByCiv?: Map<number, CommuteStats>;

@@ -18,6 +18,7 @@ import type {
   WorldContext,
 } from '../types.ts';
 import type { SupplyChainScanHints } from '../sim/supplyChain.ts';
+import { yieldToEventLoop } from './support/eventLoop.ts';
 
 type EvalFn = (
   ctx: Pick<WorldContext, 'tiles' | 'districts'>,
@@ -485,11 +486,14 @@ describe('PR #22 F5: optimised spatial supply chain matches the original algorit
     expect(probe.withBypass).toBeGreaterThan(0);
   }, 180_000);
 
-  it('organic world (living_pantheon, seed 2026): every call over 110 ticks, then a seeded fuzz pass', () => {
+  it('organic world (living_pantheon, seed 2026): every call over 110 ticks, then a seeded fuzz pass', async () => {
     let tick = 0;
     resetProbe(() => `organic t${tick}`);
     const world = new WorldState('living_pantheon', 2026);
-    for (; tick < 110; tick++) world.stepWorldTick();
+    for (; tick < 110; tick++) {
+      await yieldToEventLoop(); // one event-loop turn per tick: see support/eventLoop.ts
+      world.stepWorldTick();
+    }
     const simCalls = probe.calls;
     const simWithCommercials = probe.withCommercials;
     fuzzCompare(world, 'organic', 15, 3109);
