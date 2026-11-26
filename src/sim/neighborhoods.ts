@@ -402,9 +402,10 @@ export function evaluateNeighborhoods(
 ): NeighborhoodCivReport {
   const advanceTick = Boolean(opts?.advanceTick);
   const disastersEnabled = isCrisisEnabled(ctx, 'disasters');
-  // Building age is elapsed time, so it runs on the pace clock (12 ticks a year, sim/calendar.ts), not the slow
-  // visible calendar: Historic Preservation still designates after 10 pace years (120 ticks), heritage points grow
-  // at the old rate, and `builtYear` stamps from saves made before calendar pacing (old calendar = pace clock) agree.
+  // Building age is a yearly rule, so it runs on the pace (gameplay) clock (`paceYearTicks`, 96 ticks a year in
+  // production, sim/calendar.ts), not the season cycle: Historic Preservation designates after 10 pace years (960
+  // ticks, ~22 min at 1x), heritage points grow per pace year, and `builtYear` stamps from older saves (pace years)
+  // still compare.
   const currentYear = Number.isFinite(ctx.paceYear) ? ctx.paceYear : Number.isFinite(ctx.year) ? ctx.year : 1;
 
   const districtById = new Map<number, CityDistrict>();

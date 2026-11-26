@@ -1405,6 +1405,9 @@ input[type='checkbox'][switch]:focus-visible {
 
 .zoom-controls {
   position: absolute;
+  /* Above #city-canvas (z-index 1). Without it, a positioned z-index: auto toolbar paints UNDER the canvas, so
+     clicks on rotate / grid / zoom / recenter reached the map (hover tile, picking) instead of the buttons. */
+  z-index: 2;
   bottom: 12px;
   right: 12px;
   display: flex;

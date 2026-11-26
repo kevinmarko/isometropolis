@@ -113,15 +113,16 @@ the tests cover those rules. Where a fix is only wiring, the tests check that wi
 
 ## Left as is
 
-### L1. Overlay shortcuts 6 and 7 are shadowed by miracle shortcuts
-- Where: `src/sim/constants.ts:2726` (`volcano`, key 6), `:2681` (`lightning_bolt`, key 7), `:3896` and `:3904`
-  (overlays Civic 6 and Trade 7). The handler is at `src/main.ts:1778`, which runs before `src/main.ts:1785`.
-- What the player sees: pressing 6, which the Civic overlay's tooltip advertises, arms Erupt Volcano instead, and
-  pressing 7 arms Chain Lightning instead of the Trade overlay. Both overlays can only be reached by mouse. Both tooltips
-  advertise the clashing keys.
-- Why it's left: fixing it means choosing new keys, which is a design decision. `e2e_expansion` only checks that tool
-  shortcuts are unique among tools, not against overlays. Options: move the miracles off the digits, or check overlays
-  first for digits.
+### L1. Overlay shortcuts 6 and 7 are shadowed by miracle shortcuts (fixed)
+- Was: pressing 6 armed Erupt Volcano instead of the Civic overlay, and 7 armed Chain Lightning instead of Trade,
+  because tool shortcuts are checked before overlays in `src/main.ts`.
+- Fix: the number row 0-7 stays with the overlays (their tooltips already said so). The four wrath miracles moved
+  together to Shift+6 (Volcano), Shift+7 (Chain Lightning), Shift+8 (Meteor) and Shift+9 (Tornado), on the same
+  physical keys. `shortcutKeyName()` in `src/ui/toolSelection.ts` names a press: Shift+digit reads `code` (Digit6),
+  because `key` then depends on the layout ('^' on US, '/' for Shift+7 on German, which used to hit Route Query, so
+  tool shortcuts are now checked before it). Tooltips in `index.html` updated.
+- Test: `src/__tests__/shortcutKeys.test.ts` fails if any tool shortcut equals an overlay shortcut, checks every overlay
+  and wrath key resolves, and checks each keyed toolbar button's tooltip names its current key.
 
 ### L2. Hold-Space-to-pan is dead code
 - Where: `src/main.ts:1260` checks `keysPressed.has('Space')`, but the Space branch at `src/main.ts:1748` returns

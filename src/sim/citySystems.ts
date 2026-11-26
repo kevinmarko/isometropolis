@@ -399,7 +399,7 @@ function stampTramRouteMasks(ctx: WorldContext, tiles: Tile[][], lines: readonly
     const m = scratch[idx] & 15;
     if ((t.tramRouteMask ?? 0) !== m) {
       t.tramRouteMask = m;
-      ctx.markTileDirty?.(x, y);
+      ctx.markTileDirty?.(x, y, false);
     }
     if (m) next.push(idx);
   };
@@ -448,28 +448,59 @@ const EVAL_WSEED_RAD_BUF = new Uint8Array(TOTAL_TILES * 2);
 let evalBuffersInUse = false;
 /** Per-tile `renderUtilityCode` from before an evaluateCitySystems pass, to mark the tiles whose look it changed. */
 const EVAL_RENDER_CODE_BUF = new Int32Array(TOTAL_TILES);
-/** 1 where a tile's `renderUtilityCode` differs from EVAL_RENDER_CODE_BUF (see the end of evaluateCitySystems). */
-const EVAL_RENDER_CHANGED_BUF = new Uint8Array(TOTAL_TILES);
+/** Flag in a captured code: the tile's shortage is rewritten after Pass 3, so it is compared at the end instead. */
+const RENDER_CODE_LATE = 64;
 
 /**
- * The derived utility fields evaluateCitySystems recomputes from scratch that the renderers draw: power, the shortage
- * icon, bus stops and tram track. A tile whose code differs after the pass is marked dirty for the renderers.
+ * The derived utility fields evaluateCitySystems recomputes from scratch that the renderers draw and that are not
+ * marked where they are written: power, the shortage icon and bus stops (tram track marks itself in
+ * stampTramRouteMasks). A tile whose code differs after the pass is marked dirty for the renderers. Fits in 6 bits.
  */
 function renderUtilityCode(t: Tile): number {
-  return (
-    (t.powered === true ? 2 : t.powered === false ? 0 : 1) +
-    utilityShortageCode(t.missingUtility) * 4 +
-    (t.hasBusStop ? 32 : 0) +
-    ((t.tramRouteMask ?? 0) & 0xffff) * 64
-  );
+  const p = t.powered;
+  let code = p === true ? 2 : p === false ? 0 : 1;
+  switch (t.missingUtility) {
+    case 'road':
+      code += 4;
+      break;
+    case 'water':
+      code += 8;
+      break;
+    case 'power':
+      code += 12;
+      break;
+    case 'job':
+      code += 16;
+      break;
+    default:
+      break;
+  }
+  return t.hasBusStop ? code + 32 : code;
 }
 
 /**
- * none 0, road 1, water 2, power 3, job 4 (anything else 0). Compares instead of indexing a lookup object by the
- * string: this runs for every tile twice per evaluateCitySystems call, and a keyed load by a string is a hash lookup.
+ * Calls `visit` on every tile whose shortage evaluateCitySystems rewrites after Pass 3: each multi-tile footprint
+ * (the re-sync after Pass 3) and each job-check tile (the post-Pass-4 job pass). A tile may be visited twice.
  */
-function utilityShortageCode(mu: UtilityShortage | undefined): number {
-  return mu === 'road' ? 1 : mu === 'water' ? 2 : mu === 'power' ? 3 : mu === 'job' ? 4 : 0;
+function forEachLateShortageTile(
+  multiTilePrimaries: readonly Tile[],
+  jobCheckTiles: readonly Tile[],
+  visit: (x: number, y: number) => void
+): void {
+  for (let i = 0; i < multiTilePrimaries.length; i++) {
+    const t = multiTilePrimaries[i];
+    const { w: mw, h: mh } = getMultiTileSize(t);
+    for (let dy = 0; dy < mh; dy++) {
+      const y = t.y + dy;
+      if (y >= MAP_SIZE) break;
+      for (let dx = 0; dx < mw; dx++) {
+        const x = t.x + dx;
+        if (x >= MAP_SIZE) break;
+        visit(x, y);
+      }
+    }
+  }
+  for (let i = 0; i < jobCheckTiles.length; i++) visit(jobCheckTiles[i].x, jobCheckTiles[i].y);
 }
 
 function isNavigableWaterFast(t: Tile | undefined): boolean {
@@ -1469,7 +1500,6 @@ export function evaluateCitySystems(
   const transitGrid = reuseBufs ? (EVAL_TRANSIT_BUF.fill(0), EVAL_TRANSIT_BUF) : new Float32Array(TOTAL_TILES);
   const powerDist = reuseBufs ? EVAL_POWER_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
   const prevRenderCode = reuseBufs ? EVAL_RENDER_CODE_BUF : new Int32Array(TOTAL_TILES);
-  const renderChanged = reuseBufs ? EVAL_RENDER_CHANGED_BUF : new Uint8Array(TOTAL_TILES);
   const waterRoadDist = reuseBufs ? EVAL_WATER_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
   const transitRoadDist = reuseBufs ? EVAL_TRANSIT_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
 
@@ -3151,6 +3181,20 @@ export function evaluateCitySystems(
   const tripDestsByCiv = new Map<number, Array<{ road: Coord; weight: number; transit: number }>>();
   const adjRoads: Tile[] = [];
 
+  // Power and bus stops are final by now, and so is the shortage of every tile but the late ones flagged here. This
+  // loop visits every tile anyway, so it compares them with the codes captured in Pass 1 and marks the changes
+  // (`false`: these flags never change rail topology). The late tiles are compared at the very end.
+  const markUtility = ctx.markTileDirty !== undefined;
+  if (markUtility) {
+    forEachLateShortageTile(multiTilePrimaries, jobCheckTiles, (x, y) => {
+      prevRenderCode[y * MAP_SIZE + x] |= RENDER_CODE_LATE;
+    });
+  }
+  const noteUtilityChange = (t: Tile, x: number, y: number, idx: number): void => {
+    const prev = prevRenderCode[idx];
+    if ((prev & RENDER_CODE_LATE) === 0 && renderUtilityCode(t) !== prev) ctx.markTileDirty!(x, y, false);
+  };
+
   for (let y = 0; y < MAP_SIZE; y++) {
     const row = tiles[y];
     const rowBase = y * MAP_SIZE;
@@ -3171,7 +3215,7 @@ export function evaluateCitySystems(
         const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
         const rawLv = Math.round((t.elevation === 0 ? 45 : 34 + t.fertility * 0.14) + lvCap);
         t.landValue = rawLv < 5 ? 5 : rawLv > 100 ? 100 : rawLv;
-        renderChanged[idx] = renderUtilityCode(t) !== prevRenderCode[idx] ? 1 : 0;
+        if (markUtility) noteUtilityChange(t, x, y, idx);
         continue;
       }
       const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
@@ -3204,8 +3248,7 @@ export function evaluateCitySystems(
       if (t.structure !== 'none') {
         t.missingUtility = computeTileMissingUtility(owner, t);
       }
-      // This tile's render fields are final here unless a pass below rewrites them (see the end of evaluateCitySystems)
-      renderChanged[idx] = renderUtilityCode(t) !== prevRenderCode[idx] ? 1 : 0;
+      if (markUtility) noteUtilityChange(t, x, y, idx);
 
       if (t.structure !== 'none' && t.buildProgress >= 40) {
         if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
@@ -3972,34 +4015,17 @@ export function evaluateCitySystems(
     });
   }
 
-  // Power, shortages and tram track are rebuilt from scratch above and never marked where they change; the renderers
-  // used to catch them only through the full redraw on every (then 3-tick) season change.
-  //
-  // The comparison is done in trafficAndFieldsPass's whole-map loop (`renderChanged`), the last pass that writes these
-  // fields on arbitrary tiles, so this does not walk all 65k tile objects once more (a cold pass over every tile
-  // costs ~2-3 ms in memory latency alone, and this runs 2-3 times per world tick). After that loop only two passes
-  // write them: the multi-tile re-sync (missingUtility on every cell of `multiTilePrimaries`) and the 'job' shortage
-  // pass (`jobCheckTiles` and the cells of their footprints). Those tiles are compared again here. Tiles are marked
-  // in the same row-major order as a full scan would.
+  // Power, shortages and bus stops are rebuilt from scratch above and never marked where they change (the renderers
+  // used to catch them only through the full redraw on every, then 3-tick, season change). Pass 3 compared and marked
+  // every tile but the late-shortage ones; those are compared here, after their last writer, once each.
   if (ctx.markTileDirty) {
-    const recheckFootprint = (t: Tile): void => {
-      const { w: mw, h: mh } = isMultiTile(t) ? getMultiTileSize(t) : { w: 1, h: 1 };
-      for (let dy = 0; dy < mh; dy++) {
-        const cy = t.y + dy;
-        if (cy < 0 || cy >= MAP_SIZE) continue;
-        for (let dx = 0; dx < mw; dx++) {
-          const cx = t.x + dx;
-          if (cx < 0 || cx >= MAP_SIZE) continue;
-          const cIdx = cy * MAP_SIZE + cx;
-          renderChanged[cIdx] = renderUtilityCode(tiles[cy][cx]) !== prevRenderCode[cIdx] ? 1 : 0;
-        }
-      }
-    };
-    for (let i = 0; i < multiTilePrimaries.length; i++) recheckFootprint(multiTilePrimaries[i]);
-    for (let i = 0; i < jobCheckTiles.length; i++) recheckFootprint(jobCheckTiles[i]);
-    for (let idx = 0; idx < TOTAL_TILES; idx++) {
-      if (renderChanged[idx] !== 0) ctx.markTileDirty(idx % MAP_SIZE, (idx / MAP_SIZE) | 0);
-    }
+    forEachLateShortageTile(multiTilePrimaries, jobCheckTiles, (x, y) => {
+      const idx = y * MAP_SIZE + x;
+      const prev = prevRenderCode[idx];
+      if ((prev & RENDER_CODE_LATE) === 0) return;
+      prevRenderCode[idx] = prev ^ RENDER_CODE_LATE;
+      if (renderUtilityCode(tiles[y][x]) !== (prev ^ RENDER_CODE_LATE)) ctx.markTileDirty!(x, y, false);
+    });
   }
 
   const dirtyVersion = (ctx as { renderDirtyVersion?: number }).renderDirtyVersion ?? 0;

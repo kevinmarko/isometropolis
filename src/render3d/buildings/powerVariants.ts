@@ -629,9 +629,14 @@ export function buildSolarFarm(lot: Lot): void {
 
   // PV rows
   const fv0 = -hv + 0.06, fv1 = hv - 0.3;
-  const pitchV = 0.135, Lp = 0.098, tilt = 0.44;
+  const Lp = 0.098, tilt = 0.44;
   const run = Lp * Math.cos(tilt), rise = Lp * Math.sin(tilt);
-  const nRows = Math.max(1, Math.floor((fv1 - fv0) / pitchV));
+  // rows every 0.135 up to 12 (every 1x1 and 2x2 lot); deeper lots keep 12 rows and spread them, so the near-LOD
+  // triangle count stops growing with lot depth (PR #24 review, finding 4), like cropRows caps its strips
+  const SOLAR_MAX_ROWS = 12;
+  const rowsFit = Math.max(1, Math.floor((fv1 - fv0) / 0.135));
+  const nRows = Math.min(SOLAR_MAX_ROWS, rowsFit);
+  const pitchV = rowsFit > SOLAR_MAX_ROWS ? (fv1 - fv0) / SOLAR_MAX_ROWS : 0.135;
   const pvCol = boarded ? wc(PV_DEAD) : pick(PV, r(632));
   const under = wc(rgb('#8a9096'));
   const blocks: [number, number][] = [[-hu + 0.06, -0.04], [0.04, hu - 0.06]];
@@ -640,7 +645,8 @@ export function buildSolarFarm(lot: Lot): void {
     const vLow = fv1 - i * pitchV - 0.01, vHigh = vLow - run;
     const yL = y0 + 0.022, yH = yL + rise;
     for (const [b0, b1] of blocks) {
-      const tables = Math.max(1, Math.round((b1 - b0) / (hu >= 0.9 ? 0.45 : 0.3)));
+      // at most 2 tables a block (what 2x2 lots already get): wider merged lots get longer strings, not more of them
+      const tables = Math.min(2, Math.max(1, Math.round((b1 - b0) / (hu >= 0.9 ? 0.45 : 0.3))));
       const tl = (b1 - b0) / tables;
       for (let j = 0; j < tables; j++) {
         k++;

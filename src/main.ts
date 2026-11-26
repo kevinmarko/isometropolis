@@ -52,7 +52,7 @@ import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
 import { HudView } from './ui/hud.ts';
 import { UxHud } from './ui/uxTooling.ts';
 import { TourController, TOUR_STEPS, hasSeenTour, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
-import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick } from './ui/toolSelection.ts';
+import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick, shortcutKeyName } from './ui/toolSelection.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
@@ -514,7 +514,7 @@ function exportPhotoPostcard(): void {
   octx.font = `700 ${Math.round(18 * dpr)}px Inter, system-ui, sans-serif`;
   octx.textAlign = 'left';
   octx.fillText(
-    `${state.worldName} · Year ${state.year} · ${chosen.name} (Pop ${chosen.population})`,
+    `${state.worldName} · Year ${state.paceYear} · ${chosen.name} (Pop ${chosen.population})`,
     pad,
     outCanvas.height - Math.round(16 * dpr)
   );
@@ -523,7 +523,7 @@ function exportPhotoPostcard(): void {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `isometropolis-yr${state.year}.png`;
+    a.download = `isometropolis-yr${state.paceYear}.png`;
     a.click();
     URL.revokeObjectURL(url);
     hud.announce('Saved Isometric Postcard PNG');
@@ -1782,6 +1782,16 @@ window.addEventListener('keydown', (e) => {
     cycleSurveyGrid();
     return;
   }
+  // Tool shortcuts before Route Query: on some layouts Shift+digit (the wrath miracles) types '/' (German Shift+7).
+  const toolKey = shortcutKeyName(e);
+  if (toolKey) {
+    for (const def of Object.values(TOOL_DEFS)) {
+      if (def.shortcut && def.shortcut === toolKey) {
+        selectTool(def.id);
+        return;
+      }
+    }
+  }
   if (e.key === '/' || e.key === '?') {
     e.preventDefault();
     routeQueryActive = !routeQueryActive;
@@ -1789,14 +1799,6 @@ window.addEventListener('keydown', (e) => {
     hud.announce(routeQueryActive ? 'Route Query overlay enabled' : 'Route Query overlay hidden');
     sound.playClick();
     return;
-  }
-  if (!e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
-    for (const def of Object.values(TOOL_DEFS)) {
-      if (def.shortcut && def.shortcut === keyUpper) {
-        selectTool(def.id);
-        return;
-      }
-    }
   }
   for (const ov of OVERLAY_DEFS) {
     if (ov.shortcut === e.key) {

@@ -1206,7 +1206,7 @@ export function awardWarRelicDrop(
 
   const slot = ctx.relics.find((r) => r.id === uncollected)!;
   slot.unlocked = true;
-  slot.foundYear = ctx.year;
+  slot.foundYear = ctx.paceYear; // a label: the year on the HUD
   const equippedCount = ctx.relics.filter((r) => r.unlocked && r.equipped).length;
   if (equippedCount < 3) {
     slot.equipped = true;
@@ -1400,7 +1400,7 @@ export function triggerInvasionEvent(
     leaderUnitId,
     unitIds,
     active: true,
-    startedYear: ctx.year,
+    startedYear: ctx.paceYear,
     spoilsAwarded: false,
   };
   ctx.invasions.unshift(event);
