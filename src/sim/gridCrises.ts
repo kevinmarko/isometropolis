@@ -59,7 +59,7 @@ export const GRID_PRIORITY_DEFS: Record<GridPriorityMode, GridPriorityDef> = {
     shortLabel: '🔥 Peaking (+38%)',
     icon: '🔥',
     summary:
-      'Burns emergency treasury fuel to boost effective power capacity by +38% and avert Winter/Night brownouts.',
+      'Burns treasury Gold as fuel while the grid is overloaded to boost effective power capacity by +38% and avert Winter/Night brownouts (no boost if the treasury cannot pay).',
   },
 };
 
@@ -124,6 +124,31 @@ interface ScannedUtilityBuffers {
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
+
+/**
+ * Rated output (MW, before the Utilities budget) of one completed Power Plant in a given era.
+ *
+ * Demand is summed per building (`getStructureDensityTier` x footprint, roughly 1 MW per ~9 residents), so a real
+ * city of 3,000-4,000 people draws ~350-500 MW. The old flat `45 + 12 * era` (105 MW at era 5) made one plant
+ * good for ~1,000 residents and put the showcase (1 plant, pop ~3,900) at 330-500% load. Output now grows
+ * steeply with era (steam works -> modern turbines): era 1 keeps its old 57 MW, era 3 is 185 MW, era 5 is 521 MW,
+ * so one modern plant plus a couple of substations carries a ~4,000-resident city at 75-90% on a Spring day and
+ * only browns out on Summer/Winter nights.
+ */
+export function powerPlantCapacityMw(era: number): number {
+  const e = clamp(Math.round(Number.isFinite(era) ? era : 1), 1, 5);
+  return 45 + e * 12 + (e - 1) * (e - 1) * 26;
+}
+
+/** Residents served by each water source (before the Utilities budget). See `evaluateUtilityPeakCrises`. */
+export const WATER_SUPPLY_RESIDENTS = {
+  perTown: 1200,
+  perAqueduct: 1500,
+  perDome: 900,
+  perGranary: 300,
+  perPipeTile: 4,
+  pipeCap: 1500,
+} as const;
 
 function scanCivUtilityBuffers(
   ctx: WorldContext,
@@ -207,14 +232,29 @@ export function evaluateUtilityPeakCrises(
   const substationBufferBonusPct = Math.min(48, Math.max(0, substationCount) * 12);
   const bufferedPowerCap =
     Math.max(0, inputs.basePowerCapacity) * (1 + substationBufferBonusPct / 100);
-  const peakingMult = priorityMode === 'emergency_peaking' ? 1.38 : 1.0;
+
+  // Emergency Peaking Turbines only spin up (and burn fuel) when demand actually exceeds the
+  // substation-buffered capacity, and only if the treasury can pay this tick's fuel bill. The bill is
+  // charged straight against civ.gold by the yield step (computeRawYields), after the income floor.
+  const overloadMw = Math.max(0, inputs.powerDemand - bufferedPowerCap);
+  const hasGeneration = inputs.powerStageActive || inputs.powerPlants > 0;
+  const peakingFuelNeeded =
+    priorityMode === 'emergency_peaking' && hasGeneration && overloadMw > 0
+      ? Math.round(overloadMw * 0.35 + 3.5)
+      : 0;
+  const treasuryGold = Number.isFinite(civ.gold) ? civ.gold : 0;
+  const peakingActive = peakingFuelNeeded > 0 && treasuryGold >= peakingFuelNeeded;
+  const peakingFuelCostGold = peakingActive ? peakingFuelNeeded : 0;
+  const peakingMult = peakingActive ? 1.38 : 1.0;
   const effectivePowerCap = Number((bufferedPowerCap * peakingMult).toFixed(1));
 
-  const hasGridActivity =
-    inputs.buildingsTotal > 0 && (inputs.powerStageActive || inputs.powerPlants > 0);
-  const powerLoadPct = hasGridActivity
-    ? Math.round((Math.max(0, inputs.powerDemand) / Math.max(1, effectivePowerCap)) * 100)
-    : 0;
+  const hasGridActivity = inputs.buildingsTotal > 0 && hasGeneration;
+  // With no generation at all, show 100% (as before #22) rather than demand / 1 MW (thousands of %).
+  const powerLoadPct = !hasGridActivity
+    ? 0
+    : effectivePowerCap <= 0
+      ? 100
+      : Math.round((Math.max(0, inputs.powerDemand) / effectivePowerCap) * 100);
 
   let gridStatus: GridCrisisStatus = 'nominal';
   if (inputs.powerStageActive && inputs.buildingsTotal > 0) {
@@ -255,13 +295,6 @@ export function evaluateUtilityPeakCrises(
       );
     }
   }
-
-  // Emergency Peaking Turbines fuel burn based on surge overload above substation-buffered capacity
-  const overloadMw = Math.max(0, inputs.powerDemand - bufferedPowerCap);
-  const peakingFuelCostGold =
-    priorityMode === 'emergency_peaking' && (inputs.powerStageActive || inputs.powerPlants > 0)
-      ? Math.round(overloadMw * 0.35 + 3.5)
-      : 0;
 
   // Policy-specific industrial output & residential health consequences
   let industrialOutputMult = 1.0;
@@ -320,13 +353,19 @@ export function evaluateUtilityPeakCrises(
   let lowPressureBuildingCount = 0;
 
   if (waterCheckActive) {
+    // Demand and supply are both in residents. Each town's wells serve ~1,200 people, each completed
+    // Aqueduct ~1,500, a Botanical Dome ~900 (reclaimed water), a Granary cistern ~300, and water-main
+    // tiles add a little distribution headroom. (The old supply was ~22 + 26 per aqueduct "facility
+    // units" against demand in residents, so every real city of 1,000+ people read Low Pressure.)
+    const W = WATER_SUPPLY_RESIDENTS;
+    const townCount = Math.max(1, civ.cities?.length ?? 1);
     const netPipeTiles = Math.max(0, waterPipeCount - aqueductCount);
     const waterSupplyCap =
-      (22 +
-        aqueductCount * 26 +
-        domeCount * 22 +
-        granaryCount * 9 +
-        Math.min(26, netPipeTiles * 0.65)) *
+      (townCount * W.perTown +
+        aqueductCount * W.perAqueduct +
+        domeCount * W.perDome +
+        granaryCount * W.perGranary +
+        Math.min(W.pipeCap, netPipeTiles * W.perPipeTile)) *
       utilBudgetMult;
     const waterDemand = civ.population * seasonMods.waterDemandMult;
     const waterLoadRatio = waterDemand / Math.max(1, waterSupplyCap);

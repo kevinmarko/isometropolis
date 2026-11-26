@@ -176,3 +176,27 @@ All runs are single-process node via vite-node (one worker), started back to bac
 - **F3 fixed.** `aiAcceptsPeaceOffer` (aiRivalry.ts) gates gift and envoy peace when the AI started the war: it accepts only if the war is at least `minWarTicks` old and the AI is exhausted (>= 60) or outmatched (strength < 0.8x the player's), or if the offered gold is >= max(300, 25% of its treasury). Wars the player started stay freely endable. `executeDiplomacyAction` (engine.ts, small hook) calls it for gift and envoy; a refused gift still transfers gold and raises trust.
 - **F5 fixed.** `AI_RIVALRY_CFG.newGamePlayerGraceTick = 180`: no AI declares on the player before world tick 180 (showcase and organic starts both begin at tick 0). AI-vs-AI wars are unchanged. There is no existing warfare pacing setting in the tree, so there is no conflict; the constant is local so a pacing PR can replace it.
 - Tests added in aiRivalry.test.ts (grace, 120-tick showcase, token gift refused, exhausted/outmatched accept, tribute price, player-started war).
+
+## Resolution (F1, F2, F4)
+
+Branch `worktree-agent-a15ada559538424b6`, commit 8360955. Edits are in civAi.ts and highwayBuild.ts.
+
+- **F1 fixed.**
+  - The five landmark wishes are gated on `cpu` again, so the player's wishlist matches pre-#13.
+  - That alone was not enough. With the landmarks gone, a full player town still used up its 3 tries on site-less metro stations and factories (seed 7). The player's one build per plan now walks the whole wishlist. Skipped picks join `skip` and site misses are memoised, so the walk is cheap.
+  - Showcase over 150 ticks: 2 town halls and a wonder again.
+  - Organic seed 2026 over 300 ticks with realtime: 1 town and 3,538 people (base: 2 towns, 3,385). The player is housing-capped on every plan and every pick succeeds, so this is trajectory, not a stall. Without realtime it reaches 2 towns and a wonder.
+  - Across seeds 2026/7/42/99 the player ends with 6 town halls and an average of 3,363 people, against base's 6 and 3,333.
+- **F2 fixed.**
+  - `CivStructureCounts.unfinished` counts buildings under construction, one per footprint.
+  - The guards for dock, the five landmarks, mage tower, airdock and wonder use `own()`: built + this tick's pending + unfinished.
+- **F4 partly fixed.**
+  - `findBuildSiteForCiv` computes each tile's anchor-independent score once per call. This changes no results: the world hash is identical.
+  - A "no site" result is memoised for 6 ticks per civ and kind.
+  - `crowded` is set only when a 1x1 kind has no site.
+  - The bypass planner waits 60 ticks after a null plan (from F7).
+  - Profile results: site search went from 17.4 to about 7-10 ms per tick and the highway step from 2.7 to about 1.5 ms per tick. In back-to-back runs, organic ticks average 55 ms for base, 85 for the PR and 79 for the fix.
+  - The ~15% target is not met. Most of what remains is `evaluateCitySystems` and the per-tile tally scaling with the AI cities, which are 4-5x larger by design. Neither is in civAi.ts's planner.
+- **Test:**
+  - `aiGrowth.test.ts` runs seed 2026 for 300 ticks without realtime. It asserts the player reaches 2 towns, a wonder and barracks, and that no civ ever has more than 1 of each unique landmark.
+  - This test depends on the trajectory. F5's war grace will change it after the merge, so re-check it then.
