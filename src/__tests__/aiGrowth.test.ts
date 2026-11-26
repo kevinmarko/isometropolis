@@ -582,10 +582,11 @@ describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
     }
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
     w = new WorldState('living_pantheon', 2026);
     let parks = playerPlacements(w, 0).parks;
     for (let i = 0; i < 300; i++) {
+      await yieldToEventLoop(); // ~70 s of ticks under load: one event-loop turn per tick, see support/eventLoop.ts
       w.stepWorldTick();
       const p = playerPlacements(w, parks);
       playerBuilds += p.placed;
