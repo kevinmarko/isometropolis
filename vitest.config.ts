@@ -51,6 +51,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
   'src/__tests__/e2e_update_suite.test.ts', // ~54 s: update-suite E2E (render, camera, miracles, whole-map chunks)
   'src/__tests__/buildingVariety.test.ts', // ~70 s: sweeps every AD5 building / civic variant for z-fighting and bounds
+  'src/__tests__/spatialSupplyChainOracle.test.ts', // ~40 s: showcase + organic sims checked call-by-call vs an oracle
   // whole-showcase sim runs split out of their fast files (each passes SHOWCASE_SIM_TIMEOUT_MS)
   'src/__tests__/warfarePacingFixes.showcase.test.ts', // ~76 s: 130 showcase ticks, raid grace and cooldown
   'src/__tests__/aiRivalry.showcase.test.ts', // ~71 s: 120 showcase ticks, no AI war on the player
