@@ -75,6 +75,7 @@ const TRIBAL_KIT: RoleKit = {
   cavalry: 'tribal_rider',
   siege: 'ram',
   warship: 'canoe',
+  mage: 'shaman',
   ...PRIMAL_MONSTERS,
 };
 /** Age II (Classical Antiquity): hoplites, Scythian bowmen, chariots, ballistae, triremes. */
@@ -84,6 +85,7 @@ const CLASSICAL_KIT: RoleKit = {
   cavalry: 'chariot',
   siege: 'ballista',
   warship: 'trireme',
+  mage: 'oracle',
   ...PRIMAL_MONSTERS,
 };
 /** Age IV (Modern Metropolis): near-future, after the game's Aegis Vanguard, Pulse Artillery and Aegis Cruiser. */
@@ -93,6 +95,7 @@ const MODERN_KIT: RoleKit = {
   cavalry: 'interceptor',
   siege: 'pulse_artillery',
   warship: 'aegis_cruiser',
+  mage: 'technomancer',
   dragon: 'sky_drake',
   behemoth: 'iron_colossus',
   kraken: 'abyssal_kraken',
@@ -104,6 +107,7 @@ const ASTRAL_KIT: RoleKit = {
   cavalry: 'pegasus',
   siege: 'solar_cannon',
   warship: 'dreadnought',
+  mage: 'astral_sage',
   dragon: 'star_wyrm',
   behemoth: 'crystal_titan',
   kraken: 'void_kraken',

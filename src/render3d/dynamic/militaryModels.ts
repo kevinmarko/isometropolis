@@ -62,6 +62,10 @@ export interface MilitaryGeoBuilder {
 }
 
 export type MilitaryArchetypeId =
+  | 'shaman'
+  | 'oracle'
+  | 'technomancer'
+  | 'astral_sage'
   | 'wyrm'
   | 'sky_drake'
   | 'star_wyrm'
@@ -2293,6 +2297,141 @@ function buildAegisCruiser(b: MilitaryGeoBuilder): void {
 }
 
 // ---------------------------------------------------------------------------
+// Mage era variants. Age III keeps the robed wizard (buildMage). Every variant keeps the
+// mage's grammar: a long robe, an arm that swings free and a staff whose glowing head is
+// the unit's signature. The staff head uses the arcane band (day and night) in every era,
+// including Age IV: the technomancer's power is still magic, though its goggles and drone
+// follow Age IV's night-only lights.
+// ---------------------------------------------------------------------------
+/** Age I: shaman. Realm-dyed hide robe, fur mantle, antler headdress, skull staff with a green spirit flame. */
+function buildShaman(b: MilitaryGeoBuilder): void {
+  const antler = rgb('#d6c7a1');
+  const spirit = rgb('#86efac');
+  const { armR } = addTrooper(b, {
+    body: HIDE,
+    sleeve: SKIN,
+    ampL: 0.5,
+    ampR: 0.18,
+    robe: { col: REALM, t: 1, trim: HIDE_DK },
+  });
+  // Fur mantle, bone necklace, white face paint under the eyes
+  b.box(0, 0.067, -0.001, 0.044, 0.010, 0.028, FUR, { top: rgb('#9a8670') });
+  b.box(0, 0.072, 0.0112, 0.018, 0.004, 0.003, BONE);
+  for (const s of [-1, 1]) b.box(s * 0.006, 0.086, 0.0122, 0.006, 0.0025, 0.0012, BONE);
+  // Deer-skull cap with branching antlers
+  b.taperedBox(0, 0.097, -0.001, 0.026, 0.025, 0.020, 0.019, 0.008, 0, BONE);
+  for (const s of [-1, 1]) {
+    beam(b, [s * 0.008, 0.102, -0.003], [s * 0.026, 0.132, -0.010], 0.004, 0.004, antler, { w1: 0.002, h1: 0.002 });
+    beam(b, [s * 0.016, 0.115, -0.006], [s * 0.022, 0.126, 0.006], 0.003, 0.003, antler, { w1: 0.001, h1: 0.001 });
+    beam(b, [s * 0.023, 0.127, -0.009], [s * 0.034, 0.137, -0.004], 0.003, 0.003, antler, { w1: 0.001, h1: 0.001 });
+  }
+  // Gnarled two-part staff, animal skull, green spirit flame (arcane: reads by day too), realm feathers
+  beam(b, [0.027, 0.004, 0.010], [0.029, 0.070, 0.012], 0.0042, 0.0042, WOOD_DK, { limb: armR });
+  beam(b, [0.029, 0.070, 0.012], [0.025, 0.122, 0.010], 0.0038, 0.0038, WOOD_DK, { limb: armR });
+  b.box(0.025, 0.120, 0.012, 0.009, 0.008, 0.012, BONE, { limb: armR });
+  octa(b, [0.025, 0.138, 0.012], 0.006, 0.011, spirit, { e: ARCANE, limb: armR });
+  beam(b, [0.025, 0.118, 0.006], [0.030, 0.100, 0.003], 0.004, 0.0012, REALM, { t: 1, w1: 0.001, limb: armR });
+  beam(b, [0.025, 0.118, 0.006], [0.021, 0.098, 0.004], 0.004, 0.0012, CREAM, { w1: 0.001, limb: armR });
+}
+
+/** Age II: oracle. White linen robe with a gold hem, realm himation, gold laurel wreath, scroll, sun-disc staff. */
+function buildOracle(b: MilitaryGeoBuilder): void {
+  const sun = rgb('#fbbf24');
+  const { armL, armR } = addTrooper(b, {
+    body: LINEN,
+    sleeve: LINEN,
+    ampL: 0.5,
+    ampR: 0.18,
+    robe: { col: LINEN, t: 0, trim: GOLD },
+  });
+  // Realm himation: draped over the left shoulder, across the chest, and down the back
+  beam(b, [-0.018, 0.076, 0], [0.014, 0.036, 0], 0.0255, 0.011, REALM, { t: 1 });
+  b.taperedBox(0, 0.022, -0.0135, 0.040, 0.005, 0.034, 0.005, 0.052, 0.002, REALM, { t: 1 });
+  b.box(0, 0.021, -0.0138, 0.041, 0.004, 0.0056, REALM_DK, { t: 1 });
+  // Dark hair and a gold laurel wreath
+  b.box(0, 0.098, -0.001, 0.0245, 0.006, 0.0235, HAIR);
+  halo(b, [0, 0.097, 0.0005], 0.0152, 0.0118, 10, GOLD);
+  // Scroll in the left hand
+  cyl(b, [-0.033, 0.046, 0.008], [-0.033, 0.046, 0.022], 0.0042, 0.0042, 6, CREAM, { limb: armL });
+  // Bronze staff with a glowing sun disc and core
+  beam(b, [0.027, 0.004, 0.010], [0.027, 0.128, 0.012], 0.0036, 0.0036, BRONZE, { limb: armR });
+  disc(b, [0.027, 0.138, 0.0135], [0, 0, 1], 0.010, 10, sun, { e: ARCANE, limb: armR });
+  disc(b, [0.027, 0.138, 0.0105], [0, 0, -1], 0.010, 10, BRONZE_DK, { limb: armR });
+  octa(b, [0.027, 0.138, 0.012], 0.004, 0.004, rgb('#fff7d6'), { e: ARCANE, limb: armR });
+}
+
+/** Age IV: technomancer. Long realm coat, cyan goggles, wild white hair, gauntlet, tesla rod, hovering drone. */
+function buildTechnomancer(b: MilitaryGeoBuilder): void {
+  const white = rgb('#e5e7eb');
+  const { armL, armR } = addTrooper(b, {
+    body: GUNMETAL,
+    sleeve: REALM_DK,
+    sleeveT: 1,
+    ampL: 0.5,
+    ampR: 0.18,
+    robe: { col: REALM, t: 1, trim: SLATE },
+  });
+  // High slate collar, belt with a glowing buckle
+  b.box(0, 0.068, -0.002, 0.034, 0.010, 0.026, SLATE_DK);
+  b.box(0, 0.045, 0, 0.035, 0.005, 0.025, GUNMETAL);
+  b.box(0, 0.045, 0.0128, 0.006, 0.004, 0.0015, CYAN, { e: LANTERN });
+  // Wild white hair and goggles: strap plus two cyan lenses (night glow)
+  b.box(0, 0.099, -0.002, 0.027, 0.008, 0.026, white);
+  b.box(0, 0.088, 0.0005, 0.0255, 0.004, 0.0245, VISOR);
+  for (const s of [-1, 1]) {
+    cyl(b, [s * 0.0055, 0.090, 0.0122], [s * 0.0055, 0.090, 0.0152], 0.0042, 0.0042, 6, GUNMETAL, { cap1: CYAN });
+  }
+  // Power gauntlet on the free hand
+  b.box(-0.0235, 0.040, 0.001, 0.0115, 0.010, 0.0115, SLATE, { limb: armL });
+  b.box(-0.0235, 0.044, 0.0068, 0.006, 0.004, 0.0012, CYAN, { e: LANTERN, limb: armL });
+  // Tesla rod: gunmetal shaft, three coil rings and a caged energy orb (arcane: a mage's power)
+  beam(b, [0.027, 0.004, 0.010], [0.027, 0.124, 0.012], 0.0036, 0.0036, GUNMETAL, { limb: armR });
+  for (const y of [0.096, 0.104, 0.112]) {
+    cyl(b, [0.027, y, 0.0116], [0.027, y + 0.003, 0.0117], 0.0055, 0.0055, 6, CYAN, { e: ARCANE, cap0: null, cap1: null, limb: armR });
+  }
+  for (const s of [-1, 1]) beam(b, [0.027, 0.122, 0.012], [0.027 + s * 0.006, 0.138, 0.012], 0.002, 0.002, SLATE, { limb: armR });
+  octa(b, [0.027, 0.134, 0.012], 0.0055, 0.0055, CYAN, { e: ARCANE, limb: armR });
+  // Hovering drone by the left shoulder: slate body, cyan eye, blinking red light
+  octa(b, [-0.030, 0.108, -0.006], 0.007, 0.004, SLATE);
+  b.box(-0.030, 0.106, 0.0005, 0.004, 0.003, 0.0012, CYAN, { e: LANTERN });
+  octa(b, [-0.030, 0.1125, -0.006], 0.0015, 0.0015, rgb('#ef4444'), { e: STROBE });
+}
+
+/** Age V: astral sage. Marble robe with gold trim, tall realm mantle, crown of stars, white beard, orrery staff. */
+function buildAstralSage(b: MilitaryGeoBuilder): void {
+  const star = rgb('#fff7d6');
+  const { armR } = addTrooper(b, {
+    body: MARBLE,
+    sleeve: MARBLE,
+    ampL: 0.5,
+    ampR: 0.18,
+    robe: { col: MARBLE, t: 0, trim: GOLD },
+  });
+  // Tall realm mantle: stand-up collar at the shoulders and a long back panel with a gold hem
+  b.box(0, 0.066, -0.004, 0.045, 0.014, 0.026, REALM, { t: 1 });
+  b.taperedBox(0, 0.008, -0.0145, 0.046, 0.006, 0.040, 0.006, 0.066, 0.002, REALM, { t: 1 });
+  b.box(0, 0.007, -0.0148, 0.047, 0.004, 0.0066, GOLD);
+  b.box(0, 0.045, 0, 0.035, 0.005, 0.025, GOLD);
+  // Realm stole: two strips from the shoulders to the hem down the front (the front-facing realm read)
+  for (const sx of [-1, 1]) {
+    beam(b, [sx * 0.0075, 0.074, 0.0128], [sx * 0.0085, 0.006, 0.0186], 0.006, 0.0015, REALM, { t: 1 });
+  }
+  // Long white beard
+  b.taperedBox(0, 0.058, 0.0115, 0.006, 0.004, 0.018, 0.006, 0.028, 0, rgb('#f1f5f9'));
+  // Crown of stars: gold band with five glowing points
+  b.box(0, 0.098, 0.0005, 0.0258, 0.004, 0.0248, GOLD);
+  for (let i = 0; i < 5; i++) {
+    const ang = (i / 5) * Math.PI * 2 + Math.PI / 2;
+    octa(b, [Math.cos(ang) * 0.011, 0.106, Math.sin(ang) * 0.011 + 0.0005], 0.0025, 0.004, star, { e: ARCANE });
+  }
+  // Orrery staff: gold shaft, violet crystal, a gold ring around it and an orbiting star
+  beam(b, [0.027, 0.004, 0.010], [0.027, 0.130, 0.012], 0.0036, 0.0036, GOLD, { limb: armR });
+  octa(b, [0.027, 0.140, 0.012], 0.0055, 0.010, ASTRAL, { e: ARCANE, limb: armR });
+  halo(b, [0.027, 0.140, 0.012], 0.0135, 0.0105, 10, GOLD, { limb: armR });
+  octa(b, [0.0405, 0.140, 0.012], 0.0025, 0.0025, star, { e: ARCANE, limb: armR });
+}
+
+// ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
 /** Uniform visual scale per military archetype (limb pivots are scaled with it). */
@@ -2329,6 +2468,10 @@ const MILITARY_SCALE: Record<MilitaryArchetypeId, number> = {
   leviathan: 1,
   abyssal_kraken: 1,
   void_kraken: 1,
+  shaman: 1.45,
+  oracle: 1.45,
+  technomancer: 1.45,
+  astral_sage: 1.45,
   celestial: 1.45,
   starbow: 1.45,
   pegasus: 1.4,
@@ -2374,6 +2517,10 @@ const BUILDERS: Record<MilitaryArchetypeId, (b: MilitaryGeoBuilder) => void> = {
   leviathan: buildLeviathan,
   abyssal_kraken: buildAbyssalKraken,
   void_kraken: buildVoidKraken,
+  shaman: buildShaman,
+  oracle: buildOracle,
+  technomancer: buildTechnomancer,
+  astral_sage: buildAstralSage,
   celestial: buildCelestial,
   starbow: buildStarbow,
   pegasus: buildPegasus,
