@@ -233,6 +233,22 @@ export function isNaturalTile(mesh: TerrainMeshCache, t: Tile | undefined): bool
   return mesh.isPad[t.y * MAP_SIZE + t.x] !== 1;
 }
 
+/** Natural (bit 0) / sand (bit 1) flags of a tile: the only per-tile inputs of naturalTileSurface besides the mesh. */
+export function tileFlags(mesh: TerrainMeshCache, t: Tile | undefined): number {
+  return (isNaturalTile(mesh, t) ? 1 : 0) | (t?.terrain === 'sand' ? 2 : 0);
+}
+
+/**
+ * Cache key of tile (tx, ty) computed from the live tiles: the flags of its 3x3 neighbourhood. Together with the
+ * mesh's `blockStamp` for the tile's block, this covers every input of naturalTileSurface (see TileHeightCache in
+ * overlays3d.ts and the corner cache behind surfaceViewTileCorners in renderer3d.ts).
+ */
+export function liveTileKey(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): number {
+  let key = 0;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) key = (key << 2) | tileFlags(mesh, tiles[ty + dy]?.[tx + dx]);
+  return key;
+}
+
 /** 1 when every tile touching mesh vertex (vx,vy) is natural (and the vertex is not on the map border). */
 export function vertexTerraceWeight(mesh: TerrainMeshCache, tiles: Tile[][], vx: number, vy: number): number {
   const N = MAP_SIZE;
