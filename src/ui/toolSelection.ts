@@ -48,3 +48,17 @@ export function escapeAction(ctx: EscapeContext): EscapeAction {
   if (ctx.hasSelection) return 'clear-selection';
   return 'none';
 }
+
+/**
+ * Keys whose auto-repeat the game acts on while held: camera pan / rotate / zoom and road-style cycling. Every other
+ * key is a toggle or a one-shot (pause, Escape, overlays, tool shortcuts, bend flip), where a repeat would flip the
+ * mode back and forth. Undo / redo (Ctrl/⌘) is handled before this check and keeps repeating.
+ */
+const REPEATABLE_KEYS = new Set([
+  'w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright',
+  'q', 'e', '+', '=', '-', '_', '[', ']',
+]);
+
+export function keyRepeatAllowed(key: string): boolean {
+  return REPEATABLE_KEYS.has(key.toLowerCase());
+}

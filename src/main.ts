@@ -52,7 +52,7 @@ import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
 import { HudView } from './ui/hud.ts';
 import { UxHud } from './ui/uxTooling.ts';
 import { TourController, TOUR_STEPS, hasSeenTour, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
-import { DEFAULT_TOOL, escapeAction, toolAfterButtonClick } from './ui/toolSelection.ts';
+import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick } from './ui/toolSelection.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
 import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
@@ -1599,6 +1599,12 @@ window.addEventListener('keydown', (e) => {
       e.preventDefault();
       performRedo();
     }
+    return;
+  }
+
+  // A held toggle key auto-repeats: Space would flip pause on and off, Escape would peel every layer at once.
+  if (e.repeat && !keyRepeatAllowed(e.key)) {
+    if (e.code === 'Space' && (!activeEl || activeEl === document.body)) e.preventDefault();
     return;
   }
 

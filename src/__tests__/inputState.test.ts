@@ -5,6 +5,7 @@
  * wiring, the wiring itself in the source.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { keyRepeatAllowed } from '../ui/toolSelection.ts';
 
 const REPO_ROOT = decodeURIComponent(new URL('../../', import.meta.url).pathname);
 let mainSrc = '';
@@ -32,6 +33,26 @@ describe('input state: nothing stays stuck', () => {
       expect(cancel).toContain(flag);
     }
     expect(cancel).toContain('updatePreview()');
+  });
+});
+
+describe('input state: held keys', () => {
+  it('only camera / zoom / road-style keys act on auto-repeat; toggles fire once per press', () => {
+    for (const k of ['w', 'A', 'ArrowUp', 'ArrowRight', 'q', 'E', '+', '-', '[', ']']) {
+      expect(keyRepeatAllowed(k), k).toBe(true);
+    }
+    for (const k of [' ', 'Escape', 'Tab', 'r', 'x', '\\', '/', 'g', '0', '6', 'F', 'C']) {
+      expect(keyRepeatAllowed(k), k).toBe(false);
+    }
+    const ctrlAt = mainSrc.indexOf('if ((e.metaKey || e.ctrlKey) && !e.altKey) {');
+    const repeatAt = mainSrc.indexOf('if (e.repeat && !keyRepeatAllowed(e.key)) {');
+    const spaceAt = mainSrc.indexOf("if (e.code === 'Space') {\n    e.preventDefault();\n    setSpeed(");
+    const escAt = mainSrc.indexOf("if (e.key === 'Escape') {\n    const escAction");
+    expect(ctrlAt).toBeGreaterThan(0);
+    // after Ctrl/⌘ (undo/redo still repeat), before every toggle
+    expect(repeatAt).toBeGreaterThan(ctrlAt);
+    expect(spaceAt).toBeGreaterThan(repeatAt);
+    expect(escAt).toBeGreaterThan(repeatAt);
   });
 });
 
