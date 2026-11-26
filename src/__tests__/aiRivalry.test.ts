@@ -23,9 +23,6 @@ import {
 } from '../sim/aiRivalry.ts';
 import { createDefaultBudget } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
-import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
-import { yieldToEventLoop } from './support/eventLoop.ts';
-import { WORLD_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { Civilization, MAP_SIZE, Tile, UnitAgent, UnitRole } from '../types.ts';
 
 function makeTile(x: number, y: number): Tile {
@@ -497,19 +494,6 @@ describe('AI rivalry: new-game grace and peace offers', () => {
     expect(civ(3).relations[1]).toBe('war');
   });
 
-  it('the default showcase sees no war on the player for 120 ticks', async () => {
-    const w = createShowcaseMetropolis();
-    const player = w.chosenCivId;
-    for (let i = 0; i < 120; i++) {
-      w.stepWorldTick();
-      w.stepRealtime(1.35);
-      for (const c of w.civs) {
-        if (c.id !== player) expect(c.relations[player] ?? 'neutral').not.toBe('war');
-      }
-      await yieldToEventLoop();
-    }
-  }, WORLD_SIM_TIMEOUT_MS);
-
   function warArena() {
     const a = makeArena({ 1: { x: 60, y: 128 }, 2: { x: 30, y: 30 }, 3: { x: 140, y: 128 } });
     addTroops(a.w, 3, 12, { x: 140, y: 128 });
@@ -517,6 +501,9 @@ describe('AI rivalry: new-game grace and peace offers', () => {
     declareAiWar(a.w, a.civ(3), a.civ(1), 'an old rivalry');
     return a;
   }
+
+  // The 120-tick "default showcase sees no war on the player" run moved to showcasePacing.test.ts, where it shares
+  // one simulation with the showcase raid-pacing check.
 
   it('a token gift or envoy does not end a war the AI is winning, but still raises trust', () => {
     const { w, civ } = warArena();
