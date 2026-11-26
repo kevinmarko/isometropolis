@@ -1232,10 +1232,16 @@ export function pad(f: Frame, u0: number, v0: number, u1: number, v1: number, co
 export function lampPost(f: Frame, u: number, v: number, y = 0, h = 0.09, lit = true): void {
   detail(f, () => lampPostRaw(f, u, v, y, h, lit));
 }
+/** Same lantern head as the V1 street lamps (roads/surfaceRoads.ts vintage): glowing lens, dark cap, under-plate. */
+const LAMP_HEAD = rgb('#2f343a');
+const LAMP_LENS = rgb('#fef08a');
 function lampPostRaw(f: Frame, u: number, v: number, y: number, h: number, lit: boolean): void {
-  f.box(f.b.m, u, y, v, 0.007, h, 0.007, P.steelDark);
-  if (lit) f.box(f.b.e, u, y + h, v, 0.018, 0.012, 0.018, rgb('#f3e2b0'), { e: 1 });
-  else f.box(f.b.s, u, y + h, v, 0.018, 0.012, 0.018, rgb('#8b9096'));
+  f.box(f.b.m, u, y, v, 0.007, h - 0.049, 0.007, P.steelDark);
+  f.box(f.b.s, u, y + h - 0.049, v, 0.019, 0.004, 0.019, LAMP_HEAD);
+  // lens is emissive only when the lot is powered; otherwise a dull unlit glass body (nothing emissive on dark lots)
+  if (lit) f.box(f.b.e, u, y + h - 0.045, v, 0.016, 0.024, 0.016, LAMP_LENS, { e: 1 });
+  else f.box(f.b.s, u, y + h - 0.045, v, 0.016, 0.024, 0.016, rgb('#8b9096'));
+  f.cyl(f.b.s, u, y + h - 0.021, v, 0.014, 0.016, LAMP_HEAD, 4, 0);
 }
 
 export function bench(f: Frame, u: number, v: number, alongU: boolean, y = 0): void {
