@@ -546,6 +546,7 @@ export class TrafficManager {
       for (let x = 1; x < MAP_SIZE - 1; x++) {
         const t = tiles[y][x];
         if (t.structure !== 'highway_ramp' && !t.elevatedDeck?.isRamp) continue;
+        if (t.elevatedDeck?.kind === 'el_rail') continue; // AD9 el-rail ramps carry trains, not cars
         const dir = t.elevatedDeck?.rampConnectDir ?? t.roadDir ?? 2;
         const [dx, dz] = DIR8_VEC[dir];
         const sx = Math.round(dx);

@@ -1,3 +1,4 @@
+import { TRANSIT_MODE_ICON, transitLineColor } from '../render3d/dynamic/transitService.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
 import { CitySystemsReport, ORDINANCE_DEFS } from '../sim/citySystems.ts';
 import {
@@ -979,10 +980,18 @@ export class ModalsController {
                 const headway = l.headwayMin ?? 10;
                 const hasHubBonus = (l.stationTransferBonus ?? 0) > 0 || Boolean(l.isTransferHub);
                 const label = l.name ?? `${l.mode.toUpperCase()} (${l.from.x},${l.from.y}→${l.to.x},${l.to.y})`;
+                const lineCol = transitLineColor(l);
+                const routed = Boolean(l.path && l.path.length >= 2);
+                const stopCount = (l.stops?.length ?? 0) + 2;
+                const routeInfo = routed
+                  ? `${l.path!.length} tiles · ${stopCount} stops`
+                  : l.mode === 'ferry'
+                    ? 'open water'
+                    : '⚠️ not routed: no connected track or road';
                 return `<div class="regional-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <strong><span class="civ-dot" style="background:${l.color ?? '#22d3ee'}"></span>${esc(label)}</strong>
-                    <span class="insp-k">Every ${headway}m · ${l.riders} riders · ${l.peakLoadPct ?? 0}% load${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}</span>
+                    <strong><span class="civ-dot" style="background:${lineCol}"></span>${TRANSIT_MODE_ICON[l.mode] ?? ''} ${esc(label)}</strong>
+                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders · ${l.peakLoadPct ?? 0}% load${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}</span>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                     <button type="button" class="mini-btn" data-transit-op="fleet-down" data-line-id="${esc(l.id)}" title="Decrease fleet">− Fleet</button>

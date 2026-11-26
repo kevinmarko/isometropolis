@@ -5,12 +5,11 @@
 import { CardinalDir8, Tile } from '../../types.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { HIGHWAY_DECK_H, ROAD_LIFT, groundHeightAt, tileBaseY } from '../coords3d.ts';
-import { GeoBatch, V3, rgb, shade } from '../geoKit.ts';
+import { V3, rgb, shade } from '../geoKit.ts';
 import {
   HIGHWAY_DECK_ASPHALT,
   buildDeckFrames,
   emitHighwayDeck,
-  emitProfile,
   emitSlopedBoxSoffit,
   orientedQuad,
   orientedTri,
@@ -20,6 +19,8 @@ import {
   surfaceRoadYAt,
 } from './splines.ts';
 import { emitSlopedCurb } from './surfaceRoads.ts';
+import { RAIL_GAUGE_HALF, RAIL_HEAD_Y, RAIL_WIRE_H, railEdgeFactor } from './railGeom.ts';
+import { emitCatenaryPortal, emitDoubleTrackAlong } from './railTrack.ts';
 
 const C = {
   concrete: rgb('#b6bcc4'),
@@ -68,31 +69,6 @@ function resolvePortalOutDir(tiles: Tile[][], tx: number, ty: number, fallback: 
     }
   }
   return bestDir ?? fallback;
-}
-
-function emitSleepersAlong(g: GeoBatch, pts: V3[], spacing = 0.15): void {
-  if (pts.length < 2) return;
-  let nextD = 0.075;
-  let acc = 0;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const dz = b[2] - a[2];
-    const len = Math.hypot(dx, dz);
-    if (len < 1e-4) continue;
-    const rotY = Math.atan2(dz, dx);
-    while (nextD <= acc + len) {
-      const u = (nextD - acc) / len;
-      const px = a[0] + dx * u;
-      const py = a[1] + dy * u;
-      const pz = a[2] + dz * u;
-      g.box(px, py - 0.004, pz, 0.048, 0.018, 0.34, C.tieWood, { rotY, noBottom: true });
-      nextD += spacing;
-    }
-    acc += len;
-  }
 }
 
 export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
@@ -342,8 +318,8 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
   if (tube.kind === 'rail') {
     gGround.ribbon(approachPts, isTwin ? 1.48 : 0.64, C.ballast, 0);
     for (const bc of boreCenters) {
-      gMetal.ribbon(approachPts, 0.024, C.railSteel, 0.02, bc - 0.09);
-      gMetal.ribbon(approachPts, 0.024, C.railSteel, 0.02, bc + 0.09);
+      gMetal.ribbon(approachPts, 0.02, C.railSteel, RAIL_HEAD_Y, bc - RAIL_GAUGE_HALF);
+      gMetal.ribbon(approachPts, 0.02, C.railSteel, RAIL_HEAD_Y, bc + RAIL_GAUGE_HALF);
     }
   } else if (!isElevApproach) {
     gGround.ribbon(approachPts, deckW, C.asphalt, 0);
@@ -374,39 +350,9 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
   }
 }
 
-/** Ballast bed with sloped shoulders, timber sleepers and two raised steel rails. */
-function emitTrackAlong(ctx: ChunkBuildContext, pts: V3[]): void {
-  if (pts.length < 2) return;
-  const F = buildDeckFrames(pts);
-  if (F.length < 2) return;
-  emitProfile(
-    ctx.batches.ground,
-    F,
-    [
-      [0.25, -0.004],
-      [0.19, 0.026],
-      [-0.19, 0.026],
-      [-0.25, -0.004],
-    ],
-    [C.ballast, C.ballastTop, C.ballast],
-    false
-  );
-  const lifted = pts.map((p): V3 => [p[0], p[1] + 0.024, p[2]]);
-  emitSleepersAlong(ctx.batches.solid, lifted, 0.125);
-  for (const ro of [-0.09, 0.09]) {
-    emitProfile(
-      ctx.batches.metal,
-      F,
-      [
-        [ro + 0.011, 0.04],
-        [ro + 0.011, 0.062],
-        [ro - 0.011, 0.062],
-        [ro - 0.011, 0.04],
-      ],
-      [C.railSteel, C.railTop, C.railSteel],
-      false
-    );
-  }
+
+function railArmDir(dir: string): 0 | 1 | 2 | 3 | -1 {
+  return dir === 'N' ? 0 : dir === 'E' ? 1 : dir === 'S' ? 2 : dir === 'W' ? 3 : -1;
 }
 
 export function emitRailTrackTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
@@ -424,21 +370,52 @@ export function emitRailTrackTile(ctx: ChunkBuildContext, tx: number, ty: number
     ((topo.railMask & 8) ? 1 : 0);
 
   const isRailBend = railCount === 2 && topo.diagMask === 0 && topo.railMask !== 5 && topo.railMask !== 10;
+  const edgeF = (dir: string): number => {
+    const d = railArmDir(dir);
+    return d === -1 ? 1 : railEdgeFactor(tiles, tx, ty, d);
+  };
+  // Overhead wires on every running line; one mast portal every other tile on plain two-ended pieces.
+  const wantMast = railCount === 2 && topo.diagMask === 0 && (tx + ty) % 2 === 0;
+  const portalAt = (pts: V3[]): void => {
+    if (pts.length < 2) return;
+    const i = Math.floor(pts.length / 2);
+    const a = pts[Math.max(0, i - 1)];
+    const b = pts[Math.min(pts.length - 1, i + 1)];
+    const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
+    const p = pts[i];
+    emitCatenaryPortal(ctx.batches.metal, p, (b[0] - a[0]) / l, (b[2] - a[2]) / l, 0.4, p[1] - 0.01, p[1] + RAIL_HEAD_Y + RAIL_WIRE_H);
+  };
 
   if (isRailBend) {
-    emitTrackAlong(ctx, spline.centerline);
+    // Edge-to-edge curve: its ends take the neighbours' factors, the middle is full double track.
+    const dirs = (['N', 'E', 'S', 'W'] as const).filter((_d, k) => topo.railMask & (1 << k));
+    const pts = spline.centerline;
+    const p0 = pts[0];
+    const edgeMid = (d: string): [number, number] =>
+      d === 'N' ? [tx + 0.5, ty] : d === 'S' ? [tx + 0.5, ty + 1] : d === 'E' ? [tx + 1, ty + 0.5] : [tx, ty + 0.5];
+    const dist = (d: string): number => Math.hypot(edgeMid(d)[0] - p0[0], edgeMid(d)[1] - p0[2]);
+    const startDir = dirs.length === 2 && dist(dirs[1]) < dist(dirs[0]) ? dirs[1] : dirs[0];
+    const endDir = startDir === dirs[0] ? dirs[1] ?? dirs[0] : dirs[0];
+    const fS = edgeF(startDir);
+    const fE = edgeF(endDir);
+    emitDoubleTrackAlong(ctx, pts, (u) => (u < 0.5 ? fS + (1 - fS) * (u / 0.5) : 1 + (fE - 1) * ((u - 0.5) / 0.5)), true);
+    if (wantMast) portalAt(pts);
     return;
   }
 
   if (spline.arms.length > 0) {
     // Centre ballast pad under the junction
     const yMid = surfaceRoadYAt(mesh, tiles, tx + 0.5, ty + 0.5);
-    gGround.box(tx + 0.5, yMid, ty + 0.5, 0.44, 0.022, 0.44, C.ballastTop, { noBottom: true, sides: C.ballast });
-    for (const arm of spline.arms) emitTrackAlong(ctx, arm.pts);
+    gGround.box(tx + 0.5, yMid, ty + 0.5, 0.6, 0.022, 0.6, C.ballastTop, { noBottom: true, sides: C.ballast });
+    for (const arm of spline.arms) {
+      const fEdge = edgeF(arm.dir);
+      emitDoubleTrackAlong(ctx, arm.pts, (u) => 1 + (fEdge - 1) * u, true);
+    }
+    if (wantMast) portalAt(spline.arms[0].pts);
     return;
   }
 
   // Isolated rail tile fallback
-  emitTrackAlong(ctx, spline.centerline);
+  emitDoubleTrackAlong(ctx, spline.centerline, () => 1, false);
   void ROAD_LIFT;
 }

@@ -8,6 +8,19 @@ import { P } from '../buildings/kit.ts';
 import type { ArchetypeId } from './types.ts';
 import { createMilitaryGeometries } from './militaryModels.ts';
 import {
+  buildBusTrailer,
+  buildEmuCab,
+  buildEmuCar,
+  buildFreightLoco,
+  buildHopperCar,
+  buildTankCar,
+  buildTrainCab,
+  buildTrainCoach,
+  buildTrainLoco,
+  buildTramSection,
+  transitGeometry,
+} from './transitModels.ts';
+import {
   LOOK_BACKPACK,
   LOOK_BAG,
   LOOK_DOG,
@@ -456,96 +469,6 @@ function buildCart(): THREE.BufferGeometry {
   b.taperedBox(0, 0.028, -0.004, W * 0.84, L * 0.72, W * 0.62, L * 0.68, 0.026, 0, WHITE, { t: 1 });
   b.box(-W * 0.28, 0.018, L * 0.46, 0.006, 0.006, 0.025, wheelWood);
   b.box(W * 0.28, 0.018, L * 0.46, 0.006, 0.006, 0.025, wheelWood);
-  return b.toGeometry();
-}
-
-function buildTram(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  const L = 0.33, W = 0.094;
-  const cream = rgb('#f5eedc');
-  // Bogies
-  b.box(0, 0.004, 0, W * 0.78, 0.012, L * 0.88, CHASSIS);
-  b.wheelX(-W * 0.38, 0.009, L * 0.28, 0.009, 0.008, TIRE);
-  b.wheelX(W * 0.38, 0.009, L * 0.28, 0.009, 0.008, TIRE);
-  b.wheelX(-W * 0.38, 0.009, -L * 0.28, 0.009, 0.008, TIRE);
-  b.wheelX(W * 0.38, 0.009, -L * 0.28, 0.009, 0.008, TIRE);
-
-  // Lower skirt (tintable: yellow #e6b333 for ref2 or red #b8382f for ref4)
-  b.box(0, 0.014, 0, W, 0.032, L, WHITE, { t: 1 });
-  // Cream upper cabin frame
-  b.box(0, 0.046, 0, W * 0.96, 0.034, L * 0.96, cream);
-  // Continuous glowing side & end windows
-  b.box(0, 0.049, 0, W + 0.001, 0.022, L * 0.86, WIN_GLASS, { e: 0.95 });
-  b.box(0, 0.049, 0, W * 0.84, 0.022, L + 0.001, WIN_GLASS, { e: 0.95 });
-  // Clerestory roof & HVAC pods
-  b.taperedBox(0, 0.08, 0, W * 0.92, L * 0.92, W * 0.76, L * 0.84, 0.011, 0, rgb('#d6d3cb'));
-  b.box(0, 0.091, -0.05, W * 0.45, 0.008, 0.06, rgb('#5b6470'));
-  b.box(0, 0.091, 0.06, W * 0.45, 0.008, 0.06, rgb('#5b6470'));
-  // Diamond pantograph
-  b.box(0, 0.092, 0.005, 0.032, 0.004, 0.028, rgb('#94a3b8'));
-  b.box(0, 0.105, 0.005, 0.042, 0.003, 0.012, rgb('#cbd5e1'));
-  // Central warm headlamp & twin rear taillights
-  b.box(0, 0.028, L * 0.5 + 0.002, 0.018, 0.012, 0.006, HL_COL, { e: 2.5 });
-  b.box(-W * 0.3, 0.028, -L * 0.5 - 0.002, 0.014, 0.009, 0.006, TL_COL, { e: 2.0 });
-  b.box(W * 0.3, 0.028, -L * 0.5 - 0.002, 0.014, 0.009, 0.006, TL_COL, { e: 2.0 });
-  return b.toGeometry();
-}
-
-function buildTrainLoco(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  const L = 0.38, W = 0.108;
-  const silver = rgb('#d8dde4');
-  // Underframe & twin bogies
-  b.box(0, 0.006, 0, W * 0.84, 0.014, L * 0.94, CHASSIS);
-  for (const bz of [-L * 0.3, L * 0.3]) {
-    b.wheelX(-W * 0.4, 0.011, bz - 0.028, 0.011, 0.009, TIRE);
-    b.wheelX(W * 0.4, 0.011, bz - 0.028, 0.011, 0.009, TIRE);
-    b.wheelX(-W * 0.4, 0.011, bz + 0.028, 0.011, 0.009, TIRE);
-    b.wheelX(W * 0.4, 0.011, bz + 0.028, 0.011, 0.009, TIRE);
-  }
-  // Main carbody
-  b.box(0, 0.02, -0.02, W, 0.072, L * 0.82, silver);
-  // Sloped nose (+Z)
-  b.taperedBox(0, 0.02, L * 0.42, W, L * 0.14, W * 0.86, L * 0.08, 0.068, -0.018, silver);
-  // Livery stripe (tintable)
-  b.box(0, 0.036, 0, W + 0.002, 0.016, L * 0.92, WHITE, { t: 1 });
-  // Glowing cab windshield & side crew windows
-  b.taperedBox(0, 0.056, L * 0.41, W * 0.86, L * 0.09, W * 0.78, L * 0.05, 0.022, -0.012, WIN_GLASS, { e: 0.95 });
-  b.box(0, 0.06, L * 0.12, W + 0.002, 0.022, L * 0.32, WIN_GLASS, { e: 0.95 });
-  // Roof equipment & pantograph
-  b.box(0, 0.092, -0.03, W * 0.86, 0.01, L * 0.74, rgb('#64748b'));
-  b.box(0, 0.104, -0.08, 0.044, 0.012, 0.032, rgb('#cbd5e1'));
-  // Twin bright headlamps
-  b.box(-W * 0.28, 0.032, L * 0.49, 0.016, 0.011, 0.008, HL_COL, { e: 2.6 });
-  b.box(W * 0.28, 0.032, L * 0.49, 0.016, 0.011, 0.008, HL_COL, { e: 2.6 });
-  return b.toGeometry();
-}
-
-function buildTrainCoach(): THREE.BufferGeometry {
-  const b = new VehicleGeoBuilder();
-  const L = 0.36, W = 0.105;
-  const silver = rgb('#d8dde4');
-  b.box(0, 0.006, 0, W * 0.82, 0.014, L * 0.94, CHASSIS);
-  for (const bz of [-L * 0.3, L * 0.3]) {
-    b.wheelX(-W * 0.39, 0.011, bz - 0.024, 0.011, 0.008, TIRE);
-    b.wheelX(W * 0.39, 0.011, bz - 0.024, 0.011, 0.008, TIRE);
-    b.wheelX(-W * 0.39, 0.011, bz + 0.024, 0.011, 0.008, TIRE);
-    b.wheelX(W * 0.39, 0.011, bz + 0.024, 0.011, 0.008, TIRE);
-  }
-  b.box(0, 0.02, 0, W, 0.072, L, silver);
-  b.box(0, 0.034, 0, W + 0.002, 0.014, L * 0.98, WHITE, { t: 1 });
-  // 6 glowing warm-amber passenger window bays along both sides
-  for (let i = 0; i < 6; i++) {
-    const wz = -L * 0.36 + i * (L * 0.144);
-    b.box(0, 0.056, wz, W + 0.002, 0.024, L * 0.095, WIN_GLASS, { e: 0.95 });
-  }
-  // Curved roof & AC pods
-  b.taperedBox(0, 0.092, 0, W * 0.94, L * 0.98, W * 0.72, L * 0.94, 0.013, 0, rgb('#94a3b8'));
-  b.box(0, 0.105, -0.05, W * 0.45, 0.007, 0.05, rgb('#64748b'));
-  b.box(0, 0.105, 0.05, W * 0.45, 0.007, 0.05, rgb('#64748b'));
-  // Rear twin red taillights (visible on tail coach)
-  b.box(-W * 0.3, 0.032, -L * 0.5 - 0.002, 0.014, 0.01, 0.006, TL_COL, { e: 2.0 });
-  b.box(W * 0.3, 0.032, -L * 0.5 - 0.002, 0.014, 0.01, 0.006, TL_COL, { e: 2.0 });
   return b.toGeometry();
 }
 
@@ -1213,7 +1136,7 @@ function buildWildlife(): THREE.BufferGeometry {
 /** Visual scale per archetype so vehicles read against 1-tile lanes at zoom 2-3. */
 const ARCHETYPE_SCALE: Partial<Record<ArchetypeId, number>> = {
   sedan: 1.5, taxi: 1.5, van: 1.5, delivery_van: 1.5, cart: 1.5,
-  truck: 1.35, bus: 1.35, fire_engine: 1.35, medic_cart: 1.4, sanitation_truck: 1.35,
+  truck: 1.35, bus: 1.35, bus_trailer: 1.35, fire_engine: 1.35, medic_cart: 1.4, sanitation_truck: 1.35,
   tram: 1.15, ferry: 1.9, cargo_ship: 1.75, boat: 1.6,
   pedestrian: 1.18, commuter: 1.18, worker: 1.18, scholar: 1.18, priest: 1.18,
 };
@@ -1250,9 +1173,9 @@ function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
     medic_cart: buildMedicCart(),
     sanitation_truck: buildSanitationTruck(),
     cart: buildCart(),
-    tram: buildTram(),
-    train_loco: buildTrainLoco(),
-    train_coach: buildTrainCoach(),
+    tram: transitGeometry(() => new VehicleGeoBuilder(), buildTramSection),
+    train_loco: transitGeometry(() => new VehicleGeoBuilder(), buildTrainLoco),
+    train_coach: transitGeometry(() => new VehicleGeoBuilder(), buildTrainCoach),
     freight_car: buildFreightCar(),
     ferry: buildFerry(),
     cargo_ship: buildCargoShip(),
@@ -1267,5 +1190,12 @@ function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
     parade_float: buildParadeFloat(),
     wildlife: buildWildlife(),
     ...createMilitaryGeometries(() => new VehicleGeoBuilder()),
+    train_cab: transitGeometry(() => new VehicleGeoBuilder(), buildTrainCab),
+    emu_cab: transitGeometry(() => new VehicleGeoBuilder(), buildEmuCab),
+    emu_car: transitGeometry(() => new VehicleGeoBuilder(), buildEmuCar),
+    freight_loco: transitGeometry(() => new VehicleGeoBuilder(), buildFreightLoco),
+    tank_car: transitGeometry(() => new VehicleGeoBuilder(), buildTankCar),
+    hopper_car: transitGeometry(() => new VehicleGeoBuilder(), buildHopperCar),
+    bus_trailer: transitGeometry(() => new VehicleGeoBuilder(), buildBusTrailer),
   };
 }

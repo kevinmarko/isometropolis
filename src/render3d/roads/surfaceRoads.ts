@@ -6,6 +6,7 @@
 import { CardinalDir8, RoadStyle, Tile } from '../../types.ts';
 import { getEffectiveRoadStyle } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
+import { RAIL_GAUGE_HALF, RAIL_TRACK_OFFSET } from './railGeom.ts';
 import { ROAD_LIFT, WATER_Y, hash01, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from '../geoKit.ts';
 import { emitBroadleafTree } from '../vegetation3d.ts';
@@ -503,9 +504,13 @@ function emitRoadOverlays(
     const rz = roadNS ? 0 : 1;
     const rotY = roadNS ? 0 : Math.PI * 0.5;
     // Timber plank apron across the road
-    solid.box(tx + 0.5, yCenter + 0.002, ty + 0.5, roadNS ? kRoad * 2 : 0.28, 0.012, roadNS ? 0.28 : kRoad * 2, C.timberCrossing);
-    for (const rOff of [-0.085, 0.085]) {
-      metal.box(tx + 0.5 + rz * rOff, yCenter + 0.012, ty + 0.5 + rx * rOff, roadNS ? 1.0 : 0.022, 0.016, roadNS ? 0.022 : 1.0, C.railSteel);
+    // AD9: double track across the road (rails flush with a timber plank apron)
+    solid.box(tx + 0.5, yCenter + 0.002, ty + 0.5, roadNS ? kRoad * 2 : 0.54, 0.012, roadNS ? 0.54 : kRoad * 2, C.timberCrossing);
+    for (const tOff of [-RAIL_TRACK_OFFSET, RAIL_TRACK_OFFSET]) {
+      for (const g of [-RAIL_GAUGE_HALF, RAIL_GAUGE_HALF]) {
+        const rOff = tOff + g;
+        metal.box(tx + 0.5 + rz * rOff, yCenter + 0.012, ty + 0.5 + rx * rOff, roadNS ? 1.0 : 0.02, 0.016, roadNS ? 0.02 : 1.0, C.railSteel);
+      }
     }
     // Crossbuck signal posts on opposite corners
     for (const s of [-1, 1]) {
@@ -616,7 +621,8 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     } else if (style === 'dirt') {
       gGround.ribbon(spline.centerline, 0.055, C.dirtRut, 0.0015, 0.09);
       gGround.ribbon(spline.centerline, 0.055, C.dirtRut, 0.0015, -0.09);
-    } else if (style === 'bus_tram') {
+    } else if (style === 'bus_tram' && !t.tramRouteMask) {
+      // (A tram line on this street draws its own double track: roads/tramway.ts)
       gGround.ribbon(spline.centerline, 0.28, C.transitBed, 0.0015);
       gMetal.ribbon(spline.centerline, 0.016, C.railSteel, 0.0035, 0.062);
       gMetal.ribbon(spline.centerline, 0.016, C.railSteel, 0.0035, -0.062);
@@ -861,9 +867,11 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   } else if (style === 'bus_tram') {
     if (!topo.isBend) {
       for (const arm of spline.arms) {
-        gGround.ribbon(arm.pts, 0.27, C.transitBed, 0.0015);
-        gMetal.ribbon(arm.pts, 0.016, C.railSteel, 0.0035, 0.062);
-        gMetal.ribbon(arm.pts, 0.016, C.railSteel, 0.0035, -0.062);
+        if (!t.tramRouteMask) {
+          gGround.ribbon(arm.pts, 0.27, C.transitBed, 0.0015);
+          gMetal.ribbon(arm.pts, 0.016, C.railSteel, 0.0035, 0.062);
+          gMetal.ribbon(arm.pts, 0.016, C.railSteel, 0.0035, -0.062);
+        }
         emitDashedRibbon(gGround, arm.pts, 0.016, C.white, 0.002, 0.24);
         emitDashedRibbon(gGround, arm.pts, 0.016, C.white, 0.002, -0.24);
       }
@@ -871,7 +879,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     // Overhead catenary poles & cross/contact wires
     const isNS = straightAxis === 'NS';
     const wireY = yMid + 0.28;
-    if (isNS || straightAxis === 'EW') {
+    if ((isNS || straightAxis === 'EW') && !t.tramRouteMask) {
       const p0x = isNS ? tx + 0.11 : tx + 0.5;
       const p0z = isNS ? ty + 0.5 : ty + 0.11;
       const p1x = isNS ? tx + 0.89 : tx + 0.5;
