@@ -195,6 +195,21 @@ import {
 } from './elements.ts';
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
 import { withCanonicalTileShape } from './tileShape.ts';
+import {
+  applyEditPatch,
+  captureForEdit,
+  diffSinceCapture,
+  isEmptyPatch,
+  type EditCapture,
+  type EditPatch,
+} from './editHistory.ts';
+
+/** One undo / redo step: an edit diff, or (older entries) a whole-world snapshot. */
+interface HistoryEntry {
+  label: string;
+  patch?: EditPatch;
+  snapshot?: WorldSnapshot;
+}
 import { stepUnitsRealtime } from './units.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
@@ -593,8 +608,12 @@ export class WorldState implements WorldContext {
   /** Bumped whenever a transit line is created, edited, recoloured, re-routed or deleted (renderers key caches on it). */
   public transitLinesVersion = 0;
 
-  private undoStack: Array<{ label: string; snapshot: WorldSnapshot }> = [];
-  private redoStack: Array<{ label: string; snapshot: WorldSnapshot }> = [];
+  /**
+   * Undo history. Player edits record a diff (`patch`, see editHistory.ts) so undo reverses only that edit; an entry
+   * with a `snapshot` instead (older callers) restores the whole world.
+   */
+  private undoStack: HistoryEntry[] = [];
+  private redoStack: HistoryEntry[] = [];
   private readonly maxHistory = 16;
 
   public tiles: Tile[][];
@@ -1314,9 +1333,7 @@ export class WorldState implements WorldContext {
     ) {
       return null;
     }
-    this.undoStack.push({ label: 'Historic Lock', snapshot: this.toSnapshot() });
-    if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
-    this.redoStack = [];
+    const histCap = captureForEdit(this);
 
     const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
     const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;
@@ -1329,6 +1346,7 @@ export class WorldState implements WorldContext {
       }
     }
     evaluateCitySystems(this, { reuseBorders: true });
+    this.pushEditHistory('Historic Lock', histCap);
     return nextVal;
   }
 
@@ -2454,39 +2472,80 @@ export class WorldState implements WorldContext {
     return this.redoStack.length > 0 ? this.redoStack[this.redoStack.length - 1].label : null;
   }
 
-  public undo(): { restored: boolean; label?: string } {
-    const entry = this.undoStack.pop();
-    if (!entry) return { restored: false };
+  /** Record the edit made since `cap` as one undo step (nothing is recorded when it changed nothing). */
+  private pushEditHistory(label: string, cap: EditCapture): void {
+    const patch = diffSinceCapture(this, cap);
+    if (isEmptyPatch(patch)) return;
+    this.undoStack.push({ label, patch });
+    if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
+    this.redoStack = [];
+  }
+
+  /** Write one side of an edit diff and bring the derived city state, render caches and trade routes up to date. */
+  private applyHistoryPatch(patch: EditPatch, side: 'before' | 'after'): void {
+    applyEditPatch(this, patch, side);
+    for (const ch of patch.tiles) {
+      this.markTileDirty(ch.x, ch.y);
+      // Undoing a road build or redoing a demolition leaves the tile empty: keep the city AI from re-laying it.
+      const now = this.tiles[ch.y]?.[ch.x];
+      const had = side === 'before' ? ch.after : ch.before;
+      if (now && 'structure' in had && now.structure === 'none') stampPlayerCleared(this, ch.x, ch.y);
+    }
+    if (patch.tiles.length > 0) this.railTopologyVersion++;
+    if (patch.transitLines) this.transitLinesVersion++;
+    if (this.activeDistrictId !== null && !this.districts.some((d) => d.id === this.activeDistrictId)) {
+      this.activeDistrictId = null;
+    }
+    recalculateTerritories(this);
+    evaluateCitySystems(this);
+    this.recalculatePopAndCap();
+    this.rebuildTradeRoutes();
+  }
+
+  /** Restore a whole-world snapshot entry, keeping the player's settings and the history stacks. */
+  private restoreHistorySnapshot(snapshot: WorldSnapshot): void {
     const preservedAutoBuild = new Map(this.civs.map((c) => [c.id, c.autoBuild]));
     const preservedCrisis = { ...this.crisisSettings };
     const preservedYearLength = this.yearLengthTicks;
-    this.redoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
-    if (this.redoStack.length > this.maxHistory) this.redoStack.shift();
-    this.restoreFromSnapshot(entry.snapshot);
+    const undoStack = this.undoStack;
+    const redoStack = this.redoStack;
+    this.restoreFromSnapshot(snapshot);
+    this.undoStack = undoStack;
+    this.redoStack = redoStack;
     this.crisisSettings = preservedCrisis;
     this.setYearLengthTicks(preservedYearLength); // a player setting, like the crisis switches: undo keeps it
     for (const c of this.civs) {
       const saved = preservedAutoBuild.get(c.id);
       if (typeof saved === 'boolean') c.autoBuild = saved;
     }
+  }
+
+  /** Reverse the last edit only: what it built, removed or spent. Sim time and everything else keep running. */
+  public undo(): { restored: boolean; label?: string } {
+    const entry = this.undoStack.pop();
+    if (!entry) return { restored: false };
+    if (entry.patch) {
+      this.applyHistoryPatch(entry.patch, 'before');
+      this.redoStack.push(entry);
+    } else if (entry.snapshot) {
+      this.redoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
+      this.restoreHistorySnapshot(entry.snapshot);
+    }
+    if (this.redoStack.length > this.maxHistory) this.redoStack.shift();
     return { restored: true, label: entry.label };
   }
 
   public redo(): { restored: boolean; label?: string } {
     const entry = this.redoStack.pop();
     if (!entry) return { restored: false };
-    const preservedAutoBuild = new Map(this.civs.map((c) => [c.id, c.autoBuild]));
-    const preservedCrisis = { ...this.crisisSettings };
-    const preservedYearLength = this.yearLengthTicks;
-    this.undoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
-    if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
-    this.restoreFromSnapshot(entry.snapshot);
-    this.crisisSettings = preservedCrisis;
-    this.setYearLengthTicks(preservedYearLength); // a player setting, like the crisis switches: undo keeps it
-    for (const c of this.civs) {
-      const saved = preservedAutoBuild.get(c.id);
-      if (typeof saved === 'boolean') c.autoBuild = saved;
+    if (entry.patch) {
+      this.applyHistoryPatch(entry.patch, 'after');
+      this.undoStack.push(entry);
+    } else if (entry.snapshot) {
+      this.undoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
+      this.restoreHistorySnapshot(entry.snapshot);
     }
+    if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
     return { restored: true, label: entry.label };
   }
 
@@ -4174,7 +4233,7 @@ export class WorldState implements WorldContext {
     if (coords.length === 0 || tool === 'inspect' || tool === 'pan' || tool === 'command_units') {
       return { appliedCount: 0, faithSpent: 0, sound: 'click' };
     }
-    const beforeSnap = this.toSnapshot();
+    const beforeCap = captureForEdit(this);
     // The tools write tiles and run evaluateCitySystems before the dirty marks below, so the ramp fix-up's
     // version gate would still be closed. Open it up front when a coordinate sits near a viaduct.
     for (const c of coords) {
@@ -4189,12 +4248,7 @@ export class WorldState implements WorldContext {
         this.markTileDirty(c.x, c.y);
       }
       const def = TOOL_DEFS[tool];
-      this.undoStack.push({
-        label: def.shortLabel || def.label,
-        snapshot: beforeSnap,
-      });
-      if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
-      this.redoStack = [];
+      this.pushEditHistory(def.shortLabel || def.label, beforeCap);
     }
     return outcome;
   }
@@ -4284,7 +4338,7 @@ export class WorldState implements WorldContext {
     if (!plan.valid || plan.coords.length === 0) {
       return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: plan.invalidReason ?? 'Invalid corridor plan.' };
     }
-    const beforeSnap = this.toSnapshot();
+    const beforeCap = captureForEdit(this);
     const chosen = this.getChosenCiv();
     const outcome = this.applyCorridorInner(
       plan,
@@ -4295,12 +4349,7 @@ export class WorldState implements WorldContext {
       opts?.roadStyle
     );
     if (outcome.appliedCount > 0) {
-      this.undoStack.push({
-        label: plan.mode === 'highway_2wide' ? 'El-Highway' : 'Corridor',
-        snapshot: beforeSnap,
-      });
-      if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
-      this.redoStack = [];
+      this.pushEditHistory(plan.mode === 'highway_2wide' ? 'El-Highway' : 'Corridor', beforeCap);
     }
     if (plan.notice) {
       outcome.reason = outcome.reason ? `${outcome.reason} ${plan.notice}` : plan.notice;
@@ -6155,6 +6204,9 @@ export class WorldState implements WorldContext {
   }
 
   public restoreFromSnapshot(snap: WorldSnapshot, skipCityEval = false): void {
+    // Edit diffs belong to the world they were recorded in.
+    this.undoStack = [];
+    this.redoStack = [];
     this.worldName = snap.worldName ?? 'Restored World';
     this.year = snap.year ?? 1;
     this.month = typeof snap.month === 'number' && Number.isFinite(snap.month) ? snap.month : 1;
