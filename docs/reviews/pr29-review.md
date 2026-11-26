@@ -202,3 +202,65 @@ The PR times one system by the visible calendar: building age and heritage use `
 | `src/__tests__/wave3Polish.test.ts:189-221` | `capTile.builtYear = 2` round-trip in the save test |
 
 No new code uses `month`, "per year" or "multi-year" wording. Everything else in the PR counts in ticks (macro cycles 12 to 14t, envoy cooldown 10t, charter buffs 10 to 14t, flood 3t, plague 4t, outage 3t, truce `totalTicks + 60`, reserve 2%/t), so the calendar change doesn't affect it. Today one tick reads as one month, so "2%/t" is effectively 27% a year, which is part of why finding 2 is so generous.
+
+## Resolution
+
+Fixed on branch `worktree-agent-ad70ffbca7d703e73` (fix agent, after #29 merged). The blocking finding and all nine should-fix findings are addressed. The nice-to-haves (#11-#18) were left alone.
+
+- **#1 Blight runaway (fixed).** `neighborhoods.ts` now uses `computeBlightTickDelta`. Any real service wins over a threshold breach: sanitation, police, a park within 3 tiles, an Eco-Scrubber district or an active Renewal Grant. Such a building recovers (-4 per tick while breaching, -6 when clean, +4 extra under Eco-Scrubber). Only an unserviced breach adds blight, at +2 per breached threshold per tick (at most +6), so one breach takes about 18 ticks to reach the 35% line. The Renewal Grant now sets `district.renewalUntilTick` (calendar-independent) and shields the district for 40 ticks. Eco-Scrubber now counts as service and speeds recovery. Showcase, 60 ticks:
+  - Before: districts at `b100 b98` by t30 and `b94 b77` at t60. Labor 0.86. Population 3943 → 3623.
+  - After: districts at `g1 g3` at t60 (average 1-3% throughout). Labor 1.03-1.05.
+  - Population still falls to 3665 by t60. This is plague, not blight: 27 of the last 28 chronicle entries are transit-contagion spreads, and `epidemicRiskPct` stays at 100. That plague balance was not in scope and is still open.
+  - New tests: `blightBalance.showcase.test.ts` (added to HEAVY_TESTS, about 6 s) plus unit tests for coverage, unserviced pollution, the grant's duration and Eco-Scrubber.
+- **#2 Sovereign Reserve (fixed).** The yield is 0.2% per tick on at most 1,000 gold (+2 per tick at most). Voluntary withdrawals pay a 10% fee, so parking gold breaks even only after about 50 ticks. The reserve covers a negative treasury automatically and fee-free. UI text updated.
+- **#3 Split tax (fixed).** New `applyFlatTaxRate` moves R, C and I together when a policy exists. It is used by `setTaxRate` (the slider), both "cut taxes" dilemma choices and the AI tax competition.
+- **#4 Sanctions (fixed).** `sanctionActive` is now one-sided (the imposer only), so the target gets no industry boost. Sanctions toward a dead civ lapse on the next diplomacy tick, and Lift still works on a dead target. No expiry was added.
+- **#5 Emergency upkeep (fixed).** `standDownUnpaidEmergencyModes` runs before hazards roll. It drops to Standby, with a chronicle note, any mode the treasury can't pay together with peaking fuel. civAi now checks both bills together.
+- **#6 Advertised effects (fixed).**
+  - Quarantine's ridership claim was removed, along with the unused ridership and flood-output helpers.
+  - The material-cost claims were removed and their multipliers set to 1.0.
+  - `getTaxFactionDeltas` is now applied in factions when a split policy exists.
+  - Charter deterrence now feeds World Tension.
+  - Natural coastal storms now form: after a 36-tick grace period, about 1 per 60 ticks, near a town with a vulnerable shore. They are gated by `disasters`, expire by tick (`expiresAtTick`) and use a tick-hash roll rather than `ctx.rng`, so seeded streams are unchanged.
+- **#7 Colony charters (fixed).** Unchartered colonies yield nothing, and that is the default for AI civs too. The UI shows "No charter". Garrison healing now applies only to units on the civ's own tiles.
+- **#8 Rebuilt buildings (fixed).** `destroyStructureAt` clears `builtYear` and `blightLevel`. `evaluateNeighborhoods` also clears both on lots that are under construction, ruined or cleared, so the finished building is re-stamped. `builtYear` keeps its year semantics, as agreed with the calendar branch.
+- **#9 Crisis label (fixed).** The label is now "☣️ Disasters, Plague & Blight", and the summary lists every hazard it covers. The key stays `disasters`. The relaxed-mode chronicle text was updated too.
+- **#10 Withdraw (fixed).** The Withdraw button uses `getReserveWithdrawStepAmount`, which is min(100, balance).
+- **Outside the #29 files:** small edits to `engine.ts` (setTaxRate, destroyStructureAt, chronicle text), `factions.ts` (dilemma tax cuts, tax faction deltas), `civAi.ts` (combined bill check), `worldTension.ts` (charter deterrence), `types.ts` (`CityDistrict.renewalUntilTick`, `WeatherCell.expiresAtTick`) and `vitest.config.ts` (HEAVY_TESTS entry).
+
+## Resolution: transit-contagion runaway (follow-up)
+
+Fixed on branch `fix-contagion`. It is based on `mergefix-wave3` (5629721 = origin/main with calendar pacing, plus the fix commit a7d74a4), because origin/main did not have that merge yet.
+
+**Why it ran away.** These were measured on the showcase over 60 ticks:
+- **Overcrowding threshold:** "overcrowded or peak ≥ 85%" matched 33-38 of the 43 lines.
+- **Spread rate:** each matching line rolled 42% per tick at each endpoint, with up to one spread per line per tick, so a civ could take dozens of spreads in a tick.
+- **Hospitals barely contained it:** the check covered only within 5 tiles of the destination, and the showcase has one hospital. None of the 40 victims were within 5 of it, and 25 were within 10.
+- **Quarantine Protocol works:** it blocks contagion completely.
+- **The same tiles were reinfected:** with nothing to end an outbreak, 35 of the 40 victims were reinfected, up to 7 times each, as the plague ping-ponged between line endpoints.
+- **The population fall had a second cause.** `civAi` took 8 health per plagued tile no matter how big the city is. About 24 plagued lots in a city of roughly 600 buildings cost -192 health, health crashed below 25, and residents left.
+
+**The fix.**
+- **disasters.ts:**
+  - Contagion is now an outbreak with a size limit: one spread per civ per tick and at most 2 per outbreak.
+  - The outbreak burns out when the cap is hit or the civ's plague clears. No new one can start for 48 ticks (`contagionOutbreakSpreads` and `contagionCooldownTicks` on the civ, both saved and loaded).
+  - The spread chance is 12% (5% with Free Clinics).
+  - The crowded threshold is "overcrowded or ≥ 95%".
+  - A hospital within 8 tiles of either station contains it.
+  - Each outbreak gets one chronicle headline.
+  - Epidemic risk counts at most 3 crowded lines.
+  - Contagion stays gated by `disasters`, and relaxed mode clears the outbreak state.
+- **civAi.ts:** a new `plagueHealthPenalty`. A town of up to 40 homes is unchanged at 8 health per tile. Beyond that, the penalty scales down by city size and is capped at 40.
+
+**Showcase, 60 ticks**
+
+| | Population at t60 | Contagion spreads | Spread chronicle lines | All chronicle lines |
+|---|---|---|---|---|
+| Before | 3720 (falling from 3984 after t40) | 126 | 126 | 156 |
+| After | 3984 (flat from t10, health stays ≥ 25) | 2 (one outbreak) | 1 | 30 |
+
+**Tests.**
+- `wave3Balance.showcase.test.ts` (renamed from `blightBalance.showcase.test.ts`) now runs one 60-tick showcase run shared by two checks: the blight check, and a new contagion check asserting ≤ 4 spreads, one headline per outbreak, no population fall after t10 and health ≥ 25.
+- `cascadingDisasters.test.ts` adds two tests:
+  - An overcrowded line with no hospital still spreads, up to the cap. It posts one headline, burns out, cools down and can then start again. A hospital near the origin station contains it, and relaxed mode resets the state.
+  - `plagueHealthPenalty` scaling.
