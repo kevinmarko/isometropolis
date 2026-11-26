@@ -143,6 +143,7 @@ import {
   stepWeatherRealtime,
 } from './elements.ts';
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
+import { withCanonicalTileShape } from './tileShape.ts';
 import { stepUnitsRealtime } from './units.ts';
 import { cloneAiRivalryState } from './aiRivalry.ts';
 import {
@@ -5363,7 +5364,7 @@ export class WorldState implements WorldContext {
                     ? 'wooden_trestle'
                     : undefined
             : undefined);
-        return {
+        return withCanonicalTileShape({
           ...t,
           structure,
           resourceNode: t.resourceNode ?? 'none',
@@ -5420,7 +5421,7 @@ export class WorldState implements WorldContext {
           tunnelTube: t.tunnelTube ? { ...t.tunnelTube } : undefined,
           multiTileOrigin: t.multiTileOrigin ? { ...t.multiTileOrigin } : null,
           multiTileSize: t.multiTileSize ? { ...t.multiTileSize } : null,
-        };
+        });
       })
     );
     // Migrate legacy mountain tunnel tiles (isTunnel without tunnelTube)

@@ -97,13 +97,34 @@ In 400-tick runs on `living_pantheon`, Sylvan declared war on the player around 
 
 ## Performance
 
-A late-game world tick went from ~174 ms to ~250–265 ms (Node, busy container). The profile shows the cost is upkeep for the extra buildings:
+With ~600 structures per AI civ, a late-game world tick went from ~174 ms to ~250–265 ms (Node, busy container). Most of that was not the work itself but slow property access on tiles.
 
-- ~90% of the tick is `stepCivilizationsTick`; most of it is the per-structure loop in its own body.
-- ~34% is `evaluateCitySystems`.
-- ~12% is the site search, after a per-plan cache that stops the same search repeating.
+**The fix: one shape for every tile.** The sim adds optional tile fields (`wasteLoad`, `roadStyle`, `districtId`, ...) lazily and in different orders. By the late game the map had ~24 V8 hidden classes, so every property read in the whole-map loops was megamorphic. `withCanonicalTileShape()` (`src/sim/tileShape.ts`) now declares all `Tile` fields up front. It is used for new maps (`createWorldMap`) and for tiles loaded from a save (`restoreFromSnapshot`), so every tile shares one shape. The fields the whole-map passes read come first, which keeps a pass on a few cache lines per tile.
 
-The war code adds under 1 ms. At normal speed a world tick runs every 1.35 s, so this is fine. At 3× speed (every 0.34 s) a long tick can show as a small hitch; the 174 ms baseline already could.
+This does not change behaviour. A field that has not been set is `undefined`, exactly as when it was missing. Seed 2026 gives bit-identical worlds at ticks 300 and 340 (same tiles, civ resources, units and RNG state).
+
+Late tick, `living_pantheon` seed 2026, ticks 300–340:
+
+| Run | Median | Max |
+|---|---|---|
+| Before (vite-node) | 234 ms | 331 ms |
+| After (vite-node) | 171 ms | 260 ms |
+| After (bundled, plain Node, closer to the browser build) | 135 ms | 232 ms |
+
+On a heavily loaded machine, with both versions run back to back, the median dropped from 199–206 ms to 151–157 ms.
+
+Where a late tick goes now (vite-node):
+
+| Part | Before | After |
+|---|---|---|
+| `evaluateCitySystems`, before civ growth | ~77 ms | ~64 ms |
+| `evaluateCitySystems`, after civ growth | ~75 ms | ~65 ms |
+| AI site planning | ~30 ms | ~17 ms |
+| Territory and population | ~10 ms | ~8 ms |
+
+The war code adds under 1 ms.
+
+The game runs one world tick every 1.35 s at 1×, 0.68 s at 2× and 0.34 s at 3×, so a ~135–170 ms tick fits inside the 3× interval. The slowest ticks can still be noticed now and then.
 
 ## Knobs
 
@@ -115,7 +136,7 @@ The war code adds under 1 ms. At normal speed a world tick runs every 1.35 s, so
 
 ## Follow-ups
 
-- Spread the per-structure upkeep across ticks, or move the macro tick to a worker, so 3× speed stays smooth with big AI cities.
+- Tick cost: `evaluateCitySystems` still runs twice per tick, once before and once after civ growth (~2×60 ms), and its first full-map pass is the largest part. Next options, in order: skip or narrow the second run when growth changed no tiles, make the pass incremental, or move the macro tick to a worker if 3× speed needs more headroom.
 - Naval invasions, so island maps get wars too.
 - Population levels off at ~13–15k once a civ has 5 full towns. Raising `maxTownHalls`, or letting towns build taller, would lift that ceiling.
 - Gold still piles up (130–150k by tick 300). Add a sink: AI wonders, mercenaries, or bribes for peace.

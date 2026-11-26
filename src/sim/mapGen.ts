@@ -20,6 +20,7 @@ import {
   UnitRole,
   WorldContext,
 } from '../types.ts';
+import { withCanonicalTileShape } from './tileShape.ts';
 
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -233,7 +234,7 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
                 ? 24
                 : 15;
 
-      row.push({
+      row.push(withCanonicalTileShape({
         x,
         y,
         terrain,
@@ -263,7 +264,7 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
         powered: false,
         watered: terrain === 'water' || terrain === 'deep_water' || moisture >= 45,
         missingUtility: 'none',
-      });
+      }));
     }
     tiles.push(row);
   }
