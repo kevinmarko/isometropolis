@@ -11,6 +11,7 @@ import {
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import type { StructureCensus } from './structureCensus.ts';
 import {
   WARFARE_PACING_DEFS,
   evaluateWorldTension,
@@ -776,7 +777,36 @@ export interface NavalBlockadeReport {
   fullyBlockadedCivs: Set<number>;
 }
 
-export function evaluateNavalBlockades(ctx: WorldContext): NavalBlockadeReport {
+function addPortStructure(
+  t: Tile,
+  docksByCiv: Map<number, Tile[]>,
+  seaportsByCiv: Map<number, Tile[]>,
+  seaFortsByCiv: Map<number, Tile[]>
+): void {
+  if (t.ownerCivId === null || t.buildProgress < 100) return;
+  if (t.structure === 'dock') {
+    const arr = docksByCiv.get(t.ownerCivId) ?? [];
+    arr.push(t);
+    docksByCiv.set(t.ownerCivId, arr);
+  } else if (t.structure === 'cargo_seaport' && isMultiTilePrimary(t)) {
+    const arr = seaportsByCiv.get(t.ownerCivId) ?? [];
+    arr.push(t);
+    seaportsByCiv.set(t.ownerCivId, arr);
+  } else if (t.structure === 'sea_fort') {
+    const arr = seaFortsByCiv.get(t.ownerCivId) ?? [];
+    arr.push(t);
+    seaFortsByCiv.set(t.ownerCivId, arr);
+  }
+}
+
+/**
+ * Re-evaluates every port's blockade from the live ship positions and writes `Tile.blockaded`.
+ *
+ * Without `census` it walks the whole map (macro tick, tests). With one (the per-frame call in stepUnitsRealtime) it
+ * only looks at the census tiles: every tile that can be a dock, seaport or sea fort, or that carries a leftover
+ * `blockaded` flag, is in it (see structureCensus.ts), so the ports it sees are the ones a full walk would see.
+ */
+export function evaluateNavalBlockades(ctx: WorldContext, census?: StructureCensus): NavalBlockadeReport {
   const docksByCiv = new Map<number, Tile[]>();
   const seaportsByCiv = new Map<number, Tile[]>();
   const seaFortsByCiv = new Map<number, Tile[]>();
@@ -795,25 +825,24 @@ export function evaluateNavalBlockades(ctx: WorldContext): NavalBlockadeReport {
     }
   }
 
-  for (let y = 0; y < MAP_SIZE; y++) {
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = ctx.tiles[y][x];
+  if (census) {
+    for (const t of census.staleBlockaded) {
+      if (t.blockaded && t.structure !== 'dock' && t.structure !== 'cargo_seaport') t.blockaded = false;
+    }
+    for (const t of census.candidates) {
       if (t.structure !== 'dock' && t.structure !== 'cargo_seaport') {
         if (t.blockaded) t.blockaded = false;
       }
-      if (t.ownerCivId === null || t.buildProgress < 100) continue;
-      if (t.structure === 'dock') {
-        const arr = docksByCiv.get(t.ownerCivId) ?? [];
-        arr.push(t);
-        docksByCiv.set(t.ownerCivId, arr);
-      } else if (t.structure === 'cargo_seaport' && isMultiTilePrimary(t)) {
-        const arr = seaportsByCiv.get(t.ownerCivId) ?? [];
-        arr.push(t);
-        seaportsByCiv.set(t.ownerCivId, arr);
-      } else if (t.structure === 'sea_fort') {
-        const arr = seaFortsByCiv.get(t.ownerCivId) ?? [];
-        arr.push(t);
-        seaFortsByCiv.set(t.ownerCivId, arr);
+      addPortStructure(t, docksByCiv, seaportsByCiv, seaFortsByCiv);
+    }
+  } else {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = ctx.tiles[y][x];
+        if (t.structure !== 'dock' && t.structure !== 'cargo_seaport') {
+          if (t.blockaded) t.blockaded = false;
+        }
+        addPortStructure(t, docksByCiv, seaportsByCiv, seaFortsByCiv);
       }
     }
   }
@@ -894,30 +923,39 @@ export function evaluateNavalBlockades(ctx: WorldContext): NavalBlockadeReport {
   return { blockadedDocksByCiv, blockadedSeaportsByCiv, fullyBlockadedCivs };
 }
 
-export function collectSupplyHubsByCiv(ctx: WorldContext): Map<number, Coord[]> {
+function addSupplyHubTile(t: Tile, x: number, y: number, hubs: Map<number, Coord[]>): void {
+  if (t.ownerCivId === null || t.buildProgress < 100) return;
+  if (
+    t.structure === 'town_hall' ||
+    t.structure === 'barracks' ||
+    t.structure === 'citadel' ||
+    t.structure === 'sea_fort' ||
+    t.structure === 'forge' ||
+    t.structure === 'warehouse' ||
+    t.structure === 'granary' ||
+    t.structure === 'train_station' ||
+    t.structure === 'airdock' ||
+    t.structure === 'ferry_terminal' ||
+    (t.structure === 'dock' && !t.blockaded) ||
+    (t.structure === 'cargo_seaport' && !t.blockaded)
+  ) {
+    const list = hubs.get(t.ownerCivId) ?? [];
+    list.push({ x, y });
+    hubs.set(t.ownerCivId, list);
+  }
+}
+
+/**
+ * Supply hubs per civ: completed hub structures plus live warships / airships. Without `census` it walks the whole
+ * map; with one (stepUnitsRealtime, every frame) it only checks the census tiles, which hold every hub structure.
+ */
+export function collectSupplyHubsByCiv(ctx: WorldContext, census?: StructureCensus): Map<number, Coord[]> {
   const hubs = new Map<number, Coord[]>();
-  for (let y = 0; y < MAP_SIZE; y++) {
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = ctx.tiles[y][x];
-      if (t.ownerCivId === null || t.buildProgress < 100) continue;
-      if (
-        t.structure === 'town_hall' ||
-        t.structure === 'barracks' ||
-        t.structure === 'citadel' ||
-        t.structure === 'sea_fort' ||
-        t.structure === 'forge' ||
-        t.structure === 'warehouse' ||
-        t.structure === 'granary' ||
-        t.structure === 'train_station' ||
-        t.structure === 'airdock' ||
-        t.structure === 'ferry_terminal' ||
-        (t.structure === 'dock' && !t.blockaded) ||
-        (t.structure === 'cargo_seaport' && !t.blockaded)
-      ) {
-        const list = hubs.get(t.ownerCivId) ?? [];
-        list.push({ x, y });
-        hubs.set(t.ownerCivId, list);
-      }
+  if (census) {
+    for (const t of census.candidates) addSupplyHubTile(t, t.x, t.y, hubs);
+  } else {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) addSupplyHubTile(ctx.tiles[y][x], x, y, hubs);
     }
   }
   for (const u of ctx.units) {
