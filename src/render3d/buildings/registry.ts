@@ -290,6 +290,17 @@ function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder
   };
 }
 
+/**
+ * True for types whose design depends on tiles beyond the lot's 1-tile neighbours: the visual district, coreFactor
+ * (heights, mid-rise gates) or, for quays, the marina check. The chunk signature folds these lots' neighbourhood
+ * readings in (neighbourhoodSig.ts), so a change up to NEIGHBOURHOOD_HALO tiles outside a chunk still rebuilds it.
+ */
+export function readsNeighbourhood(st: StructureType): boolean {
+  const t = st as M2BuildingStructureType;
+  if (DISTRICT_FREE_TYPES.has(t)) return false;
+  return DISTRICT_TYPES.has(t) || AD5_INDUSTRY_TYPES.has(t) || AD5_RURAL_UTILITY_TYPES.has(t) || AD5_ROUND7_TYPES.has(t);
+}
+
 export const BUILDING_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = Object.fromEntries(
   (Object.keys(BASE_BUILDERS) as M2BuildingStructureType[]).map((k) => [k, withDistrict(k, BASE_BUILDERS[k])])
 ) as Record<M2BuildingStructureType, LotBuilder>;

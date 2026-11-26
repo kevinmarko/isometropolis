@@ -33,6 +33,7 @@ import { Frame, P, RGB, detail, pad, pitchedRoof, plinth, rgb, shade, tintCol, p
 import type { VisualDistrict } from './districtStyle.ts';
 import { lorry, plume } from './industrial.ts';
 import { strut } from './utilityVariants.ts';
+import { buildScaled, mergedLotScale } from './lotScale.ts';
 
 export type ResourceType = 'lumber_camp' | 'mine' | 'forge';
 
@@ -485,6 +486,11 @@ const HEADFRAME_RED = rgb('#8a3a2e');
  * boiler house with a round chimney, a big conical spoil heap, and coal tubs on a track to the screens.
  */
 export function buildColliery(lot: Lot): void {
+  // tuned for 1x1: on a merged lot the whole design scales up instead of sitting in a corner (lotScale.ts)
+  buildScaled(lot, mergedLotScale(lot), buildCollieryAt);
+}
+
+function buildCollieryAt(lot: Lot): void {
   const { f, s, m, boarded, lit, wc } = ctx(lot, 83);
   const { hu, hv, r, era } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(COAL_GROUND), 0, Y0);
@@ -646,6 +652,11 @@ const COBBLE = rgb('#a39d90');
  * a horseshoe sign on a post, a cart wheel against the wall, a shoeing frame and a tree.
  */
 export function buildVillageSmithy(lot: Lot): void {
+  // tuned for 1x1: on a merged lot the whole design scales up instead of sitting in a corner (lotScale.ts)
+  buildScaled(lot, mergedLotScale(lot), buildVillageSmithyAt);
+}
+
+function buildVillageSmithyAt(lot: Lot): void {
   const { f, s, m, boarded, lit, wc } = ctx(lot, 97);
   const { hu, hv, r, era } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(COBBLE), 0, Y0);
@@ -721,6 +732,11 @@ const FURNACE_STONE: RGB[] = ['#a8997e', '#b5a585', '#9c8f78'].map(rgb);
  * (era 3), ore and charcoal heaps on the bank and a slag tip.
  */
 export function buildIronworks(lot: Lot): void {
+  // tuned for 1x1: on a merged lot the whole design scales up instead of sitting in a corner (lotScale.ts)
+  buildScaled(lot, mergedLotScale(lot), buildIronworksAt);
+}
+
+function buildIronworksAt(lot: Lot): void {
   const { f, s, m, boarded, lit, wc } = ctx(lot, 101);
   const { hu, hv, r, era } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6a625a')), 0, Y0);
@@ -744,7 +760,8 @@ export function buildIronworks(lot: Lot): void {
     plume(f, fu, fTop + 0.05, fv, 0.032, 2, SMOKE);
   }
   // charging bridge from the bank top to the throat
-  f.rbox(s, fu - 0.025, bv1 - 0.02, fu + 0.025, fv - 0.05, bTop - 0.012, 0.012, wc(P.wood));
+  // deck top 0.002 above the bank top: where it rests on the bank the two tops would otherwise share a plane
+  f.rbox(s, fu - 0.025, bv1 - 0.02, fu + 0.025, fv - 0.05, bTop - 0.012, 0.014, wc(P.wood));
   f.box(s, fu, Y0, (bv1 + fv - 0.05) / 2, 0.014, bankH - 0.012, 0.014, timb);
   detail(f, () => {
     for (const k of [-1, 1]) f.rbox(s, fu + k * 0.024 - 0.002, bv1 - 0.02, fu + k * 0.024 + 0.002, fv - 0.05, bTop, 0.03, timb);

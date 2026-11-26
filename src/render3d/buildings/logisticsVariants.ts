@@ -43,6 +43,7 @@ import {
   tintCol,
   weatherCol,
 } from './kit.ts';
+import { buildScaled, mergedLotScale } from './lotScale.ts';
 
 interface Ctx {
   f: Frame;
@@ -158,6 +159,11 @@ function axes(lot: Lot): Axes {
  * office, and a lean-to shed where rags and metals are sorted.
  */
 export function buildScrapYard(lot: Lot): void {
+  // tuned for 1x1: on a merged lot the whole design scales up instead of sitting in a corner (lotScale.ts)
+  buildScaled(lot, mergedLotScale(lot), buildScrapYardAt);
+}
+
+function buildScrapYardAt(lot: Lot): void {
   const { f, s, m, lit, wc, seed, boarded } = ctx(lot, 101);
   const { hu, hv, r } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#8f826c')), 0, Y0);
@@ -188,7 +194,8 @@ export function buildScrapYard(lot: Lot): void {
 
   // scrap heaps: low irregular hipped mounds, at most three
   // two heaps on a 1-wide lot, three from 2-wide up: a fixed count, so a merged 4x4 yard is not a field of heaps
-  const nHeaps = hu >= 0.75 ? 3 : 2;
+  // (0.7, not 0.75: a merged 2x2 builds on a 1.43-wide virtual lot, see lotScale.ts)
+  const nHeaps = hu >= 0.7 ? 3 : 2;
   const heapZoneU0 = -hu + 0.1, heapZoneU1 = Math.min(hu - 0.1, ou - 0.12);
   const hv0 = shV1 + 0.1;
   for (let i = 0; i < nHeaps; i++) {
@@ -234,6 +241,11 @@ const BANK_COLS: RGB[] = ['#3d8a52', '#2f5f9c', '#7a5a3c'].map(rgb);
  * floodlight by the gate.
  */
 export function buildDropOffCentre(lot: Lot): void {
+  // tuned for 1x1: on a merged lot the whole design scales up instead of sitting in a corner (lotScale.ts)
+  buildScaled(lot, mergedLotScale(lot), buildDropOffCentreAt);
+}
+
+function buildDropOffCentreAt(lot: Lot): void {
   const { f, s, m, lit, wc, seed, boarded } = ctx(lot, 103);
   const { hu, hv, r } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, Y0);
