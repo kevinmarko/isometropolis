@@ -150,6 +150,40 @@ Design notes:
 - **Shallow roofs on big blocks.** A hipped roof with a fixed rise looked enormous on a 2x2 mill. The mill and the bonded warehouse now cap the rise at 9% of the depth. Real mills and dock warehouses had low roofs that you barely see from the street.
 - **Merge-friendly routing.** The new types (`factory`, `workshop`, `granary`) join routing through a separate `AD5_INDUSTRY_TYPES` set rather than an edit to the `DISTRICT_TYPES` line, and the new tests are in their own file. That keeps this branch independent of round 4 (kevinmarko/isometropolis#15), which edits those lines.
 
+### Round 6: farms, utilities and power stations (`ruralVariants.ts`, `utilityVariants.ts`, `powerVariants.ts`)
+Before this round, every farm was one barn-and-field design in every era, every substation one fenced yard, and every power plant one design whatever the city burned. A lone aqueduct tile, the first piece of a water network, was a stub of arches. The new designs live in three new files, so `industrial.ts` and the other base files are unchanged. `registry.ts` routes lots to them with the same stable per-lot roll (`lot.r(402)`), through a separate `AD5_RURAL_UTILITY_TYPES` set, and every type keeps its base design on a share of its lots.
+
+| Type | When it is picked | New design | Near / far tris 1x1 | Near / far 2x2 |
+|---|---|---|---|---|
+| `farm` | era 1, 45%; era 2, 30% | **Longhouse farm**: thatched hip longhouse, strip fields, wattle-fenced yard, haystacks, a granary on staddle stones | 565 / 320 | 625 / 380 |
+| `farm` | era 2–3, 15%; era 4+, 10% | **Orchard**: a grid of fruit trees (at most 5×4, crowns scaled to the lot), blossom in spring, fruit in summer, coloured leaves in autumn, bare in winter | 1139 / 615 | 982 / 536 |
+| `farm` | era 2–3, 15%; era 4+, 10% | **Vineyard**: two-storey hip-roofed mas, dovecote tower, pergola and barrels, vine rows, cypresses | 896 / 422 | 912 / 428 |
+| `farm` | era 3, 30%; era 4+, 20% | **Dairy farm**: gambrel barn end-on to the street with framed doors, hay-loft door and yard lamp; twin silos (blue glass-lined at era 4+); white-railed paddock with cows; round bales and churns | 892 / 300 | 966 / 310 |
+| `farm` | era 4+, 25% | **Grain farm**: corrugated grain bins with a bucket-elevator leg and lamp, machine shed, clapboard farmhouse with a porch, crop rows | 879 / 531 | 1248 / 748 |
+| `substation` | era 3, 50%; era 4, 30% | **Brick substation**: Victorian hall with a string course, louvred green doors, name panel, cornice and hipped slate roof; railed transformer yard | 498 / 266 | 558 / 292 |
+| `substation` | era 4, 30%; era 5, 30% | **Transmission yard**: lattice pylon with cross-arms and a red beacon, breaker bays and gantry, two transformers behind a blast wall, control block | 1150 / 644 | 1244 / 708 |
+| `substation` | era 5, 30% (75% in the financial district) | **Gas-insulated (GIS) hall**: clad hall that keeps the switchgear indoors, louvre band, transformer bays with blast walls, planted verge | 533 / 248 | 776 / 316 |
+| `aqueduct` | era 3+, 55%, **lone tile only** | **Pumping station**: on a stone footing down to the lowest tile corner. Era 3: brick engine house and an Italianate standpipe tower with a beacon. Era 4+: rendered pump house, blue pipework, surge tank, grassed covered reservoir | 346 / 244 | — |
+| `power_plant` | era 1–2, 40%; era 3, 30% | **Gasworks**: brick retort house with stoking doors that glow at night, round chimney, column-guided telescopic gasholders that rise and sink with a per-lot fill level, coke heaps and wagons on big lots | 995 / 698 | 1674 / 1113 |
+| `power_plant` | era 3, 35%; era 4, 35% | **Coal station**: turbine hall (brick to era 3, clad after) before a taller boiler house, twin chimneys with aviation lights, coal stockyard and conveyor gallery, hyperbolic cooling towers on two-tile lots | 802 / 668 | 1440 / 1278 |
+| `power_plant` | era 4, 25%; era 5, 25% | **Gas peaker / combined cycle**: 2–4 turbine units with intake filter houses and lit exhaust stacks, transformer bay, control building; deep lots add heat-recovery boilers and an air-cooled condenser deck; era 5 swaps fuel tanks for battery containers | 763 / 434 | 1635 / 834 |
+| `power_plant` | era 5, 25% | **Solar farm**: rows of tilted PV tables, inverter cabins on a gravel spine, a fenced substation corner with a floodlight, grazing sheep | 498 / 174 | 1654 / 364 |
+| `power_plant` | era 5, 25% | **Wind farm**: 1–4 three-blade turbines on hedged pasture with gravel tracks and crane pads, a switch house | 327 / 266 | 744 / 620 |
+
+Whole-map `perfBudget` triangles with round 6 (merged with `main` at `565bfbe`, after its far-LOD work) are 4,655.7k near and 1,212.4k far, against 4,654.9k / 1,212.8k on `main`: flat (+0.02% near, −0.03% far; before that merge it was 4,653.2k / 1,743.4k against 4,652.4k / 1,743.8k), because the showcase has only a few farm, substation and power-plant lots. The per-design costs in the table are what matter on a player-built farm belt or utility edge.
+
+For scale, the base farm is 755 / 391 (1x1) and 782 / 435 (2x2), the base substation 914 / 637 and 1086 / 826, and the base power plant about 1380–1510 near. Costs are averaged over 12 seeds on a street lot, at the latest era each design is used in.
+
+Design notes:
+- **Only a lone aqueduct becomes a pumping station.** `isLoneAqueduct(lot)` requires a 1x1 tile above sea level with no aqueduct, canal, bridge, rail bridge or water-pipe neighbour, on gentle ground (corner spread ≤ 0.1). Aqueduct runs are network pieces whose arches line up with their neighbours, so replacing one would break the line.
+- **The footing starts exactly at the lowest corner.** Terrain inside a tile is interpolated between its corners, so it never dips below the lowest one, and a footing starting there can never show a gap. An earlier version sank a 1 cm skirt below it, which the bounds test caught as geometry under flat ground.
+- **Never put a ground slab on the same rectangle as `fence()`.** The dairy paddock and the brick substation's yard both drew a 4 mm slab on exactly the fence's bounds, so the slab's side walls and the fence panels shared a plane and z-fought. Both slabs are now inset 5 mm inside the rails. The fix is local, not in `fence()`, because every other building uses that helper.
+- **Orchards are capped.** The first orchard planted a tree per 0.2 tiles and reached 12.9k near triangles on a 2x2 lot. Trees are now capped at a 5×4 grid with crowns scaled to the spacing, one fruit box per tree, and the fruit and trunks are near-only. Vine rows are capped at 14 and crop rows at 10.
+- **Wind turbines all face world +X**, so every rotor in a city points the same way, as if into one prevailing wind. The camera always looks diagonally, so the blades are never seen exactly edge-on.
+- **Every lit design keeps a light outside `detail()` with `e >= 0.9`**, so it still reads at far zoom at night: yard lamps on the farms, the pylon and standpipe beacons, the gasworks' stoking doors, aviation lights on chimneys, stacks and nacelles, and substation floodlights.
+- **The base power plant keeps 40% of era 4 lots** because it is the domed, nuclear-looking station, and no new design replaces that look.
+- **Built with a helper agent.** The power stations were written in parallel by a sub-agent in their own file and test (`powerVariants.ts`, `powerVariety.test.ts`). Routing, docs and integration stayed in one place, so the two never edited the same file.
+
 ### Port (`archetypes.ts`)
 - `buildCorrugatedShed`: 45% of sheds now have brick gable-end walls under a corrugated barrel roof with a ridge ventilator.
 - `buildLoftWarehouse`: 40% get a glass-and-steel penthouse with a timber terrace and steel balconies on alternate bays. Window frames come in black, bottle green or oxblood.
@@ -234,6 +268,15 @@ The Art Deco office is the heaviest up close (its stepped crown and piers), but 
   - The working quay is clean on lots with water at the front or the side. Only the crane, pilings and boats may reach over the water.
   - Unlit and derelict lots have zero emissive. Powered lots keep a light with `e >= 0.9`.
   - The registry really picks each new design for its type, district and era, and keeps the base design on some lots.
+- `src/__tests__/ruralUtilityVariety.test.ts` (round 6, fast, ~2 s) checks the farm, utility and pumping-station designs:
+  - Clean geometry, inside the lot and above ground on 1x1, 2x1 and 2x2 street and corner lots, across each design's eras, and at all 4 rotations on 1x1, 1x2, 2x1 and 2x2 lots. The pumping station is checked on a raised lone aqueduct tile.
+  - Orchards and vineyards stay clean in spring, autumn and winter.
+  - Unlit, derelict and damaged lots have zero emissive. Powered lots keep a light with `e >= 0.9` in both the near and the far view.
+  - A triangle budget per design (farms ≤ 1300 near / 800 far, utilities ≤ 1400 / 900).
+  - `isLoneAqueduct` is true only for an unconnected, raised aqueduct tile.
+  - The registry picks every new farm, substation, pumping-station and power-plant design for its era and district, keeps the base design on some lots, and never turns a connected aqueduct run into a pumping station.
+- `src/__tests__/powerVariety.test.ts` (round 6, fast, ~1.5 s) runs the five power stations through the same harness: clean and inside the lot on all four lot shapes, mid-block and corner, at all 4 rotations, derelict and damaged; and the dark-lot / far-light check.
+- Round 6 full run (`npx tsc --noEmit && npm run build && npm test`): **914/914 pass**. Earlier in round 6 it was 910/914. The four failures were whole-showcase sim tests from the warfare and grid-crisis work that also failed on `main` at `a41e8b7`: they take 20–80 s each, but sat in the fast tier with its 15 s timeout. Round 6 moved each one, assertions unchanged, into a sibling `*.showcase.test.ts` file (`aiRivalry`, `gridCrisesScale`, `warfarePacingFixes`, `worldTensionPacing`). Those files are in `HEAVY_TESTS`, pass `SHOWCASE_SIM_TIMEOUT_MS` (300 s) and `await yieldToEventLoop()` once per simulated tick, so vitest's 60 s worker RPC timeout cannot fire inside one long test. `stripChosenGarrison` moved to `support/garrison.ts` so both halves of `worldTensionPacing` can use it. After merging `main` (946 tests), its new whole-map check that wild trees avoid streams (`followUpsPr5`, ~31 s, also a 15 s timeout) moved to `followUpsPr5.showcase.test.ts` the same way. Final: fast tier 325/325, full suite 946/946.
 - These still pass: T5-01, T5-07, the dark-lot emissive test, `buildingLod.test.ts`, `perfBudget.test.ts`, the `graphicsMeshAndCache` silhouette pins and the r2 zone-pad overlay test.
 
 ## Captures

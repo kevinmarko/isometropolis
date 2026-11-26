@@ -1254,8 +1254,13 @@ export function findEdgeSpawnForInvasion(
 export function triggerInvasionEvent(
   ctx: WorldContext,
   preferredKind?: InvasionKind,
-  preferredDirection?: 'North' | 'South' | 'East' | 'West'
+  preferredDirection?: 'North' | 'South' | 'East' | 'West',
+  allowConcurrent = false
 ): InvasionEvent | null {
+  if (!allowConcurrent) {
+    const existing = getActiveInvasion(ctx);
+    if (existing) return existing;
+  }
   const chosen = ctx.getCiv(ctx.chosenCivId) ?? ctx.civs.find((c) => c.isAlive);
   if (!chosen || !chosen.isAlive) return null;
   const target = chosen.capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };

@@ -14,8 +14,10 @@
 export const WHOLE_MAP_BUILD_TIMEOUT_MS = 60_000;
 
 /**
- * Tests that step a whole showcase or generated world for many ticks: aiRivalry's "no war on the player for 120 ticks"
- * (~52 s on a 4-core dev machine), warfarePacingFixes' showcase raids (~48 s) and gridCrisesScale's seasons (~14 s).
- * GitHub's 2-vCPU runner is ~2.2x slower, so the longest need ~2 min there.
+ * Tests that step the whole showcase world (or a full new world) for 40-130 ticks with every system on: AI rivalry
+ * grace, warfare pacing, world tension and the grid / water crises at city scale (the `*.showcase.test.ts` files),
+ * plus the whole-map tree-vs-stream check, which builds every showcase chunk's vegetation four times.
+ * They take ~20-80 s locally and ~2.2x that on GitHub's 2-vCPU runner (up to ~175 s), far over the 15 s default.
+ * 300 s keeps headroom while still catching a hang.
  */
-export const WHOLE_WORLD_SIM_TIMEOUT_MS = 180_000;
+export const SHOWCASE_SIM_TIMEOUT_MS = 300_000;

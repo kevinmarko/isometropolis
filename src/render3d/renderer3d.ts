@@ -19,7 +19,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { CameraRotation, CameraState, MAP_SIZE, Season, Tile } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
-import type { TerrainMeshCache, ViewTileCorners } from '../render/terrainMesh.ts';
+import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache, type ViewTileCorners } from '../render/terrainMesh.ts';
 import { getCameraRotation } from '../render/isoMath.ts';
 import { computeLightingRig } from '../render/lighting.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
@@ -44,6 +44,7 @@ import {
   SHORE_HALO,
   isCoastalTile,
   isNaturalTile,
+  liveTileKey,
   naturalTileSurface,
   terrainSurfaceHeightAt,
   waterBitsHash,
@@ -255,26 +256,124 @@ const SHADOW_DYN_FRAMES_FAR = 96;
 const _UP = new THREE.Vector3(0, 1, 0);
 
 /**
+ * Rotation-0 corner heights (elevation levels: h00, h10, h11, h01) of natural tiles, kept between calls of
+ * surfaceViewTileCorners. The 2D overlay pass (renderWorld with overlayOnly) calls it for every visible tile every
+ * frame, and deriving naturalTileSurface for each was most of the main-thread frame at wide zoom (perf-internals
+ * round 2, docs/features/perf-internals.md).
+ *
+ * An entry is valid under the same rule as TileHeightCache (overlays3d.ts): the tile's 3x3 natural/sand key
+ * (liveTileKey) and its block's height stamp (`mesh.blockStamp`) are unchanged. On top of that, an entry already
+ * checked while the mesh had its current (builtVersion, geoVersion) is returned without re-deriving the key, so a
+ * frame with no sim tick or edit costs one array read per tile. Every tile edit bumps renderDirtyVersion and so
+ * builtVersion once the mesh is rebuilt (renderWorld and Renderer3D rebuild it before reading); invalidate() plus a
+ * rebuild can return builtVersion to an old value but always bumps geoVersion.
+ */
+export class SurfaceCornerCache {
+  private mesh: TerrainMeshCache | null = null;
+  private tiles: Tile[][] | null = null;
+  private built = Number.NaN;
+  private geo = Number.NaN;
+  private epoch = 0;
+  private corners: Float64Array | null = null;
+  private natural: Uint8Array | null = null;
+  private keys: Int32Array | null = null;
+  private stamps: Uint32Array | null = null;
+  private checked: Uint32Array | null = null;
+  public hits = 0;
+  public misses = 0;
+
+  /** Offset of tile (tx, ty)'s four corners in `cornerArray`, or -1 when the tile is not natural (linear corners). */
+  public lookup(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): number {
+    if (!this.corners) {
+      this.corners = new Float64Array(MAP_SIZE * MAP_SIZE * 4);
+      this.natural = new Uint8Array(MAP_SIZE * MAP_SIZE);
+      this.keys = new Int32Array(MAP_SIZE * MAP_SIZE);
+      this.stamps = new Uint32Array(MAP_SIZE * MAP_SIZE);
+      this.checked = new Uint32Array(MAP_SIZE * MAP_SIZE);
+    }
+    const keys = this.keys!;
+    const checked = this.checked!;
+    if (mesh !== this.mesh || tiles !== this.tiles) {
+      this.mesh = mesh;
+      this.tiles = tiles;
+      keys.fill(-1);
+      this.built = Number.NaN;
+    }
+    if (mesh.builtVersion !== this.built || mesh.geoVersion !== this.geo) {
+      this.built = mesh.builtVersion;
+      this.geo = mesh.geoVersion;
+      this.epoch++;
+    }
+    const idx = ty * MAP_SIZE + tx;
+    if (checked[idx] === this.epoch) {
+      this.hits++;
+      return this.natural![idx] ? idx * 4 : -1;
+    }
+    checked[idx] = this.epoch;
+    const stamp = mesh.blockStamp[(ty >> GEO_BLOCK_SHIFT) * GEO_BLOCKS + (tx >> GEO_BLOCK_SHIFT)];
+    const key = liveTileKey(mesh, tiles, tx, ty);
+    if (keys[idx] === key && this.stamps![idx] === stamp) {
+      this.hits++;
+      return this.natural![idx] ? idx * 4 : -1;
+    }
+    this.misses++;
+    keys[idx] = key;
+    this.stamps![idx] = stamp;
+    const nat = isNaturalTile(mesh, tiles[ty][tx]);
+    this.natural![idx] = nat ? 1 : 0;
+    if (!nat) return -1;
+    const s = naturalTileSurface(mesh, tiles, tx, ty);
+    const n = s.sub;
+    const c = this.corners;
+    const o = idx * 4;
+    c[o] = s.sample(0, 0) / ELEV_UNIT;
+    c[o + 1] = s.sample(n, 0) / ELEV_UNIT;
+    c[o + 2] = s.sample(n, n) / ELEV_UNIT;
+    c[o + 3] = s.sample(0, n) / ELEV_UNIT;
+    return o;
+  }
+
+  public get cornerArray(): Float64Array {
+    return this.corners ?? new Float64Array(0);
+  }
+}
+
+/** Shared by every caller of surfaceViewTileCorners (2D overlay pass, picking). */
+export const surfaceCornerCache = new SurfaceCornerCache();
+
+/**
  * View-space tile corner heights (elevation levels) of the *rendered* 3D ground. Natural tiles are
  * terraced and relief-lifted (terrainField liftRelief) in 3D, so linear mesh corners under-report
  * hills/mountains and screen picking lands on the wrong tile. Pass to screenToTileElevated in 3D.
+ * Natural tiles' corners come from `surfaceCornerCache`; `cache = null` derives them afresh (tests compare the two).
  */
 export function surfaceViewTileCorners(
   mesh: TerrainMeshCache,
   tiles: Tile[][],
   tx: number,
   ty: number,
-  rot: CameraRotation
+  rot: CameraRotation,
+  cache: SurfaceCornerCache | null = surfaceCornerCache
 ): ViewTileCorners {
-  const base = mesh.getViewTileCorners(tiles, tx, ty, rot);
   const t = tiles[ty]?.[tx];
-  if (!t || !isNaturalTile(mesh, t)) return base;
-  const s = naturalTileSurface(mesh, tiles, tx, ty);
-  const n = s.sub;
-  const h00 = s.sample(0, 0) / ELEV_UNIT;
-  const h10 = s.sample(n, 0) / ELEV_UNIT;
-  const h11 = s.sample(n, n) / ELEV_UNIT;
-  const h01 = s.sample(0, n) / ELEV_UNIT;
+  let h00: number, h10: number, h11: number, h01: number;
+  if (cache && t && tx >= 0 && ty >= 0 && tx < MAP_SIZE && ty < MAP_SIZE) {
+    const o = cache.lookup(mesh, tiles, tx, ty);
+    if (o < 0) return mesh.getViewTileCorners(tiles, tx, ty, rot);
+    const c = cache.cornerArray;
+    h00 = c[o];
+    h10 = c[o + 1];
+    h11 = c[o + 2];
+    h01 = c[o + 3];
+  } else {
+    if (!t || !isNaturalTile(mesh, t)) return mesh.getViewTileCorners(tiles, tx, ty, rot);
+    const s = naturalTileSurface(mesh, tiles, tx, ty);
+    const n = s.sub;
+    h00 = s.sample(0, 0) / ELEV_UNIT;
+    h10 = s.sample(n, 0) / ELEV_UNIT;
+    h11 = s.sample(n, n) / ELEV_UNIT;
+    h01 = s.sample(0, n) / ELEV_UNIT;
+  }
   let hN = h00;
   let hE = h10;
   let hS = h11;

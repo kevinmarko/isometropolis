@@ -1,5 +1,6 @@
 import { isMegaWonder } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { getActiveSanctionEffects } from './envoysAndCharters.ts';
 import { findEdgeSpawnForInvasion, getActiveInvasion, triggerInvasionEvent } from './warfare.ts';
 import {
   EraId,
@@ -259,8 +260,9 @@ export function evaluateWorldTension(ctx: WorldContext): WorldTensionReport {
     }
   }
   const conquestPenalty = chosen.doctrine === 'conquest' ? 10 : 0;
+  const sanctionPenalty = getActiveSanctionEffects(chosen).diplomaticFrictionBonus;
   const diplomaticFrictionFactor = clamp(
-    warCount * 18 + embargoCount * 8 + lowTrustPenalty + conquestPenalty,
+    warCount * 18 + embargoCount * 8 + lowTrustPenalty + conquestPenalty + sanctionPenalty,
     0,
     40
   );
@@ -404,6 +406,11 @@ export function stepScoutAndTensionTick(
     const alert = ctx.pendingScoutAlert;
     alert.ticksUntilArrival = Math.max(0, alert.ticksUntilArrival - 1);
     if (alert.ticksUntilArrival <= 0) {
+      // Defer arrival if another invasion (e.g. a manual trial) is currently active so two raids never stack.
+      if (getActiveInvasion(ctx) !== null) {
+        alert.ticksUntilArrival = 1;
+        return null;
+      }
       ctx.pendingScoutAlert = null;
       ctx.lastScoutResolvedTick = ctx.totalTicks;
       // Tension was evaluated at the top of this tick; reuse it instead of rescanning the map.
