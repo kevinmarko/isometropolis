@@ -18,6 +18,7 @@ import {
 import { getDeityModifiers } from './pantheon.ts';
 import { isNonHostileRelation } from './regional.ts';
 import { getSeasonalModifiers } from './seasons.ts';
+import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
 import {
   awardWarRelicDrop,
   collectSupplyHubsByCiv,
@@ -652,43 +653,94 @@ function moveToPatrolOrRally(
   }
 }
 
+/**
+ * Opens each drawbridge while a boat-like unit is within 1.8 tiles, and closes the flag on tiles that are no longer
+ * drawbridges. Walks only the census (every drawbridge, plus tiles left with a stale open flag), not the whole map.
+ */
+function updateDrawbridgesRealtime(ctx: WorldContext, census: StructureCensus): void {
+  let hasAnyDrawbridge = false;
+  for (const t of census.drawbridges) {
+    if (t.structure === 'drawbridge') {
+      hasAnyDrawbridge = true;
+      break;
+    }
+  }
+  if (!hasAnyDrawbridge) return;
+  const closeStale = (t: Tile): void => {
+    if (t.structure !== 'drawbridge' && t.drawbridgeOpen) {
+      t.drawbridgeOpen = false;
+      ctx.markTileDirty?.(t.x, t.y);
+    }
+  };
+  for (const t of census.drawbridges) {
+    if (t.structure !== 'drawbridge') {
+      closeStale(t);
+      continue;
+    }
+    const nextOpen = ctx.units.some(
+      (vu) =>
+        vu.hp > 0 &&
+        (vu.role === 'ferry' || vu.role === 'cargo_ship' || vu.role === 'warship' || vu.role === 'boat') &&
+        Math.hypot(vu.x - (t.x + 0.5), vu.y - (t.y + 0.5)) <= 1.8
+    );
+    if (t.drawbridgeOpen !== nextOpen) {
+      t.drawbridgeOpen = nextOpen;
+      ctx.markTileDirty?.(t.x, t.y);
+    }
+  }
+  for (const t of census.staleOpenBridges) closeStale(t);
+}
+
+interface AuraStructures {
+  forgedCivs: Set<number>;
+  granariesByCiv: Map<number, Tile[]>;
+  hospitalsByCiv: Map<number, Tile[]>;
+  barracksByCiv: Map<number, Tile[]>;
+  citadelsByCiv: Map<number, Tile[]>;
+  seaFortsByCiv: Map<number, Tile[]>;
+}
+
+/** Completed War Forges, Granaries, Hospitals, Barracks, Citadels and Sea Forts per civ, from the census tiles. */
+function collectAuraStructures(census: StructureCensus): AuraStructures {
+  const out: AuraStructures = {
+    forgedCivs: new Set<number>(),
+    granariesByCiv: new Map<number, Tile[]>(),
+    hospitalsByCiv: new Map<number, Tile[]>(),
+    barracksByCiv: new Map<number, Tile[]>(),
+    citadelsByCiv: new Map<number, Tile[]>(),
+    seaFortsByCiv: new Map<number, Tile[]>(),
+  };
+  const add = (byCiv: Map<number, Tile[]>, civId: number, t: Tile): void => {
+    const list = byCiv.get(civId) ?? [];
+    list.push(t);
+    byCiv.set(civId, list);
+  };
+  for (const t of census.candidates) {
+    if (t.buildProgress < 100 || t.ownerCivId === null) continue;
+    if (t.structure === 'forge') out.forgedCivs.add(t.ownerCivId);
+    else if (t.structure === 'granary') add(out.granariesByCiv, t.ownerCivId, t);
+    else if (t.structure === 'hospital') add(out.hospitalsByCiv, t.ownerCivId, t);
+    else if (t.structure === 'barracks') add(out.barracksByCiv, t.ownerCivId, t);
+    else if (t.structure === 'citadel') add(out.citadelsByCiv, t.ownerCivId, t);
+    else if (t.structure === 'sea_fort') add(out.seaFortsByCiv, t.ownerCivId, t);
+  }
+  return out;
+}
+
 export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   if (dt <= 0) return;
 
-  // Phase 3: Evaluate real-time Naval Blockades & Logistics Supply Hubs
-  evaluateNavalBlockades(ctx);
-  const supplyHubsByCiv = collectSupplyHubsByCiv(ctx);
+  // Phase 3: Evaluate real-time Naval Blockades & Logistics Supply Hubs. These, the drawbridges and the aura lookups
+  // below read only the structure census (structureCensus.ts), not all MAP_SIZE² tiles every frame.
+  const census = getRealtimeStructureCensus(ctx, dt);
+  evaluateNavalBlockades(ctx, census);
+  const supplyHubsByCiv = collectSupplyHubsByCiv(ctx, census);
   const seasonMods = getSeasonalModifiers(ctx.season);
-  const hasAnyDrawbridge = ctx.tiles.some((row) => row.some((t) => t.structure === 'drawbridge'));
-  if (hasAnyDrawbridge) {
-    for (const row of ctx.tiles) {
-      for (const t of row) {
-        if (t.structure === 'drawbridge') {
-          const nextOpen = ctx.units.some(
-            (vu) =>
-              vu.hp > 0 &&
-              (vu.role === 'ferry' || vu.role === 'cargo_ship' || vu.role === 'warship' || vu.role === 'boat') &&
-              Math.hypot(vu.x - (t.x + 0.5), vu.y - (t.y + 0.5)) <= 1.8
-          );
-          if (t.drawbridgeOpen !== nextOpen) {
-            t.drawbridgeOpen = nextOpen;
-            ctx.markTileDirty?.(t.x, t.y);
-          }
-        } else if (t.drawbridgeOpen) {
-          t.drawbridgeOpen = false;
-          ctx.markTileDirty?.(t.x, t.y);
-        }
-      }
-    }
-  }
+  updateDrawbridgesRealtime(ctx, census);
 
   // Identify completed War Forges, Granaries, Hospitals, Barracks, Citadels, Sea Forts, and Paladins for aura lookups
-  const forgedCivs = new Set<number>();
-  const granariesByCiv = new Map<number, Tile[]>();
-  const hospitalsByCiv = new Map<number, Tile[]>();
-  const barracksByCiv = new Map<number, Tile[]>();
-  const citadelsByCiv = new Map<number, Tile[]>();
-  const seaFortsByCiv = new Map<number, Tile[]>();
+  const { forgedCivs, granariesByCiv, hospitalsByCiv, barracksByCiv, citadelsByCiv, seaFortsByCiv } =
+    collectAuraStructures(census);
   const paladinsByCiv = new Map<number, UnitAgent[]>();
 
   for (const pu of ctx.units) {
@@ -696,36 +748,6 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       const arr = paladinsByCiv.get(pu.civId) ?? [];
       arr.push(pu);
       paladinsByCiv.set(pu.civId, arr);
-    }
-  }
-
-  for (let y = 0; y < MAP_SIZE; y++) {
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = ctx.tiles[y][x];
-      if (t.buildProgress < 100 || t.ownerCivId === null) continue;
-      if (t.structure === 'forge') {
-        forgedCivs.add(t.ownerCivId);
-      } else if (t.structure === 'granary') {
-        const list = granariesByCiv.get(t.ownerCivId) ?? [];
-        list.push(t);
-        granariesByCiv.set(t.ownerCivId, list);
-      } else if (t.structure === 'hospital') {
-        const list = hospitalsByCiv.get(t.ownerCivId) ?? [];
-        list.push(t);
-        hospitalsByCiv.set(t.ownerCivId, list);
-      } else if (t.structure === 'barracks') {
-        const list = barracksByCiv.get(t.ownerCivId) ?? [];
-        list.push(t);
-        barracksByCiv.set(t.ownerCivId, list);
-      } else if (t.structure === 'citadel') {
-        const list = citadelsByCiv.get(t.ownerCivId) ?? [];
-        list.push(t);
-        citadelsByCiv.set(t.ownerCivId, list);
-      } else if (t.structure === 'sea_fort') {
-        const list = seaFortsByCiv.get(t.ownerCivId) ?? [];
-        list.push(t);
-        seaFortsByCiv.set(t.ownerCivId, list);
-      }
     }
   }
 
