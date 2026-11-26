@@ -2,6 +2,7 @@ import {
   ERA_DEFS,
   STRUCTURE_DEFS,
   canMergeMultiTileBuilding,
+  createDefaultBudget,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
   getFixedMultiTileDims,
@@ -39,6 +40,7 @@ import {
 import {
   computeStreetFestivalBonuses,
   getDeityModifiers,
+  STREET_FESTIVAL_DURATION_TICKS,
 } from './pantheon.ts';
 import {
   evaluateNeighborContracts,
@@ -3050,6 +3052,41 @@ export const AI_GROWTH_CFG = {
   maxTownHalls: 5,
   townHallTryEvery: 6,
   /**
+   * Town charters, the Gold sink: past `maxTownHalls` free towns a computer civ may found `charterTowns` more, each
+   * for a one-off fee of `charterGold` × (charters already bought + 1), keeping `charterReserveGold` in hand. Only
+   * once its population would justify the town under the normal `popPerTownHall` rule.
+   */
+  charterTowns: 2,
+  charterGold: 25000,
+  charterReserveGold: 5000,
+  /** Mercenaries (see hireAiMercenaries): per-tick hires, Gold per era per hire, Gold kept, ticks between news lines. */
+  mercPerTick: 2,
+  mercGoldPerEra: 350,
+  mercReserveGold: 8000,
+  mercNewsEvery: 40,
+  /**
+   * Peacetime Gold sinks (see stepAiPeacetimeSpending). A computer civ's comfortable treasury is
+   * `treasuryBaseGold` + `treasuryGoldPerPop` × pop. Every `budgetEvery` ticks the budget governor raises each
+   * department budget by `budgetStep` (up to `budgetMax`) while the civ is at peace and holds over
+   * `budgetRaiseMult` × that treasury, and lowers it back toward 100 at war or below the treasury. Upkeep for budgets
+   * over 100 is billed by citySystems (about 2 × (1.4 + pop / 40) Gold a tick at 150 everywhere).
+   */
+  treasuryBaseGold: 20000,
+  treasuryGoldPerPop: 2,
+  budgetEvery: 10,
+  budgetStep: 10,
+  budgetMax: 150,
+  budgetRaiseMult: 2,
+  /**
+   * Grand festivals: at peace, over `festivalTriggerMult` × the treasury and off cooldown, a computer civ pays
+   * `festivalGoldBase` + `festivalGoldPerPop` × pop for a street festival (the player's costs Faith). Priced at about
+   * three to four times what the festival's own Gold bonus pays back, so it is a net sink.
+   */
+  festivalTriggerMult: 2.5,
+  festivalGoldBase: 8000,
+  festivalGoldPerPop: 4,
+  festivalCooldownTicks: 60,
+  /**
    * A site search that found nothing is trusted for this many ticks before that kind is searched again (any civ).
    * Planning runs every tick, and the coast / motorway / 2x2 landmark probes and a full town's wishes used to
    * rescan the whole territory every tick only to fail again: the AI site search cost 8x what it did before.
@@ -3137,6 +3174,20 @@ export function aiTownHallCap(pop: number, computer = true): number {
   );
 }
 
+/**
+ * Gold a computer civ must pay to found one more town when it already has `halls`: 0 under the free cap,
+ * a charter fee past `maxTownHalls` (see AI_GROWTH_CFG.charter*), or Infinity when no town may be founded.
+ */
+export function aiTownCharterFee(halls: number, pop: number): number {
+  const cfg = AI_GROWTH_CFG;
+  if (halls < aiTownHallCap(pop, true)) return 0;
+  const bought = halls - cfg.maxTownHalls;
+  if (bought < 0 || bought >= cfg.charterTowns) return Infinity;
+  // The town must still be justified by population, as if the free cap went on growing
+  if (cfg.townHallBase + Math.floor(Math.max(0, pop) / cfg.popPerTownHall) <= halls) return Infinity;
+  return cfg.charterGold * (bought + 1);
+}
+
 /** Per-civ cap on people/army units. Computer civs scale with population and barracks; the player's is unchanged. */
 export function aiMaxAgentsPerCiv(era: number, pop: number, barracks: number, computer = true): number {
   const base = AI_GROWTH_CFG.agentsBase + era * AI_GROWTH_CFG.agentsPerEra;
@@ -3202,7 +3253,9 @@ export function chooseAiBuild(
   const housingTurn = !cpu || (o.tick + civ.id) % AI_GROWTH_CFG.housingSkipEvery !== 0;
   const housingKind: StructureType =
     era >= 3 && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
-  const tallTowns = cpu && have('town_hall', stat.halls) < aiTownHallCap(pop, true);
+  const charterFee = cpu ? aiTownCharterFee(have('town_hall', stat.halls), pop) : Infinity;
+  const tallTowns =
+    cpu && (charterFee === 0 || civ.gold >= charterFee + AI_GROWTH_CFG.charterReserveGold);
 
   // A full town (see AiPlanOpts.crowded) founds a new one before anything else
   pick('town_hall', !!o.crowded && tallTowns && era >= 2);
@@ -3304,6 +3357,173 @@ export function chooseAiBuild(
     totalHousing < 6 + era * 3 || (cpu && nearCap)
   );
   return res.d;
+}
+
+/** Starting HP and attack of a newly recruited (or hired) unit. */
+export function aiUnitBaseStats(role: UnitRole, era: number): { hp: number; atk: number } {
+  const e = era - 1;
+  switch (role) {
+    case 'soldier': return { hp: 115 + e * 20, atk: 16 + e * 5 };
+    case 'archer': return { hp: 85 + e * 16, atk: 14 + e * 5 };
+    case 'ranger': return { hp: 92 + e * 17, atk: 16 + e * 5 };
+    case 'sapper': return { hp: 100 + e * 18, atk: 18 + e * 6 };
+    case 'cavalry': return { hp: 135 + e * 24, atk: 20 + e * 6 };
+    case 'paladin': return { hp: 175 + e * 30, atk: 24 + e * 7 };
+    case 'siege': return { hp: 150 + e * 25, atk: 34 + e * 9 };
+    case 'mage': return { hp: 90 + e * 15, atk: 22 + e * 7 };
+    case 'warship': return { hp: 190 + e * 35, atk: 26 + e * 8 };
+    case 'airship': return { hp: 210 + e * 35, atk: 28 + e * 8 };
+    case 'scholar': return { hp: 75, atk: 5 };
+    default: return { hp: 75, atk: 6 };
+  }
+}
+
+/** Mercenary companies hired in rotation: two soldiers, then an archer, then cavalry. */
+const MERCENARY_ROLES: readonly UnitRole[] = ['soldier', 'soldier', 'archer', 'cavalry'];
+/** Tick of a civ's last "hired mercenaries" chronicle line (transient; one line per `mercNewsEvery` ticks). */
+const mercNewsTick = new WeakMap<Civilization, number>();
+
+/**
+ * Mercenaries, the computer civs' war-time Gold sink: a computer civ at war that is below its army cap hires up to
+ * `mercPerTick` troops for `mercGoldPerEra` × era Gold each (no food), keeping `mercReserveGold`. Rich civs recover
+ * from lost battles faster. Returns how many were hired. Never acts for the player's civ.
+ */
+export function hireAiMercenaries(
+  ctx: WorldContext,
+  civ: Civilization,
+  rosterSize: number,
+  maxAgents: number,
+  worldCivUnits: number
+): number {
+  const cfg = AI_GROWTH_CFG;
+  if (civ.id === ctx.chosenCivId || !civ.capital) return 0;
+  let enemy: Civilization | null = null;
+  for (const other of ctx.civs) {
+    if (other.id !== civ.id && other.isAlive && civ.relations[other.id] === 'war') {
+      enemy = other;
+      break;
+    }
+  }
+  if (!enemy) return 0;
+  const price = cfg.mercGoldPerEra * civ.era;
+  let hired = 0;
+  while (
+    hired < cfg.mercPerTick &&
+    rosterSize + hired < maxAgents &&
+    worldCivUnits + hired < cfg.civUnitCap &&
+    civ.gold - price >= cfg.mercReserveGold
+  ) {
+    const role = MERCENARY_ROLES[(ctx.totalTicks + hired) % MERCENARY_ROLES.length];
+    const st = aiUnitBaseStats(role, civ.era);
+    const x = civ.capital.x + 0.5;
+    const y = civ.capital.y + 0.5;
+    civ.gold -= price;
+    ctx.spawnUnit({
+      role,
+      civId: civ.id,
+      x,
+      y,
+      tx: x,
+      ty: y,
+      state: 'idle',
+      homeX: civ.capital.x,
+      homeY: civ.capital.y,
+      carryType: 'none',
+      carryAmount: 0,
+      hp: st.hp,
+      maxHp: st.hp,
+      attack: st.atk,
+      cooldown: 0,
+      era: civ.era,
+      animPhase: ctx.rng() * 6,
+      stateTimer: 0.2,
+    });
+    hired++;
+  }
+  if (hired > 0) {
+    const last = mercNewsTick.get(civ);
+    if (last === undefined || ctx.totalTicks - last >= cfg.mercNewsEvery) {
+      mercNewsTick.set(civ, ctx.totalTicks);
+      ctx.addChronicle(`${civ.name} is hiring mercenaries for its war with ${enemy.name}.`, 'warn', civ.capital);
+    }
+  }
+  return hired;
+}
+
+const BUDGET_DEPTS = ['roadsTransit', 'firePolice', 'educationHealth', 'utilities'] as const;
+
+/** Treasury a computer civ keeps before the peacetime sinks start spending (see AI_GROWTH_CFG). */
+export function aiComfortableTreasury(pop: number): number {
+  return AI_GROWTH_CFG.treasuryBaseGold + AI_GROWTH_CFG.treasuryGoldPerPop * Math.max(0, pop);
+}
+
+/** Gold a computer civ pays for a grand festival at this population. */
+export function aiFestivalGold(pop: number): number {
+  return Math.round(AI_GROWTH_CFG.festivalGoldBase + AI_GROWTH_CFG.festivalGoldPerPop * Math.max(0, pop));
+}
+
+/**
+ * Peacetime Gold sinks for computer civs (never the player's): a budget governor that funds departments above 100%
+ * while the treasury is flush (wider hospital/fire/police/school coverage, more lore; the upkeep is a steady drain),
+ * and a Gold-paid grand festival (growth, build speed, fireworks) when the pile is far past need. At war the budget
+ * winds back to 100 so the money goes to mercenaries instead. Returns what it did, for tests.
+ */
+export function stepAiPeacetimeSpending(
+  ctx: WorldContext,
+  civ: Civilization
+): { budget: 'raised' | 'lowered' | null; festivalGold: number } {
+  const cfg = AI_GROWTH_CFG;
+  const out: { budget: 'raised' | 'lowered' | null; festivalGold: number } = { budget: null, festivalGold: 0 };
+  if (civ.id === ctx.chosenCivId || !civ.isAlive) return out;
+  let atWar = false;
+  for (const other of ctx.civs) {
+    if (other.id !== civ.id && other.isAlive && civ.relations[other.id] === 'war') {
+      atWar = true;
+      break;
+    }
+  }
+  const treasury = aiComfortableTreasury(civ.population);
+
+  if (ctx.totalTicks % cfg.budgetEvery === 0) {
+    if (!civ.budget) civ.budget = createDefaultBudget();
+    const b = civ.budget;
+    if (!atWar && civ.gold > treasury * cfg.budgetRaiseMult) {
+      for (const d of BUDGET_DEPTS) {
+        if (b[d] < cfg.budgetMax) {
+          b[d] = Math.min(cfg.budgetMax, b[d] + cfg.budgetStep);
+          out.budget = 'raised';
+        }
+      }
+    } else if (atWar || civ.gold < treasury) {
+      for (const d of BUDGET_DEPTS) {
+        if (b[d] > 100) {
+          b[d] = Math.max(100, b[d] - cfg.budgetStep);
+          out.budget = 'lowered';
+        }
+      }
+    }
+  }
+
+  if (
+    !atWar &&
+    (civ.festivalTimer ?? 0) <= 0 &&
+    (civ.festivalCooldown ?? 0) <= 0 &&
+    civ.gold > treasury * cfg.festivalTriggerMult
+  ) {
+    const price = aiFestivalGold(civ.population);
+    if (civ.gold - price >= treasury) {
+      civ.gold -= price;
+      civ.festivalTimer = STREET_FESTIVAL_DURATION_TICKS;
+      civ.festivalCooldown = cfg.festivalCooldownTicks;
+      out.festivalGold = price;
+      ctx.addChronicle(
+        `${civ.name} threw a grand festival in its streets (${price.toLocaleString('en-US')} Gold).`,
+        'info',
+        civ.capital ?? undefined
+      );
+    }
+  }
+  return out;
 }
 
 /** Per civ: structure kind -> first tick a failed site search for it may run again (see `noSiteRetryTicks`). */
@@ -4008,6 +4228,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     }
     const spawnBudget =
       civ.residents - civUnits.length >= 6 && civ.food >= 42 && civUnits.length + 1 < maxAgentsPerCiv ? 2 : 1;
+    let spawned = 0;
     for (let spawnIdx = 0; spawnIdx < spawnBudget; spawnIdx++) {
       if (
         civOwnedUnitCount >= AI_GROWTH_CFG.civUnitCap ||
@@ -4088,21 +4309,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         }
       }
 
-      const eraBonus = civ.era - 1;
-      const statsMap: Partial<Record<UnitRole, { hp: number; atk: number }>> = {
-        soldier: { hp: 115 + eraBonus * 20, atk: 16 + eraBonus * 5 },
-        archer: { hp: 85 + eraBonus * 16, atk: 14 + eraBonus * 5 },
-        ranger: { hp: 92 + eraBonus * 17, atk: 16 + eraBonus * 5 },
-        sapper: { hp: 100 + eraBonus * 18, atk: 18 + eraBonus * 6 },
-        cavalry: { hp: 135 + eraBonus * 24, atk: 20 + eraBonus * 6 },
-        paladin: { hp: 175 + eraBonus * 30, atk: 24 + eraBonus * 7 },
-        siege: { hp: 150 + eraBonus * 25, atk: 34 + eraBonus * 9 },
-        mage: { hp: 90 + eraBonus * 15, atk: 22 + eraBonus * 7 },
-        warship: { hp: 190 + eraBonus * 35, atk: 26 + eraBonus * 8 },
-        airship: { hp: 210 + eraBonus * 35, atk: 28 + eraBonus * 8 },
-        scholar: { hp: 75, atk: 5 },
-      };
-      const baseStat = statsMap[role] ?? { hp: 75, atk: 6 };
+      const baseStat = aiUnitBaseStats(role, civ.era);
 
       ctx.spawnUnit({
         role,
@@ -4126,7 +4333,18 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       });
       roleCounts[role] = (roleCounts[role] ?? 0) + 1;
       civOwnedUnitCount++;
+      spawned++;
     }
+    // Mercenaries (computer civs at war; Gold, no food)
+    civOwnedUnitCount += hireAiMercenaries(
+      ctx,
+      civ,
+      civUnits.length + spawned,
+      maxAgentsPerCiv,
+      civOwnedUnitCount
+    );
+    // Peacetime Gold sinks (computer civs: department budgets over 100%, Gold-paid festivals)
+    stepAiPeacetimeSpending(ctx, civ);
 
     // Autonomous Road & Utility Repair + Blueprint Planning (skipped for Chosen Civ only when Auto-Build is turned off)
     if (civ.id !== ctx.chosenCivId || civ.autoBuild) {
@@ -4200,7 +4418,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         });
         if (!desired) break;
         const def = STRUCTURE_DEFS[desired];
-        const cost = { wood: def.woodCost, stone: def.stoneCost, gold: def.goldCost };
+        // A town past the free cap also costs a charter (computer civs only; see aiTownCharterFee)
+        const charter =
+          isComputer && desired === 'town_hall' ? aiTownCharterFee(stat.halls + (pending.town_hall ?? 0), civ.population) : 0;
+        if (!Number.isFinite(charter)) {
+          skip.add(desired);
+          continue;
+        }
+        const cost = { wood: def.woodCost, stone: def.stoneCost, gold: def.goldCost + charter };
         const inKind = civ.wood >= cost.wood && civ.stone >= cost.stone && civ.gold >= cost.gold;
         // Computer civs pay a wood/stone shortfall with Gold (5 per unit, 200 kept in reserve); the player never does
         if (!inKind && !(isComputer && Number.isFinite(importGoldNeeded(civ, cost)))) {
@@ -4223,6 +4448,13 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           continue;
         }
         placeAiStructure(ctx, civ, site, desired);
+        if (charter > 0) {
+          ctx.addChronicle(
+            `${civ.name} bought a royal charter for a new town (${charter.toLocaleString('en-US')} Gold).`,
+            'info',
+            site
+          );
+        }
         siteCache.clear(); // the map just changed
         if (desired === 'town_hall') misses.clear(); // a new town opens new land
         pending[desired] = (pending[desired] ?? 0) + 1;
