@@ -28,7 +28,7 @@ import {
   type CivLaborInput,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
-import { evaluateUtilityPeakCrises } from './gridCrises.ts';
+import { evaluateUtilityPeakCrises, powerPlantCapacityMw } from './gridCrises.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { getDistrictStreetReliefMult } from './transitEconomics.ts';
@@ -3564,7 +3564,7 @@ export function evaluateCitySystems(
     const powerDemand = Number(
       (Math.max(1, acc.rawPowerDemandUnits) * seasonMods.powerDemandMult * nightMods.powerDemandMult).toFixed(1)
     );
-    const basePowerCapacity = Number((acc.powerPlants * (45 + civ.era * 12) * utilBudgetMult).toFixed(1));
+    const basePowerCapacity = Number((acc.powerPlants * powerPlantCapacityMw(civ.era) * utilBudgetMult).toFixed(1));
     const peakReport = evaluateUtilityPeakCrises(ctx, civ, {
       basePowerCapacity,
       powerDemand,

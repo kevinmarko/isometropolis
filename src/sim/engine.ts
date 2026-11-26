@@ -489,6 +489,8 @@ export class WorldState implements WorldContext {
   public warfarePacingMode: WarfarePacingMode = 'dynamic_tension';
   public worldTension: WorldTensionReport | undefined;
   public pendingScoutAlert: ScoutWarningAlert | null = null;
+  public lastScoutResolvedTick: number | undefined;
+  public lastInvasionEndTick: number | undefined;
   public victory: VictoryRecord | null = null;
   public borderConnections: BorderEdgeConnection[] = [];
   public pendingDilemmas: CivicDilemma[] = [];
@@ -1016,12 +1018,13 @@ export class WorldState implements WorldContext {
     const hadScoutAlert = this.pendingScoutAlert !== null;
     if (mode === 'peaceful_builder' && this.pendingScoutAlert) {
       this.pendingScoutAlert = null;
+      this.lastScoutResolvedTick = this.totalTicks;
     }
     this.worldTension = evaluateWorldTension(this);
     const chosen = this.getChosenCiv();
     this.addChronicle(
       mode === 'peaceful_builder' && hadScoutAlert
-        ? `${def.label} enabled — 🛡️ Deterred by your bolstered defenses, the raiders withdrew!`
+        ? `${def.label} enabled — the scouted raiders stood down.`
         : `Warfare pacing set to ${def.label} — ${def.summary}`,
       mode === 'mythic_trials' ? 'warn' : 'info',
       chosen?.capital ?? undefined
@@ -2377,7 +2380,7 @@ export class WorldState implements WorldContext {
     }
 
     stepDiplomacyAndCompetitionTick(this, systemsByCiv);
-    this.worldTension = evaluateWorldTension(this);
+    // World tension is evaluated once per tick, in stepInvasionsTick; diplomacy shifts show next tick.
     evaluateScenarioProgress(this);
     stepPeaceOffer(this);
     stepRivalNews(this);
@@ -5383,6 +5386,8 @@ export class WorldState implements WorldContext {
       warfarePacingMode: this.warfarePacingMode,
       worldTension: this.worldTension ? { ...this.worldTension } : undefined,
       pendingScoutAlert: this.pendingScoutAlert ? { ...this.pendingScoutAlert } : null,
+      lastScoutResolvedTick: this.lastScoutResolvedTick,
+      lastInvasionEndTick: this.lastInvasionEndTick,
       victory: this.victory ? { ...this.victory } : null,
       borderConnections: this.borderConnections.map((bc) => ({ ...bc })),
       activeDilemma: this.activeDilemma
@@ -5710,6 +5715,8 @@ export class WorldState implements WorldContext {
         ? snap.warfarePacingMode
         : 'dynamic_tension';
     this.pendingScoutAlert = snap.pendingScoutAlert ? { ...snap.pendingScoutAlert } : null;
+    this.lastScoutResolvedTick = snap.lastScoutResolvedTick;
+    this.lastInvasionEndTick = snap.lastInvasionEndTick;
     this.worldTension = snap.worldTension ? { ...snap.worldTension } : undefined;
     this.activeScenario = snap.activeScenario
       ? {
@@ -5964,6 +5971,8 @@ export class WorldState implements WorldContext {
       warfarePacingMode: this.warfarePacingMode,
       worldTension: this.worldTension,
       pendingScoutAlert: this.pendingScoutAlert,
+      lastScoutResolvedTick: this.lastScoutResolvedTick,
+      lastInvasionEndTick: this.lastInvasionEndTick,
       victory: this.victory,
       borderConnections: this.borderConnections,
       activeDilemma: this.activeDilemma,

@@ -2139,13 +2139,13 @@ function computeRawYields(
     transitNet +
     dealsEff.goldPerTick +
     sys.taxGoldPerTick * exchangeGoldMult * factionMods.comTaxGoldMult -
-    sys.ordinanceUpkeepPerTick -
-    peakingFuelCost +
+    sys.ordinanceUpkeepPerTick +
     (civ.wonderBuilt ? 6 : 0);
-  const gold = Math.max(
-    0.2,
-    baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold
-  );
+  // Peaking fuel is charged after the +0.2 income floor so it really draws on the treasury
+  // (gridCrises only bills it when civ.gold can cover it).
+  const gold =
+    Math.max(0.2, baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold) -
+    peakingFuelCost;
   const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth');
   const lore =
     (1.6 +

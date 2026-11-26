@@ -512,6 +512,8 @@ export interface InvasionEvent {
   unitIds: number[];
   active: boolean;
   startedYear: number;
+  /** True once the leader bounty / repel spoils were handled. Undefined in legacy saves. */
+  spoilsAwarded?: boolean;
 }
 export type CityOrdinanceId = 'transit_subsidy' | 'clean_air' | 'night_markets' | 'free_clinics';
 export type DepartmentBudgetId = 'roadsTransit' | 'firePolice' | 'educationHealth' | 'utilities';
@@ -1274,6 +1276,8 @@ export interface WorldSnapshot {
   warfarePacingMode?: WarfarePacingMode;
   worldTension?: WorldTensionReport;
   pendingScoutAlert?: ScoutWarningAlert | null;
+  lastScoutResolvedTick?: number;
+  lastInvasionEndTick?: number;
   commuteStatsByCiv?: Record<number, CommuteStats>;
   history: HistorySample[];
 }
@@ -1319,6 +1323,8 @@ export interface WorldContext {
   warfarePacingMode?: WarfarePacingMode;
   worldTension?: WorldTensionReport;
   pendingScoutAlert?: ScoutWarningAlert | null;
+  lastScoutResolvedTick?: number;
+  lastInvasionEndTick?: number;
   newsFeed?: NewsHeadline[];
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   commuteStatsByCiv?: Map<number, CommuteStats>;
