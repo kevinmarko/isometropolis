@@ -54,11 +54,10 @@ export const HEAVY_TESTS = [
   'src/__tests__/spatialSupplyChainOracle.test.ts', // ~40 s: showcase + organic sims checked call-by-call vs an oracle
   'src/__tests__/crisisToggles.test.ts', // ~40 s: 120-tick + 2x 60-tick showcase runs with crisis switches
   // whole-showcase sim runs split out of their fast files (each passes SHOWCASE_SIM_TIMEOUT_MS)
-  'src/__tests__/warfarePacingFixes.showcase.test.ts', // ~76 s: 130 showcase ticks, raid grace and cooldown
-  'src/__tests__/aiRivalry.showcase.test.ts', // ~71 s: 120 showcase ticks, no AI war on the player
+  'src/__tests__/showcasePacing.showcase.test.ts', // ~36 s: one shared 120-tick showcase run: no AI war on the player + raid grace
   'src/__tests__/gridCrisesScale.showcase.test.ts', // ~31 s: 60-84 showcase ticks of grid / water load
   'src/__tests__/worldTensionPacing.showcase.test.ts', // ~20 s: 60 ticks of a new world in peaceful_builder
-  'src/__tests__/followUpsPr5.showcase.test.ts', // ~31 s: vegetation of every showcase chunk x4 vs the stream bed
+  'src/__tests__/followUpsPr5.showcase.test.ts', // ~12 s: vegetation of every showcase chunk x4 vs the stream bed (scan 2x)
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

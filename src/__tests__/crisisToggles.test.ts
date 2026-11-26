@@ -7,6 +7,7 @@
  * twice for 60 ticks to show the default settings change nothing.
  */
 import { describe, expect, it } from 'vitest';
+import { yieldToEventLoop } from './support/eventLoop.ts';
 import {
   AI_RIVALRY_CFG,
   declareAiWar,
@@ -563,7 +564,7 @@ describe('Crisis settings: save & load', () => {
 });
 
 describe('Crisis settings on the showcase metropolis', () => {
-  it('master off over 120 ticks: no brownouts, drag, low pressure, stockouts, raids, AI wars on the player or plague', () => {
+  it('master off over 120 ticks: no brownouts, drag, low pressure, stockouts, raids, AI wars on the player or plague', async () => {
     const w = createShowcaseMetropolis();
     const player = w.chosenCivId;
     // Stress it: frequent raids, and strip the grid & water buffers so Summer/Winter nights would brown out.
@@ -582,6 +583,7 @@ describe('Crisis settings on the showcase metropolis', () => {
     const invasionsBefore = w.invasions.length;
 
     for (let i = 0; i < 120; i++) {
+      await yieldToEventLoop(); // one event-loop turn per tick: see support/eventLoop.ts
       w.stepWorldTick();
       w.dayTime = (w.dayTime + 1.35 * 0.014) % 1;
       for (const c of w.civs) {
@@ -622,11 +624,12 @@ describe('Crisis settings on the showcase metropolis', () => {
     expect(peak.gridStatus !== 'nominal' || peak.waterStatus !== 'pressurized').toBe(true);
   }, 180_000);
 
-  it('default settings behave exactly like settings omitted (60-tick world hash)', () => {
-    const run = (omit: boolean): string => {
+  it('default settings behave exactly like settings omitted (60-tick world hash)', async () => {
+    const run = async (omit: boolean): Promise<string> => {
       const w = createShowcaseMetropolis();
       if (omit) (w as unknown as { crisisSettings?: CrisisSettings }).crisisSettings = undefined;
       for (let i = 0; i < 60; i++) {
+        await yieldToEventLoop(); // one event-loop turn per tick: see support/eventLoop.ts
         w.stepWorldTick();
         w.dayTime = (w.dayTime + 1.35 * 0.014) % 1;
       }
@@ -634,8 +637,8 @@ describe('Crisis settings on the showcase metropolis', () => {
       delete payload.crisisSettings;
       return JSON.stringify(payload);
     };
-    const a = run(false);
-    const b = run(true);
+    const a = await run(false);
+    const b = await run(true);
     expect(a.length).toBeGreaterThan(1000);
     expect(a === b).toBe(true);
   }, 180_000);
