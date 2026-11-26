@@ -12,6 +12,8 @@ import {
   aiScaledTarget,
   aiTownHallCap,
   aiTownCharterFee,
+  aiCharterReserve,
+  buyAiGrain,
   chooseAiBuild,
   createEmptyCounts,
   aiComfortableTreasury,
@@ -216,8 +218,46 @@ describe('AI Gold sinks: town charters and mercenaries', () => {
     expect(aiTownCharterFee(2, 6000)).toBe(0); // under the free cap
     expect(aiTownCharterFee(max, 6000)).toBe(AI_GROWTH_CFG.charterGold);
     expect(aiTownCharterFee(max + 1, 6000)).toBe(AI_GROWTH_CFG.charterGold * 2);
-    expect(aiTownCharterFee(max + AI_GROWTH_CFG.charterTowns, 99999)).toBe(Infinity);
     expect(aiTownCharterFee(max, 2000)).toBe(Infinity); // 2000 pop does not justify a 6th town
+  });
+
+  it('past the ordinary charters, grand charters cost far more, then the list ends', () => {
+    const max = AI_GROWTH_CFG.maxTownHalls;
+    const grand0 = max + AI_GROWTH_CFG.charterTowns;
+    expect(aiTownCharterFee(grand0, 99999)).toBe(AI_GROWTH_CFG.grandCharterGold);
+    expect(aiTownCharterFee(grand0 + 1, 99999)).toBe(AI_GROWTH_CFG.grandCharterGold * 2);
+    expect(aiTownCharterFee(grand0 + AI_GROWTH_CFG.grandCharterTowns - 1, 99999)).toBe(
+      AI_GROWTH_CFG.grandCharterGold * AI_GROWTH_CFG.grandCharterTowns,
+    );
+    expect(aiTownCharterFee(grand0 + AI_GROWTH_CFG.grandCharterTowns, 99999)).toBe(Infinity);
+    // Population must still justify the extra town
+    expect(aiTownCharterFee(grand0, 3000)).toBe(Infinity);
+    // The most expensive ordinary charter is still cheaper than the first grand one
+    expect(AI_GROWTH_CFG.charterGold * AI_GROWTH_CFG.charterTowns).toBeLessThan(AI_GROWTH_CFG.grandCharterGold);
+  });
+
+  it('a grand charter keeps the comfortable treasury in reserve, an ordinary one only the flat reserve', () => {
+    const max = AI_GROWTH_CFG.maxTownHalls;
+    expect(aiCharterReserve(max, 9000)).toBe(AI_GROWTH_CFG.charterReserveGold);
+    expect(aiCharterReserve(max + AI_GROWTH_CFG.charterTowns - 1, 9000)).toBe(AI_GROWTH_CFG.charterReserveGold);
+    expect(aiCharterReserve(max + AI_GROWTH_CFG.charterTowns, 9000)).toBe(aiComfortableTreasury(9000));
+    // So the peacetime sinks cannot drain the money a grand charter is saving towards: the reserve is the
+    // same treasury the governor and festivals keep
+    expect(aiComfortableTreasury(9000)).toBeGreaterThan(AI_GROWTH_CFG.charterReserveGold);
+  });
+
+  it('a full, rich computer civ past the ordinary charters buys a grand one only with the treasury on top', () => {
+    const { w, civ } = aiArena();
+    civ.era = 4;
+    civ.population = civ.housingCap = 12000;
+    const stat = createEmptyCounts();
+    stat.farms = 10;
+    stat.halls = AI_GROWTH_CFG.maxTownHalls + AI_GROWTH_CFG.charterTowns;
+    const opts = { computer: true, skip: new Set(PROBED), tick: 1, crowded: true };
+    civ.gold = AI_GROWTH_CFG.grandCharterGold + aiComfortableTreasury(civ.population);
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, opts)).toBe('town_hall');
+    civ.gold = AI_GROWTH_CFG.grandCharterGold + AI_GROWTH_CFG.charterReserveGold; // fee + flat reserve: not enough
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, opts)).not.toBe('town_hall');
   });
 
   it('a full, rich computer civ buys a charter town; a poorer one does not', () => {
@@ -345,6 +385,50 @@ describe('AI peacetime Gold sinks: budget governor and grand festivals', () => {
     expect(JSON.stringify(player.budget ?? null)).toBe(playerBudget);
     // Price is always covered with the comfortable treasury left over
     expect(aiFestivalGold(pop)).toBeLessThan(aiComfortableTreasury(pop) * (AI_GROWTH_CFG.festivalTriggerMult - 1));
+  });
+});
+
+describe('AI grain imports', () => {
+  it('a computer civ short of food buys up to one tick of eating with Gold, keeping its reserve', () => {
+    const { w, civ } = aiArena();
+    const eating = 40;
+    civ.food = 100; // far below the runway
+    civ.gold = 50000;
+    const bought = buyAiGrain(w, civ, eating);
+    expect(bought).toBe(eating);
+    expect(civ.food).toBe(100 + eating);
+    expect(civ.gold).toBe(50000 - eating * AI_GROWTH_CFG.grainGoldPerFood);
+    // Close to the runway: only tops up to it
+    civ.food = eating * AI_GROWTH_CFG.grainRunwayTicks - 5;
+    expect(buyAiGrain(w, civ, eating)).toBe(5);
+    // A full runway buys nothing
+    expect(buyAiGrain(w, civ, eating)).toBe(0);
+    // Near the reserve: spends only what is above it, then nothing
+    civ.food = 0;
+    civ.gold = AI_GROWTH_CFG.grainReserveGold + 10 * AI_GROWTH_CFG.grainGoldPerFood;
+    expect(buyAiGrain(w, civ, eating)).toBe(10);
+    expect(civ.gold).toBe(AI_GROWTH_CFG.grainReserveGold);
+    expect(buyAiGrain(w, civ, eating)).toBe(0);
+  });
+
+  it('never for the player, nor with nothing to eat; one chronicle line per stretch', () => {
+    const { w, civ } = aiArena();
+    const player = w.civs.find((c) => c.id === w.chosenCivId)!;
+    player.food = 0;
+    player.gold = 50000;
+    expect(buyAiGrain(w, player, 40)).toBe(0);
+    expect(player.gold).toBe(50000);
+    civ.food = 0;
+    civ.gold = 50000;
+    expect(buyAiGrain(w, civ, 0)).toBe(0);
+    const news = () => w.chronicle.filter((e) => e.text.includes('importing grain')).length;
+    const n0 = news();
+    buyAiGrain(w, civ, 40);
+    buyAiGrain(w, civ, 40);
+    expect(news()).toBe(n0 + 1);
+    w.totalTicks += AI_GROWTH_CFG.grainNewsEvery;
+    buyAiGrain(w, civ, 40);
+    expect(news()).toBe(n0 + 2);
   });
 });
 
