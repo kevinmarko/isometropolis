@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateCitySystems } from '../sim/citySystems.ts';
+import { createDefaultOrdinances, evaluateCitySystems } from '../sim/citySystems.ts';
 import {
   computeCityAttractiveness,
   computeEconomyBreakdown,
@@ -71,8 +71,10 @@ function placeStructure(
 }
 
 /**
- * Builds a connected Era 3 marginal grid around (60, 60) with 1 Power Plant (~81 MW base cap)
- * and ~60 raw power demand units (~74% load in Spring Daytime, ~122% in Winter Night).
+ * Builds a connected Era 3 marginal grid around (60, 60) with 1 Power Plant (185 MW base cap at era 3,
+ * see powerPlantCapacityMw) and ~135 raw power demand units (~73% load in Spring Daytime, ~120% in
+ * Winter Night). Before the real-scale rebalance the plant was rated 81 MW and the fixture had 16 urban
+ * lots (~60 units); it now has 41 lots so the same Spring/Winter margins hold at the new plant rating.
  */
 function buildMarginalEra3Grid(world: WorldState) {
   const civ = world.getChosenCiv();
@@ -124,6 +126,10 @@ function buildMarginalEra3Grid(world: WorldState) {
     [64, 64, 'emporium'],
     [65, 64, 'emporium'],
   ];
+  // 25 more tier-3 lots (6 apartments, 12 mixed on y = 62, 7 emporiums), leaving (66..70, 61) free for substations
+  for (let x = 67; x <= 72; x++) lots.push([x, 59, 'apartment']);
+  for (let x = 61; x <= 72; x++) lots.push([x, 62, x % 2 === 0 ? 'factory' : 'apartment']);
+  for (let x = 66; x <= 72; x++) lots.push([x, 64, 'emporium']);
   for (const [lx, ly, st] of lots) {
     placeStructure(world, lx, ly, st, civ.id, 3);
   }
@@ -373,12 +379,15 @@ describe('Peak-Load Seasonal & Night Grid Crises, Substation Buffers, and Load-S
     const world = new WorldState('living_pantheon', 404);
     const civ = buildMarginalEra3Grid(world);
 
-    // Remove aqueducts so water infrastructure is tight for population = 46
+    // Remove aqueducts so water infrastructure is tight. Water is now counted in residents on both sides
+    // (it used to compare population against ~22 + 26/aqueduct "facility units", so these toy-scale numbers
+    // were 32 residents vs a 31-unit supply); this keeps the same margins at a real town size.
     world.tiles[59][57].structure = 'none';
     world.tiles[59][58].structure = 'none';
-    civ.population = 32;
-    civ.residents = 32;
-    // Add 1 granary so Spring is pressurized (~31 cap vs 30.4 demand) while Summer (39.0 demand) triggers drawdown/low_pressure
+    civ.population = 1400;
+    civ.residents = 1400;
+    // 1 town's wells (1,200) + 1 granary cistern (300) = 1,500 residents: Spring is pressurized
+    // (1,330 demand) while Summer (1,708 demand, 1.14x, no aqueduct) triggers drawdown/low_pressure
     placeStructure(world, 57, 59, 'granary', civ.id, 3);
 
     world.season = 'Spring';
@@ -410,6 +419,8 @@ describe('Peak-Load Seasonal & Night Grid Crises, Substation Buffers, and Load-S
     expect(civ.utilityPeakReport!.lowPressureBuildingCount).toBe(0);
 
     // Also test summer_drawdown tier directly with moderate aqueduct coverage
+    // (1 town + 1 aqueduct = 2,700 residents: 1,400 people are pressurized, 2,400 are in Summer drawdown;
+    // previously 32 vs 44 residents against a ~48-unit supply)
     const drawdownDirect = evaluateUtilityPeakCrises(world, civ, {
       basePowerCapacity: 90,
       powerDemand: 60,
@@ -422,7 +433,7 @@ describe('Peak-Load Seasonal & Night Grid Crises, Substation Buffers, and Load-S
       waterPipeCount: 1,
       utilBudgetMult: 1.0,
     });
-    civ.population = 44;
+    civ.population = 2400;
     const modDrawdown = evaluateUtilityPeakCrises(world, civ, {
       basePowerCapacity: 90,
       powerDemand: 60,
@@ -438,6 +449,61 @@ describe('Peak-Load Seasonal & Night Grid Crises, Substation Buffers, and Load-S
     expect(drawdownDirect.waterStatus).toBe('pressurized');
     expect(modDrawdown.waterStatus).toBe('summer_drawdown');
     expect(modDrawdown.lowPressureBuildingCount).toBeGreaterThan(0);
+  });
+
+  it('charges Emergency Peaking fuel against the treasury, only on real overload, and gives no boost when the treasury is empty', () => {
+    const world = new WorldState('living_pantheon', 313);
+    const civ = buildMarginalEra3Grid(world);
+
+    // No overload (Spring Day ~73% load): peaking burns no fuel and adds no capacity
+    world.season = 'Spring';
+    world.dayTime = 0.45;
+    evaluateCitySystems(world);
+    const springBalancedCap = civ.utilityPeakReport!.effectivePowerCap;
+    world.setGridPriorityMode('emergency_peaking', civ.id);
+    expect(civ.utilityPeakReport!.peakingFuelCostGold).toBe(0);
+    expect(civ.utilityPeakReport!.effectivePowerCap).toBe(springBalancedCap);
+
+    // Winter Night overload with an empty treasury: no +38% boost, no fuel bill, same brownouts as balanced
+    world.season = 'Winter';
+    world.dayTime = 0.92;
+    world.setGridPriorityMode('balanced', civ.id);
+    const balancedCap = civ.utilityPeakReport!.effectivePowerCap;
+    const balancedStatus = civ.utilityPeakReport!.gridStatus;
+    expect(balancedStatus).toBe('rolling_brownouts');
+    civ.gold = 0;
+    world.setGridPriorityMode('emergency_peaking', civ.id);
+    const brokePeak = civ.utilityPeakReport!;
+    expect(brokePeak.priorityMode).toBe('emergency_peaking');
+    expect(brokePeak.peakingFuelCostGold).toBe(0);
+    expect(brokePeak.effectivePowerCap).toBe(balancedCap);
+    expect(brokePeak.gridStatus).toBe(balancedStatus);
+
+    // With gold in the bank the turbines spin up
+    civ.gold = 5000;
+    evaluateCitySystems(world);
+    const fuel = civ.utilityPeakReport!.peakingFuelCostGold;
+    expect(fuel).toBeGreaterThanOrEqual(4);
+    expect(civ.utilityPeakReport!.effectivePowerCap).toBeCloseTo(balancedCap * 1.38, 1);
+
+    // Push income down to the +0.2 floor (every ordinance on, huge per-capita upkeep). The old code
+    // subtracted fuel before that floor, so peaking was free here; now it is billed on top of it.
+    const allOrdinances = createDefaultOrdinances();
+    for (const k of Object.keys(allOrdinances) as Array<keyof typeof allOrdinances>) {
+      allOrdinances[k] = true;
+    }
+    civ.ordinances = allOrdinances;
+    civ.taxRate = 4;
+    civ.population = 60000;
+    world.setGridPriorityMode('balanced', civ.id);
+    const floorEcon = computeEconomyBreakdown(world, civ);
+    expect(floorEcon.goldPerTick).toBeCloseTo(0.2, 5);
+    world.setGridPriorityMode('emergency_peaking', civ.id);
+    const peakFuel = civ.utilityPeakReport!.peakingFuelCostGold;
+    expect(peakFuel).toBeGreaterThan(0);
+    const peakEcon = computeEconomyBreakdown(world, civ);
+    expect(peakEcon.goldPerTick).toBeCloseTo(0.2 - peakFuel, 1);
+    expect(peakEcon.goldPerTick).toBeLessThan(0);
   });
 
   it('renders #city-grid-priority-section in City Hall and switches priority modes interactively', () => {
