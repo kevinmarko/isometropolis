@@ -60,22 +60,37 @@ describe('input state: held keys', () => {
     expect(spaceAt).toBeGreaterThan(repeatAt);
     expect(escAt).toBeGreaterThan(repeatAt);
   });
+
 });
 
 describe('input state: loading a world', () => {
-  it('Load from browser storage drops the old world selection and preview, as a dialog load does', () => {
-    const at = mainSrc.indexOf('loadFromLocalStorage: () => {');
-    expect(at).toBeGreaterThan(0);
-    const body = mainSrc.slice(at, mainSrc.indexOf('return true;', at));
-    for (const reset of [
+  it('every world swap (dialog load, browser-save load, showcase) goes through one reset helper', () => {
+    const reset = fnBody('resetUiForNewWorld');
+    for (const line of [
       'selectedTile = null',
       'hoverTile = null',
       'previewTiles = []',
       'currentCorridorPlan = null',
       'selectedUnitIds.clear()',
+      'followCam.stop()',
+      // A dismissed raid banner from the old world must not hide the loaded world's raid.
+      'hud.resetInvasionDismissal()',
       'hud.setSelectedSquadCount(0, state)',
     ]) {
-      expect(body, reset).toContain(reset);
+      expect(reset, line).toContain(line);
+    }
+    const swaps: [string, string][] = [
+      ['replaceState: (nextState) => {', 'state = nextState;'],
+      ['loadFromLocalStorage: () => {', 'state = WorldState.deserialize(raw);'],
+      ['loadShowcase: () => {', 'state = next;'],
+    ];
+    for (const [entry, assign] of swaps) {
+      const at = mainSrc.indexOf(entry);
+      expect(at, entry).toBeGreaterThan(0);
+      const assignAt = mainSrc.indexOf(assign, at);
+      expect(assignAt, assign).toBeGreaterThan(at);
+      const next = mainSrc.slice(assignAt + assign.length).trimStart();
+      expect(next.startsWith('resetUiForNewWorld();'), entry).toBe(true);
     }
   });
 });

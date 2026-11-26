@@ -326,20 +326,31 @@ function scheduleBackgroundAutosave(): void {
   }
 }
 
+/**
+ * Call right after `state` is swapped for another world (new game, browser-save load, showcase): the old world's
+ * pinned tile, ghost preview, squad ids, follow-cam target and dismissed raid banner mean nothing in the new one
+ * (a kept squad or unit id could point at a different unit; a kept dismissal could hide the loaded world's raid).
+ */
+function resetUiForNewWorld(): void {
+  hoverTile = null;
+  selectedTile = null;
+  previewTiles = [];
+  previewCostFaith = 0;
+  previewLabel = '';
+  previewDetails = null;
+  currentCorridorPlan = null;
+  selectedUnitIds.clear();
+  followCam.stop();
+  syncFollowCamUI();
+  hud.resetInvasionDismissal();
+  hud.setSelectedSquadCount(0, state);
+}
+
 const modals = new ModalsController({
   getState: () => state,
   replaceState: (nextState) => {
     state = nextState;
-    hoverTile = null;
-    selectedTile = null;
-    previewTiles = [];
-    previewCostFaith = 0;
-    previewLabel = '';
-    previewDetails = null;
-    currentCorridorPlan = null;
-    selectedUnitIds.clear();
-    hud.resetInvasionDismissal();
-    hud.setSelectedSquadCount(0, state);
+    resetUiForNewWorld();
     const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
     cam.rotation = 0;
     centerCameraOnTile(cam, cap.x, cap.y);
@@ -382,17 +393,7 @@ const modals = new ModalsController({
         return false;
       }
       state = WorldState.deserialize(raw);
-      // As replaceState does: the old world's pinned tile, ghost preview and squad ids mean nothing in this one
-      // (a kept squad id could order a different unit of the loaded world).
-      hoverTile = null;
-      selectedTile = null;
-      previewTiles = [];
-      previewCostFaith = 0;
-      previewLabel = '';
-      previewDetails = null;
-      currentCorridorPlan = null;
-      selectedUnitIds.clear();
-      hud.setSelectedSquadCount(0, state);
+      resetUiForNewWorld();
       hud.updateInspector(null, state, routeQueryActive);
       const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
       centerCameraOnTile(cam, cap.x, cap.y);
@@ -2276,18 +2277,7 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
     loadShowcase: () => {
       const next = createShowcaseMetropolis();
       state = next;
-      hoverTile = null;
-      selectedTile = null;
-      previewTiles = [];
-      previewCostFaith = 0;
-      previewLabel = '';
-      previewDetails = null;
-      currentCorridorPlan = null;
-      selectedUnitIds.clear();
-      followCam.stop();
-      syncFollowCamUI();
-      hud.resetInvasionDismissal();
-      hud.setSelectedSquadCount(0, state);
+      resetUiForNewWorld();
       cam.rotation = 0;
       const cap = state.getChosenCiv().capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
       centerCameraOnTile(cam, cap.x, cap.y);
