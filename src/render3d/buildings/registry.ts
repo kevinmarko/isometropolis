@@ -54,6 +54,9 @@ import {
 import { buildDairyFarm, buildGrainFarm, buildLonghouseFarm, buildOrchard, buildVineyard } from './ruralVariants.ts';
 import { buildCoalStation, buildGasPeaker, buildGasworks, buildSolarFarm, buildWindFarm } from './powerVariants.ts';
 import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmissionYard, isLoneAqueduct } from './utilityVariants.ts';
+import { pickExtractionVariant } from './extractionVariants.ts';
+import { pickWorkshopVariant } from './workshopVariants.ts';
+import { pickCommerceVariant } from './commerceVariants.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -224,11 +227,23 @@ const AD5_INDUSTRY_TYPES = new Set<M2BuildingStructureType>(['factory', 'worksho
 /** AD5 round 6: farm, utility and power types that pick a variant design (own set, again to ease merges). */
 const AD5_RURAL_UTILITY_TYPES = new Set<M2BuildingStructureType>(['farm', 'substation', 'aqueduct', 'power_plant']);
 
+/**
+ * AD5 round 7: zone-building variety pickers, one per file (each owns its own lot.r salt range so its rolls stay
+ * independent of districtVariant's). They only see lots that districtVariant leaves on the base design.
+ */
+const AD5_R7_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistrict) => LotBuilder | null> = [
+  pickExtractionVariant, // lumber_camp, mine, forge (salts 411-419)
+  pickWorkshopVariant, // workshop, factory, early warehouse (421-429)
+  pickCommerceVariant, // market, bank, tavern, early emporium (441-449)
+];
+const AD5_R7_TYPES = new Set<M2BuildingStructureType>(['lumber_camp', 'mine', 'forge', 'bank']);
+
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
-  if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st) && !AD5_RURAL_UTILITY_TYPES.has(st)) return base;
+  if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st) && !AD5_RURAL_UTILITY_TYPES.has(st) && !AD5_R7_TYPES.has(st)) return base;
   return (lot: Lot): void => {
     if (!lot.district) lot.district = lotDistrict(lot);
-    const v = districtVariant(st, lot, lot.district);
+    let v = districtVariant(st, lot, lot.district);
+    for (let i = 0; v === null && i < AD5_R7_PICKERS.length; i++) v = AD5_R7_PICKERS[i](st, lot, lot.district);
     (v ?? base)(lot);
   };
 }
