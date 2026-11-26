@@ -144,7 +144,7 @@ import {
 } from './elements.ts';
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
 import { stepUnitsRealtime } from './units.ts';
-import { cloneAiRivalryState } from './aiRivalry.ts';
+import { aiAcceptsPeaceOffer, cloneAiRivalryState } from './aiRivalry.ts';
 import {
   CONGESTION_TIER_DEFS,
   TRANSIT_SCHEDULE_ORDER,
@@ -1292,7 +1292,7 @@ export class WorldState implements WorldContext {
       }
       const nextSt = adjustBilateralTrust(chosen, target, 16, '+Cultural & Eco Envoy');
       if (cur === 'war') {
-        this.setDiplomacy(chosen.id, target.id, 'neutral');
+        if (aiAcceptsPeaceOffer(this, target, chosen, 0)) this.setDiplomacy(chosen.id, target.id, 'neutral');
       } else {
         this.rebuildTradeRoutes();
       }
@@ -1358,9 +1358,12 @@ export class WorldState implements WorldContext {
       if (!this.infiniteMana) chosen.gold -= 30;
       target.gold += 30;
       const nextSt = adjustBilateralTrust(chosen, target, 18, '+Diplomatic Gift');
+      const warRefused = cur === 'war' && !aiAcceptsPeaceOffer(this, target, chosen, 30);
       const nextRel: RelationState =
         cur === 'war'
-          ? 'neutral'
+          ? warRefused
+            ? 'war'
+            : 'neutral'
           : cur === 'neutral'
             ? 'trade'
             : nextSt.trust >= ALLIANCE_TRUST_REQ
@@ -1369,7 +1372,7 @@ export class WorldState implements WorldContext {
       this.setDiplomacy(chosen.id, target.id, nextRel);
       return {
         ok: true,
-        message: `${chosen.name} sent 30🪙 to ${target.name} (${nextRel.toUpperCase()} · Trust ${nextSt.trust}/100).`,
+        message: `${chosen.name} sent 30🪙 to ${target.name}${warRefused ? ', who refuse peace while winning' : ''} (${nextRel.toUpperCase()} · Trust ${nextSt.trust}/100).`,
       };
     }
 
