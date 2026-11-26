@@ -122,3 +122,18 @@ An empty zoned tile becomes a tidy lot: either mown grass or a gravel pad (`#a59
   - The base domed station keeps 40% of era 4 lots, because it is the only nuclear-looking design.
 - **Rules kept.** Fine props (cows, fruit, trunks, X-bracing, churns) are in `detail()`. Unlit, derelict and damaged lots are dark. Powered lots keep a light that is not detail-only, with `e >= 0.9` (yard lamps, pylon beacon, standpipe beacon). Each type keeps its base design on part of its lots.
 
+## 9. Round 7: banks, exchanges, logistics and the resource trades
+- **Audit.** Eight working types had one design each in every era: bank, stock exchange, recycling centre, freight depot, parking garage, lumber camp, mine and forge. These are the buildings that say what a town lives on, and from 1300 to 2000 they never changed.
+- **Direction.** Money, goods and raw materials should each tell the century:
+  - **Banks** go from the Renaissance palazzo (rusticated base, arched windows, deep cornice) to the small-town jewel box with its great arched windows (era 3–4, never in the financial district) to the drive-up bank with lanes under its roof (era 4–5, never in the old town).
+  - **Stock exchanges**: a brick bourse with a clock tower, after Berlage's Amsterdam Beurs (era 3–4), then a trading pavilion with a lit ticker band and chart wall under a glass tower (era 5).
+  - **Recycling** is a scrap merchant's yard with a derrick crane (era 2–3), then the household drop-off centre where cars tip into skips from a raised deck (era 4–5).
+  - **Freight**: the Victorian goods shed the siding runs through (era 2–3), then the cross-dock with doors down both sides (era 4–5).
+  - **Parking**: the 1930s Art Deco motor garage with ribbon decks and a glowing sign fin (era 3–4), then the park-and-ride with a bus stop and, in era 5, solar canopies.
+  - **Lumber**: the charcoal burners' clearing, then the steam sawmill with its chimney and log pond, then the modern timber yard.
+  - **Mines**: bell pits and a horse gin, then the colliery headframe, then the open-cast quarry.
+  - **Forges**: the village smithy, then the blast-furnace ironworks, then the steelworks with its crane gantry.
+- **Silhouette first.** Each design has one element you can read at far zoom: the bourse's clock tower, the pavilion's tower, the garage's sign fin, the headframe, the sawmill and ironworks chimneys, the quarry's benches.
+- **Rules kept.** Fine props (bay lines, railings, mullions, junk, ropes) are in `detail()`. Unlit, derelict and damaged lots are dark, and nothing smokes when derelict. Powered lots keep a light outside `detail()` with `e >= 0.9`. Each type keeps its base design on part of its lots. Repeated things are capped, so merged lots do not multiply geometry; on merged lots the drive-up bank, park-and-ride and Deco garage stand in grass verges.
+- **Reviewed visually.** Every design was rendered on 1x1 and 2x2 (2x1 for freight), by day and by night, as a contact sheet before it was signed off. That review found the park-and-ride's bunched cars and the empty 2x2 pads, which no test checks.
+
