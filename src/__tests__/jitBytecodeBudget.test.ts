@@ -6,6 +6,10 @@
  * largest passes moved into closures (late-game world tick, seed 2026, bundled: median ~168 ms -> ~65-75 ms). This test
  * compiles the sim in a child Node process with `--print-bytecode` and checks that the function and those closures
  * stay under the limit.
+ *
+ * `stepUnitsRealtime` (units.ts) runs every frame and was ~73 KB, with one loop body holding every unit role. Its
+ * per-unit step is now split into a prelude and three role-group closures (largest ~15 KB; the outer function is
+ * ~4 KB), and the realtime step of a late-game world got ~15-25% faster. It is guarded here too.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -51,9 +55,8 @@ async function loadNodeApis(): Promise<NodeApis> {
 }
 
 /**
- * Functions that must stay optimizable. Each is compiled by building a world (its constructor runs the city-systems
- * ones) and taking one realtime step (stepUnitsRealtime, whose civilian and transport roles are closures for the same
- * reason; it was ~73 KB before that split).
+ * Functions that must stay optimizable. V8 compiles a function the first time it is called, so the bundle builds a
+ * world (its constructor runs the city passes) and steps it a few times (the realtime step runs the unit closures).
  */
 const GUARDED = [
   'evaluateCitySystems',
@@ -61,10 +64,14 @@ const GUARDED = [
   'rebuildTransitLinesPass',
   'trafficAndFieldsPass',
   'stepUnitsRealtime',
+  'stepUnit',
+  'stepCitizenRoles',
+  'stepServiceVehicles',
+  'stepMilitaryUnit',
 ];
 
 describe('JIT bytecode budget', () => {
-  it('evaluateCitySystems, its pass closures and stepUnitsRealtime stay under V8\'s optimization size limit', async () => {
+  it('the city-system and unit-step functions stay under V8\'s optimization size limit', async () => {
     const node = await loadNodeApis();
     const root = node.fileURLToPath(new URL('../..', import.meta.url));
 
@@ -77,10 +84,11 @@ describe('JIT bytecode budget', () => {
     const esbuild = (await import('esbuild')) as typeof import('esbuild');
     const bundle = await esbuild.build({
       stdin: {
-        contents:
-          "import { WorldState } from './src/sim/engine.ts';\n" +
-          "const w = new WorldState('living_pantheon', 2026);\n" +
-          'w.stepRealtime(0.1);\n',
+        contents: [
+          "import { WorldState } from './src/sim/engine.ts';",
+          "const w = new WorldState('living_pantheon', 2026);",
+          'for (let i = 0; i < 3; i++) { w.stepWorldTick(); for (let k = 0; k < 4; k++) w.stepRealtime(0.25); }',
+        ].join('\n'),
         resolveDir: root,
         loader: 'ts',
       },
