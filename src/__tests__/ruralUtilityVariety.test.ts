@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import type { StructureType, Tile } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
-import { BUILDING_BUILDERS } from '../render3d/buildings/registry.ts';
+import { BUILDING_BUILDERS, DISTRICT_FREE_TYPES, districtVariant } from '../render3d/buildings/registry.ts';
 import { buildDairyFarm, buildGrainFarm, buildLonghouseFarm, buildOrchard, buildVineyard } from '../render3d/buildings/ruralVariants.ts';
 import { buildCoalStation, buildGasPeaker, buildGasworks, buildSolarFarm, buildWindFarm } from '../render3d/buildings/powerVariants.ts';
 import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmissionYard, isLoneAqueduct } from '../render3d/buildings/utilityVariants.ts';
@@ -366,6 +366,26 @@ describe('AD5 round 6: farm and utility variety', () => {
     }
     expectNone(problems);
   }, 60_000);
+
+  it('district-free types (farm, aqueduct, power plant) pick the same design in every district, so skipping lotDistrict is safe', () => {
+    // registry.ts skips lotDistrict for DISTRICT_FREE_TYPES (PR #24 review, finding 2). If a design starts to depend on
+    // the district, this fails: take the type out of DISTRICT_FREE_TYPES first.
+    const DISTRICTS: VisualDistrict[] = ['oldtown', 'financial', 'port', 'portFringe', 'mixed'];
+    const problems: string[] = [];
+    for (const st of DISTRICT_FREE_TYPES) {
+      for (const era of [1, 2, 3, 4, 5]) {
+        for (let seed = 0; seed < 40; seed++) {
+          let lot: Lot | undefined;
+          build((l) => { lot = l; }, { st: st as StructureType, seed, era, w: 1 + (seed % 2), h: 1 });
+          if (!lot) throw new Error('build() did not call the builder');
+          const l = lot;
+          const picks = new Set(DISTRICTS.map((d) => districtVariant(st, l, d)));
+          if (picks.size > 1) problems.push(`${st} era=${era} seed=${seed}: ${picks.size} different picks across districts`);
+        }
+      }
+    }
+    expectNone(problems);
+  });
 
   it('orchard crowns have a trunk in the far view too (no floating crowns): at least one trunk cone per tree', () => {
     // A trunk is a 4-triangle cone standing on the ground (min y = Y0) and rising into the crown above.

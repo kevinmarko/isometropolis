@@ -269,6 +269,29 @@ describe('AD5 round 6: power station variety', () => {
     expectNone(problems);
   }, 120_000);
 
+  it('solar farm on merged 3- and 4-wide lots: clean, inside the lot, and its triangles stop growing with lot size', () => {
+    // Players can merge up to 4x4 (engine.ts). Before the PR #24 review fix (finding 4) rows grew with depth and
+    // tables with width: 3x3 was ~3,520 near tris against ~1,650 on 2x2. Rows now cap at 12 and tables at 2 a block
+    // (wider lots get longer strings), so a bigger lot must stay within 10% of the 2x2 farm.
+    const tris = (r: Built, v: View): number => views(r, v).reduce((a, b) => a + b.pos.length / 9, 0);
+    const problems: string[] = [];
+    for (let seed = 0; seed < 3; seed++) {
+      const era = 4 + (seed % 2);
+      const base = build(buildSolarFarm, { st: ST, seed, tx: 4, ty: 4, w: 2, h: 2, era, level: 3, rot: 0 });
+      const [nearMax, farMax] = [tris(base, 'near') * 1.1, tris(base, 'far') * 1.1];
+      for (const [w, h] of [[3, 3], [4, 4], [3, 2], [2, 3], [4, 2], [2, 4]] as [number, number][]) {
+        for (const rot of [0, 1]) {
+          const label = `solarFarm ${w}x${h} rot=${rot} era=${era} seed=${seed}`;
+          const r = build(buildSolarFarm, { st: ST, seed, tx: 4, ty: 4, w, h, era, level: 3, rot });
+          problems.push(...check(label, r), ...inside(label, r, 4, 4, w, h));
+          const near = tris(r, 'near'), far = tris(r, 'far');
+          if (near > nearMax || far > farMax) problems.push(`${label}: near ${near} / far ${far} over ${nearMax.toFixed(0)} / ${farMax.toFixed(0)} (1.1x the 2x2 farm)`);
+        }
+      }
+    }
+    expectNone(problems);
+  }, 120_000);
+
   it('derelict and damaged lots stay clean and inside the lot', () => {
     const problems: string[] = [];
     for (const [name, fn, eras] of DESIGNS) {
