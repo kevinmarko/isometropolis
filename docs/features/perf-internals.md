@@ -202,7 +202,17 @@ The first light-pass table reported "200/200 shadow refreshes" for every "on" ro
 | closeup 2.6 | 4.0 → **2.8** (−30%) | 1.7 → 0.4 | 1.0 → <0.15 | 2.1 → 2.2 | 6.3 → 4.1 |
 
 - What remains in `renderWorld` at wide zoom is the per-tile loop itself (screen transform, grid alpha) and one `save` + `transform` + `restore` per lifted tile (~1.2 ms at 0.55, ~2.6 ms at 0.40 here). See Known gaps.
-- The real-GPU frame on the M4 has not been re-measured yet. The prediction is that the wide-zoom rAF frame drops from ~20 ms towards the GPU time (~7–9 ms).
+- **Real GPU after round 2** (`npm run perf:bench -- --shots wide,wide04,closeup --frames 200 --no-ab`, Apple M4, Chrome + Metal ANGLE, 1440×900 at 2×, vsync off, load average ~5 on 10 cores):
+
+  | shot | rAF frame median / p95 | CPU `render()` | GPU timer | triangles | calls |
+  |---|---|---|---|---|---|
+  | wide 0.55 | **3.5 / 5.3 ms** (was ~20 ms) | 1.3 ms | 6.2 ms | 408k | 149 |
+  | wide04 0.40 | 5.3 / 8.3 ms | 1.9 ms | 5.3 ms | 496k | 201 |
+  | closeup 2.6 | 4.1 / 4.8 ms | 3.5 ms | 6.5 ms | 575k | 82 |
+
+  - The earlier ~20 ms was measured at load 8–13, so part of the gap is machine load. But load inflates CPU time, and the drop is far larger than that noise.
+  - The frame is now shorter than the GPU timer, which confirms that on Metal ANGLE the timer spans pipelined work (section 10) and is not a per-frame cost.
+  - The day-cycle runs agree to within 0.2 ms on the median.
 
 ### Visual A/B (same session, calm weather, all `__perfAB` flags off vs on; `captures/perf_internals/ab_*`, `abdiff_*`)
 
