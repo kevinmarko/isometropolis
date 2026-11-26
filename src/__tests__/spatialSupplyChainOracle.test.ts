@@ -18,6 +18,7 @@ import type {
   WorldContext,
 } from '../types.ts';
 import type { SupplyChainScanHints } from '../sim/supplyChain.ts';
+import { yieldToEventLoop } from './support/eventLoop.ts';
 
 type EvalFn = (
   ctx: Pick<WorldContext, 'tiles' | 'districts'>,
@@ -191,7 +192,12 @@ function mulberry32(seed: number): () => number {
 }
 
 /** Seeded perturbations that push the supply chain into its rarer branches, then compares every civ. */
-function fuzzCompare(world: InstanceType<typeof WorldState>, label: string, rounds: number, seed: number): void {
+async function fuzzCompare(
+  world: InstanceType<typeof WorldState>,
+  label: string,
+  rounds: number,
+  seed: number
+): Promise<void> {
   const rng = mulberry32(seed);
   const roads: Tile[] = [];
   const ports: Tile[] = [];
@@ -207,6 +213,7 @@ function fuzzCompare(world: InstanceType<typeof WorldState>, label: string, roun
   }
   const pick = <T,>(xs: T[]): T | undefined => (xs.length > 0 ? xs[Math.floor(rng() * xs.length)] : undefined);
   for (let r = 0; r < rounds; r++) {
+    await yieldToEventLoop(); // see support/eventLoop.ts
     const kind = r % 5;
     if (kind === 0) {
       for (let k = 0; k < 3; k++) {
@@ -267,7 +274,7 @@ const SYNTH_BUILDINGS: StructureType[] = [
  * links, rival-owned road tiles, rail lines with stations and level crossings, canals, docks and seaports (some
  * blockaded), unfinished buildings, multi-tile buildings and districts. Compares both functions on each one.
  */
-function syntheticCompare(rounds: number, seed: number): { blockadedWithHubs: number; railRounds: number } {
+async function syntheticCompare(rounds: number, seed: number): Promise<{ blockadedWithHubs: number; railRounds: number }> {
   const world = new WorldState('living_pantheon', 2026);
   const civ = world.getChosenCiv();
   civ.era = 4;
@@ -302,6 +309,7 @@ function syntheticCompare(rounds: number, seed: number): { blockadedWithHubs: nu
   let railRounds = 0;
 
   for (let r = 0; r < rounds; r++) {
+    await yieldToEventLoop(); // see support/eventLoop.ts
     // Reset the basin: water on the west edge, grass elsewhere, everything owned by the player.
     for (let y = y0; y < y0 + N; y++) {
       for (let x = x0; x < x0 + N; x++) {
@@ -457,9 +465,9 @@ function syntheticCompare(rounds: number, seed: number): { blockadedWithHubs: nu
 }
 
 describe('PR #22 F5: optimised spatial supply chain matches the original algorithm', () => {
-  it('random synthetic cities (rail, canals, blockaded ports, jams, one-way and rival roads)', () => {
+  it('random synthetic cities (rail, canals, blockaded ports, jams, one-way and rival roads)', async () => {
     resetProbe(() => 'synthetic');
-    const cover = syntheticCompare(160, 4242);
+    const cover = await syntheticCompare(160, 4242);
     probe.compare = null;
 
     expect(probe.mismatches.slice(0, 3)).toEqual([]);
@@ -469,13 +477,16 @@ describe('PR #22 F5: optimised spatial supply chain matches the original algorit
     expect(probe.withStockouts).toBeGreaterThan(20);
   }, 120_000);
 
-  it('showcase: every call over 24 ticks, then a seeded fuzz pass', () => {
+  it('showcase: every call over 24 ticks, then a seeded fuzz pass', async () => {
     let tick = 0;
     resetProbe(() => `showcase t${tick}`);
     const world = createShowcaseMetropolis();
-    for (; tick < 24; tick++) world.stepWorldTick();
+    for (; tick < 24; tick++) {
+      await yieldToEventLoop();
+      world.stepWorldTick();
+    }
     const simCalls = probe.calls;
-    fuzzCompare(world, 'showcase', 20, 2207);
+    await fuzzCompare(world, 'showcase', 20, 2207);
     probe.compare = null;
 
     expect(probe.mismatches.slice(0, 3)).toEqual([]);
@@ -485,14 +496,17 @@ describe('PR #22 F5: optimised spatial supply chain matches the original algorit
     expect(probe.withBypass).toBeGreaterThan(0);
   }, 180_000);
 
-  it('organic world (living_pantheon, seed 2026): every call over 110 ticks, then a seeded fuzz pass', () => {
+  it('organic world (living_pantheon, seed 2026): every call over 110 ticks, then a seeded fuzz pass', async () => {
     let tick = 0;
     resetProbe(() => `organic t${tick}`);
     const world = new WorldState('living_pantheon', 2026);
-    for (; tick < 110; tick++) world.stepWorldTick();
+    for (; tick < 110; tick++) {
+      await yieldToEventLoop();
+      world.stepWorldTick();
+    }
     const simCalls = probe.calls;
     const simWithCommercials = probe.withCommercials;
-    fuzzCompare(world, 'organic', 15, 3109);
+    await fuzzCompare(world, 'organic', 15, 3109);
     probe.compare = null;
 
     expect(probe.mismatches.slice(0, 3)).toEqual([]);
