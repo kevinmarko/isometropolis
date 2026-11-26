@@ -154,11 +154,35 @@ None of these read the calendar:
 - Tour steps: `tourDayOverrideFor` only overrides `dayTime`.
 - The minimap (no season use).
 
+### PR #29 (Gameplay Wave 3), audited after merging main
+
+#29 added `neighborhoods.ts`, `disasters.ts`, `macroFinance.ts`, `envoysAndCharters.ts`, `aiNaval.ts` and
+`peaceOffers.ts`, and changed the engine, finance, diplomacy, districts, rival news and modals. Its calendar uses:
+
+| Use | Where | Cat. | What changed |
+|---|---|---|---|
+| Building age `paceYear - builtYear`; `builtYear` stamped on first evaluation | `neighborhoods.ts` `evaluateNeighborhoods` | b | Reads `paceYear` (was `ctx.year`). Age is elapsed time: on the 90 min calendar the old code would have aged a building one year per ~90 min |
+| Historic Preservation designates buildings aged 10+ years | `neighborhoods.ts` | b | 10 pace years = 120 ticks, as on main |
+| Heritage points grow with age | `neighborhoods.ts` `computeBuildingHeritagePoints` (via age) | b | Follows the pace-clock age |
+| Historic Preservation description "10+ year buildings" | `districts.ts` | b (label) | "buildings standing 120+ ticks (~2.7 min at 1×)" |
+| `builtYear` tile extra (`by`) in saves | `engine.ts` serialize / deserialize, `tileShape.ts` | b | Unchanged format. Saves from main before this merge stamped the old calendar year, which is the pace clock, so ages carry over |
+| Peace indemnity "per year of war" (`ticks / 12`) | `aiRivalry.ts` peace offers | b | Already tick-based; now divides by `CLASSIC_YEAR_TICKS` to say so |
+| "The war has dragged on for N years" headline (`ticks / 12`) | `rivalNews.ts` `collectWarNews` | a (label) | `describeCalendarSpan` with the world's year length ("6 years" on classic, "3 months" at 90 min). The 72-tick cadence (`WAR_DRAG_INTERVAL`) is unchanged |
+| Macro cycles (`durationTicks` 12–14, 3-tick forecast) | `macroFinance.ts` | tick | No change: already ticks |
+| Envoy cooldown, envoy and summit buffs (10–14t), truces (+60 ticks) | `envoysAndCharters.ts` | tick | No change |
+| Substation outage ticks, flood timers, emergency modes | `disasters.ts` | tick | No change |
+| Bond refinancing, effective coupon, reserve fund | `finance.ts`, `macroFinance.ts` | tick | No change: payments are per tick and no rule reads the year |
+| AI mercenaries, grain imports, festivals, budget governor, naval invasions | `civAi.ts`, `aiNaval.ts` | tick | No change |
+
+No #29 code reads `season` or `month`. Its new saved fields (macro cycle, tax policy, reserve fund, emergency mode,
+envoy and colony state, `builtYear`, `blightLevel`, `floodTimer`) sit beside the pacing fields and load as before.
+`wave3Polish.test.ts` round-trips them, and `calendarPacing.test.ts` loads a Wave 3 save without pacing fields.
+
 ### Counts
 
 - 5 clock-core rows (the calendar itself, the history cadence, saves, the showcase date).
-- 13 rows of category (b), converted to the pace clock.
-- 22 category (a) rows, grouped. This includes the label rows; the 151 hits in the 2D sprite renderer are one row.
+- 13 rows of category (b), converted to the pace clock, plus 6 (b) rows from PR #29 (building age, Historic Preservation, heritage, its description, the `builtYear` save stamp, the peace indemnity).
+- 22 category (a) rows, grouped, plus 1 from PR #29 (the war-length headline). This includes the label rows; the 151 hits in the 2D sprite renderer are one row.
 - About 20 timers in the last list were checked and are already tick-based.
 
 ## Risks and what to watch
@@ -177,16 +201,16 @@ None of these read the calendar:
 
 ## Tests
 
-- New: `src/__tests__/calendarPacing.test.ts` (fast set, ~8 s, 15 tests). It covers:
+- New: `src/__tests__/calendarPacing.test.ts` (fast set, ~8–14 s, 16 tests). It covers:
   - calendar maths (333 ticks a month, 999 a season, presets, formatting, normalisation);
   - the production default on new worlds and the showcase (90 min, Summer of Year 42, pace clock 42);
   - season and year rolls with exactly one re-render per season change;
   - changing the length mid-year;
-  - save and load round trips, old-save migration and junk values;
+  - save and load round trips, old-save migration (including a Wave 3 save with `builtYear` and reserves) and junk values;
   - undo keeping the setting;
   - the raid gate (pace Year 6, calendar still Year 1) and the 24-tick deal cooldown;
   - scenario ticks left, determinism and the continuous season blend.
-- Updated: `gameplayBugfixes.test.ts`, `factionsCouncil.test.ts` and `worldTensionPacing.showcase.test.ts` set
+- Updated: `gameplayBugfixes.test.ts`, `factionsCouncil.test.ts`, `worldTensionPacing.showcase.test.ts` and (after merging #29) `neighborhoodEvolution.test.ts` set
   `paceYear` instead of `year` to open year-gated gameplay.
 - On the classic test calendar the sim behaves as before, with two exceptions:
   - A test that writes `world.month` directly no longer moves the history sample, which follows `paceMonth`.

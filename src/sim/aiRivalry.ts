@@ -34,7 +34,7 @@ import {
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { subjugateVassal } from './warfare.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
-import { describeCalendarSpan } from './calendar.ts';
+import { CLASSIC_YEAR_TICKS, describeCalendarSpan } from './calendar.ts';
 import {
   AiRivalryState,
   AiWarRecord,
@@ -825,7 +825,8 @@ function proposePeaceToPlayer(
     endWarBookkeeping(ctx, civ, player);
     return;
   }
-  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / 12));
+  // Indemnity per pace year of war (12 ticks each, sim/calendar.ts): a balance rule, so not the visible calendar.
+  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / CLASSIC_YEAR_TICKS));
   const purse = Math.max(0, civ.gold) * cfg.indemnityMaxPurseShare;
   const indemnity =
     kind === 'sues'

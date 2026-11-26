@@ -220,6 +220,29 @@ describe('calendar pacing on a world (production default)', () => {
     expect(j.month).toBe(10);
   });
 
+  it('a Wave 3 save without pacing fields keeps builtYear, macro cycle and reserves, and ages buildings on the pace clock', () => {
+    const w = freshWorld();
+    w.setYearLengthTicks(DEFAULT_YEAR_LENGTH_TICKS);
+    const chosen = w.getChosenCiv();
+    const cap = chosen.capital!;
+    w.tiles[cap.y][cap.x].builtYear = 3;
+    chosen.gold = 2000;
+    expect(w.depositToReserve(250).ok).toBe(true);
+    // Written by main before calendar pacing: Year 9 month 6 on the one-month-per-tick calendar, no pacing fields.
+    const json = JSON.parse(w.serialize()) as Record<string, unknown>;
+    for (const k of ['yearLengthTicks', 'calendarTick', 'paceYear', 'paceMonth']) delete json[k];
+    json.year = 9;
+    json.month = 6;
+    const back = WorldState.deserialize(JSON.stringify(json));
+    expect(back.yearLengthTicks).toBe(DEFAULT_YEAR_LENGTH_TICKS);
+    expect([back.year, back.month, back.paceYear, back.paceMonth]).toEqual([9, 6, 9, 6]);
+    expect(back.tiles[cap.y][cap.x].builtYear).toBe(3);
+    expect(back.getChosenCiv().reserveFundGold).toBe(250);
+    expect(back.macroCycle.current).toBe(w.macroCycle.current);
+    // neighborhoods.ts ages buildings as paceYear - builtYear: still 6 years, as on the old calendar.
+    expect(back.paceYear - back.tiles[cap.y][cap.x].builtYear!).toBe(6);
+  });
+
   it('undo keeps the player calendar setting, like the crisis switches', () => {
     const w = freshWorld();
     w.setYearLengthTicks(DEFAULT_YEAR_LENGTH_TICKS);
