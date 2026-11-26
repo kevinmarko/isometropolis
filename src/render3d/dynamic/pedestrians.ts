@@ -67,9 +67,25 @@ const RAIDER_INFANTRY = new Set<UnitRole>(['soldier', 'sapper', 'archer', 'range
 
 type RoleKit = Partial<Record<UnitRole, ArchetypeId>>;
 /** Age I (Dawn Tribes): war paint and flint, wolf pelts, painted bareback ponies, rams, outrigger canoes. */
-const TRIBAL_KIT: RoleKit = { soldier: 'tribesman', archer: 'hunter', cavalry: 'tribal_rider', siege: 'ram', warship: 'canoe' };
+/** Primal monsters for Ages I–II. */
+const PRIMAL_MONSTERS: RoleKit = { dragon: 'wyrm', behemoth: 'earth_titan', kraken: 'leviathan' };
+const TRIBAL_KIT: RoleKit = {
+  soldier: 'tribesman',
+  archer: 'hunter',
+  cavalry: 'tribal_rider',
+  siege: 'ram',
+  warship: 'canoe',
+  ...PRIMAL_MONSTERS,
+};
 /** Age II (Classical Antiquity): hoplites, Scythian bowmen, chariots, ballistae, triremes. */
-const CLASSICAL_KIT: RoleKit = { soldier: 'hoplite', archer: 'bowman', cavalry: 'chariot', siege: 'ballista', warship: 'trireme' };
+const CLASSICAL_KIT: RoleKit = {
+  soldier: 'hoplite',
+  archer: 'bowman',
+  cavalry: 'chariot',
+  siege: 'ballista',
+  warship: 'trireme',
+  ...PRIMAL_MONSTERS,
+};
 /** Age IV (Modern Metropolis): near-future, after the game's Aegis Vanguard, Pulse Artillery and Aegis Cruiser. */
 const MODERN_KIT: RoleKit = {
   soldier: 'vanguard',
@@ -77,6 +93,9 @@ const MODERN_KIT: RoleKit = {
   cavalry: 'interceptor',
   siege: 'pulse_artillery',
   warship: 'aegis_cruiser',
+  dragon: 'sky_drake',
+  behemoth: 'iron_colossus',
+  kraken: 'abyssal_kraken',
 };
 /** Age V (Astral Pantheon): marble, gold and violet crystal, after the game's Celestial Paladin, Solar Cannon and Star Dreadnought. */
 const ASTRAL_KIT: RoleKit = {
@@ -85,6 +104,9 @@ const ASTRAL_KIT: RoleKit = {
   cavalry: 'pegasus',
   siege: 'solar_cannon',
   warship: 'dreadnought',
+  dragon: 'star_wyrm',
+  behemoth: 'crystal_titan',
+  kraken: 'void_kraken',
 };
 /**
  * Per-era model swaps. Age III (Medieval Kingdom) uses the base models in UNIT_ARCH_MAP, as

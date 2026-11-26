@@ -70,14 +70,26 @@ export async function openCapture({ settleMs = 3500, freezeTime = null, clipToVi
     await page.waitForFunction(() => !!window.__isoDebug, null, { timeout: 180000 });
     const ok = await page.evaluate(() => window.__capInit === true).catch(() => false);
     if (ok) return;
-    await page.evaluate((ft) => {
+    const frozen = await page.evaluate((ft) => {
       const d = window.__isoDebug;
       d.setRenderer3D(true);
       d.loadShowcase();
       d.shotMode(true);
-      if (ft !== null && d.freezeTime) d.freezeTime(ft);
+      const can = typeof d.freezeTime === 'function';
+      if (ft !== null && can) d.freezeTime(ft);
       window.__capInit = true;
+      return can;
     }, freezeTime);
+    if (freezeTime !== null && !frozen) {
+      // Builds older than __isoDebug.freezeTime animate cars, people and water during the capture; comparing such
+      // shots fails at random. Refuse loudly instead of writing references that can never be matched.
+      const err = new Error(
+        'this build has no __isoDebug.freezeTime, so the animation clock cannot be frozen: capture from a commit ' +
+          'that includes it (ux-tooling, 2026-11-25 or later)'
+      );
+      err.fatal = true;
+      throw err;
+    }
   }
 
   async function shoot(s, file) {
@@ -105,7 +117,8 @@ export async function openCapture({ settleMs = 3500, freezeTime = null, clipToVi
         await page.screenshot(clip ? { path: file, clip } : { path: file });
         const after = await page.evaluate((n) => window.__capInit === true && window.__capShot === n, s.name);
         if (after) return true;
-      } catch {
+      } catch (e) {
+        if (e && e.fatal) throw e; // not a transient reload: retrying cannot help
         await page.waitForTimeout(1500); // navigation in progress
       }
     }

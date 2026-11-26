@@ -19,7 +19,9 @@ import {
   flagPole,
   fountain,
   lampPost,
+  orientedFrame,
   pad,
+  waterWorldSides,
   portico,
   rgb,
   shade,
@@ -30,6 +32,8 @@ import {
   type RGB,
   type V3,
 } from './kit.ts';
+import type { Tile } from '../../types.ts';
+import { tileBaseY } from '../coords3d.ts';
 import { BRICK, LIME_HI, LIME_LO, TEAL, TEAL_DARK, archFace, groundPlaza, pitchedRoof } from './heroKit.ts';
 import { floodlights } from './landmarks.ts';
 import { CIV, civicVariant, pinnacle } from './civicKit.ts';
@@ -324,21 +328,67 @@ export function buildCathedral(lot: Lot): void {
 /* ------------------------------------------------------------------------------------------ */
 /* Lighthouse: tapered tower on the water side, lantern room, keeper's cottage                  */
 /* ------------------------------------------------------------------------------------------ */
+/* Shared by the model and the rotating beam (render3d/dynamic/lighthouseBeams.ts) so the two never drift apart. */
+const LH_BASE_Y = 0.01;
+/** How far the tower sits from the lot centre, towards the sea. */
+const LH_SEA_OFFSET = 0.15;
+function lighthouseTowerH(era: number): number {
+  return era >= 3 ? 0.62 : era >= 2 ? 0.54 : 0.44;
+}
+/** World direction (0=+Z, 1=+X, 2=-Z, 3=-X) of the first water side, or -1 inland. */
+function lighthouseSeaDir(waterWorld: boolean[]): number {
+  return waterWorld.findIndex(Boolean);
+}
+const WORLD_DIR_VEC: Array<[number, number]> = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+
+export interface LighthouseBeacon {
+  /** World position of the lantern centre. */
+  x: number;
+  y: number;
+  z: number;
+  /** World direction the tower faces (towards the sea). */
+  seaDir: number;
+}
+
+/**
+ * Where a lighthouse's lantern is, if its rotating beam should be shining: finished, Age II+ (Age I has an open
+ * fire basket), on the shore, and lit by the same rule the model uses (powered, staffed, not badly damaged).
+ */
+export function lighthouseBeacon(t: Tile, tiles: Tile[][], civEra?: number): LighthouseBeacon | null {
+  if (t.structure !== 'lighthouse' || t.buildProgress < 100) return null;
+  const era = t.structureEra || civEra || 1;
+  if (era < 2) return null;
+  const unpowered = t.missingUtility === 'power' || t.missingUtility === 'road' || t.powered === false;
+  const abandoned = t.missingUtility === 'road' || t.missingUtility === 'job' || t.plagueTimer > 0;
+  const damaged = t.maxHp > 0 && t.hp < t.maxHp * 0.45;
+  if (unpowered || abandoned || damaged) return null;
+  const seaDir = lighthouseSeaDir(waterWorldSides(tiles, t.x, t.y, 1, 1));
+  if (seaDir < 0) return null;
+  const [dx, dz] = WORLD_DIR_VEC[seaDir];
+  return {
+    x: t.x + 0.5 + dx * LH_SEA_OFFSET,
+    y: tileBaseY(t) + LH_BASE_Y + lighthouseTowerH(era) + 0.014 + 0.031,
+    z: t.y + 0.5 + dz * LH_SEA_OFFSET,
+    seaDir,
+  };
+}
+
 export function buildLighthouse(lot: Lot): void {
-  const { f, hu, hv, era } = lot;
+  const { era } = lot;
+  // Face the frame towards the sea, so local +v is always the water side (inland: keep the street frame and
+  // put the tower at the back, as before)
+  const seaDir = lighthouseSeaDir(lot.waterWorld);
+  const { f, hu, hv } = seaDir >= 0 ? orientedFrame(lot, seaDir) : { f: lot.f, hu: lot.hu, hv: lot.hv };
   const s = f.b.s;
   const boarded = lot.abandoned || lot.damaged;
   const on = isOn(lot);
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, wc(rgb('#a39a8a')), 0, 0.01);
-  const baseY = 0.01;
-  // Tower leans toward the first water side (local 0=+v, 1=+u, 2=-v, 3=-u)
-  const ws = lot.waterSides.findIndex(Boolean);
-  const off = 0.15;
-  const dirs: Array<[number, number]> = [[0, 1], [1, 0], [0, -1], [-1, 0]];
-  const [du, dv] = ws >= 0 ? dirs[ws] : [0, -1];
+  const baseY = LH_BASE_Y;
+  const off = LH_SEA_OFFSET;
+  const [du, dv] = seaDir >= 0 ? [0, 1] : [0, -1];
   const tu = du * off, tv = dv * off;
-  const h = era >= 3 ? 0.62 : era >= 2 ? 0.54 : 0.44;
+  const h = lighthouseTowerH(era);
   const r0 = 0.1, r1 = 0.068;
   // Tower skin radius at height y above baseY (the shaft starts on the 0.03 plinth)
   const rAt = (y: number): number => r0 + (r1 - r0) * ((y - 0.03) / (h - 0.03));

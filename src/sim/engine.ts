@@ -1,3 +1,4 @@
+import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
 import { generateOracleReports } from './advisors.ts';
 import {
   checkAndAdvanceEra,
@@ -69,6 +70,7 @@ import {
   evaluateNeighborContracts,
   scanBorderConnections,
 } from './regional.ts';
+import { stampElevatedHighwayPair } from './highwayBuild.ts';
 import {
   TacticalOrderSummary,
   annexVassal,
@@ -148,6 +150,7 @@ import {
 } from './elements.ts';
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
 import { stepUnitsRealtime } from './units.ts';
+import { cloneAiRivalryState } from './aiRivalry.ts';
 import {
   CONGESTION_TIER_DEFS,
   TRANSIT_SCHEDULE_ORDER,
@@ -488,6 +491,7 @@ export class WorldState implements WorldContext {
   public pendingDilemmas: CivicDilemma[] = [];
   public activeDilemma: CivicDilemma | null = null;
   public resolvedDilemmaIds: string[] = [];
+  public rivalNews?: RivalNewsState;
   public pendingPetition: AdvisorPetition | null = null;
   public activeScenario: ActiveScenarioState | null = null;
   public activeRegionalBid: import('../types.ts').ActiveRegionalBid | null = null;
@@ -2354,6 +2358,7 @@ export class WorldState implements WorldContext {
     stepDiplomacyAndCompetitionTick(this, systemsByCiv);
     this.worldTension = evaluateWorldTension(this);
     evaluateScenarioProgress(this);
+    stepRivalNews(this);
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
     this.newsFeed = generateCityHeadlines(this);
@@ -3791,38 +3796,10 @@ export class WorldState implements WorldContext {
     let applied = 0;
 
     if (isHwy2) {
+      // Shared with the AI bypass planner (highwayBuild.ts) so both build identical decks
       for (const c of plan.coords) {
-        const key = `${c.x},${c.y}`;
-        const dir = plan.dirByKey.get(key) ?? 2;
-        const oppDir = (((dir + 4) % 8) as CardinalDir8);
-        const horiz = dir === 2 || dir === 6 || dir === 1 || dir === 5;
-        const pOff: Coord = horiz ? { x: 0, y: 1 } : { x: 1, y: 0 };
-        const t1 = this.tiles[c.y]?.[c.x];
-        if (t1 && t1.terrain !== 'lava') {
-          if (t1.terrain === 'forest' && t1.structure === 'none') t1.terrain = 'grass';
-          t1.ownerCivId = chosen.id;
-          t1.elevatedDeck = {
-            kind: 'highway',
-            roadDir: dir,
-            partnerOffset: pOff,
-          };
-          this.markTileDirty(t1.x, t1.y);
-          applied++;
-        }
-        const px = c.x + pOff.x;
-        const py = c.y + pOff.y;
-        const t2 = inBounds(px, py) ? this.tiles[py][px] : undefined;
-        if (t2 && t2.terrain !== 'lava') {
-          if (t2.terrain === 'forest' && t2.structure === 'none') t2.terrain = 'grass';
-          t2.ownerCivId = chosen.id;
-          t2.elevatedDeck = {
-            kind: 'highway',
-            roadDir: oppDir,
-            partnerOffset: { x: -pOff.x, y: -pOff.y },
-          };
-          this.markTileDirty(t2.x, t2.y);
-          applied++;
-        }
+        const dir = plan.dirByKey.get(`${c.x},${c.y}`) ?? 2;
+        applied += stampElevatedHighwayPair(this.tiles, c.x, c.y, dir, chosen.id, (x, y) => this.markTileDirty(x, y));
       }
       recalculateTerritories(this);
       evaluateCitySystems(this);
@@ -5337,6 +5314,7 @@ export class WorldState implements WorldContext {
         activeCharterBuffs: c.activeCharterBuffs
           ? c.activeCharterBuffs.map((b) => ({ ...b }))
           : undefined,
+        aiRivalry: cloneAiRivalryState(c.aiRivalry),
         commuteStats: c.commuteStats
           ? {
               ...c.commuteStats,
@@ -5395,6 +5373,7 @@ export class WorldState implements WorldContext {
           }
         : null,
       resolvedDilemmaIds: [...this.resolvedDilemmaIds],
+      rivalNews: this.rivalNews ? JSON.parse(JSON.stringify(this.rivalNews)) : undefined,
       pendingPetition: this.pendingPetition ? { ...this.pendingPetition } : null,
       activeScenario: this.activeScenario
         ? {
@@ -5617,6 +5596,7 @@ export class WorldState implements WorldContext {
           ? c.gridPriorityMode
           : 'balanced',
         utilityPeakReport: c.utilityPeakReport ? { ...c.utilityPeakReport } : undefined,
+        aiRivalry: cloneAiRivalryState(c.aiRivalry),
       };
     });
     this.districts = Array.isArray(snap.districts)
@@ -5699,6 +5679,7 @@ export class WorldState implements WorldContext {
     this.resolvedDilemmaIds = Array.isArray(snap.resolvedDilemmaIds)
       ? [...snap.resolvedDilemmaIds]
       : [];
+    this.rivalNews = snap.rivalNews ? JSON.parse(JSON.stringify(snap.rivalNews)) : undefined;
     this.pendingPetition = snap.pendingPetition ? { ...snap.pendingPetition } : null;
     this.warfarePacingMode =
       snap.warfarePacingMode && WARFARE_PACING_DEFS[snap.warfarePacingMode]

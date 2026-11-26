@@ -37,6 +37,11 @@ export interface ProceduralFollowTarget {
   /** Smoothed ground velocity (tiles/s); predicts where to look for the instance next frame. */
   vx: number;
   vz: number;
+  /**
+   * The previous step's frame time (s), 0 before the first step. The tracker reads instance positions written by
+   * the previous frame's render, which moved them over the PREVIOUS frame's dt, not this one's.
+   */
+  prevDt: number;
   /** Seconds since the instance was last found. */
   lostSec: number;
   ageSec: number;
@@ -79,7 +84,7 @@ export class FollowCamController {
   /** Lock onto a picked 3D car/pedestrian. */
   public followProcedural(hit: { kind: string; x: number; y: number; z: number }): void {
     this.target = null;
-    this.procedural = { kind: hit.kind, x: hit.x, y: hit.y, z: hit.z, speed: 0, vx: 0, vz: 0, lostSec: 0, ageSec: 0 };
+    this.procedural = { kind: hit.kind, x: hit.x, y: hit.y, z: hit.z, speed: 0, vx: 0, vz: 0, prevDt: 0, lostSec: 0, ageSec: 0 };
   }
 
   private stepProcedural(dt: number): boolean {
@@ -88,13 +93,18 @@ export class FollowCamController {
     // A zero/negative frame time (stale rAF timestamp) would turn the velocity filter below backwards: skip it.
     if (!(dt > 0)) return true;
     p.ageSec += dt;
+    // The instances we can see were placed by the last render, i.e. moved over the previous frame's dt. Using this
+    // frame's dt instead overshot after a hitch (16 ms then 100 ms: ~0.8 tile at 10 tiles/s) and could latch onto
+    // the next carriage of a train.
+    const h = p.prevDt > 0 ? p.prevDt : dt;
+    p.prevDt = dt;
     // Search where it should be now, not where it was: in a queue of identical cars the nearest instance to the
     // old spot is often the car behind.
-    const px = p.x + p.vx * dt;
-    const pz = p.z + p.vz * dt;
+    const px = p.x + p.vx * h;
+    const pz = p.z + p.vz * h;
     const found = this.tracker ? this.tracker(p.kind, px, pz) : null;
     if (found) {
-      const idt = 1 / Math.max(0.005, dt);
+      const idt = 1 / Math.max(0.005, h);
       const k = Math.min(1, dt * 4);
       p.vx += ((found.x - p.x) * idt - p.vx) * k;
       p.vz += ((found.z - p.z) * idt - p.vz) * k;
