@@ -36,6 +36,7 @@ import {
   groundPlaza,
   hvac,
   lampPost,
+  mix,
   mooringBollard,
   pad,
   parapet,
@@ -352,7 +353,7 @@ export function buildDistributionCentre(lot: Lot): void {
   }
   // brand logo between the dock doors and the stripe (lit at night)
   const lu = (dz0 + dz1) / 2;
-  if (lit > 0) f.face(f.b.e, lu, v1, 0, 1, -0.05, 0.05, y0 + 0.112, y0 + 0.136, mix2(brand, P.white, 0.35), 0.95, 0.006);
+  if (lit > 0) f.face(f.b.e, lu, v1, 0, 1, -0.05, 0.05, y0 + 0.112, y0 + 0.136, mix(brand, P.white, 0.35), 0.95, 0.006);
   else f.face(s, lu, v1, 0, 1, -0.05, 0.05, y0 + 0.112, y0 + 0.136, wc(brand), 0, 0.006);
 
   // roof lights and plant (near-only)
@@ -368,11 +369,6 @@ export function buildDistributionCentre(lot: Lot): void {
   hvac(f, u0 + 0.08, v0 + 0.06, roofY, 0.07, 0.05, 0.03);
   if (!boarded) lorry(f, -hu + 0.15, hv - 0.06, y0, true, wc(P.white), wc(brand));
   yardMast(f, -hu + 0.05, hv - 0.05, y0, 0.2, lit);
-}
-
-/** Linear colour mix without importing the kit's mix (keeps the import list short). */
-function mix2(a: RGB, b: RGB, t: number): RGB {
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
 /* ------------------------------------------------------------------------------------------ */
