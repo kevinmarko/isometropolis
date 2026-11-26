@@ -14,7 +14,7 @@ This round fixes all of that in three parts, built in parallel and merged on thi
 |---|---|---|---|
 | Growth | `src/sim/civAi.ts` (planning and recruitment) | `AI_GROWTH_CFG` | `aiGrowth.test.ts` (12) |
 | Rivalry and war | `src/sim/aiRivalry.ts` (new) | `AI_RIVALRY_CFG` | `aiRivalry.test.ts` (15) |
-| Rival news | `src/sim/rivalNews.ts` (new) | constants at the top | `rivalNews.test.ts` (8) |
+| Rival news | `src/sim/rivalNews.ts` (new) | constants at the top | `rivalNews.test.ts` (8), `warNews.test.ts` (12, with peace offers) |
 
 None of it acts for the player's civ, apart from news written *to* the player.
 
@@ -77,10 +77,25 @@ Each computer civ keeps a **tension** score (0–100) toward every other civ and
   - Between two AIs, a decisive win makes the loser a vassal (existing `subjugateVassal`).
   - Every treaty starts a 60-tick truce.
   - The AI never ends a war the player started.
+  - When the AI that started a war with the **player** sues for peace or hits exhaustion, the player gets a peace offer instead of an automatic treaty (section 2b).
 - **Cost:** about 0.85 ms per tick while a war is on, including the route search.
 - **Removed:** the old "conquest civs randomly declare" roll. It also fired for the player's own civ when you picked the conquest doctrine, which was a bug.
 
 In 400-tick runs on `living_pantheon`, Sylvan declared war on the player around ticks 145–265. Its army reached within 3–6 tiles of the player's town hall and was beaten back, and the war ended in a treaty ~9 years later. On `archipelago_realms` and `twin_continents` there is usually no war: there's no land route, or the land army is too small. Naval invasions are a follow-up.
+
+### 2b. Peace offers: accept or refuse (`peaceOffers.ts`)
+
+Only for wars an AI started against the player. AI-vs-AI peace and vassalage are unchanged.
+
+- **Offer:** `aiRivalry.ts` calls `proposePeaceToPlayer` instead of `makeAiPeace`. It leaves a `PeaceOffer` on `WorldState.pendingPeaceOffer` (saved as an optional field) and writes an urgent chronicle line ("Sylvan begs for peace, offering 630 Gold. Accept or refuse?"). One offer at a time.
+  - `sues` (AI below 35% of your strength): the AI pays an indemnity of `indemnityBase + indemnityPerYear × years of war` (150 + 60/yr), at most half its Gold.
+  - `exhausted` (exhaustion 100): white peace, no payment.
+- **Accept** (`WorldState.acceptPeaceOffer()`): indemnity moves to you, treaty signed, 60-tick truce, chronicle lines for the treaty and the payment.
+- **Refuse** (`refusePeaceOffer()`): the war goes on and the chronicle says so. On the war record the AI stores `peaceRefusals` and `peaceRefusedUntil`, so it will not offer again for `peaceRefuseCooldown` (25 ticks). Its exhaustion drops to `peaceRefusedExhaustion` (60). Each refusal adds 50% to the next indemnity.
+- **Refusal outcome, bounded:** after `maxPeaceRefusals` (3) refusals a still-losing AI submits as your vassal instead of asking again. An exhausted-only AI keeps offering a white peace every cooldown, so you can always end the war.
+- **Expiry:** an unanswered offer is accepted automatically after `peaceOfferExpiryTicks` (40 ticks, ~55 s at normal speed). That is the old automatic behaviour, so ignoring the prompt costs nothing. An offer is dropped if the war ended some other way.
+- **UI:** a ticker headline ("Sylvan asks for peace, click to accept or refuse") opens a modal with **Accept peace** and **Refuse, fight on**. It never opens by itself.
+- Wars the player started never produce offers.
 
 ## 3. Rival news (`rivalNews.ts`)
 
@@ -89,6 +104,11 @@ In 400-tick runs on `living_pantheon`, Sylvan declared war on the player around 
 - **Races:** "Azurea reached Age IV before you." and "Azurea completed its Pantheon Wonder first…". Each fires once per era or wonder, only when the rival is ahead.
 - **Overtakes:** fires in population or territory, either direction, once one side leads by more than 5% (and at least 25 people or 1 town). An 8-tick cooldown per rival and metric stops two close civs swapping headlines every tick.
 - **New towns:** "Azurea founded a new town (4 in all)."
+- **War headlines** (needs `getAiCampaignInfo`, via `WorldState.campaignInfo`). Declarations, treaties, vassalage and the 25-tile alert are already written by the rivalry module and are not repeated.
+  - "Sylvan's army (14 units) is marching on Solaris." Needs 3+ units on a found land route. Warn for you, info for AI-vs-AI. Cooldown `ARMY_NEWS_COOLDOWN` (40 ticks) per army.
+  - "Sylvan's army was driven back from Azurea." When a march that lasted `ARMY_MIN_MARCH_TICKS` (6) ends while the war goes on. Not said when peace ended it. Same cooldown.
+  - "Your war with Sylvan has dragged on for 6 years." One line per war every `WAR_DRAG_INTERVAL` (72 ticks).
+  - State is the optional `armies` and `warMark` in `RivalNewsState`. The first run only records a baseline.
 - **Standings** every 40 ticks (~54 s at normal speed), e.g. "Standings: 1. Azurea 46,877 · 2. Sylvan 43,364 · 3. You 16,868". It was 12 ticks at first, but then it was a third of all chronicle lines and buried the war news.
 - **Score:** `rivalScore` = pop + 400×(era−1) + 0.25×knowledge + 120×towns + 500 for a wonder.
 - At most 2 items per tick.
@@ -111,7 +131,8 @@ The war code adds under 1 ms. At normal speed a world tick runs every 1.35 s, so
 - **AI too strong or too weak:** the `scale` table and `popPer*` values in `AI_GROWTH_CFG` (bigger numbers mean fewer services per person, so less growth), and `doubleBuildGold` / `tripleBuildGold`.
 - **More or fewer wars:** `declareThreshold`, `declareChance`, `rivalFocusGain`, and `doctrineGainMult` in `AI_RIVALRY_CFG`.
 - **Shorter or longer wars:** `exhaustionBase` and `exhaustionCasualtyMult`, `sueForPeaceStrengthRatio`, and `truceTicks`.
-- **News volume:** `STANDINGS_INTERVAL`, the overtake margin and cooldown, and the per-tick cap in `rivalNews.ts`.
+- **News volume:** `STANDINGS_INTERVAL`, the overtake margin and cooldown, the per-tick cap, `ARMY_NEWS_COOLDOWN`, `ARMY_MIN_UNITS` and `WAR_DRAG_INTERVAL` in `rivalNews.ts`.
+- **Peace offers:** `peaceOfferExpiryTicks`, `peaceRefuseCooldown`, `peaceRefusedExhaustion`, `indemnityBase`, `indemnityPerYear`, `indemnityMaxPurseShare` and `maxPeaceRefusals` in `AI_RIVALRY_CFG`.
 
 ## Follow-ups
 
@@ -119,5 +140,3 @@ The war code adds under 1 ms. At normal speed a world tick runs every 1.35 s, so
 - Naval invasions, so island maps get wars too.
 - Population levels off at ~13–15k once a civ has 5 full towns. Raising `maxTownHalls`, or letting towns build taller, would lift that ceiling.
 - Gold still piles up (130–150k by tick 300). Add a sink: AI wonders, mercenaries, or bribes for peace.
-- Rival news could report wars and armies on the march using `getAiCampaignInfo()`.
-- When an AI that started a war sues for peace or reaches exhaustion, the player's relation also returns to neutral. The player can re-declare. Consider a "refuse peace" choice.

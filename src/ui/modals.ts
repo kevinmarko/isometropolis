@@ -171,6 +171,8 @@ export class ModalsController {
   private dilemmaChoices = document.getElementById('dilemma-choices');
   private activeDilemmaId: string | null = null;
 
+  private peaceDialog = document.getElementById('peace-dialog') as HTMLDialogElement | null;
+
   private deps: ModalsDependencies;
 
   constructor(deps: ModalsDependencies) {
@@ -543,6 +545,48 @@ export class ModalsController {
         }
       });
     }
+  }
+
+  /** Show the pending peace offer (Accept / Refuse). Opened from the news ticker; never pops up by itself. */
+  public openPeaceOffer(): void {
+    const dlg = this.peaceDialog;
+    const state = this.deps.getState();
+    const offer = state.pendingPeaceOffer;
+    if (!dlg || !offer || dlg.open || document.querySelector('dialog[open]')) return;
+    const from = state.getCiv(offer.fromCivId);
+    const name = esc(from?.name ?? 'The enemy');
+    const desc = document.getElementById('peace-desc');
+    const terms = document.getElementById('peace-terms');
+    if (desc) {
+      desc.innerHTML =
+        offer.kind === 'sues'
+          ? `<strong>${name}</strong> is losing the war and sues for peace.`
+          : `<strong>${name}</strong> and your realm are both worn out. They propose a white peace.`;
+    }
+    if (terms) {
+      const secs = Math.max(0, Math.round((offer.expiresTick - state.totalTicks) * 1.35));
+      terms.innerHTML =
+        (offer.indemnity > 0 ? `Terms: they pay you <strong>${offer.indemnity} 🪙</strong>. ` : 'Terms: no payment either way. ') +
+        `A truce follows. If you refuse, the war continues. Unanswered, the offer is accepted in about ${secs} s.`;
+    }
+    const close = (): void => {
+      if (dlg.open) dlg.close('');
+    };
+    const accept = document.getElementById('btn-accept-peace');
+    const refuse = document.getElementById('btn-refuse-peace');
+    if (accept) {
+      accept.onclick = () => {
+        close();
+        if (state.acceptPeaceOffer()) this.deps.onStateMutated('Peace signed.', 'blessing');
+      };
+    }
+    if (refuse) {
+      refuse.onclick = () => {
+        close();
+        if (state.refusePeaceOffer()) this.deps.onStateMutated('Peace refused. The war goes on.', 'click');
+      };
+    }
+    dlg.showModal();
   }
 
   public isDilemmaActive(): boolean {

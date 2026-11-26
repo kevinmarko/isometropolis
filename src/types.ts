@@ -767,7 +767,7 @@ export interface NewsHeadline {
   text: string;
   severity: 'info' | 'good' | 'warn' | 'urgent' | 'deal';
   focusTile?: Coord;
-  actionKind?: 'petition' | 'route_query' | 'city_hall';
+  actionKind?: 'petition' | 'route_query' | 'city_hall' | 'peace';
 }
 
 export type BusinessDealId =
@@ -915,6 +915,24 @@ export interface AiWarRecord {
   enemyStartStrength: number;
   startCities: number;
   enemyStartCities: number;
+  /** Player peace offers only: number of times the player has refused this AI's offer in this war. */
+  peaceRefusals?: number;
+  /** Player peace offers only: no new offer before this world tick (set when the player refuses). */
+  peaceRefusedUntil?: number;
+}
+
+/** A computer civ at war with the player asks for peace (or is spent). Pending until accepted, refused or expired. */
+export interface PeaceOffer {
+  id: number;
+  /** The AI civ making the offer. */
+  fromCivId: number;
+  /** 'sues': it is losing badly and pays an indemnity. 'exhausted': both sides are spent, no payment. */
+  kind: 'sues' | 'exhausted';
+  /** Gold the AI hands over on acceptance (0 for 'exhausted'). */
+  indemnity: number;
+  createdTick: number;
+  /** World tick at which an unanswered offer is accepted automatically. */
+  expiresTick: number;
 }
 
 export interface AiRivalryState {
@@ -1164,6 +1182,7 @@ export interface WorldSnapshot {
   activeBridgeKind?: BridgeKind;
   autoApproveTunnels?: boolean;
   pendingPetition?: AdvisorPetition | null;
+  pendingPeaceOffer?: PeaceOffer | null;
   activeScenario?: ActiveScenarioState | null;
   activeRegionalBid?: ActiveRegionalBid | null;
   commuteStatsByCiv?: Record<number, CommuteStats>;
@@ -1205,6 +1224,7 @@ export interface WorldContext {
   activeDilemma?: CivicDilemma | null;
   resolvedDilemmaIds?: string[];
   pendingPetition?: AdvisorPetition | null;
+  pendingPeaceOffer?: PeaceOffer | null;
   activeScenario?: ActiveScenarioState | null;
   activeRegionalBid?: ActiveRegionalBid | null;
   newsFeed?: NewsHeadline[];

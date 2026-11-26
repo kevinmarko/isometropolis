@@ -18,6 +18,18 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     });
   }
 
+  const peace = ctx.pendingPeaceOffer;
+  if (peace) {
+    const from = ctx.getCiv(peace.fromCivId);
+    headlines.push({
+      id: `peace-${peace.id}`,
+      text: `🕊️ ${from?.name ?? 'An enemy'} asks for peace — Click to accept or refuse!`,
+      severity: 'urgent',
+      focusTile: from?.capital ?? undefined,
+      actionKind: 'peace',
+    });
+  }
+
   if (ctx.activeScenario && !ctx.activeScenario.completed) {
     const metCount = ctx.activeScenario.objectives.filter((o) => o.met).length;
     headlines.push({
