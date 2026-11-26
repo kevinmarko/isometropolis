@@ -99,6 +99,20 @@ export const AI_RIVALRY_CFG = {
   decisiveEnemyStrengthRatio: 0.2,
   decisiveMinWarTicks: 30,
 
+  // ---- Peace offers to the player (the player answers; AI-vs-AI peace is automatic) ----
+  /** An unanswered offer is accepted automatically after this many world ticks (the old automatic behaviour). */
+  peaceOfferExpiryTicks: 40,
+  /** After a refusal the AI does not offer again for this many ticks. */
+  peaceRefuseCooldown: 25,
+  /** A refusal drops the AI's exhaustion to this value, so it needs time to wear down again. */
+  peaceRefusedExhaustion: 60,
+  /** Indemnity paid by a suing AI: base + per year of war, scaled up by 50% per earlier refusal, capped by its purse. */
+  indemnityBase: 150,
+  indemnityPerYear: 60,
+  indemnityMaxPurseShare: 0.5,
+  /** Refusals after which a still-losing AI submits as the player's vassal instead of asking again. */
+  maxPeaceRefusals: 3,
+
   // ---- Campaigns ----
   /** Share of land combat units sent into the field by doctrine; at least `minHomeGuard` stay home. */
   fieldShare: { conquest: 0.8, balanced: 0.7, peaceful: 0.5 } as Record<CivDoctrine, number>,
@@ -189,6 +203,8 @@ export function cloneAiRivalryState(raw: unknown): AiRivalryState | undefined {
         enemyStartStrength: Math.max(0, finiteOr(w.enemyStartStrength, 0)),
         startCities: Math.max(0, Math.floor(finiteOr(w.startCities, 0))),
         enemyStartCities: Math.max(0, Math.floor(finiteOr(w.enemyStartCities, 0))),
+        ...(w.peaceRefusals !== undefined ? { peaceRefusals: Math.max(0, Math.floor(finiteOr(w.peaceRefusals, 0))) } : {}),
+        ...(w.peaceRefusedUntil !== undefined ? { peaceRefusedUntil: finiteOr(w.peaceRefusedUntil, 0) } : {}),
       };
     }
   }
@@ -703,7 +719,7 @@ export function declareAiWar(ctx: WorldContext, civ: Civilization, target: Civil
   );
 }
 
-function endWarBookkeeping(ctx: WorldContext, a: Civilization, b: Civilization): void {
+export function endWarBookkeeping(ctx: WorldContext, a: Civilization, b: Civilization): void {
   const until = ctx.totalTicks + AI_RIVALRY_CFG.truceTicks;
   for (const [self, other] of [
     [a, b],
@@ -730,6 +746,50 @@ export function makeAiPeace(ctx: WorldContext, a: Civilization, b: Civilization,
     ? `${suedBy.name} sued ${other.name} for peace after ${years} year${years === 1 ? '' : 's'} of war.`
     : `${a.name} and ${b.name} signed a peace treaty after ${years} year${years === 1 ? '' : 's'} of war.`;
   ctx.addChronicle(text, involvesPlayer ? 'good' : 'info', a.capital ?? b.capital ?? undefined);
+}
+
+/**
+ * An AI that started a war with the player asks for peace; the player answers (see peaceOffers.ts). No-op while an
+ * offer is pending or cooling down after a refusal. A still-losing AI that was refused `maxPeaceRefusals` times
+ * submits as the player's vassal instead.
+ */
+function proposePeaceToPlayer(
+  ctx: WorldContext,
+  civ: Civilization,
+  player: Civilization,
+  rec: AiWarRecord,
+  kind: 'sues' | 'exhausted'
+): void {
+  const cfg = AI_RIVALRY_CFG;
+  if (ctx.pendingPeaceOffer || ctx.totalTicks < (rec.peaceRefusedUntil ?? 0)) return;
+  const refusals = rec.peaceRefusals ?? 0;
+  if (kind === 'sues' && refusals >= cfg.maxPeaceRefusals) {
+    ctx.addChronicle(`${civ.name}, broken by repeated defeats, submits to you.`, 'good', civ.capital ?? undefined);
+    subjugateVassal(ctx, player.id, civ.id);
+    endWarBookkeeping(ctx, civ, player);
+    return;
+  }
+  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / 12));
+  const purse = Math.max(0, civ.gold) * cfg.indemnityMaxPurseShare;
+  const indemnity =
+    kind === 'sues'
+      ? Math.floor(Math.min(purse, (cfg.indemnityBase + cfg.indemnityPerYear * years) * (1 + 0.5 * refusals)))
+      : 0;
+  ctx.pendingPeaceOffer = {
+    id: ctx.nextId(),
+    fromCivId: civ.id,
+    kind,
+    indemnity,
+    createdTick: ctx.totalTicks,
+    expiresTick: ctx.totalTicks + cfg.peaceOfferExpiryTicks,
+  };
+  ctx.addChronicle(
+    kind === 'sues'
+      ? `${civ.name} begs for peace${indemnity > 0 ? `, offering ${indemnity} Gold` : ''}. Accept or refuse?`
+      : `${civ.name} is spent and proposes a white peace. Accept or refuse?`,
+    'urgent',
+    civ.capital ?? undefined
+  );
 }
 
 /** Make the AI's war records match its relations (wars started elsewhere, wars ended elsewhere). */
@@ -802,9 +862,11 @@ function evaluateWars(ctx: WorldContext, civ: Civilization, state: AiRivalryStat
     if (!canNegotiate) continue;
     const losingBadly = enStr > 0 && myStr < enStr * cfg.sueForPeaceStrengthRatio;
     if (losingBadly) {
-      makeAiPeace(ctx, civ, enemy, civ);
+      if (enemy.id === ctx.chosenCivId) proposePeaceToPlayer(ctx, civ, enemy, rec, 'sues');
+      else makeAiPeace(ctx, civ, enemy, civ);
     } else if (rec.exhaustion >= 100) {
-      makeAiPeace(ctx, civ, enemy, null);
+      if (enemy.id === ctx.chosenCivId) proposePeaceToPlayer(ctx, civ, enemy, rec, 'exhausted');
+      else makeAiPeace(ctx, civ, enemy, null);
     }
   }
 }

@@ -445,6 +445,10 @@ describe('AI rivalry: war end', () => {
     addTroops(a.w, 1, 12, { x: 60, y: 128 });
     declareAiWar(a.w, a.civ(3), a.civ(1), 'an old rivalry');
     for (let i = 0; i < AI_RIVALRY_CFG.minWarTicks + AI_RIVALRY_CFG.evalInterval; i++) tick(a.w, false);
+    // The player now gets an offer to accept or refuse (see warNews.test.ts); accepting signs the treaty.
+    expect(a.civ(3).relations[1]).toBe('war');
+    expect(a.w.pendingPeaceOffer?.fromCivId).toBe(3);
+    expect(a.w.acceptPeaceOffer()).toBe(true);
     expect(a.civ(3).relations[1]).toBe('neutral');
     expect(a.w.chronicle.some((e) => /Sylvan sued Solaris for peace/.test(e.text))).toBe(true);
 

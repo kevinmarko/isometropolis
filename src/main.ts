@@ -1185,6 +1185,8 @@ document.getElementById('ticker-track')?.addEventListener('click', (e) => {
     modals.openCityHall();
   } else if (act === 'petition') {
     modals.openOracles();
+  } else if (act === 'peace') {
+    modals.openPeaceOffer();
   }
   sound.playClick();
 });
