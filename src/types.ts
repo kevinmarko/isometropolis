@@ -1593,6 +1593,8 @@ export interface WorldContext {
   /** `topology: false` (internal): the change cannot alter rail topology, so skip the el-rail ramp gate bump. */
   markTileDirty?(x: number, y: number, topology?: boolean): void;
   recalculatePopAndCap(): void;
+  /** Population only (agents and residents); valid when no tile changed since the last recalculatePopAndCap. */
+  recalculatePopulation?(): void;
   previewToolDetails?(tool: ToolId, coords: Coord[]): ToolPreviewDetails;
   resolveCivicDilemma?(dilemmaId: string, choiceId: string): boolean | void;
   selectDeityAspect?(aspect: DeityAspectId): boolean | void;

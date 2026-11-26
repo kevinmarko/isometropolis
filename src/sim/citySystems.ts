@@ -457,9 +457,13 @@ const RENDER_CODE_LATE = 64;
  * stampTramRouteMasks). A tile whose code differs after the pass is marked dirty for the renderers. Fits in 6 bits.
  */
 function renderUtilityCode(t: Tile): number {
-  const p = t.powered;
+  return renderCodeOf(t.powered, t.missingUtility, t.hasBusStop);
+}
+
+/** `renderUtilityCode` from fields already read into locals (each Tile field read is a megamorphic lookup). */
+function renderCodeOf(p: boolean | undefined, mu: UtilityShortage | undefined, busStop: boolean | undefined): number {
   let code = p === true ? 2 : p === false ? 0 : 1;
-  switch (t.missingUtility) {
+  switch (mu) {
     case 'road':
       code += 4;
       break;
@@ -475,7 +479,7 @@ function renderUtilityCode(t: Tile): number {
     default:
       break;
   }
-  return t.hasBusStop ? code + 32 : code;
+  return busStop ? code + 32 : code;
 }
 
 /**
@@ -1632,31 +1636,42 @@ export function evaluateCitySystems(
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       const idx = rowBase + x;
-      prevRenderCode[idx] = renderUtilityCode(t);
+      // Each field is read once: every read here is a slow megamorphic lookup (tiles come in many shapes)
+      const oid = t.ownerCivId;
+      const st = t.structure;
+      const stopKind = t.manualStopKind;
+      const wasPowered = t.powered;
+      const wasMissing = t.missingUtility;
+      const hadBusStop = t.hasBusStop;
+      prevRenderCode[idx] = renderCodeOf(wasPowered, wasMissing, hadBusStop);
       if (t.roadConnected !== false) t.roadConnected = false;
       if (t.trafficLoad !== 0) t.trafficLoad = 0;
-      if (t.powered !== false) t.powered = false;
+      if (wasPowered !== false) t.powered = false;
       if (t.watered !== false) t.watered = false;
-      if (t.missingUtility !== 'none') t.missingUtility = 'none';
+      if (wasMissing !== 'none') t.missingUtility = 'none';
       if (t.transitCoverage !== 0) t.transitCoverage = 0;
       if (t.fireCoverage !== false) t.fireCoverage = false;
       if (t.safetyCoverage !== false) t.safetyCoverage = false;
       if (t.sanitationCoverage !== false) t.sanitationCoverage = false;
       if (t.educationAccess !== 0) t.educationAccess = 0;
-      const wantBusStop = t.manualStopKind === 'bus';
-      if (t.hasBusStop !== wantBusStop) t.hasBusStop = wantBusStop;
+      const wantBusStop = stopKind === 'bus';
+      if (hadBusStop !== wantBusStop) t.hasBusStop = wantBusStop;
       if (t.transferHub !== false) t.transferHub = false;
       if (t.roadWithin4 !== false) t.roadWithin4 = false;
-      if (t.manualStopKind && t.ownerCivId !== null && isRoadPassable(t)) {
-        stampField(x, y, 4, transitGrid, t.manualStopKind === 'tram' ? 66 : 58, t.ownerCivId);
-        if (t.manualStopKind === 'tram') {
-          const arr = manualTramStopsByCiv.get(t.ownerCivId) ?? [];
+      // isRoadPassable(t), inlined so the deck / tube are read once (the rail check below needs them too)
+      const deck = t.elevatedDeck;
+      const tube = t.tunnelTube;
+      const roadPassable = deck?.kind === 'highway' || tube?.kind === 'road' || isRoadPassable(st);
+      if (stopKind && oid !== null && roadPassable) {
+        stampField(x, y, 4, transitGrid, stopKind === 'tram' ? 66 : 58, oid);
+        if (stopKind === 'tram') {
+          const arr = manualTramStopsByCiv.get(oid) ?? [];
           arr.push(t);
-          manualTramStopsByCiv.set(t.ownerCivId, arr);
+          manualTramStopsByCiv.set(oid, arr);
         }
       }
 
-      if (t.elevation === 0 && t.terrain !== 'lava') {
+      if ((landBits[idx] & LAND_BIT_NOT_WATER) === 0) {
         t.watered = true;
         // Only shoreline water tiles (with at least one non-water 8-neighbor) need to seed the radial water BFS
         let isShore = false;
@@ -1685,13 +1700,11 @@ export function evaluateCitySystems(
           for (let dy = -1; dy <= 1 && !isShore; dy++) {
             const ny = y + dy;
             if (ny < 0 || ny >= MAP_SIZE) continue;
-            const nRow = tiles[ny];
             for (let dx = -1; dx <= 1; dx++) {
               if (dx === 0 && dy === 0) continue;
               const nx = x + dx;
               if (nx < 0 || nx >= MAP_SIZE) continue;
-              const nt = nRow[nx];
-              if (nt.elevation !== 0 || nt.terrain === 'lava') {
+              if ((landBits[ny * MAP_SIZE + nx] & LAND_BIT_NOT_WATER) !== 0) {
                 isShore = true;
                 break;
               }
@@ -1710,17 +1723,17 @@ export function evaluateCitySystems(
         t.watered = true;
       }
 
-      const hasOwner = t.ownerCivId !== null;
+      const hasOwner = oid !== null;
       if (hasOwner) {
         ownedTiles.push(t);
       } else {
         // Unowned freight-rail tiles (bridges, tunnels, crossings) for the supply-chain rail BFS. This runs on most of
         // the map, and tiles come in many shapes, so every property read here is a slow megamorphic lookup: read
-        // `structure` once (the first version re-read it up to six times), which cut this branch by about 40%.
+        // `structure` once (the first version re-read it up to six times), which cut this branch by about 40%. The
+        // structure, deck and tube are now read once at the top of the loop body.
         if (t.stockout) t.stockout = false;
         // The build-progress test comes last: buildProgress holds fractions (builder units add 20 * dt), so V8 keeps
         // it as a boxed double and reading it is one more memory access per tile; almost no tile here is rail.
-        const st = t.structure;
         if (
           (st === 'rail_track' ||
             st === 'rail_bridge' ||
@@ -1728,8 +1741,8 @@ export function evaluateCitySystems(
             st === 'grand_central' ||
             st === 'freight_depot' ||
             st === 'transit_portal' ||
-            t.elevatedDeck?.kind === 'el_rail' ||
-            t.tunnelTube?.kind === 'rail' ||
+            deck?.kind === 'el_rail' ||
+            tube?.kind === 'rail' ||
             t.hasRailCrossing) &&
           t.buildProgress >= 80
         ) {
@@ -1737,156 +1750,157 @@ export function evaluateCitySystems(
         }
       }
 
-      if (hasOwner || t.structure !== 'none' || t.hasSubwayStation || t.manualStopKind !== undefined) {
+      if (hasOwner || st !== 'none' || t.hasSubwayStation || stopKind !== undefined) {
         solverScanTiles.push(t);
       }
-      if (t.zone !== 'none' || (t.structure !== 'none' && t.structure !== 'ruins')) {
+      if (t.zone !== 'none' || (st !== 'none' && st !== 'ruins')) {
         if (isCityBlockTile(t)) {
           cityBlockSeeds.push(t);
         }
       }
 
-      if (t.waterPipe && t.ownerCivId !== null) {
+      const waterPipe = t.waterPipe;
+      if (waterPipe && oid !== null) {
         t.watered = true;
         waterRoadDist[idx] = 0;
-        waterRoadQueue.push({ x, y, dist: 0, civId: t.ownerCivId });
-        pushWaterSeed(x, y, t.ownerCivId, 4);
-        if (t.structure !== 'aqueduct') {
+        waterRoadQueue.push({ x, y, dist: 0, civId: oid });
+        pushWaterSeed(x, y, oid, 4);
+        if (st !== 'aqueduct') {
           stampField(x, y, 2, lvBonusGrid, 6);
         }
       }
 
-      const roadPassable = isRoadPassable(t);
       if (roadPassable) {
         roadLikeTiles.push(t);
       }
-      if (roadPassable || t.structure === 'pedestrian_street') {
+      if (roadPassable || st === 'pedestrian_street') {
         driveableTiles.push(t);
       }
-      if (t.structure === 'none') continue;
-      if (t.structure === 'aqueduct' && !t.waterPipe && t.buildProgress >= 80 && t.ownerCivId !== null) {
+      if (st === 'none') continue;
+      const bp = t.buildProgress;
+      if (st === 'aqueduct' && !waterPipe && bp >= 80 && oid !== null) {
         t.watered = true;
         waterRoadDist[idx] = 0;
-        waterRoadQueue.push({ x, y, dist: 0, civId: t.ownerCivId });
-        pushWaterSeed(x, y, t.ownerCivId, 4);
+        waterRoadQueue.push({ x, y, dist: 0, civId: oid });
+        pushWaterSeed(x, y, oid, 4);
       }
       if (isMultiTilePrimary(t)) {
         if (isMultiTile(t)) {
           multiTilePrimaries.push(t);
         }
-        if (t.ownerCivId !== null && t.buildProgress >= 100 && requiresRoadConnection(t.structure)) {
+        if (oid !== null && bp >= 100 && requiresRoadConnection(st)) {
           jobCheckTiles.push(t);
         }
       }
-      if (!isNetworkAnchor(t.structure)) {
+      if (!isNetworkAnchor(st)) {
         roadConnectCandidates.push(t);
       }
-      if (t.buildProgress < 80) continue;
+      if (bp < 80) continue;
 
-      const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
+      const owner = oid !== null ? civById.get(oid) : undefined;
       const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
       const cleanAirMult = (owner?.ordinances?.clean_air ? 0.58 : 1.0) * (district?.policies.ecoDistrict ? 0.55 : 1.0);
 
       if (
-        t.structure === 'town_hall' ||
-        t.structure === 'dock' ||
-        t.structure === 'ferry_terminal' ||
-        t.structure === 'airdock' ||
-        t.structure === 'transit_depot' ||
-        t.structure === 'metro_station' ||
-        t.structure === 'train_station' ||
-        t.structure === 'grand_central' ||
-        t.structure === 'spaceport' ||
+        st === 'town_hall' ||
+        st === 'dock' ||
+        st === 'ferry_terminal' ||
+        st === 'airdock' ||
+        st === 'transit_depot' ||
+        st === 'metro_station' ||
+        st === 'train_station' ||
+        st === 'grand_central' ||
+        st === 'spaceport' ||
         hasSubwayStation(t)
       ) {
         t.roadConnected = true;
-        roadQueue.push({ x, y, civId: t.ownerCivId });
+        roadQueue.push({ x, y, civId: oid });
       }
 
-      if (t.structure === 'canal' && t.buildProgress >= 80) {
+      if (st === 'canal' && bp >= 80) {
         t.watered = true;
         stampField(x, y, 2, lvBonusGrid, 10);
-        pushWaterSeed(x, y, t.ownerCivId, 3);
-      } else if (t.structure === 'drawbridge' && t.buildProgress >= 80) {
+        pushWaterSeed(x, y, oid, 3);
+      } else if (st === 'drawbridge' && bp >= 80) {
         t.watered = true;
         stampField(x, y, 2, lvBonusGrid, 4);
       }
 
-      if (t.structure === 'power_plant' && t.ownerCivId !== null) {
+      if (st === 'power_plant' && oid !== null) {
         t.powered = true;
         powerDist[idx] = 0;
-        powerRoadQueue.push({ x, y, dist: 0, civId: t.ownerCivId });
-        powerSeedList.push({ x, y, civId: t.ownerCivId, radMax: 4 });
+        powerRoadQueue.push({ x, y, dist: 0, civId: oid });
+        powerSeedList.push({ x, y, civId: oid, radMax: 4 });
       }
 
-      if (t.structure === 'transit_depot' && t.ownerCivId !== null) {
+      if (st === 'transit_depot' && oid !== null) {
         transitRoadDist[idx] = 0;
-        transitRoadQueue.push({ x, y, dist: 0, civId: t.ownerCivId });
+        transitRoadQueue.push({ x, y, dist: 0, civId: oid });
       }
 
       if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
 
-      if (t.ownerCivId !== null) {
+      if (oid !== null) {
         if (hasSubwayStation(t)) {
-          stampField(x, y, 6, transitGrid, 98, t.ownerCivId);
+          stampField(x, y, 6, transitGrid, 98, oid);
           stampField(x, y, 5, lvBonusGrid, 16);
-          const arr = metroStationsByCiv.get(t.ownerCivId) ?? [];
+          const arr = metroStationsByCiv.get(oid) ?? [];
           arr.push(t);
-          metroStationsByCiv.set(t.ownerCivId, arr);
+          metroStationsByCiv.set(oid, arr);
         }
-        if (t.structure === 'transit_depot') {
-          stampField(x, y, 4, transitGrid, 76, t.ownerCivId);
-          const arr = transitDepotsByCiv.get(t.ownerCivId) ?? [];
+        if (st === 'transit_depot') {
+          stampField(x, y, 4, transitGrid, 76, oid);
+          const arr = transitDepotsByCiv.get(oid) ?? [];
           arr.push(t);
-          transitDepotsByCiv.set(t.ownerCivId, arr);
-        } else if (t.structure === 'train_station' || t.structure === 'grand_central') {
-          stampField(x, y, t.structure === 'grand_central' ? 8 : 6, transitGrid, t.structure === 'grand_central' ? 96 : 88, t.ownerCivId);
-          stampField(x, y, t.structure === 'grand_central' ? 6 : 4, lvBonusGrid, t.structure === 'grand_central' ? 22 : 14);
-          const arr = trainStationsByCiv.get(t.ownerCivId) ?? [];
+          transitDepotsByCiv.set(oid, arr);
+        } else if (st === 'train_station' || st === 'grand_central') {
+          stampField(x, y, st === 'grand_central' ? 8 : 6, transitGrid, st === 'grand_central' ? 96 : 88, oid);
+          stampField(x, y, st === 'grand_central' ? 6 : 4, lvBonusGrid, st === 'grand_central' ? 22 : 14);
+          const arr = trainStationsByCiv.get(oid) ?? [];
           arr.push(t);
-          trainStationsByCiv.set(t.ownerCivId, arr);
-        } else if (t.structure === 'dock' || t.structure === 'ferry_terminal') {
-          if (t.structure === 'ferry_terminal') {
-            stampField(x, y, 5, transitGrid, 82, t.ownerCivId);
+          trainStationsByCiv.set(oid, arr);
+        } else if (st === 'dock' || st === 'ferry_terminal') {
+          if (st === 'ferry_terminal') {
+            stampField(x, y, 5, transitGrid, 82, oid);
             stampField(x, y, 4, lvBonusGrid, 14);
           }
-          const arr = ferryTerminalsByCiv.get(t.ownerCivId) ?? [];
+          const arr = ferryTerminalsByCiv.get(oid) ?? [];
           arr.push(t);
-          ferryTerminalsByCiv.set(t.ownerCivId, arr);
-        } else if (t.structure === 'cargo_seaport') {
+          ferryTerminalsByCiv.set(oid, arr);
+        } else if (st === 'cargo_seaport') {
           stampField(x, y, 3, pollGrid, 14 * cleanAirMult);
-          stampField(x, y, 4, transitGrid, 45, t.ownerCivId);
+          stampField(x, y, 4, transitGrid, 45, oid);
           stampField(x, y, 3, lvBonusGrid, 8);
-          const arr = seaportsByCiv.get(t.ownerCivId) ?? [];
+          const arr = seaportsByCiv.get(oid) ?? [];
           arr.push(t);
-          seaportsByCiv.set(t.ownerCivId, arr);
-        } else if (t.structure === 'freight_depot') {
+          seaportsByCiv.set(oid, arr);
+        } else if (st === 'freight_depot') {
           stampField(x, y, 3, pollGrid, 10 * cleanAirMult);
-          stampField(x, y, 4, transitGrid, 40, t.ownerCivId);
-          const arr = freightDepotsByCiv.get(t.ownerCivId) ?? [];
+          stampField(x, y, 4, transitGrid, 40, oid);
+          const arr = freightDepotsByCiv.get(oid) ?? [];
           arr.push(t);
-          freightDepotsByCiv.set(t.ownerCivId, arr);
-        } else if (t.structure === 'substation') {
-          const arr = substationsByCiv.get(t.ownerCivId) ?? [];
+          freightDepotsByCiv.set(oid, arr);
+        } else if (st === 'substation') {
+          const arr = substationsByCiv.get(oid) ?? [];
           arr.push(t);
-          substationsByCiv.set(t.ownerCivId, arr);
-        } else if (t.structure === 'fire_station') {
-          const arr = fireStationsByCiv.get(t.ownerCivId) ?? [];
+          substationsByCiv.set(oid, arr);
+        } else if (st === 'fire_station') {
+          const arr = fireStationsByCiv.get(oid) ?? [];
           arr.push(t);
-          fireStationsByCiv.set(t.ownerCivId, arr);
-        } else if (t.structure === 'police_station' || t.structure === 'citadel' || t.structure === 'courthouse') {
-          const arr = policeStationsByCiv.get(t.ownerCivId) ?? [];
+          fireStationsByCiv.set(oid, arr);
+        } else if (st === 'police_station' || st === 'citadel' || st === 'courthouse') {
+          const arr = policeStationsByCiv.get(oid) ?? [];
           arr.push(t);
-          policeStationsByCiv.set(t.ownerCivId, arr);
-        } else if (t.structure === 'recycling_center') {
-          const arr = recyclingByCiv.get(t.ownerCivId) ?? [];
+          policeStationsByCiv.set(oid, arr);
+        } else if (st === 'recycling_center') {
+          const arr = recyclingByCiv.get(oid) ?? [];
           arr.push(t);
-          recyclingByCiv.set(t.ownerCivId, arr);
+          recyclingByCiv.set(oid, arr);
         }
       }
 
       // Pollution emitters, scrubbers, education & land value stamps
-      switch (t.structure) {
+      switch (st) {
         case 'factory':
           stampField(x, y, 4, pollGrid, 62 * cleanAirMult);
           break;
@@ -1979,7 +1993,7 @@ export function evaluateCitySystems(
           break;
         case 'spaceport':
           stampField(x, y, 7, lvBonusGrid, 20);
-          stampField(x, y, 7, transitGrid, 72, t.ownerCivId);
+          stampField(x, y, 7, transitGrid, 72, oid);
           stampField(x, y, 12, eduGrid, 45);
           break;
         case 'shrine':
@@ -1995,7 +2009,7 @@ export function evaluateCitySystems(
           break;
         case 'poseidon_harbor':
           stampField(x, y, 6, lvBonusGrid, 36);
-          stampField(x, y, 6, transitGrid, 64, t.ownerCivId);
+          stampField(x, y, 6, transitGrid, 64, oid);
           break;
         case 'titan_foundry':
           stampField(x, y, 5, lvBonusGrid, 28);
@@ -2016,7 +2030,7 @@ export function evaluateCitySystems(
             stampField(x, y, rStyle === 'cobble' || rStyle === 'highway' ? 1 : 2, lvBonusGrid, sDef.lvBonus);
           }
           if (rStyle === 'bus_tram') {
-            stampField(x, y, 2, transitGrid, 38, t.ownerCivId);
+            stampField(x, y, 2, transitGrid, 38, oid);
           }
           break;
         }
@@ -2025,11 +2039,11 @@ export function evaluateCitySystems(
           stampField(x, y, 3, lvBonusGrid, 14);
           break;
         case 'parking_garage':
-          stampField(x, y, 3, transitGrid, 32, t.ownerCivId);
+          stampField(x, y, 3, transitGrid, 32, oid);
           stampField(x, y, 2, lvBonusGrid, 4);
           break;
         case 'transit_portal':
-          stampField(x, y, 4, transitGrid, 60, t.ownerCivId);
+          stampField(x, y, 4, transitGrid, 60, oid);
           break;
         case 'roundabout':
           stampField(x, y, 2, lvBonusGrid, 6);
@@ -3201,9 +3215,12 @@ export function evaluateCitySystems(
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       const idx = rowBase + x;
+      // structure / owner read once (megamorphic reads, see seedEmittersPass)
+      const st = t.structure;
+      const oid = t.ownerCivId;
       if (
-        t.structure === 'none' &&
-        t.ownerCivId === null &&
+        st === 'none' &&
+        oid === null &&
         !t.historic &&
         pollGrid[idx] === 0 &&
         transitGrid[idx] === 0 &&
@@ -3218,11 +3235,11 @@ export function evaluateCitySystems(
         if (markUtility) noteUtilityChange(t, x, y, idx);
         continue;
       }
-      const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
+      const owner = oid !== null ? civById.get(oid) : undefined;
       const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
       const ownerDeals = owner ? dealsByCiv.get(owner.id)! : null;
-      const dealPoll = ownerDeals && t.structure !== 'none' ? ownerDeals.pollDelta : 0;
-      const dealTransit = ownerDeals && t.structure !== 'none' ? Math.round(ownerDeals.transitBoost * 0.8) : 0;
+      const dealPoll = ownerDeals && st !== 'none' ? ownerDeals.pollDelta : 0;
+      const dealTransit = ownerDeals && st !== 'none' ? Math.round(ownerDeals.transitBoost * 0.8) : 0;
       const rawPoll = Math.round(pollGrid[idx] + dealPoll);
       const poll = rawPoll < 0 ? 0 : rawPoll > 100 ? 100 : rawPoll;
       // -0 (Math.round of a tiny negative stamp sum) is stored as +0: the same number to every reader (no code divides
@@ -3245,16 +3262,16 @@ export function evaluateCitySystems(
       const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
       const rawLv = Math.round(baseLv + lvCap + cleanAirBonus + districtLvBonus + historicBonus - poll * 0.55);
       t.landValue = rawLv < 5 ? 5 : rawLv > 100 ? 100 : rawLv;
-      if (t.structure !== 'none') {
+      if (st !== 'none') {
         t.missingUtility = computeTileMissingUtility(owner, t);
       }
       if (markUtility) noteUtilityChange(t, x, y, idx);
 
-      if (t.structure !== 'none' && t.buildProgress >= 40) {
+      if (st !== 'none' && t.buildProgress >= 40) {
         if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
         const { w: mw, h: mh } = getMultiTileSize(t);
         const areaScale = Math.min(6.5, 1 + (mw * mh - 1) * 0.42);
-        const tw = trafficWeightOf(t.structure, t.level) * areaScale;
+        const tw = trafficWeightOf(st, t.level) * areaScale;
         if (tw > 0) {
           adjRoads.length = 0;
           const yLo = y >= 2 ? y - 2 : 0;
@@ -3275,25 +3292,25 @@ export function evaluateCitySystems(
               const dFactor = dist <= 1 ? 1.0 : 0.42;
               rawTraffic[rt.y * MAP_SIZE + rt.x] += share * dFactor;
             }
-            if (t.ownerCivId !== null && adjRoads[0].roadConnected) {
-              const zCat = getStructureZoneCategory(t.structure);
+            if (oid !== null && adjRoads[0].roadConnected) {
+              const zCat = getStructureZoneCategory(st);
               const roadAnchor = { x: adjRoads[0].x, y: adjRoads[0].y };
-              if (zCat === 'residential' || t.structure === 'farm' || t.structure === 'mine' || t.structure === 'lumber_camp') {
-                const arr = tripOriginsByCiv.get(t.ownerCivId) ?? [];
+              if (zCat === 'residential' || st === 'farm' || st === 'mine' || st === 'lumber_camp') {
+                const arr = tripOriginsByCiv.get(oid) ?? [];
                 arr.push({ road: roadAnchor, weight: tw, transit: t.transitCoverage ?? 0 });
-                tripOriginsByCiv.set(t.ownerCivId, arr);
+                tripOriginsByCiv.set(oid, arr);
               } else if (
                 zCat === 'commercial' ||
                 zCat === 'industrial' ||
-                t.structure === 'dock' ||
-                t.structure === 'ferry_terminal' ||
-                t.structure === 'cargo_seaport' ||
-                t.structure === 'train_station' ||
-                t.structure === 'grand_central'
+                st === 'dock' ||
+                st === 'ferry_terminal' ||
+                st === 'cargo_seaport' ||
+                st === 'train_station' ||
+                st === 'grand_central'
               ) {
-                const arr = tripDestsByCiv.get(t.ownerCivId) ?? [];
+                const arr = tripDestsByCiv.get(oid) ?? [];
                 arr.push({ road: roadAnchor, weight: tw, transit: t.transitCoverage ?? 0 });
-                tripDestsByCiv.set(t.ownerCivId, arr);
+                tripDestsByCiv.set(oid, arr);
               }
             }
           }

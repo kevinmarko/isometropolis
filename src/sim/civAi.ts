@@ -1371,6 +1371,49 @@ export function placeAiStructure(ctx: WorldContext, civ: Civilization, site: Til
 const SITE_STAMP = new Uint32Array(MAP_SIZE * MAP_SIZE);
 const SITE_SHARED = new Float64Array(MAP_SIZE * MAP_SIZE);
 let siteStampCounter = 0;
+// Same-call memo for hasRoadNearby(..., 3): each tile's street test, and each column's 7-row window of it
+const ROAD_STAMP = new Uint32Array(MAP_SIZE * MAP_SIZE);
+const ROAD_FLAG = new Uint8Array(MAP_SIZE * MAP_SIZE);
+const ROAD_COL_STAMP = new Uint32Array(MAP_SIZE * MAP_SIZE);
+const ROAD_COL_ANY = new Uint8Array(MAP_SIZE * MAP_SIZE);
+
+/** hasRoadNearby(ctx, x, y, 3), answered from the per-call memo. The map does not change during a site search. */
+function hasRoadNearby3Memo(ctx: WorldContext, x: number, y: number, stamp: number): boolean {
+  const yLo = y >= 3 ? y - 3 : 0;
+  const yHi = y + 3 < MAP_SIZE ? y + 3 : MAP_SIZE - 1;
+  const xLo = x >= 3 ? x - 3 : 0;
+  const xHi = x + 3 < MAP_SIZE ? x + 3 : MAP_SIZE - 1;
+  const tiles = ctx.tiles;
+  for (let nx = xLo; nx <= xHi; nx++) {
+    const cIdx = y * MAP_SIZE + nx;
+    if (ROAD_COL_STAMP[cIdx] !== stamp) {
+      let any = 0;
+      for (let ny = yLo; ny <= yHi; ny++) {
+        const idx = ny * MAP_SIZE + nx;
+        if (ROAD_STAMP[idx] !== stamp) {
+          const t = tiles[ny][nx];
+          ROAD_FLAG[idx] =
+            isRoadPassable(t) ||
+            t.structure === 'town_hall' ||
+            t.structure === 'pedestrian_street' ||
+            t.structure === 'transit_depot' ||
+            t.structure === 'metro_station'
+              ? 1
+              : 0;
+          ROAD_STAMP[idx] = stamp;
+        }
+        if (ROAD_FLAG[idx] === 1) {
+          any = 1;
+          break;
+        }
+      }
+      ROAD_COL_ANY[cIdx] = any;
+      ROAD_COL_STAMP[cIdx] = stamp;
+    }
+    if (ROAD_COL_ANY[cIdx] === 1) return true;
+  }
+  return false;
+}
 
 /** The anchor-independent part of a site's score for `kind`, or -Infinity when the tile cannot take it. */
 function siteSharedScore(
@@ -1381,7 +1424,8 @@ function siteSharedScore(
   y: number,
   anchors: readonly { x: number; y: number }[],
   /** The kind needs a street and the capital has streets: the site must be within 3 tiles of one. */
-  nearStreets: boolean
+  nearStreets: boolean,
+  stamp: number
 ): number {
   const t = ctx.tiles[y][x];
   // Never build under an elevated deck (El-Hwy / el-rail)
@@ -1391,24 +1435,17 @@ function siteSharedScore(
   if (t.ownerCivId !== null && t.ownerCivId !== civ.id) return -Infinity;
   if (kind === 'town_hall') {
     if (t.ownerCivId !== null) return -Infinity;
-    const minHallDist = anchors.reduce(
-      (min, c) => Math.min(min, Math.hypot(c.x - x, c.y - y)),
-      Infinity
-    );
+    let minHallDist = Infinity;
+    for (const c of anchors) minHallDist = Math.min(minHallDist, Math.hypot(c.x - x, c.y - y));
     if (minHallDist < 8) return -Infinity;
   }
 
-  let nearWater = false;
-  for (const [wx, wy] of [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ]) {
-    if (inBounds(x + wx, y + wy) && ctx.tiles[y + wy][x + wx].elevation === 0) {
-      nearWater = true;
-    }
-  }
+  const tiles = ctx.tiles;
+  const nearWater =
+    (x + 1 < MAP_SIZE && tiles[y][x + 1].elevation === 0) ||
+    (x > 0 && tiles[y][x - 1].elevation === 0) ||
+    (y + 1 < MAP_SIZE && tiles[y + 1][x].elevation === 0) ||
+    (y > 0 && tiles[y - 1][x].elevation === 0);
 
   if (kind === 'dock' && !nearWater) return -Infinity;
   // Same placement rules as the player's decrees (engine.ts canPlaceDecreeAt / canPlaceMultiTileAt)
@@ -1422,7 +1459,7 @@ function siteSharedScore(
   const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
   if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') return -Infinity;
   // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
-  if (nearStreets && !hasRoadNearby(ctx, x, y, 3)) return -Infinity;
+  if (nearStreets && !hasRoadNearby3Memo(ctx, x, y, stamp)) return -Infinity;
 
   let score = -orthoBldgs * 8;
   if (t.ownerCivId === civ.id) score += 6;
@@ -1496,6 +1533,8 @@ export function findBuildSiteForCiv(
   siteStampCounter = (siteStampCounter + 1) >>> 0;
   if (siteStampCounter === 0) {
     SITE_STAMP.fill(0);
+    ROAD_STAMP.fill(0);
+    ROAD_COL_STAMP.fill(0);
     siteStampCounter = 1;
   }
   const stamp = siteStampCounter;
@@ -1513,7 +1552,7 @@ export function findBuildSiteForCiv(
         if (SITE_STAMP[idx] === stamp) {
           shared = SITE_SHARED[idx];
         } else {
-          shared = siteSharedScore(ctx, civ, kind, x, y, anchors, nearStreets);
+          shared = siteSharedScore(ctx, civ, kind, x, y, anchors, nearStreets, stamp);
           SITE_STAMP[idx] = stamp;
           SITE_SHARED[idx] = shared;
         }
@@ -4674,7 +4713,9 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     }
   }
   if (zonePioneersMovedIn) {
-    ctx.recalculatePopAndCap();
+    // Only residents changed since the full pass above, so housing caps and wonders stand
+    if (ctx.recalculatePopulation) ctx.recalculatePopulation();
+    else ctx.recalculatePopAndCap();
   }
   const postSystemsByCiv = evaluateCitySystems(ctx, { reuseBorders: true });
 

@@ -2447,7 +2447,6 @@ export class WorldState implements WorldContext {
   }
 
   public recalculatePopAndCap(): void {
-    const agentsByCiv = new Map<number, number>();
     // getCiv() is a linear find; this runs for every built tile, so look civs up by id once (first match wins, as
     // in getCiv).
     const civById = new Map<number, Civilization>();
@@ -2455,7 +2454,6 @@ export class WorldState implements WorldContext {
       civ.housingCap = 0;
       civ.population = 0;
       civ.wonderBuilt = false;
-      agentsByCiv.set(civ.id, 0);
       if (!civById.has(civ.id)) civById.set(civ.id, civ);
     }
 
@@ -2518,7 +2516,13 @@ export class WorldState implements WorldContext {
         if (t.structure === 'wonder') civ.wonderBuilt = true;
       }
     }
+    this.recalculatePopulation();
+  }
 
+  /** The agents-and-residents half of recalculatePopAndCap, for when no tile changed since the last full pass. */
+  public recalculatePopulation(): void {
+    const agentsByCiv = new Map<number, number>();
+    for (const civ of this.civs) agentsByCiv.set(civ.id, 0);
     for (const u of this.units) {
       if (u.hp <= 0 || u.civId === null) continue;
       if (
