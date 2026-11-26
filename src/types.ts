@@ -1577,6 +1577,8 @@ export interface WorldContext {
   destroyStructureAt(x: number, y: number, leaveRuins?: boolean): void;
   markTileDirty?(x: number, y: number): void;
   recalculatePopAndCap(): void;
+  /** Population only (agents and residents); valid when no tile changed since the last recalculatePopAndCap. */
+  recalculatePopulation?(): void;
   previewToolDetails?(tool: ToolId, coords: Coord[]): ToolPreviewDetails;
   resolveCivicDilemma?(dilemmaId: string, choiceId: string): boolean | void;
   selectDeityAspect?(aspect: DeityAspectId): boolean | void;

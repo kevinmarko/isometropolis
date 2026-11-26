@@ -2389,19 +2389,19 @@ export class WorldState implements WorldContext {
   }
 
   public recalculatePopAndCap(): void {
-    const agentsByCiv = new Map<number, number>();
     for (const civ of this.civs) {
       civ.housingCap = 0;
       civ.population = 0;
       civ.wonderBuilt = false;
-      agentsByCiv.set(civ.id, 0);
     }
 
     for (let y = 0; y < MAP_SIZE; y++) {
+      const row = this.tiles[y];
       for (let x = 0; x < MAP_SIZE; x++) {
-        const t = this.tiles[y][x];
+        const t = row[x];
+        if (t.ownerCivId === null || t.structure === 'none') continue; // most tiles: skip before the zone lookup
         const isRci = getStructureZoneCategory(t.structure) !== 'none';
-        if (t.ownerCivId === null || t.structure === 'none' || (!isRci && t.buildProgress < 100)) continue;
+        if (!isRci && t.buildProgress < 100) continue;
         if (
           (isMultiTile2x2(t.structure) ||
             getFixedMultiTileDims(t.structure) !== null ||
@@ -2453,7 +2453,13 @@ export class WorldState implements WorldContext {
         if (t.structure === 'wonder') civ.wonderBuilt = true;
       }
     }
+    this.recalculatePopulation();
+  }
 
+  /** The agents-and-residents half of recalculatePopAndCap, for when no tile changed since the last full pass. */
+  public recalculatePopulation(): void {
+    const agentsByCiv = new Map<number, number>();
+    for (const civ of this.civs) agentsByCiv.set(civ.id, 0);
     for (const u of this.units) {
       if (u.hp <= 0 || u.civId === null) continue;
       if (
