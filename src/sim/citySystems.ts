@@ -28,7 +28,9 @@ import {
   type CivLaborInput,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
+import { evaluateUtilityPeakCrises } from './gridCrises.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
+import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { getDistrictStreetReliefMult } from './transitEconomics.ts';
 import {
   BorderEdgeConnection,
@@ -1236,6 +1238,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
 
 interface CivAccum {
   factionScan: CivFactionTileScan;
+  civOwnedTiles: Tile[];
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -1375,6 +1378,7 @@ export function evaluateCitySystems(
   const roadConnectCandidates: Tile[] = [];
   const jobCheckTiles: Tile[] = [];
   const ownedTiles: Tile[] = [];
+  const unownedRailTiles: Tile[] = [];
   const roadLikeTiles: Tile[] = [];
   const driveableTiles: Tile[] = [];
   const solverScanTiles: Tile[] = [];
@@ -1526,6 +1530,22 @@ export function evaluateCitySystems(
       const hasOwner = t.ownerCivId !== null;
       if (hasOwner) {
         ownedTiles.push(t);
+      } else {
+        if (t.stockout) t.stockout = false;
+        if (
+          t.buildProgress >= 80 &&
+          (t.structure === 'rail_track' ||
+            t.structure === 'rail_bridge' ||
+            t.structure === 'train_station' ||
+            t.structure === 'grand_central' ||
+            t.structure === 'freight_depot' ||
+            t.structure === 'transit_portal' ||
+            t.elevatedDeck?.kind === 'el_rail' ||
+            t.tunnelTube?.kind === 'rail' ||
+            Boolean(t.hasRailCrossing))
+        ) {
+          unownedRailTiles.push(t);
+        }
       }
 
       if (hasOwner || t.structure !== 'none' || t.hasSubwayStation || t.manualStopKind !== undefined) {
@@ -3186,6 +3206,7 @@ export function evaluateCitySystems(
     if (!civ.isAlive) continue;
     accumMap.set(civ.id, {
       factionScan: createFactionTileScan(),
+      civOwnedTiles: [],
       jobsAvailable: 0,
       resCount: 0,
       comCount: 0,
@@ -3238,6 +3259,7 @@ export function evaluateCitySystems(
     const t = ownedTiles[oi];
     const acc = accumMap.get(t.ownerCivId!);
     if (!acc) continue;
+    acc.civOwnedTiles.push(t);
     accumulateFactionTileScan(acc.factionScan, t);
 
       if (t.districtId) {
@@ -3504,12 +3526,18 @@ export function evaluateCitySystems(
     const deliveryStockBoost = (avgRetailStock / 100) * 0.12;
     const crimeDrag = avgCrime >= 65 ? 0.8 : 1.0;
     const maxRetailCap = nightMods.commercialNightMult > 1 ? 1.55 : 1.42;
+    const spReport = evaluateSpatialSupplyChain(ctx, civ, {
+      civOwnedTiles: acc.civOwnedTiles,
+      unownedRailTiles,
+    });
+    civ.supplyChainReport = spReport;
     const retailMult = Number(
       clamp(
         (0.72 + Math.min(1.3, acc.goodsProduced / goodsDemanded) * 0.28 + nightBoost + deliveryStockBoost) *
           crimeDrag *
-          nightMods.commercialNightMult,
-        0.58,
+          nightMods.commercialNightMult *
+          spReport.spatialSupplyMult,
+        0.55,
         maxRetailCap
       ).toFixed(2)
     );
@@ -3530,17 +3558,27 @@ export function evaluateCitySystems(
     const avgPollution =
       acc.landTileCount > 0 ? Math.round(acc.pollSum / acc.landTileCount) : 0;
 
+    const waterStageActive = civ.era >= 2 && civ.population >= 24;
+    const powerStageActive = civ.era >= 3 && civ.population >= 40;
     const utilBudgetMult = getDepartmentBudgetMult(civ, 'utilities');
     const powerDemand = Number(
       (Math.max(1, acc.rawPowerDemandUnits) * seasonMods.powerDemandMult * nightMods.powerDemandMult).toFixed(1)
     );
-    const powerCapacity = Number((acc.powerPlants * (45 + civ.era * 12) * utilBudgetMult).toFixed(1));
-    const powerLoadPct =
-      powerCapacity > 0
-        ? Math.round((powerDemand / powerCapacity) * 100)
-        : acc.buildingsTotal > 0
-          ? 100
-          : 0;
+    const basePowerCapacity = Number((acc.powerPlants * (45 + civ.era * 12) * utilBudgetMult).toFixed(1));
+    const peakReport = evaluateUtilityPeakCrises(ctx, civ, {
+      basePowerCapacity,
+      powerDemand,
+      powerPlants: acc.powerPlants,
+      powerStageActive,
+      buildingsTotal: acc.buildingsTotal,
+      wateredBuildings: acc.wateredBuildings,
+      unwateredBuildings: acc.unwateredBuildings,
+      utilBudgetMult,
+      ownedTiles: acc.civOwnedTiles,
+    });
+    civ.utilityPeakReport = peakReport;
+    const powerCapacity = peakReport.effectivePowerCap;
+    const powerLoadPct = peakReport.powerLoadPct;
 
     const neighborContracts = evaluateNeighborContracts(borderConnections, civ, {
       goodsProduced: acc.goodsProduced,
@@ -3599,8 +3637,6 @@ export function evaluateCitySystems(
 
     const totalShortages =
       acc.unroadedBuildings + acc.unwateredBuildings + acc.unpoweredBuildings + acc.joblessBuildings;
-    const waterStageActive = civ.era >= 2 && civ.population >= 24;
-    const powerStageActive = civ.era >= 3 && civ.population >= 40;
     const districtCount = ctx.districts.filter((d) => d.civId === civ.id).length;
     const civBorderCount = borderConnections.filter((c) => c.civId === civ.id).length;
 
