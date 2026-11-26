@@ -6426,6 +6426,8 @@ export class WorldState implements WorldContext {
       borderConnections: this.borderConnections,
       activeDilemma: this.activeDilemma,
       resolvedDilemmaIds: this.resolvedDilemmaIds,
+      // Rival-news bookkeeping (what was already announced). Plain JSON; older saves lack it and start fresh.
+      rivalNews: this.rivalNews,
       pendingPetition: this.pendingPetition,
       pendingPeaceOffer: this.pendingPeaceOffer,
       activeScenario: this.activeScenario,
