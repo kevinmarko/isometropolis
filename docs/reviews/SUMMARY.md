@@ -40,3 +40,19 @@ These are read-only reviews of the merged PRs, covering bugs, loading speed, eff
 - **#6 Umbrellas:** they flip for the whole crowd in a single frame and cast no shadow. Sitters also appear in parks that are still under construction.
 - **#1 Units:** the classic `addHumanoidBase` path is dead code, the kraken limbs all roll, and the warship oar animation is sub-pixel.
 - **#2 Overlays and tooling:** a stale overlay tint shows for about 176 ms when re-enabled, and visual-regress uses a fixed 4.5 s sleep.
+
+## Round 2: PRs #13, #18, #19, #20
+
+| PR | Area | Blocking | Should-fix | Nice-to-have | Status |
+|---|---|---|---|---|---|
+| #13 | Competitive AI, AI highways/landmarks, lighthouse | 0 | 5 | 7 | Fixes in progress (see pr13-review.md Resolution) |
+| #18 | Industrial and port variety | 0 | 1 | 6 | ✅ Fixed: LOD-aware test, 12.8 s to 0.5 s (c62b6d7) |
+| #19 | UX review fixes (picking, tint cache) | 0 | 1 | 6 | ✅ Fixed: per-block cache invalidation, 77% hit rate in a running sim (c62b6d7) |
+| #20 | Monster era variants | 0 | 0 | 6 | Nothing to fix |
+
+#13 should-fix findings:
+1. Player auto-build stalls on the shared landmark wishlist.
+2. "One of each" landmarks get built 2–3 times.
+3. A 30-Gold gift ends any AI-declared war.
+4. The tick is 60–70% slower (AI site search).
+5. The showcase is attacked about 60 s into a new game.
