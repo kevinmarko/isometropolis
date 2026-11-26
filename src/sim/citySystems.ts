@@ -336,7 +336,10 @@ function tramStepBit(p: Coord, q: Coord | undefined): number {
   return q.y < p.y ? 1 : q.x > p.x ? 2 : q.y > p.y ? 4 : 8;
 }
 
-/** Cheap numeric hash of what the transit renderers show per line: id, colour, fleet, stops, path and crowding. */
+/**
+ * Cheap numeric hash of what the transit renderers show per line: id, mode, endpoints, colour, fleet, stops, path,
+ * crowding and the custom-edited flag (the 3D vehicle layer rebuilds its line splines from exactly these).
+ */
 function transitLinesSignature(lines: readonly TransitLine[] | undefined): number {
   let h = lines?.length ?? 0;
   if (!lines) return h;
@@ -348,6 +351,11 @@ function transitLinesSignature(lines: readonly TransitLine[] | undefined): numbe
     for (let i = 0; i < l.id.length; i++) mix(l.id.charCodeAt(i));
     const c = l.color ?? '';
     for (let i = 0; i < c.length; i++) mix(c.charCodeAt(i));
+    const mode: string = l.mode ?? '';
+    for (let i = 0; i < mode.length; i++) mix(mode.charCodeAt(i));
+    mix((l.from?.x ?? -1) * 997 + (l.from?.y ?? -1));
+    mix((l.to?.x ?? -1) * 997 + (l.to?.y ?? -1));
+    mix(l.customEdited ? 1 : 0);
     mix(l.fleetSize ?? 1);
     mix(l.overcrowded ? 1 : 0);
     mix(l.stops?.length ?? 0);
