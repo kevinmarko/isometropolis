@@ -1,4 +1,4 @@
-import { TRANSIT_MODE_ICON, transitLineColor } from '../render3d/dynamic/transitService.ts';
+import { TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/dynamic/transitService.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
 import { CitySystemsReport, ORDINANCE_DEFS } from '../sim/citySystems.ts';
 import {
@@ -1008,7 +1008,9 @@ export class ModalsController {
                 const hasHubBonus = (l.stationTransferBonus ?? 0) > 0 || Boolean(l.isTransferHub);
                 const label = l.name ?? `${l.mode.toUpperCase()} (${l.from.x},${l.from.y}→${l.to.x},${l.to.y})`;
                 const lineCol = transitLineColor(l);
-                const routed = Boolean(l.path && l.path.length >= 2);
+                // A failed routing falls back to the two anchors as the path, so test the real route, not the path length
+                const routed =
+                  l.mode === 'ferry' ? Boolean(l.path && l.path.length >= 2) : planLineRoute(l, state.tiles) !== null;
                 const stopCount = (l.stops?.length ?? 0) + 2;
                 const routeInfo = routed
                   ? `${l.path!.length} tiles · ${stopCount} stops`

@@ -236,16 +236,6 @@ export function scanTransboundaryPollution(tiles: Tile[][]): {
 
 export const SANCTION_TRADE_ROUTE_MULT = 0.35;
 
-const builtSanctionedPairs = new Set<string>();
-const routeSanctionState = new WeakMap<
-  import('../types.ts').TradeRoute,
-  { sanctioned: boolean; unsanctionedGold: number }
->();
-
-function sanctionPairKey(idA: number, idB: number): string {
-  return idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`;
-}
-
 export function isSanctionActiveBetween(a: Civilization, b: Civilization): boolean {
   return Boolean(
     a.diplomacyStandings?.[b.id]?.sanctionActive ||
@@ -260,25 +250,14 @@ export function syncSanctionedTradeRoutes(ctx: Pick<WorldContext, 'tradeRoutes' 
     const b = ctx.getCiv(route.toCivId);
     if (!a || !b) continue;
     const sanctionedNow = isSanctionActiveBetween(a, b);
-    let state = routeSanctionState.get(route);
-    if (!state) {
-      const pKey = sanctionPairKey(a.id, b.id);
-      const alreadyBaked = route.id.startsWith('ext-') && builtSanctionedPairs.has(pKey);
-      state = {
-        sanctioned: alreadyBaked,
-        unsanctionedGold: alreadyBaked
-          ? route.goldPerTick / SANCTION_TRADE_ROUTE_MULT
-          : route.goldPerTick,
-      };
-      routeSanctionState.set(route, state);
-    }
-    if (sanctionedNow && !state.sanctioned) {
-      state.unsanctionedGold = route.goldPerTick;
-      route.goldPerTick = Number((state.unsanctionedGold * SANCTION_TRADE_ROUTE_MULT).toFixed(1));
-      state.sanctioned = true;
-    } else if (!sanctionedNow && state.sanctioned) {
-      route.goldPerTick = Number(state.unsanctionedGold.toFixed(1));
-      state.sanctioned = false;
+    // The pre-sanction gold lives on the route (and in saves), so a reload or a fresh WorldState can't
+    // re-apply the cut to an already-cut route or forget the value to restore.
+    if (sanctionedNow && route.unsanctionedGoldPerTick === undefined) {
+      route.unsanctionedGoldPerTick = route.goldPerTick;
+      route.goldPerTick = Number((route.goldPerTick * SANCTION_TRADE_ROUTE_MULT).toFixed(1));
+    } else if (!sanctionedNow && route.unsanctionedGoldPerTick !== undefined) {
+      route.goldPerTick = Number(route.unsanctionedGoldPerTick.toFixed(1));
+      delete route.unsanctionedGoldPerTick;
     }
   }
 }
@@ -290,9 +269,6 @@ export function getBilateralTradeMultiplier(a: Civilization, b: Civilization): n
   const sanction = Boolean(stAB?.sanctionActive || stBA?.sanctionActive);
   const compact = Boolean(stAB?.sisterCityCompact || stBA?.sisterCityCompact);
   const avgTrust = ((stAB?.trust ?? 55) + (stBA?.trust ?? 55)) * 0.5;
-  const pKey = sanctionPairKey(a.id, b.id);
-  if (sanction) builtSanctionedPairs.add(pKey);
-  else builtSanctionedPairs.delete(pKey);
 
   let mult = 1.0;
   if (embargo) mult *= 0.55;

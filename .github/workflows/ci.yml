@@ -2,7 +2,8 @@
 #
 # - "Build and fast tests" (~2.5 min): `npm run build` is `tsc --noEmit && vite build`, so it covers the type check
 #   (vitest strips types without checking them, so tests alone would miss type errors), then `npm run test:fast`
-#   (everything except the HEAVY_TESTS in vitest.config.ts). Quick feedback.
+#   (everything except the HEAVY_TESTS in vitest.config.ts). Quick feedback. Like the full-suite job, it sets
+#   TEST_TIMEOUT_MS to 45 s, because the runner is ~2.2x slower than the machine the 15 s default was tuned on.
 # - "Full test suite" (~6 min): `vitest run --project heavy`, only the HEAVY_TESTS (E2E / simulation / whole-map
 #   files). The fast project runs once, in the job above, so together the two jobs cover every test file exactly once
 #   (vitest.config.ts checks when it loads that no test file falls outside both). `npm test` still runs both projects
@@ -52,6 +53,11 @@ jobs:
 
       - name: Fast tests
         run: npm run test:fast
+        env:
+          # Same scaling as the full-suite job below: the 15 s default is tuned for a 4-core dev machine, and this
+          # 2-vCPU runner runs each test ~2.2x slower. The slowest fast tests take ~7 s on a 2-core machine (~15 s
+          # here), so with the default a different few tests timed out on each run.
+          TEST_TIMEOUT_MS: 45000
 
   full:
     name: Full test suite

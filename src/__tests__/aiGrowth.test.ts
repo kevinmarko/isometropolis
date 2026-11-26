@@ -650,10 +650,14 @@ describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
     }
   };
 
-  beforeAll(() => {
+  // async with a yield per tick: 300 synchronous ticks blocked the worker's event loop for ~86 s on a 2-core machine,
+  // past vitest's fixed 60 s worker RPC timeout ("Timeout calling onTaskUpdate"). The afterEach yield in
+  // src/test/vitestSetup.ts runs between tests, never inside a hook, and a hook's time is not in any test's duration.
+  beforeAll(async () => {
     w = new WorldState('living_pantheon', 2026);
     let parks = playerPlacements(w, 0).parks;
     for (let i = 0; i < 300; i++) {
+      await yieldToEventLoop();
       w.stepWorldTick();
       const p = playerPlacements(w, parks);
       playerBuilds += p.placed;

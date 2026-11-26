@@ -21,6 +21,8 @@ const TC = {
 /** Lift of the tram bed and rail strips above the road surface. */
 export const TRAM_BED_Y = 0.0062;
 export const TRAM_RAIL_Y = 0.0076;
+/** Cap on the extra curvature-proportional lift of interior tram track points. */
+const TRAM_SLOPE_LIFT_MAX = 0.02;
 
 const EDGE: Record<number, [number, number]> = {
   [TRAM_N]: [0.5, 0],
@@ -73,6 +75,13 @@ export function emitTramwayTile(ctx: ChunkBuildContext, tx: number, ty: number, 
 
   for (const local of tramCentrePaths(mask)) {
     const centre: V3[] = local.map(([lx, lz]) => [tx + lx, yAt(tx + lx, ty + lz), ty + lz]);
+    // The road ribbon interpolates linearly between its own vertices, so on a curved slope it can rise above our
+    // sampled points. Lift interior points by the second difference (the chord-sag bound); endpoints stay put so
+    // neighbouring tiles still meet at the shared edge.
+    const ys = centre.map((p) => p[1]);
+    for (let i = 1; i < centre.length - 1; i++) {
+      centre[i][1] += Math.min(TRAM_SLOPE_LIFT_MAX, Math.abs(ys[i - 1] - 2 * ys[i] + ys[i + 1]) * 0.5);
+    }
     for (const side of [-1, 1]) {
       const track = offsetPolyline(centre, () => side * TRAM_TRACK_OFFSET);
       // Bed and rails sit above everything the street draws (cobble pavers reach +0.004, zebra stripes +0.005),

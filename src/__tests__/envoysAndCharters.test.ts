@@ -4,6 +4,7 @@ import {
   computeRegionalCompetition,
   getStandingWith,
   stepDiplomacyAndCompetitionTick,
+  syncSanctionedTradeRoutes,
 } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { evaluateWorldTension } from '../sim/worldTension.ts';
@@ -264,6 +265,43 @@ describe('Wave 3: Envoy Operations, Trade Sanctions & Colony Charters', () => {
     expect(offRes.ok).toBe(true);
     expect(offRes.sanctionActive).toBe(false);
     expect(getActiveSanctionEffects(chosen).activeSanctionCount).toBe(1);
+  });
+
+  it('sanctioned route gold survives save/load and route rebuilds without a second cut (PR #29 re-review)', () => {
+    const world = new WorldState();
+    world.infiniteMana = false;
+    const chosen = world.getChosenCiv();
+    const rival = world.civs.find((c) => c.id !== chosen.id && c.isAlive)!;
+    world.setDiplomacy(chosen.id, rival.id, 'trade');
+    world.rebuildTradeRoutes();
+    const findRoute = (w: WorldState) =>
+      w.tradeRoutes.find(
+        (r) =>
+          (r.fromCivId === chosen.id && r.toCivId === rival.id) ||
+          (r.fromCivId === rival.id && r.toCivId === chosen.id)
+      )!;
+    const fullGold = findRoute(world).goldPerTick;
+    expect(fullGold).toBeGreaterThan(0);
+    const cutGold = Number((fullGold * 0.35).toFixed(1));
+
+    toggleTradeSanction(world, rival.id);
+    expect(findRoute(world).goldPerTick).toBeCloseTo(cutGold, 1);
+
+    // Reload: the cut must not be applied again, and lifting must restore the full value.
+    const loaded = WorldState.deserialize(world.serialize());
+    syncSanctionedTradeRoutes(loaded);
+    expect(findRoute(loaded).goldPerTick).toBeCloseTo(cutGold, 1);
+    toggleTradeSanction(loaded, rival.id);
+    expect(findRoute(loaded).goldPerTick).toBeCloseTo(fullGold, 1);
+
+    // A rebuild while sanctioned bakes the cut in and records the full value to restore.
+    toggleTradeSanction(world, rival.id); // lift
+    toggleTradeSanction(world, rival.id); // impose again
+    world.rebuildTradeRoutes();
+    syncSanctionedTradeRoutes(world);
+    expect(findRoute(world).goldPerTick).toBeCloseTo(cutGold, 1);
+    toggleTradeSanction(world, rival.id);
+    expect(findRoute(world).goldPerTick).toBeCloseTo(fullGold, 1);
   });
 
   it('ends a sanction when its target falls, and can still lift one held against a dead realm', () => {

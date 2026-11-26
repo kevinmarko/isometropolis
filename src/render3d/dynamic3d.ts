@@ -29,6 +29,7 @@ import { PedestrianManager } from './dynamic/pedestrians.ts';
 import { BirdFlocks } from './dynamic/birds.ts';
 import { BoatFleet } from './dynamic/boats.ts';
 import { LighthouseBeams } from './dynamic/lighthouseBeams.ts';
+import { markUsedRange } from './instanceUpload.ts';
 
 export class DynamicLayer3D {
   private readonly root = new THREE.Group();
@@ -240,12 +241,13 @@ export class DynamicLayer3D {
       inst.count = count;
       inst.visible = count > 0;
       if (count > 0) {
-        inst.instanceMatrix.needsUpdate = true;
+        // Upload only the used prefix of each instance buffer, not the whole pool capacity
+        markUsedRange(inst.instanceMatrix, count);
         if (ARCHETYPE_ANIMATED[id]) {
-          this.swingAttrs[id].needsUpdate = true;
+          markUsedRange(this.swingAttrs[id], count);
         }
         if (ARCHETYPE_TINTABLE[id] && inst.instanceColor) {
-          inst.instanceColor.needsUpdate = true;
+          markUsedRange(inst.instanceColor, count);
         }
       }
     }

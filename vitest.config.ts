@@ -30,8 +30,9 @@ const MAX_WORKERS = Math.max(1, Math.min(4, availableParallelism()));
 /**
  * Default per-test timeout. 15 s is tuned for a 4-core dev machine; tests that are slow by design pass their own
  * (see src/__tests__/support/timeouts.ts). Set TEST_TIMEOUT_MS to scale it for a slower machine: CI's full-suite job
- * uses 45 s because GitHub's 2-vCPU runner runs each test ~2.2x slower (e.g. e2e_expansion T4-10: ~10 s locally,
- * ~23 s there). The timeout is a hard per-test ceiling, not just a hang detector: vitest also fails a synchronous
+ * and fast-tests jobs both use 45 s because GitHub's 2-vCPU runner runs each test ~2.2x slower (e.g. e2e_expansion
+ * T4-10: ~10 s locally, ~23 s there; with 15 s the fast job lost a different few tests to timeouts on each run).
+ * The timeout is a hard per-test ceiling, not just a hang detector: vitest also fails a synchronous
  * test that overruns it, after the test finishes (the runner checks `now() - startTime >= timeout`). That is why a
  * 15 s default flaked on slow machines. The perf budgets are still checked by their own tests. Kept here rather than
  * as a --testTimeout flag in package.json because a repeated CLI flag could not override it (see MAX_WORKERS).

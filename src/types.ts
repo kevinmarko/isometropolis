@@ -1410,6 +1410,8 @@ export interface TradeRoute {
   mode: TradeRouteMode;
   goldPerTick: number;
   active: boolean;
+  /** Route gold before a trade sanction's 0.35x cut; set only while the sanction is applied. Saved with the route. */
+  unsanctionedGoldPerTick?: number;
 }
 
 export type VictoryType = 'wonder' | 'faith_culture' | 'diplomatic' | 'conquest';
@@ -1536,6 +1538,8 @@ export interface WorldContext {
   tradeRoutes: TradeRoute[];
   districts: CityDistrict[];
   transitLines: TransitLine[];
+  /** Bumped when transit lines are created, edited, recoloured, re-routed or deleted (see WorldState). */
+  transitLinesVersion?: number;
   activeDistrictId: number | null;
   relics: WarRelicState[];
   invasions: InvasionEvent[];

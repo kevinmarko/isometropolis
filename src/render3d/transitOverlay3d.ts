@@ -45,6 +45,36 @@ export function transitOverlaySignature(lines: readonly TransitLine[]): string {
   return sig;
 }
 
+/**
+ * Allocation-free numeric hash of everything the overlay depends on in the lines (id, colour, path, stop tiles).
+ * Fallback key for worlds without `transitLinesVersion`; the string signature above is kept for tests and tooling.
+ */
+export function transitOverlayHash(lines: readonly TransitLine[]): number {
+  let h = lines.length | 0;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const id = l.id;
+    for (let k = 0; k < id.length; k++) h = (Math.imul(h, 31) + id.charCodeAt(k)) | 0;
+    const c = l.color;
+    if (c) for (let k = 0; k < c.length; k++) h = (Math.imul(h, 31) + c.charCodeAt(k)) | 0;
+    const path = l.path;
+    if (path) {
+      h = (Math.imul(h, 31) + path.length) | 0;
+      if (path.length > 0) {
+        h = (Math.imul(h, 31) + path[0].x * 1031 + path[0].y) | 0;
+        const e = path[path.length - 1];
+        h = (Math.imul(h, 31) + e.x * 1031 + e.y) | 0;
+      }
+    }
+    const stops = l.stops;
+    if (stops) {
+      h = (Math.imul(h, 31) + stops.length) | 0;
+      for (let k = 0; k < stops.length; k++) h = (Math.imul(h, 31) + stops[k].x * 1031 + stops[k].y) | 0;
+    }
+  }
+  return h;
+}
+
 /** Builds the overlay geometry for all lines of `state` (pure apart from height sampling). */
 export function buildTransitOverlayGeometry(
   lines: readonly TransitLine[],
@@ -164,7 +194,8 @@ export function buildTransitOverlayGeometry(
 export class TransitLineOverlay3D {
   public readonly mesh: THREE.Mesh;
   private readonly mat: THREE.MeshBasicMaterial;
-  private lastSig = '';
+  private lastSig = 0;
+  private lastLinesVersion = -1;
   private lastVersion = -1;
   private lastBuildSec = -1e9;
   private lastTiles: unknown = null;
@@ -199,10 +230,14 @@ export class TransitLineOverlay3D {
     const dt = this.lastNowSec < 0 ? 1 : Math.max(0, Math.min(0.5, nowSec - this.lastNowSec));
     this.lastNowSec = nowSec;
     if (on) {
-      const sig = transitOverlaySignature(state.transitLines);
+      // transitLinesVersion (bumped by every line edit / rebuilt-lines change) is the cheap key; without it,
+      // fall back to a numeric hash (no per-frame string building).
+      const linesVersion = (state as { transitLinesVersion?: number }).transitLinesVersion;
+      const sig = linesVersion === undefined ? transitOverlayHash(state.transitLines) : 0;
+      const linesChanged = linesVersion === undefined ? sig !== this.lastSig : (linesVersion | 0) !== this.lastLinesVersion;
       const stale =
         !this.hasGeo ||
-        sig !== this.lastSig ||
+        linesChanged ||
         this.lastTiles !== state.tiles ||
         (state.renderDirtyVersion !== this.lastVersion && nowSec - this.lastBuildSec >= TRANSIT_OVERLAY_REBUILD_MIN_SEC);
       if (stale) {
@@ -214,6 +249,7 @@ export class TransitLineOverlay3D {
         g.setIndex(new THREE.BufferAttribute(data.indices, 1));
         this.mesh.geometry = g;
         this.lastSig = sig;
+        this.lastLinesVersion = (linesVersion ?? 0) | 0;
         this.lastVersion = state.renderDirtyVersion;
         this.lastBuildSec = nowSec;
         this.lastTiles = state.tiles;
