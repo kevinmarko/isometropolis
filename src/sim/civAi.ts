@@ -3164,13 +3164,6 @@ export const AI_GROWTH_CFG = {
   popPerHungryFarm: 250,
   maxHungryFarms: 70,
   /**
-   * The hungry cap is reached gradually: one more farm is allowed per `hungryTicksPerFarm` ticks a civ has been
-   * hungry (plus one at once), and the count falls by one per fed tick. Jumping straight to the full cap had seed
-   * 99 Azurea build 58 farms in 20 ticks, filling the lots its new towns needed. Grain imports (`buyAiGrain`) cover
-   * the shortfall meanwhile.
-   */
-  hungryTicksPerFarm: 3,
-  /**
    * Agent cap: base + era step, plus pop and barracks bonuses, hard-capped per civ. `civUnitCap` replaces the old
    * `ctx.units.length >= 240` test for civ spawns: that total includes ~80 ambient wildlife and traffic vehicles, so
    * it was already full by tick ~30 and froze every roster. It now counts civ-owned, non-vehicle units only.
@@ -3340,15 +3333,10 @@ export function chooseAiBuild(
   pick('town_hall', !!o.crowded && tallTowns && era >= 2);
   const eating = sys.foodConsumedPerTick ?? 0;
   const hungry = cpu && eating > 0 && civ.food < eating * AI_GROWTH_CFG.foodRunwayTicks;
-  const hungryTicks = cpu ? trackAiHungryTicks(civ, hungry, o.tick) : 0;
   const farmCap = !cpu
     ? 7
     : hungry
-      ? Math.min(
-          AI_GROWTH_CFG.maxHungryFarms,
-          AI_GROWTH_CFG.farmCap + Math.floor(pop / AI_GROWTH_CFG.popPerHungryFarm),
-          AI_GROWTH_CFG.farmCap + 1 + Math.floor(hungryTicks / AI_GROWTH_CFG.hungryTicksPerFarm)
-        )
+      ? Math.min(AI_GROWTH_CFG.maxHungryFarms, AI_GROWTH_CFG.farmCap + Math.floor(pop / AI_GROWTH_CFG.popPerHungryFarm))
       : AI_GROWTH_CFG.farmCap;
   pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
   pick(housingKind, nearCap && housingTurn);
@@ -3584,26 +3572,6 @@ export function aiFestivalGold(pop: number): number {
 
 /** Per civ: last tick an ordinary building found no lot (its towns are full). Transient, like the site misses. */
 const aiCrowdedAt = new WeakMap<Civilization, number>();
-
-/** Per civ: how long it has been hungry (see `hungryTicksPerFarm`). Transient, like aiCrowdedAt. */
-const aiHungry = new WeakMap<Civilization, { tick: number; ticks: number }>();
-
-/**
- * Counts a computer civ's hungry ticks: +1 per tick it is hungry, -1 per tick it is fed (not below 0). The planner
- * calls this several times a tick, so only the first call of a tick counts. Returns the count.
- */
-export function trackAiHungryTicks(civ: Civilization, hungry: boolean, tick: number): number {
-  let st = aiHungry.get(civ);
-  if (!st) {
-    st = { tick: -1, ticks: 0 };
-    aiHungry.set(civ, st);
-  }
-  if (st.tick !== tick) {
-    st.tick = tick;
-    st.ticks = hungry ? st.ticks + 1 : Math.max(0, st.ticks - 1);
-  }
-  return st.ticks;
-}
 /** Per civ: whether a town-hall site existed at the last check, and the tick it may be rechecked. */
 const aiHallSiteCheck = new WeakMap<Civilization, { ok: boolean; until: number }>();
 

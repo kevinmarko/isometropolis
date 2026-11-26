@@ -7,7 +7,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   AI_GROWTH_CFG,
-  trackAiHungryTicks,
   aiMaxAgentsPerCiv,
   aiMaxBlueprints,
   aiScaledTarget,
@@ -212,36 +211,6 @@ describe('AI dead ends: full towns and running out of food', () => {
     expect(chooseAiBuild(w, civ, stat, sys, 120, opts)).not.toBe('farm');
     stat.farms = 7;
     expect(chooseAiBuild(w, civ, stat, sys, 120, { ...opts, computer: false })).not.toBe('farm');
-  });
-
-  it('the hungry farm cap grows with time spent hungry, not all at once', () => {
-    const { w, civ } = aiArena();
-    civ.era = 4;
-    civ.population = 14000; // full cap would be 10 + 14000 / 250 = 66
-    civ.housingCap = 50000;
-    const stat = createEmptyCounts();
-    const eating = (civ.population - 24) * 0.045;
-    const sys = { ...QUIET_SYS, foodConsumedPerTick: eating } as CitySystemsReport;
-    const per = AI_GROWTH_CFG.hungryTicksPerFarm;
-    const plan = (tick: number, farms: number) => {
-      stat.farms = farms;
-      return chooseAiBuild(w, civ, stat, sys, 120, { computer: true, skip: new Set(PROBED), tick });
-    };
-    civ.food = eating * 10; // hungry from tick 1
-    // First hungry tick: one farm over the normal cap, not 56
-    expect(plan(1, AI_GROWTH_CFG.farmCap)).toBe('farm');
-    expect(plan(1, AI_GROWTH_CFG.farmCap + 1)).not.toBe('farm'); // same tick: the count does not move
-    // One more farm per `per` hungry ticks
-    let tick = 1;
-    for (let i = 0; i < per; i++) plan(++tick, 0);
-    expect(trackAiHungryTicks(civ, true, tick)).toBe(per + 1);
-    expect(plan(tick, AI_GROWTH_CFG.farmCap + 1)).toBe('farm');
-    expect(plan(tick, AI_GROWTH_CFG.farmCap + 2)).not.toBe('farm');
-    // Fed ticks count it back down; a fed civ is on the normal cap
-    civ.food = eating * AI_GROWTH_CFG.foodRunwayTicks * 3;
-    for (let i = 0; i < per + 1; i++) plan(++tick, 0);
-    expect(trackAiHungryTicks(civ, false, tick)).toBe(0);
-    expect(plan(tick, AI_GROWTH_CFG.farmCap)).not.toBe('farm');
   });
 });
 
