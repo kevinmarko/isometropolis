@@ -60,7 +60,8 @@ export const HEAVY_TESTS = [
   'src/__tests__/worldTensionPacing.showcase.test.ts', // ~20 s: 60 ticks of a new world in peaceful_builder
   'src/__tests__/followUpsPr5.showcase.test.ts', // ~12 s: vegetation of every showcase chunk x4 vs the stream bed (~26 s on CI)
   'src/__tests__/wave3Balance.showcase.test.ts', // 60 showcase ticks: blight stays low, plague contagion stays contained (PR #29)
-  'src/__tests__/calendar5328.showcase.test.ts', // 150 showcase ticks on the production 5328-tick calendar
+  'src/__tests__/calendarDefault.showcase.test.ts', // 200 showcase ticks + 680 new-world ticks on the production calendar defaults
+  'src/__tests__/paceYearConstruction.test.ts', // 2x 192-tick new-world sims: construction speed on a 12- vs 96-tick pace year
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

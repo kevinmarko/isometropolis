@@ -820,7 +820,7 @@ export function stepDiplomacyAndCompetitionTick(
       kind,
       title: def.title,
       summary: def.summary,
-      startedYear: ctx.year,
+      startedYear: ctx.paceYear,
       remainingTicks: def.totalTicks,
       totalTicks: def.totalTicks,
       scoresByCiv,

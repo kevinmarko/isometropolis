@@ -189,11 +189,15 @@ import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './a
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
 import {
   CALENDAR_DEFAULTS,
-  CLASSIC_YEAR_TICKS,
   calendarTickForMonthStart,
+  HISTORY_SAMPLE_TICKS,
   monthForCalendarTick,
+  normalizePaceYearTicks,
   normalizeYearLengthTicks,
+  paceMonthTicks,
+  paceTicksIntoYear,
   rescaleCalendarTick,
+  SCENARIO_PACE_YEAR_TICKS,
   SCENARIO_YEAR_LENGTH_TICKS,
   seasonForMonth,
   seasonProgress,
@@ -501,10 +505,11 @@ export class WorldState implements WorldContext {
 
   public worldName = 'Aethelgard Pantheon';
   /**
-   * Visible calendar year and month (1..12): the HUD date. **Slow** (one year per `yearLengthTicks`, ~2 h at 1× by
-   * default): read them only for labels and seasonal logic. Rules written in elapsed years read `paceYear` /
-   * `paceMonth` below. The names are kept for saves and old code; see WorldContext.year in types.ts, sim/calendar.ts,
-   * docs/features/calendar-pacing.md and the source guard in src/__tests__/calendarClockGuard.test.ts.
+   * Season-cycle count and month (1..12). **Slow** (one cycle per `yearLengthTicks`, ~1 h at 1× by default) and
+   * **not the date players see** (that is `paceYear`): read them only for seasonal logic. Rules written in elapsed
+   * years read `paceYear` / `paceMonth` below. The names are kept for saves and old code; see WorldContext.year in
+   * types.ts, sim/calendar.ts, docs/features/calendar-pacing.md and the source guard in
+   * src/__tests__/calendarClockGuard.test.ts.
    */
   public year = 1;
   public month = 1;
@@ -518,11 +523,15 @@ export class WorldState implements WorldContext {
   /** Tick offset within the visible calendar year. */
   public calendarTick = 0;
   /**
-   * Pace clock: one month per tick, one year per 12 ticks, as the calendar used to be. **Gameplay reads this**: raid
-   * gates, cooldowns, deadlines, building age and year-stamped ids. Never shown as a date.
+   * Pace (gameplay) clock: one year per `paceYearTicks` ticks (96 in production, ~2.16 min at 1×; 12 in scenarios),
+   * 12 months a year, `paceMonthTick` counting ticks inside the month. **The year players see**, and the clock for
+   * rules written in years: raid gates, cooldowns, deadlines, building age. Real-time cadences count ticks instead.
    */
   public paceYear = 1;
   public paceMonth = 1;
+  public paceMonthTick = 0;
+  /** Not saved: CALENDAR_DEFAULTS.paceYearTicks, or SCENARIO_PACE_YEAR_TICKS on a scenario world. */
+  public paceYearTicks = normalizePaceYearTicks(CALENDAR_DEFAULTS.paceYearTicks);
   public faith = 320;
   public maxFaith = 500;
   public infiniteMana = false;
@@ -1536,6 +1545,8 @@ export class WorldState implements WorldContext {
     // Scenarios run on the Classic 12-tick year whatever the player's Calendar Pace is, so seasons cycle the way they
     // did before calendar pacing and medals never depend on a stored preference.
     this.setYearLengthTicks(SCENARIO_YEAR_LENGTH_TICKS);
+    // ...and on a 12-tick pace year, so their deadlines (written in pace years) keep their real-time length.
+    this.setPaceYearTicks(SCENARIO_PACE_YEAR_TICKS);
     const sc = initScenarioOnWorld(this, scenarioId);
     recalculateTerritories(this);
     evaluateCitySystems(this);
@@ -1953,10 +1964,10 @@ export class WorldState implements WorldContext {
           type: won.type,
           winnerCivId: chosen.id,
           winnerName: chosen.name,
-          year: this.year,
+          year: this.paceYear,
         };
         this.addChronicle(
-          `GLORIOUS VICTORY: ${chosen.name} fulfilled "${won.label}" in Year ${this.year}! Endless sandbox continues.`,
+          `GLORIOUS VICTORY: ${chosen.name} fulfilled "${won.label}" in Year ${this.paceYear}! Endless sandbox continues.`,
           'good',
           chosen.capital ?? undefined
         );
@@ -2563,6 +2574,21 @@ export class WorldState implements WorldContext {
     return next;
   }
 
+  /**
+   * Change the pace year length (scenario worlds, tests). Keeps the pace year and month and the position inside the
+   * month as a fraction (rounded down). No player setting: see CALENDAR_DEFAULTS.paceYearTicks.
+   */
+  public setPaceYearTicks(ticks: number): number {
+    const next = normalizePaceYearTicks(ticks, this.paceYearTicks);
+    if (next === this.paceYearTicks) return next;
+    const from = paceMonthTicks(this.paceYearTicks);
+    const to = paceMonthTicks(next);
+    const t = Number.isFinite(this.paceMonthTick) ? Math.max(0, Math.min(from - 1, Math.floor(this.paceMonthTick))) : 0;
+    this.paceMonthTick = Math.min(to - 1, Math.floor((t * to) / from));
+    this.paceYearTicks = next;
+    return next;
+  }
+
   /** Ticks until the pace clock reaches the start of `targetPaceYear` (0 when already there). */
   public ticksUntilPaceYear(targetPaceYear: number): number {
     return ticksUntilPaceYear(this, targetPaceYear);
@@ -2597,8 +2623,10 @@ export class WorldState implements WorldContext {
   }
 
   /**
-   * One macro tick of both clocks. The visible calendar moves one tick through a `yearLengthTicks` year; the pace
-   * clock moves one month, rolling its year (and taking a history sample) every 12 ticks exactly as before.
+   * One macro tick of both clocks. The season cycle moves one tick through a `yearLengthTicks` cycle; the pace clock
+   * moves one tick through its month (`paceYearTicks / 12` ticks), rolling month and year. A history sample is taken
+   * every HISTORY_SAMPLE_TICKS ticks of the pace year (real time; on a 12-tick pace year that is the year roll, as
+   * before).
    */
   private advanceCalendars(): void {
     this.syncCalendarTickFromMonth(true);
@@ -2609,12 +2637,16 @@ export class WorldState implements WorldContext {
     }
     this.applyCalendarTick();
 
-    this.paceMonth++;
-    if (this.paceMonth > CLASSIC_YEAR_TICKS) {
-      this.paceMonth = 1;
-      this.paceYear++;
-      this.recordHistorySample();
+    this.paceMonthTick++;
+    if (this.paceMonthTick >= paceMonthTicks(this.paceYearTicks)) {
+      this.paceMonthTick = 0;
+      this.paceMonth++;
+      if (this.paceMonth > 12) {
+        this.paceMonth = 1;
+        this.paceYear++;
+      }
     }
+    if (paceTicksIntoYear(this) % HISTORY_SAMPLE_TICKS === 0) this.recordHistorySample();
   }
 
   /**
@@ -5666,8 +5698,8 @@ export class WorldState implements WorldContext {
     const avgEra = alive.length > 0 ? alive.reduce((s, c) => s + c.era, 0) / alive.length : 1;
     const sys = sysOpt ?? evaluateCitySystems(this, { reuseBorders: true }).get(chosen.id);
     this.history.push({
-      year: this.year,
-      month: this.month,
+      year: this.paceYear, // the year players see (formatGameDate); the season beside it
+      season: this.season,
       tick: this.totalTicks,
       totalPop,
       chosenPop,
@@ -5696,6 +5728,7 @@ export class WorldState implements WorldContext {
       worldSeed: this.worldSeed,
       paceYear: this.paceYear,
       paceMonth: this.paceMonth,
+      paceMonthTick: this.paceMonthTick,
       faith: this.faith,
       maxFaith: this.maxFaith,
       infiniteMana: this.infiniteMana,
@@ -5869,14 +5902,22 @@ export class WorldState implements WorldContext {
     this.month = typeof snap.month === 'number' && Number.isFinite(snap.month) ? snap.month : 1;
     this.totalTicks = snap.totalTicks ?? 0;
     // Calendar pacing. Saves from before it ran one calendar month per tick, so their year/month *are* the pace
-    // clock; the visible calendar resumes from the start of the saved month on the default (~2 h) year.
+    // clock; the visible calendar resumes from the start of the saved month on the default (~1 h) cycle.
     this.yearLengthTicks = normalizeYearLengthTicks(snap.yearLengthTicks, CALENDAR_DEFAULTS.yearLengthTicks);
     if (typeof snap.worldSeed === 'number' && Number.isFinite(snap.worldSeed)) this.worldSeed = snap.worldSeed;
     this.paceYear = typeof snap.paceYear === 'number' && Number.isFinite(snap.paceYear) ? snap.paceYear : this.year;
     this.paceMonth =
-      typeof snap.paceMonth === 'number' && snap.paceMonth >= 1 && snap.paceMonth <= CLASSIC_YEAR_TICKS
+      typeof snap.paceMonth === 'number' && snap.paceMonth >= 1 && snap.paceMonth <= 12
         ? Math.floor(snap.paceMonth)
-        : Math.max(1, Math.min(CLASSIC_YEAR_TICKS, Math.floor(this.month) || 1));
+        : Math.max(1, Math.min(12, Math.floor(this.month) || 1));
+    // Pace year length is not saved: scenario worlds run on 12 ticks, every other world on the default (96). Saves
+    // from before the sub-month counter resume at the start of their pace month.
+    this.paceYearTicks = normalizePaceYearTicks(
+      snap.activeScenario ? SCENARIO_PACE_YEAR_TICKS : CALENDAR_DEFAULTS.paceYearTicks
+    );
+    const pmt = snap.paceMonthTick;
+    this.paceMonthTick =
+      typeof pmt === 'number' && Number.isInteger(pmt) && pmt >= 0 && pmt < paceMonthTicks(this.paceYearTicks) ? pmt : 0;
     this.calendarTick = typeof snap.calendarTick === 'number' ? snap.calendarTick : -1;
     this.syncCalendarTickFromMonth();
     this.applyCalendarTick();
@@ -6427,6 +6468,7 @@ export class WorldState implements WorldContext {
       worldSeed: this.worldSeed,
       paceYear: this.paceYear,
       paceMonth: this.paceMonth,
+      paceMonthTick: this.paceMonthTick,
       faith: this.faith,
       maxFaith: this.maxFaith,
       infiniteMana: this.infiniteMana,
@@ -6750,7 +6792,7 @@ export class WorldState implements WorldContext {
         'good'
       );
     } else {
-      world.addChronicle(`Restored "${world.worldName}" (Year ${world.year}).`, 'good');
+      world.addChronicle(`Restored "${world.worldName}" (Year ${world.paceYear}).`, 'good');
     }
     return world;
   }
