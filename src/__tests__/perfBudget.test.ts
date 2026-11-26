@@ -37,6 +37,12 @@ import { makeSurfaceHeightSampler } from '../render3d/perf/surfaceMemo.ts';
 import { terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { WHOLE_MAP_BUILD_TIMEOUT_MS } from './support/timeouts.ts';
+import { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { buildRoadsChunk } from '../render3d/roads3d.ts';
+import { makeBatches as makeLodBatches } from '../render3d/renderer3d.ts';
+import { WorldState } from '../sim/engine.ts';
+import { evaluateCitySystems } from '../sim/citySystems.ts';
+import { resetTile } from './helpers/render3dProbe.ts';
 
 /**
  * Triangle budgets (whole 256x256 showcase map, every chunk). Measured 2026-11-26 after merging main (AD5/AD6
@@ -300,5 +306,86 @@ describe('shadow fit and caster culling (perf/shadowFit.ts)', () => {
     expect(sunMovedNoticeably(shift, 20, 2.6 * PX_PER_UNIT, SUN_MIN_DAY_STEP * 1.5)).toBe(true);
     // ...but never before it
     expect(sunMovedNoticeably(shift * 100, 20, 2.6 * PX_PER_UNIT, SUN_MIN_DAY_STEP * 0.5)).toBe(false);
+  });
+});
+
+/**
+ * AD9 transit per-tile triangle caps (review transit-ad9 #14). The showcase has no ground `rail_track`, so the scene
+ * budget above says nothing about double track; these caps cover it, plus viaduct, ramp and street-tram tiles.
+ * Measured 2026-11-26 on a straight 12-tile run, triangles per tile (core = every zoom / near-only detail):
+ *   rail_track 175 / 190   el-rail viaduct 411 / 221   6 viaduct + 6 track with a ramp 329 / 212   tram street 736 / 36
+ * A city with 2,000 track tiles adds ~380k near-zoom triangles. Caps carry ~25% headroom.
+ */
+describe('AD9 transit per-tile triangle caps', () => {
+  const RUN = 12;
+  const X0 = 34;
+  const Y = 40;
+  const CAPS: Record<string, { core: number; near: number }> = {
+    track: { core: 220, near: 240 },
+    viaduct: { core: 515, near: 280 },
+    rampTrack: { core: 410, near: 265 },
+    tram: { core: 920, near: 50 },
+  };
+
+  function flat(): WorldState {
+    const w = new WorldState();
+    for (const r of w.tiles) for (const t of r) resetTile(t);
+    w.districts = [];
+    w.units = [];
+    w.transitLines = [];
+    w.markAllRenderDirty();
+    return w;
+  }
+
+  function perTile(w: WorldState): { core: number; near: number } {
+    const mesh = new TerrainMeshCache();
+    w.markAllRenderDirty();
+    mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion);
+    const batches = makeLodBatches();
+    buildRoadsChunk({ state: w, tiles: w.tiles, mesh, x0: 32, y0: 32, x1: 32 + CHUNK, y1: 32 + CHUNK, season: 'Summer', batches });
+    let core = 0;
+    let near = 0;
+    for (const g of [batches.solid, batches.emissive, batches.glass, batches.metal, batches.ground, batches.water]) {
+      core += g.pos.length / 9;
+      near += (g.lodNear?.pos.length ?? 0) / 9;
+    }
+    return { core: core / RUN, near: near / RUN };
+  }
+
+  it('double track, viaduct, ramp and street tram tiles stay within their caps', () => {
+    const fixtures: Record<string, (w: WorldState) => void> = {
+      track: (w) => {
+        for (let x = X0; x < X0 + RUN; x++) w.tiles[Y][x].structure = 'rail_track';
+      },
+      viaduct: (w) => {
+        for (let x = X0; x < X0 + RUN; x++) w.tiles[Y][x].elevatedDeck = { kind: 'el_rail', roadDir: 2 };
+      },
+      rampTrack: (w) => {
+        for (let x = X0; x < X0 + 6; x++) w.tiles[Y][x].elevatedDeck = { kind: 'el_rail', roadDir: 2 };
+        for (let x = X0 + 6; x < X0 + RUN; x++) w.tiles[Y][x].structure = 'rail_track';
+        w.markAllRenderDirty();
+        evaluateCitySystems(w);
+        expect(w.tiles[Y][X0 + 6].elevatedDeck?.isRamp).toBe(true);
+      },
+      tram: (w) => {
+        const civ = w.getChosenCiv();
+        for (let x = X0; x < X0 + RUN; x++) {
+          w.tiles[Y][x].structure = 'road';
+          w.tiles[Y][x].ownerCivId = civ.id;
+        }
+        w.createTransitLine({ civId: civ.id, mode: 'tram', from: { x: X0, y: Y }, to: { x: X0 + RUN - 1, y: Y } });
+        expect(w.tiles[Y][X0 + 5].tramRouteMask).toBeTruthy();
+      },
+    };
+    const rows: string[] = [];
+    for (const [name, f] of Object.entries(fixtures)) {
+      const w = flat();
+      f(w);
+      const m = perTile(w);
+      rows.push(`${name}: ${m.core.toFixed(0)} / ${m.near.toFixed(0)}`);
+      expect(m.core, `${name} core`).toBeLessThanOrEqual(CAPS[name].core);
+      expect(m.near, `${name} near-only`).toBeLessThanOrEqual(CAPS[name].near);
+    }
+    console.log(`AD9 per-tile triangles (core / near-only)\n${rows.join('\n')}`);
   });
 });

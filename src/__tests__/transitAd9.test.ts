@@ -459,3 +459,138 @@ describe('AD9 route planning and the moving fleet', () => {
     expect(found).toBe(true);
   });
 });
+
+// ------------------------------------------------------------------ review fixes (transit-ad9 #4, #7, #8)
+
+describe('AD9 review fixes: bus terminus turn, tram track dirtying and layering', () => {
+  it('an articulated bus turns round at the terminus without the halves jumping', () => {
+    const world = flatWorld();
+    for (let x = 60; x <= 75; x++) world.tiles[45][x].structure = 'road';
+    world.markAllRenderDirty();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
+    world.transitLines = [
+      {
+        id: 'bus-artic',
+        civId: 1,
+        from: { x: 60, y: 45 },
+        to: { x: 75, y: 45 },
+        mode: 'bus',
+        riders: 40,
+        fleetSize: 1,
+        overcrowded: true,
+        path: Array.from({ length: 16 }, (_v, k) => ({ x: 60 + k, y: 45 })),
+      },
+    ];
+    type Car = { x: number; z: number; dx: number };
+    const cars: Partial<Record<ArchetypeId, Car>> = {};
+    const emitter: DynamicEmitter = {
+      emitVehicle: (id, x, _y, z, dx) => {
+        cars[id] = { x, z, dx };
+      },
+      emitWake: () => {},
+      emitTrailFromPoints: () => {},
+    };
+    const tm = new TransitManager();
+    let prevBus: { x: number; z: number } | null = null;
+    let prevTrailer: { x: number; z: number } | null = null;
+    let maxBusStep = 0;
+    let maxTrailerStep = 0;
+    let maxCoupling = 0;
+    let minCoupling = Infinity;
+    let frames = 0;
+    const headings = new Set<number>();
+    for (let t = 0; t < 40; t += 1 / 60) {
+      delete cars.bus;
+      delete cars.bus_trailer;
+      tm.update(world, mesh, 1 / 60, t, 0, 67, 45, 200, emitter);
+      const bus = cars.bus as Car | undefined;
+      const trailer = cars.bus_trailer as Car | undefined;
+      if (!bus || !trailer) continue;
+      frames++;
+      if (prevBus && prevTrailer) {
+        maxBusStep = Math.max(maxBusStep, Math.hypot(bus.x - prevBus.x, bus.z - prevBus.z));
+        maxTrailerStep = Math.max(maxTrailerStep, Math.hypot(trailer.x - prevTrailer.x, trailer.z - prevTrailer.z));
+      }
+      const coupling = Math.hypot(bus.x - trailer.x, bus.z - trailer.z);
+      maxCoupling = Math.max(maxCoupling, coupling);
+      minCoupling = Math.min(minCoupling, coupling);
+      if (Math.abs(bus.dx) > 0.9) headings.add(Math.sign(bus.dx));
+      prevBus = bus;
+      prevTrailer = trailer;
+    }
+    expect(frames).toBeGreaterThan(2000);
+    // It ran both ways (so it turned round at least once)
+    expect([...headings].sort()).toEqual([-1, 1]);
+    // Cruise 1.5 tiles/s is 0.025 per frame; the old half-swap jumped 0.24 (bus) and 0.34 (trailer)
+    expect(maxBusStep).toBeLessThan(0.04);
+    expect(maxTrailerStep).toBeLessThan(0.04);
+    // The trailer stays coupled behind the bus throughout the turn
+    expect(maxCoupling - minCoupling).toBeLessThan(0.02);
+  });
+
+  it('a tram line change marks the stamped road tiles render-dirty at once', () => {
+    const world = flatWorld();
+    const civ = world.getChosenCiv();
+    for (let x = 30; x <= 40; x++) {
+      const t = world.tiles[50][x];
+      t.structure = 'road';
+      t.ownerCivId = civ.id;
+    }
+    world.markAllRenderDirty();
+    const idx = 50 * 256 + 35;
+    const line = world.createTransitLine({ civId: civ.id, mode: 'tram', from: { x: 30, y: 50 }, to: { x: 40, y: 50 } });
+    expect(world.tiles[50][35].tramRouteMask).toBe(TRAM_E | TRAM_W);
+    expect(world.dirtyTileCoords).toContain(idx);
+    // Unchanged masks are not re-marked
+    world.markAllRenderDirty();
+    world.createTransitLine({ civId: civ.id, mode: 'bus', from: { x: 30, y: 50 }, to: { x: 40, y: 50 } });
+    expect(world.dirtyTileCoords).not.toContain(idx);
+    // Removing the line clears the stamp and marks the tile
+    world.markAllRenderDirty();
+    world.deleteTransitLine(line!.id);
+    expect(world.tiles[50][35].tramRouteMask ?? 0).toBe(0);
+    expect(world.dirtyTileCoords).toContain(idx);
+  });
+
+  it('tram bed and rails sit above cobble pavers and zebra stripes', () => {
+    const world = flatWorld();
+    const civ = world.getChosenCiv();
+    for (let x = 30; x <= 40; x++) {
+      const t = world.tiles[50][x];
+      t.structure = 'road';
+      t.roadStyle = 'cobble';
+      t.ownerCivId = civ.id;
+    }
+    world.createTransitLine({ civId: civ.id, mode: 'tram', from: { x: 30, y: 50 }, to: { x: 40, y: 50 } });
+    const mesh = new TerrainMeshCache();
+    world.markAllRenderDirty();
+    mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
+    const ctx = ctxAt(world, mesh, 32, 48);
+    buildRoadsChunk(ctx);
+    // Highest street-surface detail (ground batch) away from the track band vs the lowest rail vertex
+    let railMin = Infinity;
+    const gm = ctx.batches.metal;
+    for (let i = 0; i < gm.pos.length; i += 3) {
+      const x = gm.pos[i];
+      const dz = Math.abs(gm.pos[i + 2] - 50.5);
+      if (x > 35.1 && x < 35.9 && Math.abs(dz - (TRAM_TRACK_OFFSET + TRAM_GAUGE_HALF)) < 0.01) railMin = Math.min(railMin, gm.pos[i + 1]);
+    }
+    let paverMax = -Infinity;
+    let surfaceMin = Infinity;
+    const gg = ctx.batches.ground;
+    for (let i = 0; i < gg.pos.length; i += 3) {
+      const x = gg.pos[i];
+      const dz = Math.abs(gg.pos[i + 2] - 50.5);
+      // The paver row between the two tracks, clear of the tram beds (which cover the pavers under the track)
+      if (x > 35.1 && x < 35.9 && dz < 0.045) {
+        paverMax = Math.max(paverMax, gg.pos[i + 1]);
+        surfaceMin = Math.min(surfaceMin, gg.pos[i + 1]);
+      }
+    }
+    expect(paverMax - surfaceMin).toBeGreaterThan(0.0035); // the cobble pavers are there (road + 0.004)
+    expect(Number.isFinite(railMin)).toBe(true);
+    expect(Number.isFinite(paverMax)).toBe(true);
+    expect(railMin - paverMax).toBeGreaterThan(0.002);
+  });
+});

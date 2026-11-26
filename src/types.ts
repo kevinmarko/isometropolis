@@ -81,6 +81,11 @@ export interface ElevatedDeckState {
   /** AD9 el-rail ramps (sim/elRailRamps.ts): ramp length in tiles and this tile's step (0 = low end). */
   rampLen?: 1 | 2;
   rampStep?: 0 | 1;
+  /**
+   * AD9 el-rail ramps: what the tile was before the fix-up sloped it. 'viaduct' = a player-built deck tile (it
+   * reverts to level deck, never disappears); 'ground' = plain ground track (the deck is removed again).
+   */
+  rampOrigin?: 'ground' | 'viaduct';
 }
 
 export interface MountainTunnelTube {

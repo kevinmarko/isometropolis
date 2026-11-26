@@ -185,6 +185,7 @@ function isInterchangeCrossConnected(nt: Tile, nx: number, ny: number, fromDirFr
 
 function isRampConnectedFromDir(nt: Tile, dirFromSelfToNeighbor: 1 | 2 | 4 | 8): boolean {
   if (nt.structure !== 'highway_ramp' && !nt.elevatedDeck?.isRamp) return false;
+  if (nt.elevatedDeck?.kind === 'el_rail') return false; // AD9 el-rail ramps carry trains, never a road arm
   const rdir = nt.elevatedDeck?.rampConnectDir;
   if (rdir === undefined) return true;
   // Neighbor's low end is opposite to rampConnectDir
@@ -1176,7 +1177,7 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
     // Detect adjacent highway_ramp tiles along the 4x4 perimeter in local coords and emit rotated elevated slip connectors
     const checkRampNeighbor = (rx: number, rz: number): boolean => {
       const nt = tiles[rz]?.[rx];
-      return Boolean(nt && (nt.structure === 'highway_ramp' || nt.elevatedDeck?.isRamp));
+      return Boolean(nt && (nt.structure === 'highway_ramp' || (nt.elevatedDeck?.isRamp && nt.elevatedDeck.kind !== 'el_rail')));
     };
 
     // Slip connectors stay at deck height and swing round the outside of the loops before
