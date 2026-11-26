@@ -11,6 +11,7 @@ import {
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { bumpStructureRevision } from './structureScan.ts';
 import {
   WARFARE_PACING_DEFS,
   evaluateWorldTension,
@@ -536,6 +537,7 @@ export function handleStructureDefeatedInCombat(
   // Phase 4: Wall / Gate Siege Breach!
   if (t.structure === 'wall' || t.structure === 'gate') {
     t.structure = 'ruins';
+    bumpStructureRevision();
     t.breached = true;
     t.hp = STRUCTURE_DEFS.ruins.maxHp;
     t.maxHp = STRUCTURE_DEFS.ruins.maxHp;
@@ -780,20 +782,6 @@ export function evaluateNavalBlockades(ctx: WorldContext): NavalBlockadeReport {
   const docksByCiv = new Map<number, Tile[]>();
   const seaportsByCiv = new Map<number, Tile[]>();
   const seaFortsByCiv = new Map<number, Tile[]>();
-  const warshipsByCiv = new Map<number, UnitAgent[]>();
-  const navalThreats: UnitAgent[] = [];
-
-  for (const u of ctx.units) {
-    if (u.hp <= 0) continue;
-    if (u.role === 'warship' && u.civId !== null && !u.isRaider) {
-      const arr = warshipsByCiv.get(u.civId) ?? [];
-      arr.push(u);
-      warshipsByCiv.set(u.civId, arr);
-    }
-    if (u.role === 'warship' || u.role === 'kraken') {
-      navalThreats.push(u);
-    }
-  }
 
   for (let y = 0; y < MAP_SIZE; y++) {
     for (let x = 0; x < MAP_SIZE; x++) {
@@ -815,6 +803,33 @@ export function evaluateNavalBlockades(ctx: WorldContext): NavalBlockadeReport {
         arr.push(t);
         seaFortsByCiv.set(t.ownerCivId, arr);
       }
+    }
+  }
+  return evaluateNavalBlockadesFor(ctx, docksByCiv, seaportsByCiv, seaFortsByCiv);
+}
+
+/**
+ * Blockade pass over prebuilt per-civ lists (completed, owned tiles in row-major order): docks, primary seaport
+ * tiles and sea forts. The lists are only read. Clearing `blockaded` on non-port tiles is the caller's job.
+ */
+export function evaluateNavalBlockadesFor(
+  ctx: WorldContext,
+  docksByCiv: Map<number, Tile[]>,
+  seaportsByCiv: Map<number, Tile[]>,
+  seaFortsByCiv: Map<number, Tile[]>
+): NavalBlockadeReport {
+  const warshipsByCiv = new Map<number, UnitAgent[]>();
+  const navalThreats: UnitAgent[] = [];
+
+  for (const u of ctx.units) {
+    if (u.hp <= 0) continue;
+    if (u.role === 'warship' && u.civId !== null && !u.isRaider) {
+      const arr = warshipsByCiv.get(u.civId) ?? [];
+      arr.push(u);
+      warshipsByCiv.set(u.civId, arr);
+    }
+    if (u.role === 'warship' || u.role === 'kraken') {
+      navalThreats.push(u);
     }
   }
 
@@ -920,6 +935,52 @@ export function collectSupplyHubsByCiv(ctx: WorldContext): Map<number, Coord[]> 
       }
     }
   }
+  addUnitSupplyHubs(ctx, hubs);
+  return hubs;
+}
+
+/** True for the structures collectSupplyHubsByCiv counts (docks and seaports also need `!blockaded`). */
+export function isSupplyHubStructure(s: StructureType): boolean {
+  return (
+    s === 'town_hall' ||
+    s === 'barracks' ||
+    s === 'citadel' ||
+    s === 'sea_fort' ||
+    s === 'forge' ||
+    s === 'warehouse' ||
+    s === 'granary' ||
+    s === 'train_station' ||
+    s === 'airdock' ||
+    s === 'ferry_terminal' ||
+    s === 'dock' ||
+    s === 'cargo_seaport'
+  );
+}
+
+/**
+ * Same result as collectSupplyHubsByCiv, from the completed, owned supply-hub tiles in row-major order with their
+ * grid indices (y * MAP_SIZE + x). Reads `blockaded` live, so call it after the blockade pass.
+ */
+export function collectSupplyHubsFromTiles(
+  ctx: WorldContext,
+  tiles: readonly Tile[],
+  gridIndex: readonly number[]
+): Map<number, Coord[]> {
+  const hubs = new Map<number, Coord[]>();
+  for (let i = 0; i < tiles.length; i++) {
+    const t = tiles[i];
+    if ((t.structure === 'dock' || t.structure === 'cargo_seaport') && t.blockaded) continue;
+    const owner = t.ownerCivId as number;
+    const list = hubs.get(owner) ?? [];
+    const k = gridIndex[i];
+    list.push({ x: k % MAP_SIZE, y: (k - (k % MAP_SIZE)) / MAP_SIZE });
+    hubs.set(owner, list);
+  }
+  addUnitSupplyHubs(ctx, hubs);
+  return hubs;
+}
+
+function addUnitSupplyHubs(ctx: WorldContext, hubs: Map<number, Coord[]>): void {
   for (const u of ctx.units) {
     if (u.hp <= 0 || u.civId === null || u.isRaider) continue;
     if (u.role === 'warship' || u.role === 'airship') {
@@ -928,7 +989,6 @@ export function collectSupplyHubsByCiv(ctx: WorldContext): Map<number, Coord[]> 
       hubs.set(u.civId, list);
     }
   }
-  return hubs;
 }
 
 export function updateUnitSupplyRealtime(

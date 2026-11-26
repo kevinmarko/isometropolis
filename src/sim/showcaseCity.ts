@@ -11,6 +11,7 @@ import { recalculateTerritories } from './civAi.ts';
 import { evaluateCitySystems } from './citySystems.ts';
 import { STRUCTURE_DEFS, getStructureDensityTier, getStructureZoneCategory } from './constants.ts';
 import { WorldState } from './engine.ts';
+import { bumpStructureRevision } from './structureScan.ts';
 
 export const SHOWCASE_OFFSET = Math.floor((MAP_SIZE - 128) / 2);
 
@@ -1246,5 +1247,6 @@ export function createShowcaseMetropolis(): WorldState {
     'good',
     chosen.capital
   );
+  bumpStructureRevision();
   return world;
 }

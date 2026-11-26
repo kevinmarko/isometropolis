@@ -183,6 +183,7 @@ import {
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
 import { withCanonicalTileShape } from './tileShape.ts';
 import { stepUnitsRealtime } from './units.ts';
+import { bumpStructureRevision } from './structureScan.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
 import {
@@ -2073,11 +2074,13 @@ export class WorldState implements WorldContext {
       t.elevation > 0
     ) {
       t.structure = 'ruins';
+      bumpStructureRevision();
       t.hp = STRUCTURE_DEFS.ruins.maxHp;
       t.maxHp = STRUCTURE_DEFS.ruins.maxHp;
       t.buildProgress = 100;
     } else {
       t.structure = 'none';
+      bumpStructureRevision();
       t.hp = 0;
       t.maxHp = 0;
       t.buildProgress = 100;
@@ -2602,6 +2605,7 @@ export class WorldState implements WorldContext {
   }
 
   public stepWorldTick(): { eraAdvanced: boolean } {
+    bumpStructureRevision();
     this.totalTicks++;
     this.advanceCalendars();
 
@@ -2744,6 +2748,7 @@ export class WorldState implements WorldContext {
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
     this.newsFeed = generateCityHeadlines(this);
+    bumpStructureRevision(); // world-tick writers (AI builds, zoning) do not bump themselves
     return { eraAdvanced };
   }
 
@@ -4071,6 +4076,7 @@ export class WorldState implements WorldContext {
       t.isTunnel = true;
       if (t.structure === 'none' || t.structure === 'ruins') {
         t.structure = kind === 'rail' ? 'rail_track' : 'road';
+        bumpStructureRevision();
         t.roadStyle = kind === 'road' ? roadStyle : undefined;
         t.roadCondition = t.roadCondition ?? 100;
         t.buildProgress = 100;
@@ -4103,6 +4109,7 @@ export class WorldState implements WorldContext {
           : 2;
       t.ownerCivId = civId;
       t.structure = isRail ? 'rail_bridge' : bridgeKind === 'drawbridge' ? 'drawbridge' : 'bridge';
+      bumpStructureRevision();
       t.bridgeKind = bridgeKind;
       t.bridgeGroupId = groupId;
       t.roadStyle = this.activeRoadStyle;
@@ -4217,6 +4224,7 @@ export class WorldState implements WorldContext {
           t.hasRailCrossing = true;
         } else {
           t.structure = 'rail_track';
+          bumpStructureRevision();
           t.diagEdges = ((t.diagEdges ?? 0) | diagBits) || undefined;
           t.roadDir = dir;
           t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
@@ -4225,6 +4233,7 @@ export class WorldState implements WorldContext {
         }
       } else {
         t.structure = 'road';
+        bumpStructureRevision();
         t.roadStyle = roadStyle;
         t.roadDir = dir;
         t.diagEdges = ((t.diagEdges ?? 0) | diagBits) || undefined;
@@ -4429,6 +4438,7 @@ export class WorldState implements WorldContext {
           if ((laneX || laneY) && !parallelRoadX && !parallelRoadY) {
             t.ownerCivId = chosen.id;
             t.structure = 'road';
+            bumpStructureRevision();
             t.roadStyle = 'cobble';
             t.structureEra = chosen.era;
             t.level = 1;
@@ -4448,6 +4458,7 @@ export class WorldState implements WorldContext {
         if (t.structure === 'aqueduct' && isWaterPipeEra(chosen.era)) {
           t.waterPipe = true;
           t.structure = 'none';
+          bumpStructureRevision();
           t.hp = 0;
           t.maxHp = 0;
         }
@@ -4982,6 +4993,7 @@ export class WorldState implements WorldContext {
             }
             t.ownerCivId = chosen.id;
             t.structure = 'aqueduct';
+            bumpStructureRevision();
             t.zone = 'none';
             t.zoneDensity = 1;
             t.structureEra = chosen.era;
@@ -5146,6 +5158,7 @@ export class WorldState implements WorldContext {
             if (cell.terrain === 'forest' && st !== 'lumber_camp') cell.terrain = 'grass';
             cell.ownerCivId = chosen.id;
             cell.structure = st;
+            bumpStructureRevision();
             cell.breached = false;
             cell.blockaded = false;
             cell.zone = monument || st === 'cargo_seaport' ? 'none' : getStructureZoneCategory(st);
@@ -5314,6 +5327,7 @@ export class WorldState implements WorldContext {
           }
           t.ownerCivId = chosen.id;
           t.structure = st;
+          bumpStructureRevision();
           t.waterPipe = preservedPipe || undefined;
           if (!isBridge && !isTunnel) {
             t.hasSubwayStation = preservedSubwayStation;
@@ -5413,6 +5427,7 @@ export class WorldState implements WorldContext {
         }
         t.ownerCivId = chosen.id;
         t.structure = st;
+        bumpStructureRevision();
         t.breached = false;
         t.blockaded = false;
         if (st === 'drawbridge') {
