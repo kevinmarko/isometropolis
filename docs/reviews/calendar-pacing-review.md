@@ -322,3 +322,37 @@ single worker, in Node.
 
 - **Neighborhood age after 130 showcase ticks:** average age 10.5 and heritage score 34 at both 12 and 3996. This
   confirms the 9190903 fix.
+
+## Resolution
+
+Fixed on branch `worktree-agent-ab94ebbafb3298c8a`, commit ac5870d.
+
+- **#1 dirty list (fixed).** The list is now a window onto a stream: `dirtyTileSeqBase` is the position of entry 0. The
+  active renderer reads past its last position and calls `WorldState.trimRenderDirtyTiles()` every frame (3D in
+  `Renderer3D.syncChunks`, 2D after `GroundChunkCache.syncState` in `sprites.ts`). A renderer that missed entries
+  (the other renderer trimmed, `markAllRenderDirty`, overflow) takes its full path once. Nothing depends on the
+  season. The unmarked changes are now marked: `evaluateCitySystems` compares a per-tile code for power, shortage,
+  bus stop and tram mask before and after its pass; `checkAndAdvanceEra` re-stamps and HP resets; territory in
+  `recalculateTerritories`; plague on and off (outbreak, spread, decay, hospital, medic, crisis toggle); road
+  upgrades; contractor progress; the heal miracle. Re-running the reviewer's `tileSig` diff for 150 showcase ticks
+  now finds no unmarked change. Tests: `renderDirtyList.test.ts` (5) and the showcase run below (no stale chunk).
+  Outside the owned files: `render/chunkCache.ts`, `render/sprites.ts` (the 2D reader), and one-line
+  `markTileDirty` calls in `civAi.ts`, `citySystems.ts`, `units.ts` and `elements.ts`.
+- **#2 (already resolved in 9190903).**
+- **#3 test blind spot (fixed).** `calendarClockGuard.test.ts` scans `src/sim` for `.year` / `.month` reads on
+  `ctx|this|state|world|w`, destructuring and `Pick<…, 'year'|'month'>`, with an allowlist of label and plumbing
+  sites. It found two unlisted sites, both legitimate: the old-save migration and neighborhoods' fixture fallback.
+  `calendar3996.showcase.test.ts` (added to HEAVY_TESTS) steps the showcase 150 ticks at 3996 across
+  Summer → Autumn, checking no NaN, one season change on the boundary tick, the pace-year gate and history cadence,
+  and no stale chunks.
+- **#4 pace switch (fixed).** `rescaleCalendarTick` floors and clamps into the current month. The test sweeps every
+  start tick for every pair of presets plus 13, 1000 and 4001.
+- **#5 Winter food (skipped).** Balance is the user's call.
+- **#6 naming (partly fixed).** Fields are not renamed. Doc comments are on `WorldContext.year`, `month` and
+  `paceYear`, and on `WorldState`; HANDOFF.md has a pointer. The guard test is the safety net.
+- **#7 pure getters (fixed).** Both getters now use `effectiveCalendarTick()` and no longer write state.
+- **#8 trends (fixed, label).** The City Hall caption says how long the chart covers when that is less than a season.
+  I did not add a second series.
+- **#9 pace preference (fixed).** The player's choice wins. It is stored in localStorage and applies to new games,
+  the showcase, saves and old saves. Without a stored choice, the save's length applies. This is documented in
+  `calendar.ts` and `calendar-pacing.md`.

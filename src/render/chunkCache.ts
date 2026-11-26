@@ -56,6 +56,9 @@ export class GroundChunkCache {
   private lastRot: CameraRotation = 0;
   private lastSeason: Season = 'Spring';
   private lastDirtyVersion = -1;
+  /** Where reading of WorldState.dirtyTileCoords stopped: its seq base and length at the last sync. */
+  private lastDirtySeqBase = 0;
+  private lastDirtyLen = 0;
   private lastOverlay = '';
   private frameCounter = 0;
 
@@ -100,7 +103,9 @@ export class GroundChunkCache {
     season: Season,
     overlay: string,
     dirtyVersion: number,
-    dirtyCoords: readonly number[]
+    dirtyCoords: readonly number[],
+    /** WorldState.dirtyTileSeqBase: lets the list be trimmed between syncs (see WorldState.dirtyTileCoords). */
+    dirtySeqBase = 0
   ): void {
     if (rot !== this.lastRot || season !== this.lastSeason || overlay !== this.lastOverlay) {
       this.lastRot = rot;
@@ -108,10 +113,20 @@ export class GroundChunkCache {
       this.lastOverlay = overlay;
       this.markAllDirty();
     } else if (dirtyVersion !== this.lastDirtyVersion) {
-      if (dirtyCoords.length === 0 || dirtyCoords.length > 512) {
+      const len = dirtyCoords.length;
+      // First unread entry; -1 when entries were trimmed before this cache read them.
+      const start =
+        dirtySeqBase === this.lastDirtySeqBase
+          ? len < this.lastDirtyLen
+            ? -1
+            : this.lastDirtyLen
+          : this.lastDirtySeqBase + this.lastDirtyLen === dirtySeqBase
+            ? 0
+            : -1;
+      if (start < 0 || len === start || len >= 512) {
         this.markAllDirty();
       } else {
-        for (let i = 0; i < dirtyCoords.length; i++) {
+        for (let i = start; i < len; i++) {
           const idx = dirtyCoords[i];
           const tx = idx % MAP_SIZE;
           const ty = Math.floor(idx / MAP_SIZE);
@@ -120,6 +135,8 @@ export class GroundChunkCache {
       }
     }
     this.lastDirtyVersion = dirtyVersion;
+    this.lastDirtySeqBase = dirtySeqBase;
+    this.lastDirtyLen = dirtyCoords.length;
   }
 
   public beginFrame(): number {

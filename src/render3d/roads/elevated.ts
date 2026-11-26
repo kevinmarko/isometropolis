@@ -920,7 +920,11 @@ export function emitElRailRampTile(ctx: ChunkBuildContext, tx: number, ty: numbe
       orientedQuad(gSolid, W(a0, oIn, p0[1] + h0), W(a1, oIn, p1[1] + h1), W(a1, oOut, p1[1] + h1), W(a0, oOut, p0[1] + h0), C.stoneLight, [0, 1, 0]);
     }
   }
-  emitDoubleTrackAlong(ctx, pts, () => 1, true, true);
+  // Taper into a single-track neighbour (station, depot, portal) exactly like viaduct and track tiles do, so the
+  // drawn rails match railTrackFactorAt (the vehicles' lateral offset). pts run uphill edge -> downhill edge.
+  const fUp = railEdgeFactor(tiles, tx, ty, (((down + 4) % 8) / 2) as 0 | 1 | 2 | 3);
+  const fDown = railEdgeFactor(tiles, tx, ty, (down / 2) as 0 | 1 | 2 | 3);
+  emitDoubleTrackAlong(ctx, pts, (u) => (u < 0.5 ? fUp + (1 - fUp) * (u / 0.5) : 1 + (fDown - 1) * ((u - 0.5) / 0.5)), true, true);
   if ((tx + ty) % 2 === 0) {
     const mid = pts[N >> 1];
     const fm = frac[N >> 1];

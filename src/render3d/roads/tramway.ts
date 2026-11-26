@@ -18,6 +18,10 @@ const TC = {
   wire: rgb('#2d3238'),
 };
 
+/** Lift of the tram bed and rail strips above the road surface. */
+export const TRAM_BED_Y = 0.0062;
+export const TRAM_RAIL_Y = 0.0076;
+
 const EDGE: Record<number, [number, number]> = {
   [TRAM_N]: [0.5, 0],
   [TRAM_E]: [1, 0.5],
@@ -71,9 +75,11 @@ export function emitTramwayTile(ctx: ChunkBuildContext, tx: number, ty: number, 
     const centre: V3[] = local.map(([lx, lz]) => [tx + lx, yAt(tx + lx, ty + lz), ty + lz]);
     for (const side of [-1, 1]) {
       const track = offsetPolyline(centre, () => side * TRAM_TRACK_OFFSET);
-      gGround.ribbon(track, TRAM_GAUGE_HALF * 2 + 0.03, TC.bed, 0.0025);
-      gMetal.ribbon(track, 0.012, TC.rail, 0.004, TRAM_GAUGE_HALF);
-      gMetal.ribbon(track, 0.012, TC.rail, 0.004, -TRAM_GAUGE_HALF);
+      // Bed and rails sit above everything the street draws (cobble pavers reach +0.004, zebra stripes +0.005),
+      // so they never z-fight with it and crossings do not cover the rails.
+      gGround.ribbon(track, TRAM_GAUGE_HALF * 2 + 0.03, TC.bed, TRAM_BED_Y);
+      gMetal.ribbon(track, 0.012, TC.rail, TRAM_RAIL_Y, TRAM_GAUGE_HALF);
+      gMetal.ribbon(track, 0.012, TC.rail, TRAM_RAIL_Y, -TRAM_GAUGE_HALF);
       nearOnly(gMetal, () => gMetal.ribbon(track, 0.006, TC.wire, TRAM_WIRE_H));
     }
   }

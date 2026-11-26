@@ -7,6 +7,7 @@ import {
 } from '../sim/districts.ts';
 import {
   DISTRICT_RENEWAL_GRANT_GOLD_COST,
+  DISTRICT_RENEWAL_GRANT_TICKS,
   canRedevelopTile,
   cloneNeighborhoodReport,
   evaluateNeighborhoods,
@@ -351,7 +352,7 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
     expect(trDist.laborStaffingMult).toBeGreaterThanOrEqual(1.02);
   });
 
-  it('accumulates blightLevel under heavy pollution/crime/waste into blighted status and decays when cleaned', () => {
+  it('accumulates blightLevel slowly under unserviced pollution/crime/waste into blighted status and decays when cleaned', () => {
     const { ctx, civ, civOwnedTiles, addDistrict, placeBuilding } = makeTestWorld();
     const indWard = addDistrict('Smokestack Flats');
 
@@ -368,9 +369,10 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
       b.safetyCoverage = false;
     }
 
-    // 3 advance ticks (+12 each -> 36 >= 35) pushes district into blighted status
-    evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
-    evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
+    // One unserviced breach adds +2 per tick: 17 ticks -> 34 (still under the 35 line), the 18th -> 36 blighted
+    for (let i = 0; i < 17; i++) evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
+    expect(b1.blightLevel).toBe(34);
+    expect(civ.neighborhoodReport!.districtReports[0].status).not.toBe('blighted');
     const blighted = evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
     const blDist = blighted.districtReports[0];
 
@@ -380,7 +382,7 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
     expect(blDist.laborStaffingMult).toBe(0.86);
     expect(blDist.tourismHeritageMult).toBe(0.9);
 
-    // Cleaning pollution/crime/waste and adding sanitation/ecoDistrict decays blight by 10 per tick
+    // Cleaning pollution/crime/waste and adding sanitation + Eco-Scrubber recovers 6 + 4 per tick
     for (const b of [b1, b2, b3]) {
       b.pollution = 10;
       b.wasteLoad = 10;
@@ -392,6 +394,101 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
     expect(b1.blightLevel).toBe(26);
     expect(recovering.districtReports[0].blightPct).toBe(26);
     expect(recovering.districtReports[0].status).not.toBe('blighted');
+  });
+
+  it('lets real service coverage win over threshold breaches (sanitation, police, parks, Eco-Scrubber)', () => {
+    const { ctx, civ, civOwnedTiles, addDistrict, placeBuilding } = makeTestWorld();
+    const ward = addDistrict('Mill Row');
+    const ecoWard = addDistrict('Green Mile');
+    const san = placeBuilding(2, 2, 'house', ward.id, 4);
+    const pol = placeBuilding(2, 6, 'house', ward.id, 4);
+    const parkLot = placeBuilding(8, 2, 'house', ward.id, 4);
+    placeBuilding(9, 3, 'park', ward.id, 4);
+    const eco = placeBuilding(8, 8, 'workshop', ecoWard.id, 4);
+    ecoWard.policies.ecoDistrict = true;
+    for (const b of [san, pol, parkLot, eco]) {
+      b.wasteLoad = 75; // over the 60 waste line for every lot
+      b.landValue = 38;
+      b.blightLevel = 30;
+    }
+    san.sanitationCoverage = true;
+    pol.safetyCoverage = true;
+
+    for (let i = 0; i < 3; i++) evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
+    // Serviced while still breaching: -4 per tick; Eco-Scrubber adds +4 recovery (-8 per tick)
+    expect(san.blightLevel).toBe(18);
+    expect(pol.blightLevel).toBe(18);
+    expect(parkLot.blightLevel).toBe(18);
+    expect(eco.blightLevel).toBe(6);
+  });
+
+  it('still blights an unserviced high-pollution area', () => {
+    const { ctx, civ, civOwnedTiles, addDistrict, placeBuilding } = makeTestWorld();
+    const ward = addDistrict('Tar Flats');
+    const lots = [placeBuilding(2, 2, 'factory', ward.id, 4), placeBuilding(3, 2, 'workshop', ward.id, 4)];
+    for (const b of lots) {
+      b.pollution = 85;
+      b.landValue = 30;
+      b.sanitationCoverage = false;
+      b.safetyCoverage = false;
+    }
+    let report = evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
+    for (let i = 1; i < 30; i++) report = evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
+    expect(lots[0].blightLevel).toBe(60);
+    expect(report.districtReports[0].status).toBe('blighted');
+    expect(report.districtReports[0].laborStaffingMult).toBeLessThan(1);
+  });
+
+  it('keeps a Renewal Grant district free of new blight for DISTRICT_RENEWAL_GRANT_TICKS, then resumes', () => {
+    const { ctx, civ, civOwnedTiles, addDistrict, placeBuilding } = makeTestWorld();
+    const ward = addDistrict('Rust Quay');
+    const b = placeBuilding(3, 3, 'warehouse', ward.id, 3);
+    b.pollution = 80;
+    b.wasteLoad = 90;
+    b.blightLevel = 70;
+    b.sanitationCoverage = false;
+    b.safetyCoverage = false;
+    civ.gold = 200;
+
+    const granted = triggerDistrictRenewalGrant(ctx, ward.id, civ.id);
+    expect(granted.ok).toBe(true);
+    expect(ward.renewalUntilTick).toBe(ctx.totalTicks + DISTRICT_RENEWAL_GRANT_TICKS);
+    b.wasteLoad = 90; // the conditions that caused the blight are still there
+    for (let i = 0; i < DISTRICT_RENEWAL_GRANT_TICKS - 1; i++) {
+      ctx.totalTicks++;
+      evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
+    }
+    expect(b.blightLevel).toBe(0);
+    expect(civ.neighborhoodReport!.districtReports[0].status).not.toBe('blighted');
+
+    // Once the shield lapses, the unserviced breaches blight it again (slowly)
+    ctx.totalTicks++;
+    evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
+    expect(b.blightLevel).toBe(4);
+  });
+
+  it('re-stamps builtYear and clears blight when a lot is rebuilt', () => {
+    const { ctx, civ, civOwnedTiles, addDistrict, placeBuilding } = makeTestWorld();
+    const ward = addDistrict('Old Town');
+    const b = placeBuilding(4, 4, 'house', ward.id, 2);
+    evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
+    expect(b.builtYear).toBe(100);
+    b.blightLevel = 50;
+
+    // Demolished and rebuilt 30 years later: the construction site drops the old age and blight...
+    // (building age runs on the pace clock, see docs/features/calendar-pacing.md)
+    ctx.paceYear = 130;
+    b.structure = 'townhouse';
+    b.buildProgress = 0;
+    evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
+    expect(b.builtYear).toBeUndefined();
+    expect(b.blightLevel ?? 0).toBe(0);
+
+    // ...and the finished building is stamped with the year it was completed
+    b.buildProgress = 100;
+    const report = evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
+    expect(b.builtYear).toBe(130);
+    expect(report.districtReports[0].avgBuildingAgeYears).toBe(0);
   });
 
   it('clears tile blight in relaxed mode when disasters crisis toggle is disabled', () => {

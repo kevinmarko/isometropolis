@@ -58,6 +58,8 @@ export const HEAVY_TESTS = [
   'src/__tests__/gridCrisesScale.showcase.test.ts', // ~31 s: 60-84 showcase ticks of grid / water load
   'src/__tests__/worldTensionPacing.showcase.test.ts', // ~20 s: 60 ticks of a new world in peaceful_builder
   'src/__tests__/followUpsPr5.showcase.test.ts', // ~12 s: vegetation of every showcase chunk x4 vs the stream bed (~26 s on CI)
+  'src/__tests__/wave3Balance.showcase.test.ts', // 60 showcase ticks: blight stays low, plague contagion stays contained (PR #29)
+  'src/__tests__/calendar3996.showcase.test.ts', // 150 showcase ticks on the production 3996-tick calendar
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

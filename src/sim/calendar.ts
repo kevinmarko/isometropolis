@@ -44,11 +44,64 @@ export const YEAR_LENGTH_PRESETS: readonly YearLengthPreset[] = [
 export const DEFAULT_YEAR_LENGTH_TICKS = 3996;
 
 /**
- * Year length given to worlds built without one: new games, the showcase and saves from before the setting.
- * Production never changes this. src/test/vitestSetup.ts sets it to CLASSIC_YEAR_TICKS so the existing suite, written
- * against the one-month-per-tick calendar, runs exactly as before; tests of the real default set it back.
+ * Calendar defaults shared by every world.
+ *
+ * - `yearLengthTicks`: the year length given to worlds built without one (new games, the showcase, saves from before
+ *   the setting). Production never changes it. src/test/vitestSetup.ts sets it to CLASSIC_YEAR_TICKS so the existing
+ *   suite, written against the one-month-per-tick calendar, runs exactly as before; tests of the real default set it
+ *   back.
+ * - `playerYearLengthTicks`: the year length the player picked in World → Calendar Pace, or null if they never
+ *   picked one. **The player's choice wins over the save's**: when it is set, every world the player gets (new
+ *   games, the showcase, browser saves, imported saves, old saves) runs on it. It is a viewing preference like the
+ *   renderer choice: it changes only how long a season lasts on screen, never the gameplay pace (that is the pace
+ *   clock), so applying it to someone else's save is safe. Loaded from localStorage when this module loads
+ *   (`YEAR_LENGTH_PREFERENCE_KEY`); vitestSetup resets it to null so tests never see a stored choice.
  */
-export const CALENDAR_DEFAULTS: { yearLengthTicks: number } = { yearLengthTicks: DEFAULT_YEAR_LENGTH_TICKS };
+export const CALENDAR_DEFAULTS: { yearLengthTicks: number; playerYearLengthTicks: number | null } = {
+  yearLengthTicks: DEFAULT_YEAR_LENGTH_TICKS,
+  playerYearLengthTicks: null,
+};
+
+/** localStorage key holding the player's Calendar Pace choice (a tick count). */
+export const YEAR_LENGTH_PREFERENCE_KEY = 'isometropolis.calendarYearLengthTicks';
+
+function storage(): Storage | null {
+  try {
+    // Only in a browser page: Node (vitest) has an experimental global localStorage that warns when touched.
+    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Read the stored Calendar Pace choice into `CALENDAR_DEFAULTS.playerYearLengthTicks` (null when none is stored). */
+export function loadYearLengthPreference(): number | null {
+  let v: number | null = null;
+  try {
+    const raw = storage()?.getItem(YEAR_LENGTH_PREFERENCE_KEY);
+    if (raw) {
+      const n = Number(raw);
+      if (Number.isFinite(n)) v = normalizeYearLengthTicks(n);
+    }
+  } catch {
+    v = null;
+  }
+  CALENDAR_DEFAULTS.playerYearLengthTicks = v;
+  return v;
+}
+
+/** Remember the player's Calendar Pace choice for this session and future ones (null forgets it). */
+export function setYearLengthPreference(ticks: number | null): void {
+  const v = ticks === null ? null : normalizeYearLengthTicks(ticks);
+  CALENDAR_DEFAULTS.playerYearLengthTicks = v;
+  try {
+    const st = storage();
+    if (v === null) st?.removeItem(YEAR_LENGTH_PREFERENCE_KEY);
+    else st?.setItem(YEAR_LENGTH_PREFERENCE_KEY, String(v));
+  } catch {
+    // Private mode or blocked storage: the choice still holds for this session.
+  }
+}
 
 const MIN_YEAR_LENGTH_TICKS = CLASSIC_YEAR_TICKS;
 const MAX_YEAR_LENGTH_TICKS = 12 * 10_000;
@@ -78,6 +131,20 @@ export function monthForCalendarTick(calendarTick: number, yearLengthTicks: numb
 export function calendarTickForMonthStart(month: number, yearLengthTicks: number): number {
   const m = Math.max(1, Math.min(12, Math.floor(month)));
   return Math.ceil(((m - 1) * yearLengthTicks) / 12);
+}
+
+/**
+ * The same point of the year on a year of another length. Rounds down, so it never crosses into the next month
+ * (and therefore never into the next season); when the lengths are not both multiples of 12 it is also clamped into
+ * the month it started in.
+ */
+export function rescaleCalendarTick(calendarTick: number, fromLength: number, toLength: number): number {
+  const ct = Math.max(0, Math.min(fromLength - 1, Math.floor(calendarTick)));
+  const month = monthForCalendarTick(ct, fromLength);
+  const lo = calendarTickForMonthStart(month, toLength);
+  const hi = month >= 12 ? toLength - 1 : calendarTickForMonthStart(month + 1, toLength) - 1;
+  const scaled = Math.floor((ct * toLength) / fromLength);
+  return Math.max(lo, Math.min(Math.max(lo, hi), scaled));
 }
 
 export function seasonForMonth(m: number): Season {
@@ -130,3 +197,5 @@ export function describeCalendarSpan(ticks: number, yearLengthTicks: number): st
   const y = Math.max(1, Math.round(months / 12));
   return `${y} year${y === 1 ? '' : 's'}`;
 }
+
+loadYearLengthPreference();

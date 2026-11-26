@@ -51,7 +51,7 @@ export const EMERGENCY_MODE_DEFS: Record<EmergencyResponseMode, EmergencyModeDef
     icon: '☣️',
     baseUpkeepGold: 10,
     summary:
-      'Screens crowded transit hubs (-20% ridership), cuts epidemic risk by 65%, and blocks transit-corridor plague contagion.',
+      'Screens crowded transit hubs: cuts epidemic risk by 65% and blocks transit-corridor plague contagion.',
   },
   fire_brigade_surge: {
     id: 'fire_brigade_surge',
@@ -103,12 +103,41 @@ export function cloneHazardReport(report: unknown): HazardResilienceReport | und
   };
 }
 
-export function getFloodTileOutputMult(t: Pick<Tile, 'floodTimer'>): number {
-  return (t.floodTimer ?? 0) > 0 ? 0.55 : 1.0;
+/** Per-tick treasury upkeep of an emergency mode (0 for standby): base fee + 0.02 per resident. */
+export function getEmergencyModeUpkeepGold(
+  civ: Pick<Civilization, 'population'>,
+  mode: EmergencyResponseMode | undefined
+): number {
+  if (!mode || mode === 'standby' || !isValidEmergencyResponseMode(mode)) return 0;
+  return EMERGENCY_MODE_DEFS[mode].baseUpkeepGold + Math.round(Math.max(0, civ.population) * 0.02);
 }
 
-export function getQuarantineRidershipMult(mode?: EmergencyResponseMode): number {
-  return mode === 'quarantine_protocol' ? 0.8 : 1.0;
+/**
+ * Emergency crews only work while they are paid. Before this tick's hazards roll, any civ that can't cover its
+ * mode's upkeep together with this tick's peaking-fuel bill (both are charged from the same treasury) stands its
+ * crews down to Standby, so an unpaid mode never gives free flood, quarantine or fire-brigade protection.
+ */
+export function standDownUnpaidEmergencyModes(ctx: WorldContext): void {
+  for (let i = 0; i < ctx.civs.length; i++) {
+    const civ = ctx.civs[i];
+    const mode = civ.emergencyMode;
+    if (!civ.isAlive || !mode || mode === 'standby') continue;
+    const upkeep = getEmergencyModeUpkeepGold(civ, mode);
+    const fuel = Math.max(0, civ.utilityPeakReport?.peakingFuelCostGold ?? 0);
+    if (civ.gold >= upkeep + fuel) continue;
+    civ.emergencyMode = 'standby';
+    if (civ.hazardReport) {
+      civ.hazardReport.emergencyMode = 'standby';
+      civ.hazardReport.mobilizationUpkeepGold = 0;
+    }
+    if (civ.id === ctx.chosenCivId) {
+      ctx.addChronicle(
+        `${EMERGENCY_MODE_DEFS[mode].label} stood down: the treasury can't cover its ${upkeep}🪙/t upkeep${fuel > 0 ? ` on top of ${fuel}🪙 peaking fuel` : ''}. Emergency dispatch is back on Standby.`,
+        'warn',
+        civ.capital ?? undefined
+      );
+    }
+  }
 }
 
 const UPGRADABLE_CONTAGION_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -245,6 +274,28 @@ function hasCompletedHospitalWithin(tiles: Tile[][], x: number, y: number, radiu
   return false;
 }
 
+// --- Transit contagion tuning (stepCascadingDisastersTick section 2) ---
+
+/** Per-tick chance a crowded line carries plague from an infected station area (it was 0.42 / 0.18). */
+export const CONTAGION_SPREAD_CHANCE = 0.12;
+export const CONTAGION_SPREAD_CHANCE_CLINICS = 0.05;
+/** A line only carries contagion when it is flagged overcrowded or running at >= this peak load. */
+export const CONTAGION_CROWDED_LOAD_PCT = 95;
+/** A completed hospital this close (Chebyshev) to either station contains the outbreak (it was 5, destination only). */
+export const CONTAGION_HOSPITAL_RADIUS = 8;
+/** Spreads one outbreak can make before it burns out. */
+export const CONTAGION_MAX_SPREADS_PER_OUTBREAK = 2;
+/** Ticks after an outbreak burns out before transit can start a new one for that civ. */
+export const CONTAGION_COOLDOWN_TICKS = 48;
+
+export function normalizeContagionCounter(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+}
+
+function isContagionCrowdedLine(line: { overcrowded?: boolean; peakLoadPct?: number }): boolean {
+  return Boolean(line.overcrowded) || (line.peakLoadPct ?? 0) >= CONTAGION_CROWDED_LOAD_PCT;
+}
+
 function hasPlagueNearCoord(tiles: Tile[][], c: Coord, civId: number, radius: number): boolean {
   const h = tiles.length;
   const minY = Math.max(0, c.y - radius);
@@ -349,13 +400,14 @@ export function evaluateHazardResilience(
       const tl = transitLines[i];
       if (tl.civId !== civ.id) continue;
       if (tl.serviceKind === 'freight' || tl.mode === 'freight_rail') continue;
-      if (tl.overcrowded || (tl.peakLoadPct ?? 0) >= 85) {
+      if (isContagionCrowdedLine(tl)) {
         overcrowdedLines++;
       }
     }
 
     const eduHealthMult = getDepartmentBudgetMult(civ, 'educationHealth');
-    const rawRisk = overcrowdedLines * 22 + activePlagueTiles * 24;
+    // Crowding counts up to 3 lines: a big transit network is not a bigger epidemic by itself
+    const rawRisk = Math.min(3, overcrowdedLines) * 22 + activePlagueTiles * 24;
     const hospitalRelief = hospitalCount * 14 * eduHealthMult;
     const afterHospitals = Math.max(0, rawRisk - hospitalRelief);
     const budgetRiskMult = 1 - (eduHealthMult - 1) * 0.6; // 1.3x at 50% budget, 1.0x at 100%, 0.7x at 150%
@@ -369,11 +421,7 @@ export function evaluateHazardResilience(
     ? Math.max(0, Math.round(civ.substationOutageTicks ?? 0))
     : 0;
 
-  const mobilizationUpkeepGold =
-    !disastersOn || emergencyMode === 'standby'
-      ? 0
-      : EMERGENCY_MODE_DEFS[emergencyMode].baseUpkeepGold +
-        Math.round(Math.max(0, civ.population) * 0.02);
+  const mobilizationUpkeepGold = disastersOn ? getEmergencyModeUpkeepGold(civ, emergencyMode) : 0;
 
   const report: HazardResilienceReport = {
     civId: civ.id,
@@ -389,6 +437,95 @@ export function evaluateHazardResilience(
   };
   civ.hazardReport = report;
   return report;
+}
+
+// --- Natural coastal storms (the storm half of Storm Surge & River Inundation) ---
+
+/** No natural storms in a realm's first ticks, so a new city can settle before its shore is tested. */
+export const NATURAL_STORM_GRACE_TICKS = 36;
+/** Per-tick chance a natural storm forms while none is active (~one storm per 60-70 ticks). */
+export const NATURAL_STORM_CHANCE_PER_TICK = 1 / 60;
+/** Ticks a natural storm lasts. Stored as `expiresAtTick` so headless runs (no stepRealtime) still end it. */
+export const NATURAL_STORM_TICKS = 6;
+const NATURAL_STORM_RADIUS = 4.5;
+const NATURAL_STORM_SEARCH_RADIUS = 12;
+/** Real seconds per sim tick at 1x (main.ts), so the storm's visual duration matches its tick lifetime. */
+const SECONDS_PER_TICK = 1.35;
+
+/**
+ * Deterministic [0, 1) roll keyed on the tick and a salt. Natural storms use this instead of `ctx.rng`, so
+ * adding them leaves the main RNG stream (and every seeded run's other rolls) unchanged.
+ */
+function stormRoll(tick: number, salt: number): number {
+  let h = (Math.imul(tick | 0, 374761393) + Math.imul(salt | 0, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  h = Math.imul(h ^ (h >>> 15), 2246822519);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+function isNaturalStorm(w: { type: string; expiresAtTick?: number }): boolean {
+  return w.type === 'storm' && typeof w.expiresAtTick === 'number';
+}
+
+/**
+ * Expires natural storms whose tick lifetime is over and, gated by the `disasters` crisis switch, occasionally
+ * forms a new one over a vulnerable stretch of some realm's shoreline near one of its towns.
+ */
+export function stepNaturalStormsTick(ctx: WorldContext): void {
+  const tick = ctx.totalTicks ?? 0;
+  if (ctx.weather.some((w) => isNaturalStorm(w) && (w.expiresAtTick as number) <= tick)) {
+    ctx.weather = ctx.weather.filter((w) => !isNaturalStorm(w) || (w.expiresAtTick as number) > tick);
+  }
+  if (!isCrisisEnabled(ctx, 'disasters')) {
+    if (ctx.weather.some(isNaturalStorm)) ctx.weather = ctx.weather.filter((w) => !isNaturalStorm(w));
+    return;
+  }
+  if (tick < NATURAL_STORM_GRACE_TICKS) return;
+  if (ctx.weather.some(isNaturalStorm)) return;
+  if (stormRoll(tick, 1) >= NATURAL_STORM_CHANCE_PER_TICK) return;
+
+  const towns: { civ: Civilization; c: Coord }[] = [];
+  for (const civ of ctx.civs) {
+    if (!civ.isAlive) continue;
+    for (const c of civ.cities) towns.push({ civ, c });
+  }
+  if (towns.length === 0) return;
+  const town = towns[Math.min(towns.length - 1, Math.floor(stormRoll(tick, 2) * towns.length))];
+
+  const rows = ctx.tiles;
+  const candidates: Tile[] = [];
+  const r = NATURAL_STORM_SEARCH_RADIUS;
+  for (let y = Math.max(0, town.c.y - r); y <= Math.min(rows.length - 1, town.c.y + r); y++) {
+    const row = rows[y];
+    for (let x = Math.max(0, town.c.x - r); x <= Math.min(row.length - 1, town.c.x + r); x++) {
+      if (isVulnerableLowlandTile(rows, row[x])) candidates.push(row[x]);
+    }
+  }
+  if (candidates.length === 0) return;
+  const eye = candidates[Math.min(candidates.length - 1, Math.floor(stormRoll(tick, 3) * candidates.length))];
+
+  const duration = NATURAL_STORM_TICKS * SECONDS_PER_TICK;
+  ctx.weather.push({
+    id: ctx.nextId(),
+    type: 'storm',
+    x: eye.x + 0.5,
+    y: eye.y + 0.5,
+    vx: (stormRoll(tick, 4) - 0.5) * 0.3,
+    vy: (stormRoll(tick, 5) - 0.5) * 0.3,
+    radius: NATURAL_STORM_RADIUS,
+    duration,
+    maxDuration: duration,
+    expiresAtTick: tick + NATURAL_STORM_TICKS,
+  });
+  if (town.civ.id === ctx.chosenCivId) {
+    ctx.addChronicle(
+      `🌀 A coastal storm is battering the shore near (${eye.x}, ${eye.y}): unprotected lowlands may flood. Quays, canals and Flood Crews hold the water back.`,
+      'warn',
+      { x: eye.x, y: eye.y }
+    );
+  }
 }
 
 export interface StepCascadingDisastersOpts {
@@ -408,6 +545,7 @@ export function stepCascadingDisastersTick(
   ctx: WorldContext,
   opts?: StepCascadingDisastersOpts
 ): void {
+  stepNaturalStormsTick(ctx);
   if (!isCrisisEnabled(ctx, 'disasters')) {
     if (!opts?.tilesFloodCleared) {
       const rows = ctx.tiles;
@@ -423,6 +561,8 @@ export function stepCascadingDisastersTick(
     for (let i = 0; i < ctx.civs.length; i++) {
       const civ = ctx.civs[i];
       civ.substationOutageTicks = 0;
+      civ.contagionOutbreakSpreads = 0;
+      civ.contagionCooldownTicks = 0;
       if (civ.hazardReport) {
         civ.hazardReport.activeFloodedTiles = 0;
         civ.hazardReport.activePlagueTiles = 0;
@@ -433,6 +573,8 @@ export function stepCascadingDisastersTick(
     }
     return;
   }
+
+  standDownUnpaidEmergencyModes(ctx);
 
   // Track which civs already had an active outage prior to this tick's decrement (to avoid chronicle spam)
   const hadPriorOutage = new Set<number>();
@@ -484,7 +626,11 @@ export function stepCascadingDisastersTick(
           w.type === 'tornado' && dist <= Math.max(1.5, w.radius * 0.75);
         const baseChance = isTornadoCore ? 1.0 : w.type === 'tornado' ? 0.6 : 0.45;
         const chance = mobilized ? baseChance * 0.5 : baseChance;
-        const shouldFlood = chance >= 1.0 ? true : ctx.rng() < chance;
+        const shouldFlood =
+          chance >= 1.0
+            ? true
+            : (isNaturalStorm(w) ? stormRoll(ctx.totalTicks ?? 0, 100 + y * 4096 + x) : ctx.rng()) <
+              chance;
         if (!shouldFlood) continue;
 
         t.floodTimer = Math.max(t.floodTimer ?? 0, 3);
@@ -514,16 +660,40 @@ export function stepCascadingDisastersTick(
     ctx.recalculatePopAndCap();
   }
 
-  // 2. Transit Contagion vs. Hospital / Quarantine Containment
+  // 2. Transit Contagion vs. Hospital / Quarantine Containment.
+  // An outbreak is an occasional, self-limiting event: at most one spread per civ per tick, at most
+  // CONTAGION_MAX_SPREADS_PER_OUTBREAK spreads, one chronicle headline, and once the civ's plague clears (or
+  // the cap is hit) the outbreak burns out and no new one can start for CONTAGION_COOLDOWN_TICKS.
+  const coolingDown = new Set<number>();
+  for (let i = 0; i < ctx.civs.length; i++) {
+    const civ = ctx.civs[i];
+    const cooldown = normalizeContagionCounter(civ.contagionCooldownTicks);
+    const spreads = normalizeContagionCounter(civ.contagionOutbreakSpreads);
+    if (cooldown > 0) {
+      civ.contagionCooldownTicks = cooldown - 1;
+      coolingDown.add(civ.id);
+    }
+    if (
+      spreads > 0 &&
+      (spreads >= CONTAGION_MAX_SPREADS_PER_OUTBREAK || (civ.hazardReport?.activePlagueTiles ?? 0) === 0)
+    ) {
+      civ.contagionOutbreakSpreads = 0;
+      civ.contagionCooldownTicks = CONTAGION_COOLDOWN_TICKS;
+      coolingDown.add(civ.id);
+    }
+  }
+  const spreadThisTick = new Set<number>();
   const transitLines = ctx.transitLines ?? [];
   for (let li = 0; li < transitLines.length; li++) {
     const line = transitLines[li];
     if (line.serviceKind === 'freight' || line.mode === 'freight_rail') continue;
-    if (!line.overcrowded && (line.peakLoadPct ?? 0) < 85) continue;
+    if (!isContagionCrowdedLine(line)) continue;
 
     const civ = ctx.getCiv(line.civId);
     if (!civ || !civ.isAlive) continue;
+    if (spreadThisTick.has(civ.id)) continue;
     if (civ.emergencyMode === 'quarantine_protocol') continue;
+    if (coolingDown.has(civ.id)) continue;
 
     const endpoints: ReadonlyArray<readonly [Coord, Coord]> = [
       [line.from, line.to],
@@ -533,9 +703,13 @@ export function stepCascadingDisastersTick(
     for (let ei = 0; ei < endpoints.length; ei++) {
       const [src, dst] = endpoints[ei];
       if (!hasPlagueNearCoord(rows, src, civ.id, 2)) continue;
-      if (hasCompletedHospitalWithin(rows, dst.x, dst.y, 5)) continue;
+      // A hospital covering either station screens riders before they board or as they arrive
+      if (hasCompletedHospitalWithin(rows, src.x, src.y, CONTAGION_HOSPITAL_RADIUS)) continue;
+      if (hasCompletedHospitalWithin(rows, dst.x, dst.y, CONTAGION_HOSPITAL_RADIUS)) continue;
 
-      const spreadProb = civ.ordinances?.free_clinics ? 0.18 : 0.42;
+      const spreadProb = civ.ordinances?.free_clinics
+        ? CONTAGION_SPREAD_CHANCE_CLINICS
+        : CONTAGION_SPREAD_CHANCE;
       if (ctx.rng() >= spreadProb) continue;
 
       const candidates: Tile[] = [];
@@ -562,12 +736,18 @@ export function stepCascadingDisastersTick(
         const victim = candidates[idx];
         victim.plagueTimer = 4;
         ctx.markTileDirty?.(victim.x, victim.y);
-        const lineName = line.name ?? `${line.mode.toUpperCase()} line`;
-        ctx.addChronicle(
-          `Overcrowded ${lineName} spread plague to (${victim.x}, ${victim.y}) in ${civ.name}! Build a Hospital or enact Quarantine Protocol.`,
-          'warn',
-          { x: victim.x, y: victim.y }
-        );
+        spreadThisTick.add(civ.id);
+        const prevSpreads = normalizeContagionCounter(civ.contagionOutbreakSpreads);
+        civ.contagionOutbreakSpreads = prevSpreads + 1;
+        if (prevSpreads === 0) {
+          // One headline per outbreak, not one per spread
+          const lineName = line.name ?? `${line.mode.toUpperCase()} line`;
+          ctx.addChronicle(
+            `Plague outbreak: overcrowded ${lineName} carried plague to (${victim.x}, ${victim.y}) in ${civ.name}! Build a Hospital near its stations or enact Quarantine Protocol.`,
+            'warn',
+            { x: victim.x, y: victim.y }
+          );
+        }
         break;
       }
     }

@@ -1,6 +1,6 @@
 import { isMegaWonder } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
-import { getActiveSanctionEffects } from './envoysAndCharters.ts';
+import { getActiveSanctionEffects, getColonyCharterDeterrence } from './envoysAndCharters.ts';
 import { findEdgeSpawnForInvasion, getActiveInvasion, triggerInvasionEvent } from './warfare.ts';
 import {
   EraId,
@@ -210,7 +210,8 @@ export function evaluateWorldTension(ctx: WorldContext): WorldTensionReport {
     seaForts * 8 +
     watchtowers * 6 +
     barracks * 5 +
-    Math.min(14, Math.round(walls * 0.75));
+    Math.min(14, Math.round(walls * 0.75)) +
+    getColonyCharterDeterrence(ctx, chosen); // Frontier Garrison / Balanced Ward charters
   const garrisonDeterrence = clamp(
     Math.round(structureDeterrence + unitDeterrenceRaw),
     0,

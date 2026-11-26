@@ -16,10 +16,13 @@ import {
   describeCalendarSpan,
   formatCalendarDate,
   formatTicksAsRealTime,
+  loadYearLengthPreference,
   monthForCalendarTick,
   normalizeYearLengthTicks,
+  rescaleCalendarTick,
   seasonForMonth,
   seasonProgress,
+  setYearLengthPreference,
 } from '../sim/calendar.ts';
 import { WorldState } from '../sim/engine.ts';
 import { evaluateWorldTension, stepScoutAndTensionTick } from '../sim/worldTension.ts';
@@ -356,5 +359,85 @@ describe('seasonal visuals blend across the year', () => {
     // Flurries follow the sim season.
     expect(seasonLookAt('Autumn', 0.74).flurry).toBe(0);
     expect(seasonLookAt('Winter', 0.76).flurry).toBeGreaterThan(0);
+  });
+});
+
+describe('calendar pacing review fixes (docs/reviews/calendar-pacing-review.md)', () => {
+  afterEach(() => {
+    CALENDAR_DEFAULTS.yearLengthTicks = realSetupDefault;
+    CALENDAR_DEFAULTS.playerYearLengthTicks = null;
+  });
+
+  it('switching the pace never moves the calendar into another month or season, from any point of the year (#4)', () => {
+    const lengths = [...YEAR_LENGTH_PRESETS.map((p) => p.ticks), 13, 1000, 4001];
+    for (const from of lengths) {
+      for (const to of lengths) {
+        if (from === to) continue;
+        for (let ct = 0; ct < from; ct++) {
+          const m = monthForCalendarTick(ct, from);
+          const next = rescaleCalendarTick(ct, from, to);
+          if (!(next >= 0 && next < to) || monthForCalendarTick(next, to) !== m) {
+            throw new Error(`${from} -> ${to} at tick ${ct}: month ${m} -> tick ${next}, month ${monthForCalendarTick(next, to)}`);
+          }
+        }
+      }
+    }
+    // On a world: the last tick of Spring at 90 min stays in Spring on Classic (it used to round into Summer).
+    const w = new WorldState('living_pantheon', 7, true);
+    w.setYearLengthTicks(DEFAULT_YEAR_LENGTH_TICKS);
+    w.setCalendarDate(1, 3);
+    w.calendarTick = calendarTickForMonthStart(4, DEFAULT_YEAR_LENGTH_TICKS) - 1;
+    w.setYearLengthTicks(CLASSIC_YEAR_TICKS);
+    expect([w.month, w.season, w.year]).toEqual([3, 'Spring', 1]);
+  });
+
+  it('getYearFraction and getSeasonProgress are pure: reading them never rewrites the calendar (#7)', () => {
+    const w = new WorldState('living_pantheon', 7, true);
+    w.setYearLengthTicks(DEFAULT_YEAR_LENGTH_TICKS);
+    w.setCalendarDate(1, 2);
+    w.calendarTick += 40;
+    const ct = w.calendarTick;
+    expect(w.getYearFraction()).toBeCloseTo(ct / DEFAULT_YEAR_LENGTH_TICKS, 10);
+    expect(w.getSeasonProgress()).toBeCloseTo(((ct / DEFAULT_YEAR_LENGTH_TICKS) * 4) % 1, 10);
+    // `month` written directly (old tooling): the getters report the start of that month but leave calendarTick alone.
+    w.month = 8;
+    expect(w.getYearFraction()).toBeCloseTo(
+      calendarTickForMonthStart(8, DEFAULT_YEAR_LENGTH_TICKS) / DEFAULT_YEAR_LENGTH_TICKS,
+      10
+    );
+    expect(w.getSeasonProgress()).toBeGreaterThanOrEqual(0);
+    expect(w.calendarTick).toBe(ct);
+  });
+
+  it("the player's Calendar Pace choice wins over a save's and applies to new worlds; without one the save's wins (#9)", () => {
+    const w = freshWorld();
+    w.setYearLengthTicks(DEFAULT_YEAR_LENGTH_TICKS);
+    w.setCalendarDate(4, 10); // Winter
+    const snap = w.toSnapshot();
+    const copy = (): WorldSnapshot => JSON.parse(JSON.stringify(snap)) as WorldSnapshot;
+
+    // No stored choice: the save's own length.
+    const a = new WorldState('living_pantheon', 7, true);
+    a.restoreFromSnapshot(copy(), true);
+    expect(a.yearLengthTicks).toBe(DEFAULT_YEAR_LENGTH_TICKS);
+
+    // The player picked 30 min: loading the 90 min save runs on 30 min, same date and season, same pace clock.
+    setYearLengthPreference(1332);
+    expect(CALENDAR_DEFAULTS.playerYearLengthTicks).toBe(1332);
+    const b = new WorldState('living_pantheon', 7, true);
+    b.restoreFromSnapshot(copy(), true);
+    expect(b.yearLengthTicks).toBe(1332);
+    expect([b.year, b.month, b.season]).toEqual([4, 10, 'Winter']);
+    expect([b.paceYear, b.paceMonth]).toEqual([w.paceYear, w.paceMonth]);
+    // New worlds and old saves too.
+    expect(new WorldState('living_pantheon', 7, true).yearLengthTicks).toBe(1332);
+    const c = new WorldState('living_pantheon', 7, true);
+    c.restoreFromSnapshot(stripPacingFields(copy()), true);
+    expect(c.yearLengthTicks).toBe(1332);
+
+    // Forgetting the choice restores the old rule; Node has no stored choice to load.
+    setYearLengthPreference(null);
+    expect(CALENDAR_DEFAULTS.playerYearLengthTicks).toBeNull();
+    expect(loadYearLengthPreference()).toBeNull();
   });
 });

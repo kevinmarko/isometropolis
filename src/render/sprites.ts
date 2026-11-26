@@ -9797,8 +9797,11 @@ export function renderWorld(
       effectiveSeason,
       interaction.overlay,
       state.renderDirtyVersion,
-      state.dirtyTileCoords
+      state.dirtyTileCoords,
+      state.dirtyTileSeqBase
     );
+    // Consumed: empty the dirty list so it never fills up (it used to be cleared only on a season change).
+    state.trimRenderDirtyTiles();
     buildingStampCache.beginFrame(effectiveSeason);
     lightingCompositor.beginBloom(vw, vh, lightingRig);
   }

@@ -33,6 +33,8 @@ import { CALENDAR_DEFAULTS, CLASSIC_YEAR_TICKS } from '../sim/calendar.ts';
 // ticks). Worlds built in tests get that classic calendar unless a test asks otherwise; with it the simulation runs
 // tick for tick as it did before calendar pacing. calendarPacing.test.ts covers the real default.
 CALENDAR_DEFAULTS.yearLengthTicks = CLASSIC_YEAR_TICKS;
+// The player's stored Calendar Pace choice overrides every world's year length; tests never inherit one.
+CALENDAR_DEFAULTS.playerYearLengthTicks = null;
 
 // Vitest runs in Node, but tsconfig only has browser libs (there is no @types/node), so declare the one Node global this needs.
 declare const setImmediate: (callback: () => void) => unknown;

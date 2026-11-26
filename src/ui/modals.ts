@@ -55,7 +55,11 @@ import {
 } from '../sim/finance.ts';
 import {
   MACRO_CYCLE_DEFS,
+  RESERVE_FUND_INTEREST_RATE,
+  RESERVE_FUND_MAX_INTEREST_PER_TICK,
+  RESERVE_FUND_WITHDRAWAL_FEE_PCT,
   createInitialMacroCycle,
+  getReserveWithdrawStepAmount,
   normalizeTaxPolicy,
 } from '../sim/macroFinance.ts';
 import {
@@ -81,6 +85,7 @@ import {
   formatCalendarDate,
   formatTicksAsRealTime,
   presetForYearLength,
+  setYearLengthPreference,
 } from '../sim/calendar.ts';
 
 /** Chart / table label for a history sample: its calendar date ("Yr 3 · Mid Summer"), or "Yr N" on old saves. */
@@ -522,12 +527,14 @@ export class ModalsController {
       if (resBtn?.dataset.reserveOp) {
         const state = this.deps.getState();
         const op = resBtn.dataset.reserveOp;
+        // Withdraw takes 100, or whatever is left when the reserve holds less (so it can always be emptied)
+        const withdrawAmt = getReserveWithdrawStepAmount(state.getChosenCiv().reserveFundGold);
         const res =
-          op === 'deposit' ? state.depositToReserve(100) : state.withdrawFromReserve(100);
+          op === 'deposit' ? state.depositToReserve(100) : state.withdrawFromReserve(withdrawAmt);
         this.renderCityHall();
         this.deps.onStateMutated(
           res.ok
-            ? `${op === 'deposit' ? 'Deposited 100🪙 into' : 'Withdrew from'} Sovereign Reserve (Balance: ${Math.round(res.balance)}🪙).`
+            ? `${op === 'deposit' ? 'Deposited 100🪙 into' : `Withdrew ${withdrawAmt}🪙 (${RESERVE_FUND_WITHDRAWAL_FEE_PCT}% early-withdrawal fee) from`} Sovereign Reserve (Balance: ${Math.round(res.balance)}🪙).`
             : res.reason,
           res.ok ? 'blessing' : 'click'
         );
@@ -1092,10 +1099,10 @@ export class ModalsController {
         </div>
         <div class="regional-card" style="margin-bottom:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-            <span>🏛️ Sovereign Rainy-Day Reserve: <strong>${reserveBal}🪙</strong> (+2%/t compound, boosts Credit Rating)</span>
+            <span>🏛️ Sovereign Rainy-Day Reserve: <strong>${reserveBal}🪙</strong> (+${(RESERVE_FUND_INTEREST_RATE * 100).toFixed(1)}%/t up to +${RESERVE_FUND_MAX_INTEREST_PER_TICK}🪙/t, covers treasury deficits automatically, ${RESERVE_FUND_WITHDRAWAL_FEE_PCT}% fee on withdrawals, boosts Credit Rating)</span>
             <div style="display:flex;gap:6px;">
               <button type="button" class="mini-btn" data-reserve-op="deposit" ${!state.infiniteMana && chosen.gold < 100 ? 'disabled' : ''}>+100🪙 Deposit</button>
-              <button type="button" class="mini-btn" data-reserve-op="withdraw" ${reserveBal <= 0 ? 'disabled' : ''}>−100🪙 Withdraw</button>
+              <button type="button" class="mini-btn" data-reserve-op="withdraw" ${(chosen.reserveFundGold ?? 0) <= 0 ? 'disabled' : ''}>−${Math.round(getReserveWithdrawStepAmount(chosen.reserveFundGold))}🪙 Withdraw</button>
             </div>
           </div>
         </div>
@@ -1772,7 +1779,16 @@ export class ModalsController {
       <text x="${padL}" y="${H - 6}" fill="#94a3b8" font-size="10">${esc(spanAgo || startYr)}</text>
       <text x="${W - padR}" y="${H - 6}" fill="#94a3b8" font-size="10" text-anchor="end">${esc(endYr)}</text>
     `;
-    this.cityHistoryCaption.textContent = `Showing ${samples.length} checkpoints (${startYr}${spanAgo ? `, ${spanAgo}` : ''} – ${endYr}) for ${civName} · Hover graph or click legend to toggle series.`;
+    // Checkpoints are 12 ticks apart (pace clock) while a season lasts yearLengthTicks / 4, so on the slow calendars
+    // the chart covers only part of a season: say so, so a flat line is not read as "no seasonal effect".
+    const firstTick = samples[0]?.tick;
+    const spanTicks = firstTick !== undefined ? Math.max(0, state.totalTicks - firstTick) : 0;
+    const seasonTicks = Math.floor(state.yearLengthTicks / 4);
+    const seasonNote =
+      spanTicks > 0 && spanTicks < seasonTicks
+        ? ` · Covers ${formatTicksAsRealTime(spanTicks)} of play; one season lasts ${formatTicksAsRealTime(seasonTicks)}.`
+        : '';
+    this.cityHistoryCaption.textContent = `Showing ${samples.length} checkpoints (${startYr}${spanAgo ? `, ${spanAgo}` : ''} – ${endYr}) for ${civName}${seasonNote} · Hover graph or click legend to toggle series.`;
 
     const recentRows = samples.slice(-5).reverse();
     this.cityHistoryTbody.innerHTML = recentRows
@@ -1975,10 +1991,14 @@ export class ModalsController {
                     if (cols.length === 0) return '<span class="insp-k">Found a 2nd Town Hall or subjugate a Vassal to assign Colony Charters.</span>';
                     return cols
                       .map((col) => {
-                        const opts = COLONY_CHARTER_ORDER.map((ck) => {
-                          const cd = COLONY_CHARTER_DEFS[ck];
-                          return `<option value="${ck}" ${ck === col.kind ? 'selected' : ''}>${cd.icon} ${esc(cd.shortLabel)}</option>`;
-                        }).join('');
+                        // An unchartered colony pays no tribute until a charter is picked
+                        const chartered = Boolean(chosen.colonyCharters?.[col.key]);
+                        const opts =
+                          (chartered ? '' : '<option value="" selected disabled>— No charter (no tribute) —</option>') +
+                          COLONY_CHARTER_ORDER.map((ck) => {
+                            const cd = COLONY_CHARTER_DEFS[ck];
+                            return `<option value="${ck}" ${chartered && ck === col.kind ? 'selected' : ''} title="${esc(cd.summary)}">${cd.icon} ${esc(cd.shortLabel)}</option>`;
+                          }).join('');
                         return `<label class="insp-k" style="display:inline-flex;align-items:center;gap:4px;"><strong>${esc(col.label)}:</strong><select data-colony-charter-key="${esc(col.key)}">${opts}</select></label>`;
                       })
                       .join('');
@@ -2828,6 +2848,7 @@ export class ModalsController {
           }).join('')}
         </div>
         <div class="insp-k" style="margin-top:4px;">${esc(yearNote)} Today: <strong>${esc(formatCalendarDate(state.year, state.month))}</strong>.</div>
+        <div class="insp-k">Your choice is remembered on this device and used for every world you start or load, saves included.</div>
       </section>
 
       <section class="modal-section">
@@ -2915,6 +2936,7 @@ export class ModalsController {
         const preset = presetForYearLength(ticks);
         if (!preset) return;
         state.setYearLengthTicks(ticks);
+        setYearLengthPreference(ticks); // the player's choice wins over a save's (CALENDAR_DEFAULTS)
         this.deps.onStateMutated(`Calendar pace set to ${preset.label} per year`, 'click');
         this.renderWorld();
       });
