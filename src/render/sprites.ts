@@ -1,6 +1,5 @@
 import { ArchLotContext, drawDistrictThemeAccent } from './architecture/archPrimitives.ts';
 import { BuildingStampCache } from './buildingCache.ts';
-import { GroundChunkCache } from './chunkCache.ts';
 import { LightingCompositor, computeLightingRig } from './lighting.ts';
 import { drawViewportMicroLife } from './microProps.ts';
 import {
@@ -91,16 +90,11 @@ let activeRenderRot: CameraRotation = 0;
 let activeVirtualTileLookup: ((x: number, y: number) => Tile | null) | undefined;
 
 const terrainMeshCache = new TerrainMeshCache();
-const groundChunkCache = new GroundChunkCache();
 const buildingStampCache = new BuildingStampCache();
 const lightingCompositor = new LightingCompositor();
 
 export function getTerrainMeshCache(): TerrainMeshCache {
   return terrainMeshCache;
-}
-
-export function getGroundChunkCache(): GroundChunkCache {
-  return groundChunkCache;
 }
 
 export function getBuildingStampCache(): BuildingStampCache {
@@ -109,7 +103,6 @@ export function getBuildingStampCache(): BuildingStampCache {
 
 export function resetRenderCaches(): void {
   terrainMeshCache.invalidate();
-  groundChunkCache.clear();
   buildingStampCache.clear();
 }
 
@@ -4569,6 +4562,11 @@ function dispatchArtDirectorArchitecture(ac: ArchLotContext): boolean {
   );
 }
 
+/** Snowy-vs-mild winter flag (visual only); tolerates partial test states. */
+function isSnowyNow(state: WorldState): boolean {
+  return typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter();
+}
+
 function drawStructureSprite(
   ctx: CanvasRenderingContext2D,
   state: WorldState,
@@ -4592,8 +4590,9 @@ function drawStructureSprite(
   const civAccent = ownerCiv?.accentColor ?? '#fef08a';
   const deityAspect = ownerCiv?.deityAspect ?? state.deityAspect ?? null;
   const festivalActive = Boolean((ownerCiv?.festivalTimer ?? 0) > 0);
-  const isWinter = state.season === 'Winter';
-  const smokeStrength = isWinter || nightFactor > 0.25 ? 1.35 : 1;
+  // Snow caps only in a snowy winter (sim/seasons.ts); a mild winter is just as cold, so the smoke still thickens.
+  const isWinter = state.season === 'Winter' && isSnowyNow(state);
+  const smokeStrength = state.season === 'Winter' || nightFactor > 0.25 ? 1.35 : 1;
 
   if (st === 'road' || st === 'bridge' || st === 'roundabout' || st === 'toll_booth') {
     drawRoadOrBridge(ctx, state, t, sx, sy, w, h, z, nightFactor, timeSec, collectEmissives);
@@ -9782,6 +9781,7 @@ export function renderWorld(
   try {
   const effectiveDayTime = interaction.photoDayTimeOverride ?? state.dayTime;
   const effectiveSeason = interaction.photoSeasonOverride ?? state.season;
+  const snowyWinterNow = isSnowyNow(state);
   const lightingRig = computeLightingRig(effectiveDayTime, effectiveSeason);
   const nightFactor = lightingRig.nightFactor;
   const atlas = getTextureAtlas(ctx);
@@ -9792,15 +9792,8 @@ export function renderWorld(
   terrainMeshCache.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
   const oo = interaction.overlayOnly === true && interaction.viewLayer !== 'underground';
   if (!oo) {
-    groundChunkCache.syncState(
-      activeRenderRot,
-      effectiveSeason,
-      interaction.overlay,
-      state.renderDirtyVersion,
-      state.dirtyTileCoords,
-      state.dirtyTileSeqBase
-    );
-    // Consumed: empty the dirty list so it never fills up (it used to be cleared only on a season change).
+    // The 2D renderer draws tiles directly and reads no dirty list, but it must still trim the stream so it never
+    // overflows. A later switch to 3D then takes its full path once (docs/reviews/calendar-r2-review.md #3).
     state.trimRenderDirtyTiles();
     buildingStampCache.beginFrame(effectiveSeason);
     lightingCompositor.beginBloom(vw, vh, lightingRig);
@@ -10087,7 +10080,8 @@ export function renderWorld(
         lightingRig,
         atlas,
         gridStroke,
-        gridSpec.isMajor4x4 ? 0.95 : 0.65
+        gridSpec.isMajor4x4 ? 0.95 : 0.65,
+        snowyWinterNow
       );
       const dyE = (t.elevation - tileCorners.hE) * ELEVATION_PX * z;
       const dyS = (t.elevation - tileCorners.hS) * ELEVATION_PX * z;

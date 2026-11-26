@@ -228,9 +228,11 @@ describe('AI Gold sinks: town charters and mercenaries', () => {
     const grand0 = max + AI_GROWTH_CFG.charterTowns;
     expect(aiTownCharterFee(grand0, 99999)).toBe(AI_GROWTH_CFG.grandCharterGold);
     expect(aiTownCharterFee(grand0 + 1, 99999)).toBe(AI_GROWTH_CFG.grandCharterGold * 2);
-    expect(aiTownCharterFee(grand0 + AI_GROWTH_CFG.grandCharterTowns - 1, 99999)).toBe(
-      AI_GROWTH_CFG.grandCharterGold * AI_GROWTH_CFG.grandCharterTowns,
-    );
+    // The price stops rising after maxGrandCharterSteps (towns 11 and 12 cost the same as town 10)
+    const top = AI_GROWTH_CFG.grandCharterGold * AI_GROWTH_CFG.maxGrandCharterSteps;
+    expect(aiTownCharterFee(grand0 + AI_GROWTH_CFG.maxGrandCharterSteps - 1, 99999)).toBe(top);
+    expect(aiTownCharterFee(grand0 + AI_GROWTH_CFG.maxGrandCharterSteps, 99999)).toBe(top);
+    expect(aiTownCharterFee(grand0 + AI_GROWTH_CFG.grandCharterTowns - 1, 99999)).toBe(top);
     expect(aiTownCharterFee(grand0 + AI_GROWTH_CFG.grandCharterTowns, 99999)).toBe(Infinity);
     // Population must still justify the extra town
     expect(aiTownCharterFee(grand0, 3000)).toBe(Infinity);

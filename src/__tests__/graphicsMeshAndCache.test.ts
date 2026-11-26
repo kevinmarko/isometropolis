@@ -3,7 +3,6 @@ import { MAP_SIZE, CameraState } from '../types.ts';
 import { WorldState } from '../sim/engine.ts';
 import { TerrainMeshCache, computeFaceShade } from '../render/terrainMesh.ts';
 import { computeVisibleViewBounds, screenToTileElevated, tileToScreenElevated } from '../render/isoMath.ts';
-import { GroundChunkCache } from '../render/chunkCache.ts';
 import { BuildingStampCache } from '../render/buildingCache.ts';
 import { computeLightingRig } from '../render/lighting.ts';
 import * as THREE from 'three';
@@ -116,13 +115,7 @@ describe('Milestone 2 — SC3K Graphics Mesh, Picking, Caches & Lighting', () =>
     expect(b.maxRy).toBeGreaterThanOrEqual(b.minRy);
   });
 
-  it('GroundChunkCache & BuildingStampCache enforce LRU caps and dirty invalidation', () => {
-    const chunks = new GroundChunkCache();
-    chunks.syncState(0, 'Spring', 'none', 1, [40 + 40 * MAP_SIZE]);
-    chunks.beginFrame();
-    chunks.syncState(0, 'Winter', 'none', 2, []);
-    chunks.clear();
-
+  it('BuildingStampCache starts empty after a season begin', () => {
     const bCache = new BuildingStampCache();
     bCache.beginFrame('Spring');
     expect(bCache.size).toBe(0);

@@ -29,6 +29,10 @@ export const RAIN_STREAKS = 4200;
 export const SNOW_FLAKES = 3600;
 /** Ambient flurry strength in Winter when no weather cell is overhead. */
 export const WINTER_FLURRY = 0.32;
+/** Ambient drizzle strength in a mild (snowless) Winter when no weather cell is overhead. */
+export const MILD_WINTER_DRIZZLE = 0.14;
+/** Cold-grade strength of a mild Winter's frosty, muted look (the snowy look uses 1 via `winter`). */
+export const MILD_WINTER_FROST = 0.75;
 
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth = (a: number, b: number, x: number): number => {
@@ -57,19 +61,37 @@ export interface SeasonLook {
   winter: number;
   /** 0..1 warm grade target. */
   autumn: number;
+  /** 0..1 cold, muted, snowless grade target: a mild Winter's frosty look. */
+  frost: number;
   /** Ambient snow flurries when the sky is otherwise clear. */
   flurry: number;
 }
 
-export function seasonLook(season: Season): SeasonLook {
+/**
+ * `snowy` says whether this year's Winter brings snow (sim/seasons.ts `isSnowyWinter`, via WorldState.getSnowyWinter).
+ * A mild Winter has no snow cover and no flurries: it gets the frosty grade instead. Defaults to snowy.
+ */
+export function seasonLook(season: Season, snowy = true): SeasonLook {
   switch (season) {
     case 'Winter':
-      return { winter: 1, autumn: 0, flurry: WINTER_FLURRY };
+      return snowy
+        ? { winter: 1, autumn: 0, frost: 0, flurry: WINTER_FLURRY }
+        : { winter: 0, autumn: 0, frost: MILD_WINTER_FROST, flurry: 0 };
     case 'Autumn':
-      return { winter: 0, autumn: 1, flurry: 0 };
+      return { winter: 0, autumn: 1, frost: 0, flurry: 0 };
     default:
-      return { winter: 0, autumn: 0, flurry: 0 };
+      return { winter: 0, autumn: 0, frost: 0, flurry: 0 };
   }
+}
+
+/**
+ * Rain and snow targets (0..1) for a season. `cellP` is the sim weather cells' coverage overhead. Winter precipitation is
+ * snow only in a snowy Winter; a mild Winter gets rain (plus a light ambient drizzle) and never any snow.
+ */
+export function precipitationTargets(season: Season, snowy: boolean, cellP: number): { rain: number; snow: number } {
+  if (season !== 'Winter') return { rain: cellP, snow: 0 };
+  if (snowy) return { rain: 0, snow: Math.max(cellP, WINTER_FLURRY) };
+  return { rain: Math.max(cellP, MILD_WINTER_DRIZZLE), snow: 0 };
 }
 
 /**
@@ -79,13 +101,15 @@ export function seasonLook(season: Season): SeasonLook {
  * quarter of Spring. Without `yearFrac` this is the discrete `seasonLook`. Flurries (and rain vs snow) stay tied to
  * the sim season, because the sim's weather cells follow it.
  */
-export function seasonLookAt(season: Season, yearFrac?: number): SeasonLook {
-  const base = seasonLook(season);
+export function seasonLookAt(season: Season, yearFrac?: number, snowy = true): SeasonLook {
+  const base = seasonLook(season, snowy);
   if (yearFrac === undefined || !Number.isFinite(yearFrac)) return base;
   const y = ((yearFrac % 1) + 1) % 1;
   const autumn = smooth(0.42, 0.56, y) * (1 - smooth(0.7, 0.8, y));
-  const winter = Math.max(smooth(0.7, 0.8, y), 1 - smooth(0, 0.06, y));
-  return { winter, autumn, flurry: base.flurry };
+  const winterCurve = Math.max(smooth(0.7, 0.8, y), 1 - smooth(0, 0.06, y));
+  // The same curve drives the snow cover of a snowy winter or the frosty grade of a mild one: a winter is one or the other.
+  if (!snowy) return { winter: 0, autumn, frost: winterCurve * MILD_WINTER_FROST, flurry: base.flurry };
+  return { winter: winterCurve, autumn, frost: 0, flurry: base.flurry };
 }
 
 /** 0..1 bell centred on dawn (day fraction ~0.2). */
@@ -255,6 +279,8 @@ export interface WeatherFrame {
   season: Season;
   /** 0..1 through the calendar year, for the gradual season blend (seasonLookAt). Omit for discrete looks. */
   yearFrac?: number;
+  /** Whether this winter is snowy (WorldState.getSnowyWinter). Omit for snowy. Ignored when `__wx.season` forces a season. */
+  snowyWinter?: boolean;
   weather: readonly WeatherCell[] | undefined;
 }
 
@@ -277,6 +303,7 @@ export class Weather3D {
   public snow = 0;
   public wet = 0;
   public winter = 0;
+  public frost = 0;
   public autumn = 0;
   public fog = 0;
   public overcast = 0;
@@ -369,12 +396,15 @@ export class Weather3D {
     this.lastT = f.timeSec;
     const dbg = (globalThis as { __wx?: WeatherDebugOverride }).__wx;
     const season = dbg?.season ?? f.season;
-    const look = seasonLookAt(season, dbg?.season ? undefined : f.yearFrac);
+    // A debug-forced season always shows its snowy look, so `__wx` can still force snow.
+    const snowy = dbg?.season ? true : f.snowyWinter !== false;
+    const look = seasonLookAt(season, dbg?.season ? undefined : f.yearFrac, snowy);
     const reach = 0.55 * Math.max(f.halfW, f.halfH) + 4;
     const cellP = precipitationAt(f.weather, f.target.x, f.target.z, reach);
     const isWinter = season === 'Winter';
-    let rainT = isWinter ? 0 : cellP;
-    let snowT = isWinter ? Math.max(cellP, look.flurry) : 0;
+    const targets = precipitationTargets(season, snowy, cellP);
+    let rainT = targets.rain;
+    let snowT = targets.snow;
     let fogT = dawnFactor(f.dayTime) * 0.9 + cellP * 0.25;
     if (dbg) {
       if (dbg.rain !== undefined) rainT = dbg.rain;
@@ -391,6 +421,7 @@ export class Weather3D {
     const winterT = dbg?.winter ?? look.winter;
     this.winter += (winterT - this.winter) * k(0.6);
     this.autumn += (look.autumn - this.autumn) * k(0.6);
+    this.frost += (look.frost - this.frost) * k(0.6);
     const precip = Math.max(this.rain, this.snow * 0.8);
     this.overcast = clamp01(precip * 0.85);
     const day = 1 - f.nightFactor;
@@ -400,7 +431,8 @@ export class Weather3D {
 
     if (grade) {
       if (grade.uAutumn) grade.uAutumn.value = this.autumn;
-      if (grade.uWinterG) grade.uWinterG.value = this.winter;
+      // The cool, desaturated grade serves both looks: snow-cover winter, or the mild winter's frost.
+      if (grade.uWinterG) grade.uWinterG.value = Math.max(this.winter, this.frost);
       if (grade.uWetG) grade.uWetG.value = this.overcast;
     }
 

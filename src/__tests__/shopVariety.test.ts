@@ -1,5 +1,5 @@
 /**
- * AD5 round 7 commercial variety (render3d/buildings/commerceVariants.ts): every market / bank / tavern / emporium
+ * AD5 round 7 commercial variety (render3d/buildings/shopVariants.ts): every market / bank / tavern / emporium
  * variant builds finite, non-degenerate geometry inside its lot with no coplanar z-fighting, stays dark on unlit and
  * derelict lots, keeps a lit sign or lamp (e >= 0.9) on powered ones, stays within 1.6x the base builder's vertex
  * count, and the picker spreads each era over several designs while keeping the base on 30–45% of lots.
@@ -20,7 +20,6 @@ import {
   buildCaravanserai,
   buildCoachingInn,
   buildCrystalVault,
-  buildDriveThruBank,
   buildFloatingBazaar,
   buildFoodTruckLot,
   buildMacellum,
@@ -28,7 +27,6 @@ import {
   buildMeadHall,
   buildMoneyChanger,
   buildNeoBank,
-  buildPalazzoBank,
   buildPub,
   buildRoundAlehouse,
   buildStoa,
@@ -37,8 +35,8 @@ import {
   buildThermopolium,
   buildTradingPost,
   buildTreasury,
-  pickCommerceVariant,
-} from '../render3d/buildings/commerceVariants.ts';
+  pickShopVariant,
+} from '../render3d/buildings/shopVariants.ts';
 import { yieldToEventLoop } from './support/eventLoop.ts';
 
 type P2 = [number, number];
@@ -254,9 +252,7 @@ const VARIANTS: [string, (lot: Lot) => void, Commerce, number[]][] = [
   ['treasury', buildTreasury, 'bank', [1, 2]],
   ['strongTower', buildStrongTower, 'bank', [1, 2, 3]],
   ['moneyChanger', buildMoneyChanger, 'bank', [2, 3]],
-  ['palazzoBank', buildPalazzoBank, 'bank', [3, 4, 5]],
   ['neoBank', buildNeoBank, 'bank', [4, 5]],
-  ['driveThruBank', buildDriveThruBank, 'bank', [4, 5]],
   ['crystalVault', buildCrystalVault, 'bank', [5]],
   ['meadHall', buildMeadHall, 'tavern', [1, 2]],
   ['roundAlehouse', buildRoundAlehouse, 'tavern', [1]],
@@ -345,12 +341,13 @@ describe('AD5 commercial variety', () => {
     const min: Record<Commerce, number[]> = {
       // distinct designs per era including the base (index = era - 1)
       market: [3, 3, 2, 3, 3],
-      bank: [3, 4, 4, 3, 4],
+      // banks: round 7's palazzo / jewel-box / drive-up banks (commerceVariants.ts) are picked before this file's
+      bank: [3, 4, 3, 2, 3],
       tavern: [3, 4, 3, 4, 4],
       emporium: [2, 3, 1, 1, 1],
     };
-    const HISTORIC = new Set<unknown>([buildCanopyMarket, buildFoodTruckLot, buildFloatingBazaar, buildDriveThruBank, buildCrystalVault, buildBrewpub, buildCantina]);
-    const RUSTIC = new Set<unknown>([buildBarterRing, buildStrongTower, buildMoneyChanger, buildRoundAlehouse, buildDriveThruBank, buildFoodTruckLot]);
+    const HISTORIC = new Set<unknown>([buildCanopyMarket, buildFoodTruckLot, buildFloatingBazaar, buildCrystalVault, buildBrewpub, buildCantina]);
+    const RUSTIC = new Set<unknown>([buildBarterRing, buildStrongTower, buildMoneyChanger, buildRoundAlehouse, buildFoodTruckLot]);
     for (const st of ['market', 'bank', 'tavern', 'emporium'] as Commerce[]) {
       for (let era = 1; era <= 5; era++) {
         const seen = new Set<unknown>();
@@ -359,8 +356,8 @@ describe('AD5 commercial variety', () => {
           for (let seed = 0; seed < 150; seed++) {
             const style = ERA_STYLES[era][seed % ERA_STYLES[era].length];
             const lot = mkLot({ st, seed, era, style, tiles, district: d, tx: 1 + (seed % 9), ty: 5 }, { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() });
-            const v = pickCommerceVariant(st, lot, d);
-            expect(pickCommerceVariant(st, lot, d), `${st} era=${era} deterministic`).toBe(v);
+            const v = pickShopVariant(st, lot, d);
+            expect(pickShopVariant(st, lot, d), `${st} era=${era} deterministic`).toBe(v);
             seen.add(v);
             n++;
             if (v === null) base++;
@@ -371,14 +368,15 @@ describe('AD5 commercial variety', () => {
         expect(seen.size, `${st} era=${era}: distinct designs`).toBeGreaterThanOrEqual(min[st][era - 1]);
         if (st !== 'emporium' || era <= 2) {
           expect(base / n, `${st} era=${era}: base share`).toBeGreaterThanOrEqual(0.3);
-          expect(base / n, `${st} era=${era}: base share`).toBeLessThanOrEqual(0.45);
+          // era-3 banks in the financial core keep the base here: round 7 gives them the palazzo bank first
+          expect(base / n, `${st} era=${era}: base share`).toBeLessThanOrEqual(st === 'bank' && era === 3 ? 0.6 : 0.45);
         } else expect(base, `${st} era=${era}: emporium era 3+ untouched`).toBe(n);
       }
     }
     expect(COMMERCE_BASE_SHARE).toBeGreaterThanOrEqual(0.3);
     // other types are never touched
     const lot = mkLot({ seed: 1, era: 3, tiles }, { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() });
-    expect(pickCommerceVariant('office_tower', lot, 'mixed')).toBe(null);
-    expect(pickCommerceVariant('house', lot, 'mixed')).toBe(null);
+    expect(pickShopVariant('office_tower', lot, 'mixed')).toBe(null);
+    expect(pickShopVariant('house', lot, 'mixed')).toBe(null);
   });
 });

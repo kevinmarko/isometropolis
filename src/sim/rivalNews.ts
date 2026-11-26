@@ -1,5 +1,5 @@
 import type { Civilization } from '../types.ts';
-import { CLASSIC_YEAR_TICKS, describeCalendarSpan } from './calendar.ts';
+import { CALENDAR_DEFAULTS, describeCalendarSpan } from './calendar.ts';
 
 /**
  * Rivalry news: tells the player how they stand against the AI civs.
@@ -47,8 +47,11 @@ export interface RivalNewsWorld {
   civs: Civilization[];
   chosenCivId: number;
   totalTicks: number;
-  /** Calendar year length (WorldState.yearLengthTicks), for telling war lengths in calendar words. Default: 12. */
-  yearLengthTicks?: number;
+  /**
+   * Pace (gameplay) year length (WorldState.paceYearTicks), for telling war lengths in the years shown on the HUD.
+   * Default: CALENDAR_DEFAULTS.paceYearTicks.
+   */
+  paceYearTicks?: number;
   rivalNews?: RivalNewsState;
   /** Field army of an AI civ, when it has one (WorldState.campaignInfo). Omitted in minimal worlds. */
   campaignInfo?(civId: number): CampaignView | null;
@@ -223,7 +226,8 @@ function collectWarNews(
         continue;
       }
       if (seeding || tick - mark < WAR_DRAG_INTERVAL) continue;
-      const span = describeCalendarSpan(tick - rec.startTick, world.yearLengthTicks ?? CLASSIC_YEAR_TICKS);
+      // In pace (gameplay) years, the year shown on the HUD.
+      const span = describeCalendarSpan(tick - rec.startTick, world.paceYearTicks ?? CALENDAR_DEFAULTS.paceYearTicks);
       const involvesPlayer = other.id === player.id;
       cands.push({
         text: involvesPlayer

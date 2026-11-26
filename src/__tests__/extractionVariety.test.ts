@@ -15,20 +15,17 @@ import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
 import { INDUSTRIAL_BUILDERS } from '../render3d/buildings/industrial.ts';
 import {
-  buildBellPit,
   buildBloomery,
   buildCrystalRig,
   buildGroveHarvester,
   buildHammerSmithy,
   buildLogClearing,
   buildOpenPit,
-  buildPithead,
   buildStarForge,
-  buildSteelworks,
-  buildTimberYard,
   buildWaterSawmill,
   pickExtractionVariant,
 } from '../render3d/buildings/extractionVariants.ts';
+import { pickVariant } from '../render3d/buildings/registry.ts';
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
 
 type P2 = [number, number];
@@ -256,17 +253,13 @@ function inside(label: string, r: Built, tx: number, ty: number, w: number, h: n
 
 type ExtractionType = 'lumber_camp' | 'mine' | 'forge';
 const DESIGNS: [string, Builder, ExtractionType, number[]][] = [
-  ['logClearing', buildLogClearing, 'lumber_camp', [1, 2, 3]],
-  ['waterSawmill', buildWaterSawmill, 'lumber_camp', [2, 3, 4]],
-  ['timberYard', buildTimberYard, 'lumber_camp', [4, 5]],
+  ['logClearing', buildLogClearing, 'lumber_camp', [1, 2]],
+  ['waterSawmill', buildWaterSawmill, 'lumber_camp', [2, 3]],
   ['groveHarvester', buildGroveHarvester, 'lumber_camp', [5]],
-  ['bellPit', buildBellPit, 'mine', [1, 2, 3]],
-  ['pithead', buildPithead, 'mine', [3, 4]],
-  ['openPit', buildOpenPit, 'mine', [2, 3, 4, 5]],
+  ['openPit', buildOpenPit, 'mine', [2, 3]],
   ['crystalRig', buildCrystalRig, 'mine', [5]],
   ['bloomery', buildBloomery, 'forge', [1, 2, 3]],
-  ['hammerSmithy', buildHammerSmithy, 'forge', [2, 3, 4]],
-  ['steelworks', buildSteelworks, 'forge', [4, 5]],
+  ['hammerSmithy', buildHammerSmithy, 'forge', [2, 3]],
   ['starForge', buildStarForge, 'forge', [5]],
 ];
 
@@ -274,7 +267,7 @@ const vcount = (r: Built): number => views(r, 'all').reduce((a, b) => a + b.pos.
 /** Cap from the brief: a design costs at most 1.6x the base builder's vertices on the same lot. */
 const VERTEX_CAP = 1.6;
 
-describe('AD5 round 7: lumber camp, mine and forge variety', () => {
+describe('AD5 round 8: lumber camp, mine and forge variety', () => {
   it('designs: clean, inside the lot, grounded on 1x1 / 2x1 / 2x2 street and corner lots', () => {
     const problems: string[] = [];
     for (const [name, fn, st, eras] of DESIGNS) {
@@ -372,7 +365,7 @@ describe('AD5 round 7: lumber camp, mine and forge variety', () => {
     expect(worst.size).toBe(DESIGNS.length);
   }, 60_000);
 
-  it('picker: every era has at least two looks per type (base included), the base keeps 30-45%, and every design is reachable', () => {
+  it('picker (after round 7): every era has at least two looks per type, the base keeps 15-55%, and every design is reachable', () => {
     const N_SEEDS = 2000;
     const reached = new Set<Builder>();
     for (const st of ['lumber_camp', 'mine', 'forge'] as ExtractionType[]) {
@@ -382,20 +375,22 @@ describe('AD5 round 7: lumber camp, mine and forge variety', () => {
           for (let seed = 0; seed < N_SEEDS; seed++) {
             const tx = seed % 41, ty = Math.floor(seed / 41);
             const lot = { era, tx, ty, r: (salt: number) => hash01(tx * 7 + 3, ty * 11 + 5, salt) } as unknown as Lot;
-            const b = pickExtractionVariant(st, lot, d);
+            // the full registry pick: round 7's resourceVariant first, then this file's picker
+            const b = pickVariant(st, lot, d);
             counts.set(b, (counts.get(b) ?? 0) + 1);
-            if (b) reached.add(b);
+            if (b && DESIGNS.some(([, fn]) => fn === b)) reached.add(b);
           }
           const tag = `${st} era=${era} ${d}`;
           expect(counts.size, `${tag}: distinct builders`).toBeGreaterThanOrEqual(2);
           const baseShare = (counts.get(null) ?? 0) / N_SEEDS;
-          expect(baseShare, `${tag}: base share`).toBeGreaterThanOrEqual(0.3);
-          expect(baseShare, `${tag}: base share`).toBeLessThanOrEqual(0.45);
-          // every picked design is one this file tests, for that type and era
+          // where this file adds nothing (e.g. era-1 mines, era-4 everything) the base keeps round 7's ~45-50%
+          expect(baseShare, `${tag}: base share`).toBeGreaterThanOrEqual(0.15);
+          expect(baseShare, `${tag}: base share`).toBeLessThanOrEqual(0.55);
+          // every design this file picks is one it tests, for that type and era (round 7's are tested elsewhere)
           for (const b of counts.keys()) {
             if (!b) continue;
             const row = DESIGNS.find(([, fn]) => fn === b);
-            expect(row, `${tag}: unknown design`).toBeDefined();
+            if (!row) continue;
             expect(row![2], `${tag}: ${row![0]} type`).toBe(st);
             expect(row![3], `${tag}: ${row![0]} era`).toContain(era);
           }

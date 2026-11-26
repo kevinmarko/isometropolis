@@ -54,9 +54,12 @@ import {
 import { buildDairyFarm, buildGrainFarm, buildLonghouseFarm, buildOrchard, buildVineyard } from './ruralVariants.ts';
 import { buildCoalStation, buildGasPeaker, buildGasworks, buildSolarFarm, buildWindFarm } from './powerVariants.ts';
 import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmissionYard, isLoneAqueduct } from './utilityVariants.ts';
+import { resourceVariant } from './resourceVariants.ts';
+import { buildBrickBourse, buildDriveUpBank, buildJewelBoxBank, buildPalazzoBank, buildTradingPavilion } from './commerceVariants.ts';
+import { buildCrossDock, buildDecoGarage, buildDropOffCentre, buildGoodsShed, buildParkAndRide, buildScrapYard } from './logisticsVariants.ts';
 import { pickExtractionVariant } from './extractionVariants.ts';
 import { pickWorkshopVariant } from './workshopVariants.ts';
-import { pickCommerceVariant } from './commerceVariants.ts';
+import { pickShopVariant } from './shopVariants.ts';
 import { pickHomeVariant } from './homeVariants.ts';
 
 export type LotBuilder = (lot: Lot) => void;
@@ -215,6 +218,34 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       if (lot.era === 3) return v2 < 0.3 ? buildGasworks : v2 < 0.65 ? buildCoalStation : null;
       if (lot.era === 4) return v2 < 0.35 ? buildCoalStation : v2 < 0.6 ? buildGasPeaker : null;
       return v2 < 0.25 ? buildWindFarm : v2 < 0.5 ? buildSolarFarm : v2 < 0.75 ? buildGasPeaker : null;
+    // AD5 round 7. Banks read the district: a jewel-box bank is a small-town bank, not a financial-district one, and
+    // a drive-up bank does not belong in the old town.
+    case 'bank':
+      if (lot.era <= 1) return null;
+      if (lot.era === 2) return v2 < 0.45 ? buildPalazzoBank : null;
+      if (lot.era === 3) return v2 < 0.25 ? buildPalazzoBank : v2 < 0.55 && d !== 'financial' ? buildJewelBoxBank : null;
+      if (lot.era === 4) return v2 < 0.3 && d !== 'financial' ? buildJewelBoxBank : v2 < 0.6 && d !== 'oldtown' ? buildDriveUpBank : null;
+      return v2 < 0.45 && d !== 'oldtown' ? buildDriveUpBank : null;
+    case 'stock_exchange':
+      if (lot.era === 3 || lot.era === 4) return v2 < 0.5 ? buildBrickBourse : null;
+      return lot.era >= 5 && v2 < 0.55 ? buildTradingPavilion : null;
+    case 'recycling_center':
+      if (lot.era === 2) return v2 < 0.5 ? buildScrapYard : null;
+      if (lot.era === 3) return v2 < 0.4 ? buildScrapYard : null;
+      if (lot.era === 4) return v2 < 0.4 ? buildDropOffCentre : null;
+      return lot.era >= 5 && v2 < 0.5 ? buildDropOffCentre : null;
+    case 'freight_depot':
+      if (lot.era === 2 || lot.era === 3) return v2 < 0.5 ? buildGoodsShed : null;
+      return lot.era >= 4 && v2 < 0.5 ? buildCrossDock : null;
+    case 'parking_garage':
+      if (lot.era === 3) return v2 < 0.45 ? buildDecoGarage : null;
+      if (lot.era === 4) return v2 < 0.3 ? buildDecoGarage : v2 < 0.6 ? buildParkAndRide : null;
+      return lot.era >= 5 && v2 < 0.45 ? buildParkAndRide : null;
+    // the resource trades pick their designs in resourceVariants.ts (its own file, to ease merges)
+    case 'lumber_camp':
+    case 'mine':
+    case 'forge':
+      return resourceVariant(st, lot, d);
     default:
       return null;
   }
@@ -229,24 +260,54 @@ const AD5_INDUSTRY_TYPES = new Set<M2BuildingStructureType>(['factory', 'worksho
 const AD5_RURAL_UTILITY_TYPES = new Set<M2BuildingStructureType>(['farm', 'substation', 'aqueduct', 'power_plant']);
 
 /**
- * AD5 round 7: zone-building variety pickers, one per file (each owns its own lot.r salt range so its rolls stay
+ * AD5 round 8: zone-building variety pickers, one per file (each owns its own lot.r salt range so its rolls stay
  * independent of districtVariant's). They only see lots that districtVariant leaves on the base design.
  */
-const AD5_R7_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistrict) => LotBuilder | null> = [
-  pickExtractionVariant, // lumber_camp, mine, forge (salts 411-419)
+const AD5_R8_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistrict) => LotBuilder | null> = [
+  pickExtractionVariant, // lumber_camp, mine, forge (salts 411-419); never reads the district
   pickWorkshopVariant, // workshop, factory, early warehouse (421-429)
   pickHomeVariant, // house, villa, early townhouse / apartment (431-439)
-  pickCommerceVariant, // market, bank, tavern, early emporium (441-449)
+  pickShopVariant, // market, bank, tavern, early emporium (441-449)
 ];
-const AD5_R7_TYPES = new Set<M2BuildingStructureType>(['lumber_camp', 'mine', 'forge', 'bank']);
+
+/** districtVariant first, then the round-8 pickers, for a lot that districtVariant leaves on the base design. */
+export function pickVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
+  let v = districtVariant(st, lot, d);
+  for (let i = 0; v === null && i < AD5_R8_PICKERS.length; i++) v = AD5_R8_PICKERS[i](st, lot, d);
+  return v;
+}
+
+/** AD5 round 7: commerce, logistics and resource types that pick a variant design. */
+const AD5_ROUND7_TYPES = new Set<M2BuildingStructureType>(['bank', 'stock_exchange', 'recycling_center', 'freight_depot', 'parking_garage', 'lumber_camp', 'mine', 'forge']);
+
+/**
+ * Variant types whose pick (in districtVariant) and designs never read the visual district, so their lots skip
+ * lotDistrict (~120-300 tile reads and a Set per lot, 5-12% of a farm's build; PR #24 review, finding 2). A test
+ * (ruralUtilityVariety) checks that every district gives these types the same pick; remove a type here before
+ * making its design district-sensitive.
+ */
+export const DISTRICT_FREE_TYPES = new Set<M2BuildingStructureType>([
+  'farm',
+  'aqueduct',
+  'power_plant',
+  'stock_exchange',
+  'recycling_center',
+  'freight_depot',
+  'parking_garage',
+  'lumber_camp',
+  'mine',
+  'forge',
+]);
 
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
-  if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st) && !AD5_RURAL_UTILITY_TYPES.has(st) && !AD5_R7_TYPES.has(st)) return base;
+  if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st) && !AD5_RURAL_UTILITY_TYPES.has(st) && !AD5_ROUND7_TYPES.has(st)) return base;
+  if (DISTRICT_FREE_TYPES.has(st)) {
+    // 'mixed' is only a placeholder for the parameter: the types in this set do not read it (see above)
+    return (lot: Lot): void => (pickVariant(st, lot, 'mixed') ?? base)(lot);
+  }
   return (lot: Lot): void => {
     if (!lot.district) lot.district = lotDistrict(lot);
-    let v = districtVariant(st, lot, lot.district);
-    for (let i = 0; v === null && i < AD5_R7_PICKERS.length; i++) v = AD5_R7_PICKERS[i](st, lot, lot.district);
-    (v ?? base)(lot);
+    (pickVariant(st, lot, lot.district) ?? base)(lot);
   };
 }
 

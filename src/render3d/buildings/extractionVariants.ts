@@ -1,22 +1,15 @@
 /**
- * AD5 round 7 (docs/art-direction/ad5_building_variety.md): more designs for the extraction industries. Every
- * lumber camp, mine and forge used to build the same geometry in every era. This file holds the alternatives;
- * industrial.ts keeps the base builders, and `pickExtractionVariant` (wired in by registry.ts) picks one per lot with
- * a stable hash, keeping the base design on roughly 35–40% of lots in every era.
+ * AD5 round 8 (docs/art-direction/ad5_building_variety.md): more designs for the extraction industries, on top of
+ * round 7's resourceVariants.ts. industrial.ts keeps the base builders; the registry asks resourceVariant first and
+ * `pickExtractionVariant` only on lots that it leaves on the base design.
  *
- *  lumber_camp → log clearing (era 1–3): brush shelters by a camp fire, log piles, stumps, drying rack, conifers
- *              → water-powered sawmill (era 2–4): mill house, overshot wheel fed by a flume on trestles, mill race
- *              → timber yard (era 4–5): lumber packages under a travelling gantry crane, kiln sheds, floodlight
+ *  lumber_camp → log clearing (era 1–2): brush shelters by a camp fire, log piles, stumps, drying rack, conifers
+ *              → water-powered sawmill (era 2–3): mill house, overshot wheel fed by a flume on trestles, mill race
  *              → grove harvester (era 5): woven living-wood hall among giant trees with glowing seed pods
- *  mine        → bell pit and adit (era 1–3): grassy hill with a timbered adit, bell pits with a windlass, spoil
- *              → pithead (era 3–4): headframe with back-leg struts and twin sheaves, brick winding house and
- *                chimney, conical spoil tip, tubs on the track
- *              → open-pit quarry (era 2–5): stepped terraces; a stone quarry with an ox cart and shear-leg crane
- *                before era 4, a haul truck, conveyor and crusher after
+ *  mine        → stone quarry (era 2–3): stepped pale benches, an ox cart, a shear-leg crane and cut blocks
  *              → crystal extractor rig (era 5): crystal outcrop under a three-legged gilded rig with a glowing core
  *  forge       → bloomery (era 1–3): round thatched hut, clay shaft furnace under a shelter, charcoal and ore heaps
- *              → hammer smithy (era 2–4): stone smithy with a waterwheel driving a trip hammer, hearth glow
- *              → steelworks (era 4–5): blast furnace with hot-blast stoves, downcomer and skip hoist, cast house
+ *              → hammer smithy (era 2–3): stone smithy with a waterwheel driving a trip hammer, hearth glow
  *              → star forge (era 5): marble dais, armillary rings around a captive star, obelisks
  *
  * Rules (as the other AD5 variant files): merged vertex-coloured geometry; fine props (logs on racks, tools, rails,
@@ -36,7 +29,6 @@ import {
   V3,
   cargoCrates,
   detail,
-  fence,
   pad,
   pick,
   pitchedRoof,
@@ -301,80 +293,6 @@ export function buildWaterSawmill(lot: Lot): void {
   if (hv1 + 0.1 < hv - 0.1 || hv0 > -hv + 0.2) f.tree(-sg * (hu - 0.1), -hv + 0.1, 0.36, r(4213), false, Y0);
 }
 
-const KILN_CLAD: RGB[] = ['#7f8f86', '#9aa3a8', '#8c3f34', '#6f7f95'].map(rgb);
-const PACK_COLS: RGB[] = ['#d8b27a', '#cfa66c', '#e2c08a', '#c49a62'].map(rgb);
-
-/**
- * Modern timber yard: two drying kilns along the back, rows of strapped lumber packages, a yellow travelling gantry
- * crane spanning the yard with a package on its hook, and a floodlight mast.
- */
-export function buildTimberYard(lot: Lot): void {
-  const { f, s, m, boarded, lit, wc } = ctx(lot, 97);
-  const { hu, hv, r, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[era >= 5 ? 0 : 3]), 0, Y0);
-  fence(f, -hu + 0.025, -hv + 0.025, hu - 0.025, hv - 0.025, 0.03, wc(P.steelDark), 0.26, Y0);
-
-  // drying kilns along the back
-  const clad = wc(tintCol(lot, pick(KILN_CLAD, r(4221)), 4222, 0.5));
-  const kv0 = -hv + 0.07, kv1 = kv0 + 0.17, kh = 0.1;
-  const nK = hu > 0.75 ? 3 : 2;
-  const kw = (2 * hu - 0.16 - (nK - 1) * 0.02) / nK;
-  for (let i = 0; i < nK; i++) {
-    const ku0 = -hu + 0.08 + i * (kw + 0.02), ku1 = ku0 + kw;
-    f.rbox(s, ku0, kv0, ku1, kv1, Y0, kh, clad, { top: shade(clad, 0.75) });
-    f.barrelU(s, ku0 + 0.004, ku1 - 0.004, kv0, kv1, Y0 + kh, 0.03, wc(rgb('#a7adb2')), 6, 0, shade(clad, 0.9));
-    f.face(s, (ku0 + ku1) / 2, kv1, 0, 1, -kw * 0.36, kw * 0.36, Y0, Y0 + kh * 0.82, wc(shade(clad, 0.6)), 0, 0.004);
-    detail(f, () => f.box(m, (ku0 + ku1) / 2 + kw * 0.3, Y0 + kh + 0.02, (kv0 + kv1) / 2, 0.02, 0.03, 0.02, P.steelDark));
-  }
-
-  // lumber packages in two rows across the yard
-  const pv = [kv1 + 0.11, kv1 + 0.11 + Math.min(0.2, (hv - kv1) * 0.42)];
-  const nC = hu > 0.75 ? 5 : 3;
-  const step = (2 * hu - 0.2) / nC;
-  for (let j = 0; j < 2; j++) {
-    for (let i = 0; i < nC; i++) {
-      const cu = -hu + 0.1 + (i + 0.5) * step;
-      const hgt = 1 + Math.floor(r(4230 + i + j * 7) * 3);
-      for (let k = 0; k < hgt; k++) {
-        const y = Y0 + k * 0.04;
-        const col = wc(pick(PACK_COLS, r(4240 + i + j * 7 + k)));
-        f.box(s, cu, y, pv[j], step * 0.8, 0.036, 0.07, col, { top: shade(col, 1.05) });
-      }
-      detail(f, () => {
-        for (let k = 0; k < hgt; k++) f.box(s, cu - step * 0.22, Y0 + k * 0.04 + 0.008, pv[j] + 0.0355, 0.008, 0.02, 0.004, wc(rgb('#2f4a7a')));
-      });
-    }
-  }
-
-  // travelling gantry crane over the packages
-  const gy = 0.34, gv = (pv[0] + pv[1]) / 2, gu = hu - 0.06;
-  const yel = wc(P.yellow);
-  for (const su of [-1, 1]) {
-    f.box(m, su * gu, Y0, gv - 0.07, 0.016, gy - Y0, 0.016, yel);
-    f.box(m, su * gu, Y0, gv + 0.07, 0.016, gy - Y0, 0.016, yel);
-    f.box(m, su * gu, Y0, gv, 0.03, 0.012, 0.16, shade(yel, 0.8));
-  }
-  f.box(m, 0, gy, gv, 2 * gu + 0.016, 0.026, 0.16, yel, { top: shade(yel, 1.08) });
-  const tu = (r(4223) - 0.5) * gu;
-  f.box(m, tu, gy + 0.026, gv, 0.05, 0.022, 0.05, wc(shade(P.steel, 0.9)));
-  detail(f, () => {
-    f.box(m, tu, gy - 0.116, gv, 0.003, 0.116, 0.003, P.steelDark);
-    for (const su of [-1, 1]) f.rbox(m, su * gu - 0.006, -hv + 0.04, su * gu + 0.006, hv - 0.04, Y0, 0.004, P.steelDark);
-  });
-  f.box(s, tu, gy - 0.15, gv, 0.12, 0.034, 0.06, wc(PACK_COLS[0]));
-  // floodlight mast at the gate (stays on), forklift
-  if (lit > 0) {
-    detail(f, () => f.cyl(m, -gu + 0.04, Y0, hv - 0.06, 0.005, 0.2, P.steel, 5));
-    f.box(f.b.e, -gu + 0.04, Y0 + 0.2, hv - 0.06, 0.03, 0.012, 0.03, rgb('#fff1c9'), { e: 1 });
-  }
-  if (!boarded) {
-    detail(f, () => {
-      const fu = gu - 0.12, fv = hv - 0.07;
-      f.box(s, fu, Y0 + 0.006, fv, 0.05, 0.026, 0.03, wc(rgb('#d0822f')));
-      f.box(m, fu + 0.03, Y0, fv, 0.006, 0.05, 0.026, P.steelDark);
-    });
-  }
-}
 
 const CROWN_COLS: RGB[] = ['#5f8a4a', '#6e9a52', '#7f8f3e', '#b89a48'].map(rgb);
 const LIVING_WOOD = rgb('#8a6a48');
@@ -440,136 +358,6 @@ export function buildGroveHarvester(lot: Lot): void {
 /* ================================================================================================ */
 /* MINE                                                                                             */
 /* ================================================================================================ */
-
-/**
- * Early mine: a grassy hill at the back with a timbered adit and a torch, bell pits in the yard (spoil rings round a
- * dark shaft mouth), a windlass over one, spoil cones, an ore cart and a tree on the slope.
- */
-export function buildBellPit(lot: Lot): void {
-  const { f, s, m, boarded, lit, wc, seed } = ctx(lot, 103);
-  const { hu, hv, r } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(EARTH), 0, Y0);
-
-  // hill
-  const hr = 0.28, hc = -0.06, vc = -hv + 0.31, hs = 0.55;
-  const hillY = (du: number, dv: number): number => Y0 + hs * Math.sqrt(Math.max(0, hr * hr - du * du - dv * dv));
-  f.dome(s, hc, Y0, vc, hr, wc(rgb('#7f8a4e')), 10, 3, hs);
-  // rock outcrops breaking the turf
-  f.box(s, hc - 0.12, hillY(-0.12, -0.04) - 0.03, vc - 0.04, 0.08, 0.06, 0.06, wc(P.slate), { rotY: 0.4 });
-  f.box(s, hc + 0.1, hillY(0.1, -0.07) - 0.025, vc - 0.07, 0.06, 0.05, 0.05, wc(shade(P.slate, 1.12)), { rotY: -0.3 });
-  // adit portal standing at the foot of the hill
-  const timb = wc(P.timber);
-  const au = hc, av = vc + hr - 0.015;
-  f.box(s, au - 0.04, Y0, av, 0.016, 0.09, 0.04, timb);
-  f.box(s, au + 0.04, Y0, av, 0.016, 0.09, 0.04, timb);
-  f.box(s, au, Y0 + 0.09, av, 0.1, 0.016, 0.044, shade(timb, 1.1));
-  f.face(s, au, av + 0.02, 0, 1, -0.032, 0.032, Y0, Y0 + 0.09, DARK, 0, 0.002);
-  glow(f, au + 0.058, Y0 + 0.06, av + 0.018, 0.012, 0.018, 0.012, lit, FIRE);
-  if (lit > 0) detail(f, () => f.box(m, au + 0.058, Y0 + 0.03, av + 0.018, 0.004, 0.03, 0.004, P.timber));
-
-  // bell pits: spoil rings round a dark shaft mouth
-  const pits: [number, number][] = [[hu - 0.17, 0.06], [-hu + 0.3, hv - 0.12]];
-  pits.forEach(([pu, pv], i) => {
-    f.cyl(s, pu, Y0, pv, 0.062, 0.024, wc(shade(EARTH, 0.85 + i * 0.06)), 8, 0.042, DARK);
-  });
-  // windlass over the first pit
-  const [wu, wv] = pits[0];
-  f.box(s, wu - 0.05, Y0, wv, 0.012, 0.075, 0.012, timb);
-  f.box(s, wu + 0.05, Y0, wv, 0.012, 0.075, 0.012, timb);
-  f.hcylU(s, wu - 0.044, wu + 0.044, wv, Y0 + 0.068, 0.01, wc(P.woodLight), 6, true);
-  detail(f, () => {
-    f.box(m, wu + 0.062, Y0 + 0.058, wv, 0.012, 0.004, 0.004, P.timber);
-    f.box(m, wu, Y0 + 0.024, wv, 0.002, 0.044, 0.002, P.steelDark);
-  });
-  // horse whim (gin) winding the second pit: trodden ring, post, drum and a little conical roof on the post
-  const gu = -hu + 0.16, gv = 0.2;
-  f.cyl(s, gu, Y0, gv, 0.085, 0.003, wc(TRAMPLED), 10);
-  f.box(s, gu, Y0 + 0.003, gv, 0.014, 0.12, 0.014, timb);
-  f.cyl(s, gu, Y0 + 0.05, gv, 0.036, 0.03, wc(P.woodLight), 8);
-  f.cyl(s, gu, Y0 + 0.123, gv, 0.05, 0.045, wc(shade(P.thatch, 0.9)), 8, 0.004);
-  strut(f, s, [gu, Y0 + 0.045, gv], [gu + 0.08, Y0 + 0.04, gv + 0.02], 0.008, timb);
-  detail(f, () => {
-    const [pu, pv] = pits[1];
-    strut(f, m, [gu + 0.03, Y0 + 0.065, gv + 0.02], [pu, Y0 + 0.03, pv], 0.002, P.steelDark);
-    f.ellipsoid(s, gu + 0.08, Y0 + 0.032, gv + 0.03, 0.016, 0.014, 0.028, wc(rgb('#7a5a3e')), 6, 3);
-    f.box(s, gu + 0.08, Y0 + 0.032, gv + 0.06, 0.012, 0.014, 0.014, wc(rgb('#6a4a32')));
-  });
-  // spoil cones and ore cart
-  f.cyl(s, hu - 0.12, Y0, hv - 0.32, 0.055, 0.05, wc(rgb('#8f8478')), 6, 0.006);
-  f.cyl(s, -hu + 0.13, Y0, hv - 0.12, 0.045, 0.04, wc(rgb('#7d7469')), 6, 0.005);
-  f.box(s, au + 0.02, Y0 + 0.012, av + 0.14, 0.05, 0.03, 0.04, wc(P.wood), { top: wc(rgb('#6f6a62')) });
-  if (!boarded) {
-    detail(f, () => {
-      for (const du of [-0.016, 0.016]) f.rbox(m, au + du - 0.002, av + 0.04, au + du + 0.002, hv - 0.05, Y0, 0.004, P.timber);
-      for (const dv of [-0.02, 0.02]) f.hcylU(m, au - 0.008, au + 0.048, av + 0.14 + dv, Y0 + 0.01, 0.009, P.steelDark, 5, true);
-      cargoCrates(f, hu - 0.3, hv - 0.12, Y0, seed, { count: 2, scale: 0.55, barrels: true });
-    });
-  }
-  f.tree(hc + 0.15, vc + 0.04, 0.32, r(4301), false, hillY(0.15, 0.04) - 0.012);
-}
-
-/**
- * Colliery pithead: a headframe (timber in era 3, steel from era 4) with back-leg struts and twin sheaves over the
- * shaft, a brick winding house with tall windows and its chimney, a conical spoil tip and tubs on the track.
- */
-export function buildPithead(lot: Lot): void {
-  const { f, s, m, boarded, lit, wc, seed } = ctx(lot, 107);
-  const { hu, hv, r, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#6a645c')), 0, Y0);
-
-  // conical spoil tip, back right
-  const tr = Math.min(0.17, hu * 0.34);
-  f.cyl(s, hu - 0.05 - tr, Y0, -hv + 0.05 + tr, tr, 0.22, wc(rgb('#3f3b38')), 10, 0.014);
-
-  // winding house, back left, with its chimney
-  const brick = wc(tintCol(lot, pick(P.bricks, r(4311)), 4312, 0.7));
-  const wu0 = -hu + 0.07, wu1 = wu0 + Math.min(0.3, hu * 0.6), wv0 = -hv + 0.08, wv1 = wv0 + 0.17;
-  const base = plinth(f, wu0, wv0, wu1, wv1, Y0, 0.016, wc(P.limestone[3]), 0.004);
-  const wallH = 0.12;
-  f.rbox(s, wu0, wv0, wu1, wv1, base, wallH, brick, { top: shade(brick, 0.7) });
-  windowRows(f, wu0, wv0, wu1, wv1, 0, [base + 0.02], seed, { bays: 3, wFrac: 0.42, winH: 0.075, lit: lit * 0.8, lintel: wc(P.limestone[2]), noFloors: true });
-  windowRows(f, wu0, wv0, wu1, wv1, 1, [base + 0.02], seed + 1, { bays: 2, wFrac: 0.42, winH: 0.075, lit: lit * 0.8, noFloors: true });
-  pitchedRoof(f, wu0, wv0, wu1, wv1, base + wallH, 0.06, wc(P.slateDark), { kind: 'hip', overhang: 0.014, trim: shade(brick, 0.7) });
-  const cu = wu0 + 0.035, cv = wv0 - 0.0;
-  f.box(s, cu, Y0, cv + 0.002, 0.06, 0.05, 0.05, wc(P.limestone[3]), { top: shade(brick, 0.8) });
-  f.cyl(s, cu, Y0 + 0.05, cv + 0.002, 0.026, 0.4, brick, 8, 0.019);
-  detail(f, () => f.cyl(s, cu, Y0 + 0.45, cv + 0.002, 0.023, 0.012, shade(brick, 0.6), 8));
-
-  // headframe over the shaft, front middle
-  const hx = Math.min(0.12, hu * 0.24), hz = 0.14, H = 0.36;
-  const frame = wc(era <= 3 ? rgb('#6b4a30') : pick([rgb('#7a3b2e'), P.steelDark, rgb('#3f5d6e')], r(4313)));
-  const bat = era <= 3 ? s : m;
-  const lw = era <= 3 ? 0.018 : 0.014;
-  for (const du of [-0.045, 0.045]) for (const dv of [-0.035, 0.035]) f.box(bat, hx + du, Y0, hz + dv, lw, H, lw, frame);
-  f.box(bat, hx, Y0 + H, hz, 0.11, 0.016, 0.09, shade(frame, 1.1));
-  f.box(bat, hx, Y0 + H * 0.5, hz, 0.1, 0.012, 0.08, frame);
-  // back-leg struts toward the winding house
-  for (const du of [-0.045, 0.045]) strut(f, bat, [hx + du, Y0 + H, hz - 0.035], [hx + du * 0.8, Y0, hz - 0.24], lw, shade(frame, 0.9));
-  // twin sheaves
-  const sy = Y0 + H + 0.016 + 0.04;
-  for (const du of [-0.024, 0.024]) f.hcylU(m, hx + du - 0.004, hx + du + 0.004, hz, sy, 0.04, wc(era <= 3 ? P.steelDark : P.yellow), 10, true);
-  glow(f, hx, sy + 0.045, hz, 0.012, 0.012, 0.012, lit, rgb('#ff6a4a'));
-  detail(f, () => {
-    // cross bracing and the ropes down to the winding house
-    for (const du of [-0.045, 0.045]) {
-      strut(f, bat, [hx + du, Y0, hz - 0.035], [hx + du, Y0 + H * 0.5, hz + 0.035], 0.006, frame);
-      strut(f, bat, [hx + du, Y0 + H * 0.5, hz - 0.035], [hx + du, Y0 + H, hz + 0.035], 0.006, frame);
-    }
-    for (const du of [-0.024, 0.024]) strut(f, m, [hx + du, sy + 0.035, hz - 0.01], [Math.min(wu1 - 0.02, hx + du), base + wallH * 0.8, wv1 + 0.004], 0.003, P.steelDark);
-  });
-  // banksman's cabin at the foot of the frame
-  f.box(s, hx + 0.09, Y0, hz + 0.02, 0.06, 0.05, 0.05, wc(P.limestone[2]), { top: wc(P.slateDark) });
-
-  // track and tubs toward the front
-  f.box(s, hx, Y0 + 0.008, hv - 0.12, 0.04, 0.028, 0.05, wc(P.steelDark), { top: wc(COAL) });
-  f.box(s, hx, Y0 + 0.008, hv - 0.06, 0.04, 0.028, 0.05, wc(P.steelDark), { top: wc(COAL) });
-  if (!boarded) {
-    detail(f, () => {
-      for (const du of [-0.014, 0.014]) f.rbox(m, hx + du - 0.002, hz + 0.05, hx + du + 0.002, hv - 0.03, Y0, 0.004, P.steel);
-      cargoCrates(f, -hu + 0.14, hv - 0.08, Y0, seed + 3, { count: 2, scale: 0.6 });
-    });
-  }
-}
 
 const ROCK_TOP: RGB[] = ['#c9b38a', '#b9a888', '#c4a77a'].map(rgb);
 
@@ -879,73 +667,6 @@ export function buildHammerSmithy(lot: Lot): void {
 }
 
 /**
- * Steelworks: a blast furnace (brick hearth, steel bosh and stack, top with bleeder pipes) with two domed hot-blast
- * stoves, a downcomer to the dust catcher and an inclined skip hoist; a long clad cast house along the front with
- * glowing doors. Era 5 trades the rust for pale enamel and gold bands.
- */
-export function buildSteelworks(lot: Lot): void {
-  const { f, s, m, boarded, lit, wc, seed } = ctx(lot, 137);
-  const { hu, hv, r, era } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, Y0);
-  const astral = era >= 5;
-  const shell = wc(astral ? rgb('#d9d4c8') : pick([rgb('#6e4a3a'), rgb('#5a5f66'), rgb('#7a5a42')], r(4421)));
-  const band = wc(astral ? GOLD : P.steelDark);
-
-  // blast furnace, back right
-  const bu = Math.min(hu - 0.16, 0.2), bv = -hv + 0.19;
-  f.cyl(s, bu, Y0, bv, 0.08, 0.06, wc(pick(P.bricks, r(4422))), 10);
-  f.cyl(m, bu, Y0 + 0.06, bv, 0.08, 0.07, shell, 10, 0.064);
-  f.cyl(m, bu, Y0 + 0.13, bv, 0.064, 0.17, shell, 10, 0.046);
-  f.cyl(m, bu, Y0 + 0.3, bv, 0.034, 0.045, shade(shell, 0.85), 8, 0.03);
-  f.cyl(m, bu, Y0 + 0.2, bv, 0.058, 0.01, band, 10);
-  for (const du of [-0.022, 0.022]) f.cyl(m, bu + du, Y0 + 0.345, bv, 0.006, 0.07, P.steelDark, 5);
-  // tap hole glow at the hearth front
-  if (lit > 0) f.box(f.b.e, bu, Y0, bv + 0.082, 0.03, 0.03, 0.01, FIRE, { e: 1 });
-  else f.box(s, bu, Y0, bv + 0.082, 0.03, 0.03, 0.01, DARK);
-
-  // hot-blast stoves and dust catcher, to the -u side of the furnace
-  for (let i = 0; i < 2; i++) {
-    const su = bu - 0.15 - i * 0.1, sv = bv - 0.04;
-    f.cyl(m, su, Y0, sv, 0.042, 0.24, shell, 8);
-    f.dome(m, su, Y0 + 0.24, sv, 0.042, shade(shell, 0.9), 8, 2, 0.8);
-  }
-  const du0 = bu - 0.1, dv0 = bv + 0.09;
-  f.cyl(m, du0, Y0 + 0.04, dv0, 0.03, 0.1, shade(shell, 0.95), 8, 0.03);
-  f.cyl(m, du0, Y0, dv0, 0.006, 0.04, P.steelDark, 4, 0.02);
-  strut(f, m, [bu - 0.02, Y0 + 0.33, bv + 0.01], [du0, Y0 + 0.14, dv0], 0.016, band);
-  // inclined skip hoist from the yard to the furnace top
-  strut(f, m, [bu + 0.03, Y0 + 0.33, bv + 0.02], [Math.min(hu - 0.06, bu + 0.2), Y0, bv + 0.24], 0.022, wc(P.steelDark));
-  detail(f, () => {
-    // bustle pipe and stove connections
-    f.cyl(m, bu, Y0 + 0.08, bv, 0.09, 0.008, P.steelDark, 10);
-    for (let i = 0; i < 2; i++) strut(f, m, [bu - 0.15 - i * 0.1, Y0 + 0.08, bv - 0.04], [bu - 0.08, Y0 + 0.084, bv - 0.02], 0.008, P.steelDark);
-  });
-
-  // cast house along the front
-  const cu0 = -hu + 0.07, cu1 = Math.min(hu - 0.07, cu0 + 0.62), cv0 = 0.06, cv1 = hv - 0.12;
-  const clad = wc(astral ? rgb('#e9e5db') : tintCol(lot, pick([rgb('#7f8a8c'), rgb('#8c5a48'), rgb('#6f7a86')], r(4423)), 4424, 0.5));
-  const ch = 0.11;
-  if (cv1 - cv0 > 0.1) {
-    f.rbox(s, cu0, cv0, cu1, cv1, Y0, ch, clad, { top: shade(clad, 0.75) });
-    windowRows(f, cu0, cv0, cu1, cv1, 0, [Y0 + ch - 0.035], seed, { bays: Math.max(3, Math.round((cu1 - cu0) / 0.1)), wFrac: 0.6, winH: 0.022, lit: lit * 0.7, noFloors: true });
-    pitchedRoof(f, cu0, cv0, cu1, cv1, Y0 + ch, 0.05, wc(astral ? GOLD : rgb('#5f656c')), { kind: 'gable', ridgeU: true, overhang: 0.012, gableWall: clad });
-    const dm = (cu0 + cu1) / 2;
-    for (const off of [-0.12, 0.12]) {
-      if (lit > 0) f.face(f.b.e, dm + off, cv1, 0, 1, -0.035, 0.035, Y0, Y0 + 0.06, EMBER, 0.95, 0.004);
-      else f.face(s, dm + off, cv1, 0, 1, -0.035, 0.035, Y0, Y0 + 0.06, wc(shade(clad, 0.5)), 0, 0.004);
-    }
-  }
-  if (!boarded) {
-    detail(f, () => {
-      // ladle car on its rails
-      f.rbox(m, cu0 + 0.02, hv - 0.07, cu1 - 0.02, hv - 0.066, Y0, 0.004, P.steel);
-      f.rbox(m, cu0 + 0.02, hv - 0.044, cu1 - 0.02, hv - 0.04, Y0, 0.004, P.steel);
-      f.cyl(m, cu0 + 0.12, Y0 + 0.01, hv - 0.055, 0.026, 0.04, P.steelDark, 8, 0.032);
-    });
-  }
-}
-
-/**
  * Astral star forge: a two-tier marble dais with four gilded obelisks, armillary rings (one level, one upright) round
  * a captive star that blazes while the forge is powered, an anvil block before it and a marble hall at the back.
  */
@@ -1004,29 +725,31 @@ export function buildStarForge(lot: Lot): void {
  * (salt 411) per lot; the base keeps 35–40% of lots in every era. The visual district only matters for era-4 forges:
  * in the old town they stay smithies rather than steelworks.
  */
-export function pickExtractionVariant(st: StructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
+export function pickExtractionVariant(st: StructureType, lot: Lot, _d: VisualDistrict): LotBuilder | null {
+  // Runs only where round 7's resourceVariant (resourceVariants.ts) left the base design, and never reads the
+  // district (these types are in the registry's DISTRICT_FREE_TYPES). Round 7 already has the charcoal clearing,
+  // steam sawmill, timber yard, bell pits, pithead, open-cast quarry, village smithy, ironworks and steel works, so
+  // this file adds only what that set lacks: pre-industrial camps and crafts, and the astral era.
   const v = lot.r(411);
   const era = lot.era;
   switch (st) {
     case 'lumber_camp':
-      if (era <= 1) return v < 0.6 ? buildLogClearing : null;
-      if (era === 2) return v < 0.3 ? buildLogClearing : v < 0.65 ? buildWaterSawmill : null;
-      if (era === 3) return v < 0.2 ? buildLogClearing : v < 0.6 ? buildWaterSawmill : null;
-      if (era === 4) return v < 0.2 ? buildWaterSawmill : v < 0.6 ? buildTimberYard : null;
-      return v < 0.3 ? buildTimberYard : v < 0.65 ? buildGroveHarvester : null;
+      if (era <= 1) return v < 0.45 ? buildLogClearing : null;
+      if (era === 2) return v < 0.3 ? buildLogClearing : v < 0.6 ? buildWaterSawmill : null;
+      if (era === 3) return v < 0.5 ? buildWaterSawmill : null;
+      if (era === 4) return null;
+      return v < 0.55 ? buildGroveHarvester : null;
     case 'mine':
-      if (era <= 1) return v < 0.6 ? buildBellPit : null;
-      if (era === 2) return v < 0.35 ? buildBellPit : v < 0.6 ? buildOpenPit : null;
-      if (era === 3) return v < 0.15 ? buildBellPit : v < 0.3 ? buildOpenPit : v < 0.6 ? buildPithead : null;
-      if (era === 4) return v < 0.3 ? buildPithead : v < 0.65 ? buildOpenPit : null;
-      return v < 0.3 ? buildOpenPit : v < 0.65 ? buildCrystalRig : null;
+      // the stone quarry: the pre-motor branch of buildOpenPit (era 4+ open-cast is round 7's)
+      if (era === 2 || era === 3) return v < 0.5 ? buildOpenPit : null;
+      if (era >= 5) return v < 0.55 ? buildCrystalRig : null;
+      return null;
     case 'forge':
-      if (era <= 1) return v < 0.6 ? buildBloomery : null;
-      if (era === 2) return v < 0.3 ? buildBloomery : v < 0.65 ? buildHammerSmithy : null;
-      if (era === 3) return v < 0.2 ? buildBloomery : v < 0.6 ? buildHammerSmithy : null;
-      // heavy industry does not fit the old town's lanes: a smithy there instead
-      if (era === 4) return d === 'oldtown' ? (v < 0.6 ? buildHammerSmithy : null) : v < 0.2 ? buildHammerSmithy : v < 0.6 ? buildSteelworks : null;
-      return v < 0.3 ? buildSteelworks : v < 0.65 ? buildStarForge : null;
+      if (era <= 1) return v < 0.5 ? buildBloomery : null;
+      if (era === 2) return v < 0.3 ? buildBloomery : v < 0.6 ? buildHammerSmithy : null;
+      if (era === 3) return v < 0.25 ? buildBloomery : v < 0.6 ? buildHammerSmithy : null;
+      if (era === 4) return null;
+      return v < 0.55 ? buildStarForge : null;
     default:
       return null;
   }

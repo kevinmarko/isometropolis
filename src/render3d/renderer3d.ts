@@ -757,6 +757,8 @@ export class Renderer3D {
   };
   private scanCursor = 0;
   private lastSeason: Season | null = null;
+  /** Snowy/mild winter flag the chunks were last built with (it bakes into terrain colour; changes only with a season change). */
+  private lastSnowy: boolean | null = null;
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
   private vw = 1;
@@ -1326,6 +1328,7 @@ void main() {
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.lastSeason = null;
+    this.lastSnowy = null;
     if (this.composer) {
       const passes = (this.composer as { passes?: Array<{ dispose?: () => void }> }).passes ?? [];
       for (const pass of passes) {
@@ -1532,7 +1535,8 @@ void main() {
     const mesh = getTerrainMeshCache();
     const prevState = this.lastStateRef;
     const stateOrTilesChanged = prevState !== state || this.lastTilesRef !== state.tiles;
-    const seasonChanged = this.lastSeason !== season;
+    const snowy = typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter();
+    const seasonChanged = this.lastSeason !== season || this.lastSnowy !== snowy;
     if (stateOrTilesChanged) {
       mesh.invalidate();
       this.lastStateRef = state;
@@ -1541,6 +1545,7 @@ void main() {
     mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
     if (stateOrTilesChanged || seasonChanged) {
       this.lastSeason = season;
+      this.lastSnowy = snowy;
       if (prevState !== null || seasonChanged) {
         this.invalidateAll();
       }
@@ -1862,6 +1867,7 @@ void main() {
         camera: this.camera, target, halfW, halfH, zoom: cam.zoom, dpr: this.renderer.getPixelRatio(), dayTime,
         nightFactor: nf, timeSec: opts.timeSec, season: opts.seasonOverride ?? state.season, weather: state.weather,
         yearFrac: opts.seasonOverride || typeof state.getYearFraction !== 'function' ? undefined : state.getYearFraction(),
+        snowyWinter: opts.seasonOverride || typeof state.getSnowyWinter !== 'function' ? true : state.getSnowyWinter(),
       },
       this.grade?.uniforms
     );

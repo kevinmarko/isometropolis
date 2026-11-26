@@ -6,7 +6,7 @@ import {
   ScenarioObjective,
   WorldContext,
 } from '../types.ts';
-import { CLASSIC_YEAR_TICKS, formatTicksAsRealTime, ticksUntilPaceYear } from './calendar.ts';
+import { SCENARIO_PACE_YEAR_TICKS, formatTicksAsRealTime, ticksUntilPaceYear } from './calendar.ts';
 
 export interface ScenarioDef {
   id: ScenarioId;
@@ -338,9 +338,9 @@ export function evaluateScenarioProgress(ctx: WorldContext): ActiveScenarioState
   return sc;
 }
 
-/** A scenario's time limit as real time at 1x speed, e.g. "3 min 14 s". */
+/** A scenario's time limit as real time at 1x speed, e.g. "3 min 14 s" (scenario worlds run 12-tick pace years). */
 export function scenarioDurationLabel(def: Pick<ScenarioDef, 'durationYears'>): string {
-  return formatTicksAsRealTime(def.durationYears * CLASSIC_YEAR_TICKS);
+  return formatTicksAsRealTime(def.durationYears * SCENARIO_PACE_YEAR_TICKS);
 }
 
 /**
@@ -348,7 +348,7 @@ export function scenarioDurationLabel(def: Pick<ScenarioDef, 'durationYears'>): 
  * i.e. at the start of pace year `deadlineYear + 1`.
  */
 export function scenarioTicksLeft(
-  ctx: Pick<WorldContext, 'paceYear' | 'paceMonth'>,
+  ctx: Pick<WorldContext, 'paceYear' | 'paceMonth' | 'paceMonthTick' | 'paceYearTicks'>,
   sc: Pick<ActiveScenarioState, 'deadlineYear'>
 ): number {
   return ticksUntilPaceYear(ctx, sc.deadlineYear + 1);
@@ -356,7 +356,7 @@ export function scenarioTicksLeft(
 
 /** HUD / news wording for the time left: "2 min 40 s left". */
 export function scenarioTimeLeftLabel(
-  ctx: Pick<WorldContext, 'paceYear' | 'paceMonth'>,
+  ctx: Pick<WorldContext, 'paceYear' | 'paceMonth' | 'paceMonthTick' | 'paceYearTicks'>,
   sc: Pick<ActiveScenarioState, 'deadlineYear'>
 ): string {
   return `${formatTicksAsRealTime(scenarioTicksLeft(ctx, sc))} left`;
