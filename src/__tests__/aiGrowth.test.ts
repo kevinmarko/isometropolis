@@ -17,7 +17,6 @@ import {
 import type { CitySystemsReport } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import type { Civilization, StructureType } from '../types.ts';
-import { yieldToEventLoop } from './support/eventLoop.ts';
 
 const A0 = 30;
 const A1 = 70;
@@ -253,7 +252,7 @@ describe('AI pays wood/stone shortfalls with Gold', () => {
 });
 
 describe('AI growth in a whole world', () => {
-  it('computer civs build far more than the old one-per-two-ticks pace and spread to more towns', async () => {
+  it('computer civs build far more than the old one-per-two-ticks pace and spread to more towns', () => {
     const w = new WorldState();
     const ticks = 150;
     const structures = (id: number): number => {
@@ -265,11 +264,7 @@ describe('AI growth in a whole world', () => {
     };
     const ais = w.civs.filter((c) => c.id !== w.chosenCivId);
     const start = new Map(ais.map((c) => [c.id, structures(c.id)]));
-    for (let i = 0; i < ticks; i++) {
-      w.stepWorldTick();
-      // ~30 s of whole-world ticks: yield so a contended worker cannot miss its 60 s RPC reply (support/eventLoop.ts).
-      await yieldToEventLoop();
-    }
+    for (let i = 0; i < ticks; i++) w.stepWorldTick();
     const oldMax = ticks / 2; // one structure per second tick
     for (const c of ais) {
       expect(structures(c.id) - (start.get(c.id) ?? 0), `civ ${c.id}`).toBeGreaterThan(oldMax * 1.3);

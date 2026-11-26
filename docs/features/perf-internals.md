@@ -110,6 +110,23 @@ Timing every builder showed **vegetation was ~70% of all chunk build time**. `te
 - **Cause:** a worker's RPC to vitest's main process arms a 60 s timer. A file of synchronous tests never lets the worker's event loop reach its I/O phase (`e2e_expansion` measured 67.7 s), and when the loop turns, Node runs timers before I/O.
 - **Fix:** this branch first added a per-test yield, which cut the worst block to 11.7 s. `main` fixed the same cause independently and more thoroughly (`src/test/vitestSetup.ts`: a double `setImmediate` after each test, so the poll phase is guaranteed to run). The branch's version was dropped in favour of `main`'s when merging.
 
+### 12. Wide-zoom main-thread frame: 2D overlay corner heights (`SurfaceCornerCache` in `renderer3d.ts`)
+- **Symptom:** on the M4, a wide-zoom frame took ~20 ms, while `render()` used ~1.2 ms of CPU and the GPU ~7–9 ms (see "Real GPU" below).
+- **How it was found:** a CPU profile of the wide bookmark, taken with Chromium's sampling profiler (CDP `Profiler`, 100 µs) on an unminified build with source maps.
+  - A wrapper around `requestAnimationFrame` timed each frame's callback.
+  - Main-thread JS is independent of the GPU, so SwiftShader in the container does not distort these numbers.
+- **Cause:** in 3D mode, `renderWorld(..., overlayOnly)` still walks every visible tile to draw the 2D overlays (grid, badges, previews) on the lifted surface.
+  - For each tile it called `surfaceViewTileCorners`, which rebuilt the tile's terraced surface (`naturalTileSurface`) just to read four corner heights.
+  - That was ~2/3 of the main-thread frame at zoom 0.55 and ~70% at 0.40.
+- **Fix:**
+  - `SurfaceCornerCache` keeps rotation-0 corners per natural tile. It is valid under `TileHeightCache`'s rule: the 3×3 natural/sand key (`liveTileKey`, now shared from `terrainField.ts`) plus the block's height stamp.
+  - A fast path returns entries already checked at the mesh's current `(builtVersion, geoVersion)`. A frame with no edit costs one array read per tile; after a sim tick each visible tile re-checks its key once.
+  - In `sprites.ts`, the preview-set key string is no longer built per tile when the set is empty.
+  - The utility badge is lifted by a y offset instead of `save`/`translate`/`restore` around a call that returns early for almost every tile.
+- **Tests:** `surfaceCornerCache.test.ts`.
+  - It covers: an exact match against a fresh derivation in all 4 rotations; 150 random edits, each followed by a rebuild; `invalidate()` at the same `builtVersion`; a world swap; and an all-hit static frame.
+  - Removing the stamp check, or removing `geoVersion` from the epoch, makes it fail; both were checked by hand.
+
 ## Numbers
 
 ### Whole-map triangle budget (offline, `measureSceneBudget`, every chunk of the 256² showcase)
@@ -171,9 +188,31 @@ The Mac was busy with other work (load average 8–13 on 10 cores), so CPU ms is
 
 **Only `dynShadow` off vs on** (150 frames): see section 9. The cost is +0.5–1.1 ms GPU at near zoom, with CPU unchanged.
 
-**Finding for the next round:** at wide zoom the rAF frame is ~20 ms in both modes, while `render()` takes ~1.2 ms of CPU and the GPU ~7–9 ms. About 10 ms per frame goes somewhere outside `Renderer3D.render`: main-thread work such as the dynamic layer update, sim ticks or the HUD. That is not caused by this branch (the same with all switches off), and it is the next thing to profile.
+**Finding for the next round:** at wide zoom the rAF frame is ~20 ms in both modes, while `render()` takes ~1.2 ms of CPU and the GPU ~7–9 ms. About 10 ms per frame went somewhere outside `Renderer3D.render`. Round 2 found it in the 2D overlay pass and fixed it (section 12 and "Main-thread profile" below).
 
 The first light-pass table reported "200/200 shadow refreshes" for every "on" row. The benchmark then counted every `shadowMap.needsUpdate`, which the moving-caster map sets each frame. One wide row also came from a run that had not settled (the first Chrome launch while the Mac's load was at 23). The tool now counts static refreshes from the renderer and reports the moving-caster map in its own column.
+
+### Main-thread profile (round 2; container CPU, 1440×900 at 1×, CDP sampling profiler, 243 frames each)
+`main` = 089a18b and "after" = this round, profiled back to back with the same probe. All values are ms per frame of main-thread JavaScript (inclusive). The container CPU is several times slower than an M4, so read the ratios, not the absolute values.
+
+| bookmark | `tick` (all JS) | `renderWorld` (2D overlay) | corner lookups | `r.render` | rAF callback median |
+|---|---|---|---|---|---|
+| wide 0.55 | 32.3 → **8.0** (−75%) | 27.8 → 3.9 | 22.0 → 0.36 | 2.0 → 2.3 | 57.0 → 13.0 |
+| wide04 0.40 | 55.9 → **12.9** (−77%) | 49.7 → 7.2 | 39.9 → 0.56 | 2.4 → 2.7 | 98.4 → 19.5 |
+| closeup 2.6 | 4.0 → **2.8** (−30%) | 1.7 → 0.4 | 1.0 → <0.15 | 2.1 → 2.2 | 6.3 → 4.1 |
+
+- What remains in `renderWorld` at wide zoom is the per-tile loop itself (screen transform, grid alpha) and one `save` + `transform` + `restore` per lifted tile (~1.2 ms at 0.55, ~2.6 ms at 0.40 here). See Known gaps.
+- **Real GPU after round 2** (`npm run perf:bench -- --shots wide,wide04,closeup --frames 200 --no-ab`, Apple M4, Chrome + Metal ANGLE, 1440×900 at 2×, vsync off, load average ~5 on 10 cores):
+
+  | shot | rAF frame median / p95 | CPU `render()` | GPU timer | triangles | calls |
+  |---|---|---|---|---|---|
+  | wide 0.55 | **3.5 / 5.3 ms** (was ~20 ms) | 1.3 ms | 6.2 ms | 408k | 149 |
+  | wide04 0.40 | 5.3 / 8.3 ms | 1.9 ms | 5.3 ms | 496k | 201 |
+  | closeup 2.6 | 4.1 / 4.8 ms | 3.5 ms | 6.5 ms | 575k | 82 |
+
+  - The earlier ~20 ms was measured at load 8–13, so part of the gap is machine load. But load inflates CPU time, and the drop is far larger than that noise.
+  - The frame is now shorter than the GPU timer, which confirms that on Metal ANGLE the timer spans pipelined work (section 10) and is not a per-frame cost.
+  - The day-cycle runs agree to within 0.2 ms on the median.
 
 ### Visual A/B (same session, calm weather, all `__perfAB` flags off vs on; `captures/perf_internals/ab_*`, `abdiff_*`)
 
@@ -199,14 +238,15 @@ The first light-pass table reported "200/200 shadow refreshes" for every "on" ro
 Chunks build time-sliced at 2 ms per frame, so the whole map (all off-screen chunks) now finishes in roughly half the frames.
 
 ## Files
-- New: `src/render3d/perf/shadowFit.ts`, `src/render3d/perf/surfaceMemo.ts`, `src/render3d/perf/farTerrainMerge.ts`, `src/render3d/perf/dynShadow.ts`, `src/__tests__/{waterFarLod,farTerrainMerge,dynShadow}.test.ts`, `tools/perfbench.mjs`, `docs/perf/perfbench.md`, `docs/perf/chunk_worker.md`, this file.
-- Changed: `src/render3d/vegetation3d.ts` (far blobs, memoised sampler), `src/render3d/water3d.ts` (far LOD), `src/render3d/terrain3d.ts` (far merge hooks), `package.json` (`perf:bench`), `src/render3d/perf/perfFlags.ts`, `src/render3d/perf/sceneBudget.ts` (`lod: false` reference build), `src/render3d/renderer3d.ts` (chunk visibility loop, `fitShadowCamera`, shadow setup and refresh policy, rebuilt-chunk tracking in `syncChunks`), `src/__tests__/perfBudget.test.ts`.
+- New: `src/render3d/perf/shadowFit.ts`, `src/render3d/perf/surfaceMemo.ts`, `src/render3d/perf/farTerrainMerge.ts`, `src/render3d/perf/dynShadow.ts`, `src/__tests__/{waterFarLod,farTerrainMerge,dynShadow,surfaceCornerCache}.test.ts`, `tools/perfbench.mjs`, `docs/perf/perfbench.md`, `docs/perf/chunk_worker.md`, this file.
+- Changed: `src/render3d/vegetation3d.ts` (far blobs, memoised sampler), `src/render3d/water3d.ts` (far LOD), `src/render3d/terrain3d.ts` (far merge hooks), `package.json` (`perf:bench`), `src/render3d/perf/perfFlags.ts`, `src/render3d/perf/sceneBudget.ts` (`lod: false` reference build), `src/render3d/renderer3d.ts` (chunk visibility loop, `fitShadowCamera`, shadow setup and refresh policy, rebuilt-chunk tracking in `syncChunks`), `src/__tests__/perfBudget.test.ts`, round 2: `src/render3d/renderer3d.ts` (`SurfaceCornerCache`), `src/render3d/terrainField.ts` (`tileFlags`/`liveTileKey` moved here), `src/render3d/overlays3d.ts`, `src/render/sprites.ts` (overlay loop).
 - Captures: `captures/perf_internals/` (git-ignored): `base_*` = checkpoint, `after_*` = this round, `ab_off_*` / `ab_on_*` = same-session A/B, `diff_*`.
 
 ## Known gaps
 - **Water shore tiles** (depth < 1.0) stay at full detail at far zoom: 77k of water's 116k far triangles. Dropping them to 2×2 would save ~45k but change the foam shape.
 - **Flat terraced grid** (168k far) is not merged across tiles; that needs a chunk-level grid mixing tile resolutions. A "very far" draw range below zoom ~0.4 with 4 strata per band would save ~70k more, but needs a third packed range in `geoKit`.
 - **Near trees** (2.7M over the map) are untouched by design (near visuals). The zoom band 0.75–1.1 still shows full trees over ~15–20 chunks. A mid LOD there would be the next big win if the art direction accepts it.
+- **2D overlay loop, remaining cost:** each lifted tile still does `ctx.save()` + `transform` + `restore()` even when it draws nothing. Applying the transform lazily would need a guard at six draw sites, some of which (`drawOverlayTint`, `drawZonePad`) decide internally whether to draw. That is about 1–3 ms per frame on the container CPU at wide zoom (less on an M4).
 - **Moving-caster shadows at far zoom** still use the static map's 96-frame timer (cars ~2 px there). At near zoom they are per-frame (section 9), at a triangle and fragment cost still to be measured on a GPU.
 - **GPU texture limit:** the planned map size is capped at `renderer.capabilities.maxTextureSize`. Otherwise three would clamp it on render and the next fit would reallocate it again.
 - **Reallocation hitch:** the shadow-map reallocation on zoom costs one depth-target allocation (a few ms) a handful of times per zoom gesture. Zooming across 0.69 / 0.81 reallocates once in each direction.

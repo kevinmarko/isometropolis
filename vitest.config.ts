@@ -52,13 +52,13 @@ export const HEAVY_TESTS = [
   'src/__tests__/e2e_update_suite.test.ts', // ~54 s: update-suite E2E (render, camera, miracles, whole-map chunks)
   'src/__tests__/buildingVariety.test.ts', // ~70 s: sweeps every AD5 building / civic variant for z-fighting and bounds
   'src/__tests__/spatialSupplyChainOracle.test.ts', // ~40 s: showcase + organic sims checked call-by-call vs an oracle
-  'src/__tests__/followUpsPr5.test.ts', // ~12 s: vegetation built over every showcase chunk 4x (2 LODs + determinism)
   'src/__tests__/crisisToggles.test.ts', // ~40 s: 120-tick + 2x 60-tick showcase runs with crisis switches
-  // Whole-world simulations added with the gameplay waves (measured 2026-11-26, 4 workers). Each long run awaits
-  // yieldToEventLoop() per tick and carries WORLD_SIM_TIMEOUT_MS (see src/__tests__/support/).
-  'src/__tests__/showcasePacing.test.ts', // one shared 120-tick showcase run: no war on the player + raid pacing
-  'src/__tests__/gridCrisesScale.test.ts', // ~23 s: ~84-tick showcase season run for grid / water crises
-  'src/__tests__/worldTensionPacing.test.ts', // ~17 s: 60-tick peaceful-builder world run (~13 s)
+  // whole-showcase sim runs split out of their fast files (each passes SHOWCASE_SIM_TIMEOUT_MS)
+  'src/__tests__/warfarePacingFixes.showcase.test.ts', // ~76 s: 130 showcase ticks, raid grace and cooldown
+  'src/__tests__/aiRivalry.showcase.test.ts', // ~71 s: 120 showcase ticks, no AI war on the player
+  'src/__tests__/gridCrisesScale.showcase.test.ts', // ~31 s: 60-84 showcase ticks of grid / water load
+  'src/__tests__/worldTensionPacing.showcase.test.ts', // ~20 s: 60 ticks of a new world in peaceful_builder
+  'src/__tests__/followUpsPr5.showcase.test.ts', // ~31 s: vegetation of every showcase chunk x4 vs the stream bed
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

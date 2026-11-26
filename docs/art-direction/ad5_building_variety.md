@@ -102,3 +102,23 @@ An empty zoned tile becomes a tidy lot: either mown grass or a gravel pad (`#a59
 - **Silhouettes.** The textile mill's chimney, the maltings' cowls, the tank farm's cylinders and the Quonset's barrel each give a skyline shape that the existing industrial set lacks.
 - **Rules kept.** Fine props are in `detail()`. Derelict lots are dark and do not smoke. Powered lots keep a light that is not detail-only, with `e >= 0.9`. Each type keeps its original design on part of its lots.
 
+## 8. Round 6: the farm edge, utilities and power
+- **Audit.** Every farm was one barn-and-field design in every era, so the countryside around a town looked the same in 1300 and 2000. Substations were one fenced yard. A lone aqueduct tile, the start of a water network that does not yet connect to anything, was a stub of arches going nowhere. Every power plant was one design whatever fuel the city burned.
+- **Direction.** The edge of town should tell you which century you are in, and what the land grows:
+  - the medieval longhouse with strip fields, wattle yard and haystacks (eras 1–2);
+  - the orchard and the vineyard with its mas and dovecote (era 2+), which change with the season;
+  - the dairy farm with a gambrel barn and silos (era 3+);
+  - the grain farm with steel bins and a bucket-elevator leg (era 4+).
+- **Utilities read as civic engineering, not boxes.** Three steps show how the grid grew:
+  - the brick substation, a Victorian hall with a name panel, louvred doors and a railed transformer yard;
+  - the open-air transmission yard under a lattice pylon;
+  - the clad gas-insulated (GIS) hall that hides the switchgear indoors, preferred in the financial district where land is dear.
+  - A lone aqueduct becomes a pumping station: an Italianate standpipe tower in era 3, a covered reservoir with a surge tank after.
+- **Power plants follow the fuel**, so the skyline at the edge of town dates the city:
+  - the town gasworks with its telescopic gasholders, which rise and sink as they fill (eras 1–3);
+  - the coal station with twin chimneys, a conveyor and cooling towers (eras 3–4);
+  - the gas-turbine peaker, combined-cycle on deep lots (eras 4–5);
+  - the solar farm and the wind farm (era 5).
+  - The base domed station keeps 40% of era 4 lots, because it is the only nuclear-looking design.
+- **Rules kept.** Fine props (cows, fruit, trunks, X-bracing, churns) are in `detail()`. Unlit, derelict and damaged lots are dark. Powered lots keep a light that is not detail-only, with `e >= 0.9` (yard lamps, pylon beacon, standpipe beacon). Each type keeps its base design on part of its lots.
+

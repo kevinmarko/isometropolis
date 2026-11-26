@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { stepInvasionsTick, triggerInvasionEvent } from '../sim/warfare.ts';
-import { invasionCooldownTicks, stepScoutAndTensionTick } from '../sim/worldTension.ts';
+import {
+  invasionCooldownTicks,
+  stepScoutAndTensionTick,
+} from '../sim/worldTension.ts';
 
-// The showcase raid-pacing run moved to showcasePacing.test.ts, where it shares one simulation with the
-// "no war on the player" check.
 describe('warfare pacing fixes (PR #22 review)', () => {
+
   it('a new alert is blocked inside the post-invasion cooldown', () => {
     const w = new WorldState('living_pantheon', 909);
     w.totalTicks = 200;

@@ -1,48 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { yieldToEventLoop } from './support/eventLoop.ts';
-import { WORLD_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { WorldState } from '../sim/engine.ts';
 import { stepInvasionsTick } from '../sim/warfare.ts';
 import {
-  WARFARE_PACING_DEFS,
   evaluateWorldTension,
   stepScoutAndTensionTick,
 } from '../sim/worldTension.ts';
 import { ModalsController } from '../ui/modals.ts';
+import { stripChosenGarrison } from './support/garrison.ts';
 
-function stripChosenGarrison(world: WorldState): void {
-  const chosenId = world.chosenCivId;
-  world.units = world.units.filter(
-    (u) =>
-      u.civId !== chosenId ||
-      (u.role !== 'soldier' &&
-        u.role !== 'archer' &&
-        u.role !== 'ranger' &&
-        u.role !== 'cavalry' &&
-        u.role !== 'paladin' &&
-        u.role !== 'siege' &&
-        u.role !== 'mage' &&
-        u.role !== 'warship' &&
-        u.role !== 'avatar' &&
-        u.role !== 'sapper' &&
-        u.role !== 'airship')
-  );
-  for (const row of world.tiles) {
-    for (const t of row) {
-      if (
-        t.ownerCivId === chosenId &&
-        (t.structure === 'watchtower' ||
-          t.structure === 'citadel' ||
-          t.structure === 'barracks' ||
-          t.structure === 'sea_fort' ||
-          t.structure === 'wall' ||
-          t.structure === 'gate')
-      ) {
-        t.structure = 'none';
-      }
-    }
-  }
-}
 
 describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
   it('raises unprotectedWealthFactor & tension score from high gold/wonder/diplomacy and lowers tension with watchtowers, citadels, and combat units', () => {
@@ -143,38 +108,6 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     expect(defended.tier).toBe('serene');
     expect(defended.driverSummary).toContain('Watchtower');
   });
-
-  it('suppresses random auto-invasions across 40+ ticks in peaceful_builder while still allowing explicit triggerInvasion', async () => {
-    const world = new WorldState('living_pantheon', 202);
-    const chosen = world.getChosenCiv();
-    chosen.autoBuild = false;
-    stripChosenGarrison(world);
-    chosen.era = 4;
-    chosen.gold = 2000;
-    chosen.wonderBuilt = true;
-    world.year = 8;
-
-    world.setWarfarePacingMode('peaceful_builder');
-    expect(world.warfarePacingMode).toBe('peaceful_builder');
-    expect(WARFARE_PACING_DEFS.peaceful_builder.allowAutoSpawn).toBe(false);
-    expect(world.getWorldTension().score).toBeLessThanOrEqual(20);
-    expect(world.getWorldTension().tier).toBe('serene');
-
-    for (let i = 0; i < 60; i++) {
-      chosen.gold = 2000;
-      world.stepWorldTick();
-      expect(world.pendingScoutAlert).toBeNull();
-      expect(world.getActiveInvasionEvent()).toBeNull();
-      await yieldToEventLoop();
-    }
-    expect(world.invasions.length).toBe(0);
-
-    // Explicit manual trial still works 100% immediately
-    const manualInvasion = world.triggerInvasion('warband');
-    expect(manualInvasion).not.toBeNull();
-    expect(manualInvasion!.kind).toBe('warband');
-    expect(world.getActiveInvasionEvent()?.id).toBe(manualInvasion!.id);
-  }, WORLD_SIM_TIMEOUT_MS);
 
   it('emits a 2-tick pendingScoutAlert and Warmaster Korin urgent warning in dynamic_tension, then spawns that exact kind at 0', () => {
     const world = new WorldState('living_pantheon', 303);

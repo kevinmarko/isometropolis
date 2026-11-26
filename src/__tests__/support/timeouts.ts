@@ -14,11 +14,10 @@
 export const WHOLE_MAP_BUILD_TIMEOUT_MS = 60_000;
 
 /**
- * Tests that step the whole showcase metropolis (or a full world) for dozens of ticks: showcasePacing's shared
- * 120-tick showcase run, gridCrisesScale's ~84-tick season run and worldTensionPacing's 60-tick peaceful-builder
- * run. A showcase tick (`stepWorldTick` + `stepRealtime(1.35)`) costs ~0.28 s alone and roughly double that when 4
- * workers share the CPU; GitHub's 2-vCPU runner is slower again, so the full-suite job's 45 s default cannot hold
- * them. 240 s leaves headroom on slow machines while still catching a hang. These tests also await
- * yieldToEventLoop() each tick (support/eventLoop.ts), which keeps the worker RPC alive past 60 s.
+ * Tests that step the whole showcase world (or a full new world) for 40-130 ticks with every system on: AI rivalry
+ * grace, warfare pacing, world tension and the grid / water crises at city scale (the `*.showcase.test.ts` files),
+ * plus the whole-map tree-vs-stream check, which builds every showcase chunk's vegetation four times.
+ * They take ~20-80 s locally and ~2.2x that on GitHub's 2-vCPU runner (up to ~175 s), far over the 15 s default.
+ * 300 s keeps headroom while still catching a hang.
  */
-export const WORLD_SIM_TIMEOUT_MS = 240_000;
+export const SHOWCASE_SIM_TIMEOUT_MS = 300_000;
