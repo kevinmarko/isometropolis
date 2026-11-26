@@ -4,6 +4,7 @@ import {
   isMultiTilePrimary,
 } from './constants.ts';
 import { getSeasonalModifiers } from './seasons.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 import type {
   Civilization,
   GridCrisisStatus,
@@ -236,10 +237,13 @@ export function evaluateUtilityPeakCrises(
   // Emergency Peaking Turbines only spin up (and burn fuel) when demand actually exceeds the
   // substation-buffered capacity, and only if the treasury can pay this tick's fuel bill. The bill is
   // charged straight against civ.gold by the yield step (computeRawYields), after the income floor.
+  // With power-grid crises switched off there are no brownouts or blackouts, so the turbines never spin up
+  // (no fuel bill) and the load % below is display-only.
+  const gridCrisesOn = isCrisisEnabled(ctx, 'powerGrid');
   const overloadMw = Math.max(0, inputs.powerDemand - bufferedPowerCap);
   const hasGeneration = inputs.powerStageActive || inputs.powerPlants > 0;
   const peakingFuelNeeded =
-    priorityMode === 'emergency_peaking' && hasGeneration && overloadMw > 0
+    gridCrisesOn && priorityMode === 'emergency_peaking' && hasGeneration && overloadMw > 0
       ? Math.round(overloadMw * 0.35 + 3.5)
       : 0;
   const treasuryGold = Number.isFinite(civ.gold) ? civ.gold : 0;
@@ -257,7 +261,7 @@ export function evaluateUtilityPeakCrises(
       : Math.round((Math.max(0, inputs.powerDemand) / effectivePowerCap) * 100);
 
   let gridStatus: GridCrisisStatus = 'nominal';
-  if (inputs.powerStageActive && inputs.buildingsTotal > 0) {
+  if (gridCrisesOn && inputs.powerStageActive && inputs.buildingsTotal > 0) {
     if (inputs.powerPlants <= 0 || effectivePowerCap <= 0 || powerLoadPct > 135) {
       gridStatus = 'grid_blackout';
     } else if (powerLoadPct >= 106) {
@@ -347,7 +351,11 @@ export function evaluateUtilityPeakCrises(
   // Summer Drought Drawdown & Reservoir/Aqueduct Water Pressure
   const utilBudgetMult = inputs.utilBudgetMult ?? getDepartmentBudgetMult(civ, 'utilities');
   const seasonMods = getSeasonalModifiers(ctx.season);
-  const waterCheckActive = civ.era >= 2 && civ.population >= 28 && inputs.buildingsTotal > 0;
+  const waterCheckActive =
+    isCrisisEnabled(ctx, 'waterPressure') &&
+    civ.era >= 2 &&
+    civ.population >= 28 &&
+    inputs.buildingsTotal > 0;
 
   let waterStatus: WaterPressureStatus = 'pressurized';
   let lowPressureBuildingCount = 0;

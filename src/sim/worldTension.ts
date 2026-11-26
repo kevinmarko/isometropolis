@@ -1,4 +1,5 @@
 import { isMegaWonder } from './constants.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 import { findEdgeSpawnForInvasion, getActiveInvasion, triggerInvasionEvent } from './warfare.ts';
 import {
   EraId,
@@ -381,13 +382,16 @@ export function stepScoutAndTensionTick(
     return null;
   }
 
-  // 1. Handle Peaceful Builder mode immediately
-  if (mode === 'peaceful_builder') {
+  // 1. Handle Peaceful Builder mode (or raids switched off in Crisis settings) immediately
+  const raidsOn = isCrisisEnabled(ctx, 'raids');
+  if (mode === 'peaceful_builder' || !raidsOn) {
     if (ctx.pendingScoutAlert) {
       ctx.pendingScoutAlert = null;
       ctx.lastScoutResolvedTick = ctx.totalTicks;
       ctx.addChronicle(
-        '🕊️ Peaceful City-Builder: the scouted raiders stood down.',
+        raidsOn
+          ? '🕊️ Peaceful City-Builder: the scouted raiders stood down.'
+          : '🕊️ Raids are switched off: the scouted raiders stood down.',
         'good',
         chosen.capital ?? undefined
       );

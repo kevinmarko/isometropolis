@@ -10,6 +10,7 @@ import {
 import { createDefaultBudget } from './constants.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { isRoadPassable } from './maritime.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 import {
   ActiveCharterBuff,
   CivicDilemma,
@@ -952,6 +953,8 @@ export function evaluateReactiveCouncilCrisis(
   sysOpt?: CitySystemsReport
 ): CivicDilemma | null {
   if (!civ.isAlive) return null;
+  // Reactive Council Crises are switched off with the "Plagues & Council Crises" crisis setting.
+  if (!isCrisisEnabled(ctx, 'disasters')) return null;
   if (ctx.totalTicks < 8) return null;
   if ((civ.crisisCooldown ?? 0) > 0) return null;
   if (ctx.activeDilemma) return null;
