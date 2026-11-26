@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three';
 import { MAP_SIZE, Tile } from '../types.ts';
-import type { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache } from '../render/terrainMesh.ts';
 import { BRIDGE_DECK_Y, HIGHWAY_DECK_H, isWaterTile } from './coords3d.ts';
 import { isNaturalTile, terrainSurfaceHeightAt, tileHeightSampler } from './terrainField.ts';
 
@@ -179,46 +179,78 @@ export interface TileWindow {
 /** Heights cached per tile: the 3x3 grid (u, w) in {0, 0.5, 1}^2, row-major in w. */
 const TILE_SAMPLES = 9;
 
+/** Natural (bit 0) / sand (bit 1) flags of a tile: the only per-tile inputs of naturalTileSurface besides the mesh. */
+function tileFlags(mesh: TerrainMeshCache, t: Tile | undefined): number {
+  return (isNaturalTile(mesh, t) ? 1 : 0) | (t?.terrain === 'sand' ? 2 : 0);
+}
+
+/** Cache key of tile (tx, ty) computed from the live tiles: the flags of its 3x3 neighbourhood. */
+function liveTileKey(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): number {
+  let key = 0;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) key = (key << 2) | tileFlags(mesh, tiles[ty + dy]?.[tx + dx]);
+  return key;
+}
+
 /**
- * Tile surface heights kept between tint builds. Deriving them (naturalTileSurface) was ~70% of a land-value build,
- * and terrain almost never changes between two builds 10 s apart. A tile's entry is reused while
- *   - the mesh's height field is unchanged (`geoVersion`: elevation, water, building pads), and
+ * Tile surface heights kept between tint builds. Deriving them (naturalTileSurface) was ~70% of a land-value build.
+ * A tile's entry is reused while
  *   - its 3x3 neighbourhood has the same natural / sand flags (zoning, roads, decks and tunnels change whether a tile
- *     is terraced; sand changes the beach profile). Those are the only other inputs of naturalTileSurface.
- * Float32 storage loses nothing: the heights end up in a Float32 position buffer anyway.
+ *     is terraced; sand changes the beach profile), and
+ *   - the mesh's height field has not changed near it: `mesh.blockStamp` is per 16x16 block, bumped for the blocks
+ *     within the influence radius of an elevation / water / pad edit. A building or farm appearing across the map
+ *     therefore leaves this window's entries alone (a global stamp was flushed by about half of all sim ticks).
+ * Those are the only inputs of naturalTileSurface. Float32 storage loses nothing: the heights end up in a Float32
+ * position buffer anyway. Arrays are allocated on first use (a game that never shows a tint pays nothing).
  */
 export class TileHeightCache {
   private mesh: TerrainMeshCache | null = null;
   private tiles: Tile[][] | null = null;
-  private geo = -1;
-  private readonly heights = new Float32Array(MAP_SIZE * MAP_SIZE * TILE_SAMPLES);
-  private readonly keys = new Int32Array(MAP_SIZE * MAP_SIZE).fill(-1);
+  private heights: Float32Array | null = null;
+  private keys: Int32Array | null = null;
+  private stamps: Uint32Array | null = null;
   public hits = 0;
   public misses = 0;
 
-  /** Offset into `heightsArray` of tile (tx, ty)'s 9 samples, recomputing them when `key` (or the terrain) changed. */
+  private ensure(): Float32Array {
+    if (!this.heights) {
+      this.heights = new Float32Array(MAP_SIZE * MAP_SIZE * TILE_SAMPLES);
+      this.keys = new Int32Array(MAP_SIZE * MAP_SIZE).fill(-1);
+      this.stamps = new Uint32Array(MAP_SIZE * MAP_SIZE);
+    }
+    return this.heights;
+  }
+
+  /**
+   * Offset into `heightsArray` of tile (tx, ty)'s 9 samples, recomputing them when `key` (or the terrain near it)
+   * changed. `key` is the caller's snapshot; the entry is stored under the key of the LIVE tiles it was computed
+   * from, so a tile edited after the snapshot cannot leave heights of one state under the key of another.
+   */
   public lookup(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number, key: number): number {
-    if (mesh !== this.mesh || tiles !== this.tiles || mesh.geoVersion !== this.geo) {
+    const heights = this.ensure();
+    const keys = this.keys!;
+    const stamps = this.stamps!;
+    if (mesh !== this.mesh || tiles !== this.tiles) {
       this.mesh = mesh;
       this.tiles = tiles;
-      this.geo = mesh.geoVersion;
-      this.keys.fill(-1);
+      keys.fill(-1);
     }
     const idx = ty * MAP_SIZE + tx;
     const o = idx * TILE_SAMPLES;
-    if (this.keys[idx] === key) {
+    const stamp = mesh.blockStamp[(ty >> GEO_BLOCK_SHIFT) * GEO_BLOCKS + (tx >> GEO_BLOCK_SHIFT)];
+    if (keys[idx] === key && stamps[idx] === stamp) {
       this.hits++;
       return o;
     }
     this.misses++;
     const hAt = tileHeightSampler(mesh, tiles, tx, ty);
-    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) this.heights[o + j * 3 + i] = hAt(i / 2, j / 2);
-    this.keys[idx] = key;
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) heights[o + j * 3 + i] = hAt(i / 2, j / 2);
+    keys[idx] = liveTileKey(mesh, tiles, tx, ty);
+    stamps[idx] = stamp;
     return o;
   }
 
   public get heightsArray(): Float32Array {
-    return this.heights;
+    return this.ensure();
   }
 }
 
@@ -266,7 +298,7 @@ export function* tintGeometryJob(
     for (let x = 0; x < rw; x++) {
       const t = tiles[ry0 + y]?.[rx0 + x];
       vals[y * rw + x] = tintValue(t, kind);
-      flags[y * rw + x] = (isNaturalTile(mesh, t) ? 1 : 0) | (t?.terrain === 'sand' ? 2 : 0);
+      flags[y * rw + x] = tileFlags(mesh, t);
     }
   }
   const valAt = (x: number, y: number): number => {
@@ -444,6 +476,8 @@ export class DataOverlays3D {
     // Traffic first: its ~3 ms synchronous rebuild then counts against the frame budget the tints share.
     for (const layer of this.updateOrder) {
       const on = flags[layer.id];
+      // A new map (new game / load) while the tint is on: the old map's tint must fade out while the new one builds.
+      if (on && layer.id !== 'traffic' && layer.lastTiles !== null && layer.lastTiles !== tiles) layer.hasGeo = false;
       const target = on && layer.hasGeo ? 1 : 0;
       const fade = Math.max(0, Math.min(1, layer.mat.opacity + (target - layer.mat.opacity) * Math.min(1, dt * 9)));
       layer.mat.opacity = Math.abs(fade - target) < 0.01 ? target : fade;

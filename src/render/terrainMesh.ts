@@ -84,6 +84,17 @@ export function computeFaceShade(dhU: number, dhV: number): number {
   return Math.max(0.78, Math.min(1.16, 0.72 + rel * 0.28));
 }
 
+/** Tile-block size (log2) of the per-block height-field stamps. */
+export const GEO_BLOCK_SHIFT = 4;
+export const GEO_BLOCKS = Math.ceil(MAP_SIZE / (1 << GEO_BLOCK_SHIFT));
+/**
+ * Tiles around an edited tile whose surface can change: an edit moves the 4 corner vertices, the [1 2 1]^2 blur
+ * reaches one more, and the Catmull-Rom window of a tile reads vertices tx-2..tx+3, so tx-3..tx+3. One spare tile.
+ */
+const GEO_EDIT_RADIUS = 4;
+/** Shore field reach (SDF radius 7 + 2 blur passes = 9 tiles, same as SHORE_HALO) plus the bilinear tap and a spare. */
+const GEO_WATER_RADIUS = 12;
+
 export class TerrainMeshCache {
   public readonly size = MAP_SIZE;
   public readonly stride = MAP_SIZE + 1;
@@ -103,6 +114,22 @@ export class TerrainMeshCache {
    * which also bumps on every sim tick, so caches of derived heights key on this instead.
    */
   public geoVersion = 0;
+  /**
+   * Per 16x16 block: the `geoVersion` at which a height-field edit last reached the block (the edit's own block
+   * plus every block within its influence radius). Caches of derived heights compare their stored stamp with the
+   * block's, so an edit only invalidates its neighbourhood instead of the whole map. See `markGeoDirty`.
+   */
+  public readonly blockStamp = new Uint32Array(GEO_BLOCKS * GEO_BLOCKS);
+
+  /** Stamp the blocks overlapping tiles [x-r, x+r] x [y-r, y+r] with the geoVersion this rebuild will produce. */
+  private markGeoDirty(x: number, y: number, r: number): void {
+    const stamp = this.geoVersion + 1;
+    const bx0 = Math.max(0, (x - r) >> GEO_BLOCK_SHIFT);
+    const bx1 = Math.min(GEO_BLOCKS - 1, (x + r) >> GEO_BLOCK_SHIFT);
+    const by0 = Math.max(0, (y - r) >> GEO_BLOCK_SHIFT);
+    const by1 = Math.min(GEO_BLOCKS - 1, (y + r) >> GEO_BLOCK_SHIFT);
+    for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) this.blockStamp[by * GEO_BLOCKS + bx] = stamp;
+  }
 
   public invalidate(): void {
     this.builtVersion = -1;
@@ -140,20 +167,26 @@ export class TerrainMeshCache {
           (isPadFlag << 18) |
           ((ox & 0xff) << 9) |
           (oy & 0xff);
-        if (gKey !== this.tileGeoKey[idx]) {
+        const newPadElev = isPadFlag ? (tiles[oy]?.[ox]?.elevation ?? t.elevation) : 0;
+        // A pad's height is its origin tile's elevation, so a footprint tile changes without its own key changing.
+        if (gKey !== this.tileGeoKey[idx] || newPadElev !== padElev[idx]) {
           this.tileGeoKey[idx] = gKey;
           geoChanged = true;
+          if (!isInitial) this.markGeoDirty(x, y, GEO_EDIT_RADIUS);
         }
         if (wKey !== this.tileWaterKey[idx]) {
           this.tileWaterKey[idx] = wKey;
           waterChanged = true;
+          if (!isInitial) this.markGeoDirty(x, y, GEO_WATER_RADIUS);
         }
         this.isPad[idx] = isPadFlag;
-        padElev[idx] = isPadFlag ? (tiles[oy]?.[ox]?.elevation ?? t.elevation) : 0;
+        padElev[idx] = newPadElev;
       }
     }
 
     if (!geoChanged) return;
+    // A first build, or invalidate() (builtVersion -1), has no per-tile baseline: everything is new.
+    if (isInitial) this.blockStamp.fill(this.geoVersion + 1);
     this.geoVersion++;
 
     // 2. Derive continuous vertex heightfield (129x129)
