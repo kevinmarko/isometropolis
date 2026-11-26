@@ -1,5 +1,6 @@
 import { isMegaWonder } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { getActiveSanctionEffects } from './envoysAndCharters.ts';
 import { findEdgeSpawnForInvasion, getActiveInvasion, triggerInvasionEvent } from './warfare.ts';
 import {
   EraId,
@@ -259,8 +260,9 @@ export function evaluateWorldTension(ctx: WorldContext): WorldTensionReport {
     }
   }
   const conquestPenalty = chosen.doctrine === 'conquest' ? 10 : 0;
+  const sanctionPenalty = getActiveSanctionEffects(chosen).diplomaticFrictionBonus;
   const diplomaticFrictionFactor = clamp(
-    warCount * 18 + embargoCount * 8 + lowTrustPenalty + conquestPenalty,
+    warCount * 18 + embargoCount * 8 + lowTrustPenalty + conquestPenalty + sanctionPenalty,
     0,
     40
   );

@@ -32,6 +32,9 @@ import { evaluateUtilityPeakCrises, powerPlantCapacityMw } from './gridCrises.ts
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { getDistrictStreetReliefMult } from './transitEconomics.ts';
+import { evaluateNeighborhoods } from './neighborhoods.ts';
+import { evaluateHazardResilience } from './disasters.ts';
+import { computeSplitTaxGoldPerTick } from './macroFinance.ts';
 import {
   BorderEdgeConnection,
   CityDistrict,
@@ -1239,6 +1242,8 @@ function trafficWeightOf(st: StructureType, level: number): number {
 interface CivAccum {
   factionScan: CivFactionTileScan;
   civOwnedTiles: Tile[];
+  highValueTileCount: number;
+  inclusionaryTileCount: number;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -1314,7 +1319,7 @@ export function getCachedCitySystems(ctx: WorldContext, civId: number): CitySyst
  */
 export function evaluateCitySystems(
   ctx: WorldContext,
-  opts?: { reuseBorders?: boolean; reuseSupplyChain?: boolean }
+  opts?: { reuseBorders?: boolean; reuseSupplyChain?: boolean; advanceNeighborhoodTick?: boolean }
 ): Map<number, CitySystemsReport> {
   const reuseBufs = !evalBuffersInUse;
   evalBuffersInUse = true;
@@ -3212,6 +3217,8 @@ export function evaluateCitySystems(
     accumMap.set(civ.id, {
       factionScan: createFactionTileScan(),
       civOwnedTiles: [],
+      highValueTileCount: 0,
+      inclusionaryTileCount: 0,
       jobsAvailable: 0,
       resCount: 0,
       comCount: 0,
@@ -3273,11 +3280,16 @@ export function evaluateCitySystems(
         if (d?.policies.freeTransitPass && getStructureZoneCategory(t.structure) === 'residential') {
           acc.freeTransitDistrictPops++;
         }
+        if (d?.policies.inclusionaryZoning && t.elevation > 0) {
+          acc.inclusionaryTileCount++;
+        }
       }
 
       if (t.elevation > 0) {
         acc.landTileCount++;
-        acc.lvSum += t.landValue ?? 40;
+        const lv = t.landValue ?? 40;
+        if (lv >= 65) acc.highValueTileCount++;
+        acc.lvSum += lv;
         acc.pollSum += t.pollution ?? 0;
         acc.wasteSum += t.wasteLoad ?? 0;
         acc.crimeSum += t.crimeRisk ?? 0;
@@ -3508,12 +3520,22 @@ export function evaluateCitySystems(
       acc.jobsAvailable > 0
         ? clamp(Math.round((effectiveWorkers / acc.jobsAvailable) * 100), 25, 160)
         : 100;
-    const staffingMult =
+    const neighReport = evaluateNeighborhoods(ctx, civ, {
+      civOwnedTiles: acc.civOwnedTiles,
+      advanceTick: Boolean(opts?.advanceNeighborhoodTick),
+    });
+    civ.hazardReport = evaluateHazardResilience(ctx, civ, {
+      civOwnedTiles: acc.civOwnedTiles,
+    });
+    const baseStaffingMult =
       acc.jobsAvailable <= 0
         ? 1.0
         : effectiveWorkers >= acc.jobsAvailable
           ? clamp(1.0 + Math.min(0.08, (effectiveWorkers - acc.jobsAvailable) * 0.002), 1.0, 1.08)
           : clamp(0.84 + 0.16 * (effectiveWorkers / acc.jobsAvailable), 0.84, 1.0);
+    const staffingMult = Number(
+      clamp(baseStaffingMult * neighReport.laborStaffingMult, 0.72, 1.12).toFixed(2)
+    );
 
     const civDeals = computeActiveDealsEffects(civ);
     const dealCrimeBump = acc.buildingsTotal > 0 ? Math.round(civDeals.crimeDelta * 0.55) : 0;
@@ -3617,9 +3639,21 @@ export function evaluateCitySystems(
 
     const foodConsumedPerTick =
       civ.population <= 24 ? 0 : Number(((civ.population - 24) * 0.045).toFixed(2));
-    const taxGoldPerTick = Number(
-      (civ.population * (taxRate / 100) * 0.28 * (0.75 + retailMult * 0.25)).toFixed(2)
-    );
+    const inclusionaryShare =
+      acc.landTileCount > 0 ? acc.inclusionaryTileCount / acc.landTileCount : 0;
+    const inclusionaryTaxMult = 1 - 0.08 * inclusionaryShare;
+    const rawTaxGold = civ.taxPolicy
+      ? computeSplitTaxGoldPerTick(civ, {
+          population: civ.population,
+          comJobs: acc.comJobs,
+          indJobs: acc.indJobs,
+          goodsProduced: acc.goodsProduced,
+          avgLandValue,
+          highValueTileCount: acc.highValueTileCount,
+          retailMult,
+        }).totalTaxGold
+      : civ.population * (taxRate / 100) * 0.28 * (0.75 + retailMult * 0.25);
+    const taxGoldPerTick = Number((rawTaxGold * inclusionaryTaxMult).toFixed(2));
 
     let ordinanceUpkeepPerTick = acc.freeTransitDistrictPops * 0.25;
     let activeOrdCount = 0;

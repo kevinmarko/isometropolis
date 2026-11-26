@@ -246,6 +246,64 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     });
   }
 
+  if (ctx.macroCycle && ctx.macroCycle.current !== 'balanced_growth') {
+    headlines.push({
+      id: `macro-${ctx.macroCycle.current}-${ctx.macroCycle.remainingTicks}`,
+      text: `${ctx.macroCycle.headline} (${ctx.macroCycle.remainingTicks}t remaining)`,
+      severity:
+        ctx.macroCycle.current === 'credit_crunch' || ctx.macroCycle.current === 'materials_shortage'
+          ? 'warn'
+          : 'good',
+      actionKind: 'city_hall',
+    });
+  }
+
+  const haz = chosen.hazardReport;
+  if (haz && isCrisisEnabled(ctx, 'disasters')) {
+    if (haz.activeFloodedTiles > 0) {
+      headlines.push({
+        id: `flood-${haz.activeFloodedTiles}`,
+        text: `🌊 Storm Surge Flooding: ${haz.activeFloodedTiles} lowland tile(s) inundated (${haz.floodResiliencePct}% seawall resilience) — Build Quays, Canals, or mobilize Flood Crews!`,
+        severity: haz.activeFloodedTiles >= 3 ? 'urgent' : 'warn',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    } else if (haz.epidemicRiskPct >= 65 && haz.activePlagueTiles > 0) {
+      headlines.push({
+        id: `epidemic-${haz.epidemicRiskPct}`,
+        text: `☣️ Transit Contagion Risk (${haz.epidemicRiskPct}%): Crowded lines risk spreading blight — Fund Hospitals or enact Quarantine Protocol!`,
+        severity: 'warn',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    }
+  }
+
+  const neigh = chosen.neighborhoodReport;
+  if (neigh) {
+    const blightedDist = isCrisisEnabled(ctx, 'disasters')
+      ? neigh.districtReports.find((d) => d.status === 'blighted')
+      : undefined;
+    const heritageDist = neigh.districtReports.find((d) => d.status === 'heritage_quarter');
+    if (blightedDist) {
+      headlines.push({
+        id: `blight-${blightedDist.districtId}`,
+        text: `🏚️ Urban Blight in ${blightedDist.districtName} (${blightedDist.blightPct}% blighted) — Expand sanitation/police or award a District Renewal Grant!`,
+        severity: 'warn',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    } else if (heritageDist) {
+      headlines.push({
+        id: `heritage-${heritageDist.districtId}`,
+        text: `🏛️ Heritage Quarter "${heritageDist.districtName}" (${heritageDist.heritageScore} pts): Historic landmarks boosting tourism ×${heritageDist.tourismHeritageMult.toFixed(2)}!`,
+        severity: 'good',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    }
+  }
+
   if ((chosen.bonds?.length ?? 0) > 0) {
     const debt = chosen.bonds!.reduce((s, b) => s + b.principal, 0);
     headlines.push({
