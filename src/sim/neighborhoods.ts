@@ -443,7 +443,7 @@ export function evaluateNeighborhoods(
       // completed structure is stamped fresh and starts unblighted.
       if (advanceTick) {
         if (t.builtYear !== undefined) t.builtYear = undefined;
-        if (t.blightLevel) t.blightLevel = 0;
+        if (t.blightLevel !== undefined) t.blightLevel = undefined; // undefined = unblighted; keeps packed and full saves identical
       }
       if (t.historic && t.structure !== 'none') {
         bucket.historicLotCount++;

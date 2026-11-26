@@ -2008,7 +2008,7 @@ export class WorldState implements WorldContext {
     }
     t.historic = false;
     t.builtYear = undefined; // a rebuilt lot is a new building: neighborhoods.ts re-stamps its age
-    t.blightLevel = 0;
+    t.blightLevel = undefined; // same as never blighted (read as `?? 0`); undefined keeps packed and full saves identical
     t.breached = false;
     t.blockaded = false;
     t.drawbridgeOpen = false;

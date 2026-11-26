@@ -476,12 +476,13 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
     b.blightLevel = 50;
 
     // Demolished and rebuilt 30 years later: the construction site drops the old age and blight...
-    ctx.year = 130;
+    // (building age runs on the pace clock, see docs/features/calendar-pacing.md)
+    ctx.paceYear = 130;
     b.structure = 'townhouse';
     b.buildProgress = 0;
     evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
     expect(b.builtYear).toBeUndefined();
-    expect(b.blightLevel).toBe(0);
+    expect(b.blightLevel ?? 0).toBe(0);
 
     // ...and the finished building is stamped with the year it was completed
     b.buildProgress = 100;
