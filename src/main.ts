@@ -1634,9 +1634,18 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  // With focus on a control, keys belong to it: no game shortcuts and no WASD pan.
+  const focusOnControl =
+    !!activeEl &&
+    (activeEl.tagName === 'INPUT' || !!activeEl.closest('button, a[href], summary, select, [role="toolbar"]'));
+
   // A held toggle key auto-repeats: Space would flip pause on and off, Escape would peel every layer at once.
   if (e.repeat && !keyRepeatAllowed(e.key)) {
     if (e.code === 'Space' && (!activeEl || activeEl === document.body)) e.preventDefault();
+    // Still note the key as held (without re-running its one-shot action): blur forgets held keys, and a key held
+    // across alt-tab only sends repeats on return. Matters for pan keys whose e.key is not repeatable, such as KeyW
+    // on AZERTY ('z') or a Cyrillic layout ('ц'). Space stays out, as on the normal path (it only toggles pause).
+    if (e.code !== 'Space' && !focusOnControl) keysPressed.add(e.code);
     return;
   }
 
@@ -1749,10 +1758,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (
-    activeEl &&
-    (activeEl.tagName === 'INPUT' || activeEl.closest('button, a[href], summary, select, [role="toolbar"]'))
-  ) {
+  if (focusOnControl) {
     return;
   }
 

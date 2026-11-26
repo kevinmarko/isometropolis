@@ -61,6 +61,13 @@ describe('input state: held keys', () => {
     expect(escAt).toBeGreaterThan(repeatAt);
   });
 
+  it('a filtered repeat still marks its key held, so a key held across blur keeps panning on return', () => {
+    const repeatAt = mainSrc.indexOf('if (e.repeat && !keyRepeatAllowed(e.key)) {');
+    const branch = mainSrc.slice(repeatAt, mainSrc.indexOf('\n  }\n', repeatAt));
+    expect(branch).toContain("if (e.code !== 'Space' && !focusOnControl) keysPressed.add(e.code);");
+    // ...and still returns before any one-shot action
+    expect(branch.trimEnd().endsWith('return;')).toBe(true);
+  });
 });
 
 describe('input state: loading a world', () => {
