@@ -1186,7 +1186,12 @@ export interface ChronicleEntry {
 }
 
 export interface HistorySample {
+  /** Calendar year when sampled (a label; samples are taken every 12 ticks on the pace clock, see sim/calendar.ts). */
   year: number;
+  /** Calendar month (1..12) when sampled. Missing on saves from before calendar pacing. */
+  month?: number;
+  /** `totalTicks` when sampled. Missing on saves from before calendar pacing. */
+  tick?: number;
   totalPop: number;
   chosenPop: number;
   faith: number;
@@ -1237,6 +1242,11 @@ export interface WorldSnapshot {
   year: number;
   month: number;
   totalTicks: number;
+  /** Calendar pacing (sim/calendar.ts). All four are missing on older saves; see restoreFromSnapshot. */
+  yearLengthTicks?: number;
+  calendarTick?: number;
+  paceYear?: number;
+  paceMonth?: number;
   faith: number;
   maxFaith: number;
   infiniteMana: boolean;
@@ -1283,10 +1293,23 @@ export interface WorldSnapshot {
 
 export interface WorldContext {
   worldName: string;
+  /** Visible calendar year (slow; see sim/calendar.ts). Use for labels and seasonal logic only. */
   year: number;
+  /** Visible calendar month 1..12. */
   month: number;
   totalTicks: number;
   season: Season;
+  /**
+   * Pace-clock year: advances every 12 macro ticks whatever the calendar length, like the old calendar year.
+   * Gameplay gates written in years (raids, deal cooldowns, scenario deadlines) read this, not `year`.
+   */
+  paceYear: number;
+  /** Pace-clock month 1..12 (one per tick). */
+  paceMonth: number;
+  /** Macro ticks per visible calendar year (player setting; 12 = classic). */
+  yearLengthTicks: number;
+  /** Tick offset within the visible calendar year, 0..yearLengthTicks-1. */
+  calendarTick: number;
   faith: number;
   maxFaith: number;
   infiniteMana: boolean;
