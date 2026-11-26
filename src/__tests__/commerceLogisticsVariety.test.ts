@@ -17,6 +17,7 @@ import { BUILDING_BUILDERS, DISTRICT_FREE_TYPES, districtVariant } from '../rend
 import { buildBrickBourse, buildDriveUpBank, buildJewelBoxBank, buildPalazzoBank, buildTradingPavilion } from '../render3d/buildings/commerceVariants.ts';
 import { buildCrossDock, buildDecoGarage, buildDropOffCentre, buildGoodsShed, buildParkAndRide, buildScrapYard } from '../render3d/buildings/logisticsVariants.ts';
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
+import { buildStripMall, stripMallFront } from '../render3d/buildings/archetypes.ts';
 
 type P2 = [number, number];
 const N = 14;
@@ -257,6 +258,32 @@ const DESIGNS: Design[] = [
   { name: 'decoGarage', fn: buildDecoGarage, st: 'parking_garage', eras: [3, 4], sizes: ANY, budget: [500, 420] },
   { name: 'parkAndRide', fn: buildParkAndRide, st: 'parking_garage', eras: [4, 5], sizes: ANY, budget: [580, 360] },
 ];
+
+/**
+ * Share of the lot's interior (0.15 in from each edge, so perimeter fences do not count) covered by geometry raised
+ * above the ground pads (y > 0.03): each raised triangle marks the 0.125-tile cells its x/z bounding box overlaps.
+ */
+function raisedCover(r: Built, tx: number, ty: number, w: number, h: number): number {
+  const C = 0.125, m = 0.15;
+  const nx = Math.floor((w - 2 * m) / C), nz = Math.floor((h - 2 * m) / C);
+  const hit = new Uint8Array(nx * nz);
+  for (const bat of views(r, 'near')) {
+    const p = bat.pos;
+    for (let i = 0; i < p.length; i += 9) {
+      if (Math.max(p[i + 1], p[i + 4], p[i + 7]) <= 0.03) continue;
+      const a0 = Math.floor((Math.min(p[i], p[i + 3], p[i + 6]) - tx - m) / C), a1 = Math.floor((Math.max(p[i], p[i + 3], p[i + 6]) - tx - m) / C);
+      const b0 = Math.floor((Math.min(p[i + 2], p[i + 5], p[i + 8]) - ty - m) / C), b1 = Math.floor((Math.max(p[i + 2], p[i + 5], p[i + 8]) - ty - m) / C);
+      for (let b = Math.max(0, b0); b <= Math.min(nz - 1, b1); b++) for (let a = Math.max(0, a0); a <= Math.min(nx - 1, a1); a++) hit[b * nx + a] = 1;
+    }
+  }
+  return hit.reduce((s, v) => s + v, 0) / hit.length;
+}
+
+/**
+ * Minimum raised cover on merged lots, by side length. Measured: with lotScale.ts the five designs cover 0.20-0.30
+ * of a 2x2 interior and 0.14-0.20 of a 3x3; built unscaled (the old corner-sitting look) 0.09-0.17 and 0.03-0.08.
+ */
+const COVER_MIN: Record<number, number> = { 2: 0.18, 3: 0.11 };
 const tris = (r: Built, v: View = 'all'): number => views(r, v).reduce((a, b) => a + b.pos.length / 9, 0);
 
 describe('AD5 round 7: commerce and logistics variety', () => {
@@ -294,6 +321,62 @@ describe('AD5 round 7: commerce and logistics variety', () => {
     }
     expectNone(problems);
   }, 120_000);
+
+  it('round 7 follow-up: designs tuned for 1x1 scale up to fill merged 2x2 and 3x3 lots (lotScale.ts)', () => {
+    const problems: string[] = [];
+    for (const d of DESIGNS.filter((x) => x.name === 'scrapYard' || x.name === 'dropOffCentre')) {
+      const label = d.name;
+      for (const n of [2, 3]) {
+        for (let rot = 0; rot < 4; rot++) {
+          const r = build(d.fn, { st: d.st, seed: 1, tx: 3, ty: 3, w: n, h: n, era: d.eras[0], level: 4, rot });
+          const cover = raisedCover(r, 3, 3, n, n);
+          if (cover < COVER_MIN[n]) problems.push(`${label} ${n}x${n} rot=${rot}: raised geometry covers ${(cover * 100).toFixed(0)}% of the lot interior`);
+        }
+      }
+    }
+    expectNone(problems);
+  });
+
+  it('strip mall on a corner lot puts its car park on the main street (the longer street run), not the side street', () => {
+    // 1x1 corner lot at (5,5): one street along its +Z side (row 6) and one along its +X side (column 6). Both
+    // count one tile, so frontRot settles the tie on +Z. Each case makes one of the two a through road and the other
+    // a 3-tile stub, then checks where the building's bulk sits: the car park side is the open one.
+    const tilesWith = (mainX: boolean): Tile[][] => {
+      const t = mkTiles();
+      for (let i = 0; i < N; i++) {
+        if (mainX || (i >= 4 && i <= 6)) t[i][6].structure = 'road'; // the +X street (column 6)
+        if (!mainX || (i >= 4 && i <= 6)) t[6][i].structure = 'road'; // the +Z street (row 6)
+      }
+      return t;
+    };
+    const problems: string[] = [];
+    for (const mainX of [false, true]) {
+      for (let seed = 0; seed < 3; seed++) {
+        const tiles = tilesWith(mainX);
+        const rot = frontRot(tiles, 5, 5, 1, 1);
+        const side = stripMallFront({ tiles, tx: 5, ty: 5, w: 1, h: 1, f: new Frame({} as never, 5.5, 5.5, 0, rot) });
+        const r = build(buildStripMall, { st: 'emporium', seed, tx: 5, ty: 5, era: 4, level: 2, tiles });
+        const label = `strip mall main=${mainX ? '+X' : '+Z'} seed=${seed}`;
+        problems.push(...check(label, r), ...inside(label, r, 5, 5, 1, 1));
+        // area-weighted centroid of raised upward faces: the shop block's roof dominates (it sits at the back, away
+        // from the car park); a vertex average would follow the many small faces of the pylon sign instead
+        let sx = 0, sz = 0, sa = 0;
+        for (const bat of views(r, 'near')) {
+          const p = bat.pos;
+          for (let i = 0; i < p.length; i += 9) {
+            if (Math.min(p[i + 1], p[i + 4], p[i + 7]) < 0.05) continue;
+            const ux = p[i + 3] - p[i], uz = p[i + 5] - p[i + 2], vx = p[i + 6] - p[i], vz = p[i + 8] - p[i + 2];
+            const a = Math.abs(ux * vz - uz * vx) / 2; // x/z projected area, ~0 for walls
+            sx += a * (p[i] + p[i + 3] + p[i + 6]) / 3; sz += a * (p[i + 2] + p[i + 5] + p[i + 8]) / 3; sa += a;
+          }
+        }
+        const dx = sx / sa - 5.5, dz = sz / sa - 5.5;
+        const awayFromMain = mainX ? dx < -0.08 && Math.abs(dz) < Math.abs(dx) : dz < -0.08 && Math.abs(dx) < Math.abs(dz);
+        if (!awayFromMain) problems.push(`${label}: block centroid offset (${dx.toFixed(2)}, ${dz.toFixed(2)}), car park side ${side}`);
+      }
+    }
+    expectNone(problems);
+  });
 
   it('merged lots (3x2 up to 4x4) stay inside the lot and draw at most 1.1x the 2x2 count (footprints are capped)', () => {
     const problems: string[] = [];

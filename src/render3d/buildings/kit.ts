@@ -467,6 +467,27 @@ export function frontRot(tiles: Tile[][], tx: number, ty: number, w: number, h: 
   return best;
 }
 
+/** How far past each end of a lot `streetRun` looks (kept inside the chunk signature's NEIGHBOURHOOD_HALO). */
+export const STREET_RUN_REACH = 6;
+
+/**
+ * Length of the straight street running past world side `d` (0=+Z, 1=+X, 2=-Z, 3=-X) of a lot: the street tiles
+ * beside the lot plus the unbroken run beyond each end, at most `reach` tiles each way. A through road scores high, a
+ * short side street low, which tells the main street from the side street on a corner lot (there is no road class in
+ * tile state to ask instead).
+ */
+export function streetRun(tiles: Tile[][], tx: number, ty: number, w: number, h: number, d: number, reach = STREET_RUN_REACH): number {
+  const alongX = d === 0 || d === 2;
+  const fixed = d === 0 ? ty + h : d === 2 ? ty - 1 : d === 1 ? tx + w : tx - 1;
+  const a0 = alongX ? tx : ty, n = alongX ? w : h;
+  const at = (a: number): Tile | undefined => (alongX ? tiles[fixed]?.[a] : tiles[a]?.[fixed]);
+  let run = 0;
+  for (let a = a0; a < a0 + n; a++) if (isStreet(at(a))) run++;
+  for (let k = 1; k <= reach && isStreet(at(a0 - k)); k++) run++;
+  for (let k = 0; k < reach && isStreet(at(a0 + n + k)); k++) run++;
+  return run;
+}
+
 /** World direction sides (0=+Z,1=+X,2=-Z,3=-X) that border water. */
 export function waterWorldSides(tiles: Tile[][], tx: number, ty: number, w: number, h: number): boolean[] {
   const res = [false, false, false, false];
@@ -1437,7 +1458,7 @@ export function tintCol(lot: Pick<Lot, 'r'>, col: RGB, salt = 190, satK = 1): RG
   return hsl2rgb((h + dh + 1) % 1, s * satK, Math.max(0, Math.min(1, l * (1 + dl))));
 }
 
-const COUNTS_AS_BUILT: Partial<Record<StructureType, number>> = {
+export const COUNTS_AS_BUILT: Partial<Record<StructureType, number>> = {
   office_tower: 1, stock_exchange: 1, emporium: 0.8, bank: 0.7, apartment: 0.6, market: 0.4, townhouse: 0.2, house: 0.1, villa: 0.1,
 };
 
@@ -1445,8 +1466,11 @@ const COUNTS_AS_BUILT: Partial<Record<StructureType, number>> = {
  * 0 (district edge) .. 1 (core): cone-weighted density of tall/commercial structures around the lot.
  * Rendering-only; reads tile structure types, never mutates.
  */
+/** coreFactor's radius (tiles from the lot centre); the chunk signature's neighbourhood halo depends on it. */
+export const CORE_R = 7;
+
 export function coreFactor(lot: Pick<Lot, 'tiles' | 'tx' | 'ty' | 'w' | 'h'>): number {
-  const R = 7;
+  const R = CORE_R;
   const cx = lot.tx + (lot.w - 1) / 2, cy = lot.ty + (lot.h - 1) / 2;
   let score = 0;
   const x0 = Math.floor(cx) - R, y0 = Math.floor(cy) - R;

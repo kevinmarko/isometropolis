@@ -326,20 +326,31 @@ function scheduleBackgroundAutosave(): void {
   }
 }
 
+/**
+ * Call right after `state` is swapped for another world (new game, browser-save load, showcase): the old world's
+ * pinned tile, ghost preview, squad ids, follow-cam target and dismissed raid banner mean nothing in the new one
+ * (a kept squad or unit id could point at a different unit; a kept dismissal could hide the loaded world's raid).
+ */
+function resetUiForNewWorld(): void {
+  hoverTile = null;
+  selectedTile = null;
+  previewTiles = [];
+  previewCostFaith = 0;
+  previewLabel = '';
+  previewDetails = null;
+  currentCorridorPlan = null;
+  selectedUnitIds.clear();
+  followCam.stop();
+  syncFollowCamUI();
+  hud.resetInvasionDismissal();
+  hud.setSelectedSquadCount(0, state);
+}
+
 const modals = new ModalsController({
   getState: () => state,
   replaceState: (nextState) => {
     state = nextState;
-    hoverTile = null;
-    selectedTile = null;
-    previewTiles = [];
-    previewCostFaith = 0;
-    previewLabel = '';
-    previewDetails = null;
-    currentCorridorPlan = null;
-    selectedUnitIds.clear();
-    hud.resetInvasionDismissal();
-    hud.setSelectedSquadCount(0, state);
+    resetUiForNewWorld();
     const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
     cam.rotation = 0;
     centerCameraOnTile(cam, cap.x, cap.y);
@@ -373,6 +384,7 @@ const modals = new ModalsController({
     else if (sfx === 'click') sound.playClick();
   },
   saveToLocalStorage: () => saveWorld(false),
+  getSecondsPerTick: () => (simSpeed === 0 ? null : secondsPerWorldTick(simSpeed)),
   loadFromLocalStorage: () => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -381,17 +393,7 @@ const modals = new ModalsController({
         return false;
       }
       state = WorldState.deserialize(raw);
-      // As replaceState does: the old world's pinned tile, ghost preview and squad ids mean nothing in this one
-      // (a kept squad id could order a different unit of the loaded world).
-      hoverTile = null;
-      selectedTile = null;
-      previewTiles = [];
-      previewCostFaith = 0;
-      previewLabel = '';
-      previewDetails = null;
-      currentCorridorPlan = null;
-      selectedUnitIds.clear();
-      hud.setSelectedSquadCount(0, state);
+      resetUiForNewWorld();
       hud.updateInspector(null, state, routeQueryActive);
       const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
       centerCameraOnTile(cam, cap.x, cap.y);
@@ -553,6 +555,11 @@ function selectOverlay(mode: OverlayMode): void {
   overlay = mode;
   hud.syncOverlaySelection(mode);
   sound.playClick();
+}
+
+/** Wall-clock seconds per world (macro) tick at a running sim speed (no ticks run at speed 0). */
+function secondsPerWorldTick(speed: typeof simSpeed): number {
+  return speed === 1 ? 1.35 : speed === 2 ? 0.68 : 0.34;
 }
 
 function setSpeed(speed: 0 | 1 | 2 | 4): void {
@@ -1627,9 +1634,18 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  // With focus on a control, keys belong to it: no game shortcuts and no WASD pan.
+  const focusOnControl =
+    !!activeEl &&
+    (activeEl.tagName === 'INPUT' || !!activeEl.closest('button, a[href], summary, select, [role="toolbar"]'));
+
   // A held toggle key auto-repeats: Space would flip pause on and off, Escape would peel every layer at once.
   if (e.repeat && !keyRepeatAllowed(e.key)) {
     if (e.code === 'Space' && (!activeEl || activeEl === document.body)) e.preventDefault();
+    // Still note the key as held (without re-running its one-shot action): blur forgets held keys, and a key held
+    // across alt-tab only sends repeats on return. Matters for pan keys whose e.key is not repeatable, such as KeyW
+    // on AZERTY ('z') or a Cyrillic layout ('ц'). Space stays out, as on the normal path (it only toggles pause).
+    if (e.code !== 'Space' && !focusOnControl) keysPressed.add(e.code);
     return;
   }
 
@@ -1742,10 +1758,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (
-    activeEl &&
-    (activeEl.tagName === 'INPUT' || activeEl.closest('button, a[href], summary, select, [role="toolbar"]'))
-  ) {
+  if (focusOnControl) {
     return;
   }
 
@@ -2048,7 +2061,7 @@ function tick(now: number): void {
       state.dayTime = (((state.dayTime + simDt * 0.014 * (daySpeed - 1)) % 1) + 1) % 1; // engine already advanced 1x
     }
 
-    const tickDuration = simSpeed === 1 ? 1.35 : simSpeed === 2 ? 0.68 : 0.34;
+    const tickDuration = secondsPerWorldTick(simSpeed);
     macroAccum = Math.min(macroAccum + dt, tickDuration * 1.5);
     if (macroAccum >= tickDuration) {
       macroAccum -= tickDuration;
@@ -2272,18 +2285,7 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
     loadShowcase: () => {
       const next = createShowcaseMetropolis();
       state = next;
-      hoverTile = null;
-      selectedTile = null;
-      previewTiles = [];
-      previewCostFaith = 0;
-      previewLabel = '';
-      previewDetails = null;
-      currentCorridorPlan = null;
-      selectedUnitIds.clear();
-      followCam.stop();
-      syncFollowCamUI();
-      hud.resetInvasionDismissal();
-      hud.setSelectedSquadCount(0, state);
+      resetUiForNewWorld();
       cam.rotation = 0;
       const cap = state.getChosenCiv().capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
       centerCameraOnTile(cam, cap.x, cap.y);

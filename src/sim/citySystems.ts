@@ -336,7 +336,10 @@ function tramStepBit(p: Coord, q: Coord | undefined): number {
   return q.y < p.y ? 1 : q.x > p.x ? 2 : q.y > p.y ? 4 : 8;
 }
 
-/** Cheap numeric hash of what the transit renderers show per line: id, colour, fleet, stops, path and crowding. */
+/**
+ * Cheap numeric hash of what the transit renderers show per line: id, mode, endpoints, colour, fleet, stops, path,
+ * crowding and the custom-edited flag (the 3D vehicle layer rebuilds its line splines from exactly these).
+ */
 function transitLinesSignature(lines: readonly TransitLine[] | undefined): number {
   let h = lines?.length ?? 0;
   if (!lines) return h;
@@ -348,6 +351,11 @@ function transitLinesSignature(lines: readonly TransitLine[] | undefined): numbe
     for (let i = 0; i < l.id.length; i++) mix(l.id.charCodeAt(i));
     const c = l.color ?? '';
     for (let i = 0; i < c.length; i++) mix(c.charCodeAt(i));
+    const mode: string = l.mode ?? '';
+    for (let i = 0; i < mode.length; i++) mix(mode.charCodeAt(i));
+    mix((l.from?.x ?? -1) * 997 + (l.from?.y ?? -1));
+    mix((l.to?.x ?? -1) * 997 + (l.to?.y ?? -1));
+    mix(l.customEdited ? 1 : 0);
     mix(l.fleetSize ?? 1);
     mix(l.overcrowded ? 1 : 0);
     mix(l.stops?.length ?? 0);
@@ -426,6 +434,10 @@ const EVAL_WATER_Q_BUF = new Int32Array(TOTAL_TILES);
 const EVAL_MODE_MASK_BUF = new Uint8Array(TOTAL_TILES);
 const EVAL_RAW_TRAFFIC_BUF = new Float32Array(TOTAL_TILES);
 const EVAL_OWNER_BUF = new Int16Array(TOTAL_TILES);
+const EVAL_LAND_BITS_BUF = new Uint8Array(TOTAL_TILES);
+const LAND_BIT_NOT_WATER = 1;
+const LAND_BIT_RAISED = 2;
+const LAND_BIT_NAV_WATER = 4;
 const EVAL_Q_IDX_BUF = new Int32Array(TOTAL_TILES * 4);
 const EVAL_Q_DIST_BUF = new Int16Array(TOTAL_TILES * 4);
 const EVAL_Q_CIV_BUF = new Int16Array(TOTAL_TILES * 4);
@@ -1531,15 +1543,35 @@ export function evaluateCitySystems(
   const solverScanTiles: Tile[] = [];
   const cityBlockSeeds: Tile[] = [];
   const kernel2 = getStampKernel(2);
+  // Owner of every tile (-1 = unowned) for the owner-isolated stamps. Filled row by row as seedEmittersPass walks the
+  // map (and a stamp's reach ahead of it), not in a separate whole-map pass first: a pass over every tile costs about
+  // as much in memory traffic as the reads it does, and this way each row is read while it is in cache anyway. Owners
+  // do not change during seedEmittersPass, and the rest is filled right after it, so the values are the same.
   const ownerGrid = reuseBufs ? EVAL_OWNER_BUF : new Int16Array(TOTAL_TILES);
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = tiles[y];
-    const rowBase = y * MAP_SIZE;
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const oid = row[x].ownerCivId;
-      ownerGrid[rowBase + x] = oid === null ? -1 : oid;
+  // Per tile: LAND_BIT_NOT_WATER = `elevation !== 0 || terrain === 'lava'`, LAND_BIT_RAISED = `elevation > 0` (the
+  // shoreline tests of seedEmittersPass) and LAND_BIT_NAV_WATER = `isNavigableWaterFast` (the ferry water components).
+  // Filled with ownerGrid, complete after seedEmittersPass. Nothing in evaluateCitySystems changes a tile's elevation,
+  // terrain, structure or bridge kind, so the bits stay valid for the whole call.
+  const landBits = reuseBufs ? EVAL_LAND_BITS_BUF : new Uint8Array(TOTAL_TILES);
+  let ownerRowsFilled = 0;
+  const fillOwnerRowsThrough = (lastRow: number): void => {
+    const end = lastRow + 1 < MAP_SIZE ? lastRow + 1 : MAP_SIZE;
+    for (let y = ownerRowsFilled; y < end; y++) {
+      const row = tiles[y];
+      const rowBase = y * MAP_SIZE;
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = row[x];
+        const oid = t.ownerCivId;
+        ownerGrid[rowBase + x] = oid === null ? -1 : oid;
+        const elev = t.elevation;
+        landBits[rowBase + x] =
+          (elev !== 0 || t.terrain === 'lava' ? LAND_BIT_NOT_WATER : 0) |
+          (elev > 0 ? LAND_BIT_RAISED : 0) |
+          (isNavigableWaterFast(t) ? LAND_BIT_NAV_WATER : 0);
+      }
     }
-  }
+    if (end > ownerRowsFilled) ownerRowsFilled = end;
+  };
 
   const stampField = (
     cx: number,
@@ -1549,6 +1581,7 @@ export function evaluateCitySystems(
     peak: number,
     sourceCivId: number | null = null
   ): void => {
+    if (sourceCivId !== null && cy + radius >= ownerRowsFilled) fillOwnerRowsThrough(cy + radius);
     const kernel = radius === 2 ? kernel2 : getStampKernel(radius);
     const kLen = kernel.len;
     const kDx = kernel.dx;
@@ -1590,6 +1623,8 @@ export function evaluateCitySystems(
   // A closure so it is optimized on its own (V8 bytecode size limit; see the doc comment above)
   const seedEmittersPass = (): void => {
   for (let y = 0; y < MAP_SIZE; y++) {
+    // Rows y-2..y+2 feed the shoreline tests below
+    if (y + 2 >= ownerRowsFilled) fillOwnerRowsThrough(y + 2);
     const row = tiles[y];
     const rowBase = y * MAP_SIZE;
     const rowPrev = y > 0 ? tiles[y - 1] : null;
@@ -1627,23 +1662,21 @@ export function evaluateCitySystems(
         let isShore = false;
         let nearLand2 = false;
         if (rowPrev && rowNext && x > 0 && x + 1 < MAP_SIZE) {
+          // Same tests as reading the 8 / 12 neighbour tiles, from the per-tile land bits (see fillOwnerRowsThrough)
+          const up = idx - MAP_SIZE;
+          const dn = idx + MAP_SIZE;
           isShore =
-            rowPrev[x - 1].elevation !== 0 || rowPrev[x - 1].terrain === 'lava' ||
-            rowPrev[x].elevation !== 0 || rowPrev[x].terrain === 'lava' ||
-            rowPrev[x + 1].elevation !== 0 || rowPrev[x + 1].terrain === 'lava' ||
-            row[x - 1].elevation !== 0 || row[x - 1].terrain === 'lava' ||
-            row[x + 1].elevation !== 0 || row[x + 1].terrain === 'lava' ||
-            rowNext[x - 1].elevation !== 0 || rowNext[x - 1].terrain === 'lava' ||
-            rowNext[x].elevation !== 0 || rowNext[x].terrain === 'lava' ||
-            rowNext[x + 1].elevation !== 0 || rowNext[x + 1].terrain === 'lava';
+            ((landBits[up - 1] | landBits[up] | landBits[up + 1] | landBits[idx - 1] | landBits[idx + 1] |
+              landBits[dn - 1] | landBits[dn] | landBits[dn + 1]) &
+              LAND_BIT_NOT_WATER) !== 0;
           if (!isShore && y >= 2 && y + 2 < MAP_SIZE && x >= 2 && x + 2 < MAP_SIZE) {
-            const rowM2 = tiles[y - 2];
-            const rowP2 = tiles[y + 2];
+            const up2 = up - MAP_SIZE;
+            const dn2 = dn + MAP_SIZE;
             nearLand2 =
-              rowM2[x - 1].elevation > 0 || rowM2[x].elevation > 0 || rowM2[x + 1].elevation > 0 ||
-              rowP2[x - 1].elevation > 0 || rowP2[x].elevation > 0 || rowP2[x + 1].elevation > 0 ||
-              rowPrev[x - 2].elevation > 0 || row[x - 2].elevation > 0 || rowNext[x - 2].elevation > 0 ||
-              rowPrev[x + 2].elevation > 0 || row[x + 2].elevation > 0 || rowNext[x + 2].elevation > 0;
+              ((landBits[up2 - 1] | landBits[up2] | landBits[up2 + 1] | landBits[dn2 - 1] | landBits[dn2] |
+                landBits[dn2 + 1] | landBits[up - 2] | landBits[idx - 2] | landBits[dn - 2] | landBits[up + 2] |
+                landBits[idx + 2] | landBits[dn + 2]) &
+                LAND_BIT_RAISED) !== 0;
           } else if (!isShore) {
             nearLand2 = true;
           }
@@ -1685,10 +1718,11 @@ export function evaluateCitySystems(
         // the map, and tiles come in many shapes, so every property read here is a slow megamorphic lookup: read
         // `structure` once (the first version re-read it up to six times), which cut this branch by about 40%.
         if (t.stockout) t.stockout = false;
-        if (t.buildProgress >= 80) {
-          const st = t.structure;
-          if (
-            st === 'rail_track' ||
+        // The build-progress test comes last: buildProgress holds fractions (builder units add 20 * dt), so V8 keeps
+        // it as a boxed double and reading it is one more memory access per tile; almost no tile here is rail.
+        const st = t.structure;
+        if (
+          (st === 'rail_track' ||
             st === 'rail_bridge' ||
             st === 'train_station' ||
             st === 'grand_central' ||
@@ -1696,10 +1730,10 @@ export function evaluateCitySystems(
             st === 'transit_portal' ||
             t.elevatedDeck?.kind === 'el_rail' ||
             t.tunnelTube?.kind === 'rail' ||
-            t.hasRailCrossing
-          ) {
-            unownedRailTiles.push(t);
-          }
+            t.hasRailCrossing) &&
+          t.buildProgress >= 80
+        ) {
+          unownedRailTiles.push(t);
         }
       }
 
@@ -2020,6 +2054,7 @@ export function evaluateCitySystems(
   }
   };
   seedEmittersPass();
+  fillOwnerRowsThrough(MAP_SIZE - 1);
 
   // Pass 1B: Connected Underground Subway Tunnels project transit coverage to the street corridors above
   const tunnelQueue: { x: number; y: number; civId: number | null }[] = [];
@@ -2297,9 +2332,15 @@ export function evaluateCitySystems(
         if (nx === cx && ny === cy) continue;
         const nIdx = rowBase + nx;
         if (wRadRem[nIdx] >= nextRem) continue;
+        // Shore seeds skip open water; civ seeds skip other civs' land (from landBits / ownerGrid, without
+        // touching the tile)
+        if (curCiv === -1) {
+          if ((landBits[nIdx] & LAND_BIT_NOT_WATER) === 0) continue;
+        } else {
+          const no = ownerGrid[nIdx];
+          if (no !== -1 && no !== curCiv) continue;
+        }
         const nt = nRow[nx];
-        if (curCiv === -1 && nt.elevation === 0 && nt.terrain !== 'lava') continue;
-        if (curCiv !== -1 && nt.ownerCivId !== null && nt.ownerCivId !== curCiv) continue;
         wRadRem[nIdx] = nextRem;
         nt.watered = true;
         if (nextRem > 0 && wRadQLen < wRadQIdx.length) {
@@ -2888,9 +2929,7 @@ export function evaluateCitySystems(
     }
     const existing = waterCompMap[seedIdx];
     if (existing !== 0) return existing;
-    const seedX = seedIdx % MAP_SIZE;
-    const seedY = (seedIdx / MAP_SIZE) | 0;
-    if (!isNavigableWaterFast(tiles[seedY][seedX])) return 0;
+    if ((landBits[seedIdx] & LAND_BIT_NAV_WATER) === 0) return 0;
     const cid = nextWaterCid++;
     waterCompMap[seedIdx] = cid;
     const q = reuseBufs ? EVAL_WATER_Q_BUF : new Int32Array(TOTAL_TILES);
@@ -2903,28 +2942,28 @@ export function evaluateCitySystems(
       const cy = (cur / MAP_SIZE) | 0;
       if (cx + 1 < MAP_SIZE) {
         const nIdx = cur + 1;
-        if (waterCompMap[nIdx] === 0 && isNavigableWaterFast(tiles[cy][cx + 1])) {
+        if (waterCompMap[nIdx] === 0 && (landBits[nIdx] & LAND_BIT_NAV_WATER) !== 0) {
           waterCompMap[nIdx] = cid;
           q[qLen++] = nIdx;
         }
       }
       if (cx > 0) {
         const nIdx = cur - 1;
-        if (waterCompMap[nIdx] === 0 && isNavigableWaterFast(tiles[cy][cx - 1])) {
+        if (waterCompMap[nIdx] === 0 && (landBits[nIdx] & LAND_BIT_NAV_WATER) !== 0) {
           waterCompMap[nIdx] = cid;
           q[qLen++] = nIdx;
         }
       }
       if (cy + 1 < MAP_SIZE) {
         const nIdx = cur + MAP_SIZE;
-        if (waterCompMap[nIdx] === 0 && isNavigableWaterFast(tiles[cy + 1][cx])) {
+        if (waterCompMap[nIdx] === 0 && (landBits[nIdx] & LAND_BIT_NAV_WATER) !== 0) {
           waterCompMap[nIdx] = cid;
           q[qLen++] = nIdx;
         }
       }
       if (cy > 0) {
         const nIdx = cur - MAP_SIZE;
-        if (waterCompMap[nIdx] === 0 && isNavigableWaterFast(tiles[cy - 1][cx])) {
+        if (waterCompMap[nIdx] === 0 && (landBits[nIdx] & LAND_BIT_NAV_WATER) !== 0) {
           waterCompMap[nIdx] = cid;
           q[qLen++] = nIdx;
         }
@@ -3186,7 +3225,10 @@ export function evaluateCitySystems(
       const dealTransit = ownerDeals && t.structure !== 'none' ? Math.round(ownerDeals.transitBoost * 0.8) : 0;
       const rawPoll = Math.round(pollGrid[idx] + dealPoll);
       const poll = rawPoll < 0 ? 0 : rawPoll > 100 ? 100 : rawPoll;
-      t.pollution = poll;
+      // -0 (Math.round of a tiny negative stamp sum) is stored as +0: the same number to every reader (no code divides
+      // by pollution, and JSON saves write both as 0), but a single -0 makes V8 keep the field as a boxed double on
+      // every tile, which costs an extra memory access per tile in the whole-map loops.
+      t.pollution = poll === 0 ? 0 : poll;
       const rawTrans = Math.round(transitGrid[idx] + dealTransit);
       t.transitCoverage = rawTrans < 0 ? 0 : rawTrans > 100 ? 100 : rawTrans;
       const rawEdu = Math.round(eduGrid[idx]);

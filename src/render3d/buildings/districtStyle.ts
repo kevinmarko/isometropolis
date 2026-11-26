@@ -33,7 +33,7 @@ export const DISTRICT_TUNING = {
   medCore: 0.3,
 };
 
-const PORT_W: Partial<Record<StructureType, number>> = {
+export const PORT_W: Partial<Record<StructureType, number>> = {
   cargo_seaport: 3,
   freight_depot: 1.6,
   warehouse: 1.1,
@@ -46,7 +46,7 @@ const PORT_W: Partial<Record<StructureType, number>> = {
   transit_depot: 0.4,
 };
 
-interface DistrictLot {
+export interface DistrictLot {
   tiles: Tile[][];
   tx: number;
   ty: number;
@@ -81,7 +81,7 @@ export function portScore(lot: DistrictLot): number {
   return score;
 }
 
-function cobbleNear(lot: DistrictLot): boolean {
+export function cobbleNear(lot: DistrictLot): boolean {
   const R = DISTRICT_TUNING.cobbleR;
   for (let y = lot.ty - R; y < lot.ty + lot.h + R; y++) {
     const row = lot.tiles[y];

@@ -979,8 +979,9 @@ export function stepElementsTick(ctx: WorldContext): void {
   let structureDamaged = false;
 
   for (let y = 0; y < MAP_SIZE; y++) {
+    const row = ctx.tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
-      const t = ctx.tiles[y][x];
+      const t = row[x];
       if (t.blessedTimer > 0) {
         t.blessedTimer = Math.max(0, t.blessedTimer - 1);
       }
