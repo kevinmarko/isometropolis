@@ -204,3 +204,20 @@ All three AD9 detail kinds (sleepers, wires, masts) are in the near-only tier, s
 **`perfBudget.test.ts`:** passes, near 4,657.8k / far 1,212.2k. That matches the docs, but see finding 14.
 
 Note: one of my probe runs mistakenly picked up the baseline copy's own `src/__tests__` (an include glob that was too broad). I stopped it after two files and narrowed the glob; it ran nothing from the worktree.
+
+## Resolution
+
+Fixed on branch `worktree-agent-a14d3d208570af506`, commit a5ce1af. All findings were re-checked against main first, and all were confirmed.
+
+- **#1 (blocking): fixed.** `ensureElRailRamps` now recomputes the ramp set from the base topology on every run: the player's viaduct tiles (level decks and viaduct-origin ramps), ground track (plain or under a ground-origin ramp), level crossings and the ground under the deck. Stale ramps are levelled or removed and new ones are added. The fix-up never changes that base, so it is idempotent and settles in one pass. The el-rail tool now builds over ground-origin ramps and treats viaduct-origin ramps as already built. Tests cover extending past a ground-side ramp, and past a viaduct-side ramp.
+- **#2: fixed.** Ramps carry `rampOrigin` (a new optional field in `types.ts`). A viaduct tile reverts to level deck and is never deleted. Each join claims its tiles in a fixed order, and a join with no valid position is left as it is, so nothing oscillates. Tested over 5 evaluations, both on open ground and over track, plus a set of short-viaduct fixtures; `renderDirtyVersion` stays unchanged.
+- **#3: fixed.** The steep ramp at a crossing now needs open ground, so no ramp is ever placed over a road. `isRampConnectedFromDir` and the interchange slip check in `splines.ts` ignore el-rail ramps (a one-line change outside my files). The `sampleWorldHeight` change was not needed once no ramp can sit over a road.
+- **#4: fixed.** `ServiceSample.turn` reports progress through the terminus dwell. Buses and ferries swing the whole formation 180° about the stop, so the halves no longer swap. The test measures a per-frame step under 0.04 (it was 0.24) and checks the coupling stays constant.
+- **#5: fixed.** Ramp tiles pass the `railEdgeFactor` taper to `emitDoubleTrackAlong`.
+- **#6: fixed.** `syncElRailRamps` is gated on `WorldState.railTopologyVersion`, which `markTileDirty` bumps when an el-rail tile is within 2 tiles. It also reruns after `renderFullDirtyVersion` changes, plus a resync every 300 ticks. A recompute is one scan, and it stops there when the map has no el-rail. Measured on the showcase: the fix-up went from 2.6–3.0 ms (6.7 ms when interleaved) to 0.002 ms when gated, and a full recompute now takes 0.9–1.5 ms. `evaluateCitySystems` on the showcase took 20.1 ms, against 26.5 ms with the old fix-up added back, interleaved. The default world took 12.5 ms against 17.7 ms. Caveat: a tile write that skips `markTileDirty` is only picked up by the next relevant mark or the 300-tick resync.
+- **#7: fixed.** Tram masks are built in a scratch `Uint8Array` and written back only where they changed, with `markTileDirty`. The per-tile clear and the per-step arrays are gone. This is a change in `citySystems.ts` outside the ramp call.
+- **#8: fixed.** The tram bed is now at +0.0062 and the rails at +0.0076, above the pavers (+0.004) and the zebra stripes (+0.005). This change is in `tramway.ts`, not `surfaceRoads.ts`. The point about sampling slopes from the spline centreline was skipped.
+- **#9: partly fixed.** A ramp whose ground track is removed is now re-planned or dropped. Joins with a bridge are skipped.
+- **#12: partly fixed.** `routeKey` now includes a route-shape hash. Reversed A→B and B→A lines are skipped.
+- **#14: fixed.** `perfBudget.test.ts` gained per-tile triangle caps for track, viaduct, ramp and tram.
+- **#10, #11, #13:** skipped, because those files are not mine.
