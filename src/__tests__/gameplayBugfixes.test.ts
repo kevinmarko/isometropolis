@@ -33,7 +33,7 @@ describe('Gameplay Bug & Exploit Sweep Regressions', () => {
     expect(civ.gold).toBe(120); // 200 - 80 (25% of 320)
     expect(world.acceptDeal('grand_casino_strip')).toBe(false); // Cooldown active
 
-    world.year += 3;
+    world.paceYear += 3; // deal cooldowns run on the pace clock (sim/calendar.ts)
     const goldBeforeResign = civ.gold;
     expect(world.acceptDeal('grand_casino_strip')).toBe(true);
     expect(civ.gold).toBe(goldBeforeResign); // Upfront grant not paid twice!

@@ -184,6 +184,17 @@ import { stepUnitsRealtime } from './units.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
 import {
+  CALENDAR_DEFAULTS,
+  CLASSIC_YEAR_TICKS,
+  calendarTickForMonthStart,
+  monthForCalendarTick,
+  normalizeYearLengthTicks,
+  seasonForMonth,
+  seasonProgress,
+  ticksUntilPaceYear,
+  yearFraction,
+} from './calendar.ts';
+import {
   CONGESTION_TIER_DEFS,
   TRANSIT_SCHEDULE_ORDER,
 } from './transitEconomics.ts';
@@ -481,10 +492,18 @@ export class WorldState implements WorldContext {
   public static readonly WORLD_TENSION_TIER_DEFS = WORLD_TENSION_TIER_DEFS;
 
   public worldName = 'Aethelgard Pantheon';
+  /** Visible calendar (slow). See sim/calendar.ts and docs/features/calendar-pacing.md. */
   public year = 1;
   public month = 1;
   public totalTicks = 0;
   public season: Season = 'Spring';
+  /** Macro ticks per visible calendar year (player setting, saved). */
+  public yearLengthTicks = CALENDAR_DEFAULTS.yearLengthTicks;
+  /** Tick offset within the visible calendar year. */
+  public calendarTick = 0;
+  /** Pace clock: one month per tick, one year per 12 ticks, as the calendar used to be. Gameplay reads this. */
+  public paceYear = 1;
+  public paceMonth = 1;
   public faith = 320;
   public maxFaith = 500;
   public infiniteMana = false;
@@ -1466,7 +1485,9 @@ export class WorldState implements WorldContext {
   public startScenario(scenarioId: ScenarioId): ActiveScenarioState {
     const def = SCENARIO_DEFS[scenarioId];
     const fresh = new WorldState(def.preset, def.seed);
+    const keepYearLength = this.yearLengthTicks;
     this.restoreFromSnapshot(fresh.toSnapshot(), true);
+    this.setYearLengthTicks(keepYearLength);
     const sc = initScenarioOnWorld(this, scenarioId);
     recalculateTerritories(this);
     evaluateCitySystems(this);
@@ -2271,10 +2292,12 @@ export class WorldState implements WorldContext {
     if (!entry) return { restored: false };
     const preservedAutoBuild = new Map(this.civs.map((c) => [c.id, c.autoBuild]));
     const preservedCrisis = { ...this.crisisSettings };
+    const preservedYearLength = this.yearLengthTicks;
     this.redoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
     if (this.redoStack.length > this.maxHistory) this.redoStack.shift();
     this.restoreFromSnapshot(entry.snapshot);
     this.crisisSettings = preservedCrisis;
+    this.setYearLengthTicks(preservedYearLength); // a player setting, like the crisis switches: undo keeps it
     for (const c of this.civs) {
       const saved = preservedAutoBuild.get(c.id);
       if (typeof saved === 'boolean') c.autoBuild = saved;
@@ -2287,10 +2310,12 @@ export class WorldState implements WorldContext {
     if (!entry) return { restored: false };
     const preservedAutoBuild = new Map(this.civs.map((c) => [c.id, c.autoBuild]));
     const preservedCrisis = { ...this.crisisSettings };
+    const preservedYearLength = this.yearLengthTicks;
     this.undoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
     if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
     this.restoreFromSnapshot(entry.snapshot);
     this.crisisSettings = preservedCrisis;
+    this.setYearLengthTicks(preservedYearLength); // a player setting, like the crisis switches: undo keeps it
     for (const c of this.civs) {
       const saved = preservedAutoBuild.get(c.id);
       if (typeof saved === 'boolean') c.autoBuild = saved;
@@ -2390,10 +2415,96 @@ export class WorldState implements WorldContext {
   }
 
   public getSeasonForMonth(m: number): Season {
-    if (m <= 3) return 'Spring';
-    if (m <= 6) return 'Summer';
-    if (m <= 9) return 'Autumn';
-    return 'Winter';
+    return seasonForMonth(m);
+  }
+
+  /** 0..1 through the current calendar season (for gradual seasonal visuals). */
+  public getSeasonProgress(): number {
+    this.syncCalendarTickFromMonth();
+    return seasonProgress(this.calendarTick, this.yearLengthTicks);
+  }
+
+  /** 0..1 through the calendar year (0 = first day of Spring). */
+  public getYearFraction(): number {
+    this.syncCalendarTickFromMonth();
+    return yearFraction(this.calendarTick, this.yearLengthTicks);
+  }
+
+  /** Put the visible calendar at the start of `month` (1..12) of `year`. The pace clock is not touched. */
+  public setCalendarDate(year: number, month: number): void {
+    this.year = year;
+    this.month = Math.max(1, Math.min(12, Math.floor(month) || 1));
+    this.calendarTick = calendarTickForMonthStart(this.month, this.yearLengthTicks);
+    this.applyCalendarTick();
+  }
+
+  /**
+   * Change the calendar year length (player setting). The position within the year is kept as a fraction, so the
+   * season does not jump; the pace clock and every gameplay timer are untouched.
+   */
+  public setYearLengthTicks(ticks: number): number {
+    const next = normalizeYearLengthTicks(ticks, this.yearLengthTicks);
+    if (next === this.yearLengthTicks) return next;
+    this.syncCalendarTickFromMonth();
+    const frac = this.calendarTick / this.yearLengthTicks;
+    this.yearLengthTicks = next;
+    this.calendarTick = Math.min(next - 1, Math.max(0, Math.round(frac * next)));
+    this.applyCalendarTick();
+    return next;
+  }
+
+  /** Ticks until the pace clock reaches the start of `targetPaceYear` (0 when already there). */
+  public ticksUntilPaceYear(targetPaceYear: number): number {
+    return ticksUntilPaceYear(this, targetPaceYear);
+  }
+
+  /**
+   * If `month` was written directly (tests, old tooling), move `calendarTick` to the start of that month. When about
+   * to advance, a month below 1 means "just before month 1", as the old `month++` treated it.
+   */
+  private syncCalendarTickFromMonth(beforeAdvance = false): void {
+    const len = this.yearLengthTicks;
+    if (beforeAdvance && this.month < 1) {
+      this.calendarTick = -1;
+      return;
+    }
+    if (!(this.calendarTick >= 0 && this.calendarTick < len) || !Number.isInteger(this.calendarTick)) {
+      this.calendarTick = 0;
+    }
+    if (monthForCalendarTick(this.calendarTick, len) !== this.month) {
+      this.calendarTick = calendarTickForMonthStart(this.month, len);
+    }
+  }
+
+  /** Derive month and season from `calendarTick`; a season change re-renders the world once. */
+  private applyCalendarTick(): void {
+    this.month = monthForCalendarTick(this.calendarTick, this.yearLengthTicks);
+    const prevSeason = this.season;
+    this.season = seasonForMonth(this.month);
+    if (this.season !== prevSeason) {
+      this.markAllRenderDirty();
+    }
+  }
+
+  /**
+   * One macro tick of both clocks. The visible calendar moves one tick through a `yearLengthTicks` year; the pace
+   * clock moves one month, rolling its year (and taking a history sample) every 12 ticks exactly as before.
+   */
+  private advanceCalendars(): void {
+    this.syncCalendarTickFromMonth(true);
+    this.calendarTick++;
+    if (this.calendarTick >= this.yearLengthTicks) {
+      this.calendarTick = 0;
+      this.year++;
+    }
+    this.applyCalendarTick();
+
+    this.paceMonth++;
+    if (this.paceMonth > CLASSIC_YEAR_TICKS) {
+      this.paceMonth = 1;
+      this.paceYear++;
+      this.recordHistorySample();
+    }
   }
 
   /**
@@ -2435,17 +2546,7 @@ export class WorldState implements WorldContext {
 
   public stepWorldTick(): { eraAdvanced: boolean } {
     this.totalTicks++;
-    this.month++;
-    if (this.month > 12) {
-      this.month = 1;
-      this.year++;
-      this.recordHistorySample();
-    }
-    const prevSeason = this.season;
-    this.season = this.getSeasonForMonth(this.month);
-    if (this.season !== prevSeason) {
-      this.markAllRenderDirty();
-    }
+    this.advanceCalendars();
 
     const chosenPre = this.getChosenCiv();
     const chosenDeityMods = getDeityModifiers(
@@ -5446,6 +5547,8 @@ export class WorldState implements WorldContext {
     const sys = sysOpt ?? evaluateCitySystems(this, { reuseBorders: true }).get(chosen.id);
     this.history.push({
       year: this.year,
+      month: this.month,
+      tick: this.totalTicks,
       totalPop,
       chosenPop,
       faith: Math.round(this.faith),
@@ -5468,6 +5571,10 @@ export class WorldState implements WorldContext {
       year: this.year,
       month: this.month,
       totalTicks: this.totalTicks,
+      yearLengthTicks: this.yearLengthTicks,
+      calendarTick: this.calendarTick,
+      paceYear: this.paceYear,
+      paceMonth: this.paceMonth,
       faith: this.faith,
       maxFaith: this.maxFaith,
       infiniteMana: this.infiniteMana,
@@ -5638,11 +5745,17 @@ export class WorldState implements WorldContext {
     this.year = snap.year ?? 1;
     this.month = snap.month ?? 1;
     this.totalTicks = snap.totalTicks ?? 0;
-    const prevSeason = this.season;
-    this.season = this.getSeasonForMonth(this.month);
-    if (this.season !== prevSeason) {
-      this.markAllRenderDirty();
-    }
+    // Calendar pacing. Saves from before it ran one calendar month per tick, so their year/month *are* the pace
+    // clock; the visible calendar resumes from the start of the saved month on the default (~90 min) year.
+    this.yearLengthTicks = normalizeYearLengthTicks(snap.yearLengthTicks, CALENDAR_DEFAULTS.yearLengthTicks);
+    this.paceYear = typeof snap.paceYear === 'number' && Number.isFinite(snap.paceYear) ? snap.paceYear : this.year;
+    this.paceMonth =
+      typeof snap.paceMonth === 'number' && snap.paceMonth >= 1 && snap.paceMonth <= CLASSIC_YEAR_TICKS
+        ? Math.floor(snap.paceMonth)
+        : Math.max(1, Math.min(CLASSIC_YEAR_TICKS, Math.floor(this.month) || 1));
+    this.calendarTick = typeof snap.calendarTick === 'number' ? snap.calendarTick : -1;
+    this.syncCalendarTickFromMonth();
+    this.applyCalendarTick();
     this.faith = snap.faith ?? 200;
     this.maxFaith = snap.maxFaith ?? 500;
     this.infiniteMana = Boolean(snap.infiniteMana);
@@ -6179,6 +6292,10 @@ export class WorldState implements WorldContext {
       year: this.year,
       month: this.month,
       totalTicks: this.totalTicks,
+      yearLengthTicks: this.yearLengthTicks,
+      calendarTick: this.calendarTick,
+      paceYear: this.paceYear,
+      paceMonth: this.paceMonth,
       faith: this.faith,
       maxFaith: this.maxFaith,
       infiniteMana: this.infiniteMana,

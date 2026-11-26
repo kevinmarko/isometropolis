@@ -1,6 +1,7 @@
 import { FACTION_DEFS, FACTION_ORDER } from './factions.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { NewsHeadline, WorldContext } from '../types.ts';
+import { scenarioTimeLeftLabel } from './scenarios.ts';
 
 export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
   const headlines: NewsHeadline[] = [];
@@ -35,7 +36,7 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     const metCount = ctx.activeScenario.objectives.filter((o) => o.met).length;
     headlines.push({
       id: `scen-${ctx.activeScenario.id}`,
-      text: `🏆 Scenario "${ctx.activeScenario.title}": ${metCount}/${ctx.activeScenario.objectives.length} objectives met (Year ${ctx.year}/${ctx.activeScenario.deadlineYear})`,
+      text: `🏆 Scenario "${ctx.activeScenario.title}": ${metCount}/${ctx.activeScenario.objectives.length} objectives met (${ctx.activeScenario.failed ? 'deadline passed' : scenarioTimeLeftLabel(ctx, ctx.activeScenario)})`,
       severity: 'info',
       focusTile: cap,
     });
@@ -251,7 +252,7 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
 
   if ((chosen.festivalTimer ?? 0) > 0) {
     headlines.push({
-      id: `fest-${ctx.year}`,
+      id: `fest-${ctx.paceYear}`,
       text: `🎉 Grand Street Festival underway in ${chosen.name}! Retail & civic joy surging.`,
       severity: 'good',
       focusTile: cap,

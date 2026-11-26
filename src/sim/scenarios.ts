@@ -6,12 +6,18 @@ import {
   ScenarioObjective,
   WorldContext,
 } from '../types.ts';
+import { CLASSIC_YEAR_TICKS, formatTicksAsRealTime, ticksUntilPaceYear } from './calendar.ts';
 
 export interface ScenarioDef {
   id: ScenarioId;
   title: string;
   preset: MapPreset;
   seed: number;
+  /**
+   * Time limit in pace-clock years (12 macro ticks each, sim/calendar.ts), not calendar years: a 12-year scenario
+   * lasts 144 ticks (~3 min 15 s at 1x) whatever the calendar year length. `startYear` / `deadlineYear` on the
+   * active scenario are pace-clock years as well.
+   */
   durationYears: number;
   summary: string;
   startingGoldBonus: number;
@@ -100,15 +106,19 @@ export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): 
   const state: ActiveScenarioState = {
     id: scenarioId,
     title: def.title,
-    startYear: ctx.year,
-    deadlineYear: ctx.year + def.durationYears,
+    startYear: ctx.paceYear,
+    deadlineYear: ctx.paceYear + def.durationYears,
     completed: false,
     failed: false,
     objectives: [],
   };
   ctx.activeScenario = state;
   evaluateScenarioProgress(ctx);
-  ctx.addChronicle(`Scenario Started: ${def.title} (Deadline Year ${state.deadlineYear}).`, 'info', chosen?.capital ?? undefined);
+  ctx.addChronicle(
+    `Scenario Started: ${def.title} (time limit ${scenarioDurationLabel(def)}).`,
+    'info',
+    chosen?.capital ?? undefined
+  );
   return state;
 }
 
@@ -314,16 +324,40 @@ export function evaluateScenarioProgress(ctx: WorldContext): ActiveScenarioState
   sc.objectives = objs;
   if (objs.every((o) => o.met)) {
     sc.completed = true;
-    const yearsLeft = sc.deadlineYear - ctx.year;
+    const yearsLeft = sc.deadlineYear - ctx.paceYear;
     sc.medal = yearsLeft >= 5 ? 'gold' : yearsLeft >= 2 ? 'silver' : 'bronze';
     ctx.addChronicle(
       `🏆 Scenario Victory! "${sc.title}" completed with ${sc.medal.toUpperCase()} Medal!`,
       'good',
       chosen.capital ?? undefined
     );
-  } else if (ctx.year > sc.deadlineYear) {
+  } else if (ctx.paceYear > sc.deadlineYear) {
     sc.failed = true;
     ctx.addChronicle(`⏱️ Scenario Deadline reached on "${sc.title}".`, 'warn', chosen.capital ?? undefined);
   }
   return sc;
+}
+
+/** A scenario's time limit as real time at 1x speed, e.g. "3 min 14 s". */
+export function scenarioDurationLabel(def: Pick<ScenarioDef, 'durationYears'>): string {
+  return formatTicksAsRealTime(def.durationYears * CLASSIC_YEAR_TICKS);
+}
+
+/**
+ * Ticks left before the scenario deadline passes. The deadline fails once the pace clock is past `deadlineYear`,
+ * i.e. at the start of pace year `deadlineYear + 1`.
+ */
+export function scenarioTicksLeft(
+  ctx: Pick<WorldContext, 'paceYear' | 'paceMonth'>,
+  sc: Pick<ActiveScenarioState, 'deadlineYear'>
+): number {
+  return ticksUntilPaceYear(ctx, sc.deadlineYear + 1);
+}
+
+/** HUD / news wording for the time left: "2 min 40 s left". */
+export function scenarioTimeLeftLabel(
+  ctx: Pick<WorldContext, 'paceYear' | 'paceMonth'>,
+  sc: Pick<ActiveScenarioState, 'deadlineYear'>
+): string {
+  return `${formatTicksAsRealTime(scenarioTicksLeft(ctx, sc))} left`;
 }

@@ -74,7 +74,26 @@ import {
   ENVOY_MISSION_DEFS,
   ENVOY_MISSION_ORDER,
 } from '../sim/envoysAndCharters.ts';
-import { SCENARIO_DEFS, SCENARIO_ORDER } from '../sim/scenarios.ts';
+import { SCENARIO_DEFS, SCENARIO_ORDER, scenarioDurationLabel } from '../sim/scenarios.ts';
+import {
+  CLASSIC_YEAR_TICKS,
+  YEAR_LENGTH_PRESETS,
+  formatCalendarDate,
+  formatTicksAsRealTime,
+  presetForYearLength,
+} from '../sim/calendar.ts';
+
+/** Chart / table label for a history sample: its calendar date ("Yr 3 · Mid Summer"), or "Yr N" on old saves. */
+function historyDateLabel(s: HistorySample): string {
+  return s.month !== undefined ? formatCalendarDate(s.year, s.month) : `Yr ${s.year}`;
+}
+
+/** "1 min 04 s ago" for a sample taken at `s.tick`; empty for samples from old saves. */
+function historyAgoLabel(s: HistorySample, nowTick: number): string {
+  if (s.tick === undefined) return '';
+  const ago = nowTick - s.tick;
+  return ago <= 0 ? 'now' : `${formatTicksAsRealTime(ago)} ago`;
+}
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
@@ -634,7 +653,8 @@ export class ModalsController {
       const idx = Math.round(frac * (samples.length - 1));
       const pt = samples[idx];
       if (!pt) return;
-      this.cityHistoryCaption.textContent = `Yr ${pt.year}: Pop ${pt.chosenPop} · ${pt.gold ?? 0}🪙 · LV ${pt.landValue ?? 45} · Smog ${pt.pollution ?? 0} · Trf ${pt.traffic ?? 0}% · Transit ${pt.transit ?? 0}% · Debt ${pt.bondDebt ?? 0}🪙 (click legend items to toggle)`;
+      const ago = historyAgoLabel(pt, this.deps.getState().totalTicks);
+      this.cityHistoryCaption.textContent = `${historyDateLabel(pt)}${ago ? ` (${ago})` : ''}: Pop ${pt.chosenPop} · ${pt.gold ?? 0}🪙 · LV ${pt.landValue ?? 45} · Smog ${pt.pollution ?? 0} · Trf ${pt.traffic ?? 0}% · Transit ${pt.transit ?? 0}% · Debt ${pt.bondDebt ?? 0}🪙 (click legend items to toggle)`;
     });
 
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-district-policy]')) {
@@ -1652,6 +1672,8 @@ export class ModalsController {
     const liveDebt = getTotalBondDebt(chosen);
     const livePoint: HistorySample = {
       year: state.year,
+      month: state.month,
+      tick: state.totalTicks,
       totalPop: state.civs.reduce((s, c) => s + c.population, 0),
       chosenPop: chosen.population,
       faith: Math.round(state.faith),
@@ -1664,14 +1686,19 @@ export class ModalsController {
       bondDebt: liveDebt,
     };
 
+    // Samples land every 12 ticks (pace clock, ~16 s at 1x), whatever the calendar year length.
     const raw = state.history.slice(-24);
+    const lastRaw = raw[raw.length - 1];
+    const lastIsLive =
+      lastRaw !== undefined &&
+      (lastRaw.tick !== undefined ? lastRaw.tick === state.totalTicks : lastRaw.year === state.paceYear);
     const samples: HistorySample[] =
       raw.length >= 2
-        ? [...raw, ...(raw[raw.length - 1].year === state.year ? [] : [livePoint])]
+        ? [...raw, ...(lastIsLive ? [] : [livePoint])]
         : [
             {
               ...livePoint,
-              year: Math.max(1, state.year - 1),
+              tick: Math.max(0, state.totalTicks - CLASSIC_YEAR_TICKS),
               chosenPop: Math.max(6, chosen.population - 2),
               gold: Math.max(20, Math.round(chosen.gold * 0.9)),
             },
@@ -1709,9 +1736,10 @@ export class ModalsController {
     const transitPath = show('transit') ? makePath(samples.map((s) => s.transit ?? liveTransitPct), 100) : '';
     const debtPath = show('debt') ? makePath(samples.map((s) => s.bondDebt ?? liveDebt), maxGold) : '';
 
-    const startYr = samples[0].year;
-    const endYr = samples[samples.length - 1].year;
-    const titleText = `${civName} Multi-Year Trends (Yr ${startYr}–${endYr}): Pop ${chosen.population}, Gold ${Math.round(chosen.gold)}, Transit ${liveTransitPct}%, Debt ${liveDebt}`;
+    const startYr = historyDateLabel(samples[0]);
+    const endYr = historyDateLabel(samples[samples.length - 1]);
+    const spanAgo = historyAgoLabel(samples[0], state.totalTicks);
+    const titleText = `${civName} Trends (${startYr} – ${endYr}): Pop ${chosen.population}, Gold ${Math.round(chosen.gold)}, Transit ${liveTransitPct}%, Debt ${liveDebt}`;
 
     const legendItems: Array<[string, string, string, number]> = [
       ['pop', `Pop ${chosen.population}`, '#4ade80', 0],
@@ -1741,16 +1769,16 @@ export class ModalsController {
             `<text x="${padL + ox}" y="14" fill="${color}" opacity="${show(key) ? '1' : '0.35'}" font-size="10.5" font-weight="600" style="cursor:pointer" data-series="${key}">● ${esc(label)}</text>`
         )
         .join('')}
-      <text x="${padL}" y="${H - 6}" fill="#94a3b8" font-size="10">Yr ${startYr}</text>
-      <text x="${W - padR}" y="${H - 6}" fill="#94a3b8" font-size="10" text-anchor="end">Yr ${endYr}</text>
+      <text x="${padL}" y="${H - 6}" fill="#94a3b8" font-size="10">${esc(spanAgo || startYr)}</text>
+      <text x="${W - padR}" y="${H - 6}" fill="#94a3b8" font-size="10" text-anchor="end">${esc(endYr)}</text>
     `;
-    this.cityHistoryCaption.textContent = `Showing ${samples.length} checkpoints (Yr ${startYr}–Yr ${endYr}) for ${civName} · Hover graph or click legend to toggle series.`;
+    this.cityHistoryCaption.textContent = `Showing ${samples.length} checkpoints (${startYr}${spanAgo ? `, ${spanAgo}` : ''} – ${endYr}) for ${civName} · Hover graph or click legend to toggle series.`;
 
     const recentRows = samples.slice(-5).reverse();
     this.cityHistoryTbody.innerHTML = recentRows
       .map(
         (s) => `<tr>
-          <th scope="row">Yr ${s.year}</th>
+          <th scope="row">${esc(historyDateLabel(s))}${s.tick !== undefined && s.tick !== state.totalTicks ? `<div class="insp-k">${esc(historyAgoLabel(s, state.totalTicks))}</div>` : ''}</th>
           <td>${s.chosenPop}</td>
           <td>${s.gold ?? Math.round(chosen.gold)}🪙</td>
           <td>${s.landValue ?? liveLandVal} LV</td>
@@ -2723,6 +2751,10 @@ export class ModalsController {
       : anyCrisisDisabled(state)
         ? `Some crises off — ${CRISIS_KINDS.filter((k) => !isCrisisEnabled(state, k)).length} of ${CRISIS_KINDS.length} disabled.`
         : 'All crises on (default).';
+    const yearPreset = presetForYearLength(state.yearLengthTicks);
+    const yearNote = yearPreset
+      ? yearPreset.summary
+      : `Custom: one year every ${formatTicksAsRealTime(state.yearLengthTicks)}.`;
 
     this.worldBody.innerHTML = `
       <section class="modal-section">
@@ -2787,6 +2819,18 @@ export class ModalsController {
       </section>
 
       <section class="modal-section">
+        <h3>📅 Calendar Pace</h3>
+        <div class="insp-k">How long one year (Spring → Winter) lasts at 1× speed. Only the date and the seasons slow down: growth, income, AI rivals and crises keep their usual pace.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+          ${YEAR_LENGTH_PRESETS.map((p) => {
+            const on = p.ticks === state.yearLengthTicks;
+            return `<button type="button" class="${on ? 'primary-btn' : 'secondary-btn'}" data-year-length="${p.ticks}" aria-pressed="${on ? 'true' : 'false'}">${esc(p.label)}</button>`;
+          }).join('')}
+        </div>
+        <div class="insp-k" style="margin-top:4px;">${esc(yearNote)} Today: <strong>${esc(formatCalendarDate(state.year, state.month))}</strong>.</div>
+      </section>
+
+      <section class="modal-section">
         <h3>Curated Urban &amp; Transit Scenarios</h3>
         <div class="regional-grid">
           ${SCENARIO_ORDER.map((sid) => {
@@ -2794,7 +2838,7 @@ export class ModalsController {
             return `<div class="regional-card">
               <strong>🏆 ${esc(scDef.title)}</strong>
               <div class="insp-k">${esc(scDef.summary)}</div>
-              <div class="insp-k" style="margin-top:4px;">${scDef.durationYears} Years · +${scDef.startingGoldBonus}🪙 Grant</div>
+              <div class="insp-k" style="margin-top:4px;">${esc(scenarioDurationLabel(scDef))} limit (at 1×) · +${scDef.startingGoldBonus}🪙 Grant</div>
               <button type="button" class="primary-btn" style="margin-top:6px;" data-scenario-id="${sid}">Launch Scenario</button>
             </div>`;
           }).join('')}
@@ -2865,11 +2909,26 @@ export class ModalsController {
       });
     });
 
+    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-year-length]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ticks = Number(btn.dataset.yearLength);
+        const preset = presetForYearLength(ticks);
+        if (!preset) return;
+        state.setYearLengthTicks(ticks);
+        this.deps.onStateMutated(`Calendar pace set to ${preset.label} per year`, 'click');
+        this.renderWorld();
+      });
+    });
+
+    // New worlds keep the player's calendar pace (it is a preference, not part of the map).
+    const keepYearLength = state.yearLengthTicks;
+
     this.worldBody.querySelectorAll<HTMLButtonElement>('[data-scenario-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const sid = btn.dataset.scenarioId as ScenarioId;
         const scDef = SCENARIO_DEFS[sid];
         const next = new WorldState(scDef.preset, scDef.seed);
+        next.setYearLengthTicks(keepYearLength);
         next.startScenario(sid);
         this.deps.replaceState(next, scDef.preset);
         void closeTopLayer(this.worldDialog);
@@ -2878,6 +2937,7 @@ export class ModalsController {
 
     document.getElementById('btn-load-sc3k-showcase')?.addEventListener('click', () => {
       const next = createShowcaseMetropolis();
+      next.setYearLengthTicks(keepYearLength);
       this.deps.replaceState(next, 'living_pantheon');
       void closeTopLayer(this.worldDialog);
     });
@@ -2887,6 +2947,7 @@ export class ModalsController {
         const preset = btn.dataset.preset as MapPreset;
         const seed = Math.floor(Date.now() % 100000);
         const next = new WorldState(preset, seed);
+        next.setYearLengthTicks(keepYearLength);
         this.deps.replaceState(next, preset);
         void closeTopLayer(this.worldDialog);
       });

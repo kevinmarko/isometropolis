@@ -455,8 +455,9 @@ export function stepScoutAndTensionTick(
     ctx.totalTicks > 0 &&
     ctx.totalTicks % 18 === 0 &&
     tension.score >= 25;
+  // Pace-clock year (12 ticks each), not the slow calendar: periodic raids start after 60 ticks, as always.
   const dynamicPeriodicTrigger =
-    ctx.year >= 6 &&
+    ctx.paceYear >= 6 &&
     ctx.totalTicks > 0 &&
     ctx.totalTicks % 54 === 0 &&
     tension.score >= 25;
@@ -469,7 +470,7 @@ export function stepScoutAndTensionTick(
   const target = chosen.capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
   const era = chosen.era as EraId;
   const candidateKinds: InvasionKind[] = ['warband', 'raider_fleet'];
-  if (era >= 2 && (mode === 'mythic_trials' || tension.tier === 'flashpoint' || ctx.year >= 8)) {
+  if (era >= 2 && (mode === 'mythic_trials' || tension.tier === 'flashpoint' || ctx.paceYear >= 8)) {
     candidateKinds.push('titan_siege');
     if (mode === 'mythic_trials') {
       candidateKinds.push('titan_siege');

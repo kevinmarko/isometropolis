@@ -527,7 +527,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
     expect(civ.taxRate).toBeLessThanOrEqual(10);
 
     world.totalTicks += 25;
-    world.year += 2;
+    world.paceYear += 2;
     civ.crisisCooldown = 0;
     civ.taxRate = 16;
     civ.factions.merchants.approval = 30;

@@ -34,6 +34,7 @@ import {
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { subjugateVassal } from './warfare.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { CLASSIC_YEAR_TICKS, describeCalendarSpan } from './calendar.ts';
 import {
   AiRivalryState,
   AiWarRecord,
@@ -790,15 +791,16 @@ export function endWarBookkeeping(ctx: WorldContext, a: Civilization, b: Civiliz
 /** Treaty: back to neutral, truce on both sides, chronicle. `suedBy` names the side that asked for peace. */
 export function makeAiPeace(ctx: WorldContext, a: Civilization, b: Civilization, suedBy: Civilization | null): void {
   const rec = a.aiRivalry?.wars[b.id] ?? b.aiRivalry?.wars[a.id];
-  const years = rec ? Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / 12)) : 1;
+  // Told in calendar words for this world's year length ("3 years" on the classic calendar, "4 months" on 90 min).
+  const span = describeCalendarSpan(rec ? ctx.totalTicks - rec.startTick : ctx.yearLengthTicks, ctx.yearLengthTicks);
   a.relations[b.id] = 'neutral';
   b.relations[a.id] = 'neutral';
   endWarBookkeeping(ctx, a, b);
   const involvesPlayer = a.id === ctx.chosenCivId || b.id === ctx.chosenCivId;
   const other = suedBy ? (suedBy.id === a.id ? b : a) : b;
   const text = suedBy
-    ? `${suedBy.name} sued ${other.name} for peace after ${years} year${years === 1 ? '' : 's'} of war.`
-    : `${a.name} and ${b.name} signed a peace treaty after ${years} year${years === 1 ? '' : 's'} of war.`;
+    ? `${suedBy.name} sued ${other.name} for peace after ${span} of war.`
+    : `${a.name} and ${b.name} signed a peace treaty after ${span} of war.`;
   ctx.addChronicle(text, involvesPlayer ? 'good' : 'info', a.capital ?? b.capital ?? undefined);
 }
 
@@ -823,7 +825,8 @@ function proposePeaceToPlayer(
     endWarBookkeeping(ctx, civ, player);
     return;
   }
-  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / 12));
+  // Indemnity per pace year of war (12 ticks each, sim/calendar.ts): a balance rule, so not the visible calendar.
+  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / CLASSIC_YEAR_TICKS));
   const purse = Math.max(0, civ.gold) * cfg.indemnityMaxPurseShare;
   const indemnity =
     kind === 'sues'
