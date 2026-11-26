@@ -25,6 +25,7 @@ import { isCombatUnitRole } from './constants.ts';
 import {
   abandonSeaInvasion,
   cloneAiNavalVoyage,
+  isSeaSearchPending,
   navalAbroadIds,
   planSeaInvasion,
   startSeaInvasion,
@@ -495,19 +496,30 @@ export interface RouteField {
  * BFS (4-connected) distance from every tile to the tile next to (tx, ty); -1 where unreachable. `mode` picks the
  * terrain: 'land' for marching armies, 'water' (navigable water) for fleets.
  */
-export function buildRouteField(ctx: WorldContext, tx: number, ty: number, mode: 'land' | 'water' = 'land'): RouteField {
+export function buildRouteField(
+  ctx: WorldContext,
+  tx: number,
+  ty: number,
+  mode: 'land' | 'water' = 'land',
+  /** Passability grids to reuse (read-only) across several fields of one search: the grid costs about half a field. */
+  shared?: { land?: Uint8Array; water?: Uint8Array }
+): RouteField {
   const N = MAP_SIZE * MAP_SIZE;
   const dist = new Int32Array(N).fill(-1);
-  const pass = new Uint8Array(N);
   const tiles = ctx.tiles;
-  const passable = mode === 'water' ? isNavigableWater : isPassableLandTile;
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = tiles[y];
-    if (!row) continue;
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = row[x];
-      if (t && passable(t)) pass[y * MAP_SIZE + x] = 1;
+  let pass = shared?.[mode];
+  if (!pass) {
+    pass = new Uint8Array(N);
+    const passable = mode === 'water' ? isNavigableWater : isPassableLandTile;
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = tiles[y];
+      if (!row) continue;
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = row[x];
+        if (t && passable(t)) pass[y * MAP_SIZE + x] = 1;
+      }
     }
+    if (shared) shared[mode] = pass;
   }
   const queue = new Int32Array(N);
   let head = 0;
@@ -1013,8 +1025,9 @@ function considerDeclaration(
       // No land route: a civ with a port (and enough Gold and strength for an amphibious war) can go by sea.
       if (seaSearched) continue;
       seaSearched = true;
-      const route: SeaRoute | null = planSeaInvasion(ctx, civ, target, military.get(target.id)?.strength ?? 0);
+      const route: SeaRoute | null = planSeaInvasion(ctx, civ, target, military.get(target.id)?.strength ?? 0, true);
       if (!route) {
+        if (isSeaSearchPending(ctx, civ, target)) continue; // the time-sliced search carries on at the next evaluation
         campaigns.unreachableUntil.set(key, ctx.totalTicks + cfg.unreachableRetryTicks);
         continue;
       }
