@@ -9,7 +9,7 @@
  *    the same as before the calendar was slowed down.
  *  - The **visible calendar** (`year` / `month` / `season`) moves one year every `yearLengthTicks` ticks. It
  *    drives everything seasonal: season visuals and weather, seasonal power / water demand, harvest and growth
- *    multipliers, and the HUD date. The default year is 3996 ticks, about 90 minutes at 1x.
+ *    multipliers, and the HUD date. The default year is 5328 ticks, about 2 hours at 1x (a season every ~30 minutes).
  *
  * Everything here is integer tick maths, so the simulation stays deterministic.
  */
@@ -21,7 +21,7 @@ export const CLASSIC_YEAR_TICKS = 12;
 /** Real seconds per macro tick at 1x speed (main.ts `tickDuration`). Only used to describe durations to players. */
 export const MACRO_TICK_SECONDS_1X = 1.35;
 
-export type YearLengthPresetId = 'classic' | 'min30' | 'min90' | 'hr3';
+export type YearLengthPresetId = 'classic' | 'min30' | 'min90' | 'hr2' | 'hr3';
 
 export interface YearLengthPreset {
   id: YearLengthPresetId;
@@ -36,12 +36,16 @@ export interface YearLengthPreset {
 export const YEAR_LENGTH_PRESETS: readonly YearLengthPreset[] = [
   { id: 'classic', label: 'Classic (16 s)', ticks: 12, summary: 'One month per tick: a year flies by in 16 seconds.' },
   { id: 'min30', label: '30 min', ticks: 1332, summary: 'A season every ~7.5 minutes.' },
-  { id: 'min90', label: '90 min', ticks: 3996, summary: 'A season every ~22 minutes (default).' },
+  { id: 'min90', label: '90 min', ticks: 3996, summary: 'A season every ~22 minutes.' },
+  { id: 'hr2', label: '2 h', ticks: 5328, summary: 'A season every ~30 minutes (default).' },
   { id: 'hr3', label: '3 h', ticks: 7992, summary: 'A season every ~45 minutes.' },
 ];
 
-/** Default calendar year for new games, the showcase and saves from before this setting: about 90 minutes at 1x. */
-export const DEFAULT_YEAR_LENGTH_TICKS = 3996;
+/**
+ * Default calendar year for new games, the showcase and saves from before this setting: 5328 ticks, about 2 hours at
+ * 1x (a multiple of 12, so every month is 444 ticks and a season lasts ~30 minutes).
+ */
+export const DEFAULT_YEAR_LENGTH_TICKS = 5328;
 
 /**
  * Calendar defaults shared by every world.
@@ -51,16 +55,24 @@ export const DEFAULT_YEAR_LENGTH_TICKS = 3996;
  *   suite, written against the one-month-per-tick calendar, runs exactly as before; tests of the real default set it
  *   back.
  * - `playerYearLengthTicks`: the year length the player picked in World → Calendar Pace, or null if they never
- *   picked one. **The player's choice wins over the save's**: when it is set, every world the player gets (new
- *   games, the showcase, browser saves, imported saves, old saves) runs on it. It is a viewing preference like the
- *   renderer choice: it changes only how long a season lasts on screen, never the gameplay pace (that is the pace
- *   clock), so applying it to someone else's save is safe. Loaded from localStorage when this module loads
- *   (`YEAR_LENGTH_PREFERENCE_KEY`); vitestSetup resets it to null so tests never see a stored choice.
+ *   picked one. **The player's choice wins over the save's**: when it is set, every ordinary world the player gets
+ *   (new games, the showcase, browser saves, imported saves, old saves) runs on it. It is a preference like the
+ *   renderer choice, but it **does change gameplay**: season drives power and water demand, harvest and growth, so a
+ *   longer year makes each season's effects last longer. Scenarios are the exception: they always run on the Classic
+ *   12-tick year (`SCENARIO_YEAR_LENGTH_TICKS`) and ignore this setting, so their balance and medals never depend on
+ *   it. Loaded from localStorage when this module loads (`YEAR_LENGTH_PREFERENCE_KEY`, accepted only when it matches
+ *   a preset); vitestSetup resets it to null so tests never see a stored choice.
  */
 export const CALENDAR_DEFAULTS: { yearLengthTicks: number; playerYearLengthTicks: number | null } = {
   yearLengthTicks: DEFAULT_YEAR_LENGTH_TICKS,
   playerYearLengthTicks: null,
 };
+
+/**
+ * Year length of every scenario world: the Classic 12-tick year, so seasons cycle exactly as they did before calendar
+ * pacing and a scenario's outcome never depends on the player's Calendar Pace setting.
+ */
+export const SCENARIO_YEAR_LENGTH_TICKS = CLASSIC_YEAR_TICKS;
 
 /** localStorage key holding the player's Calendar Pace choice (a tick count). */
 export const YEAR_LENGTH_PREFERENCE_KEY = 'isometropolis.calendarYearLengthTicks';
@@ -80,8 +92,10 @@ export function loadYearLengthPreference(): number | null {
   try {
     const raw = storage()?.getItem(YEAR_LENGTH_PREFERENCE_KEY);
     if (raw) {
+      // Only a preset counts: junk ("13", "1e3", "0x10", "999999") is ignored and the key removed.
       const n = Number(raw);
-      if (Number.isFinite(n)) v = normalizeYearLengthTicks(n);
+      if (Number.isFinite(n) && presetForYearLength(n)) v = n;
+      else storage()?.removeItem(YEAR_LENGTH_PREFERENCE_KEY);
     }
   } catch {
     v = null;
@@ -129,7 +143,7 @@ export function monthForCalendarTick(calendarTick: number, yearLengthTicks: numb
 
 /** First tick offset of a month (1..12) within the year. */
 export function calendarTickForMonthStart(month: number, yearLengthTicks: number): number {
-  const m = Math.max(1, Math.min(12, Math.floor(month)));
+  const m = Math.max(1, Math.min(12, Math.floor(month) || 1));
   return Math.ceil(((m - 1) * yearLengthTicks) / 12);
 }
 

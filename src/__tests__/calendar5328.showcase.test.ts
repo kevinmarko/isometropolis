@@ -1,5 +1,5 @@
 /**
- * The showcase on the production calendar (3996-tick year), across a season boundary
+ * The showcase on the production calendar (5328-tick year), across a season boundary
  * (docs/reviews/calendar-pacing-review.md #3).
  *
  * Every other suite runs on the classic 12-tick year (src/test/vitestSetup.ts), where `year === paceYear` on every
@@ -20,7 +20,7 @@ const TICKS = 150;
 /** Start this many ticks before Summer → Autumn so the run crosses one season boundary. */
 const LEAD = 60;
 
-describe('showcase on the production 3996-tick calendar', () => {
+describe('showcase on the production 5328-tick calendar', () => {
   it(
     `${TICKS} ticks across Summer → Autumn: seasons, pace clock, no NaN, dirty list kept up`,
     async () => {

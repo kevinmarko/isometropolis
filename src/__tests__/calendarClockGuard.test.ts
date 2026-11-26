@@ -1,7 +1,7 @@
 /**
  * Source guard for the two clocks (docs/features/calendar-pacing.md; docs/reviews/calendar-pacing-review.md #3, #6).
  *
- * `year` / `month` are the slow visible calendar (one year per ~90 min by default). Rules written in elapsed years
+ * `year` / `month` are the slow visible calendar (one year per ~2 h by default). Rules written in elapsed years
  * must read the pace clock (`paceYear` / `paceMonth`, one year per 12 ticks). The rest of the suite cannot catch a
  * rule on the wrong clock: src/test/vitestSetup.ts gives tests a 12-tick year, where both clocks are equal. PR #29's
  * building age shipped that way and was only caught by hand.
@@ -37,7 +37,7 @@ const ALLOWED: Allowed[] = [
   { file: 'engine.ts', line: 'year: this.year,', why: 'victory record, history sample label, toSnapshot, serialize' },
   { file: 'engine.ts', line: 'month: this.month,', why: 'history sample label, toSnapshot, serialize' },
   { file: 'engine.ts', line: 'this.year = snap.year', why: 'restoreFromSnapshot' },
-  { file: 'engine.ts', line: 'this.month = snap.month', why: 'restoreFromSnapshot' },
+  { file: 'engine.ts', line: 'this.month = typeof snap.month', why: 'restoreFromSnapshot' },
   { file: 'engine.ts', line: 'Math.floor(this.month) || 1', why: 'old-save migration: the old calendar was the pace clock' },
   { file: 'engine.ts', line: 'snap.paceYear : this.year;', why: 'old-save migration: the old calendar was the pace clock' },
   {
@@ -115,7 +115,7 @@ describe('calendar clock guard', () => {
     }
     expect(
       unexpected,
-      'These read the slow visible calendar (~90 min per year). Elapsed-time rules must use paceYear / paceMonth; ' +
+      'These read the slow visible calendar (~2 h per year). Elapsed-time rules must use paceYear / paceMonth; ' +
         'for a label or seasonal rule, add the line to ALLOWED in calendarClockGuard.test.ts.'
     ).toEqual([]);
   });

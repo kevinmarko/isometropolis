@@ -1,10 +1,10 @@
 # Calendar pacing
 
 The player said seasons and years went by far too fast: one year was 12 macro ticks, about 16 s at 1×, so a
-season lasted about 4 s. They asked for a full year (Spring → Summer → Autumn → Winter) in about an hour and a half.
+season lasted about 4 s. They asked for a full year (Spring → Summer → Autumn → Winter) in about an hour and a half; the default was later set to 2 hours so that a season lasts about 30 minutes.
 
-The calendar is now slower, and the gameplay pace is unchanged. At 1× one year takes about 90 minutes by default,
-so a season lasts about 22.5 minutes. The macro tick rate, and everything that runs once per tick (growth, Gold,
+The calendar is now slower, and the gameplay pace is unchanged. At 1× one year takes about 2 hours by default,
+so a season lasts about 30 minutes. The macro tick rate, and everything that runs once per tick (growth, Gold,
 AI, supply chain, crises), are untouched.
 
 ## Model: two clocks on one tick
@@ -14,18 +14,18 @@ it now calls `advanceCalendars()`, which moves two clocks:
 
 | Clock | Fields | Rate | Read by |
 |---|---|---|---|
-| **Visible calendar** | `year`, `month`, `season`, `calendarTick` | one year per `yearLengthTicks` ticks (default 3996) | everything seasonal, plus date labels |
+| **Visible calendar** | `year`, `month`, `season`, `calendarTick` | one year per `yearLengthTicks` ticks (default 5328) | everything seasonal, plus date labels |
 | **Pace clock** | `paceYear`, `paceMonth` | one month per tick, one year per 12 ticks (`CLASSIC_YEAR_TICKS`), the same as the old calendar | every gameplay rule written in years, plus the history sample cadence |
 
 - `calendarTick` is the tick offset within the calendar year (0 to `yearLengthTicks - 1`). `month` is
   `1 + floor(calendarTick * 12 / yearLengthTicks)`, and `season` follows from `month` as before (`seasonForMonth`).
 - All of this is integer arithmetic, so the sim stays deterministic.
-- A season change still calls `markAllRenderDirty()`. That now happens 4 times a year (about every 22 minutes), not
+- A season change still calls `markAllRenderDirty()`. That now happens 4 times a year (about every 30 minutes), not
   every 4 s, so nothing may rely on it to redraw tiles. The render dirty-tile list is consumed and trimmed by the
   active renderer every frame (`WorldState.trimRenderDirtyTiles`, read by sequence position via `dirtyTileSeqBase`),
   and the tile changes the old 3-tick full redraw used to hide (power / shortage / tram flags rebuilt by
   `evaluateCitySystems`, era re-stamps, territory, plague, road upgrades, the heal miracle) now call `markTileDirty`.
-  Tests: `renderDirtyList.test.ts`, `calendar3996.showcase.test.ts`.
+  Tests: `renderDirtyList.test.ts`, `calendar5328.showcase.test.ts`.
 - Writing `world.month` directly, as older tests and tooling do, still works. The next tick (or
   `setYearLengthTicks`) moves `calendarTick` to the start of that month; `getYearFraction` / `getSeasonProgress` are
   pure and only report that position (the renderer calls them every frame). A month below 1 means
@@ -42,14 +42,15 @@ it now calls `advanceCalendars()`, which moves two clocks:
 
 ### Setting
 
-- **World → 📅 Calendar Pace** (`renderWorld` in `src/ui/modals.ts`) offers four presets (`YEAR_LENGTH_PRESETS`).
+- **World → 📅 Calendar Pace** (`renderWorld` in `src/ui/modals.ts`) offers five presets (`YEAR_LENGTH_PRESETS`).
   Each is a multiple of 12 ticks, so all months are the same length.
 
   | Preset | Ticks per year | Year at 1× | Season at 1× |
   |---|---|---|---|
   | Classic (16 s) | 12 | 16 s | 4 s |
   | 30 min | 1332 | ~30 min | ~7.5 min |
-  | 90 min (default) | 3996 | ~89.9 min | ~22.5 min |
+  | 90 min | 3996 | ~89.9 min | ~22.5 min |
+  | 2 h (default) | 5328 | ~2 h | ~30 min |
   | 3 h | 7992 | ~3 h | ~45 min |
 
 - `WorldState.setYearLengthTicks(n)` keeps the position in the year as a fraction, rounded down and kept inside the
@@ -57,27 +58,35 @@ it now calls `advanceCalendars()`, which moves two clocks:
   gameplay timer.
 - **The player's choice wins over the save's.** Picking a preset stores it in localStorage
   (`YEAR_LENGTH_PREFERENCE_KEY`, loaded into `CALENDAR_DEFAULTS.playerYearLengthTicks`), and from then on every world
-  the player gets runs on it: new games, the showcase, browser saves, imported saves and old saves. It is a viewing
-  preference like the renderer choice: it changes how long a season lasts on screen, never the gameplay pace. A
-  player who never picked one gets the save's length (or the default).
+  the player gets runs on it: new games, the showcase, browser saves, imported saves and old saves. **It does change
+  gameplay.** Season drives power and water demand, harvest and growth, so a longer year makes each season's effects
+  last longer (a Spring-bonus or Summer-crisis stretch of 30 minutes instead of 4 seconds). It does not change the
+  pace clock, so raid gates, deal cooldowns and AI timing are the same. A player who never picked one gets the save's
+  length (or the default). A stored value is accepted only if it matches a preset; anything else is ignored and the key
+  removed.
+- **Scenarios ignore the setting.** Every scenario world runs on the Classic 12-tick year
+  (`SCENARIO_YEAR_LENGTH_TICKS`), so seasons cycle as they did before calendar pacing and medals do not depend on a
+  stored preference. `startScenario` sets it, and `restoreFromSnapshot` keeps it for any save with an
+  `activeScenario` (the player's choice is not applied to it). The World modal locks the presets while a scenario is
+  active. On the 2 h default a 144-tick scenario would otherwise sit entirely in Early Spring.
 - **Saved** in both snapshot formats as `yearLengthTicks`, `calendarTick`, `paceYear` and `paceMonth`. Undo and redo
-  keep the current setting, like the crisis switches; `startScenario` keeps it too.
-- **Old saves** have none of these fields. They load on the default 90 minute year, with the calendar at the start
+  keep the current setting, like the crisis switches; `startScenario` does not: it always uses Classic.
+- **Old saves** have none of these fields. They load on the default 2 hour year, with the calendar at the start
   of the saved month. The saved `year` and `month` become the pace clock. Before this change the calendar *was* the
   pace clock, so every year stamp in an old save (deal `cancelledYear`, scenario `deadlineYear`) still compares
   correctly.
-- **New worlds** use `CALENDAR_DEFAULTS.yearLengthTicks`, which is 3996 in production. This covers the constructor,
-  the showcase and old saves. New worlds started from the World modal (map presets, scenarios, the showcase button)
-  keep the player's current pace.
+- **New worlds** use `CALENDAR_DEFAULTS.yearLengthTicks`, which is 5328 in production. This covers the constructor,
+  the showcase and old saves. New worlds started from the World modal (map presets, the showcase button)
+  use the player's pace; scenarios use Classic.
 - **Tests**: `src/test/vitestSetup.ts` sets `CALENDAR_DEFAULTS.yearLengthTicks = 12` (classic) for the whole suite.
   The existing tests were written against the one-month-per-tick calendar; on it the sim behaves as before, apart
-  from the exceptions listed under "Tests". `calendarPacing.test.ts` resets the default to 3996 for its production
+  from the exceptions listed under "Tests". `calendarPacing.test.ts` resets the default to 5328 for its production
   checks. To test the real default anywhere else, set `CALENDAR_DEFAULTS.yearLengthTicks = DEFAULT_YEAR_LENGTH_TICKS`
   and restore it afterwards.
 
 ### Day and night
 
-Unchanged: `dayTime += 0.014` per real second at 1×, about 71 s per day, so there are about 76 days in a 90 minute
+Unchanged: `dayTime += 0.014` per real second at 1×, about 71 s per day, so there are about 100 days in a 2 hour
 year. It still reads well, because the day/night cycle and the calendar were never linked, so nothing needed to
 change.
 
@@ -120,21 +129,21 @@ Those rows are grouped below.
 | HUD scenario badge "⏳ Yr 5/13" | `hud.ts` | "⏳ 2 min 40 s left" (`scenarioTimeLeftLabel`) |
 | News headline "(Year 5/13)" | `newsTicker.ts` | Time left, or "deadline passed" |
 | Scenario card "12 Years" | `modals.ts` World modal | "3 min 14 s limit (at 1×)" |
-| Ids stamped with the year: petition `pet-…`, council crisis `crisis-…`, regional bid `rbid-…`, bond `bond-…`, festival headline `fest-…` | `deals.ts`, `factions.ts`, `diplomacy.ts`, `finance.ts`, `newsTicker.ts` | `paceYear`, so ids read as before. The festival headline id would otherwise repeat for every festival in a 90 min year |
+| Ids stamped with the year: petition `pet-…`, council crisis `crisis-…`, regional bid `rbid-…`, bond `bond-…`, festival headline `fest-…` | `deals.ts`, `factions.ts`, `diplomacy.ts`, `finance.ts`, `newsTicker.ts` | `paceYear`, so ids read as before. The festival headline id would otherwise repeat for every festival in a slow year |
 | City Hall chart live point "already sampled this year?" | `modals.ts` `renderHistoryChart` | Compares the sample `tick` (old samples: their year against `paceYear`) |
 
 ### Calendrical uses (category a): they follow the slow calendar
 
 | Use | Where | What changed |
 |---|---|---|
-| Seasonal power demand ×1.00–1.32 | `citySystems.ts` (peak power, `seasonPowerMult`) | Nothing. A season now lasts ~22 min (see "Risks") |
+| Seasonal power demand ×1.00–1.32 | `citySystems.ts` (peak power, `seasonPowerMult`) | Nothing. A season now lasts ~30 min (see "Risks") |
 | Season in the city-systems cache key | `citySystems.ts` `getCachedCitySystems` | Nothing |
 | Seasonal water demand; Summer water crisis | `gridCrises.ts` `evaluateUtilityPeakCrises` | Nothing |
 | Harvest multiplier on food | `civAi.ts` (economy), `units.ts` (gatherers) | Nothing |
 | Growth multiplier | `civAi.ts` (two growth paths) | Nothing |
 | Advisor weather line names the season | `advisors.ts` | Nothing |
 | HUD season pill and atmosphere readout | `hud.ts` `syncEnvironmentReadouts` | Nothing |
-| HUD date "Yr 1 · Spring" | `hud.ts` | `formatCalendarDate`: "Yr 1 · Early Spring", so there is visible progress inside a 22 min season |
+| HUD date "Yr 1 · Spring" | `hud.ts` | `formatCalendarDate`: "Yr 1 · Early Spring", so there is visible progress inside a 30 min season |
 | Season multipliers in City Hall / utilities panels | `modals.ts` | Nothing |
 | 3D seasonal colour grade, snow cover, winter flurries | `render3d/fx/weather3d.ts` | Grade and snow cover blend across the year via `seasonLookAt(season, yearFrac)`. Autumn colour creeps in over the last third of Summer; snow builds over late Autumn and melts in the first quarter of Spring. Rain vs snow and flurries stay on the sim season. Cost: a few multiplies per frame; no chunk work |
 | Renderer passes the season to weather | `render3d/renderer3d.ts` | Also passes `state.getYearFraction()` (not when `seasonOverride` is set) |
@@ -198,14 +207,14 @@ envoy and colony state, `builtYear`, `blightLevel`, `floodTimer`) sit beside the
 
 ## Risks and what to watch
 
-- **Seasonal balance is now sustained.** The seasonal multipliers average out the same over a year, but each now
-  lasts ~22 min instead of ~4 s. Winter has −22% harvest, −8% growth and +32% power demand for 22 minutes. Summer
-  has +22% water demand (the Summer water crisis) for 22 minutes. A city that was fine on the 4 s average can now
+- **Seasonal balance is now sustained, and the pace setting is part of it.** The seasonal multipliers average out the same over a year, but each now
+  lasts ~30 min instead of ~4 s. Winter has −22% harvest, −8% growth and +32% power demand for 30 minutes. Summer
+  has +22% water demand (the Summer water crisis) for 30 minutes. A city that was fine on the 4 s average can now
   hit a real Winter brownout or a Summer water shortage. That is the point of seasons, but watch food stocks and
-  grid headroom. It affects AI civs equally.
+  grid headroom. It affects AI civs equally. Because the Calendar Pace choice changes how long these stretches last, it is a gameplay setting, not a cosmetic one (scenarios are exempt: they run on Classic).
 - **Scenario texts are no longer in years.** A "12 year" scenario always lasted 144 ticks (~3 min). It now says
   that, instead of showing years that no longer match the HUD calendar.
-- **2D renderer** (classic mode): seasons still switch in one step at the boundary, now every ~22 min.
+- **2D renderer** (classic mode): seasons still switch in one step at the boundary, now every ~30 min.
 - **Calendar and pace drift apart.** On a non-classic calendar, `year` and `paceYear` differ. Any new rule that
   means "N years have passed" must use `paceYear` (or `totalTicks`). Use `year`, `month` and `season` only for
   seasonal effects and labels.
@@ -213,8 +222,8 @@ envoy and colony state, `builtYear`, `blightLevel`, `floodTimer`) sit beside the
 ## Tests
 
 - New: `src/__tests__/calendarPacing.test.ts` (fast set, ~8–14 s, 16 tests). It covers:
-  - calendar maths (333 ticks a month, 999 a season, presets, formatting, normalisation);
-  - the production default on new worlds and the showcase (90 min, Summer of Year 42, pace clock 42);
+  - calendar maths (444 ticks a month, 1332 a season, presets, formatting, normalisation);
+  - the production default on new worlds and the showcase (2 h, Summer of Year 42, pace clock 42);
   - season and year rolls with exactly one re-render per season change;
   - changing the length mid-year;
   - save and load round trips, old-save migration (including a Wave 3 save with `builtYear` and reserves) and junk values;
