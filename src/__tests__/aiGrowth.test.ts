@@ -4,7 +4,7 @@
  * arena, import payment) plus one coarse whole-world assertion. `new WorldState()` is random per run, so the sim
  * assertions use wide margins.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   AI_GROWTH_CFG,
   aiMaxAgentsPerCiv,
@@ -273,4 +273,60 @@ describe('AI growth in a whole world', () => {
     const civUnits = w.units.filter((u) => u.civId !== null).length;
     expect(civUnits).toBeLessThan(AI_GROWTH_CFG.civUnitCap + 120); // vehicles etc. on top, but bounded
   }, 240000);
+});
+
+// PR #13 review F1 / F2 (docs/reviews/pr13-review.md): the review's seed, which used to stall the player's
+// auto-build at one town and gave AI civs two or three copies of "one of each" landmarks
+const LANDMARKS: StructureType[] = ['lighthouse', 'cathedral', 'museum', 'service_plaza', 'observation_tower'];
+const ONE_OF_EACH: StructureType[] = [...LANDMARKS, 'dock', 'mage_tower', 'airdock'];
+
+describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
+  let w: WorldState;
+  /** Most copies (finished or under construction) of each one-of-each kind any civ held at any sampled tick. */
+  const worst: Record<string, { n: number; civ: number; tick: number }> = {};
+
+  const sample = (): void => {
+    const counts = new Map<number, Record<string, number>>();
+    for (const row of w.tiles) {
+      for (const t of row) {
+        if (t.ownerCivId === null || !ONE_OF_EACH.includes(t.structure)) continue;
+        if (t.multiTileOrigin && (t.multiTileOrigin.x !== t.x || t.multiTileOrigin.y !== t.y)) continue;
+        const c = counts.get(t.ownerCivId) ?? {};
+        c[t.structure] = (c[t.structure] ?? 0) + 1;
+        counts.set(t.ownerCivId, c);
+      }
+    }
+    for (const [civ, c] of counts) {
+      for (const [k, n] of Object.entries(c)) {
+        if (n > (worst[k]?.n ?? 0)) worst[k] = { n, civ, tick: w.totalTicks };
+      }
+    }
+  };
+
+  beforeAll(() => {
+    w = new WorldState('living_pantheon', 2026);
+    for (let i = 0; i < 300; i++) {
+      w.stepWorldTick();
+      if (i % 5 === 4) sample();
+    }
+  }, 240000);
+
+  it("the player's auto-built city reaches a second town and its wonder again (pre-#13 baseline: 2 towns)", () => {
+    const player = w.getChosenCiv();
+    expect(player.autoBuild).toBe(true);
+    expect(player.cities.length).toBeGreaterThanOrEqual(2);
+    expect(player.wonderBuilt).toBe(true);
+    let barracks = 0;
+    for (const row of w.tiles) for (const t of row) if (t.ownerCivId === player.id && t.structure === 'barracks') barracks++;
+    expect(barracks).toBeGreaterThanOrEqual(1);
+  });
+
+  it('no civ ever holds more than one of each unique landmark', () => {
+    for (const k of ONE_OF_EACH) {
+      const v = worst[k];
+      expect(v?.n ?? 0, `${k}${v ? ` (civ ${v.civ}, tick ${v.tick})` : ''}`).toBeLessThanOrEqual(1);
+    }
+    // The AIs still build landmarks
+    expect(Object.keys(worst).filter((k) => LANDMARKS.includes(k as StructureType)).length).toBeGreaterThanOrEqual(1);
+  });
 });
