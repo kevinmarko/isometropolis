@@ -21,7 +21,6 @@ import {
   WorldContext,
 } from '../types.ts';
 import { withCanonicalTileShape } from './tileShape.ts';
-import { bumpStructureRevision } from './structureScan.ts';
 
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -406,7 +405,6 @@ function placeCompletedStructure(
   tile.zone = getStructureZoneCategory(structure);
   tile.zoneDensity = getStructureDensityTier(structure);
   tile.structure = structure;
-  bumpStructureRevision();
   tile.structureEra = era;
   if (structure === 'aqueduct') {
     tile.waterPipe = true;

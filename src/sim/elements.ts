@@ -1,5 +1,4 @@
 import { ERA_DEFS, STRUCTURE_DEFS } from './constants.ts';
-import { bumpStructureRevision } from './structureScan.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { stepCascadingDisastersTick } from './disasters.ts';
 import {
@@ -164,7 +163,6 @@ export function applyTerraformTool(
           t.fertility = 45;
           if (t.structure === 'bridge') {
             t.structure = 'road';
-            bumpStructureRevision();
           }
         } else if (t.elevation === 2) {
           t.terrain = 'hill';
@@ -471,7 +469,6 @@ export function castDivinePower(
       const def = STRUCTURE_DEFS.town_hall;
       t.ownerCivId = chosenCiv.id;
       t.structure = 'town_hall';
-      bumpStructureRevision();
       t.structureEra = chosenCiv.era;
       t.level = 1;
       t.hp = def.maxHp;
@@ -982,8 +979,9 @@ export function stepElementsTick(ctx: WorldContext): void {
   let structureDamaged = false;
 
   for (let y = 0; y < MAP_SIZE; y++) {
+    const row = ctx.tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
-      const t = ctx.tiles[y][x];
+      const t = row[x];
       if (t.blessedTimer > 0) {
         t.blessedTimer = Math.max(0, t.blessedTimer - 1);
       }

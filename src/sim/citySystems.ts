@@ -336,7 +336,10 @@ function tramStepBit(p: Coord, q: Coord | undefined): number {
   return q.y < p.y ? 1 : q.x > p.x ? 2 : q.y > p.y ? 4 : 8;
 }
 
-/** Cheap numeric hash of what the transit renderers show per line: id, colour, fleet, stops, path and crowding. */
+/**
+ * Cheap numeric hash of what the transit renderers show per line: id, mode, endpoints, colour, fleet, stops, path,
+ * crowding and the custom-edited flag (the 3D vehicle layer rebuilds its line splines from exactly these).
+ */
 function transitLinesSignature(lines: readonly TransitLine[] | undefined): number {
   let h = lines?.length ?? 0;
   if (!lines) return h;
@@ -348,6 +351,11 @@ function transitLinesSignature(lines: readonly TransitLine[] | undefined): numbe
     for (let i = 0; i < l.id.length; i++) mix(l.id.charCodeAt(i));
     const c = l.color ?? '';
     for (let i = 0; i < c.length; i++) mix(c.charCodeAt(i));
+    const mode: string = l.mode ?? '';
+    for (let i = 0; i < mode.length; i++) mix(mode.charCodeAt(i));
+    mix((l.from?.x ?? -1) * 997 + (l.from?.y ?? -1));
+    mix((l.to?.x ?? -1) * 997 + (l.to?.y ?? -1));
+    mix(l.customEdited ? 1 : 0);
     mix(l.fleetSize ?? 1);
     mix(l.overcrowded ? 1 : 0);
     mix(l.stops?.length ?? 0);
@@ -426,6 +434,10 @@ const EVAL_WATER_Q_BUF = new Int32Array(TOTAL_TILES);
 const EVAL_MODE_MASK_BUF = new Uint8Array(TOTAL_TILES);
 const EVAL_RAW_TRAFFIC_BUF = new Float32Array(TOTAL_TILES);
 const EVAL_OWNER_BUF = new Int16Array(TOTAL_TILES);
+const EVAL_LAND_BITS_BUF = new Uint8Array(TOTAL_TILES);
+const LAND_BIT_NOT_WATER = 1;
+const LAND_BIT_RAISED = 2;
+const LAND_BIT_NAV_WATER = 4;
 const EVAL_Q_IDX_BUF = new Int32Array(TOTAL_TILES * 4);
 const EVAL_Q_DIST_BUF = new Int16Array(TOTAL_TILES * 4);
 const EVAL_Q_CIV_BUF = new Int16Array(TOTAL_TILES * 4);
@@ -433,15 +445,6 @@ const EVAL_WSEED_X_BUF = new Int16Array(TOTAL_TILES * 2);
 const EVAL_WSEED_Y_BUF = new Int16Array(TOTAL_TILES * 2);
 const EVAL_WSEED_CIV_BUF = new Int16Array(TOTAL_TILES * 2);
 const EVAL_WSEED_RAD_BUF = new Uint8Array(TOTAL_TILES * 2);
-const EVAL_TERRAIN_FLAGS_BUF = new Uint8Array(TOTAL_TILES);
-/** terrFlags bits: elevation === 0, elevation > 0, terrain === 'lava'. */
-const TERR_ELEV0 = 1;
-const TERR_LAND = 2;
-const TERR_LAVA = 4;
-/** `elevation !== 0 || terrain === 'lava'` from terrFlags: a tile that is not open water level. */
-function notWaterLevel(f: number): boolean {
-  return (f & (TERR_ELEV0 | TERR_LAVA)) !== TERR_ELEV0;
-}
 let evalBuffersInUse = false;
 /** Per-tile `renderUtilityCode` from before an evaluateCitySystems pass, to mark the tiles whose look it changed. */
 const EVAL_RENDER_CODE_BUF = new Int32Array(TOTAL_TILES);
@@ -454,13 +457,9 @@ const RENDER_CODE_LATE = 64;
  * stampTramRouteMasks). A tile whose code differs after the pass is marked dirty for the renderers. Fits in 6 bits.
  */
 function renderUtilityCode(t: Tile): number {
-  return renderCodeOf(t.powered, t.missingUtility, t.hasBusStop);
-}
-
-/** `renderUtilityCode` from fields already read into locals (each Tile field read is a megamorphic lookup). */
-function renderCodeOf(p: boolean | undefined, mu: UtilityShortage | undefined, busStop: boolean | undefined): number {
+  const p = t.powered;
   let code = p === true ? 2 : p === false ? 0 : 1;
-  switch (mu) {
+  switch (t.missingUtility) {
     case 'road':
       code += 4;
       break;
@@ -476,7 +475,7 @@ function renderCodeOf(p: boolean | undefined, mu: UtilityShortage | undefined, b
     default:
       break;
   }
-  return busStop ? code + 32 : code;
+  return t.hasBusStop ? code + 32 : code;
 }
 
 /**
@@ -1501,8 +1500,6 @@ export function evaluateCitySystems(
   const transitGrid = reuseBufs ? (EVAL_TRANSIT_BUF.fill(0), EVAL_TRANSIT_BUF) : new Float32Array(TOTAL_TILES);
   const powerDist = reuseBufs ? EVAL_POWER_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
   const prevRenderCode = reuseBufs ? EVAL_RENDER_CODE_BUF : new Int32Array(TOTAL_TILES);
-  // Filled in trafficAndFieldsPass's whole-map loop, after which only missingUtility still changes (on multi-tile
-  // and job-check tiles, refreshed before the dirty scan), so the scan needs no extra pass over the tile objects
   const waterRoadDist = reuseBufs ? EVAL_WATER_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
   const transitRoadDist = reuseBufs ? EVAL_TRANSIT_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
 
@@ -1546,16 +1543,20 @@ export function evaluateCitySystems(
   const solverScanTiles: Tile[] = [];
   const cityBlockSeeds: Tile[] = [];
   const kernel2 = getStampKernel(2);
+  // Owner of every tile (-1 = unowned) for the owner-isolated stamps. Filled row by row as seedEmittersPass walks the
+  // map (and a stamp's reach ahead of it), not in a separate whole-map pass first: a pass over every tile costs about
+  // as much in memory traffic as the reads it does, and this way each row is read while it is in cache anyway. Owners
+  // do not change during seedEmittersPass, and the rest is filled right after it, so the values are the same.
   const ownerGrid = reuseBufs ? EVAL_OWNER_BUF : new Int16Array(TOTAL_TILES);
-  // Elevation / lava per tile (TERR_* bits), read once: the shore scan and the water radial BFS test them on up to
-  // 20 neighbours of a tile. Nothing in this function writes owner, elevation or terrain.
-  const terrFlags = reuseBufs ? EVAL_TERRAIN_FLAGS_BUF : new Uint8Array(TOTAL_TILES);
-  // Rows [0, gridRowsFilled) of ownerGrid / terrFlags are filled. seedEmittersPass fills them just ahead of the row
-  // it is on, while those tiles are still in cache (this pass is memory-bound), and stampField on demand.
-  let gridRowsFilled = 0;
-  const fillGridRows = (end: number): void => {
-    if (end > MAP_SIZE) end = MAP_SIZE;
-    for (let y = gridRowsFilled; y < end; y++) {
+  // Per tile: LAND_BIT_NOT_WATER = `elevation !== 0 || terrain === 'lava'`, LAND_BIT_RAISED = `elevation > 0` (the
+  // shoreline tests of seedEmittersPass) and LAND_BIT_NAV_WATER = `isNavigableWaterFast` (the ferry water components).
+  // Filled with ownerGrid, complete after seedEmittersPass. Nothing in evaluateCitySystems changes a tile's elevation,
+  // terrain, structure or bridge kind, so the bits stay valid for the whole call.
+  const landBits = reuseBufs ? EVAL_LAND_BITS_BUF : new Uint8Array(TOTAL_TILES);
+  let ownerRowsFilled = 0;
+  const fillOwnerRowsThrough = (lastRow: number): void => {
+    const end = lastRow + 1 < MAP_SIZE ? lastRow + 1 : MAP_SIZE;
+    for (let y = ownerRowsFilled; y < end; y++) {
       const row = tiles[y];
       const rowBase = y * MAP_SIZE;
       for (let x = 0; x < MAP_SIZE; x++) {
@@ -1563,11 +1564,13 @@ export function evaluateCitySystems(
         const oid = t.ownerCivId;
         ownerGrid[rowBase + x] = oid === null ? -1 : oid;
         const elev = t.elevation;
-        terrFlags[rowBase + x] =
-          (elev === 0 ? TERR_ELEV0 : 0) | (elev > 0 ? TERR_LAND : 0) | (t.terrain === 'lava' ? TERR_LAVA : 0);
+        landBits[rowBase + x] =
+          (elev !== 0 || t.terrain === 'lava' ? LAND_BIT_NOT_WATER : 0) |
+          (elev > 0 ? LAND_BIT_RAISED : 0) |
+          (isNavigableWaterFast(t) ? LAND_BIT_NAV_WATER : 0);
       }
     }
-    if (end > gridRowsFilled) gridRowsFilled = end;
+    if (end > ownerRowsFilled) ownerRowsFilled = end;
   };
 
   const stampField = (
@@ -1578,7 +1581,7 @@ export function evaluateCitySystems(
     peak: number,
     sourceCivId: number | null = null
   ): void => {
-    if (sourceCivId !== null && cy + radius >= gridRowsFilled) fillGridRows(cy + radius + 1);
+    if (sourceCivId !== null && cy + radius >= ownerRowsFilled) fillOwnerRowsThrough(cy + radius);
     const kernel = radius === 2 ? kernel2 : getStampKernel(radius);
     const kLen = kernel.len;
     const kDx = kernel.dx;
@@ -1620,8 +1623,8 @@ export function evaluateCitySystems(
   // A closure so it is optimized on its own (V8 bytecode size limit; see the doc comment above)
   const seedEmittersPass = (): void => {
   for (let y = 0; y < MAP_SIZE; y++) {
-    // The shore scan reads terrFlags two rows ahead
-    if (y + 3 > gridRowsFilled) fillGridRows(y + 3);
+    // Rows y-2..y+2 feed the shoreline tests below
+    if (y + 2 >= ownerRowsFilled) fillOwnerRowsThrough(y + 2);
     const row = tiles[y];
     const rowBase = y * MAP_SIZE;
     const rowPrev = y > 0 ? tiles[y - 1] : null;
@@ -1629,69 +1632,51 @@ export function evaluateCitySystems(
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       const idx = rowBase + x;
-      // Each field is read once: every read here is a slow megamorphic lookup (tiles come in many shapes)
-      const oid = t.ownerCivId;
-      const st = t.structure;
-      const stopKind = t.manualStopKind;
-      const wasPowered = t.powered;
-      const wasMissing = t.missingUtility;
-      const hadBusStop = t.hasBusStop;
-      prevRenderCode[idx] = renderCodeOf(wasPowered, wasMissing, hadBusStop);
+      prevRenderCode[idx] = renderUtilityCode(t);
       if (t.roadConnected !== false) t.roadConnected = false;
       if (t.trafficLoad !== 0) t.trafficLoad = 0;
-      if (wasPowered !== false) t.powered = false;
+      if (t.powered !== false) t.powered = false;
       if (t.watered !== false) t.watered = false;
-      if (wasMissing !== 'none') t.missingUtility = 'none';
+      if (t.missingUtility !== 'none') t.missingUtility = 'none';
       if (t.transitCoverage !== 0) t.transitCoverage = 0;
       if (t.fireCoverage !== false) t.fireCoverage = false;
       if (t.safetyCoverage !== false) t.safetyCoverage = false;
       if (t.sanitationCoverage !== false) t.sanitationCoverage = false;
       if (t.educationAccess !== 0) t.educationAccess = 0;
-      const wantBusStop = stopKind === 'bus';
-      if (hadBusStop !== wantBusStop) t.hasBusStop = wantBusStop;
+      const wantBusStop = t.manualStopKind === 'bus';
+      if (t.hasBusStop !== wantBusStop) t.hasBusStop = wantBusStop;
       if (t.transferHub !== false) t.transferHub = false;
       if (t.roadWithin4 !== false) t.roadWithin4 = false;
-      // isRoadPassable(t), inlined so the deck / tube are read once (the rail check below needs them too)
-      const deck = t.elevatedDeck;
-      const tube = t.tunnelTube;
-      const roadPassable = deck?.kind === 'highway' || tube?.kind === 'road' || isRoadPassable(st);
-      if (stopKind && oid !== null && roadPassable) {
-        stampField(x, y, 4, transitGrid, stopKind === 'tram' ? 66 : 58, oid);
-        if (stopKind === 'tram') {
-          const arr = manualTramStopsByCiv.get(oid) ?? [];
+      if (t.manualStopKind && t.ownerCivId !== null && isRoadPassable(t)) {
+        stampField(x, y, 4, transitGrid, t.manualStopKind === 'tram' ? 66 : 58, t.ownerCivId);
+        if (t.manualStopKind === 'tram') {
+          const arr = manualTramStopsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
-          manualTramStopsByCiv.set(oid, arr);
+          manualTramStopsByCiv.set(t.ownerCivId, arr);
         }
       }
 
-      const tf = terrFlags[idx];
-      if (!notWaterLevel(tf)) {
+      if (t.elevation === 0 && t.terrain !== 'lava') {
         t.watered = true;
         // Only shoreline water tiles (with at least one non-water 8-neighbor) need to seed the radial water BFS
         let isShore = false;
         let nearLand2 = false;
         if (rowPrev && rowNext && x > 0 && x + 1 < MAP_SIZE) {
+          // Same tests as reading the 8 / 12 neighbour tiles, from the per-tile land bits (see fillOwnerRowsThrough)
           const up = idx - MAP_SIZE;
           const dn = idx + MAP_SIZE;
           isShore =
-            notWaterLevel(terrFlags[up - 1]) ||
-            notWaterLevel(terrFlags[up]) ||
-            notWaterLevel(terrFlags[up + 1]) ||
-            notWaterLevel(terrFlags[idx - 1]) ||
-            notWaterLevel(terrFlags[idx + 1]) ||
-            notWaterLevel(terrFlags[dn - 1]) ||
-            notWaterLevel(terrFlags[dn]) ||
-            notWaterLevel(terrFlags[dn + 1]);
+            ((landBits[up - 1] | landBits[up] | landBits[up + 1] | landBits[idx - 1] | landBits[idx + 1] |
+              landBits[dn - 1] | landBits[dn] | landBits[dn + 1]) &
+              LAND_BIT_NOT_WATER) !== 0;
           if (!isShore && y >= 2 && y + 2 < MAP_SIZE && x >= 2 && x + 2 < MAP_SIZE) {
-            const up2 = idx - 2 * MAP_SIZE;
-            const dn2 = idx + 2 * MAP_SIZE;
+            const up2 = up - MAP_SIZE;
+            const dn2 = dn + MAP_SIZE;
             nearLand2 =
-              ((terrFlags[up2 - 1] | terrFlags[up2] | terrFlags[up2 + 1] |
-                terrFlags[dn2 - 1] | terrFlags[dn2] | terrFlags[dn2 + 1] |
-                terrFlags[up - 2] | terrFlags[idx - 2] | terrFlags[dn - 2] |
-                terrFlags[up + 2] | terrFlags[idx + 2] | terrFlags[dn + 2]) &
-                TERR_LAND) !==
-              0;
+              ((landBits[up2 - 1] | landBits[up2] | landBits[up2 + 1] | landBits[dn2 - 1] | landBits[dn2] |
+                landBits[dn2 + 1] | landBits[up - 2] | landBits[idx - 2] | landBits[dn - 2] | landBits[up + 2] |
+                landBits[idx + 2] | landBits[dn + 2]) &
+                LAND_BIT_RAISED) !== 0;
           } else if (!isShore) {
             nearLand2 = true;
           }
@@ -1700,11 +1685,13 @@ export function evaluateCitySystems(
           for (let dy = -1; dy <= 1 && !isShore; dy++) {
             const ny = y + dy;
             if (ny < 0 || ny >= MAP_SIZE) continue;
+            const nRow = tiles[ny];
             for (let dx = -1; dx <= 1; dx++) {
               if (dx === 0 && dy === 0) continue;
               const nx = x + dx;
               if (nx < 0 || nx >= MAP_SIZE) continue;
-              if (notWaterLevel(terrFlags[ny * MAP_SIZE + nx])) {
+              const nt = nRow[nx];
+              if (nt.elevation !== 0 || nt.terrain === 'lava') {
                 isShore = true;
                 break;
               }
@@ -1723,191 +1710,183 @@ export function evaluateCitySystems(
         t.watered = true;
       }
 
-      const hasOwner = oid !== null;
+      const hasOwner = t.ownerCivId !== null;
       if (hasOwner) {
         ownedTiles.push(t);
       } else {
-        // Unowned freight-rail tiles (bridges, tunnels, crossings) for the supply-chain rail BFS
+        // Unowned freight-rail tiles (bridges, tunnels, crossings) for the supply-chain rail BFS. This runs on most of
+        // the map, and tiles come in many shapes, so every property read here is a slow megamorphic lookup: read
+        // `structure` once (the first version re-read it up to six times), which cut this branch by about 40%.
         if (t.stockout) t.stockout = false;
-        if (t.buildProgress >= 80) {
-          if (
-            st === 'rail_track' ||
+        // The build-progress test comes last: buildProgress holds fractions (builder units add 20 * dt), so V8 keeps
+        // it as a boxed double and reading it is one more memory access per tile; almost no tile here is rail.
+        const st = t.structure;
+        if (
+          (st === 'rail_track' ||
             st === 'rail_bridge' ||
             st === 'train_station' ||
             st === 'grand_central' ||
             st === 'freight_depot' ||
             st === 'transit_portal' ||
-            deck?.kind === 'el_rail' ||
-            tube?.kind === 'rail' ||
-            t.hasRailCrossing
-          ) {
-            unownedRailTiles.push(t);
-          }
+            t.elevatedDeck?.kind === 'el_rail' ||
+            t.tunnelTube?.kind === 'rail' ||
+            t.hasRailCrossing) &&
+          t.buildProgress >= 80
+        ) {
+          unownedRailTiles.push(t);
         }
       }
 
-      if (hasOwner || st !== 'none' || t.hasSubwayStation || stopKind !== undefined) {
+      if (hasOwner || t.structure !== 'none' || t.hasSubwayStation || t.manualStopKind !== undefined) {
         solverScanTiles.push(t);
       }
-      const zone = t.zone;
-      if (zone !== 'none' || (st !== 'none' && st !== 'ruins')) {
-        // isCityBlockTile(t), with elevation / lava from terrFlags
-        if (
-          (tf & (TERR_LAND | TERR_LAVA)) === TERR_LAND &&
-          !isNetworkAnchor(st) &&
-          st !== 'canal' &&
-          st !== 'aqueduct' &&
-          st !== 'wall' &&
-          st !== 'rail_track' &&
-          st !== 'rail_bridge' &&
-          (zone !== 'none' || (st !== 'none' && st !== 'ruins'))
-        ) {
+      if (t.zone !== 'none' || (t.structure !== 'none' && t.structure !== 'ruins')) {
+        if (isCityBlockTile(t)) {
           cityBlockSeeds.push(t);
         }
       }
 
-      const waterPipe = t.waterPipe;
-      if (waterPipe && oid !== null) {
+      if (t.waterPipe && t.ownerCivId !== null) {
         t.watered = true;
         waterRoadDist[idx] = 0;
-        waterRoadQueue.push({ x, y, dist: 0, civId: oid });
-        pushWaterSeed(x, y, oid, 4);
-        if (st !== 'aqueduct') {
+        waterRoadQueue.push({ x, y, dist: 0, civId: t.ownerCivId });
+        pushWaterSeed(x, y, t.ownerCivId, 4);
+        if (t.structure !== 'aqueduct') {
           stampField(x, y, 2, lvBonusGrid, 6);
         }
       }
 
+      const roadPassable = isRoadPassable(t);
       if (roadPassable) {
         roadLikeTiles.push(t);
       }
-      if (roadPassable || st === 'pedestrian_street') {
+      if (roadPassable || t.structure === 'pedestrian_street') {
         driveableTiles.push(t);
       }
-      if (st === 'none') continue;
-      const bp = t.buildProgress;
-      if (st === 'aqueduct' && !waterPipe && bp >= 80 && oid !== null) {
+      if (t.structure === 'none') continue;
+      if (t.structure === 'aqueduct' && !t.waterPipe && t.buildProgress >= 80 && t.ownerCivId !== null) {
         t.watered = true;
         waterRoadDist[idx] = 0;
-        waterRoadQueue.push({ x, y, dist: 0, civId: oid });
-        pushWaterSeed(x, y, oid, 4);
+        waterRoadQueue.push({ x, y, dist: 0, civId: t.ownerCivId });
+        pushWaterSeed(x, y, t.ownerCivId, 4);
       }
       if (isMultiTilePrimary(t)) {
         if (isMultiTile(t)) {
           multiTilePrimaries.push(t);
         }
-        if (oid !== null && bp >= 100 && requiresRoadConnection(st)) {
+        if (t.ownerCivId !== null && t.buildProgress >= 100 && requiresRoadConnection(t.structure)) {
           jobCheckTiles.push(t);
         }
       }
-      if (!isNetworkAnchor(st)) {
+      if (!isNetworkAnchor(t.structure)) {
         roadConnectCandidates.push(t);
       }
-      if (bp < 80) continue;
+      if (t.buildProgress < 80) continue;
 
-      const owner = oid !== null ? civById.get(oid) : undefined;
+      const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
       const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
       const cleanAirMult = (owner?.ordinances?.clean_air ? 0.58 : 1.0) * (district?.policies.ecoDistrict ? 0.55 : 1.0);
 
       if (
-        st === 'town_hall' ||
-        st === 'dock' ||
-        st === 'ferry_terminal' ||
-        st === 'airdock' ||
-        st === 'transit_depot' ||
-        st === 'metro_station' ||
-        st === 'train_station' ||
-        st === 'grand_central' ||
-        st === 'spaceport' ||
+        t.structure === 'town_hall' ||
+        t.structure === 'dock' ||
+        t.structure === 'ferry_terminal' ||
+        t.structure === 'airdock' ||
+        t.structure === 'transit_depot' ||
+        t.structure === 'metro_station' ||
+        t.structure === 'train_station' ||
+        t.structure === 'grand_central' ||
+        t.structure === 'spaceport' ||
         hasSubwayStation(t)
       ) {
         t.roadConnected = true;
-        roadQueue.push({ x, y, civId: oid });
+        roadQueue.push({ x, y, civId: t.ownerCivId });
       }
 
-      if (st === 'canal' && bp >= 80) {
+      if (t.structure === 'canal' && t.buildProgress >= 80) {
         t.watered = true;
         stampField(x, y, 2, lvBonusGrid, 10);
-        pushWaterSeed(x, y, oid, 3);
-      } else if (st === 'drawbridge' && bp >= 80) {
+        pushWaterSeed(x, y, t.ownerCivId, 3);
+      } else if (t.structure === 'drawbridge' && t.buildProgress >= 80) {
         t.watered = true;
         stampField(x, y, 2, lvBonusGrid, 4);
       }
 
-      if (st === 'power_plant' && oid !== null) {
+      if (t.structure === 'power_plant' && t.ownerCivId !== null) {
         t.powered = true;
         powerDist[idx] = 0;
-        powerRoadQueue.push({ x, y, dist: 0, civId: oid });
-        powerSeedList.push({ x, y, civId: oid, radMax: 4 });
+        powerRoadQueue.push({ x, y, dist: 0, civId: t.ownerCivId });
+        powerSeedList.push({ x, y, civId: t.ownerCivId, radMax: 4 });
       }
 
-      if (st === 'transit_depot' && oid !== null) {
+      if (t.structure === 'transit_depot' && t.ownerCivId !== null) {
         transitRoadDist[idx] = 0;
-        transitRoadQueue.push({ x, y, dist: 0, civId: oid });
+        transitRoadQueue.push({ x, y, dist: 0, civId: t.ownerCivId });
       }
 
       if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
 
-      if (oid !== null) {
+      if (t.ownerCivId !== null) {
         if (hasSubwayStation(t)) {
-          stampField(x, y, 6, transitGrid, 98, oid);
+          stampField(x, y, 6, transitGrid, 98, t.ownerCivId);
           stampField(x, y, 5, lvBonusGrid, 16);
-          const arr = metroStationsByCiv.get(oid) ?? [];
+          const arr = metroStationsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
-          metroStationsByCiv.set(oid, arr);
+          metroStationsByCiv.set(t.ownerCivId, arr);
         }
-        if (st === 'transit_depot') {
-          stampField(x, y, 4, transitGrid, 76, oid);
-          const arr = transitDepotsByCiv.get(oid) ?? [];
+        if (t.structure === 'transit_depot') {
+          stampField(x, y, 4, transitGrid, 76, t.ownerCivId);
+          const arr = transitDepotsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
-          transitDepotsByCiv.set(oid, arr);
-        } else if (st === 'train_station' || st === 'grand_central') {
-          stampField(x, y, st === 'grand_central' ? 8 : 6, transitGrid, st === 'grand_central' ? 96 : 88, oid);
-          stampField(x, y, st === 'grand_central' ? 6 : 4, lvBonusGrid, st === 'grand_central' ? 22 : 14);
-          const arr = trainStationsByCiv.get(oid) ?? [];
+          transitDepotsByCiv.set(t.ownerCivId, arr);
+        } else if (t.structure === 'train_station' || t.structure === 'grand_central') {
+          stampField(x, y, t.structure === 'grand_central' ? 8 : 6, transitGrid, t.structure === 'grand_central' ? 96 : 88, t.ownerCivId);
+          stampField(x, y, t.structure === 'grand_central' ? 6 : 4, lvBonusGrid, t.structure === 'grand_central' ? 22 : 14);
+          const arr = trainStationsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
-          trainStationsByCiv.set(oid, arr);
-        } else if (st === 'dock' || st === 'ferry_terminal') {
-          if (st === 'ferry_terminal') {
-            stampField(x, y, 5, transitGrid, 82, oid);
+          trainStationsByCiv.set(t.ownerCivId, arr);
+        } else if (t.structure === 'dock' || t.structure === 'ferry_terminal') {
+          if (t.structure === 'ferry_terminal') {
+            stampField(x, y, 5, transitGrid, 82, t.ownerCivId);
             stampField(x, y, 4, lvBonusGrid, 14);
           }
-          const arr = ferryTerminalsByCiv.get(oid) ?? [];
+          const arr = ferryTerminalsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
-          ferryTerminalsByCiv.set(oid, arr);
-        } else if (st === 'cargo_seaport') {
+          ferryTerminalsByCiv.set(t.ownerCivId, arr);
+        } else if (t.structure === 'cargo_seaport') {
           stampField(x, y, 3, pollGrid, 14 * cleanAirMult);
-          stampField(x, y, 4, transitGrid, 45, oid);
+          stampField(x, y, 4, transitGrid, 45, t.ownerCivId);
           stampField(x, y, 3, lvBonusGrid, 8);
-          const arr = seaportsByCiv.get(oid) ?? [];
+          const arr = seaportsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
-          seaportsByCiv.set(oid, arr);
-        } else if (st === 'freight_depot') {
+          seaportsByCiv.set(t.ownerCivId, arr);
+        } else if (t.structure === 'freight_depot') {
           stampField(x, y, 3, pollGrid, 10 * cleanAirMult);
-          stampField(x, y, 4, transitGrid, 40, oid);
-          const arr = freightDepotsByCiv.get(oid) ?? [];
+          stampField(x, y, 4, transitGrid, 40, t.ownerCivId);
+          const arr = freightDepotsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
-          freightDepotsByCiv.set(oid, arr);
-        } else if (st === 'substation') {
-          const arr = substationsByCiv.get(oid) ?? [];
+          freightDepotsByCiv.set(t.ownerCivId, arr);
+        } else if (t.structure === 'substation') {
+          const arr = substationsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
-          substationsByCiv.set(oid, arr);
-        } else if (st === 'fire_station') {
-          const arr = fireStationsByCiv.get(oid) ?? [];
+          substationsByCiv.set(t.ownerCivId, arr);
+        } else if (t.structure === 'fire_station') {
+          const arr = fireStationsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
-          fireStationsByCiv.set(oid, arr);
-        } else if (st === 'police_station' || st === 'citadel' || st === 'courthouse') {
-          const arr = policeStationsByCiv.get(oid) ?? [];
+          fireStationsByCiv.set(t.ownerCivId, arr);
+        } else if (t.structure === 'police_station' || t.structure === 'citadel' || t.structure === 'courthouse') {
+          const arr = policeStationsByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
-          policeStationsByCiv.set(oid, arr);
-        } else if (st === 'recycling_center') {
-          const arr = recyclingByCiv.get(oid) ?? [];
+          policeStationsByCiv.set(t.ownerCivId, arr);
+        } else if (t.structure === 'recycling_center') {
+          const arr = recyclingByCiv.get(t.ownerCivId) ?? [];
           arr.push(t);
-          recyclingByCiv.set(oid, arr);
+          recyclingByCiv.set(t.ownerCivId, arr);
         }
       }
 
       // Pollution emitters, scrubbers, education & land value stamps
-      switch (st) {
+      switch (t.structure) {
         case 'factory':
           stampField(x, y, 4, pollGrid, 62 * cleanAirMult);
           break;
@@ -2000,7 +1979,7 @@ export function evaluateCitySystems(
           break;
         case 'spaceport':
           stampField(x, y, 7, lvBonusGrid, 20);
-          stampField(x, y, 7, transitGrid, 72, oid);
+          stampField(x, y, 7, transitGrid, 72, t.ownerCivId);
           stampField(x, y, 12, eduGrid, 45);
           break;
         case 'shrine':
@@ -2016,7 +1995,7 @@ export function evaluateCitySystems(
           break;
         case 'poseidon_harbor':
           stampField(x, y, 6, lvBonusGrid, 36);
-          stampField(x, y, 6, transitGrid, 64, oid);
+          stampField(x, y, 6, transitGrid, 64, t.ownerCivId);
           break;
         case 'titan_foundry':
           stampField(x, y, 5, lvBonusGrid, 28);
@@ -2037,7 +2016,7 @@ export function evaluateCitySystems(
             stampField(x, y, rStyle === 'cobble' || rStyle === 'highway' ? 1 : 2, lvBonusGrid, sDef.lvBonus);
           }
           if (rStyle === 'bus_tram') {
-            stampField(x, y, 2, transitGrid, 38, oid);
+            stampField(x, y, 2, transitGrid, 38, t.ownerCivId);
           }
           break;
         }
@@ -2046,11 +2025,11 @@ export function evaluateCitySystems(
           stampField(x, y, 3, lvBonusGrid, 14);
           break;
         case 'parking_garage':
-          stampField(x, y, 3, transitGrid, 32, oid);
+          stampField(x, y, 3, transitGrid, 32, t.ownerCivId);
           stampField(x, y, 2, lvBonusGrid, 4);
           break;
         case 'transit_portal':
-          stampField(x, y, 4, transitGrid, 60, oid);
+          stampField(x, y, 4, transitGrid, 60, t.ownerCivId);
           break;
         case 'roundabout':
           stampField(x, y, 2, lvBonusGrid, 6);
@@ -2075,7 +2054,7 @@ export function evaluateCitySystems(
   }
   };
   seedEmittersPass();
-  fillGridRows(MAP_SIZE);
+  fillOwnerRowsThrough(MAP_SIZE - 1);
 
   // Pass 1B: Connected Underground Subway Tunnels project transit coverage to the street corridors above
   const tunnelQueue: { x: number; y: number; civId: number | null }[] = [];
@@ -2353,9 +2332,15 @@ export function evaluateCitySystems(
         if (nx === cx && ny === cy) continue;
         const nIdx = rowBase + nx;
         if (wRadRem[nIdx] >= nextRem) continue;
+        // Shore seeds skip open water; civ seeds skip other civs' land (from landBits / ownerGrid, without
+        // touching the tile)
+        if (curCiv === -1) {
+          if ((landBits[nIdx] & LAND_BIT_NOT_WATER) === 0) continue;
+        } else {
+          const no = ownerGrid[nIdx];
+          if (no !== -1 && no !== curCiv) continue;
+        }
         const nt = nRow[nx];
-        if (curCiv === -1 && !notWaterLevel(terrFlags[nIdx])) continue;
-        if (curCiv !== -1 && nt.ownerCivId !== null && nt.ownerCivId !== curCiv) continue;
         wRadRem[nIdx] = nextRem;
         nt.watered = true;
         if (nextRem > 0 && wRadQLen < wRadQIdx.length) {
@@ -2944,9 +2929,7 @@ export function evaluateCitySystems(
     }
     const existing = waterCompMap[seedIdx];
     if (existing !== 0) return existing;
-    const seedX = seedIdx % MAP_SIZE;
-    const seedY = (seedIdx / MAP_SIZE) | 0;
-    if (!isNavigableWaterFast(tiles[seedY][seedX])) return 0;
+    if ((landBits[seedIdx] & LAND_BIT_NAV_WATER) === 0) return 0;
     const cid = nextWaterCid++;
     waterCompMap[seedIdx] = cid;
     const q = reuseBufs ? EVAL_WATER_Q_BUF : new Int32Array(TOTAL_TILES);
@@ -2959,28 +2942,28 @@ export function evaluateCitySystems(
       const cy = (cur / MAP_SIZE) | 0;
       if (cx + 1 < MAP_SIZE) {
         const nIdx = cur + 1;
-        if (waterCompMap[nIdx] === 0 && isNavigableWaterFast(tiles[cy][cx + 1])) {
+        if (waterCompMap[nIdx] === 0 && (landBits[nIdx] & LAND_BIT_NAV_WATER) !== 0) {
           waterCompMap[nIdx] = cid;
           q[qLen++] = nIdx;
         }
       }
       if (cx > 0) {
         const nIdx = cur - 1;
-        if (waterCompMap[nIdx] === 0 && isNavigableWaterFast(tiles[cy][cx - 1])) {
+        if (waterCompMap[nIdx] === 0 && (landBits[nIdx] & LAND_BIT_NAV_WATER) !== 0) {
           waterCompMap[nIdx] = cid;
           q[qLen++] = nIdx;
         }
       }
       if (cy + 1 < MAP_SIZE) {
         const nIdx = cur + MAP_SIZE;
-        if (waterCompMap[nIdx] === 0 && isNavigableWaterFast(tiles[cy + 1][cx])) {
+        if (waterCompMap[nIdx] === 0 && (landBits[nIdx] & LAND_BIT_NAV_WATER) !== 0) {
           waterCompMap[nIdx] = cid;
           q[qLen++] = nIdx;
         }
       }
       if (cy > 0) {
         const nIdx = cur - MAP_SIZE;
-        if (waterCompMap[nIdx] === 0 && isNavigableWaterFast(tiles[cy - 1][cx])) {
+        if (waterCompMap[nIdx] === 0 && (landBits[nIdx] & LAND_BIT_NAV_WATER) !== 0) {
           waterCompMap[nIdx] = cid;
           q[qLen++] = nIdx;
         }
@@ -3218,12 +3201,9 @@ export function evaluateCitySystems(
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       const idx = rowBase + x;
-      // structure / owner read once; elevation === 0 from terrFlags (megamorphic reads, see seedEmittersPass)
-      const st = t.structure;
-      const oid = t.ownerCivId;
       if (
-        st === 'none' &&
-        oid === null &&
+        t.structure === 'none' &&
+        t.ownerCivId === null &&
         !t.historic &&
         pollGrid[idx] === 0 &&
         transitGrid[idx] === 0 &&
@@ -3233,19 +3213,22 @@ export function evaluateCitySystems(
         t.transitCoverage = 0;
         t.educationAccess = 0;
         const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
-        const rawLv = Math.round(((terrFlags[idx] & TERR_ELEV0) !== 0 ? 45 : 34 + t.fertility * 0.14) + lvCap);
+        const rawLv = Math.round((t.elevation === 0 ? 45 : 34 + t.fertility * 0.14) + lvCap);
         t.landValue = rawLv < 5 ? 5 : rawLv > 100 ? 100 : rawLv;
         if (markUtility) noteUtilityChange(t, x, y, idx);
         continue;
       }
-      const owner = oid !== null ? civById.get(oid) : undefined;
+      const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
       const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
       const ownerDeals = owner ? dealsByCiv.get(owner.id)! : null;
-      const dealPoll = ownerDeals && st !== 'none' ? ownerDeals.pollDelta : 0;
-      const dealTransit = ownerDeals && st !== 'none' ? Math.round(ownerDeals.transitBoost * 0.8) : 0;
+      const dealPoll = ownerDeals && t.structure !== 'none' ? ownerDeals.pollDelta : 0;
+      const dealTransit = ownerDeals && t.structure !== 'none' ? Math.round(ownerDeals.transitBoost * 0.8) : 0;
       const rawPoll = Math.round(pollGrid[idx] + dealPoll);
       const poll = rawPoll < 0 ? 0 : rawPoll > 100 ? 100 : rawPoll;
-      t.pollution = poll;
+      // -0 (Math.round of a tiny negative stamp sum) is stored as +0: the same number to every reader (no code divides
+      // by pollution, and JSON saves write both as 0), but a single -0 makes V8 keep the field as a boxed double on
+      // every tile, which costs an extra memory access per tile in the whole-map loops.
+      t.pollution = poll === 0 ? 0 : poll;
       const rawTrans = Math.round(transitGrid[idx] + dealTransit);
       t.transitCoverage = rawTrans < 0 ? 0 : rawTrans > 100 ? 100 : rawTrans;
       const rawEdu = Math.round(eduGrid[idx]);
@@ -3258,22 +3241,20 @@ export function evaluateCitySystems(
         (district?.policies.taxRelief ? 8 : 0) +
         (district?.specialization === 'agri_food' ? 5 : 0);
       const historicBonus = t.historic ? 6 : 0;
-      const baseLv = (terrFlags[idx] & TERR_ELEV0) !== 0 ? 45 : 34 + t.fertility * 0.14;
+      const baseLv = t.elevation === 0 ? 45 : 34 + t.fertility * 0.14;
       const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
       const rawLv = Math.round(baseLv + lvCap + cleanAirBonus + districtLvBonus + historicBonus - poll * 0.55);
       t.landValue = rawLv < 5 ? 5 : rawLv > 100 ? 100 : rawLv;
-      let mu = t.missingUtility;
-      if (st !== 'none') {
-        mu = computeTileMissingUtility(owner, t);
-        t.missingUtility = mu;
+      if (t.structure !== 'none') {
+        t.missingUtility = computeTileMissingUtility(owner, t);
       }
       if (markUtility) noteUtilityChange(t, x, y, idx);
 
-      if (st !== 'none' && t.buildProgress >= 40) {
+      if (t.structure !== 'none' && t.buildProgress >= 40) {
         if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
         const { w: mw, h: mh } = getMultiTileSize(t);
         const areaScale = Math.min(6.5, 1 + (mw * mh - 1) * 0.42);
-        const tw = trafficWeightOf(st, t.level) * areaScale;
+        const tw = trafficWeightOf(t.structure, t.level) * areaScale;
         if (tw > 0) {
           adjRoads.length = 0;
           const yLo = y >= 2 ? y - 2 : 0;
@@ -3294,25 +3275,25 @@ export function evaluateCitySystems(
               const dFactor = dist <= 1 ? 1.0 : 0.42;
               rawTraffic[rt.y * MAP_SIZE + rt.x] += share * dFactor;
             }
-            if (oid !== null && adjRoads[0].roadConnected) {
-              const zCat = getStructureZoneCategory(st);
+            if (t.ownerCivId !== null && adjRoads[0].roadConnected) {
+              const zCat = getStructureZoneCategory(t.structure);
               const roadAnchor = { x: adjRoads[0].x, y: adjRoads[0].y };
-              if (zCat === 'residential' || st === 'farm' || st === 'mine' || st === 'lumber_camp') {
-                const arr = tripOriginsByCiv.get(oid) ?? [];
+              if (zCat === 'residential' || t.structure === 'farm' || t.structure === 'mine' || t.structure === 'lumber_camp') {
+                const arr = tripOriginsByCiv.get(t.ownerCivId) ?? [];
                 arr.push({ road: roadAnchor, weight: tw, transit: t.transitCoverage ?? 0 });
-                tripOriginsByCiv.set(oid, arr);
+                tripOriginsByCiv.set(t.ownerCivId, arr);
               } else if (
                 zCat === 'commercial' ||
                 zCat === 'industrial' ||
-                st === 'dock' ||
-                st === 'ferry_terminal' ||
-                st === 'cargo_seaport' ||
-                st === 'train_station' ||
-                st === 'grand_central'
+                t.structure === 'dock' ||
+                t.structure === 'ferry_terminal' ||
+                t.structure === 'cargo_seaport' ||
+                t.structure === 'train_station' ||
+                t.structure === 'grand_central'
               ) {
-                const arr = tripDestsByCiv.get(oid) ?? [];
+                const arr = tripDestsByCiv.get(t.ownerCivId) ?? [];
                 arr.push({ road: roadAnchor, weight: tw, transit: t.transitCoverage ?? 0 });
-                tripDestsByCiv.set(oid, arr);
+                tripDestsByCiv.set(t.ownerCivId, arr);
               }
             }
           }

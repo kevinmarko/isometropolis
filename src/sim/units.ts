@@ -8,7 +8,6 @@ import {
   isCombatUnitRole,
   isMegaWonder,
   isMultiTile,
-  isMultiTilePrimary,
   isMunicipalVehicleRole,
 } from './constants.ts';
 import {
@@ -19,10 +18,11 @@ import {
 import { getDeityModifiers } from './pantheon.ts';
 import { isNonHostileRelation } from './regional.ts';
 import { getSeasonalModifiers } from './seasons.ts';
+import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
 import {
   awardWarRelicDrop,
-  collectSupplyHubsFromTiles,
-  evaluateNavalBlockadesFor,
+  collectSupplyHubsByCiv,
+  evaluateNavalBlockades,
   findNearestWallBreach,
   findNextRampartStep,
   getActiveRelicModifiers,
@@ -30,10 +30,8 @@ import {
   isHostileUnit,
   isRampartCapableRole,
   isRampartStructure,
-  isSupplyHubStructure,
   updateUnitSupplyRealtime,
 } from './warfare.ts';
-import { bumpStructureRevision, getStructureScan } from './structureScan.ts';
 import {
   Civilization,
   MAP_SIZE,
@@ -47,6 +45,9 @@ import {
 function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
 }
+
+/** Seconds an idle cargo ship with no reachable trade target waits before searching again. */
+export const CARGO_SHIP_RETRY_S = 2.0;
 
 function tileAt(tiles: Tile[][], fx: number, fy: number): Tile | null {
   const tx = Math.floor(fx);
@@ -679,71 +680,76 @@ function moveToPatrolOrRally(
   }
 }
 
-export interface RealtimeStructureLists {
-  docksByCiv: Map<number, Tile[]>;
-  /** Primary tiles of cargo seaports. */
-  seaportsByCiv: Map<number, Tile[]>;
-  seaFortsByCiv: Map<number, Tile[]>;
+/**
+ * Opens each drawbridge while a boat-like unit is within 1.8 tiles, and closes the flag on tiles that are no longer
+ * drawbridges. Walks only the census (every drawbridge, plus tiles left with a stale open flag), not the whole map.
+ */
+function updateDrawbridgesRealtime(ctx: WorldContext, census: StructureCensus): void {
+  let hasAnyDrawbridge = false;
+  for (const t of census.drawbridges) {
+    if (t.structure === 'drawbridge') {
+      hasAnyDrawbridge = true;
+      break;
+    }
+  }
+  if (!hasAnyDrawbridge) return;
+  const closeStale = (t: Tile): void => {
+    if (t.structure !== 'drawbridge' && t.drawbridgeOpen) {
+      t.drawbridgeOpen = false;
+      ctx.markTileDirty?.(t.x, t.y);
+    }
+  };
+  for (const t of census.drawbridges) {
+    if (t.structure !== 'drawbridge') {
+      closeStale(t);
+      continue;
+    }
+    const nextOpen = ctx.units.some(
+      (vu) =>
+        vu.hp > 0 &&
+        (vu.role === 'ferry' || vu.role === 'cargo_ship' || vu.role === 'warship' || vu.role === 'boat') &&
+        Math.hypot(vu.x - (t.x + 0.5), vu.y - (t.y + 0.5)) <= 1.8
+    );
+    if (t.drawbridgeOpen !== nextOpen) {
+      t.drawbridgeOpen = nextOpen;
+      ctx.markTileDirty?.(t.x, t.y);
+    }
+  }
+  for (const t of census.staleOpenBridges) closeStale(t);
+}
+
+interface AuraStructures {
   forgedCivs: Set<number>;
   granariesByCiv: Map<number, Tile[]>;
   hospitalsByCiv: Map<number, Tile[]>;
   barracksByCiv: Map<number, Tile[]>;
   citadelsByCiv: Map<number, Tile[]>;
-  supplyTiles: Tile[];
-  supplyIndex: number[];
-  /** Any listed tile is still a drawbridge. */
-  hasDrawbridge: boolean;
+  seaFortsByCiv: Map<number, Tile[]>;
 }
 
-function pushByCiv(m: Map<number, Tile[]>, civId: number, t: Tile): void {
-  const list = m.get(civId) ?? [];
-  list.push(t);
-  m.set(civId, list);
-}
-
-/**
- * Per-civ lists of completed, owned structures, from the row-major structure tiles of getStructureScan. Same
- * contents and order as the full-map scans in evaluateNavalBlockades, collectSupplyHubsByCiv and the aura
- * lookup. Built fresh each step because owner and buildProgress are read live.
- */
-export function collectRealtimeStructureLists(
-  tiles: readonly Tile[],
-  gridIndex: readonly number[]
-): RealtimeStructureLists {
-  const out: RealtimeStructureLists = {
-    docksByCiv: new Map(),
-    seaportsByCiv: new Map(),
-    seaFortsByCiv: new Map(),
-    forgedCivs: new Set(),
-    granariesByCiv: new Map(),
-    hospitalsByCiv: new Map(),
-    barracksByCiv: new Map(),
-    citadelsByCiv: new Map(),
-    supplyTiles: [],
-    supplyIndex: [],
-    hasDrawbridge: false,
+/** Completed War Forges, Granaries, Hospitals, Barracks, Citadels and Sea Forts per civ, from the census tiles. */
+function collectAuraStructures(census: StructureCensus): AuraStructures {
+  const out: AuraStructures = {
+    forgedCivs: new Set<number>(),
+    granariesByCiv: new Map<number, Tile[]>(),
+    hospitalsByCiv: new Map<number, Tile[]>(),
+    barracksByCiv: new Map<number, Tile[]>(),
+    citadelsByCiv: new Map<number, Tile[]>(),
+    seaFortsByCiv: new Map<number, Tile[]>(),
   };
-  for (let i = 0; i < tiles.length; i++) {
-    const t = tiles[i];
-    const s = t.structure;
-    // Structure is re-read live, so a cached tile whose structure was removed drops out like in a full scan.
-    if (s === 'drawbridge') out.hasDrawbridge = true;
-    else if (s !== 'dock' && s !== 'cargo_seaport' && t.blockaded) t.blockaded = false;
-    const civId = t.ownerCivId;
-    if (civId === null || t.buildProgress < 100) continue;
-    if (s === 'dock') pushByCiv(out.docksByCiv, civId, t);
-    else if (s === 'cargo_seaport') {
-      if (isMultiTilePrimary(t)) pushByCiv(out.seaportsByCiv, civId, t);
-    } else if (s === 'sea_fort') pushByCiv(out.seaFortsByCiv, civId, t);
-    else if (s === 'forge') out.forgedCivs.add(civId);
-    else if (s === 'granary') pushByCiv(out.granariesByCiv, civId, t);
-    else if (s === 'hospital') pushByCiv(out.hospitalsByCiv, civId, t);
-    else if (s === 'barracks') pushByCiv(out.barracksByCiv, civId, t);
-    else if (s === 'citadel') pushByCiv(out.citadelsByCiv, civId, t);
-    if (isSupplyHubStructure(s)) {
-      out.supplyTiles.push(t);
-      out.supplyIndex.push(gridIndex[i]);
-    }
+  const add = (byCiv: Map<number, Tile[]>, civId: number, t: Tile): void => {
+    const list = byCiv.get(civId) ?? [];
+    list.push(t);
+    byCiv.set(civId, list);
+  };
+  for (const t of census.candidates) {
+    if (t.buildProgress < 100 || t.ownerCivId === null) continue;
+    if (t.structure === 'forge') out.forgedCivs.add(t.ownerCivId);
+    else if (t.structure === 'granary') add(out.granariesByCiv, t.ownerCivId, t);
+    else if (t.structure === 'hospital') add(out.hospitalsByCiv, t.ownerCivId, t);
+    else if (t.structure === 'barracks') add(out.barracksByCiv, t.ownerCivId, t);
+    else if (t.structure === 'citadel') add(out.citadelsByCiv, t.ownerCivId, t);
+    else if (t.structure === 'sea_fort') add(out.seaFortsByCiv, t.ownerCivId, t);
   }
   return out;
 }
@@ -751,38 +757,17 @@ export function collectRealtimeStructureLists(
 export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   if (dt <= 0) return;
 
-  // Phase 3: Evaluate real-time Naval Blockades & Logistics Supply Hubs.
-  // One cached structure tile list feeds the blockade, supply and aura lists (see structureScan.ts).
-  const scan = getStructureScan(ctx.tiles);
-  const lists = collectRealtimeStructureLists(scan.tiles, scan.gridIndex);
-  evaluateNavalBlockadesFor(ctx, lists.docksByCiv, lists.seaportsByCiv, lists.seaFortsByCiv);
-  const supplyHubsByCiv = collectSupplyHubsFromTiles(ctx, lists.supplyTiles, lists.supplyIndex);
+  // Phase 3: Evaluate real-time Naval Blockades & Logistics Supply Hubs. These, the drawbridges and the aura lookups
+  // below read only the structure census (structureCensus.ts), not all MAP_SIZE² tiles every frame.
+  const census = getRealtimeStructureCensus(ctx, dt);
+  evaluateNavalBlockades(ctx, census);
+  const supplyHubsByCiv = collectSupplyHubsByCiv(ctx, census);
   const seasonMods = getSeasonalModifiers(ctx.season);
-  const hasAnyDrawbridge = lists.hasDrawbridge;
-  if (hasAnyDrawbridge) {
-    for (const row of ctx.tiles) {
-      for (const t of row) {
-        if (t.structure === 'drawbridge') {
-          const nextOpen = ctx.units.some(
-            (vu) =>
-              vu.hp > 0 &&
-              (vu.role === 'ferry' || vu.role === 'cargo_ship' || vu.role === 'warship' || vu.role === 'boat') &&
-              Math.hypot(vu.x - (t.x + 0.5), vu.y - (t.y + 0.5)) <= 1.8
-          );
-          if (t.drawbridgeOpen !== nextOpen) {
-            t.drawbridgeOpen = nextOpen;
-            ctx.markTileDirty?.(t.x, t.y);
-          }
-        } else if (t.drawbridgeOpen) {
-          t.drawbridgeOpen = false;
-          ctx.markTileDirty?.(t.x, t.y);
-        }
-      }
-    }
-  }
+  updateDrawbridgesRealtime(ctx, census);
 
   // Identify completed War Forges, Granaries, Hospitals, Barracks, Citadels, Sea Forts, and Paladins for aura lookups
-  const { forgedCivs, granariesByCiv, hospitalsByCiv, barracksByCiv, citadelsByCiv, seaFortsByCiv } = lists;
+  const { forgedCivs, granariesByCiv, hospitalsByCiv, barracksByCiv, citadelsByCiv, seaFortsByCiv } =
+    collectAuraStructures(census);
   const paladinsByCiv = new Map<number, UnitAgent[]>();
 
   for (const pu of ctx.units) {
@@ -1561,7 +1546,6 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               if (site.structure === 'none' || site.structure === 'ruins') {
                 const shrineDef = STRUCTURE_DEFS.shrine;
                 site.structure = 'shrine';
-                bumpStructureRevision();
                 site.structureEra = civ.era;
                 site.level = 1;
                 site.hp = shrineDef.maxHp;
@@ -2098,6 +2082,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       }
 
       if (u.state === 'idle' || u.railDestX === undefined || u.railDestY === undefined) {
+        // findCargoShipTargets is a water BFS over up to the whole map: an idle ship (e.g. one whose last search found
+        // nowhere to go) waits out its stateTimer, counted down for every unit at the top of the unit loop, first.
+        if (u.state === 'idle' && u.stateTimer > 0) return true;
         const targets = findCargoShipTargets(ctx, civ.id, { x: homePort.x, y: homePort.y });
         if (targets.length > 0) {
           const picked = targets[u.id % targets.length];
@@ -2105,7 +2092,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.railDestY = picked.y;
           u.state = 'move';
         } else {
-          u.stateTimer = 2.0;
+          u.railDestX = undefined;
+          u.railDestY = undefined;
+          u.state = 'idle';
+          u.stateTimer = CARGO_SHIP_RETRY_S;
         }
       } else {
         const destX = u.railDestX;
@@ -3124,7 +3114,6 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               const wallDef = STRUCTURE_DEFS.wall;
               repairSite.breached = false;
               repairSite.structure = 'wall';
-              bumpStructureRevision();
               repairSite.structureEra = civ.era;
               repairSite.maxHp = Math.round(wallDef.maxHp * (1 + (civ.era - 1) * 0.35));
               repairSite.hp = Math.round(repairSite.maxHp * 0.55);

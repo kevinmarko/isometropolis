@@ -11,7 +11,7 @@ import {
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
-import { bumpStructureRevision } from './structureScan.ts';
+import type { StructureCensus } from './structureCensus.ts';
 import {
   WARFARE_PACING_DEFS,
   evaluateWorldTension,
@@ -537,7 +537,6 @@ export function handleStructureDefeatedInCombat(
   // Phase 4: Wall / Gate Siege Breach!
   if (t.structure === 'wall' || t.structure === 'gate') {
     t.structure = 'ruins';
-    bumpStructureRevision();
     t.breached = true;
     t.hp = STRUCTURE_DEFS.ruins.maxHp;
     t.maxHp = STRUCTURE_DEFS.ruins.maxHp;
@@ -778,46 +777,39 @@ export interface NavalBlockadeReport {
   fullyBlockadedCivs: Set<number>;
 }
 
-export function evaluateNavalBlockades(ctx: WorldContext): NavalBlockadeReport {
-  const docksByCiv = new Map<number, Tile[]>();
-  const seaportsByCiv = new Map<number, Tile[]>();
-  const seaFortsByCiv = new Map<number, Tile[]>();
-
-  for (let y = 0; y < MAP_SIZE; y++) {
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = ctx.tiles[y][x];
-      if (t.structure !== 'dock' && t.structure !== 'cargo_seaport') {
-        if (t.blockaded) t.blockaded = false;
-      }
-      if (t.ownerCivId === null || t.buildProgress < 100) continue;
-      if (t.structure === 'dock') {
-        const arr = docksByCiv.get(t.ownerCivId) ?? [];
-        arr.push(t);
-        docksByCiv.set(t.ownerCivId, arr);
-      } else if (t.structure === 'cargo_seaport' && isMultiTilePrimary(t)) {
-        const arr = seaportsByCiv.get(t.ownerCivId) ?? [];
-        arr.push(t);
-        seaportsByCiv.set(t.ownerCivId, arr);
-      } else if (t.structure === 'sea_fort') {
-        const arr = seaFortsByCiv.get(t.ownerCivId) ?? [];
-        arr.push(t);
-        seaFortsByCiv.set(t.ownerCivId, arr);
-      }
-    }
-  }
-  return evaluateNavalBlockadesFor(ctx, docksByCiv, seaportsByCiv, seaFortsByCiv);
-}
-
-/**
- * Blockade pass over prebuilt per-civ lists (completed, owned tiles in row-major order): docks, primary seaport
- * tiles and sea forts. The lists are only read. Clearing `blockaded` on non-port tiles is the caller's job.
- */
-export function evaluateNavalBlockadesFor(
-  ctx: WorldContext,
+function addPortStructure(
+  t: Tile,
   docksByCiv: Map<number, Tile[]>,
   seaportsByCiv: Map<number, Tile[]>,
   seaFortsByCiv: Map<number, Tile[]>
-): NavalBlockadeReport {
+): void {
+  if (t.ownerCivId === null || t.buildProgress < 100) return;
+  if (t.structure === 'dock') {
+    const arr = docksByCiv.get(t.ownerCivId) ?? [];
+    arr.push(t);
+    docksByCiv.set(t.ownerCivId, arr);
+  } else if (t.structure === 'cargo_seaport' && isMultiTilePrimary(t)) {
+    const arr = seaportsByCiv.get(t.ownerCivId) ?? [];
+    arr.push(t);
+    seaportsByCiv.set(t.ownerCivId, arr);
+  } else if (t.structure === 'sea_fort') {
+    const arr = seaFortsByCiv.get(t.ownerCivId) ?? [];
+    arr.push(t);
+    seaFortsByCiv.set(t.ownerCivId, arr);
+  }
+}
+
+/**
+ * Re-evaluates every port's blockade from the live ship positions and writes `Tile.blockaded`.
+ *
+ * Without `census` it walks the whole map (macro tick, tests). With one (the per-frame call in stepUnitsRealtime) it
+ * only looks at the census tiles: every tile that can be a dock, seaport or sea fort, or that carries a leftover
+ * `blockaded` flag, is in it (see structureCensus.ts), so the ports it sees are the ones a full walk would see.
+ */
+export function evaluateNavalBlockades(ctx: WorldContext, census?: StructureCensus): NavalBlockadeReport {
+  const docksByCiv = new Map<number, Tile[]>();
+  const seaportsByCiv = new Map<number, Tile[]>();
+  const seaFortsByCiv = new Map<number, Tile[]>();
   const warshipsByCiv = new Map<number, UnitAgent[]>();
   const navalThreats: UnitAgent[] = [];
 
@@ -830,6 +822,28 @@ export function evaluateNavalBlockadesFor(
     }
     if (u.role === 'warship' || u.role === 'kraken') {
       navalThreats.push(u);
+    }
+  }
+
+  if (census) {
+    for (const t of census.staleBlockaded) {
+      if (t.blockaded && t.structure !== 'dock' && t.structure !== 'cargo_seaport') t.blockaded = false;
+    }
+    for (const t of census.candidates) {
+      if (t.structure !== 'dock' && t.structure !== 'cargo_seaport') {
+        if (t.blockaded) t.blockaded = false;
+      }
+      addPortStructure(t, docksByCiv, seaportsByCiv, seaFortsByCiv);
+    }
+  } else {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = ctx.tiles[y][x];
+        if (t.structure !== 'dock' && t.structure !== 'cargo_seaport') {
+          if (t.blockaded) t.blockaded = false;
+        }
+        addPortStructure(t, docksByCiv, seaportsByCiv, seaFortsByCiv);
+      }
     }
   }
 
@@ -909,78 +923,41 @@ export function evaluateNavalBlockadesFor(
   return { blockadedDocksByCiv, blockadedSeaportsByCiv, fullyBlockadedCivs };
 }
 
-export function collectSupplyHubsByCiv(ctx: WorldContext): Map<number, Coord[]> {
-  const hubs = new Map<number, Coord[]>();
-  for (let y = 0; y < MAP_SIZE; y++) {
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = ctx.tiles[y][x];
-      if (t.ownerCivId === null || t.buildProgress < 100) continue;
-      if (
-        t.structure === 'town_hall' ||
-        t.structure === 'barracks' ||
-        t.structure === 'citadel' ||
-        t.structure === 'sea_fort' ||
-        t.structure === 'forge' ||
-        t.structure === 'warehouse' ||
-        t.structure === 'granary' ||
-        t.structure === 'train_station' ||
-        t.structure === 'airdock' ||
-        t.structure === 'ferry_terminal' ||
-        (t.structure === 'dock' && !t.blockaded) ||
-        (t.structure === 'cargo_seaport' && !t.blockaded)
-      ) {
-        const list = hubs.get(t.ownerCivId) ?? [];
-        list.push({ x, y });
-        hubs.set(t.ownerCivId, list);
-      }
-    }
+function addSupplyHubTile(t: Tile, x: number, y: number, hubs: Map<number, Coord[]>): void {
+  if (t.ownerCivId === null || t.buildProgress < 100) return;
+  if (
+    t.structure === 'town_hall' ||
+    t.structure === 'barracks' ||
+    t.structure === 'citadel' ||
+    t.structure === 'sea_fort' ||
+    t.structure === 'forge' ||
+    t.structure === 'warehouse' ||
+    t.structure === 'granary' ||
+    t.structure === 'train_station' ||
+    t.structure === 'airdock' ||
+    t.structure === 'ferry_terminal' ||
+    (t.structure === 'dock' && !t.blockaded) ||
+    (t.structure === 'cargo_seaport' && !t.blockaded)
+  ) {
+    const list = hubs.get(t.ownerCivId) ?? [];
+    list.push({ x, y });
+    hubs.set(t.ownerCivId, list);
   }
-  addUnitSupplyHubs(ctx, hubs);
-  return hubs;
-}
-
-/** True for the structures collectSupplyHubsByCiv counts (docks and seaports also need `!blockaded`). */
-export function isSupplyHubStructure(s: StructureType): boolean {
-  return (
-    s === 'town_hall' ||
-    s === 'barracks' ||
-    s === 'citadel' ||
-    s === 'sea_fort' ||
-    s === 'forge' ||
-    s === 'warehouse' ||
-    s === 'granary' ||
-    s === 'train_station' ||
-    s === 'airdock' ||
-    s === 'ferry_terminal' ||
-    s === 'dock' ||
-    s === 'cargo_seaport'
-  );
 }
 
 /**
- * Same result as collectSupplyHubsByCiv, from the completed, owned supply-hub tiles in row-major order with their
- * grid indices (y * MAP_SIZE + x). Reads `blockaded` live, so call it after the blockade pass.
+ * Supply hubs per civ: completed hub structures plus live warships / airships. Without `census` it walks the whole
+ * map; with one (stepUnitsRealtime, every frame) it only checks the census tiles, which hold every hub structure.
  */
-export function collectSupplyHubsFromTiles(
-  ctx: WorldContext,
-  tiles: readonly Tile[],
-  gridIndex: readonly number[]
-): Map<number, Coord[]> {
+export function collectSupplyHubsByCiv(ctx: WorldContext, census?: StructureCensus): Map<number, Coord[]> {
   const hubs = new Map<number, Coord[]>();
-  for (let i = 0; i < tiles.length; i++) {
-    const t = tiles[i];
-    if ((t.structure === 'dock' || t.structure === 'cargo_seaport') && t.blockaded) continue;
-    const owner = t.ownerCivId as number;
-    const list = hubs.get(owner) ?? [];
-    const k = gridIndex[i];
-    list.push({ x: k % MAP_SIZE, y: (k - (k % MAP_SIZE)) / MAP_SIZE });
-    hubs.set(owner, list);
+  if (census) {
+    for (const t of census.candidates) addSupplyHubTile(t, t.x, t.y, hubs);
+  } else {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) addSupplyHubTile(ctx.tiles[y][x], x, y, hubs);
+    }
   }
-  addUnitSupplyHubs(ctx, hubs);
-  return hubs;
-}
-
-function addUnitSupplyHubs(ctx: WorldContext, hubs: Map<number, Coord[]>): void {
   for (const u of ctx.units) {
     if (u.hp <= 0 || u.civId === null || u.isRaider) continue;
     if (u.role === 'warship' || u.role === 'airship') {
@@ -989,6 +966,7 @@ function addUnitSupplyHubs(ctx: WorldContext, hubs: Map<number, Coord[]>): void 
       hubs.set(u.civId, list);
     }
   }
+  return hubs;
 }
 
 export function updateUnitSupplyRealtime(
@@ -1529,6 +1507,23 @@ export function stepInvasionsTick(ctx: WorldContext, allowAutoSpawn = true): Inv
   }
 
   return stepScoutAndTensionTick(ctx, justRepelled, tension);
+}
+
+/** Result of a player-requested (Miracles panel) invasion trial. */
+export type TrialInvasionResult =
+  | { status: 'spawned'; invasion: InvasionEvent }
+  | { status: 'already_active'; invasion: InvasionEvent }
+  | { status: 'no_spawn'; invasion: null };
+
+/**
+ * Start a raid trial for the player. Unlike {@link triggerInvasionEvent} (which hands back the running raid when one
+ * is active, so callers cannot tell), this says whether a new raid actually spawned.
+ */
+export function triggerTrialInvasion(ctx: WorldContext, kind?: InvasionKind): TrialInvasionResult {
+  const existing = getActiveInvasion(ctx);
+  if (existing) return { status: 'already_active', invasion: existing };
+  const invasion = triggerInvasionEvent(ctx, kind);
+  return invasion ? { status: 'spawned', invasion } : { status: 'no_spawn', invasion: null };
 }
 
 export function getActiveInvasion(ctx: WorldContext): InvasionEvent | null {

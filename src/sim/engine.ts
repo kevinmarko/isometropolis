@@ -88,6 +88,8 @@ import {
   subjugateVassal,
   toggleWarRelicEquipped,
   triggerInvasionEvent,
+  triggerTrialInvasion,
+  type TrialInvasionResult,
 } from './warfare.ts';
 import {
   WARFARE_PACING_DEFS,
@@ -185,7 +187,6 @@ import {
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
 import { withCanonicalTileShape } from './tileShape.ts';
 import { stepUnitsRealtime } from './units.ts';
-import { bumpStructureRevision } from './structureScan.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
 import {
@@ -1121,6 +1122,11 @@ export class WorldState implements WorldContext {
 
   public triggerInvasion(kind?: InvasionKind): InvasionEvent | null {
     return triggerInvasionEvent(this, kind);
+  }
+
+  /** Miracles-panel trial: like {@link triggerInvasion} but reports whether a raid was already under way. */
+  public triggerTrialInvasion(kind?: InvasionKind): TrialInvasionResult {
+    return triggerTrialInvasion(this, kind);
   }
 
   public getActiveInvasionEvent(): InvasionEvent | null {
@@ -2138,13 +2144,11 @@ export class WorldState implements WorldContext {
       t.elevation > 0
     ) {
       t.structure = 'ruins';
-      bumpStructureRevision();
       t.hp = STRUCTURE_DEFS.ruins.maxHp;
       t.maxHp = STRUCTURE_DEFS.ruins.maxHp;
       t.buildProgress = 100;
     } else {
       t.structure = 'none';
-      bumpStructureRevision();
       t.hp = 0;
       t.maxHp = 0;
       t.buildProgress = 100;
@@ -2443,17 +2447,22 @@ export class WorldState implements WorldContext {
   }
 
   public recalculatePopAndCap(): void {
+    // getCiv() is a linear find; this runs for every built tile, so look civs up by id once (first match wins, as
+    // in getCiv). Agents and residents are counted in recalculatePopulation().
+    const civById = new Map<number, Civilization>();
     for (const civ of this.civs) {
       civ.housingCap = 0;
       civ.population = 0;
       civ.wonderBuilt = false;
+      if (!civById.has(civ.id)) civById.set(civ.id, civ);
     }
 
     for (let y = 0; y < MAP_SIZE; y++) {
       const row = this.tiles[y];
       for (let x = 0; x < MAP_SIZE; x++) {
         const t = row[x];
-        if (t.ownerCivId === null || t.structure === 'none') continue; // most tiles: skip before the zone lookup
+        // Cheap ownership / empty-lot test first: most of the map is unowned wilderness.
+        if (t.ownerCivId === null || t.structure === 'none') continue;
         const isRci = getStructureZoneCategory(t.structure) !== 'none';
         if (!isRci && t.buildProgress < 100) continue;
         if (
@@ -2464,7 +2473,7 @@ export class WorldState implements WorldContext {
         ) {
           continue;
         }
-        const civ = this.getCiv(t.ownerCivId);
+        const civ = civById.get(t.ownerCivId);
         if (!civ) continue;
         const def = STRUCTURE_DEFS[t.structure];
         let houseCap = def.housing;
@@ -2709,7 +2718,6 @@ export class WorldState implements WorldContext {
   }
 
   public stepWorldTick(): { eraAdvanced: boolean } {
-    bumpStructureRevision();
     this.totalTicks++;
     this.advanceCalendars();
 
@@ -2852,7 +2860,6 @@ export class WorldState implements WorldContext {
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
     this.newsFeed = generateCityHeadlines(this);
-    bumpStructureRevision(); // world-tick writers (AI builds, zoning) do not bump themselves
     return { eraAdvanced };
   }
 
@@ -4188,7 +4195,6 @@ export class WorldState implements WorldContext {
       t.isTunnel = true;
       if (t.structure === 'none' || t.structure === 'ruins') {
         t.structure = kind === 'rail' ? 'rail_track' : 'road';
-        bumpStructureRevision();
         t.roadStyle = kind === 'road' ? roadStyle : undefined;
         t.roadCondition = t.roadCondition ?? 100;
         t.buildProgress = 100;
@@ -4221,7 +4227,6 @@ export class WorldState implements WorldContext {
           : 2;
       t.ownerCivId = civId;
       t.structure = isRail ? 'rail_bridge' : bridgeKind === 'drawbridge' ? 'drawbridge' : 'bridge';
-      bumpStructureRevision();
       t.bridgeKind = bridgeKind;
       t.bridgeGroupId = groupId;
       t.roadStyle = this.activeRoadStyle;
@@ -4336,7 +4341,6 @@ export class WorldState implements WorldContext {
           t.hasRailCrossing = true;
         } else {
           t.structure = 'rail_track';
-          bumpStructureRevision();
           t.diagEdges = ((t.diagEdges ?? 0) | diagBits) || undefined;
           t.roadDir = dir;
           t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
@@ -4345,7 +4349,6 @@ export class WorldState implements WorldContext {
         }
       } else {
         t.structure = 'road';
-        bumpStructureRevision();
         t.roadStyle = roadStyle;
         t.roadDir = dir;
         t.diagEdges = ((t.diagEdges ?? 0) | diagBits) || undefined;
@@ -4550,7 +4553,6 @@ export class WorldState implements WorldContext {
           if ((laneX || laneY) && !parallelRoadX && !parallelRoadY) {
             t.ownerCivId = chosen.id;
             t.structure = 'road';
-            bumpStructureRevision();
             t.roadStyle = 'cobble';
             t.structureEra = chosen.era;
             t.level = 1;
@@ -4570,7 +4572,6 @@ export class WorldState implements WorldContext {
         if (t.structure === 'aqueduct' && isWaterPipeEra(chosen.era)) {
           t.waterPipe = true;
           t.structure = 'none';
-          bumpStructureRevision();
           t.hp = 0;
           t.maxHp = 0;
         }
@@ -5105,7 +5106,6 @@ export class WorldState implements WorldContext {
             }
             t.ownerCivId = chosen.id;
             t.structure = 'aqueduct';
-            bumpStructureRevision();
             t.zone = 'none';
             t.zoneDensity = 1;
             t.structureEra = chosen.era;
@@ -5270,7 +5270,6 @@ export class WorldState implements WorldContext {
             if (cell.terrain === 'forest' && st !== 'lumber_camp') cell.terrain = 'grass';
             cell.ownerCivId = chosen.id;
             cell.structure = st;
-            bumpStructureRevision();
             cell.breached = false;
             cell.blockaded = false;
             cell.zone = monument || st === 'cargo_seaport' ? 'none' : getStructureZoneCategory(st);
@@ -5439,7 +5438,6 @@ export class WorldState implements WorldContext {
           }
           t.ownerCivId = chosen.id;
           t.structure = st;
-          bumpStructureRevision();
           t.waterPipe = preservedPipe || undefined;
           if (!isBridge && !isTunnel) {
             t.hasSubwayStation = preservedSubwayStation;
@@ -5539,7 +5537,6 @@ export class WorldState implements WorldContext {
         }
         t.ownerCivId = chosen.id;
         t.structure = st;
-        bumpStructureRevision();
         t.breached = false;
         t.blockaded = false;
         if (st === 'drawbridge') {
@@ -6536,6 +6533,8 @@ export class WorldState implements WorldContext {
       borderConnections: this.borderConnections,
       activeDilemma: this.activeDilemma,
       resolvedDilemmaIds: this.resolvedDilemmaIds,
+      // Rival-news bookkeeping (what was already announced). Plain JSON; older saves lack it and start fresh.
+      rivalNews: this.rivalNews,
       pendingPetition: this.pendingPetition,
       pendingPeaceOffer: this.pendingPeaceOffer,
       activeScenario: this.activeScenario,

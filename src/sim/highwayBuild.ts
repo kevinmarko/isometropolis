@@ -16,7 +16,6 @@
 import { STRUCTURE_DEFS, getEffectiveRoadStyle } from './constants.ts';
 import type { CardinalDir8, Civilization, Coord, EraId, Tile, WorldContext } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
-import { bumpStructureRevision } from './structureScan.ts';
 
 export const DIR8_VEC: Record<CardinalDir8, readonly [number, number]> = {
   0: [0, -1],
@@ -79,7 +78,6 @@ export function stampHighwayRamp(
   const def = STRUCTURE_DEFS.highway_ramp;
   t.ownerCivId = civId;
   t.structure = 'highway_ramp';
-  bumpStructureRevision();
   t.structureEra = era;
   t.level = 1;
   t.maxHp = Math.round(def.maxHp * (1 + (era - 1) * 0.35));
@@ -505,7 +503,6 @@ export function applyElevatedBypass(
       if (t.terrain === 'forest') t.terrain = 'grass';
       t.ownerCivId = civId;
       t.structure = 'road';
-      bumpStructureRevision();
       t.roadStyle = style && style !== 'highway' && style !== 'highway_elevated' ? style : 'cobble';
       t.structureEra = era;
       t.level = 1;
@@ -695,7 +692,6 @@ export function stampInterchange(
       if (c.terrain === 'forest') c.terrain = 'grass';
       c.ownerCivId = civId;
       c.structure = 'highway_interchange';
-      bumpStructureRevision();
       c.structureEra = era;
       c.level = 1;
       c.maxHp = hp;
