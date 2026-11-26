@@ -502,6 +502,9 @@ describe('AI rivalry: new-game grace and peace offers', () => {
     return a;
   }
 
+  // The 120-tick "default showcase sees no war on the player" run moved to showcasePacing.test.ts, where it shares
+  // one simulation with the showcase raid-pacing check.
+
   it('a token gift or envoy does not end a war the AI is winning, but still raises trust', () => {
     const { w, civ } = warArena();
     for (let i = 0; i < AI_RIVALRY_CFG.minWarTicks + 2; i++) tick(w, false);
