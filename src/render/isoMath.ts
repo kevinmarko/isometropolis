@@ -14,7 +14,9 @@ import type { TerrainMeshCache, ViewTileCorners } from './terrainMesh.ts';
  * The 3D renderer exaggerates natural relief (terrainField liftRelief), so it supplies the rendered
  * surface heights here; the 2D renderer leaves it undefined and the linear mesh corners are used.
  */
-export type ViewCornerProvider = (tiles: Tile[][], tx: number, ty: number, rot: CameraRotation) => ViewTileCorners;
+/** Ground corners plus, for tiles carrying a raised deck (bridge, elevated highway/rail, ramp), the drawn deck-top corners. */
+export type PickTileCorners = ViewTileCorners & { deck?: { hN: number; hE: number; hS: number; hW: number } };
+export type ViewCornerProvider = (tiles: Tile[][], tx: number, ty: number, rot: CameraRotation) => PickTileCorners;
 
 export const MIN_ZOOM = 0.13;
 export const MAX_ZOOM = 2.8;
@@ -207,6 +209,20 @@ export function screenToTileElevated(
     const top = tileToScreenElevated(t.x, t.y, t.elevation, cam, viewportW, viewportH);
     if (mesh) {
       const corners = cornerProvider ? cornerProvider(tiles, t.x, t.y, rot) : mesh.getViewTileCorners(tiles, t.x, t.y, rot);
+      const deck = (corners as PickTileCorners).deck;
+      if (deck) {
+        // A raised deck is drawn above the ground; test its top face first (this tile sorts in front of
+        // the tiles behind it that the lifted deck overlaps on screen) so the visible deck wins.
+        const dN: [number, number] = [top.x, top.y + (t.elevation - deck.hN) * ELEVATION_PX * z];
+        const dE: [number, number] = [top.x + hw, top.y + hh + (t.elevation - deck.hE) * ELEVATION_PX * z];
+        const dS: [number, number] = [top.x, top.y + TILE_H * z + (t.elevation - deck.hS) * ELEVATION_PX * z];
+        const dW: [number, number] = [top.x - hw, top.y + hh + (t.elevation - deck.hW) * ELEVATION_PX * z];
+        const deckHit =
+          Math.abs(deck.hN - deck.hS) <= Math.abs(deck.hE - deck.hW)
+            ? pointInTri(sx, sy, dN, dE, dS) || pointInTri(sx, sy, dN, dS, dW)
+            : pointInTri(sx, sy, dN, dE, dW) || pointInTri(sx, sy, dE, dS, dW);
+        if (deckHit) return { tx: t.x, ty: t.y };
+      }
       const pN: [number, number] = [top.x, top.y + (t.elevation - corners.hN) * ELEVATION_PX * z];
       const pE: [number, number] = [top.x + hw, top.y + hh + (t.elevation - corners.hE) * ELEVATION_PX * z];
       const pS: [number, number] = [top.x, top.y + TILE_H * z + (t.elevation - corners.hS) * ELEVATION_PX * z];

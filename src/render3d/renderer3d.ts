@@ -51,6 +51,7 @@ import {
 } from './terrainField.ts';
 import { buildWaterChunk, getWaterMaterial } from './water3d.ts';
 import { buildRoadsChunk } from './roads3d.ts';
+import { getRoadDeckHeightAt } from './roads/splines.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
 import { NEIGHBOURHOOD_HALO, neighbourhoodSig } from './buildings/neighbourhoodSig.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
@@ -378,6 +379,43 @@ export function surfaceViewTileCorners(
   ty: number,
   rot: CameraRotation,
   cache: SurfaceCornerCache | null = surfaceCornerCache
+): ViewTileCorners & { deck?: { hN: number; hE: number; hS: number; hW: number } } {
+  const ground = groundViewTileCorners(mesh, tiles, tx, ty, rot, cache);
+  const t = tiles[ty]?.[tx];
+  if (!t || !carriesRaisedDeck(t)) return ground;
+  // Drawn deck-top corners (same sampler the renderer and traffic use), in elevation levels, view-rotated.
+  const e = 1e-3;
+  const d00 = getRoadDeckHeightAt(mesh, tiles, tx + e, ty + e) / ELEV_UNIT;
+  const d10 = getRoadDeckHeightAt(mesh, tiles, tx + 1 - e, ty + e) / ELEV_UNIT;
+  const d11 = getRoadDeckHeightAt(mesh, tiles, tx + 1 - e, ty + 1 - e) / ELEV_UNIT;
+  const d01 = getRoadDeckHeightAt(mesh, tiles, tx + e, ty + 1 - e) / ELEV_UNIT;
+  let deck = { hN: d00, hE: d10, hS: d11, hW: d01 };
+  if (rot === 1) deck = { hN: d01, hE: d00, hS: d10, hW: d11 };
+  else if (rot === 2) deck = { hN: d11, hE: d01, hS: d00, hW: d10 };
+  else if (rot === 3) deck = { hN: d10, hE: d11, hS: d01, hW: d00 };
+  return { ...ground, deck };
+}
+
+/** Tiles whose road/rail surface is drawn on a raised deck rather than on the ground. */
+function carriesRaisedDeck(t: Tile): boolean {
+  if (t.tunnelTube || t.isTunnel) return false;
+  return (
+    t.structure === 'bridge' ||
+    t.structure === 'drawbridge' ||
+    t.structure === 'rail_bridge' ||
+    t.structure === 'highway_ramp' ||
+    t.structure === 'highway_interchange' ||
+    t.elevatedDeck !== undefined
+  );
+}
+
+function groundViewTileCorners(
+  mesh: TerrainMeshCache,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  rot: CameraRotation,
+  cache: SurfaceCornerCache | null
 ): ViewTileCorners {
   const t = tiles[ty]?.[tx];
   let h00: number, h10: number, h11: number, h01: number;
