@@ -139,8 +139,36 @@ import {
   getTotalBondDebt,
   issueBond,
   payoffBond,
+  refinanceBond,
   tickBondsForCiv,
 } from './finance.ts';
+import {
+  cloneMacroCycle,
+  createInitialMacroCycle,
+  depositReserveFund,
+  normalizeTaxPolicy,
+  stepMacroEconomyTick,
+  stepReserveFundTick,
+  syncEffectiveTaxRate,
+  withdrawReserveFund,
+} from './macroFinance.ts';
+import {
+  cloneNeighborhoodReport,
+  triggerDistrictRenewalGrant,
+} from './neighborhoods.ts';
+import {
+  EMERGENCY_MODE_DEFS,
+  cloneHazardReport,
+  isValidEmergencyResponseMode,
+} from './disasters.ts';
+import {
+  cloneColonyCharters,
+  evaluateColonyChartersTick,
+  executeEnvoyMission,
+  listManageableColonies,
+  setColonyCharter,
+  toggleTradeSanction,
+} from './envoysAndCharters.ts';
 import { SCENARIO_DEFS, evaluateScenarioProgress, initScenarioOnWorld } from './scenarios.ts';
 import {
   applyTerraformTool,
@@ -171,6 +199,12 @@ import {
   CityDistrict,
   CityOrdinanceId,
   CivDoctrine,
+  ColonyCharterAssignment,
+  ColonyCharterKind,
+  EmergencyResponseMode,
+  EnvoyMissionKind,
+  MacroCycleState,
+  TaxPolicy,
   CivicDilemma,
   Civilization,
   CommuteStats,
@@ -495,6 +529,7 @@ export class WorldState implements WorldContext {
   public pendingScoutAlert: ScoutWarningAlert | null = null;
   public lastScoutResolvedTick: number | undefined;
   public lastInvasionEndTick: number | undefined;
+  public macroCycle: MacroCycleState = createInitialMacroCycle();
   public victory: VictoryRecord | null = null;
   public borderConnections: BorderEdgeConnection[] = [];
   public pendingDilemmas: CivicDilemma[] = [];
@@ -1034,7 +1069,6 @@ export class WorldState implements WorldContext {
       chosen?.capital ?? undefined
     );
     this.newsFeed = generateCityHeadlines(this);
-    this.markAllRenderDirty();
     return this.warfarePacingMode;
   }
 
@@ -1330,6 +1364,103 @@ export class WorldState implements WorldContext {
 
   public retireMunicipalBond(bondId: string): { ok: boolean; reason?: string } {
     return payoffBond(this, bondId);
+  }
+
+  public refinanceMunicipalBond(bondId: string): {
+    ok: boolean;
+    newRatePct?: number;
+    closingFeeGold?: number;
+    savingsPerTick?: number;
+    reason?: string;
+  } {
+    const sys = evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true }).get(
+      this.chosenCivId
+    );
+    return refinanceBond(this, bondId, sys);
+  }
+
+  public setTaxPolicy(partial: Partial<TaxPolicy>, civId = this.chosenCivId): TaxPolicy {
+    const civ = this.getCiv(civId) ?? this.getChosenCiv();
+    const cur = normalizeTaxPolicy(civ.taxPolicy, civ.taxRate ?? 9);
+    civ.taxPolicy = normalizeTaxPolicy({ ...cur, ...partial }, civ.taxRate ?? 9);
+    const synced = syncEffectiveTaxRate(civ);
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    return synced;
+  }
+
+  public depositToReserve(
+    amount: number,
+    civId = this.chosenCivId
+  ): { ok: boolean; balance: number; reason?: string } {
+    return depositReserveFund(this, amount, civId);
+  }
+
+  public withdrawFromReserve(
+    amount: number,
+    civId = this.chosenCivId
+  ): { ok: boolean; balance: number; reason?: string } {
+    return withdrawReserveFund(this, amount, civId);
+  }
+
+  public setEmergencyResponseMode(
+    mode: EmergencyResponseMode,
+    civId = this.chosenCivId
+  ): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ || !isValidEmergencyResponseMode(mode)) return false;
+    civ.emergencyMode = mode;
+    const def = EMERGENCY_MODE_DEFS[mode];
+    this.addChronicle(
+      `${civ.name} set emergency response to ${def.label}.`,
+      mode === 'standby' ? 'info' : 'warn',
+      civ.capital ?? undefined
+    );
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    return true;
+  }
+
+  public triggerDistrictRenewal(
+    districtId: number,
+    civId = this.chosenCivId
+  ): { ok: boolean; clearedTiles: number; goldCost: number; reason?: string } {
+    const res = triggerDistrictRenewalGrant(this, districtId, civId);
+    if (res.ok) {
+      evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    }
+    return res;
+  }
+
+  public dispatchEnvoyMission(
+    targetCivId: number,
+    mission: EnvoyMissionKind,
+    actorCivId = this.chosenCivId
+  ) {
+    return executeEnvoyMission(this, targetCivId, mission, actorCivId);
+  }
+
+  public toggleRivalSanction(
+    targetCivId: number,
+    actorCivId = this.chosenCivId
+  ): { ok: boolean; sanctionActive: boolean; reason?: string } {
+    const res = toggleTradeSanction(this, targetCivId, actorCivId);
+    if (res.ok) {
+      this.worldTension = evaluateWorldTension(this);
+    }
+    return res;
+  }
+
+  public assignColonyCharter(
+    key: string,
+    kind: ColonyCharterKind,
+    civId = this.chosenCivId
+  ): { ok: boolean; reason?: string } {
+    return setColonyCharter(this, key, kind, civId);
+  }
+
+  public getManageableColonies(civId = this.chosenCivId): ColonyCharterAssignment[] {
+    const civ = this.getCiv(civId);
+    if (!civ) return [];
+    return listManageableColonies(this, civ);
   }
 
   public startScenario(scenarioId: ScenarioId): ActiveScenarioState {
@@ -2329,6 +2460,7 @@ export class WorldState implements WorldContext {
       this.addFaith(2.5 * chosenDeityMods.faithRateMult * chosenCouncilFaithMult);
     }
 
+    this.macroCycle = stepMacroEconomyTick(this);
     stepElementsTick(this);
     const { eraAdvanced, systemsByCiv } = stepCivilizationsTick(this);
     stepVassalTributeTick(this);
@@ -2378,6 +2510,8 @@ export class WorldState implements WorldContext {
         }
       }
       const sys = systemsByCiv.get(civ.id);
+      stepReserveFundTick(civ);
+      evaluateColonyChartersTick(this, civ);
       tickBondsForCiv(civ, sys);
       civ.creditRating = computeCreditRating(civ, sys);
       tickActiveCharterBuffs(civ);
@@ -5420,6 +5554,15 @@ export class WorldState implements WorldContext {
           ? c.gridPriorityMode
           : 'balanced',
         utilityPeakReport: c.utilityPeakReport ? { ...c.utilityPeakReport } : undefined,
+        neighborhoodReport: cloneNeighborhoodReport(c.neighborhoodReport),
+        emergencyMode: isValidEmergencyResponseMode(c.emergencyMode) ? c.emergencyMode : 'standby',
+        hazardReport: cloneHazardReport(c.hazardReport),
+        substationOutageTicks:
+          typeof c.substationOutageTicks === 'number' ? c.substationOutageTicks : 0,
+        taxPolicy: c.taxPolicy ? { ...c.taxPolicy } : undefined,
+        reserveFundGold: typeof c.reserveFundGold === 'number' ? c.reserveFundGold : 0,
+        envoyPrestigeCount: typeof c.envoyPrestigeCount === 'number' ? c.envoyPrestigeCount : 0,
+        colonyCharters: cloneColonyCharters(c.colonyCharters),
       })),
       units: this.units.map((u) => ({ ...u })),
       weather: this.weather.map((w) => ({ ...w })),
@@ -5454,6 +5597,7 @@ export class WorldState implements WorldContext {
       pendingScoutAlert: this.pendingScoutAlert ? { ...this.pendingScoutAlert } : null,
       lastScoutResolvedTick: this.lastScoutResolvedTick,
       lastInvasionEndTick: this.lastInvasionEndTick,
+      macroCycle: cloneMacroCycle(this.macroCycle),
       victory: this.victory ? { ...this.victory } : null,
       borderConnections: this.borderConnections.map((bc) => ({ ...bc })),
       activeDilemma: this.activeDilemma
@@ -5690,6 +5834,23 @@ export class WorldState implements WorldContext {
           ? c.gridPriorityMode
           : 'balanced',
         utilityPeakReport: c.utilityPeakReport ? { ...c.utilityPeakReport } : undefined,
+        neighborhoodReport: cloneNeighborhoodReport(c.neighborhoodReport),
+        emergencyMode: isValidEmergencyResponseMode(c.emergencyMode) ? c.emergencyMode : 'standby',
+        hazardReport: cloneHazardReport(c.hazardReport),
+        substationOutageTicks:
+          typeof c.substationOutageTicks === 'number' && Number.isFinite(c.substationOutageTicks)
+            ? Math.max(0, Math.floor(c.substationOutageTicks))
+            : 0,
+        taxPolicy: c.taxPolicy ? normalizeTaxPolicy(c.taxPolicy, c.taxRate ?? 9) : undefined,
+        reserveFundGold:
+          typeof c.reserveFundGold === 'number' && Number.isFinite(c.reserveFundGold)
+            ? Math.max(0, Number(c.reserveFundGold.toFixed(2)))
+            : 0,
+        envoyPrestigeCount:
+          typeof c.envoyPrestigeCount === 'number' && Number.isFinite(c.envoyPrestigeCount)
+            ? Math.max(0, Math.floor(c.envoyPrestigeCount))
+            : 0,
+        colonyCharters: cloneColonyCharters(c.colonyCharters),
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
       };
     });
@@ -5785,6 +5946,7 @@ export class WorldState implements WorldContext {
     this.pendingScoutAlert = snap.pendingScoutAlert ? { ...snap.pendingScoutAlert } : null;
     this.lastScoutResolvedTick = snap.lastScoutResolvedTick;
     this.lastInvasionEndTick = snap.lastInvasionEndTick;
+    this.macroCycle = cloneMacroCycle(snap.macroCycle) ?? createInitialMacroCycle();
     this.worldTension = snap.worldTension ? { ...snap.worldTension } : undefined;
     this.activeScenario = snap.activeScenario
       ? {
@@ -5985,6 +6147,9 @@ export class WorldState implements WorldContext {
         if (t.bottleneckDelaySec !== undefined) setExtra('bd', t.bottleneckDelaySec);
         if (t.dirFlow !== undefined) setExtra('df', t.dirFlow);
         if (t.hasWaterfall) setExtra('wf', 1);
+        if (t.builtYear !== undefined) setExtra('by', t.builtYear);
+        if (t.blightLevel) setExtra('blt', t.blightLevel);
+        if (t.floodTimer) setExtra('flt', t.floodTimer);
 
         const hasExtra = extra !== null ? 1 : 0;
         if (hasExtra) {
@@ -6042,6 +6207,7 @@ export class WorldState implements WorldContext {
       pendingScoutAlert: this.pendingScoutAlert,
       lastScoutResolvedTick: this.lastScoutResolvedTick,
       lastInvasionEndTick: this.lastInvasionEndTick,
+      macroCycle: cloneMacroCycle(this.macroCycle),
       victory: this.victory,
       borderConnections: this.borderConnections,
       activeDilemma: this.activeDilemma,
@@ -6183,6 +6349,9 @@ export class WorldState implements WorldContext {
           if (ex.bd !== undefined) t.bottleneckDelaySec = ex.bd as number;
           if (ex.df !== undefined) t.dirFlow = ex.df as [number, number, number, number];
           if (ex.wf) t.hasWaterfall = true;
+          if (ex.by !== undefined) t.builtYear = ex.by as number;
+          if (ex.blt !== undefined) t.blightLevel = ex.blt as number;
+          if (ex.flt !== undefined) t.floodTimer = ex.flt as number;
         }
 
         row[x] = t;

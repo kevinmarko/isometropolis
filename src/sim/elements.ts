@@ -1,4 +1,6 @@
 import { ERA_DEFS, STRUCTURE_DEFS } from './constants.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
+import { stepCascadingDisastersTick } from './disasters.ts';
 import {
   Coord,
   ElevationLevel,
@@ -971,6 +973,8 @@ export function stepWeatherRealtime(ctx: WorldContext, dt: number, highlightDt =
 export function stepElementsTick(ctx: WorldContext): void {
   const newLavaCoords: Array<{ x: number; y: number; elev: ElevationLevel; age: number }> = [];
   const newFireCoords: Coord[] = [];
+  const burningIndustrialTiles: Tile[] = [];
+  const disastersOn = isCrisisEnabled(ctx, 'disasters');
   let structureDamaged = false;
 
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -978,6 +982,10 @@ export function stepElementsTick(ctx: WorldContext): void {
       const t = ctx.tiles[y][x];
       if (t.blessedTimer > 0) {
         t.blessedTimer = Math.max(0, t.blessedTimer - 1);
+      }
+      if ((t.floodTimer ?? 0) > 0) {
+        t.floodTimer = disastersOn ? Math.max(0, (t.floodTimer ?? 0) - 1) : 0;
+        ctx.markTileDirty?.(x, y);
       }
 
       if (t.onFire > 0) {
@@ -988,6 +996,14 @@ export function stepElementsTick(ctx: WorldContext): void {
             ctx.destroyStructureAt(x, y, true);
             structureDamaged = true;
           }
+        }
+        if (
+          t.onFire > 0 &&
+          (t.structure === 'factory' ||
+            t.structure === 'power_plant' ||
+            t.structure === 'substation')
+        ) {
+          burningIndustrialTiles.push(t);
         }
         if (t.onFire === 0 && t.terrain === 'forest') {
           t.terrain = 'scorched';
@@ -1107,11 +1123,23 @@ export function stepElementsTick(ctx: WorldContext): void {
   for (const nf of newFireCoords) {
     const t = ctx.tiles[nf.y][nf.x];
     t.onFire = Math.max(t.onFire, 5);
+    if (
+      t.structure === 'factory' ||
+      t.structure === 'power_plant' ||
+      t.structure === 'substation'
+    ) {
+      burningIndustrialTiles.push(t);
+    }
   }
 
   if (structureDamaged) {
     ctx.recalculatePopAndCap();
   }
+
+  stepCascadingDisastersTick(ctx, {
+    tilesFloodCleared: !disastersOn,
+    burningTiles: burningIndustrialTiles,
+  });
 }
 
 export function computeAreaDisc(center: Coord, radius: number): Coord[] {

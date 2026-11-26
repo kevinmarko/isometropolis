@@ -48,6 +48,8 @@ import {
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
 import { getNightOwlCommercialMultiplier } from './transitEconomics.ts';
+import { canRedevelopTile } from './neighborhoods.ts';
+import { getActiveSanctionEffects } from './envoysAndCharters.ts';
 import { AI_HIGHWAY_CFG, aiBuildElevatedHighway, aiBuildInterchange, importGoldNeeded, payWithImports } from './highwayBuild.ts';
 import {
   Civilization,
@@ -831,7 +833,7 @@ function processZonesForCiv(
             targetTier,
           });
         }
-      } else if (!t.historic && REDEVELOPABLE_RCI.has(t.structure) && t.buildProgress >= 100) {
+      } else if (canRedevelopTile(ctx, t) && REDEVELOPABLE_RCI.has(t.structure) && t.buildProgress >= 100) {
         const curCat = getStructureZoneCategory(t.structure);
         const curTier = getStructureDensityTier(t.structure);
         const { w: curW, h: curH } = getMultiTileSize(t);
@@ -1055,7 +1057,7 @@ function processZonesForCiv(
               cell.ownerCivId !== civ.id ||
               cell.zone !== t.zone ||
               cell.elevation !== t.elevation ||
-              cell.historic ||
+              !canRedevelopTile(ctx, cell) ||
               cell.onFire > 0 ||
               cell.plagueTimer > 0 ||
               cell.zoneDensity < effectiveTier
@@ -1619,6 +1621,7 @@ export interface CivStructureCounts {
   cathedrals: number;
   skyNeedles: number;
   servicePlazas: number;
+  substations: number;
   /** Gold the civ's highway service plazas earn this tick from passing motorway traffic. */
   servicePlazaGold: number;
   bikeStreets: number;
@@ -1709,6 +1712,7 @@ export function createEmptyCounts(): CivStructureCounts {
     cathedrals: 0,
     skyNeedles: 0,
     servicePlazas: 0,
+    substations: 0,
     servicePlazaGold: 0,
     bikeStreets: 0,
     dirtRuralBonus: 0,
@@ -1853,6 +1857,7 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.parks++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.6;
   } else if (t.structure === 'power_plant') c.powerPlants++;
+  else if (t.structure === 'substation') c.substations++;
   else if (t.structure === 'transit_depot') c.transitDepots++;
   else if (t.structure === 'metro_station') {
     // Counted independently via hasSubwayStation check below
@@ -2039,6 +2044,11 @@ function computeRawYields(
       poweredPct: sys.poweredPct,
     });
   const labor = sys.crossCivLabor ?? civ.crossCivLabor;
+  const sanctions = getActiveSanctionEffects(civ);
+  const macroSeaportMult = ctx.macroCycle?.seaportGoldMult ?? 1.0;
+  const macroOfficeMult = ctx.macroCycle?.officeGoldMult ?? 1.0;
+  const macroHarvestMult = ctx.macroCycle?.harvestMult ?? 1.0;
+  const heritageTourismMult = civ.neighborhoodReport?.tourismHeritageMult ?? 1.0;
   const seaportReport =
     sys.seaportExport ??
     computeSeaportExportReport(
@@ -2048,7 +2058,9 @@ function computeRawYields(
       sys.goodsDemanded,
       deityMods.seaportGoldMult *
         (stat.hasPoseidonHarbor ? 1.25 : 1.0) *
-        (civ.seaportCharterMult ?? 1.0)
+        (civ.seaportCharterMult ?? 1.0) *
+        macroSeaportMult *
+        sanctions.exportDragMult
     );
 
   let contractGold = 0;
@@ -2064,7 +2076,8 @@ function computeRawYields(
   const harvestBase =
     (stat.farmLevels * (2.6 + civ.era * 0.5) + stat.agriFoodBonus + stat.dirtRuralBonus * 0.65) *
     seasonMods.harvestMult *
-    deityMods.harvestMult;
+    deityMods.harvestMult *
+    macroHarvestMult;
   const food =
     1.5 +
     harvestBase +
@@ -2078,7 +2091,11 @@ function computeRawYields(
   const netFood = food - foodConsumed;
 
   const gridIndMult = civ.utilityPeakReport?.industrialOutputMult ?? 1.0;
-  const indOutputMult = nightMods.industrialDayMult * deityMods.goodsOutputMult * gridIndMult;
+  const indOutputMult =
+    nightMods.industrialDayMult *
+    deityMods.goodsOutputMult *
+    gridIndMult *
+    sanctions.domesticIndustryMult;
   const wood =
     (1.2 +
       stat.mills * 3.0 +
@@ -2114,7 +2131,7 @@ function computeRawYields(
       stat.taverns * 2.4 +
       stat.banks * 4.5 +
       stat.emporiums * 6.5 +
-      stat.offices * 5.8 +
+      stat.offices * 5.8 * macroOfficeMult +
       stat.trainStations * 3.4 +
       stat.grandCentrals * 7.5 +
       stat.stockExchanges * 9.0 +
@@ -2122,12 +2139,12 @@ function computeRawYields(
       stat.plazaComGoldBonus +
       stat.cobbleMarketBonus +
       stat.techBonus +
-      stat.tourismGoldBonus +
+      stat.tourismGoldBonus * heritageTourismMult +
       stat.postOffices * 2.6 +
-      stat.museums * 4.5 +
+      stat.museums * 4.5 * heritageTourismMult +
       stat.skyNeedles * 5.0 +
       stat.servicePlazaGold +
-      borderTourismGold) *
+      borderTourismGold * heritageTourismMult) *
     staffing *
     retail *
     powerBoost *
@@ -2171,11 +2188,13 @@ function computeRawYields(
   const dealsEff = computeActiveDealsEffects(civ);
   const regionalCompGold = civ.regionalCompetition?.competitionGoldPerTick ?? 0;
   const peakingFuelCost = civ.utilityPeakReport?.peakingFuelCostGold ?? 0;
+  const rawMobilizationCost = civ.hazardReport?.mobilizationUpkeepGold ?? 0;
+  const mobilizationCost = civ.gold >= rawMobilizationCost ? rawMobilizationCost : 0;
   const baseNetGold =
     commercialGold +
     industrialAndCivicGold +
     tradeGold +
-    seaportReport.goldPerTick +
+    seaportReport.goldPerTick * macroSeaportMult * sanctions.exportDragMult +
     contractGold +
     (labor?.netWageTaxGold ?? 0) +
     regionalCompGold +
@@ -2187,11 +2206,11 @@ function computeRawYields(
     sys.taxGoldPerTick * exchangeGoldMult * factionMods.comTaxGoldMult -
     sys.ordinanceUpkeepPerTick +
     (civ.wonderBuilt ? 6 : 0);
-  // Peaking fuel is charged after the +0.2 income floor so it really draws on the treasury
-  // (gridCrises only bills it when civ.gold can cover it).
+  // Peaking fuel and emergency mobilization are charged after the +0.2 income floor so they draw on the treasury.
   const gold =
     Math.max(0.2, baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold) -
-    peakingFuelCost;
+    peakingFuelCost -
+    mobilizationCost;
   const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth');
   const lore =
     (1.6 +
@@ -3295,6 +3314,16 @@ export function chooseAiBuild(
       : AI_GROWTH_CFG.farmCap;
   pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
   pick(housingKind, nearCap && housingTurn);
+  // Urgent Era 3+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
+  pick('power_plant', cpu && era >= 3 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
+  pick(
+    'substation',
+    cpu &&
+      era >= 3 &&
+      stat.powerPlants >= 1 &&
+      (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 82 &&
+      own('substation', stat.substations) < 4
+  );
   pick('lumber_camp', have('lumber_camp', stat.mills) < tgt('lumberCamp'));
   pick('workshop', have('workshop', stat.workshops) < tgt('workshop'));
   pick('granary', have('granary', stat.granaries) < tgt('granary') && stat.farms >= 2);
@@ -3329,7 +3358,7 @@ export function chooseAiBuild(
     'power_plant',
     (era >= 1 && stat.powerPlants < 1 && totalHousing + stat.factories + stat.workshops >= 6) ||
       (era >= 2 &&
-        sys.poweredPct < 82 &&
+        (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
         have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14))
   );
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
@@ -3772,14 +3801,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       }
 
       // Gradually modernize existing buildings after Era upgrade (preserving historic-locked facades)
-      if (!t.historic && t.structureEra < civ.era && ctx.rng() < 0.08) {
+      if (canRedevelopTile(ctx, t) && t.structureEra < civ.era && ctx.rng() < 0.08) {
         t.structureEra = civ.era;
       }
     }
   }
 
   // Plague propagation & Density Upgrades (house, farm, market -> level 1..3)
-  const systemsByCiv = evaluateCitySystems(ctx);
+  const systemsByCiv = evaluateCitySystems(ctx, { advanceNeighborhoodTick: true });
   const widenedRoadCivs = new Set<number>();
 
   for (let li = 0; li < loop2Candidates.length; li++) {

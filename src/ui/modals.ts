@@ -20,6 +20,7 @@ import {
   getUnitVeterancyRank,
 } from '../sim/constants.ts';
 import {
+  DISTRICT_POLICY_DEFS,
   DISTRICT_SPEC_DEFS,
   DISTRICT_THEME_DEFS,
   computeDistrictSummaries,
@@ -44,7 +45,34 @@ import {
   formatFactionStatusLabel,
   isDilemmaChoiceAffordable,
 } from '../sim/factions.ts';
-import { BOND_TIERS, computeCreditRating, getTotalBondDebt } from '../sim/finance.ts';
+import {
+  BOND_TIERS,
+  canRefinanceBond,
+  computeCreditRating,
+  getEffectiveBondInterestPct,
+  getTotalBondDebt,
+} from '../sim/finance.ts';
+import {
+  MACRO_CYCLE_DEFS,
+  createInitialMacroCycle,
+  normalizeTaxPolicy,
+} from '../sim/macroFinance.ts';
+import {
+  DISTRICT_RENEWAL_GRANT_GOLD_COST,
+  evaluateNeighborhoods,
+  formatNeighborhoodStatusLabel,
+} from '../sim/neighborhoods.ts';
+import {
+  EMERGENCY_MODE_DEFS,
+  EMERGENCY_MODE_ORDER,
+  evaluateHazardResilience,
+} from '../sim/disasters.ts';
+import {
+  COLONY_CHARTER_DEFS,
+  COLONY_CHARTER_ORDER,
+  ENVOY_MISSION_DEFS,
+  ENVOY_MISSION_ORDER,
+} from '../sim/envoysAndCharters.ts';
 import { SCENARIO_DEFS, SCENARIO_ORDER } from '../sim/scenarios.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -68,6 +96,12 @@ import {
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
 import { CRISIS_DEFS, CRISIS_KINDS, anyCrisisDisabled, isCrisisEnabled } from '../sim/crisisSettings.ts';
+import type {
+  ColonyCharterKind,
+  EmergencyResponseMode,
+  EnvoyMissionKind,
+  TaxPolicy,
+} from '../types.ts';
 import {
   BridgeKind,
   BusinessDealId,
@@ -396,7 +430,24 @@ export class ModalsController {
     });
 
     this.districtEditor.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-congestion-tier]');
+      const target = e.target as HTMLElement | null;
+      if (!target || typeof target.closest !== 'function') return;
+      const renewBtn = target.closest<HTMLButtonElement>('button[data-district-renewal]');
+      if (renewBtn) {
+        const activeId = Number(this.districtSelect.value);
+        if (!activeId) return;
+        const state = this.deps.getState();
+        const res = state.triggerDistrictRenewal(activeId);
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          res.ok
+            ? `Awarded District Renewal Grant (-${res.goldCost}🪙 · ${res.clearedTiles} tiles revitalized).`
+            : res.reason,
+          res.ok ? 'blessing' : 'click'
+        );
+        return;
+      }
+      const btn = target.closest<HTMLButtonElement>('button[data-congestion-tier]');
       if (!btn) return;
       const tier = btn.dataset.congestionTier as CongestionPricingTier | undefined;
       const activeId = Number(this.districtSelect.value);
@@ -412,7 +463,9 @@ export class ModalsController {
     });
 
     this.cityFinanceBody?.addEventListener('click', (e) => {
-      const issueBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-bond-issue]');
+      const target = e.target as HTMLElement | null;
+      if (!target || typeof target.closest !== 'function') return;
+      const issueBtn = target.closest<HTMLButtonElement>('button[data-bond-issue]');
       if (issueBtn?.dataset.bondIssue) {
         const tier = issueBtn.dataset.bondIssue as MunicipalBond['tier'];
         const state = this.deps.getState();
@@ -424,18 +477,76 @@ export class ModalsController {
         );
         return;
       }
-      const payBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-bond-payoff]');
+      const refiBtn = target.closest<HTMLButtonElement>('button[data-bond-refinance]');
+      if (refiBtn?.dataset.bondRefinance) {
+        const state = this.deps.getState();
+        const res = state.refinanceMunicipalBond(refiBtn.dataset.bondRefinance);
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          res.ok
+            ? `Refinanced bond to ${res.newRatePct}% (-${res.savingsPerTick?.toFixed(2)}🪙/t saved · ${res.closingFeeGold}🪙 fee).`
+            : res.reason,
+          res.ok ? 'blessing' : 'click'
+        );
+        return;
+      }
+      const payBtn = target.closest<HTMLButtonElement>('button[data-bond-payoff]');
       if (payBtn?.dataset.bondPayoff) {
         const state = this.deps.getState();
         const res = state.retireMunicipalBond(payBtn.dataset.bondPayoff);
         this.renderCityHall();
         this.deps.onStateMutated(res.ok ? 'Retired municipal bond early.' : res.reason, 'click');
+        return;
+      }
+      const resBtn = target.closest<HTMLButtonElement>('button[data-reserve-op]');
+      if (resBtn?.dataset.reserveOp) {
+        const state = this.deps.getState();
+        const op = resBtn.dataset.reserveOp;
+        const res =
+          op === 'deposit' ? state.depositToReserve(100) : state.withdrawFromReserve(100);
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          res.ok
+            ? `${op === 'deposit' ? 'Deposited 100🪙 into' : 'Withdrew from'} Sovereign Reserve (Balance: ${Math.round(res.balance)}🪙).`
+            : res.reason,
+          res.ok ? 'blessing' : 'click'
+        );
+        return;
+      }
+      const taxBtn = target.closest<HTMLButtonElement>('button[data-tax-field]');
+      if (taxBtn?.dataset.taxField) {
+        const field = taxBtn.dataset.taxField as keyof TaxPolicy;
+        const delta = Number(taxBtn.dataset.taxDelta ?? 0);
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        const cur = normalizeTaxPolicy(chosen.taxPolicy, chosen.taxRate ?? 9);
+        const updated = state.setTaxPolicy({ [field]: cur[field] + delta });
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          `Updated tax schedule (R ${updated.residentialTaxPct}% · C ${updated.commercialTaxPct}% · I ${updated.industrialTaxPct}% · LVT ${updated.landValueTaxPct}%).`,
+          'click'
+        );
       }
     });
 
     this.cityDialog.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
       if (!target || typeof target.closest !== 'function') return;
+
+      const emergBtn = target.closest<HTMLButtonElement>('button[data-emergency-mode]');
+      if (emergBtn?.dataset.emergencyMode) {
+        const mode = emergBtn.dataset.emergencyMode as EmergencyResponseMode;
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        if (state.setEmergencyResponseMode(mode, chosen.id)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            `Emergency dispatch set to ${EMERGENCY_MODE_DEFS[mode].label}.`,
+            mode === 'standby' ? 'click' : 'thunder'
+          );
+        }
+        return;
+      }
 
       const gridBtn = target.closest<HTMLButtonElement>('button[data-grid-priority]');
       if (gridBtn?.dataset.gridPriority) {
@@ -892,28 +1003,73 @@ export class ModalsController {
       const rating = chosen.creditRating ?? computeCreditRating(chosen, sys);
       const bonds = chosen.bonds ?? [];
       const debt = getTotalBondDebt(chosen);
+      const macro = state.macroCycle ?? createInitialMacroCycle();
+      const macroDef = MACRO_CYCLE_DEFS[macro.current];
+      const nextMacroDef = MACRO_CYCLE_DEFS[macro.nextForecast];
+      const taxPol = normalizeTaxPolicy(chosen.taxPolicy, chosen.taxRate ?? 9);
+      const reserveBal = Math.round(chosen.reserveFundGold ?? 0);
       const issueBtns = (['civic', 'infrastructure', 'megaproject'] as const)
         .map((tier) => {
           const def = BOND_TIERS[tier];
+          const effRate = getEffectiveBondInterestPct(state, chosen, tier, sys);
           const disabled = rating === 'Junk' || bonds.length >= 3;
-          return `<button type="button" class="secondary-btn" data-bond-issue="${tier}" ${disabled ? 'disabled' : ''}>🏦 +${def.principal}🪙 (${def.interestRatePct}% · ${def.totalTicks}t)</button>`;
+          return `<button type="button" class="secondary-btn" data-bond-issue="${tier}" ${disabled ? 'disabled' : ''}>🏦 +${def.principal}🪙 (${effRate}% · ${def.totalTicks}t)</button>`;
         })
         .join('');
       const bondsHtml =
         bonds.length > 0
           ? bonds
-              .map(
-                (b) => `<div class="regional-card" style="margin-top:6px;">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              .map((b) => {
+                const refi = canRefinanceBond(state, b, chosen, sys);
+                const refiBtn = `<button type="button" class="mini-btn" data-bond-refinance="${esc(b.id)}" ${refi.ok ? '' : 'disabled'} title="${esc(refi.ok ? `Refinance to ${refi.newRatePct}% (-${refi.savingsPerTick.toFixed(2)}🪙/t · ${refi.closingFeeGold}🪙 fee)` : (refi.reason ?? 'Unavailable'))}">Refinance${refi.ok ? ` (${refi.newRatePct}%)` : ''}</button>`;
+                return `<div class="regional-card" style="margin-top:6px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                     <strong>${esc(b.label)}</strong>
-                    <button type="button" class="mini-btn" data-bond-payoff="${esc(b.id)}">Pay Off</button>
+                    <div style="display:flex;gap:6px;">
+                      ${refiBtn}
+                      <button type="button" class="mini-btn" data-bond-payoff="${esc(b.id)}">Pay Off</button>
+                    </div>
                   </div>
                   <div class="insp-k">Principal ${b.principal}🪙 · -${b.paymentPerTick}🪙/t · ${b.remainingTicks}/${b.totalTicks}t remaining (${b.interestRatePct}%)</div>
-                </div>`
-              )
+                </div>`;
+              })
               .join('')
           : '<div class="insp-k" style="margin-top:4px;">No active municipal bonds. Treasury debt is 0🪙.</div>';
+      const mkTaxCtrl = (label: string, field: keyof TaxPolicy, val: number) => `
+        <span style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;">
+          <span class="insp-k">${esc(label)}: <strong>${val}%</strong></span>
+          <button type="button" class="mini-btn" data-tax-field="${field}" data-tax-delta="-1">−</button>
+          <button type="button" class="mini-btn" data-tax-field="${field}" data-tax-delta="1">+</button>
+        </span>`;
       this.cityFinanceBody.innerHTML = `
+        <div class="regional-card" style="margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <strong>${macroDef.icon} Macro Cycle: ${esc(macroDef.label)} (${macro.remainingTicks}t left)</strong>
+            <span class="insp-k">Next Forecast: <strong>${nextMacroDef.icon} ${esc(nextMacroDef.label)}</strong></span>
+          </div>
+          <div class="insp-k" style="margin-top:4px;">${esc(macroDef.summary)}</div>
+        </div>
+        <div class="regional-card" style="margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <strong>📊 Split Sector &amp; Land-Value Tax (LVT)</strong>
+            <span class="insp-k">Yield: <strong>+${sys.taxGoldPerTick.toFixed(1)}🪙/t</strong></span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+            ${mkTaxCtrl('🏠 Res', 'residentialTaxPct', taxPol.residentialTaxPct)}
+            ${mkTaxCtrl('🏪 Com', 'commercialTaxPct', taxPol.commercialTaxPct)}
+            ${mkTaxCtrl('🏭 Ind', 'industrialTaxPct', taxPol.industrialTaxPct)}
+            ${mkTaxCtrl('🗺️ LVT', 'landValueTaxPct', taxPol.landValueTaxPct)}
+          </div>
+        </div>
+        <div class="regional-card" style="margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span>🏛️ Sovereign Rainy-Day Reserve: <strong>${reserveBal}🪙</strong> (+2%/t compound, boosts Credit Rating)</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="mini-btn" data-reserve-op="deposit" ${!state.infiniteMana && chosen.gold < 100 ? 'disabled' : ''}>+100🪙 Deposit</button>
+              <button type="button" class="mini-btn" data-reserve-op="withdraw" ${reserveBal <= 0 ? 'disabled' : ''}>−100🪙 Withdraw</button>
+            </div>
+          </div>
+        </div>
         <div class="regional-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <span>Credit Rating: <strong style="color:${rating === 'AAA' || rating === 'AA' ? '#4ade80' : rating === 'Junk' ? '#ef4444' : '#fbbf24'}">${esc(rating)}</strong> · Debt Owed: <strong>${debt}🪙</strong> (${bonds.length}/3 active)</span>
@@ -1058,6 +1214,54 @@ export class ModalsController {
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${tierBtnsHtml}</div>
       `;
+
+      let neighBox = document.getElementById('city-district-neighborhood-box');
+      if (!neighBox && typeof document.createElement === 'function') {
+        neighBox = document.createElement('div');
+        neighBox.id = 'city-district-neighborhood-box';
+        neighBox.style.marginTop = '8px';
+        this.districtEditor.appendChild(neighBox);
+        neighBox.addEventListener('change', (ev) => {
+          const inp = (ev.target as HTMLElement | null)?.closest<HTMLInputElement>('input[data-district-policy-w3]');
+          if (!inp?.dataset.districtPolicyW3) return;
+          const pol = inp.dataset.districtPolicyW3 as keyof DistrictPolicies;
+          const curId = Number(this.districtSelect.value);
+          if (!curId) return;
+          const st = this.deps.getState();
+          st.toggleDistrictPolicy(curId, pol);
+          this.renderCityHall();
+          this.deps.onStateMutated(`Updated ${DISTRICT_POLICY_DEFS[pol].label}.`, 'click');
+        });
+      }
+      if (neighBox) {
+        const neighCiv = chosen.neighborhoodReport ?? evaluateNeighborhoods(state, chosen);
+        const distNeigh = neighCiv.districtReports.find((r) => r.districtId === activeDist.id);
+        const stLabel = distNeigh ? formatNeighborhoodStatusLabel(distNeigh.status) : 'Balanced Ward';
+        const hpChecked = activeDist.policies?.historicPreservation ? 'checked' : '';
+        const izChecked = activeDist.policies?.inclusionaryZoning ? 'checked' : '';
+        const canAffordRenew = state.infiniteMana || chosen.gold >= DISTRICT_RENEWAL_GRANT_GOLD_COST;
+        neighBox.innerHTML = `
+          <div class="regional-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong>🏘️ Neighborhood: ${esc(stLabel)}</strong>
+              <button type="button" class="mini-btn" data-district-renewal="1" ${canAffordRenew ? '' : 'disabled'}>✨ Renewal Grant (${DISTRICT_RENEWAL_GRANT_GOLD_COST}🪙)</button>
+            </div>
+            <div class="insp-k" style="margin-top:4px;">
+              Heritage: <strong>${distNeigh?.heritageScore ?? 0}/100</strong> (${distNeigh?.historicLotCount ?? 0} historic · ×${(distNeigh?.tourismHeritageMult ?? 1).toFixed(2)} tourism) · Affordability: <strong>${distNeigh?.affordabilityPct ?? 75}%</strong> (×${(distNeigh?.laborStaffingMult ?? 1).toFixed(2)} labor) · Blight: <strong>${distNeigh?.blightPct ?? 0}%</strong>
+            </div>
+            <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;">
+              <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                <input type="checkbox" data-district-policy-w3="historicPreservation" ${hpChecked} />
+                <span>🏛️ Historic Preservation</span>
+              </label>
+              <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                <input type="checkbox" data-district-policy-w3="inclusionaryZoning" ${izChecked} />
+                <span>🏘️ Inclusionary Zoning (+28 Affordability, −8% Tax)</span>
+              </label>
+            </div>
+          </div>
+        `;
+      }
     }
 
     this.citySectorTbody.innerHTML = sys.sectors
@@ -1162,6 +1366,25 @@ export class ModalsController {
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${modeBtnsHtml}</div>
       </div>
+      ${(() => {
+        const haz = chosen.hazardReport ?? evaluateHazardResilience(state, chosen);
+        const emDef = EMERGENCY_MODE_DEFS[haz.emergencyMode];
+        const emBtns = EMERGENCY_MODE_ORDER.map((em) => {
+          const d = EMERGENCY_MODE_DEFS[em];
+          const isAct = em === haz.emergencyMode;
+          return `<button type="button" class="${isAct ? 'primary-btn' : 'mini-btn'}" data-emergency-mode="${em}" aria-pressed="${isAct ? 'true' : 'false'}" title="${esc(d.summary)}">${esc(d.shortLabel)}</button>`;
+        }).join('');
+        return `<div class="regional-card" style="margin-top:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>🌊 Flood Resilience &amp; Emergency Dispatch</strong>
+            <span class="insp-k">Flood Shield: <strong>${haz.floodResiliencePct}%</strong> (${haz.seawallProtectedTiles}/${haz.vulnerableLowlandTiles} shore) · Epidemic Risk: <strong>${haz.epidemicRiskPct}%</strong>${haz.substationOutageTicks > 0 ? ` · ⚠️ Fire Outage ${haz.substationOutageTicks}t` : ''}</span>
+          </div>
+          <div class="insp-k" style="margin-top:4px;">
+            Active Dispatch: <strong>${esc(emDef.label)}</strong> (${haz.mobilizationUpkeepGold > 0 ? `-${haz.mobilizationUpkeepGold}🪙/t` : '0🪙/t'}) — ${esc(emDef.summary)}
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${emBtns}</div>
+        </div>`;
+      })()}
     `;
   }
 
@@ -1697,9 +1920,32 @@ export class ModalsController {
                         ? `<button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="vassalize">👑 Subjugate Vassal</button>`
                         : ''
                   }
+                  <button type="button" class="${standing?.sanctionActive ? 'danger-action-btn' : 'secondary-btn'}" data-sanction-civ="${civ.id}">🚫 ${standing?.sanctionActive ? 'Lift Sanction' : 'Trade Sanction'}</button>
+                </div>
+                <div class="diplo-row" style="margin-top:4px;">
+                  <span class="insp-k">Ops${(standing?.envoyCooldown ?? 0) > 0 ? ` (${standing!.envoyCooldown}t cd)` : ''}:</span>
+                  ${ENVOY_MISSION_ORDER.map((m) => {
+                    const md = ENVOY_MISSION_DEFS[m];
+                    const cd = (standing?.envoyCooldown ?? 0) > 0;
+                    const costLabel = `${md.goldCost > 0 ? `${md.goldCost}🪙` : ''}${md.goldCost > 0 && md.faithCost > 0 ? '+' : ''}${md.faithCost > 0 ? `${md.faithCost}⚡` : ''}`;
+                    return `<button type="button" class="mini-btn" data-envoy-civ="${civ.id}" data-envoy-mission="${m}" ${cd ? 'disabled' : ''} title="${esc(md.summary)}">${md.icon} ${esc(md.shortLabel)} (${costLabel})</button>`;
+                  }).join('')}
                 </div>`
-              : `<div style="display:flex;gap:6px;margin-top:8px;">
+              : `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center;">
                   <button type="button" class="primary-btn" data-bless-supply="${civ.id}">Bestow Harvest &amp; Timber (20 ⚡)</button>
+                  ${(() => {
+                    const cols = state.getManageableColonies(chosen.id);
+                    if (cols.length === 0) return '<span class="insp-k">Found a 2nd Town Hall or subjugate a Vassal to assign Colony Charters.</span>';
+                    return cols
+                      .map((col) => {
+                        const opts = COLONY_CHARTER_ORDER.map((ck) => {
+                          const cd = COLONY_CHARTER_DEFS[ck];
+                          return `<option value="${ck}" ${ck === col.kind ? 'selected' : ''}>${cd.icon} ${esc(cd.shortLabel)}</option>`;
+                        }).join('');
+                        return `<label class="insp-k" style="display:inline-flex;align-items:center;gap:4px;"><strong>${esc(col.label)}:</strong><select data-colony-charter-key="${esc(col.key)}">${opts}</select></label>`;
+                      })
+                      .join('');
+                  })()}
                 </div>`
           }
         </section>`;
@@ -1979,6 +2225,45 @@ export class ModalsController {
           | 'compact';
         const res = state.executeDiplomacyAction(otherId, action);
         this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-envoy-mission]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const otherId = Number(btn.dataset.envoyCiv);
+        const mission = btn.dataset.envoyMission as EnvoyMissionKind;
+        const res = state.dispatchEnvoyMission(otherId, mission);
+        this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-sanction-civ]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const otherId = Number(btn.dataset.sanctionCiv);
+        const res = state.toggleRivalSanction(otherId);
+        this.deps.onStateMutated(
+          res.ok
+            ? res.sanctionActive
+              ? 'Trade sanctions enacted.'
+              : 'Trade sanctions lifted.'
+            : res.reason,
+          'click'
+        );
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLSelectElement>('select[data-colony-charter-key]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const key = sel.dataset.colonyCharterKey!;
+        const kind = sel.value as ColonyCharterKind;
+        const res = state.assignColonyCharter(key, kind);
+        this.deps.onStateMutated(
+          res.ok ? `Assigned ${COLONY_CHARTER_DEFS[kind].label}.` : res.reason,
+          'click'
+        );
         this.renderPantheon();
       });
     });

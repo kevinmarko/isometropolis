@@ -1,0 +1,614 @@
+import { getDepartmentBudgetMult, isMultiTile, isMultiTilePrimary } from './constants.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
+import type {
+  Civilization,
+  Coord,
+  EmergencyResponseMode,
+  HazardResilienceReport,
+  StructureType,
+  Tile,
+  WorldContext,
+} from '../types.ts';
+
+export interface EmergencyModeDef {
+  id: EmergencyResponseMode;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  baseUpkeepGold: number;
+  summary: string;
+}
+
+export const EMERGENCY_MODE_ORDER: readonly EmergencyResponseMode[] = [
+  'standby',
+  'flood_mobilization',
+  'quarantine_protocol',
+  'fire_brigade_surge',
+];
+
+export const EMERGENCY_MODE_DEFS: Record<EmergencyResponseMode, EmergencyModeDef> = {
+  standby: {
+    id: 'standby',
+    label: '🛡️ Standby Readiness',
+    shortLabel: '🛡️ Standby',
+    icon: '🛡️',
+    baseUpkeepGold: 0,
+    summary: 'Standard municipal readiness with zero emergency treasury upkeep.',
+  },
+  flood_mobilization: {
+    id: 'flood_mobilization',
+    label: '🌊 Floodwall & Sandbag Mobilization',
+    shortLabel: '🌊 Flood Crews',
+    icon: '🌊',
+    baseUpkeepGold: 8,
+    summary:
+      'Deploys sandbag levees and pump crews: shields half of exposed lowland shore (+25% resilience) and halves storm surge inundation chance.',
+  },
+  quarantine_protocol: {
+    id: 'quarantine_protocol',
+    label: '☣️ Transit Quarantine Protocol',
+    shortLabel: '☣️ Quarantine',
+    icon: '☣️',
+    baseUpkeepGold: 10,
+    summary:
+      'Screens crowded transit hubs (-20% ridership), cuts epidemic risk by 65%, and blocks transit-corridor plague contagion.',
+  },
+  fire_brigade_surge: {
+    id: 'fire_brigade_surge',
+    label: '🚒 Fire Brigade Surge',
+    shortLabel: '🚒 Fire Surge',
+    icon: '🚒',
+    baseUpkeepGold: 9,
+    summary:
+      'Stations reserve engine companies around factories and power works, preventing uncovered industrial fires from cascading into substation grid outages.',
+  },
+};
+
+export function isValidEmergencyResponseMode(v: unknown): v is EmergencyResponseMode {
+  return (
+    v === 'standby' ||
+    v === 'flood_mobilization' ||
+    v === 'quarantine_protocol' ||
+    v === 'fire_brigade_surge'
+  );
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function finiteOr(v: unknown, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+export function cloneHazardReport(report: HazardResilienceReport): HazardResilienceReport;
+export function cloneHazardReport(
+  report: HazardResilienceReport | undefined | null
+): HazardResilienceReport | undefined;
+export function cloneHazardReport(report: unknown): HazardResilienceReport | undefined;
+export function cloneHazardReport(report: unknown): HazardResilienceReport | undefined {
+  if (!report || typeof report !== 'object') return undefined;
+  const r = report as Partial<HazardResilienceReport>;
+  return {
+    civId: Math.round(finiteOr(r.civId, 1)),
+    emergencyMode: isValidEmergencyResponseMode(r.emergencyMode) ? r.emergencyMode : 'standby',
+    floodResiliencePct: clamp(Math.round(finiteOr(r.floodResiliencePct, 100)), 0, 100),
+    seawallProtectedTiles: Math.max(0, Math.round(finiteOr(r.seawallProtectedTiles, 0))),
+    vulnerableLowlandTiles: Math.max(0, Math.round(finiteOr(r.vulnerableLowlandTiles, 0))),
+    activeFloodedTiles: Math.max(0, Math.round(finiteOr(r.activeFloodedTiles, 0))),
+    epidemicRiskPct: clamp(Math.round(finiteOr(r.epidemicRiskPct, 0)), 0, 100),
+    activePlagueTiles: Math.max(0, Math.round(finiteOr(r.activePlagueTiles, 0))),
+    substationOutageTicks: Math.max(0, Math.round(finiteOr(r.substationOutageTicks, 0))),
+    mobilizationUpkeepGold: Math.max(0, Math.round(finiteOr(r.mobilizationUpkeepGold, 0))),
+  };
+}
+
+export function getFloodTileOutputMult(t: Pick<Tile, 'floodTimer'>): number {
+  return (t.floodTimer ?? 0) > 0 ? 0.55 : 1.0;
+}
+
+export function getQuarantineRidershipMult(mode?: EmergencyResponseMode): number {
+  return mode === 'quarantine_protocol' ? 0.8 : 1.0;
+}
+
+const UPGRADABLE_CONTAGION_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'house',
+  'townhouse',
+  'villa',
+  'apartment',
+  'farm',
+  'market',
+  'tavern',
+  'bank',
+  'emporium',
+  'office_tower',
+  'workshop',
+  'warehouse',
+  'factory',
+]);
+
+function isGridCascadeFireStructure(st: StructureType): boolean {
+  return st === 'factory' || st === 'power_plant' || st === 'substation';
+}
+
+/**
+ * True when `t` is a low-lying (`elevation === 1`) land tile within Chebyshev distance <= 2
+ * of coastal or river water (`terrain === 'water' || terrain === 'deep_water'`).
+ */
+function isVulnerableLowlandTile(tiles: Tile[][], t: Tile): boolean {
+  if (t.elevation !== 1) return false;
+  if (t.terrain === 'water' || t.terrain === 'deep_water' || t.terrain === 'lava') return false;
+
+  const h = tiles.length;
+  const minY = Math.max(0, t.y - 2);
+  const maxY = Math.min(h - 1, t.y + 2);
+  for (let ny = minY; ny <= maxY; ny++) {
+    const row = tiles[ny];
+    if (!row) continue;
+    const minX = Math.max(0, t.x - 2);
+    const maxX = Math.min(row.length - 1, t.x + 2);
+    for (let nx = minX; nx <= maxX; nx++) {
+      const nt = row[nx];
+      if (nt.terrain === 'water' || nt.terrain === 'deep_water') {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+interface LocalFloodProtection {
+  protected: boolean;
+  byQuayOrCanal: boolean;
+}
+
+/**
+ * Evaluates local engineered & natural watershed flood defenses around `(x, y)`:
+ * - Completed `quay` or `canal` within Chebyshev radius <= 3
+ * - Completed `poseidon_harbor` within Chebyshev radius <= 6
+ * - At least 2 upland `forest` watershed tiles (`elevation >= 2 && terrain === 'forest'`) within radius <= 4
+ */
+function inspectLocalFloodProtection(tiles: Tile[][], x: number, y: number): LocalFloodProtection {
+  const h = tiles.length;
+
+  // 1. Quay / Canal seawall & relief channel check (Chebyshev r <= 3)
+  const minY3 = Math.max(0, y - 3);
+  const maxY3 = Math.min(h - 1, y + 3);
+  for (let ny = minY3; ny <= maxY3; ny++) {
+    const row = tiles[ny];
+    if (!row) continue;
+    const minX3 = Math.max(0, x - 3);
+    const maxX3 = Math.min(row.length - 1, x + 3);
+    for (let nx = minX3; nx <= maxX3; nx++) {
+      const s = row[nx];
+      if (s.buildProgress >= 100 && (s.structure === 'quay' || s.structure === 'canal')) {
+        return { protected: true, byQuayOrCanal: true };
+      }
+    }
+  }
+
+  // 2. Upland forest watershed retention check (>= 2 tiles within Chebyshev r <= 4)
+  let watershedForests = 0;
+  const minY4 = Math.max(0, y - 4);
+  const maxY4 = Math.min(h - 1, y + 4);
+  for (let ny = minY4; ny <= maxY4; ny++) {
+    const row = tiles[ny];
+    if (!row) continue;
+    const minX4 = Math.max(0, x - 4);
+    const maxX4 = Math.min(row.length - 1, x + 4);
+    for (let nx = minX4; nx <= maxX4; nx++) {
+      const s = row[nx];
+      if (s.elevation >= 2 && s.terrain === 'forest') {
+        watershedForests++;
+        if (watershedForests >= 2) {
+          return { protected: true, byQuayOrCanal: false };
+        }
+      }
+    }
+  }
+
+  // 3. Poseidon Grand Harbor breakwater check (Chebyshev r <= 6)
+  const minY6 = Math.max(0, y - 6);
+  const maxY6 = Math.min(h - 1, y + 6);
+  for (let ny = minY6; ny <= maxY6; ny++) {
+    const row = tiles[ny];
+    if (!row) continue;
+    const minX6 = Math.max(0, x - 6);
+    const maxX6 = Math.min(row.length - 1, x + 6);
+    for (let nx = minX6; nx <= maxX6; nx++) {
+      const s = row[nx];
+      if (s.buildProgress >= 100 && s.structure === 'poseidon_harbor') {
+        return { protected: true, byQuayOrCanal: false };
+      }
+    }
+  }
+
+  return { protected: false, byQuayOrCanal: false };
+}
+
+function hasCompletedHospitalWithin(tiles: Tile[][], x: number, y: number, radius: number): boolean {
+  const h = tiles.length;
+  const minY = Math.max(0, y - radius);
+  const maxY = Math.min(h - 1, y + radius);
+  for (let ny = minY; ny <= maxY; ny++) {
+    const row = tiles[ny];
+    if (!row) continue;
+    const minX = Math.max(0, x - radius);
+    const maxX = Math.min(row.length - 1, x + radius);
+    for (let nx = minX; nx <= maxX; nx++) {
+      const s = row[nx];
+      if (s.structure === 'hospital' && s.buildProgress >= 100) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function hasPlagueNearCoord(tiles: Tile[][], c: Coord, civId: number, radius: number): boolean {
+  const h = tiles.length;
+  const minY = Math.max(0, c.y - radius);
+  const maxY = Math.min(h - 1, c.y + radius);
+  for (let ny = minY; ny <= maxY; ny++) {
+    const row = tiles[ny];
+    if (!row) continue;
+    const minX = Math.max(0, c.x - radius);
+    const maxX = Math.min(row.length - 1, c.x + radius);
+    for (let nx = minX; nx <= maxX; nx++) {
+      const s = row[nx];
+      if (s.plagueTimer > 0 && (s.ownerCivId === civId || s.ownerCivId === null)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Evaluates a civilization's coastal/riverfront flood resilience, epidemic contagion risk,
+ * substation fire-cascade outage status, and emergency mobilization upkeep.
+ *
+ * Operates strictly on `opts.civOwnedTiles` when supplied so callers inside `evaluateCitySystems`
+ * incur zero extra 256x256 map scans.
+ */
+export function evaluateHazardResilience(
+  ctx: WorldContext,
+  civ: Civilization,
+  opts?: { civOwnedTiles?: ReadonlyArray<Tile> }
+): HazardResilienceReport {
+  const emergencyMode: EmergencyResponseMode = isValidEmergencyResponseMode(civ.emergencyMode)
+    ? civ.emergencyMode
+    : 'standby';
+  const disastersOn = isCrisisEnabled(ctx, 'disasters');
+
+  let vulnerableLowlandTiles = 0;
+  let locallyProtectedLowlandTiles = 0;
+  let activeFloodedTiles = 0;
+  let activePlagueTiles = 0;
+  let hospitalCount = 0;
+
+  const visitOwnedTile = (t: Tile): void => {
+    if (t.ownerCivId !== civ.id) return;
+    if (disastersOn) {
+      if ((t.floodTimer ?? 0) > 0) activeFloodedTiles++;
+      if (t.plagueTimer > 0) activePlagueTiles++;
+    }
+    if (
+      t.structure === 'hospital' &&
+      t.buildProgress >= 100 &&
+      (!isMultiTile(t) || isMultiTilePrimary(t))
+    ) {
+      hospitalCount++;
+    }
+    if (isVulnerableLowlandTile(ctx.tiles, t)) {
+      vulnerableLowlandTiles++;
+      if (inspectLocalFloodProtection(ctx.tiles, t.x, t.y).protected) {
+        locallyProtectedLowlandTiles++;
+      }
+    }
+  };
+
+  if (opts?.civOwnedTiles !== undefined) {
+    const owned = opts.civOwnedTiles;
+    for (let i = 0; i < owned.length; i++) {
+      visitOwnedTile(owned[i]);
+    }
+  } else {
+    const rows = ctx.tiles;
+    for (let y = 0; y < rows.length; y++) {
+      const row = rows[y];
+      for (let x = 0; x < row.length; x++) {
+        visitOwnedTile(row[x]);
+      }
+    }
+  }
+
+  let seawallProtectedTiles = locallyProtectedLowlandTiles;
+  let floodResiliencePct = 100;
+  if (vulnerableLowlandTiles > 0) {
+    const basePct = Math.round((locallyProtectedLowlandTiles / vulnerableLowlandTiles) * 100);
+    if (emergencyMode === 'flood_mobilization') {
+      const exposed = Math.max(0, vulnerableLowlandTiles - locallyProtectedLowlandTiles);
+      const mobilizedShielded = Math.ceil(exposed * 0.5);
+      seawallProtectedTiles = Math.min(
+        vulnerableLowlandTiles,
+        locallyProtectedLowlandTiles + mobilizedShielded
+      );
+      const shieldedPct = Math.round((seawallProtectedTiles / vulnerableLowlandTiles) * 100);
+      floodResiliencePct = clamp(Math.max(shieldedPct, basePct + 25), 0, 100);
+    } else {
+      floodResiliencePct = clamp(basePct, 0, 100);
+    }
+  }
+
+  let epidemicRiskPct = 0;
+  if (disastersOn) {
+    let overcrowdedLines = 0;
+    const transitLines = ctx.transitLines ?? [];
+    for (let i = 0; i < transitLines.length; i++) {
+      const tl = transitLines[i];
+      if (tl.civId !== civ.id) continue;
+      if (tl.serviceKind === 'freight' || tl.mode === 'freight_rail') continue;
+      if (tl.overcrowded || (tl.peakLoadPct ?? 0) >= 85) {
+        overcrowdedLines++;
+      }
+    }
+
+    const eduHealthMult = getDepartmentBudgetMult(civ, 'educationHealth');
+    const rawRisk = overcrowdedLines * 22 + activePlagueTiles * 24;
+    const hospitalRelief = hospitalCount * 14 * eduHealthMult;
+    const afterHospitals = Math.max(0, rawRisk - hospitalRelief);
+    const budgetRiskMult = 1 - (eduHealthMult - 1) * 0.6; // 1.3x at 50% budget, 1.0x at 100%, 0.7x at 150%
+    const clinicsMult = civ.ordinances?.free_clinics ? 0.65 : 1.0;
+    const preQuarantineRisk = clamp(afterHospitals * budgetRiskMult * clinicsMult, 0, 100);
+    const quarantineMult = emergencyMode === 'quarantine_protocol' ? 0.35 : 1.0; // -65% under quarantine_protocol
+    epidemicRiskPct = clamp(Math.round(preQuarantineRisk * quarantineMult), 0, 100);
+  }
+
+  const substationOutageTicks = disastersOn
+    ? Math.max(0, Math.round(civ.substationOutageTicks ?? 0))
+    : 0;
+
+  const mobilizationUpkeepGold =
+    !disastersOn || emergencyMode === 'standby'
+      ? 0
+      : EMERGENCY_MODE_DEFS[emergencyMode].baseUpkeepGold +
+        Math.round(Math.max(0, civ.population) * 0.02);
+
+  const report: HazardResilienceReport = {
+    civId: civ.id,
+    emergencyMode,
+    floodResiliencePct,
+    seawallProtectedTiles,
+    vulnerableLowlandTiles,
+    activeFloodedTiles,
+    epidemicRiskPct,
+    activePlagueTiles,
+    substationOutageTicks,
+    mobilizationUpkeepGold,
+  };
+  civ.hazardReport = report;
+  return report;
+}
+
+export interface StepCascadingDisastersOpts {
+  /** Hint set by `stepElementsTick` when it already cleared `t.floodTimer` in relaxed mode. */
+  tilesFloodCleared?: boolean;
+  /** Hint set by `stepElementsTick` listing active burning industrial/utility tiles from its shared scan. */
+  burningTiles?: ReadonlyArray<Tile>;
+}
+
+/**
+ * Advances Wave 3 cascading hazards by one simulation tick:
+ * 1. Storm Surge & River Inundation inside active `storm` / `tornado` discs vs. Quay/Canal/Harbor/Watershed shields
+ * 2. Overcrowded passenger TransitLine plague contagion vs. Hospital / Quarantine Protocol containment
+ * 3. Uncovered Factory / Power Plant / Substation fire -> Substation Grid Outage cascade
+ */
+export function stepCascadingDisastersTick(
+  ctx: WorldContext,
+  opts?: StepCascadingDisastersOpts
+): void {
+  if (!isCrisisEnabled(ctx, 'disasters')) {
+    if (!opts?.tilesFloodCleared) {
+      const rows = ctx.tiles;
+      for (let y = 0; y < rows.length; y++) {
+        const row = rows[y];
+        for (let x = 0; x < row.length; x++) {
+          if ((row[x].floodTimer ?? 0) > 0) {
+            row[x].floodTimer = 0;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < ctx.civs.length; i++) {
+      const civ = ctx.civs[i];
+      civ.substationOutageTicks = 0;
+      if (civ.hazardReport) {
+        civ.hazardReport.activeFloodedTiles = 0;
+        civ.hazardReport.activePlagueTiles = 0;
+        civ.hazardReport.epidemicRiskPct = 0;
+        civ.hazardReport.substationOutageTicks = 0;
+        civ.hazardReport.mobilizationUpkeepGold = 0;
+      }
+    }
+    return;
+  }
+
+  // Track which civs already had an active outage prior to this tick's decrement (to avoid chronicle spam)
+  const hadPriorOutage = new Set<number>();
+  for (let i = 0; i < ctx.civs.length; i++) {
+    const civ = ctx.civs[i];
+    const prev = civ.substationOutageTicks ?? 0;
+    if (prev > 0) hadPriorOutage.add(civ.id);
+    civ.substationOutageTicks = Math.max(0, prev - 1);
+  }
+
+  // 1. Storm Surge & River Inundation (bounded strictly to active storm/tornado discs)
+  const rows = ctx.tiles;
+  const mapH = rows.length;
+  let structureDestroyed = false;
+  const inundatedThisTick = new Set<number>();
+
+  for (let wi = 0; wi < ctx.weather.length; wi++) {
+    const w = ctx.weather[wi];
+    if ((w.type !== 'storm' && w.type !== 'tornado') || w.duration <= 0) continue;
+
+    const minX = Math.max(0, Math.floor(w.x - w.radius - 1));
+    const maxX = Math.min((rows[0]?.length ?? 0) - 1, Math.ceil(w.x + w.radius + 1));
+    const minY = Math.max(0, Math.floor(w.y - w.radius - 1));
+    const maxY = Math.min(mapH - 1, Math.ceil(w.y + w.radius + 1));
+
+    for (let y = minY; y <= maxY; y++) {
+      const row = rows[y];
+      if (!row) continue;
+      for (let x = minX; x <= maxX; x++) {
+        const dx = Math.min(Math.abs(x - w.x), Math.abs(x + 0.5 - w.x));
+        const dy = Math.min(Math.abs(y - w.y), Math.abs(y + 0.5 - w.y));
+        const dist = Math.hypot(dx, dy);
+        if (dist > w.radius + 0.75) continue;
+
+        const t = row[x];
+        if (!isVulnerableLowlandTile(rows, t)) continue;
+
+        const prot = inspectLocalFloodProtection(rows, x, y);
+        if (prot.protected) {
+          if (prot.byQuayOrCanal || (t.floodTimer ?? 0) > 0) {
+            t.floodTimer = 0;
+          }
+          continue;
+        }
+
+        const owner = t.ownerCivId !== null ? ctx.getCiv(t.ownerCivId) : undefined;
+        const mobilized = owner?.emergencyMode === 'flood_mobilization';
+        const isTornadoCore =
+          w.type === 'tornado' && dist <= Math.max(1.5, w.radius * 0.75);
+        const baseChance = isTornadoCore ? 1.0 : w.type === 'tornado' ? 0.6 : 0.45;
+        const chance = mobilized ? baseChance * 0.5 : baseChance;
+        const shouldFlood = chance >= 1.0 ? true : ctx.rng() < chance;
+        if (!shouldFlood) continue;
+
+        t.floodTimer = Math.max(t.floodTimer ?? 0, 3);
+        ctx.markTileDirty?.(x, y);
+
+        const key = y * 4096 + x;
+        if (
+          !inundatedThisTick.has(key) &&
+          t.structure !== 'none' &&
+          t.structure !== 'ruins' &&
+          t.structure !== 'quay' &&
+          t.structure !== 'canal' &&
+          t.blessedTimer <= 0
+        ) {
+          inundatedThisTick.add(key);
+          t.hp -= 6;
+          if (t.hp <= 0) {
+            ctx.destroyStructureAt(x, y, true);
+            structureDestroyed = true;
+          }
+        }
+      }
+    }
+  }
+
+  if (structureDestroyed) {
+    ctx.recalculatePopAndCap();
+  }
+
+  // 2. Transit Contagion vs. Hospital / Quarantine Containment
+  const transitLines = ctx.transitLines ?? [];
+  for (let li = 0; li < transitLines.length; li++) {
+    const line = transitLines[li];
+    if (line.serviceKind === 'freight' || line.mode === 'freight_rail') continue;
+    if (!line.overcrowded && (line.peakLoadPct ?? 0) < 85) continue;
+
+    const civ = ctx.getCiv(line.civId);
+    if (!civ || !civ.isAlive) continue;
+    if (civ.emergencyMode === 'quarantine_protocol') continue;
+
+    const endpoints: ReadonlyArray<readonly [Coord, Coord]> = [
+      [line.from, line.to],
+      [line.to, line.from],
+    ];
+
+    for (let ei = 0; ei < endpoints.length; ei++) {
+      const [src, dst] = endpoints[ei];
+      if (!hasPlagueNearCoord(rows, src, civ.id, 2)) continue;
+      if (hasCompletedHospitalWithin(rows, dst.x, dst.y, 5)) continue;
+
+      const spreadProb = civ.ordinances?.free_clinics ? 0.18 : 0.42;
+      if (ctx.rng() >= spreadProb) continue;
+
+      const candidates: Tile[] = [];
+      const minY = Math.max(0, dst.y - 2);
+      const maxY = Math.min(mapH - 1, dst.y + 2);
+      for (let ny = minY; ny <= maxY; ny++) {
+        const row = rows[ny];
+        if (!row) continue;
+        const minX = Math.max(0, dst.x - 2);
+        const maxX = Math.min(row.length - 1, dst.x + 2);
+        for (let nx = minX; nx <= maxX; nx++) {
+          const nt = row[nx];
+          if (nt.ownerCivId !== civ.id && nt.ownerCivId !== null) continue;
+          if (nt.buildProgress < 100 || nt.blessedTimer > 0 || nt.plagueTimer > 0) continue;
+          if (!UPGRADABLE_CONTAGION_STRUCTURES.has(nt.structure)) continue;
+          if (hasCompletedHospitalWithin(rows, nx, ny, 5)) continue;
+          candidates.push(nt);
+        }
+      }
+
+      if (candidates.length > 0) {
+        const idx =
+          candidates.length === 1 ? 0 : Math.floor(ctx.rng() * candidates.length);
+        const victim = candidates[idx];
+        victim.plagueTimer = 4;
+        ctx.markTileDirty?.(victim.x, victim.y);
+        const lineName = line.name ?? `${line.mode.toUpperCase()} line`;
+        ctx.addChronicle(
+          `Overcrowded ${lineName} spread plague to (${victim.x}, ${victim.y}) in ${civ.name}! Build a Hospital or enact Quarantine Protocol.`,
+          'warn',
+          { x: victim.x, y: victim.y }
+        );
+        break;
+      }
+    }
+  }
+
+  // 3. Industrial Fire -> Substation Outage Cascade
+  const triggeredCivs = new Set<number>();
+  const handleBurningTile = (t: Tile): void => {
+    if (t.onFire <= 0 || t.fireCoverage || t.ownerCivId === null) return;
+    if (!isGridCascadeFireStructure(t.structure)) return;
+    if (triggeredCivs.has(t.ownerCivId)) return;
+
+    const civ = ctx.getCiv(t.ownerCivId);
+    if (!civ || !civ.isAlive) return;
+    if (civ.emergencyMode === 'fire_brigade_surge') return;
+
+    triggeredCivs.add(civ.id);
+    civ.substationOutageTicks = Math.max(civ.substationOutageTicks ?? 0, 3);
+    if (!hadPriorOutage.has(civ.id)) {
+      ctx.addChronicle(
+        `Uncontained ${t.structure.replace('_', ' ')} blaze at (${t.x}, ${t.y}) tripped ${civ.name}'s substation relays (-18% grid capacity)!`,
+        'urgent',
+        { x: t.x, y: t.y }
+      );
+    }
+  };
+
+  if (opts?.burningTiles !== undefined) {
+    const burning = opts.burningTiles;
+    for (let i = 0; i < burning.length; i++) {
+      handleBurningTile(burning[i]);
+    }
+  } else {
+    for (let y = 0; y < mapH; y++) {
+      const row = rows[y];
+      for (let x = 0; x < row.length; x++) {
+        const t = row[x];
+        if (t.onFire > 0) {
+          handleBurningTile(t);
+        }
+      }
+    }
+  }
+}
