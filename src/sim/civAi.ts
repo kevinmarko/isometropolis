@@ -1353,6 +1353,121 @@ export function placeAiStructure(ctx: WorldContext, civ: Civilization, site: Til
   connectSiteToRoadNetwork(ctx, civ, site);
 }
 
+/**
+ * Per-call memo for findBuildSiteForCiv. The towns' search squares overlap, so each tile's anchor-independent
+ * checks and score are worked out once per call (stamped, so the buffers never need clearing). The result and the
+ * RNG draws are the same as scoring every (town, tile) pair from scratch.
+ */
+const SITE_STAMP = new Uint32Array(MAP_SIZE * MAP_SIZE);
+const SITE_SHARED = new Float64Array(MAP_SIZE * MAP_SIZE);
+let siteStampCounter = 0;
+
+/** The anchor-independent part of a site's score for `kind`, or -Infinity when the tile cannot take it. */
+function siteSharedScore(
+  ctx: WorldContext,
+  civ: Civilization,
+  kind: StructureType,
+  x: number,
+  y: number,
+  anchors: readonly { x: number; y: number }[],
+  /** The kind needs a street and the capital has streets: the site must be within 3 tiles of one. */
+  nearStreets: boolean
+): number {
+  const t = ctx.tiles[y][x];
+  // Never build under an elevated deck (El-Hwy / el-rail)
+  if (t.structure !== 'none' || t.elevatedDeck || t.elevation === 0 || t.elevation >= 3 || t.terrain === 'lava') {
+    return -Infinity;
+  }
+  if (t.ownerCivId !== null && t.ownerCivId !== civ.id) return -Infinity;
+  if (kind === 'town_hall') {
+    if (t.ownerCivId !== null) return -Infinity;
+    const minHallDist = anchors.reduce(
+      (min, c) => Math.min(min, Math.hypot(c.x - x, c.y - y)),
+      Infinity
+    );
+    if (minHallDist < 8) return -Infinity;
+  }
+
+  let nearWater = false;
+  for (const [wx, wy] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ]) {
+    if (inBounds(x + wx, y + wy) && ctx.tiles[y + wy][x + wx].elevation === 0) {
+      nearWater = true;
+    }
+  }
+
+  if (kind === 'dock' && !nearWater) return -Infinity;
+  // Same placement rules as the player's decrees (engine.ts canPlaceDecreeAt / canPlaceMultiTileAt)
+  if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) return -Infinity;
+  if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) return -Infinity;
+  const fixedDims = getFixedMultiTileDims(kind);
+  if (fixedDims && !footprintFree(ctx, civ, x, y, fixedDims.w, fixedDims.h, t.elevation)) return -Infinity;
+  if (kind === 'mine' && t.resourceNode !== 'stone' && t.resourceNode !== 'gold_ore' && t.terrain !== 'hill' && t.terrain !== 'scorched') {
+    return -Infinity;
+  }
+  const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
+  if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') return -Infinity;
+  // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
+  if (nearStreets && !hasRoadNearby(ctx, x, y, 3)) return -Infinity;
+
+  let score = -orthoBldgs * 8;
+  if (t.ownerCivId === civ.id) score += 6;
+  if (kind === 'farm' && (t.terrain === 'fertile' || t.fertility > 70)) score += 10;
+  if (kind === 'lumber_camp' && t.terrain === 'forest') score += 12;
+  if (kind === 'mine' && (t.resourceNode === 'gold_ore' || t.resourceNode === 'stone')) score += 14;
+  if (kind === 'house' && t.terrain !== 'forest') score += 4;
+  if (kind === 'aqueduct') {
+    if (nearWater || hasNearbyTile(ctx.tiles, x, y, 2.5, (n) => n.structure === 'house' || n.structure === 'farm')) {
+      score += 9;
+    }
+    if (hasRoadNearby(ctx, x, y, 1)) score += 10;
+    if (hasNearbyTile(ctx.tiles, x, y, 4, (n) => n.missingUtility === 'water')) score += 10;
+  }
+  if (kind === 'granary' && hasNearbyTile(ctx.tiles, x, y, 3, (n) => n.structure === 'farm')) score += 11;
+  if (kind === 'hospital' && hasNearbyTile(ctx.tiles, x, y, 3, (n) => n.structure === 'house')) score += 10;
+  if (
+    kind === 'park' &&
+    hasNearbyTile(
+      ctx.tiles,
+      x,
+      y,
+      3,
+      (n) =>
+        n.structure === 'house' ||
+        n.structure === 'townhouse' ||
+        n.structure === 'apartment' ||
+        n.structure === 'factory'
+    )
+  ) {
+    score += 12 + Math.min(12, Math.round((t.pollution ?? 0) * 0.25));
+  }
+  if (kind === 'power_plant') {
+    if (hasNearbyTile(ctx.tiles, x, y, 1.5, (n) => n.structure === 'house' || n.structure === 'villa')) {
+      score -= 8;
+    }
+    if (hasNearbyTile(ctx.tiles, x, y, 2.2, (n) => n.structure === 'road' || n.structure === 'workshop' || n.structure === 'factory')) {
+      score += 14;
+    }
+  }
+  // Lighthouses guard the harbour; plazas want the busiest stretch of motorway
+  if (kind === 'lighthouse' && hasNearbyTile(ctx.tiles, x, y, 4, (n) => n.structure === 'dock' || n.structure === 'ferry_terminal' || n.structure === 'cargo_seaport')) score += 12;
+  if (kind === 'service_plaza') score += servicePlazaGoldAt(ctx.tiles, x, y) * 4;
+  // Encourage road frontage with breathing room
+  if (
+    inBounds(x + 1, y) && ctx.tiles[y][x + 1].structure === 'road' ||
+    inBounds(x - 1, y) && ctx.tiles[y][x - 1].structure === 'road' ||
+    inBounds(x, y + 1) && ctx.tiles[y + 1][x].structure === 'road' ||
+    inBounds(x, y - 1) && ctx.tiles[y - 1][x].structure === 'road'
+  ) {
+    score += 14;
+  }
+  return score;
+}
+
 export function findBuildSiteForCiv(
   ctx: WorldContext,
   civ: Civilization,
@@ -1364,6 +1479,16 @@ export function findBuildSiteForCiv(
   let best: Tile | null = null;
   let bestScore = -Infinity;
   const radius = kind === 'town_hall' ? 22 : 17;
+  // Landmarks sit near the centre
+  const landmark = kind === 'museum' || kind === 'cathedral' || kind === 'observation_tower';
+  const nearStreets =
+    requiresRoadConnection(kind) && !!civ.capital && hasRoadNearby(ctx, civ.capital.x, civ.capital.y, 4);
+  siteStampCounter = (siteStampCounter + 1) >>> 0;
+  if (siteStampCounter === 0) {
+    SITE_STAMP.fill(0);
+    siteStampCounter = 1;
+  }
+  const stamp = siteStampCounter;
 
   for (const anchor of anchors) {
     const cx = anchor.x;
@@ -1373,112 +1498,27 @@ export function findBuildSiteForCiv(
         const x = cx + dx;
         const y = cy + dy;
         if (!inBounds(x, y)) continue;
-        const t = ctx.tiles[y][x];
-        // Never build under an elevated deck (El-Hwy / el-rail)
-        if (t.structure !== 'none' || t.elevatedDeck || t.elevation === 0 || t.elevation >= 3 || t.terrain === 'lava') {
-          continue;
+        const idx = y * MAP_SIZE + x;
+        let shared: number;
+        if (SITE_STAMP[idx] === stamp) {
+          shared = SITE_SHARED[idx];
+        } else {
+          shared = siteSharedScore(ctx, civ, kind, x, y, anchors, nearStreets);
+          SITE_STAMP[idx] = stamp;
+          SITE_SHARED[idx] = shared;
         }
-        if (t.ownerCivId !== null && t.ownerCivId !== civ.id) continue;
-        if (kind === 'town_hall') {
-          if (t.ownerCivId !== null) continue;
-          const minHallDist = anchors.reduce(
-            (min, c) => Math.min(min, Math.hypot(c.x - x, c.y - y)),
-            Infinity
-          );
-          if (minHallDist < 8) continue;
-        }
-
+        if (shared === -Infinity) continue;
         const d = Math.hypot(dx, dy);
         if (d < 1.2) continue;
 
-        let nearWater = false;
-        for (const [wx, wy] of [
-          [1, 0],
-          [-1, 0],
-          [0, 1],
-          [0, -1],
-        ]) {
-          if (inBounds(x + wx, y + wy) && ctx.tiles[y + wy][x + wx].elevation === 0) {
-            nearWater = true;
-          }
-        }
-
-        if (kind === 'dock' && !nearWater) continue;
-        // Same placement rules as the player's decrees (engine.ts canPlaceDecreeAt / canPlaceMultiTileAt)
-        if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) continue;
-        if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) continue;
-        const fixedDims = getFixedMultiTileDims(kind);
-        if (fixedDims && !footprintFree(ctx, civ, x, y, fixedDims.w, fixedDims.h, t.elevation)) continue;
-        if (kind === 'mine' && t.resourceNode !== 'stone' && t.resourceNode !== 'gold_ore' && t.terrain !== 'hill' && t.terrain !== 'scorched') {
-          continue;
-        }
-        const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
-        if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') continue;
-        if (requiresRoadConnection(kind) && !hasRoadNearby(ctx, x, y, 3)) {
-          // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
-          if (civ.capital && hasRoadNearby(ctx, civ.capital.x, civ.capital.y, 4)) continue;
-        }
-
-        let score =
-          (kind === 'town_hall' ? 26 - Math.abs(d - 13) * 1.1 : 20 - Math.abs(d - 5.5) * 0.9) -
-          orthoBldgs * 8;
-        if (t.ownerCivId === civ.id) score += 6;
-        if (kind === 'farm' && (t.terrain === 'fertile' || t.fertility > 70)) score += 10;
-        if (kind === 'lumber_camp' && t.terrain === 'forest') score += 12;
-        if (kind === 'mine' && (t.resourceNode === 'gold_ore' || t.resourceNode === 'stone')) score += 14;
-        if (kind === 'house' && t.terrain !== 'forest') score += 4;
-        if (kind === 'aqueduct') {
-          if (nearWater || hasNearbyTile(ctx.tiles, x, y, 2.5, (n) => n.structure === 'house' || n.structure === 'farm')) {
-            score += 9;
-          }
-          if (hasRoadNearby(ctx, x, y, 1)) score += 10;
-          if (hasNearbyTile(ctx.tiles, x, y, 4, (n) => n.missingUtility === 'water')) score += 10;
-        }
-        if (kind === 'granary' && hasNearbyTile(ctx.tiles, x, y, 3, (n) => n.structure === 'farm')) score += 11;
-        if (kind === 'hospital' && hasNearbyTile(ctx.tiles, x, y, 3, (n) => n.structure === 'house')) score += 10;
-        if (
-          kind === 'park' &&
-          hasNearbyTile(
-            ctx.tiles,
-            x,
-            y,
-            3,
-            (n) =>
-              n.structure === 'house' ||
-              n.structure === 'townhouse' ||
-              n.structure === 'apartment' ||
-              n.structure === 'factory'
-          )
-        ) {
-          score += 12 + Math.min(12, Math.round((t.pollution ?? 0) * 0.25));
-        }
-        if (kind === 'power_plant') {
-          if (hasNearbyTile(ctx.tiles, x, y, 1.5, (n) => n.structure === 'house' || n.structure === 'villa')) {
-            score -= 8;
-          }
-          if (hasNearbyTile(ctx.tiles, x, y, 2.2, (n) => n.structure === 'road' || n.structure === 'workshop' || n.structure === 'factory')) {
-            score += 14;
-          }
-        }
+        let score = (kind === 'town_hall' ? 26 - Math.abs(d - 13) * 1.1 : 20 - Math.abs(d - 5.5) * 0.9) + shared;
         if (kind === 'airdock' && d >= 3) score += 7;
-        // Lighthouses guard the harbour; plazas want the busiest stretch of motorway; landmarks sit near the centre
-        if (kind === 'lighthouse' && hasNearbyTile(ctx.tiles, x, y, 4, (n) => n.structure === 'dock' || n.structure === 'ferry_terminal' || n.structure === 'cargo_seaport')) score += 12;
-        if (kind === 'service_plaza') score += servicePlazaGoldAt(ctx.tiles, x, y) * 4;
-        if ((kind === 'museum' || kind === 'cathedral' || kind === 'observation_tower') && d <= 9) score += 8;
-        // Encourage road frontage with breathing room
-        if (
-          inBounds(x + 1, y) && ctx.tiles[y][x + 1].structure === 'road' ||
-          inBounds(x - 1, y) && ctx.tiles[y][x - 1].structure === 'road' ||
-          inBounds(x, y + 1) && ctx.tiles[y + 1][x].structure === 'road' ||
-          inBounds(x, y - 1) && ctx.tiles[y - 1][x].structure === 'road'
-        ) {
-          score += 14;
-        }
+        if (landmark && d <= 9) score += 8;
         score += ctx.rng() * 3;
 
         if (score > bestScore) {
           bestScore = score;
-          best = t;
+          best = ctx.tiles[y][x];
         }
       }
     }
@@ -1584,6 +1624,8 @@ export interface CivStructureCounts {
   roads: number;
   plaguedTiles: number;
   blueprints: number;
+  /** Buildings still under construction, by kind (one per footprint). The "one of each" wishes count these too. */
+  unfinished: Partial<Record<StructureType, number>>;
   resLotCells: number;
   comLotCells: number;
   indLotCells: number;
@@ -1671,6 +1713,7 @@ export function createEmptyCounts(): CivStructureCounts {
     roads: 0,
     plaguedTiles: 0,
     blueprints: 0,
+    unfinished: {},
     resLotCells: 0,
     comLotCells: 0,
     indLotCells: 0,
@@ -2980,6 +3023,12 @@ export const AI_GROWTH_CFG = {
   popPerTownHall: 900,
   maxTownHalls: 5,
   townHallTryEvery: 6,
+  /**
+   * A site search that found nothing is trusted for this many ticks before that kind is searched again (any civ).
+   * Planning runs every tick, and the coast / motorway / 2x2 landmark probes and a full town's wishes used to
+   * rescan the whole territory every tick only to fail again: the AI site search cost 8x what it did before.
+   */
+  noSiteRetryTicks: 6,
   /** Farm cap for computer civs (2 + pop / 24, was capped at 7). */
   farmCap: 10,
   /**
@@ -3108,6 +3157,9 @@ export function chooseAiBuild(
   const skip = o.skip;
   const cpu = o.computer;
   const have = (t: StructureType, v: number): number => v + (pend[t] ?? 0);
+  // "One of each" wishes also count copies still under construction, or a landmark is re-wished every tick until
+  // the first one finishes (and a rich civ placing 2-3 builds a tick can stack copies in one plan)
+  const own = (t: StructureType, v: number): number => have(t, v) + (stat.unfinished[t] ?? 0);
   const siteFor = o.siteFor ?? ((k: StructureType) => findBuildSiteForCiv(ctx, civ, k));
   const tgt = (k: AiScaleKey): number => (cpu ? aiScaledTarget(k, pop) : 1);
   const res: { d: StructureType | null } = { d: null };
@@ -3142,11 +3194,13 @@ export function chooseAiBuild(
   pick('granary', have('granary', stat.granaries) < tgt('granary') && stat.farms >= 2);
   pick('shrine', have('shrine', stat.shrines) < 1 + Math.floor(era / 2) + (cpu ? Math.floor(pop / 600) : 0));
   pick('academy', have('academy', stat.academies) < 1 + Math.floor(era / 2) + (cpu ? Math.floor(pop / 700) : 0));
-  pick('dock', () => stat.docks < 1 && have('dock', 0) < 1 && !!siteFor('dock'));
+  pick('dock', () => own('dock', stat.docks) < 1 && !!siteFor('dock'));
   pick('mine', () => have('mine', stat.mines) < tgt('mine') && !!siteFor('mine'));
+  // The five landmarks are computer-only: the player's auto-build keeps its old wishlist (its few tries per plan
+  // would otherwise be spent on landmarks it cannot site, and never reach barracks, a second town or the wonder)
   pick(
     'lighthouse',
-    () => stat.lighthouses < 1 && stat.docks >= 1 && pop >= 12 && !!siteFor('lighthouse')
+    () => cpu && own('lighthouse', stat.lighthouses) < 1 && stat.docks >= 1 && pop >= 12 && !!siteFor('lighthouse')
   );
   pick('market', have('market', stat.markets) < tgt('market'));
   pick('tavern', have('tavern', stat.taverns) < tgt('tavern') && pop >= 14);
@@ -3194,10 +3248,13 @@ export function chooseAiBuild(
       era >= 4 &&
       pop >= 48
   );
-  pick('cathedral', stat.cathedrals < 1 && era >= 2 && pop >= 36);
-  pick('museum', stat.museums < 1 && era >= 3 && pop >= 44);
-  pick('service_plaza', () => stat.servicePlazas < 1 && era >= 3 && !!siteFor('service_plaza'));
-  pick('observation_tower', stat.skyNeedles < 1 && era >= 4 && pop >= 56);
+  pick('cathedral', cpu && own('cathedral', stat.cathedrals) < 1 && era >= 2 && pop >= 36);
+  pick('museum', cpu && own('museum', stat.museums) < 1 && era >= 3 && pop >= 44);
+  pick(
+    'service_plaza',
+    () => cpu && own('service_plaza', stat.servicePlazas) < 1 && era >= 3 && !!siteFor('service_plaza')
+  );
+  pick('observation_tower', cpu && own('observation_tower', stat.skyNeedles) < 1 && era >= 4 && pop >= 56);
   pick('forge', have('forge', stat.forges) < tgt('forge') && pop >= 10);
   pick('factory', have('factory', stat.factories) < tgt('factory') && era >= 3 && (cpu || civ.stone >= 28));
   pick('emporium', have('emporium', stat.emporiums) < tgt('emporium') && era >= 3 && (cpu || civ.gold >= 38));
@@ -3206,21 +3263,33 @@ export function chooseAiBuild(
     have('barracks', stat.barracks) < tgt('barracks') + (cpu && civ.doctrine === 'conquest' ? 1 : 0) && pop >= 11
   );
   pick('amphitheater', have('amphitheater', stat.theaters) < tgt('amphitheater') && pop >= 12);
-  pick('mage_tower', stat.sanctums < 1 && era >= 2);
-  pick('airdock', stat.airports < 1 && era >= 4);
+  pick('mage_tower', own('mage_tower', stat.sanctums) < 1 && era >= 2);
+  pick('airdock', own('airdock', stat.airports) < 1 && era >= 4);
   pick(
     'watchtower',
     have('watchtower', stat.towers) < (cpu ? tgt('watchtower') : 2) + (civ.doctrine === 'conquest' ? 1 : 0)
   );
   // The player's auto-build keeps its original late town-hall rule
   pick('town_hall', !cpu && stat.halls < 2 && era >= 2 && civ.gold >= 30 && civ.stone >= 25);
-  pick('wonder', era >= 2 && !civ.wonderBuilt && civ.gold >= 60 && civ.stone >= 50);
+  pick('wonder', era >= 2 && !civ.wonderBuilt && own('wonder', 0) < 1 && civ.gold >= 60 && civ.stone >= 50);
   // Fallback housing: while housing is thin, or (computer civs) when nothing else is wanted and the cap is near
   pick(
     era >= 3 ? 'apartment' : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',
     totalHousing < 6 + era * 3 || (cpu && nearCap)
   );
   return res.d;
+}
+
+/** Per civ: structure kind -> first tick a failed site search for it may run again (see `noSiteRetryTicks`). */
+const AI_SITE_MISSES = new WeakMap<Civilization, Map<StructureType, number>>();
+
+function aiSiteMisses(civ: Civilization): Map<StructureType, number> {
+  let m = AI_SITE_MISSES.get(civ);
+  if (!m) {
+    m = new Map();
+    AI_SITE_MISSES.set(civ, m);
+  }
+  return m;
 }
 
 export function stepCivilizationsTick(ctx: WorldContext): {
@@ -3305,6 +3374,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         );
         if (t.buildProgress < 100) {
           c.blueprints++;
+          if (isMultiTilePrimary(t)) c.unfinished[t.structure] = (c.unfinished[t.structure] ?? 0) + 1;
           continue;
         }
       }
@@ -4054,16 +4124,31 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       const blueprintCap = aiMaxBlueprints(civ.population, isComputer);
       const pending: Partial<Record<StructureType, number>> = {};
       const skip = new Set<StructureType>();
-      // Site searches are whole-territory scans: remember each result until something is placed
+      // Site searches are whole-territory scans: remember each result until something is placed, and a miss
+      // for a few ticks (a full town or a landlocked civ would otherwise rescan for nothing every tick)
       const siteCache = new Map<StructureType, Tile | null>();
+      const misses = aiSiteMisses(civ);
       const siteFor = (k: StructureType): Tile | null => {
-        if (!siteCache.has(k)) siteCache.set(k, findBuildSiteForCiv(ctx, civ, k));
+        if (!siteCache.has(k)) {
+          const retryAt = misses.get(k);
+          let site: Tile | null = null;
+          if (retryAt === undefined || ctx.totalTicks >= retryAt) {
+            site = findBuildSiteForCiv(ctx, civ, k);
+            if (site) misses.delete(k);
+            else misses.set(k, ctx.totalTicks + AI_GROWTH_CFG.noSiteRetryTicks);
+          }
+          siteCache.set(k, site);
+        }
         return siteCache.get(k) ?? null;
       };
       let built = 0;
       let crowded = false;
-      // A pick that cannot be afforded or sited is skipped so the next wish still gets its chance this tick
-      for (let attempt = 0; attempt < maxBuilds + 2 && built < maxBuilds; attempt++) {
+      // A pick that cannot be afforded or sited is skipped so the next wish still gets its chance this tick.
+      // Computer civs get a couple of spare tries; the player's one build per plan walks the whole wishlist, or a
+      // full town's site-less wishes would use up its tries every plan and it never reached a second town hall.
+      // (Every skipped pick joins `skip`, so the walk ends; site misses are memoised, so it stays cheap.)
+      const maxAttempts = isComputer ? maxBuilds + 2 : 64;
+      for (let attempt = 0; attempt < maxAttempts && built < maxBuilds; attempt++) {
         if (stat.blueprints + built >= blueprintCap) break;
         const desired = chooseAiBuild(ctx, civ, stat, sys, totalHousing, {
           computer: isComputer,
@@ -4085,7 +4170,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         const site = siteFor(desired);
         if (!site) {
           skip.add(desired);
-          if (desired !== 'town_hall') crowded = true;
+          // Only a missing 1x1 lot means the town is full; a 2x2 landmark can lack a footprint in a roomy town
+          if (desired !== 'town_hall' && !getFixedMultiTileDims(desired)) crowded = true;
           continue;
         }
         if (inKind) {
@@ -4098,6 +4184,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         }
         placeAiStructure(ctx, civ, site, desired);
         siteCache.clear(); // the map just changed
+        if (desired === 'town_hall') misses.clear(); // a new town opens new land
         pending[desired] = (pending[desired] ?? 0) + 1;
         built++;
       }
