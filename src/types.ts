@@ -1030,6 +1030,40 @@ export interface AiRivalryState {
   wars: Record<number, AiWarRecord>;
   /** World tick before which this civ will not declare war on that civ again (post-treaty truce). */
   truceUntil: Record<number, number>;
+  /** The sea invasion in progress, if any (see sim/aiNaval.ts). Absent on old saves. */
+  naval?: AiNavalVoyage;
+  /** No new sea invasion is planned before this world tick (after a failed or finished one). */
+  navalCooldownUntil?: number;
+}
+
+/** Stages of a computer civ's sea invasion: gather at the port, cross the water, fight ashore, sail home. */
+export type AiNavalPhase = 'muster' | 'sailing' | 'ashore' | 'returning';
+
+/** A computer civ's sea invasion (one at a time), saved with the civ in {@link AiRivalryState.naval}. */
+export interface AiNavalVoyage {
+  enemyId: number;
+  phase: AiNavalPhase;
+  /** World tick the voyage was planned / the current phase began. */
+  startTick: number;
+  phaseTick: number;
+  /** Own port (dock, seaport or sea fort) the army gathers at, and the navigable water next to it. */
+  port: Coord;
+  homeWater: Coord;
+  /** True when `port` is a stretch of the civ's own coast (its ports face other waters). */
+  fromCoast?: boolean;
+  /** Free land tile the army comes ashore on, the water next to it, and the enemy town hall it marches on. */
+  landing: Coord;
+  landingWater: Coord;
+  target: Coord;
+  /** Water route length (tiles) from the port to the landing when it was planned. */
+  seaTiles: number;
+  /** Ships of the fleet (carriers and escorts) and the troops of the expedition. */
+  shipIds: number[];
+  troopIds: number[];
+  /** How many troops went aboard (0 until the fleet sails). */
+  boardedCount: number;
+  /** True once the player has been warned about this fleet. */
+  warned: boolean;
 }
 
 export type UnitRole =
@@ -1100,6 +1134,8 @@ export interface UnitAgent {
   lineId?: string;
   routeWaypointIdx?: number;
   routeDir?: 1 | -1;
+  /** Id of the ship this land unit is riding on (computer civ sea invasions, sim/aiNaval.ts). */
+  embarkedOn?: number;
 }
 
 export type WeatherType = 'rain' | 'storm' | 'solar_blessing' | 'tornado';

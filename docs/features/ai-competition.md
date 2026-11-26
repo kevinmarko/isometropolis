@@ -14,6 +14,7 @@ This round fixes all of that in three parts, built in parallel and merged on thi
 |---|---|---|---|
 | Growth | `src/sim/civAi.ts` (planning and recruitment) | `AI_GROWTH_CFG` | `aiGrowth.test.ts` (19) |
 | Rivalry and war | `src/sim/aiRivalry.ts` (new) | `AI_RIVALRY_CFG` | `aiRivalry.test.ts` (15) |
+| Naval invasions | `src/sim/aiNaval.ts` (new) | `AI_NAVAL_CFG` | `aiNaval.test.ts` (14) |
 | Rival news | `src/sim/rivalNews.ts` (new) | constants at the top | `rivalNews.test.ts` (8), `warNews.test.ts` (12, with peace offers) |
 
 None of it acts for the player's civ, apart from news written *to* the player.
@@ -82,7 +83,7 @@ Each computer civ keeps a **tension** score (0–100) toward every other civ and
 - **Declaring war:**
   - Tension must reach 60 (80 for a trade partner). Allies are never attacked; peaceful civs never declare.
   - Not before tick 40 or Age II, not during a truce, one war at a time.
-  - It needs 4+ land units, 0.9× the target's strength (0.75× for conquest) and a real land route.
+  - It needs 4+ land units, 0.9× the target's strength (0.75× for conquest) and a real land route, or a sea route (see *Naval invasions* below).
   - Then there is a 50% roll per evaluation.
   - The chronicle names the reason, e.g. "Sylvan declared war on Solaris, citing an old rivalry!".
 - **Campaigns:**
@@ -99,7 +100,47 @@ Each computer civ keeps a **tension** score (0–100) toward every other civ and
 - **Cost:** about 0.85 ms per tick while a war is on, including the route search.
 - **Removed:** the old "conquest civs randomly declare" roll. It also fired for the player's own civ when you picked the conquest doctrine, which was a bug.
 
-In 400-tick runs on `living_pantheon`, Sylvan declared war on the player around ticks 145–265. Its army reached within 3–6 tiles of the player's town hall and was beaten back, and the war ended in a treaty ~9 years later. On `archipelago_realms` and `twin_continents` there is usually no war: there's no land route, or the land army is too small. Naval invasions are a follow-up.
+In 400-tick runs on `living_pantheon`, Sylvan declared war on the player around ticks 145–265. Its army reached within 3–6 tiles of the player's town hall and was beaten back, and the war ended in a treaty ~9 years later. Before naval invasions, `archipelago_realms` and `twin_continents` usually had no war, because there was no land route or the land army was too small.
+
+### Naval invasions (`aiNaval.ts`)
+
+When no land route links a computer civ to its target, `considerDeclaration` asks `planSeaInvasion` for a sea route.
+
+- **What a sea war needs** (on top of the land rules above):
+  - at least one port (dock, cargo seaport or sea fort);
+  - `minWarshipsToDeclare` warships (0 by default, since transports can be bought);
+  - `minGoldToDeclare` Gold (600);
+  - 1.15× the usual strength ratio.
+- **The route.**
+  - The fleet launches from one of the civ's ports. AI civs often have a single dock on a lake, so it can also launch from a stretch of the civ's own coast that faces other water.
+  - It sails along a water route of at most 340 tiles.
+  - It lands on a free land tile within 44 tiles of the enemy's nearest town hall, and at most 48 land-route tiles from it.
+  - The chronicle names the crossing: "Sylvan declared war on Solaris, citing an old rivalry, and is launching a fleet across the sea!" (or "across the strait" for routes up to 45 tiles).
+- **The four phases**, saved as the optional `AiRivalryState.naval`:
+  1. **Muster.** The field army marches to the launch site and the civ's warships gather on the water beside it. Troops board once 75% of the army is there, or after 30 ticks.
+  2. **Sailing.**
+     - Each ship carries 5 troops. If the navy is too small, the civ buys up to 4 transports at 250 Gold each. Transports are ordinary warships and stay in its navy afterwards.
+     - A boarded unit rides its ship (`UnitAgent.embarkedOn`) and drowns if the ship sinks.
+     - Escorts break off to fight enemy units within 8 tiles.
+     - You get one urgent warning when an enemy fleet is 25 water tiles from your coast: "Sylvan's invasion fleet is nearing your coast at (x, y)!".
+  3. **Ashore.** The landed troops become an ordinary field army. The same land-campaign code (`driveFieldArmy`) marches them on the nearest town hall, and the ships sail home.
+  4. **Returning.** Ships sail home and put anyone still aboard ashore at the port.
+- **Failure modes.** None of these leaves a unit on the water:
+  - **Fleet sunk:** its troops drown with it, and the chronicle reports the loss.
+  - **No landing site before the war:** no war is declared. The civ tries that target again after `unreachableRetryTicks` (50).
+  - **No landing site during a war:** the army waits at home, and the civ searches again every `replanCooldownTicks` (20).
+  - **Port lost during the muster:** the muster is cancelled.
+  - **Voyage too long** (`max(120, 0.6 × route tiles)` ticks): the fleet turns back.
+  - **Stuck fleet:** after 18 ticks it lands its troops on the nearest shore that leads to the target.
+  - **Peace mid-voyage:** the fleet turns back. Troops already ashore are shipped home at once.
+  - **The civ falls, or the player takes it over:** everyone aboard is put ashore.
+- **Results over 400 ticks:**
+  - `twin_continents`, seed 2026: Sylvan declared a war by sea on Solaris at tick 169 and set sail at 175 (1 ship, 3 troops). It reached the coast at 260 and landed at 267. The landing force was wiped out at 289, and peace came at 324. Seeds 7 and 42 had no war at all.
+  - `archipelago_realms`, seeds 2026, 7 and 42: one war each, but a land war. Sylvan reaches Solaris over bridges.
+  - `living_pantheon`, seeds 2026 and 7: land wars as before (declared at ticks 144 and 149).
+- **Cost:**
+  - On average 0.3–0.5 ms per tick on the island maps, against a 190–230 ms world tick.
+  - Each route search is capped at `maxFieldsPerSearch` distance fields, and a civ searches for at most one sea route per evaluation. A tick that runs a search can still spike to ~25–35 ms. A failed search is retried after 50 ticks.
 
 ### 2b. Peace offers: accept or refuse (`peaceOffers.ts`)
 
@@ -171,13 +212,16 @@ The game runs one world tick every 1.35 s at 1×, 0.68 s at 2× and 0.34 s at 3�
 - **Peacetime spending:** `treasuryBaseGold` and `treasuryGoldPerPop` (the comfortable treasury); `budgetEvery`, `budgetStep`, `budgetMax` and `budgetRaiseMult` (the governor); `festivalTriggerMult`, `festivalGoldBase`, `festivalGoldPerPop` and `festivalCooldownTicks` (grand festivals), all in `AI_GROWTH_CFG`.
 - **AI too strong or too weak:** the `scale` table and `popPer*` values in `AI_GROWTH_CFG` (bigger numbers mean fewer services per person, so less growth), and `doubleBuildGold` / `tripleBuildGold`.
 - **More or fewer wars:** `declareThreshold`, `declareChance`, `rivalFocusGain`, and `doctrineGainMult` in `AI_RIVALRY_CFG`.
+- **Naval invasions:** `enabled` switches them off. `minWarshipsToDeclare`, `minGoldToDeclare` and `strengthRatioMult` set how hard a sea war is to start. `maxSeaRouteTiles`, `landingSearchRadius` and `maxLandingRouteDist` set how far a fleet reaches. `troopsPerShip`, `maxTransports` and `transportGoldCost` set fleet size. All are in `AI_NAVAL_CFG`.
 - **Shorter or longer wars:** `exhaustionBase` and `exhaustionCasualtyMult`, `sueForPeaceStrengthRatio`, and `truceTicks`.
 - **News volume:** `STANDINGS_INTERVAL`, the overtake margin and cooldown, the per-tick cap, `ARMY_NEWS_COOLDOWN`, `ARMY_MIN_UNITS` and `WAR_DRAG_INTERVAL` in `rivalNews.ts`.
 - **Peace offers:** `peaceOfferExpiryTicks`, `peaceRefuseCooldown`, `peaceRefusedExhaustion`, `indemnityBase`, `indemnityPerYear`, `indemnityMaxPurseShare` and `maxPeaceRefusals` in `AI_RIVALRY_CFG`.
 
 ## Follow-ups
 
+- Naval: a sea-route search can spike a tick to ~25–35 ms. Spread it over several ticks, or cache routes per civ pair.
+- Naval: only one sea war in the runs measured (`twin_continents`, seed 2026), and it failed. Larger landing forces, or escorts that wait for the transports, would make it a real threat.
+- Naval: bought transports stay in the navy after the war. Scrap them, or count them against the fleet cap.
 - Tick cost: `evaluateCitySystems` still runs twice per tick, once before and once after civ growth (~2×60 ms), and its first full-map pass is the largest part. Next options, in order: skip or narrow the second run when growth changed no tiles, make the pass incremental, or move the macro tick to a worker if 3× speed needs more headroom.
-- Naval invasions, so island maps get wars too.
 - Population now levels off at ~17–18k with 7 towns (5 free plus 2 chartered). Letting towns build taller would lift it further; tried "redevelop small homes into apartments" and "modernise old buildings", but neither changed anything (few small homes are left, and modernisation already happens for free).
 - Gold: the peacetime sinks above cut big civs' piles by ~40% at tick 400 (to ~130–160k), but a civ whose towns are all full still banks some 1,500 Gold a tick, because income is floored at +0.2 and the budget can only absorb up to ~860. Next steps: let a full civ buy grain or found an overseas colony, and lift the 7-town limit for very rich civs.
