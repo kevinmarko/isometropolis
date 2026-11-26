@@ -170,6 +170,8 @@ Before this round, every farm was one barn-and-field design in every era, every 
 | `power_plant` | era 5, 25% | **Solar farm**: rows of tilted PV tables, inverter cabins on a gravel spine, a fenced substation corner with a floodlight, grazing sheep | 498 / 174 | 1654 / 364 |
 | `power_plant` | era 5, 25% | **Wind farm**: 1–4 three-blade turbines on hedged pasture with gravel tracks and crane pads, a switch house | 327 / 266 | 744 / 620 |
 
+Whole-map `perfBudget` triangles with round 6 (merged with `main` at `a41e8b7`) are 4,653.2k near and 1,743.4k far, against 4,652.4k / 1,743.8k on `main`: flat (+0.02% near, −0.02% far), because the showcase has only a few farm, substation and power-plant lots. The per-design costs in the table are what matter on a player-built farm belt or utility edge.
+
 For scale, the base farm is 755 / 391 (1x1) and 782 / 435 (2x2), the base substation 914 / 637 and 1086 / 826, and the base power plant about 1380–1510 near. Costs are averaged over 12 seeds on a street lot, at the latest era each design is used in.
 
 Design notes:
@@ -274,6 +276,7 @@ The Art Deco office is the heaviest up close (its stepped crown and piers), but 
   - `isLoneAqueduct` is true only for an unconnected, raised aqueduct tile.
   - The registry picks every new farm, substation, pumping-station and power-plant design for its era and district, keeps the base design on some lots, and never turns a connected aqueduct run into a pumping station.
 - `src/__tests__/powerVariety.test.ts` (round 6, fast, ~1.5 s) runs the five power stations through the same harness: clean and inside the lot on all four lot shapes, mid-block and corner, at all 4 rotations, derelict and damaged; and the dark-lot / far-light check.
+- Round 6 full run (`npm run build && npm test`): 910/914 pass. The four failures are sim tests from the warfare and grid-crisis work (`aiRivalry`, `gridCrisesScale`, `warfarePacingFixes`, `worldTensionPacing`). They take 21–80 s each against the 15 s fast-tier timeout, and fail identically on `main` at `a41e8b7`. No round 6 code is involved.
 - These still pass: T5-01, T5-07, the dark-lot emissive test, `buildingLod.test.ts`, `perfBudget.test.ts`, the `graphicsMeshAndCache` silhouette pins and the r2 zone-pad overlay test.
 
 ## Captures
