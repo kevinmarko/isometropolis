@@ -1247,8 +1247,6 @@ export function findEdgeSpawnForInvasion(
   return candidates[0];
 }
 
-const mythicSpoilsAwarded = new WeakSet<InvasionEvent>();
-
 export function triggerInvasionEvent(
   ctx: WorldContext,
   preferredKind?: InvasionKind,
@@ -1356,6 +1354,7 @@ export function triggerInvasionEvent(
     unitIds,
     active: true,
     startedYear: ctx.year,
+    spoilsAwarded: false,
   };
   ctx.invasions.unshift(event);
   if (ctx.invasions.length > 8) ctx.invasions.length = 8;
@@ -1388,8 +1387,12 @@ export function stepInvasionsTick(ctx: WorldContext, allowAutoSpawn = true): Inv
     inv.unitIds = inv.unitIds.filter((id) => aliveIds.has(id));
 
     const leaderSlain = inv.leaderUnitId !== null && !aliveIds.has(inv.leaderUnitId);
-    if (isMythic && leaderSlain && inv.unitIds.length > 0 && !mythicSpoilsAwarded.has(inv)) {
-      mythicSpoilsAwarded.add(inv);
+    // Legacy saves have no flag: a leader already dead at load time must not pay out again.
+    if (inv.spoilsAwarded === undefined) inv.spoilsAwarded = leaderSlain;
+    if (leaderSlain && inv.unitIds.length > 0 && !inv.spoilsAwarded) {
+      // The leader's bounty is claimed (or forfeited outside Mythic mode) exactly once.
+      inv.spoilsAwarded = true;
+      if (isMythic) {
       const bonusGold = WARFARE_PACING_DEFS.mythic_trials.bonusSpoilsGold;
       const bonusFaith = WARFARE_PACING_DEFS.mythic_trials.bonusSpoilsFaith;
       const chosen = ctx.getCiv(ctx.chosenCivId);
@@ -1402,15 +1405,15 @@ export function stepInvasionsTick(ctx: WorldContext, allowAutoSpawn = true): Inv
         'good',
         chosen?.capital ?? { x: inv.spawnX, y: inv.spawnY }
       );
+      }
     }
 
     if (inv.unitIds.length === 0) {
       inv.active = false;
       justRepelled = true;
-      const awardMythicBonus = isMythic && !mythicSpoilsAwarded.has(inv);
-      if (awardMythicBonus) {
-        mythicSpoilsAwarded.add(inv);
-      }
+      ctx.lastInvasionEndTick = ctx.totalTicks;
+      const awardMythicBonus = isMythic && !inv.spoilsAwarded;
+      inv.spoilsAwarded = true;
       const bonusGold = awardMythicBonus ? WARFARE_PACING_DEFS.mythic_trials.bonusSpoilsGold : 0;
       const bonusFaith = awardMythicBonus ? WARFARE_PACING_DEFS.mythic_trials.bonusSpoilsFaith : 0;
       const totalGold = 65 + bonusGold;
@@ -1431,13 +1434,19 @@ export function stepInvasionsTick(ctx: WorldContext, allowAutoSpawn = true): Inv
     }
   }
 
-  ctx.worldTension = evaluateWorldTension(ctx);
-  if (mode === 'peaceful_builder') {
+  // The single per-tick world-tension scan; stepScoutAndTensionTick reuses it.
+  const tension = evaluateWorldTension(ctx);
+  ctx.worldTension = tension;
+  if (mode === 'peaceful_builder' || !allowAutoSpawn) {
     if (ctx.pendingScoutAlert) {
+      // Auto-raids are off, so a pending alert must not freeze: stand it down.
       const chosen = ctx.getCiv(ctx.chosenCivId);
       ctx.pendingScoutAlert = null;
+      ctx.lastScoutResolvedTick = ctx.totalTicks;
       ctx.addChronicle(
-        '🛡️ Deterred by your bolstered defenses, the raiders withdrew!',
+        mode === 'peaceful_builder'
+          ? '🕊️ Peaceful City-Builder: the scouted raiders stood down.'
+          : '🔭 The scouted raiders stood down; auto-raids are disabled.',
         'good',
         chosen?.capital ?? undefined
       );
@@ -1445,11 +1454,7 @@ export function stepInvasionsTick(ctx: WorldContext, allowAutoSpawn = true): Inv
     return null;
   }
 
-  if (!allowAutoSpawn) {
-    return null;
-  }
-
-  return stepScoutAndTensionTick(ctx, justRepelled);
+  return stepScoutAndTensionTick(ctx, justRepelled, tension);
 }
 
 export function getActiveInvasion(ctx: WorldContext): InvasionEvent | null {

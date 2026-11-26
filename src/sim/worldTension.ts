@@ -347,7 +347,18 @@ export function evaluateWorldTension(ctx: WorldContext): WorldTensionReport {
   };
 }
 
-const lastScoutResolvedTick = new WeakMap<WorldContext, number>();
+/** No tension-triggered scouting before this many world ticks (the old first auto-raid was tick 54). */
+export const TENSION_RAID_GRACE_TICKS: Record<WarfarePacingMode, number> = {
+  peaceful_builder: 0,
+  dynamic_tension: 54,
+  mythic_trials: 24,
+};
+
+/** Ticks of quiet counted from the moment the previous invasion ended. Higher tension shortens it. */
+export function invasionCooldownTicks(mode: WarfarePacingMode, tier: WorldTensionTier): number {
+  const base = tier === 'flashpoint' ? 36 : tier === 'armed_standoff' ? 48 : 60;
+  return mode === 'mythic_trials' ? Math.round(base * 0.6) : base;
+}
 
 function estimateRaidStrength(kind: InvasionKind, era: EraId): number {
   const eraScale = 1 + (era - 1) * 0.25;
@@ -357,9 +368,10 @@ function estimateRaidStrength(kind: InvasionKind, era: EraId): number {
 
 export function stepScoutAndTensionTick(
   ctx: WorldContext,
-  justRepelledInvasion = false
+  justRepelledInvasion = false,
+  precomputedTension?: WorldTensionReport
 ): InvasionEvent | null {
-  const tension = evaluateWorldTension(ctx);
+  const tension = precomputedTension ?? evaluateWorldTension(ctx);
   ctx.worldTension = tension;
 
   const mode: WarfarePacingMode = ctx.warfarePacingMode ?? 'dynamic_tension';
@@ -373,9 +385,9 @@ export function stepScoutAndTensionTick(
   if (mode === 'peaceful_builder') {
     if (ctx.pendingScoutAlert) {
       ctx.pendingScoutAlert = null;
-      lastScoutResolvedTick.set(ctx, ctx.totalTicks);
+      ctx.lastScoutResolvedTick = ctx.totalTicks;
       ctx.addChronicle(
-        '🛡️ Deterred by your bolstered defenses, the raiders withdrew!',
+        '🕊️ Peaceful City-Builder: the scouted raiders stood down.',
         'good',
         chosen.capital ?? undefined
       );
@@ -389,13 +401,9 @@ export function stepScoutAndTensionTick(
     alert.ticksUntilArrival = Math.max(0, alert.ticksUntilArrival - 1);
     if (alert.ticksUntilArrival <= 0) {
       ctx.pendingScoutAlert = null;
-      lastScoutResolvedTick.set(ctx, ctx.totalTicks);
-      const arrivalTension = evaluateWorldTension(ctx);
-      ctx.worldTension = arrivalTension;
-      if (
-        (ctx.warfarePacingMode ?? 'dynamic_tension') === 'peaceful_builder' ||
-        arrivalTension.score < 25
-      ) {
+      ctx.lastScoutResolvedTick = ctx.totalTicks;
+      // Tension was evaluated at the top of this tick; reuse it instead of rescanning the map.
+      if (tension.score < 25) {
         ctx.addChronicle(
           '🛡️ Deterred by your bolstered defenses, the raiders withdrew!',
           'good',
@@ -413,14 +421,23 @@ export function stepScoutAndTensionTick(
     return null;
   }
 
-  const lastResolved = lastScoutResolvedTick.get(ctx);
+  const lastResolved = ctx.lastScoutResolvedTick;
   const cooldownTicks = mode === 'mythic_trials' ? 5 : 8;
   if (lastResolved !== undefined && ctx.totalTicks - lastResolved < cooldownTicks) {
     return null;
   }
+  // Post-invasion quiet period, counted from when the last invasion ended.
+  const lastEnded = ctx.lastInvasionEndTick;
+  if (
+    lastEnded !== undefined &&
+    ctx.totalTicks - lastEnded < invasionCooldownTicks(mode, tension.tier)
+  ) {
+    return null;
+  }
 
   const highTensionTrigger =
-    tension.tier === 'armed_standoff' || tension.tier === 'flashpoint';
+    (tension.tier === 'armed_standoff' || tension.tier === 'flashpoint') &&
+    ctx.totalTicks >= TENSION_RAID_GRACE_TICKS[mode];
   const mythicPeriodicTrigger =
     mode === 'mythic_trials' &&
     chosen.era >= 2 &&

@@ -181,6 +181,8 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     chosen.era = 3;
     chosen.gold = 1400;
     chosen.wonderBuilt = true;
+    // Past the new-game grace period (TENSION_RAID_GRACE_TICKS), so tension may trigger scouting.
+    world.totalTicks = 60;
 
     expect(world.warfarePacingMode).toBe('dynamic_tension');
     expect(evaluateWorldTension(world).score).toBeGreaterThanOrEqual(50);
@@ -234,6 +236,8 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     civA.era = 3;
     civA.gold = 900;
     civA.wonderBuilt = true;
+    // Past the new-game grace period (TENSION_RAID_GRACE_TICKS), so tension may trigger scouting.
+    worldA.totalTicks = 60;
 
     worldA.stepWorldTick();
     expect(worldA.pendingScoutAlert?.ticksUntilArrival).toBe(2);
@@ -292,6 +296,8 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     civB.era = 3;
     civB.gold = 1100;
     civB.wonderBuilt = true;
+    // Past the new-game grace period (TENSION_RAID_GRACE_TICKS), so tension may trigger scouting.
+    worldB.totalTicks = 60;
 
     worldB.stepWorldTick();
     expect(worldB.pendingScoutAlert).not.toBeNull();
@@ -367,6 +373,8 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     chosen.era = 3;
     chosen.gold = 1050;
     chosen.wonderBuilt = true;
+    // Past the new-game grace period (TENSION_RAID_GRACE_TICKS), so tension may trigger scouting.
+    world.totalTicks = 60;
     world.setWarfarePacingMode('mythic_trials');
     world.stepWorldTick();
 
