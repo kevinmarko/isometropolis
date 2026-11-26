@@ -312,6 +312,8 @@ export interface DistrictPolicies {
   ecoDistrict: boolean;
   freeTransitPass: boolean;
   taxRelief: boolean;
+  historicPreservation?: boolean;
+  inclusionaryZoning?: boolean;
 }
 
 export type DistrictArchTheme =
@@ -468,6 +470,9 @@ export interface Tile {
   roadWithin4?: boolean;
   hasWaterfall?: boolean;
   stockout?: boolean;
+  builtYear?: number;
+  blightLevel?: number;
+  floodTimer?: number;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -609,6 +614,8 @@ export interface BilateralStanding {
   borderSmogSpillover: number;
   embargoActive: boolean;
   sisterCityCompact: boolean;
+  sanctionActive?: boolean;
+  envoyCooldown?: number;
   driverSummary: string;
 }
 
@@ -697,6 +704,105 @@ export interface SpatialSupplyChainReport {
   logisticsHubBonusPct: number;
   spatialSupplyMult: number;
   districtStatuses: DistrictSupplyStatus[];
+}
+
+export type NeighborhoodStatus =
+  | 'balanced'
+  | 'heritage_quarter'
+  | 'gentrifying'
+  | 'affordability_squeeze'
+  | 'blighted';
+
+export interface DistrictNeighborhoodReport {
+  districtId: number;
+  districtName: string;
+  status: NeighborhoodStatus;
+  avgBuildingAgeYears: number;
+  heritageScore: number;
+  historicLotCount: number;
+  blightPct: number;
+  affordabilityPct: number;
+  tourismHeritageMult: number;
+  laborStaffingMult: number;
+}
+
+export interface NeighborhoodCivReport {
+  civId: number;
+  avgBuildingAgeYears: number;
+  heritageScore: number;
+  historicLotCount: number;
+  blightPct: number;
+  affordabilityPct: number;
+  tourismHeritageMult: number;
+  laborStaffingMult: number;
+  districtReports: DistrictNeighborhoodReport[];
+}
+
+export type EmergencyResponseMode =
+  | 'standby'
+  | 'flood_mobilization'
+  | 'quarantine_protocol'
+  | 'fire_brigade_surge';
+
+export interface HazardResilienceReport {
+  civId: number;
+  emergencyMode: EmergencyResponseMode;
+  floodResiliencePct: number;
+  seawallProtectedTiles: number;
+  vulnerableLowlandTiles: number;
+  activeFloodedTiles: number;
+  epidemicRiskPct: number;
+  activePlagueTiles: number;
+  substationOutageTicks: number;
+  mobilizationUpkeepGold: number;
+}
+
+export interface TaxPolicy {
+  residentialTaxPct: number;
+  commercialTaxPct: number;
+  industrialTaxPct: number;
+  landValueTaxPct: number;
+}
+
+export type MacroCycleKind =
+  | 'balanced_growth'
+  | 'maritime_boom'
+  | 'materials_shortage'
+  | 'tech_renaissance'
+  | 'harvest_bounty'
+  | 'credit_crunch';
+
+export interface MacroCycleState {
+  current: MacroCycleKind;
+  nextForecast: MacroCycleKind;
+  remainingTicks: number;
+  totalTicks: number;
+  bondRateDeltaPct: number;
+  seaportGoldMult: number;
+  officeGoldMult: number;
+  harvestMult: number;
+  buildMaterialCostMult: number;
+  headline: string;
+}
+
+export type EnvoyMissionKind =
+  | 'broker_rival_truce'
+  | 'recruit_master_scholars'
+  | 'counter_tariff_compact'
+  | 'recon_frontier';
+
+export type ColonyCharterKind =
+  | 'balanced_ward'
+  | 'breadbasket'
+  | 'mining_colony'
+  | 'free_port'
+  | 'frontier_garrison'
+  | 'scholarly_abbey';
+
+export interface ColonyCharterAssignment {
+  key: string;
+  kind: ColonyCharterKind;
+  label: string;
 }
 
 export type WarfarePacingMode = 'peaceful_builder' | 'dynamic_tension' | 'mythic_trials';
@@ -1003,6 +1109,14 @@ export interface Civilization {
   gridPriorityMode?: GridPriorityMode;
   utilityPeakReport?: UtilityPeakReport;
   supplyChainReport?: SpatialSupplyChainReport;
+  neighborhoodReport?: NeighborhoodCivReport;
+  emergencyMode?: EmergencyResponseMode;
+  hazardReport?: HazardResilienceReport;
+  substationOutageTicks?: number;
+  taxPolicy?: TaxPolicy;
+  reserveFundGold?: number;
+  envoyPrestigeCount?: number;
+  colonyCharters?: Record<string, ColonyCharterKind>;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
 }
@@ -1277,6 +1391,7 @@ export interface WorldSnapshot {
   lastScoutResolvedTick?: number;
   lastInvasionEndTick?: number;
   crisisSettings?: CrisisSettings;
+  macroCycle?: MacroCycleState;
   commuteStatsByCiv?: Record<number, CommuteStats>;
   history: HistorySample[];
 }
@@ -1324,6 +1439,7 @@ export interface WorldContext {
   lastScoutResolvedTick?: number;
   lastInvasionEndTick?: number;
   crisisSettings?: CrisisSettings;
+  macroCycle?: MacroCycleState;
   newsFeed?: NewsHeadline[];
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   commuteStatsByCiv?: Map<number, CommuteStats>;

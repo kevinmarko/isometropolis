@@ -1617,6 +1617,7 @@ export interface CivStructureCounts {
   cathedrals: number;
   skyNeedles: number;
   servicePlazas: number;
+  substations: number;
   /** Gold the civ's highway service plazas earn this tick from passing motorway traffic. */
   servicePlazaGold: number;
   bikeStreets: number;
@@ -1707,6 +1708,7 @@ export function createEmptyCounts(): CivStructureCounts {
     cathedrals: 0,
     skyNeedles: 0,
     servicePlazas: 0,
+    substations: 0,
     servicePlazaGold: 0,
     bikeStreets: 0,
     dirtRuralBonus: 0,
@@ -1851,6 +1853,7 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     c.parks++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.6;
   } else if (t.structure === 'power_plant') c.powerPlants++;
+  else if (t.structure === 'substation') c.substations++;
   else if (t.structure === 'transit_depot') c.transitDepots++;
   else if (t.structure === 'metro_station') {
     // Counted independently via hasSubwayStation check below
@@ -3215,6 +3218,15 @@ export function chooseAiBuild(
       : AI_GROWTH_CFG.farmCap;
   pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
   pick(housingKind, nearCap && housingTurn);
+  // Urgent Era 3+ grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
+  pick('power_plant', era >= 3 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
+  pick(
+    'substation',
+    era >= 3 &&
+      stat.powerPlants >= 1 &&
+      (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 82 &&
+      own('substation', stat.substations) < 4
+  );
   pick('lumber_camp', have('lumber_camp', stat.mills) < tgt('lumberCamp'));
   pick('workshop', have('workshop', stat.workshops) < tgt('workshop'));
   pick('granary', have('granary', stat.granaries) < tgt('granary') && stat.farms >= 2);
@@ -3249,7 +3261,7 @@ export function chooseAiBuild(
     'power_plant',
     (era >= 1 && stat.powerPlants < 1 && totalHousing + stat.factories + stat.workshops >= 6) ||
       (era >= 2 &&
-        sys.poweredPct < 82 &&
+        (sys.poweredPct < 82 || (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98) &&
         have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14))
   );
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
@@ -4281,7 +4293,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
   if (zonePioneersMovedIn) {
     ctx.recalculatePopAndCap();
   }
-  const postSystemsByCiv = evaluateCitySystems(ctx, { reuseBorders: true });
+  const postSystemsByCiv = evaluateCitySystems(ctx, { reuseBorders: true, reuseSupplyChain: true });
 
   const postStatsByCiv = new Map<
     number,

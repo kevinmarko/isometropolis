@@ -404,6 +404,11 @@ export function stepScoutAndTensionTick(
     const alert = ctx.pendingScoutAlert;
     alert.ticksUntilArrival = Math.max(0, alert.ticksUntilArrival - 1);
     if (alert.ticksUntilArrival <= 0) {
+      // Defer arrival if another invasion (e.g. a manual trial) is currently active so two raids never stack.
+      if (getActiveInvasion(ctx) !== null) {
+        alert.ticksUntilArrival = 1;
+        return null;
+      }
       ctx.pendingScoutAlert = null;
       ctx.lastScoutResolvedTick = ctx.totalTicks;
       // Tension was evaluated at the top of this tick; reuse it instead of rescanning the map.

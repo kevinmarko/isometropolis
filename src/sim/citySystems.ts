@@ -1314,7 +1314,7 @@ export function getCachedCitySystems(ctx: WorldContext, civId: number): CitySyst
  */
 export function evaluateCitySystems(
   ctx: WorldContext,
-  opts?: { reuseBorders?: boolean }
+  opts?: { reuseBorders?: boolean; reuseSupplyChain?: boolean }
 ): Map<number, CitySystemsReport> {
   const reuseBufs = !evalBuffersInUse;
   evalBuffersInUse = true;
@@ -3531,10 +3531,13 @@ export function evaluateCitySystems(
     const deliveryStockBoost = (avgRetailStock / 100) * 0.12;
     const crimeDrag = avgCrime >= 65 ? 0.8 : 1.0;
     const maxRetailCap = nightMods.commercialNightMult > 1 ? 1.55 : 1.42;
-    const spReport = evaluateSpatialSupplyChain(ctx, civ, {
-      civOwnedTiles: acc.civOwnedTiles,
-      unownedRailTiles,
-    });
+    const spReport =
+      opts?.reuseSupplyChain && civ.supplyChainReport
+        ? civ.supplyChainReport
+        : evaluateSpatialSupplyChain(ctx, civ, {
+            civOwnedTiles: acc.civOwnedTiles,
+            unownedRailTiles,
+          });
     civ.supplyChainReport = spReport;
     const retailMult = Number(
       clamp(

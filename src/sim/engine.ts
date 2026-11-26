@@ -1030,7 +1030,6 @@ export class WorldState implements WorldContext {
       chosen?.capital ?? undefined
     );
     this.newsFeed = generateCityHeadlines(this);
-    this.markAllRenderDirty();
     return this.warfarePacingMode;
   }
 
