@@ -20,9 +20,12 @@ import {
 } from './splines.ts';
 import { emitSlopedCurb } from './surfaceRoads.ts';
 
+/** Highway deck surface colour; shared by tunnel approach roads so the tones match. */
+export const HIGHWAY_DECK_ASPHALT = rgb('#55524e');
+
 const C = {
   // AD round 3 R2 / AD6: warm the deck toward ref3 (#7d7670) without going pale; concrete stays warm-cream
-  asphalt: rgb('#55524e'),
+  asphalt: HIGHWAY_DECK_ASPHALT,
   asphaltRamp: rgb('#5a5753'),
   girder: rgb('#6a6f76'),
   fascia: rgb('#c4bdb0'),

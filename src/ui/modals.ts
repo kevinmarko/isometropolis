@@ -67,6 +67,7 @@ import {
 } from '../sim/transitEconomics.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
+import { CRISIS_DEFS, CRISIS_KINDS, anyCrisisDisabled, isCrisisEnabled } from '../sim/crisisSettings.ts';
 import {
   BridgeKind,
   BusinessDealId,
@@ -2377,6 +2378,13 @@ export class ModalsController {
     const activePacing = state.warfarePacingMode;
     const activePacingDef = WorldState.WARFARE_PACING_DEFS[activePacing];
     const scoutAlert = state.pendingScoutAlert;
+    const crisis = state.getCrisisSettings();
+    const crisesMasterOn = crisis.enabled;
+    const crisisNote = !crisesMasterOn
+      ? 'Crises off — relaxed mode. No blackouts, stockouts, raids, AI wars on you or plagues.'
+      : anyCrisisDisabled(state)
+        ? `Some crises off — ${CRISIS_KINDS.filter((k) => !isCrisisEnabled(state, k)).length} of ${CRISIS_KINDS.length} disabled.`
+        : 'All crises on (default).';
 
     this.worldBody.innerHTML = `
       <section class="modal-section">
@@ -2415,6 +2423,29 @@ export class ModalsController {
         <div class="insp-k" style="margin-top:3px;">
           ${esc(tension.driverSummary)} — <em>${esc(activePacingDef.summary)}</em>
         </div>
+      </section>
+
+      <section class="modal-section">
+        <h3>🌿 Crises</h3>
+        <div class="ord-row">
+          <div>
+            <strong>All Crises (master switch)</strong>
+            <div class="insp-k">Off removes the penalties too, not just the warnings, for every civ. Overrides the switches below.</div>
+          </div>
+          <button type="button" class="${crisesMasterOn ? 'primary-btn' : 'secondary-btn'}" data-crisis-master="1" aria-pressed="${crisesMasterOn ? 'true' : 'false'}">${crisesMasterOn ? 'On' : 'Off'}</button>
+        </div>
+        <div class="insp-k" style="margin:4px 0 6px;color:${crisesMasterOn && !anyCrisisDisabled(state) ? '#94a3b8' : '#4ade80'};font-weight:600;">${esc(crisisNote)}</div>
+        ${CRISIS_KINDS.map((kind) => {
+          const def = CRISIS_DEFS[kind];
+          const own = crisis[kind];
+          return `<div class="ord-row"${crisesMasterOn ? '' : ' style="opacity:0.6;"'}>
+            <div>
+              <strong>${esc(def.label)}</strong>
+              <div class="insp-k">${esc(def.summary)}</div>
+            </div>
+            <button type="button" class="${own ? 'primary-btn' : 'secondary-btn'}" data-crisis-kind="${kind}" aria-pressed="${own ? 'true' : 'false'}">${own ? 'On' : 'Off'}</button>
+          </div>`;
+        }).join('')}
       </section>
 
       <section class="modal-section">
@@ -2474,6 +2505,27 @@ export class ModalsController {
           this.renderWorld();
         });
       });
+
+    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-crisis-master]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = state.setCrisisSettings({ enabled: !state.getCrisisSettings().enabled });
+        this.deps.onStateMutated(next.enabled ? 'Crises switched back on' : 'Crises off — relaxed mode', 'click');
+        this.renderWorld();
+      });
+    });
+
+    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-crisis-kind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.crisisKind as (typeof CRISIS_KINDS)[number];
+        if (!CRISIS_KINDS.includes(kind)) return;
+        const next = state.setCrisisSettings({ [kind]: !state.getCrisisSettings()[kind] });
+        this.deps.onStateMutated(
+          `${CRISIS_DEFS[kind].label} ${next[kind] ? 'on' : 'off'}${next.enabled ? '' : ' (master switch is off)'}`,
+          'click'
+        );
+        this.renderWorld();
+      });
+    });
 
     this.worldBody.querySelectorAll<HTMLButtonElement>('[data-scenario-id]').forEach((btn) => {
       btn.addEventListener('click', () => {

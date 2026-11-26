@@ -26,6 +26,11 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
     }
   });
 
+  it('gives the mage a look per era (shaman, oracle, wizard, technomancer, astral sage)', () => {
+    const mages: Record<EraId, string> = { 1: 'shaman', 2: 'oracle', 3: 'mage', 4: 'technomancer', 5: 'astral_sage' };
+    for (const era of [1, 2, 3, 4, 5] as EraId[]) expect(arch('mage', era), `era ${era} mage`).toBe(mages[era]);
+  });
+
   it('falls back to the base model when the era is missing (older saves)', () => {
     expect(resolveUnitArch({ role: 'soldier', era: undefined as unknown as EraId, isRaider: false })).toBe('soldier');
   });
@@ -35,7 +40,6 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
       expect(arch('sapper', era)).toBe('sapper');
       expect(arch('ranger', era)).toBe('ranger');
       expect(arch('paladin', era)).toBe('paladin');
-      expect(arch('mage', era)).toBe('mage');
     }
   });
 
@@ -59,6 +63,7 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
       ...['vanguard', 'marksman', 'interceptor', 'pulse_artillery', 'aegis_cruiser'],
       ...['celestial', 'starbow', 'pegasus', 'solar_cannon', 'dreadnought'],
       ...['sapper', 'ranger', 'raider', 'paladin'],
+      ...['shaman', 'oracle', 'technomancer', 'astral_sage'],
     ] as const;
     for (const id of ids) {
       const g = geos[id];

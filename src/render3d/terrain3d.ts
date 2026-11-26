@@ -671,15 +671,58 @@ function emitStreamPart(g: GeoBatch, st: Stream, x0: number, y0: number, x1: num
   if (inChunk(m)) g.cylinder(m[0], WATER_Y - 0.012, m[2], 0.15, 0.02, C.fallFoam, 10);
 }
 
+/** Half-width (tiles) of the stream bed kept clear of trees: channel (0.13) plus a canopy-radius margin. */
+const STREAM_BED_CLEAR = 0.24;
+const bedCache = new WeakMap<Stream[], { tiles: Set<number>; buckets: Map<number, V3[]> }>();
+
+/**
+ * Predicate for decorators (vegetation): true when a tree at tile-space (x, z) would stand on a scenic stream, i.e.
+ * on a traced stream tile or within the stream-bed margin of the drawn channel. Deterministic: derived only from the
+ * traced streams, which are cached per map; both the near and far tree LOD paths use it, so they stay in agreement.
+ * Calling it rebuilds the cached streams exactly as the terrain build does (same re-trace and dirty-chunk rules).
+ */
+export function streamBedTest(tiles: Tile[][], mesh: TerrainMeshCache, buildingChunk = -1): (x: number, z: number) => boolean {
+  const { streams } = waterFeaturesFor(tiles, mesh, buildingChunk);
+  if (streams.length === 0) return () => false;
+  let bed = bedCache.get(streams);
+  if (!bed) {
+    const set = new Set<number>(), buckets = new Map<number, V3[]>();
+    for (const st of streams) {
+      for (const [x, y] of st.tiles) set.add(y * MAP_SIZE + x);
+      for (const p of st.pts) {
+        const k = Math.floor(p[2]) * MAP_SIZE + Math.floor(p[0]);
+        const b = buckets.get(k);
+        if (b) b.push(p); else buckets.set(k, [p]);
+      }
+    }
+    bed = { tiles: set, buckets };
+    bedCache.set(streams, bed);
+  }
+  const { tiles: pathTiles, buckets } = bed;
+  const r2 = STREAM_BED_CLEAR * STREAM_BED_CLEAR;
+  return (x, z) => {
+    const tx = Math.floor(x), ty = Math.floor(z);
+    if (pathTiles.has(ty * MAP_SIZE + tx)) return true;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const b = buckets.get((ty + dy) * MAP_SIZE + tx + dx);
+        if (!b) continue;
+        for (const p of b) if ((p[0] - x) * (p[0] - x) + (p[2] - z) * (p[2] - z) <= r2) return true;
+      }
+    }
+    return false;
+  };
+}
+
 /** Debug / docs: where the current map's scenic streams and sim waterfalls are (source, mouth, sample count). */
 export function terrainWaterFeatures(tiles: Tile[][], mesh: TerrainMeshCache): {
   falls: Array<{ x: number; y: number; dir: number }>;
-  streams: Array<{ src: [number, number]; mouth: [number, number]; samples: number; cascades: number }>;
+  streams: Array<{ src: [number, number]; mouth: [number, number]; samples: number; cascades: number; tiles: Array<[number, number]>; pts: V3[] }>;
 } {
   const w = waterFeaturesFor(tiles, mesh);
   return {
     falls: w.falls.map((f) => ({ ...f })),
-    streams: w.streams.map((st) => ({ src: st.src, mouth: st.mouth, samples: st.pts.length, cascades: st.steep.filter(Boolean).length })),
+    streams: w.streams.map((st) => ({ src: st.src, mouth: st.mouth, samples: st.pts.length, cascades: st.steep.filter(Boolean).length, tiles: st.tiles.map(([x, y]) => [x, y] as [number, number]), pts: st.pts.map((p) => [...p] as V3) })),
   };
 }
 

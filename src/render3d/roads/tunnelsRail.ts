@@ -7,6 +7,7 @@ import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { HIGHWAY_DECK_H, ROAD_LIFT, groundHeightAt, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, V3, rgb, shade } from '../geoKit.ts';
 import {
+  HIGHWAY_DECK_ASPHALT,
   buildDeckFrames,
   emitHighwayDeck,
   emitProfile,
@@ -26,7 +27,7 @@ const C = {
   concreteCap: rgb('#dbe1e8'),
   archRing: rgb('#bfb8a8'),
   boreVoid: rgb('#080c15'),
-  asphalt: rgb('#3d434b'),
+  asphalt: HIGHWAY_DECK_ASPHALT,
   white: rgb('#f1f5f9'),
   yellow: rgb('#facc15'),
   barrier: rgb('#cbd5e1'),
@@ -329,7 +330,7 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
       width: deckW,
       depth: 0.1,
       barrierH: 0.075,
-      asphalt: rgb('#3a3d42'),
+      asphalt: HIGHWAY_DECK_ASPHALT,
       median: isTwin,
       paint: isTwin ? 'hwy2' : 'single',
       capStart: false,

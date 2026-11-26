@@ -55,6 +55,7 @@ Five roles change kit with the unit's era (`UnitAgent.era`). The table is `ERA_K
 | cavalry | tribal_rider | chariot | cavalry (lancer) | interceptor | pegasus |
 | siege | ram | ballista | siege (trebuchet) | pulse_artillery | solar_cannon |
 | warship | canoe | trireme | warship (galley) | aegis_cruiser | dreadnought |
+| mage | shaman | oracle | mage (wizard) | technomancer | astral_sage |
 
 - **Age I, materials before metal:** skin and war paint, hide, fur, flint, bone and feathers. Silhouette hooks:
   - tribesman: tall oval shield and feathers;
@@ -115,7 +116,14 @@ Five roles change kit with the unit's era (`UnitAgent.era`). The table is `ERA_K
     - void kraken: an indigo starfield skin with a ring of light.
   - The game's own names guide this: the Age IV+ siege boss is the "Dread Sky-Drake", the behemoth boss is the "Colossus Titan".
 - A monster's era is the attacked city's era for siege bosses. For god-power summons it is the summoning civ's era. The summons used to be hardcoded to Age IV; that was fixed in round 7. It is display-only.
-- Sapper, ranger, paladin, raider and mage are the same in every era.
+- **Mage** keeps one grammar in every era: a long robe, a free swinging arm, and a staff whose glowing head is the unit's signature, by day and at night.
+  - shaman (I): antlers, a green spirit flame;
+  - oracle (II): a laurel wreath, a realm himation, a gold sun disc;
+  - wizard (III): the pointed hat, the violet crystal;
+  - technomancer (IV): goggles, a coil rod and energy orb, a drone;
+  - astral sage (V): a crown of stars, a realm stole, an orrery staff.
+  - The staff head always uses the **arcane band**, including in Age IV: the technomancer's power is still magic, while its goggles and drone follow Age IV's night-only lights.
+- Sapper, ranger, paladin and raider are the same in every era.
 
 ## Role variants
 - **Sapper:** pick, powder keg and lamp helmet (engineer).

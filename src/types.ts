@@ -700,6 +700,23 @@ export interface SpatialSupplyChainReport {
 }
 
 export type WarfarePacingMode = 'peaceful_builder' | 'dynamic_tension' | 'mythic_trials';
+
+/** Crisis families the player can switch off (see src/sim/crisisSettings.ts). */
+export type CrisisKind = 'powerGrid' | 'waterPressure' | 'supplyChain' | 'raids' | 'aiWars' | 'disasters';
+
+/**
+ * World-level crisis switches. `enabled` is the master switch: when false every crisis is off whatever the
+ * per-crisis flags say. Everything defaults to true (the original behaviour); a missing field means "on".
+ */
+export interface CrisisSettings {
+  enabled: boolean;
+  powerGrid: boolean;
+  waterPressure: boolean;
+  supplyChain: boolean;
+  raids: boolean;
+  aiWars: boolean;
+  disasters: boolean;
+}
 export type WorldTensionTier = 'serene' | 'border_friction' | 'armed_standoff' | 'flashpoint';
 
 export interface ScoutWarningAlert {
@@ -1259,6 +1276,7 @@ export interface WorldSnapshot {
   pendingScoutAlert?: ScoutWarningAlert | null;
   lastScoutResolvedTick?: number;
   lastInvasionEndTick?: number;
+  crisisSettings?: CrisisSettings;
   commuteStatsByCiv?: Record<number, CommuteStats>;
   history: HistorySample[];
 }
@@ -1305,6 +1323,7 @@ export interface WorldContext {
   pendingScoutAlert?: ScoutWarningAlert | null;
   lastScoutResolvedTick?: number;
   lastInvasionEndTick?: number;
+  crisisSettings?: CrisisSettings;
   newsFeed?: NewsHeadline[];
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   commuteStatsByCiv?: Map<number, CommuteStats>;
