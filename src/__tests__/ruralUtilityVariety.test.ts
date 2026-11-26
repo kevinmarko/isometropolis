@@ -16,6 +16,7 @@ import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
 import { BUILDING_BUILDERS } from '../render3d/buildings/registry.ts';
 import { buildDairyFarm, buildGrainFarm, buildLonghouseFarm, buildOrchard, buildVineyard } from '../render3d/buildings/ruralVariants.ts';
+import { buildCoalStation, buildGasPeaker, buildGasworks, buildSolarFarm, buildWindFarm } from '../render3d/buildings/powerVariants.ts';
 import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmissionYard, isLoneAqueduct } from '../render3d/buildings/utilityVariants.ts';
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
 
@@ -379,7 +380,7 @@ describe('AD5 round 6: farm and utility variety', () => {
     expect(isLoneAqueduct(lot((t) => { Object.assign(t[5][5], { elevation: 0 }); }))).toBe(false);
   });
 
-  it('registry routes farm / substation / aqueduct lots to the new designs part of the time', () => {
+  it('registry routes farm / substation / aqueduct / power_plant lots to the new designs part of the time', () => {
     // Fingerprint each design by its triangle count on a fixed lot, then count which fingerprints the registry
     // produces over many seeds. Every new design must appear, and the base design must survive somewhere too.
     const cases: { st: StructureType; district: VisualDistrict; era: number; expect: [string, Builder][]; pump?: boolean }[] = [
@@ -391,6 +392,10 @@ describe('AD5 round 6: farm and utility variety', () => {
       { st: 'substation', district: 'mixed', era: 4, expect: [['brickSubstation', buildBrickSubstation], ['transmissionYard', buildTransmissionYard]] },
       { st: 'substation', district: 'mixed', era: 5, expect: [['transmissionYard', buildTransmissionYard], ['gisHall', buildGisHall]] },
       { st: 'substation', district: 'financial', era: 5, expect: [['gisHall', buildGisHall]] },
+      { st: 'power_plant', district: 'mixed', era: 2, expect: [['gasworks', buildGasworks]] },
+      { st: 'power_plant', district: 'mixed', era: 3, expect: [['gasworks', buildGasworks], ['coalStation', buildCoalStation]] },
+      { st: 'power_plant', district: 'portFringe', era: 4, expect: [['coalStation', buildCoalStation], ['gasPeaker', buildGasPeaker]] },
+      { st: 'power_plant', district: 'mixed', era: 5, expect: [['windFarm', buildWindFarm], ['solarFarm', buildSolarFarm], ['gasPeaker', buildGasPeaker]] },
       { st: 'aqueduct', district: 'mixed', era: 3, expect: [['pumpingStation', buildPumpingStation]], pump: true },
       { st: 'aqueduct', district: 'mixed', era: 5, expect: [['pumpingStation', buildPumpingStation]], pump: true },
     ];

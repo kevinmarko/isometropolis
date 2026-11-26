@@ -52,6 +52,7 @@ import {
   buildWorkingQuay,
 } from './industrialVariants.ts';
 import { buildDairyFarm, buildGrainFarm, buildLonghouseFarm, buildOrchard, buildVineyard } from './ruralVariants.ts';
+import { buildCoalStation, buildGasPeaker, buildGasworks, buildSolarFarm, buildWindFarm } from './powerVariants.ts';
 import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmissionYard, isLoneAqueduct } from './utilityVariants.ts';
 
 export type LotBuilder = (lot: Lot) => void;
@@ -203,6 +204,13 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
     case 'aqueduct':
       // only a lone tile (the base draws a castellum / water tower there); runs of aqueduct stay as they are
       return lot.era >= 3 && v2 < 0.55 && isLoneAqueduct(lot) ? buildPumpingStation : null;
+    // power stations follow the fuel: town gas, then coal, then gas turbines and renewables. The base plant keeps
+    // 25-60% of lots; in era 4 it is the domed (nuclear-looking) station, the only one, so it keeps 40%.
+    case 'power_plant':
+      if (lot.era <= 2) return v2 < 0.4 ? buildGasworks : null;
+      if (lot.era === 3) return v2 < 0.3 ? buildGasworks : v2 < 0.65 ? buildCoalStation : null;
+      if (lot.era === 4) return v2 < 0.35 ? buildCoalStation : v2 < 0.6 ? buildGasPeaker : null;
+      return v2 < 0.25 ? buildWindFarm : v2 < 0.5 ? buildSolarFarm : v2 < 0.75 ? buildGasPeaker : null;
     default:
       return null;
   }
@@ -214,7 +222,7 @@ const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartm
 const AD5_INDUSTRY_TYPES = new Set<M2BuildingStructureType>(['factory', 'workshop', 'granary']);
 
 /** AD5 round 6: farm, utility and power types that pick a variant design (own set, again to ease merges). */
-const AD5_RURAL_UTILITY_TYPES = new Set<M2BuildingStructureType>(['farm', 'substation', 'aqueduct']);
+const AD5_RURAL_UTILITY_TYPES = new Set<M2BuildingStructureType>(['farm', 'substation', 'aqueduct', 'power_plant']);
 
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
   if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st) && !AD5_RURAL_UTILITY_TYPES.has(st)) return base;

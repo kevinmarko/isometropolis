@@ -114,6 +114,11 @@ An empty zoned tile becomes a tidy lot: either mown grass or a gravel pad (`#a59
   - the open-air transmission yard under a lattice pylon;
   - the clad gas-insulated (GIS) hall that hides the switchgear indoors, preferred in the financial district where land is dear.
   - A lone aqueduct becomes a pumping station: an Italianate standpipe tower in era 3, a covered reservoir with a surge tank after.
-- **Power plants follow the fuel.** Coal, gas, solar and wind each get their own silhouette (see `docs/features/building-variety.md`).
+- **Power plants follow the fuel**, so the skyline at the edge of town dates the city:
+  - the town gasworks with its telescopic gasholders, which rise and sink as they fill (eras 1–3);
+  - the coal station with twin chimneys, a conveyor and cooling towers (eras 3–4);
+  - the gas-turbine peaker, combined-cycle on deep lots (eras 4–5);
+  - the solar farm and the wind farm (era 5).
+  - The base domed station keeps 40% of era 4 lots, because it is the only nuclear-looking design.
 - **Rules kept.** Fine props (cows, fruit, trunks, X-bracing, churns) are in `detail()`. Unlit, derelict and damaged lots are dark. Powered lots keep a light that is not detail-only, with `e >= 0.9` (yard lamps, pylon beacon, standpipe beacon). Each type keeps its base design on part of its lots.
 
