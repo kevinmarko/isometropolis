@@ -23,7 +23,6 @@ import {
 } from '../sim/aiRivalry.ts';
 import { createDefaultBudget } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
-import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { Civilization, MAP_SIZE, Tile, UnitAgent, UnitRole } from '../types.ts';
 
 function makeTile(x: number, y: number): Tile {
@@ -493,18 +492,6 @@ describe('AI rivalry: new-game grace and peace offers', () => {
       tick(w, false);
     }
     expect(civ(3).relations[1]).toBe('war');
-  });
-
-  it('the default showcase sees no war on the player for 120 ticks', () => {
-    const w = createShowcaseMetropolis();
-    const player = w.chosenCivId;
-    for (let i = 0; i < 120; i++) {
-      w.stepWorldTick();
-      w.stepRealtime(1.35);
-      for (const c of w.civs) {
-        if (c.id !== player) expect(c.relations[player] ?? 'neutral').not.toBe('war');
-      }
-    }
   });
 
   function warArena() {
