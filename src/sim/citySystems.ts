@@ -1238,6 +1238,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
 
 interface CivAccum {
   factionScan: CivFactionTileScan;
+  civOwnedTiles: Tile[];
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -1377,6 +1378,7 @@ export function evaluateCitySystems(
   const roadConnectCandidates: Tile[] = [];
   const jobCheckTiles: Tile[] = [];
   const ownedTiles: Tile[] = [];
+  const unownedRailTiles: Tile[] = [];
   const roadLikeTiles: Tile[] = [];
   const driveableTiles: Tile[] = [];
   const solverScanTiles: Tile[] = [];
@@ -1528,6 +1530,22 @@ export function evaluateCitySystems(
       const hasOwner = t.ownerCivId !== null;
       if (hasOwner) {
         ownedTiles.push(t);
+      } else {
+        if (t.stockout) t.stockout = false;
+        if (
+          t.buildProgress >= 80 &&
+          (t.structure === 'rail_track' ||
+            t.structure === 'rail_bridge' ||
+            t.structure === 'train_station' ||
+            t.structure === 'grand_central' ||
+            t.structure === 'freight_depot' ||
+            t.structure === 'transit_portal' ||
+            t.elevatedDeck?.kind === 'el_rail' ||
+            t.tunnelTube?.kind === 'rail' ||
+            Boolean(t.hasRailCrossing))
+        ) {
+          unownedRailTiles.push(t);
+        }
       }
 
       if (hasOwner || t.structure !== 'none' || t.hasSubwayStation || t.manualStopKind !== undefined) {
@@ -3188,6 +3206,7 @@ export function evaluateCitySystems(
     if (!civ.isAlive) continue;
     accumMap.set(civ.id, {
       factionScan: createFactionTileScan(),
+      civOwnedTiles: [],
       jobsAvailable: 0,
       resCount: 0,
       comCount: 0,
@@ -3240,6 +3259,7 @@ export function evaluateCitySystems(
     const t = ownedTiles[oi];
     const acc = accumMap.get(t.ownerCivId!);
     if (!acc) continue;
+    acc.civOwnedTiles.push(t);
     accumulateFactionTileScan(acc.factionScan, t);
 
       if (t.districtId) {
@@ -3506,7 +3526,10 @@ export function evaluateCitySystems(
     const deliveryStockBoost = (avgRetailStock / 100) * 0.12;
     const crimeDrag = avgCrime >= 65 ? 0.8 : 1.0;
     const maxRetailCap = nightMods.commercialNightMult > 1 ? 1.55 : 1.42;
-    const spReport = evaluateSpatialSupplyChain(ctx, civ);
+    const spReport = evaluateSpatialSupplyChain(ctx, civ, {
+      civOwnedTiles: acc.civOwnedTiles,
+      unownedRailTiles,
+    });
     civ.supplyChainReport = spReport;
     const retailMult = Number(
       clamp(
@@ -3551,7 +3574,7 @@ export function evaluateCitySystems(
       wateredBuildings: acc.wateredBuildings,
       unwateredBuildings: acc.unwateredBuildings,
       utilBudgetMult,
-      ownedTiles,
+      ownedTiles: acc.civOwnedTiles,
     });
     civ.utilityPeakReport = peakReport;
     const powerCapacity = peakReport.effectivePowerCap;
