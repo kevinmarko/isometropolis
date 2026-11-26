@@ -219,7 +219,12 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
     const t = world.tiles[ch.y]?.[ch.x] as unknown as Record<string, unknown> | undefined;
     if (!t) continue;
     const vals = side === 'before' ? ch.before : ch.after;
-    for (const k in vals) t[k] = deepClone(vals[k]);
+    const other = side === 'before' ? ch.after : ch.before;
+    for (const k in vals) {
+      const v = vals[k];
+      // An unset flag comes back as false, the shape a loaded tile has.
+      t[k] = v === undefined && typeof other[k] === 'boolean' ? false : deepClone(v);
+    }
   }
   if (p.faithDelta !== 0) {
     world.faith = Math.max(0, Math.min(world.maxFaith, world.faith + sign * p.faithDelta));
