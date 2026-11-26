@@ -11,8 +11,10 @@ import {
   aiMaxBlueprints,
   aiScaledTarget,
   aiTownHallCap,
+  aiTownCharterFee,
   chooseAiBuild,
   createEmptyCounts,
+  hireAiMercenaries,
 } from '../sim/civAi.ts';
 import type { CitySystemsReport } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -200,6 +202,56 @@ describe('AI dead ends: full towns and running out of food', () => {
     expect(chooseAiBuild(w, civ, stat, sys, 120, opts)).not.toBe('farm');
     stat.farms = 7;
     expect(chooseAiBuild(w, civ, stat, sys, 120, { ...opts, computer: false })).not.toBe('farm');
+  });
+});
+
+describe('AI Gold sinks: town charters and mercenaries', () => {
+  it('towns past the free cap need a charter, priced up, and only when population justifies them', () => {
+    const max = AI_GROWTH_CFG.maxTownHalls;
+    expect(aiTownCharterFee(2, 6000)).toBe(0); // under the free cap
+    expect(aiTownCharterFee(max, 6000)).toBe(AI_GROWTH_CFG.charterGold);
+    expect(aiTownCharterFee(max + 1, 6000)).toBe(AI_GROWTH_CFG.charterGold * 2);
+    expect(aiTownCharterFee(max + AI_GROWTH_CFG.charterTowns, 99999)).toBe(Infinity);
+    expect(aiTownCharterFee(max, 2000)).toBe(Infinity); // 2000 pop does not justify a 6th town
+  });
+
+  it('a full, rich computer civ buys a charter town; a poorer one does not', () => {
+    const { w, civ } = aiArena();
+    civ.era = 4;
+    civ.population = civ.housingCap = 6000;
+    const stat = createEmptyCounts();
+    stat.farms = 10;
+    stat.halls = AI_GROWTH_CFG.maxTownHalls;
+    const opts = { computer: true, skip: new Set(PROBED), tick: 1, crowded: true };
+    civ.gold = AI_GROWTH_CFG.charterGold + AI_GROWTH_CFG.charterReserveGold;
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, opts)).toBe('town_hall');
+    civ.gold = AI_GROWTH_CFG.charterGold;
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, opts)).not.toBe('town_hall');
+  });
+
+  it('a computer civ at war hires mercenaries for Gold, within its caps; never at peace or for the player', () => {
+    const { w, civ } = aiArena();
+    const enemy = w.civs.find((c) => c.id !== civ.id)!;
+    civ.capital = { x: 50, y: 50 };
+    civ.era = 3;
+    civ.gold = 20000;
+    const before = w.units.length;
+    expect(hireAiMercenaries(w, civ, 10, 80, 50)).toBe(0); // at peace
+    civ.relations[enemy.id] = enemy.relations[civ.id] = 'war';
+    const price = AI_GROWTH_CFG.mercGoldPerEra * civ.era;
+    expect(hireAiMercenaries(w, civ, 10, 80, 50)).toBe(AI_GROWTH_CFG.mercPerTick);
+    expect(civ.gold).toBe(20000 - price * AI_GROWTH_CFG.mercPerTick);
+    const hired = w.units.slice(before);
+    expect(hired).toHaveLength(AI_GROWTH_CFG.mercPerTick);
+    expect(hired.every((u) => u.civId === civ.id && u.role !== 'villager' && u.hp > 0)).toBe(true);
+    expect(hireAiMercenaries(w, civ, 79, 80, 50)).toBe(1); // one slot left under the army cap
+    expect(hireAiMercenaries(w, civ, 10, 80, AI_GROWTH_CFG.civUnitCap)).toBe(0); // world cap
+    civ.gold = AI_GROWTH_CFG.mercReserveGold;
+    expect(hireAiMercenaries(w, civ, 10, 80, 50)).toBe(0); // keeps its reserve
+    const player = w.civs.find((c) => c.id === w.chosenCivId)!;
+    player.gold = 20000;
+    player.relations[civ.id] = 'war';
+    expect(hireAiMercenaries(w, player, 10, 80, 50)).toBe(0);
   });
 });
 

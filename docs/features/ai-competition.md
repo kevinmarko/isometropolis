@@ -12,7 +12,7 @@ This round fixes all of that in three parts, built in parallel and merged on thi
 
 | Part | Module | Tuning table | Tests |
 |---|---|---|---|
-| Growth | `src/sim/civAi.ts` (planning and recruitment) | `AI_GROWTH_CFG` | `aiGrowth.test.ts` (12) |
+| Growth | `src/sim/civAi.ts` (planning and recruitment) | `AI_GROWTH_CFG` | `aiGrowth.test.ts` (15) |
 | Rivalry and war | `src/sim/aiRivalry.ts` (new) | `AI_RIVALRY_CFG` | `aiRivalry.test.ts` (15) |
 | Rival news | `src/sim/rivalNews.ts` (new) | constants at the top | `rivalNews.test.ts` (8) |
 
@@ -36,6 +36,14 @@ None of it acts for the player's civ, apart from news written *to* the player.
 - **Farms follow hunger.** Farms are capped at 10 while food is plentiful. Once the reserve covers fewer than 80 ticks of eating (`foodRunwayTicks`), the cap becomes `10 + pop / 250`, up to 70.
   - People eat 0.045 food per tick each, so a 14k city eats ~630 per tick, far more than 10 farms grow. Big civs used to run dry around tick 320.
   - Now Sylvan's reserve falls ~90 per tick at 15k pop instead of ~340, and Azurea's holds steady.
+- **Town charters (a Gold sink).** Once a civ has its 5 free towns, it can buy up to 2 more with a royal charter: 25,000 Gold for the 6th and 50,000 for the 7th, on top of the town hall's own cost (`aiTownCharterFee`).
+  - The town must still be justified by population (`2 + pop / 900` must exceed the towns it has), and the civ keeps 5,000 Gold in reserve after paying.
+  - A chronicle line reports it: "Azurea bought a royal charter for a new town (25,000 Gold)."
+  - Effect on seed 2026: big civs reach ~17–18k pop by tick 400 instead of levelling off at ~13–15k.
+- **Mercenaries (a Gold sink).** A computer civ at war, with more than 8,000 Gold, hires up to 2 soldiers, archers or cavalry per tick at its capital (`hireAiMercenaries`). Each costs 350 × era Gold.
+  - They count against the same army cap and world unit cap as recruits, so they replace losses rather than growing armies without limit.
+  - At most one "Azurea is hiring mercenaries for its war with Sylvan." line every 40 ticks.
+  - Never for the player's civ, never at peace.
 - **Bigger armies, and a fixed unit cap.**
   - Per-civ army cap is `34 + 8×era + pop/80 (≤ 40) + 2 per barracks`, hard-capped at 80.
   - The world cap of 240 now counts only civ-owned, non-vehicle units. The old check counted ~80 wildlife and traffic vehicles, so it was full by tick ~30 and no civ could ever replace a loss. That is also why wars never had consequences.
@@ -108,6 +116,7 @@ The war code adds under 1 ms. At normal speed a world tick runs every 1.35 s, so
 ## Knobs
 
 - **AI food:** `foodRunwayTicks`, `popPerHungryFarm` and `maxHungryFarms` in `AI_GROWTH_CFG`.
+- **Gold sinks:** `charterTowns`, `charterGold` and `charterReserveGold` (town charters); `mercPerTick`, `mercGoldPerEra`, `mercReserveGold` and `mercNewsEvery` (mercenaries), all in `AI_GROWTH_CFG`.
 - **AI too strong or too weak:** the `scale` table and `popPer*` values in `AI_GROWTH_CFG` (bigger numbers mean fewer services per person, so less growth), and `doubleBuildGold` / `tripleBuildGold`.
 - **More or fewer wars:** `declareThreshold`, `declareChance`, `rivalFocusGain`, and `doctrineGainMult` in `AI_RIVALRY_CFG`.
 - **Shorter or longer wars:** `exhaustionBase` and `exhaustionCasualtyMult`, `sueForPeaceStrengthRatio`, and `truceTicks`.
@@ -117,7 +126,7 @@ The war code adds under 1 ms. At normal speed a world tick runs every 1.35 s, so
 
 - Spread the per-structure upkeep across ticks, or move the macro tick to a worker, so 3× speed stays smooth with big AI cities.
 - Naval invasions, so island maps get wars too.
-- Population levels off at ~13–15k once a civ has 5 full towns. Raising `maxTownHalls`, or letting towns build taller, would lift that ceiling.
-- Gold still piles up (130–150k by tick 300). Add a sink: AI wonders, mercenaries, or bribes for peace.
+- Population now levels off at ~17–18k with 7 towns (5 free plus 2 chartered). Letting towns build taller would lift it further; tried "redevelop small homes into apartments" and "modernise old buildings", but neither changed anything (few small homes are left, and modernisation already happens for free).
+- Gold still piles up: ~200–250k per big civ by tick 400, even after 75k of charters. Mercenaries only spend during wars. A steady peacetime sink (AI wonders, upkeep that grows with city size) would be the next step.
 - Rival news could report wars and armies on the march using `getAiCampaignInfo()`.
 - When an AI that started a war sues for peace or reaches exhaustion, the player's relation also returns to neutral. The player can re-declare. Consider a "refuse peace" choice.
