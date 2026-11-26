@@ -22,9 +22,9 @@ import {
   CHUNKS_PER_SIDE,
   ELEV_UNIT,
   WATER_Y,
-  groundHeightAt,
 } from '../render3d/coords3d.ts';
 import { DynamicLayer3D } from '../render3d/dynamic3d.ts';
+import { terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
 import { GeoBatch } from '../render3d/geoKit.ts';
 import {
   MAX_MIRACLE_RINGS,
@@ -1387,7 +1387,9 @@ describe('Tier 1 — Feature Coverage', () => {
       expect(stats.pedestrianInstances).toBeGreaterThanOrEqual(3);
       expect(pedMatrices.length).toBeGreaterThanOrEqual(3);
       for (const m of pedMatrices) {
-        const expectedY = groundHeightAt(mesh, world.tiles, m.x, m.z);
+        // Natural ground: pedestrians stand on the rendered terraced surface (pedestrians.ts uses
+        // terrainSurfaceHeightAt there), which liftRelief raises above the linear mesh on hills.
+        const expectedY = terrainSurfaceHeightAt(mesh, world.tiles, m.x, m.z);
         expect(Math.abs(m.y - expectedY)).toBeLessThanOrEqual(0.12);
         expect(m.minY).toBeGreaterThanOrEqual(-0.03);
         expect(m.maxY).toBeGreaterThan(0.03);

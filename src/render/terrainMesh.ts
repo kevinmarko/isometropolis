@@ -88,8 +88,8 @@ export function computeFaceShade(dhU: number, dhV: number): number {
 export const GEO_BLOCK_SHIFT = 4;
 export const GEO_BLOCKS = Math.ceil(MAP_SIZE / (1 << GEO_BLOCK_SHIFT));
 /**
- * Tiles around an edited tile whose surface can change: an edit moves the 4 corner vertices, the [1 2 1]^2 blur
- * reaches one more, and the Catmull-Rom window of a tile reads vertices tx-2..tx+3, so tx-3..tx+3. One spare tile.
+ * Tiles around an edited tile whose surface can change: an edit moves the 4 corner vertices, and a tile's smooth
+ * field reads vertices tx-2..tx+3 (render3d/smoothField.ts), so tx-3..tx+3. One spare tile.
  */
 const GEO_EDIT_RADIUS = 4;
 /** Shore field reach (SDF radius 7 + 2 blur passes = 9 tiles, same as SHORE_HALO) plus the bilinear tap and a spare. */
