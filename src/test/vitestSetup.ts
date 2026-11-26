@@ -21,9 +21,13 @@
  * The native setImmediate is captured when this file loads, before any test runs, so a test that calls
  * vi.useFakeTimers() (which replaces the global) cannot turn this hook into a hang.
  *
- * Limitation: this cannot help a single synchronous test that runs longer than 60 s by itself. Keep each heavy
- * test well under that (the scene budget test in perfBudget.test.ts takes about 11 s alone), or make it async and
- * await yieldToEventLoop() (src/__tests__/support/eventLoop.ts) inside its loop, as the *.showcase.test.ts sims do.
+ * Limitation: this cannot help a single synchronous test, or a synchronous beforeAll / afterAll hook, that runs
+ * longer than 60 s by itself (CI's 2-vCPU runner is ~2.2x slower than a dev machine, so budget ~25 s locally). Keep
+ * each one well under that (the scene budget test in perfBudget.test.ts takes about 11 s alone), or make it async
+ * and await yieldToEventLoop() (src/__tests__/support/eventLoop.ts) inside its loop, as the *.showcase.test.ts sims,
+ * aiGrowth's 300-tick beforeAll, spatialSupplyChainOracle, crisisToggles and buildingVariety's sweeps do. Measured on
+ * a 2-core machine before they yielded, those blocked the loop for 86, 68, 47 and 26 s; every other file stays under
+ * 10 s.
  */
 import { afterEach } from 'vitest';
 import { CALENDAR_DEFAULTS, CLASSIC_YEAR_TICKS } from '../sim/calendar.ts';

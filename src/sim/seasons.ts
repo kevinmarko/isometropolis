@@ -24,10 +24,10 @@ const SEASONAL_MODIFIERS: Record<Season, SeasonModifiers> = {
   },
   Winter: {
     powerDemandMult: 1.32,
-    harvestMult: 0.78,
+    harvestMult: 0.92,
     waterDemandMult: 0.95,
-    growthMult: 0.92,
-    label: '❄️ Winter Freeze (+32% Power Demand, -22% Harvest)',
+    growthMult: 0.97,
+    label: '❄️ Winter Freeze (+32% Power Demand, -8% Harvest)',
   },
 };
 
