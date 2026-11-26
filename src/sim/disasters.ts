@@ -274,6 +274,28 @@ function hasCompletedHospitalWithin(tiles: Tile[][], x: number, y: number, radiu
   return false;
 }
 
+// --- Transit contagion tuning (stepCascadingDisastersTick section 2) ---
+
+/** Per-tick chance a crowded line carries plague from an infected station area (it was 0.42 / 0.18). */
+export const CONTAGION_SPREAD_CHANCE = 0.12;
+export const CONTAGION_SPREAD_CHANCE_CLINICS = 0.05;
+/** A line only carries contagion when it is flagged overcrowded or running at >= this peak load. */
+export const CONTAGION_CROWDED_LOAD_PCT = 95;
+/** A completed hospital this close (Chebyshev) to either station contains the outbreak (it was 5, destination only). */
+export const CONTAGION_HOSPITAL_RADIUS = 8;
+/** Spreads one outbreak can make before it burns out. */
+export const CONTAGION_MAX_SPREADS_PER_OUTBREAK = 2;
+/** Ticks after an outbreak burns out before transit can start a new one for that civ. */
+export const CONTAGION_COOLDOWN_TICKS = 48;
+
+export function normalizeContagionCounter(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+}
+
+function isContagionCrowdedLine(line: { overcrowded?: boolean; peakLoadPct?: number }): boolean {
+  return Boolean(line.overcrowded) || (line.peakLoadPct ?? 0) >= CONTAGION_CROWDED_LOAD_PCT;
+}
+
 function hasPlagueNearCoord(tiles: Tile[][], c: Coord, civId: number, radius: number): boolean {
   const h = tiles.length;
   const minY = Math.max(0, c.y - radius);
@@ -378,13 +400,14 @@ export function evaluateHazardResilience(
       const tl = transitLines[i];
       if (tl.civId !== civ.id) continue;
       if (tl.serviceKind === 'freight' || tl.mode === 'freight_rail') continue;
-      if (tl.overcrowded || (tl.peakLoadPct ?? 0) >= 85) {
+      if (isContagionCrowdedLine(tl)) {
         overcrowdedLines++;
       }
     }
 
     const eduHealthMult = getDepartmentBudgetMult(civ, 'educationHealth');
-    const rawRisk = overcrowdedLines * 22 + activePlagueTiles * 24;
+    // Crowding counts up to 3 lines: a big transit network is not a bigger epidemic by itself
+    const rawRisk = Math.min(3, overcrowdedLines) * 22 + activePlagueTiles * 24;
     const hospitalRelief = hospitalCount * 14 * eduHealthMult;
     const afterHospitals = Math.max(0, rawRisk - hospitalRelief);
     const budgetRiskMult = 1 - (eduHealthMult - 1) * 0.6; // 1.3x at 50% budget, 1.0x at 100%, 0.7x at 150%
@@ -538,6 +561,8 @@ export function stepCascadingDisastersTick(
     for (let i = 0; i < ctx.civs.length; i++) {
       const civ = ctx.civs[i];
       civ.substationOutageTicks = 0;
+      civ.contagionOutbreakSpreads = 0;
+      civ.contagionCooldownTicks = 0;
       if (civ.hazardReport) {
         civ.hazardReport.activeFloodedTiles = 0;
         civ.hazardReport.activePlagueTiles = 0;
@@ -635,16 +660,40 @@ export function stepCascadingDisastersTick(
     ctx.recalculatePopAndCap();
   }
 
-  // 2. Transit Contagion vs. Hospital / Quarantine Containment
+  // 2. Transit Contagion vs. Hospital / Quarantine Containment.
+  // An outbreak is an occasional, self-limiting event: at most one spread per civ per tick, at most
+  // CONTAGION_MAX_SPREADS_PER_OUTBREAK spreads, one chronicle headline, and once the civ's plague clears (or
+  // the cap is hit) the outbreak burns out and no new one can start for CONTAGION_COOLDOWN_TICKS.
+  const coolingDown = new Set<number>();
+  for (let i = 0; i < ctx.civs.length; i++) {
+    const civ = ctx.civs[i];
+    const cooldown = normalizeContagionCounter(civ.contagionCooldownTicks);
+    const spreads = normalizeContagionCounter(civ.contagionOutbreakSpreads);
+    if (cooldown > 0) {
+      civ.contagionCooldownTicks = cooldown - 1;
+      coolingDown.add(civ.id);
+    }
+    if (
+      spreads > 0 &&
+      (spreads >= CONTAGION_MAX_SPREADS_PER_OUTBREAK || (civ.hazardReport?.activePlagueTiles ?? 0) === 0)
+    ) {
+      civ.contagionOutbreakSpreads = 0;
+      civ.contagionCooldownTicks = CONTAGION_COOLDOWN_TICKS;
+      coolingDown.add(civ.id);
+    }
+  }
+  const spreadThisTick = new Set<number>();
   const transitLines = ctx.transitLines ?? [];
   for (let li = 0; li < transitLines.length; li++) {
     const line = transitLines[li];
     if (line.serviceKind === 'freight' || line.mode === 'freight_rail') continue;
-    if (!line.overcrowded && (line.peakLoadPct ?? 0) < 85) continue;
+    if (!isContagionCrowdedLine(line)) continue;
 
     const civ = ctx.getCiv(line.civId);
     if (!civ || !civ.isAlive) continue;
+    if (spreadThisTick.has(civ.id)) continue;
     if (civ.emergencyMode === 'quarantine_protocol') continue;
+    if (coolingDown.has(civ.id)) continue;
 
     const endpoints: ReadonlyArray<readonly [Coord, Coord]> = [
       [line.from, line.to],
@@ -654,9 +703,13 @@ export function stepCascadingDisastersTick(
     for (let ei = 0; ei < endpoints.length; ei++) {
       const [src, dst] = endpoints[ei];
       if (!hasPlagueNearCoord(rows, src, civ.id, 2)) continue;
-      if (hasCompletedHospitalWithin(rows, dst.x, dst.y, 5)) continue;
+      // A hospital covering either station screens riders before they board or as they arrive
+      if (hasCompletedHospitalWithin(rows, src.x, src.y, CONTAGION_HOSPITAL_RADIUS)) continue;
+      if (hasCompletedHospitalWithin(rows, dst.x, dst.y, CONTAGION_HOSPITAL_RADIUS)) continue;
 
-      const spreadProb = civ.ordinances?.free_clinics ? 0.18 : 0.42;
+      const spreadProb = civ.ordinances?.free_clinics
+        ? CONTAGION_SPREAD_CHANCE_CLINICS
+        : CONTAGION_SPREAD_CHANCE;
       if (ctx.rng() >= spreadProb) continue;
 
       const candidates: Tile[] = [];
@@ -683,12 +736,18 @@ export function stepCascadingDisastersTick(
         const victim = candidates[idx];
         victim.plagueTimer = 4;
         ctx.markTileDirty?.(victim.x, victim.y);
-        const lineName = line.name ?? `${line.mode.toUpperCase()} line`;
-        ctx.addChronicle(
-          `Overcrowded ${lineName} spread plague to (${victim.x}, ${victim.y}) in ${civ.name}! Build a Hospital or enact Quarantine Protocol.`,
-          'warn',
-          { x: victim.x, y: victim.y }
-        );
+        spreadThisTick.add(civ.id);
+        const prevSpreads = normalizeContagionCounter(civ.contagionOutbreakSpreads);
+        civ.contagionOutbreakSpreads = prevSpreads + 1;
+        if (prevSpreads === 0) {
+          // One headline per outbreak, not one per spread
+          const lineName = line.name ?? `${line.mode.toUpperCase()} line`;
+          ctx.addChronicle(
+            `Plague outbreak: overcrowded ${lineName} carried plague to (${victim.x}, ${victim.y}) in ${civ.name}! Build a Hospital near its stations or enact Quarantine Protocol.`,
+            'warn',
+            { x: victim.x, y: victim.y }
+          );
+        }
         break;
       }
     }

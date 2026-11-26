@@ -161,6 +161,7 @@ import {
   EMERGENCY_MODE_DEFS,
   cloneHazardReport,
   isValidEmergencyResponseMode,
+  normalizeContagionCounter,
 } from './disasters.ts';
 import {
   cloneColonyCharters,
@@ -5669,6 +5670,8 @@ export class WorldState implements WorldContext {
         hazardReport: cloneHazardReport(c.hazardReport),
         substationOutageTicks:
           typeof c.substationOutageTicks === 'number' ? c.substationOutageTicks : 0,
+        contagionOutbreakSpreads: c.contagionOutbreakSpreads ?? 0,
+        contagionCooldownTicks: c.contagionCooldownTicks ?? 0,
         taxPolicy: c.taxPolicy ? { ...c.taxPolicy } : undefined,
         reserveFundGold: typeof c.reserveFundGold === 'number' ? c.reserveFundGold : 0,
         envoyPrestigeCount: typeof c.envoyPrestigeCount === 'number' ? c.envoyPrestigeCount : 0,
@@ -5957,6 +5960,8 @@ export class WorldState implements WorldContext {
           typeof c.substationOutageTicks === 'number' && Number.isFinite(c.substationOutageTicks)
             ? Math.max(0, Math.floor(c.substationOutageTicks))
             : 0,
+        contagionOutbreakSpreads: normalizeContagionCounter(c.contagionOutbreakSpreads),
+        contagionCooldownTicks: normalizeContagionCounter(c.contagionCooldownTicks),
         taxPolicy: c.taxPolicy ? normalizeTaxPolicy(c.taxPolicy, c.taxRate ?? 9) : undefined,
         reserveFundGold:
           typeof c.reserveFundGold === 'number' && Number.isFinite(c.reserveFundGold)

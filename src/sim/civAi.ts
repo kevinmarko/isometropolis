@@ -2543,6 +2543,17 @@ export interface CityAttractivenessReport {
   recommendations: BuildRecommendation[];
 }
 
+/**
+ * Health lost to plagued tiles: 8 per tile in a town of up to 40 homes (unchanged), scaled down by city size
+ * beyond that so a metropolis is hit by the share of its city that is sick, not the raw tile count. Capped at
+ * 40. (Unscaled, 24 plagued tiles in the ~600-building showcase cost -192 health and crashed it below 25.)
+ */
+export function plagueHealthPenalty(plaguedTiles: number, totalHousing: number): number {
+  if (plaguedTiles <= 0) return 0;
+  const sizeScale = Math.min(1, 40 / Math.max(40, totalHousing));
+  return Math.min(40, Math.round(plaguedTiles * 8 * sizeScale));
+}
+
 export function computeProjectedPopDelta(
   civ: Civilization,
   desirabilityScore: number,
@@ -4017,7 +4028,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       smogPenalty -
       Math.min(12, Math.floor((sys.unwateredBuildings + sys.unpoweredBuildings * 0.5) * 0.6)) -
       Math.max(0, (taxRate - 11) * 2) -
-      stat.plaguedTiles * 8;
+      plagueHealthPenalty(stat.plaguedTiles, totalHousing);
     const peakHealthDelta = civ.utilityPeakReport?.residentialHealthDelta ?? 0;
     const clampedHealth = Math.max(
       0,

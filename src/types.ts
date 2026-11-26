@@ -1123,6 +1123,10 @@ export interface Civilization {
   emergencyMode?: EmergencyResponseMode;
   hazardReport?: HazardResilienceReport;
   substationOutageTicks?: number;
+  /** Transit-contagion spreads in the civ's current outbreak (disasters.ts). 0 = no outbreak running. */
+  contagionOutbreakSpreads?: number;
+  /** Ticks before a new transit-contagion outbreak can start after the last one burned out. */
+  contagionCooldownTicks?: number;
   taxPolicy?: TaxPolicy;
   reserveFundGold?: number;
   envoyPrestigeCount?: number;
