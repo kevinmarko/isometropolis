@@ -983,6 +983,8 @@ export interface CorridorDragPlan {
   cost: { wood: number; stone: number; gold: number; faith: number };
   valid: boolean;
   invalidReason?: string;
+  /** Something the drag changed or left out (trimmed length, a span with no landing); shown after the commit. */
+  notice?: string;
 }
 
 export interface NewsHeadline {

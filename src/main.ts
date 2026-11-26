@@ -15,6 +15,8 @@ import { FollowCamController } from './render/followCam.ts';
 import { getTerrainMeshCache, renderWorld } from './render/sprites.ts';
 import type { UndergroundFilters } from './render/undergroundRenderer.ts';
 import {
+  BRIDGE_KIND_DEFS,
+  ERA_DEFS,
   MILITARY_STANCE_DEFS,
   MUSTER_ROLE_DEFS,
   OVERLAY_DEFS,
@@ -25,6 +27,7 @@ import {
   isCombatUnitRole,
 } from './sim/constants.ts';
 import { WorldState } from './sim/engine.ts';
+import { bridgeKindProblem } from './sim/roadPlanner.ts';
 import { createShowcaseMetropolis } from './sim/showcaseCity.ts';
 import { Renderer3D, surfaceViewTileCorners, type Quality3D } from './render3d/renderer3d.ts';
 import { getMegaWonderUnlockStatus, type MegaWonderId } from './sim/pantheon.ts';
@@ -545,6 +548,7 @@ function selectTool(tool: ToolId): void {
   hud.syncToolSelection(tool, state);
   if (tool === 'civ_road') {
     hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+    syncBridgeKindToolbar();
   }
   canvas.style.cursor = tool === 'pan' ? 'grab' : tool === 'inspect' ? 'help' : 'crosshair';
   updatePreview();
@@ -783,6 +787,45 @@ document.getElementById('road-style-toolbar')!.addEventListener('click', (e) => 
   hud.announce(`Road type set to ${ROAD_STYLE_DEFS[style].label}`);
   sound.playClick();
 });
+
+/** Bridge kind row beside Road Type: shows the armed kind (also after "remember") and era locks. */
+function syncBridgeKindToolbar(): void {
+  const civ = state.getChosenCiv();
+  const btns = document.querySelectorAll<HTMLButtonElement>('#bridge-kind-toolbar button[data-bridge-kind]');
+  for (const btn of btns) {
+    const kind = btn.dataset.bridgeKind as BridgeKind | undefined;
+    if (!kind || !BRIDGE_KIND_DEFS[kind]) continue;
+    const def = BRIDGE_KIND_DEFS[kind];
+    const locked = !state.infiniteMana && civ.era < def.minEra;
+    btn.setAttribute('aria-pressed', String(kind === state.activeBridgeKind));
+    btn.dataset.eraLocked = String(locked);
+    btn.title = `${def.label} (${locked ? `Requires ${ERA_DEFS[def.minEra].name}` : `max ${def.maxSpan} tiles${def.allowDeepWater ? ', deep water' : ', shallow only'}`}) · ${def.woodCost}🪵 ${def.stoneCost}🪨 ${def.goldCost}🪙 per tile — ${def.summary}`;
+  }
+}
+
+document.getElementById('bridge-kind-toolbar')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-bridge-kind]');
+  const kind = btn?.dataset.bridgeKind as BridgeKind | undefined;
+  if (!kind || !BRIDGE_KIND_DEFS[kind]) return;
+  const def = BRIDGE_KIND_DEFS[kind];
+  const lockReason = bridgeKindProblem(kind, { spanLen: 1, waterDepth: 'shallow' }, {
+    era: state.getChosenCiv().era,
+    infiniteMana: state.infiniteMana,
+  });
+  if (lockReason) {
+    hud.announce(lockReason);
+    sound.playAlert();
+    return;
+  }
+  state.setBridgeKind(kind);
+  // Picking a kind here arms it for the next crossings without asking again (the picker still opens when it can't span one).
+  bridgeRemembered = true;
+  syncBridgeKindToolbar();
+  updatePreview();
+  hud.announce(`Bridge type set to ${def.label}`);
+  sound.playClick();
+});
+syncBridgeKindToolbar();
 
 document.getElementById('road-autozone-toolbar')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-road-zone]');
@@ -1491,23 +1534,49 @@ function finishPointerInteraction(e: PointerEvent): void {
         planSnap.mode === 'diagonal_45' ||
         planSnap.mode === 'highway_2wide')
     ) {
+      const commitTool = activeTool;
+      const cancelCommit = (reason: string) => {
+        hud.announce(reason);
+        sound.playClick();
+      };
       const commitWithPrompts = (chosenBridge: BridgeKind, tunnelOk: boolean) => {
         if (planSnap.tunnelBores.length > 0 && !tunnelOk && !state.autoApproveTunnels) {
-          modals.openTunnelConfirmDialog(planSnap.tunnelBores[0], planSnap.cost, (autoChk) => {
-            if (autoChk) state.setAutoApproveTunnels(true);
-            finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: true, tool: activeTool }));
-          });
+          modals.openTunnelConfirmDialog(
+            planSnap.tunnelBores[0],
+            planSnap.cost,
+            (autoChk) => {
+              if (autoChk) state.setAutoApproveTunnels(true);
+              finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: true, tool: commitTool }));
+            },
+            cancelCommit
+          );
           return;
         }
-        finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: tunnelOk || state.autoApproveTunnels, tool: activeTool }));
+        finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: tunnelOk || state.autoApproveTunnels, tool: commitTool }));
       };
 
-      if (planSnap.bridgeSpans.length > 0 && !bridgeRemembered) {
-        modals.openBridgePickerDialog(planSnap.bridgeSpans[0], (bk, remember) => {
-          state.setBridgeKind(bk);
-          if (remember) bridgeRemembered = true;
-          commitWithPrompts(bk, false);
-        });
+      // A remembered kind is reused only while it can carry every span of this drag; otherwise ask again.
+      const civNow = state.getChosenCiv();
+      const rememberedFits = planSnap.bridgeSpans.every(
+        (span) =>
+          !bridgeKindProblem(state.activeBridgeKind, span, {
+            era: civNow.era,
+            infiniteMana: state.infiniteMana,
+            isRail: commitTool === 'civ_rail',
+          })
+      );
+      if (planSnap.bridgeSpans.length > 0 && commitTool !== 'civ_highway' && (!bridgeRemembered || !rememberedFits)) {
+        modals.openBridgePickerDialog(
+          planSnap.bridgeSpans,
+          (bk, remember) => {
+            state.setBridgeKind(bk);
+            syncBridgeKindToolbar();
+            if (remember) bridgeRemembered = true;
+            commitWithPrompts(bk, false);
+          },
+          cancelCommit,
+          { isRail: commitTool === 'civ_rail' }
+        );
       } else {
         commitWithPrompts(state.activeBridgeKind, false);
       }

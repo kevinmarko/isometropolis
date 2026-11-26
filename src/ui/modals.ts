@@ -27,6 +27,7 @@ import {
   computeDistrictSummaries,
 } from '../sim/districts.ts';
 import { BUSINESS_DEAL_DEFS, BUSINESS_DEAL_ORDER, computeActiveDealsEffects } from '../sim/deals.ts';
+import { bridgeKindProblem } from '../sim/roadPlanner.ts';
 import {
   ALLIANCE_TRUST_REQ,
   COMPACT_TRUST_REQ,
@@ -3087,42 +3088,61 @@ export class ModalsController {
   }
 
   public openBridgePickerDialog(
-    span: { spanLen: number; waterDepth: 'shallow' | 'deep' },
-    onChoose: (kind: BridgeKind, remember: boolean) => void
+    spans: ReadonlyArray<{ spanLen: number; waterDepth: 'shallow' | 'deep' }>,
+    onChoose: (kind: BridgeKind, remember: boolean) => void,
+    onCancel?: (reason: string) => void,
+    opts?: { isRail?: boolean }
   ): void {
     const dlg = document.getElementById('bridge-picker-dialog') as HTMLDialogElement | null;
     const summaryEl = document.getElementById('bridge-picker-summary');
     const optionsEl = document.getElementById('bridge-picker-options');
     const rememberChk = document.getElementById('bridge-remember-chk') as HTMLInputElement | null;
-    if (!dlg || !summaryEl || !optionsEl) return;
+    if (!dlg || !summaryEl || !optionsEl || spans.length === 0) return;
 
     const state = this.deps.getState();
     const chosen = state.getChosenCiv();
-    summaryEl.textContent = `Crossing ${span.spanLen}-tile ${span.waterDepth === 'deep' ? 'Deep Strait' : 'Shallow Bay'} — choose structure engineering (${chosen.name}, ${ERA_DEFS[chosen.era].name}).`;
+    const ctx = { era: chosen.era, infiniteMana: state.infiniteMana, isRail: Boolean(opts?.isRail) };
+    // A kind must carry EVERY span of the drag, not just the first one.
+    const problemFor = (bk: BridgeKind): string | null => {
+      for (const span of spans) {
+        const p = bridgeKindProblem(bk, span, ctx);
+        if (p) return p;
+      }
+      return null;
+    };
+    const totalTiles = spans.reduce((n, s) => n + s.spanLen, 0);
+    const longest = spans.reduce((m, s) => Math.max(m, s.spanLen), 0);
+    const anyDeep = spans.some((s) => s.waterDepth === 'deep');
+    const problems = new Map<BridgeKind, string | null>(BRIDGE_KIND_ORDER.map((bk) => [bk, problemFor(bk)]));
+
+    if (![...problems.values()].some((p) => p === null)) {
+      // Nothing can carry it: say why rather than showing a picker with every button disabled.
+      const eraOk = BRIDGE_KIND_ORDER.filter((bk) => state.infiniteMana || chosen.era >= BRIDGE_KIND_DEFS[bk].minEra);
+      const best = eraOk[eraOk.length - 1] ?? BRIDGE_KIND_ORDER[0];
+      onCancel?.(`No bridge type can make this crossing yet: ${problems.get(best)} Shorten the crossing or advance your era.`);
+      return;
+    }
+
+    const where =
+      spans.length === 1
+        ? `${longest}-tile ${anyDeep ? 'Deep Strait' : 'Shallow Bay'}`
+        : `${spans.length} water crossings (${totalTiles} tiles, longest ${longest}${anyDeep ? ', deep water' : ''})`;
+    summaryEl.textContent = `Crossing ${where} — choose structure engineering (${chosen.name}, ${ERA_DEFS[chosen.era].name}).`;
 
     optionsEl.innerHTML = BRIDGE_KIND_ORDER.map((bk) => {
       const def = BRIDGE_KIND_DEFS[bk];
-      const eraOk = state.infiniteMana || chosen.era >= def.minEra;
-      const depthOk = span.waterDepth === 'shallow' || def.allowDeepWater;
-      const spanOk = span.spanLen <= def.maxSpan;
-      const valid = eraOk && depthOk && spanOk;
+      const problem = problems.get(bk) ?? null;
       const shipTag =
         def.shipClearance === 'all'
           ? '⚓ All Ships Pass'
           : def.shipClearance === 'small'
             ? '⛵ Ferries/Boats Pass'
             : '🚫 Blocks Ships';
-      const note = !eraOk
-        ? `Requires ${ERA_DEFS[def.minEra].name}`
-        : !depthOk
-          ? 'Shallow water only'
-          : !spanOk
-            ? `Max ${def.maxSpan} tiles`
-            : `${shipTag} · ${Math.round(def.speedMult * 100)}% speed`;
+      const note = problem ?? `${shipTag} · ${Math.round(def.speedMult * 100)}% speed`;
       return `
-        <button type="submit" value="${bk}" class="secondary-btn" data-bridge-kind="${bk}" ${valid ? '' : 'disabled'}>
+        <button type="submit" value="${bk}" class="secondary-btn" data-bridge-kind="${bk}" ${problem ? 'disabled' : ''}>
           <strong>${def.icon} ${esc(def.label)}</strong>
-          <div class="city-subhint">${def.woodCost * span.spanLen}🪵 ${def.stoneCost * span.spanLen}🪨 ${def.goldCost * span.spanLen}🪙 · ${esc(note)}</div>
+          <div class="city-subhint">${def.woodCost * totalTiles}🪵 ${def.stoneCost * totalTiles}🪨 ${def.goldCost * totalTiles}🪙 · ${esc(note)}</div>
         </button>
       `;
     }).join('');
@@ -3132,6 +3152,8 @@ export class ModalsController {
       dlg.returnValue = '';
       if (val && BRIDGE_KIND_DEFS[val]) {
         onChoose(val, Boolean(rememberChk?.checked));
+      } else {
+        onCancel?.('Bridge cancelled: nothing was built.');
       }
     };
     dlg.addEventListener('close', onClose, { once: true });
@@ -3141,7 +3163,8 @@ export class ModalsController {
   public openTunnelConfirmDialog(
     bore: { interior: Coord[]; axis: 'NS' | 'EW' },
     cost: { stone: number; gold: number },
-    onApprove: (autoApprove: boolean) => void
+    onApprove: (autoApprove: boolean) => void,
+    onCancel?: (reason: string) => void
   ): void {
     const dlg = document.getElementById('tunnel-confirm-dialog') as HTMLDialogElement | null;
     const summaryEl = document.getElementById('tunnel-confirm-summary');
@@ -3154,6 +3177,8 @@ export class ModalsController {
       dlg.returnValue = '';
       if (val === 'approve') {
         onApprove(Boolean(autoChk?.checked));
+      } else {
+        onCancel?.('Tunnel cancelled: nothing was built.');
       }
     };
     dlg.addEventListener('close', onClose, { once: true });

@@ -7,8 +7,62 @@ import {
   RoadStyle,
   ToolId,
 } from '../types.ts';
+import type { Tile } from '../types.ts';
 import type { WorldState } from './engine.ts';
-import { BRIDGE_KIND_DEFS, ROAD_STYLE_DEFS, STRUCTURE_DEFS } from './constants.ts';
+import { BRIDGE_KIND_DEFS, ERA_DEFS, ROAD_STYLE_DEFS, STRUCTURE_DEFS } from './constants.ts';
+
+/** Longest 45-degree drag and largest block ring a single corridor drag lays. Longer drags are trimmed with a notice. */
+export const MAX_DIAGONAL_CORRIDOR_TILES = MAP_SIZE;
+export const MAX_BLOCK_RING_TILES = 512;
+
+export type CorridorBridgeSpan = CorridorDragPlan['bridgeSpans'][number];
+
+/** Any finished deck over water: road bridge, drawbridge or rail bridge. */
+export function isBridgeStructure(structure: Tile['structure']): boolean {
+  return structure === 'bridge' || structure === 'drawbridge' || structure === 'rail_bridge';
+}
+
+/**
+ * Why a bridge kind can't carry this span (era, deep water, max span, rail), or null when it can.
+ * The engine, the bridge picker and the Bridge selector all use this one check.
+ */
+export function bridgeKindProblem(
+  kind: BridgeKind,
+  span: Pick<CorridorBridgeSpan, 'spanLen' | 'waterDepth'>,
+  ctx: { era: number; infiniteMana: boolean; isRail?: boolean }
+): string | null {
+  const def = BRIDGE_KIND_DEFS[kind];
+  if (!def) return 'Unknown bridge type.';
+  if (!ctx.infiniteMana && ctx.era < def.minEra) return `${def.label} requires ${ERA_DEFS[def.minEra].name}.`;
+  if (ctx.isRail ? !def.allowRail : !def.allowRoad) return `${def.label} can't carry ${ctx.isRail ? 'rail' : 'roads'}.`;
+  if (span.waterDepth === 'deep' && !def.allowDeepWater) return `${def.label} is shallow-water only (this crossing is deep).`;
+  if (span.spanLen > def.maxSpan) return `${def.label} spans at most ${def.maxSpan} tiles (this crossing is ${span.spanLen}).`;
+  return null;
+}
+
+export function isOpenWaterTile(t: Tile | undefined): boolean {
+  return Boolean(t && t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water'));
+}
+
+/** Price of building one fresh corridor tile (road/rail on land, or a bridge deck of `bridgeKind` on water). */
+export function corridorTileCost(
+  t: Tile,
+  tool: ToolId,
+  roadStyle: RoadStyle,
+  bridgeKind: BridgeKind
+): { wood: number; stone: number; gold: number } {
+  if (isOpenWaterTile(t)) {
+    const bDef = BRIDGE_KIND_DEFS[bridgeKind];
+    return { wood: bDef.woodCost, stone: bDef.stoneCost, gold: bDef.goldCost };
+  }
+  const tunnel = t.elevation >= 3;
+  if (tool === 'civ_rail') {
+    const railDef = STRUCTURE_DEFS.rail_track;
+    return { wood: railDef.woodCost, stone: railDef.stoneCost + (tunnel ? 4 : 0), gold: railDef.goldCost };
+  }
+  const rDef = ROAD_STYLE_DEFS[roadStyle];
+  return { wood: rDef.woodCost, stone: rDef.stoneCost + (tunnel ? 4 : 0), gold: rDef.goldCost + (tunnel ? 3 : 0) };
+}
 
 export interface CorridorDragRequest {
   tool: ToolId;
@@ -202,6 +256,7 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
   }
 
   const coords: Coord[] = [];
+  const notices: string[] = [];
   const seen = new Set<string>();
   const diagEdgesByKey = new Map<string, number>();
   const dirByKey = new Map<string, CardinalDir8>();
@@ -225,7 +280,10 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
     for (let y = minY; y <= maxY; y++) pushPt(maxX, y);
     for (let x = maxX; x >= minX; x--) pushPt(x, maxY);
     for (let y = maxY; y >= minY; y--) pushPt(minX, y);
-    if (coords.length > 128) coords.length = 128;
+    if (coords.length > MAX_BLOCK_RING_TILES) {
+      notices.push(`Block ring trimmed to ${MAX_BLOCK_RING_TILES} of ${coords.length} tiles; draw smaller rings.`);
+      coords.length = MAX_BLOCK_RING_TILES;
+    }
   } else if (
     (forceDiag ||
       (req.allowDiagonal &&
@@ -247,7 +305,10 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
       cx = nx;
       cy = ny;
       pushPt(cx, cy);
-      if (coords.length >= 96) break;
+      if (coords.length >= MAX_DIAGONAL_CORRIDOR_TILES && (cx !== end.x || cy !== end.y)) {
+        notices.push(`Diagonal drag trimmed to ${MAX_DIAGONAL_CORRIDOR_TILES} tiles.`);
+        break;
+      }
     }
   } else {
     const horizontalFirst = !req.flipBend;
@@ -293,32 +354,51 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
     dirByKey.set(coordKey(cur.x, cur.y), dir);
   }
 
-  // Analyze bridge water spans along the corridor
+  // Analyze bridge water spans along the corridor. Water that already carries a deck is not a span to build
+  // (dragging over a finished bridge keeps it), and a span with no landing at the end of the drag is dropped.
   const bridgeSpans: CorridorDragPlan['bridgeSpans'] = [];
+  const droppedWater = new Set<string>();
   if (req.tool === 'civ_road' || req.tool === 'civ_rail' || req.tool === 'civ_highway') {
     let curRun: Coord[] = [];
+    let runStart = -1;
     let isDeep = false;
-    const flushSpan = () => {
+    const hasLandingBeyond = (edge: Coord, inner: Coord | undefined): boolean => {
+      if (!inner) return false;
+      const bt = state.tiles[edge.y + (edge.y - inner.y)]?.[edge.x + (edge.x - inner.x)];
+      return Boolean(bt && (bt.elevation > 0 || isBridgeStructure(bt.structure)));
+    };
+    const flushSpan = (endIdx: number) => {
       if (curRun.length > 0) {
-        bridgeSpans.push({
-          coords: curRun,
-          waterDepth: isDeep || curRun.length >= 5 ? 'deep' : 'shallow',
-          spanLen: curRun.length,
-        });
+        const first = curRun[0];
+        const last = curRun[curRun.length - 1];
+        const openStart = runStart === 0 && !hasLandingBeyond(first, curRun[1] ?? coords[runStart + 1]);
+        const openEnd = endIdx === coords.length && !hasLandingBeyond(last, curRun[curRun.length - 2] ?? coords[endIdx - 2]);
+        if (req.tool !== 'civ_highway' && (openStart || openEnd)) {
+          for (const c of curRun) droppedWater.add(coordKey(c.x, c.y));
+          notices.push('No bridge built where the drag ends in open water: end the drag on the far shore.');
+        } else {
+          bridgeSpans.push({
+            coords: curRun,
+            waterDepth: isDeep || curRun.length >= 5 ? 'deep' : 'shallow',
+            spanLen: curRun.length,
+          });
+        }
         curRun = [];
         isDeep = false;
       }
     };
-    for (const c of coords) {
+    for (let i = 0; i < coords.length; i++) {
+      const c = coords[i];
       const t = state.tiles[c.y]?.[c.x];
-      if (t && t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water')) {
+      if (t && isOpenWaterTile(t) && !isBridgeStructure(t.structure)) {
         if (t.terrain === 'deep_water') isDeep = true;
+        if (curRun.length === 0) runStart = i;
         curRun.push(c);
       } else {
-        flushSpan();
+        flushSpan(i);
       }
     }
-    flushSpan();
+    flushSpan(coords.length);
   }
 
   // Analyze portal-to-portal mountain tunnel bores (only when >=2 interior mountain/ridge tiles flanked by lower entry/exit)
@@ -355,45 +435,25 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
     }
   }
 
-  // Cost estimate
+  // Cost estimate: every tile at its fresh-build price. The engine charges the same per-tile prices, but only for
+  // the tiles it actually builds (existing roads and bridges it keeps are free).
   const roadStyle = req.roadStyle ?? state.activeRoadStyle;
   const bridgeKind = req.bridgeKind ?? state.activeBridgeKind;
-  const rDef = ROAD_STYLE_DEFS[roadStyle];
-  const bDef = BRIDGE_KIND_DEFS[bridgeKind];
   let wood = 0;
   let stone = 0;
   let gold = 0;
   if (req.tool === 'civ_highway') {
-    const tDef = STRUCTURE_DEFS.highway_interchange;
     wood = coords.length * 4 * 2;
-    stone = coords.length * 10 * 2 + (tDef ? 0 : 0);
+    stone = coords.length * 10 * 2;
     gold = coords.length * 10 * 2;
-  } else if (req.tool === 'civ_rail') {
-    const railDef = STRUCTURE_DEFS.rail_track;
-    for (const c of coords) {
-      const t = state.tiles[c.y]?.[c.x];
-      if (t && t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water')) {
-        wood += bDef.woodCost;
-        stone += bDef.stoneCost;
-        gold += bDef.goldCost;
-      } else {
-        wood += railDef.woodCost;
-        stone += railDef.stoneCost + (t && t.elevation >= 3 ? 4 : 0);
-        gold += railDef.goldCost;
-      }
-    }
   } else {
     for (const c of coords) {
       const t = state.tiles[c.y]?.[c.x];
-      if (t && t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water')) {
-        wood += bDef.woodCost;
-        stone += bDef.stoneCost;
-        gold += bDef.goldCost;
-      } else {
-        wood += rDef.woodCost;
-        stone += rDef.stoneCost + (t && t.elevation >= 3 ? 4 : 0);
-        gold += rDef.goldCost + (t && t.elevation >= 3 ? 3 : 0);
-      }
+      if (!t || droppedWater.has(coordKey(c.x, c.y))) continue;
+      const tc = corridorTileCost(t, req.tool, roadStyle, bridgeKind);
+      wood += tc.wood;
+      stone += tc.stone;
+      gold += tc.gold;
     }
   }
 
@@ -408,5 +468,6 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
     snapTarget,
     cost: { wood, stone, gold, faith: 0 },
     valid: coords.length > 0,
+    notice: notices.length > 0 ? [...new Set(notices)].join(' ') : undefined,
   };
 }

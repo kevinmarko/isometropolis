@@ -53,7 +53,15 @@ import {
   isWaterPipeEra,
   isHighwayTile,
 } from './constants.ts';
-import { planCorridorDrag, stepToCardinalDir8, type CorridorDragRequest } from './roadPlanner.ts';
+import {
+  bridgeKindProblem,
+  corridorTileCost,
+  isBridgeStructure,
+  isOpenWaterTile,
+  planCorridorDrag,
+  stepToCardinalDir8,
+  type CorridorDragRequest,
+} from './roadPlanner.ts';
 import { isNavigableWater } from './maritime.ts';
 import {
   DEITY_SWITCH_COOLDOWN_TICKS,
@@ -4227,6 +4235,9 @@ export class WorldState implements WorldContext {
           : 2;
       t.ownerCivId = civId;
       t.structure = isRail ? 'rail_bridge' : bridgeKind === 'drawbridge' ? 'drawbridge' : 'bridge';
+      if (t.structure === 'drawbridge') t.drawbridgeOpen = false;
+      t.zone = 'none';
+      t.zoneDensity = 1;
       t.bridgeKind = bridgeKind;
       t.bridgeGroupId = groupId;
       t.roadStyle = this.activeRoadStyle;
@@ -4266,6 +4277,9 @@ export class WorldState implements WorldContext {
       if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
       this.redoStack = [];
     }
+    if (plan.notice) {
+      outcome.reason = outcome.reason ? `${outcome.reason} ${plan.notice}` : plan.notice;
+    }
     return outcome;
   }
 
@@ -4280,84 +4294,258 @@ export class WorldState implements WorldContext {
     const roadStyle = roadStyleOverride ?? this.activeRoadStyle;
     const isHwy2 = plan.mode === 'highway_2wide' || toolOverride === 'civ_highway';
     const isRail = toolOverride === 'civ_rail';
-    const styleDef = ROAD_STYLE_DEFS[roadStyle];
-
-    if (!this.infiniteMana) {
-      const needW = isHwy2 ? plan.coords.length * 4 : plan.cost.wood;
-      const needS = isHwy2 ? plan.coords.length * 10 : plan.cost.stone;
-      const needG = isHwy2 ? plan.coords.length * 10 : plan.cost.gold;
-      if (chosen.wood < needW || chosen.stone < needS || chosen.gold < needG) {
-        return {
-          appliedCount: 0,
-          faithSpent: 0,
-          sound: 'click',
-          reason: `${chosen.name} needs ${needW}🪵 ${needS}🪨 ${needG}🪙 for corridor.`,
-        };
-      }
-      chosen.wood -= needW;
-      chosen.stone -= needS;
-      chosen.gold -= needG;
-    }
-
-    let applied = 0;
 
     if (isHwy2) {
+      if (!this.infiniteMana) {
+        const needW = plan.coords.length * 4;
+        const needS = plan.coords.length * 10;
+        const needG = plan.coords.length * 10;
+        if (chosen.wood < needW || chosen.stone < needS || chosen.gold < needG) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: `${chosen.name} needs ${needW}🪵 ${needS}🪨 ${needG}🪙 for corridor.`,
+          };
+        }
+        chosen.wood -= needW;
+        chosen.stone -= needS;
+        chosen.gold -= needG;
+      }
+      let laid = 0;
       // Shared with the AI bypass planner (highwayBuild.ts) so both build identical decks
       for (const c of plan.coords) {
         const dir = plan.dirByKey.get(`${c.x},${c.y}`) ?? 2;
-        applied += stampElevatedHighwayPair(this.tiles, c.x, c.y, dir, chosen.id, (x, y) => this.markTileDirty(x, y));
+        laid += stampElevatedHighwayPair(this.tiles, c.x, c.y, dir, chosen.id, (x, y) => this.markTileDirty(x, y));
       }
       recalculateTerritories(this);
       evaluateCitySystems(this);
-      return { appliedCount: applied, faithSpent: 0, sound: 'place' };
+      return { appliedCount: laid, faithSpent: 0, sound: 'place' };
     }
 
-    const handledWater = new Set<string>();
+    // The placement checks (canPlaceDecreeAt, bridge era gate) read the active road style, so run them with the
+    // style this corridor is laying.
+    const prevStyle = this.activeRoadStyle;
+    this.activeRoadStyle = roadStyle;
+    try {
+      return this.applyCorridorTiles(plan, chosen, approveTunnel, bridgeKind, isRail, roadStyle);
+    } finally {
+      this.activeRoadStyle = prevStyle;
+    }
+  }
+
+  /**
+   * Road / rail corridor (diagonal, water-crossing and tunnel drags). Uses the same placement rules as a plain drag
+   * (canPlaceDecreeAt / canOverwriteCellWithDecree / clearCellForOverwrite): it never overwrites foreign or
+   * protected buildings, keeps existing roads, bridges and widened levels, validates the bridge kind for every
+   * span, and charges only for the tiles it builds.
+   */
+  private applyCorridorTiles(
+    plan: CorridorDragPlan,
+    chosen: Civilization,
+    approveTunnel: boolean,
+    bridgeKind: BridgeKind,
+    isRail: boolean,
+    roadStyle: RoadStyle
+  ): ToolApplyOutcome {
+    const tool: ToolId = isRail ? 'civ_rail' : 'civ_road';
+    const styleDef = ROAD_STYLE_DEFS[roadStyle];
+    const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
+
+    if (!this.infiniteMana) {
+      if (isRail && STRUCTURE_DEFS.rail_track.minEra > chosen.era) {
+        return fail(`Rail Track requires ${ERA_DEFS[STRUCTURE_DEFS.rail_track.minEra].name}.`);
+      }
+      if (!isRail && styleDef.minEra > chosen.era) {
+        return fail(`${styleDef.label} requires ${ERA_DEFS[styleDef.minEra].name}.`);
+      }
+    }
     for (const span of plan.bridgeSpans) {
-      applied += this.applyBridgeChoice(span, bridgeKind, chosen.id, isRail);
-      for (const c of span.coords) handledWater.add(`${c.x},${c.y}`);
+      const problem = bridgeKindProblem(bridgeKind, span, { era: chosen.era, infiniteMana: this.infiniteMana, isRail });
+      if (problem) return fail(`No ${isRail ? 'rail' : 'road'} built: ${problem}`);
     }
 
-    const handledTunnel = new Set<string>();
+    type Action = 'road' | 'rail' | 'crossing' | 'road_over_rail_bridge' | 'keep';
+    const actions = new Map<string, Action>();
+    let wood = 0;
+    let stone = 0;
+    let gold = 0;
+    const addCost = (c: { wood: number; stone: number; gold: number }) => {
+      wood += c.wood;
+      stone += c.stone;
+      gold += c.gold;
+    };
+    const addDefCost = (d: { woodCost: number; stoneCost: number; goldCost: number }) =>
+      addCost({ wood: d.woodCost, stone: d.stoneCost, gold: d.goldCost });
+    let blocked = 0;
+
+    // Bridge spans: every deck tile must pass the same check as a plain bridge drag, or the span is left out.
+    const deckSt: StructureType = isRail ? 'rail_bridge' : bridgeKind === 'drawbridge' ? 'drawbridge' : 'bridge';
+    const spansToBuild: CorridorDragPlan['bridgeSpans'] = [];
+    const spanKeys = new Set<string>();
+    for (const span of plan.bridgeSpans) {
+      for (const c of span.coords) spanKeys.add(`${c.x},${c.y}`);
+      const ok = span.coords.every((c) => {
+        const t = this.tiles[c.y]?.[c.x];
+        return Boolean(t && isOpenWaterTile(t) && this.canPlaceDecreeAt(t, deckSt));
+      });
+      if (!ok) {
+        blocked += span.coords.length;
+        continue;
+      }
+      spansToBuild.push(span);
+      for (const c of span.coords) addCost(corridorTileCost(this.tiles[c.y][c.x], tool, roadStyle, bridgeKind));
+    }
+
+    // Tunnel bores: only when approved and every tile is buildable; otherwise the tiles fall through to the
+    // per-tile pass below (mountain tiles become plain tunnel roads, as on the plain path).
+    const boresToBuild: CorridorDragPlan['tunnelBores'] = [];
+    const boreKeys = new Set<string>();
     if (plan.tunnelBores.length > 0 && (approveTunnel || this.autoApproveTunnels)) {
+      const boreSt: StructureType = isRail ? 'rail_track' : 'road';
       for (const bore of plan.tunnelBores) {
-        applied += this.applyTunnelBore(bore, isRail ? 'rail' : 'road', roadStyle, chosen.id);
-        for (const c of [bore.entry, ...bore.interior, bore.exit]) handledTunnel.add(`${c.x},${c.y}`);
+        const pts = [bore.entry, ...bore.interior, bore.exit];
+        const ok = pts.every((c) => {
+          const t = this.tiles[c.y]?.[c.x];
+          return Boolean(t && t.elevation > 0 && (t.structure === boreSt || this.canPlaceDecreeAt(t, boreSt)));
+        });
+        if (!ok) continue;
+        boresToBuild.push(bore);
+        for (const c of pts) {
+          boreKeys.add(`${c.x},${c.y}`);
+          const t = this.tiles[c.y][c.x];
+          if (t.structure === 'none' || t.structure === 'ruins') addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
+        }
       }
     }
 
     for (const c of plan.coords) {
       const k = `${c.x},${c.y}`;
-      if (handledWater.has(k) || handledTunnel.has(k)) continue;
+      if (spanKeys.has(k) || boreKeys.has(k)) continue;
       const t = this.tiles[c.y]?.[c.x];
-      if (!t || t.terrain === 'lava' || t.elevation === 0) continue;
-      if (t.ownerCivId !== null && t.ownerCivId !== chosen.id && t.structure !== 'none') continue;
-      if (t.terrain === 'forest') t.terrain = 'grass';
-      t.ownerCivId = chosen.id;
+      if (!t) continue;
+      if (t.elevation === 0) {
+        // Water that is not a planned span: only decks that already exist (dragging over a finished bridge keeps it)
+        if (isRail) {
+          if (t.structure === 'rail_bridge' || (t.structure === 'bridge' && t.hasRailCrossing)) actions.set(k, 'keep');
+          else if (t.structure === 'bridge' && this.canPlaceDecreeAt(t, 'rail_bridge')) {
+            actions.set(k, 'crossing');
+            addDefCost(STRUCTURE_DEFS.rail_bridge);
+          } else if (!isOpenWaterTile(t) || isBridgeStructure(t.structure)) blocked++;
+        } else if (t.structure === 'bridge' || t.structure === 'drawbridge') {
+          actions.set(k, 'keep');
+        } else if (t.structure === 'rail_bridge' && this.canPlaceDecreeAt(t, 'bridge')) {
+          actions.set(k, 'road_over_rail_bridge');
+          addCost(corridorTileCost(t, tool, roadStyle, t.bridgeKind ?? bridgeKind));
+        } else if (!isOpenWaterTile(t) || isBridgeStructure(t.structure)) {
+          blocked++;
+        }
+        continue;
+      }
+      if (isRail) {
+        if (t.structure === 'rail_track' || (t.structure === 'road' && t.hasRailCrossing)) {
+          actions.set(k, 'keep');
+        } else if (t.structure === 'road' && this.canPlaceDecreeAt(t, 'rail_track')) {
+          actions.set(k, 'crossing');
+          addDefCost(STRUCTURE_DEFS.rail_track);
+        } else if (this.canPlaceDecreeAt(t, 'rail_track')) {
+          actions.set(k, 'rail');
+          addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
+        } else blocked++;
+        continue;
+      }
+      if (t.structure === 'road' && getEffectiveRoadStyle(t) === roadStyle) {
+        actions.set(k, 'keep');
+      } else if (this.resolveDecreeStructure('civ_road', t) === 'road' && this.canPlaceDecreeAt(t, 'road')) {
+        actions.set(k, 'road');
+        addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
+      } else blocked++;
+    }
+
+    let buildCount = boreKeys.size;
+    for (const sp of spansToBuild) buildCount += sp.coords.length;
+    for (const a of actions.values()) if (a !== 'keep') buildCount++;
+    if (buildCount === 0) {
+      return fail(
+        blocked > 0
+          ? `Nothing built: ${blocked} tile${blocked === 1 ? ' is' : 's are'} blocked (other civs' land, protected buildings or impassable ground).`
+          : 'Nothing new to build along this drag.'
+      );
+    }
+    if (!this.infiniteMana) {
+      if (chosen.wood < wood || chosen.stone < stone || chosen.gold < gold) {
+        return fail(`${chosen.name} needs ${wood}🪵 ${stone}🪨 ${gold}🪙 for corridor.`);
+      }
+      chosen.wood -= wood;
+      chosen.stone -= stone;
+      chosen.gold -= gold;
+    }
+
+    let applied = 0;
+    for (const span of spansToBuild) {
+      for (const c of span.coords) this.clearCellForOverwrite(c.x, c.y);
+      applied += this.applyBridgeChoice(span, bridgeKind, chosen.id, isRail);
+    }
+    for (const bore of boresToBuild) {
+      applied += this.applyTunnelBore(bore, isRail ? 'rail' : 'road', roadStyle, chosen.id);
+    }
+
+    for (const c of plan.coords) {
+      const k = `${c.x},${c.y}`;
+      const action = actions.get(k);
+      if (!action) continue;
+      const t = this.tiles[c.y][c.x];
       const diagBits = plan.diagEdgesByKey.get(k) ?? 0;
       const dir = plan.dirByKey.get(k) ?? 2;
-      if (isRail) {
-        if (t.structure === 'road') {
-          t.hasRailCrossing = true;
-        } else {
-          t.structure = 'rail_track';
-          t.diagEdges = ((t.diagEdges ?? 0) | diagBits) || undefined;
-          t.roadDir = dir;
-          t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
-          t.hp = t.maxHp;
-          t.buildProgress = 100;
+      if (action === 'keep') {
+        if (diagBits && t.elevation > 0 && (t.structure === 'road' || t.structure === 'rail_track')) {
+          t.diagEdges = (t.diagEdges ?? 0) | diagBits;
+          this.markTileDirty(t.x, t.y);
         }
-      } else {
-        t.structure = 'road';
+        continue;
+      }
+      t.ownerCivId = chosen.id;
+      if (action === 'crossing') {
+        t.hasRailCrossing = true;
+        if (getEffectiveRoadStyle(t) === 'highway') t.hasOverpass = true;
+      } else if (action === 'road_over_rail_bridge') {
+        t.structure = 'bridge';
+        t.hasRailCrossing = true;
         t.roadStyle = roadStyle;
+        t.roadCondition = 100;
+      } else {
+        const prevLevel = t.structure === 'road' ? t.level : 0;
+        const wasRail = t.structure === 'rail_track' || Boolean(t.hasRailCrossing);
+        const { preservedPipe, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y);
+        if (t.terrain === 'forest') t.terrain = 'grass';
+        const isTunnel = t.elevation >= 3;
+        t.waterPipe = preservedPipe || undefined;
+        t.zone = 'none';
+        t.zoneDensity = 1;
+        t.structureEra = chosen.era;
         t.roadDir = dir;
         t.diagEdges = ((t.diagEdges ?? 0) | diagBits) || undefined;
-        t.roadCondition = 100;
-        t.level = styleDef.defaultLevel;
-        t.maxHp = STRUCTURE_DEFS.road.maxHp * styleDef.defaultLevel;
-        t.hp = t.maxHp;
+        t.resourceNode = 'none';
+        t.resourceAmount = 0;
         t.buildProgress = 100;
-        if (t.elevation >= 3) t.isTunnel = true;
+        t.isTunnel = isTunnel || undefined;
+        if (action === 'rail') {
+          t.structure = 'rail_track';
+          t.level = 1;
+          t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
+        } else {
+          t.structure = 'road';
+          t.roadStyle = roadStyle;
+          t.roadCondition = 100;
+          t.hasRailCrossing = wasRail || undefined;
+          if (!isTunnel) {
+            t.hasSubwayStation = preservedSubwayStation;
+            if (preservedSubwayStation) t.subwayTunnel = true;
+          }
+          t.level = Math.max(styleDef.defaultLevel, prevLevel) as 1 | 2 | 3;
+          t.maxHp = STRUCTURE_DEFS.road.maxHp * t.level;
+        }
+        t.hp = t.maxHp;
       }
       this.markTileDirty(t.x, t.y);
       applied++;
@@ -4368,7 +4556,11 @@ export class WorldState implements WorldContext {
       evaluateCitySystems(this);
       this.recalculatePopAndCap();
     }
-    return { appliedCount: applied, faithSpent: 0, sound: applied > 0 ? 'place' : 'click' };
+    const outcome: ToolApplyOutcome = { appliedCount: applied, faithSpent: 0, sound: applied > 0 ? 'place' : 'click' };
+    if (blocked > 0) {
+      outcome.reason = `Skipped ${blocked} tile${blocked === 1 ? '' : 's'} (other civs' land, protected buildings or impassable ground).`;
+    }
+    return outcome;
   }
 
   private applyToolInner(tool: ToolId, coords: Coord[]): ToolApplyOutcome {

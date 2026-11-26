@@ -2044,7 +2044,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: 'R',
-    description: 'Drag crisp streets & bridges; click/drag existing roads to widen Lv.1 Street → Lv.2 Avenue → Lv.3 Boulevard.',
+    description: 'Drag crisp streets; drag across water to build a bridge (pick its type in the Bridge row). Click/drag existing roads to widen Lv.1 Street → Lv.2 Avenue → Lv.3 Boulevard.',
   },
   civ_house: {
     id: 'civ_house',

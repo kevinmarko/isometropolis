@@ -101,9 +101,17 @@ describe('Milestone 3 — SimCity 3000 Road Planner, Bridges & Tunnels', () => {
     expect(world.tiles[18][18].bridgeKind).toBe('wooden_trestle');
     expect(isNavigableWater(world.tiles[18][18])).toBe(false);
 
-    world.applyCorridorPlan(plan, { bridgeKind: 'suspension', tool: 'civ_road' });
-    expect(world.tiles[18][18].bridgeKind).toBe('suspension');
+    // Re-dragging over a finished bridge keeps it, so the suspension deck goes on a second, untouched channel.
+    for (let x = 15; x <= 22; x++) {
+      const t = world.tiles[21][x];
+      t.structure = 'none';
+      t.terrain = x >= 17 && x <= 20 ? 'water' : 'grass';
+      t.elevation = x >= 17 && x <= 20 ? 0 : 1;
+    }
+    const plan2 = world.planCorridor({ tool: 'civ_road', start: { x: 15, y: 21 }, end: { x: 22, y: 21 } });
+    world.applyCorridorPlan(plan2, { bridgeKind: 'suspension', tool: 'civ_road' });
+    expect(world.tiles[21][18].bridgeKind).toBe('suspension');
     expect(BRIDGE_KIND_DEFS.suspension.shipClearance).toBe('all');
-    expect(isNavigableWater(world.tiles[18][18])).toBe(true);
+    expect(isNavigableWater(world.tiles[21][18])).toBe(true);
   });
 });
