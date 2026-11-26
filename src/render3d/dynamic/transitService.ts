@@ -482,6 +482,8 @@ export function consistFor(mode: TransitMode, articulatedBus: boolean, maxLen: n
       for (let i = 0; i < 5; i++) {
         spec.push({ arch: i % 3 === 1 ? 'tank_car' : i % 3 === 2 ? 'hopper_car' : 'freight_car', flip: false, tint: WAGON_TINTS[i] });
       }
+      // Push-pull: a second loco at the rear faces the other way, so the return leg is hauled, not pushed
+      spec.push({ arch: 'freight_loco', flip: true, tint: L });
       break;
     case 'tram':
       spec = [

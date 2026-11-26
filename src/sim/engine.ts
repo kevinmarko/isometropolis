@@ -553,6 +553,8 @@ export class WorldState implements WorldContext {
   public dirtyTileOverflow = false;
   /** AD9: bumped by markTileDirty near el-rail tiles; the ramp fix-up (elRailRamps.ts) recomputes only on change. */
   public railTopologyVersion = 0;
+  /** Bumped whenever a transit line is created, edited, recoloured, re-routed or deleted (renderers key caches on it). */
+  public transitLinesVersion = 0;
 
   private undoStack: Array<{ label: string; snapshot: WorldSnapshot }> = [];
   private redoStack: Array<{ label: string; snapshot: WorldSnapshot }> = [];
@@ -1559,6 +1561,7 @@ export class WorldState implements WorldContext {
         const toOwner = this.tiles[l.to.y]?.[l.to.x]?.ownerCivId ?? l.civId;
         return !((fromOwner === civA && toOwner === civB) || (fromOwner === civB && toOwner === civA));
       });
+      this.transitLinesVersion++;
     }
     evaluateCitySystems(this, { reuseBorders: true });
     this.rebuildTradeRoutes();
@@ -2262,6 +2265,7 @@ export class WorldState implements WorldContext {
       stops,
     };
     this.transitLines.push(newLine);
+    this.transitLinesVersion++;
     evaluateCitySystems(this, { reuseBorders: true });
     return this.transitLines.find((l) => l.id === lineId) ?? newLine;
   }
@@ -2291,6 +2295,7 @@ export class WorldState implements WorldContext {
       line.stops = patch.stops.map((s) => ({ x: s.x, y: s.y }));
       line.customEdited = true;
     }
+    this.transitLinesVersion++;
     evaluateCitySystems(this, { reuseBorders: true });
     return true;
   }
@@ -2302,6 +2307,7 @@ export class WorldState implements WorldContext {
     const curIdx = TRANSIT_SCHEDULE_ORDER.indexOf(cur);
     const next = TRANSIT_SCHEDULE_ORDER[(curIdx + 1) % TRANSIT_SCHEDULE_ORDER.length];
     line.schedule = next;
+    this.transitLinesVersion++;
     evaluateCitySystems(this, { reuseBorders: true });
     return next;
   }
@@ -2310,6 +2316,7 @@ export class WorldState implements WorldContext {
     const before = this.transitLines.length;
     this.transitLines = this.transitLines.filter((l) => l.id !== lineId);
     if (this.transitLines.length === before) return false;
+    this.transitLinesVersion++;
     for (const u of this.units) {
       if (u.lineId === lineId) {
         u.lineId = undefined;
@@ -4036,6 +4043,14 @@ export class WorldState implements WorldContext {
       return { appliedCount: 0, faithSpent: 0, sound: 'click' };
     }
     const beforeSnap = this.toSnapshot();
+    // The tools write tiles and run evaluateCitySystems before the dirty marks below, so the ramp fix-up's
+    // version gate would still be closed. Open it up front when a coordinate sits near a viaduct.
+    for (const c of coords) {
+      if (inBounds(c.x, c.y) && touchesElRail(this.tiles, c.x, c.y)) {
+        this.railTopologyVersion++;
+        break;
+      }
+    }
     const outcome = this.applyToolInner(tool, coords);
     if (outcome.appliedCount > 0) {
       for (const c of coords) {

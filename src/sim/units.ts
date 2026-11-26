@@ -82,6 +82,9 @@ function getFortHpMult(ctx: WorldContext, ownerCivId: number | null): number {
   ).fortHpMult;
 }
 
+/** What getDeityModifiers returns: the deity, perk and festival bonuses of a unit's civ. */
+type DeityMods = ReturnType<typeof getDeityModifiers>;
+
 function isMythicBoss(role: UnitAgent['role']): boolean {
   return role === 'dragon' || role === 'behemoth' || role === 'kraken';
 }
@@ -800,6 +803,1417 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
 
   // 2. Step Individual Agents
   let shipsById: Map<number, UnitAgent> | null = null;
+  // Per-role steps for civilian and transport agents. Each is its own function so stepUnitsRealtime stays under V8's
+  // optimization limit (see jitBytecodeBudget.test.ts). `return` in one means "done with this unit".
+  const stepAvatarAgent = (u: UnitAgent, civ: Civilization): void => {
+    u.hp = Math.min(u.maxHp, u.hp + 10 * dt);
+    // Radiant healing aura + accelerated building
+    for (const ally of ctx.units) {
+      if (ally.civId === u.civId && ally.id !== u.id && ally.hp > 0 && ally.hp < ally.maxHp) {
+        if (Math.hypot(ally.x - u.x, ally.y - u.y) <= 3.5) {
+          ally.hp = Math.min(ally.maxHp, ally.hp + 12 * dt);
+        }
+      }
+    }
+    const nearBp = findNearestTile(
+      ctx.tiles,
+      u.x,
+      u.y,
+      2.5,
+      (t) => t.ownerCivId === civ.id && t.structure !== 'none' && t.buildProgress < 100
+    );
+    if (nearBp) {
+      nearBp.buildProgress = Math.min(100, nearBp.buildProgress + 20 * dt);
+    }
+
+    // Engage nearby bosses or war enemies
+    const { foe, dist: bestD } = findNearestFoe(ctx, u, 12);
+
+    if (foe) {
+      u.tx = foe.x;
+      u.ty = foe.y;
+      if (bestD <= 2.3 && u.cooldown <= 0) {
+        u.cooldown = 0.85;
+        damageUnit(ctx, foe, u.attack, citadelsByCiv);
+        ctx.spawnEffect({
+          type: 'shockwave',
+          x: foe.x,
+          y: foe.y,
+          timer: 0.45,
+          maxTimer: 0.45,
+          color: '#fde047',
+        });
+      } else {
+        moveUnit(ctx, u, dt, 4.4, 'flying');
+      }
+    } else if (u.orderType === 'move' && u.orderX !== undefined && u.orderY !== undefined) {
+      u.tx = u.orderX;
+      u.ty = u.orderY;
+      if (moveUnit(ctx, u, dt, 4.2, 'flying')) {
+        u.orderType = undefined;
+        u.state = 'patrol';
+      }
+    } else {
+      // March to commanded point or rally banner, or orbit capital
+      const target = u.state === 'move' ? { x: u.tx, y: u.ty } : civ.rallyPoint;
+      if (target) {
+        u.tx = target.x + (civ.rallyPoint ? 0.5 : 0);
+        u.ty = target.y + (civ.rallyPoint ? 0.5 : 0);
+        if (moveUnit(ctx, u, dt, 3.8, 'flying')) {
+          u.state = 'patrol';
+        }
+      } else if (u.stateTimer <= 0 && civ.capital) {
+        u.tx = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.x + (ctx.rng() - 0.5) * 8));
+        u.ty = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.y + (ctx.rng() - 0.5) * 8));
+        u.stateTimer = 2.5;
+        moveUnit(ctx, u, dt, 2.8, 'flying');
+      } else {
+        moveUnit(ctx, u, dt, 2.8, 'flying');
+      }
+    }
+  };
+
+  const stepBuilderAgent = (u: UnitAgent, civ: Civilization, deityMods: DeityMods): void => {
+    if (u.state === 'idle') {
+      const bp = findNearestTile(
+        ctx.tiles,
+        civ.capital?.x ?? u.x,
+        civ.capital?.y ?? u.y,
+        24,
+        (t) => t.ownerCivId === civ.id && t.structure !== 'none' && t.buildProgress < 100
+      );
+      if (bp) {
+        u.tx = bp.x + 0.5;
+        u.ty = bp.y + 0.5;
+        u.state = 'move';
+      } else if (u.stateTimer <= 0 && civ.capital) {
+        u.tx = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.x + (ctx.rng() - 0.5) * 5));
+        u.ty = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.y + (ctx.rng() - 0.5) * 5));
+        moveUnit(ctx, u, dt, 2.2, 'land');
+        u.stateTimer = 1.6;
+      }
+    } else if (u.state === 'move') {
+      if (moveUnit(ctx, u, dt, 3.2, 'land')) {
+        u.state = 'work';
+      }
+    } else if (u.state === 'work') {
+      u.animPhase += dt * 11;
+      const bp = tileAt(ctx.tiles, u.tx, u.ty);
+      if (!bp || bp.structure === 'none' || bp.buildProgress >= 100) {
+        u.state = 'idle';
+      } else {
+        const boost = bp.blessedTimer > 0 ? 2 : 1;
+        bp.buildProgress = Math.min(
+          100,
+          bp.buildProgress + 36 * boost * deityMods.buildSpeedMult * dt
+        );
+        if (bp.buildProgress >= 100) {
+          ctx.recalculatePopAndCap();
+          ctx.spawnEffect({
+            type: 'spark',
+            x: bp.x + 0.5,
+            y: bp.y + 0.5,
+            timer: 0.6,
+            maxTimer: 0.6,
+            color: civ.accentColor,
+          });
+          u.state = 'idle';
+        }
+      }
+    }
+  };
+
+  const stepVillagerAgent = (u: UnitAgent, civ: Civilization, deityMods: DeityMods): void => {
+    if (u.state === 'idle') {
+      const originX = civ.capital?.x ?? u.homeX;
+      const originY = civ.capital?.y ?? u.homeY;
+      const needFood = civ.food < 110;
+      const hasNonHostilePartner = ctx.civs.some(
+        (o) => o.isAlive && o.id !== civ.id && areCivsNonHostile(ctx, civ.id, o.id)
+      );
+      const searchR = hasNonHostilePartner ? 26 : 18;
+      const target = findNearestTile(
+        ctx.tiles,
+        originX,
+        originY,
+        searchR,
+        (t) =>
+          (t.ownerCivId !== null &&
+            areCivsNonHostile(ctx, civ.id, t.ownerCivId) &&
+            t.buildProgress >= 100 &&
+            ((needFood && t.structure === 'farm') ||
+              t.structure === 'farm' ||
+              t.structure === 'lumber_camp' ||
+              t.structure === 'mine' ||
+              t.structure === 'workshop' ||
+              t.structure === 'factory' ||
+              t.structure === 'office_tower' ||
+              t.structure === 'market' ||
+              t.structure === 'emporium')) ||
+          (t.elevation > 0 && t.resourceNode !== 'none' && t.resourceAmount > 0)
+      );
+      if (target) {
+        u.tx = target.x + 0.5;
+        u.ty = target.y + 0.5;
+        u.railDestX = target.ownerCivId ?? civ.id;
+        u.state = 'move';
+      } else {
+        u.tx = Math.max(2, Math.min(MAP_SIZE - 3, originX + (ctx.rng() - 0.5) * 6));
+        u.ty = Math.max(2, Math.min(MAP_SIZE - 3, originY + (ctx.rng() - 0.5) * 6));
+        u.railDestX = undefined;
+        u.state = 'move';
+      }
+    } else if (u.state === 'move') {
+      if (u.railDestX !== undefined && u.railDestX !== civ.id && !areCivsNonHostile(ctx, civ.id, u.railDestX)) {
+        u.railDestX = undefined;
+        u.state = 'idle';
+        return;
+      }
+      const prevX = u.x;
+      const prevY = u.y;
+      const arrived = moveUnit(ctx, u, dt, 2.7, 'land');
+      if (arrived) {
+        u.state = 'work';
+        u.stateTimer = 1.05;
+      } else if (
+        Math.hypot(u.x - prevX, u.y - prevY) < 0.01 * dt &&
+        Math.hypot(u.tx - u.x, u.ty - u.y) > 2.0
+      ) {
+        // Ferry crossing fallback if blocked by water between islands/terminals
+        const nearFerry = ctx.transitLines.find(
+          (l) =>
+            l.mode === 'ferry' &&
+            l.path &&
+            l.path.length >= 2 &&
+            areCivsNonHostile(ctx, civ.id, ctx.tiles[l.from.y]?.[l.from.x]?.ownerCivId ?? l.civId) &&
+            areCivsNonHostile(ctx, civ.id, ctx.tiles[l.to.y]?.[l.to.x]?.ownerCivId ?? l.civId) &&
+            ((Math.hypot(l.from.x + 0.5 - u.x, l.from.y + 0.5 - u.y) <= 6 &&
+              Math.hypot(l.to.x + 0.5 - u.tx, l.to.y + 0.5 - u.ty) <= 14) ||
+              (Math.hypot(l.to.x + 0.5 - u.x, l.to.y + 0.5 - u.y) <= 6 &&
+                Math.hypot(l.from.x + 0.5 - u.tx, l.from.y + 0.5 - u.ty) <= 14))
+        );
+        if (nearFerry) {
+          const destEnd =
+            Math.hypot(nearFerry.from.x + 0.5 - u.x, nearFerry.from.y + 0.5 - u.y) <= 6
+              ? nearFerry.to
+              : nearFerry.from;
+          u.x = destEnd.x + 0.5;
+          u.y = destEnd.y + 0.5;
+        }
+      }
+    } else if (u.state === 'work') {
+      u.animPhase += dt * 10;
+      if (u.stateTimer <= 0) {
+        const site = tileAt(ctx.tiles, u.tx, u.ty);
+        if (site && site.ownerCivId !== null && !areCivsNonHostile(ctx, civ.id, site.ownerCivId)) {
+          u.carryType = 'none';
+          u.carryAmount = 0;
+          u.railDestX = undefined;
+          u.state = 'idle';
+          return;
+        }
+        let kind: UnitAgent['carryType'] = 'food';
+        let amt = 8;
+        if (site) {
+          if (site.structure === 'farm' || site.resourceNode === 'berries') {
+            kind = 'food';
+            if (site.structure === 'farm') {
+              amt = 10 + (site.level - 1) * 4;
+              const granaries = granariesByCiv.get(site.ownerCivId ?? civ.id);
+              if (granaries && granaries.some((g) => Math.hypot(g.x - site.x, g.y - site.y) <= 4.5)) {
+                amt = Math.round(amt * 1.35);
+              }
+            } else {
+              amt = 7;
+            }
+            amt = Math.max(1, Math.round(amt * seasonMods.harvestMult * deityMods.harvestMult));
+          } else if (site.structure === 'lumber_camp' || site.resourceNode === 'timber') {
+            kind = 'wood';
+            amt = site.structure === 'lumber_camp' ? 10 : 8;
+          } else if (site.structure === 'workshop') {
+            kind = 'wood';
+            amt = 11 + (site.level - 1) * 3;
+          } else if (site.structure === 'factory' || site.structure === 'office_tower' || site.structure === 'market' || site.structure === 'emporium') {
+            kind = 'gold';
+            amt = 13 + (site.level - 1) * 4;
+          } else if (site.structure === 'mine' || site.resourceNode === 'stone') {
+            kind = 'stone';
+            amt = site.structure === 'mine' ? 9 : 6;
+          } else if (site.resourceNode === 'gold_ore') {
+            kind = 'gold';
+            amt = 7;
+          }
+          if (site.structure === 'none' && site.resourceAmount > 0) {
+            site.resourceAmount = Math.max(0, site.resourceAmount - 5);
+            if (site.resourceAmount === 0) {
+              site.resourceNode = 'none';
+              if (site.terrain === 'forest') site.terrain = 'grass';
+            }
+          }
+          if (site.blessedTimer > 0) amt = Math.round(amt * 1.6);
+        }
+        u.carryType = kind;
+        u.carryAmount = amt;
+        const drop = findDropoff(ctx, civ, u.x, u.y);
+        u.tx = drop.x;
+        u.ty = drop.y;
+        u.state = 'return';
+      }
+    } else if (u.state === 'return') {
+      const prevX = u.x;
+      const prevY = u.y;
+      const arrived = moveUnit(ctx, u, dt, 2.5, 'land');
+      if (arrived) {
+        if (u.railDestX !== undefined && u.railDestX !== civ.id) {
+          const host = ctx.getCiv(u.railDestX);
+          if (host && areCivsNonHostile(ctx, civ.id, host.id)) {
+            civ.gold += Math.max(2, Math.round(u.carryAmount * 0.6));
+            host.gold += 2;
+            host.knowledge += 0.3;
+          }
+        } else {
+          if (u.carryType === 'food') civ.food += u.carryAmount;
+          else if (u.carryType === 'wood') civ.wood += u.carryAmount;
+          else if (u.carryType === 'stone') civ.stone += u.carryAmount;
+          else if (u.carryType === 'gold') civ.gold += u.carryAmount;
+        }
+        civ.knowledge += 0.6;
+        u.carryType = 'none';
+        u.carryAmount = 0;
+        u.railDestX = undefined;
+        u.state = 'idle';
+      } else if (
+        Math.hypot(u.x - prevX, u.y - prevY) < 0.01 * dt &&
+        Math.hypot(u.tx - u.x, u.ty - u.y) > 2.0
+      ) {
+        const nearFerry = ctx.transitLines.find(
+          (l) =>
+            l.mode === 'ferry' &&
+            l.path &&
+            l.path.length >= 2 &&
+            areCivsNonHostile(ctx, civ.id, ctx.tiles[l.from.y]?.[l.from.x]?.ownerCivId ?? l.civId) &&
+            areCivsNonHostile(ctx, civ.id, ctx.tiles[l.to.y]?.[l.to.x]?.ownerCivId ?? l.civId) &&
+            ((Math.hypot(l.from.x + 0.5 - u.x, l.from.y + 0.5 - u.y) <= 6 &&
+              Math.hypot(l.to.x + 0.5 - u.tx, l.to.y + 0.5 - u.ty) <= 14) ||
+              (Math.hypot(l.to.x + 0.5 - u.x, l.to.y + 0.5 - u.y) <= 6 &&
+                Math.hypot(l.from.x + 0.5 - u.tx, l.from.y + 0.5 - u.ty) <= 14))
+        );
+        if (nearFerry) {
+          const destEnd =
+            Math.hypot(nearFerry.from.x + 0.5 - u.x, nearFerry.from.y + 0.5 - u.y) <= 6
+              ? nearFerry.to
+              : nearFerry.from;
+          u.x = destEnd.x + 0.5;
+          u.y = destEnd.y + 0.5;
+        }
+      }
+    }
+  };
+
+  const stepPriestAgent = (u: UnitAgent, civ: Civilization): void => {
+    if (u.state === 'idle') {
+      // Missionary Pilgrimage: peaceful/devout priests may convert non-hostile rival border tiles
+      const missionTarget =
+        ctx.rng() < 0.3
+          ? findNearestTile(
+              ctx.tiles,
+              civ.capital?.x ?? u.x,
+              civ.capital?.y ?? u.y,
+              26,
+              (t) =>
+                t.ownerCivId !== null &&
+                t.ownerCivId !== civ.id &&
+                !isHostilePair(ctx, civ.id, t.ownerCivId) &&
+                t.elevation > 0 &&
+                t.terrain !== 'lava' &&
+                !t.historic &&
+                !isMegaWonder(t.structure) &&
+                !isMultiTile(t) &&
+                t.structure !== 'town_hall' &&
+                t.structure !== 'wonder' &&
+                t.structure !== 'dock' &&
+                t.structure !== 'airdock' &&
+                t.structure !== 'cargo_seaport' &&
+                t.structure !== 'ferry_terminal'
+            )
+          : null;
+      if (missionTarget) {
+        u.tx = missionTarget.x + 0.5;
+        u.ty = missionTarget.y + 0.5;
+        u.carryType = 'lore';
+        u.state = 'move';
+      } else {
+        const shrine = findNearestTile(
+          ctx.tiles,
+          civ.capital?.x ?? u.x,
+          civ.capital?.y ?? u.y,
+          20,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            t.buildProgress >= 100 &&
+            (t.structure === 'shrine' || t.structure === 'wonder' || t.structure === 'town_hall')
+        );
+        if (shrine) {
+          u.tx = shrine.x + 0.35 + (ctx.rng() - 0.5) * 0.4;
+          u.ty = shrine.y + 0.65 + (ctx.rng() - 0.5) * 0.4;
+          u.carryType = 'none';
+          u.state = 'move';
+        }
+      }
+    } else if (u.state === 'move') {
+      if (moveUnit(ctx, u, dt, 2.35, 'land')) {
+        u.state = 'work';
+        u.stateTimer = u.carryType === 'lore' ? 1.8 : 2.6;
+      }
+    } else if (u.state === 'work') {
+      u.animPhase += dt * 4;
+      if (u.stateTimer <= 0) {
+        if (u.carryType === 'lore') {
+          const site = tileAt(ctx.tiles, u.x, u.y);
+          if (
+            site &&
+            site.ownerCivId !== null &&
+            site.ownerCivId !== civ.id &&
+            !isHostilePair(ctx, civ.id, site.ownerCivId) &&
+            !site.historic &&
+            !isMegaWonder(site.structure) &&
+            !isMultiTile(site) &&
+            site.structure !== 'town_hall' &&
+            site.structure !== 'wonder' &&
+            site.structure !== 'dock' &&
+            site.structure !== 'airdock' &&
+            site.structure !== 'cargo_seaport' &&
+            site.structure !== 'ferry_terminal'
+          ) {
+            const prevCiv = ctx.getCiv(site.ownerCivId);
+            site.ownerCivId = civ.id;
+            if (site.structure === 'none' || site.structure === 'ruins') {
+              const shrineDef = STRUCTURE_DEFS.shrine;
+              site.structure = 'shrine';
+              site.structureEra = civ.era;
+              site.level = 1;
+              site.hp = shrineDef.maxHp;
+              site.maxHp = shrineDef.maxHp;
+              site.buildProgress = 100;
+            }
+            ctx.recalculatePopAndCap();
+            ctx.addFaith(civ.id === ctx.chosenCivId ? 5 : 2);
+            ctx.spawnEffect({
+              type: 'faith_mote',
+              x: u.x,
+              y: u.y,
+              timer: 1.35,
+              maxTimer: 1.35,
+              color: '#f472b6',
+              label: 'Converted!',
+            });
+            ctx.addChronicle(
+              `${civ.name} missionaries converted a border tile from ${prevCiv?.name ?? 'rivals'}!`,
+              civ.id === ctx.chosenCivId ? 'good' : 'info',
+              { x: site.x, y: site.y }
+            );
+          }
+          u.carryType = 'none';
+          u.state = 'idle';
+          return;
+        }
+        const isChosen = civ.id === ctx.chosenCivId;
+        const faithGain = isChosen ? 3 : 1.5;
+        ctx.addFaith(faithGain);
+        civ.knowledge += 2.2 + civ.era * 0.6;
+        ctx.spawnEffect({
+          type: 'faith_mote',
+          x: u.x,
+          y: u.y,
+          timer: 1.15,
+          maxTimer: 1.15,
+          color: '#fde047',
+          label: isChosen ? '+3 ⚡' : undefined,
+        });
+        u.state = 'idle';
+      }
+    }
+  };
+
+  const stepScholarAgent = (u: UnitAgent, civ: Civilization): void => {
+    if (u.state === 'idle') {
+      const dest =
+        findNearestTile(
+          ctx.tiles,
+          u.x,
+          u.y,
+          22,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            t.buildProgress >= 100 &&
+            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5 &&
+            (t.structure === 'academy' ||
+              t.structure === 'shrine' ||
+              t.structure === 'wonder' ||
+              t.structure === 'town_hall')
+        ) ??
+        findNearestTile(
+          ctx.tiles,
+          civ.capital?.x ?? u.x,
+          civ.capital?.y ?? u.y,
+          22,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            t.buildProgress >= 100 &&
+            (t.structure === 'academy' || t.structure === 'town_hall')
+        );
+      if (dest) {
+        u.tx = dest.x + 0.35 + (ctx.rng() - 0.5) * 0.4;
+        u.ty = dest.y + 0.65 + (ctx.rng() - 0.5) * 0.4;
+        u.state = 'move';
+      }
+    } else if (u.state === 'move') {
+      if (moveUnit(ctx, u, dt, 2.4, 'land')) {
+        u.state = 'work';
+        u.stateTimer = 2.3;
+      }
+    } else if (u.state === 'work') {
+      u.animPhase += dt * 4.5;
+      if (u.stateTimer <= 0) {
+        const isChosen = civ.id === ctx.chosenCivId;
+        const loreGain = 4.5 + civ.era * 1.2;
+        civ.knowledge += loreGain;
+        if (isChosen) ctx.addFaith(1);
+        ctx.spawnEffect({
+          type: 'faith_mote',
+          x: u.x,
+          y: u.y,
+          timer: 1.05,
+          maxTimer: 1.05,
+          color: '#38bdf8',
+          label: isChosen ? '+Lore' : undefined,
+        });
+        u.state = 'idle';
+      }
+    }
+  };
+
+  const stepBusOrTramAgent = (u: UnitAgent, civ: Civilization): void => {
+    const targetMode = u.role === 'tram' ? 'tram' : 'bus';
+    const boundLine =
+      (u.lineId
+        ? ctx.transitLines.find(
+            (l) => l.id === u.lineId && l.civId === civ.id && l.path && l.path.length >= 2
+          )
+        : undefined) ??
+      ctx.transitLines.find(
+        (l) =>
+          l.civId === civ.id &&
+          l.mode === targetMode &&
+          l.path &&
+          l.path.length >= 2 &&
+          ((l.from.x === u.homeX && l.from.y === u.homeY) ||
+            (l.to.x === u.homeX && l.to.y === u.homeY))
+      );
+    if (boundLine && boundLine.path && boundLine.path.length >= 2) {
+      u.lineId = boundLine.id;
+      const speed = (u.role === 'tram' ? 3.4 : 2.9) + (u.era >= 4 ? 0.4 : 0);
+      stepUnitAlongTransitLine(
+        ctx,
+        u,
+        civ,
+        boundLine,
+        speed,
+        dt,
+        u.role === 'tram' ? '#34d399' : '#38bdf8',
+        0.35
+      );
+      return;
+    }
+    if (u.state === 'idle') {
+      if (Math.hypot(u.x - (u.homeX + 0.5), u.y - (u.homeY + 0.5)) > 3.5) {
+        u.tx = u.homeX + 0.5;
+        u.ty = u.homeY + 0.5;
+        u.state = 'return';
+      } else {
+        const stop = findNearestTile(
+          ctx.tiles,
+          u.x,
+          u.y,
+          26,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            t.buildProgress >= 100 &&
+            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.5 &&
+            (t.structure === 'road' ||
+              t.structure === 'metro_station' ||
+              t.structure === 'market' ||
+              t.structure === 'emporium' ||
+              t.structure === 'office_tower' ||
+              t.structure === 'apartment' ||
+              t.structure === 'town_hall')
+        );
+        if (stop) {
+          u.tx = stop.x + 0.5;
+          u.ty = stop.y + 0.5;
+          u.state = 'move';
+        }
+      }
+    } else if (moveUnit(ctx, u, dt, u.role === 'tram' ? 3.0 : 2.6, 'land')) {
+      civ.gold += 0.35;
+      if (u.state === 'move') {
+        ctx.spawnEffect({
+          type: 'spark',
+          x: u.x,
+          y: u.y,
+          timer: 0.45,
+          maxTimer: 0.45,
+          color: u.role === 'tram' ? '#34d399' : '#38bdf8',
+        });
+      }
+      u.state = 'idle';
+    }
+  };
+
+  const stepTrainAgent = (u: UnitAgent, civ: Civilization): void => {
+    const boundRailLine =
+      (u.lineId
+        ? ctx.transitLines.find(
+            (l) => l.id === u.lineId && l.civId === civ.id && l.path && l.path.length >= 2
+          )
+        : undefined) ??
+      ctx.transitLines.find(
+        (l) =>
+          l.civId === civ.id &&
+          (u.role === 'freight_train'
+            ? l.mode === 'freight_rail'
+            : l.mode === 'rail' || l.mode === 'el_rail') &&
+          l.path &&
+          l.path.length >= 2 &&
+          ((l.from.x === u.homeX && l.from.y === u.homeY) ||
+            (l.to.x === u.homeX && l.to.y === u.homeY))
+      );
+    if (boundRailLine && boundRailLine.path && boundRailLine.path.length >= 2) {
+      u.lineId = boundRailLine.id;
+      const railSpeed =
+        u.role === 'freight_train'
+          ? u.era >= 4
+            ? 4.6
+            : 3.7
+          : u.era >= 4
+            ? 5.4
+            : 4.3;
+      stepUnitAlongTransitLine(
+        ctx,
+        u,
+        civ,
+        boundRailLine,
+        railSpeed,
+        dt,
+        u.role === 'freight_train' ? '#ea580c' : '#f59e0b',
+        u.role === 'freight_train' ? 1.15 : 0.9
+      );
+      return;
+    }
+
+    const tiles = ctx.tiles;
+    let curX = Math.floor(u.x);
+    let curY = Math.floor(u.y);
+    if (!isRailTile(tiles[curY]?.[curX])) {
+      const homeTile = tiles[u.homeY]?.[u.homeX];
+      if (isRailTile(homeTile)) {
+        u.x = u.homeX + 0.5;
+        u.y = u.homeY + 0.5;
+        curX = u.homeX;
+        curY = u.homeY;
+        u.state = 'idle';
+        u.railDestX = undefined;
+        u.railDestY = undefined;
+      } else {
+        u.hp = 0;
+        return;
+      }
+    }
+
+    if (u.state === 'idle' || u.railDestX === undefined || u.railDestY === undefined) {
+      const visited = new Uint8Array(MAP_SIZE * MAP_SIZE);
+      const dist = new Int16Array(MAP_SIZE * MAP_SIZE).fill(-1);
+      const queue: number[] = [curY * MAP_SIZE + curX];
+      visited[curY * MAP_SIZE + curX] = 1;
+      dist[curY * MAP_SIZE + curX] = 0;
+      const stations: Tile[] = [];
+      let farTile: Tile | null = null;
+      let farDist = 0;
+      let head = 0;
+      while (head < queue.length) {
+        const idx = queue[head++];
+        const dNow = dist[idx];
+        const qx = idx % MAP_SIZE;
+        const qy = Math.floor(idx / MAP_SIZE);
+        const qt = tiles[qy][qx];
+        if (
+          dNow >= 2 &&
+          (qt.structure === 'train_station' ||
+            qt.structure === 'grand_central' ||
+            qt.structure === 'freight_depot')
+        ) {
+          stations.push(qt);
+        }
+        if (dNow > farDist) {
+          farDist = dNow;
+          farTile = qt;
+        }
+        if (dNow >= 160) continue;
+        for (const [ox, oy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ] as const) {
+          const nx = qx + ox;
+          const ny = qy + oy;
+          if (!inBounds(nx, ny)) continue;
+          const nIdx = ny * MAP_SIZE + nx;
+          if (visited[nIdx] || !isRailTile(tiles[ny][nx])) continue;
+          visited[nIdx] = 1;
+          dist[nIdx] = dNow + 1;
+          queue.push(nIdx);
+        }
+      }
+
+      let destX = curX;
+      let destY = curY;
+      const homeStation = stations.find((s) => s.x === u.homeX && s.y === u.homeY);
+      if (stations.length > 0) {
+        const target = (curX !== u.homeX || curY !== u.homeY) && homeStation
+          ? homeStation
+          : stations[stations.length - 1];
+        destX = target.x;
+        destY = target.y;
+      } else if (curX !== u.homeX || curY !== u.homeY) {
+        if (visited[u.homeY * MAP_SIZE + u.homeX]) {
+          destX = u.homeX;
+          destY = u.homeY;
+        }
+      } else if (farTile && farDist >= 1) {
+        destX = farTile.x;
+        destY = farTile.y;
+      }
+
+      if (destX !== curX || destY !== curY) {
+        const path = findShortestGridPath(
+          { x: curX, y: curY },
+          { x: destX, y: destY },
+          (px, py) => isRailTile(tiles[py]?.[px]),
+          180
+        );
+        if (path && path.length >= 2) {
+          u.railDestX = destX;
+          u.railDestY = destY;
+          u.tx = path[1].x + 0.5;
+          u.ty = path[1].y + 0.5;
+          u.state = 'move';
+        }
+      }
+    } else {
+      const dx = u.tx - u.x;
+      const dy = u.ty - u.y;
+      const d = Math.hypot(dx, dy);
+      const speed = u.era >= 4 ? 5.2 : 4.1;
+      const step = speed * dt;
+      u.animPhase += dt * 9;
+      if (d <= step + 0.04) {
+        u.x = u.tx;
+        u.y = u.ty;
+        const nx = Math.floor(u.x);
+        const ny = Math.floor(u.y);
+        if (nx === u.railDestX && ny === u.railDestY) {
+          civ.gold += 0.9;
+          ctx.spawnEffect({
+            type: 'spark',
+            x: u.x,
+            y: u.y,
+            timer: 0.45,
+            maxTimer: 0.45,
+            color: '#f59e0b',
+          });
+          u.railDestX = undefined;
+          u.railDestY = undefined;
+          u.state = 'idle';
+        } else {
+          const path = findShortestGridPath(
+            { x: nx, y: ny },
+            { x: u.railDestX, y: u.railDestY },
+            (px, py) => isRailTile(tiles[py]?.[px]),
+            180
+          );
+          if (path && path.length >= 2) {
+            u.tx = path[1].x + 0.5;
+            u.ty = path[1].y + 0.5;
+          } else {
+            u.railDestX = undefined;
+            u.railDestY = undefined;
+            u.state = 'idle';
+          }
+        }
+      } else {
+        u.x += (dx / d) * step;
+        u.y += (dy / d) * step;
+      }
+    }
+  };
+
+  const stepFerryAgent = (u: UnitAgent, civ: Civilization, deityMods: DeityMods): void => {
+    const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
+    if (!homeTile || (homeTile.structure !== 'ferry_terminal' && homeTile.structure !== 'dock')) {
+      u.hp = 0;
+      return;
+    }
+    if (u.railDestX !== undefined && u.railDestY !== undefined) {
+      const destTile = ctx.tiles[u.railDestY]?.[u.railDestX];
+      if (!destTile || (destTile.structure !== 'ferry_terminal' && destTile.structure !== 'dock')) {
+        u.hp = 0;
+        return;
+      }
+      if (destTile.ownerCivId !== null && !areCivsNonHostile(ctx, civ.id, destTile.ownerCivId)) {
+        u.hp = 0;
+        return;
+      }
+    }
+    const line =
+      ctx.transitLines.find(
+        (l) =>
+          l.mode === 'ferry' &&
+          l.path &&
+          l.path.length >= 2 &&
+          l.from.x === u.homeX &&
+          l.from.y === u.homeY &&
+          (u.railDestX === undefined || (l.to.x === u.railDestX && l.to.y === u.railDestY))
+      ) ??
+      (u.railDestX === undefined && u.railDestY === undefined
+        ? ctx.transitLines.find(
+            (l) =>
+              l.mode === 'ferry' &&
+              l.path &&
+              l.path.length >= 2 &&
+              ((l.from.x === u.homeX && l.from.y === u.homeY) ||
+                (l.to.x === u.homeX && l.to.y === u.homeY))
+          )
+        : undefined);
+    if (line) {
+      const fromOwnerId = ctx.tiles[line.from.y]?.[line.from.x]?.ownerCivId ?? line.civId;
+      const destOwnerId = ctx.tiles[line.to.y]?.[line.to.x]?.ownerCivId ?? null;
+      if (
+        (fromOwnerId !== null && !areCivsNonHostile(ctx, civ.id, fromOwnerId)) ||
+        (destOwnerId !== null && !areCivsNonHostile(ctx, civ.id, destOwnerId))
+      ) {
+        u.hp = 0;
+        return;
+      }
+    } else if (u.railDestX !== undefined && u.railDestY !== undefined) {
+      u.hp = 0;
+      return;
+    }
+    const speed = (2.8 + civ.era * 0.35) * deityMods.ferrySpeedMult;
+    const waterPath = line?.path?.filter((p) => isNavigableWater(ctx.tiles[p.y]?.[p.x])) ?? [];
+    if (waterPath.length >= 2) {
+      let idx = Math.max(0, Math.min(waterPath.length - 1, Math.round(u.carryAmount)));
+      const target = waterPath[idx];
+      u.tx = target.x + 0.5;
+      u.ty = target.y + 0.5;
+      const dx = u.tx - u.x;
+      const dy = u.ty - u.y;
+      const d = Math.hypot(dx, dy);
+      const step = speed * dt;
+      u.animPhase += dt * 7;
+      if (d <= step + 0.05) {
+        u.x = u.tx;
+        u.y = u.ty;
+        if (u.state !== 'return') {
+          idx++;
+          if (idx >= waterPath.length) {
+            idx = waterPath.length - 1;
+            u.state = 'return';
+            civ.gold += 0.6;
+            ctx.spawnEffect({
+              type: 'spark',
+              x: u.x,
+              y: u.y,
+              timer: 0.4,
+              maxTimer: 0.4,
+              color: '#38bdf8',
+            });
+          }
+        } else {
+          idx--;
+          if (idx < 0) {
+            idx = 0;
+            u.state = 'move';
+            civ.gold += 0.6;
+            ctx.spawnEffect({
+              type: 'spark',
+              x: u.x,
+              y: u.y,
+              timer: 0.4,
+              maxTimer: 0.4,
+              color: '#38bdf8',
+            });
+          }
+        }
+        u.carryAmount = idx;
+      } else if (d > 0.001) {
+        u.x += (dx / d) * step;
+        u.y += (dy / d) * step;
+      }
+    } else {
+      if (u.state === 'idle' || u.stateTimer <= 0) {
+        const waterSpot = findNearestTile(
+          ctx.tiles,
+          u.homeX,
+          u.homeY,
+          16,
+          (t) => isPassableWater(t) && Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.0
+        );
+        if (waterSpot) {
+          u.tx = waterSpot.x + 0.5;
+          u.ty = waterSpot.y + 0.5;
+          u.state = 'move';
+          u.stateTimer = 3.5;
+        }
+      } else if (moveUnit(ctx, u, dt, speed, 'water')) {
+        u.state = 'idle';
+      }
+    }
+  };
+
+  const stepCargoShipAgent = (u: UnitAgent, civ: Civilization): void => {
+    const homePort = ctx.tiles[u.homeY]?.[u.homeX];
+    if (!homePort || homePort.structure !== 'cargo_seaport') {
+      u.hp = 0;
+      return;
+    }
+    if (homePort.blockaded) {
+      u.stateTimer = 1.0;
+      return;
+    }
+    const speed =
+      (2.5 + civ.era * 0.35) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0);
+    const { w: pw, h: ph } = getMultiTileSize(homePort);
+    const findPortWater = (): Tile | null => {
+      for (let dy = -1; dy <= ph; dy++) {
+        for (let dx = -1; dx <= pw; dx++) {
+          if (dx >= 0 && dx < pw && dy >= 0 && dy < ph) continue;
+          const nx = homePort.x + dx;
+          const ny = homePort.y + dy;
+          if (inBounds(nx, ny) && isPassableWater(ctx.tiles[ny][nx])) {
+            return ctx.tiles[ny][nx];
+          }
+        }
+      }
+      return null;
+    };
+
+    const curX = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
+    const curY = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
+    if (!isPassableWater(ctx.tiles[curY]?.[curX])) {
+      const pwTile = findPortWater();
+      if (pwTile) {
+        u.x = pwTile.x + 0.5;
+        u.y = pwTile.y + 0.5;
+      }
+    }
+
+    if (u.state === 'idle' || u.railDestX === undefined || u.railDestY === undefined) {
+      const targets = findCargoShipTargets(ctx, civ.id, { x: homePort.x, y: homePort.y });
+      if (targets.length > 0) {
+        const picked = targets[u.id % targets.length];
+        u.railDestX = picked.x;
+        u.railDestY = picked.y;
+        u.state = 'move';
+      } else {
+        u.stateTimer = 2.0;
+      }
+    } else {
+      const destX = u.railDestX;
+      const destY = u.railDestY;
+      const curTileX = Math.floor(u.x);
+      const curTileY = Math.floor(u.y);
+      if (u.state === 'move') {
+        let touchesHostilePort = false;
+        let partnerCivId = 0;
+        for (const [adx, ady] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ] as const) {
+          const pt = ctx.tiles[destY + ady]?.[destX + adx];
+          if (
+            pt &&
+            pt.ownerCivId !== null &&
+            pt.ownerCivId !== civ.id &&
+            (pt.structure === 'dock' ||
+              pt.structure === 'cargo_seaport' ||
+              pt.structure === 'ferry_terminal')
+          ) {
+            if (areCivsNonHostile(ctx, civ.id, pt.ownerCivId)) {
+              partnerCivId = pt.ownerCivId;
+            } else {
+              touchesHostilePort = true;
+            }
+          }
+        }
+        if (touchesHostilePort && partnerCivId === 0) {
+          u.carryAmount = 0;
+          u.railDestX = undefined;
+          u.railDestY = undefined;
+          u.state = 'idle';
+          u.stateTimer = 1.5;
+          return;
+        }
+        if (curTileX === destX && curTileY === destY) {
+          const homeWater = findPortWater();
+          if (homeWater) {
+            u.carryAmount = partnerCivId;
+            u.railDestX = homeWater.x;
+            u.railDestY = homeWater.y;
+            u.state = 'return';
+          } else {
+            u.carryAmount = 0;
+            u.railDestX = undefined;
+            u.railDestY = undefined;
+            u.state = 'idle';
+          }
+          return;
+        }
+      } else if (curTileX === destX && curTileY === destY) {
+        const partnerOk =
+          u.carryAmount <= 0 || areCivsNonHostile(ctx, civ.id, Math.round(u.carryAmount));
+        if (partnerOk) {
+          civ.gold += 3 + civ.era;
+          civ.knowledge += 0.8;
+          ctx.spawnEffect({
+            type: 'spark',
+            x: u.x,
+            y: u.y,
+            timer: 0.45,
+            maxTimer: 0.45,
+            color: '#fbbf24',
+          });
+        }
+        u.carryAmount = 0;
+        u.railDestX = undefined;
+        u.railDestY = undefined;
+        u.state = 'idle';
+        return;
+      }
+      {
+        const path = findShortestGridPath(
+          { x: curTileX, y: curTileY },
+          { x: destX, y: destY },
+          (px, py) => isPassableWater(ctx.tiles[py]?.[px] ?? null),
+          160
+        );
+        if (path && path.length >= 2) {
+          u.tx = path[1].x + 0.5;
+          u.ty = path[1].y + 0.5;
+          const dx = u.tx - u.x;
+          const dy = u.ty - u.y;
+          const d = Math.hypot(dx, dy);
+          const step = speed * dt;
+          u.animPhase += dt * 7;
+          if (d <= step + 0.05) {
+            u.x = u.tx;
+            u.y = u.ty;
+          } else if (d > 0.001) {
+            u.x += (dx / d) * step;
+            u.y += (dy / d) * step;
+          }
+        } else {
+          u.railDestX = undefined;
+          u.railDestY = undefined;
+          u.state = 'idle';
+        }
+      }
+    }
+  };
+
+  const stepParadeFloatAgent = (u: UnitAgent, civ: Civilization): void => {
+    if ((civ.festivalTimer ?? 0) <= 0) {
+      u.hp = 0;
+      return;
+    }
+    if (u.state === 'idle' || u.stateTimer <= 0) {
+      const roadSpot = findNearestTile(
+        ctx.tiles,
+        civ.capital?.x ?? u.x,
+        civ.capital?.y ?? u.y,
+        18,
+        (t) =>
+          t.ownerCivId === civ.id &&
+          t.buildProgress >= 100 &&
+          (isRoadPassable(t) || t.structure === 'pedestrian_street' || t.structure === 'town_hall') &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.5
+      );
+      if (roadSpot) {
+        u.tx = roadSpot.x + 0.5;
+        u.ty = roadSpot.y + 0.5;
+        u.state = 'move';
+        u.stateTimer = 4.0;
+      }
+    } else if (moveUnit(ctx, u, dt, 2.3, 'land')) {
+      civ.gold += 0.25;
+      ctx.spawnEffect({
+        type: 'faith_mote',
+        x: u.x,
+        y: u.y,
+        timer: 0.65,
+        maxTimer: 0.65,
+        color: '#fde047',
+      });
+      u.state = 'idle';
+    }
+  };
+
+  const stepFireEngineAgent = (u: UnitAgent, civ: Civilization): void => {
+    const fireSpot = findNearestTile(
+      ctx.tiles,
+      u.x,
+      u.y,
+      28,
+      (t) => t.onFire > 0 && (t.ownerCivId === civ.id || t.ownerCivId === null)
+    );
+    if (fireSpot) {
+      u.tx = fireSpot.x + 0.5;
+      u.ty = fireSpot.y + 0.5;
+      u.state = 'work';
+      const dFire = Math.hypot(u.tx - u.x, u.ty - u.y);
+      if (dFire <= 1.8 || moveUnit(ctx, u, dt, 6.1, 'land')) {
+        for (let fy = -2; fy <= 2; fy++) {
+          for (let fx = -2; fx <= 2; fx++) {
+            const ft = ctx.tiles[fireSpot.y + fy]?.[fireSpot.x + fx];
+            if (ft && ft.onFire > 0) ft.onFire = 0;
+          }
+        }
+        ctx.spawnEffect({
+          type: 'steam',
+          x: u.x,
+          y: u.y,
+          timer: 0.8,
+          maxTimer: 0.8,
+          color: '#bae6fd',
+        });
+        u.state = 'idle';
+      }
+    } else if (u.state === 'idle' || u.stateTimer <= 0) {
+      const patrolRoad = findNearestTile(
+        ctx.tiles,
+        u.homeX + 0.5,
+        u.homeY + 0.5,
+        12,
+        (t) =>
+          t.ownerCivId === civ.id &&
+          (t.structure === 'road' || t.structure === 'fire_station') &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
+      );
+      if (patrolRoad) {
+        u.tx = patrolRoad.x + 0.5;
+        u.ty = patrolRoad.y + 0.5;
+        u.state = 'patrol';
+        u.stateTimer = 3.5;
+      }
+    } else {
+      if (moveUnit(ctx, u, dt, 2.0, 'land')) {
+        u.state = 'idle';
+      }
+    }
+  };
+
+  const stepMedicCartAgent = (u: UnitAgent, civ: Civilization): void => {
+    const sickSpot = findNearestTile(
+      ctx.tiles,
+      u.x,
+      u.y,
+      26,
+      (t) => t.plagueTimer > 0 && t.ownerCivId === civ.id
+    );
+    if (sickSpot) {
+      u.tx = sickSpot.x + 0.5;
+      u.ty = sickSpot.y + 0.5;
+      u.state = 'work';
+      const dSick = Math.hypot(u.tx - u.x, u.ty - u.y);
+      if (dSick <= 1.8 || moveUnit(ctx, u, dt, 5.1, 'land')) {
+        for (let py = -2; py <= 2; py++) {
+          for (let px = -2; px <= 2; px++) {
+            const pt = ctx.tiles[sickSpot.y + py]?.[sickSpot.x + px];
+            if (pt && pt.plagueTimer > 0) {
+              pt.plagueTimer = 0;
+              ctx.markTileDirty?.(pt.x, pt.y);
+            }
+          }
+        }
+        for (const ally of ctx.units) {
+          if (ally.civId === civ.id && ally.hp > 0 && Math.hypot(ally.x - u.x, ally.y - u.y) <= 3.5) {
+            ally.hp = Math.min(ally.maxHp, ally.hp + 15);
+          }
+        }
+        ctx.spawnEffect({
+          type: 'faith_mote',
+          x: u.x,
+          y: u.y,
+          timer: 0.75,
+          maxTimer: 0.75,
+          color: '#34d399',
+        });
+        u.state = 'idle';
+      }
+    } else if (u.state === 'idle' || u.stateTimer <= 0) {
+      const patrolRoad = findNearestTile(
+        ctx.tiles,
+        u.homeX + 0.5,
+        u.homeY + 0.5,
+        12,
+        (t) =>
+          t.ownerCivId === civ.id &&
+          (t.structure === 'road' || t.structure === 'hospital') &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
+      );
+      if (patrolRoad) {
+        u.tx = patrolRoad.x + 0.5;
+        u.ty = patrolRoad.y + 0.5;
+        u.state = 'patrol';
+        u.stateTimer = 3.5;
+      }
+    } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
+      u.state = 'idle';
+    }
+  };
+
+  const stepSanitationTruckAgent = (u: UnitAgent, civ: Civilization): void => {
+    if (u.carryType === 'stone') {
+      u.tx = u.homeX + 0.5;
+      u.ty = u.homeY + 0.5;
+      if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.5 || moveUnit(ctx, u, dt, 2.5, 'land')) {
+        civ.wood += 1.5;
+        civ.stone += 1.0;
+        u.carryType = 'none';
+        u.state = 'idle';
+      }
+    } else {
+      const wasteSpot = findNearestTile(
+        ctx.tiles,
+        u.x,
+        u.y,
+        26,
+        (t) => t.ownerCivId === civ.id && (t.wasteLoad ?? 0) >= 15
+      );
+      if (wasteSpot) {
+        u.tx = wasteSpot.x + 0.5;
+        u.ty = wasteSpot.y + 0.5;
+        u.state = 'work';
+        if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.8 || moveUnit(ctx, u, dt, 2.6, 'land')) {
+          for (let wy = -2; wy <= 2; wy++) {
+            for (let wx = -2; wx <= 2; wx++) {
+              const wt = ctx.tiles[wasteSpot.y + wy]?.[wasteSpot.x + wx];
+              if (wt && wt.ownerCivId === civ.id) wt.wasteLoad = 0;
+            }
+          }
+          u.carryType = 'stone';
+          u.state = 'return';
+        }
+      } else if (u.state === 'idle' || u.stateTimer <= 0) {
+        const patrolRoad = findNearestTile(
+          ctx.tiles,
+          u.homeX + 0.5,
+          u.homeY + 0.5,
+          12,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            (t.structure === 'road' || t.structure === 'recycling_center') &&
+            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
+        );
+        if (patrolRoad) {
+          u.tx = patrolRoad.x + 0.5;
+          u.ty = patrolRoad.y + 0.5;
+          u.state = 'patrol';
+          u.stateTimer = 3.5;
+        }
+      } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
+        u.state = 'idle';
+      }
+    }
+  };
+
+  const stepDeliveryVanAgent = (u: UnitAgent, civ: Civilization): void => {
+    if (u.carryType === 'gold') {
+      const shop = findNearestTile(
+        ctx.tiles,
+        u.x,
+        u.y,
+        28,
+        (t) =>
+          t.ownerCivId === civ.id &&
+          t.buildProgress >= 100 &&
+          (t.structure === 'market' ||
+            t.structure === 'tavern' ||
+            t.structure === 'emporium' ||
+            t.structure === 'office_tower') &&
+          (t.retailStock ?? 0) < 92
+      ) ??
+        findNearestTile(
+          ctx.tiles,
+          u.x,
+          u.y,
+          28,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            t.buildProgress >= 100 &&
+            (t.structure === 'market' || t.structure === 'tavern' || t.structure === 'emporium')
+        );
+      if (shop) {
+        u.tx = shop.x + 0.5;
+        u.ty = shop.y + 0.5;
+        if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.8 || moveUnit(ctx, u, dt, 2.75, 'land')) {
+          shop.retailStock = 100;
+          civ.gold += 1.2;
+          u.carryType = 'none';
+          u.state = 'idle';
+          ctx.spawnEffect({
+            type: 'spark',
+            x: u.x,
+            y: u.y,
+            timer: 0.45,
+            maxTimer: 0.45,
+            color: '#fbbf24',
+          });
+        }
+      } else {
+        u.carryType = 'none';
+        u.state = 'idle';
+      }
+    } else {
+      const source = findNearestTile(
+        ctx.tiles,
+        u.x,
+        u.y,
+        26,
+        (t) =>
+          t.ownerCivId === civ.id &&
+          t.buildProgress >= 100 &&
+          (t.structure === 'warehouse' || t.structure === 'factory' || t.structure === 'farm')
+      );
+      if (source) {
+        u.tx = source.x + 0.5;
+        u.ty = source.y + 0.5;
+        if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.6 || moveUnit(ctx, u, dt, 2.75, 'land')) {
+          u.carryType = 'gold';
+          u.state = 'move';
+        }
+      }
+    }
+  };
+
+  const stepTraderAgent = (u: UnitAgent, civ: Civilization): void => {
+    if (u.state === 'idle') {
+      const dest = findNearestTile(
+        ctx.tiles,
+        u.x,
+        u.y,
+        36,
+        (t) =>
+          t.buildProgress >= 100 &&
+          (t.structure === 'market' ||
+            t.structure === 'town_hall' ||
+            t.structure === 'granary' ||
+            t.structure === 'bank' ||
+            t.structure === 'emporium' ||
+            t.structure === 'tavern' ||
+            t.structure === 'office_tower' ||
+            t.structure === 'cargo_seaport' ||
+            t.structure === 'ferry_terminal') &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 3.5 &&
+          (t.ownerCivId === civ.id ||
+            (t.ownerCivId !== null && areCivsNonHostile(ctx, civ.id, t.ownerCivId)))
+      );
+      if (dest) {
+        u.tx = dest.x + 0.5;
+        u.ty = dest.y + 0.5;
+        u.railDestX = dest.ownerCivId ?? civ.id;
+        u.state = 'move';
+      } else if (ctx.borderConnections && ctx.borderConnections.some((bc) => bc.civId === civ.id && bc.kind !== 'sea')) {
+        const bc = ctx.borderConnections.find((b) => b.civId === civ.id && b.kind !== 'sea')!;
+        u.tx = bc.x + 0.5;
+        u.ty = bc.y + 0.5;
+        u.railDestX = civ.id;
+        u.state = 'move';
+      } else if (civ.cities.length > 1) {
+        const altCity = civ.cities[Math.floor(ctx.rng() * civ.cities.length)];
+        u.tx = altCity.x + 0.5;
+        u.ty = altCity.y + 0.5;
+        u.railDestX = civ.id;
+        u.state = 'move';
+      } else if (civ.capital) {
+        u.tx = civ.capital.x + 0.5;
+        u.ty = civ.capital.y + 0.5;
+        u.railDestX = civ.id;
+        u.state = 'move';
+      }
+    } else {
+      const targetCivId = u.railDestX ?? tileAt(ctx.tiles, u.tx, u.ty)?.ownerCivId ?? null;
+      if (targetCivId !== null && targetCivId !== civ.id && !areCivsNonHostile(ctx, civ.id, targetCivId)) {
+        u.railDestX = undefined;
+        u.state = 'idle';
+        return;
+      }
+      if (moveUnit(ctx, u, dt, 3.0, 'land')) {
+        const arrivedTile = tileAt(ctx.tiles, u.x, u.y);
+        const arrivalOwner = arrivedTile?.ownerCivId ?? targetCivId;
+        if (arrivalOwner !== null && arrivalOwner !== civ.id && !areCivsNonHostile(ctx, civ.id, arrivalOwner)) {
+          u.railDestX = undefined;
+          u.state = 'idle';
+          return;
+        }
+        const isPartnerOrOutpost =
+          arrivedTile &&
+          arrivedTile.ownerCivId !== null &&
+          (arrivedTile.ownerCivId !== civ.id || Math.hypot(u.x - u.homeX, u.y - u.homeY) > 7);
+        civ.gold += isPartnerOrOutpost ? 12 : 8;
+        civ.knowledge += 1.6;
+        u.railDestX = undefined;
+        u.state = 'idle';
+      }
+    }
+  };
+
+  const stepBoatAgent = (u: UnitAgent, civ: Civilization): void => {
+    if (u.state === 'idle') {
+      const waterSpot = findNearestTile(
+        ctx.tiles,
+        u.x,
+        u.y,
+        18,
+        (t) =>
+          isPassableWater(t) &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.5 &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) < 12
+      );
+      if (waterSpot && ctx.rng() < 0.75) {
+        u.tx = waterSpot.x + 0.5;
+        u.ty = waterSpot.y + 0.5;
+        u.state = 'move';
+      } else {
+        const homeWater = findNearestTile(ctx.tiles, u.homeX, u.homeY, 3, (t) => isPassableWater(t));
+        if (homeWater) {
+          u.tx = homeWater.x + 0.5;
+          u.ty = homeWater.y + 0.5;
+          u.state = 'return';
+        }
+      }
+    } else if (moveUnit(ctx, u, dt, 2.2 + civ.era * 0.45, 'water')) {
+      if (u.state === 'return') {
+        civ.food += 6 + civ.era * 2;
+        civ.gold += 7 + civ.era * 3;
+        civ.knowledge += 1.5;
+      }
+      u.state = 'idle';
+    }
+  };
+
   for (const u of ctx.units) {
     if (u.hp <= 0) continue;
     // Troops riding a computer civ's invasion fleet (aiNaval.ts) move with their ship and do nothing else; they go
@@ -1094,1427 +2508,82 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     );
 
     if (u.role === 'avatar') {
-      u.hp = Math.min(u.maxHp, u.hp + 10 * dt);
-      // Radiant healing aura + accelerated building
-      for (const ally of ctx.units) {
-        if (ally.civId === u.civId && ally.id !== u.id && ally.hp > 0 && ally.hp < ally.maxHp) {
-          if (Math.hypot(ally.x - u.x, ally.y - u.y) <= 3.5) {
-            ally.hp = Math.min(ally.maxHp, ally.hp + 12 * dt);
-          }
-        }
-      }
-      const nearBp = findNearestTile(
-        ctx.tiles,
-        u.x,
-        u.y,
-        2.5,
-        (t) => t.ownerCivId === civ.id && t.structure !== 'none' && t.buildProgress < 100
-      );
-      if (nearBp) {
-        nearBp.buildProgress = Math.min(100, nearBp.buildProgress + 20 * dt);
-      }
-
-      // Engage nearby bosses or war enemies
-      const { foe, dist: bestD } = findNearestFoe(ctx, u, 12);
-
-      if (foe) {
-        u.tx = foe.x;
-        u.ty = foe.y;
-        if (bestD <= 2.3 && u.cooldown <= 0) {
-          u.cooldown = 0.85;
-          damageUnit(ctx, foe, u.attack, citadelsByCiv);
-          ctx.spawnEffect({
-            type: 'shockwave',
-            x: foe.x,
-            y: foe.y,
-            timer: 0.45,
-            maxTimer: 0.45,
-            color: '#fde047',
-          });
-        } else {
-          moveUnit(ctx, u, dt, 4.4, 'flying');
-        }
-      } else if (u.orderType === 'move' && u.orderX !== undefined && u.orderY !== undefined) {
-        u.tx = u.orderX;
-        u.ty = u.orderY;
-        if (moveUnit(ctx, u, dt, 4.2, 'flying')) {
-          u.orderType = undefined;
-          u.state = 'patrol';
-        }
-      } else {
-        // March to commanded point or rally banner, or orbit capital
-        const target = u.state === 'move' ? { x: u.tx, y: u.ty } : civ.rallyPoint;
-        if (target) {
-          u.tx = target.x + (civ.rallyPoint ? 0.5 : 0);
-          u.ty = target.y + (civ.rallyPoint ? 0.5 : 0);
-          if (moveUnit(ctx, u, dt, 3.8, 'flying')) {
-            u.state = 'patrol';
-          }
-        } else if (u.stateTimer <= 0 && civ.capital) {
-          u.tx = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.x + (ctx.rng() - 0.5) * 8));
-          u.ty = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.y + (ctx.rng() - 0.5) * 8));
-          u.stateTimer = 2.5;
-          moveUnit(ctx, u, dt, 2.8, 'flying');
-        } else {
-          moveUnit(ctx, u, dt, 2.8, 'flying');
-        }
-      }
+      stepAvatarAgent(u, civ);
       continue;
     }
 
     if (u.role === 'builder') {
-      if (u.state === 'idle') {
-        const bp = findNearestTile(
-          ctx.tiles,
-          civ.capital?.x ?? u.x,
-          civ.capital?.y ?? u.y,
-          24,
-          (t) => t.ownerCivId === civ.id && t.structure !== 'none' && t.buildProgress < 100
-        );
-        if (bp) {
-          u.tx = bp.x + 0.5;
-          u.ty = bp.y + 0.5;
-          u.state = 'move';
-        } else if (u.stateTimer <= 0 && civ.capital) {
-          u.tx = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.x + (ctx.rng() - 0.5) * 5));
-          u.ty = Math.max(2, Math.min(MAP_SIZE - 3, civ.capital.y + (ctx.rng() - 0.5) * 5));
-          moveUnit(ctx, u, dt, 2.2, 'land');
-          u.stateTimer = 1.6;
-        }
-      } else if (u.state === 'move') {
-        if (moveUnit(ctx, u, dt, 3.2, 'land')) {
-          u.state = 'work';
-        }
-      } else if (u.state === 'work') {
-        u.animPhase += dt * 11;
-        const bp = tileAt(ctx.tiles, u.tx, u.ty);
-        if (!bp || bp.structure === 'none' || bp.buildProgress >= 100) {
-          u.state = 'idle';
-        } else {
-          const boost = bp.blessedTimer > 0 ? 2 : 1;
-          bp.buildProgress = Math.min(
-            100,
-            bp.buildProgress + 36 * boost * deityMods.buildSpeedMult * dt
-          );
-          if (bp.buildProgress >= 100) {
-            ctx.recalculatePopAndCap();
-            ctx.spawnEffect({
-              type: 'spark',
-              x: bp.x + 0.5,
-              y: bp.y + 0.5,
-              timer: 0.6,
-              maxTimer: 0.6,
-              color: civ.accentColor,
-            });
-            u.state = 'idle';
-          }
-        }
-      }
+      stepBuilderAgent(u, civ, deityMods);
       continue;
     }
 
     if (u.role === 'villager') {
-      if (u.state === 'idle') {
-        const originX = civ.capital?.x ?? u.homeX;
-        const originY = civ.capital?.y ?? u.homeY;
-        const needFood = civ.food < 110;
-        const hasNonHostilePartner = ctx.civs.some(
-          (o) => o.isAlive && o.id !== civ.id && areCivsNonHostile(ctx, civ.id, o.id)
-        );
-        const searchR = hasNonHostilePartner ? 26 : 18;
-        const target = findNearestTile(
-          ctx.tiles,
-          originX,
-          originY,
-          searchR,
-          (t) =>
-            (t.ownerCivId !== null &&
-              areCivsNonHostile(ctx, civ.id, t.ownerCivId) &&
-              t.buildProgress >= 100 &&
-              ((needFood && t.structure === 'farm') ||
-                t.structure === 'farm' ||
-                t.structure === 'lumber_camp' ||
-                t.structure === 'mine' ||
-                t.structure === 'workshop' ||
-                t.structure === 'factory' ||
-                t.structure === 'office_tower' ||
-                t.structure === 'market' ||
-                t.structure === 'emporium')) ||
-            (t.elevation > 0 && t.resourceNode !== 'none' && t.resourceAmount > 0)
-        );
-        if (target) {
-          u.tx = target.x + 0.5;
-          u.ty = target.y + 0.5;
-          u.railDestX = target.ownerCivId ?? civ.id;
-          u.state = 'move';
-        } else {
-          u.tx = Math.max(2, Math.min(MAP_SIZE - 3, originX + (ctx.rng() - 0.5) * 6));
-          u.ty = Math.max(2, Math.min(MAP_SIZE - 3, originY + (ctx.rng() - 0.5) * 6));
-          u.railDestX = undefined;
-          u.state = 'move';
-        }
-      } else if (u.state === 'move') {
-        if (u.railDestX !== undefined && u.railDestX !== civ.id && !areCivsNonHostile(ctx, civ.id, u.railDestX)) {
-          u.railDestX = undefined;
-          u.state = 'idle';
-          continue;
-        }
-        const prevX = u.x;
-        const prevY = u.y;
-        const arrived = moveUnit(ctx, u, dt, 2.7, 'land');
-        if (arrived) {
-          u.state = 'work';
-          u.stateTimer = 1.05;
-        } else if (
-          Math.hypot(u.x - prevX, u.y - prevY) < 0.01 * dt &&
-          Math.hypot(u.tx - u.x, u.ty - u.y) > 2.0
-        ) {
-          // Ferry crossing fallback if blocked by water between islands/terminals
-          const nearFerry = ctx.transitLines.find(
-            (l) =>
-              l.mode === 'ferry' &&
-              l.path &&
-              l.path.length >= 2 &&
-              areCivsNonHostile(ctx, civ.id, ctx.tiles[l.from.y]?.[l.from.x]?.ownerCivId ?? l.civId) &&
-              areCivsNonHostile(ctx, civ.id, ctx.tiles[l.to.y]?.[l.to.x]?.ownerCivId ?? l.civId) &&
-              ((Math.hypot(l.from.x + 0.5 - u.x, l.from.y + 0.5 - u.y) <= 6 &&
-                Math.hypot(l.to.x + 0.5 - u.tx, l.to.y + 0.5 - u.ty) <= 14) ||
-                (Math.hypot(l.to.x + 0.5 - u.x, l.to.y + 0.5 - u.y) <= 6 &&
-                  Math.hypot(l.from.x + 0.5 - u.tx, l.from.y + 0.5 - u.ty) <= 14))
-          );
-          if (nearFerry) {
-            const destEnd =
-              Math.hypot(nearFerry.from.x + 0.5 - u.x, nearFerry.from.y + 0.5 - u.y) <= 6
-                ? nearFerry.to
-                : nearFerry.from;
-            u.x = destEnd.x + 0.5;
-            u.y = destEnd.y + 0.5;
-          }
-        }
-      } else if (u.state === 'work') {
-        u.animPhase += dt * 10;
-        if (u.stateTimer <= 0) {
-          const site = tileAt(ctx.tiles, u.tx, u.ty);
-          if (site && site.ownerCivId !== null && !areCivsNonHostile(ctx, civ.id, site.ownerCivId)) {
-            u.carryType = 'none';
-            u.carryAmount = 0;
-            u.railDestX = undefined;
-            u.state = 'idle';
-            continue;
-          }
-          let kind: UnitAgent['carryType'] = 'food';
-          let amt = 8;
-          if (site) {
-            if (site.structure === 'farm' || site.resourceNode === 'berries') {
-              kind = 'food';
-              if (site.structure === 'farm') {
-                amt = 10 + (site.level - 1) * 4;
-                const granaries = granariesByCiv.get(site.ownerCivId ?? civ.id);
-                if (granaries && granaries.some((g) => Math.hypot(g.x - site.x, g.y - site.y) <= 4.5)) {
-                  amt = Math.round(amt * 1.35);
-                }
-              } else {
-                amt = 7;
-              }
-              amt = Math.max(1, Math.round(amt * seasonMods.harvestMult * deityMods.harvestMult));
-            } else if (site.structure === 'lumber_camp' || site.resourceNode === 'timber') {
-              kind = 'wood';
-              amt = site.structure === 'lumber_camp' ? 10 : 8;
-            } else if (site.structure === 'workshop') {
-              kind = 'wood';
-              amt = 11 + (site.level - 1) * 3;
-            } else if (site.structure === 'factory' || site.structure === 'office_tower' || site.structure === 'market' || site.structure === 'emporium') {
-              kind = 'gold';
-              amt = 13 + (site.level - 1) * 4;
-            } else if (site.structure === 'mine' || site.resourceNode === 'stone') {
-              kind = 'stone';
-              amt = site.structure === 'mine' ? 9 : 6;
-            } else if (site.resourceNode === 'gold_ore') {
-              kind = 'gold';
-              amt = 7;
-            }
-            if (site.structure === 'none' && site.resourceAmount > 0) {
-              site.resourceAmount = Math.max(0, site.resourceAmount - 5);
-              if (site.resourceAmount === 0) {
-                site.resourceNode = 'none';
-                if (site.terrain === 'forest') site.terrain = 'grass';
-              }
-            }
-            if (site.blessedTimer > 0) amt = Math.round(amt * 1.6);
-          }
-          u.carryType = kind;
-          u.carryAmount = amt;
-          const drop = findDropoff(ctx, civ, u.x, u.y);
-          u.tx = drop.x;
-          u.ty = drop.y;
-          u.state = 'return';
-        }
-      } else if (u.state === 'return') {
-        const prevX = u.x;
-        const prevY = u.y;
-        const arrived = moveUnit(ctx, u, dt, 2.5, 'land');
-        if (arrived) {
-          if (u.railDestX !== undefined && u.railDestX !== civ.id) {
-            const host = ctx.getCiv(u.railDestX);
-            if (host && areCivsNonHostile(ctx, civ.id, host.id)) {
-              civ.gold += Math.max(2, Math.round(u.carryAmount * 0.6));
-              host.gold += 2;
-              host.knowledge += 0.3;
-            }
-          } else {
-            if (u.carryType === 'food') civ.food += u.carryAmount;
-            else if (u.carryType === 'wood') civ.wood += u.carryAmount;
-            else if (u.carryType === 'stone') civ.stone += u.carryAmount;
-            else if (u.carryType === 'gold') civ.gold += u.carryAmount;
-          }
-          civ.knowledge += 0.6;
-          u.carryType = 'none';
-          u.carryAmount = 0;
-          u.railDestX = undefined;
-          u.state = 'idle';
-        } else if (
-          Math.hypot(u.x - prevX, u.y - prevY) < 0.01 * dt &&
-          Math.hypot(u.tx - u.x, u.ty - u.y) > 2.0
-        ) {
-          const nearFerry = ctx.transitLines.find(
-            (l) =>
-              l.mode === 'ferry' &&
-              l.path &&
-              l.path.length >= 2 &&
-              areCivsNonHostile(ctx, civ.id, ctx.tiles[l.from.y]?.[l.from.x]?.ownerCivId ?? l.civId) &&
-              areCivsNonHostile(ctx, civ.id, ctx.tiles[l.to.y]?.[l.to.x]?.ownerCivId ?? l.civId) &&
-              ((Math.hypot(l.from.x + 0.5 - u.x, l.from.y + 0.5 - u.y) <= 6 &&
-                Math.hypot(l.to.x + 0.5 - u.tx, l.to.y + 0.5 - u.ty) <= 14) ||
-                (Math.hypot(l.to.x + 0.5 - u.x, l.to.y + 0.5 - u.y) <= 6 &&
-                  Math.hypot(l.from.x + 0.5 - u.tx, l.from.y + 0.5 - u.ty) <= 14))
-          );
-          if (nearFerry) {
-            const destEnd =
-              Math.hypot(nearFerry.from.x + 0.5 - u.x, nearFerry.from.y + 0.5 - u.y) <= 6
-                ? nearFerry.to
-                : nearFerry.from;
-            u.x = destEnd.x + 0.5;
-            u.y = destEnd.y + 0.5;
-          }
-        }
-      }
+      stepVillagerAgent(u, civ, deityMods);
       continue;
     }
 
     if (u.role === 'priest') {
-      if (u.state === 'idle') {
-        // Missionary Pilgrimage: peaceful/devout priests may convert non-hostile rival border tiles
-        const missionTarget =
-          ctx.rng() < 0.3
-            ? findNearestTile(
-                ctx.tiles,
-                civ.capital?.x ?? u.x,
-                civ.capital?.y ?? u.y,
-                26,
-                (t) =>
-                  t.ownerCivId !== null &&
-                  t.ownerCivId !== civ.id &&
-                  !isHostilePair(ctx, civ.id, t.ownerCivId) &&
-                  t.elevation > 0 &&
-                  t.terrain !== 'lava' &&
-                  !t.historic &&
-                  !isMegaWonder(t.structure) &&
-                  !isMultiTile(t) &&
-                  t.structure !== 'town_hall' &&
-                  t.structure !== 'wonder' &&
-                  t.structure !== 'dock' &&
-                  t.structure !== 'airdock' &&
-                  t.structure !== 'cargo_seaport' &&
-                  t.structure !== 'ferry_terminal'
-              )
-            : null;
-        if (missionTarget) {
-          u.tx = missionTarget.x + 0.5;
-          u.ty = missionTarget.y + 0.5;
-          u.carryType = 'lore';
-          u.state = 'move';
-        } else {
-          const shrine = findNearestTile(
-            ctx.tiles,
-            civ.capital?.x ?? u.x,
-            civ.capital?.y ?? u.y,
-            20,
-            (t) =>
-              t.ownerCivId === civ.id &&
-              t.buildProgress >= 100 &&
-              (t.structure === 'shrine' || t.structure === 'wonder' || t.structure === 'town_hall')
-          );
-          if (shrine) {
-            u.tx = shrine.x + 0.35 + (ctx.rng() - 0.5) * 0.4;
-            u.ty = shrine.y + 0.65 + (ctx.rng() - 0.5) * 0.4;
-            u.carryType = 'none';
-            u.state = 'move';
-          }
-        }
-      } else if (u.state === 'move') {
-        if (moveUnit(ctx, u, dt, 2.35, 'land')) {
-          u.state = 'work';
-          u.stateTimer = u.carryType === 'lore' ? 1.8 : 2.6;
-        }
-      } else if (u.state === 'work') {
-        u.animPhase += dt * 4;
-        if (u.stateTimer <= 0) {
-          if (u.carryType === 'lore') {
-            const site = tileAt(ctx.tiles, u.x, u.y);
-            if (
-              site &&
-              site.ownerCivId !== null &&
-              site.ownerCivId !== civ.id &&
-              !isHostilePair(ctx, civ.id, site.ownerCivId) &&
-              !site.historic &&
-              !isMegaWonder(site.structure) &&
-              !isMultiTile(site) &&
-              site.structure !== 'town_hall' &&
-              site.structure !== 'wonder' &&
-              site.structure !== 'dock' &&
-              site.structure !== 'airdock' &&
-              site.structure !== 'cargo_seaport' &&
-              site.structure !== 'ferry_terminal'
-            ) {
-              const prevCiv = ctx.getCiv(site.ownerCivId);
-              site.ownerCivId = civ.id;
-              if (site.structure === 'none' || site.structure === 'ruins') {
-                const shrineDef = STRUCTURE_DEFS.shrine;
-                site.structure = 'shrine';
-                site.structureEra = civ.era;
-                site.level = 1;
-                site.hp = shrineDef.maxHp;
-                site.maxHp = shrineDef.maxHp;
-                site.buildProgress = 100;
-              }
-              ctx.recalculatePopAndCap();
-              ctx.addFaith(civ.id === ctx.chosenCivId ? 5 : 2);
-              ctx.spawnEffect({
-                type: 'faith_mote',
-                x: u.x,
-                y: u.y,
-                timer: 1.35,
-                maxTimer: 1.35,
-                color: '#f472b6',
-                label: 'Converted!',
-              });
-              ctx.addChronicle(
-                `${civ.name} missionaries converted a border tile from ${prevCiv?.name ?? 'rivals'}!`,
-                civ.id === ctx.chosenCivId ? 'good' : 'info',
-                { x: site.x, y: site.y }
-              );
-            }
-            u.carryType = 'none';
-            u.state = 'idle';
-            continue;
-          }
-          const isChosen = civ.id === ctx.chosenCivId;
-          const faithGain = isChosen ? 3 : 1.5;
-          ctx.addFaith(faithGain);
-          civ.knowledge += 2.2 + civ.era * 0.6;
-          ctx.spawnEffect({
-            type: 'faith_mote',
-            x: u.x,
-            y: u.y,
-            timer: 1.15,
-            maxTimer: 1.15,
-            color: '#fde047',
-            label: isChosen ? '+3 ⚡' : undefined,
-          });
-          u.state = 'idle';
-        }
-      }
+      stepPriestAgent(u, civ);
       continue;
     }
 
     if (u.role === 'scholar') {
-      if (u.state === 'idle') {
-        const dest =
-          findNearestTile(
-            ctx.tiles,
-            u.x,
-            u.y,
-            22,
-            (t) =>
-              t.ownerCivId === civ.id &&
-              t.buildProgress >= 100 &&
-              Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5 &&
-              (t.structure === 'academy' ||
-                t.structure === 'shrine' ||
-                t.structure === 'wonder' ||
-                t.structure === 'town_hall')
-          ) ??
-          findNearestTile(
-            ctx.tiles,
-            civ.capital?.x ?? u.x,
-            civ.capital?.y ?? u.y,
-            22,
-            (t) =>
-              t.ownerCivId === civ.id &&
-              t.buildProgress >= 100 &&
-              (t.structure === 'academy' || t.structure === 'town_hall')
-          );
-        if (dest) {
-          u.tx = dest.x + 0.35 + (ctx.rng() - 0.5) * 0.4;
-          u.ty = dest.y + 0.65 + (ctx.rng() - 0.5) * 0.4;
-          u.state = 'move';
-        }
-      } else if (u.state === 'move') {
-        if (moveUnit(ctx, u, dt, 2.4, 'land')) {
-          u.state = 'work';
-          u.stateTimer = 2.3;
-        }
-      } else if (u.state === 'work') {
-        u.animPhase += dt * 4.5;
-        if (u.stateTimer <= 0) {
-          const isChosen = civ.id === ctx.chosenCivId;
-          const loreGain = 4.5 + civ.era * 1.2;
-          civ.knowledge += loreGain;
-          if (isChosen) ctx.addFaith(1);
-          ctx.spawnEffect({
-            type: 'faith_mote',
-            x: u.x,
-            y: u.y,
-            timer: 1.05,
-            maxTimer: 1.05,
-            color: '#38bdf8',
-            label: isChosen ? '+Lore' : undefined,
-          });
-          u.state = 'idle';
-        }
-      }
+      stepScholarAgent(u, civ);
       continue;
     }
 
     if (u.role === 'bus' || u.role === 'tram') {
-      const targetMode = u.role === 'tram' ? 'tram' : 'bus';
-      const boundLine =
-        (u.lineId
-          ? ctx.transitLines.find(
-              (l) => l.id === u.lineId && l.civId === civ.id && l.path && l.path.length >= 2
-            )
-          : undefined) ??
-        ctx.transitLines.find(
-          (l) =>
-            l.civId === civ.id &&
-            l.mode === targetMode &&
-            l.path &&
-            l.path.length >= 2 &&
-            ((l.from.x === u.homeX && l.from.y === u.homeY) ||
-              (l.to.x === u.homeX && l.to.y === u.homeY))
-        );
-      if (boundLine && boundLine.path && boundLine.path.length >= 2) {
-        u.lineId = boundLine.id;
-        const speed = (u.role === 'tram' ? 3.4 : 2.9) + (u.era >= 4 ? 0.4 : 0);
-        stepUnitAlongTransitLine(
-          ctx,
-          u,
-          civ,
-          boundLine,
-          speed,
-          dt,
-          u.role === 'tram' ? '#34d399' : '#38bdf8',
-          0.35
-        );
-        continue;
-      }
-      if (u.state === 'idle') {
-        if (Math.hypot(u.x - (u.homeX + 0.5), u.y - (u.homeY + 0.5)) > 3.5) {
-          u.tx = u.homeX + 0.5;
-          u.ty = u.homeY + 0.5;
-          u.state = 'return';
-        } else {
-          const stop = findNearestTile(
-            ctx.tiles,
-            u.x,
-            u.y,
-            26,
-            (t) =>
-              t.ownerCivId === civ.id &&
-              t.buildProgress >= 100 &&
-              Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.5 &&
-              (t.structure === 'road' ||
-                t.structure === 'metro_station' ||
-                t.structure === 'market' ||
-                t.structure === 'emporium' ||
-                t.structure === 'office_tower' ||
-                t.structure === 'apartment' ||
-                t.structure === 'town_hall')
-          );
-          if (stop) {
-            u.tx = stop.x + 0.5;
-            u.ty = stop.y + 0.5;
-            u.state = 'move';
-          }
-        }
-      } else if (moveUnit(ctx, u, dt, u.role === 'tram' ? 3.0 : 2.6, 'land')) {
-        civ.gold += 0.35;
-        if (u.state === 'move') {
-          ctx.spawnEffect({
-            type: 'spark',
-            x: u.x,
-            y: u.y,
-            timer: 0.45,
-            maxTimer: 0.45,
-            color: u.role === 'tram' ? '#34d399' : '#38bdf8',
-          });
-        }
-        u.state = 'idle';
-      }
+      stepBusOrTramAgent(u, civ);
       continue;
     }
 
     if (u.role === 'train' || u.role === 'freight_train') {
-      const boundRailLine =
-        (u.lineId
-          ? ctx.transitLines.find(
-              (l) => l.id === u.lineId && l.civId === civ.id && l.path && l.path.length >= 2
-            )
-          : undefined) ??
-        ctx.transitLines.find(
-          (l) =>
-            l.civId === civ.id &&
-            (u.role === 'freight_train'
-              ? l.mode === 'freight_rail'
-              : l.mode === 'rail' || l.mode === 'el_rail') &&
-            l.path &&
-            l.path.length >= 2 &&
-            ((l.from.x === u.homeX && l.from.y === u.homeY) ||
-              (l.to.x === u.homeX && l.to.y === u.homeY))
-        );
-      if (boundRailLine && boundRailLine.path && boundRailLine.path.length >= 2) {
-        u.lineId = boundRailLine.id;
-        const railSpeed =
-          u.role === 'freight_train'
-            ? u.era >= 4
-              ? 4.6
-              : 3.7
-            : u.era >= 4
-              ? 5.4
-              : 4.3;
-        stepUnitAlongTransitLine(
-          ctx,
-          u,
-          civ,
-          boundRailLine,
-          railSpeed,
-          dt,
-          u.role === 'freight_train' ? '#ea580c' : '#f59e0b',
-          u.role === 'freight_train' ? 1.15 : 0.9
-        );
-        continue;
-      }
-
-      const tiles = ctx.tiles;
-      let curX = Math.floor(u.x);
-      let curY = Math.floor(u.y);
-      if (!isRailTile(tiles[curY]?.[curX])) {
-        const homeTile = tiles[u.homeY]?.[u.homeX];
-        if (isRailTile(homeTile)) {
-          u.x = u.homeX + 0.5;
-          u.y = u.homeY + 0.5;
-          curX = u.homeX;
-          curY = u.homeY;
-          u.state = 'idle';
-          u.railDestX = undefined;
-          u.railDestY = undefined;
-        } else {
-          u.hp = 0;
-          continue;
-        }
-      }
-
-      if (u.state === 'idle' || u.railDestX === undefined || u.railDestY === undefined) {
-        const visited = new Uint8Array(MAP_SIZE * MAP_SIZE);
-        const dist = new Int16Array(MAP_SIZE * MAP_SIZE).fill(-1);
-        const queue: number[] = [curY * MAP_SIZE + curX];
-        visited[curY * MAP_SIZE + curX] = 1;
-        dist[curY * MAP_SIZE + curX] = 0;
-        const stations: Tile[] = [];
-        let farTile: Tile | null = null;
-        let farDist = 0;
-        let head = 0;
-        while (head < queue.length) {
-          const idx = queue[head++];
-          const dNow = dist[idx];
-          const qx = idx % MAP_SIZE;
-          const qy = Math.floor(idx / MAP_SIZE);
-          const qt = tiles[qy][qx];
-          if (
-            dNow >= 2 &&
-            (qt.structure === 'train_station' ||
-              qt.structure === 'grand_central' ||
-              qt.structure === 'freight_depot')
-          ) {
-            stations.push(qt);
-          }
-          if (dNow > farDist) {
-            farDist = dNow;
-            farTile = qt;
-          }
-          if (dNow >= 160) continue;
-          for (const [ox, oy] of [
-            [1, 0],
-            [-1, 0],
-            [0, 1],
-            [0, -1],
-          ] as const) {
-            const nx = qx + ox;
-            const ny = qy + oy;
-            if (!inBounds(nx, ny)) continue;
-            const nIdx = ny * MAP_SIZE + nx;
-            if (visited[nIdx] || !isRailTile(tiles[ny][nx])) continue;
-            visited[nIdx] = 1;
-            dist[nIdx] = dNow + 1;
-            queue.push(nIdx);
-          }
-        }
-
-        let destX = curX;
-        let destY = curY;
-        const homeStation = stations.find((s) => s.x === u.homeX && s.y === u.homeY);
-        if (stations.length > 0) {
-          const target = (curX !== u.homeX || curY !== u.homeY) && homeStation
-            ? homeStation
-            : stations[stations.length - 1];
-          destX = target.x;
-          destY = target.y;
-        } else if (curX !== u.homeX || curY !== u.homeY) {
-          if (visited[u.homeY * MAP_SIZE + u.homeX]) {
-            destX = u.homeX;
-            destY = u.homeY;
-          }
-        } else if (farTile && farDist >= 1) {
-          destX = farTile.x;
-          destY = farTile.y;
-        }
-
-        if (destX !== curX || destY !== curY) {
-          const path = findShortestGridPath(
-            { x: curX, y: curY },
-            { x: destX, y: destY },
-            (px, py) => isRailTile(tiles[py]?.[px]),
-            180
-          );
-          if (path && path.length >= 2) {
-            u.railDestX = destX;
-            u.railDestY = destY;
-            u.tx = path[1].x + 0.5;
-            u.ty = path[1].y + 0.5;
-            u.state = 'move';
-          }
-        }
-      } else {
-        const dx = u.tx - u.x;
-        const dy = u.ty - u.y;
-        const d = Math.hypot(dx, dy);
-        const speed = u.era >= 4 ? 5.2 : 4.1;
-        const step = speed * dt;
-        u.animPhase += dt * 9;
-        if (d <= step + 0.04) {
-          u.x = u.tx;
-          u.y = u.ty;
-          const nx = Math.floor(u.x);
-          const ny = Math.floor(u.y);
-          if (nx === u.railDestX && ny === u.railDestY) {
-            civ.gold += 0.9;
-            ctx.spawnEffect({
-              type: 'spark',
-              x: u.x,
-              y: u.y,
-              timer: 0.45,
-              maxTimer: 0.45,
-              color: '#f59e0b',
-            });
-            u.railDestX = undefined;
-            u.railDestY = undefined;
-            u.state = 'idle';
-          } else {
-            const path = findShortestGridPath(
-              { x: nx, y: ny },
-              { x: u.railDestX, y: u.railDestY },
-              (px, py) => isRailTile(tiles[py]?.[px]),
-              180
-            );
-            if (path && path.length >= 2) {
-              u.tx = path[1].x + 0.5;
-              u.ty = path[1].y + 0.5;
-            } else {
-              u.railDestX = undefined;
-              u.railDestY = undefined;
-              u.state = 'idle';
-            }
-          }
-        } else {
-          u.x += (dx / d) * step;
-          u.y += (dy / d) * step;
-        }
-      }
+      stepTrainAgent(u, civ);
       continue;
     }
 
     if (u.role === 'ferry') {
-      const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
-      if (!homeTile || (homeTile.structure !== 'ferry_terminal' && homeTile.structure !== 'dock')) {
-        u.hp = 0;
-        continue;
-      }
-      if (u.railDestX !== undefined && u.railDestY !== undefined) {
-        const destTile = ctx.tiles[u.railDestY]?.[u.railDestX];
-        if (!destTile || (destTile.structure !== 'ferry_terminal' && destTile.structure !== 'dock')) {
-          u.hp = 0;
-          continue;
-        }
-        if (destTile.ownerCivId !== null && !areCivsNonHostile(ctx, civ.id, destTile.ownerCivId)) {
-          u.hp = 0;
-          continue;
-        }
-      }
-      const line =
-        ctx.transitLines.find(
-          (l) =>
-            l.mode === 'ferry' &&
-            l.path &&
-            l.path.length >= 2 &&
-            l.from.x === u.homeX &&
-            l.from.y === u.homeY &&
-            (u.railDestX === undefined || (l.to.x === u.railDestX && l.to.y === u.railDestY))
-        ) ??
-        (u.railDestX === undefined && u.railDestY === undefined
-          ? ctx.transitLines.find(
-              (l) =>
-                l.mode === 'ferry' &&
-                l.path &&
-                l.path.length >= 2 &&
-                ((l.from.x === u.homeX && l.from.y === u.homeY) ||
-                  (l.to.x === u.homeX && l.to.y === u.homeY))
-            )
-          : undefined);
-      if (line) {
-        const fromOwnerId = ctx.tiles[line.from.y]?.[line.from.x]?.ownerCivId ?? line.civId;
-        const destOwnerId = ctx.tiles[line.to.y]?.[line.to.x]?.ownerCivId ?? null;
-        if (
-          (fromOwnerId !== null && !areCivsNonHostile(ctx, civ.id, fromOwnerId)) ||
-          (destOwnerId !== null && !areCivsNonHostile(ctx, civ.id, destOwnerId))
-        ) {
-          u.hp = 0;
-          continue;
-        }
-      } else if (u.railDestX !== undefined && u.railDestY !== undefined) {
-        u.hp = 0;
-        continue;
-      }
-      const speed = (2.8 + civ.era * 0.35) * deityMods.ferrySpeedMult;
-      const waterPath = line?.path?.filter((p) => isNavigableWater(ctx.tiles[p.y]?.[p.x])) ?? [];
-      if (waterPath.length >= 2) {
-        let idx = Math.max(0, Math.min(waterPath.length - 1, Math.round(u.carryAmount)));
-        const target = waterPath[idx];
-        u.tx = target.x + 0.5;
-        u.ty = target.y + 0.5;
-        const dx = u.tx - u.x;
-        const dy = u.ty - u.y;
-        const d = Math.hypot(dx, dy);
-        const step = speed * dt;
-        u.animPhase += dt * 7;
-        if (d <= step + 0.05) {
-          u.x = u.tx;
-          u.y = u.ty;
-          if (u.state !== 'return') {
-            idx++;
-            if (idx >= waterPath.length) {
-              idx = waterPath.length - 1;
-              u.state = 'return';
-              civ.gold += 0.6;
-              ctx.spawnEffect({
-                type: 'spark',
-                x: u.x,
-                y: u.y,
-                timer: 0.4,
-                maxTimer: 0.4,
-                color: '#38bdf8',
-              });
-            }
-          } else {
-            idx--;
-            if (idx < 0) {
-              idx = 0;
-              u.state = 'move';
-              civ.gold += 0.6;
-              ctx.spawnEffect({
-                type: 'spark',
-                x: u.x,
-                y: u.y,
-                timer: 0.4,
-                maxTimer: 0.4,
-                color: '#38bdf8',
-              });
-            }
-          }
-          u.carryAmount = idx;
-        } else if (d > 0.001) {
-          u.x += (dx / d) * step;
-          u.y += (dy / d) * step;
-        }
-      } else {
-        if (u.state === 'idle' || u.stateTimer <= 0) {
-          const waterSpot = findNearestTile(
-            ctx.tiles,
-            u.homeX,
-            u.homeY,
-            16,
-            (t) => isPassableWater(t) && Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.0
-          );
-          if (waterSpot) {
-            u.tx = waterSpot.x + 0.5;
-            u.ty = waterSpot.y + 0.5;
-            u.state = 'move';
-            u.stateTimer = 3.5;
-          }
-        } else if (moveUnit(ctx, u, dt, speed, 'water')) {
-          u.state = 'idle';
-        }
-      }
+      stepFerryAgent(u, civ, deityMods);
       continue;
     }
 
     if (u.role === 'cargo_ship') {
-      const homePort = ctx.tiles[u.homeY]?.[u.homeX];
-      if (!homePort || homePort.structure !== 'cargo_seaport') {
-        u.hp = 0;
-        continue;
-      }
-      if (homePort.blockaded) {
-        u.stateTimer = 1.0;
-        continue;
-      }
-      const speed =
-        (2.5 + civ.era * 0.35) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0);
-      const { w: pw, h: ph } = getMultiTileSize(homePort);
-      const findPortWater = (): Tile | null => {
-        for (let dy = -1; dy <= ph; dy++) {
-          for (let dx = -1; dx <= pw; dx++) {
-            if (dx >= 0 && dx < pw && dy >= 0 && dy < ph) continue;
-            const nx = homePort.x + dx;
-            const ny = homePort.y + dy;
-            if (inBounds(nx, ny) && isPassableWater(ctx.tiles[ny][nx])) {
-              return ctx.tiles[ny][nx];
-            }
-          }
-        }
-        return null;
-      };
-
-      const curX = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
-      const curY = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
-      if (!isPassableWater(ctx.tiles[curY]?.[curX])) {
-        const pwTile = findPortWater();
-        if (pwTile) {
-          u.x = pwTile.x + 0.5;
-          u.y = pwTile.y + 0.5;
-        }
-      }
-
-      if (u.state === 'idle' || u.railDestX === undefined || u.railDestY === undefined) {
-        const targets = findCargoShipTargets(ctx, civ.id, { x: homePort.x, y: homePort.y });
-        if (targets.length > 0) {
-          const picked = targets[u.id % targets.length];
-          u.railDestX = picked.x;
-          u.railDestY = picked.y;
-          u.state = 'move';
-        } else {
-          u.stateTimer = 2.0;
-        }
-      } else {
-        const destX = u.railDestX;
-        const destY = u.railDestY;
-        const curTileX = Math.floor(u.x);
-        const curTileY = Math.floor(u.y);
-        if (u.state === 'move') {
-          let touchesHostilePort = false;
-          let partnerCivId = 0;
-          for (const [adx, ady] of [
-            [1, 0],
-            [-1, 0],
-            [0, 1],
-            [0, -1],
-          ] as const) {
-            const pt = ctx.tiles[destY + ady]?.[destX + adx];
-            if (
-              pt &&
-              pt.ownerCivId !== null &&
-              pt.ownerCivId !== civ.id &&
-              (pt.structure === 'dock' ||
-                pt.structure === 'cargo_seaport' ||
-                pt.structure === 'ferry_terminal')
-            ) {
-              if (areCivsNonHostile(ctx, civ.id, pt.ownerCivId)) {
-                partnerCivId = pt.ownerCivId;
-              } else {
-                touchesHostilePort = true;
-              }
-            }
-          }
-          if (touchesHostilePort && partnerCivId === 0) {
-            u.carryAmount = 0;
-            u.railDestX = undefined;
-            u.railDestY = undefined;
-            u.state = 'idle';
-            u.stateTimer = 1.5;
-            continue;
-          }
-          if (curTileX === destX && curTileY === destY) {
-            const homeWater = findPortWater();
-            if (homeWater) {
-              u.carryAmount = partnerCivId;
-              u.railDestX = homeWater.x;
-              u.railDestY = homeWater.y;
-              u.state = 'return';
-            } else {
-              u.carryAmount = 0;
-              u.railDestX = undefined;
-              u.railDestY = undefined;
-              u.state = 'idle';
-            }
-            continue;
-          }
-        } else if (curTileX === destX && curTileY === destY) {
-          const partnerOk =
-            u.carryAmount <= 0 || areCivsNonHostile(ctx, civ.id, Math.round(u.carryAmount));
-          if (partnerOk) {
-            civ.gold += 3 + civ.era;
-            civ.knowledge += 0.8;
-            ctx.spawnEffect({
-              type: 'spark',
-              x: u.x,
-              y: u.y,
-              timer: 0.45,
-              maxTimer: 0.45,
-              color: '#fbbf24',
-            });
-          }
-          u.carryAmount = 0;
-          u.railDestX = undefined;
-          u.railDestY = undefined;
-          u.state = 'idle';
-          continue;
-        }
-        {
-          const path = findShortestGridPath(
-            { x: curTileX, y: curTileY },
-            { x: destX, y: destY },
-            (px, py) => isPassableWater(ctx.tiles[py]?.[px] ?? null),
-            160
-          );
-          if (path && path.length >= 2) {
-            u.tx = path[1].x + 0.5;
-            u.ty = path[1].y + 0.5;
-            const dx = u.tx - u.x;
-            const dy = u.ty - u.y;
-            const d = Math.hypot(dx, dy);
-            const step = speed * dt;
-            u.animPhase += dt * 7;
-            if (d <= step + 0.05) {
-              u.x = u.tx;
-              u.y = u.ty;
-            } else if (d > 0.001) {
-              u.x += (dx / d) * step;
-              u.y += (dy / d) * step;
-            }
-          } else {
-            u.railDestX = undefined;
-            u.railDestY = undefined;
-            u.state = 'idle';
-          }
-        }
-      }
+      stepCargoShipAgent(u, civ);
       continue;
     }
 
     if (u.role === 'parade_float') {
-      if ((civ.festivalTimer ?? 0) <= 0) {
-        u.hp = 0;
-        continue;
-      }
-      if (u.state === 'idle' || u.stateTimer <= 0) {
-        const roadSpot = findNearestTile(
-          ctx.tiles,
-          civ.capital?.x ?? u.x,
-          civ.capital?.y ?? u.y,
-          18,
-          (t) =>
-            t.ownerCivId === civ.id &&
-            t.buildProgress >= 100 &&
-            (isRoadPassable(t) || t.structure === 'pedestrian_street' || t.structure === 'town_hall') &&
-            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.5
-        );
-        if (roadSpot) {
-          u.tx = roadSpot.x + 0.5;
-          u.ty = roadSpot.y + 0.5;
-          u.state = 'move';
-          u.stateTimer = 4.0;
-        }
-      } else if (moveUnit(ctx, u, dt, 2.3, 'land')) {
-        civ.gold += 0.25;
-        ctx.spawnEffect({
-          type: 'faith_mote',
-          x: u.x,
-          y: u.y,
-          timer: 0.65,
-          maxTimer: 0.65,
-          color: '#fde047',
-        });
-        u.state = 'idle';
-      }
+      stepParadeFloatAgent(u, civ);
       continue;
     }
 
     if (u.role === 'fire_engine') {
-      const fireSpot = findNearestTile(
-        ctx.tiles,
-        u.x,
-        u.y,
-        28,
-        (t) => t.onFire > 0 && (t.ownerCivId === civ.id || t.ownerCivId === null)
-      );
-      if (fireSpot) {
-        u.tx = fireSpot.x + 0.5;
-        u.ty = fireSpot.y + 0.5;
-        u.state = 'work';
-        const dFire = Math.hypot(u.tx - u.x, u.ty - u.y);
-        if (dFire <= 1.8 || moveUnit(ctx, u, dt, 6.1, 'land')) {
-          for (let fy = -2; fy <= 2; fy++) {
-            for (let fx = -2; fx <= 2; fx++) {
-              const ft = ctx.tiles[fireSpot.y + fy]?.[fireSpot.x + fx];
-              if (ft && ft.onFire > 0) ft.onFire = 0;
-            }
-          }
-          ctx.spawnEffect({
-            type: 'steam',
-            x: u.x,
-            y: u.y,
-            timer: 0.8,
-            maxTimer: 0.8,
-            color: '#bae6fd',
-          });
-          u.state = 'idle';
-        }
-      } else if (u.state === 'idle' || u.stateTimer <= 0) {
-        const patrolRoad = findNearestTile(
-          ctx.tiles,
-          u.homeX + 0.5,
-          u.homeY + 0.5,
-          12,
-          (t) =>
-            t.ownerCivId === civ.id &&
-            (t.structure === 'road' || t.structure === 'fire_station') &&
-            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
-        );
-        if (patrolRoad) {
-          u.tx = patrolRoad.x + 0.5;
-          u.ty = patrolRoad.y + 0.5;
-          u.state = 'patrol';
-          u.stateTimer = 3.5;
-        }
-      } else {
-        if (moveUnit(ctx, u, dt, 2.0, 'land')) {
-          u.state = 'idle';
-        }
-      }
+      stepFireEngineAgent(u, civ);
       continue;
     }
 
     if (u.role === 'medic_cart') {
-      const sickSpot = findNearestTile(
-        ctx.tiles,
-        u.x,
-        u.y,
-        26,
-        (t) => t.plagueTimer > 0 && t.ownerCivId === civ.id
-      );
-      if (sickSpot) {
-        u.tx = sickSpot.x + 0.5;
-        u.ty = sickSpot.y + 0.5;
-        u.state = 'work';
-        const dSick = Math.hypot(u.tx - u.x, u.ty - u.y);
-        if (dSick <= 1.8 || moveUnit(ctx, u, dt, 5.1, 'land')) {
-          for (let py = -2; py <= 2; py++) {
-            for (let px = -2; px <= 2; px++) {
-              const pt = ctx.tiles[sickSpot.y + py]?.[sickSpot.x + px];
-              if (pt && pt.plagueTimer > 0) {
-                pt.plagueTimer = 0;
-                ctx.markTileDirty?.(pt.x, pt.y);
-              }
-            }
-          }
-          for (const ally of ctx.units) {
-            if (ally.civId === civ.id && ally.hp > 0 && Math.hypot(ally.x - u.x, ally.y - u.y) <= 3.5) {
-              ally.hp = Math.min(ally.maxHp, ally.hp + 15);
-            }
-          }
-          ctx.spawnEffect({
-            type: 'faith_mote',
-            x: u.x,
-            y: u.y,
-            timer: 0.75,
-            maxTimer: 0.75,
-            color: '#34d399',
-          });
-          u.state = 'idle';
-        }
-      } else if (u.state === 'idle' || u.stateTimer <= 0) {
-        const patrolRoad = findNearestTile(
-          ctx.tiles,
-          u.homeX + 0.5,
-          u.homeY + 0.5,
-          12,
-          (t) =>
-            t.ownerCivId === civ.id &&
-            (t.structure === 'road' || t.structure === 'hospital') &&
-            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
-        );
-        if (patrolRoad) {
-          u.tx = patrolRoad.x + 0.5;
-          u.ty = patrolRoad.y + 0.5;
-          u.state = 'patrol';
-          u.stateTimer = 3.5;
-        }
-      } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
-        u.state = 'idle';
-      }
+      stepMedicCartAgent(u, civ);
       continue;
     }
 
     if (u.role === 'sanitation_truck') {
-      if (u.carryType === 'stone') {
-        u.tx = u.homeX + 0.5;
-        u.ty = u.homeY + 0.5;
-        if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.5 || moveUnit(ctx, u, dt, 2.5, 'land')) {
-          civ.wood += 1.5;
-          civ.stone += 1.0;
-          u.carryType = 'none';
-          u.state = 'idle';
-        }
-      } else {
-        const wasteSpot = findNearestTile(
-          ctx.tiles,
-          u.x,
-          u.y,
-          26,
-          (t) => t.ownerCivId === civ.id && (t.wasteLoad ?? 0) >= 15
-        );
-        if (wasteSpot) {
-          u.tx = wasteSpot.x + 0.5;
-          u.ty = wasteSpot.y + 0.5;
-          u.state = 'work';
-          if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.8 || moveUnit(ctx, u, dt, 2.6, 'land')) {
-            for (let wy = -2; wy <= 2; wy++) {
-              for (let wx = -2; wx <= 2; wx++) {
-                const wt = ctx.tiles[wasteSpot.y + wy]?.[wasteSpot.x + wx];
-                if (wt && wt.ownerCivId === civ.id) wt.wasteLoad = 0;
-              }
-            }
-            u.carryType = 'stone';
-            u.state = 'return';
-          }
-        } else if (u.state === 'idle' || u.stateTimer <= 0) {
-          const patrolRoad = findNearestTile(
-            ctx.tiles,
-            u.homeX + 0.5,
-            u.homeY + 0.5,
-            12,
-            (t) =>
-              t.ownerCivId === civ.id &&
-              (t.structure === 'road' || t.structure === 'recycling_center') &&
-              Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
-          );
-          if (patrolRoad) {
-            u.tx = patrolRoad.x + 0.5;
-            u.ty = patrolRoad.y + 0.5;
-            u.state = 'patrol';
-            u.stateTimer = 3.5;
-          }
-        } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
-          u.state = 'idle';
-        }
-      }
+      stepSanitationTruckAgent(u, civ);
       continue;
     }
 
     if (u.role === 'delivery_van') {
-      if (u.carryType === 'gold') {
-        const shop = findNearestTile(
-          ctx.tiles,
-          u.x,
-          u.y,
-          28,
-          (t) =>
-            t.ownerCivId === civ.id &&
-            t.buildProgress >= 100 &&
-            (t.structure === 'market' ||
-              t.structure === 'tavern' ||
-              t.structure === 'emporium' ||
-              t.structure === 'office_tower') &&
-            (t.retailStock ?? 0) < 92
-        ) ??
-          findNearestTile(
-            ctx.tiles,
-            u.x,
-            u.y,
-            28,
-            (t) =>
-              t.ownerCivId === civ.id &&
-              t.buildProgress >= 100 &&
-              (t.structure === 'market' || t.structure === 'tavern' || t.structure === 'emporium')
-          );
-        if (shop) {
-          u.tx = shop.x + 0.5;
-          u.ty = shop.y + 0.5;
-          if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.8 || moveUnit(ctx, u, dt, 2.75, 'land')) {
-            shop.retailStock = 100;
-            civ.gold += 1.2;
-            u.carryType = 'none';
-            u.state = 'idle';
-            ctx.spawnEffect({
-              type: 'spark',
-              x: u.x,
-              y: u.y,
-              timer: 0.45,
-              maxTimer: 0.45,
-              color: '#fbbf24',
-            });
-          }
-        } else {
-          u.carryType = 'none';
-          u.state = 'idle';
-        }
-      } else {
-        const source = findNearestTile(
-          ctx.tiles,
-          u.x,
-          u.y,
-          26,
-          (t) =>
-            t.ownerCivId === civ.id &&
-            t.buildProgress >= 100 &&
-            (t.structure === 'warehouse' || t.structure === 'factory' || t.structure === 'farm')
-        );
-        if (source) {
-          u.tx = source.x + 0.5;
-          u.ty = source.y + 0.5;
-          if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.6 || moveUnit(ctx, u, dt, 2.75, 'land')) {
-            u.carryType = 'gold';
-            u.state = 'move';
-          }
-        }
-      }
+      stepDeliveryVanAgent(u, civ);
       continue;
     }
 
     if (u.role === 'trader') {
-      if (u.state === 'idle') {
-        const dest = findNearestTile(
-          ctx.tiles,
-          u.x,
-          u.y,
-          36,
-          (t) =>
-            t.buildProgress >= 100 &&
-            (t.structure === 'market' ||
-              t.structure === 'town_hall' ||
-              t.structure === 'granary' ||
-              t.structure === 'bank' ||
-              t.structure === 'emporium' ||
-              t.structure === 'tavern' ||
-              t.structure === 'office_tower' ||
-              t.structure === 'cargo_seaport' ||
-              t.structure === 'ferry_terminal') &&
-            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 3.5 &&
-            (t.ownerCivId === civ.id ||
-              (t.ownerCivId !== null && areCivsNonHostile(ctx, civ.id, t.ownerCivId)))
-        );
-        if (dest) {
-          u.tx = dest.x + 0.5;
-          u.ty = dest.y + 0.5;
-          u.railDestX = dest.ownerCivId ?? civ.id;
-          u.state = 'move';
-        } else if (ctx.borderConnections && ctx.borderConnections.some((bc) => bc.civId === civ.id && bc.kind !== 'sea')) {
-          const bc = ctx.borderConnections.find((b) => b.civId === civ.id && b.kind !== 'sea')!;
-          u.tx = bc.x + 0.5;
-          u.ty = bc.y + 0.5;
-          u.railDestX = civ.id;
-          u.state = 'move';
-        } else if (civ.cities.length > 1) {
-          const altCity = civ.cities[Math.floor(ctx.rng() * civ.cities.length)];
-          u.tx = altCity.x + 0.5;
-          u.ty = altCity.y + 0.5;
-          u.railDestX = civ.id;
-          u.state = 'move';
-        } else if (civ.capital) {
-          u.tx = civ.capital.x + 0.5;
-          u.ty = civ.capital.y + 0.5;
-          u.railDestX = civ.id;
-          u.state = 'move';
-        }
-      } else {
-        const targetCivId = u.railDestX ?? tileAt(ctx.tiles, u.tx, u.ty)?.ownerCivId ?? null;
-        if (targetCivId !== null && targetCivId !== civ.id && !areCivsNonHostile(ctx, civ.id, targetCivId)) {
-          u.railDestX = undefined;
-          u.state = 'idle';
-          continue;
-        }
-        if (moveUnit(ctx, u, dt, 3.0, 'land')) {
-          const arrivedTile = tileAt(ctx.tiles, u.x, u.y);
-          const arrivalOwner = arrivedTile?.ownerCivId ?? targetCivId;
-          if (arrivalOwner !== null && arrivalOwner !== civ.id && !areCivsNonHostile(ctx, civ.id, arrivalOwner)) {
-            u.railDestX = undefined;
-            u.state = 'idle';
-            continue;
-          }
-          const isPartnerOrOutpost =
-            arrivedTile &&
-            arrivedTile.ownerCivId !== null &&
-            (arrivedTile.ownerCivId !== civ.id || Math.hypot(u.x - u.homeX, u.y - u.homeY) > 7);
-          civ.gold += isPartnerOrOutpost ? 12 : 8;
-          civ.knowledge += 1.6;
-          u.railDestX = undefined;
-          u.state = 'idle';
-        }
-      }
+      stepTraderAgent(u, civ);
       continue;
     }
 
     if (u.role === 'boat') {
-      if (u.state === 'idle') {
-        const waterSpot = findNearestTile(
-          ctx.tiles,
-          u.x,
-          u.y,
-          18,
-          (t) =>
-            isPassableWater(t) &&
-            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.5 &&
-            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) < 12
-        );
-        if (waterSpot && ctx.rng() < 0.75) {
-          u.tx = waterSpot.x + 0.5;
-          u.ty = waterSpot.y + 0.5;
-          u.state = 'move';
-        } else {
-          const homeWater = findNearestTile(ctx.tiles, u.homeX, u.homeY, 3, (t) => isPassableWater(t));
-          if (homeWater) {
-            u.tx = homeWater.x + 0.5;
-            u.ty = homeWater.y + 0.5;
-            u.state = 'return';
-          }
-        }
-      } else if (moveUnit(ctx, u, dt, 2.2 + civ.era * 0.45, 'water')) {
-        if (u.state === 'return') {
-          civ.food += 6 + civ.era * 2;
-          civ.gold += 7 + civ.era * 3;
-          civ.knowledge += 1.5;
-        }
-        u.state = 'idle';
-      }
+      stepBoatAgent(u, civ);
       continue;
     }
 

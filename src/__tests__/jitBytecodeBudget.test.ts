@@ -50,11 +50,21 @@ async function loadNodeApis(): Promise<NodeApis> {
   };
 }
 
-/** Functions that must stay optimizable. Each is compiled by building a world (its constructor runs them all). */
-const GUARDED = ['evaluateCitySystems', 'seedEmittersPass', 'rebuildTransitLinesPass', 'trafficAndFieldsPass'];
+/**
+ * Functions that must stay optimizable. Each is compiled by building a world (its constructor runs the city-systems
+ * ones) and taking one realtime step (stepUnitsRealtime, whose civilian and transport roles are closures for the same
+ * reason; it was ~73 KB before that split).
+ */
+const GUARDED = [
+  'evaluateCitySystems',
+  'seedEmittersPass',
+  'rebuildTransitLinesPass',
+  'trafficAndFieldsPass',
+  'stepUnitsRealtime',
+];
 
 describe('JIT bytecode budget', () => {
-  it('evaluateCitySystems and its pass closures stay under V8\'s optimization size limit', async () => {
+  it('evaluateCitySystems, its pass closures and stepUnitsRealtime stay under V8\'s optimization size limit', async () => {
     const node = await loadNodeApis();
     const root = node.fileURLToPath(new URL('../..', import.meta.url));
 
@@ -67,7 +77,10 @@ describe('JIT bytecode budget', () => {
     const esbuild = (await import('esbuild')) as typeof import('esbuild');
     const bundle = await esbuild.build({
       stdin: {
-        contents: "import { WorldState } from './src/sim/engine.ts';\nnew WorldState('living_pantheon', 2026);\n",
+        contents:
+          "import { WorldState } from './src/sim/engine.ts';\n" +
+          "const w = new WorldState('living_pantheon', 2026);\n" +
+          'w.stepRealtime(0.1);\n',
         resolveDir: root,
         loader: 'ts',
       },

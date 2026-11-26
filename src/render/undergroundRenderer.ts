@@ -22,26 +22,45 @@ interface MetroRun {
   cum: Float64Array;
   stopS: number[];
   profile: ServiceProfile;
+  /** Cache key beyond the path array: transitLinesVersion and a hash of the line's stop tiles. */
+  version: number;
+  stopHash: number;
 }
 const metroRunCache = new WeakMap<object, MetroRun>();
 const ugSample = makeServiceSample();
 
-function metroRunFor(line: TransitLine, tiles: Tile[][]): MetroRun | null {
+function metroStopHash(line: TransitLine): number {
+  let h = 0;
+  const stops = line.stops;
+  if (stops) for (let i = 0; i < stops.length; i++) h = (Math.imul(h, 31) + stops[i].x * 1031 + stops[i].y) | 0;
+  return h;
+}
+
+export function metroRunFor(line: TransitLine, tiles: Tile[][], version: number): MetroRun | null {
   const path = line.path && line.path.length >= 2 ? line.path : null;
   if (!path) return null;
+  const stopHash = metroStopHash(line);
   const hit = metroRunCache.get(path);
-  if (hit) return hit;
+  if (hit && hit.version === version && hit.stopHash === stopHash) return hit;
   const cum = new Float64Array(path.length);
   for (let i = 1; i < path.length; i++) cum[i] = cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
   const total = cum[path.length - 1];
   const mid: number[] = [];
   for (let i = 1; i < path.length - 1; i++) {
     const t = tiles[path[i].y]?.[path[i].x];
-    const isStop = (t && (hasSubwayStation(t) || t.structure === 'metro_station')) || line.stops?.some((q) => q.x === path[i].x && q.y === path[i].y);
+    let isStop = Boolean(t && (hasSubwayStation(t) || t.structure === 'metro_station'));
+    if (!isStop && line.stops) {
+      for (let q = 0; q < line.stops.length; q++) {
+        if (line.stops[q].x === path[i].x && line.stops[q].y === path[i].y) {
+          isStop = true;
+          break;
+        }
+      }
+    }
     if (isStop) mid.push(cum[i]);
   }
   const stopS = buildStopList(mid, 0, total, 0.9);
-  const run: MetroRun = { path, cum, stopS, profile: buildServiceProfile(stopS, TRANSIT_MODE_SPECS.metro) };
+  const run: MetroRun = { path, cum, stopS, profile: buildServiceProfile(stopS, TRANSIT_MODE_SPECS.metro), version, stopHash };
   metroRunCache.set(path, run);
   return run;
 }
@@ -49,8 +68,15 @@ function metroRunFor(line: TransitLine, tiles: Tile[][]): MetroRun | null {
 /** Tile-space point at arc length `s` along a metro run (fractional tile coords + elevation of the nearer tile). */
 function metroPointAt(run: MetroRun, s: number, tiles: Tile[][], out: { x: number; y: number; elev: number }): void {
   const n = run.path.length;
-  let i = 0;
-  while (i < n - 2 && run.cum[i + 1] < s) i++;
+  // Binary search: first segment i (0..n-2) whose end arc length reaches s
+  let lo = 0;
+  let hi = n - 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (run.cum[mid + 1] < s) lo = mid + 1;
+    else hi = mid;
+  }
+  const i = lo;
   const seg = Math.max(1e-6, run.cum[i + 1] - run.cum[i]);
   const u = clamp((s - run.cum[i]) / seg, 0, 1);
   const a = run.path[i];
@@ -367,31 +393,38 @@ export function renderUndergroundView(
 
     // AD9: metro lines in their own colours (parallel lines side by side), station roundels, and 3-car trains that
     // brake into each station and dwell there (same service model as the surface fleet, dynamic/transitService.ts).
-    const metroLines = state.transitLines.filter((l) => l.mode === 'metro');
+    const linesVersion = (state as { transitLinesVersion?: number }).transitLinesVersion ?? 0;
+    let metroCount = 0;
+    for (let i = 0; i < state.transitLines.length; i++) if (state.transitLines[i].mode === 'metro') metroCount++;
     const pt = { x: 0, y: 0, elev: 1 };
-    metroLines.forEach((line, lIdx) => {
+    let lIdx = -1;
+    for (let li = 0; li < state.transitLines.length; li++) {
+      const line = state.transitLines[li];
+      if (line.mode !== 'metro') continue;
+      lIdx++;
       const col = transitLineColor(line);
       const pts = line.path && line.path.length >= 2 ? line.path : [line.from, line.to];
-      const lane = (lIdx - (metroLines.length - 1) / 2) * 2.6 * z;
+      const lane = (lIdx - (metroCount - 1) / 2) * 2.6 * z;
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(8, 13, 22, 0.75)';
       ctx.lineWidth = Math.max(3.4, 6.4 * z);
       ctx.beginPath();
-      pts.forEach((p, idx) => {
+      for (let idx = 0; idx < pts.length; idx++) {
+        const p = pts[idx];
         const sp = tileToScreenElevated(p.x, p.y, state.tiles[p.y]?.[p.x]?.elevation ?? 1, cam, vw, vh);
         if (idx === 0) ctx.moveTo(sp.x, sp.y + hh + subwayY + lane);
         else ctx.lineTo(sp.x, sp.y + hh + subwayY + lane);
-      });
+      }
       ctx.stroke();
       ctx.strokeStyle = col;
       ctx.lineWidth = Math.max(2.0, 3.8 * z);
       ctx.stroke();
 
-      const run = metroRunFor(line, state.tiles);
+      const run = metroRunFor(line, state.tiles, linesVersion);
       if (run) {
         // Station roundels: white disc, dark rim, line-colour ring
-        for (const st of run.stopS) {
-          metroPointAt(run, st, state.tiles, pt);
+        for (let si = 0; si < run.stopS.length; si++) {
+          metroPointAt(run, run.stopS[si], state.tiles, pt);
           const sp = tileToScreenElevated(pt.x, pt.y, pt.elev, cam, vw, vh);
           const cx = sp.x;
           const cy = sp.y + hh + subwayY + lane;
@@ -439,7 +472,7 @@ export function renderUndergroundView(
           }
         }
       }
-    });
+    }
     ctx.restore();
   }
 

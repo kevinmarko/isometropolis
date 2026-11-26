@@ -1538,6 +1538,8 @@ export interface WorldContext {
   tradeRoutes: TradeRoute[];
   districts: CityDistrict[];
   transitLines: TransitLine[];
+  /** Bumped when transit lines are created, edited, recoloured, re-routed or deleted (see WorldState). */
+  transitLinesVersion?: number;
   activeDistrictId: number | null;
   relics: WarRelicState[];
   invasions: InvasionEvent[];
