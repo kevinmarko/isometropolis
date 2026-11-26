@@ -275,7 +275,8 @@ export class HudView {
       this.getBuildToolbarBtn(tid) ??
       document.querySelector<HTMLButtonElement>(`#build-toolbar button[data-tool="${tid}"]`);
     if (toolBtn && typeof toolBtn.click === 'function') {
-      toolBtn.click();
+      // A toolbar click on the active tool now turns it off: Quick Find / Smart Fix only ever select, so skip it.
+      if (toolBtn.getAttribute?.('aria-pressed') !== 'true') toolBtn.click();
       return true;
     }
     return false;

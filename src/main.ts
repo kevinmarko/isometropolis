@@ -51,7 +51,8 @@ import {
 import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
 import { HudView } from './ui/hud.ts';
 import { UxHud } from './ui/uxTooling.ts';
-import { TourController, TOUR_STEPS, hasSeenTour, tourEscapeAction, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
+import { TourController, TOUR_STEPS, hasSeenTour, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
+import { DEFAULT_TOOL, escapeAction, toolAfterButtonClick } from './ui/toolSelection.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
 import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
@@ -650,7 +651,7 @@ document.getElementById('build-toolbar')!.addEventListener('click', (e) => {
     sound.playAlert();
     return;
   }
-  selectTool(tid);
+  selectTool(toolAfterButtonClick(activeTool, tid));
 });
 
 document.getElementById('brush-size-toolbar')?.addEventListener('click', (e) => {
@@ -1494,6 +1495,27 @@ function finishPointerInteraction(e: PointerEvent): void {
 
 canvas.addEventListener('pointerup', finishPointerInteraction);
 canvas.addEventListener('pointercancel', finishPointerInteraction);
+
+/**
+ * Drop an in-progress build drag or squad box-select without committing it (Escape), and with `includePan` a pan
+ * too (window blur: the matching pointerup may never arrive). A later pointerup then finds nothing to finish.
+ */
+function cancelPointerGestures(includePan: boolean): void {
+  isPlacingDrag = false;
+  isBoxSelecting = false;
+  selectionScreenRect = null;
+  dragStartTile = null;
+  dragFlipBend = false;
+  dragBlockGrid = false;
+  dragStraightLock = false;
+  currentCorridorPlan = null;
+  if (includePan && isPanning) {
+    isPanning = false;
+    panButton = 0;
+    canvas.style.cursor = activeTool === 'pan' ? 'grab' : activeTool === 'inspect' ? 'help' : 'crosshair';
+  }
+  updatePreview();
+}
 canvas.addEventListener('pointerleave', () => {
   if (!isPlacingDrag && !isPanning && !isBoxSelecting) {
     hoverTile = null;
@@ -1552,12 +1574,15 @@ window.addEventListener('keydown', (e) => {
       activeEl.isContentEditable ||
       (activeEl.tagName === 'INPUT' &&
         !['checkbox', 'radio', 'button', 'range'].includes((activeEl as HTMLInputElement).type.toLowerCase())));
+  // Escape with focus on a tool button inside a rail flyout still reaches the game (the flyout closes natively too),
+  // or the first Escape after picking a tool would only close the flyout and leave the tool armed.
+  const escapeFromFlyout = e.key === 'Escape' && !!activeEl?.closest('.rail-flyout');
   if (
     modals.isDilemmaActive() ||
     document.querySelector('dialog[open]:not([popover])') ||
     isTextEntry ||
     activeEl?.closest('dialog:not([popover])') ||
-    activeEl?.closest('[popover="auto"]')
+    (activeEl?.closest('[popover="auto"]') && !escapeFromFlyout)
   ) {
     return;
   }
@@ -1619,35 +1644,45 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
-    if (photoMode) {
-      togglePhotoMode(false);
-      return;
-    }
-    const tourEsc = tourEscapeAction(tour.active, followCam.isActive);
-    if (tourEsc === 'release-follow') {
-      followCam.stop();
-      syncFollowCamUI();
-      return;
-    }
-    if (tourEsc === 'skip-tour') {
-      tour.skip();
-      return;
-    }
-    if (ux.cardVisible) {
-      closeBuildingInspect();
-      return;
-    }
-    if (followCam.isActive) {
-      followCam.stop();
-      syncFollowCamUI();
-      return;
-    }
-    if (selectedTile || selectedUnitIds.size > 0) {
-      selectedTile = null;
-      selectedUnitIds.clear();
-      hud.setSelectedSquadCount(0, state);
-      refreshInspector();
-      return;
+    const escAction = escapeAction({
+      photoMode,
+      tourActive: tour.active,
+      following: followCam.isActive,
+      dragging: isPlacingDrag || isBoxSelecting,
+      cardVisible: ux.cardVisible,
+      activeTool,
+      hasSelection: selectedTile !== null || selectedUnitIds.size > 0,
+    });
+    switch (escAction) {
+      case 'exit-photo':
+        togglePhotoMode(false);
+        return;
+      case 'release-follow':
+      case 'stop-follow':
+        followCam.stop();
+        syncFollowCamUI();
+        return;
+      case 'skip-tour':
+        tour.skip();
+        return;
+      case 'cancel-drag':
+        cancelPointerGestures(false);
+        hud.announce('Cancelled');
+        return;
+      case 'close-card':
+        closeBuildingInspect();
+        return;
+      case 'deselect-tool':
+        selectTool(DEFAULT_TOOL);
+        return;
+      case 'clear-selection':
+        selectedTile = null;
+        selectedUnitIds.clear();
+        hud.setSelectedSquadCount(0, state);
+        refreshInspector();
+        return;
+      case 'none':
+        break;
     }
   }
 
