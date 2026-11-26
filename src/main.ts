@@ -53,6 +53,7 @@ import { HudView } from './ui/hud.ts';
 import { UxHud } from './ui/uxTooling.ts';
 import { TourController, TOUR_STEPS, hasSeenTour, tourEscapeAction, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
+import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
 import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
 import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from './render3d/terrainField.ts';
@@ -156,6 +157,7 @@ const rotTween = new RotationTween();
 let rotTweenMs = ROTATION_TWEEN_MS; // debug: __isoDebug.ux.setRotateMs() stretches it for tests
 let daySpeed = 1;
 let dataOverlays: DataOverlays3D | null = null;
+let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
 let inspectedBuilding: { x: number; y: number } | null = null;
 let tourDayOverride: number | null = null;
@@ -2016,6 +2018,10 @@ function tick(now: number): void {
     if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
     const lookAt = cameraLookTarget(cam);
     dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, ux.flags, now / 1000, dt, lookAt.x, lookAt.z);
+    if (ux.flags.transit || transitOverlay) {
+      if (!transitOverlay) transitOverlay = new TransitLineOverlay3D(r3.scene);
+      transitOverlay.update(state, getTerrainMeshCache(), Boolean(ux.flags.transit), now / 1000);
+    }
     buildingHighlight?.update(nowPerf);
     if (inspectedBuilding) {
       const bt = state.tiles[inspectedBuilding.y]?.[inspectedBuilding.x];

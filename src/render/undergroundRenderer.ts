@@ -2,6 +2,65 @@ import { CameraRotation, CameraState, TILE_H, TILE_W, Tile } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import { tileToScreenElevated, unrotateTileIndex, VisibleViewBounds } from './isoMath.ts';
 import { getEffectiveRoadStyle, hasSubwayStation, hasWaterConduit } from '../sim/constants.ts';
+import type { TransitLine } from '../types.ts';
+import {
+  ServiceProfile,
+  TRANSIT_MODE_SPECS,
+  buildServiceProfile,
+  buildStopList,
+  makeServiceSample,
+  sampleServiceProfile,
+  transitLineColor,
+} from '../render3d/dynamic/transitService.ts';
+
+/**
+ * AD9: per metro line, its tile path with cumulative arc length (tiles) and a stop-and-dwell profile, so the
+ * underground trains brake into stations and wait there like the surface fleet. Cached on the path array.
+ */
+interface MetroRun {
+  path: ReadonlyArray<{ x: number; y: number }>;
+  cum: Float64Array;
+  stopS: number[];
+  profile: ServiceProfile;
+}
+const metroRunCache = new WeakMap<object, MetroRun>();
+const ugSample = makeServiceSample();
+
+function metroRunFor(line: TransitLine, tiles: Tile[][]): MetroRun | null {
+  const path = line.path && line.path.length >= 2 ? line.path : null;
+  if (!path) return null;
+  const hit = metroRunCache.get(path);
+  if (hit) return hit;
+  const cum = new Float64Array(path.length);
+  for (let i = 1; i < path.length; i++) cum[i] = cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  const total = cum[path.length - 1];
+  const mid: number[] = [];
+  for (let i = 1; i < path.length - 1; i++) {
+    const t = tiles[path[i].y]?.[path[i].x];
+    const isStop = (t && (hasSubwayStation(t) || t.structure === 'metro_station')) || line.stops?.some((q) => q.x === path[i].x && q.y === path[i].y);
+    if (isStop) mid.push(cum[i]);
+  }
+  const stopS = buildStopList(mid, 0, total, 0.9);
+  const run: MetroRun = { path, cum, stopS, profile: buildServiceProfile(stopS, TRANSIT_MODE_SPECS.metro) };
+  metroRunCache.set(path, run);
+  return run;
+}
+
+/** Tile-space point at arc length `s` along a metro run (fractional tile coords + elevation of the nearer tile). */
+function metroPointAt(run: MetroRun, s: number, tiles: Tile[][], out: { x: number; y: number; elev: number }): void {
+  const n = run.path.length;
+  let i = 0;
+  while (i < n - 2 && run.cum[i + 1] < s) i++;
+  const seg = Math.max(1e-6, run.cum[i + 1] - run.cum[i]);
+  const u = clamp((s - run.cum[i]) / seg, 0, 1);
+  const a = run.path[i];
+  const b = run.path[i + 1];
+  out.x = a.x + (b.x - a.x) * u;
+  out.y = a.y + (b.y - a.y) * u;
+  const t = u < 0.5 ? tiles[a.y]?.[a.x] : tiles[b.y]?.[b.x];
+  out.elev = t?.elevation ?? 1;
+}
+
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -247,9 +306,9 @@ export function renderUndergroundView(
         const surfY = p.y + hh;
         if (cx < -60 || cx > vw + 60 || cy < -60 || surfY > vh + 80) continue;
 
-        const isCyanLine = (tx + ty) % 5 === 0 || (ty % 2 === 1 && state.tiles[ty]?.[tx + 1]?.subwayTunnel);
-        const coreCol = isCyanLine ? '#22d3ee' : '#f472b6';
-        const haloCol = isCyanLine ? 'rgba(34, 211, 238, 0.38)' : 'rgba(236, 72, 153, 0.38)';
+        // AD9: tunnels are a neutral concrete bore; each metro line is drawn over them in its own colour below.
+        const coreCol = '#3b4a5e';
+        const haloCol = 'rgba(148, 163, 184, 0.22)';
 
         const strokeTube = (ex: number, ey: number, off: number) => {
           ctx.strokeStyle = haloCol;
@@ -306,31 +365,79 @@ export function renderUndergroundView(
       }
     }
 
-    // Animated 3-car underground subway trains along metro TransitLines
-    state.transitLines.forEach((line, lIdx) => {
-      if (line.mode !== 'metro') return;
+    // AD9: metro lines in their own colours (parallel lines side by side), station roundels, and 3-car trains that
+    // brake into each station and dwell there (same service model as the surface fleet, dynamic/transitService.ts).
+    const metroLines = state.transitLines.filter((l) => l.mode === 'metro');
+    const pt = { x: 0, y: 0, elev: 1 };
+    metroLines.forEach((line, lIdx) => {
+      const col = transitLineColor(line);
       const pts = line.path && line.path.length >= 2 ? line.path : [line.from, line.to];
-      const raw = (((timeSec * 0.24 + lIdx * 0.31) % 1) + 1) % 1;
-      const tri = raw < 0.5 ? raw * 2 : (1 - raw) * 2;
-      const dirSign = raw < 0.5 ? 1 : -1;
-      const lineCol = line.color || '#22d3ee';
-      for (let car = 0; car < 3; car++) {
-        const uPos = clamp(tri - dirSign * car * (0.45 / Math.max(1, pts.length - 1)), 0, 1);
-        const scaled = uPos * (pts.length - 1);
-        const i0 = clamp(Math.floor(scaled), 0, pts.length - 2);
-        const frac = scaled - i0;
-        const a = pts[i0];
-        const b = pts[i0 + 1];
-        const ea = state.tiles[a.y]?.[a.x]?.elevation ?? 1;
-        const eb = state.tiles[b.y]?.[b.x]?.elevation ?? 1;
-        const p1 = tileToScreenElevated(a.x, a.y, ea, cam, vw, vh);
-        const p2 = tileToScreenElevated(b.x, b.y, eb, cam, vw, vh);
-        const px = p1.x + (p2.x - p1.x) * frac;
-        const py = p1.y + (p2.y - p1.y) * frac + hh + subwayY;
-        ctx.fillStyle = car === 0 ? '#fef08a' : lineCol;
-        ctx.beginPath();
-        ctx.arc(px, py, Math.max(1.8, 3.4 * z), 0, Math.PI * 2);
-        ctx.fill();
+      const lane = (lIdx - (metroLines.length - 1) / 2) * 2.6 * z;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(8, 13, 22, 0.75)';
+      ctx.lineWidth = Math.max(3.4, 6.4 * z);
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        const sp = tileToScreenElevated(p.x, p.y, state.tiles[p.y]?.[p.x]?.elevation ?? 1, cam, vw, vh);
+        if (idx === 0) ctx.moveTo(sp.x, sp.y + hh + subwayY + lane);
+        else ctx.lineTo(sp.x, sp.y + hh + subwayY + lane);
+      });
+      ctx.stroke();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(2.0, 3.8 * z);
+      ctx.stroke();
+
+      const run = metroRunFor(line, state.tiles);
+      if (run) {
+        // Station roundels: white disc, dark rim, line-colour ring
+        for (const st of run.stopS) {
+          metroPointAt(run, st, state.tiles, pt);
+          const sp = tileToScreenElevated(pt.x, pt.y, pt.elev, cam, vw, vh);
+          const cx = sp.x;
+          const cy = sp.y + hh + subwayY + lane;
+          if (cx < -40 || cx > vw + 40 || cy < -40 || cy > vh + 40) continue;
+          ctx.fillStyle = '#f8fafc';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = Math.max(1, 1.4 * z);
+          ctx.beginPath();
+          ctx.arc(cx, cy, Math.max(3, 5.2 * z), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = Math.max(1.2, 2 * z);
+          ctx.beginPath();
+          ctx.arc(cx, cy, Math.max(2, 3.4 * z), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // Trains: fleet evenly spaced in time on one timetable
+        const fleet = Math.max(1, line.fleetSize ?? 1);
+        const total = run.cum[run.cum.length - 1];
+        for (let v = 0; v < fleet; v++) {
+          sampleServiceProfile(run.profile, timeSec + lIdx * 3.1 + (v / fleet) * run.profile.cycle, ugSample);
+          for (let car = 0; car < 3; car++) {
+            const cs = clamp(ugSample.s - ugSample.dir * car * 0.42, 0, total);
+            metroPointAt(run, cs, state.tiles, pt);
+            const sp = tileToScreenElevated(pt.x, pt.y, pt.elev, cam, vw, vh);
+            const px = sp.x;
+            const py = sp.y + hh + subwayY + lane;
+            ctx.fillStyle = car === 0 ? '#fef08a' : col;
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = Math.max(0.8, 1 * z);
+            ctx.beginPath();
+            ctx.arc(px, py, Math.max(1.8, 3.2 * z), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+          if (ugSample.dwelling) {
+            // Doors-open glow while it waits at the platform
+            metroPointAt(run, ugSample.s, state.tiles, pt);
+            const sp = tileToScreenElevated(pt.x, pt.y, pt.elev, cam, vw, vh);
+            ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y + hh + subwayY + lane, Math.max(4, 8 * z), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
       }
     });
     ctx.restore();
