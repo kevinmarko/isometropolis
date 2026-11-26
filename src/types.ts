@@ -1444,6 +1444,8 @@ export interface WorldSnapshot {
   calendarTick?: number;
   paceYear?: number;
   paceMonth?: number;
+  /** WorldState.worldSeed, for the visual snowy/mild winter pick. Missing on older saves. */
+  worldSeed?: number;
   faith: number;
   maxFaith: number;
   infiniteMana: boolean;
@@ -1493,7 +1495,7 @@ export interface WorldSnapshot {
 export interface WorldContext {
   worldName: string;
   /**
-   * Visible calendar year: the date on the HUD. **Slow**: one year every `yearLengthTicks` ticks, ~90 min at 1× by
+   * Visible calendar year: the date on the HUD. **Slow**: one year every `yearLengthTicks` ticks, ~2 h at 1× by
    * default (sim/calendar.ts). Read it only for date labels and seasonal logic. A rule written in elapsed years
    * ("after 5 years", "a 2-year cooldown", building age) must read `paceYear`: on this clock it would take ~333× longer
    * than intended. Tests run on a 12-tick year where the two clocks are equal, so they cannot catch that mistake;

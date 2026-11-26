@@ -42,6 +42,7 @@ const ALLOWED: Allowed[] = [
   { file: 'sim/engine.ts', count: 1, line: 'monthForCalendarTick(this.calendarTick, len) !== this.month', why: 'calendar core' },
   { file: 'sim/engine.ts', count: 1, line: 'this.month = monthForCalendarTick(', why: 'calendar core (applyCalendarTick)' },
   { file: 'sim/engine.ts', count: 1, line: 'seasonForMonth(this.month)', why: 'season from the calendar' },
+  { file: 'sim/engine.ts', count: 1, line: 'isSnowyWinter(this.worldSeed, winterYearAt(this.year,', why: 'visual snowy/mild winter pick follows the visible seasons' },
   { file: 'sim/engine.ts', count: 1, line: 'this.year++;', why: 'calendar year roll (advanceCalendars)' },
   { file: 'sim/engine.ts', count: 4, line: 'year: this.year,', why: 'victory record, history sample label, toSnapshot, serialize' },
   { file: 'sim/engine.ts', count: 3, line: 'month: this.month,', why: 'history sample label, toSnapshot, serialize' },

@@ -5693,6 +5693,7 @@ export class WorldState implements WorldContext {
       totalTicks: this.totalTicks,
       yearLengthTicks: this.yearLengthTicks,
       calendarTick: this.calendarTick,
+      worldSeed: this.worldSeed,
       paceYear: this.paceYear,
       paceMonth: this.paceMonth,
       faith: this.faith,
@@ -5870,6 +5871,7 @@ export class WorldState implements WorldContext {
     // Calendar pacing. Saves from before it ran one calendar month per tick, so their year/month *are* the pace
     // clock; the visible calendar resumes from the start of the saved month on the default (~2 h) year.
     this.yearLengthTicks = normalizeYearLengthTicks(snap.yearLengthTicks, CALENDAR_DEFAULTS.yearLengthTicks);
+    if (typeof snap.worldSeed === 'number' && Number.isFinite(snap.worldSeed)) this.worldSeed = snap.worldSeed;
     this.paceYear = typeof snap.paceYear === 'number' && Number.isFinite(snap.paceYear) ? snap.paceYear : this.year;
     this.paceMonth =
       typeof snap.paceMonth === 'number' && snap.paceMonth >= 1 && snap.paceMonth <= CLASSIC_YEAR_TICKS
@@ -6422,6 +6424,7 @@ export class WorldState implements WorldContext {
       totalTicks: this.totalTicks,
       yearLengthTicks: this.yearLengthTicks,
       calendarTick: this.calendarTick,
+      worldSeed: this.worldSeed,
       paceYear: this.paceYear,
       paceMonth: this.paceMonth,
       faith: this.faith,

@@ -131,3 +131,14 @@ describe('mild winter weather', () => {
     expect(getWeatherUniforms().uWinter.value).toBeGreaterThan(0.9);
   });
 });
+
+describe('snowy-winter seed survives a save', () => {
+  it('serialize → deserialize keeps worldSeed, so the same winters stay snowy', () => {
+    const w = new WorldState('living_pantheon', 777);
+    const back = WorldState.deserialize(w.serialize());
+    expect(back.worldSeed).toBe(777);
+    for (let y = 1; y < 30; y++) {
+      expect(isSnowyWinter(back.worldSeed, y)).toBe(isSnowyWinter(777, y));
+    }
+  });
+});
