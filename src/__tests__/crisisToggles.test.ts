@@ -7,6 +7,7 @@
  * twice for 60 ticks to show the default settings change nothing.
  */
 import { describe, expect, it } from 'vitest';
+import { yieldToEventLoop } from './support/eventLoop.ts';
 import {
   AI_RIVALRY_CFG,
   declareAiWar,
@@ -41,7 +42,6 @@ import {
   WorldContext,
 } from '../types.ts';
 import { ModalsController } from '../ui/modals.ts';
-import { yieldToEventLoop } from './support/eventLoop.ts';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Fixtures
@@ -583,7 +583,6 @@ describe('Crisis settings on the showcase metropolis', () => {
     const invasionsBefore = w.invasions.length;
 
     for (let i = 0; i < 120; i++) {
-      await yieldToEventLoop(); // one event-loop turn per tick: see support/eventLoop.ts
       w.stepWorldTick();
       w.dayTime = (w.dayTime + 1.35 * 0.014) % 1;
       for (const c of w.civs) {
@@ -612,6 +611,8 @@ describe('Crisis settings on the showcase metropolis', () => {
         for (const row of w.tiles) for (const t of row) expect(t.plagueTimer).toBe(0);
         expect(w.activeDilemma?.isCrisis ?? false).toBe(false);
       }
+      // Keep the worker's 60 s RPC alive through the long synchronous run (support/eventLoop.ts).
+      await yieldToEventLoop();
     }
     expect(w.chronicle.some((e) => /COUNCIL CRISIS|Blight broke out|SCOUT SIGHTING/.test(e.text))).toBe(false);
 
@@ -629,9 +630,9 @@ describe('Crisis settings on the showcase metropolis', () => {
       const w = createShowcaseMetropolis();
       if (omit) (w as unknown as { crisisSettings?: CrisisSettings }).crisisSettings = undefined;
       for (let i = 0; i < 60; i++) {
-        await yieldToEventLoop(); // one event-loop turn per tick: see support/eventLoop.ts
         w.stepWorldTick();
         w.dayTime = (w.dayTime + 1.35 * 0.014) % 1;
+        await yieldToEventLoop();
       }
       const payload = JSON.parse(w.serialize());
       delete payload.crisisSettings;

@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { MAP_SIZE, Tile } from '../types.ts';
 import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache } from '../render/terrainMesh.ts';
 import { BRIDGE_DECK_Y, HIGHWAY_DECK_H, isWaterTile } from './coords3d.ts';
-import { isNaturalTile, terrainSurfaceHeightAt, tileHeightSampler } from './terrainField.ts';
+import { liveTileKey, terrainSurfaceHeightAt, tileFlags, tileHeightSampler } from './terrainField.ts';
 
 export type DataOverlayId = 'traffic' | 'landValue' | 'pollution';
 export type DataOverlayFlags = Record<DataOverlayId, boolean>;
@@ -179,17 +179,6 @@ export interface TileWindow {
 /** Heights cached per tile: the 3x3 grid (u, w) in {0, 0.5, 1}^2, row-major in w. */
 const TILE_SAMPLES = 9;
 
-/** Natural (bit 0) / sand (bit 1) flags of a tile: the only per-tile inputs of naturalTileSurface besides the mesh. */
-function tileFlags(mesh: TerrainMeshCache, t: Tile | undefined): number {
-  return (isNaturalTile(mesh, t) ? 1 : 0) | (t?.terrain === 'sand' ? 2 : 0);
-}
-
-/** Cache key of tile (tx, ty) computed from the live tiles: the flags of its 3x3 neighbourhood. */
-function liveTileKey(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): number {
-  let key = 0;
-  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) key = (key << 2) | tileFlags(mesh, tiles[ty + dy]?.[tx + dx]);
-  return key;
-}
 
 /**
  * Tile surface heights kept between tint builds. Deriving them (naturalTileSurface) was ~70% of a land-value build.

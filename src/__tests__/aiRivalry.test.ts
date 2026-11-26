@@ -449,6 +449,10 @@ describe('AI rivalry: war end', () => {
     addTroops(a.w, 1, 12, { x: 60, y: 128 });
     declareAiWar(a.w, a.civ(3), a.civ(1), 'an old rivalry');
     for (let i = 0; i < AI_RIVALRY_CFG.minWarTicks + AI_RIVALRY_CFG.evalInterval; i++) tick(a.w, false);
+    // The player now gets an offer to accept or refuse (see warNews.test.ts); accepting signs the treaty.
+    expect(a.civ(3).relations[1]).toBe('war');
+    expect(a.w.pendingPeaceOffer?.fromCivId).toBe(3);
+    expect(a.w.acceptPeaceOffer()).toBe(true);
     expect(a.civ(3).relations[1]).toBe('neutral');
     expect(a.w.chronicle.some((e) => /Sylvan sued Solaris for peace/.test(e.text))).toBe(true);
 
@@ -494,6 +498,8 @@ describe('AI rivalry: new-game grace and peace offers', () => {
     expect(civ(3).relations[1]).toBe('war');
   });
 
+  // The 120-tick "default showcase sees no war on the player" run lives in showcasePacing.showcase.test.ts.
+
   function warArena() {
     const a = makeArena({ 1: { x: 60, y: 128 }, 2: { x: 30, y: 30 }, 3: { x: 140, y: 128 } });
     addTroops(a.w, 3, 12, { x: 140, y: 128 });
@@ -501,6 +507,9 @@ describe('AI rivalry: new-game grace and peace offers', () => {
     declareAiWar(a.w, a.civ(3), a.civ(1), 'an old rivalry');
     return a;
   }
+
+  // The 120-tick "default showcase sees no war on the player" run moved to showcasePacing.test.ts, where it shares
+  // one simulation with the showcase raid-pacing check.
 
   it('a token gift or envoy does not end a war the AI is winning, but still raises trust', () => {
     const { w, civ } = warArena();

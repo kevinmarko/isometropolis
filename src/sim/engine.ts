@@ -1,4 +1,6 @@
 import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
+import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffers.ts';
+import { getAiCampaignInfo } from './aiRivalry.ts';
 import { generateOracleReports } from './advisors.ts';
 import {
   checkAndAdvanceEra,
@@ -149,6 +151,7 @@ import {
   stepWeatherRealtime,
 } from './elements.ts';
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
+import { withCanonicalTileShape } from './tileShape.ts';
 import { stepUnitsRealtime } from './units.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
@@ -499,6 +502,7 @@ export class WorldState implements WorldContext {
   public resolvedDilemmaIds: string[] = [];
   public rivalNews?: RivalNewsState;
   public pendingPetition: AdvisorPetition | null = null;
+  public pendingPeaceOffer: import('../types.ts').PeaceOffer | null = null;
   public activeScenario: ActiveScenarioState | null = null;
   public activeRegionalBid: import('../types.ts').ActiveRegionalBid | null = null;
   public newsFeed: NewsHeadline[] = [];
@@ -1303,6 +1307,20 @@ export class WorldState implements WorldContext {
 
   public declinePetition(): void {
     this.pendingPetition = null;
+  }
+
+  /** Accept the pending peace offer from an AI at war with you (it pays its indemnity; a truce follows). */
+  public acceptPeaceOffer(): boolean {
+    return acceptPeaceOffer(this);
+  }
+
+  /** Refuse the pending peace offer: the war goes on and the AI waits before asking again. */
+  public refusePeaceOffer(): boolean {
+    return refusePeaceOffer(this);
+  }
+
+  public campaignInfo(civId: number) {
+    return getAiCampaignInfo(this, civId);
   }
 
   public issueMunicipalBond(tier: MunicipalBond['tier']): { ok: boolean; bond?: MunicipalBond; reason?: string } {
@@ -2429,6 +2447,7 @@ export class WorldState implements WorldContext {
     stepDiplomacyAndCompetitionTick(this, systemsByCiv);
     // World tension is evaluated once per tick, in stepInvasionsTick; diplomacy shifts show next tick.
     evaluateScenarioProgress(this);
+    stepPeaceOffer(this);
     stepRivalNews(this);
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
@@ -5449,6 +5468,7 @@ export class WorldState implements WorldContext {
       resolvedDilemmaIds: [...this.resolvedDilemmaIds],
       rivalNews: this.rivalNews ? JSON.parse(JSON.stringify(this.rivalNews)) : undefined,
       pendingPetition: this.pendingPetition ? { ...this.pendingPetition } : null,
+      pendingPeaceOffer: this.pendingPeaceOffer ? { ...this.pendingPeaceOffer } : null,
       activeScenario: this.activeScenario
         ? {
             ...this.activeScenario,
@@ -5509,7 +5529,7 @@ export class WorldState implements WorldContext {
                     ? 'wooden_trestle'
                     : undefined
             : undefined);
-        return {
+        return withCanonicalTileShape({
           ...t,
           structure,
           resourceNode: t.resourceNode ?? 'none',
@@ -5566,7 +5586,7 @@ export class WorldState implements WorldContext {
           tunnelTube: t.tunnelTube ? { ...t.tunnelTube } : undefined,
           multiTileOrigin: t.multiTileOrigin ? { ...t.multiTileOrigin } : null,
           multiTileSize: t.multiTileSize ? { ...t.multiTileSize } : null,
-        };
+        });
       })
     );
     // Migrate legacy mountain tunnel tiles (isTunnel without tunnelTube)
@@ -5755,6 +5775,7 @@ export class WorldState implements WorldContext {
       : [];
     this.rivalNews = snap.rivalNews ? JSON.parse(JSON.stringify(snap.rivalNews)) : undefined;
     this.pendingPetition = snap.pendingPetition ? { ...snap.pendingPetition } : null;
+    this.pendingPeaceOffer = snap.pendingPeaceOffer ? { ...snap.pendingPeaceOffer } : null;
     this.warfarePacingMode =
       snap.warfarePacingMode && WARFARE_PACING_DEFS[snap.warfarePacingMode]
         ? snap.warfarePacingMode
@@ -6026,6 +6047,7 @@ export class WorldState implements WorldContext {
       activeDilemma: this.activeDilemma,
       resolvedDilemmaIds: this.resolvedDilemmaIds,
       pendingPetition: this.pendingPetition,
+      pendingPeaceOffer: this.pendingPeaceOffer,
       activeScenario: this.activeScenario,
       activeRegionalBid: this.activeRegionalBid,
       deityAspect: this.deityAspect,

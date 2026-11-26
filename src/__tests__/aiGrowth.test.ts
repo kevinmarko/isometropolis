@@ -11,12 +11,21 @@ import {
   aiMaxBlueprints,
   aiScaledTarget,
   aiTownHallCap,
+  aiTownCharterFee,
+  aiCharterReserve,
+  buyAiGrain,
   chooseAiBuild,
   createEmptyCounts,
+  aiComfortableTreasury,
+  aiFestivalGold,
+  hireAiMercenaries,
+  stepAiPeacetimeSpending,
 } from '../sim/civAi.ts';
+import { computeStreetFestivalBonuses } from '../sim/pantheon.ts';
 import type { CitySystemsReport } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import type { Civilization, StructureType } from '../types.ts';
+import { yieldToEventLoop } from './support/eventLoop.ts';
 
 const A0 = 30;
 const A1 = 70;
@@ -203,6 +212,226 @@ describe('AI dead ends: full towns and running out of food', () => {
   });
 });
 
+describe('AI Gold sinks: town charters and mercenaries', () => {
+  it('towns past the free cap need a charter, priced up, and only when population justifies them', () => {
+    const max = AI_GROWTH_CFG.maxTownHalls;
+    expect(aiTownCharterFee(2, 6000)).toBe(0); // under the free cap
+    expect(aiTownCharterFee(max, 6000)).toBe(AI_GROWTH_CFG.charterGold);
+    expect(aiTownCharterFee(max + 1, 6000)).toBe(AI_GROWTH_CFG.charterGold * 2);
+    expect(aiTownCharterFee(max, 2000)).toBe(Infinity); // 2000 pop does not justify a 6th town
+  });
+
+  it('past the ordinary charters, grand charters cost far more, then the list ends', () => {
+    const max = AI_GROWTH_CFG.maxTownHalls;
+    const grand0 = max + AI_GROWTH_CFG.charterTowns;
+    expect(aiTownCharterFee(grand0, 99999)).toBe(AI_GROWTH_CFG.grandCharterGold);
+    expect(aiTownCharterFee(grand0 + 1, 99999)).toBe(AI_GROWTH_CFG.grandCharterGold * 2);
+    expect(aiTownCharterFee(grand0 + AI_GROWTH_CFG.grandCharterTowns - 1, 99999)).toBe(
+      AI_GROWTH_CFG.grandCharterGold * AI_GROWTH_CFG.grandCharterTowns,
+    );
+    expect(aiTownCharterFee(grand0 + AI_GROWTH_CFG.grandCharterTowns, 99999)).toBe(Infinity);
+    // Population must still justify the extra town
+    expect(aiTownCharterFee(grand0, 3000)).toBe(Infinity);
+    // The most expensive ordinary charter is still cheaper than the first grand one
+    expect(AI_GROWTH_CFG.charterGold * AI_GROWTH_CFG.charterTowns).toBeLessThan(AI_GROWTH_CFG.grandCharterGold);
+  });
+
+  it('a grand charter keeps the comfortable treasury in reserve, an ordinary one only the flat reserve', () => {
+    const max = AI_GROWTH_CFG.maxTownHalls;
+    expect(aiCharterReserve(max, 9000)).toBe(AI_GROWTH_CFG.charterReserveGold);
+    expect(aiCharterReserve(max + AI_GROWTH_CFG.charterTowns - 1, 9000)).toBe(AI_GROWTH_CFG.charterReserveGold);
+    expect(aiCharterReserve(max + AI_GROWTH_CFG.charterTowns, 9000)).toBe(aiComfortableTreasury(9000));
+    // So the peacetime sinks cannot drain the money a grand charter is saving towards: the reserve is the
+    // same treasury the governor and festivals keep
+    expect(aiComfortableTreasury(9000)).toBeGreaterThan(AI_GROWTH_CFG.charterReserveGold);
+  });
+
+  it('a full, rich computer civ past the ordinary charters buys a grand one only with the treasury on top', () => {
+    const { w, civ } = aiArena();
+    civ.era = 4;
+    civ.population = civ.housingCap = 12000;
+    const stat = createEmptyCounts();
+    stat.farms = 10;
+    stat.halls = AI_GROWTH_CFG.maxTownHalls + AI_GROWTH_CFG.charterTowns;
+    const opts = { computer: true, skip: new Set(PROBED), tick: 1, crowded: true };
+    civ.gold = AI_GROWTH_CFG.grandCharterGold + aiComfortableTreasury(civ.population);
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, opts)).toBe('town_hall');
+    civ.gold = AI_GROWTH_CFG.grandCharterGold + AI_GROWTH_CFG.charterReserveGold; // fee + flat reserve: not enough
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, opts)).not.toBe('town_hall');
+  });
+
+  it('a full, rich computer civ buys a charter town; a poorer one does not', () => {
+    const { w, civ } = aiArena();
+    civ.era = 4;
+    civ.population = civ.housingCap = 6000;
+    const stat = createEmptyCounts();
+    stat.farms = 10;
+    stat.halls = AI_GROWTH_CFG.maxTownHalls;
+    const opts = { computer: true, skip: new Set(PROBED), tick: 1, crowded: true };
+    civ.gold = AI_GROWTH_CFG.charterGold + AI_GROWTH_CFG.charterReserveGold;
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, opts)).toBe('town_hall');
+    civ.gold = AI_GROWTH_CFG.charterGold;
+    expect(chooseAiBuild(w, civ, stat, QUIET_SYS, 120, opts)).not.toBe('town_hall');
+  });
+
+  it('a computer civ at war hires mercenaries for Gold, within its caps; never at peace or for the player', () => {
+    const { w, civ } = aiArena();
+    const enemy = w.civs.find((c) => c.id !== civ.id)!;
+    civ.capital = { x: 50, y: 50 };
+    civ.era = 3;
+    civ.gold = 20000;
+    const before = w.units.length;
+    expect(hireAiMercenaries(w, civ, 10, 80, 50)).toBe(0); // at peace
+    civ.relations[enemy.id] = enemy.relations[civ.id] = 'war';
+    const price = AI_GROWTH_CFG.mercGoldPerEra * civ.era;
+    expect(hireAiMercenaries(w, civ, 10, 80, 50)).toBe(AI_GROWTH_CFG.mercPerTick);
+    expect(civ.gold).toBe(20000 - price * AI_GROWTH_CFG.mercPerTick);
+    const hired = w.units.slice(before);
+    expect(hired).toHaveLength(AI_GROWTH_CFG.mercPerTick);
+    expect(hired.every((u) => u.civId === civ.id && u.role !== 'villager' && u.hp > 0)).toBe(true);
+    expect(hireAiMercenaries(w, civ, 79, 80, 50)).toBe(1); // one slot left under the army cap
+    expect(hireAiMercenaries(w, civ, 10, 80, AI_GROWTH_CFG.civUnitCap)).toBe(0); // world cap
+    civ.gold = AI_GROWTH_CFG.mercReserveGold;
+    expect(hireAiMercenaries(w, civ, 10, 80, 50)).toBe(0); // keeps its reserve
+    const player = w.civs.find((c) => c.id === w.chosenCivId)!;
+    player.gold = 20000;
+    player.relations[civ.id] = 'war';
+    expect(hireAiMercenaries(w, player, 10, 80, 50)).toBe(0);
+  });
+});
+
+describe('AI peacetime Gold sinks: budget governor and grand festivals', () => {
+  /** An arena civ at peace with everyone, on a budget-review tick, with no festival running. */
+  function peacefulRich(pop: number, goldMult: number): { w: WorldState; civ: Civilization } {
+    const { w, civ } = aiArena();
+    for (const c of w.civs) {
+      if (c.id === civ.id) continue;
+      civ.relations[c.id] = c.relations[civ.id] = 'neutral';
+    }
+    civ.population = pop;
+    civ.gold = aiComfortableTreasury(pop) * goldMult;
+    civ.festivalTimer = 0;
+    civ.festivalCooldown = 0;
+    civ.budget = { roadsTransit: 100, firePolice: 100, educationHealth: 100, utilities: 100 };
+    w.totalTicks = AI_GROWTH_CFG.budgetEvery * 30;
+    return { w, civ };
+  }
+
+  it('a flush computer civ at peace raises every department budget step by step, capped', () => {
+    const { w, civ } = peacefulRich(5000, AI_GROWTH_CFG.budgetRaiseMult + 0.5);
+    civ.festivalCooldown = 999; // isolate the governor
+    expect(stepAiPeacetimeSpending(w, civ).budget).toBe('raised');
+    expect(civ.budget).toEqual({ roadsTransit: 110, firePolice: 110, educationHealth: 110, utilities: 110 });
+    for (let i = 0; i < 20; i++) {
+      w.totalTicks += AI_GROWTH_CFG.budgetEvery;
+      stepAiPeacetimeSpending(w, civ);
+    }
+    expect(Object.values(civ.budget!).every((v) => v === AI_GROWTH_CFG.budgetMax)).toBe(true);
+    // Off the review tick nothing changes
+    w.totalTicks += 1;
+    civ.gold = 0;
+    expect(stepAiPeacetimeSpending(w, civ).budget).toBeNull();
+  });
+
+  it('war or a thin treasury winds the budget back to 100, never below', () => {
+    const { w, civ } = peacefulRich(5000, 1.5); // between the treasury and the raise mark: hold
+    civ.festivalCooldown = 999;
+    civ.budget = { roadsTransit: 130, firePolice: 130, educationHealth: 130, utilities: 130 };
+    expect(stepAiPeacetimeSpending(w, civ).budget).toBeNull();
+    const enemy = w.civs.find((c) => c.id !== civ.id)!;
+    civ.relations[enemy.id] = enemy.relations[civ.id] = 'war';
+    civ.gold = aiComfortableTreasury(5000) * 10; // rich, but at war
+    expect(stepAiPeacetimeSpending(w, civ).budget).toBe('lowered');
+    expect(civ.budget.roadsTransit).toBe(120);
+    civ.relations[enemy.id] = enemy.relations[civ.id] = 'neutral';
+    civ.gold = 0; // poor
+    for (let i = 0; i < 10; i++) {
+      w.totalTicks += AI_GROWTH_CFG.budgetEvery;
+      stepAiPeacetimeSpending(w, civ);
+    }
+    expect(civ.budget).toEqual({ roadsTransit: 100, firePolice: 100, educationHealth: 100, utilities: 100 });
+  });
+
+  it('a very rich computer civ at peace pays Gold for a festival that costs far more than it pays back', () => {
+    const pop = 12000;
+    const { w, civ } = peacefulRich(pop, AI_GROWTH_CFG.festivalTriggerMult + 1);
+    const gold0 = civ.gold;
+    const price = aiFestivalGold(pop);
+    expect(stepAiPeacetimeSpending(w, civ).festivalGold).toBe(price);
+    expect(civ.gold).toBe(gold0 - price);
+    expect(civ.festivalTimer).toBeGreaterThan(0);
+    expect(civ.festivalCooldown).toBe(AI_GROWTH_CFG.festivalCooldownTicks);
+    // A net sink: the festival's own Gold bonus over its whole run pays back well under half the price
+    const payback = computeStreetFestivalBonuses(civ.deityAspect, pop).goldBonus * civ.festivalTimer!;
+    expect(payback).toBeLessThan(price / 2);
+    // Not again while it runs or cools down
+    expect(stepAiPeacetimeSpending(w, civ).festivalGold).toBe(0);
+  });
+
+  it('no festival below the trigger, at war, or for the player; the treasury is always kept', () => {
+    const pop = 12000;
+    const { w, civ } = peacefulRich(pop, AI_GROWTH_CFG.festivalTriggerMult - 0.2);
+    expect(stepAiPeacetimeSpending(w, civ).festivalGold).toBe(0);
+    civ.gold = aiComfortableTreasury(pop) * 10;
+    const enemy = w.civs.find((c) => c.id !== civ.id)!;
+    civ.relations[enemy.id] = enemy.relations[civ.id] = 'war';
+    expect(stepAiPeacetimeSpending(w, civ).festivalGold).toBe(0);
+    const player = w.civs.find((c) => c.id === w.chosenCivId)!;
+    player.population = pop;
+    player.gold = aiComfortableTreasury(pop) * 10;
+    player.festivalTimer = player.festivalCooldown = 0;
+    const playerBudget = JSON.stringify(player.budget ?? null);
+    expect(stepAiPeacetimeSpending(w, player)).toEqual({ budget: null, festivalGold: 0 });
+    expect(JSON.stringify(player.budget ?? null)).toBe(playerBudget);
+    // Price is always covered with the comfortable treasury left over
+    expect(aiFestivalGold(pop)).toBeLessThan(aiComfortableTreasury(pop) * (AI_GROWTH_CFG.festivalTriggerMult - 1));
+  });
+});
+
+describe('AI grain imports', () => {
+  it('a computer civ short of food buys up to one tick of eating with Gold, keeping its reserve', () => {
+    const { w, civ } = aiArena();
+    const eating = 40;
+    civ.food = 100; // far below the runway
+    civ.gold = 50000;
+    const bought = buyAiGrain(w, civ, eating);
+    expect(bought).toBe(eating);
+    expect(civ.food).toBe(100 + eating);
+    expect(civ.gold).toBe(50000 - eating * AI_GROWTH_CFG.grainGoldPerFood);
+    // Close to the runway: only tops up to it
+    civ.food = eating * AI_GROWTH_CFG.grainRunwayTicks - 5;
+    expect(buyAiGrain(w, civ, eating)).toBe(5);
+    // A full runway buys nothing
+    expect(buyAiGrain(w, civ, eating)).toBe(0);
+    // Near the reserve: spends only what is above it, then nothing
+    civ.food = 0;
+    civ.gold = AI_GROWTH_CFG.grainReserveGold + 10 * AI_GROWTH_CFG.grainGoldPerFood;
+    expect(buyAiGrain(w, civ, eating)).toBe(10);
+    expect(civ.gold).toBe(AI_GROWTH_CFG.grainReserveGold);
+    expect(buyAiGrain(w, civ, eating)).toBe(0);
+  });
+
+  it('never for the player, nor with nothing to eat; one chronicle line per stretch', () => {
+    const { w, civ } = aiArena();
+    const player = w.civs.find((c) => c.id === w.chosenCivId)!;
+    player.food = 0;
+    player.gold = 50000;
+    expect(buyAiGrain(w, player, 40)).toBe(0);
+    expect(player.gold).toBe(50000);
+    civ.food = 0;
+    civ.gold = 50000;
+    expect(buyAiGrain(w, civ, 0)).toBe(0);
+    const news = () => w.chronicle.filter((e) => e.text.includes('importing grain')).length;
+    const n0 = news();
+    buyAiGrain(w, civ, 40);
+    buyAiGrain(w, civ, 40);
+    expect(news()).toBe(n0 + 1);
+    w.totalTicks += AI_GROWTH_CFG.grainNewsEvery;
+    buyAiGrain(w, civ, 40);
+    expect(news()).toBe(n0 + 2);
+  });
+});
+
 describe('AI pays wood/stone shortfalls with Gold', () => {
   it('a computer civ with no wood or stone still builds, spending Gold', () => {
     const w = new WorldState();
@@ -252,7 +481,7 @@ describe('AI pays wood/stone shortfalls with Gold', () => {
 });
 
 describe('AI growth in a whole world', () => {
-  it('computer civs build far more than the old one-per-two-ticks pace and spread to more towns', () => {
+  it('computer civs build far more than the old one-per-two-ticks pace and spread to more towns', async () => {
     const w = new WorldState();
     const ticks = 150;
     const structures = (id: number): number => {
@@ -264,7 +493,11 @@ describe('AI growth in a whole world', () => {
     };
     const ais = w.civs.filter((c) => c.id !== w.chosenCivId);
     const start = new Map(ais.map((c) => [c.id, structures(c.id)]));
-    for (let i = 0; i < ticks; i++) w.stepWorldTick();
+    for (let i = 0; i < ticks; i++) {
+      w.stepWorldTick();
+      // ~30 s of whole-world ticks: yield so a contended worker cannot miss its 60 s RPC reply (support/eventLoop.ts).
+      await yieldToEventLoop();
+    }
     const oldMax = ticks / 2; // one structure per second tick
     for (const c of ais) {
       expect(structures(c.id) - (start.get(c.id) ?? 0), `civ ${c.id}`).toBeGreaterThan(oldMax * 1.3);
@@ -349,10 +582,11 @@ describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
     }
   };
 
-  beforeAll(() => {
+  beforeAll(async () => {
     w = new WorldState('living_pantheon', 2026);
     let parks = playerPlacements(w, 0).parks;
     for (let i = 0; i < 300; i++) {
+      await yieldToEventLoop(); // ~70 s of ticks under load: one event-loop turn per tick, see support/eventLoop.ts
       w.stepWorldTick();
       const p = playerPlacements(w, parks);
       playerBuilds += p.placed;

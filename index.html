@@ -1345,6 +1345,20 @@
       </form>
     </dialog>
 
+    <dialog id="peace-dialog" closedby="none" class="dilemma-dialog" aria-labelledby="peace-dialog-title">
+      <div class="dialog-head">
+        <h2 id="peace-dialog-title">🕊️ Peace Offer</h2>
+      </div>
+      <div class="dialog-body">
+        <p id="peace-desc" class="dilemma-desc"></p>
+        <div id="peace-terms" class="city-subhint"></div>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <button type="button" class="primary-btn" id="btn-accept-peace">Accept peace</button>
+          <button type="button" class="secondary-btn" id="btn-refuse-peace">Refuse, fight on</button>
+        </div>
+      </div>
+    </dialog>
+
     <dialog id="bridge-picker-dialog" closedby="any" aria-labelledby="bridge-picker-title">
       <div class="dialog-head">
         <h2 id="bridge-picker-title">🌉 Select Bridge Architecture</h2>
