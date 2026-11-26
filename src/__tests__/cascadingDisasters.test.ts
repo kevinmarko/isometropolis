@@ -6,6 +6,8 @@ import {
   EMERGENCY_MODE_DEFS,
   EMERGENCY_MODE_ORDER,
   cloneHazardReport,
+  CONTAGION_HOSPITAL_RADIUS,
+  CONTAGION_MAX_SPREADS_PER_OUTBREAK,
   NATURAL_STORM_GRACE_TICKS,
   NATURAL_STORM_TICKS,
   evaluateHazardResilience,
@@ -14,6 +16,7 @@ import {
   stepCascadingDisastersTick,
   stepNaturalStormsTick,
 } from '../sim/disasters.ts';
+import { plagueHealthPenalty } from '../sim/civAi.ts';
 import { stepElementsTick } from '../sim/elements.ts';
 import { WorldState } from '../sim/engine.ts';
 import { evaluateUtilityPeakCrises } from '../sim/gridCrises.ts';
@@ -332,6 +335,103 @@ describe('Cascading Disasters, Flood Engineering & Emergency Response', () => {
     expect(world.chronicle.length).toBeGreaterThan(0);
     expect(world.chronicle[0].severity).toBe('warn');
     expect(world.chronicle[0].text).toContain('Red Metro');
+  });
+
+  it('caps a transit-contagion outbreak, posts one headline, burns it out and cools down before the next', () => {
+    const world = new WorldState('living_pantheon', 321);
+    const civ = world.getChosenCiv();
+    clearTestMap(world, civ.id);
+    world.weather = [];
+    civ.ordinances = createDefaultOrdinances();
+    civ.emergencyMode = 'standby';
+
+    // An overcrowded line with no hospital anywhere: plague at the origin, a block of homes at the destination
+    placeStructure(world, 45, 45, 'metro_station', civ.id, 3);
+    const origin = placeStructure(world, 46, 45, 'apartment', civ.id, 3);
+    placeStructure(world, 80, 80, 'metro_station', civ.id, 3);
+    const homes: Tile[] = [];
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        homes.push(placeStructure(world, 80 + dx, 80 + dy, 'apartment', civ.id, 3));
+      }
+    }
+    world.transitLines = [
+      {
+        id: 'line-blue',
+        civId: civ.id,
+        name: 'Blue Metro',
+        from: { x: 45, y: 45 },
+        to: { x: 80, y: 80 },
+        mode: 'metro',
+        serviceKind: 'passenger',
+        overcrowded: true,
+        peakLoadPct: 100,
+        riders: 300,
+      },
+    ];
+    world.rng = () => 0.01; // every roll succeeds: the worst case
+    world.chronicle = [];
+    const sick = () => homes.filter((t) => t.plagueTimer > 0).length;
+    const keepSourceSick = () => {
+      origin.plagueTimer = 5;
+      civ.hazardReport = { ...(civ.hazardReport ?? cloneHazardReport({})!), activePlagueTiles: 1 + sick() };
+    };
+
+    // Still spreads with no hospital: one victim per tick, never more than the per-outbreak cap
+    for (let i = 0; i < 10; i++) {
+      keepSourceSick();
+      stepCascadingDisastersTick(world);
+    }
+    expect(sick()).toBe(CONTAGION_MAX_SPREADS_PER_OUTBREAK);
+    // One headline for the whole outbreak, not one per spread
+    expect(world.chronicle.filter((c) => c.text.startsWith('Plague outbreak')).length).toBe(1);
+    expect(world.chronicle.filter((c) => c.text.includes('Blue Metro')).length).toBe(1);
+
+    // The outbreak burned out: no new spreads for the cooldown, even with the source still sick
+    expect(civ.contagionOutbreakSpreads).toBe(0);
+    expect(civ.contagionCooldownTicks).toBeGreaterThan(0);
+    for (const t of homes) t.plagueTimer = 0;
+    const cooldownLeft = civ.contagionCooldownTicks!;
+    for (let i = 0; i < cooldownLeft; i++) {
+      keepSourceSick();
+      stepCascadingDisastersTick(world);
+    }
+    expect(sick()).toBe(0);
+    expect(civ.contagionCooldownTicks).toBe(0);
+
+    // After the cooldown a new outbreak can start (one more headline)
+    keepSourceSick();
+    stepCascadingDisastersTick(world);
+    expect(sick()).toBe(1);
+    expect(world.chronicle.filter((c) => c.text.startsWith('Plague outbreak')).length).toBe(2);
+
+    // A hospital within CONTAGION_HOSPITAL_RADIUS of the ORIGIN station contains it too
+    for (const t of homes) t.plagueTimer = 0;
+    civ.contagionOutbreakSpreads = 0;
+    civ.contagionCooldownTicks = 0;
+    placeStructure(world, 45 + CONTAGION_HOSPITAL_RADIUS, 45, 'hospital', civ.id, 3);
+    for (let i = 0; i < 5; i++) {
+      keepSourceSick();
+      stepCascadingDisastersTick(world);
+    }
+    expect(sick()).toBe(0);
+
+    // Gated by the disasters switch: relaxed mode also clears the outbreak state
+    civ.contagionOutbreakSpreads = 2;
+    civ.contagionCooldownTicks = 9;
+    world.crisisSettings = { ...createDefaultCrisisSettings(), disasters: false };
+    stepCascadingDisastersTick(world);
+    expect(civ.contagionOutbreakSpreads).toBe(0);
+    expect(civ.contagionCooldownTicks).toBe(0);
+  });
+
+  it('scales the plague health penalty by city size (a few sick lots no longer crash a metropolis)', () => {
+    expect(plagueHealthPenalty(0, 500)).toBe(0);
+    expect(plagueHealthPenalty(3, 20)).toBe(24); // small town: unchanged 8 per tile
+    expect(plagueHealthPenalty(5, 40)).toBe(40);
+    expect(plagueHealthPenalty(24, 400)).toBe(19); // was 24 * 8 = 192
+    expect(plagueHealthPenalty(500, 400)).toBe(40); // capped
   });
 
   it('triggers substationOutageTicks on uncovered industrial/utility fires and reduces effectivePowerCap by 18% unless covered or in fire_brigade_surge', () => {
