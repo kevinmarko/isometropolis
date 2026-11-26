@@ -200,3 +200,10 @@ Branch `worktree-agent-a15ada559538424b6`, commit 8360955. Edits are in civAi.ts
 - **Test:**
   - `aiGrowth.test.ts` runs seed 2026 for 300 ticks without realtime. It asserts the player reaches 2 towns, a wonder and barracks, and that no civ ever has more than 1 of each unique landmark.
   - This test depends on the trajectory. F5's war grace will change it after the merge, so re-check it then.
+- **Follow-up after merging main (commit 47840a4).** On 97acbd4, seed 2026 no longer reaches a second player town by tick 300. This is (b), a trajectory change.
+  - In the trace, every one of the player's 150 plans places a building. No plan fails for lack of a site and the town is never crowded.
+  - The player is at its housing cap on every plan: 3,610 people for a cap of 3,623.
+  - The test no longer asserts the exact trajectory. It now checks two things:
+    - Arena test: a full player town still founds a new town hall in its next plan. This fails under the old 3-try plan.
+    - Seed-2026 run: the player builds on 90% or more of its plans, and its population stays within 15% of the pre-#13 baseline.
+  - The landmark gate stays covered by the wishlist test in aiLandmarkGuards.test.ts. On merged main the landmark picks no longer stall seed 2026 even without the gate.

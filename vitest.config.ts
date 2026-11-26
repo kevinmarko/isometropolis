@@ -51,6 +51,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
   'src/__tests__/e2e_update_suite.test.ts', // ~54 s: update-suite E2E (render, camera, miracles, whole-map chunks)
   'src/__tests__/buildingVariety.test.ts', // ~70 s: sweeps every AD5 building / civic variant for z-fighting and bounds
+  'src/__tests__/spatialSupplyChainOracle.test.ts', // ~40 s: showcase + organic sims checked call-by-call vs an oracle
   // Whole-world simulations added with the gameplay waves (measured 2026-11-26, 4 workers). Each long test awaits
   // yieldToEventLoop() per tick and carries WORLD_SIM_TIMEOUT_MS (see src/__tests__/support/).
   'src/__tests__/warfarePacingFixes.test.ts', // ~73 s: 130-tick showcase raid-pacing run (~71 s alone)
