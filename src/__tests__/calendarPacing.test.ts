@@ -1,5 +1,5 @@
 /**
- * Calendar pacing (docs/features/calendar-pacing.md): a slow visible calendar (~90 min per year by default) on top
+ * Calendar pacing (docs/features/calendar-pacing.md): a slow visible calendar (~2 h per year by default) on top
  * of an unchanged pace clock (12 ticks per "year") that every gameplay gate written in years reads.
  *
  * The vitest setup file gives worlds the classic 12-tick calendar so the older suites run as before; the tests here
@@ -56,21 +56,26 @@ function stripPacingFields(snap: WorldSnapshot): WorldSnapshot {
 }
 
 describe('calendar maths', () => {
-  it('the default year is ~90 minutes at 1x and every preset is a whole number of months', () => {
-    expect(DEFAULT_YEAR_LENGTH_TICKS).toBe(3996);
+  it('the default year is ~2 hours at 1x (a season every ~30 minutes) and every preset is a whole number of months', () => {
+    expect(DEFAULT_YEAR_LENGTH_TICKS).toBe(5328);
     const minutes = (DEFAULT_YEAR_LENGTH_TICKS * MACRO_TICK_SECONDS_1X) / 60;
-    expect(minutes).toBeGreaterThan(88);
-    expect(minutes).toBeLessThan(92);
+    expect(minutes).toBeGreaterThan(118);
+    expect(minutes).toBeLessThan(122);
+    expect(minutes / 4).toBeGreaterThan(29);
+    expect(minutes / 4).toBeLessThan(31);
     for (const p of YEAR_LENGTH_PRESETS) expect(p.ticks % 12).toBe(0);
-    expect(YEAR_LENGTH_PRESETS.find((p) => p.id === 'min90')?.ticks).toBe(DEFAULT_YEAR_LENGTH_TICKS);
+    expect(YEAR_LENGTH_PRESETS.find((p) => p.id === 'hr2')?.ticks).toBe(DEFAULT_YEAR_LENGTH_TICKS);
+    expect(YEAR_LENGTH_PRESETS.find((p) => p.id === 'min90')?.ticks).toBe(3996);
+    expect(YEAR_LENGTH_PRESETS.find((p) => p.id === 'hr2')?.summary).toContain('(default)');
+    expect(YEAR_LENGTH_PRESETS.find((p) => p.id === 'min90')?.summary).not.toContain('default');
     expect(YEAR_LENGTH_PRESETS.find((p) => p.id === 'classic')?.ticks).toBe(CLASSIC_YEAR_TICKS);
   });
 
-  it('maps ticks to months and seasons, 333 ticks a month on the 90 minute year', () => {
+  it('maps ticks to months and seasons, 444 ticks a month on the 2 hour year', () => {
     const L = DEFAULT_YEAR_LENGTH_TICKS;
     expect(monthForCalendarTick(0, L)).toBe(1);
-    expect(monthForCalendarTick(332, L)).toBe(1);
-    expect(monthForCalendarTick(333, L)).toBe(2);
+    expect(monthForCalendarTick(443, L)).toBe(1);
+    expect(monthForCalendarTick(444, L)).toBe(2);
     expect(monthForCalendarTick(L - 1, L)).toBe(12);
     for (let m = 1; m <= 12; m++) expect(monthForCalendarTick(calendarTickForMonthStart(m, L), L)).toBe(m);
     const seasonLen = new Map<string, number>();
@@ -79,15 +84,15 @@ describe('calendar maths', () => {
       seasonLen.set(s, (seasonLen.get(s) ?? 0) + 1);
     }
     expect([...seasonLen.entries()]).toEqual([
-      ['Spring', 999],
-      ['Summer', 999],
-      ['Autumn', 999],
-      ['Winter', 999],
+      ['Spring', 1332],
+      ['Summer', 1332],
+      ['Autumn', 1332],
+      ['Winter', 1332],
     ]);
     // Classic: one month per tick.
     for (let t = 0; t < 12; t++) expect(monthForCalendarTick(t, 12)).toBe(t + 1);
     expect(seasonProgress(0, L)).toBe(0);
-    expect(seasonProgress(999 + 499, L)).toBeCloseTo(0.5, 2);
+    expect(seasonProgress(1332 + 666, L)).toBeCloseTo(0.5, 2);
   });
 
   it('formats dates, real time and calendar spans', () => {
@@ -96,11 +101,11 @@ describe('calendar maths', () => {
     expect(formatCalendarDate(9, 12)).toBe('Yr 9 · Late Winter');
     expect(formatTicksAsRealTime(10)).toBe('14 s');
     expect(formatTicksAsRealTime(144)).toBe('3 min 14 s');
-    expect(formatTicksAsRealTime(DEFAULT_YEAR_LENGTH_TICKS)).toBe('1 h 29 min');
+    expect(formatTicksAsRealTime(DEFAULT_YEAR_LENGTH_TICKS)).toBe('1 h 59 min');
     expect(describeCalendarSpan(36, 12)).toBe('3 years');
     expect(describeCalendarSpan(6, 12)).toBe('6 months');
     expect(describeCalendarSpan(100, DEFAULT_YEAR_LENGTH_TICKS)).toBe('under a month');
-    expect(describeCalendarSpan(700, DEFAULT_YEAR_LENGTH_TICKS)).toBe('2 months');
+    expect(describeCalendarSpan(900, DEFAULT_YEAR_LENGTH_TICKS)).toBe('2 months');
   });
 
   it('normalises junk year lengths', () => {
@@ -121,7 +126,7 @@ describe('calendar pacing on a world (production default)', () => {
     CALENDAR_DEFAULTS.yearLengthTicks = realSetupDefault;
   });
 
-  it('new worlds use the 90 minute year; the date barely moves while the pace clock runs at 12 ticks a year', () => {
+  it('new worlds use the 2 hour year; the date barely moves while the pace clock runs at 12 ticks a year', () => {
     const w = freshWorld();
     // freshWorld's base was built under the classic test default; a new world now gets the real default.
     expect(new WorldState('living_pantheon', 7, true).yearLengthTicks).toBe(DEFAULT_YEAR_LENGTH_TICKS);
@@ -147,8 +152,8 @@ describe('calendar pacing on a world (production default)', () => {
   it('rolls seasons and the year at the calendar boundaries and re-renders once per season change', () => {
     const w = freshWorld();
     w.setYearLengthTicks(DEFAULT_YEAR_LENGTH_TICKS);
-    w.calendarTick = 997; // two ticks before Summer
-    w.month = monthForCalendarTick(997, DEFAULT_YEAR_LENGTH_TICKS);
+    w.calendarTick = 1330; // two ticks before Summer
+    w.month = monthForCalendarTick(1330, DEFAULT_YEAR_LENGTH_TICKS);
     const v0 = w.renderFullDirtyVersion;
     w.stepWorldTick();
     expect(w.season).toBe('Spring');
@@ -183,7 +188,7 @@ describe('calendar pacing on a world (production default)', () => {
     expect([w.paceYear, w.paceMonth, w.totalTicks]).toEqual(pace);
   });
 
-  it('saves the setting and both clocks; old saves load on the 90 minute default with their year as the pace clock', () => {
+  it('saves the setting and both clocks; old saves load on the 2 hour default with their year as the pace clock', () => {
     const w = freshWorld();
     w.setYearLengthTicks(1332);
     w.setCalendarDate(5, 10);
@@ -260,7 +265,7 @@ describe('calendar pacing on a world (production default)', () => {
     expect([w.year, w.month]).toEqual([2, 4]);
   });
 
-  it('the showcase starts in Summer of Year 42 on the 90 minute calendar, with the pace clock at Year 42', async () => {
+  it('the showcase starts in Summer of Year 42 on the 2 hour calendar, with the pace clock at Year 42', async () => {
     const { createShowcaseMetropolis } = await import('../sim/showcaseCity.ts');
     const s = createShowcaseMetropolis();
     expect(s.yearLengthTicks).toBe(DEFAULT_YEAR_LENGTH_TICKS);
@@ -382,7 +387,7 @@ describe('calendar pacing review fixes (docs/reviews/calendar-pacing-review.md)'
         }
       }
     }
-    // On a world: the last tick of Spring at 90 min stays in Spring on Classic (it used to round into Summer).
+    // On a world: the last tick of Spring at 2 h stays in Spring on Classic (it used to round into Summer).
     const w = new WorldState('living_pantheon', 7, true);
     w.setYearLengthTicks(DEFAULT_YEAR_LENGTH_TICKS);
     w.setCalendarDate(1, 3);
@@ -421,7 +426,7 @@ describe('calendar pacing review fixes (docs/reviews/calendar-pacing-review.md)'
     a.restoreFromSnapshot(copy(), true);
     expect(a.yearLengthTicks).toBe(DEFAULT_YEAR_LENGTH_TICKS);
 
-    // The player picked 30 min: loading the 90 min save runs on 30 min, same date and season, same pace clock.
+    // The player picked 30 min: loading the 2 h save runs on 30 min, same date and season, same pace clock.
     setYearLengthPreference(1332);
     expect(CALENDAR_DEFAULTS.playerYearLengthTicks).toBe(1332);
     const b = new WorldState('living_pantheon', 7, true);

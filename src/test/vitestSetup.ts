@@ -32,7 +32,7 @@
 import { afterEach } from 'vitest';
 import { CALENDAR_DEFAULTS, CLASSIC_YEAR_TICKS } from '../sim/calendar.ts';
 
-// Calendar pacing (docs/features/calendar-pacing.md): the game defaults to a ~90 minute calendar year, but the
+// Calendar pacing (docs/features/calendar-pacing.md): the game defaults to a ~2 hour calendar year, but the
 // existing tests were written against the old one-month-per-tick calendar (12 ticks = 1 year, a season every 3
 // ticks). Worlds built in tests get that classic calendar unless a test asks otherwise; with it the simulation runs
 // tick for tick as it did before calendar pacing. calendarPacing.test.ts covers the real default.

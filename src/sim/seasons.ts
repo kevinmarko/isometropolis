@@ -31,6 +31,37 @@ const SEASONAL_MODIFIERS: Record<Season, SeasonModifiers> = {
   },
 };
 
+/** Share of winters that bring snow; the rest are mild, cold and frosty with rain instead. */
+export const SNOWY_WINTER_CHANCE = 0.55;
+
+/**
+ * Whether the winter of calendar year `winterYear` is a snowy one. Pure and deterministic: a hash of the world's seed
+ * and the year, never Math.random. Visual only (snowfall, snow cover, white terrain and roof caps); Winter's gameplay
+ * modifiers above do not read it.
+ *
+ * One key per winter: the calendar year starts in Spring, so Winter (months 10-12) never straddles a year boundary and
+ * `winterYear` is simply the visible year it falls in. The build-up in late Autumn is the same year's winter; the melt
+ * in early Spring belongs to the previous year's (see `winterYearAt`).
+ */
+export function isSnowyWinter(seed: number, winterYear: number): boolean {
+  let h = (Math.imul((seed | 0) ^ 0x9e3779b9, 0x85ebca6b) + Math.imul(Math.floor(winterYear) | 0, 0xc2b2ae35)) | 0;
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296 < SNOWY_WINTER_CHANCE;
+}
+
+/**
+ * Which winter the current moment belongs to: the second half of the year (Autumn build-up and Winter) is this year's
+ * winter, the first half (the early-Spring melt) is last year's. Switches exactly at the Summer to Autumn boundary, so it
+ * only ever changes together with a season change.
+ */
+export function winterYearAt(year: number, yearFrac: number): number {
+  return Number.isFinite(yearFrac) && yearFrac < 0.5 ? year - 1 : year;
+}
+
 export function getSeasonalModifiers(season: Season): SeasonModifiers {
   return { ...(SEASONAL_MODIFIERS[season] ?? SEASONAL_MODIFIERS.Spring) };
 }

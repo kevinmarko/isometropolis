@@ -194,11 +194,13 @@ import {
   monthForCalendarTick,
   normalizeYearLengthTicks,
   rescaleCalendarTick,
+  SCENARIO_YEAR_LENGTH_TICKS,
   seasonForMonth,
   seasonProgress,
   ticksUntilPaceYear,
   yearFraction,
 } from './calendar.ts';
+import { isSnowyWinter, winterYearAt } from './seasons.ts';
 import {
   CONGESTION_TIER_DEFS,
   TRANSIT_SCHEDULE_ORDER,
@@ -505,7 +507,7 @@ export class WorldState implements WorldContext {
 
   public worldName = 'Aethelgard Pantheon';
   /**
-   * Visible calendar year and month (1..12): the HUD date. **Slow** (one year per `yearLengthTicks`, ~90 min at 1× by
+   * Visible calendar year and month (1..12): the HUD date. **Slow** (one year per `yearLengthTicks`, ~2 h at 1× by
    * default): read them only for labels and seasonal logic. Rules written in elapsed years read `paceYear` /
    * `paceMonth` below. The names are kept for saves and old code; see WorldContext.year in types.ts, sim/calendar.ts,
    * docs/features/calendar-pacing.md and the source guard in src/__tests__/calendarClockGuard.test.ts.
@@ -551,13 +553,20 @@ export class WorldState implements WorldContext {
    * `trimRenderDirtyTiles()`, every frame. A renderer that finds the base moved past its position (another renderer
    * trimmed, or `markAllRenderDirty` ran) has missed entries and takes its full path once. Nothing here depends on
    * the calendar: the list used to be cleared only on a season change.
+   * A tile already in the list is not pushed again, so a reader must trim in the same frame it reads (the renderers
+   * do): an entry it read but left in place would absorb a later re-mark of that tile.
    */
   public dirtyTileCoords: number[] = [];
   /** Stream position of `dirtyTileCoords[0]`; only grows. See `dirtyTileCoords`. */
   public dirtyTileSeqBase = 0;
   /** True when entries were dropped because the list was full; readers then take their full path. */
   public dirtyTileOverflow = false;
-  /** AD9: bumped by markTileDirty near el-rail tiles; the ramp fix-up (elRailRamps.ts) recomputes only on change. */
+  /** Per packed tile: the index in `dirtyTileCoords` of its last push (a hint for markTileDirty's duplicate check). */
+  private dirtyTileSlot: Uint16Array | null = null;
+  /**
+   * AD9: bumped by markTileDirty near el-rail tiles (unless `topology` is false); the ramp fix-up (elRailRamps.ts)
+   * recomputes only on change.
+   */
   public railTopologyVersion = 0;
   /** Bumped whenever a transit line is created, edited, recoloured, re-routed or deleted (renderers key caches on it). */
   public transitLinesVersion = 0;
@@ -609,12 +618,15 @@ export class WorldState implements WorldContext {
   private entityIdCounter = 1;
   private chronicleIdCounter = 1;
   private randFn: () => number;
+  /** The seed the world was created with. Feeds the visual-only snowy/mild winter pick (sim/seasons.ts). */
+  public worldSeed = 2026;
 
   /**
    * @param opts.rivals false starts a solo world: only the player's civilization, no computer civs (pure city
    *   building). Barbarian raids are separate and follow the Raids crisis switch.
    */
   constructor(preset: MapPreset = 'living_pantheon', seed = 2026, skipInit = false, opts: WorldOptions = {}) {
+    this.worldSeed = seed;
     this.randFn = mulberry32(seed);
     if (skipInit) {
       this.tiles = [];
@@ -1533,9 +1545,10 @@ export class WorldState implements WorldContext {
   public startScenario(scenarioId: ScenarioId): ActiveScenarioState {
     const def = SCENARIO_DEFS[scenarioId];
     const fresh = new WorldState(def.preset, def.seed);
-    const keepYearLength = this.yearLengthTicks;
     this.restoreFromSnapshot(fresh.toSnapshot(), true);
-    this.setYearLengthTicks(keepYearLength);
+    // Scenarios run on the Classic 12-tick year whatever the player's Calendar Pace is, so seasons cycle the way they
+    // did before calendar pacing and medals never depend on a stored preference.
+    this.setYearLengthTicks(SCENARIO_YEAR_LENGTH_TICKS);
     const sc = initScenarioOnWorld(this, scenarioId);
     recalculateTerritories(this);
     evaluateCitySystems(this);
@@ -2019,12 +2032,26 @@ export class WorldState implements WorldContext {
     return full;
   }
 
-  public markTileDirty(x: number, y: number): void {
+  /**
+   * Tells the renderers (and the caches keyed on `renderDirtyVersion`) that tile (x, y) changed. A tile already in
+   * `dirtyTileCoords` is not pushed again, so repeated marks between two trims take one entry. Pass
+   * `topology = false` for a change that cannot alter rail topology (power, shortage, bus-stop and tram flags): it
+   * then skips the `railTopologyVersion` bump that reopens the el-rail ramp gate (elRailRamps.ts).
+   */
+  public markTileDirty(x: number, y: number, topology = true): void {
     if (!inBounds(x, y)) return;
     this.renderDirtyVersion++;
-    if (touchesElRail(this.tiles, x, y)) this.railTopologyVersion++;
-    if (this.dirtyTileCoords.length < 512) {
-      this.dirtyTileCoords.push(y * MAP_SIZE + x);
+    if (topology && touchesElRail(this.tiles, x, y)) this.railTopologyVersion++;
+    const packed = y * MAP_SIZE + x;
+    const list = this.dirtyTileCoords;
+    const slots = (this.dirtyTileSlot ??= new Uint16Array(MAP_SIZE * MAP_SIZE));
+    // O(1) duplicate check. The slot is only a hint: it counts only if that entry of the current list still holds
+    // this tile, so trims, markAllRenderDirty, a restore or a replaced list never need to reset it.
+    const slot = slots[packed];
+    if (slot < list.length && list[slot] === packed) return;
+    if (list.length < 512) {
+      slots[packed] = list.length;
+      list.push(packed);
     } else {
       this.dirtyTileOverflow = true;
     }
@@ -2499,6 +2526,15 @@ export class WorldState implements WorldContext {
   /** 0..1 through the current calendar season (for gradual seasonal visuals). Pure: the renderer calls it per frame. */
   public getSeasonProgress(): number {
     return seasonProgress(this.effectiveCalendarTick(), this.yearLengthTicks);
+  }
+
+  /**
+   * Whether the winter this moment belongs to is a snowy one (visual only; see sim/seasons.ts). The one place the
+   * renderers read it: the Autumn build-up, Winter itself and the early-Spring melt all share one winter's answer, and it
+   * only changes together with a season change (Summer to Autumn).
+   */
+  public getSnowyWinter(): boolean {
+    return isSnowyWinter(this.worldSeed, winterYearAt(this.year, this.getYearFraction()));
   }
 
   /** 0..1 through the calendar year (0 = first day of Spring). Pure: the renderer calls it per frame. */
@@ -5670,6 +5706,7 @@ export class WorldState implements WorldContext {
       totalTicks: this.totalTicks,
       yearLengthTicks: this.yearLengthTicks,
       calendarTick: this.calendarTick,
+      worldSeed: this.worldSeed,
       paceYear: this.paceYear,
       paceMonth: this.paceMonth,
       faith: this.faith,
@@ -5842,11 +5879,12 @@ export class WorldState implements WorldContext {
   public restoreFromSnapshot(snap: WorldSnapshot, skipCityEval = false): void {
     this.worldName = snap.worldName ?? 'Restored World';
     this.year = snap.year ?? 1;
-    this.month = snap.month ?? 1;
+    this.month = typeof snap.month === 'number' && Number.isFinite(snap.month) ? snap.month : 1;
     this.totalTicks = snap.totalTicks ?? 0;
     // Calendar pacing. Saves from before it ran one calendar month per tick, so their year/month *are* the pace
-    // clock; the visible calendar resumes from the start of the saved month on the default (~90 min) year.
+    // clock; the visible calendar resumes from the start of the saved month on the default (~2 h) year.
     this.yearLengthTicks = normalizeYearLengthTicks(snap.yearLengthTicks, CALENDAR_DEFAULTS.yearLengthTicks);
+    if (typeof snap.worldSeed === 'number' && Number.isFinite(snap.worldSeed)) this.worldSeed = snap.worldSeed;
     this.paceYear = typeof snap.paceYear === 'number' && Number.isFinite(snap.paceYear) ? snap.paceYear : this.year;
     this.paceMonth =
       typeof snap.paceMonth === 'number' && snap.paceMonth >= 1 && snap.paceMonth <= CLASSIC_YEAR_TICKS
@@ -5855,8 +5893,10 @@ export class WorldState implements WorldContext {
     this.calendarTick = typeof snap.calendarTick === 'number' ? snap.calendarTick : -1;
     this.syncCalendarTickFromMonth();
     this.applyCalendarTick();
-    // The player's Calendar Pace choice wins over the save's (see CALENDAR_DEFAULTS.playerYearLengthTicks).
-    if (CALENDAR_DEFAULTS.playerYearLengthTicks !== null) this.setYearLengthTicks(CALENDAR_DEFAULTS.playerYearLengthTicks);
+    // The player's Calendar Pace choice wins over the save's (see CALENDAR_DEFAULTS.playerYearLengthTicks), except for
+    // a scenario world, which always runs on the Classic year.
+    if (snap.activeScenario) this.setYearLengthTicks(SCENARIO_YEAR_LENGTH_TICKS);
+    else if (CALENDAR_DEFAULTS.playerYearLengthTicks !== null) this.setYearLengthTicks(CALENDAR_DEFAULTS.playerYearLengthTicks);
     this.faith = snap.faith ?? 200;
     this.maxFaith = snap.maxFaith ?? 500;
     this.infiniteMana = Boolean(snap.infiniteMana);
@@ -6397,6 +6437,7 @@ export class WorldState implements WorldContext {
       totalTicks: this.totalTicks,
       yearLengthTicks: this.yearLengthTicks,
       calendarTick: this.calendarTick,
+      worldSeed: this.worldSeed,
       paceYear: this.paceYear,
       paceMonth: this.paceMonth,
       faith: this.faith,
