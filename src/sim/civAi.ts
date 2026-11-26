@@ -3059,6 +3059,13 @@ export const AI_GROWTH_CFG = {
   charterTowns: 2,
   charterGold: 25000,
   charterReserveGold: 5000,
+  /**
+   * Grand charters, for very rich civs: past the `charterTowns` ordinary charters, up to `grandCharterTowns` more
+   * towns at `grandCharterGold` × (grand charters already bought + 1), and only if the civ still holds its
+   * comfortable treasury (see aiComfortableTreasury) after paying. Lifts the ceiling from 7 towns to 10.
+   */
+  grandCharterTowns: 3,
+  grandCharterGold: 100000,
   /** Mercenaries (see hireAiMercenaries): per-tick hires, Gold per era per hire, Gold kept, ticks between news lines. */
   mercPerTick: 2,
   mercGoldPerEra: 350,
@@ -3086,6 +3093,15 @@ export const AI_GROWTH_CFG = {
   festivalGoldBase: 8000,
   festivalGoldPerPop: 4,
   festivalCooldownTicks: 60,
+  /**
+   * Grain imports: a computer civ whose food covers fewer than `grainRunwayTicks` ticks of eating buys up to one
+   * tick's eating of grain per tick at `grainGoldPerFood` Gold each, keeping `grainReserveGold`. One chronicle line
+   * per `grainNewsEvery` ticks. Big cities eat far more than their farms grow, so this is a sink with a use.
+   */
+  grainRunwayTicks: 60,
+  grainGoldPerFood: 3,
+  grainReserveGold: 10000,
+  grainNewsEvery: 60,
   /**
    * A site search that found nothing is trusted for this many ticks before that kind is searched again (any civ).
    * Planning runs every tick, and the coast / motorway / 2x2 landmark probes and a full town's wishes used to
@@ -3182,10 +3198,19 @@ export function aiTownCharterFee(halls: number, pop: number): number {
   const cfg = AI_GROWTH_CFG;
   if (halls < aiTownHallCap(pop, true)) return 0;
   const bought = halls - cfg.maxTownHalls;
-  if (bought < 0 || bought >= cfg.charterTowns) return Infinity;
+  if (bought < 0 || bought >= cfg.charterTowns + cfg.grandCharterTowns) return Infinity;
   // The town must still be justified by population, as if the free cap went on growing
   if (cfg.townHallBase + Math.floor(Math.max(0, pop) / cfg.popPerTownHall) <= halls) return Infinity;
+  if (bought >= cfg.charterTowns) return cfg.grandCharterGold * (bought - cfg.charterTowns + 1);
   return cfg.charterGold * (bought + 1);
+}
+
+/** Gold a computer civ must still hold after paying for its next town: more for a grand charter. */
+export function aiCharterReserve(halls: number, pop: number): number {
+  const cfg = AI_GROWTH_CFG;
+  return halls - cfg.maxTownHalls >= cfg.charterTowns
+    ? aiComfortableTreasury(pop)
+    : cfg.charterReserveGold;
 }
 
 /** Per-civ cap on people/army units. Computer civs scale with population and barracks; the player's is unchanged. */
@@ -3255,7 +3280,9 @@ export function chooseAiBuild(
     era >= 3 && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
   const charterFee = cpu ? aiTownCharterFee(have('town_hall', stat.halls), pop) : Infinity;
   const tallTowns =
-    cpu && (charterFee === 0 || civ.gold >= charterFee + AI_GROWTH_CFG.charterReserveGold);
+    cpu &&
+    (charterFee === 0 ||
+      civ.gold >= charterFee + aiCharterReserve(have('town_hall', stat.halls), pop));
 
   // A full town (see AiPlanOpts.crowded) founds a new one before anything else
   pick('town_hall', !!o.crowded && tallTowns && era >= 2);
@@ -3448,6 +3475,32 @@ export function hireAiMercenaries(
     }
   }
   return hired;
+}
+
+/** Tick of a civ's last "importing grain" chronicle line (transient; one line per `grainNewsEvery` ticks). */
+const grainNewsTick = new WeakMap<Civilization, number>();
+
+/**
+ * Grain imports (computer civs only, peace or war): when food covers fewer than `grainRunwayTicks` ticks of
+ * `eating`, buy up to one tick's eating of food for `grainGoldPerFood` Gold each, keeping `grainReserveGold`.
+ * Returns the food bought.
+ */
+export function buyAiGrain(ctx: WorldContext, civ: Civilization, eating: number): number {
+  const cfg = AI_GROWTH_CFG;
+  if (civ.id === ctx.chosenCivId || !civ.isAlive || !(eating > 0)) return 0;
+  const target = eating * cfg.grainRunwayTicks;
+  if (civ.food >= target) return 0;
+  const affordable = Math.floor((civ.gold - cfg.grainReserveGold) / cfg.grainGoldPerFood);
+  const qty = Math.floor(Math.min(eating, target - civ.food, affordable));
+  if (qty <= 0) return 0;
+  civ.food += qty;
+  civ.gold -= qty * cfg.grainGoldPerFood;
+  const last = grainNewsTick.get(civ);
+  if (last === undefined || ctx.totalTicks - last >= cfg.grainNewsEvery) {
+    grainNewsTick.set(civ, ctx.totalTicks);
+    ctx.addChronicle(`${civ.name} is importing grain to feed its cities.`, 'info', civ.capital ?? undefined);
+  }
+  return qty;
 }
 
 const BUDGET_DEPTS = ['roadsTransit', 'firePolice', 'educationHealth', 'utilities'] as const;
@@ -4345,6 +4398,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     );
     // Peacetime Gold sinks (computer civs: department budgets over 100%, Gold-paid festivals)
     stepAiPeacetimeSpending(ctx, civ);
+    buyAiGrain(ctx, civ, sys.foodConsumedPerTick ?? 0);
 
     // Autonomous Road & Utility Repair + Blueprint Planning (skipped for Chosen Civ only when Auto-Build is turned off)
     if (civ.id !== ctx.chosenCivId || civ.autoBuild) {

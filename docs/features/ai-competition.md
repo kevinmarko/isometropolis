@@ -41,6 +41,9 @@ None of it acts for the player's civ, apart from news written *to* the player.
   - The town must still be justified by population (`2 + pop / 900` must exceed the towns it has), and the civ keeps 5,000 Gold in reserve after paying.
   - A chronicle line reports it: "Azurea bought a royal charter for a new town (25,000 Gold)."
   - Effect on seed 2026: big civs reach ~17–18k pop by tick 400 instead of levelling off at ~13–15k.
+  - **Grand charters.** Past those 7, a very rich civ can buy up to 3 more towns (8th to 10th) for 100,000, 200,000 and 300,000 Gold. Population must still justify each one (a 10th town needs ~7,200 pop).
+    - The reserve is bigger too: after paying, the civ must still hold its whole comfortable treasury (`aiCharterReserve`, below), not just 5,000. So a grand charter only ever spends surplus Gold that the budget governor and festivals were not using anyway.
+    - Effect with grain imports, at tick 650: Sylvan buys an 8th town on seeds 7 and 99 and grows to 19.8k and 20.5k (from 17.6k and 18.3k), with its Gold down from 216k to 122k and from 186k to 91k. By tick 400 the new town is too new to show in population.
 - **Mercenaries (a Gold sink).** A computer civ at war, with more than 8,000 Gold, hires up to 2 soldiers, archers or cavalry per tick at its capital (`hireAiMercenaries`). Each costs 350 × era Gold.
   - They count against the same army cap and world unit cap as recruits, so they replace losses rather than growing armies without limit.
   - At most one "Azurea is hiring mercenaries for its war with Sylvan." line every 40 ticks.
@@ -55,6 +58,10 @@ None of it acts for the player's civ, apart from news written *to* the player.
   - Effect on seed 2026, tick 400 (no wars late in the run): Azurea 263k → 157k Gold, Sylvan 220k → 133k.
   - Population: unchanged or a little higher across 3 seeds (computer civs' total at tick 350: seed 7 29.6k → 29.6k, seed 99 29.5k → 30.5k).
     - One run stalled: seed 2026 Azurea at 13.6k instead of 16.7k. It wasn't the budget itself (site finding never reads it). Different Gold timing made Azurea buy both charter towns before tick 300, on cramped sites, and it ran out of building land. The 7-town limit (see Follow-ups) is the real ceiling.
+- **Grain imports (`buyAiGrain`).** When a computer civ's food covers fewer than 60 ticks of eating, it buys food for 3 Gold each, at most one tick's eating per tick, keeping 10,000 Gold in reserve. This runs in peace and war.
+  - Why: a 17k city eats ~770 food a tick. Farms follow hunger (above), but they take time to build. Grain imports cover that gap, and they are a sink for a full civ's banked Gold: topping up a 17k city's whole deficit costs up to ~2,300 Gold a tick.
+  - At most one "Azurea is importing grain to feed its cities." chronicle line every 60 ticks. Never for the player's civ.
+  - Effect: on seed 7 without it, Sylvan's food fell to 3k by tick 650 (one bad harvest from starving); with it, 54k. Seed 99 Azurea: 13k → 38k. Tick cost unchanged (median 405–435 ms at tick 600–650 in both).
 - **Bigger armies, and a fixed unit cap.**
   - Per-civ army cap is `34 + 8×era + pop/80 (≤ 40) + 2 per barracks`, hard-capped at 80.
   - The world cap of 240 now counts only civ-owned, non-vehicle units. The old check counted ~80 wildlife and traffic vehicles, so it was full by tick ~30 and no civ could ever replace a loss. That is also why wars never had consequences.
@@ -208,7 +215,7 @@ The game runs one world tick every 1.35 s at 1×, 0.68 s at 2× and 0.34 s at 3�
 ## Knobs
 
 - **AI food:** `foodRunwayTicks`, `popPerHungryFarm` and `maxHungryFarms` in `AI_GROWTH_CFG`.
-- **Gold sinks:** `charterTowns`, `charterGold` and `charterReserveGold` (town charters); `mercPerTick`, `mercGoldPerEra`, `mercReserveGold` and `mercNewsEvery` (mercenaries), all in `AI_GROWTH_CFG`.
+- **Gold sinks:** `charterTowns`, `charterGold` and `charterReserveGold` (town charters); `grandCharterTowns` and `grandCharterGold` (grand charters); `grainRunwayTicks`, `grainGoldPerFood`, `grainReserveGold` and `grainNewsEvery` (grain imports); `mercPerTick`, `mercGoldPerEra`, `mercReserveGold` and `mercNewsEvery` (mercenaries), all in `AI_GROWTH_CFG`.
 - **Peacetime spending:** `treasuryBaseGold` and `treasuryGoldPerPop` (the comfortable treasury); `budgetEvery`, `budgetStep`, `budgetMax` and `budgetRaiseMult` (the governor); `festivalTriggerMult`, `festivalGoldBase`, `festivalGoldPerPop` and `festivalCooldownTicks` (grand festivals), all in `AI_GROWTH_CFG`.
 - **AI too strong or too weak:** the `scale` table and `popPer*` values in `AI_GROWTH_CFG` (bigger numbers mean fewer services per person, so less growth), and `doubleBuildGold` / `tripleBuildGold`.
 - **More or fewer wars:** `declareThreshold`, `declareChance`, `rivalFocusGain`, and `doctrineGainMult` in `AI_RIVALRY_CFG`.
@@ -223,5 +230,6 @@ The game runs one world tick every 1.35 s at 1×, 0.68 s at 2× and 0.34 s at 3�
 - Naval: only one sea war in the runs measured (`twin_continents`, seed 2026), and it failed. Larger landing forces, or escorts that wait for the transports, would make it a real threat.
 - Naval: bought transports stay in the navy after the war. Scrap them, or count them against the fleet cap.
 - Tick cost: `evaluateCitySystems` still runs twice per tick, once before and once after civ growth (~2×60 ms), and its first full-map pass is the largest part. Next options, in order: skip or narrow the second run when growth changed no tiles, make the pass incremental, or move the macro tick to a worker if 3× speed needs more headroom.
-- Population now levels off at ~17–18k with 7 towns (5 free plus 2 chartered). Letting towns build taller would lift it further; tried "redevelop small homes into apartments" and "modernise old buildings", but neither changed anything (few small homes are left, and modernisation already happens for free).
-- Gold: the peacetime sinks above cut big civs' piles by ~40% at tick 400 (to ~130–160k), but a civ whose towns are all full still banks some 1,500 Gold a tick, because income is floored at +0.2 and the budget can only absorb up to ~860. Next steps: let a full civ buy grain or found an overseas colony, and lift the 7-town limit for very rich civs.
+- Population now reaches ~20k with 8 towns by tick 650. A civ needs a lot of Gold to get past 8 (200k for the 9th on top of its treasury), so in 650 ticks none has. Letting towns build taller would lift the ceiling further; tried "redevelop small homes into apartments" and "modernise old buildings", but neither changed anything (few small homes are left, and modernisation already happens for free).
+- Seed 99 Azurea stops at exactly 14,103 pop with 7 towns, with or without grand charters and grain, from about tick 400. Its 13k–38k food and 116k Gold rule out hunger and money. Likely housing land around its towns; worth a site-finder trace like the one in "Peacetime spending".
+- Gold: grand charters and grain take a further 40–50% off the biggest piles by tick 650 (to ~90–120k). A full civ still banks Gold between purchases. An overseas colony (a town on another island, via the naval transports) is the remaining sink idea.
