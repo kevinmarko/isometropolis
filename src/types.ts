@@ -1575,7 +1575,8 @@ export interface WorldContext {
   spawnEffect(effect: Omit<VisualEffect, 'id'>): void;
   spawnUnit(unit: Omit<UnitAgent, 'id'>): UnitAgent;
   destroyStructureAt(x: number, y: number, leaveRuins?: boolean): void;
-  markTileDirty?(x: number, y: number): void;
+  /** `topology: false` (internal): the change cannot alter rail topology, so skip the el-rail ramp gate bump. */
+  markTileDirty?(x: number, y: number, topology?: boolean): void;
   recalculatePopAndCap(): void;
   previewToolDetails?(tool: ToolId, coords: Coord[]): ToolPreviewDetails;
   resolveCivicDilemma?(dilemmaId: string, choiceId: string): boolean | void;

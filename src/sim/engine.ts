@@ -545,13 +545,20 @@ export class WorldState implements WorldContext {
    * `trimRenderDirtyTiles()`, every frame. A renderer that finds the base moved past its position (another renderer
    * trimmed, or `markAllRenderDirty` ran) has missed entries and takes its full path once. Nothing here depends on
    * the calendar: the list used to be cleared only on a season change.
+   * A tile already in the list is not pushed again, so a reader must trim in the same frame it reads (the renderers
+   * do): an entry it read but left in place would absorb a later re-mark of that tile.
    */
   public dirtyTileCoords: number[] = [];
   /** Stream position of `dirtyTileCoords[0]`; only grows. See `dirtyTileCoords`. */
   public dirtyTileSeqBase = 0;
   /** True when entries were dropped because the list was full; readers then take their full path. */
   public dirtyTileOverflow = false;
-  /** AD9: bumped by markTileDirty near el-rail tiles; the ramp fix-up (elRailRamps.ts) recomputes only on change. */
+  /** Per packed tile: the index in `dirtyTileCoords` of its last push (a hint for markTileDirty's duplicate check). */
+  private dirtyTileSlot: Uint16Array | null = null;
+  /**
+   * AD9: bumped by markTileDirty near el-rail tiles (unless `topology` is false); the ramp fix-up (elRailRamps.ts)
+   * recomputes only on change.
+   */
   public railTopologyVersion = 0;
   /** Bumped whenever a transit line is created, edited, recoloured, re-routed or deleted (renderers key caches on it). */
   public transitLinesVersion = 0;
@@ -2006,12 +2013,26 @@ export class WorldState implements WorldContext {
     return full;
   }
 
-  public markTileDirty(x: number, y: number): void {
+  /**
+   * Tells the renderers (and the caches keyed on `renderDirtyVersion`) that tile (x, y) changed. A tile already in
+   * `dirtyTileCoords` is not pushed again, so repeated marks between two trims take one entry. Pass
+   * `topology = false` for a change that cannot alter rail topology (power, shortage, bus-stop and tram flags): it
+   * then skips the `railTopologyVersion` bump that reopens the el-rail ramp gate (elRailRamps.ts).
+   */
+  public markTileDirty(x: number, y: number, topology = true): void {
     if (!inBounds(x, y)) return;
     this.renderDirtyVersion++;
-    if (touchesElRail(this.tiles, x, y)) this.railTopologyVersion++;
-    if (this.dirtyTileCoords.length < 512) {
-      this.dirtyTileCoords.push(y * MAP_SIZE + x);
+    if (topology && touchesElRail(this.tiles, x, y)) this.railTopologyVersion++;
+    const packed = y * MAP_SIZE + x;
+    const list = this.dirtyTileCoords;
+    const slots = (this.dirtyTileSlot ??= new Uint16Array(MAP_SIZE * MAP_SIZE));
+    // O(1) duplicate check. The slot is only a hint: it counts only if that entry of the current list still holds
+    // this tile, so trims, markAllRenderDirty, a restore or a replaced list never need to reset it.
+    const slot = slots[packed];
+    if (slot < list.length && list[slot] === packed) return;
+    if (list.length < 512) {
+      slots[packed] = list.length;
+      list.push(packed);
     } else {
       this.dirtyTileOverflow = true;
     }
