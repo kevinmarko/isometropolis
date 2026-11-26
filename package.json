@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "perf:bench": "node tools/perfbench.mjs",
     "test:fast": "vitest run --project fast"
   },
   "dependencies": {

@@ -33,6 +33,7 @@ import {
 } from './aiNaval.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { subjugateVassal } from './warfare.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 import {
   AiRivalryState,
   AiWarRecord,
@@ -846,6 +847,25 @@ function proposePeaceToPlayer(
 }
 
 /**
+ * Ends every war an AI declared on the player (AI-side war record with `aggressor`), as a treaty with the usual
+ * truce. Called when "AI wars on you" is switched off. Wars the player declared, and AI-vs-AI wars, are untouched.
+ * Returns how many wars ended.
+ */
+export function endAiWarsOnPlayer(ctx: WorldContext): number {
+  const player = ctx.getCiv(ctx.chosenCivId);
+  if (!player || !player.isAlive) return 0;
+  let ended = 0;
+  for (const ai of ctx.civs) {
+    if (ai.id === player.id || !ai.isAlive) continue;
+    if (ai.relations[player.id] !== 'war' && player.relations[ai.id] !== 'war') continue;
+    if (!ai.aiRivalry?.wars[player.id]?.aggressor) continue;
+    makeAiPeace(ctx, ai, player, null);
+    ended++;
+  }
+  return ended;
+}
+
+/**
  * Does an AI that declared war on the player accept a peace offer (a gift or envoy) right now? Wars the player
  * started, or that the AI did not start, are not gated. Otherwise the AI accepts when it is exhausted
  * (`peaceExhaustion`) or outmatched (`peaceStrengthRatio`) and the war has run `minWarTicks`, or when `offerGold`
@@ -953,6 +973,8 @@ function considerDeclaration(
   if (civ.doctrine === 'peaceful' || civ.vassalOf != null) return null;
   if (ctx.totalTicks < cfg.minWarTick || civ.era < cfg.minWarEra) return null;
   const playerGrace = ctx.totalTicks < cfg.newGamePlayerGraceTick;
+  // "AI wars on you" switched off in Crisis settings: the player is never a candidate (like the new-game grace).
+  const playerOffLimits = playerGrace || !isCrisisEnabled(ctx, 'aiWars');
   if (!civ.capital) return null;
   for (const other of ctx.civs) {
     if (other.id !== civ.id && other.isAlive && civ.relations[other.id] === 'war') return null; // one war at a time
@@ -966,7 +988,7 @@ function considerDeclaration(
   for (const other of ctx.civs) {
     if (other.id === civ.id || !other.isAlive || isVassalPair(civ, other)) continue;
     if (civ.cities.length === 0 || other.cities.length === 0) continue;
-    if (playerGrace && other.id === ctx.chosenCivId) continue;
+    if (playerOffLimits && other.id === ctx.chosenCivId) continue;
     const rel = civ.relations[other.id] ?? 'neutral';
     if (rel !== 'neutral' && rel !== 'trade') continue;
     if (ctx.totalTicks < (state.truceUntil[other.id] ?? 0)) continue;

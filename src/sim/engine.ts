@@ -153,7 +153,8 @@ import {
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
 import { withCanonicalTileShape } from './tileShape.ts';
 import { stepUnitsRealtime } from './units.ts';
-import { aiAcceptsPeaceOffer, cloneAiRivalryState } from './aiRivalry.ts';
+import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
+import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
 import {
   CONGESTION_TIER_DEFS,
   TRANSIT_SCHEDULE_ORDER,
@@ -222,6 +223,7 @@ import {
   VictoryProgress,
   VictoryRecord,
   WarfarePacingMode,
+  CrisisSettings,
   WarRelicId,
   WarRelicState,
   WeatherCell,
@@ -487,6 +489,8 @@ export class WorldState implements WorldContext {
   public relics: WarRelicState[] = createInitialWarRelics();
   public invasions: InvasionEvent[] = [];
   public warfarePacingMode: WarfarePacingMode = 'dynamic_tension';
+  /** Player crisis switches (relaxed mode). Defaults to everything on; see crisisSettings.ts. */
+  public crisisSettings: CrisisSettings = createDefaultCrisisSettings();
   public worldTension: WorldTensionReport | undefined;
   public pendingScoutAlert: ScoutWarningAlert | null = null;
   public lastScoutResolvedTick: number | undefined;
@@ -1032,6 +1036,63 @@ export class WorldState implements WorldContext {
     this.newsFeed = generateCityHeadlines(this);
     this.markAllRenderDirty();
     return this.warfarePacingMode;
+  }
+
+  public getCrisisSettings(): CrisisSettings {
+    return { ...this.crisisSettings };
+  }
+
+  /**
+   * Update the crisis switches. Turning a crisis off takes effect at once: a pending scout alert stands down,
+   * wars an AI declared on the player end in a treaty, lingering plague clears, a pending Council Crisis is
+   * dropped, and city systems are re-evaluated so grid, water and supply penalties lift this tick.
+   */
+  public setCrisisSettings(patch: Partial<CrisisSettings>): CrisisSettings {
+    const prev = this.crisisSettings;
+    const next = normalizeCrisisSettings({ ...prev, ...patch });
+    this.crisisSettings = next;
+    const wasOn = (k: (typeof CRISIS_KINDS)[number]) => isCrisisEnabled({ crisisSettings: prev }, k);
+    const turnedOff = CRISIS_KINDS.filter((k) => wasOn(k) && !isCrisisEnabled(this, k));
+    const chosen = this.getChosenCiv();
+
+    if (turnedOff.includes('raids') && this.pendingScoutAlert) {
+      this.pendingScoutAlert = null;
+      this.lastScoutResolvedTick = this.totalTicks;
+    }
+    if (turnedOff.includes('aiWars')) {
+      endAiWarsOnPlayer(this);
+    }
+    if (turnedOff.includes('disasters')) {
+      for (let y = 0; y < this.tiles.length; y++) {
+        const row = this.tiles[y];
+        for (let x = 0; x < row.length; x++) {
+          if (row[x].plagueTimer > 0) row[x].plagueTimer = 0;
+        }
+      }
+      if (this.pendingDilemmas.some((d) => d.isCrisis)) {
+        this.pendingDilemmas = this.pendingDilemmas.filter((d) => !d.isCrisis);
+        this.activeDilemma = this.pendingDilemmas[0] ?? null;
+      }
+    }
+
+    const changed = CRISIS_KINDS.some((k) => wasOn(k) !== isCrisisEnabled(this, k));
+    if (changed) {
+      evaluateCitySystems(this, { reuseBorders: true });
+      this.worldTension = evaluateWorldTension(this);
+      const offCount = CRISIS_KINDS.filter((k) => !isCrisisEnabled(this, k)).length;
+      this.addChronicle(
+        offCount === CRISIS_KINDS.length
+          ? '🌿 Crises off — relaxed mode: no blackouts, stockouts, raids, AI wars on you or plagues.'
+          : offCount > 0
+            ? `🌿 Crisis settings updated: ${offCount} of ${CRISIS_KINDS.length} crisis types are off.`
+            : '⚠️ All crises are back on.',
+        'info',
+        chosen?.capital ?? undefined
+      );
+      this.newsFeed = generateCityHeadlines(this);
+      this.markAllRenderDirty();
+    }
+    return this.getCrisisSettings();
   }
 
   public hasRealmStructure(civId: number, structures: readonly StructureType[]): boolean {
@@ -2078,9 +2139,11 @@ export class WorldState implements WorldContext {
     const entry = this.undoStack.pop();
     if (!entry) return { restored: false };
     const preservedAutoBuild = new Map(this.civs.map((c) => [c.id, c.autoBuild]));
+    const preservedCrisis = { ...this.crisisSettings };
     this.redoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
     if (this.redoStack.length > this.maxHistory) this.redoStack.shift();
     this.restoreFromSnapshot(entry.snapshot);
+    this.crisisSettings = preservedCrisis;
     for (const c of this.civs) {
       const saved = preservedAutoBuild.get(c.id);
       if (typeof saved === 'boolean') c.autoBuild = saved;
@@ -2092,9 +2155,11 @@ export class WorldState implements WorldContext {
     const entry = this.redoStack.pop();
     if (!entry) return { restored: false };
     const preservedAutoBuild = new Map(this.civs.map((c) => [c.id, c.autoBuild]));
+    const preservedCrisis = { ...this.crisisSettings };
     this.undoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
     if (this.undoStack.length > this.maxHistory) this.undoStack.shift();
     this.restoreFromSnapshot(entry.snapshot);
+    this.crisisSettings = preservedCrisis;
     for (const c of this.civs) {
       const saved = preservedAutoBuild.get(c.id);
       if (typeof saved === 'boolean') c.autoBuild = saved;
@@ -5384,6 +5449,7 @@ export class WorldState implements WorldContext {
       relics: this.relics.map((r) => ({ ...r })),
       invasions: this.invasions.map((inv) => ({ ...inv })),
       warfarePacingMode: this.warfarePacingMode,
+      crisisSettings: { ...this.crisisSettings },
       worldTension: this.worldTension ? { ...this.worldTension } : undefined,
       pendingScoutAlert: this.pendingScoutAlert ? { ...this.pendingScoutAlert } : null,
       lastScoutResolvedTick: this.lastScoutResolvedTick,
@@ -5714,6 +5780,8 @@ export class WorldState implements WorldContext {
       snap.warfarePacingMode && WARFARE_PACING_DEFS[snap.warfarePacingMode]
         ? snap.warfarePacingMode
         : 'dynamic_tension';
+    // Saves from before crisis settings have no field: everything stays on.
+    this.crisisSettings = normalizeCrisisSettings(snap.crisisSettings);
     this.pendingScoutAlert = snap.pendingScoutAlert ? { ...snap.pendingScoutAlert } : null;
     this.lastScoutResolvedTick = snap.lastScoutResolvedTick;
     this.lastInvasionEndTick = snap.lastInvasionEndTick;
@@ -5969,6 +6037,7 @@ export class WorldState implements WorldContext {
       relics: this.relics,
       invasions: this.invasions,
       warfarePacingMode: this.warfarePacingMode,
+      crisisSettings: { ...this.crisisSettings },
       worldTension: this.worldTension,
       pendingScoutAlert: this.pendingScoutAlert,
       lastScoutResolvedTick: this.lastScoutResolvedTick,

@@ -18,6 +18,7 @@ import {
   isMultiTilePrimary,
 } from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 
 const MAX_TILES = MAP_SIZE * MAP_SIZE;
 const LAYER_COUNT = 3; // 0 = Road/Street, 1 = Freight Rail, 2 = Canal/Maritime
@@ -42,6 +43,8 @@ const RAIL_BFS_QUEUE_BUF = new Int32Array(MAX_TILES);
 const WATER_ANCHOR_BUF = new Uint8Array(MAX_TILES);
 const HEAP_NODE_BUF = new Int32Array(MAX_NODES);
 const HEAP_COST_BUF = new Float64Array(MAX_NODES);
+const FLAG_BUF = new Uint8Array(MAX_TILES);
+const FLAG_STAMP_BUF = new Uint32Array(MAX_TILES);
 
 let stampCounter = 1;
 let supplyBuffersInUse = false;
@@ -54,6 +57,7 @@ function nextStamp(buf: Uint32Array): number {
     BYPASS_STAMP_BUF.fill(0);
     RAW_STAMP_BUF.fill(0);
     RAIL_COMP_STAMP_BUF.fill(0);
+    FLAG_STAMP_BUF.fill(0);
     buf.fill(0);
     stampCounter = 1;
   }
@@ -135,16 +139,11 @@ class FreightMinHeap {
 
 const SHARED_HEAP = new FreightMinHeap(HEAP_NODE_BUF, HEAP_COST_BUF);
 
-const DIRS_8: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [1, -1],
-  [1, 1],
-  [-1, 1],
-  [-1, -1],
-];
+// The 8 neighbour steps: 4 orthogonal first, then the diagonals (1,-1), (1,1), (-1,1), (-1,-1).
+const DIR_X: readonly number[] = [1, -1, 0, 0, 1, 1, -1, -1];
+const DIR_Y: readonly number[] = [0, 0, 1, -1, -1, 1, 1, -1];
+// `Tile.diagEdges` bit that allows each diagonal step (index = direction).
+const DIAG_BITS: readonly number[] = [0, 0, 0, 0, 1, 2, 4, 8];
 
 const ONEWAY_VECS: Record<CardinalDir8, readonly [number, number]> = {
   0: [0, -1],
@@ -310,131 +309,6 @@ function isMaritimeTransferAnchor(t: Tile | undefined, civId: number): boolean {
   );
 }
 
-function canStepRoadDirection(fromT: Tile, dx: number, dy: number): boolean {
-  const dir =
-    fromT.elevatedDeck?.kind === 'highway'
-      ? fromT.elevatedDeck.roadDir
-      : fromT.roadStyle === 'one_way'
-        ? fromT.roadDir
-        : undefined;
-  if (dir === undefined) return true;
-  const vec = ONEWAY_VECS[dir];
-  return !(dx === -vec[0] && dy === -vec[1]);
-}
-
-function collectBuildingRoadAccessIndices(
-  tiles: Tile[][],
-  w: number,
-  h: number,
-  b: Tile,
-  civId: number,
-  out: number[]
-): void {
-  out.length = 0;
-  const { w: mw, h: mh } = getMultiTileSize(b);
-  // Check 1-ring and 2-ring around building footprint without jumping across water or roads
-  for (let dy = -2; dy <= mh + 1; dy++) {
-    const ny = b.y + dy;
-    if (ny < 0 || ny >= h) continue;
-    const row = tiles[ny];
-    for (let dx = -2; dx <= mw + 1; dx++) {
-      const nx = b.x + dx;
-      if (nx < 0 || nx >= w) continue;
-      // Skip interior of footprint unless footprint itself is driveable
-      const inFootprint = dx >= 0 && dx < mw && dy >= 0 && dy < mh;
-      const nt = row[nx];
-      if (nt.ownerCivId !== null && nt.ownerCivId !== civId) continue;
-      if (!isDriveableFreightTile(nt)) continue;
-
-      if (!inFootprint) {
-        const distX = dx < 0 ? -dx : dx >= mw ? dx - mw + 1 : 0;
-        const distY = dy < 0 ? -dy : dy >= mh ? dy - mh + 1 : 0;
-        const cheb = Math.max(distX, distY);
-        if (cheb === 2) {
-          // Require dry non-road intermediate tile so we never jump across a 1-tile river or jammed road
-          const stepX = dx < 0 ? b.x - 1 : dx >= mw ? b.x + mw : nx;
-          const stepY = dy < 0 ? b.y - 1 : dy >= mh ? b.y + mh : ny;
-          const mid = tiles[stepY]?.[stepX];
-          if (
-            !mid ||
-            mid.elevation <= 0 ||
-            mid.terrain === 'lava' ||
-            isDriveableFreightTile(mid) ||
-            (mid.ownerCivId !== null && mid.ownerCivId !== civId)
-          ) {
-            continue;
-          }
-        } else if (distX === 1 && distY === 1) {
-          // Diagonal corner step: require at least one ortho neighbor to be dry land (don't leap diagonally across water)
-          const cX = dx < 0 ? b.x - 1 : b.x + mw;
-          const cY = dy < 0 ? b.y - 1 : b.y + mh;
-          const o1 = tiles[b.y]?.[cX];
-          const o2 = tiles[cY]?.[b.x];
-          const dry1 = Boolean(o1 && o1.elevation > 0 && o1.terrain !== 'lava');
-          const dry2 = Boolean(o2 && o2.elevation > 0 && o2.terrain !== 'lava');
-          if (!dry1 && !dry2) continue;
-        }
-      }
-
-      const idx = ny * w + nx;
-      if (!out.includes(idx)) out.push(idx);
-    }
-  }
-}
-
-function collectBuildingLayerAnchors(
-  tiles: Tile[][],
-  w: number,
-  h: number,
-  b: Tile,
-  civId: number,
-  activeRail: Uint8Array,
-  waterAnchor: Uint8Array,
-  railOut: number[],
-  waterOut: number[]
-): void {
-  railOut.length = 0;
-  waterOut.length = 0;
-  const { w: mw, h: mh } = getMultiTileSize(b);
-  for (let dy = -2; dy <= mh + 1; dy++) {
-    const ny = b.y + dy;
-    if (ny < 0 || ny >= h) continue;
-    const row = tiles[ny];
-    for (let dx = -2; dx <= mw + 1; dx++) {
-      const nx = b.x + dx;
-      if (nx < 0 || nx >= w) continue;
-      const distX = dx < 0 ? -dx : dx >= mw ? dx - mw + 1 : 0;
-      const distY = dy < 0 ? -dy : dy >= mh ? dy - mh + 1 : 0;
-      const cheb = Math.max(distX, distY);
-      const nt = row[nx];
-      const idx = ny * w + nx;
-
-      if (cheb === 2) {
-        const stepX = dx < 0 ? b.x - 1 : dx >= mw ? b.x + mw : nx;
-        const stepY = dy < 0 ? b.y - 1 : dy >= mh ? b.y + mh : ny;
-        const mid = tiles[stepY]?.[stepX];
-        if (!mid || mid.elevation <= 0 || mid.terrain === 'lava') continue;
-      }
-
-      if (activeRail[idx]) {
-        const allowRail =
-          cheb <= 1
-            ? nt.structure !== 'rail_bridge' && !nt.hasRailCrossing
-            : isRailTerminalStructure(nt.structure);
-        if (allowRail || isRailTerminalStructure(nt.structure)) {
-          if (!railOut.includes(idx)) railOut.push(idx);
-        }
-      }
-
-      if (waterAnchor[idx] && isMaritimeBargePassable(nt, civId)) {
-        if (!waterOut.includes(idx)) waterOut.push(idx);
-      } else if (cheb <= 1 && isMaritimeTransferAnchor(b, civId) && isMaritimeBargePassable(nt, civId)) {
-        if (!waterOut.includes(idx)) waterOut.push(idx);
-      }
-    }
-  }
-}
-
 function areBuildingsDirectlyAdjacent(a: Tile, b: Tile): boolean {
   const { w: aw, h: ah } = getMultiTileSize(a);
   const { w: bw, h: bh } = getMultiTileSize(b);
@@ -443,13 +317,1243 @@ function areBuildingsDirectlyAdjacent(a: Tile, b: Tile): boolean {
   return dx + dy <= 1;
 }
 
+// Per-tile freight predicates for one civ, evaluated at most once per tile per call (see `SupplyChainScratch.fl`).
+// Nothing they read (structure, owner, build progress, decks, traffic, terrain, blockade) changes during a call: the
+// only tile writes are `stockout`, `retailStock` and `landValue`.
+const F_OWNER_OK = 1; // ownerCivId is null or this civ
+const F_DRIVE = 2; // isDriveableFreightTile
+const F_JAM = 4; // isJammedFreightArterial
+const F_BARGE = 8; // isMaritimeBargePassable(t, civId)
+const F_TERM = 16; // isRailTerminalStructure(t.structure)
+const F_CLEAN_TRACK = 32; // rail_track without a level crossing
+
+function computeTileFlags(t: Tile, civId: number): number {
+  let f = 0;
+  if (t.ownerCivId === null || t.ownerCivId === civId) f |= F_OWNER_OK;
+  if (isDriveableFreightTile(t)) f |= F_DRIVE;
+  if (isJammedFreightArterial(t)) f |= F_JAM;
+  if (isMaritimeBargePassable(t, civId)) f |= F_BARGE;
+  if (isRailTerminalStructure(t.structure)) f |= F_TERM;
+  if (t.structure === 'rail_track' && !t.hasRailCrossing) f |= F_CLEAN_TRACK;
+  return f;
+}
+
+function relaxNode(
+  dist: Float64Array,
+  stamp: Uint32Array,
+  st: number,
+  heap: FreightMinHeap,
+  node: number,
+  cost: number
+): void {
+  const prev = stamp[node] === st ? dist[node] : INF_COST;
+  if (cost + 1e-6 < prev) {
+    stamp[node] = st;
+    dist[node] = cost;
+    heap.push(node, cost);
+  }
+}
+
 export interface SupplyChainScanHints {
   civOwnedTiles?: ReadonlyArray<Tile>;
   unownedRailTiles?: ReadonlyArray<Tile>;
 }
 
+/**
+ * Buffers and per-call state for {@link evaluateSpatialSupplyChain}. One module instance is reused across calls; a
+ * nested (re-entrant) call gets its own. Holding the state on an object keeps the hot Dijkstra loops free of
+ * per-call closures and the per-call arrays reusable.
+ */
+class SupplyChainScratch {
+  readonly roadDist: Float64Array;
+  readonly roadStamp: Uint32Array;
+  readonly multiDist: Float64Array;
+  readonly multiStamp: Uint32Array;
+  readonly bypassDist: Float64Array;
+  readonly bypassStamp: Uint32Array;
+  readonly rawDist: Float64Array;
+  readonly rawStamp: Uint32Array;
+  readonly activeRail: Uint8Array;
+  readonly railCompStamp: Uint32Array;
+  readonly railQueue: Int32Array;
+  readonly waterAnchor: Uint8Array;
+  readonly flags: Uint8Array;
+  readonly flagStamp: Uint32Array;
+  readonly heap: FreightMinHeap;
+
+  // Per-call state
+  tiles: Tile[][] = [];
+  w = 0;
+  h = 0;
+  totalTiles = 0;
+  civId = 0;
+  flagMark = 0;
+  enableMaritimeBargeLayer = false;
+  waterMinX = 0;
+  waterMaxX = 0;
+  waterMinY = 0;
+  waterMaxY = 0;
+  minAnchorX = 0;
+  maxAnchorX = 0;
+  minAnchorY = 0;
+  maxAnchorY = 0;
+  jammedFreightCorridors = 0;
+  activeSeaportHubCount = 0;
+  canalTileCount = 0;
+  maritimeEndpointCount = 0;
+  civHasAnyRail = false;
+
+  // Reused per-call lists (cleared at the start of each call)
+  readonly extractors: Tile[] = [];
+  readonly blockadedPorts: Tile[] = [];
+  readonly trueProcessors: Tile[] = [];
+  readonly bufferHubs: Tile[] = [];
+  readonly commercials: Tile[] = [];
+  readonly allOwnedIndustrials: Tile[] = [];
+  readonly allProcessors: Tile[] = [];
+  readonly primaryProducers: Tile[] = [];
+  readonly activeBufferHubs: Tile[] = [];
+  readonly fullSupplySeeds: Tile[] = [];
+  readonly bypassHubSeeds: Tile[] = [];
+  readonly railSeeds: number[] = [];
+  readonly scratchRoads: number[] = [];
+  readonly scratchRail: number[] = [];
+  readonly scratchWater: number[] = [];
+  readonly comRoads: number[] = [];
+  readonly comRail: number[] = [];
+  readonly comWater: number[] = [];
+  readonly comStockout: boolean[] = [];
+  readonly comBottleneck: boolean[] = [];
+  readonly comBypassed: boolean[] = [];
+  readonly comAccessScore: number[] = [];
+  readonly processorRawBlocked = new Set<Tile>();
+
+  constructor(shared: boolean, totalTiles: number) {
+    if (shared) {
+      this.roadDist = ROAD_DIST_BUF;
+      this.roadStamp = ROAD_STAMP_BUF;
+      this.multiDist = MULTI_DIST_BUF;
+      this.multiStamp = MULTI_STAMP_BUF;
+      this.bypassDist = BYPASS_DIST_BUF;
+      this.bypassStamp = BYPASS_STAMP_BUF;
+      this.rawDist = RAW_DIST_BUF;
+      this.rawStamp = RAW_STAMP_BUF;
+      this.activeRail = ACTIVE_RAIL_BUF;
+      this.railCompStamp = RAIL_COMP_STAMP_BUF;
+      this.railQueue = RAIL_BFS_QUEUE_BUF;
+      this.waterAnchor = WATER_ANCHOR_BUF;
+      this.flags = FLAG_BUF;
+      this.flagStamp = FLAG_STAMP_BUF;
+      this.heap = SHARED_HEAP;
+    } else {
+      const nodes = totalTiles * LAYER_COUNT;
+      this.roadDist = new Float64Array(totalTiles);
+      this.roadStamp = new Uint32Array(totalTiles);
+      this.multiDist = new Float64Array(nodes);
+      this.multiStamp = new Uint32Array(nodes);
+      this.bypassDist = new Float64Array(nodes);
+      this.bypassStamp = new Uint32Array(nodes);
+      this.rawDist = new Float64Array(nodes);
+      this.rawStamp = new Uint32Array(nodes);
+      this.activeRail = new Uint8Array(totalTiles);
+      this.railCompStamp = new Uint32Array(totalTiles);
+      this.railQueue = new Int32Array(totalTiles);
+      this.waterAnchor = new Uint8Array(totalTiles);
+      this.flags = new Uint8Array(totalTiles);
+      this.flagStamp = new Uint32Array(totalTiles);
+      this.heap = new FreightMinHeap(new Int32Array(nodes), new Float64Array(nodes));
+    }
+  }
+
+  /** Freight flags of tile `idx` (`t` must be the tile at `idx`), computed once per call. */
+  fl(idx: number, t: Tile): number {
+    if (this.flagStamp[idx] === this.flagMark) return this.flags[idx];
+    const f = computeTileFlags(t, this.civId);
+    this.flagStamp[idx] = this.flagMark;
+    this.flags[idx] = f;
+    return f;
+  }
+
+  markWaterAnchor(ax: number, ay: number): void {
+    this.waterAnchor[ay * this.w + ax] = 1;
+    if (ax < this.minAnchorX) this.minAnchorX = ax;
+    if (ax > this.maxAnchorX) this.maxAnchorX = ax;
+    if (ay < this.minAnchorY) this.minAnchorY = ay;
+    if (ay > this.maxAnchorY) this.maxAnchorY = ay;
+  }
+
+  markBargeRing(t: Tile): void {
+    const { tiles, w, h, civId } = this;
+    const { w: mw, h: mh } = getMultiTileSize(t);
+    for (let dy = -1; dy <= mh; dy++) {
+      const ny = t.y + dy;
+      if (ny < 0 || ny >= h) continue;
+      for (let dx = -1; dx <= mw; dx++) {
+        const nx = t.x + dx;
+        if (nx < 0 || nx >= w) continue;
+        if (isMaritimeBargePassable(tiles[ny][nx], civId)) {
+          this.markWaterAnchor(nx, ny);
+        }
+      }
+    }
+  }
+
+  visitCivOwnedTile(t: Tile): void {
+    const civId = this.civId;
+    if (isFreightRailTile(t, civId)) {
+      this.railSeeds.push(t.y * this.w + t.x);
+      this.civHasAnyRail = true;
+    }
+    if (!isStage3Commercial(t.structure) && t.stockout) {
+      t.stockout = false;
+    }
+    if (t.buildProgress < 80 || t.structure === 'none') return;
+
+    if (isRoadPassable(t) && isJammedFreightArterial(t)) {
+      this.jammedFreightCorridors++;
+    }
+
+    if (t.structure === 'canal' && !t.blockaded) {
+      this.canalTileCount++;
+      this.maritimeEndpointCount++;
+      this.markWaterAnchor(t.x, t.y);
+    }
+
+    if (isMultiTile(t) && !isMultiTilePrimary(t)) return;
+
+    const st = t.structure;
+    if (isStage1ExtractorOrPort(st)) {
+      if ((st === 'dock' || st === 'cargo_seaport') && t.blockaded) {
+        this.blockadedPorts.push(t);
+      } else {
+        this.extractors.push(t);
+        this.allOwnedIndustrials.push(t);
+        if (st === 'cargo_seaport' && !t.blockaded) {
+          this.activeSeaportHubCount++;
+        }
+      }
+      if ((st === 'dock' || st === 'cargo_seaport') && !t.blockaded) {
+        this.maritimeEndpointCount++;
+        this.markBargeRing(t);
+      }
+    } else if (isStage2TrueProcessor(st)) {
+      this.trueProcessors.push(t);
+      this.allOwnedIndustrials.push(t);
+    } else if (isStage2LogisticsBuffer(st)) {
+      this.bufferHubs.push(t);
+      this.allOwnedIndustrials.push(t);
+    } else if (isStage3Commercial(st)) {
+      this.commercials.push(t);
+    } else if (st === 'poseidon_harbor' && !t.blockaded) {
+      this.maritimeEndpointCount++;
+      this.markBargeRing(t);
+    }
+  }
+
+  /** Driveable tiles in the 1- and 2-ring around building `b` that freight can reach it from (each index once). */
+  collectBuildingRoadAccessIndices(b: Tile, out: number[]): void {
+    out.length = 0;
+    const { tiles, w, h } = this;
+    const { w: mw, h: mh } = getMultiTileSize(b);
+    // Check 1-ring and 2-ring around building footprint without jumping across water or roads
+    for (let dy = -2; dy <= mh + 1; dy++) {
+      const ny = b.y + dy;
+      if (ny < 0 || ny >= h) continue;
+      const row = tiles[ny];
+      for (let dx = -2; dx <= mw + 1; dx++) {
+        const nx = b.x + dx;
+        if (nx < 0 || nx >= w) continue;
+        // Skip interior of footprint unless footprint itself is driveable
+        const inFootprint = dx >= 0 && dx < mw && dy >= 0 && dy < mh;
+        const idx = ny * w + nx;
+        const f = this.fl(idx, row[nx]);
+        if ((f & F_OWNER_OK) === 0 || (f & F_DRIVE) === 0) continue;
+
+        if (!inFootprint) {
+          const distX = dx < 0 ? -dx : dx >= mw ? dx - mw + 1 : 0;
+          const distY = dy < 0 ? -dy : dy >= mh ? dy - mh + 1 : 0;
+          const cheb = Math.max(distX, distY);
+          if (cheb === 2) {
+            // Require dry non-road intermediate tile so we never jump across a 1-tile river or jammed road
+            const stepX = dx < 0 ? b.x - 1 : dx >= mw ? b.x + mw : nx;
+            const stepY = dy < 0 ? b.y - 1 : dy >= mh ? b.y + mh : ny;
+            if (stepX < 0 || stepX >= w || stepY < 0 || stepY >= h) continue;
+            const mid = tiles[stepY][stepX];
+            if (mid.elevation <= 0 || mid.terrain === 'lava') continue;
+            const mf = this.fl(stepY * w + stepX, mid);
+            if ((mf & F_DRIVE) !== 0 || (mf & F_OWNER_OK) === 0) continue;
+          } else if (distX === 1 && distY === 1) {
+            // Diagonal corner step: require at least one ortho neighbor to be dry land (don't leap diagonally across water)
+            const cX = dx < 0 ? b.x - 1 : b.x + mw;
+            const cY = dy < 0 ? b.y - 1 : b.y + mh;
+            const o1 = tiles[b.y]?.[cX];
+            const o2 = tiles[cY]?.[b.x];
+            const dry1 = Boolean(o1 && o1.elevation > 0 && o1.terrain !== 'lava');
+            const dry2 = Boolean(o2 && o2.elevation > 0 && o2.terrain !== 'lava');
+            if (!dry1 && !dry2) continue;
+          }
+        }
+
+        // The (dx, dy) loop visits each index once, so no duplicate check is needed.
+        out.push(idx);
+      }
+    }
+  }
+
+  /** Active-rail and barge anchors around building `b` (each index once per list). */
+  collectBuildingLayerAnchors(b: Tile, railOut: number[], waterOut: number[]): void {
+    railOut.length = 0;
+    waterOut.length = 0;
+    const { tiles, w, h, activeRail, waterAnchor } = this;
+    const bIsTransferAnchor = isMaritimeTransferAnchor(b, this.civId);
+    const { w: mw, h: mh } = getMultiTileSize(b);
+    for (let dy = -2; dy <= mh + 1; dy++) {
+      const ny = b.y + dy;
+      if (ny < 0 || ny >= h) continue;
+      const row = tiles[ny];
+      for (let dx = -2; dx <= mw + 1; dx++) {
+        const nx = b.x + dx;
+        if (nx < 0 || nx >= w) continue;
+        const distX = dx < 0 ? -dx : dx >= mw ? dx - mw + 1 : 0;
+        const distY = dy < 0 ? -dy : dy >= mh ? dy - mh + 1 : 0;
+        const cheb = Math.max(distX, distY);
+        const nt = row[nx];
+        const idx = ny * w + nx;
+
+        if (cheb === 2) {
+          const stepX = dx < 0 ? b.x - 1 : dx >= mw ? b.x + mw : nx;
+          const stepY = dy < 0 ? b.y - 1 : dy >= mh ? b.y + mh : ny;
+          const mid = tiles[stepY]?.[stepX];
+          if (!mid || mid.elevation <= 0 || mid.terrain === 'lava') continue;
+        }
+
+        if (activeRail[idx]) {
+          if (
+            isRailTerminalStructure(nt.structure) ||
+            (cheb <= 1 && nt.structure !== 'rail_bridge' && !nt.hasRailCrossing)
+          ) {
+            railOut.push(idx);
+          }
+        }
+
+        if ((waterAnchor[idx] || (cheb <= 1 && bIsTransferAnchor)) && (this.fl(idx, nt) & F_BARGE) !== 0) {
+          waterOut.push(idx);
+        }
+      }
+    }
+  }
+
+  /**
+   * 3-layer multi-modal Dijkstra from a list of seed buildings. Returns the stamp that marks this run's entries in
+   * `distArr`. With `stopAtCost` finite, the search stops once the cheapest open entry costs at least that much:
+   * every node whose final cost is below `stopAtCost` then has exactly the value a full run would give it, so only
+   * use it when the caller compares costs against `stopAtCost` and nothing else.
+   */
+  runMultiModalDijkstra(seeds: Tile[], distArr: Float64Array, stampArr: Uint32Array, stopAtCost = Infinity): number {
+    const st = nextStamp(stampArr);
+    const { tiles, w, h, totalTiles, activeRail, waterAnchor, heap, scratchRoads, scratchRail, scratchWater } = this;
+    const enableMaritime = this.enableMaritimeBargeLayer;
+    const { waterMinX, waterMaxX, waterMinY, waterMaxY } = this;
+    heap.reset();
+    const layer1Off = totalTiles;
+    const layer2Off = totalTiles * 2;
+
+    for (let si = 0; si < seeds.length; si++) {
+      const b = seeds[si];
+      this.collectBuildingRoadAccessIndices(b, scratchRoads);
+      for (let ri = 0; ri < scratchRoads.length; ri++) {
+        const rIdx = scratchRoads[ri];
+        const stepCost = (this.flags[rIdx] & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
+        relaxNode(distArr, stampArr, st, heap, rIdx, stepCost);
+      }
+      this.collectBuildingLayerAnchors(b, scratchRail, scratchWater);
+      for (let i = 0; i < scratchRail.length; i++) {
+        relaxNode(distArr, stampArr, st, heap, layer1Off + scratchRail[i], 1);
+      }
+      if (enableMaritime) {
+        for (let i = 0; i < scratchWater.length; i++) {
+          relaxNode(distArr, stampArr, st, heap, layer2Off + scratchWater[i], 1);
+        }
+      }
+    }
+
+    while (heap.size > 0) {
+      const curNode = heap.pop();
+      if (heap.lastPoppedCost >= stopAtCost) break;
+      const curCost = distArr[curNode];
+      if (heap.lastPoppedCost > curCost + 1e-5) continue;
+      const layer = curNode < layer1Off ? 0 : curNode < layer2Off ? 1 : 2;
+      const baseIdx = curNode - layer * totalTiles;
+      const cy = (baseIdx / w) | 0;
+      const cx = baseIdx - cy * w;
+      const ct = tiles[cy][cx];
+
+      if (layer === 0) {
+        // Street / Road Layer expansion
+        const ctFlags = this.fl(baseIdx, ct);
+        const ctDiag = ct.diagEdges ?? 0;
+        const dirLim = ctDiag === 0 ? 4 : 8;
+        const oneWayDir =
+          ct.elevatedDeck?.kind === 'highway'
+            ? ct.elevatedDeck.roadDir
+            : ct.roadStyle === 'one_way'
+              ? ct.roadDir
+              : undefined;
+        let backX = 2;
+        let backY = 2;
+        if (oneWayDir !== undefined) {
+          const vec = ONEWAY_VECS[oneWayDir];
+          backX = -vec[0];
+          backY = -vec[1];
+        }
+        for (let d = 0; d < dirLim; d++) {
+          if (d >= 4 && (ctDiag & DIAG_BITS[d]) === 0) continue;
+          const dx = DIR_X[d];
+          const dy = DIR_Y[d];
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nIdx = ny * w + nx;
+          const nf = this.fl(nIdx, tiles[ny][nx]);
+          if ((nf & F_OWNER_OK) === 0 || (nf & F_DRIVE) === 0) continue;
+          if (dx === backX && dy === backY) continue;
+          const stepCost = (nf & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
+          relaxNode(distArr, stampArr, st, heap, nIdx, curCost + stepCost);
+        }
+
+        // Transfer Layer 0 -> Layer 1 (Freight Rail) at stations/depots or uncongested trackside
+        const ctJammed = (ctFlags & F_JAM) !== 0;
+        for (let d = 0; d < 4; d++) {
+          const nx = cx + DIR_X[d];
+          const ny = cy + DIR_Y[d];
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nIdx = ny * w + nx;
+          const railHere = activeRail[nIdx] !== 0;
+          const waterHere = enableMaritime && waterAnchor[nIdx] !== 0;
+          if (!railHere && !waterHere) continue;
+          const nf = this.fl(nIdx, tiles[ny][nx]);
+          if (railHere) {
+            const isTerm = (nf & F_TERM) !== 0;
+            const isCleanTrackTransfer = !ctJammed && (nf & F_CLEAN_TRACK) !== 0;
+            if (isTerm || isCleanTrackTransfer) {
+              relaxNode(distArr, stampArr, st, heap, layer1Off + nIdx, curCost + (isTerm ? 1 : 2));
+            }
+          }
+          if (waterHere && (nf & F_BARGE) !== 0 && !ctJammed) {
+            relaxNode(distArr, stampArr, st, heap, layer2Off + nIdx, curCost + 1.5);
+          }
+        }
+        if (activeRail[baseIdx] && (ctFlags & F_TERM) !== 0) {
+          relaxNode(distArr, stampArr, st, heap, layer1Off + baseIdx, curCost + 1);
+        }
+        if (enableMaritime && waterAnchor[baseIdx] && (ctFlags & F_BARGE) !== 0) {
+          relaxNode(distArr, stampArr, st, heap, layer2Off + baseIdx, curCost + 1);
+        }
+      } else if (layer === 1) {
+        // Layer 1: Congestion-Free Freight Rail expansion
+        const ctFlags = this.fl(baseIdx, ct);
+        const ctTerm = (ctFlags & F_TERM) !== 0;
+        const ctCleanTrack = (ctFlags & F_CLEAN_TRACK) !== 0;
+        for (let d = 0; d < 4; d++) {
+          const nx = cx + DIR_X[d];
+          const ny = cy + DIR_Y[d];
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nIdx = ny * w + nx;
+          if (activeRail[nIdx]) {
+            relaxNode(distArr, stampArr, st, heap, layer1Off + nIdx, curCost + 0.5);
+          }
+          const nf = this.fl(nIdx, tiles[ny][nx]);
+          if ((nf & F_OWNER_OK) === 0) continue;
+          if ((nf & F_DRIVE) !== 0) {
+            const nJammed = (nf & F_JAM) !== 0;
+            const canAlight = ctTerm || (ctCleanTrack && !nJammed);
+            if (canAlight) {
+              relaxNode(distArr, stampArr, st, heap, nIdx, curCost + (nJammed ? JAMMED_STEP_COST : 1));
+            }
+          }
+        }
+        if ((ctFlags & F_DRIVE) !== 0 && ctTerm) {
+          const roadStep = (ctFlags & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
+          relaxNode(distArr, stampArr, st, heap, baseIdx, curCost + roadStep);
+        }
+      } else {
+        // Layer 2: Congestion-Free Canal & Maritime Barge expansion (bounded to anchor basin + margin)
+        const isCanalTile = ct.structure === 'canal' || ct.structure === 'drawbridge';
+        if (!isCanalTile && (cx < waterMinX || cx > waterMaxX || cy < waterMinY || cy > waterMaxY)) {
+          continue;
+        }
+        const anchorHere = waterAnchor[baseIdx] !== 0;
+        for (let d = 0; d < 4; d++) {
+          const nx = cx + DIR_X[d];
+          const ny = cy + DIR_Y[d];
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nIdx = ny * w + nx;
+          const nf = this.fl(nIdx, tiles[ny][nx]);
+          if ((nf & F_BARGE) !== 0) {
+            relaxNode(distArr, stampArr, st, heap, layer2Off + nIdx, curCost + 0.6);
+          }
+          if (anchorHere && (nf & F_DRIVE) !== 0 && (nf & F_OWNER_OK) !== 0) {
+            const roadStep = (nf & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
+            relaxNode(distArr, stampArr, st, heap, nIdx, curCost + roadStep);
+          }
+        }
+        if (anchorHere) {
+          const ctFlags = this.fl(baseIdx, ct);
+          if ((ctFlags & F_DRIVE) !== 0) {
+            const roadStep = (ctFlags & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
+            relaxNode(distArr, stampArr, st, heap, baseIdx, curCost + roadStep);
+          }
+        }
+      }
+    }
+
+    return st;
+  }
+
+  /**
+   * Best cost to building `target` on a computed 3-layer Dijkstra result. `roads`, `rail` and `water` are the
+   * target's road-access and layer-anchor indices (`roads` is ignored when `allowLayer0` is false).
+   */
+  queryMultiCostWithAccess(
+    target: Tile,
+    seeds: Tile[],
+    distArr: Float64Array,
+    stampArr: Uint32Array,
+    st: number,
+    allowLayer0: boolean,
+    roads: number[],
+    rail: number[],
+    water: number[]
+  ): number {
+    for (let i = 0; i < seeds.length; i++) {
+      if (seeds[i] === target) return 0;
+      if (allowLayer0 && areBuildingsDirectlyAdjacent(seeds[i], target)) return 1;
+    }
+    let best = INF_COST;
+    if (allowLayer0) {
+      for (let i = 0; i < roads.length; i++) {
+        const idx = roads[i];
+        if (stampArr[idx] === st && distArr[idx] < best) {
+          best = distArr[idx];
+        }
+      }
+    }
+    const layer1Off = this.totalTiles;
+    const layer2Off = this.totalTiles * 2;
+    for (let i = 0; i < rail.length; i++) {
+      const node = layer1Off + rail[i];
+      if (stampArr[node] === st && distArr[node] < best) {
+        best = distArr[node];
+      }
+    }
+    for (let i = 0; i < water.length; i++) {
+      const node = layer2Off + water[i];
+      if (stampArr[node] === st && distArr[node] < best) {
+        best = distArr[node];
+      }
+    }
+    return best;
+  }
+
+  queryMultiCostToBuilding(
+    target: Tile,
+    seeds: Tile[],
+    distArr: Float64Array,
+    stampArr: Uint32Array,
+    st: number
+  ): number {
+    for (let i = 0; i < seeds.length; i++) {
+      if (seeds[i] === target) return 0;
+      if (areBuildingsDirectlyAdjacent(seeds[i], target)) return 1;
+    }
+    this.collectBuildingRoadAccessIndices(target, this.scratchRoads);
+    this.collectBuildingLayerAnchors(target, this.scratchRail, this.scratchWater);
+    return this.queryMultiCostWithAccess(
+      target,
+      EMPTY_TILES,
+      distArr,
+      stampArr,
+      st,
+      true,
+      this.scratchRoads,
+      this.scratchRail,
+      this.scratchWater
+    );
+  }
+
+  /** Road-only Dijkstra (Layer 0 only, no rail, no canals, no warehouse peak buffering). */
+  runRoadOnlyDijkstra(seeds: Tile[]): number {
+    const { roadDist, roadStamp, tiles, w, h, heap, scratchRoads } = this;
+    const st = nextStamp(roadStamp);
+    heap.reset();
+
+    for (let si = 0; si < seeds.length; si++) {
+      this.collectBuildingRoadAccessIndices(seeds[si], scratchRoads);
+      for (let ri = 0; ri < scratchRoads.length; ri++) {
+        const rIdx = scratchRoads[ri];
+        relaxNode(roadDist, roadStamp, st, heap, rIdx, (this.flags[rIdx] & F_JAM) !== 0 ? JAMMED_STEP_COST : 1);
+      }
+    }
+
+    while (heap.size > 0) {
+      const cur = heap.pop();
+      const curCost = roadDist[cur];
+      if (heap.lastPoppedCost > curCost + 1e-5) continue;
+      const cy = (cur / w) | 0;
+      const cx = cur - cy * w;
+      const ct = tiles[cy][cx];
+      const ctDiag = ct.diagEdges ?? 0;
+      const dirLim = ctDiag === 0 ? 4 : 8;
+      const oneWayDir =
+        ct.elevatedDeck?.kind === 'highway'
+          ? ct.elevatedDeck.roadDir
+          : ct.roadStyle === 'one_way'
+            ? ct.roadDir
+            : undefined;
+      let backX = 2;
+      let backY = 2;
+      if (oneWayDir !== undefined) {
+        const vec = ONEWAY_VECS[oneWayDir];
+        backX = -vec[0];
+        backY = -vec[1];
+      }
+      for (let d = 0; d < dirLim; d++) {
+        if (d >= 4 && (ctDiag & DIAG_BITS[d]) === 0) continue;
+        const dx = DIR_X[d];
+        const dy = DIR_Y[d];
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nIdx = ny * w + nx;
+        const nf = this.fl(nIdx, tiles[ny][nx]);
+        if ((nf & F_OWNER_OK) === 0 || (nf & F_DRIVE) === 0) continue;
+        if (dx === backX && dy === backY) continue;
+        const stepCost = (nf & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
+        relaxNode(roadDist, roadStamp, st, heap, nIdx, curCost + stepCost);
+      }
+    }
+    return st;
+  }
+
+  queryRoadOnlyCostWithAccess(target: Tile, seeds: Tile[], st: number, roads: number[]): number {
+    for (let i = 0; i < seeds.length; i++) {
+      if (seeds[i] === target) return 0;
+      if (areBuildingsDirectlyAdjacent(seeds[i], target)) return 1;
+    }
+    let best = INF_COST;
+    const { roadStamp, roadDist } = this;
+    for (let i = 0; i < roads.length; i++) {
+      const idx = roads[i];
+      if (roadStamp[idx] === st && roadDist[idx] < best) {
+        best = roadDist[idx];
+      }
+    }
+    return best;
+  }
+
+  resetForCall(ctx: Pick<WorldContext, 'tiles'>, civId: number): void {
+    this.tiles = ctx.tiles;
+    this.h = ctx.tiles.length;
+    this.w = this.h > 0 ? ctx.tiles[0].length : 0;
+    this.totalTiles = this.w * this.h;
+    this.civId = civId;
+    this.flagMark = nextStamp(this.flagStamp);
+    this.minAnchorX = this.w;
+    this.maxAnchorX = -1;
+    this.minAnchorY = this.h;
+    this.maxAnchorY = -1;
+    this.jammedFreightCorridors = 0;
+    this.activeSeaportHubCount = 0;
+    this.canalTileCount = 0;
+    this.maritimeEndpointCount = 0;
+    this.civHasAnyRail = false;
+    this.extractors.length = 0;
+    this.blockadedPorts.length = 0;
+    this.trueProcessors.length = 0;
+    this.bufferHubs.length = 0;
+    this.commercials.length = 0;
+    this.allOwnedIndustrials.length = 0;
+    this.allProcessors.length = 0;
+    this.primaryProducers.length = 0;
+    this.activeBufferHubs.length = 0;
+    this.fullSupplySeeds.length = 0;
+    this.bypassHubSeeds.length = 0;
+    this.railSeeds.length = 0;
+    this.comStockout.length = 0;
+    this.comBottleneck.length = 0;
+    this.comBypassed.length = 0;
+    this.comAccessScore.length = 0;
+    this.processorRawBlocked.clear();
+    this.activeRail.fill(0, 0, this.totalTiles);
+    this.waterAnchor.fill(0, 0, this.totalTiles);
+  }
+
+  /** Drops tile references so a reused scratch does not keep an old world alive. */
+  releaseTiles(): void {
+    this.tiles = [];
+    this.extractors.length = 0;
+    this.blockadedPorts.length = 0;
+    this.trueProcessors.length = 0;
+    this.bufferHubs.length = 0;
+    this.commercials.length = 0;
+    this.allOwnedIndustrials.length = 0;
+    this.allProcessors.length = 0;
+    this.primaryProducers.length = 0;
+    this.activeBufferHubs.length = 0;
+    this.fullSupplySeeds.length = 0;
+    this.bypassHubSeeds.length = 0;
+    this.processorRawBlocked.clear();
+  }
+
+  evaluate(
+    ctx: Pick<WorldContext, 'tiles' | 'districts' | 'crisisSettings'>,
+    civ: Pick<Civilization, 'id' | 'era' | 'population'>,
+    scanHints: SupplyChainScanHints | undefined
+  ): SpatialSupplyChainReport {
+    const civId = civ.id;
+    // Supply-chain crises switched off: nothing stocks out and the civ-wide multiplier never drops below 1.
+    const supplyCrisesOn = isCrisisEnabled(ctx, 'supplyChain');
+    this.resetForCall(ctx, civId);
+    const { tiles, w, h, activeRail, railCompStamp, railQueue } = this;
+    const {
+      extractors,
+      blockadedPorts,
+      trueProcessors,
+      bufferHubs,
+      commercials,
+      allOwnedIndustrials,
+      railSeeds,
+    } = this;
+
+    // Pass 1: Scan civ's owned tiles (+ unowned rail bridges/tunnels) instead of 256x256 when hints are provided
+    const hintedOwned = scanHints?.civOwnedTiles;
+    if (hintedOwned) {
+      for (let i = 0; i < hintedOwned.length; i++) {
+        const t = hintedOwned[i];
+        if (t.ownerCivId === civId) this.visitCivOwnedTile(t);
+      }
+      const unownedRail = scanHints?.unownedRailTiles;
+      if (unownedRail && this.civHasAnyRail) {
+        for (let i = 0; i < unownedRail.length; i++) {
+          const t = unownedRail[i];
+          if (t.ownerCivId === null && isFreightRailTile(t, civId)) {
+            railSeeds.push(t.y * w + t.x);
+          }
+        }
+      }
+    } else {
+      for (let y = 0; y < h; y++) {
+        const row = tiles[y];
+        const rowBase = y * w;
+        for (let x = 0; x < w; x++) {
+          const t = row[x];
+          if (t.ownerCivId === null) {
+            if (t.stockout) t.stockout = false;
+            if (isFreightRailTile(t, civId)) {
+              railSeeds.push(rowBase + x);
+            }
+            continue;
+          }
+          if (t.ownerCivId === civId) {
+            this.visitCivOwnedTile(t);
+          }
+        }
+      }
+    }
+
+    if (!this.civHasAnyRail) {
+      railSeeds.length = 0;
+    }
+    this.enableMaritimeBargeLayer = this.maritimeEndpointCount >= 2 || this.canalTileCount >= 1;
+    this.waterMinX = Math.max(0, this.minAnchorX - 36);
+    this.waterMaxX = Math.min(w - 1, this.maxAnchorX + 36);
+    this.waterMinY = Math.max(0, this.minAnchorY - 36);
+    this.waterMaxY = Math.min(h - 1, this.maxAnchorY + 36);
+
+    // Identify active Freight Rail components (must include a rail terminal/depot or >= 2 rail track/bridge tiles)
+    const rCompMark = nextStamp(railCompStamp);
+    for (let i = 0; i < railSeeds.length; i++) {
+      const seedIdx = railSeeds[i];
+      if (railCompStamp[seedIdx] === rCompMark) continue;
+      railCompStamp[seedIdx] = rCompMark;
+      railQueue[0] = seedIdx;
+      let head = 0;
+      let tail = 1;
+      let hasTerminal = false;
+      let dedicatedTrackTiles = 0;
+
+      while (head < tail) {
+        const cur = railQueue[head++];
+        const cx = cur % w;
+        const cy = (cur / w) | 0;
+        const ct = tiles[cy][cx];
+        if (isRailTerminalStructure(ct.structure)) hasTerminal = true;
+        if (
+          ct.structure === 'rail_track' ||
+          ct.structure === 'rail_bridge' ||
+          ct.elevatedDeck?.kind === 'el_rail' ||
+          ct.tunnelTube?.kind === 'rail'
+        ) {
+          dedicatedTrackTiles++;
+        }
+        // Expand 4-orthogonally across rail tiles + across multi-tile terminal footprints
+        for (let d = 0; d < 4; d++) {
+          const nx = cx + DIR_X[d];
+          const ny = cy + DIR_Y[d];
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nIdx = ny * w + nx;
+          if (railCompStamp[nIdx] === rCompMark) continue;
+          if (isFreightRailTile(tiles[ny][nx], civId)) {
+            railCompStamp[nIdx] = rCompMark;
+            railQueue[tail++] = nIdx;
+          }
+        }
+      }
+
+      if (hasTerminal || dedicatedTrackTiles >= 2) {
+        for (let k = 0; k < tail; k++) {
+          activeRail[railQueue[k]] = 1;
+        }
+      }
+    }
+
+    const extractorCount = extractors.length;
+    const processorCount = trueProcessors.length + bufferHubs.length;
+    const warehouseAndDepotCount = bufferHubs.length;
+    const hasActiveCanalNetwork = this.canalTileCount > 0;
+    const activeLogisticsUnits =
+      warehouseAndDepotCount + this.activeSeaportHubCount + (hasActiveCanalNetwork ? 1 : 0);
+    const logisticsHubBonusPct = Math.min(18, activeLogisticsUnits * 6);
+
+    // Stage 1 -> Stage 2 reachability (`rawToFactoryReachPct`). The raw-material search only feeds the processor
+    // queries, so it runs only when there are both extractors and processors.
+    const allProcessors = this.allProcessors;
+    for (let i = 0; i < trueProcessors.length; i++) allProcessors.push(trueProcessors[i]);
+    for (let i = 0; i < bufferHubs.length; i++) allProcessors.push(bufferHubs[i]);
+    const processorRawBlocked = this.processorRawBlocked;
+    let rawToFactoryReachPct = 100;
+    if (allProcessors.length === 0) {
+      rawToFactoryReachPct = extractors.length === 0 && blockadedPorts.length > 0 ? 0 : 100;
+    } else if (extractors.length === 0) {
+      rawToFactoryReachPct = blockadedPorts.length > 0 ? 0 : 100;
+    } else {
+      const rawStampId = this.runMultiModalDijkstra(extractors, this.rawDist, this.rawStamp);
+      let rawScoreSum = 0;
+      for (let i = 0; i < allProcessors.length; i++) {
+        const proc = allProcessors[i];
+        const c = this.queryMultiCostToBuilding(proc, extractors, this.rawDist, this.rawStamp, rawStampId);
+        if (c < JAMMED_THRESHOLD) {
+          rawScoreSum += 1.0;
+        } else if (c < INF_COST) {
+          rawScoreSum += 0.35;
+          processorRawBlocked.add(proc);
+        } else {
+          processorRawBlocked.add(proc);
+        }
+      }
+      rawToFactoryReachPct = clamp(Math.round((rawScoreSum / allProcessors.length) * 100), 0, 100);
+    }
+
+    // Determine active primary/manufacturing producers vs validated logistics buffers
+    const primaryProducers = this.primaryProducers;
+    for (let i = 0; i < extractors.length; i++) primaryProducers.push(extractors[i]);
+    for (let i = 0; i < trueProcessors.length; i++) primaryProducers.push(trueProcessors[i]);
+
+    // A Warehouse / Freight Depot buffers peak-hour road congestion for its local neighborhood
+    // whenever it has physical supply connectivity (< INF_COST, off-peak restocking) OR when the city
+    // has no blockaded ports cutting off its sole import lifeline. With no blockaded port every hub is
+    // active, so the producer search behind the connectivity check only runs when a port is blockaded.
+    const activeBufferHubs = this.activeBufferHubs;
+    let multiProducersStamp = 0;
+    if (blockadedPorts.length === 0) {
+      for (let i = 0; i < bufferHubs.length; i++) activeBufferHubs.push(bufferHubs[i]);
+    } else if (primaryProducers.length > 0 && bufferHubs.length > 0) {
+      multiProducersStamp = this.runMultiModalDijkstra(primaryProducers, this.multiDist, this.multiStamp);
+      for (let i = 0; i < bufferHubs.length; i++) {
+        const hub = bufferHubs[i];
+        const c = this.queryMultiCostToBuilding(
+          hub,
+          primaryProducers,
+          this.multiDist,
+          this.multiStamp,
+          multiProducersStamp
+        );
+        if (c < INF_COST) {
+          activeBufferHubs.push(hub);
+        }
+      }
+    }
+
+    const fullSupplySeeds = this.fullSupplySeeds;
+    for (let i = 0; i < primaryProducers.length; i++) fullSupplySeeds.push(primaryProducers[i]);
+    for (let i = 0; i < activeBufferHubs.length; i++) fullSupplySeeds.push(activeBufferHubs[i]);
+
+    // Evaluate Stage 3 Commercial & Retail Consumers
+    const hasAnyConfiguredSuppliers = fullSupplySeeds.length > 0 || blockadedPorts.length > 0;
+    let stockoutBuildingCount = 0;
+    let retailReachScoreSum = 0;
+
+    // The road-only, full multi-modal and bypass-hub searches only feed the commercial queries below, so they run
+    // lazily: the full search before the first query, the other two only when a query actually needs them.
+    const roadSeedList = primaryProducers.length > 0 ? primaryProducers : activeBufferHubs;
+    let roadProducersStamp = -1;
+    let fullMultiStamp = -1;
+    let bypassStampId = -1;
+    const bypassHubSeeds = this.bypassHubSeeds;
+    const { comRoads, comRail, comWater, comStockout, comBottleneck, comBypassed, comAccessScore } = this;
+
+    for (let i = 0; i < commercials.length; i++) {
+      const com = commercials[i];
+      const wasStockout = Boolean(com.stockout);
+      this.collectBuildingRoadAccessIndices(com, comRoads);
+      this.collectBuildingLayerAnchors(com, comRail, comWater);
+      const hasLocalTransportLink =
+        Boolean(com.roadConnected) || comRoads.length > 0 || comRail.length > 0 || comWater.length > 0;
+
+      let stockout = false;
+      let bottleneckBlocked = false;
+      let railOrPortBypassed = false;
+      let accessScore = 100;
+
+      if (!hasAnyConfiguredSuppliers) {
+        // Starter/small town before farms/factories/ports are built: only isolated lots without transport stock out
+        let allLocalRoadsJammed = comRoads.length > 0 && comRail.length === 0 && comWater.length === 0;
+        for (let ri = 0; allLocalRoadsJammed && ri < comRoads.length; ri++) {
+          if ((this.flags[comRoads[ri]] & F_JAM) === 0) allLocalRoadsJammed = false;
+        }
+        if (!hasLocalTransportLink) {
+          stockout = true;
+          accessScore = 15;
+        } else if (allLocalRoadsJammed) {
+          stockout = true;
+          bottleneckBlocked = true;
+          accessScore = 30;
+        } else {
+          stockout = false;
+          railOrPortBypassed = comRail.length > 0 || comWater.length > 0;
+          accessScore = 100 + (railOrPortBypassed ? 8 : 0);
+        }
+      } else if (fullSupplySeeds.length === 0 && blockadedPorts.length > 0) {
+        // Sole supplying seaport(s) are blockaded with no inland extractors/factories!
+        stockout = true;
+        bottleneckBlocked = false;
+        accessScore = 10;
+      } else {
+        if (fullMultiStamp < 0) {
+          // With no active hub the full seed list is the producer list, so a producer search already run is reused.
+          fullMultiStamp =
+            multiProducersStamp > 0 && activeBufferHubs.length === 0
+              ? multiProducersStamp
+              : this.runMultiModalDijkstra(fullSupplySeeds, this.multiDist, this.multiStamp);
+        }
+        const multiCost = this.queryMultiCostWithAccess(
+          com,
+          fullSupplySeeds,
+          this.multiDist,
+          this.multiStamp,
+          fullMultiStamp,
+          true,
+          comRoads,
+          comRail,
+          comWater
+        );
+
+        if (multiCost < JAMMED_THRESHOLD) {
+          // Served by bypass infra when the road-only route is jammed, a bypass hub reaches it cleanly, or it is
+          // reached off-road (rail/barge anchors). Checked cheapest-first; each search runs at most once per call.
+          const nonRoadMultiCost = this.queryMultiCostWithAccess(
+            com,
+            fullSupplySeeds,
+            this.multiDist,
+            this.multiStamp,
+            fullMultiStamp,
+            false,
+            comRoads,
+            comRail,
+            comWater
+          );
+          let servedByBypassInfra = nonRoadMultiCost < JAMMED_THRESHOLD;
+          if (!servedByBypassInfra) {
+            if (roadProducersStamp < 0) roadProducersStamp = this.runRoadOnlyDijkstra(roadSeedList);
+            const roadCost = this.queryRoadOnlyCostWithAccess(com, roadSeedList, roadProducersStamp, comRoads);
+            servedByBypassInfra = roadCost >= JAMMED_THRESHOLD;
+          }
+          if (!servedByBypassInfra) {
+            if (bypassStampId < 0) {
+              this.collectBypassHubSeeds();
+              // Only "< JAMMED_THRESHOLD" is asked of this search, so it may stop at that cost.
+              bypassStampId =
+                bypassHubSeeds.length > 0
+                  ? this.runMultiModalDijkstra(bypassHubSeeds, this.bypassDist, this.bypassStamp, JAMMED_THRESHOLD)
+                  : 0;
+            }
+            if (bypassHubSeeds.length > 0) {
+              const bypassHubCost = this.queryMultiCostWithAccess(
+                com,
+                bypassHubSeeds,
+                this.bypassDist,
+                this.bypassStamp,
+                bypassStampId,
+                true,
+                comRoads,
+                comRail,
+                comWater
+              );
+              servedByBypassInfra = bypassHubCost < JAMMED_THRESHOLD;
+            }
+          }
+
+          railOrPortBypassed = servedByBypassInfra;
+          stockout = false;
+          bottleneckBlocked = false;
+          accessScore = clamp(100 + (railOrPortBypassed ? 10 : 0) + logisticsHubBonusPct, 100, 140);
+        } else {
+          railOrPortBypassed = false;
+          let jammedOnly = multiCost < INF_COST;
+          if (!jammedOnly) {
+            if (roadProducersStamp < 0) roadProducersStamp = this.runRoadOnlyDijkstra(roadSeedList);
+            const roadCost = this.queryRoadOnlyCostWithAccess(com, roadSeedList, roadProducersStamp, comRoads);
+            jammedOnly = roadCost >= JAMMED_THRESHOLD && roadCost < INF_COST;
+          }
+          if (jammedOnly) {
+            // Reachable only through a severely jammed freight corridor with no rail/canal/warehouse bypass
+            stockout = true;
+            bottleneckBlocked = true;
+            accessScore = 28;
+          } else {
+            // Completely disconnected from Stage 1/2 suppliers (or isolated behind a blockaded seaport)
+            stockout = true;
+            bottleneckBlocked = false;
+            accessScore = 10;
+          }
+        }
+      }
+
+      if (stockout && !supplyCrisesOn) {
+        stockout = false;
+        bottleneckBlocked = false;
+        accessScore = Math.max(accessScore, 100);
+      }
+
+      if (stockout) {
+        stockoutBuildingCount++;
+        const nextStock = Math.max(12, (com.retailStock ?? 50) - 28);
+        const nextLv = Math.max(5, (com.landValue ?? 40) - 8);
+        com.stockout = true;
+        com.retailStock = nextStock;
+        com.landValue = nextLv;
+        if (isMultiTile(com)) {
+          const { w: mw, h: mh } = getMultiTileSize(com);
+          for (let dy = 0; dy < mh; dy++) {
+            for (let dx = 0; dx < mw; dx++) {
+              const cell = tiles[com.y + dy]?.[com.x + dx];
+              if (cell && cell.structure === com.structure) {
+                cell.stockout = true;
+                cell.retailStock = nextStock;
+                if (dx !== 0 || dy !== 0) {
+                  cell.landValue = Math.max(5, (cell.landValue ?? 40) - 8);
+                }
+              }
+            }
+          }
+        }
+        if (bottleneckBlocked) {
+          retailReachScoreSum += 0.2;
+        }
+      } else {
+        com.stockout = false;
+        if (wasStockout) {
+          com.retailStock = Math.min(100, Math.max(com.retailStock ?? 75, 68));
+        }
+        if (isMultiTile(com)) {
+          const { w: mw, h: mh } = getMultiTileSize(com);
+          for (let dy = 0; dy < mh; dy++) {
+            for (let dx = 0; dx < mw; dx++) {
+              const cell = tiles[com.y + dy]?.[com.x + dx];
+              if (cell && cell.structure === com.structure) {
+                cell.stockout = false;
+                if (wasStockout) {
+                  cell.retailStock = com.retailStock;
+                }
+              }
+            }
+          }
+        }
+        retailReachScoreSum += 1.0;
+      }
+
+      comStockout.push(stockout);
+      comBottleneck.push(bottleneckBlocked);
+      comBypassed.push(railOrPortBypassed);
+      comAccessScore.push(accessScore);
+    }
+
+    const factoryToRetailReachPct =
+      commercials.length > 0
+        ? clamp(Math.round((retailReachScoreSum / commercials.length) * 100), 0, 100)
+        : extractors.length === 0 && trueProcessors.length === 0 && blockadedPorts.length > 0
+          ? 0
+          : 100;
+
+    // District-Level Supply Breakdown (`DistrictSupplyStatus[]`)
+    const districtStatuses: DistrictSupplyStatus[] = [];
+    const allDistricts: CityDistrict[] = ctx.districts ?? [];
+
+    for (let di = 0; di < allDistricts.length; di++) {
+      const dist = allDistricts[di];
+      if (dist.civId !== civId) continue;
+      const distId = dist.id;
+      let comCount = 0;
+      let comStockouts = 0;
+      let anyBottleneck = false;
+      let anyBypass = false;
+      let accessSum = 0;
+      let sampleCount = 0;
+      let indBlockadedCount = 0;
+
+      for (let ci = 0; ci < commercials.length; ci++) {
+        if (commercials[ci].districtId !== distId) continue;
+        comCount++;
+        sampleCount++;
+        accessSum += comAccessScore[ci];
+        if (comStockout[ci]) comStockouts++;
+        if (comBottleneck[ci]) anyBottleneck = true;
+        if (comBypassed[ci]) anyBypass = true;
+      }
+
+      for (let ii = 0; ii < allOwnedIndustrials.length; ii++) {
+        const ind = allOwnedIndustrials[ii];
+        if (ind.districtId !== distId) continue;
+        sampleCount++;
+        const isHub =
+          ind.structure === 'warehouse' ||
+          ind.structure === 'freight_depot' ||
+          (ind.structure === 'cargo_seaport' && !ind.blockaded);
+        if (isHub) anyBypass = true;
+        this.collectBuildingLayerAnchors(ind, this.scratchRail, this.scratchWater);
+        if (this.scratchRail.length > 0 || this.scratchWater.length > 0) anyBypass = true;
+        if (processorRawBlocked.has(ind)) {
+          accessSum += 45;
+          anyBottleneck = true;
+        } else {
+          accessSum += clamp(100 + (anyBypass ? 8 : 0) + logisticsHubBonusPct, 100, 140);
+        }
+      }
+
+      for (let bi = 0; bi < blockadedPorts.length; bi++) {
+        if (blockadedPorts[bi].districtId === distId) {
+          sampleCount++;
+          indBlockadedCount++;
+          accessSum += 10;
+        }
+      }
+
+      const distStockout =
+        supplyCrisesOn &&
+        (comCount > 0 ? comStockouts > 0 : sampleCount > 0 && indBlockadedCount === sampleCount);
+      const supplyAccessPct =
+        sampleCount > 0
+          ? clamp(Math.round(accessSum / sampleCount), 0, 140)
+          : clamp(100 + (logisticsHubBonusPct > 0 ? Math.round(logisticsHubBonusPct * 0.5) : 0), 0, 140);
+
+      let retailEfficiencyMult = 1.0;
+      if (distStockout) {
+        const stockoutRatio = comCount > 0 ? comStockouts / comCount : 1;
+        retailEfficiencyMult = Number(clamp(0.84 - stockoutRatio * 0.16, 0.68, 0.84).toFixed(2));
+      } else if (anyBypass || logisticsHubBonusPct > 0) {
+        const boost = (anyBypass ? 0.06 : 0) + (logisticsHubBonusPct / 18) * 0.12;
+        retailEfficiencyMult = Number(clamp(1.0 + boost, 1.0, 1.18).toFixed(2));
+      }
+
+      districtStatuses.push({
+        districtId: distId,
+        districtName: dist.name,
+        supplyAccessPct,
+        stockout: distStockout,
+        bottleneckBlocked: anyBottleneck,
+        railOrPortBypassed: anyBypass,
+        retailEfficiencyMult,
+      });
+    }
+
+    // Civ-Wide `spatialSupplyMult` in 0.72..1.18
+    const hubBonus = logisticsHubBonusPct / 100;
+    const isEarlyStarterWithoutSuppliers =
+      extractorCount === 0 &&
+      processorCount === 0 &&
+      blockadedPorts.length === 0 &&
+      (stockoutBuildingCount === 0 || (civ.era <= 1 && civ.population < 24));
+
+    let spatialSupplyMult = 1.0;
+    if (isEarlyStarterWithoutSuppliers) {
+      spatialSupplyMult = Number(clamp(1.0 + hubBonus, 1.0, 1.18).toFixed(2));
+    } else if (
+      stockoutBuildingCount === 0 &&
+      (rawToFactoryReachPct >= 100 || processorCount === 0) &&
+      !(extractorCount === 0 && processorCount === 0 && blockadedPorts.length > 0)
+    ) {
+      spatialSupplyMult = Number(clamp(1.0 + hubBonus, 1.0, 1.18).toFixed(2));
+    } else {
+      const stockoutRatio =
+        commercials.length > 0
+          ? stockoutBuildingCount / commercials.length
+          : blockadedPorts.length > 0 && extractorCount === 0
+            ? 1.0
+            : 0;
+      const rawGap = (100 - rawToFactoryReachPct) / 100;
+      const rawMult = 1.0 + hubBonus * (1 - stockoutRatio) - stockoutRatio * 0.28 - rawGap * 0.1;
+      spatialSupplyMult = Number(clamp(rawMult, 0.72, 1.18).toFixed(2));
+    }
+    if (!supplyCrisesOn) {
+      // Keep the logistics-hub bonus, but no shortfall can pull the multiplier under 1.
+      spatialSupplyMult = Number(clamp(1.0 + hubBonus, 1.0, 1.18).toFixed(2));
+    }
+
+    return {
+      civId,
+      extractorCount,
+      processorCount,
+      warehouseAndDepotCount,
+      rawToFactoryReachPct,
+      factoryToRetailReachPct,
+      stockoutBuildingCount,
+      jammedFreightCorridors: this.jammedFreightCorridors,
+      logisticsHubBonusPct,
+      spatialSupplyMult,
+      districtStatuses,
+    };
+  }
+
+  /**
+   * Seeds of the bypass / logistics hub search: active Warehouses and Freight Depots, non-blockaded Seaports and
+   * Docks, and any primary producer that connects directly onto active rail or canal/maritime.
+   */
+  collectBypassHubSeeds(): void {
+    const seeds = this.bypassHubSeeds;
+    seeds.length = 0;
+    const { activeBufferHubs, extractors, primaryProducers } = this;
+    for (let i = 0; i < activeBufferHubs.length; i++) seeds.push(activeBufferHubs[i]);
+    for (let i = 0; i < extractors.length; i++) {
+      const t = extractors[i];
+      if (t.structure === 'cargo_seaport' || t.structure === 'dock') seeds.push(t);
+    }
+    for (let i = 0; i < primaryProducers.length; i++) {
+      const p = primaryProducers[i];
+      // Ports were added above (each producer tile appears once, and hubs are never producers).
+      if (p.structure === 'cargo_seaport' || p.structure === 'dock') continue;
+      this.collectBuildingLayerAnchors(p, this.scratchRail, this.scratchWater);
+      if (this.scratchRail.length > 0 || this.scratchWater.length > 0) {
+        seeds.push(p);
+      }
+    }
+  }
+}
+
+const EMPTY_TILES: Tile[] = [];
+let sharedScratch: SupplyChainScratch | null = null;
+
 export function evaluateSpatialSupplyChain(
-  ctx: Pick<WorldContext, 'tiles' | 'districts'>,
+  ctx: Pick<WorldContext, 'tiles' | 'districts' | 'crisisSettings'>,
   civ: Pick<Civilization, 'id' | 'era' | 'population'>,
   scanHints?: SupplyChainScanHints
 ): SpatialSupplyChainReport {
@@ -514,7 +1618,21 @@ export function evaluateSpatialSupplyChain(
   }
 
   if (!hasRelevantCivStructures) {
-    const civDistricts = (ctx.districts ?? []).filter((d) => d.civId === civId);
+    const districtStatuses: DistrictSupplyStatus[] = [];
+    const allDistricts = ctx.districts ?? [];
+    for (let i = 0; i < allDistricts.length; i++) {
+      const d = allDistricts[i];
+      if (d.civId !== civId) continue;
+      districtStatuses.push({
+        districtId: d.id,
+        districtName: d.name,
+        supplyAccessPct: 100,
+        stockout: false,
+        bottleneckBlocked: false,
+        railOrPortBypassed: false,
+        retailEfficiencyMult: 1.0,
+      });
+    }
     return {
       civId,
       extractorCount: 0,
@@ -526,954 +1644,25 @@ export function evaluateSpatialSupplyChain(
       jammedFreightCorridors: 0,
       logisticsHubBonusPct: 0,
       spatialSupplyMult: 1.0,
-      districtStatuses: civDistricts.map((d) => ({
-        districtId: d.id,
-        districtName: d.name,
-        supplyAccessPct: 100,
-        stockout: false,
-        bottleneckBlocked: false,
-        railOrPortBypassed: false,
-        retailEfficiencyMult: 1.0,
-      })),
+      districtStatuses,
     };
   }
 
   const canReuse = !supplyBuffersInUse && totalTiles <= MAX_TILES;
-  supplyBuffersInUse = canReuse ? true : supplyBuffersInUse;
+  let scratch: SupplyChainScratch;
+  if (canReuse) {
+    sharedScratch ??= new SupplyChainScratch(true, MAX_TILES);
+    scratch = sharedScratch;
+    supplyBuffersInUse = true;
+  } else {
+    scratch = new SupplyChainScratch(false, totalTiles);
+  }
 
   try {
-    const roadDist = canReuse ? ROAD_DIST_BUF : new Float64Array(totalTiles);
-    const roadStamp = canReuse ? ROAD_STAMP_BUF : new Uint32Array(totalTiles);
-    const multiDist = canReuse ? MULTI_DIST_BUF : new Float64Array(totalTiles * LAYER_COUNT);
-    const multiStamp = canReuse ? MULTI_STAMP_BUF : new Uint32Array(totalTiles * LAYER_COUNT);
-    const bypassDist = canReuse ? BYPASS_DIST_BUF : new Float64Array(totalTiles * LAYER_COUNT);
-    const bypassStamp = canReuse ? BYPASS_STAMP_BUF : new Uint32Array(totalTiles * LAYER_COUNT);
-    const rawDist = canReuse ? RAW_DIST_BUF : new Float64Array(totalTiles * LAYER_COUNT);
-    const rawStamp = canReuse ? RAW_STAMP_BUF : new Uint32Array(totalTiles * LAYER_COUNT);
-    const activeRail = canReuse ? ACTIVE_RAIL_BUF : new Uint8Array(totalTiles);
-    const railCompStamp = canReuse ? RAIL_COMP_STAMP_BUF : new Uint32Array(totalTiles);
-    const railQueue = canReuse ? RAIL_BFS_QUEUE_BUF : new Int32Array(totalTiles);
-    const waterAnchor = canReuse ? WATER_ANCHOR_BUF : new Uint8Array(totalTiles);
-    const heap = canReuse
-      ? SHARED_HEAP
-      : new FreightMinHeap(new Int32Array(totalTiles * LAYER_COUNT), new Float64Array(totalTiles * LAYER_COUNT));
-
-    activeRail.fill(0, 0, totalTiles);
-    waterAnchor.fill(0, 0, totalTiles);
-
-    const extractors: Tile[] = [];
-    const blockadedPorts: Tile[] = [];
-    const trueProcessors: Tile[] = [];
-    const bufferHubs: Tile[] = [];
-    const commercials: Tile[] = [];
-    const allOwnedIndustrials: Tile[] = [];
-    const railSeeds: number[] = [];
-
-    let jammedFreightCorridors = 0;
-    let activeSeaportHubCount = 0;
-    let canalTileCount = 0;
-    let maritimeEndpointCount = 0;
-    let civHasAnyRail = false;
-    let minAnchorX = w;
-    let maxAnchorX = -1;
-    let minAnchorY = h;
-    let maxAnchorY = -1;
-
-    const markWaterAnchor = (ax: number, ay: number): void => {
-      waterAnchor[ay * w + ax] = 1;
-      if (ax < minAnchorX) minAnchorX = ax;
-      if (ax > maxAnchorX) maxAnchorX = ax;
-      if (ay < minAnchorY) minAnchorY = ay;
-      if (ay > maxAnchorY) maxAnchorY = ay;
-    };
-
-    const visitCivOwnedTile = (t: Tile): void => {
-      const x = t.x;
-      const y = t.y;
-      if (isFreightRailTile(t, civId)) {
-        railSeeds.push(y * w + x);
-        civHasAnyRail = true;
-      }
-      if (!isStage3Commercial(t.structure) && t.stockout) {
-        t.stockout = false;
-      }
-      if (t.buildProgress < 80 || t.structure === 'none') return;
-
-      if (isRoadPassable(t) && isJammedFreightArterial(t)) {
-        jammedFreightCorridors++;
-      }
-
-      if (t.structure === 'canal' && !t.blockaded) {
-        canalTileCount++;
-        maritimeEndpointCount++;
-        markWaterAnchor(x, y);
-      }
-
-      if (isMultiTile(t) && !isMultiTilePrimary(t)) return;
-
-      const st = t.structure;
-      if (isStage1ExtractorOrPort(st)) {
-        if ((st === 'dock' || st === 'cargo_seaport') && t.blockaded) {
-          blockadedPorts.push(t);
-        } else {
-          extractors.push(t);
-          allOwnedIndustrials.push(t);
-          if (st === 'cargo_seaport' && !t.blockaded) {
-            activeSeaportHubCount++;
-          }
-        }
-        if ((st === 'dock' || st === 'cargo_seaport') && !t.blockaded) {
-          maritimeEndpointCount++;
-          const { w: mw, h: mh } = getMultiTileSize(t);
-          for (let dy = -1; dy <= mh; dy++) {
-            const ny = y + dy;
-            if (ny < 0 || ny >= h) continue;
-            for (let dx = -1; dx <= mw; dx++) {
-              const nx = x + dx;
-              if (nx < 0 || nx >= w) continue;
-              if (isMaritimeBargePassable(tiles[ny][nx], civId)) {
-                markWaterAnchor(nx, ny);
-              }
-            }
-          }
-        }
-      } else if (isStage2TrueProcessor(st)) {
-        trueProcessors.push(t);
-        allOwnedIndustrials.push(t);
-      } else if (isStage2LogisticsBuffer(st)) {
-        bufferHubs.push(t);
-        allOwnedIndustrials.push(t);
-      } else if (isStage3Commercial(st)) {
-        commercials.push(t);
-      } else if (st === 'poseidon_harbor' && !t.blockaded) {
-        maritimeEndpointCount++;
-        const { w: mw, h: mh } = getMultiTileSize(t);
-        for (let dy = -1; dy <= mh; dy++) {
-          const ny = y + dy;
-          if (ny < 0 || ny >= h) continue;
-          for (let dx = -1; dx <= mw; dx++) {
-            const nx = x + dx;
-            if (nx < 0 || nx >= w) continue;
-            if (isMaritimeBargePassable(tiles[ny][nx], civId)) {
-              markWaterAnchor(nx, ny);
-            }
-          }
-        }
-      }
-    };
-
-    // Pass 1: Scan civ's owned tiles (+ unowned rail bridges/tunnels) instead of 256x256 when hints are provided
-    if (hintedOwned) {
-      for (let i = 0; i < hintedOwned.length; i++) {
-        const t = hintedOwned[i];
-        if (t.ownerCivId === civId) visitCivOwnedTile(t);
-      }
-      const unownedRail = scanHints?.unownedRailTiles;
-      if (unownedRail && civHasAnyRail) {
-        for (let i = 0; i < unownedRail.length; i++) {
-          const t = unownedRail[i];
-          if (t.ownerCivId === null && isFreightRailTile(t, civId)) {
-            railSeeds.push(t.y * w + t.x);
-          }
-        }
-      }
-    } else {
-      for (let y = 0; y < h; y++) {
-        const row = tiles[y];
-        const rowBase = y * w;
-        for (let x = 0; x < w; x++) {
-          const t = row[x];
-          if (t.ownerCivId === null) {
-            if (t.stockout) t.stockout = false;
-            if (isFreightRailTile(t, civId)) {
-              railSeeds.push(rowBase + x);
-            }
-            continue;
-          }
-          if (t.ownerCivId === civId) {
-            visitCivOwnedTile(t);
-          }
-        }
-      }
-    }
-
-    if (!civHasAnyRail) {
-      railSeeds.length = 0;
-    }
-    const enableMaritimeBargeLayer = maritimeEndpointCount >= 2 || canalTileCount >= 1;
-    const waterMinX = Math.max(0, minAnchorX - 36);
-    const waterMaxX = Math.min(w - 1, maxAnchorX + 36);
-    const waterMinY = Math.max(0, minAnchorY - 36);
-    const waterMaxY = Math.min(h - 1, maxAnchorY + 36);
-
-    // Identify active Freight Rail components (must include a rail terminal/depot or >= 2 rail track/bridge tiles)
-    const rCompMark = nextStamp(railCompStamp);
-    for (let i = 0; i < railSeeds.length; i++) {
-      const seedIdx = railSeeds[i];
-      if (railCompStamp[seedIdx] === rCompMark) continue;
-      railCompStamp[seedIdx] = rCompMark;
-      railQueue[0] = seedIdx;
-      let head = 0;
-      let tail = 1;
-      let hasTerminal = false;
-      let dedicatedTrackTiles = 0;
-
-      while (head < tail) {
-        const cur = railQueue[head++];
-        const cx = cur % w;
-        const cy = (cur / w) | 0;
-        const ct = tiles[cy][cx];
-        if (isRailTerminalStructure(ct.structure)) hasTerminal = true;
-        if (
-          ct.structure === 'rail_track' ||
-          ct.structure === 'rail_bridge' ||
-          ct.elevatedDeck?.kind === 'el_rail' ||
-          ct.tunnelTube?.kind === 'rail'
-        ) {
-          dedicatedTrackTiles++;
-        }
-        // Expand 4-orthogonally across rail tiles + across multi-tile terminal footprints
-        for (let d = 0; d < 4; d++) {
-          const nx = cx + DIRS_8[d][0];
-          const ny = cy + DIRS_8[d][1];
-          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-          const nIdx = ny * w + nx;
-          if (railCompStamp[nIdx] === rCompMark) continue;
-          if (isFreightRailTile(tiles[ny][nx], civId)) {
-            railCompStamp[nIdx] = rCompMark;
-            railQueue[tail++] = nIdx;
-          }
-        }
-      }
-
-      if (hasTerminal || dedicatedTrackTiles >= 2) {
-        for (let k = 0; k < tail; k++) {
-          activeRail[railQueue[k]] = 1;
-        }
-      }
-    }
-
-    const extractorCount = extractors.length;
-    const processorCount = trueProcessors.length + bufferHubs.length;
-    const warehouseAndDepotCount = bufferHubs.length;
-    const hasActiveCanalNetwork = canalTileCount > 0;
-    const activeLogisticsUnits =
-      warehouseAndDepotCount + activeSeaportHubCount + (hasActiveCanalNetwork ? 1 : 0);
-    const logisticsHubBonusPct = Math.min(18, activeLogisticsUnits * 6);
-
-    const scratchRoads: number[] = [];
-    const scratchRail: number[] = [];
-    const scratchWater: number[] = [];
-
-    // Helper: run 3-layer multi-modal Dijkstra from a list of seed buildings
-    const runMultiModalDijkstra = (
-      seeds: Tile[],
-      distArr: Float64Array,
-      stampArr: Uint32Array,
-      seedLayer0CleanOnly: boolean
-    ): number => {
-      const st = nextStamp(stampArr);
-      heap.reset();
-      const layer1Off = totalTiles;
-      const layer2Off = totalTiles * 2;
-
-      const pushNode = (node: number, cost: number): void => {
-        const prev = stampArr[node] === st ? distArr[node] : INF_COST;
-        if (cost + 1e-6 < prev) {
-          stampArr[node] = st;
-          distArr[node] = cost;
-          heap.push(node, cost);
-        }
-      };
-
-      for (let si = 0; si < seeds.length; si++) {
-        const b = seeds[si];
-        collectBuildingRoadAccessIndices(tiles, w, h, b, civId, scratchRoads);
-        for (let ri = 0; ri < scratchRoads.length; ri++) {
-          const rIdx = scratchRoads[ri];
-          const rt = tiles[(rIdx / w) | 0][rIdx % w];
-          const stepCost = isJammedFreightArterial(rt) ? JAMMED_STEP_COST : 1;
-          if (!seedLayer0CleanOnly || stepCost < JAMMED_THRESHOLD) {
-            pushNode(rIdx, stepCost);
-          } else {
-            pushNode(rIdx, stepCost);
-          }
-        }
-        collectBuildingLayerAnchors(
-          tiles,
-          w,
-          h,
-          b,
-          civId,
-          activeRail,
-          waterAnchor,
-          scratchRail,
-          scratchWater
-        );
-        for (let i = 0; i < scratchRail.length; i++) {
-          pushNode(layer1Off + scratchRail[i], 1);
-        }
-        if (enableMaritimeBargeLayer) {
-          for (let i = 0; i < scratchWater.length; i++) {
-            pushNode(layer2Off + scratchWater[i], 1);
-          }
-        }
-      }
-
-      while (heap.size > 0) {
-        const curNode = heap.pop();
-        const curCost = distArr[curNode];
-        if (heap.lastPoppedCost > curCost + 1e-5) continue;
-        const layer = curNode < layer1Off ? 0 : curNode < layer2Off ? 1 : 2;
-        const baseIdx = curNode - layer * totalTiles;
-        const cx = baseIdx % w;
-        const cy = (baseIdx / w) | 0;
-        const ct = tiles[cy][cx];
-
-        if (layer === 0) {
-          // Street / Road Layer expansion
-          const ctDiag = ct.diagEdges ?? 0;
-          const dirLim = ctDiag === 0 ? 4 : 8;
-          for (let d = 0; d < dirLim; d++) {
-            const dx = DIRS_8[d][0];
-            const dy = DIRS_8[d][1];
-            if (d >= 4) {
-              const diagBit =
-                dx === 1 && dy === -1 ? 1 : dx === 1 && dy === 1 ? 2 : dx === -1 && dy === 1 ? 4 : 8;
-              if ((ctDiag & diagBit) === 0) continue;
-            }
-            const nx = cx + dx;
-            const ny = cy + dy;
-            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-            const nt = tiles[ny][nx];
-            if (nt.ownerCivId !== null && nt.ownerCivId !== civId) continue;
-            if (!isDriveableFreightTile(nt)) continue;
-            if (!canStepRoadDirection(ct, dx, dy)) continue;
-            const stepCost = isJammedFreightArterial(nt) ? JAMMED_STEP_COST : 1;
-            pushNode(ny * w + nx, curCost + stepCost);
-          }
-
-          // Transfer Layer 0 -> Layer 1 (Freight Rail) at stations/depots or uncongested trackside
-          const ctJammed = isJammedFreightArterial(ct);
-          for (let d = 0; d < 4; d++) {
-            const nx = cx + DIRS_8[d][0];
-            const ny = cy + DIRS_8[d][1];
-            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-            const nIdx = ny * w + nx;
-            const nt = tiles[ny][nx];
-            if (activeRail[nIdx]) {
-              const isTerm = isRailTerminalStructure(nt.structure);
-              const isCleanTrackTransfer =
-                !ctJammed && nt.structure === 'rail_track' && !nt.hasRailCrossing;
-              if (isTerm || isCleanTrackTransfer) {
-                pushNode(layer1Off + nIdx, curCost + (isTerm ? 1 : 2));
-              }
-            }
-            if (enableMaritimeBargeLayer && waterAnchor[nIdx] && isMaritimeBargePassable(nt, civId) && !ctJammed) {
-              pushNode(layer2Off + nIdx, curCost + 1.5);
-            }
-          }
-          if (activeRail[baseIdx] && isRailTerminalStructure(ct.structure)) {
-            pushNode(layer1Off + baseIdx, curCost + 1);
-          }
-          if (enableMaritimeBargeLayer && waterAnchor[baseIdx] && isMaritimeBargePassable(ct, civId)) {
-            pushNode(layer2Off + baseIdx, curCost + 1);
-          }
-        } else if (layer === 1) {
-          // Layer 1: Congestion-Free Freight Rail expansion
-          for (let d = 0; d < 4; d++) {
-            const nx = cx + DIRS_8[d][0];
-            const ny = cy + DIRS_8[d][1];
-            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-            const nIdx = ny * w + nx;
-            if (activeRail[nIdx]) {
-              pushNode(layer1Off + nIdx, curCost + 0.5);
-            }
-            const nt = tiles[ny][nx];
-            if (nt.ownerCivId !== null && nt.ownerCivId !== civId) continue;
-            if (isDriveableFreightTile(nt)) {
-              const canAlight =
-                isRailTerminalStructure(ct.structure) ||
-                (ct.structure === 'rail_track' && !ct.hasRailCrossing && !isJammedFreightArterial(nt));
-              if (canAlight) {
-                const roadStep = isJammedFreightArterial(nt) ? JAMMED_STEP_COST : 1;
-                pushNode(nIdx, curCost + roadStep);
-              }
-            }
-          }
-          if (isDriveableFreightTile(ct) && isRailTerminalStructure(ct.structure)) {
-            const roadStep = isJammedFreightArterial(ct) ? JAMMED_STEP_COST : 1;
-            pushNode(baseIdx, curCost + roadStep);
-          }
-        } else {
-          // Layer 2: Congestion-Free Canal & Maritime Barge expansion (bounded to anchor basin + margin)
-          const isCanalTile = ct.structure === 'canal' || ct.structure === 'drawbridge';
-          if (
-            !isCanalTile &&
-            (cx < waterMinX || cx > waterMaxX || cy < waterMinY || cy > waterMaxY)
-          ) {
-            continue;
-          }
-          for (let d = 0; d < 4; d++) {
-            const nx = cx + DIRS_8[d][0];
-            const ny = cy + DIRS_8[d][1];
-            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-            const nIdx = ny * w + nx;
-            const nt = tiles[ny][nx];
-            if (isMaritimeBargePassable(nt, civId)) {
-              pushNode(layer2Off + nIdx, curCost + 0.6);
-            }
-            if (waterAnchor[baseIdx] && isDriveableFreightTile(nt)) {
-              if (nt.ownerCivId === null || nt.ownerCivId === civId) {
-                const roadStep = isJammedFreightArterial(nt) ? JAMMED_STEP_COST : 1;
-                pushNode(nIdx, curCost + roadStep);
-              }
-            }
-          }
-          if (waterAnchor[baseIdx] && isDriveableFreightTile(ct)) {
-            const roadStep = isJammedFreightArterial(ct) ? JAMMED_STEP_COST : 1;
-            pushNode(baseIdx, curCost + roadStep);
-          }
-        }
-      }
-
-      return st;
-    };
-
-    // Helper: query best cost to building `target` on a computed 3-layer Dijkstra result
-    const queryMultiCostToBuilding = (
-      target: Tile,
-      seeds: Tile[],
-      distArr: Float64Array,
-      stampArr: Uint32Array,
-      st: number,
-      allowLayer0 = true
-    ): number => {
-      for (let i = 0; i < seeds.length; i++) {
-        if (seeds[i] === target) return 0;
-        if (allowLayer0 && areBuildingsDirectlyAdjacent(seeds[i], target)) return 1;
-      }
-      let best = INF_COST;
-      if (allowLayer0) {
-        collectBuildingRoadAccessIndices(tiles, w, h, target, civId, scratchRoads);
-        for (let i = 0; i < scratchRoads.length; i++) {
-          const idx = scratchRoads[i];
-          if (stampArr[idx] === st && distArr[idx] < best) {
-            best = distArr[idx];
-          }
-        }
-      }
-      collectBuildingLayerAnchors(
-        tiles,
-        w,
-        h,
-        target,
-        civId,
-        activeRail,
-        waterAnchor,
-        scratchRail,
-        scratchWater
-      );
-      const layer1Off = totalTiles;
-      const layer2Off = totalTiles * 2;
-      for (let i = 0; i < scratchRail.length; i++) {
-        const node = layer1Off + scratchRail[i];
-        if (stampArr[node] === st && distArr[node] < best) {
-          best = distArr[node];
-        }
-      }
-      for (let i = 0; i < scratchWater.length; i++) {
-        const node = layer2Off + scratchWater[i];
-        if (stampArr[node] === st && distArr[node] < best) {
-          best = distArr[node];
-        }
-      }
-      return best;
-    };
-
-    // Road-only Dijkstra (Layer 0 only, no rail, no canals, no warehouse peak buffering)
-    const runRoadOnlyDijkstra = (seeds: Tile[]): number => {
-      const st = nextStamp(roadStamp);
-      heap.reset();
-      const pushRoad = (idx: number, cost: number): void => {
-        const prev = roadStamp[idx] === st ? roadDist[idx] : INF_COST;
-        if (cost + 1e-6 < prev) {
-          roadStamp[idx] = st;
-          roadDist[idx] = cost;
-          heap.push(idx, cost);
-        }
-      };
-
-      for (let si = 0; si < seeds.length; si++) {
-        collectBuildingRoadAccessIndices(tiles, w, h, seeds[si], civId, scratchRoads);
-        for (let ri = 0; ri < scratchRoads.length; ri++) {
-          const rIdx = scratchRoads[ri];
-          const rt = tiles[(rIdx / w) | 0][rIdx % w];
-          pushRoad(rIdx, isJammedFreightArterial(rt) ? JAMMED_STEP_COST : 1);
-        }
-      }
-
-      while (heap.size > 0) {
-        const cur = heap.pop();
-        const curCost = roadDist[cur];
-        if (heap.lastPoppedCost > curCost + 1e-5) continue;
-        const cx = cur % w;
-        const cy = (cur / w) | 0;
-        const ct = tiles[cy][cx];
-        const ctDiag = ct.diagEdges ?? 0;
-        const dirLim = ctDiag === 0 ? 4 : 8;
-        for (let d = 0; d < dirLim; d++) {
-          const dx = DIRS_8[d][0];
-          const dy = DIRS_8[d][1];
-          if (d >= 4) {
-            const diagBit =
-              dx === 1 && dy === -1 ? 1 : dx === 1 && dy === 1 ? 2 : dx === -1 && dy === 1 ? 4 : 8;
-            if ((ctDiag & diagBit) === 0) continue;
-          }
-          const nx = cx + dx;
-          const ny = cy + dy;
-          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-          const nt = tiles[ny][nx];
-          if (nt.ownerCivId !== null && nt.ownerCivId !== civId) continue;
-          if (!isDriveableFreightTile(nt)) continue;
-          if (!canStepRoadDirection(ct, dx, dy)) continue;
-          const stepCost = isJammedFreightArterial(nt) ? JAMMED_STEP_COST : 1;
-          pushRoad(ny * w + nx, curCost + stepCost);
-        }
-      }
-      return st;
-    };
-
-    const queryRoadOnlyCostToBuilding = (target: Tile, seeds: Tile[], st: number): number => {
-      for (let i = 0; i < seeds.length; i++) {
-        if (seeds[i] === target) return 0;
-        if (areBuildingsDirectlyAdjacent(seeds[i], target)) return 1;
-      }
-      let best = INF_COST;
-      collectBuildingRoadAccessIndices(tiles, w, h, target, civId, scratchRoads);
-      for (let i = 0; i < scratchRoads.length; i++) {
-        const idx = scratchRoads[i];
-        if (roadStamp[idx] === st && roadDist[idx] < best) {
-          best = roadDist[idx];
-        }
-      }
-      return best;
-    };
-
-    // Stage 1 -> Stage 2 reachability (`rawToFactoryReachPct`)
-    const allProcessors = [...trueProcessors, ...bufferHubs];
-    const processorRawBlocked = new Set<Tile>();
-    let rawToFactoryReachPct = 100;
-    let rawStampId = 0;
-    if (extractors.length > 0) {
-      rawStampId = runMultiModalDijkstra(extractors, rawDist, rawStamp, false);
-    }
-
-    if (allProcessors.length === 0) {
-      rawToFactoryReachPct = extractors.length === 0 && blockadedPorts.length > 0 ? 0 : 100;
-    } else if (extractors.length === 0) {
-      rawToFactoryReachPct = blockadedPorts.length > 0 ? 0 : 100;
-    } else {
-      let rawScoreSum = 0;
-      for (let i = 0; i < allProcessors.length; i++) {
-        const proc = allProcessors[i];
-        const c = queryMultiCostToBuilding(proc, extractors, rawDist, rawStamp, rawStampId);
-        if (c < JAMMED_THRESHOLD) {
-          rawScoreSum += 1.0;
-        } else if (c < INF_COST) {
-          rawScoreSum += 0.35;
-          processorRawBlocked.add(proc);
-        } else {
-          processorRawBlocked.add(proc);
-        }
-      }
-      rawToFactoryReachPct = clamp(Math.round((rawScoreSum / allProcessors.length) * 100), 0, 100);
-    }
-
-    // Determine active primary/manufacturing producers vs validated logistics buffers
-    const primaryProducers: Tile[] = [...extractors, ...trueProcessors];
-    let roadProducersStamp = 0;
-    let multiProducersStamp = 0;
-    if (primaryProducers.length > 0) {
-      roadProducersStamp = runRoadOnlyDijkstra(primaryProducers);
-      multiProducersStamp = runMultiModalDijkstra(primaryProducers, multiDist, multiStamp, false);
-    }
-
-    // A Warehouse / Freight Depot buffers peak-hour road congestion for its local neighborhood
-    // whenever it has physical supply connectivity (< INF_COST, off-peak restocking) OR when the city
-    // has no blockaded ports cutting off its sole import lifeline.
-    const activeBufferHubs: Tile[] = [];
-    for (let i = 0; i < bufferHubs.length; i++) {
-      const hub = bufferHubs[i];
-      if (primaryProducers.length > 0) {
-        const c = queryMultiCostToBuilding(
-          hub,
-          primaryProducers,
-          multiDist,
-          multiStamp,
-          multiProducersStamp
-        );
-        if (c < INF_COST || blockadedPorts.length === 0) {
-          activeBufferHubs.push(hub);
-        }
-      } else if (blockadedPorts.length === 0) {
-        activeBufferHubs.push(hub);
-      }
-    }
-
-    const fullSupplySeeds: Tile[] = [...primaryProducers, ...activeBufferHubs];
-    if (primaryProducers.length === 0 && activeBufferHubs.length > 0) {
-      roadProducersStamp = runRoadOnlyDijkstra(activeBufferHubs);
-    }
-    const fullMultiStamp =
-      fullSupplySeeds.length > 0
-        ? runMultiModalDijkstra(fullSupplySeeds, multiDist, multiStamp, false)
-        : 0;
-
-    // Also evaluate dedicated bypass / logistics hub reach (Warehouses, Freight Depots, non-blockaded Seaports/Docks, Rail/Canals)
-    const bypassHubSeeds: Tile[] = [
-      ...activeBufferHubs,
-      ...extractors.filter((t) => t.structure === 'cargo_seaport' || t.structure === 'dock'),
-    ];
-    // Include any primary producer that connects directly onto active rail or canal/maritime
-    for (let i = 0; i < primaryProducers.length; i++) {
-      const p = primaryProducers[i];
-      if (bypassHubSeeds.includes(p)) continue;
-      collectBuildingLayerAnchors(
-        tiles,
-        w,
-        h,
-        p,
-        civId,
-        activeRail,
-        waterAnchor,
-        scratchRail,
-        scratchWater
-      );
-      if (scratchRail.length > 0 || scratchWater.length > 0) {
-        bypassHubSeeds.push(p);
-      }
-    }
-    const bypassStampId =
-      bypassHubSeeds.length > 0
-        ? runMultiModalDijkstra(bypassHubSeeds, bypassDist, bypassStamp, false)
-        : 0;
-
-    // Evaluate Stage 3 Commercial & Retail Consumers
-    const hasAnyConfiguredSuppliers = fullSupplySeeds.length > 0 || blockadedPorts.length > 0;
-    let stockoutBuildingCount = 0;
-    let retailReachScoreSum = 0;
-
-    interface CommercialEval {
-      tile: Tile;
-      stockout: boolean;
-      bottleneckBlocked: boolean;
-      railOrPortBypassed: boolean;
-      accessScore: number;
-    }
-    const comEvals: CommercialEval[] = [];
-
-    for (let i = 0; i < commercials.length; i++) {
-      const com = commercials[i];
-      const wasStockout = Boolean(com.stockout);
-      collectBuildingRoadAccessIndices(tiles, w, h, com, civId, scratchRoads);
-      collectBuildingLayerAnchors(
-        tiles,
-        w,
-        h,
-        com,
-        civId,
-        activeRail,
-        waterAnchor,
-        scratchRail,
-        scratchWater
-      );
-      const hasLocalTransportLink =
-        Boolean(com.roadConnected) ||
-        scratchRoads.length > 0 ||
-        scratchRail.length > 0 ||
-        scratchWater.length > 0;
-
-      let stockout = false;
-      let bottleneckBlocked = false;
-      let railOrPortBypassed = false;
-      let accessScore = 100;
-
-      if (!hasAnyConfiguredSuppliers) {
-        // Starter/small town before farms/factories/ports are built: only isolated lots without transport stock out
-        const allLocalRoadsJammed =
-          scratchRoads.length > 0 &&
-          scratchRoads.every((rIdx) => isJammedFreightArterial(tiles[(rIdx / w) | 0][rIdx % w])) &&
-          scratchRail.length === 0 &&
-          scratchWater.length === 0;
-        if (!hasLocalTransportLink) {
-          stockout = true;
-          accessScore = 15;
-        } else if (allLocalRoadsJammed) {
-          stockout = true;
-          bottleneckBlocked = true;
-          accessScore = 30;
-        } else {
-          stockout = false;
-          railOrPortBypassed = scratchRail.length > 0 || scratchWater.length > 0;
-          accessScore = 100 + (railOrPortBypassed ? 8 : 0);
-        }
-      } else if (fullSupplySeeds.length === 0 && blockadedPorts.length > 0) {
-        // Sole supplying seaport(s) are blockaded with no inland extractors/factories!
-        stockout = true;
-        bottleneckBlocked = false;
-        accessScore = 10;
-      } else {
-        const roadSeedList = primaryProducers.length > 0 ? primaryProducers : activeBufferHubs;
-        const roadCost = queryRoadOnlyCostToBuilding(com, roadSeedList, roadProducersStamp);
-        const multiCost = queryMultiCostToBuilding(
-          com,
-          fullSupplySeeds,
-          multiDist,
-          multiStamp,
-          fullMultiStamp
-        );
-        const bypassHubCost =
-          bypassHubSeeds.length > 0
-            ? queryMultiCostToBuilding(com, bypassHubSeeds, bypassDist, bypassStamp, bypassStampId)
-            : INF_COST;
-        const nonRoadMultiCost = queryMultiCostToBuilding(
-          com,
-          fullSupplySeeds,
-          multiDist,
-          multiStamp,
-          fullMultiStamp,
-          false
-        );
-
-        const bypassedJammedRoad = roadCost >= JAMMED_THRESHOLD && multiCost < JAMMED_THRESHOLD;
-        const servedByBypassInfra =
-          multiCost < JAMMED_THRESHOLD &&
-          (bypassedJammedRoad ||
-            bypassHubCost < JAMMED_THRESHOLD ||
-            nonRoadMultiCost < JAMMED_THRESHOLD);
-
-        railOrPortBypassed = servedByBypassInfra;
-
-        if (multiCost < JAMMED_THRESHOLD) {
-          stockout = false;
-          bottleneckBlocked = false;
-          accessScore = clamp(
-            100 + (railOrPortBypassed ? 10 : 0) + logisticsHubBonusPct,
-            100,
-            140
-          );
-        } else if (multiCost < INF_COST || (roadCost >= JAMMED_THRESHOLD && roadCost < INF_COST)) {
-          // Reachable only through a severely jammed freight corridor with no rail/canal/warehouse bypass
-          stockout = true;
-          bottleneckBlocked = true;
-          accessScore = 28;
-        } else {
-          // Completely disconnected from Stage 1/2 suppliers (or isolated behind a blockaded seaport)
-          stockout = true;
-          bottleneckBlocked = false;
-          accessScore = 10;
-        }
-      }
-
-      if (stockout) {
-        stockoutBuildingCount++;
-        const nextStock = Math.max(12, (com.retailStock ?? 50) - 28);
-        const nextLv = Math.max(5, (com.landValue ?? 40) - 8);
-        com.stockout = true;
-        com.retailStock = nextStock;
-        com.landValue = nextLv;
-        if (isMultiTile(com)) {
-          const { w: mw, h: mh } = getMultiTileSize(com);
-          for (let dy = 0; dy < mh; dy++) {
-            for (let dx = 0; dx < mw; dx++) {
-              const cell = tiles[com.y + dy]?.[com.x + dx];
-              if (cell && cell.structure === com.structure) {
-                cell.stockout = true;
-                cell.retailStock = nextStock;
-                if (dx !== 0 || dy !== 0) {
-                  cell.landValue = Math.max(5, (cell.landValue ?? 40) - 8);
-                }
-              }
-            }
-          }
-        }
-        if (bottleneckBlocked) {
-          retailReachScoreSum += 0.2;
-        }
-      } else {
-        com.stockout = false;
-        if (wasStockout) {
-          com.retailStock = Math.min(100, Math.max(com.retailStock ?? 75, 68));
-        }
-        if (isMultiTile(com)) {
-          const { w: mw, h: mh } = getMultiTileSize(com);
-          for (let dy = 0; dy < mh; dy++) {
-            for (let dx = 0; dx < mw; dx++) {
-              const cell = tiles[com.y + dy]?.[com.x + dx];
-              if (cell && cell.structure === com.structure) {
-                cell.stockout = false;
-                if (wasStockout) {
-                  cell.retailStock = com.retailStock;
-                }
-              }
-            }
-          }
-        }
-        retailReachScoreSum += 1.0;
-      }
-
-      comEvals.push({
-        tile: com,
-        stockout,
-        bottleneckBlocked,
-        railOrPortBypassed,
-        accessScore,
-      });
-    }
-
-    const factoryToRetailReachPct =
-      commercials.length > 0
-        ? clamp(Math.round((retailReachScoreSum / commercials.length) * 100), 0, 100)
-        : extractors.length === 0 && trueProcessors.length === 0 && blockadedPorts.length > 0
-          ? 0
-          : 100;
-
-    // District-Level Supply Breakdown (`DistrictSupplyStatus[]`)
-    const civDistricts: CityDistrict[] = (ctx.districts ?? []).filter((d) => d.civId === civId);
-    const districtStatuses: DistrictSupplyStatus[] = [];
-
-    for (let di = 0; di < civDistricts.length; di++) {
-      const dist = civDistricts[di];
-      const distId = dist.id;
-      let comCount = 0;
-      let comStockouts = 0;
-      let anyBottleneck = false;
-      let anyBypass = false;
-      let accessSum = 0;
-      let sampleCount = 0;
-      let indBlockadedCount = 0;
-
-      for (let ci = 0; ci < comEvals.length; ci++) {
-        const ev = comEvals[ci];
-        if (ev.tile.districtId !== distId) continue;
-        comCount++;
-        sampleCount++;
-        accessSum += ev.accessScore;
-        if (ev.stockout) comStockouts++;
-        if (ev.bottleneckBlocked) anyBottleneck = true;
-        if (ev.railOrPortBypassed) anyBypass = true;
-      }
-
-      for (let ii = 0; ii < allOwnedIndustrials.length; ii++) {
-        const ind = allOwnedIndustrials[ii];
-        if (ind.districtId !== distId) continue;
-        sampleCount++;
-        const isHub =
-          ind.structure === 'warehouse' ||
-          ind.structure === 'freight_depot' ||
-          (ind.structure === 'cargo_seaport' && !ind.blockaded);
-        if (isHub) anyBypass = true;
-        collectBuildingLayerAnchors(
-          tiles,
-          w,
-          h,
-          ind,
-          civId,
-          activeRail,
-          waterAnchor,
-          scratchRail,
-          scratchWater
-        );
-        if (scratchRail.length > 0 || scratchWater.length > 0) anyBypass = true;
-        if (processorRawBlocked.has(ind)) {
-          accessSum += 45;
-          anyBottleneck = true;
-        } else {
-          accessSum += clamp(100 + (anyBypass ? 8 : 0) + logisticsHubBonusPct, 100, 140);
-        }
-      }
-
-      for (let bi = 0; bi < blockadedPorts.length; bi++) {
-        if (blockadedPorts[bi].districtId === distId) {
-          sampleCount++;
-          indBlockadedCount++;
-          accessSum += 10;
-        }
-      }
-
-      const distStockout =
-        comCount > 0 ? comStockouts > 0 : sampleCount > 0 && indBlockadedCount === sampleCount;
-      const supplyAccessPct =
-        sampleCount > 0
-          ? clamp(Math.round(accessSum / sampleCount), 0, 140)
-          : clamp(100 + (logisticsHubBonusPct > 0 ? Math.round(logisticsHubBonusPct * 0.5) : 0), 0, 140);
-
-      let retailEfficiencyMult = 1.0;
-      if (distStockout) {
-        const stockoutRatio = comCount > 0 ? comStockouts / comCount : 1;
-        retailEfficiencyMult = Number(clamp(0.84 - stockoutRatio * 0.16, 0.68, 0.84).toFixed(2));
-      } else if (anyBypass || logisticsHubBonusPct > 0) {
-        const boost = (anyBypass ? 0.06 : 0) + (logisticsHubBonusPct / 18) * 0.12;
-        retailEfficiencyMult = Number(clamp(1.0 + boost, 1.0, 1.18).toFixed(2));
-      }
-
-      districtStatuses.push({
-        districtId: distId,
-        districtName: dist.name,
-        supplyAccessPct,
-        stockout: distStockout,
-        bottleneckBlocked: anyBottleneck,
-        railOrPortBypassed: anyBypass,
-        retailEfficiencyMult,
-      });
-    }
-
-    // Civ-Wide `spatialSupplyMult` in 0.72..1.18
-    const hubBonus = logisticsHubBonusPct / 100;
-    const isEarlyStarterWithoutSuppliers =
-      extractorCount === 0 &&
-      processorCount === 0 &&
-      blockadedPorts.length === 0 &&
-      (stockoutBuildingCount === 0 || (civ.era <= 1 && civ.population < 24));
-
-    let spatialSupplyMult = 1.0;
-    if (isEarlyStarterWithoutSuppliers) {
-      spatialSupplyMult = Number(clamp(1.0 + hubBonus, 1.0, 1.18).toFixed(2));
-    } else if (
-      stockoutBuildingCount === 0 &&
-      (rawToFactoryReachPct >= 100 || processorCount === 0) &&
-      !(extractorCount === 0 && processorCount === 0 && blockadedPorts.length > 0)
-    ) {
-      spatialSupplyMult = Number(clamp(1.0 + hubBonus, 1.0, 1.18).toFixed(2));
-    } else {
-      const stockoutRatio =
-        commercials.length > 0
-          ? stockoutBuildingCount / commercials.length
-          : blockadedPorts.length > 0 && extractorCount === 0
-            ? 1.0
-            : 0;
-      const rawGap = (100 - rawToFactoryReachPct) / 100;
-      const rawMult =
-        1.0 + hubBonus * (1 - stockoutRatio) - stockoutRatio * 0.28 - rawGap * 0.1;
-      spatialSupplyMult = Number(clamp(rawMult, 0.72, 1.18).toFixed(2));
-    }
-
-    return {
-      civId,
-      extractorCount,
-      processorCount,
-      warehouseAndDepotCount,
-      rawToFactoryReachPct,
-      factoryToRetailReachPct,
-      stockoutBuildingCount,
-      jammedFreightCorridors,
-      logisticsHubBonusPct,
-      spatialSupplyMult,
-      districtStatuses,
-    };
+    return scratch.evaluate(ctx, civ, scanHints);
   } finally {
     if (canReuse) {
+      scratch.releaseTiles();
       supplyBuffersInUse = false;
     }
   }

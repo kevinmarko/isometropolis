@@ -4,7 +4,7 @@
  * arena, import payment) plus one coarse whole-world assertion. `new WorldState()` is random per run, so the sim
  * assertions use wide margins.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   AI_GROWTH_CFG,
   aiMaxAgentsPerCiv,
@@ -417,4 +417,111 @@ describe('AI growth in a whole world', () => {
     const civUnits = w.units.filter((u) => u.civId !== null).length;
     expect(civUnits).toBeLessThan(AI_GROWTH_CFG.civUnitCap + 120); // vehicles etc. on top, but bounded
   }, 240000);
+});
+
+// PR #13 review F1 / F2 (docs/reviews/pr13-review.md): the review's seed, which used to stall the player's
+// auto-build at one town and gave AI civs two or three copies of "one of each" landmarks
+const LANDMARKS: StructureType[] = ['lighthouse', 'cathedral', 'museum', 'service_plaza', 'observation_tower'];
+const ONE_OF_EACH: StructureType[] = [...LANDMARKS, 'dock', 'mage_tower', 'airdock'];
+
+/** A player structure placed this tick: blueprints start at 15% after the tally, parks are placed finished. */
+function playerPlacements(w: WorldState, parksBefore: number): { placed: number; parks: number } {
+  const id = w.chosenCivId;
+  let placed = 0;
+  let parks = 0;
+  for (const row of w.tiles) {
+    for (const t of row) {
+      if (t.ownerCivId !== id) continue;
+      if (t.structure === 'park') parks++;
+      else if (t.structure !== 'none' && t.structure !== 'road' && t.buildProgress === 15) placed++;
+    }
+  }
+  return { placed: placed + Math.max(0, parks - parksBefore), parks };
+}
+
+describe("The player's auto-build in a full town (F1)", () => {
+  it('walks past site-less wishes to its town-hall wish in the same plan', () => {
+    const w = new WorldState('living_pantheon', 2026);
+    const player = w.getChosenCiv();
+    for (const c of w.civs) c.autoBuild = c.id === player.id;
+    Object.assign(player, { era: 2, wood: 5000, stone: 5000, gold: 5000, wonderBuilt: true });
+    const halls: { x: number; y: number }[] = [];
+    for (const row of w.tiles) for (const t of row) if (t.ownerCivId === player.id && t.structure === 'town_hall') halls.push(t);
+    expect(halls.length).toBe(1);
+    // Fill every free lot the build-site search can reach (17 tiles round the town) with finished houses: every
+    // ordinary wish then has no site. Unclaimed land 18-22 tiles out is still open for a new town hall.
+    const R = 17;
+    for (let y = halls[0].y - R; y <= halls[0].y + R; y++) {
+      for (let x = halls[0].x - R; x <= halls[0].x + R; x++) {
+        const t = w.tiles[y]?.[x];
+        if (!t || t.structure !== 'none' || t.elevatedDeck || t.elevation === 0 || t.elevation >= 3) continue;
+        if (t.ownerCivId !== null && t.ownerCivId !== player.id) continue;
+        Object.assign(t, { structure: 'house', ownerCivId: player.id, buildProgress: 100, structureEra: 2, level: 1 });
+        t.hp = t.maxHp = 100;
+      }
+    }
+    const before = halls.length;
+    for (let i = 0; i < 2; i++) w.stepWorldTick(); // the player plans every second tick
+    let after = 0;
+    for (const row of w.tiles) for (const t of row) if (t.ownerCivId === player.id && t.structure === 'town_hall') after++;
+    // The old 3-try plan spent every try on farm / lumber camp / workshop wishes with no site and never got here
+    expect(after).toBe(before + 1);
+  });
+});
+
+describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
+  let w: WorldState;
+  /** Most copies (finished or under construction) of each one-of-each kind any civ held at any sampled tick. */
+  const worst: Record<string, { n: number; civ: number; tick: number }> = {};
+  let playerBuilds = 0;
+
+  const sample = (): void => {
+    const counts = new Map<number, Record<string, number>>();
+    for (const row of w.tiles) {
+      for (const t of row) {
+        if (t.ownerCivId === null || !ONE_OF_EACH.includes(t.structure)) continue;
+        if (t.multiTileOrigin && (t.multiTileOrigin.x !== t.x || t.multiTileOrigin.y !== t.y)) continue;
+        const c = counts.get(t.ownerCivId) ?? {};
+        c[t.structure] = (c[t.structure] ?? 0) + 1;
+        counts.set(t.ownerCivId, c);
+      }
+    }
+    for (const [civ, c] of counts) {
+      for (const [k, n] of Object.entries(c)) {
+        if (n > (worst[k]?.n ?? 0)) worst[k] = { n, civ, tick: w.totalTicks };
+      }
+    }
+  };
+
+  beforeAll(() => {
+    w = new WorldState('living_pantheon', 2026);
+    let parks = playerPlacements(w, 0).parks;
+    for (let i = 0; i < 300; i++) {
+      w.stepWorldTick();
+      const p = playerPlacements(w, parks);
+      playerBuilds += p.placed;
+      parks = p.parks;
+      if (i % 5 === 4) sample();
+    }
+  }, 240000);
+
+  // Whether it founds a second town by tick 300 depends on the trajectory (on this seed the player sits at its
+  // housing cap on every plan, so housing always comes first); what must hold is that its plans do not stall
+  it("the player's auto-build places something on nearly every plan, and its city grows like the pre-#13 one", () => {
+    const player = w.getChosenCiv();
+    expect(player.autoBuild).toBe(true);
+    // 150 plans (every second tick); a plan that burns its tries on site-less or unaffordable picks places nothing
+    expect(playerBuilds).toBeGreaterThanOrEqual(135);
+    // Pre-#13 baseline for this seed (docs/reviews/pr13-review.md): 3,385 people; the stalled PR #13 city had 2,350
+    expect(player.population).toBeGreaterThanOrEqual(3385 * 0.85);
+  });
+
+  it('no civ ever holds more than one of each unique landmark', () => {
+    for (const k of ONE_OF_EACH) {
+      const v = worst[k];
+      expect(v?.n ?? 0, `${k}${v ? ` (civ ${v.civ}, tick ${v.tick})` : ''}`).toBeLessThanOrEqual(1);
+    }
+    // The AIs still build landmarks
+    expect(Object.keys(worst).filter((k) => LANDMARKS.includes(k as StructureType)).length).toBeGreaterThanOrEqual(1);
+  });
 });

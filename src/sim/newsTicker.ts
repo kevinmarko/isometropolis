@@ -1,4 +1,5 @@
 import { FACTION_DEFS, FACTION_ORDER } from './factions.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 import { NewsHeadline, WorldContext } from '../types.ts';
 
 export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
@@ -119,7 +120,9 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
 
   const spReport = chosen.supplyChainReport;
   if (spReport) {
-    const stockoutDist = spReport.districtStatuses.find((d) => d.stockout);
+    // Stockout headlines are suppressed while supply-chain crises are switched off (a stale report may linger).
+    const stockoutsOn = isCrisisEnabled(ctx, 'supplyChain');
+    const stockoutDist = stockoutsOn ? spReport.districtStatuses.find((d) => d.stockout) : undefined;
     if (stockoutDist) {
       const cause = stockoutDist.bottleneckBlocked
         ? 'Freight Arterial Jam'
@@ -131,7 +134,7 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
         focusTile: cap,
         actionKind: 'city_hall',
       });
-    } else if (spReport.stockoutBuildingCount > 0) {
+    } else if (stockoutsOn && spReport.stockoutBuildingCount > 0) {
       const jamDetail =
         spReport.jammedFreightCorridors > 0
           ? `${spReport.jammedFreightCorridors} jammed freight corridor(s)`

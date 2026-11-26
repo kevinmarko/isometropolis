@@ -115,6 +115,8 @@ export const AI_HIGHWAY_CFG = {
   minPopulation: 40,
   /** Run the (relatively costly) search every N AI ticks. */
   everyTicks: 12,
+  /** After a search finds no route (40-50 ms on a big city), wait this many ticks before searching again. */
+  retryAfterFailTicks: 60,
   /**
    * AI civs are stone-poor but gold-rich, so a bypass may import missing wood/stone at this many Gold per unit,
    * keeping `goldReserve` untouched.
@@ -538,6 +540,9 @@ export function countCongestedRoads(tiles: Tile[][], civId: number): number {
   return n;
 }
 
+/** Per civ: the first tick its bypass search may run again after finding no route. */
+const BYPASS_RETRY_AT = new WeakMap<Civilization, number>();
+
 /**
  * AI step: an Age III+ city of 40+ with congested streets (or any Age IV+ city) lays one elevated bypass per Age
  * from III (max 1 at Age III, 2 from Age IV). Computer-run civs only: the player's own roads are never touched.
@@ -560,8 +565,13 @@ export function aiBuildElevatedHighway(ctx: WorldContext, civ: Civilization): bo
   }
   if (affordable === 0) return false;
 
+  const retryAt = BYPASS_RETRY_AT.get(civ);
+  if (retryAt !== undefined && ctx.totalTicks < retryAt) return false;
   const plan = planElevatedBypass(ctx.tiles, civ, affordable);
-  if (!plan) return false;
+  if (!plan) {
+    BYPASS_RETRY_AT.set(civ, ctx.totalTicks + AI_HIGHWAY_CFG.retryAfterFailTicks);
+    return false;
+  }
   const cost = aiHighwayCost(plan.len);
   // Link roads are paid like any street (STRUCTURE_DEFS.road per tile)
   const linkTiles = plan.links[0].length + plan.links[1].length;
