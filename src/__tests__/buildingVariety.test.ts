@@ -40,6 +40,7 @@ import {
   buildTudorManor,
 } from '../render3d/buildings/civicVariants.ts';
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
+import { yieldToEventLoop } from './support/eventLoop.ts';
 
 type P2 = [number, number];
 const N = 14;
@@ -222,9 +223,10 @@ const NEW_ARCHETYPES: [string, (lot: Lot) => void][] = [
 ];
 
 describe('AD5 building variety', () => {
-  it('new archetypes: finite, non-degenerate, z-fight free on mid-block and corner lots, all districts', () => {
+  it('new archetypes: finite, non-degenerate, z-fight free on mid-block and corner lots, all districts', async () => {
     for (const [name, fn] of NEW_ARCHETYPES) {
       for (let seed = 0; seed < 10; seed++) {
+        await yieldToEventLoop(); // one event-loop turn per seed: see support/eventLoop.ts
         for (const corner of [false, true]) {
           const district: VisualDistrict = seed % 3 === 0 ? 'oldtown' : seed % 3 === 1 ? 'mixed' : 'portFringe';
           const r = build(fn, { seed, tiles: streetTiles(corner), district, level: 1 + (seed % 3), density: 1 + (seed % 3) });
@@ -327,7 +329,7 @@ describe('AD5 building variety', () => {
     }
   }, 60_000);
 
-  it('round 4 archetypes (villas, diner, strip mall, market hall, deco / brutalist / Chicago offices): clean, in bounds, dark when unlit', () => {
+  it('round 4 archetypes (villas, diner, strip mall, market hall, deco / brutalist / Chicago offices): clean, in bounds, dark when unlit', async () => {
     const r4: [string, (lot: Lot) => void, boolean][] = [
       ['prairieVilla', buildPrairieVilla, false],
       ['modernistVilla', buildModernistVilla, false],
@@ -342,6 +344,7 @@ describe('AD5 building variety', () => {
     for (const [name, fn, signs] of r4) {
       let best = 0;
       for (let seed = 0; seed < 5; seed++) {
+        await yieldToEventLoop(); // one event-loop turn per seed: see support/eventLoop.ts
         for (const [w, h, corner] of [[1, 1, false], [1, 1, true], [2, 1, false], [2, 2, true]] as [number, number, boolean][]) {
           const tx = 4, ty = 3;
           const district: VisualDistrict = seed % 2 ? 'mixed' : 'portFringe';
@@ -369,7 +372,7 @@ describe('AD5 building variety', () => {
     expect(lit).toBeGreaterThanOrEqual(0.9);
   }, 120_000);
 
-  it('round 4 homes (Queen Anne, gambrel, A-frame) and stepped-gable townhouses: clean and in bounds across styles', () => {
+  it('round 4 homes (Queen Anne, gambrel, A-frame) and stepped-gable townhouses: clean and in bounds across styles', async () => {
     const cases: [StructureType, Style, number, VisualDistrict | undefined][] = [
       ['house', 'brick', 4, undefined],
       ['house', 'classical', 3, undefined],
@@ -380,6 +383,7 @@ describe('AD5 building variety', () => {
     for (const [st, style, era, district] of cases) {
       const sigs = new Set<string>();
       for (let seed = 0; seed < (st === 'house' ? 60 : 24); seed++) {
+        await yieldToEventLoop(); // one event-loop turn per seed: see support/eventLoop.ts
         const tx = 4, ty = 3;
         const r = build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, district, tx, ty, tiles: streetTiles(seed % 2 === 1), level: 1 + (seed % 3) });
         check(`${st} ${style} era=${era} seed=${seed}`, r);
