@@ -2226,8 +2226,17 @@ function tick(now: number): void {
   } else
   renderWorld(ctx, state, cam, viewportW, viewportH, {
     overlayOnly: draw3D,
+    // Overlays (tool highlight, hover) sit on a bridge/elevated deck where one is drawn, so the player
+    // sees the deck they are targeting rather than the water or ground under it.
     overlayCornerProvider: draw3D
-      ? (tiles, tx, ty, rot) => surfaceViewTileCorners(getTerrainMeshCache(), tiles, tx, ty, rot)
+      ? (tiles, tx, ty, rot) => {
+          const c = surfaceViewTileCorners(getTerrainMeshCache(), tiles, tx, ty, rot);
+          if (!c.deck) return c;
+          const { hN, hE, hS, hW } = c.deck;
+          const maxH = Math.max(hN, hE, hS, hW);
+          const minH = Math.min(hN, hE, hS, hW);
+          return { hN, hE, hS, hW, planar: maxH - minH < 1e-6, maxDelta: maxH - minH };
+        }
       : undefined,
     hoverTile: isPhotoMode ? null : hoverTile,
     selectedTile: isPhotoMode ? null : selectedTile,
