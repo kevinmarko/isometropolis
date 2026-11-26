@@ -32,6 +32,7 @@ export function withCanonicalTileShape(t: Tile): Tile {
     powered: t.powered,
     watered: t.watered,
     missingUtility: t.missingUtility,
+    stockout: t.stockout,
     trafficLoad: t.trafficLoad,
     transitCoverage: t.transitCoverage,
     educationAccess: t.educationAccess,
