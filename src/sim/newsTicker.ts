@@ -117,6 +117,44 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     }
   }
 
+  const spReport = chosen.supplyChainReport;
+  if (spReport) {
+    const stockoutDist = spReport.districtStatuses.find((d) => d.stockout);
+    if (stockoutDist) {
+      const cause = stockoutDist.bottleneckBlocked
+        ? 'Freight Arterial Jam'
+        : 'Severed/Blockaded Supply';
+      headlines.push({
+        id: `supply-dist-stockout-${stockoutDist.districtId}-${spReport.stockoutBuildingCount}`,
+        text: `📦 District Stockout in ${stockoutDist.districtName} (${cause} · ${stockoutDist.supplyAccessPct}% access) — Build Freight Rail, Warehouse, or Canal bypass!`,
+        severity: spReport.stockoutBuildingCount >= 3 ? 'urgent' : 'warn',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    } else if (spReport.stockoutBuildingCount > 0) {
+      const jamDetail =
+        spReport.jammedFreightCorridors > 0
+          ? `${spReport.jammedFreightCorridors} jammed freight corridor(s)`
+          : 'disconnected or blockaded suppliers';
+      headlines.push({
+        id: `supply-stockout-${spReport.stockoutBuildingCount}`,
+        text: `📦 Supply Stockout: ${spReport.stockoutBuildingCount} commercial building(s) out of goods (${jamDetail}) — Add Warehouses or Freight Rail!`,
+        severity: spReport.stockoutBuildingCount >= 3 ? 'urgent' : 'warn',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    }
+    if (spReport.logisticsHubBonusPct >= 12) {
+      headlines.push({
+        id: `supply-hub-${spReport.logisticsHubBonusPct}`,
+        text: `📦 Logistics Hub Network (+${spReport.logisticsHubBonusPct}% bonus, ×${spReport.spatialSupplyMult.toFixed(2)} retail): Warehouses, Freight Depots & Seaports humming!`,
+        severity: 'good',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    }
+  }
+
   if (stats && stats.topBottlenecks.length > 0) {
     const top = stats.topBottlenecks[0];
     headlines.push({

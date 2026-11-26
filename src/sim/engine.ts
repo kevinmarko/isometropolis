@@ -90,6 +90,12 @@ import {
   triggerInvasionEvent,
 } from './warfare.ts';
 import {
+  WARFARE_PACING_DEFS,
+  WARFARE_PACING_ORDER,
+  WORLD_TENSION_TIER_DEFS,
+  evaluateWorldTension,
+} from './worldTension.ts';
+import {
   DISTRICT_PALETTE,
   DISTRICT_SPEC_DEFS,
   DISTRICT_THEME_DEFS,
@@ -146,11 +152,12 @@ import {
 } from './elements.ts';
 import { createInitialCivs, createWorldMap, mulberry32, populateStarterWorlds } from './mapGen.ts';
 import { stepUnitsRealtime } from './units.ts';
-import { cloneAiRivalryState } from './aiRivalry.ts';
+import { aiAcceptsPeaceOffer, cloneAiRivalryState } from './aiRivalry.ts';
 import {
   CONGESTION_TIER_DEFS,
   TRANSIT_SCHEDULE_ORDER,
 } from './transitEconomics.ts';
+import { GRID_PRIORITY_DEFS, isValidGridPriorityMode } from './gridCrises.ts';
 import {
   ActiveScenarioState,
   AdvisorPetition,
@@ -177,6 +184,7 @@ import {
   ElevationLevel,
   EraId,
   FactionId,
+  GridPriorityMode,
   HistorySample,
   InvasionEvent,
   InvasionKind,
@@ -195,6 +203,7 @@ import {
   RoadAutoZoneChoice,
   RoadStyle,
   ScenarioId,
+  ScoutWarningAlert,
   Season,
   SimulatedOdFlow,
   StructureType,
@@ -211,12 +220,14 @@ import {
   UtilityShortage,
   VictoryProgress,
   VictoryRecord,
+  WarfarePacingMode,
   WarRelicId,
   WarRelicState,
   WeatherCell,
   VisualEffect,
   WorldContext,
   WorldSnapshot,
+  WorldTensionReport,
   ZoneCategory,
   ZoneDensity,
 } from '../types.ts';
@@ -428,6 +439,10 @@ const LEGACY_CLASSIC_DILEMMA_GOLD_COST: Record<string, number | undefined> = {
 };
 
 export class WorldState implements WorldContext {
+  public static readonly WARFARE_PACING_DEFS = WARFARE_PACING_DEFS;
+  public static readonly WARFARE_PACING_ORDER = WARFARE_PACING_ORDER;
+  public static readonly WORLD_TENSION_TIER_DEFS = WORLD_TENSION_TIER_DEFS;
+
   public worldName = 'Aethelgard Pantheon';
   public year = 1;
   public month = 1;
@@ -470,6 +485,9 @@ export class WorldState implements WorldContext {
   public activeDistrictId: number | null = null;
   public relics: WarRelicState[] = createInitialWarRelics();
   public invasions: InvasionEvent[] = [];
+  public warfarePacingMode: WarfarePacingMode = 'dynamic_tension';
+  public worldTension: WorldTensionReport | undefined;
+  public pendingScoutAlert: ScoutWarningAlert | null = null;
   public victory: VictoryRecord | null = null;
   public borderConnections: BorderEdgeConnection[] = [];
   public pendingDilemmas: CivicDilemma[] = [];
@@ -526,6 +544,7 @@ export class WorldState implements WorldContext {
       }
     }
     this.syncChosenPantheonState();
+    this.worldTension = evaluateWorldTension(this);
     this.recordHistorySample(initSystems.get(this.chosenCivId));
     this.newsFeed = generateCityHeadlines(this);
     this.addChronicle(
@@ -980,6 +999,37 @@ export class WorldState implements WorldContext {
     return getActiveInvasion(this);
   }
 
+  public getWorldTension(): WorldTensionReport {
+    if (!this.worldTension || this.worldTension.pacingMode !== this.warfarePacingMode) {
+      this.worldTension = evaluateWorldTension(this);
+    }
+    return this.worldTension;
+  }
+
+  public setWarfarePacingMode(mode: WarfarePacingMode): WarfarePacingMode {
+    if (!WARFARE_PACING_DEFS[mode]) {
+      return this.warfarePacingMode;
+    }
+    this.warfarePacingMode = mode;
+    const def = WARFARE_PACING_DEFS[mode];
+    const hadScoutAlert = this.pendingScoutAlert !== null;
+    if (mode === 'peaceful_builder' && this.pendingScoutAlert) {
+      this.pendingScoutAlert = null;
+    }
+    this.worldTension = evaluateWorldTension(this);
+    const chosen = this.getChosenCiv();
+    this.addChronicle(
+      mode === 'peaceful_builder' && hadScoutAlert
+        ? `${def.label} enabled — 🛡️ Deterred by your bolstered defenses, the raiders withdrew!`
+        : `Warfare pacing set to ${def.label} — ${def.summary}`,
+      mode === 'mythic_trials' ? 'warn' : 'info',
+      chosen?.capital ?? undefined
+    );
+    this.newsFeed = generateCityHeadlines(this);
+    this.markAllRenderDirty();
+    return this.warfarePacingMode;
+  }
+
   public hasRealmStructure(civId: number, structures: readonly StructureType[]): boolean {
     if (this.infiniteMana) return true;
     for (let y = 0; y < MAP_SIZE; y++) {
@@ -1156,6 +1206,20 @@ export class WorldState implements WorldContext {
     return civ.rushHourSurgeTolls;
   }
 
+  public setGridPriorityMode(mode: GridPriorityMode, civId = this.chosenCivId): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ || !isValidGridPriorityMode(mode)) return false;
+    civ.gridPriorityMode = mode;
+    const def = GRID_PRIORITY_DEFS[mode];
+    this.addChronicle(
+      `${civ.name} set utility grid policy to ${def.label}.`,
+      mode === 'emergency_peaking' ? 'warn' : 'info',
+      civ.capital ?? undefined
+    );
+    evaluateCitySystems(this, { reuseBorders: true });
+    return true;
+  }
+
   public setBrushSize(size: 1 | 3 | 5): void {
     this.terraformBrushRadius = size === 1 ? 0 : size === 3 ? 1 : 2;
   }
@@ -1309,7 +1373,7 @@ export class WorldState implements WorldContext {
       }
       const nextSt = adjustBilateralTrust(chosen, target, 16, '+Cultural & Eco Envoy');
       if (cur === 'war') {
-        this.setDiplomacy(chosen.id, target.id, 'neutral');
+        if (aiAcceptsPeaceOffer(this, target, chosen, 0)) this.setDiplomacy(chosen.id, target.id, 'neutral');
       } else {
         this.rebuildTradeRoutes();
       }
@@ -1375,9 +1439,12 @@ export class WorldState implements WorldContext {
       if (!this.infiniteMana) chosen.gold -= 30;
       target.gold += 30;
       const nextSt = adjustBilateralTrust(chosen, target, 18, '+Diplomatic Gift');
+      const warRefused = cur === 'war' && !aiAcceptsPeaceOffer(this, target, chosen, 30);
       const nextRel: RelationState =
         cur === 'war'
-          ? 'neutral'
+          ? warRefused
+            ? 'war'
+            : 'neutral'
           : cur === 'neutral'
             ? 'trade'
             : nextSt.trust >= ALLIANCE_TRUST_REQ
@@ -1386,7 +1453,7 @@ export class WorldState implements WorldContext {
       this.setDiplomacy(chosen.id, target.id, nextRel);
       return {
         ok: true,
-        message: `${chosen.name} sent 30🪙 to ${target.name} (${nextRel.toUpperCase()} · Trust ${nextSt.trust}/100).`,
+        message: `${chosen.name} sent 30🪙 to ${target.name}${warRefused ? ', who refuse peace while winning' : ''} (${nextRel.toUpperCase()} · Trust ${nextSt.trust}/100).`,
       };
     }
 
@@ -2309,6 +2376,7 @@ export class WorldState implements WorldContext {
     }
 
     stepDiplomacyAndCompetitionTick(this, systemsByCiv);
+    this.worldTension = evaluateWorldTension(this);
     evaluateScenarioProgress(this);
     stepPeaceOffer(this);
     stepRivalNews(this);
@@ -5279,6 +5347,10 @@ export class WorldState implements WorldContext {
         diplomacyStandings: cloneDiplomacyStandings(c.diplomacyStandings),
         regionalCompetition: c.regionalCompetition ? { ...c.regionalCompetition } : undefined,
         regionalTrophies: c.regionalTrophies ?? 0,
+        gridPriorityMode: isValidGridPriorityMode(c.gridPriorityMode)
+          ? c.gridPriorityMode
+          : 'balanced',
+        utilityPeakReport: c.utilityPeakReport ? { ...c.utilityPeakReport } : undefined,
       })),
       units: this.units.map((u) => ({ ...u })),
       weather: this.weather.map((w) => ({ ...w })),
@@ -5307,6 +5379,9 @@ export class WorldState implements WorldContext {
       activeDistrictId: this.activeDistrictId,
       relics: this.relics.map((r) => ({ ...r })),
       invasions: this.invasions.map((inv) => ({ ...inv })),
+      warfarePacingMode: this.warfarePacingMode,
+      worldTension: this.worldTension ? { ...this.worldTension } : undefined,
+      pendingScoutAlert: this.pendingScoutAlert ? { ...this.pendingScoutAlert } : null,
       victory: this.victory ? { ...this.victory } : null,
       borderConnections: this.borderConnections.map((bc) => ({ ...bc })),
       activeDilemma: this.activeDilemma
@@ -5539,6 +5614,10 @@ export class WorldState implements WorldContext {
         diplomacyStandings: cloneDiplomacyStandings(c.diplomacyStandings),
         regionalCompetition: c.regionalCompetition ? { ...c.regionalCompetition } : undefined,
         regionalTrophies: typeof c.regionalTrophies === 'number' ? c.regionalTrophies : 0,
+        gridPriorityMode: isValidGridPriorityMode(c.gridPriorityMode)
+          ? c.gridPriorityMode
+          : 'balanced',
+        utilityPeakReport: c.utilityPeakReport ? { ...c.utilityPeakReport } : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
       };
     });
@@ -5625,6 +5704,12 @@ export class WorldState implements WorldContext {
     this.rivalNews = snap.rivalNews ? JSON.parse(JSON.stringify(snap.rivalNews)) : undefined;
     this.pendingPetition = snap.pendingPetition ? { ...snap.pendingPetition } : null;
     this.pendingPeaceOffer = snap.pendingPeaceOffer ? { ...snap.pendingPeaceOffer } : null;
+    this.warfarePacingMode =
+      snap.warfarePacingMode && WARFARE_PACING_DEFS[snap.warfarePacingMode]
+        ? snap.warfarePacingMode
+        : 'dynamic_tension';
+    this.pendingScoutAlert = snap.pendingScoutAlert ? { ...snap.pendingScoutAlert } : null;
+    this.worldTension = snap.worldTension ? { ...snap.worldTension } : undefined;
     this.activeScenario = snap.activeScenario
       ? {
           ...snap.activeScenario,
@@ -5657,6 +5742,9 @@ export class WorldState implements WorldContext {
     this.recalculatePopAndCap();
     this.rebuildTradeRoutes();
     this.syncChosenPantheonState();
+    if (!this.worldTension) {
+      this.worldTension = evaluateWorldTension(this);
+    }
   }
 
   public serialize(): string {
@@ -5803,6 +5891,7 @@ export class WorldState implements WorldContext {
         if (t.historic) setExtra('hi', 1);
         if (t.breached) setExtra('br', 1);
         if (t.blockaded) setExtra('bl', 1);
+        if (t.stockout !== undefined) setExtra('so', t.stockout ? 1 : 0);
         if (t.multiTileOrigin) setExtra('mto', t.multiTileOrigin);
         if (t.multiTileSize) setExtra('mts', t.multiTileSize);
         if (t.drawbridgeOpen) setExtra('do', 1);
@@ -5871,6 +5960,9 @@ export class WorldState implements WorldContext {
       activeDistrictId: this.activeDistrictId,
       relics: this.relics,
       invasions: this.invasions,
+      warfarePacingMode: this.warfarePacingMode,
+      worldTension: this.worldTension,
+      pendingScoutAlert: this.pendingScoutAlert,
       victory: this.victory,
       borderConnections: this.borderConnections,
       activeDilemma: this.activeDilemma,
@@ -5994,6 +6086,7 @@ export class WorldState implements WorldContext {
           if (ex.hi) t.historic = true;
           if (ex.br) t.breached = true;
           if (ex.bl) t.blockaded = true;
+          if (ex.so !== undefined) t.stockout = Boolean(ex.so);
           if (ex.mto) t.multiTileOrigin = ex.mto as Coord;
           if (ex.mts) t.multiTileSize = ex.mts as { w: number; h: number };
           if (ex.do) t.drawbridgeOpen = true;

@@ -1,5 +1,12 @@
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
-import { ORDINANCE_DEFS } from '../sim/citySystems.ts';
+import { CitySystemsReport, ORDINANCE_DEFS } from '../sim/citySystems.ts';
+import {
+  GRID_PRIORITY_DEFS,
+  GRID_PRIORITY_ORDER,
+  evaluateUtilityPeakCrises,
+  formatGridStatusLabel,
+  formatWaterStatusLabel,
+} from '../sim/gridCrises.ts';
 import {
   BRIDGE_KIND_DEFS,
   BRIDGE_KIND_ORDER,
@@ -59,6 +66,7 @@ import {
   TRANSIT_SCHEDULE_DEFS,
 } from '../sim/transitEconomics.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
+import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
 import {
   BridgeKind,
   BusinessDealId,
@@ -73,6 +81,7 @@ import {
   DistrictSpecialization,
   EraId,
   FactionId,
+  GridPriorityMode,
   HistorySample,
   InvasionKind,
   MAP_SIZE,
@@ -426,6 +435,21 @@ export class ModalsController {
     this.cityDialog.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
       if (!target || typeof target.closest !== 'function') return;
+
+      const gridBtn = target.closest<HTMLButtonElement>('button[data-grid-priority]');
+      if (gridBtn?.dataset.gridPriority) {
+        const mode = gridBtn.dataset.gridPriority as GridPriorityMode;
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        if (state.setGridPriorityMode(mode, chosen.id)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            `Grid load policy set to ${GRID_PRIORITY_DEFS[mode].label}.`,
+            mode === 'emergency_peaking' ? 'thunder' : 'click'
+          );
+        }
+        return;
+      }
 
       const lobbyBtn = target.closest<HTMLButtonElement>('button[data-lobby-faction]');
       if (lobbyBtn?.dataset.lobbyFaction) {
@@ -790,6 +814,8 @@ export class ModalsController {
     this.progTransit.value = Math.min(100, sys.transitPct);
     this.valTransit.textContent = `${sys.transitPct}% Transit · ${sys.servicePct}% Svc`;
 
+    this.renderGridPrioritySection(state, chosen, sys);
+
     if (this.cityTransitBody) {
       const cStats = chosen.commuteStats ?? state.commuteStatsByCiv.get(chosen.id);
       const civLines = state.transitLines.filter((l) => l.civId === chosen.id);
@@ -896,6 +922,8 @@ export class ModalsController {
         </div>
       `;
     }
+
+    this.renderCitySupplyChainSection(state, chosen);
 
     if (this.cityRegionalBody) {
       const seasonMods = getSeasonalModifiers(state.season);
@@ -1044,6 +1072,98 @@ export class ModalsController {
       .join('');
   }
 
+  private renderGridPrioritySection(
+    state: WorldState,
+    chosen = state.getChosenCiv(),
+    sys?: CitySystemsReport
+  ): void {
+    let section = document.getElementById('city-grid-priority-section') as HTMLElement | null;
+    if (!section && typeof document.createElement === 'function') {
+      section = document.createElement('section');
+      section.id = 'city-grid-priority-section';
+      section.className = 'modal-section';
+      const metersEl =
+        document.getElementById('city-meters-grid') ??
+        (typeof this.progPower?.closest === 'function'
+          ? this.progPower.closest('.city-meters-grid')
+          : null);
+      const metersSection =
+        metersEl && typeof metersEl.closest === 'function' ? metersEl.closest('section') : null;
+      const transitSection = document.getElementById('city-transit-section');
+      if (metersSection?.parentElement) {
+        metersSection.parentElement.insertBefore(section, metersSection.nextSibling);
+      } else if (transitSection?.parentElement) {
+        transitSection.parentElement.insertBefore(section, transitSection);
+      } else {
+        const dlgBody =
+          typeof this.cityDialog.querySelector === 'function'
+            ? this.cityDialog.querySelector('.dialog-body')
+            : null;
+        dlgBody?.appendChild(section);
+      }
+    }
+    if (!section) return;
+
+    const seasonMods = getSeasonalModifiers(state.season);
+    const nightMods = getNightModifiers(state.dayTime);
+    const peak =
+      chosen.utilityPeakReport ??
+      evaluateUtilityPeakCrises(state, chosen, {
+        basePowerCapacity: sys?.powerCapacity ?? 0,
+        powerDemand: sys?.powerDemand ?? 1,
+        powerPlants: (sys?.powerCapacity ?? 0) > 0 ? 1 : 0,
+        powerStageActive: sys?.powerStageActive ?? (chosen.era >= 3 && chosen.population >= 40),
+        buildingsTotal: Math.max(1, chosen.cities.length),
+      });
+
+    const statusLabel = formatGridStatusLabel(peak.gridStatus);
+    const statusColor =
+      peak.gridStatus === 'nominal'
+        ? '#4ade80'
+        : peak.gridStatus === 'peaking_strain'
+          ? '#fbbf24'
+          : peak.gridStatus === 'rolling_brownouts'
+            ? '#fb923c'
+            : '#f87171';
+    const waterLabel = formatWaterStatusLabel(peak.waterStatus);
+    const waterColor =
+      peak.waterStatus === 'pressurized'
+        ? '#38bdf8'
+        : peak.waterStatus === 'summer_drawdown'
+          ? '#fbbf24'
+          : '#f87171';
+    const dayPhaseWord = nightMods.isNight
+      ? 'Night'
+      : nightMods.nightFactor > 0
+        ? 'Dusk/Dawn'
+        : 'Day';
+    const curDef = GRID_PRIORITY_DEFS[peak.priorityMode];
+    const modeBtnsHtml = GRID_PRIORITY_ORDER.map((mode) => {
+      const def = GRID_PRIORITY_DEFS[mode];
+      const active = mode === peak.priorityMode;
+      return `<button type="button" class="${active ? 'primary-btn' : 'mini-btn'}" data-grid-priority="${mode}" aria-pressed="${active ? 'true' : 'false'}" title="${esc(def.summary)}">${esc(def.label)}</button>`;
+    }).join('');
+
+    section.innerHTML = `
+      <div class="slider-header">
+        <h3>⚡ Peak-Load Grid &amp; Seasonal Pressure</h3>
+        <span class="tax-output" style="color:${statusColor};">${esc(statusLabel)} · ${peak.powerLoadPct}% Load</span>
+      </div>
+      <div class="regional-card" style="margin-top:6px;">
+        <div class="insp-k">
+          Grid Status: <strong style="color:${statusColor};">${esc(statusLabel)}</strong> (${(sys?.powerDemand ?? 0).toFixed(1)} / ${peak.effectivePowerCap.toFixed(1)} MW${peak.brownoutBuildingCount > 0 ? ` · ${peak.brownoutBuildingCount} brownouts` : ''}) · Multipliers: <strong>${esc(state.season)} ×${seasonMods.powerDemandMult.toFixed(2)} · ${dayPhaseWord} ×${nightMods.powerDemandMult.toFixed(2)}</strong>
+        </div>
+        <div class="insp-k" style="margin-top:4px;">
+          Substation Buffer: <strong>+${peak.substationBufferBonusPct}%</strong> (${peak.substationCount} relay${peak.substationCount === 1 ? '' : 's'}) · Water Pressure: <strong style="color:${waterColor};">${esc(waterLabel)}</strong>${peak.lowPressureBuildingCount > 0 ? ` (${peak.lowPressureBuildingCount} bldgs · Water ×${seasonMods.waterDemandMult.toFixed(2)})` : ` (Water ×${seasonMods.waterDemandMult.toFixed(2)})`} · Peaking Fuel: <strong>${peak.peakingFuelCostGold > 0 ? `-${peak.peakingFuelCostGold}🪙/t` : '0🪙/t'}</strong>
+        </div>
+        <div class="insp-k" style="margin-top:4px;">
+          Active Policy: <strong>${esc(curDef.label)}</strong> — Ind Output <strong>${Math.round(peak.industrialOutputMult * 100)}%</strong> · Res Health <strong>${peak.residentialHealthDelta >= 0 ? `+${peak.residentialHealthDelta}` : `${peak.residentialHealthDelta}`}</strong> · ${esc(curDef.summary)}
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${modeBtnsHtml}</div>
+      </div>
+    `;
+  }
+
   private formatCharterBuffSummary(buff: {
     goldMult?: number;
     transitBoost?: number;
@@ -1118,6 +1238,84 @@ export class ModalsController {
         </div>`;
       }).join('')}
     </div>`;
+  }
+
+  private renderCitySupplyChainSection(state: WorldState, chosen = state.getChosenCiv()): void {
+    let section = document.getElementById('city-supply-chain-section') as HTMLElement | null;
+    if (!section && typeof document.createElement === 'function') {
+      section = document.createElement('section');
+      section.id = 'city-supply-chain-section';
+      section.className = 'modal-section';
+      const regionalSection = document.getElementById('city-regional-section');
+      if (regionalSection?.parentElement) {
+        regionalSection.parentElement.insertBefore(section, regionalSection);
+      } else {
+        const dlgBody =
+          typeof this.cityDialog?.querySelector === 'function'
+            ? this.cityDialog.querySelector('.dialog-body')
+            : null;
+        (dlgBody ?? this.cityDialog)?.appendChild(section);
+      }
+    }
+    if (!section) return;
+
+    const sp = chosen.supplyChainReport ?? evaluateSpatialSupplyChain(state, chosen);
+    const stockoutBadge =
+      sp.stockoutBuildingCount > 0
+        ? `<strong style="color:#f87171;">⚠️ ${sp.stockoutBuildingCount} Stockout(s)</strong>`
+        : `<strong style="color:#4ade80;">✅ 0 Stockouts</strong>`;
+
+    const districtCardsHtml =
+      sp.districtStatuses.length > 0
+        ? `<div class="regional-grid" style="margin-top:8px;">
+            ${sp.districtStatuses
+              .map((d) => {
+                const statusBadge = d.stockout
+                  ? '<span style="color:#f87171;font-weight:700;">⚠️ Stockout</span>'
+                  : d.railOrPortBypassed
+                    ? '<span style="color:#38bdf8;font-weight:700;">🚆 Bypassed / Buffered</span>'
+                    : '<span style="color:#4ade80;font-weight:700;">✅ Stocked</span>';
+                const borderStyle = d.stockout
+                  ? 'border-color:#ef4444;'
+                  : d.railOrPortBypassed
+                    ? 'border-color:#38bdf8;'
+                    : '';
+                return `<div class="regional-card" data-district-supply="${d.districtId}" style="${borderStyle}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <strong>🏘️ ${esc(d.districtName)}</strong>
+                    ${statusBadge}
+                  </div>
+                  <div class="insp-k" style="margin-top:3px;">
+                    Supply Access: <strong>${d.supplyAccessPct}%</strong> · Retail Efficiency: <strong>×${d.retailEfficiencyMult.toFixed(2)}</strong>
+                  </div>
+                  <div class="insp-k">
+                    ${d.bottleneckBlocked ? '🚧 Jammed Arterial Bottleneck' : '🛣️ Arterial Clear'}${d.railOrPortBypassed ? ' · 📦 Rail/Port/Warehouse Bypass' : ''}
+                  </div>
+                </div>`;
+              })
+              .join('')}
+          </div>`
+        : `<p class="city-subhint" style="margin-top:8px;">Paint Named Districts (🗺️ District+) to monitor neighborhood-level supply access, arterial bottlenecks, and retail efficiency.</p>`;
+
+    section.innerHTML = `
+      <div class="slider-header">
+        <h3>📦 Spatial Supply Chain &amp; District Logistics</h3>
+        <span class="insp-k">Spatial Mult <strong>×${sp.spatialSupplyMult.toFixed(2)}</strong> · Logistics Hub Bonus <strong>+${sp.logisticsHubBonusPct}%</strong></span>
+      </div>
+      <div class="regional-grid" style="margin-top:6px;">
+        <div class="regional-card">
+          <strong>🏭 Extractor → Factory → Retail Pipeline</strong>
+          <div class="insp-k">Extractors &amp; Ports: <strong>${sp.extractorCount}</strong> · Processors: <strong>${sp.processorCount}</strong> · Warehouses/Depots: <strong>${sp.warehouseAndDepotCount}</strong></div>
+          <div class="insp-k">Extractor → Factory Reach: <strong>${sp.rawToFactoryReachPct}%</strong> · Factory → Retail Reach: <strong>${sp.factoryToRetailReachPct}%</strong></div>
+        </div>
+        <div class="regional-card">
+          <strong>🚚 Freight Corridors &amp; Stockouts</strong>
+          <div class="insp-k">Jammed Freight Corridors: <strong>${sp.jammedFreightCorridors}</strong> · Logistics Hub Bonus: <strong>+${sp.logisticsHubBonusPct}%</strong></div>
+          <div class="insp-k">Commercial Stockout Status: ${stockoutBadge}</div>
+        </div>
+      </div>
+      ${districtCardsHtml}
+    `;
   }
 
   private renderCityCouncilSection(state: WorldState, chosen = state.getChosenCiv()): void {
@@ -2067,12 +2265,46 @@ export class ModalsController {
     const bossCount = state.units.filter(
       (u) => u.role === 'dragon' || u.role === 'behemoth' || u.role === 'kraken'
     ).length;
+    const tension = state.getWorldTension();
+    const tierDef = WorldState.WORLD_TENSION_TIER_DEFS[tension.tier];
+    const activePacing = state.warfarePacingMode;
+    const activePacingDef = WorldState.WARFARE_PACING_DEFS[activePacing];
+    const scoutAlert = state.pendingScoutAlert;
 
     this.miraclesBody.innerHTML = `
       <p style="margin:0;color:#94a3b8;">
         Channel immediate divine miracles around <strong>${esc(chosen.name)}</strong> (${center.x}, ${center.y}), or unleash mythic trials!
         Current active mythic bosses: <strong>${bossCount}</strong>.
       </p>
+      ${
+        scoutAlert
+          ? `<div class="ord-row" style="border-color:#ef4444;background:rgba(239,68,68,0.14);margin-top:8px;">
+              <div>
+                <strong style="color:#fca5a5;">🔭 SCOUT WARNING (${esc(scoutAlert.direction)})</strong>
+                <div class="insp-k">Hostile <strong>${esc(scoutAlert.kind)}</strong> (~${scoutAlert.estimatedStrength} strength) arriving in <strong>${scoutAlert.ticksUntilArrival} tick(s)</strong>! Raise Garrison Deterrence to push Tension &lt; 25 or rally squads.</div>
+              </div>
+            </div>`
+          : ''
+      }
+      <section class="modal-section" style="margin-top:10px;">
+        <div class="advisor-top">
+          <strong>🛡️ Warfare &amp; Threat Pacing Mode</strong>
+          <span class="insp-k" style="color:${tierDef.color};font-weight:600;">${tierDef.icon} World Tension: ${tension.score}/100 (${esc(tierDef.label)}) · Deterrence: -${tension.garrisonDeterrence}</span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+          ${WorldState.WARFARE_PACING_ORDER.map((mode) => {
+            const def = WorldState.WARFARE_PACING_DEFS[mode];
+            const btnClass = mode === activePacing ? 'primary-btn' : 'secondary-btn';
+            return `<button type="button" class="${btnClass}" data-miracles-pacing-mode="${mode}">${def.icon} ${esc(def.shortLabel)}</button>`;
+          }).join('')}
+        </div>
+        <div class="insp-k" style="margin-top:6px;">
+          <strong>${esc(activePacingDef.label)}:</strong> ${esc(activePacingDef.summary)}
+        </div>
+        <div class="insp-k" style="margin-top:3px;">
+          Wealth Exposure: +${tension.unprotectedWealthFactor} · Diplomatic Friction: +${tension.diplomaticFrictionFactor} · Garrison Deterrence: -${tension.garrisonDeterrence} — ${esc(tension.driverSummary)}
+        </div>
+      </section>
       <div class="disaster-grid">
         <button type="button" class="primary-btn" data-quick-power="summon_avatar">🪽 Summon Divine Avatar (45 ⚡)</button>
         <button type="button" class="primary-btn" data-quick-power="sun_inspire">☀️ Golden Age Inspiration (22 ⚡)</button>
@@ -2107,6 +2339,20 @@ export class ModalsController {
         </div>
       </div>
     `;
+
+    this.miraclesBody
+      .querySelectorAll<HTMLButtonElement>('[data-miracles-pacing-mode]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.miraclesPacingMode as import('../types.ts').WarfarePacingMode;
+          state.setWarfarePacingMode(mode);
+          this.deps.onStateMutated(
+            `Warfare pacing set to ${WorldState.WARFARE_PACING_DEFS[mode].label}`,
+            'click'
+          );
+          this.renderMiracles();
+        });
+      });
 
     this.miraclesBody.querySelectorAll<HTMLButtonElement>('[data-quick-power]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2170,12 +2416,48 @@ export class ModalsController {
 
   private renderWorld(): void {
     const state = this.deps.getState();
+    const tension = state.getWorldTension();
+    const tierDef = WorldState.WORLD_TENSION_TIER_DEFS[tension.tier];
+    const activePacing = state.warfarePacingMode;
+    const activePacingDef = WorldState.WARFARE_PACING_DEFS[activePacing];
+    const scoutAlert = state.pendingScoutAlert;
+
     this.worldBody.innerHTML = `
       <section class="modal-section">
         <h3>World Name</h3>
         <div style="display:flex;gap:8px;">
           <input type="text" id="world-name-input" class="text-input" value="${esc(state.worldName)}" maxlength="32" />
           <button type="button" id="btn-rename-world" class="primary-btn">Rename</button>
+        </div>
+      </section>
+
+      <section class="modal-section">
+        <h3>🛡️ Warfare &amp; Threat Pacing Mode</h3>
+        ${
+          scoutAlert
+            ? `<div class="ord-row" style="border-color:#ef4444;background:rgba(239,68,68,0.14);margin-bottom:8px;">
+                <div>
+                  <strong style="color:#fca5a5;">🔭 SCOUT WARNING (${esc(scoutAlert.direction)})</strong>
+                  <div class="insp-k">Hostile <strong>${esc(scoutAlert.kind)}</strong> (~${scoutAlert.estimatedStrength} strength) arriving in <strong>${scoutAlert.ticksUntilArrival} tick(s)</strong>!</div>
+                </div>
+              </div>`
+            : ''
+        }
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${WorldState.WARFARE_PACING_ORDER.map((mode) => {
+            const def = WorldState.WARFARE_PACING_DEFS[mode];
+            const btnClass = mode === activePacing ? 'primary-btn' : 'secondary-btn';
+            return `<button type="button" class="${btnClass}" data-world-pacing-mode="${mode}">${def.icon} ${esc(def.shortLabel)}</button>`;
+          }).join('')}
+        </div>
+        <div class="insp-k" style="margin-top:6px;">
+          <strong style="color:${tierDef.color};">${tierDef.icon} World Tension: ${tension.score}/100 (${esc(tierDef.label)})</strong>
+          · Unprotected Wealth: +${tension.unprotectedWealthFactor}
+          · Diplomatic Friction: +${tension.diplomaticFrictionFactor}
+          · Garrison Deterrence: -${tension.garrisonDeterrence}
+        </div>
+        <div class="insp-k" style="margin-top:3px;">
+          ${esc(tension.driverSummary)} — <em>${esc(activePacingDef.summary)}</em>
         </div>
       </section>
 
@@ -2222,6 +2504,20 @@ export class ModalsController {
         this.deps.onStateMutated(`World renamed to ${val}`, 'click');
       }
     });
+
+    this.worldBody
+      .querySelectorAll<HTMLButtonElement>('[data-world-pacing-mode]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.worldPacingMode as import('../types.ts').WarfarePacingMode;
+          state.setWarfarePacingMode(mode);
+          this.deps.onStateMutated(
+            `Warfare pacing set to ${WorldState.WARFARE_PACING_DEFS[mode].label}`,
+            'click'
+          );
+          this.renderWorld();
+        });
+      });
 
     this.worldBody.querySelectorAll<HTMLButtonElement>('[data-scenario-id]').forEach((btn) => {
       btn.addEventListener('click', () => {

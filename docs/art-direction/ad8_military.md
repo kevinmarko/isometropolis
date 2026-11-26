@@ -29,7 +29,7 @@ Scope: the instanced unit models in `src/render3d/dynamic/militaryModels.ts`. Th
 - A darker realm shade comes from tinting a grey base (`shade(WHITE, 0.6)`, `t: 1`). Use it for trim, so one tint gives two tones.
 - Steel, leather, wood, skin and gold stay untinted. That keeps materials readable and stops a unit turning into one flat colour blob.
 - Every land unit carries **one small realm flag or pennant**: on the spear, the lance, the trebuchet or the mast.
-- Monsters (dragon, behemoth, kraken) are not tinted. They are neutral threats and have their own fixed palettes.
+- Monsters (dragon, behemoth, kraken) are never tinted, in any era. They are neutral threats with their own palettes per era (see Era). A test asserts every monster variant has `aTint = 0`.
 
 ## Palette (untinted parts)
 - Steel: `#c9d2dc` light, `#8a96a3` mid, `#4b5563` dark.
@@ -99,7 +99,23 @@ Five roles change kit with the unit's era (`UnitAgent.era`). The table is `ERA_K
     - dreadnought: two realm solar fins and a crystal spire.
   - Glow: halos, visors, crystals, the bow of light, hover pads and the keel line use the arcane band, so the army reads by day and turns into a field of lights at night. The dreadnought's citadel windows use the night-only lantern band.
   - Realm colour sits on tabards, cloaks, the helm fin, shield fields, caparisons, the sled's side panels, solar fins and pennants. Marble and gold stay untinted.
-- Sapper, ranger, paladin, raider, mage and the monsters are the same in every era.
+- **Monsters** change skin with the era too: one body per monster, a palette and a few add-ons per era.
+  - Ages I–II, **primal**:
+    - wyrm: moss green, with a feathered ruff and feathered wing tips;
+    - earth titan: brown rock with a green life-glow and a **tree on its back**;
+    - leviathan: deep green and barnacled, with kelp.
+  - Age III: the base dragon, behemoth and kraken.
+  - Age IV, **machine age**, in Age IV's light language (cyan night glow, red strobe beacons):
+    - sky drake: gunmetal armour, reactor core, tail thrusters;
+    - iron colossus: slate and gunmetal, with **twin smokestacks**;
+    - abyssal kraken: near-black, with cyan bioluminescence and a salvaged hull plate.
+  - Age V, **astral**, in Age V's light language (violet and gold glow, day and night):
+    - star wyrm: indigo, with violet crystal wings, a gold halo crown and star spots;
+    - crystal titan: marble and violet crystal, with a gold halo;
+    - void kraken: an indigo starfield skin with a ring of light.
+  - The game's own names guide this: the Age IV+ siege boss is the "Dread Sky-Drake", the behemoth boss is the "Colossus Titan".
+- A monster's era is the attacked city's era for siege bosses. For god-power summons it is the summoning civ's era. The summons used to be hardcoded to Age IV; that was fixed in round 7. It is display-only.
+- Sapper, ranger, paladin, raider and mage are the same in every era.
 
 ## Role variants
 - **Sapper:** pick, powder keg and lamp helmet (engineer).

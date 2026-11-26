@@ -55,7 +55,7 @@ import { TourController, TOUR_STEPS, hasSeenTour, tourEscapeAction, tourDayOverr
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
 import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
-import { terrainSurfaceHeightAt } from './render3d/terrainField.ts';
+import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from './render3d/terrainField.ts';
 import { OrthographicCamera, type Object3D } from 'three';
 import { cameraLookTarget } from './render3d/isoCamera.ts';
 import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render3d/dynamicPicker.ts';
@@ -195,11 +195,15 @@ const tweenPickCamera = new OrthographicCamera(-1, 1, 1, -1, 1, 1000);
 function pickTileAtScreen(sx: number, sy: number): { tx: number; ty: number } {
   const mesh = getTerrainMeshCache();
   const in3D = use3D && renderer3d !== null && viewLayer === 'surface';
-  const nowMs = performance.now();
-  if (in3D && rotTween.active(nowMs)) {
+  // The time the frame on screen was drawn with, not the event's: see RotationTween.drawnMs.
+  const drawnMs = rotTween.drawnMs;
+  if (in3D && rotTween.active(drawnMs)) {
     // Mid-rotation the picture is drawn by a swung camera, not the one `cam` describes: cast the real view ray.
-    tweenedCamera(tweenPickCamera, cam, viewportW, viewportH, rotTween.yawAt(nowMs), rotTween.offsetAt(nowMs));
-    const hit = pickGroundAtScreen(tweenPickCamera, sx, sy, viewportW, viewportH, (x, z) => terrainSurfaceHeightAt(mesh, state.tiles, x, z));
+    tweenedCamera(tweenPickCamera, cam, viewportW, viewportH, rotTween.yawAt(drawnMs), rotTween.offsetAt(drawnMs));
+    // Memoised per tile (the march takes ~12 samples per tile) and started just above the highest ground.
+    const hit = pickGroundAtScreen(tweenPickCamera, sx, sy, viewportW, viewportH, surfaceHeightSampler(mesh, state.tiles), {
+      maxY: maxSurfaceHeight(mesh, state.tiles),
+    });
     return { tx: Math.floor(hit.x), ty: Math.floor(hit.z) };
   }
   return screenToTileElevated(
@@ -1507,6 +1511,9 @@ canvas.addEventListener(
     flight = null;
     const { sx, sy } = getCanvasCoords(e);
     const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    // Zoom-at-cursor works in the final heading: snap any rotation swing there first, as a drag-pan does, so the
+    // point under the cursor stays put.
+    rotTween.cancel();
     zoomAtScreenPoint(cam, cam.zoom * factor, sx, sy, viewportW, viewportH);
   },
   { passive: false }
@@ -1939,6 +1946,9 @@ function tick(now: number): void {
       manualPanning = true;
     }
   }
+  // Key pans move the camera in the final heading's screen axes: snap any rotation swing there (as a drag-pan does)
+  // so the picture moves the way the key points.
+  if (manualPanning) rotTween.cancel();
   if (manualPanning && followCam.isActive) {
     followCam.stop();
     syncFollowCamUI();
@@ -2002,6 +2012,7 @@ function tick(now: number): void {
   const viewYaw = draw3D ? rotTween.yawAt(nowPerf) : 0;
   const viewOffset = draw3D ? rotTween.offsetAt(nowPerf) : undefined;
   const swinging = draw3D && rotTween.active(nowPerf);
+  if (draw3D) rotTween.markDrawn(nowPerf); // picking between now and the next frame uses this frame's camera
   if (draw3D) {
     const r3 = renderer3d!;
     if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);

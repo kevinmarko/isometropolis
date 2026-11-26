@@ -11,9 +11,9 @@
  */
 import * as THREE from 'three';
 import { MAP_SIZE, Tile } from '../types.ts';
-import type { TerrainMeshCache } from '../render/terrainMesh.ts';
-import { BRIDGE_DECK_Y, HIGHWAY_DECK_H, groundHeightAt, isWaterTile } from './coords3d.ts';
-import { isNaturalTile, naturalTileSurface, terrainSurfaceHeightAt } from './terrainField.ts';
+import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache } from '../render/terrainMesh.ts';
+import { BRIDGE_DECK_Y, HIGHWAY_DECK_H, isWaterTile } from './coords3d.ts';
+import { isNaturalTile, terrainSurfaceHeightAt, tileHeightSampler } from './terrainField.ts';
 
 export type DataOverlayId = 'traffic' | 'landValue' | 'pollution';
 export type DataOverlayFlags = Record<DataOverlayId, boolean>;
@@ -176,39 +176,96 @@ export interface TileWindow {
   y1: number;
 }
 
-/**
- * Height sampler for one tile in tile-local (u, w) in 0..1. Builds the tile's terrain surface ONCE and interpolates
- * it exactly like terrainSurfaceHeightAt, which would otherwise rebuild naturalTileSurface on every call (that was
- * ~417 ms per land-value rebuild on the showcase city).
- */
-function tileHeightSampler(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): (u: number, w: number) => number {
-  if (!isNaturalTile(mesh, tiles[ty]?.[tx])) return (u, w) => groundHeightAt(mesh, tiles, tx + u, ty + w);
-  const s = naturalTileSurface(mesh, tiles, tx, ty);
-  return (u, w) => {
-    const fx = Math.max(0, Math.min(1, u)) * s.sub;
-    const fz = Math.max(0, Math.min(1, w)) * s.sub;
-    const i = Math.min(s.sub - 1, Math.floor(fx));
-    const j = Math.min(s.sub - 1, Math.floor(fz));
-    const uu = fx - i;
-    const vv = fz - j;
-    const a = s.sample(i, j);
-    const b = s.sample(i + 1, j);
-    const c = s.sample(i + 1, j + 1);
-    const d = s.sample(i, j + 1);
-    if (s.diag00_11) return uu <= vv ? a + (d - a) * vv + (c - d) * uu : a + (b - a) * uu + (c - b) * vv;
-    if (uu + vv <= 1) return a + (b - a) * uu + (d - a) * vv;
-    return c + (d - c) * (1 - uu) + (b - c) * (1 - vv);
-  };
+/** Heights cached per tile: the 3x3 grid (u, w) in {0, 0.5, 1}^2, row-major in w. */
+const TILE_SAMPLES = 9;
+
+/** Natural (bit 0) / sand (bit 1) flags of a tile: the only per-tile inputs of naturalTileSurface besides the mesh. */
+function tileFlags(mesh: TerrainMeshCache, t: Tile | undefined): number {
+  return (isNaturalTile(mesh, t) ? 1 : 0) | (t?.terrain === 'sand' ? 2 : 0);
 }
+
+/** Cache key of tile (tx, ty) computed from the live tiles: the flags of its 3x3 neighbourhood. */
+function liveTileKey(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): number {
+  let key = 0;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) key = (key << 2) | tileFlags(mesh, tiles[ty + dy]?.[tx + dx]);
+  return key;
+}
+
+/**
+ * Tile surface heights kept between tint builds. Deriving them (naturalTileSurface) was ~70% of a land-value build.
+ * A tile's entry is reused while
+ *   - its 3x3 neighbourhood has the same natural / sand flags (zoning, roads, decks and tunnels change whether a tile
+ *     is terraced; sand changes the beach profile), and
+ *   - the mesh's height field has not changed near it: `mesh.blockStamp` is per 16x16 block, bumped for the blocks
+ *     within the influence radius of an elevation / water / pad edit. A building or farm appearing across the map
+ *     therefore leaves this window's entries alone (a global stamp was flushed by about half of all sim ticks).
+ * Those are the only inputs of naturalTileSurface. Float32 storage loses nothing: the heights end up in a Float32
+ * position buffer anyway. Arrays are allocated on first use (a game that never shows a tint pays nothing).
+ */
+export class TileHeightCache {
+  private mesh: TerrainMeshCache | null = null;
+  private tiles: Tile[][] | null = null;
+  private heights: Float32Array | null = null;
+  private keys: Int32Array | null = null;
+  private stamps: Uint32Array | null = null;
+  public hits = 0;
+  public misses = 0;
+
+  private ensure(): Float32Array {
+    if (!this.heights) {
+      this.heights = new Float32Array(MAP_SIZE * MAP_SIZE * TILE_SAMPLES);
+      this.keys = new Int32Array(MAP_SIZE * MAP_SIZE).fill(-1);
+      this.stamps = new Uint32Array(MAP_SIZE * MAP_SIZE);
+    }
+    return this.heights;
+  }
+
+  /**
+   * Offset into `heightsArray` of tile (tx, ty)'s 9 samples, recomputing them when `key` (or the terrain near it)
+   * changed. `key` is the caller's snapshot; the entry is stored under the key of the LIVE tiles it was computed
+   * from, so a tile edited after the snapshot cannot leave heights of one state under the key of another.
+   */
+  public lookup(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number, key: number): number {
+    const heights = this.ensure();
+    const keys = this.keys!;
+    const stamps = this.stamps!;
+    if (mesh !== this.mesh || tiles !== this.tiles) {
+      this.mesh = mesh;
+      this.tiles = tiles;
+      keys.fill(-1);
+    }
+    const idx = ty * MAP_SIZE + tx;
+    const o = idx * TILE_SAMPLES;
+    const stamp = mesh.blockStamp[(ty >> GEO_BLOCK_SHIFT) * GEO_BLOCKS + (tx >> GEO_BLOCK_SHIFT)];
+    if (keys[idx] === key && stamps[idx] === stamp) {
+      this.hits++;
+      return o;
+    }
+    this.misses++;
+    const hAt = tileHeightSampler(mesh, tiles, tx, ty);
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) heights[o + j * 3 + i] = hAt(i / 2, j / 2);
+    keys[idx] = liveTileKey(mesh, tiles, tx, ty);
+    stamps[idx] = stamp;
+    return o;
+  }
+
+  public get heightsArray(): Float32Array {
+    return this.ensure();
+  }
+}
+
+/** Shared by every tint layer and job (they read the same terrain). */
+export const tintHeightCache = new TileHeightCache();
 
 /** Builds the tint synchronously (tests, tools). The renderer uses `tintGeometryJob` to spread it over frames. */
 export function buildTintGeometry(
   tiles: Tile[][],
   mesh: TerrainMeshCache,
   kind: 'landValue' | 'pollution',
-  win?: TileWindow
+  win?: TileWindow,
+  cache: TileHeightCache = tintHeightCache
 ): OverlayGeometryData {
-  const job = tintGeometryJob(tiles, mesh, kind, win);
+  const job = tintGeometryJob(tiles, mesh, kind, win, cache);
   let r = job.next();
   while (!r.done) r = job.next();
   return r.value;
@@ -219,7 +276,8 @@ export function* tintGeometryJob(
   tiles: Tile[][],
   mesh: TerrainMeshCache,
   kind: 'landValue' | 'pollution',
-  win?: TileWindow
+  win?: TileWindow,
+  cache: TileHeightCache = tintHeightCache
 ): Generator<void, OverlayGeometryData, void> {
   const b = new Builder();
   const N = MAP_SIZE;
@@ -227,57 +285,84 @@ export function* tintGeometryJob(
   const wx1 = Math.min(N - 1, win?.x1 ?? N - 1);
   const wy0 = Math.max(0, win?.y0 ?? 0);
   const wy1 = Math.min(N - 1, win?.y1 ?? N - 1);
-  // Only the window plus a one-tile ring (corner averaging reads neighbours) is ever read.
-  const vals = new Float32Array(N * N).fill(NaN);
-  for (let y = Math.max(0, wy0 - 1); y <= Math.min(N - 1, wy1 + 1); y++) {
-    for (let x = Math.max(0, wx0 - 1); x <= Math.min(N - 1, wx1 + 1); x++) vals[y * N + x] = tintValue(tiles[y]?.[x], kind);
+  if (wx0 > wx1 || wy0 > wy1) return b.finish(); // window entirely off the map (view panned past an edge)
+  // Only the window plus a one-tile ring is ever read (corner averaging and the height-cache key read neighbours),
+  // so both per-tile arrays cover just that box instead of the whole map.
+  const rx0 = Math.max(0, wx0 - 1);
+  const ry0 = Math.max(0, wy0 - 1);
+  const rw = Math.min(N - 1, wx1 + 1) - rx0 + 1;
+  const rh = Math.min(N - 1, wy1 + 1) - ry0 + 1;
+  const vals = new Float32Array(rw * rh);
+  const flags = new Uint8Array(rw * rh); // bit 0: natural tile, bit 1: sand (inputs of the tile surface)
+  for (let y = 0; y < rh; y++) {
+    for (let x = 0; x < rw; x++) {
+      const t = tiles[ry0 + y]?.[rx0 + x];
+      vals[y * rw + x] = tintValue(t, kind);
+      flags[y * rw + x] = tileFlags(mesh, t);
+    }
   }
+  const valAt = (x: number, y: number): number => {
+    const lx = x - rx0;
+    const ly = y - ry0;
+    return lx < 0 || ly < 0 || lx >= rw || ly >= rh ? NaN : vals[ly * rw + lx];
+  };
+  const flagAt = (x: number, y: number): number => {
+    const lx = x - rx0;
+    const ly = y - ry0;
+    return lx < 0 || ly < 0 || lx >= rw || ly >= rh ? 0 : flags[ly * rw + lx];
+  };
   const ramp3 = kind === 'landValue' ? landValueColor : pollutionColor;
-  const cornerVal = (cx: number, cy: number): number => {
+  const cornerVal = (cx: number, cy: number, fallback: number): number => {
     let s = 0;
     let n = 0;
     for (let dy = -1; dy <= 0; dy++) {
       for (let dx = -1; dx <= 0; dx++) {
-        const x = cx + dx;
-        const y = cy + dy;
-        if (x < 0 || y < 0 || x >= N || y >= N) continue;
-        const v = vals[y * N + x];
+        const v = valAt(cx + dx, cy + dy);
         if (v === v) {
           s += v;
           n++;
         }
       }
     }
-    return n ? s / n : NaN;
+    return n ? s / n : fallback;
   };
   const alphaFor = (v: number): number => (kind === 'pollution' ? TINT_ALPHA * Math.min(1, v * 1.6) : TINT_ALPHA);
-  for (let ty = wy0; ty <= wy1; ty++) {
-    for (let tx = wx0; tx <= wx1; tx++) {
-      const v0 = vals[ty * N + tx];
+  const H = cache.heightsArray;
+  const ids = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  let tx = 0;
+  let ty = 0;
+  const push = (u: number, w: number, v: number, y: number): number => b.vert(tx + u, y + TERRAIN_LIFT, ty + w, ramp3(v), alphaFor(v));
+  for (ty = wy0; ty <= wy1; ty++) {
+    for (tx = wx0; tx <= wx1; tx++) {
+      const v0 = valAt(tx, ty);
       if (v0 !== v0) continue;
-      const cv = [cornerVal(tx, ty), cornerVal(tx + 1, ty), cornerVal(tx + 1, ty + 1), cornerVal(tx, ty + 1)].map((v) => (v === v ? v : v0));
-      if (kind === 'pollution' && Math.max(...cv) < 0.03) continue;
-      const hAt = tileHeightSampler(mesh, tiles, tx, ty);
-      const h = [hAt(0, 0), hAt(1, 0), hAt(1, 1), hAt(0, 1)];
-      const flat = Math.max(...h) - Math.min(...h) < FLAT_EPS;
-      const push = (u: number, w: number, v: number, y: number): number => {
-        const c = ramp3(v);
-        return b.vert(tx + u, y + TERRAIN_LIFT, ty + w, c, alphaFor(v));
-      };
+      const c0 = cornerVal(tx, ty, v0);
+      const c1 = cornerVal(tx + 1, ty, v0);
+      const c2 = cornerVal(tx + 1, ty + 1, v0);
+      const c3 = cornerVal(tx, ty + 1, v0);
+      if (kind === 'pollution' && Math.max(c0, c1, c2, c3) < 0.03) continue;
+      let key = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) key = (key << 2) | flagAt(tx + dx, ty + dy);
+      const o = cache.lookup(mesh, tiles, tx, ty, key);
+      // corners of the 3x3 sample grid: (0,0) (1,0) (1,1) (0,1)
+      const h0 = H[o];
+      const h1 = H[o + 2];
+      const h2 = H[o + 8];
+      const h3 = H[o + 6];
+      const flat = Math.max(h0, h1, h2, h3) - Math.min(h0, h1, h2, h3) < FLAT_EPS;
       if (flat) {
-        const i0 = push(0, 0, cv[0], h[0]);
-        const i1 = push(1, 0, cv[1], h[1]);
-        const i2 = push(1, 1, cv[2], h[2]);
-        const i3 = push(0, 1, cv[3], h[3]);
+        const i0 = push(0, 0, c0, h0);
+        const i1 = push(1, 0, c1, h1);
+        const i2 = push(1, 1, c2, h2);
+        const i3 = push(0, 1, c3, h3);
         b.idx.push(i0, i3, i2, i0, i2, i1);
       } else {
-        const ids: number[] = [];
         for (let j = 0; j < 3; j++) {
           for (let i = 0; i < 3; i++) {
             const u = i / 2;
             const w = j / 2;
-            const v = lerp(lerp(cv[0], cv[1], u), lerp(cv[3], cv[2], u), w);
-            ids.push(push(u, w, v, hAt(u, w)));
+            const v = lerp(lerp(c0, c1, u), lerp(c3, c2, u), w);
+            ids[j * 3 + i] = push(u, w, v, H[o + j * 3 + i]);
           }
         }
         for (let j = 0; j < 2; j++) {
@@ -391,6 +476,8 @@ export class DataOverlays3D {
     // Traffic first: its ~3 ms synchronous rebuild then counts against the frame budget the tints share.
     for (const layer of this.updateOrder) {
       const on = flags[layer.id];
+      // A new map (new game / load) while the tint is on: the old map's tint must fade out while the new one builds.
+      if (on && layer.id !== 'traffic' && layer.lastTiles !== null && layer.lastTiles !== tiles) layer.hasGeo = false;
       const target = on && layer.hasGeo ? 1 : 0;
       const fade = Math.max(0, Math.min(1, layer.mat.opacity + (target - layer.mat.opacity) * Math.min(1, dt * 9)));
       layer.mat.opacity = Math.abs(fade - target) < 0.01 ? target : fade;
@@ -398,6 +485,9 @@ export class DataOverlays3D {
       if (!on) {
         layer.wasOn = false;
         layer.job = null;
+        // Its geometry is now out of date: on re-enable, fade in only once a fresh build lands (traffic rebuilds
+        // synchronously, so it is back the same frame).
+        layer.hasGeo = false;
         continue;
       }
       const tint = layer.id !== 'traffic';
@@ -408,7 +498,12 @@ export class DataOverlays3D {
         (layer.lastVersion !== renderVersion && since >= (tint ? TINT_VERSION_MIN_SEC : OVERLAY_VERSION_MIN_SEC)) ||
         (tint && Math.hypot(centreX - layer.cx, centreZ - layer.cz) > TINT_RECENTRE) ||
         since >= (tint ? TINT_REFRESH_SEC : OVERLAY_REFRESH_SEC);
-      if (stale) {
+      // A running tint job is only abandoned when its input itself is gone (layer re-enabled, new map). For a moved
+      // view, a sim tick or the periodic refresh it finishes first, and the next frame starts the follow-up from
+      // the newest centre: restarting on every recentre starved the tint while panning (a job takes ~20 frames;
+      // panning over TINT_RECENTRE tiles in that time threw it away before it ever completed).
+      const mustRestart = !layer.wasOn || layer.lastTiles !== tiles;
+      if (stale && (!layer.job || mustRestart)) {
         // Stamp the request now so a build in progress is not restarted every frame.
         layer.lastBuildSec = nowSec;
         layer.lastVersion = renderVersion;

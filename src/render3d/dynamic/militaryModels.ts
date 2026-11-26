@@ -62,6 +62,15 @@ export interface MilitaryGeoBuilder {
 }
 
 export type MilitaryArchetypeId =
+  | 'wyrm'
+  | 'sky_drake'
+  | 'star_wyrm'
+  | 'earth_titan'
+  | 'iron_colossus'
+  | 'crystal_titan'
+  | 'leviathan'
+  | 'abyssal_kraken'
+  | 'void_kraken'
   | 'tribal_rider'
   | 'vanguard'
   | 'marksman'
@@ -900,29 +909,56 @@ function buildWarship(b: MilitaryGeoBuilder): void {
 }
 
 // ---------------------------------------------------------------------------
-// Dragon: S-necked, horned, spined, bat-winged; glowing eyes and ember maw
+// Monsters. Each one is a body builder that takes a palette, so one shape serves every
+// era: Age III is the base look (the palette constants below reproduce it exactly),
+// Ages I–II a primal skin, Age IV a machine-age skin and Age V an astral one, each plus
+// a few era add-ons. Monsters are never realm-tinted (neutral threats).
 // ---------------------------------------------------------------------------
-function buildDragon(b: MilitaryGeoBuilder): void {
-  const scale = rgb('#b91c1c');
-  const scaleDk = rgb('#7f1d1d');
-  const belly = rgb('#f59e0b');
-  const wingTop = rgb('#7f1d1d');
-  const wingUnder = rgb('#c2410c');
-  const claw = rgb('#2a1a14');
+interface DragonPalette {
+  scale: RGB;
+  scaleDk: RGB;
+  belly: RGB;
+  wingTop: RGB;
+  wingUnder: RGB;
+  claw: RGB;
+  horn: RGB;
+  maw: RGB;
+  mawE: number;
+  eye: RGB;
+  eyeE: number;
+}
 
-  // Body (chest broader), golden belly plates
+const RED_DRAGON: DragonPalette = {
+  scale: rgb('#b91c1c'),
+  scaleDk: rgb('#7f1d1d'),
+  belly: rgb('#f59e0b'),
+  wingTop: rgb('#7f1d1d'),
+  wingUnder: rgb('#c2410c'),
+  claw: rgb('#2a1a14'),
+  horn: BONE,
+  maw: MAGMA,
+  mawE: ARCANE,
+  eye: ARCANE_AMBER,
+  eyeE: ARCANE,
+};
+
+/** Dragon body: S-necked, horned, spined, bat-winged. Returns the wing limb for add-ons. */
+function addDragon(b: MilitaryGeoBuilder, p: DragonPalette): Limb {
+  const { scale, scaleDk, belly, wingTop, wingUnder, claw } = p;
+
+  // Body (chest broader), belly plates
   beam(b, [0, 0.076, -0.090], [0, 0.086, 0.070], 0.060, 0.056, scale, { w1: 0.068, h1: 0.060 });
   beam(b, [0, 0.059, -0.080], [0, 0.066, 0.064], 0.048, 0.030, belly, { w1: 0.052, h1: 0.032 });
 
-  // S-curved neck, horned head, jaw, ember maw, glowing eyes
+  // S-curved neck, horned head, jaw, glowing maw, glowing eyes
   beam(b, [0, 0.094, 0.062], [0, 0.130, 0.120], 0.036, 0.036, scale, { w1: 0.028, h1: 0.030 });
   beam(b, [0, 0.130, 0.116], [0, 0.150, 0.165], 0.028, 0.030, scale, { w1: 0.024, h1: 0.026 });
   beam(b, [0, 0.153, 0.158], [0, 0.146, 0.218], 0.040, 0.032, scale, { w1: 0.024, h1: 0.018 });
   beam(b, [0, 0.134, 0.164], [0, 0.128, 0.210], 0.028, 0.010, scaleDk, { w1: 0.018, h1: 0.006 });
-  b.box(0, 0.136, 0.180, 0.014, 0.006, 0.026, MAGMA, { e: ARCANE });
+  b.box(0, 0.136, 0.180, 0.014, 0.006, 0.026, p.maw, { e: p.mawE });
   for (const s of [-1, 1]) {
-    beam(b, [s * 0.012, 0.164, 0.170], [s * 0.022, 0.192, 0.128], 0.007, 0.007, BONE, { w1: 0.002, h1: 0.002 });
-    b.box(s * 0.0185, 0.153, 0.186, 0.006, 0.006, 0.010, ARCANE_AMBER, { e: ARCANE });
+    beam(b, [s * 0.012, 0.164, 0.170], [s * 0.022, 0.192, 0.128], 0.007, 0.007, p.horn, { w1: 0.002, h1: 0.002 });
+    b.box(s * 0.0185, 0.153, 0.186, 0.006, 0.006, 0.010, p.eye, { e: p.eyeE });
   }
 
   // Dorsal spines along neck, back and tail
@@ -967,7 +1003,7 @@ function buildDragon(b: MilitaryGeoBuilder): void {
     const F2: V3 = [s * 0.245, 0.124, -0.145];
     const F3: V3 = [s * 0.150, 0.102, -0.165];
     const B: V3 = [s * 0.034, 0.098, -0.070];
-    const scallop = (p: V3, q: V3): V3 => lerp3(lerp3(p, q, 0.5), Wr, 0.22);
+    const scallop = (p0: V3, q: V3): V3 => lerp3(lerp3(p0, q, 0.5), Wr, 0.22);
     const N1 = scallop(F1, F2), N2 = scallop(F2, F3);
     const N3 = lerp3(lerp3(F3, B, 0.5), E, 0.2);
     const membrane: Array<[V3, V3, V3]> = [
@@ -984,18 +1020,127 @@ function buildDragon(b: MilitaryGeoBuilder): void {
     beam(b, R, E, 0.011, 0.011, scale, { w1: 0.009, h1: 0.009, limb: wing });
     beam(b, E, Wr, 0.009, 0.009, scale, { w1: 0.007, h1: 0.007, limb: wing });
     for (const F of [F1, F2, F3]) beam(b, Wr, F, 0.005, 0.005, scaleDk, { w1: 0.002, h1: 0.002, limb: wing });
-    octa(b, Wr, 0.006, 0.006, BONE, { limb: wing });
+    octa(b, Wr, 0.006, 0.006, p.horn, { limb: wing });
+  }
+  return wing;
+}
+
+/** Age III: the red fire drake. */
+function buildDragon(b: MilitaryGeoBuilder): void {
+  addDragon(b, RED_DRAGON);
+}
+
+/** Ages I–II: a moss-green primal wyrm with a feathered neck ruff and feather-tipped wings. */
+function buildWyrm(b: MilitaryGeoBuilder): void {
+  const plume = rgb('#d97706');
+  const wing = addDragon(b, {
+    scale: rgb('#3f6212'),
+    scaleDk: rgb('#365314'),
+    belly: rgb('#bfb38a'),
+    wingTop: rgb('#57534e'),
+    wingUnder: rgb('#a8a29e'),
+    claw: rgb('#2a1a14'),
+    horn: BONE,
+    maw: rgb('#fbbf24'),
+    mawE: ARCANE,
+    eye: rgb('#fde047'),
+    eyeE: ARCANE,
+  });
+  // Feathered ruff fanning out behind the head
+  for (const s of [-1, 0, 1]) {
+    dtri(b, [s * 0.008, 0.146, 0.150], [s * 0.004, 0.130, 0.132], [s * 0.030, 0.176, 0.112], plume, rgb('#92400e'));
+  }
+  // Feather tufts at the wing tips (flap with the wings)
+  for (const s of [-1, 1]) {
+    dtri(b, [s * 0.300, 0.152, -0.076], [s * 0.320, 0.150, -0.090], [s * 0.350, 0.160, -0.070], plume, plume, { limb: wing });
+    dtri(b, [s * 0.240, 0.124, -0.142], [s * 0.256, 0.122, -0.156], [s * 0.268, 0.130, -0.176], plume, plume, { limb: wing });
   }
 }
 
-// ---------------------------------------------------------------------------
-// Behemoth: hunched stone golem, mossy boulder shoulders, magma chest, tusks, crystals
-// ---------------------------------------------------------------------------
-function buildBehemoth(b: MilitaryGeoBuilder): void {
-  const stoneDk = rgb('#57534e');
-  const stone = rgb('#78716c');
-  const moss = rgb('#4d7c3a');
-  const crystal = rgb('#5eead4');
+/** Age IV ("Dread Sky-Drake"): armour-plated gunmetal drake, cyan reactor core, tail thrusters, beacon. */
+function buildSkyDrake(b: MilitaryGeoBuilder): void {
+  addDragon(b, {
+    scale: GUNMETAL,
+    scaleDk: SLATE_DK,
+    belly: SLATE,
+    wingTop: rgb('#334155'),
+    wingUnder: rgb('#7dd3fc'),
+    claw: VISOR,
+    horn: SLATE,
+    maw: CYAN,
+    mawE: LANTERN,
+    eye: CYAN,
+    eyeE: LANTERN,
+  });
+  // Armoured head plate and a reactor core glowing through the chest
+  b.box(0, 0.164, 0.170, 0.030, 0.006, 0.036, SLATE);
+  octa(b, [0, 0.088, 0.072], 0.014, 0.014, CYAN, { e: LANTERN }, 0.006);
+  // Twin jet thrusters at the base of the tail, cyan exhausts; red beacon on the tail tip
+  for (const s of [-1, 1]) {
+    cyl(b, [s * 0.026, 0.084, -0.060], [s * 0.030, 0.080, -0.118], 0.011, 0.009, 6, SLATE_DK, { cap1: CYAN });
+  }
+  octa(b, [0, 0.062, -0.346], 0.004, 0.004, rgb('#ef4444'), { e: STROBE });
+}
+
+/** Age V: a star wyrm. Indigo scales, violet crystal wings, gold horns, star spots and a halo crown. */
+function buildStarWyrm(b: MilitaryGeoBuilder): void {
+  const star = rgb('#e0e7ff');
+  const wing = addDragon(b, {
+    scale: rgb('#312e81'),
+    scaleDk: rgb('#1e1b4b'),
+    belly: rgb('#c4b5fd'),
+    wingTop: ASTRAL,
+    wingUnder: rgb('#ddd6fe'),
+    claw: GOLD,
+    horn: GOLD,
+    maw: ASTRAL,
+    mawE: ARCANE,
+    eye: HALO_GOLD,
+    eyeE: ARCANE,
+  });
+  halo(b, [0, 0.200, 0.160], 0.022, 0.016, 10, HALO_GOLD, { e: ARCANE });
+  for (const [x, y, z] of [[0.020, 0.118, 0.040], [-0.024, 0.112, -0.010], [0.018, 0.106, -0.060]] as V3[]) {
+    octa(b, [x, y, z], 0.004, 0.004, star, { e: ARCANE });
+  }
+  for (const s of [-1, 1]) {
+    for (const [x, y, z] of [[0.190, 0.160, -0.060], [0.260, 0.150, -0.100], [0.170, 0.130, -0.120]] as V3[]) {
+      octa(b, [s * x, y, z], 0.004, 0.004, star, { e: ARCANE, limb: wing });
+    }
+  }
+}
+
+interface BehemothPalette {
+  stone: RGB;
+  stoneDk: RGB;
+  moss: RGB;
+  mossTop: RGB;
+  tusk: RGB;
+  core: RGB;
+  coreE: number;
+  eye: RGB;
+  eyeE: number;
+  /** Back shards (null = none; a variant adds its own back feature). */
+  crystal: RGB | null;
+  crystalE: number;
+}
+
+const STONE_BEHEMOTH: BehemothPalette = {
+  stone: rgb('#78716c'),
+  stoneDk: rgb('#57534e'),
+  moss: rgb('#4d7c3a'),
+  mossTop: rgb('#6a9a52'),
+  tusk: BONE,
+  core: MAGMA,
+  coreE: ARCANE,
+  eye: ARCANE_AMBER,
+  eyeE: ARCANE,
+  crystal: rgb('#5eead4'),
+  crystalE: 1.7,
+};
+
+/** Behemoth body: hunched golem, boulder shoulders, glowing chest core, tusks, knuckle-dragging arms. */
+function addBehemoth(b: MilitaryGeoBuilder, p: BehemothPalette): void {
+  const { stone, stoneDk } = p;
   const lLeg: Limb = [0.6, 0.085, 0.006];
   const rLeg: Limb = [-0.6, 0.085, 0.006];
   const lArm: Limb = [-0.55, 0.185, 0.020];
@@ -1008,26 +1153,26 @@ function buildBehemoth(b: MilitaryGeoBuilder): void {
     b.taperedBox(x, 0.016, 0.006, 0.044, 0.034, 0.054, 0.046, 0.075, 0, stoneDk, { limb });
   }
 
-  // Hunched torso (top shifted forward) + glowing magma core and cracks on the chest
+  // Hunched torso (top shifted forward) + glowing core and cracks on the chest
   b.taperedBox(0, 0.085, -0.005, 0.110, 0.075, 0.180, 0.110, 0.115, 0.020, stone);
-  beam(b, [0, 0.112, 0.0445], [0, 0.176, 0.0655], 0.052, 0.006, MAGMA, { e: ARCANE, w1: 0.036 });
-  beam(b, [0.020, 0.150, 0.0585], [0.058, 0.190, 0.0715], 0.006, 0.005, MAGMA, { e: ARCANE, w1: 0.002 });
-  beam(b, [-0.018, 0.128, 0.0515], [-0.052, 0.104, 0.0445], 0.006, 0.005, MAGMA, { e: ARCANE, w1: 0.002 });
+  beam(b, [0, 0.112, 0.0445], [0, 0.176, 0.0655], 0.052, 0.006, p.core, { e: p.coreE, w1: 0.036 });
+  beam(b, [0.020, 0.150, 0.0585], [0.058, 0.190, 0.0715], 0.006, 0.005, p.core, { e: p.coreE, w1: 0.002 });
+  beam(b, [-0.018, 0.128, 0.0515], [-0.052, 0.104, 0.0445], 0.006, 0.005, p.core, { e: p.coreE, w1: 0.002 });
 
-  // Mossy boulder shoulders
+  // Boulder shoulders with a cap (moss, plate or gold depending on the era)
   for (const s of [-1, 1]) {
     octa(b, [s * 0.086, 0.195, 0.018], 0.046, 0.036, stoneDk, {}, 0.042);
-    b.box(s * 0.086, 0.212, 0.018, 0.044, 0.012, 0.040, moss, { top: rgb('#6a9a52') });
+    b.box(s * 0.086, 0.212, 0.018, 0.044, 0.012, 0.040, p.moss, { top: p.mossTop });
   }
 
-  // Small sunken head: brow ridge, burning eyes, underbite jaw + bone tusks
+  // Small sunken head: brow ridge, glowing eyes, underbite jaw + tusks
   b.box(0, 0.174, 0.058, 0.056, 0.044, 0.050, stone);
   b.box(0, 0.205, 0.082, 0.062, 0.012, 0.012, stoneDk);
-  b.box(-0.014, 0.193, 0.083, 0.012, 0.008, 0.004, ARCANE_AMBER, { e: ARCANE });
-  b.box(0.014, 0.193, 0.083, 0.012, 0.008, 0.004, ARCANE_AMBER, { e: ARCANE });
+  b.box(-0.014, 0.193, 0.083, 0.012, 0.008, 0.004, p.eye, { e: p.eyeE });
+  b.box(0.014, 0.193, 0.083, 0.012, 0.008, 0.004, p.eye, { e: p.eyeE });
   b.box(0, 0.168, 0.080, 0.048, 0.014, 0.012, stoneDk);
   for (const s of [-1, 1]) {
-    beam(b, [s * 0.017, 0.178, 0.084], [s * 0.021, 0.199, 0.093], 0.006, 0.006, BONE, { w1: 0.002, h1: 0.002 });
+    beam(b, [s * 0.017, 0.178, 0.084], [s * 0.021, 0.199, 0.093], 0.006, 0.006, p.tusk, { w1: 0.002, h1: 0.002 });
   }
 
   // Long knuckle-dragging arms with huge fists (counter-swing the legs)
@@ -1037,33 +1182,122 @@ function buildBehemoth(b: MilitaryGeoBuilder): void {
     b.box(s * 0.116, 0.010, 0.045, 0.056, 0.046, 0.054, stone, { top: stoneDk, limb });
   }
 
-  // Crystal shards growing from the back (night glow)
+  // Crystal shards growing from the back
+  if (!p.crystal) return;
   const shards: Array<[V3, V3, number]> = [
     [[-0.032, 0.180, -0.038], [-0.050, 0.252, -0.076], 0.014],
     [[0.008, 0.192, -0.044], [0.014, 0.270, -0.084], 0.016],
     [[0.042, 0.176, -0.034], [0.062, 0.236, -0.066], 0.012],
   ];
-  for (const [a, c, r] of shards) cyl(b, a, c, r, 0, 4, crystal, { e: 1.7, cap0: null });
+  for (const [a, c, r] of shards) cyl(b, a, c, r, 0, 4, p.crystal, { e: p.crystalE, cap0: null });
 }
 
-// ---------------------------------------------------------------------------
-// Kraken: leaning dome mantle, huge glowing eyes with angry brows, beak, rising + arching tentacles
-// ---------------------------------------------------------------------------
-function buildKraken(b: MilitaryGeoBuilder): void {
-  const mantle = rgb('#581c87');
-  const tentacle = rgb('#7e22ce');
-  const tip = rgb('#e9a6f5');
-  const wart = rgb('#c084fc');
-  const dark = rgb('#1f1235');
+/** Age III: the stone behemoth with a magma core. */
+function buildBehemoth(b: MilitaryGeoBuilder): void {
+  addBehemoth(b, STONE_BEHEMOTH);
+}
+
+/** Ages I–II: an earth titan of brown rock and moss, green life-glow, a tree growing from its back. */
+function buildEarthTitan(b: MilitaryGeoBuilder): void {
+  const leaf = rgb('#4d7c0f');
+  addBehemoth(b, {
+    stone: rgb('#7c6a55'),
+    stoneDk: rgb('#5b4a3a'),
+    moss: rgb('#4d7c3a'),
+    mossTop: rgb('#84cc16'),
+    tusk: BONE,
+    core: rgb('#a3e635'),
+    coreE: ARCANE,
+    eye: rgb('#bef264'),
+    eyeE: ARCANE,
+    crystal: null,
+    crystalE: 0,
+  });
+  // A gnarled tree growing out of its back: trunk, two boughs, three leaf clumps
+  beam(b, [0, 0.180, -0.040], [-0.006, 0.262, -0.070], 0.016, 0.016, WOOD_DK, { w1: 0.010, h1: 0.010 });
+  beam(b, [-0.004, 0.240, -0.062], [0.032, 0.272, -0.072], 0.007, 0.007, WOOD_DK, { w1: 0.004, h1: 0.004 });
+  octa(b, [-0.008, 0.282, -0.074], 0.030, 0.022, leaf, {}, 0.026);
+  octa(b, [0.036, 0.276, -0.074], 0.020, 0.016, rgb('#65a30d'), {}, 0.018);
+  octa(b, [-0.034, 0.262, -0.060], 0.018, 0.014, rgb('#3f6212'), {}, 0.016);
+}
+
+/** Age IV ("Colossus Titan"): riveted iron colossus, cyan reactor core, back exhaust stacks, head beacon. */
+function buildIronColossus(b: MilitaryGeoBuilder): void {
+  addBehemoth(b, {
+    stone: SLATE,
+    stoneDk: GUNMETAL,
+    moss: SLATE_DK,
+    mossTop: SLATE,
+    tusk: SLATE_DK,
+    core: CYAN,
+    coreE: LANTERN,
+    eye: CYAN,
+    eyeE: LANTERN,
+    crystal: null,
+    crystalE: 0,
+  });
+  // Two exhaust stacks on the back with glowing vents, rivet bands, red beacon on the brow
+  for (const x of [-0.030, 0.030]) {
+    cyl(b, [x, 0.176, -0.040], [x, 0.262, -0.058], 0.014, 0.012, 6, GUNMETAL, { cap1: CYAN });
+    cyl(b, [x, 0.236, -0.0525], [x, 0.244, -0.0545], 0.0145, 0.0145, 6, SLATE_DK, { cap0: null, cap1: null });
+  }
+  octa(b, [0, 0.214, 0.082], 0.004, 0.004, rgb('#ef4444'), { e: STROBE });
+}
+
+/** Age V: a crystal titan of marble and violet crystal, gold shoulder caps, floating gold halo. */
+function buildCrystalTitan(b: MilitaryGeoBuilder): void {
+  addBehemoth(b, {
+    stone: MARBLE,
+    stoneDk: MARBLE_DK,
+    moss: GOLD,
+    mossTop: HALO_GOLD,
+    tusk: GOLD,
+    core: ASTRAL,
+    coreE: ARCANE,
+    eye: HALO_GOLD,
+    eyeE: ARCANE,
+    crystal: ASTRAL,
+    crystalE: ARCANE,
+  });
+  halo(b, [0, 0.250, 0.060], 0.036, 0.027, 12, HALO_GOLD, { e: ARCANE });
+}
+
+interface KrakenPalette {
+  mantle: RGB;
+  tentacle: RGB;
+  tip: RGB;
+  tipE: number;
+  wart: RGB;
+  wartE: number;
+  dark: RGB;
+  eye: RGB;
+  eyeE: number;
+}
+
+const PURPLE_KRAKEN: KrakenPalette = {
+  mantle: rgb('#581c87'),
+  tentacle: rgb('#7e22ce'),
+  tip: rgb('#e9a6f5'),
+  tipE: 0,
+  wart: rgb('#c084fc'),
+  wartE: 0,
+  dark: rgb('#1f1235'),
+  eye: KRAKEN_EYE,
+  eyeE: ARCANE,
+};
+
+/** Kraken body: leaning dome mantle, warts, huge eyes with brows, beak, rising and arching tentacles. */
+function addKraken(b: MilitaryGeoBuilder, p: KrakenPalette): void {
+  const { mantle, tentacle, tip, dark } = p;
 
   cyl(b, [0, -0.010, -0.020], [0, 0.140, -0.060], 0.100, 0.075, 10, mantle, { cap0: null, cap1: null });
   cyl(b, [0, 0.140, -0.060], [0, 0.225, -0.105], 0.075, 0, 10, mantle, { cap0: null });
-  octa(b, [0.050, 0.170, -0.090], 0.012, 0.010, wart);
-  octa(b, [-0.040, 0.120, -0.120], 0.014, 0.011, wart);
-  octa(b, [0.018, 0.205, -0.112], 0.010, 0.008, wart);
+  octa(b, [0.050, 0.170, -0.090], 0.012, 0.010, p.wart, { e: p.wartE });
+  octa(b, [-0.040, 0.120, -0.120], 0.014, 0.011, p.wart, { e: p.wartE });
+  octa(b, [0.018, 0.205, -0.112], 0.010, 0.008, p.wart, { e: p.wartE });
 
   for (const s of [-1, 1]) {
-    octa(b, [s * 0.045, 0.075, 0.036], 0.020, 0.017, KRAKEN_EYE, { e: ARCANE }, 0.014);
+    octa(b, [s * 0.045, 0.075, 0.036], 0.020, 0.017, p.eye, { e: p.eyeE }, 0.014);
     b.box(s * 0.045, 0.066, 0.049, 0.005, 0.018, 0.004, dark);
     beam(b, [s * 0.018, 0.104, 0.050], [s * 0.070, 0.094, 0.030], 0.012, 0.008, dark);
   }
@@ -1080,7 +1314,12 @@ function buildKraken(b: MilitaryGeoBuilder): void {
       const pts = [at(0.11, -0.012), at(0.19, 0.070), at(0.215, 0.150, 0.02), at(0.185, 0.200, 0.05)];
       const w = [0.042, 0.032, 0.022, 0.012, 0.003];
       for (let k = 0; k < 3; k++) {
-        beam(b, pts[k], pts[k + 1], w[k], w[k], k === 2 ? tip : tentacle, { w1: w[k + 1], h1: w[k + 1], limb });
+        beam(b, pts[k], pts[k + 1], w[k], w[k], k === 2 ? tip : tentacle, {
+          w1: w[k + 1],
+          h1: w[k + 1],
+          limb,
+          e: k === 2 ? p.tipE : 0,
+        });
       }
     } else {
       // Arching tentacle loop breaking the surface
@@ -1090,6 +1329,66 @@ function buildKraken(b: MilitaryGeoBuilder): void {
       beam(b, pts[1], pts[2], 0.026, 0.026, tentacle, { w1: 0.012, h1: 0.012, limb });
     }
   }
+}
+
+/** Age III: the purple kraken. */
+function buildKraken(b: MilitaryGeoBuilder): void {
+  addKraken(b, PURPLE_KRAKEN);
+}
+
+/** Ages I–II: a barnacled deep-green leviathan with kelp draped over its mantle. */
+function buildLeviathan(b: MilitaryGeoBuilder): void {
+  const kelp = rgb('#4d7c0f');
+  addKraken(b, {
+    mantle: rgb('#14532d'),
+    tentacle: rgb('#166534'),
+    tip: rgb('#86efac'),
+    tipE: 0,
+    wart: rgb('#d6d3d1'),
+    wartE: 0,
+    dark: rgb('#052e16'),
+    eye: rgb('#fbbf24'),
+    eyeE: ARCANE,
+  });
+  // Kelp ribbons hanging off the dome
+  for (const [x, z] of [[0.055, -0.080], [-0.060, -0.075], [0.000, -0.140]] as Array<[number, number]>) {
+    dtri(b, [x, 0.190, z - 0.010], [x * 1.25, 0.120, z - 0.020], [x * 1.4, 0.050, z + 0.004], kelp, rgb('#365314'));
+  }
+}
+
+/** Age IV: an abyssal kraken of the deep trenches, cyan bioluminescence, salvaged hull plate, beacon. */
+function buildAbyssalKraken(b: MilitaryGeoBuilder): void {
+  addKraken(b, {
+    mantle: rgb('#0f172a'),
+    tentacle: rgb('#1e293b'),
+    tip: CYAN,
+    tipE: LANTERN,
+    wart: CYAN,
+    wartE: LANTERN,
+    dark: rgb('#020617'),
+    eye: CYAN,
+    eyeE: LANTERN,
+  });
+  // A wrecked ship's hull plate fused to the mantle, trailing a cable, its red beacon still blinking
+  slab(b, [-0.052, 0.150, -0.098], norm([-0.6, 0.45, -0.66]), 0.030, 0.022, 0.004, SLATE, 0, SLATE_DK, GUNMETAL);
+  beam(b, [-0.040, 0.128, -0.100], [-0.150, 0.000, -0.130], 0.003, 0.003, GUNMETAL);
+  octa(b, [0, 0.229, -0.106], 0.005, 0.005, rgb('#ef4444'), { e: STROBE });
+}
+
+/** Age V: a void kraken. Indigo starfield skin, glowing violet tentacle tips, a ring of light over the dome. */
+function buildVoidKraken(b: MilitaryGeoBuilder): void {
+  addKraken(b, {
+    mantle: rgb('#1e1b4b'),
+    tentacle: rgb('#312e81'),
+    tip: ASTRAL,
+    tipE: ARCANE,
+    wart: rgb('#e0e7ff'),
+    wartE: ARCANE,
+    dark: rgb('#0b0a24'),
+    eye: HALO_GOLD,
+    eyeE: ARCANE,
+  });
+  halo(b, [0, 0.262, -0.105], 0.040, 0.031, 12, ASTRAL, { e: ARCANE });
 }
 
 // ---------------------------------------------------------------------------
@@ -2021,6 +2320,15 @@ const MILITARY_SCALE: Record<MilitaryArchetypeId, number> = {
   canoe: 1,
   trireme: 1,
   tribal_rider: 1.3,
+  wyrm: 1,
+  sky_drake: 1,
+  star_wyrm: 1,
+  earth_titan: 1,
+  iron_colossus: 1,
+  crystal_titan: 1,
+  leviathan: 1,
+  abyssal_kraken: 1,
+  void_kraken: 1,
   celestial: 1.45,
   starbow: 1.45,
   pegasus: 1.4,
@@ -2057,6 +2365,15 @@ const BUILDERS: Record<MilitaryArchetypeId, (b: MilitaryGeoBuilder) => void> = {
   canoe: buildCanoe,
   trireme: buildTrireme,
   tribal_rider: buildTribalRider,
+  wyrm: buildWyrm,
+  sky_drake: buildSkyDrake,
+  star_wyrm: buildStarWyrm,
+  earth_titan: buildEarthTitan,
+  iron_colossus: buildIronColossus,
+  crystal_titan: buildCrystalTitan,
+  leviathan: buildLeviathan,
+  abyssal_kraken: buildAbyssalKraken,
+  void_kraken: buildVoidKraken,
   celestial: buildCelestial,
   starbow: buildStarbow,
   pegasus: buildPegasus,

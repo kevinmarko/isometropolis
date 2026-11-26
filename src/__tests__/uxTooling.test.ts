@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
+  MIN_PICK_STEP,
   ROTATION_TWEEN_MS,
   RotationTween,
   applyViewYaw,
@@ -21,6 +22,7 @@ import {
   OVERLAY_REFRESH_SEC,
   OVERLAY_VERSION_MIN_SEC,
   TINT_RADIUS,
+  TileHeightCache,
   buildTintGeometry,
   buildTrafficGeometry,
   isOverlayRoadTile,
@@ -30,7 +32,8 @@ import {
   trafficColor,
 } from '../render3d/overlays3d.ts';
 import { isPickablePool, pickDynamicAt, trackDynamic, worldToScreen } from '../render3d/dynamicPicker.ts';
-import { groundPointUnder } from '../render/followCam.ts';
+import { FollowCamController, groundPointUnder } from '../render/followCam.ts';
+import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
 import { TOUR_SEEN_KEY, TOUR_STEPS, TourController, hasSeenTour, markTourSeen, tourEscapeAction, tourDayOverrideFor, type StorageLike, type TourStep } from '../ui/tour.ts';
 import { formatDayTime } from '../ui/uxTooling.ts';
 import { centerCameraOnTile, screenToTileElevated } from '../render/isoMath.ts';
@@ -526,5 +529,208 @@ describe('ux-tooling: tour vs follow camera and time slider', () => {
     expect(tourDayOverrideFor(time)).toBe(0.78);
     expect(tourDayOverrideFor(TOUR_STEPS.find((s) => s.id === 'overlays')!)).toBeNull();
     expect(tourDayOverrideFor(null)).toBeNull();
+  });
+});
+
+// --------------------------------------------------------------------------------------------- review fixes
+/** Hilly MAP_SIZE² grid with a zoned block and a sand strip, so the terrain surface is terraced and varied. */
+function hillyTiles(): Tile[][] {
+  const rows = flatTiles(0);
+  for (const row of rows) {
+    for (const t of row) {
+      t.zone = 'none'; // natural (terraced) ground: isNaturalTile needs an explicit 'none'
+      t.elevation = Math.max(0, Math.round(2 + 2 * Math.sin(t.x * 0.2) * Math.cos(t.y * 0.15))) as Tile['elevation'];
+      if (t.x >= 100 && t.x < 104) t.terrain = 'sand';
+    }
+  }
+  for (let y = 120; y < 124; y++) for (let x = 110; x < 114; x++) rows[y][x].zone = 'residential';
+  return rows;
+}
+
+describe('ux-tooling: review fixes', () => {
+  it('a mid-swing pick uses the camera of the frame on screen (markDrawn), not the event time', () => {
+    const c1 = camAt(120, 120, 1);
+    const tw = new RotationTween();
+    tw.start(0, 1, 1000, 300, cameraLookTarget(c1), cameraLookTarget(c1));
+    // a frame drawn before the rotation started still shows the OLD heading: picking must see that too
+    tw.markDrawn(990);
+    expect(tw.active(tw.drawnMs)).toBe(true);
+    expect(tw.yawAt(tw.drawnMs)).toBeCloseTo(yawDeltaForRotation(0, 1), 12);
+
+    const flat = () => 0;
+    const drawn = new THREE.OrthographicCamera();
+    const late = new THREE.OrthographicCamera();
+    tw.markDrawn(1150); // fastest point of the swing
+    tweenedCamera(drawn, c1, VW, VH, tw.yawAt(tw.drawnMs), tw.offsetAt(tw.drawnMs));
+    const eventMs = tw.drawnMs + 16.7; // a click handled one 60 fps frame later
+    tweenedCamera(late, c1, VW, VH, tw.yawAt(eventMs), tw.offsetAt(eventMs));
+    const ground = new THREE.Vector3(108.5, 0, 131.5); // near a screen corner
+    const s = project(drawn, ground);
+    const good = pickGroundAtScreen(drawn, s.x, s.y, VW, VH, flat);
+    const bad = pickGroundAtScreen(late, s.x, s.y, VW, VH, flat);
+    expect(Math.hypot(good.x - ground.x, good.z - ground.z)).toBeLessThan(0.02);
+    expect(Math.hypot(bad.x - ground.x, bad.z - ground.z)).toBeGreaterThan(1); // the old behaviour: tiles off
+  });
+
+  it('a zero, negative or NaN march step cannot hang the ray picker', () => {
+    const camera = new THREE.OrthographicCamera();
+    syncIsoCamera(camera, camAt(120, 120, 0), VW, VH);
+    for (const step of [0, -1, Number.NaN]) {
+      const hit = pickGroundAtScreen(camera, VW / 2, VH / 2, VW, VH, () => 0, { step });
+      expect(Number.isFinite(hit.x) && Number.isFinite(hit.z)).toBe(true);
+    }
+    expect(MIN_PICK_STEP).toBeGreaterThan(0);
+  });
+
+  it('the memoised surface sampler matches terrainSurfaceHeightAt, and maxSurfaceHeight bounds the ground', () => {
+    const tiles = hillyTiles();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(tiles, 1);
+    const hAt = surfaceHeightSampler(mesh, tiles);
+    const top = maxSurfaceHeight(mesh, tiles);
+    let peak = -Infinity;
+    for (let i = 0; i < 4000; i++) {
+      const x = 90 + (i % 211) * 0.173;
+      const z = 95 + Math.floor(i / 211) * 1.37 + (i % 7) * 0.09;
+      const h = terrainSurfaceHeightAt(mesh, tiles, x, z);
+      expect(hAt(x, z)).toBe(h);
+      peak = Math.max(peak, h);
+    }
+    expect(top).toBeGreaterThanOrEqual(peak);
+    expect(top).toBeLessThan(4); // tighter than the old fixed ceiling: fewer wasted ray samples
+    // and the picker started from that bound still finds hills exactly
+    const camera = new THREE.OrthographicCamera();
+    syncIsoCamera(camera, camAt(120, 120, 2), VW, VH);
+    for (const [x, z] of [[118.3, 121.6], [124.7, 115.2]]) {
+      const p = new THREE.Vector3(x, terrainSurfaceHeightAt(mesh, tiles, x, z), z);
+      const s = project(camera, p);
+      const hit = pickGroundAtScreen(camera, s.x, s.y, VW, VH, surfaceHeightSampler(mesh, tiles), { maxY: top });
+      expect(Math.hypot(hit.x - x, hit.z - z)).toBeLessThan(0.02);
+    }
+  });
+
+  it('tint height cache: reused between builds, refreshed by zoning and by terrain edits, same output as fresh', () => {
+    const tiles = hillyTiles();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(tiles, 1);
+    const win = { x0: 96, x1: 130, y0: 104, y1: 138 };
+    const cache = new TileHeightCache();
+    const same = (a: { positions: Float32Array }, b: { positions: Float32Array }) =>
+      a.positions.length === b.positions.length && a.positions.every((v, i) => v === b.positions[i]);
+
+    buildTintGeometry(tiles, mesh, 'landValue', win, cache);
+    const firstMisses = cache.misses;
+    expect(firstMisses).toBeGreaterThan(1000);
+    const warm = buildTintGeometry(tiles, mesh, 'landValue', win, cache);
+    expect(cache.misses).toBe(firstMisses); // second build: every tile from the cache
+    expect(same(warm, buildTintGeometry(tiles, mesh, 'landValue', win, new TileHeightCache()))).toBe(true);
+
+    // zoning a tile makes it (and its neighbours' terraces) non-natural without touching the height field
+    tiles[110][112].zone = 'commercial';
+    tiles[111][112].structure = 'road';
+    mesh.rebuildIfNeeded(tiles, 2);
+    const zoned = buildTintGeometry(tiles, mesh, 'landValue', win, cache);
+    expect(cache.misses - firstMisses).toBeGreaterThan(0);
+    expect(cache.misses - firstMisses).toBeLessThan(40); // only the touched neighbourhoods
+    expect(same(zoned, buildTintGeometry(tiles, mesh, 'landValue', win, new TileHeightCache()))).toBe(true);
+
+    // raising a hill changes the height field: everything is recomputed
+    const geo = mesh.geoVersion;
+    tiles[115][115].elevation = (tiles[115][115].elevation + 2) as Tile['elevation'];
+    mesh.rebuildIfNeeded(tiles, 3);
+    expect(mesh.geoVersion).toBe(geo + 1);
+    const raised = buildTintGeometry(tiles, mesh, 'landValue', win, cache);
+    expect(same(raised, buildTintGeometry(tiles, mesh, 'landValue', win, new TileHeightCache()))).toBe(true);
+    expect(same(raised, zoned)).toBe(false);
+  });
+
+  it('steady panning no longer starves the tint: a running build finishes before the next one starts', () => {
+    const tiles = hillyTiles();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(tiles, 1);
+    const ov = new DataOverlays3D(new THREE.Scene());
+    ov.tintSliceMs = 0; // one row per frame: a build takes 2*TINT_RADIUS+1 frames
+    const lv = ov.group.children.find((m) => m.name === 'overlay-landValue') as THREE.Mesh;
+    const flags = { traffic: false, landValue: true, pollution: false };
+    let geo = lv.geometry;
+    let swaps = 0;
+    let cx = 20;
+    let t = 0;
+    // half a tile per frame: TINT_RECENTRE is crossed every ~29 frames, far sooner than a build (~90) completes
+    for (let f = 0; f < 5 * (2 * TINT_RADIUS + 1); f++) {
+      ov.update(tiles, mesh, 1, flags, (t += 1 / 60), 1 / 60, (cx += 0.5), 128);
+      if (lv.geometry !== geo) {
+        swaps++;
+        geo = lv.geometry;
+      }
+    }
+    expect(swaps).toBeGreaterThanOrEqual(3);
+    ov.dispose();
+  });
+
+  it('a tint window entirely off the map builds nothing (and does not throw)', () => {
+    const tiles = hillyTiles();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(tiles, 1);
+    for (const win of [
+      { x0: MAP_SIZE + 10, x1: MAP_SIZE + 50, y0: 10, y1: 40 },
+      { x0: 10, x1: 40, y0: -80, y1: -20 },
+    ]) {
+      expect(buildTintGeometry(tiles, mesh, 'landValue', win).indices.length).toBe(0);
+    }
+  });
+
+  it('re-enabling a tint does not fade in the old one: it waits for the fresh build', () => {
+    const tiles = hillyTiles();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(tiles, 1);
+    const ov = new DataOverlays3D(new THREE.Scene());
+    ov.tintSliceMs = 0;
+    const lv = ov.group.children.find((m) => m.name === 'overlay-landValue') as THREE.Mesh;
+    const on = { traffic: false, landValue: true, pollution: false };
+    const off = { ...on, landValue: false };
+    let t = 0;
+    const run = (flags: typeof on, frames: number) => {
+      for (let i = 0; i < frames; i++) ov.update(tiles, mesh, 1, flags, (t += 1 / 60), 1 / 60, 120, 120);
+    };
+    run(on, 2 * TINT_RADIUS + 40);
+    expect(lv.visible).toBe(true);
+    const old = lv.geometry;
+    run(off, 30);
+    expect(lv.visible).toBe(false);
+    run(on, 10); // the new build is still in progress
+    expect(lv.geometry).toBe(old);
+    expect(lv.visible).toBe(false);
+    expect((lv.material as THREE.MeshBasicMaterial).opacity).toBe(0);
+    run(on, 2 * TINT_RADIUS + 40);
+    expect(lv.geometry).not.toBe(old);
+    expect(lv.visible).toBe(true);
+    ov.dispose();
+  });
+
+  it('follow cam stays on the same train carriage across a frame-time hitch', () => {
+    // carriages 1 tile apart moving +x at 10 tiles/s; like the renderer, positions advance AFTER the camera step
+    let base = 100;
+    const fc = new FollowCamController();
+    fc.setProceduralTracker((_kind, x, z) => {
+      let best: { x: number; y: number; z: number } | null = null;
+      let bestD = 1.4; // trackDynamic's radius
+      for (let i = 0; i < 12; i++) {
+        const d = Math.hypot(base + i - x, z);
+        if (d < bestD) {
+          bestD = d;
+          best = { x: base + i, y: 0, z: 0 };
+        }
+      }
+      return best;
+    });
+    fc.followProcedural({ kind: 'train_coach', x: base + 5, y: 0, z: 0 });
+    const cam = camAt(105, 0, 0);
+    const dts = [...Array(40).fill(1 / 60), 0.1, ...Array(20).fill(1 / 60), 0.1, 0.1, ...Array(10).fill(1 / 60)];
+    for (const dt of dts) {
+      expect(fc.updateCamera(cam, {} as never, dt)).toBe(true);
+      expect(fc.procedural!.x - base).toBeCloseTo(5, 6); // still carriage #5
+      base += 10 * dt; // the render that follows moves every carriage
+    }
   });
 });

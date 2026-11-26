@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AI_RIVALRY_CFG,
+  aiAcceptsPeaceOffer,
   buildRouteField,
   cloneAiRivalryState,
   computeCivScore,
@@ -22,6 +23,7 @@ import {
 } from '../sim/aiRivalry.ts';
 import { createDefaultBudget } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
+import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { Civilization, MAP_SIZE, Tile, UnitAgent, UnitRole } from '../types.ts';
 
 function makeTile(x: number, y: number): Tile {
@@ -293,7 +295,10 @@ describe('AI rivalry: declarations', () => {
   });
 
   it('declares with both relations, war records and a chronicle line (urgent against the player)', () => {
-    const { w, civ } = makeArena({ 1: { x: 100, y: 128 }, 2: { x: 30, y: 30 }, 3: { x: 140, y: 128 } });
+    const { w, civ } = makeArena(
+      { 1: { x: 100, y: 128 }, 2: { x: 30, y: 30 }, 3: { x: 140, y: 128 } },
+      { tick: AI_RIVALRY_CFG.newGamePlayerGraceTick }
+    );
     addTroops(w, 3, 8, { x: 140, y: 128 });
     addTroops(w, 1, 4, { x: 100, y: 128 });
     forceRng(w, 0);
@@ -473,6 +478,98 @@ describe('AI rivalry: war end', () => {
     expect(w.chronicle.some((e) => /Azurea knelt as a Tribute-Paying Vassal of Sylvan/.test(e.text))).toBe(true);
     // Not a "sued for peace" ending: the strong side's terms won.
     expect(w.chronicle.some((e) => /sued/.test(e.text))).toBe(false);
+  });
+});
+
+describe('AI rivalry: new-game grace and peace offers', () => {
+  it('no AI declares on the player before the grace tick, but does right after', () => {
+    const { w, civ } = makeArena({ 1: { x: 100, y: 128 }, 2: { x: 30, y: 30 }, 3: { x: 140, y: 128 } }, { tick: 50 });
+    addTroops(w, 3, 8, { x: 140, y: 128 });
+    addTroops(w, 1, 4, { x: 100, y: 128 });
+    forceRng(w, 0);
+    while (w.totalTicks < AI_RIVALRY_CFG.newGamePlayerGraceTick - 1) {
+      ensureAiRivalryState(civ(3)).tension[1] = 100;
+      tick(w, false);
+      expect(civ(3).relations[1]).toBe('neutral');
+    }
+    for (let i = 0; i < AI_RIVALRY_CFG.evalInterval + 1; i++) {
+      ensureAiRivalryState(civ(3)).tension[1] = 100;
+      tick(w, false);
+    }
+    expect(civ(3).relations[1]).toBe('war');
+  });
+
+  it('the default showcase sees no war on the player for 120 ticks', () => {
+    const w = createShowcaseMetropolis();
+    const player = w.chosenCivId;
+    for (let i = 0; i < 120; i++) {
+      w.stepWorldTick();
+      w.stepRealtime(1.35);
+      for (const c of w.civs) {
+        if (c.id !== player) expect(c.relations[player] ?? 'neutral').not.toBe('war');
+      }
+    }
+  });
+
+  function warArena() {
+    const a = makeArena({ 1: { x: 60, y: 128 }, 2: { x: 30, y: 30 }, 3: { x: 140, y: 128 } });
+    addTroops(a.w, 3, 12, { x: 140, y: 128 });
+    addTroops(a.w, 1, 6, { x: 60, y: 128 });
+    declareAiWar(a.w, a.civ(3), a.civ(1), 'an old rivalry');
+    return a;
+  }
+
+  it('a token gift or envoy does not end a war the AI is winning, but still raises trust', () => {
+    const { w, civ } = warArena();
+    for (let i = 0; i < AI_RIVALRY_CFG.minWarTicks + 2; i++) tick(w, false);
+    expect(civ(3).relations[1]).toBe('war');
+    civ(3).aiRivalry!.wars[1].exhaustion = 10;
+    const res = w.executeDiplomacyAction(3, 'gift');
+    expect(res.ok).toBe(true);
+    tick(w, false);
+    expect(civ(1).relations[3]).toBe('war');
+    expect(civ(3).relations[1]).toBe('war');
+    expect(civ(3).aiRivalry!.wars[1]).toBeDefined();
+    w.infiniteMana = true;
+    w.executeDiplomacyAction(3, 'envoy');
+    tick(w, false);
+    expect(civ(3).relations[1]).toBe('war');
+  });
+
+  it('a gift ends the war once the aggressor is exhausted or outmatched', () => {
+    const a = warArena();
+    for (let i = 0; i < AI_RIVALRY_CFG.minWarTicks + 2; i++) tick(a.w, false);
+    a.civ(3).aiRivalry!.wars[1].exhaustion = AI_RIVALRY_CFG.peaceExhaustion;
+    a.w.executeDiplomacyAction(3, 'gift');
+    tick(a.w, false);
+    expect(a.civ(1).relations[3]).toBe('neutral');
+    expect(a.civ(3).aiRivalry!.wars[1]).toBeUndefined();
+
+    const b = warArena();
+    for (let i = 0; i < AI_RIVALRY_CFG.minWarTicks + 2; i++) tick(b.w, false);
+    b.w.units = b.w.units.filter((u) => u.civId !== 3 || u.id % 6 === 0); // gut the aggressor's army
+    b.civ(3).aiRivalry!.wars[1].exhaustion = 0;
+    expect(aiAcceptsPeaceOffer(b.w, b.civ(3), b.civ(1), 30)).toBe(true);
+  });
+
+  it('a substantial tribute buys peace even from a winning aggressor; a token one does not', () => {
+    const { w, civ } = warArena();
+    for (let i = 0; i < AI_RIVALRY_CFG.minWarTicks + 2; i++) tick(w, false);
+    civ(3).aiRivalry!.wars[1].exhaustion = 0;
+    civ(3).gold = 1000;
+    const price = Math.max(AI_RIVALRY_CFG.peaceMinGold, civ(3).gold * AI_RIVALRY_CFG.peaceGoldShare);
+    expect(aiAcceptsPeaceOffer(w, civ(3), civ(1), 30)).toBe(false);
+    expect(aiAcceptsPeaceOffer(w, civ(3), civ(1), price - 1)).toBe(false);
+    expect(aiAcceptsPeaceOffer(w, civ(3), civ(1), price)).toBe(true);
+  });
+
+  it('gifts still end a war the player started', () => {
+    const { w, civ } = makeArena({ 1: { x: 60, y: 128 }, 2: { x: 30, y: 30 }, 3: { x: 140, y: 128 } });
+    civ(1).relations[3] = 'war';
+    civ(3).relations[1] = 'war';
+    for (let i = 0; i < 3; i++) tick(w, false);
+    w.executeDiplomacyAction(3, 'gift');
+    expect(civ(1).relations[3]).toBe('neutral');
   });
 });
 

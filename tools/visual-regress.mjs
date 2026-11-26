@@ -115,37 +115,44 @@ async function diffPngs(aPath, bPath) {
 
 let failures = 0;
 const rows = [];
-for (const s of shots) {
-  const ref = path.join(refDir, `${s.name}.png`);
-  if (update) {
-    const ok = await cap.shoot(s, ref);
-    console.log(ok ? `reference written: ${ref}` : `FAILED to capture ${s.name}`);
-    if (!ok) failures++;
-    continue;
+try {
+  for (const s of shots) {
+    const ref = path.join(refDir, `${s.name}.png`);
+    if (update) {
+      const ok = await cap.shoot(s, ref);
+      console.log(ok ? `reference written: ${ref}` : `FAILED to capture ${s.name}`);
+      if (!ok) failures++;
+      continue;
+    }
+    const cur = path.join(outDir, `${s.name}.png`);
+    if (!(await cap.shoot(s, cur))) {
+      rows.push([s.name, 'CAPTURE FAILED']);
+      failures++;
+      continue;
+    }
+    if (!fs.existsSync(ref)) {
+      rows.push([s.name, `NO REFERENCE (run with --update) ${ref}`]);
+      failures++;
+      continue;
+    }
+    const r = await diffPngs(ref, cur);
+    if (r.sizeMismatch) {
+      rows.push([s.name, `SIZE MISMATCH ref ${r.sizeMismatch[0]}x${r.sizeMismatch[1]} vs ${r.sizeMismatch[2]}x${r.sizeMismatch[3]}`]);
+      failures++;
+      continue;
+    }
+    const frac = r.changed / r.total;
+    const pass = frac <= threshold && r.meanAbs <= maxMean;
+    const diffFile = path.join(outDir, `${s.name}_diff.png`);
+    fs.writeFileSync(diffFile, Buffer.from(r.diffPng, 'base64'));
+    rows.push([s.name, `${pass ? 'ok  ' : 'FAIL'} ${(frac * 100).toFixed(3)}% changed (limit ${(threshold * 100).toFixed(2)}%), mean |d| ${r.meanAbs.toFixed(2)} (limit ${maxMean})  ${diffFile}`]);
+    if (!pass) failures++;
   }
-  const cur = path.join(outDir, `${s.name}.png`);
-  if (!(await cap.shoot(s, cur))) {
-    rows.push([s.name, 'CAPTURE FAILED']);
-    failures++;
-    continue;
-  }
-  if (!fs.existsSync(ref)) {
-    rows.push([s.name, `NO REFERENCE (run with --update) ${ref}`]);
-    failures++;
-    continue;
-  }
-  const r = await diffPngs(ref, cur);
-  if (r.sizeMismatch) {
-    rows.push([s.name, `SIZE MISMATCH ref ${r.sizeMismatch[0]}x${r.sizeMismatch[1]} vs ${r.sizeMismatch[2]}x${r.sizeMismatch[3]}`]);
-    failures++;
-    continue;
-  }
-  const frac = r.changed / r.total;
-  const pass = frac <= threshold && r.meanAbs <= maxMean;
-  const diffFile = path.join(outDir, `${s.name}_diff.png`);
-  fs.writeFileSync(diffFile, Buffer.from(r.diffPng, 'base64'));
-  rows.push([s.name, `${pass ? 'ok  ' : 'FAIL'} ${(frac * 100).toFixed(3)}% changed (limit ${(threshold * 100).toFixed(2)}%), mean |d| ${r.meanAbs.toFixed(2)} (limit ${maxMean})  ${diffFile}`]);
-  if (!pass) failures++;
+} catch (e) {
+  if (!e?.fatal) throw e;
+  console.error(`visual-regress: ${e.message}`);
+  await cap.close();
+  process.exit(2);
 }
 
 for (const [n, msg] of rows) console.log(`${n.padEnd(10)} ${msg}`);

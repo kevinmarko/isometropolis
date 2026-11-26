@@ -407,6 +407,73 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   return { sub, diag00_11: diag, sample: (i, j) => cache[j * (sub + 1) + i] };
 }
 
+/**
+ * Height sampler for one tile in tile-local (u, w) in 0..1. Builds the tile's terrain surface ONCE and interpolates
+ * it exactly like terrainSurfaceHeightAt, which would otherwise rebuild naturalTileSurface on every call (that was
+ * ~417 ms per land-value rebuild on the showcase city). Identical results to terrainSurfaceHeightAt inside the tile.
+ */
+export function tileHeightSampler(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): (u: number, w: number) => number {
+  if (!isNaturalTile(mesh, tiles[ty]?.[tx])) return (u, w) => groundHeightAt(mesh, tiles, tx + u, ty + w);
+  const s = naturalTileSurface(mesh, tiles, tx, ty);
+  return (u, w) => {
+    const fx = Math.max(0, Math.min(1, u)) * s.sub;
+    const fz = Math.max(0, Math.min(1, w)) * s.sub;
+    const i = Math.min(s.sub - 1, Math.floor(fx));
+    const j = Math.min(s.sub - 1, Math.floor(fz));
+    const uu = fx - i;
+    const vv = fz - j;
+    const a = s.sample(i, j);
+    const b = s.sample(i + 1, j);
+    const c = s.sample(i + 1, j + 1);
+    const d = s.sample(i, j + 1);
+    if (s.diag00_11) return uu <= vv ? a + (d - a) * vv + (c - d) * uu : a + (b - a) * uu + (c - b) * vv;
+    if (uu + vv <= 1) return a + (b - a) * uu + (d - a) * vv;
+    return c + (d - c) * (1 - uu) + (b - c) * (1 - vv);
+  };
+}
+
+/**
+ * terrainSurfaceHeightAt for many nearby points (a ray march, a contour walk): keeps the last tile's surface, so a
+ * run of samples inside one tile derives it once instead of once per sample (~10 us each on hilly ground).
+ * Results are identical. The returned function is only valid while the terrain is unchanged: make a new one per query.
+ */
+export function surfaceHeightSampler(mesh: TerrainMeshCache, tiles: Tile[][]): (x: number, z: number) => number {
+  let lastTx = -1;
+  let lastTy = -1;
+  let hAt: ((u: number, w: number) => number) | null = null;
+  return (x, z) => {
+    const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(x)));
+    const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(z)));
+    if (!hAt || tx !== lastTx || ty !== lastTy) {
+      hAt = tileHeightSampler(mesh, tiles, tx, ty);
+      lastTx = tx;
+      lastTy = ty;
+    }
+    return hAt(x - tx, z - ty);
+  };
+}
+
+let boundMesh: TerrainMeshCache | null = null;
+let boundTiles: Tile[][] | null = null;
+let boundGeo = -1;
+let boundVal = 0;
+
+/**
+ * Upper bound (world Y) of the rendered ground anywhere on the map: the relief lift of the highest tile, plus one
+ * terrace step (terracing rounds up by less than ELEV_UNIT; smoothing and beach caps only lower it). Ray pickers
+ * start marching here instead of at a fixed ceiling. Recomputed only when the height field changes.
+ */
+export function maxSurfaceHeight(mesh: TerrainMeshCache, tiles: Tile[][]): number {
+  if (mesh === boundMesh && tiles === boundTiles && mesh.geoVersion === boundGeo) return boundVal;
+  let maxE = 0;
+  for (const row of tiles) for (const t of row ?? []) if (t && t.elevation > maxE) maxE = t.elevation;
+  boundMesh = mesh;
+  boundTiles = tiles;
+  boundGeo = mesh.geoVersion;
+  boundVal = liftRelief(maxE * ELEV_UNIT) + ELEV_UNIT;
+  return boundVal;
+}
+
 /** Height of the rendered ground surface at world (X,Z); falls back to groundHeightAt off natural tiles. */
 export function terrainSurfaceHeightAt(mesh: TerrainMeshCache, tiles: Tile[][], x: number, z: number): number {
   const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(x)));
