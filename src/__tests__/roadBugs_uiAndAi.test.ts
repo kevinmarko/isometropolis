@@ -147,7 +147,7 @@ describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
     expect(res.reason).toBeTruthy();
   });
 
-  it.fails('undo of a road drag rolls the whole world back in time (sim ticks, pop, rival cities), not just the road', () => {
+  it('undo of a road drag removes only the road; sim time keeps running', () => {
     const world = new WorldState('living_pantheon', 2026);
     dryStrip(world);
     world.infiniteMana = true;
@@ -157,7 +157,7 @@ describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
     expect(world.totalTicks).toBe(tickAtBuild + 3);
     world.undo();
     expect(world.tiles[SY][SX].structure).toBe('none');
-    expect(world.totalTicks).toBe(tickAtBuild + 3); // BUG: snapshot restore sets it back to tickAtBuild
+    expect(world.totalTicks).toBe(tickAtBuild + 3);
   }, 120000);
 });
 
