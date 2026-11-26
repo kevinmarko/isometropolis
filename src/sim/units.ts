@@ -540,7 +540,7 @@ function findNearestFoe(
   let foe: UnitAgent | null = null;
   let bestD = maxDist;
   for (const other of ctx.units) {
-    if (other.hp <= 0 || other.id === u.id) continue;
+    if (other.hp <= 0 || other.id === u.id || other.embarkedOn !== undefined) continue;
     if (
       isMunicipalVehicleRole(other.role) ||
       other.role === 'parade_float' ||
@@ -799,8 +799,27 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   }
 
   // 2. Step Individual Agents
+  let shipsById: Map<number, UnitAgent> | null = null;
   for (const u of ctx.units) {
     if (u.hp <= 0) continue;
+    // Troops riding a computer civ's invasion fleet (aiNaval.ts) move with their ship and do nothing else; they go
+    // down with it if it sinks.
+    if (u.embarkedOn !== undefined) {
+      if (!shipsById) {
+        shipsById = new Map();
+        for (const o of ctx.units) shipsById.set(o.id, o);
+      }
+      const ship = shipsById.get(u.embarkedOn);
+      if (ship && ship.hp > 0) {
+        u.x = ship.x;
+        u.y = ship.y;
+        u.tx = ship.x;
+        u.ty = ship.y;
+      } else {
+        u.hp = 0;
+      }
+      continue;
+    }
     u.cooldown = Math.max(0, u.cooldown - dt);
     u.stateTimer = Math.max(0, u.stateTimer - dt);
 
