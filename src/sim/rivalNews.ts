@@ -1,4 +1,5 @@
 import type { Civilization } from '../types.ts';
+import { CLASSIC_YEAR_TICKS, describeCalendarSpan } from './calendar.ts';
 
 /**
  * Rivalry news: tells the player how they stand against the AI civs.
@@ -46,6 +47,8 @@ export interface RivalNewsWorld {
   civs: Civilization[];
   chosenCivId: number;
   totalTicks: number;
+  /** Calendar year length (WorldState.yearLengthTicks), for telling war lengths in calendar words. Default: 12. */
+  yearLengthTicks?: number;
   rivalNews?: RivalNewsState;
   /** Field army of an AI civ, when it has one (WorldState.campaignInfo). Omitted in minimal worlds. */
   campaignInfo?(civId: number): CampaignView | null;
@@ -75,7 +78,7 @@ export const ARMY_MIN_UNITS = 3;
 export const ARMY_NEWS_COOLDOWN = 40;
 /** A march must have lasted this long before its end counts as "driven back". */
 export const ARMY_MIN_MARCH_TICKS = 6;
-/** Ticks between "the war drags on" lines for one war (12 ticks = 1 year). */
+/** Ticks between "the war drags on" lines for one war (6 pace years; the line names the length in calendar words). */
 export const WAR_DRAG_INTERVAL = 72;
 
 /** Simple comparable score: people, era, knowledge, towns, wonder. */
@@ -220,12 +223,12 @@ function collectWarNews(
         continue;
       }
       if (seeding || tick - mark < WAR_DRAG_INTERVAL) continue;
-      const years = Math.max(1, Math.round((tick - rec.startTick) / 12));
+      const span = describeCalendarSpan(tick - rec.startTick, world.yearLengthTicks ?? CLASSIC_YEAR_TICKS);
       const involvesPlayer = other.id === player.id;
       cands.push({
         text: involvesPlayer
-          ? `Your war with ${ai.name} has dragged on for ${years} years.`
-          : `The war between ${ai.name} and ${warTargetName(other, player)} has dragged on for ${years} years.`,
+          ? `Your war with ${ai.name} has dragged on for ${span}.`
+          : `The war between ${ai.name} and ${warTargetName(other, player)} has dragged on for ${span}.`,
         severity: involvesPlayer ? 'warn' : 'info',
         focus: ai.capital ?? undefined,
         commit: () => {

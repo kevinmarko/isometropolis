@@ -35,6 +35,7 @@ import {
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { subjugateVassal } from './warfare.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { CLASSIC_YEAR_TICKS, describeCalendarSpan } from './calendar.ts';
 import {
   AiRivalryState,
   AiWarRecord,
@@ -674,13 +675,20 @@ interface WorldCampaigns {
   byCiv: Map<number, CampaignState>;
   /** "civId:targetId" -> tick until which the target is known to be out of land reach. */
   unreachableUntil: Map<string, number>;
+  /**
+   * "civId:targetId" -> tick until which the target is known to have no land route (cached BFS verdict, so the
+   * second and later war candidates of an evaluation do not rebuild a route field each time).
+   */
+  landUnreachableUntil: Map<string, number>;
 }
+/** Counters for tests: how many land route fields `considerDeclaration` has built. */
+export const aiRivalryPerf = { landRouteFields: 0 };
 const campaignsByWorld = new WeakMap<WorldContext, WorldCampaigns>();
 
 function getWorldCampaigns(ctx: WorldContext): WorldCampaigns {
   let w = campaignsByWorld.get(ctx);
   if (!w) {
-    w = { byCiv: new Map(), unreachableUntil: new Map() };
+    w = { byCiv: new Map(), unreachableUntil: new Map(), landUnreachableUntil: new Map() };
     campaignsByWorld.set(ctx, w);
   }
   return w;
@@ -802,15 +810,16 @@ export function endWarBookkeeping(ctx: WorldContext, a: Civilization, b: Civiliz
 /** Treaty: back to neutral, truce on both sides, chronicle. `suedBy` names the side that asked for peace. */
 export function makeAiPeace(ctx: WorldContext, a: Civilization, b: Civilization, suedBy: Civilization | null): void {
   const rec = a.aiRivalry?.wars[b.id] ?? b.aiRivalry?.wars[a.id];
-  const years = rec ? Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / 12)) : 1;
+  // Told in calendar words for this world's year length ("3 years" on the classic calendar, "4 months" on 90 min).
+  const span = describeCalendarSpan(rec ? ctx.totalTicks - rec.startTick : ctx.yearLengthTicks, ctx.yearLengthTicks);
   a.relations[b.id] = 'neutral';
   b.relations[a.id] = 'neutral';
   endWarBookkeeping(ctx, a, b);
   const involvesPlayer = a.id === ctx.chosenCivId || b.id === ctx.chosenCivId;
   const other = suedBy ? (suedBy.id === a.id ? b : a) : b;
   const text = suedBy
-    ? `${suedBy.name} sued ${other.name} for peace after ${years} year${years === 1 ? '' : 's'} of war.`
-    : `${a.name} and ${b.name} signed a peace treaty after ${years} year${years === 1 ? '' : 's'} of war.`;
+    ? `${suedBy.name} sued ${other.name} for peace after ${span} of war.`
+    : `${a.name} and ${b.name} signed a peace treaty after ${span} of war.`;
   ctx.addChronicle(text, involvesPlayer ? 'good' : 'info', a.capital ?? b.capital ?? undefined);
 }
 
@@ -835,7 +844,8 @@ function proposePeaceToPlayer(
     endWarBookkeeping(ctx, civ, player);
     return;
   }
-  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / 12));
+  // Indemnity per pace year of war (12 ticks each, sim/calendar.ts): a balance rule, so not the visible calendar.
+  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / CLASSIC_YEAR_TICKS));
   const purse = Math.max(0, civ.gold) * cfg.indemnityMaxPurseShare;
   const indemnity =
     kind === 'sues'
@@ -1020,8 +1030,18 @@ function considerDeclaration(
     if ((campaigns.unreachableUntil.get(key) ?? -1) > ctx.totalTicks) continue;
     const city = nearestCityTo(target, civ.capital);
     if (!city) continue;
-    const field = buildRouteField(ctx, city.x, city.y);
-    if (!capitalReachable(field, civ)) {
+    // A cached "no land route" verdict skips the BFS (each costs about 3-4 ms) for a candidate we cannot sea-search now.
+    const landKnownUnreachable = (campaigns.landUnreachableUntil.get(key) ?? -1) > ctx.totalTicks;
+    if (landKnownUnreachable && seaSearched) continue;
+    let field: RouteField | null = null;
+    let landReachable = false;
+    if (!landKnownUnreachable) {
+      aiRivalryPerf.landRouteFields++;
+      field = buildRouteField(ctx, city.x, city.y);
+      landReachable = capitalReachable(field, civ);
+      if (!landReachable) campaigns.landUnreachableUntil.set(key, ctx.totalTicks + cfg.unreachableRetryTicks);
+    }
+    if (!landReachable || field === null) {
       // No land route: a civ with a port (and enough Gold and strength for an amphibious war) can go by sea.
       if (seaSearched) continue;
       seaSearched = true;

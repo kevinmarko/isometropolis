@@ -1,4 +1,12 @@
 import { BusinessDealId, Civilization, AdvisorPetition, WorldContext } from '../types.ts';
+import { formatTicksAsRealTime, ticksUntilPaceYear } from './calendar.ts';
+
+/**
+ * Re-charter cooldown after a repeal, in pace-clock years (12 ticks each; sim/calendar.ts). `acceptedYear` and
+ * `cancelledYear` are pace-clock years too: saves from before calendar pacing stored the old calendar year, which
+ * ran on the same clock, so they still compare correctly.
+ */
+const DEAL_RECHARTER_COOLDOWN_YEARS = 2;
 
 export interface BusinessDealDef {
   id: BusinessDealId;
@@ -151,7 +159,9 @@ export function generateAdvisorPetition(ctx: WorldContext): AdvisorPetition | nu
       .filter(
         (d) =>
           d.active ||
-          (d.cancelledYear !== undefined && ctx.year - d.cancelledYear < 2 && !ctx.infiniteMana)
+          (d.cancelledYear !== undefined &&
+            ctx.paceYear - d.cancelledYear < DEAL_RECHARTER_COOLDOWN_YEARS &&
+            !ctx.infiniteMana)
       )
       .map((d) => d.id)
   );
@@ -162,7 +172,7 @@ export function generateAdvisorPetition(ctx: WorldContext): AdvisorPetition | nu
   const chosenId = candidates[Math.abs(ctx.totalTicks + chosen.population) % candidates.length];
   const def = BUSINESS_DEAL_DEFS[chosenId];
   return {
-    id: `pet-${chosenId}-${ctx.year}-${ctx.totalTicks}`,
+    id: `pet-${chosenId}-${ctx.paceYear}-${ctx.totalTicks}`,
     dealId: def.id,
     advisorName: def.advisorName,
     advisorRole: def.advisorRole,
@@ -186,11 +196,12 @@ export function acceptBusinessDeal(ctx: WorldContext, dealId: BusinessDealId): b
   if (
     existing &&
     existing.cancelledYear !== undefined &&
-    ctx.year - existing.cancelledYear < 2 &&
+    ctx.paceYear - existing.cancelledYear < DEAL_RECHARTER_COOLDOWN_YEARS &&
     !ctx.infiniteMana
   ) {
+    const waitTicks = ticksUntilPaceYear(ctx, existing.cancelledYear + DEAL_RECHARTER_COOLDOWN_YEARS);
     ctx.addChronicle(
-      `"${def.title}" cannot be re-chartered until Year ${existing.cancelledYear + 2}.`,
+      `"${def.title}" cannot be re-chartered for another ${formatTicksAsRealTime(waitTicks)}.`,
       'warn',
       chosen.capital ?? undefined
     );
@@ -200,7 +211,7 @@ export function acceptBusinessDeal(ctx: WorldContext, dealId: BusinessDealId): b
   let upfrontGranted = 0;
   if (existing) {
     existing.active = true;
-    existing.acceptedYear = ctx.year;
+    existing.acceptedYear = ctx.paceYear;
     if (!existing.claimedUpfront) {
       existing.claimedUpfront = true;
       upfrontGranted = def.upfrontGold;
@@ -210,7 +221,7 @@ export function acceptBusinessDeal(ctx: WorldContext, dealId: BusinessDealId): b
     upfrontGranted = def.upfrontGold;
     chosen.activeDeals.push({
       id: dealId,
-      acceptedYear: ctx.year,
+      acceptedYear: ctx.paceYear,
       active: true,
       claimedUpfront: true,
     });
@@ -246,7 +257,7 @@ export function cancelBusinessDeal(ctx: WorldContext, dealId: BusinessDealId): b
     chosen.gold = Math.max(0, chosen.gold - buyoutFee);
   }
   target.active = false;
-  target.cancelledYear = ctx.year;
+  target.cancelledYear = ctx.paceYear;
   ctx.addChronicle(
     `Repealed "${def?.title ?? dealId}" (buyout fee -${buyoutFee}🪙).`,
     'warn',

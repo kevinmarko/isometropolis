@@ -733,10 +733,10 @@ export const COUNCIL_CRISIS_ORDER: readonly CouncilCrisisKind[] = [
 
 export function buildCouncilCrisisDilemma(
   kind: CouncilCrisisKind,
-  ctx: Pick<WorldContext, 'year' | 'totalTicks'>,
+  ctx: Pick<WorldContext, 'paceYear' | 'totalTicks'>,
   civ: Civilization
 ): CivicDilemma {
-  const id = `crisis-${kind}-${ctx.year}-${ctx.totalTicks}`;
+  const id = `crisis-${kind}-${ctx.paceYear}-${ctx.totalTicks}`; // pace-clock year: ids read as before
   const factions = civ.factions ?? createInitialFactions();
 
   switch (kind) {

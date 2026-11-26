@@ -144,7 +144,7 @@ export const DISTRICT_POLICY_DEFS: Record<DistrictPolicyKey, DistrictPolicyDef> 
     label: 'Historic Preservation Charter',
     shortLabel: 'Historic Charter',
     summary:
-      'Auto-designates 10+ year buildings as Historic, blocks teardown redevelopment, and boosts Tourism & Heritage.',
+      'Auto-designates buildings standing 120+ ticks (~2.7 min at 1×) as Historic, blocks teardown redevelopment, and boosts Tourism & Heritage.',
   },
   inclusionaryZoning: {
     id: 'inclusionaryZoning',

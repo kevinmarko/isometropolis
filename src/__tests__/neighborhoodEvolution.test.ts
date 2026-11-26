@@ -114,6 +114,11 @@ function makeTestWorld(gridSize = 12) {
     worldName: 'Test Realm',
     year: 100,
     month: 1,
+    // Building age runs on the pace clock (sim/calendar.ts); the visible calendar is irrelevant here.
+    paceYear: 100,
+    paceMonth: 1,
+    yearLengthTicks: 3996,
+    calendarTick: 0,
     totalTicks: 10,
     season: 'Spring',
     faith: 100,
@@ -245,7 +250,7 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
     expect(t1.historic).toBeFalsy();
 
     // Advance 18 years and enable Historic Preservation policy
-    ctx.year = 118;
+    ctx.paceYear = 118;
     oldTown.policies.historicPreservation = true;
     const preserved = evaluateNeighborhoods(ctx, civ, { civOwnedTiles, advanceTick: true });
     const distReport = preserved.districtReports.find((d) => d.districtId === oldTown.id)!;
@@ -483,7 +488,7 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
     expect(tiles[5][5].builtYear).toBe(100);
 
     // Advance 15 years: counts as 1 historic lot (not 4) and syncs historic flag across 2x2 footprint
-    ctx.year = 115;
+    ctx.paceYear = 115;
     const report = evaluateNeighborhoods(ctx, civ, { advanceTick: true });
     expect(report.historicLotCount).toBe(1);
     expect(tiles[4][4].historic).toBe(true);

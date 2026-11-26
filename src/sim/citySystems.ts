@@ -1,3 +1,4 @@
+import { ensureElRailRamps } from './elRailRamps.ts';
 import {
   ROAD_STYLE_DEFS,
   STRUCTURE_DEFS,
@@ -1333,6 +1334,8 @@ export function evaluateCitySystems(
   evalBuffersInUse = true;
   try {
   const tiles = ctx.tiles;
+  // AD9: an el-rail viaduct never meets ground track directly; insert / repair / drop ramps first.
+  for (const rt of ensureElRailRamps(tiles)) ctx.markTileDirty?.(rt.x, rt.y);
   const civById = new Map<number, Civilization>();
   const dealsByCiv = new Map<number, ReturnType<typeof computeActiveDealsEffects>>();
   for (const c of ctx.civs) {
@@ -1476,6 +1479,7 @@ export function evaluateCitySystems(
       const wantBusStop = t.manualStopKind === 'bus';
       if (t.hasBusStop !== wantBusStop) t.hasBusStop = wantBusStop;
       if (t.transferHub !== false) t.transferHub = false;
+      if (t.tramRouteMask) t.tramRouteMask = 0;
       if (t.roadWithin4 !== false) t.roadWithin4 = false;
       if (t.manualStopKind && t.ownerCivId !== null && isRoadPassable(t)) {
         stampField(x, y, 4, transitGrid, t.manualStopKind === 'tram' ? 66 : 58, t.ownerCivId);
@@ -2988,6 +2992,22 @@ export function evaluateCitySystems(
   }
 
   ctx.transitLines = transitLines;
+  // AD9: stamp tram routes on their road tiles (render-only: the 3D road builder lays track + overhead wire there)
+  for (const line of transitLines) {
+    if (line.mode !== 'tram' || !line.path || line.path.length < 2) continue;
+    const path = line.path;
+    for (let k = 0; k < path.length; k++) {
+      const p = path[k];
+      const t = tiles[p.y]?.[p.x];
+      if (!t || t.structure !== 'road') continue;
+      let mask = t.tramRouteMask ?? 0;
+      for (const q of [path[k - 1], path[k + 1]]) {
+        if (!q || Math.abs(q.x - p.x) + Math.abs(q.y - p.y) !== 1) continue;
+        mask |= q.y < p.y ? 1 : q.x > p.x ? 2 : q.y > p.y ? 4 : 8;
+      }
+      if (mask !== (t.tramRouteMask ?? 0)) t.tramRouteMask = mask;
+    }
+  }
   };
   rebuildTransitLinesPass();
 

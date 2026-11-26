@@ -87,17 +87,14 @@ function cropRows(f: Frame, u0: number, v0: number, u1: number, v1: number, alon
   // capped so a 2x2 farm costs about the same as a 1x1 one (wider rows instead of more of them)
   const n = Math.max(2, Math.min(10, Math.round(span / pitch)));
   const step = span / n;
+  // one furrowed soil slab under all the crop bands (a slab per row cost 10 triangles each for the same look)
+  f.rbox(s, u0, v0, u1, v1, Y0, 0.004, soil);
   for (let i = 0; i < n; i++) {
     const a0 = (alongV ? u0 : v0) + i * step + step * 0.08;
     const a1 = a0 + step * 0.84;
     const c0 = a0 + step * 0.14, c1 = a1 - step * 0.14;
-    if (alongV) {
-      f.rbox(s, a0, v0, a1, v1, Y0, 0.004, soil);
-      f.rbox(s, c0, v0 + 0.01, c1, v1 - 0.01, Y0 + 0.004, 0.01, col);
-    } else {
-      f.rbox(s, u0, a0, u1, a1, Y0, 0.004, soil);
-      f.rbox(s, u0 + 0.01, c0, u1 - 0.01, c1, Y0 + 0.004, 0.01, col);
-    }
+    if (alongV) f.rbox(s, c0, v0 + 0.01, c1, v1 - 0.01, Y0 + 0.004, 0.01, col);
+    else f.rbox(s, u0 + 0.01, c0, u1 - 0.01, c1, Y0 + 0.004, 0.01, col);
   }
 }
 
@@ -144,7 +141,7 @@ function farmhouse(
 /** Cow / sheep: an ellipsoid body and a box head (near-only, call inside detail()). */
 function beast(f: Frame, u: number, v: number, alongU: boolean, col: RGB, head: RGB, k = 1): void {
   const ru = (alongU ? 0.03 : 0.016) * k, rv = (alongU ? 0.016 : 0.03) * k;
-  f.ellipsoid(f.b.s, u, Y0 + 0.032 * k, v, ru, 0.02 * k, rv, col, 6, 4);
+  f.ellipsoid(f.b.s, u, Y0 + 0.032 * k, v, ru, 0.02 * k, rv, col, 6, 3);
   const hu = alongU ? 0.032 * k : 0, hv = alongU ? 0 : 0.032 * k;
   f.box(f.b.s, u + hu, Y0 + 0.03 * k, v + hv, 0.016 * k, 0.016 * k, 0.016 * k, head);
   f.box(f.b.s, u, Y0, v, alongU ? 0.04 * k : 0.018 * k, 0.014 * k, alongU ? 0.018 * k : 0.04 * k, shade(col, 0.6));
@@ -317,10 +314,10 @@ export function buildDairyFarm(lot: Lot): void {
   for (let i = 0; i < nSilo; i++) {
     const su = su0 + i * (2 * R + 0.03);
     const h = siloH - i * 0.04;
-    f.cyl(s, su, Y0, sv, R, h, siloCol, 10);
-    f.dome(s, su, Y0 + h, sv, R, capCol, 10, 3, 0.7);
+    f.cyl(s, su, Y0, sv, R, h, siloCol, 8);
+    f.dome(s, su, Y0 + h, sv, R, capCol, 8, 2, 0.7);
     detail(f, () => {
-      for (let k = 1; k <= 3; k++) f.cyl(m, su, Y0 + (h * k) / 4, sv, R + 0.003, 0.005, glassLined ? P.white : P.steelDark, 10);
+      f.cyl(m, su, Y0 + h * 0.5, sv, R + 0.003, 0.005, glassLined ? P.white : P.steelDark, 8);
       f.box(m, su - R - 0.006, Y0, sv, 0.008, h, 0.014, P.steelDark);
     });
   }
@@ -333,7 +330,7 @@ export function buildDairyFarm(lot: Lot): void {
     f.rbox(s, pu0 + 0.005, pv0 + 0.005, pu1 - 0.005, pv1 - 0.005, Y0, 0.004, wc(PASTURE));
     fence(f, pu0, pv0, pu1, pv1, 0.026, wc(P.white), 0, Y0);
     if (!boarded) {
-      const nCow = Math.min(5, 2 + Math.floor(((pu1 - pu0) * (pv1 - pv0)) / 0.12));
+      const nCow = Math.min(3, 1 + Math.floor(((pu1 - pu0) * (pv1 - pv0)) / 0.2));
       detail(f, () => {
         for (let i = 0; i < nCow; i++) {
           const cu = pu0 + 0.05 + r(620 + i) * (pu1 - pu0 - 0.1);
@@ -349,10 +346,10 @@ export function buildDairyFarm(lot: Lot): void {
     detail(f, () => {
       const bv = bv1 + 0.05;
       if (hv - bv > 0.06) {
-        f.hcylU(s, bu0 + 0.01, bu0 + 0.05, bv + 0.01, Y0 + 0.022, 0.022, wc(shade(P.thatch, 1.1)), 8, true);
-        f.hcylU(s, bu0 + 0.06, bu0 + 0.1, bv + 0.02, Y0 + 0.022, 0.022, wc(shade(P.thatch, 1.02)), 8, true);
+        f.hcylU(s, bu0 + 0.01, bu0 + 0.05, bv + 0.01, Y0 + 0.022, 0.022, wc(shade(P.thatch, 1.1)), 6, true);
+        f.hcylU(s, bu0 + 0.06, bu0 + 0.1, bv + 0.02, Y0 + 0.022, 0.022, wc(shade(P.thatch, 1.02)), 6, true);
       }
-      for (let k = 0; k < 3; k++) f.cyl(m, um + dw + 0.03 + k * 0.016, Y0, bv1 + 0.03, 0.007, 0.022, P.steel, 6);
+      for (let k = 0; k < 2; k++) f.cyl(m, um + dw + 0.03 + k * 0.016, Y0, bv1 + 0.03, 0.007, 0.022, P.steel, 5);
     });
   }
 }
@@ -379,7 +376,7 @@ export function buildGrainFarm(lot: Lot): void {
 
   // grain bins along the back with conical roofs; the leg stands at the end of the row
   const R = 0.062;
-  const nBins = Math.max(2, Math.min(5, Math.floor((hu * 2 - 0.5) / (2 * R + 0.03))));
+  const nBins = Math.max(2, Math.min(4, Math.floor((hu * 2 - 0.5) / (2 * R + 0.03))));
   const bv = -hv + 0.05 + R + 0.02;
   const bin = wc(BIN_COL);
   const binRoof = wc(shade(BIN_COL, 1.06));
@@ -387,11 +384,8 @@ export function buildGrainFarm(lot: Lot): void {
   const binTops: [number, number][] = [];
   for (let i = 0; i < nBins; i++) {
     const h = 0.12 + (i % 2) * 0.03 + r(661 + i) * 0.02;
-    f.cyl(s, bu, Y0, bv, R, h, bin, 12, R, shade(bin, 0.9));
-    f.cyl(s, bu, Y0 + h, bv, R + 0.006, 0.042, binRoof, 12, 0.012);
-    detail(f, () => {
-      for (let k = 1; k <= 2; k++) f.cyl(m, bu, Y0 + (h * k) / 3, bv, R + 0.002, 0.004, shade(bin, 0.8), 12);
-    });
+    f.cyl(s, bu, Y0, bv, R, h, bin, 10, R, shade(bin, 0.9));
+    f.cyl(s, bu, Y0 + h, bv, R + 0.006, 0.042, binRoof, 8, 0.012);
     binTops.push([bu, Y0 + h + 0.042]);
     bu += 2 * R + 0.03;
   }
@@ -474,39 +468,41 @@ export function buildOrchard(lot: Lot): void {
       for (const pu of [pu0 + 0.006, (pu0 + pu1) / 2, pu1 - 0.006]) f.box(s, pu, Y0, pv1 - 0.006, 0.008, 0.07, 0.008, post);
     });
     pitchedRoof(f, pu0, pv0, pu1, pv1, Y0 + 0.07, 0.035, wc(era <= 3 ? P.terracottaDark : rgb('#8c9399')), { kind: 'gable', ridgeU: true, overhang: 0.01 });
-    if (!boarded) cargoCrates(f, (pu0 + pu1) / 2, (pv0 + pv1) / 2 + 0.01, Y0, seed, { count: 3, scale: 0.55 });
+    if (!boarded) detail(f, () => cargoCrates(f, (pu0 + pu1) / 2, (pv0 + pv1) / 2 + 0.01, Y0, seed, { count: 3, scale: 0.55 }));
     yardLamp(f, pu1 - 0.03, pv1 + 0.01, Y0, lit, 0.075);
   } else {
     yardLamp(f, hu1 + 0.03, hv1 + 0.02, Y0, lit, 0.075);
   }
 
-  // tree rows in front: crowns in the core, trunks and fruit near-only
+  // tree rows in front: crowns and cone trunks in the core, fruit near-only
   const ou0 = -hu + 0.08, ou1 = hu - 0.07, ov0 = hv1 + 0.08, ov1 = hv - 0.07;
-  // at most 5 x 4 trees: bigger lots get bigger, wider-spaced trees rather than more of them
-  const pitch = Math.max(0.2, (ou1 - ou0) / 4, (ov1 - ov0) / 3);
-  const cols = Math.max(2, Math.min(5, Math.round((ou1 - ou0) / pitch) + 1));
-  const rows = Math.max(1, Math.min(4, Math.round((ov1 - ov0) / pitch) + 1));
-  const kLot = Math.min(1.5, pitch / 0.2);
+  // a 3 x 3 grid on a 1-wide lot, 4 x 3 on wider ones (at most 12 trees): bigger lots get bigger trees, not more
+  const cols = hu > 0.75 ? 4 : 3;
+  const rows = ov1 - ov0 > 0.4 ? 3 : 2;
+  const pitch = Math.min((ou1 - ou0) / (cols - 1), (ov1 - ov0) / (rows - 1));
+  const kLot = Math.min(1.5, Math.max(1, pitch / 0.2));
   const leafy = season !== 'Winter';
   const autumn = season === 'Autumn';
   const fruit = wc(pick(FRUIT_COLS, r(684)));
   for (let j = 0; j < rows; j++) {
-    const tv = rows === 1 ? (ov0 + ov1) / 2 : ov0 + (j * (ov1 - ov0)) / (rows - 1);
+    const tv = ov0 + (j * (ov1 - ov0)) / (rows - 1);
     // mown alley under each row
-    f.rbox(s, ou0 - 0.03, tv - 0.03, ou1 + 0.03, tv + 0.03, Y0, 0.003, wc(P.lawnDark));
+    f.flat(s, ou0 - 0.03, tv - 0.03, ou1 + 0.03, tv + 0.03, Y0 + 0.003, wc(P.lawnDark));
     for (let i = 0; i < cols; i++) {
       const tu = ou0 + (i * (ou1 - ou0)) / (cols - 1) + (j % 2 ? 0.012 : -0.012);
       const k = kLot * (0.85 + r(690 + i + j * 7) * 0.3);
       const crown = autumn ? wc(mixLeaf(pick(LEAF_COLS, r(700 + i + j * 7)), 0.5)) : wc(pick(LEAF_COLS, r(700 + i + j * 7)));
       if (leafy) f.ellipsoid(s, tu, Y0 + 0.062 * k, tv, 0.042 * k, 0.032 * k, 0.042 * k, crown, 5, 3);
       else f.cyl(s, tu, Y0 + 0.03 * k, tv, 0.03 * k, 0.05 * k, wc(rgb('#6b5a48')), 5, 0.008);
-      detail(f, () => {
-        f.box(s, tu, Y0 + 0.003, tv, 0.01, 0.034 * k, 0.01, wc(P.wood));
-        if (leafy && !boarded) {
+      // trunk: a 4-triangle tapering spike in the core (not detail()), so the crown never floats at far zoom
+      f.cyl(s, tu, Y0, tv, 0.007, 0.05 * k, wc(P.wood), 4, 0);
+      // fruit on every third tree
+      if (leafy && !boarded && (i + j * 2) % 3 === 0) {
+        detail(f, () => {
           const a = r(710 + i + j * 7) * Math.PI * 2;
           f.box(s, tu + Math.cos(a) * 0.038 * k, Y0 + 0.05 * k, tv + Math.sin(a) * 0.038 * k, 0.01, 0.01, 0.01, fruit);
-        }
-      });
+        });
+      }
     }
   }
   void m;
@@ -549,25 +545,27 @@ export function buildVineyard(lot: Lot): void {
   detail(f, () => {
     for (const pu of [hu0 + 0.02, hu0 + 0.1]) f.box(s, pu, Y0, gv + 0.04, 0.008, 0.07, 0.008, wc(P.wood));
     f.rbox(s, hu0 + 0.01, hv1 + 0.004, hu0 + 0.11, gv + 0.045, Y0 + 0.07, 0.006, wc(rgb('#5e7f34')));
-    if (!boarded) for (let k = 0; k < 3; k++) f.hcylU(s, hu0 + 0.14 + k * 0.03, hu0 + 0.165 + k * 0.03, gv + 0.02, Y0 + 0.012, 0.012, wc(P.wood), 8, true);
+    if (!boarded) for (let k = 0; k < 2; k++) f.hcylU(s, hu0 + 0.14 + k * 0.03, hu0 + 0.165 + k * 0.03, gv + 0.02, Y0 + 0.012, 0.012, wc(P.wood), 6, true);
   });
   yardLamp(f, hu0 + 0.06, hv1 + 0.008, Y0 + FLOOR_H * 0.65, lit);
 
   // vine rows along v on the front and side; leaves turn in autumn and are bare in winter
   const vu0 = -hu + 0.07, vu1 = hu - 0.06, vv0 = hv1 + 0.11, vv1 = hv - 0.06;
   const leaf = season === 'Autumn' ? rgb('#a8763a') : season === 'Winter' ? rgb('#6b5a48') : rgb('#5e7f34');
-  const nRows = Math.max(3, Math.min(14, Math.round((vu1 - vu0) / 0.06)));
+  // at most 10 rows (wider rows and spacing on bigger lots), over one warm-earth slab
+  const nRows = Math.max(3, Math.min(10, Math.round((vu1 - vu0) / 0.08)));
   const step = (vu1 - vu0) / nRows;
+  f.rbox(s, vu0, vv0, vu1, vv1, Y0, 0.003, wc(rgb('#8a6a45')));
   for (let i = 0; i < nRows; i++) {
     const cu = vu0 + (i + 0.5) * step;
-    f.rbox(s, cu - step * 0.38, vv0, cu + step * 0.38, vv1, Y0, 0.003, wc(rgb('#8a6a45')));
     f.rbox(s, cu - 0.009, vv0 + 0.01, cu + 0.009, vv1 - 0.01, Y0 + 0.003, season === 'Winter' ? 0.02 : 0.038, wc(shade(leaf, 0.94 + (i % 2) * 0.08)));
   }
   detail(f, () => {
-    for (let i = 0; i < nRows; i++) {
+    // end posts on every other row
+    for (let i = 0; i < nRows; i += 2) {
       const cu = vu0 + (i + 0.5) * step;
-      f.box(m, cu, Y0, vv0 + 0.004, 0.005, 0.046, 0.005, P.wood);
-      f.box(m, cu, Y0, vv1 - 0.004, 0.005, 0.046, 0.005, P.wood);
+      f.cyl(m, cu, Y0, vv0 + 0.004, 0.004, 0.046, P.wood, 3, 0);
+      f.cyl(m, cu, Y0, vv1 - 0.004, 0.004, 0.046, P.wood, 3, 0);
     }
   });
   // cypresses along the right edge of the house yard
