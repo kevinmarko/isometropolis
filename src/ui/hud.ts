@@ -456,7 +456,7 @@ export class HudView {
     if (tool === 'civ_road' && state) {
       const styleDef = ROAD_STYLE_DEFS[state.activeRoadStyle];
       this.bannerToolName.textContent = `${styleDef.icon} ${styleDef.label}`;
-      this.bannerToolDesc.textContent = `${styleDef.summary} (R: Flip Bend · Shift+Drag: Block Ring · [ / ] cycles · Builds over lots, Rail & Hills)`;
+      this.bannerToolDesc.textContent = `${styleDef.summary} (R: Flip Bend · Shift+Drag: Straight · Alt+Drag: Block Ring · [ / ] cycles · Builds over lots, Rail & Hills)`;
       this.syncRoadAutoZoneSelection(state.roadAutoZone);
       this.announce(`Selected ${styleDef.label}`);
       return;

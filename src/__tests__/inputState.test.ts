@@ -35,6 +35,14 @@ describe('input state: nothing stays stuck', () => {
   });
 });
 
+describe('input state: road-only modes stay on roads', () => {
+  it('the Block Ring toggle only shapes Smart Road drags, so rail / highway keep end-snapping', () => {
+    expect(fnBody('updatePreview')).toContain(
+      "const effectiveBlockRing = dragBlockGrid || (forceBlockRing && activeTool === 'civ_road');"
+    );
+  });
+});
+
 describe('input state: tool changes during a drag', () => {
   it('switching tools mid-drag cancels the drag instead of committing it with the new tool', () => {
     const body = fnBody('selectTool');

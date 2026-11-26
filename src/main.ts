@@ -587,7 +587,8 @@ function updatePreview(): void {
     return;
   }
   const start = isPlacingDrag && dragStartTile ? dragStartTile : hoverTile;
-  const effectiveBlockRing = dragBlockGrid || forceBlockRing;
+  // Block Ring is a Smart Road mode: left on, it must not switch off end-snapping for rail and highway drags.
+  const effectiveBlockRing = dragBlockGrid || (forceBlockRing && activeTool === 'civ_road');
   const isCorridor =
     activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail';
   if (isPlacingDrag && isCorridor) {
