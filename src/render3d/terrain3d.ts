@@ -10,6 +10,7 @@ import { GeoBatch, RGB, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts'
 import { fbm2, isNaturalTile, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt } from './roads/splines.ts';
 import { emitTerraceGrid } from './perf/terrainLod.ts';
+import { farStrataGroup, farTerrainMergeOn, mergePlainTiles, quadFoldOk } from './perf/farTerrainMerge.ts';
 
 // Grass family shifted toward olive (AD round 3, item 10: lit grass ~#7a9a48 instead of ~#85b04e)
 const C = {
@@ -177,13 +178,17 @@ function faceNormal(a: V3, b: V3, c: V3): V3 | null {
  */
 function triGround(
   g: GeoBatch, a: V3, b: V3, c: V3, ca: RGB, cb: RGB, cc: RGB, jit: number,
-  sandy: boolean, terraced: boolean, quadN: V3 | null
+  sandy: boolean, terraced: boolean, quadN: V3 | null, farGroup = 1
 ): void {
   const fn = faceNormal(a, b, c);
   if (!fn) return;
   const n = quadN ?? fn;
   const ny = n[1];
   if (ny < 0.84 && (terraced || sandy || ny < 0.6)) {
+    if (farGroup > 1) {
+      farStrata(g, [a, b, c], n, farGroup); // far LOD only (perf/farTerrainMerge.ts)
+      return;
+    }
     const minY = Math.min(a[1], b[1], c[1]), maxY = Math.max(a[1], b[1], c[1]);
     const k0 = Math.floor(minY / STRATA_H), k1 = Math.floor(maxY / STRATA_H);
     // Fake AO at the riser toe: the lowest stratum of each riser is a little darker
@@ -203,6 +208,47 @@ function triGround(
   }
   const j = (cl: RGB): RGB => [cl[0] * jit, cl[1] * jit, cl[2] * jit];
   pushTri(g, a, b, c, n === fn ? fn : (ny >= 0.93 ? fn : n), j(ca), j(cb), j(cc));
+}
+
+/**
+ * Far-LOD riser strata (perf/farTerrainMerge.ts). Slices a steep convex polygon like `triGround` does, but at
+ * `G` strata per band (FAR_STRATA_GROUP; 1 = the exact strata): at far zoom one stratum is under ~2 px tall, so
+ * the far mesh can draw fewer, taller bands, each coloured with the mean of the strata it replaces (toe darkening
+ * included), so the riser keeps its average tone and still reads as layered rock.
+ */
+function farStrata(g: GeoBatch, poly: V3[], n: V3, G: number): void {
+  let minY = Infinity, maxY = -Infinity;
+  for (const p of poly) { if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]; }
+  const k0 = Math.floor(minY / STRATA_H), k1 = Math.floor(maxY / STRATA_H);
+  const m0 = Math.floor(k0 / G), m1 = Math.floor(k1 / G);
+  for (let m = m0; m <= m1; m++) {
+    const piece = m0 === m1 ? poly : clipPolyY(poly, m * G * STRATA_H, (m + 1) * G * STRATA_H);
+    if (piece.length < 3) continue;
+    const col: RGB = [0, 0, 0];
+    const ka = Math.max(k0, m * G), kb = Math.min(k1, m * G + G - 1);
+    for (let k = ka; k <= kb; k++) {
+      const c = shade(strataColor(k), k === k0 && k1 > k0 ? 0.9 : 1);
+      col[0] += c[0] / (kb - ka + 1); col[1] += c[1] / (kb - ka + 1); col[2] += c[2] / (kb - ka + 1);
+    }
+    for (let i = 1; i < piece.length - 1; i++) pushTri(g, piece[0], piece[i], piece[i + 1], n, col, col, col);
+  }
+}
+
+/** True when shared normal `n` makes a ground facet a strata (rock) face in `triGround`. */
+function isStrataFace(n: V3, sandy: boolean, terraced: boolean): boolean {
+  return n[1] < 0.84 && (terraced || sandy || n[1] < 0.6);
+}
+
+/**
+ * Far-LOD riser quad (a, b, c, d in winding order): when it is a strata face folded by at most FAR_STRATA_FOLD,
+ * slices it as one polygon (about half the triangles of slicing its two halves). Returns false otherwise.
+ */
+function farStrataQuad(g: GeoBatch, a: V3, b: V3, c: V3, d: V3, n: V3, sandy: boolean, terraced: boolean, G: number): boolean {
+  if (!isStrataFace(n, sandy, terraced)) return false;
+  const quad = [a, b, c, d];
+  if (!quadFoldOk(quad)) return false;
+  farStrata(g, quad, n, G);
+  return true;
 }
 
 /** Vertical wall between two ground edges (higher side a0/a1, lower side b0/b1). */
@@ -688,6 +734,14 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   const walls = ctx.batches.solid;
   const N = MAP_SIZE;
   const EDGE_BOTTOM = -1.1;
+  // Far-only terrain merging (perf/farTerrainMerge.ts): only on batches with LOD children
+  const farMerge = !!g.lodNear && !!g.lodFar && farTerrainMergeOn();
+  const farGroup = farMerge ? farStrataGroup() : 1;
+  // Flat plain tiles collected for the far merge (local tile index (ty - y0) * CW + (tx - x0))
+  const CW = x1 - x0, CH = y1 - y0;
+  const plainOk = new Uint8Array(farMerge ? CW * CH : 0);
+  const plainH = new Float64Array(farMerge ? CW * CH : 0);
+  const plainDiag = new Uint8Array(farMerge ? CW * CH : 0);
 
   // Small rocks are near-only LOD detail on renderer chunks (sub-pixel when zoomed out); tests build plain batches
   const nearRocks = walls.lodNear ?? walls;
@@ -1061,15 +1115,15 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           const P = (i: number, j: number): V3 => [tx + i / sub, sampleH(i, j), ty + j / sub];
           const terraced = surf.sub > 1 || isNaturalTile(mesh, t);
           const sandy = t.terrain === 'sand';
-          const emit = (a: V3, b: V3, c: V3, salt: number, quadN: V3 | null): void => {
+          const emit = (a: V3, b: V3, c: V3, salt: number, quadN: V3 | null, farGroup: number): void => {
             const jit = 1 + (hash01(tx * 8 + Math.round((a[0] + b[0] + c[0]) * 4), ty * 8 + Math.round((a[2] + b[2] + c[2]) * 4), 23 + salt) - 0.5) * 0.04;
             triGround(
               g, a, b, c,
               colAt(a[0] - tx, a[2] - ty), colAt(b[0] - tx, b[2] - ty), colAt(c[0] - tx, c[2] - ty),
-              jit, sandy, terraced, quadN
+              jit, sandy, terraced, quadN, farGroup
             );
           };
-          const emitQuad = (t0: [V3, V3, V3], t1: [V3, V3, V3]): void => {
+          const emitQuad = (t0: [V3, V3, V3], t1: [V3, V3, V3], poly: V3[] | null): void => {
             // One shared normal for steep quads (riser faces) so both halves shade identically
             const n0 = faceNormal(t0[0], t0[1], t0[2]), n1 = faceNormal(t1[0], t1[1], t1[2]);
             let qn: V3 | null = null;
@@ -1078,14 +1132,34 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
               const l = Math.hypot(sx, sy, sz);
               if (l > 1e-6) qn = [sx / l, sy / l, sz / l];
             }
-            emit(t0[0], t0[1], t0[2], 0, qn);
-            emit(t1[0], t1[1], t1[2], 1, qn);
+            // Far grid only (`poly` set): riser strata per whole quad and FAR_STRATA_GROUP strata per band
+            // (perf/farTerrainMerge.ts)
+            if (poly && qn && farStrataQuad(g, poly[0], poly[1], poly[2], poly[3], qn, sandy, terraced, farGroup)) return;
+            const fg = poly ? farGroup : 1;
+            emit(t0[0], t0[1], t0[2], 0, qn, fg);
+            emit(t1[0], t1[1], t1[2], 1, qn, fg);
           };
-          // Full grid (plus a merged far-LOD grid on renderer chunks: perf/terrainLod.ts)
-          emitTerraceGrid(g, sub, diag, P, (q00, q10, q11, q01, dg) => {
-            if (dg) emitQuad([q00, q01, q11], [q00, q11, q10]);
-            else emitQuad([q00, q01, q10], [q10, q01, q11]);
-          });
+          // Flat plain tile on a LOD chunk: the tile's quad goes near-only and the far LOD draws it as part of a
+          // chunk-wide merged rectangle instead (perf/farTerrainMerge.ts, emitted after the tile loop).
+          const plainY = sampleH(0, 0);
+          const farPlain = farMerge && sub === 1 && sampleH(1, 0) === plainY && sampleH(0, 1) === plainY && sampleH(1, 1) === plainY;
+          if (farPlain) {
+            const li = (ty - y0) * CW + (tx - x0);
+            plainOk[li] = 1;
+            plainH[li] = plainY;
+            plainDiag[li] = diag ? 1 : 0;
+            g.sink = g.lodNear;
+          }
+          try {
+            // Full grid (plus a merged far-LOD grid on renderer chunks: perf/terrainLod.ts)
+            emitTerraceGrid(g, sub, diag, P, (q00, q10, q11, q01, dg) => {
+              const poly = g.sink !== null && g.sink === g.lodFar && farMerge ? [q00, q01, q11, q10] : null;
+              if (dg) emitQuad([q00, q01, q11], [q00, q11, q10], poly);
+              else emitQuad([q00, q01, q10], [q10, q01, q11], poly);
+            });
+          } finally {
+            if (farPlain) g.sink = null;
+          }
         } else {
           const useDiag00_11 = Math.abs(h00 - h11) <= Math.abs(h10 - h01);
           const avg = (h00 + h10 + h11 + h01) / 4;
@@ -1240,6 +1314,32 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       if (ty === 0) emitBorder([tx, 0], [tx + 1, 0], b00, b10, [0, -1], 1, 8, 2, -1, 0, 1, 0, 'Z_CONST', 0);
       if (tx === N - 1) emitBorder([N, ty], [N, ty + 1], b10, b11, [1, 0], 2, 1, 4, 0, -1, 0, 1, 'X_CONST', N);
       if (ty === N - 1) emitBorder([tx, N], [tx + 1, N], b01, b11, [0, 1], 4, 8, 2, -1, 0, 1, 0, 'Z_CONST', N);
+    }
+  }
+
+  // Far LOD: flat plain tiles merged across the chunk into rectangles (perf/farTerrainMerge.ts). Flat tiles have
+  // an exactly upward normal and no slope shading, so a rectangle only interpolates the per-vertex ground colour.
+  if (farMerge && g.lodFar) {
+    const up: V3 = [0, 1, 0];
+    const rects = mergePlainTiles(
+      CW, CH,
+      (i, j) => plainOk[j * CW + i] === 1,
+      (i, j) => plainH[j * CW + i],
+      (vi, vj) => vertexColor(x0 + vi, y0 + vj),
+      (i, j) => plainDiag[j * CW + i] === 1
+    );
+    for (const [i0, j0, i1, j1, dg] of rects) {
+      const y = plainH[j0 * CW + i0];
+      const X0 = x0 + i0, Z0 = y0 + j0, X1 = x0 + i1, Z1 = y0 + j1;
+      const q00: V3 = [X0, y, Z0], q10: V3 = [X1, y, Z0], q11: V3 = [X1, y, Z1], q01: V3 = [X0, y, Z1];
+      const c00 = vertexColor(X0, Z0), c10 = vertexColor(X1, Z0), c11 = vertexColor(X1, Z1), c01 = vertexColor(X0, Z1);
+      if (dg === 1) {
+        pushTri(g.lodFar, q00, q01, q11, up, c00, c01, c11);
+        pushTri(g.lodFar, q00, q11, q10, up, c00, c11, c10);
+      } else {
+        pushTri(g.lodFar, q00, q01, q10, up, c00, c01, c10);
+        pushTri(g.lodFar, q10, q01, q11, up, c10, c01, c11);
+      }
     }
   }
 
