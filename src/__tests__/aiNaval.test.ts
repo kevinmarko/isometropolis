@@ -6,8 +6,16 @@
  * civs 1 (the player) and 2 live west of it. Each "tick" is the rivalry step plus 1.35 s of real-time simulation.
  */
 import { describe, expect, it } from 'vitest';
-import { AI_NAVAL_CFG, cloneAiNavalVoyage, findSeaRoute, getAiNavalInfo, planSeaInvasion } from '../sim/aiNaval.ts';
 import {
+  AI_NAVAL_CFG,
+  cloneAiNavalVoyage,
+  findSeaRoute,
+  getAiNavalInfo,
+  isSeaSearchPending,
+  planSeaInvasion,
+} from '../sim/aiNaval.ts';
+import {
+  AI_RIVALRY_CFG,
   cloneAiRivalryState,
   declareAiWar,
   ensureAiRivalryState,
@@ -15,6 +23,7 @@ import {
   stepAiRivalryForCiv,
 } from '../sim/aiRivalry.ts';
 import { createDefaultBudget } from '../sim/constants.ts';
+import { createDefaultCrisisSettings } from '../sim/crisisSettings.ts';
 import { WorldState } from '../sim/engine.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
 import { AiNavalPhase, Civilization, MAP_SIZE, Tile, UnitAgent, UnitRole } from '../types.ts';
@@ -441,6 +450,202 @@ describe('AI naval: voyage', () => {
     tick(w);
     expect(civ(3).aiRivalry!.naval).toBeUndefined();
     expectNobodyAdrift(w, 3);
+  });
+});
+
+describe('AI naval: cached, time-sliced route search', () => {
+  it('spreads a search over several calls, then answers from the cache', () => {
+    const { w, civ } = makeStraitArena();
+    addTroops(w, 3, 6, AI3_HALL);
+    // The arena search needs 3 distance fields; the AI path builds `fieldsPerSlice` (2) per call.
+    expect(AI_NAVAL_CFG.fieldsPerSlice).toBeLessThan(3);
+    expect(planSeaInvasion(w, civ(3), civ(1), 0, true)).toBeNull();
+    expect(isSeaSearchPending(w, civ(3), civ(1))).toBe(true);
+    const route = planSeaInvasion(w, civ(3), civ(1), 0, true)!;
+    expect(route).not.toBeNull();
+    expect(isSeaSearchPending(w, civ(3), civ(1))).toBe(false);
+    // Same answer as the one-shot search, and repeated calls reuse it.
+    expect(route).toEqual(findSeaRoute(w, civ(3), civ(1)));
+    expect(planSeaInvasion(w, civ(3), civ(1), 0, true)).toBe(route);
+    // The unsliced call (tests, tools) is unchanged: the whole search at once.
+    expect(planSeaInvasion(w, civ(3), civ(1), 0)).toEqual(route);
+    // A cached answer expires after `routeCacheTicks`.
+    w.totalTicks += AI_NAVAL_CFG.routeCacheTicks;
+    expect(planSeaInvasion(w, civ(3), civ(1), 0, true)).toBeNull();
+    expect(isSeaSearchPending(w, civ(3), civ(1))).toBe(true);
+  });
+
+  it('drops a cached route when the dock is lost, the landing is built over or the target town changes', () => {
+    const make = () => {
+      const a = makeStraitArena();
+      addTroops(a.w, 3, 6, AI3_HALL);
+      planSeaInvasion(a.w, a.civ(3), a.civ(1), 0, true);
+      const route = planSeaInvasion(a.w, a.civ(3), a.civ(1), 0, true)!;
+      expect(route).not.toBeNull();
+      return { ...a, route };
+    };
+    const lostDock = make();
+    lostDock.w.tiles[DOCK.y][DOCK.x].structure = 'none';
+    expect(planSeaInvasion(lostDock.w, lostDock.civ(3), lostDock.civ(1), 0, true)).toBeNull(); // no stale route
+    expect(isSeaSearchPending(lostDock.w, lostDock.civ(3), lostDock.civ(1))).toBe(false); // no port, so no search
+
+    const built = make();
+    built.w.tiles[built.route.landing.y][built.route.landing.x].structure = 'house';
+    const again = planSeaInvasion(built.w, built.civ(3), built.civ(1), 0, true);
+    expect(again === null || again.landing.x !== built.route.landing.x || again.landing.y !== built.route.landing.y).toBe(true);
+
+    const moved = make();
+    moved.civ(1).cities = [{ x: PLAYER_HALL.x, y: PLAYER_HALL.y + 6 }]; // the target's towns changed
+    expect(planSeaInvasion(moved.w, moved.civ(3), moved.civ(1), 0, true)).toBeNull();
+    expect(isSeaSearchPending(moved.w, moved.civ(3), moved.civ(1))).toBe(true);
+  });
+
+  it('keeps the "AI wars on you" crisis switch: no sea war on the player when it is off', () => {
+    const run = (aiWars: boolean): { war: boolean; voyage: boolean } => {
+      const { w, civ } = makeStraitArena();
+      w.totalTicks = AI_RIVALRY_CFG.newGamePlayerGraceTick + 1;
+      w.crisisSettings = { ...createDefaultCrisisSettings(), aiWars };
+      addTroops(w, 3, 8, AI3_HALL);
+      forceRng(w, 0);
+      for (let i = 0; i < 30 && civ(3).relations[1] !== 'war'; i++) {
+        ensureAiRivalryState(civ(3)).tension[1] = 100;
+        tick(w, false);
+      }
+      return { war: civ(3).relations[1] === 'war', voyage: getAiNavalInfo(w, 3) !== null };
+    };
+    expect(run(true)).toEqual({ war: true, voyage: true }); // control: the war happens by sea
+    expect(run(false)).toEqual({ war: false, voyage: false });
+  });
+});
+
+describe('AI naval: a landing force worth the name', () => {
+  it('never sails short-handed: too few troops and no Gold for marines means no voyage', () => {
+    const { w, civ } = makeStraitArena();
+    civ(3).gold = 900; // can pay a transport or two, but not marines (they keep a Gold reserve)
+    addTroops(w, 3, 5, AI3_HALL);
+    declareAiWar(w, civ(3), civ(1), 'an old rivalry');
+    let sailed = false;
+    for (let i = 0; i < AI_NAVAL_CFG.musterTimeoutTicks + 20; i++) {
+      tick(w);
+      if (phaseOf(w) === 'sailing' || w.units.some((u) => u.civId === 3 && u.embarkedOn !== undefined)) sailed = true;
+    }
+    expect(sailed).toBe(false);
+    expect(w.units.filter((u) => u.civId === 3 && u.role === 'soldier').length).toBe(5); // no marines hired
+    expectNobodyAdrift(w, 3);
+  });
+
+  it('hires marines at the port, buys enough transports and sails with at least the minimum force', () => {
+    const { w, civ } = makeStraitArena();
+    civ(3).gold = 20000;
+    addTroops(w, 3, 5, AI3_HALL);
+    const before = w.units.filter((u) => u.civId === 3 && u.role === 'soldier').length;
+    declareAiWar(w, civ(3), civ(1), 'an old rivalry');
+    expect(tickUntilPhase(w, 'sailing', 70)).toBe(true);
+    const info = getAiNavalInfo(w, 3)!;
+    const voyage = civ(3).aiRivalry!.naval!;
+    expect(voyage.marinesHired).toBeGreaterThan(0);
+    expect(w.units.filter((u) => u.civId === 3 && u.role === 'soldier').length).toBe(before + voyage.marinesHired!);
+    expect(info.aboard).toBeGreaterThanOrEqual(AI_NAVAL_CFG.minLandingForce);
+    expect(info.aboard).toBeGreaterThan(5); // more than the old handful
+    // Enough ships for everybody: carriers hold at most troopsPerShip each.
+    const perShip = new Map<number, number>();
+    for (const u of w.units) if (u.embarkedOn !== undefined) perShip.set(u.embarkedOn, (perShip.get(u.embarkedOn) ?? 0) + 1);
+    expect(perShip.size).toBe(Math.ceil(info.aboard / AI_NAVAL_CFG.troopsPerShip));
+    for (const n of perShip.values()) expect(n).toBeLessThanOrEqual(AI_NAVAL_CFG.troopsPerShip);
+    expect(voyage.boughtShipIds!.length).toBe(perShip.size); // there was no navy: every carrier was bought
+    expect(w.chronicle.some((e) => /Sylvan is hiring marines for its invasion of Solaris/.test(e.text))).toBe(true);
+  });
+
+  it('waits offshore for every carrier and lands the whole force at once', () => {
+    const { w } = invasionSetup();
+    addTroops(w, 3, 2, { x: DOCK.x - 3, y: DOCK.y + 2 }, 'warship');
+    expect(tickUntilPhase(w, 'sailing', 70)).toBe(true);
+    const total = getAiNavalInfo(w, 3)!.aboard;
+    expect(total).toBeGreaterThan(AI_NAVAL_CFG.troopsPerShip); // at least two carriers
+    let landedAtOnce = false;
+    for (let i = 0; i < 80 && !landedAtOnce; i++) {
+      tick(w);
+      const aboard = getAiNavalInfo(w, 3)?.aboard ?? 0;
+      if (aboard !== total && aboard !== 0) throw new Error(`troops straggled ashore: ${aboard} of ${total} still aboard`);
+      landedAtOnce = aboard === 0 && getAiNavalInfo(w, 3) !== null;
+    }
+    expect(landedAtOnce).toBe(true);
+    expectNobodyAdrift(w, 3);
+  });
+});
+
+describe('AI naval: bought transports are scrapped', () => {
+  it("removes the transports bought for a voyage once it is over, and keeps the civ's own navy", () => {
+    const { w, civ, navy } = invasionSetup();
+    expect(tickUntilPhase(w, 'sailing', 70)).toBe(true);
+    const bought = civ(3).aiRivalry!.naval!.boughtShipIds!;
+    expect(bought.length).toBeGreaterThanOrEqual(1);
+    expect(bought).not.toContain(navy[0].id);
+    expect(w.units.filter((u) => u.civId === 3 && u.role === 'warship' && u.hp > 0).length).toBe(1 + bought.length);
+    makeAiPeace(w, civ(3), civ(1), null);
+    for (let i = 0; i < AI_NAVAL_CFG.maxVoyageTicks + 10 && getAiNavalInfo(w, 3); i++) tick(w);
+    expect(getAiNavalInfo(w, 3)).toBeNull();
+    const ships = w.units.filter((u) => u.civId === 3 && u.role === 'warship' && u.hp > 0);
+    expect(ships.map((s) => s.id)).toEqual([navy[0].id]); // only the original ship is left
+    expectNobodyAdrift(w, 3);
+  });
+
+  it('never scraps a ship with troops aboard: a landed expedition is shipped home first', () => {
+    const { w, civ, navy } = invasionSetup();
+    expect(tickUntilPhase(w, 'ashore', 100)).toBe(true);
+    for (let i = 0; i < 6; i++) tick(w);
+    makeAiPeace(w, civ(3), civ(1), null);
+    for (let i = 0; i < AI_NAVAL_CFG.maxVoyageTicks + 10 && getAiNavalInfo(w, 3); i++) tick(w);
+    expect(getAiNavalInfo(w, 3)).toBeNull();
+    expect(w.units.filter((u) => u.civId === 3 && u.role === 'warship' && u.hp > 0).map((s) => s.id)).toEqual([navy[0].id]);
+    expectNobodyAdrift(w, 3);
+  });
+
+  it('remembers the bought ships through a save, so they are still scrapped after loading', () => {
+    const { w, civ } = invasionSetup();
+    expect(tickUntilPhase(w, 'sailing', 70)).toBe(true);
+    const bought = [...civ(3).aiRivalry!.naval!.boughtShipIds!];
+    const snap = JSON.parse(JSON.stringify(w.toSnapshot()));
+    const restored = new WorldState('living_pantheon', 7, true);
+    restored.restoreFromSnapshot(snap, true);
+    expect(restored.getCiv(3)!.aiRivalry!.naval!.boughtShipIds).toEqual(bought);
+    expect(restored.getCiv(3)!.aiRivalry!.naval!.marinesHired).toEqual(civ(3).aiRivalry!.naval!.marinesHired);
+    makeAiPeace(restored, restored.getCiv(3)!, restored.getCiv(1)!, null);
+    for (let i = 0; i < AI_NAVAL_CFG.maxVoyageTicks + 10 && getAiNavalInfo(restored, 3); i++) tick(restored);
+    expect(getAiNavalInfo(restored, 3)).toBeNull();
+    for (const id of bought) expect(restored.units.some((u) => u.id === id && u.hp > 0)).toBe(false);
+    expectNobodyAdrift(restored, 3);
+  });
+
+  it('sanitises the new voyage fields and loads old saves that lack them', () => {
+    const base = {
+      enemyId: 2,
+      phase: 'sailing',
+      startTick: 1,
+      phaseTick: 2,
+      port: { x: 131, y: 128 },
+      homeWater: { x: 130, y: 128 },
+      landing: { x: 99, y: 128 },
+      landingWater: { x: 100, y: 128 },
+      target: { x: 80, y: 128 },
+      seaTiles: 30,
+      shipIds: [1],
+      troopIds: [2],
+      boardedCount: 1,
+      warned: false,
+    };
+    const old = cloneAiNavalVoyage(base)!;
+    expect(old.boughtShipIds).toBeUndefined();
+    expect(old.marinesHired).toBeUndefined();
+    expect(old.stagedTick).toBeUndefined();
+    const v = cloneAiNavalVoyage({ ...base, boughtShipIds: [7, 'x', 8.5, 9], marinesHired: 4.7, stagedTick: 55 })!;
+    expect(v.boughtShipIds).toEqual([7, 9]);
+    expect(v.marinesHired).toBe(4);
+    expect(v.stagedTick).toBe(55);
+    const junk = cloneAiNavalVoyage({ ...base, boughtShipIds: 'no', marinesHired: -3, stagedTick: NaN })!;
+    expect(junk.boughtShipIds).toBeUndefined();
+    expect(junk.marinesHired).toBeUndefined();
+    expect(junk.stagedTick).toBeUndefined();
   });
 });
 
