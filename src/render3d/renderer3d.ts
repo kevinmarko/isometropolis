@@ -52,6 +52,8 @@ import {
 import { buildWaterChunk, getWaterMaterial } from './water3d.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
+import { NEIGHBOURHOOD_HALO, neighbourhoodSig } from './buildings/neighbourhoodSig.ts';
+import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
 import { buildVegetationChunk } from './vegetation3d.ts';
 import { DynamicLayer3D } from './dynamic3d.ts';
 import { perfOn } from './perf/perfFlags.ts';
@@ -194,10 +196,30 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
       h = (Math.imul(h, 16777619) ^ tileSig(row[x])) | 0;
     }
   }
+  // A merged lot whose origin is in this chunk can stick out up to 3 tiles past it, and its builder reads its whole
+  // footprint and the ring around it (frontage, water and rail sides): fold the tiles of that ring the window missed.
+  for (let y = cy * CHUNK; y < Math.min(MAP_SIZE, (cy + 1) * CHUNK); y++) {
+    const row = tiles[y];
+    for (let x = cx * CHUNK; x < Math.min(MAP_SIZE, (cx + 1) * CHUNK); x++) {
+      const t = row[x];
+      if (!t.multiTileOrigin || !isMultiTilePrimary(t)) continue;
+      const { w, h: lh } = getMultiTileSize(t);
+      if (x + w < xe && y + lh < ye) continue;
+      for (let yy = y - 1; yy <= y + lh; yy++) {
+        for (let xx = x - 1; xx <= x + w; xx++) {
+          if ((xx >= xs && xx < xe && yy >= ys && yy < ye) || xx < 0 || yy < 0 || xx >= MAP_SIZE || yy >= MAP_SIZE) continue;
+          h = (Math.imul(h, 16777619) ^ tileSig(tiles[yy][xx])) | 0;
+        }
+      }
+    }
+  }
   // Water depth bands / beaches depend on the shore distance field, which reaches SHORE_HALO tiles:
   // fold in the water mask of that wider halo so coastline edits nearby re-tint this chunk.
   const wh = waterBitsHash(tiles, cx * CHUNK - SHORE_HALO, (cx + 1) * CHUNK + SHORE_HALO, cy * CHUNK - SHORE_HALO, (cy + 1) * CHUNK + SHORE_HALO);
-  return (Math.imul(h, 16777619) ^ wh) | 0;
+  // District, height and marina readings reach NEIGHBOURHOOD_HALO tiles: fold in what this chunk's lots read there
+  // (memoised, so a check costs one cheap halo scan; buildings/neighbourhoodSig.ts).
+  const nb = neighbourhoodSig(tiles, cx, cy, h);
+  return (Math.imul((Math.imul(h, 16777619) ^ wh) | 0, 16777619) ^ nb) | 0;
 }
 
 function tagTerrain(m: THREE.Mesh | null): THREE.Mesh | null {
@@ -581,8 +603,10 @@ export function collectChunksToEnqueueOnDirty(
     const packed = state.dirtyTileCoords[k];
     const tx = packed % MAP_SIZE;
     const ty = Math.floor(packed / MAP_SIZE);
-    // Coastline edits change the shore field up to SHORE_HALO tiles away; inland edits only need a 1-tile halo.
-    const r = isCoastalTile(state.tiles, tx, ty) ? SHORE_HALO : 1;
+    // Coastline edits change the shore field up to SHORE_HALO tiles away. Any other edit can change a neighbourhood
+    // reading (district, tower height) up to NEIGHBOURHOOD_HALO away; a chunk queued here only rebuilds if its
+    // signature changed, and that part of the signature only changes when one of its lots would come out differently.
+    const r = isCoastalTile(state.tiles, tx, ty) ? Math.max(SHORE_HALO, NEIGHBOURHOOD_HALO) : NEIGHBOURHOOD_HALO;
     const cx0 = Math.max(0, Math.floor((tx - r) / CHUNK));
     const cx1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((tx + r) / CHUNK));
     const cy0 = Math.max(0, Math.floor((ty - r) / CHUNK));

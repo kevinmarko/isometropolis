@@ -137,3 +137,7 @@ An empty zoned tile becomes a tidy lot: either mown grass or a gravel pad (`#a59
 - **Rules kept.** Fine props (bay lines, railings, mullions, junk, ropes) are in `detail()`. Unlit, derelict and damaged lots are dark, and nothing smokes when derelict. Powered lots keep a light outside `detail()` with `e >= 0.9`. Each type keeps its base design on part of its lots. Repeated things are capped, so merged lots do not multiply geometry; on merged lots the drive-up bank, park-and-ride and Deco garage stand in grass verges.
 - **Reviewed visually.** Every design was rendered on 1x1 and 2x2 (2x1 for freight), by day and by night, as a contact sheet before it was signed off. That review found the park-and-ride's bunched cars and the empty 2x2 pads, which no test checks.
 
+### 9.1 Follow-up: merged lots and the strip mall corner
+
+- Designs tuned for a single tile (scrap yard, drop-off centre, colliery, smithy, ironworks) scale up as a whole on merged lots, 1.4x at 2x2 to 2.0x at 4x4, instead of sitting in one corner (`lotScale.ts`). A bigger works reads better than a small works in a yard. The scale is uniform, so proportions, triangle count and the no-z-fighting guarantee carry over.
+- The strip mall's car park now faces the main street on corner lots: the street with the longer straight run past the lot.

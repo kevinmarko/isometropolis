@@ -253,6 +253,32 @@ const DESIGNS: [string, Builder, number[], RType][] = [
   ['steelWorks', buildSteelWorks, [4, 5], 'forge'],
 ];
 
+
+/**
+ * Share of the lot's interior (0.15 in from each edge, so perimeter fences do not count) covered by geometry raised
+ * above the ground pads (y > 0.03): each raised triangle marks the 0.125-tile cells its x/z bounding box overlaps.
+ */
+function raisedCover(r: Built, tx: number, ty: number, w: number, h: number): number {
+  const C = 0.125, m = 0.15;
+  const nx = Math.floor((w - 2 * m) / C), nz = Math.floor((h - 2 * m) / C);
+  const hit = new Uint8Array(nx * nz);
+  for (const bat of views(r, 'near')) {
+    const p = bat.pos;
+    for (let i = 0; i < p.length; i += 9) {
+      if (Math.max(p[i + 1], p[i + 4], p[i + 7]) <= 0.03) continue;
+      const a0 = Math.floor((Math.min(p[i], p[i + 3], p[i + 6]) - tx - m) / C), a1 = Math.floor((Math.max(p[i], p[i + 3], p[i + 6]) - tx - m) / C);
+      const b0 = Math.floor((Math.min(p[i + 2], p[i + 5], p[i + 8]) - ty - m) / C), b1 = Math.floor((Math.max(p[i + 2], p[i + 5], p[i + 8]) - ty - m) / C);
+      for (let b = Math.max(0, b0); b <= Math.min(nz - 1, b1); b++) for (let a = Math.max(0, a0); a <= Math.min(nx - 1, a1); a++) hit[b * nx + a] = 1;
+    }
+  }
+  return hit.reduce((s, v) => s + v, 0) / hit.length;
+}
+
+/**
+ * Minimum raised cover on merged lots, by side length. Measured: with lotScale.ts the five designs cover 0.20-0.30
+ * of a 2x2 interior and 0.14-0.20 of a 3x3; built unscaled (the old corner-sitting look) 0.09-0.17 and 0.03-0.08.
+ */
+const COVER_MIN: Record<number, number> = { 2: 0.18, 3: 0.11 };
 const tris = (r: Built, view: View): number => views(r, view).reduce((a, b) => a + b.pos.length / 9, 0);
 
 describe('AD5 round 7: lumber camp, mine and forge variety', () => {
@@ -289,6 +315,20 @@ describe('AD5 round 7: lumber camp, mine and forge variety', () => {
     }
     expectNone(problems);
   }, 120_000);
+
+  it('round 7 follow-up: designs tuned for 1x1 scale up to fill merged 2x2 and 3x3 lots (lotScale.ts)', () => {
+    const problems: string[] = [];
+    for (const [label, fn, eras] of DESIGNS.filter((d) => ['colliery', 'villageSmithy', 'ironworks'].includes(d[0]))) {
+      for (const n of [2, 3]) {
+        for (let rot = 0; rot < 4; rot++) {
+          const r = build(fn, { seed: 1, tx: 3, ty: 3, w: n, h: n, era: eras[0], level: 2, rot });
+          const cover = raisedCover(r, 3, 3, n, n);
+          if (cover < COVER_MIN[n]) problems.push(`${label} ${n}x${n} rot=${rot}: raised geometry covers ${(cover * 100).toFixed(0)}% of the lot interior`);
+        }
+      }
+    }
+    expectNone(problems);
+  });
 
   it('merged lots (3x2, 2x4, 3x3, 4x4): clean, inside, and no more than 1.1x the same design on 2x2', () => {
     const problems: string[] = [];
