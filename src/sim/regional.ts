@@ -258,7 +258,7 @@ export function evaluateNeighborContracts(
 }
 
 export function evaluateMilestoneDilemma(
-  ctx: Pick<WorldContext, 'year' | 'tiles'>,
+  ctx: Pick<WorldContext, 'paceYear' | 'tiles'>,
   civ: Pick<Civilization, 'id' | 'era' | 'population' | 'health' | 'gold'>,
   connections: BorderEdgeConnection[],
   resolvedIds: ReadonlySet<string> | readonly string[]
@@ -271,7 +271,7 @@ export function evaluateMilestoneDilemma(
       id: 'worlds_fair',
       kind: 'worlds_fair',
       title: "World's Fair Invitation",
-      description: `In Year ${ctx.year}, delegations from neighboring realms seek to showcase wonders in your metropolis.`,
+      description: `In Year ${ctx.paceYear}, delegations from neighboring realms seek to showcase wonders in your metropolis.`,
       choices: [
         {
           id: 'host_grand_pavilion',

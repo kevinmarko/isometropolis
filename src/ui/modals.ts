@@ -80,17 +80,24 @@ import {
 } from '../sim/envoysAndCharters.ts';
 import { SCENARIO_DEFS, SCENARIO_ORDER, scenarioDurationLabel } from '../sim/scenarios.ts';
 import {
-  CLASSIC_YEAR_TICKS,
+  CALENDAR_DEFAULTS,
+  HISTORY_SAMPLE_TICKS,
   YEAR_LENGTH_PRESETS,
-  formatCalendarDate,
+  formatGameDate,
   formatTicksAsRealTime,
+  seasonForMonth,
   presetForYearLength,
   setYearLengthPreference,
 } from '../sim/calendar.ts';
 
-/** Chart / table label for a history sample: its calendar date ("Yr 3 · Mid Summer"), or "Yr N" on old saves. */
+/**
+ * Chart / table label for a history sample, in the one date format (`formatGameDate`, "Year 42 · ❄️ Winter"): the
+ * pace year with the season. Samples saved with a season-cycle month and no season get the season from that month;
+ * samples from before calendar pacing just say "Year N".
+ */
 function historyDateLabel(s: HistorySample): string {
-  return s.month !== undefined ? formatCalendarDate(s.year, s.month) : `Yr ${s.year}`;
+  const season = s.season ?? (s.month !== undefined ? seasonForMonth(s.month) : undefined);
+  return season ? formatGameDate(s.year, season) : `Year ${s.year}`;
 }
 
 /** "1 min 04 s ago" for a sample taken at `s.tick`; empty for samples from old saves. */
@@ -173,6 +180,10 @@ export interface ModalsDependencies {
   saveToLocalStorage: () => void;
   loadFromLocalStorage: () => boolean;
 }
+
+
+/** The World dialog's "Rival civilizations" choice for newly generated maps; kept while the page is open. */
+let newWorldRivals = true;
 
 export class ModalsController {
   private pantheonDialog = document.getElementById('pantheon-dialog') as HTMLDialogElement;
@@ -1680,8 +1691,8 @@ export class ModalsController {
     const chosen = state.getChosenCiv();
     const liveDebt = getTotalBondDebt(chosen);
     const livePoint: HistorySample = {
-      year: state.year,
-      month: state.month,
+      year: state.paceYear,
+      season: state.season,
       tick: state.totalTicks,
       totalPop: state.civs.reduce((s, c) => s + c.population, 0),
       chosenPop: chosen.population,
@@ -1695,7 +1706,7 @@ export class ModalsController {
       bondDebt: liveDebt,
     };
 
-    // Samples land every 12 ticks (pace clock, ~16 s at 1x), whatever the calendar year length.
+    // Samples land every HISTORY_SAMPLE_TICKS (12) ticks, ~16 s at 1x, whatever the pace year or season cycle length.
     const raw = state.history.slice(-24);
     const lastRaw = raw[raw.length - 1];
     const lastIsLive =
@@ -1707,7 +1718,7 @@ export class ModalsController {
         : [
             {
               ...livePoint,
-              tick: Math.max(0, state.totalTicks - CLASSIC_YEAR_TICKS),
+              tick: Math.max(0, state.totalTicks - HISTORY_SAMPLE_TICKS),
               chosenPop: Math.max(6, chosen.population - 2),
               gold: Math.max(20, Math.round(chosen.gold * 0.9)),
             },
@@ -1781,7 +1792,7 @@ export class ModalsController {
       <text x="${padL}" y="${H - 6}" fill="#94a3b8" font-size="10">${esc(spanAgo || startYr)}</text>
       <text x="${W - padR}" y="${H - 6}" fill="#94a3b8" font-size="10" text-anchor="end">${esc(endYr)}</text>
     `;
-    // Checkpoints are 12 ticks apart (pace clock) while a season lasts yearLengthTicks / 4, so on the slow calendars
+    // Checkpoints are 12 ticks apart while a season lasts yearLengthTicks / 4, so on the slow season cycles
     // the chart covers only part of a season: say so, so a flat line is not read as "no seasonal effect".
     const firstTick = samples[0]?.tick;
     const spanTicks = firstTick !== undefined ? Math.max(0, state.totalTicks - firstTick) : 0;
@@ -2776,7 +2787,7 @@ export class ModalsController {
     const yearPreset = presetForYearLength(state.yearLengthTicks);
     const yearNote = yearPreset
       ? yearPreset.summary
-      : `Custom: one year every ${formatTicksAsRealTime(state.yearLengthTicks)}.`;
+      : `Custom: one season cycle every ${formatTicksAsRealTime(state.yearLengthTicks)}.`;
 
     this.worldBody.innerHTML = `
       <section class="modal-section">
@@ -2842,15 +2853,15 @@ export class ModalsController {
 
       <section class="modal-section">
         <h3>📅 Calendar Pace</h3>
-        <div class="insp-k">How long one year (Spring → Winter) lasts at 1× speed. Only the date and the seasons slow down: growth, income, AI rivals and crises keep their usual pace.</div>
+        <div class="insp-k">How long one season cycle (Spring → Winter) lasts at 1× speed. A longer cycle makes each season's effects last longer: seasonal power and water demand, harvest and growth bonuses stay in force for the whole season. The year number (one gameplay year every ${esc(formatTicksAsRealTime(state.paceYearTicks))}), raid timers, deal cooldowns and AI rivals keep their usual pace.</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
           ${YEAR_LENGTH_PRESETS.map((p) => {
             const on = p.ticks === state.yearLengthTicks;
-            return `<button type="button" class="${on ? 'primary-btn' : 'secondary-btn'}" data-year-length="${p.ticks}" aria-pressed="${on ? 'true' : 'false'}">${esc(p.label)}</button>`;
+            return `<button type="button" class="${on ? 'primary-btn' : 'secondary-btn'}" data-year-length="${p.ticks}" aria-pressed="${on ? 'true' : 'false'}"${state.activeScenario ? ' disabled' : ''}>${esc(p.label)}</button>`;
           }).join('')}
         </div>
-        <div class="insp-k" style="margin-top:4px;">${esc(yearNote)} Today: <strong>${esc(formatCalendarDate(state.year, state.month))}</strong>.</div>
-        <div class="insp-k">Your choice is remembered on this device and used for every world you start or load, saves included.</div>
+        <div class="insp-k" style="margin-top:4px;">${esc(yearNote)} Today: <strong>${esc(formatGameDate(state.paceYear, state.season))}</strong>.</div>
+        <div class="insp-k">${state.activeScenario ? 'Scenarios always run on the Classic 12-tick season cycle and 12-tick years, so this setting is locked while one is active.' : 'Scenarios always run on the Classic year. Otherwise your choice is remembered on this device and used for every world you start or load, saves included.'}</div>
       </section>
 
       <section class="modal-section">
@@ -2870,6 +2881,10 @@ export class ModalsController {
 
       <section class="modal-section">
         <h3>Generate New ${MAP_SIZE}×${MAP_SIZE} World (${(MAP_SIZE * MAP_SIZE).toLocaleString()} Tiles)</h3>
+        <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin-bottom:6px;" title="Untick for pure city building: your civilization alone, no computer players. Barbarian raids follow the Raids switch under Crises.">
+          <input type="checkbox" id="chk-new-world-rivals" ${newWorldRivals ? 'checked' : ''} />
+          <span>⚔️ Rival civilizations (computer players) on the maps below</span>
+        </label>
         <div class="preset-grid">
           <button type="button" id="btn-load-sc3k-showcase" class="primary-btn">🏙️ SimCity 3000 Showcase Metropolis</button>
           <button type="button" class="secondary-btn" data-preset="living_pantheon">🏛️ Pantheon Valley (Bustling Start)</button>
@@ -2936,24 +2951,28 @@ export class ModalsController {
       btn.addEventListener('click', () => {
         const ticks = Number(btn.dataset.yearLength);
         const preset = presetForYearLength(ticks);
-        if (!preset) return;
+        if (!preset || state.activeScenario) return;
         state.setYearLengthTicks(ticks);
         setYearLengthPreference(ticks); // the player's choice wins over a save's (CALENDAR_DEFAULTS)
-        this.deps.onStateMutated(`Calendar pace set to ${preset.label} per year`, 'click');
+        this.deps.onStateMutated(`Calendar pace set to ${preset.label} per season cycle`, 'click');
         this.renderWorld();
       });
     });
 
-    // New worlds keep the player's calendar pace (it is a preference, not part of the map).
-    const keepYearLength = state.yearLengthTicks;
+    // New worlds use the player's calendar pace (not the current world's, which is Classic during a scenario).
+    const keepYearLength = CALENDAR_DEFAULTS.playerYearLengthTicks ?? CALENDAR_DEFAULTS.yearLengthTicks;
+
+    const rivalsChk = document.getElementById('chk-new-world-rivals') as HTMLInputElement | null;
+    rivalsChk?.addEventListener('change', () => {
+      newWorldRivals = rivalsChk.checked;
+    });
 
     this.worldBody.querySelectorAll<HTMLButtonElement>('[data-scenario-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const sid = btn.dataset.scenarioId as ScenarioId;
         const scDef = SCENARIO_DEFS[sid];
         const next = new WorldState(scDef.preset, scDef.seed);
-        next.setYearLengthTicks(keepYearLength);
-        next.startScenario(sid);
+        next.startScenario(sid); // runs on the Classic year whatever the player's pace
         this.deps.replaceState(next, scDef.preset);
         void closeTopLayer(this.worldDialog);
       });
@@ -2970,7 +2989,7 @@ export class ModalsController {
       btn.addEventListener('click', () => {
         const preset = btn.dataset.preset as MapPreset;
         const seed = Math.floor(Date.now() % 100000);
-        const next = new WorldState(preset, seed);
+        const next = new WorldState(preset, seed, false, { rivals: newWorldRivals });
         next.setYearLengthTicks(keepYearLength);
         this.deps.replaceState(next, preset);
         void closeTopLayer(this.worldDialog);

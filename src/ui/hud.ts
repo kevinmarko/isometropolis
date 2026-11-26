@@ -42,7 +42,7 @@ import {
   type MegaWonderId,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
-import { formatCalendarDate } from '../sim/calendar.ts';
+import { formatGameDate } from '../sim/calendar.ts';
 import { scenarioTimeLeftLabel } from '../sim/scenarios.ts';
 import {
   SMART_CATEGORIES,
@@ -653,6 +653,8 @@ export class HudView {
     const civButtons = document.querySelectorAll<HTMLButtonElement>('#civ-selector button[data-civ]');
     for (const btn of civButtons) {
       btn.setAttribute('aria-pressed', String(Number(btn.dataset.civ) === state.chosenCivId));
+      // A solo world (no rival civilizations) has no Azurea or Sylvan to switch to.
+      btn.hidden = !state.getCiv(Number(btn.dataset.civ));
     }
     this.chosenCardTitle.textContent = `${chosen.name} Patronage`;
     this.autoBuildSwitch.checked = chosen.autoBuild;
@@ -862,7 +864,7 @@ export class HudView {
     const eraDef = ERA_DEFS[chosen.era];
 
     this.cityNameLabel.textContent = state.worldName;
-    this.dateLabel.textContent = formatCalendarDate(state.year, state.month);
+    this.dateLabel.textContent = formatGameDate(state.paceYear, state.season);
     this.rushPhaseBadge.textContent = `${rush.icon} ${rush.label}`;
     this.eraBadge.textContent = eraDef.shortName;
 

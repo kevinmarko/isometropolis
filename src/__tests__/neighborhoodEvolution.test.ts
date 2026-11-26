@@ -118,7 +118,9 @@ function makeTestWorld(gridSize = 12) {
     // Building age runs on the pace clock (sim/calendar.ts); the visible calendar is irrelevant here.
     paceYear: 100,
     paceMonth: 1,
-    yearLengthTicks: 3996,
+    paceMonthTick: 0,
+    paceYearTicks: 96,
+    yearLengthTicks: 2664,
     calendarTick: 0,
     totalTicks: 10,
     season: 'Spring',

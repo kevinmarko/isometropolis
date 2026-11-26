@@ -12,6 +12,7 @@
 import { MAP_SIZE, Tile } from '../types.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { ELEV_UNIT, groundHeightAt, isWaterTile, tileCornerHeights } from './coords3d.ts';
+import { GAUSS_K0, GAUSS_SPAN, smoothWindowAt } from './smoothField.ts';
 
 // ---------------------------------------------------------------------------
 // Noise
@@ -344,29 +345,25 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
     const c = [h00, h10, h01, h11];
     return { sub: 1, diag00_11: diag, sample: (i, j) => c[i + j * 2] };
   }
-  // Catmull-Rom smoothed height over the shared vertex grid: rounded, organic terrace contours.
-  // Along a tile edge it depends only on vertices on that grid line, so neighbours agree exactly.
+  // Smooth height over the shared vertex grid: rounded, organic terrace contours. A Gaussian-weighted mean of the
+  // vertex heights (smoothField.ts), so a cliff diagonal to the grid gets straight contours; it depends only on
+  // the sample's world position, so neighbouring tiles agree exactly along shared edges.
   const N = MAP_SIZE;
   const S = mesh.stride;
   const R = (vx: number, vy: number): number =>
     mesh.vertexH[Math.max(0, Math.min(N, vy)) * S + Math.max(0, Math.min(N, vx))] * ELEV_UNIT;
-  // [1 2 1]^2 blurred vertex heights: removes tile-staircase zigzags from terrace contours
-  const V = (vx: number, vy: number): number =>
-    (R(vx - 1, vy - 1) + 2 * R(vx, vy - 1) + R(vx + 1, vy - 1) +
-      2 * R(vx - 1, vy) + 4 * R(vx, vy) + 2 * R(vx + 1, vy) +
-      R(vx - 1, vy + 1) + 2 * R(vx, vy + 1) + R(vx + 1, vy + 1)) / 16;
-  const cr = (p0: number, p1: number, p2: number, p3: number, t: number): number =>
-    p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
-  const rowsCache: number[][] = [];
-  for (let j = -1; j <= 2; j++) rowsCache.push([V(tx - 1, ty + j), V(tx, ty + j), V(tx + 1, ty + j), V(tx + 2, ty + j)]);
-  const crc = (p0: number, p1: number, p2: number, p3: number, t: number): number => {
-    const v = cr(p0, p1, p2, p3, t);
-    return Math.max(Math.min(p1, p2), Math.min(Math.max(p1, p2), v));
-  };
-  const hSmooth = (fx: number, fz: number): number => {
-    const r = rowsCache.map((row) => crc(row[0], row[1], row[2], row[3], fx));
-    return crc(r[0], r[1], r[2], r[3], fz);
-  };
+  // Raw vertex heights of the window tx-2..tx+3 x ty-2..ty+3 (the reach of the old [1 2 1]^2 blur + Catmull-Rom).
+  const win = new Float64Array(GAUSS_SPAN * GAUSS_SPAN);
+  let winFlat = true;
+  const r0 = R(tx, ty);
+  for (let j = 0; j < GAUSS_SPAN; j++) {
+    for (let i = 0; i < GAUSS_SPAN; i++) {
+      const h = R(tx + i + GAUSS_K0, ty + j + GAUSS_K0);
+      win[j * GAUSS_SPAN + i] = h;
+      if (h !== r0) winFlat = false;
+    }
+  }
+  const hSmooth = (fx: number, fz: number): number => smoothWindowAt(win, fx, fz);
   // Beach cap: low land within ~2 tiles of water follows the smooth shore field so diagonal / stair-stepped
   // coastlines ramp gently instead of forming single-corner wedges. Per-vertex, so tile edges still agree.
   // Sampled from the smooth shore field at every sub-sample (not bilinear between corners), so the bluff
@@ -393,10 +390,10 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
     if (prof >= BEACH_NONE) return v;
     return Math.min(v, terraceH(prof) + (1 - elig) * BEACH_NONE);
   };
-  // Corner-only shortcut only when the smoothed rows feeding every edge are flat too (all 16 blurred
-  // vertices equal): a "flat" tile beside a terraced riser is not linear along its shared edges, and
-  // assuming so tore triangular holes next to terraced neighbours.
-  if (flat && !anyCap && rowsCache.every((row) => row.every((h) => Math.abs(h - rowsCache[1][1]) < 1e-6))) {
+  // Corner-only shortcut only when the smooth field is flat over the tile too (every vertex in the window equal):
+  // a "flat" tile beside a terraced riser is not linear along its shared edges, and assuming so tore triangular
+  // holes next to terraced neighbours.
+  if (flat && !anyCap && winFlat) {
     const c = [blend(0, 0), blend(1, 0), blend(0, 1), blend(1, 1)];
     return { sub: 1, diag00_11: diag, sample: (i, j) => c[i + j * 2] };
   }

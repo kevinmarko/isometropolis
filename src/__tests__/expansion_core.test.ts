@@ -604,15 +604,15 @@ describe('M1 Regional Borders, Dilemmas & Cross-Civ Labor (regional.ts)', () => 
     expect(contracts.find((c) => c.kind === 'import_food')?.active).toBe(true);
     expect(contracts.find((c) => c.kind === 'import_stone')?.active).toBe(true);
 
-    const d1 = evaluateMilestoneDilemma({ year: 12, tiles: grid }, civ, conns, new Set());
+    const d1 = evaluateMilestoneDilemma({ paceYear: 12, tiles: grid }, civ, conns, new Set());
     expect(d1?.kind).toBe('worlds_fair');
     expect(d1?.choices.length).toBeGreaterThanOrEqual(2);
 
-    const d2 = evaluateMilestoneDilemma({ year: 12, tiles: grid }, civ, conns, ['worlds_fair']);
+    const d2 = evaluateMilestoneDilemma({ paceYear: 12, tiles: grid }, civ, conns, ['worlds_fair']);
     expect(d2?.kind).toBe('grand_festival');
 
     const d3 = evaluateMilestoneDilemma(
-      { year: 12, tiles: grid },
+      { paceYear: 12, tiles: grid },
       civ,
       conns,
       ['worlds_fair', 'grand_festival']
@@ -620,7 +620,7 @@ describe('M1 Regional Borders, Dilemmas & Cross-Civ Labor (regional.ts)', () => 
     expect(d3?.kind).toBe('merchant_armada');
 
     const d4 = evaluateMilestoneDilemma(
-      { year: 12, tiles: grid },
+      { paceYear: 12, tiles: grid },
       civ,
       conns,
       ['worlds_fair', 'grand_festival', 'merchant_armada']

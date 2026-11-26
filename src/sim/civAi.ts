@@ -3137,10 +3137,14 @@ export const AI_GROWTH_CFG = {
   /**
    * Grand charters, for very rich civs: past the `charterTowns` ordinary charters, up to `grandCharterTowns` more
    * towns at `grandCharterGold` × (grand charters already bought + 1), and only if the civ still holds its
-   * comfortable treasury (see aiComfortableTreasury) after paying. Lifts the ceiling from 7 towns to 10.
+   * comfortable treasury (see aiComfortableTreasury) after paying. The price stops rising after
+   * `maxGrandCharterSteps`, so towns 8 to 12 cost 100k, 200k, 300k, 300k and 300k. Was 3 towns (a ceiling of 10):
+   * by tick 900 every computer civ had 10 and sat on 80-290k Gold. At 400k and 500k no civ ever afforded town 11
+   * (fee plus treasury), and saving for it (aiTownSavingGoal) only made the piles bigger.
    */
-  grandCharterTowns: 3,
+  grandCharterTowns: 5,
   grandCharterGold: 100000,
+  maxGrandCharterSteps: 3,
   /** Mercenaries (see hireAiMercenaries): per-tick hires, Gold per era per hire, Gold kept, ticks between news lines. */
   mercPerTick: 2,
   mercGoldPerEra: 350,
@@ -3285,7 +3289,9 @@ export function aiTownCharterFee(halls: number, pop: number): number {
   if (bought < 0 || bought >= cfg.charterTowns + cfg.grandCharterTowns) return Infinity;
   // The town must still be justified by population, as if the free cap went on growing
   if (cfg.townHallBase + Math.floor(Math.max(0, pop) / cfg.popPerTownHall) <= halls) return Infinity;
-  if (bought >= cfg.charterTowns) return cfg.grandCharterGold * (bought - cfg.charterTowns + 1);
+  if (bought >= cfg.charterTowns) {
+    return cfg.grandCharterGold * Math.min(cfg.maxGrandCharterSteps, bought - cfg.charterTowns + 1);
+  }
   return cfg.charterGold * (bought + 1);
 }
 

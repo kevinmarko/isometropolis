@@ -639,10 +639,11 @@ export function createShowcaseMetropolis(): WorldState {
   world.dayTime = 0.38;
   world.autoCycleDay = true;
   // A mature city: Year 42, first month of Summer, on both clocks. The calendar keeps the world's year length
-  // (the ~90 min default); the pace clock (gameplay gates written in years) also says Year 42, as it always has.
+  // (the ~1 h default); the pace clock (the year on the HUD, and gameplay gates written in years) also says Year 42.
   world.setCalendarDate(42, 4);
   world.paceYear = 42;
   world.paceMonth = 4;
+  world.paceMonthTick = 0;
   world.faith = 480;
   world.maxFaith = 500;
 

@@ -1381,9 +1381,15 @@ export interface ChronicleEntry {
 }
 
 export interface HistorySample {
-  /** Calendar year when sampled (a label; samples are taken every 12 ticks on the pace clock, see sim/calendar.ts). */
+  /**
+   * Year when sampled, a label. New samples store the pace (gameplay) year, the year on the HUD; samples are taken
+   * every HISTORY_SAMPLE_TICKS (12) ticks, see sim/calendar.ts. Samples saved before the 96-tick pace year (they have
+   * `month` but no `season`) stored the season cycle's own year.
+   */
   year: number;
-  /** Calendar month (1..12) when sampled. Missing on saves from before calendar pacing. */
+  /** Season when sampled (new samples). */
+  season?: Season;
+  /** Season-cycle month (1..12) when sampled. Only on samples saved before `season` was added. */
   month?: number;
   /** `totalTicks` when sampled. Missing on saves from before calendar pacing. */
   tick?: number;
@@ -1439,11 +1445,15 @@ export interface WorldSnapshot {
   year: number;
   month: number;
   totalTicks: number;
-  /** Calendar pacing (sim/calendar.ts). All four are missing on older saves; see restoreFromSnapshot. */
+  /** Calendar pacing (sim/calendar.ts). All five are missing on older saves; see restoreFromSnapshot. */
   yearLengthTicks?: number;
   calendarTick?: number;
   paceYear?: number;
   paceMonth?: number;
+  /** Ticks into the current pace month. Missing on saves from before the 96-tick pace year: they resume at its start. */
+  paceMonthTick?: number;
+  /** WorldState.worldSeed, for the visual snowy/mild winter pick. Missing on older saves. */
+  worldSeed?: number;
   faith: number;
   maxFaith: number;
   infiniteMana: boolean;
@@ -1493,27 +1503,32 @@ export interface WorldSnapshot {
 export interface WorldContext {
   worldName: string;
   /**
-   * Visible calendar year: the date on the HUD. **Slow**: one year every `yearLengthTicks` ticks, ~90 min at 1× by
-   * default (sim/calendar.ts). Read it only for date labels and seasonal logic. A rule written in elapsed years
-   * ("after 5 years", "a 2-year cooldown", building age) must read `paceYear`: on this clock it would take ~333× longer
-   * than intended. Tests run on a 12-tick year where the two clocks are equal, so they cannot catch that mistake;
+   * Season-cycle count: one per `yearLengthTicks` ticks, ~1 h at 1× by default (sim/calendar.ts). **Not the date
+   * players see** (that is `paceYear`). Read it only for seasonal plumbing (the snowy-winter pick). A rule written in
+   * elapsed years ("after 5 years", "a 2-year cooldown", building age) must read `paceYear`. Tests run on a 12-tick
+   * cycle and a 12-tick pace year, where the two clocks are equal, so they cannot catch that mistake;
    * `src/__tests__/calendarClockGuard.test.ts` fails on any new `ctx.year` / `.month` read under src/sim instead.
    */
   year: number;
-  /** Visible calendar month 1..12 (slow, like `year`): labels and seasons only. Elapsed-time rules use `paceMonth`. */
+  /** Season-cycle month 1..12 (slow, like `year`): seasons only. Elapsed-time rules use the pace clock. */
   month: number;
   totalTicks: number;
   season: Season;
   /**
-   * Pace-clock year: advances every 12 macro ticks (`CLASSIC_YEAR_TICKS`) whatever the calendar length, like the old
-   * calendar year. **This is the clock for gameplay**: every rule written in years (raid gates, deal cooldowns,
-   * scenario deadlines, building age, year-stamped ids) reads this, not `year`. Not shown to players as a date; to
-   * describe a span in words use `describeCalendarSpan` / `formatTicksAsRealTime`.
+   * Pace (gameplay) year: advances every `paceYearTicks` macro ticks (96 in production, 12 in scenarios and tests).
+   * **This is the year players see** (HUD, charts, chronicle, news, via `formatGameDate`) and the clock for every rule
+   * written in years (raid gates, deal cooldowns, scenario deadlines, building age). Real-time cadences (growth,
+   * construction, history samples, AI loops) count ticks instead. To describe a span in words use
+   * `describeCalendarSpan(ticks, paceYearTicks)` / `formatTicksAsRealTime`.
    */
   paceYear: number;
-  /** Pace-clock month 1..12 (one per tick). */
+  /** Pace month 1..12 (`paceYearTicks / 12` ticks each). */
   paceMonth: number;
-  /** Macro ticks per visible calendar year (player setting; 12 = classic). */
+  /** Ticks into the current pace month, 0..paceYearTicks/12-1 (always 0 on a 12-tick pace year). */
+  paceMonthTick: number;
+  /** Ticks per pace year (CALENDAR_DEFAULTS.paceYearTicks, or SCENARIO_PACE_YEAR_TICKS in a scenario). */
+  paceYearTicks: number;
+  /** Macro ticks per season cycle (player setting; 12 = classic). */
   yearLengthTicks: number;
   /** Tick offset within the visible calendar year, 0..yearLengthTicks-1. */
   calendarTick: number;
@@ -1575,7 +1590,8 @@ export interface WorldContext {
   spawnEffect(effect: Omit<VisualEffect, 'id'>): void;
   spawnUnit(unit: Omit<UnitAgent, 'id'>): UnitAgent;
   destroyStructureAt(x: number, y: number, leaveRuins?: boolean): void;
-  markTileDirty?(x: number, y: number): void;
+  /** `topology: false` (internal): the change cannot alter rail topology, so skip the el-rail ramp gate bump. */
+  markTileDirty?(x: number, y: number, topology?: boolean): void;
   recalculatePopAndCap(): void;
   /** Population only (agents and residents); valid when no tile changed since the last recalculatePopAndCap. */
   recalculatePopulation?(): void;

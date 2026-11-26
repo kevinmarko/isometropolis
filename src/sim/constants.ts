@@ -2678,7 +2678,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     goldCost: 0,
     brushRadius: 1,
     dragLine: false,
-    shortcut: '7',
+    shortcut: 'Shift+7',
     description: 'Hurl chaining sky bolts dealing heavy damage to monsters and enemy forts.',
   },
   meteor_strike: {
@@ -2693,7 +2693,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     goldCost: 0,
     brushRadius: 2,
     dragLine: false,
-    shortcut: '8',
+    shortcut: 'Shift+8',
     description: 'Shatter an area with falling starfire, leaving scorched craters and gold veins.',
   },
   tornado: {
@@ -2708,7 +2708,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     goldCost: 0,
     brushRadius: 1,
     dragLine: false,
-    shortcut: '9',
+    shortcut: 'Shift+9',
     description: 'Unleash a roaming vortex ripping roofs and tossing timber along its path.',
   },
   volcano: {
@@ -2723,7 +2723,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     goldCost: 0,
     brushRadius: 2,
     dragLine: false,
-    shortcut: '6',
+    shortcut: 'Shift+6',
     description: 'Raise a peak pouring downhill lava that burns forests and cools to rock in water.',
   },
   spawn_dragon: {
