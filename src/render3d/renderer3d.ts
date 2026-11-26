@@ -133,6 +133,7 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + (t.breached ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.blockaded ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.manualStopKind === 'tram' ? 2 : t.manualStopKind === 'bus' ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + ((t.tramRouteMask ?? 0) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.roadCondition ?? 100) < 60 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.waterPipe ? 1 : 0)) | 0;
   if (t.multiTileOrigin) {

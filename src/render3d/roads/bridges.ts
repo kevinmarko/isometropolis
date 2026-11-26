@@ -4,6 +4,8 @@
  */
 import { BridgeKind, Tile } from '../../types.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
+import { railEdgeFactor } from './railGeom.ts';
+import { emitDoubleTrackAlong } from './railTrack.ts';
 import { WATER_Y, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
 import { emitSlopedBoxSoffit } from './elevated.ts';
@@ -665,18 +667,14 @@ function emitRailBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
   const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
 
   emitSlopedBoxSoffit(gSolid, pts, 0.72, 0.07, C.steelDark, -0.002);
-  gGround.ribbon(pts, 0.54, C.ballast, 0);
+  gGround.ribbon(pts, 0.64, C.ballast, 0.02);
 
-  // Ties & twin steel rails
-  for (let i = 0; i < 6; i++) {
-    const u = (i + 0.5) / 6;
-    const x = info.axis === 'EW' ? tx + u : cx;
-    const z = info.axis === 'NS' ? ty + u : cz;
-    const y = getRoadDeckHeightAt(ctx.mesh, tiles, x, z, 'bridge');
-    gSolid.box(x, y + 0.002, z, info.axis === 'EW' ? 0.05 : 0.34, 0.016, info.axis === 'NS' ? 0.05 : 0.34, C.tieWood);
-  }
-  gMetal.ribbon(pts, 0.025, C.railSteel, 0.022, 0.09);
-  gMetal.ribbon(pts, 0.025, C.railSteel, 0.022, -0.09);
+  // AD9 double track (closing to one track toward a single-track neighbour) with contact wires hung off the truss
+  const along0 = info.axis === 'NS' ? 0 : 3;
+  const along1 = info.axis === 'NS' ? 2 : 1;
+  const f0 = railEdgeFactor(tiles, tx, ty, along0);
+  const f1 = railEdgeFactor(tiles, tx, ty, along1);
+  emitDoubleTrackAlong(ctx, pts, (u) => (u < 0.5 ? f0 + (1 - f0) * (u / 0.5) : 1 + (f1 - 1) * ((u - 0.5) / 0.5)), true, false);
 
   // Side Warren truss girders
   const trussH = 0.24;

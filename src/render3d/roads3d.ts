@@ -19,6 +19,7 @@ import {
   emitTollBoothTile,
 } from './roads/surfaceRoads.ts';
 import { emitRailTrackTile, emitTunnelPortalTile } from './roads/tunnelsRail.ts';
+import { emitTramwayTile } from './roads/tramway.ts';
 
 export {
   buildRoadSpline,
@@ -62,6 +63,7 @@ export function buildRoadsChunk(ctx: ChunkBuildContext): void {
         switch (t.structure) {
           case 'road':
             emitSurfaceRoadTile(ctx, tx, ty, t);
+            if (t.tramRouteMask) emitTramwayTile(ctx, tx, ty, t);
             break;
           case 'roundabout':
             emitRoundaboutTile(ctx, tx, ty, t);

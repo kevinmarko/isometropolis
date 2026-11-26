@@ -458,6 +458,11 @@ export interface Tile {
   elevatedDeck?: ElevatedDeckState;
   tunnelTube?: MountainTunnelTube;
   manualStopKind?: 'bus' | 'tram';
+  /**
+   * AD9: derived each evaluateCitySystems pass (not saved): which road neighbours (N=1, E=2, S=4, W=8) a tram line's
+   * route continues to from this tile. The 3D road builder lays tram track and overhead wire along these arms.
+   */
+  tramRouteMask?: number;
   tollFee?: 1 | 2 | 4;
   tollRevenue?: number;
   roadCondition?: number;

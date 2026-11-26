@@ -9,6 +9,8 @@
 import { CardinalDir8, Tile } from '../../types.ts';
 import { isMultiTilePrimary } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
+import { RAIL_HEAD_Y, RAIL_WIRE_H, railEdgeFactor } from './railGeom.ts';
+import { emitCatenaryPortal, emitDoubleTrackAlong } from './railTrack.ts';
 import { HIGHWAY_DECK_H, groundHeightAt, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
 import { emitConifer } from '../vegetation3d.ts';
@@ -741,37 +743,27 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
     emitProfileCap(gSolid, F, [[-hwD, 0], [-hwD + parT, 0], [-hwD + parT, parH], [-hwD, parH]], atEnd, C.brick);
   }
 
-  // --- Track: ballast shoulder, sleepers, two steel rails ---------------------------------
+  // --- AD9 double track: ballast shoulder, two tracks (closing to one at single-track ends), catenary -----------
   emitProfile(
     gSolid,
     F,
     [
-      [0.27, 0],
-      [0.2, 0.03],
-      [-0.2, 0.03],
-      [-0.27, 0],
+      [0.335, 0],
+      [0.3, 0.03],
+      [-0.3, 0.03],
+      [-0.335, 0],
     ],
     [C.ballast, C.ballastTop, C.ballast],
     false
   );
   const rotY = Math.atan2(dZ, dX);
-  for (let i = 0; i < 6; i++) {
-    const p = W((i + 0.5) / 6, 0, deckY + 0.03);
-    gSolid.box(p[0], p[1], p[2], 0.055, 0.016, 0.34, C.tieWood, { rotY, noBottom: true });
-  }
-  for (const ro of [-0.09, 0.09]) {
-    emitProfile(
-      gMetal,
-      F,
-      [
-        [ro + 0.012, 0.046],
-        [ro + 0.012, 0.068],
-        [ro - 0.012, 0.068],
-        [ro - 0.012, 0.046],
-      ],
-      [C.railSteel, C.railSteel, C.railSteel],
-      false
-    );
+  const fPrev = railEdgeFactor(tiles, tx, ty, isNS ? 0 : 3);
+  const fNext = railEdgeFactor(tiles, tx, ty, isNS ? 2 : 1);
+  const trackPts = [W(0, 0, deckY + 0.004), W(0.25, 0, deckY + 0.004), W(0.5, 0, deckY + 0.004), W(0.75, 0, deckY + 0.004), W(1, 0, deckY + 0.004)];
+  emitDoubleTrackAlong(ctx, trackPts, (u) => (u < 0.5 ? fPrev + (1 - fPrev) * (u / 0.5) : 1 + (fNext - 1) * ((u - 0.5) / 0.5)), true, false);
+  if ((tx + ty) % 2 === 1) {
+    const mp = W(0.5, 0, deckY);
+    emitCatenaryPortal(gMetal, mp, dX, dZ, hwD - parT * 0.5, deckY + parH, deckY + 0.004 + RAIL_HEAD_Y + RAIL_WIRE_H);
   }
 
   // --- Brick arcade underneath -------------------------------------------------------------
