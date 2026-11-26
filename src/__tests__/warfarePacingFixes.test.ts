@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { WHOLE_WORLD_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { WorldState } from '../sim/engine.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { stepInvasionsTick, triggerInvasionEvent } from '../sim/warfare.ts';
@@ -29,7 +30,7 @@ describe('warfare pacing fixes (PR #22 review)', () => {
     for (let i = 1; i < starts.length; i++) {
       expect(starts[i] - ends[i - 1]).toBeGreaterThanOrEqual(minCd);
     }
-  });
+  }, WHOLE_WORLD_SIM_TIMEOUT_MS);
 
   it('a new alert is blocked inside the post-invasion cooldown', () => {
     const w = new WorldState('living_pantheon', 909);

@@ -49,6 +49,9 @@ export const HEAVY_TESTS = [
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
   'src/__tests__/aiGrowth.test.ts', // ~30 s: 150-tick whole-world AI sim
   'src/__tests__/aiRivalry.test.ts', // ~55 s: 120-tick showcase world with no AI war on the player
+  'src/__tests__/warfarePacingFixes.test.ts', // ~50 s: showcase raids across the grace tick and cooldown
+  'src/__tests__/gridCrisesScale.test.ts', // ~15 s: showcase grid and water through the seasons
+  'src/__tests__/worldTensionPacing.test.ts', // ~11 s: 40+ tick living_pantheon world in each pacing mode
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
   'src/__tests__/e2e_update_suite.test.ts', // ~54 s: update-suite E2E (render, camera, miracles, whole-map chunks)
   'src/__tests__/buildingVariety.test.ts', // ~70 s: sweeps every AD5 building / civic variant for z-fighting and bounds

@@ -14,7 +14,8 @@
 export const WHOLE_MAP_BUILD_TIMEOUT_MS = 60_000;
 
 /**
- * Tests that step a whole showcase world for 100+ ticks with every AI civ growing (e.g. aiRivalry's "no war on the
- * player for 120 ticks"). ~50 s on a 4-core dev machine, so ~2 min on GitHub's 2-vCPU runner (~2.2x slower).
+ * Tests that step a whole showcase or generated world for many ticks: aiRivalry's "no war on the player for 120 ticks"
+ * (~52 s on a 4-core dev machine), warfarePacingFixes' showcase raids (~48 s) and gridCrisesScale's seasons (~14 s).
+ * GitHub's 2-vCPU runner is ~2.2x slower, so the longest need ~2 min there.
  */
 export const WHOLE_WORLD_SIM_TIMEOUT_MS = 180_000;

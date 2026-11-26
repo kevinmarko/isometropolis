@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { WHOLE_WORLD_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { evaluateUtilityPeakCrises, powerPlantCapacityMw } from '../sim/gridCrises.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
@@ -76,7 +77,7 @@ describe('Grid & water crises at real city scale', () => {
     expect(under.brownoutBuildingCount).toBeGreaterThan(0);
     expect(under.waterStatus).toBe('low_pressure');
     expect(under.lowPressureBuildingCount).toBeGreaterThan(0);
-  });
+  }, WHOLE_WORLD_SIM_TIMEOUT_MS);
 
   it('rates one plant / one aqueduct for a few thousand residents, not for an ~8,000-resident city', () => {
     const world = createShowcaseMetropolis();
