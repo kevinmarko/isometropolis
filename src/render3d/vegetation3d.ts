@@ -5,10 +5,11 @@
  */
 import { MAP_SIZE } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
-import { groundHeightAt, hash01, isWaterTile } from './coords3d.ts';
+import { CHUNK, CHUNKS_PER_SIDE, groundHeightAt, hash01, isWaterTile } from './coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from './geoKit.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { fbm2 } from './terrainField.ts';
+import { streamBedTest } from './terrain3d.ts';
 import { makeSurfaceHeightSampler } from './perf/surfaceMemo.ts';
 
 const LEAF: RGB[] = [rgb('#5bb33f'), rgb('#3f9a3a'), rgb('#7bc146'), rgb('#2f7f36'), rgb('#a0cc4d')];
@@ -157,6 +158,8 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   const gFar = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeFar : null;
   // terrainSurfaceHeightAt with each tile's surface built once per chunk (perf/surfaceMemo.ts; identical results)
   const surfH = makeSurfaceHeightSampler(mesh, tiles);
+  // Scenic stream tiles and their bed stay tree-free (shared by the near and far LOD emits below)
+  const onStream = streamBedTest(tiles, mesh, Math.floor(y0 / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x0 / CHUNK));
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -216,6 +219,7 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         const px = tx + 0.12 + hash01(tx, ty, 10 + i) * 0.76;
         const pz = ty + 0.12 + hash01(tx, ty, 20 + i) * 0.76;
         if (px >= MAP_SIZE || pz >= MAP_SIZE) continue;
+        if (onStream(px, pz)) continue;
         const py = surfH(px, pz);
         // Keep trees off terrace risers / cliff faces
         const hx = surfH(Math.min(MAP_SIZE - 0.001, px + 0.07), pz);
