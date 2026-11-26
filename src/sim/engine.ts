@@ -191,6 +191,7 @@ import {
   calendarTickForMonthStart,
   monthForCalendarTick,
   normalizeYearLengthTicks,
+  rescaleCalendarTick,
   seasonForMonth,
   seasonProgress,
   ticksUntilPaceYear,
@@ -495,16 +496,27 @@ export class WorldState implements WorldContext {
   public static readonly WORLD_TENSION_TIER_DEFS = WORLD_TENSION_TIER_DEFS;
 
   public worldName = 'Aethelgard Pantheon';
-  /** Visible calendar (slow). See sim/calendar.ts and docs/features/calendar-pacing.md. */
+  /**
+   * Visible calendar year and month (1..12): the HUD date. **Slow** (one year per `yearLengthTicks`, ~90 min at 1× by
+   * default): read them only for labels and seasonal logic. Rules written in elapsed years read `paceYear` /
+   * `paceMonth` below. The names are kept for saves and old code; see WorldContext.year in types.ts, sim/calendar.ts,
+   * docs/features/calendar-pacing.md and the source guard in src/__tests__/calendarClockGuard.test.ts.
+   */
   public year = 1;
   public month = 1;
   public totalTicks = 0;
   public season: Season = 'Spring';
-  /** Macro ticks per visible calendar year (player setting, saved). */
-  public yearLengthTicks = CALENDAR_DEFAULTS.yearLengthTicks;
+  /**
+   * Macro ticks per visible calendar year (player setting, saved). The player's Calendar Pace choice, when they made
+   * one, wins over the default here and over the save's value in `restoreFromSnapshot`.
+   */
+  public yearLengthTicks = CALENDAR_DEFAULTS.playerYearLengthTicks ?? CALENDAR_DEFAULTS.yearLengthTicks;
   /** Tick offset within the visible calendar year. */
   public calendarTick = 0;
-  /** Pace clock: one month per tick, one year per 12 ticks, as the calendar used to be. Gameplay reads this. */
+  /**
+   * Pace clock: one month per tick, one year per 12 ticks, as the calendar used to be. **Gameplay reads this**: raid
+   * gates, cooldowns, deadlines, building age and year-stamped ids. Never shown as a date.
+   */
   public paceYear = 1;
   public paceMonth = 1;
   public faith = 320;
@@ -524,7 +536,18 @@ export class WorldState implements WorldContext {
   public terraformBrushRadius: 0 | 1 | 2 = 1;
   public renderDirtyVersion = 1;
   public renderFullDirtyVersion = 1;
+  /**
+   * Tiles marked by `markTileDirty` since the list was last trimmed, packed as `y * MAP_SIZE + x` (at most 512).
+   * The list is a window onto the stream of every tile ever marked: `dirtyTileCoords[i]` is entry number
+   * `dirtyTileSeqBase + i`. A renderer reads the entries past the position it reached last time and then calls
+   * `trimRenderDirtyTiles()`, every frame. A renderer that finds the base moved past its position (another renderer
+   * trimmed, or `markAllRenderDirty` ran) has missed entries and takes its full path once. Nothing here depends on
+   * the calendar: the list used to be cleared only on a season change.
+   */
   public dirtyTileCoords: number[] = [];
+  /** Stream position of `dirtyTileCoords[0]`; only grows. See `dirtyTileCoords`. */
+  public dirtyTileSeqBase = 0;
+  /** True when entries were dropped because the list was full; readers then take their full path. */
   public dirtyTileOverflow = false;
   /** AD9: bumped by markTileDirty near el-rail tiles; the ramp fix-up (elRailRamps.ts) recomputes only on change. */
   public railTopologyVersion = 0;
@@ -1124,7 +1147,10 @@ export class WorldState implements WorldContext {
       for (let y = 0; y < this.tiles.length; y++) {
         const row = this.tiles[y];
         for (let x = 0; x < row.length; x++) {
-          if (row[x].plagueTimer > 0) row[x].plagueTimer = 0;
+          if (row[x].plagueTimer > 0) {
+            row[x].plagueTimer = 0;
+            this.markTileDirty(x, y);
+          }
         }
       }
       if (this.pendingDilemmas.some((d) => d.isCrisis)) {
@@ -1981,6 +2007,20 @@ export class WorldState implements WorldContext {
   public markAllRenderDirty(): void {
     this.renderDirtyVersion++;
     this.renderFullDirtyVersion++;
+    // Skip one stream position so every reader, wherever it was, sees that it missed something and redraws in full.
+    this.dirtyTileSeqBase += this.dirtyTileCoords.length + 1;
+    this.dirtyTileCoords = [];
+    this.dirtyTileOverflow = false;
+  }
+
+  /**
+   * Called by the active renderer once it has read every entry of `dirtyTileCoords` (see there). Empties the list
+   * and moves `dirtyTileSeqBase` past it, so the list never fills up while the renderer keeps pace. After an
+   * overflow one extra position is skipped, so a renderer that was not reading sees it missed the dropped entries.
+   */
+  public trimRenderDirtyTiles(): void {
+    if (this.dirtyTileCoords.length === 0 && !this.dirtyTileOverflow) return;
+    this.dirtyTileSeqBase += this.dirtyTileCoords.length + (this.dirtyTileOverflow ? 1 : 0);
     this.dirtyTileCoords = [];
     this.dirtyTileOverflow = false;
   }
@@ -2426,16 +2466,25 @@ export class WorldState implements WorldContext {
     return seasonForMonth(m);
   }
 
-  /** 0..1 through the current calendar season (for gradual seasonal visuals). */
+  /** 0..1 through the current calendar season (for gradual seasonal visuals). Pure: the renderer calls it per frame. */
   public getSeasonProgress(): number {
-    this.syncCalendarTickFromMonth();
-    return seasonProgress(this.calendarTick, this.yearLengthTicks);
+    return seasonProgress(this.effectiveCalendarTick(), this.yearLengthTicks);
   }
 
-  /** 0..1 through the calendar year (0 = first day of Spring). */
+  /** 0..1 through the calendar year (0 = first day of Spring). Pure: the renderer calls it per frame. */
   public getYearFraction(): number {
-    this.syncCalendarTickFromMonth();
-    return yearFraction(this.calendarTick, this.yearLengthTicks);
+    return yearFraction(this.effectiveCalendarTick(), this.yearLengthTicks);
+  }
+
+  /**
+   * `calendarTick` when it agrees with `month`; otherwise (`month` written directly by tests or tooling) the start of
+   * that month. Reads only: `syncCalendarTickFromMonth` makes the same correction for real on the next tick.
+   */
+  private effectiveCalendarTick(): number {
+    const len = this.yearLengthTicks;
+    const ct = this.calendarTick;
+    if (Number.isInteger(ct) && ct >= 0 && ct < len && monthForCalendarTick(ct, len) === this.month) return ct;
+    return calendarTickForMonthStart(this.month, len);
   }
 
   /** Put the visible calendar at the start of `month` (1..12) of `year`. The pace clock is not touched. */
@@ -2447,16 +2496,16 @@ export class WorldState implements WorldContext {
   }
 
   /**
-   * Change the calendar year length (player setting). The position within the year is kept as a fraction, so the
-   * season does not jump; the pace clock and every gameplay timer are untouched.
+   * Change the calendar year length (player setting). The position within the year is kept as a fraction, rounded
+   * down and kept inside the current month, so the month and season never jump (`rescaleCalendarTick`); the pace
+   * clock and every gameplay timer are untouched.
    */
   public setYearLengthTicks(ticks: number): number {
     const next = normalizeYearLengthTicks(ticks, this.yearLengthTicks);
     if (next === this.yearLengthTicks) return next;
     this.syncCalendarTickFromMonth();
-    const frac = this.calendarTick / this.yearLengthTicks;
+    this.calendarTick = rescaleCalendarTick(this.calendarTick, this.yearLengthTicks, next);
     this.yearLengthTicks = next;
-    this.calendarTick = Math.min(next - 1, Math.max(0, Math.round(frac * next)));
     this.applyCalendarTick();
     return next;
   }
@@ -5768,6 +5817,8 @@ export class WorldState implements WorldContext {
     this.calendarTick = typeof snap.calendarTick === 'number' ? snap.calendarTick : -1;
     this.syncCalendarTickFromMonth();
     this.applyCalendarTick();
+    // The player's Calendar Pace choice wins over the save's (see CALENDAR_DEFAULTS.playerYearLengthTicks).
+    if (CALENDAR_DEFAULTS.playerYearLengthTicks !== null) this.setYearLengthTicks(CALENDAR_DEFAULTS.playerYearLengthTicks);
     this.faith = snap.faith ?? 200;
     this.maxFaith = snap.maxFaith ?? 500;
     this.infiniteMana = Boolean(snap.infiniteMana);

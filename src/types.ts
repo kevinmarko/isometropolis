@@ -1484,15 +1484,23 @@ export interface WorldSnapshot {
 
 export interface WorldContext {
   worldName: string;
-  /** Visible calendar year (slow; see sim/calendar.ts). Use for labels and seasonal logic only. */
+  /**
+   * Visible calendar year: the date on the HUD. **Slow**: one year every `yearLengthTicks` ticks, ~90 min at 1× by
+   * default (sim/calendar.ts). Read it only for date labels and seasonal logic. A rule written in elapsed years
+   * ("after 5 years", "a 2-year cooldown", building age) must read `paceYear`: on this clock it would take ~333× longer
+   * than intended. Tests run on a 12-tick year where the two clocks are equal, so they cannot catch that mistake;
+   * `src/__tests__/calendarClockGuard.test.ts` fails on any new `ctx.year` / `.month` read under src/sim instead.
+   */
   year: number;
-  /** Visible calendar month 1..12. */
+  /** Visible calendar month 1..12 (slow, like `year`): labels and seasons only. Elapsed-time rules use `paceMonth`. */
   month: number;
   totalTicks: number;
   season: Season;
   /**
-   * Pace-clock year: advances every 12 macro ticks whatever the calendar length, like the old calendar year.
-   * Gameplay gates written in years (raids, deal cooldowns, scenario deadlines) read this, not `year`.
+   * Pace-clock year: advances every 12 macro ticks (`CLASSIC_YEAR_TICKS`) whatever the calendar length, like the old
+   * calendar year. **This is the clock for gameplay**: every rule written in years (raid gates, deal cooldowns,
+   * scenario deadlines, building age, year-stamped ids) reads this, not `year`. Not shown to players as a date; to
+   * describe a span in words use `describeCalendarSpan` / `formatTicksAsRealTime`.
    */
   paceYear: number;
   /** Pace-clock month 1..12 (one per tick). */
