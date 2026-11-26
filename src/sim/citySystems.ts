@@ -361,6 +361,22 @@ const EVAL_WSEED_Y_BUF = new Int16Array(TOTAL_TILES * 2);
 const EVAL_WSEED_CIV_BUF = new Int16Array(TOTAL_TILES * 2);
 const EVAL_WSEED_RAD_BUF = new Uint8Array(TOTAL_TILES * 2);
 let evalBuffersInUse = false;
+/** Per-tile `renderUtilityCode` from before an evaluateCitySystems pass, to mark the tiles whose look it changed. */
+const EVAL_RENDER_CODE_BUF = new Int32Array(TOTAL_TILES);
+const UTILITY_SHORTAGE_CODE: Record<UtilityShortage, number> = { none: 0, road: 1, water: 2, power: 3, job: 4 };
+
+/**
+ * The derived utility fields evaluateCitySystems recomputes from scratch that the renderers draw: power, the shortage
+ * icon, bus stops and tram track. A tile whose code differs after the pass is marked dirty for the renderers.
+ */
+function renderUtilityCode(t: Tile): number {
+  return (
+    (t.powered === true ? 2 : t.powered === false ? 0 : 1) +
+    (UTILITY_SHORTAGE_CODE[t.missingUtility ?? 'none'] ?? 0) * 4 +
+    (t.hasBusStop ? 32 : 0) +
+    ((t.tramRouteMask ?? 0) & 0xffff) * 64
+  );
+}
 
 function isNavigableWaterFast(t: Tile | undefined): boolean {
   if (!t || t.terrain === 'lava') return false;
@@ -1349,6 +1365,7 @@ export function evaluateCitySystems(
   const eduGrid = reuseBufs ? (EVAL_EDU_BUF.fill(0), EVAL_EDU_BUF) : new Float32Array(TOTAL_TILES);
   const transitGrid = reuseBufs ? (EVAL_TRANSIT_BUF.fill(0), EVAL_TRANSIT_BUF) : new Float32Array(TOTAL_TILES);
   const powerDist = reuseBufs ? EVAL_POWER_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
+  const prevRenderCode = reuseBufs ? EVAL_RENDER_CODE_BUF : new Int32Array(TOTAL_TILES);
   const waterRoadDist = reuseBufs ? EVAL_WATER_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
   const transitRoadDist = reuseBufs ? EVAL_TRANSIT_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
 
@@ -1456,6 +1473,7 @@ export function evaluateCitySystems(
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       const idx = rowBase + x;
+      prevRenderCode[idx] = renderUtilityCode(t);
       if (t.roadConnected !== false) t.roadConnected = false;
       if (t.trafficLoad !== 0) t.trafficLoad = 0;
       if (t.powered !== false) t.powered = false;
@@ -3812,6 +3830,18 @@ export function evaluateCitySystems(
       ordinanceUpkeepPerTick,
       sectors,
     });
+  }
+
+  // Power, shortages and tram track are rebuilt from scratch above and never marked where they change; the renderers
+  // used to catch them only through the full redraw on every (then 3-tick) season change.
+  if (ctx.markTileDirty) {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = tiles[y];
+      const rowBase = y * MAP_SIZE;
+      for (let x = 0; x < MAP_SIZE; x++) {
+        if (renderUtilityCode(row[x]) !== prevRenderCode[rowBase + x]) ctx.markTileDirty(x, y);
+      }
+    }
   }
 
   const dirtyVersion = (ctx as { renderDirtyVersion?: number }).renderDirtyVersion ?? 0;

@@ -81,6 +81,7 @@ import {
   formatCalendarDate,
   formatTicksAsRealTime,
   presetForYearLength,
+  setYearLengthPreference,
 } from '../sim/calendar.ts';
 
 /** Chart / table label for a history sample: its calendar date ("Yr 3 · Mid Summer"), or "Yr N" on old saves. */
@@ -1772,7 +1773,16 @@ export class ModalsController {
       <text x="${padL}" y="${H - 6}" fill="#94a3b8" font-size="10">${esc(spanAgo || startYr)}</text>
       <text x="${W - padR}" y="${H - 6}" fill="#94a3b8" font-size="10" text-anchor="end">${esc(endYr)}</text>
     `;
-    this.cityHistoryCaption.textContent = `Showing ${samples.length} checkpoints (${startYr}${spanAgo ? `, ${spanAgo}` : ''} – ${endYr}) for ${civName} · Hover graph or click legend to toggle series.`;
+    // Checkpoints are 12 ticks apart (pace clock) while a season lasts yearLengthTicks / 4, so on the slow calendars
+    // the chart covers only part of a season: say so, so a flat line is not read as "no seasonal effect".
+    const firstTick = samples[0]?.tick;
+    const spanTicks = firstTick !== undefined ? Math.max(0, state.totalTicks - firstTick) : 0;
+    const seasonTicks = Math.floor(state.yearLengthTicks / 4);
+    const seasonNote =
+      spanTicks > 0 && spanTicks < seasonTicks
+        ? ` · Covers ${formatTicksAsRealTime(spanTicks)} of play; one season lasts ${formatTicksAsRealTime(seasonTicks)}.`
+        : '';
+    this.cityHistoryCaption.textContent = `Showing ${samples.length} checkpoints (${startYr}${spanAgo ? `, ${spanAgo}` : ''} – ${endYr}) for ${civName}${seasonNote} · Hover graph or click legend to toggle series.`;
 
     const recentRows = samples.slice(-5).reverse();
     this.cityHistoryTbody.innerHTML = recentRows
@@ -2828,6 +2838,7 @@ export class ModalsController {
           }).join('')}
         </div>
         <div class="insp-k" style="margin-top:4px;">${esc(yearNote)} Today: <strong>${esc(formatCalendarDate(state.year, state.month))}</strong>.</div>
+        <div class="insp-k">Your choice is remembered on this device and used for every world you start or load, saves included.</div>
       </section>
 
       <section class="modal-section">
@@ -2915,6 +2926,7 @@ export class ModalsController {
         const preset = presetForYearLength(ticks);
         if (!preset) return;
         state.setYearLengthTicks(ticks);
+        setYearLengthPreference(ticks); // the player's choice wins over a save's (CALENDAR_DEFAULTS)
         this.deps.onStateMutated(`Calendar pace set to ${preset.label} per year`, 'click');
         this.renderWorld();
       });

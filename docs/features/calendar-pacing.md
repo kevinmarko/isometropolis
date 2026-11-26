@@ -21,9 +21,14 @@ it now calls `advanceCalendars()`, which moves two clocks:
   `1 + floor(calendarTick * 12 / yearLengthTicks)`, and `season` follows from `month` as before (`seasonForMonth`).
 - All of this is integer arithmetic, so the sim stays deterministic.
 - A season change still calls `markAllRenderDirty()`. That now happens 4 times a year (about every 22 minutes), not
-  every 4 s.
+  every 4 s, so nothing may rely on it to redraw tiles. The render dirty-tile list is consumed and trimmed by the
+  active renderer every frame (`WorldState.trimRenderDirtyTiles`, read by sequence position via `dirtyTileSeqBase`),
+  and the tile changes the old 3-tick full redraw used to hide (power / shortage / tram flags rebuilt by
+  `evaluateCitySystems`, era re-stamps, territory, plague, road upgrades, the heal miracle) now call `markTileDirty`.
+  Tests: `renderDirtyList.test.ts`, `calendar3996.showcase.test.ts`.
 - Writing `world.month` directly, as older tests and tooling do, still works. The next tick (or
-  `setYearLengthTicks` / `getYearFraction`) moves `calendarTick` to the start of that month. A month below 1 means
+  `setYearLengthTicks`) moves `calendarTick` to the start of that month; `getYearFraction` / `getSeasonProgress` are
+  pure and only report that position (the renderer calls them every frame). A month below 1 means
   "just before month 1", which matches the old `month++`.
 - Helpers live in `src/sim/calendar.ts`:
   - `monthForCalendarTick`, `seasonProgress`, `yearFraction`.
@@ -47,8 +52,14 @@ it now calls `advanceCalendars()`, which moves two clocks:
   | 90 min (default) | 3996 | ~89.9 min | ~22.5 min |
   | 3 h | 7992 | ~3 h | ~45 min |
 
-- `WorldState.setYearLengthTicks(n)` keeps the position in the year as a fraction, so the season doesn't jump. It
-  doesn't touch the pace clock or any gameplay timer.
+- `WorldState.setYearLengthTicks(n)` keeps the position in the year as a fraction, rounded down and kept inside the
+  current month (`rescaleCalendarTick`), so the month and season never jump. It doesn't touch the pace clock or any
+  gameplay timer.
+- **The player's choice wins over the save's.** Picking a preset stores it in localStorage
+  (`YEAR_LENGTH_PREFERENCE_KEY`, loaded into `CALENDAR_DEFAULTS.playerYearLengthTicks`), and from then on every world
+  the player gets runs on it: new games, the showcase, browser saves, imported saves and old saves. It is a viewing
+  preference like the renderer choice: it changes how long a season lasts on screen, never the gameplay pace. A
+  player who never picked one gets the save's length (or the default).
 - **Saved** in both snapshot formats as `yearLengthTicks`, `calendarTick`, `paceYear` and `paceMonth`. Undo and redo
   keep the current setting, like the crisis switches; `startScenario` keeps it too.
 - **Old saves** have none of these fields. They load on the default 90 minute year, with the calendar at the start

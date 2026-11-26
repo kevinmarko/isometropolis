@@ -2240,7 +2240,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           for (let py = -2; py <= 2; py++) {
             for (let px = -2; px <= 2; px++) {
               const pt = ctx.tiles[sickSpot.y + py]?.[sickSpot.x + px];
-              if (pt && pt.plagueTimer > 0) pt.plagueTimer = 0;
+              if (pt && pt.plagueTimer > 0) {
+                pt.plagueTimer = 0;
+                ctx.markTileDirty?.(pt.x, pt.y);
+              }
             }
           }
           for (const ally of ctx.units) {
