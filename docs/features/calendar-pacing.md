@@ -22,7 +22,8 @@ it now calls `advanceCalendars()`, which moves two clocks:
 - All of this is integer arithmetic, so the sim stays deterministic.
 - A season change still calls `markAllRenderDirty()`. That now happens 4 times a year (about every 30 minutes), not
   every 4 s, so nothing may rely on it to redraw tiles. The render dirty-tile list is consumed and trimmed by the
-  active renderer every frame (`WorldState.trimRenderDirtyTiles`, read by sequence position via `dirtyTileSeqBase`),
+  active renderer every frame (`WorldState.trimRenderDirtyTiles`, read by sequence position via `dirtyTileSeqBase`;
+  the 3D renderer is the only reader, and the 2D renderer, which draws tiles directly, just trims),
   and the tile changes the old 3-tick full redraw used to hide (power / shortage / tram flags rebuilt by
   `evaluateCitySystems`, era re-stamps, territory, plague, road upgrades, the heal miracle) now call `markTileDirty`.
   Tests: `renderDirtyList.test.ts`, `calendar5328.showcase.test.ts`.

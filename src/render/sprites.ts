@@ -1,6 +1,5 @@
 import { ArchLotContext, drawDistrictThemeAccent } from './architecture/archPrimitives.ts';
 import { BuildingStampCache } from './buildingCache.ts';
-import { GroundChunkCache } from './chunkCache.ts';
 import { LightingCompositor, computeLightingRig } from './lighting.ts';
 import { drawViewportMicroLife } from './microProps.ts';
 import {
@@ -91,16 +90,11 @@ let activeRenderRot: CameraRotation = 0;
 let activeVirtualTileLookup: ((x: number, y: number) => Tile | null) | undefined;
 
 const terrainMeshCache = new TerrainMeshCache();
-const groundChunkCache = new GroundChunkCache();
 const buildingStampCache = new BuildingStampCache();
 const lightingCompositor = new LightingCompositor();
 
 export function getTerrainMeshCache(): TerrainMeshCache {
   return terrainMeshCache;
-}
-
-export function getGroundChunkCache(): GroundChunkCache {
-  return groundChunkCache;
 }
 
 export function getBuildingStampCache(): BuildingStampCache {
@@ -109,7 +103,6 @@ export function getBuildingStampCache(): BuildingStampCache {
 
 export function resetRenderCaches(): void {
   terrainMeshCache.invalidate();
-  groundChunkCache.clear();
   buildingStampCache.clear();
 }
 
@@ -9792,15 +9785,8 @@ export function renderWorld(
   terrainMeshCache.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
   const oo = interaction.overlayOnly === true && interaction.viewLayer !== 'underground';
   if (!oo) {
-    groundChunkCache.syncState(
-      activeRenderRot,
-      effectiveSeason,
-      interaction.overlay,
-      state.renderDirtyVersion,
-      state.dirtyTileCoords,
-      state.dirtyTileSeqBase
-    );
-    // Consumed: empty the dirty list so it never fills up (it used to be cleared only on a season change).
+    // The 2D renderer draws tiles directly and reads no dirty list, but it must still trim the stream so it never
+    // overflows. A later switch to 3D then takes its full path once (docs/reviews/calendar-r2-review.md #3).
     state.trimRenderDirtyTiles();
     buildingStampCache.beginFrame(effectiveSeason);
     lightingCompositor.beginBloom(vw, vh, lightingRig);

@@ -12,7 +12,6 @@ import { CALENDAR_DEFAULTS, DEFAULT_YEAR_LENGTH_TICKS } from '../sim/calendar.ts
 import { WorldState } from '../sim/engine.ts';
 import { collectChunksToEnqueueOnDirty, computeChunkSignature, type DirtyChunkSyncState } from '../render3d/renderer3d.ts';
 import { CHUNK, CHUNKS_PER_SIDE } from '../render3d/coords3d.ts';
-import { GroundChunkCache, CHUNK_GRID, CHUNK_TILES } from '../render/chunkCache.ts';
 import { checkAndAdvanceEra, recalculateTerritories } from '../sim/civAi.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { MAP_SIZE, type WorldSnapshot } from '../types.ts';
@@ -54,8 +53,6 @@ function allSigs(w: WorldState): number[] {
   for (let i = 0; i < nChunks; i++) out.push(computeChunkSignature(w.tiles, i % CHUNKS_PER_SIDE, Math.floor(i / CHUNKS_PER_SIDE)));
   return out;
 }
-
-const dirtyMaskOf = (c: GroundChunkCache): Uint8Array => (c as unknown as { dirtyMask: Uint8Array }).dirtyMask;
 
 describe('render dirty-tile list', () => {
   it('a tile change reaches the 3D renderer and the list is cleared without any season change', () => {
@@ -110,30 +107,24 @@ describe('render dirty-tile list', () => {
     expect(consume3D(w, sync, sigs).fullScan).toBe(false);
   });
 
-  it('the 2D ground chunk cache reads only new entries, and redraws in full when another renderer trimmed first', () => {
+  it('2D mode only trims the stream (no reader): it never overflows, and switching to 3D takes the full path once', () => {
     const w = freshWorld();
-    const cache = new GroundChunkCache();
-    const sync2D = (): void => {
-      cache.syncState(0, 'Spring', 'none', w.renderDirtyVersion, w.dirtyTileCoords, w.dirtyTileSeqBase);
+    const sigs = allSigs(w);
+    const sync = syncedState(w);
+    // The 2D renderer draws tiles directly; its per-frame work on the stream is just this trim.
+    for (let i = 0; i < 600; i++) {
+      w.markTileDirty(20 + (i % 200), 20 + Math.floor(i / 200) * 40);
       w.trimRenderDirtyTiles();
-    };
-    const mask = dirtyMaskOf(cache);
-    sync2D();
-    mask.fill(0);
-    w.markTileDirty(40, 40);
-    sync2D();
-    const c2 = Math.floor(40 / CHUNK_TILES) * CHUNK_GRID + Math.floor(40 / CHUNK_TILES);
-    expect(mask[c2]).toBe(1);
-    expect(mask.reduce((a, b) => a + b, 0)).toBeLessThan(10);
-    expect(w.dirtyTileCoords.length).toBe(0);
-
-    // The 3D renderer was active and trimmed entries the 2D cache never saw: it must not skip them.
-    mask.fill(0);
-    w.markTileDirty(200, 200);
-    w.trimRenderDirtyTiles();
-    w.markTileDirty(41, 41);
-    sync2D();
-    expect(mask.every((v) => v === 1)).toBe(true);
+      expect(w.dirtyTileCoords.length).toBe(0);
+      expect(w.dirtyTileOverflow).toBe(false);
+    }
+    // Switch to 3D: it missed 600 entries, so it redraws in full once, then reads incrementally again.
+    w.markTileDirty(100, 100);
+    expect(consume3D(w, sync, sigs).fullScan).toBe(true);
+    w.markTileDirty(101, 100);
+    const next = consume3D(w, sync, sigs);
+    expect(next.fullScan).toBe(false);
+    expect(next.chunks).toContain(chunkOf(101, 100));
   });
 
   it('marks the tile changes the season redraw used to hide: power and shortages, era re-stamps, territory', () => {
