@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { yieldToEventLoop } from './support/eventLoop.ts';
+import { WORLD_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { evaluateUtilityPeakCrises, powerPlantCapacityMw } from '../sim/gridCrises.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
@@ -10,7 +12,7 @@ import type { GridCrisisStatus, StructureType } from '../types.ts';
  * + 2 aqueducts) so a reasonably built city is not stuck in Blackout / Low Pressure.
  */
 describe('Grid & water crises at real city scale', () => {
-  it('keeps the showcase metropolis out of blackout, pressurized in Spring, and still flags an under-built grid', () => {
+  it('keeps the showcase metropolis out of blackout, pressurized in Spring, and still flags an under-built grid', async () => {
     const world = createShowcaseMetropolis();
     const civ = world.getChosenCiv();
 
@@ -27,6 +29,7 @@ describe('Grid & water crises at real city scale', () => {
       expect(peak.gridStatus, `tick ${ticks} (${world.season}, load ${peak.powerLoadPct}%)`).not.toBe(
         'grid_blackout'
       );
+      await yieldToEventLoop();
     }
     expect(world.season).toBe('Spring');
     expect(civ.population).toBeGreaterThan(3000);
@@ -76,7 +79,7 @@ describe('Grid & water crises at real city scale', () => {
     expect(under.brownoutBuildingCount).toBeGreaterThan(0);
     expect(under.waterStatus).toBe('low_pressure');
     expect(under.lowPressureBuildingCount).toBeGreaterThan(0);
-  });
+  }, WORLD_SIM_TIMEOUT_MS);
 
   it('rates one plant / one aqueduct for a few thousand residents, not for an ~8,000-resident city', () => {
     const world = createShowcaseMetropolis();

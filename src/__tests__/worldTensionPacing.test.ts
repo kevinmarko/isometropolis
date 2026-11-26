@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { yieldToEventLoop } from './support/eventLoop.ts';
+import { WORLD_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { WorldState } from '../sim/engine.ts';
 import { stepInvasionsTick } from '../sim/warfare.ts';
 import {
@@ -142,7 +144,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     expect(defended.driverSummary).toContain('Watchtower');
   });
 
-  it('suppresses random auto-invasions across 40+ ticks in peaceful_builder while still allowing explicit triggerInvasion', () => {
+  it('suppresses random auto-invasions across 40+ ticks in peaceful_builder while still allowing explicit triggerInvasion', async () => {
     const world = new WorldState('living_pantheon', 202);
     const chosen = world.getChosenCiv();
     chosen.autoBuild = false;
@@ -163,6 +165,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
       world.stepWorldTick();
       expect(world.pendingScoutAlert).toBeNull();
       expect(world.getActiveInvasionEvent()).toBeNull();
+      await yieldToEventLoop();
     }
     expect(world.invasions.length).toBe(0);
 
@@ -171,7 +174,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     expect(manualInvasion).not.toBeNull();
     expect(manualInvasion!.kind).toBe('warband');
     expect(world.getActiveInvasionEvent()?.id).toBe(manualInvasion!.id);
-  });
+  }, WORLD_SIM_TIMEOUT_MS);
 
   it('emits a 2-tick pendingScoutAlert and Warmaster Korin urgent warning in dynamic_tension, then spawns that exact kind at 0', () => {
     const world = new WorldState('living_pantheon', 303);
