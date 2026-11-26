@@ -1311,6 +1311,14 @@ export function getCachedCitySystems(ctx: WorldContext, civId: number): CitySyst
 /**
  * Evaluates spatial fields (road connectivity, Aqueduct water mains, Power Works conduction,
  * industrial pollution, Civic Parks, Land Value, traffic, shortages) and aggregates per-civ metrics.
+ *
+ * Size limit: V8 never optimizes a function whose bytecode is over `--max-optimized-bytecode-size` (60 KiB), so
+ * such a function always runs in the interpreter or baseline tier. This function compiled to ~70 KB and ran about
+ * 3x slower than its optimized code (~65 ms instead of ~20 ms on a late-game map, twice per world tick). Its three
+ * largest passes are therefore closures (`seedEmittersPass`, `rebuildTransitLinesPass`, `trafficAndFieldsPass`),
+ * each optimized on its own, and the rest stays well under the limit. They run in the original order on the same
+ * variables, so the results are identical. Keep new whole-map passes in a closure too;
+ * `src/__tests__/jitBytecodeBudget.test.ts` fails if any of these functions goes over the limit again.
  */
 export function evaluateCitySystems(
   ctx: WorldContext,
@@ -1440,6 +1448,8 @@ export function evaluateCitySystems(
   };
 
   // Pass 1: Seed emitters, water beauty/aqueducts, road anchors, transit, services & power plants
+  // A closure so it is optimized on its own (V8 bytecode size limit; see the doc comment above)
+  const seedEmittersPass = (): void => {
   for (let y = 0; y < MAP_SIZE; y++) {
     const row = tiles[y];
     const rowBase = y * MAP_SIZE;
@@ -1868,6 +1878,8 @@ export function evaluateCitySystems(
       }
     }
   }
+  };
+  seedEmittersPass();
 
   // Pass 1B: Connected Underground Subway Tunnels project transit coverage to the street corridors above
   const tunnelQueue: { x: number; y: number; civId: number | null }[] = [];
@@ -2452,6 +2464,9 @@ export function evaluateCitySystems(
   }
 
   // Rebuild Transit Lines (Metro/Subway tunnels + Surface/El Rail + Freight Rail + Trams + Bus Loops + Ferries)
+  const transitLines: TransitLine[] = [];
+  // A closure so it is optimized on its own (V8 bytecode size limit; see the doc comment above)
+  const rebuildTransitLinesPass = (): void => {
   const prevLinesById = new Map<string, TransitLine>();
   const preservedCustomLines: TransitLine[] = [];
   for (const existing of ctx.transitLines) {
@@ -2467,7 +2482,6 @@ export function evaluateCitySystems(
       });
     }
   }
-  const transitLines: TransitLine[] = [];
   for (const [civId, metros] of metroStationsByCiv) {
     for (let i = 0; i < metros.length; i++) {
       for (let j = i + 1; j < metros.length; j++) {
@@ -2969,8 +2983,12 @@ export function evaluateCitySystems(
   }
 
   ctx.transitLines = transitLines;
+  };
+  rebuildTransitLinesPass();
 
   // Pass 3: Local + Origin->Destination Corridor Traffic pressure + finalize pollution, education, transit & landValue
+  // A closure so it is optimized on its own (V8 bytecode size limit; see the doc comment above)
+  const trafficAndFieldsPass = (): void => {
   const rawTraffic = reuseBufs ? (EVAL_RAW_TRAFFIC_BUF.fill(0), EVAL_RAW_TRAFFIC_BUF) : new Float32Array(TOTAL_TILES);
   const tripOriginsByCiv = new Map<number, Array<{ road: Coord; weight: number; transit: number }>>();
   const tripDestsByCiv = new Map<number, Array<{ road: Coord; weight: number; transit: number }>>();
@@ -3204,6 +3222,8 @@ export function evaluateCitySystems(
       nt.landValue = clamp((nt.landValue ?? 40) - noisePenalty, 5, 100);
     }
   }
+  };
+  trafficAndFieldsPass();
 
   // Pass 4: Aggregate per-civ reports
   const accumMap = new Map<number, CivAccum>();
