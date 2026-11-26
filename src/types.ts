@@ -1545,6 +1545,11 @@ export interface WorldContext {
   activeMusterRole: MusterRoleChoice;
   activeBridgeKind?: BridgeKind;
   autoApproveTunnels?: boolean;
+  /**
+   * Tiles the player just demolished (key y * MAP_SIZE + x, value = last `totalTicks` the stamp holds). City-AI road
+   * connectors skip these so auto-build does not re-lay a road or bridge the player removed. Transient, never saved.
+   */
+  playerClearedUntil?: Map<number, number>;
   tiles: Tile[][];
   civs: Civilization[];
   units: UnitAgent[];

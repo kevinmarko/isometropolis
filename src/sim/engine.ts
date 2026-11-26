@@ -19,6 +19,7 @@ import {
   findShortestGridPath,
   jobsProvidedBy,
   linkDisconnectedRoadIslands,
+  stampPlayerCleared,
   requiresRoadConnection,
   wouldCreateRoad2x2,
 } from './citySystems.ts';
@@ -560,6 +561,8 @@ export class WorldState implements WorldContext {
   public activeBridgeKind: BridgeKind = 'stone_arch';
   public activeDecreeRotation: 0 | 1 | 2 | 3 = 0;
   public autoApproveTunnels = false;
+  /** Player-demolished tiles the city AI must not re-lay for a while (transient; not saved). See WorldContext. */
+  public playerClearedUntil = new Map<number, number>();
   public autoZoneGridRoads = false;
   public roadAutoZone: RoadAutoZoneChoice = 'none';
   public terraformBrushRadius: 0 | 1 | 2 = 1;
@@ -2104,6 +2107,39 @@ export class WorldState implements WorldContext {
     this.dirtyTileOverflow = false;
   }
 
+  /**
+   * The single "can the Demolish tool clear this tile" rule, shared by the preview count and the apply loop.
+   * Keeps the last Town Hall, and leaves structures that belong to another civ alone.
+   */
+  private makeSmiteClearPredicate(chosenId: number): (t: Tile | undefined) => boolean {
+    return (t) => {
+      if (!t) return false;
+      if (t.structure !== 'none') {
+        if (t.ownerCivId !== null && t.ownerCivId !== chosenId) return false;
+        if (t.structure === 'town_hall' && t.ownerCivId === chosenId) {
+          // Counted fresh each time: a drag that clears one hall must not then clear the last.
+          let ownHalls = 0;
+          for (const row of this.tiles) {
+            for (const cell of row) {
+              if (cell.ownerCivId === chosenId && cell.structure === 'town_hall') ownHalls++;
+            }
+          }
+          if (ownHalls <= 1) return false;
+        }
+        return true;
+      }
+      return Boolean(
+        t.elevatedDeck ||
+          t.tunnelTube ||
+          t.isTunnel ||
+          t.zone !== 'none' ||
+          t.terrain === 'forest' ||
+          t.waterPipe ||
+          t.subwayTunnel
+      );
+    };
+  }
+
   public destroyStructureAt(x: number, y: number, leaveRuins = false): void {
     if (!inBounds(x, y)) return;
     const t = this.tiles[y][x];
@@ -3349,21 +3385,10 @@ export class WorldState implements WorldContext {
     }
 
     if (tool === 'smite_clear') {
-      const clearable = coords.filter((c) => {
-        const t = this.tiles[c.y]?.[c.x];
-        return (
-          t &&
-          (t.structure !== 'none' ||
-            t.terrain === 'forest' ||
-            Boolean(t.waterPipe) ||
-            Boolean(t.breached))
-        );
-      }).length;
-      return emptyDetails(
-        clearable > 0 ? `${clearable} tiles` : 'Nothing to clear',
-        this.infiniteMana ? 0 : clearable > 0 ? def.faithCost : 0,
-        clearable
-      );
+      // Preview and apply share one predicate, so the count is exactly what a click will clear. Apply costs no Faith.
+      const isClearable = this.makeSmiteClearPredicate(this.getChosenCiv().id);
+      const clearable = coords.filter((c) => isClearable(this.tiles[c.y]?.[c.x])).length;
+      return emptyDetails(clearable > 0 ? `${clearable} tiles · Free` : 'Nothing to clear', 0, clearable);
     }
 
     if (tool === 'civ_muster') {
@@ -4595,53 +4620,63 @@ export class WorldState implements WorldContext {
 
     if (tool === 'smite_clear') {
       let cleared = 0;
+      const isClearable = this.makeSmiteClearPredicate(chosen.id);
       for (const c of coords) {
         const t = this.tiles[c.y]?.[c.x];
-        if (!t) continue;
-        if (t.structure === 'town_hall' && t.ownerCivId === chosen.id) {
-          // Allow only if chosen has another hall
-          const otherHalls = this.tiles.flat().filter((cell) => cell.ownerCivId === chosen.id && cell.structure === 'town_hall').length;
-          if (otherHalls <= 1) continue;
-        }
-        if ((t.structure === 'road' || t.structure === 'pedestrian_street') && t.hasSubwayStation) {
-          t.hasSubwayStation = false;
-          this.markTileDirty(c.x, c.y);
-          cleared++;
-          continue;
-        }
-        if (t.structure !== 'none' && t.structure !== 'aqueduct' && t.waterPipe) {
+        if (!t || !isClearable(t)) continue;
+        const deck = t.elevatedDeck;
+        const carriesPipe = t.structure === 'bridge' || t.structure === 'drawbridge';
+        if (t.structure !== 'none' && t.structure !== 'aqueduct' && !carriesPipe && t.waterPipe) {
+          // A buried pipe under a building or street is its own click (the structure stays); a bridge carries its
+          // pipe, so it goes with the deck below.
           t.waterPipe = false;
           cleared++;
           continue;
         }
         if (t.structure !== 'none') {
+          // One click removes the whole structure, including a subway station it carried.
+          if (carriesPipe) t.waterPipe = false;
           this.destroyStructureAt(c.x, c.y, false);
           t.zone = 'none';
           t.zoneDensity = 1;
-          cleared++;
         } else if (t.elevatedDeck || t.tunnelTube || t.isTunnel) {
           t.elevatedDeck = undefined;
           t.tunnelTube = undefined;
           t.isTunnel = false;
           this.markTileDirty(c.x, c.y);
-          cleared++;
         } else if (t.zone !== 'none') {
           t.zone = 'none';
           t.zoneDensity = 1;
           this.markTileDirty(c.x, c.y);
-          cleared++;
         } else if (t.terrain === 'forest') {
           t.terrain = 'grass';
           t.resourceNode = 'none';
           t.resourceAmount = 0;
           this.markTileDirty(c.x, c.y);
-          cleared++;
         } else if (t.waterPipe) {
           t.waterPipe = false;
-          cleared++;
         } else if (t.subwayTunnel) {
           t.subwayTunnel = false;
-          cleared++;
+        }
+        cleared++;
+        stampPlayerCleared(this, c.x, c.y);
+        // A 2-wide elevated highway: take the partner lane too, so no orphan half-deck is left behind.
+        if (deck?.partnerOffset) {
+          const px = c.x + deck.partnerOffset.x;
+          const py = c.y + deck.partnerOffset.y;
+          const partner = this.tiles[py]?.[px];
+          const back = partner?.elevatedDeck?.partnerOffset;
+          if (
+            partner &&
+            partner.structure !== 'highway_interchange' &&
+            back &&
+            back.x === -deck.partnerOffset.x &&
+            back.y === -deck.partnerOffset.y
+          ) {
+            partner.elevatedDeck = undefined;
+            this.markTileDirty(px, py);
+            stampPlayerCleared(this, px, py);
+          }
         }
       }
       if (cleared > 0) {

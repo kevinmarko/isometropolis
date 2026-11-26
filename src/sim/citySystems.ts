@@ -1,5 +1,7 @@
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
+import { stepToCardinalDir8 } from './roadPlanner.ts';
 import {
+  BRIDGE_KIND_DEFS,
   ROAD_STYLE_DEFS,
   STRUCTURE_DEFS,
   getDepartmentBudgetMult,
@@ -46,6 +48,7 @@ import {
   MAP_SIZE,
   NeighborContract,
   RushHourPhase,
+  BridgeKind,
   Season,
   SeaportExportReport,
   StructureType,
@@ -725,13 +728,55 @@ function isBuildableRoadSpot(t: Tile | undefined): boolean {
   );
 }
 
+/** How long (in ticks) a player demolition keeps the city AI from re-laying that tile. */
+export const PLAYER_CLEAR_STAMP_TICKS = 300;
+
+/** Remember that the player just removed this tile (see WorldContext.playerClearedUntil). */
+export function stampPlayerCleared(
+  ctx: WorldContext,
+  x: number,
+  y: number,
+  ticks = PLAYER_CLEAR_STAMP_TICKS
+): void {
+  const map = (ctx.playerClearedUntil ??= new Map<number, number>());
+  if (map.size > 256) {
+    for (const [k, until] of map) if (until < ctx.totalTicks) map.delete(k);
+  }
+  map.set(y * MAP_SIZE + x, ctx.totalTicks + ticks);
+}
+
+/** True while the player's demolition stamp on this tile is live; the AI road connectors must not re-lay it. */
+export function isPlayerCleared(ctx: WorldContext, x: number, y: number): boolean {
+  const map = ctx.playerClearedUntil;
+  if (!map || map.size === 0) return false;
+  const until = map.get(y * MAP_SIZE + x);
+  return until !== undefined && until >= ctx.totalTicks;
+}
+
+/** Cheapest road-capable shallow-water bridge the civ's era allows for a span of `spanLen` tiles. */
+function cheapestAiBridgeKind(era: number, spanLen: number): BridgeKind {
+  let best: BridgeKind = 'wooden_trestle';
+  let bestCost = Infinity;
+  for (const def of Object.values(BRIDGE_KIND_DEFS)) {
+    if (!def.allowRoad || def.id === 'drawbridge') continue;
+    if (def.minEra > era || def.maxSpan < spanLen) continue;
+    const cost = def.woodCost + def.stoneCost + def.goldCost;
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = def.id;
+    }
+  }
+  return best;
+}
+
 function traceLPath(
   tiles: Tile[][],
   startX: number,
   startY: number,
   endX: number,
   endY: number,
-  horizontalFirst: boolean
+  horizontalFirst: boolean,
+  blocked?: (x: number, y: number) => boolean
 ): { x: number; y: number }[] | null {
   const coords: { x: number; y: number }[] = [];
   const planned = new Set<string>();
@@ -744,7 +789,7 @@ function traceLPath(
       if (!inBounds(cx, cy)) return false;
       const t = tiles[cy][cx];
       if (!isNetworkAnchor(t.structure)) {
-        if (!isBuildableRoadSpot(t) || wouldCreateRoad2x2(tiles, cx, cy, planned)) {
+        if (!isBuildableRoadSpot(t) || wouldCreateRoad2x2(tiles, cx, cy, planned) || blocked?.(cx, cy)) {
           return false;
         }
         const key = `${cx},${cy}`;
@@ -839,7 +884,9 @@ export function connectSiteToRoadNetwork(
     if (!isBuildableRoadSpot(startTile) && !isNetworkAnchor(startTile.structure)) continue;
 
     for (const horizontalFirst of [true, false]) {
-      const path = traceLPath(ctx.tiles, sx, sy, anchor.x, anchor.y, horizontalFirst);
+      const path = traceLPath(ctx.tiles, sx, sy, anchor.x, anchor.y, horizontalFirst, (px, py) =>
+        isPlayerCleared(ctx, px, py)
+      );
       if (!path) continue;
       if (!bestPath || path.length < bestPath.length) {
         bestPath = path;
@@ -851,7 +898,7 @@ export function connectSiteToRoadNetwork(
   const anchorStyle = getEffectiveRoadStyle(anchor);
   for (const p of bestPath) {
     const t = ctx.tiles[p.y][p.x];
-    if (!isBuildableRoadSpot(t)) continue;
+    if (!isBuildableRoadSpot(t) || isPlayerCleared(ctx, p.x, p.y)) continue;
     if (wouldCreateRoad2x2(ctx.tiles, p.x, p.y)) continue;
     t.ownerCivId = civ.id;
     t.structure = 'road';
@@ -1151,7 +1198,7 @@ export function linkDisconnectedRoadIslands(
             const dryOk = isBuildableRoadSpot(gt) && !wouldCreateRoad2x2(tiles, gx, gy);
             const bridgeOk =
               gt.structure === 'none' && gt.elevation === 0 && gt.terrain === 'water';
-            if (!dryOk && !bridgeOk) {
+            if ((!dryOk && !bridgeOk) || isPlayerCleared(ctx, gx, gy)) {
               validGap = false;
               break;
             }
@@ -1160,14 +1207,26 @@ export function linkDisconnectedRoadIslands(
 
           if (validGap && gapTiles.length > 0) {
             const ownerId = t.ownerCivId ?? anchor.ownerCivId;
+            const bridgeKind = cheapestAiBridgeKind(ctx.getCiv(ownerId)?.era ?? 1, gapTiles.length);
+            const bridgeGroupId = gapTiles.some((g) => g.elevation === 0) ? ctx.nextId() : undefined;
+            const gapDir = stepToCardinalDir8(dx, dy);
             for (const gt of gapTiles) {
               const st: StructureType = gt.elevation === 0 ? 'bridge' : 'road';
+              if (st === 'bridge') {
+                gt.bridgeKind = bridgeKind;
+                gt.bridgeGroupId = bridgeGroupId;
+                gt.roadDir = gapDir;
+                gt.roadCondition = 100;
+              }
               gt.ownerCivId = ownerId;
               gt.structure = st;
               gt.roadStyle = t.roadStyle ?? anchor.roadStyle ?? 'cobble';
               gt.structureEra = t.structureEra;
               gt.level = 1;
-              gt.maxHp = STRUCTURE_DEFS[st].maxHp;
+              gt.maxHp =
+                st === 'bridge'
+                  ? Math.round(STRUCTURE_DEFS.bridge.maxHp * BRIDGE_KIND_DEFS[bridgeKind].capMult)
+                  : STRUCTURE_DEFS[st].maxHp;
               gt.hp = gt.maxHp;
               gt.buildProgress = 100;
               gt.roadConnected = true;

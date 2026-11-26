@@ -1969,7 +1969,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: 'X',
-    description: 'Remove ruins, trees, or unwanted structures across dragged tiles.',
+    description: 'Remove roads, bridges, buildings, ruins or trees across dragged tiles.',
   },
   zone_res: {
     id: 'zone_res',

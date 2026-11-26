@@ -212,8 +212,10 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
 
     // All 113 data-tool buttons present inside #build-toolbar with no duplicates
     const htmlTools = [...toolbarHtml.matchAll(/data-tool="([^"]+)"/g)].map((m) => m[1] as ToolId);
-    expect(htmlTools.length).toBe(113);
+    // Demolish (smite_clear) is listed twice on purpose: in Inspect and in Roads. Every other tool appears once.
+    expect(htmlTools.length).toBe(114);
     expect(new Set(htmlTools).size).toBe(113);
+    expect(htmlTools.filter((t) => t === 'smite_clear')).toHaveLength(2);
     for (const tid of Object.keys(TOOL_DEFS) as ToolId[]) {
       expect(htmlTools).toContain(tid);
     }
@@ -226,7 +228,8 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     const primaryHtmlTools = [...withoutSubpalettes.matchAll(/data-tool="([^"]+)"/g)].map(
       (m) => m[1] as ToolId
     );
-    expect(primaryHtmlTools.length).toBeLessThanOrEqual(36);
+    // Unique tools: Demolish has an upfront button in both Inspect and Roads.
+    expect(new Set(primaryHtmlTools).size).toBeLessThanOrEqual(36);
     expect(new Set(primaryHtmlTools)).toEqual(new Set(PRIMARY_SMART_TOOLS));
 
     // Required sub-palettes & static IDs remain intact

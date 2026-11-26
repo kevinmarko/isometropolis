@@ -2568,12 +2568,10 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
     expect(metroLine).toBeDefined();
     expect(adjHouse.transitCoverage ?? 0).toBeGreaterThanOrEqual(40);
 
-    // 4) Clear removes the Sidewalk Subway Station first, leaving the underlying road intact until a second Clear
-    expect(world.applyToolToTiles('smite_clear', [{ x: sx + 1, y: sy }]).appliedCount).toBe(1);
-    expect(world.tiles[sy][sx + 1].structure).toBe('road');
-    expect(world.tiles[sy][sx + 1].hasSubwayStation).toBe(false);
+    // 4) One Clear removes the road together with its Sidewalk Subway Station (it used to take two clicks)
     expect(world.applyToolToTiles('smite_clear', [{ x: sx + 1, y: sy }]).appliedCount).toBe(1);
     expect(world.tiles[sy][sx + 1].structure).toBe('none');
+    expect(world.tiles[sy][sx + 1].hasSubwayStation).toBe(false);
     expect(world.undo().restored).toBe(true);
     expect(world.tiles[sy][sx + 1].structure).toBe('road');
 

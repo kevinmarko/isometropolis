@@ -195,7 +195,7 @@ describe('city AI vs player-removed bridges (autoBuild is ON by default for the 
     return { world, cx, cy, civId: civ.id };
   }
 
-  it.fails('AI auto-build re-lays a bridge the player just demolished (and the new one has no bridgeGroupId/bridgeKind)', () => {
+  it('AI auto-build re-lays a bridge the player just demolished (and the new one has no bridgeGroupId/bridgeKind)', () => {
     const { world, cx, cy, civId } = setup();
     expect(world.tiles[cy][cx + 3].structure).toBe('bridge');
     world.getChosenCiv().autoBuild = true;
@@ -213,12 +213,14 @@ describe('city AI vs player-removed bridges (autoBuild is ON by default for the 
     expect(rebuilt).toBe(false);
   }, 120000);
 
-  it.fails('bridges laid by linkDisconnectedRoadIslands carry no bridgeGroupId, bridgeKind or roadDir', () => {
+  it('bridges laid by linkDisconnectedRoadIslands carry bridgeGroupId, bridgeKind and roadDir (like player bridges)', () => {
     const { world, cx, cy } = setup();
-    world.applyToolToTiles('smite_clear', [
-      { x: cx + 3, y: cy },
-      { x: cx + 4, y: cy },
-    ]);
+    // The span is lost without a player demolition (no stamp), e.g. a disaster: the AI may re-bridge it.
+    for (const x of [cx + 3, cx + 4]) {
+      const bt = world.tiles[cy][x];
+      world.destroyStructureAt(x, cy, false);
+      expect(bt.structure).toBe('none');
+    }
     world.getChosenCiv().autoBuild = true;
     for (let i = 0; i < 4; i++) world.stepWorldTick();
     const t = world.tiles[cy][cx + 3];
