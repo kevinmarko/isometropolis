@@ -254,3 +254,42 @@ Measured over 300 ticks, single worker, with the day clock advanced; counts are 
 Every remaining blackout is a zero-plant window. Civs reach era 3 or later at about 200 residents by tick 5 to 15, and their first Power Works only arrives around tick 70 to 90. Once a civ has a plant, its load runs at 10 to 35%.
 Not done: the F2 AI items (react to load, build substations) and the zero-plant double-count. Both need civAi build-order or livability changes, and PR #13's fix agent owns that file.
 Tests: added `gridCrisesScale.test.ts` (2 tests) and a peaking and treasury test. The `gridCrises.test.ts` fixtures move to real scale: the era-3 grid grows from 16 to 41 lots, and the water town from 32–44 to 1,400–2,400 residents.
+
+## Resolution (F5, F16: sim cost)
+
+Branch `worktree-agent-a81d409351d41ee99`, commit `3237885`. Changed `src/sim/supplyChain.ts` and the unowned-rail collection in `src/sim/citySystems.ts`. Added a test file and one `HEAVY_TESTS` line in `vitest.config.ts`. Results are bit-identical to the PR #22 algorithm.
+
+- **F5, fixed.**
+  - The wasted multi-producer Dijkstra now runs only when a port is blockaded.
+  - The raw, road, full and bypass searches run only when a query needs them. The bypass search stops at the jam threshold.
+  - Tile freight predicates are cached once per call, and each shop's access lists are collected once.
+  - In citySystems, the unowned-rail check reads `structure` once (about −0.7 ms per call).
+  - Not done: the "once per tick" reuse. It would change the F8 stockout drain, so the results would no longer be identical.
+- **F16, fixed.** A reused scratch object replaces the per-call closures, spreads and `filter()` calls.
+- **Equivalence test.** `spatialSupplyChainOracle.test.ts` compares every call against a copy of the old function (`support/supplyChainOracle.ts`). It covers a 24-tick showcase run, a 110-tick organic run, seeded fuzzing and 160 random synthetic cities.
+
+**Supply chain alone, per `evaluateCitySystems` call (sum over civs):**
+
+| World | Before | After |
+|---|---|---|
+| Showcase t0 | 4.2 ms | 1.5 ms |
+| Showcase t200 | 6.7 ms | 2.4–2.6 ms |
+| Organic t200 | 2.1 ms | 1.0 ms |
+
+**End to end**, one process, base (70ce991) / PR / fixed run interleaved, 60 ticks each:
+
+| World | `evaluateCitySystems` per call | Tick mean |
+|---|---|---|
+| Organic t200 | 22.0 / 28.1 / 24.9 ms | 107.7 / 120.1 / 115.4 ms (+11.5% → +7.2%) |
+| Showcase t200 | 36.0 / 43.8 / 39.4 ms | 115.9 / 140.4 / 129.4 ms (+21% → +12%) |
+| Showcase t0 | 21.8 / 28.3 / 25.0 ms | 90.2 / 103.7 / 103.4 ms |
+
+The base world diverges from the PR worlds (the PR has invasions from t3), so the tick deltas are approximate.
+
+**What is left versus base.** The target of about 5% is met on organic only after counting systems I don't own; it is missed on the showcase.
+- **Mine (supply chain):** 1–2.5 ms per call, ×2 per tick. Most of it is the coastal barge flood, which every multi-modal search repeats.
+- **Mine (collection):** about 0.7 ms per call for the unowned-tile collection and stockout clear.
+- **Not mine:**
+  - invasions (about 1.2 ms per tick on the showcase),
+  - world tension (F11, about 1.7 ms per tick),
+  - grid crises (about 0.2 ms per call).
