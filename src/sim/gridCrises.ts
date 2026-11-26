@@ -229,17 +229,24 @@ export function evaluateUtilityPeakCrises(
   const granaryCount = inputs.granaryCount ?? scanned!.granaryCount;
   const waterPipeCount = inputs.waterPipeCount ?? scanned!.waterPipeCount;
 
+  const gridCrisesOn = isCrisisEnabled(ctx, 'powerGrid');
+  const substationOutageMult =
+    gridCrisesOn && isCrisisEnabled(ctx, 'disasters') && (civ.substationOutageTicks ?? 0) > 0
+      ? 0.82
+      : 1.0;
+
   // Each completed substation adds +12% surge capacity buffer, capped at +48%
   const substationBufferBonusPct = Math.min(48, Math.max(0, substationCount) * 12);
   const bufferedPowerCap =
-    Math.max(0, inputs.basePowerCapacity) * (1 + substationBufferBonusPct / 100);
+    Math.max(0, inputs.basePowerCapacity) *
+    (1 + substationBufferBonusPct / 100) *
+    substationOutageMult;
 
   // Emergency Peaking Turbines only spin up (and burn fuel) when demand actually exceeds the
   // substation-buffered capacity, and only if the treasury can pay this tick's fuel bill. The bill is
   // charged straight against civ.gold by the yield step (computeRawYields), after the income floor.
   // With power-grid crises switched off there are no brownouts or blackouts, so the turbines never spin up
   // (no fuel bill) and the load % below is display-only.
-  const gridCrisesOn = isCrisisEnabled(ctx, 'powerGrid');
   const overloadMw = Math.max(0, inputs.powerDemand - bufferedPowerCap);
   const hasGeneration = inputs.powerStageActive || inputs.powerPlants > 0;
   const peakingFuelNeeded =

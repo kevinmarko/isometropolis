@@ -1,6 +1,7 @@
 import { FACTION_DEFS, FACTION_ORDER } from './factions.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { NewsHeadline, WorldContext } from '../types.ts';
+import { scenarioTimeLeftLabel } from './scenarios.ts';
 
 export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
   const headlines: NewsHeadline[] = [];
@@ -19,11 +20,23 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     });
   }
 
+  const peace = ctx.pendingPeaceOffer;
+  if (peace) {
+    const from = ctx.getCiv(peace.fromCivId);
+    headlines.push({
+      id: `peace-${peace.id}`,
+      text: `🕊️ ${from?.name ?? 'An enemy'} asks for peace — Click to accept or refuse!`,
+      severity: 'urgent',
+      focusTile: from?.capital ?? undefined,
+      actionKind: 'peace',
+    });
+  }
+
   if (ctx.activeScenario && !ctx.activeScenario.completed) {
     const metCount = ctx.activeScenario.objectives.filter((o) => o.met).length;
     headlines.push({
       id: `scen-${ctx.activeScenario.id}`,
-      text: `🏆 Scenario "${ctx.activeScenario.title}": ${metCount}/${ctx.activeScenario.objectives.length} objectives met (Year ${ctx.year}/${ctx.activeScenario.deadlineYear})`,
+      text: `🏆 Scenario "${ctx.activeScenario.title}": ${metCount}/${ctx.activeScenario.objectives.length} objectives met (${ctx.activeScenario.failed ? 'deadline passed' : scenarioTimeLeftLabel(ctx, ctx.activeScenario)})`,
       severity: 'info',
       focusTile: cap,
     });
@@ -239,11 +252,69 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
 
   if ((chosen.festivalTimer ?? 0) > 0) {
     headlines.push({
-      id: `fest-${ctx.year}`,
+      id: `fest-${ctx.paceYear}`,
       text: `🎉 Grand Street Festival underway in ${chosen.name}! Retail & civic joy surging.`,
       severity: 'good',
       focusTile: cap,
     });
+  }
+
+  if (ctx.macroCycle && ctx.macroCycle.current !== 'balanced_growth') {
+    headlines.push({
+      id: `macro-${ctx.macroCycle.current}-${ctx.macroCycle.remainingTicks}`,
+      text: `${ctx.macroCycle.headline} (${ctx.macroCycle.remainingTicks}t remaining)`,
+      severity:
+        ctx.macroCycle.current === 'credit_crunch' || ctx.macroCycle.current === 'materials_shortage'
+          ? 'warn'
+          : 'good',
+      actionKind: 'city_hall',
+    });
+  }
+
+  const haz = chosen.hazardReport;
+  if (haz && isCrisisEnabled(ctx, 'disasters')) {
+    if (haz.activeFloodedTiles > 0) {
+      headlines.push({
+        id: `flood-${haz.activeFloodedTiles}`,
+        text: `🌊 Storm Surge Flooding: ${haz.activeFloodedTiles} lowland tile(s) inundated (${haz.floodResiliencePct}% seawall resilience) — Build Quays, Canals, or mobilize Flood Crews!`,
+        severity: haz.activeFloodedTiles >= 3 ? 'urgent' : 'warn',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    } else if (haz.epidemicRiskPct >= 65 && haz.activePlagueTiles > 0) {
+      headlines.push({
+        id: `epidemic-${haz.epidemicRiskPct}`,
+        text: `☣️ Transit Contagion Risk (${haz.epidemicRiskPct}%): Crowded lines risk spreading blight — Fund Hospitals or enact Quarantine Protocol!`,
+        severity: 'warn',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    }
+  }
+
+  const neigh = chosen.neighborhoodReport;
+  if (neigh) {
+    const blightedDist = isCrisisEnabled(ctx, 'disasters')
+      ? neigh.districtReports.find((d) => d.status === 'blighted')
+      : undefined;
+    const heritageDist = neigh.districtReports.find((d) => d.status === 'heritage_quarter');
+    if (blightedDist) {
+      headlines.push({
+        id: `blight-${blightedDist.districtId}`,
+        text: `🏚️ Urban Blight in ${blightedDist.districtName} (${blightedDist.blightPct}% blighted) — Expand sanitation/police or award a District Renewal Grant!`,
+        severity: 'warn',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    } else if (heritageDist) {
+      headlines.push({
+        id: `heritage-${heritageDist.districtId}`,
+        text: `🏛️ Heritage Quarter "${heritageDist.districtName}" (${heritageDist.heritageScore} pts): Historic landmarks boosting tourism ×${heritageDist.tourismHeritageMult.toFixed(2)}!`,
+        severity: 'good',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    }
   }
 
   if ((chosen.bonds?.length ?? 0) > 0) {

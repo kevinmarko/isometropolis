@@ -6,6 +6,7 @@
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { emitBridgeTile } from './roads/bridges.ts';
 import {
+  emitElRailRampTile,
   emitElRailViaductTile,
   emitElevatedHighwayTile,
   emitHighwayRampTile,
@@ -19,6 +20,7 @@ import {
   emitTollBoothTile,
 } from './roads/surfaceRoads.ts';
 import { emitRailTrackTile, emitTunnelPortalTile } from './roads/tunnelsRail.ts';
+import { emitTramwayTile } from './roads/tramway.ts';
 
 export {
   buildRoadSpline,
@@ -62,6 +64,7 @@ export function buildRoadsChunk(ctx: ChunkBuildContext): void {
         switch (t.structure) {
           case 'road':
             emitSurfaceRoadTile(ctx, tx, ty, t);
+            if (t.tramRouteMask) emitTramwayTile(ctx, tx, ty, t);
             break;
           case 'roundabout':
             emitRoundaboutTile(ctx, tx, ty, t);
@@ -76,7 +79,8 @@ export function buildRoadsChunk(ctx: ChunkBuildContext): void {
             emitCanalTile(ctx, tx, ty, t);
             break;
           case 'rail_track':
-            emitRailTrackTile(ctx, tx, ty, t);
+            // An el-rail ramp on ground track draws its own sloped track (pass 2)
+            if (!(t.elevatedDeck?.kind === 'el_rail' && t.elevatedDeck.isRamp)) emitRailTrackTile(ctx, tx, ty, t);
             break;
           case 'bridge':
           case 'rail_bridge':
@@ -89,6 +93,8 @@ export function buildRoadsChunk(ctx: ChunkBuildContext): void {
       // Pass 2: Elevated structures (may coexist over 'road' or 'none')
       if (t.structure === 'highway_interchange') {
         emitInterchangeTile(ctx, tx, ty, t);
+      } else if (t.elevatedDeck?.kind === 'el_rail' && t.elevatedDeck.isRamp && !t.tunnelTube && !t.isTunnel) {
+        emitElRailRampTile(ctx, tx, ty, t);
       } else if (t.structure === 'highway_ramp' || t.elevatedDeck?.isRamp) {
         emitHighwayRampTile(ctx, tx, ty, t);
       } else if (!t.tunnelTube && !t.isTunnel) {

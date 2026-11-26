@@ -1,5 +1,6 @@
 import { isMegaWonder } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { getActiveSanctionEffects, getColonyCharterDeterrence } from './envoysAndCharters.ts';
 import { findEdgeSpawnForInvasion, getActiveInvasion, triggerInvasionEvent } from './warfare.ts';
 import {
   EraId,
@@ -209,7 +210,8 @@ export function evaluateWorldTension(ctx: WorldContext): WorldTensionReport {
     seaForts * 8 +
     watchtowers * 6 +
     barracks * 5 +
-    Math.min(14, Math.round(walls * 0.75));
+    Math.min(14, Math.round(walls * 0.75)) +
+    getColonyCharterDeterrence(ctx, chosen); // Frontier Garrison / Balanced Ward charters
   const garrisonDeterrence = clamp(
     Math.round(structureDeterrence + unitDeterrenceRaw),
     0,
@@ -259,8 +261,9 @@ export function evaluateWorldTension(ctx: WorldContext): WorldTensionReport {
     }
   }
   const conquestPenalty = chosen.doctrine === 'conquest' ? 10 : 0;
+  const sanctionPenalty = getActiveSanctionEffects(chosen).diplomaticFrictionBonus;
   const diplomaticFrictionFactor = clamp(
-    warCount * 18 + embargoCount * 8 + lowTrustPenalty + conquestPenalty,
+    warCount * 18 + embargoCount * 8 + lowTrustPenalty + conquestPenalty + sanctionPenalty,
     0,
     40
   );
@@ -404,6 +407,11 @@ export function stepScoutAndTensionTick(
     const alert = ctx.pendingScoutAlert;
     alert.ticksUntilArrival = Math.max(0, alert.ticksUntilArrival - 1);
     if (alert.ticksUntilArrival <= 0) {
+      // Defer arrival if another invasion (e.g. a manual trial) is currently active so two raids never stack.
+      if (getActiveInvasion(ctx) !== null) {
+        alert.ticksUntilArrival = 1;
+        return null;
+      }
       ctx.pendingScoutAlert = null;
       ctx.lastScoutResolvedTick = ctx.totalTicks;
       // Tension was evaluated at the top of this tick; reuse it instead of rescanning the map.
@@ -448,8 +456,9 @@ export function stepScoutAndTensionTick(
     ctx.totalTicks > 0 &&
     ctx.totalTicks % 18 === 0 &&
     tension.score >= 25;
+  // Pace-clock year (12 ticks each), not the slow calendar: periodic raids start after 60 ticks, as always.
   const dynamicPeriodicTrigger =
-    ctx.year >= 6 &&
+    ctx.paceYear >= 6 &&
     ctx.totalTicks > 0 &&
     ctx.totalTicks % 54 === 0 &&
     tension.score >= 25;
@@ -462,7 +471,7 @@ export function stepScoutAndTensionTick(
   const target = chosen.capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
   const era = chosen.era as EraId;
   const candidateKinds: InvasionKind[] = ['warband', 'raider_fleet'];
-  if (era >= 2 && (mode === 'mythic_trials' || tension.tier === 'flashpoint' || ctx.year >= 8)) {
+  if (era >= 2 && (mode === 'mythic_trials' || tension.tier === 'flashpoint' || ctx.paceYear >= 8)) {
     candidateKinds.push('titan_siege');
     if (mode === 'mythic_trials') {
       candidateKinds.push('titan_siege');

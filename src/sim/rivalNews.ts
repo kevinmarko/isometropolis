@@ -1,4 +1,5 @@
 import type { Civilization } from '../types.ts';
+import { CLASSIC_YEAR_TICKS, describeCalendarSpan } from './calendar.ts';
 
 /**
  * Rivalry news: tells the player how they stand against the AI civs.
@@ -21,13 +22,36 @@ export interface RivalNewsState {
   /** Tick of the last lead flip announced, same keys. */
   leadTick: Record<string, number>;
   lastStandingsTick: number;
+  /** War headlines (optional so old saves load). Army march bookkeeping per `${marchingCivId}:${enemyId}`. */
+  armies?: Record<string, ArmyNewsEntry>;
+  /** Tick of the last "war drags on" line per war, keyed by sorted pair `${lowId}:${highId}`. */
+  warMark?: Record<string, number>;
+}
+
+export interface ArmyNewsEntry {
+  marching: boolean;
+  /** Tick the current march was first seen. */
+  since: number;
+  lastMarchTick?: number;
+  lastBackTick?: number;
+}
+
+/** What the news needs to know about an AI civ's field army (see `getAiCampaignInfo`). */
+export interface CampaignView {
+  enemyId: number;
+  memberIds: number[];
+  routeFound: boolean;
 }
 
 export interface RivalNewsWorld {
   civs: Civilization[];
   chosenCivId: number;
   totalTicks: number;
+  /** Calendar year length (WorldState.yearLengthTicks), for telling war lengths in calendar words. Default: 12. */
+  yearLengthTicks?: number;
   rivalNews?: RivalNewsState;
+  /** Field army of an AI civ, when it has one (WorldState.campaignInfo). Omitted in minimal worlds. */
+  campaignInfo?(civId: number): CampaignView | null;
   addChronicle(
     text: string,
     severity?: 'info' | 'good' | 'warn' | 'urgent',
@@ -48,6 +72,14 @@ export const OVERTAKE_MARGIN = 0.05;
 export const OVERTAKE_COOLDOWN = 8;
 export const MAX_ITEMS_PER_TICK = 2;
 const MIN_POP_GAP = 25;
+/** An army only counts as "marching" with at least this many units on a found land route. */
+export const ARMY_MIN_UNITS = 3;
+/** Min ticks between march headlines (and between "driven back" headlines) for the same army. */
+export const ARMY_NEWS_COOLDOWN = 40;
+/** A march must have lasted this long before its end counts as "driven back". */
+export const ARMY_MIN_MARCH_TICKS = 6;
+/** Ticks between "the war drags on" lines for one war (6 pace years; the line names the length in calendar words). */
+export const WAR_DRAG_INTERVAL = 72;
 
 /** Simple comparable score: people, era, knowledge, towns, wonder. */
 export function rivalScore(civ: Civilization): number {
@@ -98,6 +130,120 @@ interface Candidate {
   severity: 'info' | 'good' | 'warn' | 'urgent';
   focus?: { x: number; y: number };
   commit: () => void;
+}
+
+function warTargetName(c: Civilization, player: Civilization): string {
+  return c.id === player.id ? 'you' : c.name;
+}
+
+/**
+ * Armies on the march, armies driven back and long wars. Declarations, treaties, vassalage and the 25-tile alert for
+ * the player's cities are already written by aiRivalry.ts/warfare.ts, so they are not repeated here.
+ */
+function collectWarNews(
+  world: RivalNewsWorld,
+  st: RivalNewsState,
+  rivals: Civilization[],
+  player: Civilization,
+  tick: number,
+  seeding: boolean,
+  cands: Candidate[]
+): void {
+  const armies = (st.armies ??= {});
+  const marks = (st.warMark ??= {});
+  const byId = new Map(world.civs.map((c) => [c.id, c]));
+  const seenArmyKeys = new Set<string>();
+  const seenWars = new Set<string>();
+
+  for (const ai of rivals) {
+    // Field armies
+    const info = world.campaignInfo?.(ai.id) ?? null;
+    const enemy = info ? byId.get(info.enemyId) : undefined;
+    const active =
+      !!info && !!enemy && enemy.isAlive && info.routeFound && info.memberIds.length >= ARMY_MIN_UNITS &&
+      ai.relations[info.enemyId] === 'war';
+    const key = active ? `${ai.id}:${info!.enemyId}` : null;
+    if (key) seenArmyKeys.add(key);
+    // A march that ended (other target, fizzled, wiped out): find its entry.
+    for (const k of Object.keys(armies)) {
+      if (!k.startsWith(`${ai.id}:`) || k === key || !armies[k].marching) continue;
+      const entry = armies[k];
+      const foe = byId.get(Number(k.split(':')[1]));
+      const stillWar = !!foe && foe.isAlive && ai.relations[foe.id] === 'war';
+      const commitBack = () => {
+        entry.marching = false;
+        entry.lastBackTick = tick;
+      };
+      const cooled = entry.lastBackTick === undefined || tick - entry.lastBackTick >= ARMY_NEWS_COOLDOWN;
+      if (!seeding && stillWar && foe && tick - entry.since >= ARMY_MIN_MARCH_TICKS && cooled) {
+        cands.push({
+          text: `${ai.name}'s army was driven back from ${foe.id === player.id ? 'your lands' : foe.name}.`,
+          severity: foe.id === player.id ? 'good' : 'info',
+          focus: foe.capital ?? undefined,
+          commit: commitBack,
+        });
+      } else entry.marching = false;
+    }
+    if (key && info && enemy) {
+      const entry = (armies[key] ??= { marching: false, since: tick });
+      if (!entry.marching) {
+        const units = info.memberIds.length;
+        const cooled = entry.lastMarchTick === undefined || tick - entry.lastMarchTick >= ARMY_NEWS_COOLDOWN;
+        const commit = () => {
+          entry.marching = true;
+          entry.since = tick;
+          entry.lastMarchTick = tick;
+        };
+        if (!seeding && cooled) {
+          cands.push({
+            text: `${ai.name}'s army (${units} units) is marching on ${enemy.id === player.id ? 'your realm' : enemy.name}.`,
+            severity: enemy.id === player.id ? 'warn' : 'info',
+            focus: ai.capital ?? undefined,
+            commit,
+          });
+        } else {
+          entry.marching = true;
+          if (seeding) entry.since = tick;
+        }
+      }
+    }
+
+    // Long wars (one line per war, from whichever side has a record first)
+    for (const k of Object.keys(ai.aiRivalry?.wars ?? {})) {
+      const otherId = Number(k);
+      const rec = ai.aiRivalry!.wars[otherId];
+      const other = byId.get(otherId);
+      if (!rec || !other || !other.isAlive || ai.relations[otherId] !== 'war') continue;
+      const pair = `${Math.min(ai.id, otherId)}:${Math.max(ai.id, otherId)}`;
+      if (seenWars.has(pair)) continue;
+      seenWars.add(pair);
+      const mark = marks[pair];
+      if (mark === undefined) {
+        marks[pair] = seeding ? tick : rec.startTick;
+        continue;
+      }
+      if (seeding || tick - mark < WAR_DRAG_INTERVAL) continue;
+      const span = describeCalendarSpan(tick - rec.startTick, world.yearLengthTicks ?? CLASSIC_YEAR_TICKS);
+      const involvesPlayer = other.id === player.id;
+      cands.push({
+        text: involvesPlayer
+          ? `Your war with ${ai.name} has dragged on for ${span}.`
+          : `The war between ${ai.name} and ${warTargetName(other, player)} has dragged on for ${span}.`,
+        severity: involvesPlayer ? 'warn' : 'info',
+        focus: ai.capital ?? undefined,
+        commit: () => {
+          marks[pair] = tick;
+        },
+      });
+    }
+  }
+  // Forget wars and armies that are over so a later war starts fresh.
+  for (const k of Object.keys(marks)) if (!seenWars.has(k)) delete marks[k];
+  for (const k of Object.keys(armies)) {
+    if (!seenArmyKeys.has(k) && !armies[k].marching && tick - Math.max(armies[k].lastBackTick ?? 0, armies[k].lastMarchTick ?? 0) > ARMY_NEWS_COOLDOWN * 2) {
+      delete armies[k];
+    }
+  }
 }
 
 /** Call once per world tick after civs are stepped. */
@@ -191,6 +337,8 @@ export function stepRivalNews(world: RivalNewsWorld): void {
       } else commit();
     }
   }
+
+  collectWarNews(world, st, rivals, player, tick, seeding, cands);
 
   if (seeding) {
     st.lastStandingsTick = tick;

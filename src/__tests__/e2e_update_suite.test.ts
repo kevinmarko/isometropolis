@@ -762,6 +762,13 @@ const VEHICLE_AND_WAKE_MESH_NAMES = new Set<string>([
   'dynamic-train_loco',
   'dynamic-train_coach',
   'dynamic-freight_car',
+  'dynamic-train_cab',
+  'dynamic-emu_cab',
+  'dynamic-emu_car',
+  'dynamic-freight_loco',
+  'dynamic-tank_car',
+  'dynamic-hopper_car',
+  'dynamic-bus_trailer',
   'dynamic-ferry',
   'dynamic-cargo_ship',
   'dynamic-boat',
@@ -3005,7 +3012,12 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
     expect(sys).toBeDefined();
     expect(world.getChosenCiv().autoBuild).toBe(true);
 
-    for (let i = 0; i < 50; i++) world.stepRealtime(0.1);
+    // Run both per-frame steps like main.ts: stepRealtime moves units, stepVisualEffectsRealtime fades effects
+    // (e.g. the 0.45 s spark when an AI civ finishes a building on the last tick).
+    for (let i = 0; i < 50; i++) {
+      world.stepRealtime(0.1);
+      world.stepVisualEffectsRealtime(0.1);
+    }
     expect(world.effects).toHaveLength(0);
     expect(hasActiveMiracleHighlight(world)).toBe(false);
     const mh3d = measureMiracle3D(world);

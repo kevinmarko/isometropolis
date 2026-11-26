@@ -9,7 +9,6 @@
  * (blockaded imports, jammed-only routes, bypass hubs).
  */
 import { describe, expect, it, vi } from 'vitest';
-import { yieldToEventLoop } from './support/eventLoop.ts';
 import type {
   CardinalDir8,
   Civilization,
@@ -19,6 +18,7 @@ import type {
   WorldContext,
 } from '../types.ts';
 import type { SupplyChainScanHints } from '../sim/supplyChain.ts';
+import { yieldToEventLoop } from './support/eventLoop.ts';
 
 type EvalFn = (
   ctx: Pick<WorldContext, 'tiles' | 'districts'>,
@@ -192,7 +192,12 @@ function mulberry32(seed: number): () => number {
 }
 
 /** Seeded perturbations that push the supply chain into its rarer branches, then compares every civ. */
-async function fuzzCompare(world: InstanceType<typeof WorldState>, label: string, rounds: number, seed: number): Promise<void> {
+async function fuzzCompare(
+  world: InstanceType<typeof WorldState>,
+  label: string,
+  rounds: number,
+  seed: number
+): Promise<void> {
   const rng = mulberry32(seed);
   const roads: Tile[] = [];
   const ports: Tile[] = [];
@@ -208,7 +213,7 @@ async function fuzzCompare(world: InstanceType<typeof WorldState>, label: string
   }
   const pick = <T,>(xs: T[]): T | undefined => (xs.length > 0 ? xs[Math.floor(rng() * xs.length)] : undefined);
   for (let r = 0; r < rounds; r++) {
-    await yieldToEventLoop(); // one event-loop turn per round: see support/eventLoop.ts
+    await yieldToEventLoop(); // see support/eventLoop.ts
     const kind = r % 5;
     if (kind === 0) {
       for (let k = 0; k < 3; k++) {
@@ -304,7 +309,7 @@ async function syntheticCompare(rounds: number, seed: number): Promise<{ blockad
   let railRounds = 0;
 
   for (let r = 0; r < rounds; r++) {
-    await yieldToEventLoop(); // one event-loop turn per round: see support/eventLoop.ts
+    await yieldToEventLoop(); // see support/eventLoop.ts
     // Reset the basin: water on the west edge, grass elsewhere, everything owned by the player.
     for (let y = y0; y < y0 + N; y++) {
       for (let x = x0; x < x0 + N; x++) {
@@ -496,7 +501,7 @@ describe('PR #22 F5: optimised spatial supply chain matches the original algorit
     resetProbe(() => `organic t${tick}`);
     const world = new WorldState('living_pantheon', 2026);
     for (; tick < 110; tick++) {
-      await yieldToEventLoop();
+      await yieldToEventLoop(); // one event-loop turn per tick: see support/eventLoop.ts
       world.stepWorldTick();
     }
     const simCalls = probe.calls;

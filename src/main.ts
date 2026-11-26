@@ -51,8 +51,10 @@ import {
 import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
 import { HudView } from './ui/hud.ts';
 import { UxHud } from './ui/uxTooling.ts';
-import { TourController, TOUR_STEPS, hasSeenTour, tourEscapeAction, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
+import { TourController, TOUR_STEPS, hasSeenTour, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
+import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick } from './ui/toolSelection.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
+import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
 import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
 import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from './render3d/terrainField.ts';
@@ -156,6 +158,7 @@ const rotTween = new RotationTween();
 let rotTweenMs = ROTATION_TWEEN_MS; // debug: __isoDebug.ux.setRotateMs() stretches it for tests
 let daySpeed = 1;
 let dataOverlays: DataOverlays3D | null = null;
+let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
 let inspectedBuilding: { x: number; y: number } | null = null;
 let tourDayOverride: number | null = null;
@@ -378,6 +381,18 @@ const modals = new ModalsController({
         return false;
       }
       state = WorldState.deserialize(raw);
+      // As replaceState does: the old world's pinned tile, ghost preview and squad ids mean nothing in this one
+      // (a kept squad id could order a different unit of the loaded world).
+      hoverTile = null;
+      selectedTile = null;
+      previewTiles = [];
+      previewCostFaith = 0;
+      previewLabel = '';
+      previewDetails = null;
+      currentCorridorPlan = null;
+      selectedUnitIds.clear();
+      hud.setSelectedSquadCount(0, state);
+      hud.updateInspector(null, state, routeQueryActive);
       const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
       centerCameraOnTile(cam, cap.x, cap.y);
       syncHudPlannerToggles();
@@ -522,6 +537,8 @@ function maybeOpenPendingDilemma(): void {
 }
 
 function selectTool(tool: ToolId): void {
+  // A shortcut pressed mid-drag must not hand the dragged path to the new tool (X would demolish a road drag).
+  if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);
   activeTool = tool;
   hud.syncToolSelection(tool, state);
   if (tool === 'civ_road') {
@@ -584,7 +601,8 @@ function updatePreview(): void {
     return;
   }
   const start = isPlacingDrag && dragStartTile ? dragStartTile : hoverTile;
-  const effectiveBlockRing = dragBlockGrid || forceBlockRing;
+  // Block Ring is a Smart Road mode: left on, it must not switch off end-snapping for rail and highway drags.
+  const effectiveBlockRing = dragBlockGrid || (forceBlockRing && activeTool === 'civ_road');
   const isCorridor =
     activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail';
   if (isPlacingDrag && isCorridor) {
@@ -650,7 +668,7 @@ document.getElementById('build-toolbar')!.addEventListener('click', (e) => {
     sound.playAlert();
     return;
   }
-  selectTool(tid);
+  selectTool(toolAfterButtonClick(activeTool, tid));
 });
 
 document.getElementById('brush-size-toolbar')?.addEventListener('click', (e) => {
@@ -1189,6 +1207,8 @@ document.getElementById('ticker-track')?.addEventListener('click', (e) => {
     modals.openCityHall();
   } else if (act === 'petition') {
     modals.openOracles();
+  } else if (act === 'peace') {
+    modals.openPeaceOffer();
   }
   sound.playClick();
 });
@@ -1236,7 +1256,13 @@ canvas.addEventListener('pointerdown', (e) => {
   const picked = pickTileAtScreen(sx, sy);
   const onMap = inBounds(picked.tx, picked.ty);
 
-  if (e.button === 1 || e.button === 2 || (e.button === 0 && (activeTool === 'pan' || keysPressed.has('Space')))) {
+  // Photo Mode hides the banner and every ghost preview, so a left drag frames the shot instead of building blind
+  // with whatever tool was armed before it.
+  if (
+    e.button === 1 ||
+    e.button === 2 ||
+    (e.button === 0 && (activeTool === 'pan' || photoMode || keysPressed.has('Space')))
+  ) {
     isPanning = true;
     // Pan deltas apply in the final heading: snap any rotation swing there so the drag matches the picture.
     rotTween.cancel();
@@ -1494,6 +1520,27 @@ function finishPointerInteraction(e: PointerEvent): void {
 
 canvas.addEventListener('pointerup', finishPointerInteraction);
 canvas.addEventListener('pointercancel', finishPointerInteraction);
+
+/**
+ * Drop an in-progress build drag or squad box-select without committing it (Escape), and with `includePan` a pan
+ * too (window blur: the matching pointerup may never arrive). A later pointerup then finds nothing to finish.
+ */
+function cancelPointerGestures(includePan: boolean): void {
+  isPlacingDrag = false;
+  isBoxSelecting = false;
+  selectionScreenRect = null;
+  dragStartTile = null;
+  dragFlipBend = false;
+  dragBlockGrid = false;
+  dragStraightLock = false;
+  currentCorridorPlan = null;
+  if (includePan && isPanning) {
+    isPanning = false;
+    panButton = 0;
+    canvas.style.cursor = activeTool === 'pan' ? 'grab' : activeTool === 'inspect' ? 'help' : 'crosshair';
+  }
+  updatePreview();
+}
 canvas.addEventListener('pointerleave', () => {
   if (!isPlacingDrag && !isPanning && !isBoxSelecting) {
     hoverTile = null;
@@ -1538,10 +1585,13 @@ minimapCanvas.addEventListener('pointerdown', (e) => {
 minimapCanvas.addEventListener('pointermove', (e) => {
   if (minimapDragging) panFromMinimapEvent(e);
 });
-minimapCanvas.addEventListener('pointerup', (e) => {
+function endMinimapDrag(e: PointerEvent): void {
   minimapDragging = false;
   if (minimapCanvas.hasPointerCapture(e.pointerId)) minimapCanvas.releasePointerCapture(e.pointerId);
-});
+}
+minimapCanvas.addEventListener('pointerup', endMinimapDrag);
+// Without this a cancelled touch / pen drag left minimapDragging set, and plain hovering kept moving the camera.
+minimapCanvas.addEventListener('pointercancel', endMinimapDrag);
 
 // Keyboard Shortcuts (WASD free for camera!)
 window.addEventListener('keydown', (e) => {
@@ -1552,12 +1602,15 @@ window.addEventListener('keydown', (e) => {
       activeEl.isContentEditable ||
       (activeEl.tagName === 'INPUT' &&
         !['checkbox', 'radio', 'button', 'range'].includes((activeEl as HTMLInputElement).type.toLowerCase())));
+  // Escape with focus on a tool button inside a rail flyout still reaches the game (the flyout closes natively too),
+  // or the first Escape after picking a tool would only close the flyout and leave the tool armed.
+  const escapeFromFlyout = e.key === 'Escape' && !!activeEl?.closest('.rail-flyout');
   if (
     modals.isDilemmaActive() ||
     document.querySelector('dialog[open]:not([popover])') ||
     isTextEntry ||
     activeEl?.closest('dialog:not([popover])') ||
-    activeEl?.closest('[popover="auto"]')
+    (activeEl?.closest('[popover="auto"]') && !escapeFromFlyout)
   ) {
     return;
   }
@@ -1571,6 +1624,12 @@ window.addEventListener('keydown', (e) => {
       e.preventDefault();
       performRedo();
     }
+    return;
+  }
+
+  // A held toggle key auto-repeats: Space would flip pause on and off, Escape would peel every layer at once.
+  if (e.repeat && !keyRepeatAllowed(e.key)) {
+    if (e.code === 'Space' && (!activeEl || activeEl === document.body)) e.preventDefault();
     return;
   }
 
@@ -1619,35 +1678,45 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
-    if (photoMode) {
-      togglePhotoMode(false);
-      return;
-    }
-    const tourEsc = tourEscapeAction(tour.active, followCam.isActive);
-    if (tourEsc === 'release-follow') {
-      followCam.stop();
-      syncFollowCamUI();
-      return;
-    }
-    if (tourEsc === 'skip-tour') {
-      tour.skip();
-      return;
-    }
-    if (ux.cardVisible) {
-      closeBuildingInspect();
-      return;
-    }
-    if (followCam.isActive) {
-      followCam.stop();
-      syncFollowCamUI();
-      return;
-    }
-    if (selectedTile || selectedUnitIds.size > 0) {
-      selectedTile = null;
-      selectedUnitIds.clear();
-      hud.setSelectedSquadCount(0, state);
-      refreshInspector();
-      return;
+    const escAction = escapeAction({
+      photoMode,
+      tourActive: tour.active,
+      following: followCam.isActive,
+      dragging: isPlacingDrag || isBoxSelecting,
+      cardVisible: ux.cardVisible,
+      activeTool,
+      hasSelection: selectedTile !== null || selectedUnitIds.size > 0,
+    });
+    switch (escAction) {
+      case 'exit-photo':
+        togglePhotoMode(false);
+        return;
+      case 'release-follow':
+      case 'stop-follow':
+        followCam.stop();
+        syncFollowCamUI();
+        return;
+      case 'skip-tour':
+        tour.skip();
+        return;
+      case 'cancel-drag':
+        cancelPointerGestures(false);
+        hud.announce('Cancelled');
+        return;
+      case 'close-card':
+        closeBuildingInspect();
+        return;
+      case 'deselect-tool':
+        selectTool(DEFAULT_TOOL);
+        return;
+      case 'clear-selection':
+        selectedTile = null;
+        selectedUnitIds.clear();
+        hud.setSelectedSquadCount(0, state);
+        refreshInspector();
+        return;
+      case 'none':
+        break;
     }
   }
 
@@ -1747,6 +1816,12 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('keyup', (e) => {
   keysPressed.delete(e.code);
+});
+// Keys released while the window is unfocused never send keyup: forget them, or WASD keeps panning on return.
+window.addEventListener('blur', () => {
+  keysPressed.clear();
+  cancelPointerGestures(true);
+  minimapDragging = false;
 });
 
 // Initial HUD Sync & 60 FPS Game Loop
@@ -2016,6 +2091,10 @@ function tick(now: number): void {
     if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
     const lookAt = cameraLookTarget(cam);
     dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, ux.flags, now / 1000, dt, lookAt.x, lookAt.z);
+    if (ux.flags.transit || transitOverlay) {
+      if (!transitOverlay) transitOverlay = new TransitLineOverlay3D(r3.scene);
+      transitOverlay.update(state, getTerrainMeshCache(), Boolean(ux.flags.transit), now / 1000);
+    }
     buildingHighlight?.update(nowPerf);
     if (inspectedBuilding) {
       const bt = state.tiles[inspectedBuilding.y]?.[inspectedBuilding.x];

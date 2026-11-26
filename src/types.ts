@@ -78,6 +78,14 @@ export interface ElevatedDeckState {
   interchangeId?: number;
   isRamp?: boolean;
   rampConnectDir?: CardinalDir8;
+  /** AD9 el-rail ramps (sim/elRailRamps.ts): ramp length in tiles and this tile's step (0 = low end). */
+  rampLen?: 1 | 2;
+  rampStep?: 0 | 1;
+  /**
+   * AD9 el-rail ramps: what the tile was before the fix-up sloped it. 'viaduct' = a player-built deck tile (it
+   * reverts to level deck, never disappears); 'ground' = plain ground track (the deck is removed again).
+   */
+  rampOrigin?: 'ground' | 'viaduct';
 }
 
 export interface MountainTunnelTube {
@@ -312,6 +320,8 @@ export interface DistrictPolicies {
   ecoDistrict: boolean;
   freeTransitPass: boolean;
   taxRelief: boolean;
+  historicPreservation?: boolean;
+  inclusionaryZoning?: boolean;
 }
 
 export type DistrictArchTheme =
@@ -333,6 +343,8 @@ export interface CityDistrict {
   policies: DistrictPolicies;
   archTheme?: DistrictArchTheme;
   congestionTier?: CongestionPricingTier;
+  /** `totalTicks` until which an Urban Renewal Grant shields this district from new blight. */
+  renewalUntilTick?: number;
 }
 
 export interface TransitLine {
@@ -458,6 +470,11 @@ export interface Tile {
   elevatedDeck?: ElevatedDeckState;
   tunnelTube?: MountainTunnelTube;
   manualStopKind?: 'bus' | 'tram';
+  /**
+   * AD9: derived each evaluateCitySystems pass (not saved): which road neighbours (N=1, E=2, S=4, W=8) a tram line's
+   * route continues to from this tile. The 3D road builder lays tram track and overhead wire along these arms.
+   */
+  tramRouteMask?: number;
   tollFee?: 1 | 2 | 4;
   tollRevenue?: number;
   roadCondition?: number;
@@ -468,6 +485,9 @@ export interface Tile {
   roadWithin4?: boolean;
   hasWaterfall?: boolean;
   stockout?: boolean;
+  builtYear?: number;
+  blightLevel?: number;
+  floodTimer?: number;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -609,6 +629,8 @@ export interface BilateralStanding {
   borderSmogSpillover: number;
   embargoActive: boolean;
   sisterCityCompact: boolean;
+  sanctionActive?: boolean;
+  envoyCooldown?: number;
   driverSummary: string;
 }
 
@@ -697,6 +719,105 @@ export interface SpatialSupplyChainReport {
   logisticsHubBonusPct: number;
   spatialSupplyMult: number;
   districtStatuses: DistrictSupplyStatus[];
+}
+
+export type NeighborhoodStatus =
+  | 'balanced'
+  | 'heritage_quarter'
+  | 'gentrifying'
+  | 'affordability_squeeze'
+  | 'blighted';
+
+export interface DistrictNeighborhoodReport {
+  districtId: number;
+  districtName: string;
+  status: NeighborhoodStatus;
+  avgBuildingAgeYears: number;
+  heritageScore: number;
+  historicLotCount: number;
+  blightPct: number;
+  affordabilityPct: number;
+  tourismHeritageMult: number;
+  laborStaffingMult: number;
+}
+
+export interface NeighborhoodCivReport {
+  civId: number;
+  avgBuildingAgeYears: number;
+  heritageScore: number;
+  historicLotCount: number;
+  blightPct: number;
+  affordabilityPct: number;
+  tourismHeritageMult: number;
+  laborStaffingMult: number;
+  districtReports: DistrictNeighborhoodReport[];
+}
+
+export type EmergencyResponseMode =
+  | 'standby'
+  | 'flood_mobilization'
+  | 'quarantine_protocol'
+  | 'fire_brigade_surge';
+
+export interface HazardResilienceReport {
+  civId: number;
+  emergencyMode: EmergencyResponseMode;
+  floodResiliencePct: number;
+  seawallProtectedTiles: number;
+  vulnerableLowlandTiles: number;
+  activeFloodedTiles: number;
+  epidemicRiskPct: number;
+  activePlagueTiles: number;
+  substationOutageTicks: number;
+  mobilizationUpkeepGold: number;
+}
+
+export interface TaxPolicy {
+  residentialTaxPct: number;
+  commercialTaxPct: number;
+  industrialTaxPct: number;
+  landValueTaxPct: number;
+}
+
+export type MacroCycleKind =
+  | 'balanced_growth'
+  | 'maritime_boom'
+  | 'materials_shortage'
+  | 'tech_renaissance'
+  | 'harvest_bounty'
+  | 'credit_crunch';
+
+export interface MacroCycleState {
+  current: MacroCycleKind;
+  nextForecast: MacroCycleKind;
+  remainingTicks: number;
+  totalTicks: number;
+  bondRateDeltaPct: number;
+  seaportGoldMult: number;
+  officeGoldMult: number;
+  harvestMult: number;
+  buildMaterialCostMult: number;
+  headline: string;
+}
+
+export type EnvoyMissionKind =
+  | 'broker_rival_truce'
+  | 'recruit_master_scholars'
+  | 'counter_tariff_compact'
+  | 'recon_frontier';
+
+export type ColonyCharterKind =
+  | 'balanced_ward'
+  | 'breadbasket'
+  | 'mining_colony'
+  | 'free_port'
+  | 'frontier_garrison'
+  | 'scholarly_abbey';
+
+export interface ColonyCharterAssignment {
+  key: string;
+  kind: ColonyCharterKind;
+  label: string;
 }
 
 export type WarfarePacingMode = 'peaceful_builder' | 'dynamic_tension' | 'mythic_trials';
@@ -869,7 +990,7 @@ export interface NewsHeadline {
   text: string;
   severity: 'info' | 'good' | 'warn' | 'urgent' | 'deal';
   focusTile?: Coord;
-  actionKind?: 'petition' | 'route_query' | 'city_hall';
+  actionKind?: 'petition' | 'route_query' | 'city_hall' | 'peace';
 }
 
 export type BusinessDealId =
@@ -1003,6 +1124,18 @@ export interface Civilization {
   gridPriorityMode?: GridPriorityMode;
   utilityPeakReport?: UtilityPeakReport;
   supplyChainReport?: SpatialSupplyChainReport;
+  neighborhoodReport?: NeighborhoodCivReport;
+  emergencyMode?: EmergencyResponseMode;
+  hazardReport?: HazardResilienceReport;
+  substationOutageTicks?: number;
+  /** Transit-contagion spreads in the civ's current outbreak (disasters.ts). 0 = no outbreak running. */
+  contagionOutbreakSpreads?: number;
+  /** Ticks before a new transit-contagion outbreak can start after the last one burned out. */
+  contagionCooldownTicks?: number;
+  taxPolicy?: TaxPolicy;
+  reserveFundGold?: number;
+  envoyPrestigeCount?: number;
+  colonyCharters?: Record<string, ColonyCharterKind>;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
 }
@@ -1020,6 +1153,24 @@ export interface AiWarRecord {
   enemyStartStrength: number;
   startCities: number;
   enemyStartCities: number;
+  /** Player peace offers only: number of times the player has refused this AI's offer in this war. */
+  peaceRefusals?: number;
+  /** Player peace offers only: no new offer before this world tick (set when the player refuses). */
+  peaceRefusedUntil?: number;
+}
+
+/** A computer civ at war with the player asks for peace (or is spent). Pending until accepted, refused or expired. */
+export interface PeaceOffer {
+  id: number;
+  /** The AI civ making the offer. */
+  fromCivId: number;
+  /** 'sues': it is losing badly and pays an indemnity. 'exhausted': both sides are spent, no payment. */
+  kind: 'sues' | 'exhausted';
+  /** Gold the AI hands over on acceptance (0 for 'exhausted'). */
+  indemnity: number;
+  createdTick: number;
+  /** World tick at which an unanswered offer is accepted automatically. */
+  expiresTick: number;
 }
 
 export interface AiRivalryState {
@@ -1029,6 +1180,40 @@ export interface AiRivalryState {
   wars: Record<number, AiWarRecord>;
   /** World tick before which this civ will not declare war on that civ again (post-treaty truce). */
   truceUntil: Record<number, number>;
+  /** The sea invasion in progress, if any (see sim/aiNaval.ts). Absent on old saves. */
+  naval?: AiNavalVoyage;
+  /** No new sea invasion is planned before this world tick (after a failed or finished one). */
+  navalCooldownUntil?: number;
+}
+
+/** Stages of a computer civ's sea invasion: gather at the port, cross the water, fight ashore, sail home. */
+export type AiNavalPhase = 'muster' | 'sailing' | 'ashore' | 'returning';
+
+/** A computer civ's sea invasion (one at a time), saved with the civ in {@link AiRivalryState.naval}. */
+export interface AiNavalVoyage {
+  enemyId: number;
+  phase: AiNavalPhase;
+  /** World tick the voyage was planned / the current phase began. */
+  startTick: number;
+  phaseTick: number;
+  /** Own port (dock, seaport or sea fort) the army gathers at, and the navigable water next to it. */
+  port: Coord;
+  homeWater: Coord;
+  /** True when `port` is a stretch of the civ's own coast (its ports face other waters). */
+  fromCoast?: boolean;
+  /** Free land tile the army comes ashore on, the water next to it, and the enemy town hall it marches on. */
+  landing: Coord;
+  landingWater: Coord;
+  target: Coord;
+  /** Water route length (tiles) from the port to the landing when it was planned. */
+  seaTiles: number;
+  /** Ships of the fleet (carriers and escorts) and the troops of the expedition. */
+  shipIds: number[];
+  troopIds: number[];
+  /** How many troops went aboard (0 until the fleet sails). */
+  boardedCount: number;
+  /** True once the player has been warned about this fleet. */
+  warned: boolean;
 }
 
 export type UnitRole =
@@ -1099,6 +1284,8 @@ export interface UnitAgent {
   lineId?: string;
   routeWaypointIdx?: number;
   routeDir?: 1 | -1;
+  /** Id of the ship this land unit is riding on (computer civ sea invasions, sim/aiNaval.ts). */
+  embarkedOn?: number;
 }
 
 export type WeatherType = 'rain' | 'storm' | 'solar_blessing' | 'tornado';
@@ -1113,6 +1300,8 @@ export interface WeatherCell {
   radius: number;
   duration: number;
   maxDuration: number;
+  /** Natural storms (disasters.ts) end at this `totalTicks`, so they also expire in headless tick-only runs. */
+  expiresAtTick?: number;
 }
 
 export type EffectType =
@@ -1186,7 +1375,12 @@ export interface ChronicleEntry {
 }
 
 export interface HistorySample {
+  /** Calendar year when sampled (a label; samples are taken every 12 ticks on the pace clock, see sim/calendar.ts). */
   year: number;
+  /** Calendar month (1..12) when sampled. Missing on saves from before calendar pacing. */
+  month?: number;
+  /** `totalTicks` when sampled. Missing on saves from before calendar pacing. */
+  tick?: number;
   totalPop: number;
   chosenPop: number;
   faith: number;
@@ -1237,6 +1431,11 @@ export interface WorldSnapshot {
   year: number;
   month: number;
   totalTicks: number;
+  /** Calendar pacing (sim/calendar.ts). All four are missing on older saves; see restoreFromSnapshot. */
+  yearLengthTicks?: number;
+  calendarTick?: number;
+  paceYear?: number;
+  paceMonth?: number;
   faith: number;
   maxFaith: number;
   infiniteMana: boolean;
@@ -1269,6 +1468,7 @@ export interface WorldSnapshot {
   activeBridgeKind?: BridgeKind;
   autoApproveTunnels?: boolean;
   pendingPetition?: AdvisorPetition | null;
+  pendingPeaceOffer?: PeaceOffer | null;
   activeScenario?: ActiveScenarioState | null;
   activeRegionalBid?: ActiveRegionalBid | null;
   warfarePacingMode?: WarfarePacingMode;
@@ -1277,16 +1477,38 @@ export interface WorldSnapshot {
   lastScoutResolvedTick?: number;
   lastInvasionEndTick?: number;
   crisisSettings?: CrisisSettings;
+  macroCycle?: MacroCycleState;
   commuteStatsByCiv?: Record<number, CommuteStats>;
   history: HistorySample[];
 }
 
 export interface WorldContext {
   worldName: string;
+  /**
+   * Visible calendar year: the date on the HUD. **Slow**: one year every `yearLengthTicks` ticks, ~90 min at 1× by
+   * default (sim/calendar.ts). Read it only for date labels and seasonal logic. A rule written in elapsed years
+   * ("after 5 years", "a 2-year cooldown", building age) must read `paceYear`: on this clock it would take ~333× longer
+   * than intended. Tests run on a 12-tick year where the two clocks are equal, so they cannot catch that mistake;
+   * `src/__tests__/calendarClockGuard.test.ts` fails on any new `ctx.year` / `.month` read under src/sim instead.
+   */
   year: number;
+  /** Visible calendar month 1..12 (slow, like `year`): labels and seasons only. Elapsed-time rules use `paceMonth`. */
   month: number;
   totalTicks: number;
   season: Season;
+  /**
+   * Pace-clock year: advances every 12 macro ticks (`CLASSIC_YEAR_TICKS`) whatever the calendar length, like the old
+   * calendar year. **This is the clock for gameplay**: every rule written in years (raid gates, deal cooldowns,
+   * scenario deadlines, building age, year-stamped ids) reads this, not `year`. Not shown to players as a date; to
+   * describe a span in words use `describeCalendarSpan` / `formatTicksAsRealTime`.
+   */
+  paceYear: number;
+  /** Pace-clock month 1..12 (one per tick). */
+  paceMonth: number;
+  /** Macro ticks per visible calendar year (player setting; 12 = classic). */
+  yearLengthTicks: number;
+  /** Tick offset within the visible calendar year, 0..yearLengthTicks-1. */
+  calendarTick: number;
   faith: number;
   maxFaith: number;
   infiniteMana: boolean;
@@ -1316,6 +1538,7 @@ export interface WorldContext {
   activeDilemma?: CivicDilemma | null;
   resolvedDilemmaIds?: string[];
   pendingPetition?: AdvisorPetition | null;
+  pendingPeaceOffer?: PeaceOffer | null;
   activeScenario?: ActiveScenarioState | null;
   activeRegionalBid?: ActiveRegionalBid | null;
   warfarePacingMode?: WarfarePacingMode;
@@ -1324,6 +1547,7 @@ export interface WorldContext {
   lastScoutResolvedTick?: number;
   lastInvasionEndTick?: number;
   crisisSettings?: CrisisSettings;
+  macroCycle?: MacroCycleState;
   newsFeed?: NewsHeadline[];
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   commuteStatsByCiv?: Map<number, CommuteStats>;

@@ -42,6 +42,8 @@ import {
   type MegaWonderId,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
+import { formatCalendarDate } from '../sim/calendar.ts';
+import { scenarioTimeLeftLabel } from '../sim/scenarios.ts';
 import {
   SMART_CATEGORIES,
   getSmartCategoryForTool,
@@ -275,7 +277,8 @@ export class HudView {
       this.getBuildToolbarBtn(tid) ??
       document.querySelector<HTMLButtonElement>(`#build-toolbar button[data-tool="${tid}"]`);
     if (toolBtn && typeof toolBtn.click === 'function') {
-      toolBtn.click();
+      // A toolbar click on the active tool now turns it off: Quick Find / Smart Fix only ever select, so skip it.
+      if (toolBtn.getAttribute?.('aria-pressed') !== 'true') toolBtn.click();
       return true;
     }
     return false;
@@ -455,7 +458,7 @@ export class HudView {
     if (tool === 'civ_road' && state) {
       const styleDef = ROAD_STYLE_DEFS[state.activeRoadStyle];
       this.bannerToolName.textContent = `${styleDef.icon} ${styleDef.label}`;
-      this.bannerToolDesc.textContent = `${styleDef.summary} (R: Flip Bend · Shift+Drag: Block Ring · [ / ] cycles · Builds over lots, Rail & Hills)`;
+      this.bannerToolDesc.textContent = `${styleDef.summary} (R: Flip Bend · Shift+Drag: Straight · Alt+Drag: Block Ring · [ / ] cycles · Builds over lots, Rail & Hills)`;
       this.syncRoadAutoZoneSelection(state.roadAutoZone);
       this.announce(`Selected ${styleDef.label}`);
       return;
@@ -603,7 +606,7 @@ export class HudView {
       ? `🏅 WON (${(sc.medal ?? 'gold').toUpperCase()})`
       : sc.failed
         ? '❌ Deadline Expired'
-        : `⏳ Yr ${state.year}/${sc.deadlineYear}`;
+        : `⏳ ${scenarioTimeLeftLabel(state, sc)}`;
     const rows = sc.objectives
       .map(
         (o) =>
@@ -859,7 +862,7 @@ export class HudView {
     const eraDef = ERA_DEFS[chosen.era];
 
     this.cityNameLabel.textContent = state.worldName;
-    this.dateLabel.textContent = `Yr ${state.year} · ${state.season}`;
+    this.dateLabel.textContent = formatCalendarDate(state.year, state.month);
     this.rushPhaseBadge.textContent = `${rush.icon} ${rush.label}`;
     this.eraBadge.textContent = eraDef.shortName;
 

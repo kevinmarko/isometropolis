@@ -53,6 +53,7 @@ export function computeCreditRating(
   const health = civ.health;
   let score = 70 + Math.min(25, taxIncome * 0.9) + (health - 65) * 0.4;
   if (civ.gold < 15) score -= 25;
+  score += Math.min(12, Math.floor(Math.max(0, civ.reserveFundGold ?? 0) / 80));
   score -= totalDebt * 0.015;
   score -= bonds.length * 6;
   score -= missedTotal * 14;
@@ -61,6 +62,20 @@ export function computeCreditRating(
   if (score >= 60) return 'A';
   if (score >= 42) return 'BBB';
   return 'Junk';
+}
+
+export function getEffectiveBondInterestPct(
+  ctx: Pick<WorldContext, 'macroCycle'> | undefined,
+  civ: Civilization,
+  tier: MunicipalBond['tier'],
+  sys?: CitySystemsReport
+): number {
+  const def = BOND_TIERS[tier];
+  const rating = computeCreditRating(civ, sys);
+  const rateBump =
+    rating === 'AAA' ? -1 : rating === 'AA' ? 0 : rating === 'A' ? 2 : rating === 'BBB' ? 4 : 6;
+  const macroDelta = ctx?.macroCycle?.bondRateDeltaPct ?? 0;
+  return Math.max(3, def.interestRatePct + rateBump + macroDelta);
 }
 
 export function getTotalBondDebt(civ: Civilization): number {
@@ -89,13 +104,12 @@ export function issueBond(
   if (rating === 'Junk') {
     return { ok: false, reason: 'Credit rating is Junk — raise treasury reserves or health before issuing debt.' };
   }
-  const rateBump = rating === 'AAA' ? -1 : rating === 'AA' ? 0 : rating === 'A' ? 2 : 4;
-  const effRate = Math.max(4, def.interestRatePct + rateBump);
+  const effRate = getEffectiveBondInterestPct(ctx, civ, tier, sys);
   const totalRepay = def.principal * (1 + effRate / 100);
   const paymentPerTick = Number((totalRepay / def.totalTicks).toFixed(2));
 
   const bond: MunicipalBond = {
-    id: `bond-${tier}-${ctx.year}-${ctx.nextId()}`,
+    id: `bond-${tier}-${ctx.paceYear}-${ctx.nextId()}`,
     tier,
     label: def.label,
     principal: def.principal,
@@ -113,6 +127,148 @@ export function issueBond(
     civ.capital ?? undefined
   );
   return { ok: true, bond };
+}
+
+export function canRefinanceBond(
+  ctx: WorldContext,
+  bond: MunicipalBond,
+  civ: Civilization,
+  sys?: CitySystemsReport
+): {
+  ok: boolean;
+  newRatePct: number;
+  closingFeeGold: number;
+  newPaymentPerTick: number;
+  savingsPerTick: number;
+  reason?: string;
+} {
+  const rating = computeCreditRating(civ, sys);
+  const newRatePct = getEffectiveBondInterestPct(ctx, civ, bond.tier, sys);
+  const remainingRatio = bond.remainingTicks / Math.max(1, bond.totalTicks);
+  const remainingPrincipal = bond.principal * remainingRatio;
+  const closingFeeGold = Math.max(5, Math.round(remainingPrincipal * 0.03));
+  const newPaymentPerTick =
+    bond.remainingTicks > 0
+      ? Number(((remainingPrincipal * (1 + newRatePct / 100)) / bond.remainingTicks).toFixed(2))
+      : 0;
+  const savingsPerTick = Number(Math.max(0, bond.paymentPerTick - newPaymentPerTick).toFixed(2));
+
+  if (!civ || !civ.isAlive) {
+    return {
+      ok: false,
+      newRatePct,
+      closingFeeGold,
+      newPaymentPerTick,
+      savingsPerTick,
+      reason: 'No active civilization found.',
+    };
+  }
+  if ((bond.arrears ?? 0) > 0) {
+    return {
+      ok: false,
+      newRatePct,
+      closingFeeGold,
+      newPaymentPerTick,
+      savingsPerTick,
+      reason: 'Clear bond arrears before refinancing.',
+    };
+  }
+  if (bond.remainingTicks < 8) {
+    return {
+      ok: false,
+      newRatePct,
+      closingFeeGold,
+      newPaymentPerTick,
+      savingsPerTick,
+      reason: 'Bond must have at least 8 remaining ticks to refinance.',
+    };
+  }
+  if (rating === 'Junk') {
+    return {
+      ok: false,
+      newRatePct,
+      closingFeeGold,
+      newPaymentPerTick,
+      savingsPerTick,
+      reason: 'Credit rating is Junk — raise treasury reserves or health before refinancing.',
+    };
+  }
+  if (newRatePct > bond.interestRatePct - 2) {
+    return {
+      ok: false,
+      newRatePct,
+      closingFeeGold,
+      newPaymentPerTick,
+      savingsPerTick,
+      reason: `Refinancing requires at least a 2% rate reduction (current ${bond.interestRatePct}%, offered ${newRatePct}%).`,
+    };
+  }
+  if (!ctx.infiniteMana && civ.gold < closingFeeGold) {
+    return {
+      ok: false,
+      newRatePct,
+      closingFeeGold,
+      newPaymentPerTick,
+      savingsPerTick,
+      reason: `Need ${closingFeeGold}🪙 closing fee to refinance ${bond.label}.`,
+    };
+  }
+  return {
+    ok: true,
+    newRatePct,
+    closingFeeGold,
+    newPaymentPerTick,
+    savingsPerTick,
+  };
+}
+
+export function refinanceBond(
+  ctx: WorldContext,
+  bondId: string,
+  sys?: CitySystemsReport
+): {
+  ok: boolean;
+  newRatePct?: number;
+  closingFeeGold?: number;
+  savingsPerTick?: number;
+  reason?: string;
+} {
+  const civ = ctx.getCiv(ctx.chosenCivId);
+  if (!civ || !civ.bonds) {
+    return { ok: false, reason: 'Bond not found.' };
+  }
+  const bond = civ.bonds.find((b) => b.id === bondId);
+  if (!bond) {
+    return { ok: false, reason: 'Bond not found.' };
+  }
+  const check = canRefinanceBond(ctx, bond, civ, sys);
+  if (!check.ok) {
+    return {
+      ok: false,
+      newRatePct: check.newRatePct,
+      closingFeeGold: check.closingFeeGold,
+      savingsPerTick: check.savingsPerTick,
+      reason: check.reason,
+    };
+  }
+  if (!ctx.infiniteMana) {
+    civ.gold = Math.max(0, Number((civ.gold - check.closingFeeGold).toFixed(2)));
+  }
+  const prevRate = bond.interestRatePct;
+  bond.interestRatePct = check.newRatePct;
+  bond.paymentPerTick = check.newPaymentPerTick;
+  civ.creditRating = computeCreditRating(civ, sys);
+  ctx.addChronicle(
+    `Refinanced ${bond.label} from ${prevRate}% to ${check.newRatePct}% (-${check.savingsPerTick}🪙/t · ${check.closingFeeGold}🪙 fee).`,
+    'good',
+    civ.capital ?? undefined
+  );
+  return {
+    ok: true,
+    newRatePct: check.newRatePct,
+    closingFeeGold: check.closingFeeGold,
+    savingsPerTick: check.savingsPerTick,
+  };
 }
 
 export function payoffBond(ctx: WorldContext, bondId: string): { ok: boolean; reason?: string } {

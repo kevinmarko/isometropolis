@@ -134,6 +134,7 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + (t.breached ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.blockaded ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.manualStopKind === 'tram' ? 2 : t.manualStopKind === 'bus' ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + ((t.tramRouteMask ?? 0) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.roadCondition ?? 100) < 60 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.waterPipe ? 1 : 0)) | 0;
   if (t.multiTileOrigin) {
@@ -151,6 +152,7 @@ export function tileSig(t: Tile): number {
     h = (Math.imul(h, 31) + ((ed.partnerOffset?.x ?? 0) | 0)) | 0;
     h = (Math.imul(h, 31) + ((ed.partnerOffset?.y ?? 0) | 0)) | 0;
     h = (Math.imul(h, 31) + ((ed.interchangeId ?? -1) | 0)) | 0;
+    h = (Math.imul(h, 31) + (ed.rampLen ?? 0) * 3 + (ed.rampStep ?? 0)) | 0;
   }
   if (t.tunnelTube) {
     const tt = t.tunnelTube;
@@ -529,7 +531,10 @@ interface PendingChunkJob {
 export interface DirtyChunkSyncState {
   lastDirtyVersion: number;
   lastFullDirtyVersion: number;
+  /** How many entries of `dirtyTileCoords` were read last time. */
   lastDirtyArrLen: number;
+  /** `dirtyTileSeqBase` when last read (WorldState.dirtyTileCoords); omitted means "unchanged since". */
+  lastDirtySeqBase?: number;
 }
 
 export function collectChunksToEnqueueOnDirty(
@@ -537,24 +542,30 @@ export function collectChunksToEnqueueOnDirty(
   state: Pick<
     WorldState,
     'tiles' | 'renderDirtyVersion' | 'renderFullDirtyVersion' | 'dirtyTileCoords' | 'dirtyTileOverflow'
-  >,
+  > & { dirtyTileSeqBase?: number },
   chunkSigs: ReadonlyArray<number>
 ): { chunks: number[]; fullScan: boolean } {
   if (state.renderDirtyVersion === sync.lastDirtyVersion) {
     return { chunks: [], fullScan: false };
   }
   const prevLen = sync.lastDirtyArrLen;
+  const len = state.dirtyTileCoords.length;
+  const base = state.dirtyTileSeqBase ?? 0;
+  const prevBase = sync.lastDirtySeqBase ?? base;
   const fullVer = state.renderFullDirtyVersion ?? 0;
   const fullDirtyChanged = fullVer !== sync.lastFullDirtyVersion;
-  const arrShrank = state.dirtyTileCoords.length < prevLen;
-  const overflowed = Boolean(state.dirtyTileOverflow) || state.dirtyTileCoords.length >= 512;
+  // First unread entry. The list may have been trimmed since the last read: that is fine when the trim removed
+  // exactly the entries already read; otherwise entries were missed (-1) and only a full scan is safe.
+  const start = base === prevBase ? (len < prevLen ? -1 : prevLen) : prevBase + prevLen === base ? 0 : -1;
+  const overflowed = Boolean(state.dirtyTileOverflow) || len >= 512;
 
   sync.lastDirtyVersion = state.renderDirtyVersion;
   sync.lastFullDirtyVersion = fullVer;
-  sync.lastDirtyArrLen = state.dirtyTileCoords.length;
+  sync.lastDirtyArrLen = len;
+  sync.lastDirtySeqBase = base;
 
   const chunks: number[] = [];
-  if (fullDirtyChanged || arrShrank || overflowed || state.dirtyTileCoords.length === prevLen) {
+  if (fullDirtyChanged || start < 0 || overflowed || len === start) {
     for (let i = 0; i < chunkSigs.length; i++) {
       const cx = i % CHUNKS_PER_SIDE;
       const cy = Math.floor(i / CHUNKS_PER_SIDE);
@@ -566,7 +577,7 @@ export function collectChunksToEnqueueOnDirty(
   }
 
   const seen = new Set<number>();
-  for (let k = prevLen; k < state.dirtyTileCoords.length; k++) {
+  for (let k = start; k < len; k++) {
     const packed = state.dirtyTileCoords[k];
     const tx = packed % MAP_SIZE;
     const ty = Math.floor(packed / MAP_SIZE);
@@ -1536,6 +1547,7 @@ void main() {
       this.dirtySync.lastDirtyVersion = -1;
       this.dirtySync.lastFullDirtyVersion = -1;
       this.dirtySync.lastDirtyArrLen = 0;
+      this.dirtySync.lastDirtySeqBase = undefined;
       this.scanCursor = 0;
     }
     // Scenic streams re-traced during an earlier chunk build: rebuild every other chunk whose share changed.
@@ -1575,9 +1587,12 @@ void main() {
         });
       }
       if (this.dirtySync.lastDirtyVersion === -1) {
+        // Every chunk is about to be built from the current tiles, so the pending dirty entries are already covered.
+        state.trimRenderDirtyTiles();
         this.dirtySync.lastDirtyVersion = state.renderDirtyVersion;
         this.dirtySync.lastFullDirtyVersion = state.renderFullDirtyVersion;
-        this.dirtySync.lastDirtyArrLen = state.dirtyTileCoords.length;
+        this.dirtySync.lastDirtyArrLen = 0;
+        this.dirtySync.lastDirtySeqBase = state.dirtyTileSeqBase;
       }
       if (rebuilt > 0) {
         this.lastBuildMs = performance.now() - t0;
@@ -1595,6 +1610,10 @@ void main() {
         state,
         this.chunkSigs
       );
+      // Consumed: empty the list so it never fills up (it used to be cleared only on a season change).
+      state.trimRenderDirtyTiles();
+      this.dirtySync.lastDirtyArrLen = 0;
+      this.dirtySync.lastDirtySeqBase = state.dirtyTileSeqBase;
       for (const idx of chunks) {
         const cx = idx % CHUNKS_PER_SIDE;
         const cy = Math.floor(idx / CHUNKS_PER_SIDE);
@@ -1842,6 +1861,7 @@ void main() {
       {
         camera: this.camera, target, halfW, halfH, zoom: cam.zoom, dpr: this.renderer.getPixelRatio(), dayTime,
         nightFactor: nf, timeSec: opts.timeSec, season: opts.seasonOverride ?? state.season, weather: state.weather,
+        yearFrac: opts.seasonOverride || typeof state.getYearFraction !== 'function' ? undefined : state.getYearFraction(),
       },
       this.grade?.uniforms
     );

@@ -12,15 +12,29 @@
  * combat code in units.ts. Wars end by treaty when exhaustion reaches 100, when the AI is losing badly (it sues for
  * peace), or, between two AI civs, with the loser kneeling as a vassal after a decisive defeat.
  *
+ * When no land route links the two realms, a civ with a port can still go to war by sea: the field army gathers at
+ * the port, rides across on its warships (plus transports bought with Gold), lands near the enemy's nearest town hall
+ * and then fights on with the same land campaign code. See aiNaval.ts.
+ *
  * Persistent state lives in `Civilization.aiRivalry` (saved with the civ); route caches and army bookkeeping are
  * transient and rebuilt on demand.
  *
  * Entry point: {@link stepAiRivalryForCiv}, called once per civ per world tick from the diplomacy step in civAi.ts.
  */
 import { isCombatUnitRole } from './constants.ts';
-import { isRoadPassable } from './maritime.ts';
+import {
+  abandonSeaInvasion,
+  cloneAiNavalVoyage,
+  navalAbroadIds,
+  planSeaInvasion,
+  startSeaInvasion,
+  stepAiNaval,
+  type SeaRoute,
+} from './aiNaval.ts';
+import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { subjugateVassal } from './warfare.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { CLASSIC_YEAR_TICKS, describeCalendarSpan } from './calendar.ts';
 import {
   AiRivalryState,
   AiWarRecord,
@@ -113,6 +127,20 @@ export const AI_RIVALRY_CFG = {
   decisiveEnemyStrengthRatio: 0.2,
   decisiveMinWarTicks: 30,
 
+  // ---- Peace offers to the player (the player answers; AI-vs-AI peace is automatic) ----
+  /** An unanswered offer is accepted automatically after this many world ticks (the old automatic behaviour). */
+  peaceOfferExpiryTicks: 40,
+  /** After a refusal the AI does not offer again for this many ticks. */
+  peaceRefuseCooldown: 25,
+  /** A refusal drops the AI's exhaustion to this value, so it needs time to wear down again. */
+  peaceRefusedExhaustion: 60,
+  /** Indemnity paid by a suing AI: base + per year of war, scaled up by 50% per earlier refusal, capped by its purse. */
+  indemnityBase: 150,
+  indemnityPerYear: 60,
+  indemnityMaxPurseShare: 0.5,
+  /** Refusals after which a still-losing AI submits as the player's vassal instead of asking again. */
+  maxPeaceRefusals: 3,
+
   // ---- Campaigns ----
   /** Share of land combat units sent into the field by doctrine; at least `minHomeGuard` stay home. */
   fieldShare: { conquest: 0.8, balanced: 0.7, peaceful: 0.5 } as Record<CivDoctrine, number>,
@@ -203,14 +231,23 @@ export function cloneAiRivalryState(raw: unknown): AiRivalryState | undefined {
         enemyStartStrength: Math.max(0, finiteOr(w.enemyStartStrength, 0)),
         startCities: Math.max(0, Math.floor(finiteOr(w.startCities, 0))),
         enemyStartCities: Math.max(0, Math.floor(finiteOr(w.enemyStartCities, 0))),
+        ...(w.peaceRefusals !== undefined ? { peaceRefusals: Math.max(0, Math.floor(finiteOr(w.peaceRefusals, 0))) } : {}),
+        ...(w.peaceRefusedUntil !== undefined ? { peaceRefusedUntil: finiteOr(w.peaceRefusedUntil, 0) } : {}),
       };
     }
   }
-  return {
+  const out: AiRivalryState = {
     tension: cloneNumberRecord(src.tension, 0, 100),
     wars,
     truceUntil: cloneNumberRecord(src.truceUntil, 0, Number.MAX_SAFE_INTEGER),
   };
+  // Sea invasion fields are optional and only written when present, so old saves round-trip unchanged.
+  const naval = cloneAiNavalVoyage(src.naval);
+  if (naval) out.naval = naval;
+  if (typeof src.navalCooldownUntil === 'number' && Number.isFinite(src.navalCooldownUntil)) {
+    out.navalCooldownUntil = Math.max(0, src.navalCooldownUntil);
+  }
+  return out;
 }
 
 // ============================================================================
@@ -261,6 +298,11 @@ function computeMilitary(ctx: WorldContext): Map<number, CivMilitary> {
   }
   for (const m of out.values()) m.land.sort((a, b) => a.id - b.id);
   return out;
+}
+
+/** Living land units of a civ that can join a field army this tick, in id order (shared; do not mutate). */
+export function getCivFieldUnits(ctx: WorldContext, civId: number): UnitAgent[] {
+  return getTickCache(ctx).military.get(civId)?.land ?? [];
 }
 
 /** Military strength of one civ this tick (sum of weighted unit power). */
@@ -314,7 +356,7 @@ function getBorderContacts(ctx: WorldContext): Map<string, number> {
   return contacts;
 }
 
-function civCities(civ: Civilization): Coord[] {
+export function civCities(civ: Civilization): Coord[] {
   if (civ.cities.length > 0) return civ.cities;
   return civ.capital ? [civ.capital] : [];
 }
@@ -435,13 +477,13 @@ export function evaluateTension(ctx: WorldContext, civ: Civilization): Map<numbe
 // Routes (BFS distance field toward a target town hall)
 // ============================================================================
 
-function isPassableLandTile(t: Tile): boolean {
+export function isPassableLandTile(t: Tile): boolean {
   if (t.terrain === 'lava' || t.structure === 'canal') return false;
   if (t.elevation === 0 && !isRoadPassable(t) && t.structure !== 'sea_fort') return false;
   return true;
 }
 
-interface RouteField {
+export interface RouteField {
   targetX: number;
   targetY: number;
   builtTick: number;
@@ -450,18 +492,22 @@ interface RouteField {
   pass: Uint8Array;
 }
 
-/** BFS (4-connected) land distance from every tile to the tile next to (tx, ty); -1 where unreachable. */
-export function buildRouteField(ctx: WorldContext, tx: number, ty: number): RouteField {
+/**
+ * BFS (4-connected) distance from every tile to the tile next to (tx, ty); -1 where unreachable. `mode` picks the
+ * terrain: 'land' for marching armies, 'water' (navigable water) for fleets.
+ */
+export function buildRouteField(ctx: WorldContext, tx: number, ty: number, mode: 'land' | 'water' = 'land'): RouteField {
   const N = MAP_SIZE * MAP_SIZE;
   const dist = new Int32Array(N).fill(-1);
   const pass = new Uint8Array(N);
   const tiles = ctx.tiles;
+  const passable = mode === 'water' ? isNavigableWater : isPassableLandTile;
   for (let y = 0; y < MAP_SIZE; y++) {
     const row = tiles[y];
     if (!row) continue;
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
-      if (t && isPassableLandTile(t)) pass[y * MAP_SIZE + x] = 1;
+      if (t && passable(t)) pass[y * MAP_SIZE + x] = 1;
     }
   }
   const queue = new Int32Array(N);
@@ -591,7 +637,7 @@ export function pickRouteWaypoint(field: RouteField, ux: number, uy: number, loo
   return path[0] ?? null;
 }
 
-function capitalReachable(field: RouteField, civ: Civilization): boolean {
+export function capitalReachable(field: RouteField, civ: Civilization): boolean {
   const home = civ.capital ?? civ.cities[0];
   if (!home) return false;
   return routeDistanceAt(field, home.x + 0.5, home.y + 0.5) >= 0;
@@ -617,13 +663,20 @@ interface WorldCampaigns {
   byCiv: Map<number, CampaignState>;
   /** "civId:targetId" -> tick until which the target is known to be out of land reach. */
   unreachableUntil: Map<string, number>;
+  /**
+   * "civId:targetId" -> tick until which the target is known to have no land route (cached BFS verdict, so the
+   * second and later war candidates of an evaluation do not rebuild a route field each time).
+   */
+  landUnreachableUntil: Map<string, number>;
 }
+/** Counters for tests: how many land route fields `considerDeclaration` has built. */
+export const aiRivalryPerf = { landRouteFields: 0 };
 const campaignsByWorld = new WeakMap<WorldContext, WorldCampaigns>();
 
 function getWorldCampaigns(ctx: WorldContext): WorldCampaigns {
   let w = campaignsByWorld.get(ctx);
   if (!w) {
-    w = { byCiv: new Map(), unreachableUntil: new Map() };
+    w = { byCiv: new Map(), unreachableUntil: new Map(), landUnreachableUntil: new Map() };
     campaignsByWorld.set(ctx, w);
   }
   return w;
@@ -644,7 +697,7 @@ export function getAiCampaignInfo(
   };
 }
 
-function clearUnitOrder(u: UnitAgent): void {
+export function clearUnitOrder(u: UnitAgent): void {
   u.orderType = undefined;
   u.orderX = undefined;
   u.orderY = undefined;
@@ -652,14 +705,14 @@ function clearUnitOrder(u: UnitAgent): void {
 }
 
 /** Hold position for this tick (no order; units still fight foes in their own sight range). */
-function holdInPlace(u: UnitAgent): void {
+export function holdInPlace(u: UnitAgent): void {
   clearUnitOrder(u);
   u.tx = u.x;
   u.ty = u.y;
   u.stateTimer = Math.max(u.stateTimer, 3);
 }
 
-function nearestCityTo(enemy: Civilization, from: Coord | null): Coord | null {
+export function nearestCityTo(enemy: Civilization, from: Coord | null): Coord | null {
   let best: Coord | null = null;
   let bestD = Infinity;
   for (const c of civCities(enemy)) {
@@ -688,8 +741,17 @@ function newWarRecord(ctx: WorldContext, civ: Civilization, enemy: Civilization,
   };
 }
 
-/** `civ` (an AI) declares war on `target`: both relations, war records, cut shared transit lines, chronicle. */
-export function declareAiWar(ctx: WorldContext, civ: Civilization, target: Civilization, reason: string): void {
+/**
+ * `civ` (an AI) declares war on `target`: both relations, war records, cut shared transit lines, chronicle.
+ * `seaNote` (e.g. "launching a fleet across the strait") is appended to the chronicle line for wars by sea.
+ */
+export function declareAiWar(
+  ctx: WorldContext,
+  civ: Civilization,
+  target: Civilization,
+  reason: string,
+  seaNote?: string
+): void {
   civ.relations[target.id] = 'war';
   target.relations[civ.id] = 'war';
   const state = ensureAiRivalryState(civ);
@@ -711,13 +773,15 @@ export function declareAiWar(ctx: WorldContext, civ: Civilization, target: Civil
   }
   const vsPlayer = target.id === ctx.chosenCivId;
   ctx.addChronicle(
-    `${civ.name} declared war on ${target.name}, citing ${reason}!`,
+    seaNote
+      ? `${civ.name} declared war on ${target.name}, citing ${reason}, and is ${seaNote}!`
+      : `${civ.name} declared war on ${target.name}, citing ${reason}!`,
     vsPlayer ? 'urgent' : 'warn',
     civ.capital ?? undefined
   );
 }
 
-function endWarBookkeeping(ctx: WorldContext, a: Civilization, b: Civilization): void {
+export function endWarBookkeeping(ctx: WorldContext, a: Civilization, b: Civilization): void {
   const until = ctx.totalTicks + AI_RIVALRY_CFG.truceTicks;
   for (const [self, other] of [
     [a, b],
@@ -734,16 +798,62 @@ function endWarBookkeeping(ctx: WorldContext, a: Civilization, b: Civilization):
 /** Treaty: back to neutral, truce on both sides, chronicle. `suedBy` names the side that asked for peace. */
 export function makeAiPeace(ctx: WorldContext, a: Civilization, b: Civilization, suedBy: Civilization | null): void {
   const rec = a.aiRivalry?.wars[b.id] ?? b.aiRivalry?.wars[a.id];
-  const years = rec ? Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / 12)) : 1;
+  // Told in calendar words for this world's year length ("3 years" on the classic calendar, "4 months" on 90 min).
+  const span = describeCalendarSpan(rec ? ctx.totalTicks - rec.startTick : ctx.yearLengthTicks, ctx.yearLengthTicks);
   a.relations[b.id] = 'neutral';
   b.relations[a.id] = 'neutral';
   endWarBookkeeping(ctx, a, b);
   const involvesPlayer = a.id === ctx.chosenCivId || b.id === ctx.chosenCivId;
   const other = suedBy ? (suedBy.id === a.id ? b : a) : b;
   const text = suedBy
-    ? `${suedBy.name} sued ${other.name} for peace after ${years} year${years === 1 ? '' : 's'} of war.`
-    : `${a.name} and ${b.name} signed a peace treaty after ${years} year${years === 1 ? '' : 's'} of war.`;
+    ? `${suedBy.name} sued ${other.name} for peace after ${span} of war.`
+    : `${a.name} and ${b.name} signed a peace treaty after ${span} of war.`;
   ctx.addChronicle(text, involvesPlayer ? 'good' : 'info', a.capital ?? b.capital ?? undefined);
+}
+
+/**
+ * An AI that started a war with the player asks for peace; the player answers (see peaceOffers.ts). No-op while an
+ * offer is pending or cooling down after a refusal. A still-losing AI that was refused `maxPeaceRefusals` times
+ * submits as the player's vassal instead.
+ */
+function proposePeaceToPlayer(
+  ctx: WorldContext,
+  civ: Civilization,
+  player: Civilization,
+  rec: AiWarRecord,
+  kind: 'sues' | 'exhausted'
+): void {
+  const cfg = AI_RIVALRY_CFG;
+  if (ctx.pendingPeaceOffer || ctx.totalTicks < (rec.peaceRefusedUntil ?? 0)) return;
+  const refusals = rec.peaceRefusals ?? 0;
+  if (kind === 'sues' && refusals >= cfg.maxPeaceRefusals) {
+    ctx.addChronicle(`${civ.name}, broken by repeated defeats, submits to you.`, 'good', civ.capital ?? undefined);
+    subjugateVassal(ctx, player.id, civ.id);
+    endWarBookkeeping(ctx, civ, player);
+    return;
+  }
+  // Indemnity per pace year of war (12 ticks each, sim/calendar.ts): a balance rule, so not the visible calendar.
+  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / CLASSIC_YEAR_TICKS));
+  const purse = Math.max(0, civ.gold) * cfg.indemnityMaxPurseShare;
+  const indemnity =
+    kind === 'sues'
+      ? Math.floor(Math.min(purse, (cfg.indemnityBase + cfg.indemnityPerYear * years) * (1 + 0.5 * refusals)))
+      : 0;
+  ctx.pendingPeaceOffer = {
+    id: ctx.nextId(),
+    fromCivId: civ.id,
+    kind,
+    indemnity,
+    createdTick: ctx.totalTicks,
+    expiresTick: ctx.totalTicks + cfg.peaceOfferExpiryTicks,
+  };
+  ctx.addChronicle(
+    kind === 'sues'
+      ? `${civ.name} begs for peace${indemnity > 0 ? `, offering ${indemnity} Gold` : ''}. Accept or refuse?`
+      : `${civ.name} is spent and proposes a white peace. Accept or refuse?`,
+    'urgent',
+    civ.capital ?? undefined
+  );
 }
 
 /**
@@ -853,9 +963,11 @@ function evaluateWars(ctx: WorldContext, civ: Civilization, state: AiRivalryStat
     if (!canNegotiate) continue;
     const losingBadly = enStr > 0 && myStr < enStr * cfg.sueForPeaceStrengthRatio;
     if (losingBadly) {
-      makeAiPeace(ctx, civ, enemy, civ);
+      if (enemy.id === ctx.chosenCivId) proposePeaceToPlayer(ctx, civ, enemy, rec, 'sues');
+      else makeAiPeace(ctx, civ, enemy, civ);
     } else if (rec.exhaustion >= 100) {
-      makeAiPeace(ctx, civ, enemy, null);
+      if (enemy.id === ctx.chosenCivId) proposePeaceToPlayer(ctx, civ, enemy, rec, 'exhausted');
+      else makeAiPeace(ctx, civ, enemy, null);
     }
   }
 }
@@ -900,15 +1012,43 @@ function considerDeclaration(
   if (ctx.rng() >= cfg.declareChance) return null;
 
   const campaigns = getWorldCampaigns(ctx);
+  let seaSearched = false; // at most one sea-route search per civ per evaluation (each costs up to ~30 ms)
   for (const target of candidates) {
     const key = `${civ.id}:${target.id}`;
     if ((campaigns.unreachableUntil.get(key) ?? -1) > ctx.totalTicks) continue;
     const city = nearestCityTo(target, civ.capital);
     if (!city) continue;
-    const field = buildRouteField(ctx, city.x, city.y);
-    if (!capitalReachable(field, civ)) {
-      campaigns.unreachableUntil.set(key, ctx.totalTicks + cfg.unreachableRetryTicks);
-      continue;
+    // A cached "no land route" verdict skips the BFS (each costs about 3-4 ms) for a candidate we cannot sea-search now.
+    const landKnownUnreachable = (campaigns.landUnreachableUntil.get(key) ?? -1) > ctx.totalTicks;
+    if (landKnownUnreachable && seaSearched) continue;
+    let field: RouteField | null = null;
+    let landReachable = false;
+    if (!landKnownUnreachable) {
+      aiRivalryPerf.landRouteFields++;
+      field = buildRouteField(ctx, city.x, city.y);
+      landReachable = capitalReachable(field, civ);
+      if (!landReachable) campaigns.landUnreachableUntil.set(key, ctx.totalTicks + cfg.unreachableRetryTicks);
+    }
+    if (!landReachable || field === null) {
+      // No land route: a civ with a port (and enough Gold and strength for an amphibious war) can go by sea.
+      if (seaSearched) continue;
+      seaSearched = true;
+      const route: SeaRoute | null = planSeaInvasion(ctx, civ, target, military.get(target.id)?.strength ?? 0);
+      if (!route) {
+        campaigns.unreachableUntil.set(key, ctx.totalTicks + cfg.unreachableRetryTicks);
+        continue;
+      }
+      declareAiWar(ctx, civ, target, describeTensionReason(factors.get(target.id)), route.chronicleNote);
+      startSeaInvasion(ctx, civ, target, route);
+      campaigns.byCiv.set(civ.id, {
+        enemyId: target.id,
+        field: null,
+        members: new Set(),
+        progress: new Map(),
+        warnedForWarStart: null,
+        reachable: false,
+      });
+      return target;
     }
     declareAiWar(ctx, civ, target, describeTensionReason(factors.get(target.id)));
     campaigns.byCiv.set(civ.id, {
@@ -984,10 +1124,17 @@ function findHostileWallNear(ctx: WorldContext, civ: Civilization, ux: number, u
 function stepCampaign(ctx: WorldContext, civ: Civilization, state: AiRivalryState): void {
   const cfg = AI_RIVALRY_CFG;
   const campaigns = getWorldCampaigns(ctx);
-  const land = getTickCache(ctx).military.get(civ.id)?.land ?? [];
+  const allLand = getTickCache(ctx).military.get(civ.id)?.land ?? [];
   const enemy = chooseCampaignEnemy(ctx, civ, state);
+
+  // A sea invasion owns its troops and ships until it is over, even after peace (the fleet still has to come home).
+  // Past the muster, the land campaign keeps out of its way.
+  const navalBusy = state.naval !== undefined && state.naval.phase !== 'muster';
+  const abroad = navalAbroadIds(state);
+  const land = abroad.size > 0 ? allLand.filter((u) => !abroad.has(u.id)) : allLand;
   if (!enemy) {
     disbandCampaign(ctx, civ, land);
+    if (state.naval) stepAiNaval(ctx, civ, state, null, NO_NAVAL_DRIVE);
     return;
   }
 
@@ -1004,10 +1151,14 @@ function stepCampaign(ctx: WorldContext, civ: Civilization, state: AiRivalryStat
     };
     campaigns.byCiv.set(civ.id, camp);
   }
+  const activeCamp = camp;
+  const drive = (members: UnitAgent[], f: RouteField, c: Coord): void =>
+    driveFieldArmy(ctx, civ, enemy, state, activeCamp, members, f, c);
 
   const city = nearestCityTo(enemy, civ.capital);
   if (!city) {
     disbandCampaign(ctx, civ, land);
+    if (state.naval) stepAiNaval(ctx, civ, state, enemy, drive);
     return;
   }
   const targetTile = ctx.tiles[city.y]?.[city.x];
@@ -1024,12 +1175,15 @@ function stepCampaign(ctx: WorldContext, civ: Civilization, state: AiRivalryStat
   }
   const field = camp.field!;
   camp.reachable = capitalReachable(field, civ);
-  if (!camp.reachable || !targetTile) {
-    // No land route (islands): the campaign fizzles quietly; exhaustion will end the war.
-    for (const u of land) if (u.orderType !== undefined) clearUnitOrder(u);
+  if (!camp.reachable || !targetTile || navalBusy) {
+    // No land route (islands): go by sea if the civ can (aiNaval.ts); otherwise the campaign fizzles quietly and
+    // exhaustion ends the war.
     camp.members.clear();
+    stepAiNaval(ctx, civ, state, enemy, drive);
     return;
   }
+  // A land route opened up while the fleet was still gathering: march instead.
+  if (state.naval) stepAiNaval(ctx, civ, state, null, NO_NAVAL_DRIVE);
 
   // Field army: keep current members, top up by id; the rest is the home guard.
   const share = cfg.fieldShare[civ.doctrine] ?? 0.6;
@@ -1056,6 +1210,30 @@ function stepCampaign(ctx: WorldContext, civ: Civilization, state: AiRivalryStat
   for (const u of land) {
     if (!camp.members.has(u.id) && u.orderType !== undefined) clearUnitOrder(u);
   }
+  driveFieldArmy(ctx, civ, enemy, state, camp, members, field, city);
+}
+
+/** Drive callback for naval steps that cannot reach the ashore phase (no enemy to march on). */
+const NO_NAVAL_DRIVE = (): void => {};
+
+/**
+ * Orders for a field army on a land route toward `city`: march along waypoints, wait for stragglers, stop to fight
+ * nearby enemies and assault the town hall (or a wall in the way) once close. Shared by the land campaign and by sea
+ * invasions once ashore. Also warns the player once per war when the army is `gatesWarningDist` out.
+ */
+function driveFieldArmy(
+  ctx: WorldContext,
+  civ: Civilization,
+  enemy: Civilization,
+  state: AiRivalryState,
+  camp: CampaignState,
+  members: UnitAgent[],
+  field: RouteField,
+  city: Coord
+): void {
+  const cfg = AI_RIVALRY_CFG;
+  const targetTile = ctx.tiles[city.y]?.[city.x];
+  if (!targetTile) return;
 
   // Enemy combat units, for the "stop and fight" check.
   const foes: UnitAgent[] = [];
@@ -1153,6 +1331,13 @@ function stepCampaign(ctx: WorldContext, civ: Civilization, state: AiRivalryStat
  * dead civs. Tension and war bookkeeping run every `evalInterval` ticks; field army orders every tick.
  */
 export function stepAiRivalryForCiv(ctx: WorldContext, civ: Civilization): void {
+  // A fallen civ (or one the player has taken over) leaves no fleet adrift: everyone aboard is put ashore. Fallen
+  // civs are no longer stepped by civAi, so any living civ's step sweeps them.
+  for (const other of ctx.civs) {
+    if ((!other.isAlive || !isAiCiv(ctx, other)) && other.aiRivalry?.naval) {
+      abandonSeaInvasion(ctx, other, other.aiRivalry);
+    }
+  }
   if (!civ.isAlive || !isAiCiv(ctx, civ)) return;
   const state = ensureAiRivalryState(civ);
   syncWarRecords(ctx, civ, state);

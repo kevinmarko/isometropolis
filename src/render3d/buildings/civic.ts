@@ -1248,6 +1248,15 @@ function buildTrainStation(lot: Lot): void {
   const stone = wc(P.limestone[2]);
   const hasRail = railFront || railAlt >= 0;
   const railBack = !railFront && railAlt === 2;
+  // AD9: the raised viaduct platform only where the adjacent line is an el-rail deck; beside surface track the
+  // platform stands at railhead height on the ground (it used to float 0.58 above ground-level rails).
+  const nbWorld = [
+    lot.tiles[lot.ty + lot.h]?.[lot.tx],
+    lot.tiles[lot.ty]?.[lot.tx + lot.w],
+    lot.tiles[lot.ty - 1]?.[lot.tx],
+    lot.tiles[lot.ty]?.[lot.tx - 1],
+  ];
+  const railElevated = nbWorld.some((n, i) => lot.railWorld[i] && n?.elevatedDeck?.kind === 'el_rail');
 
   const hV0 = railBack ? -0.04 : -hv + 0.06;
   const hV1 = railBack ? hv - 0.06 : hasRail ? 0.04 : 0.12;
@@ -1284,7 +1293,7 @@ function buildTrainStation(lot: Lot): void {
   });
   clockFace(f, 0, hV1 + 0.02, 0, 1, topY + 0.032, 0.03, lit > 0 && !boarded);
 
-  if (hasRail) {
+  if (hasRail && railElevated) {
     // Elevated viaduct platform & AD2 glass barrel canopy meeting el_rail at HIGHWAY_DECK_H (0.58)
     const pV0 = railBack ? -hv + 0.04 : 0.06;
     const pV1 = railBack ? -0.06 : hv - 0.04;
@@ -1326,9 +1335,15 @@ function buildTrainStation(lot: Lot): void {
       f.rbox(f.b.e, -hu + 0.1, (pV0 + pV1) / 2 - 0.05, hu - 0.1, (pV0 + pV1) / 2 + 0.05, vaultY + 0.002, 0.012, WARM_GLOW, { e: 0.9 });
     }
   } else {
-    // Standalone ground-level passenger platform + glass-and-steel canopy + stub rail track
-    const platV0 = 0.14, platV1 = hv - 0.05;
-    pad(f, -hu + 0.06, platV0, hu - 0.06, platV1, stone, 0.012, 0.026);
+    // Ground-level passenger platform + glass-and-steel canopy: beside surface track it runs along the rail side at
+    // railhead height (0.05) with a yellow safety line on the edge; with no rail yet it is a standalone stub.
+    const platV0 = hasRail ? (railBack ? -hv + 0.03 : 0.08) : 0.14;
+    const platV1 = hasRail ? (railBack ? -0.08 : hv - 0.03) : hv - 0.05;
+    pad(f, -hu + 0.06, platV0, hu - 0.06, platV1, stone, 0.012, hasRail ? 0.036 : 0.026);
+    if (hasRail) {
+      const edgeV = railBack ? platV0 + 0.014 : platV1 - 0.014;
+      f.rbox(s, -hu + 0.07, edgeV - 0.006, hu - 0.07, edgeV + 0.006, 0.048, 0.002, rgb('#e2b23a'));
+    }
     for (const pu of [-hu + 0.14, 0, hu - 0.14]) {
       f.cyl(m, pu, 0.038, (platV0 + platV1) / 2, 0.01, 0.11, P.steelDark, 6);
     }

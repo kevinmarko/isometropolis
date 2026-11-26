@@ -4,7 +4,6 @@
  * Lots are built directly on a small hand-made tile grid so the test stays fast (no WorldState).
  */
 import { describe, expect, it } from 'vitest';
-import { yieldToEventLoop } from './support/eventLoop.ts';
 import type { StructureType, Tile, ZoneCategory } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
@@ -41,6 +40,7 @@ import {
   buildTudorManor,
 } from '../render3d/buildings/civicVariants.ts';
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
+import { yieldToEventLoop } from './support/eventLoop.ts';
 
 type P2 = [number, number];
 const N = 14;
@@ -236,13 +236,12 @@ describe('AD5 building variety', () => {
     }
   }, 90_000);
 
-  it('everyday types (house / townhouse / villa / apartment / emporium / tavern / office) vary and stay clean across styles', async () => {
+  it('everyday types (house / townhouse / villa / apartment / emporium / tavern / office) vary and stay clean across styles', () => {
     const styles: Style[] = ['medieval', 'classical', 'brick', 'glass'];
     const types: StructureType[] = ['house', 'townhouse', 'apartment', 'emporium', 'tavern', 'office_tower'];
     for (const st of types) {
       const sigs = new Set<string>();
       for (let seed = 0; seed < (st === 'house' ? 80 : 12); seed++) {
-        await yieldToEventLoop();
         const style = styles[seed % styles.length];
         const era = style === 'medieval' ? 2 : style === 'glass' ? 5 : style === 'classical' ? 3 : 4;
         const r = build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, tiles: streetTiles(seed % 2 === 1), level: 1 + (seed % 3) });
@@ -384,7 +383,7 @@ describe('AD5 building variety', () => {
     for (const [st, style, era, district] of cases) {
       const sigs = new Set<string>();
       for (let seed = 0; seed < (st === 'house' ? 60 : 24); seed++) {
-        await yieldToEventLoop();
+        await yieldToEventLoop(); // one event-loop turn per seed: see support/eventLoop.ts
         const tx = 4, ty = 3;
         const r = build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, district, tx, ty, tiles: streetTiles(seed % 2 === 1), level: 1 + (seed % 3) });
         check(`${st} ${style} era=${era} seed=${seed}`, r);

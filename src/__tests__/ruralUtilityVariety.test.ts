@@ -343,16 +343,20 @@ describe('AD5 round 6: farm and utility variety', () => {
     expectNone(problems);
   }, 60_000);
 
-  it('triangle budget: farms (common on the map) and utilities stay close to their base designs', () => {
-    // base farm is ~420-560 near / ~300-490 far; base substation ~930-1280 near
-    const budget = (name: string): [number, number] => (FARMS.some(([n]) => n === name) ? [1300, 800] : [1400, 900]);
+  it('triangle budget: farms (common on the map) stay near the base farm; utilities stay close to their base designs', () => {
+    // base farm is ~400-430 near / ~290-375 far on 1x1 and ~530 / ~390-490 on 2x2 (pr24 review #1: four of the five
+    // new designs were 2-3x that). Farm budgets are ~1.5x the base farm; base substation is ~930-1280 near.
+    const budget = (name: string, w: number, h: number): [number, number] => {
+      if (!FARMS.some(([n]) => n === name)) return [1400, 900];
+      return w * h > 1 ? [720, 560] : [620, 460];
+    };
     const problems: string[] = [];
     for (const [name, fn, eras] of LAND) {
       for (const [w, h] of [[1, 1], [2, 2]] as [number, number][]) {
         for (const era of eras) {
           for (let seed = 0; seed < 3; seed++) {
             const r = build(fn, { seed, tx: 4, ty: 6 - h, w, h, era, level: 3, tiles: streetTiles(false) });
-            const [nearMax, farMax] = budget(name);
+            const [nearMax, farMax] = budget(name, w, h);
             const near = views(r, 'near').reduce((a, b) => a + b.pos.length / 9, 0);
             const far = views(r, 'far').reduce((a, b) => a + b.pos.length / 9, 0);
             if (near > nearMax || far > farMax) problems.push(`${name} ${w}x${h} era=${era} seed=${seed}: near ${near} / far ${far} over ${nearMax} / ${farMax}`);
@@ -362,6 +366,32 @@ describe('AD5 round 6: farm and utility variety', () => {
     }
     expectNone(problems);
   }, 60_000);
+
+  it('orchard crowns have a trunk in the far view too (no floating crowns): at least one trunk cone per tree', () => {
+    // A trunk is a 4-triangle cone standing on the ground (min y = Y0) and rising into the crown above.
+    const GROUND = 0.008;
+    const trunkTris = (r: Built, view: View): number => {
+      let n = 0;
+      for (const bat of views(r, view)) {
+        const p = bat.pos;
+        for (let i = 0; i + 8 < p.length; i += 9) {
+          const ys = [p[i + 1], p[i + 4], p[i + 7]];
+          const lo = Math.min(...ys), hi = Math.max(...ys);
+          if (Math.abs(lo - GROUND) > 1e-6 || hi - GROUND < 0.04 || hi - GROUND > 0.1) continue;
+          const xs = [p[i], p[i + 3], p[i + 6]], zs = [p[i + 2], p[i + 5], p[i + 8]];
+          if (Math.max(...xs) - Math.min(...xs) < 0.02 && Math.max(...zs) - Math.min(...zs) < 0.02) n++;
+        }
+      }
+      return n;
+    };
+    for (const season of ['Summer', 'Winter']) {
+      for (const [w, h, trees] of [[1, 1, 9], [2, 2, 12]] as [number, number, number][]) {
+        const r = build(buildOrchard, { seed: 1, tx: 4, ty: 6 - h, w, h, era: 3, season, tiles: streetTiles(false) });
+        expect(trunkTris(r, 'far')).toBeGreaterThanOrEqual(trees * 4);
+        expect(trunkTris(r, 'near')).toBeGreaterThanOrEqual(trees * 4);
+      }
+    }
+  });
 
   it('isLoneAqueduct: only an unconnected, dry-land aqueduct tile becomes a pumping station', () => {
     const lot = (mut: (t: Tile[][]) => void): Lot => {

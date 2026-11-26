@@ -20,7 +20,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     chosen.era = 4;
     chosen.gold = 2000;
     chosen.wonderBuilt = true;
-    world.year = 8;
+    world.paceYear = 8; // pace-clock year: the gates written in years (sim/calendar.ts)
 
     world.setWarfarePacingMode('peaceful_builder');
     expect(world.warfarePacingMode).toBe('peaceful_builder');

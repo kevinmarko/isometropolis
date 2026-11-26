@@ -16,6 +16,23 @@ import {
   getRightHandLaneOffset,
   sampleWorldHeight,
 } from './paths.ts';
+import { RAIL_TRACK_OFFSET, TRAM_TRACK_OFFSET, railHeadLiftAt, railTrackFactorAt } from '../roads/railGeom.ts';
+import { isElRailRamp } from '../../sim/elRailRamps.ts';
+import {
+  CAR_LENGTH,
+  ConsistCar,
+  ServiceProfile,
+  TRANSIT_MODE_SPECS,
+  buildServiceProfile,
+  buildStopList,
+  consistFor,
+  isRailMode,
+  makeServiceSample,
+  planLineRoute,
+  projectOntoPolyline,
+  sampleServiceProfile,
+  transitLineColorHex,
+} from './transitService.ts';
 
 interface UnitTrack {
   hx: number;
@@ -371,7 +388,27 @@ interface CachedTransitSpline {
   spline: SplinePath;
   layerHint: LayerHint;
   tintHex: number;
+  /** AD9: stop-and-dwell service profile along the spline (consist centre arc positions). */
+  profile: ServiceProfile;
+  /** Cars of one vehicle, front (+s) first, offsets from the consist centre. */
+  cars: ConsistCar[];
+  consistLen: number;
+  minS: number;
+  maxS: number;
+  /** Vehicles turn round at the termini (buses, ferries) rather than changing ends (trains, trams). */
+  turnsAtTerminus: boolean;
+  /**
+   * Lines running the same route (e.g. an auto-generated station pair and a custom line over the same viaduct) share
+   * one timetable: their vehicles are spaced evenly across the combined fleet so they never stack on one track.
+   */
+  routeKey: string;
+  groupBase: number;
+  groupTotal: number;
+  groupPhase: number;
 }
+
+/** Distance over which a train / tram crosses from its running track to the centreline at a terminus. */
+const TERMINUS_CROSSOVER = 0.9;
 
 const TRAIL_SLOTS = 9;
 
@@ -421,6 +458,8 @@ export class TransitManager {
   private readonly trailPts = new Float32Array(TRAIL_SLOTS * 3);
   private readonly heightScratch: HeightSample = { y: 0, hidden: false };
   private readonly lineUnitCounts = new Map<string, number>();
+  private readonly lineTint = new Map<string, number>();
+  private readonly svc = makeServiceSample();
 
   public invalidate(): void {
     this.lastStateRef = null;
@@ -452,12 +491,15 @@ export class TransitManager {
     this.lastDirtyVersion = state.renderDirtyVersion;
     this.lastLineCount = lineCount;
     this.transitSplines.length = 0;
+    this.lineTint.clear();
 
     const tiles = state.tiles;
     let autoFerryCount = 0;
     for (let i = 0; i < state.transitLines.length; i++) {
       const line = state.transitLines[i];
-      // Skip underground metro lines on surface 3D view
+      const tintHex = transitLineColorHex(line);
+      this.lineTint.set(line.id, tintHex);
+      // Underground metro lines are drawn in the underground view only
       if (line.mode === 'metro') continue;
       // Avoid flooding the bay with duplicate auto-generated dock-to-dock ferry lines
       if (line.mode === 'ferry' && !line.customEdited) {
@@ -466,6 +508,7 @@ export class TransitManager {
       }
 
       let pts: Array<readonly [number, number]>;
+      let stopTiles: Array<{ x: number; y: number }> = [];
       if (line.mode === 'ferry') {
         if (isValidFerryPath(tiles, line.path) && line.path) {
           pts = [];
@@ -477,46 +520,70 @@ export class TransitManager {
           pts = findWaterRoute(tiles, line.from, line.to);
         }
       } else {
-        const rawCoords =
-          line.path && line.path.length >= 2
-            ? line.path
-            : [line.from, ...(line.stops ?? []), line.to];
-        if (rawCoords.length < 2) continue;
+        // AD9: routed, contiguous path only (no straight lines through buildings), endpoint buildings trimmed
+        const route = planLineRoute(line, tiles);
+        if (!route) continue;
         pts = [];
-        for (let k = 0; k < rawCoords.length; k++) {
-          pts.push([rawCoords[k].x + 0.5, rawCoords[k].y + 0.5]);
-        }
+        for (let k = 0; k < route.pts.length; k++) pts.push([route.pts[k].x + 0.5, route.pts[k].y + 0.5]);
+        stopTiles = route.stopIdx.map((k) => route.pts[k]);
       }
       if (pts.length < 2) continue;
+      const first = pts[0];
+      const last = pts[pts.length - 1];
+      // Route shape hash too, so two different routes between the same endpoints never share a timetable
+      let shape = 0;
+      for (let k = 0; k < pts.length; k++) shape = (Math.imul(shape, 31) + Math.round(pts[k][0] * 2) * 1031 + Math.round(pts[k][1] * 2)) | 0;
+      const routeKey = `${line.mode}|${first[0]},${first[1]}|${last[0]},${last[1]}|${pts.length}|${shape}`;
 
-      const layerHint: LayerHint =
-        line.mode === 'ferry'
-          ? 'water'
-          : line.mode === 'el_rail' || line.mode === 'rail' || line.mode === 'freight_rail'
-            ? 'rail'
-            : 'surface';
+      const layerHint: LayerHint = line.mode === 'ferry' ? 'water' : isRailMode(line.mode) ? 'rail' : 'surface';
 
       const spl = buildFilletedSpline(pts, mesh, tiles, layerHint, false, line.mode === 'ferry' ? 0.35 : 0.28);
       if (spl.totalLen < 0.5) continue;
 
-      const defaultTint =
-        line.mode === 'tram'
-          ? i % 2 === 0
-            ? 0xe6b333 // yellow/cream streetcar matching ref2
-            : 0xb8382f // red/cream streetcar matching ref4
-          : line.mode === 'el_rail' || line.mode === 'rail'
-            ? 0x2563eb
-            : line.mode === 'bus'
-              ? 0x0284c7
-              : 0x0284c7;
+      const articulated = line.mode === 'bus' && (Boolean(line.overcrowded) || (line.fleetSize ?? 1) >= 3);
+      const { cars, length } = consistFor(line.mode, articulated, Math.max(0.3, spl.totalLen - 0.3));
+      const half = length * 0.5;
+      const minS = Math.min(half + 0.06, spl.totalLen * 0.5);
+      const maxS = Math.max(minS, spl.totalLen - minS);
+      const stopS: number[] = [];
+      for (const st of stopTiles) {
+        stopS.push(projectOntoPolyline(spl.xs, spl.zs, spl.cumS, spl.count, st.x + 0.5, st.y + 0.5));
+      }
+      const stops = buildStopList(stopS, minS, maxS, Math.max(0.6, half));
+      const profile = buildServiceProfile(stops, TRANSIT_MODE_SPECS[line.mode]);
 
       this.transitSplines.push({
         line,
         spline: spl,
         layerHint,
-        tintHex: parseHexColor(line.color, defaultTint),
+        tintHex,
+        profile,
+        cars,
+        consistLen: length,
+        minS,
+        maxS,
+        turnsAtTerminus: line.mode === 'bus' || line.mode === 'ferry',
+        routeKey,
+        groupBase: 0,
+        groupTotal: 1,
+        groupPhase: i * 0.37,
       });
     }
+    // Shared timetables for lines on the same route (see CachedTransitSpline.routeKey)
+    const groups = new Map<string, { total: number; phase: number }>();
+    for (const ts of this.transitSplines) {
+      const g = groups.get(ts.routeKey);
+      const fleet = Math.max(1, ts.line.fleetSize ?? 1);
+      if (g) {
+        ts.groupBase = g.total;
+        ts.groupPhase = g.phase;
+        g.total += fleet;
+      } else {
+        ts.groupBase = 0;
+        groups.set(ts.routeKey, { total: fleet, phase: ts.groupPhase });
+      }
+    }
+    for (const ts of this.transitSplines) ts.groupTotal = groups.get(ts.routeKey)!.total;
   }
 
   public update(
@@ -719,28 +786,33 @@ export class TransitManager {
         }
       }
 
-      // Emit 3D vehicle / consist / vessel
+      // Emit 3D vehicle / consist / vessel (line livery when the unit belongs to a line)
+      const unitTint = u.lineId !== undefined ? this.lineTint.get(u.lineId) : undefined;
       if (u.role === 'train' || u.role === 'freight_train') {
-        const coachId: ArchetypeId = u.role === 'freight_train' ? 'freight_car' : 'train_coach';
-        emitter.emitVehicle('train_loco', px, py, pz, track.hx, 0, track.hz, civColor, 1);
+        const freight = u.role === 'freight_train';
+        const tint = unitTint ?? (freight ? 0xc2410c : 0xa83a2f);
+        const lead: ArchetypeId = freight ? 'freight_loco' : 'train_loco';
+        const liftHead = railHeadLiftAt(tiles, px, pz);
+        emitter.emitVehicle(lead, px, py + liftHead, pz, track.hx, 0, track.hz, tint, 1);
+        let back = (CAR_LENGTH[lead] ?? 0.38) * 0.5;
         for (let c = 1; c <= 2; c++) {
-          const cx = px - track.hx * (c * 0.39);
-          const cz = pz - track.hz * (c * 0.39);
+          const arch: ArchetypeId = freight ? (c === 1 ? 'tank_car' : 'freight_car') : c === 1 ? 'train_coach' : 'train_cab';
+          const len = CAR_LENGTH[arch] ?? 0.36;
+          back += len * 0.5 + 0.014;
+          const cx = px - track.hx * back;
+          const cz = pz - track.hz * back;
+          back += len * 0.5;
           sampleWorldHeight(mesh, tiles, cx, cz, 'rail', this.heightScratch);
           if (!this.heightScratch.hidden) {
-            const carColor =
-              u.role === 'freight_train'
-                ? c === 1
-                  ? 0xb8442f
-                  : 0x3d8a52
-                : civColor;
-            emitter.emitVehicle(coachId, cx, this.heightScratch.y, cz, track.hx, 0, track.hz, carColor, 1);
+            const carColor = freight ? (c === 1 ? 0x8a9099 : 0x3d6f9c) : tint;
+            const flip = arch === 'train_cab' ? -1 : 1;
+            emitter.emitVehicle(arch, cx, this.heightScratch.y + railHeadLiftAt(tiles, cx, cz), cz, track.hx * flip, 0, track.hz * flip, carColor, 1);
           }
         }
       } else {
         const arch = ARCH_MAP[u.role];
         if (!arch) continue;
-        const tint = u.role === 'tram' ? 0xe6b333 : civColor;
+        const tint = unitTint ?? (u.role === 'tram' ? 0xe6b333 : civColor);
         emitter.emitVehicle(arch, px, py, pz, track.hx, 0, track.hz, tint, 1);
 
         // Emit Kelvin V-wakes behind moving water vessels only (validating wake emission coord in navigable water)
@@ -771,7 +843,7 @@ export class TransitManager {
       }
     }
 
-    // 2. Continuous TransitLine fleets (rail, el_rail, freight_rail, tram, bus, ferry)
+    // 2. Continuous TransitLine fleets (rail, el_rail, freight_rail, tram, bus, ferry): AD9 stop-and-dwell service
     for (let li = 0; li < this.transitSplines.length; li++) {
       const ts = this.transitSplines[li];
       const line = ts.line;
@@ -781,110 +853,143 @@ export class TransitManager {
       const remaining = desired - alreadyBound;
       if (remaining <= 0) continue;
 
-      const isTrainLine = line.mode === 'rail' || line.mode === 'el_rail' || line.mode === 'freight_rail';
-      const speedTilesPerSec =
-        line.mode === 'el_rail' || line.mode === 'rail'
-          ? 2.8
-          : line.mode === 'freight_rail'
-            ? 2.1
-            : line.mode === 'tram'
-              ? 1.75
-              : line.mode === 'bus'
-                ? 1.5
-                : 1.15; // ferry
-
-      // Keep 3-car train locomotives within [0.80, totalLen - 0.80] so coaches never stack at endpoints
-      const minS = isTrainLine && spl.totalLen > 1.65 ? 0.8 : 0;
-      const maxS = isTrainLine && spl.totalLen > 1.65 ? spl.totalLen - 0.8 : spl.totalLen;
-      const span = Math.max(0.5, maxS - minS);
-      const periodLen = span * 2;
+      const mode = line.mode;
+      const rail = isRailMode(mode);
+      const cycle = ts.profile.cycle;
+      // Even headway: vehicles share one timetable offset by cycle / fleet (never bunch); lines are de-synced.
+      const lineOffset = ts.groupPhase * cycle;
+      const slots = Math.max(ts.groupTotal, ts.groupBase + desired);
 
       for (let v = 0; v < remaining; v++) {
-        const phaseOffset = (v / desired + li * 0.19) * periodLen;
-        const cycleDist = ((timeSec * speedTilesPerSec + phaseOffset) % periodLen + periodLen) % periodLen;
-        const forward = cycleDist <= span;
-        const s = minS + (forward ? cycleDist : periodLen - cycleDist);
-        const dir = forward ? 1 : -1;
+        sampleServiceProfile(ts.profile, timeSec + lineOffset + ((ts.groupBase + v) / slots) * cycle, this.svc);
+        const sC = this.svc.s;
+        const dir = this.svc.dir;
 
-        spl.sampleAt(s, this.sampleOut);
-        const wx = this.sampleOut[0];
-        let wy = this.sampleOut[1];
-        const wz = this.sampleOut[2];
-        const dx = this.sampleOut[3] * dir;
-        const dy = this.sampleOut[4] * dir;
-        const dz = this.sampleOut[5] * dir;
-
-        const ddx = wx - targetX;
-        const ddz = wz - targetZ;
+        spl.sampleAt(sC, this.sampleOut);
+        const ddx = this.sampleOut[0] - targetX;
+        const ddz = this.sampleOut[2] - targetZ;
         if (ddx * ddx + ddz * ddz > cullR2) continue;
 
-        const tileX = clamp(Math.floor(wx), 0, MAP_SIZE - 1);
-        const tileY = clamp(Math.floor(wz), 0, MAP_SIZE - 1);
-        const curTile = tiles[tileY]?.[tileX];
-        const laneOff = line.mode === 'bus' ? getRightHandLaneOffset(curTile, ts.layerHint, 1) : 0;
-        const hLen = Math.hypot(dx, dz) || 1;
-        const ndx = dx / hLen;
-        const ndz = dz / hLen;
-        const rx = -ndz;
-        const rz = ndx;
-        const px = wx + rx * laneOff;
-        const pz = wz + rz * laneOff;
+        // Right-hand running: forward trips on one track, return trips on the other; trains and trams cross to
+        // the centreline over the last TERMINUS_CROSSOVER tiles so changing ends at a terminus has no jump.
+        // Buses swing to the centre of the street the same way before turning round at a terminus.
+        let fade = 1;
+        if (mode !== 'ferry') {
+          const dEnd = Math.min(sC - ts.minS, ts.maxS - sC);
+          fade = clamp(dEnd / TERMINUS_CROSSOVER, 0, 1);
+          fade = fade * fade * (3 - 2 * fade);
+        }
 
-        if (line.mode === 'ferry' && !isVesselHullNavigable(tiles, px, pz, ndx, ndz, 0.28)) continue;
+        // Turning vehicles (bus, ferry) turn round during the terminus dwell: the whole formation (an articulated
+        // bus and its trailer) swings 180 degrees about the stop point, from the arrival layout to the departure
+        // layout, instead of the halves swapping ends in one frame when `dir` flips.
+        const turning = ts.turnsAtTerminus && this.svc.turn > 0;
+        let cosT = 1;
+        let sinT = 0;
+        let arrive = dir;
+        let pvx = 0;
+        let pvz = 0;
+        if (turning) {
+          const u = clamp((this.svc.turn - 0.15) / 0.7, 0, 1);
+          const th = Math.PI * u * u * (3 - 2 * u);
+          cosT = Math.cos(th);
+          sinT = Math.sin(th);
+          arrive = this.svc.turn < 0.5 ? dir : -dir;
+          spl.sampleAt(sC, this.carSampleOut);
+          pvx = this.carSampleOut[0];
+          pvz = this.carSampleOut[2];
+        }
 
-        sampleWorldHeight(mesh, tiles, px, pz, ts.layerHint, this.heightScratch);
-        if (this.heightScratch.hidden) continue;
-        wy = this.heightScratch.y;
-
-        if (line.mode === 'ferry') {
-          wy = WATER_Y + Math.sin(timeSec * 2.2 + li + v * 1.7) * 0.008;
-          emitter.emitVehicle('ferry', px, wy, pz, ndx, 0, ndz, ts.tintHex, 1);
-          const wakeX = px + ndx * 0.12;
-          const wakeZ = pz + ndz * 0.12;
-          if (isNavigableWaterForVessel(tiles, wakeX, wakeZ)) {
-            emitter.emitWake(wakeX, wakeZ, ndx, ndz, 1.05, 0.58, 0.88);
+        let headS = sC;
+        for (let c = 0; c < ts.cars.length; c++) {
+          const car = ts.cars[c];
+          // Turning vehicles (bus, ferry) lead with their front car; fixed-formation trains keep their order.
+          const carS = turning ? sC + arrive * car.offset : ts.turnsAtTerminus ? sC + dir * car.offset : sC + car.offset;
+          if (c === 0) headS = carS;
+          if (carS < 0 || carS > spl.totalLen) continue;
+          spl.sampleAt(carS, this.carSampleOut);
+          let cx0 = this.carSampleOut[0];
+          let cz0 = this.carSampleOut[2];
+          let tx = this.carSampleOut[3];
+          let ty = this.carSampleOut[4];
+          let tz = this.carSampleOut[5];
+          if (turning) {
+            // Arrival layout rotated about the stop point; the tangent carries the heading (face below is +1).
+            const ox = cx0 - pvx;
+            const oz = cz0 - pvz;
+            cx0 = pvx + ox * cosT - oz * sinT;
+            cz0 = pvz + ox * sinT + oz * cosT;
+            const ax = tx * arrive;
+            const az = tz * arrive;
+            tx = ax * cosT - az * sinT;
+            tz = ax * sinT + az * cosT;
+            ty = ty * arrive * cosT;
           }
-        } else if (isTrainLine) {
-          const coachArch: ArchetypeId = line.mode === 'freight_rail' ? 'freight_car' : 'train_coach';
-          emitter.emitVehicle('train_loco', px, wy, pz, dx, dy, dz, ts.tintHex, 1);
-          for (let c = 1; c <= 2; c++) {
-            const rawCs = s - dir * c * 0.39;
-            if (rawCs < 0 || rawCs > spl.totalLen) continue;
-            spl.sampleAt(rawCs, this.carSampleOut);
-            sampleWorldHeight(mesh, tiles, this.carSampleOut[0], this.carSampleOut[2], 'rail', this.heightScratch);
-            if (!this.heightScratch.hidden) {
-              const carCol =
-                line.mode === 'freight_rail'
-                  ? c === 1
-                    ? 0xb8442f
-                    : 0x3d8a52
-                  : ts.tintHex;
-              emitter.emitVehicle(
-                coachArch,
-                this.carSampleOut[0],
-                this.heightScratch.y,
-                this.carSampleOut[2],
-                this.carSampleOut[3] * dir,
-                this.carSampleOut[4] * dir,
-                this.carSampleOut[5] * dir,
-                carCol,
-                1
-              );
+          const hLen = Math.hypot(tx, tz) || 1;
+          const rx = -tz / hLen;
+          const rz = tx / hLen;
+
+          let lat = 0;
+          if (rail) {
+            lat = dir * RAIL_TRACK_OFFSET * fade * railTrackFactorAt(tiles, cx0, cz0, tx, tz);
+          } else if (mode === 'tram') {
+            lat = dir * TRAM_TRACK_OFFSET * fade;
+          } else if (mode === 'bus') {
+            const tileX = clamp(Math.floor(cx0), 0, MAP_SIZE - 1);
+            const tileY = clamp(Math.floor(cz0), 0, MAP_SIZE - 1);
+            lat = dir * fade * getRightHandLaneOffset(tiles[tileY]?.[tileX], ts.layerHint, 1);
+          }
+          const px = cx0 + rx * lat;
+          const pz = cz0 + rz * lat;
+          // Facing: trains / trams keep orientation (flip = rear cab or rear section); buses and ferries turn.
+          const face = turning ? 1 : ts.turnsAtTerminus ? dir : car.flip ? -1 : 1;
+          const hx = tx * face;
+          const hy = ty * face;
+          const hz = tz * face;
+
+          if (mode === 'ferry') {
+            if (!isVesselHullNavigable(tiles, px, pz, hx, hz, 0.28)) continue;
+            const wy = WATER_Y + Math.sin(timeSec * 2.2 + li + v * 1.7) * 0.008;
+            emitter.emitVehicle('ferry', px, wy, pz, hx, 0, hz, ts.tintHex, 1);
+            if (!this.svc.dwelling) {
+              const wakeX = px + hx * 0.12;
+              const wakeZ = pz + hz * 0.12;
+              if (isNavigableWaterForVessel(tiles, wakeX, wakeZ)) {
+                emitter.emitWake(wakeX, wakeZ, hx, hz, 1.05, 0.58, 0.88 * clamp(this.svc.speed / 0.6, 0.2, 1));
+              }
+            }
+            continue;
+          }
+
+          sampleWorldHeight(mesh, tiles, px, pz, ts.layerHint, this.heightScratch);
+          if (this.heightScratch.hidden) continue;
+          const wy = this.heightScratch.y + (rail ? railHeadLiftAt(tiles, px, pz) : 0);
+          let pitchY = hy;
+          if (rail) {
+            // AD9 el-rail ramps: pitch from the ramp's own eased height profile under the car's bogies, so the car
+            // tilts exactly with the drawn slope (the route spline only has vertices at tile centres).
+            const hl = Math.hypot(hx, hz) || 1;
+            const fx = px + (hx / hl) * 0.12;
+            const fz = pz + (hz / hl) * 0.12;
+            const bx = px - (hx / hl) * 0.12;
+            const bz = pz - (hz / hl) * 0.12;
+            if (isElRailRamp(tiles[Math.floor(fz)]?.[Math.floor(fx)]) || isElRailRamp(tiles[Math.floor(bz)]?.[Math.floor(bx)])) {
+              sampleWorldHeight(mesh, tiles, fx, fz, ts.layerHint, this.heightScratch);
+              const yf = this.heightScratch.y;
+              sampleWorldHeight(mesh, tiles, bx, bz, ts.layerHint, this.heightScratch);
+              pitchY = ((yf - this.heightScratch.y) / 0.24) * hl;
             }
           }
-          if (drawTrails && line.mode !== 'freight_rail') {
-            this.emitSplineTrail(spl, s, dir, 0, 1.35, 2.2, 1.55, 0.6, 0.036, ts.layerHint, mesh, tiles, emitter);
-          }
-        } else if (line.mode === 'tram') {
-          emitter.emitVehicle('tram', px, wy, pz, dx, dy, dz, ts.tintHex, 1);
-          if (drawTrails) {
-            this.emitSplineTrail(spl, s, dir, 0, 0.95, 2.2, 1.5, 0.55, 0.032, ts.layerHint, mesh, tiles, emitter);
-          }
-        } else if (line.mode === 'bus') {
-          emitter.emitVehicle('bus', px, wy, pz, dx, dy, dz, ts.tintHex, 1);
-          if (drawTrails) {
-            this.emitSplineTrail(spl, s, dir, laneOff, 0.85, 2.0, 1.4, 0.55, 0.03, ts.layerHint, mesh, tiles, emitter);
-          }
+          emitter.emitVehicle(car.arch, px, wy, pz, hx, pitchY, hz, car.tint >= 0 ? car.tint : ts.tintHex, 1);
+        }
+
+        // Curved night light trail behind the leading end of passenger vehicles
+        if (drawTrails && mode !== 'freight_rail' && mode !== 'ferry' && !this.svc.dwelling) {
+          const front = ts.turnsAtTerminus ? headS : sC + dir * ts.consistLen * 0.5;
+          const trailLen = rail ? 1.35 : mode === 'tram' ? 0.95 : 0.85;
+          const width = rail ? 0.036 : mode === 'tram' ? 0.032 : 0.03;
+          const laneOff = mode === 'tram' ? TRAM_TRACK_OFFSET * fade : rail ? RAIL_TRACK_OFFSET * fade : mode === 'bus' ? 0.16 * fade : 0;
+          this.emitSplineTrail(spl, clamp(front, 0, spl.totalLen), dir, laneOff, trailLen, 2.2, 1.5, 0.56, width, ts.layerHint, mesh, tiles, emitter);
         }
       }
     }

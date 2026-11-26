@@ -1,0 +1,106 @@
+/**
+ * Input state machine regressions from the UI/input review (docs/reviews/ui-input-review.md).
+ *
+ * main.ts runs at import time against the real DOM, so these check the pure rules it calls and, where a fix is only
+ * wiring, the wiring itself in the source.
+ */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { keyRepeatAllowed } from '../ui/toolSelection.ts';
+
+const REPO_ROOT = decodeURIComponent(new URL('../../', import.meta.url).pathname);
+let mainSrc = '';
+beforeAll(async () => {
+  const fsMod = (await import('node:fs' as string)) as { readFileSync(filePath: string, encoding: string): string };
+  mainSrc = fsMod.readFileSync(`${REPO_ROOT}src/main.ts`, 'utf8');
+});
+
+/** The body of `function name(...) { ... }` (up to the next top-level closing brace). */
+function fnBody(name: string): string {
+  const start = mainSrc.indexOf(`function ${name}(`);
+  expect(start, name).toBeGreaterThanOrEqual(0);
+  return mainSrc.slice(start, mainSrc.indexOf('\n}\n', start));
+}
+
+describe('input state: nothing stays stuck', () => {
+  it('window blur forgets held keys and drops any drag, box-select or pan', () => {
+    const at = mainSrc.indexOf("window.addEventListener('blur'");
+    expect(at).toBeGreaterThan(0);
+    const body = mainSrc.slice(at, mainSrc.indexOf('});', at));
+    expect(body).toContain('keysPressed.clear()');
+    expect(body).toContain('cancelPointerGestures(true)');
+    const cancel = fnBody('cancelPointerGestures');
+    for (const flag of ['isPlacingDrag = false', 'isBoxSelecting = false', 'currentCorridorPlan = null', 'isPanning = false']) {
+      expect(cancel).toContain(flag);
+    }
+    expect(cancel).toContain('updatePreview()');
+  });
+
+  it('a cancelled or blurred minimap drag stops panning', () => {
+    expect(mainSrc).toContain("minimapCanvas.addEventListener('pointercancel', endMinimapDrag);");
+    const at = mainSrc.indexOf("window.addEventListener('blur'");
+    expect(mainSrc.slice(at, mainSrc.indexOf('});', at))).toContain('minimapDragging = false');
+  });
+});
+
+describe('input state: held keys', () => {
+  it('only camera / zoom / road-style keys act on auto-repeat; toggles fire once per press', () => {
+    for (const k of ['w', 'A', 'ArrowUp', 'ArrowRight', 'q', 'E', '+', '-', '[', ']']) {
+      expect(keyRepeatAllowed(k), k).toBe(true);
+    }
+    for (const k of [' ', 'Escape', 'Tab', 'r', 'x', '\\', '/', 'g', '0', '6', 'F', 'C']) {
+      expect(keyRepeatAllowed(k), k).toBe(false);
+    }
+    const ctrlAt = mainSrc.indexOf('if ((e.metaKey || e.ctrlKey) && !e.altKey) {');
+    const repeatAt = mainSrc.indexOf('if (e.repeat && !keyRepeatAllowed(e.key)) {');
+    const spaceAt = mainSrc.indexOf("if (e.code === 'Space') {\n    e.preventDefault();\n    setSpeed(");
+    const escAt = mainSrc.indexOf("if (e.key === 'Escape') {\n    const escAction");
+    expect(ctrlAt).toBeGreaterThan(0);
+    // after Ctrl/⌘ (undo/redo still repeat), before every toggle
+    expect(repeatAt).toBeGreaterThan(ctrlAt);
+    expect(spaceAt).toBeGreaterThan(repeatAt);
+    expect(escAt).toBeGreaterThan(repeatAt);
+  });
+});
+
+describe('input state: loading a world', () => {
+  it('Load from browser storage drops the old world selection and preview, as a dialog load does', () => {
+    const at = mainSrc.indexOf('loadFromLocalStorage: () => {');
+    expect(at).toBeGreaterThan(0);
+    const body = mainSrc.slice(at, mainSrc.indexOf('return true;', at));
+    for (const reset of [
+      'selectedTile = null',
+      'hoverTile = null',
+      'previewTiles = []',
+      'currentCorridorPlan = null',
+      'selectedUnitIds.clear()',
+      'hud.setSelectedSquadCount(0, state)',
+    ]) {
+      expect(body, reset).toContain(reset);
+    }
+  });
+});
+
+describe('input state: Photo Mode', () => {
+  it('a left drag in Photo Mode pans instead of using the armed (and hidden) tool', () => {
+    const at = mainSrc.indexOf("canvas.addEventListener('pointerdown'");
+    const body = mainSrc.slice(at, mainSrc.indexOf('isPanning = true;', at));
+    expect(body).toContain("(e.button === 0 && (activeTool === 'pan' || photoMode || keysPressed.has('Space')))");
+  });
+});
+
+describe('input state: road-only modes stay on roads', () => {
+  it('the Block Ring toggle only shapes Smart Road drags, so rail / highway keep end-snapping', () => {
+    expect(fnBody('updatePreview')).toContain(
+      "const effectiveBlockRing = dragBlockGrid || (forceBlockRing && activeTool === 'civ_road');"
+    );
+  });
+});
+
+describe('input state: tool changes during a drag', () => {
+  it('switching tools mid-drag cancels the drag instead of committing it with the new tool', () => {
+    const body = fnBody('selectTool');
+    const cancelAt = body.indexOf('if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);');
+    expect(cancelAt).toBeGreaterThan(0);
+    expect(cancelAt).toBeLessThan(body.indexOf('activeTool = tool;'));
+  });
+});

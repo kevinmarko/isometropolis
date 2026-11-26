@@ -10,6 +10,7 @@ import type {
 } from '../types.ts';
 import type { CitySystemsReport } from './citySystems.ts';
 import { upsertCharterBuff } from './factions.ts';
+import { applyFlatTaxRate } from './macroFinance.ts';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -103,7 +104,14 @@ export function cloneDiplomacyStandings(
   const out: Record<number, BilateralStanding> = {};
   for (const [k, v] of Object.entries(rec)) {
     if (!v) continue;
-    out[Number(k)] = { ...v };
+    const cloned: BilateralStanding = { ...v };
+    if (typeof v.sanctionActive === 'boolean') {
+      cloned.sanctionActive = v.sanctionActive;
+    }
+    if (typeof v.envoyCooldown === 'number' && Number.isFinite(v.envoyCooldown)) {
+      cloned.envoyCooldown = Math.max(0, Math.floor(v.envoyCooldown));
+    }
+    out[Number(k)] = cloned;
   }
   return out;
 }
@@ -226,14 +234,69 @@ export function scanTransboundaryPollution(tiles: Tile[][]): {
   return { pairSpillover, sentByCiv, receivedByCiv };
 }
 
+export const SANCTION_TRADE_ROUTE_MULT = 0.35;
+
+const builtSanctionedPairs = new Set<string>();
+const routeSanctionState = new WeakMap<
+  import('../types.ts').TradeRoute,
+  { sanctioned: boolean; unsanctionedGold: number }
+>();
+
+function sanctionPairKey(idA: number, idB: number): string {
+  return idA < idB ? `${idA}:${idB}` : `${idB}:${idA}`;
+}
+
+export function isSanctionActiveBetween(a: Civilization, b: Civilization): boolean {
+  return Boolean(
+    a.diplomacyStandings?.[b.id]?.sanctionActive ||
+      b.diplomacyStandings?.[a.id]?.sanctionActive
+  );
+}
+
+export function syncSanctionedTradeRoutes(ctx: Pick<WorldContext, 'tradeRoutes' | 'getCiv'>): void {
+  for (const route of ctx.tradeRoutes) {
+    if (!route || route.fromCivId === route.toCivId) continue;
+    const a = ctx.getCiv(route.fromCivId);
+    const b = ctx.getCiv(route.toCivId);
+    if (!a || !b) continue;
+    const sanctionedNow = isSanctionActiveBetween(a, b);
+    let state = routeSanctionState.get(route);
+    if (!state) {
+      const pKey = sanctionPairKey(a.id, b.id);
+      const alreadyBaked = route.id.startsWith('ext-') && builtSanctionedPairs.has(pKey);
+      state = {
+        sanctioned: alreadyBaked,
+        unsanctionedGold: alreadyBaked
+          ? route.goldPerTick / SANCTION_TRADE_ROUTE_MULT
+          : route.goldPerTick,
+      };
+      routeSanctionState.set(route, state);
+    }
+    if (sanctionedNow && !state.sanctioned) {
+      state.unsanctionedGold = route.goldPerTick;
+      route.goldPerTick = Number((state.unsanctionedGold * SANCTION_TRADE_ROUTE_MULT).toFixed(1));
+      state.sanctioned = true;
+    } else if (!sanctionedNow && state.sanctioned) {
+      route.goldPerTick = Number(state.unsanctionedGold.toFixed(1));
+      state.sanctioned = false;
+    }
+  }
+}
+
 export function getBilateralTradeMultiplier(a: Civilization, b: Civilization): number {
   const stAB = a.diplomacyStandings?.[b.id];
   const stBA = b.diplomacyStandings?.[a.id];
   const embargo = Boolean(stAB?.embargoActive || stBA?.embargoActive);
+  const sanction = Boolean(stAB?.sanctionActive || stBA?.sanctionActive);
   const compact = Boolean(stAB?.sisterCityCompact || stBA?.sisterCityCompact);
   const avgTrust = ((stAB?.trust ?? 55) + (stBA?.trust ?? 55)) * 0.5;
+  const pKey = sanctionPairKey(a.id, b.id);
+  if (sanction) builtSanctionedPairs.add(pKey);
+  else builtSanctionedPairs.delete(pKey);
+
   let mult = 1.0;
   if (embargo) mult *= 0.55;
+  if (sanction) mult *= SANCTION_TRADE_ROUTE_MULT;
   if (compact) mult *= 1.25;
   if (avgTrust >= 75) mult *= 1.1;
   else if (avgTrust < 32) mult *= 0.82;
@@ -260,7 +323,12 @@ export function computeRegionalCompetition(
     const transitScore = (sys?.transitPct ?? 0) * 0.24 + (sys?.ferryLinesCount ?? 0) * 4;
     const eduScore = (sys?.educationLevel ?? civ.educationLevel ?? 25) * 0.2;
     const healthScore = (civ.health ?? 75) * 0.14;
-    const wonderScore = (civ.wonderBuilt ? 12 : 0) + (civ.regionalTrophies ?? 0) * 6 + civ.era * 3.5;
+    const envoyPrestigeBonus = Math.min(12, Math.max(0, civ.envoyPrestigeCount ?? 0) * 3);
+    const wonderScore =
+      (civ.wonderBuilt ? 12 : 0) +
+      (civ.regionalTrophies ?? 0) * 6 +
+      envoyPrestigeBonus +
+      civ.era * 3.5;
     const compScore = clamp(
       Math.round(22 + taxPull + lvScore - smogDrag + transitScore + eduScore + healthScore + wonderScore),
       8,
@@ -357,11 +425,15 @@ function computeBidIncrementForCiv(
   kind: RegionalBidKind,
   sys?: CitySystemsReport
 ): number {
+  const envoyPrestigeBonus = Math.min(12, Math.max(0, civ.envoyPrestigeCount ?? 0) * 3);
   if (kind === 'worlds_fair_bid') {
     const lv = sys?.avgLandValue ?? 45;
     const clean = Math.max(0, 45 - (sys?.avgPollution ?? 15));
     const transit = sys?.transitPct ?? 0;
-    return Math.max(3, Math.round(lv * 0.14 + clean * 0.12 + transit * 0.1 + civ.era * 2));
+    return (
+      Math.max(3, Math.round(lv * 0.14 + clean * 0.12 + transit * 0.1 + civ.era * 2)) +
+      envoyPrestigeBonus
+    );
   }
   if (kind === 'maritime_regatta') {
     const portGold = sys?.seaportExport?.goldPerTick ?? 0;
@@ -369,11 +441,19 @@ function computeBidIncrementForCiv(
     const routes = ctx.tradeRoutes.filter(
       (r) => r.active && (r.fromCivId === civ.id || r.toCivId === civ.id)
     ).length;
-    return Math.max(3, Math.round(4 + portGold * 0.45 + ferries * 4 + routes * 3 + civ.era * 1.5));
+    return (
+      Math.max(3, Math.round(4 + portGold * 0.45 + ferries * 4 + routes * 3 + civ.era * 1.5)) +
+      envoyPrestigeBonus
+    );
   }
   const edu = sys?.educationLevel ?? civ.educationLevel ?? 25;
   const offices = sys?.officeCount ?? 0;
-  return Math.max(3, Math.round(edu * 0.18 + offices * 2.5 + Math.min(12, civ.knowledge * 0.04) + civ.era * 2));
+  return (
+    Math.max(
+      3,
+      Math.round(edu * 0.18 + offices * 2.5 + Math.min(12, civ.knowledge * 0.04) + civ.era * 2)
+    ) + envoyPrestigeBonus
+  );
 }
 
 export function boostActiveRegionalBid(
@@ -438,6 +518,21 @@ export function stepDiplomacyAndCompetitionTick(
 ): void {
   const spillover = scanTransboundaryPollution(ctx.tiles);
   const aliveCivs = ctx.civs.filter((c) => c.isAlive);
+
+  // 0) Sanctions end with their target: a fallen realm can't be traded with, so drop the flag (and its industry
+  //    boost, export drag and world-tension friction) instead of leaving it in force forever.
+  for (const civ of aliveCivs) {
+    const standings = civ.diplomacyStandings;
+    if (!standings) continue;
+    for (const key of Object.keys(standings)) {
+      const st = standings[Number(key)];
+      if (!st?.sanctionActive) continue;
+      const other = ctx.getCiv(Number(key));
+      if (!other || !other.isAlive) {
+        standings[Number(key)] = { ...st, sanctionActive: false, driverSummary: 'Trade Sanctions Lapsed' };
+      }
+    }
+  }
 
   // 1) Step Pairwise Trust, Border Pollution Spillover, Embargoes & Sister-City Compacts
   for (let i = 0; i < aliveCivs.length; i++) {
@@ -512,18 +607,50 @@ export function stepDiplomacyAndCompetitionTick(
       };
 
       const compact = Boolean(prevAB.sisterCityCompact || prevBA.sisterCityCompact) && rel !== 'war';
+      const sanctionActive = Boolean(prevAB.sanctionActive || prevBA.sanctionActive);
+      const nextCooldownAB =
+        typeof prevAB.envoyCooldown === 'number' && prevAB.envoyCooldown > 0
+          ? Math.max(0, Math.floor(prevAB.envoyCooldown) - 1)
+          : 0;
+      const nextCooldownBA =
+        typeof prevBA.envoyCooldown === 'number' && prevBA.envoyCooldown > 0
+          ? Math.max(0, Math.floor(prevBA.envoyCooldown) - 1)
+          : 0;
+
       // B's view of A (stored on A's standing entry for B so player sees how B feels about A!)
       const evalBofA = computeTargetTrust(b, a, smogAtoB, compact);
       const evalAofB = computeTargetTrust(a, b, smogBtoA, compact);
+      const prestigeA = Math.min(12, Math.max(0, a.envoyPrestigeCount ?? 0) * 3);
+      const prestigeB = Math.min(12, Math.max(0, b.envoyPrestigeCount ?? 0) * 3);
+      const targetBofA = clamp(
+        evalBofA.target + (rel !== 'war' ? prestigeA : 0) - (sanctionActive ? 8 : 0),
+        5,
+        98
+      );
+      const targetAofB = clamp(
+        evalAofB.target + (rel !== 'war' ? prestigeB : 0) - (sanctionActive ? 8 : 0),
+        5,
+        98
+      );
+      const summaryBofA = sanctionActive
+        ? `-Trade Sanctions · ${evalBofA.summary}`
+        : prestigeA > 0 && rel !== 'war'
+          ? `+${prestigeA} Envoy Prestige · ${evalBofA.summary}`
+          : evalBofA.summary;
+      const summaryAofB = sanctionActive
+        ? `-Trade Sanctions · ${evalAofB.summary}`
+        : prestigeB > 0 && rel !== 'war'
+          ? `+${prestigeB} Envoy Prestige · ${evalAofB.summary}`
+          : evalAofB.summary;
 
       const nextTrustAB =
         rel === 'war'
           ? Math.min(18, Math.round(prevAB.trust * 0.5 + 8))
-          : clamp(Math.round(prevAB.trust * 0.72 + evalBofA.target * 0.28), 0, 100);
+          : clamp(Math.round(prevAB.trust * 0.72 + targetBofA * 0.28), 0, 100);
       const nextTrustBA =
         rel === 'war'
           ? Math.min(18, Math.round(prevBA.trust * 0.5 + 8))
-          : clamp(Math.round(prevBA.trust * 0.72 + evalAofB.target * 0.28), 0, 100);
+          : clamp(Math.round(prevBA.trust * 0.72 + targetAofB * 0.28), 0, 100);
 
       // Rival Tariff Embargo trigger: heavy border smog (>= 26) or collapsed trust (<= 24)
       let embargoOnA = prevAB.embargoActive;
@@ -563,7 +690,9 @@ export function stepDiplomacyAndCompetitionTick(
         borderSmogSpillover: Math.max(0, smogAtoB),
         embargoActive: embargoOnA,
         sisterCityCompact: compact,
-        driverSummary: evalBofA.summary,
+        sanctionActive: Boolean(prevAB.sanctionActive), // one-sided: set only on the imposer's standing
+        envoyCooldown: nextCooldownAB,
+        driverSummary: summaryBofA,
       };
       b.diplomacyStandings[a.id] = {
         otherCivId: a.id,
@@ -573,13 +702,16 @@ export function stepDiplomacyAndCompetitionTick(
         borderSmogSpillover: Math.max(0, smogBtoA),
         embargoActive: embargoOnA,
         sisterCityCompact: compact,
-        driverSummary: evalAofB.summary,
+        sanctionActive: Boolean(prevBA.sanctionActive),
+        envoyCooldown: nextCooldownBA,
+        driverSummary: summaryAofB,
       };
 
       // Warm high-trust peaceful neighbors into automatic Trade Pact offers
       if (
         a.relations[b.id] === 'neutral' &&
         !embargoOnA &&
+        !sanctionActive &&
         nextTrustAB >= 76 &&
         b.doctrine !== 'conquest'
       ) {
@@ -596,6 +728,21 @@ export function stepDiplomacyAndCompetitionTick(
     }
   }
 
+  // Also decrement envoyCooldown on any bilateral standings toward non-alive civs
+  const aliveSet = new Set(aliveCivs.map((c) => c.id));
+  for (const civ of aliveCivs) {
+    if (!civ.diplomacyStandings) continue;
+    for (const st of Object.values(civ.diplomacyStandings)) {
+      if (!st || aliveSet.has(st.otherCivId)) continue;
+      if (typeof st.envoyCooldown === 'number' && st.envoyCooldown > 0) {
+        st.envoyCooldown = Math.max(0, Math.floor(st.envoyCooldown) - 1);
+      }
+    }
+  }
+
+  // Apply 0.35x trade route penalty for active bilateral trade sanctions
+  syncSanctionedTradeRoutes(ctx);
+
   // 2) Compute Regional Competitiveness, Tourism Share & Worker/Shopper Poaching
   const compMap = computeRegionalCompetition(ctx, systemsByCiv, spillover);
 
@@ -606,9 +753,9 @@ export function stepDiplomacyAndCompetitionTick(
       const prof = compMap.get(civ.id);
       if (!prof) continue;
       if (prof.rank > 1 && civ.gold >= 90 && (civ.taxRate ?? 9) > 7) {
-        civ.taxRate = Math.max(6, (civ.taxRate ?? 9) - 1);
+        applyFlatTaxRate(civ, Math.max(6, (civ.taxRate ?? 9) - 1));
       } else if (civ.gold < 20 && (civ.taxRate ?? 9) < 11) {
-        civ.taxRate = Math.min(12, (civ.taxRate ?? 9) + 1);
+        applyFlatTaxRate(civ, Math.min(12, (civ.taxRate ?? 9) + 1));
       }
     }
   }
@@ -693,7 +840,7 @@ export function stepDiplomacyAndCompetitionTick(
       }
     }
     const started: ActiveRegionalBid = {
-      id: `rbid-${kind}-${ctx.year}-${ctx.totalTicks}`,
+      id: `rbid-${kind}-${ctx.paceYear}-${ctx.totalTicks}`,
       kind,
       title: def.title,
       summary: def.summary,

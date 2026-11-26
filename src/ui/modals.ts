@@ -1,3 +1,4 @@
+import { TRANSIT_MODE_ICON, transitLineColor } from '../render3d/dynamic/transitService.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
 import { CitySystemsReport, ORDINANCE_DEFS } from '../sim/citySystems.ts';
 import {
@@ -20,6 +21,7 @@ import {
   getUnitVeterancyRank,
 } from '../sim/constants.ts';
 import {
+  DISTRICT_POLICY_DEFS,
   DISTRICT_SPEC_DEFS,
   DISTRICT_THEME_DEFS,
   computeDistrictSummaries,
@@ -44,8 +46,59 @@ import {
   formatFactionStatusLabel,
   isDilemmaChoiceAffordable,
 } from '../sim/factions.ts';
-import { BOND_TIERS, computeCreditRating, getTotalBondDebt } from '../sim/finance.ts';
-import { SCENARIO_DEFS, SCENARIO_ORDER } from '../sim/scenarios.ts';
+import {
+  BOND_TIERS,
+  canRefinanceBond,
+  computeCreditRating,
+  getEffectiveBondInterestPct,
+  getTotalBondDebt,
+} from '../sim/finance.ts';
+import {
+  MACRO_CYCLE_DEFS,
+  RESERVE_FUND_INTEREST_RATE,
+  RESERVE_FUND_MAX_INTEREST_PER_TICK,
+  RESERVE_FUND_WITHDRAWAL_FEE_PCT,
+  createInitialMacroCycle,
+  getReserveWithdrawStepAmount,
+  normalizeTaxPolicy,
+} from '../sim/macroFinance.ts';
+import {
+  DISTRICT_RENEWAL_GRANT_GOLD_COST,
+  evaluateNeighborhoods,
+  formatNeighborhoodStatusLabel,
+} from '../sim/neighborhoods.ts';
+import {
+  EMERGENCY_MODE_DEFS,
+  EMERGENCY_MODE_ORDER,
+  evaluateHazardResilience,
+} from '../sim/disasters.ts';
+import {
+  COLONY_CHARTER_DEFS,
+  COLONY_CHARTER_ORDER,
+  ENVOY_MISSION_DEFS,
+  ENVOY_MISSION_ORDER,
+} from '../sim/envoysAndCharters.ts';
+import { SCENARIO_DEFS, SCENARIO_ORDER, scenarioDurationLabel } from '../sim/scenarios.ts';
+import {
+  CLASSIC_YEAR_TICKS,
+  YEAR_LENGTH_PRESETS,
+  formatCalendarDate,
+  formatTicksAsRealTime,
+  presetForYearLength,
+  setYearLengthPreference,
+} from '../sim/calendar.ts';
+
+/** Chart / table label for a history sample: its calendar date ("Yr 3 · Mid Summer"), or "Yr N" on old saves. */
+function historyDateLabel(s: HistorySample): string {
+  return s.month !== undefined ? formatCalendarDate(s.year, s.month) : `Yr ${s.year}`;
+}
+
+/** "1 min 04 s ago" for a sample taken at `s.tick`; empty for samples from old saves. */
+function historyAgoLabel(s: HistorySample, nowTick: number): string {
+  if (s.tick === undefined) return '';
+  const ago = nowTick - s.tick;
+  return ago <= 0 ? 'now' : `${formatTicksAsRealTime(ago)} ago`;
+}
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
@@ -68,6 +121,12 @@ import {
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
 import { CRISIS_DEFS, CRISIS_KINDS, anyCrisisDisabled, isCrisisEnabled } from '../sim/crisisSettings.ts';
+import type {
+  ColonyCharterKind,
+  EmergencyResponseMode,
+  EnvoyMissionKind,
+  TaxPolicy,
+} from '../types.ts';
 import {
   BridgeKind,
   BusinessDealId,
@@ -180,6 +239,8 @@ export class ModalsController {
   private dilemmaDesc = document.getElementById('dilemma-desc');
   private dilemmaChoices = document.getElementById('dilemma-choices');
   private activeDilemmaId: string | null = null;
+
+  private peaceDialog = document.getElementById('peace-dialog') as HTMLDialogElement | null;
 
   private deps: ModalsDependencies;
 
@@ -394,7 +455,24 @@ export class ModalsController {
     });
 
     this.districtEditor.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-congestion-tier]');
+      const target = e.target as HTMLElement | null;
+      if (!target || typeof target.closest !== 'function') return;
+      const renewBtn = target.closest<HTMLButtonElement>('button[data-district-renewal]');
+      if (renewBtn) {
+        const activeId = Number(this.districtSelect.value);
+        if (!activeId) return;
+        const state = this.deps.getState();
+        const res = state.triggerDistrictRenewal(activeId);
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          res.ok
+            ? `Awarded District Renewal Grant (-${res.goldCost}🪙 · ${res.clearedTiles} tiles revitalized).`
+            : res.reason,
+          res.ok ? 'blessing' : 'click'
+        );
+        return;
+      }
+      const btn = target.closest<HTMLButtonElement>('button[data-congestion-tier]');
       if (!btn) return;
       const tier = btn.dataset.congestionTier as CongestionPricingTier | undefined;
       const activeId = Number(this.districtSelect.value);
@@ -410,7 +488,9 @@ export class ModalsController {
     });
 
     this.cityFinanceBody?.addEventListener('click', (e) => {
-      const issueBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-bond-issue]');
+      const target = e.target as HTMLElement | null;
+      if (!target || typeof target.closest !== 'function') return;
+      const issueBtn = target.closest<HTMLButtonElement>('button[data-bond-issue]');
       if (issueBtn?.dataset.bondIssue) {
         const tier = issueBtn.dataset.bondIssue as MunicipalBond['tier'];
         const state = this.deps.getState();
@@ -422,18 +502,78 @@ export class ModalsController {
         );
         return;
       }
-      const payBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-bond-payoff]');
+      const refiBtn = target.closest<HTMLButtonElement>('button[data-bond-refinance]');
+      if (refiBtn?.dataset.bondRefinance) {
+        const state = this.deps.getState();
+        const res = state.refinanceMunicipalBond(refiBtn.dataset.bondRefinance);
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          res.ok
+            ? `Refinanced bond to ${res.newRatePct}% (-${res.savingsPerTick?.toFixed(2)}🪙/t saved · ${res.closingFeeGold}🪙 fee).`
+            : res.reason,
+          res.ok ? 'blessing' : 'click'
+        );
+        return;
+      }
+      const payBtn = target.closest<HTMLButtonElement>('button[data-bond-payoff]');
       if (payBtn?.dataset.bondPayoff) {
         const state = this.deps.getState();
         const res = state.retireMunicipalBond(payBtn.dataset.bondPayoff);
         this.renderCityHall();
         this.deps.onStateMutated(res.ok ? 'Retired municipal bond early.' : res.reason, 'click');
+        return;
+      }
+      const resBtn = target.closest<HTMLButtonElement>('button[data-reserve-op]');
+      if (resBtn?.dataset.reserveOp) {
+        const state = this.deps.getState();
+        const op = resBtn.dataset.reserveOp;
+        // Withdraw takes 100, or whatever is left when the reserve holds less (so it can always be emptied)
+        const withdrawAmt = getReserveWithdrawStepAmount(state.getChosenCiv().reserveFundGold);
+        const res =
+          op === 'deposit' ? state.depositToReserve(100) : state.withdrawFromReserve(withdrawAmt);
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          res.ok
+            ? `${op === 'deposit' ? 'Deposited 100🪙 into' : `Withdrew ${withdrawAmt}🪙 (${RESERVE_FUND_WITHDRAWAL_FEE_PCT}% early-withdrawal fee) from`} Sovereign Reserve (Balance: ${Math.round(res.balance)}🪙).`
+            : res.reason,
+          res.ok ? 'blessing' : 'click'
+        );
+        return;
+      }
+      const taxBtn = target.closest<HTMLButtonElement>('button[data-tax-field]');
+      if (taxBtn?.dataset.taxField) {
+        const field = taxBtn.dataset.taxField as keyof TaxPolicy;
+        const delta = Number(taxBtn.dataset.taxDelta ?? 0);
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        const cur = normalizeTaxPolicy(chosen.taxPolicy, chosen.taxRate ?? 9);
+        const updated = state.setTaxPolicy({ [field]: cur[field] + delta });
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          `Updated tax schedule (R ${updated.residentialTaxPct}% · C ${updated.commercialTaxPct}% · I ${updated.industrialTaxPct}% · LVT ${updated.landValueTaxPct}%).`,
+          'click'
+        );
       }
     });
 
     this.cityDialog.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
       if (!target || typeof target.closest !== 'function') return;
+
+      const emergBtn = target.closest<HTMLButtonElement>('button[data-emergency-mode]');
+      if (emergBtn?.dataset.emergencyMode) {
+        const mode = emergBtn.dataset.emergencyMode as EmergencyResponseMode;
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        if (state.setEmergencyResponseMode(mode, chosen.id)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            `Emergency dispatch set to ${EMERGENCY_MODE_DEFS[mode].label}.`,
+            mode === 'standby' ? 'click' : 'thunder'
+          );
+        }
+        return;
+      }
 
       const gridBtn = target.closest<HTMLButtonElement>('button[data-grid-priority]');
       if (gridBtn?.dataset.gridPriority) {
@@ -520,7 +660,8 @@ export class ModalsController {
       const idx = Math.round(frac * (samples.length - 1));
       const pt = samples[idx];
       if (!pt) return;
-      this.cityHistoryCaption.textContent = `Yr ${pt.year}: Pop ${pt.chosenPop} · ${pt.gold ?? 0}🪙 · LV ${pt.landValue ?? 45} · Smog ${pt.pollution ?? 0} · Trf ${pt.traffic ?? 0}% · Transit ${pt.transit ?? 0}% · Debt ${pt.bondDebt ?? 0}🪙 (click legend items to toggle)`;
+      const ago = historyAgoLabel(pt, this.deps.getState().totalTicks);
+      this.cityHistoryCaption.textContent = `${historyDateLabel(pt)}${ago ? ` (${ago})` : ''}: Pop ${pt.chosenPop} · ${pt.gold ?? 0}🪙 · LV ${pt.landValue ?? 45} · Smog ${pt.pollution ?? 0} · Trf ${pt.traffic ?? 0}% · Transit ${pt.transit ?? 0}% · Debt ${pt.bondDebt ?? 0}🪙 (click legend items to toggle)`;
     });
 
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-district-policy]')) {
@@ -568,6 +709,48 @@ export class ModalsController {
         }
       });
     }
+  }
+
+  /** Show the pending peace offer (Accept / Refuse). Opened from the news ticker; never pops up by itself. */
+  public openPeaceOffer(): void {
+    const dlg = this.peaceDialog;
+    const state = this.deps.getState();
+    const offer = state.pendingPeaceOffer;
+    if (!dlg || !offer || dlg.open || document.querySelector('dialog[open]')) return;
+    const from = state.getCiv(offer.fromCivId);
+    const name = esc(from?.name ?? 'The enemy');
+    const desc = document.getElementById('peace-desc');
+    const terms = document.getElementById('peace-terms');
+    if (desc) {
+      desc.innerHTML =
+        offer.kind === 'sues'
+          ? `<strong>${name}</strong> is losing the war and sues for peace.`
+          : `<strong>${name}</strong> and your realm are both worn out. They propose a white peace.`;
+    }
+    if (terms) {
+      const secs = Math.max(0, Math.round((offer.expiresTick - state.totalTicks) * 1.35));
+      terms.innerHTML =
+        (offer.indemnity > 0 ? `Terms: they pay you <strong>${offer.indemnity} 🪙</strong>. ` : 'Terms: no payment either way. ') +
+        `A truce follows. If you refuse, the war continues. Unanswered, the offer is accepted in about ${secs} s.`;
+    }
+    const close = (): void => {
+      if (dlg.open) dlg.close('');
+    };
+    const accept = document.getElementById('btn-accept-peace');
+    const refuse = document.getElementById('btn-refuse-peace');
+    if (accept) {
+      accept.onclick = () => {
+        close();
+        if (state.acceptPeaceOffer()) this.deps.onStateMutated('Peace signed.', 'blessing');
+      };
+    }
+    if (refuse) {
+      refuse.onclick = () => {
+        close();
+        if (state.refusePeaceOffer()) this.deps.onStateMutated('Peace refused. The war goes on.', 'click');
+      };
+    }
+    dlg.showModal();
   }
 
   public isDilemmaActive(): boolean {
@@ -824,10 +1007,18 @@ export class ModalsController {
                 const headway = l.headwayMin ?? 10;
                 const hasHubBonus = (l.stationTransferBonus ?? 0) > 0 || Boolean(l.isTransferHub);
                 const label = l.name ?? `${l.mode.toUpperCase()} (${l.from.x},${l.from.y}→${l.to.x},${l.to.y})`;
+                const lineCol = transitLineColor(l);
+                const routed = Boolean(l.path && l.path.length >= 2);
+                const stopCount = (l.stops?.length ?? 0) + 2;
+                const routeInfo = routed
+                  ? `${l.path!.length} tiles · ${stopCount} stops`
+                  : l.mode === 'ferry'
+                    ? 'open water'
+                    : '⚠️ not routed: no connected track or road';
                 return `<div class="regional-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <strong><span class="civ-dot" style="background:${l.color ?? '#22d3ee'}"></span>${esc(label)}</strong>
-                    <span class="insp-k">Every ${headway}m · ${l.riders} riders · ${l.peakLoadPct ?? 0}% load${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}</span>
+                    <strong><span class="civ-dot" style="background:${lineCol}"></span>${TRANSIT_MODE_ICON[l.mode] ?? ''} ${esc(label)}</strong>
+                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders · ${l.peakLoadPct ?? 0}% load${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}</span>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                     <button type="button" class="mini-btn" data-transit-op="fleet-down" data-line-id="${esc(l.id)}" title="Decrease fleet">− Fleet</button>
@@ -848,28 +1039,73 @@ export class ModalsController {
       const rating = chosen.creditRating ?? computeCreditRating(chosen, sys);
       const bonds = chosen.bonds ?? [];
       const debt = getTotalBondDebt(chosen);
+      const macro = state.macroCycle ?? createInitialMacroCycle();
+      const macroDef = MACRO_CYCLE_DEFS[macro.current];
+      const nextMacroDef = MACRO_CYCLE_DEFS[macro.nextForecast];
+      const taxPol = normalizeTaxPolicy(chosen.taxPolicy, chosen.taxRate ?? 9);
+      const reserveBal = Math.round(chosen.reserveFundGold ?? 0);
       const issueBtns = (['civic', 'infrastructure', 'megaproject'] as const)
         .map((tier) => {
           const def = BOND_TIERS[tier];
+          const effRate = getEffectiveBondInterestPct(state, chosen, tier, sys);
           const disabled = rating === 'Junk' || bonds.length >= 3;
-          return `<button type="button" class="secondary-btn" data-bond-issue="${tier}" ${disabled ? 'disabled' : ''}>🏦 +${def.principal}🪙 (${def.interestRatePct}% · ${def.totalTicks}t)</button>`;
+          return `<button type="button" class="secondary-btn" data-bond-issue="${tier}" ${disabled ? 'disabled' : ''}>🏦 +${def.principal}🪙 (${effRate}% · ${def.totalTicks}t)</button>`;
         })
         .join('');
       const bondsHtml =
         bonds.length > 0
           ? bonds
-              .map(
-                (b) => `<div class="regional-card" style="margin-top:6px;">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              .map((b) => {
+                const refi = canRefinanceBond(state, b, chosen, sys);
+                const refiBtn = `<button type="button" class="mini-btn" data-bond-refinance="${esc(b.id)}" ${refi.ok ? '' : 'disabled'} title="${esc(refi.ok ? `Refinance to ${refi.newRatePct}% (-${refi.savingsPerTick.toFixed(2)}🪙/t · ${refi.closingFeeGold}🪙 fee)` : (refi.reason ?? 'Unavailable'))}">Refinance${refi.ok ? ` (${refi.newRatePct}%)` : ''}</button>`;
+                return `<div class="regional-card" style="margin-top:6px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                     <strong>${esc(b.label)}</strong>
-                    <button type="button" class="mini-btn" data-bond-payoff="${esc(b.id)}">Pay Off</button>
+                    <div style="display:flex;gap:6px;">
+                      ${refiBtn}
+                      <button type="button" class="mini-btn" data-bond-payoff="${esc(b.id)}">Pay Off</button>
+                    </div>
                   </div>
                   <div class="insp-k">Principal ${b.principal}🪙 · -${b.paymentPerTick}🪙/t · ${b.remainingTicks}/${b.totalTicks}t remaining (${b.interestRatePct}%)</div>
-                </div>`
-              )
+                </div>`;
+              })
               .join('')
           : '<div class="insp-k" style="margin-top:4px;">No active municipal bonds. Treasury debt is 0🪙.</div>';
+      const mkTaxCtrl = (label: string, field: keyof TaxPolicy, val: number) => `
+        <span style="display:inline-flex;align-items:center;gap:4px;margin-right:8px;">
+          <span class="insp-k">${esc(label)}: <strong>${val}%</strong></span>
+          <button type="button" class="mini-btn" data-tax-field="${field}" data-tax-delta="-1">−</button>
+          <button type="button" class="mini-btn" data-tax-field="${field}" data-tax-delta="1">+</button>
+        </span>`;
       this.cityFinanceBody.innerHTML = `
+        <div class="regional-card" style="margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <strong>${macroDef.icon} Macro Cycle: ${esc(macroDef.label)} (${macro.remainingTicks}t left)</strong>
+            <span class="insp-k">Next Forecast: <strong>${nextMacroDef.icon} ${esc(nextMacroDef.label)}</strong></span>
+          </div>
+          <div class="insp-k" style="margin-top:4px;">${esc(macroDef.summary)}</div>
+        </div>
+        <div class="regional-card" style="margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <strong>📊 Split Sector &amp; Land-Value Tax (LVT)</strong>
+            <span class="insp-k">Yield: <strong>+${sys.taxGoldPerTick.toFixed(1)}🪙/t</strong></span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">
+            ${mkTaxCtrl('🏠 Res', 'residentialTaxPct', taxPol.residentialTaxPct)}
+            ${mkTaxCtrl('🏪 Com', 'commercialTaxPct', taxPol.commercialTaxPct)}
+            ${mkTaxCtrl('🏭 Ind', 'industrialTaxPct', taxPol.industrialTaxPct)}
+            ${mkTaxCtrl('🗺️ LVT', 'landValueTaxPct', taxPol.landValueTaxPct)}
+          </div>
+        </div>
+        <div class="regional-card" style="margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span>🏛️ Sovereign Rainy-Day Reserve: <strong>${reserveBal}🪙</strong> (+${(RESERVE_FUND_INTEREST_RATE * 100).toFixed(1)}%/t up to +${RESERVE_FUND_MAX_INTEREST_PER_TICK}🪙/t, covers treasury deficits automatically, ${RESERVE_FUND_WITHDRAWAL_FEE_PCT}% fee on withdrawals, boosts Credit Rating)</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="mini-btn" data-reserve-op="deposit" ${!state.infiniteMana && chosen.gold < 100 ? 'disabled' : ''}>+100🪙 Deposit</button>
+              <button type="button" class="mini-btn" data-reserve-op="withdraw" ${(chosen.reserveFundGold ?? 0) <= 0 ? 'disabled' : ''}>−${Math.round(getReserveWithdrawStepAmount(chosen.reserveFundGold))}🪙 Withdraw</button>
+            </div>
+          </div>
+        </div>
         <div class="regional-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <span>Credit Rating: <strong style="color:${rating === 'AAA' || rating === 'AA' ? '#4ade80' : rating === 'Junk' ? '#ef4444' : '#fbbf24'}">${esc(rating)}</strong> · Debt Owed: <strong>${debt}🪙</strong> (${bonds.length}/3 active)</span>
@@ -1014,6 +1250,54 @@ export class ModalsController {
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${tierBtnsHtml}</div>
       `;
+
+      let neighBox = document.getElementById('city-district-neighborhood-box');
+      if (!neighBox && typeof document.createElement === 'function') {
+        neighBox = document.createElement('div');
+        neighBox.id = 'city-district-neighborhood-box';
+        neighBox.style.marginTop = '8px';
+        this.districtEditor.appendChild(neighBox);
+        neighBox.addEventListener('change', (ev) => {
+          const inp = (ev.target as HTMLElement | null)?.closest<HTMLInputElement>('input[data-district-policy-w3]');
+          if (!inp?.dataset.districtPolicyW3) return;
+          const pol = inp.dataset.districtPolicyW3 as keyof DistrictPolicies;
+          const curId = Number(this.districtSelect.value);
+          if (!curId) return;
+          const st = this.deps.getState();
+          st.toggleDistrictPolicy(curId, pol);
+          this.renderCityHall();
+          this.deps.onStateMutated(`Updated ${DISTRICT_POLICY_DEFS[pol].label}.`, 'click');
+        });
+      }
+      if (neighBox) {
+        const neighCiv = chosen.neighborhoodReport ?? evaluateNeighborhoods(state, chosen);
+        const distNeigh = neighCiv.districtReports.find((r) => r.districtId === activeDist.id);
+        const stLabel = distNeigh ? formatNeighborhoodStatusLabel(distNeigh.status) : 'Balanced Ward';
+        const hpChecked = activeDist.policies?.historicPreservation ? 'checked' : '';
+        const izChecked = activeDist.policies?.inclusionaryZoning ? 'checked' : '';
+        const canAffordRenew = state.infiniteMana || chosen.gold >= DISTRICT_RENEWAL_GRANT_GOLD_COST;
+        neighBox.innerHTML = `
+          <div class="regional-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong>🏘️ Neighborhood: ${esc(stLabel)}</strong>
+              <button type="button" class="mini-btn" data-district-renewal="1" ${canAffordRenew ? '' : 'disabled'}>✨ Renewal Grant (${DISTRICT_RENEWAL_GRANT_GOLD_COST}🪙)</button>
+            </div>
+            <div class="insp-k" style="margin-top:4px;">
+              Heritage: <strong>${distNeigh?.heritageScore ?? 0}/100</strong> (${distNeigh?.historicLotCount ?? 0} historic · ×${(distNeigh?.tourismHeritageMult ?? 1).toFixed(2)} tourism) · Affordability: <strong>${distNeigh?.affordabilityPct ?? 75}%</strong> (×${(distNeigh?.laborStaffingMult ?? 1).toFixed(2)} labor) · Blight: <strong>${distNeigh?.blightPct ?? 0}%</strong>
+            </div>
+            <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;">
+              <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                <input type="checkbox" data-district-policy-w3="historicPreservation" ${hpChecked} />
+                <span>🏛️ Historic Preservation</span>
+              </label>
+              <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                <input type="checkbox" data-district-policy-w3="inclusionaryZoning" ${izChecked} />
+                <span>🏘️ Inclusionary Zoning (+28 Affordability, −8% Tax)</span>
+              </label>
+            </div>
+          </div>
+        `;
+      }
     }
 
     this.citySectorTbody.innerHTML = sys.sectors
@@ -1118,6 +1402,25 @@ export class ModalsController {
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${modeBtnsHtml}</div>
       </div>
+      ${(() => {
+        const haz = chosen.hazardReport ?? evaluateHazardResilience(state, chosen);
+        const emDef = EMERGENCY_MODE_DEFS[haz.emergencyMode];
+        const emBtns = EMERGENCY_MODE_ORDER.map((em) => {
+          const d = EMERGENCY_MODE_DEFS[em];
+          const isAct = em === haz.emergencyMode;
+          return `<button type="button" class="${isAct ? 'primary-btn' : 'mini-btn'}" data-emergency-mode="${em}" aria-pressed="${isAct ? 'true' : 'false'}" title="${esc(d.summary)}">${esc(d.shortLabel)}</button>`;
+        }).join('');
+        return `<div class="regional-card" style="margin-top:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>🌊 Flood Resilience &amp; Emergency Dispatch</strong>
+            <span class="insp-k">Flood Shield: <strong>${haz.floodResiliencePct}%</strong> (${haz.seawallProtectedTiles}/${haz.vulnerableLowlandTiles} shore) · Epidemic Risk: <strong>${haz.epidemicRiskPct}%</strong>${haz.substationOutageTicks > 0 ? ` · ⚠️ Fire Outage ${haz.substationOutageTicks}t` : ''}</span>
+          </div>
+          <div class="insp-k" style="margin-top:4px;">
+            Active Dispatch: <strong>${esc(emDef.label)}</strong> (${haz.mobilizationUpkeepGold > 0 ? `-${haz.mobilizationUpkeepGold}🪙/t` : '0🪙/t'}) — ${esc(emDef.summary)}
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${emBtns}</div>
+        </div>`;
+      })()}
     `;
   }
 
@@ -1376,6 +1679,8 @@ export class ModalsController {
     const liveDebt = getTotalBondDebt(chosen);
     const livePoint: HistorySample = {
       year: state.year,
+      month: state.month,
+      tick: state.totalTicks,
       totalPop: state.civs.reduce((s, c) => s + c.population, 0),
       chosenPop: chosen.population,
       faith: Math.round(state.faith),
@@ -1388,14 +1693,19 @@ export class ModalsController {
       bondDebt: liveDebt,
     };
 
+    // Samples land every 12 ticks (pace clock, ~16 s at 1x), whatever the calendar year length.
     const raw = state.history.slice(-24);
+    const lastRaw = raw[raw.length - 1];
+    const lastIsLive =
+      lastRaw !== undefined &&
+      (lastRaw.tick !== undefined ? lastRaw.tick === state.totalTicks : lastRaw.year === state.paceYear);
     const samples: HistorySample[] =
       raw.length >= 2
-        ? [...raw, ...(raw[raw.length - 1].year === state.year ? [] : [livePoint])]
+        ? [...raw, ...(lastIsLive ? [] : [livePoint])]
         : [
             {
               ...livePoint,
-              year: Math.max(1, state.year - 1),
+              tick: Math.max(0, state.totalTicks - CLASSIC_YEAR_TICKS),
               chosenPop: Math.max(6, chosen.population - 2),
               gold: Math.max(20, Math.round(chosen.gold * 0.9)),
             },
@@ -1433,9 +1743,10 @@ export class ModalsController {
     const transitPath = show('transit') ? makePath(samples.map((s) => s.transit ?? liveTransitPct), 100) : '';
     const debtPath = show('debt') ? makePath(samples.map((s) => s.bondDebt ?? liveDebt), maxGold) : '';
 
-    const startYr = samples[0].year;
-    const endYr = samples[samples.length - 1].year;
-    const titleText = `${civName} Multi-Year Trends (Yr ${startYr}–${endYr}): Pop ${chosen.population}, Gold ${Math.round(chosen.gold)}, Transit ${liveTransitPct}%, Debt ${liveDebt}`;
+    const startYr = historyDateLabel(samples[0]);
+    const endYr = historyDateLabel(samples[samples.length - 1]);
+    const spanAgo = historyAgoLabel(samples[0], state.totalTicks);
+    const titleText = `${civName} Trends (${startYr} – ${endYr}): Pop ${chosen.population}, Gold ${Math.round(chosen.gold)}, Transit ${liveTransitPct}%, Debt ${liveDebt}`;
 
     const legendItems: Array<[string, string, string, number]> = [
       ['pop', `Pop ${chosen.population}`, '#4ade80', 0],
@@ -1465,16 +1776,25 @@ export class ModalsController {
             `<text x="${padL + ox}" y="14" fill="${color}" opacity="${show(key) ? '1' : '0.35'}" font-size="10.5" font-weight="600" style="cursor:pointer" data-series="${key}">● ${esc(label)}</text>`
         )
         .join('')}
-      <text x="${padL}" y="${H - 6}" fill="#94a3b8" font-size="10">Yr ${startYr}</text>
-      <text x="${W - padR}" y="${H - 6}" fill="#94a3b8" font-size="10" text-anchor="end">Yr ${endYr}</text>
+      <text x="${padL}" y="${H - 6}" fill="#94a3b8" font-size="10">${esc(spanAgo || startYr)}</text>
+      <text x="${W - padR}" y="${H - 6}" fill="#94a3b8" font-size="10" text-anchor="end">${esc(endYr)}</text>
     `;
-    this.cityHistoryCaption.textContent = `Showing ${samples.length} checkpoints (Yr ${startYr}–Yr ${endYr}) for ${civName} · Hover graph or click legend to toggle series.`;
+    // Checkpoints are 12 ticks apart (pace clock) while a season lasts yearLengthTicks / 4, so on the slow calendars
+    // the chart covers only part of a season: say so, so a flat line is not read as "no seasonal effect".
+    const firstTick = samples[0]?.tick;
+    const spanTicks = firstTick !== undefined ? Math.max(0, state.totalTicks - firstTick) : 0;
+    const seasonTicks = Math.floor(state.yearLengthTicks / 4);
+    const seasonNote =
+      spanTicks > 0 && spanTicks < seasonTicks
+        ? ` · Covers ${formatTicksAsRealTime(spanTicks)} of play; one season lasts ${formatTicksAsRealTime(seasonTicks)}.`
+        : '';
+    this.cityHistoryCaption.textContent = `Showing ${samples.length} checkpoints (${startYr}${spanAgo ? `, ${spanAgo}` : ''} – ${endYr}) for ${civName}${seasonNote} · Hover graph or click legend to toggle series.`;
 
     const recentRows = samples.slice(-5).reverse();
     this.cityHistoryTbody.innerHTML = recentRows
       .map(
         (s) => `<tr>
-          <th scope="row">Yr ${s.year}</th>
+          <th scope="row">${esc(historyDateLabel(s))}${s.tick !== undefined && s.tick !== state.totalTicks ? `<div class="insp-k">${esc(historyAgoLabel(s, state.totalTicks))}</div>` : ''}</th>
           <td>${s.chosenPop}</td>
           <td>${s.gold ?? Math.round(chosen.gold)}🪙</td>
           <td>${s.landValue ?? liveLandVal} LV</td>
@@ -1653,9 +1973,36 @@ export class ModalsController {
                         ? `<button type="button" class="secondary-btn" data-action-civ="${civ.id}" data-diplo-action="vassalize">👑 Subjugate Vassal</button>`
                         : ''
                   }
+                  <button type="button" class="${standing?.sanctionActive ? 'danger-action-btn' : 'secondary-btn'}" data-sanction-civ="${civ.id}">🚫 ${standing?.sanctionActive ? 'Lift Sanction' : 'Trade Sanction'}</button>
+                </div>
+                <div class="diplo-row" style="margin-top:4px;">
+                  <span class="insp-k">Ops${(standing?.envoyCooldown ?? 0) > 0 ? ` (${standing!.envoyCooldown}t cd)` : ''}:</span>
+                  ${ENVOY_MISSION_ORDER.map((m) => {
+                    const md = ENVOY_MISSION_DEFS[m];
+                    const cd = (standing?.envoyCooldown ?? 0) > 0;
+                    const costLabel = `${md.goldCost > 0 ? `${md.goldCost}🪙` : ''}${md.goldCost > 0 && md.faithCost > 0 ? '+' : ''}${md.faithCost > 0 ? `${md.faithCost}⚡` : ''}`;
+                    return `<button type="button" class="mini-btn" data-envoy-civ="${civ.id}" data-envoy-mission="${m}" ${cd ? 'disabled' : ''} title="${esc(md.summary)}">${md.icon} ${esc(md.shortLabel)} (${costLabel})</button>`;
+                  }).join('')}
                 </div>`
-              : `<div style="display:flex;gap:6px;margin-top:8px;">
+              : `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center;">
                   <button type="button" class="primary-btn" data-bless-supply="${civ.id}">Bestow Harvest &amp; Timber (20 ⚡)</button>
+                  ${(() => {
+                    const cols = state.getManageableColonies(chosen.id);
+                    if (cols.length === 0) return '<span class="insp-k">Found a 2nd Town Hall or subjugate a Vassal to assign Colony Charters.</span>';
+                    return cols
+                      .map((col) => {
+                        // An unchartered colony pays no tribute until a charter is picked
+                        const chartered = Boolean(chosen.colonyCharters?.[col.key]);
+                        const opts =
+                          (chartered ? '' : '<option value="" selected disabled>— No charter (no tribute) —</option>') +
+                          COLONY_CHARTER_ORDER.map((ck) => {
+                            const cd = COLONY_CHARTER_DEFS[ck];
+                            return `<option value="${ck}" ${chartered && ck === col.kind ? 'selected' : ''} title="${esc(cd.summary)}">${cd.icon} ${esc(cd.shortLabel)}</option>`;
+                          }).join('');
+                        return `<label class="insp-k" style="display:inline-flex;align-items:center;gap:4px;"><strong>${esc(col.label)}:</strong><select data-colony-charter-key="${esc(col.key)}">${opts}</select></label>`;
+                      })
+                      .join('');
+                  })()}
                 </div>`
           }
         </section>`;
@@ -1935,6 +2282,45 @@ export class ModalsController {
           | 'compact';
         const res = state.executeDiplomacyAction(otherId, action);
         this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-envoy-mission]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const otherId = Number(btn.dataset.envoyCiv);
+        const mission = btn.dataset.envoyMission as EnvoyMissionKind;
+        const res = state.dispatchEnvoyMission(otherId, mission);
+        this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-sanction-civ]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const otherId = Number(btn.dataset.sanctionCiv);
+        const res = state.toggleRivalSanction(otherId);
+        this.deps.onStateMutated(
+          res.ok
+            ? res.sanctionActive
+              ? 'Trade sanctions enacted.'
+              : 'Trade sanctions lifted.'
+            : res.reason,
+          'click'
+        );
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLSelectElement>('select[data-colony-charter-key]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const key = sel.dataset.colonyCharterKey!;
+        const kind = sel.value as ColonyCharterKind;
+        const res = state.assignColonyCharter(key, kind);
+        this.deps.onStateMutated(
+          res.ok ? `Assigned ${COLONY_CHARTER_DEFS[kind].label}.` : res.reason,
+          'click'
+        );
         this.renderPantheon();
       });
     });
@@ -2385,6 +2771,10 @@ export class ModalsController {
       : anyCrisisDisabled(state)
         ? `Some crises off — ${CRISIS_KINDS.filter((k) => !isCrisisEnabled(state, k)).length} of ${CRISIS_KINDS.length} disabled.`
         : 'All crises on (default).';
+    const yearPreset = presetForYearLength(state.yearLengthTicks);
+    const yearNote = yearPreset
+      ? yearPreset.summary
+      : `Custom: one year every ${formatTicksAsRealTime(state.yearLengthTicks)}.`;
 
     this.worldBody.innerHTML = `
       <section class="modal-section">
@@ -2449,6 +2839,19 @@ export class ModalsController {
       </section>
 
       <section class="modal-section">
+        <h3>📅 Calendar Pace</h3>
+        <div class="insp-k">How long one year (Spring → Winter) lasts at 1× speed. Only the date and the seasons slow down: growth, income, AI rivals and crises keep their usual pace.</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+          ${YEAR_LENGTH_PRESETS.map((p) => {
+            const on = p.ticks === state.yearLengthTicks;
+            return `<button type="button" class="${on ? 'primary-btn' : 'secondary-btn'}" data-year-length="${p.ticks}" aria-pressed="${on ? 'true' : 'false'}">${esc(p.label)}</button>`;
+          }).join('')}
+        </div>
+        <div class="insp-k" style="margin-top:4px;">${esc(yearNote)} Today: <strong>${esc(formatCalendarDate(state.year, state.month))}</strong>.</div>
+        <div class="insp-k">Your choice is remembered on this device and used for every world you start or load, saves included.</div>
+      </section>
+
+      <section class="modal-section">
         <h3>Curated Urban &amp; Transit Scenarios</h3>
         <div class="regional-grid">
           ${SCENARIO_ORDER.map((sid) => {
@@ -2456,7 +2859,7 @@ export class ModalsController {
             return `<div class="regional-card">
               <strong>🏆 ${esc(scDef.title)}</strong>
               <div class="insp-k">${esc(scDef.summary)}</div>
-              <div class="insp-k" style="margin-top:4px;">${scDef.durationYears} Years · +${scDef.startingGoldBonus}🪙 Grant</div>
+              <div class="insp-k" style="margin-top:4px;">${esc(scenarioDurationLabel(scDef))} limit (at 1×) · +${scDef.startingGoldBonus}🪙 Grant</div>
               <button type="button" class="primary-btn" style="margin-top:6px;" data-scenario-id="${sid}">Launch Scenario</button>
             </div>`;
           }).join('')}
@@ -2527,11 +2930,27 @@ export class ModalsController {
       });
     });
 
+    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-year-length]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ticks = Number(btn.dataset.yearLength);
+        const preset = presetForYearLength(ticks);
+        if (!preset) return;
+        state.setYearLengthTicks(ticks);
+        setYearLengthPreference(ticks); // the player's choice wins over a save's (CALENDAR_DEFAULTS)
+        this.deps.onStateMutated(`Calendar pace set to ${preset.label} per year`, 'click');
+        this.renderWorld();
+      });
+    });
+
+    // New worlds keep the player's calendar pace (it is a preference, not part of the map).
+    const keepYearLength = state.yearLengthTicks;
+
     this.worldBody.querySelectorAll<HTMLButtonElement>('[data-scenario-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const sid = btn.dataset.scenarioId as ScenarioId;
         const scDef = SCENARIO_DEFS[sid];
         const next = new WorldState(scDef.preset, scDef.seed);
+        next.setYearLengthTicks(keepYearLength);
         next.startScenario(sid);
         this.deps.replaceState(next, scDef.preset);
         void closeTopLayer(this.worldDialog);
@@ -2540,6 +2959,7 @@ export class ModalsController {
 
     document.getElementById('btn-load-sc3k-showcase')?.addEventListener('click', () => {
       const next = createShowcaseMetropolis();
+      next.setYearLengthTicks(keepYearLength);
       this.deps.replaceState(next, 'living_pantheon');
       void closeTopLayer(this.worldDialog);
     });
@@ -2549,6 +2969,7 @@ export class ModalsController {
         const preset = btn.dataset.preset as MapPreset;
         const seed = Math.floor(Date.now() % 100000);
         const next = new WorldState(preset, seed);
+        next.setYearLengthTicks(keepYearLength);
         this.deps.replaceState(next, preset);
         void closeTopLayer(this.worldDialog);
       });

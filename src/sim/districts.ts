@@ -96,12 +96,73 @@ const ATMOSPHERIC_DISTRICT_NAMES = [
   'Skyline Point',
 ];
 
+export type DistrictPolicyKey = keyof DistrictPolicies;
+
+export interface DistrictPolicyDef {
+  id: DistrictPolicyKey;
+  label: string;
+  shortLabel: string;
+  summary: string;
+}
+
+export const DISTRICT_POLICY_ORDER: readonly DistrictPolicyKey[] = [
+  'highRiseBan',
+  'ecoDistrict',
+  'freeTransitPass',
+  'taxRelief',
+  'historicPreservation',
+  'inclusionaryZoning',
+];
+
+export const DISTRICT_POLICY_DEFS: Record<DistrictPolicyKey, DistrictPolicyDef> = {
+  highRiseBan: {
+    id: 'highRiseBan',
+    label: 'Historic High-Rise Ban',
+    shortLabel: 'High-Rise Ban',
+    summary: 'Caps district RCI at Tier II brownstones & villas (+10 Land Value).',
+  },
+  ecoDistrict: {
+    id: 'ecoDistrict',
+    label: 'Eco-Scrubber Mandate',
+    shortLabel: 'Eco-Scrubber',
+    summary: 'Cuts local smog by 45%, accelerates blight recovery, and lifts District Land Value (+6).',
+  },
+  freeTransitPass: {
+    id: 'freeTransitPass',
+    label: 'Free Local Transit',
+    shortLabel: 'Free Transit',
+    summary: '-25% street congestion inside this district.',
+  },
+  taxRelief: {
+    id: 'taxRelief',
+    label: 'Small Business Tax Relief',
+    shortLabel: 'Tax Relief',
+    summary: '+8 Land Value and friendlier commercial attraction.',
+  },
+  historicPreservation: {
+    id: 'historicPreservation',
+    label: 'Historic Preservation Charter',
+    shortLabel: 'Historic Charter',
+    summary:
+      'Auto-designates buildings standing 120+ ticks (~2.7 min at 1×) as Historic, blocks teardown redevelopment, and boosts Tourism & Heritage.',
+  },
+  inclusionaryZoning: {
+    id: 'inclusionaryZoning',
+    label: 'Inclusionary Workforce Zoning',
+    shortLabel: 'Inclusionary Zoning',
+    summary:
+      'Restores +28 Workforce Affordability to prevent high-Land-Value labor squeezes (0.92x local tax yield).',
+  },
+};
+
 export function createDefaultDistrictPolicies(): DistrictPolicies {
   return {
     highRiseBan: false,
     ecoDistrict: false,
     freeTransitPass: false,
     taxRelief: false,
+    historicPreservation: false,
+    inclusionaryZoning: false,
   };
 }
 

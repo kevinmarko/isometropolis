@@ -16,7 +16,9 @@ import { BRIDGE_DECK_Y, HIGHWAY_DECK_H, isWaterTile } from './coords3d.ts';
 import { liveTileKey, terrainSurfaceHeightAt, tileFlags, tileHeightSampler } from './terrainField.ts';
 
 export type DataOverlayId = 'traffic' | 'landValue' | 'pollution';
-export type DataOverlayFlags = Record<DataOverlayId, boolean>;
+/** `transit` (AD9) is drawn by transitOverlay3d.ts, not by DataOverlays3D. */
+export type DataOverlayFlags = Record<DataOverlayId, boolean> & { transit?: boolean };
+export type UxOverlayId = DataOverlayId | 'transit';
 
 export const OVERLAY_REFRESH_SEC = 1.5;
 /**
