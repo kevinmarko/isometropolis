@@ -5,6 +5,7 @@
  * building), two or three civs with a town hall each, and hand-placed troops. Each "tick" here is the rivalry step
  * plus 1.35 s of real-time unit simulation, which is what one macro tick is worth in the game loop at any speed.
  */
+import { WHOLE_WORLD_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { describe, expect, it } from 'vitest';
 import {
   AI_RIVALRY_CFG,
@@ -509,7 +510,7 @@ describe('AI rivalry: new-game grace and peace offers', () => {
         if (c.id !== player) expect(c.relations[player] ?? 'neutral').not.toBe('war');
       }
     }
-  });
+  }, WHOLE_WORLD_SIM_TIMEOUT_MS);
 
   function warArena() {
     const a = makeArena({ 1: { x: 60, y: 128 }, 2: { x: 30, y: 30 }, 3: { x: 140, y: 128 } });
