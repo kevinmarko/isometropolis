@@ -31,6 +31,7 @@ import {
   mix,
   neighborLocalSides,
   streetSides,
+  streetRun,
   pad,
   parapet,
   pick,
@@ -1399,7 +1400,31 @@ export function buildDiner(lot: Lot): void {
  * a raised sign parapet, a car park out front with bay lines, cars, light poles and a pylon sign whose
  * tenant panels stay lit at night (e = 0.95).
  */
+/**
+ * Local side (0 = the frame front, 1 / 3 = the corner side street) the strip mall's car park faces. The frame front
+ * is the side with the most street tiles, which on a 1x1 corner lot is a tie settled toward the camera, so it can be
+ * the side street. The car park goes on the longer street run instead (`streetRun`); ties keep the frame front.
+ */
+export function stripMallFront(lot: Pick<Lot, 'tiles' | 'tx' | 'ty' | 'w' | 'h' | 'f'>): number {
+  const c = cornerSide(lot);
+  if (c < 0) return 0;
+  // local +v is world side rot, local +u is rot + 1, local -u is rot + 3
+  const run = (local: number): number => streetRun(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, (lot.f.rot + local) % 4);
+  return run(c) > run(0) ? c : 0;
+}
+
 export function buildStripMall(lot: Lot): void {
+  const side = stripMallFront(lot);
+  if (side !== 0) {
+    // turn the frame so +v faces the main street (same centre, same batches)
+    const f = new Frame(lot.f.b, lot.f.cx, lot.f.cz, lot.f.y0, (lot.f.rot + side) % 4);
+    buildStripMallFacing({ ...lot, f, hu: f.odd ? lot.h / 2 : lot.w / 2, hv: f.odd ? lot.w / 2 : lot.h / 2 });
+    return;
+  }
+  buildStripMallFacing(lot);
+}
+
+function buildStripMallFacing(lot: Lot): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
   const boarded = abandoned || damaged;
