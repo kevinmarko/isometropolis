@@ -74,6 +74,14 @@ describe('input state: loading a world', () => {
   });
 });
 
+describe('input state: Photo Mode', () => {
+  it('a left drag in Photo Mode pans instead of using the armed (and hidden) tool', () => {
+    const at = mainSrc.indexOf("canvas.addEventListener('pointerdown'");
+    const body = mainSrc.slice(at, mainSrc.indexOf('isPanning = true;', at));
+    expect(body).toContain("(e.button === 0 && (activeTool === 'pan' || photoMode || keysPressed.has('Space')))");
+  });
+});
+
 describe('input state: road-only modes stay on roads', () => {
   it('the Block Ring toggle only shapes Smart Road drags, so rail / highway keep end-snapping', () => {
     expect(fnBody('updatePreview')).toContain(

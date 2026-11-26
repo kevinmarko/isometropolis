@@ -1252,7 +1252,13 @@ canvas.addEventListener('pointerdown', (e) => {
   const picked = pickTileAtScreen(sx, sy);
   const onMap = inBounds(picked.tx, picked.ty);
 
-  if (e.button === 1 || e.button === 2 || (e.button === 0 && (activeTool === 'pan' || keysPressed.has('Space')))) {
+  // Photo Mode hides the banner and every ghost preview, so a left drag frames the shot instead of building blind
+  // with whatever tool was armed before it.
+  if (
+    e.button === 1 ||
+    e.button === 2 ||
+    (e.button === 0 && (activeTool === 'pan' || photoMode || keysPressed.has('Space')))
+  ) {
     isPanning = true;
     // Pan deltas apply in the final heading: snap any rotation swing there so the drag matches the picture.
     rotTween.cancel();
