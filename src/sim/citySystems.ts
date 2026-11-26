@@ -1,4 +1,4 @@
-import { ensureElRailRamps } from './elRailRamps.ts';
+import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
 import {
   ROAD_STYLE_DEFS,
   STRUCTURE_DEFS,
@@ -327,6 +327,56 @@ function getStampKernel(radius: number): StampKernel {
 }
 
 const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
+/** AD9 tram route masks: per-evaluation scratch (bit 16 = on a tram path), and the tiles left carrying a mask. */
+const TRAM_MASK_SCRATCH = new Uint8Array(TOTAL_TILES);
+const TRAM_MASK_TILES = new WeakMap<Tile[][], number[]>();
+
+function tramStepBit(p: Coord, q: Coord | undefined): number {
+  if (!q || Math.abs(q.x - p.x) + Math.abs(q.y - p.y) !== 1) return 0;
+  return q.y < p.y ? 1 : q.x > p.x ? 2 : q.y > p.y ? 4 : 8;
+}
+
+function stampTramRouteMasks(ctx: WorldContext, tiles: Tile[][], lines: readonly TransitLine[]): void {
+  let prev = TRAM_MASK_TILES.get(tiles);
+  if (!prev) {
+    // First evaluation of this map: pick up masks from wherever they came from
+    prev = [];
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = tiles[y];
+      for (let x = 0; x < MAP_SIZE; x++) if (row[x].tramRouteMask) prev.push(y * MAP_SIZE + x);
+    }
+  }
+  const scratch = TRAM_MASK_SCRATCH;
+  const touched: number[] = [];
+  for (const line of lines) {
+    if (line.mode !== 'tram' || !line.path || line.path.length < 2) continue;
+    const path = line.path;
+    for (let k = 0; k < path.length; k++) {
+      const p = path[k];
+      const t = tiles[p.y]?.[p.x];
+      if (!t || t.structure !== 'road') continue;
+      const idx = p.y * MAP_SIZE + p.x;
+      if (scratch[idx] === 0) touched.push(idx);
+      scratch[idx] |= 16 | tramStepBit(p, path[k - 1]) | tramStepBit(p, path[k + 1]);
+    }
+  }
+  const next: number[] = [];
+  const apply = (idx: number): void => {
+    const x = idx % MAP_SIZE;
+    const y = (idx - x) / MAP_SIZE;
+    const t = tiles[y][x];
+    const m = scratch[idx] & 15;
+    if ((t.tramRouteMask ?? 0) !== m) {
+      t.tramRouteMask = m;
+      ctx.markTileDirty?.(x, y);
+    }
+    if (m) next.push(idx);
+  };
+  for (const idx of prev) if (scratch[idx] === 0) apply(idx);
+  for (const idx of touched) apply(idx);
+  for (const idx of touched) scratch[idx] = 0;
+  TRAM_MASK_TILES.set(tiles, next);
+}
 const PATH_VISITED_STAMP = new Uint32Array(TOTAL_TILES);
 const PATH_PARENT_BUF = new Int32Array(TOTAL_TILES);
 const PATH_DIST_BUF = new Int16Array(TOTAL_TILES);
@@ -1326,8 +1376,9 @@ export function evaluateCitySystems(
   evalBuffersInUse = true;
   try {
   const tiles = ctx.tiles;
-  // AD9: an el-rail viaduct never meets ground track directly; insert / repair / drop ramps first.
-  for (const rt of ensureElRailRamps(tiles)) ctx.markTileDirty?.(rt.x, rt.y);
+  // AD9: an el-rail viaduct never meets ground track directly; insert / repair / drop ramps first (only recomputed
+  // when the rail / deck topology changed).
+  syncElRailRamps(ctx as ElRailRampSyncSource);
   const civById = new Map<number, Civilization>();
   const dealsByCiv = new Map<number, ReturnType<typeof computeActiveDealsEffects>>();
   for (const c of ctx.civs) {
@@ -1469,7 +1520,6 @@ export function evaluateCitySystems(
       const wantBusStop = t.manualStopKind === 'bus';
       if (t.hasBusStop !== wantBusStop) t.hasBusStop = wantBusStop;
       if (t.transferHub !== false) t.transferHub = false;
-      if (t.tramRouteMask) t.tramRouteMask = 0;
       if (t.roadWithin4 !== false) t.roadWithin4 = false;
       if (t.manualStopKind && t.ownerCivId !== null && isRoadPassable(t)) {
         stampField(x, y, 4, transitGrid, t.manualStopKind === 'tram' ? 66 : 58, t.ownerCivId);
@@ -2978,22 +3028,10 @@ export function evaluateCitySystems(
   }
 
   ctx.transitLines = transitLines;
-  // AD9: stamp tram routes on their road tiles (render-only: the 3D road builder lays track + overhead wire there)
-  for (const line of transitLines) {
-    if (line.mode !== 'tram' || !line.path || line.path.length < 2) continue;
-    const path = line.path;
-    for (let k = 0; k < path.length; k++) {
-      const p = path[k];
-      const t = tiles[p.y]?.[p.x];
-      if (!t || t.structure !== 'road') continue;
-      let mask = t.tramRouteMask ?? 0;
-      for (const q of [path[k - 1], path[k + 1]]) {
-        if (!q || Math.abs(q.x - p.x) + Math.abs(q.y - p.y) !== 1) continue;
-        mask |= q.y < p.y ? 1 : q.x > p.x ? 2 : q.y > p.y ? 4 : 8;
-      }
-      if (mask !== (t.tramRouteMask ?? 0)) t.tramRouteMask = mask;
-    }
-  }
+  // AD9: stamp tram routes on their road tiles (render-only: the 3D road builder lays track + overhead wire there).
+  // Masks are built in a scratch buffer and written back only where they changed, marking those tiles render-dirty
+  // so new or removed tram track shows at once.
+  stampTramRouteMasks(ctx, tiles, transitLines);
 
   // Pass 3: Local + Origin->Destination Corridor Traffic pressure + finalize pollution, education, transit & landValue
   const rawTraffic = reuseBufs ? (EVAL_RAW_TRAFFIC_BUF.fill(0), EVAL_RAW_TRAFFIC_BUF) : new Float32Array(TOTAL_TILES);

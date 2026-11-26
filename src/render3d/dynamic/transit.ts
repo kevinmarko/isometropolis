@@ -530,7 +530,10 @@ export class TransitManager {
       if (pts.length < 2) continue;
       const first = pts[0];
       const last = pts[pts.length - 1];
-      const routeKey = `${line.mode}|${first[0]},${first[1]}|${last[0]},${last[1]}|${pts.length}`;
+      // Route shape hash too, so two different routes between the same endpoints never share a timetable
+      let shape = 0;
+      for (let k = 0; k < pts.length; k++) shape = (Math.imul(shape, 31) + Math.round(pts[k][0] * 2) * 1031 + Math.round(pts[k][1] * 2)) | 0;
+      const routeKey = `${line.mode}|${first[0]},${first[1]}|${last[0]},${last[1]}|${pts.length}|${shape}`;
 
       const layerHint: LayerHint = line.mode === 'ferry' ? 'water' : isRailMode(line.mode) ? 'rail' : 'surface';
 
@@ -877,19 +880,51 @@ export class TransitManager {
           fade = fade * fade * (3 - 2 * fade);
         }
 
+        // Turning vehicles (bus, ferry) turn round during the terminus dwell: the whole formation (an articulated
+        // bus and its trailer) swings 180 degrees about the stop point, from the arrival layout to the departure
+        // layout, instead of the halves swapping ends in one frame when `dir` flips.
+        const turning = ts.turnsAtTerminus && this.svc.turn > 0;
+        let cosT = 1;
+        let sinT = 0;
+        let arrive = dir;
+        let pvx = 0;
+        let pvz = 0;
+        if (turning) {
+          const u = clamp((this.svc.turn - 0.15) / 0.7, 0, 1);
+          const th = Math.PI * u * u * (3 - 2 * u);
+          cosT = Math.cos(th);
+          sinT = Math.sin(th);
+          arrive = this.svc.turn < 0.5 ? dir : -dir;
+          spl.sampleAt(sC, this.carSampleOut);
+          pvx = this.carSampleOut[0];
+          pvz = this.carSampleOut[2];
+        }
+
         let headS = sC;
         for (let c = 0; c < ts.cars.length; c++) {
           const car = ts.cars[c];
           // Turning vehicles (bus, ferry) lead with their front car; fixed-formation trains keep their order.
-          const carS = ts.turnsAtTerminus ? sC + dir * car.offset : sC + car.offset;
+          const carS = turning ? sC + arrive * car.offset : ts.turnsAtTerminus ? sC + dir * car.offset : sC + car.offset;
           if (c === 0) headS = carS;
           if (carS < 0 || carS > spl.totalLen) continue;
           spl.sampleAt(carS, this.carSampleOut);
-          const cx0 = this.carSampleOut[0];
-          const cz0 = this.carSampleOut[2];
-          const tx = this.carSampleOut[3];
-          const ty = this.carSampleOut[4];
-          const tz = this.carSampleOut[5];
+          let cx0 = this.carSampleOut[0];
+          let cz0 = this.carSampleOut[2];
+          let tx = this.carSampleOut[3];
+          let ty = this.carSampleOut[4];
+          let tz = this.carSampleOut[5];
+          if (turning) {
+            // Arrival layout rotated about the stop point; the tangent carries the heading (face below is +1).
+            const ox = cx0 - pvx;
+            const oz = cz0 - pvz;
+            cx0 = pvx + ox * cosT - oz * sinT;
+            cz0 = pvz + ox * sinT + oz * cosT;
+            const ax = tx * arrive;
+            const az = tz * arrive;
+            tx = ax * cosT - az * sinT;
+            tz = ax * sinT + az * cosT;
+            ty = ty * arrive * cosT;
+          }
           const hLen = Math.hypot(tx, tz) || 1;
           const rx = -tz / hLen;
           const rz = tx / hLen;
@@ -907,7 +942,7 @@ export class TransitManager {
           const px = cx0 + rx * lat;
           const pz = cz0 + rz * lat;
           // Facing: trains / trams keep orientation (flip = rear cab or rear section); buses and ferries turn.
-          const face = ts.turnsAtTerminus ? dir : car.flip ? -1 : 1;
+          const face = turning ? 1 : ts.turnsAtTerminus ? dir : car.flip ? -1 : 1;
           const hx = tx * face;
           const hy = ty * face;
           const hz = tz * face;

@@ -201,6 +201,7 @@ import {
   TRANSIT_SCHEDULE_ORDER,
 } from './transitEconomics.ts';
 import { GRID_PRIORITY_DEFS, isValidGridPriorityMode } from './gridCrises.ts';
+import { isPlayerElRail, touchesElRail } from './elRailRamps.ts';
 import {
   ActiveScenarioState,
   AdvisorPetition,
@@ -525,6 +526,8 @@ export class WorldState implements WorldContext {
   public renderFullDirtyVersion = 1;
   public dirtyTileCoords: number[] = [];
   public dirtyTileOverflow = false;
+  /** AD9: bumped by markTileDirty near el-rail tiles; the ramp fix-up (elRailRamps.ts) recomputes only on change. */
+  public railTopologyVersion = 0;
 
   private undoStack: Array<{ label: string; snapshot: WorldSnapshot }> = [];
   private redoStack: Array<{ label: string; snapshot: WorldSnapshot }> = [];
@@ -1967,6 +1970,7 @@ export class WorldState implements WorldContext {
   public markTileDirty(x: number, y: number): void {
     if (!inBounds(x, y)) return;
     this.renderDirtyVersion++;
+    if (touchesElRail(this.tiles, x, y)) this.railTopologyVersion++;
     if (this.dirtyTileCoords.length < 512) {
       this.dirtyTileCoords.push(y * MAP_SIZE + x);
     } else {
@@ -4854,7 +4858,9 @@ export class WorldState implements WorldContext {
         for (let i = 0; i < coords.length; i++) {
           const c = coords[i];
           const t = this.tiles[c.y]?.[c.x];
-          if (!t || t.terrain === 'lava' || t.elevatedDeck?.kind === 'el_rail') continue;
+          // A viaduct tile is already built (a ramp on it levels out once the deck runs past it); a ramp the
+          // fix-up laid over ground track is track underneath, so the viaduct is built over it.
+          if (!t || t.terrain === 'lava' || isPlayerElRail(t)) continue;
           if (!this.infiniteMana) {
             if (chosen.wood < def.woodCost || chosen.stone < def.stoneCost || chosen.gold < def.goldCost) break;
             chosen.wood -= def.woodCost;
