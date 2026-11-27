@@ -1,4 +1,11 @@
-import { getAllStationLoads, getHealthCoverage, getServiceStrength } from './serviceCapacity.ts';
+import {
+  SERVICE_MAX_LEVEL,
+  getAllStationLoads,
+  getHealthCoverage,
+  getServiceStrength,
+  serviceLevel,
+  serviceUpgradeCost,
+} from './serviceCapacity.ts';
 import {
   ERA_DEFS,
   MAX_ERA,
@@ -3350,6 +3357,29 @@ export interface AiPlanOpts {
  * The AI wishlist: the first structure the civ still wants, in priority order, or null. Pure apart from the
  * site probes for coast / mine / landmark kinds.
  */
+/**
+ * Service capacity for AI civs (and the player's auto-build): upgrade the civ's most overloaded service station
+ * (below 60% strength, under the top level) with gold, at most one a tick and only while `reserve` gold stays in
+ * hand. An upgrade spends no build turn, so a city at its housing cap keeps building housing.
+ */
+export function aiUpgradeOverloadedService(ctx: WorldContext, civ: Civilization, reserve: number): boolean {
+  let worst: { t: Tile; ratio: number } | null = null;
+  for (const [idx, st] of getAllStationLoads(ctx)) {
+    if (st.civId !== civ.id || st.ratio >= 0.6) continue;
+    const t = ctx.tiles[Math.floor(idx / MAP_SIZE)]?.[idx % MAP_SIZE];
+    if (!t || t.ownerCivId !== civ.id || serviceLevel(t) >= SERVICE_MAX_LEVEL) continue;
+    if (!worst || st.ratio < worst.ratio) worst = { t, ratio: st.ratio };
+  }
+  if (!worst) return false;
+  const level = serviceLevel(worst.t);
+  const cost = serviceUpgradeCost(worst.t.structure, level);
+  if (civ.gold < cost + reserve) return false;
+  civ.gold -= cost;
+  worst.t.level = (level + 1) as Tile['level'];
+  ctx.markTileDirty?.(worst.t.x, worst.t.y);
+  return true;
+}
+
 export function chooseAiBuild(
   ctx: WorldContext,
   civ: Civilization,
@@ -3362,10 +3392,13 @@ export function chooseAiBuild(
   const era = civ.era;
   const pend = o.pending ?? {};
   const skip = o.skip;
-  // Service capacity: a kind with a station below 60% strength asks for another (capped a few over the target).
+  // Service capacity: a kind whose station runs below 60% at the top level (an upgrade can no longer help; see
+  // aiUpgradeOverloadedService) asks for another station, capped a few over the usual target.
   const overloadedKinds = new Set<string>();
-  for (const st of getAllStationLoads(ctx).values()) {
-    if (st.civId === civ.id && st.ratio < 0.6) overloadedKinds.add(st.kind);
+  for (const [idx, st] of getAllStationLoads(ctx)) {
+    if (st.civId !== civ.id || st.ratio >= 0.6) continue;
+    const t = ctx.tiles[Math.floor(idx / MAP_SIZE)]?.[idx % MAP_SIZE];
+    if (t && serviceLevel(t) >= SERVICE_MAX_LEVEL) overloadedKinds.add(st.kind);
   }
   const cpu = o.computer;
   const have = (t: StructureType, v: number): number => v + (pend[t] ?? 0);
@@ -4647,6 +4680,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         }
         return siteCache.get(k) ?? null;
       };
+      aiUpgradeOverloadedService(ctx, civ, AI_GROWTH_CFG.doubleBuildGold);
       let built = 0;
       let crowded = false;
       // A pick that cannot be afforded or sited is skipped so the next wish still gets its chance this tick.

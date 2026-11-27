@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { aiUpgradeOverloadedService } from '../sim/civAi.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
@@ -166,5 +167,26 @@ describe('Service capacity', () => {
     const broke = world.upgradeServiceBuilding(70, 70);
     expect(broke.ok).toBe(false);
     expect(t.level).toBe(1);
+  });
+
+  it('the AI upgrades its most overloaded station with spare gold instead of spending a build turn', () => {
+    const world = worldWith(2400);
+    const civ = world.getChosenCiv();
+    const civId = civ.id;
+    const st = station(world, 45, 62, 'police', 1200);
+    st.tile.structure = 'police_station';
+    st.tile.buildProgress = 100;
+    st.tile.level = 1;
+    computeServiceCapacity(world, [st], new Map([[civId, housingRow(world, 40, 60, 10, 240)]]));
+    expect(getStationLoad(world, 45, 62)?.ratio).toBeCloseTo(0.5);
+
+    civ.gold = 100; // below the reserve: keeps its gold for building
+    expect(aiUpgradeOverloadedService(world, civ, 1500)).toBe(false);
+    expect(st.tile.level).toBe(1);
+
+    civ.gold = 5000;
+    expect(aiUpgradeOverloadedService(world, civ, 1500)).toBe(true);
+    expect(st.tile.level).toBe(2);
+    expect(civ.gold).toBeLessThan(5000);
   });
 });
