@@ -1,4 +1,12 @@
 import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
+import {
+  SERVICE_MAX_LEVEL,
+  countsTowardHousing,
+  isCapacityService,
+  serviceLevel,
+  serviceUpgradeCost,
+  tileHousingCapacity,
+} from './serviceCapacity.ts';
 import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffers.ts';
 import { getAiCampaignInfo } from './aiRivalry.ts';
 import { generateOracleReports } from './advisors.ts';
@@ -52,7 +60,6 @@ import {
   getStructureZoneCategory,
   isCombatUnitRole,
   isMegaWonder,
-  isMultiTile,
   isMultiTile2x2,
   isMultiTilePrimary,
   isMunicipalVehicleRole,
@@ -669,6 +676,12 @@ export class WorldState implements WorldContext {
   public activeDilemma: CivicDilemma | null = null;
   public resolvedDilemmaIds: string[] = [];
   public rivalNews?: RivalNewsState;
+  /**
+   * Service capacity phase-in (serviceCapacity.ts serviceRulesBlend): the tick a save from before the feature was
+   * loaded at. Its services move from the old on/off coverage to the capacity rules over a few gameplay years.
+   * Undefined on new worlds (full rules) and once a save records the rules as already in force.
+   */
+  public serviceCapacityPhaseInStartTick?: number;
   public pendingPetition: AdvisorPetition | null = null;
   public pendingPeaceOffer: import('../types.ts').PeaceOffer | null = null;
   public activeScenario: ActiveScenarioState | null = null;
@@ -2307,6 +2320,30 @@ export class WorldState implements WorldContext {
     return true;
   }
 
+  /**
+   * Paid Upgrade of one of the chosen civ's service buildings (police, fire, school family, hospital): level + 1, up
+   * to SERVICE_MAX_LEVEL; each level serves base x level residents. Costs serviceUpgradeCost gold.
+   */
+  public upgradeServiceBuilding(
+    x: number,
+    y: number
+  ): { ok: true; level: number; cost: number } | { ok: false; reason: string } {
+    const t = this.tiles[y]?.[x];
+    if (!t || !isCapacityService(t.structure)) return { ok: false, reason: 'Not a service building.' };
+    if (t.ownerCivId !== this.chosenCivId) return { ok: false, reason: 'Not your building.' };
+    if (t.buildProgress < 100) return { ok: false, reason: 'Still under construction.' };
+    const level = serviceLevel(t);
+    if (level >= SERVICE_MAX_LEVEL) return { ok: false, reason: 'Already at the top level.' };
+    const cost = serviceUpgradeCost(t.structure, level);
+    const chosen = this.getChosenCiv();
+    if (!this.infiniteMana && chosen.gold < cost) return { ok: false, reason: `Needs ${cost} gold.` };
+    if (!this.infiniteMana) chosen.gold -= cost;
+    t.level = (level + 1) as Tile['level'];
+    this.markTileDirty(x, y);
+    evaluateCitySystems(this, { reuseBorders: true });
+    return { ok: true, level: t.level, cost };
+  }
+
   public setTollFee(x: number, y: number, fee: 1 | 2 | 4): boolean {
     const t = this.tiles[y]?.[x];
     if (!t || t.structure !== 'toll_booth') return false;
@@ -2592,55 +2629,11 @@ export class WorldState implements WorldContext {
         const t = row[x];
         // Cheap ownership / empty-lot test first: most of the map is unowned wilderness.
         if (t.ownerCivId === null || t.structure === 'none') continue;
-        const isRci = getStructureZoneCategory(t.structure) !== 'none';
-        if (!isRci && t.buildProgress < 100) continue;
-        if (
-          (isMultiTile2x2(t.structure) ||
-            getFixedMultiTileDims(t.structure) !== null ||
-            isMegaWonder(t.structure)) &&
-          !isMultiTilePrimary(t)
-        ) {
-          continue;
-        }
+        // One formula for housing, shared with the service-capacity occupancy (serviceCapacity.ts).
+        if (!countsTowardHousing(t)) continue;
         const civ = civById.get(t.ownerCivId);
         if (!civ) continue;
-        const def = STRUCTURE_DEFS[t.structure];
-        let houseCap = def.housing;
-        if (t.structure === 'house') {
-          houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 3;
-        } else if (t.structure === 'townhouse') {
-          houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 5;
-        } else if (t.structure === 'villa') {
-          houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
-        } else if (t.structure === 'apartment') {
-          houseCap += (eraWeight(t.structureEra) - 1) * 4 + (t.level - 1) * 8;
-        } else if (def.housing > 0 && t.level > 1) {
-          houseCap += (t.level - 1) * 2;
-        }
-        if (houseCap > 0) {
-          if (
-            isMultiTile(t) &&
-            !isMegaWonder(t.structure) &&
-            getFixedMultiTileDims(t.structure) === null
-          ) {
-            const { w: mw, h: mh } = getMultiTileSize(t);
-            const area = mw * mh;
-            if (area >= 16) {
-              houseCap = Math.round(houseCap * 1.32);
-            } else if (area >= 9) {
-              houseCap = Math.round(houseCap * 1.22);
-            } else if (area >= 4) {
-              houseCap = Math.round(houseCap * 1.15);
-            }
-          }
-          if (t.missingUtility === 'road') {
-            houseCap = Math.max(2, Math.round(houseCap * 0.55));
-          } else if (t.missingUtility === 'water') {
-            houseCap = Math.max(3, Math.round(houseCap * 0.72));
-          } else if (t.missingUtility === 'power') {
-            houseCap = Math.max(4, Math.round(houseCap * 0.78));
-          }
-        }
+        const houseCap = tileHousingCapacity(t);
         civ.housingCap += houseCap;
         if (t.structure === 'wonder') civ.wonderBuilt = true;
       }
@@ -6485,6 +6478,8 @@ export class WorldState implements WorldContext {
         : null,
       resolvedDilemmaIds: [...this.resolvedDilemmaIds],
       rivalNews: this.rivalNews ? JSON.parse(JSON.stringify(this.rivalNews)) : undefined,
+      serviceCapacityRules: 1,
+      serviceCapacityPhaseInStartTick: this.serviceCapacityPhaseInStartTick,
       pendingPetition: this.pendingPetition ? { ...this.pendingPetition } : null,
       pendingPeaceOffer: this.pendingPeaceOffer ? { ...this.pendingPeaceOffer } : null,
       activeScenario: this.activeScenario
@@ -6836,6 +6831,9 @@ export class WorldState implements WorldContext {
       ? [...snap.resolvedDilemmaIds]
       : [];
     this.rivalNews = snap.rivalNews ? JSON.parse(JSON.stringify(snap.rivalNews)) : undefined;
+    // A save without the marker predates service capacity: phase the rules in from now (serviceRulesBlend).
+    this.serviceCapacityPhaseInStartTick =
+      snap.serviceCapacityRules === undefined ? this.totalTicks : snap.serviceCapacityPhaseInStartTick;
     this.pendingPetition = snap.pendingPetition ? { ...snap.pendingPetition } : null;
     this.pendingPeaceOffer = snap.pendingPeaceOffer ? { ...snap.pendingPeaceOffer } : null;
     this.warfarePacingMode =
@@ -7121,6 +7119,9 @@ export class WorldState implements WorldContext {
       resolvedDilemmaIds: this.resolvedDilemmaIds,
       // Rival-news bookkeeping (what was already announced). Plain JSON; older saves lack it and start fresh.
       rivalNews: this.rivalNews,
+      // Service capacity: saves carrying the marker are on the capacity rules (or mid phase-in, from that tick).
+      serviceCapacityRules: 1,
+      serviceCapacityPhaseInStartTick: this.serviceCapacityPhaseInStartTick,
       pendingPetition: this.pendingPetition,
       pendingPeaceOffer: this.pendingPeaceOffer,
       activeScenario: this.activeScenario,

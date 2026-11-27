@@ -1,3 +1,4 @@
+import { getAllStationLoads } from './serviceCapacity.ts';
 import { evaluateCitySystems } from './citySystems.ts';
 import { computeCityAttractiveness } from './civAi.ts';
 import { ERA_DEFS, MAX_ERA } from './constants.ts';
@@ -84,11 +85,25 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   const housingTight = attract.vacancy <= 4;
   const growth = chosen.lastPopGrowth ?? attract.projectedGrowthPerTick;
   const topRec = attract.recommendations[0];
+  // Service capacity: the chosen civ's most overloaded station, if one runs below half strength.
+  let busiest: { x: number; y: number; kind: string; ratio: number; load: number; capacity: number } | null = null;
+  for (const [idx, st] of getAllStationLoads(ctx)) {
+    if (st.civId !== chosen.id || st.ratio >= 0.5) continue;
+    if (!busiest || st.ratio < busiest.ratio) {
+      busiest = { x: idx % MAP_SIZE, y: Math.floor(idx / MAP_SIZE), kind: st.kind, ratio: st.ratio, load: st.load, capacity: st.capacity };
+    }
+  }
+  const SERVICE_NAMES: Record<string, string> = { police: 'Police', fire: 'Fire', education: 'School', health: 'Hospital' };
   reports.push({
     id: 'architect',
     name: 'Grand Architect Galen',
     role: 'Master of Ages & Growth',
-    status: plagueCount > 0 || chosen.health < 55 ? 'urgent' : housingTight || chosen.food < 30 ? 'warn' : 'good',
+    status:
+      plagueCount > 0 || chosen.health < 55
+        ? 'urgent'
+        : housingTight || chosen.food < 30 || busiest
+          ? 'warn'
+          : 'good',
     summary: nextEra
       ? `${attract.tierLabel} (Appeal ${attract.score}/100) — Need ${nextEra.knowledgeReq} Lore (have ${Math.floor(chosen.knowledge)}) & ${nextEra.popReq} Pop (have ${chosen.population}) for ${nextEra.shortName}.`
       : `${chosen.name} stands in ${ERA_DEFS[MAX_ERA].name} — ${attract.tierLabel} (Appeal ${attract.score}/100, +${attract.projectedGrowthPerTick.toFixed(1)}/t move-in)!`,
@@ -97,8 +112,13 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
       topRec
         ? `Next Priority — ${topRec.icon} ${topRec.headline}: ${topRec.detail}`
         : 'City supply lines, zoning districts, and public health are thriving cleanly.',
+      ...(busiest
+        ? [
+            `Overloaded ${SERVICE_NAMES[busiest.kind] ?? busiest.kind} — serving ${Math.round(busiest.load)} residents with room for ${Math.round(busiest.capacity)} (${Math.round(busiest.ratio * 100)}%). Upgrade it or build another nearby.`,
+          ]
+        : []),
     ],
-    focusTile: chosen.capital ?? undefined,
+    focusTile: busiest ? { x: busiest.x, y: busiest.y } : chosen.capital ?? undefined,
   });
 
   // 3. Warmaster (Rivals, Invasions, Naval Blockades, Relics, Vassals & World Tension)
