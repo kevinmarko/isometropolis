@@ -14,6 +14,7 @@ import {
   OverlayMode,
   RoadStyle,
   StructureType,
+  Tile,
   ToolId,
   UnitRole,
   WarRelicId,
@@ -1807,6 +1808,31 @@ export function isHighwayTile(
     return st === 'highway' || st === 'highway_elevated';
   }
   return false;
+}
+
+/** A plain at-grade expressway tile: a ground road in the highway style, with no deck, tunnel or overpass. */
+export function isGroundExpressway(t: Tile | undefined): boolean {
+  return Boolean(
+    t &&
+      t.structure === 'road' &&
+      t.roadStyle === 'highway' &&
+      !t.hasOverpass &&
+      !t.elevatedDeck &&
+      !t.isTunnel &&
+      !t.tunnelTube &&
+      t.elevation > 0
+  );
+}
+
+/**
+ * The axis an expressway overpass carries the highway along (the street or rail under it runs on the other axis),
+ * from the drag direction stored in roadDir. Null when the tile is not a straight expressway overpass.
+ */
+export function overpassAxis(t: Tile | undefined): 'NS' | 'EW' | null {
+  if (!t || !t.hasOverpass || t.structure !== 'road' || t.roadStyle !== 'highway' || t.isTunnel || t.tunnelTube) return null;
+  if (t.roadDir === 0 || t.roadDir === 4) return 'NS';
+  if (t.roadDir === 2 || t.roadDir === 6) return 'EW';
+  return null;
 }
 
 export function hasSubwayStation(

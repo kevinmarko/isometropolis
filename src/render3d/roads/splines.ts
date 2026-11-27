@@ -6,7 +6,7 @@
  */
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
 import { CardinalDir8, MAP_SIZE, RoadStyle, Tile } from '../../types.ts';
-import { getMultiTileSize } from '../../sim/constants.ts';
+import { getMultiTileSize, isGroundExpressway, overpassAxis } from '../../sim/constants.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import {
   BRIDGE_DECK_Y,
@@ -76,6 +76,10 @@ export interface CloverleafPaths {
   lowerDeck: Vec3[];
   loops: Vec3[][];
   slipConnectors: Vec3[][];
+  /** Built for ground expressways (ElevatedDeckState.atGrade): single-carriageway flyover centred on the junction. */
+  atGrade: boolean;
+  /** Geometry centre (the junction tile's centre when atGrade, else the footprint's). */
+  centre: { x: number; z: number };
 }
 
 export interface RoadWidthSpec {
@@ -167,6 +171,17 @@ function isInterchangeCrossConnected(nt: Tile, nx: number, ny: number, fromDirFr
   const sz = getMultiTileSize(nt);
   const dir = nt.elevatedDeck?.roadDir ?? nt.roadDir ?? 4;
   const upperNS = dir === 0 || dir === 4;
+  const ag = nt.elevatedDeck?.atGrade;
+  if (ag) {
+    // Ground-expressway interchange: both roads leave it on the junction's row and column; a T has no arm on the
+    // side away from its joining road. `side` is the interchange's side facing the approaching tile.
+    const ns = fromDirFromSelf === 1 || fromDirFromSelf === 4;
+    if (ns ? nx !== ag.x : ny !== ag.y) return false;
+    if (ns === upperNS || ag.stem === undefined) return true;
+    const side = fromDirFromSelf === 1 ? 4 : fromDirFromSelf === 4 ? 0 : fromDirFromSelf === 2 ? 6 : 2;
+    const stemWorld = upperNS ? (ag.stem > 0 ? 2 : 6) : ag.stem > 0 ? 4 : 0;
+    return side === stemWorld;
+  }
   if (upperNS) {
     // Lower cross road runs E-W through middle row(s)
     if (fromDirFromSelf === 2 || fromDirFromSelf === 8) {
@@ -1122,6 +1137,66 @@ function catmullRom2D(pts: Array<[number, number]>, samplesPerSeg: number): Arra
   return out;
 }
 
+/** Expressway overpass (a ground expressway tile with hasOverpass): how far its deck rises over the cross road. */
+export const OVERPASS_LIFT = 0.34;
+/** The deck comes back to grade over this much of each approach tile. */
+export const OVERPASS_RAMP = 0.9;
+
+/** A plain expressway tile the overpass deck can ramp down onto: no road joins it from the side. */
+function isOverpassApproach(tiles: Tile[][], x: number, y: number, axis: 'NS' | 'EW'): boolean {
+  if (!isGroundExpressway(tiles[y]?.[x])) return false;
+  const [px, py] = axis === 'NS' ? [1, 0] : [0, 1];
+  for (const s of [-1, 1]) {
+    const n = tiles[y + py * s]?.[x + px * s];
+    if (n && CORE_ROAD_STRUCTURES.has(n.structure)) return false;
+  }
+  return true;
+}
+
+/**
+ * An overpass whose deck can land: walking along the highway from it, past any further overpasses in a row, both
+ * ends reach a plain approach tile. Anything else (a bend, a junction, a bridge) draws as an ordinary road tile.
+ */
+export function isSpannedOverpass(tiles: Tile[][], tx: number, ty: number): boolean {
+  const axis = overpassAxis(tiles[ty]?.[tx]);
+  if (!axis) return false;
+  const [dx, dy] = axis === 'NS' ? [0, 1] : [1, 0];
+  for (const s of [-1, 1]) {
+    let k = 1;
+    while (k < 8 && overpassAxis(tiles[ty + dy * s * k]?.[tx + dx * s * k]) === axis) k++;
+    if (!isOverpassApproach(tiles, tx + dx * s * k, ty + dy * s * k, axis)) return false;
+  }
+  return true;
+}
+
+/**
+ * Height of the overpass deck above the road surface at world (x, z): level over an overpass tile, easing down to
+ * grade across each approach tile, level across a one-tile gap between two overpasses. 0 everywhere else. Shared by
+ * the deck geometry and the traffic heights so cars ride on it.
+ */
+export function overpassLiftAt(tiles: Tile[][], x: number, z: number): number {
+  const tx = Math.floor(x);
+  const ty = Math.floor(z);
+  const t = tiles[ty]?.[tx];
+  if (!t || t.structure !== 'road' || t.roadStyle !== 'highway') return 0;
+  if (t.hasOverpass) return isSpannedOverpass(tiles, tx, ty) ? OVERPASS_LIFT : 0;
+  let lift = 0;
+  for (const [dx, dy] of [
+    [0, -1],
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+  ] as const) {
+    const axis = dx === 0 ? 'NS' : 'EW';
+    if (overpassAxis(tiles[ty + dy]?.[tx + dx]) !== axis || !isSpannedOverpass(tiles, tx + dx, ty + dy)) continue;
+    if (overpassAxis(tiles[ty - dy]?.[tx - dx]) === axis && isSpannedOverpass(tiles, tx - dx, ty - dy)) return OVERPASS_LIFT;
+    // Distance from the edge shared with the overpass tile
+    const s = dx === 1 ? tx + 1 - x : dx === -1 ? x - tx : dy === 1 ? ty + 1 - z : z - ty;
+    lift = Math.max(lift, OVERPASS_LIFT * (1 - smoothstep01(s / OVERPASS_RAMP)));
+  }
+  return lift;
+}
+
 export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: Tile[][]): CloverleafPaths {
   const ox = tile.multiTileOrigin?.x ?? tile.x;
   const oy = tile.multiTileOrigin?.y ?? tile.y;
@@ -1133,8 +1208,9 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
   const lowerY = baseY + ROAD_LIFT;
   const dir = tile.elevatedDeck?.roadDir ?? tile.roadDir ?? 4;
   const upperNS = dir === 0 || dir === 4;
-  const cx = ox + w * 0.5;
-  const cz = oy + h * 0.5;
+  const ag = tile.elevatedDeck?.atGrade;
+  const cx = ag ? ag.x + 0.5 : ox + w * 0.5;
+  const cz = ag ? ag.y + 0.5 : oy + h * 0.5;
 
   const toWorld = (lx: number, lz: number): [number, number] =>
     upperNS ? [cx + lx, cz + lz] : [cx - lz, cz + lx];
@@ -1142,17 +1218,48 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
   // Upper flyover along local Z; lower cross along local X
   const upperDeck: Vec3[] = [];
   const lowerDeck: Vec3[] = [];
-  const deckSteps = 8;
-  for (let i = 0; i <= deckSteps; i++) {
-    const u = -1 + (2 * i) / deckSteps;
-    const [ux, uz] = toWorld(0, u * (h * 0.5));
-    upperDeck.push([ux, upperY, uz]);
-    const [lx, lz] = toWorld(u * (w * 0.5), 0);
-    lowerDeck.push([lx, lowerY, lz]);
-  }
-
   const loops: Vec3[][] = [];
   const slipConnectors: Vec3[][] = [];
+  if (ag) {
+    // Footprint extent in local coords: the junction need not sit in the middle of a 4x4
+    const [x0, x1] = upperNS ? [ox - cx, ox + w - cx] : [oy - cz, oy + h - cz];
+    const [z0, z1] = upperNS ? [oy - cz, oy + h - cz] : [cx - ox - w, cx - ox];
+    // The flyover is level over the lower road (|z| <= 0.5) and slopes to grade at each footprint edge, unless an
+    // elevated deck carries on past that edge
+    const PLATEAU = 0.5;
+    const elevatedPast = (lz: number): boolean => {
+      const [wx, wz] = toWorld(0, lz);
+      const nt = tiles[Math.floor(wz)]?.[Math.floor(wx)];
+      return Boolean(nt && (nt.structure === 'highway_ramp' || (nt.elevatedDeck?.kind === 'highway' && nt.structure !== 'highway_interchange')));
+    };
+    const keepUp = [elevatedPast(z0 - 0.5), elevatedPast(z1 + 0.5)];
+    const steps = 24;
+    for (let i = 0; i <= steps; i++) {
+      const lz = z0 + ((z1 - z0) * i) / steps;
+      const end = lz < 0 ? -z0 : z1;
+      const fall = keepUp[lz < 0 ? 0 : 1] ? 0 : smoothstep01((Math.abs(lz) - PLATEAU) / Math.max(0.01, end - PLATEAU));
+      const [ux, uz] = toWorld(0, lz);
+      upperDeck.push([ux, upperY + (lowerY - upperY) * fall, uz]);
+    }
+    // The lower road crosses the whole footprint (X), or only comes in from the joining side to just under the
+    // flyover (T)
+    const stem = ag.stem;
+    const lx0 = stem === 1 ? 0.2 : x0;
+    const lx1 = stem === -1 ? -0.2 : x1;
+    for (let i = 0; i <= 8; i++) {
+      const [lx, lz] = toWorld(lx0 + ((lx1 - lx0) * i) / 8, 0);
+      lowerDeck.push([lx, lowerY, lz]);
+    }
+  } else {
+    const deckSteps = 8;
+    for (let i = 0; i <= deckSteps; i++) {
+      const u = -1 + (2 * i) / deckSteps;
+      const [ux, uz] = toWorld(0, u * (h * 0.5));
+      upperDeck.push([ux, upperY, uz]);
+      const [lx, lz] = toWorld(u * (w * 0.5), 0);
+      lowerDeck.push([lx, lowerY, lz]);
+    }
+  }
 
   if (w >= 4 && h >= 4) {
     // 4 classic 270-degree cloverleaf loop ramps, one per quadrant (mirror-symmetric).
@@ -1160,9 +1267,11 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
     //   leg A runs beside the flyover deck edge at deck height, a true circular 270-degree
     //   arc sweeps round the outside of the quadrant, and leg B runs beside the lower cross
     //   road, landing at grade. The two legs pass over/under each other near the inner corner.
-    const LOOP_R = 0.34;
-    const LANE_U = 1.13; // flyover deck edge (0.94) + half loop width
+    // Ground-expressway flyover is one carriageway (edge 0.47), and the loops must fit within 1.5 of the junction
+    const LOOP_R = ag ? 0.29 : 0.34;
+    const LANE_U = ag ? 0.7 : 1.13; // flyover deck edge (0.94, or 0.47) + half loop width
     const LANE_V = 0.62; // lower road edge (0.42) + half loop width
+    const LEG_B_END = ag ? 0.55 : 0.97; // just outside the flyover edge
     const ccU = LANE_U + LOOP_R;
     const ccV = LANE_V + LOOP_R;
     const quadPath: Array<[number, number]> = [];
@@ -1172,7 +1281,7 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
       const th = Math.PI - (1.5 * Math.PI * i) / arcSegs;
       quadPath.push([ccU + Math.cos(th) * LOOP_R, ccV + Math.sin(th) * LOOP_R]);
     }
-    for (let i = 1; i <= 4; i++) quadPath.push([ccU + ((0.97 - ccU) * i) / 4, LANE_V]);
+    for (let i = 1; i <= 4; i++) quadPath.push([ccU + ((LEG_B_END - ccU) * i) / 4, LANE_V]);
     const cum: number[] = [0];
     for (let i = 1; i < quadPath.length; i++) {
       cum.push(cum[i - 1] + Math.hypot(quadPath[i][0] - quadPath[i - 1][0], quadPath[i][1] - quadPath[i - 1][1]));
@@ -1250,7 +1359,7 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
       },
     ];
 
-    for (const spec of slipSpecs) {
+    for (const spec of ag ? [] : slipSpecs) {
       const [chkX, chkZ] = toWorld(spec.checkLocal[0], spec.checkLocal[1]);
       if (checkRampNeighbor(Math.floor(chkX), Math.floor(chkZ))) {
         const dense = catmullRom2D(spec.ctrlLocal, 4);
@@ -1263,17 +1372,28 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
       }
     }
   } else {
-    // 3x3 T-interchange: 2 curved ramp loops connecting T-branch to through-highway
-    const halfCtrl: Array<[number, number]> = [
-      [0.55, 0.15],
-      [1.05, 0.35],
-      [1.12, 0.85],
-      [0.72, 1.12],
-      [0.32, 0.95],
-      [0.28, 0.45],
-    ];
+    // 3x3 T-interchange: 2 curved ramp loops connecting T-branch to through-highway. Over a ground expressway they
+    // leave the joining road further out and run in beside the narrower flyover, joining it where it is level.
+    const halfCtrl: Array<[number, number]> = ag
+      ? [
+          [1.25, 0.12],
+          [1.22, 0.55],
+          [1.02, 0.95],
+          [0.74, 1.08],
+          [0.68, 0.8],
+          [0.68, 0.42],
+        ]
+      : [
+          [0.55, 0.15],
+          [1.05, 0.35],
+          [1.12, 0.85],
+          [0.72, 1.12],
+          [0.32, 0.95],
+          [0.28, 0.45],
+        ];
+    const sxSign = ag?.stem ?? 1;
     for (const szSign of [-1, 1] as const) {
-      const ctrl = halfCtrl.map(([px, pz]): [number, number] => [px, pz * szSign]);
+      const ctrl = halfCtrl.map(([px, pz]): [number, number] => [px * sxSign, pz * szSign]);
       const dense = catmullRom2D(ctrl, 4);
       loops.push(
         dense.map(([lx, lz], idx) => {
@@ -1296,5 +1416,7 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
     lowerDeck,
     loops,
     slipConnectors,
+    atGrade: Boolean(ag),
+    centre: { x: cx, z: cz },
   };
 }

@@ -86,6 +86,12 @@ export interface ElevatedDeckState {
    * reverts to level deck, never disappears); 'ground' = plain ground track (the deck is removed again).
    */
   rampOrigin?: 'ground' | 'viaduct';
+  /**
+   * Interchanges auto-built where two ground expressways meet (sim/highwayJunctions.ts): the junction tile the two
+   * roads cross at (the geometry centres on it, single-carriageway flyover sloping to grade), and for a T the side
+   * the joining road comes from, in the interchange's local +x / -x (see getCloverleafPaths). Absent on El-Hwy ones.
+   */
+  atGrade?: { x: number; y: number; stem?: 1 | -1 };
 }
 
 export interface MountainTunnelTube {

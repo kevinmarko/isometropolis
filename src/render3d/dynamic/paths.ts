@@ -5,7 +5,7 @@
 import { MAP_SIZE, Tile } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile } from '../coords3d.ts';
-import { getRoadDeckHeightAt } from '../roads/splines.ts';
+import { getRoadDeckHeightAt, overpassLiftAt } from '../roads/splines.ts';
 import { DIR8_VEC, LayerHint } from './types.ts';
 
 export interface HeightSample {
@@ -111,8 +111,10 @@ export function sampleWorldHeight(
     return res;
   }
 
-  // Surface roads, rails, roundabouts, toll booths, pedestrian streets
+  // Surface roads, rails, roundabouts, toll booths, pedestrian streets. Expressway traffic rides up over an
+  // overpass deck (no street traffic is routed through a highway-style tile, so only highway cars read this).
   res.y = getRoadDeckHeightAt(mesh, tiles, x, z, 'surface');
+  if (t.roadStyle === 'highway' && t.structure === 'road') res.y += overpassLiftAt(tiles, x, z);
   return res;
 }
 

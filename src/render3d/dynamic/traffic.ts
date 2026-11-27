@@ -144,7 +144,31 @@ export class TrafficManager {
         const cx = ox + cp.w * 0.5;
         const cz = oy + cp.h * 0.5;
 
-        if (cp.upperAxis === 'NS') {
+        if (cp.atGrade) {
+          // Ground-expressway interchange: one carriageway each way along the sloped flyover and along the lower road
+          for (const deck of [cp.upperDeck, cp.lowerDeck]) {
+            const upper = deck === cp.upperDeck;
+            for (const pts of [deck, [...deck].reverse()]) {
+              this.streams.push({
+                spline: new SplinePath(
+                  pts.map((p) => p[0]),
+                  pts.map((p) => p[1]),
+                  pts.map((p) => p[2]),
+                  false
+                ),
+                layerHint: upper ? 'elevated' : 'surface',
+                laneSlot: 1,
+                baseSpeed: upper ? 2.3 : 1.9,
+                isHighway: true,
+                isDirt: false,
+                isBusTram: false,
+                isCloverleaf: true,
+                isOneWay: false,
+                isRamp: false,
+              });
+            }
+          }
+        } else if (cp.upperAxis === 'NS') {
           // Upper N-S flyover: 2-wide carriageways at cx-0.5 (SB) and cx+0.5 (NB)
           this.streams.push({
             spline: new SplinePath([cx - 0.5, cx - 0.5], [yUpper, yUpper], [oy - 0.1, oy + cp.h + 0.1], false),
