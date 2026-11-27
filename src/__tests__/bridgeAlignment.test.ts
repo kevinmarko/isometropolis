@@ -103,3 +103,49 @@ describe('bridge alignment', () => {
     expect(inferBridgeAxisDir(world.tiles, 73, 153)).toBe(2);
   });
 });
+
+describe('L-shaped bridge corner', () => {
+  /** Stamp bridge tiles of one group; deck tiles sit over water. */
+  function stamp(world: WorldState, coords: Array<[number, number]>, groupId: number): void {
+    for (const [x, y] of coords) {
+      const t = world.tiles[y][x];
+      t.elevation = 0;
+      t.terrain = 'water';
+      t.structure = 'bridge';
+      t.bridgeKind = 'steel_truss';
+      t.bridgeGroupId = groupId;
+    }
+  }
+
+  it('the bend tile of an L bridge joins both legs even though the long leg out-runs the short one', () => {
+    const { world } = setup();
+    land(world, 58, 70, 96, 108);
+    // long east-west leg (7 tiles) turning south at x=66 for a short 3-tile leg
+    const coords: Array<[number, number]> = [];
+    for (let x = 60; x <= 66; x++) coords.push([x, 100]);
+    for (let y = 101; y <= 103; y++) coords.push([66, y]);
+    stamp(world, coords, 9001);
+
+    const corner = getBridgeSpanInfo(world.tiles, 66, 100);
+    // run lengths alone would call this EW; the arms say it turns from west to south
+    expect(corner.axis).toBe('EW');
+    expect(corner.cornerArms).toBeDefined();
+    expect([...corner.cornerArms!].sort()).toEqual([4, 6]);
+
+    // straight tiles on either leg are not corners
+    for (const [x, y] of [[60, 100], [63, 100], [65, 100], [66, 101], [66, 102]]) {
+      expect(getBridgeSpanInfo(world.tiles, x, y).cornerArms).toBeUndefined();
+    }
+    // the short leg's own axis is north-south
+    expect(getBridgeSpanInfo(world.tiles, 66, 102).axis).toBe('NS');
+  });
+
+  it('a straight 2-wide bridge has no corner tiles', () => {
+    const { world } = setup();
+    land(world, 58, 70, 110, 118);
+    const coords: Array<[number, number]> = [];
+    for (let x = 60; x <= 65; x++) coords.push([x, 112], [x, 113]);
+    stamp(world, coords, 9002);
+    for (const [x, y] of coords) expect(getBridgeSpanInfo(world.tiles, x, y).cornerArms).toBeUndefined();
+  });
+});
