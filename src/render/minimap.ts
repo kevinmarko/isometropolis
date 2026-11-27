@@ -2,6 +2,7 @@ import { ZONE_META, getEffectiveRoadStyle, hasSubwayStation, isMegaWonder } from
 import { WorldState } from '../sim/engine.ts';
 import { CameraState, MAP_SIZE, OverlayMode } from '../types.ts';
 import { screenToTile } from './isoMath.ts';
+import { getServiceOverlayKind, serviceOverlayTint } from './serviceOverlay.ts';
 import { createScratchCanvas, getScratch2D, type ScratchCanvas } from './textureAtlas.ts';
 
 const abgrCache = new Map<string, number>();
@@ -27,6 +28,7 @@ let minimapPixels: Uint32Array | null = null;
 let lastMinimapDirtyVersion = -1;
 let lastMinimapTotalTicks = -1;
 let lastMinimapOverlay: OverlayMode | null = null;
+let lastMinimapServiceKind = '';
 let lastMinimapTilesRef: WorldState['tiles'] | null = null;
 
 function getMinimapColor(state: WorldState, x: number, y: number, overlay: OverlayMode): string {
@@ -117,6 +119,12 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
     if (nl >= 52) return '#ef4444';
     if (nl >= 26) return '#f59e0b';
     if (t.structure !== 'none') return '#22c55e';
+  }
+  if (overlay === 'services') {
+    const c = serviceOverlayTint(state, t, getServiceOverlayKind());
+    // Minimap pixels are opaque: painting every served tile green would hide the terrain, so only problems and
+    // stations show (served land keeps its normal colour).
+    if (c && c.level !== 'full') return c.hex;
   }
   if (overlay === 'land_value' && t.elevation > 0) {
     const lv = t.landValue ?? 40;
@@ -229,14 +237,17 @@ export function renderMinimap(
       overlay === 'land_value' ||
       overlay === 'noise' ||
       overlay === 'threats' ||
-      overlay === 'civic';
+      overlay === 'civic' ||
+      overlay === 'services';
     const simTickKey = isSimOverlay ? state.totalTicks : -1;
     if (
       lastMinimapTilesRef !== state.tiles ||
       lastMinimapDirtyVersion !== dirtyVer ||
       lastMinimapOverlay !== overlay ||
-      lastMinimapTotalTicks !== simTickKey
+      lastMinimapTotalTicks !== simTickKey ||
+      (overlay === 'services' && lastMinimapServiceKind !== getServiceOverlayKind())
     ) {
+      lastMinimapServiceKind = getServiceOverlayKind();
       lastMinimapTilesRef = state.tiles;
       lastMinimapDirtyVersion = dirtyVer;
       lastMinimapOverlay = overlay;

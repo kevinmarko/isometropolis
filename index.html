@@ -96,7 +96,7 @@
             aria-controls="city-canvas"
           >
             <div role="group" aria-label="Game speed" class="toolbar-group">
-              <button type="button" data-speed="0" aria-pressed="false" aria-label="Pause simulation" title="Pause (Space)">⏸</button>
+              <button type="button" data-speed="0" aria-pressed="false" aria-label="Pause simulation" title="Pause (tap Space)">⏸</button>
               <button type="button" data-speed="1" aria-pressed="true" aria-label="Normal speed 1x" title="Normal Speed">1×</button>
               <button type="button" data-speed="2" aria-pressed="false" aria-label="Fast speed 2x" title="Fast Speed">2×</button>
               <button type="button" data-speed="4" aria-pressed="false" aria-label="Ultra speed 4x" title="Ultra Speed">4×</button>
@@ -240,7 +240,7 @@
               <details class="smart-subpalette">
                 <summary>🚩 Camera Pan &amp; Rally (2)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Camera pan and rally banner" aria-controls="city-canvas" class="tool-group">
-                  <button type="button" data-tool="pan" aria-pressed="false" title="Pan camera (H)">
+                  <button type="button" data-tool="pan" aria-pressed="false" title="Pan camera (hold Space and drag with any tool, H)">
                     <span class="t-ico" aria-hidden="true">✋</span><span class="t-lbl">Pan</span>
                   </button>
                   <button type="button" data-tool="rally_banner" aria-pressed="false" title="Rally Chosen troops (5⚡, B)">
@@ -782,6 +782,13 @@
               <button type="button" data-overlay="land_value" aria-pressed="false" title="Neighborhood Land Value &amp; Smog">Land Val</button>
               <button type="button" data-overlay="utilities" aria-pressed="false" title="Road Link, Water Mains &amp; Power Grid Coverage">Utilities</button>
               <button type="button" data-overlay="noise" aria-pressed="false" title="Acoustic Noise &amp; Highway Roar">Noise</button>
+              <button type="button" data-overlay="services" aria-pressed="false" title="Police, Fire, School &amp; Hospital Reach After Capacity (8)">Services</button>
+            </div>
+            <div id="service-kind-picker" class="service-kind-picker" role="radiogroup" aria-label="Service shown on the map" hidden>
+              <button type="button" role="radio" data-service-kind="police" aria-checked="true" title="Police reach (press 8 again to cycle)">🚓 Police</button>
+              <button type="button" role="radio" data-service-kind="fire" aria-checked="false" title="Fire reach (press 8 again to cycle)">🚒 Fire</button>
+              <button type="button" role="radio" data-service-kind="education" aria-checked="false" title="School reach (press 8 again to cycle)">🎓 Schools</button>
+              <button type="button" role="radio" data-service-kind="health" aria-checked="false" title="Hospital reach (press 8 again to cycle)">🏥 Health</button>
             </div>
             <div id="overlay-legend" class="overlay-legend" hidden>
               <span id="legend-low">Low</span>

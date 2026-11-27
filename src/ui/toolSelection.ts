@@ -79,7 +79,7 @@ export interface ShortcutKeyEvent {
  * a US keyboard, '&' on a French one). Returns null for any other modified key (Shift+letter commands such as Shift+F
  * are handled before tool shortcuts in main.ts).
  *
- * Plain digits 0-7 are the overlay shortcuts (OVERLAY_DEFS), so the four wrath miracles use Shift+6 to Shift+9.
+ * Plain digits 0-8 are the overlay shortcuts (OVERLAY_DEFS), so the four wrath miracles use Shift+6 to Shift+9.
  */
 export function shortcutKeyName(e: ShortcutKeyEvent): string | null {
   if (e.altKey || e.ctrlKey || e.metaKey) return null;

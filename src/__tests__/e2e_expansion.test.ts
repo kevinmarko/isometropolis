@@ -551,7 +551,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
 
   // === F3: Live Service-Radius Rings ===
   it('T1-F03-01: fixed service radii lookup', () => {
-    expect(getStructureServiceRadius('hospital')).toBe(5);
+    expect(getStructureServiceRadius('hospital')).toBe(10);
     expect(getStructureServiceRadius('park')).toBe(3);
     expect(getStructureServiceRadius('metro_station')).toBe(6);
     expect(getStructureServiceRadius('train_station')).toBe(6);
@@ -616,7 +616,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     setStruct(w, 54, 54, 'park', 1, 3);
     const tH = w.tiles[52][52];
     const tP = w.tiles[54][54];
-    expect(getStructureServiceRadius(tH.structure, w.getCiv(tH.ownerCivId!))).toBe(5);
+    expect(getStructureServiceRadius(tH.structure, w.getCiv(tH.ownerCivId!))).toBe(10);
     expect(getStructureServiceRadius(tP.structure, w.getCiv(tP.ownerCivId!))).toBe(3);
   });
 
@@ -4580,7 +4580,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
       w.tiles[c.y][c.x].buildProgress = 100;
     }
 
-    expect(getStructureServiceRadius('hospital', civ)).toBe(5);
+    expect(getStructureServiceRadius('hospital', civ)).toBe(10);
     expect(getStructureServiceRadius('fire_station', civ)).toBe(12);
     expect(getStructureServiceRadius('school', civ)).toBe(10);
 

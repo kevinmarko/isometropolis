@@ -1722,6 +1722,30 @@ input[type='checkbox'][switch]:focus-visible {
   color: var(--text-muted);
 }
 
+.service-kind-picker {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  margin-top: 5px;
+}
+
+.service-kind-picker button {
+  min-block-size: 1.6rem;
+  padding: 2px 3px;
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.service-kind-picker button[aria-checked='true'] {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
 .overlay-legend[hidden],
 [hidden] {
   display: none !important;

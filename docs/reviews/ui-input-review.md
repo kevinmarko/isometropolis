@@ -131,6 +131,8 @@ the tests cover those rules. Where a fix is only wiring, the tests check that wi
   the UI advertises ("Pause (Space)").
 - Why it's left: wiring it up would change what Space does. I've reported it so the dead branch can either be removed
   or deliberately enabled.
+- Resolved: enabled. A tap of Space still pauses, now on release; holding Space turns a left drag into a pan with any
+  tool, and that release doesn't pause (`src/ui/spacePan.ts`).
 
 ### L3. Right-click doesn't cancel a tool
 - Where: `src/main.ts:1255` onwards.

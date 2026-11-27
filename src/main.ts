@@ -56,6 +56,15 @@ import { HudView } from './ui/hud.ts';
 import { UxHud } from './ui/uxTooling.ts';
 import { TourController, TOUR_STEPS, hasSeenTour, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
 import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick, shortcutKeyName } from './ui/toolSelection.ts';
+import { SpacePanGesture } from './ui/spacePan.ts';
+import {
+  SERVICE_KIND_LABEL,
+  SERVICE_OVERLAY_KINDS,
+  getServiceOverlayKind,
+  nextServiceOverlayKind,
+  setServiceOverlayKind,
+} from './render/serviceOverlay.ts';
+import type { ServiceKind } from './sim/serviceCapacity.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
@@ -255,6 +264,8 @@ function refreshInspector(): void {
 
 // Drag / Pan / Tactical Squad Selection state
 let isPanning = false;
+/** Space: tap pauses on release, hold + left drag pans (see ui/spacePan.ts). */
+const spacePan = new SpacePanGesture();
 let panLastX = 0;
 let panLastY = 0;
 let panStartClientX = 0;
@@ -541,6 +552,12 @@ function maybeOpenPendingDilemma(): void {
   return;
 }
 
+/** The canvas cursor for the armed tool (a held Space shows the pan hand over any tool). */
+function toolCursor(): string {
+  if (spacePan.held || activeTool === 'pan') return 'grab';
+  return activeTool === 'inspect' ? 'help' : 'crosshair';
+}
+
 function selectTool(tool: ToolId): void {
   // A shortcut pressed mid-drag must not hand the dragged path to the new tool (X would demolish a road drag).
   if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);
@@ -550,14 +567,27 @@ function selectTool(tool: ToolId): void {
     hud.syncRoadStyleSelection(state.activeRoadStyle, state);
     syncBridgeKindToolbar();
   }
-  canvas.style.cursor = tool === 'pan' ? 'grab' : tool === 'inspect' ? 'help' : 'crosshair';
+  canvas.style.cursor = toolCursor();
   updatePreview();
   sound.playClick();
 }
 
 function selectOverlay(mode: OverlayMode): void {
+  // Choosing Services while it is already shown (its key 8 or its button again) steps to the next service kind.
+  if (mode === 'services' && overlay === 'services') {
+    selectServiceOverlayKind(nextServiceOverlayKind(getServiceOverlayKind()));
+    return;
+  }
   overlay = mode;
   hud.syncOverlaySelection(mode);
+  if (mode === 'services') hud.announce(`Services overlay: ${SERVICE_KIND_LABEL[getServiceOverlayKind()]}`);
+  sound.playClick();
+}
+
+function selectServiceOverlayKind(kind: ServiceKind): void {
+  setServiceOverlayKind(kind);
+  hud.syncServiceKindSelection(kind);
+  hud.announce(`Services overlay: ${SERVICE_KIND_LABEL[kind]}`);
   sound.playClick();
 }
 
@@ -967,6 +997,12 @@ document.getElementById('overlay-toolbar')!.addEventListener('click', (e) => {
   if (btn?.dataset.overlay) selectOverlay(btn.dataset.overlay as OverlayMode);
 });
 
+document.getElementById('service-kind-picker')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-service-kind]');
+  const kind = btn?.dataset.serviceKind as ServiceKind | undefined;
+  if (kind && SERVICE_OVERLAY_KINDS.includes(kind)) selectServiceOverlayKind(kind);
+});
+
 document.getElementById('civ-selector')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-civ]');
   if (btn?.dataset.civ) {
@@ -1340,9 +1376,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (
     e.button === 1 ||
     e.button === 2 ||
-    (e.button === 0 && (activeTool === 'pan' || photoMode || keysPressed.has('Space')))
+    (e.button === 0 && (activeTool === 'pan' || photoMode || spacePan.held))
   ) {
     isPanning = true;
+    spacePan.notePan(); // a Space-held drag: releasing Space must not pause
     // Pan deltas apply in the final heading: snap any rotation swing there so the drag matches the picture.
     rotTween.cancel();
     panButton = e.button;
@@ -1488,7 +1525,7 @@ function finishPointerInteraction(e: PointerEvent): void {
   if (isPanning) {
     isPanning = false;
     const dragDist = Math.hypot(e.clientX - panStartClientX, e.clientY - panStartClientY);
-    canvas.style.cursor = activeTool === 'pan' ? 'grab' : activeTool === 'inspect' ? 'help' : 'crosshair';
+    canvas.style.cursor = toolCursor();
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
 
     if (e.type === 'pointerup' && panButton === 2 && dragDist <= 6) {
@@ -1650,7 +1687,7 @@ function cancelPointerGestures(includePan: boolean): void {
   if (includePan && isPanning) {
     isPanning = false;
     panButton = 0;
-    canvas.style.cursor = activeTool === 'pan' ? 'grab' : activeTool === 'inspect' ? 'help' : 'crosshair';
+    canvas.style.cursor = toolCursor();
   }
   updatePreview();
 }
@@ -1750,7 +1787,7 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Space' && (!activeEl || activeEl === document.body)) e.preventDefault();
     // Still note the key as held (without re-running its one-shot action): blur forgets held keys, and a key held
     // across alt-tab only sends repeats on return. Matters for pan keys whose e.key is not repeatable, such as KeyW
-    // on AZERTY ('z') or a Cyrillic layout ('ц'). Space stays out, as on the normal path (it only toggles pause).
+    // on AZERTY ('z') or a Cyrillic layout ('ц'). Space stays out: its held state lives in spacePan, armed by the first keydown only.
     if (e.code !== 'Space' && !focusOnControl) keysPressed.add(e.code);
     return;
   }
@@ -1860,7 +1897,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && isHudSwitch && !switchKeyboardFocused) {
     e.preventDefault();
     activeEl.blur();
-    setSpeed(simSpeed === 0 ? 1 : 0);
+    pressSpace();
     return;
   }
 
@@ -1870,7 +1907,7 @@ window.addEventListener('keydown', (e) => {
 
   if (e.code === 'Space') {
     e.preventDefault();
-    setSpeed(simSpeed === 0 ? 1 : 0);
+    pressSpace();
     return;
   }
 
@@ -1935,12 +1972,24 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+/** Space went down on the map (not on a control): arm the pan hand; the pause waits for the release. */
+function pressSpace(): void {
+  spacePan.down();
+  if (!isPanning) canvas.style.cursor = toolCursor();
+}
+
 window.addEventListener('keyup', (e) => {
   keysPressed.delete(e.code);
+  if (e.code === 'Space') {
+    // A tap toggles pause; a hold that panned does not. Space released over a control it never pressed does nothing.
+    if (spacePan.up()) setSpeed(simSpeed === 0 ? 1 : 0);
+    if (!isPanning) canvas.style.cursor = toolCursor();
+  }
 });
 // Keys released while the window is unfocused never send keyup: forget them, or WASD keeps panning on return.
 window.addEventListener('blur', () => {
   keysPressed.clear();
+  spacePan.cancel();
   cancelPointerGestures(true);
   minimapDragging = false;
 });

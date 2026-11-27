@@ -86,6 +86,9 @@ import {
   getViewNeighbor,
 } from './urbanFabric.ts';
 import { tileStyleEra, unitStyleEra } from './styleEra.ts';
+import { fmtResidents, forecastText, getServiceOverlayKind, serviceOverlayTint, tintToCss } from './serviceOverlay.ts';
+import { forecastServiceStation, getStationLoad, type StationLoad } from '../sim/serviceCapacity.ts';
+import type { Civilization } from '../types.ts';
 
 let activeRenderRot: CameraRotation = 0;
 let activeVirtualTileLookup: ((x: number, y: number) => Tile | null) | undefined;
@@ -8077,6 +8080,35 @@ function drawStructureSprite(
   }
 }
 
+/** The capacity line under a service ring: text plus the colour of its strength. */
+interface ServiceLoadLine {
+  text: string;
+  color: string;
+}
+
+function strengthColor(ratio: number): string {
+  return ratio >= 0.999 ? '#4ade80' : ratio >= 0.5 ? '#facc15' : '#f87171';
+}
+
+// The forecast walks the ring's tiles (~1,000 for a university) and every same-kind station: cheap, but not per
+// frame. It only changes when the hover moves or a city-systems pass lands (a world tick).
+let forecastKey = '';
+let forecastMemo: ServiceLoadLine | null = null;
+
+function forecastLine(state: WorldState, civ: Civilization, st: StructureType, x: number, y: number): ServiceLoadLine | null {
+  const key = `${st}|${x}|${y}|${civ.id}|${state.totalTicks}|${state.renderDirtyVersion}`;
+  if (key === forecastKey) return forecastMemo;
+  forecastKey = key;
+  const f = forecastServiceStation(state, civ, st, x, y);
+  forecastMemo = f ? { text: forecastText(f), color: strengthColor(f.ratio) } : null;
+  return forecastMemo;
+}
+
+function liveLoadLine(l: StationLoad): ServiceLoadLine {
+  const pct = Math.round(l.ratio * 100);
+  return { text: `Serving ≈${fmtResidents(l.load)} / cap ${fmtResidents(l.capacity)} → ${pct}%`, color: strengthColor(l.ratio) };
+}
+
 function drawOverlayTint(
   ctx: CanvasRenderingContext2D,
   state: WorldState,
@@ -8212,6 +8244,9 @@ function drawOverlayTint(
     if (n >= 70) fill = 'rgba(239, 68, 68, 0.65)';
     else if (n >= 45) fill = 'rgba(245, 158, 11, 0.5)';
     else if (n >= 20) fill = 'rgba(34, 197, 94, 0.34)';
+  } else if (overlay === 'services') {
+    const c = serviceOverlayTint(state, t, getServiceOverlayKind());
+    if (c) fill = tintToCss(c);
   }
   if (fill) drawDiamond(ctx, sx, sy, w, h, fill);
 
@@ -9935,6 +9970,8 @@ export function renderWorld(
     radius: number;
     footprintSet: Set<string>;
     label: string;
+    /** Second line: the capacity forecast (placing) or the live load (inspecting) of a capacity service. */
+    load?: ServiceLoadLine | null;
   } | null = null;
 
   if (!pmClean &&
@@ -9959,6 +9996,7 @@ export function renderWorld(
         radius: sr,
         footprintSet: effectivePreviewSet,
         label: TOOL_DEFS[interaction.activeTool].shortLabel,
+        load: forecastLine(state, chosen, samplePreviewSt, sumX / pts.length, sumY / pts.length),
       };
     }
   } else if (!pmClean) {
@@ -9986,6 +10024,7 @@ export function renderWorld(
           } else {
             fp.add(`${selT.x},${selT.y}`);
           }
+          const live = getStationLoad(state, selT.multiTileOrigin?.x ?? selT.x, selT.multiTileOrigin?.y ?? selT.y);
           activeServicePreview = {
             centerX: cxSvc,
             centerY: cySvc,
@@ -9993,6 +10032,7 @@ export function renderWorld(
             radius: sr,
             footprintSet: fp,
             label: svcSt.replace(/_/g, ' '),
+            load: live ? liveLoadLine(live) : null,
           };
         }
       }
@@ -10629,20 +10669,35 @@ export function renderWorld(
     ctx.setLineDash([]);
 
     const rText = `${activeServicePreview.label} · R=${activeServicePreview.radius}`;
+    const loadLine = activeServicePreview.load ?? null;
     ctx.font = '700 11px Inter, sans-serif';
-    const rTw = ctx.measureText(rText).width + 14;
+    let rTw = ctx.measureText(rText).width + 14;
+    if (loadLine) {
+      ctx.font = '600 10.5px Inter, sans-serif';
+      rTw = Math.max(rTw, ctx.measureText(loadLine.text).width + 14);
+    }
+    const boxH = loadLine ? 34 : 20;
     const rBx = clamp(ringCx - rTw * 0.5, 8, vw - rTw - 8);
-    const rBy = clamp(ringCy - ry - 24, 8, vh - 26);
+    // Above the ring; when that is off the top (a big ring, zoomed in), just under the building instead, so the label
+    // stays next to the cursor rather than pinned under the tool banner at the top of the view.
+    const aboveY = ringCy - ry - boxH - 4;
+    const rBy = clamp(aboveY >= 64 ? aboveY : ringCy + tileH * 0.9, 8, vh - boxH - 6);
     ctx.fillStyle = 'rgba(9, 13, 22, 0.9)';
-    ctx.strokeStyle = '#38bdf8';
+    ctx.strokeStyle = loadLine?.color ?? '#38bdf8';
     ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.roundRect(rBx, rBy, rTw, 20, 6);
+    ctx.roundRect(rBx, rBy, rTw, boxH, 6);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#e0f2fe';
     ctx.textAlign = 'center';
+    ctx.font = '700 11px Inter, sans-serif';
+    ctx.fillStyle = '#e0f2fe';
     ctx.fillText(rText, rBx + rTw * 0.5, rBy + 13.5);
+    if (loadLine) {
+      ctx.font = '600 10.5px Inter, sans-serif';
+      ctx.fillStyle = loadLine.color;
+      ctx.fillText(loadLine.text, rBx + rTw * 0.5, rBy + 27.5);
+    }
     ctx.restore();
   }
 
