@@ -194,7 +194,7 @@ describe('M1 Core Types & Constants', () => {
 
   it('returns accurate service radii for all 12 service structures, budget scaling, and null otherwise', () => {
     const baseExpected: Array<[StructureType, number]> = [
-      ['hospital', 5],
+      ['hospital', 10],
       ['fire_station', 12],
       ['police_station', 12],
       ['school', 10],
@@ -230,8 +230,8 @@ describe('M1 Core Types & Constants', () => {
     expect(getStructureServiceRadius('police_station', highBudgetCiv)).toBe(18);
     expect(getStructureServiceRadius('university', lowBudgetCiv)).toBe(11);
     expect(getStructureServiceRadius('university', highBudgetCiv)).toBe(27);
-    expect(getStructureServiceRadius('hospital', lowBudgetCiv)).toBe(3);
-    expect(getStructureServiceRadius('hospital', highBudgetCiv)).toBe(8);
+    expect(getStructureServiceRadius('hospital', lowBudgetCiv)).toBe(6);
+    expect(getStructureServiceRadius('hospital', highBudgetCiv)).toBe(15);
   });
 
   it('tracks fixed multi-tile footprints and keeps isMultiTile2x2 & canMergeMultiTileBuilding properly isolated', () => {
@@ -285,7 +285,7 @@ describe('M1 Core Types & Constants', () => {
         firePolice: Number.POSITIVE_INFINITY,
       },
     };
-    expect(getStructureServiceRadius('hospital', nanBudgetCiv)).toBe(5);
+    expect(getStructureServiceRadius('hospital', nanBudgetCiv)).toBe(10);
     expect(getStructureServiceRadius('university', nanBudgetCiv)).toBe(18);
     expect(getStructureServiceRadius('fire_station', nanBudgetCiv)).toBe(12);
 

@@ -3690,10 +3690,13 @@ export function getStructureServiceRadius(
 ): number | null {
   switch (st) {
     case 'hospital':
-      return Math.max(3, Math.round(5 * getDepartmentBudgetMult(civ, 'educationHealth')));
+      // Capacity rules (serviceCapacity.ts): a hospital serves its district, so it reaches as far as a school.
+      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth')));
     case 'fire_station':
       return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice')));
     case 'police_station':
+    case 'courthouse': // courthouses and citadels police their district too (serviceCapacity.ts)
+    case 'citadel':
       return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice')));
     case 'school':
       return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth')));
@@ -3971,6 +3974,14 @@ export const OVERLAY_DEFS: OverlayDef[] = [
     lowLabel: 'Quiet Park',
     highLabel: 'Highway / Rail Roar',
     gradient: 'linear-gradient(90deg, #22c55e, #f59e0b, #ef4444)',
+  },
+  {
+    id: 'services',
+    label: 'Services',
+    shortcut: '8',
+    lowLabel: 'Unserved Homes',
+    highLabel: 'Full Strength',
+    gradient: 'linear-gradient(90deg, #ef4444, #f97316, #eab308, #22c55e)',
   },
 ];
 

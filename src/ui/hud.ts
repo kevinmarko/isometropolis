@@ -163,6 +163,7 @@ export class HudView {
   private legendLow = document.getElementById('legend-low')!;
   private legendGrad = document.getElementById('legend-grad')!;
   private legendHigh = document.getElementById('legend-high')!;
+  private serviceKindPicker = document.getElementById('service-kind-picker');
   private roadStyleCard = document.getElementById('road-style-card')!;
   private roadPickerMeta = document.getElementById('road-picker-meta')!;
   private militaryCommandCard = document.getElementById('military-command-card')!;
@@ -702,6 +703,7 @@ export class HudView {
     for (const btn of buttons) {
       btn.setAttribute('aria-pressed', String(btn.dataset.overlay === mode));
     }
+    if (this.serviceKindPicker) this.serviceKindPicker.hidden = mode !== 'services';
     const def = OVERLAY_DEFS.find((d) => d.id === mode);
     if (!def || mode === 'none') {
       this.overlayLegend.hidden = true;
@@ -711,6 +713,12 @@ export class HudView {
       this.legendGrad.style.background = def.gradient;
       this.legendHigh.textContent = def.highLabel;
     }
+  }
+
+  /** Marks the Services overlay's picked kind (police / fire / education / health). */
+  public syncServiceKindSelection(kind: string): void {
+    const buttons = document.querySelectorAll<HTMLButtonElement>('#service-kind-picker button[data-service-kind]');
+    for (const btn of buttons) btn.setAttribute('aria-checked', String(btn.dataset.serviceKind === kind));
   }
 
   public syncCivSelection(state: WorldState): void {

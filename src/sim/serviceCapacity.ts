@@ -26,6 +26,7 @@ import {
   getDepartmentBudgetMult,
   getFixedMultiTileDims,
   getMultiTileSize,
+  getStructureServiceRadius,
   getStructureZoneCategory,
   isMegaWonder,
   isMultiTile,
@@ -167,6 +168,8 @@ interface ServiceState {
   /** Per civ: residents-weighted health strength 0..1 over the civ's occupied housing. */
   healthCoverage: Map<number, number>;
   occupancy: Float32Array;
+  /** The stations of the last pass (for placement forecasts). */
+  stationList: ServiceStation[];
 }
 
 const STATE = new WeakMap<object, ServiceState>();
@@ -185,6 +188,7 @@ function stateFor(ctx: WorldContext): ServiceState {
       stations: new Map(),
       healthCoverage: new Map(),
       occupancy: s?.occupancy ?? new Float32Array(TOTAL_TILES),
+      stationList: [],
     };
     STATE.set(ctx, s);
   }
@@ -237,6 +241,7 @@ export function computeServiceCapacity(
   const occ = s.occupancy;
   fillOccupancy(ctx, housingByCiv, occ);
   const blend = serviceRulesBlend(ctx);
+  s.stationList = stations;
   s.stations.clear();
   s.healthCoverage.clear();
   const tiles = ctx.tiles;
@@ -361,20 +366,120 @@ export function buildServiceStations(
   eduStations: ReadonlyArray<{ t: Tile; civId: number | null; radius: number }>
 ): ServiceStation[] {
   const out: ServiceStation[] = [];
-  const add = (byCiv: ReadonlyMap<number, Tile[]>, kind: ServiceKind, dept: 'firePolice' | 'educationHealth', baseRad: number): void => {
+  // Radii come from getStructureServiceRadius, the same helper the placement ring draws, so the two always agree.
+  const add = (byCiv: ReadonlyMap<number, Tile[]>, kind: ServiceKind, dept: 'firePolice' | 'educationHealth'): void => {
     for (const [civId, list] of byCiv) {
-      const mult = getDepartmentBudgetMult(civById.get(civId), dept);
-      const radius = Math.max(6, Math.round(baseRad * mult));
-      for (const tile of list) out.push({ tile, civId, kind, radius, capacity: serviceCapacityOf(tile, mult) });
+      const civ = civById.get(civId);
+      const mult = getDepartmentBudgetMult(civ, dept);
+      for (const tile of list) {
+        const radius = getStructureServiceRadius(tile.structure, civ) ?? 6;
+        out.push({ tile, civId, kind, radius, capacity: serviceCapacityOf(tile, mult) });
+      }
     }
   };
-  add(fireByCiv, 'fire', 'firePolice', 12);
-  add(policeByCiv, 'police', 'firePolice', 12);
-  add(hospitalsByCiv, 'health', 'educationHealth', 10);
+  add(fireByCiv, 'fire', 'firePolice');
+  add(policeByCiv, 'police', 'firePolice');
+  add(hospitalsByCiv, 'health', 'educationHealth');
   for (const e of eduStations) {
     const civId = e.civId ?? -1;
     const mult = getDepartmentBudgetMult(civById.get(civId), 'educationHealth');
     out.push({ tile: e.t, civId, kind: 'education', radius: e.radius, capacity: serviceCapacityOf(e.t, mult) });
   }
   return out;
+}
+
+/** The service a building provides under the capacity rules, or null. */
+export function serviceKindOf(st: StructureType): ServiceKind | null {
+  switch (st) {
+    case 'police_station':
+    case 'courthouse':
+    case 'citadel':
+      return 'police';
+    case 'fire_station':
+      return 'fire';
+    case 'school':
+    case 'academy':
+    case 'university':
+      return 'education';
+    case 'hospital':
+      return 'health';
+    default:
+      return null;
+  }
+}
+
+/** What a station would face if built at (x, y) today: the placement preview's numbers. */
+export interface StationForecast {
+  kind: ServiceKind;
+  radius: number;
+  /** Capacity of a new (level 1) building at the civ's current budget. */
+  capacity: number;
+  /** Residents living in its reach (on tiles it may serve: unowned or its own civ's). */
+  residentsInRange: number;
+  /** Its share of them, after splitting tiles that same-kind stations already reach. */
+  load: number;
+  /** Strength it would run at: min(1, capacity / load), blended by the phase-in; 1 with nobody in reach. */
+  ratio: number;
+  /** Residents in its reach who today get this service at under full strength: who it would help. */
+  underservedInRange: number;
+}
+
+/**
+ * Forecast for a new `structure` of `civ` centred on (x, y), from the last capacity pass. Null when the building is
+ * not a capacity service, or no pass has run on this world yet. It splits shared tiles the way the next pass would
+ * (each covered resident counted once across the stations reaching them), so it predicts that pass's load exactly
+ * as long as nothing else changes. It leaves the existing stations alone: the relief it brings them shows up as
+ * `underservedInRange`.
+ */
+export function forecastServiceStation(
+  ctx: WorldContext,
+  civ: Civilization,
+  structure: StructureType,
+  x: number,
+  y: number
+): StationForecast | null {
+  const kind = serviceKindOf(structure);
+  if (!kind) return null;
+  const s = STATE.get(ctx);
+  if (!s || s.tiles !== ctx.tiles) return null;
+  const radius = getStructureServiceRadius(structure, civ);
+  if (radius === null) return null;
+  const dept = kind === 'police' || kind === 'fire' ? 'firePolice' : 'educationHealth';
+  const capacity = serviceCapacityOf({ structure, level: 1 }, getDepartmentBudgetMult(civ, dept));
+  const tiles = ctx.tiles;
+  const occ = s.occupancy;
+  const grid = s.strength[kind];
+  const others = s.stationList.filter((st) => st.kind === kind);
+  const cx = Math.round(x);
+  const cy = Math.round(y);
+  const radSq = radius * radius;
+  let residentsInRange = 0;
+  let load = 0;
+  let underservedInRange = 0;
+  for (let dy = -radius; dy <= radius; dy++) {
+    const ny = cy + dy;
+    if (ny < 0 || ny >= MAP_SIZE) continue;
+    for (let dx = -radius; dx <= radius; dx++) {
+      const nx = cx + dx;
+      if (nx < 0 || nx >= MAP_SIZE || dx * dx + dy * dy > radSq) continue;
+      const idx = ny * MAP_SIZE + nx;
+      const o = occ[idx];
+      if (!(o > 0)) continue;
+      const owner = tiles[ny][nx].ownerCivId;
+      if (owner !== null && owner !== civ.id) continue;
+      residentsInRange += o;
+      if (grid[idx] < 100) underservedInRange += o;
+      let sharers = 1;
+      for (const st of others) {
+        if (owner !== null && owner !== st.civId) continue;
+        const ex = nx - st.tile.x;
+        const ey = ny - st.tile.y;
+        if (ex * ex + ey * ey <= st.radius * st.radius) sharers++;
+      }
+      load += o / sharers;
+    }
+  }
+  const raw = load <= 0 ? 1 : Math.min(1, capacity / load);
+  const ratio = 1 - serviceRulesBlend(ctx) * (1 - raw);
+  return { kind, radius, capacity, residentsInRange, load, ratio, underservedInRange };
 }

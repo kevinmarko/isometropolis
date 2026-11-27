@@ -393,7 +393,8 @@ export type OverlayMode =
   | 'traffic'
   | 'land_value'
   | 'utilities'
-  | 'noise';
+  | 'noise'
+  | 'services';
 
 export type MapPreset =
   | 'living_pantheon'

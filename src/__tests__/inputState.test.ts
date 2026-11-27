@@ -5,6 +5,7 @@
  * wiring, the wiring itself in the source.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { SpacePanGesture } from '../ui/spacePan.ts';
 import { keyRepeatAllowed } from '../ui/toolSelection.ts';
 
 const REPO_ROOT = decodeURIComponent(new URL('../../', import.meta.url).pathname);
@@ -52,7 +53,7 @@ describe('input state: held keys', () => {
     }
     const ctrlAt = mainSrc.indexOf('if ((e.metaKey || e.ctrlKey) && !e.altKey) {');
     const repeatAt = mainSrc.indexOf('if (e.repeat && !keyRepeatAllowed(e.key)) {');
-    const spaceAt = mainSrc.indexOf("if (e.code === 'Space') {\n    e.preventDefault();\n    setSpeed(");
+    const spaceAt = mainSrc.indexOf("if (e.code === 'Space') {\n    e.preventDefault();\n    pressSpace();");
     const escAt = mainSrc.indexOf("if (e.key === 'Escape') {\n    const escAction");
     expect(ctrlAt).toBeGreaterThan(0);
     // after Ctrl/⌘ (undo/redo still repeat), before every toggle
@@ -106,7 +107,55 @@ describe('input state: Photo Mode', () => {
   it('a left drag in Photo Mode pans instead of using the armed (and hidden) tool', () => {
     const at = mainSrc.indexOf("canvas.addEventListener('pointerdown'");
     const body = mainSrc.slice(at, mainSrc.indexOf('isPanning = true;', at));
-    expect(body).toContain("(e.button === 0 && (activeTool === 'pan' || photoMode || keysPressed.has('Space')))");
+    expect(body).toContain("(e.button === 0 && (activeTool === 'pan' || photoMode || spacePan.held))");
+  });
+});
+
+describe('input state: Space taps pause, Space held pans', () => {
+  it('a tap (down then up, no drag) toggles pause on release', () => {
+    const g = new SpacePanGesture();
+    expect(g.held).toBe(false);
+    g.down();
+    expect(g.held).toBe(true);
+    expect(g.up()).toBe(true);
+    expect(g.held).toBe(false);
+  });
+
+  it('a hold that panned does not pause, and the next tap does again', () => {
+    const g = new SpacePanGesture();
+    g.down();
+    g.notePan();
+    expect(g.up()).toBe(false);
+    g.down();
+    expect(g.up()).toBe(true);
+  });
+
+  it('a pan without Space (right drag, Pan tool) is not remembered for a later tap', () => {
+    const g = new SpacePanGesture();
+    g.notePan();
+    g.down();
+    expect(g.up()).toBe(true);
+  });
+
+  it('a release with no press (Space went to a focused button) and a blur while held do nothing', () => {
+    const g = new SpacePanGesture();
+    expect(g.up()).toBe(false);
+    g.down();
+    g.cancel();
+    expect(g.held).toBe(false);
+    expect(g.up()).toBe(false);
+  });
+
+  it('main.ts pauses only from the keyup tap, notes Space drags, and forgets the press on blur', () => {
+    const up = mainSrc.slice(mainSrc.indexOf("window.addEventListener('keyup'"));
+    expect(up.slice(0, up.indexOf('\n});'))).toContain('if (spacePan.up()) setSpeed(simSpeed === 0 ? 1 : 0);');
+    const down = mainSrc.slice(mainSrc.indexOf("canvas.addEventListener('pointerdown'"));
+    const panAt = down.indexOf('isPanning = true;');
+    expect(down.slice(panAt, down.indexOf('return;', panAt))).toContain('spacePan.notePan()');
+    const blur = mainSrc.slice(mainSrc.indexOf("window.addEventListener('blur'"));
+    expect(blur.slice(0, blur.indexOf('});'))).toContain('spacePan.cancel()');
+    // The keydown never toggles pause itself any more.
+    expect(mainSrc).not.toContain("if (e.code === 'Space') {\n    e.preventDefault();\n    setSpeed(");
   });
 });
 
