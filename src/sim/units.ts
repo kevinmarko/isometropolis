@@ -651,7 +651,7 @@ function canAwardTripPayout(u: UnitAgent, stance?: MilitaryStance): boolean {
   if (
     u.lastPayoutX !== undefined &&
     u.lastPayoutY !== undefined &&
-    Math.hypot(u.x - u.lastPayoutX, u.y - u.lastPayoutY) < 3.0
+    Math.hypot(u.x - u.lastPayoutX, u.y - u.lastPayoutY) < 1.0
   ) {
     return false;
   }
@@ -1776,7 +1776,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           (arrived || Math.hypot(u.x - prevX, u.y - prevY) < 0.01 * dt) &&
           distToTarget > 1.8
         ) {
-          if (!tryVillagerFerryCrossing(ctx, civ, u) && arrived) {
+          if (!tryVillagerFerryCrossing(ctx, civ, u)) {
             u.railDestX = undefined;
             u.state = 'idle';
             u.stateTimer = 1.0;

@@ -2295,7 +2295,13 @@ export class WorldState implements WorldContext {
     if (t.structure === 'town_hall' && t.ownerCivId !== null) {
       const c = this.getCiv(t.ownerCivId);
       if (c?.capital && c.capital.x === x && c.capital.y === y) {
-        c.capital = null;
+        const next = (c.cities ?? []).find(
+          (p) =>
+            (p.x !== x || p.y !== y) &&
+            this.tiles[p.y]?.[p.x]?.structure === 'town_hall' &&
+            this.tiles[p.y][p.x].ownerCivId === c.id
+        );
+        c.capital = next ? { x: next.x, y: next.y } : null;
       }
     }
     if (t.structure === 'aqueduct') {

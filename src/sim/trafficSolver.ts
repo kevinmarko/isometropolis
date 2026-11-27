@@ -810,7 +810,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const isLongCommute = distTiles >= 10;
 
           // Multinomial Logit utility weights
-          const uWalk = distTiles <= 8 && odRes ? 1.8 - distTiles * 0.16 : -6;
+          const uWalk = distTiles <= 8 ? 1.8 - distTiles * 0.16 - (odRes ? 0 : 0.5) : -6;
           const unbridgedRoadDrag = odRes ? 0 : Math.max(1.8, distTiles * 0.055);
           const uCar = odRes
             ? 1.4 - odRes.totalCost * 0.04 - (odRes.usedHighway ? 0.2 : 0) - cordonCarDrag
@@ -1165,12 +1165,12 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     let rawTransitUpkeepGold = 0;
     for (let li = 0; li < civLines.length; li++) {
       const line = civLines[li];
-      if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
       const econ = lineEconMap.get(line.id);
       if (!econ) continue;
+      rawTransitUpkeepGold += econ.operatingCost;
+      if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
       transitRidership += econ.effectiveRiders;
       rawTransitFareGold += econ.fareRevenue;
-      rawTransitUpkeepGold += econ.operatingCost;
     }
     const transitFareGold = Number(rawTransitFareGold.toFixed(1));
     const transitUpkeepGold = Number(rawTransitUpkeepGold.toFixed(1));
