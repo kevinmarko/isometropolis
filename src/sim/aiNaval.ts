@@ -1093,7 +1093,7 @@ function stepMuster(
 function hireMarines(ctx: WorldContext, civ: Civilization, v: AiNavalVoyage, enemy: Civilization, have: number): boolean {
   const cfg = AI_NAVAL_CFG;
   if (civ.id === ctx.chosenCivId) return false;
-  const price = cfg.marineGoldPerEra * Math.max(1, civ.era);
+  const price = cfg.marineGoldPerEra * eraWeight(civ.era);
   const era = Math.max(0, eraWeight(civ.era) - 1);
   let world = 0;
   for (const u of ctx.units) if (u.civId !== null && u.hp > 0) world++;
