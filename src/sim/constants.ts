@@ -944,7 +944,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 10,
     minEra: 2,
     territoryRadius: 13,
-    summary: '3x3 Era III Mega-Wonder (Ocean Sovereign affinity): monumental sea-citadel boosting maritime exports and coastal trade.',
+    summary: '3x3 Age II Mega-Wonder (Ocean Sovereign affinity): monumental sea-citadel boosting maritime exports and coastal trade.',
   },
   titan_foundry: {
     type: 'titan_foundry',
@@ -956,7 +956,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 8,
     minEra: 3,
     territoryRadius: 13,
-    summary: '3x3 Era IV Mega-Wonder (Forge Titan affinity): colossal industrial furnace multiplying Goods output and bastion armor.',
+    summary: '3x3 Age III Mega-Wonder (Forge Titan affinity): colossal industrial furnace multiplying Goods output and bastion armor.',
   },
   world_tree_sanctum: {
     type: 'world_tree_sanctum',
@@ -968,7 +968,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 18,
     minEra: 3,
     territoryRadius: 16,
-    summary: '4x4 Era V Mega-Wonder (Verdant Shepherd affinity): living astral arboretum scrubbing smog and crowning civic health.',
+    summary: '4x4 Age III Mega-Wonder (Verdant Shepherd affinity): living astral arboretum scrubbing smog and crowning civic health.',
   },
   parking_garage: {
     type: 'parking_garage',
@@ -3253,7 +3253,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '3x3 Era III Mega-Wonder (Ocean Sovereign affinity): boosts Cargo Seaport exports & Ferry transit.',
+    description: '3x3 Age II Mega-Wonder (Ocean Sovereign affinity): boosts Cargo Seaport exports & Ferry transit.',
   },
   civ_titan_foundry: {
     id: 'civ_titan_foundry',
@@ -3268,7 +3268,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '3x3 Era IV Mega-Wonder (Forge Titan affinity): multiplies industrial Goods output & bastion armor.',
+    description: '3x3 Age III Mega-Wonder (Forge Titan affinity): multiplies industrial Goods output & bastion armor.',
   },
   civ_world_tree_sanctum: {
     id: 'civ_world_tree_sanctum',
@@ -3283,7 +3283,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '4x4 Era V Mega-Wonder (Verdant Shepherd affinity): purifies smog, crowns Civic Health & houses 18.',
+    description: '4x4 Age III Mega-Wonder (Verdant Shepherd affinity): purifies smog, crowns Civic Health & houses 18.',
   },
   civ_highway: {
     id: 'civ_highway',

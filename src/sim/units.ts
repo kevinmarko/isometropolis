@@ -11,6 +11,7 @@ import {
   isMunicipalVehicleRole,
   eraWeight,
 } from './constants.ts';
+import { unitStyleEra } from '../render/styleEra.ts';
 import {
   findCargoShipTargets,
   isNavigableWater,
@@ -2831,7 +2832,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y2: foe.y,
               timer: 0.3,
               maxTimer: 0.3,
-              color: civ.era >= 3 ? '#a78bfa' : '#38bdf8',
+              color: unitStyleEra(u.era, u.id) >= 5 ? '#a78bfa' : '#38bdf8',
             });
             ctx.spawnEffect({
               type: 'spark',
@@ -2839,7 +2840,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: foe.y,
               timer: 0.25,
               maxTimer: 0.25,
-              color: civ.era >= 3 ? '#c4b5fd' : '#7dd3fc',
+              color: unitStyleEra(u.era, u.id) >= 5 ? '#c4b5fd' : '#7dd3fc',
             });
           }
         } else if (!holdingOrder) {

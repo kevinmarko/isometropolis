@@ -6831,6 +6831,11 @@ export class WorldState implements WorldContext {
       ? [...snap.resolvedDilemmaIds]
       : [];
     this.rivalNews = snap.rivalNews ? JSON.parse(JSON.stringify(snap.rivalNews)) : undefined;
+    if (this.rivalNews?.eraSeen) {
+      for (const id of Object.keys(this.rivalNews.eraSeen)) {
+        this.rivalNews.eraSeen[Number(id)] = eraOf(this.rivalNews.eraSeen[Number(id)]);
+      }
+    }
     // A save without the marker predates service capacity: phase the rules in from now (serviceRulesBlend).
     this.serviceCapacityPhaseInStartTick =
       snap.serviceCapacityRules === undefined ? this.totalTicks : snap.serviceCapacityPhaseInStartTick;

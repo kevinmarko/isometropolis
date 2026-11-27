@@ -175,7 +175,7 @@ export function drawViewportMicroLife(
 
           const era = tileStyleEra(t.structureEra, t.x, t.y);
           let kind: VehicleSpriteKind = SEDAN_KINDS[Math.abs(hash >> 4) % SEDAN_KINDS.length];
-          if (t.structureEra <= 2) {
+          if (era <= 2) {
             kind = 'ox_wagon';
           } else if (era >= 5) {
             kind = (hash & 8) !== 0 ? 'mag_shuttle' : kind;

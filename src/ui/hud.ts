@@ -32,6 +32,7 @@ import {
   isWaterPipeEra,
   eraWeight,
 } from '../sim/constants.ts';
+import { tileStyleEra } from '../render/styleEra.ts';
 import { getDistrictForTile, DISTRICT_SPEC_DEFS } from '../sim/districts.ts';
 import { getStandingWith } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -1378,7 +1379,7 @@ export class HudView {
         : '';
     const structureBaseLabel =
       tile.structure === 'aqueduct'
-        ? effPipeEra >= 3
+        ? tileStyleEra(effPipeEra, tile.x, tile.y) >= 5
           ? 'Astral Hydro-Main'
           : pipeModern
             ? 'Water Main & Pump Tower'
