@@ -7,6 +7,7 @@ import type { WorldState } from '../../sim/engine.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { HIGHWAY_DECK_H, ROAD_LIFT, hash01 } from '../coords3d.ts';
 import { getCloverleafPaths } from '../roads/splines.ts';
+import { isOverpassTile, overpassCrossMask } from '../roads/overpassGeometry.ts';
 import { P } from '../buildings/kit.ts';
 import { ArchetypeId, DIR8_VEC, DynamicEmitter, LayerHint } from './types.ts';
 import {
@@ -75,6 +76,16 @@ function isSurfaceDriveable(t: Tile | undefined): boolean {
     t.structure === 'pedestrian_street' ||
     t.structure === 'gate'
   );
+}
+
+/**
+ * Street traffic passes UNDER an expressway overpass at grade: the overpass tile is a highway-style tile, but the street
+ * runs through it on the cross axis. True when overpass tile (tx, ty) has street on both sides along the horizontal
+ * (east-west) or vertical run.
+ */
+export function streetPassesUnder(tiles: Tile[][], tx: number, ty: number, horizontal: boolean): boolean {
+  const m = overpassCrossMask(tiles, tx, ty);
+  return horizontal ? (m & 10) === 10 : (m & 5) === 5;
 }
 
 export class TrafficManager {
@@ -632,7 +643,20 @@ export class TrafficManager {
           for (let i = 0; i <= flow.path.length; i++) {
             const c = i < flow.path.length ? flow.path[i] : undefined;
             const tile = c ? tiles[c.y]?.[c.x] : undefined;
-            if (isOdSurfaceRoadTile(tile)) {
+            // A car on a street that goes under an expressway overpass carries straight through the overpass tile
+            let underOverpass = false;
+            if (c && i > 0 && i < flow.path.length - 1 && isOverpassTile(tile)) {
+              const pv = flow.path[i - 1];
+              const nx = flow.path[i + 1];
+              const horiz = pv.y === c.y && nx.y === c.y && pv.x !== nx.x;
+              const vert = pv.x === c.x && nx.x === c.x && pv.y !== nx.y;
+              underOverpass =
+                (horiz || vert) &&
+                streetPassesUnder(tiles, c.x, c.y, horiz) &&
+                isOdSurfaceRoadTile(tiles[pv.y]?.[pv.x]) &&
+                isOdSurfaceRoadTile(tiles[nx.y]?.[nx.x]);
+            }
+            if (isOdSurfaceRoadTile(tile) || underOverpass) {
               if (segStart < 0) segStart = i;
             } else if (segStart >= 0) {
               const segLen = i - segStart;
@@ -646,7 +670,7 @@ export class TrafficManager {
                   for (let k = segStart; k < i; k++) {
                     pts.push([flow.path[k].x + 0.5, flow.path[k].y + 0.5]);
                   }
-                  const spl = buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.28);
+                  const spl = buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.28, undefined, true);
                   if (spl.totalLen > 1.5) {
                     this.streams.push({
                       spline: spl,
@@ -695,7 +719,7 @@ export class TrafficManager {
             if (
               !isSurfaceDriveable(ct) ||
               ct.roadStyle === 'dirt' ||
-              ct.roadStyle === 'highway' ||
+              (ct.roadStyle === 'highway' && !streetPassesUnder(tiles, ex, y, true)) ||
               ct.isTunnel ||
               ct.tunnelTube
             ) {
@@ -709,10 +733,12 @@ export class TrafficManager {
             pts.push([ex + 0.5, y + 0.5]);
             ex++;
           }
+          // A run never ends inside an overpass: the street has to come out the other side
+          while (pts.length > 0 && isOverpassTile(tiles[y]?.[Math.floor(pts[pts.length - 1][0])])) pts.pop();
           if (pts.length >= 3) {
             if (startOneWay && t.roadDir === 6) pts.reverse();
             this.streams.push({
-              spline: buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.25),
+              spline: buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.25, undefined, true),
               layerHint: 'surface',
               laneSlot: 1,
               baseSpeed: 1.05,
@@ -751,7 +777,7 @@ export class TrafficManager {
             if (
               !isSurfaceDriveable(ct) ||
               ct.roadStyle === 'dirt' ||
-              ct.roadStyle === 'highway' ||
+              (ct.roadStyle === 'highway' && !streetPassesUnder(tiles, x, ex, false)) ||
               ct.isTunnel ||
               ct.tunnelTube
             ) {
@@ -764,10 +790,11 @@ export class TrafficManager {
             pts.push([x + 0.5, ex + 0.5]);
             ex++;
           }
+          while (pts.length > 0 && isOverpassTile(tiles[Math.floor(pts[pts.length - 1][1])]?.[x])) pts.pop();
           if (pts.length >= 3) {
             if (startOneWay && t.roadDir === 0) pts.reverse();
             this.streams.push({
-              spline: buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.25),
+              spline: buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.25, undefined, true),
               layerHint: 'surface',
               laneSlot: 1,
               baseSpeed: 1.05,
@@ -1028,7 +1055,7 @@ export class TrafficManager {
 
       // Re-sample exact height & tunnel visibility at lane-offset position
       if (!st.isCloverleaf) {
-        sampleWorldHeight(mesh, tiles, px, pz, st.layerHint, this.heightScratch);
+        sampleWorldHeight(mesh, tiles, px, pz, st.layerHint, this.heightScratch, !st.isHighway);
         if (this.heightScratch.hidden) continue;
         wy = this.heightScratch.y;
       }
@@ -1062,7 +1089,7 @@ export class TrafficManager {
           const tpz = this.trailSampleOut[2] + trz * laneOff;
           let tpy = this.trailSampleOut[1];
           if (!st.isCloverleaf) {
-            sampleWorldHeight(mesh, tiles, tpx, tpz, st.layerHint, this.heightScratch);
+            sampleWorldHeight(mesh, tiles, tpx, tpz, st.layerHint, this.heightScratch, !st.isHighway);
             if (this.heightScratch.hidden) break;
             tpy = this.heightScratch.y;
           }

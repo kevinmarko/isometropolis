@@ -11,7 +11,7 @@ import {
   Tile,
   WorldContext,
 } from '../types.ts';
-import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation, overpassAxis } from './constants.ts';
+import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation, isDiagonalOverpass, overpassAxis } from './constants.ts';
 import { getNightModifiers } from './seasons.ts';
 import {
   TransitLineEconomicsResult,
@@ -231,7 +231,8 @@ const RC_RAMP = 4; // highway_ramp or highway_interchange
 const RC_PRICED = 8; // toll booth or in a district: tilePricingImpedance may be non-zero
 const RC_OVERPASS_NS = 16; // expressway overpass carrying the highway north-south (cross road east-west)
 const RC_OVERPASS_EW = 32;
-const RC_OVERPASS = RC_OVERPASS_NS | RC_OVERPASS_EW;
+const RC_OVERPASS_DIAG = 64; // diagonal expressway overpass: highway on its diagonal arms, cross road orthogonal underneath
+const RC_OVERPASS = RC_OVERPASS_NS | RC_OVERPASS_EW | RC_OVERPASS_DIAG;
 
 function beginRoadCache(): void {
   roadCacheStamp++;
@@ -251,6 +252,7 @@ function fillRoadCache(idx: number, t: Tile): void {
   if (t.structure === 'toll_booth' || t.districtId != null) flags |= RC_PRICED;
   const ovp = overpassAxis(t);
   if (ovp) flags |= ovp === 'NS' ? RC_OVERPASS_NS : RC_OVERPASS_EW;
+  if (!ovp && isDiagonalOverpass(t)) flags |= RC_OVERPASS_DIAG;
   RC_FLAGS_BUF[idx] = flags;
   RC_ELEV_BUF[idx] = t.elevation;
   const rStyle = getEffectiveRoadStyle(t);
@@ -357,8 +359,12 @@ function runShortestSurfaceOrHwyPath(
       }
       // On an overpass the top node leaves only along the highway, the node underneath only along the cross road
       if ((ctFlags & RC_OVERPASS) !== 0 && cur !== sIdx) {
-        if (dx !== 0 && dy !== 0) continue;
-        if ((dx === 0) === ((ctFlags & RC_OVERPASS_NS) !== 0) === under) continue;
+        if ((ctFlags & RC_OVERPASS_DIAG) !== 0) {
+          if ((dx !== 0 && dy !== 0) === under) continue;
+        } else {
+          if (dx !== 0 && dy !== 0) continue;
+          if ((dx === 0) === ((ctFlags & RC_OVERPASS_NS) !== 0) === under) continue;
+        }
       }
       const nx = cx + dx;
       const ny = cy + dy;
@@ -369,8 +375,12 @@ function runShortestSurfaceOrHwyPath(
       if ((ntFlags & RC_DRIVEABLE) === 0) continue;
       let nNode = nIdx;
       if ((ntFlags & RC_OVERPASS) !== 0) {
-        if (dx !== 0 && dy !== 0) continue;
-        if ((dx === 0) !== ((ntFlags & RC_OVERPASS_NS) !== 0)) nNode = nIdx + UNDER_LAYER;
+        if ((ntFlags & RC_OVERPASS_DIAG) !== 0) {
+          if (dx === 0 || dy === 0) nNode = nIdx + UNDER_LAYER;
+        } else {
+          if (dx !== 0 && dy !== 0) continue;
+          if ((dx === 0) !== ((ntFlags & RC_OVERPASS_NS) !== 0)) nNode = nIdx + UNDER_LAYER;
+        }
       }
       if (!allowOneWayReverse && ctOneWay !== -1) {
         if (ctOneWay === -2) {

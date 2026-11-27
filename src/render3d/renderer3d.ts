@@ -52,6 +52,7 @@ import {
 import { buildWaterChunk, getWaterMaterial } from './water3d.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { getRoadDeckHeightAt } from './roads/splines.ts';
+import { OVERPASS_INFLUENCE_RADIUS } from './roads/overpassGeometry.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
 import { NEIGHBOURHOOD_HALO, neighbourhoodSig } from './buildings/neighbourhoodSig.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
@@ -186,6 +187,35 @@ export function tileSig(t: Tile): number {
   return h;
 }
 
+/**
+ * Tiles outside the window [xs, xe) x [ys, ye) that a chunk's expressway overpasses read. An overpass deck depends on
+ * its approach tiles (landing, gap before the next overpass) and on how those and the tiles beyond them connect, so a
+ * ramp tile at the chunk edge must redraw when a tile up to OVERPASS_INFLUENCE_RADIUS away from an overpass in view
+ * changes, even though that tile is more than the 1-tile halo out. Returned in scan order, each once.
+ */
+export function overpassHaloTiles(tiles: Tile[][], xs: number, xe: number, ys: number, ye: number): Array<{ x: number; y: number }> {
+  const out: Array<{ x: number; y: number }> = [];
+  let seen: Set<number> | null = null;
+  const R = OVERPASS_INFLUENCE_RADIUS;
+  for (let y = ys; y < ye; y++) {
+    const row = tiles[y];
+    for (let x = xs; x < xe; x++) {
+      if (!row[x].hasOverpass) continue;
+      seen ??= new Set<number>();
+      for (let yy = Math.max(0, y - R); yy <= Math.min(MAP_SIZE - 1, y + R); yy++) {
+        for (let xx = Math.max(0, x - R); xx <= Math.min(MAP_SIZE - 1, x + R); xx++) {
+          if (xx >= xs && xx < xe && yy >= ys && yy < ye) continue;
+          const k = yy * MAP_SIZE + xx;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          out.push({ x: xx, y: yy });
+        }
+      }
+    }
+  }
+  return out;
+}
+
 export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): number {
   let h = 7;
   const xs = Math.max(0, cx * CHUNK - 1);
@@ -215,6 +245,8 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
       }
     }
   }
+  // Expressway overpasses read tiles further out than the halo (approach tiles and what joins them): fold those
+  for (const p of overpassHaloTiles(tiles, xs, xe, ys, ye)) h = (Math.imul(h, 16777619) ^ tileSig(tiles[p.y][p.x])) | 0;
   // Water depth bands / beaches depend on the shore distance field, which reaches SHORE_HALO tiles:
   // fold in the water mask of that wider halo so coastline edits nearby re-tint this chunk.
   const wh = waterBitsHash(tiles, cx * CHUNK - SHORE_HALO, (cx + 1) * CHUNK + SHORE_HALO, cy * CHUNK - SHORE_HALO, (cy + 1) * CHUNK + SHORE_HALO);

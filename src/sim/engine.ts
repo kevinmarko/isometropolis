@@ -94,6 +94,7 @@ import {
   twinRampSite,
 } from './highwayBuild.ts';
 import { findExpresswayJunctions, junctionOrigins, stemLocalSide } from './highwayJunctions.ts';
+import { forecastExpresswayJunctions, junctionLabelSuffix } from './highwayJunctionPreview.ts';
 import {
   TacticalOrderSummary,
   annexVassal,
@@ -3850,7 +3851,7 @@ export class WorldState implements WorldContext {
 
       if (st === 'road' && t.structure === 'road' && getEffectiveRoadStyle(t) === this.activeRoadStyle) {
         widenCount++;
-        const nextLevel = (t.level + 1) as 2 | 3;
+        const nextLevel = Math.min(t.level + 1, this.roadMaxLevel()) as 2 | 3;
         if (!this.infiniteMana) {
           stoneCost += nextLevel === 2 ? 3 : 5;
           goldCost += nextLevel === 2 ? 3 : 6;
@@ -3900,6 +3901,36 @@ export class WorldState implements WorldContext {
       tool === 'civ_road' &&
       !this.infiniteMana &&
       styleDef.minEra > chosen.era;
+    // An expressway drag that makes a junction also builds (and pays for) its interchange, or says it cannot
+    let junctionSuffix = '';
+    if (tool === 'civ_road' && this.activeRoadStyle === 'highway' && valid > 0) {
+      const forecast = forecastExpresswayJunctions(
+        {
+          tiles: this.tiles,
+          canBuildRoadAt: (t) => {
+            const rs = this.resolveDecreeStructure('civ_road', t);
+            return (rs === 'road' || rs === 'bridge') && this.canPlaceDecreeAt(t, rs);
+          },
+          canAutoInterchangeAt: (ox, oy, sz) => this.canAutoInterchangeAt(ox, oy, sz),
+          budget: this.infiniteMana
+            ? null
+            : {
+                wood: chosen.wood - woodCost,
+                stone: chosen.stone - stoneCost,
+                gold: chosen.gold - goldCost,
+              },
+        },
+        coords
+      );
+      if (!this.infiniteMana) {
+        for (const f of forecast) {
+          woodCost += f.cost.wood;
+          stoneCost += f.cost.stone;
+          goldCost += f.cost.gold;
+        }
+      }
+      junctionSuffix = junctionLabelSuffix(forecast);
+    }
     const label =
       valid > 0
         ? sidewalkSubwayCount > 0
@@ -3933,7 +3964,7 @@ export class WorldState implements WorldContext {
       housingDelta,
       jobsDelta,
       validTiles: valid,
-      label,
+      label: label + junctionSuffix,
     };
   }
 
@@ -4072,6 +4103,11 @@ export class WorldState implements WorldContext {
     return true;
   }
 
+  /** Highest level a road drag in the active style can widen to: 3, and an expressway starts there (it never widens). */
+  private roadMaxLevel(): number {
+    return this.activeRoadStyle === 'highway' ? Math.min(3, ROAD_STYLE_DEFS.highway.defaultLevel) : 3;
+  }
+
   private canPlaceDecreeAt(t: Tile, st: StructureType): boolean {
     if (st === 'none' || t.terrain === 'lava') return false;
     const chosen = this.getChosenCiv();
@@ -4113,6 +4149,14 @@ export class WorldState implements WorldContext {
       return true;
     }
     if (!this.canOverwriteCellWithDecree(t, chosen.id)) return false;
+    // A road, rail or bridge drag never tears down an expressway interchange it (or an earlier drag) built at a
+    // junction. Demolish and clear tools do not go through here.
+    if (
+      t.elevatedDeck?.atGrade &&
+      (st === 'road' || st === 'rail_track' || st === 'bridge' || st === 'rail_bridge' || st === 'drawbridge')
+    ) {
+      return false;
+    }
     if (st === 'sea_fort') {
       if (t.elevation === 0 && t.terrain === 'water' && t.structure === 'none') {
         for (let dy = -2; dy <= 2; dy++) {
@@ -4205,7 +4249,7 @@ export class WorldState implements WorldContext {
     }
     if (st === 'road' && t.structure === 'road') {
       if (getEffectiveRoadStyle(t) !== this.activeRoadStyle) return true;
-      if (t.level >= 3) return false;
+      if (t.level >= this.roadMaxLevel()) return false;
       if (t.level === 2 && chosen.era < 2 && !this.infiniteMana) return false;
       return true;
     }
@@ -5894,6 +5938,7 @@ export class WorldState implements WorldContext {
         }
 
         if (st === 'road' && t.structure === 'road' && getEffectiveRoadStyle(t) === this.activeRoadStyle) {
+          if (t.level >= this.roadMaxLevel()) continue;
           const nextLevel = (t.level + 1) as 2 | 3;
           const stoneCost = nextLevel === 2 ? 3 : 5;
           const goldCost = nextLevel === 2 ? 3 : 6;
