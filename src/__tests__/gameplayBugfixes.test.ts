@@ -93,7 +93,7 @@ describe('Gameplay Bug & Exploit Sweep Regressions', () => {
     const world = new WorldState();
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.health = 90;
     civ.gold = 100;
 
@@ -123,7 +123,7 @@ describe('Gameplay Bug & Exploit Sweep Regressions', () => {
   it('applies trade_expo neighbor tariff boost and charter_fleet seaport boost on Civic Dilemma resolution', () => {
     const world = createShowcaseMetropolis();
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     // Seed a highway border connection at (x=0, y=SHOWCASE_OFFSET+60)
     const edgeTile = world.tiles[SHOWCASE_OFFSET + 60][0];

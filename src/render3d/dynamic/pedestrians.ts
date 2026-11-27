@@ -2,7 +2,7 @@
  * Articulated 3D people, units, wildlife, and ambient sidewalk/plaza/park/quay pedestrians
  * for DynamicLayer3D. Zero per-frame heap allocations in update().
  */
-import { EraId, MAP_SIZE, Tile, UnitAgent, UnitRole } from '../../types.ts';
+import { MAP_SIZE, Tile, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import { isUnitGarrisoned } from '../../sim/units.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
@@ -29,6 +29,7 @@ import {
   WALK_LOOKS,
   packPersonTint,
 } from './peopleLook.ts';
+import { type StyleEra, unitStyleEra } from '../../render/styleEra.ts';
 
 /** Sim roles drawn with the civilian "looks" figures (their tint is packed with skin/hair/look). */
 const CIVILIAN_UNIT_ARCH: Partial<Record<UnitRole, CivilianArch>> = {
@@ -116,15 +117,20 @@ const ASTRAL_KIT: RoleKit = {
  * Per-era model swaps. Age III (Medieval Kingdom) uses the base models in UNIT_ARCH_MAP, as
  * does any role a kit leaves out (sapper, ranger, paladin, mage, monsters, civilians).
  */
-const ERA_KIT: Record<EraId, RoleKit> = { 1: TRIBAL_KIT, 2: CLASSICAL_KIT, 3: {}, 4: MODERN_KIT, 5: ASTRAL_KIT };
+const ERA_KIT: Record<StyleEra, RoleKit> = { 1: TRIBAL_KIT, 2: CLASSICAL_KIT, 3: {}, 4: MODERN_KIT, 5: ASTRAL_KIT };
 
 /**
- * Archetype for a live unit: raiding infantry first, then the unit's era kit, then the role's
- * base model (AD8, docs/features/military-units.md).
+ * Archetype for a unit drawn in look `style`: raiding infantry first, then that look's kit, then the role's base
+ * model (AD8, docs/features/military-units.md).
  */
-export function resolveUnitArch(u: Pick<UnitAgent, 'role' | 'era' | 'isRaider'>): ArchetypeId | undefined {
-  if (u.isRaider && RAIDER_INFANTRY.has(u.role)) return 'raider';
-  return ERA_KIT[u.era]?.[u.role] ?? UNIT_ARCH_MAP[u.role];
+export function resolveUnitArchForStyle(role: UnitRole, style: StyleEra | undefined, isRaider = false): ArchetypeId | undefined {
+  if (isRaider && RAIDER_INFANTRY.has(role)) return 'raider';
+  return (style ? ERA_KIT[style][role] : undefined) ?? UNIT_ARCH_MAP[role];
+}
+
+/** Archetype for a live unit. Its age picks a look (Age II armies mix classical and medieval kits, see styleEra.ts). */
+export function resolveUnitArch(u: Pick<UnitAgent, 'role' | 'era' | 'isRaider'> & { id?: number }): ArchetypeId | undefined {
+  return resolveUnitArchForStyle(u.role, u.era ? unitStyleEra(u.era, u.id ?? 0) : undefined, u.isRaider);
 }
 
 /** Casual wear: warm, saturated, mid-to-light values so tops pop against asphalt (ad7_people.md). */

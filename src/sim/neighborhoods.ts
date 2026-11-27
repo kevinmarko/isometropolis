@@ -14,6 +14,7 @@ import {
   getStructureZoneCategory,
   isMultiTile,
   isMultiTilePrimary,
+  eraWeight,
 } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 
@@ -222,8 +223,8 @@ function computeBuildingHeritagePoints(t: Tile, age: number, civEra: number): nu
   const basePts = 8;
   const ageBonus = Math.min(26, Math.max(0, age - 10) * 0.85);
   const historicBonus = t.historic ? 12 : 0;
-  const earlyEraBonus = t.structureEra <= 2 ? 8 : t.structureEra === 3 ? 4 : 0;
-  const eraSurvivalBonus = Math.min(9, Math.max(0, civEra - t.structureEra) * 3);
+  const earlyEraBonus = t.structureEra <= 1 ? 8 : t.structureEra === 2 ? 4 : 0;
+  const eraSurvivalBonus = Math.min(9, Math.max(0, eraWeight(civEra) - eraWeight(t.structureEra)) * 3);
   const categoryBonus = structureHeritageCategoryBonus(t.structure);
   return basePts + ageBonus + historicBonus + earlyEraBonus + eraSurvivalBonus + categoryBonus;
 }

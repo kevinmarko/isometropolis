@@ -121,7 +121,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
     world.infiniteMana = true;
     world.dayTime = 0.28; // Morning rush
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     const { originX, destX, roadY } = prepCorridorCity(world, civ.id, { withRail: true });
     world.createTransitLine({
@@ -194,7 +194,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
     world.infiniteMana = true;
     world.dayTime = 0.28; // Morning rush
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     const { originX, destX, roadY } = prepCorridorCity(world, civ.id);
     world.applyToolToTiles('civ_toll_booth', [{ x: 36, y: roadY }]);
@@ -238,7 +238,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
     world.infiniteMana = true;
     world.dayTime = 0.28; // Morning rush
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     const { originX, destX, roadY } = prepCorridorCity(world, civ.id);
     const line = world.createTransitLine({
@@ -294,7 +294,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
     world.infiniteMana = true;
     world.dayTime = 0.28; // Morning rush
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     const { originX, destX, roadY } = prepCorridorCity(world, civ.id);
     // Long custom bus route with 1 vehicle -> high riders vs 24-rider single-bus capacity
@@ -342,7 +342,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
     world.infiniteMana = true;
     world.dayTime = 0.28;
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     const { originX, destX, roadY } = prepCorridorCity(world, civ.id);
     const line = world.createTransitLine({
@@ -386,7 +386,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
     world.infiniteMana = true;
     world.dayTime = 0.28;
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     const { originX, destX, roadY } = prepCorridorCity(world, civ.id);
     const d1 = world.createDistrict(civ.id, 'Midtown Cordon');

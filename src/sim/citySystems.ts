@@ -1324,7 +1324,7 @@ export function computeTileMissingUtility(
     return 'water';
   }
   const needsPower =
-    (civ !== undefined && civ.era >= 3 && civ.population >= 40) ||
+    (civ !== undefined && civ.era >= 2 && civ.population >= 40) ||
     tier >= 3 ||
     t.level >= 3 ||
     t.structure === 'airdock';
@@ -4125,7 +4125,7 @@ export function evaluateCitySystems(
       acc.landTileCount > 0 ? Math.round(acc.pollSum / acc.landTileCount) : 0;
 
     const waterStageActive = civ.era >= 2 && civ.population >= 24;
-    const powerStageActive = civ.era >= 3 && civ.population >= 40;
+    const powerStageActive = civ.era >= 2 && civ.population >= 40;
     const utilBudgetMult = getDepartmentBudgetMult(civ, 'utilities');
     const powerDemand = Number(
       (Math.max(1, acc.rawPowerDemandUnits) * seasonMods.powerDemandMult * nightMods.powerDemandMult).toFixed(1)

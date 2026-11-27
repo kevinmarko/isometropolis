@@ -85,6 +85,7 @@ import {
   drawUrbanLotApronAndPocketInfill,
   getViewNeighbor,
 } from './urbanFabric.ts';
+import { tileStyleEra, unitStyleEra } from './styleEra.ts';
 
 let activeRenderRot: CameraRotation = 0;
 let activeVirtualTileLookup: ((x: number, y: number) => Tile | null) | undefined;
@@ -1403,7 +1404,7 @@ function drawMultiTileComplex(
   smokeStrength: number
 ): void {
   const st = t.structure;
-  const era = t.structureEra;
+  const era = tileStyleEra(t.structureEra, t.x, t.y);
   const isSquareBig = mw >= 2 && mh >= 2;
   const scaleFactor = clamp(Math.sqrt(mw * mh), 1.3, 3.2);
 
@@ -3607,7 +3608,7 @@ function drawRoadOrBridge(
   timeSec: number,
   collectEmissives = true
 ): void {
-  const era = t.structureEra;
+  const era = tileStyleEra(t.structureEra, t.x, t.y);
   const style = getEffectiveRoadStyle(t);
   const cx = sx;
   const cy = sy + h * 0.5;
@@ -4584,7 +4585,7 @@ function drawStructureSprite(
   const w = TILE_W * z;
   const h = TILE_H * z;
   const centerY = sy + h * 0.5;
-  const era: EraId = t.structureEra;
+  const era = tileStyleEra(t.structureEra, t.x, t.y);
   const ownerCiv = state.getCiv(t.ownerCivId);
   const civColor = ownerCiv?.color ?? '#f59e0b';
   const civAccent = ownerCiv?.accentColor ?? '#fef08a';
@@ -6405,8 +6406,8 @@ function drawStructureSprite(
   }
 
   if (st === 'aqueduct') {
-    const ownerEra = state.getCiv(t.ownerCivId)?.era ?? era;
-    const pipeEra = Math.max(era, ownerEra) as EraId;
+    const ownerAge = Math.max(t.structureEra, state.getCiv(t.ownerCivId)?.era ?? t.structureEra) as EraId;
+    const pipeEra = tileStyleEra(ownerAge, t.x, t.y);
     const dirs: Array<[number, number]> = [
       [1, 0],
       [-1, 0],
@@ -6415,7 +6416,7 @@ function drawStructureSprite(
     ];
     let armHits = 0;
 
-    if (isWaterPipeEra(pipeEra)) {
+    if (isWaterPipeEra(ownerAge)) {
       // Ages IV-V: Pressurized Underground Water Main Corridor & Municipal Water Tower Pumping Station
       drawParcelPad(ctx, sx, sy, w, h, 'rgba(14, 165, 233, 0.22)', '#0284c7', 0.85);
       const pipeCol = pipeEra >= 5 ? '#22d3ee' : '#0284c7';
@@ -8631,6 +8632,7 @@ function drawUnitAgent(
   isSelected = false,
   nightFactor = 0
 ): void {
+  const uEra = unitStyleEra(u.era, u.id);
   const tx = clamp(Math.floor(u.x), 0, MAP_SIZE - 1);
   const ty = clamp(Math.floor(u.y), 0, MAP_SIZE - 1);
   const tile = state.tiles[ty][tx];
@@ -8677,7 +8679,7 @@ function drawUnitAgent(
   if (u.role === 'train') {
     const { hx, hy } = getUnitScreenHeading(u, elev, screen, cam, vw, vh);
     const carGap = 8.4 * z;
-    const isModern = u.era >= 4;
+    const isModern = uEra >= 4;
     for (let car = 2; car >= 0; car--) {
       const carX = cx - hx * car * carGap;
       const carY = cy - hy * car * carGap;
@@ -9008,13 +9010,13 @@ function drawUnitAgent(
     ctx.fillStyle = '#475569';
     ctx.fillRect(cx - 5 * z, hoverY + 5 * z, 10 * z, 4 * z);
     // Rigid skyship envelope
-    ctx.fillStyle = u.era >= 5 ? '#7c3aed' : '#e2e8f0';
+    ctx.fillStyle = uEra >= 5 ? '#7c3aed' : '#e2e8f0';
     ctx.beginPath();
     ctx.ellipse(cx, hoverY - 3 * z, 13 * z, 6.5 * z, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = civColor;
     ctx.fillRect(cx - 8 * z, hoverY - 4.5 * z, 16 * z, 3 * z);
-    if (u.era >= 5) {
+    if (uEra >= 5) {
       ctx.strokeStyle = '#fde047';
       ctx.lineWidth = 1.3 * z;
       ctx.beginPath();
@@ -9027,7 +9029,7 @@ function drawUnitAgent(
 
   if (u.role === 'boat') {
     // Era-specific Vessel
-    const era = u.era;
+    const era = uEra;
     ctx.fillStyle = 'rgba(224, 242, 254, 0.35)';
     ctx.beginPath();
     ctx.ellipse(cx, cy + 2 * z, 11 * z, 4.5 * z, 0, 0, Math.PI * 2);
@@ -9067,7 +9069,7 @@ function drawUnitAgent(
   }
 
   if (u.role === 'warship') {
-    const era = u.era;
+    const era = uEra;
     ctx.fillStyle = 'rgba(186, 230, 253, 0.42)';
     ctx.beginPath();
     ctx.ellipse(cx, cy + 2.5 * z, 14 * z, 5.5 * z, 0, 0, Math.PI * 2);
@@ -9146,7 +9148,7 @@ function drawUnitAgent(
   }
 
   if (u.role === 'siege') {
-    const era = u.era;
+    const era = uEra;
     drawIsoBox(
       ctx,
       cx,
@@ -9171,7 +9173,7 @@ function drawUnitAgent(
 
   if (u.role === 'cavalry') {
     const gallop = Math.abs(Math.sin(u.animPhase * 1.2)) * 2.4 * z;
-    const steedCol = u.era >= 4 ? '#0284c7' : u.era === 3 ? '#94a3b8' : '#78350f';
+    const steedCol = uEra >= 4 ? '#0284c7' : uEra === 3 ? '#94a3b8' : '#78350f';
     ctx.fillStyle = 'rgba(0,0,0,0.34)';
     ctx.beginPath();
     ctx.ellipse(cx, cy + 1.5 * z, 6 * z, 2.8 * z, 0, 0, Math.PI * 2);
@@ -9365,7 +9367,7 @@ function drawUnitAgent(
       ? '#475569'
       : u.role === 'ranger'
         ? '#166534'
-        : u.role === 'soldier' && u.era >= 3
+        : u.role === 'soldier' && uEra >= 3
           ? '#cbd5e1'
           : '#fed7aa';
   ctx.beginPath();
@@ -9386,7 +9388,7 @@ function drawUnitAgent(
     ctx.lineTo(cx + 3 * z, cy - 14 * z - bob);
     ctx.stroke();
   } else if (u.role === 'archer') {
-    ctx.strokeStyle = u.era >= 4 ? '#38bdf8' : '#f59e0b';
+    ctx.strokeStyle = uEra >= 4 ? '#38bdf8' : '#f59e0b';
     ctx.lineWidth = 1.5 * z;
     ctx.beginPath();
     ctx.arc(cx + 3 * z, cy - 6 * z - bob, 4.2 * z, -Math.PI * 0.45, Math.PI * 0.45);

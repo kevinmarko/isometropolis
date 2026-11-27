@@ -8,6 +8,7 @@ import {
   isMegaWonder,
   isMultiTile,
   isMultiTilePrimary,
+  eraWeight,
 } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
@@ -1365,7 +1366,7 @@ export function triggerInvasionEvent(
     return u;
   };
 
-  const eraScale = 1 + (era - 1) * 0.25;
+  const eraScale = 1 + (eraWeight(era) - 1) * 0.25;
 
   if (selectedKind === 'raider_fleet') {
     title = `Corsair Raider Armada (${spawn.direction})`;
@@ -1373,7 +1374,7 @@ export function triggerInvasionEvent(
     spawnRaider('warship', 0.9, -0.6, Math.round(195 * eraScale), Math.round(24 * eraScale), false);
     spawnRaider('warship', -0.8, 0.7, Math.round(195 * eraScale), Math.round(24 * eraScale), false);
   } else if (selectedKind === 'titan_siege') {
-    const bossRole: UnitRole = era >= 4 ? 'dragon' : 'behemoth';
+    const bossRole: UnitRole = era >= 3 ? 'dragon' : 'behemoth';
     title = bossRole === 'dragon' ? `Dread Sky-Drake Siege (${spawn.direction})` : `Colossus Titan Siege (${spawn.direction})`;
     spawnRaider(bossRole, 0, 0, Math.round(680 * eraScale), Math.round(38 * eraScale), true);
     spawnRaider('soldier', -0.9, 0.6, Math.round(130 * eraScale), Math.round(18 * eraScale), false);

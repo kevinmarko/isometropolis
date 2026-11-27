@@ -21,7 +21,7 @@ function strip(world: WorldState, x0: number, x1: number, y: number): void {
   }
 }
 
-function setup(infinite: boolean, era = 3) {
+function setup(infinite: boolean, era = 2) {
   const world = new WorldState('living_pantheon', 2026);
   world.infiniteMana = infinite;
   const civ = world.getChosenCiv();

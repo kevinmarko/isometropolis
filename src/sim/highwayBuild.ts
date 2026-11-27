@@ -13,7 +13,7 @@
  * The AI planner (`aiBuildElevatedHighway`) lays a straight "bypass" over roads and open land near its busiest
  * streets, with four ramps (two per end). It never routes a deck over a building.
  */
-import { STRUCTURE_DEFS, getEffectiveRoadStyle } from './constants.ts';
+import { STRUCTURE_DEFS, getEffectiveRoadStyle, eraWeight } from './constants.ts';
 import type { CardinalDir8, Civilization, Coord, EraId, Tile, WorldContext } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
 
@@ -80,7 +80,7 @@ export function stampHighwayRamp(
   t.structure = 'highway_ramp';
   t.structureEra = era;
   t.level = 1;
-  t.maxHp = Math.round(def.maxHp * (1 + (era - 1) * 0.35));
+  t.maxHp = Math.round(def.maxHp * (1 + (eraWeight(era) - 1) * 0.35));
   t.hp = t.maxHp;
   t.buildProgress = 100;
   t.zone = 'none';
@@ -200,9 +200,9 @@ export const AI_HIGHWAY_CFG = {
   linkDist: 6,
   /** A road tile counts as congested at this trafficLoad (0..100). */
   congestedLoad: 55,
-  /** Congested road tiles needed before an Age III civ bothers (Age IV+ always builds one). */
+  /** Congested road tiles needed before an Age II civ bothers (Age III+ always builds one). */
   congestedTiles: 3,
-  minEra: 3,
+  minEra: 2,
   minPopulation: 40,
   /** Run the (relatively costly) search every N AI ticks. */
   everyTicks: 12,
@@ -635,16 +635,16 @@ export function countCongestedRoads(tiles: Tile[][], civId: number): number {
 const BYPASS_RETRY_AT = new WeakMap<Civilization, number>();
 
 /**
- * AI step: an Age III+ city of 40+ with congested streets (or any Age IV+ city) lays one elevated bypass per Age
- * from III (max 1 at Age III, 2 from Age IV). Computer-run civs only: the player's own roads are never touched.
+ * AI step: an Age II+ city of 40+ with congested streets (or any Age III+ city) lays one elevated bypass,
+ * at most 1 at Age II and 2 from Age III. Computer-run civs only: the player's own roads are never touched.
  * Returns true when a bypass was built.
  */
 export function aiBuildElevatedHighway(ctx: WorldContext, civ: Civilization): boolean {
   if (civ.id === ctx.chosenCivId || !civ.isAlive) return false;
   if (civ.era < AI_HIGHWAY_CFG.minEra || civ.population < AI_HIGHWAY_CFG.minPopulation) return false;
-  const maxBypasses = civ.era >= 4 ? 2 : 1;
+  const maxBypasses = civ.era >= 3 ? 2 : 1;
   if (countCivRamps(ctx.tiles, civ.id) >= maxBypasses * 4) return false;
-  if (civ.era < 4 && countCongestedRoads(ctx.tiles, civ.id) < AI_HIGHWAY_CFG.congestedTiles) return false;
+  if (civ.era <= 2 && countCongestedRoads(ctx.tiles, civ.id) < AI_HIGHWAY_CFG.congestedTiles) return false;
 
   // Longest bypass the treasury can pay for
   let affordable = 0;
@@ -781,7 +781,7 @@ export function stampInterchange(
   const def = STRUCTURE_DEFS.highway_interchange;
   const id = site.oy * MAP_SIZE + site.ox;
   const sz = site.size ?? 4;
-  const hp = Math.round(def.maxHp * (1 + (era - 1) * 0.35) * (1 + (sz * sz - 1) * 0.35));
+  const hp = Math.round(def.maxHp * (1 + (eraWeight(era) - 1) * 0.35) * (1 + (sz * sz - 1) * 0.35));
   for (let dy = 0; dy < sz; dy++) {
     for (let dx = 0; dx < sz; dx++) {
       const c = tiles[site.oy + dy][site.ox + dx];
@@ -817,11 +817,11 @@ export function countCivInterchanges(tiles: Tile[][], civId: number): number {
 }
 
 /**
- * AI step: from Age IV, one cloverleaf per bypass where it crosses a street, so traffic can change between the
+ * AI step: from Age III, one cloverleaf per bypass where it crosses a street, so traffic can change between the
  * motorway and the street grid mid-span instead of only at the ramps. Computer-run civs only.
  */
 export function aiBuildInterchange(ctx: WorldContext, civ: Civilization): boolean {
-  if (civ.id === ctx.chosenCivId || !civ.isAlive || civ.era < 4) return false;
+  if (civ.id === ctx.chosenCivId || !civ.isAlive || civ.era <= 2) return false;
   const bypasses = Math.floor(countCivRamps(ctx.tiles, civ.id) / 4);
   if (bypasses === 0 || countCivInterchanges(ctx.tiles, civ.id) >= bypasses) return false;
   const cost = aiInterchangeCost();

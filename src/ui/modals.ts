@@ -1437,7 +1437,7 @@ export class ModalsController {
         basePowerCapacity: sys?.powerCapacity ?? 0,
         powerDemand: sys?.powerDemand ?? 1,
         powerPlants: (sys?.powerCapacity ?? 0) > 0 ? 1 : 0,
-        powerStageActive: sys?.powerStageActive ?? (chosen.era >= 3 && chosen.population >= 40),
+        powerStageActive: sys?.powerStageActive ?? (chosen.era >= 2 && chosen.population >= 40),
         buildingsTotal: Math.max(1, chosen.cities.length),
       });
 
@@ -2437,7 +2437,7 @@ export class ModalsController {
   private renderAges(): void {
     const state = this.deps.getState();
     const chosen = state.getChosenCiv();
-    const eras: EraId[] = [1, 2, 3, 4, 5];
+    const eras: EraId[] = [1, 2, 3];
 
     const cards = eras
       .map((eid) => {
@@ -2482,7 +2482,7 @@ export class ModalsController {
       </div>`;
     }).join('');
 
-    const canAdvance = chosen.era < 5;
+    const canAdvance = chosen.era <= 2;
     this.agesBody.innerHTML = `
       <div class="ord-row">
         <div>

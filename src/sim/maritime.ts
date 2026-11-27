@@ -6,7 +6,7 @@ import type {
   Tile,
   WorldContext,
 } from '../types.ts';
-import { BRIDGE_KIND_DEFS, isMultiTilePrimary } from './constants.ts';
+import { BRIDGE_KIND_DEFS, isMultiTilePrimary, eraWeight } from './constants.ts';
 
 export function isNavigableWater(tile: Tile | null | undefined): boolean {
   if (!tile || tile.terrain === 'lava') return false;
@@ -105,7 +105,7 @@ export function computeSeaportExportReport(
     (u) => u.hp > 0 && u.civId === civ.id && u.role === 'cargo_ship'
   ).length;
 
-  const capPerPort = 28 + civ.era * 6;
+  const capPerPort = 28 + eraWeight(civ.era) * 6;
   const shipBoost = 1 + Math.min(1.0, activeCargoShips * 0.25);
   const maxCapacity = activeSeaports * capPerPort * shipBoost;
   const exportedGoods =

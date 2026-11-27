@@ -22,6 +22,7 @@
  */
 import {
   STRUCTURE_DEFS,
+  eraWeight,
   getDepartmentBudgetMult,
   getFixedMultiTileDims,
   getMultiTileSize,
@@ -102,13 +103,13 @@ export function tileHousingCapacity(t: Tile, missing: UtilityShortage | undefine
   const def = STRUCTURE_DEFS[t.structure];
   let houseCap = def.housing;
   if (t.structure === 'house') {
-    houseCap += (t.structureEra - 1) * 2 + (t.level - 1) * 3;
+    houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 3;
   } else if (t.structure === 'townhouse') {
-    houseCap += (t.structureEra - 1) * 2 + (t.level - 1) * 5;
+    houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 5;
   } else if (t.structure === 'villa') {
-    houseCap += (t.structureEra - 1) * 2 + (t.level - 1) * 4;
+    houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
   } else if (t.structure === 'apartment') {
-    houseCap += (t.structureEra - 1) * 4 + (t.level - 1) * 8;
+    houseCap += (eraWeight(t.structureEra) - 1) * 4 + (t.level - 1) * 8;
   } else if (def.housing > 0 && t.level > 1) {
     houseCap += (t.level - 1) * 2;
   }

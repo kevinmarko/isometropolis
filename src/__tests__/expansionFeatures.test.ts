@@ -12,7 +12,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
   it('generates actionable NewsHeadlines reflecting bottlenecks, potholes, petitions, and transit', () => {
     const world = new WorldState();
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
     civ.commuteStats = {
       civId: civ.id,
       totalDailyTrips: 120,
@@ -51,7 +51,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
   it('supports signing and repealing all 6 Business Deals with upfront grants & ongoing gold effects', () => {
     const world = new WorldState();
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
     const goldBefore = civ.gold;
 
     expect(world.acceptDeal('toll_bridge_charter')).toBe(true);
@@ -120,7 +120,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
   it('issues, amortizes, pays off Municipal Bonds and updates Credit Rating', () => {
     const world = new WorldState();
     const civ = world.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.health = 90;
     const gold0 = civ.gold;
     expect(computeCreditRating(civ)).not.toBe('Junk');
@@ -165,7 +165,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
   it('builds the handcrafted SimCity 3000 coastal showcase metropolis with full multi-modal infrastructure', () => {
     const world = createShowcaseMetropolis();
     const civ = world.getChosenCiv();
-    expect(civ.era).toBe(4);
+    expect(civ.era).toBe(3);
     expect(world.worldName).toBe('New Simtropolis Bay');
     expect(world.transitLines.length).toBeGreaterThanOrEqual(4);
 

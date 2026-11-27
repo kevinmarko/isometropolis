@@ -54,7 +54,7 @@ describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
     makeWater(world, SX + 3, SX + 4);
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
-    civ.era = 5;
+    civ.era = 3;
     civ.wood = civ.stone = civ.gold = 5000;
 
     const first = drag(world, SX, SX + 7);
@@ -95,7 +95,7 @@ describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
     makeWater(world, SX + 3, SX + 4);
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
-    civ.era = 5;
+    civ.era = 3;
     civ.wood = civ.stone = civ.gold = 5000;
     expect(world.activeBridgeKind).toBe('stone_arch');
     const plan = drag(world, SX, SX + 6); // planned (and previewed) while stone_arch is active

@@ -44,7 +44,7 @@ export interface EraDef {
 export const ERA_DEFS: Record<EraId, EraDef> = {
   1: {
     id: 1,
-    name: 'Age I: Dawn Tribes',
+    name: 'Age I: Dawn',
     shortName: 'I · Dawn',
     knowledgeReq: 0,
     popReq: 0,
@@ -60,42 +60,26 @@ export const ERA_DEFS: Record<EraId, EraDef> = {
   },
   2: {
     id: 2,
-    name: 'Age II: Classical Antiquity',
-    shortName: 'II · Classical',
-    knowledgeReq: 85,
-    popReq: 12,
-    boatName: 'Trireme Galley',
-    soldierName: 'Phalanx Hoplite',
-    siegeName: 'Torsion Ballista',
-    warshipName: 'Fire Trireme',
-    airshipName: 'Wind Barge',
-    wonderName: 'Grand Colosseum',
-    roofColor: '#c2410c',
-    wallColor: '#f1f5f9',
-    description: 'Marble forums, terracotta villas, cobblestoned roads, and columned temples.',
-  },
-  3: {
-    id: 3,
-    name: 'Age III: Medieval Kingdom',
-    shortName: 'III · Medieval',
-    knowledgeReq: 200,
-    popReq: 22,
+    name: 'Age II: Kingdoms',
+    shortName: 'II · Kingdoms',
+    knowledgeReq: 120,
+    popReq: 16,
     boatName: 'Royal Caravel',
     soldierName: 'Plated Knight',
     siegeName: 'Trebuchet',
     warshipName: 'Royal Galleon',
     airshipName: 'Clockwork Dirigible',
-    wonderName: 'Heavenly Citadel',
+    wonderName: 'Grand Colosseum',
     roofColor: '#1d4ed8',
     wallColor: '#cbd5e1',
-    description: 'Castle keeps, timber-gabled townhouses, windmills, cathedrals, and caravels.',
+    description: 'Marble forums, castle keeps, timber-gabled townhouses, windmills, cathedrals, and cobbled roads.',
   },
-  4: {
-    id: 4,
-    name: 'Age IV: Modern Metropolis',
-    shortName: 'IV · Metropolis',
-    knowledgeReq: 380,
-    popReq: 34,
+  3: {
+    id: 3,
+    name: 'Age III: Metropolis',
+    shortName: 'III · Metropolis',
+    knowledgeReq: 400,
+    popReq: 36,
     boatName: 'Cargo Liner',
     soldierName: 'Aegis Vanguard',
     siegeName: 'Pulse Artillery',
@@ -104,25 +88,40 @@ export const ERA_DEFS: Record<EraId, EraDef> = {
     wonderName: 'Sky Arcology',
     roofColor: '#0284c7',
     wallColor: '#94a3b8',
-    description: 'Illuminated steel towers, highways, hydro-domes, and the Sky Arcology.',
-  },
-  5: {
-    id: 5,
-    name: 'Age V: Astral Pantheon',
-    shortName: 'V · Astral',
-    knowledgeReq: 620,
-    popReq: 48,
-    boatName: 'Starliner',
-    soldierName: 'Celestial Paladin',
-    siegeName: 'Solar Cannon',
-    warshipName: 'Star Dreadnought',
-    airshipName: 'Astral Skyship',
-    wonderName: 'Pantheon Spire',
-    roofColor: '#8b5cf6',
-    wallColor: '#e2e8f0',
-    description: 'Crystalline spires, astral skyships, golden aqueducts, and the transcendent Pantheon Spire.',
+    description: 'Steel towers, highways, subways, airdocks, and astral spires like the Pantheon Spire.',
   },
 };
+
+/** Snapshot schemaRevision from which saves store the three ages (older saves stored five). */
+export const ERA_SCHEMA_REVISION = 8;
+
+/** The last age. */
+export const MAX_ERA: EraId = 3;
+
+/**
+ * Map an age stored by a save from before the three-age system (schemaRevision < 8, ages I–V) onto today's ages:
+ * I → I, II–III → II, IV–V → III. Anything unreadable becomes Age I.
+ */
+export function migrateLegacyEra(old: unknown): EraId {
+  const n = Math.round(Number(old));
+  if (!Number.isFinite(n) || n <= 1) return 1;
+  return n <= 3 ? 2 : 3;
+}
+
+/**
+ * How strongly an age counts in balance formulas (yields, HP, housing, unit stats). The numbers were tuned when
+ * there were five ages; this keeps them: Age I weighs 1, Age II 3 and Age III 4, the old medieval and modern steps.
+ */
+export function eraWeight(age: number): number {
+  return age <= 1 ? 1 : age >= 3 ? 4 : 3;
+}
+
+/** Clamp a stored age (current schema) into range. */
+export function clampEra(v: unknown): EraId {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n <= 1) return 1;
+  return n >= 3 ? 3 : 2;
+}
 
 export interface CivPreset {
   id: number;
@@ -573,7 +572,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     minEra: 1,
     territoryRadius: 2,
     summary:
-      'Irrigates land, crosses over roads/rails, evolves into buried Water Mains & Hydrants in Age IV+, and supplies entire road-linked blocks.',
+      'Irrigates land, crosses over roads/rails, evolves into buried Water Mains & Hydrants in Age III+, and supplies entire road-linked blocks.',
   },
   granary: {
     type: 'granary',
@@ -607,9 +606,9 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 18,
     maxHp: 260,
     housing: 0,
-    minEra: 4,
+    minEra: 3,
     territoryRadius: 5,
-    summary: 'Age IV+ aerial port spawning Skyships and unlocking high-tariff intercontinental Air Trade.',
+    summary: 'Age III+ aerial port spawning Skyships and unlocking high-tariff intercontinental Air Trade.',
   },
   park: {
     type: 'park',
@@ -655,9 +654,9 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 18,
     maxHp: 210,
     housing: 0,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 5,
-    summary: 'Underground Subway Station (Age III+) placed on any road sidewalk, plaza, or open lot; cuts traffic -50% (+16 Land Value).',
+    summary: 'Underground Subway Station (Age II+) placed on any road sidewalk, plaza, or open lot; cuts traffic -50% (+16 Land Value).',
   },
   fire_station: {
     type: 'fire_station',
@@ -715,7 +714,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 16,
     maxHp: 230,
     housing: 4,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 5,
     summary: 'Major research campus (r=18) unlocking high-skill citizens and clean High-Tech Office districts.',
   },
@@ -727,7 +726,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 18,
     maxHp: 250,
     housing: 0,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 4,
     summary: 'Zero-pollution Tier III skyscraper employing educated professionals for high Gold, Lore & clean Goods.',
   },
@@ -763,7 +762,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 26,
     maxHp: 380,
     housing: 6,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 6,
     summary: '2x2 floodlit arena centerpiece (+Gold, +Health, +18 Land Value). Requires 2x2 flat dry land.',
   },
@@ -775,7 +774,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 24,
     maxHp: 350,
     housing: 4,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 6,
     summary: '2x2 cultural hall (+Lore, +Faith, +28 Land Value r=6). Requires 2x2 flat dry land.',
   },
@@ -787,7 +786,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 24,
     maxHp: 340,
     housing: 2,
-    minEra: 4,
+    minEra: 3,
     territoryRadius: 6,
     summary: '2x2 crystal conservatory (-45 Smog r=6, +Education, +Health & +Food). Requires 2x2 flat dry land.',
   },
@@ -847,7 +846,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 28,
     maxHp: 380,
     housing: 4,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 7,
     summary: 'Milestone Reward (2+ Transit Lines): Beaux-Arts rail & metro hub boosting Transit +85 r=8, cutting congestion -48% & yielding Gold.',
   },
@@ -859,7 +858,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 35,
     maxHp: 360,
     housing: 0,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 6,
     summary: 'Milestone Reward (Gold ≥ 220 or 4+ Banks/Offices): Financial landmark boosting realm commercial & tax Gold +18% and +Lore.',
   },
@@ -871,9 +870,9 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 45,
     maxHp: 520,
     housing: 6,
-    minEra: 5,
+    minEra: 3,
     territoryRadius: 9,
-    summary: 'Milestone Reward (Age V Astral Pantheon): Orbital launch complex granting massive Lore, Gold, Faith & air trade prestige.',
+    summary: 'Milestone Reward (Age III Metropolis): Orbital launch complex granting massive Lore, Gold, Faith & air trade prestige.',
   },
   ferry_terminal: {
     type: 'ferry_terminal',
@@ -895,7 +894,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 24,
     maxHp: 360,
     housing: 0,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 5,
     summary: '2x2 coastal freight terminal exporting surplus industrial Goods for Gold/t and dispatching container Cargo Ships.',
   },
@@ -943,7 +942,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 50,
     maxHp: 940,
     housing: 10,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 13,
     summary: '3x3 Era III Mega-Wonder (Ocean Sovereign affinity): monumental sea-citadel boosting maritime exports and coastal trade.',
   },
@@ -955,7 +954,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 56,
     maxHp: 1020,
     housing: 8,
-    minEra: 4,
+    minEra: 3,
     territoryRadius: 13,
     summary: '3x3 Era IV Mega-Wonder (Forge Titan affinity): colossal industrial furnace multiplying Goods output and bastion armor.',
   },
@@ -967,7 +966,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 68,
     maxHp: 1200,
     housing: 18,
-    minEra: 5,
+    minEra: 3,
     territoryRadius: 16,
     summary: '4x4 Era V Mega-Wonder (Verdant Shepherd affinity): living astral arboretum scrubbing smog and crowning civic health.',
   },
@@ -1003,7 +1002,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 14,
     maxHp: 200,
     housing: 0,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 2,
     summary: 'Grade-transition ramp linking underground Subway Tunnels seamlessly to surface Rail Tracks or Elevated Rail.',
   },
@@ -1039,7 +1038,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 10,
     maxHp: 190,
     housing: 0,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 1,
     summary: 'Sloped concrete transition ramp connecting surface streets & avenues directly onto 2-tile Elevated Highways.',
   },
@@ -1051,7 +1050,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 36,
     maxHp: 340,
     housing: 0,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 3,
     summary: 'Grade-separated multi-level T or Cloverleaf interchange weaving crossing expressways with zero signal delay.',
   },
@@ -1063,7 +1062,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 8,
     maxHp: 140,
     housing: 0,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 2,
     summary: 'Compact 1x1 transformer relay extending municipal Grid Power across bridges and rural corridors with zero smog.',
   },
@@ -1099,9 +1098,9 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 26,
     maxHp: 240,
     housing: 0,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 5,
-    summary: '2x2 City Museum (Age III+): tourism Gold +4.5, Lore +5, education aura r=8 and +26 Land Value over r=5.',
+    summary: '2x2 City Museum (Age II+): tourism Gold +4.5, Lore +5, education aura r=8 and +26 Land Value over r=5.',
   },
   lighthouse: {
     type: 'lighthouse',
@@ -1135,9 +1134,9 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 36,
     maxHp: 230,
     housing: 0,
-    minEra: 4,
+    minEra: 3,
     territoryRadius: 5,
-    summary: 'Observation tower (Age IV+): tourism Gold +5, Lore +2 and a wide +24 Land Value aura over r=7. Lit crown at night.',
+    summary: 'Observation tower (Age III+): tourism Gold +5, Lore +2 and a wide +24 Land Value aura over r=7. Lit crown at night.',
   },
   service_plaza: {
     type: 'service_plaza',
@@ -1147,9 +1146,9 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     goldCost: 10,
     maxHp: 150,
     housing: 0,
-    minEra: 3,
+    minEra: 2,
     territoryRadius: 3,
-    summary: 'Highway services (Age III+): must touch an expressway, elevated highway, ramp or interchange. Earns Gold from passing highway traffic (up to +6), shared with neighbouring plazas; keep plazas at least 3 tiles apart.',
+    summary: 'Highway services (Age II+): must touch an expressway, elevated highway, ramp or interchange. Earns Gold from passing highway traffic (up to +6), shared with neighbouring plazas; keep plazas at least 3 tiles apart.',
   },
 };
 
@@ -1184,11 +1183,11 @@ export const MEGA_WONDER_DEFS: Record<MegaWonderId, MegaWonderDef> = {
     icon: '🔱',
     width: 3,
     height: 3,
-    minEra: 3,
+    minEra: 2,
     favoredAspect: 'ocean_sovereign',
     affinityDiscount: 0.2,
     coastal: true,
-    summary: '3x3 Maritime Rotunda (Age III+): magnifies Seaport exports, Ferry transit & naval strength.',
+    summary: '3x3 Maritime Rotunda (Age II+): magnifies Seaport exports, Ferry transit & naval strength.',
   },
   titan_foundry: {
     type: 'titan_foundry',
@@ -1196,10 +1195,10 @@ export const MEGA_WONDER_DEFS: Record<MegaWonderId, MegaWonderDef> = {
     icon: '⚒️',
     width: 3,
     height: 3,
-    minEra: 4,
+    minEra: 3,
     favoredAspect: 'forge_titan',
     affinityDiscount: 0.2,
-    summary: '3x3 Heavy Foundry (Age IV+): drives industrial Goods surges & fortress resilience.',
+    summary: '3x3 Heavy Foundry (Age III+): drives industrial Goods surges & fortress resilience.',
   },
   world_tree_sanctum: {
     type: 'world_tree_sanctum',
@@ -1207,10 +1206,10 @@ export const MEGA_WONDER_DEFS: Record<MegaWonderId, MegaWonderDef> = {
     icon: '🌳',
     width: 4,
     height: 4,
-    minEra: 5,
+    minEra: 3,
     favoredAspect: 'verdant_shepherd',
     affinityDiscount: 0.2,
-    summary: '4x4 Living Arboretum (Age V): purifies pollution, maximizes Civic Health & houses 18 citizens.',
+    summary: '4x4 Living Arboretum (Age III): purifies pollution, maximizes Civic Health & houses 18 citizens.',
   },
 };
 
@@ -1527,7 +1526,7 @@ export const BRIDGE_KIND_DEFS: Record<BridgeKind, BridgeKindDef> = {
     label: 'Golden-Gate Suspension',
     shortLabel: 'Suspension',
     icon: '🌁',
-    minEra: 3,
+    minEra: 2,
     allowDeepWater: true,
     maxSpan: 40,
     shipClearance: 'all',
@@ -1752,7 +1751,7 @@ export const ROAD_STYLE_DEFS: Record<RoadStyle, RoadStyleDef> = {
     bridgeLabel: 'Cable-Stayed Suspension Bridge',
     icon: '🛣️',
     defaultLevel: 3,
-    minEra: 3,
+    minEra: 2,
     woodCost: 2,
     stoneCost: 6,
     goldCost: 6,
@@ -1763,8 +1762,8 @@ export const ROAD_STYLE_DEFS: Record<RoadStyle, RoadStyleDef> = {
     capacityCap: 3.2,
     lvBonus: -6,
     pollDelta: 8,
-    metaBadge: '2.35× Speed · Max Cap · Age III+',
-    summary: 'Multi-lane concrete-barrier expressway & cable-stayed suspension bridge built for heavy inter-city speed (Age III+).',
+    metaBadge: '2.35× Speed · Max Cap · Age II+',
+    summary: 'Multi-lane concrete-barrier expressway & cable-stayed suspension bridge built for heavy inter-city speed (Age II+).',
   },
   highway_elevated: {
     id: 'highway_elevated',
@@ -1773,7 +1772,7 @@ export const ROAD_STYLE_DEFS: Record<RoadStyle, RoadStyleDef> = {
     bridgeLabel: 'Twin-Deck Suspension Span',
     icon: '🛣️',
     defaultLevel: 3,
-    minEra: 3,
+    minEra: 2,
     woodCost: 4,
     stoneCost: 10,
     goldCost: 10,
@@ -1784,7 +1783,7 @@ export const ROAD_STYLE_DEFS: Record<RoadStyle, RoadStyleDef> = {
     capacityCap: 4.4,
     lvBonus: -8,
     pollDelta: 9,
-    metaBadge: '2.65× · Grade-Separated · Age III+',
+    metaBadge: '2.65× · Grade-Separated · Age II+',
     summary: '2-tile-wide dual-carriageway elevated highway on concrete pylons spanning cleanly over surface streets & rails.',
   },
 };
@@ -1857,7 +1856,7 @@ export function hasWaterConduit(
 }
 
 export function isWaterPipeEra(era: EraId): boolean {
-  return era >= 4;
+  return era >= 3;
 }
 
 export const ZONE_META: Record<
@@ -2474,7 +2473,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     dragLine: true,
     shortcut: '',
     description:
-      'Drag Aqueducts right over roads & rails (evolves into Underground Water Pipes & Hydrants in Age IV+). Road-adjacent city blocks share full utilities.',
+      'Drag Aqueducts right over roads & rails (evolves into Underground Water Pipes & Hydrants in Age III+). Road-adjacent city blocks share full utilities.',
   },
   civ_granary: {
     id: 'civ_granary',
@@ -2549,7 +2548,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Age IV+ Sky Harbor: builds flying Skyships and opens high-yield Air Trade routes across any obstacle.',
+    description: 'Age III+ Sky Harbor: builds flying Skyships and opens high-yield Air Trade routes across any obstacle.',
   },
   raise_land: {
     id: 'raise_land',
@@ -2894,7 +2893,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Underground Subway Station (Age III+) — place directly on any road sidewalk, plaza, or open lot (-50% traffic).',
+    description: 'Underground Subway Station (Age II+) — place directly on any road sidewalk, plaza, or open lot (-50% traffic).',
   },
   civ_fire: {
     id: 'civ_fire',
@@ -2969,7 +2968,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Age III+ campus (r=18) pushing Education past 58% so high-value districts evolve clean Office Towers.',
+    description: 'Age II+ campus (r=18) pushing Education past 58% so high-value districts evolve clean Office Towers.',
   },
   civ_office: {
     id: 'civ_office',
@@ -2984,7 +2983,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Zero-pollution Age III+ Tier III corporate skyscraper yielding high Gold, Lore & clean Goods.',
+    description: 'Zero-pollution Age II+ Tier III corporate skyscraper yielding high Gold, Lore & clean Goods.',
   },
   civ_quay: {
     id: 'civ_quay',
@@ -3029,7 +3028,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: '2x2 (or drag up to 3x3) floodlit arena monument (Age III+) granting Gold, Health & +18 Land Value across r=5.',
+    description: '2x2 (or drag up to 3x3) floodlit arena monument (Age II+) granting Gold, Health & +18 Land Value across r=5.',
   },
   civ_opera: {
     id: 'civ_opera',
@@ -3044,7 +3043,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: '2x2 (or drag up to 3x3) cultural hall (Age III+) granting Lore, Faith & +28 Land Value across r=6.',
+    description: '2x2 (or drag up to 3x3) cultural hall (Age II+) granting Lore, Faith & +28 Land Value across r=6.',
   },
   civ_biodome: {
     id: 'civ_biodome',
@@ -3059,7 +3058,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: '2x2 (or drag up to 3x3) geodesic conservatory (Age IV+) scrubbing smog (-45 r=6) & boosting Education, Health & Food.',
+    description: '2x2 (or drag up to 3x3) geodesic conservatory (Age III+) scrubbing smog (-45 r=6) & boosting Education, Health & Food.',
   },
   civ_rail: {
     id: 'civ_rail',
@@ -3104,7 +3103,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Drag underground Subway Tunnels (Age III+) beneath buildings, roads, rivers & hills to link Subway Stations.',
+    description: 'Drag underground Subway Tunnels (Age II+) beneath buildings, roads, rivers & hills to link Subway Stations.',
   },
   civ_manor: {
     id: 'civ_manor',
@@ -3164,7 +3163,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Milestone Reward (Age V Astral Pantheon): Orbital Launch Complex yielding massive Lore, Gold & Faith.',
+    description: 'Milestone Reward (Age III Metropolis): Orbital Launch Complex yielding massive Lore, Gold & Faith.',
   },
   civ_ferry_terminal: {
     id: 'civ_ferry_terminal',
@@ -3194,7 +3193,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '2x2 Deepwater Cargo Seaport (Age III+) exporting surplus industrial Goods for Gold/t via container ships.',
+    description: '2x2 Deepwater Cargo Seaport (Age II+) exporting surplus industrial Goods for Gold/t via container ships.',
   },
   civ_canal: {
     id: 'civ_canal',
@@ -3299,7 +3298,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Drag a 2-tile-wide grade-separated Elevated Highway (Age III+) on concrete pylons cleanly over roads, rails & canals.',
+    description: 'Drag a 2-tile-wide grade-separated Elevated Highway (Age II+) on concrete pylons cleanly over roads, rails & canals.',
   },
   civ_highway_ramp: {
     id: 'civ_highway_ramp',
@@ -3314,7 +3313,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: 'Connect an Elevated Highway down to an adjacent street or avenue with a concrete on/off ramp (Age III+).',
+    description: 'Connect an Elevated Highway down to an adjacent street or avenue with a concrete on/off ramp (Age II+).',
   },
   civ_interchange_t: {
     id: 'civ_interchange_t',
@@ -3434,7 +3433,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Drag Elevated Rail viaducts (Age III+) directly over existing city streets without demolishing roads.',
+    description: 'Drag Elevated Rail viaducts (Age II+) directly over existing city streets without demolishing roads.',
   },
   civ_transit_portal: {
     id: 'civ_transit_portal',
@@ -3479,7 +3478,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Compact 1x1 power transformer (Age III+) boosting Grid Power conductivity across bridges with zero smog.',
+    description: 'Compact 1x1 power transformer (Age II+) boosting Grid Power conductivity across bridges with zero smog.',
   },
   civ_courthouse: {
     id: 'civ_courthouse',
@@ -3524,7 +3523,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '2x2 City Museum (Age III+): tourism Gold +4.5, Lore +5, education aura r=8 and +26 Land Value over r=5.',
+    description: '2x2 City Museum (Age II+): tourism Gold +4.5, Lore +5, education aura r=8 and +26 Land Value over r=5.',
   },
   civ_lighthouse: {
     id: 'civ_lighthouse',
@@ -3569,7 +3568,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: 'Observation tower (Age IV+): tourism Gold +5, Lore +2 and a wide +24 Land Value aura over r=7. Lit crown at night.',
+    description: 'Observation tower (Age III+): tourism Gold +5, Lore +2 and a wide +24 Land Value aura over r=7. Lit crown at night.',
   },
   civ_service_plaza: {
     id: 'civ_service_plaza',
@@ -3584,7 +3583,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: 'Highway services (Age III+): must touch an expressway, elevated highway, ramp or interchange. Earns Gold from passing highway traffic (up to +6), shared with neighbouring plazas; keep plazas at least 3 tiles apart.',
+    description: 'Highway services (Age II+): must touch an expressway, elevated highway, ramp or interchange. Earns Gold from passing highway traffic (up to +6), shared with neighbouring plazas; keep plazas at least 3 tiles apart.',
   },
   level_terrain: {
     id: 'level_terrain',
@@ -3819,12 +3818,12 @@ export function getLandmarkUnlockStatus(
   }
   if (st === 'grand_central') {
     const lines = state.transitLines.filter((l) => l.civId === civ.id).length;
-    const ok = civ.era >= 3 && lines >= 2;
+    const ok = civ.era >= 2 && lines >= 2;
     return {
       unlocked: ok,
       reason: ok
         ? `Milestone Met: ${lines} Active Transit Lines`
-        : `Requires Age III+ and 2+ Active Transit Lines (now ${lines}/2)`,
+        : `Requires Age II+ and 2+ Active Transit Lines (now ${lines}/2)`,
     };
   }
   if (st === 'stock_exchange') {
@@ -3841,19 +3840,19 @@ export function getLandmarkUnlockStatus(
         }
       }
     }
-    const ok = civ.era >= 3 && (civ.gold >= 220 || finCount >= 4);
+    const ok = civ.era >= 2 && (civ.gold >= 220 || finCount >= 4);
     return {
       unlocked: ok,
       reason: ok
         ? 'Milestone Met: Thriving Financial Sector'
-        : `Requires Age III+ and either 220🪙 Treasury or 4+ Banks/Offices (now ${finCount}/4)`,
+        : `Requires Age II+ and either 220🪙 Treasury or 4+ Banks/Offices (now ${finCount}/4)`,
     };
   }
   if (st === 'spaceport') {
-    const ok = civ.era >= 5;
+    const ok = civ.era >= 3;
     return {
       unlocked: ok,
-      reason: ok ? 'Milestone Met: Age V Astral Pantheon' : 'Requires Age V: Astral Pantheon',
+      reason: ok ? 'Milestone Met: Age III Metropolis' : 'Requires Age III: Metropolis',
     };
   }
   return { unlocked: true, reason: '' };

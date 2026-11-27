@@ -36,7 +36,7 @@ function aiArena(): { w: WorldState; civ: Civilization } {
   const w = new WorldState();
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.civs.find((c) => c.id !== w.chosenCivId)!;
-  civ.era = 4;
+  civ.era = 3;
   civ.population = 120;
   civ.wood = civ.stone = civ.gold = 5000;
   civ.capital = { x: 50, y: 50 };
@@ -117,7 +117,7 @@ describe('shared El-Hwy stamping', () => {
     // The player's El-Hwy corridor produces the same records through the same helper
     w.infiniteMana = true;
     const chosen = w.getChosenCiv();
-    chosen.era = 5;
+    chosen.era = 3;
     for (let y = 60; y <= 62; y++) for (let x = 34; x <= 44; x++) w.tiles[y][x].ownerCivId = chosen.id;
     const plan = w.planCorridor({ tool: 'civ_highway', start: { x: 35, y: 60 }, end: { x: 42, y: 60 } });
     expect(w.applyCorridorPlan(plan, { tool: 'civ_highway' }).appliedCount).toBeGreaterThan(0);
@@ -240,9 +240,9 @@ describe('AI elevated bypass', () => {
   it('respects the Age, population, congestion and player gates', () => {
     const { w, civ } = aiArena();
     downtown(w, civ);
-    civ.era = 2;
+    civ.era = 1;
     expect(aiBuildElevatedHighway(w, civ)).toBe(false);
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 20;
     expect(aiBuildElevatedHighway(w, civ)).toBe(false);
     // Age III needs congested streets: clear the traffic everywhere the civ owns (it has another town) and it waits
@@ -253,7 +253,7 @@ describe('AI elevated bypass', () => {
     expect(aiBuildElevatedHighway(w, civ)).toBe(true);
     // The player's own civ is never touched
     const chosen = w.getChosenCiv();
-    Object.assign(chosen, { era: 5, population: 500, gold: 9999, stone: 9999, wood: 9999 });
+    Object.assign(chosen, { era: 3, population: 500, gold: 9999, stone: 9999, wood: 9999 });
     expect(aiBuildElevatedHighway(w, chosen)).toBe(false);
   });
 
@@ -289,7 +289,7 @@ describe('AI cloverleaf interchange', () => {
       bends: 0,
       score: 0,
       links: [[], []],
-    }, civ.id, 4);
+    }, civ.id, 3);
   }
 
   it('drops a 4x4 cloverleaf centred on the deck where the bypass crosses a street, once per bypass', () => {
@@ -322,9 +322,9 @@ describe('AI cloverleaf interchange', () => {
     const { w, civ } = aiArena();
     expect(aiBuildInterchange(w, civ)).toBe(false); // no bypass yet
     bypassOverStreet(w, civ);
-    civ.era = 3;
+    civ.era = 2;
     expect(aiBuildInterchange(w, civ)).toBe(false);
-    civ.era = 4;
+    civ.era = 3;
     const chosen = w.getChosenCiv();
     expect(aiBuildInterchange(w, chosen)).toBe(false);
     expect(aiBuildInterchange(w, civ)).toBe(true);

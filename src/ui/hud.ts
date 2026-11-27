@@ -10,6 +10,7 @@ import { getCachedCitySystems, getRushHourPhase, jobsProvidedBy } from '../sim/c
 import {
   BRIDGE_KIND_DEFS,
   ERA_DEFS,
+  MAX_ERA,
   MILITARY_STANCE_DEFS,
   MUSTER_ROLE_DEFS,
   OVERLAY_DEFS,
@@ -29,6 +30,7 @@ import {
   isMultiTile2x2,
   isSizableDecreeTool,
   isWaterPipeEra,
+  eraWeight,
 } from '../sim/constants.ts';
 import { getDistrictForTile, DISTRICT_SPEC_DEFS } from '../sim/districts.ts';
 import { getStandingWith } from '../sim/diplomacy.ts';
@@ -461,7 +463,7 @@ export class HudView {
 
   public syncToolSelection(tool: ToolId, state?: WorldState): void {
     if (state) {
-      this.currentSearchEra = state.infiniteMana ? 5 : state.getChosenCiv().era;
+      this.currentSearchEra = state.infiniteMana ? MAX_ERA : state.getChosenCiv().era;
     }
     const buttons = document.querySelectorAll<HTMLButtonElement>('#build-toolbar button[data-tool]');
     let activeCat: string = getSmartCategoryForTool(tool);
@@ -847,7 +849,7 @@ export class HudView {
 
   public updateMetrics(state: WorldState, force = false): void {
     const chosen = state.getChosenCiv();
-    this.currentSearchEra = state.infiniteMana ? 5 : chosen.era;
+    this.currentSearchEra = state.infiniteMana ? MAX_ERA : chosen.era;
     const rush = getRushHourPhase(state.dayTime);
     let relicBits = 0;
     for (let i = 0; i < state.relics.length; i++) {
@@ -1031,13 +1033,13 @@ export class HudView {
       btn.title = `${MEGA_WONDER_DEFS[mwId].name} (${MEGA_WONDER_DEFS[mwId].width}×${MEGA_WONDER_DEFS[mwId].height}) — ${status.reason}`;
     }
 
-    if (chosen.era < 5) {
-      const next = ERA_DEFS[(chosen.era + 1) as 2 | 3 | 4 | 5];
+    if (chosen.era < MAX_ERA) {
+      const next = ERA_DEFS[(chosen.era + 1) as EraId];
       const lorePct = Math.min(100, (chosen.knowledge / next.knowledgeReq) * 100);
       this.eraProgressLabel.textContent = `Age ${chosen.era}→${next.id}: ${Math.floor(chosen.knowledge)}/${next.knowledgeReq} Lore · ${chosen.population}/${next.popReq} Pop`;
       this.eraProgressBar.style.width = `${lorePct.toFixed(0)}%`;
     } else {
-      this.eraProgressLabel.textContent = `Age V Astral Apex · Wonder ${chosen.wonderBuilt ? 'Built!' : 'Ready'}`;
+      this.eraProgressLabel.textContent = `Age III Metropolis · Wonder ${chosen.wonderBuilt ? 'Built!' : 'Ready'}`;
       this.eraProgressBar.style.width = '100%';
     }
 
@@ -1376,7 +1378,7 @@ export class HudView {
         : '';
     const structureBaseLabel =
       tile.structure === 'aqueduct'
-        ? effPipeEra >= 5
+        ? effPipeEra >= 3
           ? 'Astral Hydro-Main'
           : pipeModern
             ? 'Water Main & Pump Tower'
@@ -1399,10 +1401,10 @@ export class HudView {
       tile.zone === 'none' ? 'Unzoned' : `${ZONE_META[tile.zone].label} · Density ${densityRoman}`;
     const baseHousing = STRUCTURE_DEFS[tile.structure].housing;
     let tileHousing = baseHousing;
-    if (tile.structure === 'house') tileHousing += (tile.structureEra - 1) * 2 + (tile.level - 1) * 3;
-    else if (tile.structure === 'townhouse') tileHousing += (tile.structureEra - 1) * 2 + (tile.level - 1) * 5;
-    else if (tile.structure === 'villa') tileHousing += (tile.structureEra - 1) * 2 + (tile.level - 1) * 4;
-    else if (tile.structure === 'apartment') tileHousing += (tile.structureEra - 1) * 4 + (tile.level - 1) * 8;
+    if (tile.structure === 'house') tileHousing += (eraWeight(tile.structureEra) - 1) * 2 + (tile.level - 1) * 3;
+    else if (tile.structure === 'townhouse') tileHousing += (eraWeight(tile.structureEra) - 1) * 2 + (tile.level - 1) * 5;
+    else if (tile.structure === 'villa') tileHousing += (eraWeight(tile.structureEra) - 1) * 2 + (tile.level - 1) * 4;
+    else if (tile.structure === 'apartment') tileHousing += (eraWeight(tile.structureEra) - 1) * 4 + (tile.level - 1) * 8;
     else if (baseHousing > 0 && tile.level > 1) tileHousing += (tile.level - 1) * 2;
     const { w: tileW, h: tileH } = getMultiTileSize(tile);
     const tileArea = tileW * tileH;
@@ -1731,7 +1733,7 @@ export class HudView {
         : '';
 
     const chosen = state.getChosenCiv();
-    const effectiveEra: EraId = state.infiniteMana ? 5 : chosen.era;
+    const effectiveEra: EraId = state.infiniteMana ? MAX_ERA : chosen.era;
     const smartRec = recommendSmartToolForTile(tile, effectiveEra);
     const smartFixHtml = `<div class="insp-smart-fix">
         <div class="insp-smart-copy">

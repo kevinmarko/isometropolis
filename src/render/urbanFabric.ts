@@ -19,6 +19,7 @@ import {
 } from '../types.ts';
 import { inBounds, tileToScreenElevated, viewStepToWorldDelta } from './isoMath.ts';
 import { drawAtlasGlow } from './textureAtlas.ts';
+import { tileStyleEra } from './styleEra.ts';
 
 function isoPt(
   sx: number,
@@ -354,7 +355,7 @@ export function drawUrbanLotApronAndPocketInfill(
       [nW, isoPt(sx, sy, tileW, tileH, -0.48, -0.48), isoPt(sx, sy, tileW, tileH, -0.48, 0.48)],
       [nE, isoPt(sx, sy, tileW, tileH, 0.48, -0.48), isoPt(sx, sy, tileW, tileH, 0.48, 0.48)],
     ];
-    const isStone = t.structureEra >= 2;
+    const isStone = tileStyleEra(t.structureEra, t.x, t.y) >= 2;
     const hedgeCol = isStone
       ? state.season === 'Winter'
         ? '#94a3b8'
@@ -440,7 +441,7 @@ export function drawUrbanLotApronAndPocketInfill(
     } else if (isIndustrial) {
       apronCol = 'rgba(100, 116, 139, 0.78)';
       trimCol = 'rgba(71, 85, 105, 0.55)';
-    } else if (t.structureEra <= 2) {
+    } else if (tileStyleEra(t.structureEra, t.x, t.y) <= 2) {
       apronCol = 'rgba(198, 182, 156, 0.76)';
       trimCol = 'rgba(140, 122, 98, 0.45)';
     } else if (zCat === 'commercial' || st === 'office_tower' || st === 'apartment') {
@@ -461,7 +462,7 @@ export function drawUrbanLotApronAndPocketInfill(
 
     // Suburban backyard hedge / white picket fence on non-road edges of 1x1 homes
     if (isSuburbanHome && !t.multiTileOrigin && z >= 0.58) {
-      const fenceCol = t.structure === 'villa' ? '#cbd5e1' : t.structureEra >= 3 ? '#f8fafc' : '#92400e';
+      const fenceCol = t.structure === 'villa' ? '#cbd5e1' : tileStyleEra(t.structureEra, t.x, t.y) >= 3 ? '#f8fafc' : '#92400e';
       ctx.strokeStyle = fenceCol;
       ctx.lineWidth = Math.max(0.8, 1.05 * z);
       if (!isStreetNeighbor(nS) && nS?.structure !== st) {

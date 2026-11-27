@@ -1,12 +1,13 @@
 import { RoadFacingInfo } from '../buildingDetails.ts';
-import { DeityAspectId, DistrictArchTheme, EraId, Season, StructureType } from '../../types.ts';
+import { DeityAspectId, DistrictArchTheme, Season, StructureType } from '../../types.ts';
+import type { StyleEra } from '../styleEra.ts';
 
 export type LotProj = (u: number, v: number, yLift?: number) => [number, number];
 
 export interface ArchLotContext {
   ctx: CanvasRenderingContext2D;
   st: StructureType;
-  era: EraId;
+  era: StyleEra;
   level: 1 | 2 | 3;
   season: Season;
   proj: LotProj;

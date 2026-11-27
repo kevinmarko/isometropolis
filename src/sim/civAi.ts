@@ -1,6 +1,7 @@
 import { getAllStationLoads, getHealthCoverage, getServiceStrength } from './serviceCapacity.ts';
 import {
   ERA_DEFS,
+  MAX_ERA,
   STRUCTURE_DEFS,
   canMergeMultiTileBuilding,
   createDefaultBudget,
@@ -17,6 +18,7 @@ import {
   isMultiTilePrimary,
   isMunicipalVehicleRole,
   isHighwayTile,
+  eraWeight,
 } from './constants.ts';
 import {
   CitySystemsReport,
@@ -314,12 +316,12 @@ function canSupportDensityTier(
     return civ.era >= 2 || waterOk;
   }
   const powerOk = Boolean(tile.powered || blockShare?.power);
-  if (civ.era >= 3 && civ.population >= 45 && (!waterOk || !powerOk)) {
+  if (civ.era >= 2 && civ.population >= 45 && (!waterOk || !powerOk)) {
     return false;
   }
   return (
     (roadNear || waterOk) &&
-    (civ.era >= 3 || (hasCivicAuraNearby(ctx, civ.id, x, y, 5) && civ.population >= 36))
+    (civ.era >= 2 || (hasCivicAuraNearby(ctx, civ.id, x, y, 5) && civ.population >= 36))
   );
 }
 
@@ -362,7 +364,7 @@ function pickArchetypeForZone(
   }
 
   // Phase 3 & Phase 4: Clean High-Tech Office promotion for educated Era III+ cities or tech_office districts
-  if ((zone === 'commercial' || zone === 'industrial') && tier >= 2 && civ && civ.era >= 3) {
+  if ((zone === 'commercial' || zone === 'industrial') && tier >= 2 && civ && civ.era >= 2) {
     const educatedCity =
       (civ.educationLevel ?? 25) >= 58 && (t.landValue ?? 40) >= 55 && Boolean(t.powered);
     const techDistrict = spec === 'tech_office';
@@ -472,7 +474,7 @@ export function computeDetailedRciDemand(
   // 2) Commercial Demand: normalized against population, land value & trade routes so it scales cleanly at any city size
   const targetComJobs = Math.max(
     10,
-    Math.round(civ.population * 0.28 + Math.max(0, sys.avgLandValue - 40) * 0.35 + activeRoutes * 5 + civ.era * 3)
+    Math.round(civ.population * 0.28 + Math.max(0, sys.avgLandValue - 40) * 0.35 + activeRoutes * 5 + eraWeight(civ.era) * 3)
   );
   const comRatio = clamp((targetComJobs - sys.comJobs) / Math.max(12, targetComJobs), -0.9, 1.1);
   const unempComPull = openJobs < 0 ? Math.min(20, Math.abs(openJobs) * 0.35) : 0;
@@ -483,7 +485,7 @@ export function computeDetailedRciDemand(
     98
   );
 
-  const officesReady = civ.era >= 3 && (civ.educationLevel ?? 25) >= 58;
+  const officesReady = civ.era >= 2 && (civ.educationLevel ?? 25) >= 58;
   const comReason =
     sys.supplyChainPct < 65
       ? 'Goods Low'
@@ -980,7 +982,7 @@ function processZonesForCiv(
     const isMerged = chosenW * chosenH > 1;
     const originCoord = { x: t.x, y: t.y };
     const sizeObj = { w: chosenW, h: chosenH };
-    const multHp = Math.round(def.maxHp * (1 + (civ.era - 1) * 0.35) * (1 + (chosenW * chosenH - 1) * 0.35));
+    const multHp = Math.round(def.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (chosenW * chosenH - 1) * 0.35));
     for (let dy = 0; dy < chosenH; dy++) {
       for (let dx = 0; dx < chosenW; dx++) {
         const cell = ctx.tiles[t.y + dy][t.x + dx];
@@ -1102,7 +1104,7 @@ function processZonesForCiv(
     const isMerged = mw * mh > 1;
     const originCoord = { x: ox, y: oy };
     const sizeObj = { w: mw, h: mh };
-    const nextMaxHp = Math.round(def.maxHp * (1 + (civ.era - 1) * 0.35) * (1 + (mw * mh - 1) * 0.35));
+    const nextMaxHp = Math.round(def.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (mw * mh - 1) * 0.35));
     for (let dy = 0; dy < mh; dy++) {
       for (let dx = 0; dx < mw; dx++) {
         const cell = ctx.tiles[oy + dy]?.[ox + dx];
@@ -1210,8 +1212,19 @@ function hasNearbyTile(
   return false;
 }
 
+/**
+ * Age II spans what used to be two ages. A Kingdoms civ past this population builds like the old later one
+ * (apartments, factories, emporia); before it, townhouses, warehouses and markets.
+ */
+export const LATE_KINGDOMS_POP = 22;
+
+/** True from Age III, or in Age II once the city has grown past LATE_KINGDOMS_POP. */
+export function isLateKingdoms(civ: Pick<Civilization, 'era' | 'population'>): boolean {
+  return civ.era >= 3 || (civ.era === 2 && civ.population >= LATE_KINGDOMS_POP);
+}
+
 export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolean {
-  if (!civ.isAlive || civ.era >= 5) return false;
+  if (!civ.isAlive || civ.era >= MAX_ERA) return false;
   const nextEra = (civ.era + 1) as EraId;
   const def = ERA_DEFS[nextEra];
   if (civ.knowledge < def.knowledgeReq || civ.population < def.popReq) {
@@ -1274,7 +1287,7 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
       label: `${ERA_DEFS[nextEra].shortName}!`,
     });
   }
-  if (nextEra === 4) {
+  if (nextEra >= 3) {
     ctx.addChronicle(
       `${civ.name} modernized its Aqueducts into pressurized Underground Water Mains & Pumping Stations!`,
       'good',
@@ -1342,7 +1355,7 @@ export function placeAiStructure(ctx: WorldContext, civ: Civilization, site: Til
   const def = STRUCTURE_DEFS[kind];
   const dims = getFixedMultiTileDims(kind) ?? { w: 1, h: 1 };
   const multi = dims.w * dims.h > 1;
-  const hp = Math.round(def.maxHp * (1 + (civ.era - 1) * 0.35) * (1 + (dims.w * dims.h - 1) * 0.35));
+  const hp = Math.round(def.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (dims.w * dims.h - 1) * 0.35));
   for (let dy = 0; dy < dims.h; dy++) {
     for (let dx = 0; dx < dims.w; dx++) {
       const cell = ctx.tiles[site.y + dy][site.x + dx];
@@ -2117,7 +2130,7 @@ function computeRawYields(
   }
 
   const harvestBase =
-    (stat.farmLevels * (2.6 + civ.era * 0.5) + stat.agriFoodBonus + stat.dirtRuralBonus * 0.65) *
+    (stat.farmLevels * (2.6 + eraWeight(civ.era) * 0.5) + stat.agriFoodBonus + stat.dirtRuralBonus * 0.65) *
     seasonMods.harvestMult *
     deityMods.harvestMult *
     macroHarvestMult;
@@ -2266,7 +2279,7 @@ function computeRawYields(
       stat.emporiums * 2.2 +
       stat.offices * 3.2 +
       (stat.schools * 2.4 +
-        stat.academies * (4.2 + civ.era * 1.2) +
+        stat.academies * (4.2 + eraWeight(civ.era) * 1.2) +
         stat.universities * 6.5) *
         eduBudgetMult +
       stat.theaters * 1.8 +
@@ -2349,7 +2362,7 @@ function evaluateTileUpgradeFactors(
       (s) => s.elevation === 0 || hasWaterConduit(s)
     );
   const ownerCiv = ownerId !== null ? ctx.getCiv(ownerId) : undefined;
-  const needsPower = Boolean(ownerCiv && ownerCiv.era >= 3);
+  const needsPower = Boolean(ownerCiv && ownerCiv.era >= 2);
   const hasPower = Boolean(t.powered);
   const hasSupply =
     t.structure === 'farm'
@@ -2626,7 +2639,7 @@ export function computeProjectedPopDelta(
   const safeGrowthMult = Math.max(0.2, Number.isFinite(growthMult) ? growthMult : 1.0);
   const rawDelta = Math.max(
     0.8,
-    (2.2 + vacancy * fillRate + jobMagnet + (civ.era - 1) * 0.65) *
+    (2.2 + vacancy * fillRate + jobMagnet + (eraWeight(civ.era) - 1) * 0.65) *
       desireMult *
       clinicMult *
       safeGrowthMult
@@ -2664,7 +2677,7 @@ export function computeCityAttractiveness(
           getStructureZoneCategory(t.structure) === 'residential'
         ) {
           const def = STRUCTURE_DEFS[t.structure];
-          const baseBeds = def.housing + (t.structureEra - 1) * 2 + (t.level - 1) * 4;
+          const baseBeds = def.housing + (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
           const multLost = t.missingUtility === 'road' ? 0.45 : t.missingUtility === 'water' ? 0.28 : 0.22;
           potentialUtilityBeds += Math.max(1, Math.round(baseBeds * multLost));
         }
@@ -2870,7 +2883,7 @@ export function computeCityAttractiveness(
   }
 
   if (vacancy <= Math.min(20, Math.max(5, Math.round(civ.population * 0.025)))) {
-    const useHighRise = civ.era >= 3;
+    const useHighRise = civ.era >= 2;
     recommendations.push({
       id: 'housing',
       priority: 'critical',
@@ -2903,7 +2916,7 @@ export function computeCityAttractiveness(
       detail:
         potentialUtilityBeds > 0
           ? `Place a Power Works on any connected road to unlock +${potentialUtilityBeds} housing beds & +18% output!`
-          : 'Place a Power Works touching a connected road to energize Age III+ towers & factories.',
+          : 'Place a Power Works touching a connected road to energize Age II+ towers & factories.',
       toolId: 'civ_power',
       buttonLabel: '⚡ Add Power',
     });
@@ -2924,12 +2937,12 @@ export function computeCityAttractiveness(
   if (unemployed >= 10) {
     const needInd = rci.industrial >= rci.commercial;
     const toolId: ToolId = needInd
-      ? civ.era >= 3
+      ? civ.era >= 2
         ? 'civ_factory'
         : 'civ_workshop'
-      : civ.era >= 3 && sys.educationLevel >= 58
+      : civ.era >= 2 && sys.educationLevel >= 58
         ? 'civ_office'
-        : civ.era >= 3
+        : civ.era >= 2
           ? 'civ_emporium'
           : 'civ_market';
     recommendations.push({
@@ -2946,7 +2959,8 @@ export function computeCityAttractiveness(
   }
 
   if (sys.supplyChainPct < 86) {
-    const indTool: ToolId = civ.era >= 3 ? 'civ_factory' : civ.era >= 2 ? 'civ_warehouse' : 'civ_workshop';
+    const industrialAge = isLateKingdoms(civ);
+    const indTool: ToolId = industrialAge ? 'civ_factory' : civ.era >= 2 ? 'civ_warehouse' : 'civ_workshop';
     recommendations.push({
       id: 'goods',
       priority: 'high',
@@ -2954,7 +2968,7 @@ export function computeCityAttractiveness(
       headline: `Shop Goods at ${sys.supplyChainPct}%`,
       detail: 'Commercial shops need more manufactured goods — build a Factory, Warehouse, or Workshop.',
       toolId: indTool,
-      buttonLabel: civ.era >= 3 ? '🏭 Factory' : '📦 Warehouse',
+      buttonLabel: industrialAge ? '🏭 Factory' : '📦 Warehouse',
     });
   }
 
@@ -2972,7 +2986,7 @@ export function computeCityAttractiveness(
 
   if (rci.commercial >= 70 && unemployed < 10) {
     const comTool: ToolId =
-      civ.era >= 3 && sys.educationLevel >= 58 ? 'civ_office' : civ.era >= 3 ? 'civ_emporium' : 'civ_market';
+      isLateKingdoms(civ) && sys.educationLevel >= 58 ? 'civ_office' : isLateKingdoms(civ) ? 'civ_emporium' : 'civ_market';
     recommendations.push({
       id: 'commerce',
       priority: 'opportunity',
@@ -2984,7 +2998,7 @@ export function computeCityAttractiveness(
     });
   }
 
-  if (civ.era >= 3 && sys.educationLevel < 58) {
+  if (civ.era >= 2 && sys.educationLevel < 58) {
     recommendations.push({
       id: 'education',
       priority: 'opportunity',
@@ -3077,7 +3091,7 @@ export function diagnoseTileUpgrade(ctx: WorldContext, t: Tile): TileUpgradeDiag
   } else if (!hasCivicAura) {
     nextHint = 'Add Park, Power Works, Hospital, or Theater nearby for Lv.3';
   } else if (needsPower && !hasPower) {
-    nextHint = 'Connect Power Works via roads for Age III+ Lv.3';
+    nextHint = 'Connect Power Works via roads for Age II+ Lv.3';
   } else {
     nextHint = 'Ready to upgrade to Lv.3 on next tick!';
   }
@@ -3306,7 +3320,7 @@ export function aiCharterReserve(halls: number, pop: number): number {
 
 /** Per-civ cap on people/army units. Computer civs scale with population and barracks; the player's is unchanged. */
 export function aiMaxAgentsPerCiv(era: number, pop: number, barracks: number, computer = true): number {
-  const base = AI_GROWTH_CFG.agentsBase + era * AI_GROWTH_CFG.agentsPerEra;
+  const base = AI_GROWTH_CFG.agentsBase + eraWeight(era) * AI_GROWTH_CFG.agentsPerEra;
   if (!computer) return base;
   const extra =
     Math.min(AI_GROWTH_CFG.maxExtraAgentsFromPop, Math.floor(Math.max(0, pop) / AI_GROWTH_CFG.popPerExtraAgent)) +
@@ -3373,7 +3387,7 @@ export function chooseAiBuild(
     : pop + 4 >= civ.housingCap;
   const housingTurn = !cpu || (o.tick + civ.id) % AI_GROWTH_CFG.housingSkipEvery !== 0;
   const housingKind: StructureType =
-    era >= 3 && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
+    isLateKingdoms(civ) && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
   const charterFee = cpu ? aiTownCharterFee(have('town_hall', stat.halls), pop) : Infinity;
   const tallTowns =
     cpu &&
@@ -3391,12 +3405,12 @@ export function chooseAiBuild(
       : AI_GROWTH_CFG.farmCap;
   pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
   pick(housingKind, nearCap && housingTurn);
-  // Urgent Era 3+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
-  pick('power_plant', cpu && era >= 3 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
+  // Urgent Era 2+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
+  pick('power_plant', cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
   pick(
     'substation',
     cpu &&
-      era >= 3 &&
+      era >= 2 &&
       stat.powerPlants >= 1 &&
       (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 82 &&
       own('substation', stat.substations) < 4
@@ -3404,8 +3418,8 @@ export function chooseAiBuild(
   pick('lumber_camp', have('lumber_camp', stat.mills) < tgt('lumberCamp'));
   pick('workshop', have('workshop', stat.workshops) < tgt('workshop'));
   pick('granary', have('granary', stat.granaries) < tgt('granary') && stat.farms >= 2);
-  pick('shrine', have('shrine', stat.shrines) < 1 + Math.floor(era / 2) + (cpu ? Math.floor(pop / 600) : 0));
-  pick('academy', have('academy', stat.academies) < 1 + Math.floor(era / 2) + (cpu ? Math.floor(pop / 700) : 0));
+  pick('shrine', have('shrine', stat.shrines) < 1 + Math.floor(eraWeight(era) / 2) + (cpu ? Math.floor(pop / 600) : 0));
+  pick('academy', have('academy', stat.academies) < 1 + Math.floor(eraWeight(era) / 2) + (cpu ? Math.floor(pop / 700) : 0));
   pick('dock', () => own('dock', stat.docks) < 1 && !!siteFor('dock'));
   pick('mine', () => have('mine', stat.mines) < tgt('mine') && !!siteFor('mine'));
   // The five landmarks are computer-only: the player's auto-build keeps its old wishlist (its few tries per plan
@@ -3438,7 +3452,7 @@ export function chooseAiBuild(
   );
   pick(
     'power_plant',
-    (era >= 1 && stat.powerPlants < 1 && totalHousing + stat.factories + stat.workshops >= 6) ||
+    (stat.powerPlants < 1 && totalHousing + stat.factories + stat.workshops >= 6) ||
       (era >= 2 &&
         (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
         have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14))
@@ -3474,30 +3488,30 @@ export function chooseAiBuild(
     'recycling_center',
     have('recycling_center', stat.recyclingCenters) < tgt('recyclingCenter') && era >= 2 && pop >= 30
   );
-  pick('university', have('university', stat.universities) < tgt('university') && era >= 3 && pop >= 36);
+  pick('university', have('university', stat.universities) < tgt('university') && era >= 2 && pop >= 36);
   pick(
     'metro_station',
     have('metro_station', stat.metroStations) < (cpu ? Math.max(2, aiScaledTarget('metroStation', pop)) : 2) &&
-      era >= 4 &&
+      era >= 3 &&
       pop >= 48
   );
   pick('cathedral', cpu && own('cathedral', stat.cathedrals) < 1 && era >= 2 && pop >= 36);
-  pick('museum', cpu && own('museum', stat.museums) < 1 && era >= 3 && pop >= 44);
+  pick('museum', cpu && own('museum', stat.museums) < 1 && era >= 2 && pop >= 44);
   pick(
     'service_plaza',
-    () => cpu && own('service_plaza', stat.servicePlazas) < 1 && era >= 3 && !!siteFor('service_plaza')
+    () => cpu && own('service_plaza', stat.servicePlazas) < 1 && era >= 2 && !!siteFor('service_plaza')
   );
-  pick('observation_tower', cpu && own('observation_tower', stat.skyNeedles) < 1 && era >= 4 && pop >= 56);
+  pick('observation_tower', cpu && own('observation_tower', stat.skyNeedles) < 1 && era >= 3 && pop >= 56);
   pick('forge', have('forge', stat.forges) < tgt('forge') && pop >= 10);
-  pick('factory', have('factory', stat.factories) < tgt('factory') && era >= 3 && (cpu || civ.stone >= 28));
-  pick('emporium', have('emporium', stat.emporiums) < tgt('emporium') && era >= 3 && (cpu || civ.gold >= 38));
+  pick('factory', have('factory', stat.factories) < tgt('factory') && era >= 2 && (cpu || civ.stone >= 28));
+  pick('emporium', have('emporium', stat.emporiums) < tgt('emporium') && era >= 2 && (cpu || civ.gold >= 38));
   pick(
     'barracks',
     have('barracks', stat.barracks) < tgt('barracks') + (cpu && civ.doctrine === 'conquest' ? 1 : 0) && pop >= 11
   );
   pick('amphitheater', have('amphitheater', stat.theaters) < tgt('amphitheater') && pop >= 12);
   pick('mage_tower', own('mage_tower', stat.sanctums) < 1 && era >= 2);
-  pick('airdock', own('airdock', stat.airports) < 1 && era >= 4);
+  pick('airdock', own('airdock', stat.airports) < 1 && era >= 3);
   pick(
     'watchtower',
     have('watchtower', stat.towers) < (cpu ? tgt('watchtower') : 2) + (civ.doctrine === 'conquest' ? 1 : 0)
@@ -3507,15 +3521,15 @@ export function chooseAiBuild(
   pick('wonder', era >= 2 && !civ.wonderBuilt && own('wonder', 0) < 1 && civ.gold >= 60 && civ.stone >= 50);
   // Fallback housing: while housing is thin, or (computer civs) when nothing else is wanted and the cap is near
   pick(
-    era >= 3 ? 'apartment' : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',
-    totalHousing < 6 + era * 3 || (cpu && nearCap)
+    isLateKingdoms(civ) ? 'apartment' : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',
+    totalHousing < 6 + eraWeight(era) * 3 || (cpu && nearCap)
   );
   return res.d;
 }
 
 /** Starting HP and attack of a newly recruited (or hired) unit. */
 export function aiUnitBaseStats(role: UnitRole, era: number): { hp: number; atk: number } {
-  const e = era - 1;
+  const e = eraWeight(era) - 1;
   switch (role) {
     case 'soldier': return { hp: 115 + e * 20, atk: 16 + e * 5 };
     case 'archer': return { hp: 85 + e * 16, atk: 14 + e * 5 };
@@ -3559,7 +3573,7 @@ export function hireAiMercenaries(
     }
   }
   if (!enemy) return 0;
-  const price = cfg.mercGoldPerEra * civ.era;
+  const price = cfg.mercGoldPerEra * eraWeight(civ.era);
   let hired = 0;
   while (
     hired < cfg.mercPerTick &&
@@ -4017,7 +4031,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           ctx.rng() < 0.25
         ) {
           t.level = 3;
-          t.roadStyle = roadOwner.era >= 3 && tl >= 88 ? 'highway' : 'bus_tram';
+          t.roadStyle = roadOwner.era >= 2 && tl >= 88 ? 'highway' : 'bus_tram';
           ctx.markTileDirty?.(x, y);
           roadOwner.stone -= 5;
           roadOwner.gold -= 6;
@@ -4042,7 +4056,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
     if (eligibleLevel > t.level) {
       t.level = (t.level + 1) as 1 | 2 | 3;
-      const mult = 1 + (t.structureEra - 1) * 0.35 + (t.level - 1) * 0.25;
+      const mult = 1 + (eraWeight(t.structureEra) - 1) * 0.35 + (t.level - 1) * 0.25;
       t.maxHp = Math.round(STRUCTURE_DEFS[t.structure].maxHp * mult);
       t.hp = t.maxHp;
       ctx.markTileDirty?.(t.x, t.y);
@@ -4120,8 +4134,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     const totalHousing = stat.houses + stat.townhouses + stat.villas + stat.apartments;
     const festivalActive = (civ.festivalTimer ?? 0) > 0;
     if (civ.deityAspect) {
-      const tier3 = civ.era >= 4 || civ.population >= 65;
-      const tier2 = civ.era >= 3 || civ.population >= 35;
+      const tier3 = civ.era >= 3 || civ.population >= 65;
+      const tier2 = civ.era >= 2 || civ.population >= 35;
       const unlockedTier = tier3 ? 3 : tier2 ? 2 : 1;
       civ.deityPerkTier = Math.max(civ.deityPerkTier ?? 1, unlockedTier);
     }
@@ -4494,7 +4508,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         role = 'warship';
       } else if (rc('trader') < stat.markets + stat.banks + stat.emporiums + stat.taverns + Math.max(0, stat.halls - 1)) {
         role = 'trader';
-      } else if ((stat.citadels > 0 || (stat.shrines > 0 && civ.era >= 3)) && rc('paladin') < Math.max(1, stat.citadels)) {
+      } else if ((stat.citadels > 0 || (stat.shrines > 0 && civ.era >= 2)) && rc('paladin') < Math.max(1, stat.citadels)) {
         role = 'paladin';
       } else if (rc('mage') < stat.sanctums) {
         role = 'mage';
@@ -4716,7 +4730,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'neutral' && ctx.rng() < 0.08) {
         civ.relations[other.id] = 'trade';
         other.relations[civ.id] = 'trade';
-      } else if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'trade' && civ.era >= 3 && ctx.rng() < 0.03) {
+      } else if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'trade' && civ.era >= 2 && ctx.rng() < 0.03) {
         civ.relations[other.id] = 'alliance';
         other.relations[civ.id] = 'alliance';
       }
@@ -4790,7 +4804,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             getStructureZoneCategory(t.structure) === 'residential'
           ) {
             const def = STRUCTURE_DEFS[t.structure];
-            const baseBeds = def.housing + (t.structureEra - 1) * 2 + (t.level - 1) * 4;
+            const baseBeds = def.housing + (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
             const multLost = t.missingUtility === 'road' ? 0.45 : t.missingUtility === 'water' ? 0.28 : 0.22;
             entry.potentialUtilityBeds += Math.max(1, Math.round(baseBeds * multLost));
           }

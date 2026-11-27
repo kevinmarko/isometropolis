@@ -11,6 +11,7 @@ import type {
 import type { CitySystemsReport } from './citySystems.ts';
 import { upsertCharterBuff } from './factions.ts';
 import { applyFlatTaxRate } from './macroFinance.ts';
+import { eraWeight } from './constants.ts';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -304,7 +305,7 @@ export function computeRegionalCompetition(
       (civ.wonderBuilt ? 12 : 0) +
       (civ.regionalTrophies ?? 0) * 6 +
       envoyPrestigeBonus +
-      civ.era * 3.5;
+      eraWeight(civ.era) * 3.5;
     const compScore = clamp(
       Math.round(22 + taxPull + lvScore - smogDrag + transitScore + eduScore + healthScore + wonderScore),
       8,
@@ -369,7 +370,7 @@ export function computeRegionalCompetition(
         -8,
         10
       );
-      const tourismEdgeGold = ((tourismSharePct - equalShare) / 10) * (1.1 + civ.era * 0.35);
+      const tourismEdgeGold = ((tourismSharePct - equalShare) / 10) * (1.1 + eraWeight(civ.era) * 0.35);
       const poachGold = poachedWorkersDelta * 0.42;
       const compactGold = compactBonusCount * 1.6;
       const embargoLoss = embargoPenaltyCount * 1.8;
@@ -407,7 +408,7 @@ function computeBidIncrementForCiv(
     const clean = Math.max(0, 45 - (sys?.avgPollution ?? 15));
     const transit = sys?.transitPct ?? 0;
     return (
-      Math.max(3, Math.round(lv * 0.14 + clean * 0.12 + transit * 0.1 + civ.era * 2)) +
+      Math.max(3, Math.round(lv * 0.14 + clean * 0.12 + transit * 0.1 + eraWeight(civ.era) * 2)) +
       envoyPrestigeBonus
     );
   }
@@ -418,7 +419,7 @@ function computeBidIncrementForCiv(
       (r) => r.active && (r.fromCivId === civ.id || r.toCivId === civ.id)
     ).length;
     return (
-      Math.max(3, Math.round(4 + portGold * 0.45 + ferries * 4 + routes * 3 + civ.era * 1.5)) +
+      Math.max(3, Math.round(4 + portGold * 0.45 + ferries * 4 + routes * 3 + eraWeight(civ.era) * 1.5)) +
       envoyPrestigeBonus
     );
   }
@@ -427,7 +428,7 @@ function computeBidIncrementForCiv(
   return (
     Math.max(
       3,
-      Math.round(edu * 0.18 + offices * 2.5 + Math.min(12, civ.knowledge * 0.04) + civ.era * 2)
+      Math.round(edu * 0.18 + offices * 2.5 + Math.min(12, civ.knowledge * 0.04) + eraWeight(civ.era) * 2)
     ) + envoyPrestigeBonus
   );
 }

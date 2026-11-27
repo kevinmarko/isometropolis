@@ -10,7 +10,7 @@ function arena(): WorldState {
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.getChosenCiv();
-  civ.era = 5;
+  civ.era = 3;
   for (let y = 30; y < 60; y++) {
     for (let x = 30; x < 60; x++) {
       const t = w.tiles[y][x];

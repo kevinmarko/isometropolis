@@ -151,7 +151,7 @@ describe('Real Diplomacy, Trust, Border Pollution Embargoes & Regional Competiti
 
     // Make chosen a low-tax, high-appeal magnet while rivals impose punitive 16% taxes
     chosen.taxRate = 5;
-    chosen.era = 4;
+    chosen.era = 3;
     chosen.wonderBuilt = true;
     chosen.health = 95;
     for (const r of rivals) {
@@ -179,7 +179,7 @@ describe('Real Diplomacy, Trust, Border Pollution Embargoes & Regional Competiti
     const world = new WorldState();
     world.infiniteMana = false;
     const chosen = world.getChosenCiv();
-    chosen.era = 3;
+    chosen.era = 2;
     chosen.gold = 300;
     world.faith = 120;
     world.totalTicks = 18; // Multiple of 18 opens a Regional Summit Bid

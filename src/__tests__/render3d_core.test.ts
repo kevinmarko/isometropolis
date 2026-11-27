@@ -78,7 +78,7 @@ function clearFlatGrass(world: WorldState, elev: 0 | 1 | 2 | 3 | 4 = 1): void {
       t.zone = 'none';
       t.zoneDensity = 1;
       t.structure = 'none';
-      t.structureEra = 4;
+      t.structureEra = 3;
       t.level = 1;
       t.hp = 0;
       t.maxHp = 0;
@@ -195,7 +195,7 @@ function setStruct(world: WorldState, x: number, y: number, st: StructureType): 
   const t = world.tiles[y][x];
   t.structure = st;
   t.ownerCivId = 1;
-  t.structureEra = 4;
+  t.structureEra = 3;
   t.maxHp = STRUCTURE_DEFS[st].maxHp;
   t.hp = t.maxHp;
   t.buildProgress = 100;

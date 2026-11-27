@@ -83,7 +83,7 @@ export const BUSINESS_DEAL_DEFS: Record<BusinessDealId, BusinessDealDef> = {
     pollDelta: 3,
     crimeDelta: 14,
     transitBoost: 0,
-    minEra: 3,
+    minEra: 2,
   },
   waste_to_energy: {
     id: 'waste_to_energy',
@@ -98,7 +98,7 @@ export const BUSINESS_DEAL_DEFS: Record<BusinessDealId, BusinessDealDef> = {
     pollDelta: 10,
     crimeDelta: 0,
     transitBoost: 0,
-    minEra: 3,
+    minEra: 2,
   },
   toll_bridge_charter: {
     id: 'toll_bridge_charter',
