@@ -87,7 +87,9 @@ function walk(tiles: Tile[][]): Omit<CensusEntry, 'dirtyVersion' | 'totalTicks' 
         candidates.push(t);
         if (st === 'drawbridge') drawbridges.push(t);
       }
-      if (t.blockaded && st !== 'dock' && st !== 'cargo_seaport') staleBlockaded.push(t);
+      if (t.blockaded && st !== 'dock' && st !== 'cargo_seaport' && st !== 'ferry_terminal') {
+        staleBlockaded.push(t);
+      }
       if (t.drawbridgeOpen && st !== 'drawbridge') staleOpenBridges.push(t);
     }
   }

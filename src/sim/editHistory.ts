@@ -27,12 +27,13 @@ const DERIVED_TILE_KEYS: ReadonlySet<string> = new Set([
   'educationAccess',
   'roadWithin4',
   'noiseLevel',
+  'eventSurgeLoad',
 ]);
 
 /** Civ stockpiles an edit spends or refunds; undo hands back the difference, not the old total. */
 const CIV_STOCK_KEYS = ['gold', 'stone', 'wood', 'food'] as const;
-/** Civ fields an edit can set outright (placing a town hall, a rally banner, a muster stance). */
-const CIV_STATE_KEYS = ['capital', 'cities', 'rallyPoint', 'militaryStance'] as const;
+/** Civ fields an edit can set outright (placing a town hall, a rally banner, a muster stance, or excavating/unslotting relics). */
+const CIV_STATE_KEYS = ['capital', 'cities', 'rallyPoint', 'militaryStance', 'archaeology'] as const;
 
 type CivStockKey = (typeof CIV_STOCK_KEYS)[number];
 type CivStateKey = (typeof CIV_STATE_KEYS)[number];

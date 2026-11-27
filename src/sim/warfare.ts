@@ -1,4 +1,5 @@
 import { recalculateTerritories } from './civAi.ts';
+import { recomputeCurationState, unslotArtifactsAtAnchor } from './tourism.ts';
 import {
   STRUCTURE_DEFS,
   WAR_RELIC_DEFS,
@@ -461,6 +462,12 @@ export function annexVassal(
       const t = ctx.tiles[y][x];
       if (t.ownerCivId === vassalId) {
         t.ownerCivId = suzerainId;
+        if (
+          (t.structure === 'museum' || t.structure === 'cathedral') &&
+          (!isMultiTile(t) || isMultiTilePrimary(t))
+        ) {
+          unslotArtifactsAtAnchor(ctx, vassalId, t.x, t.y);
+        }
         if (t.structure === 'town_hall') {
           suzerain.cities.push({ x, y });
         }
@@ -483,6 +490,7 @@ export function annexVassal(
   vassal.cities = [];
   vassal.population = 0;
   vassal.residents = 0;
+  recomputeCurationState(ctx, vassal, []);
 
   recalculateTerritories(ctx);
   ctx.recalculatePopAndCap();
@@ -539,6 +547,8 @@ export function handleStructureDefeatedInCombat(
   if (t.structure === 'wall' || t.structure === 'gate') {
     t.structure = 'ruins';
     t.breached = true;
+    t.excavated = true;
+    t.ruinArtifactSeed = undefined;
     t.hp = STRUCTURE_DEFS.ruins.maxHp;
     t.maxHp = STRUCTURE_DEFS.ruins.maxHp;
     t.buildProgress = 100;
@@ -635,7 +645,18 @@ export function handleStructureDefeatedInCombat(
                 const mt = ctx.tiles[my][mx];
                 if (mt.ownerCivId === defender.id) {
                   mt.ownerCivId = attacker.id;
-                  if (mt.structure === 'cargo_seaport' || mt.structure === 'dock') {
+                  if (
+                    sx === 0 &&
+                    sy === 0 &&
+                    (mt.structure === 'museum' || mt.structure === 'cathedral')
+                  ) {
+                    unslotArtifactsAtAnchor(ctx, defender.id, nt.multiTileOrigin.x, nt.multiTileOrigin.y);
+                  }
+                  if (
+                    mt.structure === 'cargo_seaport' ||
+                    mt.structure === 'dock' ||
+                    mt.structure === 'ferry_terminal'
+                  ) {
                     mt.blockaded = false;
                   }
                   if (mt.structure === 'wonder') {
@@ -649,7 +670,14 @@ export function handleStructureDefeatedInCombat(
           }
 
           nt.ownerCivId = attacker.id;
-          if (nt.structure === 'dock' || nt.structure === 'cargo_seaport') {
+          if (nt.structure === 'museum' || nt.structure === 'cathedral') {
+            unslotArtifactsAtAnchor(ctx, defender.id, nt.x, nt.y);
+          }
+          if (
+            nt.structure === 'dock' ||
+            nt.structure === 'cargo_seaport' ||
+            nt.structure === 'ferry_terminal'
+          ) {
             nt.blockaded = false;
           }
           if (nt.structure === 'wonder') {
@@ -676,6 +704,7 @@ export function handleStructureDefeatedInCombat(
       if (defender.cities.length === 0) {
         defender.isAlive = false;
         defender.vassalOf = null;
+        recomputeCurationState(ctx, defender, []);
       }
 
       recalculateTerritories(ctx);
@@ -750,7 +779,7 @@ export function handleStructureDefeatedInCombat(
     }
   }
 
-  if (t.structure === 'cargo_seaport' || t.structure === 'dock') {
+  if (t.structure === 'cargo_seaport' || t.structure === 'dock' || t.structure === 'ferry_terminal') {
     const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
     const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;
     const { w: mw, h: mh } = getMultiTileSize(t);
@@ -775,6 +804,7 @@ export function handleStructureDefeatedInCombat(
 export interface NavalBlockadeReport {
   blockadedDocksByCiv: Map<number, Coord[]>;
   blockadedSeaportsByCiv: Map<number, Coord[]>;
+  blockadedFerriesByCiv?: Map<number, Coord[]>;
   fullyBlockadedCivs: Set<number>;
 }
 
@@ -782,9 +812,23 @@ function addPortStructure(
   t: Tile,
   docksByCiv: Map<number, Tile[]>,
   seaportsByCiv: Map<number, Tile[]>,
+  ferriesByCiv: Map<number, Tile[]>,
   seaFortsByCiv: Map<number, Tile[]>
 ): void {
-  if (t.ownerCivId === null || t.buildProgress < 100) return;
+  if (t.structure === 'ferry_terminal') {
+    if (t.ownerCivId === null || t.buildProgress < 80) {
+      if (t.blockaded) t.blockaded = false;
+      return;
+    }
+    const arr = ferriesByCiv.get(t.ownerCivId) ?? [];
+    arr.push(t);
+    ferriesByCiv.set(t.ownerCivId, arr);
+    return;
+  }
+  if (t.ownerCivId === null || t.buildProgress < 100) {
+    if (t.blockaded) t.blockaded = false;
+    return;
+  }
   if (t.structure === 'dock') {
     const arr = docksByCiv.get(t.ownerCivId) ?? [];
     arr.push(t);
@@ -804,12 +848,13 @@ function addPortStructure(
  * Re-evaluates every port's blockade from the live ship positions and writes `Tile.blockaded`.
  *
  * Without `census` it walks the whole map (macro tick, tests). With one (the per-frame call in stepUnitsRealtime) it
- * only looks at the census tiles: every tile that can be a dock, seaport or sea fort, or that carries a leftover
- * `blockaded` flag, is in it (see structureCensus.ts), so the ports it sees are the ones a full walk would see.
+ * only looks at the census tiles: every tile that can be a dock, seaport, ferry terminal or sea fort, or that carries
+ * a leftover `blockaded` flag, is in it (see structureCensus.ts), so the ports it sees are the ones a full walk would see.
  */
 export function evaluateNavalBlockades(ctx: WorldContext, census?: StructureCensus): NavalBlockadeReport {
   const docksByCiv = new Map<number, Tile[]>();
   const seaportsByCiv = new Map<number, Tile[]>();
+  const ferriesByCiv = new Map<number, Tile[]>();
   const seaFortsByCiv = new Map<number, Tile[]>();
   const warshipsByCiv = new Map<number, UnitAgent[]>();
   const navalThreats: UnitAgent[] = [];
@@ -826,40 +871,50 @@ export function evaluateNavalBlockades(ctx: WorldContext, census?: StructureCens
     }
   }
 
+  const isBlockadablePort = (st: StructureType): boolean =>
+    st === 'dock' || st === 'cargo_seaport' || st === 'ferry_terminal';
+
   if (census) {
     for (const t of census.staleBlockaded) {
-      if (t.blockaded && t.structure !== 'dock' && t.structure !== 'cargo_seaport') t.blockaded = false;
+      if (t.blockaded && !isBlockadablePort(t.structure)) t.blockaded = false;
     }
     for (const t of census.candidates) {
-      if (t.structure !== 'dock' && t.structure !== 'cargo_seaport') {
+      if (!isBlockadablePort(t.structure)) {
         if (t.blockaded) t.blockaded = false;
       }
-      addPortStructure(t, docksByCiv, seaportsByCiv, seaFortsByCiv);
+      addPortStructure(t, docksByCiv, seaportsByCiv, ferriesByCiv, seaFortsByCiv);
     }
   } else {
     for (let y = 0; y < MAP_SIZE; y++) {
       for (let x = 0; x < MAP_SIZE; x++) {
         const t = ctx.tiles[y][x];
-        if (t.structure !== 'dock' && t.structure !== 'cargo_seaport') {
+        if (!isBlockadablePort(t.structure)) {
           if (t.blockaded) t.blockaded = false;
         }
-        addPortStructure(t, docksByCiv, seaportsByCiv, seaFortsByCiv);
+        addPortStructure(t, docksByCiv, seaportsByCiv, ferriesByCiv, seaFortsByCiv);
       }
     }
   }
 
   const blockadedDocksByCiv = new Map<number, Coord[]>();
   const blockadedSeaportsByCiv = new Map<number, Coord[]>();
+  const blockadedFerriesByCiv = new Map<number, Coord[]>();
   const fullyBlockadedCivs = new Set<number>();
 
-  const allPortCivs = new Set<number>([...docksByCiv.keys(), ...seaportsByCiv.keys()]);
+  const allPortCivs = new Set<number>([
+    ...docksByCiv.keys(),
+    ...seaportsByCiv.keys(),
+    ...ferriesByCiv.keys(),
+  ]);
   for (const civId of allPortCivs) {
     const docks = docksByCiv.get(civId) ?? [];
     const seaports = seaportsByCiv.get(civId) ?? [];
+    const ferries = ferriesByCiv.get(civId) ?? [];
     const forts = seaFortsByCiv.get(civId) ?? [];
     const friendlyShips = warshipsByCiv.get(civId) ?? [];
     const blockedDockCoords: Coord[] = [];
     const blockedSeaportCoords: Coord[] = [];
+    const blockedFerryCoords: Coord[] = [];
 
     for (const dock of docks) {
       const dx = dock.x + 0.5;
@@ -878,6 +933,26 @@ export function evaluateNavalBlockades(ctx: WorldContext, census?: StructureCens
       dock.blockaded = !hasLocalEscort;
       if (dock.blockaded) {
         blockedDockCoords.push({ x: dock.x, y: dock.y });
+      }
+    }
+
+    for (const ferry of ferries) {
+      const fx = ferry.x + 0.5;
+      const fy = ferry.y + 0.5;
+      const hasHostileFleet = navalThreats.some(
+        (th) => isHostileUnit(ctx, civId, th) && Math.hypot(th.x - fx, th.y - fy) <= 6.5
+      );
+      if (!hasHostileFleet) {
+        ferry.blockaded = false;
+        continue;
+      }
+      const hasLocalEscort =
+        forts.some((f) => Math.hypot(f.x + 0.5 - fx, f.y + 0.5 - fy) <= 8.0) ||
+        friendlyShips.some((s) => Math.hypot(s.x - fx, s.y - fy) <= 6.5);
+
+      ferry.blockaded = !hasLocalEscort;
+      if (ferry.blockaded) {
+        blockedFerryCoords.push({ x: ferry.x, y: ferry.y });
       }
     }
 
@@ -914,6 +989,9 @@ export function evaluateNavalBlockades(ctx: WorldContext, census?: StructureCens
     if (blockedSeaportCoords.length > 0) {
       blockadedSeaportsByCiv.set(civId, blockedSeaportCoords);
     }
+    if (blockedFerryCoords.length > 0) {
+      blockadedFerriesByCiv.set(civId, blockedFerryCoords);
+    }
     const totalPorts = docks.length + seaports.length;
     const totalBlocked = blockedDockCoords.length + blockedSeaportCoords.length;
     if (totalPorts > 0 && totalBlocked >= totalPorts) {
@@ -921,7 +999,12 @@ export function evaluateNavalBlockades(ctx: WorldContext, census?: StructureCens
     }
   }
 
-  return { blockadedDocksByCiv, blockadedSeaportsByCiv, fullyBlockadedCivs };
+  return {
+    blockadedDocksByCiv,
+    blockadedSeaportsByCiv,
+    blockadedFerriesByCiv,
+    fullyBlockadedCivs,
+  };
 }
 
 function addSupplyHubTile(t: Tile, x: number, y: number, hubs: Map<number, Coord[]>): void {
@@ -936,7 +1019,7 @@ function addSupplyHubTile(t: Tile, x: number, y: number, hubs: Map<number, Coord
     t.structure === 'granary' ||
     t.structure === 'train_station' ||
     t.structure === 'airdock' ||
-    t.structure === 'ferry_terminal' ||
+    (t.structure === 'ferry_terminal' && !t.blockaded) ||
     (t.structure === 'dock' && !t.blockaded) ||
     (t.structure === 'cargo_seaport' && !t.blockaded)
   ) {

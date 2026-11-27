@@ -14,6 +14,7 @@
  * streets, with four ramps (two per end). It never routes a deck over a building.
  */
 import { STRUCTURE_DEFS, getEffectiveRoadStyle, eraWeight } from './constants.ts';
+import { excavateRuinsTile } from './tourism.ts';
 import type { CardinalDir8, Civilization, Coord, EraId, Tile, WorldContext } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
 
@@ -72,8 +73,13 @@ export function stampHighwayRamp(
   connectDir: CardinalDir8,
   civId: number,
   era: EraId,
-  markDirty?: (x: number, y: number) => void
+  markDirty?: (x: number, y: number) => void,
+  ctx?: WorldContext
 ): void {
+  if (t.structure === 'ruins' && !t.excavated && ctx) {
+    const civ = ctx.getCiv(civId);
+    if (civ) excavateRuinsTile(ctx, civ, t);
+  }
   if (t.terrain === 'forest') t.terrain = 'grass';
   const def = STRUCTURE_DEFS.highway_ramp;
   t.ownerCivId = civId;
@@ -86,6 +92,7 @@ export function stampHighwayRamp(
   t.zone = 'none';
   t.resourceNode = 'none';
   t.resourceAmount = 0;
+  t.ruinArtifactSeed = undefined;
   t.multiTileOrigin = null;
   t.multiTileSize = null;
   t.elevatedDeck = { kind: 'highway', isRamp: true, rampConnectDir: connectDir };

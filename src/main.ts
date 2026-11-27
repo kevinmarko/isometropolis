@@ -1129,6 +1129,34 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     sound.playClick();
     return;
   }
+  if (action === 'curate-here') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
+      const chosen = state.getChosenCiv();
+      const arch = chosen.archaeology;
+      const anchor = state.tiles[ty]?.[tx];
+      const ax = anchor?.multiTileOrigin?.x ?? tx;
+      const ay = anchor?.multiTileOrigin?.y ?? ty;
+      const unslotted = (arch?.artifacts ?? []).filter((a) => !a.slottedAt);
+      const slottedHere = (arch?.artifacts ?? []).filter(
+        (a) => a.slottedAt && a.slottedAt.x === ax && a.slottedAt.y === ay
+      );
+      const preferredTheme = slottedHere[0]?.theme;
+      const pick =
+        (preferredTheme ? unslotted.find((a) => a.theme === preferredTheme) : undefined) ??
+        unslotted[0];
+      if (pick && state.slotArtifact(chosen.id, pick.id, ax, ay)) {
+        hasUnsavedChanges = true;
+        hud.updateMetrics(state, true);
+        refreshInspector();
+        hud.announce(`Exhibited ${pick.name} at (${ax}, ${ay})`);
+        sound.playBlessing();
+      }
+    }
+    return;
+  }
   if (action === 'quick-muster') {
     const wrap = btn.closest<HTMLElement>('[data-tile-x]');
     const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;

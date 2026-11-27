@@ -80,6 +80,7 @@ import {
   ENVOY_MISSION_ORDER,
 } from '../sim/envoysAndCharters.ts';
 import { SCENARIO_DEFS, SCENARIO_ORDER, scenarioDurationLabel } from '../sim/scenarios.ts';
+import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
   CALENDAR_DEFAULTS,
   HISTORY_SAMPLE_TICKS,
@@ -137,6 +138,7 @@ import type {
   TaxPolicy,
 } from '../types.ts';
 import {
+  ArtifactTheme,
   BridgeKind,
   BusinessDealId,
   CityOrdinanceId,
@@ -158,6 +160,7 @@ import {
   MunicipalBond,
   RelationState,
   ScenarioId,
+  StaffingBottleneckStructure,
   ToolId,
   TransitLine,
   TransitMode,
@@ -165,8 +168,55 @@ import {
 } from '../types.ts';
 import { closeTopLayer } from './a11yFallbacks.ts';
 
-function esc(str: string): string {
-  return str
+function formatArtifactThemeLabel(theme: ArtifactTheme | string): string {
+  switch (theme) {
+    case 'ancient_solar':
+      return 'Ancient Solar';
+    case 'sunken_maritime':
+      return 'Sunken Maritime';
+    case 'arcane_astral':
+      return 'Arcane Astral';
+    case 'imperial_civic':
+      return 'Imperial Civic';
+    default:
+      return String(theme ?? 'Unknown');
+  }
+}
+
+function formatBottleneckStructureLabel(s: StaffingBottleneckStructure | string): string {
+  switch (s) {
+    case 'office_tower':
+      return 'Office Tower';
+    case 'mage_tower':
+      return 'Mage Tower';
+    case 'botanical_dome':
+      return 'Biodome';
+    case 'spaceport':
+      return 'Spaceport';
+    default:
+      return String(s ?? 'Unknown');
+  }
+}
+
+function formatMigrationDriverLabel(driver: string): string {
+  switch (driver) {
+    case 'high_tax':
+      return '⚠️ High Taxes';
+    case 'smog':
+      return '⚠️ Industrial Smog';
+    case 'housing_squeeze':
+      return '⚠️ Housing Squeeze';
+    case 'high_livability':
+      return '✨ High Livability';
+    case 'university_magnet':
+      return '🎓 University Magnet';
+    default:
+      return driver;
+  }
+}
+
+function esc(str: unknown): string {
+  return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -244,9 +294,13 @@ export class ModalsController {
   private cityRegionalBody = document.getElementById('city-regional-body');
   private cityTransitBody = document.getElementById('city-transit-manager-body');
   private cityFinanceBody = document.getElementById('city-finance-body');
+  private cityWorkforceBody = document.getElementById('city-workforce-body');
+  private cityTourismBody = document.getElementById('city-tourism-curation-body');
   private districtThemeSelect = document.getElementById('city-district-theme') as HTMLSelectElement | null;
   private visibleHistorySeries = new Set<string>(['pop', 'gold', 'lv', 'poll', 'transit']);
   private lastHistorySamples: HistorySample[] = [];
+  private handledCurationEvents = new WeakSet<Event>();
+  private boundCurationContainers = new WeakSet<object>();
 
   private dilemmaDialog = document.getElementById('dilemma-dialog') as HTMLDialogElement | null;
   private dilemmaForm = document.getElementById('dilemma-form') as HTMLFormElement | null;
@@ -333,6 +387,11 @@ export class ModalsController {
       this.renderCityHall();
       this.deps.onStateMutated(`Created district "${d.name}".`, 'place');
     });
+
+    if (this.cityTourismBody && typeof this.cityTourismBody.addEventListener === 'function') {
+      this.cityTourismBody.addEventListener('click', this.handleCurationClick);
+      this.boundCurationContainers.add(this.cityTourismBody);
+    }
 
     this.cityTransitBody?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-transit-op]');
@@ -575,6 +634,8 @@ export class ModalsController {
     this.cityDialog.addEventListener('click', (e) => {
       const target = e.target as HTMLElement | null;
       if (!target || typeof target.closest !== 'function') return;
+
+      if (this.handleCurationClick(e)) return;
 
       const emergBtn = target.closest<HTMLButtonElement>('button[data-emergency-mode]');
       if (emergBtn?.dataset.emergencyMode) {
@@ -1013,7 +1074,9 @@ export class ModalsController {
         : attract.unemployed >= 8
           ? `${attract.unemployed} need work`
           : 'balanced';
-    this.valEmployment.textContent = `${sys.workforce} workers / ${sys.jobsAvailable} jobs (${jobBalanceTxt})`;
+    const wf = chosen.workforce ?? sys.workforceTiers;
+    const tierSuffix = wf ? ` · ${wf.laborers}L/${wf.artisans}A/${wf.scholarsEngineers}S` : '';
+    this.valEmployment.textContent = `${sys.workforce} workers / ${sys.jobsAvailable} jobs (${jobBalanceTxt}${tierSuffix})`;
 
     this.progSupply.value = Math.min(100, sys.supplyChainPct);
     this.valSupply.textContent = `${sys.supplyChainPct}% (×${sys.retailMult.toFixed(2)})`;
@@ -1031,12 +1094,15 @@ export class ModalsController {
     this.valLandval.textContent = `${sys.avgLandValue} LV · ${sys.avgPollution} smog`;
 
     this.progEducation.value = Math.min(100, sys.educationLevel);
-    this.valEducation.textContent = `${sys.educationLevel}% Edu (${sys.officeCount} off.)`;
+    const eduSuffix = wf ? ` · ${wf.artisanSharePct}% Art · ${wf.scholarSharePct}% Sch` : '';
+    this.valEducation.textContent = `${sys.educationLevel}% Edu (${sys.officeCount} off.${eduSuffix})`;
 
     this.progTransit.value = Math.min(100, sys.transitPct);
     this.valTransit.textContent = `${sys.transitPct}% Transit · ${sys.servicePct}% Svc`;
 
     this.renderGridPrioritySection(state, chosen, sys);
+    this.renderCityWorkforceSection(state, chosen, sys);
+    this.renderCityTourismCurationSection(state, chosen, sys);
 
     if (this.cityTransitBody) {
       const cStats = chosen.commuteStats ?? state.commuteStatsByCiv.get(chosen.id);
@@ -1102,7 +1168,7 @@ export class ModalsController {
                 return `<div class="regional-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                     <strong><span class="civ-dot" style="background:${lineCol}"></span>${TRANSIT_MODE_ICON[l.mode] ?? ''} ${esc(label)}</strong>
-                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders · ${l.peakLoadPct ?? 0}% load${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}</span>
+                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}</span>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                     <button type="button" class="mini-btn" data-transit-op="fleet-down" data-line-id="${esc(l.id)}" title="Decrease fleet">− Fleet</button>
@@ -1222,6 +1288,8 @@ export class ModalsController {
       const powerLoadPct = sys.powerLoadPct ?? 0;
       const compMap = computeRegionalCompetition(state);
       const rComp = compMap.get(chosen.id) ?? chosen.regionalCompetition;
+      const tourReg = chosen.tourism ?? sys.tourism;
+      const migReg = chosen.migration ?? sys.migration;
       const poachTxt = rComp
         ? rComp.poachedWorkersDelta > 0
           ? `+${rComp.poachedWorkersDelta} attracted`
@@ -1264,7 +1332,8 @@ export class ModalsController {
           <div class="regional-card">
             <strong>🏆 Regional Competition &amp; Tourism</strong>
             <div class="insp-k">Rank: <strong>#${rComp?.rank ?? 1}</strong> (Score ${rComp?.competitivenessScore ?? 50}) · Trophies: <strong>${chosen.regionalTrophies ?? 0}</strong></div>
-            <div class="insp-k">Visitor Share: <strong>${rComp?.tourismSharePct ?? 25}%</strong> · Commuter Poaching: <strong>${esc(poachTxt)}</strong></div>
+            <div class="insp-k">Visitor Share: <strong>${rComp?.tourismSharePct ?? 25}%</strong> · Tourists: <strong>${tourReg?.visitorsTotal ?? 0}</strong> (+${(tourReg?.totalTourismGold ?? 0).toFixed(1)}🪙/t)</div>
+            <div class="insp-k">Commuter Poaching: <strong>${esc(poachTxt)}</strong> · Talent Flow: <strong>${(migReg?.netSkilledDelta ?? 0) >= 0 ? '+' : ''}${migReg?.netSkilledDelta ?? 0}</strong></div>
             <div class="insp-k">Competition Net: <strong>${(rComp?.competitionGoldPerTick ?? 0) >= 0 ? '+' : ''}${(rComp?.competitionGoldPerTick ?? 0).toFixed(1)}🪙/t</strong> · Border Smog Sent/Rcvd: <strong>${rComp?.transboundarySmogSent ?? 0} / ${rComp?.transboundarySmogReceived ?? 0}</strong></div>
           </div>
         </div>
@@ -1360,6 +1429,11 @@ export class ModalsController {
         const hpChecked = activeDist.policies?.historicPreservation ? 'checked' : '';
         const izChecked = activeDist.policies?.inclusionaryZoning ? 'checked' : '';
         const canAffordRenew = state.infiniteMana || chosen.gold >= DISTRICT_RENEWAL_GRANT_GOLD_COST;
+        const demoBox = chosen.demographics ?? sys.demographics;
+        const distCohort = demoBox?.districtCohorts?.find((dc) => dc.districtId === activeDist.id);
+        const cohortBoxHtml = distCohort
+          ? `<div class="insp-k" style="margin-top:3px;">Cohorts: <strong>Avg ${distCohort.avgCohortAgeYears}y</strong> · ${distCohort.seniorSharePct}% Seniors (Care ×${distCohort.seniorCareDemandFactor.toFixed(2)} · School ×${distCohort.schoolDemandFactor.toFixed(2)}) · 🏥${distCohort.hospitalAccessPct}% 🌳${distCohort.parkAccessPct}% 🚌${distCohort.transitAccessPct}%</div>`
+          : '';
         neighBox.innerHTML = `
           <div class="regional-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1369,6 +1443,7 @@ export class ModalsController {
             <div class="insp-k" style="margin-top:4px;">
               Heritage: <strong>${distNeigh?.heritageScore ?? 0}/100</strong> (${distNeigh?.historicLotCount ?? 0} historic · ×${(distNeigh?.tourismHeritageMult ?? 1).toFixed(2)} tourism) · Affordability: <strong>${distNeigh?.affordabilityPct ?? 75}%</strong> (×${(distNeigh?.laborStaffingMult ?? 1).toFixed(2)} labor) · Blight: <strong>${distNeigh?.blightPct ?? 0}%</strong>
             </div>
+            ${cohortBoxHtml}
             <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;">
               <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
                 <input type="checkbox" data-district-policy-w3="historicPreservation" ${hpChecked} />
@@ -1395,6 +1470,329 @@ export class ModalsController {
         </tr>`
       )
       .join('');
+  }
+
+  private handleCurationClick = (e: Event): boolean => {
+    if (this.handledCurationEvents.has(e)) return false;
+    const target = e.target as HTMLElement | null;
+    if (!target || typeof target.closest !== 'function') return false;
+
+    const autoBtn = target.closest<HTMLButtonElement>('button[data-curation-auto]');
+    if (autoBtn) {
+      this.handledCurationEvents.add(e);
+      const state = this.deps.getState();
+      const chosen = state.getChosenCiv();
+      const placed = state.autoCurateArtifacts(chosen.id);
+      this.renderCityHall();
+      this.deps.onStateMutated(
+        placed > 0
+          ? `Auto-curated ${placed} artifact(s) into Museums & Cathedrals.`
+          : 'No unslotted artifacts could be placed (need open Museum/Cathedral slots).',
+        placed > 0 ? 'blessing' : 'click'
+      );
+      return true;
+    }
+
+    const slotBtn = target.closest<HTMLButtonElement>('button[data-curation-slot]');
+    if (slotBtn) {
+      this.handledCurationEvents.add(e);
+      const artId = slotBtn.dataset?.curationSlot;
+      const rawX = slotBtn.dataset?.slotX;
+      const rawY = slotBtn.dataset?.slotY;
+      const sx = rawX !== undefined && rawX !== null && String(rawX).trim() !== '' ? Number(rawX) : Number.NaN;
+      const sy = rawY !== undefined && rawY !== null && String(rawY).trim() !== '' ? Number(rawY) : Number.NaN;
+      if (artId && Number.isInteger(sx) && Number.isInteger(sy)) {
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        if (state.slotArtifact(chosen.id, artId, sx, sy)) {
+          this.renderCityHall();
+          this.deps.onStateMutated('Artifact curated for exhibition.', 'blessing');
+        }
+      }
+      return true;
+    }
+
+    const unslotBtn = target.closest<HTMLButtonElement>('button[data-curation-unslot]');
+    if (unslotBtn) {
+      this.handledCurationEvents.add(e);
+      const artId = unslotBtn.dataset?.curationUnslot;
+      if (artId) {
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        if (state.unslotArtifact(chosen.id, artId)) {
+          this.renderCityHall();
+          this.deps.onStateMutated('Artifact returned to vault.', 'click');
+        }
+      }
+      return true;
+    }
+
+    const focusBtn = target.closest<HTMLButtonElement>('button[data-curation-focus-x]');
+    if (focusBtn) {
+      this.handledCurationEvents.add(e);
+      const fx = Number(focusBtn.dataset?.curationFocusX);
+      const fy = Number(focusBtn.dataset?.curationFocusY);
+      if (Number.isInteger(fx) && Number.isInteger(fy)) {
+        this.cityDialog?.close?.();
+        this.deps.focusTile({ x: fx, y: fy });
+      }
+      return true;
+    }
+
+    return false;
+  };
+
+  private renderCityWorkforceSection(
+    state: WorldState,
+    chosen = state.getChosenCiv(),
+    sys?: CitySystemsReport
+  ): void {
+    let body = (this.cityWorkforceBody ?? document.getElementById('city-workforce-body')) as HTMLElement | null;
+    if (!body && typeof document.createElement === 'function') {
+      const section = document.createElement('section');
+      section.id = 'city-workforce-section';
+      section.className = 'modal-section';
+      const inner = document.createElement('div');
+      inner.id = 'city-workforce-body';
+      if (typeof section.appendChild === 'function') {
+        section.appendChild(inner);
+        body = inner;
+      } else {
+        section.id = 'city-workforce-body';
+        body = section;
+      }
+      const gridSection = document.getElementById('city-grid-priority-section');
+      const transitSection = document.getElementById('city-transit-section');
+      if (gridSection?.parentElement) {
+        gridSection.parentElement.insertBefore(section, gridSection);
+      } else if (transitSection?.parentElement) {
+        transitSection.parentElement.insertBefore(section, transitSection);
+      } else {
+        const dlgBody =
+          typeof this.cityDialog?.querySelector === 'function'
+            ? this.cityDialog.querySelector('.dialog-body')
+            : null;
+        (dlgBody ?? this.cityDialog)?.appendChild?.(section);
+      }
+    }
+    if (!body) return;
+    this.cityWorkforceBody = body;
+
+    const wf = chosen.workforce ?? sys?.workforceTiers;
+    const demo = chosen.demographics ?? sys?.demographics;
+    const mig = chosen.migration ?? sys?.migration;
+    const activeBottlenecks = (wf?.staffingBottlenecks ?? []).filter((b) => b.buildingCount > 0);
+    const bottlenecksHtml =
+      activeBottlenecks.length > 0
+        ? activeBottlenecks
+            .map(
+              (b) =>
+                `<div class="insp-k">${esc(formatBottleneckStructureLabel(b.structure))} ×${b.buildingCount}: <strong>${Math.round(b.staffingRatio * 100)}%</strong> (Sch ${b.assignedScholars}/${b.requiredScholars} · Art ${b.assignedArtisans}/${b.requiredArtisans}) ${b.bottlenecked ? '⚠️' : '✅'}</div>`
+            )
+            .join('')
+        : '<div class="insp-k">No high-era complexes built yet (Office Tower, Mage Tower, Biodome, Spaceport).</div>';
+
+    const distCohortsHtml =
+      demo?.districtCohorts && demo.districtCohorts.length > 0
+        ? demo.districtCohorts
+            .slice(0, 4)
+            .map(
+              (dc) =>
+                `<div class="insp-k">${esc(dc.districtName)}: <strong>${dc.avgCohortAgeYears}y</strong> (${dc.seniorSharePct}% S · Care ×${dc.seniorCareDemandFactor.toFixed(2)} · 🏥${dc.hospitalAccessPct}% 🌳${dc.parkAccessPct}% 🚌${dc.transitAccessPct}%)</div>`
+            )
+            .join('')
+        : '';
+
+    const driversText =
+      mig && mig.drivers.length > 0
+        ? mig.drivers.map(formatMigrationDriverLabel).join(' · ')
+        : 'Balanced civic push/pull';
+    const netDelta = mig?.netSkilledDelta ?? 0;
+
+    body.innerHTML = `
+      <div class="regional-grid">
+        <div class="regional-card">
+          <strong>🛠️ 3-Tier Workforce Pipeline</strong>
+          <div class="insp-k">Laborers: <strong>${wf?.laborers ?? sys?.workforce ?? 0}</strong> · Artisans: <strong>${wf?.artisans ?? 0}/${wf?.artisanCapacity ?? 0}</strong> (${wf?.artisanSharePct ?? 0}%)</div>
+          <div class="insp-k">Scholars &amp; Engineers: <strong>${wf?.scholarsEngineers ?? 0}/${wf?.scholarCapacity ?? 0}</strong> (${wf?.scholarSharePct ?? 0}%)</div>
+          <div class="insp-k">High-Era Yield Mult: <strong>×${(wf?.highEraStaffingMult ?? 1).toFixed(2)}</strong> (Schools/Workshops → Artisans · Academies/Universities → Scholars)</div>
+        </div>
+        <div class="regional-card">
+          <strong>⚙️ High-Era Staffing Bottlenecks</strong>
+          ${bottlenecksHtml}
+        </div>
+        <div class="regional-card">
+          <strong>🧬 Generational Cohorts &amp; Pensions</strong>
+          <div class="insp-k">Youth: <strong>${demo?.youth ?? 0}</strong> (${demo?.youthSharePct ?? 28}%) · Working: <strong>${demo?.workingAge ?? 0}</strong> (${demo?.workingSharePct ?? 60}%) · Seniors: <strong>${demo?.seniors ?? 0}</strong> (${demo?.seniorSharePct ?? 12}%) · Avg <strong>${demo?.avgCohortAgeYears ?? 33}y</strong></div>
+          <div class="insp-k">Demand: School <strong>×${(demo?.schoolDemandFactor ?? 1).toFixed(2)}</strong> · Senior Care <strong>×${(demo?.seniorCareDemandFactor ?? 1).toFixed(2)}</strong> (🏥${demo?.hospitalAccessPct ?? 50}% 🌳${demo?.parkAccessPct ?? 50}% 🚌${demo?.transitAccessPct ?? 0}%)</div>
+          <div class="insp-k">Pensions: Treasury <strong>-${computeTreasuryPensionDrag(demo).toFixed(1)}🪙/t</strong> · Gross <strong>-${(demo?.pensionCostGold ?? 0).toFixed(1)}🪙/t</strong> (Payroll Net <strong>${(demo?.netPensionBalanceGold ?? 0) >= 0 ? '+' : ''}${(demo?.netPensionBalanceGold ?? 0).toFixed(1)}🪙/t</strong>)</div>
+          ${distCohortsHtml}
+        </div>
+        <div class="regional-card">
+          <strong>🧭 Brain Drain &amp; Talent Migration</strong>
+          <div class="insp-k">Net Skilled Flow: <strong>${netDelta >= 0 ? '+' : ''}${netDelta}</strong> (Inflow <strong>+${mig?.talentInflow ?? 0}</strong> · Brain Drain <strong>-${mig?.brainDrainOut ?? 0}</strong>)</div>
+          <div class="insp-k">Push Score: <strong>${mig?.pushScore ?? 0}</strong> · Pull Score: <strong>${mig?.pullScore ?? 0}</strong></div>
+          <div class="insp-k">Drivers: ${esc(driversText)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderCityTourismCurationSection(
+    state: WorldState,
+    chosen = state.getChosenCiv(),
+    sys?: CitySystemsReport
+  ): void {
+    let body = (this.cityTourismBody ?? document.getElementById('city-tourism-curation-body')) as HTMLElement | null;
+    if (!body && typeof document.createElement === 'function') {
+      const section = document.createElement('section');
+      section.id = 'city-tourism-curation-section';
+      section.className = 'modal-section';
+      const inner = document.createElement('div');
+      inner.id = 'city-tourism-curation-body';
+      if (typeof section.appendChild === 'function') {
+        section.appendChild(inner);
+        body = inner;
+      } else {
+        section.id = 'city-tourism-curation-body';
+        body = section;
+      }
+      const transitSection = document.getElementById('city-transit-section');
+      if (transitSection?.parentElement) {
+        transitSection.parentElement.insertBefore(section, transitSection);
+      } else {
+        const dlgBody =
+          typeof this.cityDialog?.querySelector === 'function'
+            ? this.cityDialog.querySelector('.dialog-body')
+            : null;
+        (dlgBody ?? this.cityDialog)?.appendChild?.(section);
+      }
+    }
+    if (!body) return;
+    this.cityTourismBody = body;
+    if (!this.boundCurationContainers.has(body) && typeof body.addEventListener === 'function') {
+      body.addEventListener('click', this.handleCurationClick);
+      this.boundCurationContainers.add(body);
+    }
+
+    const tour = chosen.tourism ?? sys?.tourism;
+    const arch = chosen.archaeology ?? sys?.archaeology;
+    const gw = tour?.arrivalsByGateway ?? { ferry: 0, grandCentral: 0, highway: 0, airdock: 0 };
+    const surges = tour?.activeEventSurges ?? [];
+    const surgeLinesHtml =
+      surges.length > 0
+        ? surges
+            .map((v) => {
+              const phaseLabel =
+                v.phase === 'post_event_surge'
+                  ? 'Post-Event Surge'
+                  : v.phase === 'event'
+                    ? 'Event Live'
+                    : 'Idle';
+              return `<div class="insp-k">${v.structure === 'stadium' ? '🏟️ Stadium' : '🎭 Opera House'} (${v.x},${v.y}): <strong>${phaseLabel}</strong> (${v.ticksRemaining}t · +${v.roadSurgeLoad}% road · +${v.transitRidershipBoost} transit)</div>`;
+            })
+            .join('')
+        : '<div class="insp-k">No active Stadium or Opera House event surges right now.</div>';
+
+    const artifacts = arch?.artifacts ?? [];
+    const artById = new Map(artifacts.map((a) => [a.id, a]));
+    const slots = arch?.slots ?? [];
+    const openSlots = slots.filter((s) => s.slottedArtifactIds.length < s.capacity);
+    const unslotted = artifacts.filter((a) => !a.slottedAt);
+
+    const slotsHtml =
+      slots.length > 0
+        ? slots
+            .map((s) => {
+              const title = s.structure === 'cathedral' ? '⛪ Cathedral' : '🏛️ Museum';
+              const itemsHtml =
+                s.slottedArtifactIds.length > 0
+                  ? s.slottedArtifactIds
+                      .map((id) => {
+                        const a = artById.get(id);
+                        const label = a ? `${a.name} (${formatArtifactThemeLabel(a.theme)})` : id;
+                        return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:3px;">
+                          <span class="insp-k">• ${esc(label)}</span>
+                          <button type="button" class="mini-btn" data-curation-unslot="${esc(id)}">Unslot</button>
+                        </div>`;
+                      })
+                      .join('')
+                  : '<div class="insp-k">Empty — slot uncovered artifacts below.</div>';
+              const setLabel =
+                s.setBonusActive && s.activeThemeSet
+                  ? `✨ ${formatArtifactThemeLabel(s.activeThemeSet)} Set Bonus (+${s.tourismBonus} Tour · +${s.loreBonus} Lore · +${s.faithBonus} Faith · +${s.lvBonus} LV)`
+                  : `Bonus: +${s.tourismBonus} Tour · +${s.loreBonus} Lore · +${s.faithBonus} Faith · +${s.lvBonus} LV`;
+              return `<div class="regional-card" style="${s.setBonusActive ? 'border-color:var(--gold);' : ''}">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <strong>${title} (${s.x},${s.y})</strong>
+                  <span style="display:inline-flex;align-items:center;gap:4px;">
+                    <span class="insp-k">${s.slottedArtifactIds.length}/${s.capacity}</span>
+                    <button type="button" class="mini-btn" data-curation-focus-x="${s.x}" data-curation-focus-y="${s.y}" title="Focus camera on landmark">🔍</button>
+                  </span>
+                </div>
+                <div class="insp-k">${esc(setLabel)}</div>
+                ${itemsHtml}
+              </div>`;
+            })
+            .join('')
+        : '<div class="insp-k">Build a Museum or Cathedral to exhibit uncovered archaeological relics.</div>';
+
+    const shownUnslotted = unslotted.slice(0, 12);
+    const hiddenUnslottedCount = Math.max(0, unslotted.length - shownUnslotted.length);
+    const unslottedHtml =
+      shownUnslotted.length > 0
+        ? shownUnslotted
+            .map((a) => {
+              const slotBtns =
+                openSlots.length > 0
+                  ? openSlots
+                      .map(
+                        (s) =>
+                          `<button type="button" class="mini-btn" data-curation-slot="${esc(a.id)}" data-slot-x="${s.x}" data-slot-y="${s.y}">Slot in ${s.structure === 'cathedral' ? 'Cathedral' : 'Museum'} (${s.x},${s.y})</button>`
+                      )
+                      .join('')
+                  : '<span class="insp-k">No open slots</span>';
+              return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                <span class="insp-k">🏺 <strong>${esc(a.name)}</strong> (${esc(formatArtifactThemeLabel(a.theme))} · ${a.source === 'tunnel' ? '🚇 Tunnel' : '🏚️ Ruins'})</span>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;">${slotBtns}</div>
+              </div>`;
+            })
+            .join('') +
+          (hiddenUnslottedCount > 0
+            ? `<div class="insp-k" style="margin-top:4px;">…plus ${hiddenUnslottedCount} more relic(s) in Vault (use ✨ Auto-Curate to slot best matches).</div>`
+            : '')
+        : artifacts.length > 0
+          ? '<div class="insp-k">All discovered artifacts are currently exhibited!</div>'
+          : '<div class="insp-k">Excavate ancient ruins or bore tunnels to uncover Relics &amp; Artifacts.</div>';
+
+    body.innerHTML = `
+      <div class="regional-grid">
+        <div class="regional-card">
+          <strong>🧳 Multi-Gateway Visitor Arrivals</strong>
+          <div class="insp-k">Visitors: <strong>${tour?.visitorsTotal ?? 0}</strong> · Appeal: <strong>${tour?.culturalAppealScore ?? 0}</strong> · Heritage Mult: <strong>×${(tour?.heritageBoostMult ?? 1).toFixed(2)}</strong></div>
+          <div class="insp-k">⛴️ Ferry: <strong>${gw.ferry}</strong> · 🚉 Grand Central: <strong>${gw.grandCentral}</strong> · 🛣️ Highway: <strong>${gw.highway}</strong> · 🎈 Airdock: <strong>${gw.airdock}</strong></div>
+        </div>
+        <div class="regional-card">
+          <strong>🌙 Leisure, Nightlife &amp; Event Surges</strong>
+          <div class="insp-k">Tourism Revenue: <strong>+${(tour?.totalTourismGold ?? 0).toFixed(1)}🪙/t</strong> (Leisure +${(tour?.leisureDistrictGold ?? 0).toFixed(1)} · Nightlife +${(tour?.nightlifeGold ?? 0).toFixed(1)})</div>
+          <div class="insp-k">Nightlife: <strong>${tour?.isNightlifeActive ? '🌙 Active' : '☀️ Daytime'}</strong> · Crime/Blight Damping: <strong>×${(tour?.crimeNightlifeDamping ?? 1).toFixed(2)}</strong></div>
+          <div class="insp-k">Event Transit Boost: <strong>+${tour?.eventTransitRidershipBoost ?? 0}</strong> riders · Surge Roads: <strong>${tour?.eventSurgeCongestionTiles ?? 0}</strong></div>
+          ${surgeLinesHtml}
+        </div>
+      </div>
+      <div class="regional-card" style="margin-top:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong>🏺 Archaeology &amp; Museum/Cathedral Curation (${artifacts.length} Relics · ${arch?.activeSetCount ?? 0} Set Bonus(es))</strong>
+          <button type="button" class="mini-btn" data-curation-auto="1" ${unslotted.length > 0 && openSlots.length > 0 ? '' : 'disabled'}>✨ Auto-Curate</button>
+        </div>
+        <div class="insp-k" style="margin-top:3px;">Active Curation Totals: +${arch?.totalTourismBonus ?? 0} Tourism · +${arch?.totalLoreBonus ?? 0} Lore · +${arch?.totalFaithBonus ?? 0} Faith</div>
+        <div class="regional-grid" style="margin-top:6px;">${slotsHtml}</div>
+        <div style="margin-top:6px;">
+          <strong class="insp-k">Discovered Vault (${unslotted.length} unslotted):</strong>
+          ${unslottedHtml}
+        </div>
+      </div>
+    `;
   }
 
   private renderGridPrioritySection(
@@ -2233,7 +2631,7 @@ export class ModalsController {
               const p = compMap.get(rciv.id);
               return `<div class="regional-card" style="${rciv.id === chosen.id ? 'border-color:var(--gold);' : ''}">
                 <strong>#${p?.rank ?? 1} <span style="color:${rciv.color}">${esc(rciv.name)}</span></strong>
-                <div class="insp-k">Score: <strong>${p?.competitivenessScore ?? 50}</strong> · Visitors: <strong>${p?.tourismSharePct ?? 25}%</strong> · Tax: <strong>${rciv.taxRate ?? 9}%</strong></div>
+                <div class="insp-k">Score: <strong>${p?.competitivenessScore ?? 50}</strong> · Visitors: <strong>${p?.tourismSharePct ?? 25}%</strong> (${rciv.tourism?.visitorsTotal ?? 0} tourists) · Scholars: <strong>${rciv.workforce?.scholarsEngineers ?? 0}</strong> · Tax: <strong>${rciv.taxRate ?? 9}%</strong></div>
                 <div class="insp-k">Commuter Poaching: <strong>${(p?.poachedWorkersDelta ?? 0) >= 0 ? '+' : ''}${p?.poachedWorkersDelta ?? 0}</strong> (${(p?.competitionGoldPerTick ?? 0) >= 0 ? '+' : ''}${(p?.competitionGoldPerTick ?? 0).toFixed(1)}🪙/t)</div>
               </div>`;
             })

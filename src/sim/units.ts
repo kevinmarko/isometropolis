@@ -20,6 +20,7 @@ import { getDeityModifiers } from './pantheon.ts';
 import { isNonHostileRelation } from './regional.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
+import { excavateRuinsTile } from './tourism.ts';
 import {
   awardWarRelicDrop,
   collectSupplyHubsByCiv,
@@ -1543,9 +1544,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               site.structure !== 'ferry_terminal'
             ) {
               const prevCiv = ctx.getCiv(site.ownerCivId);
+              if (site.structure === 'ruins' && !site.excavated) {
+                excavateRuinsTile(ctx, civ, site);
+              }
               site.ownerCivId = civ.id;
               if (site.structure === 'none' || site.structure === 'ruins') {
                 const shrineDef = STRUCTURE_DEFS.shrine;
+                site.ruinArtifactSeed = undefined;
                 site.structure = 'shrine';
                 site.structureEra = civ.era;
                 site.level = 1;

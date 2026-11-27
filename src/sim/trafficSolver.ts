@@ -13,6 +13,7 @@ import {
 } from '../types.ts';
 import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation, isDiagonalOverpass, overpassAxis } from './constants.ts';
 import { getNightModifiers } from './seasons.ts';
+import { isFerryLineOperational } from './tourism.ts';
 import {
   TransitLineEconomicsResult,
   evaluateTransitLineEconomics,
@@ -622,7 +623,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     if (nearbyStations === 0) {
       for (let li = 0; li < state.transitLines.length; li++) {
         const tl = state.transitLines[li];
-        if (tl.civId !== g.ownerCivId) continue;
+        if (tl.civId !== g.ownerCivId || (tl.mode === 'ferry' && !isFerryLineOperational(tiles, tl, state.civs))) {
+          continue;
+        }
         if (
           Math.hypot(tl.from.x - g.x, tl.from.y - g.y) <= 4.5 ||
           Math.hypot(tl.to.x - g.x, tl.to.y - g.y) <= 4.5 ||
@@ -649,7 +652,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       .sort((a, b) => b.jobs - a.jobs)
       .slice(0, 8);
 
-    const civLines = state.transitLines.filter((l) => l.civId === civ.id);
+    const civLines = state.transitLines.filter(
+      (l) => l.civId === civ.id && (l.mode !== 'ferry' || isFerryLineOperational(tiles, l, state.civs))
+    );
     const civActiveGarages = garageCoords.filter(
       (g) => g.ownerCivId === civ.id && (g.parkingOccupancyPct ?? 0) >= 35
     );
@@ -1087,7 +1092,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         }
 
         const cap = t.elevatedDeck?.kind === 'highway' ? 75 : getEffectiveRoadStyle(t) === 'avenue_4lane' ? 55 : 32;
-        const totalLoad = (t.trafficLoad ?? 0) * 0.45 + cVol * 0.65 + hVol * 0.3;
+        const totalLoad = (t.trafficLoad ?? 0) * 0.45 + cVol * 0.65 + hVol * 0.3 + (t.eventSurgeLoad ?? 0) * 0.65;
         const vcRatio = Number((totalLoad / cap).toFixed(2));
         const roundMult = t.structure === 'roundabout' ? 0.25 : getEffectiveRoadStyle(t) === 'one_way' ? 0.65 : 1.0;
         const delaySec = vcRatio > 0.72 ? Math.round(Math.min(90, Math.pow(vcRatio - 0.55, 2) * 34 * roundMult)) : 0;

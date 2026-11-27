@@ -3,6 +3,7 @@ import { evaluateCitySystems } from './citySystems.ts';
 import { computeCityAttractiveness } from './civAi.ts';
 import { ERA_DEFS, MAX_ERA } from './constants.ts';
 import { getActiveInvasion } from './warfare.ts';
+import { computeTreasuryPensionDrag } from './workforce.ts';
 import {
   WARFARE_PACING_DEFS,
   WORLD_TENSION_TIER_DEFS,
@@ -25,6 +26,10 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   let breachedWalls = 0;
   let firstHazard: { x: number; y: number } | undefined;
   let firstBlockade: { x: number; y: number } | undefined;
+  let firstBottleneckedSite: { x: number; y: number } | undefined;
+  let firstCulturalSite: { x: number; y: number } | undefined;
+  let firstRuinsSite: { x: number; y: number } | undefined;
+  let firstRuinsOwned = false;
 
   for (let y = 0; y < MAP_SIZE; y++) {
     for (let x = 0; x < MAP_SIZE; x++) {
@@ -36,6 +41,32 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
         if (t.structure === 'dock' && t.blockaded) {
           blockadedDocks++;
           if (!firstBlockade) firstBlockade = { x, y };
+        }
+      }
+      if (t.ownerCivId === chosen.id && t.buildProgress >= 80) {
+        if (
+          !firstBottleneckedSite &&
+          (t.structure === 'office_tower' ||
+            t.structure === 'mage_tower' ||
+            t.structure === 'botanical_dome' ||
+            t.structure === 'spaceport')
+        ) {
+          firstBottleneckedSite = { x, y };
+        }
+        if (
+          !firstCulturalSite &&
+          (t.structure === 'museum' ||
+            t.structure === 'cathedral' ||
+            t.structure === 'stadium' ||
+            t.structure === 'opera_house')
+        ) {
+          firstCulturalSite = { x, y };
+        }
+      }
+      if (t.structure === 'ruins' && !t.excavated && (t.ownerCivId === chosen.id || t.ownerCivId === null)) {
+        if (!firstRuinsSite || (t.ownerCivId === chosen.id && !firstRuinsOwned)) {
+          firstRuinsSite = { x, y };
+          firstRuinsOwned = t.ownerCivId === chosen.id;
         }
       }
       if (t.ownerCivId === chosen.id && t.structure === 'ruins' && t.breached) {
@@ -236,6 +267,167 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
         ]
       : ['Place an Outpost to re-establish civic administration and street conduction.'],
     focusTile: chosen.capital ?? undefined,
+  });
+
+  // 6. Dean Corvus (Workforce Pipeline, Brain Drain & Generational Cohorts)
+  const wf = chosen.workforce ?? sys?.workforceTiers;
+  const demo = chosen.demographics ?? sys?.demographics;
+  const mig = chosen.migration ?? sys?.migration;
+  const bottleneckLabels: Record<'office_tower' | 'mage_tower' | 'botanical_dome' | 'spaceport', string> = {
+    office_tower: 'Office Tower',
+    mage_tower: 'Mage Tower',
+    botanical_dome: 'Biodome',
+    spaceport: 'Spaceport',
+  };
+  const activeBottlenecks = (wf?.staffingBottlenecks ?? []).filter((b) => b.buildingCount > 0 && b.bottlenecked);
+  const minStaffingRatio =
+    activeBottlenecks.length > 0
+      ? Math.min(...activeBottlenecks.map((b) => b.staffingRatio))
+      : (wf?.highEraStaffingMult ?? 1);
+  const scholarDeficit = activeBottlenecks.reduce(
+    (sum, b) => sum + Math.max(0, b.requiredScholars - b.assignedScholars),
+    0
+  );
+  const artisanDeficit = activeBottlenecks.reduce(
+    (sum, b) => sum + Math.max(0, b.requiredArtisans - b.assignedArtisans),
+    0
+  );
+  const brainDrainActive = Boolean(
+    mig && (mig.netSkilledDelta < 0 || mig.brainDrainOut > 0 || mig.pushScore > mig.pullScore + 10)
+  );
+  const severeBrainDrain = Boolean(mig && (mig.netSkilledDelta <= -2 || mig.brainDrainOut >= 2));
+  const agingDistrict = (demo?.districtCohorts ?? [])
+    .filter(
+      (dc) =>
+        dc.population > 0 &&
+        dc.seniorCareDemandFactor >= 1.15 &&
+        (dc.hospitalAccessPct < 60 || dc.parkAccessPct < 60 || dc.transitAccessPct < 50)
+    )
+    .sort(
+      (a, b) =>
+        a.hospitalAccessPct + a.parkAccessPct + a.transitAccessPct - (b.hospitalAccessPct + b.parkAccessPct + b.transitAccessPct)
+    )[0];
+  const agingCareDeficit = Boolean(
+    demo &&
+      (agingDistrict ||
+        (demo.seniorCareDemandFactor >= 1.25 &&
+          (demo.hospitalAccessPct < 60 || demo.parkAccessPct < 60 || demo.transitAccessPct < 50)))
+  );
+  const demoStatus: 'good' | 'warn' | 'urgent' =
+    (activeBottlenecks.length > 0 && minStaffingRatio < 0.65) || severeBrainDrain
+      ? 'urgent'
+      : activeBottlenecks.length > 0 || brainDrainActive || agingCareDeficit
+        ? 'warn'
+        : 'good';
+
+  const bottleneckActionParts: string[] = [];
+  if (scholarDeficit > 0) bottleneckActionParts.push('build Academy/University for Scholars');
+  if (artisanDeficit > 0) bottleneckActionParts.push('build School/Workshop for Artisans');
+  const bottleneckSummaryNames = activeBottlenecks.map((b) => bottleneckLabels[b.structure]).join(', ');
+
+  const migrationFixParts: string[] = [];
+  if (mig?.drivers.includes('high_tax')) migrationFixParts.push('lower Tax Rate');
+  if (mig?.drivers.includes('smog')) migrationFixParts.push('enact Clean Air / add Parks');
+  if (mig?.drivers.includes('housing_squeeze')) migrationFixParts.push('expand Housing');
+  if (migrationFixParts.length === 0) migrationFixParts.push('raise Livability & build a University');
+
+  const careNeeds: string[] = [];
+  const careCheck = agingDistrict ?? demo;
+  if (careCheck) {
+    if (careCheck.hospitalAccessPct < 60) careNeeds.push('Hospitals');
+    if (careCheck.parkAccessPct < 60) careNeeds.push('Parks/Biodomes');
+    if (careCheck.transitAccessPct < 50) careNeeds.push('Transit/Metro');
+  }
+
+  const demoSummary =
+    activeBottlenecks.length > 0
+      ? `Skilled staffing bottleneck at ${bottleneckSummaryNames} (${Math.round(minStaffingRatio * 100)}% output) — ${bottleneckActionParts.join(' & ') || 'expand Schools & Universities'}!`
+      : brainDrainActive && mig
+        ? `Brain drain risk (${mig.netSkilledDelta >= 0 ? '+' : ''}${mig.netSkilledDelta} skilled, Push ${mig.pushScore} vs Pull ${mig.pullScore}) — ${migrationFixParts.join(', ')}!`
+        : agingCareDeficit && demo
+          ? `Aging ${agingDistrict ? `${agingDistrict.districtName} ` : ''}cohorts (${demo.seniorSharePct}% seniors, ×${demo.seniorCareDemandFactor.toFixed(2)} care demand) need ${careNeeds.join(', ') || 'care services'}.`
+          : `Workforce ${wf ? `${wf.laborers}L / ${wf.artisans}A / ${wf.scholarsEngineers}S` : `${chosen.population}`} · Cohorts ${demo ? `${demo.youthSharePct}%Y/${demo.workingSharePct}%W/${demo.seniorSharePct}%S` : 'balanced'} · Net talent ${mig ? `${mig.netSkilledDelta >= 0 ? '+' : ''}${mig.netSkilledDelta}` : '0'}.`;
+
+  reports.push({
+    id: 'demographics',
+    name: 'Dean Corvus',
+    role: 'Guildmaster of Labor & Cohorts',
+    status: demoStatus,
+    summary: demoSummary,
+    details: [
+      activeBottlenecks.length > 0 && wf
+        ? `Pipeline (${wf.laborers}L/${wf.artisans}A/${wf.scholarsEngineers}S · ×${wf.highEraStaffingMult.toFixed(2)} yield): ${bottleneckSummaryNames} short ${scholarDeficit} Scholar(s), ${artisanDeficit} Artisan(s) — ${bottleneckActionParts.join(' & ') || 'train more graduates'}.`
+        : `Workforce Pipeline: ${wf ? `${wf.laborers} Laborers · ${wf.artisans} Artisans (cap ${wf.artisanCapacity}) · ${wf.scholarsEngineers} Scholars & Engineers (cap ${wf.scholarCapacity})` : 'Evaluating tiers'}.`,
+      mig
+        ? `Migration: ${mig.talentInflow} in / ${mig.brainDrainOut} out (net ${mig.netSkilledDelta >= 0 ? '+' : ''}${mig.netSkilledDelta}; Push ${mig.pushScore}/Pull ${mig.pullScore}${mig.drivers.length ? ` · ${mig.drivers.map((d) => d.replace(/_/g, ' ')).join(', ')}` : ''})${brainDrainActive ? ` — ${migrationFixParts.join(', ')}` : ''}.`
+        : 'Talent migration balanced across regional borders.',
+      demo
+        ? `Cohorts (Avg ${demo.avgCohortAgeYears}y, School ×${demo.schoolDemandFactor.toFixed(2)}, Care ×${demo.seniorCareDemandFactor.toFixed(2)}): Hospital ${demo.hospitalAccessPct}% · Park ${demo.parkAccessPct}% · Transit ${demo.transitAccessPct}% · Treasury Pensions -${computeTreasuryPensionDrag(demo).toFixed(1)}🪙/t (gross -${demo.pensionCostGold.toFixed(1)}🪙/t, payroll net ${demo.netPensionBalanceGold >= 0 ? '+' : ''}${demo.netPensionBalanceGold.toFixed(1)}🪙/t)${agingDistrict ? ` — prioritize ${careNeeds.join(', ') || 'care'} in ${agingDistrict.districtName}` : ''}.`
+        : 'Generational cohorts and pensions stable.',
+    ],
+    focusTile:
+      activeBottlenecks.length > 0
+        ? (firstBottleneckedSite ?? chosen.capital ?? undefined)
+        : (chosen.capital ?? undefined),
+  });
+
+  // 7. Curator Aurelia (Tourism, Archaeology, Curations, Nightlife & Event Surges)
+  const arch = chosen.archaeology ?? sys?.archaeology;
+  const tourism = chosen.tourism ?? sys?.tourism;
+  const artifacts = arch?.artifacts ?? [];
+  const unslotted = artifacts.filter((a) => !a.slottedAt);
+  const archSlots = arch?.slots ?? [];
+  const openArchSlot = archSlots.find((s) => s.slottedArtifactIds.length < s.capacity);
+  const damping = tourism?.crimeNightlifeDamping ?? 1;
+  const dampingLossPct = Math.round((1 - damping) * 100);
+  const activeSurges = (tourism?.activeEventSurges ?? []).filter((v) => v.phase !== 'idle');
+  const surgeCongestion = tourism?.eventSurgeCongestionTiles ?? 0;
+
+  const tourismStatus: 'good' | 'warn' | 'urgent' =
+    damping < 0.65 && Boolean(tourism?.isNightlifeActive)
+      ? 'urgent'
+      : unslotted.length > 0 || damping < 0.95 || surgeCongestion >= 3
+        ? 'warn'
+        : 'good';
+
+  const tourismSummary =
+    unslotted.length > 0 && openArchSlot
+      ? `${unslotted.length} uncurated artifact(s) ready to slot in Museum/Cathedral for themed set bonuses!`
+      : unslotted.length > 0
+        ? `${unslotted.length} uncurated artifact(s) need a Museum or Cathedral (${archSlots.length} built) to unlock curation bonuses!`
+        : damping < 0.95
+          ? `Crime/blight is damping Nightlife revenue by ${dampingLossPct}% (×${damping.toFixed(2)}, +${(tourism?.nightlifeGold ?? 0).toFixed(1)}🪙/t) — add Precinct Watch 🚓!`
+          : surgeCongestion >= 3
+            ? `Post-event egress surge crowding ${surgeCongestion} road(s) around venues — expand Transit/Metro lines!`
+            : `${tourism?.visitorsTotal ?? 0} visitors (+${(tourism?.totalTourismGold ?? 0).toFixed(1)}🪙/t) · ${arch?.activeSetCount ?? 0} curation set(s) · ${tourism?.isNightlifeActive ? 'Nightlife active' : 'Daytime'}.`;
+
+  const gw = tourism?.arrivalsByGateway ?? { ferry: 0, grandCentral: 0, highway: 0, airdock: 0 };
+  reports.push({
+    id: 'tourism',
+    name: 'Curator Aurelia',
+    role: 'Keeper of Heritage & Nightlife',
+    status: tourismStatus,
+    summary: tourismSummary,
+    details: [
+      unslotted.length > 0
+        ? `Archaeology: ${artifacts.length} discovered (${unslotted.length} unslotted) — ${openArchSlot ? 'open City Hall → Artifact Curation or click Auto-Curate' : 'build a Museum or Cathedral to slot relics for themed set bonuses'}.`
+        : `Archaeology: ${artifacts.length} relic(s), ${arch?.activeSetCount ?? 0} active set(s) (+${arch?.totalTourismBonus ?? 0} Tour · +${arch?.totalLoreBonus ?? 0} Lore · +${arch?.totalFaithBonus ?? 0} Faith).${firstRuinsSite ? ' Excavate ancient ruins or bore tunnels for more relics.' : ''}`,
+      `Gateways: ⛴️${gw.ferry} Ferry · 🚉${gw.grandCentral} Grand Central · 🛣️${gw.highway} Highway · 🎈${gw.airdock} Airdock | Leisure +${(tourism?.leisureDistrictGold ?? 0).toFixed(1)}🪙/t · Nightlife +${(tourism?.nightlifeGold ?? 0).toFixed(1)}🪙/t.`,
+      damping < 0.98
+        ? `Nightlife Damping: -${dampingLossPct}% (×${damping.toFixed(2)}) from neighborhood crime/blight — deploy Precinct Watch 🚓, Courthouse ⚖️, or a Renewal Grant.`
+        : activeSurges.length > 0
+          ? `Event Surges: ${activeSurges.length} active venue(s) boosting transit by +${tourism?.eventTransitRidershipBoost ?? 0} riders across ${surgeCongestion} surge tile(s).`
+          : 'Nightlife safety clean and venue transit corridors clear.',
+    ],
+    focusTile:
+      openArchSlot
+        ? { x: openArchSlot.x, y: openArchSlot.y }
+        : unslotted[0]?.originTile ??
+          (activeSurges[0] ? { x: activeSurges[0].x, y: activeSurges[0].y } : undefined) ??
+          firstCulturalSite ??
+          firstRuinsSite ??
+          chosen.capital ??
+          undefined,
   });
 
   return reports;

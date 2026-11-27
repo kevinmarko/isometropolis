@@ -55,6 +55,7 @@ import {
 } from '../sim/smartTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isSupplyChainStructure } from '../sim/supplyChain.ts';
+import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
   SERVICE_MAX_LEVEL,
   getServiceStrength,
@@ -64,6 +65,7 @@ import {
   serviceUpgradeCost,
 } from '../sim/serviceCapacity.ts';
 import {
+  ArtifactTheme,
   CameraRotation,
   CivDoctrine,
   EraId,
@@ -78,8 +80,23 @@ import {
   ZoneDensity,
 } from '../types.ts';
 
-function esc(str: string): string {
-  return str
+function formatArtifactThemeLabel(theme: ArtifactTheme | string): string {
+  switch (theme) {
+    case 'ancient_solar':
+      return 'Ancient Solar';
+    case 'sunken_maritime':
+      return 'Sunken Maritime';
+    case 'arcane_astral':
+      return 'Arcane Astral';
+    case 'imperial_civic':
+      return 'Imperial Civic';
+    default:
+      return String(theme ?? 'Unknown');
+  }
+}
+
+function esc(str: unknown): string {
+  return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -886,6 +903,23 @@ export class HudView {
     }
     const sc = state.activeScenario;
     const scKey = sc ? `${sc.id}:${sc.completed ? 1 : 0}:${sc.failed ? 1 : 0}` : '';
+    const wfKey = chosen.workforce;
+    const dmKey = chosen.demographics;
+    const mgKey = chosen.migration;
+    const arKey = chosen.archaeology;
+    const tmKey = chosen.tourism;
+    const gwKey = tmKey?.arrivalsByGateway;
+    const rcKey = chosen.regionalCompetition;
+    let slottedArtCount = 0;
+    if (arKey?.slots) {
+      for (let i = 0; i < arKey.slots.length; i++) slottedArtCount += arKey.slots[i].slottedArtifactIds.length;
+    }
+    const bottleneckCountKey = wfKey?.staffingBottlenecks
+      ? wfKey.staffingBottlenecks.filter((b) => b.buildingCount > 0 && b.bottlenecked).length
+      : 0;
+    const surgeKey = tmKey?.activeEventSurges
+      ? tmKey.activeEventSurges.map((v) => `${v.phase[0]}${v.ticksRemaining}`).join('')
+      : '';
     const metricsKey =
       `${state.totalTicks}:${state.renderDirtyVersion}:${chosen.id}:${chosen.era}:${chosen.population}:${chosen.housingCap}:` +
       `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:` +
@@ -893,7 +927,13 @@ export class HudView {
       `${chosen.deityAspect ?? ''}:${chosen.deityPerkTier ?? 0}:${chosen.festivalTimer ?? 0}:${rush.id}:${state.season}:${state.worldName}:${state.victory?.type ?? ''}:` +
       `${chosen.doctrine}:${chosen.militaryStance ?? ''}:${relicBits}:${state.invasions.length}:${activeInvId}:${activeInvUnits}:` +
       `${chosen.taxRate}:${ordBits}:${budgetMask}:${deals?.length ?? 0}:${dealBits}:${chosen.bonds?.length ?? 0}:` +
-      `${state.transitLines.length}:${state.chronicle.length}:${state.chronicle[0]?.id ?? 0}:${state.activeDilemma?.id ?? ''}:${state.pendingPetition?.id ?? ''}:${scKey}:${chosen.autoBuild ? 1 : 0}`;
+      `${state.transitLines.length}:${state.chronicle.length}:${state.chronicle[0]?.id ?? 0}:${state.activeDilemma?.id ?? ''}:${state.pendingPetition?.id ?? ''}:${scKey}:${chosen.autoBuild ? 1 : 0}:` +
+      `${wfKey?.laborers ?? 0}:${wfKey?.artisans ?? 0}:${wfKey?.scholarsEngineers ?? 0}:${wfKey?.highEraStaffingMult ?? 1}:${bottleneckCountKey}:` +
+      `${dmKey?.youth ?? 0}:${dmKey?.workingAge ?? 0}:${dmKey?.seniors ?? 0}:${Math.round((dmKey?.pensionCostGold ?? 0) * 10)}:${Math.round((dmKey?.seniorCareDemandFactor ?? 1) * 10)}:` +
+      `${mgKey?.brainDrainOut ?? 0}:${mgKey?.talentInflow ?? 0}:${mgKey?.pushScore ?? 0}:${mgKey?.pullScore ?? 0}:` +
+      `${arKey?.artifacts.length ?? 0}:${slottedArtCount}:${arKey?.activeSetCount ?? 0}:` +
+      `${tmKey?.visitorsTotal ?? 0}:${gwKey?.ferry ?? 0}:${gwKey?.grandCentral ?? 0}:${gwKey?.highway ?? 0}:${gwKey?.airdock ?? 0}:${Math.round((tmKey?.totalTourismGold ?? 0) * 10)}:${tmKey?.isNightlifeActive ? 1 : 0}:${Math.round((tmKey?.crimeNightlifeDamping ?? 1) * 100)}:${tmKey?.eventTransitRidershipBoost ?? 0}:${surgeKey}:` +
+      `${rcKey?.rank ?? 0}:${rcKey?.tourismSharePct ?? 0}:${Math.round((rcKey?.competitionGoldPerTick ?? 0) * 10)}`;
     if (!force && metricsKey === this.lastMetricsKey) {
       this.syncEnvironmentReadouts(state);
       return;
@@ -1174,6 +1214,17 @@ export class HudView {
     };
     const ferryLinesCount = econ.systems.ferryLinesCount ?? 0;
     const powerLoadPct = econ.systems.powerLoadPct ?? 0;
+    const wf = chosen.workforce ?? econ.systems.workforceTiers;
+    const demo = chosen.demographics ?? econ.systems.demographics;
+    const tour = chosen.tourism ?? econ.systems.tourism;
+    const arch = chosen.archaeology ?? econ.systems.archaeology;
+    const activeBottlenecks = (wf?.staffingBottlenecks ?? []).filter((b) => b.buildingCount > 0 && b.bottlenecked);
+    const staffingLabel =
+      activeBottlenecks.length > 0
+        ? `⚠️ ${Math.round((wf?.highEraStaffingMult ?? 1) * 100)}% (${activeBottlenecks.length} short)`
+        : `${Math.round((wf?.highEraStaffingMult ?? 1) * 100)}% ok`;
+    const treasuryPension = computeTreasuryPensionDrag(demo);
+    const unslottedRelics = arch ? arch.artifacts.filter((a) => !a.slottedAt).length : 0;
     const nextCensusHtml = `
       <div class="census-grid">
         <span><span aria-hidden="true">⚡</span> Faith +${econ.faithPerTick.toFixed(1)}/t</span>
@@ -1188,11 +1239,18 @@ export class HudView {
         <span><span aria-hidden="true">🏰</span> Def: <strong>${econ.counts.defense}</strong></span>
         <span><span aria-hidden="true">🛤️</span> Roads: <strong>${econ.counts.roads}</strong></span>
         <span><span aria-hidden="true">💼</span> Jobs: <strong>${econ.systems.jobsAvailable}</strong> (${esc(jobsCensusLabel)})</span>
+        <span title="3-Tier Workforce: Laborers / Artisans (Schools &amp; Workshops) / Scholars &amp; Engineers (Academies &amp; Universities)"><span aria-hidden="true">🛠️</span> Tiers: <strong>${wf ? `${wf.laborers}L/${wf.artisans}A/${wf.scholarsEngineers}S` : `${econ.systems.workforce}W`}</strong></span>
+        <span title="High-Era Skilled Staffing (Office Towers, Mage Towers, Biodomes &amp; Spaceports)"><span aria-hidden="true">⚙️</span> Staffing: <strong>${esc(staffingLabel)}</strong></span>
+        <span title="Generational Cohorts: Youth / Working-Age / Seniors"><span aria-hidden="true">🧬</span> Cohorts: <strong>${demo ? `${demo.youthSharePct}%Y/${demo.workingSharePct}%W/${demo.seniorSharePct}%S` : '28%Y/60%W/12%S'}</strong></span>
+        <span title="Treasury Pension Co-Pay (Gross outlay -${(demo?.pensionCostGold ?? 0).toFixed(1)}🪙/t; worker payroll offsets up to 80% when in surplus)"><span aria-hidden="true">🏦</span> Pensions: <strong>-${treasuryPension.toFixed(1)}🪙/t (${(demo?.netPensionBalanceGold ?? 0) >= 0 ? '+' : ''}${(demo?.netPensionBalanceGold ?? 0).toFixed(1)})</strong></span>
         <span><span aria-hidden="true">📦</span> Supply: <strong>${econ.systems.supplyChainPct}%</strong></span>
         <span><span aria-hidden="true">💧</span> Water: <strong>${econ.systems.wateredPct}%</strong></span>
         <span><span aria-hidden="true">⚡</span> Grid: <strong>${econ.systems.poweredPct}% (${powerLoadPct}% load)</strong></span>
         <span><span aria-hidden="true">🎓</span> Edu: <strong>${econ.systems.educationLevel}%</strong></span>
         <span><span aria-hidden="true">🚌</span> Transit: <strong>${econ.systems.transitPct}%</strong></span>
+        <span title="Arriving Visitors (Docks/Ferries, Rail Stations, Trade/Highways &amp; Airdocks/Spaceports)"><span aria-hidden="true">🧳</span> Tourists: <strong>${tour?.visitorsTotal ?? 0} (+${(tour?.totalTourismGold ?? 0).toFixed(1)}🪙/t)</strong></span>
+        <span title="Evening Entertainment &amp; Tavern/Venue Spending"><span aria-hidden="true">🌙</span> Nightlife: <strong>+${(tour?.nightlifeGold ?? 0).toFixed(1)}🪙/t${tour?.isNightlifeActive ? ' (Live)' : ''}</strong></span>
+        <span title="${unslottedRelics > 0 ? `${unslottedRelics} uncurated Relic(s) ready in Vault — exhibit in a Museum or Cathedral!` : 'Discovered Relics &amp; Active 2+/3-Piece Landmark Set Bonuses'}"><span aria-hidden="true">🏺</span> Relics: <strong>${arch?.artifacts.length ?? 0} (${arch?.activeSetCount ?? 0} sets)</strong>${unslottedRelics > 0 ? ' ✨' : ''}</span>
         <span><span aria-hidden="true">💰</span> Tax: <strong>${chosen.taxRate ?? 9}%</strong></span>
         ${econ.counts.blueprints > 0 ? `<span><span aria-hidden="true">🚧</span> Sites: <strong>${econ.counts.blueprints}</strong></span>` : ''}
       </div>
@@ -1214,6 +1272,15 @@ export class HudView {
       const compRankTxt = rComp
         ? `#${rComp.rank} · ${rComp.tourismSharePct}% tour (${rComp.competitionGoldPerTick >= 0 ? '+' : ''}${rComp.competitionGoldPerTick.toFixed(1)}🪙/t)`
         : 'Evaluating...';
+      const mig = chosen.migration ?? econ.systems.migration;
+      const talentTxt = mig
+        ? mig.netSkilledDelta > 0
+          ? `+${mig.netSkilledDelta} inflow (Pull ${mig.pullScore})`
+          : mig.netSkilledDelta < 0
+            ? `${mig.netSkilledDelta} drain (Push ${mig.pushScore})`
+            : `Balanced (Push ${mig.pushScore}/Pull ${mig.pullScore})`
+        : 'Balanced';
+      const gw = tour?.arrivalsByGateway ?? { ferry: 0, grandCentral: 0, highway: 0, airdock: 0 };
       const nextRegionalHtml = `
         <div class="standing-line"><span>Regional Rank</span><span class="insp-k">${esc(compRankTxt)}</span></div>
         <div class="standing-line"><span>Border Links (${borders.length})</span><span class="insp-k">🛣️${borderHwy} · 🚆${borderRail} · ⚓${borderSea}</span></div>
@@ -1221,6 +1288,8 @@ export class HudView {
         <div class="standing-line"><span>Seaport Export</span><span class="insp-k">${seaport.exportedGoods} goods · +${seaport.goldPerTick.toFixed(1)}🪙/t</span></div>
         <div class="standing-line"><span>Cross-Civ Labor</span><span class="insp-k">↗${labor.residentsWorkingAbroad} abroad · ↙${labor.foreignWorkersIn} guest</span></div>
         <div class="standing-line"><span>Commuters (R/T/F)</span><span class="insp-k">🚗${labor.roadCommuters} · 🚆${labor.railCommuters} · ⛴️${labor.ferryCommuters}</span></div>
+        <div class="standing-line"><span>Talent Flow</span><span class="insp-k">${esc(talentTxt)}</span></div>
+        <div class="standing-line"><span>Tourism Gateways (${tour?.visitorsTotal ?? 0})</span><span class="insp-k">⛴️${gw.ferry} · 🚉${gw.grandCentral} · 🛣️${gw.highway} · 🎈${gw.airdock}</span></div>
       `;
       if (nextRegionalHtml !== this.lastRegionalHtml) {
         this.lastRegionalHtml = nextRegionalHtml;
@@ -1557,6 +1626,7 @@ export class HudView {
             <div class="insp-upgrade-flags">
               <span>${tile.roadConnected ? '✅' : '⚠️'} ${tile.roadConnected ? 'Capitol Link' : 'Isolated'}</span>
               <span>🚦 ${tile.trafficLoad ?? 0}% Traffic</span>
+              ${(tile.eventSurgeLoad ?? 0) > 0 ? `<span>🏟️ +${tile.eventSurgeLoad}% Event Surge</span>` : ''}
               <span>🛣️ ${roadCond}% Cond${roadCond < 60 ? ' (Potholes!)' : ''}</span>
               ${noiseDb > 0 ? `<span>🔊 ${noiseDb} dB</span>` : ''}
               ${tile.bottleneckDelaySec ? `<span>⚠️ +${tile.bottleneckDelaySec}s delay</span>` : ''}
@@ -1618,6 +1688,97 @@ export class HudView {
     const districtLabel = district
       ? `${district.name} (${DISTRICT_SPEC_DEFS[district.specialization].badge})`
       : 'None';
+    const anchorX = tile.multiTileOrigin?.x ?? tile.x;
+    const anchorY = tile.multiTileOrigin?.y ?? tile.y;
+    const distCohort =
+      district && ownerCiv?.demographics?.districtCohorts
+        ? ownerCiv.demographics.districtCohorts.find((dc) => dc.districtId === district.id)
+        : undefined;
+    const cohortInspectorRow = distCohort
+      ? `<span class="insp-k">🧬 Cohort / Care</span><span class="insp-v">Avg ${distCohort.avgCohortAgeYears}y · ${distCohort.seniorSharePct}% Seniors (Care ×${distCohort.seniorCareDemandFactor.toFixed(2)} · School ×${distCohort.schoolDemandFactor.toFixed(2)}) · 🏥${distCohort.hospitalAccessPct}% 🌳${distCohort.parkAccessPct}% 🚌${distCohort.transitAccessPct}%</span>`
+      : '';
+    const ruinsInspectorRow =
+      tile.structure === 'ruins'
+        ? `<span class="insp-k">🏺 Archaeology</span><span class="insp-v">${
+            tile.excavated
+              ? '⛏️ Excavated Ruins'
+              : '🏺 Unexcavated Ancient Ruins — Clear, zone, or bore beneath to uncover Relic'
+          }</span>`
+        : '';
+    const nonRoadSurgeRow =
+      (tile.eventSurgeLoad ?? 0) > 0 && !roadHtml
+        ? `<span class="insp-k">🏟️ Event Surge</span><span class="insp-v">+${tile.eventSurgeLoad}% post-event egress load</span>`
+        : '';
+    const staffingEntry = ownerCiv?.workforce?.staffingBottlenecks.find(
+      (b) => b.structure === tile.structure
+    );
+    const staffingCardHtml =
+      staffingEntry && staffingEntry.buildingCount > 0
+        ? `<div class="insp-upgrade">
+            <div class="insp-k"><strong>⚙️ Skilled Staffing (${Math.round(staffingEntry.staffingRatio * 100)}%)</strong> — Scholars ${staffingEntry.assignedScholars}/${staffingEntry.requiredScholars} · Artisans ${staffingEntry.assignedArtisans}/${staffingEntry.requiredArtisans}</div>
+            <div class="insp-k">${
+              staffingEntry.bottlenecked
+                ? '⚠️ Staffing Bottleneck — build School/Workshop &amp; Academy/University to restore full output'
+                : '✅ Fully Staffed (100% high-era output)'
+            }</div>
+          </div>`
+        : '';
+    const curationSlot =
+      (tile.structure === 'museum' || tile.structure === 'cathedral') && ownerCiv?.archaeology?.slots
+        ? ownerCiv.archaeology.slots.find((s) => s.x === anchorX && s.y === anchorY)
+        : undefined;
+    const curationCardHtml =
+      tile.structure === 'museum' || tile.structure === 'cathedral'
+        ? curationSlot
+          ? (() => {
+              const artMap = new Map(
+                (ownerCiv?.archaeology?.artifacts ?? []).map((a) => [a.id, a])
+              );
+              const slottedNames = curationSlot.slottedArtifactIds
+                .map((id) => {
+                  const a = artMap.get(id);
+                  return a ? `${a.name} (${formatArtifactThemeLabel(a.theme)})` : id;
+                })
+                .join(' · ');
+              const bonusLine =
+                curationSlot.setBonusActive && curationSlot.activeThemeSet
+                  ? `✨ ${formatArtifactThemeLabel(curationSlot.activeThemeSet)} Set Bonus Active (+${curationSlot.tourismBonus} Tour · +${curationSlot.loreBonus} Lore · +${curationSlot.faithBonus} Faith · +${curationSlot.lvBonus} LV)`
+                  : curationSlot.slottedArtifactIds.length > 0
+                    ? `Active Exhibit (+${curationSlot.tourismBonus} Tour · +${curationSlot.loreBonus} Lore · +${curationSlot.faithBonus} Faith · +${curationSlot.lvBonus} LV) — slot 2+ matching-theme relics for Set Bonus`
+                    : 'No artifacts slotted yet — open City Hall → Artifact Curation to exhibit relics';
+              const unslottedVault =
+                tile.ownerCivId === state.chosenCivId
+                  ? (ownerCiv?.archaeology?.artifacts ?? []).filter((a) => !a.slottedAt).length
+                  : 0;
+              const canCurateHere =
+                unslottedVault > 0 && curationSlot.slottedArtifactIds.length < curationSlot.capacity;
+              const curateBtnHtml = canCurateHere
+                ? `<div style="margin-top:4px;" data-tile-x="${anchorX}" data-tile-y="${anchorY}"><button type="button" class="mini-btn" data-inspector-action="curate-here" title="Slot best matching Relic from your Vault into this landmark">✨ Exhibit Relic (${unslottedVault} in Vault)</button></div>`
+                : '';
+              return `<div class="insp-upgrade">
+                <div class="insp-k"><strong>🏺 Curation (${curationSlot.slottedArtifactIds.length}/${curationSlot.capacity})</strong>${slottedNames ? `: ${esc(slottedNames)}` : ''}</div>
+                <div class="insp-k">${esc(bonusLine)}</div>
+                ${curateBtnHtml}
+              </div>`;
+            })()
+          : `<div class="insp-upgrade"><div class="insp-k"><strong>🏺 Curation (0/3)</strong> — Complete construction to exhibit uncovered artifacts in City Hall.</div></div>`
+        : '';
+    const surgeVenue =
+      (tile.structure === 'stadium' || tile.structure === 'opera_house') && ownerCiv?.tourism?.activeEventSurges
+        ? ownerCiv.tourism.activeEventSurges.find((v) => v.x === anchorX && v.y === anchorY)
+        : undefined;
+    const surgeCardHtml = surgeVenue
+      ? `<div class="insp-upgrade">
+          <div class="insp-k"><strong>${
+            surgeVenue.phase === 'event'
+              ? '🎉 Event Live'
+              : surgeVenue.phase === 'post_event_surge'
+                ? '🏟️ Post-Event Egress Surge'
+                : '⏸️ Venue Idle'
+          }</strong> (${surgeVenue.ticksRemaining}t left)</div>
+          <div class="insp-k">Road Surge Load: +${surgeVenue.roadSurgeLoad}% · Transit Ridership Boost: +${surgeVenue.transitRidershipBoost} riders</div>
+        </div>`
+      : '';
     const serviceBadges: string[] = [];
     if (tile.historic) serviceBadges.push('★Historic');
     if (tile.waterPipe || tile.structure === 'aqueduct') {
@@ -1758,6 +1919,9 @@ export class HudView {
         <span class="insp-k">Terrain / Elev</span><span class="insp-v">${esc(tile.terrain)} · Lv ${tile.elevation}</span>
         <span class="insp-k">Realm</span><span class="insp-v">${esc(owner)}</span>
         <span class="insp-k">District</span><span class="insp-v">${esc(districtLabel)}</span>
+        ${cohortInspectorRow}
+        ${ruinsInspectorRow}
+        ${nonRoadSurgeRow}
         <span class="insp-k">Zone Layer</span><span class="insp-v">${esc(zoneText)}</span>
         <span class="insp-k">Housing / Jobs</span><span class="insp-v">${esc(housingJobsSummary)}</span>
         <span class="insp-k">Fertility / Moist</span><span class="insp-v">${tile.fertility}% / ${tile.moisture}%</span>
@@ -1772,6 +1936,9 @@ export class HudView {
         <span class="insp-k">Living Nearby</span><span class="insp-v">${esc(unitSummary)}</span>
       </div>
       ${routeQueryHtml}
+      ${staffingCardHtml}
+      ${curationCardHtml}
+      ${surgeCardHtml}
       ${diagHtml}
       ${roadHtml}
     `;

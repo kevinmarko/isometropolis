@@ -371,6 +371,7 @@ export interface TransitLine {
   fareTier?: 'free' | 'standard' | 'premium';
   customEdited?: boolean;
   riders: number;
+  eventSurgeRiders?: number;
   peakLoadPct?: number;
   fareRevenue?: number;
   operatingCost?: number;
@@ -495,6 +496,9 @@ export interface Tile {
   builtYear?: number;
   blightLevel?: number;
   floodTimer?: number;
+  ruinArtifactSeed?: number;
+  excavated?: boolean;
+  eventSurgeLoad?: number;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -758,6 +762,166 @@ export interface NeighborhoodCivReport {
   tourismHeritageMult: number;
   laborStaffingMult: number;
   districtReports: DistrictNeighborhoodReport[];
+}
+
+export type StaffingBottleneckStructure =
+  | 'office_tower'
+  | 'mage_tower'
+  | 'botanical_dome'
+  | 'spaceport';
+
+export interface StaffingBottleneckEntry {
+  structure: StaffingBottleneckStructure;
+  buildingCount: number;
+  requiredScholars: number;
+  assignedScholars: number;
+  requiredArtisans: number;
+  assignedArtisans: number;
+  staffingRatio: number; // 0.25..1.0
+  bottlenecked: boolean;
+}
+
+export interface WorkforceTiers {
+  laborers: number;
+  artisans: number;
+  scholarsEngineers: number;
+  artisanCapacity: number;
+  scholarCapacity: number;
+  artisanSharePct: number;
+  scholarSharePct: number;
+  staffingBottlenecks: StaffingBottleneckEntry[];
+  highEraStaffingMult: number; // 0.25..1.0
+  /** Persistent skilled migration offsets preserved across evaluateCitySystems passes. */
+  migratedArtisans?: number;
+  migratedScholars?: number;
+  /** Cached education facility counts for migration pull evaluation. */
+  universitiesCount?: number;
+  academiesCount?: number;
+}
+
+export interface GenerationalCohorts {
+  youth: number;
+  workingAge: number;
+  seniors: number;
+}
+
+export interface DistrictDemographicSummary {
+  districtId: number;
+  districtName: string;
+  population: number;
+  cohorts: GenerationalCohorts;
+  seniorSharePct: number;
+  avgCohortAgeYears: number;
+  schoolDemandFactor: number;
+  seniorCareDemandFactor: number;
+  hospitalAccessPct: number;
+  parkAccessPct: number;
+  transitAccessPct: number;
+}
+
+export interface DemographicsReport extends GenerationalCohorts {
+  youthSharePct: number;
+  workingSharePct: number;
+  seniorSharePct: number;
+  avgCohortAgeYears: number;
+  schoolDemandFactor: number;
+  seniorCareDemandFactor: number;
+  hospitalAccessPct: number;
+  parkAccessPct: number;
+  transitAccessPct: number;
+  pensionCostGold: number;
+  netPensionBalanceGold: number;
+  /** Fractional aging carry (in senior % points) scaled by 1 / paceYearTicks. */
+  agingAccumulator?: number;
+  districtCohorts?: DistrictDemographicSummary[];
+}
+
+export interface MigrationReport {
+  brainDrainOut: number;
+  talentInflow: number;
+  netSkilledDelta: number;
+  pushScore: number;
+  pullScore: number;
+  drivers: string[];
+}
+
+export type ArtifactTheme =
+  | 'ancient_solar'
+  | 'sunken_maritime'
+  | 'arcane_astral'
+  | 'imperial_civic';
+
+export interface ArchaeologicalArtifact {
+  id: string;
+  name: string;
+  theme: ArtifactTheme;
+  source: 'ruins' | 'tunnel';
+  discoveredTick: number;
+  originTile?: Coord;
+  slottedAt?: {
+    x: number;
+    y: number;
+    structure: 'museum' | 'cathedral';
+  };
+}
+
+export interface CurationSlotSummary {
+  x: number;
+  y: number;
+  structure: 'museum' | 'cathedral';
+  capacity: number;
+  slottedArtifactIds: string[];
+  activeThemeSet: ArtifactTheme | null;
+  setBonusActive: boolean;
+  tourismBonus: number;
+  loreBonus: number;
+  faithBonus: number;
+  lvBonus: number;
+}
+
+export interface CurationState {
+  artifacts: ArchaeologicalArtifact[];
+  slots: CurationSlotSummary[];
+  activeSetCount: number;
+  totalTourismBonus: number;
+  totalLoreBonus: number;
+  totalFaithBonus: number;
+  tunnelTilesExcavated?: number;
+  lastTunnelArtifactTileCount?: number;
+}
+
+export type EventSurgePhase = 'event' | 'post_event_surge' | 'idle';
+
+export interface EventSurgeVenue {
+  x: number;
+  y: number;
+  structure: 'stadium' | 'opera_house';
+  phase: EventSurgePhase;
+  ticksRemaining: number;
+  roadSurgeLoad: number;
+  transitRidershipBoost: number;
+}
+
+export interface TourismReport {
+  visitorsTotal: number;
+  arrivalsByGateway: {
+    ferry: number;
+    grandCentral: number;
+    highway: number;
+    airdock: number;
+  };
+  culturalAppealScore: number;
+  curationSetCount: number;
+  heritageBoostMult: number;
+  leisureDistrictGold: number;
+  nightlifeGold: number;
+  totalTourismGold: number;
+  isNightlifeActive: boolean;
+  crimeNightlifeDamping: number;
+  activeEventSurges: EventSurgeVenue[];
+  eventTransitRidershipBoost: number;
+  eventSurgeCongestionTiles: number;
+  lastEventTick?: number;
 }
 
 export type EmergencyResponseMode =
@@ -1145,6 +1309,11 @@ export interface Civilization {
   reserveFundGold?: number;
   envoyPrestigeCount?: number;
   colonyCharters?: Record<string, ColonyCharterKind>;
+  workforce?: WorkforceTiers;
+  demographics?: DemographicsReport;
+  migration?: MigrationReport;
+  archaeology?: CurationState;
+  tourism?: TourismReport;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
 }
@@ -1616,4 +1785,7 @@ export interface WorldContext {
   resolveCivicDilemma?(dilemmaId: string, choiceId: string): boolean | void;
   selectDeityAspect?(aspect: DeityAspectId): boolean | void;
   triggerStreetFestival?(): boolean | void;
+  slotArtifact?(civId: number, artifactId: string, x: number, y: number): boolean;
+  unslotArtifact?(civId: number, artifactId: string): boolean;
+  autoCurateArtifacts?(civId: number): number;
 }

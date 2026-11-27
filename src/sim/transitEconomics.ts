@@ -1,5 +1,7 @@
 import { getNightModifiers } from './seasons.ts';
+import { isFerryLineOperational } from './tourism.ts';
 import type {
+  Civilization,
   CongestionPricingTier,
   RushHourPhase,
   Tile,
@@ -464,11 +466,17 @@ export function evaluateTransitLineEconomics(
 export function getNightOwlCommercialMultiplier(
   isNight: boolean,
   transitLines: ReadonlyArray<TransitLine>,
-  civId: number
+  civId: number,
+  tiles?: Tile[][],
+  civs?: ReadonlyArray<Civilization> | ReadonlyMap<number, Civilization>
 ): number {
   if (!isNight) return 1.0;
   const hasNightOwl = transitLines.some(
-    (l) => l.civId === civId && l.schedule === 'night_owl' && l.mode !== 'freight_rail'
+    (l) =>
+      l.civId === civId &&
+      l.schedule === 'night_owl' &&
+      l.mode !== 'freight_rail' &&
+      (l.mode !== 'ferry' || !tiles || isFerryLineOperational(tiles, l, civs))
   );
   return hasNightOwl ? 1.06 : 1.0;
 }

@@ -7,6 +7,28 @@ import {
   serviceUpgradeCost,
   tileHousingCapacity,
 } from './serviceCapacity.ts';
+import {
+  cloneDemographicsReport,
+  cloneMigrationReport,
+  cloneWorkforceTiers,
+  createDefaultDemographics,
+  createDefaultMigration,
+  createDefaultWorkforce,
+  getCivActiveWorkforce,
+  syncCivCohortsToPopulation,
+} from './workforce.ts';
+import {
+  autoCurateArtifactsInWorld,
+  cloneCurationState,
+  cloneTourismReport,
+  createDefaultCurationState,
+  createDefaultTourismReport,
+  excavateRuinsTile,
+  maybeDiscoverTunnelArtifact,
+  slotArtifactInWorld,
+  unslotArtifactInWorld,
+  unslotArtifactsAtAnchor,
+} from './tourism.ts';
 import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffers.ts';
 import { getAiCampaignInfo } from './aiRivalry.ts';
 import { generateOracleReports } from './advisors.ts';
@@ -782,7 +804,7 @@ export class WorldState implements WorldContext {
     if (chosen?.crossCivLabor) {
       return chosen.crossCivLabor;
     }
-    const workforce = Math.max(6, Math.round((chosen?.population ?? 0) * 0.65));
+    const workforce = getCivActiveWorkforce(chosen);
     return {
       residentsWorkingAbroad: 0,
       foreignWorkersIn: 0,
@@ -2008,7 +2030,12 @@ export class WorldState implements WorldContext {
     const diploTarget = aliveOthers.length > 0 ? aliveOthers.length : 2;
 
     const wonderScore = (chosen.wonderBuilt ? 1 : 0) + (chosen.era >= 3 ? 1 : 0);
-    const cultureScore = Math.floor(chosen.knowledge + holySites * 45);
+    const slottedRelics = chosen.archaeology
+      ? chosen.archaeology.artifacts.filter((a) => Boolean(a.slottedAt)).length
+      : 0;
+    const curatedCultureBonus =
+      (chosen.archaeology?.activeSetCount ?? 0) * 40 + slottedRelics * 12;
+    const cultureScore = Math.floor(chosen.knowledge + holySites * 45 + curatedCultureBonus);
 
     const tracks: VictoryProgress[] = [
       {
@@ -2201,6 +2228,11 @@ export class WorldState implements WorldContext {
     if (!inBounds(x, y)) return;
     const t = this.tiles[y][x];
     if (t.structure === 'none') return;
+    if ((t.structure === 'museum' || t.structure === 'cathedral') && t.ownerCivId !== null) {
+      const anchorX = t.multiTileOrigin?.x ?? x;
+      const anchorY = t.multiTileOrigin?.y ?? y;
+      unslotArtifactsAtAnchor(this, t.ownerCivId, anchorX, anchorY);
+    }
     if (t.multiTileOrigin) {
       const { x: ox, y: oy } = t.multiTileOrigin;
       const { w: mw, h: mh } = getMultiTileSize(t);
@@ -2248,6 +2280,9 @@ export class WorldState implements WorldContext {
       t.hp = STRUCTURE_DEFS.ruins.maxHp;
       t.maxHp = STRUCTURE_DEFS.ruins.maxHp;
       t.buildProgress = 100;
+      t.excavated = true;
+      t.ruinArtifactSeed = undefined;
+      t.eventSurgeLoad = undefined;
     } else {
       t.structure = 'none';
       t.hp = 0;
@@ -2277,6 +2312,8 @@ export class WorldState implements WorldContext {
       t.transitCoverage = 0;
       t.dirFlow = undefined;
       t.bottleneckDelaySec = undefined;
+      t.eventSurgeLoad = undefined;
+      t.ruinArtifactSeed = undefined;
     }
     this.markTileDirty(x, y);
   }
@@ -2667,6 +2704,7 @@ export class WorldState implements WorldContext {
         civ.residents = agentPop;
       }
       civ.population = Math.max(agentPop, Math.floor(civ.residents));
+      syncCivCohortsToPopulation(civ);
     }
   }
 
@@ -2998,6 +3036,24 @@ export class WorldState implements WorldContext {
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
     return advanced;
+  }
+
+  public slotArtifact(civId: number, artifactId: string, x: number, y: number): boolean {
+    const ok = slotArtifactInWorld(this, civId, artifactId, x, y);
+    if (ok) evaluateCitySystems(this);
+    return ok;
+  }
+
+  public unslotArtifact(civId: number, artifactId: string): boolean {
+    const ok = unslotArtifactInWorld(this, civId, artifactId);
+    if (ok) evaluateCitySystems(this);
+    return ok;
+  }
+
+  public autoCurateArtifacts(civId: number): number {
+    const placed = autoCurateArtifactsInWorld(this, civId);
+    if (placed > 0) evaluateCitySystems(this);
+    return placed;
   }
 
   public computeDragTiles(
@@ -4018,13 +4074,21 @@ export class WorldState implements WorldContext {
     return true;
   }
 
-  private clearCellForOverwrite(x: number, y: number): {
+  private clearCellForOverwrite(
+    x: number,
+    y: number,
+    actorCiv?: Civilization
+  ): {
     preservedPipe: boolean;
     preservedSubway: boolean;
     preservedSubwayStation: boolean;
   } {
     const t = this.tiles[y]?.[x];
     if (!t) return { preservedPipe: false, preservedSubway: false, preservedSubwayStation: false };
+    if (t.structure === 'ruins' && !t.excavated) {
+      const excavator = actorCiv ?? this.getCiv(t.ownerCivId) ?? this.getChosenCiv();
+      if (excavator) excavateRuinsTile(this, excavator, t);
+    }
     const preservedPipe = Boolean(t.waterPipe || t.structure === 'aqueduct');
     const preservedSubwayStation = Boolean(t.hasSubwayStation);
     const preservedSubway = Boolean(t.subwayTunnel || preservedSubwayStation);
@@ -4426,12 +4490,20 @@ export class WorldState implements WorldContext {
     // the drag ran). The renderer and traffic hiding read this, so it must be right here, not guessed later.
     const entryOut = tunnelPortalOutDir(this.tiles, bore.entry, allPts[1], bore.axis);
     const exitOut = tunnelPortalOutDir(this.tiles, bore.exit, allPts[allPts.length - 2], bore.axis);
+    const boreCiv = this.getCiv(civId);
     let laid = 0;
     for (let i = 0; i < allPts.length; i++) {
       const c = allPts[i];
       const t = this.tiles[c.y]?.[c.x];
       if (!t || t.terrain === 'lava') continue;
       const isPortal = i === 0 || i === allPts.length - 1;
+      if (boreCiv) {
+        if (t.structure === 'ruins' && !t.excavated) {
+          excavateRuinsTile(this, boreCiv, t);
+        } else {
+          maybeDiscoverTunnelArtifact(this, boreCiv, t, 'mountain_tunnel');
+        }
+      }
       t.ownerCivId = civId;
       t.tunnelTube = {
         groupId,
@@ -4892,6 +4964,9 @@ export class WorldState implements WorldContext {
           t.maxHp = STRUCTURE_DEFS.road.maxHp * t.level;
         }
         t.hp = t.maxHp;
+        if (isTunnel) {
+          maybeDiscoverTunnelArtifact(this, chosen, t, 'mountain_tunnel');
+        }
       }
       this.markTileDirty(t.x, t.y);
       applied++;
@@ -4959,6 +5034,9 @@ export class WorldState implements WorldContext {
         if (t.structure !== 'none') {
           // One click removes the whole structure, including a subway station it carried.
           if (carriesPipe) t.waterPipe = false;
+          if (t.structure === 'ruins' && !t.excavated) {
+            excavateRuinsTile(this, this.getCiv(t.ownerCivId) ?? chosen, t);
+          }
           this.destroyStructureAt(c.x, c.y, false);
           t.zone = 'none';
           t.zoneDensity = 1;
@@ -5125,6 +5203,9 @@ export class WorldState implements WorldContext {
           t.structure = 'none';
           t.hp = 0;
           t.maxHp = 0;
+        }
+        if (t.structure === 'ruins' && !t.excavated) {
+          excavateRuinsTile(this, chosen, t);
         }
         t.zone = targetZone;
         t.zoneDensity = nextDensity;
@@ -5532,6 +5613,11 @@ export class WorldState implements WorldContext {
           if (t.ownerCivId === null && t.elevation > 0) {
             t.ownerCivId = chosen.id;
           }
+          if (t.structure === 'ruins' && !t.excavated) {
+            excavateRuinsTile(this, chosen, t);
+          } else {
+            maybeDiscoverTunnelArtifact(this, chosen, t, 'subway');
+          }
           dug++;
         }
         if (dug > 0) {
@@ -5663,6 +5749,9 @@ export class WorldState implements WorldContext {
             t.ownerCivId = chosen.id;
           }
           if (t.elevation > 0 && (t.structure === 'none' || t.structure === 'ruins')) {
+            if (t.structure === 'ruins' && !t.excavated) {
+              excavateRuinsTile(this, chosen, t);
+            }
             if (t.terrain === 'forest') {
               t.terrain = 'grass';
             }
@@ -5843,6 +5932,7 @@ export class WorldState implements WorldContext {
             cell.buildProgress = monument || st === 'park' || this.infiniteMana ? 100 : 25;
             if (st === 'metro_station') {
               cell.subwayTunnel = true;
+              maybeDiscoverTunnelArtifact(this, chosen, cell, 'subway');
             }
             if (st === 'highway_interchange') {
               cell.elevatedDeck = {
@@ -5932,6 +6022,7 @@ export class WorldState implements WorldContext {
           t.ownerCivId = chosen.id;
           t.hasSubwayStation = true;
           t.subwayTunnel = true;
+          maybeDiscoverTunnelArtifact(this, chosen, t, 'subway');
           placed++;
           continue;
         }
@@ -6010,6 +6101,9 @@ export class WorldState implements WorldContext {
           t.hasRailCrossing = wasRail || undefined;
           t.hasOverpass = makeOverpass || undefined;
           t.isTunnel = isTunnel || undefined;
+          if (isTunnel) {
+            maybeDiscoverTunnelArtifact(this, chosen, t, 'mountain_tunnel');
+          }
           t.roadStyle = this.activeRoadStyle;
           t.roadCondition = 100;
           if (coords.length >= 2) {
@@ -6109,6 +6203,9 @@ export class WorldState implements WorldContext {
           t.roadStyle = this.activeRoadStyle || 'cobble';
         }
         t.isTunnel = isRailTunnel || undefined;
+        if (isRailTunnel) {
+          maybeDiscoverTunnelArtifact(this, chosen, t, 'mountain_tunnel');
+        }
         if (st === 'pedestrian_street' && preservedSubwayStation) {
           t.hasSubwayStation = true;
           t.subwayTunnel = true;
@@ -6153,6 +6250,7 @@ export class WorldState implements WorldContext {
             : 12;
         if (st === 'metro_station' || st === 'transit_portal') {
           t.subwayTunnel = true;
+          maybeDiscoverTunnelArtifact(this, chosen, t, 'subway');
         }
         if (st === 'toll_booth') {
           t.tollFee = t.tollFee ?? 2;
@@ -6430,6 +6528,11 @@ export class WorldState implements WorldContext {
         reserveFundGold: typeof c.reserveFundGold === 'number' ? c.reserveFundGold : 0,
         envoyPrestigeCount: typeof c.envoyPrestigeCount === 'number' ? c.envoyPrestigeCount : 0,
         colonyCharters: cloneColonyCharters(c.colonyCharters),
+        workforce: cloneWorkforceTiers(c.workforce),
+        demographics: cloneDemographicsReport(c.demographics),
+        migration: cloneMigrationReport(c.migration),
+        archaeology: cloneCurationState(c.archaeology),
+        tourism: cloneTourismReport(c.tourism),
       })),
       units: this.units.map((u) => ({ ...u })),
       weather: this.weather.map((w) => ({ ...w })),
@@ -6623,6 +6726,15 @@ export class WorldState implements WorldContext {
           tunnelTube: t.tunnelTube ? { ...t.tunnelTube } : undefined,
           multiTileOrigin: t.multiTileOrigin ? { ...t.multiTileOrigin } : null,
           multiTileSize: t.multiTileSize ? { ...t.multiTileSize } : null,
+          ruinArtifactSeed:
+            typeof t.ruinArtifactSeed === 'number' && Number.isFinite(t.ruinArtifactSeed)
+              ? t.ruinArtifactSeed
+              : undefined,
+          excavated: t.excavated ? true : undefined,
+          eventSurgeLoad:
+            typeof t.eventSurgeLoad === 'number' && Number.isFinite(t.eventSurgeLoad) && t.eventSurgeLoad > 0
+              ? t.eventSurgeLoad
+              : undefined,
         });
       })
     );
@@ -6747,9 +6859,21 @@ export class WorldState implements WorldContext {
             ? Math.max(0, Math.floor(c.envoyPrestigeCount))
             : 0,
         colonyCharters: cloneColonyCharters(c.colonyCharters),
+        workforce: c.workforce
+          ? cloneWorkforceTiers(c.workforce)
+          : createDefaultWorkforce(typeof c.population === 'number' ? c.population : 0),
+        demographics: c.demographics
+          ? cloneDemographicsReport(c.demographics)
+          : createDefaultDemographics(typeof c.population === 'number' ? c.population : 0, c.era ?? 1),
+        migration: c.migration ? cloneMigrationReport(c.migration) : createDefaultMigration(),
+        archaeology: c.archaeology ? cloneCurationState(c.archaeology) : createDefaultCurationState(),
+        tourism: c.tourism ? cloneTourismReport(c.tourism) : createDefaultTourismReport(),
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
       };
     });
+    for (const civ of this.civs) {
+      syncCivCohortsToPopulation(civ);
+    }
     this.districts = Array.isArray(snap.districts)
       ? snap.districts.map((d) => ({
           ...d,
@@ -6780,6 +6904,10 @@ export class WorldState implements WorldContext {
             typeof tl.stationTransferBonus === 'number' ? tl.stationTransferBonus : 0,
           serviceKind: tl.serviceKind ?? (tl.mode === 'freight_rail' ? 'freight' : 'passenger'),
           customEdited: Boolean(tl.customEdited),
+          eventSurgeRiders:
+            typeof tl.eventSurgeRiders === 'number' && Number.isFinite(tl.eventSurgeRiders) && tl.eventSurgeRiders > 0
+              ? tl.eventSurgeRiders
+              : undefined,
           from: { ...tl.from },
           to: { ...tl.to },
           path: tl.path ? tl.path.map((p) => ({ ...p })) : undefined,
@@ -7049,6 +7177,9 @@ export class WorldState implements WorldContext {
         if (t.builtYear !== undefined) setExtra('by', t.builtYear);
         if (t.blightLevel) setExtra('blt', t.blightLevel);
         if (t.floodTimer) setExtra('flt', t.floodTimer);
+        if (t.ruinArtifactSeed !== undefined) setExtra('ras', t.ruinArtifactSeed);
+        if (t.excavated) setExtra('exv', 1);
+        if (t.eventSurgeLoad) setExtra('esl', t.eventSurgeLoad);
 
         const hasExtra = extra !== null ? 1 : 0;
         if (hasExtra) {
@@ -7262,6 +7393,9 @@ export class WorldState implements WorldContext {
           if (ex.by !== undefined) t.builtYear = ex.by as number;
           if (ex.blt !== undefined) t.blightLevel = ex.blt as number;
           if (ex.flt !== undefined) t.floodTimer = ex.flt as number;
+          if (ex.ras !== undefined) t.ruinArtifactSeed = ex.ras as number;
+          if (ex.exv) t.excavated = true;
+          if (ex.esl !== undefined) t.eventSurgeLoad = ex.esl as number;
         }
 
         row[x] = t;
@@ -7328,6 +7462,12 @@ export class WorldState implements WorldContext {
       x: Math.max(0, Math.min(MAP_SIZE - 1, c.x + offset)),
       y: Math.max(0, Math.min(MAP_SIZE - 1, c.y + offset)),
     });
+    const shiftOptInMap = <T extends Coord>(pt: T | undefined): T | undefined => {
+      if (!pt) return undefined;
+      const nx = pt.x + offset;
+      const ny = pt.y + offset;
+      return inMap(nx, ny) ? { ...pt, x: nx, y: ny } : undefined;
+    };
 
     const migrated: WorldSnapshot = {
       ...snap,
@@ -7338,6 +7478,33 @@ export class WorldState implements WorldContext {
         capital: c.capital ? shiftCoord(c.capital) : null,
         cities: Array.isArray(c.cities) ? c.cities.map(shiftCoord) : c.capital ? [shiftCoord(c.capital)] : [],
         rallyPoint: c.rallyPoint ? shiftCoord(c.rallyPoint) : null,
+        archaeology: c.archaeology
+          ? {
+              ...c.archaeology,
+              artifacts: Array.isArray(c.archaeology.artifacts)
+                ? c.archaeology.artifacts.map((a) => ({
+                    ...a,
+                    originTile: shiftOptInMap(a.originTile),
+                    slottedAt: shiftOptInMap(a.slottedAt),
+                  }))
+                : [],
+              slots: Array.isArray(c.archaeology.slots)
+                ? c.archaeology.slots
+                    .filter((s) => inMap(s.x + offset, s.y + offset))
+                    .map((s) => ({ ...s, x: s.x + offset, y: s.y + offset }))
+                : [],
+            }
+          : undefined,
+        tourism: c.tourism
+          ? {
+              ...c.tourism,
+              activeEventSurges: Array.isArray(c.tourism.activeEventSurges)
+                ? c.tourism.activeEventSurges
+                    .filter((v) => inMap(v.x + offset, v.y + offset))
+                    .map((v) => ({ ...v, x: v.x + offset, y: v.y + offset }))
+                : [],
+            }
+          : undefined,
       })),
       units: (snap.units ?? []).filter((u) => inMap(u.x + offset, u.y + offset)).map((u) => ({
         ...u,
@@ -7393,15 +7560,84 @@ export class WorldState implements WorldContext {
       throw new Error('Invalid IsoPantheon world snapshot');
     }
     const { snap, expandedFrom } = WorldState.expandLegacySnapshot(rawSnap);
+    const needsWave4Hydration =
+      Array.isArray(snap.civs) &&
+      snap.civs.some(
+        (c) => c.isAlive && (!c.workforce || !c.demographics || !c.migration || !c.tourism)
+      );
     const world = new WorldState('archipelago_realms', 1, true);
     world.restoreFromSnapshot(snap, true);
+    const savedCivState = !needsWave4Hydration
+      ? world.civs.map((c) => ({
+          id: c.id,
+          educationLevel: c.educationLevel,
+          workforce: cloneWorkforceTiers(c.workforce),
+          demographics: cloneDemographicsReport(c.demographics),
+          migration: cloneMigrationReport(c.migration),
+          tourism: cloneTourismReport(c.tourism),
+          archaeology: cloneCurationState(c.archaeology),
+        }))
+      : null;
+    let savedRetailStock: Float32Array | null = null;
+    let savedRoadCondition: Float32Array | null = null;
+    if (!needsWave4Hydration) {
+      const total = MAP_SIZE * MAP_SIZE;
+      savedRetailStock = new Float32Array(total);
+      savedRoadCondition = new Float32Array(total);
+      for (let y = 0; y < world.tiles.length; y++) {
+        const row = world.tiles[y];
+        const base = y * MAP_SIZE;
+        for (let x = 0; x < row.length; x++) {
+          const t = row[x];
+          savedRetailStock[base + x] = t.retailStock === undefined ? Number.NaN : t.retailStock;
+          savedRoadCondition[base + x] = t.roadCondition === undefined ? Number.NaN : t.roadCondition;
+        }
+      }
+    }
     cleanupRedundantRoadBlobs(world, 250);
-    evaluateCitySystems(world);
+    let evalReports = evaluateCitySystems(world);
     const linked = linkDisconnectedRoadIslands(world, undefined, 40);
     if (linked > 0) {
-      evaluateCitySystems(world, { reuseBorders: true });
+      evalReports = evaluateCitySystems(world, { reuseBorders: true });
     }
     world.recalculatePopAndCap();
+    if (savedCivState && savedRetailStock && savedRoadCondition) {
+      for (const saved of savedCivState) {
+        const civ = world.getCiv(saved.id);
+        if (!civ) continue;
+        civ.educationLevel = saved.educationLevel;
+        civ.workforce = saved.workforce;
+        civ.demographics = saved.demographics;
+        civ.migration = saved.migration;
+        civ.tourism = saved.tourism;
+        civ.archaeology = saved.archaeology;
+        syncCivCohortsToPopulation(civ);
+        const rep = evalReports.get(civ.id);
+        if (rep) {
+          rep.educationLevel = civ.educationLevel;
+          rep.workforceTiers = civ.workforce;
+          rep.workforce = getCivActiveWorkforce(civ);
+          rep.demographics = civ.demographics;
+          rep.migration = civ.migration;
+          rep.tourism = civ.tourism;
+          rep.archaeology = civ.archaeology;
+        }
+      }
+      for (let y = 0; y < world.tiles.length; y++) {
+        const row = world.tiles[y];
+        const base = y * MAP_SIZE;
+        for (let x = 0; x < row.length; x++) {
+          const rs = savedRetailStock[base + x];
+          const rc = savedRoadCondition[base + x];
+          row[x].retailStock = Number.isNaN(rs) ? undefined : rs;
+          if (!Number.isNaN(rc)) {
+            row[x].roadCondition = rc;
+          } else if (linked === 0) {
+            row[x].roadCondition = undefined;
+          }
+        }
+      }
+    }
     world.rebuildTradeRoutes();
     world.chronicle = [];
     if (expandedFrom !== null) {

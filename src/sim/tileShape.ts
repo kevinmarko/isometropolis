@@ -42,6 +42,7 @@ export function withCanonicalTileShape(t: Tile): Tile {
     zone: t.zone,
     roadConnected: t.roadConnected,
     trafficLoad: t.trafficLoad,
+    eventSurgeLoad: t.eventSurgeLoad,
     watered: t.watered,
     fireCoverage: t.fireCoverage,
     safetyCoverage: t.safetyCoverage,
@@ -98,6 +99,8 @@ export function withCanonicalTileShape(t: Tile): Tile {
     hasWaterfall: t.hasWaterfall,
     builtYear: t.builtYear,
     blightLevel: t.blightLevel,
+    ruinArtifactSeed: t.ruinArtifactSeed,
+    excavated: t.excavated,
   } satisfies Record<keyof Tile, unknown>; // compile error if a new Tile field is missing from this list
   // Keep any field the list above does not know (e.g. from an old save), after the shared ones.
   const src = t as unknown as Record<string, unknown>;
