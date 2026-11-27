@@ -143,15 +143,21 @@ describe('Milestone 4 — Multi-Modal BPR/MSA Traffic, Fleet & Infrastructure', 
     const highRev = world.tiles[24][32].tollRevenue ?? 0;
     expect(highRev).toBeGreaterThan(lowRev);
 
-    // Budget austerity (< 75%) causes pavement wear
+    // Budget austerity (< 75%) causes pavement wear, once per world tick: only the tick's main pass
+    // (advanceNeighborhoodTick) wears roads. Extra passes (player tools, history samples, re-evaluations) do not.
     world.setDepartmentBudget(civ.id, 'roadsTransit', 50);
+    const before = world.tiles[24][26].roadCondition ?? 100;
     for (let i = 0; i < 8; i++) evaluateCitySystems(world, { reuseBorders: true });
+    expect(world.tiles[24][26].roadCondition ?? 100).toBe(before);
+    for (let i = 0; i < 4; i++) evaluateCitySystems(world, { advanceNeighborhoodTick: true });
     const worn = world.tiles[24][26].roadCondition ?? 100;
     expect(worn).toBeLessThan(85);
 
-    // Restoring funding repairs pavement
+    // Restoring funding repairs pavement (again only in main passes)
     world.setDepartmentBudget(civ.id, 'roadsTransit', 120);
     for (let i = 0; i < 6; i++) evaluateCitySystems(world, { reuseBorders: true });
+    expect(world.tiles[24][26].roadCondition ?? 100).toBe(worn);
+    for (let i = 0; i < 3; i++) evaluateCitySystems(world, { advanceNeighborhoodTick: true });
     const repaired = world.tiles[24][26].roadCondition ?? 100;
     expect(repaired).toBeGreaterThan(worn);
   });
