@@ -4280,6 +4280,77 @@ export class WorldState implements WorldContext {
     return outcome;
   }
 
+  /**
+   * After tube tiles are cleared, make what is left of each bore consistent. Every surviving run of tube tiles
+   * (same bore, touching) gets a mouth at both ends facing the gap it now opens onto, and no mouth anywhere inside;
+   * a run of one tile is too short to be a tunnel and reverts to a plain road or rail tile.
+   */
+  private tidyTunnelsAfterClear(hits: Array<{ x: number; y: number; groupId: number }>): void {
+    const seen = new Set<string>();
+    const sameBore = (x: number, y: number, groupId: number): boolean =>
+      this.tiles[y]?.[x]?.tunnelTube?.groupId === groupId;
+    for (const hit of hits) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const sx = hit.x + dx;
+          const sy = hit.y + dy;
+          if ((dx === 0 && dy === 0) || seen.has(`${sx},${sy}`) || !sameBore(sx, sy, hit.groupId)) continue;
+          const run: Coord[] = [];
+          const stack: Coord[] = [{ x: sx, y: sy }];
+          seen.add(`${sx},${sy}`);
+          while (stack.length > 0) {
+            const cur = stack.pop()!;
+            run.push(cur);
+            for (let ny = -1; ny <= 1; ny++) {
+              for (let nx = -1; nx <= 1; nx++) {
+                const qx = cur.x + nx;
+                const qy = cur.y + ny;
+                const key = `${qx},${qy}`;
+                if ((nx === 0 && ny === 0) || seen.has(key) || !sameBore(qx, qy, hit.groupId)) continue;
+                seen.add(key);
+                stack.push({ x: qx, y: qy });
+              }
+            }
+          }
+          this.tidyTunnelRun(run);
+        }
+      }
+    }
+  }
+
+  private tidyTunnelRun(run: Coord[]): void {
+    if (run.length === 1) {
+      const t = this.tiles[run[0].y][run[0].x];
+      t.tunnelTube = undefined;
+      t.isTunnel = false;
+      this.markTileDirty(run[0].x, run[0].y);
+      return;
+    }
+    const inRun = (x: number, y: number): boolean => run.some((r) => r.x === x && r.y === y);
+    for (const c of run) {
+      const t = this.tiles[c.y][c.x];
+      const tube = t.tunnelTube;
+      if (!tube) continue;
+      const nbrs: Coord[] = [];
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if ((dx !== 0 || dy !== 0) && inRun(c.x + dx, c.y + dy)) nbrs.push({ x: c.x + dx, y: c.y + dy });
+        }
+      }
+      if (nbrs.length <= 1) {
+        // A run end is a mouth. An existing mouth keeps its facing; a fresh one faces away from the tube.
+        if (!tube.isPortal || tube.portalDir === undefined) {
+          tube.isPortal = true;
+          tube.portalDir = tunnelPortalOutDir(this.tiles, c, nbrs[0], tube.axis);
+        }
+      } else if (tube.isPortal) {
+        tube.isPortal = false;
+        tube.portalDir = undefined;
+      }
+      this.markTileDirty(c.x, c.y);
+    }
+  }
+
   public applyTunnelBore(
     bore: { entry: Coord; exit: Coord; interior: Coord[]; axis: 'NS' | 'EW' },
     kind: 'road' | 'rail',
@@ -4711,9 +4782,11 @@ export class WorldState implements WorldContext {
     if (tool === 'smite_clear') {
       let cleared = 0;
       const isClearable = this.makeSmiteClearPredicate(chosen.id);
+      const tunnelHits: Array<{ x: number; y: number; groupId: number }> = [];
       for (const c of coords) {
         const t = this.tiles[c.y]?.[c.x];
         if (!t || !isClearable(t)) continue;
+        if (t.tunnelTube) tunnelHits.push({ x: c.x, y: c.y, groupId: t.tunnelTube.groupId });
         const deck = t.elevatedDeck;
         const carriesPipe = t.structure === 'bridge' || t.structure === 'drawbridge';
         if (t.structure !== 'none' && t.structure !== 'aqueduct' && !carriesPipe && t.waterPipe) {
@@ -4770,6 +4843,7 @@ export class WorldState implements WorldContext {
         }
       }
       if (cleared > 0) {
+        if (tunnelHits.length > 0) this.tidyTunnelsAfterClear(tunnelHits);
         evaluateCitySystems(this);
         this.recalculatePopAndCap();
         recalculateTerritories(this);

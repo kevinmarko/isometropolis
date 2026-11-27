@@ -19,11 +19,19 @@
  *     keeps its full length over whatever it crosses.
  *  2. Otherwise on the viaduct side: the end deck tile and the one behind it, when they stand on open ground
  *     (never over a road or a building, which a sloping deck would cut into).
- *  3. Otherwise a single steep ramp tile on the ground side; for a level crossing, rail bridge, station or depot
- *     (which cannot slope) a single steep ramp on the viaduct's end tile, again only over open ground.
- *     Viaduct-side ramps (2 and 3b) never take a T / L junction tile (a viaduct neighbour across the axis): the
- *     branch deck would meet a sloped tile, so that join is left alone (4).
+ *  3. Otherwise a single steep ramp tile on the ground side; for a tile that cannot slope (a level crossing, rail
+ *     bridge, station or depot, or ground track with a branch leaving across the axis) a single steep ramp on the
+ *     viaduct's end tile instead, again only over open ground.
+ *     Viaduct-side ramps (2 and 3b) never take a T / L junction tile of the viaduct itself (a viaduct neighbour
+ *     across the axis): the branch deck would meet a sloped tile, so that join is left alone (4).
  *  4. Otherwise the join is left as it is (a step, as before AD9): stable, never oscillating.
+ *
+ * Ground track that meets the viaduct end from the side (a T or L at the join: the joining track tile has track,
+ * a crossing or a rail building across the viaduct's axis) never carries a ramp itself, its branch arms would be
+ * buried under a sloping deck. Cases 1 and 3a skip such a tile (case 1 also a pair whose far tile is one), so the
+ * viaduct's own end tiles slope down to it and the ground track joins the ramp's low end exactly as at a T or L
+ * junction at grade (the ground tile's rail mask already counts the ramp as rail and the ramp draws its rails
+ * straight to the tile edge, so the renderer needs nothing extra).
  *
  * `syncElRailRamps` runs at the start of every evaluateCitySystems pass but only recomputes when the rail / deck
  * topology may have changed (WorldState.railTopologyVersion, bumped by markTileDirty near el-rail tiles), after a
@@ -155,6 +163,14 @@ function planRamps(tiles: Tile[][], viaduct: readonly number[]): Map<number, Ram
   /** A viaduct tile with a viaduct neighbour across the axis (a T / L junction): it must stay level. */
   const isJunction = (x: number, y: number, ns: boolean): boolean => (ns ? isV(x - 1, y) || isV(x + 1, y) : isV(x, y - 1) || isV(x, y + 1));
   const free = (i: number): boolean => !claimed.has(i) && !level.has(i);
+  /** Ground track, crossing or rail building across the viaduct's axis from (x, y): a branch leaving that tile sideways. */
+  const hasBranch = (x: number, y: number, ns: boolean): boolean => {
+    const side = (sx: number, sy: number): boolean => {
+      const n = at(tiles, sx, sy);
+      return isBaseGroundTrack(n, tiles) || isFixedJoin(n);
+    };
+    return ns ? side(x - 1, y) || side(x + 1, y) : side(x, y - 1) || side(x, y + 1);
+  };
 
   for (const ei of viaduct) {
     const x = ei % MAP_SIZE;
@@ -166,8 +182,10 @@ function planRamps(tiles: Tile[][], viaduct: readonly number[]): Map<number, Ram
       const [dx, dy] = VEC[d];
       if (isV(x + dx, y + dy)) continue;
       const g1 = at(tiles, x + dx, y + dy);
-      const crossing = isFixedJoin(g1);
-      if (!crossing && !isBaseGroundTrack(g1, tiles)) continue;
+      const fixed = isFixedJoin(g1);
+      if (!fixed && !isBaseGroundTrack(g1, tiles)) continue;
+      // The joining tile cannot slope: a level crossing / rail building, or ground track with a T / L branch.
+      const crossing = fixed || hasBranch(x + dx, y + dy, ns);
       // The end tile already slopes for another join: it cannot also be the top of this one.
       if (claimed.has(ei)) continue;
       const g1i = idxOf(x + dx, y + dy);
@@ -179,6 +197,7 @@ function planRamps(tiles: Tile[][], viaduct: readonly number[]): Map<number, Ram
       if (
         !crossing &&
         isBaseGroundTrack(at(tiles, x + 2 * dx, y + 2 * dy), tiles) &&
+        !hasBranch(x + 2 * dx, y + 2 * dy, ns) &&
         !isV(x + 3 * dx, y + 3 * dy) &&
         free(g1i) &&
         free(g2i)

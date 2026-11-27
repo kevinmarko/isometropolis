@@ -62,6 +62,8 @@ export interface BridgeSpanInfo {
   startCoord: { x: number; y: number };
   endCoord: { x: number; y: number };
   towerIndices: number[];
+  /** Set when this tile is the bend of an L bridge: the two same-bridge neighbour directions it joins (N=0, E=2, S=4, W=6). */
+  cornerArms?: [CardinalDir8, CardinalDir8];
 }
 
 export interface CloverleafPaths {
@@ -630,6 +632,21 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
     afterTile = tiles[yMax + 1]?.[tx];
   }
 
+  // Why: the axis above comes from run lengths, so an L bridge's bend tile gets the long leg's axis and the short
+  // leg looks unattached. A tile joined to exactly one bridge neighbour on each axis is a corner, whatever the lengths.
+  let cornerArms: [CardinalDir8, CardinalDir8] | undefined;
+  {
+    const ns: CardinalDir8[] = [];
+    const ew: CardinalDir8[] = [];
+    if (matches(tiles[ty - 1]?.[tx])) ns.push(0);
+    if (matches(tiles[ty + 1]?.[tx])) ns.push(4);
+    if (matches(tiles[ty]?.[tx + 1])) ew.push(2);
+    if (matches(tiles[ty]?.[tx - 1])) ew.push(6);
+    // A filled inside diagonal means a wide deck's edge/end tile, not a bend.
+    const diag = tiles[ty + (ns[0] === 0 ? -1 : 1)]?.[tx + (ew[0] === 2 ? 1 : -1)];
+    if (ns.length === 1 && ew.length === 1 && !matches(diag)) cornerArms = [ns[0], ew[0]];
+  }
+
   const isStartShore = Boolean(beforeTile && !isWaterTile(beforeTile));
   const isEndShore = Boolean(afterTile && !isWaterTile(afterTile));
   const startDirToBefore: CardinalDir8 = axis === 'EW' ? 6 : 0;
@@ -673,6 +690,7 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
     startCoord,
     endCoord,
     towerIndices,
+    cornerArms,
   };
 }
 

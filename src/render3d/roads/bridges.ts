@@ -119,6 +119,25 @@ function sampleBridgeTileLine(
 ): V3[] {
   const { mesh, tiles } = ctx;
   const pts: V3[] = [];
+  // L-bridge bend: turn the deck through the tile centre (quad bezier between the two joined edge midpoints), like a ground road corner.
+  const corner = getBridgeSpanInfo(tiles, tx, ty).cornerArms;
+  if (corner) {
+    const edge = (d: number): [number, number] =>
+      d === 0 ? [tx + 0.5, ty] : d === 2 ? [tx + 1, ty + 0.5] : d === 4 ? [tx + 0.5, ty + 1] : [tx, ty + 0.5];
+    const [a, b] = [edge(corner[0]), edge(corner[1])];
+    const n = Math.max(3, segs);
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const mt = 1 - t;
+      const x = mt * mt * a[0] + 2 * mt * t * (tx + 0.5) + t * t * b[0];
+      const z = mt * mt * a[1] + 2 * mt * t * (ty + 0.5) + t * t * b[1];
+      // keep the height sample strictly inside the tile so it never reads the neighbour's span
+      const sx = Math.min(tx + 1 - 1e-5, Math.max(tx + 1e-5, x));
+      const sz = Math.min(ty + 1 - 1e-5, Math.max(ty + 1e-5, z));
+      pts.push([x, getRoadDeckHeightAt(mesh, tiles, sx, sz, 'bridge'), z]);
+    }
+    return pts;
+  }
   for (let i = 0; i <= segs; i++) {
     const u = i / segs;
     const x = axis === 'EW' ? tx + u : latCenter;
