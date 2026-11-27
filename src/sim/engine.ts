@@ -20,6 +20,7 @@ import {
   jobsProvidedBy,
   linkDisconnectedRoadIslands,
   stampPlayerCleared,
+  isTramStopTile,
   requiresRoadConnection,
   wouldCreateRoad2x2,
 } from './citySystems.ts';
@@ -61,6 +62,8 @@ import {
   isOpenWaterTile,
   planCorridorDrag,
   stepToCardinalDir8,
+  inferBridgeAxisDir,
+  tunnelPortalOutDir,
   type CorridorDragRequest,
 } from './roadPlanner.ts';
 import { isNavigableWater } from './maritime.ts';
@@ -81,7 +84,7 @@ import {
   evaluateNeighborContracts,
   scanBorderConnections,
 } from './regional.ts';
-import { stampElevatedHighwayPair } from './highwayBuild.ts';
+import { chooseRampConnectDir, partnerOffsetFor, reaimRampsBeside, stampElevatedHighwayPair, twinRampSite } from './highwayBuild.ts';
 import {
   TacticalOrderSummary,
   annexVassal,
@@ -3652,7 +3655,9 @@ export class WorldState implements WorldContext {
       }
       const validStops = coords.filter((c) => {
         const t = this.tiles[c.y]?.[c.x];
-        return t && (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'roundabout');
+        if (!t) return false;
+        if (stopKind === 'tram') return isTramStopTile(t);
+        return t.structure === 'road' || t.structure === 'bridge' || t.structure === 'roundabout';
       }).length;
       return {
         totalFaith: 0,
@@ -3662,7 +3667,7 @@ export class WorldState implements WorldContext {
         housingDelta: 0,
         jobsDelta: validStops,
         validTiles: validStops,
-        label: validStops > 0 ? `${validStops} ${stopKind === 'tram' ? 'Tram' : 'Bus'} Stop` : 'Place on Road/Bridge',
+        label: validStops > 0 ? `${validStops} ${stopKind === 'tram' ? 'Tram' : 'Bus'} Stop` : stopKind === 'tram' ? 'Place on a ground road' : 'Place on Road/Bridge',
       };
     }
 
@@ -4195,7 +4200,8 @@ export class WorldState implements WorldContext {
       return t.elevation > 0 || t.structure === 'bridge';
     }
     if (st === 'highway_ramp') {
-      return t.elevation > 0 && t.elevation < 3 && (t.structure === 'none' || t.structure === 'road');
+      // Never under a deck: the ramp's own deck record would replace the lane above it
+      return t.elevation > 0 && t.elevation < 3 && !t.elevatedDeck && (t.structure === 'none' || t.structure === 'road');
     }
     if (st === 'lighthouse') {
       // Shore tiles only: the beacon has to see open water
@@ -4229,6 +4235,27 @@ export class WorldState implements WorldContext {
     return true;
   }
 
+  /**
+   * Each El-Hwy lane is one-way, so a ramp that meets one lane end-on needs a twin at the partner lane's end. Add
+   * that site after each ramp the player clicks (it is checked and charged like any other ramp tile).
+   */
+  private withTwinRamps(coords: Coord[]): Coord[] {
+    const out: Coord[] = [];
+    const seen = new Set<string>(coords.map((c) => `${c.x},${c.y}`));
+    for (const c of coords) {
+      out.push(c);
+      const t = this.tiles[c.y]?.[c.x];
+      if (!t || !this.canPlaceDecreeAt(t, 'highway_ramp')) continue;
+      const dir = chooseRampConnectDir(this.tiles, c.x, c.y, ((this.activeDecreeRotation * 2) % 8) as CardinalDir8);
+      if (dir === null) continue;
+      const twin = twinRampSite(this.tiles, c.x, c.y, dir);
+      if (!twin || seen.has(`${twin.x},${twin.y}`)) continue;
+      seen.add(`${twin.x},${twin.y}`);
+      out.push(twin);
+    }
+    return out;
+  }
+
   public applyToolToTiles(tool: ToolId, coords: Coord[]): ToolApplyOutcome {
     if (coords.length === 0 || tool === 'inspect' || tool === 'pan' || tool === 'command_units') {
       return { appliedCount: 0, faithSpent: 0, sound: 'click' };
@@ -4257,11 +4284,15 @@ export class WorldState implements WorldContext {
     bore: { entry: Coord; exit: Coord; interior: Coord[]; axis: 'NS' | 'EW' },
     kind: 'road' | 'rail',
     roadStyle: RoadStyle,
-    civId: number
+    civId: number,
+    plan?: { dirByKey: Map<string, CardinalDir8>; diagEdgesByKey: Map<string, number> }
   ): number {
     const groupId = this.nextId();
-    const portalDir = (bore.axis === 'NS' ? 4 : 2) as 0 | 2 | 4 | 6;
     const allPts = [bore.entry, ...bore.interior, bore.exit];
+    // Each mouth faces away from the tube, toward its own approach (entry and exit are opposite ends, whichever way
+    // the drag ran). The renderer and traffic hiding read this, so it must be right here, not guessed later.
+    const entryOut = tunnelPortalOutDir(this.tiles, bore.entry, allPts[1], bore.axis);
+    const exitOut = tunnelPortalOutDir(this.tiles, bore.exit, allPts[allPts.length - 2], bore.axis);
     let laid = 0;
     for (let i = 0; i < allPts.length; i++) {
       const c = allPts[i];
@@ -4274,12 +4305,15 @@ export class WorldState implements WorldContext {
         kind,
         axis: bore.axis,
         roadStyle: kind === 'road' ? roadStyle : undefined,
-        roadDir: (bore.axis === 'NS' ? 4 : 2) as CardinalDir8,
+        roadDir: (plan?.dirByKey.get(`${c.x},${c.y}`) ?? (bore.axis === 'NS' ? 4 : 2)) as CardinalDir8,
         ownerCivId: civId,
         isPortal,
-        portalDir: isPortal ? (i === 0 ? portalDir : (((portalDir + 4) % 8) as 0 | 2 | 4 | 6)) : undefined,
+        portalDir: isPortal ? (i === 0 ? entryOut : exitOut) : undefined,
       };
       t.isTunnel = true;
+      // A 45-degree drag links tiles only through diagEdges; the per-tile pass skips bore tiles, so lay them here
+      const diagBits = plan?.diagEdgesByKey.get(`${c.x},${c.y}`) ?? 0;
+      if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
       if (t.structure === 'none' || t.structure === 'ruins') {
         t.structure = kind === 'rail' ? 'rail_track' : 'road';
         t.roadStyle = kind === 'road' ? roadStyle : undefined;
@@ -4311,7 +4345,7 @@ export class WorldState implements WorldContext {
         ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
         : prev
           ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
-          : 2;
+          : inferBridgeAxisDir(this.tiles, c.x, c.y);
       t.ownerCivId = civId;
       t.structure = isRail ? 'rail_bridge' : bridgeKind === 'drawbridge' ? 'drawbridge' : 'bridge';
       if (t.structure === 'drawbridge') t.drawbridgeOpen = false;
@@ -4392,6 +4426,13 @@ export class WorldState implements WorldContext {
         const dir = plan.dirByKey.get(`${c.x},${c.y}`) ?? 2;
         laid += stampElevatedHighwayPair(this.tiles, c.x, c.y, dir, chosen.id, (x, y) => this.markTileDirty(x, y));
       }
+      // A ramp built before the deck reached it now climbs onto it
+      const laneTiles: Coord[] = [];
+      for (const c of plan.coords) {
+        const p = partnerOffsetFor(plan.dirByKey.get(`${c.x},${c.y}`) ?? 2);
+        laneTiles.push(c, { x: c.x + p.x, y: c.y + p.y });
+      }
+      reaimRampsBeside(this.tiles, laneTiles, (x, y) => this.markTileDirty(x, y));
       recalculateTerritories(this);
       evaluateCitySystems(this);
       return { appliedCount: laid, faithSpent: 0, sound: 'place' };
@@ -4561,7 +4602,7 @@ export class WorldState implements WorldContext {
       applied += this.applyBridgeChoice(span, bridgeKind, chosen.id, isRail);
     }
     for (const bore of boresToBuild) {
-      applied += this.applyTunnelBore(bore, isRail ? 'rail' : 'road', roadStyle, chosen.id);
+      applied += this.applyTunnelBore(bore, isRail ? 'rail' : 'road', roadStyle, chosen.id, plan);
     }
 
     for (const c of plan.coords) {
@@ -5279,7 +5320,10 @@ export class WorldState implements WorldContext {
         let placedStops = 0;
         for (const c of coords) {
           const t = this.tiles[c.y]?.[c.x];
-          if (!t || (t.structure !== 'road' && t.structure !== 'bridge' && t.structure !== 'roundabout')) continue;
+          if (!t) continue;
+          if (stopKind === 'tram') {
+            if (!isTramStopTile(t)) continue;
+          } else if (t.structure !== 'road' && t.structure !== 'bridge' && t.structure !== 'roundabout') continue;
           if (t.manualStopKind === stopKind) continue;
           if (!this.infiniteMana) {
             if (chosen.wood < def.woodCost || chosen.stone < def.stoneCost || chosen.gold < def.goldCost) break;
@@ -5296,7 +5340,15 @@ export class WorldState implements WorldContext {
           evaluateCitySystems(this);
           return { appliedCount: placedStops, faithSpent: 0, sound: 'place' };
         }
-        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Place Bus/Tram stops directly onto a road or bridge.' };
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason:
+            stopKind === 'tram'
+              ? 'Tram stops go on ground-level roads (not bridges, roundabouts or elevated decks).'
+              : 'Place Bus/Tram stops directly onto a road or bridge.',
+        };
       }
 
       if (tool === 'civ_el_rail') {
@@ -5615,6 +5667,7 @@ export class WorldState implements WorldContext {
         return { appliedCount: 1, faithSpent: faithNeed, sound: 'place' };
       }
 
+      if (tool === 'civ_highway_ramp') coords = this.withTwinRamps(coords);
       let placed = 0;
       const newlyPlacedRoads: Coord[] = [];
       for (let cIdx = 0; cIdx < coords.length; cIdx++) {
@@ -5733,7 +5786,8 @@ export class WorldState implements WorldContext {
                 ? stepToCardinalDir8(t.x - cPrev.x, t.y - cPrev.y)
                 : 2;
           } else {
-            t.roadDir = t.roadDir ?? 2;
+            // A lone bridge deck runs between its shores, not a fixed east-west.
+            t.roadDir = t.roadDir ?? (isBridge ? inferBridgeAxisDir(this.tiles, t.x, t.y) : 2);
           }
           t.zone = 'none';
           t.zoneDensity = 1;
@@ -5872,7 +5926,10 @@ export class WorldState implements WorldContext {
           t.elevatedDeck = {
             kind: 'highway',
             isRamp: true,
-            rampConnectDir: ((this.activeDecreeRotation * 2) % 8) as CardinalDir8,
+            // Climb onto the deck beside it; the rotation key only picks between equal choices or aims a lone ramp
+            rampConnectDir:
+              chooseRampConnectDir(this.tiles, t.x, t.y, ((this.activeDecreeRotation * 2) % 8) as CardinalDir8) ??
+              (((this.activeDecreeRotation * 2) % 8) as CardinalDir8),
           };
         }
         t.resourceNode = 'none';

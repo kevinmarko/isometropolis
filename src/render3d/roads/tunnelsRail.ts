@@ -82,7 +82,13 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
   const gEmis = ctx.batches.emissive;
 
   const fallbackDir: 0 | 2 | 4 | 6 = tube.portalDir ?? (tube.axis === 'NS' ? 4 : 2);
-  const outDir = resolvePortalOutDir(tiles, tx, ty, fallbackDir);
+  // The sim stores the true outward dir; only guess (legacy saves, hand-placed tubes) when it is missing or its
+  // outward tile is another tunnel tile, which can never be the open side.
+  const sNt = tube.portalDir !== undefined ? tiles[ty + (tube.portalDir === 4 ? 1 : tube.portalDir === 0 ? -1 : 0)]?.[tx + (tube.portalDir === 2 ? 1 : tube.portalDir === 6 ? -1 : 0)] : undefined;
+  const outDir =
+    tube.portalDir !== undefined && sNt && !sNt.isTunnel && !sNt.tunnelTube
+      ? tube.portalDir
+      : resolvePortalOutDir(tiles, tx, ty, fallbackDir);
 
   // Outward unit vector (fx, fz) and right-hand lateral vector (rx, rz)
   const dirMap: Record<0 | 2 | 4 | 6, [number, number]> = {

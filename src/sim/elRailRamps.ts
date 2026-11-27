@@ -105,13 +105,25 @@ function at(tiles: Tile[][], x: number, y: number): Tile | undefined {
   return tiles[y]?.[x];
 }
 
-/** Axis a viaduct tile runs along: from its viaduct neighbours, else its roadDir (ramps keep it on the axis). */
+/** Axis a viaduct tile runs along: from its viaduct neighbours, else adjacent ground rail, else its roadDir (ramps keep it on the axis). */
 function deckAxisIsNS(tiles: Tile[][], t: Tile): boolean {
   const ns = isPlayerElRail(at(tiles, t.x, t.y - 1), tiles) || isPlayerElRail(at(tiles, t.x, t.y + 1), tiles);
   const ew = isPlayerElRail(at(tiles, t.x + 1, t.y), tiles) || isPlayerElRail(at(tiles, t.x - 1, t.y), tiles);
   if (ns && !ew) return true;
   if (ew && !ns) return false;
   const d = t.elevatedDeck;
+  // No viaduct neighbour to say which way it runs (a one-tile click defaults roadDir to EW): lean on whatever it
+  // would join, ground track, a level crossing or a rail building. Ramps already carry their axis in rampConnectDir.
+  if (!ns && !ew && d && !d.isRamp) {
+    const joins = (x: number, y: number): boolean => {
+      const n = at(tiles, x, y);
+      return isBaseGroundTrack(n, tiles) || isFixedJoin(n);
+    };
+    const gns = joins(t.x, t.y - 1) || joins(t.x, t.y + 1);
+    const gew = joins(t.x + 1, t.y) || joins(t.x - 1, t.y);
+    if (gns && !gew) return true;
+    if (gew && !gns) return false;
+  }
   const rd = d?.isRamp ? d.rampConnectDir : d?.roadDir;
   return !(rd === 2 || rd === 6);
 }

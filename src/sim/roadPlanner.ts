@@ -97,6 +97,43 @@ export function stepToCardinalDir8(dx: number, dy: number): CardinalDir8 {
   return 7; // NW
 }
 
+/**
+ * Axis (as a cardinal dir: 4 = N-S, 2 = E-W) for a lone bridge deck tile with no drag direction to go by:
+ * the way the crossing runs is where land or a road/rail on both shores meets it, not a fixed east-west default.
+ */
+export function inferBridgeAxisDir(tiles: Tile[][], x: number, y: number): CardinalDir8 {
+  const score = (a: Tile | undefined, b: Tile | undefined): number => {
+    const one = (nt: Tile | undefined): number => {
+      if (!nt) return 0;
+      if (isBridgeStructure(nt.structure)) return 3;
+      if (nt.structure === 'road' || nt.structure === 'rail_track' || nt.structure === 'roundabout' || nt.structure === 'toll_booth') return 3;
+      return isOpenWaterTile(nt) ? 0 : 1;
+    };
+    const sa = one(a);
+    const sb = one(b);
+    return sa + sb + (sa > 0 && sb > 0 ? 2 : 0);
+  };
+  const ns = score(tiles[y - 1]?.[x], tiles[y + 1]?.[x]);
+  const ew = score(tiles[y]?.[x - 1], tiles[y]?.[x + 1]);
+  return ns > ew ? 4 : 2;
+}
+
+/**
+ * A 45-degree line over open water would make a bridge of deck tiles that only touch at corners (each one a
+ * separate, axis-less 1x1 deck), so a diagonal drag that wets its feet is laid as the orthogonal L instead.
+ */
+function diagonalCrossesWater(state: WorldState, start: Coord, end: Coord): boolean {
+  let cx = start.x;
+  let cy = start.y;
+  for (let n = 0; n <= MAP_SIZE * 2 && (cx !== end.x || cy !== end.y); n++) {
+    cx += Math.sign(end.x - cx);
+    cy += Math.sign(end.y - cy);
+    const t = state.tiles[cy]?.[cx];
+    if (t && isOpenWaterTile(t) && !isBridgeStructure(t.structure)) return true;
+  }
+  return false;
+}
+
 function addDiagEdgeBit(map: Map<string, number>, x: number, y: number, bit: number): void {
   const k = coordKey(x, y);
   map.set(k, (map.get(k) ?? 0) | bit);
@@ -290,7 +327,8 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
         Math.abs(end.x - start.x) >= 2 &&
         Math.abs(end.y - start.y) >= 2 &&
         Math.abs(Math.abs(end.x - start.x) - Math.abs(end.y - start.y)) <= 1)) &&
-    (req.tool === 'civ_road' || req.tool === 'civ_rail')
+    (req.tool === 'civ_road' || req.tool === 'civ_rail') &&
+    !diagonalCrossesWater(state, start, end)
   ) {
     mode = 'diagonal_45';
     let cx = start.x;
@@ -311,6 +349,7 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
       }
     }
   } else {
+    if (mode === 'diagonal_45') mode = 'ortho_l'; // diagonal over water falls back to the L
     const horizontalFirst = !req.flipBend;
     const walkX = (yFixed: number) => {
       const sx = Math.sign(end.x - start.x);
@@ -470,4 +509,36 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
     valid: coords.length > 0,
     notice: notices.length > 0 ? [...new Set(notices)].join(' ') : undefined,
   };
+}
+
+/**
+ * Which way a tunnel mouth faces: the cardinal direction from the tube out toward the open approach (0=N, 2=E,
+ * 4=S, 6=W). `portal` is the mouth tile and `inner` the next tile inside the bore. A straight bore is just the
+ * step from `inner` to `portal`. A diagonal step has two cardinal candidates, so pick the side that opens onto
+ * lower, non-tunnel ground (the hillside is the high side), falling back to the bore's own axis.
+ */
+export function tunnelPortalOutDir(
+  tiles: Tile[][],
+  portal: Coord,
+  inner: Coord,
+  axis: 'NS' | 'EW'
+): 0 | 2 | 4 | 6 {
+  const dx = Math.sign(portal.x - inner.x);
+  const dy = Math.sign(portal.y - inner.y);
+  const ew: 2 | 6 = dx >= 0 ? 2 : 6;
+  const ns: 0 | 4 = dy < 0 ? 0 : 4;
+  if (dx === 0 && dy === 0) return axis === 'NS' ? 4 : 2;
+  if (dy === 0) return ew;
+  if (dx === 0) return ns;
+  const openness = (d: 0 | 2 | 4 | 6): number => {
+    const nx = portal.x + (d === 2 ? 1 : d === 6 ? -1 : 0);
+    const ny = portal.y + (d === 4 ? 1 : d === 0 ? -1 : 0);
+    const nt = tiles[ny]?.[nx];
+    if (!nt || nt.tunnelTube || nt.isTunnel) return -99;
+    return -nt.elevation;
+  };
+  const eo = openness(ew);
+  const no = openness(ns);
+  if (eo === no) return axis === 'NS' ? ns : ew;
+  return eo > no ? ew : ns;
 }

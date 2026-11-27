@@ -406,6 +406,60 @@ export function railWorldSides(tiles: Tile[][], tx: number, ty: number, w: numbe
   return res;
 }
 
+/**
+ * A tile a surface rail line runs onto: track, rail bridge, el-rail, train station / Grand Central, rail depots,
+ * a level crossing or a rail tunnel mouth. Interior tunnel tiles are underground, not surface track.
+ */
+export function isSurfaceRailTile(t: Tile | undefined): boolean {
+  if (!t) return false;
+  if (t.tunnelTube) return Boolean(t.tunnelTube.isPortal && t.tunnelTube.kind === 'rail');
+  return (
+    t.structure === 'rail_track' ||
+    t.structure === 'rail_bridge' ||
+    t.structure === 'train_station' ||
+    t.structure === 'grand_central' ||
+    t.structure === 'transit_depot' ||
+    t.structure === 'freight_depot' ||
+    Boolean(t.hasRailCrossing) ||
+    t.elevatedDeck?.kind === 'el_rail'
+  );
+}
+
+/** A tile on the subway side of a portal: subway tunnel, metro station or a (non-rail-mouth) tunnel tube. */
+export function isSubwaySideTile(t: Tile | undefined): boolean {
+  if (!t) return false;
+  return Boolean(t.subwayTunnel || t.hasSubwayStation || t.structure === 'metro_station' || (t.tunnelTube && !isSurfaceRailTile(t)));
+}
+
+/** World sides (0=+Z, 1=+X, 2=-Z, 3=-X) of a 1x1 tile that touch surface rail / subway tiles. */
+export function portalNeighbourSides(tiles: Tile[][], tx: number, ty: number): { rail: boolean[]; subway: boolean[] } {
+  const at = (x: number, y: number): Tile | undefined => tiles[y]?.[x];
+  const ns = [at(tx, ty + 1), at(tx + 1, ty), at(tx, ty - 1), at(tx - 1, ty)];
+  return { rail: ns.map(isSurfaceRailTile), subway: ns.map(isSubwaySideTile) };
+}
+
+/**
+ * Which world side (0=+Z, 1=+X, 2=-Z, 3=-X) a subway-to-surface portal opens towards, or -1 when no rail is adjacent
+ * (caller keeps the street-facing frame). Pure. Rules, in order:
+ *  1. only sides with surface rail;
+ *  2. prefer a rail side whose opposite side is NOT rail (the portal is at the end of a line, not mid-line);
+ *  3. drop rail sides that are themselves subway tiles, while another candidate remains;
+ *  4. prefer a side whose opposite side is subway (open away from the subway, back to it);
+ *  5. otherwise the first in order +Z, +X, -Z, -X.
+ */
+export function pickPortalRailDir(rail: readonly boolean[], subway: readonly boolean[]): number {
+  let pool = [0, 1, 2, 3].filter((i) => rail[i]);
+  if (pool.length === 0) return -1;
+  const narrow = (pred: (i: number) => boolean): void => {
+    const next = pool.filter(pred);
+    if (next.length > 0) pool = next;
+  };
+  narrow((i) => !rail[(i + 2) % 4]);
+  narrow((i) => !subway[i]);
+  narrow((i) => Boolean(subway[(i + 2) % 4]));
+  return pool[0];
+}
+
 /** Checks cardinal neighbors matching a predicate in local frame order [0=+v, 1=+u, 2=-v, 3=-u]. */
 export function neighborLocalSides(
   tiles: Tile[][],
