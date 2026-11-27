@@ -7,7 +7,7 @@
  * and join without seams. Loop ramps may bank (inner edge lower) via per-frame `bank`.
  */
 import { CardinalDir8, Tile } from '../../types.ts';
-import { isMultiTilePrimary } from '../../sim/constants.ts';
+import { isMultiTilePrimary, overpassAxis } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { RAIL_HEAD_Y, RAIL_WIRE_H, railEdgeFactor } from './railGeom.ts';
 import { emitCatenaryPortal, emitDoubleTrackAlong } from './railTrack.ts';
@@ -15,10 +15,14 @@ import { HIGHWAY_DECK_H, groundHeightAt, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
 import { emitConifer } from '../vegetation3d.ts';
 import {
+  OVERPASS_RAMP,
   computeRoadTileTopology,
   getCloverleafPaths,
   getRampHeightAt,
   getRoadDeckHeightAt,
+  isSpannedOverpass,
+  overpassLiftAt,
+  surfaceRoadYAt,
 } from './splines.ts';
 import { emitSlopedCurb } from './surfaceRoads.ts';
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
@@ -986,11 +990,11 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
   const gSolid = ctx.batches.solid;
 
   const paths = getCloverleafPaths(t, mesh, tiles);
-  const { origin, w, h, baseY, upperAxis, upperDeck, lowerDeck, loops, slipConnectors } = paths;
+  const { origin, w, h, baseY, upperAxis, upperDeck, lowerDeck, loops, slipConnectors, atGrade } = paths;
   const ox = origin.x;
   const oz = origin.y;
-  const cx = ox + w * 0.5;
-  const cz = oz + h * 0.5;
+  const cx = paths.centre.x;
+  const cz = paths.centre.z;
   const upperY = baseY + HIGHWAY_DECK_H;
   const toWorld = (lx: number, lz: number): [number, number] =>
     upperAxis === 'NS' ? [cx + lx, cz + lz] : [cx - lz, cz + lx];
@@ -1012,7 +1016,7 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
       [1, 1],
       [-1, 1],
     ]) {
-      const [wx, wz] = toWorld(sx * 1.47, sz * 0.96);
+      const [wx, wz] = atGrade ? toWorld(sx * 0.99, sz * 0.91) : toWorld(sx * 1.47, sz * 0.96);
       // Lawn pad plus three pines in each loop eye
       gSolid.cylinder(wx, baseY + 0.004, wz, 0.28, 0.012, rgb('#7fb55a'), 10);
       for (let k = 0; k < 3; k++) {
@@ -1023,7 +1027,7 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
   }
 
   // 2. Lower cross road (at grade, flush with surface streets)
-  const lowerWidth = w >= 4 ? 0.84 : 0.72;
+  const lowerWidth = w >= 4 || atGrade ? 0.84 : 0.72;
   gGround.ribbon(lowerDeck, lowerWidth, C.asphalt, 0);
   emitSlopedCurb(gSolid, lowerDeck, lowerWidth * 0.5 - 0.03, 0.03, -0.005, 0.055, C.barrier, C.barrierCap);
   emitSlopedCurb(gSolid, lowerDeck, -(lowerWidth * 0.5 - 0.03), 0.03, -0.005, 0.055, C.barrier, C.barrierCap);
@@ -1084,21 +1088,84 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
   const nA = tiles[Math.floor(uA[2] - (uB[2] - uA[2]) * 0.05)]?.[Math.floor(uA[0] - (uB[0] - uA[0]) * 0.05)];
   const nB = tiles[Math.floor(uB[2] + (uB[2] - uA[2]) * 0.05)]?.[Math.floor(uB[0] + (uB[0] - uA[0]) * 0.05)];
   const FU = buildDeckFrames(upperDeck);
-  emitHighwayDeck(gSolid, gGround, FU, {
-    ...HWY2,
-    capStart: !continuesDeck(nA) || nA?.structure === 'highway_interchange',
-    capEnd: !continuesDeck(nB) || nB?.structure === 'highway_interchange',
-  });
+  if (atGrade) {
+    // One carriageway, like the expressways it joins; an end that has come down to grade needs no cap
+    const lowEnd = (p: V3): boolean => p[1] - baseY < 0.05;
+    emitHighwayDeck(gSolid, gGround, FU, { ...HWY2, width: 0.94, capStart: !lowEnd(uA), capEnd: !lowEnd(uB) });
+  } else {
+    emitHighwayDeck(gSolid, gGround, FU, {
+      ...HWY2,
+      capStart: !continuesDeck(nA) || nA?.structure === 'highway_interchange',
+      capEnd: !continuesDeck(nB) || nB?.structure === 'highway_interchange',
+    });
+  }
 
-  // Flyover bents clear of the lower cross road, lamps over the crossing approaches
+  // Flyover bents clear of the lower cross road, lamps over the crossing approaches. Over ground expressways the
+  // deck is only up near the middle, so one bent each side of the lower road, at the deck's height there.
   const fU = FU[Math.floor(FU.length / 2)];
-  const bentOffsets = w >= 4 ? [-1.6, -0.82, 0.82, 1.6] : [-1.1, 1.1];
+  const deckYAt = (wx: number, wz: number): number => {
+    let best = upperDeck[0];
+    for (const p of upperDeck) if (Math.hypot(p[0] - wx, p[2] - wz) < Math.hypot(best[0] - wx, best[2] - wz)) best = p;
+    return best[1];
+  };
+  const bentOffsets = atGrade ? [-0.62, 0.62] : w >= 4 ? [-1.6, -0.82, 0.82, 1.6] : [-1.1, 1.1];
   for (const off of bentOffsets) {
     const [bx, bz] = toWorld(0, off);
-    emitBent(ctx, bx, bz, fU.nx, fU.nz, upperY - HWY2.depth, [-0.48, 0.48], 1.6);
+    if (atGrade) emitBent(ctx, bx, bz, fU.nx, fU.nz, deckYAt(bx, bz) - HWY2.depth, [-0.26, 0.26], 0.8);
+    else emitBent(ctx, bx, bz, fU.nx, fU.nz, upperY - HWY2.depth, [-0.48, 0.48], 1.6);
   }
-  for (const off of w >= 4 ? [-0.82, 0.82] : [-1.1, 1.1]) {
+  for (const off of atGrade ? [-0.62, 0.62] : w >= 4 ? [-0.82, 0.82] : [-1.1, 1.1]) {
     const [lx, lz] = toWorld(0, off);
-    emitMedianLamp(ctx, lx, upperY + 0.07, lz, fU.nx, fU.nz);
+    emitMedianLamp(ctx, lx, (atGrade ? deckYAt(lx, lz) : upperY) + 0.07, lz, fU.nx, fU.nz);
+  }
+}
+
+/**
+ * Expressway overpass: the highway's deck stays level over the street or rail crossing this tile and eases back to
+ * grade across each approach tile (overpassLiftAt), on a bent each side of the cross road. Only for tiles
+ * isSpannedOverpass accepts; the cross road under it is drawn by emitOverpassUnderpass / the rail track kit.
+ */
+export function emitOverpassDeck(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
+  const { tiles, mesh } = ctx;
+  const axis = overpassAxis(t);
+  if (!axis) return;
+  const ns = axis === 'NS';
+  // How far the deck reaches past this tile on side s: nothing towards another overpass (it draws its own tile),
+  // the middle of a one-tile gap before the next span, or the whole ramp
+  const reach = (s: -1 | 1): number => {
+    const nx = tx + (ns ? 0 : s);
+    const ny = ty + (ns ? s : 0);
+    if (overpassAxis(tiles[ny]?.[nx]) === axis) return 0;
+    const fx = nx + (ns ? 0 : s);
+    const fy = ny + (ns ? s : 0);
+    return overpassAxis(tiles[fy]?.[fx]) === axis && isSpannedOverpass(tiles, fx, fy) ? 0.5 : OVERPASS_RAMP;
+  };
+  const a = -reach(-1);
+  const b = 1 + reach(1);
+  const pts: V3[] = [];
+  const steps = Math.max(2, Math.round((b - a) / 0.08));
+  for (let i = 0; i <= steps; i++) {
+    const u = a + ((b - a) * i) / steps;
+    // Sample a hair inside the span so the ends read the approach tile, not the tile beyond
+    const su = Math.min(b - 1e-4, Math.max(a + 1e-4, u));
+    const wx = ns ? tx + 0.5 : tx + su;
+    const wz = ns ? ty + su : ty + 0.5;
+    pts.push([wx, surfaceRoadYAt(mesh, tiles, wx, wz) + overpassLiftAt(tiles, wx, wz) + 0.004, wz]);
+  }
+  const F = buildDeckFrames(pts);
+  emitHighwayDeck(ctx.batches.solid, ctx.batches.ground, F, {
+    ...HWY2,
+    width: 0.94,
+    depth: 0.07,
+    capStart: false,
+    capEnd: false,
+  });
+  // A bent at each edge of the tile, clear of the cross road
+  const f = F[Math.floor(F.length / 2)];
+  for (const u of [0.02, 0.98]) {
+    const wx = ns ? tx + 0.5 : tx + u;
+    const wz = ns ? ty + u : ty + 0.5;
+    const deckBot = surfaceRoadYAt(mesh, tiles, wx, wz) + overpassLiftAt(tiles, wx, wz) - 0.07;
+    emitBent(ctx, wx, wz, f.nx, f.nz, deckBot, [-0.3, 0.3], 0.9, 0.06);
   }
 }

@@ -4,7 +4,7 @@
  * potholes, streetlamps & night light pools).
  */
 import { CardinalDir8, RoadStyle, Tile } from '../../types.ts';
-import { getEffectiveRoadStyle } from '../../sim/constants.ts';
+import { getEffectiveRoadStyle, overpassAxis } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { RAIL_GAUGE_HALF, RAIL_TRACK_OFFSET } from './railGeom.ts';
 import { ROAD_LIFT, WATER_Y, hash01, tileBaseY } from '../coords3d.ts';
@@ -13,6 +13,7 @@ import { emitBroadleafTree } from '../vegetation3d.ts';
 import {
   buildRoadSpline,
   computeRoadTileTopology,
+  overpassLiftAt,
   roadWidthSpec,
   surfaceRoadYAt,
 } from './splines.ts';
@@ -976,6 +977,8 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.25, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, ly + 0.002);
     }
   } else if (style === 'highway') {
+    // An overpass ramp runs over this tile: its deck carries the median and nothing may poke through it
+    const underRamp = overpassLiftAt(tiles, tx + 0.5, ty + 0.5) > 0.01;
     if (!topo.isBend) {
       for (const arm of spline.arms) {
         gGround.ribbon(arm.pts, 0.02, C.white, 0.002, spec.kRoad - 0.028);
@@ -983,7 +986,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         emitDashedRibbon(gGround, arm.pts, 0.02, C.white, 0.002, 0.20);
         emitDashedRibbon(gGround, arm.pts, 0.02, C.white, 0.002, -0.20);
       }
-      if (straightAxis) {
+      if (straightAxis && !underRamp) {
         emitSlopedCurb(gSolid, spline.centerline, 0, 0.048, -0.005, 0.068, C.jerseyBase, C.jerseyCap);
       }
     }
@@ -1000,7 +1003,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     if ((topo.orthoMask & 2) === 0) {
       emitSlopedCurb(gSolid, [[tx + 0.94, yAt(tx + 0.94, ty), ty], [tx + 0.94, yAt(tx + 0.94, ty + 1), ty + 1]], 0, 0.044, -0.01, 0.06, C.jerseyBase, C.jerseyCap);
     }
-    if ((tx + ty) % 2 === 0) {
+    if ((tx + ty) % 2 === 0 && !underRamp) {
       emitStreetLamp(ctx, tx + 0.5, yMid + 0.048, ty + 0.5, 0.28, 'highway', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, yMid + 0.004);
     }
   }
@@ -1233,6 +1236,62 @@ export function emitCanalTile(ctx: ChunkBuildContext, tx: number, ty: number, t:
     } else if ((m & 8) === 0) {
       gSolid.cylinder(tx + 0.06, wallTop, ty + 0.5, 0.011, 0.16, C.iron, 6);
       gEmis.box(tx + 0.06, wallTop + 0.16, ty + 0.5, 0.032, 0.032, 0.032, C.warmLamp, { e: 1.0 });
+    }
+  }
+}
+
+/**
+ * The street under an expressway overpass: a plain straight crossing on the cross axis, in the style of the street
+ * it joins, with kerbs and centre line. No lamps or furniture, which would stand up through the deck
+ * (emitOverpassDeck in elevated.ts draws the highway above).
+ */
+export function emitOverpassUnderpass(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
+  const { tiles, mesh } = ctx;
+  const axis = overpassAxis(t);
+  if (!axis) return;
+  const crossBits = axis === 'NS' ? 2 | 8 : 1 | 4;
+  const mask = computeRoadTileTopology(tiles, tx, ty).orthoMask & crossBits;
+  if (mask === 0) return;
+  const arms: ReadonlyArray<{ bit: number; dx: number; dy: number }> = [
+    { bit: 1, dx: 0, dy: -1 },
+    { bit: 2, dx: 1, dy: 0 },
+    { bit: 4, dx: 0, dy: 1 },
+    { bit: 8, dx: -1, dy: 0 },
+  ];
+  // Take the style of the street it joins (an expressway, when this is a highway passing over another)
+  let style: RoadStyle = 'street';
+  for (const a of arms) {
+    const n = tiles[ty + a.dy]?.[tx + a.dx];
+    if ((mask & a.bit) !== 0 && n && n.structure === 'road') {
+      style = getEffectiveRoadStyle(n);
+      break;
+    }
+  }
+  if (style === 'highway_elevated') style = 'highway';
+  const spec = roadWidthSpec(style, 2);
+  const col =
+    style === 'highway' ? C.asphaltHwy : style === 'dirt' ? C.dirt : style === 'cobble' ? C.cobbleBase : style === 'one_way' || style === 'avenue_4lane' ? C.asphaltDark : C.asphalt;
+  if (spec.hasSidewalk) {
+    emitSidewalkApron(ctx, tx, ty, mask, 0, spec.kRoad, spec.kCurb, spec.sidewalkH, C.sidewalk, false);
+  } else if (style === 'highway') {
+    emitSidewalkApron(ctx, tx, ty, mask, 0, spec.kRoad, spec.kCurb, 0.012, C.jerseyBase, false);
+  }
+  const yMid = surfaceRoadYAt(mesh, tiles, tx + 0.5, ty + 0.5);
+  emitDisc(ctx.batches.ground, tx + 0.5, yMid, ty + 0.5, spec.kRoad * 1.06, 8, col);
+  for (const a of arms) {
+    if ((mask & a.bit) === 0) continue;
+    const pts: V3[] = [];
+    for (let i = 0; i <= 4; i++) {
+      const x = tx + 0.5 + a.dx * 0.5 * (i / 4);
+      const z = ty + 0.5 + a.dy * 0.5 * (i / 4);
+      pts.push([x, surfaceRoadYAt(mesh, tiles, x, z), z]);
+    }
+    ctx.batches.ground.ribbon(pts, spec.kRoad * 2, col, 0);
+    if (style === 'highway') {
+      emitDashedRibbon(ctx.batches.ground, pts, 0.02, C.white, 0.002, 0.2);
+      emitDashedRibbon(ctx.batches.ground, pts, 0.02, C.white, 0.002, -0.2);
+    } else if (style !== 'dirt' && style !== 'cobble') {
+      emitDashedRibbon(ctx.batches.ground, pts, 0.024, C.white, 0.002);
     }
   }
 }

@@ -53,6 +53,7 @@ import {
   isMunicipalVehicleRole,
   isSizableDecreeTool,
   isWaterPipeEra,
+  isGroundExpressway,
   isHighwayTile,
 } from './constants.ts';
 import {
@@ -84,7 +85,15 @@ import {
   evaluateNeighborContracts,
   scanBorderConnections,
 } from './regional.ts';
-import { chooseRampConnectDir, partnerOffsetFor, reaimRampsBeside, stampElevatedHighwayPair, twinRampSite } from './highwayBuild.ts';
+import {
+  chooseRampConnectDir,
+  partnerOffsetFor,
+  reaimRampsBeside,
+  stampElevatedHighwayPair,
+  stampInterchange,
+  twinRampSite,
+} from './highwayBuild.ts';
+import { findExpresswayJunctions, junctionOrigins, stemLocalSide } from './highwayJunctions.ts';
 import {
   TacticalOrderSummary,
   annexVassal,
@@ -531,6 +540,13 @@ const LEGACY_CLASSIC_DILEMMA_GOLD_COST: Record<string, number | undefined> = {
 export interface WorldOptions {
   /** false: no computer civilizations (solo city building). Default true. */
   rivals?: boolean;
+}
+
+/** A corridor laying an expressway over a street or rail tile (not a tunnel) carries it on an overpass. */
+function corridorMakesOverpass(t: Tile, roadStyle: RoadStyle): boolean {
+  if (roadStyle !== 'highway' || t.elevation >= 3) return false;
+  const crossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
+  return crossRoad || t.structure === 'rail_track' || Boolean(t.hasRailCrossing);
 }
 
 export class WorldState implements WorldContext {
@@ -4270,6 +4286,9 @@ export class WorldState implements WorldContext {
       }
     }
     const outcome = this.applyToolInner(tool, coords);
+    if (outcome.appliedCount > 0 && tool === 'civ_road' && this.activeRoadStyle === 'highway') {
+      this.noteJunctions(outcome, this.gradeSeparateExpressways(coords));
+    }
     if (outcome.appliedCount > 0) {
       for (const c of coords) {
         this.markTileDirty(c.x, c.y);
@@ -4436,6 +4455,93 @@ export class WorldState implements WorldContext {
     return built;
   }
 
+  private noteJunctions(outcome: ToolApplyOutcome, notice: string | undefined): void {
+    if (notice) outcome.reason = outcome.reason ? `${outcome.reason} ${notice}` : notice;
+  }
+
+  /**
+   * Expressways never meet at grade. After a highway-style road drag, every crossing (X) or side join (T) it made
+   * with another ground expressway becomes an interchange centred on the junction: the 4x4 cloverleaf for an X (the
+   * dragged road flies over), the 3x3 T for a T (the through road flies over, the joining road loops up to it). The
+   * site may only hold open land or roads, and costs what the Interchange decree costs (on top of the drag). When
+   * it does not fit or cannot be paid for, the flyover road still passes over the other one as an unconnected
+   * overpass, and the returned notice says so.
+   */
+  private gradeSeparateExpressways(drag: Coord[]): string | undefined {
+    const junctions = findExpresswayJunctions(this.tiles, drag);
+    if (junctions.length === 0) return undefined;
+    const chosen = this.getChosenCiv();
+    const stDef = STRUCTURE_DEFS.highway_interchange;
+    const notices: string[] = [];
+    for (const j of junctions) {
+      // An earlier junction of this drag may already have taken this one into its footprint
+      if (!isGroundExpressway(this.tiles[j.y][j.x])) continue;
+      const sz = j.kind === 'X' ? 4 : 3;
+      const mult = sz === 4 ? 1.5 : 1.0;
+      const cost = {
+        wood: Math.round(stDef.woodCost * mult),
+        stone: Math.round(stDef.stoneCost * mult),
+        gold: Math.round(stDef.goldCost * mult),
+      };
+      const afford =
+        this.infiniteMana || (chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold);
+      const origin = junctionOrigins(j).find((o) => this.canAutoInterchangeAt(o.x, o.y, sz));
+      if (!origin || !afford) {
+        const t = this.tiles[j.y][j.x];
+        t.hasOverpass = true;
+        t.roadDir = j.upper === 'NS' ? 4 : 2;
+        this.markTileDirty(j.x, j.y);
+        const why = !origin ? `no clear ${sz}×${sz} site` : `${chosen.name} cannot afford it (${cost.wood}🪵 ${cost.stone}🪨 ${cost.gold}🪙)`;
+        notices.push(`Expressway junction at (${j.x}, ${j.y}): ${why} for an interchange, so it passes over as an overpass with no connection.`);
+        continue;
+      }
+      if (!this.infiniteMana) {
+        chosen.wood -= cost.wood;
+        chosen.stone -= cost.stone;
+        chosen.gold -= cost.gold;
+      }
+      for (let dy = 0; dy < sz; dy++) {
+        for (let dx = 0; dx < sz; dx++) this.clearCellForOverwrite(origin.x + dx, origin.y + dy);
+      }
+      stampInterchange(
+        this.tiles,
+        {
+          ox: origin.x,
+          oy: origin.y,
+          axis: j.upper,
+          score: 0,
+          size: sz,
+          atGrade: j.kind === 'T' ? { x: j.x, y: j.y, stem: stemLocalSide(j) } : { x: j.x, y: j.y },
+        },
+        chosen.id,
+        chosen.era,
+        (x, y) => this.markTileDirty(x, y)
+      );
+      this.addChronicle(
+        `${chosen.name} opened a ${j.kind === 'X' ? 'cloverleaf' : 'T'} interchange where two expressways meet.`,
+        'good',
+        { x: j.x, y: j.y }
+      );
+    }
+    recalculateTerritories(this);
+    evaluateCitySystems(this);
+    this.recalculatePopAndCap();
+    return notices.length > 0 ? notices.join(' ') : undefined;
+  }
+
+  /** An auto-built interchange may only take open land and roads, on top of the Interchange decree's site rules. */
+  private canAutoInterchangeAt(ox: number, oy: number, sz: number): boolean {
+    if (!this.canPlaceMultiTileAt(ox, oy, sz, sz, 'highway_interchange')) return false;
+    for (let dy = 0; dy < sz; dy++) {
+      for (let dx = 0; dx < sz; dx++) {
+        const c = this.tiles[oy + dy][ox + dx];
+        if (c.elevatedDeck || c.tunnelTube || c.isTunnel || c.multiTileOrigin) return false;
+        if (c.structure !== 'none' && c.structure !== 'road') return false;
+      }
+    }
+    return true;
+  }
+
   public applyCorridorPlan(
     plan: CorridorDragPlan,
     opts?: { bridgeKind?: BridgeKind; approveTunnel?: boolean; tool?: ToolId; roadStyle?: RoadStyle }
@@ -4453,6 +4559,13 @@ export class WorldState implements WorldContext {
       opts?.tool,
       opts?.roadStyle
     );
+    const groundHwy =
+      plan.mode !== 'highway_2wide' &&
+      (opts?.tool === undefined || opts.tool === 'civ_road') &&
+      (opts?.roadStyle ?? this.activeRoadStyle) === 'highway';
+    if (outcome.appliedCount > 0 && groundHwy) {
+      this.noteJunctions(outcome, this.gradeSeparateExpressways(plan.coords));
+    }
     if (outcome.appliedCount > 0) {
       this.pushEditHistory(plan.mode === 'highway_2wide' ? 'El-Highway' : 'Corridor', beforeCap);
     }
@@ -4645,6 +4758,8 @@ export class WorldState implements WorldContext {
       } else if (this.resolveDecreeStructure('civ_road', t) === 'road' && this.canPlaceDecreeAt(t, 'road')) {
         actions.set(k, 'road');
         addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
+        // An expressway over a street or rail line is an overpass, priced as on a plain drag
+        if (corridorMakesOverpass(t, roadStyle)) addCost({ wood: 0, stone: 3, gold: 2 });
       } else blocked++;
     }
 
@@ -4702,6 +4817,7 @@ export class WorldState implements WorldContext {
       } else {
         const prevLevel = t.structure === 'road' ? t.level : 0;
         const wasRail = t.structure === 'rail_track' || Boolean(t.hasRailCrossing);
+        const makeOverpass = action === 'road' && corridorMakesOverpass(t, roadStyle);
         const { preservedPipe, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y);
         if (t.terrain === 'forest') t.terrain = 'grass';
         const isTunnel = t.elevation >= 3;
@@ -4724,6 +4840,7 @@ export class WorldState implements WorldContext {
           t.roadStyle = roadStyle;
           t.roadCondition = 100;
           t.hasRailCrossing = wasRail || undefined;
+          t.hasOverpass = makeOverpass || undefined;
           if (!isTunnel) {
             t.hasSubwayStation = preservedSubwayStation;
             if (preservedSubwayStation) t.subwayTunnel = true;

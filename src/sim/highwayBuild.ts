@@ -696,6 +696,10 @@ export interface InterchangeSite {
   /** Flyover axis: 'NS' (roadDir 4) or 'EW' (roadDir 2). */
   axis: 'NS' | 'EW';
   score: number;
+  /** Footprint side, 4 (cloverleaf, the default) or 3 (T). */
+  size?: 3 | 4;
+  /** Set for an interchange joining ground expressways (see ElevatedDeckState.atGrade). */
+  atGrade?: { x: number; y: number; stem?: 1 | -1 };
 }
 
 /** Cost of a 4x4 interchange, the player's rule: base price x (1 + (cells - 1) x 0.6) = x10. */
@@ -766,7 +770,7 @@ export function findInterchangeSite(tiles: Tile[][], civId: number): Interchange
   return best;
 }
 
-/** Stamp a finished 4x4 cloverleaf (same records as the player's decree and the showcase). */
+/** Stamp a finished interchange, 4x4 cloverleaf unless `site.size` says 3 (same records as the player's decree). */
 export function stampInterchange(
   tiles: Tile[][],
   site: InterchangeSite,
@@ -776,9 +780,10 @@ export function stampInterchange(
 ): void {
   const def = STRUCTURE_DEFS.highway_interchange;
   const id = site.oy * MAP_SIZE + site.ox;
-  const hp = Math.round(def.maxHp * (1 + (era - 1) * 0.35) * (1 + 15 * 0.35));
-  for (let dy = 0; dy < 4; dy++) {
-    for (let dx = 0; dx < 4; dx++) {
+  const sz = site.size ?? 4;
+  const hp = Math.round(def.maxHp * (1 + (era - 1) * 0.35) * (1 + (sz * sz - 1) * 0.35));
+  for (let dy = 0; dy < sz; dy++) {
+    for (let dx = 0; dx < sz; dx++) {
       const c = tiles[site.oy + dy][site.ox + dx];
       if (c.terrain === 'forest') c.terrain = 'grass';
       c.ownerCivId = civId;
@@ -792,8 +797,9 @@ export function stampInterchange(
       c.resourceNode = 'none';
       c.resourceAmount = 0;
       c.multiTileOrigin = { x: site.ox, y: site.oy };
-      c.multiTileSize = { w: 4, h: 4 };
+      c.multiTileSize = { w: sz, h: sz };
       c.elevatedDeck = { kind: 'highway', interchangeId: id, roadDir: site.axis === 'NS' ? 4 : 2 };
+      if (site.atGrade) c.elevatedDeck.atGrade = { ...site.atGrade };
       markDirty?.(c.x, c.y);
     }
   }
