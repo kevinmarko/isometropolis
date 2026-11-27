@@ -1,3 +1,4 @@
+import { getServiceStrength } from './serviceCapacity.ts';
 import { getDepartmentBudgetMult, isMultiTile, isMultiTilePrimary } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import type {
@@ -756,7 +757,9 @@ export function stepCascadingDisastersTick(
   // 3. Industrial Fire -> Substation Outage Cascade
   const triggeredCivs = new Set<number>();
   const handleBurningTile = (t: Tile): void => {
-    if (t.onFire <= 0 || t.fireCoverage || t.ownerCivId === null) return;
+    // Contained when a fire station reaches it at half strength or more (an overloaded one responds too late).
+    if (t.onFire <= 0 || t.ownerCivId === null) return;
+    if (t.fireCoverage && getServiceStrength(ctx, 'fire', t.x, t.y) >= 50) return;
     if (!isGridCascadeFireStructure(t.structure)) return;
     if (triggeredCivs.has(t.ownerCivId)) return;
 

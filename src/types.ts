@@ -1488,6 +1488,9 @@ export interface WorldSnapshot {
   activeDilemma?: CivicDilemma | null;
   resolvedDilemmaIds?: string[];
   rivalNews?: import('./sim/rivalNews.ts').RivalNewsState;
+  /** Set (1) by saves made with service capacity; absent = an older save, which phases the rules in on load. */
+  serviceCapacityRules?: 1;
+  serviceCapacityPhaseInStartTick?: number;
   deityAspect?: DeityAspectId | null;
   festivalTimer?: number;
   festivalCooldown?: number;

@@ -54,6 +54,14 @@ import {
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isSupplyChainStructure } from '../sim/supplyChain.ts';
 import {
+  SERVICE_MAX_LEVEL,
+  getServiceStrength,
+  getStationLoad,
+  isCapacityService,
+  serviceLevel,
+  serviceUpgradeCost,
+} from '../sim/serviceCapacity.ts';
+import {
   CameraRotation,
   CivDoctrine,
   EraId,
@@ -1501,6 +1509,22 @@ export class HudView {
       ((tile.structure === 'road' || tile.structure === 'bridge') && roadStyleDef?.id === 'one_way') ||
       tile.elevatedDeck?.kind === 'highway';
     const isTollBooth = tile.structure === 'toll_booth';
+    // Service capacity row: "Serving 7,200 of 1,200 residents (17%) · Lv 1", with the paid Upgrade button.
+    const stationLoad = isCapacityService(tile.structure) ? getStationLoad(state, tile.x, tile.y) : undefined;
+    const svcLevel = serviceLevel(tile);
+    const canUpgradeService =
+      stationLoad !== undefined &&
+      tile.ownerCivId === state.chosenCivId &&
+      tile.buildProgress >= 100 &&
+      svcLevel < SERVICE_MAX_LEVEL;
+    const upgradeCost = canUpgradeService ? serviceUpgradeCost(tile.structure, svcLevel) : 0;
+    const serviceLoadRow = stationLoad
+      ? `<span class="insp-k">Service Load</span><span class="insp-v">Serving ${Math.round(stationLoad.load).toLocaleString()} of ${Math.round(stationLoad.capacity).toLocaleString()} residents (${Math.round(stationLoad.ratio * 100)}%) · Lv ${svcLevel}${
+          canUpgradeService
+            ? ` <button type="button" class="mini-btn" data-inspector-action="upgrade-service" title="Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents">⬆ Upgrade ${upgradeCost}🪙</button>`
+            : ''
+        }</span>`
+      : '';
     const roadCond = tile.roadCondition ?? 100;
     const noiseDb = tile.noiseLevel ?? 0;
 
@@ -1599,8 +1623,13 @@ export class HudView {
     }
     if (tile.hasSubwayStation && tile.structure !== 'metro_station') serviceBadges.push('🚇Subway Stn');
     if (tile.subwayTunnel) serviceBadges.push('🕳️Subway');
-    if (tile.fireCoverage) serviceBadges.push('🚒Fire');
-    if (tile.safetyCoverage) serviceBadges.push('🚓Safe');
+    // Service capacity: an overloaded station shows its strength here ("🚓Safe 17%"); a full one stays plain.
+    const pctTag = (kind: 'police' | 'fire'): string => {
+      const q = getServiceStrength(state, kind, tile.x, tile.y);
+      return q < 100 ? ` ${q}%` : '';
+    };
+    if (tile.fireCoverage) serviceBadges.push(`🚒Fire${pctTag('fire')}`);
+    if (tile.safetyCoverage) serviceBadges.push(`🚓Safe${pctTag('police')}`);
     if (tile.sanitationCoverage) serviceBadges.push('♻️Clean');
     if ((tile.transitCoverage ?? 0) >= 20) serviceBadges.push(`🚌${tile.transitCoverage}%`);
     if ((tile.educationAccess ?? 0) >= 20) serviceBadges.push(`🎓${tile.educationAccess}%`);
@@ -1734,6 +1763,7 @@ export class HudView {
         <span class="insp-k">Services</span><span class="insp-v">${esc(serviceSummary)}</span>
         <span class="insp-k">Waste / Crime / Stock</span><span class="insp-v">${tile.wasteLoad ?? 0}🗑️ · ${tile.crimeRisk ?? 0}⚖️${isShop ? ` · ${tile.retailStock ?? 0}%📦` : ''}</span>
         ${supplyInspectorRow}
+        ${serviceLoadRow}
         <span class="insp-k">Resources</span><span class="insp-v">${tile.resourceNode === 'none' ? '—' : `${tile.resourceNode} (${tile.resourceAmount})`}</span>
         <span class="insp-k">Build / HP</span><span class="insp-v">${tile.structure === 'none' ? '—' : `${Math.round(tile.buildProgress)}% · ${Math.ceil(tile.hp)}/${tile.maxHp}${esc(housingInfo)}`}</span>
         <span class="insp-k">Status</span><span class="insp-v">${esc(hazard)}</span>

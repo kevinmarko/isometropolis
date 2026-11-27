@@ -1,3 +1,4 @@
+import { getAllStationLoads, getHealthCoverage, getServiceStrength } from './serviceCapacity.ts';
 import {
   ERA_DEFS,
   STRUCTURE_DEFS,
@@ -3347,6 +3348,11 @@ export function chooseAiBuild(
   const era = civ.era;
   const pend = o.pending ?? {};
   const skip = o.skip;
+  // Service capacity: a kind with a station below 60% strength asks for another (capped a few over the target).
+  const overloadedKinds = new Set<string>();
+  for (const st of getAllStationLoads(ctx).values()) {
+    if (st.civId === civ.id && st.ratio < 0.6) overloadedKinds.add(st.kind);
+  }
   const cpu = o.computer;
   const have = (t: StructureType, v: number): number => v + (pend[t] ?? 0);
   // "One of each" wishes also count copies still under construction, or a landmark is re-wished every tick until
@@ -3412,7 +3418,12 @@ export function chooseAiBuild(
   pick('tavern', have('tavern', stat.taverns) < tgt('tavern') && pop >= 14);
   pick('warehouse', have('warehouse', stat.warehouses) < tgt('warehouse') && era >= 2);
   pick('bank', have('bank', stat.banks) < tgt('bank') && era >= 2 && pop >= 24);
-  pick('hospital', have('hospital', stat.hospitals) < tgt('hospital') && (pop >= 10 || stat.plaguedTiles > 0));
+  pick(
+    'hospital',
+    (have('hospital', stat.hospitals) < tgt('hospital') ||
+      (overloadedKinds.has('health') && have('hospital', stat.hospitals) < tgt('hospital') + 3)) &&
+      (pop >= 10 || stat.plaguedTiles > 0)
+  );
   pick(
     'aqueduct',
     (stat.aqueducts < 2 && totalHousing >= 3) ||
@@ -3434,10 +3445,26 @@ export function chooseAiBuild(
   );
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
   pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
-  pick('school', have('school', stat.schools) < tgt('school') && pop >= 15);
-  pick('fire_station', have('fire_station', stat.fireStations) < tgt('fireStation') && pop >= 16);
+  pick(
+    'school',
+    (have('school', stat.schools) < tgt('school') ||
+      (overloadedKinds.has('education') && have('school', stat.schools) < tgt('school') + 3)) &&
+      pop >= 15
+  );
+  pick(
+    'fire_station',
+    (have('fire_station', stat.fireStations) < tgt('fireStation') ||
+      (overloadedKinds.has('fire') && have('fire_station', stat.fireStations) < tgt('fireStation') + 3)) &&
+      pop >= 16
+  );
   pick('transit_depot', have('transit_depot', stat.transitDepots) < tgt('transitDepot') && era >= 2 && pop >= 24);
-  pick('police_station', have('police_station', stat.policeStations) < tgt('policeStation') && era >= 2 && pop >= 28);
+  pick(
+    'police_station',
+    (have('police_station', stat.policeStations) < tgt('policeStation') ||
+      (overloadedKinds.has('police') && have('police_station', stat.policeStations) < tgt('policeStation') + 3)) &&
+      era >= 2 &&
+      pop >= 28
+  );
   pick('post_office', have('post_office', stat.postOffices) < tgt('postOffice') && era >= 2 && pop >= 32);
   pick(
     'courthouse',
@@ -3855,10 +3882,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           dealCrime = Math.round(computeActiveDealsEffects(civ).crimeDelta * 0.3);
           dealCrimeByCiv.set(civ.id, dealCrime);
         }
+        const cg = (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime;
         if (t.safetyCoverage) {
-          t.crimeRisk = clamp((t.crimeRisk ?? 0) - 10 + Math.max(0, dealCrime - 2), 0, 100);
+          // Service capacity: an overloaded station only partly holds crime down. q = 1 is the old covered rate.
+          const q = getServiceStrength(ctx, 'police', x, y) / 100;
+          const covered = -10 + Math.max(0, dealCrime - 2);
+          const delta = q >= 1 ? covered : Math.round(covered * q + cg * (1 - q));
+          t.crimeRisk = clamp((t.crimeRisk ?? 0) + delta, 0, 100);
         } else {
-          const cg = (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime;
           t.crimeRisk = clamp((t.crimeRisk ?? 0) + cg, 0, 100);
         }
       } else {
@@ -4100,6 +4131,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       : null;
 
     const eduHealthMult = getDepartmentBudgetMult(civ, 'educationHealth');
+    const hospitalCoverage = getHealthCoverage(ctx, civ.id);
     const factionMods = getFactionYieldModifiers(civ);
     const charterMods = getCharterBuffModifiers(civ);
     const effSmog = Math.max(0, sys.avgPollution + charterMods.pollDelta);
@@ -4109,7 +4141,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     );
     const rawHealth =
       72 +
-      Math.round(stat.hospitals * 12 * eduHealthMult) +
+      // Service capacity: hospitals help only the residents they serve at strength (healthCoverage 0..1, 1 = all).
+      Math.round(stat.hospitals * hospitalCoverage * 12 * eduHealthMult) +
       stat.aqueducts * 4 +
       stat.theaters * 3 +
       stat.parks * 3 +
@@ -4127,7 +4160,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       Math.min(4, stat.bikeStreets * 0.3) +
       (ordinances.free_clinics ? 10 : 0) +
       (civ.food >= Math.min(120, 18 + civ.population * 0.4) ? 6 : -8) -
-      Math.min(25, Math.max(0, totalHousing - 8 - stat.hospitals * 4 - stat.aqueducts * 2) * 1.5) -
+      Math.min(25, Math.max(0, totalHousing - 8 - stat.hospitals * hospitalCoverage * 4 - stat.aqueducts * 2) * 1.5) -
       Math.min(12, stat.factories * 2) -
       smogPenalty -
       Math.min(12, Math.floor((sys.unwateredBuildings + sys.unpoweredBuildings * 0.5) * 0.6)) -

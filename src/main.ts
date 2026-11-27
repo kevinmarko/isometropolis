@@ -1163,6 +1163,23 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     }
     return;
   }
+  if (action === 'upgrade-service') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx === undefined || ty === undefined) return;
+    const res = state.upgradeServiceBuilding(tx, ty);
+    if (res.ok) {
+      hasUnsavedChanges = true;
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(`Upgraded to level ${res.level} for ${res.cost} gold`);
+      sound.playClick();
+    } else {
+      hud.announce(res.reason);
+    }
+    return;
+  }
   if (action === 'set-toll') {
     const wrap = btn.closest<HTMLElement>('[data-tile-x]');
     const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;

@@ -1,3 +1,4 @@
+import { computeServiceCapacity, buildServiceStations, getStationLoad, tileHousingCapacity, type HousingEntry } from './serviceCapacity.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
 import {
@@ -1795,6 +1796,10 @@ export function evaluateCitySystems(
   const fireStationsByCiv = new Map<number, Tile[]>();
   const policeStationsByCiv = new Map<number, Tile[]>();
   const recyclingByCiv = new Map<number, Tile[]>();
+  // Service capacity (serviceCapacity.ts): hospitals, deferred school-family stamps, and each civ's housing.
+  const hospitalsByCiv = new Map<number, Tile[]>();
+  const eduStations: Array<{ t: Tile; civId: number | null; radius: number; peak: number }> = [];
+  const housingByCiv = new Map<number, HousingEntry[]>();
   const substationsByCiv = new Map<number, Tile[]>();
   const freightDepotsByCiv = new Map<number, Tile[]>();
   const seaportsByCiv = new Map<number, Tile[]>();
@@ -1917,6 +1922,15 @@ export function evaluateCitySystems(
       if (t.safetyCoverage !== false) t.safetyCoverage = false;
       if (t.sanitationCoverage !== false) t.sanitationCoverage = false;
       if (t.educationAccess !== 0) t.educationAccess = 0;
+      if (oid !== null && st !== 'none') {
+        // Housing as recalculatePopAndCap counts it, with the shortage from before this pass reset it.
+        const cap = tileHousingCapacity(t, wasMissing);
+        if (cap > 0) {
+          const list = housingByCiv.get(oid);
+          if (list) list.push({ idx, cap });
+          else housingByCiv.set(oid, [{ idx, cap }]);
+        }
+      }
       const wantBusStop = stopKind === 'bus';
       if (hadBusStop !== wantBusStop) t.hasBusStop = wantBusStop;
       if (t.transferHub !== false) t.transferHub = false;
@@ -2155,6 +2169,10 @@ export function evaluateCitySystems(
           const arr = policeStationsByCiv.get(oid) ?? [];
           arr.push(t);
           policeStationsByCiv.set(oid, arr);
+        } else if (st === 'hospital') {
+          const arr = hospitalsByCiv.get(oid) ?? [];
+          arr.push(t);
+          hospitalsByCiv.set(oid, arr);
         } else if (st === 'recycling_center') {
           const arr = recyclingByCiv.get(oid) ?? [];
           arr.push(t);
@@ -2194,19 +2212,19 @@ export function evaluateCitySystems(
           break;
         case 'school': {
           const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
-          stampField(x, y, Math.max(6, Math.round(10 * eduMult)), eduGrid, 45 * eduMult);
+          eduStations.push({ t, civId: t.ownerCivId, radius: Math.max(6, Math.round(10 * eduMult)), peak: 45 * eduMult });
           stampField(x, y, 3, lvBonusGrid, 12);
           break;
         }
         case 'academy': {
           const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
-          stampField(x, y, Math.max(8, Math.round(13 * eduMult)), eduGrid, 55 * eduMult);
+          eduStations.push({ t, civId: t.ownerCivId, radius: Math.max(8, Math.round(13 * eduMult)), peak: 55 * eduMult });
           stampField(x, y, 3, lvBonusGrid, 19);
           break;
         }
         case 'university': {
           const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
-          stampField(x, y, Math.max(11, Math.round(18 * eduMult)), eduGrid, 85 * eduMult);
+          eduStations.push({ t, civId: t.ownerCivId, radius: Math.max(11, Math.round(18 * eduMult)), peak: 85 * eduMult });
           stampField(x, y, 4, lvBonusGrid, 24);
           break;
         }
@@ -2805,6 +2823,17 @@ export function evaluateCitySystems(
         }
       }
     }
+  }
+  // Service capacity: station loads, tile strengths and health coverage (serviceCapacity.ts). Then the school-family
+  // education fields deferred from Pass 1, each scaled by its station's capacity ratio (1 while it keeps up).
+  computeServiceCapacity(
+    ctx,
+    buildServiceStations(civById, fireStationsByCiv, policeStationsByCiv, hospitalsByCiv, eduStations),
+    housingByCiv
+  );
+  for (const e of eduStations) {
+    const ratio = getStationLoad(ctx, e.t.x, e.t.y)?.ratio ?? 1;
+    stampField(e.t.x, e.t.y, e.radius, eduGrid, e.peak * ratio);
   }
   for (const [civId, centers] of recyclingByCiv) {
     const utilMult = getDepartmentBudgetMult(civById.get(civId), 'utilities');
