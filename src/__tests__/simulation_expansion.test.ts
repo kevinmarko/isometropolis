@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { computeRouteQueryLinks } from '../render/routeQuery.ts';
 import { evaluateCitySystems, jobsProvidedBy } from '../sim/citySystems.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
-import { STRUCTURE_DEFS, getFixedMultiTileDims, isMegaWonder, isMultiTilePrimary } from '../sim/constants.ts';
+import { STRUCTURE_DEFS, eraWeight, getFixedMultiTileDims, isMegaWonder, isMultiTilePrimary } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import { isNavigableWater, isRoadPassable } from '../sim/maritime.ts';
 import { STREET_FESTIVAL_DURATION_TICKS, STREET_FESTIVAL_FAITH_COST } from '../sim/pantheon.ts';
@@ -48,7 +48,7 @@ function setStruct(
   y: number,
   st: Tile['structure'],
   civId: number | null,
-  era: 1 | 2 | 3 | 4 | 5 = 3
+  era: 1 | 2 | 3 = 2
 ): Tile {
   const t = world.tiles[y][x];
   const def = STRUCTURE_DEFS[st];
@@ -71,7 +71,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
   it('R1: previewToolDetails computes costs, housing, jobs, affinity discount & delegates from previewToolCost', () => {
     const world = new WorldState('living_pantheon', 2026);
     const chosen = world.getChosenCiv();
-    chosen.era = 3;
+    chosen.era = 2;
     chosen.wood = 500;
     chosen.stone = 500;
     chosen.gold = 500;
@@ -83,7 +83,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
     expect(housePreview.validTiles).toBe(1);
     expect(housePreview.woodCost).toBe(STRUCTURE_DEFS.house.woodCost);
     expect(housePreview.goldCost).toBe(STRUCTURE_DEFS.house.goldCost);
-    expect(housePreview.housingDelta).toBe(STRUCTURE_DEFS.house.housing + (chosen.era - 1) * 2);
+    expect(housePreview.housingDelta).toBe(STRUCTURE_DEFS.house.housing + (eraWeight(chosen.era) - 1) * 2);
     expect(housePreview.jobsDelta).toBe(jobsProvidedBy('house', 1));
 
     const legacyCost = world.previewToolCost('civ_house', [{ x: 21, y: 21 }]);
@@ -108,7 +108,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
     const world = new WorldState('living_pantheon', 2026);
     expect(world.autoZoneGridRoads).toBe(false);
     const chosen = world.getChosenCiv();
-    chosen.era = 5;
+    chosen.era = 3;
     world.infiniteMana = true;
 
     clearPatch(world, 30, 30, 14, 14, chosen.id, 1);
@@ -132,14 +132,14 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
     expect(world.tiles[34][36].structure).toBe('world_tree_sanctum');
 
     // Connect a single road on ONE perimeter side of World-Tree Sanctum + Aqueduct + Power Plant + Metro Station
-    setStruct(world, 34, 34, 'town_hall', chosen.id, 5);
-    setStruct(world, 34, 35, 'road', chosen.id, 5);
-    setStruct(world, 34, 36, 'aqueduct', chosen.id, 5);
-    setStruct(world, 34, 37, 'power_plant', chosen.id, 5);
-    setStruct(world, 34, 38, 'metro_station', chosen.id, 5);
+    setStruct(world, 34, 34, 'town_hall', chosen.id, 3);
+    setStruct(world, 34, 35, 'road', chosen.id, 3);
+    setStruct(world, 34, 36, 'aqueduct', chosen.id, 3);
+    setStruct(world, 34, 37, 'power_plant', chosen.id, 3);
+    setStruct(world, 34, 38, 'metro_station', chosen.id, 3);
     // Also link seaport on one side at (33, 33)
-    setStruct(world, 33, 33, 'road', chosen.id, 5);
-    setStruct(world, 34, 33, 'road', chosen.id, 5);
+    setStruct(world, 33, 33, 'road', chosen.id, 3);
+    setStruct(world, 34, 33, 'road', chosen.id, 3);
 
     evaluateCitySystems(world);
     for (let dy = 0; dy < 4; dy++) {
@@ -177,8 +177,8 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
     civ3.isAlive = false;
 
     clearPatch(world, 0, 0, MAP_SIZE, MAP_SIZE, null, 1);
-    civ1.era = 3;
-    civ2.era = 3;
+    civ1.era = 2;
+    civ2.era = 2;
     civ1.isAlive = true;
     civ2.isAlive = true;
     civ1.relations[civ2.id] = 'neutral';
@@ -242,8 +242,8 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
     const civ2 = world.civs[1];
     world.civs[2].isAlive = false;
     world.infiniteMana = true;
-    civ1.era = 3;
-    civ2.era = 3;
+    civ1.era = 2;
+    civ2.era = 2;
     civ1.relations[civ2.id] = 'trade';
     civ2.relations[civ1.id] = 'trade';
 
@@ -374,7 +374,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
     world.civs[2].isAlive = false;
     clearPatch(world, 0, 0, MAP_SIZE, MAP_SIZE, null, 1);
 
-    civ1.era = 3;
+    civ1.era = 2;
     civ1.residents = 50;
     civ1.population = 50;
     civ1.food = 30;
@@ -554,8 +554,8 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
     world.infiniteMana = true;
     clearPatch(world, 0, 0, MAP_SIZE, MAP_SIZE, null, 1);
 
-    civ1.era = 3;
-    civ2.era = 3;
+    civ1.era = 2;
+    civ2.era = 2;
     civ1.autoBuild = false;
     civ2.autoBuild = false;
     civ1.relations[civ2.id] = 'trade';
@@ -671,8 +671,8 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
     world.infiniteMana = true;
     clearPatch(world, 0, 0, MAP_SIZE, MAP_SIZE, null, 1);
 
-    civ1.era = 3;
-    civ2.era = 3;
+    civ1.era = 2;
+    civ2.era = 2;
     civ1.autoBuild = false;
     civ2.autoBuild = false;
     civ1.relations[civ2.id] = 'neutral';

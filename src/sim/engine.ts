@@ -30,6 +30,10 @@ import {
   DEITY_ASPECT_DEFS,
   DEPARTMENT_BUDGET_DEFS,
   ERA_DEFS,
+  clampEra,
+  ERA_SCHEMA_REVISION,
+  migrateLegacyEra,
+  MAX_ERA,
   MEGA_WONDER_DEFS,
   MILITARY_STANCE_DEFS,
   MUSTER_ROLE_DEFS,
@@ -56,6 +60,7 @@ import {
   isWaterPipeEra,
   isGroundExpressway,
   isHighwayTile,
+  eraWeight,
 } from './constants.ts';
 import {
   bridgeKindProblem,
@@ -794,8 +799,8 @@ export class WorldState implements WorldContext {
         }
       }
     }
-    if (civ.era >= 4 || civ.population >= 65 || (civ.era >= 3 && hasFavoredWonder)) return 3;
-    if (civ.era >= 3 || civ.population >= 35 || hasFavoredWonder) return 2;
+    if (civ.era >= 3 || civ.population >= 65 || (civ.era >= 2 && hasFavoredWonder)) return 3;
+    if (civ.era >= 2 || civ.population >= 35 || hasFavoredWonder) return 2;
     return 1;
   }
 
@@ -1900,7 +1905,7 @@ export class WorldState implements WorldContext {
           fromCity: { ...halls[0] },
           toCity: { ...halls[i] },
           mode,
-          goldPerTick: Number((mode === 'air' ? 4 + c.era * 0.7 : 2.5 + c.era * 0.5).toFixed(1)),
+          goldPerTick: Number((mode === 'air' ? 4 + eraWeight(c.era) * 0.7 : 2.5 + eraWeight(c.era) * 0.5).toFixed(1)),
           active: true,
         });
       }
@@ -1926,10 +1931,10 @@ export class WorldState implements WorldContext {
         const mode = bothAir ? 'air' : bothSea ? 'sea' : 'land';
         const base =
           mode === 'air'
-            ? 6 + (a.era + b.era) * 0.8
+            ? 6 + (eraWeight(a.era) + eraWeight(b.era)) * 0.8
             : mode === 'sea'
-              ? 4.5 + (a.era + b.era) * 0.6
-              : 3.5 + (a.era + b.era) * 0.5;
+              ? 4.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.6
+              : 3.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.5;
         const allianceMult = rel === 'alliance' ? 1.25 : 1.0;
         const diploTradeMult = getBilateralTradeMultiplier(a, b);
         const sanctionBaked = isSanctionActiveBetween(a, b);
@@ -1989,17 +1994,17 @@ export class WorldState implements WorldContext {
     const alliedCount = aliveOthers.filter((c) => chosen.relations[c.id] === 'alliance').length;
     const diploTarget = aliveOthers.length > 0 ? aliveOthers.length : 2;
 
-    const wonderScore = (chosen.wonderBuilt ? 1 : 0) + (chosen.era >= 5 ? 1 : 0);
+    const wonderScore = (chosen.wonderBuilt ? 1 : 0) + (chosen.era >= 3 ? 1 : 0);
     const cultureScore = Math.floor(chosen.knowledge + holySites * 45);
 
     const tracks: VictoryProgress[] = [
       {
         type: 'wonder',
-        label: 'Pantheon Wonder (Age V)',
+        label: 'Pantheon Wonder (Age III)',
         current: wonderScore,
         target: 2,
         pct: Math.min(100, Math.round((wonderScore / 2) * 100)),
-        achieved: chosen.isAlive && chosen.wonderBuilt && chosen.era >= 5,
+        achieved: chosen.isAlive && chosen.wonderBuilt && chosen.era >= 3,
       },
       {
         type: 'faith_culture',
@@ -2602,13 +2607,13 @@ export class WorldState implements WorldContext {
         const def = STRUCTURE_DEFS[t.structure];
         let houseCap = def.housing;
         if (t.structure === 'house') {
-          houseCap += (t.structureEra - 1) * 2 + (t.level - 1) * 3;
+          houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 3;
         } else if (t.structure === 'townhouse') {
-          houseCap += (t.structureEra - 1) * 2 + (t.level - 1) * 5;
+          houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 5;
         } else if (t.structure === 'villa') {
-          houseCap += (t.structureEra - 1) * 2 + (t.level - 1) * 4;
+          houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
         } else if (t.structure === 'apartment') {
-          houseCap += (t.structureEra - 1) * 4 + (t.level - 1) * 8;
+          houseCap += (eraWeight(t.structureEra) - 1) * 4 + (t.level - 1) * 8;
         } else if (def.housing > 0 && t.level > 1) {
           houseCap += (t.level - 1) * 2;
         }
@@ -2989,8 +2994,8 @@ export class WorldState implements WorldContext {
 
   public grantEpiphany(civId = this.chosenCivId): boolean {
     const civ = this.getCiv(civId);
-    if (!civ || !civ.isAlive || civ.era >= 5) return false;
-    const nextEra = (civ.era + 1) as 2 | 3 | 4 | 5;
+    if (!civ || !civ.isAlive || civ.era >= MAX_ERA) return false;
+    const nextEra = (civ.era + 1) as EraId;
     const req = ERA_DEFS[nextEra];
     civ.knowledge = Math.max(civ.knowledge, req.knowledgeReq);
     civ.residents = Math.max(civ.residents ?? 0, req.popReq);
@@ -3552,7 +3557,7 @@ export class WorldState implements WorldContext {
         zoneable++;
         if (targetZone === 'residential') {
           const resSt = nextDensity === 3 ? 'apartment' : nextDensity === 2 ? 'townhouse' : 'house';
-          expectedHousing += STRUCTURE_DEFS[resSt].housing + (chosenCiv.era - 1) * (resSt === 'apartment' ? 4 : 2);
+          expectedHousing += STRUCTURE_DEFS[resSt].housing + (eraWeight(chosenCiv.era) - 1) * (resSt === 'apartment' ? 4 : 2);
         } else if (targetZone === 'commercial') {
           const comSt = nextDensity === 3 ? 'emporium' : nextDensity === 2 ? 'bank' : 'market';
           expectedJobs += jobsProvidedBy(comSt, 1);
@@ -3638,15 +3643,15 @@ export class WorldState implements WorldContext {
       let cap = STRUCTURE_DEFS[st]?.housing ?? 0;
       if (cap <= 0) return 0;
       if (st === 'house' || st === 'townhouse' || st === 'villa') {
-        cap += (chosen.era - 1) * 2;
+        cap += (eraWeight(chosen.era) - 1) * 2;
       } else if (st === 'apartment') {
-        cap += (chosen.era - 1) * 4;
+        cap += (eraWeight(chosen.era) - 1) * 4;
       }
       return cap;
     };
 
     if (tool === 'civ_highway' || tool === 'civ_el_rail') {
-      const needEra = 3;
+      const needEra = 2;
       const minOk = this.infiniteMana || chosen.era >= needEra;
       if (!minOk) return emptyDetails(`Requires Age ${needEra}`, 0, 0);
       const validCount = coords.filter((c) => {
@@ -5270,7 +5275,7 @@ export class WorldState implements WorldContext {
         }
 
         const musterUnit = (role: UnitRole, sx: number, sy: number, hx: number, hy: number): void => {
-          const eraBonus = chosen.era - 1;
+          const eraBonus = eraWeight(chosen.era) - 1;
           const relicMods = getActiveRelicModifiers(this, chosen.id);
           const map: Partial<Record<UnitRole, { hp: number; atk: number }>> = {
             airship: { hp: 210 + eraBonus * 35, atk: 28 + eraBonus * 8 },
@@ -5444,7 +5449,7 @@ export class WorldState implements WorldContext {
           appliedCount: 0,
           faithSpent: 0,
           sound: 'click',
-          reason: `Reach Age IV: Modern Metropolis (or enable Inf. Mana) to decree a Sky Harbor.`,
+          reason: `Reach ${ERA_DEFS[3].name} (or enable Inf. Mana) to decree a Sky Harbor.`,
         };
       }
       if (tool === 'civ_wonder') {
@@ -5456,12 +5461,12 @@ export class WorldState implements WorldContext {
             reason: `${chosen.name} already built a Grand Wonder!`,
           };
         }
-        if (chosen.era < 2 && !this.infiniteMana) {
+        if (chosen.era <= 1 && !this.infiniteMana) {
           return {
             appliedCount: 0,
             faithSpent: 0,
             sound: 'click',
-            reason: `Reach Age II: Classical Antiquity (or turn on Inf. Mana) to build a Grand Wonder.`,
+            reason: `Reach ${ERA_DEFS[2].name} (or turn on Inf. Mana) to build a Grand Wonder.`,
           };
         }
         if (!this.infiniteMana && this.faith < def.faithCost) {
@@ -5506,7 +5511,7 @@ export class WorldState implements WorldContext {
             appliedCount: 0,
             faithSpent: 0,
             sound: 'click',
-            reason: `Reach ${ERA_DEFS[3].name} (or enable Inf. Mana) to bore Subway Tunnels.`,
+            reason: `Reach ${ERA_DEFS[getToolMinEra('civ_subway')].name} (or enable Inf. Mana) to bore Subway Tunnels.`,
           };
         }
         let dug = 0;
@@ -5589,7 +5594,7 @@ export class WorldState implements WorldContext {
 
       if (tool === 'civ_el_rail') {
         if (!this.infiniteMana && chosen.era < getToolMinEra('civ_el_rail')) {
-          return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Elevated Rail requires Classical/Industrial Age (Age III+).' };
+          return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Elevated Rail requires Age II: Kingdoms or later.' };
         }
         let laid = 0;
         for (let i = 0; i < coords.length; i++) {
@@ -5674,7 +5679,7 @@ export class WorldState implements WorldContext {
             t.zoneDensity = 1;
             t.structureEra = chosen.era;
             t.level = 1;
-            t.maxHp = Math.round(stDef.maxHp * (1 + (chosen.era - 1) * 0.35));
+            t.maxHp = Math.round(stDef.maxHp * (1 + (eraWeight(chosen.era) - 1) * 0.35));
             t.hp = t.maxHp;
             t.buildProgress = 100;
             t.resourceNode = 'none';
@@ -5840,7 +5845,7 @@ export class WorldState implements WorldContext {
             cell.zoneDensity = monument ? 1 : getStructureDensityTier(st);
             cell.structureEra = chosen.era;
             cell.level = 1;
-            cell.maxHp = Math.round(stDef.maxHp * (1 + (chosen.era - 1) * 0.35) * (1 + (mw * mh - 1) * 0.35) * fortMult);
+            cell.maxHp = Math.round(stDef.maxHp * (1 + (eraWeight(chosen.era) - 1) * 0.35) * (1 + (mw * mh - 1) * 0.35) * fortMult);
             cell.hp = cell.maxHp;
             cell.buildProgress = monument || st === 'park' || this.infiniteMana ? 100 : 25;
             if (st === 'metro_station') {
@@ -6126,7 +6131,7 @@ export class WorldState implements WorldContext {
           st === 'wall' || st === 'gate' || st === 'watchtower' || st === 'sea_fort'
             ? getActiveRelicModifiers(this, chosen.id).fortHpMult
             : 1.0;
-        t.maxHp = Math.round(stDef.maxHp * (1 + (chosen.era - 1) * 0.35) * fortMult);
+        t.maxHp = Math.round(stDef.maxHp * (1 + (eraWeight(chosen.era) - 1) * 0.35) * fortMult);
         t.hp = t.maxHp;
         t.buildProgress =
           st === 'wall' ||
@@ -6324,7 +6329,7 @@ export class WorldState implements WorldContext {
   public toSnapshot(): WorldSnapshot {
     return {
       version: 6,
-      schemaRevision: 7,
+      schemaRevision: ERA_SCHEMA_REVISION,
       worldName: this.worldName,
       year: this.year,
       month: this.month,
@@ -6503,6 +6508,8 @@ export class WorldState implements WorldContext {
   }
 
   public restoreFromSnapshot(snap: WorldSnapshot, skipCityEval = false): void {
+    // Saves before schemaRevision 8 stored five ages (I–V); fold them onto today's three.
+    const eraOf = (snap.schemaRevision ?? 0) < ERA_SCHEMA_REVISION ? migrateLegacyEra : clampEra;
     // Edit diffs belong to the world they were recorded in.
     this.undoStack = [];
     this.redoStack = [];
@@ -6572,7 +6579,7 @@ export class WorldState implements WorldContext {
           ownerCivId: t.ownerCivId ?? null,
           zone: t.zone ?? getStructureZoneCategory(structure),
           zoneDensity: t.zoneDensity ?? getStructureDensityTier(structure),
-          structureEra: t.structureEra ?? 1,
+          structureEra: eraOf(t.structureEra ?? 1),
           level: t.level ?? 1,
           hp: t.hp ?? 0,
           maxHp: t.maxHp ?? 0,
@@ -6660,6 +6667,7 @@ export class WorldState implements WorldContext {
             : 0;
       return {
         ...c,
+        era: eraOf(c.era),
         autoBuild: c.autoBuild ?? true,
         vassalOf: c.vassalOf ?? null,
         capital: c.capital ? { ...c.capital } : null,
@@ -6783,7 +6791,7 @@ export class WorldState implements WorldContext {
           stops: tl.stops ? tl.stops.map((s) => ({ ...s })) : undefined,
         }))
       : [];
-    this.units = (snap.units ?? []).map((u) => ({ ...u }));
+    this.units = (snap.units ?? []).map((u) => ({ ...u, era: eraOf(u.era) }));
     this.weather = (snap.weather ?? []).map((w) => ({ ...w }));
     const baseRelics = createInitialWarRelics();
     if (Array.isArray(snap.relics)) {
@@ -7063,7 +7071,7 @@ export class WorldState implements WorldContext {
 
     return JSON.stringify({
       version: 6,
-      schemaRevision: 7,
+      schemaRevision: ERA_SCHEMA_REVISION,
       tileEncoding: 'packed_b64_v1',
       mapSize,
       packedTiles: encodeBytesBase64(bytes),

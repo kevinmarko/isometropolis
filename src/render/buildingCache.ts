@@ -1,7 +1,6 @@
 import {
   CameraRotation,
   DistrictArchTheme,
-  EraId,
   Season,
   StructureType,
   TILE_H,
@@ -9,6 +8,7 @@ import {
 } from '../types.ts';
 import { getZoomLodTier, type ZoomLodTier } from './chunkCache.ts';
 import { createScratchCanvas, getScratch2D, type ScratchCanvas } from './textureAtlas.ts';
+import type { StyleEra } from './styleEra.ts';
 
 const MAX_BUILDING_STAMPS = 600;
 
@@ -26,7 +26,7 @@ export interface BuildingStampEntry {
 
 export interface BuildingCacheKeyParams {
   st: StructureType;
-  era: EraId;
+  era: StyleEra;
   level: 1 | 2 | 3;
   mw: number;
   mh: number;

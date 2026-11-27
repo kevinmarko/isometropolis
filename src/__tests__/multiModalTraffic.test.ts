@@ -23,7 +23,7 @@ describe('Milestone 4 — Multi-Modal BPR/MSA Traffic, Fleet & Infrastructure', 
     const world = new WorldState();
     world.infiniteMana = true;
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     prepFlatPatch(world, 20, 20, 56, 36, civ.id);
     // Residential hub on west (TAZ 1,1 -> 22,22) and Industrial/Commercial job hub on east (TAZ 3,1 -> 50,22)
@@ -69,7 +69,7 @@ describe('Milestone 4 — Multi-Modal BPR/MSA Traffic, Fleet & Infrastructure', 
     const world = new WorldState();
     world.infiniteMana = true;
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     prepFlatPatch(world, 18, 18, 46, 30, civ.id);
     for (let x = 20; x <= 42; x++) {
@@ -115,7 +115,7 @@ describe('Milestone 4 — Multi-Modal BPR/MSA Traffic, Fleet & Infrastructure', 
     const world = new WorldState();
     world.infiniteMana = true;
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     prepFlatPatch(world, 20, 20, 48, 28, civ.id);
     for (let x = 22; x <= 44; x++) {
@@ -166,7 +166,7 @@ describe('Milestone 4 — Multi-Modal BPR/MSA Traffic, Fleet & Infrastructure', 
     const world = new WorldState();
     world.infiniteMana = true;
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     prepFlatPatch(world, 60, 60, 82, 72, civ.id);
     world.tiles[66][62].structure = 'power_plant';
@@ -191,7 +191,7 @@ describe('Milestone 4 — Multi-Modal BPR/MSA Traffic, Fleet & Infrastructure', 
     const world = new WorldState();
     world.infiniteMana = true;
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     prepFlatPatch(world, 20, 40, 38, 46, civ.id);
     for (let x = 22; x <= 32; x++) {
@@ -232,7 +232,7 @@ describe('Milestone 4 — Multi-Modal BPR/MSA Traffic, Fleet & Infrastructure', 
       maxHp: 90,
       attack: 0,
       cooldown: 0,
-      era: 4,
+      era: 3,
       animPhase: 0,
       stateTimer: 0,
     });
@@ -253,7 +253,7 @@ describe('Milestone 4 — Multi-Modal BPR/MSA Traffic, Fleet & Infrastructure', 
       maxHp: 100,
       attack: 0,
       cooldown: 0,
-      era: 4,
+      era: 3,
       animPhase: 0,
       stateTimer: 0,
     });
@@ -273,7 +273,7 @@ describe('Milestone 4 — Multi-Modal BPR/MSA Traffic, Fleet & Infrastructure', 
       maxHp: 90,
       attack: 0,
       cooldown: 0,
-      era: 4,
+      era: 3,
       animPhase: 0,
       stateTimer: 0,
     });

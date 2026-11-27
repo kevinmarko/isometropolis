@@ -72,7 +72,7 @@ export const DISTRICT_SPEC_DEFS: Record<
   tech_office: {
     label: 'High-Tech Office Park',
     badge: 'Tech HQ',
-    summary: 'Age III+ C/I plots promote cleanly to Office Towers (+25% local Gold & Lore).',
+    summary: 'Age II+ C/I plots promote cleanly to Office Towers (+25% local Gold & Lore).',
   },
   tourism_leisure: {
     label: 'Tourism & Leisure Quarter',

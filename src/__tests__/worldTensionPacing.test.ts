@@ -4,6 +4,7 @@ import { stepInvasionsTick } from '../sim/warfare.ts';
 import {
   evaluateWorldTension,
   stepScoutAndTensionTick,
+  TENSION_RAID_GRACE_TICKS,
 } from '../sim/worldTension.ts';
 import { ModalsController } from '../ui/modals.ts';
 import { stripChosenGarrison } from './support/garrison.ts';
@@ -26,7 +27,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     expect(baseline.tier).toBe('serene');
 
     // Accumulate high unprotected treasury + Wonder + Era 3 prosperity
-    chosen.era = 3;
+    chosen.era = 2;
     chosen.gold = 950;
     chosen.wonderBuilt = true;
     const wealthyUnguarded = evaluateWorldTension(world);
@@ -95,7 +96,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
         maxHp: 160,
         attack: 24,
         cooldown: 0,
-        era: 3,
+        era: 2,
         animPhase: 0,
         stateTimer: 1,
       });
@@ -114,7 +115,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     const chosen = world.getChosenCiv();
     chosen.autoBuild = false;
     stripChosenGarrison(world);
-    chosen.era = 3;
+    chosen.era = 2;
     chosen.gold = 1400;
     chosen.wonderBuilt = true;
     // Past the new-game grace period (TENSION_RAID_GRACE_TICKS), so tension may trigger scouting.
@@ -169,7 +170,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     const civA = worldA.getChosenCiv();
     civA.autoBuild = false;
     stripChosenGarrison(worldA);
-    civA.era = 3;
+    civA.era = 2;
     civA.gold = 900;
     civA.wonderBuilt = true;
     // Past the new-game grace period (TENSION_RAID_GRACE_TICKS), so tension may trigger scouting.
@@ -206,7 +207,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
         maxHp: 200,
         attack: 30,
         cooldown: 0,
-        era: 3,
+        era: 2,
         animPhase: 0,
         stateTimer: 1,
       });
@@ -229,7 +230,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     const civB = worldB.getChosenCiv();
     civB.autoBuild = false;
     stripChosenGarrison(worldB);
-    civB.era = 3;
+    civB.era = 2;
     civB.gold = 1100;
     civB.wonderBuilt = true;
     // Past the new-game grace period (TENSION_RAID_GRACE_TICKS), so tension may trigger scouting.
@@ -295,7 +296,8 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     civP.era = 2;
     civP.gold = 100;
     worldPeriodic.totalTicks = 18;
-    expect(evaluateWorldTension(worldPeriodic).tier).toBe('border_friction');
+    // Still inside the mythic grace period, so only the periodic trigger (not high tension) can raise the alert
+    expect(worldPeriodic.totalTicks).toBeLessThan(TENSION_RAID_GRACE_TICKS.mythic_trials);
     stepScoutAndTensionTick(worldPeriodic, false);
     expect(worldPeriodic.pendingScoutAlert).not.toBeNull();
     expect(worldPeriodic.pendingScoutAlert?.ticksUntilArrival).toBe(2);
@@ -306,7 +308,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     const chosen = world.getChosenCiv();
     chosen.autoBuild = false;
     stripChosenGarrison(world);
-    chosen.era = 3;
+    chosen.era = 2;
     chosen.gold = 1050;
     chosen.wonderBuilt = true;
     // Past the new-game grace period (TENSION_RAID_GRACE_TICKS), so tension may trigger scouting.

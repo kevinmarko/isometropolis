@@ -200,10 +200,11 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
 
     expect(world.grantEpiphany(1)).toBe(true);
     expect(solaris.era).toBe(3);
-    expect(world.grantEpiphany(1)).toBe(true);
-    expect(solaris.era).toBe(4);
+    // Age III is the last age
+    expect(world.grantEpiphany(1)).toBe(false);
+    expect(solaris.era).toBe(3);
     const solarisBoats = world.units.filter((u) => u.civId === 1 && u.role === 'boat');
-    expect(solarisBoats.every((b) => b.era === 4)).toBe(true);
+    expect(solarisBoats.every((b) => b.era === 3)).toBe(true);
   });
 
   it('summons Divine Avatar, redirects for free, heals allies, and defeats Elder Fire Drake', () => {
@@ -393,7 +394,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
       maxHp: 720,
       attack: 0,
       cooldown: 10,
-      era: 4,
+      era: 3,
       animPhase: 0,
       stateTimer: 10,
     });
@@ -440,7 +441,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
       maxHp: 720,
       attack: 10,
       cooldown: 5,
-      era: 4,
+      era: 3,
       animPhase: 0,
       stateTimer: 5,
     });
@@ -812,16 +813,14 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(azTile.ownerCivId).toBe(solaris.id);
   });
 
-  it('unlocks Age V Astral Pantheon, Sky Harbor + flying Airships, triggers Wonder Victory & serializes v3 cleanly', async () => {
+  it('unlocks Age III Metropolis, Sky Harbor + flying Airships, triggers Wonder Victory & serializes v3 cleanly', async () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
 
     expect(world.grantEpiphany(solaris.id)).toBe(true);
     expect(world.grantEpiphany(solaris.id)).toBe(true);
-    expect(world.grantEpiphany(solaris.id)).toBe(true);
-    expect(world.grantEpiphany(solaris.id)).toBe(true);
-    expect(solaris.era).toBe(5);
+    expect(solaris.era).toBe(3);
     expect(world.grantEpiphany(solaris.id)).toBe(false);
 
     // Decree Sky Harbor (airdock) and complete it to launch flying Skyship
@@ -861,15 +860,15 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     }
     expect(world.year).toBe(prevYear + 1);
 
-    // V3 snapshot round-trip preserves Era 5, cities, health, tradeRoutes & victory
+    // V3 snapshot round-trip preserves Age III, cities, health, tradeRoutes & victory
     const raw = world.serialize();
     const restored = WorldState.deserialize(raw);
-    expect(restored.getChosenCiv().era).toBe(5);
+    expect(restored.getChosenCiv().era).toBe(3);
     expect(restored.getChosenCiv().cities.length).toBeGreaterThanOrEqual(1);
     expect(restored.getChosenCiv().health).toBeGreaterThan(0);
     expect(restored.victory?.type).toBe('wonder');
     expect(restored.tradeRoutes.length).toBeGreaterThan(0);
-    expect(STRUCTURE_DEFS.airdock.minEra).toBe(4);
+    expect(STRUCTURE_DEFS.airdock.minEra).toBe(3);
   });
 
   it('paints RCI zone layers, preserves roads, layers densities 1->2->3, and clears with dezone', () => {
@@ -950,7 +949,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 3;
+    solaris.era = 2;
     solaris.gold = 500;
     solaris.food = 180;
     const cap = solaris.capital!;
@@ -1019,7 +1018,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
     solaris.wood = 900;
     solaris.stone = 900;
     solaris.gold = 900;
@@ -1080,7 +1079,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
     solaris.gold = 900;
     solaris.food = 300;
     expect(world.tiles.length * world.tiles[0].length).toBe(MAP_SIZE * MAP_SIZE);
@@ -1626,7 +1625,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(house.missingUtility).toBe('none');
 
     // Elevate to Age III Metropolis -> now house needs Power to stay supplied and unlock Lv.3
-    solaris.era = 3;
+    solaris.era = 2;
     solaris.residents = 48;
     solaris.population = 48;
     evaluateCitySystems(world);
@@ -1655,7 +1654,7 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
     solaris.residents = 50;
     solaris.population = 50;
 
@@ -1791,7 +1790,7 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 3;
+    solaris.era = 2;
     solaris.residents = 45;
     solaris.population = 45;
 
@@ -1851,7 +1850,7 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
     solaris.residents = 50;
     solaris.population = 50;
 
@@ -1974,7 +1973,7 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
 
     const bx = 34;
     const by = 52;
@@ -2104,10 +2103,11 @@ describe('Road Styles & In-Place Road/Bridge Conversion', () => {
     expect(world.applyToolToTiles('civ_road', [{ x: sx + 3, y: sy }]).appliedCount).toBe(1);
     expect(getEffectiveRoadStyle(world.tiles[sy][sx + 3])).toBe('bus_tram');
 
-    // Expressway Highway blocked in Age II, unlocked in Age III (including bridge over water)
+    // Expressway Highway blocked in Age I, unlocked in Age II (including bridge over water)
+    solaris.era = 1;
     world.setRoadStyle('highway');
     expect(world.applyToolToTiles('civ_road', [{ x: sx + 4, y: sy }]).appliedCount).toBe(0);
-    solaris.era = 3;
+    solaris.era = 2;
     const hwyRes = world.applyToolToTiles('civ_road', [
       { x: sx + 4, y: sy },
       { x: sx + 5, y: sy },
@@ -2124,7 +2124,7 @@ describe('Road Styles & In-Place Road/Bridge Conversion', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 3;
+    solaris.era = 2;
 
     const sx = 34;
     const sy = 52;
@@ -2177,7 +2177,7 @@ describe('Road Styles & In-Place Road/Bridge Conversion', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
 
     const sx = 34;
     const sy = 52;
@@ -2249,7 +2249,7 @@ describe('Road Styles & In-Place Road/Bridge Conversion', () => {
       maxHp: 95,
       attack: 0,
       cooldown: 0,
-      era: 4,
+      era: 3,
       animPhase: 0,
       stateTimer: 0,
     });
@@ -2278,7 +2278,7 @@ describe('Road Styles & In-Place Road/Bridge Conversion', () => {
       maxHp: 95,
       attack: 0,
       cooldown: 0,
-      era: 4,
+      era: 3,
       animPhase: 0,
       stateTimer: 0,
     });
@@ -2369,7 +2369,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 3;
+    solaris.era = 2;
 
     const sx = 32;
     const ry = 52;
@@ -2446,7 +2446,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
     world.infiniteMana = false;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 3;
+    solaris.era = 2;
     solaris.wood = 100;
     solaris.stone = 100;
     solaris.gold = 100;
@@ -2518,7 +2518,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
 
     const sx = 30;
     const sy = 52;
@@ -2589,7 +2589,7 @@ describe('Multi-Tile 1x1, Long (2x1 / 1x3), 2x2 & 3x3 Buildings', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
 
     const px = 24;
     const py = 44;
@@ -2705,7 +2705,7 @@ describe('Multi-Tile 1x1, Long (2x1 / 1x3), 2x2 & 3x3 Buildings', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = true;
-    solaris.era = 4;
+    solaris.era = 3;
 
     const zx = 25;
     const zy = 50;
@@ -2923,12 +2923,11 @@ describe('Aqueducts Over Roads, Age IV+ Water Pipes & Full-Block Road Connectivi
     // 3) Advance Era to Age IV -> aqueducts evolve to modern Water Pipes, and zoning over Age IV pipe converts to buildable zone while preserving waterPipe = true
     solaris.knowledge = 9999;
     solaris.population = 999;
-    checkAndAdvanceEra(world, solaris); // 2 -> 3
-    checkAndAdvanceEra(world, solaris); // 3 -> 4
-    expect(solaris.era).toBe(4);
+    checkAndAdvanceEra(world, solaris); // II -> III
+    expect(solaris.era).toBe(3);
     expect(isWaterPipeEra(solaris.era)).toBe(true);
-    expect(world.tiles[py - 2][px + 3].structureEra).toBe(4);
-    expect(world.tiles[py][px + 1].structureEra).toBe(4);
+    expect(world.tiles[py - 2][px + 3].structureEra).toBe(3);
+    expect(world.tiles[py][px + 1].structureEra).toBe(3);
     expect(world.previewToolCost('civ_aqueduct', [{ x: px + 6, y: py }]).label).toBe('1 Water Pipe(s)');
 
     expect(world.applyToolToTiles('zone_res', [{ x: px + 3, y: py - 2 }]).appliedCount).toBe(1);
@@ -3131,7 +3130,7 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
     solaris = world.getChosenCiv();
 
     // Advance era & run ticks: historic cottage stays a cottage and preserves its Era!
-    solaris.era = 3;
+    solaris.era = 2;
     for (let i = 0; i < 4; i++) {
       world.stepWorldTick();
     }
@@ -3325,7 +3324,7 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
     const world = new WorldState('archipelago_realms', 77);
     const solaris = world.getChosenCiv();
     const azurea = world.getCiv(2)!;
-    solaris.era = 3;
+    solaris.era = 2;
     solaris.food = 500;
     solaris.gold = 500;
     solaris.housingCap = 80;
@@ -3403,7 +3402,7 @@ describe('5-Phase Military & Tactical Warfare Expansion', () => {
     const world = new WorldState('archipelago_realms', 101);
     const solaris = world.getChosenCiv();
     const azurea = world.getCiv(2)!;
-    solaris.era = 3;
+    solaris.era = 2;
     solaris.food = 600;
     solaris.gold = 600;
     solaris.relations[azurea.id] = 'war';
@@ -3852,7 +3851,7 @@ describe('5-Phase Military & Tactical Warfare Expansion', () => {
   it('Phase 5: spawns Timed Invasions, drops & slots Champion War Relics (max 3), and round-trips across serialize/deserialize', () => {
     const world = new WorldState('living_pantheon', 505);
     const solaris = world.getChosenCiv();
-    solaris.era = 3;
+    solaris.era = 2;
     world.infiniteMana = true;
 
     const inv = world.triggerInvasion('warband');
@@ -3933,7 +3932,7 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
 
     const ox = 24;
     const oy = 24;
@@ -3991,7 +3990,7 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
     const world = new WorldState('living_pantheon', 778);
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
-    solaris.era = 4;
+    solaris.era = 3;
     solaris.food = 900;
     solaris.wood = 900;
     solaris.stone = 900;
@@ -4090,7 +4089,7 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
 
     const bx = 30;
     const by = 70;
@@ -4146,7 +4145,7 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
 
     const rx = 60;
     const ry = 60;
@@ -4300,7 +4299,7 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
 
     const bx = 20;
     const by = 90;
@@ -4370,7 +4369,7 @@ describe('Economic, Desirability & Rapid Population Simulator Overhaul', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
     solaris.food = 400;
     solaris.health = 85;
 
@@ -4426,7 +4425,7 @@ describe('Economic, Desirability & Rapid Population Simulator Overhaul', () => {
     const world = new WorldState('living_pantheon', 902);
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
     solaris.food = 500;
     solaris.wood = 500;
     solaris.stone = 500;
@@ -4494,7 +4493,7 @@ describe('Economic, Desirability & Rapid Population Simulator Overhaul', () => {
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
-    solaris.era = 4;
+    solaris.era = 3;
 
     // 1) Starving food -> #1 recommendation is 'civ_farm'
     solaris.food = 6;

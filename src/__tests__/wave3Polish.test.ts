@@ -19,7 +19,7 @@ function placeReady(
   t.terrain = 'grass';
   t.ownerCivId = civId;
   t.structure = st;
-  t.structureEra = 3;
+  t.structureEra = 2;
   t.level = 2;
   t.maxHp = STRUCTURE_DEFS[st].maxHp;
   t.hp = t.maxHp;
@@ -35,7 +35,7 @@ describe('Wave 3 — Post-PR #22 Review Polish & Sim Tightening (#8)', () => {
     try {
       const world = new WorldState('living_pantheon', 808);
       const civ = world.getChosenCiv();
-      civ.era = 3;
+      civ.era = 2;
       stepCivilizationsTick(world);
       expect(civ.supplyChainReport).toBeDefined();
 
@@ -66,7 +66,7 @@ describe('Wave 3 — Post-PR #22 Review Polish & Sim Tightening (#8)', () => {
     const world = new WorldState('living_pantheon', 810);
     world.warfarePacingMode = 'mythic_trials';
     const chosen = world.getChosenCiv();
-    chosen.era = 3;
+    chosen.era = 2;
     chosen.gold = 2400;
     world.totalTicks = 80;
 
@@ -108,7 +108,7 @@ describe('Wave 3 — Post-PR #22 Review Polish & Sim Tightening (#8)', () => {
   it('teaches Era 3+ AI cities under >=82% grid load to construct substations automatically (F2)', () => {
     const world = new WorldState('living_pantheon', 811);
     const aiCiv = world.civs.find((c) => c.id !== world.chosenCivId && c.isAlive)!;
-    aiCiv.era = 3;
+    aiCiv.era = 2;
     aiCiv.autoBuild = true;
     aiCiv.wood = 400;
     aiCiv.stone = 400;

@@ -23,6 +23,7 @@ import {
   hireAiMercenaries,
   stepAiPeacetimeSpending,
 } from '../sim/civAi.ts';
+import { eraWeight } from '../sim/constants.ts';
 import { computeStreetFestivalBonuses } from '../sim/pantheon.ts';
 import type { CitySystemsReport } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -71,7 +72,7 @@ const QUIET_SYS = { waterStageActive: false, wateredPct: 100, avgPollution: 0, p
 const PROBED: StructureType[] = ['dock', 'mine', 'lighthouse', 'service_plaza'];
 
 /** Keep asking the wishlist (as if every pick were built) and count what it wants, with housing and utilities settled. */
-function wishlistAt(pop: number, computer: boolean, era = 4): Record<string, number> {
+function wishlistAt(pop: number, computer: boolean, era = 3): Record<string, number> {
   const { w, civ } = aiArena();
   civ.population = pop;
   civ.era = era as Civilization['era'];
@@ -118,7 +119,7 @@ describe('AI growth config functions', () => {
     expect(aiMaxAgentsPerCiv(3, 3000, 1)).toBeGreaterThan(small);
     expect(aiMaxAgentsPerCiv(3, 100, 5)).toBeGreaterThan(small);
     expect(aiMaxAgentsPerCiv(5, 1e6, 99)).toBe(AI_GROWTH_CFG.maxAgentsPerCiv);
-    expect(aiMaxAgentsPerCiv(3, 3000, 4, false)).toBe(34 + 3 * 8);
+    expect(aiMaxAgentsPerCiv(3, 3000, 4, false)).toBe(34 + eraWeight(3) * 8);
     // three civs at the per-civ ceiling still fit under the civ-unit cap
     expect(3 * AI_GROWTH_CFG.maxAgentsPerCiv).toBeLessThanOrEqual(AI_GROWTH_CFG.civUnitCap);
   });
@@ -153,7 +154,7 @@ describe('AI wishlist scaling (controlled arena)', () => {
 
   it('housing alone does not monopolise a city that is at its cap', () => {
     const { w, civ } = aiArena();
-    civ.era = 4;
+    civ.era = 3;
     civ.population = 500;
     civ.housingCap = 500; // at the cap
     const stat = createEmptyCounts();
@@ -172,7 +173,7 @@ describe('AI wishlist scaling (controlled arena)', () => {
 describe('AI dead ends: full towns and running out of food', () => {
   it('a full town (an ordinary building found no site) founds a new town first, on any tick', () => {
     const { w, civ } = aiArena();
-    civ.era = 4;
+    civ.era = 3;
     civ.population = 2000; // town-hall cap 4
     civ.housingCap = 2000;
     const stat = createEmptyCounts();
@@ -194,7 +195,7 @@ describe('AI dead ends: full towns and running out of food', () => {
 
   it('a big computer civ low on food keeps building farms past the normal cap', () => {
     const { w, civ } = aiArena();
-    civ.era = 4;
+    civ.era = 3;
     civ.population = 5000;
     civ.housingCap = 50000;
     const stat = createEmptyCounts();
@@ -252,7 +253,7 @@ describe('AI Gold sinks: town charters and mercenaries', () => {
 
   it('a full, rich computer civ past the ordinary charters buys a grand one only with the treasury on top', () => {
     const { w, civ } = aiArena();
-    civ.era = 4;
+    civ.era = 3;
     civ.population = civ.housingCap = 12000;
     const stat = createEmptyCounts();
     stat.farms = 10;
@@ -266,7 +267,7 @@ describe('AI Gold sinks: town charters and mercenaries', () => {
 
   it('a full, rich computer civ buys a charter town; a poorer one does not', () => {
     const { w, civ } = aiArena();
-    civ.era = 4;
+    civ.era = 3;
     civ.population = civ.housingCap = 6000;
     const stat = createEmptyCounts();
     stat.farms = 10;
@@ -282,12 +283,12 @@ describe('AI Gold sinks: town charters and mercenaries', () => {
     const { w, civ } = aiArena();
     const enemy = w.civs.find((c) => c.id !== civ.id)!;
     civ.capital = { x: 50, y: 50 };
-    civ.era = 3;
+    civ.era = 2;
     civ.gold = 20000;
     const before = w.units.length;
     expect(hireAiMercenaries(w, civ, 10, 80, 50)).toBe(0); // at peace
     civ.relations[enemy.id] = enemy.relations[civ.id] = 'war';
-    const price = AI_GROWTH_CFG.mercGoldPerEra * civ.era;
+    const price = AI_GROWTH_CFG.mercGoldPerEra * eraWeight(civ.era);
     expect(hireAiMercenaries(w, civ, 10, 80, 50)).toBe(AI_GROWTH_CFG.mercPerTick);
     expect(civ.gold).toBe(20000 - price * AI_GROWTH_CFG.mercPerTick);
     const hired = w.units.slice(before);

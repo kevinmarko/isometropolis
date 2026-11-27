@@ -8,7 +8,7 @@ function setup() {
   world.infiniteMana = true;
   const civ = world.getChosenCiv();
   civ.autoBuild = false;
-  civ.era = 3;
+  civ.era = 2;
   return { world, civ };
 }
 

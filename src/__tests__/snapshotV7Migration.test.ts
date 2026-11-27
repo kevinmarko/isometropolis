@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 
 describe('Milestone 4 — Snapshot v6 SchemaRevision 7 & Backward Migration', () => {
-  it('emits version 6 + schemaRevision 7 and preserves M3/M4 tiles and custom TransitLines across serialize/deserialize', () => {
+  it('emits version 6 + schemaRevision 8 and preserves M3/M4 tiles and custom TransitLines across serialize/deserialize', () => {
     const world = new WorldState();
     world.infiniteMana = true;
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
 
     for (let y = 24; y <= 28; y++) {
       for (let x = 24; x <= 32; x++) {
@@ -49,7 +49,7 @@ describe('Milestone 4 — Snapshot v6 SchemaRevision 7 & Backward Migration', ()
 
     const snap = world.toSnapshot();
     expect(snap.version).toBe(6);
-    expect(snap.schemaRevision).toBe(7);
+    expect(snap.schemaRevision).toBe(8);
 
     const restored = WorldState.deserialize(JSON.stringify(snap));
     expect(restored.activeBridgeKind).toBe('steel_truss');
@@ -97,5 +97,41 @@ describe('Milestone 4 — Snapshot v6 SchemaRevision 7 & Backward Migration', ()
     expect(migrated.tiles[by][bx].bridgeKind).toBe('stone_arch');
     expect(migrated.tiles[by][bx + 1].tunnelTube?.kind).toBe('road');
     expect(migrated.tiles[by][bx].roadCondition ?? 100).toBe(100);
+  });
+
+  it('folds the five ages of pre-revision-8 saves onto the three ages (I→I, II–III→II, IV–V→III)', () => {
+    const world = new WorldState();
+    const civs = world.civs;
+    const snap = world.toSnapshot();
+    snap.schemaRevision = 7;
+    const legacyEras = [5, 3, 1];
+    snap.civs.forEach((c, i) => {
+      (c as { era: number }).era = legacyEras[i % legacyEras.length];
+    });
+    snap.tiles[10][10].structureEra = 4 as never;
+    snap.tiles[10][11].structureEra = 2 as never;
+    snap.tiles[10][12].structureEra = 1;
+    if (snap.units.length > 0) (snap.units[0] as { era: number }).era = 5;
+
+    const restored = WorldState.deserialize(JSON.stringify(snap));
+    const want = [3, 2, 1];
+    restored.civs.forEach((c, i) => expect(c.era, c.name).toBe(want[i % want.length]));
+    expect(restored.tiles[10][10].structureEra).toBe(3);
+    expect(restored.tiles[10][11].structureEra).toBe(2);
+    expect(restored.tiles[10][12].structureEra).toBe(1);
+    if (snap.units.length > 0) expect(restored.units.find((u) => u.id === snap.units[0].id)?.era).toBe(3);
+    expect(civs.length).toBe(restored.civs.length);
+  });
+
+  it('keeps current-revision ages as they are and clamps out-of-range ones', () => {
+    const world = new WorldState();
+    world.getChosenCiv().era = 2;
+    const snap = world.toSnapshot();
+    snap.tiles[5][5].structureEra = 3;
+    snap.tiles[5][6].structureEra = 9 as never;
+    const restored = WorldState.deserialize(JSON.stringify(snap));
+    expect(restored.getChosenCiv().era).toBe(2);
+    expect(restored.tiles[5][5].structureEra).toBe(3);
+    expect(restored.tiles[5][6].structureEra).toBe(3);
   });
 });

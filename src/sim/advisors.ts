@@ -1,18 +1,18 @@
 import { evaluateCitySystems } from './citySystems.ts';
 import { computeCityAttractiveness } from './civAi.ts';
-import { ERA_DEFS } from './constants.ts';
+import { ERA_DEFS, MAX_ERA } from './constants.ts';
 import { getActiveInvasion } from './warfare.ts';
 import {
   WARFARE_PACING_DEFS,
   WORLD_TENSION_TIER_DEFS,
   evaluateWorldTension,
 } from './worldTension.ts';
-import { MAP_SIZE, OracleReport, WorldContext } from '../types.ts';
+import { EraId, MAP_SIZE, OracleReport, WorldContext } from '../types.ts';
 
 export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   const reports: OracleReport[] = [];
   const chosen = ctx.getCiv(ctx.chosenCivId) ?? ctx.civs[0];
-  const nextEra = chosen.era < 5 ? ERA_DEFS[(chosen.era + 1) as 2 | 3 | 4 | 5] : null;
+  const nextEra = chosen.era < MAX_ERA ? ERA_DEFS[(chosen.era + 1) as EraId] : null;
 
   let chosenShrines = 0;
   let chosenFarms = 0;
@@ -91,7 +91,7 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
     status: plagueCount > 0 || chosen.health < 55 ? 'urgent' : housingTight || chosen.food < 30 ? 'warn' : 'good',
     summary: nextEra
       ? `${attract.tierLabel} (Appeal ${attract.score}/100) — Need ${nextEra.knowledgeReq} Lore (have ${Math.floor(chosen.knowledge)}) & ${nextEra.popReq} Pop (have ${chosen.population}) for ${nextEra.shortName}.`
-      : `${chosen.name} stands in ${ERA_DEFS[5].name} — ${attract.tierLabel} (Appeal ${attract.score}/100, +${attract.projectedGrowthPerTick.toFixed(1)}/t move-in)!`,
+      : `${chosen.name} stands in ${ERA_DEFS[MAX_ERA].name} — ${attract.tierLabel} (Appeal ${attract.score}/100, +${attract.projectedGrowthPerTick.toFixed(1)}/t move-in)!`,
     details: [
       `RCI Demand — Res: ${rci.residential}% (${rci.resReason}) · Com: ${rci.commercial}% (${rci.comReason}) · Ind: ${rci.industrial}% (${rci.indReason}) | Growth: ${growth >= 0 ? `+${growth}` : growth}/t (${chosen.population}/${chosen.housingCap} cap).`,
       topRec
@@ -203,12 +203,12 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
             : sys.unwateredBuildings > 0
               ? 'Place an Aqueduct along connected streets to pressurize dry Age II+ or dense blocks.'
               : sys.unpoweredBuildings > 0
-                ? 'Build a Power Works next to a connected street to energize Age III+ high-rises.'
+                ? 'Build a Power Works next to a connected street to energize Age II+ high-rises.'
                 : sys.avgWaste >= 55
                   ? 'Waste is accumulating — Decree a Recycling Works ♻️ so Sanitation Trucks scrub blocks and reclaim timber/stone.'
                   : sys.avgCrime >= 55
                     ? 'Build a Precinct Watch 🚓 to suppress neighborhood crime and restore full retail output.'
-                    : sys.educationLevel < 58 && chosen.era >= 3
+                    : sys.educationLevel < 58 && chosen.era >= 2
                       ? 'Build a Schoolhouse 🏫 and Grand University 🎓 to push Education >= 58% and unlock clean Office Towers.'
                       : sys.congestedRoads > 0
                         ? 'Widen congested streets into Lv.2/3 Avenues or add a Transit Depot 🚌 / Metro Station 🚇.'

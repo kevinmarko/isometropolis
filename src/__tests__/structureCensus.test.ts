@@ -21,7 +21,7 @@ function setSt(world: WorldState, x: number, y: number, st: Tile['structure'], c
   const t = world.tiles[y][x];
   t.ownerCivId = civId;
   t.structure = st;
-  t.structureEra = 3;
+  t.structureEra = 2;
   t.level = 1;
   t.maxHp = STRUCTURE_DEFS[st].maxHp;
   t.hp = t.maxHp;
@@ -70,7 +70,7 @@ function spawnShip(world: WorldState, role: UnitAgent['role'], civId: number | n
     maxHp: 200,
     attack: 0,
     cooldown: 0,
-    era: 3,
+    era: 2,
     animPhase: 0,
     stateTimer: 99,
   });

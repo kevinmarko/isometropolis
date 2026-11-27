@@ -9,6 +9,7 @@ import {
   isMegaWonder,
   isMultiTile,
   isMunicipalVehicleRole,
+  eraWeight,
 } from './constants.ts';
 import {
   findCargoShipTargets,
@@ -1576,7 +1577,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           const isChosen = civ.id === ctx.chosenCivId;
           const faithGain = isChosen ? 3 : 1.5;
           ctx.addFaith(faithGain);
-          civ.knowledge += 2.2 + civ.era * 0.6;
+          civ.knowledge += 2.2 + eraWeight(civ.era) * 0.6;
           ctx.spawnEffect({
             type: 'faith_mote',
             x: u.x,
@@ -1633,7 +1634,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         u.animPhase += dt * 4.5;
         if (u.stateTimer <= 0) {
           const isChosen = civ.id === ctx.chosenCivId;
-          const loreGain = 4.5 + civ.era * 1.2;
+          const loreGain = 4.5 + eraWeight(civ.era) * 1.2;
           civ.knowledge += loreGain;
           if (isChosen) ctx.addFaith(1);
           ctx.spawnEffect({
@@ -1672,7 +1673,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         );
       if (boundLine && boundLine.path && boundLine.path.length >= 2) {
         u.lineId = boundLine.id;
-        const speed = (u.role === 'tram' ? 3.4 : 2.9) + (u.era >= 4 ? 0.4 : 0);
+        const speed = (u.role === 'tram' ? 3.4 : 2.9) + (u.era >= 3 ? 0.4 : 0);
         stepUnitAlongTransitLine(
           ctx,
           u,
@@ -1753,10 +1754,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         u.lineId = boundRailLine.id;
         const railSpeed =
           u.role === 'freight_train'
-            ? u.era >= 4
+            ? u.era >= 3
               ? 4.6
               : 3.7
-            : u.era >= 4
+            : u.era >= 3
               ? 5.4
               : 4.3;
         stepUnitAlongTransitLine(
@@ -1875,7 +1876,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         const dx = u.tx - u.x;
         const dy = u.ty - u.y;
         const d = Math.hypot(dx, dy);
-        const speed = u.era >= 4 ? 5.2 : 4.1;
+        const speed = u.era >= 3 ? 5.2 : 4.1;
         const step = speed * dt;
         u.animPhase += dt * 9;
         if (d <= step + 0.04) {
@@ -1971,7 +1972,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         u.hp = 0;
         return true;
       }
-      const speed = (2.8 + civ.era * 0.35) * deityMods.ferrySpeedMult;
+      const speed = (2.8 + eraWeight(civ.era) * 0.35) * deityMods.ferrySpeedMult;
       const waterPath = line?.path?.filter((p) => isNavigableWater(ctx.tiles[p.y]?.[p.x])) ?? [];
       if (waterPath.length >= 2) {
         let idx = Math.max(0, Math.min(waterPath.length - 1, Math.round(u.carryAmount)));
@@ -2055,7 +2056,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         return true;
       }
       const speed =
-        (2.5 + civ.era * 0.35) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0);
+        (2.5 + eraWeight(civ.era) * 0.35) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0);
       const { w: pw, h: ph } = getMultiTileSize(homePort);
       const findPortWater = (): Tile | null => {
         for (let dy = -1; dy <= ph; dy++) {
@@ -2154,7 +2155,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           const partnerOk =
             u.carryAmount <= 0 || areCivsNonHostile(ctx, civ.id, Math.round(u.carryAmount));
           if (partnerOk) {
-            civ.gold += 3 + civ.era;
+            civ.gold += 3 + eraWeight(civ.era);
             civ.knowledge += 0.8;
             ctx.spawnEffect({
               type: 'spark',
@@ -2580,10 +2581,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.state = 'return';
           }
         }
-      } else if (moveUnit(ctx, u, dt, 2.2 + civ.era * 0.45, 'water')) {
+      } else if (moveUnit(ctx, u, dt, 2.2 + eraWeight(civ.era) * 0.45, 'water')) {
         if (u.state === 'return') {
-          civ.food += 6 + civ.era * 2;
-          civ.gold += 7 + civ.era * 3;
+          civ.food += 6 + eraWeight(civ.era) * 2;
+          civ.gold += 7 + eraWeight(civ.era) * 3;
           civ.knowledge += 1.5;
         }
         u.state = 'idle';
@@ -2721,7 +2722,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= 5.0) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.2;
-            damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 7) * combatMult), citadelsByCiv);
+            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
             ctx.spawnEffect({
               type: 'projectile',
@@ -2741,7 +2742,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           if (foeWater) {
             u.tx = foeWater.x + 0.5;
             u.ty = foeWater.y + 0.5;
-            moveUnit(ctx, u, dt, 2.8 + civ.era * 0.45, 'water');
+            moveUnit(ctx, u, dt, 2.8 + eraWeight(civ.era) * 0.45, 'water');
             return;
           }
         }
@@ -2783,7 +2784,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           if (shoreWater) {
             u.tx = shoreWater.x + 0.5;
             u.ty = shoreWater.y + 0.5;
-            moveUnit(ctx, u, dt, 2.6 + civ.era * 0.45, 'water');
+            moveUnit(ctx, u, dt, 2.6 + eraWeight(civ.era) * 0.45, 'water');
             return;
           }
         }
@@ -2805,8 +2806,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.stateTimer = 4.0;
         }
       }
-      if (moveUnit(ctx, u, dt, 2.6 + civ.era * 0.45, 'water')) {
-        civ.gold += 4 + civ.era * 2;
+      if (moveUnit(ctx, u, dt, 2.6 + eraWeight(civ.era) * 0.45, 'water')) {
+        civ.gold += 4 + eraWeight(civ.era) * 2;
         civ.knowledge += 1.0;
         u.state = 'idle';
         u.stateTimer = 0.6;
@@ -2820,7 +2821,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= 5.5) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.05;
-            damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 7) * combatMult), citadelsByCiv);
+            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
             ctx.spawnEffect({
               type: 'projectile',
@@ -2830,7 +2831,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y2: foe.y,
               timer: 0.3,
               maxTimer: 0.3,
-              color: civ.era >= 5 ? '#a78bfa' : '#38bdf8',
+              color: civ.era >= 3 ? '#a78bfa' : '#38bdf8',
             });
             ctx.spawnEffect({
               type: 'spark',
@@ -2838,13 +2839,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: foe.y,
               timer: 0.25,
               maxTimer: 0.25,
-              color: civ.era >= 5 ? '#c4b5fd' : '#7dd3fc',
+              color: civ.era >= 3 ? '#c4b5fd' : '#7dd3fc',
             });
           }
         } else if (!holdingOrder) {
           u.tx = foe.x;
           u.ty = foe.y;
-          moveUnit(ctx, u, dt, 3.8 + (civ.era - 1) * 0.4, 'flying');
+          moveUnit(ctx, u, dt, 3.8 + (eraWeight(civ.era) - 1) * 0.4, 'flying');
         }
         return;
       }
@@ -2875,7 +2876,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         } else if (!holdingOrder) {
           u.tx = targetBldg.x + 0.5;
           u.ty = targetBldg.y + 0.5;
-          moveUnit(ctx, u, dt, 3.8 + (civ.era - 1) * 0.4, 'flying');
+          moveUnit(ctx, u, dt, 3.8 + (eraWeight(civ.era) - 1) * 0.4, 'flying');
         }
         return;
       }
@@ -2913,8 +2914,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.stateTimer = 4.0;
         }
       }
-      if (moveUnit(ctx, u, dt, 3.8 + (civ.era - 1) * 0.4, 'flying')) {
-        civ.gold += 10 + civ.era * 3;
+      if (moveUnit(ctx, u, dt, 3.8 + (eraWeight(civ.era) - 1) * 0.4, 'flying')) {
+        civ.gold += 10 + eraWeight(civ.era) * 3;
         civ.knowledge += 2;
         u.state = 'idle';
         u.stateTimer = 0.8;
@@ -2939,7 +2940,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             damageUnit(
               ctx,
               foe,
-              Math.round((u.attack + (civ.era - 1) * (isRanger ? 5 : 4)) * combatMult * garrisonMult * monsterHunterMult),
+              Math.round((u.attack + (eraWeight(civ.era) - 1) * (isRanger ? 5 : 4)) * combatMult * garrisonMult * monsterHunterMult),
               citadelsByCiv
             );
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
@@ -2951,7 +2952,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y2: foe.y,
               timer: 0.26,
               maxTimer: 0.26,
-              color: isRanger ? '#34d399' : civ.era >= 4 ? '#38bdf8' : '#fde047',
+              color: isRanger ? '#34d399' : civ.era >= 3 ? '#38bdf8' : '#fde047',
             });
           }
         } else if (!holdingOrder) {
@@ -2965,7 +2966,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           isRanger ? 1.05 : 1.15,
           0.95,
           isRanger ? 3.5 : 2.95,
-          isRanger ? '#34d399' : civ.era >= 4 ? '#38bdf8' : '#fde047',
+          isRanger ? '#34d399' : civ.era >= 3 ? '#38bdf8' : '#fde047',
           true
         )
       ) {
@@ -3072,7 +3073,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= 1.65) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.1;
-            damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 5) * combatMult), citadelsByCiv);
+            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 5) * combatMult), citadelsByCiv);
             grantCombatXp(ctx, u, foe.hp <= 0 ? 30 : 12);
             ctx.spawnEffect({
               type: 'spark',
@@ -3115,7 +3116,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               repairSite.breached = false;
               repairSite.structure = 'wall';
               repairSite.structureEra = civ.era;
-              repairSite.maxHp = Math.round(wallDef.maxHp * (1 + (civ.era - 1) * 0.35));
+              repairSite.maxHp = Math.round(wallDef.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35));
               repairSite.hp = Math.round(repairSite.maxHp * 0.55);
               repairSite.buildProgress = 100;
               ctx.spawnEffect({
@@ -3148,7 +3149,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= 1.8) {
           if (u.cooldown <= 0) {
             u.cooldown = 0.95;
-            damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 7) * combatMult), citadelsByCiv);
+            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 16);
             ctx.spawnEffect({
               type: 'shockwave',
@@ -3175,7 +3176,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       if (foe) {
         if (bestD <= 1.75 && u.cooldown <= 0) {
           u.cooldown = 0.95;
-          damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 6) * combatMult), citadelsByCiv);
+          damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 6) * combatMult), citadelsByCiv);
           grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
           ctx.spawnEffect({
             type: 'spark',
@@ -3202,7 +3203,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (bestD <= 5.6) {
           if (u.cooldown <= 0) {
             u.cooldown = 1.85;
-            damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 8) * combatMult), citadelsByCiv);
+            damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 8) * combatMult), citadelsByCiv);
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 16);
             ctx.spawnEffect({
               type: 'projectile',
@@ -3299,7 +3300,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             damageUnit(
               ctx,
               foe,
-              Math.round((u.attack + (civ.era - 1) * 6) * combatMult * garrisonMult),
+              Math.round((u.attack + (eraWeight(civ.era) - 1) * 6) * combatMult * garrisonMult),
               citadelsByCiv
             );
             grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
@@ -3375,7 +3376,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       if (foe) {
         if (bestD <= 1.55 && u.cooldown <= 0) {
           u.cooldown = 1.1;
-          damageUnit(ctx, foe, Math.round((u.attack + (civ.era - 1) * 6) * combatMult), citadelsByCiv);
+          damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 6) * combatMult), citadelsByCiv);
           grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
           ctx.spawnEffect({
             type: 'spark',

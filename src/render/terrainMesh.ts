@@ -10,6 +10,7 @@ import {
 } from '../types.ts';
 import type { LightingRig } from './lighting.ts';
 import type { TextureAtlas } from './textureAtlas.ts';
+import { tileStyleEra } from './styleEra.ts';
 
 export interface ViewTileCorners {
   hN: number;
@@ -742,7 +743,7 @@ export function drawStratifiedCliffEdge(
 
   if (isPadWall) {
     // Dressed stone seawall / riprap waterfront embankment with coping cap and staggered boulders
-    const modern = t.structureEra >= 3;
+    const modern = tileStyleEra(t.structureEra, t.x, t.y) >= 3;
     const capC = modern ? (isSE ? '#cbd5e1' : '#ede7db') : isSE ? '#b8b0a2' : '#ded6c8';
     const topC = modern ? (isSE ? '#8d8b86' : '#afa99f') : isSE ? '#8f877b' : '#b2aa9c';
     const botC = modern ? (isSE ? '#615e59' : '#7b766e') : isSE ? '#665e53' : '#857d71';

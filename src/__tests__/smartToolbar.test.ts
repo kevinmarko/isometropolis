@@ -188,8 +188,8 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     expect(subwayEra3.find((h) => h.tool === 'civ_subway')?.unlocked).toBe(true);
 
     expect(searchTools('power', 2).map((h) => h.tool)).toContain('civ_power');
-    expect(searchTools('wonder', 4).map((h) => h.tool)).toContain('civ_wonder');
-    expect(searchTools('wonder', 4).map((h) => h.tool)).toContain('civ_solar_colossus');
+    expect(searchTools('wonder', 3).map((h) => h.tool)).toContain('civ_wonder');
+    expect(searchTools('wonder', 3).map((h) => h.tool)).toContain('civ_solar_colossus');
     expect(searchTools('dragon', 2)[0]?.tool).toBe('spawn_dragon');
     expect(searchTools('hospital', 1)[0]?.tool).toBe('civ_hospital');
   });
@@ -379,7 +379,7 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
 
     try {
       const world = new WorldState('living_pantheon', 2026);
-      world.getChosenCiv().era = 3;
+      world.getChosenCiv().era = 2;
       const hud = new HudView();
 
       // 1) Selecting civ_factory auto-opens its closed .smart-subpalette and highlights zones rail button

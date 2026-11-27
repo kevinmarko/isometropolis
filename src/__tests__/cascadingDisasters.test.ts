@@ -59,7 +59,7 @@ function placeStructure(
   y: number,
   st: StructureType,
   civId: number,
-  era: 1 | 2 | 3 | 4 | 5 = 3
+  era: 1 | 2 | 3 = 2
 ): Tile {
   const t = world.tiles[y][x];
   t.ownerCivId = civId;
@@ -438,7 +438,7 @@ describe('Cascading Disasters, Flood Engineering & Emergency Response', () => {
     const world = new WorldState('living_pantheon', 309);
     const civ = world.getChosenCiv();
     clearTestMap(world, civ.id);
-    civ.era = 3;
+    civ.era = 2;
     world.season = 'Spring';
     world.dayTime = 0.45;
 
@@ -513,7 +513,7 @@ describe('Cascading Disasters, Flood Engineering & Emergency Response', () => {
     const world = new WorldState('living_pantheon', 888);
     const civ = world.getChosenCiv();
     clearTestMap(world, civ.id);
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 300;
     civ.emergencyMode = 'quarantine_protocol';
     civ.substationOutageTicks = 3;

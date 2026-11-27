@@ -91,7 +91,7 @@ function clearMapFull(
       t.zone = 'none';
       t.zoneDensity = 1;
       t.structure = 'none';
-      t.structureEra = 4;
+      t.structureEra = 3;
       t.level = 1;
       t.hp = 0;
       t.maxHp = 0;
@@ -196,7 +196,7 @@ function placeStruct(world: WorldState, ox: number, oy: number, st: StructureTyp
       const cell = world.tiles[oy + dy][ox + dx];
       cell.structure = st;
       cell.ownerCivId = 1;
-      cell.structureEra = 4;
+      cell.structureEra = 3;
       cell.level = 1;
       cell.maxHp = STRUCTURE_DEFS[st].maxHp;
       cell.hp = cell.maxHp;
@@ -532,7 +532,7 @@ describe('Tier 5 Adversarial — Geometry, Visual Parity & Z-Fighting Guards', (
         const dist = world.createDistrict(1, `T5-villa-${theme}-${level}`);
         dist.archTheme = theme;
         const v = placeStruct(world, 20, 20, 'villa');
-        v.structureEra = 5;
+        v.structureEra = 3;
         v.level = level;
         v.districtId = dist.id;
         world.markAllRenderDirty();
@@ -737,7 +737,7 @@ describe('Tier 5 Adversarial — Geometry, Visual Parity & Z-Fighting Guards', (
     // civ_el_rail placement clears forest on structure === 'none'
     clearMapFull(world, 'forest', 1);
     world.infiniteMana = true;
-    world.getChosenCiv().era = 4;
+    world.getChosenCiv().era = 3;
     const res = world.applyToolToTiles('civ_el_rail', [{ x: 20, y: 20 }, { x: 21, y: 20 }]);
     expect(res.appliedCount).toBe(2);
     expect(world.tiles[20][20].elevatedDeck?.kind).toBe('el_rail');

@@ -1,4 +1,4 @@
-import { ERA_DEFS, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
+import { ERA_DEFS, MAX_ERA, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
 import { MEGA_WONDER_DEFS, type MegaWonderId } from './pantheon.ts';
 import type { EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
 
@@ -361,14 +361,14 @@ const MEGA_WONDER_TOOL_MAP: Partial<Record<ToolId, MegaWonderId>> = {
 };
 
 const SPECIAL_TOOL_MIN_ERA: Partial<Record<ToolId, EraId>> = {
-  civ_subway: 3,
-  civ_el_rail: 3,
-  civ_highway: 3,
-  civ_highway_ramp: 3,
-  civ_interchange_t: 3,
-  civ_interchange_clover: 4,
+  civ_subway: 2,
+  civ_el_rail: 2,
+  civ_highway: 2,
+  civ_highway_ramp: 2,
+  civ_interchange_t: 2,
+  civ_interchange_clover: 3,
   civ_tram_stop: 2,
-  civ_airdock: 4,
+  civ_airdock: 3,
 };
 
 export function getToolMinEra(tool: ToolId): EraId {
@@ -431,7 +431,7 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
 
   // 5. Congested corridor (trafficLoad >= 65)
   if ((tile.trafficLoad ?? 0) >= 65) {
-    if (era >= 3 && (tile.trafficLoad ?? 0) >= 82 && !tile.subwayTunnel) {
+    if (era >= 2 && (tile.trafficLoad ?? 0) >= 82 && !tile.subwayTunnel) {
       return {
         tool: 'civ_subway',
         label: '🚇 Bore Subway Line',
@@ -473,7 +473,7 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
   if (tile.missingUtility === 'water') {
     return {
       tool: 'civ_aqueduct',
-      label: era >= 4 ? '🚰 Lay Water Main' : '🏛️ Build Aqueduct',
+      label: era >= 3 ? '🚰 Lay Water Main' : '🏛️ Build Aqueduct',
       reason: 'Structure lacks water — connect an Aqueduct or Water Pipe.',
     };
   }
@@ -643,7 +643,7 @@ export interface ToolSearchHit {
   unlocked: boolean;
 }
 
-export function searchTools(query: string, era: EraId = 5): ToolSearchHit[] {
+export function searchTools(query: string, era: EraId = MAX_ERA): ToolSearchHit[] {
   const trimmed = query.trim().toLowerCase();
   if (!trimmed) return [];
   const tokens = trimmed.split(/\s+/).filter(Boolean);

@@ -80,7 +80,7 @@ function makeCiv(id: number, x: number, y: number): Civilization {
     name: ['', 'Solaris', 'Azurea', 'Sylvan'][id] ?? `Civ${id}`,
     color: '#f59e0b',
     accentColor: '#fef08a',
-    era: 3,
+    era: 2,
     isAlive: true,
     capital: { x, y },
     cities: [{ x, y }],
@@ -138,7 +138,7 @@ function makeArena(tick = 100): { w: WorldState; civ: (id: number) => Civilizati
     hall.structure = 'town_hall';
     hall.hp = 1500;
     hall.maxHp = 1500;
-    hall.structureEra = 3;
+    hall.structureEra = 2;
   }
   return { w, civ: (id) => w.getCiv(id)! };
 }
@@ -165,7 +165,7 @@ function addTroops(w: WorldState, civId: number, n: number, at: { x: number; y: 
         maxHp: 155,
         attack: 26,
         cooldown: 0,
-        era: 3,
+        era: 2,
         animPhase: 0,
         stateTimer: 0.2,
       })
@@ -200,7 +200,7 @@ function utilityProbe(settings: CrisisSettings | undefined) {
   const ctx = { season: 'Summer', crisisSettings: settings, tiles: [] } as unknown as WorldContext;
   const civ = {
     id: 1,
-    era: 4,
+    era: 3,
     population: 6000,
     gold: 5000,
     gridPriorityMode: 'balanced',
@@ -248,7 +248,7 @@ function supplyProbe(settings: CrisisSettings | undefined) {
   const market = place(13, 13, 'market');
   const report = evaluateSpatialSupplyChain(
     { tiles, districts: [], crisisSettings: settings },
-    { id: 1, era: 3, population: 500 }
+    { id: 1, era: 2, population: 500 }
   );
   return { report, market };
 }
@@ -260,7 +260,7 @@ function raidProbe(settings: CrisisSettings | undefined): boolean {
     raidWorld = new WorldState('living_pantheon', 303);
     const chosen = raidWorld.getChosenCiv();
     chosen.autoBuild = false;
-    chosen.era = 3;
+    chosen.era = 2;
     chosen.gold = 1400;
     chosen.wonderBuilt = true;
     raidWorld.units = raidWorld.units.filter((u) => u.civId !== chosen.id);
@@ -409,7 +409,7 @@ describe('Crisis toggles: each one gates only its own crisis', () => {
 
     // Emergency Peaking would burn treasury gold while overloaded; with grid crises off it never spins up.
     const ctx = { season: 'Winter', crisisSettings: settingsWith(['powerGrid']), tiles: [] } as unknown as WorldContext;
-    const civ = { id: 1, era: 4, population: 100, gold: 5000, gridPriorityMode: 'emergency_peaking', cities: [] };
+    const civ = { id: 1, era: 3, population: 100, gold: 5000, gridPriorityMode: 'emergency_peaking', cities: [] };
     const peak = evaluateUtilityPeakCrises(ctx, civ as unknown as Civilization, {
       basePowerCapacity: 100,
       powerDemand: 150,

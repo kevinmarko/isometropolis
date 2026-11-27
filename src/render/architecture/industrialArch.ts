@@ -18,7 +18,8 @@ import {
   drawMultiTileLotMicroProps,
   drawStreetWalkwayOrDrive,
 } from '../buildingDetails.ts';
-import { EraId, Season } from '../../types.ts';
+import { Season } from '../../types.ts';
+import type { StyleEra } from '../styleEra.ts';
 
 function mod1(val: number): number {
   return (((val % 1) + 1) % 1);
@@ -1476,7 +1477,7 @@ function renderWarehouse(ac: ArchLotContext): void {
 // ============================================================================
 // 3. FACTORY — Sawtooth Foundry (0), Chemical Refinery (1), High-Tech Gigafactory (2)
 // ============================================================================
-function resolveFactoryVariant(era: EraId, archStyle: number, seed: number): 0 | 1 | 2 {
+function resolveFactoryVariant(era: StyleEra, archStyle: number, seed: number): 0 | 1 | 2 {
   const raw = Math.abs(archStyle) % 3;
   if (raw === 2) {
     if (era >= 4) return 2;

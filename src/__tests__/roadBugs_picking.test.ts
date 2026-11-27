@@ -11,7 +11,7 @@ function setup(autoBuild = false, waterCols = [2, 3, 4]) {
   world.infiniteMana = true;
   const civ = world.getChosenCiv();
   civ.autoBuild = autoBuild;
-  civ.era = 3;
+  civ.era = 2;
   const sx = 34;
   const sy = 52;
   for (let yy = sy - 3; yy <= sy + 3; yy++) {

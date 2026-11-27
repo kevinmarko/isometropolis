@@ -52,7 +52,7 @@ function makeCiv(id: number, x: number, y: number): Civilization {
     name: ['', 'Solaris', 'Azurea', 'Sylvan'][id] ?? `Civ${id}`,
     color: '#f59e0b',
     accentColor: '#fef08a',
-    era: 3,
+    era: 2,
     isAlive: true,
     capital: { x, y },
     cities: [{ x, y }],
@@ -106,7 +106,7 @@ function makeArena(): { w: WorldState; civ: (id: number) => Civilization } {
     hall.structure = 'town_hall';
     hall.hp = 1500;
     hall.maxHp = 1500;
-    hall.structureEra = 3;
+    hall.structureEra = 2;
   }
   return { w, civ: (id) => w.getCiv(id)! };
 }
@@ -133,7 +133,7 @@ function addTroops(w: WorldState, civId: number, n: number, at: { x: number; y: 
         maxHp: 155,
         attack: 26,
         cooldown: 0,
-        era: 3,
+        era: 2,
         animPhase: 0,
         stateTimer: 0.2,
       })
@@ -469,8 +469,8 @@ describe('war headlines', () => {
     const c = newsWorld();
     c.tick();
     c.setCamp(marching(10));
-    c.ai.era = 4;
-    c.other.era = 4;
+    c.ai.era = 3;
+    c.other.era = 3;
     c.other.wonderBuilt = true;
     c.ai.wonderBuilt = true;
     c.ai.cities.push({ x: 9, y: 9 });

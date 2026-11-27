@@ -49,7 +49,7 @@ function setLot(
       }
       t.ownerCivId = civId;
       t.structure = structure;
-      t.structureEra = 4;
+      t.structureEra = 3;
       t.level = level;
       t.zone = zone;
       t.zoneDensity = density;
@@ -102,7 +102,7 @@ function setRoad(
   }
   t.ownerCivId = civId;
   t.structure = 'road';
-  t.structureEra = 4;
+  t.structureEra = 3;
   t.level = 2;
   t.zone = 'none';
   t.buildProgress = 100;
@@ -140,7 +140,7 @@ function setBridgeSpan(
     if (t.terrain !== 'water' && t.terrain !== 'deep_water') t.terrain = 'water';
     t.ownerCivId = civId;
     t.structure = 'bridge';
-    t.structureEra = 4;
+    t.structureEra = 3;
     t.level = 2;
     t.bridgeKind = kind;
     t.bridgeGroupId = groupId;
@@ -648,7 +648,7 @@ export function createShowcaseMetropolis(): WorldState {
 
   const chosen = world.getChosenCiv();
   chosen.name = 'Simtropolis';
-  chosen.era = 4;
+  chosen.era = 3;
   chosen.gold = 5400;
   chosen.wood = 950;
   chosen.stone = 950;
@@ -868,7 +868,7 @@ export function createShowcaseMetropolis(): WorldState {
       ct.terrain = 'grass';
       ct.elevation = 1;
       ct.structure = 'highway_interchange';
-      ct.structureEra = 4;
+      ct.structureEra = 3;
       ct.level = 2;
       ct.buildProgress = 100;
       ct.multiTileOrigin = { x: cloverOrigin.x, y: cloverOrigin.y };
@@ -888,7 +888,7 @@ export function createShowcaseMetropolis(): WorldState {
   for (const ay of [62, 63]) {
     const at = world.tiles[ay + SHOWCASE_OFFSET][84 + SHOWCASE_OFFSET];
     at.structure = 'bridge';
-    at.structureEra = 4;
+    at.structureEra = 3;
     at.level = 2;
     at.bridgeKind = 'suspension';
     at.bridgeGroupId = 810;
@@ -1143,7 +1143,7 @@ export function createShowcaseMetropolis(): WorldState {
     maxHp: 160,
     attack: 4,
     cooldown: 0,
-    era: 4,
+    era: 3,
     animPhase: 0.2,
     stateTimer: 4,
   });
@@ -1163,7 +1163,7 @@ export function createShowcaseMetropolis(): WorldState {
     maxHp: 110,
     attack: 0,
     cooldown: 0,
-    era: 4,
+    era: 3,
     animPhase: 1.1,
     stateTimer: 3,
   });
@@ -1183,7 +1183,7 @@ export function createShowcaseMetropolis(): WorldState {
     maxHp: 90,
     attack: 0,
     cooldown: 0,
-    era: 4,
+    era: 3,
     animPhase: 0.4,
     stateTimer: 2,
   });
@@ -1203,7 +1203,7 @@ export function createShowcaseMetropolis(): WorldState {
     maxHp: 80,
     attack: 0,
     cooldown: 0,
-    era: 4,
+    era: 3,
     animPhase: 0.9,
     stateTimer: 2,
   });

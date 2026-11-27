@@ -5,7 +5,7 @@ import type {
   EnvoyMissionKind,
   WorldContext,
 } from '../types.ts';
-import { ERA_DEFS, isCombatUnitRole, isMultiTilePrimary } from './constants.ts';
+import { ERA_DEFS, isCombatUnitRole, isMultiTilePrimary, eraWeight } from './constants.ts';
 import {
   adjustBilateralTrust,
   getStandingWith,
@@ -732,7 +732,7 @@ export function listCharteredColonies(
  */
 export function getColonyCharterDeterrence(ctx: WorldContext, civ: Civilization): number {
   if (!civ.isAlive) return 0;
-  const eraScale = 1 + civ.era * 0.35;
+  const eraScale = 1 + eraWeight(civ.era) * 0.35;
   let raw = 0;
   for (const col of listCharteredColonies(ctx, civ)) {
     const roleMult = col.key.startsWith('vassal:') ? 1.5 : 1.0;
@@ -771,7 +771,7 @@ export function evaluateColonyChartersTick(
   const colonies = listCharteredColonies(ctx, civ);
   if (colonies.length === 0) return zero;
 
-  const eraScale = 1 + civ.era * 0.35;
+  const eraScale = 1 + eraWeight(civ.era) * 0.35;
   const isChosen = civ.id === ctx.chosenCivId;
 
   let rawFood = 0;
