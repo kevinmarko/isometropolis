@@ -17,7 +17,7 @@ describe('World Tension, Early Scout Warnings & Warfare Pacing Modes', () => {
     const chosen = world.getChosenCiv();
     chosen.autoBuild = false;
     stripChosenGarrison(world);
-    chosen.era = 4;
+    chosen.era = 3;
     chosen.gold = 2000;
     chosen.wonderBuilt = true;
     world.paceYear = 8; // pace-clock year: the gates written in years (sim/calendar.ts)

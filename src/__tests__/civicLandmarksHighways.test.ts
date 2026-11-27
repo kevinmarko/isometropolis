@@ -40,7 +40,7 @@ function arena(): WorldState {
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.getChosenCiv();
-  civ.era = 5;
+  civ.era = 3;
   for (let y = 30; y < 60; y++) {
     for (let x = 30; x < 60; x++) {
       const t = w.tiles[y][x];
@@ -135,8 +135,8 @@ describe('civic / landmark / highway expansion: sim', () => {
     civ.wood = civ.stone = civ.gold = 999;
     expect(w.applyToolToTiles('civ_courthouse', [{ x: 34, y: 34 }]).appliedCount).toBe(0);
     expect(w.applyToolToTiles('civ_observation_tower', [{ x: 36, y: 34 }]).appliedCount).toBe(0);
-    civ.era = 4;
-    expect(STRUCTURE_DEFS.observation_tower.minEra).toBe(4);
+    civ.era = 3;
+    expect(STRUCTURE_DEFS.observation_tower.minEra).toBe(3);
     expect(w.applyToolToTiles('civ_courthouse', [{ x: 34, y: 34 }]).appliedCount).toBe(1);
     expect(w.applyToolToTiles('civ_observation_tower', [{ x: 36, y: 34 }]).appliedCount).toBe(1);
   });

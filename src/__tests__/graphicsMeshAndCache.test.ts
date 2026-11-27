@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAP_SIZE, CameraState } from '../types.ts';
+import type { StyleEra } from '../render/styleEra.ts';
 import { WorldState } from '../sim/engine.ts';
 import { TerrainMeshCache, computeFaceShade } from '../render/terrainMesh.ts';
 import { computeVisibleViewBounds, screenToTileElevated, tileToScreenElevated } from '../render/isoMath.ts';
@@ -179,7 +180,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
         t.structure = 'none';
         t.multiTileOrigin = null;
         t.multiTileSize = null;
-        t.structureEra = 4;
+        t.structureEra = 3;
         t.level = 1;
         t.variant = 0;
         t.zoneDensity = 1;
@@ -395,7 +396,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
     tx: number,
     ty: number,
     theme: DistrictArchTheme,
-    era: EraId = 4
+    era: StyleEra = 4
   ): Lot {
     const t = world.tiles[ty][tx];
     const batches = makeBatches();
@@ -500,7 +501,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
     const ox = 20;
     const oy = 20;
     const tileY0 = ELEV_UNIT;
-    const eras: EraId[] = [1, 2, 3, 4, 5];
+    const eras: EraId[] = [1, 2, 3, 3, 3];
     const allBuildingTypes = Object.keys(BUILDING_BUILDERS) as (keyof typeof BUILDING_BUILDERS)[];
 
     for (const st of allBuildingTypes) {
@@ -542,7 +543,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
     // Also verify all 4 park variants (0..3)
     for (let variant = 0; variant < 4; variant++) {
       resetPatch(baseWorld);
-      placeBuildingPatch(baseWorld, ox, oy, 'park', 4, { variant });
+      placeBuildingPatch(baseWorld, ox, oy, 'park', 3, { variant });
       const batches = buildPatchChunk(baseWorld, baseMesh);
       const summary = validateBatches(batches, `park:v${variant}`);
       expect(summary.triCount).toBeGreaterThanOrEqual(12);
@@ -564,7 +565,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
       ] as const) {
         resetPatch(baseWorld);
         baseWorld.tiles[oy + rdy][ox + rdx].structure = 'road';
-        placeBuildingPatch(baseWorld, ox, oy, st, 4, { level: 2, variant: 1 });
+        placeBuildingPatch(baseWorld, ox, oy, st, 3, { level: 2, variant: 1 });
         const batches = buildPatchChunk(baseWorld, baseMesh);
         const summary = validateBatches(batches, `${st}:rot(${rdx},${rdy})`);
         expect(summary.minY - tileY0).toBeGreaterThanOrEqual(-0.005);
@@ -594,7 +595,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
 
     for (const st of ['house', 'office_tower', 'town_hall', 'hospital', 'grand_central', 'stadium', 'wonder'] as const) {
       resetPatch(baseWorld);
-      placeBuildingPatch(baseWorld, ox, oy, st, 4, { level: 3, powered: true });
+      placeBuildingPatch(baseWorld, ox, oy, st, 3, { level: 3, powered: true });
       const batches = buildPatchChunk(baseWorld, baseMesh);
       const summary = validateBatches(batches, `lit:${st}`);
       expect(summary.maxEmis, `powered ${st} emits`).toBeGreaterThan(0);
@@ -614,7 +615,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
 
     for (const theme of themes) {
       resetPatch(baseWorld);
-      placeBuildingPatch(baseWorld, 20, 20, 'office_tower', 4, { archTheme: theme });
+      placeBuildingPatch(baseWorld, 20, 20, 'office_tower', 3, { archTheme: theme });
       const lot = makeLotForKitTest(baseWorld, baseMesh, 20, 20, theme, 4);
       const kind = lotMaterialKind(lot);
       expect(validKinds.has(kind)).toBe(true);
@@ -633,7 +634,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
     for (let y = 18; y <= 26 && glassX < 0; y++) {
       for (let x = 18; x <= 26; x++) {
         resetPatch(baseWorld);
-        placeBuildingPatch(baseWorld, x, y, 'office_tower', 5, { archTheme: 'glass_metropolis' });
+        placeBuildingPatch(baseWorld, x, y, 'office_tower', 3, { archTheme: 'glass_metropolis' });
         const probeLot = makeLotForKitTest(baseWorld, baseMesh, x, y, 'glass_metropolis', 5);
         if (lotMaterialKind(probeLot) === 'glass') {
           glassX = x;
@@ -645,8 +646,8 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
     expect(glassX).toBeGreaterThanOrEqual(18);
 
     resetPatch(baseWorld);
-    placeBuildingPatch(baseWorld, glassX, glassY, 'office_tower', 5, { archTheme: 'glass_metropolis' });
-    placeBuildingPatch(baseWorld, glassX + 1, glassY, 'office_tower', 5, { archTheme: 'glass_metropolis' });
+    placeBuildingPatch(baseWorld, glassX, glassY, 'office_tower', 3, { archTheme: 'glass_metropolis' });
+    placeBuildingPatch(baseWorld, glassX + 1, glassY, 'office_tower', 3, { archTheme: 'glass_metropolis' });
     const earlierLot = makeLotForKitTest(baseWorld, baseMesh, glassX, glassY, 'glass_metropolis', 5);
     const laterLot = makeLotForKitTest(baseWorld, baseMesh, glassX + 1, glassY, 'glass_metropolis', 5);
     expect(lotMaterialKind(earlierLot)).toBe('glass');
@@ -668,7 +669,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
 
     for (const [tx, ty, tag] of officeCoords) {
       resetPatch(baseWorld);
-      placeBuildingPatch(baseWorld, tx, ty, 'office_tower', 4, {
+      placeBuildingPatch(baseWorld, tx, ty, 'office_tower', 3, {
         level: 3,
         density: 3,
         archTheme: 'brick_art_deco',
@@ -746,7 +747,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
 
     // Apartment silhouettes: 2x2 courtyard insula (18,22), 1x1 L-shape (20,18), 1x1 vs 2x2 U/H-shape (20,22), 2x2 chamfered (21,27)
     resetPatch(baseWorld);
-    placeBuildingPatch(baseWorld, 18, 22, 'apartment', 4, {
+    placeBuildingPatch(baseWorld, 18, 22, 'apartment', 3, {
       level: 3,
       density: 3,
       size: { w: 2, h: 2 },
@@ -771,7 +772,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
     expect(fountainWaterVerts, '2x2 courtyard emits central fountain water').toBeGreaterThan(0);
 
     resetPatch(baseWorld);
-    placeBuildingPatch(baseWorld, 20, 18, 'apartment', 4, {
+    placeBuildingPatch(baseWorld, 20, 18, 'apartment', 3, {
       level: 3,
       density: 3,
       archTheme: 'brick_art_deco',
@@ -780,7 +781,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
     const aptLSum = validateBatches(aptL, 'apt:1x1_L');
 
     resetPatch(baseWorld);
-    placeBuildingPatch(baseWorld, 20, 22, 'apartment', 4, {
+    placeBuildingPatch(baseWorld, 20, 22, 'apartment', 3, {
       level: 3,
       density: 3,
       archTheme: 'brick_art_deco',
@@ -807,7 +808,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
     expect(uCenterHigh, '1x1 H-shape apartment front-center recess stays open').toBe(0);
 
     resetPatch(baseWorld);
-    placeBuildingPatch(baseWorld, 20, 22, 'apartment', 4, {
+    placeBuildingPatch(baseWorld, 20, 22, 'apartment', 3, {
       level: 3,
       density: 3,
       size: { w: 2, h: 2 },
@@ -823,7 +824,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
         baseWorld.tiles[ny][nx].structure = 'office_tower';
       }
     }
-    placeBuildingPatch(baseWorld, 21, 27, 'apartment', 4, {
+    placeBuildingPatch(baseWorld, 21, 27, 'apartment', 3, {
       level: 3,
       density: 3,
       size: { w: 2, h: 2 },
@@ -876,7 +877,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
         world.tiles[ty + 1][tx].terrain = 'water';
         world.tiles[ty + 1][tx].elevation = 0;
       }
-      placeBuildingPatch(world, tx, ty, st, 4);
+      placeBuildingPatch(world, tx, ty, st, 3);
       world.markTileDirty(tx, ty);
       world.markTileDirty(tx, ty + 1);
       mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);

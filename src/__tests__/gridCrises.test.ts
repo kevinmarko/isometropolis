@@ -54,7 +54,7 @@ function placeStructure(
   y: number,
   st: StructureType,
   civId: number,
-  era: 1 | 2 | 3 | 4 | 5 = 3
+  era: 1 | 2 | 3 = 2
 ): Tile {
   const t = world.tiles[y][x];
   t.ownerCivId = civId;
@@ -83,7 +83,7 @@ function buildMarginalEra3Grid(world: WorldState) {
   }
   clearTestMap(world, civ.id);
 
-  civ.era = 3;
+  civ.era = 2;
   civ.population = 56;
   civ.residents = 56;
   civ.housingCap = 120;

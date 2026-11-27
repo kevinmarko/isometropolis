@@ -21,7 +21,7 @@ function arena(): { w: WorldState; civ: Civilization; player: Civilization } {
   const civ = w.civs.find((c) => c.id !== w.chosenCivId)!;
   const player = w.civs.find((c) => c.id === w.chosenCivId)!;
   for (const c of [civ, player]) {
-    c.era = 4;
+    c.era = 3;
     c.population = 2500;
     c.housingCap = 25000;
     c.wonderBuilt = true;

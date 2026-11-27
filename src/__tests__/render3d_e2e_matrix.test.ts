@@ -239,7 +239,7 @@ function clearMap(
       t.zone = 'none';
       t.zoneDensity = 1;
       t.structure = 'none';
-      t.structureEra = 4;
+      t.structureEra = 3;
       t.level = 1;
       t.hp = 0;
       t.maxHp = 0;
@@ -1154,7 +1154,7 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
         maxHp: 100,
         attack: 0,
         cooldown: 0,
-        era: 4,
+        era: 3,
         animPhase: 0,
         stateTimer: 0,
       });

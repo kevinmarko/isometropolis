@@ -5,7 +5,8 @@ export const TILE_W = 48;
 export const TILE_H = 24;
 export const ELEVATION_PX = 10;
 
-export type EraId = 1 | 2 | 3 | 4 | 5;
+/** The three ages: I Dawn, II Kingdoms, III Metropolis (saves before schemaRevision 8 used five; see migrateLegacyEra). */
+export type EraId = 1 | 2 | 3;
 
 export type Season = 'Spring' | 'Summer' | 'Autumn' | 'Winter';
 

@@ -21,7 +21,7 @@
  *
  * Entry point: {@link stepAiRivalryForCiv}, called once per civ per world tick from the diplomacy step in civAi.ts.
  */
-import { isCombatUnitRole } from './constants.ts';
+import { isCombatUnitRole, eraWeight } from './constants.ts';
 import {
   abandonSeaInvasion,
   cloneAiNavalVoyage,
@@ -315,7 +315,7 @@ export function getCivMilitaryStrength(ctx: WorldContext, civId: number): number
 export function computeCivScore(civ: Civilization): number {
   return Math.max(
     1,
-    civ.population / 40 + civ.knowledge / 60 + civ.era * 25 + (civ.wonderBuilt ? 40 : 0) + civ.cities.length * 20
+    civ.population / 40 + civ.knowledge / 60 + eraWeight(civ.era) * 25 + (civ.wonderBuilt ? 40 : 0) + civ.cities.length * 20
   );
 }
 

@@ -81,7 +81,7 @@ function placeStructure(
       const t = world.tiles[y + dy][x + dx];
       t.ownerCivId = civId;
       t.structure = st;
-      t.structureEra = 4;
+      t.structureEra = 3;
       t.level = 2;
       t.zone = zone;
       t.zoneDensity = density;
@@ -103,7 +103,7 @@ describe('Spatial Supply Chains, District Stockouts & Multi-Modal Freight Bypass
   it('achieves 100% reachability and stockout = false on a clean road-connected Farm/Factory → Market chain', () => {
     const world = new WorldState('living_pantheon', 2026);
     const civ = world.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     clearCivStructures(world, civ.id);
     carveCleanTestBasin(world, civ.id, 60, 60, 82, 72);
 
@@ -151,7 +151,7 @@ describe('Spatial Supply Chains, District Stockouts & Multi-Modal Freight Bypass
     world.autoCycleDay = false;
     world.dayTime = 0.25; // Morning Rush
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
     civ.population = 90;
     clearCivStructures(world, civ.id);
     carveCleanTestBasin(world, civ.id, 55, 55, 90, 75);
@@ -253,7 +253,7 @@ describe('Spatial Supply Chains, District Stockouts & Multi-Modal Freight Bypass
     const setupJammedStrait = () => {
       const world = new WorldState('living_pantheon', 2026);
       const civ = world.getChosenCiv();
-      civ.era = 4;
+      civ.era = 3;
       clearCivStructures(world, civ.id);
       carveCleanTestBasin(world, civ.id, 55, 55, 90, 75);
 
@@ -358,7 +358,7 @@ describe('Spatial Supply Chains, District Stockouts & Multi-Modal Freight Bypass
   it('triggers stockouts when a civ’s sole supplying cargo_seaport is blockaded and clears when relieved', () => {
     const world = new WorldState('living_pantheon', 2026);
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
     clearCivStructures(world, civ.id);
     carveCleanTestBasin(world, civ.id, 60, 60, 80, 75);
 
@@ -420,7 +420,7 @@ describe('Spatial Supply Chains, District Stockouts & Multi-Modal Freight Bypass
   it('surfaces localized Gazette headlines, HUD tile inspector badges, and City Hall telemetry', () => {
     const world = new WorldState('living_pantheon', 2026);
     const civ = world.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
     clearCivStructures(world, civ.id);
     carveCleanTestBasin(world, civ.id, 60, 60, 80, 72);
 

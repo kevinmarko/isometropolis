@@ -48,6 +48,7 @@ import {
   UnitAgent,
   WorldContext,
 } from '../types.ts';
+import { eraWeight } from './constants.ts';
 
 /** Tunables for sea invasions. Distances are in tiles; timings in world ticks. */
 export const AI_NAVAL_CFG = {
@@ -1093,7 +1094,7 @@ function hireMarines(ctx: WorldContext, civ: Civilization, v: AiNavalVoyage, ene
   const cfg = AI_NAVAL_CFG;
   if (civ.id === ctx.chosenCivId) return false;
   const price = cfg.marineGoldPerEra * Math.max(1, civ.era);
-  const era = Math.max(0, civ.era - 1);
+  const era = Math.max(0, eraWeight(civ.era) - 1);
   let world = 0;
   for (const u of ctx.units) if (u.civId !== null && u.hp > 0) world++;
   const hiredBefore = v.marinesHired ?? 0;
@@ -1188,7 +1189,7 @@ function embark(
     return;
   }
   const bought: number[] = [];
-  const era = Math.max(0, civ.era - 1);
+  const era = Math.max(0, eraWeight(civ.era) - 1);
   for (let i = 0; i < levy; i++) {
     const hp = cfg.transportHp + era * cfg.transportHpPerEra;
     const ox = (i % 2) * 0.6 - 0.3;

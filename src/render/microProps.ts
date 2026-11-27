@@ -4,6 +4,7 @@ import { getEffectiveRoadStyle } from '../sim/constants.ts';
 import { rotateGridCoord, tileToScreenElevated, unrotateTileIndex, VisibleViewBounds } from './isoMath.ts';
 import type { LightingCompositor, LightingRig } from './lighting.ts';
 import { drawAtlasVehicle, type VehicleSpriteKind } from './textureAtlas.ts';
+import { tileStyleEra } from './styleEra.ts';
 
 const SEDAN_KINDS: VehicleSpriteKind[] = [
   'sedan_red',
@@ -172,9 +173,9 @@ export function drawViewportMicroLife(
           const vy = sp.y + (1 + uShift + vShift) * hh;
           const heading: CameraRotation = alongU ? (forward ? 0 : 2) : forward ? 1 : 3;
 
-          const era = t.structureEra;
+          const era = tileStyleEra(t.structureEra, t.x, t.y);
           let kind: VehicleSpriteKind = SEDAN_KINDS[Math.abs(hash >> 4) % SEDAN_KINDS.length];
-          if (era <= 2) {
+          if (t.structureEra <= 2) {
             kind = 'ox_wagon';
           } else if (era >= 5) {
             kind = (hash & 8) !== 0 ? 'mag_shuttle' : kind;

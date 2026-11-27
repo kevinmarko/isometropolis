@@ -58,7 +58,7 @@ function makeCiv(id: number, x: number, y: number, overrides: Partial<Civilizati
     name: ['', 'Solaris', 'Azurea', 'Sylvan'][id] ?? `Civ${id}`,
     color: '#f59e0b',
     accentColor: '#fef08a',
-    era: 3,
+    era: 2,
     isAlive: true,
     capital: { x, y },
     cities: [{ x, y }],
@@ -118,7 +118,7 @@ function makeArena(halls: Record<number, { x: number; y: number }>, opts: { tick
     hall.structure = 'town_hall';
     hall.hp = 1500;
     hall.maxHp = 1500;
-    hall.structureEra = 3;
+    hall.structureEra = 2;
   }
   return { w, civ: (id) => w.getCiv(id)! };
 }
@@ -145,7 +145,7 @@ function addTroops(w: WorldState, civId: number, n: number, at: { x: number; y: 
         maxHp: 155,
         attack: 26,
         cooldown: 0,
-        era: 3,
+        era: 2,
         animPhase: 0,
         stateTimer: 0.2,
       })

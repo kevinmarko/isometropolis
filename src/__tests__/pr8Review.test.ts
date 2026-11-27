@@ -200,8 +200,8 @@ describe('PR #8 review: unaffordable crisis/dilemma options are blocked', () => 
   });
 
   it('classic dilemmas give no free partial rewards at 0 gold', () => {
-    const cases: Array<{ pop: number; era: 1 | 3; health: number; id: string; choice: string }> = [
-      { era: 3, pop: 60, health: 90, id: 'worlds_fair', choice: 'host_grand_pavilion' },
+    const cases: Array<{ pop: number; era: 1 | 2; health: number; id: string; choice: string }> = [
+      { era: 2, pop: 60, health: 90, id: 'worlds_fair', choice: 'host_grand_pavilion' },
       { era: 1, pop: 40, health: 90, id: 'grand_festival', choice: 'lavish_parade' },
     ];
     for (const c of cases) {
@@ -342,7 +342,7 @@ describe('PR #8 review: toolbar search, faction defaults, tariff helper', () => 
 
   it('evaluateNeighborContracts applies the Trade Expo tariff multiplier to exports only', () => {
     const conns = [{ id: 'c', side: 'E' as const, x: 0, y: 0, kind: 'highway' as const, civId: 1 }];
-    const civ = { id: 1, era: 3 as const, food: 10, stone: 10, gold: 100, population: 30 };
+    const civ = { id: 1, era: 2 as const, food: 10, stone: 10, gold: 100, population: 30 };
     const sys = { goodsProduced: 100, goodsDemanded: 10, poweredPct: 100 };
     const base = evaluateNeighborContracts(conns, { ...civ, tariffExportMult: 1 }, sys);
     const boosted = evaluateNeighborContracts(conns, { ...civ, tariffExportMult: 1.25 }, sys);

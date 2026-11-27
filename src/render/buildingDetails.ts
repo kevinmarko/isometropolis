@@ -1,7 +1,8 @@
 import { drawFestivalBunting, drawFestivalLantern } from './architecture/archPrimitives.ts';
 import { viewStepToWorldDelta } from './isoMath.ts';
 import { drawAtlasGlow } from './textureAtlas.ts';
-import { CameraRotation, DeityAspectId, EraId, MAP_SIZE, Season, StructureType, Tile, WorldContext } from '../types.ts';
+import { CameraRotation, DeityAspectId, MAP_SIZE, Season, StructureType, Tile, WorldContext } from '../types.ts';
+import type { StyleEra } from './styleEra.ts';
 
 export type LotProjFn = (u: number, v: number, yLift?: number) => [number, number];
 
@@ -307,7 +308,7 @@ export function drawBuildingTechAndSignage(
   h: number,
   height: number,
   z: number,
-  era: EraId,
+  era: StyleEra,
   nightFactor: number,
   timeSec: number,
   opts: {

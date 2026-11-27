@@ -38,6 +38,7 @@ import {
   StructureRenderLayer,
   assertStructureCoverage,
 } from './buildings/registry.ts';
+import { tileStyleEra } from '../render/styleEra.ts';
 
 export { BUILDING_BUILDERS, STRUCTURE_COVERAGE, assertStructureCoverage };
 export type { StructureRenderLayer };
@@ -202,7 +203,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
 
       const theme: DistrictArchTheme = (t.districtId != null ? districtThemes.get(t.districtId) : undefined) ?? 'auto_era';
       const civ = state.getCiv(t.ownerCivId);
-      const era = t.structureEra || civ?.era || 1;
+      const era = tileStyleEra(t.structureEra || civ?.era || 1, tx, ty);
       const style = resolveStyle(theme, era);
       const waterWorld = waterWorldSides(tiles, tx, ty, sz.w, sz.h);
       const railWorld = railWorldSides(tiles, tx, ty, sz.w, sz.h);

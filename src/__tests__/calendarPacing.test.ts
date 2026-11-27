@@ -339,7 +339,7 @@ describe('gameplay gates follow the pace (gameplay) year', () => {
     const w = freshWorld();
     w.setYearLengthTicks(DEFAULT_YEAR_LENGTH_TICKS);
     const civ = w.getChosenCiv();
-    civ.era = 5;
+    civ.era = 3;
     civ.gold = 5000;
     expect(w.acceptDeal('grand_casino_strip')).toBe(true);
     expect(w.cancelDeal('grand_casino_strip')).toBe(true);

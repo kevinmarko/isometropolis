@@ -95,7 +95,7 @@ function makeCiv(overrides: Partial<Civilization> = {}): Civilization {
     name: 'Solaris',
     color: '#f59e0b',
     accentColor: '#fef08a',
-    era: 3,
+    era: 2,
     isAlive: true,
     capital: { x: 10, y: 10 },
     cities: [{ x: 10, y: 10 }],
@@ -145,7 +145,7 @@ function makeUnit(overrides: Partial<UnitAgent> = {}): UnitAgent {
     maxHp: 100,
     attack: 0,
     cooldown: 0,
-    era: 3,
+    era: 2,
     animPhase: 0,
     stateTimer: 0,
     ...overrides,
@@ -414,7 +414,7 @@ describe('M1 Maritime Domain (maritime.ts)', () => {
 
   it('computes Seaport export surplus, blockade blocking, and cargo ship capacity scaling', () => {
     const grid = makeGrid(16);
-    const civ = makeCiv({ id: 1, era: 3 });
+    const civ = makeCiv({ id: 1, era: 2 });
 
     const emptyReport = computeSeaportExportReport({ tiles: grid, units: [] }, civ, 100, 40);
     expect(emptyReport.seaportCount).toBe(0);
@@ -588,7 +588,7 @@ describe('M1 Regional Borders, Dilemmas & Cross-Civ Labor (regional.ts)', () => 
   it('evaluates neighbor contracts and milestone-triggered civic dilemmas', () => {
     const grid = makeGrid(16);
     grid[4][4] = makeTile(4, 4, { ownerCivId: 1, structure: 'cargo_seaport', buildProgress: 100 });
-    const civ = makeCiv({ id: 1, era: 3, population: 50, health: 75, food: 30, stone: 20, gold: 100 });
+    const civ = makeCiv({ id: 1, era: 2, population: 50, health: 75, food: 30, stone: 20, gold: 100 });
     const conns = [
       { id: 'w_hwy_1', side: 'W' as const, x: 0, y: 5, kind: 'highway' as const, civId: 1 },
       { id: 'n_sea_1', side: 'N' as const, x: 5, y: 0, kind: 'sea' as const, civId: 1 },
@@ -770,7 +770,7 @@ describe('M1 Pantheon Deity Domains, Festivals & Mega-Wonders (pantheon.ts)', ()
   });
 
   it('validates street festival triggers and mega-wonder era gating + deity affinity discounts', () => {
-    const civ = makeCiv({ era: 3, deityAspect: 'ocean_sovereign' });
+    const civ = makeCiv({ era: 2, deityAspect: 'ocean_sovereign' });
     expect(canTriggerStreetFestival({ faith: STREET_FESTIVAL_FAITH_COST - 1, infiniteMana: false }, civ).ok).toBe(false);
     expect(canTriggerStreetFestival({ faith: STREET_FESTIVAL_FAITH_COST, infiniteMana: false }, civ).ok).toBe(true);
     expect(canTriggerStreetFestival({ faith: 0, infiniteMana: true }, civ).ok).toBe(true);
@@ -806,7 +806,7 @@ describe('M1 Pantheon Deity Domains, Festivals & Mega-Wonders (pantheon.ts)', ()
       'titan_foundry'
     );
     expect(foundryLocked.unlocked).toBe(false);
-    expect(foundryLocked.eraRequired).toBe(4);
+    expect(foundryLocked.eraRequired).toBe(3);
 
     const treeSandbox = getMegaWonderUnlockStatus(
       { tiles: grid, infiniteMana: true },

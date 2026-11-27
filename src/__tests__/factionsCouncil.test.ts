@@ -53,7 +53,7 @@ function setSt(
   y: number,
   st: StructureType,
   civId: number | null = 1,
-  era: 1 | 2 | 3 | 4 | 5 = 3
+  era: 1 | 2 | 3 = 2
 ): Tile {
   const t = world.tiles[y][x];
   t.ownerCivId = civId;
@@ -177,7 +177,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
       if (other.id !== civ.id) other.isAlive = false;
     }
     civ.autoBuild = false;
-    civ.era = 3;
+    civ.era = 2;
     civ.factions = createInitialFactions(60);
 
     setSt(world, 20, 20, 'town_hall', civ.id, 3);
@@ -345,7 +345,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
       if (other.id !== civ.id) other.isAlive = false;
     }
     civ.autoBuild = false;
-    civ.era = 3;
+    civ.era = 2;
     civ.residents = 28;
     civ.population = 28;
     civ.food = 250;
@@ -438,7 +438,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
       if (other.id !== civ.id) other.isAlive = false;
     }
     civ.autoBuild = false;
-    civ.era = 3;
+    civ.era = 2;
     civ.residents = 22;
     civ.population = 22;
     civ.food = 300;
@@ -568,7 +568,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
 
     // 6) sacred_schism
     civ.crisisCooldown = 0;
-    civ.era = 3;
+    civ.era = 2;
     civ.factions = createInitialFactions(60);
     civ.factions.clergy.approval = 26;
     civ.deitySwitchCooldown = 14;
@@ -589,7 +589,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.factions = createInitialFactions(60);
 
     // Insufficient Gold blocks secular lobbying

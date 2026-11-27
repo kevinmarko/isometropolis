@@ -8,7 +8,7 @@ import type {
   Tile,
   WorldContext,
 } from '../types.ts';
-import { getEffectiveRoadStyle } from './constants.ts';
+import { getEffectiveRoadStyle, eraWeight } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 
 function isRailPassable(t: Tile | undefined): boolean {
@@ -206,14 +206,14 @@ export function evaluateNeighborContracts(
 
   if (hasHighway || hasRail) {
     const active = poweredPct >= 60 && civ.population >= 6;
-    const rate = Math.round(8 + civ.era * 3);
+    const rate = Math.round(8 + eraWeight(civ.era) * 3);
     contracts.push({
       id: `contract_power_${civ.id}`,
       kind: 'export_power',
       kindLabel: 'Grid Power Export',
       active,
       ratePerTick: active ? rate : 0,
-      goldDeltaPerTick: active ? Number((1.2 + civ.era * 0.45).toFixed(2)) : 0,
+      goldDeltaPerTick: active ? Number((1.2 + eraWeight(civ.era) * 0.45).toFixed(2)) : 0,
       connectedBy: landMode,
     });
   }
@@ -235,28 +235,28 @@ export function evaluateNeighborContracts(
 
   {
     const active = civ.food < 65 && civ.gold >= 2;
-    const rate = Number((2.5 + civ.era * 0.5).toFixed(2));
+    const rate = Number((2.5 + eraWeight(civ.era) * 0.5).toFixed(2));
     contracts.push({
       id: `contract_food_${civ.id}`,
       kind: 'import_food',
       kindLabel: 'Neighbor Food Import',
       active,
       ratePerTick: active ? rate : 0,
-      goldDeltaPerTick: active ? -Number((1.0 + civ.era * 0.25).toFixed(2)) : 0,
+      goldDeltaPerTick: active ? -Number((1.0 + eraWeight(civ.era) * 0.25).toFixed(2)) : 0,
       connectedBy: tradeMode,
     });
   }
 
   {
     const active = civ.stone < 55 && civ.gold >= 2;
-    const rate = Number((1.8 + civ.era * 0.4).toFixed(2));
+    const rate = Number((1.8 + eraWeight(civ.era) * 0.4).toFixed(2));
     contracts.push({
       id: `contract_stone_${civ.id}`,
       kind: 'import_stone',
       kindLabel: 'Quarry Stone Import',
       active,
       ratePerTick: active ? rate : 0,
-      goldDeltaPerTick: active ? -Number((1.1 + civ.era * 0.25).toFixed(2)) : 0,
+      goldDeltaPerTick: active ? -Number((1.1 + eraWeight(civ.era) * 0.25).toFixed(2)) : 0,
       connectedBy: hasRail ? 'rail' : tradeMode,
     });
   }
@@ -280,7 +280,7 @@ export function evaluateMilestoneDilemma(
   const resolved = resolvedIds instanceof Set ? resolvedIds : new Set(resolvedIds);
   const civConns = connections.filter((c) => c.civId === civ.id);
 
-  if (!resolved.has('worlds_fair') && civ.era >= 3 && civ.population >= 45) {
+  if (!resolved.has('worlds_fair') && civ.era >= 2 && civ.population >= 45) {
     return {
       id: 'worlds_fair',
       kind: 'worlds_fair',
