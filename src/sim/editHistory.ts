@@ -9,7 +9,17 @@
  * Fields the city systems recompute every evaluation (coverage, traffic, land value, ...) are left out of the diff;
  * the caller re-runs the evaluation after applying a side.
  */
-import type { CityDistrict, Civilization, Tile, TransitLine, UnitAgent } from '../types.ts';
+import type {
+  ArchaeologicalArtifact,
+  CityDistrict,
+  Civilization,
+  CurationState,
+  Tile,
+  TransitLine,
+  UnitAgent,
+  VictoryRecord,
+  WeatherCell,
+} from '../types.ts';
 
 /** Tile fields the city evaluation derives from the rest; never part of an edit diff. */
 const DERIVED_TILE_KEYS: ReadonlySet<string> = new Set([
@@ -28,12 +38,40 @@ const DERIVED_TILE_KEYS: ReadonlySet<string> = new Set([
   'roadWithin4',
   'noiseLevel',
   'eventSurgeLoad',
+  'tramRouteMask',
+  'dirFlow',
+  'tollRevenue',
+  'bottleneckDelaySec',
+  'parkingOccupancyPct',
+  'stockout',
+]);
+
+/** TransitLine fields recomputed every evaluateCitySystems pass; excluded from structural line diffs. */
+const DERIVED_TRANSIT_LINE_KEYS: ReadonlySet<string> = new Set([
+  'riders',
+  'eventSurgeRiders',
+  'peakLoadPct',
+  'fareRevenue',
+  'operatingCost',
+  'overcrowded',
+  'headwayMin',
+  'stationTransferBonus',
+  'isTransferHub',
 ]);
 
 /** Civ stockpiles an edit spends or refunds; undo hands back the difference, not the old total. */
 const CIV_STOCK_KEYS = ['gold', 'stone', 'wood', 'food'] as const;
-/** Civ fields an edit can set outright (placing a town hall, a rally banner, a muster stance, or excavating/unslotting relics). */
-const CIV_STATE_KEYS = ['capital', 'cities', 'rallyPoint', 'militaryStance', 'archaeology'] as const;
+/** Civ fields an edit can modify (town hall seats, rally banner, muster stance, archaeology, pioneers, lore, avatar). */
+const CIV_STATE_KEYS = [
+  'capital',
+  'cities',
+  'rallyPoint',
+  'militaryStance',
+  'archaeology',
+  'residents',
+  'knowledge',
+  'avatarUnitId',
+] as const;
 
 type CivStockKey = (typeof CIV_STOCK_KEYS)[number];
 type CivStateKey = (typeof CIV_STATE_KEYS)[number];
@@ -47,15 +85,19 @@ export interface EditHistoryWorld {
   transitLines: TransitLine[];
   faith: number;
   maxFaith: number;
+  weather?: WeatherCell[];
+  victory?: VictoryRecord | null;
 }
 
 export interface EditCapture {
   tiles: Tile[][];
   faith: number;
   civs: Map<number, { stock: number[]; state: string[] }>;
-  districts: string;
-  transitLines: string;
+  districts: CityDistrict[];
+  transitLines: TransitLine[];
   units: Map<number, UnitAgent>;
+  weather: Map<number, WeatherCell>;
+  victory: VictoryRecord | null;
 }
 
 export interface TileChange {
@@ -65,16 +107,34 @@ export interface TileChange {
   after: Record<string, unknown>;
 }
 
+export interface IdCollectionPatch<T extends { id: string | number }> {
+  added: T[];
+  removed: T[];
+  updated: Array<{ id: T['id']; before: T; after: T }>;
+}
+
+export interface UnitHpChange {
+  id: number;
+  /** after - before */
+  hpDelta: number;
+  beforeUnit: UnitAgent;
+  afterHp: number;
+}
+
 export interface EditPatch {
   tiles: TileChange[];
   /** after - before */
   faithDelta: number;
   civStock: Array<{ civId: number; key: CivStockKey; delta: number }>;
   civState: Array<{ civId: number; key: CivStateKey; before: unknown; after: unknown }>;
-  districts?: { before: CityDistrict[]; after: CityDistrict[] };
-  transitLines?: { before: TransitLine[]; after: TransitLine[] };
+  districts?: IdCollectionPatch<CityDistrict>;
+  transitLines?: IdCollectionPatch<TransitLine>;
   unitsAdded: UnitAgent[];
   unitsRemoved: UnitAgent[];
+  unitHpChanges?: UnitHpChange[];
+  weatherAdded?: WeatherCell[];
+  weatherRemoved?: WeatherCell[];
+  victory?: { before: VictoryRecord | null; after: VictoryRecord | null };
 }
 
 function deepClone<T>(v: T): T {
@@ -89,16 +149,205 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 function cloneTile(t: Tile): Tile {
-  const c = { ...t } as Record<string, unknown>;
-  for (const k in c) {
-    const v = c[k];
-    if (v !== null && typeof v === 'object') c[k] = deepClone(v);
+  const c: Tile = { ...t };
+  if (t.multiTileOrigin) c.multiTileOrigin = { x: t.multiTileOrigin.x, y: t.multiTileOrigin.y };
+  if (t.multiTileSize) c.multiTileSize = { w: t.multiTileSize.w, h: t.multiTileSize.h };
+  if (t.elevatedDeck) {
+    c.elevatedDeck = {
+      ...t.elevatedDeck,
+      partnerOffset: t.elevatedDeck.partnerOffset
+        ? { x: t.elevatedDeck.partnerOffset.x, y: t.elevatedDeck.partnerOffset.y }
+        : undefined,
+      atGrade: t.elevatedDeck.atGrade ? { ...t.elevatedDeck.atGrade } : undefined,
+    };
   }
-  return c as unknown as Tile;
+  if (t.tunnelTube) c.tunnelTube = { ...t.tunnelTube };
+  return c;
+}
+
+function cloneUnit(u: UnitAgent): UnitAgent {
+  return {
+    ...u,
+    cachedPath: u.cachedPath ? u.cachedPath.map((p) => ({ x: p.x, y: p.y })) : undefined,
+  };
+}
+
+function cloneDistrict(d: CityDistrict): CityDistrict {
+  return {
+    ...d,
+    policies: { ...d.policies },
+  };
+}
+
+function cloneTransitLine(tl: TransitLine): TransitLine {
+  return {
+    ...tl,
+    from: { x: tl.from.x, y: tl.from.y },
+    to: { x: tl.to.x, y: tl.to.y },
+    path: tl.path ? tl.path.map((p) => ({ x: p.x, y: p.y })) : undefined,
+    stops: tl.stops ? tl.stops.map((s) => ({ x: s.x, y: s.y })) : undefined,
+  };
+}
+
+function stripDerivedTransitLine(line: TransitLine): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const rec = line as unknown as Record<string, unknown>;
+  for (const k of Object.keys(rec)) {
+    if (DERIVED_TRANSIT_LINE_KEYS.has(k)) continue;
+    if (rec[k] !== undefined) out[k] = rec[k];
+  }
+  return out;
+}
+
+function sameTransitLineStructural(a: TransitLine, b: TransitLine): boolean {
+  return sameValue(stripDerivedTransitLine(a), stripDerivedTransitLine(b));
+}
+
+function normalizeArchaeologyForDiff(arch: CurationState | null | undefined): Record<string, unknown> | null {
+  if (!arch) return null;
+  return {
+    artifacts: Array.isArray(arch.artifacts) ? arch.artifacts : [],
+    tunnelTilesExcavated: arch.tunnelTilesExcavated ?? 0,
+    lastTunnelArtifactTileCount: arch.lastTunnelArtifactTileCount ?? 0,
+  };
 }
 
 function civStateJson(civ: Civilization): string[] {
-  return CIV_STATE_KEYS.map((k) => JSON.stringify(civ[k] ?? null));
+  return CIV_STATE_KEYS.map((k) => {
+    if (k === 'archaeology') {
+      return JSON.stringify(civ.archaeology ?? null);
+    }
+    return JSON.stringify(civ[k] ?? null);
+  });
+}
+
+function diffById<T extends { id: string | number }>(
+  beforeList: readonly T[],
+  afterList: readonly T[],
+  sameFn: (a: T, b: T) => boolean
+): IdCollectionPatch<T> | undefined {
+  const beforeMap = new Map<T['id'], T>();
+  for (const item of beforeList) beforeMap.set(item.id, item);
+  const afterMap = new Map<T['id'], T>();
+  for (const item of afterList) afterMap.set(item.id, item);
+
+  const added: T[] = [];
+  const removed: T[] = [];
+  const updated: Array<{ id: T['id']; before: T; after: T }> = [];
+
+  for (const item of afterList) {
+    const prev = beforeMap.get(item.id);
+    if (!prev) {
+      added.push(deepClone(item));
+    } else if (!sameFn(prev, item)) {
+      updated.push({ id: item.id, before: deepClone(prev), after: deepClone(item) });
+    }
+  }
+  for (const item of beforeList) {
+    if (!afterMap.has(item.id)) {
+      removed.push(deepClone(item));
+    }
+  }
+
+  if (added.length === 0 && removed.length === 0 && updated.length === 0) return undefined;
+  return { added, removed, updated };
+}
+
+function applyArchaeologyPatch(
+  civ: Civilization,
+  beforeVal: CurationState | null | undefined,
+  afterVal: CurationState | null | undefined,
+  side: 'before' | 'after'
+): void {
+  const sign = side === 'before' ? -1 : 1;
+  const bArch = beforeVal ?? {
+    artifacts: [],
+    slots: [],
+    activeSetCount: 0,
+    totalTourismBonus: 0,
+    totalLoreBonus: 0,
+    totalFaithBonus: 0,
+    tunnelTilesExcavated: 0,
+    lastTunnelArtifactTileCount: 0,
+  };
+  const aArch = afterVal ?? {
+    artifacts: [],
+    slots: [],
+    activeSetCount: 0,
+    totalTourismBonus: 0,
+    totalLoreBonus: 0,
+    totalFaithBonus: 0,
+    tunnelTilesExcavated: 0,
+    lastTunnelArtifactTileCount: 0,
+  };
+  if (!civ.archaeology) {
+    civ.archaeology = {
+      artifacts: [],
+      slots: [],
+      activeSetCount: 0,
+      totalTourismBonus: 0,
+      totalLoreBonus: 0,
+      totalFaithBonus: 0,
+      tunnelTilesExcavated: 0,
+      lastTunnelArtifactTileCount: 0,
+    };
+  }
+
+  const artDiff = diffById<ArchaeologicalArtifact>(
+    Array.isArray(bArch.artifacts) ? bArch.artifacts : [],
+    Array.isArray(aArch.artifacts) ? aArch.artifacts : [],
+    sameValue
+  );
+  if (artDiff) {
+    const drop = side === 'before' ? artDiff.added : artDiff.removed;
+    const bring = side === 'before' ? artDiff.removed : artDiff.added;
+    if (drop.length > 0) {
+      const dropIds = new Set(drop.map((a) => a.id));
+      civ.archaeology.artifacts = civ.archaeology.artifacts.filter((a) => !dropIds.has(a.id));
+    }
+    if (bring.length > 0) {
+      const haveIds = new Set(civ.archaeology.artifacts.map((a) => a.id));
+      for (const a of bring) {
+        if (!haveIds.has(a.id)) civ.archaeology.artifacts.push(deepClone(a));
+      }
+    }
+    for (const u of artDiff.updated) {
+      const idx = civ.archaeology.artifacts.findIndex((a) => a.id === u.id);
+      const target = deepClone(side === 'before' ? u.before : u.after);
+      if (idx >= 0) {
+        civ.archaeology.artifacts[idx] = target;
+      } else {
+        civ.archaeology.artifacts.push(target);
+      }
+    }
+  }
+
+  const tunnelDelta = (aArch.tunnelTilesExcavated ?? 0) - (bArch.tunnelTilesExcavated ?? 0);
+  if (tunnelDelta !== 0) {
+    civ.archaeology.tunnelTilesExcavated = Math.max(
+      0,
+      (civ.archaeology.tunnelTilesExcavated ?? 0) + sign * tunnelDelta
+    );
+  }
+  const bLast = bArch.lastTunnelArtifactTileCount ?? 0;
+  const aLast = aArch.lastTunnelArtifactTileCount ?? 0;
+  if (bLast !== aLast) {
+    if (side === 'before') {
+      if ((civ.archaeology.lastTunnelArtifactTileCount ?? 0) === aLast) {
+        civ.archaeology.lastTunnelArtifactTileCount = bLast;
+      } else {
+        civ.archaeology.lastTunnelArtifactTileCount = Math.min(
+          civ.archaeology.lastTunnelArtifactTileCount ?? 0,
+          civ.archaeology.tunnelTilesExcavated ?? 0
+        );
+      }
+    } else {
+      civ.archaeology.lastTunnelArtifactTileCount = Math.max(
+        civ.archaeology.lastTunnelArtifactTileCount ?? 0,
+        aLast
+      );
+    }
+  }
 }
 
 /** Record the state an edit may change. Call right before the edit. */
@@ -112,14 +361,20 @@ export function captureForEdit(world: EditHistoryWorld): EditCapture {
     });
   }
   const units = new Map<number, UnitAgent>();
-  for (const u of world.units) units.set(u.id, { ...u });
+  for (const u of world.units) units.set(u.id, cloneUnit(u));
+  const weather = new Map<number, WeatherCell>();
+  if (world.weather) {
+    for (const w of world.weather) weather.set(w.id, { ...w });
+  }
   return {
     tiles,
     faith: world.faith,
     civs,
-    districts: JSON.stringify(world.districts),
-    transitLines: JSON.stringify(world.transitLines),
+    districts: world.districts.map(cloneDistrict),
+    transitLines: world.transitLines.map(cloneTransitLine),
     units,
+    weather,
+    victory: world.victory ? { ...world.victory } : null,
   };
 }
 
@@ -162,38 +417,79 @@ export function diffSinceCapture(world: EditHistoryWorld, cap: EditCapture): Edi
     });
     const nowState = civStateJson(civ);
     CIV_STATE_KEYS.forEach((key, i) => {
-      if (nowState[i] !== was.state[i]) {
-        civState.push({ civId: civ.id, key, before: JSON.parse(was.state[i]), after: JSON.parse(nowState[i]) });
+      if (nowState[i] === was.state[i]) return;
+      const parsedBefore = JSON.parse(was.state[i]);
+      const parsedAfter = JSON.parse(nowState[i]);
+      if (
+        key === 'archaeology' &&
+        sameValue(
+          normalizeArchaeologyForDiff(parsedBefore as CurationState | null),
+          normalizeArchaeologyForDiff(parsedAfter as CurationState | null)
+        )
+      ) {
+        return;
       }
+      civState.push({ civId: civ.id, key, before: parsedBefore, after: parsedAfter });
     });
   }
 
-  const nowDistricts = JSON.stringify(world.districts);
-  const nowTransit = JSON.stringify(world.transitLines);
+  const districts = diffById(cap.districts, world.districts, sameValue);
+  const transitLines = diffById(cap.transitLines, world.transitLines, sameTransitLineStructural);
+
   const unitsAdded: UnitAgent[] = [];
+  const unitHpChanges: UnitHpChange[] = [];
   const nowIds = new Set<number>();
   for (const u of world.units) {
     nowIds.add(u.id);
-    if (!cap.units.has(u.id)) unitsAdded.push({ ...u });
+    const oldU = cap.units.get(u.id);
+    if (!oldU) {
+      unitsAdded.push(deepClone(u));
+    } else {
+      const hpDelta = u.hp - oldU.hp;
+      if (hpDelta !== 0 && Number.isFinite(hpDelta)) {
+        unitHpChanges.push({
+          id: u.id,
+          hpDelta,
+          beforeUnit: deepClone(oldU),
+          afterHp: u.hp,
+        });
+      }
+    }
   }
   const unitsRemoved: UnitAgent[] = [];
-  for (const [id, u] of cap.units) if (!nowIds.has(id)) unitsRemoved.push(u);
+  for (const [id, u] of cap.units) if (!nowIds.has(id)) unitsRemoved.push(deepClone(u));
+
+  const weatherAdded: WeatherCell[] = [];
+  const weatherRemoved: WeatherCell[] = [];
+  if (world.weather) {
+    const nowWeatherIds = new Set<number>();
+    for (const w of world.weather) {
+      nowWeatherIds.add(w.id);
+      if (!cap.weather.has(w.id)) weatherAdded.push(deepClone(w));
+    }
+    for (const [id, w] of cap.weather) {
+      if (!nowWeatherIds.has(id)) weatherRemoved.push(deepClone(w));
+    }
+  }
+
+  const nowVictory = world.victory ?? null;
+  const victory = !sameValue(cap.victory, nowVictory)
+    ? { before: deepClone(cap.victory), after: deepClone(nowVictory) }
+    : undefined;
 
   return {
     tiles,
     faithDelta: Number.isFinite(world.faith - cap.faith) ? world.faith - cap.faith : 0,
     civStock,
     civState,
-    districts:
-      nowDistricts !== cap.districts
-        ? { before: JSON.parse(cap.districts) as CityDistrict[], after: JSON.parse(nowDistricts) as CityDistrict[] }
-        : undefined,
-    transitLines:
-      nowTransit !== cap.transitLines
-        ? { before: JSON.parse(cap.transitLines) as TransitLine[], after: JSON.parse(nowTransit) as TransitLine[] }
-        : undefined,
+    districts,
+    transitLines,
     unitsAdded,
     unitsRemoved,
+    unitHpChanges: unitHpChanges.length > 0 ? unitHpChanges : undefined,
+    weatherAdded: weatherAdded.length > 0 ? weatherAdded : undefined,
+    weatherRemoved: weatherRemoved.length > 0 ? weatherRemoved : undefined,
+    victory,
   };
 }
 
@@ -206,7 +502,11 @@ export function isEmptyPatch(p: EditPatch): boolean {
     !p.districts &&
     !p.transitLines &&
     p.unitsAdded.length === 0 &&
-    p.unitsRemoved.length === 0
+    p.unitsRemoved.length === 0 &&
+    (!p.unitHpChanges || p.unitHpChanges.length === 0) &&
+    (!p.weatherAdded || p.weatherAdded.length === 0) &&
+    (!p.weatherRemoved || p.weatherRemoved.length === 0) &&
+    !p.victory
   );
 }
 
@@ -239,13 +539,77 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
   for (const s of p.civState) {
     const civ = world.civs.find((c) => c.id === s.civId);
     if (!civ) continue;
+    if (s.key === 'archaeology') {
+      applyArchaeologyPatch(
+        civ,
+        s.before as CurationState | null | undefined,
+        s.after as CurationState | null | undefined,
+        side
+      );
+      continue;
+    }
+    if ((s.key === 'residents' || s.key === 'knowledge') && typeof s.before === 'number' && typeof s.after === 'number') {
+      const cur = typeof civ[s.key] === 'number' ? (civ[s.key] as number) : 0;
+      const delta = s.after - s.before;
+      (civ as unknown as Record<string, number>)[s.key] = Math.max(0, cur + sign * delta);
+      continue;
+    }
     const v = deepClone(side === 'before' ? s.before : s.after);
     (civ as unknown as Record<string, unknown>)[s.key] =
       v === null && (s.key === 'militaryStance' || s.key === 'cities') ? undefined : v;
     if (s.key === 'cities' && !Array.isArray(civ.cities)) civ.cities = [];
   }
-  if (p.districts) world.districts = deepClone(side === 'before' ? p.districts.before : p.districts.after);
-  if (p.transitLines) world.transitLines = deepClone(side === 'before' ? p.transitLines.before : p.transitLines.after);
+
+  if (p.districts) {
+    const drop = side === 'before' ? p.districts.added : p.districts.removed;
+    const bring = side === 'before' ? p.districts.removed : p.districts.added;
+    if (drop.length > 0) {
+      const dropIds = new Set(drop.map((d) => d.id));
+      world.districts = world.districts.filter((d) => !dropIds.has(d.id));
+    }
+    if (bring.length > 0) {
+      const haveIds = new Set(world.districts.map((d) => d.id));
+      for (const d of bring) {
+        if (!haveIds.has(d.id)) world.districts.push(deepClone(d));
+      }
+    }
+    for (const u of p.districts.updated) {
+      const idx = world.districts.findIndex((d) => d.id === u.id);
+      if (idx >= 0) {
+        world.districts[idx] = deepClone(side === 'before' ? u.before : u.after);
+      }
+    }
+  }
+
+  if (p.transitLines) {
+    const drop = side === 'before' ? p.transitLines.added : p.transitLines.removed;
+    const bring = side === 'before' ? p.transitLines.removed : p.transitLines.added;
+    if (drop.length > 0) {
+      const dropIds = new Set(drop.map((l) => l.id));
+      world.transitLines = world.transitLines.filter((l) => !dropIds.has(l.id));
+    }
+    if (bring.length > 0) {
+      const haveIds = new Set(world.transitLines.map((l) => l.id));
+      for (const l of bring) {
+        if (!haveIds.has(l.id)) world.transitLines.push(deepClone(l));
+      }
+    }
+    for (const u of p.transitLines.updated) {
+      const existing = world.transitLines.find((l) => l.id === u.id);
+      if (!existing) continue;
+      const target = deepClone(side === 'before' ? u.before : u.after) as unknown as Record<string, unknown>;
+      const dst = existing as unknown as Record<string, unknown>;
+      for (const k of Object.keys(dst)) {
+        if (DERIVED_TRANSIT_LINE_KEYS.has(k)) continue;
+        if (!(k in target) || target[k] === undefined) delete dst[k];
+      }
+      for (const k of Object.keys(target)) {
+        if (DERIVED_TRANSIT_LINE_KEYS.has(k)) continue;
+        dst[k] = target[k];
+      }
+    }
+  }
+
   const drop = side === 'before' ? p.unitsAdded : p.unitsRemoved;
   const bring = side === 'before' ? p.unitsRemoved : p.unitsAdded;
   if (drop.length > 0) {
@@ -254,6 +618,46 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
   }
   if (bring.length > 0) {
     const have = new Set(world.units.map((u) => u.id));
-    for (const u of bring) if (!have.has(u.id)) world.units.push({ ...u });
+    for (const u of bring) if (!have.has(u.id)) world.units.push(deepClone(u));
+  }
+  if (p.unitHpChanges && p.unitHpChanges.length > 0) {
+    for (const ch of p.unitHpChanges) {
+      const live = world.units.find((u) => u.id === ch.id);
+      if (live) {
+        const nextHp = live.hp + sign * ch.hpDelta;
+        if (side === 'before' && ch.beforeUnit.hp > 0 && ch.hpDelta > 0 && live.hp > 0) {
+          live.hp = Math.min(live.maxHp, Math.max(1, nextHp));
+        } else {
+          live.hp = Math.min(live.maxHp, nextHp);
+        }
+      } else if (side === 'before' && ch.beforeUnit.hp > 0 && ch.afterHp <= 0) {
+        world.units.push(deepClone(ch.beforeUnit));
+      }
+    }
+  }
+
+  if (world.weather && (p.weatherAdded || p.weatherRemoved)) {
+    const wDrop = side === 'before' ? (p.weatherAdded ?? []) : (p.weatherRemoved ?? []);
+    const wBring = side === 'before' ? (p.weatherRemoved ?? []) : (p.weatherAdded ?? []);
+    if (wDrop.length > 0) {
+      const dropIds = new Set(wDrop.map((w) => w.id));
+      world.weather = world.weather.filter((w) => !dropIds.has(w.id));
+    }
+    if (wBring.length > 0) {
+      const haveIds = new Set(world.weather.map((w) => w.id));
+      for (const w of wBring) {
+        if (!haveIds.has(w.id)) world.weather.push(deepClone(w));
+      }
+    }
+  }
+
+  if (p.victory) {
+    if (side === 'before') {
+      if (p.victory.before !== null || sameValue(world.victory ?? null, p.victory.after)) {
+        world.victory = deepClone(p.victory.before);
+      }
+    } else {
+      world.victory = deepClone(p.victory.after);
+    }
   }
 }

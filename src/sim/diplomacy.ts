@@ -677,34 +677,48 @@ export function stepDiplomacyAndCompetitionTick(
           ? Math.min(18, Math.round(prevBA.trust * 0.5 + 8))
           : clamp(Math.round(prevBA.trust * 0.72 + targetAofB * 0.28), 0, 100);
 
-      // Rival Tariff Embargo trigger: heavy border smog (>= 26) or collapsed trust (<= 24)
-      let embargoOnA = prevAB.embargoActive;
+      // Rival Tariff Embargo trigger: heavy border smog (>= 26) or collapsed trust (<= 24), evaluated symmetrically
+      let embargoActive = Boolean(prevAB.embargoActive || prevBA.embargoActive);
       if (rel !== 'war' && b.vassalOf !== a.id && a.vassalOf !== b.id) {
-        if (!embargoOnA && (nextTrustAB <= 24 || smogAtoB >= 26)) {
-          embargoOnA = true;
+        const aTriggered = nextTrustAB <= 24 || smogAtoB >= 26;
+        const bTriggered = nextTrustBA <= 24 || smogBtoA >= 26;
+        if (!embargoActive && (aTriggered || bTriggered)) {
+          embargoActive = true;
           if (rel === 'trade') {
             a.relations[b.id] = 'neutral';
             b.relations[a.id] = 'neutral';
           }
           if (a.id === ctx.chosenCivId || b.id === ctx.chosenCivId) {
+            const imposer = aTriggered ? b : a;
+            const offender = aTriggered ? a : b;
+            const smogVal = aTriggered ? smogAtoB : smogBtoA;
+            const trustVal = aTriggered ? nextTrustAB : nextTrustBA;
             ctx.addChronicle(
-              `🚫 TARIFF EMBARGO: ${b.name} sanctioned ${a.name} over ${smogAtoB >= 26 ? `border smog spillover (${smogAtoB})` : `low diplomatic trust (${nextTrustAB}/100)`}!`,
+              `🚫 TARIFF EMBARGO: ${imposer.name} sanctioned ${offender.name} over ${smogVal >= 26 ? `border smog spillover (${smogVal})` : `low diplomatic trust (${trustVal}/100)`}!`,
               'warn',
-              b.capital ?? a.capital ?? undefined
+              imposer.capital ?? offender.capital ?? undefined
             );
           }
-        } else if (embargoOnA && nextTrustAB >= 42 && smogAtoB < 18) {
-          embargoOnA = false;
+        } else if (
+          embargoActive &&
+          nextTrustAB >= 42 &&
+          nextTrustBA >= 42 &&
+          smogAtoB < 18 &&
+          smogBtoA < 18
+        ) {
+          embargoActive = false;
           if (a.id === ctx.chosenCivId || b.id === ctx.chosenCivId) {
+            const partner = a.id === ctx.chosenCivId ? b : a;
+            const selfCiv = a.id === ctx.chosenCivId ? a : b;
             ctx.addChronicle(
-              `🤝 ${b.name} lifted its Tariff Embargo on ${a.name} as border relations recovered.`,
+              `🤝 ${partner.name} lifted its Tariff Embargo on ${selfCiv.name} as border relations recovered.`,
               'good',
-              a.capital ?? undefined
+              selfCiv.capital ?? undefined
             );
           }
         }
       } else if (rel === 'war') {
-        embargoOnA = true;
+        embargoActive = true;
       }
 
       a.diplomacyStandings[b.id] = {
@@ -713,7 +727,7 @@ export function stepDiplomacyAndCompetitionTick(
         tier: trustToStandingTier(nextTrustAB, a.relations[b.id]),
         trend: nextTrustAB - prevAB.trust,
         borderSmogSpillover: Math.max(0, smogAtoB),
-        embargoActive: embargoOnA,
+        embargoActive,
         sisterCityCompact: compact,
         sanctionActive: Boolean(prevAB.sanctionActive), // one-sided: set only on the imposer's standing
         envoyCooldown: nextCooldownAB,
@@ -725,26 +739,34 @@ export function stepDiplomacyAndCompetitionTick(
         tier: trustToStandingTier(nextTrustBA, b.relations[a.id]),
         trend: nextTrustBA - prevBA.trust,
         borderSmogSpillover: Math.max(0, smogBtoA),
-        embargoActive: embargoOnA,
+        embargoActive,
         sisterCityCompact: compact,
         sanctionActive: Boolean(prevBA.sanctionActive),
         envoyCooldown: nextCooldownBA,
         driverSummary: summaryAofB,
       };
 
-      // Warm high-trust peaceful neighbors into automatic Trade Pact offers
+      // Warm high-trust peaceful/balanced neighbors into automatic Trade Pact offers
+      const activeTruce =
+        (a.aiRivalry?.truceUntil?.[b.id] ?? 0) > ctx.totalTicks ||
+        (b.aiRivalry?.truceUntil?.[a.id] ?? 0) > ctx.totalTicks;
       if (
         a.relations[b.id] === 'neutral' &&
-        !embargoOnA &&
+        b.relations[a.id] === 'neutral' &&
+        !embargoActive &&
         !sanctionActive &&
         nextTrustAB >= 76 &&
-        b.doctrine !== 'conquest'
+        nextTrustBA >= 76 &&
+        a.doctrine !== 'conquest' &&
+        b.doctrine !== 'conquest' &&
+        !activeTruce
       ) {
         a.relations[b.id] = 'trade';
         b.relations[a.id] = 'trade';
         if (a.id === ctx.chosenCivId || b.id === ctx.chosenCivId) {
+          const minTrust = Math.min(nextTrustAB, nextTrustBA);
           ctx.addChronicle(
-            `📜 High mutual trust (${nextTrustAB}/100) inspired a spontaneous Trade Pact between ${a.name} & ${b.name}!`,
+            `📜 High mutual trust (${minTrust}/100) inspired a spontaneous Trade Pact between ${a.name} & ${b.name}!`,
             'good',
             a.capital ?? undefined
           );

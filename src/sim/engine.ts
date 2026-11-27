@@ -82,6 +82,7 @@ import {
   getStructureZoneCategory,
   isCombatUnitRole,
   isMegaWonder,
+  isMultiTile,
   isMultiTile2x2,
   isMultiTilePrimary,
   isMunicipalVehicleRole,
@@ -121,6 +122,7 @@ import {
   scanBorderConnections,
 } from './regional.ts';
 import {
+  canStampElevatedDeckTile,
   chooseRampConnectDir,
   partnerOffsetFor,
   reaimRampsBeside,
@@ -818,6 +820,7 @@ export class WorldState implements WorldContext {
 
   private computeDeityPerkTier(civ: Civilization): number {
     if (!civ.deityAspect) return 0;
+    if ((civ.deityPerkTier ?? 0) >= 3 || civ.era >= 3 || civ.population >= 65) return 3;
     const favored = DEITY_ASPECT_DEFS[civ.deityAspect].favoredWonder;
     let hasFavoredWonder = false;
     for (let y = 0; y < MAP_SIZE && !hasFavoredWonder; y++) {
@@ -834,7 +837,7 @@ export class WorldState implements WorldContext {
         }
       }
     }
-    if (civ.era >= 3 || civ.population >= 65 || (civ.era >= 2 && hasFavoredWonder)) return 3;
+    if (civ.era >= 2 && hasFavoredWonder) return 3;
     if (civ.era >= 2 || civ.population >= 35 || hasFavoredWonder) return 2;
     return 1;
   }
@@ -873,6 +876,7 @@ export class WorldState implements WorldContext {
     }
 
     chosen.deityAspect = aspect;
+    chosen.deityPerkTier = 1;
     chosen.deityPerkTier = Math.max(1, this.computeDeityPerkTier(chosen));
     this.syncChosenPantheonState();
     if (chosen.capital) {
@@ -1148,13 +1152,18 @@ export class WorldState implements WorldContext {
     const c = this.getCiv(civId);
     if (!c) return;
     c.doctrine = doctrine;
+    let relationsChanged = false;
     if (doctrine === 'peaceful') {
       for (const other of this.civs) {
-        if (other.id !== civId && c.relations[other.id] === 'war') {
+        if (other.id !== civId && c.relations[other.id] === 'war' && aiAcceptsPeaceOffer(this, other, c, 0)) {
           c.relations[other.id] = 'neutral';
           other.relations[civId] = 'neutral';
+          relationsChanged = true;
         }
       }
+    }
+    if (relationsChanged) {
+      this.rebuildTradeRoutes();
     }
     this.addChronicle(`${c.name} adopted the ${doctrine.toUpperCase()} doctrine.`, 'info', c.capital ?? undefined);
   }
@@ -1403,7 +1412,10 @@ export class WorldState implements WorldContext {
     for (let dy = 0; dy < mh; dy++) {
       for (let dx = 0; dx < mw; dx++) {
         const cell = this.tiles[oy + dy]?.[ox + dx];
-        if (cell) cell.historic = nextVal;
+        if (cell) {
+          cell.historic = nextVal;
+          this.markTileDirty(ox + dx, oy + dy);
+        }
       }
     }
     evaluateCitySystems(this, { reuseBorders: true });
@@ -1650,6 +1662,7 @@ export class WorldState implements WorldContext {
 
   public startScenario(scenarioId: ScenarioId): ActiveScenarioState {
     const def = SCENARIO_DEFS[scenarioId];
+    if (!def) return this.activeScenario as ActiveScenarioState;
     const fresh = new WorldState(def.preset, def.seed);
     this.restoreFromSnapshot(fresh.toSnapshot(), true);
     // Scenarios run on the Classic 12-tick year whatever the player's Calendar Pace is, so seasons cycle the way they
@@ -1662,6 +1675,7 @@ export class WorldState implements WorldContext {
     evaluateCitySystems(this);
     this.recalculatePopAndCap();
     this.rebuildTradeRoutes();
+    evaluateScenarioProgress(this);
     this.markAllRenderDirty();
     return sc;
   }
@@ -1717,6 +1731,12 @@ export class WorldState implements WorldContext {
     }
 
     if (action === 'annex_vassal') {
+      if (target.vassalOf !== chosen.id) {
+        return { ok: false, message: 'Target realm is not your vassal.' };
+      }
+      if (!this.spendFaith(40)) {
+        return { ok: false, message: 'Need 40⚡ Faith to peacefully annex a vassal realm.' };
+      }
       const res = annexVassal(this, chosen.id, target.id);
       if (res.ok) {
         evaluateCitySystems(this);
@@ -1929,16 +1949,28 @@ export class WorldState implements WorldContext {
     for (const c of this.civs) {
       if (!c.isAlive) continue;
       const halls = cityLists.get(c.id) ?? [];
-      c.cities = halls.map((h) => ({ ...h }));
-      if (!c.capital && halls[0]) c.capital = { ...halls[0] };
-      for (let i = 1; i < halls.length; i++) {
+      if (!c.capital && halls[0]) {
+        c.capital = { ...halls[0] };
+      }
+      const capInHalls = Boolean(
+        c.capital && halls.some((h) => h.x === c.capital!.x && h.y === c.capital!.y)
+      );
+      if (capInHalls && c.capital) {
+        const otherHalls = halls
+          .filter((h) => h.x !== c.capital!.x || h.y !== c.capital!.y)
+          .map((h) => ({ ...h }));
+        c.cities = [{ ...c.capital }, ...otherHalls];
+      } else {
+        c.cities = halls.map((h) => ({ ...h }));
+      }
+      for (let i = 1; i < c.cities.length; i++) {
         const mode = hasAirdock.has(c.id) ? 'air' : 'land';
         routes.push({
           id: `dom-${c.id}-${i}`,
           fromCivId: c.id,
           toCivId: c.id,
-          fromCity: { ...halls[0] },
-          toCity: { ...halls[i] },
+          fromCity: { ...c.cities[0] },
+          toCity: { ...c.cities[i] },
           mode,
           goldPerTick: Number((mode === 'air' ? 4 + eraWeight(c.era) * 0.7 : 2.5 + eraWeight(c.era) * 0.5).toFixed(1)),
           active: true,
@@ -2011,6 +2043,7 @@ export class WorldState implements WorldContext {
         if (
           t.ownerCivId === chosen.id &&
           t.buildProgress >= 100 &&
+          (!isMultiTile(t) || isMultiTilePrimary(t)) &&
           (t.structure === 'shrine' ||
             t.structure === 'amphitheater' ||
             t.structure === 'mage_tower' ||
@@ -2224,10 +2257,17 @@ export class WorldState implements WorldContext {
     };
   }
 
-  public destroyStructureAt(x: number, y: number, leaveRuins = false): void {
+  public destroyStructureAt(
+    x: number,
+    y: number,
+    leaveRuins = false,
+    preserveCanalOpt: boolean | { preserveCanal?: boolean } = false
+  ): void {
     if (!inBounds(x, y)) return;
     const t = this.tiles[y][x];
     if (t.structure === 'none') return;
+    const preserveCanal =
+      typeof preserveCanalOpt === 'boolean' ? preserveCanalOpt : Boolean(preserveCanalOpt?.preserveCanal);
     if ((t.structure === 'museum' || t.structure === 'cathedral') && t.ownerCivId !== null) {
       const anchorX = t.multiTileOrigin?.x ?? x;
       const anchorY = t.multiTileOrigin?.y ?? y;
@@ -2242,7 +2282,7 @@ export class WorldState implements WorldContext {
           if (cell) {
             cell.multiTileOrigin = null;
             cell.multiTileSize = null;
-            this.destroyStructureAt(ox + dx, oy + dy, leaveRuins);
+            this.destroyStructureAt(ox + dx, oy + dy, leaveRuins, preserveCanal);
           }
         }
       }
@@ -2252,13 +2292,21 @@ export class WorldState implements WorldContext {
       const c = this.getCiv(t.ownerCivId);
       if (c) c.wonderBuilt = false;
     }
+    if (t.structure === 'town_hall' && t.ownerCivId !== null) {
+      const c = this.getCiv(t.ownerCivId);
+      if (c?.capital && c.capital.x === x && c.capital.y === y) {
+        c.capital = null;
+      }
+    }
     if (t.structure === 'aqueduct') {
       t.waterPipe = false;
     }
+    const restoreCanal = preserveCanal && t.structure === 'drawbridge' && Boolean(t.underCanal);
     t.historic = false;
     t.builtYear = undefined; // a rebuilt lot is a new building: neighborhoods.ts re-stamps its age
     t.blightLevel = undefined; // same as never blighted (read as `?? 0`); undefined keeps packed and full saves identical
     t.breached = false;
+    t.breachedGate = undefined;
     t.blockaded = false;
     t.drawbridgeOpen = false;
     t.hasRailCrossing = false;
@@ -2267,7 +2315,28 @@ export class WorldState implements WorldContext {
     t.hasBusStop = false;
     t.transferHub = false;
     t.multiTileSize = null;
-    if (
+    if (restoreCanal) {
+      t.structure = 'canal';
+      t.hp = STRUCTURE_DEFS.canal.maxHp;
+      t.maxHp = STRUCTURE_DEFS.canal.maxHp;
+      t.buildProgress = 100;
+      t.underCanal = undefined;
+      t.drawbridgeOpen = undefined;
+      t.elevatedDeck = undefined;
+      t.tunnelTube = undefined;
+      t.roadStyle = undefined;
+      t.roadDir = undefined;
+      t.diagEdges = undefined;
+      t.bridgeKind = undefined;
+      t.bridgeGroupId = undefined;
+      t.manualStopKind = undefined;
+      t.tollFee = undefined;
+      t.roadCondition = undefined;
+      t.trafficLoad = 0;
+      t.dirFlow = undefined;
+      t.bottleneckDelaySec = undefined;
+      t.eventSurgeLoad = undefined;
+    } else if (
       leaveRuins &&
       t.structure !== 'road' &&
       t.structure !== 'bridge' &&
@@ -2283,6 +2352,7 @@ export class WorldState implements WorldContext {
       t.excavated = true;
       t.ruinArtifactSeed = undefined;
       t.eventSurgeLoad = undefined;
+      t.underCanal = undefined;
     } else {
       t.structure = 'none';
       t.hp = 0;
@@ -2314,6 +2384,7 @@ export class WorldState implements WorldContext {
       t.bottleneckDelaySec = undefined;
       t.eventSurgeLoad = undefined;
       t.ruinArtifactSeed = undefined;
+      t.underCanal = undefined;
     }
     this.markTileDirty(x, y);
   }
@@ -2600,6 +2671,7 @@ export class WorldState implements WorldContext {
     evaluateCitySystems(this);
     this.recalculatePopAndCap();
     this.rebuildTradeRoutes();
+    this.syncChosenPantheonState();
   }
 
   /** Restore a whole-world snapshot entry, keeping the player's settings and the history stacks. */
@@ -3703,11 +3775,31 @@ export class WorldState implements WorldContext {
       const needEra = 2;
       const minOk = this.infiniteMana || chosen.era >= needEra;
       if (!minOk) return emptyDetails(`Requires Age ${needEra}`, 0, 0);
-      const validCount = coords.filter((c) => {
-        const t = this.tiles[c.y]?.[c.x];
-        return t && t.terrain !== 'lava' && (t.ownerCivId === null || t.ownerCivId === chosen.id || t.structure === 'none');
-      }).length;
-      const costPer = tool === 'civ_highway' ? { w: 8, s: 20, g: 20 } : { w: 3, s: 6, g: 4 };
+      let validCount = 0;
+      if (tool === 'civ_highway') {
+        for (let i = 0; i < coords.length; i++) {
+          const c = coords[i];
+          const next = coords[i + 1];
+          const prev = coords[i - 1];
+          const dir = next
+            ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
+            : prev
+              ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
+              : 2;
+          const pOff = partnerOffsetFor(dir);
+          const tA = this.tiles[c.y]?.[c.x];
+          const tB = this.tiles[c.y + pOff.y]?.[c.x + pOff.x];
+          if (canStampElevatedDeckTile(tA, chosen.id) || canStampElevatedDeckTile(tB, chosen.id)) {
+            validCount++;
+          }
+        }
+      } else {
+        validCount = coords.filter((c) => {
+          const t = this.tiles[c.y]?.[c.x];
+          return canStampElevatedDeckTile(t, chosen.id) && !isPlayerElRail(t, this.tiles);
+        }).length;
+      }
+      const costPer = tool === 'civ_highway' ? { w: 4, s: 10, g: 10 } : { w: 3, s: 6, g: 4 };
       return {
         totalFaith: 0,
         woodCost: this.infiniteMana ? 0 : validCount * costPer.w,
@@ -3716,7 +3808,7 @@ export class WorldState implements WorldContext {
         housingDelta: 0,
         jobsDelta: 0,
         validTiles: validCount,
-        label: `${validCount} ${tool === 'civ_highway' ? 'El-Highway' : 'El-Rail'}`,
+        label: validCount > 0 ? `${validCount} ${tool === 'civ_highway' ? 'El-Highway' : 'El-Rail'}` : 'Blocked',
       };
     }
 
@@ -3798,7 +3890,9 @@ export class WorldState implements WorldContext {
       const dimsOk =
         fixedDims !== null
           ? mw === fixedDims.w && mh === fixedDims.h
-          : mw >= 1 && mh >= 1 && mw <= 4 && mh <= 4;
+          : isMultiTile2x2(st)
+            ? mw >= 2 && mh >= 2 && mw <= 4 && mh <= 4
+            : mw >= 1 && mh >= 1 && mw <= 4 && mh <= 4;
       const valid = Boolean(
         origin &&
           effectiveCoordsLen === mw * mh &&
@@ -3807,7 +3901,9 @@ export class WorldState implements WorldContext {
       );
 
       if (!valid) {
-        let reasonLabel = `Need flat ${mw}×${mh} dry site`;
+        const dispW = isMultiTile2x2(st) ? Math.max(2, mw) : mw;
+        const dispH = isMultiTile2x2(st) ? Math.max(2, mh) : mh;
+        let reasonLabel = `Need flat ${dispW}×${dispH} dry site`;
         if (isMegaWonder(st)) {
           const mwGate = getMegaWonderUnlockStatus(
             this,
@@ -4082,9 +4178,17 @@ export class WorldState implements WorldContext {
     preservedPipe: boolean;
     preservedSubway: boolean;
     preservedSubwayStation: boolean;
+    preservedElevatedDeck: Tile['elevatedDeck'];
   } {
     const t = this.tiles[y]?.[x];
-    if (!t) return { preservedPipe: false, preservedSubway: false, preservedSubwayStation: false };
+    if (!t) {
+      return {
+        preservedPipe: false,
+        preservedSubway: false,
+        preservedSubwayStation: false,
+        preservedElevatedDeck: undefined,
+      };
+    }
     if (t.structure === 'ruins' && !t.excavated) {
       const excavator = actorCiv ?? this.getCiv(t.ownerCivId) ?? this.getChosenCiv();
       if (excavator) excavateRuinsTile(this, excavator, t);
@@ -4092,12 +4196,52 @@ export class WorldState implements WorldContext {
     const preservedPipe = Boolean(t.waterPipe || t.structure === 'aqueduct');
     const preservedSubwayStation = Boolean(t.hasSubwayStation);
     const preservedSubway = Boolean(t.subwayTunnel || preservedSubwayStation);
+    const preservedElevatedDeck: Tile['elevatedDeck'] =
+      t.elevatedDeck &&
+      t.structure !== 'highway_ramp' &&
+      t.structure !== 'highway_interchange' &&
+      !(t.elevatedDeck.kind === 'el_rail' && t.elevatedDeck.isRamp && t.elevatedDeck.rampOrigin === 'ground')
+        ? {
+            ...t.elevatedDeck,
+            partnerOffset: t.elevatedDeck.partnerOffset ? { ...t.elevatedDeck.partnerOffset } : undefined,
+          }
+        : undefined;
     if (t.structure !== 'none') {
-      this.destroyStructureAt(x, y, false);
+      this.destroyStructureAt(x, y, false, false);
     }
     t.waterPipe = preservedPipe || undefined;
     t.subwayTunnel = preservedSubway || undefined;
-    return { preservedPipe, preservedSubway, preservedSubwayStation };
+    return { preservedPipe, preservedSubway, preservedSubwayStation, preservedElevatedDeck };
+  }
+
+  private resolveDefaultBridgeKind(
+    roadStyle: RoadStyle,
+    era: EraId,
+    deepWater: boolean,
+    preferred?: BridgeKind
+  ): BridgeKind {
+    const canUse = (k: BridgeKind): boolean =>
+      k !== 'drawbridge' &&
+      bridgeKindProblem(
+        k,
+        { spanLen: 1, waterDepth: deepWater ? 'deep' : 'shallow' },
+        { era, infiniteMana: this.infiniteMana, isRail: false }
+      ) === null;
+    if (roadStyle === 'highway' || roadStyle === 'highway_elevated') {
+      if (canUse('suspension')) return 'suspension';
+      if (canUse('steel_truss')) return 'steel_truss';
+    } else if (roadStyle === 'bus_tram' || roadStyle === 'avenue_4lane') {
+      if (canUse('steel_truss')) return 'steel_truss';
+    } else if (roadStyle === 'dirt' && !deepWater) {
+      if (preferred && preferred !== 'stone_arch' && canUse(preferred)) return preferred;
+      return 'wooden_trestle';
+    }
+    if (preferred && canUse(preferred)) return preferred;
+    if (deepWater) {
+      return this.infiniteMana || era >= 3 ? 'suspension' : 'steel_truss';
+    }
+    if (canUse('stone_arch')) return 'stone_arch';
+    return 'wooden_trestle';
   }
 
   private canPlaceMultiTileAt(ox: number, oy: number, mw: number, mh: number, st: StructureType): boolean {
@@ -4105,6 +4249,7 @@ export class WorldState implements WorldContext {
     const isInterchange = st === 'highway_interchange' && ((mw === 3 && mh === 3) || (mw === 4 && mh === 4));
     if (st === 'none' || (!fixedDims && !isInterchange && !canMergeMultiTileBuilding(st))) return false;
     if (fixedDims && (mw !== fixedDims.w || mh !== fixedDims.h)) return false;
+    if (isMultiTile2x2(st) && (mw < 2 || mh < 2)) return false;
     const chosen = this.getChosenCiv();
     if (!this.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
     if (!getLandmarkUnlockStatus(this, chosen, st).unlocked) return false;
@@ -4535,7 +4680,8 @@ export class WorldState implements WorldContext {
     span: { coords: Coord[]; waterDepth: 'shallow' | 'deep'; spanLen: number },
     bridgeKind: BridgeKind,
     civId: number,
-    isRail = false
+    isRail = false,
+    plan?: { diagEdgesByKey?: Map<string, number> }
   ): number {
     const bDef = BRIDGE_KIND_DEFS[bridgeKind];
     const groupId = this.nextId();
@@ -4553,13 +4699,16 @@ export class WorldState implements WorldContext {
           : inferBridgeAxisDir(this.tiles, c.x, c.y);
       t.ownerCivId = civId;
       t.structure = isRail ? 'rail_bridge' : bridgeKind === 'drawbridge' ? 'drawbridge' : 'bridge';
-      if (t.structure === 'drawbridge') t.drawbridgeOpen = false;
+      t.drawbridgeOpen = t.structure === 'drawbridge' ? false : undefined;
+      t.underCanal = undefined;
       t.zone = 'none';
       t.zoneDensity = 1;
       t.bridgeKind = bridgeKind;
       t.bridgeGroupId = groupId;
       t.roadStyle = this.activeRoadStyle;
       t.roadDir = dir;
+      const diagBits = plan?.diagEdgesByKey?.get(`${c.x},${c.y}`) ?? 0;
+      if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
       t.roadCondition = 100;
       t.maxHp = Math.round(STRUCTURE_DEFS.bridge.maxHp * bDef.capMult);
       t.hp = t.maxHp;
@@ -4702,11 +4851,65 @@ export class WorldState implements WorldContext {
     const isHwy2 = plan.mode === 'highway_2wide' || toolOverride === 'civ_highway';
     const isRail = toolOverride === 'civ_rail';
 
+    if (toolOverride === 'civ_el_rail') {
+      return this.applyToolInner('civ_el_rail', plan.coords);
+    }
+
     if (isHwy2) {
+      const hwyMinEra = getToolMinEra('civ_highway');
+      if (!this.infiniteMana && chosen.era < hwyMinEra) {
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: `Elevated Highway requires ${ERA_DEFS[hwyMinEra].name} (or enable Inf. Mana).`,
+        };
+      }
+
+      const approvedBores: CorridorDragPlan['tunnelBores'] = [];
+      const boreKeySet = new Set<string>();
+      if (plan.tunnelBores.length > 0 && (approveTunnel || this.autoApproveTunnels)) {
+        for (const bore of plan.tunnelBores) {
+          const pts = [bore.entry, ...bore.interior, bore.exit];
+          const ok = pts.every((c) => {
+            const t = this.tiles[c.y]?.[c.x];
+            return Boolean(t && t.elevation > 0 && (t.structure === 'road' || this.canPlaceDecreeAt(t, 'road')));
+          });
+          if (!ok) continue;
+          approvedBores.push(bore);
+          for (const pt of pts) boreKeySet.add(`${pt.x},${pt.y}`);
+        }
+      }
+
+      let buildableSections = 0;
+      for (const c of plan.coords) {
+        const k = `${c.x},${c.y}`;
+        if (boreKeySet.has(k)) {
+          buildableSections++;
+          continue;
+        }
+        const dir = plan.dirByKey.get(k) ?? 2;
+        const pOff = partnerOffsetFor(dir);
+        const tA = this.tiles[c.y]?.[c.x];
+        const tB = this.tiles[c.y + pOff.y]?.[c.x + pOff.x];
+        if (canStampElevatedDeckTile(tA, chosen.id) || canStampElevatedDeckTile(tB, chosen.id)) {
+          buildableSections++;
+        }
+      }
+
+      if (buildableSections === 0) {
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: 'Elevated Highway blocked (rival territory, protected landmark, deep water, or mountain).',
+        };
+      }
+
       if (!this.infiniteMana) {
-        const needW = plan.coords.length * 4;
-        const needS = plan.coords.length * 10;
-        const needG = plan.coords.length * 10;
+        const needW = buildableSections * 4;
+        const needS = buildableSections * 10;
+        const needG = buildableSections * 10;
         if (chosen.wood < needW || chosen.stone < needS || chosen.gold < needG) {
           return {
             appliedCount: 0,
@@ -4715,16 +4918,60 @@ export class WorldState implements WorldContext {
             reason: `${chosen.name} needs ${needW}🪵 ${needS}🪨 ${needG}🪙 for corridor.`,
           };
         }
-        chosen.wood -= needW;
-        chosen.stone -= needS;
-        chosen.gold -= needG;
       }
+
       let laid = 0;
+      let builtSections = 0;
+      for (const bore of approvedBores) {
+        const boreLaid = this.applyTunnelBore(bore, 'road', 'highway', chosen.id, plan);
+        if (boreLaid > 0) {
+          laid += boreLaid;
+          builtSections += bore.interior.length + 2;
+        }
+        const pOff: Coord = bore.axis === 'NS' ? { x: 1, y: 0 } : { x: 0, y: 1 };
+        const partnerBore = {
+          entry: { x: bore.entry.x + pOff.x, y: bore.entry.y + pOff.y },
+          exit: { x: bore.exit.x + pOff.x, y: bore.exit.y + pOff.y },
+          interior: bore.interior.map((pt) => ({ x: pt.x + pOff.x, y: pt.y + pOff.y })),
+          axis: bore.axis,
+        };
+        const partnerPts = [partnerBore.entry, ...partnerBore.interior, partnerBore.exit];
+        const partnerOk = partnerPts.every((c) => {
+          const t = this.tiles[c.y]?.[c.x];
+          return Boolean(t && t.elevation > 0 && (t.structure === 'road' || this.canPlaceDecreeAt(t, 'road')));
+        });
+        if (partnerOk) {
+          laid += this.applyTunnelBore(partnerBore, 'road', 'highway', chosen.id);
+        }
+      }
+
       // Shared with the AI bypass planner (highwayBuild.ts) so both build identical decks
       for (const c of plan.coords) {
-        const dir = plan.dirByKey.get(`${c.x},${c.y}`) ?? 2;
-        laid += stampElevatedHighwayPair(this.tiles, c.x, c.y, dir, chosen.id, (x, y) => this.markTileDirty(x, y));
+        const k = `${c.x},${c.y}`;
+        if (boreKeySet.has(k)) continue;
+        const dir = plan.dirByKey.get(k) ?? 2;
+        const secLaid = stampElevatedHighwayPair(this.tiles, c.x, c.y, dir, chosen.id, (x, y) => this.markTileDirty(x, y));
+        if (secLaid > 0) {
+          laid += secLaid;
+          builtSections++;
+        }
       }
+
+      if (laid === 0) {
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: 'Elevated Highway blocked (rival territory, protected landmark, deep water, or mountain).',
+        };
+      }
+
+      if (!this.infiniteMana && builtSections > 0) {
+        chosen.wood = Math.max(0, chosen.wood - builtSections * 4);
+        chosen.stone = Math.max(0, chosen.stone - builtSections * 10);
+        chosen.gold = Math.max(0, chosen.gold - builtSections * 10);
+      }
+
       // A ramp built before the deck reached it now climbs onto it
       const laneTiles: Coord[] = [];
       for (const c of plan.coords) {
@@ -4899,8 +5146,14 @@ export class WorldState implements WorldContext {
 
     let applied = 0;
     for (const span of spansToBuild) {
-      for (const c of span.coords) this.clearCellForOverwrite(c.x, c.y);
-      applied += this.applyBridgeChoice(span, bridgeKind, chosen.id, isRail);
+      for (const c of span.coords) {
+        const { preservedElevatedDeck } = this.clearCellForOverwrite(c.x, c.y);
+        if (preservedElevatedDeck) {
+          const stTile = this.tiles[c.y]?.[c.x];
+          if (stTile && !stTile.elevatedDeck) stTile.elevatedDeck = preservedElevatedDeck;
+        }
+      }
+      applied += this.applyBridgeChoice(span, bridgeKind, chosen.id, isRail, plan);
     }
     for (const bore of boresToBuild) {
       applied += this.applyTunnelBore(bore, isRail ? 'rail' : 'road', roadStyle, chosen.id, plan);
@@ -4928,14 +5181,23 @@ export class WorldState implements WorldContext {
         t.structure = 'bridge';
         t.hasRailCrossing = true;
         t.roadStyle = roadStyle;
+        t.bridgeKind =
+          (t.bridgeKind && BRIDGE_KIND_DEFS[t.bridgeKind]?.allowRoad ? t.bridgeKind : undefined) ??
+          this.resolveDefaultBridgeKind(roadStyle, chosen.era, t.terrain === 'deep_water', bridgeKind);
+        t.bridgeGroupId = t.bridgeGroupId ?? this.nextId();
+        t.roadDir = t.roadDir ?? dir;
+        if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
         t.roadCondition = 100;
       } else {
         const prevLevel = t.structure === 'road' ? t.level : 0;
         const wasRail = t.structure === 'rail_track' || Boolean(t.hasRailCrossing);
         const makeOverpass = action === 'road' && corridorMakesOverpass(t, roadStyle);
-        const { preservedPipe, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y);
+        const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
         if (t.terrain === 'forest') t.terrain = 'grass';
         const isTunnel = t.elevation >= 3;
+        if (!isTunnel && preservedElevatedDeck && !t.elevatedDeck) {
+          t.elevatedDeck = preservedElevatedDeck;
+        }
         t.waterPipe = preservedPipe || undefined;
         t.zone = 'none';
         t.zoneDensity = 1;
@@ -5037,7 +5299,7 @@ export class WorldState implements WorldContext {
           if (t.structure === 'ruins' && !t.excavated) {
             excavateRuinsTile(this, this.getCiv(t.ownerCivId) ?? chosen, t);
           }
-          this.destroyStructureAt(c.x, c.y, false);
+          this.destroyStructureAt(c.x, c.y, false, true);
           t.zone = 'none';
           t.zoneDensity = 1;
         } else if (t.elevatedDeck || t.tunnelTube || t.isTunnel) {
@@ -5082,9 +5344,10 @@ export class WorldState implements WorldContext {
       }
       if (cleared > 0) {
         if (tunnelHits.length > 0) this.tidyTunnelsAfterClear(tunnelHits);
+        recalculateTerritories(this);
         evaluateCitySystems(this);
         this.recalculatePopAndCap();
-        recalculateTerritories(this);
+        this.rebuildTradeRoutes();
         return { appliedCount: cleared, faithSpent: 0, sound: 'bulldoze' };
       }
       return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Nothing clearable selected.' };
@@ -5681,7 +5944,7 @@ export class WorldState implements WorldContext {
           const t = this.tiles[c.y]?.[c.x];
           // A viaduct tile is already built (a ramp on it levels out once the deck runs past it); a ramp the
           // fix-up laid over ground track is track underneath, so the viaduct is built over it.
-          if (!t || t.terrain === 'lava' || isPlayerElRail(t)) continue;
+          if (!canStampElevatedDeckTile(t, chosen.id) || isPlayerElRail(t, this.tiles)) continue;
           if (!this.infiniteMana) {
             if (chosen.wood < def.woodCost || chosen.stone < def.stoneCost || chosen.gold < def.goldCost) break;
             chosen.wood -= def.woodCost;
@@ -5695,14 +5958,14 @@ export class WorldState implements WorldContext {
             : prev
               ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
               : 2;
-          t.elevatedDeck = { kind: 'el_rail', roadDir: dir };
-          if (t.terrain === 'forest' && t.structure === 'none') {
-            t.terrain = 'grass';
-            t.resourceNode = 'none';
-            t.resourceAmount = 0;
+          t!.elevatedDeck = { kind: 'el_rail', roadDir: dir };
+          if (t!.terrain === 'forest' && t!.structure === 'none') {
+            t!.terrain = 'grass';
+            t!.resourceNode = 'none';
+            t!.resourceAmount = 0;
           }
-          if (t.ownerCivId === null && t.elevation > 0) t.ownerCivId = chosen.id;
-          this.markTileDirty(t.x, t.y);
+          if (t!.ownerCivId === null && t!.elevation > 0) t!.ownerCivId = chosen.id;
+          this.markTileDirty(t!.x, t!.y);
           laid++;
         }
         if (laid > 0) {
@@ -5714,6 +5977,15 @@ export class WorldState implements WorldContext {
       }
 
       if (tool === 'civ_highway') {
+        const hwyMinEra = getToolMinEra('civ_highway');
+        if (!this.infiniteMana && chosen.era < hwyMinEra) {
+          return {
+            appliedCount: 0,
+            faithSpent: 0,
+            sound: 'click',
+            reason: `Elevated Highway requires ${ERA_DEFS[hwyMinEra].name} (or enable Inf. Mana).`,
+          };
+        }
         const plan = this.planCorridor({
           tool: 'civ_highway',
           start: coords[0],
@@ -5856,13 +6128,17 @@ export class WorldState implements WorldContext {
             ? mw === interchangeSize && mh === interchangeSize
             : fixedToolDims !== null
               ? mw === fixedToolDims.w && mh === fixedToolDims.h
-              : mw >= 1 && mh >= 1 && mw <= 4 && mh <= 4;
+              : isMultiTile2x2(st)
+                ? mw >= 2 && mh >= 2 && mw <= 4 && mh <= 4
+                : mw >= 1 && mh >= 1 && mw <= 4 && mh <= 4;
         if (
           !origin ||
           effectiveCoords.length !== mw * mh ||
           !dimsValid ||
           !this.canPlaceMultiTileAt(ox, oy, mw, mh, st)
         ) {
+          const dispW = isMultiTile2x2(st) ? Math.max(2, mw) : mw;
+          const dispH = isMultiTile2x2(st) ? Math.max(2, mh) : mh;
           const needsCoast =
             st === 'cargo_seaport' || (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
           return {
@@ -5870,8 +6146,8 @@ export class WorldState implements WorldContext {
             faithSpent: 0,
             sound: 'click',
             reason: needsCoast
-              ? `${stDef.label} requires a coastal ${mw}×${mh} site bordering navigable water (${ox}, ${oy}).`
-              : `${stDef.label} requires a flat ${mw}×${mh} buildable site (${ox}, ${oy}).`,
+              ? `${stDef.label} requires a coastal ${dispW}×${dispH} site bordering navigable water (${ox}, ${oy}).`
+              : `${stDef.label} requires a flat ${dispW}×${dispH} buildable site (${ox}, ${oy}).`,
           };
         }
         const faithNeed = this.infiniteMana ? 0 : Math.round(def.faithCost * (1 - affinityDiscount));
@@ -5993,13 +6269,21 @@ export class WorldState implements WorldContext {
 
       if (tool === 'civ_highway_ramp') coords = this.withTwinRamps(coords);
       let placed = 0;
+      let activeBridgeGroupId: number | null = null;
       const newlyPlacedRoads: Coord[] = [];
       for (let cIdx = 0; cIdx < coords.length; cIdx++) {
         const c = coords[cIdx];
         const t = this.tiles[c.y]?.[c.x];
-        if (!t) continue;
+        if (!t) {
+          activeBridgeGroupId = null;
+          continue;
+        }
         const st = this.resolveDecreeStructure(tool, t);
-        if (!this.canPlaceDecreeAt(t, st)) continue;
+        if (st !== 'bridge') activeBridgeGroupId = null;
+        if (!this.canPlaceDecreeAt(t, st)) {
+          if (st === 'bridge') activeBridgeGroupId = null;
+          continue;
+        }
 
         if (st === 'metro_station' && (t.structure === 'road' || t.structure === 'pedestrian_street')) {
           const stDef = STRUCTURE_DEFS.metro_station;
@@ -6087,7 +6371,9 @@ export class WorldState implements WorldContext {
             chosen.stone -= stoneCost;
             chosen.gold -= goldCost;
           }
-          const { preservedPipe, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y);
+          const prevBridgeKind = t.bridgeKind;
+          const prevBridgeGroupId = t.bridgeGroupId;
+          const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
           if (t.terrain === 'forest') {
             t.terrain = 'grass';
           }
@@ -6097,6 +6383,21 @@ export class WorldState implements WorldContext {
           if (!isBridge && !isTunnel) {
             t.hasSubwayStation = preservedSubwayStation;
             if (preservedSubwayStation) t.subwayTunnel = true;
+            if (preservedElevatedDeck && !t.elevatedDeck) {
+              t.elevatedDeck = preservedElevatedDeck;
+            }
+          }
+          if (isBridge) {
+            if (activeBridgeGroupId === null) {
+              activeBridgeGroupId = prevBridgeGroupId ?? this.nextId();
+            }
+            t.bridgeKind = this.resolveDefaultBridgeKind(
+              this.activeRoadStyle,
+              chosen.era,
+              t.terrain === 'deep_water',
+              prevBridgeKind ?? this.activeBridgeKind
+            );
+            t.bridgeGroupId = prevBridgeGroupId ?? activeBridgeGroupId;
           }
           t.hasRailCrossing = wasRail || undefined;
           t.hasOverpass = makeOverpass || undefined;
@@ -6190,7 +6491,8 @@ export class WorldState implements WorldContext {
           chosen.gold -= stDef.goldCost;
         }
 
-        const { preservedPipe, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y);
+        const wasCanal = (t.structure === 'canal' || Boolean(t.underCanal)) && t.elevation >= 1;
+        const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
         if (t.terrain === 'forest' && st !== 'lumber_camp') {
           t.terrain = 'grass';
         }
@@ -6201,6 +6503,29 @@ export class WorldState implements WorldContext {
         if (st === 'drawbridge') {
           t.drawbridgeOpen = false;
           t.roadStyle = this.activeRoadStyle || 'cobble';
+          t.bridgeKind = 'drawbridge';
+          t.bridgeGroupId = this.nextId();
+          t.roadDir = inferBridgeAxisDir(this.tiles, t.x, t.y);
+          if (wasCanal) t.underCanal = true;
+        } else if (st === 'rail_bridge') {
+          t.bridgeKind =
+            this.activeBridgeKind && BRIDGE_KIND_DEFS[this.activeBridgeKind]?.allowRail
+              ? this.activeBridgeKind
+              : 'stone_arch';
+          t.bridgeGroupId = this.nextId();
+          t.roadDir = inferBridgeAxisDir(this.tiles, t.x, t.y);
+        }
+        if (
+          preservedElevatedDeck &&
+          !t.elevatedDeck &&
+          (st === 'rail_track' ||
+            st === 'pedestrian_street' ||
+            st === 'canal' ||
+            st === 'roundabout' ||
+            st === 'toll_booth' ||
+            st === 'aqueduct')
+        ) {
+          t.elevatedDeck = preservedElevatedDeck;
         }
         t.isTunnel = isRailTunnel || undefined;
         if (isRailTunnel) {
@@ -6301,6 +6626,7 @@ export class WorldState implements WorldContext {
                 zt.ownerCivId = chosen.id;
                 zt.zone = this.roadAutoZone;
                 zt.zoneDensity = this.activeZoneDensity;
+                this.markTileDirty(nx, ny);
               }
             }
           }
@@ -6661,14 +6987,14 @@ export class WorldState implements WorldContext {
           (structure === 'bridge'
             ? t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated'
               ? 'suspension'
-              : t.roadStyle === 'bus_tram'
+              : t.roadStyle === 'bus_tram' || t.roadStyle === 'avenue_4lane'
                 ? 'steel_truss'
-                : t.roadStyle === 'cobble'
-                  ? 'stone_arch'
-                  : t.roadStyle === 'dirt'
-                    ? 'wooden_trestle'
-                    : undefined
-            : undefined);
+                : t.roadStyle === 'dirt'
+                  ? 'wooden_trestle'
+                  : 'stone_arch'
+            : structure === 'drawbridge'
+              ? 'drawbridge'
+              : undefined);
         return withCanonicalTileShape({
           ...t,
           structure,
@@ -6731,6 +7057,8 @@ export class WorldState implements WorldContext {
               ? t.ruinArtifactSeed
               : undefined,
           excavated: t.excavated ? true : undefined,
+          underCanal: t.underCanal ? true : undefined,
+          breachedGate: t.breachedGate ? true : undefined,
           eventSurgeLoad:
             typeof t.eventSurgeLoad === 'number' && Number.isFinite(t.eventSurgeLoad) && t.eventSurgeLoad > 0
               ? t.eventSurgeLoad
@@ -6994,10 +7322,37 @@ export class WorldState implements WorldContext {
     this.markAllRenderDirty();
 
     let maxId = 100;
-    for (const u of this.units) maxId = Math.max(maxId, u.id + 1);
-    for (const w of this.weather) maxId = Math.max(maxId, w.id + 1);
-    for (const d of this.districts) maxId = Math.max(maxId, d.id + 1);
-    for (const inv of this.invasions) maxId = Math.max(maxId, inv.id + 1);
+    for (const u of this.units) if (Number.isFinite(u.id)) maxId = Math.max(maxId, u.id + 1);
+    for (const w of this.weather) if (Number.isFinite(w.id)) maxId = Math.max(maxId, w.id + 1);
+    for (const d of this.districts) if (Number.isFinite(d.id)) maxId = Math.max(maxId, d.id + 1);
+    for (const inv of this.invasions) if (Number.isFinite(inv.id)) maxId = Math.max(maxId, inv.id + 1);
+    if (this.pendingPeaceOffer && Number.isFinite(this.pendingPeaceOffer.id)) {
+      maxId = Math.max(maxId, this.pendingPeaceOffer.id + 1);
+    }
+    for (const tl of this.transitLines) {
+      const m = /(\d+)$/.exec(tl.id);
+      if (m) maxId = Math.max(maxId, Number(m[1]) + 1);
+    }
+    for (const civ of this.civs) {
+      if (Array.isArray(civ.bonds)) {
+        for (const b of civ.bonds) {
+          const m = /(\d+)$/.exec(b.id);
+          if (m) maxId = Math.max(maxId, Number(m[1]) + 1);
+        }
+      }
+    }
+    for (let y = 0; y < this.tiles.length; y++) {
+      const row = this.tiles[y];
+      for (let x = 0; x < row.length; x++) {
+        const t = row[x];
+        if (typeof t.bridgeGroupId === 'number' && Number.isFinite(t.bridgeGroupId)) {
+          maxId = Math.max(maxId, t.bridgeGroupId + 1);
+        }
+        if (t.tunnelTube && typeof t.tunnelTube.groupId === 'number' && Number.isFinite(t.tunnelTube.groupId)) {
+          maxId = Math.max(maxId, t.tunnelTube.groupId + 1);
+        }
+      }
+    }
     this.entityIdCounter = maxId;
 
     recalculateTerritories(this);
@@ -7179,6 +7534,8 @@ export class WorldState implements WorldContext {
         if (t.floodTimer) setExtra('flt', t.floodTimer);
         if (t.ruinArtifactSeed !== undefined) setExtra('ras', t.ruinArtifactSeed);
         if (t.excavated) setExtra('exv', 1);
+        if (t.underCanal) setExtra('uc', 1);
+        if (t.breachedGate) setExtra('bg2', 1);
         if (t.eventSurgeLoad) setExtra('esl', t.eventSurgeLoad);
 
         const hasExtra = extra !== null ? 1 : 0;
@@ -7395,6 +7752,8 @@ export class WorldState implements WorldContext {
           if (ex.flt !== undefined) t.floodTimer = ex.flt as number;
           if (ex.ras !== undefined) t.ruinArtifactSeed = ex.ras as number;
           if (ex.exv) t.excavated = true;
+          if (ex.uc) t.underCanal = true;
+          if (ex.bg2) t.breachedGate = true;
           if (ex.esl !== undefined) t.eventSurgeLoad = ex.esl as number;
         }
 
@@ -7565,6 +7924,20 @@ export class WorldState implements WorldContext {
       snap.civs.some(
         (c) => c.isAlive && (!c.workforce || !c.demographics || !c.migration || !c.tourism)
       );
+    const totalTiles = MAP_SIZE * MAP_SIZE;
+    const savedRoadCondition = new Float32Array(totalTiles);
+    const savedRetailStock = !needsWave4Hydration ? new Float32Array(totalTiles) : null;
+    for (let y = 0; y < snap.tiles.length; y++) {
+      const row = snap.tiles[y];
+      const base = y * MAP_SIZE;
+      for (let x = 0; x < row.length; x++) {
+        const t = row[x];
+        savedRoadCondition[base + x] = typeof t.roadCondition === 'number' ? t.roadCondition : Number.NaN;
+        if (savedRetailStock) {
+          savedRetailStock[base + x] = typeof t.retailStock === 'number' ? t.retailStock : Number.NaN;
+        }
+      }
+    }
     const world = new WorldState('archipelago_realms', 1, true);
     world.restoreFromSnapshot(snap, true);
     const savedCivState = !needsWave4Hydration
@@ -7578,30 +7951,20 @@ export class WorldState implements WorldContext {
           archaeology: cloneCurationState(c.archaeology),
         }))
       : null;
-    let savedRetailStock: Float32Array | null = null;
-    let savedRoadCondition: Float32Array | null = null;
-    if (!needsWave4Hydration) {
-      const total = MAP_SIZE * MAP_SIZE;
-      savedRetailStock = new Float32Array(total);
-      savedRoadCondition = new Float32Array(total);
-      for (let y = 0; y < world.tiles.length; y++) {
-        const row = world.tiles[y];
-        const base = y * MAP_SIZE;
-        for (let x = 0; x < row.length; x++) {
-          const t = row[x];
-          savedRetailStock[base + x] = t.retailStock === undefined ? Number.NaN : t.retailStock;
-          savedRoadCondition[base + x] = t.roadCondition === undefined ? Number.NaN : t.roadCondition;
-        }
-      }
-    }
     cleanupRedundantRoadBlobs(world, 250);
     let evalReports = evaluateCitySystems(world);
-    const linked = linkDisconnectedRoadIslands(world, undefined, 40);
+    let linked = 0;
+    for (const civ of world.civs) {
+      if (!civ.isAlive || civ.autoBuild === false) continue;
+      const rem = 40 - linked;
+      if (rem <= 0) break;
+      linked += linkDisconnectedRoadIslands(world, civ.id, rem);
+    }
     if (linked > 0) {
       evalReports = evaluateCitySystems(world, { reuseBorders: true });
     }
     world.recalculatePopAndCap();
-    if (savedCivState && savedRetailStock && savedRoadCondition) {
+    if (savedCivState) {
       for (const saved of savedCivState) {
         const civ = world.getCiv(saved.id);
         if (!civ) continue;
@@ -7623,18 +7986,22 @@ export class WorldState implements WorldContext {
           rep.archaeology = civ.archaeology;
         }
       }
-      for (let y = 0; y < world.tiles.length; y++) {
-        const row = world.tiles[y];
-        const base = y * MAP_SIZE;
-        for (let x = 0; x < row.length; x++) {
+    }
+    for (let y = 0; y < world.tiles.length; y++) {
+      const row = world.tiles[y];
+      const snapRow = snap.tiles[y];
+      const base = y * MAP_SIZE;
+      for (let x = 0; x < row.length; x++) {
+        if (savedRetailStock) {
           const rs = savedRetailStock[base + x];
-          const rc = savedRoadCondition[base + x];
           row[x].retailStock = Number.isNaN(rs) ? undefined : rs;
-          if (!Number.isNaN(rc)) {
-            row[x].roadCondition = rc;
-          } else if (linked === 0) {
-            row[x].roadCondition = undefined;
-          }
+        }
+        const rc = savedRoadCondition[base + x];
+        if (!Number.isNaN(rc)) {
+          row[x].roadCondition = rc;
+        } else if (snapRow?.[x]?.structure === row[x].structure) {
+          row[x].roadCondition =
+            row[x].structure === 'road' || isBridgeStructure(row[x].structure) ? 100 : undefined;
         }
       }
     }

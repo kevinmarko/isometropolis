@@ -499,6 +499,8 @@ export interface Tile {
   ruinArtifactSeed?: number;
   excavated?: boolean;
   eventSurgeLoad?: number;
+  underCanal?: boolean;
+  breachedGate?: boolean;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -1470,6 +1472,12 @@ export interface UnitAgent {
   routeDir?: 1 | -1;
   /** Id of the ship this land unit is riding on (computer civ sea invasions, sim/aiNaval.ts). */
   embarkedOn?: number;
+  playerSummoned?: boolean;
+  lastPayoutX?: number;
+  lastPayoutY?: number;
+  cachedPath?: Coord[];
+  cachedPathIdx?: number;
+  cachedGoalKey?: string;
 }
 
 export type WeatherType = 'rain' | 'storm' | 'solar_blessing' | 'tornado';

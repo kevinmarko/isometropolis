@@ -251,9 +251,11 @@ export function evaluateUtilityPeakCrises(
   // (no fuel bill) and the load % below is display-only.
   const overloadMw = Math.max(0, inputs.powerDemand - bufferedPowerCap);
   const hasGeneration = inputs.powerStageActive || inputs.powerPlants > 0;
+  const canSpinPeaking = inputs.powerPlants > 0 && bufferedPowerCap > 0;
+  const billedPeakingMw = Math.min(overloadMw, bufferedPowerCap * 0.38);
   const peakingFuelNeeded =
-    gridCrisesOn && priorityMode === 'emergency_peaking' && hasGeneration && overloadMw > 0
-      ? Math.round(overloadMw * 0.35 + 3.5)
+    gridCrisesOn && priorityMode === 'emergency_peaking' && canSpinPeaking && billedPeakingMw > 0
+      ? Math.round(billedPeakingMw * 0.35 + 3.5)
       : 0;
   const treasuryGold = Number.isFinite(civ.gold) ? civ.gold : 0;
   const peakingActive = peakingFuelNeeded > 0 && treasuryGold >= peakingFuelNeeded;

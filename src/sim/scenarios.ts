@@ -86,6 +86,13 @@ export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): 
         if (t && t.structure === 'none') {
           t.elevation = 3;
           t.terrain = 'mountain';
+          t.zone = 'none';
+          t.zoneDensity = 1;
+          t.lavaAge = 0;
+          if (t.resourceNode !== 'stone' && t.resourceNode !== 'gold_ore') {
+            t.resourceNode = 'none';
+            t.resourceAmount = 0;
+          }
         }
       }
     }
@@ -96,8 +103,14 @@ export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): 
       for (let dx = -2; dx <= 2; dx++) {
         const t = ctx.tiles[vy + dy]?.[vx + dx];
         if (t && t.structure === 'none') {
-          t.terrain = Math.abs(dx) <= 1 && Math.abs(dy) <= 1 ? 'lava' : 'scorched';
+          const isLava = Math.abs(dx) <= 1 && Math.abs(dy) <= 1;
+          t.terrain = isLava ? 'lava' : 'scorched';
           t.elevation = 2;
+          t.lavaAge = isLava ? 12 : 0;
+          t.zone = 'none';
+          t.zoneDensity = 1;
+          t.resourceNode = 'none';
+          t.resourceAmount = 0;
         }
       }
     }

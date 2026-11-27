@@ -408,7 +408,7 @@ export function evaluateTransitLineEconomics(
     : rushPhase === 'midday_freight'
       ? 1.0
       : schedule === 'night_owl'
-        ? 0.85
+        ? 0.55
         : 0.6;
   const peakLoadPct = Math.min(
     100,
@@ -418,8 +418,8 @@ export function evaluateTransitLineEconomics(
 
   const softCap = Math.round(totalCapacity * 0.92);
   const effectiveRiders =
-    overcrowded && unconstrainedRiders > softCap
-      ? softCap + Math.round((unconstrainedRiders - softCap) * 0.2)
+    unconstrainedRiders > softCap
+      ? Math.min(totalCapacity, softCap + Math.round((unconstrainedRiders - softCap) * 0.2))
       : unconstrainedRiders;
 
   const fareTierMult = line.fareTier === 'free' ? 0 : line.fareTier === 'premium' ? 1.5 : 1.0;

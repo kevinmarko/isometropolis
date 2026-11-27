@@ -36,7 +36,7 @@ import { evaluateUtilityPeakCrises, powerPlantCapacityMw } from './gridCrises.ts
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { getDistrictStreetReliefMult } from './transitEconomics.ts';
-import { evaluateNeighborhoods } from './neighborhoods.ts';
+import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
 import { evaluateHazardResilience } from './disasters.ts';
 import { computeSplitTaxGoldPerTick } from './macroFinance.ts';
 import {
@@ -313,6 +313,22 @@ const ORTHO_DIRS: ReadonlyArray<readonly [number, number]> = [
   [0, -1],
 ];
 
+const DIRS_8_X: readonly number[] = [1, -1, 0, 0, 1, 1, -1, -1];
+const DIRS_8_Y: readonly number[] = [0, 0, 1, -1, -1, 1, 1, -1];
+const DIAG_EDGE_BITS: readonly number[] = [0, 0, 0, 0, 1, 2, 4, 8];
+const DIAG_OPP_BITS: readonly number[] = [0, 0, 0, 0, 4, 8, 1, 2];
+
+function hasDiagCorridor(ct: Tile, nt: Tile, d: number): boolean {
+  return (
+    d < 4 ||
+    ((ct.diagEdges ?? 0) & DIAG_EDGE_BITS[d]) !== 0 ||
+    ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) !== 0
+  );
+}
+
+let lastEvaluatedTiles: Tile[][] | null = null;
+const lastWearTickByGrid = new WeakMap<Tile[][], number>();
+
 interface StampKernel {
   dx: Int8Array;
   dy: Int8Array;
@@ -553,12 +569,14 @@ export function findShortestGridPath(
   start: Coord,
   goal: Coord,
   passable: (x: number, y: number) => boolean,
-  maxSteps = 380
+  maxSteps = 380,
+  tilesOpt?: Tile[][] | null
 ): Coord[] | null {
   if (!inBounds(start.x, start.y) || !inBounds(goal.x, goal.y)) return null;
   if (!passable(start.x, start.y) || !passable(goal.x, goal.y)) return null;
   if (start.x === goal.x && start.y === goal.y) return [{ x: start.x, y: start.y }];
 
+  const grid = tilesOpt === undefined ? lastEvaluatedTiles : tilesOpt;
   const startIdx = start.y * MAP_SIZE + start.x;
   const goalIdx = goal.y * MAP_SIZE + goal.x;
 
@@ -576,10 +594,16 @@ export function findShortestGridPath(
       if (curDist >= maxSteps) continue;
       const cx = curIdx % MAP_SIZE;
       const cy = (curIdx / MAP_SIZE) | 0;
-      for (let d = 0; d < 4; d++) {
-        const nx = cx + ORTHO_DIRS[d][0];
-        const ny = cy + ORTHO_DIRS[d][1];
+      const ct = grid ? grid[cy]?.[cx] : undefined;
+      const dirCount = ct ? 8 : 4;
+      for (let d = 0; d < dirCount; d++) {
+        const nx = cx + DIRS_8_X[d];
+        const ny = cy + DIRS_8_Y[d];
         if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
+        if (d >= 4) {
+          const nt = grid![ny]?.[nx];
+          if (!nt || !hasDiagCorridor(ct!, nt, d)) continue;
+        }
         const nIdx = ny * MAP_SIZE + nx;
         if (visited[nIdx] || !passable(nx, ny)) continue;
         visited[nIdx] = 1;
@@ -622,12 +646,21 @@ export function findShortestGridPath(
       if (curDist >= maxSteps) continue;
       const cx = curIdx % MAP_SIZE;
       const cy = (curIdx / MAP_SIZE) | 0;
+      const ct = grid ? grid[cy]?.[cx] : undefined;
+      const dirCount = ct ? 8 : 4;
 
-      for (let d = 0; d < 4; d++) {
-        const nx = cx + ORTHO_DIRS[d][0];
-        const ny = cy + ORTHO_DIRS[d][1];
+      for (let d = 0; d < dirCount; d++) {
+        const nx = cx + DIRS_8_X[d];
+        const ny = cy + DIRS_8_Y[d];
         if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
-        if (curDist + 1 + Math.abs(nx - goal.x) + Math.abs(ny - goal.y) > maxSteps) continue;
+        if (d >= 4) {
+          const nt = grid![ny]?.[nx];
+          if (!nt || !hasDiagCorridor(ct!, nt, d)) continue;
+        }
+        const remBound = ct
+          ? Math.max(Math.abs(nx - goal.x), Math.abs(ny - goal.y))
+          : Math.abs(nx - goal.x) + Math.abs(ny - goal.y);
+        if (curDist + 1 + remBound > maxSteps) continue;
         const nIdx = ny * MAP_SIZE + nx;
         if (PATH_VISITED_STAMP[nIdx] === stamp || !passable(nx, ny)) continue;
         PATH_VISITED_STAMP[nIdx] = stamp;
@@ -663,7 +696,12 @@ function isPavedSlabTile(t: Tile): boolean {
     t.roadStyle !== 'highway_elevated' &&
     !t.diagEdges &&
     !t.manualStopKind &&
-    !t.hasSubwayStation
+    !t.hasSubwayStation &&
+    !t.hasRailCrossing &&
+    !t.isTunnel &&
+    !t.tunnelTube &&
+    !t.hasOverpass &&
+    !t.hasBusStop
   );
 }
 
@@ -675,11 +713,49 @@ export function isTramStopTile(t: Tile | undefined): boolean {
   return Boolean(
     t &&
       t.structure === 'road' &&
+      t.elevation > 0 &&
+      t.terrain !== 'water' &&
+      t.terrain !== 'deep_water' &&
+      t.terrain !== 'lava' &&
       !t.elevatedDeck &&
       !t.tunnelTube &&
       !t.isTunnel &&
       t.roadStyle !== 'highway_elevated'
   );
+}
+
+function isSameBuildingFootprint(pt: Tile, anchor: Coord): boolean {
+  if (pt.x === anchor.x && pt.y === anchor.y) return true;
+  const orig = pt.multiTileOrigin;
+  return orig != null && orig.x === anchor.x && orig.y === anchor.y;
+}
+
+function isBusRouteTilePassable(
+  tiles: Tile[][],
+  dTile: Coord,
+  goal: Coord,
+  px: number,
+  py: number
+): boolean {
+  const pt = tiles[py]?.[px];
+  if (!pt || pt.terrain === 'lava') return false;
+  const isWater = pt.elevation <= 0 || pt.terrain === 'water' || pt.terrain === 'deep_water';
+  if (isWater) {
+    return (
+      pt.structure === 'bridge' ||
+      pt.structure === 'drawbridge' ||
+      pt.elevatedDeck?.kind === 'highway'
+    );
+  }
+  if (isSameBuildingFootprint(pt, dTile) || isSameBuildingFootprint(pt, goal)) return true;
+  if (isRoadPassable(pt) || pt.structure === 'pedestrian_street') return true;
+  if (pt.structure === 'none') {
+    return (
+      Math.abs(px - dTile.x) + Math.abs(py - dTile.y) <= 1 ||
+      Math.abs(px - goal.x) + Math.abs(py - goal.y) <= 1
+    );
+  }
+  return false;
 }
 
 const TRAM_COST_PLAIN = 3;
@@ -698,6 +774,22 @@ function findTramPath(tiles: Tile[][], a: Coord, b: Coord, maxSteps: number): Co
   const startIdx = a.y * MAP_SIZE + a.x;
   const goalIdx = b.y * MAP_SIZE + b.x;
   if (startIdx === goalIdx) return null;
+  const startTile = tiles[a.y]?.[a.x];
+  const goalTile = tiles[b.y]?.[b.x];
+  if (
+    !startTile ||
+    !goalTile ||
+    startTile.elevation <= 0 ||
+    goalTile.elevation <= 0 ||
+    startTile.terrain === 'water' ||
+    startTile.terrain === 'deep_water' ||
+    startTile.terrain === 'lava' ||
+    goalTile.terrain === 'water' ||
+    goalTile.terrain === 'deep_water' ||
+    goalTile.terrain === 'lava'
+  ) {
+    return null;
+  }
   tramStampCounter++;
   if (tramStampCounter >= 0xfffffffe) {
     TRAM_G_STAMP.fill(0);
@@ -1232,7 +1324,7 @@ export function cleanupRedundantRoadBlobs(ctx: WorldContext, maxConversions = 12
     for (const c of candidates) {
       if (converted >= maxConversions) break;
       const t = tiles[c.y][c.x];
-      if (t.structure !== 'road') continue;
+      if (!isPavedSlabTile(t) || t.structure !== 'road') continue;
 
       // Re-verify it is still part of a 2x2 block after earlier removals in this pass
       let stillInQuad = false;
@@ -1868,12 +1960,24 @@ export function getCachedCitySystems(ctx: WorldContext, civId: number): CitySyst
  */
 export function evaluateCitySystems(
   ctx: WorldContext,
-  opts?: { reuseBorders?: boolean; reuseSupplyChain?: boolean; advanceNeighborhoodTick?: boolean }
+  opts?: {
+    reuseBorders?: boolean;
+    reuseSupplyChain?: boolean;
+    advanceNeighborhoodTick?: boolean;
+    skipWearAndStock?: boolean;
+  }
 ): Map<number, CitySystemsReport> {
   const reuseBufs = !evalBuffersInUse;
   evalBuffersInUse = true;
   try {
   const tiles = ctx.tiles;
+  lastEvaluatedTiles = tiles;
+  const allowWearAndStock =
+    !opts?.skipWearAndStock &&
+    (ctx.totalTicks === 0 || lastWearTickByGrid.get(tiles) !== ctx.totalTicks);
+  if (allowWearAndStock && ctx.totalTicks > 0) {
+    lastWearTickByGrid.set(tiles, ctx.totalTicks);
+  }
   // AD9: an el-rail viaduct never meets ground track directly; insert / repair / drop ramps first (only recomputed
   // when the rail / deck topology changed).
   syncElRailRamps(ctx as ElRailRampSyncSource);
@@ -2528,12 +2632,13 @@ export function evaluateCitySystems(
   let rHead = 0;
   while (rHead < roadQueue.length) {
     const cur = roadQueue[rHead++];
-    for (let d = 0; d < 4; d++) {
-      const nx = cur.x + ORTHO_DIRS[d][0];
-      const ny = cur.y + ORTHO_DIRS[d][1];
+    const ct = tiles[cur.y][cur.x];
+    for (let d = 0; d < 8; d++) {
+      const nx = cur.x + DIRS_8_X[d];
+      const ny = cur.y + DIRS_8_Y[d];
       if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
       const nt = tiles[ny][nx];
-      if (nt.roadConnected) continue;
+      if (nt.roadConnected || !hasDiagCorridor(ct, nt, d)) continue;
       if (cur.civId !== null && nt.ownerCivId !== null && nt.ownerCivId !== cur.civId) continue;
       if (isNetworkAnchorTile(nt)) {
         nt.roadConnected = true;
@@ -2681,12 +2786,13 @@ export function evaluateCitySystems(
   while (tHead < transitRoadQueue.length) {
     const cur = transitRoadQueue[tHead++];
     if (cur.dist >= 16) continue;
-    for (let d = 0; d < 4; d++) {
-      const nx = cur.x + ORTHO_DIRS[d][0];
-      const ny = cur.y + ORTHO_DIRS[d][1];
+    const ct = tiles[cur.y][cur.x];
+    for (let d = 0; d < 8; d++) {
+      const nx = cur.x + DIRS_8_X[d];
+      const ny = cur.y + DIRS_8_Y[d];
       if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
       const nt = tiles[ny][nx];
-      if (!isNetworkAnchorTile(nt)) continue;
+      if (!hasDiagCorridor(ct, nt, d) || !isNetworkAnchorTile(nt)) continue;
       if (nt.ownerCivId !== null && nt.ownerCivId !== cur.civId) {
         continue;
       }
@@ -2705,11 +2811,13 @@ export function evaluateCitySystems(
   let wHead = 0;
   while (wHead < waterRoadQueue.length) {
     const cur = waterRoadQueue[wHead++];
-    for (let d = 0; d < 4; d++) {
-      const nx = cur.x + ORTHO_DIRS[d][0];
-      const ny = cur.y + ORTHO_DIRS[d][1];
+    const ct = tiles[cur.y][cur.x];
+    for (let d = 0; d < 8; d++) {
+      const nx = cur.x + DIRS_8_X[d];
+      const ny = cur.y + DIRS_8_Y[d];
       if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
       const nt = tiles[ny][nx];
+      if (!hasDiagCorridor(ct, nt, d)) continue;
       if (!isNetworkAnchorTile(nt) && !hasWaterConduit(nt)) continue;
       if (nt.ownerCivId !== null && nt.ownerCivId !== cur.civId) {
         continue;
@@ -2790,11 +2898,13 @@ export function evaluateCitySystems(
   const drainPowerNetworks = (): void => {
     while (pHead < powerRoadQueue.length) {
       const cur = powerRoadQueue[pHead++];
-      for (let d = 0; d < 4; d++) {
-        const nx = cur.x + ORTHO_DIRS[d][0];
-        const ny = cur.y + ORTHO_DIRS[d][1];
+      const ct = tiles[cur.y][cur.x];
+      for (let d = 0; d < 8; d++) {
+        const nx = cur.x + DIRS_8_X[d];
+        const ny = cur.y + DIRS_8_Y[d];
         if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
         const nt = tiles[ny][nx];
+        if (!hasDiagCorridor(ct, nt, d)) continue;
         if (!isNetworkAnchorTile(nt) && nt.structure !== 'substation') continue;
         if (nt.ownerCivId !== null && nt.ownerCivId !== cur.civId) {
           continue;
@@ -3124,7 +3234,8 @@ export function evaluateCitySystems(
                   pt.tunnelTube?.kind === 'rail')
             );
           },
-          260
+          260,
+          tiles
         );
         if (!tunnelPath) {
           const portalBridgePath = findShortestGridPath(
@@ -3140,7 +3251,8 @@ export function evaluateCitySystems(
                     isRailTile(pt))
               );
             },
-            260
+            260,
+            tiles
           );
           if (portalBridgePath && portalBridgePath.some((p) => tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
             tunnelPath = portalBridgePath;
@@ -3176,7 +3288,8 @@ export function evaluateCitySystems(
           stations[i],
           stations[j],
           (px, py) => isRailTile(tiles[py]?.[px]),
-          340
+          340,
+          tiles
         );
         if (railPath) {
           let elDeckCount = 0;
@@ -3213,7 +3326,8 @@ export function evaluateCitySystems(
             (px === dep.x && py === dep.y) ||
             (px === dst.x && py === dst.y) ||
             isRailTile(tiles[py]?.[px]),
-          340
+          340,
+          tiles
         );
         if (fPath && fPath.length >= 2) {
           transitLines.push({
@@ -3309,14 +3423,9 @@ export function evaluateCitySystems(
         const busPath = findShortestGridPath(
           { x: dTile.x, y: dTile.y },
           goal,
-          (px, py) => {
-            if ((px === dTile.x && py === dTile.y) || (px === goal.x && py === goal.y)) return true;
-            const pt = tiles[py]?.[px];
-            if (!pt) return false;
-            if (isRoadLike(pt.structure) || isNetworkAnchor(pt.structure)) return true;
-            return Math.abs(px - dTile.x) + Math.abs(py - dTile.y) <= 2 || Math.abs(px - goal.x) + Math.abs(py - goal.y) <= 2;
-          },
-          260
+          (px, py) => isBusRouteTilePassable(tiles, dTile, goal, px, py),
+          260,
+          tiles
         );
         if (busPath && busPath.length >= 3) {
           const stops: Coord[] = [];
@@ -3454,7 +3563,8 @@ export function evaluateCitySystems(
             (px === a.x && py === a.y) ||
             (px === b.x && py === b.y) ||
             (isNavigableWater(tiles[py]?.[px]) && !tiles[py]?.[px]?.blockaded),
-          Math.min(180, Math.ceil(d * 2.1) + 16)
+          Math.min(180, Math.ceil(d * 2.1) + 16),
+          null
         );
         if (waterPath && waterPath.length >= 4) {
           transitLines.push({
@@ -3503,7 +3613,8 @@ export function evaluateCitySystems(
               (px === a.x && py === a.y) ||
               (px === b.x && py === b.y) ||
               (isNavigableWater(tiles[py]?.[px]) && !tiles[py]?.[px]?.blockaded),
-            Math.min(180, Math.ceil(d * 2.1) + 16)
+            Math.min(180, Math.ceil(d * 2.1) + 16),
+            null
           );
           if (waterPath && waterPath.length >= 4) {
             transitLines.push({
@@ -3690,7 +3801,8 @@ export function evaluateCitySystems(
         (district?.policies.ecoDistrict ? 6 : 0) +
         (district?.policies.highRiseBan ? 10 : 0) +
         (district?.policies.taxRelief ? 8 : 0) +
-        (district?.specialization === 'agri_food' ? 5 : 0);
+        (district?.specialization === 'agri_food' ? 5 : 0) +
+        (isDistrictRenewalActive(ctx, district) ? 8 : 0);
       const historicBonus = t.historic ? 6 : 0;
       const baseLv = t.elevation === 0 ? 45 : 34 + t.fertility * 0.14;
       const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
@@ -3804,7 +3916,8 @@ export function evaluateCitySystems(
             st === 'pedestrian_street'
           );
         },
-        170
+        170,
+        tiles
       );
       if (!corridor || corridor.length < 3) continue;
       const sharedTransit = Math.min(orig.transit, dst.transit);
@@ -3984,7 +4097,7 @@ export function evaluateCitySystems(
       }
 
       if (t.structure === 'market' || t.structure === 'tavern' || t.structure === 'emporium') {
-        if ((t.transitCoverage ?? 0) >= 80) {
+        if (allowWearAndStock && (t.transitCoverage ?? 0) >= 80) {
           t.retailStock = clamp((t.retailStock ?? 50) + 14, 0, 100);
         }
         acc.retailCount++;

@@ -37,6 +37,16 @@ function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
 }
 
+const hazardKilledUnits = new WeakSet<UnitAgent>();
+
+export function markUnitHazardKilled(u: UnitAgent): void {
+  hazardKilledUnits.add(u);
+}
+
+export function wasUnitHazardKilled(u: UnitAgent): boolean {
+  return hazardKilledUnits.has(u);
+}
+
 export function isMythicBossRole(role: UnitRole): boolean {
   return role === 'dragon' || role === 'behemoth' || role === 'kraken';
 }
@@ -48,7 +58,7 @@ export function isHostileUnit(
 ): boolean {
   if (other.hp <= 0) return false;
   if (isMythicBossRole(other.role) || Boolean(other.isRaider)) {
-    return viewerCivId !== null;
+    return viewerCivId !== null && Boolean(ctx.getCiv(viewerCivId));
   }
   if (viewerCivId === null || other.civId === null || viewerCivId === other.civId) {
     return false;
@@ -236,7 +246,9 @@ export function issueSquadTacticalOrder(
     (() => {
       const a = ctx.getCiv(civId);
       const b = ctx.getCiv(tile.ownerCivId);
-      return Boolean(a && b && (a.relations[b.id] === 'war' || b.relations[a.id] === 'war'));
+      return Boolean(
+        a && b && a.isAlive && b.isAlive && (a.relations[b.id] === 'war' || b.relations[a.id] === 'war')
+      );
     })();
 
   if (isHostileTile) {
@@ -316,7 +328,15 @@ export function issueSquadTacticalOrder(
         ct &&
         ((u.role === 'warship' && isNavigableWater(ct)) ||
           (u.role !== 'warship' &&
-            (ct.elevation > 0 || isRoadPassable(ct) || u.role === 'airship' || u.role === 'avatar')))
+            ((ct.elevation >= 1 &&
+              ct.elevation <= 2 &&
+              ct.terrain !== 'lava' &&
+              ct.structure !== 'canal') ||
+              (isRoadPassable(ct) && !(ct.structure === 'drawbridge' && ct.drawbridgeOpen)) ||
+              ct.isTunnel ||
+              Boolean(ct.tunnelTube) ||
+              u.role === 'airship' ||
+              u.role === 'avatar')))
       ) {
         destX = candX;
         destY = candY;
@@ -406,8 +426,11 @@ export function subjugateVassal(
   vassal.vassalOf = suzerainId;
   suzerain.relations[vassalId] = 'alliance';
   vassal.relations[suzerainId] = 'alliance';
+  if (suzerain.aiRivalry) delete suzerain.aiRivalry.wars[vassalId];
+  if (vassal.aiRivalry) delete vassal.aiRivalry.wars[suzerainId];
 
-  // Sync vassal into suzerain's active external wars
+  const reconciledCivIds = new Set<number>([suzerainId, vassalId]);
+  // Sync vassal into suzerain's active external wars and end third-party wars with suzerain's non-war peers
   for (const other of ctx.civs) {
     if (other.id === suzerainId || other.id === vassalId || !other.isAlive) continue;
     if (suzerain.relations[other.id] === 'war') {
@@ -415,11 +438,26 @@ export function subjugateVassal(
       if (other.id === ctx.chosenCivId && vassalId !== ctx.chosenCivId && !isCrisisEnabled(ctx, 'aiWars')) continue;
       vassal.relations[other.id] = 'war';
       other.relations[vassalId] = 'war';
+    } else if (vassal.relations[other.id] === 'war' || other.relations[vassalId] === 'war') {
+      const nextRel = other.vassalOf === suzerainId ? 'alliance' : 'neutral';
+      vassal.relations[other.id] = nextRel;
+      other.relations[vassalId] = nextRel;
+      reconciledCivIds.add(other.id);
+      if (vassal.aiRivalry) {
+        delete vassal.aiRivalry.wars[other.id];
+        vassal.aiRivalry.truceUntil[other.id] = Math.max(vassal.aiRivalry.truceUntil[other.id] ?? 0, ctx.totalTicks + 60);
+        vassal.aiRivalry.tension[other.id] = Math.min(vassal.aiRivalry.tension[other.id] ?? 0, 20);
+      }
+      if (other.aiRivalry) {
+        delete other.aiRivalry.wars[vassalId];
+        other.aiRivalry.truceUntil[vassalId] = Math.max(other.aiRivalry.truceUntil[vassalId] ?? 0, ctx.totalTicks + 60);
+        other.aiRivalry.tension[vassalId] = Math.min(other.aiRivalry.tension[vassalId] ?? 0, 20);
+      }
     }
   }
 
   for (const u of ctx.units) {
-    if (u.civId === suzerainId || u.civId === vassalId) {
+    if (u.civId !== null && reconciledCivIds.has(u.civId)) {
       if (u.orderType === 'attack_tile' || u.orderType === 'attack_unit') {
         u.orderType = undefined;
         u.orderTargetId = undefined;
@@ -457,6 +495,12 @@ export function annexVassal(
     return { ok: false, message: 'Target realm is not your vassal.' };
   }
 
+  const disembarkFallback = vassal.capital ?? vassal.cities[0] ?? suzerain.capital ?? suzerain.cities[0] ?? null;
+  if (vassal.aiRivalry) {
+    delete vassal.aiRivalry.naval;
+    vassal.aiRivalry.wars = {};
+  }
+
   for (let y = 0; y < MAP_SIZE; y++) {
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = ctx.tiles[y][x];
@@ -468,15 +512,52 @@ export function annexVassal(
         ) {
           unslotArtifactsAtAnchor(ctx, vassalId, t.x, t.y);
         }
-        if (t.structure === 'town_hall') {
+        if (
+          t.structure === 'town_hall' &&
+          t.buildProgress >= 100 &&
+          !suzerain.cities.some((c) => c.x === x && c.y === y)
+        ) {
           suzerain.cities.push({ x, y });
         }
+        ctx.markTileDirty?.(x, y);
       }
     }
   }
   for (const u of ctx.units) {
     if (u.civId === vassalId) {
       u.civId = suzerainId;
+      u.orderType = undefined;
+      u.orderX = undefined;
+      u.orderY = undefined;
+      u.orderTargetId = undefined;
+      if (u.embarkedOn !== undefined) {
+        u.embarkedOn = undefined;
+        if (disembarkFallback) {
+          u.x = disembarkFallback.x + 0.5;
+          u.y = disembarkFallback.y + 0.5;
+          u.tx = u.x;
+          u.ty = u.y;
+        }
+      }
+    }
+  }
+  if (Array.isArray(ctx.districts)) {
+    for (const d of ctx.districts) {
+      if (d.civId === vassalId) {
+        d.civId = suzerainId;
+      }
+    }
+  }
+  if (Array.isArray(ctx.transitLines)) {
+    let transferredLine = false;
+    for (const l of ctx.transitLines) {
+      if (l.civId === vassalId) {
+        l.civId = suzerainId;
+        transferredLine = true;
+      }
+    }
+    if (transferredLine && ctx.transitLinesVersion !== undefined) {
+      ctx.transitLinesVersion++;
     }
   }
   suzerain.gold += Math.round(vassal.gold * 0.65);
@@ -516,6 +597,12 @@ export function stepVassalTributeTick(ctx: WorldContext): void {
         if (other.id === ctx.chosenCivId && civ.id !== ctx.chosenCivId && !isCrisisEnabled(ctx, 'aiWars')) continue;
         civ.relations[other.id] = 'war';
         other.relations[civ.id] = 'war';
+      } else if (suzerain.relations[other.id] !== 'war' && civ.relations[other.id] === 'war') {
+        const nextRel = other.vassalOf === suzerain.id ? 'alliance' : 'neutral';
+        civ.relations[other.id] = nextRel;
+        other.relations[civ.id] = nextRel;
+        if (civ.aiRivalry) delete civ.aiRivalry.wars[other.id];
+        if (other.aiRivalry) delete other.aiRivalry.wars[civ.id];
       }
     }
 
@@ -545,14 +632,17 @@ export function handleStructureDefeatedInCombat(
 
   // Phase 4: Wall / Gate Siege Breach!
   if (t.structure === 'wall' || t.structure === 'gate') {
+    const wasGate = t.structure === 'gate';
     t.structure = 'ruins';
     t.breached = true;
+    t.breachedGate = wasGate ? true : undefined;
     t.excavated = true;
     t.ruinArtifactSeed = undefined;
     t.hp = STRUCTURE_DEFS.ruins.maxHp;
     t.maxHp = STRUCTURE_DEFS.ruins.maxHp;
     t.buildProgress = 100;
     t.hasSubwayStation = false;
+    ctx.markTileDirty?.(x, y);
     ctx.spawnEffect({
       type: 'shockwave',
       x: x + 0.5,
@@ -571,9 +661,10 @@ export function handleStructureDefeatedInCombat(
     return;
   }
 
-  // Phase 2: Intact City Capture & Vassal Capitulation when a Civilization captures a rival Town Hall!
+  // Phase 2: Intact City Capture & Vassal Capitulation when a Civilization captures a completed rival Town Hall!
   if (
     t.structure === 'town_hall' &&
+    t.buildProgress >= 100 &&
     attackerCivId !== null &&
     t.ownerCivId !== null &&
     attackerCivId !== t.ownerCivId
@@ -704,6 +795,59 @@ export function handleStructureDefeatedInCombat(
       if (defender.cities.length === 0) {
         defender.isAlive = false;
         defender.vassalOf = null;
+        if (defender.aiRivalry) {
+          defender.aiRivalry.wars = {};
+        }
+        for (const other of ctx.civs) {
+          if (other.vassalOf === defender.id) {
+            other.vassalOf = null;
+          }
+        }
+        // Clean up remaining ghost territory & active fortifications outside annexR
+        for (let yy = 0; yy < MAP_SIZE; yy++) {
+          for (let xx = 0; xx < MAP_SIZE; xx++) {
+            const ct = ctx.tiles[yy][xx];
+            if (ct.ownerCivId !== defender.id) continue;
+            if (
+              (ct.structure === 'museum' || ct.structure === 'cathedral') &&
+              (!isMultiTile(ct) || isMultiTilePrimary(ct))
+            ) {
+              unslotArtifactsAtAnchor(ctx, defender.id, ct.x, ct.y);
+            }
+            if (ct.structure === 'wonder') {
+              defender.wonderBuilt = false;
+            }
+            ct.blockaded = false;
+            if (
+              ct.structure === 'citadel' ||
+              ct.structure === 'watchtower' ||
+              ct.structure === 'sea_fort' ||
+              ct.structure === 'wall' ||
+              ct.structure === 'gate'
+            ) {
+              const { w: mw, h: mh } = getMultiTileSize(ct);
+              const ox = ct.multiTileOrigin?.x ?? xx;
+              const oy = ct.multiTileOrigin?.y ?? yy;
+              ctx.destroyStructureAt(xx, yy, true);
+              for (let sy = 0; sy < mh; sy++) {
+                for (let sx = 0; sx < mw; sx++) {
+                  const cell = ctx.tiles[oy + sy]?.[ox + sx];
+                  if (cell && cell.ownerCivId === defender.id) {
+                    cell.ownerCivId = null;
+                    ctx.markTileDirty?.(ox + sx, oy + sy);
+                  }
+                }
+              }
+            } else {
+              ct.ownerCivId = null;
+              ctx.markTileDirty?.(xx, yy);
+            }
+          }
+        }
+        if (Array.isArray(ctx.transitLines) && ctx.transitLines.some((l) => l.civId === defender.id)) {
+          ctx.transitLines = ctx.transitLines.filter((l) => l.civId !== defender.id);
+          if (ctx.transitLinesVersion !== undefined) ctx.transitLinesVersion++;
+        }
         recomputeCurationState(ctx, defender, []);
       }
 
@@ -792,6 +936,24 @@ export function handleStructureDefeatedInCombat(
         }
       }
     }
+  }
+
+  if (t.structure === 'drawbridge' && t.underCanal) {
+    t.structure = 'canal';
+    t.hp = STRUCTURE_DEFS.canal.maxHp;
+    t.maxHp = STRUCTURE_DEFS.canal.maxHp;
+    t.buildProgress = 100;
+    t.underCanal = undefined;
+    t.drawbridgeOpen = undefined;
+    t.elevatedDeck = undefined;
+    t.tunnelTube = undefined;
+    t.roadStyle = undefined;
+    t.roadDir = undefined;
+    t.diagEdges = undefined;
+    t.bridgeKind = undefined;
+    t.bridgeGroupId = undefined;
+    ctx.markTileDirty?.(x, y);
+    return;
   }
 
   ctx.destroyStructureAt(x, y, true);
@@ -1327,7 +1489,7 @@ export function findEdgeSpawnForInvasion(
     const t = ctx.tiles[y][x];
     if (t.terrain === 'lava') return;
     if (waterSpawn) {
-      if (t.elevation !== 0 || t.structure === 'bridge') return;
+      if (!isNavigableWater(t)) return;
     } else {
       if (t.elevation <= 0 || t.elevation >= 3 || t.structure === 'wall' || t.structure === 'citadel') return;
     }
@@ -1419,8 +1581,21 @@ export function triggerInvasionEvent(
     attack: number,
     leader = false
   ): UnitAgent => {
-    const sx = Math.max(1.5, Math.min(MAP_SIZE - 1.5, spawn!.x + 0.5 + ox));
-    const sy = Math.max(1.5, Math.min(MAP_SIZE - 1.5, spawn!.y + 0.5 + oy));
+    let sx = Math.max(1.5, Math.min(MAP_SIZE - 1.5, spawn!.x + 0.5 + ox));
+    let sy = Math.max(1.5, Math.min(MAP_SIZE - 1.5, spawn!.y + 0.5 + oy));
+    const st = ctx.tiles[Math.floor(sy)]?.[Math.floor(sx)];
+    if (role === 'warship') {
+      if (!isNavigableWater(st)) {
+        sx = spawn!.x + 0.5;
+        sy = spawn!.y + 0.5;
+      }
+    } else if (
+      role !== 'dragon' &&
+      (!st || st.terrain === 'lava' || st.elevation === 0 || st.elevation >= 3 || st.structure === 'canal')
+    ) {
+      sx = spawn!.x + 0.5;
+      sy = spawn!.y + 0.5;
+    }
     const u = ctx.spawnUnit({
       role,
       civId: null,

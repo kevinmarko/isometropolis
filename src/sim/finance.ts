@@ -47,7 +47,10 @@ export function computeCreditRating(
   sys?: CitySystemsReport
 ): CreditRating {
   const bonds = civ.bonds ?? [];
-  const totalDebt = bonds.reduce((s, b) => s + b.principal + (b.arrears ?? 0) * 2, 0);
+  const totalDebt = bonds.reduce((s, b) => {
+    const remRatio = b.totalTicks > 0 ? Math.max(0, Math.min(1, b.remainingTicks / b.totalTicks)) : 0;
+    return s + b.principal * remRatio + (b.arrears ?? 0) * 2;
+  }, 0);
   const missedTotal = bonds.reduce((s, b) => s + (b.missedPayments ?? 0), 0);
   const taxIncome = sys?.taxGoldPerTick ?? civ.population * 0.1;
   const health = civ.health;
@@ -203,6 +206,17 @@ export function canRefinanceBond(
       reason: `Refinancing requires at least a 2% rate reduction (current ${bond.interestRatePct}%, offered ${newRatePct}%).`,
     };
   }
+  const grossSavings = Number((savingsPerTick * bond.remainingTicks).toFixed(2));
+  if (grossSavings <= closingFeeGold) {
+    return {
+      ok: false,
+      newRatePct,
+      closingFeeGold,
+      newPaymentPerTick,
+      savingsPerTick,
+      reason: `Closing fee (${closingFeeGold}🪙) exceeds remaining interest savings (${grossSavings}🪙).`,
+    };
+  }
   if (!ctx.infiniteMana && civ.gold < closingFeeGold) {
     return {
       ok: false,
@@ -312,6 +326,15 @@ export function tickBondsForCiv(civ: Civilization, sys?: CitySystemsReport): num
     let fullyPaid = true;
     if (scheduled) {
       const due = bond.paymentPerTick;
+      if (civ.gold < due && (civ.reserveFundGold ?? 0) > 0) {
+        const reserveBal = Math.max(0, Number((civ.reserveFundGold ?? 0).toFixed(2)));
+        const need = Number(Math.max(0, due - civ.gold).toFixed(2));
+        const draw = Number(Math.min(reserveBal, need).toFixed(2));
+        if (draw > 0) {
+          civ.reserveFundGold = Math.max(0, Number((reserveBal - draw).toFixed(2)));
+          civ.gold = Number((civ.gold + draw).toFixed(2));
+        }
+      }
       const actualPaid = Math.min(due, Math.max(0, Number(civ.gold.toFixed(2))));
       const shortfall = Number(Math.max(0, due - actualPaid).toFixed(2));
       civ.gold = Math.max(0, Number((civ.gold - actualPaid).toFixed(2)));

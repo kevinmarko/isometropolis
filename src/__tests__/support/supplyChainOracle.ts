@@ -27,16 +27,18 @@ import {
 import { isRoadPassable } from '../../sim/maritime.ts';
 
 const MAX_TILES = MAP_SIZE * MAP_SIZE;
-const LAYER_COUNT = 3; // 0 = Road/Street, 1 = Freight Rail, 2 = Canal/Maritime
+const LAYER_COUNT = 4; // 0 = Surface Road/Street, 1 = Freight Rail, 2 = Canal/Maritime, 3 = Elevated Highway Deck
+const ROAD_LAYER_COUNT = 2; // 0 = Surface Road/Street, 1 = Elevated Highway Deck
 const MAX_NODES = MAX_TILES * LAYER_COUNT;
+const MAX_ROAD_NODES = MAX_TILES * ROAD_LAYER_COUNT;
 
 const INF_COST = 1e9;
 const JAMMED_STEP_COST = 1200;
 const JAMMED_THRESHOLD = 900;
 
 // Reusable module-level typed arrays (zero per-tick GC allocations)
-const ROAD_DIST_BUF = new Float64Array(MAX_TILES);
-const ROAD_STAMP_BUF = new Uint32Array(MAX_TILES);
+const ROAD_DIST_BUF = new Float64Array(MAX_ROAD_NODES);
+const ROAD_STAMP_BUF = new Uint32Array(MAX_ROAD_NODES);
 const MULTI_DIST_BUF = new Float64Array(MAX_NODES);
 const MULTI_STAMP_BUF = new Uint32Array(MAX_NODES);
 const BYPASS_DIST_BUF = new Float64Array(MAX_NODES);
@@ -152,6 +154,8 @@ const DIRS_8: ReadonlyArray<readonly [number, number]> = [
   [-1, 1],
   [-1, -1],
 ];
+const DIAG_BITS: readonly number[] = [0, 0, 0, 0, 1, 2, 4, 8];
+const DIAG_OPP_BITS: readonly number[] = [0, 0, 0, 0, 4, 8, 1, 2];
 
 const ONEWAY_VECS: Record<CardinalDir8, readonly [number, number]> = {
   0: [0, -1],
@@ -252,7 +256,25 @@ export function isJammedFreightArterial(t: Pick<Tile, 'bottleneckDelaySec' | 'tr
 
 function isDriveableFreightTile(t: Tile | undefined): boolean {
   if (!t || t.buildProgress < 80) return false;
-  return isRoadPassable(t) || t.structure === 'pedestrian_street';
+  return (
+    isRoadPassable(t.structure) ||
+    t.tunnelTube?.kind === 'road' ||
+    t.structure === 'pedestrian_street'
+  );
+}
+
+function isHwyRampTile(t: Tile | undefined): boolean {
+  if (!t || t.buildProgress < 80) return false;
+  return t.structure === 'highway_ramp' || t.structure === 'highway_interchange';
+}
+
+function isDeckHwyFreightTile(t: Tile | undefined): boolean {
+  if (!t || t.buildProgress < 80) return false;
+  return (
+    t.elevatedDeck?.kind === 'highway' ||
+    t.structure === 'highway_ramp' ||
+    t.structure === 'highway_interchange'
+  );
 }
 
 function isFreightRailTile(t: Tile | undefined, civId: number): boolean {
@@ -317,13 +339,23 @@ function isMaritimeTransferAnchor(t: Tile | undefined, civId: number): boolean {
   );
 }
 
-function canStepRoadDirection(fromT: Tile, dx: number, dy: number): boolean {
-  const dir =
-    fromT.elevatedDeck?.kind === 'highway'
-      ? fromT.elevatedDeck.roadDir
-      : fromT.roadStyle === 'one_way'
-        ? fromT.roadDir
-        : undefined;
+function canStepRoadDirection(fromT: Tile, dx: number, dy: number, isDeck = false): boolean {
+  let dir: CardinalDir8 | undefined;
+  if (isDeck) {
+    const ed = fromT.elevatedDeck;
+    if (
+      ed &&
+      ed.kind === 'highway' &&
+      !ed.isRamp &&
+      !ed.atGrade &&
+      fromT.structure !== 'highway_ramp' &&
+      fromT.structure !== 'highway_interchange'
+    ) {
+      dir = ed.roadDir;
+    }
+  } else if (fromT.roadStyle === 'one_way') {
+    dir = fromT.roadDir;
+  }
   if (dir === undefined) return true;
   const vec = ONEWAY_VECS[dir];
   return !(dx === -vec[0] && dy === -vec[1]);
@@ -549,8 +581,8 @@ export function evaluateSpatialSupplyChainOracle(
   supplyBuffersInUse = canReuse ? true : supplyBuffersInUse;
 
   try {
-    const roadDist = canReuse ? ROAD_DIST_BUF : new Float64Array(totalTiles);
-    const roadStamp = canReuse ? ROAD_STAMP_BUF : new Uint32Array(totalTiles);
+    const roadDist = canReuse ? ROAD_DIST_BUF : new Float64Array(totalTiles * ROAD_LAYER_COUNT);
+    const roadStamp = canReuse ? ROAD_STAMP_BUF : new Uint32Array(totalTiles * ROAD_LAYER_COUNT);
     const multiDist = canReuse ? MULTI_DIST_BUF : new Float64Array(totalTiles * LAYER_COUNT);
     const multiStamp = canReuse ? MULTI_STAMP_BUF : new Uint32Array(totalTiles * LAYER_COUNT);
     const bypassDist = canReuse ? BYPASS_DIST_BUF : new Float64Array(totalTiles * LAYER_COUNT);
@@ -739,14 +771,23 @@ export function evaluateSpatialSupplyChainOracle(
         ) {
           dedicatedTrackTiles++;
         }
-        // Expand 4-orthogonally across rail tiles + across multi-tile terminal footprints
-        for (let d = 0; d < 4; d++) {
+        // Expand 4-orthogonally + 45° diagEdges across rail tiles & multi-tile terminal footprints
+        const ctDiag = ct.diagEdges ?? 0;
+        for (let d = 0; d < 8; d++) {
           const nx = cx + DIRS_8[d][0];
           const ny = cy + DIRS_8[d][1];
           if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nt = tiles[ny][nx];
+          if (
+            d >= 4 &&
+            (ctDiag & DIAG_BITS[d]) === 0 &&
+            ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) === 0
+          ) {
+            continue;
+          }
           const nIdx = ny * w + nx;
           if (railCompStamp[nIdx] === rCompMark) continue;
-          if (isFreightRailTile(tiles[ny][nx], civId)) {
+          if (isFreightRailTile(nt, civId)) {
             railCompStamp[nIdx] = rCompMark;
             railQueue[tail++] = nIdx;
           }
@@ -783,6 +824,7 @@ export function evaluateSpatialSupplyChainOracle(
       heap.reset();
       const layer1Off = totalTiles;
       const layer2Off = totalTiles * 2;
+      const layer3Off = totalTiles * 3;
 
       const pushNode = (node: number, cost: number): void => {
         const prev = stampArr[node] === st ? distArr[node] : INF_COST;
@@ -804,6 +846,9 @@ export function evaluateSpatialSupplyChainOracle(
             pushNode(rIdx, stepCost);
           } else {
             pushNode(rIdx, stepCost);
+          }
+          if (isHwyRampTile(rt)) {
+            pushNode(layer3Off + rIdx, stepCost);
           }
         }
         collectBuildingLayerAnchors(
@@ -831,31 +876,31 @@ export function evaluateSpatialSupplyChainOracle(
         const curNode = heap.pop();
         const curCost = distArr[curNode];
         if (heap.lastPoppedCost > curCost + 1e-5) continue;
-        const layer = curNode < layer1Off ? 0 : curNode < layer2Off ? 1 : 2;
+        const layer =
+          curNode < layer1Off ? 0 : curNode < layer2Off ? 1 : curNode < layer3Off ? 2 : 3;
         const baseIdx = curNode - layer * totalTiles;
         const cx = baseIdx % w;
         const cy = (baseIdx / w) | 0;
         const ct = tiles[cy][cx];
 
         if (layer === 0) {
-          // Street / Road Layer expansion
+          // Surface Street / Road Layer expansion
+          if (isHwyRampTile(ct)) {
+            pushNode(layer3Off + baseIdx, curCost);
+          }
           const ctDiag = ct.diagEdges ?? 0;
           const dirLim = ctDiag === 0 ? 4 : 8;
           for (let d = 0; d < dirLim; d++) {
             const dx = DIRS_8[d][0];
             const dy = DIRS_8[d][1];
-            if (d >= 4) {
-              const diagBit =
-                dx === 1 && dy === -1 ? 1 : dx === 1 && dy === 1 ? 2 : dx === -1 && dy === 1 ? 4 : 8;
-              if ((ctDiag & diagBit) === 0) continue;
-            }
+            if (d >= 4 && (ctDiag & DIAG_BITS[d]) === 0) continue;
             const nx = cx + dx;
             const ny = cy + dy;
             if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
             const nt = tiles[ny][nx];
             if (nt.ownerCivId !== null && nt.ownerCivId !== civId) continue;
             if (!isDriveableFreightTile(nt)) continue;
-            if (!canStepRoadDirection(ct, dx, dy)) continue;
+            if (!canStepRoadDirection(ct, dx, dy, false)) continue;
             const stepCost = isJammedFreightArterial(nt) ? JAMMED_STEP_COST : 1;
             pushNode(ny * w + nx, curCost + stepCost);
           }
@@ -888,15 +933,23 @@ export function evaluateSpatialSupplyChainOracle(
           }
         } else if (layer === 1) {
           // Layer 1: Congestion-Free Freight Rail expansion
-          for (let d = 0; d < 4; d++) {
+          const ctDiag = ct.diagEdges ?? 0;
+          for (let d = 0; d < 8; d++) {
             const nx = cx + DIRS_8[d][0];
             const ny = cy + DIRS_8[d][1];
             if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
             const nIdx = ny * w + nx;
-            if (activeRail[nIdx]) {
-              pushNode(layer1Off + nIdx, curCost + 0.5);
-            }
             const nt = tiles[ny][nx];
+            if (activeRail[nIdx]) {
+              if (
+                d < 4 ||
+                (ctDiag & DIAG_BITS[d]) !== 0 ||
+                ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) !== 0
+              ) {
+                pushNode(layer1Off + nIdx, curCost + 0.5);
+              }
+            }
+            if (d >= 4) continue;
             if (nt.ownerCivId !== null && nt.ownerCivId !== civId) continue;
             if (isDriveableFreightTile(nt)) {
               const canAlight =
@@ -912,7 +965,7 @@ export function evaluateSpatialSupplyChainOracle(
             const roadStep = isJammedFreightArterial(ct) ? JAMMED_STEP_COST : 1;
             pushNode(baseIdx, curCost + roadStep);
           }
-        } else {
+        } else if (layer === 2) {
           // Layer 2: Congestion-Free Canal & Maritime Barge expansion (bounded to anchor basin + margin)
           const isCanalTile = ct.structure === 'canal' || ct.structure === 'drawbridge';
           if (
@@ -940,6 +993,27 @@ export function evaluateSpatialSupplyChainOracle(
           if (waterAnchor[baseIdx] && isDriveableFreightTile(ct)) {
             const roadStep = isJammedFreightArterial(ct) ? JAMMED_STEP_COST : 1;
             pushNode(baseIdx, curCost + roadStep);
+          }
+        } else {
+          // Layer 3: Elevated Highway Deck expansion
+          if (isHwyRampTile(ct)) {
+            pushNode(baseIdx, curCost);
+          }
+          const ctDiag = ct.diagEdges ?? 0;
+          const dirLim = ctDiag === 0 ? 4 : 8;
+          for (let d = 0; d < dirLim; d++) {
+            const dx = DIRS_8[d][0];
+            const dy = DIRS_8[d][1];
+            if (d >= 4 && (ctDiag & DIAG_BITS[d]) === 0) continue;
+            const nx = cx + dx;
+            const ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const nt = tiles[ny][nx];
+            if (nt.ownerCivId !== null && nt.ownerCivId !== civId) continue;
+            if (!isDeckHwyFreightTile(nt)) continue;
+            if (!canStepRoadDirection(ct, dx, dy, true)) continue;
+            const stepCost = isJammedFreightArterial(nt) ? JAMMED_STEP_COST : 1;
+            pushNode(layer3Off + ny * w + nx, curCost + stepCost);
           }
         }
       }
@@ -998,16 +1072,17 @@ export function evaluateSpatialSupplyChainOracle(
       return best;
     };
 
-    // Road-only Dijkstra (Layer 0 only, no rail, no canals, no warehouse peak buffering)
+    // Road-only Dijkstra (Surface Layer 0 + Elevated Highway Deck via ramps; no rail, no canals, no warehouse buffering)
     const runRoadOnlyDijkstra = (seeds: Tile[]): number => {
       const st = nextStamp(roadStamp);
       heap.reset();
-      const pushRoad = (idx: number, cost: number): void => {
-        const prev = roadStamp[idx] === st ? roadDist[idx] : INF_COST;
+      const deckOff = totalTiles;
+      const pushRoad = (node: number, cost: number): void => {
+        const prev = roadStamp[node] === st ? roadDist[node] : INF_COST;
         if (cost + 1e-6 < prev) {
-          roadStamp[idx] = st;
-          roadDist[idx] = cost;
-          heap.push(idx, cost);
+          roadStamp[node] = st;
+          roadDist[node] = cost;
+          heap.push(node, cost);
         }
       };
 
@@ -1016,36 +1091,42 @@ export function evaluateSpatialSupplyChainOracle(
         for (let ri = 0; ri < scratchRoads.length; ri++) {
           const rIdx = scratchRoads[ri];
           const rt = tiles[(rIdx / w) | 0][rIdx % w];
-          pushRoad(rIdx, isJammedFreightArterial(rt) ? JAMMED_STEP_COST : 1);
+          const stepCost = isJammedFreightArterial(rt) ? JAMMED_STEP_COST : 1;
+          pushRoad(rIdx, stepCost);
+          if (isHwyRampTile(rt)) {
+            pushRoad(deckOff + rIdx, stepCost);
+          }
         }
       }
 
       while (heap.size > 0) {
-        const cur = heap.pop();
-        const curCost = roadDist[cur];
+        const curNode = heap.pop();
+        const curCost = roadDist[curNode];
         if (heap.lastPoppedCost > curCost + 1e-5) continue;
-        const cx = cur % w;
-        const cy = (cur / w) | 0;
+        const isDeck = curNode >= deckOff;
+        const baseIdx = isDeck ? curNode - deckOff : curNode;
+        const cx = baseIdx % w;
+        const cy = (baseIdx / w) | 0;
         const ct = tiles[cy][cx];
+        if (isHwyRampTile(ct)) {
+          pushRoad(isDeck ? baseIdx : deckOff + baseIdx, curCost);
+        }
         const ctDiag = ct.diagEdges ?? 0;
         const dirLim = ctDiag === 0 ? 4 : 8;
+        const layerOff = isDeck ? deckOff : 0;
         for (let d = 0; d < dirLim; d++) {
           const dx = DIRS_8[d][0];
           const dy = DIRS_8[d][1];
-          if (d >= 4) {
-            const diagBit =
-              dx === 1 && dy === -1 ? 1 : dx === 1 && dy === 1 ? 2 : dx === -1 && dy === 1 ? 4 : 8;
-            if ((ctDiag & diagBit) === 0) continue;
-          }
+          if (d >= 4 && (ctDiag & DIAG_BITS[d]) === 0) continue;
           const nx = cx + dx;
           const ny = cy + dy;
           if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
           const nt = tiles[ny][nx];
           if (nt.ownerCivId !== null && nt.ownerCivId !== civId) continue;
-          if (!isDriveableFreightTile(nt)) continue;
-          if (!canStepRoadDirection(ct, dx, dy)) continue;
+          if (isDeck ? !isDeckHwyFreightTile(nt) : !isDriveableFreightTile(nt)) continue;
+          if (!canStepRoadDirection(ct, dx, dy, isDeck)) continue;
           const stepCost = isJammedFreightArterial(nt) ? JAMMED_STEP_COST : 1;
-          pushRoad(ny * w + nx, curCost + stepCost);
+          pushRoad(layerOff + ny * w + nx, curCost + stepCost);
         }
       }
       return st;
@@ -1107,8 +1188,8 @@ export function evaluateSpatialSupplyChainOracle(
     }
 
     // A Warehouse / Freight Depot buffers peak-hour road congestion for its local neighborhood
-    // whenever it has physical supply connectivity (< INF_COST, off-peak restocking) OR when the city
-    // has no blockaded ports cutting off its sole import lifeline.
+    // only when it has physical supply connectivity (< INF_COST, off-peak restocking) to at least one
+    // primary producer or un-blockaded port (unless the city has 0 producers/ports total).
     const activeBufferHubs: Tile[] = [];
     for (let i = 0; i < bufferHubs.length; i++) {
       const hub = bufferHubs[i];
@@ -1120,7 +1201,7 @@ export function evaluateSpatialSupplyChainOracle(
           multiStamp,
           multiProducersStamp
         );
-        if (c < INF_COST || blockadedPorts.length === 0) {
+        if (c < INF_COST) {
           activeBufferHubs.push(hub);
         }
       } else if (blockadedPorts.length === 0) {

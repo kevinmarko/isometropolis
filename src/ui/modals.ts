@@ -1,6 +1,8 @@
 import { TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/dynamic/transitService.ts';
+import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
-import { CitySystemsReport, ORDINANCE_DEFS } from '../sim/citySystems.ts';
+import { CitySystemsReport, ORDINANCE_DEFS, findShortestGridPath } from '../sim/citySystems.ts';
+import { isNavigableWater } from '../sim/maritime.ts';
 import {
   GRID_PRIORITY_DEFS,
   GRID_PRIORITY_ORDER,
@@ -229,6 +231,7 @@ export interface ModalsDependencies {
   focusTile: (coord: Coord) => void;
   selectTool?: (tool: ToolId) => void;
   onStateMutated: (announcement?: string, sound?: 'click' | 'place' | 'blessing' | 'thunder' | 'era' | 'roar') => void;
+  onUiFeedback?: (announcement?: string, sound?: 'click' | 'alert') => void;
   saveToLocalStorage: () => void;
   loadFromLocalStorage: () => boolean;
   /** Wall-clock seconds per world tick at the current sim speed, or null while paused (peace-offer countdown). */
@@ -330,7 +333,7 @@ export class ModalsController {
       dialog.addEventListener('command', (event) => {
         if ((event as { command?: string }).command === 'show-modal') {
           renderFn();
-          this.deps.onStateMutated(undefined, 'click');
+          this.deps.onUiFeedback?.(undefined, 'click');
         }
       });
     }
@@ -412,47 +415,165 @@ export class ModalsController {
       }
 
       if (op === 'auto-line') {
+        const modeMinEra: Record<TransitMode, EraId> = {
+          bus: 2,
+          tram: 2,
+          ferry: 2,
+          rail: 2,
+          freight_rail: 2,
+          metro: 3,
+          el_rail: 3,
+        };
+        if (!state.infiniteMana && chosen.era < 2) {
+          const msg = `Custom transit lines unlock in ${ERA_DEFS[2].name}.`;
+          if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
+          else this.deps.onStateMutated(msg, 'click');
+          return;
+        }
         const hubs: Coord[] = [];
         const candidates: Coord[] = [];
         for (let y = 0; y < MAP_SIZE; y++) {
           for (let x = 0; x < MAP_SIZE; x++) {
             const t = state.tiles[y][x];
-            if (t.ownerCivId !== chosen.id) continue;
+            if (t.ownerCivId !== chosen.id || t.buildProgress < 100) continue;
+            if (t.multiTileOrigin && (t.multiTileOrigin.x !== x || t.multiTileOrigin.y !== y)) continue;
             if (
               t.structure === 'transit_depot' ||
               t.structure === 'train_station' ||
               t.structure === 'grand_central' ||
               t.structure === 'metro_station' ||
+              t.structure === 'transit_portal' ||
               t.structure === 'ferry_terminal' ||
+              t.structure === 'dock' ||
               t.structure === 'freight_depot' ||
+              t.hasSubwayStation ||
               t.manualStopKind
             ) {
               hubs.push({ x, y });
-            } else if (t.structure === 'road' && candidates.length < 4 && Math.hypot(x - (chosen.capital?.x ?? x), y - (chosen.capital?.y ?? y)) >= 4) {
+            } else if (
+              t.structure === 'road' &&
+              candidates.length < 8 &&
+              Math.hypot(x - (chosen.capital?.x ?? x), y - (chosen.capital?.y ?? y)) >= 4
+            ) {
               candidates.push({ x, y });
             }
           }
         }
-        const a = hubs[0] ?? chosen.capital;
-        const b = hubs.find((h) => a && Math.hypot(h.x - a.x, h.y - a.y) >= 3) ?? candidates[0];
-        if (a && b) {
-          const bt = state.tiles[b.y]?.[b.x];
+
+        const isWaterHub = (st: string | undefined) => st === 'ferry_terminal' || st === 'dock';
+        const isRailHub = (st: string | undefined) =>
+          st === 'train_station' || st === 'grand_central' || st === 'freight_depot' || st === 'transit_portal';
+        const isMetroHub = (t: (typeof state.tiles)[number][number] | undefined) =>
+          Boolean(t && (t.structure === 'metro_station' || t.structure === 'transit_portal' || t.hasSubwayStation));
+
+        const inferModesForPair = (a: Coord, b: Coord): TransitMode[] => {
           const at = state.tiles[a.y]?.[a.x];
-          const mode: TransitMode =
-            bt?.structure === 'freight_depot' || at?.structure === 'freight_depot'
-              ? 'freight_rail'
-              : bt?.structure === 'train_station' || bt?.structure === 'grand_central'
-                ? 'rail'
-                : bt?.manualStopKind === 'tram' || at?.manualStopKind === 'tram'
-                  ? 'tram'
-                  : bt?.structure === 'metro_station'
-                    ? 'metro'
-                    : 'bus';
-          if (state.createTransitLine({ civId: chosen.id, mode, from: a, to: b })) {
-            this.renderCityHall();
-            this.deps.onStateMutated(`Created custom ${mode.toUpperCase()} line.`, 'place');
+          const bt = state.tiles[b.y]?.[b.x];
+          const modes: TransitMode[] = [];
+          if (isWaterHub(at?.structure) && isWaterHub(bt?.structure)) {
+            modes.push('ferry');
+          }
+          if (
+            (at?.structure === 'freight_depot' || bt?.structure === 'freight_depot') &&
+            (isRailHub(at?.structure) || at?.structure === 'rail_track') &&
+            (isRailHub(bt?.structure) || bt?.structure === 'rail_track')
+          ) {
+            modes.push('freight_rail');
+          }
+          if (isRailHub(at?.structure) && isRailHub(bt?.structure)) {
+            modes.push('rail');
+          }
+          if (isMetroHub(at) && isMetroHub(bt)) {
+            modes.push('metro');
+          }
+          if (at?.manualStopKind === 'tram' || bt?.manualStopKind === 'tram') {
+            modes.push('tram');
+          }
+          if (!isWaterHub(at?.structure) && !isWaterHub(bt?.structure)) {
+            modes.push('bus');
+          }
+          return modes;
+        };
+
+        const isDuplicateLine = (a: Coord, b: Coord, mode: TransitMode): boolean =>
+          state.transitLines.some(
+            (l) =>
+              l.civId === chosen.id &&
+              l.mode === mode &&
+              ((l.from.x === a.x && l.from.y === a.y && l.to.x === b.x && l.to.y === b.y) ||
+                (l.from.x === b.x && l.from.y === b.y && l.to.x === a.x && l.to.y === a.y))
+          );
+
+        const isReachable = (a: Coord, b: Coord, mode: TransitMode): boolean => {
+          const path = findShortestGridPath(
+            a,
+            b,
+            (px, py) => {
+              if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
+              const pt = state.tiles[py]?.[px];
+              if (!pt) return false;
+              if (mode === 'ferry') return isNavigableWater(pt);
+              if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
+                return Boolean(
+                  pt.structure === 'rail_track' ||
+                    pt.structure === 'rail_bridge' ||
+                    pt.structure === 'train_station' ||
+                    pt.structure === 'grand_central' ||
+                    pt.structure === 'freight_depot' ||
+                    pt.structure === 'transit_portal' ||
+                    pt.elevatedDeck?.kind === 'el_rail'
+                );
+              }
+              if (mode === 'metro') {
+                return Boolean(
+                  pt.subwayTunnel ||
+                    pt.hasSubwayStation ||
+                    pt.structure === 'metro_station' ||
+                    pt.structure === 'transit_portal'
+                );
+              }
+              return Boolean(
+                pt.structure === 'road' ||
+                  pt.structure === 'bridge' ||
+                  pt.structure === 'drawbridge' ||
+                  pt.structure === 'roundabout' ||
+                  pt.structure === 'toll_booth' ||
+                  pt.structure === 'transit_depot' ||
+                  pt.structure === 'town_hall'
+              );
+            },
+            200
+          );
+          return Boolean(path && path.length >= 2);
+        };
+
+        const pool: Coord[] = [...hubs];
+        if (chosen.capital && !pool.some((p) => p.x === chosen.capital!.x && p.y === chosen.capital!.y)) {
+          pool.push(chosen.capital);
+        }
+        for (const c of candidates) pool.push(c);
+
+        for (let i = 0; i < pool.length; i++) {
+          for (let j = i + 1; j < pool.length; j++) {
+            const a = pool[i];
+            const b = pool[j];
+            if (Math.hypot(b.x - a.x, b.y - a.y) < 3) continue;
+            for (const mode of inferModesForPair(a, b)) {
+              if (!state.infiniteMana && chosen.era < modeMinEra[mode]) continue;
+              if (isDuplicateLine(a, b, mode)) continue;
+              if (!isReachable(a, b, mode)) continue;
+              if (state.createTransitLine({ civId: chosen.id, mode, from: a, to: b })) {
+                this.renderCityHall();
+                this.deps.onStateMutated(`Created custom ${mode.toUpperCase()} line.`, 'place');
+                return;
+              }
+            }
           }
         }
+
+        const failMsg = 'No unlinked transit hubs with a connected corridor or waterway found.';
+        if (this.deps.onUiFeedback) this.deps.onUiFeedback(failMsg, 'alert');
+        else this.deps.onStateMutated(failMsg, 'click');
         return;
       }
 
@@ -765,11 +886,27 @@ export class ModalsController {
           this.dilemmaDialog?.returnValue ||
           '';
         const dilemmaId = this.activeDilemmaId;
-        if (!dilemmaId || !choiceId) return;
-        this.activeDilemmaId = null;
+        if (!dilemmaId) return;
         const state = this.deps.getState();
+        if (!choiceId) {
+          event.preventDefault?.();
+          return;
+        }
         if (state.resolveCivicDilemma(dilemmaId, choiceId)) {
+          this.activeDilemmaId = null;
           this.deps.onStateMutated('Civic dilemma resolved!', 'blessing');
+          return;
+        }
+        event.preventDefault?.();
+        const pending = state.activeDilemma ?? state.pendingDilemmas.find((d) => d.id === dilemmaId) ?? null;
+        if (pending) {
+          this.activeDilemmaId = pending.id;
+          this.renderDilemmaContent(pending);
+          const msg = 'Cannot afford that option right now — treasury or Faith changed. Choose an available decree.';
+          if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
+          else this.deps.onStateMutated(msg, 'click');
+        } else {
+          this.activeDilemmaId = null;
         }
       });
 
@@ -778,12 +915,23 @@ export class ModalsController {
         const choiceId = this.dilemmaDialog.returnValue ?? '';
         const dilemmaId = this.activeDilemmaId;
         this.dilemmaDialog.returnValue = '';
-        this.activeDilemmaId = null;
-        if (!dilemmaId || !choiceId) return;
+        if (!dilemmaId) return;
         const state = this.deps.getState();
-        if (state.resolveCivicDilemma(dilemmaId, choiceId)) {
+        if (choiceId && state.resolveCivicDilemma(dilemmaId, choiceId)) {
+          this.activeDilemmaId = null;
           this.deps.onStateMutated('Civic dilemma resolved!', 'blessing');
+          return;
         }
+        const pending = state.activeDilemma;
+        if (pending && pending.id === dilemmaId) {
+          this.renderDilemmaContent(pending);
+          this.dilemmaDialog.showModal();
+          const msg = 'Council dilemma still requires a decision — options refreshed for current treasury and Faith.';
+          if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
+          else this.deps.onStateMutated(msg, 'click');
+          return;
+        }
+        this.activeDilemmaId = null;
       });
     }
   }
@@ -900,10 +1048,15 @@ export class ModalsController {
     return Boolean(this.dilemmaDialog?.open || this.activeDilemmaId !== null);
   }
 
-  public openDilemma(dilemma: CivicDilemma): void {
-    if (!this.dilemmaDialog || !this.dilemmaTitle || !this.dilemmaDesc || !this.dilemmaChoices) return;
-    if (this.dilemmaDialog.open || this.activeDilemmaId !== null || document.querySelector('dialog[open]')) return;
-    this.activeDilemmaId = dilemma.id;
+  public resetTransientModals(): void {
+    this.activeDilemmaId = null;
+    this.stopPeaceCountdown();
+    if (this.dilemmaDialog?.open) this.dilemmaDialog.close('');
+    if (this.peaceDialog?.open) this.peaceDialog.close('');
+  }
+
+  private renderDilemmaContent(dilemma: CivicDilemma): void {
+    if (!this.dilemmaTitle || !this.dilemmaDesc || !this.dilemmaChoices) return;
     const crisisPrefix = dilemma.isCrisis
       ? dilemma.severity === 'urgent'
         ? '🚨 URGENT COUNCIL CRISIS · '
@@ -960,6 +1113,13 @@ export class ModalsController {
         </button>`;
       })
       .join('');
+  }
+
+  public openDilemma(dilemma: CivicDilemma): void {
+    if (!this.dilemmaDialog || !this.dilemmaTitle || !this.dilemmaDesc || !this.dilemmaChoices) return;
+    if (this.dilemmaDialog.open || this.activeDilemmaId !== null || document.querySelector('dialog[open]')) return;
+    this.activeDilemmaId = dilemma.id;
+    this.renderDilemmaContent(dilemma);
     this.dilemmaDialog.returnValue = '';
     this.dilemmaDialog.showModal();
   }
@@ -2407,6 +2567,17 @@ export class ModalsController {
         const compBadge = civComp
           ? ` · Rank #${civComp.rank} (${civComp.tourismSharePct}% Visitors · Tax ${civ.taxRate ?? 9}%)`
           : '';
+        const peaceRefused =
+          !isChosen &&
+          !state.infiniteMana &&
+          rel === 'war' &&
+          civ.isAlive &&
+          civ.vassalOf !== chosen.id &&
+          state.pendingPeaceOffer?.fromCivId !== civ.id &&
+          !aiAcceptsPeaceOffer(state, civ, chosen, 0);
+        const peaceTooltip = peaceRefused
+          ? 'Enemy refuses unilateral peace — send a Cultural Envoy, Diplomatic Gift, or turn the tide of battle'
+          : 'Sign bilateral neutrality';
         return `<section class="modal-section">
           <div class="advisor-top">
             <div>
@@ -2438,7 +2609,7 @@ export class ModalsController {
                   <span class="insp-k">Treaty:</span>
                   <button type="button" class="${rel === 'alliance' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="alliance" title="Requires ${ALLIANCE_TRUST_REQ}+ Trust &amp; 25⚡ Faith">Alliance</button>
                   <button type="button" class="${rel === 'trade' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="trade" title="Requires ${TRADE_PACT_TRUST_REQ}+ Trust &amp; no Embargo">Trade Pact</button>
-                  <button type="button" class="${rel === 'neutral' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="neutral">Peace</button>
+                  <button type="button" class="${rel === 'neutral' ? 'primary-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="neutral" ${peaceRefused ? 'disabled aria-disabled="true"' : ''} title="${esc(peaceTooltip)}">Peace</button>
                   <button type="button" class="${rel === 'war' ? 'danger-action-btn' : 'secondary-btn'}" data-diplo-civ="${civ.id}" data-diplo-rel="war">Rivalry War</button>
                 </div>
                 <div class="diplo-row">
@@ -2723,7 +2894,28 @@ export class ModalsController {
       btn.addEventListener('click', () => {
         const otherId = Number(btn.dataset.diploCiv);
         const rel = btn.dataset.diploRel as RelationState;
-        const curRel = state.getChosenCiv().relations[otherId] ?? 'neutral';
+        const chosenNow = state.getChosenCiv();
+        const targetCiv = state.getCiv(otherId);
+        const curRel = chosenNow.relations[otherId] ?? 'neutral';
+        if (rel === 'neutral' && curRel === 'war') {
+          if (state.pendingPeaceOffer?.fromCivId === otherId && state.acceptPeaceOffer()) {
+            this.deps.onStateMutated('Peace signed.', 'blessing');
+            this.renderPantheon();
+            return;
+          }
+          if (
+            !state.infiniteMana &&
+            targetCiv?.isAlive &&
+            targetCiv.vassalOf !== chosenNow.id &&
+            !aiAcceptsPeaceOffer(state, targetCiv, chosenNow, 0)
+          ) {
+            const msg = 'Enemy refuses unilateral peace — send a Cultural Envoy, Diplomatic Gift, or turn the tide of battle';
+            if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
+            else this.deps.onStateMutated(msg, 'click');
+            this.renderPantheon();
+            return;
+          }
+        }
         if (!state.infiniteMana && rel === 'alliance' && curRel !== 'alliance') {
           const res = state.executeDiplomacyAction(otherId, 'alliance');
           this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
@@ -2735,7 +2927,7 @@ export class ModalsController {
           return;
         }
         if (!state.infiniteMana && rel === 'trade' && curRel !== 'trade') {
-          const st = getStandingWith(state.getChosenCiv(), otherId);
+          const st = getStandingWith(chosenNow, otherId);
           if (st.embargoActive) {
             this.deps.onStateMutated('Lift the rival Tariff Embargo (scrub border smog or send a Cultural Envoy) before trading!', 'click');
             return;
@@ -2880,7 +3072,7 @@ export class ModalsController {
       </div>`;
     }).join('');
 
-    const canAdvance = chosen.era <= 2;
+    const canAdvance = chosen.isAlive && chosen.era <= 2;
     this.agesBody.innerHTML = `
       <div class="ord-row">
         <div>
@@ -2890,7 +3082,7 @@ export class ModalsController {
         ${
           canAdvance
             ? `<button type="button" id="btn-grant-epiphany" class="primary-btn">Grant Divine Epiphany (Advance Age · 40 ⚡)</button>`
-            : `<span class="era-badge">Pinnacle Reached!</span>`
+            : `<span class="era-badge">${chosen.isAlive ? 'Pinnacle Reached!' : 'Realm Fallen'}</span>`
         }
       </div>
       ${cards}
@@ -2912,12 +3104,26 @@ export class ModalsController {
     });
 
     document.getElementById('btn-grant-epiphany')?.addEventListener('click', () => {
-      if (!state.spendFaith(40)) {
-        this.deps.onStateMutated('Need 40 Faith (or enable Inf. Mana) to grant Divine Epiphany!');
+      const liveState = this.deps.getState();
+      const liveChosen = liveState.getChosenCiv();
+      if (!liveChosen.isAlive || liveChosen.era >= 3) {
+        this.renderAges();
+        const msg = !liveChosen.isAlive
+          ? `${liveChosen.name} has fallen and cannot advance.`
+          : `${liveChosen.name} has already reached ${ERA_DEFS[3].name}!`;
+        if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
+        else this.deps.onStateMutated(msg, 'click');
         return;
       }
-      if (state.grantEpiphany(chosen.id)) {
-        this.deps.onStateMutated(`${chosen.name} advanced to ${ERA_DEFS[chosen.era].name}!`, 'era');
+      if (!liveState.infiniteMana && liveState.faith < 40) {
+        const msg = 'Need 40 Faith (or enable Inf. Mana) to grant Divine Epiphany!';
+        if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
+        else this.deps.onStateMutated(msg, 'click');
+        return;
+      }
+      if (liveState.grantEpiphany(liveChosen.id)) {
+        liveState.spendFaith(40);
+        this.deps.onStateMutated(`${liveChosen.name} advanced to ${ERA_DEFS[liveChosen.era].name}!`, 'era');
         this.renderAges();
       }
     });

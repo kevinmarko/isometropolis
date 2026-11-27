@@ -347,7 +347,12 @@ function isOwnPort(t: Tile | undefined, civId: number): boolean {
 
 /** A stretch of coast a fleet may still set out from: the civ's own land or free land, passable on foot. */
 function isCoastSite(t: Tile | undefined, civId: number): boolean {
-  return Boolean(t && (t.ownerCivId === civId || t.ownerCivId === null) && t.elevation >= 1 && isPassableLandTile(t));
+  return Boolean(
+    t &&
+      (t.ownerCivId === civId || t.ownerCivId === null) &&
+      (t.elevation === 1 || t.elevation === 2) &&
+      isPassableLandTile(t)
+  );
 }
 
 /** Navigable water next to a port (orthogonal first, then within 2 tiles), or null. */
@@ -401,7 +406,7 @@ function findLanding(
       const ld = landField.dist[y * MAP_SIZE + x];
       if (ld < 0 || ld > cfg.maxLandingRouteDist) continue;
       const t = ctx.tiles[y][x];
-      if (t.structure !== 'none' || t.elevation < 1 || !isPassableLandTile(t)) continue;
+      if (t.structure !== 'none' || (t.elevation !== 1 && t.elevation !== 2) || !isPassableLandTile(t)) continue;
       for (const [dx, dy] of N4) {
         const wd = waterFromPort.dist[(y + dy) * MAP_SIZE + (x + dx)];
         if (wd < 0 || wd > cfg.maxSeaRouteTiles) continue;
@@ -442,7 +447,13 @@ function coastSites(ctx: WorldContext, civ: Civilization): LaunchSite[] {
     for (let x = 1; x < MAP_SIZE - 1; x++) {
       const t = row[x];
       const own = t.ownerCivId === civ.id;
-      if ((!own && t.ownerCivId !== null) || t.elevation < 1 || (t.structure !== 'none' && t.structure !== 'road')) continue;
+      if (
+        (!own && t.ownerCivId !== null) ||
+        (t.elevation !== 1 && t.elevation !== 2) ||
+        (t.structure !== 'none' && t.structure !== 'road')
+      ) {
+        continue;
+      }
       if (!own && !nearOwnTown(civ, x, y)) continue; // free coast only counts near the civ's towns
       if (!isPassableLandTile(t)) continue;
       for (const [dx, dy] of N4) {

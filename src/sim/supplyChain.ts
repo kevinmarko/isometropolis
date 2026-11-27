@@ -21,16 +21,18 @@ import { isRoadPassable } from './maritime.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 
 const MAX_TILES = MAP_SIZE * MAP_SIZE;
-const LAYER_COUNT = 3; // 0 = Road/Street, 1 = Freight Rail, 2 = Canal/Maritime
+const LAYER_COUNT = 4; // 0 = Surface Road/Street, 1 = Freight Rail, 2 = Canal/Maritime, 3 = Elevated Highway Deck
+const ROAD_LAYER_COUNT = 2; // 0 = Surface Road/Street, 1 = Elevated Highway Deck
 const MAX_NODES = MAX_TILES * LAYER_COUNT;
+const MAX_ROAD_NODES = MAX_TILES * ROAD_LAYER_COUNT;
 
 const INF_COST = 1e9;
 const JAMMED_STEP_COST = 1200;
 const JAMMED_THRESHOLD = 900;
 
 // Reusable module-level typed arrays (zero per-tick GC allocations)
-const ROAD_DIST_BUF = new Float64Array(MAX_TILES);
-const ROAD_STAMP_BUF = new Uint32Array(MAX_TILES);
+const ROAD_DIST_BUF = new Float64Array(MAX_ROAD_NODES);
+const ROAD_STAMP_BUF = new Uint32Array(MAX_ROAD_NODES);
 const MULTI_DIST_BUF = new Float64Array(MAX_NODES);
 const MULTI_STAMP_BUF = new Uint32Array(MAX_NODES);
 const BYPASS_DIST_BUF = new Float64Array(MAX_NODES);
@@ -144,6 +146,7 @@ const DIR_X: readonly number[] = [1, -1, 0, 0, 1, 1, -1, -1];
 const DIR_Y: readonly number[] = [0, 0, 1, -1, -1, 1, 1, -1];
 // `Tile.diagEdges` bit that allows each diagonal step (index = direction).
 const DIAG_BITS: readonly number[] = [0, 0, 0, 0, 1, 2, 4, 8];
+const DIAG_OPP_BITS: readonly number[] = [0, 0, 0, 0, 4, 8, 1, 2];
 
 const ONEWAY_VECS: Record<CardinalDir8, readonly [number, number]> = {
   0: [0, -1],
@@ -242,9 +245,34 @@ export function isJammedFreightArterial(t: Pick<Tile, 'bottleneckDelaySec' | 'tr
   return (t.bottleneckDelaySec ?? 0) >= 22 || (t.trafficLoad ?? 0) >= 82;
 }
 
-function isDriveableFreightTile(t: Tile | undefined): boolean {
+function isSurfaceFreightTile(t: Tile | undefined): boolean {
   if (!t || t.buildProgress < 80) return false;
-  return isRoadPassable(t) || t.structure === 'pedestrian_street';
+  return (
+    isRoadPassable(t.structure) ||
+    t.tunnelTube?.kind === 'road' ||
+    t.structure === 'pedestrian_street'
+  );
+}
+
+function isHwyRampTile(t: Tile | undefined): boolean {
+  if (!t || t.buildProgress < 80) return false;
+  return t.structure === 'highway_ramp' || t.structure === 'highway_interchange';
+}
+
+function isDeckHwyFreightTile(t: Tile | undefined): boolean {
+  if (!t || t.buildProgress < 80) return false;
+  return (
+    t.elevatedDeck?.kind === 'highway' ||
+    t.structure === 'highway_ramp' ||
+    t.structure === 'highway_interchange'
+  );
+}
+
+function getDeckOneWayDir(ct: Tile): CardinalDir8 | undefined {
+  const ed = ct.elevatedDeck;
+  if (!ed || ed.kind !== 'highway' || ed.isRamp || ed.atGrade) return undefined;
+  if (ct.structure === 'highway_ramp' || ct.structure === 'highway_interchange') return undefined;
+  return ed.roadDir;
 }
 
 function isFreightRailTile(t: Tile | undefined, civId: number): boolean {
@@ -321,20 +349,24 @@ function areBuildingsDirectlyAdjacent(a: Tile, b: Tile): boolean {
 // Nothing they read (structure, owner, build progress, decks, traffic, terrain, blockade) changes during a call: the
 // only tile writes are `stockout`, `retailStock` and `landValue`.
 const F_OWNER_OK = 1; // ownerCivId is null or this civ
-const F_DRIVE = 2; // isDriveableFreightTile
+const F_DRIVE = 2; // isSurfaceFreightTile (ground street/road/ramp/interchange/road-tunnel)
 const F_JAM = 4; // isJammedFreightArterial
 const F_BARGE = 8; // isMaritimeBargePassable(t, civId)
 const F_TERM = 16; // isRailTerminalStructure(t.structure)
 const F_CLEAN_TRACK = 32; // rail_track without a level crossing
+const F_DECK_HWY = 64; // elevated highway deck (or ramp/interchange)
+const F_RAMP = 128; // highway_ramp or highway_interchange connecting Layer 0 <-> Layer 3
 
 function computeTileFlags(t: Tile, civId: number): number {
   let f = 0;
   if (t.ownerCivId === null || t.ownerCivId === civId) f |= F_OWNER_OK;
-  if (isDriveableFreightTile(t)) f |= F_DRIVE;
+  if (isSurfaceFreightTile(t)) f |= F_DRIVE;
   if (isJammedFreightArterial(t)) f |= F_JAM;
   if (isMaritimeBargePassable(t, civId)) f |= F_BARGE;
   if (isRailTerminalStructure(t.structure)) f |= F_TERM;
   if (t.structure === 'rail_track' && !t.hasRailCrossing) f |= F_CLEAN_TRACK;
+  if (isDeckHwyFreightTile(t)) f |= F_DECK_HWY;
+  if (isHwyRampTile(t)) f |= F_RAMP;
   return f;
 }
 
@@ -447,8 +479,9 @@ class SupplyChainScratch {
       this.heap = SHARED_HEAP;
     } else {
       const nodes = totalTiles * LAYER_COUNT;
-      this.roadDist = new Float64Array(totalTiles);
-      this.roadStamp = new Uint32Array(totalTiles);
+      const roadNodes = totalTiles * ROAD_LAYER_COUNT;
+      this.roadDist = new Float64Array(roadNodes);
+      this.roadStamp = new Uint32Array(roadNodes);
       this.multiDist = new Float64Array(nodes);
       this.multiStamp = new Uint32Array(nodes);
       this.bypassDist = new Float64Array(nodes);
@@ -657,14 +690,19 @@ class SupplyChainScratch {
     heap.reset();
     const layer1Off = totalTiles;
     const layer2Off = totalTiles * 2;
+    const layer3Off = totalTiles * 3;
 
     for (let si = 0; si < seeds.length; si++) {
       const b = seeds[si];
       this.collectBuildingRoadAccessIndices(b, scratchRoads);
       for (let ri = 0; ri < scratchRoads.length; ri++) {
         const rIdx = scratchRoads[ri];
-        const stepCost = (this.flags[rIdx] & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
+        const rf = this.flags[rIdx];
+        const stepCost = (rf & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
         relaxNode(distArr, stampArr, st, heap, rIdx, stepCost);
+        if ((rf & F_RAMP) !== 0) {
+          relaxNode(distArr, stampArr, st, heap, layer3Off + rIdx, stepCost);
+        }
       }
       this.collectBuildingLayerAnchors(b, scratchRail, scratchWater);
       for (let i = 0; i < scratchRail.length; i++) {
@@ -682,23 +720,22 @@ class SupplyChainScratch {
       if (heap.lastPoppedCost >= stopAtCost) break;
       const curCost = distArr[curNode];
       if (heap.lastPoppedCost > curCost + 1e-5) continue;
-      const layer = curNode < layer1Off ? 0 : curNode < layer2Off ? 1 : 2;
+      const layer =
+        curNode < layer1Off ? 0 : curNode < layer2Off ? 1 : curNode < layer3Off ? 2 : 3;
       const baseIdx = curNode - layer * totalTiles;
       const cy = (baseIdx / w) | 0;
       const cx = baseIdx - cy * w;
       const ct = tiles[cy][cx];
 
       if (layer === 0) {
-        // Street / Road Layer expansion
+        // Surface Street / Road Layer expansion
         const ctFlags = this.fl(baseIdx, ct);
+        if ((ctFlags & F_RAMP) !== 0) {
+          relaxNode(distArr, stampArr, st, heap, layer3Off + baseIdx, curCost);
+        }
         const ctDiag = ct.diagEdges ?? 0;
         const dirLim = ctDiag === 0 ? 4 : 8;
-        const oneWayDir =
-          ct.elevatedDeck?.kind === 'highway'
-            ? ct.elevatedDeck.roadDir
-            : ct.roadStyle === 'one_way'
-              ? ct.roadDir
-              : undefined;
+        const oneWayDir = ct.roadStyle === 'one_way' ? ct.roadDir : undefined;
         let backX = 2;
         let backY = 2;
         if (oneWayDir !== undefined) {
@@ -754,15 +791,24 @@ class SupplyChainScratch {
         const ctFlags = this.fl(baseIdx, ct);
         const ctTerm = (ctFlags & F_TERM) !== 0;
         const ctCleanTrack = (ctFlags & F_CLEAN_TRACK) !== 0;
-        for (let d = 0; d < 4; d++) {
+        const ctDiag = ct.diagEdges ?? 0;
+        for (let d = 0; d < 8; d++) {
           const nx = cx + DIR_X[d];
           const ny = cy + DIR_Y[d];
           if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
           const nIdx = ny * w + nx;
+          const nt = tiles[ny][nx];
           if (activeRail[nIdx]) {
-            relaxNode(distArr, stampArr, st, heap, layer1Off + nIdx, curCost + 0.5);
+            if (
+              d < 4 ||
+              (ctDiag & DIAG_BITS[d]) !== 0 ||
+              ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) !== 0
+            ) {
+              relaxNode(distArr, stampArr, st, heap, layer1Off + nIdx, curCost + 0.5);
+            }
           }
-          const nf = this.fl(nIdx, tiles[ny][nx]);
+          if (d >= 4) continue;
+          const nf = this.fl(nIdx, nt);
           if ((nf & F_OWNER_OK) === 0) continue;
           if ((nf & F_DRIVE) !== 0) {
             const nJammed = (nf & F_JAM) !== 0;
@@ -776,7 +822,7 @@ class SupplyChainScratch {
           const roadStep = (ctFlags & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
           relaxNode(distArr, stampArr, st, heap, baseIdx, curCost + roadStep);
         }
-      } else {
+      } else if (layer === 2) {
         // Layer 2: Congestion-Free Canal & Maritime Barge expansion (bounded to anchor basin + margin)
         const isCanalTile = ct.structure === 'canal' || ct.structure === 'drawbridge';
         if (!isCanalTile && (cx < waterMinX || cx > waterMaxX || cy < waterMinY || cy > waterMaxY)) {
@@ -803,6 +849,36 @@ class SupplyChainScratch {
             const roadStep = (ctFlags & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
             relaxNode(distArr, stampArr, st, heap, baseIdx, curCost + roadStep);
           }
+        }
+      } else {
+        // Layer 3: Elevated Highway Deck expansion (enters/exits surface roads strictly via highway_ramp / highway_interchange)
+        const ctFlags = this.fl(baseIdx, ct);
+        if ((ctFlags & F_RAMP) !== 0) {
+          relaxNode(distArr, stampArr, st, heap, baseIdx, curCost);
+        }
+        const ctDiag = ct.diagEdges ?? 0;
+        const dirLim = ctDiag === 0 ? 4 : 8;
+        const oneWayDir = getDeckOneWayDir(ct);
+        let backX = 2;
+        let backY = 2;
+        if (oneWayDir !== undefined) {
+          const vec = ONEWAY_VECS[oneWayDir];
+          backX = -vec[0];
+          backY = -vec[1];
+        }
+        for (let d = 0; d < dirLim; d++) {
+          if (d >= 4 && (ctDiag & DIAG_BITS[d]) === 0) continue;
+          const dx = DIR_X[d];
+          const dy = DIR_Y[d];
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nIdx = ny * w + nx;
+          const nf = this.fl(nIdx, tiles[ny][nx]);
+          if ((nf & F_OWNER_OK) === 0 || (nf & F_DECK_HWY) === 0) continue;
+          if (dx === backX && dy === backY) continue;
+          const stepCost = (nf & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
+          relaxNode(distArr, stampArr, st, heap, layer3Off + nIdx, curCost + stepCost);
         }
       }
     }
@@ -881,35 +957,46 @@ class SupplyChainScratch {
     );
   }
 
-  /** Road-only Dijkstra (Layer 0 only, no rail, no canals, no warehouse peak buffering). */
+  /** Road-only Dijkstra (Surface Layer 0 + Elevated Highway Deck via ramps; no rail, no canals, no warehouse buffering). */
   runRoadOnlyDijkstra(seeds: Tile[]): number {
-    const { roadDist, roadStamp, tiles, w, h, heap, scratchRoads } = this;
+    const { roadDist, roadStamp, tiles, w, h, totalTiles, heap, scratchRoads } = this;
     const st = nextStamp(roadStamp);
     heap.reset();
+    const deckOff = totalTiles;
 
     for (let si = 0; si < seeds.length; si++) {
       this.collectBuildingRoadAccessIndices(seeds[si], scratchRoads);
       for (let ri = 0; ri < scratchRoads.length; ri++) {
         const rIdx = scratchRoads[ri];
-        relaxNode(roadDist, roadStamp, st, heap, rIdx, (this.flags[rIdx] & F_JAM) !== 0 ? JAMMED_STEP_COST : 1);
+        const rf = this.flags[rIdx];
+        const stepCost = (rf & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
+        relaxNode(roadDist, roadStamp, st, heap, rIdx, stepCost);
+        if ((rf & F_RAMP) !== 0) {
+          relaxNode(roadDist, roadStamp, st, heap, deckOff + rIdx, stepCost);
+        }
       }
     }
 
     while (heap.size > 0) {
-      const cur = heap.pop();
-      const curCost = roadDist[cur];
+      const curNode = heap.pop();
+      const curCost = roadDist[curNode];
       if (heap.lastPoppedCost > curCost + 1e-5) continue;
-      const cy = (cur / w) | 0;
-      const cx = cur - cy * w;
+      const isDeck = curNode >= deckOff;
+      const baseIdx = isDeck ? curNode - deckOff : curNode;
+      const cy = (baseIdx / w) | 0;
+      const cx = baseIdx - cy * w;
       const ct = tiles[cy][cx];
+      const ctFlags = this.fl(baseIdx, ct);
+      if ((ctFlags & F_RAMP) !== 0) {
+        relaxNode(roadDist, roadStamp, st, heap, isDeck ? baseIdx : deckOff + baseIdx, curCost);
+      }
       const ctDiag = ct.diagEdges ?? 0;
       const dirLim = ctDiag === 0 ? 4 : 8;
-      const oneWayDir =
-        ct.elevatedDeck?.kind === 'highway'
-          ? ct.elevatedDeck.roadDir
-          : ct.roadStyle === 'one_way'
-            ? ct.roadDir
-            : undefined;
+      const oneWayDir = isDeck
+        ? getDeckOneWayDir(ct)
+        : ct.roadStyle === 'one_way'
+          ? ct.roadDir
+          : undefined;
       let backX = 2;
       let backY = 2;
       if (oneWayDir !== undefined) {
@@ -917,6 +1004,8 @@ class SupplyChainScratch {
         backX = -vec[0];
         backY = -vec[1];
       }
+      const reqBit = isDeck ? F_DECK_HWY : F_DRIVE;
+      const layerOff = isDeck ? deckOff : 0;
       for (let d = 0; d < dirLim; d++) {
         if (d >= 4 && (ctDiag & DIAG_BITS[d]) === 0) continue;
         const dx = DIR_X[d];
@@ -926,10 +1015,10 @@ class SupplyChainScratch {
         if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
         const nIdx = ny * w + nx;
         const nf = this.fl(nIdx, tiles[ny][nx]);
-        if ((nf & F_OWNER_OK) === 0 || (nf & F_DRIVE) === 0) continue;
+        if ((nf & F_OWNER_OK) === 0 || (nf & reqBit) === 0) continue;
         if (dx === backX && dy === backY) continue;
         const stepCost = (nf & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
-        relaxNode(roadDist, roadStamp, st, heap, nIdx, curCost + stepCost);
+        relaxNode(roadDist, roadStamp, st, heap, layerOff + nIdx, curCost + stepCost);
       }
     }
     return st;
@@ -1096,14 +1185,23 @@ class SupplyChainScratch {
         ) {
           dedicatedTrackTiles++;
         }
-        // Expand 4-orthogonally across rail tiles + across multi-tile terminal footprints
-        for (let d = 0; d < 4; d++) {
+        // Expand 4-orthogonally + 45° diagEdges across rail tiles & multi-tile terminal footprints
+        const ctDiag = ct.diagEdges ?? 0;
+        for (let d = 0; d < 8; d++) {
           const nx = cx + DIR_X[d];
           const ny = cy + DIR_Y[d];
           if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nt = tiles[ny][nx];
+          if (
+            d >= 4 &&
+            (ctDiag & DIAG_BITS[d]) === 0 &&
+            ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) === 0
+          ) {
+            continue;
+          }
           const nIdx = ny * w + nx;
           if (railCompStamp[nIdx] === rCompMark) continue;
-          if (isFreightRailTile(tiles[ny][nx], civId)) {
+          if (isFreightRailTile(nt, civId)) {
             railCompStamp[nIdx] = rCompMark;
             railQueue[tail++] = nIdx;
           }
@@ -1160,28 +1258,29 @@ class SupplyChainScratch {
     for (let i = 0; i < trueProcessors.length; i++) primaryProducers.push(trueProcessors[i]);
 
     // A Warehouse / Freight Depot buffers peak-hour road congestion for its local neighborhood
-    // whenever it has physical supply connectivity (< INF_COST, off-peak restocking) OR when the city
-    // has no blockaded ports cutting off its sole import lifeline. With no blockaded port every hub is
-    // active, so the producer search behind the connectivity check only runs when a port is blockaded.
+    // only when it has physical supply connectivity (< INF_COST, off-peak restocking) to at least one
+    // primary producer or un-blockaded port (unless the city has 0 producers/ports total).
     const activeBufferHubs = this.activeBufferHubs;
     let multiProducersStamp = 0;
-    if (blockadedPorts.length === 0) {
-      for (let i = 0; i < bufferHubs.length; i++) activeBufferHubs.push(bufferHubs[i]);
-    } else if (primaryProducers.length > 0 && bufferHubs.length > 0) {
-      multiProducersStamp = this.runMultiModalDijkstra(primaryProducers, this.multiDist, this.multiStamp);
-      for (let i = 0; i < bufferHubs.length; i++) {
-        const hub = bufferHubs[i];
-        const c = this.queryMultiCostToBuilding(
-          hub,
-          primaryProducers,
-          this.multiDist,
-          this.multiStamp,
-          multiProducersStamp
-        );
-        if (c < INF_COST) {
-          activeBufferHubs.push(hub);
+    if (primaryProducers.length > 0) {
+      if (bufferHubs.length > 0) {
+        multiProducersStamp = this.runMultiModalDijkstra(primaryProducers, this.multiDist, this.multiStamp);
+        for (let i = 0; i < bufferHubs.length; i++) {
+          const hub = bufferHubs[i];
+          const c = this.queryMultiCostToBuilding(
+            hub,
+            primaryProducers,
+            this.multiDist,
+            this.multiStamp,
+            multiProducersStamp
+          );
+          if (c < INF_COST) {
+            activeBufferHubs.push(hub);
+          }
         }
       }
+    } else if (blockadedPorts.length === 0) {
+      for (let i = 0; i < bufferHubs.length; i++) activeBufferHubs.push(bufferHubs[i]);
     }
 
     const fullSupplySeeds = this.fullSupplySeeds;

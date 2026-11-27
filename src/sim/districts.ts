@@ -185,7 +185,7 @@ export function ensureActiveDistrict(ctx: WorldContext, civ: Civilization): City
     if (found) return found;
   }
   const existingForCiv = ctx.districts.filter((d) => d.civId === civ.id);
-  if (existingForCiv.length > 0 && ctx.activeDistrictId === null) {
+  if (existingForCiv.length > 0) {
     ctx.activeDistrictId = existingForCiv[0].id;
     return existingForCiv[0];
   }

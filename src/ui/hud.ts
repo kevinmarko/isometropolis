@@ -483,7 +483,9 @@ export class HudView {
       this.currentSearchEra = state.infiniteMana ? MAX_ERA : state.getChosenCiv().era;
     }
     const buttons = document.querySelectorAll<HTMLButtonElement>('#build-toolbar button[data-tool]');
-    let activeCat: string = getSmartCategoryForTool(tool);
+    const canonicalCat: string = getSmartCategoryForTool(tool);
+    let activeCat: string = canonicalCat;
+    let matchedCanonicalFlyout = false;
     for (const btn of buttons) {
       const isMatch = btn.dataset.tool === tool;
       btn.setAttribute('aria-pressed', String(isMatch));
@@ -498,7 +500,13 @@ export class HudView {
         const flyout =
           typeof btn.closest === 'function' ? btn.closest<HTMLElement>('.rail-flyout') : null;
         if (flyout?.id.startsWith('flyout-')) {
-          activeCat = flyout.id.replace('flyout-', '');
+          const flyoutCat = flyout.id.replace('flyout-', '');
+          if (flyoutCat === canonicalCat) {
+            activeCat = flyoutCat;
+            matchedCanonicalFlyout = true;
+          } else if (!matchedCanonicalFlyout && !canonicalCat) {
+            activeCat = flyoutCat;
+          }
         }
       }
     }

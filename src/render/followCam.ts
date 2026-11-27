@@ -26,6 +26,15 @@ export function groundPointUnder(x: number, y: number, z: number, rot: number): 
 }
 import { prettyKind, isPedestrianKind } from '../render3d/dynamicPicker.ts';
 
+export function esc(s: string): string {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /** A procedural (renderer-owned) car / pedestrian being followed; tracked frame to frame by `tracker`. */
 export interface ProceduralFollowTarget {
   kind: string;
@@ -252,7 +261,7 @@ export class FollowCamController {
       return {
         title: `${walker ? '🚶' : '🚗'} ${prettyKind(p.kind)}`,
         html: `
-          <div>Grid: <strong>(${gx}, ${gy})</strong>${district ? ` · Ward: <strong>${district.name}</strong>` : ''}</div>
+          <div>Grid: <strong>(${gx}, ${gy})</strong>${district ? ` · Ward: <strong>${esc(district.name)}</strong>` : ''}</div>
           <div>Speed: <strong>${p.speed.toFixed(1)} tiles/s</strong> · Following for <strong>${Math.floor(p.ageSec)}s</strong></div>
           ${t ? `<div>Traffic: <strong>${t.trafficLoad ?? 0}%</strong> · Noise: <strong>${t.noiseLevel ?? 0} dB</strong></div>` : ''}
         `,
@@ -277,11 +286,11 @@ export class FollowCamController {
       return {
         title: `🎥 ${label} #${u.id}`,
         html: `
-          <div>Realm: <strong>${civ?.name ?? 'Wild'}</strong> · State: <strong>${u.state}</strong></div>
-          <div>Grid: <strong>(${gx}, ${gy})</strong>${district ? ` · Ward: <strong>${district.name}</strong>` : ''}</div>
+          <div>Realm: <strong>${esc(civ?.name ?? 'Wild')}</strong> · State: <strong>${esc(u.state)}</strong></div>
+          <div>Grid: <strong>(${gx}, ${gy})</strong>${district ? ` · Ward: <strong>${esc(district.name)}</strong>` : ''}</div>
           <div>Dest: <strong>(${Math.floor(u.tx)}, ${Math.floor(u.ty)})</strong> · Rem: <strong>${dist} tiles</strong></div>
           ${t ? `<div>Traffic: <strong>${t.trafficLoad ?? 0}%</strong> · Cond: <strong>${t.roadCondition ?? 100}%</strong> · Noise: <strong>${t.noiseLevel ?? 0} dB</strong></div>` : ''}
-          ${line ? `<div>Route: <strong>${line.name ?? line.mode.toUpperCase()}</strong> (${line.riders} riders)</div>` : ''}
+          ${line ? `<div>Route: <strong>${esc(line.name ?? line.mode.toUpperCase())}</strong> (${line.riders} riders)</div>` : ''}
         `,
       };
     }
@@ -291,7 +300,7 @@ export class FollowCamController {
     return {
       title: `🎥 ${line?.name ?? 'Transit Corridor'}`,
       html: line
-        ? `<div>Mode: <strong>${line.mode.toUpperCase()}</strong> · Riders: <strong>${line.riders}</strong> · Fleet: <strong>${line.fleetSize ?? 1}</strong></div>`
+        ? `<div>Mode: <strong>${esc(line.mode.toUpperCase())}</strong> · Riders: <strong>${line.riders}</strong> · Fleet: <strong>${line.fleetSize ?? 1}</strong></div>`
         : '<div>Transit line inactive.</div>',
     };
   }

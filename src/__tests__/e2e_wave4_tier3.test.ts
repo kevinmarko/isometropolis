@@ -510,8 +510,10 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
     seedCompletedLot(world, 1, 50, roadY - 1, 'university', { era: 3 });
     seedCompletedLot(world, 1, 51, roadY - 1, 'university', { era: 3 });
     seedCompletedLot(world, 1, 52, roadY - 1, 'park', { era: 3 });
-    seedCompletedLot(world, 1, 53, roadY - 1, 'office_tower', { era: 3 });
-    seedCompletedLot(world, 1, 54, roadY - 1, 'spaceport', { era: 3 });
+    seedCompletedLot(world, 1, 47, roadY + 1, 'office_tower', { era: 3 });
+    seedCompletedLot(world, 1, 50, roadY + 1, 'office_tower', { era: 3 });
+    seedCompletedLot(world, 1, 53, roadY - 2, 'office_tower', { era: 3 });
+    seedCompletedLot(world, 1, 55, roadY - 1, 'spaceport', { era: 3 });
 
     const r2 = setupCityHub(world, 2, 110, 35, {
       era: 3,

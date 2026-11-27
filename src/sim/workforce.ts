@@ -1218,10 +1218,50 @@ export function stepWorkforceAndMigrationTick(
     }
   }
 
-  // Sync updated reports into systemsByCiv so downstream diplomacy/UI sees identical state
+  // Sync updated reports & staffing bottlenecks into systemsByCiv so downstream diplomacy/UI sees identical state
   for (const civ of aliveCivs) {
+    const wf = civ.workforce;
+    if (wf) {
+      const pool = Math.max(0, wf.laborers + wf.artisans + wf.scholarsEngineers);
+      wf.artisanSharePct = pool > 0 ? Math.round((wf.artisans / pool) * 100) : 0;
+      wf.scholarSharePct = pool > 0 ? Math.round((wf.scholarsEngineers / pool) * 100) : 0;
+      civ.educationLevel = clamp(
+        Math.round(15 + wf.artisanSharePct * 0.45 + wf.scholarSharePct * 0.95),
+        10,
+        100
+      );
+      const reqScholarsArr = wf.staffingBottlenecks.map((b) => b.requiredScholars);
+      const reqArtisansArr = wf.staffingBottlenecks.map((b) => b.requiredArtisans);
+      const totalReqS = reqScholarsArr.reduce((s, n) => s + n, 0);
+      const totalReqA = reqArtisansArr.reduce((s, n) => s + n, 0);
+      const hasHigh = totalReqS + totalReqA > 0;
+      const sFulfill = totalReqS > 0 ? Math.min(1, wf.scholarsEngineers / totalReqS) : 1;
+      const aFulfill = totalReqA > 0 ? Math.min(1, wf.artisans / totalReqA) : 1;
+      const shortage = hasHigh && (wf.scholarsEngineers < totalReqS || wf.artisans < totalReqA);
+      const minFloor = relaxedMigration ? 0.85 : 0.25;
+      const rawMult = hasHigh
+        ? Number(clamp(minFloor + (1 - minFloor) * (sFulfill * 0.7 + aFulfill * 0.3), minFloor, 1.0).toFixed(2))
+        : 1;
+      const globalMult = shortage ? Math.min(0.99, rawMult) : rawMult;
+      const assignedSArr = apportionPool(reqScholarsArr, wf.scholarsEngineers);
+      const assignedAArr = apportionPool(reqArtisansArr, wf.artisans);
+      wf.highEraStaffingMult = globalMult;
+      wf.staffingBottlenecks = wf.staffingBottlenecks.map((b, idx) => {
+        const ratio = b.buildingCount > 0 ? globalMult : 1;
+        const asgS = assignedSArr[idx];
+        const asgA = assignedAArr[idx];
+        return {
+          ...b,
+          assignedScholars: asgS,
+          assignedArtisans: asgA,
+          staffingRatio: ratio,
+          bottlenecked: b.buildingCount > 0 && (asgS < b.requiredScholars || asgA < b.requiredArtisans || ratio < 1),
+        };
+      });
+    }
     const sys = systemsByCiv.get(civ.id);
     if (sys) {
+      sys.educationLevel = civ.educationLevel;
       sys.workforce = getCivActiveWorkforce(civ);
       sys.workforceTiers = civ.workforce;
       sys.demographics = civ.demographics;

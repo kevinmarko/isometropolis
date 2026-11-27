@@ -11,12 +11,16 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
  * Normals are reconstructed from depth in the GTAO shader (NORMAL_VECTOR_TYPE 0).
  */
 export class SharedDepthGTAOPass extends GTAOPass {
+  private readonly placeholderDepth: THREE.DepthTexture;
+
   constructor(scene: THREE.Scene, camera: THREE.Camera, width: number, height: number) {
     super(scene, camera, width, height);
+    const initialDepth = this.depthTexture;
     // Switch to "no normal texture": depth supplied per frame, normals derived from depth.
-    const placeholder = new THREE.DepthTexture(1, 1);
-    this.setGBuffer(placeholder, undefined as unknown as THREE.Texture);
-    // The self-owned G-buffer target is no longer used; free its GPU memory.
+    this.placeholderDepth = new THREE.DepthTexture(1, 1);
+    this.setGBuffer(this.placeholderDepth, undefined as unknown as THREE.Texture);
+    // The self-owned G-buffer target (and its initial depth texture) is no longer used; free its GPU memory.
+    initialDepth?.dispose();
     (this as unknown as { normalRenderTarget: THREE.WebGLRenderTarget }).normalRenderTarget.dispose();
   }
 
@@ -33,6 +37,13 @@ export class SharedDepthGTAOPass extends GTAOPass {
     this.gtaoMaterial.uniforms.tDepth.value = depth;
     this.pdMaterial.uniforms.tDepth.value = depth;
     super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.placeholderDepth.dispose();
+    this.gtaoMaterial.dispose();
+    (this as unknown as { blendMaterial?: THREE.Material }).blendMaterial?.dispose();
   }
 }
 
