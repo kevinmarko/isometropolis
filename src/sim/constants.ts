@@ -1834,6 +1834,15 @@ export function overpassAxis(t: Tile | undefined): 'NS' | 'EW' | null {
   return null;
 }
 
+/**
+ * An expressway overpass dragged diagonally (odd roadDir). The highway runs on its diagonal arms over the street or rail,
+ * which uses the orthogonal arms underneath. overpassAxis is null for these.
+ */
+export function isDiagonalOverpass(t: Tile | undefined): boolean {
+  if (!t || !t.hasOverpass || t.structure !== 'road' || t.roadStyle !== 'highway' || t.isTunnel || t.tunnelTube) return false;
+  return t.roadDir === 1 || t.roadDir === 3 || t.roadDir === 5 || t.roadDir === 7;
+}
+
 export function hasSubwayStation(
   t: { structure: StructureType; buildProgress: number; hasSubwayStation?: boolean } | undefined
 ): boolean {

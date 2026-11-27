@@ -7,7 +7,7 @@
  * and join without seams. Loop ramps may bank (inner edge lower) via per-frame `bank`.
  */
 import { CardinalDir8, Tile } from '../../types.ts';
-import { isMultiTilePrimary, overpassAxis } from '../../sim/constants.ts';
+import { isMultiTilePrimary } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { RAIL_HEAD_Y, RAIL_WIRE_H, railEdgeFactor } from './railGeom.ts';
 import { emitCatenaryPortal, emitDoubleTrackAlong } from './railTrack.ts';
@@ -15,14 +15,10 @@ import { HIGHWAY_DECK_H, groundHeightAt, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
 import { emitConifer } from '../vegetation3d.ts';
 import {
-  OVERPASS_RAMP,
   computeRoadTileTopology,
   getCloverleafPaths,
   getRampHeightAt,
   getRoadDeckHeightAt,
-  isSpannedOverpass,
-  overpassLiftAt,
-  surfaceRoadYAt,
 } from './splines.ts';
 import { emitSlopedCurb } from './surfaceRoads.ts';
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
@@ -1117,55 +1113,5 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
   for (const off of atGrade ? [-0.62, 0.62] : w >= 4 ? [-0.82, 0.82] : [-1.1, 1.1]) {
     const [lx, lz] = toWorld(0, off);
     emitMedianLamp(ctx, lx, (atGrade ? deckYAt(lx, lz) : upperY) + 0.07, lz, fU.nx, fU.nz);
-  }
-}
-
-/**
- * Expressway overpass: the highway's deck stays level over the street or rail crossing this tile and eases back to
- * grade across each approach tile (overpassLiftAt), on a bent each side of the cross road. Only for tiles
- * isSpannedOverpass accepts; the cross road under it is drawn by emitOverpassUnderpass / the rail track kit.
- */
-export function emitOverpassDeck(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
-  const { tiles, mesh } = ctx;
-  const axis = overpassAxis(t);
-  if (!axis) return;
-  const ns = axis === 'NS';
-  // How far the deck reaches past this tile on side s: nothing towards another overpass (it draws its own tile),
-  // the middle of a one-tile gap before the next span, or the whole ramp
-  const reach = (s: -1 | 1): number => {
-    const nx = tx + (ns ? 0 : s);
-    const ny = ty + (ns ? s : 0);
-    if (overpassAxis(tiles[ny]?.[nx]) === axis) return 0;
-    const fx = nx + (ns ? 0 : s);
-    const fy = ny + (ns ? s : 0);
-    return overpassAxis(tiles[fy]?.[fx]) === axis && isSpannedOverpass(tiles, fx, fy) ? 0.5 : OVERPASS_RAMP;
-  };
-  const a = -reach(-1);
-  const b = 1 + reach(1);
-  const pts: V3[] = [];
-  const steps = Math.max(2, Math.round((b - a) / 0.08));
-  for (let i = 0; i <= steps; i++) {
-    const u = a + ((b - a) * i) / steps;
-    // Sample a hair inside the span so the ends read the approach tile, not the tile beyond
-    const su = Math.min(b - 1e-4, Math.max(a + 1e-4, u));
-    const wx = ns ? tx + 0.5 : tx + su;
-    const wz = ns ? ty + su : ty + 0.5;
-    pts.push([wx, surfaceRoadYAt(mesh, tiles, wx, wz) + overpassLiftAt(tiles, wx, wz) + 0.004, wz]);
-  }
-  const F = buildDeckFrames(pts);
-  emitHighwayDeck(ctx.batches.solid, ctx.batches.ground, F, {
-    ...HWY2,
-    width: 0.94,
-    depth: 0.07,
-    capStart: false,
-    capEnd: false,
-  });
-  // A bent at each edge of the tile, clear of the cross road
-  const f = F[Math.floor(F.length / 2)];
-  for (const u of [0.02, 0.98]) {
-    const wx = ns ? tx + 0.5 : tx + u;
-    const wz = ns ? ty + u : ty + 0.5;
-    const deckBot = surfaceRoadYAt(mesh, tiles, wx, wz) + overpassLiftAt(tiles, wx, wz) - 0.07;
-    emitBent(ctx, wx, wz, f.nx, f.nz, deckBot, [-0.3, 0.3], 0.9, 0.06);
   }
 }

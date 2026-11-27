@@ -4,16 +4,16 @@
  * potholes, streetlamps & night light pools).
  */
 import { CardinalDir8, RoadStyle, Tile } from '../../types.ts';
-import { getEffectiveRoadStyle, overpassAxis } from '../../sim/constants.ts';
+import { getEffectiveRoadStyle } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { RAIL_GAUGE_HALF, RAIL_TRACK_OFFSET } from './railGeom.ts';
 import { ROAD_LIFT, WATER_Y, hash01, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from '../geoKit.ts';
 import { emitBroadleafTree } from '../vegetation3d.ts';
+import { overpassLift, overpassSpanAt } from './overpassGeometry.ts';
 import {
   buildRoadSpline,
   computeRoadTileTopology,
-  overpassLiftAt,
   roadWidthSpec,
   surfaceRoadYAt,
 } from './splines.ts';
@@ -978,7 +978,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     }
   } else if (style === 'highway') {
     // An overpass ramp runs over this tile: its deck carries the median and nothing may poke through it
-    const underRamp = overpassLiftAt(tiles, tx + 0.5, ty + 0.5) > 0.01;
+    const underRamp = overpassLift(tiles, tx + 0.5, ty + 0.5) > 0.01;
     if (!topo.isBend) {
       for (const arm of spline.arms) {
         gGround.ribbon(arm.pts, 0.02, C.white, 0.002, spec.kRoad - 0.028);
@@ -1243,14 +1243,13 @@ export function emitCanalTile(ctx: ChunkBuildContext, tx: number, ty: number, t:
 /**
  * The street under an expressway overpass: a plain straight crossing on the cross axis, in the style of the street
  * it joins, with kerbs and centre line. No lamps or furniture, which would stand up through the deck
- * (emitOverpassDeck in elevated.ts draws the highway above).
+ * (emitOverpassDeck in overpassDeck.ts draws the highway above).
  */
-export function emitOverpassUnderpass(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
+export function emitOverpassUnderpass(ctx: ChunkBuildContext, tx: number, ty: number, _t: Tile): void {
   const { tiles, mesh } = ctx;
-  const axis = overpassAxis(t);
-  if (!axis) return;
-  const crossBits = axis === 'NS' ? 2 | 8 : 1 | 4;
-  const mask = computeRoadTileTopology(tiles, tx, ty).orthoMask & crossBits;
+  const span = overpassSpanAt(tiles, tx, ty);
+  if (!span) return;
+  const mask = span.crossMask;
   if (mask === 0) return;
   const arms: ReadonlyArray<{ bit: number; dx: number; dy: number }> = [
     { bit: 1, dx: 0, dy: -1 },

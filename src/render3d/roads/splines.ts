@@ -6,7 +6,7 @@
  */
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
 import { CardinalDir8, MAP_SIZE, RoadStyle, Tile } from '../../types.ts';
-import { getMultiTileSize, isGroundExpressway, overpassAxis } from '../../sim/constants.ts';
+import { getMultiTileSize } from '../../sim/constants.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import {
   BRIDGE_DECK_Y,
@@ -1142,61 +1142,6 @@ export const OVERPASS_LIFT = 0.34;
 /** The deck comes back to grade over this much of each approach tile. */
 export const OVERPASS_RAMP = 0.9;
 
-/** A plain expressway tile the overpass deck can ramp down onto: no road joins it from the side. */
-function isOverpassApproach(tiles: Tile[][], x: number, y: number, axis: 'NS' | 'EW'): boolean {
-  if (!isGroundExpressway(tiles[y]?.[x])) return false;
-  const [px, py] = axis === 'NS' ? [1, 0] : [0, 1];
-  for (const s of [-1, 1]) {
-    const n = tiles[y + py * s]?.[x + px * s];
-    if (n && CORE_ROAD_STRUCTURES.has(n.structure)) return false;
-  }
-  return true;
-}
-
-/**
- * An overpass whose deck can land: walking along the highway from it, past any further overpasses in a row, both
- * ends reach a plain approach tile. Anything else (a bend, a junction, a bridge) draws as an ordinary road tile.
- */
-export function isSpannedOverpass(tiles: Tile[][], tx: number, ty: number): boolean {
-  const axis = overpassAxis(tiles[ty]?.[tx]);
-  if (!axis) return false;
-  const [dx, dy] = axis === 'NS' ? [0, 1] : [1, 0];
-  for (const s of [-1, 1]) {
-    let k = 1;
-    while (k < 8 && overpassAxis(tiles[ty + dy * s * k]?.[tx + dx * s * k]) === axis) k++;
-    if (!isOverpassApproach(tiles, tx + dx * s * k, ty + dy * s * k, axis)) return false;
-  }
-  return true;
-}
-
-/**
- * Height of the overpass deck above the road surface at world (x, z): level over an overpass tile, easing down to
- * grade across each approach tile, level across a one-tile gap between two overpasses. 0 everywhere else. Shared by
- * the deck geometry and the traffic heights so cars ride on it.
- */
-export function overpassLiftAt(tiles: Tile[][], x: number, z: number): number {
-  const tx = Math.floor(x);
-  const ty = Math.floor(z);
-  const t = tiles[ty]?.[tx];
-  if (!t || t.structure !== 'road' || t.roadStyle !== 'highway') return 0;
-  if (t.hasOverpass) return isSpannedOverpass(tiles, tx, ty) ? OVERPASS_LIFT : 0;
-  let lift = 0;
-  for (const [dx, dy] of [
-    [0, -1],
-    [1, 0],
-    [0, 1],
-    [-1, 0],
-  ] as const) {
-    const axis = dx === 0 ? 'NS' : 'EW';
-    if (overpassAxis(tiles[ty + dy]?.[tx + dx]) !== axis || !isSpannedOverpass(tiles, tx + dx, ty + dy)) continue;
-    if (overpassAxis(tiles[ty - dy]?.[tx - dx]) === axis && isSpannedOverpass(tiles, tx - dx, ty - dy)) return OVERPASS_LIFT;
-    // Distance from the edge shared with the overpass tile
-    const s = dx === 1 ? tx + 1 - x : dx === -1 ? x - tx : dy === 1 ? ty + 1 - z : z - ty;
-    lift = Math.max(lift, OVERPASS_LIFT * (1 - smoothstep01(s / OVERPASS_RAMP)));
-  }
-  return lift;
-}
-
 export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: Tile[][]): CloverleafPaths {
   const ox = tile.multiTileOrigin?.x ?? tile.x;
   const oy = tile.multiTileOrigin?.y ?? tile.y;
@@ -1224,20 +1169,23 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
     // Footprint extent in local coords: the junction need not sit in the middle of a 4x4
     const [x0, x1] = upperNS ? [ox - cx, ox + w - cx] : [oy - cz, oy + h - cz];
     const [z0, z1] = upperNS ? [oy - cz, oy + h - cz] : [cx - ox - w, cx - ox];
-    // The flyover is level over the lower road (|z| <= 0.5) and slopes to grade at each footprint edge, unless an
-    // elevated deck carries on past that edge
+    // The flyover is level over the lower road (|z| <= 0.5) and slopes to grade over the same RAMP on both sides of
+    // the junction, unless an elevated deck carries on past that edge. An even footprint has no centre tile, so on
+    // its longer side (2.5 from the junction centre, 1.5 on the other) the road carries on at grade to the edge;
+    // the cloverleaf itself stays within 1.5 of the junction and reads as centred on the crossing.
     const PLATEAU = 0.5;
+    const RAMP = Math.max(0.01, Math.min(-z0, z1) - PLATEAU);
     const elevatedPast = (lz: number): boolean => {
       const [wx, wz] = toWorld(0, lz);
       const nt = tiles[Math.floor(wz)]?.[Math.floor(wx)];
       return Boolean(nt && (nt.structure === 'highway_ramp' || (nt.elevatedDeck?.kind === 'highway' && nt.structure !== 'highway_interchange')));
     };
     const keepUp = [elevatedPast(z0 - 0.5), elevatedPast(z1 + 0.5)];
-    const steps = 24;
+    // 8 samples a tile, so the junction centre, plateau ends and ramp feet fall on samples
+    const steps = Math.max(2, Math.round((z1 - z0) * 8));
     for (let i = 0; i <= steps; i++) {
       const lz = z0 + ((z1 - z0) * i) / steps;
-      const end = lz < 0 ? -z0 : z1;
-      const fall = keepUp[lz < 0 ? 0 : 1] ? 0 : smoothstep01((Math.abs(lz) - PLATEAU) / Math.max(0.01, end - PLATEAU));
+      const fall = keepUp[lz < 0 ? 0 : 1] ? 0 : smoothstep01((Math.abs(lz) - PLATEAU) / RAMP);
       const [ux, uz] = toWorld(0, lz);
       upperDeck.push([ux, upperY + (lowerY - upperY) * fall, uz]);
     }
