@@ -527,11 +527,21 @@ function emitRoadOverlays(
   // Bus / Tram curbside shelter
   if (t.hasBusStop || t.manualStopKind) {
     const isTram = t.manualStopKind === 'tram';
-    const isNS = (orthoMask & 5) !== 0 && (orthoMask & 10) === 0;
-    const sx = isNS ? tx + 0.12 : tx + 0.5;
-    const sz = isNS ? ty + 0.5 : ty + 0.12;
+    // The shelter sits on the kerb beside the axis the tram runs along (tramRouteMask: N=1 E=2 S=4 W=8); on a
+    // bend it takes the outer kerb, away from the turn. Without a route it follows the street's own axis.
+    const tm = t.tramRouteMask ?? 0;
+    let isNS = (orthoMask & 5) !== 0 && (orthoMask & 10) === 0;
+    let flip = false;
+    if (tm !== 0) {
+      const vert = (tm & 5) !== 0;
+      const horiz = (tm & 10) !== 0;
+      isNS = vert && (!horiz || (tm & 5) === 5);
+      if (vert && horiz) flip = isNS ? (tm & 8) !== 0 : (tm & 1) !== 0;
+    }
+    const sx = isNS ? (flip ? tx + 0.88 : tx + 0.12) : tx + 0.5;
+    const sz = isNS ? ty + 0.5 : flip ? ty + 0.88 : ty + 0.12;
     const sy = surfaceRoadYAt(mesh, tiles, sx, sz) + sidewalkH;
-    const rotY = isNS ? Math.PI * 0.5 : 0;
+    const rotY = (isNS ? Math.PI * 0.5 : 0) + (flip ? Math.PI : 0);
     const solid = ctx.batches.solid;
     const glass = ctx.batches.glass;
     const emis = ctx.batches.emissive;
@@ -552,7 +562,7 @@ function emitRoadOverlays(
     solid.box(fx, sy + 0.116, fz, 0.22, 0.017, 0.005, roofCol, { rotY });
     const [bx, bz] = at(0, -0.04);
     glass.box(bx, sy + 0.012, bz, 0.18, 0.105, 0.008, C.glassTint, { rotY, e: 0.3 });
-    emitBench(solid, sx, sy, sz + (isNS ? 0 : 0.03), rotY);
+    emitBench(solid, sx, sy, sz + (isNS ? 0 : flip ? -0.03 : 0.03), rotY);
     const [ax2, az2] = at(0.085, 0.005);
     emis.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.advert, { rotY, e: 0.85 });
   }

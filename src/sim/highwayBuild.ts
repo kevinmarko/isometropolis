@@ -93,6 +93,97 @@ export function stampHighwayRamp(
 }
 
 /* ------------------------------------------------------------------------------------------ */
+/* Player ramps: face the deck they sit next to                                                 */
+/* ------------------------------------------------------------------------------------------ */
+
+const CARDINALS: readonly CardinalDir8[] = [0, 2, 4, 6];
+
+/** A deck a ramp can climb onto: an elevated-highway lane (not another ramp) or an interchange. */
+function isRampTarget(t: Tile | undefined): boolean {
+  if (!t) return false;
+  if (t.structure === 'highway_interchange') return true;
+  return t.elevatedDeck?.kind === 'highway' && !t.elevatedDeck.isRamp && t.structure !== 'highway_ramp';
+}
+
+function isStreetEnd(t: Tile | undefined): boolean {
+  return (
+    !!t &&
+    !t.elevatedDeck &&
+    (t.structure === 'road' || t.structure === 'roundabout' || t.structure === 'pedestrian_street' || t.structure === 'toll_booth')
+  );
+}
+
+/**
+ * Which way a ramp at (x, y) should climb: towards the adjacent elevated-highway deck. A lane the ramp meets end-on
+ * (the lane runs along the ramp's axis, so the ramp continues it) beats one it meets side-on; a street under the low
+ * end breaks ties, then `preferred` (the rotation the player picked). Null when no deck touches the tile.
+ */
+export function chooseRampConnectDir(tiles: Tile[][], x: number, y: number, preferred?: CardinalDir8): CardinalDir8 | null {
+  let best: CardinalDir8 | null = null;
+  let bestScore = -Infinity;
+  for (const d of CARDINALS) {
+    const [vx, vy] = DIR8_VEC[d];
+    const n = tiles[y + vy]?.[x + vx];
+    if (!isRampTarget(n)) continue;
+    let score = 10;
+    const laneDir = n!.elevatedDeck?.roadDir;
+    if (n!.structure === 'highway_interchange' || (laneDir !== undefined && laneDir % 4 === d % 4)) score += 5;
+    if (isStreetEnd(tiles[y - vy]?.[x - vx])) score += 2;
+    if (d === preferred) score += 0.5;
+    if (score > bestScore) {
+      bestScore = score;
+      best = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * The tile for the second ramp a lane pair needs: each deck lane is one-way, so a ramp that meets one lane end-on
+ * gets a twin beside it at the partner lane's end (same climb direction). Null when the ramp is not at a lane end,
+ * the partner lane is missing, or the partner already has a ramp.
+ */
+export function twinRampSite(tiles: Tile[][], x: number, y: number, connectDir: CardinalDir8): Coord | null {
+  const [vx, vy] = DIR8_VEC[connectDir];
+  const lane = tiles[y + vy]?.[x + vx];
+  const d = lane?.elevatedDeck;
+  if (!lane || d?.kind !== 'highway' || d.isRamp || !d.partnerOffset || d.roadDir === undefined) return null;
+  if (d.roadDir % 4 !== connectDir % 4) return null;
+  const p = d.partnerOffset;
+  const partner = tiles[lane.y + p.y]?.[lane.x + p.x];
+  if (!isRampTarget(partner)) return null;
+  const site = tiles[y + p.y]?.[x + p.x];
+  if (!site || site.structure === 'highway_ramp') return null;
+  return { x: site.x, y: site.y };
+}
+
+/**
+ * After new deck is laid, re-aim any neighbouring ramp that does not climb onto a deck (one built before the
+ * highway reached it, or aimed the wrong way), so ramp and deck meet.
+ */
+export function reaimRampsBeside(tiles: Tile[][], deckTiles: Iterable<Coord>, markDirty?: (x: number, y: number) => void): number {
+  let n = 0;
+  for (const c of deckTiles) {
+    for (const d of CARDINALS) {
+      const [vx, vy] = DIR8_VEC[d];
+      const r = tiles[c.y + vy]?.[c.x + vx];
+      if (!r || r.structure !== 'highway_ramp' || r.elevatedDeck?.kind !== 'highway') continue;
+      const cur = r.elevatedDeck.rampConnectDir;
+      if (cur !== undefined) {
+        const [cx, cy] = DIR8_VEC[cur];
+        if (isRampTarget(tiles[r.y + cy]?.[r.x + cx])) continue;
+      }
+      const next = chooseRampConnectDir(tiles, r.x, r.y);
+      if (next === null || next === cur) continue;
+      r.elevatedDeck = { ...r.elevatedDeck, isRamp: true, rampConnectDir: next };
+      markDirty?.(r.x, r.y);
+      n++;
+    }
+  }
+  return n;
+}
+
+/* ------------------------------------------------------------------------------------------ */
 /* AI planner                                                                                   */
 /* ------------------------------------------------------------------------------------------ */
 

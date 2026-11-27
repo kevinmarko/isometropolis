@@ -644,6 +644,189 @@ function isPavedSlabTile(t: Tile): boolean {
   );
 }
 
+/**
+ * A tile the street tramway renderer can draw track on: a plain ground road (no elevated deck, tunnel, or
+ * pedestrian street / bridge / roundabout, which draw no tram track). Tram stops and tram routes use only these.
+ */
+export function isTramStopTile(t: Tile | undefined): boolean {
+  return Boolean(
+    t &&
+      t.structure === 'road' &&
+      !t.elevatedDeck &&
+      !t.tunnelTube &&
+      !t.isTunnel &&
+      t.roadStyle !== 'highway_elevated'
+  );
+}
+
+const TRAM_COST_PLAIN = 3;
+const TRAM_COST_PREFERRED = 2;
+const TRAM_HEAP = new Int32Array(TOTAL_TILES * 2);
+const TRAM_G = new Int32Array(TOTAL_TILES);
+const TRAM_G_STAMP = new Uint32Array(TOTAL_TILES);
+const TRAM_PARENT = new Int32Array(TOTAL_TILES);
+let tramStampCounter = 1;
+
+/**
+ * Weighted (A*) tram route over ground roads; tiles already carrying tram track or on a 'bus_tram' avenue are
+ * cheaper, so new lines follow the existing tram avenues. Endpoints are always allowed. Bounded by `maxSteps`.
+ */
+function findTramPath(tiles: Tile[][], a: Coord, b: Coord, maxSteps: number): Coord[] | null {
+  const startIdx = a.y * MAP_SIZE + a.x;
+  const goalIdx = b.y * MAP_SIZE + b.x;
+  if (startIdx === goalIdx) return null;
+  tramStampCounter++;
+  if (tramStampCounter >= 0xfffffffe) {
+    TRAM_G_STAMP.fill(0);
+    tramStampCounter = 1;
+  }
+  const stamp = tramStampCounter;
+  const limit = maxSteps * TRAM_COST_PLAIN;
+  // Binary min-heap of (f, idx) pairs
+  let size = 0;
+  const push = (f: number, idx: number): void => {
+    let i = size++;
+    while (i > 0) {
+      const par = (i - 1) >> 1;
+      if (TRAM_HEAP[par * 2] <= f) break;
+      TRAM_HEAP[i * 2] = TRAM_HEAP[par * 2];
+      TRAM_HEAP[i * 2 + 1] = TRAM_HEAP[par * 2 + 1];
+      i = par;
+    }
+    TRAM_HEAP[i * 2] = f;
+    TRAM_HEAP[i * 2 + 1] = idx;
+  };
+  const h = (x: number, y: number): number => (Math.abs(x - b.x) + Math.abs(y - b.y)) * TRAM_COST_PREFERRED;
+  TRAM_G_STAMP[startIdx] = stamp;
+  TRAM_G[startIdx] = 0;
+  TRAM_PARENT[startIdx] = -1;
+  push(h(a.x, a.y), startIdx);
+  while (size > 0) {
+    const curF = TRAM_HEAP[0];
+    const curIdx = TRAM_HEAP[1];
+    // pop
+    size--;
+    if (size > 0) {
+      const lf = TRAM_HEAP[size * 2];
+      const li = TRAM_HEAP[size * 2 + 1];
+      let i = 0;
+      for (;;) {
+        let c = i * 2 + 1;
+        if (c >= size) break;
+        if (c + 1 < size && TRAM_HEAP[(c + 1) * 2] < TRAM_HEAP[c * 2]) c++;
+        if (TRAM_HEAP[c * 2] >= lf) break;
+        TRAM_HEAP[i * 2] = TRAM_HEAP[c * 2];
+        TRAM_HEAP[i * 2 + 1] = TRAM_HEAP[c * 2 + 1];
+        i = c;
+      }
+      TRAM_HEAP[i * 2] = lf;
+      TRAM_HEAP[i * 2 + 1] = li;
+    }
+    const cx = curIdx % MAP_SIZE;
+    const cy = (curIdx / MAP_SIZE) | 0;
+    const curG = TRAM_G[curIdx];
+    if (curF > curG + h(cx, cy)) continue; // stale heap entry
+    if (curIdx === goalIdx) {
+      const path: Coord[] = [];
+      let p = goalIdx;
+      while (p !== -1) {
+        path.push({ x: p % MAP_SIZE, y: (p / MAP_SIZE) | 0 });
+        p = TRAM_PARENT[p];
+      }
+      path.reverse();
+      return path;
+    }
+    for (let d = 0; d < 4; d++) {
+      const nx = cx + ORTHO_DIRS[d][0];
+      const ny = cy + ORTHO_DIRS[d][1];
+      if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
+      const nIdx = ny * MAP_SIZE + nx;
+      let step: number;
+      if (nIdx === goalIdx) {
+        step = TRAM_COST_PREFERRED;
+      } else {
+        const nt = tiles[ny][nx];
+        if (!isTramStopTile(nt)) continue;
+        step = nt.tramRouteMask || getEffectiveRoadStyle(nt) === 'bus_tram' ? TRAM_COST_PREFERRED : TRAM_COST_PLAIN;
+      }
+      const ng = curG + step;
+      const nf = ng + h(nx, ny);
+      if (nf > limit) continue;
+      if (TRAM_G_STAMP[nIdx] === stamp && TRAM_G[nIdx] <= ng) continue;
+      TRAM_G_STAMP[nIdx] = stamp;
+      TRAM_G[nIdx] = ng;
+      TRAM_PARENT[nIdx] = curIdx;
+      if (size < TOTAL_TILES) push(nf, nIdx);
+    }
+  }
+  return null;
+}
+
+/** Max tram stops considered per civ per evaluation (bounds the pathfinding work). */
+const MAX_TRAM_STOPS_PER_CIV = 24;
+/** Stops farther apart than this (tiles) never share a line chain. */
+const TRAM_CHAIN_LINK_DIST = 48;
+
+/**
+ * Order tram stops into geographic chains: single-linkage components (within TRAM_CHAIN_LINK_DIST), each started
+ * from the endpoint farthest from its centroid and extended by nearest unvisited stop.
+ */
+function orderTramStopChains(stops: readonly Tile[]): Tile[][] {
+  const n = stops.length;
+  const comp = new Int32Array(n).fill(-1);
+  const chains: Tile[][] = [];
+  for (let s = 0; s < n; s++) {
+    if (comp[s] !== -1) continue;
+    const members: number[] = [s];
+    comp[s] = s;
+    for (let qi = 0; qi < members.length; qi++) {
+      const m = stops[members[qi]];
+      for (let o = 0; o < n; o++) {
+        if (comp[o] !== -1) continue;
+        if (Math.hypot(stops[o].x - m.x, stops[o].y - m.y) <= TRAM_CHAIN_LINK_DIST) {
+          comp[o] = s;
+          members.push(o);
+        }
+      }
+    }
+    let cx = 0;
+    let cy = 0;
+    for (const m of members) {
+      cx += stops[m].x;
+      cy += stops[m].y;
+    }
+    cx /= members.length;
+    cy /= members.length;
+    let startK = 0;
+    let startD = -1;
+    members.forEach((m, k) => {
+      const d = Math.hypot(stops[m].x - cx, stops[m].y - cy);
+      if (d > startD + 1e-9) {
+        startD = d;
+        startK = k;
+      }
+    });
+    const remaining = members.slice();
+    const chain: Tile[] = [stops[remaining.splice(startK, 1)[0]]];
+    while (remaining.length > 0) {
+      const last = chain[chain.length - 1];
+      let best = 0;
+      let bestD = Infinity;
+      for (let k = 0; k < remaining.length; k++) {
+        const o = stops[remaining[k]];
+        const d = Math.abs(o.x - last.x) + Math.abs(o.y - last.y);
+        if (d < bestD) {
+          bestD = d;
+          best = k;
+        }
+      }
+      chain.push(stops[remaining.splice(best, 1)[0]]);
+    }
+    chains.push(chain);
+  }
+  return chains;
+}
+
 function isNetworkAnchor(st: StructureType): boolean {
   return (
     isRoadLike(st) ||
@@ -1723,7 +1906,7 @@ export function evaluateCitySystems(
       const roadPassable = deck?.kind === 'highway' || tube?.kind === 'road' || isRoadPassable(st);
       if (stopKind && oid !== null && roadPassable) {
         stampField(x, y, 4, transitGrid, stopKind === 'tram' ? 66 : 58, oid);
-        if (stopKind === 'tram') {
+        if (stopKind === 'tram' && isTramStopTile(t)) {
           const arr = manualTramStopsByCiv.get(oid) ?? [];
           arr.push(t);
           manualTramStopsByCiv.set(oid, arr);
@@ -2863,30 +3046,29 @@ export function evaluateCitySystems(
   // Streetcar / Tram Corridors linking manual Tram Stops & Transit Depots
   for (const [civId, tramStops] of manualTramStopsByCiv) {
     const depots = transitDepotsByCiv.get(civId) ?? [];
-    const anchors = tramStops.length >= 2 ? tramStops : depots.length > 0 && tramStops.length >= 1 ? [depots[0], tramStops[0]] : [];
-    if (anchors.length < 2) continue;
-    for (let i = 0; i < Math.min(anchors.length - 1, 3); i++) {
+    const stopsCapped = tramStops.length > MAX_TRAM_STOPS_PER_CIV ? tramStops.slice(0, MAX_TRAM_STOPS_PER_CIV) : tramStops;
+    const chains: Tile[][] =
+      stopsCapped.length >= 2
+        ? orderTramStopChains(stopsCapped)
+        : depots.length > 0 && stopsCapped.length >= 1
+          ? [[depots[0], stopsCapped[0]]]
+          : [];
+    let lineNo = 0;
+    for (const anchors of chains) {
+    for (let i = 0; i < anchors.length - 1; i++) {
       const a = anchors[i];
       const b = anchors[i + 1];
-      const tramPath = findShortestGridPath(
-        a,
-        b,
-        (px, py) => {
-          if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
-          const pt = tiles[py]?.[px];
-          return Boolean(pt && isNetworkAnchorTile(pt));
-        },
-        240
-      );
+      const lineIdx = lineNo++;
+      const tramPath = findTramPath(tiles, a, b, 240);
       if (tramPath && tramPath.length >= 2) {
-        const stopsOnRoute = tramStops
+        const stopsOnRoute = stopsCapped
           .filter((s) => tramPath.some((p) => Math.hypot(p.x - s.x, p.y - s.y) <= 1.5))
           .map((s) => ({ x: s.x, y: s.y }));
         for (const pt of tramPath) {
           stampField(pt.x, pt.y, 2, transitGrid, 36, civId);
         }
         transitLines.push({
-          id: `tram-${civId}-${i}`,
+          id: `tram-${civId}-${lineIdx}`,
           civId,
           from: { x: a.x, y: a.y },
           to: { x: b.x, y: b.y },
@@ -2896,6 +3078,7 @@ export function evaluateCitySystems(
           stops: stopsOnRoute,
         });
       }
+    }
     }
   }
   // Routed Bus & Streetcar Corridors with Curbside Bus Shelters
