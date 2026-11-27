@@ -756,7 +756,7 @@ export class TransitManager {
 
       const layerHint: LayerHint = line.mode === 'ferry' ? 'water' : isRailMode(line.mode) ? 'rail' : 'surface';
 
-      const spl = buildFilletedSpline(pts, mesh, tiles, layerHint, false, line.mode === 'ferry' ? 0.35 : 0.28);
+      const spl = buildFilletedSpline(pts, mesh, tiles, layerHint, false, line.mode === 'ferry' ? 0.35 : 0.28, undefined, 'auto');
       if (spl.totalLen < 0.5) continue;
 
       const articulated = line.mode === 'bus' && (Boolean(line.overcrowded) || (line.fleetSize ?? 1) >= 3);
@@ -962,7 +962,7 @@ export class TransitManager {
       const hullClearance = u.role === 'boat' ? 0.16 : 0.28;
       if (isWater && !isVesselHullNavigable(tiles, px, pz, track.hx, track.hz, hullClearance)) continue;
 
-      sampleWorldHeight(mesh, tiles, px, pz, layerHint, this.heightScratch);
+      sampleWorldHeight(mesh, tiles, px, pz, layerHint, this.heightScratch, [track.hx, track.hz]);
       if (this.heightScratch.hidden) continue;
 
       let py = this.heightScratch.y;
@@ -1182,7 +1182,7 @@ export class TransitManager {
             continue;
           }
 
-          sampleWorldHeight(mesh, tiles, px, pz, ts.layerHint, this.heightScratch);
+          sampleWorldHeight(mesh, tiles, px, pz, ts.layerHint, this.heightScratch, [hx, hz]);
           if (this.heightScratch.hidden) continue;
           const wy = this.heightScratch.y + (rail ? railHeadLiftAt(tiles, px, pz) : 0);
           let pitchY = hy;
@@ -1195,9 +1195,9 @@ export class TransitManager {
             const bx = px - (hx / hl) * 0.12;
             const bz = pz - (hz / hl) * 0.12;
             if (isElRailRamp(tiles[Math.floor(fz)]?.[Math.floor(fx)]) || isElRailRamp(tiles[Math.floor(bz)]?.[Math.floor(bx)])) {
-              sampleWorldHeight(mesh, tiles, fx, fz, ts.layerHint, this.heightScratch);
+              sampleWorldHeight(mesh, tiles, fx, fz, ts.layerHint, this.heightScratch, [hx, hz]);
               const yf = this.heightScratch.y;
-              sampleWorldHeight(mesh, tiles, bx, bz, ts.layerHint, this.heightScratch);
+              sampleWorldHeight(mesh, tiles, bx, bz, ts.layerHint, this.heightScratch, [hx, hz]);
               pitchY = ((yf - this.heightScratch.y) / 0.24) * hl;
             }
           }
@@ -1249,7 +1249,7 @@ export class TransitManager {
       const tHLen = Math.hypot(tdx, tdz) || 1;
       const px = this.carSampleOut[0] + (-tdz / tHLen) * laneOff;
       const pz = this.carSampleOut[2] + (tdx / tHLen) * laneOff;
-      sampleWorldHeight(mesh, tiles, px, pz, layerHint, this.heightScratch);
+      sampleWorldHeight(mesh, tiles, px, pz, layerHint, this.heightScratch, [tdx, tdz]);
       if (this.heightScratch.hidden) break;
       this.trailPts[count * 3] = px;
       this.trailPts[count * 3 + 1] = this.heightScratch.y + 0.022;

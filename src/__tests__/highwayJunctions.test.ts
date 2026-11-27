@@ -6,13 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { findCarRoute } from '../sim/trafficSolver.ts';
-import {
-  OVERPASS_LIFT,
-  computeRoadTileTopology,
-  getCloverleafPaths,
-  isSpannedOverpass,
-  overpassLiftAt,
-} from '../render3d/roads/splines.ts';
+import { computeRoadTileTopology, getCloverleafPaths } from '../render3d/roads/splines.ts';
+import { OVERPASS_LIFT, isOverpassTile, overpassLift } from '../render3d/roads/overpassGeometry.ts';
 import { HIGHWAY_DECK_H, ROAD_LIFT } from '../render3d/coords3d.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import type { Coord, Tile } from '../types.ts';
@@ -174,11 +169,11 @@ describe('expressway junctions', () => {
     const over = findCarRoute(w.tiles, { x: 40, y: 44 }, { x: 50, y: 44 });
     expect(over?.some((c) => c.x === 45 && c.y === 44)).toBe(true);
     // 3D: the deck is up over the street and back at grade at the far end of each approach tile
-    expect(isSpannedOverpass(w.tiles, 45, 44)).toBe(true);
-    expect(overpassLiftAt(w.tiles, 45.5, 44.5)).toBe(OVERPASS_LIFT);
-    expect(overpassLiftAt(w.tiles, 44.95, 44.5)).toBeGreaterThan(OVERPASS_LIFT * 0.95);
-    expect(overpassLiftAt(w.tiles, 44.05, 44.5)).toBeLessThan(0.01);
-    expect(overpassLiftAt(w.tiles, 42.5, 44.5)).toBe(0);
+    expect(isOverpassTile(w.tiles[44][45])).toBe(true);
+    expect(overpassLift(w.tiles, 45.5, 44.5)).toBe(OVERPASS_LIFT);
+    expect(overpassLift(w.tiles, 44.95, 44.5)).toBeGreaterThan(OVERPASS_LIFT * 0.95);
+    expect(overpassLift(w.tiles, 44.05, 44.5)).toBeLessThan(0.01);
+    expect(overpassLift(w.tiles, 42.5, 44.5)).toBe(0);
   }, 60000);
 
   it('cloverleaf and T geometry: finite, flyover ends at grade, everything inside the footprint', () => {
@@ -225,6 +220,131 @@ describe('expressway junctions', () => {
       // The lower road runs on the other road's centre line
       for (const q of p.lowerDeck) expect(upperNS ? q[2] : q[0]).toBeCloseTo(upperNS ? 44.5 : 45.5, 5);
       expect(p.loops.length).toBe(kind === 'X' ? 4 : 2);
+    }
+  }, 60000);
+
+  it('the X cloverleaf is symmetric on the crossing although its 4x4 footprint cannot centre on it', () => {
+    for (const upper of ['NS', 'EW'] as const) {
+      const w = arena();
+      // The second drag flies over
+      if (upper === 'NS') {
+        drag(w, { x: 36, y: 44 }, { x: 54, y: 44 });
+        drag(w, { x: 45, y: 36 }, { x: 45, y: 54 });
+      } else {
+        drag(w, { x: 45, y: 36 }, { x: 45, y: 54 });
+        drag(w, { x: 36, y: 44 }, { x: 54, y: 44 });
+      }
+      const j = w.tiles[44][45];
+      expect(j.structure).toBe('highway_interchange');
+      const p = getCloverleafPaths(j, mesh, w.tiles);
+      expect(p.upperAxis).toBe(upper);
+      expect(p.atGrade).toBe(true);
+      const ox = p.origin.x;
+      const oy = p.origin.y;
+      // The junction is off the footprint's middle: 1.5 to one edge, 2.5 to the other, on both axes
+      expect(p.centre).toEqual({ x: 45.5, z: 44.5 });
+      expect([45.5 - ox, ox + p.w - 45.5].sort()).toEqual([1.5, 2.5]);
+      expect([44.5 - oy, oy + p.h - 44.5].sort()).toEqual([1.5, 2.5]);
+
+      const ns = upper === 'NS';
+      const along = (q: number[]): number => (ns ? q[2] : q[0]);
+      const across = (q: number[]): number => (ns ? q[0] : q[2]);
+      const jAlong = ns ? 44.5 : 45.5;
+      const jAcross = ns ? 45.5 : 44.5;
+      const gradeY = p.baseY + ROAD_LIFT;
+      const deckY = p.baseY + HIGHWAY_DECK_H;
+
+      // Upper deck: on the junction column (row) end to end, at deck height over the junction centre
+      for (const q of p.upperDeck) expect(across(q)).toBeCloseTo(jAcross, 6);
+      const over = p.upperDeck.find((q) => Math.abs(along(q) - jAlong) < 1e-6);
+      expect(over).toBeDefined();
+      expect(over![1]).toBeCloseTo(deckY, 6);
+      // Lower deck: on the junction row (column), passing through the junction centre at grade
+      for (const q of p.lowerDeck) expect(along(q)).toBeCloseTo(jAlong, 6);
+      const under = p.lowerDeck.find((q) => Math.abs(across(q) - jAcross) < 1e-6);
+      expect(under).toBeDefined();
+      expect(under![1]).toBeCloseTo(gradeY, 6);
+
+      // Both roads line up with the expressway tiles just outside the footprint on all four sides
+      const uEnds = [p.upperDeck[0], p.upperDeck[p.upperDeck.length - 1]];
+      const lEnds = [p.lowerDeck[0], p.lowerDeck[p.lowerDeck.length - 1]];
+      for (const [ends, alongUpper] of [
+        [uEnds, true],
+        [lEnds, false],
+      ] as const) {
+        for (const e of ends) {
+          // Step just past the footprint edge in the direction the road leaves
+          const ax = alongUpper === ns ? 0 : Math.sign(e[0] - 45.5);
+          const az = alongUpper === ns ? Math.sign(e[2] - 44.5) : 0;
+          const tx = Math.floor(e[0] + ax * 0.5);
+          const tz = Math.floor(e[2] + az * 0.5);
+          const outside = w.tiles[tz][tx];
+          expect(isAtGradeHighway(outside)).toBe(true);
+          expect(outside.multiTileOrigin ?? null).toBeNull();
+          // The end sits on the footprint edge, on that tile's centre line, at grade
+          if (ax !== 0) {
+            expect(e[0]).toBeCloseTo(ax > 0 ? ox + p.w : ox, 6);
+            expect(e[2]).toBeCloseTo(outside.y + 0.5, 6);
+          } else {
+            expect(e[2]).toBeCloseTo(az > 0 ? oy + p.h : oy, 6);
+            expect(e[0]).toBeCloseTo(outside.x + 0.5, 6);
+          }
+          expect(e[1]).toBeCloseTo(gradeY, 6);
+        }
+      }
+
+      // The flyover ramps are the same length each side: it leaves deck height and lands at grade at the same
+      // distance from the junction on both sides, and is mirror-symmetric where both sides exist
+      const ramp = (s: 1 | -1): { top: number; foot: number } => {
+        const side = p.upperDeck
+          .map((q) => ({ d: (along(q) - jAlong) * s, y: q[1] }))
+          .filter((r) => r.d >= -1e-6)
+          .sort((a, b) => a.d - b.d);
+        const top = Math.max(...side.filter((r) => r.y > deckY - 1e-6).map((r) => r.d));
+        const foot = side.find((r) => r.y < gradeY + 1e-6)!.d;
+        return { top, foot };
+      };
+      const r0 = ramp(-1);
+      const r1 = ramp(1);
+      expect(r0.top).toBeCloseTo(r1.top, 6);
+      expect(r0.foot).toBeCloseTo(r1.foot, 6);
+      expect(r0.foot - r0.top).toBeCloseTo(1, 6);
+      expect(r0.foot).toBeLessThanOrEqual(1.5 + 1e-6);
+      const yAt = (d: number): number => {
+        const q = p.upperDeck.find((qq) => Math.abs(along(qq) - jAlong - d) < 1e-6);
+        expect(q).toBeDefined();
+        return q![1];
+      };
+      for (let k = 1; k <= 12; k++) expect(yAt(k / 8)).toBeCloseTo(yAt(-k / 8), 6);
+      // Past the ramp foot on the long side it carries on at grade to the edge
+      for (const q of p.upperDeck) if (Math.abs(along(q) - jAlong) >= 1.5 - 1e-6) expect(q[1]).toBeCloseTo(gradeY, 6);
+
+      // The loops stay inside the footprint, and within the 1.5 the junction has on its short sides
+      expect(p.loops.length).toBe(4);
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const q of p.loops.flat()) {
+        expect(q[0]).toBeGreaterThanOrEqual(ox + 0.19 - 1e-6);
+        expect(q[0]).toBeLessThanOrEqual(ox + p.w - 0.19 + 1e-6);
+        expect(q[2]).toBeGreaterThanOrEqual(oy + 0.19 - 1e-6);
+        expect(q[2]).toBeLessThanOrEqual(oy + p.h - 0.19 + 1e-6);
+        expect(Math.abs(q[0] - 45.5)).toBeLessThanOrEqual(1.5 - 0.19 + 1e-6);
+        expect(Math.abs(q[2] - 44.5)).toBeLessThanOrEqual(1.5 - 0.19 + 1e-6);
+        minX = Math.min(minX, q[0]);
+        maxX = Math.max(maxX, q[0]);
+        minZ = Math.min(minZ, q[2]);
+        maxZ = Math.max(maxZ, q[2]);
+      }
+      // ... and sit symmetrically round the junction
+      expect(45.5 - minX).toBeCloseTo(maxX - 45.5, 6);
+      expect(44.5 - minZ).toBeCloseTo(maxZ - 44.5, 6);
+      // Each loop lands at grade and tops out at the flyover's height
+      for (const loop of p.loops) {
+        expect(Math.min(loop[0][1], loop[loop.length - 1][1])).toBeCloseTo(gradeY, 6);
+        expect(Math.max(loop[0][1], loop[loop.length - 1][1])).toBeCloseTo(deckY, 6);
+      }
     }
   }, 60000);
 
