@@ -17,6 +17,7 @@ import {
   createDefaultOrdinances,
   evaluateCitySystems,
   findShortestGridPath,
+  getLatestCitySystemsReport,
   jobsProvidedBy,
   linkDisconnectedRoadIslands,
   requiresRoadConnection,
@@ -5723,7 +5724,12 @@ export class WorldState implements WorldContext {
     const chosenPop = chosen.population;
     const alive = this.civs.filter((c) => c.isAlive);
     const avgEra = alive.length > 0 ? alive.reduce((s, c) => s + c.era, 0) / alive.length : 1;
-    const sys = sysOpt ?? evaluateCitySystems(this, { reuseBorders: true }).get(chosen.id);
+    // The sample runs at the start of a world tick, so the latest report is the previous tick's last pass. Reusing it
+    // spares a third full evaluateCitySystems (~20 ms) on every sample tick. Only right after a load is there none.
+    const sys =
+      sysOpt ??
+      getLatestCitySystemsReport(this, chosen.id) ??
+      evaluateCitySystems(this, { reuseBorders: true }).get(chosen.id);
     this.history.push({
       year: this.paceYear, // the year players see (formatGameDate); the season beside it
       season: this.season,

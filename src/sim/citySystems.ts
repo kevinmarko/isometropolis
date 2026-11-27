@@ -1429,6 +1429,12 @@ interface CivAccum {
   freeTransitDistrictPops: number;
 }
 
+/**
+ * Road wear/repair used to run in each of the two evaluateCitySystems passes of a world tick; it now runs once (in
+ * the advanceNeighborhoodTick pass) with its steps scaled by this, keeping the per-tick rate.
+ */
+const ROAD_WEAR_PASSES_PER_TICK = 2;
+
 const LAST_SYSTEMS_CACHE = new WeakMap<
   WorldContext,
   {
@@ -1439,6 +1445,21 @@ const LAST_SYSTEMS_CACHE = new WeakMap<
     reports: Map<number, CitySystemsReport>;
   }
 >();
+
+/**
+ * The report of the most recent evaluateCitySystems call on `ctx` if it ran this world tick or the previous one, else
+ * undefined (none yet, e.g. right after a load, or a stale one from before an in-place restore). Unlike
+ * getCachedCitySystems it ignores tile changes since that call. For readers that only want recent aggregates, such as
+ * the history chart sample taken at the start of a world tick (it sees the previous tick's last pass), and must not
+ * pay for a fresh evaluation.
+ */
+export function getLatestCitySystemsReport(ctx: WorldContext, civId: number): CitySystemsReport | undefined {
+  const entry = LAST_SYSTEMS_CACHE.get(ctx);
+  if (!entry) return undefined;
+  const age = ctx.totalTicks - entry.totalTicks;
+  if (age !== 0 && age !== 1) return undefined;
+  return entry.reports.get(civId);
+}
 
 export function getCachedCitySystems(ctx: WorldContext, civId: number): CitySystemsReport | undefined {
   const entry = LAST_SYSTEMS_CACHE.get(ctx);
@@ -3365,6 +3386,7 @@ export function evaluateCitySystems(
     }
   }
 
+  const applyRoadWear = Boolean(opts?.advanceNeighborhoodTick);
   for (let ri = 0; ri < roadLikeTiles.length; ri++) {
     const t = roadLikeTiles[ri];
     const idx = t.y * MAP_SIZE + t.x;
@@ -3407,14 +3429,19 @@ export function evaluateCitySystems(
       100
     );
 
-    // Road pavement wear/repair driven by Roads & Transit budget & traffic volume
-    const curCond = t.roadCondition ?? 100;
-    if (rtBudgetMult < 0.75 && (t.trafficLoad >= 15 || rawTraffic[idx] > 1)) {
-      const wear = (0.75 - rtBudgetMult) * 14 + Math.min(4, t.trafficLoad * 0.05);
-      t.roadCondition = Math.max(15, Math.round(curCond - wear));
-    } else if (rtBudgetMult >= 0.85 && curCond < 100) {
-      const healed = Math.min(100, Math.round(curCond + 6));
-      t.roadCondition = healed >= 100 ? undefined : healed;
+    // Road pavement wear/repair driven by Roads & Transit budget & traffic volume. Once per world tick: only in the
+    // tick's main pass (advanceNeighborhoodTick). It used to run in every evaluateCitySystems call, so roads wore
+    // twice per tick, three times on history-sample ticks, and once more per player tool action. The steps are the
+    // old per-call steps doubled, so a normal tick moves road condition about as far as its two passes did before.
+    if (applyRoadWear) {
+      const curCond = t.roadCondition ?? 100;
+      if (rtBudgetMult < 0.75 && (t.trafficLoad >= 15 || rawTraffic[idx] > 1)) {
+        const wear = ((0.75 - rtBudgetMult) * 14 + Math.min(4, t.trafficLoad * 0.05)) * ROAD_WEAR_PASSES_PER_TICK;
+        t.roadCondition = Math.max(15, Math.round(curCond - wear));
+      } else if (rtBudgetMult >= 0.85 && curCond < 100) {
+        const healed = Math.min(100, Math.round(curCond + 6 * ROAD_WEAR_PASSES_PER_TICK));
+        t.roadCondition = healed >= 100 ? undefined : healed;
+      }
     }
   }
 
