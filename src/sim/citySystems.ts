@@ -36,9 +36,21 @@ import { evaluateUtilityPeakCrises, powerPlantCapacityMw } from './gridCrises.ts
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { getDistrictStreetReliefMult } from './transitEconomics.ts';
-import { evaluateNeighborhoods } from './neighborhoods.ts';
+import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
 import { evaluateHazardResilience } from './disasters.ts';
 import { computeSplitTaxGoldPerTick } from './macroFinance.ts';
+import {
+  evaluateCivWorkforceAndDemographics,
+  getCivActiveWorkforce,
+  syncCivCohortsToPopulation,
+} from './workforce.ts';
+import {
+  evaluateCivTourism,
+  isFerryLineOperational,
+  isFerryTerminalBlockaded,
+  prepareEventSurgesForCitySystems,
+  stampCurationLandValuePass,
+} from './tourism.ts';
 import {
   BorderEdgeConnection,
   CityDistrict,
@@ -46,7 +58,10 @@ import {
   Civilization,
   Coord,
   CrossCivLaborSummary,
+  CurationState,
+  DemographicsReport,
   MAP_SIZE,
+  MigrationReport,
   NeighborContract,
   RushHourPhase,
   BridgeKind,
@@ -54,9 +69,11 @@ import {
   SeaportExportReport,
   StructureType,
   Tile,
+  TourismReport,
   TransitLine,
   TransitMode,
   UtilityShortage,
+  WorkforceTiers,
   WorldContext,
 } from '../types.ts';
 
@@ -254,6 +271,11 @@ export interface CitySystemsReport {
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
   sectors: SectorBreakdownRow[];
+  workforceTiers?: WorkforceTiers;
+  demographics?: DemographicsReport;
+  migration?: MigrationReport;
+  archaeology?: CurationState;
+  tourism?: TourismReport;
 }
 
 function inBounds(x: number, y: number): boolean {
@@ -290,6 +312,22 @@ const ORTHO_DIRS: ReadonlyArray<readonly [number, number]> = [
   [0, 1],
   [0, -1],
 ];
+
+const DIRS_8_X: readonly number[] = [1, -1, 0, 0, 1, 1, -1, -1];
+const DIRS_8_Y: readonly number[] = [0, 0, 1, -1, -1, 1, 1, -1];
+const DIAG_EDGE_BITS: readonly number[] = [0, 0, 0, 0, 1, 2, 4, 8];
+const DIAG_OPP_BITS: readonly number[] = [0, 0, 0, 0, 4, 8, 1, 2];
+
+function hasDiagCorridor(ct: Tile, nt: Tile, d: number): boolean {
+  return (
+    d < 4 ||
+    ((ct.diagEdges ?? 0) & DIAG_EDGE_BITS[d]) !== 0 ||
+    ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) !== 0
+  );
+}
+
+let lastEvaluatedTiles: Tile[][] | null = null;
+const lastWearTickByGrid = new WeakMap<Tile[][], number>();
 
 interface StampKernel {
   dx: Int8Array;
@@ -531,12 +569,14 @@ export function findShortestGridPath(
   start: Coord,
   goal: Coord,
   passable: (x: number, y: number) => boolean,
-  maxSteps = 380
+  maxSteps = 380,
+  tilesOpt?: Tile[][] | null
 ): Coord[] | null {
   if (!inBounds(start.x, start.y) || !inBounds(goal.x, goal.y)) return null;
   if (!passable(start.x, start.y) || !passable(goal.x, goal.y)) return null;
   if (start.x === goal.x && start.y === goal.y) return [{ x: start.x, y: start.y }];
 
+  const grid = tilesOpt === undefined ? lastEvaluatedTiles : tilesOpt;
   const startIdx = start.y * MAP_SIZE + start.x;
   const goalIdx = goal.y * MAP_SIZE + goal.x;
 
@@ -554,10 +594,16 @@ export function findShortestGridPath(
       if (curDist >= maxSteps) continue;
       const cx = curIdx % MAP_SIZE;
       const cy = (curIdx / MAP_SIZE) | 0;
-      for (let d = 0; d < 4; d++) {
-        const nx = cx + ORTHO_DIRS[d][0];
-        const ny = cy + ORTHO_DIRS[d][1];
+      const ct = grid ? grid[cy]?.[cx] : undefined;
+      const dirCount = ct ? 8 : 4;
+      for (let d = 0; d < dirCount; d++) {
+        const nx = cx + DIRS_8_X[d];
+        const ny = cy + DIRS_8_Y[d];
         if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
+        if (d >= 4) {
+          const nt = grid![ny]?.[nx];
+          if (!nt || !hasDiagCorridor(ct!, nt, d)) continue;
+        }
         const nIdx = ny * MAP_SIZE + nx;
         if (visited[nIdx] || !passable(nx, ny)) continue;
         visited[nIdx] = 1;
@@ -600,12 +646,21 @@ export function findShortestGridPath(
       if (curDist >= maxSteps) continue;
       const cx = curIdx % MAP_SIZE;
       const cy = (curIdx / MAP_SIZE) | 0;
+      const ct = grid ? grid[cy]?.[cx] : undefined;
+      const dirCount = ct ? 8 : 4;
 
-      for (let d = 0; d < 4; d++) {
-        const nx = cx + ORTHO_DIRS[d][0];
-        const ny = cy + ORTHO_DIRS[d][1];
+      for (let d = 0; d < dirCount; d++) {
+        const nx = cx + DIRS_8_X[d];
+        const ny = cy + DIRS_8_Y[d];
         if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
-        if (curDist + 1 + Math.abs(nx - goal.x) + Math.abs(ny - goal.y) > maxSteps) continue;
+        if (d >= 4) {
+          const nt = grid![ny]?.[nx];
+          if (!nt || !hasDiagCorridor(ct!, nt, d)) continue;
+        }
+        const remBound = ct
+          ? Math.max(Math.abs(nx - goal.x), Math.abs(ny - goal.y))
+          : Math.abs(nx - goal.x) + Math.abs(ny - goal.y);
+        if (curDist + 1 + remBound > maxSteps) continue;
         const nIdx = ny * MAP_SIZE + nx;
         if (PATH_VISITED_STAMP[nIdx] === stamp || !passable(nx, ny)) continue;
         PATH_VISITED_STAMP[nIdx] = stamp;
@@ -641,7 +696,12 @@ function isPavedSlabTile(t: Tile): boolean {
     t.roadStyle !== 'highway_elevated' &&
     !t.diagEdges &&
     !t.manualStopKind &&
-    !t.hasSubwayStation
+    !t.hasSubwayStation &&
+    !t.hasRailCrossing &&
+    !t.isTunnel &&
+    !t.tunnelTube &&
+    !t.hasOverpass &&
+    !t.hasBusStop
   );
 }
 
@@ -653,11 +713,49 @@ export function isTramStopTile(t: Tile | undefined): boolean {
   return Boolean(
     t &&
       t.structure === 'road' &&
+      t.elevation > 0 &&
+      t.terrain !== 'water' &&
+      t.terrain !== 'deep_water' &&
+      t.terrain !== 'lava' &&
       !t.elevatedDeck &&
       !t.tunnelTube &&
       !t.isTunnel &&
       t.roadStyle !== 'highway_elevated'
   );
+}
+
+function isSameBuildingFootprint(pt: Tile, anchor: Coord): boolean {
+  if (pt.x === anchor.x && pt.y === anchor.y) return true;
+  const orig = pt.multiTileOrigin;
+  return orig != null && orig.x === anchor.x && orig.y === anchor.y;
+}
+
+function isBusRouteTilePassable(
+  tiles: Tile[][],
+  dTile: Coord,
+  goal: Coord,
+  px: number,
+  py: number
+): boolean {
+  const pt = tiles[py]?.[px];
+  if (!pt || pt.terrain === 'lava') return false;
+  const isWater = pt.elevation <= 0 || pt.terrain === 'water' || pt.terrain === 'deep_water';
+  if (isWater) {
+    return (
+      pt.structure === 'bridge' ||
+      pt.structure === 'drawbridge' ||
+      pt.elevatedDeck?.kind === 'highway'
+    );
+  }
+  if (isSameBuildingFootprint(pt, dTile) || isSameBuildingFootprint(pt, goal)) return true;
+  if (isRoadPassable(pt) || pt.structure === 'pedestrian_street') return true;
+  if (pt.structure === 'none') {
+    return (
+      Math.abs(px - dTile.x) + Math.abs(py - dTile.y) <= 1 ||
+      Math.abs(px - goal.x) + Math.abs(py - goal.y) <= 1
+    );
+  }
+  return false;
 }
 
 const TRAM_COST_PLAIN = 3;
@@ -676,6 +774,22 @@ function findTramPath(tiles: Tile[][], a: Coord, b: Coord, maxSteps: number): Co
   const startIdx = a.y * MAP_SIZE + a.x;
   const goalIdx = b.y * MAP_SIZE + b.x;
   if (startIdx === goalIdx) return null;
+  const startTile = tiles[a.y]?.[a.x];
+  const goalTile = tiles[b.y]?.[b.x];
+  if (
+    !startTile ||
+    !goalTile ||
+    startTile.elevation <= 0 ||
+    goalTile.elevation <= 0 ||
+    startTile.terrain === 'water' ||
+    startTile.terrain === 'deep_water' ||
+    startTile.terrain === 'lava' ||
+    goalTile.terrain === 'water' ||
+    goalTile.terrain === 'deep_water' ||
+    goalTile.terrain === 'lava'
+  ) {
+    return null;
+  }
   tramStampCounter++;
   if (tramStampCounter >= 0xfffffffe) {
     TRAM_G_STAMP.fill(0);
@@ -1210,7 +1324,7 @@ export function cleanupRedundantRoadBlobs(ctx: WorldContext, maxConversions = 12
     for (const c of candidates) {
       if (converted >= maxConversions) break;
       const t = tiles[c.y][c.x];
-      if (t.structure !== 'road') continue;
+      if (!isPavedSlabTile(t) || t.structure !== 'road') continue;
 
       // Re-verify it is still part of a 2x2 block after earlier removals in this pass
       let stillInQuad = false;
@@ -1666,9 +1780,12 @@ interface CivAccum {
   crimeSum: number;
   landTileCount: number;
   schools: number;
+  workshops: number;
   academies: number;
   universities: number;
   domes: number;
+  mageTowers: number;
+  spaceports: number;
   retailStockSum: number;
   retailCount: number;
   transitLinesCount: number;
@@ -1681,6 +1798,112 @@ interface CivAccum {
  * the advanceNeighborhoodTick pass) with its steps scaled by this, keeping the per-tick rate.
  */
 const ROAD_WEAR_PASSES_PER_TICK = 2;
+
+class CivAccumState implements CivAccum {
+  factionScan: CivFactionTileScan;
+  civOwnedTiles: Tile[];
+  highValueTileCount: number;
+  inclusionaryTileCount: number;
+  jobsAvailable: number;
+  resCount: number;
+  comCount: number;
+  comJobs: number;
+  indCount: number;
+  indJobs: number;
+  officeCount: number;
+  civicFoodCount: number;
+  civicFoodJobs: number;
+  goodsProduced: number;
+  goodsDemanded: number;
+  roadTiles: number;
+  connectedRoads: number;
+  trafficSum: number;
+  congestedRoads: number;
+  buildingsTotal: number;
+  poweredBuildings: number;
+  wateredBuildings: number;
+  transitCoveredBuildings: number;
+  serviceCoveredBuildings: number;
+  unroadedBuildings: number;
+  unwateredBuildings: number;
+  unpoweredBuildings: number;
+  joblessBuildings: number;
+  powerPlants: number;
+  rawPowerDemandUnits: number;
+  hasPoseidonHarbor: boolean;
+  lvSum: number;
+  pollSum: number;
+  wasteSum: number;
+  crimeSum: number;
+  landTileCount: number;
+  schools: number;
+  workshops: number;
+  academies: number;
+  universities: number;
+  domes: number;
+  mageTowers: number;
+  spaceports: number;
+  retailStockSum: number;
+  retailCount: number;
+  transitLinesCount: number;
+  districtTileCount: number;
+  freeTransitDistrictPops: number;
+
+  constructor(transitLineCount: number) {
+    this.factionScan = createFactionTileScan();
+    this.civOwnedTiles = [];
+    this.highValueTileCount = 0;
+    this.inclusionaryTileCount = 0;
+    this.jobsAvailable = 0;
+    this.resCount = 0;
+    this.comCount = 0;
+    this.comJobs = 0;
+    this.indCount = 0;
+    this.indJobs = 0;
+    this.officeCount = 0;
+    this.civicFoodCount = 0;
+    this.civicFoodJobs = 0;
+    this.goodsProduced = 0;
+    this.goodsDemanded = 0;
+    this.roadTiles = 0;
+    this.connectedRoads = 0;
+    this.trafficSum = 0;
+    this.congestedRoads = 0;
+    this.buildingsTotal = 0;
+    this.poweredBuildings = 0;
+    this.wateredBuildings = 0;
+    this.transitCoveredBuildings = 0;
+    this.serviceCoveredBuildings = 0;
+    this.unroadedBuildings = 0;
+    this.unwateredBuildings = 0;
+    this.unpoweredBuildings = 0;
+    this.joblessBuildings = 0;
+    this.powerPlants = 0;
+    this.rawPowerDemandUnits = 0;
+    this.hasPoseidonHarbor = false;
+    this.lvSum = 0;
+    this.pollSum = 0;
+    this.wasteSum = 0;
+    this.crimeSum = 0;
+    this.landTileCount = 0;
+    this.schools = 0;
+    this.workshops = 0;
+    this.academies = 0;
+    this.universities = 0;
+    this.domes = 0;
+    this.mageTowers = 0;
+    this.spaceports = 0;
+    this.retailStockSum = 0;
+    this.retailCount = 0;
+    this.transitLinesCount = transitLineCount;
+    this.districtTileCount = 0;
+    this.freeTransitDistrictPops = 0;
+  }
+}
+
+function createCivAccum(transitLineCount: number): CivAccum {
+  return new CivAccumState(transitLineCount);
+}
 
 const LAST_SYSTEMS_CACHE = new WeakMap<
   WorldContext,
@@ -1729,20 +1952,32 @@ export function getCachedCitySystems(ctx: WorldContext, civId: number): CitySyst
  *
  * Size limit: V8 never optimizes a function whose bytecode is over `--max-optimized-bytecode-size` (60 KiB), so
  * such a function always runs in the interpreter or baseline tier. This function compiled to ~70 KB and ran about
- * 3x slower than its optimized code (~65 ms instead of ~20 ms on a late-game map, twice per world tick). Its three
- * largest passes are therefore closures (`seedEmittersPass`, `rebuildTransitLinesPass`, `trafficAndFieldsPass`),
+ * 3x slower than its optimized code (~65 ms instead of ~20 ms on a late-game map, twice per world tick). Its four
+ * largest passes are therefore closures (`seedEmittersPass`, `rebuildTransitLinesPass`, `trafficAndFieldsPass`, `aggregateCivReportsPass`),
  * each optimized on its own, and the rest stays well under the limit. They run in the original order on the same
  * variables, so the results are identical. Keep new whole-map passes in a closure too;
  * `src/__tests__/jitBytecodeBudget.test.ts` fails if any of these functions goes over the limit again.
  */
 export function evaluateCitySystems(
   ctx: WorldContext,
-  opts?: { reuseBorders?: boolean; reuseSupplyChain?: boolean; advanceNeighborhoodTick?: boolean }
+  opts?: {
+    reuseBorders?: boolean;
+    reuseSupplyChain?: boolean;
+    advanceNeighborhoodTick?: boolean;
+    skipWearAndStock?: boolean;
+  }
 ): Map<number, CitySystemsReport> {
   const reuseBufs = !evalBuffersInUse;
   evalBuffersInUse = true;
   try {
   const tiles = ctx.tiles;
+  lastEvaluatedTiles = tiles;
+  const allowWearAndStock =
+    !opts?.skipWearAndStock &&
+    (ctx.totalTicks === 0 || lastWearTickByGrid.get(tiles) !== ctx.totalTicks);
+  if (allowWearAndStock && ctx.totalTicks > 0) {
+    lastWearTickByGrid.set(tiles, ctx.totalTicks);
+  }
   // AD9: an el-rail viaduct never meets ground track directly; insert / repair / drop ramps first (only recomputed
   // when the rail / deck topology changed).
   syncElRailRamps(ctx as ElRailRampSyncSource);
@@ -2137,13 +2372,19 @@ export function evaluateCitySystems(
           arr.push(t);
           trainStationsByCiv.set(oid, arr);
         } else if (st === 'dock' || st === 'ferry_terminal') {
+          const ferryOk =
+            st === 'ferry_terminal'
+              ? !isFerryTerminalBlockaded(tiles, t)
+              : !t.blockaded;
           if (st === 'ferry_terminal') {
-            stampField(x, y, 5, transitGrid, 82, oid);
+            if (ferryOk) stampField(x, y, 5, transitGrid, 82, oid);
             stampField(x, y, 4, lvBonusGrid, 14);
           }
-          const arr = ferryTerminalsByCiv.get(oid) ?? [];
-          arr.push(t);
-          ferryTerminalsByCiv.set(oid, arr);
+          if (ferryOk) {
+            const arr = ferryTerminalsByCiv.get(oid) ?? [];
+            arr.push(t);
+            ferryTerminalsByCiv.set(oid, arr);
+          }
         } else if (st === 'cargo_seaport') {
           stampField(x, y, 3, pollGrid, 14 * cleanAirMult);
           stampField(x, y, 4, transitGrid, 45, oid);
@@ -2350,6 +2591,7 @@ export function evaluateCitySystems(
   };
   seedEmittersPass();
   fillOwnerRowsThrough(MAP_SIZE - 1);
+  stampCurationLandValuePass(ctx, ownedTiles, lvBonusGrid);
 
   // Pass 1B: Connected Underground Subway Tunnels project transit coverage to the street corridors above
   const tunnelQueue: { x: number; y: number; civId: number | null }[] = [];
@@ -2390,12 +2632,13 @@ export function evaluateCitySystems(
   let rHead = 0;
   while (rHead < roadQueue.length) {
     const cur = roadQueue[rHead++];
-    for (let d = 0; d < 4; d++) {
-      const nx = cur.x + ORTHO_DIRS[d][0];
-      const ny = cur.y + ORTHO_DIRS[d][1];
+    const ct = tiles[cur.y][cur.x];
+    for (let d = 0; d < 8; d++) {
+      const nx = cur.x + DIRS_8_X[d];
+      const ny = cur.y + DIRS_8_Y[d];
       if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
       const nt = tiles[ny][nx];
-      if (nt.roadConnected) continue;
+      if (nt.roadConnected || !hasDiagCorridor(ct, nt, d)) continue;
       if (cur.civId !== null && nt.ownerCivId !== null && nt.ownerCivId !== cur.civId) continue;
       if (isNetworkAnchorTile(nt)) {
         nt.roadConnected = true;
@@ -2543,12 +2786,13 @@ export function evaluateCitySystems(
   while (tHead < transitRoadQueue.length) {
     const cur = transitRoadQueue[tHead++];
     if (cur.dist >= 16) continue;
-    for (let d = 0; d < 4; d++) {
-      const nx = cur.x + ORTHO_DIRS[d][0];
-      const ny = cur.y + ORTHO_DIRS[d][1];
+    const ct = tiles[cur.y][cur.x];
+    for (let d = 0; d < 8; d++) {
+      const nx = cur.x + DIRS_8_X[d];
+      const ny = cur.y + DIRS_8_Y[d];
       if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
       const nt = tiles[ny][nx];
-      if (!isNetworkAnchorTile(nt)) continue;
+      if (!hasDiagCorridor(ct, nt, d) || !isNetworkAnchorTile(nt)) continue;
       if (nt.ownerCivId !== null && nt.ownerCivId !== cur.civId) {
         continue;
       }
@@ -2567,11 +2811,13 @@ export function evaluateCitySystems(
   let wHead = 0;
   while (wHead < waterRoadQueue.length) {
     const cur = waterRoadQueue[wHead++];
-    for (let d = 0; d < 4; d++) {
-      const nx = cur.x + ORTHO_DIRS[d][0];
-      const ny = cur.y + ORTHO_DIRS[d][1];
+    const ct = tiles[cur.y][cur.x];
+    for (let d = 0; d < 8; d++) {
+      const nx = cur.x + DIRS_8_X[d];
+      const ny = cur.y + DIRS_8_Y[d];
       if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
       const nt = tiles[ny][nx];
+      if (!hasDiagCorridor(ct, nt, d)) continue;
       if (!isNetworkAnchorTile(nt) && !hasWaterConduit(nt)) continue;
       if (nt.ownerCivId !== null && nt.ownerCivId !== cur.civId) {
         continue;
@@ -2652,11 +2898,13 @@ export function evaluateCitySystems(
   const drainPowerNetworks = (): void => {
     while (pHead < powerRoadQueue.length) {
       const cur = powerRoadQueue[pHead++];
-      for (let d = 0; d < 4; d++) {
-        const nx = cur.x + ORTHO_DIRS[d][0];
-        const ny = cur.y + ORTHO_DIRS[d][1];
+      const ct = tiles[cur.y][cur.x];
+      for (let d = 0; d < 8; d++) {
+        const nx = cur.x + DIRS_8_X[d];
+        const ny = cur.y + DIRS_8_Y[d];
         if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
         const nt = tiles[ny][nx];
+        if (!hasDiagCorridor(ct, nt, d)) continue;
         if (!isNetworkAnchorTile(nt) && nt.structure !== 'substation') continue;
         if (nt.ownerCivId !== null && nt.ownerCivId !== cur.civId) {
           continue;
@@ -2986,7 +3234,8 @@ export function evaluateCitySystems(
                   pt.tunnelTube?.kind === 'rail')
             );
           },
-          260
+          260,
+          tiles
         );
         if (!tunnelPath) {
           const portalBridgePath = findShortestGridPath(
@@ -3002,7 +3251,8 @@ export function evaluateCitySystems(
                     isRailTile(pt))
               );
             },
-            260
+            260,
+            tiles
           );
           if (portalBridgePath && portalBridgePath.some((p) => tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
             tunnelPath = portalBridgePath;
@@ -3038,7 +3288,8 @@ export function evaluateCitySystems(
           stations[i],
           stations[j],
           (px, py) => isRailTile(tiles[py]?.[px]),
-          340
+          340,
+          tiles
         );
         if (railPath) {
           let elDeckCount = 0;
@@ -3075,7 +3326,8 @@ export function evaluateCitySystems(
             (px === dep.x && py === dep.y) ||
             (px === dst.x && py === dst.y) ||
             isRailTile(tiles[py]?.[px]),
-          340
+          340,
+          tiles
         );
         if (fPath && fPath.length >= 2) {
           transitLines.push({
@@ -3171,14 +3423,9 @@ export function evaluateCitySystems(
         const busPath = findShortestGridPath(
           { x: dTile.x, y: dTile.y },
           goal,
-          (px, py) => {
-            if ((px === dTile.x && py === dTile.y) || (px === goal.x && py === goal.y)) return true;
-            const pt = tiles[py]?.[px];
-            if (!pt) return false;
-            if (isRoadLike(pt.structure) || isNetworkAnchor(pt.structure)) return true;
-            return Math.abs(px - dTile.x) + Math.abs(py - dTile.y) <= 2 || Math.abs(px - goal.x) + Math.abs(py - goal.y) <= 2;
-          },
-          260
+          (px, py) => isBusRouteTilePassable(tiles, dTile, goal, px, py),
+          260,
+          tiles
         );
         if (busPath && busPath.length >= 3) {
           const stops: Coord[] = [];
@@ -3315,8 +3562,9 @@ export function evaluateCitySystems(
           (px, py) =>
             (px === a.x && py === a.y) ||
             (px === b.x && py === b.y) ||
-            isNavigableWater(tiles[py]?.[px]),
-          Math.min(180, Math.ceil(d * 2.1) + 16)
+            (isNavigableWater(tiles[py]?.[px]) && !tiles[py]?.[px]?.blockaded),
+          Math.min(180, Math.ceil(d * 2.1) + 16),
+          null
         );
         if (waterPath && waterPath.length >= 4) {
           transitLines.push({
@@ -3364,8 +3612,9 @@ export function evaluateCitySystems(
             (px, py) =>
               (px === a.x && py === a.y) ||
               (px === b.x && py === b.y) ||
-              isNavigableWater(tiles[py]?.[px]),
-            Math.min(180, Math.ceil(d * 2.1) + 16)
+              (isNavigableWater(tiles[py]?.[px]) && !tiles[py]?.[px]?.blockaded),
+            Math.min(180, Math.ceil(d * 2.1) + 16),
+            null
           );
           if (waterPath && waterPath.length >= 4) {
             transitLines.push({
@@ -3422,6 +3671,7 @@ export function evaluateCitySystems(
                 ? 32
                 : 64;
   for (const line of transitLines) {
+    if (line.mode === 'ferry' && !isFerryLineOperational(tiles, line, civById)) continue;
     const bit = modeBit(line.mode);
     const endpoints = [line.from, line.to, ...(line.stops ?? [])];
     for (const ep of endpoints) {
@@ -3444,6 +3694,7 @@ export function evaluateCitySystems(
     return n;
   };
   for (const line of transitLines) {
+    if (line.mode === 'ferry' && !isFerryLineOperational(tiles, line, civById)) continue;
     const fBits = countBits(modeMaskGrid[line.from.y * MAP_SIZE + line.from.x] ?? 0);
     const tBits = countBits(modeMaskGrid[line.to.y * MAP_SIZE + line.to.x] ?? 0);
     if (fBits >= 2 || tBits >= 2) {
@@ -3452,6 +3703,7 @@ export function evaluateCitySystems(
         ? Math.max(12, Math.round((line.path?.length ?? 8) * 1.8 + (line.stops?.length ?? 0) * 6))
         : line.riders;
       line.riders = Math.round(baseRiders * 1.35);
+      line.eventSurgeRiders = undefined;
       if (fBits >= 2) {
         const ft = tiles[line.from.y][line.from.x];
         ft.transferHub = true;
@@ -3478,6 +3730,7 @@ export function evaluateCitySystems(
   stampTramRouteMasks(ctx, tiles, transitLines);
   };
   rebuildTransitLinesPass();
+  prepareEventSurgesForCitySystems(ctx, tiles, transitLines, ownedTiles);
 
   // Pass 3: Local + Origin->Destination Corridor Traffic pressure + finalize pollution, education, transit & landValue
   // A closure so it is optimized on its own (V8 bytecode size limit; see the doc comment above)
@@ -3548,7 +3801,8 @@ export function evaluateCitySystems(
         (district?.policies.ecoDistrict ? 6 : 0) +
         (district?.policies.highRiseBan ? 10 : 0) +
         (district?.policies.taxRelief ? 8 : 0) +
-        (district?.specialization === 'agri_food' ? 5 : 0);
+        (district?.specialization === 'agri_food' ? 5 : 0) +
+        (isDistrictRenewalActive(ctx, district) ? 8 : 0);
       const historicBonus = t.historic ? 6 : 0;
       const baseLv = t.elevation === 0 ? 45 : 34 + t.fertility * 0.14;
       const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
@@ -3662,7 +3916,8 @@ export function evaluateCitySystems(
             st === 'pedestrian_street'
           );
         },
-        170
+        170,
+        tiles
       );
       if (!corridor || corridor.length < 3) continue;
       const sharedTransit = Math.min(orig.transit, dst.transit);
@@ -3712,7 +3967,7 @@ export function evaluateCitySystems(
           connMult) /
           tierCap) *
           1.45
-      ),
+      ) + Math.round((t.eventSurgeLoad ?? 0) * 0.85),
       4,
       100
     );
@@ -3747,60 +4002,19 @@ export function evaluateCitySystems(
   trafficAndFieldsPass();
 
   // Pass 4: Aggregate per-civ reports
+  // A closure so it is optimized on its own (V8 bytecode size limit; see the doc comment above)
+  const reports = new Map<number, CitySystemsReport>();
+  const aggregateCivReportsPass = (): void => {
   const accumMap = new Map<number, CivAccum>();
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
-    accumMap.set(civ.id, {
-      factionScan: createFactionTileScan(),
-      civOwnedTiles: [],
-      highValueTileCount: 0,
-      inclusionaryTileCount: 0,
-      jobsAvailable: 0,
-      resCount: 0,
-      comCount: 0,
-      comJobs: 0,
-      indCount: 0,
-      indJobs: 0,
-      officeCount: 0,
-      civicFoodCount: 0,
-      civicFoodJobs: 0,
-      goodsProduced: 0,
-      goodsDemanded: 0,
-      roadTiles: 0,
-      connectedRoads: 0,
-      trafficSum: 0,
-      congestedRoads: 0,
-      buildingsTotal: 0,
-      poweredBuildings: 0,
-      wateredBuildings: 0,
-      transitCoveredBuildings: 0,
-      serviceCoveredBuildings: 0,
-      unroadedBuildings: 0,
-      unwateredBuildings: 0,
-      unpoweredBuildings: 0,
-      joblessBuildings: 0,
-      powerPlants: 0,
-      rawPowerDemandUnits: 0,
-      hasPoseidonHarbor: false,
-      lvSum: 0,
-      pollSum: 0,
-      wasteSum: 0,
-      crimeSum: 0,
-      landTileCount: 0,
-      schools: 0,
-      academies: 0,
-      universities: 0,
-      domes: 0,
-      retailStockSum: 0,
-      retailCount: 0,
-      transitLinesCount: transitLines.filter(
-        (l) =>
-          l.civId === civ.id ||
-          (l.mode === 'ferry' && tiles[l.to.y]?.[l.to.x]?.ownerCivId === civ.id)
-      ).length,
-      districtTileCount: 0,
-      freeTransitDistrictPops: 0,
-    });
+    const transitLineCount = transitLines.filter(
+      (l) =>
+        (l.mode !== 'ferry' || isFerryLineOperational(tiles, l, civById)) &&
+        (l.civId === civ.id ||
+          (l.mode === 'ferry' && tiles[l.to.y]?.[l.to.x]?.ownerCivId === civ.id))
+    ).length;
+    accumMap.set(civ.id, createCivAccum(transitLineCount));
   }
 
   for (let oi = 0; oi < ownedTiles.length; oi++) {
@@ -3867,11 +4081,14 @@ export function evaluateCitySystems(
         }
       }
 
-      if (t.structure === 'school') acc.schools++;
-      else if (t.structure === 'academy') acc.academies++;
-      else if (t.structure === 'university') acc.universities++;
-      else if (t.structure === 'botanical_dome') acc.domes++;
-      else if (t.structure === 'office_tower') acc.officeCount++;
+      if (t.structure === 'school' && t.buildProgress >= 80) acc.schools++;
+      else if (t.structure === 'workshop' && t.buildProgress >= 80) acc.workshops++;
+      else if (t.structure === 'academy' && t.buildProgress >= 80) acc.academies++;
+      else if (t.structure === 'university' && t.buildProgress >= 80) acc.universities++;
+      else if (t.structure === 'botanical_dome' && t.buildProgress >= 80) acc.domes++;
+      else if (t.structure === 'mage_tower' && t.buildProgress >= 80) acc.mageTowers++;
+      else if (t.structure === 'spaceport' && t.buildProgress >= 80) acc.spaceports++;
+      else if (t.structure === 'office_tower' && t.buildProgress >= 80) acc.officeCount++;
       else if (t.structure === 'power_plant' && t.buildProgress >= 80) acc.powerPlants += 1;
       else if ((t.structure === 'solar_colossus' || t.structure === 'titan_foundry') && t.buildProgress >= 80) {
         acc.powerPlants += 0.5;
@@ -3880,7 +4097,7 @@ export function evaluateCitySystems(
       }
 
       if (t.structure === 'market' || t.structure === 'tavern' || t.structure === 'emporium') {
-        if ((t.transitCoverage ?? 0) >= 80) {
+        if (allowWearAndStock && (t.transitCoverage ?? 0) >= 80) {
           t.retailStock = clamp((t.retailStock ?? 50) + 14, 0, 100);
         }
         acc.retailCount++;
@@ -3944,8 +4161,9 @@ export function evaluateCitySystems(
   const civInputs: CivLaborInput[] = [];
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
+    syncCivCohortsToPopulation(civ);
     const acc = accumMap.get(civ.id)!;
-    const workforce = Math.max(6, Math.round(civ.population * 0.65));
+    const workforce = getCivActiveWorkforce(civ);
     civInputs.push({ civ, workforce, jobsAvailable: acc.jobsAvailable });
   }
   let hasPotentialCrossLabor = false;
@@ -4000,7 +4218,7 @@ export function evaluateCitySystems(
 
     if (t.missingUtility === 'none') {
       const labor = crossCivByCiv[owner.id];
-      const workforce = Math.max(6, Math.round(owner.population * 0.65));
+      const workforce = getCivActiveWorkforce(owner);
       const effectiveLocalWorkforce = Math.max(0, workforce - (labor?.residentsWorkingAbroad ?? 0));
       const netUnemployed = Math.max(0, effectiveLocalWorkforce - acc.jobsAvailable);
       const zone = getStructureZoneCategory(t.structure);
@@ -4012,7 +4230,7 @@ export function evaluateCitySystems(
           t.missingUtility = 'job';
         }
       } else if (zone === 'commercial' || zone === 'industrial') {
-        const rawWorkers = Math.round(owner.population * 0.65) + (labor?.foreignWorkersIn ?? 0);
+        const rawWorkers = (owner.demographics?.workingAge ?? Math.round(owner.population * 0.6)) + (labor?.foreignWorkersIn ?? 0);
         if (owner.population < 8 && rawWorkers < 6) {
           t.missingUtility = 'job';
         }
@@ -4035,21 +4253,14 @@ export function evaluateCitySystems(
     }
   }
 
-  const reports = new Map<number, CitySystemsReport>();
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
     const acc = accumMap.get(civ.id)!;
-    const taxRate = clamp(Math.round(civ.taxRate ?? 9), 4, 16);
+    const safePop = Number.isFinite(civ.population) ? Math.max(0, civ.population) : 0;
+    const taxRate = clamp(Math.round(Number.isFinite(civ.taxRate) ? civ.taxRate : 9), 4, 16);
     const ordinances = civ.ordinances ?? createDefaultOrdinances();
 
-    const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth');
-    const rawEdu =
-      (acc.schools * 18 + acc.academies * 24 + acc.universities * 42 + acc.domes * 15) * eduBudgetMult;
-    const eduDenominator = Math.max(12, civ.population * 0.85);
-    const computedEdu = clamp(Math.round(20 + (rawEdu / eduDenominator) * 45), 10, 100);
-    civ.educationLevel = computedEdu;
-
-    const workforce = Math.max(6, Math.round(civ.population * 0.65));
+    const workforce = getCivActiveWorkforce(civ);
     const labor = crossCivByCiv[civ.id];
     const effectiveWorkers = labor ? labor.sharedLaborPool : workforce;
     const employmentPct =
@@ -4083,7 +4294,7 @@ export function evaluateCitySystems(
     const avgWaste = acc.landTileCount > 0 ? Math.round(acc.wasteSum / acc.landTileCount) : 0;
     const avgRetailStock = acc.retailCount > 0 ? acc.retailStockSum / acc.retailCount : 0;
 
-    const goodsDemanded = Math.max(4, Math.round(civ.population * 0.35 + acc.goodsDemanded));
+    const goodsDemanded = Math.max(4, Math.round(safePop * 0.35 + acc.goodsDemanded));
     const supplyChainPct = clamp(Math.round((acc.goodsProduced / goodsDemanded) * 100), 25, 160);
     const nightBoost = ordinances.night_markets ? 0.14 : 0;
     const deliveryStockBoost = (avgRetailStock / 100) * 0.12;
@@ -4123,9 +4334,31 @@ export function evaluateCitySystems(
       acc.landTileCount > 0 ? Math.round(acc.lvSum / acc.landTileCount) : 45;
     const avgPollution =
       acc.landTileCount > 0 ? Math.round(acc.pollSum / acc.landTileCount) : 0;
+    const wfEval = evaluateCivWorkforceAndDemographics(
+      ctx,
+      civ,
+      {
+        schools: acc.schools,
+        workshops: acc.workshops,
+        academies: acc.academies,
+        universities: acc.universities,
+        domes: acc.domes,
+        spaceports: acc.spaceports,
+        officeCount: acc.officeCount,
+        mageTowers: acc.mageTowers,
+        avgLandValue,
+        avgPollution,
+        avgCrime,
+        transitPct,
+        effHealth: civ.health ?? 80,
+      },
+      acc.civOwnedTiles,
+      neighReport
+    );
+    const computedEdu = wfEval.educationLevel;
 
-    const waterStageActive = civ.era >= 2 && civ.population >= 24;
-    const powerStageActive = civ.era >= 2 && civ.population >= 40;
+    const waterStageActive = civ.era >= 2 && safePop >= 24;
+    const powerStageActive = civ.era >= 2 && safePop >= 40;
     const utilBudgetMult = getDepartmentBudgetMult(civ, 'utilities');
     const powerDemand = Number(
       (Math.max(1, acc.rawPowerDemandUnits) * seasonMods.powerDemandMult * nightMods.powerDemandMult).toFixed(1)
@@ -4169,18 +4402,27 @@ export function evaluateCitySystems(
     );
     const ferryLinesCount = transitLines.filter(
       (l) =>
-        l.mode === 'ferry' &&
-        (l.civId === civ.id || tiles[l.to.y]?.[l.to.x]?.ownerCivId === civ.id)
+        isFerryLineOperational(tiles, l, civById) &&
+        (l.civId === civ.id ||
+          tiles[l.to.y]?.[l.to.x]?.ownerCivId === civ.id ||
+          tiles[l.from.y]?.[l.from.x]?.ownerCivId === civ.id)
     ).length;
+    const tourismReport = evaluateCivTourism(ctx, civ, {
+      ownedTiles: acc.civOwnedTiles,
+      borderConnections,
+      transitLines,
+      ferryLinesCount,
+      avgCrime,
+    });
 
     const foodConsumedPerTick =
-      civ.population <= 24 ? 0 : Number(((civ.population - 24) * 0.045).toFixed(2));
+      safePop <= 24 ? 0 : Number(((safePop - 24) * 0.045).toFixed(2));
     const inclusionaryShare =
       acc.landTileCount > 0 ? acc.inclusionaryTileCount / acc.landTileCount : 0;
     const inclusionaryTaxMult = 1 - 0.08 * inclusionaryShare;
     const rawTaxGold = civ.taxPolicy
       ? computeSplitTaxGoldPerTick(civ, {
-          population: civ.population,
+          population: safePop,
           comJobs: acc.comJobs,
           indJobs: acc.indJobs,
           goodsProduced: acc.goodsProduced,
@@ -4188,7 +4430,7 @@ export function evaluateCitySystems(
           highValueTileCount: acc.highValueTileCount,
           retailMult,
         }).totalTaxGold
-      : civ.population * (taxRate / 100) * 0.28 * (0.75 + retailMult * 0.25);
+      : safePop * (taxRate / 100) * 0.28 * (0.75 + retailMult * 0.25);
     const taxGoldPerTick = Number((rawTaxGold * inclusionaryTaxMult).toFixed(2));
 
     let ordinanceUpkeepPerTick = acc.freeTransitDistrictPops * 0.25;
@@ -4196,7 +4438,7 @@ export function evaluateCitySystems(
     for (const def of Object.values(ORDINANCE_DEFS)) {
       if (ordinances[def.id]) {
         activeOrdCount++;
-        ordinanceUpkeepPerTick += def.baseUpkeep + civ.population * def.perPopUpkeep;
+        ordinanceUpkeepPerTick += def.baseUpkeep + safePop * def.perPopUpkeep;
       }
     }
     const b = civ.budget;
@@ -4208,7 +4450,7 @@ export function evaluateCitySystems(
         (b.utilities - 100);
       ordinanceUpkeepPerTick = Math.max(
         0,
-        ordinanceUpkeepPerTick + (budgetDeltaPct / 100) * (1.4 + civ.population * 0.025)
+        ordinanceUpkeepPerTick + (budgetDeltaPct / 100) * (1.4 + safePop * 0.025)
       );
     }
     ordinanceUpkeepPerTick = Number(ordinanceUpkeepPerTick.toFixed(2));
@@ -4222,7 +4464,7 @@ export function evaluateCitySystems(
       {
         sector: 'Residential',
         structures: acc.resCount,
-        jobsOrCap: `${civ.population} / ${civ.housingCap} cap`,
+        jobsOrCap: `${safePop} / ${civ.housingCap} cap`,
         utilityPct: `${wateredPct}% water`,
         efficiency: `${avgLandValue} Land Val`,
       },
@@ -4327,8 +4569,15 @@ export function evaluateCitySystems(
       taxGoldPerTick,
       ordinanceUpkeepPerTick,
       sectors,
+      workforceTiers: wfEval.workforceTiers,
+      demographics: wfEval.demographics,
+      migration: wfEval.migration,
+      archaeology: civ.archaeology,
+      tourism: tourismReport,
     });
   }
+  };
+  aggregateCivReportsPass();
 
   // Power, shortages and bus stops are rebuilt from scratch above and never marked where they change (the renderers
   // used to catch them only through the full redraw on every, then 3-tick, season change). Pass 3 compared and marked

@@ -92,6 +92,25 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
+export function isPowerConduitTile(t: Tile | undefined): boolean {
+  return Boolean(
+    t &&
+      t.powered &&
+      (t.structure === 'substation' ||
+        t.structure === 'power_plant' ||
+        t.structure === 'road' ||
+        t.structure === 'bridge' ||
+        t.structure === 'drawbridge' ||
+        t.structure === 'roundabout' ||
+        t.structure === 'gate' ||
+        t.structure === 'toll_booth' ||
+        t.structure === 'pedestrian_street' ||
+        t.structure === 'highway_ramp' ||
+        t.structure === 'highway_interchange' ||
+        Boolean(t.elevatedDeck))
+  );
+}
+
 export interface UndergroundFilters {
   water: boolean;
   subway: boolean;
@@ -664,14 +683,6 @@ export function renderUndergroundView(
 
   // Pass 4: Subsurface Amber Power Conduits & Wireframe Transformer Vaults (-16*z)
   if (filters.power !== false) {
-    const isPowerConduitTile = (t: Tile | undefined): boolean =>
-      Boolean(
-        t &&
-          t.powered &&
-          (t.structure === 'substation' ||
-            t.structure === 'road' ||
-            t.structure === 'power_plant')
-      );
     ctx.save();
     ctx.lineCap = 'round';
     for (let sum = bounds.minRx + bounds.minRy; sum <= bounds.maxRx + bounds.maxRy; sum++) {

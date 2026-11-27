@@ -529,7 +529,7 @@ export function clearRouteQueryCache(): void {
 
 export function drawRouteQueryOverlay(
   ctx: CanvasRenderingContext2D,
-  state: WorldContext,
+  state: WorldContext & { renderDirtyVersion?: number; transitLinesVersion?: number },
   cam: CameraState,
   vw: number,
   vh: number,
@@ -541,7 +541,9 @@ export function drawRouteQueryOverlay(
 
   const ox = originTile.multiTileOrigin ? originTile.multiTileOrigin.x : originTile.x;
   const oy = originTile.multiTileOrigin ? originTile.multiTileOrigin.y : originTile.y;
-  const cacheKey = `${ox},${oy}|${state.totalTicks}|${state.transitLines.length}|${state.odFlowIndex?.size ?? 0}|${originTile.structure}|${originTile.roadStyle ?? ''}`;
+  const dirtyVer = state.renderDirtyVersion ?? 0;
+  const linesVer = state.transitLinesVersion ?? 0;
+  const cacheKey = `${ox},${oy}|${state.totalTicks}|${dirtyVer}|${linesVer}|${state.transitLines.length}|${state.odFlowIndex?.size ?? 0}|${originTile.structure}|${originTile.roadStyle ?? ''}`;
   let links = cachedRouteLinks;
   if (cacheKey !== cachedRouteOriginKey) {
     links = computeRouteQueryLinks(state, originTile);

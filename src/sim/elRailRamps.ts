@@ -92,10 +92,17 @@ function isLevelCrossing(t: Tile | undefined): boolean {
   return Boolean(t && t.hasRailCrossing && t.structure === 'road' && !t.elevatedDeck);
 }
 
-/** A rail bridge, station or depot at ground level: like a level crossing it cannot slope, so a viaduct joining it ramps on its own side. */
+/** A rail bridge, station, portal or depot at ground level: like a level crossing it cannot slope, so a viaduct joining it ramps on its own side. */
 function isRailBuildingJoin(t: Tile | undefined): boolean {
   if (!t || t.elevatedDeck || t.isTunnel || t.tunnelTube) return false;
-  return t.structure === 'rail_bridge' || t.structure === 'train_station' || t.structure === 'transit_depot' || t.structure === 'freight_depot';
+  return (
+    t.structure === 'rail_bridge' ||
+    t.structure === 'train_station' ||
+    t.structure === 'grand_central' ||
+    t.structure === 'transit_portal' ||
+    t.structure === 'freight_depot' ||
+    t.structure === 'transit_depot'
+  );
 }
 
 /** A ground join that cannot carry a ramp: a level crossing or a rail bridge / station / depot. */

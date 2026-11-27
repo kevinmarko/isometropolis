@@ -10,6 +10,7 @@ import {
 import type { Tile } from '../types.ts';
 import type { WorldState } from './engine.ts';
 import { BRIDGE_KIND_DEFS, ERA_DEFS, ROAD_STYLE_DEFS, STRUCTURE_DEFS } from './constants.ts';
+import { canStampElevatedDeckTile, partnerOffsetFor } from './highwayBuild.ts';
 
 /** Longest 45-degree drag and largest block ring a single corridor drag lays. Longer drags are trimmed with a notice. */
 export const MAX_DIAGONAL_CORRIDOR_TILES = MAP_SIZE;
@@ -482,9 +483,32 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
   let stone = 0;
   let gold = 0;
   if (req.tool === 'civ_highway') {
-    wood = coords.length * 4 * 2;
-    stone = coords.length * 10 * 2;
-    gold = coords.length * 10 * 2;
+    const boreKeySet = new Set<string>();
+    if (req.autoApproveTunnels) {
+      for (const bore of tunnelBores) {
+        for (const pt of [bore.entry, ...bore.interior, bore.exit]) {
+          boreKeySet.add(coordKey(pt.x, pt.y));
+        }
+      }
+    }
+    let buildableSections = 0;
+    for (const c of coords) {
+      const k = coordKey(c.x, c.y);
+      if (boreKeySet.has(k)) {
+        buildableSections++;
+        continue;
+      }
+      const dir = dirByKey.get(k) ?? 2;
+      const pOff = partnerOffsetFor(dir);
+      const tA = state.tiles[c.y]?.[c.x];
+      const tB = state.tiles[c.y + pOff.y]?.[c.x + pOff.x];
+      if (canStampElevatedDeckTile(tA, state.chosenCivId) || canStampElevatedDeckTile(tB, state.chosenCivId)) {
+        buildableSections++;
+      }
+    }
+    wood = buildableSections * 4;
+    stone = buildableSections * 10;
+    gold = buildableSections * 10;
   } else {
     for (const c of coords) {
       const t = state.tiles[c.y]?.[c.x];

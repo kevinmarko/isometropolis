@@ -317,6 +317,64 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     }
   }
 
+  const arch = chosen.archaeology;
+  if (arch) {
+    const unslottedCount = arch.artifacts.filter((a) => !a.slottedAt).length;
+    const openSlot = arch.slots.find((s) => s.slottedArtifactIds.length < s.capacity);
+    if (unslottedCount > 0 && openSlot) {
+      headlines.push({
+        id: `relic-vault-${unslottedCount}-${openSlot.x}-${openSlot.y}`,
+        text: `🏺 ${unslottedCount} Uncurated Relic(s) in Vault — Exhibit in your ${openSlot.structure === 'cathedral' ? 'Cathedral' : 'Museum'} (${openSlot.x}, ${openSlot.y}) for Tourism, Lore & Land Value!`,
+        severity: 'deal',
+        focusTile: { x: openSlot.x, y: openSlot.y },
+        actionKind: 'city_hall',
+      });
+    } else if (arch.activeSetCount > 0) {
+      headlines.push({
+        id: `relic-set-${arch.activeSetCount}`,
+        text: `✨ Curated Relic Exhibition (${arch.activeSetCount} Active Set${arch.activeSetCount > 1 ? 's' : ''}): +${arch.totalTourismBonus} Tourism · +${arch.totalLoreBonus} Lore · +${arch.totalFaithBonus} Faith!`,
+        severity: 'good',
+        focusTile: arch.slots[0] ? { x: arch.slots[0].x, y: arch.slots[0].y } : cap,
+        actionKind: 'city_hall',
+      });
+    }
+  }
+
+  const tour = chosen.tourism;
+  if (tour) {
+    const surgeVenue = tour.activeEventSurges.find((v) => v.phase === 'post_event_surge');
+    if (surgeVenue) {
+      headlines.push({
+        id: `event-surge-${surgeVenue.x}-${surgeVenue.y}`,
+        text: `🏟️ Post-Event Crowd Egress at ${surgeVenue.structure === 'stadium' ? 'Grand Stadium' : 'Opera House'} (${surgeVenue.x}, ${surgeVenue.y}): +${surgeVenue.roadSurgeLoad}% street traffic & +${surgeVenue.transitRidershipBoost} transit riders!`,
+        severity: 'info',
+        focusTile: { x: surgeVenue.x, y: surgeVenue.y },
+      });
+    }
+  }
+
+  const wf = chosen.workforce;
+  const mig = chosen.migration;
+  if (ctx.crisisSettings?.enabled !== false) {
+    if (wf && wf.highEraStaffingMult < 0.75) {
+      headlines.push({
+        id: `staffing-shortage-${Math.round(wf.highEraStaffingMult * 100)}`,
+        text: `🎓 Skilled Staffing Shortage (${Math.round(wf.highEraStaffingMult * 100)}% high-era yield) — Build Schools, Workshops & Universities!`,
+        severity: 'warn',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    } else if (mig && mig.brainDrainOut >= 2) {
+      headlines.push({
+        id: `brain-drain-${mig.brainDrainOut}`,
+        text: `🧭 Brain Drain Alert: ${mig.brainDrainOut} skilled citizens emigrated — trim high taxes, scrub smog, or build a University!`,
+        severity: 'warn',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    }
+  }
+
   if ((chosen.bonds?.length ?? 0) > 0) {
     const debt = chosen.bonds!.reduce((s, b) => s + b.principal, 0);
     headlines.push({

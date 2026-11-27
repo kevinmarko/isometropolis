@@ -126,9 +126,13 @@ export class UxHud {
         this.deps.setDayTime(t);
         if (this.readout) this.readout.textContent = formatDayTime(t);
       });
-      this.slider!.addEventListener('change', () => {
+      const stopDragging = () => {
         this.dragging = false;
-      });
+      };
+      this.slider!.addEventListener('change', stopDragging);
+      this.slider!.addEventListener('pointerup', stopDragging);
+      this.slider!.addEventListener('pointercancel', stopDragging);
+      this.slider!.addEventListener('blur', stopDragging);
       this.speedSel!.addEventListener('change', () => {
         const m = Number(this.speedSel!.value);
         this.deps.setDaySpeed(m);

@@ -12,6 +12,7 @@ export class SoundEngine {
   private _muted = false;
   private _masterVolume = 0.75;
   private _sfxMuted = false;
+  private _pageHidden = false;
 
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
@@ -27,8 +28,36 @@ export class SoundEngine {
   public set muted(b: boolean) {
     this._muted = Boolean(b);
     if (this.ctx && this.masterGain) {
-      const target = this._muted ? 0 : this._masterVolume;
+      const target = this._muted || this._pageHidden ? 0 : this._masterVolume;
       this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.04);
+    }
+    if (this.ctx) {
+      if (this._muted && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+        void Promise.resolve(this.ctx.suspend()).catch(() => {});
+      } else if (!this._muted && !this._pageHidden && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+        void Promise.resolve(this.ctx.resume()).catch(() => {});
+      }
+    }
+  }
+
+  public setPageHidden(hidden: boolean): void {
+    this._pageHidden = Boolean(hidden);
+    if (!this.ctx) return;
+    if (this._pageHidden) {
+      if (this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
+      }
+      if (this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
+        void Promise.resolve(this.ctx.suspend()).catch(() => {});
+      }
+    } else {
+      if (this.masterGain) {
+        const target = this._muted ? 0 : this._masterVolume;
+        this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.04);
+      }
+      if (!this._muted && this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+        void Promise.resolve(this.ctx.resume()).catch(() => {});
+      }
     }
   }
 
@@ -52,7 +81,7 @@ export class SoundEngine {
     if (!Number.isFinite(v)) return;
     this._masterVolume = Math.max(0, Math.min(1, v));
     if (this.ctx && this.masterGain) {
-      const target = this._muted ? 0 : this._masterVolume;
+      const target = this._muted || this._pageHidden ? 0 : this._masterVolume;
       this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.04);
     }
   }
@@ -142,7 +171,7 @@ export class SoundEngine {
   }
 
   private ensureContext(): AudioContext | null {
-    if (this._muted || typeof window === 'undefined') return null;
+    if (this._muted || this._pageHidden || typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -156,7 +185,13 @@ export class SoundEngine {
     }
     this.ensureBuses(this.ctx);
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      if (typeof this.ctx.resume === 'function') {
+        void Promise.resolve(this.ctx.resume()).catch(() => {});
+      }
+      return null;
+    }
+    if (this.ctx.state === 'closed') {
+      return null;
     }
     return this.ctx;
   }

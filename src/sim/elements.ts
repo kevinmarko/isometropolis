@@ -1,6 +1,7 @@
-import { ERA_DEFS, STRUCTURE_DEFS } from './constants.ts';
+import { ERA_DEFS, STRUCTURE_DEFS, isMegaWonder } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { stepCascadingDisastersTick } from './disasters.ts';
+import { markUnitHazardKilled } from './warfare.ts';
 import {
   Coord,
   ElevationLevel,
@@ -88,6 +89,20 @@ export function applyTerraformTool(
     : 1;
   const carvedRiverCoords: Coord[] = [];
   const miracleTouched: Coord[] = [];
+  const smoothElevSnap = new Map<number, ElevationLevel>();
+  if (tool === 'smooth_slope') {
+    for (const c of coords) {
+      if (!inBounds(c.x, c.y)) continue;
+      smoothElevSnap.set(c.y * MAP_SIZE + c.x, ctx.tiles[c.y][c.x].elevation);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = c.x + dx;
+        const ny = c.y + dy;
+        if (inBounds(nx, ny)) {
+          smoothElevSnap.set(ny * MAP_SIZE + nx, ctx.tiles[ny][nx].elevation);
+        }
+      }
+    }
+  }
 
   for (const c of coords) {
     if (!inBounds(c.x, c.y)) continue;
@@ -115,23 +130,40 @@ export function applyTerraformTool(
       }
     } else if (tool === 'smooth_slope') {
       kind = 'nature';
-      if (t.terrain === 'lava') continue;
-      let sum = t.elevation;
+      if (t.terrain === 'lava' || t.structure !== 'none') continue;
+      const baseElev = smoothElevSnap.get(c.y * MAP_SIZE + c.x) ?? t.elevation;
+      let sum = baseElev;
       let cnt = 1;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nt = ctx.tiles[c.y + dy]?.[c.x + dx];
-        if (nt) {
-          sum += nt.elevation;
-          cnt++;
-        }
+        const nx = c.x + dx;
+        const ny = c.y + dy;
+        if (!inBounds(nx, ny)) continue;
+        const nElev = smoothElevSnap.get(ny * MAP_SIZE + nx) ?? ctx.tiles[ny][nx].elevation;
+        sum += nElev;
+        cnt++;
       }
       const avg = Math.round(sum / cnt) as ElevationLevel;
       if (avg !== t.elevation && avg >= 0 && avg <= 4) {
         t.elevation = avg;
-        if (avg === 0) t.terrain = 'water';
-        else if (avg === 1 && (t.terrain === 'water' || t.terrain === 'deep_water' || t.terrain === 'mountain')) t.terrain = 'grass';
-        else if (avg === 2) t.terrain = 'hill';
-        else if (avg >= 3) t.terrain = 'mountain';
+        if (avg === 0) {
+          t.terrain = 'water';
+          t.moisture = 100;
+          t.onFire = 0;
+          t.plagueTimer = 0;
+          t.resourceNode = 'none';
+          t.resourceAmount = 0;
+          t.hasWaterfall = undefined;
+        } else if (avg === 1) {
+          if (t.terrain === 'water' || t.terrain === 'deep_water' || t.terrain === 'mountain' || t.terrain === 'hill') {
+            t.terrain = 'grass';
+          }
+          t.hasWaterfall = undefined;
+        } else if (avg === 2) {
+          t.terrain = 'hill';
+        } else if (avg >= 3) {
+          t.terrain = 'mountain';
+        }
+        ctx.markTileDirty?.(c.x, c.y);
         changed++;
       }
     } else if (tool === 'carve_river') {
@@ -369,6 +401,7 @@ export function castDivinePower(
       maxDuration: 18,
     });
     const touchedCivs = new Set<number>();
+    let completedAny = false;
     for (let dy = -4; dy <= 4; dy++) {
       for (let dx = -4; dx <= 4; dx++) {
         if (dx * dx + dy * dy > 20) continue;
@@ -377,13 +410,27 @@ export function castDivinePower(
         if (!inBounds(tx, ty)) continue;
         const t = ctx.tiles[ty][tx];
         t.blessedTimer = Math.max(t.blessedTimer, 20);
-        if (t.ownerCivId) touchedCivs.add(t.ownerCivId);
+        if (t.ownerCivId !== null) touchedCivs.add(t.ownerCivId);
         if (t.structure !== 'none' && t.buildProgress < 100) {
           t.buildProgress = Math.min(100, t.buildProgress + 45);
+          if (t.buildProgress >= 100) {
+            completedAny = true;
+            ctx.markTileDirty?.(tx, ty);
+          }
         }
       }
     }
-    const targetCivId = touchedCivs.size > 0 ? Array.from(touchedCivs)[0] : chosenCiv.id;
+    if (completedAny) {
+      ctx.recalculatePopAndCap();
+    }
+    const centerOwnerId = ctx.tiles[center.y][center.x].ownerCivId;
+    const targetCivId = touchedCivs.has(ctx.chosenCivId)
+      ? ctx.chosenCivId
+      : centerOwnerId !== null && touchedCivs.has(centerOwnerId)
+        ? centerOwnerId
+        : touchedCivs.size > 0
+          ? Array.from(touchedCivs)[0]
+          : chosenCiv.id;
     const blessedCiv = ctx.getCiv(targetCivId) ?? chosenCiv;
     blessedCiv.knowledge += 30;
     blessedCiv.gold += 15;
@@ -791,6 +838,7 @@ export function castDivinePower(
       era: chosenCiv.era,
       animPhase: 0,
       stateTimer: 0,
+      playerSummoned: true,
     });
     const msg = `An Elder Fire Drake swooped into the realm at (${center.x}, ${center.y})!`;
     pushMiracleHighlight(ctx, 'spawn_dragon', center.x + 0.5, center.y + 0.5, 2.5, '#fb923c', 1.8);
@@ -819,6 +867,7 @@ export function castDivinePower(
       era: chosenCiv.era,
       animPhase: 0,
       stateTimer: 0,
+      playerSummoned: true,
     });
     const msg = `A Colossal Stone Behemoth rose from the earth at (${center.x}, ${center.y})!`;
     pushMiracleHighlight(ctx, 'spawn_behemoth', center.x + 0.5, center.y + 0.5, 2.5, '#a8a29e', 1.8);
@@ -845,16 +894,45 @@ export function castDivinePower(
         }
       }
     }
-    const targetTile = ctx.tiles[ky][kx];
-    if (bestWaterDist === Infinity && targetTile.elevation > 1) {
-      if (targetTile.structure !== 'none' && targetTile.structure !== 'town_hall') {
-        ctx.destroyStructureAt(kx, ky, false);
+    const isProtectedKrakenSite = (t: Tile): boolean =>
+      t.structure === 'town_hall' ||
+      t.structure === 'wonder' ||
+      isMegaWonder(t.structure) ||
+      Boolean(t.historic);
+    if (bestWaterDist === Infinity) {
+      if (isProtectedKrakenSite(ctx.tiles[ky][kx])) {
+        let bestAltDist = Infinity;
+        for (let dy = -4; dy <= 4; dy++) {
+          for (let dx = -4; dx <= 4; dx++) {
+            const tx = center.x + dx;
+            const ty = center.y + dy;
+            if (!inBounds(tx, ty)) continue;
+            if (!isProtectedKrakenSite(ctx.tiles[ty][tx])) {
+              const d = Math.hypot(dx, dy);
+              if (d < bestAltDist) {
+                bestAltDist = d;
+                kx = tx;
+                ky = ty;
+              }
+            }
+          }
+        }
       }
-      targetTile.elevation = 0;
-      targetTile.terrain = 'water';
-      targetTile.moisture = 100;
-      targetTile.lavaAge = 0;
-      targetTile.onFire = 0;
+      const targetTile = ctx.tiles[ky][kx];
+      if (!isProtectedKrakenSite(targetTile) && targetTile.elevation >= 1) {
+        if (targetTile.structure !== 'none') {
+          ctx.destroyStructureAt(kx, ky, false);
+        }
+        targetTile.elevation = 0;
+        targetTile.terrain = 'water';
+        targetTile.moisture = 100;
+        targetTile.lavaAge = 0;
+        targetTile.onFire = 0;
+        targetTile.plagueTimer = 0;
+        targetTile.resourceNode = 'none';
+        targetTile.resourceAmount = 0;
+        ctx.markTileDirty?.(kx, ky);
+      }
     }
 
     ctx.spawnUnit({
@@ -877,6 +955,7 @@ export function castDivinePower(
       era: chosenCiv.era,
       animPhase: 0,
       stateTimer: 0,
+      playerSummoned: true,
     });
     ctx.spawnEffect({
       type: 'shockwave',
@@ -939,11 +1018,17 @@ export function stepWeatherRealtime(ctx: WorldContext, dt: number, highlightDt =
         } else if (t.terrain === 'forest') {
           t.terrain = 'grass';
           t.resourceNode = 'none';
+          t.resourceAmount = 0;
+          ctx.markTileDirty?.(tx, ty);
         }
       }
       for (const u of ctx.units) {
         if (Math.hypot(u.x - w.x, u.y - w.y) < w.radius && u.role !== 'avatar') {
+          const prevHp = u.hp;
           u.hp -= 12 * dt;
+          if (prevHp > 0 && u.hp <= 0) {
+            markUnitHazardKilled(u);
+          }
           u.x += (ctx.rng() - 0.5) * 2.2 * dt;
           u.y += (ctx.rng() - 0.5) * 2.2 * dt;
         }

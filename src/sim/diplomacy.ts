@@ -293,7 +293,8 @@ export function computeRegionalCompetition(
   const rawScores = new Map<number, number>();
   for (const civ of aliveCivs) {
     const sys = systemsByCiv?.get(civ.id);
-    const taxRate = civ.taxRate ?? 9;
+    const rawTax = civ.taxRate ?? 9;
+    const taxRate = Number.isFinite(rawTax) ? rawTax : 9;
     const taxPull = (11 - taxRate) * 2.8; // Lower tax attracts regional business & commuters
     const lvScore = (sys?.avgLandValue ?? 45) * 0.34;
     const smogDrag = (sys?.avgPollution ?? 12) * 0.36;
@@ -301,13 +302,34 @@ export function computeRegionalCompetition(
     const eduScore = (sys?.educationLevel ?? civ.educationLevel ?? 25) * 0.2;
     const healthScore = (civ.health ?? 75) * 0.14;
     const envoyPrestigeBonus = Math.min(12, Math.max(0, civ.envoyPrestigeCount ?? 0) * 3);
+    const tourismData = sys?.tourism ?? civ.tourism;
+    const rawSets = sys?.archaeology?.activeSetCount ?? civ.archaeology?.activeSetCount ?? 0;
+    const curationSets = Number.isFinite(rawSets) ? Math.max(0, rawSets) : 0;
+    const rawVisitors = tourismData?.visitorsTotal ?? 0;
+    const visitors = Number.isFinite(rawVisitors) ? Math.max(0, rawVisitors) : 0;
+    const rawAppeal = tourismData?.culturalAppealScore ?? 0;
+    const appeal = Number.isFinite(rawAppeal) ? Math.max(0, rawAppeal) : 0;
+    const tourismCompBoost =
+      visitors > 0
+        ? Math.min(10, visitors * 0.05) + Math.min(8, appeal * 0.04 + curationSets * 1.8)
+        : Math.min(3, (appeal * 0.04 + curationSets * 1.8) * 0.2);
     const wonderScore =
       (civ.wonderBuilt ? 12 : 0) +
       (civ.regionalTrophies ?? 0) * 6 +
       envoyPrestigeBonus +
       eraWeight(civ.era) * 3.5;
     const compScore = clamp(
-      Math.round(22 + taxPull + lvScore - smogDrag + transitScore + eduScore + healthScore + wonderScore),
+      Math.round(
+        22 +
+          taxPull +
+          lvScore -
+          smogDrag +
+          transitScore +
+          eduScore +
+          healthScore +
+          wonderScore +
+          tourismCompBoost
+      ),
       8,
       120
     );
@@ -321,24 +343,46 @@ export function computeRegionalCompetition(
   sorted.forEach((c, idx) => rankMap.set(c.id, idx + 1));
 
   // Softmax-weighted tourism share across living realms (sums to 100%)
-  const weights = aliveCivs.map((c) => Math.exp((rawScores.get(c.id) ?? 40) / 22));
+  const weights = aliveCivs.map((c) => {
+    const sys = systemsByCiv?.get(c.id);
+    const tm = sys?.tourism ?? c.tourism;
+    const rawSets = sys?.archaeology?.activeSetCount ?? c.archaeology?.activeSetCount ?? 0;
+    const sets = Number.isFinite(rawSets) ? Math.max(0, rawSets) : 0;
+    const rawVisitors = tm?.visitorsTotal ?? 0;
+    const visitors = Number.isFinite(rawVisitors) ? Math.max(0, rawVisitors) : 0;
+    const rawAppeal = tm?.culturalAppealScore ?? 0;
+    const appeal = Number.isFinite(rawAppeal) ? Math.max(0, rawAppeal) : 0;
+    const tourismWeightBonus =
+      visitors > 0
+        ? Math.min(14, visitors * 0.08) + Math.min(12, appeal * 0.06 + sets * 2.5)
+        : Math.min(4, (appeal * 0.06 + sets * 2.5) * 0.2);
+    return Math.exp(((rawScores.get(c.id) ?? 40) + tourismWeightBonus) / 22);
+  });
   const weightSum = weights.reduce((s, w) => s + w, 0) || 1;
   const shareByCiv = new Map<number, number>();
-  let shareAccum = 0;
-  for (let i = 0; i < aliveCivs.length; i++) {
-    const cid = aliveCivs[i].id;
-    const pct =
-      i === aliveCivs.length - 1
-        ? Math.max(0, 100 - shareAccum)
-        : Math.round((weights[i] / weightSum) * 100);
-    shareByCiv.set(cid, pct);
-    shareAccum += pct;
+  const rawShares = aliveCivs.map((c, i) => {
+    const exact = (weights[i] / weightSum) * 100;
+    const floored = Math.floor(exact);
+    return { cid: c.id, floored, rem: exact - floored, idx: i };
+  });
+  let floorSum = 0;
+  for (const r of rawShares) floorSum += r.floored;
+  const remaining = Math.max(0, 100 - floorSum);
+  const byRem = [...rawShares].sort((a, b) => b.rem - a.rem || a.idx - b.idx);
+  for (let k = 0; k < remaining && k < byRem.length; k++) {
+    byRem[k].floored++;
+  }
+  for (const r of rawShares) {
+    shareByCiv.set(r.cid, r.floored);
   }
 
   const avgCompScore =
     aliveCivs.reduce((s, c) => s + (rawScores.get(c.id) ?? 50), 0) / Math.max(1, aliveCivs.length);
   const avgTaxRate =
-    aliveCivs.reduce((s, c) => s + (c.taxRate ?? 9), 0) / Math.max(1, aliveCivs.length);
+    aliveCivs.reduce((s, c) => {
+      const tr = c.taxRate ?? 9;
+      return s + (Number.isFinite(tr) ? tr : 9);
+    }, 0) / Math.max(1, aliveCivs.length);
 
   for (const civ of aliveCivs) {
     const myScore = rawScores.get(civ.id) ?? 50;
@@ -364,11 +408,15 @@ export function computeRegionalCompetition(
     let competitionGoldPerTick = 0;
     if (nonHostilePeers > 0 && aliveCivs.length > 1) {
       const scoreEdge = myScore - avgCompScore;
-      const taxEdge = avgTaxRate - (civ.taxRate ?? 9);
+      const rawCivTax = civ.taxRate ?? 9;
+      const taxEdge = avgTaxRate - (Number.isFinite(rawCivTax) ? rawCivTax : 9);
+      const rawMig = civ.migration?.netSkilledDelta ?? 0;
+      const migEdge = Number.isFinite(rawMig) ? Math.round(rawMig) : 0;
       poachedWorkersDelta = clamp(
-        Math.round(scoreEdge * 0.16 + taxEdge * 0.55 + compactBonusCount * 2 - embargoPenaltyCount * 2),
-        -8,
-        10
+        Math.round(scoreEdge * 0.16 + taxEdge * 0.55 + compactBonusCount * 2 - embargoPenaltyCount * 2) +
+          migEdge,
+        -10,
+        12
       );
       const tourismEdgeGold = ((tourismSharePct - equalShare) / 10) * (1.1 + eraWeight(civ.era) * 0.35);
       const poachGold = poachedWorkersDelta * 0.42;
@@ -629,34 +677,48 @@ export function stepDiplomacyAndCompetitionTick(
           ? Math.min(18, Math.round(prevBA.trust * 0.5 + 8))
           : clamp(Math.round(prevBA.trust * 0.72 + targetAofB * 0.28), 0, 100);
 
-      // Rival Tariff Embargo trigger: heavy border smog (>= 26) or collapsed trust (<= 24)
-      let embargoOnA = prevAB.embargoActive;
+      // Rival Tariff Embargo trigger: heavy border smog (>= 26) or collapsed trust (<= 24), evaluated symmetrically
+      let embargoActive = Boolean(prevAB.embargoActive || prevBA.embargoActive);
       if (rel !== 'war' && b.vassalOf !== a.id && a.vassalOf !== b.id) {
-        if (!embargoOnA && (nextTrustAB <= 24 || smogAtoB >= 26)) {
-          embargoOnA = true;
+        const aTriggered = nextTrustAB <= 24 || smogAtoB >= 26;
+        const bTriggered = nextTrustBA <= 24 || smogBtoA >= 26;
+        if (!embargoActive && (aTriggered || bTriggered)) {
+          embargoActive = true;
           if (rel === 'trade') {
             a.relations[b.id] = 'neutral';
             b.relations[a.id] = 'neutral';
           }
           if (a.id === ctx.chosenCivId || b.id === ctx.chosenCivId) {
+            const imposer = aTriggered ? b : a;
+            const offender = aTriggered ? a : b;
+            const smogVal = aTriggered ? smogAtoB : smogBtoA;
+            const trustVal = aTriggered ? nextTrustAB : nextTrustBA;
             ctx.addChronicle(
-              `🚫 TARIFF EMBARGO: ${b.name} sanctioned ${a.name} over ${smogAtoB >= 26 ? `border smog spillover (${smogAtoB})` : `low diplomatic trust (${nextTrustAB}/100)`}!`,
+              `🚫 TARIFF EMBARGO: ${imposer.name} sanctioned ${offender.name} over ${smogVal >= 26 ? `border smog spillover (${smogVal})` : `low diplomatic trust (${trustVal}/100)`}!`,
               'warn',
-              b.capital ?? a.capital ?? undefined
+              imposer.capital ?? offender.capital ?? undefined
             );
           }
-        } else if (embargoOnA && nextTrustAB >= 42 && smogAtoB < 18) {
-          embargoOnA = false;
+        } else if (
+          embargoActive &&
+          nextTrustAB >= 42 &&
+          nextTrustBA >= 42 &&
+          smogAtoB < 18 &&
+          smogBtoA < 18
+        ) {
+          embargoActive = false;
           if (a.id === ctx.chosenCivId || b.id === ctx.chosenCivId) {
+            const partner = a.id === ctx.chosenCivId ? b : a;
+            const selfCiv = a.id === ctx.chosenCivId ? a : b;
             ctx.addChronicle(
-              `🤝 ${b.name} lifted its Tariff Embargo on ${a.name} as border relations recovered.`,
+              `🤝 ${partner.name} lifted its Tariff Embargo on ${selfCiv.name} as border relations recovered.`,
               'good',
-              a.capital ?? undefined
+              selfCiv.capital ?? undefined
             );
           }
         }
       } else if (rel === 'war') {
-        embargoOnA = true;
+        embargoActive = true;
       }
 
       a.diplomacyStandings[b.id] = {
@@ -665,7 +727,7 @@ export function stepDiplomacyAndCompetitionTick(
         tier: trustToStandingTier(nextTrustAB, a.relations[b.id]),
         trend: nextTrustAB - prevAB.trust,
         borderSmogSpillover: Math.max(0, smogAtoB),
-        embargoActive: embargoOnA,
+        embargoActive,
         sisterCityCompact: compact,
         sanctionActive: Boolean(prevAB.sanctionActive), // one-sided: set only on the imposer's standing
         envoyCooldown: nextCooldownAB,
@@ -677,26 +739,34 @@ export function stepDiplomacyAndCompetitionTick(
         tier: trustToStandingTier(nextTrustBA, b.relations[a.id]),
         trend: nextTrustBA - prevBA.trust,
         borderSmogSpillover: Math.max(0, smogBtoA),
-        embargoActive: embargoOnA,
+        embargoActive,
         sisterCityCompact: compact,
         sanctionActive: Boolean(prevBA.sanctionActive),
         envoyCooldown: nextCooldownBA,
         driverSummary: summaryAofB,
       };
 
-      // Warm high-trust peaceful neighbors into automatic Trade Pact offers
+      // Warm high-trust peaceful/balanced neighbors into automatic Trade Pact offers
+      const activeTruce =
+        (a.aiRivalry?.truceUntil?.[b.id] ?? 0) > ctx.totalTicks ||
+        (b.aiRivalry?.truceUntil?.[a.id] ?? 0) > ctx.totalTicks;
       if (
         a.relations[b.id] === 'neutral' &&
-        !embargoOnA &&
+        b.relations[a.id] === 'neutral' &&
+        !embargoActive &&
         !sanctionActive &&
         nextTrustAB >= 76 &&
-        b.doctrine !== 'conquest'
+        nextTrustBA >= 76 &&
+        a.doctrine !== 'conquest' &&
+        b.doctrine !== 'conquest' &&
+        !activeTruce
       ) {
         a.relations[b.id] = 'trade';
         b.relations[a.id] = 'trade';
         if (a.id === ctx.chosenCivId || b.id === ctx.chosenCivId) {
+          const minTrust = Math.min(nextTrustAB, nextTrustBA);
           ctx.addChronicle(
-            `📜 High mutual trust (${nextTrustAB}/100) inspired a spontaneous Trade Pact between ${a.name} & ${b.name}!`,
+            `📜 High mutual trust (${minTrust}/100) inspired a spontaneous Trade Pact between ${a.name} & ${b.name}!`,
             'good',
             a.capital ?? undefined
           );

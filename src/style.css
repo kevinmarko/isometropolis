@@ -3003,6 +3003,14 @@ body.photo-mode .scenario-objectives-pill {
   pointer-events: none;
 }
 
+body.photo-mode #follow-cam-card,
+body.photo-mode #underground-bar,
+body.photo-mode .invasion-alert-bar {
+  display: none !important;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .photo-mode-bar[hidden] {
   display: none !important;
 }

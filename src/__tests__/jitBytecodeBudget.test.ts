@@ -63,6 +63,7 @@ const GUARDED = [
   'seedEmittersPass',
   'rebuildTransitLinesPass',
   'trafficAndFieldsPass',
+  'aggregateCivReportsPass',
   'stepUnitsRealtime',
   'stepUnit',
   'stepCitizenRoles',

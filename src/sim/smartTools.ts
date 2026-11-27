@@ -420,8 +420,15 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
     };
   }
 
-  // 4. Ruins -> Demolish / Clear
+  // 4. Ruins -> Excavate Ancient Ruins (when unexcavated) or Clear Ruins
   if (tile.structure === 'ruins') {
+    if (!tile.excavated) {
+      return {
+        tool: 'smite_clear',
+        label: '🏺 Excavate Ancient Ruins',
+        reason: 'Uncover an Ancient Relic for your Museum or Cathedral and clear the site.',
+      };
+    }
     return {
       tool: 'smite_clear',
       label: '💥 Clear Ruins',

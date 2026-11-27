@@ -50,6 +50,7 @@ import {
   waterBitsHash,
 } from './terrainField.ts';
 import { buildWaterChunk, getWaterMaterial } from './water3d.ts';
+import { REFLECT_RADIUS, tileReflectSpec } from './water/shoreReflect.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { getRoadDeckHeightAt } from './roads/splines.ts';
 import { OVERPASS_INFLUENCE_RADIUS } from './roads/overpassGeometry.ts';
@@ -216,23 +217,58 @@ export function overpassHaloTiles(tiles: Tile[][], xs: number, xe: number, ys: n
   return out;
 }
 
+function isBridgeTile(t: Tile | undefined): boolean {
+  return Boolean(t && (t.structure === 'bridge' || t.structure === 'rail_bridge' || t.structure === 'drawbridge'));
+}
+
 export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): number {
   let h = 7;
-  const xs = Math.max(0, cx * CHUNK - 1);
+  const x0 = cx * CHUNK;
+  const x1 = Math.min(MAP_SIZE, (cx + 1) * CHUNK);
+  const y0 = cy * CHUNK;
+  const y1 = Math.min(MAP_SIZE, (cy + 1) * CHUNK);
+  const xs = Math.max(0, x0 - 1);
   const xe = Math.min(MAP_SIZE, (cx + 1) * CHUNK + 1);
-  const ys = Math.max(0, cy * CHUNK - 1);
+  const ys = Math.max(0, y0 - 1);
   const ye = Math.min(MAP_SIZE, (cy + 1) * CHUNK + 1);
+  let wMinX = MAP_SIZE;
+  let wMaxX = -1;
+  let wMinY = MAP_SIZE;
+  let wMaxY = -1;
+  let hasSeamHighway = false;
+  let bridgeSeeds: number[] | null = null;
+
   for (let y = ys; y < ye; y++) {
     const row = tiles[y];
+    const inChunkY = y >= y0 && y < y1;
     for (let x = xs; x < xe; x++) {
-      h = (Math.imul(h, 16777619) ^ tileSig(row[x])) | 0;
+      const t = row[x];
+      h = (Math.imul(h, 16777619) ^ tileSig(t)) | 0;
+      if (inChunkY && x >= x0 && x < x1) {
+        if (isWaterTile(t) || (t.structure === 'canal' && t.elevation === 0)) {
+          if (x < wMinX) wMinX = x;
+          if (x > wMaxX) wMaxX = x;
+          if (y < wMinY) wMinY = y;
+          if (y > wMaxY) wMaxY = y;
+        }
+        if (isBridgeTile(t)) {
+          if (!bridgeSeeds) bridgeSeeds = [];
+          bridgeSeeds.push(y * MAP_SIZE + x);
+        }
+        if (
+          t.elevatedDeck?.kind === 'highway' &&
+          (x <= x0 + 1 || x >= x1 - 2 || y <= y0 + 1 || y >= y1 - 2)
+        ) {
+          hasSeamHighway = true;
+        }
+      }
     }
   }
   // A merged lot whose origin is in this chunk can stick out up to 3 tiles past it, and its builder reads its whole
   // footprint and the ring around it (frontage, water and rail sides): fold the tiles of that ring the window missed.
-  for (let y = cy * CHUNK; y < Math.min(MAP_SIZE, (cy + 1) * CHUNK); y++) {
+  for (let y = y0; y < y1; y++) {
     const row = tiles[y];
-    for (let x = cx * CHUNK; x < Math.min(MAP_SIZE, (cx + 1) * CHUNK); x++) {
+    for (let x = x0; x < x1; x++) {
       const t = row[x];
       if (!t.multiTileOrigin || !isMultiTilePrimary(t)) continue;
       const { w, h: lh } = getMultiTileSize(t);
@@ -247,9 +283,101 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
   }
   // Expressway overpasses read tiles further out than the halo (approach tiles and what joins them): fold those
   for (const p of overpassHaloTiles(tiles, xs, xe, ys, ye)) h = (Math.imul(h, 16777619) ^ tileSig(tiles[p.y][p.x])) | 0;
+  // 2x2 elevated highway elbows (find2x2CornerBlock) and paired highway cross-street checks read up to 2 tiles past
+  // the chunk edge when an elevated highway approaches a seam.
+  if (hasSeamHighway) {
+    const hx0 = Math.max(0, x0 - 2);
+    const hx1 = Math.min(MAP_SIZE, (cx + 1) * CHUNK + 2);
+    const hy0 = Math.max(0, y0 - 2);
+    const hy1 = Math.min(MAP_SIZE, (cy + 1) * CHUNK + 2);
+    for (let yy = hy0; yy < hy1; yy++) {
+      const row = tiles[yy];
+      const inY = yy >= ys && yy < ye;
+      for (let xx = hx0; xx < hx1; xx++) {
+        if (inY && xx >= xs && xx < xe) {
+          xx = xe - 1;
+          continue;
+        }
+        h = (Math.imul(h, 16777619) ^ (yy * MAP_SIZE + xx)) | 0;
+        h = (Math.imul(h, 16777619) ^ tileSig(row[xx])) | 0;
+      }
+    }
+  }
+  // Cross-chunk bridges: getBridgeSpanInfo / getBridgeDeckHeightAtFrac depend on the entire connected bridge span and
+  // its shore/elevated abutments, which may sit in neighbouring chunks.
+  if (bridgeSeeds) {
+    const visited = new Set<number>(bridgeSeeds);
+    const extra = new Set<number>();
+    for (let qi = 0; qi < bridgeSeeds.length; qi++) {
+      const cur = bridgeSeeds[qi];
+      const bx = cur % MAP_SIZE;
+      const by = (cur / MAP_SIZE) | 0;
+      const nx0 = Math.max(0, bx - 2);
+      const nx1 = Math.min(MAP_SIZE - 1, bx + 2);
+      const ny0 = Math.max(0, by - 2);
+      const ny1 = Math.min(MAP_SIZE - 1, by + 2);
+      for (let ny = ny0; ny <= ny1; ny++) {
+        for (let nx = nx0; nx <= nx1; nx++) {
+          if (nx < xs || nx >= xe || ny < ys || ny >= ye) {
+            extra.add(ny * MAP_SIZE + nx);
+          }
+        }
+      }
+      if (bx > 0 && isBridgeTile(tiles[by][bx - 1]) && !visited.has(cur - 1)) {
+        visited.add(cur - 1);
+        bridgeSeeds.push(cur - 1);
+      }
+      if (bx + 1 < MAP_SIZE && isBridgeTile(tiles[by][bx + 1]) && !visited.has(cur + 1)) {
+        visited.add(cur + 1);
+        bridgeSeeds.push(cur + 1);
+      }
+      if (by > 0 && isBridgeTile(tiles[by - 1][bx]) && !visited.has(cur - MAP_SIZE)) {
+        visited.add(cur - MAP_SIZE);
+        bridgeSeeds.push(cur - MAP_SIZE);
+      }
+      if (by + 1 < MAP_SIZE && isBridgeTile(tiles[by + 1][bx]) && !visited.has(cur + MAP_SIZE)) {
+        visited.add(cur + MAP_SIZE);
+        bridgeSeeds.push(cur + MAP_SIZE);
+      }
+    }
+    if (extra.size > 0) {
+      const sorted = Array.from(extra).sort((a, b) => a - b);
+      for (let i = 0; i < sorted.length; i++) {
+        const p = sorted[i];
+        h = (Math.imul(h, 16777619) ^ p) | 0;
+        h = (Math.imul(h, 16777619) ^ tileSig(tiles[(p / MAP_SIZE) | 0][p % MAP_SIZE])) | 0;
+      }
+    }
+  }
+  // Waterfront reflections (REFLECT_RADIUS = 4): only scan the narrow 2..4-tile border strip adjacent to water in this chunk.
+  if (wMinX <= wMaxX) {
+    const rx0 = Math.max(0, Math.max(x0, wMinX) - REFLECT_RADIUS);
+    const rx1 = Math.min(MAP_SIZE, Math.min(x1, wMaxX + 1) + REFLECT_RADIUS);
+    const ry0 = Math.max(0, Math.max(y0, wMinY) - REFLECT_RADIUS);
+    const ry1 = Math.min(MAP_SIZE, Math.min(y1, wMaxY + 1) + REFLECT_RADIUS);
+    if (rx0 < xs || rx1 > xe || ry0 < ys || ry1 > ye) {
+      for (let yy = ry0; yy < ry1; yy++) {
+        const row = tiles[yy];
+        const inY = yy >= ys && yy < ye;
+        for (let xx = rx0; xx < rx1; xx++) {
+          if (inY && xx >= xs && xx < xe) {
+            xx = xe - 1;
+            continue;
+          }
+          const rt = row[xx];
+          const spec = tileReflectSpec(rt);
+          if (spec) {
+            h = (Math.imul(h, 16777619) ^ (yy * MAP_SIZE + xx)) | 0;
+            h = (Math.imul(h, 16777619) ^ strSigId(rt.structure)) | 0;
+            h = (Math.imul(h, 16777619) ^ (rt.level | 0)) | 0;
+          }
+        }
+      }
+    }
+  }
   // Water depth bands / beaches depend on the shore distance field, which reaches SHORE_HALO tiles:
   // fold in the water mask of that wider halo so coastline edits nearby re-tint this chunk.
-  const wh = waterBitsHash(tiles, cx * CHUNK - SHORE_HALO, (cx + 1) * CHUNK + SHORE_HALO, cy * CHUNK - SHORE_HALO, (cy + 1) * CHUNK + SHORE_HALO);
+  const wh = waterBitsHash(tiles, x0 - SHORE_HALO, (cx + 1) * CHUNK + SHORE_HALO, y0 - SHORE_HALO, (cy + 1) * CHUNK + SHORE_HALO);
   // District, height and marina readings reach NEIGHBOURHOOD_HALO tiles: fold in what this chunk's lots read there
   // (memoised, so a check costs one cheap halo scan; buildings/neighbourhoodSig.ts).
   const nb = neighbourhoodSig(tiles, cx, cy, h);
@@ -670,24 +798,97 @@ export function collectChunksToEnqueueOnDirty(
   }
 
   const seen = new Set<number>();
+  const addChunk = (cx: number, cy: number): void => {
+    if (cx < 0 || cy < 0 || cx >= CHUNKS_PER_SIDE || cy >= CHUNKS_PER_SIDE) return;
+    const idx = cy * CHUNKS_PER_SIDE + cx;
+    if (!seen.has(idx)) {
+      seen.add(idx);
+      chunks.push(idx);
+    }
+  };
+  const visitedBridges = new Set<number>();
+  const dirtyBridgeGroups = new Set<number>();
   for (let k = start; k < len; k++) {
     const packed = state.dirtyTileCoords[k];
     const tx = packed % MAP_SIZE;
     const ty = Math.floor(packed / MAP_SIZE);
-    // Coastline edits change the shore field up to SHORE_HALO tiles away. Any other edit can change a neighbourhood
-    // reading (district, tower height) up to NEIGHBOURHOOD_HALO away; a chunk queued here only rebuilds if its
-    // signature changed, and that part of the signature only changes when one of its lots would come out differently.
-    const r = isCoastalTile(state.tiles, tx, ty) ? Math.max(SHORE_HALO, NEIGHBOURHOOD_HALO) : NEIGHBOURHOOD_HALO;
+    if (tx < 0 || ty < 0 || tx >= MAP_SIZE || ty >= MAP_SIZE) continue;
+    const dirtyTile = state.tiles[ty]?.[tx];
+    if (dirtyTile?.bridgeGroupId !== undefined) {
+      dirtyBridgeGroups.add(dirtyTile.bridgeGroupId);
+    }
+    // Coastline edits change the shore field up to SHORE_HALO tiles away; waterfront reflections reach REFLECT_RADIUS
+    // (4 tiles); 2x2 elevated highway elbows reach 2 tiles; neighbourhood readings reach NEIGHBOURHOOD_HALO (8 tiles).
+    const hwyHalo = dirtyTile?.elevatedDeck?.kind === 'highway' ? 2 : 1;
+    let r = Math.max(NEIGHBOURHOOD_HALO, REFLECT_RADIUS, hwyHalo);
+    if (isCoastalTile(state.tiles, tx, ty)) r = Math.max(r, SHORE_HALO);
     const cx0 = Math.max(0, Math.floor((tx - r) / CHUNK));
     const cx1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((tx + r) / CHUNK));
     const cy0 = Math.max(0, Math.floor((ty - r) / CHUNK));
     const cy1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((ty + r) / CHUNK));
     for (let cy = cy0; cy <= cy1; cy++) {
       for (let cx = cx0; cx <= cx1; cx++) {
-        const idx = cy * CHUNKS_PER_SIDE + cx;
-        if (!seen.has(idx)) {
-          seen.add(idx);
-          chunks.push(idx);
+        addChunk(cx, cy);
+      }
+    }
+    // Cross-chunk bridges: when a bridge tile or an abutment/highway within 2 tiles of a bridge changes,
+    // enqueue every chunk carrying the connected bridge span or sharing its bridgeGroupId.
+    const bx0 = Math.max(0, tx - 2);
+    const bx1 = Math.min(MAP_SIZE - 1, tx + 2);
+    const by0 = Math.max(0, ty - 2);
+    const by1 = Math.min(MAP_SIZE - 1, ty + 2);
+    for (let by = by0; by <= by1; by++) {
+      const brow = state.tiles[by];
+      if (!brow) continue;
+      for (let bx = bx0; bx <= bx1; bx++) {
+        const bt = brow[bx];
+        if (!isBridgeTile(bt)) continue;
+        const bPacked = by * MAP_SIZE + bx;
+        if (visitedBridges.has(bPacked)) continue;
+        visitedBridges.add(bPacked);
+        const queue = [bPacked];
+        for (let qi = 0; qi < queue.length; qi++) {
+          const cur = queue[qi];
+          const qx = cur % MAP_SIZE;
+          const qy = (cur / MAP_SIZE) | 0;
+          const qt = state.tiles[qy]?.[qx];
+          if (qt?.bridgeGroupId !== undefined) dirtyBridgeGroups.add(qt.bridgeGroupId);
+          const bcx0 = Math.floor(Math.max(0, qx - 1) / CHUNK);
+          const bcx1 = Math.floor(Math.min(MAP_SIZE - 1, qx + 1) / CHUNK);
+          const bcy0 = Math.floor(Math.max(0, qy - 1) / CHUNK);
+          const bcy1 = Math.floor(Math.min(MAP_SIZE - 1, qy + 1) / CHUNK);
+          for (let ccy = bcy0; ccy <= bcy1; ccy++) {
+            for (let ccx = bcx0; ccx <= bcx1; ccx++) addChunk(ccx, ccy);
+          }
+          if (qx > 0 && isBridgeTile(state.tiles[qy]?.[qx - 1]) && !visitedBridges.has(cur - 1)) {
+            visitedBridges.add(cur - 1);
+            queue.push(cur - 1);
+          }
+          if (qx + 1 < MAP_SIZE && isBridgeTile(state.tiles[qy]?.[qx + 1]) && !visitedBridges.has(cur + 1)) {
+            visitedBridges.add(cur + 1);
+            queue.push(cur + 1);
+          }
+          if (qy > 0 && isBridgeTile(state.tiles[qy - 1]?.[qx]) && !visitedBridges.has(cur - MAP_SIZE)) {
+            visitedBridges.add(cur - MAP_SIZE);
+            queue.push(cur - MAP_SIZE);
+          }
+          if (qy + 1 < MAP_SIZE && isBridgeTile(state.tiles[qy + 1]?.[qx]) && !visitedBridges.has(cur + MAP_SIZE)) {
+            visitedBridges.add(cur + MAP_SIZE);
+            queue.push(cur + MAP_SIZE);
+          }
+        }
+      }
+    }
+  }
+  if (dirtyBridgeGroups.size > 0) {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = state.tiles[y];
+      if (!row) continue;
+      const cy = (y / CHUNK) | 0;
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const gid = row[x]?.bridgeGroupId;
+        if (gid !== undefined && dirtyBridgeGroups.has(gid)) {
+          addChunk((x / CHUNK) | 0, cy);
         }
       }
     }
@@ -973,7 +1174,9 @@ export class Renderer3D {
     this.renderer.info.autoReset = false;
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnv = new RoomEnvironment();
+    this.scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+    roomEnv.dispose();
     this.scene.environmentIntensity = 0.4;
     pmrem.dispose();
 
@@ -1271,6 +1474,9 @@ void main() {
     this.applyShadowTierParams();
     this.sun.shadow.map?.dispose();
     (this.sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
+    this.sunDyn.shadow.map?.dispose();
+    (this.sunDyn.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
+    this.dynClearPending = true;
     this.renderer.shadowMap.enabled = q !== 'low';
     this.forceShadowNext = true;
     this.setupComposer();
@@ -1436,12 +1642,19 @@ void main() {
       this.gtao = null;
       this.bloom = null;
       this.grade = null;
+    } else {
+      this.gtao?.dispose();
+      this.bloom?.dispose();
+      this.gtao = null;
+      this.bloom = null;
+      this.grade = null;
     }
     this.skyTex.dispose();
     for (const c of this.chunks) {
       this.disposeGroup(c.group);
     }
     this.dynamic.dispose();
+    this.weather.dispose();
     this.lampPoolMesh.geometry.dispose();
     (this.lampPoolMesh.material as THREE.Material).dispose();
     this.miracleTileMesh.geometry.dispose();
@@ -1449,7 +1662,9 @@ void main() {
     this.miracleRingMesh.geometry.dispose();
     (this.miracleRingMesh.material as THREE.Material).dispose();
     this.sun.shadow.map?.dispose();
+    (this.sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
     this.sunDyn.shadow.map?.dispose();
+    (this.sunDyn.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
     this.scene.environment?.dispose();
     this.scene.environment = null;
     this.renderer.dispose();

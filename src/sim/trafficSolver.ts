@@ -13,6 +13,7 @@ import {
 } from '../types.ts';
 import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation, isDiagonalOverpass, overpassAxis } from './constants.ts';
 import { getNightModifiers } from './seasons.ts';
+import { isFerryLineOperational } from './tourism.ts';
 import {
   TransitLineEconomicsResult,
   evaluateTransitLineEconomics,
@@ -622,7 +623,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     if (nearbyStations === 0) {
       for (let li = 0; li < state.transitLines.length; li++) {
         const tl = state.transitLines[li];
-        if (tl.civId !== g.ownerCivId) continue;
+        if (tl.civId !== g.ownerCivId || (tl.mode === 'ferry' && !isFerryLineOperational(tiles, tl, state.civs))) {
+          continue;
+        }
         if (
           Math.hypot(tl.from.x - g.x, tl.from.y - g.y) <= 4.5 ||
           Math.hypot(tl.to.x - g.x, tl.to.y - g.y) <= 4.5 ||
@@ -649,7 +652,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       .sort((a, b) => b.jobs - a.jobs)
       .slice(0, 8);
 
-    const civLines = state.transitLines.filter((l) => l.civId === civ.id);
+    const civLines = state.transitLines.filter(
+      (l) => l.civId === civ.id && (l.mode !== 'ferry' || isFerryLineOperational(tiles, l, state.civs))
+    );
     const civActiveGarages = garageCoords.filter(
       (g) => g.ownerCivId === civ.id && (g.parkingOccupancyPct ?? 0) >= 35
     );
@@ -702,9 +707,10 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       line.fareRevenue = econ.fareRevenue;
       line.operatingCost = econ.operatingCost;
 
-      if (econ.overcrowded) overcrowdedLineCount++;
-      if (econ.schedule === 'rush_express') expressLineCount++;
-      if (line.mode !== 'freight_rail') {
+      const isFreightLine = line.mode === 'freight_rail' || line.serviceKind === 'freight';
+      if (!isFreightLine) {
+        if (econ.overcrowded) overcrowdedLineCount++;
+        if (econ.schedule === 'rush_express') expressLineCount++;
         passengerLineCount++;
         if (econ.headwayMin < bestHeadwayMin) bestHeadwayMin = econ.headwayMin;
         if (econ.stationTransferBonus > bestTransferBonus) bestTransferBonus = econ.stationTransferBonus;
@@ -744,7 +750,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     const hasBus = busCnt > 0;
     const hasTram = tramCnt > 0;
     const hasSubway = metroCnt > 0;
-    const hasRail = railCnt > 0 || civLines.some((l) => l.mode === 'freight_rail');
+    const hasRail = railCnt > 0;
+    const hasFreightRail = civLines.some((l) => l.mode === 'freight_rail' || l.serviceKind === 'freight');
     const hasFerry = ferryCnt > 0;
     const busNetU = hasBus ? busBaseU + Math.min(0.18, (busCnt - 1) * 0.06) : 0;
     const tramNetU = hasTram ? tramBaseU + Math.min(0.18, (tramCnt - 1) * 0.06) : 0;
@@ -803,12 +810,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const isLongCommute = distTiles >= 10;
 
           // Multinomial Logit utility weights
-          const uWalk = distTiles <= 8 ? 1.8 - distTiles * 0.16 : -6;
-          const uCar =
-            1.4 -
-            (odRes ? odRes.totalCost * 0.04 : 0.8) -
-            (odRes?.usedHighway ? 0.2 : 0) -
-            cordonCarDrag;
+          const uWalk = distTiles <= 8 ? 1.8 - distTiles * 0.16 - (odRes ? 0 : 0.5) : -6;
+          const unbridgedRoadDrag = odRes ? 0 : Math.max(1.8, distTiles * 0.055);
+          const uCar = odRes
+            ? 1.4 - odRes.totalCost * 0.04 - (odRes.usedHighway ? 0.2 : 0) - cordonCarDrag
+            : 1.4 - unbridgedRoadDrag - cordonCarDrag;
           const uHwy = odRes?.usedHighway
             ? 1.85 - odRes.totalCost * 0.03 - cordonCarDrag * 0.85
             : -6;
@@ -965,8 +971,30 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
               }
             }
           } else if (iter === 1) {
+            const disconnectedMin = Math.max(18, distTiles * 2.2);
+            const walkMin = distTiles <= 8 ? distTiles * 0.85 : disconnectedMin;
+            const fastModeFactor = hasSubway || railCnt > 0 ? 0.34 : hasTram ? 0.44 : 0.52;
+            const expressSpeedMult = isLongCommute && expressLineCount > 0 ? 0.78 : 1.0;
+            const transitWaitMin = Math.max(
+              0.6,
+              bestHeadwayMin * 0.16 -
+                bestTransferBonus * 1.6 +
+                (allPassengerLinesCrowded ? 1.8 : 0)
+            );
+            const transitMin = Math.max(
+              2,
+              distTiles * fastModeFactor * expressSpeedMult + transitWaitMin
+            );
+            const unbridgedMin = Math.max(
+              4,
+              Math.round(
+                iter1CarShare * disconnectedMin +
+                  iter1WalkShare * walkMin +
+                  iter1TransitShare * (passengerLineCount > 0 ? transitMin : disconnectedMin)
+              )
+            );
             totalTrips += pairTrips;
-            totalWeightedMin += pairTrips * Math.max(4, Math.round(distTiles * 0.7));
+            totalWeightedMin += pairTrips * unbridgedMin;
           }
         }
       }
@@ -975,22 +1003,23 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     parkAndRideTransfers += Math.round(modeSums.park_and_ride);
 
     // Freight Depot rail offload fraction (shifts up to 65% of nearby truck freight onto freight_rail)
+    const civFreightSinks = freightSinks.filter((s) => s.ownerCivId === civ.id);
     let freightOffloadPct = 0;
-    if (civFreightDepots.length > 0 && (hasRailSinks || hasRail)) {
+    if (civFreightDepots.length > 0 && (hasRailSinks || hasRail || hasFreightRail)) {
       freightOffloadPct = Math.min(65, 32 + civFreightDepots.length * 14);
-      if (freightDepots[0] && freightSinks[0]) {
-        const fKey = `${freightDepots[0].x},${freightDepots[0].y}`;
+      if (civFreightDepots[0] && civFreightSinks[0]) {
+        const fKey = `${civFreightDepots[0].x},${civFreightDepots[0].y}`;
         odIndex.set(fKey, [
           {
-            origin: { x: freightDepots[0].x, y: freightDepots[0].y },
-            dest: { x: freightSinks[0].x, y: freightSinks[0].y },
+            origin: { x: civFreightDepots[0].x, y: civFreightDepots[0].y },
+            dest: { x: civFreightSinks[0].x, y: civFreightSinks[0].y },
             category: 'freight',
             primaryMode: 'freight_rail',
             trips: Math.round(freightOffloadPct * 0.8),
             travelMin: 6,
             path: [
-              { x: freightDepots[0].x, y: freightDepots[0].y },
-              { x: freightSinks[0].x, y: freightSinks[0].y },
+              { x: civFreightDepots[0].x, y: civFreightDepots[0].y },
+              { x: civFreightSinks[0].x, y: civFreightSinks[0].y },
             ],
           },
         ]);
@@ -1087,7 +1116,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         }
 
         const cap = t.elevatedDeck?.kind === 'highway' ? 75 : getEffectiveRoadStyle(t) === 'avenue_4lane' ? 55 : 32;
-        const totalLoad = (t.trafficLoad ?? 0) * 0.45 + cVol * 0.65 + hVol * 0.3;
+        const totalLoad = (t.trafficLoad ?? 0) * 0.45 + cVol * 0.65 + hVol * 0.3 + (t.eventSurgeLoad ?? 0) * 0.65;
         const vcRatio = Number((totalLoad / cap).toFixed(2));
         const roundMult = t.structure === 'roundabout' ? 0.25 : getEffectiveRoadStyle(t) === 'one_way' ? 0.65 : 1.0;
         const delaySec = vcRatio > 0.72 ? Math.round(Math.min(90, Math.pow(vcRatio - 0.55, 2) * 34 * roundMult)) : 0;
@@ -1138,9 +1167,10 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       const line = civLines[li];
       const econ = lineEconMap.get(line.id);
       if (!econ) continue;
+      rawTransitUpkeepGold += econ.operatingCost;
+      if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
       transitRidership += econ.effectiveRiders;
       rawTransitFareGold += econ.fareRevenue;
-      rawTransitUpkeepGold += econ.operatingCost;
     }
     const transitFareGold = Number(rawTransitFareGold.toFixed(1));
     const transitUpkeepGold = Number(rawTransitUpkeepGold.toFixed(1));

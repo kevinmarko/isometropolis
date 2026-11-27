@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { Tile, TransitLine } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
-import { groundHeightAt } from './coords3d.ts';
+import { terrainSurfaceHeightAt } from './terrainField.ts';
 import { sampleWorldHeight } from './dynamic/paths.ts';
 import { isRailMode, planLineRoute, transitLineColor } from './dynamic/transitService.ts';
 import type { LayerHint } from './dynamic/types.ts';
@@ -89,7 +89,7 @@ export function buildTransitOverlayGeometry(
   let stopCount = 0;
 
   const heightAt = (x: number, z: number, layer: LayerHint | 'ground'): number => {
-    if (layer === 'ground') return groundHeightAt(mesh, tiles, x, z);
+    if (layer === 'ground') return terrainSurfaceHeightAt(mesh, tiles, x, z);
     sampleWorldHeight(mesh, tiles, x, z, layer, hs);
     return hs.y;
   };
@@ -160,8 +160,16 @@ export function buildTransitOverlayGeometry(
       const nz = dx;
       const cx = P[k][0] + nx * lane;
       const cz = P[k][1] + nz * lane;
-      const y = heightAt(cx, cz, layer) + TRANSIT_OVERLAY_LIFT;
       const hw = TRANSIT_OVERLAY_WIDTH * 0.5;
+      const baseRibbonY =
+        layer === 'ground'
+          ? Math.max(
+              heightAt(cx, cz, layer),
+              heightAt(cx + nx * hw, cz + nz * hw, layer),
+              heightAt(cx - nx * hw, cz - nz * hw, layer)
+            )
+          : heightAt(cx, cz, layer);
+      const y = baseRibbonY + TRANSIT_OVERLAY_LIFT;
       const alpha = 0.9;
       const L = vert(cx + nx * hw, y, cz + nz * hw, c, alpha);
       const R = vert(cx - nx * hw, y, cz - nz * hw, c, alpha);
@@ -174,7 +182,17 @@ export function buildTransitOverlayGeometry(
     for (const st of stopTiles) {
       const x = st.x + 0.5;
       const z = st.y + 0.5;
-      const y = heightAt(x, z, layer) + TRANSIT_OVERLAY_LIFT + 0.004;
+      let baseStopY = heightAt(x, z, layer);
+      if (layer === 'ground') {
+        baseStopY = Math.max(
+          baseStopY,
+          heightAt(x + 0.17, z, layer),
+          heightAt(x - 0.17, z, layer),
+          heightAt(x, z + 0.17, layer),
+          heightAt(x, z - 0.17, layer)
+        );
+      }
+      const y = baseStopY + TRANSIT_OVERLAY_LIFT + 0.004;
       disc(x, y, z, 0.17, [0.06, 0.09, 0.16], 0.92);
       disc(x, y + 0.002, z, 0.13, white, 0.96);
       disc(x, y + 0.004, z, 0.075, c, 1);

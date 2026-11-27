@@ -13,7 +13,8 @@
  * The AI planner (`aiBuildElevatedHighway`) lays a straight "bypass" over roads and open land near its busiest
  * streets, with four ramps (two per end). It never routes a deck over a building.
  */
-import { STRUCTURE_DEFS, getEffectiveRoadStyle, eraWeight } from './constants.ts';
+import { STRUCTURE_DEFS, getEffectiveRoadStyle, eraWeight, isMegaWonder } from './constants.ts';
+import { excavateRuinsTile } from './tourism.ts';
 import type { CardinalDir8, Civilization, Coord, EraId, Tile, WorldContext } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
 
@@ -35,8 +36,30 @@ export function partnerOffsetFor(dir: CardinalDir8): Coord {
 }
 
 /**
+ * Whether an elevated viaduct deck (El-Hwy or El-Rail) can be stamped onto `t` by `civId`:
+ * blocks lava, deep water, mountains (`elevation >= 3`), rival territory, historic lots, protected
+ * capitals/wonders/MegaWonders, and interchange cells (preserving `interchangeId` when dragging across).
+ */
+export function canStampElevatedDeckTile(t: Tile | undefined, civId: number): boolean {
+  if (!t || t.terrain === 'lava' || t.terrain === 'deep_water') return false;
+  if (t.elevation >= 3) return false;
+  if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
+  if (t.historic) return false;
+  if (
+    t.structure === 'town_hall' ||
+    t.structure === 'wonder' ||
+    isMegaWonder(t.structure) ||
+    t.structure === 'highway_interchange' ||
+    t.elevatedDeck?.interchangeId !== undefined
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Stamp one El-Hwy cross-section: the spine deck at (x, y) heading `dir`, and its opposite-direction partner.
- * Returns how many deck tiles were written (0..2). Lava is skipped; forest under an empty tile is cleared.
+ * Returns how many deck tiles were written (0..2). Blocked tiles are skipped; forest under an empty tile is cleared.
  */
 export function stampElevatedHighwayPair(
   tiles: Tile[][],
@@ -56,11 +79,15 @@ export function stampElevatedHighwayPair(
   ];
   for (const [lx, ly, ldir, lpOff] of lanes) {
     const t = tiles[ly]?.[lx];
-    if (!t || t.terrain === 'lava') continue;
-    if (t.terrain === 'forest' && t.structure === 'none') t.terrain = 'grass';
-    t.ownerCivId = civId;
-    t.elevatedDeck = { kind: 'highway', roadDir: ldir, partnerOffset: lpOff };
-    markDirty?.(t.x, t.y);
+    if (!canStampElevatedDeckTile(t, civId)) continue;
+    if (t!.terrain === 'forest' && t!.structure === 'none') {
+      t!.terrain = 'grass';
+      t!.resourceNode = 'none';
+      t!.resourceAmount = 0;
+    }
+    t!.ownerCivId = civId;
+    t!.elevatedDeck = { kind: 'highway', roadDir: ldir, partnerOffset: lpOff };
+    markDirty?.(t!.x, t!.y);
     applied++;
   }
   return applied;
@@ -72,8 +99,13 @@ export function stampHighwayRamp(
   connectDir: CardinalDir8,
   civId: number,
   era: EraId,
-  markDirty?: (x: number, y: number) => void
+  markDirty?: (x: number, y: number) => void,
+  ctx?: WorldContext
 ): void {
+  if (t.structure === 'ruins' && !t.excavated && ctx) {
+    const civ = ctx.getCiv(civId);
+    if (civ) excavateRuinsTile(ctx, civ, t);
+  }
   if (t.terrain === 'forest') t.terrain = 'grass';
   const def = STRUCTURE_DEFS.highway_ramp;
   t.ownerCivId = civId;
@@ -86,6 +118,7 @@ export function stampHighwayRamp(
   t.zone = 'none';
   t.resourceNode = 'none';
   t.resourceAmount = 0;
+  t.ruinArtifactSeed = undefined;
   t.multiTileOrigin = null;
   t.multiTileSize = null;
   t.elevatedDeck = { kind: 'highway', isRamp: true, rampConnectDir: connectDir };

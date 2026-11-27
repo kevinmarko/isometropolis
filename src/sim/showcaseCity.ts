@@ -11,6 +11,8 @@ import { recalculateTerritories } from './civAi.ts';
 import { evaluateCitySystems } from './citySystems.ts';
 import { STRUCTURE_DEFS, getStructureDensityTier, getStructureZoneCategory } from './constants.ts';
 import { WorldState } from './engine.ts';
+import { syncCivTourismForInit } from './tourism.ts';
+import { syncCivWorkforceAndDemographicsForInit } from './workforce.ts';
 
 export const SHOWCASE_OFFSET = Math.floor((MAP_SIZE - 128) / 2);
 
@@ -666,9 +668,11 @@ export function createShowcaseMetropolis(): WorldState {
     for (let x = 0; x < MAP_SIZE; x++) {
       const inBay = x >= W_BX0 && x <= W_BX1 && y >= W_BY0 && y <= W_BY1;
       const t = world.tiles[y][x];
-      if (inBay || t.ownerCivId === chosen.id) {
+      if (inBay || t.ownerCivId === chosen.id || t.structure === 'ruins') {
         if (t.structure !== 'none') world.destroyStructureAt(x, y, false);
         if (t.ownerCivId === chosen.id) t.ownerCivId = null;
+        t.ruinArtifactSeed = undefined;
+        t.excavated = undefined;
       }
     }
   }
@@ -918,14 +922,16 @@ export function createShowcaseMetropolis(): WorldState {
   setLot(world, chosen.id, 57, 61, 2, 2, 'grand_central', 3, D);
   setLot(world, chosen.id, 71, 47, 2, 2, 'cargo_seaport', 3, H);
   setLot(world, chosen.id, 69, 49, 2, 1, 'freight_depot', 2, H);
-  setLot(world, chosen.id, 51, 50, 2, 2, 'apartment', 3, D);
+  setLot(world, chosen.id, 51, 50, 2, 2, 'university', 3, D);
   setLot(world, chosen.id, 52, 54, 2, 2, 'office_tower', 3, D);
   setLot(world, chosen.id, 51, 58, 2, 2, 'apartment', 3, D);
-  setLot(world, chosen.id, 55, 50, 2, 2, 'apartment', 3, D);
+  setLot(world, chosen.id, 55, 50, 2, 2, 'museum', 3, D);
   setLot(world, chosen.id, 55, 57, 2, 2, 'office_tower', 3, D);
   setLot(world, chosen.id, 60, 50, 2, 2, 'office_tower', 3, D);
   setLot(world, chosen.id, 60, 57, 2, 2, 'office_tower', 3, D);
   setLot(world, chosen.id, 60, 61, 2, 2, 'office_tower', 3, D);
+  setLot(world, chosen.id, 69, 57, 2, 2, 'university', 3, H);
+  setLot(world, chosen.id, 69, 60, 2, 2, 'opera_house', 3, H);
 
   placeLots(
     [
@@ -939,8 +945,8 @@ export function createShowcaseMetropolis(): WorldState {
       [49, 54, 'substation', 2], [49, 55, 'aqueduct', 2], [49, 57, 'power_plant', 3], [49, 58, 'warehouse', 2],
       [49, 59, 'factory', 2], [49, 61, 'townhouse', 2], [49, 63, 'park', 2], [49, 65, 'villa', 2],
       // Block x51..53
-      [51, 49, 'townhouse', 3], [52, 49, 'townhouse', 3], [53, 49, 'apartment', 3], [53, 50, 'park', 2],
-      [53, 51, 'townhouse', 3],
+      [51, 49, 'townhouse', 3], [52, 49, 'townhouse', 3], [53, 49, 'apartment', 3], [53, 50, 'school', 3],
+      [53, 51, 'academy', 3],
       [51, 53, 'apartment', 3], [52, 53, 'apartment', 3], [53, 53, 'office_tower', 2], [51, 54, 'metro_station', 2],
       [51, 55, 'townhouse', 3],
       [51, 57, 'bank', 3], [52, 57, 'apartment', 3], [53, 57, 'apartment', 3], [53, 58, 'emporium', 3],
@@ -950,8 +956,8 @@ export function createShowcaseMetropolis(): WorldState {
       [52, 62, 'town_hall', 3], [53, 62, 'park', 2], [51, 63, 'police_station', 2], [52, 63, 'park', 2],
       [53, 63, 'mayors_manor', 3],
       // Block x55..58 (x=57 kept open beneath the masonry viaduct)
-      [55, 49, 'apartment', 3], [56, 49, 'townhouse', 3], [58, 49, 'apartment', 3], [58, 50, 'school', 2],
-      [58, 51, 'park', 2],
+      [55, 49, 'apartment', 3], [56, 49, 'townhouse', 3], [58, 49, 'apartment', 3], [58, 50, 'school', 3],
+      [58, 51, 'academy', 3],
       [55, 53, 'apartment', 3], [56, 53, 'townhouse', 3], [58, 53, 'office_tower', 3], [55, 54, 'metro_station', 2],
       [56, 54, 'emporium', 3], [58, 54, 'apartment', 3], [55, 55, 'bank', 3], [56, 55, 'apartment', 3],
       [58, 55, 'park', 2],
@@ -971,8 +977,8 @@ export function createShowcaseMetropolis(): WorldState {
       [63, 57, 'police_station', 2], [63, 58, 'office_tower', 3], [63, 59, 'apartment', 3],
       [63, 61, 'fire_station', 2], [63, 62, 'apartment', 3], [63, 63, 'office_tower', 3],
       // Row y=65 between the one-way and the promenade
-      [51, 65, 'park', 2], [52, 65, 'townhouse', 3], [53, 65, 'apartment', 3], [55, 65, 'apartment', 3],
-      [56, 65, 'townhouse', 3], [57, 65, 'park', 2], [58, 65, 'apartment', 3], [60, 65, 'apartment', 3],
+      [51, 65, 'park', 2], [52, 65, 'tavern', 3], [53, 65, 'apartment', 3], [55, 65, 'apartment', 3],
+      [56, 65, 'tavern', 3], [57, 65, 'park', 2], [58, 65, 'apartment', 3], [60, 65, 'apartment', 3],
       [61, 65, 'metro_station', 2], [63, 65, 'park', 2],
     ],
     D
@@ -995,15 +1001,15 @@ export function createShowcaseMetropolis(): WorldState {
       // Container port
       [69, 47, 'warehouse', 2], [70, 47, 'warehouse', 2], [69, 48, 'warehouse', 2], [70, 48, 'factory', 2],
       [71, 49, 'parking_garage', 2], [72, 49, 'quay', 2],
-      [69, 51, 'transit_depot', 2], [70, 51, 'warehouse', 2], [71, 51, 'warehouse', 2], [72, 51, 'dock', 2],
+      [69, 51, 'transit_depot', 2], [70, 51, 'workshop', 3], [71, 51, 'warehouse', 2], [72, 51, 'dock', 2],
       [69, 53, 'office_tower', 3], [70, 53, 'bank', 3], [71, 53, 'emporium', 3], [72, 53, 'ferry_terminal', 2],
       [69, 54, 'apartment', 3], [70, 54, 'apartment', 3], [71, 54, 'townhouse', 3], [72, 54, 'quay', 2],
-      [69, 55, 'park', 2], [70, 55, 'apartment', 3], [71, 55, 'office_tower', 3], [72, 55, 'quay', 2],
-      [69, 57, 'apartment', 3], [70, 57, 'townhouse', 3], [71, 57, 'villa', 2], [72, 57, 'quay', 2],
-      [69, 58, 'park', 2], [70, 58, 'emporium', 3], [71, 58, 'apartment', 3], [72, 58, 'quay', 2],
+      [69, 55, 'workshop', 3], [70, 55, 'apartment', 3], [71, 55, 'office_tower', 3], [72, 55, 'quay', 2],
+      [71, 57, 'villa', 2], [72, 57, 'quay', 2],
+      [71, 58, 'apartment', 3], [72, 58, 'quay', 2],
       [69, 59, 'townhouse', 3], [70, 59, 'apartment', 3], [71, 59, 'park', 2], [72, 59, 'quay', 2],
-      [69, 60, 'townhouse', 2], [70, 60, 'park', 2], [71, 60, 'townhouse', 2], [72, 60, 'quay', 2],
-      [69, 61, 'villa', 2], [70, 61, 'apartment', 2], [71, 61, 'park', 2], [72, 61, 'quay', 2],
+      [71, 60, 'tavern', 3], [72, 60, 'quay', 2],
+      [71, 61, 'park', 2], [72, 61, 'quay', 2],
       // Far shore village (x=84..86); x=86 y=52..61 left open as a development tract
       [86, 48, 'villa', 2], [86, 50, 'park', 2], [84, 48, 'quay', 2], [84, 54, 'park', 2],
       [84, 57, 'ferry_terminal', 2], [84, 59, 'quay', 2], [84, 60, 'dock', 2],
@@ -1225,7 +1231,81 @@ export function createShowcaseMetropolis(): WorldState {
   chosen.residents = 880;
   world.infiniteMana = false;
   world.recalculatePopAndCap();
+
+  // Seed curated Maritime exhibition in Midtown Museum (55,50) + 1 unslotted vault relic + countryside ruins
+  const museumPt = pt(55, 50);
+  chosen.archaeology = {
+    artifacts: [
+      {
+        id: 'art-showcase-mar-1',
+        name: 'Amphora of Tides',
+        theme: 'sunken_maritime',
+        source: 'ruins',
+        discoveredTick: 0,
+        slottedAt: { x: museumPt.x, y: museumPt.y, structure: 'museum' },
+      },
+      {
+        id: 'art-showcase-mar-2',
+        name: 'Sunken Brass Sextant',
+        theme: 'sunken_maritime',
+        source: 'tunnel',
+        discoveredTick: 0,
+        slottedAt: { x: museumPt.x, y: museumPt.y, structure: 'museum' },
+      },
+      {
+        id: 'art-showcase-mar-3',
+        name: 'Nautilus Harbor Compass',
+        theme: 'sunken_maritime',
+        source: 'ruins',
+        discoveredTick: 0,
+        slottedAt: { x: museumPt.x, y: museumPt.y, structure: 'museum' },
+      },
+      {
+        id: 'art-showcase-vault-1',
+        name: 'Helios Diadem',
+        theme: 'ancient_solar',
+        source: 'tunnel',
+        discoveredTick: 0,
+      },
+    ],
+    slots: [],
+    activeSetCount: 0,
+    totalTourismBonus: 0,
+    totalLoreBonus: 0,
+    totalFaithBonus: 0,
+    tunnelTilesExcavated: 14,
+    lastTunnelArtifactTileCount: 12,
+  };
+
+  for (const [rx, ry, rSeed] of [
+    [28, 48, 9101],
+    [94, 44, 9102],
+    [96, 68, 9103],
+    [60, 26, 9104],
+  ] as const) {
+    const rt = world.tiles[ry + SHOWCASE_OFFSET]?.[rx + SHOWCASE_OFFSET];
+    if (
+      rt &&
+      rt.elevation >= 1 &&
+      rt.elevation <= 2 &&
+      rt.terrain !== 'water' &&
+      rt.terrain !== 'deep_water' &&
+      rt.structure === 'none' &&
+      rt.ownerCivId === null
+    ) {
+      rt.structure = 'ruins';
+      rt.hp = STRUCTURE_DEFS.ruins.maxHp;
+      rt.maxHp = STRUCTURE_DEFS.ruins.maxHp;
+      rt.buildProgress = 100;
+      rt.ruinArtifactSeed = rSeed;
+      rt.excavated = undefined;
+    }
+  }
+
   world.rebuildTradeRoutes();
+  syncCivWorkforceAndDemographicsForInit(world, chosen);
+  syncCivTourismForInit(world, chosen);
+  evaluateCitySystems(world);
   world.markAllRenderDirty();
   // Prevent startup dilemma modal blur & street festival bunting when showcase metropolis loads
   for (const dilemmaId of ['worlds_fair', 'grand_festival', 'merchant_armada']) {

@@ -208,13 +208,15 @@ export function findCargoShipTargets(
         nt.ownerCivId !== null &&
         nt.ownerCivId !== civId &&
         nt.buildProgress >= 100 &&
+        !nt.blockaded &&
         (nt.structure === 'dock' ||
           nt.structure === 'cargo_seaport' ||
           nt.structure === 'ferry_terminal')
       ) {
         const otherCiv = ctx.civs.find((c) => c.id === nt.ownerCivId);
+        if (!otherCiv || !otherCiv.isAlive) continue;
         const rel = civ?.relations[nt.ownerCivId] ?? 'neutral';
-        const revRel = otherCiv?.relations[civId] ?? 'neutral';
+        const revRel = otherCiv.relations[civId] ?? 'neutral';
         if (rel !== 'war' && revRel !== 'war' && dist >= 4) {
           foreignPorts.push({ coord: { x: cx, y: cy }, dist });
           break;

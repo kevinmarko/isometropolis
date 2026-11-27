@@ -21,6 +21,15 @@ import {
   WorldContext,
 } from '../types.ts';
 import { withCanonicalTileShape } from './tileShape.ts';
+import {
+  createDefaultDemographics,
+  createDefaultMigration,
+  createDefaultWorkforce,
+} from './workforce.ts';
+import {
+  createDefaultCurationState,
+  createDefaultTourismReport,
+} from './tourism.ts';
 
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -338,7 +347,84 @@ export function createWorldMap(preset: MapPreset, seed = 2026): MapGenResult {
     }
   });
 
+  seedAncientRuins(tiles, spawns, seed);
+
   return { tiles, spawns };
+}
+
+function seedAncientRuins(tiles: Tile[][], spawns: Coord[], seed: number): void {
+  const placed: Coord[] = [];
+  const targetCount = 28;
+
+  const canPlaceRuinAt = (x: number, y: number, minSpawnDist: number, minRuinDist: number): boolean => {
+    const t = tiles[y]?.[x];
+    if (!t) return false;
+    if (t.elevation < 1 || t.elevation > 2 || t.terrain === 'lava') return false;
+    if (t.structure !== 'none' || t.resourceNode !== 'none') return false;
+    if (spawns.some((s) => Math.hypot(s.x - x, s.y - y) < minSpawnDist)) return false;
+    if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < minRuinDist)) return false;
+    return true;
+  };
+
+  const stampRuin = (x: number, y: number): void => {
+    const t = tiles[y][x];
+    t.structure = 'ruins';
+    t.hp = STRUCTURE_DEFS.ruins.maxHp;
+    t.maxHp = STRUCTURE_DEFS.ruins.maxHp;
+    t.buildProgress = 100;
+    t.ownerCivId = null;
+    t.ruinArtifactSeed = 1 + Math.floor(hash2D(x, y, seed + 7919) * 0x7ffffffe);
+    t.excavated = undefined;
+    placed.push({ x, y });
+  };
+
+  // 1) Guarantee each spawn has a discoverable ancient ruin in its outer expansion ring (13.5..22 tiles)
+  for (let si = 0; si < spawns.length && placed.length < targetCount; si++) {
+    const sp = spawns[si];
+    let bestX = -1;
+    let bestY = -1;
+    let bestScore = -1;
+    for (let dy = -22; dy <= 22; dy += 2) {
+      for (let dx = -22; dx <= 22; dx += 2) {
+        const dist = Math.hypot(dx, dy);
+        if (dist < 13.5 || dist > 22) continue;
+        const x = clamp(sp.x + dx, 8, MAP_SIZE - 9);
+        const y = clamp(sp.y + dy, 8, MAP_SIZE - 9);
+        if (!canPlaceRuinAt(x, y, 12.5, 14)) continue;
+        const score = hash2D(x, y, seed + 514229 + si * 977);
+        if (score > bestScore) {
+          bestScore = score;
+          bestX = x;
+          bestY = y;
+        }
+      }
+    }
+    if (bestX >= 0) {
+      stampRuin(bestX, bestY);
+    }
+  }
+
+  // 2) Distribute remaining ruins uniformly across all four quadrants of the 256x256 map
+  const candidates: Array<{ x: number; y: number; score: number }> = [];
+  const step = 12;
+  for (let gy = 14; gy < MAP_SIZE - 14; gy += step) {
+    for (let gx = 14; gx < MAP_SIZE - 14; gx += step) {
+      const h1 = hash2D(gx, gy, seed + 7919);
+      if (h1 < 0.34) continue;
+      const dx = Math.floor(hash2D(gx + 3, gy, seed + 104729) * 7) - 3;
+      const dy = Math.floor(hash2D(gx, gy + 5, seed + 1299709) * 7) - 3;
+      const x = clamp(gx + dx, 8, MAP_SIZE - 9);
+      const y = clamp(gy + dy, 8, MAP_SIZE - 9);
+      candidates.push({ x, y, score: h1 });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score || a.y * MAP_SIZE + a.x - (b.y * MAP_SIZE + b.x));
+
+  for (let i = 0; i < candidates.length && placed.length < targetCount; i++) {
+    const c = candidates[i];
+    if (!canPlaceRuinAt(c.x, c.y, 12.5, 16)) continue;
+    stampRuin(c.x, c.y);
+  }
 }
 
 export function createInitialCivs(spawns: Coord[]): Civilization[] {
@@ -385,6 +471,11 @@ export function createInitialCivs(spawns: Coord[]): Civilization[] {
       },
       budget: createDefaultBudget(),
       relations,
+      workforce: createDefaultWorkforce(0),
+      demographics: createDefaultDemographics(0, 1),
+      migration: createDefaultMigration(),
+      archaeology: createDefaultCurationState(),
+      tourism: createDefaultTourismReport(),
     };
   });
 }
@@ -635,7 +726,11 @@ export function populateStarterWorlds(
     const wx = 3 + Math.floor(ctx.rng() * (MAP_SIZE - 6));
     const wy = 3 + Math.floor(ctx.rng() * (MAP_SIZE - 6));
     const t = ctx.tiles[wy][wx];
-    if (t.elevation === 1 && t.structure === 'none' && (t.terrain === 'grass' || t.terrain === 'forest')) {
+    if (
+      t.elevation === 1 &&
+      (t.structure === 'none' || (t.structure === 'ruins' && t.ownerCivId === null)) &&
+      (t.terrain === 'grass' || t.terrain === 'forest')
+    ) {
       ctx.spawnUnit({
         role: 'wildlife',
         civId: null,
