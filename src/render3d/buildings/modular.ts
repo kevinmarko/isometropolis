@@ -7,6 +7,7 @@ import {
   MARGIN,
   P,
   Lot,
+  Frame,
   RGB,
   awning,
   balconyRow,
@@ -14,6 +15,7 @@ import {
   bayStack,
   beacon,
   bench,
+  brazier,
   car,
   cargoCrates,
   chamferedBlock,
@@ -91,6 +93,22 @@ const DOORS = [rgb('#3b2c24'), rgb('#2f5d45'), rgb('#7a2a2a'), rgb('#273a5c'), r
 /** AD5 balcony panel colours for modern blocks (terracotta, sage, ochre, glass-blue, white). */
 const BALCONY_PANELS = [rgb('#c07a52'), rgb('#9fb79a'), rgb('#d9b25a'), rgb('#8fb0c4'), rgb('#ece8df')];
 const BLOOMS = [rgb('#d65a7a'), rgb('#e8c23a'), rgb('#e8e2d6'), rgb('#c8503a'), rgb('#8a6ad0')];
+
+/** Near-only wrought-iron fire-escape balcony & ladder stack on brick/brownstone apartment fronts. */
+function ironFireEscape(f: Frame, uc: number, vEdge: number, yBase: number, floors: number, fh: number): void {
+  const levels = Math.min(Math.max(1, floors), 5);
+  detail(f, () => {
+    for (let k = 0; k < levels; k++) {
+      const fy = yBase + k * fh;
+      f.rbox(f.b.m, uc - 0.072, vEdge + 0.009, uc + 0.072, vEdge + 0.035, fy, 0.005, P.steelDark);
+      f.rbox(f.b.m, uc - 0.072, vEdge + 0.031, uc + 0.072, vEdge + 0.035, fy + 0.005, 0.018, P.steelDark);
+    }
+    if (levels >= 2) {
+      f.box(f.b.m, uc + 0.048, yBase + 0.005, vEdge + 0.024, 0.006, (levels - 1) * fh + 0.018, 0.006, P.steelDark);
+      f.box(f.b.m, uc + 0.062, yBase + 0.005, vEdge + 0.024, 0.006, (levels - 1) * fh + 0.018, 0.006, P.steelDark);
+    }
+  });
+}
 
 /** Small foundation planting: low shrubs flanking the door + a flowerbed strip (cheap: domes + 1 quad). */
 function gardenBeds(lot: Lot, u0: number, u1: number, v: number, doorU = 0): void {
@@ -728,12 +746,33 @@ function buildTownhouse(lot: Lot): void {
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
 
   const adjTown = neighborLocalSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, f.rot, (nt) => nt.structure === 'townhouse');
   const uStart = adjTown[3] ? -hu + 0.01 : -hu + MARGIN;
   const uEnd = adjTown[1] ? hu - 0.01 : hu - MARGIN;
-  const v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.04;
+  const v1 = hv - MARGIN - 0.04;
+  // Cap rowhouse depth so deep (2x2+) lots form realistic street-front terraces with leafy back gardens,
+  // never long self-storage-warehouse sheds extruded across the entire depth of the block.
+  const v0 = Math.max(-hv + MARGIN, v1 - 0.88);
+  const hasRearGarden = v0 - (-hv + MARGIN) > 0.16;
+  if (hasRearGarden) {
+    pad(f, -hu + 0.02, v0 - 0.014, hu - 0.02, hv - 0.02, wc(P.paving));
+    lawn(f, -hu + 0.02, -hv + 0.02, hu - 0.02, v0 - 0.022, wc(P.lawn));
+    if (!boarded) {
+      fence(
+        f,
+        -hu + 0.03,
+        -hv + 0.03,
+        hu - 0.03,
+        v0 - 0.032,
+        0.028,
+        wc(style === 'medieval' ? P.timber : P.woodLight),
+        0
+      );
+    }
+  } else {
+    pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
+  }
   const oldTown = lot.district === 'oldtown';
   // AD5: a whole terrace row shares a palette family: brownstone/brick, or a painted pastel row
   // keyed on a 3x3-tile block (not the lot) so neighbouring lots along one street share the palette family
@@ -808,6 +847,16 @@ function buildTownhouse(lot: Lot): void {
       if (nb >= 1 && fhB > 0.06) bayStack(f, bc, v1, y0b, nb, fhB, bw, 0.03, shade(wall, 0.97), trim, roofKind === 'mansard' ? wc(P.slate) : shade(roofCol, 0.9), boarded ? 0 : lit, lot.tx * 3 + i);
     } else if (bayOk && (style === 'classical' || pastelRow) && bayRoll < 0.8) {
       balconyRow(f, bu0 + 0.03, bu1 - 0.03, v1, 0.008 + (isShop ? FLOOR_H * 1.5 : FLOOR_H), 0.026, shade(trim, 0.95), P.steelDark, true);
+    } else if (!isShop && !boarded && style !== 'glass' && fl >= 2 && bu1 - bu0 > 0.22 && hb(216) < 0.65) {
+      // Painted window flowerbox with colorful blooms on upper floor (near-only, proud of sills)
+      detail(f, () => {
+        const fw = Math.min(0.14, (bu1 - bu0) * 0.5);
+        const fy = 0.008 + FLOOR_H + 0.012;
+        f.rbox(s, um - fw / 2, v1 + 0.009, um + fw / 2, v1 + 0.025, fy, 0.011, wc(P.wood));
+        f.rbox(s, um - fw * 0.44, v1 + 0.011, um + fw * 0.44, v1 + 0.023, fy + 0.011, 0.007, P.hedge, {
+          top: wc(pick(BLOOMS, hb(217))),
+        });
+      });
     }
     if (roofKind === 'gable') {
       // old town alternates street-facing gables with the odd side gable (saw-edge skyline)
@@ -854,6 +903,12 @@ function buildTownhouse(lot: Lot): void {
       }
       if (i === 0 || r(52 + i) > 0.45) {
         chimneyStack(f, bu1 - 0.04, v0 + 0.06, topY, 0.075, wc(P.bricks[0]), 0.032);
+      }
+    }
+    if (hasRearGarden && !boarded && (i % 2 === 0 || bays <= 3)) {
+      const gy = (-hv + 0.06 + (v0 - 0.05)) * 0.5;
+      if (v0 - (-hv + 0.06) > 0.24) {
+        f.tree(um, gy, 0.42 + (i % 2) * 0.06, hb(221));
       }
     }
   }
@@ -1142,6 +1197,9 @@ function buildApartment(lot: Lot): void {
         } else {
           roofClutter(f, l.mainRect[0], l.mainRect[1], l.mainRect[2], l.mainRect[3], l.topY, seed, { green: r(12) < 0.25, tank: r(13) < 0.34, wall });
         }
+        if ((mk === 'brick' || mk === 'brownstone') && fl >= 4 && fl <= 8 && l.wingRect[2] - l.wingRect[0] > 0.24 && r(193) < 0.5) {
+          ironFireEscape(f, (l.wingRect[0] + l.wingRect[2]) / 2, v1, 0.008 + FLOOR_H * 1.5, fl - 2, FLOOR_H);
+        }
       }
     } else if (arch < 0.78) {
       // H-Shape (large) or U-Shape Courtyard (1x1)
@@ -1156,6 +1214,9 @@ function buildApartment(lot: Lot): void {
           });
           roofClutter(f, u0, v0, u0 + wW, v1, h.topY, seed + 5, { wall });
           roofClutter(f, u1 - wW, v0, u1, v1, h.topY, seed + 9, { tank: r(13) < 0.4, wall });
+          if ((mk === 'brick' || mk === 'brownstone') && fl >= 4 && fl <= 8 && wW > 0.24 && r(193) < 0.5) {
+            ironFireEscape(f, u0 + wW / 2, v1, 0.008 + FLOOR_H * 1.5, fl - 1, FLOOR_H);
+          }
         }
       } else {
         const uRes = uShapeCourtyardBlock(f, u0, v0, u1, v1, 0.008, fl, {
@@ -1187,6 +1248,9 @@ function buildApartment(lot: Lot): void {
             balconyRow(f, u0 + c * cw + 0.02, u0 + (c + 1) * cw - 0.02, v1, 0.008 + FLOOR_H * 1.5 + (k - 1) * FLOOR_H, 0.032, shade(trim, 0.95), panel, false);
           }
         }
+      } else if (!boarded && (mk === 'brick' || mk === 'brownstone') && lowerFl >= 3 && u1 - u0 > 0.34 && r(193) < 0.58) {
+        // SimCity 3000 urban brick touch: wrought-iron fire-escape balcony stack on upper residential floors
+        ironFireEscape(f, (u0 + u1) / 2 + (r(194) - 0.5) * (u1 - u0) * 0.35, v1, 0.008 + FLOOR_H * 1.5, lowerFl - 1, FLOOR_H);
       }
       let tu0 = u0, tu1 = u1, tv0 = v0, tv1 = v1;
       if (fl >= 6) {
@@ -1281,7 +1345,53 @@ function buildMarket(lot: Lot): void {
       bench(f, -hu + 0.12, hv - 0.05, true, 0.011);
       lampPost(f, hu - 0.1, hv - 0.05, 0.011, 0.085, lit > 0);
     }
-  } else if (style === 'glass' || variant === 2) {
+  } else if (lot.era <= 1) {
+    // Era 1 timber-post & thatch covered trading pavilion (scales across 1x1..2x2 lots with trade stalls & baskets)
+    const u0 = -hu + MARGIN + 0.03, u1 = hu - MARGIN - 0.03, v0 = -hv + MARGIN + 0.03, v1 = hv - MARGIN - 0.06;
+    const h = FLOOR_H * 1.18;
+    const timber = wc(P.timber);
+    const pTop = plinth(f, u0, v0, u1, v1, 0.011, 0.024, wc(P.concrete[3]), 0.004);
+    const colsU = Math.max(3, Math.round((u1 - u0) / 0.34) + 1);
+    const colsV = Math.max(2, Math.round((v1 - v0) / 0.45) + 1);
+    for (let iu = 0; iu < colsU; iu++) {
+      const pu = u0 + 0.02 + (iu / (colsU - 1)) * (u1 - u0 - 0.04);
+      for (let iv = 0; iv < colsV; iv++) {
+        const pv = v0 + 0.02 + (iv / (colsV - 1)) * (v1 - v0 - 0.04);
+        f.box(s, pu, pTop, pv, 0.022, h - 0.024, 0.022, timber);
+      }
+    }
+    // Perimeter timber tie-beams under the thatch eave
+    f.rbox(s, u0 + 0.01, v1 - 0.03, u1 - 0.01, v1 - 0.012, 0.011 + h - 0.022, 0.018, timber);
+    f.rbox(s, u0 + 0.01, v0 + 0.012, u1 - 0.01, v0 + 0.03, 0.011 + h - 0.022, 0.018, timber);
+    // Wattle-and-timber trade counters + woven produce baskets
+    const nStalls = Math.max(2, Math.round((u1 - u0) / 0.42));
+    for (let i = 0; i < nStalls; i++) {
+      const su0 = u0 + 0.05 + (i / nStalls) * (u1 - u0 - 0.1);
+      const su1 = su0 + ((u1 - u0 - 0.1) / nStalls) * 0.78;
+      f.rbox(s, su0, v0 + 0.05, su1, v0 + 0.16, pTop, 0.042, wc(P.woodLight), { top: wc(P.wood) });
+      if (!boarded) {
+        detail(f, () => {
+          const bm = (su0 + su1) / 2;
+          f.cyl(s, bm - 0.04, pTop + 0.042, v0 + 0.1, 0.022, 0.02, wc(P.thatch), 6, 0.026, wc(BLOOMS[i % BLOOMS.length]));
+          f.cyl(s, bm + 0.04, pTop + 0.042, v0 + 0.1, 0.022, 0.02, wc(P.thatch), 6, 0.026, wc(SHRUBS[i % SHRUBS.length]));
+        });
+      }
+    }
+    pitchedRoof(f, u0, v0, u1, v1, 0.011 + h, 0.14, wc(P.thatch), {
+      kind: 'gable',
+      ridgeU: true,
+      overhang: 0.028,
+      gableWall: timber,
+      trim: timber,
+    });
+    brazier(f, 0, v1 + 0.035, 0.011, 0.85, !boarded && lit > 0);
+    if (!boarded) {
+      detail(f, () => {
+        cargoCrates(f, u1 - 0.09, v1 - 0.06, pTop, lot.tx * 13 + lot.ty, { count: 3, scale: 0.74, barrels: true });
+        if (hu > 0.65) cargoCrates(f, u0 + 0.09, v1 - 0.06, pTop, lot.tx * 17 + lot.ty + 3, { count: 3, scale: 0.74, barrels: true });
+      });
+    }
+  } else if (style === 'glass' || (variant === 2 && lot.era >= 3)) {
     // Glass-vaulted galleria market hall with steel arch ribs & muted slate glass
     const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
     const h = FLOOR_H * 1.45;
@@ -1346,7 +1456,9 @@ function buildMarket(lot: Lot): void {
 }
 
 function buildTavern(lot: Lot): void {
-  const { f, hu, hv, style, r, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, r, lit, abandoned, damaged } = lot;
+  // Era 1 is always the thatched, timber-framed look regardless of district theme, so walls, roof and awning agree
+  const style = lot.era <= 1 && lot.style !== 'pantheon' ? 'medieval' : lot.style;
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
@@ -1356,7 +1468,7 @@ function buildTavern(lot: Lot): void {
   const warmLit = boarded ? 0 : Math.max(lit, lit > 0 ? 0.88 : 0);
   const wall = wc(style === 'medieval' ? P.stucco[0] : style === 'glass' ? P.modern[1] : pick(P.bricks, r(1)));
   const trim = wc(style === 'medieval' ? P.timber : P.limestone[1]);
-  const roof = wc(style === 'medieval' ? P.terracottaDark : pick(P.roofTones, r(7)));
+  const roof = wc(lot.era <= 1 ? P.thatch : style === 'medieval' ? P.terracottaDark : pick(P.roofTones, r(7)));
   const awCol = wc(pick(P.awnings, r(2)));
 
   // L-shaped compound massing: 2-floor main hall + 1.5-floor side taproom wing + front-right beer garden patio
@@ -1365,7 +1477,7 @@ function buildTavern(lot: Lot): void {
     trim,
     roof,
     shop: true,
-    awning: awCol,
+    awning: lot.era <= 1 ? null : awCol,
     piers: style !== 'medieval',
     lit: warmLit,
     boarded,
@@ -1386,7 +1498,7 @@ function buildTavern(lot: Lot): void {
       dormers: 1,
       lit: warmLit,
       seed: lot.tx * 59 + lot.ty,
-      chimney: { u: l.mainRect[2] - 0.07, v: l.mainRect[1] + 0.06, col: wc(P.bricks[0]) },
+      chimney: { u: l.mainRect[2] - 0.07, v: l.mainRect[1] + 0.06, col: wc(lot.era <= 1 ? P.concrete[3] : P.bricks[0]) },
     });
     pitchedRoof(f, l.wingRect[0], l.wingRect[1], l.wingRect[2], l.wingRect[3], l.wingTopY, 0.075, roof, {
       kind: 'gable',
@@ -1428,8 +1540,14 @@ function buildTavern(lot: Lot): void {
       curb: wc(P.limestone[1]),
       planters: true,
     });
-    // Timber beer-garden table + benches + harbor lamp
+    // Timber beer-garden table + benches + harbor lamp + parasol (detail)
     f.box(s, cu, 0.019, cv, 0.05, 0.024, 0.036, wc(P.wood), { top: wc(P.woodLight) });
+    if (lot.era >= 3) {
+      detail(f, () => {
+        f.cyl(f.b.m, cu, 0.043, cv, 0.004, 0.045, P.steelDark, 4);
+        f.cyl(s, cu, 0.082, cv, 0.048, 0.016, awCol, 6, 0.002);
+      });
+    }
     bench(f, cu, cv + 0.038, true, 0.019);
     bench(f, cu, cv - 0.038, true, 0.019);
     lampPost(f, l.courtRect[2] - 0.04, hv - 0.04, 0.008, 0.085, lit > 0);
@@ -1437,13 +1555,19 @@ function buildTavern(lot: Lot): void {
 }
 
 function buildBank(lot: Lot): void {
-  const { f, hu, hv, style, level, r, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, level, r, lit, abandoned, damaged } = lot;
+  // Era 1 banks are the fieldstone stronghouse in every theme (matches the era-1 thatch market/tavern)
+  const style = lot.era <= 1 && lot.style !== 'pantheon' ? 'medieval' : lot.style;
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[1]), 0, 0.012);
 
-  const u0 = -hu + MARGIN + 0.02, u1 = hu - MARGIN - 0.02, v0 = -hv + MARGIN + 0.02, v1 = hv - MARGIN - 0.08;
+  // Set back multi-tile banks inside a civic forecourt so they read as sculpted palaces rather than flat block slabs
+  const insetU = hu > 0.65 ? (hu - 0.5) * 0.34 : 0;
+  const insetV = hv > 0.65 ? (hv - 0.5) * 0.34 : 0;
+  const u0 = -hu + MARGIN + 0.02 + insetU, u1 = hu - MARGIN - 0.02 - insetU;
+  const v0 = -hv + MARGIN + 0.02 + insetV * 0.7, v1 = hv - MARGIN - 0.08 - insetV * 1.1;
   const trim = wc(P.limestone[2]);
 
   if (style === 'glass') {
@@ -1460,16 +1584,17 @@ function buildBank(lot: Lot): void {
       boarded,
     }, lot.tx * 61 + lot.ty);
     awning(f, 0, -0.18, 0.18, v1, 0.012 + FLOOR_H * 1.15, 0.05, P.steelDark, 0.015);
-    const ins = (u1 - u0) * 0.1;
-    const execFl = 2 + level * 2;
-    const tTop = curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, v1 - ins, pTop, execFl, {
+    const ins = (u1 - u0) * 0.14;
+    const insV2 = (v1 - v0) * 0.14;
+    const execFl = 2 + level * 2 + (lot.w * lot.h >= 4 ? 2 : 0);
+    const tTop = curtainTower(lot, u0 + ins, v0 + insV2, u1 - ins, v1 - insV2, pTop, execFl, {
       boarded,
       lit,
       seed: lot.tx * 61 + lot.ty,
     });
     // Atrium skylight cap
-    f.box(f.b.m, 0, tTop, (v0 + v1) / 2, (u1 - u0 - ins * 2) * 0.52, 0.01, (v1 - v0 - ins * 2) * 0.52, P.steelDark);
-    f.box(f.b.g, 0, tTop + 0.01, (v0 + v1) / 2, (u1 - u0 - ins * 2) * 0.46, 0.02, (v1 - v0 - ins * 2) * 0.46, boarded ? rgb('#232a33') : MUTED_GLASS);
+    f.box(f.b.m, 0, tTop, (v0 + v1) / 2, (u1 - u0 - ins * 2) * 0.52, 0.01, (v1 - v0 - insV2 * 2) * 0.52, P.steelDark);
+    f.box(f.b.g, 0, tTop + 0.01, (v0 + v1) / 2, (u1 - u0 - ins * 2) * 0.46, 0.02, (v1 - v0 - insV2 * 2) * 0.46, boarded ? rgb('#232a33') : MUTED_GLASS);
   } else if (style === 'brick') {
     // Beaux-Arts / Art Deco brick & limestone bank with rusticated ground arcade
     const wall = wc(pick(P.bricks, r(1)));
@@ -1491,8 +1616,10 @@ function buildBank(lot: Lot): void {
       }
     }
     const bandTop = cornice(f, u0, v0, u1, v1, 0.012 + gH, trim, 0.014, 0.018);
-    const upperFl = 1 + Math.min(2, level);
-    const topY = windowedBlock(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, bandTop, upperFl, {
+    const upperFl = 1 + Math.min(3, level + (lot.w * lot.h >= 4 ? 1 : 0));
+    const stepU = hu > 0.65 ? (u1 - u0) * 0.12 : 0.004;
+    const stepV = hv > 0.65 ? (v1 - v0) * 0.12 : 0.004;
+    const topY = windowedBlock(f, u0 + stepU, v0 + stepV, u1 - stepU, v1 - stepV, bandTop, upperFl, {
       wall,
       trim,
       roof: wc(P.slate),
@@ -1502,37 +1629,71 @@ function buildBank(lot: Lot): void {
       piers: true,
       office: true,
     }, lot.tx * 61 + lot.ty);
-    portico(f, -Math.min(0.24, (u1 - u0) * 0.34), Math.min(0.24, (u1 - u0) * 0.34), v1 + 0.055, 0.075, 0.012, FLOOR_H * 1.25, 4, trim, true, wc(P.copper));
-    f.box(f.b.g, 0, topY, (v0 + v1) / 2, (u1 - u0) * 0.4, 0.025, (v1 - v0) * 0.4, boarded ? rgb('#232a33') : MUTED_GLASS);
+    portico(f, -Math.min(0.28, (u1 - u0) * 0.34), Math.min(0.28, (u1 - u0) * 0.34), v1 + 0.055, 0.075, 0.012, FLOOR_H * 1.25, 4, trim, true, wc(P.copper));
+    f.box(f.b.g, 0, topY, (v0 + v1) / 2, (u1 - u0 - stepU * 2) * 0.44, 0.025, (v1 - v0 - stepV * 2) * 0.44, boarded ? rgb('#232a33') : MUTED_GLASS);
   } else if (style === 'medieval') {
-    // Warm dressed limestone guildhall with stone buttresses, slate pitched roof & clock gable
-    const wall = wc(P.limestone[1]);
-    const fl = 2 + Math.min(1, level);
-    const topY = windowedBlock(f, u0, v0, u1, v1, 0.012, fl, {
-      wall,
-      trim,
-      roof: wc(P.slate),
-      bayW: 0.15,
-      lit,
-      boarded,
-      piers: true,
-      cornice: false,
-      parapet: false,
-    }, lot.tx * 61 + lot.ty);
-    pitchedRoof(f, u0, v0, u1, v1, topY, 0.13, wc(P.slate), {
-      kind: 'gable',
-      ridgeU: false,
-      overhang: 0.022,
-      gableWall: wall,
-      trim,
-      chimney: { u: u1 - 0.08, v: v0 + 0.08, col: wc(P.limestone[3]) },
-    });
-    clockFace(f, 0, v1, 0, 1, topY + 0.055, 0.036, !boarded && lit > 0);
-    archFace(f, s, 0, v1, 0, 1, 0, 0.05, 0.04, 0.012 + FLOOR_H * 0.9, wc(P.door), 0, 0.005, 6);
+    if (lot.era <= 1) {
+      // Era 1 fieldstone & heavy-timber stronghouse with thatch roof & twin iron braziers (no anachronistic slate or clock)
+      const wall = wc(P.concrete[3]);
+      const timber = wc(P.timber);
+      const topY = windowedBlock(f, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1, 0.012, 2, {
+        wall,
+        trim: timber,
+        roof: wc(P.thatch),
+        bayW: 0.18,
+        wFrac: 0.34,
+        floorH: FLOOR_H * 0.85,
+        piers: true,
+        lit,
+        boarded,
+        cornice: false,
+        parapet: false,
+        entrance: false,
+        clutter: false,
+      }, lot.tx * 61 + lot.ty);
+      pitchedRoof(f, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1, topY, 0.145, wc(P.thatch), {
+        kind: 'gable',
+        ridgeU: false,
+        overhang: 0.024,
+        gableWall: timber,
+        trim: timber,
+        chimney: { u: u1 - 0.08, v: v0 + 0.08, col: wc(P.concrete[2]) },
+      });
+      archFace(f, s, 0, v1, 0, 1, 0, 0.046, 0.038, 0.012 + FLOOR_H * 0.82, wc(P.door), 0, 0.006, 6);
+      const bOff = Math.min(u1 - 0.05, 0.12);
+      brazier(f, -bOff, v1 + 0.036, 0.012, 0.85, !boarded && lit > 0);
+      brazier(f, bOff, v1 + 0.036, 0.012, 0.85, !boarded && lit > 0);
+    } else {
+      // Warm dressed limestone guildhall with stone buttresses, terracotta/slate pitched roof & clock gable
+      const wall = wc(P.limestone[1]);
+      const roofTile = wc(lot.era === 2 ? P.terracotta : P.slate);
+      const fl = 2 + Math.min(1, level);
+      const topY = windowedBlock(f, u0, v0, u1, v1, 0.012, fl, {
+        wall,
+        trim,
+        roof: roofTile,
+        bayW: 0.15,
+        lit,
+        boarded,
+        piers: true,
+        cornice: false,
+        parapet: false,
+      }, lot.tx * 61 + lot.ty);
+      pitchedRoof(f, u0, v0, u1, v1, topY, 0.13, roofTile, {
+        kind: 'gable',
+        ridgeU: false,
+        overhang: 0.022,
+        gableWall: wall,
+        trim,
+        chimney: { u: u1 - 0.08, v: v0 + 0.08, col: wc(P.limestone[3]) },
+      });
+      clockFace(f, 0, v1, 0, 1, topY + 0.055, 0.036, !boarded && lit > 0);
+      archFace(f, s, 0, v1, 0, 1, 0, 0.05, 0.04, 0.012 + FLOOR_H * 0.9, wc(P.door), 0, 0.005, 6);
+    }
   } else {
     // Classical marble temple bank with deeper stylobate, portico + verdigris copper dome
     const wall = wc(pick(P.marble, r(1)));
-    const fl = 2 + Math.min(2, level);
+    const fl = 2 + Math.min(2, level) + (lot.w * lot.h >= 4 ? 1 : 0);
     const styTop = plinth(f, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, 0.012, 0.036, wc(P.limestone[3]), 0.008);
     const topY = windowedBlock(f, u0, v0, u1, v1, styTop, fl, {
       wall,
@@ -1544,13 +1705,18 @@ function buildBank(lot: Lot): void {
       piers: true,
       office: true,
     }, lot.tx * 61 + lot.ty);
-    portico(f, -Math.min(0.28, (u1 - u0) * 0.36), Math.min(0.28, (u1 - u0) * 0.36), v1 + 0.055, 0.08, 0.012, FLOOR_H * 1.45, 4, trim, true, wc(P.copper));
-    domeOnDrum(f, 0, (v0 + v1) / 2, topY, Math.min(0.18, (u1 - u0) * 0.25), 0.07, wall, wc(P.copper), true, boarded ? 0 : lit);
+    portico(f, -Math.min(0.32, (u1 - u0) * 0.36), Math.min(0.32, (u1 - u0) * 0.36), v1 + 0.055, 0.08, 0.012, FLOOR_H * 1.45, 4, trim, true, wc(P.copper));
+    const domeR = Math.min(0.28, Math.min(u1 - u0, v1 - v0) * 0.25);
+    domeOnDrum(f, 0, (v0 + v1) / 2, topY, domeR, 0.07, wall, wc(P.copper), true, boarded ? 0 : lit);
     if (!boarded) {
       for (const pu of [-hu + 0.12, hu - 0.12]) {
         f.box(s, pu, 0.012, hv - 0.05, 0.048, 0.02, 0.048, trim);
         f.box(s, pu, 0.032, hv - 0.05, 0.038, 0.016, 0.038, P.hedge);
         lampPost(f, pu * 0.72, hv - 0.04, 0.012, 0.085, lit > 0);
+      }
+      if (insetU > 0.12) {
+        f.tree(-hu + 0.14, -hv + 0.14, 0.46, r(15));
+        f.tree(hu - 0.14, -hv + 0.14, 0.46, r(16));
       }
     }
   }
@@ -1563,8 +1729,11 @@ function buildEmporium(lot: Lot): void {
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[2]));
 
-  const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
-  const fl = Math.min(6, 2 + level + (lot.w >= 2 ? 1 : 0));
+  const frontPlaza = hv > 0.65 ? 0.14 : 0;
+  const sideInset = hu > 0.65 ? (hu - 0.5) * 0.16 : 0;
+  const u0 = -hu + MARGIN + sideInset, u1 = hu - MARGIN - sideInset;
+  const v0 = -hv + MARGIN + (hv > 0.65 ? 0.06 : 0), v1 = hv - MARGIN - frontPlaza;
+  const fl = Math.min(7, 2 + level + (lot.w * lot.h >= 4 ? 2 : lot.w >= 2 || lot.h >= 2 ? 1 : 0));
   const wall = wc(style === 'glass' ? P.modern[0] : style === 'brick' ? pick(P.bricks, r(1)) : pick(P.limestone, r(1)));
   const trim = wc(P.limestone[3]);
   const awCol = wc(pick(P.awnings, r(2)));
@@ -1586,8 +1755,10 @@ function buildEmporium(lot: Lot): void {
   let topY = pTop;
   let cu0 = u0, cu1 = u1, cv0 = v0, cv1 = v1;
   if (fl > podiumFl) {
-    const ins = Math.min(0.05, (u1 - u0) * 0.08);
-    cu0 = u0 + ins; cu1 = u1 - ins; cv0 = v0 + ins; cv1 = v1 - ins;
+    // Generous wedding-cake setback on multi-tile lots so 2x2+ emporiums read as sculpted department stores, not flat slabs
+    const insU = hu > 0.65 ? Math.min(0.42, (u1 - u0) * 0.2) : Math.min(0.05, (u1 - u0) * 0.08);
+    const insV = hv > 0.65 ? Math.min(0.42, (v1 - v0) * 0.2) : Math.min(0.05, (v1 - v0) * 0.08);
+    cu0 = u0 + insU; cu1 = u1 - insU; cv0 = v0 + insV; cv1 = v1 - insV;
     topY = windowedBlock(f, cu0, cv0, cu1, cv1, pTop, fl - podiumFl, {
       wall: shade(wall, 1.03),
       trim,
@@ -1600,38 +1771,39 @@ function buildEmporium(lot: Lot): void {
 
   // Non-intersecting roof crown: either barrel galleria skylight OR attic plinth + copper dome (never both overlapping!)
   const skU = (cu1 - cu0) * 0.62, skV = (cv1 - cv0) * 0.54;
+  const cxMid = (cu0 + cu1) / 2, czMid = (cv0 + cv1) / 2;
   if (style === 'glass') {
     const gCol = boarded ? rgb('#232a33') : MUTED_GLASS;
-    f.rbox(s, -skU / 2 - 0.015, -skV / 2 - 0.015, skU / 2 + 0.015, skV / 2 + 0.015, topY, 0.025, trim);
-    f.barrelU(f.b.g, -skU / 2, skU / 2, -skV / 2, skV / 2, topY + 0.025, 0.1, gCol, 10, lit > 0 && !boarded ? 0.45 : 0, P.steelDark);
+    f.rbox(s, cxMid - skU / 2 - 0.015, czMid - skV / 2 - 0.015, cxMid + skU / 2 + 0.015, czMid + skV / 2 + 0.015, topY, 0.025, trim);
+    f.barrelU(f.b.g, cxMid - skU / 2, cxMid + skU / 2, czMid - skV / 2, czMid + skV / 2, topY + 0.025, 0.1, gCol, 10, lit > 0 && !boarded ? 0.45 : 0, P.steelDark);
     for (const frac of [0.25, 0.5, 0.75]) {
-      const ru = -skU / 2 + frac * skU;
-      f.barrelU(f.b.m, ru - 0.007, ru + 0.007, -skV / 2 - 0.003, skV / 2 + 0.003, topY + 0.025, 0.104, P.steelDark, 10);
+      const ru = cxMid - skU / 2 + frac * skU;
+      f.barrelU(f.b.m, ru - 0.007, ru + 0.007, czMid - skV / 2 - 0.003, czMid + skV / 2 + 0.003, topY + 0.025, 0.104, P.steelDark, 10);
     }
     if (!boarded) {
-      if (fl >= 5 && lit > 0) beacon(f, 0, topY > pTop ? cv0 + 0.06 : -skV / 2 - 0.04, topY, 0.08);
+      if (fl >= 5 && lit > 0) beacon(f, cxMid, topY > pTop ? cv0 + 0.06 : czMid - skV / 2 - 0.04, topY, 0.08);
       else hvac(f, cu1 - 0.08, cv0 + 0.07, topY, 0.06, 0.05, 0.03);
     }
   } else if (r(3) > 0.5) {
     // Galleria barrel vault with limestone end pediments (no domeOnDrum)
     const gCol = boarded ? rgb('#232a33') : MUTED_GLASS;
-    f.barrelU(f.b.g, -skU / 2, skU / 2, -skV / 2, skV / 2, topY, 0.1, gCol, 10, lit > 0 && !boarded ? 0.45 : 0, wc(P.copperDark));
+    f.barrelU(f.b.g, cxMid - skU / 2, cxMid + skU / 2, czMid - skV / 2, czMid + skV / 2, topY, 0.1, gCol, 10, lit > 0 && !boarded ? 0.45 : 0, wc(P.copperDark));
     for (const frac of [0.33, 0.67]) {
-      const ru = -skU / 2 + frac * skU;
-      f.barrelU(f.b.m, ru - 0.007, ru + 0.007, -skV / 2 - 0.002, skV / 2 + 0.002, topY, 0.104, wc(P.copperDark), 10);
+      const ru = cxMid - skU / 2 + frac * skU;
+      f.barrelU(f.b.m, ru - 0.007, ru + 0.007, czMid - skV / 2 - 0.002, czMid + skV / 2 + 0.002, topY, 0.104, wc(P.copperDark), 10);
     }
   } else {
-    // Attic plinth + verdigris copper dome (no barrelU)
-    const dR = Math.min(0.14, (cu1 - cu0) * 0.2);
-    f.rbox(s, -dR * 1.25, -dR * 1.25, dR * 1.25, dR * 1.25, topY, 0.032, trim);
-    domeOnDrum(f, 0, 0, topY + 0.032, dR, 0.05, wall, wc(P.copper), false, boarded ? 0 : lit);
+    // Attic plinth + verdigris copper dome scaled proportionally to the upper block
+    const dR = Math.min(0.28, Math.min(cu1 - cu0, cv1 - cv0) * 0.24);
+    f.rbox(s, cxMid - dR * 1.25, czMid - dR * 1.25, cxMid + dR * 1.25, czMid + dR * 1.25, topY, 0.032, trim);
+    domeOnDrum(f, cxMid, czMid, topY + 0.032, dR, 0.05 + (dR - 0.14) * 0.25, wall, wc(P.copper), false, boarded ? 0 : lit);
   }
 
   // Podium roof terrace clutter where the tower doesn't sit on it
   if (!boarded && fl > podiumFl) {
     const ring = [[u0, v0, u1, cv0 - 0.004], [u0, cv1 + 0.004, u1, v1]];
     for (const [a, b, c, d] of ring) {
-      if (c - a > 0.2 && d - b > 0.1) roofClutter(f, a, b, c, d, pTop, lot.tx * 3 + lot.ty + (b > 0 ? 1 : 0), { green: r(12) < 0.4, wall });
+      if (c - a > 0.2 && d - b > 0.1) roofClutter(f, a, b, c, d, pTop, lot.tx * 3 + lot.ty + (b > 0 ? 1 : 0), { green: r(12) < 0.55, wall });
     }
   }
   // Grand front entrance marquee + street furniture
@@ -1639,6 +1811,10 @@ function buildEmporium(lot: Lot): void {
     awning(f, 0, -0.14, 0.14, v1, 0.008 + FLOOR_H * 1.15, 0.052, wc(P.steelDark), 0.016);
     lampPost(f, -hu + 0.08, hv - 0.04, 0.008, 0.085, lit > 0);
     lampPost(f, hu - 0.08, hv - 0.04, 0.008, 0.085, lit > 0);
+    if (frontPlaza > 0.1) {
+      f.tree(-hu + 0.18, hv - 0.09, 0.44, r(18));
+      f.tree(hu - 0.18, hv - 0.09, 0.44, r(19));
+    }
   }
 }
 

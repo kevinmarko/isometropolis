@@ -1129,26 +1129,28 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(autoRoads.length).toBeGreaterThanOrEqual(5);
     expect(resLots.length).toBeGreaterThanOrEqual(16);
 
-    // Run ticks so zoned lots develop & promote; adjacent tiles around any Apartment must NOT also be Apartment/Emporium/Factory
+    // Run ticks so zoned lots develop & promote into multiple SimCity 3000 parcels (no 4x4 slab; 3x3 complexes stay spaced out)
     for (let i = 0; i < 16; i++) {
       world.stepWorldTick();
       if (i % 6 === 5) await new Promise<void>((r) => setTimeout(r, 0));
     }
     const apartments = patch.filter((t) => t.structure === 'apartment');
     expect(apartments.length).toBeGreaterThanOrEqual(1);
-    for (const apt of apartments) {
-      const aptOx = apt.multiTileOrigin?.x ?? apt.x;
-      const aptOy = apt.multiTileOrigin?.y ?? apt.y;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          if (dx === 0 && dy === 0) continue;
-          const nt = world.tiles[apt.y + dy]?.[apt.x + dx];
-          if (nt) {
-            const ntOx = nt.multiTileOrigin?.x ?? nt.x;
-            const ntOy = nt.multiTileOrigin?.y ?? nt.y;
-            const sameBuilding = apt.multiTileOrigin !== null && ntOx === aptOx && ntOy === aptOy;
-            if (!sameBuilding) {
-              expect(nt.structure).not.toBe('apartment');
+    const aptPrimaries = apartments.filter(
+      (t) => !t.multiTileOrigin || (t.multiTileOrigin.x === t.x && t.multiTileOrigin.y === t.y)
+    );
+    expect(aptPrimaries.length).toBeGreaterThanOrEqual(2);
+    for (const apt of aptPrimaries) {
+      const sz = apt.multiTileSize ?? { w: 1, h: 1 };
+      expect(sz.w * sz.h).toBeLessThanOrEqual(9);
+      if (sz.w * sz.h >= 9) {
+        for (let dy = -1; dy <= sz.h; dy++) {
+          for (let dx = -1; dx <= sz.w; dx++) {
+            if (dx >= 0 && dx < sz.w && dy >= 0 && dy < sz.h) continue;
+            const nt = world.tiles[apt.y + dy]?.[apt.x + dx];
+            if (nt && nt.structure === 'apartment') {
+              const nsz = nt.multiTileSize ?? { w: 1, h: 1 };
+              expect(nsz.w * nsz.h).toBeLessThan(9);
             }
           }
         }
@@ -3986,7 +3988,7 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
     }
   });
 
-  it('consolidates 4x4 zoned blocks autonomously with one-side road access and scales jobs & housing proportionally', () => {
+  it('subdivides 4x4 zoned blocks into SimCity 3000 collectable parcels with one-side road access and scales manual 4x4 builds', () => {
     const world = new WorldState('living_pantheon', 778);
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
@@ -4038,7 +4040,7 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
         t.buildProgress = 100;
       }
     }
-    // Add nearby commercial/industrial jobs so residential consolidation demand is high
+    // Add nearby commercial/industrial jobs so residential demand is high
     world.tiles[oy - 2][ox + 3].structure = 'office_tower';
     world.tiles[oy - 2][ox + 3].level = 3;
     world.tiles[oy - 2][ox + 3].buildProgress = 100;
@@ -4047,13 +4049,35 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
     world.tiles[oy - 2][ox + 4].buildProgress = 100;
     solaris.population = 320;
 
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       world.stepWorldTick();
     }
 
-    const originTile = world.tiles[oy][ox];
-    expect(originTile.multiTileOrigin).toEqual({ x: ox, y: oy });
-    expect(originTile.multiTileSize).toEqual({ w: 4, h: 4 });
+    evaluateCitySystems(world);
+
+    // Every cell across the 4x4 block stays connected via one-side block propagation,
+    // and the block subdivides into multiple SimCity 3000 parcels instead of one 4x4 megaslab!
+    let primaries = 0;
+    let promoted = 0;
+    for (let dy = 0; dy < 4; dy++) {
+      for (let dx = 0; dx < 4; dx++) {
+        const cell = world.tiles[oy + dy][ox + dx];
+        expect(cell.roadConnected).toBe(true);
+        expect(cell.watered).toBe(true);
+        expect(cell.powered).toBe(true);
+        if (cell.structure === 'apartment') promoted++;
+        const isPrimary =
+          !cell.multiTileOrigin || (cell.multiTileOrigin.x === cell.x && cell.multiTileOrigin.y === cell.y);
+        if (isPrimary) {
+          primaries++;
+          const sz = cell.multiTileSize ?? { w: 1, h: 1 };
+          expect(sz.w * sz.h).toBeLessThanOrEqual(9);
+          expect(sz.w === 4 && sz.h === 4).toBe(false);
+        }
+      }
+    }
+    expect(promoted).toBeGreaterThan(0);
+    expect(primaries).toBeGreaterThanOrEqual(4);
 
     // Also verify a 4x4 Factory provides >10x the jobs of a 1x1 Factory
     const fx = 54;
