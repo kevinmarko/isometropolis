@@ -10,6 +10,7 @@ import { SC3K_VARIANTS, buildButterflyMcmHouse, buildSpanishCourtyardVilla, pick
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import type { StructureType, Tile, ZoneCategory, ZoneDensity } from '../types.ts';
+import { ARCHETYPE_SWEEP_TIMEOUT_MS } from './support/timeouts.ts';
 
 function setupServicedStrip(
   seed: number,
@@ -529,7 +530,7 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
         }
       }
     }
-  });
+  }, ARCHETYPE_SWEEP_TIMEOUT_MS);
 
   it('preserves Tier-2 taverns/markets/workshops & Industrial farms without redevelopment churn, and respects district archThemes', () => {
     // 1. Seed a serviced Tier-2 Commercial & Industrial strip with taverns, markets, workshops, and a Tier-1 farm
