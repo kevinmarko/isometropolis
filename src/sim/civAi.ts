@@ -107,9 +107,11 @@ const REDEVELOPABLE_RCI: ReadonlySet<StructureType> = new Set([
   'bank',
   'emporium',
   'office_tower',
+  'farm',
   'lumber_camp',
   'mine',
   'workshop',
+  'forge',
   'warehouse',
   'factory',
 ]);
@@ -201,19 +203,62 @@ function countOrthogonalBuildings(ctx: WorldContext, x: number, y: number): numb
   return count;
 }
 
-function hasAdjacentHighRise(ctx: WorldContext, ox: number, oy: number, mw = 1, mh = 1): boolean {
+function hasAdjacentMegaComplex(ctx: WorldContext, ox: number, oy: number, mw = 1, mh = 1): boolean {
   for (let dy = -1; dy <= mh; dy++) {
     for (let dx = -1; dx <= mw; dx++) {
       if (dx >= 0 && dx < mw && dy >= 0 && dy < mh) continue;
       const nx = ox + dx;
       const ny = oy + dy;
       if (!inBounds(nx, ny)) continue;
-      if (HEAVY_TIER3_STRUCTS.has(ctx.tiles[ny][nx].structure)) {
+      const nt = ctx.tiles[ny][nx];
+      if (!HEAVY_TIER3_STRUCTS.has(nt.structure)) continue;
+      const nsz = getMultiTileSize(nt);
+      if (nsz.w * nsz.h >= 9) {
         return true;
       }
     }
   }
   return false;
+}
+
+/**
+ * SimCity 3000 parcel sizing: instead of greedily swallowing the largest 4x4/3x3 block that fits,
+ * each zoned build rolls a target collectable lot size appropriate for its density tier and falls
+ * back to smaller footprints if the rolled size does not fit cleanly inside the same zone & tier.
+ *  - Tier 1 (Low):    1x1 individual lots (with rare 2x1 / 1x2 rural/market side-yards; never 2x2+)
+ *  - Tier 2 (Medium): ~52% 1x1, ~30% 2x1 / 1x2, ~18% 2x2 (max 2x2; never 3x3+)
+ *  - Tier 3 (High):   ~38% 1x1, ~26% 2x1 / 1x2, ~28% 2x2, ~8% 3x3 landmark (max 3x3; never 4x4)
+ */
+function rollParcelCandidatesForTier(
+  ctx: WorldContext,
+  st: StructureType,
+  tier: ZoneDensity,
+  rot: number,
+  allowRare3x3: boolean
+): Array<[number, number]> {
+  if (!canMergeMultiTileBuilding(st)) return [];
+  const rectPairs: Array<[number, number]> = rot % 2 === 0 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]];
+  const roll = ctx.rng();
+
+  if (tier === 1) {
+    const canRuralPair = st === 'farm' || st === 'lumber_camp' || st === 'market' || st === 'villa';
+    if (canRuralPair && roll >= 0.82) {
+      return rectPairs;
+    }
+    return [];
+  }
+
+  if (tier === 2) {
+    if (roll < 0.52) return [];
+    if (roll < 0.82) return rectPairs;
+    return [[2, 2], ...rectPairs];
+  }
+
+  // Tier 3 (High Density)
+  if (roll < 0.38) return [];
+  if (roll < 0.64) return rectPairs;
+  if (roll < 0.92 || !allowRare3x3) return [[2, 2], ...rectPairs];
+  return [[3, 3], [2, 2], ...rectPairs];
 }
 
 function syncMultiTileProgressAndLevels(ctx: WorldContext, primariesOpt?: Tile[]): void {
@@ -369,61 +414,156 @@ function pickArchetypeForZone(
   tier: ZoneDensity
 ): StructureType {
   const civ = ctx.getCiv(t.ownerCivId);
+  const era = civ?.era ?? 1;
   const district = getDistrictForTile(ctx, t);
   const spec = district?.specialization ?? 'general';
+  const roll = ctx.rng();
 
   if (zone === 'residential') {
-    if (tier === 1) return 'house';
+    const primeLand = (t.landValue ?? 40) >= 58;
+    const scenic = hasWaterNearby(ctx, t.x, t.y, 4) || hasForestNearby(ctx, t.x, t.y, 2);
+    if (tier === 1) {
+      return (primeLand || scenic) && roll < 0.22 ? 'villa' : 'house';
+    }
     if (tier === 2) {
-      const primeLand = (t.landValue ?? 40) >= 58;
-      const scenic = hasWaterNearby(ctx, t.x, t.y, 4) || hasForestNearby(ctx, t.x, t.y, 2);
-      return (primeLand || scenic) && ctx.rng() < 0.56 ? 'villa' : 'townhouse';
+      return roll < (primeLand || scenic ? 0.42 : 0.2) ? 'villa' : 'townhouse';
     }
     return 'apartment';
   }
 
-  // Phase 3 & Phase 4: Clean High-Tech Office promotion for educated Era III+ cities or tech_office districts
-  if ((zone === 'commercial' || zone === 'industrial') && tier >= 2 && civ && civ.era >= 2) {
-    const educatedCity =
-      (civ.educationLevel ?? 25) >= 58 && (t.landValue ?? 40) >= 55 && Boolean(t.powered);
-    const techDistrict = spec === 'tech_office';
-    if (tier === 3 && (educatedCity || techDistrict)) {
-      return 'office_tower';
-    }
-    if (tier === 2 && techDistrict && ctx.rng() < 0.65) {
-      return 'office_tower';
-    }
-  }
+  // Clean High-Tech Office promotion for educated Era II+ cities or tech_office districts
+  const educatedCity =
+    Boolean(civ && civ.era >= 2) &&
+    (civ!.educationLevel ?? 25) >= 58 &&
+    (t.landValue ?? 40) >= 55 &&
+    Boolean(t.powered);
+  const techDistrict = Boolean(civ && civ.era >= 2) && spec === 'tech_office';
 
   if (zone === 'commercial') {
     if (spec === 'tourism_leisure') {
-      if (tier <= 2) return 'tavern';
+      if (tier === 1) return roll < 0.68 ? 'tavern' : 'market';
+      if (tier === 2) return roll < 0.58 ? 'tavern' : roll < 0.85 ? 'market' : 'emporium';
+      return roll < 0.72 ? 'emporium' : 'tavern';
+    }
+    if (tier === 1) {
+      return roll < 0.52 ? 'tavern' : 'market';
+    }
+    if (tier === 2) {
+      if (techDistrict && roll < 0.6) return 'office_tower';
+      if (roll < 0.34) return 'tavern';
+      if (roll < 0.64) return 'market';
+      if (roll < 0.86 || era < 2) return 'bank';
       return 'emporium';
     }
-    if (tier === 1) return ctx.rng() < 0.45 ? 'tavern' : 'market';
-    if (tier === 2) return ctx.rng() < 0.72 ? 'bank' : 'tavern';
+    // Tier 3 Commercial: mix downtown offices, department-store/shop-row emporiums, and grand banks
+    if (techDistrict) {
+      return roll < 0.82 ? 'office_tower' : 'emporium';
+    }
+    if (educatedCity) {
+      if (roll < 0.68) return 'office_tower';
+      if (roll < 0.9) return 'emporium';
+      return 'bank';
+    }
+    if (era >= 2 && roll < 0.16) return 'bank';
     return 'emporium';
   }
 
+  // Industrial zone
+  if (techDistrict && tier >= 2) {
+    if (tier === 3) return roll < 0.72 ? 'office_tower' : 'factory';
+    if (roll < 0.55) return 'office_tower';
+  }
   if (spec === 'forestry' && tier <= 2) {
     return tier === 1 ? 'lumber_camp' : 'workshop';
   }
   if (spec === 'mining' && tier <= 2) {
     return 'mine';
   }
-  if (spec === 'agri_food' && tier === 1) {
-    return 'farm';
+  if (spec === 'agri_food' && tier <= 2) {
+    return tier === 1 ? 'farm' : roll < 0.55 ? 'granary' : 'workshop';
   }
 
   if (tier === 1) {
-    if (t.terrain === 'forest') return 'lumber_camp';
-    if (t.terrain === 'hill') return 'mine';
+    if (t.terrain === 'forest' || t.resourceNode === 'timber') return 'lumber_camp';
+    if (t.terrain === 'hill' || t.resourceNode === 'stone' || t.resourceNode === 'gold_ore') return 'mine';
+    if ((t.terrain === 'fertile' || t.fertility >= 62 || era === 1) && roll < 0.24) return 'farm';
+    if (roll < 0.42) return 'forge';
     return 'workshop';
   }
   if (tier === 2) {
-    return ctx.rng() < 0.65 ? 'warehouse' : 'workshop';
+    // Keep warehouses as a modest logistics minority (~15%) instead of turning industrial blocks into seas of sheds
+    if (roll < 0.44) return 'workshop';
+    if (roll < 0.68) return 'forge';
+    if (era >= 2 && roll < 0.86) return 'factory';
+    return 'warehouse';
   }
-  return 'factory';
+  // Tier 3 Industrial: varied mills, foundries, daylight/Deco/clean factories & steelworks, with occasional warehouses
+  if (educatedCity && (t.landValue ?? 40) >= 68 && roll < 0.22) return 'office_tower';
+  if (roll < 0.68) return 'factory';
+  if (roll < 0.87) return 'forge';
+  return 'warehouse';
+}
+
+/**
+ * True when `st` is already a valid member of `pickArchetypeForZone`'s pool for `(zone, tier)` on `t`,
+ * preventing Tier-2 shops/workshops or Industrial farms/granaries/tech-offices from perpetually churning
+ * back to Lv.1 on every tick instead of leveling up vertically.
+ */
+function isArchetypeValidForZoneTier(
+  ctx: WorldContext,
+  t: Tile,
+  st: StructureType,
+  zone: Exclude<ZoneCategory, 'none'>,
+  tier: ZoneDensity
+): boolean {
+  const civ = ctx.getCiv(t.ownerCivId);
+  const era = civ?.era ?? 1;
+  const district = getDistrictForTile(ctx, t);
+  const spec = district?.specialization ?? 'general';
+
+  if (zone === 'residential') {
+    if (tier === 1) return st === 'house' || st === 'villa';
+    if (tier === 2) return st === 'townhouse' || st === 'villa';
+    return st === 'apartment';
+  }
+
+  const techDistrict = Boolean(civ && civ.era >= 2) && spec === 'tech_office';
+
+  if (zone === 'commercial') {
+    if (spec === 'tourism_leisure') {
+      if (tier === 1) return st === 'tavern' || st === 'market';
+      if (tier === 2) return st === 'tavern' || st === 'market' || st === 'emporium';
+      return st === 'emporium' || st === 'tavern';
+    }
+    if (tier === 1) return st === 'tavern' || st === 'market';
+    if (tier === 2) {
+      if (techDistrict && st === 'office_tower') return true;
+      return st === 'tavern' || st === 'market' || st === 'bank' || st === 'emporium';
+    }
+    return st === 'office_tower' || st === 'emporium' || st === 'bank';
+  }
+
+  // Industrial zone
+  if (techDistrict && tier >= 2) {
+    if (tier === 3) return st === 'office_tower' || st === 'factory';
+    if (st === 'office_tower') return true;
+  }
+  if (spec === 'forestry' && tier <= 2) {
+    return tier === 1 ? st === 'lumber_camp' : st === 'workshop';
+  }
+  if (spec === 'mining' && tier <= 2) {
+    return st === 'mine';
+  }
+  if (spec === 'agri_food' && tier <= 2) {
+    return tier === 1 ? st === 'farm' : st === 'granary' || st === 'workshop';
+  }
+  if (tier === 1) {
+    return st === 'lumber_camp' || st === 'mine' || st === 'farm' || st === 'forge' || st === 'workshop';
+  }
+  if (tier === 2) {
+    return st === 'workshop' || st === 'forge' || (era >= 2 && st === 'factory') || st === 'warehouse';
+  }
+  return st === 'factory' || st === 'forge' || st === 'warehouse' || st === 'office_tower';
 }
 
 export interface DetailedRciDemand extends RciDemand {
@@ -863,16 +1003,13 @@ function processZonesForCiv(
       } else if (canRedevelopTile(ctx, t) && REDEVELOPABLE_RCI.has(t.structure) && t.buildProgress >= 100) {
         const curCat = getStructureZoneCategory(t.structure);
         const curTier = getStructureDensityTier(t.structure);
-        const { w: curW, h: curH } = getMultiTileSize(t);
-        const canConsolidateLarger =
-          curCat === t.zone &&
-          targetTier >= 2 &&
-          curW * curH < (targetTier === 3 ? 16 : 9) &&
-          zoneDemand >= 25;
-        if (curCat !== t.zone || targetTier > curTier || canConsolidateLarger) {
+        const validHere = isArchetypeValidForZoneTier(ctx, t, t.structure, t.zone, targetTier);
+        // Preserve existing collectable buildings once they are valid for their zone & supported tier!
+        // Only redevelop when rezoned to an incompatible category or promoted to a higher density tier.
+        if (!validHere && (curCat !== t.zone || targetTier > curTier)) {
           upgradeCandidates.push({
             tile: t,
-            score: zoneDemand + infraScore + (curCat !== t.zone ? 25 : canConsolidateLarger ? -6 : 0) + ctx.rng() * 6,
+            score: zoneDemand + infraScore + (curCat !== t.zone ? 25 : 0) + ctx.rng() * 6,
             targetTier,
           });
         }
@@ -892,113 +1029,59 @@ function processZonesForCiv(
     if (built >= maxNewZoneBuilds) break;
     const t = item.tile;
     if (t.zone === 'none' || (t.structure !== 'none' && t.structure !== 'ruins') || isMultiTile(t)) continue;
-    let effectiveTier: ZoneDensity = item.targetTier;
-    if (effectiveTier === 3 && hasAdjacentHighRise(ctx, t.x, t.y)) {
-      effectiveTier = 2;
-    }
+    const effectiveTier: ZoneDensity = item.targetTier;
     const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier);
     const def = STRUCTURE_DEFS[nextStruct];
 
     let chosenW = 1;
     let chosenH = 1;
-    if (canMergeMultiTileBuilding(nextStruct)) {
-      const candidates: Array<[number, number]> = [];
-      const rot = (t.x * 5 + t.y * 7 + civ.id * 3) % 4;
-      if (effectiveTier === 3 && ctx.rng() < 0.82) {
-        const megaPool: Array<[number, number]> = [
-          [4, 4],
-          [4, 3],
-          [3, 4],
-          [3, 3],
-          [4, 2],
-          [2, 4],
-          [3, 2],
-          [2, 3],
-          [2, 2],
-          [3, 1],
-          [1, 3],
-          [2, 1],
-          [1, 2],
-        ];
-        // Keep 4x4 / 3x3 near top of list so large zoned blocks reliably form monumental complexes!
-        candidates.push([4, 4], [3, 3]);
-        for (let k = 0; k < megaPool.length; k++) {
-          const pair = megaPool[(k + rot) % megaPool.length];
-          if (!candidates.some(([pw, ph]) => pw === pair[0] && ph === pair[1])) {
-            candidates.push(pair);
-          }
-        }
-      } else if (effectiveTier === 2 && ctx.rng() < 0.74) {
-        const medPool: Array<[number, number]> = [
-          [3, 3],
-          [3, 2],
-          [2, 3],
-          [2, 2],
-          [3, 1],
-          [1, 3],
-          [2, 1],
-          [1, 2],
-        ];
-        candidates.push([3, 3], [2, 2]);
-        for (let k = 0; k < medPool.length; k++) {
-          const pair = medPool[(k + rot) % medPool.length];
-          if (!candidates.some(([pw, ph]) => pw === pair[0] && ph === pair[1])) {
-            candidates.push(pair);
-          }
-        }
-      } else if (effectiveTier === 1 && ctx.rng() < 0.45) {
-        const lowPool: Array<[number, number]> = [
-          [2, 2],
-          [2, 1],
-          [1, 2],
-        ];
-        for (let k = 0; k < lowPool.length; k++) candidates.push(lowPool[(k + rot) % lowPool.length]);
-      }
+    const rot = (t.x * 5 + t.y * 7 + civ.id * 3) % 4;
+    const allowRare3x3 = effectiveTier === 3 && ((t.landValue ?? 40) >= 60 || demand[t.zone] >= 68);
+    const candidates = rollParcelCandidatesForTier(ctx, nextStruct, effectiveTier, rot, allowRare3x3);
 
-      for (const [cw, ch] of candidates) {
-        if (effectiveTier === 3 && hasAdjacentHighRise(ctx, t.x, t.y, cw, ch)) continue;
-        let ok = true;
-        let footprintHasRoad = false;
-        let footprintHasWater = false;
-        let footprintHasPower = false;
-        for (let dy = 0; dy < ch && ok; dy++) {
-          for (let dx = 0; dx < cw && ok; dx++) {
-            const cx = t.x + dx;
-            const cy = t.y + dy;
-            if (!inBounds(cx, cy)) {
-              ok = false;
-              break;
-            }
-            const cell = ctx.tiles[cy][cx];
-            const cShare = getShare(cx, cy);
-            if (cell.roadConnected || cell.roadWithin4 || cShare.road || hasRoadNearby(ctx, cx, cy, 4)) footprintHasRoad = true;
-            if (cell.watered || cShare.water || hasWaterNearby(ctx, cx, cy, 4)) footprintHasWater = true;
-            if (cell.powered || cShare.power) footprintHasPower = true;
-            if (
-              cell.ownerCivId !== civ.id ||
-              cell.zone !== t.zone ||
-              cell.elevation !== t.elevation ||
-              (cell.structure !== 'none' && cell.structure !== 'ruins') ||
-              isMultiTile(cell) ||
-              cell.onFire > 0 ||
-              cell.plagueTimer > 0 ||
-              cell.zoneDensity < effectiveTier
-            ) {
-              ok = false;
-            }
-          }
-        }
-        if (ok) {
-          const mergedShare: BlockInfraShare = {
-            road: footprintHasRoad,
-            water: footprintHasWater,
-            power: footprintHasPower,
-          };
-          if (highestSupportedTier(ctx, civ, t.x, t.y, effectiveTier, mergedShare) >= effectiveTier) {
-            chosenW = cw;
-            chosenH = ch;
+    for (const [cw, ch] of candidates) {
+      if (cw * ch >= 9 && hasAdjacentMegaComplex(ctx, t.x, t.y, cw, ch)) continue;
+      let ok = true;
+      let footprintHasRoad = false;
+      let footprintHasWater = false;
+      let footprintHasPower = false;
+      for (let dy = 0; dy < ch && ok; dy++) {
+        for (let dx = 0; dx < cw && ok; dx++) {
+          const cx = t.x + dx;
+          const cy = t.y + dy;
+          if (!inBounds(cx, cy)) {
+            ok = false;
             break;
           }
+          const cell = ctx.tiles[cy][cx];
+          const cShare = getShare(cx, cy);
+          if (cell.roadConnected || cell.roadWithin4 || cShare.road || hasRoadNearby(ctx, cx, cy, 4)) footprintHasRoad = true;
+          if (cell.watered || cShare.water || hasWaterNearby(ctx, cx, cy, 4)) footprintHasWater = true;
+          if (cell.powered || cShare.power) footprintHasPower = true;
+          if (
+            cell.ownerCivId !== civ.id ||
+            cell.zone !== t.zone ||
+            cell.zoneDensity !== t.zoneDensity ||
+            cell.elevation !== t.elevation ||
+            (cell.structure !== 'none' && cell.structure !== 'ruins') ||
+            isMultiTile(cell) ||
+            cell.onFire > 0 ||
+            cell.plagueTimer > 0
+          ) {
+            ok = false;
+          }
+        }
+      }
+      if (ok) {
+        const mergedShare: BlockInfraShare = {
+          road: footprintHasRoad,
+          water: footprintHasWater,
+          power: footprintHasPower,
+        };
+        if (highestSupportedTier(ctx, civ, t.x, t.y, effectiveTier, mergedShare) >= effectiveTier) {
+          chosenW = cw;
+          chosenH = ch;
+          break;
         }
       }
     }
@@ -1007,6 +1090,8 @@ function processZonesForCiv(
     const originCoord = { x: t.x, y: t.y };
     const sizeObj = { w: chosenW, h: chosenH };
     const multHp = Math.round(def.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (chosenW * chosenH - 1) * 0.35));
+    const startLvl: 1 | 2 =
+      t.watered && t.powered && (t.landValue ?? 40) >= 58 && ctx.rng() < 0.28 ? 2 : 1;
     for (let dy = 0; dy < chosenH; dy++) {
       for (let dx = 0; dx < chosenW; dx++) {
         const cell = ctx.tiles[t.y + dy][t.x + dx];
@@ -1016,7 +1101,7 @@ function processZonesForCiv(
         cell.ruinArtifactSeed = undefined;
         cell.structure = nextStruct;
         cell.structureEra = Math.max(cell.structureEra, civ.era) as EraId;
-        cell.level = 1;
+        cell.level = startLvl;
         cell.maxHp = multHp;
         cell.hp = multHp;
         cell.buildProgress = initialZoneProgress;
@@ -1043,38 +1128,85 @@ function processZonesForCiv(
   for (const item of upgradeCandidates) {
     if (upgraded >= maxZoneUpgrades) break;
     const t = item.tile;
-    if (t.zone === 'none' || t.historic) continue;
+    if (t.zone === 'none' || t.historic || !isMultiTilePrimary(t)) continue;
+    if (t.structure === 'none' || !REDEVELOPABLE_RCI.has(t.structure)) continue;
     const ox = t.multiTileOrigin?.x ?? t.x;
     const oy = t.multiTileOrigin?.y ?? t.y;
     let { w: mw, h: mh } = getMultiTileSize(t);
-    let effectiveTier: ZoneDensity = item.targetTier;
+    const effectiveTier: ZoneDensity = item.targetTier;
     const curCat = getStructureZoneCategory(t.structure);
     const curTier = getStructureDensityTier(t.structure);
+    if (isArchetypeValidForZoneTier(ctx, t, t.structure, t.zone, effectiveTier)) continue;
+    if (curCat === t.zone && effectiveTier <= curTier) continue;
 
-    // Try consolidating smaller 1x1/2x2/3x3 same-zone non-historic parcels into a 4x4 or 3x3 complex!
-    // Run consolidation BEFORE the 1x1 adjacent-high-rise downgrade so adjacent 1x1 towers can merge into a single 3x3/4x4!
-    let consolidated = false;
-    const candidateStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier);
-    if (canMergeMultiTileBuilding(candidateStruct) && mw * mh < (effectiveTier === 3 ? 16 : 9)) {
-      const growSizes: Array<[number, number]> =
-        effectiveTier === 3
-          ? [
-              [4, 4],
-              [4, 3],
-              [3, 4],
-              [3, 3],
-              [3, 2],
-              [2, 3],
-              [2, 2],
-            ]
-          : [
-              [3, 3],
-              [2, 2],
-            ];
+    // Validate existing multi-tile footprint before promoting: if any member cell is protected (historic/fire/plague),
+    // skip redevelopment; if the player partially rezoned or re-tiered part of the parcel, split it cleanly to 1x1s first.
+    if (mw > 1 || mh > 1) {
+      let anyProtected = false;
+      let uniformParcel = true;
+      for (let dy = 0; dy < mh; dy++) {
+        for (let dx = 0; dx < mw; dx++) {
+          const cell = ctx.tiles[oy + dy]?.[ox + dx];
+          if (
+            !cell ||
+            cell.ownerCivId !== civ.id ||
+            !canRedevelopTile(ctx, cell) ||
+            cell.onFire > 0 ||
+            cell.plagueTimer > 0
+          ) {
+            anyProtected = true;
+            break;
+          }
+          if (cell.zone !== t.zone || cell.zoneDensity !== t.zoneDensity || cell.elevation !== t.elevation) {
+            uniformParcel = false;
+          }
+        }
+        if (anyProtected) break;
+      }
+      if (anyProtected) continue;
+      if (!uniformParcel) {
+        for (let dy = 0; dy < mh; dy++) {
+          for (let dx = 0; dx < mw; dx++) {
+            const cell = ctx.tiles[oy + dy]?.[ox + dx];
+            if (!cell) continue;
+            cell.multiTileOrigin = null;
+            cell.multiTileSize = null;
+            ctx.markTileDirty?.(ox + dx, oy + dy);
+          }
+        }
+        mw = 1;
+        mh = 1;
+      }
+    }
+
+    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier);
+    if ((mw > 1 || mh > 1) && !canMergeMultiTileBuilding(nextStruct)) {
+      for (let dy = 0; dy < mh; dy++) {
+        for (let dx = 0; dx < mw; dx++) {
+          const cell = ctx.tiles[oy + dy]?.[ox + dx];
+          if (!cell) continue;
+          cell.multiTileOrigin = null;
+          cell.multiTileSize = null;
+          if (dx !== 0 || dy !== 0) cell.structure = 'none';
+          ctx.markTileDirty?.(ox + dx, oy + dy);
+        }
+      }
+      mw = 1;
+      mh = 1;
+    }
+
+    // When promoting to a higher density tier (or rezoning), roll a SimCity 3000 parcel size
+    // and only merge across adjacent lower-tier/empty cells of the exact same zone & zoneDensity.
+    if (mw === 1 && mh === 1) {
+      const rot = (ox * 5 + oy * 7 + civ.id * 3) % 4;
+      const allowRare3x3 = effectiveTier === 3 && ((t.landValue ?? 40) >= 60 || demand[t.zone] >= 68);
+      const growSizes = rollParcelCandidatesForTier(ctx, nextStruct, effectiveTier, rot, allowRare3x3);
       for (const [gw, gh] of growSizes) {
-        if (gw * gh <= mw * mh) continue;
-        if (effectiveTier === 3 && hasAdjacentHighRise(ctx, ox, oy, gw, gh)) continue;
+        if (gw * gh >= 9 && hasAdjacentMegaComplex(ctx, ox, oy, gw, gh)) continue;
         let canGrow = true;
+        let footprintHasRoad = false;
+        let footprintHasWater = false;
+        let footprintHasPower = false;
         for (let dy = 0; dy < gh && canGrow; dy++) {
           for (let dx = 0; dx < gw && canGrow; dx++) {
             const cx = ox + dx;
@@ -1084,21 +1216,36 @@ function processZonesForCiv(
               break;
             }
             const cell = ctx.tiles[cy][cx];
+            const cShare = getShare(cx, cy);
+            if (cell.roadConnected || cell.roadWithin4 || cShare.road || hasRoadNearby(ctx, cx, cy, 4)) footprintHasRoad = true;
+            if (cell.watered || cShare.water || hasWaterNearby(ctx, cx, cy, 4)) footprintHasWater = true;
+            if (cell.powered || cShare.power) footprintHasPower = true;
             if (
               cell.ownerCivId !== civ.id ||
               cell.zone !== t.zone ||
+              cell.zoneDensity !== t.zoneDensity ||
               cell.elevation !== t.elevation ||
               !canRedevelopTile(ctx, cell) ||
               cell.onFire > 0 ||
-              cell.plagueTimer > 0 ||
-              cell.zoneDensity < effectiveTier
+              cell.plagueTimer > 0
             ) {
               canGrow = false;
               break;
             }
-            if (cell.structure !== 'none' && !REDEVELOPABLE_RCI.has(cell.structure)) {
-              canGrow = false;
-              break;
+            if (cell.structure !== 'none') {
+              if (!REDEVELOPABLE_RCI.has(cell.structure)) {
+                canGrow = false;
+                break;
+              }
+              const cellCat = getStructureZoneCategory(cell.structure);
+              const cellTier = getStructureDensityTier(cell.structure);
+              if (
+                isArchetypeValidForZoneTier(ctx, cell, cell.structure, t.zone, effectiveTier) ||
+                (cellCat === t.zone && cellTier >= effectiveTier)
+              ) {
+                canGrow = false;
+                break;
+              }
             }
             // Do not slice partially into another multi-tile building outside [ox..ox+gw-1, oy..oy+gh-1]
             if (cell.multiTileOrigin) {
@@ -1112,22 +1259,22 @@ function processZonesForCiv(
             }
           }
         }
-        if (canGrow) {
+        if (
+          canGrow &&
+          highestSupportedTier(ctx, civ, ox, oy, effectiveTier, {
+            road: footprintHasRoad,
+            water: footprintHasWater,
+            power: footprintHasPower,
+          }) >= effectiveTier
+        ) {
           mw = gw;
           mh = gh;
-          consolidated = true;
           break;
         }
       }
     }
 
-    if (!consolidated && effectiveTier === 3 && hasAdjacentHighRise(ctx, ox, oy, mw, mh)) {
-      effectiveTier = 2;
-    }
-    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier);
-
-    if (!consolidated && curCat === t.zone && effectiveTier <= curTier) continue;
-    if (!consolidated && nextStruct === t.structure) continue;
+    if (nextStruct === t.structure) continue;
     const def = STRUCTURE_DEFS[nextStruct];
     const isMerged = mw * mh > 1;
     const originCoord = { x: ox, y: oy };

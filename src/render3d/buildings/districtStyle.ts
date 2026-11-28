@@ -22,10 +22,10 @@ export type VisualDistrict = 'oldtown' | 'financial' | 'port' | 'portFringe' | '
 export const DISTRICT_TUNING = {
   /** coreFactor at or above which a lot belongs to the financial core. */
   financialCore: 0.45,
-  /** Weighted industrial score (radius PORT_R, linear falloff) for the port district. */
-  portScore: 2.2,
+  /** Weighted maritime/freight score (radius PORT_R, linear falloff) for the port district. */
+  portScore: 2.4,
   /** Lower bound of the port fringe (loft conversions). */
-  fringeScore: 0.9,
+  fringeScore: 1.2,
   portR: 5,
   /** Cobbled street within this Chebyshev distance makes a lot old town. */
   cobbleR: 2,
@@ -34,16 +34,15 @@ export const DISTRICT_TUNING = {
 };
 
 export const PORT_W: Partial<Record<StructureType, number>> = {
-  cargo_seaport: 3,
-  freight_depot: 1.6,
-  warehouse: 1.1,
-  factory: 1.1,
-  power_plant: 0.9,
-  recycling_center: 0.9,
-  forge: 0.6,
-  workshop: 0.5,
-  substation: 0.4,
-  transit_depot: 0.4,
+  cargo_seaport: 3.2,
+  dock: 2.0,
+  ferry_terminal: 1.6,
+  quay: 1.4,
+  freight_depot: 1.5,
+  warehouse: 0.9,
+  factory: 0.55,
+  forge: 0.35,
+  workshop: 0.2,
 };
 
 export interface DistrictLot {
