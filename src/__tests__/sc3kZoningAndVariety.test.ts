@@ -418,7 +418,7 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
             hv: f.odd ? w / 2 : h / 2,
             style,
             theme: 'auto_era',
-            level: 1 + (seed % 2),
+            level: 1 + (seed % 3),
             density: 2,
             era: entry.eras[0],
             r: (salt) => hash01(tx + seed * 17, ty + seed * 31, salt),
@@ -627,5 +627,52 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
     expect(pickSc3kVariant('workshop', mkThemedLot('workshop', 'classical_mediterranean'), 'mixed')).toBeNull();
     expect(pickSc3kVariant('house', mkThemedLot('house', 'glass_metropolis'), 'mixed')).toBe(buildButterflyMcmHouse);
     expect(pickSc3kVariant('factory', mkThemedLot('factory', 'glass_metropolis'), 'mixed')).toBeNull();
+  });
+
+  it('redevelops a zoned granary once its tile is rezoned away from agri-food industry', () => {
+    const { world, ox, oy } = setupServicedStrip(4600, 4, 1, 'residential', 1);
+    const g = world.tiles[oy][ox + 1];
+    g.structure = 'granary';
+    g.structureEra = 3;
+    g.level = 1;
+    g.buildProgress = 100;
+    g.builtYear = 1;
+    evaluateCitySystems(world);
+    for (let i = 0; i < 12 && g.structure === 'granary'; i++) world.stepWorldTick();
+    expect(['house', 'villa']).toContain(g.structure);
+  });
+
+  it('splits a merged parcel when only a non-primary member is rezoned, dropping the merged HP bonus', () => {
+    const { world, ox, oy } = setupServicedStrip(4700, 4, 2, 'commercial', 2);
+    const mergedHp = 9999;
+    for (let dy = 0; dy < 2; dy++) {
+      for (let dx = 0; dx < 2; dx++) {
+        const c = world.tiles[oy + dy][ox + dx];
+        c.structure = 'bank';
+        c.structureEra = 3;
+        c.level = 2;
+        c.buildProgress = 100;
+        c.builtYear = 1;
+        c.maxHp = mergedHp;
+        c.hp = mergedHp;
+        c.multiTileOrigin = { x: ox, y: oy };
+        c.multiTileSize = { w: 2, h: 2 };
+      }
+    }
+    // Rezone only the far (non-primary) corner; the origin keeps its valid Tier-2 Commercial zone.
+    const member = world.tiles[oy + 1][ox + 1];
+    member.zone = 'residential';
+    member.zoneDensity = 1;
+    evaluateCitySystems(world);
+    world.stepWorldTick();
+
+    const origin = world.tiles[oy][ox];
+    expect(origin.multiTileOrigin).toBeNull();
+    expect(origin.structure).toBe('bank');
+    expect(origin.maxHp).toBeLessThan(mergedHp);
+    expect(origin.hp).toBe(origin.maxHp);
+
+    for (let i = 0; i < 12 && member.structure === 'bank'; i++) world.stepWorldTick();
+    expect(['house', 'villa']).toContain(member.structure);
   });
 });

@@ -108,6 +108,9 @@ const REDEVELOPABLE_RCI: ReadonlySet<StructureType> = new Set([
   'emporium',
   'office_tower',
   'farm',
+  // Zoned agri-food Tier-2 granaries must stay redevelopable so promotion/rezoning can replace them.
+  // Candidates only ever come from zoned tiles, so civic granaries on unzoned land are never torn down.
+  'granary',
   'lumber_camp',
   'mine',
   'workshop',
@@ -115,6 +118,38 @@ const REDEVELOPABLE_RCI: ReadonlySet<StructureType> = new Set([
   'warehouse',
   'factory',
 ]);
+
+/** True when every member of `origin`'s merged parcel still shares its zone, zone density and elevation. */
+function isParcelUniform(tiles: Tile[][], origin: Tile): boolean {
+  const { w, h } = getMultiTileSize(origin);
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const cell = tiles[origin.y + dy]?.[origin.x + dx];
+      if (!cell) continue;
+      if (
+        cell.zone !== origin.zone ||
+        cell.zoneDensity !== origin.zoneDensity ||
+        cell.elevation !== origin.elevation
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * True for a non-primary multi-tile member whose zone/density/elevation differs from its parcel origin.
+ * Such members are fed to processZonesForCiv so a partial rezone (even one that dezoned the origin)
+ * still triggers a parcel split; uniform members stay out of the per-tick candidate scan.
+ */
+function parcelMemberMismatchesOrigin(tiles: Tile[][], t: Tile): boolean {
+  const o = t.multiTileOrigin;
+  if (!o) return false;
+  const origin = tiles[o.y]?.[o.x];
+  if (!origin) return false;
+  return t.zone !== origin.zone || t.zoneDensity !== origin.zoneDensity || t.elevation !== origin.elevation;
+}
 
 function isVehicleUnitRole(role: UnitRole): boolean {
   return (
@@ -420,8 +455,9 @@ function pickArchetypeForZone(
   const roll = ctx.rng();
 
   if (zone === 'residential') {
+    if (tier === 3) return 'apartment';
     const primeLand = (t.landValue ?? 40) >= 58;
-    const scenic = hasWaterNearby(ctx, t.x, t.y, 4) || hasForestNearby(ctx, t.x, t.y, 2);
+    const scenic = primeLand || hasWaterNearby(ctx, t.x, t.y, 4) || hasForestNearby(ctx, t.x, t.y, 2);
     if (tier === 1) {
       return (primeLand || scenic) && roll < 0.22 ? 'villa' : 'house';
     }
@@ -933,7 +969,7 @@ function processZonesForCiv(
           root.elevation <= 3 &&
           root.onFire <= 0 &&
           root.plagueTimer <= 0 &&
-          (!isMultiTile(root) || isMultiTilePrimary(root))
+          (!isMultiTile(root) || isMultiTilePrimary(root) || parcelMemberMismatchesOrigin(ctx.tiles, root))
         ) {
           zonedTiles.push(root);
         }
@@ -955,10 +991,41 @@ function processZonesForCiv(
   };
 
   const emptyCandidates: { tile: Tile; score: number; targetTier: ZoneDensity }[] = [];
-  const upgradeCandidates: { tile: Tile; score: number; targetTier: ZoneDensity }[] = [];
+  const upgradeCandidates: { tile: Tile; score: number; targetTier: ZoneDensity; split?: boolean }[] = [];
+  // Merged parcels are evaluated once per tick from their origin tile (zonedTiles may also hold
+  // non-primary members whose zone/tier no longer matches the origin, see parcelMemberMismatchesOrigin).
+  const seenParcels = new Set<number>();
 
   for (let zi = 0; zi < zonedTiles.length; zi++) {
-      const t = zonedTiles[zi];
+      let t = zonedTiles[zi];
+      if (isMultiTile(t)) {
+        const ox = t.multiTileOrigin!.x;
+        const oy = t.multiTileOrigin!.y;
+        const origin = ctx.tiles[oy]?.[ox];
+        if (!origin) continue;
+        const key = oy * MAP_SIZE + ox;
+        if (seenParcels.has(key)) continue;
+        seenParcels.add(key);
+        t = origin;
+        if (
+          !isParcelUniform(ctx.tiles, origin) &&
+          origin.structure !== 'none' &&
+          REDEVELOPABLE_RCI.has(origin.structure) &&
+          origin.buildProgress >= 100
+        ) {
+          // Partially rezoned / re-tiered parcel: split it to 1x1s first (handled ahead of regular upgrades).
+          upgradeCandidates.push({
+            tile: origin,
+            score: 1e9,
+            targetTier:
+              origin.zone === 'none'
+                ? origin.zoneDensity
+                : highestSupportedTier(ctx, civ, ox, oy, origin.zoneDensity, getShare(ox, oy)),
+            split: true,
+          });
+          continue;
+        }
+      }
       if (t.zone === 'none') continue;
       const x = t.x;
       const y = t.y;
@@ -1126,18 +1193,22 @@ function processZonesForCiv(
 
   let upgraded = 0;
   for (const item of upgradeCandidates) {
-    if (upgraded >= maxZoneUpgrades) break;
+    // Split candidates sort first (score 1e9) and do not count against the upgrade budget.
+    if (upgraded >= maxZoneUpgrades && !item.split) break;
     const t = item.tile;
-    if (t.zone === 'none' || t.historic || !isMultiTilePrimary(t)) continue;
+    if (t.historic || !isMultiTilePrimary(t)) continue;
     if (t.structure === 'none' || !REDEVELOPABLE_RCI.has(t.structure)) continue;
+    if (!item.split && t.zone === 'none') continue;
     const ox = t.multiTileOrigin?.x ?? t.x;
     const oy = t.multiTileOrigin?.y ?? t.y;
     let { w: mw, h: mh } = getMultiTileSize(t);
     const effectiveTier: ZoneDensity = item.targetTier;
     const curCat = getStructureZoneCategory(t.structure);
     const curTier = getStructureDensityTier(t.structure);
-    if (isArchetypeValidForZoneTier(ctx, t, t.structure, t.zone, effectiveTier)) continue;
-    if (curCat === t.zone && effectiveTier <= curTier) continue;
+    if (!item.split && t.zone !== 'none') {
+      if (isArchetypeValidForZoneTier(ctx, t, t.structure, t.zone, effectiveTier)) continue;
+      if (curCat === t.zone && effectiveTier <= curTier) continue;
+    }
 
     // Validate existing multi-tile footprint before promoting: if any member cell is protected (historic/fire/plague),
     // skip redevelopment; if the player partially rezoned or re-tiered part of the parcel, split it cleanly to 1x1s first.
@@ -1165,12 +1236,21 @@ function processZonesForCiv(
       }
       if (anyProtected) continue;
       if (!uniformParcel) {
+        const eraHpFactor = 1 + (eraWeight(civ.era) - 1) * 0.35;
         for (let dy = 0; dy < mh; dy++) {
           for (let dx = 0; dx < mw; dx++) {
             const cell = ctx.tiles[oy + dy]?.[ox + dx];
             if (!cell) continue;
             cell.multiTileOrigin = null;
             cell.multiTileSize = null;
+            // Drop the merged-parcel HP bonus: rescale to the 1x1 value, keeping the damage fraction.
+            const cellDef = STRUCTURE_DEFS[cell.structure];
+            if (cellDef && cell.structure !== 'none') {
+              const frac = cell.maxHp > 0 ? clamp(cell.hp / cell.maxHp, 0, 1) : 1;
+              const soloMaxHp = Math.round(cellDef.maxHp * eraHpFactor);
+              cell.maxHp = soloMaxHp;
+              cell.hp = Math.round(soloMaxHp * frac);
+            }
             ctx.markTileDirty?.(ox + dx, oy + dy);
           }
         }
@@ -1178,6 +1258,15 @@ function processZonesForCiv(
         mh = 1;
       }
     }
+
+    if (item.split) {
+      // Re-evaluate the (now 1x1) origin against its own zone & tier; mismatched former members
+      // are picked up as ordinary 1x1 candidates on later ticks.
+      if (upgraded >= maxZoneUpgrades || t.zone === 'none' || mw > 1 || mh > 1) continue;
+      if (isArchetypeValidForZoneTier(ctx, t, t.structure, t.zone, effectiveTier)) continue;
+      if (curCat === t.zone && effectiveTier <= curTier) continue;
+    }
+    if (t.zone === 'none') continue;
 
     const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier);
     if ((mw > 1 || mh > 1) && !canMergeMultiTileBuilding(nextStruct)) {
@@ -4137,7 +4226,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           t.elevation <= 3 &&
           t.onFire <= 0 &&
           t.plagueTimer <= 0 &&
-          (!isMultiTile(t) || isMultiTilePrimary(t))
+          (!isMultiTile(t) || isMultiTilePrimary(t) || parcelMemberMismatchesOrigin(ctx.tiles, t))
         ) {
           zonedTilesByCiv.get(ownerId)?.push(t);
         }

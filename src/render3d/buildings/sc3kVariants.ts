@@ -313,8 +313,9 @@ export function buildTudorRevivalHouse(lot: Lot): void {
   const roof = wc(pick([P.slateDark, rgb('#5c4338'), rgb('#4b535c')], c.rnd(2)));
   const flip = c.rnd(3) < 0.5;
 
-  const h1 = FLOOR_H * 1.02;
-  const h2 = FLOOR_H * 0.98;
+  const lv = Math.min(3, Math.max(1, lot.level));
+  const h1 = FLOOR_H * (1.02 + 0.05 * (lv - 1));
+  const h2 = FLOOR_H * (0.98 + 0.1 * (lv - 1));
   const vm = v0 + (v1 - v0) * 0.58;
 
   // Ground-floor brick body + upper stucco body (slight 0.008 jetty)
@@ -339,7 +340,7 @@ export function buildTudorRevivalHouse(lot: Lot): void {
     overhang: 0.02,
     gableWall: stucco,
     trim: timber,
-    dormers: 1,
+    dormers: lv >= 3 ? 2 : 1,
     lit: c.lit,
     seed: c.seed + 7,
   });
@@ -380,10 +381,11 @@ export function buildTudorRevivalHouse(lot: Lot): void {
   // Tall Tudor brick chimney with twin clay pots
   const chU = flip ? u0 + 0.065 : u1 - 0.065;
   const chBase = mainTop + 0.02;
-  f.box(s, chU, chBase, v0 + 0.08, 0.052, 0.18, 0.042, brick, { top: wc(P.limestone[2]) });
+  const chH = 0.18 + 0.03 * (lv - 1);
+  f.box(s, chU, chBase, v0 + 0.08, 0.052, chH, 0.042, brick, { top: wc(P.limestone[2]) });
   detail(f, () => {
     for (const du of [-0.012, 0.012]) {
-      f.cyl(s, chU + du, chBase + 0.18, v0 + 0.08, 0.009, 0.026, wc(P.terracottaDark), 6);
+      f.cyl(s, chU + du, chBase + chH, v0 + 0.08, 0.009, 0.026, wc(P.terracottaDark), 6);
     }
     // Half-timber vertical studs on the projecting gable face (proud of windows at 0.01)
     const wm = (wu0 + wu1) / 2;
@@ -418,8 +420,9 @@ export function buildButterflyMcmHouse(lot: Lot): void {
   const soffit = wc(P.woodLight);
   const roofTop = wc(P.flatRoof[1]);
 
-  const hLow = FLOOR_H * 1.08;
-  const hHigh = FLOOR_H * 1.44;
+  const lv = Math.min(3, Math.max(1, lot.level));
+  const hLow = FLOOR_H * (1.08 + 0.07 * (lv - 1));
+  const hHigh = FLOOR_H * (1.44 + 0.14 * (lv - 1));
   plinth(f, bu0, v0, bu1, v1, Y0, 0.018, wc(P.concrete[2]), 0.004);
   f.rbox(s, bu0, v0, bu1, v1, Y0, hLow, wall, { top: roofTop });
 
@@ -443,7 +446,7 @@ export function buildButterflyMcmHouse(lot: Lot): void {
   const ru0 = -bw / 2 - 0.02, ru1 = bw / 2 + 0.02;
   const rv0 = v0 - 0.025, rv1 = v1 + 0.032;
   const thR = 0.012;
-  const yCarWing = Y0 + FLOOR_H * 1.32;
+  const yCarWing = Y0 + FLOOR_H * (1.32 + 0.05 * (lv - 1));
   const leftY = flip ? yCarWing : yWing;
   const rightY = flip ? yWing : yCarWing;
   const valTop = yV + thR;
@@ -1130,8 +1133,9 @@ export function buildNeonCinemaPalace(lot: Lot): void {
   const { f, s, hu, hv, wc } = c;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
 
-  const bw = Math.min(1.42, (hu - MARGIN) * 2);
-  const bd = Math.min(1.42, (hv - MARGIN) * 2);
+  // Footprint scales with the lot (cap 2.2) so larger tavern lots are not left half paving
+  const bw = Math.min(2.2, (hu - MARGIN) * 2);
+  const bd = Math.min(2.2, (hv - MARGIN) * 2);
   const u0 = -bw / 2, u1 = bw / 2;
   const v1 = hv - MARGIN - 0.07, v0 = Math.max(-hv + MARGIN, v1 - bd);
 
@@ -1142,8 +1146,9 @@ export function buildNeonCinemaPalace(lot: Lot): void {
 
   // Stepped brick auditorium hall behind + taller stage fly-tower at rear + ornate Deco headhouse in front
   const frontV0 = v1 - Math.min(0.24, (v1 - v0) * 0.34);
-  const audH = FLOOR_H * 2.15;
-  const headH = FLOOR_H * 2.65;
+  const lv = Math.min(3, Math.max(1, lot.level));
+  const audH = FLOOR_H * (2.15 + 0.2 * (lv - 1));
+  const headH = FLOOR_H * (2.65 + 0.3 * (lv - 1));
   plinth(f, u0, v0, u1, v1, Y0, 0.026, wc(P.concrete[3]), 0.005);
 
   // Rear auditorium & fly-tower
@@ -1152,7 +1157,7 @@ export function buildNeonCinemaPalace(lot: Lot): void {
     f.barrelV(s, u0 + 0.05, u1 - 0.05, v0 + 0.03, frontV0 - 0.02, Y0 + audH, 0.055, wc(P.roofTones[2]), 8, 0, brick);
     const flyD = Math.min(0.18, (frontV0 - v0) * 0.45);
     if (flyD > 0.08) {
-      f.rbox(s, u0 + 0.06, v0 + 0.01, u1 - 0.06, v0 + 0.01 + flyD, Y0 + audH + 0.002, FLOOR_H * 0.75, shade(brick, 0.94), {
+      f.rbox(s, u0 + 0.06, v0 + 0.01, u1 - 0.06, v0 + 0.01 + flyD, Y0 + audH + 0.002, FLOOR_H * (0.75 + 0.25 * (lv - 1)), shade(brick, 0.94), {
         top: wc(P.flatRoof[1]),
       });
     }
@@ -1222,7 +1227,7 @@ export function buildRooftopTrattoria(lot: Lot): void {
     u1,
     v1,
     Y0,
-    2,
+    lot.level >= 3 ? 3 : 2,
     {
       wall: brick,
       trim,
@@ -1851,7 +1856,9 @@ export function pickSc3kVariant(st: StructureType, lot: Lot, d: VisualDistrict):
     case 'tavern': {
       if (d === 'financial') return null;
       if (gate >= 0.48) return null;
-      if (era === 3 || !small) return buildNeonCinemaPalace;
+      // Trattoria only fits small lots; larger lots get the (width-scaled) cinema about half the time, else base design
+      if (!small) return pickRoll < 0.5 ? buildNeonCinemaPalace : null;
+      if (era === 3) return buildNeonCinemaPalace;
       return pickRoll < 0.5 ? buildNeonCinemaPalace : buildRooftopTrattoria;
     }
     case 'emporium': {

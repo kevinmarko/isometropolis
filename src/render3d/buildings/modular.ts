@@ -1456,7 +1456,9 @@ function buildMarket(lot: Lot): void {
 }
 
 function buildTavern(lot: Lot): void {
-  const { f, hu, hv, style, r, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, r, lit, abandoned, damaged } = lot;
+  // Era 1 is always the thatched, timber-framed look regardless of district theme, so walls, roof and awning agree
+  const style = lot.era <= 1 && lot.style !== 'pantheon' ? 'medieval' : lot.style;
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
@@ -1553,7 +1555,9 @@ function buildTavern(lot: Lot): void {
 }
 
 function buildBank(lot: Lot): void {
-  const { f, hu, hv, style, level, r, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, level, r, lit, abandoned, damaged } = lot;
+  // Era 1 banks are the fieldstone stronghouse in every theme (matches the era-1 thatch market/tavern)
+  const style = lot.era <= 1 && lot.style !== 'pantheon' ? 'medieval' : lot.style;
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);

@@ -36,8 +36,9 @@ export const DISTRICT_TUNING = {
 export const PORT_W: Partial<Record<StructureType, number>> = {
   cargo_seaport: 3.2,
   dock: 2.0,
-  ferry_terminal: 1.6,
-  quay: 1.4,
+  // quays and ferry piers line leisure/residential waterfronts too, so they barely count; docks and the seaport carry the signal
+  ferry_terminal: 0.3,
+  quay: 0.2,
   freight_depot: 1.5,
   warehouse: 0.9,
   factory: 0.55,

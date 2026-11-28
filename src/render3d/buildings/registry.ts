@@ -102,13 +102,16 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
   const small = lot.w * lot.h <= 2;
   const mediumOrSmaller = lot.w * lot.h <= 4;
   // the new mid-rise archetypes take modest lots; the tall, central ones stay towers and courtyard blocks
-  const midRise = isMidRiseLot(lot);
+  // coreFactor scans a tile window: compute it at most once per lot, and only if a branch needs it
+  let cf: number | undefined;
+  const core = (): number => (cf ??= coreFactor(lot));
+  const midRise = (): boolean => lot.level <= 2 || core() < 0.3;
   switch (st) {
     case 'office_tower':
       if (d === 'financial' && roll < 0.7) return v2 < 0.3 ? buildPodiumTower : v2 < 0.42 ? buildFinOffice : buildGlassOffice;
       // outside the core: lower offices (ribbon-window, streamline moderne, terracotta fins, Deco, Brutalist, Chicago)
       // level-3 offices stay towers wherever they stand; low / mid-rise ones on <= 2x2 lots become the six everyday designs
-      if (d !== 'financial' && mediumOrSmaller && midRise && lot.level <= 2 && coreFactor(lot) < 0.45 && v2 < 0.82) {
+      if (d !== 'financial' && mediumOrSmaller && lot.level <= 2 && v2 < 0.82 && core() < 0.45) {
         // AD5 rounds 2 + 4: six lower-office designs; the brutalist one needs era 4+ (else Chicago brick)
         const k = lot.r(403);
         if (k < 0.2) return buildMidRiseOffice;
@@ -122,10 +125,10 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
     case 'apartment':
       if ((d === 'portFringe' || d === 'port') && roll < 0.22) return buildLoftWarehouse;
       if (d === 'oldtown') {
-        if (small && midRise && cornerSide(lot) >= 0 && v2 < 0.35) return buildMixedUse;
+        if (small && v2 < 0.35 && cornerSide(lot) >= 0 && midRise()) return buildMixedUse;
         return (l) => BASE_BUILDERS.apartment({ ...l, style: 'medieval' });
       }
-      if (lot.era >= 3 && lot.style !== 'glass' && lot.style !== 'pantheon' && (small || (mediumOrSmaller && lot.level <= 2)) && midRise && coreFactor(lot) < 0.55) {
+      if (lot.era >= 3 && lot.style !== 'glass' && lot.style !== 'pantheon' && (small || (mediumOrSmaller && lot.level <= 2)) && v2 < 0.62 && midRise() && core() < 0.55) {
         const corner = cornerSide(lot) >= 0;
         const mixCut = lot.level <= 2 ? (corner ? 0.3 : 0.18) : (corner ? 0.25 : 0.12);
         const parCut = lot.level <= 2 ? (corner ? 0.62 : 0.46) : (corner ? 0.5 : 0.37);
@@ -135,12 +138,12 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       return null;
     case 'emporium':
       // shop-houses, high-street parades, and suburban strip malls for everyday <= 2x2 commercial lots (department store downtown)
-      if (d !== 'financial' && lot.era >= 3 && mediumOrSmaller && coreFactor(lot) < 0.55) {
+      if (d !== 'financial' && lot.era >= 3 && mediumOrSmaller && v2 < (lot.era >= 4 ? 0.88 : 0.72) && core() < 0.55) {
         const corner = cornerSide(lot) >= 0;
         if (v2 < (corner ? 0.45 : 0.28)) return buildMixedUse;
         if (v2 < (corner ? 0.72 : 0.58)) return buildShopRow;
         // AD5 round 4: car-era strip mall on the suburban edge
-        if (lot.era >= 4 && coreFactor(lot) < 0.35 && v2 < 0.88) return buildStripMall;
+        if (lot.era >= 4 && v2 < 0.88 && core() < 0.35) return buildStripMall;
       }
       return null;
     case 'market':
