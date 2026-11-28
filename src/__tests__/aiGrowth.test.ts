@@ -29,6 +29,7 @@ import type { CitySystemsReport } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import type { Civilization, StructureType } from '../types.ts';
 import { yieldToEventLoop } from './support/eventLoop.ts';
+import { SHOWCASE_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 
 const A0 = 30;
 const A1 = 70;
@@ -671,14 +672,32 @@ describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
 
   // Whether it founds a second town by tick 300 depends on the trajectory (on this seed the player sits at its
   // housing cap on every plan, so housing always comes first); what must hold is that its plans do not stall
-  it("the player's auto-build places something on nearly every plan, and its city grows like the pre-#13 one", () => {
+  it("the player's auto-build places something on nearly every plan", () => {
     const player = w.getChosenCiv();
     expect(player.autoBuild).toBe(true);
     // 150 plans (every second tick); a plan that burns its tries on site-less or unaffordable picks places nothing
     expect(playerBuilds).toBeGreaterThanOrEqual(135);
-    // Pre-#13 baseline for this seed (docs/reviews/pr13-review.md): 3,385 people; the stalled PR #13 city had 2,350
-    expect(player.population).toBeGreaterThanOrEqual(3385 * 0.85);
   });
+
+  // One 300-tick run of one seed is chaotic: any change to when the sim draws random numbers sends the whole world
+  // down another path (seed 2026 alone ranged 2,602-3,400 across PR 54's RNG-order variations, and 2,933-3,385 on
+  // main). So the growth bar is checked on the mean of three starting variations of seed 2026: the run above plus
+  // two that draw 1 and 2 extra world random numbers before the first tick. Same bar as before.
+  it("the player's city grows like the pre-#13 one, averaged over three starting variations of seed 2026", async () => {
+    const pops = [w.getChosenCiv().population];
+    for (const extraDraws of [1, 2]) {
+      const v = new WorldState('living_pantheon', 2026);
+      for (let k = 0; k < extraDraws; k++) v.rng();
+      for (let i = 0; i < 300; i++) {
+        await yieldToEventLoop();
+        v.stepWorldTick();
+      }
+      pops.push(v.getChosenCiv().population);
+    }
+    const mean = pops.reduce((a, b) => a + b, 0) / pops.length;
+    // Pre-#13 baseline for this seed (docs/reviews/pr13-review.md): 3,385 people; the stalled PR #13 city had 2,350
+    expect(mean, `player population per variation: ${pops.join(', ')}`).toBeGreaterThanOrEqual(3385 * 0.85);
+  }, SHOWCASE_SIM_TIMEOUT_MS);
 
   it('no civ ever holds more than one of each unique landmark', () => {
     for (const k of ONE_OF_EACH) {

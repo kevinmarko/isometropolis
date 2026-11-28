@@ -3782,6 +3782,16 @@ export function chooseAiBuild(
       ? Math.min(AI_GROWTH_CFG.maxHungryFarms, AI_GROWTH_CFG.farmCap + Math.floor(pop / AI_GROWTH_CFG.popPerHungryFarm))
       : AI_GROWTH_CFG.farmCap;
   pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
+  // Power: none yet for a sizeable town, or (Age II+) too few buildings powered while the plant count is below one
+  // per ~14 housing/industry buildings (so it never adds plants the city does not need)
+  const powerShort =
+    (stat.powerPlants < 1 && totalHousing + stat.factories + stat.workshops >= 6) ||
+    (era >= 2 &&
+      (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
+      have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14));
+  // The player's auto-build sits at its housing cap on nearly every plan, so housing would always win; unpowered
+  // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first
+  pick('power_plant', !cpu && powerShort);
   pick(housingKind, nearCap && housingTurn);
   // Urgent Era 2+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
   pick('power_plant', cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
@@ -3856,13 +3866,7 @@ export function chooseAiBuild(
     have('park', stat.parks) < parkTarget &&
       (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
   );
-  pick(
-    'power_plant',
-    (stat.powerPlants < 1 && totalHousing + stat.factories + stat.workshops >= 6) ||
-      (era >= 2 &&
-        (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
-        have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14))
-  );
+  pick('power_plant', powerShort);
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
   pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
   pick(
