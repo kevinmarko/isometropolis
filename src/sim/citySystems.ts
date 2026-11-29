@@ -16,6 +16,7 @@ import {
   isMegaWonder,
   isMultiTile,
   isMultiTilePrimary,
+  getStructureServiceRadius,
 } from './constants.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import {
@@ -2453,19 +2454,19 @@ export function evaluateCitySystems(
           break;
         case 'school': {
           const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
-          eduStations.push({ t, civId: t.ownerCivId, radius: Math.max(6, Math.round(10 * eduMult)), peak: 45 * eduMult });
+          eduStations.push({ t, civId: t.ownerCivId, radius: getStructureServiceRadius('school', owner, t.level) ?? 10, peak: 45 * eduMult });
           stampField(x, y, 3, lvBonusGrid, 12);
           break;
         }
         case 'academy': {
           const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
-          eduStations.push({ t, civId: t.ownerCivId, radius: Math.max(8, Math.round(13 * eduMult)), peak: 55 * eduMult });
+          eduStations.push({ t, civId: t.ownerCivId, radius: getStructureServiceRadius('academy', owner, t.level) ?? 13, peak: 55 * eduMult });
           stampField(x, y, 3, lvBonusGrid, 19);
           break;
         }
         case 'university': {
           const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
-          eduStations.push({ t, civId: t.ownerCivId, radius: Math.max(11, Math.round(18 * eduMult)), peak: 85 * eduMult });
+          eduStations.push({ t, civId: t.ownerCivId, radius: getStructureServiceRadius('university', owner, t.level) ?? 18, peak: 85 * eduMult });
           stampField(x, y, 4, lvBonusGrid, 24);
           break;
         }
@@ -3037,12 +3038,14 @@ export function evaluateCitySystems(
     drainPowerRadial();
   }
 
-  // Pass 2D: Civic Service Radii (Fire r=12, Police r=12, Recycling r=14, scaled by Department Budgets)
+  // Pass 2D: Civic Service Radii (Fire r=12, Police r=12, Recycling r=14, scaled by Department Budgets; fire and
+  // police also grow with each paid Upgrade level, see getStructureServiceRadius)
   for (const [civId, stations] of fireStationsByCiv) {
-    const fpMult = getDepartmentBudgetMult(civById.get(civId), 'firePolice');
-    const rad = Math.max(6, Math.round(12 * fpMult));
-    const radSq = rad * rad;
+    const civ = civById.get(civId);
     for (const st of stations) {
+      // Same helper as the placement ring and the capacity pass: budget-scaled, wider at each paid Upgrade level.
+      const rad = getStructureServiceRadius(st.structure, civ, st.level) ?? 12;
+      const radSq = rad * rad;
       for (let dy = -rad; dy <= rad; dy++) {
         const ny = st.y + dy;
         if (ny < 0 || ny >= MAP_SIZE) continue;
@@ -3056,10 +3059,11 @@ export function evaluateCitySystems(
     }
   }
   for (const [civId, stations] of policeStationsByCiv) {
-    const fpMult = getDepartmentBudgetMult(civById.get(civId), 'firePolice');
-    const rad = Math.max(6, Math.round(12 * fpMult));
-    const radSq = rad * rad;
+    const civ = civById.get(civId);
     for (const st of stations) {
+      // Same helper as the placement ring and the capacity pass: budget-scaled, wider at each paid Upgrade level.
+      const rad = getStructureServiceRadius(st.structure, civ, st.level) ?? 12;
+      const radSq = rad * rad;
       for (let dy = -rad; dy <= rad; dy++) {
         const ny = st.y + dy;
         if (ny < 0 || ny >= MAP_SIZE) continue;
