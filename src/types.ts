@@ -368,6 +368,8 @@ export interface TransitLine {
   overcrowded?: boolean;
   stationTransferBonus?: number;
   fleetSize?: number;
+  /** True once the player chose a fleet size; otherwise the sim auto-sizes it from demand on every rebuild. */
+  fleetUserSet?: boolean;
   fareTier?: 'free' | 'standard' | 'premium';
   customEdited?: boolean;
   riders: number;

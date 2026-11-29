@@ -938,6 +938,8 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     );
     setStruct(w, 41, 46, 'house', 1, 3);
     setStruct(w, 42, 47, 'transit_depot', 1, 3);
+    // A routable bus destination (a depot with nowhere to go no longer produces a pathless ghost bus line).
+    setStruct(w, 39, 46, 'train_station', 1, 3);
     setStruct(w, 43, 47, 'ferry_terminal', 1, 3);
     setStruct(w, 58, 47, 'ferry_terminal', 1, 3);
     evaluateCitySystems(w);
