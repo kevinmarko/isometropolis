@@ -183,15 +183,17 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '  float vmax = max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));',
           '  vec3 hue = vColor.rgb / vmax;',
           '  vec3 glowCol = mix(uGlow, hue * mix(vec3(1.0), uGlow, 0.25) * 1.1, 0.62);',
-          '  float vE = vEmis;',
-          '  if (vEmis < 0.9 && uNight > 0.0) {',
+          '  float vE = vEmis >= 2.0 ? vEmis - 2.0 : vEmis;',
+          '  if (vEmis >= 0.12 && vEmis < 0.9 && uNight > 0.0) {',
           '    float hs = uHour < 12.0 ? uHour + 24.0 : uHour;',
-          '    float off = winOffFrac(hs, clamp(smoothstep(0.45, 0.9, vWPos.y) * 0.7 + step(hue.r * 0.95, hue.b) * 0.35, 0.0, 1.0));',
-          '    if (vEmis > 0.78) off *= 0.35;',
-          '    vec2 hq = vec2(floor(vEmis * 4096.0), floor(dot(vColor.rgb, vec3(1.0, 7.3, 13.1)) * 2048.0));',
+          '    float isOfficeBand = 1.0 - step(0.23, vEmis);',
+          '    float baseE = mix(vEmis, (vEmis - 0.12) * 10.0, isOfficeBand);',
+          '    float off = winOffFrac(hs, isOfficeBand);',
+          '    if (baseE > 0.78) off *= 0.35;',
+          '    vec2 hq = vec2(floor(baseE * 4096.0) + floor(vWPos.x) * 19.0, floor(dot(vColor.rgb, vec3(1.0, 7.3, 13.1)) * 2048.0) + floor(vWPos.z) * 31.0);',
           '    float rnd = fract(sin(dot(hq, vec2(12.9898, 78.233))) * 43758.5453);',
           '    float on = smoothstep(off, off + 0.04, rnd);',
-          '    vE = vEmis * on;',
+          '    vE = baseE * on;',
           '    diffuseColor.rgb = mix(vec3(0.07, 0.1, 0.14), diffuseColor.rgb, on);',
           '  }',
           '  float e = vE * uNight * uGlowStrength;',
@@ -207,7 +209,7 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
         ].join('\n')
       );
   };
-  mat.customProgramCacheKey = () => `emis3-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
+  mat.customProgramCacheKey = () => `emis4-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
 }
 
 /** Sky-reflection only (no aEmis attribute required), for painted metal. */

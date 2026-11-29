@@ -21,8 +21,8 @@ import type { WorldState } from '../sim/engine.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache, type ViewTileCorners } from '../render/terrainMesh.ts';
 import { getCameraRotation } from '../render/isoMath.ts';
-import { computeLightingRig } from '../render/lighting.ts';
-import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
+import { computeDayPhaseWeights, computeLightingRig, type DayPhaseWeights, type LightingPhase } from '../render/lighting.ts';
+import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, HIGHWAY_DECK_H, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
 import { syncIsoCamera, towardCameraDir } from './isoCamera.ts';
 import { applyViewYaw } from './cameraTween.ts';
 import { GeoBatch, applyGeoLod } from './geoKit.ts';
@@ -52,8 +52,8 @@ import {
 import { buildWaterChunk, getWaterMaterial } from './water3d.ts';
 import { REFLECT_RADIUS, tileReflectSpec } from './water/shoreReflect.ts';
 import { buildRoadsChunk } from './roads3d.ts';
-import { getRoadDeckHeightAt } from './roads/splines.ts';
-import { OVERPASS_INFLUENCE_RADIUS } from './roads/overpassGeometry.ts';
+import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfaceRoadYAt } from './roads/splines.ts';
+import { OVERPASS_INFLUENCE_RADIUS, isOverpassTile, overpassLift } from './roads/overpassGeometry.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
 import { NEIGHBOURHOOD_HALO, neighbourhoodSig } from './buildings/neighbourhoodSig.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
@@ -421,7 +421,293 @@ export const BLDG_LOD_ZOOM = 0.65;
 /** Below this zoom the ground mesh draws its merged far LOD (perf/terrainLod.ts); same switch as the trees. */
 export const TERRAIN_LOD_ZOOM = 0.75;
 
-export const MAX_LAMP_POOLS = 4096;
+export const MAX_LAMP_POOLS = 16384;
+export const LAMP_WARM: readonly [number, number, number] = [1.0, 0.55, 0.18];
+export const LAMP_WARM_SOFT: readonly [number, number, number] = [0.65, 0.36, 0.12];
+export const LAMP_COOL: readonly [number, number, number] = [0.62, 0.76, 0.96];
+
+export interface LampPoolPlacement {
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  ny: number;
+  nz: number;
+  diameter: number;
+  color: readonly [number, number, number];
+  tier: 1 | 2;
+}
+
+export interface LampPoolCollectionResult {
+  pools: LampPoolPlacement[];
+  tier1Total: number;
+  tier2Total: number;
+  truncated: boolean;
+}
+
+type LampPoolSurface = 'ground' | 'bridge' | 'highway' | 'overpass' | 'fixed';
+
+const COMMERCIAL_PLAZA_LAMP_STRUCTS = new Set<string>([
+  'emporium',
+  'market',
+  'tavern',
+  'bank',
+]);
+
+const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
+  'courthouse',
+  'museum',
+  'cathedral',
+  'service_plaza',
+  'amphitheater',
+  'grand_central',
+  'town_hall',
+  'opera_house',
+  'train_station',
+  'ferry_terminal',
+  'cargo_seaport',
+  'stadium',
+  'post_office',
+  'hospital',
+  'school',
+  'university',
+  'fire_station',
+  'police_station',
+  'transit_depot',
+  'metro_station',
+  'mayors_manor',
+  'botanical_dome',
+  'stock_exchange',
+  'observation_tower',
+  'lighthouse',
+  'shrine',
+  'transit_portal',
+]);
+
+function isLotLit(t: Tile): boolean {
+  return (
+    (t.buildProgress ?? 100) >= 100 &&
+    t.powered !== false &&
+    t.missingUtility !== 'power' &&
+    t.missingUtility !== 'road' &&
+    t.missingUtility !== 'job' &&
+    !(t.plagueTimer > 0) &&
+    !(t.maxHp > 0 && t.hp < t.maxHp * 0.45)
+  );
+}
+
+function forEachLampPoolCandidate(
+  tiles: Tile[][],
+  emit: (
+    tier: 1 | 2,
+    lx: number,
+    lz: number,
+    diameter: number,
+    surface: LampPoolSurface,
+    color: readonly [number, number, number],
+    fixedY?: number
+  ) => void
+): void {
+  const mapH = tiles.length;
+  const mapW = tiles[0]?.length ?? 0;
+  for (let ty = 0; ty < mapH; ty++) {
+    const row = tiles[ty];
+    if (!row) continue;
+    for (let tx = 0; tx < mapW; tx++) {
+      const t = row[tx];
+      if (!t) continue;
+      if (t.isTunnel || (t.tunnelTube && !t.tunnelTube.isPortal)) continue;
+      const st = t.structure;
+
+      // Elevated highways, ramps & interchanges (including decks passing over surface roads)
+      if (st === 'highway_interchange') {
+        if (isMultiTilePrimary(t)) {
+          const { w, h } = getMultiTileSize(t);
+          emit(1, tx + w * 0.5, ty + h * 0.5, 2.6, 'fixed', LAMP_COOL, tileBaseY(t) + HIGHWAY_DECK_H + 0.04);
+        }
+        continue;
+      }
+      if (st === 'highway_ramp' || (t.elevatedDeck?.isRamp && t.elevatedDeck.kind !== 'el_rail')) {
+        emit(1, tx + 0.5, ty + 0.5, 1.75, 'highway', LAMP_COOL);
+        continue;
+      }
+      if (t.elevatedDeck?.kind === 'highway') {
+        const pOff = t.elevatedDeck.partnerOffset;
+        if (pOff && (pOff.x !== 0 || pOff.y !== 0)) {
+          if (pOff.x >= 0 && pOff.y >= 0 && (tx + ty) % 2 === 0) {
+            const isNS = pOff.x !== 0;
+            const seamX = isNS ? tx + 1.0 : tx + 0.5;
+            const seamZ = isNS ? ty + 0.5 : ty + 1.0;
+            emit(1, seamX, seamZ, 2.35, 'highway', LAMP_COOL);
+          }
+        } else if ((tx + ty) % 2 === 0) {
+          emit(1, tx + 0.5, ty + 0.5, 1.95, 'highway', LAMP_COOL);
+        }
+      }
+
+      if (st === 'none') continue;
+      if (st === 'road') {
+        const rs = t.roadStyle ?? 'cobble';
+        if (rs === 'cobble') {
+          emit(1, tx + 0.16, ty + 0.16, 1.65, 'ground', LAMP_WARM);
+          emit(2, tx + 0.84, ty + 0.84, 1.65, 'ground', LAMP_WARM);
+        } else if (rs === 'street') {
+          if ((tx + ty) % 2 === 0) {
+            emit(1, tx + 0.18, ty + 0.18, 1.85, 'ground', LAMP_WARM);
+          } else {
+            emit(2, tx + 0.82, ty + 0.82, 1.45, 'ground', LAMP_WARM_SOFT);
+          }
+        } else if (rs === 'one_way' && (tx + ty) % 2 === 0) {
+          emit(1, tx + 0.82, ty + 0.18, 1.85, 'ground', LAMP_WARM);
+        } else if (rs === 'tree_avenue' && (tx + ty) % 2 === 0) {
+          emit(1, tx + 0.5, ty + 0.5, 2.05, 'ground', LAMP_WARM);
+        } else if (rs === 'bus_tram' && (tx + ty) % 2 === 0) {
+          emit(1, tx + 0.5, ty + 0.5, 2.05, 'ground', LAMP_WARM);
+        } else if (rs === 'avenue_4lane' && (tx + ty) % 2 === 1) {
+          emit(1, tx + 0.5, ty + 0.5, 2.1, 'ground', LAMP_WARM);
+        } else if (rs === 'highway' && (tx + ty) % 2 === 0) {
+          const isOver = isOverpassTile(t) || overpassLift(tiles, tx + 0.5, ty + 0.5) > 0.01;
+          if (isOver) {
+            emit(1, tx + 0.5, ty + 0.5, 2.05, 'overpass', LAMP_COOL);
+          } else {
+            emit(1, tx + 0.5, ty + 0.5, 1.95, 'ground', LAMP_COOL);
+          }
+        }
+      } else if (st === 'pedestrian_street') {
+        emit(1, tx + 0.78, ty + 0.22, 1.85, 'ground', LAMP_WARM);
+      } else if (st === 'roundabout') {
+        emit(1, tx + 0.5, ty + 0.5, 2.3, 'ground', LAMP_WARM);
+      } else if (st === 'toll_booth') {
+        emit(1, tx + 0.5, ty + 0.5, 2.1, 'ground', LAMP_COOL);
+      } else if (st === 'canal' && (tx + ty) % 2 === 0) {
+        const m = computeRoadTileTopology(tiles, tx, ty).canalMask;
+        if ((m & 1) === 0 || (m & 8) === 0) {
+          emit(1, tx + 0.18, ty + 0.18, 1.7, 'fixed', LAMP_WARM, tileBaseY(t) + 0.062);
+        }
+      } else if (st === 'drawbridge' || (st === 'bridge' && t.bridgeKind === 'drawbridge')) {
+        const info = getBridgeSpanInfo(tiles, tx, ty);
+        const latCount = info.latMax - info.latMin + 1;
+        if (latCount < 2 || info.isLatPrimary) {
+          const latCenter =
+            latCount >= 2 ? (info.latMin + info.latMax + 1) * 0.5 : info.axis === 'EW' ? ty + 0.5 : tx + 0.5;
+          const lx = info.axis === 'EW' ? tx + 0.5 : latCenter;
+          const lz = info.axis === 'EW' ? latCenter : ty + 0.5;
+          const isHwyBridge = t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated';
+          const col = isHwyBridge ? LAMP_COOL : LAMP_WARM;
+          if (t.drawbridgeOpen) {
+            if (info.spanLen >= 3 && (info.indexInSpan === 0 || info.indexInSpan === info.spanLen - 1)) {
+              emit(1, lx, lz, 1.75, 'bridge', col);
+            }
+          } else {
+            emit(1, lx, lz, 1.85, 'bridge', col);
+          }
+        }
+      } else if (st === 'bridge') {
+        const info = getBridgeSpanInfo(tiles, tx, ty);
+        const latCount = info.latMax - info.latMin + 1;
+        const isHwyBridge = t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated';
+        const col = isHwyBridge ? LAMP_COOL : LAMP_WARM;
+        if (t.bridgeKind === 'suspension' && latCount >= 2) {
+          if (info.isLatPrimary && info.indexInSpan % 2 === 0) {
+            const latCenter = (info.latMin + info.latMax + 1) * 0.5;
+            const lx = info.axis === 'EW' ? tx + 0.5 : latCenter;
+            const lz = info.axis === 'EW' ? latCenter : ty + 0.5;
+            emit(1, lx, lz, 2.4, 'bridge', col);
+          }
+        } else if ((tx + ty) % 2 === 0) {
+          emit(1, tx + 0.5, ty + 0.5, 1.85, 'bridge', col);
+        }
+      } else if (st === 'park') {
+        if ((tx + ty) % 2 === 0 && isLotLit(t)) {
+          emit(1, tx + 0.5, ty + 0.5, 1.75, 'ground', LAMP_WARM);
+        }
+      } else if (COMMERCIAL_PLAZA_LAMP_STRUCTS.has(st) || CIVIC_LANDMARK_LAMP_STRUCTS.has(st)) {
+        if (isMultiTilePrimary(t) && isLotLit(t)) {
+          const { w, h } = getMultiTileSize(t);
+          const isPlaza = COMMERCIAL_PLAZA_LAMP_STRUCTS.has(st);
+          const diameter = isPlaza ? (w > 1 || h > 1 ? 2.2 : 1.75) : w > 1 || h > 1 ? 2.45 : 1.85;
+          const col = st === 'service_plaza' ? LAMP_COOL : LAMP_WARM;
+          emit(1, tx + w * 0.5, ty + h * 0.5, diameter, 'fixed', col, tileBaseY(t) + 0.046);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Pure lamp-pool placement collector with 2-pass Tier-1 / Tier-2 Bresenham spatial sampling so dense 256x256
+ * maps never drop southern districts when capped at `maxPools`.
+ */
+export function collectLampPoolPlacements(
+  tiles: Tile[][],
+  mesh: TerrainMeshCache,
+  maxPools = MAX_LAMP_POOLS
+): LampPoolCollectionResult {
+  const cap = Number.isFinite(maxPools) ? Math.max(0, Math.floor(maxPools)) : MAX_LAMP_POOLS;
+  let tier1Total = 0;
+  let tier2Total = 0;
+  forEachLampPoolCandidate(tiles, (tier) => {
+    if (tier === 1) tier1Total++;
+    else tier2Total++;
+  });
+
+  const pools: LampPoolPlacement[] = [];
+  if (cap === 0 || (tier1Total === 0 && tier2Total === 0)) {
+    return { pools, tier1Total, tier2Total, truncated: tier1Total + tier2Total > cap };
+  }
+
+  const total = tier1Total + tier2Total;
+  const truncated = total > cap;
+  const budget1 = tier1Total <= cap ? tier1Total : cap;
+  const budget2 = tier1Total <= cap ? Math.min(tier2Total, cap - tier1Total) : 0;
+  let acc1 = 0;
+  let acc2 = 0;
+
+  const sampleSurfaceY = (surface: LampPoolSurface, x: number, z: number): number => {
+    if (surface === 'bridge') return getRoadDeckHeightAt(mesh, tiles, x, z, 'bridge') + 0.04;
+    if (surface === 'highway') return getRoadDeckHeightAt(mesh, tiles, x, z, 'highway') + 0.04;
+    if (surface === 'overpass') return surfaceRoadYAt(mesh, tiles, x, z) + overpassLift(tiles, x, z) + 0.04;
+    return groundHeightAt(mesh, tiles, x, z) + ROAD_LIFT + 0.036;
+  };
+
+  forEachLampPoolCandidate(tiles, (tier, lx, lz, diameter, surface, color, fixedY) => {
+    if (pools.length >= cap) return;
+    if (tier === 1) {
+      if (tier1Total > budget1) {
+        acc1 += budget1;
+        if (acc1 < tier1Total) return;
+        acc1 -= tier1Total;
+      }
+    } else {
+      if (budget2 <= 0) return;
+      if (tier2Total > budget2) {
+        acc2 += budget2;
+        if (acc2 < tier2Total) return;
+        acc2 -= tier2Total;
+      }
+    }
+
+    let y: number;
+    let nx = 0;
+    let ny = 1;
+    let nz = 0;
+    if (surface === 'fixed' && fixedY !== undefined) {
+      y = fixedY;
+    } else {
+      y = sampleSurfaceY(surface, lx, lz);
+      const hx = sampleSurfaceY(surface, lx + 0.2, lz) - sampleSurfaceY(surface, lx - 0.2, lz);
+      const hz = sampleSurfaceY(surface, lx, lz + 0.2) - sampleSurfaceY(surface, lx, lz - 0.2);
+      const len = Math.hypot(-hx, 0.4, -hz) || 1;
+      nx = -hx / len;
+      ny = 0.4 / len;
+      nz = -hz / len;
+    }
+
+    pools.push({ x: lx, y, z: lz, nx, ny, nz, diameter, color, tier });
+  });
+
+  return { pools, tier1Total, tier2Total, truncated };
+}
 export const MAX_MIRACLE_TILES = 2048;
 export const MAX_MIRACLE_RINGS = 32;
 const SLICE_BUDGET_MS = 2.0;
@@ -955,7 +1241,7 @@ void main() {
   // Night (Purkinje-style): dim, unlit surfaces drift to blue-teal while lamps/windows keep their warmth.
   float dim = (1.0 - smoothstep(0.08, 0.55, l)) * uNight;
   float warm = clamp((col.r - col.b) * 2.0, 0.0, 1.0) * smoothstep(0.25, 0.6, l);
-  col = mix(col, vec3(0.40, 0.62, 1.12) * (l * 1.05 + 0.015), dim * 0.8 * (1.0 - warm));
+  col = mix(col, vec3(0.36, 0.64, 1.08) * (l * 1.02 + 0.008), dim * 0.8 * (1.0 - warm));
   // Golden hour: warm amber wash, slightly deeper/cooler shadows for long-light contrast.
   col *= mix(vec3(1.0), vec3(1.10, 0.92, 0.72), uGold);
   col *= 1.0 - 0.12 * uGold * (1.0 - smoothstep(0.0, 0.5, l));
@@ -981,30 +1267,262 @@ void main() {
 };
 
 const C_SUN_DAY = new THREE.Color('#fff0d0');
-const C_SUN_GOLD = new THREE.Color('#ff9440');
-const C_MOON = new THREE.Color('#8aaae8');
+const C_SUN_DAWN = new THREE.Color('#ffcfb0');
+const C_SUN_GOLD = new THREE.Color('#ffb070');
+const C_SUN_TWILIGHT = new THREE.Color('#d48ab8');
+const C_MOON = new THREE.Color('#8fb0ff');
 const C_HEMI_SKY_DAY = new THREE.Color('#bcd8f5');
+const C_HEMI_SKY_DAWN = new THREE.Color('#a8c8ea');
 const C_HEMI_SKY_GOLD = new THREE.Color('#e9c4aa');
-const C_HEMI_SKY_NIGHT = new THREE.Color('#3a58a4');
+const C_HEMI_SKY_TWILIGHT = new THREE.Color('#6f5d9c');
+const C_HEMI_SKY_NIGHT = new THREE.Color('#3a5aa8');
 const C_HEMI_GND_DAY = new THREE.Color('#6a7466');
+const C_HEMI_GND_DAWN = new THREE.Color('#6e6a64');
 const C_GOLD_GND = new THREE.Color('#7d5f4c');
-const C_HEMI_GND_NIGHT = new THREE.Color('#14213f');
+const C_HEMI_GND_TWILIGHT = new THREE.Color('#3a3254');
+const C_HEMI_GND_NIGHT = new THREE.Color('#19294a');
 const C_SKY_TOP_DAY = new THREE.Color('#5fa3d6');
 const C_SKY_HOR_DAY = new THREE.Color('#a7d2ec');
+const C_SKY_TOP_DAWN = new THREE.Color('#6b9ed2');
+const C_SKY_HOR_DAWN = new THREE.Color('#f0c4a8');
 const C_SKY_TOP_GOLD = new THREE.Color('#6f86c0');
-const C_SKY_HOR_GOLD = new THREE.Color('#f2c79a');
+const C_SKY_HOR_GOLD = new THREE.Color('#f6a96a');
+const C_SKY_TOP_TWILIGHT = new THREE.Color('#2b336b');
+const C_SKY_HOR_TWILIGHT = new THREE.Color('#c8789e');
 const C_SKY_TOP_NIGHT = new THREE.Color('#0b1430');
 const C_SKY_HOR_NIGHT = new THREE.Color('#1a2a58');
 const C_FOG_DAY = new THREE.Color('#c3dff2');
-const C_FOG_GOLD = new THREE.Color('#e9c9a8');
+const C_FOG_DAWN = new THREE.Color('#e2cbbd');
+const C_FOG_GOLD = new THREE.Color('#eab98e');
+const C_FOG_TWILIGHT = new THREE.Color('#6d557e');
 const C_FOG_NIGHT = new THREE.Color('#101c3e');
 const C_REFL_DAY = new THREE.Color('#7fb4dc');
+const C_REFL_DAWN = new THREE.Color('#9bc0e0');
+const C_REFL_GOLD = new THREE.Color('#eab88e');
+const C_REFL_TWILIGHT = new THREE.Color('#6c5988');
 const C_REFL_NIGHT = new THREE.Color('#0d1730');
 const C_GRADE_SH_DAY = new THREE.Color('#2c3e66');
-const C_GRADE_SH_NIGHT = new THREE.Color('#1c2a5c');
+const C_GRADE_SH_DAWN = new THREE.Color('#364b78');
+const C_GRADE_SH_GOLD = new THREE.Color('#4a4a78');
+const C_GRADE_SH_TWILIGHT = new THREE.Color('#352e60');
+const C_GRADE_SH_NIGHT = new THREE.Color('#1a2c50');
 const C_GRADE_HI_DAY = new THREE.Color('#fff1d6');
+const C_GRADE_HI_DAWN = new THREE.Color('#ffddc6');
+const C_GRADE_HI_GOLD = new THREE.Color('#ffd8a6');
+const C_GRADE_HI_TWILIGHT = new THREE.Color('#f2b2cc');
 const C_GRADE_HI_NIGHT = new THREE.Color('#ffd9a0');
+const C_AMBIENT_NIGHT_HEX = '#2c4a80';
 const SKY_TEX_H = 64;
+
+export interface EnvironmentLightingState {
+  dayTime: number;
+  mod: number;
+  phase: LightingPhase;
+  nightFactor: number;
+  weights: DayPhaseWeights;
+  sunDirection: [number, number, number];
+  sunElevation: number;
+  sunSweep: number;
+  sunColor: string;
+  sunIntensity: number;
+  hemiSkyColor: string;
+  hemiGroundColor: string;
+  hemiIntensity: number;
+  nightAmbientColor: string;
+  nightAmbientIntensity: number;
+  skyTopColor: string;
+  skyHorizonColor: string;
+  fogColor: string;
+  fogNear: number;
+  fogFar: number;
+  reflectColor: string;
+  exposure: number;
+  environmentIntensity: number;
+  grade: {
+    uSat: number;
+    uContrast: number;
+    uShadowTint: string;
+    uShadowAmt: number;
+    uHighTint: string;
+    uHighAmt: number;
+    uVignette: number;
+    uLift: number;
+    uNight: number;
+    uGold: number;
+  };
+  bloom: {
+    enabled: boolean;
+    strength: number;
+    threshold: number;
+    radius: number;
+  };
+  lampPoolVisFade: number;
+}
+
+const _envSun = new THREE.Color();
+const _envHemiSky = new THREE.Color();
+const _envHemiGnd = new THREE.Color();
+const _envSkyTop = new THREE.Color();
+const _envSkyHor = new THREE.Color();
+const _envFog = new THREE.Color();
+const _envRefl = new THREE.Color();
+const _envSh = new THREE.Color();
+const _envHi = new THREE.Color();
+const _envDir = new THREE.Vector3();
+
+/**
+ * Pure, deterministic time-of-day environment lighting evaluation (single source of truth for
+ * Renderer3D.updateLighting and headless unit tests). Continuous across S^1 ([0, 1) including midnight wrap).
+ */
+export function computeEnvironmentLighting(
+  dayTime: number,
+  season: Season = 'Summer',
+  quality: Quality3D = 'high',
+  rot = 0,
+  halfH = 26
+): EnvironmentLightingState {
+  const safeDayTime = Number.isFinite(dayTime) ? dayTime : 0.35;
+  const rig = computeLightingRig(safeDayTime, season);
+  const weights = computeDayPhaseWeights(safeDayTime);
+  const { mod, nightFactor: nf, dawn: dawnW, golden: goldenW, twilight: twilightW, nightVis } = weights;
+
+  // Sun/moon direction: rising sweep at dawn, setting sweep at dusk, constant moon direction at full night.
+  const [tdx, tdz] = towardCameraDir(rot);
+  const rightX = tdz;
+  const rightZ = -tdx;
+  const dayFrac = THREE.MathUtils.clamp((mod - 0.08) / 0.78, 0, 1);
+  const daySweep = (dayFrac - 0.5) * 0.44;
+  const dayElev = THREE.MathUtils.lerp(0.62, 0.32, THREE.MathUtils.smoothstep(Math.abs(mod - 0.45), 0.03, 0.26));
+  const moonBlend = THREE.MathUtils.smoothstep(nf, 0.45, 0.98);
+  const sunSweep = THREE.MathUtils.lerp(daySweep, 0.0, moonBlend);
+  const sunElevation = THREE.MathUtils.lerp(dayElev, 0.48, moonBlend);
+
+  let hx = -rightX * 1.0 - tdx * (0.3 + sunSweep);
+  let hz = -rightZ * 1.0 - tdz * (0.3 + sunSweep);
+  const hl = Math.hypot(hx, hz) || 1;
+  hx /= hl;
+  hz /= hl;
+  const cosE = Math.cos(sunElevation);
+  _envDir.set(hx * cosE, Math.sin(sunElevation), hz * cosE).normalize();
+
+  // Sequential smooth phase palette blending: DAY -> DAWN -> GOLD -> TWILIGHT -> NIGHT.
+  _envSun.copy(C_SUN_DAY).lerp(C_SUN_DAWN, dawnW).lerp(C_SUN_GOLD, goldenW).lerp(C_SUN_TWILIGHT, twilightW).lerp(C_MOON, nightVis);
+  const sunIntensity =
+    THREE.MathUtils.lerp(3.0, 0.55, nightVis) * (1 - 0.16 * dawnW + 0.05 * goldenW - 0.35 * twilightW);
+
+  _envHemiSky
+    .copy(C_HEMI_SKY_DAY)
+    .lerp(C_HEMI_SKY_DAWN, dawnW)
+    .lerp(C_HEMI_SKY_GOLD, goldenW)
+    .lerp(C_HEMI_SKY_TWILIGHT, twilightW)
+    .lerp(C_HEMI_SKY_NIGHT, nightVis);
+  _envHemiGnd
+    .copy(C_HEMI_GND_DAY)
+    .lerp(C_HEMI_GND_DAWN, dawnW)
+    .lerp(C_GOLD_GND, goldenW)
+    .lerp(C_HEMI_GND_TWILIGHT, twilightW)
+    .lerp(C_HEMI_GND_NIGHT, nightVis);
+  const hemiIntensity = THREE.MathUtils.lerp(0.46, quality === 'low' ? 0.44 : 0.38, nightVis) - goldenW * 0.05;
+
+  const nightAmbientIntensity = (quality === 'low' ? 0.34 : 0.28) * nightVis;
+  const environmentIntensity = THREE.MathUtils.lerp(0.20, 0.05, nightVis);
+  const exposure = THREE.MathUtils.lerp(1.03, quality === 'low' ? 1.06 : 1.02, nightVis) + goldenW * 0.03 + dawnW * 0.02;
+
+  _envSkyTop
+    .copy(C_SKY_TOP_DAY)
+    .lerp(C_SKY_TOP_DAWN, dawnW)
+    .lerp(C_SKY_TOP_GOLD, goldenW * 0.95)
+    .lerp(C_SKY_TOP_TWILIGHT, twilightW)
+    .lerp(C_SKY_TOP_NIGHT, nightVis);
+  _envSkyHor
+    .copy(C_SKY_HOR_DAY)
+    .lerp(C_SKY_HOR_DAWN, dawnW)
+    .lerp(C_SKY_HOR_GOLD, goldenW * 0.95)
+    .lerp(C_SKY_HOR_TWILIGHT, twilightW)
+    .lerp(C_SKY_HOR_NIGHT, nightVis);
+  _envFog
+    .copy(C_FOG_DAY)
+    .lerp(C_FOG_DAWN, dawnW)
+    .lerp(C_FOG_GOLD, goldenW * 0.95)
+    .lerp(C_FOG_TWILIGHT, twilightW)
+    .lerp(C_FOG_NIGHT, nightVis);
+  _envRefl
+    .copy(C_REFL_DAY)
+    .lerp(C_REFL_DAWN, dawnW)
+    .lerp(C_REFL_GOLD, goldenW * 0.85)
+    .lerp(C_REFL_TWILIGHT, twilightW)
+    .lerp(C_REFL_NIGHT, nightVis);
+
+  const span = 1.732 * Math.max(halfH, 14);
+  const fogNear = 400 - span * THREE.MathUtils.lerp(0.35, 0.10, nightVis);
+  const fogFar = 400 + span * THREE.MathUtils.lerp(3.0, 5.0, nightVis);
+
+  _envSh
+    .copy(C_GRADE_SH_DAY)
+    .lerp(C_GRADE_SH_DAWN, dawnW)
+    .lerp(C_GRADE_SH_GOLD, goldenW)
+    .lerp(C_GRADE_SH_TWILIGHT, twilightW)
+    .lerp(C_GRADE_SH_NIGHT, nightVis);
+  _envHi
+    .copy(C_GRADE_HI_DAY)
+    .lerp(C_GRADE_HI_DAWN, dawnW)
+    .lerp(C_GRADE_HI_GOLD, goldenW)
+    .lerp(C_GRADE_HI_TWILIGHT, twilightW)
+    .lerp(C_GRADE_HI_NIGHT, nightVis);
+
+  const bloomActive = quality !== 'low';
+  const bloomStrength = bloomActive ? 0.55 * THREE.MathUtils.smoothstep(nf, 0.02, 0.95) : 0;
+  const bloomEnabled = bloomActive && bloomStrength > 0.002;
+  const bloomThreshold = THREE.MathUtils.lerp(1.05, 0.84, nf);
+  const bloomRadius = THREE.MathUtils.lerp(0.38, 0.50, nf);
+
+  const lampPoolVisFade = nf > 0.05 ? THREE.MathUtils.smoothstep(nf, 0.05, 0.15) : 0;
+
+  return {
+    dayTime: safeDayTime,
+    mod,
+    phase: rig.phase,
+    nightFactor: nf,
+    weights,
+    sunDirection: [_envDir.x, _envDir.y, _envDir.z],
+    sunElevation,
+    sunSweep,
+    sunColor: `#${_envSun.getHexString()}`,
+    sunIntensity,
+    hemiSkyColor: `#${_envHemiSky.getHexString()}`,
+    hemiGroundColor: `#${_envHemiGnd.getHexString()}`,
+    hemiIntensity,
+    nightAmbientColor: C_AMBIENT_NIGHT_HEX,
+    nightAmbientIntensity,
+    skyTopColor: `#${_envSkyTop.getHexString()}`,
+    skyHorizonColor: `#${_envSkyHor.getHexString()}`,
+    fogColor: `#${_envFog.getHexString()}`,
+    fogNear,
+    fogFar,
+    reflectColor: `#${_envRefl.getHexString()}`,
+    exposure,
+    environmentIntensity,
+    grade: {
+      uSat: THREE.MathUtils.lerp(0.10, 0.05, nightVis),
+      uContrast: 0.08,
+      uShadowTint: `#${_envSh.getHexString()}`,
+      uShadowAmt: THREE.MathUtils.lerp(0.09, 0.12, nightVis) + goldenW * 0.02,
+      uHighTint: `#${_envHi.getHexString()}`,
+      uHighAmt: THREE.MathUtils.lerp(0.04, 0.06, nightVis) + goldenW * 0.085 + dawnW * 0.05,
+      uVignette: THREE.MathUtils.lerp(0.16, 0.20, nightVis),
+      uLift: 0.025 * nightVis,
+      uNight: nightVis,
+      uGold: goldenW,
+    },
+    bloom: {
+      enabled: bloomEnabled,
+      strength: bloomStrength,
+      threshold: bloomThreshold,
+      radius: bloomRadius,
+    },
+    lampPoolVisFade,
+  };
+}
 function linToSrgb(x: number): number {
   return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
 }
@@ -1036,7 +1554,7 @@ export class Renderer3D {
   public gtaoForce: 'on' | 'off' | undefined;
   private bloom: UnrealBloomPass | null = null;
   private grade: ShaderPass | null = null;
-  private readonly nightAmbient = new THREE.AmbientLight(0x30438a, 0);
+  private readonly nightAmbient = new THREE.AmbientLight(0x2c4a80, 0);
   private readonly fog = new THREE.Fog(0xb9d8ee, 400, 2000);
   private readonly skyTex: THREE.DataTexture;
   private readonly skyData = new Uint8Array(SKY_TEX_H * 4);
@@ -1063,6 +1581,11 @@ export class Renderer3D {
   private readonly dynamic: DynamicLayer3D;
   private readonly weather: Weather3D;
   private readonly lampPoolMesh: THREE.InstancedMesh;
+  private readonly lampPoolColorArr = new Float32Array(MAX_LAMP_POOLS * 3);
+  private lampPoolColorAttr: THREE.InstancedBufferAttribute | null = null;
+  private lastLampPoolCount = 0;
+  private lastLampPoolsTruncated = false;
+  private lastLighting: EnvironmentLightingState | null = null;
   private readonly miracleTileMesh: THREE.InstancedMesh;
   private readonly miracleTileColorArr = new Float32Array(MAX_MIRACLE_TILES * 3);
   private readonly miracleTileColorAttr: THREE.InstancedBufferAttribute;
@@ -1329,22 +1852,30 @@ void main() {
   private createLampPoolMesh(): THREE.InstancedMesh {
     const geo = new THREE.PlaneGeometry(1, 1);
     geo.rotateX(-Math.PI / 2);
+    this.lampPoolColorAttr = new THREE.InstancedBufferAttribute(this.lampPoolColorArr, 3);
+    this.lampPoolColorAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aColor', this.lampPoolColorAttr);
     const mat = new THREE.ShaderMaterial({
       uniforms: { uNight: getNightUniform() },
       vertexShader: `
+attribute vec3 aColor;
 varying vec2 vUv;
+varying vec3 vColor;
 void main() {
   vUv = uv;
+  vColor = aColor;
   gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
 }`,
       fragmentShader: `
 uniform float uNight;
 varying vec2 vUv;
+varying vec3 vColor;
 void main() {
   float d = length(vUv * 2.0 - 1.0);
   if (d >= 1.0) discard;
   float falloff = pow(1.0 - d, 1.8) * smoothstep(1.0, 0.15, d);
-  vec3 col = vec3(1.0, 0.6, 0.24) * (falloff * 0.62 * uNight);
+  float visFade = smoothstep(0.05, 0.15, uNight);
+  vec3 col = vColor * (falloff * 0.8 * uNight * visFade);
   gl_FragColor = vec4(col, 1.0);
 }`,
       transparent: true,
@@ -1365,75 +1896,26 @@ void main() {
 
   private rebuildLampPools(state: WorldState): void {
     const mesh = getTerrainMeshCache();
-    const tiles = state.tiles;
-    let count = 0;
-    const addPool = (lx: number, lz: number, diameter: number, yOverride?: number): void => {
-      if (count >= MAX_LAMP_POOLS) return;
-      const hC = groundHeightAt(mesh, tiles, lx, lz);
-      const y = yOverride ?? hC + ROAD_LIFT + 0.036;
-      const hx = groundHeightAt(mesh, tiles, lx + 0.2, lz) - groundHeightAt(mesh, tiles, lx - 0.2, lz);
-      const hz = groundHeightAt(mesh, tiles, lx, lz + 0.2) - groundHeightAt(mesh, tiles, lx, lz - 0.2);
-      this._tmpNorm.set(-hx, 0.4, -hz).normalize();
+    const result = collectLampPoolPlacements(state.tiles, mesh, MAX_LAMP_POOLS);
+    const pools = result.pools;
+    for (let i = 0; i < pools.length; i++) {
+      const p = pools[i];
+      this._tmpNorm.set(p.nx, p.ny, p.nz);
       this._tmpQuat.setFromUnitVectors(_UP, this._tmpNorm);
-      this._tmpPos.set(lx, y, lz);
-      this._tmpScale.set(diameter * 1.2, 1, diameter * 1.2);
+      this._tmpPos.set(p.x, p.y, p.z);
+      this._tmpScale.set(p.diameter * 1.2, 1, p.diameter * 1.2);
       this._tmpMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
-      this.lampPoolMesh.setMatrixAt(count++, this._tmpMat);
-    };
-
-    for (let ty = 0; ty < MAP_SIZE && count < MAX_LAMP_POOLS; ty++) {
-      const row = tiles[ty];
-      for (let tx = 0; tx < MAP_SIZE && count < MAX_LAMP_POOLS; tx++) {
-        const t = row[tx];
-        const st = t.structure;
-        if (st === 'none' || t.isTunnel) continue;
-        if (st === 'road') {
-          const rs = t.roadStyle ?? 'cobble';
-          if (rs === 'cobble') {
-            addPool(tx + 0.16, ty + 0.16, 1.65);
-            addPool(tx + 0.84, ty + 0.84, 1.65);
-          } else if (rs === 'street' && (tx + ty) % 2 === 0) {
-            addPool(tx + 0.18, ty + 0.18, 1.85);
-          } else if (rs === 'one_way' && (tx + ty) % 2 === 0) {
-            addPool(tx + 0.82, ty + 0.18, 1.85);
-          } else if (rs === 'tree_avenue' && (tx + ty) % 2 === 0) {
-            addPool(tx + 0.5, ty + 0.5, 2.05);
-          } else if (rs === 'bus_tram' && (tx + ty) % 2 === 0) {
-            addPool(tx + 0.5, ty + 0.5, 2.05);
-          } else if (rs === 'avenue_4lane' && (tx + ty) % 2 === 1) {
-            addPool(tx + 0.5, ty + 0.5, 2.1);
-          } else if (rs === 'highway' && (tx + ty) % 2 === 0) {
-            addPool(tx + 0.5, ty + 0.5, 1.95);
-          }
-        } else if (st === 'pedestrian_street') {
-          addPool(tx + 0.78, ty + 0.22, 1.85);
-        } else if (st === 'roundabout') {
-          addPool(tx + 0.5, ty + 0.5, 2.3);
-        } else if (st === 'canal' && (tx + ty) % 2 === 0) {
-          addPool(tx + 0.18, ty + 0.18, 1.7, tileBaseY(t) + 0.062);
-        } else if (st === 'park' && (tx + ty) % 2 === 0) {
-          addPool(tx + 0.5, ty + 0.5, 1.75);
-        } else if (
-          st === 'grand_central' ||
-          st === 'town_hall' ||
-          st === 'opera_house' ||
-          st === 'train_station' ||
-          st === 'ferry_terminal' ||
-          st === 'cargo_seaport' ||
-          st === 'stadium'
-        ) {
-          if (st === 'grand_central') {
-            addPool(tx + 0.5, ty + 0.5, 2.4, tileBaseY(t) + 0.048);
-          } else if (!t.multiTileOrigin || (t.multiTileOrigin.x === tx && t.multiTileOrigin.y === ty)) {
-            const w = t.multiTileSize?.w ?? 1;
-            const h = t.multiTileSize?.h ?? 1;
-            addPool(tx + w * 0.5, ty + h * 0.5, 2.3, tileBaseY(t) + 0.046);
-          }
-        }
-      }
+      this.lampPoolMesh.setMatrixAt(i, this._tmpMat);
+      const cOff = i * 3;
+      this.lampPoolColorArr[cOff] = p.color[0];
+      this.lampPoolColorArr[cOff + 1] = p.color[1];
+      this.lampPoolColorArr[cOff + 2] = p.color[2];
     }
-    this.lampPoolMesh.count = count;
+    this.lampPoolMesh.count = pools.length;
     this.lampPoolMesh.instanceMatrix.needsUpdate = true;
+    if (this.lampPoolColorAttr) this.lampPoolColorAttr.needsUpdate = true;
+    this.lastLampPoolCount = pools.length;
+    this.lastLampPoolsTruncated = result.truncated;
   }
 
   public static isSupported(): boolean {
@@ -2062,90 +2544,61 @@ void main() {
     rot: number,
     halfH: number
   ): number {
-    const rig = computeLightingRig(dayTime, season);
-    const nf = rig.nightFactor;
+    const env = computeEnvironmentLighting(dayTime, season, this.quality, rot, halfH);
+    const nf = env.nightFactor;
     setMaterialsNightFactor(nf);
-    setMaterialsDayTime(dayTime);
+    setMaterialsDayTime(env.mod);
 
-    // Sun from screen-left, slightly behind (rotates with camera so the look stays consistent):
-    // screen-left faces are sunlit, shadows fall to the lower-right like the reference art.
-    const [tdx, tdz] = towardCameraDir(rot);
-    const rightX = tdz, rightZ = -tdx; // screen-right direction on the ground
-    const mod = ((dayTime % 1) + 1) % 1;
-    const sweep = (mod - 0.45) * 0.6; // gentle sun swing through the day
-    let hx = -rightX * 1.0 - tdx * (0.3 + sweep);
-    let hz = -rightZ * 1.0 - tdz * (0.3 + sweep);
-    const hl = Math.hypot(hx, hz) || 1;
-    hx /= hl;
-    hz /= hl;
-    // Lower midday sun than before (0.62 rad) so cast shadows are longer and faces separate.
-    const warmHour = rig.phase === 'golden_hour' || rig.phase === 'dawn' ? 1 : 0;
-    const elev = THREE.MathUtils.lerp(0.62, 0.42, Math.min(1, Math.abs(mod - 0.45) * 2.2)) - warmHour * 0.1;
-    const dist = 180;
-    const cosE = Math.cos(elev);
-    this._sunFwd.set(hx * cosE, Math.sin(elev), hz * cosE).normalize();
+    this._sunFwd.set(env.sunDirection[0], env.sunDirection[1], env.sunDirection[2]);
     this._sunRight.crossVectors(_UP, this._sunFwd).normalize();
     this._sunUp.crossVectors(this._sunFwd, this._sunRight);
 
-    // Light direction for shading follows the sun every frame. The shadow camera (snapped, fitted window) is
-    // placed by fitShadowCamera only on frames that re-render the shadow map; three keeps the shadow matrix of
-    // the last shadow render until then, so moving the light here does not desync map and lookup.
+    const dist = 180;
     this.sun.target.position.copy(target);
     this.sun.position.copy(target).addScaledVector(this._sunFwd, dist);
     this.sun.target.updateMatrixWorld();
     this.sun.updateMatrixWorld();
 
-    // Warm-hour weight: 1 through golden hour/dawn, easing out into twilight as night takes over.
-    // Smooth golden-hour weight around dawn (~0.20) and dusk (~0.70) so 0.25/0.75 both read warm.
-    const tri = (x: number, a: number, b: number, c: number): number =>
-      x <= a || x >= c ? 0 : x < b ? (x - a) / (b - a) : (c - x) / (c - b);
-    const gRaw = Math.max(tri(mod, 0.1, 0.2, 0.32), tri(mod, 0.56, 0.69, 0.82));
-    const golden = THREE.MathUtils.smoothstep(gRaw, 0, 0.8) * Math.max(0, 1 - nf * 1.5);
-    const day = 1 - nf;
+    this.sun.color.set(env.sunColor);
+    this.sun.intensity = env.sunIntensity;
+    this.hemi.color.set(env.hemiSkyColor);
+    this.hemi.groundColor.set(env.hemiGroundColor);
+    this.hemi.intensity = env.hemiIntensity;
+    this.nightAmbient.color.set(env.nightAmbientColor);
+    this.nightAmbient.intensity = env.nightAmbientIntensity;
+    this.scene.environmentIntensity = env.environmentIntensity;
+    this.renderer.toneMappingExposure = env.exposure;
 
-    this.sun.color.copy(C_SUN_DAY).lerp(C_SUN_GOLD, golden * 1.0).lerp(C_MOON, THREE.MathUtils.smoothstep(nf, 0.45, 1.0));
-    this.sun.intensity = THREE.MathUtils.lerp(3.0, 0.9, nf) * (1 + golden * 0.3);
-    this.hemi.color.copy(C_HEMI_SKY_DAY).lerp(C_HEMI_SKY_GOLD, golden * 1.0).lerp(C_HEMI_SKY_NIGHT, THREE.MathUtils.smoothstep(nf, 0.2, 1.0));
-    this.hemi.groundColor.copy(C_HEMI_GND_DAY).lerp(C_GOLD_GND, golden * 0.9).lerp(C_HEMI_GND_NIGHT, nf);
-    this.hemi.intensity = THREE.MathUtils.lerp(0.46, 0.42, nf) - golden * 0.07;
-    // Night: flat indigo fill so ground/silhouettes stay readable (ref4 blue hour) instead of mud.
-    this.nightAmbient.intensity = 0.42 * nf;
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.2, 0.06, nf);
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.03, 1.1, nf) + golden * 0.04;
-
-    // Sky gradient + fog + glass reflection colour.
-    const skyTop = this._cA.copy(C_SKY_TOP_DAY).lerp(C_SKY_TOP_GOLD, golden * 0.9).lerp(C_SKY_TOP_NIGHT, nf);
-    const skyHor = this._cB.copy(C_SKY_HOR_DAY).lerp(C_SKY_HOR_GOLD, golden * 0.95).lerp(C_SKY_HOR_NIGHT, nf);
+    const skyTop = this._cA.set(env.skyTopColor);
+    const skyHor = this._cB.set(env.skyHorizonColor);
     this.updateSkyTexture(skyTop, skyHor);
-    this.fog.color.copy(C_FOG_DAY).lerp(C_FOG_GOLD, golden * 0.95).lerp(C_FOG_NIGHT, nf);
-    // Ortho iso: ground view-depth grows ~1.73x the screen-space height. Fade only the far
-    // (top) part of the frame by ~15%; never fog the foreground.
-    const span = 1.732 * Math.max(halfH, 14);
-    this.fog.near = 400 - span * (nf > 0.5 ? 0.1 : 0.2);
-    this.fog.far = 400 + span * (nf > 0.5 ? 5.0 : 3.6);
-    setMaterialsSkyColor(this._cC.copy(C_REFL_DAY).lerp(C_SKY_HOR_GOLD, golden * 0.5).lerp(C_REFL_NIGHT, nf));
+    this.fog.color.set(env.fogColor);
+    this.fog.near = env.fogNear;
+    this.fog.far = env.fogFar;
+    setMaterialsSkyColor(this._cC.set(env.reflectColor));
 
     if (this.grade) {
       const u = this.grade.uniforms;
-      u.uSat.value = THREE.MathUtils.lerp(0.1, 0.04, nf);
-      u.uContrast.value = THREE.MathUtils.lerp(0.08, 0.06, nf);
-      (u.uShadowTint.value as THREE.Color).copy(C_GRADE_SH_DAY).lerp(C_GRADE_SH_NIGHT, nf);
-      u.uShadowAmt.value = THREE.MathUtils.lerp(0.09, 0.14, nf);
-      (u.uHighTint.value as THREE.Color).copy(C_GRADE_HI_DAY).lerp(C_GRADE_HI_NIGHT, nf);
-      u.uHighAmt.value = THREE.MathUtils.lerp(0.04, 0.06, nf) + golden * 0.09 * day;
-      u.uVignette.value = THREE.MathUtils.lerp(0.16, 0.2, nf);
-      u.uLift.value = 0.045 * nf;
-      u.uNight.value = nf;
-      u.uGold.value = golden * 0.85;
+      u.uSat.value = env.grade.uSat;
+      u.uContrast.value = env.grade.uContrast;
+      (u.uShadowTint.value as THREE.Color).set(env.grade.uShadowTint);
+      u.uShadowAmt.value = env.grade.uShadowAmt;
+      (u.uHighTint.value as THREE.Color).set(env.grade.uHighTint);
+      u.uHighAmt.value = env.grade.uHighAmt;
+      u.uVignette.value = env.grade.uVignette;
+      u.uLift.value = env.grade.uLift;
+      u.uNight.value = env.grade.uNight;
+      u.uGold.value = env.grade.uGold;
     }
 
     if (this.bloom) {
-      // Lit windows/lamps only (high threshold) so the night city glows without washing out.
-      this.bloom.enabled = nf >= 0.05;
-      this.bloom.strength = THREE.MathUtils.lerp(0.12, 0.62, nf);
-      this.bloom.threshold = THREE.MathUtils.lerp(1.05, 0.8, nf);
-      this.bloom.radius = THREE.MathUtils.lerp(0.38, 0.5, nf);
+      this.bloom.enabled = env.bloom.enabled;
+      this.bloom.strength = env.bloom.strength;
+      this.bloom.threshold = env.bloom.threshold;
+      this.bloom.radius = env.bloom.radius;
     }
+
+    this.lastLighting = env;
     return nf;
   }
 
@@ -2157,7 +2610,8 @@ void main() {
     // Seasons are intentionally disabled for the 3D look (user request): always render Summer.
     const season: Season = 'Summer';
     void opts.seasonOverride;
-    const dayTime = opts.dayTimeOverride ?? state.dayTime;
+    const rawDayTime = opts.dayTimeOverride ?? state.dayTime;
+    const dayTime = Number.isFinite(rawDayTime) ? ((rawDayTime % 1) + 1) % 1 : 0.35;
     setMaterialsTime(opts.timeSec);
 
     const target = syncIsoCamera(this.camera, cam, vw, vh);
@@ -2183,6 +2637,13 @@ void main() {
     );
     this.sun.intensity *= 1 - 0.5 * overcast;
     this.hemi.intensity *= 1 + 0.25 * overcast;
+    if (this.lastLighting) {
+      this.lastLighting = {
+        ...this.lastLighting,
+        sunIntensity: this.sun.intensity,
+        hemiIntensity: this.hemi.intensity,
+      };
+    }
 
     const farTrees = cam.zoom < TREE_LOD_ZOOM;
     // `window.__bldgLod = false` forces full building detail at every zoom (debug A/B for perf captures).
@@ -2489,8 +2950,27 @@ void main() {
     return this.cullStats;
   }
 
-  public getStats(): { calls: number; triangles: number; frameMs: number; buildMs: number } {
+  public getStats(): {
+    calls: number;
+    triangles: number;
+    frameMs: number;
+    buildMs: number;
+    lighting: EnvironmentLightingState | null;
+    lampPools: { count: number; cap: number; visible: boolean; truncated: boolean };
+  } {
     const info = this.renderer.info.render;
-    return { calls: info.calls, triangles: info.triangles, frameMs: this.lastFrameMs, buildMs: this.lastBuildMs };
+    return {
+      calls: info.calls,
+      triangles: info.triangles,
+      frameMs: this.lastFrameMs,
+      buildMs: this.lastBuildMs,
+      lighting: this.lastLighting ?? null,
+      lampPools: {
+        count: this.lastLampPoolCount ?? 0,
+        cap: MAX_LAMP_POOLS,
+        visible: this.lampPoolMesh?.visible ?? false,
+        truncated: this.lastLampPoolsTruncated ?? false,
+      },
+    };
   }
 }

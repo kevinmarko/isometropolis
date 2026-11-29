@@ -283,7 +283,7 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
     // Warm lamp row inside the bore (glows at night)
     for (const lo of [-0.17, 0, 0.17]) {
       const lc = P(bc + lo, vf + 0.004, springY + Math.sqrt(Math.max(0, boreR * boreR - lo * lo)) * 0.8);
-      gEmis.box(lc[0], lc[1], lc[2], isOutNS ? 0.05 : 0.012, 0.022, isOutNS ? 0.012 : 0.05, C.warmLight, { e: 0.8 });
+      gEmis.box(lc[0], lc[1], lc[2], isOutNS ? 0.05 : 0.012, 0.022, isOutNS ? 0.012 : 0.05, C.warmLight, { e: 2.8 });
     }
   }
 

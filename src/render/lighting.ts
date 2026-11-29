@@ -4,6 +4,36 @@ import { createScratchCanvas, drawAtlasGlow, type GlowKind, getScratch2D, type S
 
 export type LightingPhase = 'dawn' | 'daylight' | 'golden_hour' | 'twilight' | 'night';
 
+export interface DayPhaseWeights {
+  mod: number;
+  nightFactor: number;
+  dawn: number;
+  daylight: number;
+  golden: number;
+  twilight: number;
+  nightVis: number;
+}
+
+function sstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Continuous periodic phase weights across S^1 ([0, 1) with seamless midnight wraparound).
+ * Keeps golden hour strong at dusk (~0.72) while delaying Purkinje night shift until twilight/night.
+ */
+export function computeDayPhaseWeights(dayTime: number): DayPhaseWeights {
+  const mod = Number.isFinite(dayTime) ? ((dayTime % 1) + 1) % 1 : 0.35;
+  const nightFactor = getNightModifiers(mod).nightFactor;
+  const dawn = sstep(0.08, 0.17, mod) * (1 - sstep(0.20, 0.29, mod));
+  const golden = sstep(0.56, 0.67, mod) * (1 - sstep(0.695, 0.785, mod));
+  const twilight = sstep(0.715, 0.785, mod) * (1 - sstep(0.80, 0.875, mod));
+  const nightVis = sstep(0.45, 0.98, nightFactor);
+  const daylight = Math.max(0, 1 - Math.max(dawn, golden, twilight, nightVis));
+  return { mod, nightFactor, dawn, daylight, golden, twilight, nightVis };
+}
+
 export interface LightingRig {
   phase: LightingPhase;
   nightFactor: number;
@@ -60,13 +90,13 @@ export function computeLightingRig(dayTime: number, season: Season): LightingRig
       phase,
       nightFactor: nf,
       nightBucket,
-      skyTop: '#2A335C',
-      skyBot: '#161E3C',
+      skyTop: '#2E2F62',
+      skyBot: '#5E3B6E',
       shadowTint: 'rgba(14, 20, 46, 0.36)',
       shadowShearX,
       shadowShearY,
       landTintMult: 0.84,
-      gradeTint: '#485284',
+      gradeTint: '#5b467a',
       gradeAlpha: 0.30,
       emissiveStrength: 0.78,
       sunshaftAlpha: 0.08,
