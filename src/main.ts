@@ -1828,8 +1828,8 @@ function finishPointerInteraction(e: PointerEvent): void {
       const commitWithPrompts = (chosenBridge: BridgeKind, tunnelOk: boolean) => {
         if (planSnap.tunnelBores.length > 0 && !tunnelOk && !state.autoApproveTunnels) {
           modals.openTunnelConfirmDialog(
-            planSnap.tunnelBores[0],
-            planSnap.cost,
+            planSnap.tunnelBores,
+            commitTool === 'civ_rail' ? 'rail' : 'road',
             (autoChk) => {
               if (autoChk) state.setAutoApproveTunnels(true);
               finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: true, tool: commitTool }));

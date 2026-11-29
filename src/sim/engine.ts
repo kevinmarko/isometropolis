@@ -4633,15 +4633,16 @@ export class WorldState implements WorldContext {
     const allPts = [bore.entry, ...bore.interior, bore.exit];
     // Each mouth faces away from the tube, toward its own approach (entry and exit are opposite ends, whichever way
     // the drag ran). The renderer and traffic hiding read this, so it must be right here, not guessed later.
+    const n = allPts.length;
     const entryOut = tunnelPortalOutDir(this.tiles, bore.entry, allPts[1], bore.axis);
-    const exitOut = tunnelPortalOutDir(this.tiles, bore.exit, allPts[allPts.length - 2], bore.axis);
+    const exitOut = tunnelPortalOutDir(this.tiles, bore.exit, allPts[n - 2], bore.axis);
     const boreCiv = this.getCiv(civId);
     let laid = 0;
-    for (let i = 0; i < allPts.length; i++) {
+    for (let i = 0; i < n; i++) {
       const c = allPts[i];
       const t = this.tiles[c.y]?.[c.x];
       if (!t || t.terrain === 'lava') continue;
-      const isPortal = i === 0 || i === allPts.length - 1;
+      const isPortal = i === 0 || i === n - 1;
       if (boreCiv) {
         if (t.structure === 'ruins' && !t.excavated) {
           excavateRuinsTile(this, boreCiv, t);
@@ -4649,24 +4650,52 @@ export class WorldState implements WorldContext {
           maybeDiscoverTunnelArtifact(this, boreCiv, t, 'mountain_tunnel');
         }
       }
+      // Per-tile heading and axis from the neighbours on the path: a bore that bends (an L-shaped drag) turns inside
+      // the rock, so one axis for the whole bore would point half of it the wrong way.
+      const before = allPts[Math.max(0, i - 1)];
+      const after = allPts[Math.min(n - 1, i + 1)];
+      const travelDir = plan?.dirByKey.get(`${c.x},${c.y}`) ?? stepToCardinalDir8(after.x - before.x, after.y - before.y);
+      const portalDir = isPortal ? (i === 0 ? entryOut : exitOut) : undefined;
+      const axis: 'NS' | 'EW' =
+        portalDir !== undefined
+          ? portalDir === 0 || portalDir === 4
+            ? 'NS'
+            : 'EW'
+          : Math.abs(after.y - before.y) >= Math.abs(after.x - before.x)
+            ? 'NS'
+            : 'EW';
       t.ownerCivId = civId;
       t.tunnelTube = {
         groupId,
         kind,
-        axis: bore.axis,
+        axis,
         roadStyle: kind === 'road' ? roadStyle : undefined,
-        roadDir: (plan?.dirByKey.get(`${c.x},${c.y}`) ?? (bore.axis === 'NS' ? 4 : 2)) as CardinalDir8,
+        roadDir: travelDir,
         ownerCivId: civId,
         isPortal,
-        portalDir: isPortal ? (i === 0 ? entryOut : exitOut) : undefined,
+        portalDir,
       };
       t.isTunnel = true;
       // A 45-degree drag links tiles only through diagEdges; the per-tile pass skips bore tiles, so lay them here
       const diagBits = plan?.diagEdgesByKey.get(`${c.x},${c.y}`) ?? 0;
       if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
+      // The corridor's per-tile pass skips bore tiles, so a fresh bore tile gets a complete road or track here: the
+      // same level, hp and heading as the surface road it continues (a bare structure had level 0 and 0 hp).
       if (t.structure === 'none' || t.structure === 'ruins') {
-        t.structure = kind === 'rail' ? 'rail_track' : 'road';
-        t.roadStyle = kind === 'road' ? roadStyle : undefined;
+        if (kind === 'rail') {
+          t.structure = 'rail_track';
+          t.roadStyle = undefined;
+          t.level = 1;
+          t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
+        } else {
+          const styleDef = ROAD_STYLE_DEFS[roadStyle];
+          t.structure = 'road';
+          t.roadStyle = roadStyle;
+          t.level = styleDef.defaultLevel;
+          t.maxHp = STRUCTURE_DEFS.road.maxHp * styleDef.defaultLevel;
+        }
+        t.hp = t.maxHp;
+        t.roadDir = travelDir;
         t.roadCondition = t.roadCondition ?? 100;
         t.buildProgress = 100;
       }
@@ -5194,8 +5223,10 @@ export class WorldState implements WorldContext {
         const makeOverpass = action === 'road' && corridorMakesOverpass(t, roadStyle);
         const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
         if (t.terrain === 'forest') t.terrain = 'grass';
-        const isTunnel = t.elevation >= 3;
-        if (!isTunnel && preservedElevatedDeck && !t.elevatedDeck) {
+        // Mountain tiles outside an approved bore are surface mountain roads. Only a bore (two portals, tunnelTube)
+        // is a tunnel: a lone isTunnel tile has no mouth and the renderer draws nothing for it.
+        const isMountain = t.elevation >= 3;
+        if (!isMountain && preservedElevatedDeck && !t.elevatedDeck) {
           t.elevatedDeck = preservedElevatedDeck;
         }
         t.waterPipe = preservedPipe || undefined;
@@ -5207,7 +5238,7 @@ export class WorldState implements WorldContext {
         t.resourceNode = 'none';
         t.resourceAmount = 0;
         t.buildProgress = 100;
-        t.isTunnel = isTunnel || undefined;
+        t.isTunnel = undefined;
         if (action === 'rail') {
           t.structure = 'rail_track';
           t.level = 1;
@@ -5218,15 +5249,13 @@ export class WorldState implements WorldContext {
           t.roadCondition = 100;
           t.hasRailCrossing = wasRail || undefined;
           t.hasOverpass = makeOverpass || undefined;
-          if (!isTunnel) {
-            t.hasSubwayStation = preservedSubwayStation;
-            if (preservedSubwayStation) t.subwayTunnel = true;
-          }
+          t.hasSubwayStation = preservedSubwayStation;
+          if (preservedSubwayStation) t.subwayTunnel = true;
           t.level = Math.max(styleDef.defaultLevel, prevLevel) as 1 | 2 | 3;
           t.maxHp = STRUCTURE_DEFS.road.maxHp * t.level;
         }
         t.hp = t.maxHp;
-        if (isTunnel) {
+        if (isMountain) {
           maybeDiscoverTunnelArtifact(this, chosen, t, 'mountain_tunnel');
         }
       }
@@ -6344,17 +6373,28 @@ export class WorldState implements WorldContext {
         if (st === 'road' || st === 'bridge') {
           const styleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
           const isBridge = st === 'bridge';
-          const isTunnel = !isBridge && t.elevation >= 3;
+          // Mountain (elevation >= 3) roads cost extra rock work. They are only tunnels when they belong to a bore
+          // (tunnelTube, laid by applyCorridorPlan with two portals); otherwise they are surface mountain roads.
+          const isMountain = !isBridge && t.elevation >= 3;
+          // Re-laying road over an existing bore (restyle, crossing drag) must not strip its tunnel metadata.
+          const keptTube = !isBridge && t.tunnelTube?.kind === 'road' ? t.tunnelTube : undefined;
           const wasRail =
             t.structure === 'rail_track' ||
             t.structure === 'rail_bridge' ||
             Boolean(t.hasRailCrossing);
           const wasCrossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
-          const makeOverpass = !isBridge && !isTunnel && this.activeRoadStyle === 'highway' && (wasCrossRoad || wasRail);
+          const makeOverpass =
+            !isBridge && !isMountain && !keptTube && this.activeRoadStyle === 'highway' && (wasCrossRoad || wasRail);
           const woodCost = isBridge ? styleDef.bridgeWoodCost : styleDef.woodCost;
-          const stoneCost = (isBridge ? styleDef.bridgeStoneCost : styleDef.stoneCost) + (isTunnel ? 4 : makeOverpass ? 3 : 0);
-          const goldCost = (isBridge ? styleDef.bridgeGoldCost : styleDef.goldCost) + (isTunnel ? 3 : makeOverpass ? 2 : 0);
-          const buildLabel = isTunnel ? `${styleDef.shortLabel} Tunnel` : isBridge ? styleDef.bridgeLabel : styleDef.label;
+          const stoneCost = (isBridge ? styleDef.bridgeStoneCost : styleDef.stoneCost) + (isMountain ? 4 : makeOverpass ? 3 : 0);
+          const goldCost = (isBridge ? styleDef.bridgeGoldCost : styleDef.goldCost) + (isMountain ? 3 : makeOverpass ? 2 : 0);
+          const buildLabel = keptTube
+            ? `${styleDef.shortLabel} Tunnel`
+            : isMountain
+              ? `${styleDef.shortLabel} Mountain Road`
+              : isBridge
+                ? styleDef.bridgeLabel
+                : styleDef.label;
           if (!this.infiniteMana) {
             if (chosen.wood < woodCost || chosen.stone < stoneCost || chosen.gold < goldCost) {
               if (placed === 0) {
@@ -6380,7 +6420,7 @@ export class WorldState implements WorldContext {
           t.ownerCivId = chosen.id;
           t.structure = st;
           t.waterPipe = preservedPipe || undefined;
-          if (!isBridge && !isTunnel) {
+          if (!isBridge && !keptTube) {
             t.hasSubwayStation = preservedSubwayStation;
             if (preservedSubwayStation) t.subwayTunnel = true;
             if (preservedElevatedDeck && !t.elevatedDeck) {
@@ -6401,8 +6441,9 @@ export class WorldState implements WorldContext {
           }
           t.hasRailCrossing = wasRail || undefined;
           t.hasOverpass = makeOverpass || undefined;
-          t.isTunnel = isTunnel || undefined;
-          if (isTunnel) {
+          t.tunnelTube = keptTube ? { ...keptTube, roadStyle: this.activeRoadStyle } : undefined;
+          t.isTunnel = keptTube ? true : undefined;
+          if (isMountain) {
             maybeDiscoverTunnelArtifact(this, chosen, t, 'mountain_tunnel');
           }
           t.roadStyle = this.activeRoadStyle;
@@ -6428,7 +6469,7 @@ export class WorldState implements WorldContext {
           t.buildProgress = 100;
           t.resourceNode = 'none';
           t.resourceAmount = 0;
-          if (!isBridge && !isTunnel && this.activeRoadStyle !== 'highway') {
+          if (!isBridge && !isMountain && !keptTube && this.activeRoadStyle !== 'highway') {
             newlyPlacedRoads.push({ x: t.x, y: t.y });
           }
           placed++;
@@ -6470,6 +6511,8 @@ export class WorldState implements WorldContext {
         const stDef = STRUCTURE_DEFS[st];
         const isRailTunnel = st === 'rail_track' && t.elevation >= 3;
         const extraTunnelStone = isRailTunnel ? 4 : 0;
+        // As for roads: a rail bore keeps its tunnel metadata when track is re-laid over it; nothing else is a tunnel.
+        const keptRailTube = st === 'rail_track' && t.tunnelTube?.kind === 'rail' ? t.tunnelTube : undefined;
         if (!this.infiniteMana) {
           if (
             chosen.wood < stDef.woodCost ||
@@ -6527,7 +6570,8 @@ export class WorldState implements WorldContext {
         ) {
           t.elevatedDeck = preservedElevatedDeck;
         }
-        t.isTunnel = isRailTunnel || undefined;
+        t.tunnelTube = keptRailTube;
+        t.isTunnel = keptRailTube ? true : undefined;
         if (isRailTunnel) {
           maybeDiscoverTunnelArtifact(this, chosen, t, 'mountain_tunnel');
         }
