@@ -5,7 +5,7 @@ import {
   diagnoseTileUpgrade,
 } from '../sim/civAi.ts';
 import { getCompassHeadingLabel } from '../render/isoMath.ts';
-import { canInspectRoutesOnTile, computeRouteQueryLinks } from '../render/routeQuery.ts';
+import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
 import { getCachedCitySystems, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
 import {
   BRIDGE_KIND_DEFS,
@@ -1996,7 +1996,8 @@ export class HudView {
                 ? routeLinks.map((l) => `<span style="color:${l.color}">${esc(l.label)}</span>`).join(' · ')
                 : 'No connected destinations within 26 tiles yet'
             }</div>
-          </div>`
+          </div>
+          ${renderRouteViewHtml(state, tile)}`
         : '';
 
     const chosen = state.getChosenCiv();
