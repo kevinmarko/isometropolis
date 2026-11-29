@@ -56,13 +56,14 @@ describe('service plaza placement matches road utility', () => {
     expect(w.applyCorridorPlan(plan, { tool: 'civ_highway' }).appliedCount).toBeGreaterThan(0);
     const deck = w.tiles[44][42];
     expect(deck.elevatedDeck?.kind).toBe('highway');
-    deck.trafficLoad = 90;
     const res = w.applyToolToTiles('civ_service_plaza', [{ x: 42, y: 43 }]);
     expect(res.appliedCount, res.reason ?? '').toBe(1);
     evaluateCitySystems(w);
     const plaza = w.tiles[43][42];
     expect(plaza.roadConnected).toBe(true);
     expect(plaza.missingUtility ?? 'none').not.toBe('road');
+    // The pass recomputes load from real demand (an empty highway carries none), so set a busy highway afterwards.
+    deck.trafficLoad = 90;
     const civ = w.getChosenCiv();
     civ.population = 40;
     civ.residents = 40;

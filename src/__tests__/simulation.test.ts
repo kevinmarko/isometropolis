@@ -1717,6 +1717,8 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
     world.tiles[by - 1][bx + 5].buildProgress = 100;
     world.applyToolToTiles('civ_metro', [{ x: bx + 10, y: by - 1 }]);
     world.tiles[by - 1][bx + 10].buildProgress = 100;
+    // Unconnected stations no longer form a pathless "ghost" metro line: lay the tunnel between the two stations.
+    for (let x = bx + 5; x <= bx + 10; x++) world.tiles[by - 1][x].subwayTunnel = true;
 
     evaluateCitySystems(world);
     expect(streetTile.transitCoverage ?? 0).toBeGreaterThan(30);
@@ -4402,6 +4404,9 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
     world.tiles[by - 1][bx + 3].buildProgress = 100;
     world.tiles[by][bx + 14].hasSubwayStation = true;
     world.tiles[by][bx + 14].subwayTunnel = true;
+    // The two metro stations must really be tunnel-connected to form a metro line (unconnected stations no longer
+    // create a pathless "ghost" metro line), so lay the tunnel between them.
+    for (let x = bx + 3; x <= bx + 14; x++) world.tiles[by - 1][x].subwayTunnel = true;
 
     evaluateCitySystems(world);
 

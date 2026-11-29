@@ -15,6 +15,7 @@ import {
   Tile,
   WorldContext,
 } from '../types.ts';
+import { topFlowsByTrips } from '../sim/trafficThresholds.ts';
 import { tileToScreenElevated } from './isoMath.ts';
 
 export type RouteQueryCategory = 'commute' | 'retail' | 'freight' | 'transit' | 'civic';
@@ -228,17 +229,30 @@ export function computeRouteQueryLinks(
       ferry: '⛴️',
       walk: '🚶',
     };
+    const seenFlows = new Set<object>();
+    const modeLabelMap: Record<string, string> = {
+      car: 'drive',
+      highway: 'highway',
+      park_and_ride: 'park & ride',
+      bus: 'bus',
+      tram: 'tram',
+      subway: 'subway',
+      rail: 'rail',
+      freight_rail: 'freight rail',
+      ferry: 'ferry',
+      walk: 'walk',
+    };
     const flowBuckets: Array<NonNullable<ReturnType<NonNullable<typeof state.odFlowIndex>['get']>>[number]> = [];
     for (let dy = -2; dy <= rootH + 1; dy++) {
       for (let dx = -2; dx <= rootW + 1; dx++) {
         const key = `${ox + dx},${oy + dy}`;
         const bucket = state.odFlowIndex.get(key);
         if (bucket) {
-          for (const fl of bucket) flowBuckets.push(fl);
+          for (const fl of bucket) if (!seenFlows.has(fl)) { seenFlows.add(fl); flowBuckets.push(fl); }
         }
       }
     }
-    for (const fl of flowBuckets.slice(0, 4)) {
+    for (const fl of topFlowsByTrips(flowBuckets, 4)) {
       const cat: RouteQueryCategory =
         fl.category === 'freight'
           ? 'freight'
@@ -254,7 +268,7 @@ export function computeRouteQueryLinks(
       pushLink(
         fl.dest,
         cat,
-        `${icon} ${fl.trips} trips · ${fl.travelMin}m`,
+        `${icon} ${modeLabelMap[fl.primaryMode] ?? fl.primaryMode} · ${fl.trips} trips · ${fl.travelMin}m`,
         color,
         fl.path
       );

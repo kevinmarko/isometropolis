@@ -5,6 +5,7 @@
  */
 import { CardinalDir8, RoadStyle, Tile } from '../../types.ts';
 import { getEffectiveRoadStyle } from '../../sim/constants.ts';
+import { crosswalkSitesAtTile } from '../../sim/pedestrianNet.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { RAIL_GAUGE_HALF, RAIL_TRACK_OFFSET, nearOnly } from './railGeom.ts';
 import { ROAD_LIFT, WATER_Y, hash01, tileBaseY } from '../coords3d.ts';
@@ -377,7 +378,18 @@ function emitSidewalkCafeSet(gSolid: GeoBatch, gMetal: GeoBatch, x: number, y: n
   });
 }
 
-function emitZebraCrosswalk(g: GeoBatch, cx: number, y: number, cz: number, dx: number, dz: number, halfWidth: number): void {
+/** Straight-run memo for crosswalkSitesAtTile, one per chunk build (the context object is new per build). */
+const crosswalkRunMemos = new WeakMap<ChunkBuildContext, Map<number, number>>();
+function crosswalkRunMemo(ctx: ChunkBuildContext): Map<number, number> {
+  let m = crosswalkRunMemos.get(ctx);
+  if (!m) {
+    m = new Map();
+    crosswalkRunMemos.set(ctx, m);
+  }
+  return m;
+}
+
+function emitZebraCrosswalk(g: GeoBatch, cx: number, y: number, cz: number, dx: number, dz: number, halfWidth: number, medianGap = 0): void {
   const rx = -dz;
   const rz = dx;
   const stripes = 5;
@@ -386,6 +398,7 @@ function emitZebraCrosswalk(g: GeoBatch, cx: number, y: number, cz: number, dx: 
   const rotY = Math.atan2(dz, dx);
   for (let i = 0; i < stripes; i++) {
     const off = -span * 0.5 + (i + 0.5) * step;
+    if (medianGap > 0 && Math.abs(off) < medianGap) continue;
     g.box(cx + rx * off, y, cz + rz * off, 0.11, 0.002, step * 0.52, C.white, { rotY, noBottom: true });
   }
 }
@@ -773,6 +786,8 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     underOverpass
   );
   const propYAt = (px: number, pz: number): number => yAt(px, pz) + spec.sidewalkH - 0.002;
+  const crosswalkSites_ = spec.hasSidewalk ? crosswalkSitesAtTile(tiles, tx, ty, crosswalkRunMemo(ctx)) : [];
+  const hasMidblockZebra = crosswalkSites_.some((s) => s.kind === 'midblock');
 
   if (style === 'dirt') {
     if (!topo.isBend) {
@@ -855,13 +870,6 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       for (const arm of spline.arms) {
         emitDashedRibbon(gGround, arm.pts, 0.024, C.white, 0.002);
       }
-    }
-    // Zebra crosswalks at genuine 3-way / 4-way intersections only (never every 3rd straight block)
-    if (topo.armCount >= 3) {
-      if ((topo.orthoMask & 1) !== 0) emitZebraCrosswalk(gGround, tx + 0.5, yAt(tx + 0.5, ty + 0.11) + 0.003, ty + 0.11, 0, -1, spec.kRoad * 0.86);
-      if ((topo.orthoMask & 4) !== 0) emitZebraCrosswalk(gGround, tx + 0.5, yAt(tx + 0.5, ty + 0.89) + 0.003, ty + 0.89, 0, 1, spec.kRoad * 0.86);
-      if ((topo.orthoMask & 8) !== 0) emitZebraCrosswalk(gGround, tx + 0.11, yAt(tx + 0.11, ty + 0.5) + 0.003, ty + 0.5, -1, 0, spec.kRoad * 0.86);
-      if ((topo.orthoMask & 2) !== 0) emitZebraCrosswalk(gGround, tx + 0.89, yAt(tx + 0.89, ty + 0.5) + 0.003, ty + 0.5, 1, 0, spec.kRoad * 0.86);
     }
     if ((tx + ty) % 2 === 0 && !underOverpass) {
       const lx = tx + 0.11, lz = ty + 0.11;
@@ -1003,7 +1011,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     const dz = dir === 4 ? 1 : dir === 0 ? -1 : 0;
     const laneOffsets = t.level >= 3 ? [-0.21, -0.07, 0.07, 0.21] : [-0.14, 0.14];
     const rowOffsets = t.level >= 3 ? [-0.22, 0.22] : [0];
-    for (const rOff of rowOffsets) {
+    for (const rOff of hasMidblockZebra ? [] : rowOffsets) {
       for (const lOff of laneOffsets) {
         const ax = tx + 0.5 + rx * lOff + dx * rOff;
         const az = ty + 0.5 + rz * lOff + dz * rOff;
@@ -1186,12 +1194,6 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         else emitBroadleafTree(gSolid, tx + 0.5, yMid + 0.021, ty + 0.5, 0.58, C.leaf);
       }
     }
-    if (isIntersection) {
-      if ((topo.orthoMask & 1) !== 0) emitZebraCrosswalk(gGround, tx + 0.5, yAt(tx + 0.5, ty + 0.1) + 0.003, ty + 0.1, 0, -1, spec.kRoad * 0.88);
-      if ((topo.orthoMask & 4) !== 0) emitZebraCrosswalk(gGround, tx + 0.5, yAt(tx + 0.5, ty + 0.9) + 0.003, ty + 0.9, 0, 1, spec.kRoad * 0.88);
-      if ((topo.orthoMask & 8) !== 0) emitZebraCrosswalk(gGround, tx + 0.1, yAt(tx + 0.1, ty + 0.5) + 0.003, ty + 0.5, -1, 0, spec.kRoad * 0.88);
-      if ((topo.orthoMask & 2) !== 0) emitZebraCrosswalk(gGround, tx + 0.9, yAt(tx + 0.9, ty + 0.5) + 0.003, ty + 0.5, 1, 0, spec.kRoad * 0.88);
-    }
     if ((tx + ty) % 2 === 1 && !underOverpass) {
       const ly = yMid + 0.021;
       emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.25, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225);
@@ -1254,6 +1256,23 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     }
   }
 
+  // 3b. Zebra crosswalks (every sidewalk style): junction arms + mid-block, from the pedestrian network.
+  {
+    const inset = style === 'avenue_4lane' ? 0.1 : 0.11;
+    const hw = spec.kRoad * (style === 'avenue_4lane' ? 0.88 : 0.86);
+    for (const site of crosswalkSites_) {
+      if (site.kind === 'midblock') {
+        const ns = site.axis === 'NS';
+        const cxm = tx + 0.5;
+        const czm = ty + 0.5;
+        emitZebraCrosswalk(gGround, cxm, yAt(cxm, czm) + 0.003, czm, ns ? 0 : 1, ns ? 1 : 0, hw, spec.medianHalfW > 0 ? spec.medianHalfW + 0.03 : 0);
+      } else if (site.arm === 'N') emitZebraCrosswalk(gGround, tx + 0.5, yAt(tx + 0.5, ty + inset) + 0.003, ty + inset, 0, -1, hw);
+      else if (site.arm === 'S') emitZebraCrosswalk(gGround, tx + 0.5, yAt(tx + 0.5, ty + 1 - inset) + 0.003, ty + 1 - inset, 0, 1, hw);
+      else if (site.arm === 'W') emitZebraCrosswalk(gGround, tx + inset, yAt(tx + inset, ty + 0.5) + 0.003, ty + 0.5, -1, 0, hw);
+      else if (site.arm === 'E') emitZebraCrosswalk(gGround, tx + 1 - inset, yAt(tx + 1 - inset, ty + 0.5) + 0.003, ty + 0.5, 1, 0, hw);
+    }
+  }
+
   // 4. Shared Overlays (crossings, stops, subway, potholes)
   emitRoadOverlays(ctx, tx, ty, t, topo.orthoMask, spec.kRoad, spec.sidewalkH);
 }
@@ -1297,10 +1316,12 @@ export function emitRoundaboutTile(ctx: ChunkBuildContext, tx: number, ty: numbe
   gGround.box(tx + approachStub * 0.5, baseY + 0.001, cz, approachStub, 0.002, 0.44, C.asphaltDark, { noBottom: true });
   gGround.box(tx + 1 - approachStub * 0.5, baseY + 0.001, cz, approachStub, 0.002, 0.44, C.asphaltDark, { noBottom: true });
 
-  emitZebraCrosswalk(gGround, cx, baseY + 0.003, ty + 0.075, 0, -1, 0.20);
-  emitZebraCrosswalk(gGround, cx, baseY + 0.003, ty + 0.925, 0, 1, 0.20);
-  emitZebraCrosswalk(gGround, tx + 0.075, baseY + 0.003, cz, -1, 0, 0.20);
-  emitZebraCrosswalk(gGround, tx + 0.925, baseY + 0.003, cz, 1, 0, 0.20);
+  for (const site of crosswalkSitesAtTile(ctx.tiles, tx, ty)) {
+    if (site.arm === 'N') emitZebraCrosswalk(gGround, cx, baseY + 0.003, ty + 0.075, 0, -1, 0.20);
+    else if (site.arm === 'S') emitZebraCrosswalk(gGround, cx, baseY + 0.003, ty + 0.925, 0, 1, 0.20);
+    else if (site.arm === 'W') emitZebraCrosswalk(gGround, tx + 0.075, baseY + 0.003, cz, -1, 0, 0.20);
+    else if (site.arm === 'E') emitZebraCrosswalk(gGround, tx + 0.925, baseY + 0.003, cz, 1, 0, 0.20);
+  }
 
   // Circular asphalt rotary ring + dashed lane circle
   emitRing(gGround, cx, baseY + 0.002, cz, 0.205, 0.425, 20, C.asphaltDark);

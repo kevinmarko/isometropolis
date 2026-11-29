@@ -1,4 +1,5 @@
 import { ERA_DEFS, MAX_ERA, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
+import { CONGESTED_TRAFFIC_LOAD, SEVERE_TRAFFIC_LOAD } from './trafficThresholds.ts';
 import { MEGA_WONDER_DEFS, type MegaWonderId } from './pantheon.ts';
 import type { EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
 
@@ -436,9 +437,9 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
     };
   }
 
-  // 5. Congested corridor (trafficLoad >= 65)
-  if ((tile.trafficLoad ?? 0) >= 65) {
-    if (era >= 2 && (tile.trafficLoad ?? 0) >= 82 && !tile.subwayTunnel) {
+  // 5. Congested corridor (shared CONGESTED_TRAFFIC_LOAD)
+  if ((tile.trafficLoad ?? 0) >= CONGESTED_TRAFFIC_LOAD) {
+    if (era >= 2 && (tile.trafficLoad ?? 0) >= SEVERE_TRAFFIC_LOAD && !tile.subwayTunnel) {
       return {
         tool: 'civ_subway',
         label: '🚇 Bore Subway Line',

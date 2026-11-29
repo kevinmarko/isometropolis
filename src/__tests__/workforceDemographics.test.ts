@@ -482,6 +482,9 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
         setStruct(w, 39, 41, 'hospital', civ.id, 3, { builtYear, districtId: d.id });
         setStruct(w, 39, 42, 'park', civ.id, 3, { builtYear, districtId: d.id });
         setStruct(w, 41, 42, 'metro_station', civ.id, 3, { builtYear, districtId: d.id });
+        // A lone station is not a service: connect it to a second station by tunnel so it sits on an operating line.
+        setStruct(w, 43, 42, 'metro_station', civ.id, 3, { builtYear, districtId: d.id });
+        w.tiles[42][42].subwayTunnel = true;
       }
       civ.residents = 100;
       civ.population = 100;

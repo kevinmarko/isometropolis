@@ -118,6 +118,9 @@ describe('Milestone 4 — Multi-Modal BPR/MSA Traffic, Fleet & Infrastructure', 
     civ.era = 3;
 
     prepFlatPatch(world, 20, 20, 48, 28, civ.id);
+    // A town hall anchors the street to the network: only a connected road carries traffic (and so wears).
+    world.tiles[24][21].structure = 'town_hall';
+    world.tiles[24][21].buildProgress = 100;
     for (let x = 22; x <= 44; x++) {
       world.tiles[24][x].structure = 'road';
       world.tiles[24][x].buildProgress = 100;
