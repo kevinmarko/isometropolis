@@ -133,15 +133,21 @@ describe('one traffic truth: load = solver volume / capacity', () => {
     expect(load(w, 35, 30)).toBeLessThanOrEqual(1);
   });
 
-  it('blends only when the solver volumes changed between evaluations', () => {
+  it('shows the higher of building-stamp load and solver load', () => {
     const w = fixture();
     network(w);
+    const a = w.tiles[31][35];
+    a.structure = 'apartment';
+    a.level = 3;
+    a.buildProgress = 100;
     const cap = roadSpec(w.tiles[30][35]).capacity;
-    run(w, [[35, 30, cap]], 1);
-    const first = load(w, 35, 30);
-    // Same buffer, evaluated again without a new solver run: no further blending toward the target.
-    evaluateCitySystems(w);
-    evaluateCitySystems(w);
-    expect(load(w, 35, 30)).toBe(first);
+    // No solver volume on the road: the building's access traffic still shows.
+    run(w, [[35, 30, 0]], 4);
+    const stampOnly = load(w, 35, 30);
+    expect(stampOnly).toBeGreaterThan(0);
+    // A solver jam well above the stamp wins.
+    run(w, [[35, 30, cap * 1.4]], 8);
+    expect(load(w, 35, 30)).toBeGreaterThan(stampOnly);
+    expect(load(w, 35, 30)).toBeGreaterThanOrEqual(90);
   });
 });

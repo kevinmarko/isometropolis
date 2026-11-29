@@ -4101,7 +4101,7 @@ export function evaluateCitySystems(
   const rushScale = rushHour.trafficMult / PEAK_RUSH_TRAFFIC_MULT;
 
   // Origin -> Destination Arterial Corridor Routing (bridges, gates, highways & avenues feel real downstream commute!)
-  for (const [civId, origins] of solverVolume ? [] : tripOriginsByCiv) {
+  for (const [civId, origins] of tripOriginsByCiv) {
     const dests = tripDestsByCiv.get(civId);
     if (!dests || dests.length === 0) continue;
     origins.sort((a, b) => b.weight - a.weight);
@@ -4153,22 +4153,8 @@ export function evaluateCitySystems(
     const distCongestionMult = getDistrictStreetReliefMult(district?.congestionTier, rushHour.id);
     // A road that joins no network carries no traffic.
     const connMult = t.roadConnected ? 1.0 : 0;
-    if (solverVolume) {
-      // Peak-hour vehicles over the road's real capacity (roadSpec), v/c 1.0 landing on the congested threshold.
-      // Budget and overpass scale capacity. The solver already models bike lanes, cordon pricing and transit subsidy
-      // through mode choice, so only the free-transit district pass (absent from it) scales demand here. Time of day
-      // scales the peak value; the volume-only load is blended 50/50 with the previous run's to avoid flicker.
-      let base = -1;
-      if (t.roadConnected) {
-        const cap = roadSpec(t).capacity * rtBudgetMult * overpassMult;
-        const target = cap > 0 ? ((solverVolume[idx] * distTransitMult) / cap) * CONGESTED_TRAFFIC_LOAD : 0;
-        const prev = smoothedLoad![idx];
-        base = blendNow && prev >= 0 ? prev * 0.5 + target * 0.5 : prev >= 0 && !blendNow ? prev : target;
-      }
-      smoothedLoad![idx] = base;
-      t.trafficLoad = base < 0 ? 0 : clamp(Math.round(base * rushScale + Math.round((t.eventSurgeLoad ?? 0) * 0.85)), 0, 100);
-    } else {
-    t.trafficLoad = clamp(
+    // Stamp load: building access, delivery and corridor traffic the solver does not model (original formula).
+    const stampLoad = clamp(
       Math.round(
         ((rawTraffic[idx] *
           rushHour.trafficMult *
@@ -4185,6 +4171,23 @@ export function evaluateCitySystems(
       0,
       100
     );
+    t.trafficLoad = stampLoad;
+    if (solverVolume) {
+      // Solver load: peak-hour commute vehicles over the road's real capacity (roadSpec), v/c 1.0 landing on the
+      // congested threshold. Budget and overpass scale capacity. The solver already models bike lanes, cordon pricing
+      // and transit subsidy through mode choice, so only the free-transit district pass scales demand here. Time of
+      // day scales the peak value; the volume-only load is blended 50/50 with the previous run's against flicker.
+      // The overlay shows whichever of the two is higher, so a solver jam always shows.
+      let base = -1;
+      if (t.roadConnected) {
+        const cap = roadSpec(t).capacity * rtBudgetMult * overpassMult;
+        const target = cap > 0 ? ((solverVolume[idx] * distTransitMult) / cap) * CONGESTED_TRAFFIC_LOAD : 0;
+        const prev = smoothedLoad![idx];
+        base = blendNow && prev >= 0 ? prev * 0.5 + target * 0.5 : prev >= 0 && !blendNow ? prev : target;
+      }
+      smoothedLoad![idx] = base;
+      const volumeLoad = base < 0 ? 0 : clamp(Math.round(base * rushScale + Math.round((t.eventSurgeLoad ?? 0) * 0.85)), 0, 100);
+      if (volumeLoad > stampLoad) t.trafficLoad = volumeLoad;
     }
 
     // Road pavement wear/repair driven by Roads & Transit budget & traffic volume. Once per world tick: only in the
