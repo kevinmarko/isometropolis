@@ -139,13 +139,9 @@ export function terrainTriHeightAt(mesh: TerrainMeshCache, tiles: Tile[][], x: n
   return h11 + (1 - fx) * (h01 - h11) + (1 - fz) * (h10 - h11);
 }
 
-/** Safe road surface height: max(groundHeightAt, terrainTriHeightAt) + ROAD_LIFT. */
+/** Exact road surface height above the rendered piecewise-planar terrain triangles (+ ROAD_LIFT). */
 export function surfaceRoadYAt(mesh: TerrainMeshCache, tiles: Tile[][], x: number, z: number): number {
-  const cx = clampCoord(x);
-  const cz = clampCoord(z);
-  const gh = groundHeightAt(mesh, tiles, cx, cz);
-  const th = terrainTriHeightAt(mesh, tiles, cx, cz);
-  return Math.max(gh, th) + ROAD_LIFT;
+  return terrainTriHeightAt(mesh, tiles, x, z) + ROAD_LIFT;
 }
 
 const CORE_ROAD_STRUCTURES = new Set<string>([
@@ -376,6 +372,103 @@ function popcount4(mask: number): number {
   return c;
 }
 
+const DIVIDED_LANE_STYLES = new Set<string>([
+  'highway',
+  'highway_elevated',
+  'one_way',
+  'avenue_4lane',
+  'tree_avenue',
+]);
+
+function orthoAxisOfDir(dir: CardinalDir8 | undefined): 'NS' | 'EW' | null {
+  if (dir === 0 || dir === 4) return 'NS';
+  if (dir === 2 || dir === 6) return 'EW';
+  return null;
+}
+
+/**
+ * True when orthogonally adjacent surface `road` tiles `self` at (tx, ty) and `nt` at (tx + dx, ty + dy)
+ * are parallel side-by-side directional/divided carriageways running along the axis perpendicular to (dx, dy),
+ * with no at-grade cross-street traversing the corridor at this row/column.
+ */
+export function isParallelDividedLanePair(
+  tiles: Tile[][],
+  self: Tile | undefined,
+  tx: number,
+  ty: number,
+  nt: Tile | undefined,
+  dx: number,
+  dy: number
+): boolean {
+  if (!self || !nt) return false;
+  if (self.structure !== 'road' || nt.structure !== 'road') return false;
+  if (isTunnelInterior(self) || isTunnelInterior(nt)) return false;
+  const sStyle = self.roadStyle ?? 'cobble';
+  const nStyle = nt.roadStyle ?? 'cobble';
+  if (!DIVIDED_LANE_STYLES.has(sStyle) || !DIVIDED_LANE_STYLES.has(nStyle)) return false;
+
+  const stepAxis: 'NS' | 'EW' = dx !== 0 ? 'EW' : 'NS';
+  const runAxis: 'NS' | 'EW' = stepAxis === 'EW' ? 'NS' : 'EW';
+  if (orthoAxisOfDir(self.roadDir) !== runAxis || orthoAxisOfDir(nt.roadDir) !== runAxis) return false;
+
+  // Require self to continue inline on at least one side along runAxis so isolated 1-tile turn stubs still link
+  const rdx = runAxis === 'EW' ? 1 : 0;
+  const rdy = runAxis === 'NS' ? 1 : 0;
+  const inlineA = tiles[ty - rdy]?.[tx - rdx];
+  const inlineB = tiles[ty + rdy]?.[tx + rdx];
+  const hasInline =
+    isSurfaceRoadLike(inlineA) ||
+    isSurfaceRoadLike(inlineB) ||
+    Boolean(inlineA && (inlineA.structure === 'highway_ramp' || inlineA.structure === 'highway_interchange' || inlineA.tunnelTube?.isPortal)) ||
+    Boolean(inlineB && (inlineB.structure === 'highway_ramp' || inlineB.structure === 'highway_interchange' || inlineB.tunnelTube?.isPortal));
+  if (!hasInline) return false;
+
+  // Under an expressway overpass, cross-streets pass underneath via overpassCrossMask, never as an at-grade highway arm.
+  if (self.hasOverpass || nt.hasOverpass) return true;
+
+  const isSameParallelLane = (ct: Tile | undefined): boolean =>
+    Boolean(
+      ct &&
+        ct.structure === 'road' &&
+        !isTunnelInterior(ct) &&
+        DIVIDED_LANE_STYLES.has(ct.roadStyle ?? 'cobble') &&
+        orthoAxisOfDir(ct.roadDir) === runAxis
+    );
+
+  // Walk past contiguous parallel lanes on both flanks: if a non-parallel road/ramp/interchange meets the corridor
+  // at-grade here, keep lateral connectivity open across the crossing row/column.
+  const hasExternalCrossOnSide = (sx: number, sy: number, stepX: number, stepY: number, towardBit: 1 | 2 | 4 | 8): boolean => {
+    let cx = sx;
+    let cy = sy;
+    for (let k = 0; k < 4; k++) {
+      const f = tiles[cy]?.[cx];
+      if (!f) return false;
+      if (isSameParallelLane(f)) {
+        if (f.hasOverpass) return false;
+        cx += stepX;
+        cy += stepY;
+        continue;
+      }
+      return (
+        isSurfaceRoadLike(f) ||
+        isRampConnectedFromDir(f, towardBit) ||
+        isInterchangeCrossConnected(tiles, f, cx, cy, towardBit)
+      );
+    }
+    return false;
+  };
+
+  const backBit: 1 | 2 | 4 | 8 = dx === 1 ? 8 : dx === -1 ? 2 : dy === 1 ? 1 : 4;
+  const fwdBit: 1 | 2 | 4 | 8 = dx === 1 ? 2 : dx === -1 ? 8 : dy === 1 ? 4 : 1;
+  if (
+    hasExternalCrossOnSide(tx - dx, ty - dy, -dx, -dy, backBit) ||
+    hasExternalCrossOnSide(tx + 2 * dx, ty + 2 * dy, dx, dy, fwdBit)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number): RoadTileTopology {
   const safeTx = Number.isFinite(tx) ? tx : 0;
   const safeTy = Number.isFinite(ty) ? ty : 0;
@@ -428,7 +521,7 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
         }
       } else {
         const roadConn =
-          isSurfaceRoadLike(nt) ||
+          (isSurfaceRoadLike(nt) && !isParallelDividedLanePair(tiles, self, safeTx, safeTy, nt, dx, dy)) ||
           isRampConnectedFromDir(nt, bit) ||
           isInterchangeCrossConnected(tiles, nt, nx, ny, bit);
         if (roadConn) coreRoadMask |= bit;
@@ -870,17 +963,21 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
   };
 }
 
-function getBridgeDeckHeightAtFrac(
+/**
+ * Stateless bridge deck height evaluator reusing a precomputed `BridgeSpanInfo` so bridge/terrain builders
+ * do not re-walk the span on every sample point.
+ */
+export function getBridgeDeckHeightWithInfo(
   mesh: TerrainMeshCache,
   tiles: Tile[][],
   tx: number,
   ty: number,
   fx: number,
-  fz: number
+  fz: number,
+  info: BridgeSpanInfo
 ): number {
   const t = tiles[ty]?.[tx];
   if (!t) return BRIDGE_DECK_Y;
-  const info = getBridgeSpanInfo(tiles, tx, ty);
   const fAxis = info.axis === 'EW' ? fx : fz;
   const s = Math.max(0, Math.min(1, (info.indexInSpan + fAxis) / Math.max(1, info.spanLen)));
 
@@ -1034,7 +1131,7 @@ export function getRoadDeckHeightAt(
   }
 
   if (resolved === 'bridge') {
-    return getBridgeDeckHeightAtFrac(mesh, tiles, tx, ty, fx, fz);
+    return getBridgeDeckHeightWithInfo(mesh, tiles, tx, ty, fx, fz, getBridgeSpanInfo(tiles, tx, ty));
   }
 
   return surfaceRoadYAt(mesh, tiles, cx, cz);

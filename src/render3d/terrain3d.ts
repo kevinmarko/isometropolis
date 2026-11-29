@@ -8,7 +8,7 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
 import { GeoBatch, RGB, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
 import { fbm2, isNaturalTile, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
-import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt } from './roads/splines.ts';
+import { computeRoadTileTopology, getBridgeDeckHeightWithInfo, getBridgeSpanInfo } from './roads/splines.ts';
 import { emitTerraceGrid } from './perf/terrainLod.ts';
 import { farStrataGroup, farTerrainMergeOn, mergePlainTiles, quadFoldOk } from './perf/farTerrainMerge.ts';
 
@@ -65,11 +65,18 @@ const URBAN_GROUND = new Set<string>([
   'house', 'townhouse', 'villa', 'apartment', 'market', 'tavern', 'bank', 'emporium', 'office_tower',
   'town_hall', 'mayors_manor', 'grand_central', 'stock_exchange', 'hospital', 'school', 'university',
   'academy', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
-  'parking_garage', 'opera_house', 'stadium', 'pedestrian_street', 'shrine', 'workshop', 'warehouse',
+  'parking_garage', 'opera_house', 'stadium', 'pedestrian_street', 'roundabout', 'shrine', 'workshop', 'warehouse',
   'factory', 'forge', 'power_plant', 'recycling_center', 'freight_depot', 'cargo_seaport', 'ferry_terminal',
   'quay', 'dock', 'substation', 'toll_booth', 'granary', 'barracks', 'amphitheater', 'mage_tower',
   'transit_portal', 'airdock', 'spaceport', 'botanical_dome',
 ]);
+
+/** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */
+function isPavedRoadGround(t: Tile): boolean {
+  if (t.structure !== 'road' || t.isTunnel || t.tunnelTube) return false;
+  const rs = t.roadStyle ?? 'cobble';
+  return rs !== 'dirt' && rs !== 'bike_green';
+}
 
 /** Winter is only white in a snowy winter (sim/seasons.ts); a mild one is a cold, muted, snowless frost. */
 function seasonGrass(base: RGB, season: Season, h: number, snowy = true): RGB {
@@ -83,7 +90,7 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
   const v = hash01(t.x, t.y, 7);
   if (t.terrain === 'lava') return C.lava;
   if (t.terrain === 'scorched') return C.scorched;
-  if (t.structure !== 'none' && URBAN_GROUND.has(t.structure)) return mix(C.paving, C.pavingDark, v * 0.5);
+  if ((t.structure !== 'none' && URBAN_GROUND.has(t.structure)) || isPavedRoadGround(t)) return mix(C.paving, C.pavingDark, v * 0.5);
   if (t.structure === 'farm') return seasonGrass(mix(C.farm, C.grassA, (t.x + t.y) % 2 === 0 ? 0.15 : 0.45), season, 0, snowy);
   if (t.structure === 'park') return seasonGrass(mix(C.grassC, C.grassA, v * 0.4), season, 0, snowy);
   if (steep >= 1.35) {
@@ -103,10 +110,11 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
   return seasonGrass(base, season, avgH, snowy);
 }
 
-/** Ground that should read as continuous grass/beach (natural land, roads, rails, empty zones). */
+/** Ground that should read as continuous grass/beach (natural land, dirt/bikeways, rails, empty zones). */
 function isGrassyGround(t: Tile): boolean {
   if (t.terrain === 'lava' || (t.terrain === 'scorched' && t.onFire > 0)) return false;
   if (t.structure === 'farm' || t.structure === 'park') return false;
+  if (isPavedRoadGround(t)) return false;
   return !(t.structure !== 'none' && URBAN_GROUND.has(t.structure));
 }
 
@@ -944,7 +952,9 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       return;
     }
 
-    if (!isPrimaryDrawbridge(tile)) return;
+    if (tile.structure !== 'drawbridge') return;
+    const info = getBridgeSpanInfo(tiles, tile.x, tile.y);
+    if (info.latMax - info.latMin + 1 >= 2 && !info.isLatPrimary) return;
     const bY = tileBaseY(tile);
     if (tile.elevation > 0) {
       const topo = computeRoadTileTopology(tiles, tile.x, tile.y);
@@ -959,11 +969,10 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       }
     }
 
-    const info = getBridgeSpanInfo(tiles, tile.x, tile.y);
     const hasStart = info.indexInSpan === 0 || info.spanLen === 1;
     const hasEnd = info.indexInSpan === info.spanLen - 1 && info.spanLen > 1;
     const pierBot = tile.elevation > 0 ? bY - 0.12 : WATER_Y - 0.18;
-    const pierTop = getRoadDeckHeightAt(mesh, tiles, tile.x + 0.5, tile.y + 0.5, 'bridge');
+    const pierTop = getBridgeDeckHeightWithInfo(mesh, tiles, tile.x, tile.y, 0.5, 0.5, info);
     const startBit: 1 | 2 | 4 | 8 = info.axis === 'EW' ? 8 : 1;
     const endBit: 1 | 2 | 4 | 8 = info.axis === 'EW' ? 2 : 4;
     if (eBit === startBit && hasStart) {
@@ -979,9 +988,9 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
 
     // Closed road-deck soffit & curb end-caps on longitudinal span ends
     if (!tile.drawbridgeOpen && (eBit === startBit || eBit === endBit)) {
-      const sx = eBit === 8 ? tile.x + 1e-4 : eBit === 2 ? tile.x + 1 - 1e-4 : tile.x + 0.5;
-      const sz = eBit === 1 ? tile.y + 1e-4 : eBit === 4 ? tile.y + 1 - 1e-4 : tile.y + 0.5;
-      const endY = getRoadDeckHeightAt(mesh, tiles, sx, sz, 'bridge');
+      const fx = eBit === 8 ? 1e-4 : eBit === 2 ? 1 - 1e-4 : 0.5;
+      const fz = eBit === 1 ? 1e-4 : eBit === 4 ? 1 - 1e-4 : 0.5;
+      const endY = getBridgeDeckHeightWithInfo(mesh, tiles, tile.x, tile.y, fx, fz, info);
       blocks.push({ u0: 0.098, u1: 0.902, bot: endY - 0.061, top: endY });
       blocks.push({ u0: 0.102, u1: 0.158, bot: endY - 0.005, top: endY + 0.055 });
       blocks.push({ u0: 0.842, u1: 0.898, bot: endY - 0.005, top: endY + 0.055 });
@@ -1007,8 +1016,9 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       }
       return;
     }
-    if (!isPrimaryDrawbridge(nt)) return;
+    if (nt.structure !== 'drawbridge') return;
     const info = getBridgeSpanInfo(tiles, nt.x, nt.y);
+    if (info.latMax - info.latMin + 1 >= 2 && !info.isLatPrimary) return;
     const onAxisEnd =
       (edgeAxis === 'X_CONST' && info.axis === 'EW') ||
       (edgeAxis === 'Z_CONST' && info.axis === 'NS');
@@ -1020,7 +1030,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     if (!hasTower) return;
     const bY = tileBaseY(nt);
     const pierBot = nt.elevation > 0 ? bY - 0.12 : WATER_Y - 0.18;
-    const pierTop = getRoadDeckHeightAt(mesh, tiles, nt.x + 0.5, nt.y + 0.5, 'bridge');
+    const pierTop = getBridgeDeckHeightWithInfo(mesh, tiles, nt.x, nt.y, 0.5, 0.5, info);
     if (atStart) blocks.push({ u0: 0, u1: 0.015, bot: pierBot, top: pierTop });
     else blocks.push({ u0: 0.985, u1: 1, bot: pierBot, top: pierTop });
   };

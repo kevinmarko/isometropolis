@@ -934,11 +934,11 @@ export class TrafficManager {
               const nx = flow.path[i + 1];
               const horiz = pv.y === c.y && nx.y === c.y && pv.x !== nx.x;
               const vert = pv.x === c.x && nx.x === c.x && pv.y !== nx.y;
-              underOverpass =
-                (horiz || vert) &&
-                streetPassesUnder(tiles, c.x, c.y, horiz) &&
-                isOdSurfaceRoadTile(tiles[pv.y]?.[pv.x]) &&
-                isOdSurfaceRoadTile(tiles[nx.y]?.[nx.x]);
+              const pvTile = tiles[pv.y]?.[pv.x];
+              const nxTile = tiles[nx.y]?.[nx.x];
+              const pvOk = isOdSurfaceRoadTile(pvTile) || (isOverpassTile(pvTile) && streetPassesUnder(tiles, pv.x, pv.y, horiz));
+              const nxOk = isOdSurfaceRoadTile(nxTile) || (isOverpassTile(nxTile) && streetPassesUnder(tiles, nx.x, nx.y, horiz));
+              underOverpass = (horiz || vert) && streetPassesUnder(tiles, c.x, c.y, horiz) && pvOk && nxOk;
             }
             if (isOdSurfaceRoadTile(tile) || underOverpass) {
               if (segStart < 0) segStart = i;
