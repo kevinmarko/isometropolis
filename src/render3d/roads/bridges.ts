@@ -105,8 +105,8 @@ function emitBridgePier(g: GeoBatch, cx: number, cz: number, deckBottomY: number
   const bot = WATER_Y - 0.18;
   const h = deckBottomY - bot;
   if (h <= 0.02) return;
-  g.box(cx, bot, cz, widthX, h, widthZ, C.caisson, { top: C.concreteLight });
-  g.box(cx, bot, cz, widthX + 0.08, 0.22, widthZ + 0.08, shade(C.caisson, 0.86));
+  g.box(cx, bot, cz, widthX, h, widthZ, C.caisson, { top: C.concreteLight, noBottom: true });
+  g.box(cx, bot, cz, widthX + 0.08, 0.22, widthZ + 0.08, shade(C.caisson, 0.86), { noBottom: true });
 }
 
 function sampleBridgeTileLine(
@@ -208,7 +208,7 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
   const EW = info.axis === 'EW';
 
   const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, latCenter, 4);
-  emitSlopedBoxSoffit(gSolid, pts, deckW, 0.09, C.girder, -0.002);
+  emitSlopedBoxSoffit(gSolid, pts, deckW, 0.09, C.girder, -0.005);
   gGround.ribbon(pts, deckW, C.asphalt, 0);
 
   // Stiffening-truss edge rails (orange) with a lighter top line, median if 2-wide
@@ -311,15 +311,15 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
     // Piers: a stout tapered column under each leg plus a cap beam under the deck
     for (const [lx, lz] of legs) {
       gSolid.box(lx, baseY, lz, 0.40, 0.2, 0.40, shade(C.caisson, 0.86)); // fender footing
-      gSolid.box(lx, baseY + 0.2, lz, 0.30, Math.max(0.05, deckY - 0.09 - baseY - 0.2), 0.30, C.caisson, { top: C.concreteLight });
+      gSolid.box(lx, baseY + 0.2, lz, 0.30, Math.max(0.05, deckY - 0.10 - baseY - 0.2), 0.30, C.caisson, { top: C.concreteLight });
     }
     gSolid.box(
       txC,
       deckY - 0.2,
       tzC,
-      EW ? 0.3 : deckW + 0.34,
+      EW ? 0.32 : deckW + 0.34,
       0.11,
-      EW ? deckW + 0.34 : 0.3,
+      EW ? deckW + 0.34 : 0.32,
       C.concrete,
       { top: C.concreteCap }
     );
@@ -344,7 +344,7 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
       const y0 = ys[i] + 0.035;
       const y1 = ys[i + 1] - 0.035;
       emitStrut3D(gMetal, [L0[0], y0, L0[1]], [L1[0], y1, L1[1]], 0.012, C.ggTower);
-      emitStrut3D(gMetal, [L1[0], y0, L1[1]], [L0[0], y1, L0[1]], 0.012, C.ggTower);
+      emitStrut3D(gMetal, [L1[0], y0, L1[1]], [L0[0], y1, L0[1]], 0.010, C.ggTower);
     }
   }
   if (hasTowerHere) return;
@@ -372,7 +372,7 @@ function emitSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
   const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? ty + 0.5 : tx + 0.5, 4);
   const deckW = 0.88;
 
-  emitSlopedBoxSoffit(gSolid, pts, deckW, 0.08, C.girder, -0.002);
+  emitSlopedBoxSoffit(gSolid, pts, deckW, 0.08, C.girder, -0.005);
   gGround.ribbon(pts, deckW, C.asphalt, 0);
   emitSlopedCurb(gSolid, pts, 0.41, 0.055, -0.005, 0.055, C.concrete, C.concreteCap);
   emitSlopedCurb(gSolid, pts, -0.41, 0.055, -0.005, 0.055, C.concrete, C.concreteCap);
@@ -450,7 +450,7 @@ function emitSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
     // Stone abutment block where the deck meets land
     const p = pts[2];
     const bot = Math.min(WATER_Y - 0.1, p[1] - 0.3);
-    gSolid.box(p[0], bot, p[2], 0.98, p[1] - 0.08 - bot, 0.98, C.stoneAbut, { top: C.stoneLight });
+    gSolid.box(p[0], bot, p[2], 0.98, p[1] - 0.085 - bot, 0.98, C.stoneAbut, { top: C.stoneLight });
   }
   if (isArchAbutment || (pierInterval && (sMidTile < archStartS || sMidTile > archEndS))) {
     const p = pts[2];
@@ -475,7 +475,7 @@ function emitStoneArchTile(ctx: ChunkBuildContext, tx: number, ty: number): void
   const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
   const deckW = 0.88;
 
-  emitSlopedBoxSoffit(gSolid, pts, deckW, 0.08, C.stoneMid, -0.002);
+  emitSlopedBoxSoffit(gSolid, pts, deckW, 0.08, C.stoneMid, -0.005);
   gGround.ribbon(pts, 0.72, C.asphalt, 0);
   emitSlopedCurb(gSolid, pts, 0.39, 0.075, -0.005, 0.08, C.stoneMid, C.stoneLight);
   emitSlopedCurb(gSolid, pts, -0.39, 0.075, -0.005, 0.08, C.stoneMid, C.stoneLight);
@@ -485,9 +485,9 @@ function emitStoneArchTile(ctx: ChunkBuildContext, tx: number, ty: number): void
   const deckBot = pts[2][1] - 0.08;
   const bot = WATER_Y - 0.18;
   const halfW = 0.38;
-  const pierThick = 0.16;
+  const pierThick = 0.15;
   for (const s of [-1, 1]) {
-    const off = 0.42 * s;
+    const off = 0.415 * s;
     const px = info.axis === 'EW' ? cx + off : cx;
     const pz = info.axis === 'NS' ? cz + off : cz;
     gSolid.box(px, bot, pz, info.axis === 'EW' ? pierThick : 0.80, deckBot - bot, info.axis === 'NS' ? pierThick : 0.80, C.stoneMid);
@@ -525,7 +525,7 @@ function emitCausewayTile(ctx: ChunkBuildContext, tx: number, ty: number): void 
   const bot = WATER_Y - 0.18;
 
   // Solid stone embankment down to seabed
-  gSolid.box(tx + 0.5, bot, ty + 0.5, info.axis === 'EW' ? 1.0 : 0.92, deckY - bot - 0.002, info.axis === 'NS' ? 1.0 : 0.92, C.stoneDark, { top: C.stoneLight });
+  emitSlopedBoxSoffit(gSolid, pts, 0.92, Math.max(0.1, deckY - bot), C.stoneDark, -0.005);
   gGround.ribbon(pts, 0.74, C.asphalt, 0);
   emitSlopedCurb(gSolid, pts, 0.41, 0.055, -0.005, 0.07, C.stoneMid, C.stoneLight);
   emitSlopedCurb(gSolid, pts, -0.41, 0.055, -0.005, 0.07, C.stoneMid, C.stoneLight);
@@ -541,7 +541,7 @@ function emitWoodenTrestleTile(ctx: ChunkBuildContext, tx: number, ty: number): 
   const cz = ty + 0.5;
   const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
 
-  emitSlopedBoxSoffit(gSolid, pts, 0.74, 0.045, C.woodBent, -0.002);
+  emitSlopedBoxSoffit(gSolid, pts, 0.74, 0.045, C.woodBent, -0.005);
   gGround.ribbon(pts, 0.68, C.woodDeck, 0);
   emitSlopedCurb(gSolid, pts, 0.34, 0.065, -0.005, 0.04, C.woodRail, C.woodDeck);
   emitSlopedCurb(gSolid, pts, -0.34, 0.065, -0.005, 0.04, C.woodRail, C.woodDeck);
@@ -612,14 +612,14 @@ function emitDrawbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: T
   };
 
   if (info.indexInSpan === 0 || info.spanLen === 1) {
-    const ax = info.axis === 'EW' ? tx + 0.09 : cx;
-    const az = info.axis === 'NS' ? ty + 0.09 : cz;
+    const ax = info.axis === 'EW' ? tx + 0.10 : cx;
+    const az = info.axis === 'NS' ? ty + 0.10 : cz;
     emitTowerAt(ax + (info.axis === 'EW' ? 0 : 0.42), az + (info.axis === 'NS' ? 0 : 0.42));
     emitTowerAt(ax - (info.axis === 'EW' ? 0 : 0.42), az - (info.axis === 'NS' ? 0 : 0.42));
   }
   if (info.indexInSpan === info.spanLen - 1 && info.spanLen > 1) {
-    const ax = info.axis === 'EW' ? tx + 0.91 : cx;
-    const az = info.axis === 'NS' ? ty + 0.91 : cz;
+    const ax = info.axis === 'EW' ? tx + 0.90 : cx;
+    const az = info.axis === 'NS' ? ty + 0.90 : cz;
     emitTowerAt(ax + (info.axis === 'EW' ? 0 : 0.42), az + (info.axis === 'NS' ? 0 : 0.42));
     emitTowerAt(ax - (info.axis === 'EW' ? 0 : 0.42), az - (info.axis === 'NS' ? 0 : 0.42));
   }
@@ -667,7 +667,7 @@ function emitDrawbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: T
   }
 
   // Closed road deck
-  emitSlopedBoxSoffit(gSolid, pts, 0.80, 0.06, C.steelDark, -0.002);
+  emitSlopedBoxSoffit(gSolid, pts, 0.80, 0.06, C.steelDark, -0.005);
   gGround.ribbon(pts, 0.72, C.asphalt, 0);
   emitSlopedCurb(gMetal, pts, 0.37, 0.055, -0.005, 0.05, C.steelMid, C.steelLight);
   emitSlopedCurb(gMetal, pts, -0.37, 0.055, -0.005, 0.05, C.steelMid, C.steelLight);
@@ -685,7 +685,7 @@ function emitRailBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
   const cz = ty + 0.5;
   const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
 
-  emitSlopedBoxSoffit(gSolid, pts, 0.72, 0.07, C.steelDark, -0.002);
+  emitSlopedBoxSoffit(gSolid, pts, 0.72, 0.07, C.steelDark, -0.005);
   gGround.ribbon(pts, 0.64, C.ballast, 0.02);
 
   // AD9 double track (closing to one track toward a single-track neighbour) with contact wires hung off the truss

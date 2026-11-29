@@ -314,7 +314,7 @@ export function buildDistributionCentre(lot: Lot): void {
       const n = Math.max(3, Math.round(width / 0.09));
       for (let i = 1; i < n; i++) {
         const t = -width / 2 + (i * width) / n;
-        f.face(s, cu, cv, nu, nv, t - 0.0015, t + 0.0015, y0 + 0.05, roofY - 0.03, shade(clad, 0.88), 0, 0.006);
+        f.face(s, cu, cv, nu, nv, t - 0.0015, t + 0.0015, y0 + 0.05, roofY - 0.03, shade(clad, 0.88), 0, 0.002);
       }
     });
   }
@@ -332,22 +332,20 @@ export function buildDistributionCentre(lot: Lot): void {
 
   // dock doors with seals and bumpers; trailers backed into some of them
   const dz0 = u0 + 0.03, dz1 = oU0 - 0.02;
-  const docks = Math.max(2, Math.floor((dz1 - dz0) / 0.1));
+  const docks = Math.max(2, Math.floor((dz1 - dz0) / 0.135));
   const dw = (dz1 - dz0) / docks;
   for (let i = 0; i < docks; i++) {
     const cu = dz0 + (i + 0.5) * dw;
     f.face(s, cu, v1, 0, 1, -0.038, 0.038, y0, y0 + 0.1, rgb('#22262b'), 0, 0.006);
     f.face(s, cu, v1, 0, 1, -0.03, 0.03, y0 + 0.004, y0 + 0.092, wc(shade(P.steel, 1.12)), 0, 0.008);
     detail(f, () => {
-      f.box(m, cu - 0.034, y0 + 0.004, v1 + 0.012, 0.008, 0.014, 0.008, rgb('#1d1f22'));
-      f.box(m, cu + 0.034, y0 + 0.004, v1 + 0.012, 0.008, 0.014, 0.008, rgb('#1d1f22'));
+      f.box(m, cu, y0, v1 + 0.01, 0.072, 0.012, 0.008, rgb('#1d1f22'));
     });
     if (!boarded && r(530 + i) < 0.55) {
       const tl = 0.17, tc = wc(r(540 + i) < 0.7 ? P.white : brand);
       f.box(s, cu, y0 + 0.012, v1 + 0.02 + tl / 2, 0.052, 0.058, tl, tc, { top: shade(tc, 1.06) });
       detail(f, () => {
-        f.box(m, cu, y0, v1 + 0.05, 0.042, 0.012, 0.035, P.steelDark);
-        f.box(m, cu, y0, v1 + 0.02 + tl - 0.04, 0.04, 0.012, 0.006, P.steelDark);
+        f.box(m, cu, y0, v1 + 0.02 + tl * 0.5, 0.04, 0.012, tl * 0.6, P.steelDark);
       });
     }
   }
@@ -358,11 +356,11 @@ export function buildDistributionCentre(lot: Lot): void {
 
   // roof lights and plant (near-only)
   detail(f, () => {
-    const nr = Math.max(2, Math.round((v1 - v0) / 0.26)), nc = Math.max(2, Math.round((u1 - u0) / 0.26));
+    const nr = Math.max(2, Math.round((v1 - v0) / 0.36)), nc = Math.max(2, Math.round((u1 - u0) / 0.36));
     for (let i = 0; i < nr; i++) {
       for (let j = 0; j < nc; j++) {
         const uu = u0 + ((j + 0.5) * (u1 - u0)) / nc, vv = v0 + ((i + 0.5) * (v1 - v0)) / nr;
-        f.box(f.b.g, uu, roofY, vv, 0.07, 0.006, 0.035, boarded ? rgb('#3a4048') : rgb('#aac4cf'));
+        f.flat(f.b.g, uu - 0.035, vv - 0.0175, uu + 0.035, vv + 0.0175, roofY + 0.002, boarded ? rgb('#3a4048') : rgb('#aac4cf'));
       }
     }
   });
@@ -399,12 +397,14 @@ export function buildQuonsetWorkshop(lot: Lot): void {
     f.rbox(s, uc - hw, v0, uc + hw, v1, y0, kneeH, wc(P.concrete[2]));
     const yb = y0 + kneeH;
     f.barrelV(s, uc - hw, uc + hw, v0, v1, yb, rise, metal, 10, 0, endCol);
-    // corrugation ribs: thin barrel hoops just outside the shell (near-only)
+    // corrugation ribs: thin barrel hoops just outside the shell (near-only); scale rise proportionally so normals match
+    const ribOut = 0.004;
+    const ribRise = rise * ((hw + ribOut) / hw);
     detail(f, () => {
       const n = Math.max(3, Math.round((v1 - v0) / 0.14));
       for (let i = 1; i < n; i++) {
         const vk = v0 + (i * (v1 - v0)) / n;
-        f.barrelV(s, uc - hw - 0.003, uc + hw + 0.003, vk - 0.004, vk + 0.004, yb, rise + 0.003, shade(metal, 0.84), 10);
+        f.barrelV(s, uc - hw - ribOut, uc + hw + ribOut, vk - 0.004, vk + 0.004, yb, ribRise, shade(metal, 0.84), 10);
       }
       f.cyl(m, uc + hw * 0.4, yb + rise * 0.8, v0 + 0.08, 0.008, 0.07, P.steelDark, 5);
     });

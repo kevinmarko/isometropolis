@@ -3860,6 +3860,7 @@ export function chooseAiBuild(
   const housingTurn = !cpu || (o.tick + civ.id) % AI_GROWTH_CFG.housingSkipEvery !== 0;
   const housingKind: StructureType =
     isLateKingdoms(civ) && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
+  const mineTarget = cpu ? tgt('mine') : Math.min(2, 1 + Math.floor(pop / 450));
   const charterFee = cpu ? aiTownCharterFee(have('town_hall', stat.halls), pop) : Infinity;
   const tallTowns =
     cpu &&
@@ -3903,7 +3904,7 @@ export function chooseAiBuild(
   pick('shrine', have('shrine', stat.shrines) < 1 + Math.floor(eraWeight(era) / 2) + (cpu ? Math.floor(pop / 600) : 0));
   pick('academy', have('academy', stat.academies) < 1 + Math.floor(eraWeight(era) / 2) + (cpu ? Math.floor(pop / 700) : 0));
   pick('dock', () => own('dock', stat.docks) < 1 && !!siteFor('dock'));
-  pick('mine', () => have('mine', stat.mines) < tgt('mine') && !!siteFor('mine'));
+  pick('mine', () => have('mine', stat.mines) < mineTarget && !!siteFor('mine'));
   // The five landmarks are computer-only: the player's auto-build keeps its old wishlist (its few tries per plan
   // would otherwise be spent on landmarks it cannot site, and never reach barracks, a second town or the wonder)
   pick(

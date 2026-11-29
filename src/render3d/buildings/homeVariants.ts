@@ -843,7 +843,8 @@ export function buildInsula(lot: Lot): void {
     if (!c.boarded) {
       detail(f, () => {
         const pu0 = u0 + 0.04, pu1 = u0 + W * 0.55, pv0 = v0 + 0.04, pv1 = v1 - 0.04;
-        for (const [pu, pv] of [[pu0, pv0], [pu1, pv0], [pu0, pv1], [pu1, pv1]]) f.box(s, pu, top, pv, 0.006, 0.05, 0.006, wc(P.woodLight));
+        for (const [pu, pv] of [[pu0, pv0], [pu1, pv0], [pu0, pv1], [pu1, pv1]]) f.box(s, pu, top, pv, 0.006, 0.045, 0.006, wc(P.woodLight));
+        for (const pv of [pv0, pv1]) f.rbox(s, pu0 - 0.003, pv - 0.003, pu1 + 0.003, pv + 0.003, top + 0.045, 0.005, wc(P.woodLight));
         for (let k = 0; k < 4; k++) f.rbox(s, pu0 + (k / 3) * (pu1 - pu0) - 0.003, pv0, pu0 + (k / 3) * (pu1 - pu0) + 0.003, pv1, top + 0.05, 0.004, wc(P.woodLight));
       });
       f.dome(s, u1 - 0.06, top, v1 - 0.06, 0.03, wc(P.hedge), 6, 2, 0.8);

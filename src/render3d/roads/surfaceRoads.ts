@@ -6,7 +6,7 @@
 import { CardinalDir8, RoadStyle, Tile } from '../../types.ts';
 import { getEffectiveRoadStyle } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
-import { RAIL_GAUGE_HALF, RAIL_TRACK_OFFSET } from './railGeom.ts';
+import { RAIL_GAUGE_HALF, RAIL_TRACK_OFFSET, nearOnly } from './railGeom.ts';
 import { ROAD_LIFT, WATER_Y, hash01, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from '../geoKit.ts';
 import { emitBroadleafTree } from '../vegetation3d.ts';
@@ -146,21 +146,44 @@ export function emitSlopedCurb(
   g.quad(innerLo[last], innerHi[last], outerHi[last], outerLo[last], darkSide);
 }
 
-/** Emits a flat horizontal disc / octagon in the XZ plane at (cx, y, cz). */
-function emitDisc(g: GeoBatch, cx: number, y: number, cz: number, r: number, seg: number, col: RGB, e = 0): void {
+/** Emits a disc / octagon in XZ at (cx, y(px, pz), cz) so discs conform cleanly to terrain slopes. */
+function emitDisc(
+  g: GeoBatch,
+  cx: number,
+  y: number | ((px: number, pz: number) => number),
+  cz: number,
+  r: number,
+  seg: number,
+  col: RGB,
+  e = 0
+): void {
+  const yFn = typeof y === 'function' ? y : () => y;
+  const cy = yFn(cx, cz);
   for (let i = 0; i < seg; i++) {
     const a0 = (i / seg) * Math.PI * 2;
     const a1 = ((i + 1) / seg) * Math.PI * 2;
-    const p0: V3 = [cx + Math.cos(a0) * r, y, cz + Math.sin(a0) * r];
-    const p1: V3 = [cx + Math.cos(a1) * r, y, cz + Math.sin(a1) * r];
-    g.tri([cx, y, cz], p1, p0, col, e);
+    const x0 = cx + Math.cos(a0) * r;
+    const z0 = cz + Math.sin(a0) * r;
+    const x1 = cx + Math.cos(a1) * r;
+    const z1 = cz + Math.sin(a1) * r;
+    const p0: V3 = [x0, yFn(x0, z0), z0];
+    const p1: V3 = [x1, yFn(x1, z1), z1];
+    g.tri([cx, cy, cz], p1, p0, col, e);
   }
 }
 
 /** Soft two-step warm light pool: blends with pavement by day, faint glow at night. */
-function emitLampPool(g: GeoBatch, cx: number, y: number, cz: number, r: number, col: RGB = C.lampPool): void {
-  emitDisc(g, cx, y, cz, r, 10, col, 0.025);
-  emitDisc(g, cx, y + 0.0004, cz, r * 0.55, 10, col, 0.05);
+function emitLampPool(
+  g: GeoBatch,
+  cx: number,
+  y: number | ((px: number, pz: number) => number),
+  cz: number,
+  r: number,
+  col: RGB = C.lampPool
+): void {
+  const yFn = typeof y === 'function' ? y : () => y;
+  emitDisc(g, cx, yFn, cz, r, 10, col, 2.025);
+  emitDisc(g, cx, (px, pz) => yFn(px, pz) + 0.0004, cz, r * 0.55, 10, col, 2.05);
 }
 
 /** Emits a flat annular ring in XZ plane. */
@@ -234,7 +257,9 @@ function emitStreetLamp(
   style: 'vintage' | 'modern' | 'double' | 'highway',
   armDirX = 0,
   armDirZ = 0,
-  poolY?: number
+  poolY?: number | ((px: number, pz: number) => number),
+  skipPole = false,
+  poleCol?: RGB
 ): void {
   const solid = ctx.batches.solid;
   const metal = ctx.batches.metal;
@@ -273,9 +298,9 @@ function emitStreetLamp(
   }
 
   // modern / highway single arm: slim cobra head, about 0.6x the old glowing slab
-  const col = style === 'highway' ? C.catenaryMetal : C.lampPole;
+  const col = poleCol ?? (style === 'highway' ? C.catenaryMetal : C.lampPole);
   const bulbCol = style === 'highway' ? C.coolLamp : C.warmLamp;
-  metal.cylinder(x, y, z, 0.012, height, col, 6);
+  if (!skipPole) metal.cylinder(x, y, z, 0.012, height, col, 6);
   const ax = x + armDirX * 0.07;
   const az = z + armDirZ * 0.07;
   metal.box((x + ax) * 0.5, y + height - 0.012, (z + az) * 0.5, Math.abs(armDirX) * 0.14 + 0.012, 0.007, Math.abs(armDirZ) * 0.14 + 0.012, col);
@@ -292,6 +317,64 @@ function emitBench(g: GeoBatch, cx: number, y: number, cz: number, rotY: number)
   g.box(cx, y + 0.022, cz, 0.09, 0.012, 0.04, C.benchWood, { rotY });
   g.box(cx, y + 0.036, cz, 0.09, 0.024, 0.012, C.benchWood, { rotY });
   g.box(cx, y, cz, 0.08, 0.022, 0.032, C.iron, { rotY });
+}
+
+function emitSidewalkPlanter(gSolid: GeoBatch, x: number, y: number, z: number, w: number, d: number): void {
+  nearOnly(gSolid, () => {
+    gSolid.box(x, y, z, w, 0.018, d, C.stone, { noBottom: true });
+    gSolid.box(x, y + 0.018, z, w * 0.78, 0.012, d * 0.78, C.shrub, { noBottom: true });
+  });
+}
+
+function emitSidewalkBench(gSolid: GeoBatch, x: number, y: number, z: number, ns: boolean): void {
+  nearOnly(gSolid, () => {
+    gSolid.box(x, y + 0.014, z, ns ? 0.028 : 0.086, 0.008, ns ? 0.086 : 0.028, C.benchWood, { noBottom: true });
+    gSolid.box(x, y, z, ns ? 0.02 : 0.072, 0.014, ns ? 0.072 : 0.02, C.iron, { noBottom: true });
+  });
+}
+
+function emitSidewalkBin(gSolid: GeoBatch, x: number, y: number, z: number): void {
+  nearOnly(gSolid, () => {
+    gSolid.cylinder(x, y, z, 0.014, 0.034, rgb('#3d4a52'), 5, 0.014, C.iron);
+  });
+}
+
+function emitSidewalkBollard(gSolid: GeoBatch, x: number, y: number, z: number): void {
+  nearOnly(gSolid, () => {
+    gSolid.cylinder(x, y, z, 0.007, 0.034, C.iron, 5);
+  });
+}
+
+function emitSidewalkBikeRack(gMetal: GeoBatch, x: number, y: number, z: number, ns: boolean): void {
+  nearOnly(gMetal, () => {
+    gMetal.box(x, y, z, ns ? 0.018 : 0.074, 0.006, ns ? 0.074 : 0.018, C.lampPole, { noBottom: true });
+    for (const off of [-0.024, 0, 0.024]) {
+      const bx = x + (ns ? 0 : off);
+      const bz = z + (ns ? off : 0);
+      gMetal.box(bx, y + 0.006, bz, ns ? 0.014 : 0.004, 0.018, ns ? 0.004 : 0.014, C.lampPole, { noBottom: true });
+    }
+  });
+}
+
+function emitSidewalkKioskOrMailbox(gSolid: GeoBatch, x: number, y: number, z: number, isKiosk: boolean, ns: boolean): void {
+  nearOnly(gSolid, () => {
+    if (isKiosk) {
+      gSolid.box(x, y, z, ns ? 0.032 : 0.048, 0.052, ns ? 0.048 : 0.032, C.shelterFrame, { top: C.tollCanopy, noBottom: true });
+    } else {
+      gSolid.box(x, y, z, 0.024, 0.036, 0.024, C.busBlue, { top: shade(C.busBlue, 1.12), noBottom: true });
+    }
+  });
+}
+
+function emitSidewalkCafeSet(gSolid: GeoBatch, gMetal: GeoBatch, x: number, y: number, z: number): void {
+  nearOnly(gSolid, () => {
+    gSolid.box(x, y + 0.02, z, 0.032, 0.005, 0.032, C.paverA, { noBottom: true });
+    gSolid.box(x - 0.024, y, z, 0.014, 0.014, 0.014, C.benchWood, { noBottom: true });
+    gSolid.box(x + 0.024, y, z, 0.014, 0.014, 0.014, C.benchWood, { noBottom: true });
+  });
+  nearOnly(gMetal, () => {
+    gMetal.box(x, y, z, 0.006, 0.02, 0.006, C.iron, { noBottom: true });
+  });
 }
 
 function emitZebraCrosswalk(g: GeoBatch, cx: number, y: number, cz: number, dx: number, dz: number, halfWidth: number): void {
@@ -435,20 +518,20 @@ function emitSidewalkApron(
   // Paving joint lines on concrete/limestone sidewalks
   if (!isGrassVerge && h > 0.002) {
     if (!hasN) {
-      const ym = yAt(tx + 0.5, ty + cornerMargin * 0.5) + h + 0.001;
-      gGround.box(tx + 0.5, ym, ty + cornerMargin * 0.5, 0.012, 0.001, cornerMargin * 0.9, C.sidewalkJoint, { noBottom: true });
+      const ym = yAt(tx + 0.5, ty + cornerMargin * 0.5) + h + 0.0011;
+      gGround.box(tx + 0.5, ym, ty + cornerMargin * 0.5, 0.012, 0.0002, cornerMargin * 0.9, C.sidewalkJoint, { noBottom: true });
     }
     if (!hasS) {
-      const ym = yAt(tx + 0.5, ty + 1 - cornerMargin * 0.5) + h + 0.001;
-      gGround.box(tx + 0.5, ym, ty + 1 - cornerMargin * 0.5, 0.012, 0.001, cornerMargin * 0.9, C.sidewalkJoint, { noBottom: true });
+      const ym = yAt(tx + 0.5, ty + 1 - cornerMargin * 0.5) + h + 0.0011;
+      gGround.box(tx + 0.5, ym, ty + 1 - cornerMargin * 0.5, 0.012, 0.0002, cornerMargin * 0.9, C.sidewalkJoint, { noBottom: true });
     }
     if (!hasW) {
-      const ym = yAt(tx + cornerMargin * 0.5, ty + 0.5) + h + 0.001;
-      gGround.box(tx + cornerMargin * 0.5, ym, ty + 0.5, cornerMargin * 0.9, 0.001, 0.012, C.sidewalkJoint, { noBottom: true });
+      const ym = yAt(tx + cornerMargin * 0.5, ty + 0.5) + h + 0.0011;
+      gGround.box(tx + cornerMargin * 0.5, ym, ty + 0.5, cornerMargin * 0.9, 0.0002, 0.012, C.sidewalkJoint, { noBottom: true });
     }
     if (!hasE) {
-      const ym = yAt(tx + 1 - cornerMargin * 0.5, ty + 0.5) + h + 0.001;
-      gGround.box(tx + 1 - cornerMargin * 0.5, ym, ty + 0.5, cornerMargin * 0.9, 0.001, 0.012, C.sidewalkJoint, { noBottom: true });
+      const ym = yAt(tx + 1 - cornerMargin * 0.5, ty + 0.5) + h + 0.0011;
+      gGround.box(tx + 1 - cornerMargin * 0.5, ym, ty + 0.5, cornerMargin * 0.9, 0.0002, 0.012, C.sidewalkJoint, { noBottom: true });
     }
   }
   void kCurb;
@@ -562,10 +645,10 @@ function emitRoadOverlays(
     const [fx, fz] = at(0, 0.0575);
     solid.box(fx, sy + 0.116, fz, 0.22, 0.017, 0.005, roofCol, { rotY });
     const [bx, bz] = at(0, -0.04);
-    glass.box(bx, sy + 0.012, bz, 0.18, 0.105, 0.008, C.glassTint, { rotY, e: 0.3 });
+    glass.box(bx, sy + 0.012, bz, 0.18, 0.105, 0.008, C.glassTint, { rotY, e: 2.3 });
     emitBench(solid, sx, sy, sz + (isNS ? 0 : flip ? -0.03 : 0.03), rotY);
     const [ax2, az2] = at(0.085, 0.005);
-    emis.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.advert, { rotY, e: 0.85 });
+    emis.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.advert, { rotY, e: 2.85 });
   }
 
   // Subway entrance stairwell & cyan canopy
@@ -575,7 +658,7 @@ function emitRoadOverlays(
     const sy = surfaceRoadYAt(mesh, tiles, sx, sz) + sidewalkH;
     ctx.batches.solid.box(sx, sy, sz, 0.14, 0.03, 0.14, C.stone);
     ctx.batches.solid.box(sx, sy + 0.025, sz, 0.09, 0.018, 0.09, C.iron);
-    ctx.batches.glass.box(sx, sy + 0.09, sz, 0.14, 0.025, 0.14, C.subwayCyan, { e: 0.45 });
+    ctx.batches.glass.box(sx, sy + 0.09, sz, 0.14, 0.025, 0.14, C.subwayCyan, { e: 2.45 });
     ctx.batches.metal.cylinder(sx - 0.05, sy + 0.02, sz + 0.05, 0.01, 0.16, C.iron, 6);
     ctx.batches.emissive.box(sx - 0.05, sy + 0.16, sz + 0.05, 0.045, 0.045, 0.045, C.subwayCyan, { e: 1.0 });
   }
@@ -673,6 +756,16 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       : topo.isStraightWE || ((topo.orthoMask & 10) !== 0 && (topo.orthoMask & 5) === 0 && topo.diagMask === 0)
         ? 'EW'
         : null;
+  const isTrueStraight = topo.armCount === 2 && !topo.isBend && !topo.isCulDeSac && (topo.orthoMask === 5 || topo.orthoMask === 10);
+  const propNS = topo.orthoMask === 5;
+  const hasPropBlocker = !!(
+    t.hasBusStop ||
+    t.manualStopKind ||
+    t.hasSubwayStation ||
+    t.hasRailCrossing ||
+    overpassLift(tiles, tx + 0.5, ty + 0.5) > 0.01
+  );
+  const propYAt = (px: number, pz: number): number => yAt(px, pz) + spec.sidewalkH - 0.002;
 
   if (style === 'dirt') {
     if (!topo.isBend) {
@@ -725,7 +818,30 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       const lx = tx + cxOff;
       const lz = ty + czOff;
       const ly = yAt(lx, lz) + spec.sidewalkH;
-      emitStreetLamp(ctx, lx, ly, lz, 0.22, 'vintage', 0, 0, ly + 0.002);
+      emitStreetLamp(ctx, lx, ly, lz, 0.22, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+    }
+    if (isTrueStraight && !t.tramRouteMask && !hasPropBlocker) {
+      const sgn = hash01(tx, ty, 304) < 0.5 ? -1 : 1;
+      const sOff = sgn * (spec.kRoad + (0.5 - spec.kRoad) * 0.56);
+      const along = 0.34 + hash01(tx, ty, 305) * 0.32;
+      const px = propNS ? tx + 0.5 + sOff : tx + along;
+      const pz = propNS ? ty + along : ty + 0.5 + sOff;
+      const py = propYAt(px, pz);
+      const hc = hash01(tx, ty, 306);
+      if (hc < 0.34) {
+        emitSidewalkPlanter(gSolid, px, py, pz, 0.044, 0.044);
+        if (hc < 0.17) {
+          const ox = propNS ? tx + 0.5 - sOff : tx + 0.5;
+          const oz = propNS ? ty + 0.5 : ty + 0.5 - sOff;
+          emitSidewalkBollard(gSolid, ox, propYAt(ox, oz), oz);
+        }
+      } else if (hc < 0.64) {
+        emitSidewalkBench(gSolid, px, py, pz, propNS);
+      } else if (hc < 0.86) {
+        emitSidewalkKioskOrMailbox(gSolid, px, py, pz, hc < 0.74, propNS);
+      } else {
+        emitSidewalkBikeRack(gMetal, px, py, pz, propNS);
+      }
     }
   } else if (style === 'street') {
     if (!topo.isBend) {
@@ -743,15 +859,15 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     if ((tx + ty) % 2 === 0) {
       const lx = tx + 0.11, lz = ty + 0.11;
       const ly = yAt(lx, lz) + spec.sidewalkH;
-      emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', 1, 1, ly + 0.002);
+      emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', 1, 1, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
     }
     // Sidewalk street tree (in a tree pit) or bench on straight blocks; deterministic and sparse
+    const hv = hash01(tx, ty, 91);
+    const sgn91 = hash01(tx, ty, 92) < 0.5 ? -1 : 1;
     if (topo.armCount === 2 && !topo.isBend && (topo.orthoMask === 5 || topo.orthoMask === 10)) {
-      const hv = hash01(tx, ty, 91);
       if (hv < 0.2) {
         const ns = topo.orthoMask === 5;
-        const sgn = hash01(tx, ty, 92) < 0.5 ? -1 : 1;
-        const off = sgn * (spec.kRoad + (0.5 - spec.kRoad) * 0.5);
+        const off = sgn91 * (spec.kRoad + (0.5 - spec.kRoad) * 0.5);
         const along = 0.3 + hash01(tx, ty, 93) * 0.4;
         const px = ns ? tx + 0.5 + off : tx + along;
         const pz = ns ? ty + along : ty + 0.5 + off;
@@ -765,41 +881,79 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
           const lx = ns ? 0.03 : 0.11;
           const lz = ns ? 0.11 : 0.03;
           gSolid.box(px, py + 0.016, pz, lx, 0.008, lz, C.benchWood);
-          gSolid.box(px + (ns ? -sgn * 0.012 : 0), py + 0.024, pz + (ns ? 0 : -sgn * 0.012), ns ? 0.008 : lx, 0.014, ns ? lz : 0.008, C.benchWood);
+          gSolid.box(px + (ns ? -sgn91 * 0.012 : 0), py + 0.024, pz + (ns ? 0 : -sgn91 * 0.012), ns ? 0.008 : lx, 0.014, ns ? lz : 0.008, C.benchWood);
           gSolid.box(px - (ns ? 0 : 0.04), py, pz - (ns ? 0.04 : 0), 0.008, 0.016, 0.008, C.iron);
           gSolid.box(px + (ns ? 0 : 0.04), py, pz + (ns ? 0.04 : 0), 0.008, 0.016, 0.008, C.iron);
         }
       }
     }
-    // Extra street life on straight blocks: alternate-tile sidewalk tree, hydrant, bin, bollards (deterministic)
-    if (topo.armCount === 2 && !topo.isBend && (topo.orthoMask === 5 || topo.orthoMask === 10)) {
-      const ns2 = topo.orthoMask === 5;
-      const sg = hash01(tx, ty, 101) < 0.5 ? -1 : 1;
-      const sOff = sg * (spec.kRoad + (0.5 - spec.kRoad) * 0.6);
+    // Extra street life on straight blocks: alternate-tile sidewalk tree + paired low sidewalk furniture (planter/bench/bin/bollard/mailbox/hydrant)
+    if (!topo.isBend && ((topo.armCount === 2 && (topo.orthoMask === 5 || topo.orthoMask === 10)) || (topo.armCount === 1 && straightAxis !== null))) {
+      const ns2 = straightAxis === 'NS' || topo.orthoMask === 5;
+      const sg = hv < 0.2 ? sgn91 : (hash01(tx, ty, 101) < 0.5 ? -1 : 1);
+      const sOff = sg * (topo.armCount === 1 ? 0.41 : spec.kRoad + (0.5 - spec.kRoad) * 0.6);
       if ((tx + ty) % 2 === 0) {
-        const al = 0.25 + hash01(tx, ty, 102) * 0.5;
-        const qx = ns2 ? tx + 0.5 + sOff : tx + al;
-        const qz = ns2 ? ty + al : ty + 0.5 + sOff;
-        const canopy = [rgb('#4f8a3c'), rgb('#6aa448'), rgb('#3f7c35')][Math.floor(hash01(tx, ty, 103) * 3)];
-        emitBroadleafTree(gSolid, qx, yAt(qx, qz) + spec.sidewalkH, qz, 0.45, canopy);
-      } else {
+        if (topo.armCount === 2) {
+          const al = 0.25 + hash01(tx, ty, 102) * 0.5;
+          const qx = ns2 ? tx + 0.5 + sOff : tx + al;
+          const qz = ns2 ? ty + al : ty + 0.5 + sOff;
+          const canopy = [rgb('#4f8a3c'), rgb('#6aa448'), rgb('#3f7c35')][Math.floor(hash01(tx, ty, 103) * 3)];
+          emitBroadleafTree(gSolid, qx, yAt(qx, qz) + spec.sidewalkH, qz, 0.45, canopy);
+        }
+        if (!hasPropBlocker && !t.tramRouteMask && hash01(tx, ty, 106) < 0.96) {
+          const oppOff = -sOff;
+          const alF = 0.28 + hash01(tx, ty, 107) * 0.52;
+          const fx = ns2 ? tx + 0.5 + oppOff : tx + alF;
+          const fz = ns2 ? ty + alF : ty + 0.5 + oppOff;
+          const fy = propYAt(fx, fz);
+          const hf = hash01(tx, ty, 108);
+          if (hf < 0.30) emitSidewalkPlanter(gSolid, fx, fy, fz, 0.04, 0.04);
+          else if (hf < 0.56) emitSidewalkBench(gSolid, fx, fy, fz, ns2);
+          else if (hf < 0.74) emitSidewalkBin(gSolid, fx, fy, fz);
+          else if (hf < 0.88) emitSidewalkBollard(gSolid, fx, fy, fz);
+          else emitSidewalkKioskOrMailbox(gSolid, fx, fy, fz, false, ns2);
+        }
+      } else if (!hasPropBlocker && !t.tramRouteMask) {
         const hv2 = hash01(tx, ty, 104);
-        const al = 0.2 + hash01(tx, ty, 105) * 0.6;
+        const al = 0.24 + hash01(tx, ty, 105) * 0.56;
         const qx = ns2 ? tx + 0.5 - sOff : tx + al;
         const qz = ns2 ? ty + al : ty + 0.5 - sOff;
-        const qy = yAt(qx, qz) + spec.sidewalkH;
-        if (hv2 < 0.3) {
+        const qy = propYAt(qx, qz);
+        if (hv2 < 0.26) {
           gSolid.cylinder(qx, qy, qz, 0.012, 0.03, rgb('#c0392b'), 6);
           gSolid.box(qx, qy + 0.03, qz, 0.014, 0.006, 0.014, rgb('#c0392b'));
-        } else if (hv2 < 0.55) {
-          gSolid.cylinder(qx, qy, qz, 0.018, 0.04, rgb('#3d4a52'), 6);
-        } else if (hv2 < 0.7) {
+        } else if (hv2 < 0.48) {
+          emitSidewalkBin(gSolid, qx, qy, qz);
+        } else if (hv2 < 0.64) {
           for (let b = 0; b < 3; b++) {
             const bx = qx + (ns2 ? 0 : (b - 1) * 0.07);
             const bz = qz + (ns2 ? (b - 1) * 0.07 : 0);
-            gSolid.cylinder(bx, qy, bz, 0.007, 0.035, rgb('#3d4a52'), 5);
+            emitSidewalkBollard(gSolid, bx, propYAt(bx, bz), bz);
           }
+        } else if (hv2 < 0.82) {
+          emitSidewalkPlanter(gSolid, qx, qy, qz, 0.04, 0.04);
+        } else if (hv2 < 0.96) {
+          emitSidewalkBench(gSolid, qx, qy, qz, ns2);
         }
+      }
+    }
+    // Corner bend street furniture on a free outer sidewalk quadrant (clear of road arms and NW lamp)
+    if (topo.armCount === 2 && topo.isBend && topo.diagMask === 0 && !t.tramRouteMask && !hasPropBlocker && hash01(tx, ty, 312) < 0.85) {
+      let cxOff = 0, czOff = 0;
+      if ((topo.orthoMask & 6) === 0) {
+        cxOff = 0.89; czOff = 0.89;
+      } else if ((topo.orthoMask & 12) === 0) {
+        cxOff = 0.11; czOff = 0.89;
+      } else if ((topo.orthoMask & 3) === 0) {
+        cxOff = 0.89; czOff = 0.11;
+      }
+      if (cxOff > 0) {
+        const px = tx + cxOff, pz = ty + czOff;
+        const py = propYAt(px, pz);
+        const hc = hash01(tx, ty, 313);
+        if (hc < 0.4) emitSidewalkPlanter(gSolid, px, py, pz, 0.04, 0.04);
+        else if (hc < 0.72) emitSidewalkBin(gSolid, px, py, pz);
+        else emitSidewalkBollard(gSolid, px, py, pz);
       }
     }
     // Sparse parked car at the kerb on straight blocks
@@ -817,6 +971,15 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       const lz = ns ? 0.16 : 0.075;
       gSolid.box(cx, cy, cz, lx, 0.035, lz, col);
       gSolid.box(cx, cy + 0.035, cz, ns ? lx * 0.9 : lx * 0.5, 0.03, ns ? lz * 0.5 : lz * 0.9, shade(col, 0.8));
+    }
+    // Intersection corner street furniture (non-lamp corner, clear of crosswalks & tram cap)
+    if (isIntersection && topo.diagMask === 0 && !t.tramRouteMask && !hasPropBlocker) {
+      const hs = hash01(tx, ty, 311);
+      const px = tx + 0.89, pz = ty + 0.89;
+      const py = propYAt(px, pz);
+      if (hs < 0.35) emitSidewalkBin(gSolid, px, py, pz);
+      else if (hs < 0.65) emitSidewalkBollard(gSolid, px, py, pz);
+      else emitSidewalkKioskOrMailbox(gSolid, px, py, pz, false, true);
     }
   } else if (style === 'one_way') {
     const dir = t.roadDir ?? (straightAxis === 'NS' ? 4 : 2);
@@ -843,7 +1006,23 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     if ((tx + ty) % 2 === 0) {
       const lx = tx + 0.89, lz = ty + 0.11;
       const ly = yAt(lx, lz) + spec.sidewalkH;
-      emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', -1, 1, ly + 0.002);
+      emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', -1, 1, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+    }
+    if (isTrueStraight && !hasPropBlocker) {
+      const sgn = hash01(tx, ty, 315) < 0.5 ? -1 : 1;
+      const sOff = sgn * (spec.kRoad + (0.5 - spec.kRoad) * 0.56);
+      const along = 0.32 + hash01(tx, ty, 316) * 0.36;
+      const px = propNS ? tx + 0.5 + sOff : tx + along;
+      const pz = propNS ? ty + along : ty + 0.5 + sOff;
+      const py = propYAt(px, pz);
+      const ho = hash01(tx, ty, 317);
+      if (ho < 0.32) emitSidewalkPlanter(gSolid, px, py, pz, 0.044, 0.044);
+      else if (ho < 0.6) {
+        emitSidewalkBench(gSolid, px, py, pz, propNS);
+        const bx = propNS ? px : tx + 0.26, bz = propNS ? ty + 0.26 : pz;
+        emitSidewalkBin(gSolid, bx, propYAt(bx, bz), bz);
+      } else if (ho < 0.82) emitSidewalkBikeRack(gMetal, px, py, pz, propNS);
+      else emitSidewalkKioskOrMailbox(gSolid, px, py, pz, ho > 0.9, propNS);
     }
   } else if (style === 'tree_avenue') {
     if (!topo.isBend) {
@@ -854,13 +1033,13 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     }
     // Curbed grassy median along straight segments
     if (straightAxis === 'NS') {
-      gSolid.box(tx + 0.5, yMid, ty + 0.5, spec.medianHalfW * 2, 0.02, 0.94, C.curb, { top: C.medianGrass });
-      emitBroadleafTree(gSolid, tx + 0.5, yMid + 0.02, ty + 0.25, 0.62, C.leaf);
-      emitBroadleafTree(gSolid, tx + 0.5, yMid + 0.02, ty + 0.75, 0.62, shade(C.leaf, 1.06));
+      gSolid.box(tx + 0.5, yMid, ty + 0.5, spec.medianHalfW * 2, 0.021, 0.94, C.curb, { top: C.medianGrass });
+      emitBroadleafTree(gSolid, tx + 0.5, yMid + 0.021, ty + 0.25, 0.62, C.leaf);
+      emitBroadleafTree(gSolid, tx + 0.5, yMid + 0.021, ty + 0.75, 0.62, shade(C.leaf, 1.06));
     } else if (straightAxis === 'EW') {
-      gSolid.box(tx + 0.5, yMid, ty + 0.5, 0.94, 0.02, spec.medianHalfW * 2, C.curb, { top: C.medianGrass });
-      emitBroadleafTree(gSolid, tx + 0.25, yMid + 0.02, ty + 0.5, 0.62, C.leaf);
-      emitBroadleafTree(gSolid, tx + 0.75, yMid + 0.02, ty + 0.5, 0.62, shade(C.leaf, 1.06));
+      gSolid.box(tx + 0.5, yMid, ty + 0.5, 0.94, 0.021, spec.medianHalfW * 2, C.curb, { top: C.medianGrass });
+      emitBroadleafTree(gSolid, tx + 0.25, yMid + 0.021, ty + 0.5, 0.62, C.leaf);
+      emitBroadleafTree(gSolid, tx + 0.75, yMid + 0.021, ty + 0.5, 0.62, shade(C.leaf, 1.06));
     }
     // Sidewalk trees on corners
     for (const [cxOff, czOff] of [
@@ -872,8 +1051,8 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       emitBroadleafTree(gSolid, lx, yAt(lx, lz) + spec.sidewalkH, lz, 0.58, shade(C.leaf, 0.94));
     }
     if ((tx + ty) % 2 === 0) {
-      const ly = yMid + 0.02;
-      emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.24, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, ly + 0.002);
+      const ly = yMid + 0.021;
+      emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.24, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225);
     }
   } else if (style === 'bus_tram') {
     if (!topo.isBend) {
@@ -902,7 +1081,24 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       // Longitudinal contact wire
       gMetal.box(tx + 0.5, wireY - 0.012, ty + 0.5, isNS ? 0.012 : 1.0, 0.009, isNS ? 1.0 : 0.012, C.catenaryMetal);
       if ((tx + ty) % 2 === 0) {
-        emitStreetLamp(ctx, p0x, yAt(p0x, p0z) + spec.sidewalkH, p0z, 0.24, 'modern', isNS ? 1 : 0, isNS ? 0 : 1, yAt(p0x, p0z) + spec.sidewalkH + 0.002);
+        const py0 = yAt(p0x, p0z) + spec.sidewalkH;
+        emitStreetLamp(ctx, p0x, py0, p0z, 0.24, 'modern', isNS ? 1 : 0, isNS ? 0 : 1, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002, true, C.catenaryMetal);
+      }
+    }
+    // Grounded transit sidewalk furniture (clear of [0.40..0.60] catenary/shelter zone; emits even with tramRouteMask)
+    if (isTrueStraight && !hasPropBlocker) {
+      const sgn = hash01(tx, ty, 320) < 0.5 ? -1 : 1;
+      const sOff = sgn * 0.425;
+      const px0 = propNS ? tx + 0.5 + sOff : tx + 0.24;
+      const pz0 = propNS ? ty + 0.24 : ty + 0.5 + sOff;
+      const hb = hash01(tx, ty, 321);
+      if (hb < 0.55) emitSidewalkBench(gSolid, px0, propYAt(px0, pz0), pz0, propNS);
+      else emitSidewalkPlanter(gSolid, px0, propYAt(px0, pz0), pz0, 0.042, 0.042);
+      if (hb < 0.75) {
+        const px1 = propNS ? tx + 0.5 - sOff : tx + 0.76;
+        const pz1 = propNS ? ty + 0.76 : ty + 0.5 - sOff;
+        if (hb < 0.4) emitSidewalkKioskOrMailbox(gSolid, px1, propYAt(px1, pz1), pz1, true, propNS);
+        else emitSidewalkBin(gSolid, px1, propYAt(px1, pz1), pz1);
       }
     }
   } else if (style === 'bike_green') {
@@ -956,14 +1152,14 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       }
     }
     if (straightAxis === 'NS') {
-      gSolid.box(tx + 0.5, yMid, ty + 0.5, spec.medianHalfW * 2, 0.02, 0.92, C.curb, { top: C.medianGrass });
+      gSolid.box(tx + 0.5, yMid, ty + 0.5, spec.medianHalfW * 2, 0.021, 0.92, C.curb, { top: C.medianGrass });
       if ((tx + ty) % 2 === 0) {
-        emitBroadleafTree(gSolid, tx + 0.5, yMid + 0.02, ty + 0.5, 0.58, C.leaf);
+        emitBroadleafTree(gSolid, tx + 0.5, yMid + 0.021, ty + 0.5, 0.58, C.leaf);
       }
     } else if (straightAxis === 'EW') {
-      gSolid.box(tx + 0.5, yMid, ty + 0.5, 0.92, 0.02, spec.medianHalfW * 2, C.curb, { top: C.medianGrass });
+      gSolid.box(tx + 0.5, yMid, ty + 0.5, 0.92, 0.021, spec.medianHalfW * 2, C.curb, { top: C.medianGrass });
       if ((tx + ty) % 2 === 0) {
-        emitBroadleafTree(gSolid, tx + 0.5, yMid + 0.02, ty + 0.5, 0.58, C.leaf);
+        emitBroadleafTree(gSolid, tx + 0.5, yMid + 0.021, ty + 0.5, 0.58, C.leaf);
       }
     }
     if (isIntersection) {
@@ -973,8 +1169,32 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       if ((topo.orthoMask & 2) !== 0) emitZebraCrosswalk(gGround, tx + 0.9, yAt(tx + 0.9, ty + 0.5) + 0.003, ty + 0.5, 1, 0, spec.kRoad * 0.88);
     }
     if ((tx + ty) % 2 === 1) {
-      const ly = yMid + 0.02;
-      emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.25, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, ly + 0.002);
+      const ly = yMid + 0.021;
+      emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.25, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225);
+    }
+    // Slim avenue sidewalk furniture inside [0.023..0.087] / [0.913..0.977] (half-width <= 0.028)
+    if (!hasPropBlocker) {
+      if (isTrueStraight) {
+        const edge = hash01(tx, ty, 324) < 0.5 ? 0.055 : 0.945;
+        const along = hash01(tx, ty, 325) < 0.5 ? 0.3 : 0.7;
+        const px = propNS ? tx + edge : tx + along;
+        const pz = propNS ? ty + along : ty + edge;
+        const py = propYAt(px, pz);
+        const ha = hash01(tx, ty, 326);
+        if (ha < 0.35) emitSidewalkPlanter(gSolid, px, py, pz, propNS ? 0.036 : 0.052, propNS ? 0.052 : 0.036);
+        else if (ha < 0.65) emitSidewalkBench(gSolid, propNS ? tx + edge : tx + 0.5, propYAt(propNS ? tx + edge : tx + 0.5, propNS ? ty + 0.5 : ty + edge), propNS ? ty + 0.5 : ty + edge, propNS);
+        else if (ha < 0.85) {
+          emitSidewalkBin(gSolid, px, py, pz);
+          const bx = propNS ? tx + edge : tx + (along < 0.5 ? 0.38 : 0.62);
+          const bz = propNS ? ty + (along < 0.5 ? 0.38 : 0.62) : ty + edge;
+          emitSidewalkBollard(gSolid, bx, propYAt(bx, bz), bz);
+        } else emitSidewalkBikeRack(gMetal, px, py, pz, propNS);
+      } else if (isIntersection && topo.diagMask === 0) {
+        const px = tx + 0.945, pz = ty + 0.945;
+        const py = propYAt(px, pz);
+        if (hash01(tx, ty, 327) < 0.5) emitSidewalkBollard(gSolid, px, py, pz);
+        else emitSidewalkBin(gSolid, px, py, pz);
+      }
     }
   } else if (style === 'highway') {
     // An overpass ramp runs over this tile: its deck carries the median and nothing may poke through it
@@ -1004,7 +1224,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       emitSlopedCurb(gSolid, [[tx + 0.94, yAt(tx + 0.94, ty), ty], [tx + 0.94, yAt(tx + 0.94, ty + 1), ty + 1]], 0, 0.044, -0.01, 0.06, C.jerseyBase, C.jerseyCap);
     }
     if ((tx + ty) % 2 === 0 && !underRamp) {
-      emitStreetLamp(ctx, tx + 0.5, yMid + 0.048, ty + 0.5, 0.28, 'highway', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, yMid + 0.004);
+      emitStreetLamp(ctx, tx + 0.5, yMid + 0.048, ty + 0.5, 0.28, 'highway', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.004);
     }
   }
 
@@ -1086,12 +1306,12 @@ export function emitRoundaboutTile(ctx: ChunkBuildContext, tx: number, ty: numbe
 
   // Central tiered stone fountain
   gSolid.cylinder(cx, baseY + 0.02, cz, 0.11, 0.035, C.stone, 12);
-  emitDisc(gGlass, cx, baseY + 0.056, cz, 0.09, 12, C.fountainWater, 0.25);
+  emitDisc(gGlass, cx, baseY + 0.056, cz, 0.09, 12, C.fountainWater, 2.25);
   gSolid.cylinder(cx, baseY + 0.05, cz, 0.028, 0.06, C.stone, 8);
   gSolid.cylinder(cx, baseY + 0.105, cz, 0.055, 0.02, C.stone, 10);
   gSolid.cylinder(cx, baseY + 0.125, cz, 0.012, 0.04, C.fountainWater);
   // Make sure emissive vertex has e > 0 by adding a subtle glowing finial orb on top
-  gEmis.box(cx, baseY + 0.165, cz, 0.022, 0.022, 0.022, C.warmLamp, { e: 0.75 });
+  gEmis.box(cx, baseY + 0.165, cz, 0.022, 0.022, 0.022, C.warmLamp, { e: 2.75 });
 }
 
 export function emitTollBoothTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
@@ -1122,7 +1342,7 @@ export function emitTollBoothTile(ctx: ChunkBuildContext, tx: number, ty: number
     gSolid.box(bx, baseY + 0.004, bz, 0.08, 0.022, 0.14, C.jerseyCap, { rotY });
     if (off !== 0) {
       gSolid.box(bx, baseY + 0.026, bz, 0.065, 0.095, 0.11, C.boothWhite, { rotY });
-      gGlass.box(bx, baseY + 0.065, bz, 0.068, 0.04, 0.07, C.glassTint, { rotY, e: 0.35 });
+      gGlass.box(bx, baseY + 0.065, bz, 0.068, 0.04, 0.07, C.glassTint, { rotY, e: 2.35 });
     }
   }
 
@@ -1168,7 +1388,6 @@ export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty:
     }
   }
 
-  const ym = yAt(tx + 0.5, ty + 0.5);
   // Planter box + tree on alternating tiles
   if ((tx + ty) % 2 === 0) {
     const px = tx + 0.24, pz = ty + 0.24;
@@ -1176,16 +1395,26 @@ export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty:
     gSolid.box(px, py, pz, 0.16, 0.03, 0.16, C.stone, { top: C.medianGrass });
     emitBroadleafTree(gSolid, px, py + 0.03, pz, 0.52, C.leaf);
   }
-  // Café umbrella + table
+  // Café umbrella + bistro table & stools
   if (hash01(tx, ty, 33) > 0.35) {
     const ux = tx + 0.72, uz = ty + 0.68;
     const uy = yAt(ux, uz);
     ctx.batches.metal.cylinder(ux, uy, uz, 0.009, 0.14, C.iron, 5);
     gSolid.dome(ux, uy + 0.11, uz, 0.095, (tx + ty) % 2 === 0 ? C.umbrellaRed : C.umbrellaBlue, 8, 2, 0.55);
+    emitSidewalkCafeSet(gSolid, ctx.batches.metal, ux, uy - 0.002, uz);
   }
-  // Bench & warm pedestrian streetlamp
+  // Odd-tile market stall / flower planter / bike rack (clear of tree at even tiles, lamp at 0.82/0.18, subway at 0.87/0.13)
+  if ((tx + ty) % 2 === 1 && !t.hasSubwayStation && !t.hasBusStop && !t.manualStopKind) {
+    const px = tx + 0.26, pz = ty + 0.26;
+    const py = yAt(px, pz) - 0.002;
+    const hp = hash01(tx, ty, 331);
+    if (hp < 0.4) emitSidewalkPlanter(gSolid, px, py, pz, 0.08, 0.05);
+    else if (hp < 0.75) emitSidewalkKioskOrMailbox(gSolid, px, py, pz, true, false);
+    else emitSidewalkBikeRack(ctx.batches.metal, px, py, pz, false);
+  }
+  // Bench & warm pedestrian streetlamp (pool sampled at lamp's own XZ so sloped tiles stay grounded)
   emitBench(gSolid, tx + 0.25, yAt(tx + 0.25, ty + 0.76), ty + 0.76, 0);
-  emitStreetLamp(ctx, tx + 0.82, yAt(tx + 0.82, ty + 0.18), ty + 0.18, 0.20, 'vintage', 0, 0, ym + 0.002);
+  emitStreetLamp(ctx, tx + 0.82, yAt(tx + 0.82, ty + 0.18), ty + 0.18, 0.20, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.002);
 
   emitRoadOverlays(ctx, tx, ty, t, 0, 0.35, 0);
 }
@@ -1206,7 +1435,7 @@ export function emitCanalTile(ctx: ChunkBuildContext, tx: number, ty: number, t:
   // Recessed visible canal water surface above land quad when elevation >= 1
   if (t.elevation > 0) {
     const wy = baseY + 0.016;
-    gGlass.quad([tx, wy, ty], [tx, wy, ty + 1], [tx + 1, wy, ty + 1], [tx + 1, wy, ty], C.canalWater, 0.08);
+    gGlass.quad([tx, wy, ty], [tx, wy, ty + 1], [tx + 1, wy, ty + 1], [tx + 1, wy, ty], C.canalWater, 2.08);
   }
 
   // Retaining walls & stone coping only on non-water-connected edges

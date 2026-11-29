@@ -212,8 +212,8 @@ export function buildDyersYard(lot: Lot): void {
   const timber = wc(P.timber);
   const H = FLOOR_H * 1.15;
   f.rbox(s, u0, v0, u1, v1, y0, H, wall);
-  // timber-framed corner posts and a rail at mid height (proud of the wall)
-  for (const pu of [u0 + 0.01, u1 - 0.01]) f.box(s, pu, y0, v1 + 0.002, 0.016, H, 0.008, timber);
+  // timber-framed corner posts and a rail at mid height (proud of the wall, clear of rbox top at y0 + H)
+  for (const pu of [u0 + 0.01, u1 - 0.01]) f.box(s, pu, y0, v1 + 0.005, 0.016, H - 0.002, 0.006, timber);
   f.face(s, 0, v1, 0, 1, u0 + 0.02, u1 - 0.02, y0 + H * 0.62, y0 + H * 0.62 + 0.008, timber, 0, 0.003);
   const doors = Math.max(2, Math.round((u1 - u0) / 0.3));
   const dw = (u1 - u0) / doors;
