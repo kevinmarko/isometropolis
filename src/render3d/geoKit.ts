@@ -41,6 +41,61 @@ export function applyGeoLod(g: THREE.BufferGeometry, far: boolean): void {
   if (g.drawRange.start !== start || g.drawRange.count !== count) g.setDrawRange(start, count);
 }
 
+/**
+ * Per-window decorrelation key for the night window on/off hash (materials3d.ts `patchEmissive`, `aWinCell`):
+ * the integer world cell of the window face's anchor, folded into one exactly-representable float. Identical
+ * windows on different tiles / hillsides then switch independently, while one window face always gets a single
+ * value (the anchor is per face, not per fragment, so a face straddling an integer x / z line is not split).
+ */
+export function windowCellKey(x: number, z: number): number {
+  return Math.floor(x) * 19 + Math.floor(z) * 31;
+}
+
+/**
+ * Fills `out` (one float per vertex) with `windowCellKey` of each face's anchor for the non-indexed triangle list
+ * in `pos`/`col`/`emis`. A face is a lone triangle or a `GeoBatch.quad` pair (tri a-b-c followed by a-c-d with the
+ * same colour and emis), so both triangles of a quad share the quad centroid as anchor. Works on the final
+ * vertex data, so it also covers triangles appended outside `tri()` (lot scaling, emis set after the fact).
+ */
+export function fillWindowCells(
+  pos: ArrayLike<number>,
+  col: ArrayLike<number>,
+  emis: ArrayLike<number> | null,
+  out: Float32Array,
+  vStart: number,
+  vCount: number
+): void {
+  const nTri = Math.floor(vCount / 3);
+  const same = (i: number, j: number): boolean => pos[i] === pos[j] && pos[i + 1] === pos[j + 1] && pos[i + 2] === pos[j + 2];
+  let t = 0;
+  while (t < nTri) {
+    const p0 = t * 9; // first float of tri t in pos
+    const v0 = t * 3;
+    let key: number;
+    let verts = 3;
+    if (t + 1 < nTri) {
+      const q0 = p0 + 9;
+      const w0 = v0 + 3;
+      const quad =
+        same(q0, p0) &&
+        same(q0 + 3, p0 + 6) &&
+        col[q0] === col[p0] && col[q0 + 1] === col[p0 + 1] && col[q0 + 2] === col[p0 + 2] &&
+        (emis === null || emis[w0] === emis[v0]);
+      if (quad) verts = 6;
+    }
+    if (verts === 6) {
+      const ax = (pos[p0] + pos[p0 + 3] + pos[p0 + 6] + pos[p0 + 15]) * 0.25;
+      const az = (pos[p0 + 2] + pos[p0 + 5] + pos[p0 + 8] + pos[p0 + 17]) * 0.25;
+      key = windowCellKey(ax, az);
+    } else {
+      key = windowCellKey((pos[p0] + pos[p0 + 3] + pos[p0 + 6]) / 3, (pos[p0 + 2] + pos[p0 + 5] + pos[p0 + 8]) / 3);
+    }
+    const o = vStart + v0;
+    for (let k = 0; k < verts; k++) out[o + k] = key;
+    t += verts / 3;
+  }
+}
+
 export class GeoBatch {
   public pos: number[] = [];
   public nor: number[] = [];
@@ -276,7 +331,11 @@ export class GeoBatch {
     this.useEmis = this.useEmis || other.useEmis;
   }
 
-  toGeometry(forceEmis = false): THREE.BufferGeometry | null {
+  /**
+   * `winCells` adds the per-face `aWinCell` attribute (see `fillWindowCells`) used by the window materials'
+   * night on/off hash; only the emissive / glass chunk batches need it.
+   */
+  toGeometry(forceEmis = false, winCells = false): THREE.BufferGeometry | null {
     const near = this.lodNear && this.lodNear.pos.length > 0 ? this.lodNear : null;
     const far = this.lodFar && this.lodFar.pos.length > 0 ? this.lodFar : null;
     const parts: GeoBatch[] = [];
@@ -294,6 +353,7 @@ export class GeoBatch {
     const norArr = new Float32Array(n);
     const colArr = new Float32Array(n);
     const emisArr = useEmis ? new Float32Array(n / 3) : null;
+    const cellArr = useEmis && winCells ? new Float32Array(n / 3) : null;
     let minX = Infinity, minY = Infinity, minZ = Infinity;
     let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     let o = 0;
@@ -313,6 +373,7 @@ export class GeoBatch {
         const vo = o / 3;
         for (let i = 0; i < b.emis.length; i++) emisArr[vo + i] = b.emis[i];
       }
+      if (cellArr) fillWindowCells(b.pos, b.col, b.emis.length === bn / 3 ? b.emis : null, cellArr, o / 3, bn / 3);
       o += bn;
     }
     const g = new THREE.BufferGeometry();
@@ -320,6 +381,7 @@ export class GeoBatch {
     g.setAttribute('normal', new THREE.BufferAttribute(norArr, 3));
     g.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
     if (emisArr) g.setAttribute('aEmis', new THREE.BufferAttribute(emisArr, 1));
+    if (cellArr) g.setAttribute('aWinCell', new THREE.BufferAttribute(cellArr, 1));
     if (near || far) {
       // Vertex ranges per LOD: near = [lodNear | core], far = [core | lodFar].
       const nNear = near ? near.pos.length / 3 : 0;
@@ -339,8 +401,8 @@ export class GeoBatch {
     return g;
   }
 
-  toMesh(material: THREE.Material, castShadow = true, receiveShadow = true, forceEmis = false): THREE.Mesh | null {
-    const g = this.toGeometry(forceEmis);
+  toMesh(material: THREE.Material, castShadow = true, receiveShadow = true, forceEmis = false, winCells = false): THREE.Mesh | null {
+    const g = this.toGeometry(forceEmis, winCells);
     if (!g) return null;
     const m = new THREE.Mesh(g, material);
     m.castShadow = castShadow;

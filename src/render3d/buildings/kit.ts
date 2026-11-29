@@ -3539,3 +3539,118 @@ export function gardenPool(f: Frame, u0: number, v0: number, u1: number, v1: num
     }
   });
 }
+
+/** Near-only grounded frontage prop (planter, cafe table, bench, bike rack, or mailbox/kiosk) in clear apron bands. */
+export function emitFrontageProp(
+  f: Frame,
+  u: number,
+  v: number,
+  y: number,
+  kind: 'planter' | 'cafe' | 'bench' | 'rack' | 'kiosk',
+  accent: RGB = P.wood
+): void {
+  detail(f, () => {
+    const s = f.b.s;
+    if (kind === 'planter') {
+      f.box(s, u, y, v, 0.042, 0.013, 0.018, accent);
+      f.box(s, u, y + 0.013, v, 0.034, 0.009, 0.013, P.hedge);
+    } else if (kind === 'cafe') {
+      f.box(s, u, y, v, 0.024, 0.017, 0.022, P.woodLight);
+      f.box(s, u - 0.018, y, v, 0.01, 0.01, 0.01, P.wood);
+      f.box(s, u + 0.018, y, v, 0.01, 0.01, 0.01, P.wood);
+    } else if (kind === 'bench') {
+      f.box(s, u, y, v, 0.05, 0.012, 0.016, accent);
+    } else if (kind === 'rack') {
+      f.box(f.b.m, u, y, v, 0.048, 0.003, 0.016, P.steelDark);
+      for (const du of [-0.016, 0, 0.016]) {
+        f.box(f.b.m, u + du, y + 0.003, v, 0.004, 0.014, 0.014, P.steelDark);
+      }
+    } else {
+      f.box(s, u, y, v, 0.024, 0.032, 0.018, rgb('#2a4a8c'), { top: shade(rgb('#2a4a8c'), 1.15) });
+    }
+  });
+}
+
+export function barrelRibU(
+  f: Frame,
+  bat: GeoBatch,
+  u0: number,
+  u1: number,
+  v0: number,
+  v1: number,
+  y: number,
+  rise: number,
+  col: RGB,
+  seg = 10,
+  outOff = 0.007,
+  inOff = -0.002
+): void {
+  const vm = (v0 + v1) / 2, rv = (v1 - v0) / 2;
+  const pt = (i: number): [number, number] => {
+    const a = (i / seg) * Math.PI;
+    return [vm + Math.cos(a) * rv, y + Math.sin(a) * rise];
+  };
+  const sideCol = shade(col, 0.88);
+  const miter = outOff * Math.tan(Math.PI / (2 * seg));
+  for (let i = 0; i < seg; i++) {
+    const [va, ya] = pt(i), [vb, yb] = pt(i + 1);
+    const dv = vb - va, dy = yb - ya;
+    const len = Math.hypot(dv, dy) || 1;
+    const nv = dy / len, ny = -dv / len;
+    const tv = dv / len, ty = dy / len;
+    const extA = i === 0 ? 0 : miter, extB = i === seg - 1 ? 0 : miter;
+    const vaE = va - tv * extA, yaE = ya - ty * extA;
+    const vbE = vb + tv * extB, ybE = yb + ty * extB;
+    const vao = vaE + nv * outOff, yao = yaE + ny * outOff;
+    const vbo = vbE + nv * outOff, ybo = ybE + ny * outOff;
+    const vai = vaE + nv * inOff, yai = yaE + ny * inOff;
+    const vbi = vbE + nv * inOff, ybi = ybE + ny * inOff;
+    f.quad(bat, [u0, yao, vao], [u1, yao, vao], [u1, ybo, vbo], [u0, ybo, vbo], col);
+    f.quad(bat, [u1, yai, vai], [u1, ybi, vbi], [u1, ybo, vbo], [u1, yao, vao], sideCol);
+    f.quad(bat, [u0, yao, vao], [u0, ybo, vbo], [u0, ybi, vbi], [u0, yai, vai], sideCol);
+    if (i === 0) f.quad(bat, [u0, yai, vai], [u1, yai, vai], [u1, yao, vao], [u0, yao, vao], sideCol);
+    if (i === seg - 1) f.quad(bat, [u1, ybi, vbi], [u0, ybi, vbi], [u0, ybo, vbo], [u1, ybo, vbo], sideCol);
+  }
+}
+
+export function barrelRibV(
+  f: Frame,
+  bat: GeoBatch,
+  u0: number,
+  u1: number,
+  v0: number,
+  v1: number,
+  y: number,
+  rise: number,
+  col: RGB,
+  seg = 10,
+  outOff = 0.007,
+  inOff = -0.002
+): void {
+  const um = (u0 + u1) / 2, ru = (u1 - u0) / 2;
+  const pt = (i: number): [number, number] => {
+    const a = (i / seg) * Math.PI;
+    return [um + Math.cos(a) * ru, y + Math.sin(a) * rise];
+  };
+  const sideCol = shade(col, 0.88);
+  const miter = outOff * Math.tan(Math.PI / (2 * seg));
+  for (let i = 0; i < seg; i++) {
+    const [ua, ya] = pt(i), [ub, yb] = pt(i + 1);
+    const du = ub - ua, dy = yb - ya;
+    const len = Math.hypot(du, dy) || 1;
+    const nu = dy / len, ny = -du / len;
+    const tu = du / len, ty = dy / len;
+    const extA = i === 0 ? 0 : miter, extB = i === seg - 1 ? 0 : miter;
+    const uaE = ua - tu * extA, yaE = ya - ty * extA;
+    const ubE = ub + tu * extB, ybE = yb + ty * extB;
+    const uao = uaE + nu * outOff, yao = yaE + ny * outOff;
+    const ubo = ubE + nu * outOff, ybo = ybE + ny * outOff;
+    const uai = uaE + nu * inOff, yai = yaE + ny * inOff;
+    const ubi = ubE + nu * inOff, ybi = ybE + ny * inOff;
+    f.quad(bat, [uao, yao, v1], [uao, yao, v0], [ubo, ybo, v0], [ubo, ybo, v1], col);
+    f.quad(bat, [uai, yai, v1], [uao, yao, v1], [ubo, ybo, v1], [ubi, ybi, v1], sideCol);
+    f.quad(bat, [uao, yao, v0], [uai, yai, v0], [ubi, ybi, v0], [ubo, ybo, v0], sideCol);
+    if (i === 0) f.quad(bat, [uai, yai, v1], [uai, yai, v0], [uao, yao, v0], [uao, yao, v1], sideCol);
+    if (i === seg - 1) f.quad(bat, [ubi, ybi, v0], [ubi, ybi, v1], [ubo, ybo, v1], [ubo, ybo, v0], sideCol);
+  }
+}

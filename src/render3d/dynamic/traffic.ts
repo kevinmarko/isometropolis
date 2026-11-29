@@ -3,7 +3,6 @@
  * simulation & emission for DynamicLayer3D. Zero per-frame heap allocations in update().
  */
 import { CardinalDir8, MAP_SIZE, Tile } from '../../types.ts';
-import { getMultiTileSize } from '../../sim/constants.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { HIGHWAY_DECK_H, hash01 } from '../coords3d.ts';
@@ -138,17 +137,20 @@ export class TrafficManager {
     this.streams.length = 0;
     this.agents.length = 0;
 
+    // Per elevated 4x4 interchange (keyed by origin): flyover axis taken from getCloverleafPaths (the origin tile's
+    // direction) and whether a core highway adjoins its flyover columns/rows. Filled in step 1; only interchanges whose
+    // corridor continues take part in the step-2 corridor walk (isolated ones get the standalone fallback streams).
+    const interchangeInfo = new Map<number, { ns: boolean; continues: boolean }>();
+
     // Helper for 4x4 elevated interchanges: maps the two central flyover carriageway columns/rows to their directional
     // CardinalDir8 (e.g. col ox+1 = SB 4, col ox+2 = NB 0) so highway corridors walk straight through without popping.
     const interchangeFlyoverDir = (t: Tile | undefined, tx: number, ty: number): CardinalDir8 | undefined => {
-      if (!t || t.structure !== 'highway_interchange' || t.elevatedDeck?.atGrade) return undefined;
-      const sz = getMultiTileSize(t);
-      if (sz.w < 4 || sz.h < 4) return undefined;
+      if (!t || t.structure !== 'highway_interchange') return undefined;
       const ox = t.multiTileOrigin?.x ?? tx;
       const oy = t.multiTileOrigin?.y ?? ty;
-      const d = (t.elevatedDeck?.roadDir ?? t.roadDir ?? 4) as CardinalDir8;
-      const isNS = d === 0 || d === 4;
-      if (isNS) {
+      const info = interchangeInfo.get(oy * MAP_SIZE + ox);
+      if (!info || !info.continues) return undefined;
+      if (info.ns) {
         if (tx === ox + 1) return 4;
         if (tx === ox + 2) return 0;
         return undefined;
@@ -228,6 +230,8 @@ export class TrafficManager {
                 isCoreHwyTile(ox - 1, oy + 2) ||
                 isCoreHwyTile(ox + cp.w, oy + 1) ||
                 isCoreHwyTile(ox + cp.w, oy + 2));
+
+          interchangeInfo.set(oy * MAP_SIZE + ox, { ns: cp.upperAxis === 'NS', continues: corridorContinues });
 
           if (!corridorContinues) {
             if (cp.upperAxis === 'NS') {

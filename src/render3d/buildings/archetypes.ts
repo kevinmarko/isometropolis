@@ -62,6 +62,7 @@ import {
   decoCrown,
   gardenPool,
   lawn,
+  emitFrontageProp,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
 
@@ -76,36 +77,6 @@ const CW_FIN = rgb('#d9dfe3');
 const CW_STEEL = rgb('#4b545c');
 const DARK_GLASS = rgb('#2e3a44');
 
-/** Near-only grounded frontage prop (planter, cafe table, bench, bike rack, or mailbox/kiosk) in clear apron bands. */
-function emitFrontageProp(
-  f: Frame,
-  u: number,
-  v: number,
-  y: number,
-  kind: 'planter' | 'cafe' | 'bench' | 'rack' | 'kiosk',
-  accent: RGB = P.wood
-): void {
-  detail(f, () => {
-    const s = f.b.s;
-    if (kind === 'planter') {
-      f.box(s, u, y, v, 0.042, 0.013, 0.018, accent);
-      f.box(s, u, y + 0.013, v, 0.034, 0.009, 0.013, P.hedge);
-    } else if (kind === 'cafe') {
-      f.box(s, u, y, v, 0.024, 0.017, 0.022, P.woodLight);
-      f.box(s, u - 0.018, y, v, 0.01, 0.01, 0.01, P.wood);
-      f.box(s, u + 0.018, y, v, 0.01, 0.01, 0.01, P.wood);
-    } else if (kind === 'bench') {
-      f.box(s, u, y, v, 0.05, 0.012, 0.016, accent);
-    } else if (kind === 'rack') {
-      f.box(f.b.m, u, y, v, 0.048, 0.003, 0.016, P.steelDark);
-      for (const du of [-0.016, 0, 0.016]) {
-        f.box(f.b.m, u + du, y + 0.003, v, 0.004, 0.014, 0.014, P.steelDark);
-      }
-    } else {
-      f.box(s, u, y, v, 0.024, 0.032, 0.018, rgb('#2a4a8c'), { top: shade(rgb('#2a4a8c'), 1.15) });
-    }
-  });
-}
 
 /** One curtain-wall volume: spandrel core, near-full-height glass panes, metal fins. Returns top y. */
 function curtainVolume(

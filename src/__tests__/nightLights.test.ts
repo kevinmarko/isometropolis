@@ -15,7 +15,7 @@ import {
 import { MAP_SIZE, Tile } from '../types.ts';
 import { getNightModifiers } from '../sim/seasons.ts';
 import type { ChunkBuildContext } from '../render3d/chunkTypes.ts';
-import { GeoBatch } from '../render3d/geoKit.ts';
+import { GeoBatch, windowCellKey } from '../render3d/geoKit.ts';
 import { Frame, rowYs, windowRows } from '../render3d/buildings/kit.ts';
 import {
   emitCanalTile,
@@ -43,14 +43,16 @@ describe('night window schedule', () => {
     expect(windowOffFraction(2, true)).toBeGreaterThan(0.85);
     expect(windowOffFraction(7, true)).toBeLessThan(0.05);
   });
-  it('patches the shader with the schedule (no extra vertex attributes)', () => {
+  it('patches the shader with the schedule (aEmis + per-face aWinCell only)', () => {
     for (const mat of [getEmissiveMaterial(), getGlassMaterial()]) {
       const shader = { uniforms: {} as Record<string, unknown>, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\nvec3 totalEmissiveRadiance = emissive;' };
       (mat.onBeforeCompile as unknown as (s: typeof shader, r: THREE.WebGLRenderer) => void)(shader, null as never);
       expect(shader.uniforms.uHour).toBeDefined();
       expect(shader.fragmentShader).toContain('winOffFrac');
-      expect(shader.vertexShader).toContain('vWPos');
-      expect(shader.vertexShader.match(/attribute /g)?.length).toBe(1);
+      expect(shader.vertexShader).toContain('flat varying float vWPosCell');
+      expect(shader.fragmentShader).toContain('flat varying float vWPosCell');
+      expect(shader.fragmentShader).not.toMatch(/\bvWPos\b/);
+      expect(shader.vertexShader.match(/attribute /g)?.length).toBe(2);
     }
   });
 });
@@ -487,10 +489,10 @@ function sstepJs(edge0: number, edge1: number, x: number): number {
 }
 
 describe('M4 emissive shader bands, infra isolation, window schedule & dynamic vehicles', () => {
-  it('keeps single vertex attribute (count === 1), avoids raw vWPos.y before winOffFrac, and hashes XZ in hq', () => {
+  it('keeps two vertex attributes (aEmis + per-face aWinCell), avoids raw vWPos.y before winOffFrac, and hashes the XZ cell in hq', () => {
     for (const mat of [getEmissiveMaterial(), getGlassMaterial()]) {
       const shader = compilePatchEmissive(mat);
-      expect(shader.vertexShader.match(/attribute /g)?.length).toBe(1);
+      expect(shader.vertexShader.match(/attribute /g)?.length).toBe(2);
 
       const runtime = shader.fragmentShader.slice(shader.fragmentShader.indexOf('vec3 totalEmissiveRadiance = emissive;'));
       const winMatch = runtime.match(/winOffFrac\s*\([^;]+;/);
@@ -499,8 +501,8 @@ describe('M4 emissive shader bands, infra isolation, window schedule & dynamic v
       expect(/\bvWPos\.(?:[xz]*y)\b|\bvWPos\s*\[\s*1\s*\]/.test(scheduleBlock)).toBe(false);
 
       const hqLine = runtime.match(/vec2\s+hq\s*=[^;]+;/)?.[0] ?? '';
-      expect(hqLine).toContain('vWPos.x');
-      expect(hqLine).toContain('vWPos.z');
+      expect(hqLine).toContain('vWPosCell');
+      expect(hqLine).not.toMatch(/\bvWPos\b/);
     }
   });
 
@@ -672,31 +674,32 @@ describe('M4 emissive shader bands, infra isolation, window schedule & dynamic v
     }
   });
 
-  it('quantizes hq to tile-level floor(vWPos.x) and floor(vWPos.z) so intra-tile panes do not split mid-quad', () => {
+  it('quantizes hq to the per-face tile cell (flat vWPosCell) so panes never split mid-quad, even across x/z lines', () => {
     for (const mat of [getEmissiveMaterial(), getGlassMaterial()]) {
       const shader = compilePatchEmissive(mat);
       const runtime = shader.fragmentShader.slice(shader.fragmentShader.indexOf('vec3 totalEmissiveRadiance = emissive;'));
       const hqLine = runtime.match(/vec2\s+hq\s*=[^;]+;/)?.[0] ?? '';
-      expect(hqLine).toMatch(/floor\(\s*vWPos\.x\s*\)/);
-      expect(hqLine).toMatch(/floor\(\s*vWPos\.z\s*\)/);
+      expect(hqLine).toContain('vWPosCell');
+      expect(shader.fragmentShader).toContain('flat varying float vWPosCell');
 
       const vecMatch = hqLine.match(/vec2\s*\((.+)\)\s*;/);
       expect(vecMatch).not.toBeNull();
       const exprBody = vecMatch![1];
+      // (wx, wz): the window face's anchor; vWPosCell is constant over the face (geoKit fillWindowCells).
       const evalHq = (wx: number, wz: number): [number, number] => {
         const floor = Math.floor;
         const dot = (a: [number, number, number], b: [number, number, number]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         const vec2 = (x: number, y: number): [number, number] => [x, y];
         const vec3 = (x: number, y: number, z: number): [number, number, number] => [x, y, z];
-        const vWPos = { x: wx, y: 0.5, z: wz };
+        const vWPosCell = windowCellKey(wx, wz);
         const vColor = { rgb: [0.8, 0.7, 0.5] as [number, number, number] };
         const baseE = 0.6;
-        return Function('floor', 'dot', 'vec2', 'vec3', 'vWPos', 'vColor', 'baseE', `return vec2(${exprBody});`)(
+        return Function('floor', 'dot', 'vec2', 'vec3', 'vWPosCell', 'vColor', 'baseE', `return vec2(${exprBody});`)(
           floor,
           dot,
           vec2,
           vec3,
-          vWPos,
+          vWPosCell,
           vColor,
           baseE
         ) as [number, number];

@@ -211,6 +211,27 @@ function check(label: string, r: Built, expectGeometry = true, strict = false): 
   expect(coplanarHits(bats, strict ? COPLANAR_STRICT : COPLANAR_LOOSE), `${label}: coplanar z-fighting`).toBe(0);
 }
 
+/**
+ * Whole-build bounds check: scans every vertex with a plain loop and asserts once. (Per-vertex expect() calls cost
+ * millions of assertions across the sweeps and timed the file out.) Ranges are inclusive; pass minY = -Infinity to skip.
+ */
+function expectInBounds(label: string, bats: GeoBatch[], x0: number, x1: number, z0: number, z1: number, minY = -0.005): void {
+  let bad = '';
+  for (const bat of bats) {
+    const pos = bat.pos;
+    for (let i = 0; i < pos.length; i += 3) {
+      const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+      if (!(x >= x0)) { bad = `x=${x} < minX ${x0}`; break; }
+      if (!(x <= x1)) { bad = `x=${x} > maxX ${x1}`; break; }
+      if (!(z >= z0)) { bad = `z=${z} < minZ ${z0}`; break; }
+      if (!(z <= z1)) { bad = `z=${z} > maxZ ${z1}`; break; }
+      if (!(y >= minY)) { bad = `y=${y} < minY ${minY}`; break; }
+    }
+    if (bad) break;
+  }
+  expect(bad, `${label}: vertex out of bounds`).toBe('');
+}
+
 function maxEmis(r: Built): number {
   let m = 0;
   for (const bat of [r.b.s, r.b.e, r.b.g, r.b.m]) for (const e of bat.emis) m = Math.max(m, e);
@@ -322,15 +343,7 @@ describe('AD5 building variety', () => {
         const r = build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false) });
         check(`${name} seed=${seed}`, r);
         // bounds (same tolerances as graphicsMeshAndCache): within the lot +-0.02, never below ground
-        for (const bat of [r.b.s, r.b.e, r.b.g, r.b.m]) {
-          for (let i = 0; i < bat.pos.length; i += 3) {
-            expect(bat.pos[i], `${name} minX`).toBeGreaterThanOrEqual(tx - 0.02);
-            expect(bat.pos[i], `${name} maxX`).toBeLessThanOrEqual(tx + size + 0.02);
-            expect(bat.pos[i + 2], `${name} minZ`).toBeGreaterThanOrEqual(ty - 0.02);
-            expect(bat.pos[i + 2], `${name} maxZ`).toBeLessThanOrEqual(ty + size + 0.02);
-            expect(bat.pos[i + 1], `${name} minY`).toBeGreaterThanOrEqual(-0.005);
-          }
-        }
+        expectInBounds(name, [r.b.s, r.b.e, r.b.g, r.b.m], tx - 0.02, tx + size + 0.02, ty - 0.02, ty + size + 0.02);
         expect(maxEmis(build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false), lit: 0 })), `${name} dark`).toBe(0);
         expect(maxEmis(build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false), abandoned: true })), `${name} abandoned`).toBe(0);
         expect(maxEmis(build(fn, { seed, tx, ty, w: size, h: size, tiles: streetTiles(false), lit: 0.75 })), `${name} powered`).toBeGreaterThanOrEqual(0.9);
@@ -360,15 +373,7 @@ describe('AD5 building variety', () => {
           const o = { seed, tx, ty, w, h, tiles: streetTiles(corner), district, level: 1 + (seed % 3), density: 1 + (seed % 2) };
           const r = build(fn, o);
           check(`${name} ${w}x${h} corner=${corner} seed=${seed}`, r);
-          for (const bat of [r.b.s, r.b.e, r.b.g, r.b.m]) {
-            for (let i = 0; i < bat.pos.length; i += 3) {
-              expect(bat.pos[i], `${name} ${w}x${h} minX`).toBeGreaterThanOrEqual(tx - 0.02);
-              expect(bat.pos[i], `${name} ${w}x${h} maxX`).toBeLessThanOrEqual(tx + w + 0.02);
-              expect(bat.pos[i + 2], `${name} ${w}x${h} minZ`).toBeGreaterThanOrEqual(ty - 0.02);
-              expect(bat.pos[i + 2], `${name} ${w}x${h} maxZ`).toBeLessThanOrEqual(ty + h + 0.02);
-              expect(bat.pos[i + 1], `${name} minY`).toBeGreaterThanOrEqual(-0.005);
-            }
-          }
+          expectInBounds(`${name} ${w}x${h} corner=${corner} seed=${seed}`, [r.b.s, r.b.e, r.b.g, r.b.m], tx - 0.02, tx + w + 0.02, ty - 0.02, ty + h + 0.02);
           expect(maxEmis(build(fn, { ...o, lit: 0 })), `${name} seed=${seed} dark`).toBe(0);
           expect(maxEmis(build(fn, { ...o, abandoned: true })), `${name} seed=${seed} abandoned`).toBe(0);
           best = Math.max(best, maxEmis(build(fn, { ...o, lit: 0.75 })));
@@ -396,14 +401,7 @@ describe('AD5 building variety', () => {
         const tx = 4, ty = 3;
         const r = build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, district, tx, ty, tiles: streetTiles(seed % 2 === 1), level: 1 + (seed % 3) });
         check(`${st} ${style} era=${era} seed=${seed}`, r);
-        for (const bat of [r.b.s, r.b.e, r.b.g, r.b.m]) {
-          for (let i = 0; i < bat.pos.length; i += 3) {
-            expect(bat.pos[i], `${st} seed=${seed} x`).toBeGreaterThanOrEqual(tx - 0.02);
-            expect(bat.pos[i], `${st} seed=${seed} x`).toBeLessThanOrEqual(tx + 1.02);
-            expect(bat.pos[i + 2], `${st} seed=${seed} z`).toBeGreaterThanOrEqual(ty - 0.02);
-            expect(bat.pos[i + 2], `${st} seed=${seed} z`).toBeLessThanOrEqual(ty + 1.02);
-          }
-        }
+        expectInBounds(`${st} ${style} era=${era} seed=${seed}`, [r.b.s, r.b.e, r.b.g, r.b.m], tx - 0.02, tx + 1.02, ty - 0.02, ty + 1.02, -Infinity);
         expect(maxEmis(build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, district, tx, ty, tiles: streetTiles(true), lit: 0 })), `${st} seed=${seed} dark`).toBe(0);
         sigs.add(`${Math.round((r.b.s.pos.length + r.b.e.pos.length + r.b.g.pos.length + r.b.m.pos.length) / 9 / 25)}`);
       }
@@ -450,15 +448,7 @@ describe('AD5 building variety', () => {
               const o = { st, seed, era, style, w, h, tx, ty, rot, tiles, level: 1 + (seed % 3) };
               const r = build(INDUSTRIAL_BUILDERS[st], o);
               check(`M1 ${st} era=${era} ${w}x${h} rot=${rot} seed=${seed}`, r, true, strict);
-              for (const bat of [r.b.s, r.b.e, r.b.g, r.b.m]) {
-                for (let i = 0; i < bat.pos.length; i += 3) {
-                  expect(bat.pos[i], `${st} x`).toBeGreaterThanOrEqual(tx - 0.02);
-                  expect(bat.pos[i], `${st} x`).toBeLessThanOrEqual(tx + w + 0.02);
-                  expect(bat.pos[i + 2], `${st} z`).toBeGreaterThanOrEqual(ty - 0.02);
-                  expect(bat.pos[i + 2], `${st} z`).toBeLessThanOrEqual(ty + h + 0.02);
-                  expect(bat.pos[i + 1], `${st} y`).toBeGreaterThanOrEqual(-0.005);
-                }
-              }
+              expectInBounds(`M1 ${st} era=${era} ${w}x${h} rot=${rot} seed=${seed}`, [r.b.s, r.b.e, r.b.g, r.b.m], tx - 0.02, tx + w + 0.02, ty - 0.02, ty + h + 0.02);
               if (seed === 0 && rot === 0) {
                 expect(maxEmis(build(INDUSTRIAL_BUILDERS[st], { ...o, lit: 0 })), `${st} dark`).toBe(0);
                 expect(maxEmis(build(INDUSTRIAL_BUILDERS[st], { ...o, abandoned: true, lit: 0.75 })), `${st} abandoned`).toBe(0);
@@ -756,15 +746,7 @@ describe('AD5 building variety', () => {
               });
               const bats = [b.s, b.e, b.g, b.m];
               expect(coplanarHits(bats, COPLANAR_STRICT), `roofClutter era=${era} ${use} ${style} rot=${rot}`).toBe(0);
-              for (const bat of bats) {
-                for (let i = 0; i < bat.pos.length; i += 3) {
-                  expect(bat.pos[i]).toBeGreaterThanOrEqual(5 - 0.02);
-                  expect(bat.pos[i]).toBeLessThanOrEqual(6 + 0.02);
-                  expect(bat.pos[i + 2]).toBeGreaterThanOrEqual(5 - 0.02);
-                  expect(bat.pos[i + 2]).toBeLessThanOrEqual(6 + 0.02);
-                  expect(bat.pos[i + 1]).toBeGreaterThanOrEqual(-0.005);
-                }
-              }
+              expectInBounds(`roofClutter era=${era} ${use} ${style} rot=${rot}`, bats, 5 - 0.02, 6 + 0.02, 5 - 0.02, 6 + 0.02);
               if (lit === 0 || boarded) {
                 expect(maxEmis({ b }), `roofClutter dark era=${era} ${use} ${style}`).toBe(0);
               } else {
@@ -1079,15 +1061,7 @@ describe('AD5 building variety', () => {
       for (const seed of [0, 1, 2, 3]) {
         const r = build(fn, { st, seed, style: 'brick', era: 4, tiles: cornerTiles, level: 3, density: 3 });
         check(`M2 frontage ${name} seed=${seed}`, r, true, strict);
-        for (const bat of [r.b.s, r.b.e, r.b.g, r.b.m]) {
-          for (let i = 0; i < bat.pos.length; i += 3) {
-            expect(bat.pos[i]).toBeGreaterThanOrEqual(5 - 0.02);
-            expect(bat.pos[i]).toBeLessThanOrEqual(6 + 0.02);
-            expect(bat.pos[i + 2]).toBeGreaterThanOrEqual(5 - 0.02);
-            expect(bat.pos[i + 2]).toBeLessThanOrEqual(6 + 0.02);
-            expect(bat.pos[i + 1]).toBeGreaterThanOrEqual(-0.005);
-          }
-        }
+        expectInBounds(`M2 frontage ${name} seed=${seed}`, [r.b.s, r.b.e, r.b.g, r.b.m], 5 - 0.02, 6 + 0.02, 5 - 0.02, 6 + 0.02);
         expect(maxEmis(build(fn, { st, seed, style: 'brick', era: 4, tiles: cornerTiles, level: 3, lit: 0 }))).toBe(0);
         expect(maxEmis(build(fn, { st, seed, style: 'brick', era: 4, tiles: cornerTiles, level: 3, abandoned: true, lit: 0.75 }))).toBe(0);
         expect(maxEmis(build(fn, { st, seed, style: 'brick', era: 4, tiles: cornerTiles, level: 3, damaged: true, lit: 0.2 }))).toBe(0);

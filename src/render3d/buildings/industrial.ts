@@ -2,14 +2,12 @@
  * Industrial, resource, utility & infrastructure 3D generators (17 types).
  */
 import type { Tile } from '../../types.ts';
-import type { GeoBatch } from '../geoKit.ts';
 import { harbourCrane, marinaPontoons } from './archetypes.ts';
 import { ROAD_LIFT, tileCornerHeights } from '../coords3d.ts';
 import {
   detail,
   ELEV_UNIT,
   FLOOR_H,
-  Frame,
   Lot,
   P,
   RGB,
@@ -40,6 +38,8 @@ import {
   windowedBlock,
   windowRows,
   windowsAround,
+  barrelRibU,
+  barrelRibV,
 } from './kit.ts';
 import {
   archFace,
@@ -91,89 +91,6 @@ const COAL_DARK = rgb('#2d3138');
 const WARM_LANTERN = rgb('#fde68a');
 const FORGE_EMBER = rgb('#ea580c');
 
-function barrelRibU(
-  f: Frame,
-  bat: GeoBatch,
-  u0: number,
-  u1: number,
-  v0: number,
-  v1: number,
-  y: number,
-  rise: number,
-  col: RGB,
-  seg = 10,
-  outOff = 0.007,
-  inOff = -0.002
-): void {
-  const vm = (v0 + v1) / 2, rv = (v1 - v0) / 2;
-  const pt = (i: number): [number, number] => {
-    const a = (i / seg) * Math.PI;
-    return [vm + Math.cos(a) * rv, y + Math.sin(a) * rise];
-  };
-  const sideCol = shade(col, 0.88);
-  const miter = outOff * Math.tan(Math.PI / (2 * seg));
-  for (let i = 0; i < seg; i++) {
-    const [va, ya] = pt(i), [vb, yb] = pt(i + 1);
-    const dv = vb - va, dy = yb - ya;
-    const len = Math.hypot(dv, dy) || 1;
-    const nv = dy / len, ny = -dv / len;
-    const tv = dv / len, ty = dy / len;
-    const extA = i === 0 ? 0 : miter, extB = i === seg - 1 ? 0 : miter;
-    const vaE = va - tv * extA, yaE = ya - ty * extA;
-    const vbE = vb + tv * extB, ybE = yb + ty * extB;
-    const vao = vaE + nv * outOff, yao = yaE + ny * outOff;
-    const vbo = vbE + nv * outOff, ybo = ybE + ny * outOff;
-    const vai = vaE + nv * inOff, yai = yaE + ny * inOff;
-    const vbi = vbE + nv * inOff, ybi = ybE + ny * inOff;
-    f.quad(bat, [u0, yao, vao], [u1, yao, vao], [u1, ybo, vbo], [u0, ybo, vbo], col);
-    f.quad(bat, [u1, yai, vai], [u1, ybi, vbi], [u1, ybo, vbo], [u1, yao, vao], sideCol);
-    f.quad(bat, [u0, yao, vao], [u0, ybo, vbo], [u0, ybi, vbi], [u0, yai, vai], sideCol);
-    if (i === 0) f.quad(bat, [u0, yai, vai], [u1, yai, vai], [u1, yao, vao], [u0, yao, vao], sideCol);
-    if (i === seg - 1) f.quad(bat, [u1, ybi, vbi], [u0, ybi, vbi], [u0, ybo, vbo], [u1, ybo, vbo], sideCol);
-  }
-}
-
-function barrelRibV(
-  f: Frame,
-  bat: GeoBatch,
-  u0: number,
-  u1: number,
-  v0: number,
-  v1: number,
-  y: number,
-  rise: number,
-  col: RGB,
-  seg = 10,
-  outOff = 0.007,
-  inOff = -0.002
-): void {
-  const um = (u0 + u1) / 2, ru = (u1 - u0) / 2;
-  const pt = (i: number): [number, number] => {
-    const a = (i / seg) * Math.PI;
-    return [um + Math.cos(a) * ru, y + Math.sin(a) * rise];
-  };
-  const sideCol = shade(col, 0.88);
-  const miter = outOff * Math.tan(Math.PI / (2 * seg));
-  for (let i = 0; i < seg; i++) {
-    const [ua, ya] = pt(i), [ub, yb] = pt(i + 1);
-    const du = ub - ua, dy = yb - ya;
-    const len = Math.hypot(du, dy) || 1;
-    const nu = dy / len, ny = -du / len;
-    const tu = du / len, ty = dy / len;
-    const extA = i === 0 ? 0 : miter, extB = i === seg - 1 ? 0 : miter;
-    const uaE = ua - tu * extA, yaE = ya - ty * extA;
-    const ubE = ub + tu * extB, ybE = yb + ty * extB;
-    const uao = uaE + nu * outOff, yao = yaE + ny * outOff;
-    const ubo = ubE + nu * outOff, ybo = ybE + ny * outOff;
-    const uai = uaE + nu * inOff, yai = yaE + ny * inOff;
-    const ubi = ubE + nu * inOff, ybi = ybE + ny * inOff;
-    f.quad(bat, [uao, yao, v1], [uao, yao, v0], [ubo, ybo, v0], [ubo, ybo, v1], col);
-    f.quad(bat, [uai, yai, v1], [uao, yao, v1], [ubo, ybo, v1], [ubi, ybi, v1], sideCol);
-    f.quad(bat, [uao, yao, v0], [uai, yai, v0], [ubi, ybi, v0], [ubo, ybo, v0], sideCol);
-    if (i === 0) f.quad(bat, [uai, yai, v1], [uai, yai, v0], [uao, yao, v0], [uao, yao, v1], sideCol);
-    if (i === seg - 1) f.quad(bat, [ubi, ybi, v0], [ubi, ybi, v1], [ubo, ybo, v1], [ubo, ybo, v0], sideCol);
-  }
-}
 
 const GATE_ROADS = new Set<string>([
   'road',
