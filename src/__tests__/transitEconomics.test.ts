@@ -291,7 +291,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
     expect(world.cycleTransitLineSchedule(line.id)).toBe('all_day');
   });
 
-  it('flags overcrowded lines at peakLoadPct >= 90 and clears overcrowding when fleetSize increases', () => {
+  it('flags overcrowded lines at peakLoadPct >= 90 from trip ridership and clears overcrowding when fleetSize increases', () => {
     const world = new WorldState();
     world.infiniteMana = true;
     world.dayTime = 0.28; // Morning rush
@@ -314,10 +314,17 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
       fleetSize: 1,
     })!;
 
+    // Phase 2: load comes from the commute trips the solver assigns (tripRiders). A single bus on this long route runs
+    // every ~22 minutes, so few commuters choose it; crowding is what happens when more trips board than it carries.
     const crowdedState = world.transitLines.find((l) => l.id === line.id)!;
-    expect(crowdedState.peakLoadPct!).toBeGreaterThanOrEqual(90);
-    expect(crowdedState.overcrowded).toBe(true);
-    expect(civ.commuteStats!.overcrowdedLineCount).toBeGreaterThanOrEqual(1);
+    expect(crowdedState.tripRiders).toBeDefined();
+    const ctx = { tiles: world.tiles, dayTime: world.dayTime };
+    const crowdedEcon = evaluateTransitLineEconomics({ ...crowdedState, tripRiders: 300 }, ctx);
+    expect(crowdedEcon.peakLoadPct).toBeGreaterThanOrEqual(90);
+    expect(crowdedEcon.overcrowded).toBe(true);
+    const relievedEcon = evaluateTransitLineEconomics({ ...crowdedState, tripRiders: 300, fleetSize: 5 }, ctx);
+    expect(relievedEcon.peakLoadPct).toBeLessThan(90);
+    expect(relievedEcon.overcrowded).toBe(false);
     const crowdedHeadway = crowdedState.headwayMin!;
     const crowdedBusShare = civ.commuteStats!.modeSplitPct.bus;
     const crowdedRidership = civ.commuteStats!.transitRidership;

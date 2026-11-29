@@ -282,7 +282,11 @@ export function autoFleetSize(line: TransitLine): number {
   const rushLoad = schedule === 'rush_express' ? 1.12 : 1.25;
   for (let f = 1; f < MAX_TRANSIT_FLEET; f++) {
     const induced = 1 + Math.min(0.36, (f - 1) * 0.08);
-    const demand = Math.max(1, Math.round(line.riders * induced * fareRiderMult * scheduleRiderMult));
+    // Trip-assigned ridership already includes the fare / schedule / service effects (they are mode-choice terms)
+    const demand =
+      typeof line.tripRiders === 'number'
+        ? Math.max(1, Math.round(line.tripRiders * TRIP_RIDER_SCALE))
+        : Math.max(1, Math.round(line.riders * induced * fareRiderMult * scheduleRiderMult));
     if ((demand * rushLoad) / (f * cap) <= 0.85) return f;
   }
   return MAX_TRANSIT_FLEET;
@@ -296,17 +300,32 @@ export interface TransitEconomicsContext {
   activeGarages?: ReadonlyArray<{ x: number; y: number; parkingOccupancyPct?: number }>;
 }
 
+/**
+ * Daily commute trips the solver assigns to a line (TransitLine.tripRiders) -> line riders, the unit of
+ * TransitLine.riders and of fleet capacity (riders aboard over the busiest service period).
+ */
+export const TRIP_RIDER_SCALE = 0.3;
+
 export interface TransitLineEconomicsResult {
   schedule: TransitScheduleMode;
   headwayMin: number;
   stationTransferBonus: number;
   vehicleCapacity: number;
+  /** Fleet x vehicle capacity, in riders. */
+  totalCapacity: number;
+  /**
+   * Daily commute trips the line can carry before its load passes 100% in the current period (totalCapacity over
+   * TRIP_RIDER_SCALE x the period's load factor). The solver sends trips beyond it back to the car.
+   */
+  tripCapacity: number;
   effectiveRiders: number;
   peakLoadPct: number;
   overcrowded: boolean;
   fareRevenue: number;
   operatingCost: number;
   baseUtilityBonus: number;
+  /** baseUtilityBonus without the headway term (transfer hub, fare, night service, express, crowding). */
+  serviceUtilityBonus: number;
   longCommuteExpressBonus: number;
 }
 
@@ -413,14 +432,16 @@ export function evaluateTransitLineEconomics(
           : 1.02
         : 1.0;
 
-  const baseDemandRiders = Math.max(
-    1,
-    Math.round(line.riders * fleetInducedMult * fareRiderMult * scheduleRiderMult)
-  );
-  const unconstrainedRiders = Math.max(
-    1,
-    Math.round(baseDemandRiders * (1 + stationTransferBonus))
-  );
+  // Phase 2: when the solver assigned real commute trips to the line, ridership is those trips (fleet, fare, schedule
+  // and transfer-hub effects are already in the mode choice that produced them); else the old riders estimate.
+  const tripBased = typeof line.tripRiders === 'number' && Number.isFinite(line.tripRiders);
+  // Event crowds (stadium / opera surges, TransitLine.eventSurgeRiders) ride on top of the commute trips
+  const baseDemandRiders = tripBased
+    ? Math.max(0, Math.round(line.tripRiders! * TRIP_RIDER_SCALE + (line.eventSurgeRiders ?? 0)))
+    : Math.max(1, Math.round(line.riders * fleetInducedMult * fareRiderMult * scheduleRiderMult));
+  const unconstrainedRiders = tripBased
+    ? baseDemandRiders
+    : Math.max(1, Math.round(baseDemandRiders * (1 + stationTransferBonus)));
 
   const rushLoadFactor = peakRush
     ? schedule === 'rush_express'
@@ -437,9 +458,12 @@ export function evaluateTransitLineEconomics(
   );
   const overcrowded = peakLoadPct >= 90;
 
+  const tripCapacity = totalCapacity / (TRIP_RIDER_SCALE * rushLoadFactor);
+
   const softCap = Math.round(totalCapacity * 0.92);
-  const effectiveRiders =
-    unconstrainedRiders > softCap
+  const effectiveRiders = tripBased
+    ? Math.min(totalCapacity, unconstrainedRiders) // the solver already sent the overflow back to the car
+    : unconstrainedRiders > softCap
       ? Math.min(totalCapacity, softCap + Math.round((unconstrainedRiders - softCap) * 0.2))
       : unconstrainedRiders;
 
@@ -464,8 +488,8 @@ export function evaluateTransitLineEconomics(
   const expressBaseUtility = schedule === 'rush_express' && peakRush ? 0.1 : 0;
   const crowdingDrag = overcrowded ? -0.28 : 0;
 
-  const baseUtilityBonus =
-    headwayUtility + stationTransferBonus + fareUtility + nightUtility + expressBaseUtility + crowdingDrag;
+  const serviceUtilityBonus = stationTransferBonus + fareUtility + nightUtility + expressBaseUtility + crowdingDrag;
+  const baseUtilityBonus = headwayUtility + serviceUtilityBonus;
   const longCommuteExpressBonus =
     schedule === 'rush_express' && peakRush ? 0.36 : 0;
 
@@ -474,12 +498,15 @@ export function evaluateTransitLineEconomics(
     headwayMin,
     stationTransferBonus,
     vehicleCapacity,
+    totalCapacity,
+    tripCapacity,
     effectiveRiders,
     peakLoadPct,
     overcrowded,
     fareRevenue,
     operatingCost,
     baseUtilityBonus,
+    serviceUtilityBonus,
     longCommuteExpressBonus,
   };
 }
