@@ -3,14 +3,15 @@
  *
  * Neighbourhoods read differently by deriving a visual district per lot from what is already on the map,
  * never from new sim state:
- *  - `oldtown`   : low-rise blocks along cobbled streets, or low-density classical-Mediterranean wards.
+ *  - `oldtown`   : blocks next to historic (preserved) buildings, or low-density classical-Mediterranean wards.
+ *                  (It used to key off cobbled streets; a road's surface no longer decides how buildings look.)
  *                  Terracotta pitched roofs, narrow ochre/stucco facades, courtyard insulae.
  *  - `financial` : the dense office/bank core (coreFactor). Glass curtain-wall offices.
  *  - `port`      : lots near warehouses / factories / cargo port. Corrugated metal sheds, brick, cranes.
  *  - `portFringe`: residential at the edge of the port. Brick warehouse loft conversions.
  *  - `mixed`     : everything else (unchanged look).
  *
- * The classification reads tile structures/road styles/district themes only. It is recomputed per lot build
+ * The classification reads tile structures/historic flags/district themes only. It is recomputed per lot build
  * (~400 tile reads, far cheaper than the building geometry), so edits re-classify neighbours on rebuild.
  */
 import type { StructureType, Tile, DistrictArchTheme } from '../../types.ts';
@@ -27,8 +28,8 @@ export const DISTRICT_TUNING = {
   /** Lower bound of the port fringe (loft conversions). */
   fringeScore: 1.2,
   portR: 5,
-  /** Cobbled street within this Chebyshev distance makes a lot old town. */
-  cobbleR: 2,
+  /** A historic building within this Chebyshev distance makes a lot old town. */
+  historicR: 2,
   /** Classical-Mediterranean wards below this coreFactor read as old town. */
   medCore: 0.3,
 };
@@ -81,14 +82,14 @@ export function portScore(lot: DistrictLot): number {
   return score;
 }
 
-export function cobbleNear(lot: DistrictLot): boolean {
-  const R = DISTRICT_TUNING.cobbleR;
+export function historicNear(lot: DistrictLot): boolean {
+  const R = DISTRICT_TUNING.historicR;
   for (let y = lot.ty - R; y < lot.ty + lot.h + R; y++) {
     const row = lot.tiles[y];
     if (!row) continue;
     for (let x = lot.tx - R; x < lot.tx + lot.w + R; x++) {
       const t = row[x];
-      if (t && t.structure === 'road' && t.roadStyle === 'cobble') return true;
+      if (t && t.historic && t.structure !== 'none' && t.structure !== 'ruins') return true;
     }
   }
   return false;
@@ -101,7 +102,7 @@ export function lotDistrict(lot: DistrictLot): VisualDistrict {
   let d: VisualDistrict = 'mixed';
   if (ps >= DISTRICT_TUNING.portScore) d = 'port';
   else if (core >= DISTRICT_TUNING.financialCore) d = 'financial';
-  else if (cobbleNear(lot) || (lot.theme === 'classical_mediterranean' && core < DISTRICT_TUNING.medCore)) d = 'oldtown';
+  else if (historicNear(lot) || (lot.theme === 'classical_mediterranean' && core < DISTRICT_TUNING.medCore)) d = 'oldtown';
   else if (ps >= DISTRICT_TUNING.fringeScore) d = 'portFringe';
   return d;
 }
