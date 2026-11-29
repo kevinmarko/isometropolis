@@ -1017,7 +1017,7 @@ export class TrafficManager {
             if (ctOneWay !== startOneWay) break;
             if (startOneWay && ct.roadDir !== t.roadDir) break;
             usedHoriz[y * MAP_SIZE + ex] = 1;
-            if (ct.roadStyle === 'bus_tram') busTramCount++;
+            if (ct.roadStyle === 'bus_tram' || (ct.roadStyle as string) === 'bus_lane') busTramCount++;
             pts.push([ex + 0.5, y + 0.5]);
             ex++;
           }
@@ -1079,7 +1079,7 @@ export class TrafficManager {
             if (ctOneWay !== startOneWay) break;
             if (startOneWay && ct.roadDir !== t.roadDir) break;
             usedVert[ex * MAP_SIZE + x] = 1;
-            if (ct.roadStyle === 'bus_tram') busTramCount++;
+            if (ct.roadStyle === 'bus_tram' || (ct.roadStyle as string) === 'bus_lane') busTramCount++;
             pts.push([x + 0.5, ex + 0.5]);
             ex++;
           }

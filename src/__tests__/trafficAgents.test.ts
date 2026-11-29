@@ -145,6 +145,19 @@ describe('TrafficManager seeding', () => {
   });
 });
 
+describe('TrafficManager bus_lane runs', () => {
+  it('give bus_lane runs buses like bus_tram runs', () => {
+    const w = arena();
+    hRun(w, 40, 20, 40, 'bus_lane' as Tile['roadStyle']);
+    const tm = new TrafficManager();
+    tm.update(w, mesh(w), 0.05, 0, 0, 30, 40, 0, NOOP);
+    const { streams, agents } = inner(tm);
+    const si = streams.findIndex((s) => s.isBusTram);
+    expect(si).toBeGreaterThanOrEqual(0);
+    expect(agents.some((a) => a.streamIdx === si && a.archetype === 'bus')).toBe(true);
+  });
+});
+
 describe('TrafficManager rebuild policy', () => {
   afterEach(() => vi.restoreAllMocks());
 
