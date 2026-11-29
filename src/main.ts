@@ -62,12 +62,12 @@ import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick, sho
 import { SpacePanGesture } from './ui/spacePan.ts';
 import {
   SERVICE_KIND_LABEL,
-  SERVICE_OVERLAY_KINDS,
   getServiceOverlayKind,
+  isServiceOverlayKind,
   nextServiceOverlayKind,
   setServiceOverlayKind,
+  type ServiceOverlayKind,
 } from './render/serviceOverlay.ts';
-import type { ServiceKind } from './sim/serviceCapacity.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
@@ -676,7 +676,7 @@ function selectOverlay(mode: OverlayMode): void {
   sound.playClick();
 }
 
-function selectServiceOverlayKind(kind: ServiceKind): void {
+function selectServiceOverlayKind(kind: ServiceOverlayKind): void {
   setServiceOverlayKind(kind);
   hud.syncServiceKindSelection(kind);
   hud.announce(`Services overlay: ${SERVICE_KIND_LABEL[kind]}`);
@@ -1098,8 +1098,8 @@ document.getElementById('overlay-toolbar')!.addEventListener('click', (e) => {
 
 document.getElementById('service-kind-picker')?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-service-kind]');
-  const kind = btn?.dataset.serviceKind as ServiceKind | undefined;
-  if (kind && SERVICE_OVERLAY_KINDS.includes(kind)) selectServiceOverlayKind(kind);
+  const kind = btn?.dataset.serviceKind;
+  if (isServiceOverlayKind(kind)) selectServiceOverlayKind(kind);
 });
 
 document.getElementById('civ-selector')!.addEventListener('click', (e) => {

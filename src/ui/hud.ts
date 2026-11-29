@@ -63,11 +63,13 @@ import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
   SERVICE_MAX_LEVEL,
   getServiceCoverage,
+  getServiceReach,
   getServiceStrength,
   getStationLoad,
   isCapacityService,
   serviceLevel,
   serviceUpgradeCost,
+  type ServiceKind,
 } from '../sim/serviceCapacity.ts';
 import {
   ArtifactTheme,
@@ -1229,7 +1231,7 @@ export class HudView {
     )
       .filter(([kind]) => kind !== 'police' || chosen.era >= 2)
       .map(([kind, icon, name]) =>
-        vital(icon, '', getServiceCoverage(state, chosen.id, kind) * 100, `${name} coverage: share of residents fully served`)
+        vital(icon, '', getServiceCoverage(state, chosen.id, kind) * 100, `${name} coverage: residents-weighted strength (homes far from a station count partly)`)
       )
       .join('');
     const sysV = econ.systems;
@@ -1880,6 +1882,14 @@ export class HudView {
     };
     if (tile.fireCoverage) serviceBadges.push(`🚒Fire${pctTag('fire')}`);
     if (tile.safetyCoverage) serviceBadges.push(`🚓Safe${pctTag('police')}`);
+    // Far access: past every station's radius, residents still reach one further away at reduced strength.
+    if (tile.ownerCivId !== null) {
+      const farIcon: Record<ServiceKind, string> = { police: '🚓', fire: '🚒', education: '🎓', health: '🏥' };
+      for (const kind of ['police', 'fire', 'education', 'health'] as const) {
+        if (getServiceReach(state, kind, tile.x, tile.y) !== 'far') continue;
+        serviceBadges.push(`${farIcon[kind]}Far ${getServiceStrength(state, kind, tile.x, tile.y)}%`);
+      }
+    }
     if (tile.sanitationCoverage) serviceBadges.push('♻️Clean');
     if ((tile.transitCoverage ?? 0) >= 20) serviceBadges.push(`🚌${tile.transitCoverage}%`);
     if ((tile.educationAccess ?? 0) >= 20) serviceBadges.push(`🎓${tile.educationAccess}%`);

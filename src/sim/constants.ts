@@ -4012,9 +4012,9 @@ export const OVERLAY_DEFS: OverlayDef[] = [
     id: 'services',
     label: 'Services',
     shortcut: '8',
-    lowLabel: 'Unserved Homes',
+    lowLabel: 'None · Far (violet)',
     highLabel: 'Full Strength',
-    gradient: 'linear-gradient(90deg, #ef4444, #f97316, #eab308, #22c55e)',
+    gradient: 'linear-gradient(90deg, #ef4444, #a855f7, #f97316, #eab308, #22c55e)',
   },
 ];
 

@@ -1,4 +1,12 @@
-import { computeServiceCapacity, buildServiceStations, getStationLoad, tileHousingCapacity, type HousingEntry } from './serviceCapacity.ts';
+import {
+  addFarEducation,
+  buildServiceStations,
+  computeServiceCapacity,
+  getServiceLandValueDebtGrid,
+  getStationLoad,
+  tileHousingCapacity,
+  type HousingEntry,
+} from './serviceCapacity.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
 import {
@@ -3088,6 +3096,8 @@ export function evaluateCitySystems(
     const ratio = getStationLoad(ctx, e.t.x, e.t.y)?.ratio ?? 1;
     stampField(e.t.x, e.t.y, e.radius, eduGrid, e.peak * ratio);
   }
+  // Homes past every school's radius still reach one further away, for a little education (serviceCapacity.ts).
+  addFarEducation(ctx, eduGrid);
   for (const [civId, centers] of recyclingByCiv) {
     const utilMult = getDepartmentBudgetMult(civById.get(civId), 'utilities');
     const rad = Math.max(7, Math.round(14 * utilMult));
@@ -3744,6 +3754,7 @@ export function evaluateCitySystems(
   const tripOriginsByCiv = new Map<number, Array<{ road: Coord; weight: number; transit: number }>>();
   const tripDestsByCiv = new Map<number, Array<{ road: Coord; weight: number; transit: number }>>();
   const adjRoads: Tile[] = [];
+  const serviceLvDebt = getServiceLandValueDebtGrid(ctx);
 
   // Power and bus stops are final by now, and so is the shortage of every tile but the late ones flagged here. This
   // loop visits every tile anyway, so it compares them with the codes captured in Pass 1 and marks the changes
@@ -3811,7 +3822,9 @@ export function evaluateCitySystems(
       const historicBonus = t.historic ? 6 : 0;
       const baseLv = t.elevation === 0 ? 45 : 34 + t.fertility * 0.14;
       const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
-      const rawLv = Math.round(baseLv + lvCap + cleanAirBonus + districtLvBonus + historicBonus - poll * 0.55);
+      // Service debt: an occupied home loses value for each service it only reaches far away or at reduced strength.
+      const svcDebt = serviceLvDebt !== null ? serviceLvDebt[idx] : 0;
+      const rawLv = Math.round(baseLv + lvCap + cleanAirBonus + districtLvBonus + historicBonus - poll * 0.55 - svcDebt);
       t.landValue = rawLv < 5 ? 5 : rawLv > 100 ? 100 : rawLv;
       if (st !== 'none') {
         t.missingUtility = computeTileMissingUtility(owner, t);
