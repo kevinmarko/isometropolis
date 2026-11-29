@@ -3,7 +3,7 @@
  * agents survive unrelated rebuilds), car-following gaps and queues, one-way OD streams, stop line before the first
  * junction, counter-clockwise roundabouts with no entry pop, and buses on vertical bus_tram runs.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { TrafficManager } from '../render3d/dynamic/traffic.ts';
 import type { DynamicEmitter } from '../render3d/dynamic/types.ts';
@@ -143,7 +143,11 @@ describe('TrafficManager seeding', () => {
 });
 
 describe('TrafficManager rebuild policy', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('ignores utility-flag changes; on a road change it rebuilds but unchanged streams keep their very same cars', () => {
+    let clock = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
     const w = arena();
     hRun(w, 40, 20, 50);
     hRun(w, 60, 20, 80);
@@ -158,6 +162,7 @@ describe('TrafficManager rebuild policy', () => {
     tile.missingUtility = 'power' as Tile['missingUtility'];
     tile.hasBusStop = true;
     w.renderDirtyVersion++;
+    clock += 1000;
     tm.update(w, m, 0.05, 0.05, 0, 30, 40, 0, NOOP);
     expect(tm.rebuildCount).toBe(1);
     expect(inner(tm).agents).toEqual(before);
@@ -169,7 +174,12 @@ describe('TrafficManager rebuild policy', () => {
     expect(lowerBefore.length).toBeGreaterThan(0);
     road(w, 51, 40);
     w.renderDirtyVersion++;
+    // Within the topology-check interval the full-map hash is deferred, then the change is picked up
+    clock += 10;
     tm.update(w, m, 0.05, 0.1, 0, 30, 40, 0, NOOP);
+    expect(tm.rebuildCount).toBe(1);
+    clock += 1000;
+    tm.update(w, m, 0.05, 0.15, 0, 30, 40, 0, NOOP);
     expect(tm.rebuildCount).toBe(2);
     const survivors = inner(tm).agents.filter((a) => lowerBefore.includes(a));
     expect(survivors.length).toBe(lowerBefore.length);
@@ -262,6 +272,30 @@ describe('TrafficManager OD streams', () => {
     expect(odAgents.length).toBeGreaterThan(1);
     expect(odAgents.every((a) => a.dir === 1)).toBe(true);
     expect(agents.filter((a) => !odIdx.includes(a.streamIdx)).length).toBe(0);
+  });
+
+  it('rebuilds when the solver publishes new routes under the same origin keys, not for an identical republish', () => {
+    const w = arena();
+    hRun(w, 60, 10, 60);
+    hRun(w, 70, 10, 60);
+    const flowAt = (y: number) => {
+      const path = [];
+      for (let x = 10; x <= 60; x++) path.push({ x, y });
+      return new Map([
+        ['a', [{ origin: path[0], dest: path[path.length - 1], category: 'commute', primaryMode: 'car', trips: 10, travelMin: 5, path }]],
+      ]) as WorldState['odFlowIndex'];
+    };
+    w.odFlowIndex = flowAt(60);
+    const tm = new TrafficManager();
+    const m = mesh(w);
+    tm.update(w, m, 0.05, 0, 0, 30, 60, 0, NOOP);
+    expect(tm.rebuildCount).toBe(1);
+    w.odFlowIndex = flowAt(60); // new Map, same routes
+    tm.update(w, m, 0.05, 0.05, 0, 30, 60, 0, NOOP);
+    expect(tm.rebuildCount).toBe(1);
+    w.odFlowIndex = flowAt(70); // same key count, new route
+    tm.update(w, m, 0.05, 0.1, 0, 30, 60, 0, NOOP);
+    expect(tm.rebuildCount).toBe(2);
   });
 });
 

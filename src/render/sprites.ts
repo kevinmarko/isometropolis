@@ -8251,12 +8251,11 @@ function drawOverlayTint(
 
   // Transit coverage is a subtle secondary cue on roads: it never replaces the congestion colour.
   if (overlay === 'traffic' && (t.transitCoverage ?? 0) >= 30 && TRAFFIC_ROAD_STRUCTURES.has(t.structure)) {
-    ctx.save();
+    // No save/restore: only fillStyle changes, and every caller sets its own fillStyle before drawing.
     ctx.fillStyle = 'rgba(34, 211, 238, 0.9)';
     ctx.beginPath();
     ctx.arc(sx, sy + h * 0.5, Math.max(1.2, w * 0.035), 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
   }
 
   if (overlay === 'utilities') {

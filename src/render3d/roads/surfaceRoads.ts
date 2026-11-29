@@ -378,6 +378,17 @@ function emitSidewalkCafeSet(gSolid: GeoBatch, gMetal: GeoBatch, x: number, y: n
   });
 }
 
+/** Straight-run memo for crosswalkSitesAtTile, one per chunk build (the context object is new per build). */
+const crosswalkRunMemos = new WeakMap<ChunkBuildContext, Map<number, number>>();
+function crosswalkRunMemo(ctx: ChunkBuildContext): Map<number, number> {
+  let m = crosswalkRunMemos.get(ctx);
+  if (!m) {
+    m = new Map();
+    crosswalkRunMemos.set(ctx, m);
+  }
+  return m;
+}
+
 function emitZebraCrosswalk(g: GeoBatch, cx: number, y: number, cz: number, dx: number, dz: number, halfWidth: number, medianGap = 0): void {
   const rx = -dz;
   const rz = dx;
@@ -775,7 +786,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     underOverpass
   );
   const propYAt = (px: number, pz: number): number => yAt(px, pz) + spec.sidewalkH - 0.002;
-  const crosswalkSites_ = spec.hasSidewalk ? crosswalkSitesAtTile(tiles, tx, ty) : [];
+  const crosswalkSites_ = spec.hasSidewalk ? crosswalkSitesAtTile(tiles, tx, ty, crosswalkRunMemo(ctx)) : [];
   const hasMidblockZebra = crosswalkSites_.some((s) => s.kind === 'midblock');
 
   if (style === 'dirt') {

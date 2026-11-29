@@ -165,11 +165,22 @@ import {
   StaffingBottleneckStructure,
   ToolId,
   TransitLine,
+  Tile,
   TransitMode,
   WarRelicId,
 } from '../types.ts';
 import { closeTopLayer } from './a11yFallbacks.ts';
 import { countLineStops, formatAvgCommute } from '../sim/trafficThresholds.ts';
+
+/** planLineRoute result per line object, valid while the line keeps the same path array (lines are rebuilt as new objects). */
+const lineRoutedCache = new WeakMap<TransitLine, { path: TransitLine['path']; routed: boolean }>();
+function isLineRoutedCached(l: TransitLine, tiles: Tile[][]): boolean {
+  const hit = lineRoutedCache.get(l);
+  if (hit && hit.path === l.path) return hit.routed;
+  const routed = planLineRoute(l, tiles) !== null;
+  lineRoutedCache.set(l, { path: l.path, routed });
+  return routed;
+}
 
 function formatArtifactThemeLabel(theme: ArtifactTheme | string): string {
   switch (theme) {
@@ -1350,7 +1361,7 @@ export class ModalsController {
                     : '';
                 // A failed routing falls back to the two anchors as the path, so test the real route, not the path length
                 const routed =
-                  l.mode === 'ferry' ? Boolean(l.path && l.path.length >= 2) : planLineRoute(l, state.tiles) !== null;
+                  l.mode === 'ferry' ? Boolean(l.path && l.path.length >= 2) : isLineRoutedCached(l, state.tiles);
                 const stopCount = countLineStops(l);
                 const routeInfo = routed
                   ? `${l.path!.length} tiles · ${stopCount} stops`

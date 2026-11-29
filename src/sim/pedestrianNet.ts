@@ -96,7 +96,12 @@ function midblockIndices(len: number, sx: number, sy: number, ns: boolean): numb
 }
 
 /** Crosswalk sites belonging to a single tile. Pure; agrees with crosswalkSites() over the same tile grid. */
-export function crosswalkSitesAtTile(tiles: Tile[][], x: number, y: number): CrosswalkSite[] {
+export function crosswalkSitesAtTile(
+  tiles: Tile[][],
+  x: number,
+  y: number,
+  runMemo?: Map<number, number>
+): CrosswalkSite[] {
   const t = tiles[y]?.[x];
   if (!t || !canHostCrosswalk(t)) return [];
   const mask = walkableArmMask(tiles, x, y);
@@ -117,18 +122,29 @@ export function crosswalkSitesAtTile(tiles: Tile[][], x: number, y: number): Cro
   const dx = ns ? 0 : 1;
   const dy = ns ? 1 : 0;
   const axisMask = ns ? 5 : 10;
+  // runMemo (one per chunk build): tile -> its run's start + length, so a run is walked once, not once per tile.
+  const memoKey = (y * 4096 + x) * 2 + (ns ? 1 : 0);
   let sx = x;
   let sy = y;
-  while (isStraightHost(tiles, sx - dx, sy - dy, axisMask)) {
-    sx -= dx;
-    sy -= dy;
-  }
   let len = 0;
-  let idx = 0;
-  for (let cx = sx, cy = sy; isStraightHost(tiles, cx, cy, axisMask); cx += dx, cy += dy) {
-    if (cx === x && cy === y) idx = len;
-    len++;
+  const memo = runMemo?.get(memoKey);
+  if (memo !== undefined) {
+    const start = memo >> 10;
+    len = memo & 1023;
+    if (ns) sy = start;
+    else sx = start;
+  } else {
+    while (isStraightHost(tiles, sx - dx, sy - dy, axisMask)) {
+      sx -= dx;
+      sy -= dy;
+    }
+    for (let cx = sx, cy = sy; isStraightHost(tiles, cx, cy, axisMask); cx += dx, cy += dy) len++;
+    if (runMemo) {
+      const packed = ((ns ? sy : sx) << 10) | len;
+      for (let k = 0, cx = sx, cy = sy; k < len; k++, cx += dx, cy += dy) runMemo.set((cy * 4096 + cx) * 2 + (ns ? 1 : 0), packed);
+    }
   }
+  const idx = ns ? y - sy : x - sx;
   if (midblockIndices(len, sx, sy, ns).includes(idx)) {
     out.push({ x, y, axis: ns ? 'NS' : 'EW', kind: 'midblock', arm: 'C' });
   }

@@ -238,6 +238,8 @@ const RC_MOTORWAY = 256;
 
 /** BPR congestion factor `1 + 0.18 (v/c)^3.2`, clamped: even a jammed road moves at a quarter of free flow. */
 const BPR_MAX_FACTOR = 4;
+/** v/c an event surge of 100 adds on a road tile (crowds leaving a stadium or opera house jam the streets). */
+const EVENT_SURGE_VC = 1.6;
 /**
  * Daily commute trips -> peak-hour vehicles on a link (trips x car share x this). The BPR curve and the bottleneck
  * report work in vehicles per tile, the unit roadSpec capacities are in.
@@ -426,7 +428,12 @@ function searchRoutes(
     CLOSED_BUF[cur] = stamp;
     const under = cur >= UNDER_LAYER;
     const cTile = under ? cur - UNDER_LAYER : cur;
-    if (GOAL_STAMP_BUF[cTile] === stamp && GOAL_SLOT_BUF[cTile] === -1) {
+    // A goal under an elevated deck is reached on the street, never on the deck lane above it (no exit without a ramp)
+    if (
+      GOAL_STAMP_BUF[cTile] === stamp &&
+      GOAL_SLOT_BUF[cTile] === -1 &&
+      (under || (RC_FLAGS_BUF[cTile] & RC_DECK_OVER_ROAD) === 0)
+    ) {
       GOAL_SLOT_BUF[cTile] = cur;
       settledGoals++;
       if (settledGoals >= uniqueGoals) break;
@@ -570,7 +577,7 @@ function searchRoutes(
     }
     // Budget ran out before the goal settled: take the best path found so far, if any
     const gUnder = g + UNDER_LAYER;
-    const dTop = SOLVER_STAMP_BUF[g] === stamp ? DIST_BUF[g] : 1e9;
+    const dTop = SOLVER_STAMP_BUF[g] === stamp && (RC_FLAGS_BUF[g] & RC_DECK_OVER_ROAD) === 0 ? DIST_BUF[g] : 1e9;
     const dUnder = SOLVER_STAMP_BUF[gUnder] === stamp ? DIST_BUF[gUnder] : 1e9;
     if (Math.min(dTop, dUnder) < 1e8) found[k] = dUnder < dTop ? gUnder : g;
   }
@@ -614,10 +621,11 @@ function buildRoute(tiles: Tile[][], endNode: number): RouteResult {
   };
 }
 
-/** Start nodes for a trip from this tile: the ground node, plus the deck when a deck lane sits over a street. */
+/** Start node for a trip from this tile: the street under a deck lane, else the tile itself. */
 function startNodesOf(idx: number): number[] {
   const f = RC_FLAGS_BUF[idx];
-  return (f & RC_DECK_OVER_ROAD) !== 0 ? [idx + UNDER_LAYER, idx] : [idx];
+  // A trip under a deck starts on the street; it reaches the deck only through a ramp like everyone else
+  return (f & RC_DECK_OVER_ROAD) !== 0 ? [idx + UNDER_LAYER] : [idx];
 }
 
 /**
@@ -1539,10 +1547,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           t.trafficLoad = Math.max(6, Math.round((t.trafficLoad ?? 20) * 0.88));
         }
 
-        // Bottleneck: assigned peak vehicles plus the background load, over the tile's capacity (v/c capped at 3)
-        const cap = roadSpec(t).capacity;
-        const totalLoad = (t.trafficLoad ?? 0) * 0.45 + cVeh + hVeh + (t.eventSurgeLoad ?? 0) * 0.65;
-        const vcRatio = Number(Math.min(3, totalLoad / Math.max(1, cap)).toFixed(2));
+        // Bottleneck: assigned peak vehicles over the tile's capacity, v/c capped at 3. trafficLoad is a 0..100 index,
+        // not vehicles, so it stays out of v/c; an event surge (0..100) adds up to 1.6x capacity of crowd traffic.
+        const cap = Math.max(1, roadSpec(t).capacity);
+        const totalLoad = cVeh + hVeh + ((t.eventSurgeLoad ?? 0) / 100) * cap * EVENT_SURGE_VC;
+        const vcRatio = Number(Math.min(3, totalLoad / cap).toFixed(2));
         const roundMult = t.structure === 'roundabout' ? 0.25 : getEffectiveRoadStyle(t) === 'one_way' ? 0.65 : 1.0;
         const delaySec = vcRatio > 0.72 ? Math.round(Math.min(90, Math.pow(vcRatio - 0.55, 2) * 34 * roundMult)) : 0;
         t.bottleneckDelaySec = delaySec > 0 ? delaySec : undefined;

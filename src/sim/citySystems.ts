@@ -3746,7 +3746,19 @@ export function evaluateCitySystems(
     }
     if (line.customEdited) {
       // Base riders come from the line's own geometry every rebuild, so a hub multiplier never compounds or lingers.
-      line.riders = Math.max(12, Math.round((line.path?.length ?? 8) * 1.8 + (line.stops?.length ?? 0) * 6));
+      // Same per-mode base the auto lines use (metro/rail/ferry), plus the edited stops.
+      const len = line.path?.length ?? 8;
+      const stopsBonus = (line.stops?.length ?? 0) * 6;
+      const modeBase = line.id.startsWith('custom-')
+        ? len * 1.8 // player-drawn lines keep the formula createTransitLine used
+        : line.mode === 'metro'
+          ? 28 + len * 1.8
+          : line.mode === 'rail' || line.mode === 'el_rail'
+            ? 26 + len * 1.7
+            : line.mode === 'ferry'
+              ? 16 + len * 1.2
+              : len * 1.8;
+      line.riders = Math.max(12, Math.round(modeBase + stopsBonus));
       line.eventSurgeRiders = undefined; // the surge pass re-adds it on top of the fresh base
     }
   }
@@ -3965,8 +3977,9 @@ export function evaluateCitySystems(
         const areaScale = Math.min(6.5, 1 + (mw * mh - 1) * 0.42);
         const tw = trafficWeightOf(st, t.level) * areaScale;
         if (tw > 0) {
-          // The building loads its NEAREST connected road of its own civ (ties split the weight), so the total stamped
-          // equals its weight however many roads happen to be nearby. Other civs' roads and unconnected roads get none.
+          // The building loads its NEAREST connected road (ties split the weight), so the total stamped equals its
+          // weight however many roads happen to be nearby. Its own civ's (or unclaimed) roads win; a road claimed by
+          // another civ is used only when it is the only frontage (border blocks). Unconnected roads get none.
           adjRoads.length = 0;
           let bestDist = 99;
           const yLo = y >= 2 ? y - 2 : 0;
@@ -3977,8 +3990,12 @@ export function evaluateCitySystems(
             const nRow = tiles[ny];
             for (let nx = xLo; nx <= xHi; nx++) {
               const rt = nRow[nx];
-              if (!isRoadLike(rt.structure) || !rt.roadConnected || rt.ownerCivId !== oid) continue;
-              const dist = Math.max(0, Math.max(x - nx, nx - (x + mw - 1))) + Math.max(0, Math.max(y - ny, ny - (y + mh - 1)));
+              if (!isRoadLike(rt.structure) || !rt.roadConnected) continue;
+              const foreign = rt.ownerCivId !== oid && rt.ownerCivId !== null;
+              const dist =
+                Math.max(0, Math.max(x - nx, nx - (x + mw - 1))) +
+                Math.max(0, Math.max(y - ny, ny - (y + mh - 1))) +
+                (foreign ? 16 : 0);
               if (dist < bestDist) {
                 bestDist = dist;
                 adjRoads.length = 0;

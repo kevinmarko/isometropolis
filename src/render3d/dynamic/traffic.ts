@@ -168,6 +168,29 @@ function roadTopologySignature(tiles: Tile[][], out: Int32Array): void {
   out[1] = h2;
 }
 
+/** Minimum time between full-map topology hashes triggered only by non-road dirty marks. */
+const TOPO_CHECK_INTERVAL_MS = 250;
+
+/** Cheap hash of every OD flow's route (endpoints, length, midpoint): the part the OD car streams are built from. */
+function odFlowSignature(index: ReadonlyMap<string, ReadonlyArray<{ path: ReadonlyArray<{ x: number; y: number }> }>>): number {
+  let h = 0x811c9dc5 | 0;
+  index.forEach((flows) => {
+    for (const f of flows) {
+      const p = f.path;
+      const n = p.length;
+      if (n === 0) continue;
+      const a = p[0];
+      const m = p[n >> 1];
+      const b = p[n - 1];
+      h = Math.imul(h ^ (a.y * MAP_SIZE + a.x), 0x01000193);
+      h = Math.imul(h ^ (m.y * MAP_SIZE + m.x), 0x01000193);
+      h = Math.imul(h ^ (b.y * MAP_SIZE + b.x), 0x01000193);
+      h = Math.imul(h ^ n, 0x01000193);
+    }
+  });
+  return h;
+}
+
 export class TrafficManager {
   private streams: RoadStream[] = [];
   private agents: RoadAgent[] = [];
@@ -176,6 +199,10 @@ export class TrafficManager {
   private lastTilesRef: unknown = null;
   private lastDirtyVersion = -1;
   private lastOdCount = -1;
+  private lastOdRef: unknown = null;
+  private lastOdSig = 0;
+  /** performance.now() of the last topology hash taken because only the dirty counter moved. */
+  private lastTopoCheckMs = -Infinity;
   private readonly topoSig = new Int32Array(2);
   private readonly lastTopoSig = new Int32Array(2);
   private hasTopoSig = false;
@@ -212,12 +239,22 @@ export class TrafficManager {
 
   private rebuildIfNeeded(state: WorldState, mesh: TerrainMeshCache): void {
     const odCount = state.odFlowIndex ? state.odFlowIndex.size : 0;
+    // The solver swaps in a new flow index every run: rebuild only when the flows' routes actually differ.
+    let odChanged = this.lastOdCount !== odCount;
+    if (!odChanged && state.odFlowIndex && state.odFlowIndex !== this.lastOdRef) {
+      odChanged = odFlowSignature(state.odFlowIndex) !== this.lastOdSig;
+      if (!odChanged) this.lastOdRef = state.odFlowIndex;
+    }
     const sameWorld = this.lastStateRef === state && this.lastTilesRef === state.tiles;
-    if (sameWorld && this.lastDirtyVersion === state.renderDirtyVersion && this.lastOdCount === odCount) {
+    if (sameWorld && this.lastDirtyVersion === state.renderDirtyVersion && !odChanged) {
       return;
     }
-    if (sameWorld && this.hasTopoSig && this.lastOdCount === odCount) {
+    if (sameWorld && this.hasTopoSig && !odChanged) {
       // Only the dirty counter moved (power/shortage/bus-stop flags ...): rebuild only if road topology changed.
+      // The full-map hash runs at most a few times a second; a pending change is picked up on a later frame.
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (now - this.lastTopoCheckMs < TOPO_CHECK_INTERVAL_MS) return;
+      this.lastTopoCheckMs = now;
       roadTopologySignature(state.tiles, this.topoSig);
       this.lastDirtyVersion = state.renderDirtyVersion;
       if (this.topoSig[0] === this.lastTopoSig[0] && this.topoSig[1] === this.lastTopoSig[1]) return;
@@ -231,6 +268,8 @@ export class TrafficManager {
     this.lastTilesRef = state.tiles;
     this.lastDirtyVersion = state.renderDirtyVersion;
     this.lastOdCount = odCount;
+    this.lastOdRef = state.odFlowIndex ?? null;
+    this.lastOdSig = state.odFlowIndex ? odFlowSignature(state.odFlowIndex) : 0;
     this.rebuildCount++;
 
     const tiles = state.tiles;
