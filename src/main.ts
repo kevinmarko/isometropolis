@@ -12,9 +12,12 @@ import {
 } from './render/isoMath.ts';
 import { renderMinimap } from './render/minimap.ts';
 import { FollowCamController } from './render/followCam.ts';
+import { clearRouteQueryCache } from './render/routeQuery.ts';
 import { getTerrainMeshCache, renderWorld } from './render/sprites.ts';
 import type { UndergroundFilters } from './render/undergroundRenderer.ts';
 import {
+  BRIDGE_KIND_DEFS,
+  ERA_DEFS,
   MILITARY_STANCE_DEFS,
   MUSTER_ROLE_DEFS,
   OVERLAY_DEFS,
@@ -25,7 +28,9 @@ import {
   isCombatUnitRole,
 } from './sim/constants.ts';
 import { WorldState } from './sim/engine.ts';
+import { bridgeKindProblem } from './sim/roadPlanner.ts';
 import { createShowcaseMetropolis } from './sim/showcaseCity.ts';
+import { isUnitGarrisoned } from './sim/units.ts';
 import { Renderer3D, surfaceViewTileCorners, type Quality3D } from './render3d/renderer3d.ts';
 import { getMegaWonderUnlockStatus, type MegaWonderId } from './sim/pantheon.ts';
 import {
@@ -42,6 +47,7 @@ import {
   RoadStyle,
   SurveyGridMode,
   TILE_H,
+  Tile,
   ToolId,
   ToolPreviewDetails,
   ViewLayerMode,
@@ -52,13 +58,24 @@ import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
 import { HudView } from './ui/hud.ts';
 import { UxHud } from './ui/uxTooling.ts';
 import { TourController, TOUR_STEPS, hasSeenTour, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
-import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick } from './ui/toolSelection.ts';
+import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick, shortcutKeyName } from './ui/toolSelection.ts';
+import { SpacePanGesture } from './ui/spacePan.ts';
+import {
+  SERVICE_KIND_LABEL,
+  SERVICE_OVERLAY_KINDS,
+  getServiceOverlayKind,
+  nextServiceOverlayKind,
+  setServiceOverlayKind,
+} from './render/serviceOverlay.ts';
+import type { ServiceKind } from './sim/serviceCapacity.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
 import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
+import { WATER_Y, groundHeightAt } from './render3d/coords3d.ts';
+import { getRoadDeckHeightAt } from './render3d/roads/splines.ts';
 import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from './render3d/terrainField.ts';
-import { OrthographicCamera, type Object3D } from 'three';
+import { OrthographicCamera, Vector3, type Object3D } from 'three';
 import { cameraLookTarget } from './render3d/isoCamera.ts';
 import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render3d/dynamicPicker.ts';
 import { ModalsController } from './ui/modals.ts';
@@ -161,6 +178,8 @@ let dataOverlays: DataOverlays3D | null = null;
 let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
 let inspectedBuilding: { x: number; y: number } | null = null;
+let inspectedBuildingSig = '';
+const unitProjVec = new Vector3();
 let tourDayOverride: number | null = null;
 let wasFollowing = false;
 let flight: { sx: number; sy: number; sz: number; tx: number; ty: number; tz: number; t0: number; dur: number } | null = null;
@@ -248,10 +267,13 @@ function cycleSurveyGrid(): void {
 function refreshInspector(): void {
   const focus = selectedTile ?? hoverTile;
   hud.updateInspector(focus ? state.tiles[focus.y]?.[focus.x] ?? null : null, state, routeQueryActive);
+  syncBuildingInspectCard();
 }
 
 // Drag / Pan / Tactical Squad Selection state
 let isPanning = false;
+/** Space: tap pauses on release, hold + left drag pans (see ui/spacePan.ts). */
+const spacePan = new SpacePanGesture();
 let panLastX = 0;
 let panLastY = 0;
 let panStartClientX = 0;
@@ -326,20 +348,39 @@ function scheduleBackgroundAutosave(): void {
   }
 }
 
+/**
+ * Call right after `state` is swapped for another world (new game, browser-save load, showcase): the old world's
+ * pinned tile, ghost preview, squad ids, follow-cam target and dismissed raid banner mean nothing in the new one
+ * (a kept squad or unit id could point at a different unit; a kept dismissal could hide the loaded world's raid).
+ */
+function resetUiForNewWorld(): void {
+  hoverTile = null;
+  selectedTile = null;
+  previewTiles = [];
+  previewCostFaith = 0;
+  previewLabel = '';
+  previewDetails = null;
+  currentCorridorPlan = null;
+  selectedUnitIds.clear();
+  clearRouteQueryCache();
+  closeBuildingInspect();
+  modals.resetTransientModals();
+  followCam.stop();
+  syncFollowCamUI();
+  hud.resetInvasionDismissal();
+  hud.setSelectedSquadCount(0, state);
+  hud.syncBrushSizeSelection(state.getBrushSize());
+  hud.syncToolSelection(activeTool, state);
+  hud.syncDensitySelection(state.activeZoneDensity);
+  hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+  syncBridgeKindToolbar();
+}
+
 const modals = new ModalsController({
   getState: () => state,
   replaceState: (nextState) => {
     state = nextState;
-    hoverTile = null;
-    selectedTile = null;
-    previewTiles = [];
-    previewCostFaith = 0;
-    previewLabel = '';
-    previewDetails = null;
-    currentCorridorPlan = null;
-    selectedUnitIds.clear();
-    hud.resetInvasionDismissal();
-    hud.setSelectedSquadCount(0, state);
+    resetUiForNewWorld();
     const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
     cam.rotation = 0;
     centerCameraOnTile(cam, cap.x, cap.y);
@@ -363,7 +404,10 @@ const modals = new ModalsController({
   onStateMutated: (msg, sfx) => {
     hasUnsavedChanges = true;
     pruneSelectedUnits();
+    syncBridgeKindToolbar();
+    hud.syncRoadStyleSelection(state.activeRoadStyle, state);
     hud.updateMetrics(state, true);
+    refreshInspector();
     if (msg) hud.announce(msg, true);
     if (sfx === 'blessing') sound.playBlessing();
     else if (sfx === 'thunder') sound.playThunder();
@@ -372,7 +416,13 @@ const modals = new ModalsController({
     else if (sfx === 'place') sound.playPlace(1);
     else if (sfx === 'click') sound.playClick();
   },
+  onUiFeedback: (msg, sfx) => {
+    if (msg) hud.announceFailure(msg);
+    if (sfx === 'alert') sound.playAlert();
+    else if (sfx === 'click') sound.playClick();
+  },
   saveToLocalStorage: () => saveWorld(false),
+  getSecondsPerTick: () => (simSpeed === 0 ? null : secondsPerWorldTick(simSpeed)),
   loadFromLocalStorage: () => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -381,17 +431,7 @@ const modals = new ModalsController({
         return false;
       }
       state = WorldState.deserialize(raw);
-      // As replaceState does: the old world's pinned tile, ghost preview and squad ids mean nothing in this one
-      // (a kept squad id could order a different unit of the loaded world).
-      hoverTile = null;
-      selectedTile = null;
-      previewTiles = [];
-      previewCostFaith = 0;
-      previewLabel = '';
-      previewDetails = null;
-      currentCorridorPlan = null;
-      selectedUnitIds.clear();
-      hud.setSelectedSquadCount(0, state);
+      resetUiForNewWorld();
       hud.updateInspector(null, state, routeQueryActive);
       const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
       centerCameraOnTile(cam, cap.x, cap.y);
@@ -411,12 +451,13 @@ const modals = new ModalsController({
 
 function toggleUndergroundMode(force?: ViewLayerMode): void {
   viewLayer = force ?? (viewLayer === 'surface' ? 'underground' : 'surface');
+  closeBuildingInspect();
   const btn = document.getElementById('btn-underground-toggle');
   if (btn) btn.setAttribute('aria-pressed', String(viewLayer === 'underground'));
   const ugBar = document.getElementById('underground-bar') as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
   if (ugBar) {
     try {
-      if (viewLayer === 'underground') {
+      if (viewLayer === 'underground' && !photoMode && !document.body.classList.contains('photo-mode')) {
         ugBar.showPopover?.();
         const focused = document.activeElement as HTMLElement | null;
         if (focused && ugBar.contains(focused)) focused.blur();
@@ -438,12 +479,20 @@ function syncFollowCamUI(): void {
   if (followCam.isActive) {
     const info = followCam.describeCommuteDiary(state);
     hud.updateFollowCamCard(info.title, info.html);
-    try {
-      card?.showPopover?.();
-      const focused = document.activeElement as HTMLElement | null;
-      if (focused && card?.contains(focused)) focused.blur();
-    } catch {
-      // Ignore if already open
+    if (photoMode || document.body.classList.contains('photo-mode')) {
+      try {
+        card?.hidePopover?.();
+      } catch {
+        // Ignore if already hidden
+      }
+    } else {
+      try {
+        card?.showPopover?.();
+        const focused = document.activeElement as HTMLElement | null;
+        if (focused && card?.contains(focused)) focused.blur();
+      } catch {
+        // Ignore if already open
+      }
     }
   } else {
     try {
@@ -480,8 +529,29 @@ function togglePhotoMode(force?: boolean): void {
   if (bar) bar.hidden = !photoMode;
   const btn = document.getElementById('btn-photo-mode');
   if (btn) btn.setAttribute('aria-pressed', String(photoMode));
-  if (!photoMode) {
+  const ugBar = document.getElementById('underground-bar') as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+  if (photoMode) {
+    if (dataOverlays) dataOverlays.group.visible = false;
+    if (transitOverlay) transitOverlay.mesh.visible = false;
+    if (buildingHighlight) buildingHighlight.group.visible = false;
+    try {
+      ugBar?.hidePopover?.();
+    } catch {
+      // Ignore if already hidden
+    }
+    syncFollowCamUI();
+  } else {
     photoDayTimeOverride = null;
+    if (dataOverlays) dataOverlays.group.visible = true;
+    if (buildingHighlight) buildingHighlight.group.visible = buildingHighlight.visible;
+    if (viewLayer === 'underground') {
+      try {
+        ugBar?.showPopover?.();
+      } catch {
+        // Ignore if already open
+      }
+    }
+    syncFollowCamUI();
   }
   hud.announce(photoMode ? 'Photo Mode enabled — HUD hidden (Shift+C to exit)' : 'Exited Photo Mode');
   sound.playClick();
@@ -502,17 +572,55 @@ function exportPhotoPostcard(): void {
   octx.lineWidth = Math.round(4 * dpr);
   const inset = Math.round(8 * dpr);
   octx.strokeRect(inset, inset, outCanvas.width - inset * 2, outCanvas.height - inset * 2);
-  if (use3D && renderer3d && viewLayer === 'surface') {
-    renderer3d.render(state, cam, viewportW, viewportH, { timeSec: performance.now() / 1000, dayTimeOverride: photoDayTimeOverride });
+  const draw3DSurface = use3D && renderer3d !== null && viewLayer === 'surface';
+  if (draw3DSurface && renderer3d) {
+    const prevDataVis = dataOverlays?.group.visible ?? false;
+    const prevTransitVis = transitOverlay?.mesh.visible ?? false;
+    const prevBldgVis = buildingHighlight?.group.visible ?? false;
+    if (dataOverlays) dataOverlays.group.visible = false;
+    if (transitOverlay) transitOverlay.mesh.visible = false;
+    if (buildingHighlight) buildingHighlight.group.visible = false;
+    renderer3d.render(state, cam, viewportW, viewportH, {
+      timeSec: frozenTimeSec ?? performance.now() / 1000,
+      dayTimeOverride: photoDayTimeOverride,
+    });
     octx.drawImage(canvas3d, pad, pad, canvas.width, canvas.height);
+    if (!photoMode && !document.body.classList.contains('photo-mode')) {
+      if (dataOverlays) dataOverlays.group.visible = prevDataVis;
+      if (transitOverlay) transitOverlay.mesh.visible = prevTransitVis;
+      if (buildingHighlight) buildingHighlight.group.visible = prevBldgVis;
+    }
   }
+  renderWorld(ctx, state, cam, viewportW, viewportH, {
+    overlayOnly: draw3DSurface,
+    hoverTile: null,
+    selectedTile: null,
+    previewTiles: [],
+    previewCostFaith: 0,
+    previewLabel: '',
+    activeTool,
+    overlay: 'none',
+    timeSec: frozenTimeSec ?? performance.now() / 1000,
+    routeQueryActive: false,
+    selectedUnitIds: undefined,
+    selectionScreenRect: null,
+    gridMode: 'off',
+    showProblemBadges: false,
+    previewDetails: null,
+    corridorPlan: null,
+    viewLayer,
+    undergroundFilters,
+    followTarget: null,
+    photoModeClean: true,
+    photoDayTimeOverride,
+  });
   octx.drawImage(canvas, pad, pad);
   const chosen = state.getChosenCiv();
   octx.fillStyle = '#e5b454';
   octx.font = `700 ${Math.round(18 * dpr)}px Inter, system-ui, sans-serif`;
   octx.textAlign = 'left';
   octx.fillText(
-    `${state.worldName} · Year ${state.year} · ${chosen.name} (Pop ${chosen.population})`,
+    `${state.worldName} · Year ${state.paceYear} · ${chosen.name} (Pop ${chosen.population})`,
     pad,
     outCanvas.height - Math.round(16 * dpr)
   );
@@ -521,7 +629,7 @@ function exportPhotoPostcard(): void {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `isometropolis-yr${state.year}.png`;
+    a.download = `isometropolis-yr${state.paceYear}.png`;
     a.click();
     URL.revokeObjectURL(url);
     hud.announce('Saved Isometric Postcard PNG');
@@ -536,6 +644,12 @@ function maybeOpenPendingDilemma(): void {
   return;
 }
 
+/** The canvas cursor for the armed tool (a held Space shows the pan hand over any tool). */
+function toolCursor(): string {
+  if (spacePan.held || activeTool === 'pan') return 'grab';
+  return activeTool === 'inspect' ? 'help' : 'crosshair';
+}
+
 function selectTool(tool: ToolId): void {
   // A shortcut pressed mid-drag must not hand the dragged path to the new tool (X would demolish a road drag).
   if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);
@@ -543,16 +657,35 @@ function selectTool(tool: ToolId): void {
   hud.syncToolSelection(tool, state);
   if (tool === 'civ_road') {
     hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+    syncBridgeKindToolbar();
   }
-  canvas.style.cursor = tool === 'pan' ? 'grab' : tool === 'inspect' ? 'help' : 'crosshair';
+  canvas.style.cursor = toolCursor();
   updatePreview();
   sound.playClick();
 }
 
 function selectOverlay(mode: OverlayMode): void {
+  // Choosing Services while it is already shown (its key 8 or its button again) steps to the next service kind.
+  if (mode === 'services' && overlay === 'services') {
+    selectServiceOverlayKind(nextServiceOverlayKind(getServiceOverlayKind()));
+    return;
+  }
   overlay = mode;
   hud.syncOverlaySelection(mode);
+  if (mode === 'services') hud.announce(`Services overlay: ${SERVICE_KIND_LABEL[getServiceOverlayKind()]}`);
   sound.playClick();
+}
+
+function selectServiceOverlayKind(kind: ServiceKind): void {
+  setServiceOverlayKind(kind);
+  hud.syncServiceKindSelection(kind);
+  hud.announce(`Services overlay: ${SERVICE_KIND_LABEL[kind]}`);
+  sound.playClick();
+}
+
+/** Wall-clock seconds per world (macro) tick at a running sim speed (no ticks run at speed 0). */
+function secondsPerWorldTick(speed: typeof simSpeed): number {
+  return speed === 1 ? 1.35 : speed === 2 ? 0.68 : 0.34;
 }
 
 function setSpeed(speed: 0 | 1 | 2 | 4): void {
@@ -565,9 +698,12 @@ function performUndo(): void {
   const res = state.undo();
   if (!res.restored) return;
   hasUnsavedChanges = true;
+  pruneSelectedUnits();
+  hud.syncBrushSizeSelection(state.getBrushSize());
   hud.syncToolSelection(activeTool, state);
   hud.syncDensitySelection(state.activeZoneDensity);
   hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+  syncBridgeKindToolbar();
   syncHudPlannerToggles();
   hud.updateMetrics(state, true);
   refreshInspector();
@@ -580,9 +716,12 @@ function performRedo(): void {
   const res = state.redo();
   if (!res.restored) return;
   hasUnsavedChanges = true;
+  pruneSelectedUnits();
+  hud.syncBrushSizeSelection(state.getBrushSize());
   hud.syncToolSelection(activeTool, state);
   hud.syncDensitySelection(state.activeZoneDensity);
   hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+  syncBridgeKindToolbar();
   syncHudPlannerToggles();
   hud.updateMetrics(state, true);
   refreshInspector();
@@ -722,6 +861,7 @@ document.getElementById('btn-follow-exit')?.addEventListener('click', () => {
 document.getElementById('btn-photo-mode')?.addEventListener('click', () => togglePhotoMode());
 function toggleRenderer3D(force?: boolean): void {
   const want = force ?? !use3D;
+  closeBuildingInspect();
   if (want && !ensureRenderer3D()) {
     hud.announce('3D renderer needs WebGL2 — staying on classic 2D renderer');
     use3D = false;
@@ -776,6 +916,45 @@ document.getElementById('road-style-toolbar')!.addEventListener('click', (e) => 
   hud.announce(`Road type set to ${ROAD_STYLE_DEFS[style].label}`);
   sound.playClick();
 });
+
+/** Bridge kind row beside Road Type: shows the armed kind (also after "remember") and era locks. */
+function syncBridgeKindToolbar(): void {
+  const civ = state.getChosenCiv();
+  const btns = document.querySelectorAll<HTMLButtonElement>('#bridge-kind-toolbar button[data-bridge-kind]');
+  for (const btn of btns) {
+    const kind = btn.dataset.bridgeKind as BridgeKind | undefined;
+    if (!kind || !BRIDGE_KIND_DEFS[kind]) continue;
+    const def = BRIDGE_KIND_DEFS[kind];
+    const locked = !state.infiniteMana && civ.era < def.minEra;
+    btn.setAttribute('aria-pressed', String(kind === state.activeBridgeKind));
+    btn.dataset.eraLocked = String(locked);
+    btn.title = `${def.label} (${locked ? `Requires ${ERA_DEFS[def.minEra].name}` : `max ${def.maxSpan} tiles${def.allowDeepWater ? ', deep water' : ', shallow only'}`}) · ${def.woodCost}🪵 ${def.stoneCost}🪨 ${def.goldCost}🪙 per tile — ${def.summary}`;
+  }
+}
+
+document.getElementById('bridge-kind-toolbar')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-bridge-kind]');
+  const kind = btn?.dataset.bridgeKind as BridgeKind | undefined;
+  if (!kind || !BRIDGE_KIND_DEFS[kind]) return;
+  const def = BRIDGE_KIND_DEFS[kind];
+  const lockReason = bridgeKindProblem(kind, { spanLen: 1, waterDepth: 'shallow' }, {
+    era: state.getChosenCiv().era,
+    infiniteMana: state.infiniteMana,
+  });
+  if (lockReason) {
+    hud.announce(lockReason);
+    sound.playAlert();
+    return;
+  }
+  state.setBridgeKind(kind);
+  // Picking a kind here arms it for the next crossings without asking again (the picker still opens when it can't span one).
+  bridgeRemembered = true;
+  syncBridgeKindToolbar();
+  updatePreview();
+  hud.announce(`Bridge type set to ${def.label}`);
+  sound.playClick();
+});
+syncBridgeKindToolbar();
 
 document.getElementById('road-autozone-toolbar')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-road-zone]');
@@ -917,6 +1096,12 @@ document.getElementById('overlay-toolbar')!.addEventListener('click', (e) => {
   if (btn?.dataset.overlay) selectOverlay(btn.dataset.overlay as OverlayMode);
 });
 
+document.getElementById('service-kind-picker')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-service-kind]');
+  const kind = btn?.dataset.serviceKind as ServiceKind | undefined;
+  if (kind && SERVICE_OVERLAY_KINDS.includes(kind)) selectServiceOverlayKind(kind);
+});
+
 document.getElementById('civ-selector')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-civ]');
   if (btn?.dataset.civ) {
@@ -924,6 +1109,9 @@ document.getElementById('civ-selector')!.addEventListener('click', (e) => {
     state.setChosenCiv(id);
     selectedUnitIds.clear();
     hud.setSelectedSquadCount(0, state);
+    syncBridgeKindToolbar();
+    hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+    hud.syncToolSelection(activeTool, state);
     const cap = state.getChosenCiv().capital;
     if (cap) centerCameraOnTile(cam, cap.x, cap.y);
     hasUnsavedChanges = true;
@@ -942,11 +1130,43 @@ document.getElementById('doctrine-toolbar')!.addEventListener('click', (e) => {
   }
 });
 
+// The dock's long stat sections start closed; remember which ones the player opens (per browser, best effort).
+for (const id of ['census-details', 'standings-details', 'regional-details']) {
+  const el = document.getElementById(id) as HTMLDetailsElement | null;
+  if (!el) continue;
+  const key = `isometropolis.dock.${id}`;
+  try {
+    if (localStorage.getItem(key) === 'open') el.open = true;
+  } catch {
+    // Storage blocked (private window): sections just start closed.
+  }
+  el.addEventListener('toggle', () => {
+    try {
+      localStorage.setItem(key, el.open ? 'open' : 'closed');
+    } catch {
+      // Ignore: remembering is a convenience.
+    }
+  });
+}
+
 document.getElementById('city-growth-advisor')!.addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-suggest-tool]');
-  const tool = btn?.dataset.suggestTool as ToolId | undefined;
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(
+    'button[data-suggest-tool], button[data-advisor-focus-x]'
+  );
+  if (!btn) return;
+  const tool = btn.dataset.suggestTool as ToolId | undefined;
   if (tool) {
     selectTool(tool);
+  }
+  // Recommendations tied to a place (an underserved area, an overloaded station) jump the camera there.
+  const fx = Number(btn.dataset.advisorFocusX);
+  const fy = Number(btn.dataset.advisorFocusY);
+  if (btn.dataset.advisorFocusX !== undefined && Number.isFinite(fx) && Number.isFinite(fy)) {
+    centerCameraOnTile(cam, fx, fy);
+    if (btn.dataset.advisorSelect) {
+      selectedTile = { x: fx, y: fy };
+      refreshInspector();
+    }
   }
 });
 
@@ -965,6 +1185,9 @@ function blurSwitchIfPointerFocused(el: HTMLInputElement | null | undefined): vo
 hud.manaSwitch.addEventListener('change', () => {
   state.infiniteMana = hud.manaSwitch.checked;
   hasUnsavedChanges = true;
+  syncBridgeKindToolbar();
+  hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+  hud.syncToolSelection(activeTool, state);
   hud.updateMetrics(state, true);
   blurSwitchIfPointerFocused(hud.manaSwitch);
   sound.playClick();
@@ -1079,6 +1302,34 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     sound.playClick();
     return;
   }
+  if (action === 'curate-here') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
+      const chosen = state.getChosenCiv();
+      const arch = chosen.archaeology;
+      const anchor = state.tiles[ty]?.[tx];
+      const ax = anchor?.multiTileOrigin?.x ?? tx;
+      const ay = anchor?.multiTileOrigin?.y ?? ty;
+      const unslotted = (arch?.artifacts ?? []).filter((a) => !a.slottedAt);
+      const slottedHere = (arch?.artifacts ?? []).filter(
+        (a) => a.slottedAt && a.slottedAt.x === ax && a.slottedAt.y === ay
+      );
+      const preferredTheme = slottedHere[0]?.theme;
+      const pick =
+        (preferredTheme ? unslotted.find((a) => a.theme === preferredTheme) : undefined) ??
+        unslotted[0];
+      if (pick && state.slotArtifact(chosen.id, pick.id, ax, ay)) {
+        hasUnsavedChanges = true;
+        hud.updateMetrics(state, true);
+        refreshInspector();
+        hud.announce(`Exhibited ${pick.name} at (${ax}, ${ay})`);
+        sound.playBlessing();
+      }
+    }
+    return;
+  }
   if (action === 'quick-muster') {
     const wrap = btn.closest<HTMLElement>('[data-tile-x]');
     const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
@@ -1094,7 +1345,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
       } else if (res.reason) {
         state.addChronicle(res.reason, 'warn');
         hud.updateMetrics(state, true);
-        hud.announce(res.reason);
+        hud.announceFailure(res.reason);
         sound.playAlert();
       }
     }
@@ -1110,6 +1361,23 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
       refreshInspector();
       hud.announce(`Reversed lane direction at (${tx}, ${ty})`);
       sound.playClick();
+    }
+    return;
+  }
+  if (action === 'upgrade-service') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx === undefined || ty === undefined) return;
+    const res = state.upgradeServiceBuilding(tx, ty);
+    if (res.ok) {
+      hasUnsavedChanges = true;
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(`Upgraded to level ${res.level} for ${res.cost} gold`);
+      sound.playClick();
+    } else {
+      hud.announce(res.reason);
     }
     return;
   }
@@ -1243,7 +1511,18 @@ document.getElementById('btn-recenter')!.addEventListener('click', () => {
 });
 
 // Canvas Pointer Interaction
-canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+// Right-click while a build drag (or box-select) is in progress cancels it instead of committing. Browsers report a
+// chorded right button as `contextmenu` (not a second pointerdown), so this is the reliable place to catch it.
+function cancelDragOnRightClick(): boolean {
+  if (!isPlacingDrag && !isBoxSelecting) return false;
+  cancelPointerGestures(false);
+  hud.announce('Cancelled');
+  return true;
+}
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  cancelDragOnRightClick();
+});
 
 function getCanvasCoords(e: PointerEvent | WheelEvent): { sx: number; sy: number } {
   const rect = canvas.getBoundingClientRect();
@@ -1252,6 +1531,7 @@ function getCanvasCoords(e: PointerEvent | WheelEvent): { sx: number; sy: number
 
 canvas.addEventListener('pointerdown', (e) => {
   flight = null;
+  if (e.button === 2 && cancelDragOnRightClick()) return;
   const { sx, sy } = getCanvasCoords(e);
   const picked = pickTileAtScreen(sx, sy);
   const onMap = inBounds(picked.tx, picked.ty);
@@ -1261,9 +1541,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (
     e.button === 1 ||
     e.button === 2 ||
-    (e.button === 0 && (activeTool === 'pan' || photoMode || keysPressed.has('Space')))
+    (e.button === 0 && (activeTool === 'pan' || photoMode || spacePan.held))
   ) {
     isPanning = true;
+    spacePan.notePan(); // a Space-held drag: releasing Space must not pause
     // Pan deltas apply in the final heading: snap any rotation swing there so the drag matches the picture.
     rotTween.cancel();
     panButton = e.button;
@@ -1385,14 +1666,69 @@ function finishPointerInteraction(e: PointerEvent): void {
       const rx1 = Math.max(x0, x1);
       const ry0 = Math.min(y0, y1);
       const ry1 = Math.max(y0, y1);
+      const use3DRenderer = use3D && renderer3d !== null && viewLayer === 'surface';
+      const mesh3d = use3DRenderer ? getTerrainMeshCache() : null;
+      if (use3DRenderer && renderer3d && mesh3d) {
+        mesh3d.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
+        const drawnMs = rotTween.drawnMs;
+        const swinging = rotTween.active(drawnMs);
+        tweenedCamera(
+          renderer3d.camera,
+          cam,
+          viewportW,
+          viewportH,
+          swinging ? rotTween.yawAt(drawnMs) : 0,
+          swinging ? rotTween.offsetAt(drawnMs) : undefined
+        );
+      }
       for (const u of state.units) {
         if (u.hp <= 0 || u.civId !== state.chosenCivId || !isCombatUnitRole(u.role)) continue;
         const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
         const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
-        const elev = state.tiles[ty]?.[tx]?.elevation ?? 0;
-        const sp = tileToScreenElevated(u.x - 0.5, u.y - 0.5, elev, cam, viewportW, viewportH);
-        const uScreenX = sp.x;
-        const uScreenY = sp.y + (TILE_H * cam.zoom) / 2 - 4 * cam.zoom;
+        const tile = state.tiles[ty]?.[tx];
+        let uScreenX: number;
+        let uScreenY: number;
+        if (use3DRenderer && renderer3d && mesh3d) {
+          let unitY: number;
+          if (u.role === 'warship') {
+            unitY = WATER_Y;
+          } else if (u.role === 'airship') {
+            unitY = groundHeightAt(mesh3d, state.tiles, u.x, u.y) + 1.45;
+          } else if (u.role === 'dragon') {
+            unitY = terrainSurfaceHeightAt(mesh3d, state.tiles, u.x, u.y) + 0.95;
+          } else if (
+            tile &&
+            (tile.structure === 'bridge' ||
+              tile.structure === 'drawbridge' ||
+              tile.structure === 'highway_ramp' ||
+              tile.structure === 'highway_interchange' ||
+              tile.elevatedDeck)
+          ) {
+            unitY = getRoadDeckHeightAt(mesh3d, state.tiles, u.x, u.y, 'auto') + 0.05;
+          } else {
+            const baseY = terrainSurfaceHeightAt(mesh3d, state.tiles, u.x, u.y);
+            const garLift =
+              tile && isUnitGarrisoned(state.tiles, u)
+                ? tile.structure === 'citadel'
+                  ? 0.45
+                  : tile.structure === 'watchtower'
+                    ? 0.42
+                    : tile.structure === 'sea_fort'
+                      ? 0.36
+                      : 0.28
+                : 0;
+            unitY = baseY + garLift + 0.05;
+          }
+          unitProjVec.set(u.x, unitY, u.y);
+          const sp = worldToScreen(renderer3d.camera, unitProjVec, viewportW, viewportH);
+          uScreenX = sp.x;
+          uScreenY = sp.y;
+        } else {
+          const elev = tile?.elevation ?? 0;
+          const sp = tileToScreenElevated(u.x - 0.5, u.y - 0.5, elev, cam, viewportW, viewportH);
+          uScreenX = sp.x;
+          uScreenY = sp.y + (TILE_H * cam.zoom) / 2 - 4 * cam.zoom;
+        }
         if (uScreenX >= rx0 && uScreenX <= rx1 && uScreenY >= ry0 && uScreenY <= ry1) {
           selectedUnitIds.add(u.id);
         }
@@ -1409,7 +1745,7 @@ function finishPointerInteraction(e: PointerEvent): void {
   if (isPanning) {
     isPanning = false;
     const dragDist = Math.hypot(e.clientX - panStartClientX, e.clientY - panStartClientY);
-    canvas.style.cursor = activeTool === 'pan' ? 'grab' : activeTool === 'inspect' ? 'help' : 'crosshair';
+    canvas.style.cursor = toolCursor();
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
 
     if (e.type === 'pointerup' && panButton === 2 && dragDist <= 6) {
@@ -1457,7 +1793,7 @@ function finishPointerInteraction(e: PointerEvent): void {
       } else if (res.reason) {
         state.addChronicle(res.reason, 'warn');
         hud.updateMetrics(state, true);
-        hud.announce(res.reason);
+        hud.announceFailure(res.reason);
         sound.playAlert();
       }
     };
@@ -1484,30 +1820,49 @@ function finishPointerInteraction(e: PointerEvent): void {
         planSnap.mode === 'diagonal_45' ||
         planSnap.mode === 'highway_2wide')
     ) {
+      const commitTool = activeTool;
+      const cancelCommit = (reason: string) => {
+        hud.announce(reason);
+        sound.playClick();
+      };
       const commitWithPrompts = (chosenBridge: BridgeKind, tunnelOk: boolean) => {
         if (planSnap.tunnelBores.length > 0 && !tunnelOk && !state.autoApproveTunnels) {
-          // Capture the tool now: the dialog resolves later, after the player may have switched tools.
-          const toolSnap = activeTool;
           modals.openTunnelConfirmDialog(
             planSnap.tunnelBores,
-            toolSnap === 'civ_rail' ? 'rail' : 'road',
+            commitTool === 'civ_rail' ? 'rail' : 'road',
             (autoChk) => {
               if (autoChk) state.setAutoApproveTunnels(true);
-              finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: true, tool: toolSnap }));
+              finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: true, tool: commitTool }));
             },
-            () => hud.announce('Tunnel cancelled: nothing was built.')
+            cancelCommit
           );
           return;
         }
-        finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: tunnelOk || state.autoApproveTunnels, tool: activeTool }));
+        finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: tunnelOk || state.autoApproveTunnels, tool: commitTool }));
       };
 
-      if (planSnap.bridgeSpans.length > 0 && !bridgeRemembered) {
-        modals.openBridgePickerDialog(planSnap.bridgeSpans[0], (bk, remember) => {
-          state.setBridgeKind(bk);
-          if (remember) bridgeRemembered = true;
-          commitWithPrompts(bk, false);
-        });
+      // A remembered kind is reused only while it can carry every span of this drag; otherwise ask again.
+      const civNow = state.getChosenCiv();
+      const rememberedFits = planSnap.bridgeSpans.every(
+        (span) =>
+          !bridgeKindProblem(state.activeBridgeKind, span, {
+            era: civNow.era,
+            infiniteMana: state.infiniteMana,
+            isRail: commitTool === 'civ_rail',
+          })
+      );
+      if (planSnap.bridgeSpans.length > 0 && commitTool !== 'civ_highway' && (!bridgeRemembered || !rememberedFits)) {
+        modals.openBridgePickerDialog(
+          planSnap.bridgeSpans,
+          (bk, remember) => {
+            state.setBridgeKind(bk);
+            syncBridgeKindToolbar();
+            if (remember) bridgeRemembered = true;
+            commitWithPrompts(bk, false);
+          },
+          cancelCommit,
+          { isRail: commitTool === 'civ_rail' }
+        );
       } else {
         commitWithPrompts(state.activeBridgeKind, false);
       }
@@ -1526,7 +1881,15 @@ function finishPointerInteraction(e: PointerEvent): void {
 }
 
 canvas.addEventListener('pointerup', finishPointerInteraction);
-canvas.addEventListener('pointercancel', finishPointerInteraction);
+// A cancelled pointer (touch interrupted, system gesture, lost capture) must drop the drag, never build it.
+canvas.addEventListener('pointercancel', (e) => {
+  if (isPlacingDrag || isBoxSelecting) {
+    cancelPointerGestures(false);
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    return;
+  }
+  finishPointerInteraction(e);
+});
 
 /**
  * Drop an in-progress build drag or squad box-select without committing it (Escape), and with `includePan` a pan
@@ -1544,7 +1907,7 @@ function cancelPointerGestures(includePan: boolean): void {
   if (includePan && isPanning) {
     isPanning = false;
     panButton = 0;
-    canvas.style.cursor = activeTool === 'pan' ? 'grab' : activeTool === 'inspect' ? 'help' : 'crosshair';
+    canvas.style.cursor = toolCursor();
   }
   updatePreview();
 }
@@ -1634,33 +1997,45 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  // With focus on a control, keys belong to it: no game shortcuts and no WASD pan.
+  const focusOnControl =
+    !!activeEl &&
+    (activeEl.tagName === 'INPUT' || !!activeEl.closest('button, a[href], summary, select, [role="toolbar"]'));
+
   // A held toggle key auto-repeats: Space would flip pause on and off, Escape would peel every layer at once.
   if (e.repeat && !keyRepeatAllowed(e.key)) {
     if (e.code === 'Space' && (!activeEl || activeEl === document.body)) e.preventDefault();
+    // Still note the key as held (without re-running its one-shot action): blur forgets held keys, and a key held
+    // across alt-tab only sends repeats on return. Matters for pan keys whose e.key is not repeatable, such as KeyW
+    // on AZERTY ('z') or a Cyrillic layout ('ц'). Space stays out: its held state lives in spacePan, armed by the first keydown only.
+    if (e.code !== 'Space' && !focusOnControl) keysPressed.add(e.code);
     return;
   }
 
-  if (e.key === 'Tab' || e.key.toUpperCase() === 'R') {
-    if (isPlacingDrag) {
-      e.preventDefault();
-      dragFlipBend = !dragFlipBend;
-      updatePreview();
-      hud.announce('Flipped corner bend');
-      sound.playClick();
-      return;
-    }
-    if (
-      activeTool === 'civ_interchange_t' ||
+  if (!focusOnControl && isPlacingDrag && (e.key === 'Tab' || e.key.toUpperCase() === 'R')) {
+    e.preventDefault();
+    dragFlipBend = !dragFlipBend;
+    updatePreview();
+    hud.announce('Flipped corner bend');
+    sound.playClick();
+    return;
+  }
+  if (
+    !focusOnControl &&
+    !isPlacingDrag &&
+    !e.shiftKey &&
+    !e.altKey &&
+    e.key.toUpperCase() === 'R' &&
+    (activeTool === 'civ_interchange_t' ||
       activeTool === 'civ_interchange_clover' ||
-      activeTool === 'civ_highway_ramp'
-    ) {
-      e.preventDefault();
-      state.rotateActiveDecree();
-      updatePreview();
-      hud.announce(`Rotated decree (${state.activeDecreeRotation * 90}°)`);
-      sound.playClick();
-      return;
-    }
+      activeTool === 'civ_highway_ramp')
+  ) {
+    e.preventDefault();
+    state.rotateActiveDecree();
+    updatePreview();
+    hud.announce(`Rotated decree (${state.activeDecreeRotation * 90}°)`);
+    sound.playClick();
+    return;
   }
 
   const keyUpper = e.key.toUpperCase();
@@ -1745,20 +2120,17 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && isHudSwitch && !switchKeyboardFocused) {
     e.preventDefault();
     activeEl.blur();
-    setSpeed(simSpeed === 0 ? 1 : 0);
+    pressSpace();
     return;
   }
 
-  if (
-    activeEl &&
-    (activeEl.tagName === 'INPUT' || activeEl.closest('button, a[href], summary, select, [role="toolbar"]'))
-  ) {
+  if (focusOnControl || e.key === 'Tab') {
     return;
   }
 
   if (e.code === 'Space') {
     e.preventDefault();
-    setSpeed(simSpeed === 0 ? 1 : 0);
+    pressSpace();
     return;
   }
 
@@ -1776,6 +2148,16 @@ window.addEventListener('keydown', (e) => {
     cycleSurveyGrid();
     return;
   }
+  // Tool shortcuts before Route Query: on some layouts Shift+digit (the wrath miracles) types '/' (German Shift+7).
+  const toolKey = shortcutKeyName(e);
+  if (toolKey) {
+    for (const def of Object.values(TOOL_DEFS)) {
+      if (def.shortcut && def.shortcut === toolKey) {
+        selectTool(def.id);
+        return;
+      }
+    }
+  }
   if (e.key === '/' || e.key === '?') {
     e.preventDefault();
     routeQueryActive = !routeQueryActive;
@@ -1783,14 +2165,6 @@ window.addEventListener('keydown', (e) => {
     hud.announce(routeQueryActive ? 'Route Query overlay enabled' : 'Route Query overlay hidden');
     sound.playClick();
     return;
-  }
-  if (!e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
-    for (const def of Object.values(TOOL_DEFS)) {
-      if (def.shortcut && def.shortcut === keyUpper) {
-        selectTool(def.id);
-        return;
-      }
-    }
   }
   for (const ov of OVERLAY_DEFS) {
     if (ov.shortcut === e.key) {
@@ -1821,17 +2195,30 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+/** Space went down on the map (not on a control): arm the pan hand; the pause waits for the release. */
+function pressSpace(): void {
+  spacePan.down();
+  if (!isPanning) canvas.style.cursor = toolCursor();
+}
+
 window.addEventListener('keyup', (e) => {
   keysPressed.delete(e.code);
+  if (e.code === 'Space') {
+    // A tap toggles pause; a hold that panned does not. Space released over a control it never pressed does nothing.
+    if (spacePan.up()) setSpeed(simSpeed === 0 ? 1 : 0);
+    if (!isPanning) canvas.style.cursor = toolCursor();
+  }
 });
 // Keys released while the window is unfocused never send keyup: forget them, or WASD keeps panning on return.
 window.addEventListener('blur', () => {
   keysPressed.clear();
+  spacePan.cancel();
   cancelPointerGestures(true);
   minimapDragging = false;
 });
 
 // Initial HUD Sync & 60 FPS Game Loop
+hud.syncBrushSizeSelection(state.getBrushSize());
 hud.syncToolSelection(activeTool, state);
 hud.syncDensitySelection(state.activeZoneDensity);
 hud.syncRoadStyleSelection(state.activeRoadStyle, state);
@@ -1944,9 +2331,14 @@ function startTour(): void {
   tour.start();
 }
 
+function inspectedTileSig(t: Tile): string {
+  return `${t.structure}|${t.level}|${Math.round(t.hp)}|${t.maxHp}|${t.zone}|${t.zoneDensity}|${t.powered}|${t.watered}|${Math.round(t.landValue ?? 0)}|${Math.round(t.pollution ?? 0)}|${Math.round(t.noiseLevel ?? 0)}|${Math.round(t.crimeRisk ?? 0)}|${t.historic ? 1 : 0}|${t.multiTileOrigin?.x ?? t.x},${t.multiTileOrigin?.y ?? t.y}|${t.multiTileSize?.w ?? 1}x${t.multiTileSize?.h ?? 1}`;
+}
+
 function closeBuildingInspect(): void {
   inspectedBuilding = null;
-  ux.hideBuildingCard();
+  inspectedBuildingSig = '';
+  ux?.hideBuildingCard();
   buildingHighlight?.hide();
 }
 
@@ -1960,10 +2352,41 @@ function openBuildingInspect(tx: number, ty: number): void {
   const r = renderer3d!;
   if (!buildingHighlight) buildingHighlight = new BuildingHighlight(r.scene);
   const o = t.multiTileOrigin;
-  const fp = footprintOf(t, tx, ty);
+  const ax = o ? o.x : tx;
+  const ay = o ? o.y : ty;
+  const anchorTile = state.tiles[ay]?.[ax] ?? t;
+  const fp = footprintOf(anchorTile, ax, ay);
   buildingHighlight.show(r.scene, fp);
-  inspectedBuilding = o ? { x: o.x, y: o.y } : { x: tx, y: ty };
-  ux.showBuildingCard({ tile: t, x: inspectedBuilding.x, y: inspectedBuilding.y });
+  inspectedBuilding = { x: ax, y: ay };
+  inspectedBuildingSig = inspectedTileSig(anchorTile);
+  ux.showBuildingCard({ tile: anchorTile, x: ax, y: ay });
+}
+
+function syncBuildingInspectCard(): void {
+  if (!inspectedBuilding) return;
+  if (!use3D || !renderer3d || viewLayer !== 'surface') {
+    closeBuildingInspect();
+    return;
+  }
+  const bt = state.tiles[inspectedBuilding.y]?.[inspectedBuilding.x];
+  if (!bt || !isInspectableBuilding(bt)) {
+    closeBuildingInspect();
+    return;
+  }
+  const ax = bt.multiTileOrigin ? bt.multiTileOrigin.x : inspectedBuilding.x;
+  const ay = bt.multiTileOrigin ? bt.multiTileOrigin.y : inspectedBuilding.y;
+  const anchorTile = state.tiles[ay]?.[ax] ?? bt;
+  if (!isInspectableBuilding(anchorTile)) {
+    closeBuildingInspect();
+    return;
+  }
+  const nextSig = inspectedTileSig(anchorTile);
+  if (nextSig !== inspectedBuildingSig || ax !== inspectedBuilding.x || ay !== inspectedBuilding.y) {
+    inspectedBuilding = { x: ax, y: ay };
+    inspectedBuildingSig = nextSig;
+    buildingHighlight?.show(renderer3d.scene, footprintOf(anchorTile, ax, ay));
+    ux.showBuildingCard({ tile: anchorTile, x: ax, y: ay });
+  }
 }
 
 /** Click a 3D car / pedestrian (inspect tool): lock the follow camera onto it. Returns true when one was hit. */
@@ -2053,14 +2476,18 @@ function tick(now: number): void {
       state.dayTime = (((state.dayTime + simDt * 0.014 * (daySpeed - 1)) % 1) + 1) % 1; // engine already advanced 1x
     }
 
-    const tickDuration = simSpeed === 1 ? 1.35 : simSpeed === 2 ? 0.68 : 0.34;
+    const tickDuration = secondsPerWorldTick(simSpeed);
     macroAccum = Math.min(macroAccum + dt, tickDuration * 1.5);
     if (macroAccum >= tickDuration) {
       macroAccum -= tickDuration;
       didMacroTick = true;
       const { eraAdvanced } = state.stepWorldTick();
       hasUnsavedChanges = true;
-      if (eraAdvanced) sound.playEraAdvance();
+      if (eraAdvanced) {
+        sound.playEraAdvance();
+        syncBridgeKindToolbar();
+        hud.syncRoadStyleSelection(state.activeRoadStyle, state);
+      }
       if (state.totalTicks % 45 === 0) {
         scheduleBackgroundAutosave();
       }
@@ -2095,17 +2522,24 @@ function tick(now: number): void {
   if (draw3D) rotTween.markDrawn(nowPerf); // picking between now and the next frame uses this frame's camera
   if (draw3D) {
     const r3 = renderer3d!;
-    if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
-    const lookAt = cameraLookTarget(cam);
-    dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, ux.flags, now / 1000, dt, lookAt.x, lookAt.z);
-    if (ux.flags.transit || transitOverlay) {
-      if (!transitOverlay) transitOverlay = new TransitLineOverlay3D(r3.scene);
-      transitOverlay.update(state, getTerrainMeshCache(), Boolean(ux.flags.transit), now / 1000);
-    }
-    buildingHighlight?.update(nowPerf);
-    if (inspectedBuilding) {
-      const bt = state.tiles[inspectedBuilding.y]?.[inspectedBuilding.x];
-      if (!bt || !isInspectableBuilding(bt)) closeBuildingInspect();
+    syncBuildingInspectCard();
+    if (isPhotoMode) {
+      if (dataOverlays) dataOverlays.group.visible = false;
+      if (transitOverlay) transitOverlay.mesh.visible = false;
+      if (buildingHighlight) buildingHighlight.group.visible = false;
+    } else {
+      if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
+      dataOverlays.group.visible = true;
+      const lookAt = cameraLookTarget(cam);
+      dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, ux.flags, now / 1000, dt, lookAt.x, lookAt.z);
+      if (ux.flags.transit || transitOverlay) {
+        if (!transitOverlay) transitOverlay = new TransitLineOverlay3D(r3.scene);
+        transitOverlay.update(state, getTerrainMeshCache(), Boolean(ux.flags.transit), now / 1000);
+      }
+      if (buildingHighlight) {
+        buildingHighlight.group.visible = buildingHighlight.visible;
+        buildingHighlight.update(nowPerf);
+      }
     }
     r3.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? now / 1000,
@@ -2114,7 +2548,7 @@ function tick(now: number): void {
       viewYaw,
       viewOffset,
     });
-    if (buildingHighlight?.visible && ux.cardVisible) {
+    if (!isPhotoMode && buildingHighlight?.visible && ux.cardVisible) {
       const sp = worldToScreen(r3.camera, buildingHighlight.anchor, viewportW, viewportH);
       ux.placeBuildingCard(sp.x, sp.y, viewportW, viewportH);
     }
@@ -2129,8 +2563,17 @@ function tick(now: number): void {
   } else
   renderWorld(ctx, state, cam, viewportW, viewportH, {
     overlayOnly: draw3D,
+    // Overlays (tool highlight, hover) sit on a bridge/elevated deck where one is drawn, so the player
+    // sees the deck they are targeting rather than the water or ground under it.
     overlayCornerProvider: draw3D
-      ? (tiles, tx, ty, rot) => surfaceViewTileCorners(getTerrainMeshCache(), tiles, tx, ty, rot)
+      ? (tiles, tx, ty, rot) => {
+          const c = surfaceViewTileCorners(getTerrainMeshCache(), tiles, tx, ty, rot);
+          if (!c.deck) return c;
+          const { hN, hE, hS, hW } = c.deck;
+          const maxH = Math.max(hN, hE, hS, hW);
+          const minH = Math.min(hN, hE, hS, hW);
+          return { hN, hE, hS, hW, planar: maxH - minH < 1e-6, maxDelta: maxH - minH };
+        }
       : undefined,
     hoverTile: isPhotoMode ? null : hoverTile,
     selectedTile: isPhotoMode ? null : selectedTile,
@@ -2204,6 +2647,7 @@ if (viewportWrap) {
 }
 
 document.addEventListener('visibilitychange', () => {
+  sound.setPageHidden(document.hidden);
   if (document.hidden) {
     stopRenderLoop();
     if (hasUnsavedChanges) saveWorld(true);
@@ -2277,18 +2721,7 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
     loadShowcase: () => {
       const next = createShowcaseMetropolis();
       state = next;
-      hoverTile = null;
-      selectedTile = null;
-      previewTiles = [];
-      previewCostFaith = 0;
-      previewLabel = '';
-      previewDetails = null;
-      currentCorridorPlan = null;
-      selectedUnitIds.clear();
-      followCam.stop();
-      syncFollowCamUI();
-      hud.resetInvasionDismissal();
-      hud.setSelectedSquadCount(0, state);
+      resetUiForNewWorld();
       cam.rotation = 0;
       const cap = state.getChosenCiv().capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
       centerCameraOnTile(cam, cap.x, cap.y);

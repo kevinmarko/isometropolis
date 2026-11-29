@@ -10,6 +10,7 @@ import {
 } from '../types.ts';
 import type { LightingRig } from './lighting.ts';
 import type { TextureAtlas } from './textureAtlas.ts';
+import { tileStyleEra } from './styleEra.ts';
 
 export interface ViewTileCorners {
   hN: number;
@@ -420,13 +421,25 @@ function waterRgbForDepth(d: number, wave: number, nightFactor: number): string 
   return `rgb(${r},${g},${b})`;
 }
 
-function getBaseTopColor(t: Tile, season: Season, timeSec: number): string {
+/** A mild (snowless) winter's ground: cold, muted, frosted grass and stone, nothing white. */
+function getMildWinterTopColor(t: Tile): string {
+  const v = t.variant % 3;
+  if (t.terrain === 'sand') return v === 0 ? '#cfc7b0' : '#c4bca6';
+  if (t.terrain === 'mountain') return t.elevation >= 4 ? '#b9bcbc' : v === 0 ? '#7d8580' : '#737b77';
+  if (t.terrain === 'hill') return v === 0 ? '#7f9168' : '#889a70';
+  if (t.terrain === 'fertile') return v === 0 ? '#76906a' : '#7e9873';
+  if (t.terrain === 'forest') return v === 0 ? '#50705c' : '#587865';
+  return v === 0 ? '#7f9873' : '#88a07c';
+}
+
+function getBaseTopColor(t: Tile, season: Season, timeSec: number, snowy = true): string {
   const v = t.variant % 3;
   if (t.terrain === 'lava') {
     const glow = Math.sin(timeSec * 5 + t.x + t.y) * 20;
     return `rgb(${235 + Math.round(glow * 0.5)}, ${85 + Math.round(glow)}, 24)`;
   }
   if (t.terrain === 'scorched') return '#4a433d';
+  if (season === 'Winter' && !snowy) return getMildWinterTopColor(t);
   if (t.terrain === 'sand') {
     if (season === 'Winter') return v === 0 ? '#dfd8c6' : '#d4ccb8';
     return v === 0 ? '#eedab0' : '#e5ce9c';
@@ -471,7 +484,9 @@ export function drawSlopedTerrainTile(
   lighting?: LightingRig,
   atlas?: TextureAtlas,
   gridStroke?: string,
-  gridLineWidth = 0.65
+  gridLineWidth = 0.65,
+  /** Snowy vs mild winter (WorldState.getSnowyWinter). A mild winter has no white ground or snow grain. */
+  snowy = true
 ): ViewTileCorners {
   const tileW = TILE_W * z;
   const tileH = TILE_H * z;
@@ -592,7 +607,7 @@ export function drawSlopedTerrainTile(
     return corners;
   }
 
-  const baseHex = getBaseTopColor(t, season, timeSec);
+  const baseHex = getBaseTopColor(t, season, timeSec, snowy);
   const ambientTint = lighting ? lighting.landTintMult : 1;
 
   if (corners.planar) {
@@ -664,7 +679,7 @@ export function drawSlopedTerrainTile(
         ? 'sand'
         : t.terrain === 'mountain'
           ? 'cliff'
-          : season === 'Winter'
+          : season === 'Winter' && snowy
             ? 'snow'
             : 'grass';
     const pat = atlas.patterns[patKey];
@@ -728,7 +743,7 @@ export function drawStratifiedCliffEdge(
 
   if (isPadWall) {
     // Dressed stone seawall / riprap waterfront embankment with coping cap and staggered boulders
-    const modern = t.structureEra >= 3;
+    const modern = tileStyleEra(t.structureEra, t.x, t.y) >= 3;
     const capC = modern ? (isSE ? '#cbd5e1' : '#ede7db') : isSE ? '#b8b0a2' : '#ded6c8';
     const topC = modern ? (isSE ? '#8d8b86' : '#afa99f') : isSE ? '#8f877b' : '#b2aa9c';
     const botC = modern ? (isSE ? '#615e59' : '#7b766e') : isSE ? '#665e53' : '#857d71';

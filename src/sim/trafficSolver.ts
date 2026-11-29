@@ -11,8 +11,9 @@ import {
   Tile,
   WorldContext,
 } from '../types.ts';
-import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation } from './constants.ts';
+import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation, isDiagonalOverpass, overpassAxis } from './constants.ts';
 import { getNightModifiers } from './seasons.ts';
+import { isFerryLineOperational } from './tourism.ts';
 import {
   TransitLineEconomicsResult,
   evaluateTransitLineEconomics,
@@ -29,14 +30,20 @@ const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
 const TAZ_CELL = 16;
 const TAZ_GRID = MAP_SIZE / TAZ_CELL; // 18 x 18 = 324
 
-// Reusable typed buffers (zero GC pressure in 60 FPS ticks)
-const DIST_BUF = new Float32Array(TOTAL_TILES);
-const TIME_BUF = new Float32Array(TOTAL_TILES);
-const PREV_BUF = new Int32Array(TOTAL_TILES);
-const SOLVER_STAMP_BUF = new Uint32Array(TOTAL_TILES);
+/**
+ * Search nodes past TOTAL_TILES are the street (or rail-side road) passing under an expressway overpass: an overpass
+ * tile is two nodes, the highway on top and the cross road underneath, so the two pass through without a turn.
+ */
+const UNDER_LAYER = TOTAL_TILES;
+
+// Reusable typed buffers (zero GC pressure in 60 FPS ticks); search buffers cover both node layers
+const DIST_BUF = new Float32Array(TOTAL_TILES * 2);
+const TIME_BUF = new Float32Array(TOTAL_TILES * 2);
+const PREV_BUF = new Int32Array(TOTAL_TILES * 2);
+const SOLVER_STAMP_BUF = new Uint32Array(TOTAL_TILES * 2);
 let solverStampCounter = 1;
-const HEAP_NODE = new Int32Array(TOTAL_TILES);
-const HEAP_COST = new Float32Array(TOTAL_TILES);
+const HEAP_NODE = new Int32Array(TOTAL_TILES * 2);
+const HEAP_COST = new Float32Array(TOTAL_TILES * 2);
 const DIR_FLOW_BUF = new Float32Array(TOTAL_TILES * 4);
 const CAR_VOL_BUF = new Float32Array(TOTAL_TILES);
 const HWY_VOL_BUF = new Float32Array(TOTAL_TILES);
@@ -142,38 +149,6 @@ function isStepAllowedByOneWay(fromT: Tile, dx: number, dy: number): boolean {
   return !(dx === -vec[0] && dy === -vec[1]);
 }
 
-function tilePhysicalBprCost(t: Tile, flow: number, dx: number, dy: number): number {
-  const dist = dx !== 0 && dy !== 0 ? 1.414 : 1.0;
-  const rStyle = getEffectiveRoadStyle(t);
-  let speed = 1.0;
-  let cap = 28;
-  if (t.elevatedDeck?.kind === 'highway') {
-    speed = 2.2;
-    cap = 75;
-  } else if (rStyle === 'avenue_4lane') {
-    speed = 1.45;
-    cap = 55;
-  } else if (rStyle === 'one_way') {
-    speed = 1.32;
-    cap = 44;
-  } else if (rStyle === 'bus_tram' || rStyle === 'tree_avenue' || rStyle === 'bike_green') {
-    speed = 1.2;
-    cap = 38;
-  } else if (rStyle === 'dirt') {
-    speed = 0.72;
-    cap = 16;
-  }
-  if (t.structure === 'roundabout') {
-    speed *= 1.15;
-    cap *= 1.25;
-  }
-  if ((t.roadCondition ?? 100) < 60) {
-    speed *= 0.65; // Pothole penalty
-  }
-  const bpr = flow > 0 ? 1 + 0.18 * Math.pow(flow / Math.max(1, cap), 3.2) : 1;
-  return (dist / speed) * bpr;
-}
-
 function tilePricingImpedance(t: Tile, fromDistrictId: number | null): number {
   let feePenalty = 0;
   if (t.structure === 'toll_booth') {
@@ -229,6 +204,102 @@ function nextSolverStamp(): number {
   return solverStampCounter;
 }
 
+/*
+ * Road attributes `runShortestSurfaceOrHwyPath` reads for every edge it relaxes (about 150-250 searches of up to 560
+ * expansions per city evaluation on a big map), read from the tile once per `runMultiModalTrafficSolver` call instead.
+ * The solver never changes them while it runs (it only writes traffic outputs), and the values below are computed
+ * exactly as `isDriveable`, `isStepAllowedByOneWay` and the former per-edge `tilePhysicalBprCost` did, so every cost
+ * is bit-identical.
+ */
+const RC_STAMP_BUF = new Uint32Array(TOTAL_TILES);
+let roadCacheStamp = 0;
+const RC_FLAGS_BUF = new Uint8Array(TOTAL_TILES);
+const RC_SPEED_BUF = new Float64Array(TOTAL_TILES);
+const RC_CAP_BUF = new Float64Array(TOTAL_TILES);
+const RC_ELEV_BUF = new Float64Array(TOTAL_TILES);
+/** One-way direction 0..7, -1 = none (every step allowed), -2 = unusual value (ask isStepAllowedByOneWay). */
+const RC_ONEWAY_BUF = new Int8Array(TOTAL_TILES);
+/**
+ * Memo of the BPR congestion factor `1 + 0.18 (vol / cap)^3.2` per tile, for the volume it was computed at. Volumes
+ * only change on the tiles of an assigned path, between searches, so most relaxations reuse it instead of another
+ * Math.pow (the dominant cost of the search). Keyed on the exact volume, so the factor is bit-identical.
+ */
+const RC_BPR_VOL_BUF = new Float64Array(TOTAL_TILES);
+const RC_BPR_BUF = new Float64Array(TOTAL_TILES);
+const RC_DRIVEABLE = 1;
+const RC_DECK_HWY = 2;
+const RC_RAMP = 4; // highway_ramp or highway_interchange
+const RC_PRICED = 8; // toll booth or in a district: tilePricingImpedance may be non-zero
+const RC_OVERPASS_NS = 16; // expressway overpass carrying the highway north-south (cross road east-west)
+const RC_OVERPASS_EW = 32;
+const RC_OVERPASS_DIAG = 64; // diagonal expressway overpass: highway on its diagonal arms, cross road orthogonal underneath
+const RC_OVERPASS = RC_OVERPASS_NS | RC_OVERPASS_EW | RC_OVERPASS_DIAG;
+
+function beginRoadCache(): void {
+  roadCacheStamp++;
+  if (roadCacheStamp >= 0xfffffffe) {
+    RC_STAMP_BUF.fill(0);
+    roadCacheStamp = 1;
+  }
+}
+
+function fillRoadCache(idx: number, t: Tile): void {
+  RC_STAMP_BUF[idx] = roadCacheStamp;
+  const deckHwy = t.elevatedDeck?.kind === 'highway';
+  let flags = 0;
+  if (isDriveable(t)) flags |= RC_DRIVEABLE;
+  if (deckHwy) flags |= RC_DECK_HWY;
+  if (t.structure === 'highway_ramp' || t.structure === 'highway_interchange') flags |= RC_RAMP;
+  if (t.structure === 'toll_booth' || t.districtId != null) flags |= RC_PRICED;
+  const ovp = overpassAxis(t);
+  if (ovp) flags |= ovp === 'NS' ? RC_OVERPASS_NS : RC_OVERPASS_EW;
+  if (!ovp && isDiagonalOverpass(t)) flags |= RC_OVERPASS_DIAG;
+  RC_FLAGS_BUF[idx] = flags;
+  RC_ELEV_BUF[idx] = t.elevation;
+  const rStyle = getEffectiveRoadStyle(t);
+  // isStepAllowedByOneWay. An interchange joining ground expressways carries both directions of both roads, so its
+  // roadDir (the flyover axis) is no one-way.
+  const dir = deckHwy
+    ? t.elevatedDeck!.atGrade
+      ? undefined
+      : t.elevatedDeck!.roadDir
+    : rStyle === 'one_way'
+      ? t.roadDir
+      : undefined;
+  RC_ONEWAY_BUF[idx] =
+    dir === undefined ? -1 : typeof dir === 'number' && Number.isInteger(dir) && dir >= 0 && dir <= 7 ? dir : -2;
+  // Free-flow speed and capacity (the BPR link cost is (stepLength / speed) * (1 + 0.18 (flow / cap)^3.2))
+  let speed = 1.0;
+  let cap = 28;
+  if (deckHwy) {
+    speed = 2.2;
+    cap = 75;
+  } else if (rStyle === 'avenue_4lane') {
+    speed = 1.45;
+    cap = 55;
+  } else if (rStyle === 'one_way') {
+    speed = 1.32;
+    cap = 44;
+  } else if (rStyle === 'bus_tram' || rStyle === 'tree_avenue' || rStyle === 'bike_green') {
+    speed = 1.2;
+    cap = 38;
+  } else if (rStyle === 'dirt') {
+    speed = 0.72;
+    cap = 16;
+  }
+  if (t.structure === 'roundabout') {
+    speed *= 1.15;
+    cap *= 1.25;
+  }
+  if ((t.roadCondition ?? 100) < 60) {
+    speed *= 0.65; // Pothole penalty
+  }
+  RC_SPEED_BUF[idx] = speed;
+  RC_CAP_BUF[idx] = cap;
+  RC_BPR_VOL_BUF[idx] = NaN; // no memoized BPR factor for this solver run yet
+}
+
+/** Only called from runMultiModalTrafficSolver, which starts the road-attribute cache (`beginRoadCache`) it reads. */
 function runShortestSurfaceOrHwyPath(
   tiles: Tile[][],
   start: Coord,
@@ -254,19 +325,28 @@ function runShortestSurfaceOrHwyPath(
 
   let expanded = 0;
   let reached = false;
+  let gNode = gIdx;
+  const rcStamp = roadCacheStamp;
   while (SOLVER_HEAP.size > 0 && expanded < maxExpand) {
     const cur = SOLVER_HEAP.pop();
-    if (cur === gIdx) {
+    if (cur === gIdx || cur === gIdx + UNDER_LAYER) {
       reached = true;
+      gNode = cur;
       break;
     }
     expanded++;
     const curDist = DIST_BUF[cur];
     const curTime = TIME_BUF[cur];
-    const cx = cur % MAP_SIZE;
-    const cy = (cur / MAP_SIZE) | 0;
+    const under = cur >= UNDER_LAYER;
+    const cTile = under ? cur - UNDER_LAYER : cur;
+    const cx = cTile % MAP_SIZE;
+    const cy = (cTile / MAP_SIZE) | 0;
     const ct = tiles[cy][cx];
     const ctDistId = ct.districtId ?? null;
+    if (RC_STAMP_BUF[cTile] !== rcStamp) fillRoadCache(cTile, ct);
+    const ctFlags = RC_FLAGS_BUF[cTile];
+    const ctElev = RC_ELEV_BUF[cTile];
+    const ctOneWay = RC_ONEWAY_BUF[cTile];
 
     const ctDiag = ct.diagEdges ?? 0;
     const dirLim = ctDiag === 0 ? 4 : 8;
@@ -278,52 +358,92 @@ function runShortestSurfaceOrHwyPath(
         const diagBit = dx === 1 && dy === -1 ? 1 : dx === 1 && dy === 1 ? 2 : dx === -1 && dy === 1 ? 4 : 8;
         if ((ctDiag & diagBit) === 0) continue;
       }
+      // On an overpass the top node leaves only along the highway, the node underneath only along the cross road
+      if ((ctFlags & RC_OVERPASS) !== 0 && cur !== sIdx) {
+        if ((ctFlags & RC_OVERPASS_DIAG) !== 0) {
+          if ((dx !== 0 && dy !== 0) === under) continue;
+        } else {
+          if (dx !== 0 && dy !== 0) continue;
+          if ((dx === 0) === ((ctFlags & RC_OVERPASS_NS) !== 0) === under) continue;
+        }
+      }
       const nx = cx + dx;
       const ny = cy + dy;
       if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
-      const nt = tiles[ny][nx];
-      if (!isDriveable(nt)) continue;
-      if (!allowOneWayReverse && !isStepAllowedByOneWay(ct, dx, dy)) continue;
-
       const nIdx = ny * MAP_SIZE + nx;
+      if (RC_STAMP_BUF[nIdx] !== rcStamp) fillRoadCache(nIdx, tiles[ny][nx]);
+      const ntFlags = RC_FLAGS_BUF[nIdx];
+      if ((ntFlags & RC_DRIVEABLE) === 0) continue;
+      let nNode = nIdx;
+      if ((ntFlags & RC_OVERPASS) !== 0) {
+        if ((ntFlags & RC_OVERPASS_DIAG) !== 0) {
+          if (dx === 0 || dy === 0) nNode = nIdx + UNDER_LAYER;
+        } else {
+          if (dx !== 0 && dy !== 0) continue;
+          if ((dx === 0) !== ((ntFlags & RC_OVERPASS_NS) !== 0)) nNode = nIdx + UNDER_LAYER;
+        }
+      }
+      if (!allowOneWayReverse && ctOneWay !== -1) {
+        if (ctOneWay === -2) {
+          if (!isStepAllowedByOneWay(ct, dx, dy)) continue;
+        } else {
+          const vec = ONEWAY_DIR_VECS[ctOneWay as CardinalDir8];
+          if (dx === -vec[0] && dy === -vec[1]) continue;
+        }
+      }
+
       const vol = CAR_VOL_BUF[nIdx] + HWY_VOL_BUF[nIdx] * 0.6;
-      const slopePenalty = Math.abs(nt.elevation - ct.elevation) * 0.35;
+      const slopePenalty = Math.abs(RC_ELEV_BUF[nIdx] - ctElev) * 0.35;
       // Entering an elevated highway requires a ramp/interchange/highway continuity
       let deckPenalty = 0;
-      if (Boolean(nt.elevatedDeck?.kind === 'highway') !== Boolean(ct.elevatedDeck?.kind === 'highway')) {
-        if (
-          ct.structure !== 'highway_ramp' &&
-          ct.structure !== 'highway_interchange' &&
-          nt.structure !== 'highway_ramp' &&
-          nt.structure !== 'highway_interchange'
-        ) {
+      if ((ntFlags & RC_DECK_HWY) !== (ctFlags & RC_DECK_HWY)) {
+        if ((ctFlags & RC_RAMP) === 0 && (ntFlags & RC_RAMP) === 0) {
           deckPenalty = 6.0;
         }
       }
-      const stepPhysical = tilePhysicalBprCost(nt, vol, dx, dy) + slopePenalty + deckPenalty;
-      const stepPricing = tilePricingImpedance(nt, ctDistId);
+      // BPR link cost from the cached speed / capacity
+      const stepDist = dx !== 0 && dy !== 0 ? 1.414 : 1.0;
+      let bpr = 1;
+      if (vol > 0) {
+        if (RC_BPR_VOL_BUF[nIdx] === vol) {
+          bpr = RC_BPR_BUF[nIdx];
+        } else {
+          bpr = 1 + 0.18 * Math.pow(vol / Math.max(1, RC_CAP_BUF[nIdx]), 3.2);
+          RC_BPR_VOL_BUF[nIdx] = vol;
+          RC_BPR_BUF[nIdx] = bpr;
+        }
+      }
+      const stepPhysical = (stepDist / RC_SPEED_BUF[nIdx]) * bpr + slopePenalty + deckPenalty;
+      const stepPricing = (ntFlags & RC_PRICED) !== 0 ? tilePricingImpedance(tiles[ny][nx], ctDistId) : 0;
       const nextCost = curDist + stepPhysical + stepPricing;
-      const prevDist = SOLVER_STAMP_BUF[nIdx] === stamp ? DIST_BUF[nIdx] : 1e9;
+      const prevDist = SOLVER_STAMP_BUF[nNode] === stamp ? DIST_BUF[nNode] : 1e9;
       if (nextCost < prevDist) {
-        SOLVER_STAMP_BUF[nIdx] = stamp;
-        DIST_BUF[nIdx] = nextCost;
-        TIME_BUF[nIdx] = curTime + stepPhysical;
-        PREV_BUF[nIdx] = cur;
-        SOLVER_HEAP.push(nIdx, nextCost);
+        SOLVER_STAMP_BUF[nNode] = stamp;
+        DIST_BUF[nNode] = nextCost;
+        TIME_BUF[nNode] = curTime + stepPhysical;
+        PREV_BUF[nNode] = cur;
+        SOLVER_HEAP.push(nNode, nextCost);
       }
     }
   }
 
-  if (!reached && (SOLVER_STAMP_BUF[gIdx] !== stamp || DIST_BUF[gIdx] >= 1e8)) return null;
+  if (!reached) {
+    const gUnder = gIdx + UNDER_LAYER;
+    const dTop = SOLVER_STAMP_BUF[gIdx] === stamp ? DIST_BUF[gIdx] : 1e9;
+    const dUnder = SOLVER_STAMP_BUF[gUnder] === stamp ? DIST_BUF[gUnder] : 1e9;
+    gNode = dUnder < dTop ? gUnder : gIdx;
+    if (Math.min(dTop, dUnder) >= 1e8) return null;
+  }
 
   const path: Coord[] = [];
   let usedHighway = false;
   let highestCordonTier: CongestionPricingTier = 'off';
-  let cur = gIdx;
+  let cur = gNode;
   let guard = 0;
   while (cur !== -1 && guard < 360) {
-    const px = cur % MAP_SIZE;
-    const py = (cur / MAP_SIZE) | 0;
+    const pTile = cur >= UNDER_LAYER ? cur - UNDER_LAYER : cur;
+    const px = pTile % MAP_SIZE;
+    const py = (pTile / MAP_SIZE) | 0;
     const pt = tiles[py][px];
     path.push({ x: px, y: py });
     if (pt.elevatedDeck?.kind === 'highway') usedHighway = true;
@@ -340,13 +460,20 @@ function runShortestSurfaceOrHwyPath(
   return {
     path,
     usedHighway,
-    totalCost: DIST_BUF[gIdx],
-    travelTimeCost: TIME_BUF[gIdx],
+    totalCost: DIST_BUF[gNode],
+    travelTimeCost: TIME_BUF[gNode],
     highestCordonTier,
   };
 }
 
+/** One car route search outside a solver run (tests, tools): it starts its own road-attribute cache. */
+export function findCarRoute(tiles: Tile[][], start: Coord, goal: Coord): Coord[] | null {
+  beginRoadCache();
+  return runShortestSurfaceOrHwyPath(tiles, start, goal, false, 4000)?.path ?? null;
+}
+
 export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: Tile[]): void {
+  beginRoadCache();
   DIR_FLOW_BUF.fill(0);
   CAR_VOL_BUF.fill(0);
   HWY_VOL_BUF.fill(0);
@@ -496,7 +623,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     if (nearbyStations === 0) {
       for (let li = 0; li < state.transitLines.length; li++) {
         const tl = state.transitLines[li];
-        if (tl.civId !== g.ownerCivId) continue;
+        if (tl.civId !== g.ownerCivId || (tl.mode === 'ferry' && !isFerryLineOperational(tiles, tl, state.civs))) {
+          continue;
+        }
         if (
           Math.hypot(tl.from.x - g.x, tl.from.y - g.y) <= 4.5 ||
           Math.hypot(tl.to.x - g.x, tl.to.y - g.y) <= 4.5 ||
@@ -523,7 +652,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       .sort((a, b) => b.jobs - a.jobs)
       .slice(0, 8);
 
-    const civLines = state.transitLines.filter((l) => l.civId === civ.id);
+    const civLines = state.transitLines.filter(
+      (l) => l.civId === civ.id && (l.mode !== 'ferry' || isFerryLineOperational(tiles, l, state.civs))
+    );
     const civActiveGarages = garageCoords.filter(
       (g) => g.ownerCivId === civ.id && (g.parkingOccupancyPct ?? 0) >= 35
     );
@@ -576,9 +707,10 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       line.fareRevenue = econ.fareRevenue;
       line.operatingCost = econ.operatingCost;
 
-      if (econ.overcrowded) overcrowdedLineCount++;
-      if (econ.schedule === 'rush_express') expressLineCount++;
-      if (line.mode !== 'freight_rail') {
+      const isFreightLine = line.mode === 'freight_rail' || line.serviceKind === 'freight';
+      if (!isFreightLine) {
+        if (econ.overcrowded) overcrowdedLineCount++;
+        if (econ.schedule === 'rush_express') expressLineCount++;
         passengerLineCount++;
         if (econ.headwayMin < bestHeadwayMin) bestHeadwayMin = econ.headwayMin;
         if (econ.stationTransferBonus > bestTransferBonus) bestTransferBonus = econ.stationTransferBonus;
@@ -618,7 +750,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     const hasBus = busCnt > 0;
     const hasTram = tramCnt > 0;
     const hasSubway = metroCnt > 0;
-    const hasRail = railCnt > 0 || civLines.some((l) => l.mode === 'freight_rail');
+    const hasRail = railCnt > 0;
+    const hasFreightRail = civLines.some((l) => l.mode === 'freight_rail' || l.serviceKind === 'freight');
     const hasFerry = ferryCnt > 0;
     const busNetU = hasBus ? busBaseU + Math.min(0.18, (busCnt - 1) * 0.06) : 0;
     const tramNetU = hasTram ? tramBaseU + Math.min(0.18, (tramCnt - 1) * 0.06) : 0;
@@ -677,12 +810,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const isLongCommute = distTiles >= 10;
 
           // Multinomial Logit utility weights
-          const uWalk = distTiles <= 8 ? 1.8 - distTiles * 0.16 : -6;
-          const uCar =
-            1.4 -
-            (odRes ? odRes.totalCost * 0.04 : 0.8) -
-            (odRes?.usedHighway ? 0.2 : 0) -
-            cordonCarDrag;
+          const uWalk = distTiles <= 8 ? 1.8 - distTiles * 0.16 - (odRes ? 0 : 0.5) : -6;
+          const unbridgedRoadDrag = odRes ? 0 : Math.max(1.8, distTiles * 0.055);
+          const uCar = odRes
+            ? 1.4 - odRes.totalCost * 0.04 - (odRes.usedHighway ? 0.2 : 0) - cordonCarDrag
+            : 1.4 - unbridgedRoadDrag - cordonCarDrag;
           const uHwy = odRes?.usedHighway
             ? 1.85 - odRes.totalCost * 0.03 - cordonCarDrag * 0.85
             : -6;
@@ -839,8 +971,30 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
               }
             }
           } else if (iter === 1) {
+            const disconnectedMin = Math.max(18, distTiles * 2.2);
+            const walkMin = distTiles <= 8 ? distTiles * 0.85 : disconnectedMin;
+            const fastModeFactor = hasSubway || railCnt > 0 ? 0.34 : hasTram ? 0.44 : 0.52;
+            const expressSpeedMult = isLongCommute && expressLineCount > 0 ? 0.78 : 1.0;
+            const transitWaitMin = Math.max(
+              0.6,
+              bestHeadwayMin * 0.16 -
+                bestTransferBonus * 1.6 +
+                (allPassengerLinesCrowded ? 1.8 : 0)
+            );
+            const transitMin = Math.max(
+              2,
+              distTiles * fastModeFactor * expressSpeedMult + transitWaitMin
+            );
+            const unbridgedMin = Math.max(
+              4,
+              Math.round(
+                iter1CarShare * disconnectedMin +
+                  iter1WalkShare * walkMin +
+                  iter1TransitShare * (passengerLineCount > 0 ? transitMin : disconnectedMin)
+              )
+            );
             totalTrips += pairTrips;
-            totalWeightedMin += pairTrips * Math.max(4, Math.round(distTiles * 0.7));
+            totalWeightedMin += pairTrips * unbridgedMin;
           }
         }
       }
@@ -849,22 +1003,23 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     parkAndRideTransfers += Math.round(modeSums.park_and_ride);
 
     // Freight Depot rail offload fraction (shifts up to 65% of nearby truck freight onto freight_rail)
+    const civFreightSinks = freightSinks.filter((s) => s.ownerCivId === civ.id);
     let freightOffloadPct = 0;
-    if (civFreightDepots.length > 0 && (hasRailSinks || hasRail)) {
+    if (civFreightDepots.length > 0 && (hasRailSinks || hasRail || hasFreightRail)) {
       freightOffloadPct = Math.min(65, 32 + civFreightDepots.length * 14);
-      if (freightDepots[0] && freightSinks[0]) {
-        const fKey = `${freightDepots[0].x},${freightDepots[0].y}`;
+      if (civFreightDepots[0] && civFreightSinks[0]) {
+        const fKey = `${civFreightDepots[0].x},${civFreightDepots[0].y}`;
         odIndex.set(fKey, [
           {
-            origin: { x: freightDepots[0].x, y: freightDepots[0].y },
-            dest: { x: freightSinks[0].x, y: freightSinks[0].y },
+            origin: { x: civFreightDepots[0].x, y: civFreightDepots[0].y },
+            dest: { x: civFreightSinks[0].x, y: civFreightSinks[0].y },
             category: 'freight',
             primaryMode: 'freight_rail',
             trips: Math.round(freightOffloadPct * 0.8),
             travelMin: 6,
             path: [
-              { x: freightDepots[0].x, y: freightDepots[0].y },
-              { x: freightSinks[0].x, y: freightSinks[0].y },
+              { x: civFreightDepots[0].x, y: civFreightDepots[0].y },
+              { x: civFreightSinks[0].x, y: civFreightSinks[0].y },
             ],
           },
         ]);
@@ -961,7 +1116,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         }
 
         const cap = t.elevatedDeck?.kind === 'highway' ? 75 : getEffectiveRoadStyle(t) === 'avenue_4lane' ? 55 : 32;
-        const totalLoad = (t.trafficLoad ?? 0) * 0.45 + cVol * 0.65 + hVol * 0.3;
+        const totalLoad = (t.trafficLoad ?? 0) * 0.45 + cVol * 0.65 + hVol * 0.3 + (t.eventSurgeLoad ?? 0) * 0.65;
         const vcRatio = Number((totalLoad / cap).toFixed(2));
         const roundMult = t.structure === 'roundabout' ? 0.25 : getEffectiveRoadStyle(t) === 'one_way' ? 0.65 : 1.0;
         const delaySec = vcRatio > 0.72 ? Math.round(Math.min(90, Math.pow(vcRatio - 0.55, 2) * 34 * roundMult)) : 0;
@@ -1012,9 +1167,10 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       const line = civLines[li];
       const econ = lineEconMap.get(line.id);
       if (!econ) continue;
+      rawTransitUpkeepGold += econ.operatingCost;
+      if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
       transitRidership += econ.effectiveRiders;
       rawTransitFareGold += econ.fareRevenue;
-      rawTransitUpkeepGold += econ.operatingCost;
     }
     const transitFareGold = Number(rawTransitFareGold.toFixed(1));
     const transitUpkeepGold = Number(rawTransitUpkeepGold.toFixed(1));

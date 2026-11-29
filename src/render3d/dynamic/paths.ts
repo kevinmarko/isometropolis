@@ -6,12 +6,19 @@ import { MAP_SIZE, Tile } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile } from '../coords3d.ts';
 import { getRoadDeckHeightAt } from '../roads/splines.ts';
+import { overpassLift } from '../roads/overpassGeometry.ts';
 import { DIR8_VEC, LayerHint } from './types.ts';
 
 export interface HeightSample {
   y: number;
   hidden: boolean;
 }
+
+/** How a sampled vehicle meets an expressway overpass: always under it (true), always on it (false), or by heading [dx, dz]. */
+export type AtGrade = boolean | readonly [number, number];
+
+/** Spline builder mode: like AtGrade, or 'auto' to take the heading from the polyline itself at each point. */
+export type SplineGrade = AtGrade | 'auto';
 
 export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -20,6 +27,11 @@ export function clamp(v: number, lo: number, hi: number): number {
 /**
  * Sample world Y height at continuous tile coord (x, z) matching PROJECT.md §3.
  * Uses an optional pre-allocated `out` object to avoid per-frame allocations.
+ *
+ * `atGrade` marks a vehicle that passes UNDER an expressway overpass (street cars, trams): it stays on the road
+ * surface instead of riding the raised deck. Pass a heading `[dx, dz]` instead of `true` for a vehicle that may be
+ * either way (buses, units): it stays at grade only while moving across the deck, and rides the lift along the
+ * expressway. Rail-layer samples are always at grade.
  */
 export function sampleWorldHeight(
   mesh: TerrainMeshCache,
@@ -27,7 +39,8 @@ export function sampleWorldHeight(
   x: number,
   z: number,
   layerHint: LayerHint,
-  out?: HeightSample
+  out?: HeightSample,
+  atGrade: AtGrade = false
 ): HeightSample {
   const res = out ?? { y: 0, hidden: false };
   res.hidden = false;
@@ -111,8 +124,12 @@ export function sampleWorldHeight(
     return res;
   }
 
-  // Surface roads, rails, roundabouts, toll booths, pedestrian streets
+  // Surface roads, rails, roundabouts, toll booths, pedestrian streets. Expressway traffic rides up over an
+  // overpass deck; whatever crosses under it (street cars, trams, trains) stays at grade.
   res.y = getRoadDeckHeightAt(mesh, tiles, x, z, 'surface');
+  if (atGrade !== true && layerHint === 'surface' && t.roadStyle === 'highway' && t.structure === 'road') {
+    res.y += overpassLift(tiles, x, z, atGrade === false ? undefined : atGrade);
+  }
   return res;
 }
 
@@ -268,7 +285,7 @@ export class SplinePath {
 
 /**
  * Build a filleted `SplinePath` from raw XZ waypoints `[x0, z0, x1, z1, ...]` and sample Y
- * from `sampleWorldHeight`. Rounds 90° turns with a 0.28-tile quadratic corner bevel.
+ * from `sampleWorldHeight` (`atGrade`: a street or rail passing under an overpass, see there). Rounds 90° turns with a 0.28-tile quadratic corner bevel.
  */
 export function buildFilletedSpline(
   rawXZ: Array<readonly [number, number]>,
@@ -277,17 +294,21 @@ export function buildFilletedSpline(
   layerHint: LayerHint,
   closed = false,
   filletR = 0.28,
-  explicitYs?: number[]
+  explicitYs?: number[],
+  atGrade: SplineGrade = false
 ): SplinePath {
   const xs: number[] = [];
   const ys: number[] = [];
   const zs: number[] = [];
   const hScratch: HeightSample = { y: 0, hidden: false };
+  const fixedY = new Set<number>();
 
   const pushPt = (px: number, pz: number, py?: number): void => {
     const lastIdx = xs.length - 1;
     if (lastIdx >= 0 && Math.hypot(px - xs[lastIdx], pz - zs[lastIdx]) < 0.01) return;
-    const h = py !== undefined ? py : sampleWorldHeight(mesh, tiles, px, pz, layerHint, hScratch).y;
+    const h =
+      py !== undefined ? py : sampleWorldHeight(mesh, tiles, px, pz, layerHint, hScratch, atGrade === 'auto' ? false : atGrade).y;
+    if (py !== undefined) fixedY.add(xs.length);
     xs.push(px);
     ys.push(h);
     zs.push(pz);
@@ -346,6 +367,19 @@ export function buildFilletedSpline(
       const px = iu * iu * ax + 2 * iu * u * curr[0] + u * u * bx;
       const pz = iu * iu * az + 2 * iu * u * curr[1] + u * u * bz;
       pushPt(px, pz, cy);
+    }
+  }
+
+  // 'auto': a vehicle on this line is at grade only where it crosses an overpass deck, so resample the heights
+  // with the heading each point actually has along the line
+  if (atGrade === 'auto' && layerHint === 'surface') {
+    const m = xs.length;
+    for (let i = 0; i < m; i++) {
+      if (fixedY.has(i)) continue;
+      const a = Math.max(0, i - 1);
+      const b = Math.min(m - 1, i + 1);
+      const heading: [number, number] = [xs[b] - xs[a], zs[b] - zs[a]];
+      ys[i] = sampleWorldHeight(mesh, tiles, xs[i], zs[i], layerHint, hScratch, heading).y;
     }
   }
 

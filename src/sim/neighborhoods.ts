@@ -14,6 +14,7 @@ import {
   getStructureZoneCategory,
   isMultiTile,
   isMultiTilePrimary,
+  eraWeight,
 } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 
@@ -222,8 +223,8 @@ function computeBuildingHeritagePoints(t: Tile, age: number, civEra: number): nu
   const basePts = 8;
   const ageBonus = Math.min(26, Math.max(0, age - 10) * 0.85);
   const historicBonus = t.historic ? 12 : 0;
-  const earlyEraBonus = t.structureEra <= 2 ? 8 : t.structureEra === 3 ? 4 : 0;
-  const eraSurvivalBonus = Math.min(9, Math.max(0, civEra - t.structureEra) * 3);
+  const earlyEraBonus = t.structureEra <= 1 ? 8 : t.structureEra === 2 ? 6 : 0;
+  const eraSurvivalBonus = Math.min(9, Math.max(0, eraWeight(civEra) - eraWeight(t.structureEra)) * 3);
   const categoryBonus = structureHeritageCategoryBonus(t.structure);
   return basePts + ageBonus + historicBonus + earlyEraBonus + eraSurvivalBonus + categoryBonus;
 }
@@ -402,9 +403,10 @@ export function evaluateNeighborhoods(
 ): NeighborhoodCivReport {
   const advanceTick = Boolean(opts?.advanceTick);
   const disastersEnabled = isCrisisEnabled(ctx, 'disasters');
-  // Building age is elapsed time, so it runs on the pace clock (12 ticks a year, sim/calendar.ts), not the slow
-  // visible calendar: Historic Preservation still designates after 10 pace years (120 ticks), heritage points grow
-  // at the old rate, and `builtYear` stamps from saves made before calendar pacing (old calendar = pace clock) agree.
+  // Building age is a yearly rule, so it runs on the pace (gameplay) clock (`paceYearTicks`, 96 ticks a year in
+  // production, sim/calendar.ts), not the season cycle: Historic Preservation designates after 10 pace years (960
+  // ticks, ~22 min at 1x), heritage points grow per pace year, and `builtYear` stamps from older saves (pace years)
+  // still compare.
   const currentYear = Number.isFinite(ctx.paceYear) ? ctx.paceYear : Number.isFinite(ctx.year) ? ctx.year : 1;
 
   const districtById = new Map<number, CityDistrict>();

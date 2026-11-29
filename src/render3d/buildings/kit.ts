@@ -406,6 +406,60 @@ export function railWorldSides(tiles: Tile[][], tx: number, ty: number, w: numbe
   return res;
 }
 
+/**
+ * A tile a surface rail line runs onto: track, rail bridge, el-rail, train station / Grand Central, rail depots,
+ * a level crossing or a rail tunnel mouth. Interior tunnel tiles are underground, not surface track.
+ */
+export function isSurfaceRailTile(t: Tile | undefined): boolean {
+  if (!t) return false;
+  if (t.tunnelTube) return Boolean(t.tunnelTube.isPortal && t.tunnelTube.kind === 'rail');
+  return (
+    t.structure === 'rail_track' ||
+    t.structure === 'rail_bridge' ||
+    t.structure === 'train_station' ||
+    t.structure === 'grand_central' ||
+    t.structure === 'transit_depot' ||
+    t.structure === 'freight_depot' ||
+    Boolean(t.hasRailCrossing) ||
+    t.elevatedDeck?.kind === 'el_rail'
+  );
+}
+
+/** A tile on the subway side of a portal: subway tunnel, metro station or a (non-rail-mouth) tunnel tube. */
+export function isSubwaySideTile(t: Tile | undefined): boolean {
+  if (!t) return false;
+  return Boolean(t.subwayTunnel || t.hasSubwayStation || t.structure === 'metro_station' || (t.tunnelTube && !isSurfaceRailTile(t)));
+}
+
+/** World sides (0=+Z, 1=+X, 2=-Z, 3=-X) of a 1x1 tile that touch surface rail / subway tiles. */
+export function portalNeighbourSides(tiles: Tile[][], tx: number, ty: number): { rail: boolean[]; subway: boolean[] } {
+  const at = (x: number, y: number): Tile | undefined => tiles[y]?.[x];
+  const ns = [at(tx, ty + 1), at(tx + 1, ty), at(tx, ty - 1), at(tx - 1, ty)];
+  return { rail: ns.map(isSurfaceRailTile), subway: ns.map(isSubwaySideTile) };
+}
+
+/**
+ * Which world side (0=+Z, 1=+X, 2=-Z, 3=-X) a subway-to-surface portal opens towards, or -1 when no rail is adjacent
+ * (caller keeps the street-facing frame). Pure. Rules, in order:
+ *  1. only sides with surface rail;
+ *  2. prefer a rail side whose opposite side is NOT rail (the portal is at the end of a line, not mid-line);
+ *  3. drop rail sides that are themselves subway tiles, while another candidate remains;
+ *  4. prefer a side whose opposite side is subway (open away from the subway, back to it);
+ *  5. otherwise the first in order +Z, +X, -Z, -X.
+ */
+export function pickPortalRailDir(rail: readonly boolean[], subway: readonly boolean[]): number {
+  let pool = [0, 1, 2, 3].filter((i) => rail[i]);
+  if (pool.length === 0) return -1;
+  const narrow = (pred: (i: number) => boolean): void => {
+    const next = pool.filter(pred);
+    if (next.length > 0) pool = next;
+  };
+  narrow((i) => !rail[(i + 2) % 4]);
+  narrow((i) => !subway[i]);
+  narrow((i) => Boolean(subway[(i + 2) % 4]));
+  return pool[0];
+}
+
 /** Checks cardinal neighbors matching a predicate in local frame order [0=+v, 1=+u, 2=-v, 3=-u]. */
 export function neighborLocalSides(
   tiles: Tile[][],
@@ -465,6 +519,27 @@ export function frontRot(tiles: Tile[][], tx: number, ty: number, w: number, h: 
   for (const d of [0, 1, 2, 3]) if (count[d] > count[best]) best = d;
   if (count[best] === 0) return Math.floor(hash01(tx, ty, 71) * 2);
   return best;
+}
+
+/** How far past each end of a lot `streetRun` looks (kept inside the chunk signature's NEIGHBOURHOOD_HALO). */
+export const STREET_RUN_REACH = 6;
+
+/**
+ * Length of the straight street running past world side `d` (0=+Z, 1=+X, 2=-Z, 3=-X) of a lot: the street tiles
+ * beside the lot plus the unbroken run beyond each end, at most `reach` tiles each way. A through road scores high, a
+ * short side street low, which tells the main street from the side street on a corner lot (there is no road class in
+ * tile state to ask instead).
+ */
+export function streetRun(tiles: Tile[][], tx: number, ty: number, w: number, h: number, d: number, reach = STREET_RUN_REACH): number {
+  const alongX = d === 0 || d === 2;
+  const fixed = d === 0 ? ty + h : d === 2 ? ty - 1 : d === 1 ? tx + w : tx - 1;
+  const a0 = alongX ? tx : ty, n = alongX ? w : h;
+  const at = (a: number): Tile | undefined => (alongX ? tiles[fixed]?.[a] : tiles[a]?.[fixed]);
+  let run = 0;
+  for (let a = a0; a < a0 + n; a++) if (isStreet(at(a))) run++;
+  for (let k = 1; k <= reach && isStreet(at(a0 - k)); k++) run++;
+  for (let k = 0; k < reach && isStreet(at(a0 + n + k)); k++) run++;
+  return run;
 }
 
 /** World direction sides (0=+Z,1=+X,2=-Z,3=-X) that border water. */
@@ -656,7 +731,9 @@ export function windowRows(
       if (isLit) {
         let lc: RGB = o.warm ? SHOP_LIT : fcol;
         if (!o.warm && hash01(seed + i * 7, r + side * 13, 409) > 0.8) lc = litColor(hash01(seed + i, r * 3 + side, 613), o.office);
-        e = o.warm ? 1 : p === 1 ? 0.8 : 0.42 + hash01(seed + i * 5, r + side * 19, 421) * 0.3;
+        const paneHash = hash01(seed + i * 5, r + side * 19, 421);
+        const baseE = p === 1 ? 0.8 + paneHash * 0.06 : 0.42 + paneHash * 0.3;
+        e = o.warm ? 1 : o.office ? 0.12 + baseE * 0.1 : baseE;
         col = mix(day, lc, 0.1);
         f.face(eBat, cu, cv, nu, nv, c - hw, c + hw, y, y + wh, col, e, 0.004);
       } else {
@@ -759,6 +836,8 @@ export interface BlockStyle {
   awning?: RGB | null;
   /** Local side indices [0=+v, 1=+u, 2=-v, 3=-u] for shop awnings (default [0]). */
   awningSides?: number[];
+  /** Local side indices [0=+v, 1=+u, 2=-v, 3=-u] for multi-unit shopfronts when shopUnits is true. */
+  shopSides?: number[];
   cornice?: boolean;
   parapet?: boolean;
   bands?: boolean;
@@ -778,6 +857,16 @@ export interface BlockStyle {
   clutter?: boolean;
   /** AD5: split the front (+v) shopfront into independently coloured units (fascia boards, awnings). */
   shopUnits?: boolean;
+  /** Era (1..5) for era-appropriate rooftop life. */
+  era?: number;
+  /** Style family for rooftop life selection. */
+  style?: Style;
+  /** Building use class for rooftop life selection. */
+  use?: 'residential' | 'commercial' | 'office' | 'industrial';
+  /** Preserve exact legacy roof clutter (used for pinned brick_art_deco level-3 silhouettes). */
+  legacyClutter?: boolean;
+  /** Override top cornice projection distance (defaults to 0.026 if wspan > 0.4 else 0.016). */
+  corniceOut?: number;
 }
 
 /** Linear luminance of an RGB triple. */
@@ -856,11 +945,22 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
     office: st.office,
   };
   const shopLit = st.lit === 0 ? 0 : Math.min(0.95, (st.lit ?? 0.65) + 0.2);
+  const shopSides = st.shopSides ?? (st.awningSides ? [0, ...st.awningSides] : [0]);
   for (const d of sides) {
     const width = d === 0 || d === 2 ? u1 - u0 : v1 - v0;
     const bays = Math.max(1, Math.round(width / (st.bayW ?? 0.1)));
-    if (st.shop && st.shopUnits && d === 0 && width > 0.3) {
-      shopfrontUnits(f, u0 + 0.01, u1 - 0.01, v1, y, gH, seed + 5, { lit: st.lit ?? 0.65, boarded: st.boarded, awnings: true, fasciaOut: ex(b0, 0.012) });
+    if (st.shop && st.shopUnits && shopSides.includes(d) && (d === 0 || d === 1 || d === 3) && width > 0.3) {
+      const t0 = d === 0 ? u0 + 0.01 : v0 + 0.01;
+      const t1 = d === 0 ? u1 - 0.01 : v1 - 0.01;
+      const edge = d === 0 ? v1 : d === 1 ? u1 : u0;
+      const fOut = d === 0 ? ex(b0, 0.012) : d === 1 ? ex(b1, 0.012) : ex(b3, 0.012);
+      shopfrontUnits(f, t0, t1, edge, y, gH, seed + 5 + (d === 0 ? 0 : d * 97), {
+        side: d,
+        lit: st.lit ?? 0.65,
+        boarded: st.boarded,
+        awnings: true,
+        fasciaOut: fOut,
+      });
     } else if (st.shop && (d === 0 || d === 1 || width > 0.5)) {
       windowRows(f, u0, v0, u1, v1, d, [y + plinthH + 0.004], seed + 5, {
         bays: Math.max(1, Math.round(width / 0.2)),
@@ -915,7 +1015,8 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
     const ay = y + plinthH + gH * 0.5 + 0.012;
     for (const side of st.awningSides ?? [0]) {
       if (blind.includes(side)) continue;
-      if (side === 0 && st.shopUnits && u1 - u0 > 0.3) continue; // per-unit awnings already drawn
+      const sideW = side === 0 || side === 2 ? u1 - u0 : v1 - v0;
+      if (shopSides.includes(side) && (side === 0 || side === 1 || side === 3) && st.shopUnits && sideW > 0.3) continue; // per-unit awnings already drawn
       if (side === 0) awning(f, 0, u0 + 0.025, u1 - 0.025, v1, ay, 0.05, st.awning, 0.024);
       else if (side === 1) awning(f, 1, v0 + 0.025, v1 - 0.025, u1, ay, 0.05, st.awning, 0.024);
       else if (side === 2) awning(f, 2, u0 + 0.025, u1 - 0.025, v0, ay, 0.05, st.awning, 0.024);
@@ -932,7 +1033,7 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
   if (!st.shop && !st.boarded && st.entrance !== false && !b0 && u1 - u0 > 0.2) {
     // street entrance: recessed door + flat slab canopy on slim posts, door-lamp (near-only LOD detail)
     detail(f, () => {
-      const eu = ((hash01(seed, 91, 3) - 0.5) * (u1 - u0)) * 0.3;
+      const eu = (u0 + u1) / 2 + ((hash01(seed, 91, 3) - 0.5) * (u1 - u0)) * 0.3;
       const dw = 0.034;
       f.face(s, eu, v1, 0, 1, -dw, dw, y + plinthH, y + plinthH + 0.058, BASE_COURSE, 0, 0.0065);
       f.rbox(s, eu - dw - 0.01, v1, eu + dw + 0.01, v1 + 0.034, y + plinthH + 0.062, 0.008, shade(st.trim, 1.04));
@@ -943,7 +1044,7 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
   }
   if (st.cornice !== false) {
     // projecting two-part cornice, lighter than wall
-    const o1 = wspan > 0.4 ? 0.026 : 0.016;
+    const o1 = st.corniceOut ?? (wspan > 0.4 ? 0.026 : 0.016);
     const corn = mix(st.trim, rgb('#e8dcc0'), 0.5);
     f.rbox(s, u0 - ex(b3, o1 * 0.55), v0 - ex(b2, o1 * 0.55), u1 + ex(b1, o1 * 0.55), v1 + ex(b0, o1 * 0.55), y + H - 0.052, 0.018, shade(corn, 0.92));
     f.rbox(s, u0 - ex(b3, o1), v0 - ex(b2, o1), u1 + ex(b1, o1), v1 + ex(b0, o1), y + H - 0.034, 0.03, corn);
@@ -953,8 +1054,25 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
       f.rbox(s, u0 - ex(b3, 0.03), v0 - ex(b2, 0.03), u1 + ex(b1, 0.03), v1 + ex(b0, 0.03), ty, 0.025, corn);
     }
   }
-  if (st.clutter !== false && st.parapet !== false && st.cornice !== false && !st.boarded && u1 - u0 > 0.22 && v1 - v0 > 0.22 && hash01(seed, 95, 6) < 0.7) {
-    roofClutter(f, u0, v0, u1, v1, y + H, seed * 7 + 3, { green: floors <= 7 && hash01(seed, 96, 6) < 0.3, tank: hash01(seed, 97, 6) < 0.25, wall: st.wall });
+  if (st.clutter !== false && st.parapet !== false && (st.clutter === true || st.cornice !== false) && !st.boarded && u1 - u0 > 0.22 && v1 - v0 > 0.22) {
+    if (st.legacyClutter) {
+      if (hash01(seed, 95, 6) < 0.7) {
+        roofClutter(f, u0, v0, u1, v1, y + H, seed * 7 + 3, { green: floors <= 7 && hash01(seed, 96, 6) < 0.3, tank: hash01(seed, 97, 6) < 0.25, wall: st.wall, legacy: true });
+      }
+    } else {
+      const use = st.use ?? (st.office ? 'office' : st.shop ? 'commercial' : 'residential');
+      roofClutter(f, u0, v0, u1, v1, y + H, seed * 7 + 3, {
+        green: floors <= 7 && hash01(seed, 96, 6) < 0.24,
+        tank: hash01(seed, 97, 6) < 0.22,
+        wall: st.wall,
+        lit: st.boarded ? 0 : st.lit,
+        boarded: st.boarded,
+        era: st.era,
+        style: st.style,
+        use,
+        floors,
+      });
+    }
   }
   if (st.parapet !== false) {
     const pc = mix(shade(st.trim, 1.08), COPING_PALE, 0.55); // pale coping keeps the roofline edge readable against darker fields
@@ -995,23 +1113,58 @@ export function hvac(f: Frame, u: number, v: number, y: number, su: number, sv: 
   if (su > 0.05) detail(f, () => f.cyl(f.b.m, u, y + h, v, Math.min(su, sv) * 0.3, 0.008, P.steelDark, 4));
 }
 
-export function roofGarden(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number): void {
+export function roofGarden(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  seed: number,
+  o: { lit?: number; boarded?: boolean; legacy?: boolean } = {}
+): void {
   const s = f.b.s;
   const g = pick(P.greenRoof, hash01(seed, 3, 1));
   f.rbox(s, u0, v0, u1, v1, y, 0.012, shade(g, 0.8), { top: g });
-  // paths + planters + shrubs
+  // paths + planters + shrubs (+0.002 gravel clearance above 0.012 lawn top when !legacy)
   const um = (u0 + u1) / 2;
-  f.flat(s, um - 0.02, v0, um + 0.02, v1, y + 0.0125, P.gravel);
+  f.flat(s, um - 0.02, v0, um + 0.02, v1, y + (o.legacy ? 0.0125 : 0.014), P.gravel);
   const n = 3 + Math.floor(hash01(seed, 5, 2) * 4);
+  const placed: Array<[number, number, number]> = [];
   for (let i = 0; i < n; i++) {
     const pu = u0 + 0.03 + hash01(seed, i, 11) * (u1 - u0 - 0.06);
     const pv = v0 + 0.03 + hash01(seed, i, 12) * (v1 - v0 - 0.06);
     if (Math.abs(pu - um) < 0.035) continue;
     const r = 0.022 + hash01(seed, i, 13) * 0.022;
+    if (!o.legacy && placed.some(([qu, qv, qr]) => Math.hypot(pu - qu, pv - qv) < r + qr + 0.004)) continue;
+    placed.push([pu, pv, r]);
     f.dome(s, pu, y + 0.012, pv, r, pick([P.hedge, rgb('#4f8f3a'), rgb('#5c9a42')], hash01(seed, i, 14)), 6, 2, 1.1);
   }
-  // pergola / deck
-  if (hash01(seed, 9, 3) > 0.5) f.rbox(s, um + 0.03, v1 - 0.1, Math.min(u1, um + 0.13), v1 - 0.03, y + 0.012, 0.006, P.woodLight);
+  if (o.legacy) {
+    if (hash01(seed, 9, 3) > 0.5) f.rbox(s, um + 0.03, v1 - 0.1, Math.min(u1, um + 0.13), v1 - 0.03, y + 0.012, 0.006, P.woodLight);
+    return;
+  }
+  // timber deck + grounded bench / raised flower planter
+  if (hash01(seed, 9, 3) > 0.5) {
+    const dx1 = Math.min(u1 - 0.01, um + 0.13);
+    if (dx1 - (um + 0.03) > 0.04) {
+      f.rbox(s, um + 0.03, v1 - 0.1, dx1, v1 - 0.03, y + 0.012, 0.006, P.woodLight);
+      detail(f, () => {
+        const bu = (um + 0.03 + dx1) / 2;
+        f.box(s, bu, y + 0.018, v1 - 0.065, Math.min(0.05, dx1 - um - 0.05), 0.012, 0.02, P.wood);
+      });
+    }
+  } else if (u1 - u0 > 0.24 && v1 - v0 > 0.2) {
+    detail(f, () => {
+      f.rbox(s, u0 + 0.025, v0 + 0.025, u0 + 0.085, v0 + 0.06, y + 0.012, 0.012, shade(P.wood, 0.9), { top: rgb('#d65a7a') });
+    });
+  }
+  if (!o.boarded && (o.lit ?? 0) > 0 && u1 - u0 > 0.24 && v1 - v0 > 0.2) {
+    detail(f, () => {
+      f.box(f.b.m, um - 0.03, y + 0.012, v1 - 0.03, 0.008, 0.024, 0.008, P.steelDark);
+      f.box(f.b.e, um - 0.03, y + 0.036, v1 - 0.03, 0.012, 0.01, 0.012, rgb('#ffd890'), { e: 0.95 });
+    });
+  }
 }
 
 /** Standard roof clutter: HVAC, stair bulkhead, optional water tank / garden / vents. */
@@ -1065,8 +1218,24 @@ function cullBuriedClutter(f: Frame, u0: number, v0: number, u1: number, v1: num
   }
 }
 
-/** Standard roof clutter: HVAC, stair bulkhead, optional water tank / garden / vents. */
-export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: { green?: boolean; tank?: boolean; wall?: RGB } = {}): void {
+export interface RoofClutterOpts {
+  green?: boolean;
+  tank?: boolean;
+  wall?: RGB;
+  lit?: number;
+  boarded?: boolean;
+  era?: number;
+  style?: Style;
+  use?: 'residential' | 'commercial' | 'office' | 'industrial';
+  floors?: number;
+  legacy?: boolean;
+}
+
+const SOLAR_PANEL_COL = rgb('#36414c');
+const GARMENT_COLS: RGB[] = [rgb('#e8e2d6'), rgb('#d65a7a'), rgb('#5c8ab8'), rgb('#e2b23a'), rgb('#6aa472')];
+
+/** Standard roof clutter: era/zone-appropriate rooftop life, HVAC, stair bulkhead, solar, pergolas, gardens & signs. */
+export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: RoofClutterOpts = {}): void {
   // Never stack two clutter sets on the same roof (e.g. windowedBlock auto-clutter + an explicit call):
   // their coplanar HVAC / garden / bulkhead faces would z-fight.
   const pa = f.p(u0, y, v0), pb = f.p(u1, y, v1);
@@ -1089,15 +1258,15 @@ export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: nu
       if (end > starts[i]) rec.ranges.push({ b: bats[i], v0: starts[i], v1: end });
     }
   };
-  detail(f, () => record(() => emitRoofClutter(f, u0, v0, u1, v1, y, seed, o, false)));
-  farOnly(f, () => record(() => emitRoofClutter(f, u0, v0, u1, v1, y, seed, o, true)));
+  const fn = o.legacy ? emitRoofClutterLegacy : emitRoofClutter;
+  detail(f, () => record(() => fn(f, u0, v0, u1, v1, y, seed, o, false)));
+  farOnly(f, () => record(() => fn(f, u0, v0, u1, v1, y, seed, o, true)));
 }
 
 /**
- * `far` = cheap far-LOD substitute with the same layout: flat colour patches for garden / HVAC / skylight, a
- * plain bulkhead box and a 5-sided tank, so roofs keep their colour and silhouette when zoomed out.
+ * Legacy roof clutter kept intact for pinned brick_art_deco level-3 silhouettes.
  */
-function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: { green?: boolean; tank?: boolean; wall?: RGB }, far: boolean): void {
+function emitRoofClutterLegacy(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: RoofClutterOpts, far: boolean): void {
   const inset = 0.03;
   const a0 = u0 + inset, a1 = u1 - inset, b0 = v0 + inset, b1 = v1 - inset;
   const du = a1 - a0, dv = b1 - b0;
@@ -1108,7 +1277,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
   };
   if (o.green) {
     if (far) f.flat(f.b.s, a0, b0, a0 + du * 0.62, b1, y + 0.012, pick(P.greenRoof, hash01(seed, 3, 1)));
-    else roofGarden(f, a0, b0, a0 + du * 0.62, b1, y, seed);
+    else roofGarden(f, a0, b0, a0 + du * 0.62, b1, y, seed, { legacy: true });
     unit(a1 - du * 0.17, b0 + dv * 0.25, du * 0.2, dv * 0.22, 0.035, P.hvac);
   } else {
     const n = 2 + Math.floor(hash01(seed, 1, 4) * 2);
@@ -1137,6 +1306,253 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
     const tu = a0 + du * 0.78, tv = b0 + dv * 0.62;
     if (far) f.cyl(f.b.s, tu, y, tv, 0.04, 0.16, P.wood, 5, 0.04, shade(P.wood, 0.75));
     else waterTank(f, tu, tv, y, 1);
+  }
+}
+
+/**
+ * Era/zone-appropriate rooftop life inside disjoint XZ slots (zero coplanar overlaps, dark-lot safe, lean LOD).
+ */
+function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: RoofClutterOpts, far: boolean): void {
+  const inset = 0.03;
+  const a0 = u0 + inset, a1 = u1 - inset, b0 = v0 + inset, b1 = v1 - inset;
+  const du = a1 - a0, dv = b1 - b0;
+  if (du < 0.1 || dv < 0.1) return;
+
+  const s = f.b.s;
+  const use = o.use ?? 'residential';
+  const era = o.era ?? 4;
+  const floors = o.floors ?? 4;
+  const boarded = !!o.boarded;
+  const isLit = !boarded && (o.lit ?? 0) > 0;
+  const roll = hash01(seed, 41, 6);
+
+  // Reserve Back-Right (+u, -v) corner for stair / elevator bulkhead on roofs >= 0.20 x 0.20
+  const hasBulkhead = du >= 0.20 && dv >= 0.20;
+  const bw = hasBulkhead ? Math.min(0.075, du * 0.26) : 0;
+  const bd = hasBulkhead ? Math.min(0.068, dv * 0.26) : 0;
+  const bhx0 = a1 - bw - 0.005;
+  const bhz1 = b0 + bd + 0.005;
+  if (hasBulkhead) {
+    f.box(s, a1 - bw / 2 - 0.005, y, b0 + bd / 2 + 0.005, bw, 0.052, bd, o.wall ?? P.concrete[0], { top: P.flatRoof[0] });
+  }
+
+  // Left-side / Front-side disjoint usable spans strictly clear of the bulkhead
+  const leftEnd = hasBulkhead ? Math.min(a0 + du * 0.62, bhx0 - 0.015) : a1 - 0.005;
+  const leftSpan = leftEnd - a0;
+
+  type Preset = 'green' | 'billboard' | 'dining' | 'greenhouse' | 'clothesline' | 'solar' | 'mech';
+  let preset: Preset = 'mech';
+  if (o.green || o.style === 'pantheon') {
+    preset = 'green';
+  } else if (use === 'commercial') {
+    if (era >= 3 && floors <= 7 && du >= 0.26 && dv >= 0.20 && roll < 0.45) preset = 'billboard';
+    else if (era >= 3 && du >= 0.28 && dv >= 0.26 && roll < 0.72) preset = 'dining';
+    else if ((era >= 5 || o.style === 'glass') && du >= 0.22 && dv >= 0.18) preset = 'solar';
+    else preset = 'mech';
+  } else if (use === 'residential') {
+    if (era <= 4 && floors <= 6 && o.style !== 'glass' && du >= 0.22 && dv >= 0.20 && roll < 0.28) preset = 'clothesline';
+    else if (era >= 3 && du >= 0.26 && dv >= 0.24 && roll < 0.54) preset = 'greenhouse';
+    else if (era >= 3 && du >= 0.28 && dv >= 0.26 && roll < 0.80) preset = 'dining';
+    else if ((era >= 5 || o.style === 'glass') && du >= 0.22 && dv >= 0.18) preset = 'solar';
+    else preset = 'mech';
+  } else {
+    // office or industrial
+    if ((era >= 5 || o.style === 'glass') && du >= 0.24 && dv >= 0.20 && roll < 0.42) preset = 'solar';
+    else if (use === 'office' && era >= 4 && floors <= 8 && du >= 0.28 && dv >= 0.26 && roll < 0.62) preset = 'dining';
+    else if (era >= 3 && du >= 0.28 && dv >= 0.24 && roll < 0.68 && use === 'office') preset = 'greenhouse';
+    else preset = 'mech';
+  }
+
+  const emitUnit = (pu: number, pv: number, su: number, sv: number, h: number, col: RGB): void => {
+    if (far) f.flat(s, pu - su / 2, pv - sv / 2, pu + su / 2, pv + sv / 2, y + Math.min(h, 0.012), shade(col, 1.08));
+    else hvac(f, pu, pv, y, su, sv, h, col);
+  };
+
+  let usesFrontRightCorner = false;
+
+  if (preset === 'green') {
+    const gu1 = Math.max(a0 + 0.08, Math.min(a0 + du * 0.56, bhx0 - 0.015));
+    if (far) {
+      f.flat(s, a0, b0, gu1, b1, y + 0.012, pick(P.greenRoof, hash01(seed, 3, 1)));
+    } else {
+      roofGarden(f, a0, b0, gu1, b1, y, seed, { lit: isLit ? 1 : 0, boarded });
+    }
+    if (du >= 0.24 && a1 - gu1 > 0.08) {
+      const hu = (gu1 + 0.015 + a1) / 2;
+      const hv = hasBulkhead ? Math.min(b1 - 0.03, bhz1 + 0.05) : b0 + dv * 0.5;
+      const su = Math.min(0.055, (a1 - gu1 - 0.025) * 0.8);
+      const sv = Math.min(0.05, dv * 0.24);
+      if (su > 0.025 && sv > 0.025) emitUnit(hu, hv, su, sv, 0.03, P.hvac);
+    }
+  } else if (preset === 'dining') {
+    // Front-spanning lit pergola terrace strictly clear of Back-Right bulkhead (v >= bhz1 + 0.015)
+    usesFrontRightCorner = true;
+    const tv0 = hasBulkhead ? Math.max(b0 + 0.02, bhz1 + 0.015) : b0 + dv * 0.25;
+    const tv1 = b1 - 0.01;
+    const tu0 = a0 + 0.01;
+    const tu1 = Math.min(a1 - 0.01, tu0 + Math.min(du - 0.02, 0.36));
+    if (tu1 - tu0 >= 0.14 && tv1 - tv0 >= 0.12) {
+      const wood = P.woodLight;
+      if (far) {
+        f.flat(s, tu0, tv0, tu1, tv1, y + 0.008, wood);
+        if (isLit) f.flat(f.b.e, (tu0 + tu1) / 2 - 0.015, (tv0 + tv1) / 2 - 0.015, (tu0 + tu1) / 2 + 0.015, (tv0 + tv1) / 2 + 0.015, y + 0.012, rgb('#ffd890'), 0.95);
+      } else {
+        f.rbox(s, tu0, tv0, tu1, tv1, y, 0.006, shade(wood, 0.86), { top: wood });
+        const yt = y + 0.006;
+        const postH = 0.044;
+        const strH = 0.007;
+        for (const pu of [tu0 + 0.012, tu1 - 0.012]) {
+          for (const pv of [tv0 + 0.012, tv1 - 0.012]) {
+            f.box(f.b.m, pu, yt, pv, 0.008, postH, 0.008, P.steelDark);
+          }
+          f.rbox(s, pu - 0.005, tv0 + 0.006, pu + 0.005, tv1 - 0.006, yt + postH, strH, wood);
+        }
+        for (let b = 0; b < 3; b++) {
+          const bv = tv0 + 0.016 + (b / 2) * (tv1 - tv0 - 0.032);
+          f.rbox(s, tu0 + 0.004, bv - 0.005, tu1 - 0.004, bv + 0.005, yt + postH + strH, 0.006, wood);
+        }
+        // Bistro table + warm string-lantern bulbs
+        const mu = (tu0 + tu1) / 2, mv = (tv0 + tv1) / 2;
+        f.box(s, mu, yt, mv, 0.032, 0.016, 0.026, P.wood);
+        if (isLit) {
+          for (const lu of [tu0 + (tu1 - tu0) * 0.3, tu0 + (tu1 - tu0) * 0.7]) {
+            f.box(f.b.e, lu, yt + postH + strH + 0.006, mv, 0.012, 0.009, 0.012, rgb('#ffd890'), { e: 0.95 });
+          }
+        }
+      }
+    } else {
+      emitUnit(a0 + leftSpan * 0.5, b0 + dv * 0.5, Math.min(0.06, leftSpan * 0.6), Math.min(0.05, dv * 0.5), 0.03, P.hvac);
+    }
+  } else if (preset === 'greenhouse') {
+    const gu0 = a0 + 0.01;
+    const gu1 = Math.min(leftEnd - 0.01, gu0 + Math.min(0.24, leftSpan * 0.85));
+    const gv0 = b0 + 0.02;
+    const gv1 = Math.min(b1 - 0.02, gv0 + Math.min(0.20, dv * 0.85));
+    const gCol = boarded ? rgb('#232a33') : rgb('#8eb4c6');
+    const gEmis = isLit ? 0.45 : 0;
+    if (far) {
+      f.flat(f.b.g, gu0, gv0, gu1, gv1, y + 0.014, gCol, gEmis);
+    } else {
+      f.rbox(s, gu0, gv0, gu1, gv1, y, 0.012, shade(P.woodLight, 0.88), { top: P.woodLight });
+      f.rbox(s, gu0 + 0.014, gv0 + 0.014, gu1 - 0.014, gv1 - 0.014, y + 0.012, 0.008, P.hedge);
+      const gm = (gv0 + gv1) / 2;
+      const yg = y + 0.012, yh = yg + 0.038;
+      const ga0 = gu0 + 0.004, ga1 = gu1 - 0.004, gb0 = gv0 + 0.004, gb1 = gv1 - 0.004;
+      f.quad(f.b.g, [ga0, yg, gb1], [ga1, yg, gb1], [ga1, yh, gm], [ga0, yh, gm], gCol, gEmis);
+      f.quad(f.b.g, [ga1, yg, gb0], [ga0, yg, gb0], [ga0, yh, gm], [ga1, yh, gm], shade(gCol, 0.94), gEmis);
+      f.tri(f.b.g, [ga1, yg, gb1], [ga1, yg, gb0], [ga1, yh, gm], shade(gCol, 0.9), gEmis);
+      f.tri(f.b.g, [ga0, yg, gb0], [ga0, yg, gb1], [ga0, yh, gm], shade(gCol, 0.9), gEmis);
+      f.rbox(f.b.m, ga0, gm - 0.003, ga1, gm + 0.003, yh, 0.005, P.steelDark);
+    }
+    // Small HVAC unit in clear front-left if space remains
+    if (b1 - gv1 > 0.07 && leftSpan > 0.09) {
+      emitUnit(a0 + 0.045, gv1 + 0.035, 0.048, 0.04, 0.026, HVAC_COLS[0]);
+    }
+  } else if (preset === 'clothesline') {
+    const cu0 = a0 + 0.02;
+    const cu1 = Math.min(leftEnd - 0.01, cu0 + Math.min(0.24, leftSpan * 0.82));
+    const cv = Math.max(bhz1 + 0.04, b0 + dv * 0.65);
+    if (far) {
+      f.flat(s, cu0, cv - 0.016, cu1, cv + 0.016, y + 0.012, GARMENT_COLS[1]);
+    } else {
+      for (const pu of [cu0 + 0.01, cu1 - 0.01]) {
+        f.box(f.b.m, pu, y, cv, 0.007, 0.038, 0.007, P.steelDark);
+        f.box(f.b.m, pu, y + 0.036, cv, 0.007, 0.005, 0.026, P.steelDark);
+      }
+      f.rbox(f.b.m, cu0 + 0.01, cv - 0.002, cu1 - 0.01, cv + 0.002, y + 0.036, 0.003, P.steel);
+      const count = Math.max(2, Math.min(4, Math.floor((cu1 - cu0) / 0.048)));
+      for (let i = 0; i < count; i++) {
+        const gu = cu0 + 0.032 + (i / Math.max(1, count - 1)) * Math.max(0.02, cu1 - cu0 - 0.064);
+        const col = pick(GARMENT_COLS, hash01(seed + i, 53, 6));
+        f.box(s, gu, y + 0.018, cv, 0.018, 0.018, 0.005, col);
+      }
+    }
+    if (cv - b0 > 0.1 && leftSpan > 0.09) {
+      emitUnit(a0 + 0.045, b0 + 0.04, 0.048, 0.04, 0.026, HVAC_COLS[1]);
+    }
+  } else if (preset === 'billboard') {
+    const sw = Math.min(0.24, leftSpan * 0.78);
+    const smu = a0 + 0.01 + sw / 2;
+    const sv = b1 - 0.032;
+    const signBg = pick(SHOPFRONTS, hash01(seed, 31, 7));
+    const faceCol = isLit ? rgb('#ffe8b6') : signBg;
+    const faceEmis = isLit ? 0.95 : 0;
+    if (far) {
+      f.box(s, smu, y + 0.016, sv, sw, 0.032, 0.012, P.steelDark);
+      f.face(isLit ? f.b.e : s, smu, sv + 0.006, 0, 1, -sw * 0.44, sw * 0.44, y + 0.018, y + 0.045, faceCol, faceEmis, 0.002);
+    } else {
+      for (const su of [smu - sw * 0.34, smu + sw * 0.34]) {
+        f.box(f.b.m, su, y, sv, 0.008, 0.026, 0.008, P.steelDark);
+      }
+      f.box(s, smu, y + 0.026, sv, sw, 0.036, 0.009, P.steelDark, { top: P.steel });
+      f.face(isLit ? f.b.e : s, smu, sv + 0.0045, 0, 1, -sw * 0.44, sw * 0.44, y + 0.03, y + 0.058, faceCol, faceEmis, 0.002);
+    }
+    if (sv - b0 > 0.11 && leftSpan > 0.09) {
+      emitUnit(a0 + 0.045, b0 + 0.042, 0.052, 0.042, 0.028, pick(HVAC_COLS, hash01(seed, 2, 7)));
+    }
+  } else if (preset === 'solar') {
+    const rows = dv >= 0.28 ? 2 : 1;
+    const panW = Math.min(0.28, leftSpan - 0.02);
+    const pu0 = a0 + 0.01, pu1 = pu0 + panW;
+    if (panW >= 0.08) {
+      for (let r = 0; r < rows; r++) {
+        const pv0 = b0 + 0.02 + r * 0.105;
+        const pv1 = Math.min(b1 - 0.01, pv0 + 0.075);
+        if (pv1 - pv0 < 0.045) break;
+        if (far) {
+          f.flat(s, pu0, pv0, pu1, pv1, y + 0.012, SOLAR_PANEL_COL);
+        } else {
+          const ym = (pu0 + pu1) / 2;
+          f.rbox(f.b.m, pu0 + 0.01, pv0 + 0.006, pu1 - 0.01, pv0 + 0.014, y, 0.021, P.steelDark);
+          f.rbox(f.b.m, pu0 + 0.01, pv1 - 0.014, pu1 - 0.01, pv1 - 0.006, y, 0.008, P.steelDark);
+          f.quad(s, [pu0, y + 0.008, pv1], [pu1, y + 0.008, pv1], [pu1, y + 0.025, pv0], [pu0, y + 0.025, pv0], SOLAR_PANEL_COL);
+          void ym;
+        }
+      }
+    } else {
+      emitUnit(a0 + leftSpan * 0.5, b0 + dv * 0.5, Math.min(0.055, leftSpan * 0.6), Math.min(0.045, dv * 0.5), 0.026, HVAC_COLS[0]);
+    }
+  } else {
+    // 'mech': louvered penthouse + cylindrical cooling drums / HVAC
+    const mu0 = a0 + 0.015;
+    const mw = Math.min(0.14, leftSpan * 0.55);
+    const md = Math.min(0.11, dv * 0.44);
+    if (mw >= 0.06 && md >= 0.06) {
+      const mc = (mu0 + mu0 + mw) / 2, mv = b0 + 0.015 + md / 2;
+      if (far) {
+        f.flat(s, mu0, b0 + 0.015, mu0 + mw, b0 + 0.015 + md, y + 0.014, P.hvac);
+      } else {
+        f.box(s, mc, y, mv, mw, 0.034, md, pick(HVAC_COLS, hash01(seed, 3, 5)), { top: P.flatRoof[1] });
+        f.face(f.b.m, mc, mv + md / 2, 0, 1, -mw * 0.36, mw * 0.36, y + 0.007, y + 0.027, P.steelDark, 0, 0.003);
+      }
+      // Cooling drum(s) in front-left slot (disjoint from mech box and bulkhead)
+      const cv = b0 + 0.015 + md + 0.045;
+      if (cv + 0.028 < b1 && leftSpan >= 0.14) {
+        if (far) {
+          f.flat(s, mu0 + 0.01, cv - 0.024, mu0 + 0.058, cv + 0.024, y + 0.012, P.hvac);
+        } else {
+          f.cyl(s, mu0 + 0.034, y, cv, 0.024, 0.032, P.hvac, 6, 0.024, shade(P.hvac, 1.06));
+          f.cyl(f.b.m, mu0 + 0.034, y + 0.032, cv, 0.016, 0.004, P.steelDark, 6);
+        }
+      }
+    } else {
+      emitUnit(a0 + leftSpan * 0.5, b0 + dv * 0.5, Math.min(0.055, leftSpan * 0.6), Math.min(0.048, dv * 0.5), 0.028, HVAC_COLS[0]);
+    }
+  }
+
+  // Front-Right corner slot (+u, +v), strictly disjoint from Back-Right bulkhead and left-side presets
+  if (!usesFrontRightCorner && du >= 0.30 && dv >= 0.28) {
+    const cu = a1 - 0.055, cv = b1 - 0.06;
+    if (cu - 0.04 > leftEnd && cv - 0.045 > bhz1) {
+      if (o.tank && era <= 4 && use !== 'industrial') {
+        if (far) f.cyl(s, cu, y, cv, 0.034, 0.13, P.wood, 5, 0.034, shade(P.wood, 0.75));
+        else waterTank(f, cu, cv, y, 0.85);
+      } else if (!far && era >= 4 && hash01(seed, 42, 8) < 0.55) {
+        f.cyl(f.b.m, cu, y, cv, 0.004, 0.075, P.steel, 4);
+        f.cyl(s, cu + 0.01, y + 0.044, cv, 0.014, 0.008, P.white, 5, 0.002);
+        if (floors >= 8 && isLit) f.box(f.b.e, cu, y + 0.075, cv, 0.016, 0.016, 0.016, BEACON, { e: 0.95 });
+      }
+    }
   }
 }
 
@@ -1245,7 +1661,9 @@ function lampPostRaw(f: Frame, u: number, v: number, y: number, h: number, lit: 
 }
 
 export function bench(f: Frame, u: number, v: number, alongU: boolean, y = 0): void {
-  detail(f, () => f.box(f.b.s, u, y + 0.01, v, alongU ? 0.05 : 0.016, 0.008, alongU ? 0.016 : 0.05, P.wood));
+  detail(f, () =>
+    f.box(f.b.s, u, y, v, alongU ? 0.05 : 0.016, 0.018, alongU ? 0.016 : 0.05, P.steelDark, { top: P.wood })
+  );
 }
 
 export function car(f: Frame, u: number, v: number, alongU: boolean, col: RGB, y = 0): void {
@@ -1437,7 +1855,7 @@ export function tintCol(lot: Pick<Lot, 'r'>, col: RGB, salt = 190, satK = 1): RG
   return hsl2rgb((h + dh + 1) % 1, s * satK, Math.max(0, Math.min(1, l * (1 + dl))));
 }
 
-const COUNTS_AS_BUILT: Partial<Record<StructureType, number>> = {
+export const COUNTS_AS_BUILT: Partial<Record<StructureType, number>> = {
   office_tower: 1, stock_exchange: 1, emporium: 0.8, bank: 0.7, apartment: 0.6, market: 0.4, townhouse: 0.2, house: 0.1, villa: 0.1,
 };
 
@@ -1445,8 +1863,11 @@ const COUNTS_AS_BUILT: Partial<Record<StructureType, number>> = {
  * 0 (district edge) .. 1 (core): cone-weighted density of tall/commercial structures around the lot.
  * Rendering-only; reads tile structure types, never mutates.
  */
+/** coreFactor's radius (tiles from the lot centre); the chunk signature's neighbourhood halo depends on it. */
+export const CORE_R = 7;
+
 export function coreFactor(lot: Pick<Lot, 'tiles' | 'tx' | 'ty' | 'w' | 'h'>): number {
-  const R = 7;
+  const R = CORE_R;
   const cx = lot.tx + (lot.w - 1) / 2, cy = lot.ty + (lot.h - 1) / 2;
   let score = 0;
   const x0 = Math.floor(cx) - R, y0 = Math.floor(cy) - R;
@@ -1644,8 +2065,16 @@ export function curtainTower(lot: Lot, u0: number, v0: number, u1: number, v1: n
     f.box(f.b.s, mu, cy, mv, hu * 1.1, 0.07, hv * 1.1, P.concrete[1], { top: P.flatRoof[0] });
     f.cyl(f.b.m, mu, cy + 0.07, mv, 0.008, o.needle ? 0.4 : 0.22, P.steel, 6, 0.002);
     if (lit > 0) f.box(f.b.e, mu, cy + 0.07 + (o.needle ? 0.4 : 0.22), mv, 0.02, 0.02, 0.02, BEACON, { e: 1 });
-  } else {
-    roofClutter(f, mu - hu, mv - hv, mu + hu, mv + hv, cy, seed, { wall: P.concrete[0] });
+  } else if (!boarded) {
+    roofClutter(f, mu - hu, mv - hv, mu + hu, mv + hv, cy, seed, {
+      wall: P.concrete[0],
+      lit,
+      boarded,
+      era: lot.era,
+      style: lot.style,
+      use: lot.st === 'office_tower' ? 'office' : 'residential',
+      floors,
+    });
   }
   return cy;
 }
@@ -2027,7 +2456,7 @@ export function cargoCrates(
     const bu = u + 0.032 * sc, bv = v + 0.024 * sc;
     detail(f, () => {
       f.cyl(s, bu, y, bv, 0.012 * sc, 0.028 * sc, P.timber, 6);
-      f.cyl(f.b.m, bu, y + 0.012 * sc, bv, 0.0128 * sc, 0.004 * sc, P.steelDark, 6);
+      f.cyl(f.b.m, bu, y + 0.012 * sc, bv, 0.014 * sc, 0.004 * sc, P.steelDark, 6);
     });
   }
 }
@@ -2156,17 +2585,17 @@ export function awning(
   const val = shade(col, 0.8);
   const valH = 0.01;
   if (side === 0) {
-    f.quad(s, [t0, y + drop, edgeCoord + 0.004], [t1, y + drop, edgeCoord + 0.004], [t1, y, edgeCoord + depth], [t0, y, edgeCoord + depth], col);
-    f.quad(s, [t0, y, edgeCoord + depth], [t1, y, edgeCoord + depth], [t1, y - valH, edgeCoord + depth], [t0, y - valH, edgeCoord + depth], val);
+    f.quad(s, [t0, y + drop, edgeCoord + 0.004], [t0, y, edgeCoord + depth], [t1, y, edgeCoord + depth], [t1, y + drop, edgeCoord + 0.004], col);
+    f.quad(s, [t0, y, edgeCoord + depth], [t0, y - valH, edgeCoord + depth], [t1, y - valH, edgeCoord + depth], [t1, y, edgeCoord + depth], val);
   } else if (side === 1) {
-    f.quad(s, [edgeCoord + 0.004, y + drop, t1], [edgeCoord + 0.004, y + drop, t0], [edgeCoord + depth, y, t0], [edgeCoord + depth, y, t1], col);
-    f.quad(s, [edgeCoord + depth, y, t1], [edgeCoord + depth, y, t0], [edgeCoord + depth, y - valH, t0], [edgeCoord + depth, y - valH, t1], val);
+    f.quad(s, [edgeCoord + 0.004, y + drop, t1], [edgeCoord + depth, y, t1], [edgeCoord + depth, y, t0], [edgeCoord + 0.004, y + drop, t0], col);
+    f.quad(s, [edgeCoord + depth, y, t1], [edgeCoord + depth, y - valH, t1], [edgeCoord + depth, y - valH, t0], [edgeCoord + depth, y, t0], val);
   } else if (side === 2) {
-    f.quad(s, [t1, y + drop, edgeCoord - 0.004], [t0, y + drop, edgeCoord - 0.004], [t0, y, edgeCoord - depth], [t1, y, edgeCoord - depth], col);
-    f.quad(s, [t1, y, edgeCoord - depth], [t0, y, edgeCoord - depth], [t0, y - valH, edgeCoord - depth], [t1, y - valH, edgeCoord - depth], val);
+    f.quad(s, [t1, y + drop, edgeCoord - 0.004], [t1, y, edgeCoord - depth], [t0, y, edgeCoord - depth], [t0, y + drop, edgeCoord - 0.004], col);
+    f.quad(s, [t1, y, edgeCoord - depth], [t1, y - valH, edgeCoord - depth], [t0, y - valH, edgeCoord - depth], [t0, y, edgeCoord - depth], val);
   } else {
-    f.quad(s, [edgeCoord - 0.004, y + drop, t0], [edgeCoord - 0.004, y + drop, t1], [edgeCoord - depth, y, t1], [edgeCoord - depth, y, t0], col);
-    f.quad(s, [edgeCoord - depth, y, t0], [edgeCoord - depth, y, t1], [edgeCoord - depth, y - valH, t1], [edgeCoord - depth, y - valH, t0], val);
+    f.quad(s, [edgeCoord - 0.004, y + drop, t0], [edgeCoord - depth, y, t0], [edgeCoord - depth, y, t1], [edgeCoord - 0.004, y + drop, t1], col);
+    f.quad(s, [edgeCoord - depth, y, t0], [edgeCoord - depth, y - valH, t0], [edgeCoord - depth, y - valH, t1], [edgeCoord - depth, y, t1], val);
   }
 }
 
@@ -2370,6 +2799,12 @@ export interface WingFootprintOpts {
   office?: boolean;
   floorH?: number;
   courtyardCol?: RGB;
+  parapet?: boolean;
+  clutter?: boolean;
+  era?: number;
+  style?: Style;
+  use?: 'residential' | 'commercial' | 'office' | 'industrial';
+  legacyClutter?: boolean;
   seed: number;
 }
 
@@ -2396,14 +2831,21 @@ export function lShapeBlock(
   const vSplit = o.flipV ? v0 + dv * (1 - wf) : v0 + dv * wf;
   const mainV0 = o.flipV ? vSplit : v0;
   const mainV1 = o.flipV ? v1 : vSplit;
-  const wingV0 = o.flipV ? v0 : vSplit + 0.002;
-  const wingV1 = o.flipV ? vSplit - 0.002 : v1;
+  const wingV0 = o.flipV ? v0 : vSplit + 0.006;
+  const wingV1 = o.flipV ? vSplit - 0.006 : v1;
 
   const uSplit = o.flipU ? u1 - du * wf : u0 + du * wf;
   const wingU0 = o.flipU ? uSplit : u0 + 0.004;
   const wingU1 = o.flipU ? u1 - 0.004 : uSplit;
   const courtU0 = o.flipU ? u0 : uSplit + 0.004;
   const courtU1 = o.flipU ? uSplit - 0.004 : u1;
+
+  const wingCtx = {
+    ...(o.era !== undefined ? { era: o.era } : {}),
+    ...(o.style !== undefined ? { style: o.style } : {}),
+    ...(o.use !== undefined ? { use: o.use } : {}),
+    ...(o.legacyClutter !== undefined ? { legacyClutter: o.legacyClutter } : {}),
+  };
 
   const topY = windowedBlock(f, u0, mainV0, u1, mainV1, y, floors, {
     wall: o.wall,
@@ -2417,7 +2859,11 @@ export function lShapeBlock(
     lit: o.lit,
     boarded: o.boarded,
     office: o.office,
+    entrance: false,
     floorH: fh,
+    ...(o.parapet !== undefined ? { parapet: o.parapet } : {}),
+    ...(o.clutter !== undefined ? { clutter: o.clutter } : {}),
+    ...wingCtx,
   }, o.seed);
 
   const wingTopY = windowedBlock(f, wingU0, wingV0, wingU1, wingV1, y, wingFl, {
@@ -2434,6 +2880,10 @@ export function lShapeBlock(
     office: o.office,
     floorH: wingFh,
     blind: [o.flipV ? 0 : 2],
+    ...(o.parapet !== undefined ? { parapet: o.parapet } : {}),
+    ...(o.clutter !== undefined ? { clutter: o.clutter } : {}),
+    ...(Math.max(wingU1 - wingU0, wingV1 - wingV0) <= 0.4 ? { corniceOut: 0.014 } : {}),
+    ...wingCtx,
   }, o.seed + 17);
 
   const courtRect: [number, number, number, number] = [courtU0, o.flipV ? v0 : vSplit + 0.004, courtU1, o.flipV ? vSplit - 0.004 : v1];
@@ -2464,6 +2914,13 @@ export function uShapeCourtyardBlock(
   const wingFl = o.wingFloors ?? Math.max(1, floors - 1);
   const wingFh = wingFl === floors ? fh * 0.86 : fh;
 
+  const wingCtx = {
+    ...(o.era !== undefined ? { era: o.era } : {}),
+    ...(o.style !== undefined ? { style: o.style } : {}),
+    ...(o.use !== undefined ? { use: o.use } : {}),
+    ...(o.legacyClutter !== undefined ? { legacyClutter: o.legacyClutter } : {}),
+  };
+
   const topY = windowedBlock(f, u0, v0, u1, backV1, y, floors, {
     wall: o.wall,
     trim: o.trim,
@@ -2475,10 +2932,14 @@ export function uShapeCourtyardBlock(
     lit: o.lit,
     boarded: o.boarded,
     office: o.office,
+    entrance: false,
     floorH: fh,
+    ...(o.parapet !== undefined ? { parapet: o.parapet } : {}),
+    ...(o.clutter !== undefined ? { clutter: o.clutter } : {}),
+    ...wingCtx,
   }, o.seed);
 
-  const wingTopY = windowedBlock(f, u0 + 0.004, backV1 + 0.002, u0 + wingW, v1, y, wingFl, {
+  const wingTopY = windowedBlock(f, u0 + 0.004, backV1 + 0.006, u0 + wingW, v1, y, wingFl, {
     wall: shade(o.wall, 0.98),
     trim: o.trim,
     roof: o.roof,
@@ -2492,9 +2953,12 @@ export function uShapeCourtyardBlock(
     office: o.office,
     floorH: wingFh,
     blind: [2],
+    ...(o.parapet !== undefined ? { parapet: o.parapet } : {}),
+    ...(o.clutter !== undefined ? { clutter: o.clutter } : {}),
+    ...wingCtx,
   }, o.seed + 13);
 
-  windowedBlock(f, u1 - wingW, backV1 + 0.002, u1 - 0.004, v1, y, wingFl, {
+  windowedBlock(f, u1 - wingW, backV1 + 0.006, u1 - 0.004, v1, y, wingFl, {
     wall: shade(o.wall, 0.98),
     trim: o.trim,
     roof: o.roof,
@@ -2508,6 +2972,9 @@ export function uShapeCourtyardBlock(
     office: o.office,
     floorH: wingFh,
     blind: [2],
+    ...(o.parapet !== undefined ? { parapet: o.parapet } : {}),
+    ...(o.clutter !== undefined ? { clutter: o.clutter } : {}),
+    ...wingCtx,
   }, o.seed + 29);
 
   const courtRect: [number, number, number, number] = [u0 + wingW + 0.004, backV1 + 0.004, u1 - wingW - 0.004, v1];
@@ -2537,6 +3004,13 @@ export function hShapeBlock(
   const bridgeFh = bridgeFl === floors ? fh * 0.84 : fh;
   const vInset = dv * 0.22;
 
+  const wingCtx = {
+    ...(o.era !== undefined ? { era: o.era } : {}),
+    ...(o.style !== undefined ? { style: o.style } : {}),
+    ...(o.use !== undefined ? { use: o.use } : {}),
+    ...(o.legacyClutter !== undefined ? { legacyClutter: o.legacyClutter } : {}),
+  };
+
   const topY = windowedBlock(f, u0, v0, u0 + wingW, v1, y, floors, {
     wall: o.wall,
     trim: o.trim,
@@ -2550,6 +3024,9 @@ export function hShapeBlock(
     boarded: o.boarded,
     office: o.office,
     floorH: fh,
+    ...(o.parapet !== undefined ? { parapet: o.parapet } : {}),
+    ...(o.clutter !== undefined ? { clutter: o.clutter } : {}),
+    ...wingCtx,
   }, o.seed);
 
   windowedBlock(f, u1 - wingW, v0, u1, v1, y, floors, {
@@ -2565,6 +3042,9 @@ export function hShapeBlock(
     boarded: o.boarded,
     office: o.office,
     floorH: fh,
+    ...(o.parapet !== undefined ? { parapet: o.parapet } : {}),
+    ...(o.clutter !== undefined ? { clutter: o.clutter } : {}),
+    ...wingCtx,
   }, o.seed + 19);
 
   const bridgeTopY = windowedBlock(f, u0 + wingW + 0.002, v0 + vInset, u1 - wingW - 0.002, v1 - vInset, y, bridgeFl, {
@@ -2580,6 +3060,9 @@ export function hShapeBlock(
     office: o.office,
     floorH: bridgeFh,
     blind: [1, 3],
+    ...(o.parapet !== undefined ? { parapet: o.parapet } : {}),
+    ...(o.clutter !== undefined ? { clutter: o.clutter } : {}),
+    ...wingCtx,
   }, o.seed + 37);
 
   return { topY, bridgeTopY };
@@ -2747,7 +3230,7 @@ export function shopfrontUnits(f: Frame, t0: number, t1: number, edge: number, y
     if (k > 0) {
       // pilaster between units (near-only)
       detail(f, () => {
-        const [pu0, pv0, pu1, pv1] = side === 0 ? [a - 0.006, edge, a + 0.006, edge + 0.008] : side === 1 ? [edge, a - 0.006, edge + 0.008, a + 0.006] : [edge - 0.008, a - 0.006, edge, a + 0.006];
+        const [pu0, pv0, pu1, pv1] = side === 0 ? [a - 0.006, edge, a + 0.006, edge + 0.003] : side === 1 ? [edge, a - 0.006, edge + 0.003, a + 0.006] : [edge - 0.003, a - 0.006, edge, a + 0.006];
         f.rbox(s, pu0, pv0, pu1, pv1, y, fy - y, shade(fascia, 0.9));
       });
     }
@@ -2755,14 +3238,35 @@ export function shopfrontUnits(f: Frame, t0: number, t1: number, edge: number, y
 }
 
 /**
- * Canted bay-window stack projecting `depth` from the wall on local side 0 (front plane v = edge),
- * centred at u = uc, `w` wide at the wall, from y0 for `floors` floors of height fh. Returns the top y.
+ * Canted bay-window stack projecting `depth` from the wall on local `side` (default 0: +v at v = edge;
+ * 1: +u at u = edge; 2: -v at v = edge; 3: -u at u = edge), centred at tangent coordinate `uc`, `w` wide
+ * at the wall, from y0 for `floors` floors of height fh. Returns the top y.
  */
-export function bayStack(f: Frame, uc: number, edge: number, y0: number, floors: number, fh: number, w: number, depth: number, wall: RGB, trim: RGB, cap: RGB, lit: number, seed: number): number {
+export function bayStack(
+  f: Frame,
+  uc: number,
+  edge: number,
+  y0: number,
+  floors: number,
+  fh: number,
+  w: number,
+  depth: number,
+  wall: RGB,
+  trim: RGB,
+  cap: RGB,
+  lit: number,
+  seed: number,
+  side: 0 | 1 | 2 | 3 = 0
+): number {
   const s = f.b.s;
   const y1 = y0 + floors * fh;
-  const A: [number, number] = [uc - w / 2, edge], B: [number, number] = [uc - w * 0.3, edge + depth];
-  const C: [number, number] = [uc + w * 0.3, edge + depth], D: [number, number] = [uc + w / 2, edge];
+  const [nu, nv] = SIDE_N[side];
+  const tu = nv, tv = -nu;
+  const cu = side === 0 || side === 2 ? uc : edge;
+  const cv = side === 0 || side === 2 ? edge : uc;
+  const P2 = (t: number, n: number): [number, number] => [cu + tu * t + nu * n, cv + tv * t + nv * n];
+  const A = P2(-w / 2, 0), B = P2(-w * 0.3, depth);
+  const C = P2(w * 0.3, depth), D = P2(w / 2, 0);
   const wq = (p: [number, number], q: [number, number], ya: number, yb: number, col: RGB, bat = s, e = 0): void =>
     f.quad(bat, [p[0], ya, p[1]], [q[0], ya, q[1]], [q[0], yb, q[1]], [p[0], yb, p[1]], col, e);
   // walls (travel A->B->C->D keeps the outward normal on the left = away from the building)
@@ -2771,10 +3275,12 @@ export function bayStack(f: Frame, uc: number, edge: number, y0: number, floors:
   wq(C, D, y0, y1, shade(wall, 0.9));
   // lead / slate cap
   const capY = y1 + 0.012;
-  f.quad(s, [A[0] - 0.004, capY, A[1]], [B[0] - 0.003, capY, B[1] + 0.006], [C[0] + 0.003, capY, C[1] + 0.006], [D[0] + 0.004, capY, D[1]], cap);
-  wq([A[0] - 0.004, A[1]], [B[0] - 0.003, B[1] + 0.006], y1, capY, shade(cap, 0.85));
-  wq([B[0] - 0.003, B[1] + 0.006], [C[0] + 0.003, C[1] + 0.006], y1, capY, shade(cap, 0.9));
-  wq([C[0] + 0.003, C[1] + 0.006], [D[0] + 0.004, D[1]], y1, capY, shade(cap, 0.8));
+  const cA = P2(-w / 2 - 0.004, 0), cB = P2(-w * 0.3 - 0.003, depth + 0.006);
+  const cC = P2(w * 0.3 + 0.003, depth + 0.006), cD = P2(w / 2 + 0.004, 0);
+  f.quad(s, [cA[0], capY, cA[1]], [cB[0], capY, cB[1]], [cC[0], capY, cC[1]], [cD[0], capY, cD[1]], cap);
+  wq(cA, cB, y1, capY, shade(cap, 0.85));
+  wq(cB, cC, y1, capY, shade(cap, 0.9));
+  wq(cC, cD, y1, capY, shade(cap, 0.8));
   // windows on all three faces, per floor
   const lerp = (p: [number, number], q: [number, number], t: number, o: number): [number, number] => {
     const du = q[0] - p[0], dv = q[1] - p[1];
@@ -2804,26 +3310,44 @@ export function bayStack(f: Frame, uc: number, edge: number, y0: number, floors:
 }
 
 /**
- * Row of balconies on the front face (v = edge) between u0..u1 at floor bottom y: slab + front rail.
+ * Row of balconies on local `side` (default 0: +v at v = edge; 1: +u; 2: -v; 3: -u) between t0..t1
+ * (u0..u1 for sides 0/2, v0..v1 for sides 1/3) at floor bottom y: slab + front rail.
  * `iron`: dark wrought-iron rail (near-only). Otherwise a coloured glass/solid panel (core, it carries
  * the facade colour on modern blocks).
  */
-export function balconyRow(f: Frame, u0: number, u1: number, edge: number, y: number, depth: number, slab: RGB, rail: RGB, iron: boolean): void {
+export function balconyRow(
+  f: Frame,
+  u0: number,
+  u1: number,
+  edge: number,
+  y: number,
+  depth: number,
+  slab: RGB,
+  rail: RGB,
+  iron: boolean,
+  side: 0 | 1 | 2 | 3 = 0
+): void {
   const s = f.b.s;
+  const rbox = (bat: GeoBatch, tA: number, tB: number, nA: number, nB: number, yy: number, hh: number, col: RGB, opts?: { top?: RGB }): void => {
+    if (side === 0) f.rbox(bat, tA, edge + nA, tB, edge + nB, yy, hh, col, opts);
+    else if (side === 1) f.rbox(bat, edge + nA, tA, edge + nB, tB, yy, hh, col, opts);
+    else if (side === 2) f.rbox(bat, tA, edge - nB, tB, edge - nA, yy, hh, col, opts);
+    else f.rbox(bat, edge - nB, tA, edge - nA, tB, yy, hh, col, opts);
+  };
   if (iron) {
     detail(f, () => {
-      f.rbox(s, u0, edge, u1, edge + depth, y, 0.005, slab);
-      f.rbox(f.b.m, u0, edge + depth - 0.003, u1, edge + depth, y + 0.005, 0.02, rail);
-      f.rbox(f.b.m, u0, edge, u0 + 0.003, edge + depth - 0.003, y + 0.005, 0.02, rail);
-      f.rbox(f.b.m, u1 - 0.003, edge, u1, edge + depth - 0.003, y + 0.005, 0.02, rail);
+      rbox(s, u0, u1, -0.0015, depth, y, 0.005, slab);
+      rbox(f.b.m, u0, u1, depth - 0.003, depth, y + 0.005, 0.02, rail);
+      rbox(f.b.m, u0, u0 + 0.003, 0, depth - 0.003, y + 0.005, 0.02, rail);
+      rbox(f.b.m, u1 - 0.003, u1, 0, depth - 0.003, y + 0.005, 0.02, rail);
     });
     return;
   }
-  f.rbox(s, u0, edge, u1, edge + depth, y, 0.007, slab);
-  f.rbox(s, u0, edge + depth - 0.004, u1, edge + depth, y + 0.007, 0.024, rail, { top: shade(rail, 1.1) });
+  rbox(s, u0, u1, -0.0015, depth, y, 0.007, slab);
+  rbox(s, u0, u1, depth - 0.004, depth, y + 0.007, 0.024, rail, { top: shade(rail, 1.1) });
   detail(f, () => {
-    f.rbox(f.b.m, u0, edge, u0 + 0.003, edge + depth - 0.004, y + 0.007, 0.024, P.steelDark);
-    f.rbox(f.b.m, u1 - 0.003, edge, u1, edge + depth - 0.004, y + 0.007, 0.024, P.steelDark);
+    rbox(f.b.m, u0, u0 + 0.003, 0, depth - 0.004, y + 0.007, 0.024, P.steelDark);
+    rbox(f.b.m, u1 - 0.003, u1, 0, depth - 0.004, y + 0.007, 0.024, P.steelDark);
   });
 }
 
@@ -2895,14 +3419,24 @@ export function arcadeFront(f: Frame, u0: number, u1: number, edge: number, y: n
 
 const PARASOLS: RGB[] = ['#e05a47', '#f2c14e', '#2f7d7d', '#efe8d8', '#3a7bd5'].map(rgb);
 
-/** Timber roof deck with planters and parasols (flat roof with a garden / terrace). */
-export function roofDeck(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number): void {
+/** Timber roof deck with planters, parasols and warm terrace lantern lighting when powered. */
+export function roofDeck(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y: number,
+  seed: number,
+  o: { lit?: number; boarded?: boolean } = {}
+): void {
   const s = f.b.s;
   if (u1 - u0 < 0.12 || v1 - v0 < 0.1) return;
   f.rbox(s, u0, v0, u1, v1, y, 0.006, shade(P.woodLight, 0.85), { top: P.woodLight });
   const yt = y + 0.006;
   // planter strip along the back edge (core: keeps the green accent when zoomed out)
   f.rbox(s, u0 + 0.01, v0 + 0.01, u1 - 0.01, v0 + 0.035, yt, 0.014, shade(P.wood, 0.9), { top: P.hedge });
+  const isLit = !o.boarded && (o.lit ?? 0) > 0;
   detail(f, () => {
     const n = Math.max(1, Math.round((u1 - u0) / 0.16));
     for (let i = 0; i < n; i++) {
@@ -2913,9 +3447,19 @@ export function roofDeck(f: Frame, u0: number, v0: number, u1: number, v1: numbe
       f.cyl(s, pu, yt + 0.045, pv, 0.036, 0.016, col, 6, 0.002);
       f.box(s, pu, yt, pv, 0.03, 0.014, 0.03, P.wood);
     }
-    for (let i = 0; i < 3; i++) {
-      const pu = u0 + 0.02 + hash01(seed, i, 1532) * (u1 - u0 - 0.04);
+    const shrubSpan = u1 - u0 - 0.04;
+    const nShrubs = Math.min(3, Math.max(1, Math.floor((shrubSpan + 0.004) / 0.036)));
+    const slotW = shrubSpan / nShrubs;
+    const placedShrubs: number[] = [];
+    for (let i = 0; i < nShrubs; i++) {
+      const pu = u0 + 0.02 + i * slotW + Math.min(slotW * 0.5, 0.016) + hash01(seed, i, 1532) * Math.max(0, slotW - 0.036);
+      if (placedShrubs.some((qu) => Math.abs(pu - qu) < 0.036)) continue;
+      placedShrubs.push(pu);
       f.dome(s, pu, yt + 0.014, v0 + 0.022, 0.016, pick([P.hedge, rgb('#4f8f3a'), rgb('#5c9a42')], hash01(seed, i, 1533)), 5, 2, 1.1);
+    }
+    if (isLit) {
+      f.box(f.b.m, u0 + 0.02, yt, v1 - 0.02, 0.007, 0.028, 0.007, P.steelDark);
+      f.box(f.b.e, u0 + 0.02, yt + 0.028, v1 - 0.02, 0.012, 0.01, 0.012, rgb('#ffd890'), { e: 0.95 });
     }
   });
 }
@@ -2994,4 +3538,119 @@ export function gardenPool(f: Frame, u0: number, v0: number, u1: number, v1: num
       f.box(s, lu, 0.01, v1 + 0.016, 0.03, 0.006, 0.05, pick([P.white, rgb('#2f7d7d'), rgb('#e05a47')], hash01(seed, i, 1541)));
     }
   });
+}
+
+/** Near-only grounded frontage prop (planter, cafe table, bench, bike rack, or mailbox/kiosk) in clear apron bands. */
+export function emitFrontageProp(
+  f: Frame,
+  u: number,
+  v: number,
+  y: number,
+  kind: 'planter' | 'cafe' | 'bench' | 'rack' | 'kiosk',
+  accent: RGB = P.wood
+): void {
+  detail(f, () => {
+    const s = f.b.s;
+    if (kind === 'planter') {
+      f.box(s, u, y, v, 0.042, 0.013, 0.018, accent);
+      f.box(s, u, y + 0.013, v, 0.034, 0.009, 0.013, P.hedge);
+    } else if (kind === 'cafe') {
+      f.box(s, u, y, v, 0.024, 0.017, 0.022, P.woodLight);
+      f.box(s, u - 0.018, y, v, 0.01, 0.01, 0.01, P.wood);
+      f.box(s, u + 0.018, y, v, 0.01, 0.01, 0.01, P.wood);
+    } else if (kind === 'bench') {
+      f.box(s, u, y, v, 0.05, 0.012, 0.016, accent);
+    } else if (kind === 'rack') {
+      f.box(f.b.m, u, y, v, 0.048, 0.003, 0.016, P.steelDark);
+      for (const du of [-0.016, 0, 0.016]) {
+        f.box(f.b.m, u + du, y + 0.003, v, 0.004, 0.014, 0.014, P.steelDark);
+      }
+    } else {
+      f.box(s, u, y, v, 0.024, 0.032, 0.018, rgb('#2a4a8c'), { top: shade(rgb('#2a4a8c'), 1.15) });
+    }
+  });
+}
+
+export function barrelRibU(
+  f: Frame,
+  bat: GeoBatch,
+  u0: number,
+  u1: number,
+  v0: number,
+  v1: number,
+  y: number,
+  rise: number,
+  col: RGB,
+  seg = 10,
+  outOff = 0.007,
+  inOff = -0.002
+): void {
+  const vm = (v0 + v1) / 2, rv = (v1 - v0) / 2;
+  const pt = (i: number): [number, number] => {
+    const a = (i / seg) * Math.PI;
+    return [vm + Math.cos(a) * rv, y + Math.sin(a) * rise];
+  };
+  const sideCol = shade(col, 0.88);
+  const miter = outOff * Math.tan(Math.PI / (2 * seg));
+  for (let i = 0; i < seg; i++) {
+    const [va, ya] = pt(i), [vb, yb] = pt(i + 1);
+    const dv = vb - va, dy = yb - ya;
+    const len = Math.hypot(dv, dy) || 1;
+    const nv = dy / len, ny = -dv / len;
+    const tv = dv / len, ty = dy / len;
+    const extA = i === 0 ? 0 : miter, extB = i === seg - 1 ? 0 : miter;
+    const vaE = va - tv * extA, yaE = ya - ty * extA;
+    const vbE = vb + tv * extB, ybE = yb + ty * extB;
+    const vao = vaE + nv * outOff, yao = yaE + ny * outOff;
+    const vbo = vbE + nv * outOff, ybo = ybE + ny * outOff;
+    const vai = vaE + nv * inOff, yai = yaE + ny * inOff;
+    const vbi = vbE + nv * inOff, ybi = ybE + ny * inOff;
+    f.quad(bat, [u0, yao, vao], [u1, yao, vao], [u1, ybo, vbo], [u0, ybo, vbo], col);
+    f.quad(bat, [u1, yai, vai], [u1, ybi, vbi], [u1, ybo, vbo], [u1, yao, vao], sideCol);
+    f.quad(bat, [u0, yao, vao], [u0, ybo, vbo], [u0, ybi, vbi], [u0, yai, vai], sideCol);
+    if (i === 0) f.quad(bat, [u0, yai, vai], [u1, yai, vai], [u1, yao, vao], [u0, yao, vao], sideCol);
+    if (i === seg - 1) f.quad(bat, [u1, ybi, vbi], [u0, ybi, vbi], [u0, ybo, vbo], [u1, ybo, vbo], sideCol);
+  }
+}
+
+export function barrelRibV(
+  f: Frame,
+  bat: GeoBatch,
+  u0: number,
+  u1: number,
+  v0: number,
+  v1: number,
+  y: number,
+  rise: number,
+  col: RGB,
+  seg = 10,
+  outOff = 0.007,
+  inOff = -0.002
+): void {
+  const um = (u0 + u1) / 2, ru = (u1 - u0) / 2;
+  const pt = (i: number): [number, number] => {
+    const a = (i / seg) * Math.PI;
+    return [um + Math.cos(a) * ru, y + Math.sin(a) * rise];
+  };
+  const sideCol = shade(col, 0.88);
+  const miter = outOff * Math.tan(Math.PI / (2 * seg));
+  for (let i = 0; i < seg; i++) {
+    const [ua, ya] = pt(i), [ub, yb] = pt(i + 1);
+    const du = ub - ua, dy = yb - ya;
+    const len = Math.hypot(du, dy) || 1;
+    const nu = dy / len, ny = -du / len;
+    const tu = du / len, ty = dy / len;
+    const extA = i === 0 ? 0 : miter, extB = i === seg - 1 ? 0 : miter;
+    const uaE = ua - tu * extA, yaE = ya - ty * extA;
+    const ubE = ub + tu * extB, ybE = yb + ty * extB;
+    const uao = uaE + nu * outOff, yao = yaE + ny * outOff;
+    const ubo = ubE + nu * outOff, ybo = ybE + ny * outOff;
+    const uai = uaE + nu * inOff, yai = yaE + ny * inOff;
+    const ubi = ubE + nu * inOff, ybi = ybE + ny * inOff;
+    f.quad(bat, [uao, yao, v1], [uao, yao, v0], [ubo, ybo, v0], [ubo, ybo, v1], col);
+    f.quad(bat, [uai, yai, v1], [uao, yao, v1], [ubo, ybo, v1], [ubi, ybi, v1], sideCol);
+    f.quad(bat, [uao, yao, v0], [uai, yai, v0], [ubi, ybi, v0], [ubo, ybo, v0], sideCol);
+    if (i === 0) f.quad(bat, [uai, yai, v1], [uai, yai, v0], [uao, yao, v0], [uao, yao, v1], sideCol);
+    if (i === seg - 1) f.quad(bat, [ubi, ybi, v0], [ubi, ybi, v1], [ubo, ybo, v1], [ubo, ybo, v0], sideCol);
+  }
 }

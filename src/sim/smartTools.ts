@@ -1,4 +1,4 @@
-import { ERA_DEFS, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
+import { ERA_DEFS, MAX_ERA, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
 import { MEGA_WONDER_DEFS, type MegaWonderId } from './pantheon.ts';
 import type { EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
 
@@ -98,7 +98,9 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     'Smart Roads & Highways',
     'Roads',
     '🛣️',
-    ['civ_road', 'civ_roundabout', 'civ_highway', 'civ_service_plaza'],
+    // smite_clear (Demolish) is also listed here so roads and bridges can be removed without leaving the Roads
+    // flyout; it stays owned by Inspect (first category wins in getSmartCategoryForTool).
+    ['civ_road', 'civ_roundabout', 'civ_highway', 'civ_service_plaza', 'smite_clear'],
     [
       {
         id: 'roads-interchanges-walls',
@@ -247,13 +249,14 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
   ),
 };
 
-export const PRIMARY_SMART_TOOLS: readonly ToolId[] = SMART_CATEGORY_ORDER.flatMap(
-  (cat) => SMART_CATEGORIES[cat].primaryTools
-);
+// A tool can be listed in more than one category (Demolish is in Inspect and Roads); these lists stay unique.
+export const PRIMARY_SMART_TOOLS: readonly ToolId[] = [
+  ...new Set(SMART_CATEGORY_ORDER.flatMap((cat) => SMART_CATEGORIES[cat].primaryTools)),
+];
 
-export const ALL_SMART_TOOLS: readonly ToolId[] = SMART_CATEGORY_ORDER.flatMap(
-  (cat) => SMART_CATEGORIES[cat].allTools
-);
+export const ALL_SMART_TOOLS: readonly ToolId[] = [
+  ...new Set(SMART_CATEGORY_ORDER.flatMap((cat) => SMART_CATEGORIES[cat].allTools)),
+];
 
 const PRIMARY_TOOL_SET: ReadonlySet<ToolId> = new Set(PRIMARY_SMART_TOOLS);
 
@@ -261,7 +264,7 @@ const TOOL_CATEGORY_MAP: ReadonlyMap<ToolId, SmartCategoryId> = (() => {
   const map = new Map<ToolId, SmartCategoryId>();
   for (const catId of SMART_CATEGORY_ORDER) {
     for (const tid of SMART_CATEGORIES[catId].allTools) {
-      map.set(tid, catId);
+      if (!map.has(tid)) map.set(tid, catId);
     }
   }
   return map;
@@ -358,14 +361,14 @@ const MEGA_WONDER_TOOL_MAP: Partial<Record<ToolId, MegaWonderId>> = {
 };
 
 const SPECIAL_TOOL_MIN_ERA: Partial<Record<ToolId, EraId>> = {
-  civ_subway: 3,
-  civ_el_rail: 3,
-  civ_highway: 3,
-  civ_highway_ramp: 3,
-  civ_interchange_t: 3,
-  civ_interchange_clover: 4,
+  civ_subway: 2,
+  civ_el_rail: 2,
+  civ_highway: 2,
+  civ_highway_ramp: 2,
+  civ_interchange_t: 2,
+  civ_interchange_clover: 3,
   civ_tram_stop: 2,
-  civ_airdock: 4,
+  civ_airdock: 3,
 };
 
 export function getToolMinEra(tool: ToolId): EraId {
@@ -417,8 +420,15 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
     };
   }
 
-  // 4. Ruins -> Demolish / Clear
+  // 4. Ruins -> Excavate Ancient Ruins (when unexcavated) or Clear Ruins
   if (tile.structure === 'ruins') {
+    if (!tile.excavated) {
+      return {
+        tool: 'smite_clear',
+        label: '🏺 Excavate Ancient Ruins',
+        reason: 'Uncover an Ancient Relic for your Museum or Cathedral and clear the site.',
+      };
+    }
     return {
       tool: 'smite_clear',
       label: '💥 Clear Ruins',
@@ -428,7 +438,7 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
 
   // 5. Congested corridor (trafficLoad >= 65)
   if ((tile.trafficLoad ?? 0) >= 65) {
-    if (era >= 3 && (tile.trafficLoad ?? 0) >= 82 && !tile.subwayTunnel) {
+    if (era >= 2 && (tile.trafficLoad ?? 0) >= 82 && !tile.subwayTunnel) {
       return {
         tool: 'civ_subway',
         label: '🚇 Bore Subway Line',
@@ -470,7 +480,7 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
   if (tile.missingUtility === 'water') {
     return {
       tool: 'civ_aqueduct',
-      label: era >= 4 ? '🚰 Lay Water Main' : '🏛️ Build Aqueduct',
+      label: era >= 3 ? '🚰 Lay Water Main' : '🏛️ Build Aqueduct',
       reason: 'Structure lacks water — connect an Aqueduct or Water Pipe.',
     };
   }
@@ -640,7 +650,7 @@ export interface ToolSearchHit {
   unlocked: boolean;
 }
 
-export function searchTools(query: string, era: EraId = 5): ToolSearchHit[] {
+export function searchTools(query: string, era: EraId = MAX_ERA): ToolSearchHit[] {
   const trimmed = query.trim().toLowerCase();
   if (!trimmed) return [];
   const tokens = trimmed.split(/\s+/).filter(Boolean);

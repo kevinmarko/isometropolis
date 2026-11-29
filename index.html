@@ -96,7 +96,7 @@
             aria-controls="city-canvas"
           >
             <div role="group" aria-label="Game speed" class="toolbar-group">
-              <button type="button" data-speed="0" aria-pressed="false" aria-label="Pause simulation" title="Pause (Space)">⏸</button>
+              <button type="button" data-speed="0" aria-pressed="false" aria-label="Pause simulation" title="Pause (tap Space)">⏸</button>
               <button type="button" data-speed="1" aria-pressed="true" aria-label="Normal speed 1x" title="Normal Speed">1×</button>
               <button type="button" data-speed="2" aria-pressed="false" aria-label="Fast speed 2x" title="Fast Speed">2×</button>
               <button type="button" data-speed="4" aria-pressed="false" aria-label="Ultra speed 4x" title="Ultra Speed">4×</button>
@@ -240,7 +240,7 @@
               <details class="smart-subpalette">
                 <summary>🚩 Camera Pan &amp; Rally (2)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Camera pan and rally banner" aria-controls="city-canvas" class="tool-group">
-                  <button type="button" data-tool="pan" aria-pressed="false" title="Pan camera (H)">
+                  <button type="button" data-tool="pan" aria-pressed="false" title="Pan camera (hold Space and drag with any tool, H)">
                     <span class="t-ico" aria-hidden="true">✋</span><span class="t-lbl">Pan</span>
                   </button>
                   <button type="button" data-tool="rally_banner" aria-pressed="false" title="Rally Chosen troops (5⚡, B)">
@@ -356,6 +356,9 @@
                 <button type="button" data-tool="civ_highway" aria-pressed="false" title="2-Tile Twin Elevated Expressway over streets, rivers &amp; rails (Age III+)">
                   <span class="t-ico" aria-hidden="true">🛣️</span><span class="t-lbl">El-Hwy 2×</span>
                 </button>
+                <button type="button" data-tool="smite_clear" aria-pressed="false" title="Remove roads, bridges, buildings, ruins or trees across dragged tiles (X)">
+                  <span class="t-ico" aria-hidden="true">💥</span><span class="t-lbl">Demolish</span>
+                </button>
                 <button type="button" id="btn-road-ring-mode" class="flyout-action-btn" aria-pressed="false" title="Toggle Perimeter Block Ring Drag ([▭ Ring] / Alt+Drag)">
                   <span class="t-ico" aria-hidden="true">▭</span><span class="t-lbl">Block Ring</span>
                 </button>
@@ -376,6 +379,15 @@
                   <button type="button" data-road-style="avenue_4lane" aria-pressed="false" title="4-Lane Boulevard Median (Age II+)">═ 4-Lane</button>
                   <button type="button" data-road-style="highway" aria-pressed="false" title="Expressway Highway (Age III+)">🛣️ Highway</button>
                   <button type="button" data-road-style="highway_elevated" aria-pressed="false" title="2-Tile Elevated Highway Viaduct (Age III+)">🌉 El-Hwy</button>
+                </div>
+                <span id="bridge-kind-label" class="density-picker-lbl">Bridge</span>
+                <div id="bridge-kind-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="bridge-kind-label" aria-controls="city-canvas">
+                  <button type="button" data-bridge-kind="wooden_trestle" aria-pressed="false" title="Wooden Trestle (shallow, max 6 tiles)">🪵 Trestle</button>
+                  <button type="button" data-bridge-kind="causeway" aria-pressed="false" title="Stone Causeway (shallow, max 10 tiles)">🪨 Causeway</button>
+                  <button type="button" data-bridge-kind="stone_arch" aria-pressed="true" title="Cut-Stone Arch Bridge (shallow, max 12 tiles)">🏛️ Stone Arch</button>
+                  <button type="button" data-bridge-kind="drawbridge" aria-pressed="false" title="Bascule Drawbridge (Age II+, road only)">🌉 Drawbridge</button>
+                  <button type="button" data-bridge-kind="steel_truss" aria-pressed="false" title="Steel Truss (Age II+, deep water)">🔩 Steel Truss</button>
+                  <button type="button" data-bridge-kind="suspension" aria-pressed="false" title="Suspension Bridge (Age III+, deep water)">🌁 Suspension</button>
                 </div>
                 <span id="road-autozone-label" class="density-picker-lbl">Roadside Auto-Zone</span>
                 <div id="road-autozone-toolbar" class="hud-toolbar road-autozone-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="road-autozone-label" aria-controls="city-canvas">
@@ -609,10 +621,10 @@
               <details class="smart-subpalette">
                 <summary>🌋 Wrath &amp; Mythic Bosses (7)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Wrath and mythic bosses" aria-controls="city-canvas" class="tool-group">
-                  <button type="button" data-tool="lightning_bolt" aria-pressed="false" title="Chain Lightning (7)"><span class="t-ico">⚡</span><span class="t-lbl">Lightning</span></button>
-                  <button type="button" data-tool="meteor_strike" aria-pressed="false" title="Meteor Strike (8)"><span class="t-ico">☄️</span><span class="t-lbl">Meteor</span></button>
-                  <button type="button" data-tool="tornado" aria-pressed="false" title="Sky Tornado (9)"><span class="t-ico">🌪️</span><span class="t-lbl">Tornado</span></button>
-                  <button type="button" data-tool="volcano" aria-pressed="false" title="Erupt Volcano (6)"><span class="t-ico">🌋</span><span class="t-lbl">Volcano</span></button>
+                  <button type="button" data-tool="lightning_bolt" aria-pressed="false" title="Chain Lightning (Shift+7)"><span class="t-ico">⚡</span><span class="t-lbl">Lightning</span></button>
+                  <button type="button" data-tool="meteor_strike" aria-pressed="false" title="Meteor Strike (Shift+8)"><span class="t-ico">☄️</span><span class="t-lbl">Meteor</span></button>
+                  <button type="button" data-tool="tornado" aria-pressed="false" title="Sky Tornado (Shift+9)"><span class="t-ico">🌪️</span><span class="t-lbl">Tornado</span></button>
+                  <button type="button" data-tool="volcano" aria-pressed="false" title="Erupt Volcano (Shift+6)"><span class="t-ico">🌋</span><span class="t-lbl">Volcano</span></button>
                   <button type="button" data-tool="spawn_dragon" aria-pressed="false"><span class="t-ico">🐉</span><span class="t-lbl">Dragon</span></button>
                   <button type="button" data-tool="spawn_behemoth" aria-pressed="false"><span class="t-ico">🗿</span><span class="t-lbl">Behemoth</span></button>
                   <button type="button" data-tool="spawn_kraken" aria-pressed="false"><span class="t-ico">🐙</span><span class="t-lbl">Kraken</span></button>
@@ -680,12 +692,15 @@
               <h2 class="panel-heading" id="chosen-card-title">Solaris Patronage</h2>
               <button type="button" id="btn-focus-capital" class="mini-btn" title="Jump camera to Chosen Capital">Capital</button>
             </div>
-            <div class="era-prog-row">
-              <span id="era-progress-label" class="era-prog-txt">Age I → II: 32/85 Lore</span>
-              <div class="era-track"><div id="era-progress-bar" class="era-fill"></div></div>
-            </div>
-            <div id="rci-demand-bar" class="rci-demand-bar" aria-label="Residential, Commercial, and Industrial demand"></div>
+            <!-- What to build next comes first: it is the part of the card the player acts on. -->
             <div id="city-growth-advisor" class="city-growth-advisor">
+              <div class="growth-advisor-subhead">What to Build Next</div>
+              <ul
+                id="growth-build-list"
+                class="growth-build-list"
+                role="list"
+                aria-label="Recommended next builds to attract citizens"
+              ></ul>
               <div class="growth-appeal-head">
                 <span id="growth-appeal-label" class="growth-appeal-lbl">Appeal 75/100 · 🌟 Thriving</span>
                 <span id="growth-rate-badge" class="growth-rate-badge">+8.0/t</span>
@@ -698,16 +713,13 @@
                 aria-labelledby="growth-appeal-label"
               ></progress>
               <div id="growth-balance-strip" class="growth-balance-strip"></div>
-              <div class="growth-advisor-subhead">What to Build Next to Attract People</div>
-              <ul
-                id="growth-build-list"
-                class="growth-build-list"
-                role="list"
-                aria-label="Recommended next builds to attract citizens"
-              ></ul>
             </div>
-            <div class="doctrine-row">
-              <span class="insp-k">Doctrine</span>
+            <div id="rci-demand-bar" class="rci-demand-bar" aria-label="Residential, Commercial, and Industrial demand"></div>
+            <div class="era-prog-row">
+              <span id="era-progress-label" class="era-prog-txt">Age I → II: 32/85 Lore</span>
+              <div class="era-track"><div id="era-progress-bar" class="era-fill"></div></div>
+            </div>
+            <div class="dock-controls-row">
               <div
                 id="doctrine-toolbar"
                 class="hud-toolbar doctrine-btns"
@@ -716,26 +728,27 @@
                 aria-label="Civilization doctrine"
                 aria-controls="city-canvas"
               >
-                <button type="button" data-doctrine="peaceful" aria-pressed="false" title="Favor trade treaties">Peace</button>
-                <button type="button" data-doctrine="balanced" aria-pressed="true" title="Grow steadily">Balance</button>
-                <button type="button" data-doctrine="conquest" aria-pressed="false" title="Expand &amp; raid rivals">War</button>
+                <button type="button" data-doctrine="peaceful" aria-pressed="false" title="Doctrine: favor trade treaties">Peace</button>
+                <button type="button" data-doctrine="balanced" aria-pressed="true" title="Doctrine: grow steadily">Balance</button>
+                <button type="button" data-doctrine="conquest" aria-pressed="false" title="Doctrine: expand &amp; raid rivals">War</button>
               </div>
+              <label for="autobuild-switch" class="switch-pill" title="Auto-Build Assist: let your civ's AI expand automatically around your blueprints">
+                <span>Auto</span>
+                <input id="autobuild-switch" type="checkbox" switch checked />
+              </label>
             </div>
-            <label for="autobuild-switch" class="switch-pill full-switch" title="Let Chosen Civ AI expand automatically around your blueprints">
-              <span>Auto-Build Assist</span>
-              <input id="autobuild-switch" type="checkbox" switch checked />
-            </label>
-            <div id="empire-telemetry-row" class="empire-telemetry-row"></div>
+            <!-- City vitals: victory, health, civic service coverage, and water/power when short. Always visible. -->
+            <div id="empire-telemetry-row" class="empire-telemetry-row vitals-row" aria-label="City vitals"></div>
             <div class="hud-accordion" aria-label="Chosen realm census and diplomacy">
-              <details class="hud-disclosure" id="census-details" open>
+              <details class="hud-disclosure" id="census-details">
                 <summary>District Census &amp; Yields</summary>
                 <div id="city-census-panel" class="census-panel"></div>
               </details>
-              <details class="hud-disclosure" id="standings-details" open>
+              <details class="hud-disclosure" id="standings-details">
                 <summary>Rival Realms &amp; Treaties</summary>
                 <div id="civ-standings-mini" class="standings-mini"></div>
               </details>
-              <details class="hud-disclosure" id="regional-details" open>
+              <details class="hud-disclosure" id="regional-details">
                 <summary>Regional Borders &amp; Cross-Civ</summary>
                 <div id="regional-telemetry-mini" class="standings-mini"></div>
               </details>
@@ -770,6 +783,13 @@
               <button type="button" data-overlay="land_value" aria-pressed="false" title="Neighborhood Land Value &amp; Smog">Land Val</button>
               <button type="button" data-overlay="utilities" aria-pressed="false" title="Road Link, Water Mains &amp; Power Grid Coverage">Utilities</button>
               <button type="button" data-overlay="noise" aria-pressed="false" title="Acoustic Noise &amp; Highway Roar">Noise</button>
+              <button type="button" data-overlay="services" aria-pressed="false" title="Police, Fire, School &amp; Hospital Reach After Capacity (8)">Services</button>
+            </div>
+            <div id="service-kind-picker" class="service-kind-picker" role="radiogroup" aria-label="Service shown on the map" hidden>
+              <button type="button" role="radio" data-service-kind="police" aria-checked="true" title="Police reach (press 8 again to cycle)">🚓 Police</button>
+              <button type="button" role="radio" data-service-kind="fire" aria-checked="false" title="Fire reach (press 8 again to cycle)">🚒 Fire</button>
+              <button type="button" role="radio" data-service-kind="education" aria-checked="false" title="School reach (press 8 again to cycle)">🎓 Schools</button>
+              <button type="button" role="radio" data-service-kind="health" aria-checked="false" title="Hospital reach (press 8 again to cycle)">🏥 Health</button>
             </div>
             <div id="overlay-legend" class="overlay-legend" hidden>
               <span id="legend-low">Low</span>
@@ -1163,6 +1183,16 @@
               <progress id="prog-transit" class="sys-progress" max="100" value="0"></progress>
             </div>
           </div>
+        </section>
+
+        <section class="modal-section" id="city-workforce-section">
+          <h3>👥 Workforce Pipeline, Demographics &amp; Talent Migration</h3>
+          <div id="city-workforce-body"></div>
+        </section>
+
+        <section class="modal-section" id="city-tourism-curation-section">
+          <h3>🧳 Tourism, Nightlife, Event Surges &amp; Artifact Curation</h3>
+          <div id="city-tourism-curation-body"></div>
         </section>
 
         <section class="modal-section" id="city-transit-section">

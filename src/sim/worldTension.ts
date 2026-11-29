@@ -1,4 +1,4 @@
-import { isMegaWonder } from './constants.ts';
+import { isMegaWonder, eraWeight } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { getActiveSanctionEffects, getColonyCharterDeterrence } from './envoysAndCharters.ts';
 import { findEdgeSpawnForInvasion, getActiveInvasion, triggerInvasionEvent } from './warfare.ts';
@@ -224,7 +224,7 @@ export function evaluateWorldTension(ctx: WorldContext): WorldTensionReport {
   const hasWonder = Boolean(chosen.wonderBuilt) || wonders > 0;
   const wonderExposure = (hasWonder ? 14 : 0) + Math.min(14, megaWonders * 8);
   const eraProsperityExposure =
-    chosen.era >= 3 ? (chosen.era - 2) * 6 + Math.min(6, treasuryHubs * 2) : 0;
+    chosen.era >= 2 ? (eraWeight(chosen.era) - 2) * 6 + Math.min(6, treasuryHubs * 2) : 0;
   const unguardedCoastExposure =
     (chosen.era >= 2 || chosen.gold >= 250 || hasWonder) &&
     ports > 0 &&
@@ -268,7 +268,7 @@ export function evaluateWorldTension(ctx: WorldContext): WorldTensionReport {
     40
   );
 
-  const baseByEra = 4 + chosen.era * 4;
+  const baseByEra = 4 + eraWeight(chosen.era) * 4;
   const modeOffset = WARFARE_PACING_DEFS[pacingMode].baseTensionOffset;
   let score = clamp(
     Math.round(
@@ -365,7 +365,7 @@ export function invasionCooldownTicks(mode: WarfarePacingMode, tier: WorldTensio
 }
 
 function estimateRaidStrength(kind: InvasionKind, era: EraId): number {
-  const eraScale = 1 + (era - 1) * 0.25;
+  const eraScale = 1 + (eraWeight(era) - 1) * 0.25;
   const base = kind === 'titan_siege' ? 915 : kind === 'raider_fleet' ? 670 : 560;
   return Math.round(base * eraScale);
 }

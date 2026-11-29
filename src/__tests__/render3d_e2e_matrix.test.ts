@@ -196,6 +196,7 @@ const OVERLAY_MODE_EXHAUSTIVE: Record<OverlayMode, true> = {
   land_value: true,
   utilities: true,
   noise: true,
+  services: true,
 };
 const ALL_OVERLAY_MODES = Object.keys(OVERLAY_MODE_EXHAUSTIVE) as OverlayMode[];
 
@@ -239,7 +240,7 @@ function clearMap(
       t.zone = 'none';
       t.zoneDensity = 1;
       t.structure = 'none';
-      t.structureEra = 4;
+      t.structureEra = 3;
       t.level = 1;
       t.hp = 0;
       t.maxHp = 0;
@@ -924,7 +925,7 @@ describe('Tier 1 — RoadStyle × 10, BridgeKind × 6, Elevated Decks & Tunnel P
   });
 });
 
-describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, renderWorld Modes, FollowCam & Minimap × 13', () => {
+describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, renderWorld Modes, FollowCam & Minimap × 14', () => {
   it.each(ALL_ARCH_THEMES)('DistrictArchTheme "%s" emits finite multi-batch building geometry', (theme) => {
     expect(ALL_ARCH_THEMES).toHaveLength(5);
     const world = createIsolatedWorld();
@@ -1154,7 +1155,7 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
         maxHp: 100,
         attack: 0,
         cooldown: 0,
-        era: 4,
+        era: 3,
         animPhase: 0,
         stateTimer: 0,
       });
@@ -1234,8 +1235,8 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
     expect(fc.updateCamera(cam, showcase, 0.05)).toBe(false);
   });
 
-  it('renderMinimap handles all 13 OverlayMode values and null canvas context without non-finite args', () => {
-    expect(ALL_OVERLAY_MODES).toHaveLength(13);
+  it('renderMinimap handles all 14 OverlayMode values and null canvas context without non-finite args', () => {
+    expect(ALL_OVERLAY_MODES).toHaveLength(14);
     const showcase = createShowcaseMetropolis();
     const mock = createStrictMockCanvas2D();
     const cam: CameraState = { x: 0, y: 0, zoom: 1.38, rotation: 0 };

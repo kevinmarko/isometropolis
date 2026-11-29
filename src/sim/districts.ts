@@ -72,7 +72,7 @@ export const DISTRICT_SPEC_DEFS: Record<
   tech_office: {
     label: 'High-Tech Office Park',
     badge: 'Tech HQ',
-    summary: 'Age III+ C/I plots promote cleanly to Office Towers (+25% local Gold & Lore).',
+    summary: 'Age II+ C/I plots promote cleanly to Office Towers (+25% local Gold & Lore).',
   },
   tourism_leisure: {
     label: 'Tourism & Leisure Quarter',
@@ -144,7 +144,7 @@ export const DISTRICT_POLICY_DEFS: Record<DistrictPolicyKey, DistrictPolicyDef> 
     label: 'Historic Preservation Charter',
     shortLabel: 'Historic Charter',
     summary:
-      'Auto-designates buildings standing 120+ ticks (~2.7 min at 1×) as Historic, blocks teardown redevelopment, and boosts Tourism & Heritage.',
+      'Auto-designates buildings standing 10+ years (~22 min at 1×) as Historic, blocks teardown redevelopment, and boosts Tourism & Heritage.',
   },
   inclusionaryZoning: {
     id: 'inclusionaryZoning',
@@ -185,7 +185,7 @@ export function ensureActiveDistrict(ctx: WorldContext, civ: Civilization): City
     if (found) return found;
   }
   const existingForCiv = ctx.districts.filter((d) => d.civId === civ.id);
-  if (existingForCiv.length > 0 && ctx.activeDistrictId === null) {
+  if (existingForCiv.length > 0) {
     ctx.activeDistrictId = existingForCiv[0].id;
     return existingForCiv[0];
   }

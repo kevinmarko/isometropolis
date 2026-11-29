@@ -8,7 +8,7 @@ import type {
   Tile,
   WorldContext,
 } from '../types.ts';
-import { getEffectiveRoadStyle } from './constants.ts';
+import { getEffectiveRoadStyle, eraWeight } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 
 function isRailPassable(t: Tile | undefined): boolean {
@@ -48,9 +48,9 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
     y: number,
     kind: 'highway' | 'rail' | 'sea',
     civId: number
-  ) => {
+  ): boolean => {
     const key = `${civId}:${side}:${kind}`;
-    if (seen.has(key)) return;
+    if (seen.has(key)) return false;
     seen.add(key);
     connections.push({
       id: `${side.toLowerCase()}_${kind}_civ${civId}`,
@@ -60,6 +60,7 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
       kind,
       civId,
     });
+    return true;
   };
 
   const inspectBorderTile = (side: 'N' | 'S' | 'E' | 'W', t: Tile | undefined) => {
@@ -99,12 +100,9 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
   // Port-connected sea lanes: BFS from each civ's completed ports over navigable water to border edges.
   // Prevents unowned ocean edges from falsely counting as sea border connections.
   const portSeedsByCiv = new Map<number, number[]>();
-  const dirs = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ];
+  // Neighbour order (E, W, S, N) is part of the result: it decides which border tile a lane is first registered at.
+  const DIR_X = [1, -1, 0, 0];
+  const DIR_Y = [0, 0, 1, -1];
 
   for (let y = 0; y < h; y++) {
     const row = grid[y];
@@ -120,9 +118,9 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
       if (isNavigableWater(t)) {
         list.push(y * w + x);
       }
-      for (const [dx, dy] of dirs) {
-        const nx = x + dx;
-        const ny = y + dy;
+      for (let d = 0; d < 4; d++) {
+        const nx = x + DIR_X[d];
+        const ny = y + DIR_Y[d];
         if (nx >= 0 && ny >= 0 && nx < w && ny < h && isNavigableWater(grid[ny]?.[nx])) {
           list.push(ny * w + nx);
         }
@@ -130,36 +128,52 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
     }
   }
 
+  let visited: Uint8Array | null = null;
+  let queue: Int32Array | null = null;
   for (const [civId, seeds] of portSeedsByCiv.entries()) {
     if (seeds.length === 0) continue;
-    const visited = new Uint8Array(w * h);
-    const queue: number[] = [];
+    // The BFS only ever registers this civ's four sea lanes. Once all four are registered (here or by the edge scan
+    // above) the rest of the flood cannot change the result, so it stops there instead of flooding the whole ocean.
+    let seaSidesLeft =
+      (seen.has(`${civId}:N:sea`) ? 0 : 1) +
+      (seen.has(`${civId}:S:sea`) ? 0 : 1) +
+      (seen.has(`${civId}:W:sea`) ? 0 : 1) +
+      (seen.has(`${civId}:E:sea`) ? 0 : 1);
+    if (seaSidesLeft === 0) continue;
+    if (!visited || !queue) {
+      visited = new Uint8Array(w * h);
+      queue = new Int32Array(w * h);
+    } else {
+      visited.fill(0);
+    }
+    let qLen = 0;
     for (const idx of seeds) {
       if (!visited[idx]) {
         visited[idx] = 1;
-        queue.push(idx);
+        queue[qLen++] = idx;
       }
     }
     let head = 0;
-    while (head < queue.length) {
+    while (head < qLen) {
       const idx = queue[head++];
       const cx = idx % w;
       const cy = Math.floor(idx / w);
 
-      if (cy === 0) register('N', cx, cy, 'sea', civId);
-      if (cy === h - 1) register('S', cx, cy, 'sea', civId);
-      if (cx === 0) register('W', cx, cy, 'sea', civId);
-      if (cx === w - 1) register('E', cx, cy, 'sea', civId);
+      if (cy === 0 && register('N', cx, cy, 'sea', civId)) seaSidesLeft--;
+      if (cy === h - 1 && register('S', cx, cy, 'sea', civId)) seaSidesLeft--;
+      if (cx === 0 && register('W', cx, cy, 'sea', civId)) seaSidesLeft--;
+      if (cx === w - 1 && register('E', cx, cy, 'sea', civId)) seaSidesLeft--;
+      if (seaSidesLeft === 0) break;
 
-      for (const [dx, dy] of dirs) {
-        const nx = cx + dx;
-        const ny = cy + dy;
+      for (let d = 0; d < 4; d++) {
+        const nx = cx + DIR_X[d];
+        const ny = cy + DIR_Y[d];
         if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
         const nIdx = ny * w + nx;
         if (visited[nIdx]) continue;
         if (isNavigableWater(grid[ny]?.[nx])) {
           visited[nIdx] = 1;
-          queue.push(nIdx);
+          queue[qLen++] = nIdx;
         }
       }
     }
@@ -192,14 +206,14 @@ export function evaluateNeighborContracts(
 
   if (hasHighway || hasRail) {
     const active = poweredPct >= 60 && civ.population >= 6;
-    const rate = Math.round(8 + civ.era * 3);
+    const rate = Math.round(8 + eraWeight(civ.era) * 3);
     contracts.push({
       id: `contract_power_${civ.id}`,
       kind: 'export_power',
       kindLabel: 'Grid Power Export',
       active,
       ratePerTick: active ? rate : 0,
-      goldDeltaPerTick: active ? Number((1.2 + civ.era * 0.45).toFixed(2)) : 0,
+      goldDeltaPerTick: active ? Number((1.2 + eraWeight(civ.era) * 0.45).toFixed(2)) : 0,
       connectedBy: landMode,
     });
   }
@@ -221,28 +235,28 @@ export function evaluateNeighborContracts(
 
   {
     const active = civ.food < 65 && civ.gold >= 2;
-    const rate = Number((2.5 + civ.era * 0.5).toFixed(2));
+    const rate = Number((2.5 + eraWeight(civ.era) * 0.5).toFixed(2));
     contracts.push({
       id: `contract_food_${civ.id}`,
       kind: 'import_food',
       kindLabel: 'Neighbor Food Import',
       active,
       ratePerTick: active ? rate : 0,
-      goldDeltaPerTick: active ? -Number((1.0 + civ.era * 0.25).toFixed(2)) : 0,
+      goldDeltaPerTick: active ? -Number((1.0 + eraWeight(civ.era) * 0.25).toFixed(2)) : 0,
       connectedBy: tradeMode,
     });
   }
 
   {
     const active = civ.stone < 55 && civ.gold >= 2;
-    const rate = Number((1.8 + civ.era * 0.4).toFixed(2));
+    const rate = Number((1.8 + eraWeight(civ.era) * 0.4).toFixed(2));
     contracts.push({
       id: `contract_stone_${civ.id}`,
       kind: 'import_stone',
       kindLabel: 'Quarry Stone Import',
       active,
       ratePerTick: active ? rate : 0,
-      goldDeltaPerTick: active ? -Number((1.1 + civ.era * 0.25).toFixed(2)) : 0,
+      goldDeltaPerTick: active ? -Number((1.1 + eraWeight(civ.era) * 0.25).toFixed(2)) : 0,
       connectedBy: hasRail ? 'rail' : tradeMode,
     });
   }
@@ -258,7 +272,7 @@ export function evaluateNeighborContracts(
 }
 
 export function evaluateMilestoneDilemma(
-  ctx: Pick<WorldContext, 'year' | 'tiles'>,
+  ctx: Pick<WorldContext, 'paceYear' | 'tiles'>,
   civ: Pick<Civilization, 'id' | 'era' | 'population' | 'health' | 'gold'>,
   connections: BorderEdgeConnection[],
   resolvedIds: ReadonlySet<string> | readonly string[]
@@ -266,12 +280,12 @@ export function evaluateMilestoneDilemma(
   const resolved = resolvedIds instanceof Set ? resolvedIds : new Set(resolvedIds);
   const civConns = connections.filter((c) => c.civId === civ.id);
 
-  if (!resolved.has('worlds_fair') && civ.era >= 3 && civ.population >= 45) {
+  if (!resolved.has('worlds_fair') && civ.era >= 2 && civ.population >= 45) {
     return {
       id: 'worlds_fair',
       kind: 'worlds_fair',
       title: "World's Fair Invitation",
-      description: `In Year ${ctx.year}, delegations from neighboring realms seek to showcase wonders in your metropolis.`,
+      description: `In Year ${ctx.paceYear}, delegations from neighboring realms seek to showcase wonders in your metropolis.`,
       choices: [
         {
           id: 'host_grand_pavilion',

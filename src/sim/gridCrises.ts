@@ -127,18 +127,20 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 /**
- * Rated output (MW, before the Utilities budget) of one completed Power Plant in a given era.
+ * Rated output (MW, before the Utilities budget) of one completed Power Plant in a given age.
  *
  * Demand is summed per building (`getStructureDensityTier` x footprint, roughly 1 MW per ~9 residents), so a real
- * city of 3,000-4,000 people draws ~350-500 MW. The old flat `45 + 12 * era` (105 MW at era 5) made one plant
+ * city of 3,000-4,000 people draws ~350-500 MW. An older flat `45 + 12 * era` (105 MW at the top age) made one plant
  * good for ~1,000 residents and put the showcase (1 plant, pop ~3,900) at 330-500% load. Output now grows
- * steeply with era (steam works -> modern turbines): era 1 keeps its old 57 MW, era 3 is 185 MW, era 5 is 521 MW,
- * so one modern plant plus a couple of substations carries a ~4,000-resident city at 75-90% on a Spring day and
- * only browns out on Summer/Winter nights.
+ * steeply with age (steam works -> modern turbines): Age I 57 MW, Age II 185 MW, Age III 521 MW, so one
+ * modern plant plus a couple of substations carries a ~4,000-resident city at 75-90% on a Spring day and only
+ * browns out on Summer/Winter nights.
  */
+const POWER_PLANT_MW: Record<1 | 2 | 3, number> = { 1: 57, 2: 185, 3: 521 };
+
 export function powerPlantCapacityMw(era: number): number {
-  const e = clamp(Math.round(Number.isFinite(era) ? era : 1), 1, 5);
-  return 45 + e * 12 + (e - 1) * (e - 1) * 26;
+  const e = clamp(Math.round(Number.isFinite(era) ? era : 1), 1, 3) as 1 | 2 | 3;
+  return POWER_PLANT_MW[e];
 }
 
 /** Residents served by each water source (before the Utilities budget). See `evaluateUtilityPeakCrises`. */
@@ -249,9 +251,11 @@ export function evaluateUtilityPeakCrises(
   // (no fuel bill) and the load % below is display-only.
   const overloadMw = Math.max(0, inputs.powerDemand - bufferedPowerCap);
   const hasGeneration = inputs.powerStageActive || inputs.powerPlants > 0;
+  const canSpinPeaking = inputs.powerPlants > 0 && bufferedPowerCap > 0;
+  const billedPeakingMw = Math.min(overloadMw, bufferedPowerCap * 0.38);
   const peakingFuelNeeded =
-    gridCrisesOn && priorityMode === 'emergency_peaking' && hasGeneration && overloadMw > 0
-      ? Math.round(overloadMw * 0.35 + 3.5)
+    gridCrisesOn && priorityMode === 'emergency_peaking' && canSpinPeaking && billedPeakingMw > 0
+      ? Math.round(billedPeakingMw * 0.35 + 3.5)
       : 0;
   const treasuryGold = Number.isFinite(civ.gold) ? civ.gold : 0;
   const peakingActive = peakingFuelNeeded > 0 && treasuryGold >= peakingFuelNeeded;

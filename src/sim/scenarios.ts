@@ -6,7 +6,7 @@ import {
   ScenarioObjective,
   WorldContext,
 } from '../types.ts';
-import { CLASSIC_YEAR_TICKS, formatTicksAsRealTime, ticksUntilPaceYear } from './calendar.ts';
+import { SCENARIO_PACE_YEAR_TICKS, formatTicksAsRealTime, ticksUntilPaceYear } from './calendar.ts';
 
 export interface ScenarioDef {
   id: ScenarioId;
@@ -86,6 +86,13 @@ export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): 
         if (t && t.structure === 'none') {
           t.elevation = 3;
           t.terrain = 'mountain';
+          t.zone = 'none';
+          t.zoneDensity = 1;
+          t.lavaAge = 0;
+          if (t.resourceNode !== 'stone' && t.resourceNode !== 'gold_ore') {
+            t.resourceNode = 'none';
+            t.resourceAmount = 0;
+          }
         }
       }
     }
@@ -96,8 +103,14 @@ export function initScenarioOnWorld(ctx: WorldContext, scenarioId: ScenarioId): 
       for (let dx = -2; dx <= 2; dx++) {
         const t = ctx.tiles[vy + dy]?.[vx + dx];
         if (t && t.structure === 'none') {
-          t.terrain = Math.abs(dx) <= 1 && Math.abs(dy) <= 1 ? 'lava' : 'scorched';
+          const isLava = Math.abs(dx) <= 1 && Math.abs(dy) <= 1;
+          t.terrain = isLava ? 'lava' : 'scorched';
           t.elevation = 2;
+          t.lavaAge = isLava ? 12 : 0;
+          t.zone = 'none';
+          t.zoneDensity = 1;
+          t.resourceNode = 'none';
+          t.resourceAmount = 0;
         }
       }
     }
@@ -338,9 +351,9 @@ export function evaluateScenarioProgress(ctx: WorldContext): ActiveScenarioState
   return sc;
 }
 
-/** A scenario's time limit as real time at 1x speed, e.g. "3 min 14 s". */
+/** A scenario's time limit as real time at 1x speed, e.g. "3 min 14 s" (scenario worlds run 12-tick pace years). */
 export function scenarioDurationLabel(def: Pick<ScenarioDef, 'durationYears'>): string {
-  return formatTicksAsRealTime(def.durationYears * CLASSIC_YEAR_TICKS);
+  return formatTicksAsRealTime(def.durationYears * SCENARIO_PACE_YEAR_TICKS);
 }
 
 /**
@@ -348,7 +361,7 @@ export function scenarioDurationLabel(def: Pick<ScenarioDef, 'durationYears'>): 
  * i.e. at the start of pace year `deadlineYear + 1`.
  */
 export function scenarioTicksLeft(
-  ctx: Pick<WorldContext, 'paceYear' | 'paceMonth'>,
+  ctx: Pick<WorldContext, 'paceYear' | 'paceMonth' | 'paceMonthTick' | 'paceYearTicks'>,
   sc: Pick<ActiveScenarioState, 'deadlineYear'>
 ): number {
   return ticksUntilPaceYear(ctx, sc.deadlineYear + 1);
@@ -356,7 +369,7 @@ export function scenarioTicksLeft(
 
 /** HUD / news wording for the time left: "2 min 40 s left". */
 export function scenarioTimeLeftLabel(
-  ctx: Pick<WorldContext, 'paceYear' | 'paceMonth'>,
+  ctx: Pick<WorldContext, 'paceYear' | 'paceMonth' | 'paceMonthTick' | 'paceYearTicks'>,
   sc: Pick<ActiveScenarioState, 'deadlineYear'>
 ): string {
   return `${formatTicksAsRealTime(scenarioTicksLeft(ctx, sc))} left`;

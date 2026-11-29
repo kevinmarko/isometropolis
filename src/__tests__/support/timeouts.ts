@@ -21,3 +21,10 @@ export const WHOLE_MAP_BUILD_TIMEOUT_MS = 60_000;
  * 300 s keeps headroom while still catching a hang.
  */
 export const SHOWCASE_SIM_TIMEOUT_MS = 300_000;
+
+/**
+ * Tests that mesh every SimCity 3000 collectible archetype (sc3kZoningAndVariety) across eras, levels, lot sizes and
+ * themes and check every triangle pair for z-fighting. ~20 s locally, ~45-55 s on GitHub's 2-vCPU runner, which
+ * overran the 45 s CI default. 120 s keeps headroom while still catching a hang.
+ */
+export const ARCHETYPE_SWEEP_TIMEOUT_MS = 120_000;

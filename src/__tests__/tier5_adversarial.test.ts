@@ -64,7 +64,7 @@ function setSt(
   y: number,
   st: Tile['structure'],
   civId: number | null = 1,
-  era: 1 | 2 | 3 | 4 | 5 = 3
+  era: 1 | 2 | 3 = 2
 ): Tile {
   const t = world.tiles[y][x];
   t.ownerCivId = civId;
@@ -312,7 +312,7 @@ describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
     clearArena(world, 1, null);
     for (const c of world.civs) if (c.id !== 1) c.isAlive = false;
     const civ1 = world.civs[0];
-    civ1.era = 3;
+    civ1.era = 2;
     setSt(world, 10, 10, 'town_hall', 1);
 
     // Terminal A(20,12) serves both A->C(28,12) and A->B(20,20)
@@ -343,7 +343,7 @@ describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.wood = 500;
     civ.stone = 500;
     civ.gold = 500;
@@ -363,7 +363,7 @@ describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
   it('[BUG-FIX F4] Road/rail bridge crossings preserve shared corridors and civ_rail does not clobber canals or drawbridges', () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = true;
-    world.getChosenCiv().era = 3;
+    world.getChosenCiv().era = 2;
     clearArena(world, 1, 1);
     for (let x = 10; x <= 20; x++) {
       world.tiles[15][x].elevation = 0;
@@ -400,8 +400,8 @@ describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
     const civ1 = world.civs[0];
     const civ2 = world.civs[1];
     world.civs[2].isAlive = false;
-    civ1.era = 3;
-    civ2.era = 3;
+    civ1.era = 2;
+    civ2.era = 2;
     civ1.relations[civ2.id] = 'trade';
     civ2.relations[civ1.id] = 'trade';
 
@@ -482,7 +482,7 @@ describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
     world.infiniteMana = true;
     clearArena(world, 1, 1);
     const civ1 = world.civs[0];
-    civ1.era = 4;
+    civ1.era = 3;
     world.civs[1].isAlive = false;
     world.civs[2].isAlive = false;
 
@@ -510,8 +510,8 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
     const civ1 = world.civs[0];
     const civ2 = world.civs[1];
     world.civs[2].isAlive = false;
-    civ1.era = 3;
-    civ2.era = 3;
+    civ1.era = 2;
+    civ2.era = 2;
     civ1.relations[civ2.id] = 'trade';
     civ2.relations[civ1.id] = 'trade';
 
@@ -568,7 +568,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.wood = 400;
     civ.stone = 400;
     civ.gold = 400;
@@ -630,8 +630,8 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
     clearArena(world, 1, 1);
     const civ1 = world.civs[0];
     const civ2 = world.civs[1];
-    civ1.era = 5;
-    civ2.era = 5;
+    civ1.era = 3;
+    civ2.era = 3;
 
     expect(world.applyToolToTiles('civ_world_tree_sanctum', [{ x: 30, y: 30 }]).appliedCount).toBe(1);
     handleStructureDefeatedInCombat(world, 32, 33, civ2.id, false);
@@ -654,7 +654,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
     const world = new WorldState('living_pantheon', 2026);
     world.infiniteMana = true;
     const civ = world.getChosenCiv();
-    civ.era = 5;
+    civ.era = 3;
     clearArena(world, 1, civ.id);
 
     expect(world.applyToolToTiles('civ_poseidon_harbor', [{ x: 40, y: 40 }]).appliedCount).toBe(0);
@@ -702,7 +702,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
     world.infiniteMana = true;
     clearArena(world, 1, 1);
     const civ = world.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     for (let x = 0; x <= 6; x++) setSt(world, x, 20, 'canal', civ.id);
     const db = setSt(world, 4, 20, 'drawbridge', civ.id);
     world.tiles[21][5].elevation = 0;
@@ -723,7 +723,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
     world.civs[1].isAlive = false;
     world.civs[2].isAlive = false;
     civ.autoBuild = false;
-    civ.era = 4;
+    civ.era = 3;
     setSt(world, 10, 10, 'town_hall', civ.id);
     setSt(world, 10, 11, 'power_plant', civ.id);
     setSt(world, 11, 10, 'factory', civ.id);
@@ -762,7 +762,7 @@ describe('Tier 5 Adversarial Hardening — Render, Audio, UI/Modals & Static Con
   it('renderWorld preserves save/restore balance, globalAlpha=1, and finite non-negative Canvas2D coords across rotations, seasons, ghosts, emissives, and zero/negative viewports', () => {
     const world = new WorldState('living_pantheon', 2026);
     const chosen = world.getChosenCiv();
-    chosen.era = 5;
+    chosen.era = 3;
     world.infiniteMana = true;
 
     const place = (
@@ -776,7 +776,7 @@ describe('Tier 5 Adversarial Hardening — Render, Audio, UI/Modals & Static Con
       t.elevation = elev;
       t.terrain = elev === 0 ? 'water' : 'grass';
       t.structure = st;
-      t.structureEra = 5;
+      t.structureEra = 3;
       t.ownerCivId = chosen.id;
       t.buildProgress = 100;
       t.missingUtility = missing;
@@ -838,7 +838,7 @@ describe('Tier 5 Adversarial Hardening — Render, Audio, UI/Modals & Static Con
         maxHp: 100,
         attack: 10,
         cooldown: 0,
-        era: 5,
+        era: 3,
         animPhase: idx * 0.4,
         stateTimer: 0.2,
       });

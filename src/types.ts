@@ -5,7 +5,8 @@ export const TILE_W = 48;
 export const TILE_H = 24;
 export const ELEVATION_PX = 10;
 
-export type EraId = 1 | 2 | 3 | 4 | 5;
+/** The three ages: I Dawn, II Kingdoms, III Metropolis (saves before schemaRevision 8 used five; see migrateLegacyEra). */
+export type EraId = 1 | 2 | 3;
 
 export type Season = 'Spring' | 'Summer' | 'Autumn' | 'Winter';
 
@@ -86,6 +87,12 @@ export interface ElevatedDeckState {
    * reverts to level deck, never disappears); 'ground' = plain ground track (the deck is removed again).
    */
   rampOrigin?: 'ground' | 'viaduct';
+  /**
+   * Interchanges auto-built where two ground expressways meet (sim/highwayJunctions.ts): the junction tile the two
+   * roads cross at (the geometry centres on it, single-carriageway flyover sloping to grade), and for a T the side
+   * the joining road comes from, in the interchange's local +x / -x (see getCloverleafPaths). Absent on El-Hwy ones.
+   */
+  atGrade?: { x: number; y: number; stem?: 1 | -1 };
 }
 
 export interface MountainTunnelTube {
@@ -364,6 +371,7 @@ export interface TransitLine {
   fareTier?: 'free' | 'standard' | 'premium';
   customEdited?: boolean;
   riders: number;
+  eventSurgeRiders?: number;
   peakLoadPct?: number;
   fareRevenue?: number;
   operatingCost?: number;
@@ -385,7 +393,8 @@ export type OverlayMode =
   | 'traffic'
   | 'land_value'
   | 'utilities'
-  | 'noise';
+  | 'noise'
+  | 'services';
 
 export type MapPreset =
   | 'living_pantheon'
@@ -488,6 +497,11 @@ export interface Tile {
   builtYear?: number;
   blightLevel?: number;
   floodTimer?: number;
+  ruinArtifactSeed?: number;
+  excavated?: boolean;
+  eventSurgeLoad?: number;
+  underCanal?: boolean;
+  breachedGate?: boolean;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -753,6 +767,166 @@ export interface NeighborhoodCivReport {
   districtReports: DistrictNeighborhoodReport[];
 }
 
+export type StaffingBottleneckStructure =
+  | 'office_tower'
+  | 'mage_tower'
+  | 'botanical_dome'
+  | 'spaceport';
+
+export interface StaffingBottleneckEntry {
+  structure: StaffingBottleneckStructure;
+  buildingCount: number;
+  requiredScholars: number;
+  assignedScholars: number;
+  requiredArtisans: number;
+  assignedArtisans: number;
+  staffingRatio: number; // 0.25..1.0
+  bottlenecked: boolean;
+}
+
+export interface WorkforceTiers {
+  laborers: number;
+  artisans: number;
+  scholarsEngineers: number;
+  artisanCapacity: number;
+  scholarCapacity: number;
+  artisanSharePct: number;
+  scholarSharePct: number;
+  staffingBottlenecks: StaffingBottleneckEntry[];
+  highEraStaffingMult: number; // 0.25..1.0
+  /** Persistent skilled migration offsets preserved across evaluateCitySystems passes. */
+  migratedArtisans?: number;
+  migratedScholars?: number;
+  /** Cached education facility counts for migration pull evaluation. */
+  universitiesCount?: number;
+  academiesCount?: number;
+}
+
+export interface GenerationalCohorts {
+  youth: number;
+  workingAge: number;
+  seniors: number;
+}
+
+export interface DistrictDemographicSummary {
+  districtId: number;
+  districtName: string;
+  population: number;
+  cohorts: GenerationalCohorts;
+  seniorSharePct: number;
+  avgCohortAgeYears: number;
+  schoolDemandFactor: number;
+  seniorCareDemandFactor: number;
+  hospitalAccessPct: number;
+  parkAccessPct: number;
+  transitAccessPct: number;
+}
+
+export interface DemographicsReport extends GenerationalCohorts {
+  youthSharePct: number;
+  workingSharePct: number;
+  seniorSharePct: number;
+  avgCohortAgeYears: number;
+  schoolDemandFactor: number;
+  seniorCareDemandFactor: number;
+  hospitalAccessPct: number;
+  parkAccessPct: number;
+  transitAccessPct: number;
+  pensionCostGold: number;
+  netPensionBalanceGold: number;
+  /** Fractional aging carry (in senior % points) scaled by 1 / paceYearTicks. */
+  agingAccumulator?: number;
+  districtCohorts?: DistrictDemographicSummary[];
+}
+
+export interface MigrationReport {
+  brainDrainOut: number;
+  talentInflow: number;
+  netSkilledDelta: number;
+  pushScore: number;
+  pullScore: number;
+  drivers: string[];
+}
+
+export type ArtifactTheme =
+  | 'ancient_solar'
+  | 'sunken_maritime'
+  | 'arcane_astral'
+  | 'imperial_civic';
+
+export interface ArchaeologicalArtifact {
+  id: string;
+  name: string;
+  theme: ArtifactTheme;
+  source: 'ruins' | 'tunnel';
+  discoveredTick: number;
+  originTile?: Coord;
+  slottedAt?: {
+    x: number;
+    y: number;
+    structure: 'museum' | 'cathedral';
+  };
+}
+
+export interface CurationSlotSummary {
+  x: number;
+  y: number;
+  structure: 'museum' | 'cathedral';
+  capacity: number;
+  slottedArtifactIds: string[];
+  activeThemeSet: ArtifactTheme | null;
+  setBonusActive: boolean;
+  tourismBonus: number;
+  loreBonus: number;
+  faithBonus: number;
+  lvBonus: number;
+}
+
+export interface CurationState {
+  artifacts: ArchaeologicalArtifact[];
+  slots: CurationSlotSummary[];
+  activeSetCount: number;
+  totalTourismBonus: number;
+  totalLoreBonus: number;
+  totalFaithBonus: number;
+  tunnelTilesExcavated?: number;
+  lastTunnelArtifactTileCount?: number;
+}
+
+export type EventSurgePhase = 'event' | 'post_event_surge' | 'idle';
+
+export interface EventSurgeVenue {
+  x: number;
+  y: number;
+  structure: 'stadium' | 'opera_house';
+  phase: EventSurgePhase;
+  ticksRemaining: number;
+  roadSurgeLoad: number;
+  transitRidershipBoost: number;
+}
+
+export interface TourismReport {
+  visitorsTotal: number;
+  arrivalsByGateway: {
+    ferry: number;
+    grandCentral: number;
+    highway: number;
+    airdock: number;
+  };
+  culturalAppealScore: number;
+  curationSetCount: number;
+  heritageBoostMult: number;
+  leisureDistrictGold: number;
+  nightlifeGold: number;
+  totalTourismGold: number;
+  isNightlifeActive: boolean;
+  crimeNightlifeDamping: number;
+  activeEventSurges: EventSurgeVenue[];
+  eventTransitRidershipBoost: number;
+  eventSurgeCongestionTiles: number;
+  lastEventTick?: number;
+}
+
 export type EmergencyResponseMode =
   | 'standby'
   | 'flood_mobilization'
@@ -983,6 +1157,8 @@ export interface CorridorDragPlan {
   cost: { wood: number; stone: number; gold: number; faith: number };
   valid: boolean;
   invalidReason?: string;
+  /** Something the drag changed or left out (trimmed length, a span with no landing); shown after the commit. */
+  notice?: string;
 }
 
 export interface NewsHeadline {
@@ -1136,6 +1312,11 @@ export interface Civilization {
   reserveFundGold?: number;
   envoyPrestigeCount?: number;
   colonyCharters?: Record<string, ColonyCharterKind>;
+  workforce?: WorkforceTiers;
+  demographics?: DemographicsReport;
+  migration?: MigrationReport;
+  archaeology?: CurationState;
+  tourism?: TourismReport;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
 }
@@ -1292,6 +1473,12 @@ export interface UnitAgent {
   routeDir?: 1 | -1;
   /** Id of the ship this land unit is riding on (computer civ sea invasions, sim/aiNaval.ts). */
   embarkedOn?: number;
+  playerSummoned?: boolean;
+  lastPayoutX?: number;
+  lastPayoutY?: number;
+  cachedPath?: Coord[];
+  cachedPathIdx?: number;
+  cachedGoalKey?: string;
 }
 
 export type WeatherType = 'rain' | 'storm' | 'solar_blessing' | 'tornado';
@@ -1381,9 +1568,15 @@ export interface ChronicleEntry {
 }
 
 export interface HistorySample {
-  /** Calendar year when sampled (a label; samples are taken every 12 ticks on the pace clock, see sim/calendar.ts). */
+  /**
+   * Year when sampled, a label. New samples store the pace (gameplay) year, the year on the HUD; samples are taken
+   * every HISTORY_SAMPLE_TICKS (12) ticks, see sim/calendar.ts. Samples saved before the 96-tick pace year (they have
+   * `month` but no `season`) stored the season cycle's own year.
+   */
   year: number;
-  /** Calendar month (1..12) when sampled. Missing on saves from before calendar pacing. */
+  /** Season when sampled (new samples). */
+  season?: Season;
+  /** Season-cycle month (1..12) when sampled. Only on samples saved before `season` was added. */
   month?: number;
   /** `totalTicks` when sampled. Missing on saves from before calendar pacing. */
   tick?: number;
@@ -1439,11 +1632,15 @@ export interface WorldSnapshot {
   year: number;
   month: number;
   totalTicks: number;
-  /** Calendar pacing (sim/calendar.ts). All four are missing on older saves; see restoreFromSnapshot. */
+  /** Calendar pacing (sim/calendar.ts). All five are missing on older saves; see restoreFromSnapshot. */
   yearLengthTicks?: number;
   calendarTick?: number;
   paceYear?: number;
   paceMonth?: number;
+  /** Ticks into the current pace month. Missing on saves from before the 96-tick pace year: they resume at its start. */
+  paceMonthTick?: number;
+  /** WorldState.worldSeed, for the visual snowy/mild winter pick. Missing on older saves. */
+  worldSeed?: number;
   faith: number;
   maxFaith: number;
   infiniteMana: boolean;
@@ -1470,6 +1667,9 @@ export interface WorldSnapshot {
   activeDilemma?: CivicDilemma | null;
   resolvedDilemmaIds?: string[];
   rivalNews?: import('./sim/rivalNews.ts').RivalNewsState;
+  /** Set (1) by saves made with service capacity; absent = an older save, which phases the rules in on load. */
+  serviceCapacityRules?: 1;
+  serviceCapacityPhaseInStartTick?: number;
   deityAspect?: DeityAspectId | null;
   festivalTimer?: number;
   festivalCooldown?: number;
@@ -1493,27 +1693,32 @@ export interface WorldSnapshot {
 export interface WorldContext {
   worldName: string;
   /**
-   * Visible calendar year: the date on the HUD. **Slow**: one year every `yearLengthTicks` ticks, ~90 min at 1× by
-   * default (sim/calendar.ts). Read it only for date labels and seasonal logic. A rule written in elapsed years
-   * ("after 5 years", "a 2-year cooldown", building age) must read `paceYear`: on this clock it would take ~333× longer
-   * than intended. Tests run on a 12-tick year where the two clocks are equal, so they cannot catch that mistake;
+   * Season-cycle count: one per `yearLengthTicks` ticks, ~1 h at 1× by default (sim/calendar.ts). **Not the date
+   * players see** (that is `paceYear`). Read it only for seasonal plumbing (the snowy-winter pick). A rule written in
+   * elapsed years ("after 5 years", "a 2-year cooldown", building age) must read `paceYear`. Tests run on a 12-tick
+   * cycle and a 12-tick pace year, where the two clocks are equal, so they cannot catch that mistake;
    * `src/__tests__/calendarClockGuard.test.ts` fails on any new `ctx.year` / `.month` read under src/sim instead.
    */
   year: number;
-  /** Visible calendar month 1..12 (slow, like `year`): labels and seasons only. Elapsed-time rules use `paceMonth`. */
+  /** Season-cycle month 1..12 (slow, like `year`): seasons only. Elapsed-time rules use the pace clock. */
   month: number;
   totalTicks: number;
   season: Season;
   /**
-   * Pace-clock year: advances every 12 macro ticks (`CLASSIC_YEAR_TICKS`) whatever the calendar length, like the old
-   * calendar year. **This is the clock for gameplay**: every rule written in years (raid gates, deal cooldowns,
-   * scenario deadlines, building age, year-stamped ids) reads this, not `year`. Not shown to players as a date; to
-   * describe a span in words use `describeCalendarSpan` / `formatTicksAsRealTime`.
+   * Pace (gameplay) year: advances every `paceYearTicks` macro ticks (96 in production, 12 in scenarios and tests).
+   * **This is the year players see** (HUD, charts, chronicle, news, via `formatGameDate`) and the clock for every rule
+   * written in years (raid gates, deal cooldowns, scenario deadlines, building age). Real-time cadences (growth,
+   * construction, history samples, AI loops) count ticks instead. To describe a span in words use
+   * `describeCalendarSpan(ticks, paceYearTicks)` / `formatTicksAsRealTime`.
    */
   paceYear: number;
-  /** Pace-clock month 1..12 (one per tick). */
+  /** Pace month 1..12 (`paceYearTicks / 12` ticks each). */
   paceMonth: number;
-  /** Macro ticks per visible calendar year (player setting; 12 = classic). */
+  /** Ticks into the current pace month, 0..paceYearTicks/12-1 (always 0 on a 12-tick pace year). */
+  paceMonthTick: number;
+  /** Ticks per pace year (CALENDAR_DEFAULTS.paceYearTicks, or SCENARIO_PACE_YEAR_TICKS in a scenario). */
+  paceYearTicks: number;
+  /** Macro ticks per season cycle (player setting; 12 = classic). */
   yearLengthTicks: number;
   /** Tick offset within the visible calendar year, 0..yearLengthTicks-1. */
   calendarTick: number;
@@ -1528,6 +1733,11 @@ export interface WorldContext {
   activeMusterRole: MusterRoleChoice;
   activeBridgeKind?: BridgeKind;
   autoApproveTunnels?: boolean;
+  /**
+   * Tiles the player just demolished (key y * MAP_SIZE + x, value = last `totalTicks` the stamp holds). City-AI road
+   * connectors skip these so auto-build does not re-lay a road or bridge the player removed. Transient, never saved.
+   */
+  playerClearedUntil?: Map<number, number>;
   tiles: Tile[][];
   civs: Civilization[];
   units: UnitAgent[];
@@ -1538,6 +1748,8 @@ export interface WorldContext {
   tradeRoutes: TradeRoute[];
   districts: CityDistrict[];
   transitLines: TransitLine[];
+  /** Bumped when transit lines are created, edited, recoloured, re-routed or deleted (see WorldState). */
+  transitLinesVersion?: number;
   activeDistrictId: number | null;
   relics: WarRelicState[];
   invasions: InvasionEvent[];
@@ -1573,10 +1785,16 @@ export interface WorldContext {
   spawnEffect(effect: Omit<VisualEffect, 'id'>): void;
   spawnUnit(unit: Omit<UnitAgent, 'id'>): UnitAgent;
   destroyStructureAt(x: number, y: number, leaveRuins?: boolean): void;
-  markTileDirty?(x: number, y: number): void;
+  /** `topology: false` (internal): the change cannot alter rail topology, so skip the el-rail ramp gate bump. */
+  markTileDirty?(x: number, y: number, topology?: boolean): void;
   recalculatePopAndCap(): void;
+  /** Population only (agents and residents); valid when no tile changed since the last recalculatePopAndCap. */
+  recalculatePopulation?(): void;
   previewToolDetails?(tool: ToolId, coords: Coord[]): ToolPreviewDetails;
   resolveCivicDilemma?(dilemmaId: string, choiceId: string): boolean | void;
   selectDeityAspect?(aspect: DeityAspectId): boolean | void;
   triggerStreetFestival?(): boolean | void;
+  slotArtifact?(civId: number, artifactId: string, x: number, y: number): boolean;
+  unslotArtifact?(civId: number, artifactId: string): boolean;
+  autoCurateArtifacts?(civId: number): number;
 }

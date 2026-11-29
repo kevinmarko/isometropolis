@@ -48,6 +48,7 @@ import {
   UnitAgent,
   WorldContext,
 } from '../types.ts';
+import { eraWeight } from './constants.ts';
 
 /** Tunables for sea invasions. Distances are in tiles; timings in world ticks. */
 export const AI_NAVAL_CFG = {
@@ -346,7 +347,12 @@ function isOwnPort(t: Tile | undefined, civId: number): boolean {
 
 /** A stretch of coast a fleet may still set out from: the civ's own land or free land, passable on foot. */
 function isCoastSite(t: Tile | undefined, civId: number): boolean {
-  return Boolean(t && (t.ownerCivId === civId || t.ownerCivId === null) && t.elevation >= 1 && isPassableLandTile(t));
+  return Boolean(
+    t &&
+      (t.ownerCivId === civId || t.ownerCivId === null) &&
+      (t.elevation === 1 || t.elevation === 2) &&
+      isPassableLandTile(t)
+  );
 }
 
 /** Navigable water next to a port (orthogonal first, then within 2 tiles), or null. */
@@ -400,7 +406,7 @@ function findLanding(
       const ld = landField.dist[y * MAP_SIZE + x];
       if (ld < 0 || ld > cfg.maxLandingRouteDist) continue;
       const t = ctx.tiles[y][x];
-      if (t.structure !== 'none' || t.elevation < 1 || !isPassableLandTile(t)) continue;
+      if (t.structure !== 'none' || (t.elevation !== 1 && t.elevation !== 2) || !isPassableLandTile(t)) continue;
       for (const [dx, dy] of N4) {
         const wd = waterFromPort.dist[(y + dy) * MAP_SIZE + (x + dx)];
         if (wd < 0 || wd > cfg.maxSeaRouteTiles) continue;
@@ -441,7 +447,13 @@ function coastSites(ctx: WorldContext, civ: Civilization): LaunchSite[] {
     for (let x = 1; x < MAP_SIZE - 1; x++) {
       const t = row[x];
       const own = t.ownerCivId === civ.id;
-      if ((!own && t.ownerCivId !== null) || t.elevation < 1 || (t.structure !== 'none' && t.structure !== 'road')) continue;
+      if (
+        (!own && t.ownerCivId !== null) ||
+        (t.elevation !== 1 && t.elevation !== 2) ||
+        (t.structure !== 'none' && t.structure !== 'road')
+      ) {
+        continue;
+      }
       if (!own && !nearOwnTown(civ, x, y)) continue; // free coast only counts near the civ's towns
       if (!isPassableLandTile(t)) continue;
       for (const [dx, dy] of N4) {
@@ -1092,8 +1104,8 @@ function stepMuster(
 function hireMarines(ctx: WorldContext, civ: Civilization, v: AiNavalVoyage, enemy: Civilization, have: number): boolean {
   const cfg = AI_NAVAL_CFG;
   if (civ.id === ctx.chosenCivId) return false;
-  const price = cfg.marineGoldPerEra * Math.max(1, civ.era);
-  const era = Math.max(0, civ.era - 1);
+  const price = cfg.marineGoldPerEra * eraWeight(civ.era);
+  const era = Math.max(0, eraWeight(civ.era) - 1);
   let world = 0;
   for (const u of ctx.units) if (u.civId !== null && u.hp > 0) world++;
   const hiredBefore = v.marinesHired ?? 0;
@@ -1188,7 +1200,7 @@ function embark(
     return;
   }
   const bought: number[] = [];
-  const era = Math.max(0, civ.era - 1);
+  const era = Math.max(0, eraWeight(civ.era) - 1);
   for (let i = 0; i < levy; i++) {
     const hp = cfg.transportHp + era * cfg.transportHpPerEra;
     const ox = (i % 2) * 0.6 - 0.3;

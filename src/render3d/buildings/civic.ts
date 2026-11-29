@@ -31,6 +31,8 @@ import {
   lawn,
   mansard,
   orientedFrame,
+  pickPortalRailDir,
+  portalNeighbourSides,
   pad,
   portico,
   rgb,
@@ -1028,7 +1030,8 @@ function buildPoliceStation(lot: Lot): void {
 }
 
 function buildTransitPortal(lot: Lot): void {
-  const railIdx = lot.railWorld.findIndex(Boolean);
+  const nb = portalNeighbourSides(lot.tiles, lot.tx, lot.ty);
+  const railIdx = pickPortalRailDir(nb.rail, nb.subway);
   const { f, hu, hv, railSides } = railIdx >= 0
     ? orientedFrame(lot, railIdx)
     : { f: lot.f, hu: lot.hu, hv: lot.hv, railSides: lot.railSides };

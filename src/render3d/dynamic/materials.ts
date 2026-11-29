@@ -135,7 +135,7 @@ if (aTint > 1.5) dynHide = float(((int(aTint + 0.5) - 2) >> 3) & 1); // no tint:
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
-        `float dynNightOn = smoothstep(0.12, 0.42, uNight);
+        `float dynNightOn = smoothstep(0.0, 0.30, uNight);
 vec3 dynEmisOut = vec3(0.0);
 if (vEmis > 0.01 && vEmis <= 1.05) {
   dynEmisOut = uWindowGlow * (vEmis * dynNightOn * 2.4);

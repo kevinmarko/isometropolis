@@ -277,7 +277,7 @@ const SYNTH_BUILDINGS: StructureType[] = [
 async function syntheticCompare(rounds: number, seed: number): Promise<{ blockadedWithHubs: number; railRounds: number }> {
   const world = new WorldState('living_pantheon', 2026);
   const civ = world.getChosenCiv();
-  civ.era = 4;
+  civ.era = 3;
   civ.population = 400;
   const rival = world.civs.find((c) => c.id !== civ.id)!;
   for (const row of world.tiles) {

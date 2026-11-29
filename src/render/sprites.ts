@@ -1,6 +1,5 @@
 import { ArchLotContext, drawDistrictThemeAccent } from './architecture/archPrimitives.ts';
 import { BuildingStampCache } from './buildingCache.ts';
-import { GroundChunkCache } from './chunkCache.ts';
 import { LightingCompositor, computeLightingRig } from './lighting.ts';
 import { drawViewportMicroLife } from './microProps.ts';
 import {
@@ -86,21 +85,20 @@ import {
   drawUrbanLotApronAndPocketInfill,
   getViewNeighbor,
 } from './urbanFabric.ts';
+import { tileStyleEra, unitStyleEra } from './styleEra.ts';
+import { fmtResidents, forecastText, getServiceOverlayKind, serviceOverlayTint, tintToCss } from './serviceOverlay.ts';
+import { forecastServiceStation, getStationLoad, type StationLoad } from '../sim/serviceCapacity.ts';
+import type { Civilization } from '../types.ts';
 
 let activeRenderRot: CameraRotation = 0;
 let activeVirtualTileLookup: ((x: number, y: number) => Tile | null) | undefined;
 
 const terrainMeshCache = new TerrainMeshCache();
-const groundChunkCache = new GroundChunkCache();
 const buildingStampCache = new BuildingStampCache();
 const lightingCompositor = new LightingCompositor();
 
 export function getTerrainMeshCache(): TerrainMeshCache {
   return terrainMeshCache;
-}
-
-export function getGroundChunkCache(): GroundChunkCache {
-  return groundChunkCache;
 }
 
 export function getBuildingStampCache(): BuildingStampCache {
@@ -109,7 +107,6 @@ export function getBuildingStampCache(): BuildingStampCache {
 
 export function resetRenderCaches(): void {
   terrainMeshCache.invalidate();
-  groundChunkCache.clear();
   buildingStampCache.clear();
 }
 
@@ -1410,7 +1407,7 @@ function drawMultiTileComplex(
   smokeStrength: number
 ): void {
   const st = t.structure;
-  const era = t.structureEra;
+  const era = tileStyleEra(t.structureEra, t.x, t.y);
   const isSquareBig = mw >= 2 && mh >= 2;
   const scaleFactor = clamp(Math.sqrt(mw * mh), 1.3, 3.2);
 
@@ -3614,7 +3611,7 @@ function drawRoadOrBridge(
   timeSec: number,
   collectEmissives = true
 ): void {
-  const era = t.structureEra;
+  const era = tileStyleEra(t.structureEra, t.x, t.y);
   const style = getEffectiveRoadStyle(t);
   const cx = sx;
   const cy = sy + h * 0.5;
@@ -4569,6 +4566,11 @@ function dispatchArtDirectorArchitecture(ac: ArchLotContext): boolean {
   );
 }
 
+/** Snowy-vs-mild winter flag (visual only); tolerates partial test states. */
+function isSnowyNow(state: WorldState): boolean {
+  return typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter();
+}
+
 function drawStructureSprite(
   ctx: CanvasRenderingContext2D,
   state: WorldState,
@@ -4586,14 +4588,15 @@ function drawStructureSprite(
   const w = TILE_W * z;
   const h = TILE_H * z;
   const centerY = sy + h * 0.5;
-  const era: EraId = t.structureEra;
+  const era = tileStyleEra(t.structureEra, t.x, t.y);
   const ownerCiv = state.getCiv(t.ownerCivId);
   const civColor = ownerCiv?.color ?? '#f59e0b';
   const civAccent = ownerCiv?.accentColor ?? '#fef08a';
   const deityAspect = ownerCiv?.deityAspect ?? state.deityAspect ?? null;
   const festivalActive = Boolean((ownerCiv?.festivalTimer ?? 0) > 0);
-  const isWinter = state.season === 'Winter';
-  const smokeStrength = isWinter || nightFactor > 0.25 ? 1.35 : 1;
+  // Snow caps only in a snowy winter (sim/seasons.ts); a mild winter is just as cold, so the smoke still thickens.
+  const isWinter = state.season === 'Winter' && isSnowyNow(state);
+  const smokeStrength = state.season === 'Winter' || nightFactor > 0.25 ? 1.35 : 1;
 
   if (st === 'road' || st === 'bridge' || st === 'roundabout' || st === 'toll_booth') {
     drawRoadOrBridge(ctx, state, t, sx, sy, w, h, z, nightFactor, timeSec, collectEmissives);
@@ -6406,8 +6409,8 @@ function drawStructureSprite(
   }
 
   if (st === 'aqueduct') {
-    const ownerEra = state.getCiv(t.ownerCivId)?.era ?? era;
-    const pipeEra = Math.max(era, ownerEra) as EraId;
+    const ownerAge = Math.max(t.structureEra, state.getCiv(t.ownerCivId)?.era ?? t.structureEra) as EraId;
+    const pipeEra = tileStyleEra(ownerAge, t.x, t.y);
     const dirs: Array<[number, number]> = [
       [1, 0],
       [-1, 0],
@@ -6416,7 +6419,7 @@ function drawStructureSprite(
     ];
     let armHits = 0;
 
-    if (isWaterPipeEra(pipeEra)) {
+    if (isWaterPipeEra(ownerAge)) {
       // Ages IV-V: Pressurized Underground Water Main Corridor & Municipal Water Tower Pumping Station
       drawParcelPad(ctx, sx, sy, w, h, 'rgba(14, 165, 233, 0.22)', '#0284c7', 0.85);
       const pipeCol = pipeEra >= 5 ? '#22d3ee' : '#0284c7';
@@ -8077,6 +8080,35 @@ function drawStructureSprite(
   }
 }
 
+/** The capacity line under a service ring: text plus the colour of its strength. */
+interface ServiceLoadLine {
+  text: string;
+  color: string;
+}
+
+function strengthColor(ratio: number): string {
+  return ratio >= 0.999 ? '#4ade80' : ratio >= 0.5 ? '#facc15' : '#f87171';
+}
+
+// The forecast walks the ring's tiles (~1,000 for a university) and every same-kind station: cheap, but not per
+// frame. It only changes when the hover moves or a city-systems pass lands (a world tick).
+let forecastKey = '';
+let forecastMemo: ServiceLoadLine | null = null;
+
+function forecastLine(state: WorldState, civ: Civilization, st: StructureType, x: number, y: number): ServiceLoadLine | null {
+  const key = `${st}|${x}|${y}|${civ.id}|${state.totalTicks}|${state.renderDirtyVersion}`;
+  if (key === forecastKey) return forecastMemo;
+  forecastKey = key;
+  const f = forecastServiceStation(state, civ, st, x, y);
+  forecastMemo = f ? { text: forecastText(f), color: strengthColor(f.ratio) } : null;
+  return forecastMemo;
+}
+
+function liveLoadLine(l: StationLoad): ServiceLoadLine {
+  const pct = Math.round(l.ratio * 100);
+  return { text: `Serving ≈${fmtResidents(l.load)} / cap ${fmtResidents(l.capacity)} → ${pct}%`, color: strengthColor(l.ratio) };
+}
+
 function drawOverlayTint(
   ctx: CanvasRenderingContext2D,
   state: WorldState,
@@ -8212,6 +8244,9 @@ function drawOverlayTint(
     if (n >= 70) fill = 'rgba(239, 68, 68, 0.65)';
     else if (n >= 45) fill = 'rgba(245, 158, 11, 0.5)';
     else if (n >= 20) fill = 'rgba(34, 197, 94, 0.34)';
+  } else if (overlay === 'services') {
+    const c = serviceOverlayTint(state, t, getServiceOverlayKind());
+    if (c) fill = tintToCss(c);
   }
   if (fill) drawDiamond(ctx, sx, sy, w, h, fill);
 
@@ -8632,6 +8667,7 @@ function drawUnitAgent(
   isSelected = false,
   nightFactor = 0
 ): void {
+  const uEra = unitStyleEra(u.era, u.id);
   const tx = clamp(Math.floor(u.x), 0, MAP_SIZE - 1);
   const ty = clamp(Math.floor(u.y), 0, MAP_SIZE - 1);
   const tile = state.tiles[ty][tx];
@@ -8678,7 +8714,7 @@ function drawUnitAgent(
   if (u.role === 'train') {
     const { hx, hy } = getUnitScreenHeading(u, elev, screen, cam, vw, vh);
     const carGap = 8.4 * z;
-    const isModern = u.era >= 4;
+    const isModern = uEra >= 4;
     for (let car = 2; car >= 0; car--) {
       const carX = cx - hx * car * carGap;
       const carY = cy - hy * car * carGap;
@@ -9009,13 +9045,13 @@ function drawUnitAgent(
     ctx.fillStyle = '#475569';
     ctx.fillRect(cx - 5 * z, hoverY + 5 * z, 10 * z, 4 * z);
     // Rigid skyship envelope
-    ctx.fillStyle = u.era >= 5 ? '#7c3aed' : '#e2e8f0';
+    ctx.fillStyle = uEra >= 5 ? '#7c3aed' : '#e2e8f0';
     ctx.beginPath();
     ctx.ellipse(cx, hoverY - 3 * z, 13 * z, 6.5 * z, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = civColor;
     ctx.fillRect(cx - 8 * z, hoverY - 4.5 * z, 16 * z, 3 * z);
-    if (u.era >= 5) {
+    if (uEra >= 5) {
       ctx.strokeStyle = '#fde047';
       ctx.lineWidth = 1.3 * z;
       ctx.beginPath();
@@ -9028,7 +9064,7 @@ function drawUnitAgent(
 
   if (u.role === 'boat') {
     // Era-specific Vessel
-    const era = u.era;
+    const era = uEra;
     ctx.fillStyle = 'rgba(224, 242, 254, 0.35)';
     ctx.beginPath();
     ctx.ellipse(cx, cy + 2 * z, 11 * z, 4.5 * z, 0, 0, Math.PI * 2);
@@ -9068,7 +9104,7 @@ function drawUnitAgent(
   }
 
   if (u.role === 'warship') {
-    const era = u.era;
+    const era = uEra;
     ctx.fillStyle = 'rgba(186, 230, 253, 0.42)';
     ctx.beginPath();
     ctx.ellipse(cx, cy + 2.5 * z, 14 * z, 5.5 * z, 0, 0, Math.PI * 2);
@@ -9147,7 +9183,7 @@ function drawUnitAgent(
   }
 
   if (u.role === 'siege') {
-    const era = u.era;
+    const era = uEra;
     drawIsoBox(
       ctx,
       cx,
@@ -9172,7 +9208,7 @@ function drawUnitAgent(
 
   if (u.role === 'cavalry') {
     const gallop = Math.abs(Math.sin(u.animPhase * 1.2)) * 2.4 * z;
-    const steedCol = u.era >= 4 ? '#0284c7' : u.era === 3 ? '#94a3b8' : '#78350f';
+    const steedCol = uEra >= 4 ? '#0284c7' : uEra === 3 ? '#94a3b8' : '#78350f';
     ctx.fillStyle = 'rgba(0,0,0,0.34)';
     ctx.beginPath();
     ctx.ellipse(cx, cy + 1.5 * z, 6 * z, 2.8 * z, 0, 0, Math.PI * 2);
@@ -9366,7 +9402,7 @@ function drawUnitAgent(
       ? '#475569'
       : u.role === 'ranger'
         ? '#166534'
-        : u.role === 'soldier' && u.era >= 3
+        : u.role === 'soldier' && uEra >= 3
           ? '#cbd5e1'
           : '#fed7aa';
   ctx.beginPath();
@@ -9387,7 +9423,7 @@ function drawUnitAgent(
     ctx.lineTo(cx + 3 * z, cy - 14 * z - bob);
     ctx.stroke();
   } else if (u.role === 'archer') {
-    ctx.strokeStyle = u.era >= 4 ? '#38bdf8' : '#f59e0b';
+    ctx.strokeStyle = uEra >= 4 ? '#38bdf8' : '#f59e0b';
     ctx.lineWidth = 1.5 * z;
     ctx.beginPath();
     ctx.arc(cx + 3 * z, cy - 6 * z - bob, 4.2 * z, -Math.PI * 0.45, Math.PI * 0.45);
@@ -9782,6 +9818,7 @@ export function renderWorld(
   try {
   const effectiveDayTime = interaction.photoDayTimeOverride ?? state.dayTime;
   const effectiveSeason = interaction.photoSeasonOverride ?? state.season;
+  const snowyWinterNow = isSnowyNow(state);
   const lightingRig = computeLightingRig(effectiveDayTime, effectiveSeason);
   const nightFactor = lightingRig.nightFactor;
   const atlas = getTextureAtlas(ctx);
@@ -9792,15 +9829,8 @@ export function renderWorld(
   terrainMeshCache.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
   const oo = interaction.overlayOnly === true && interaction.viewLayer !== 'underground';
   if (!oo) {
-    groundChunkCache.syncState(
-      activeRenderRot,
-      effectiveSeason,
-      interaction.overlay,
-      state.renderDirtyVersion,
-      state.dirtyTileCoords,
-      state.dirtyTileSeqBase
-    );
-    // Consumed: empty the dirty list so it never fills up (it used to be cleared only on a season change).
+    // The 2D renderer draws tiles directly and reads no dirty list, but it must still trim the stream so it never
+    // overflows. A later switch to 3D then takes its full path once (docs/reviews/calendar-r2-review.md #3).
     state.trimRenderDirtyTiles();
     buildingStampCache.beginFrame(effectiveSeason);
     lightingCompositor.beginBloom(vw, vh, lightingRig);
@@ -9940,6 +9970,8 @@ export function renderWorld(
     radius: number;
     footprintSet: Set<string>;
     label: string;
+    /** Second line: the capacity forecast (placing) or the live load (inspecting) of a capacity service. */
+    load?: ServiceLoadLine | null;
   } | null = null;
 
   if (!pmClean &&
@@ -9964,6 +9996,7 @@ export function renderWorld(
         radius: sr,
         footprintSet: effectivePreviewSet,
         label: TOOL_DEFS[interaction.activeTool].shortLabel,
+        load: forecastLine(state, chosen, samplePreviewSt, sumX / pts.length, sumY / pts.length),
       };
     }
   } else if (!pmClean) {
@@ -9974,7 +10007,7 @@ export function renderWorld(
       if (selT && selT.structure !== 'none') {
         const svcSt: StructureType = hasSubwayStation(selT) ? 'metro_station' : selT.structure;
         const ownerCiv = state.getCiv(selT.ownerCivId) ?? chosen;
-        const sr = getStructureServiceRadius(svcSt, ownerCiv);
+        const sr = getStructureServiceRadius(svcSt, ownerCiv, selT.level);
         if (sr !== null) {
           const fp = new Set<string>();
           let cxSvc = selT.x;
@@ -9991,6 +10024,7 @@ export function renderWorld(
           } else {
             fp.add(`${selT.x},${selT.y}`);
           }
+          const live = getStationLoad(state, selT.multiTileOrigin?.x ?? selT.x, selT.multiTileOrigin?.y ?? selT.y);
           activeServicePreview = {
             centerX: cxSvc,
             centerY: cySvc,
@@ -9998,6 +10032,7 @@ export function renderWorld(
             radius: sr,
             footprintSet: fp,
             label: svcSt.replace(/_/g, ' '),
+            load: live ? liveLoadLine(live) : null,
           };
         }
       }
@@ -10087,7 +10122,8 @@ export function renderWorld(
         lightingRig,
         atlas,
         gridStroke,
-        gridSpec.isMajor4x4 ? 0.95 : 0.65
+        gridSpec.isMajor4x4 ? 0.95 : 0.65,
+        snowyWinterNow
       );
       const dyE = (t.elevation - tileCorners.hE) * ELEVATION_PX * z;
       const dyS = (t.elevation - tileCorners.hS) * ELEVATION_PX * z;
@@ -10633,20 +10669,35 @@ export function renderWorld(
     ctx.setLineDash([]);
 
     const rText = `${activeServicePreview.label} · R=${activeServicePreview.radius}`;
+    const loadLine = activeServicePreview.load ?? null;
     ctx.font = '700 11px Inter, sans-serif';
-    const rTw = ctx.measureText(rText).width + 14;
+    let rTw = ctx.measureText(rText).width + 14;
+    if (loadLine) {
+      ctx.font = '600 10.5px Inter, sans-serif';
+      rTw = Math.max(rTw, ctx.measureText(loadLine.text).width + 14);
+    }
+    const boxH = loadLine ? 34 : 20;
     const rBx = clamp(ringCx - rTw * 0.5, 8, vw - rTw - 8);
-    const rBy = clamp(ringCy - ry - 24, 8, vh - 26);
+    // Above the ring; when that is off the top (a big ring, zoomed in), just under the building instead, so the label
+    // stays next to the cursor rather than pinned under the tool banner at the top of the view.
+    const aboveY = ringCy - ry - boxH - 4;
+    const rBy = clamp(aboveY >= 64 ? aboveY : ringCy + tileH * 0.9, 8, vh - boxH - 6);
     ctx.fillStyle = 'rgba(9, 13, 22, 0.9)';
-    ctx.strokeStyle = '#38bdf8';
+    ctx.strokeStyle = loadLine?.color ?? '#38bdf8';
     ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.roundRect(rBx, rBy, rTw, 20, 6);
+    ctx.roundRect(rBx, rBy, rTw, boxH, 6);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#e0f2fe';
     ctx.textAlign = 'center';
+    ctx.font = '700 11px Inter, sans-serif';
+    ctx.fillStyle = '#e0f2fe';
     ctx.fillText(rText, rBx + rTw * 0.5, rBy + 13.5);
+    if (loadLine) {
+      ctx.font = '600 10.5px Inter, sans-serif';
+      ctx.fillStyle = loadLine.color;
+      ctx.fillText(loadLine.text, rBx + rTw * 0.5, rBy + 27.5);
+    }
     ctx.restore();
   }
 

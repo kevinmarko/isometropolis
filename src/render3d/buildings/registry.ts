@@ -54,6 +54,14 @@ import {
 import { buildDairyFarm, buildGrainFarm, buildLonghouseFarm, buildOrchard, buildVineyard } from './ruralVariants.ts';
 import { buildCoalStation, buildGasPeaker, buildGasworks, buildSolarFarm, buildWindFarm } from './powerVariants.ts';
 import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmissionYard, isLoneAqueduct } from './utilityVariants.ts';
+import { resourceVariant } from './resourceVariants.ts';
+import { buildBrickBourse, buildDriveUpBank, buildJewelBoxBank, buildPalazzoBank, buildTradingPavilion } from './commerceVariants.ts';
+import { buildCrossDock, buildDecoGarage, buildDropOffCentre, buildGoodsShed, buildParkAndRide, buildScrapYard } from './logisticsVariants.ts';
+import { pickExtractionVariant } from './extractionVariants.ts';
+import { pickWorkshopVariant } from './workshopVariants.ts';
+import { pickShopVariant } from './shopVariants.ts';
+import { pickHomeVariant } from './homeVariants.ts';
+import { pickSc3kVariant } from './sc3kVariants.ts';
 
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
@@ -92,14 +100,18 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
   // AD5 (docs/art-direction/ad5_building_variety.md): a second, independent roll picks the everyday variants
   const v2 = lot.r(402);
   const small = lot.w * lot.h <= 2;
+  const mediumOrSmaller = lot.w * lot.h <= 4;
   // the new mid-rise archetypes take modest lots; the tall, central ones stay towers and courtyard blocks
-  const midRise = isMidRiseLot(lot);
+  // coreFactor scans a tile window: compute it at most once per lot, and only if a branch needs it
+  let cf: number | undefined;
+  const core = (): number => (cf ??= coreFactor(lot));
+  const midRise = (): boolean => lot.level <= 2 || core() < 0.3;
   switch (st) {
     case 'office_tower':
       if (d === 'financial' && roll < 0.7) return v2 < 0.3 ? buildPodiumTower : v2 < 0.42 ? buildFinOffice : buildGlassOffice;
-      // outside the core: lower offices (ribbon-window, streamline moderne, terracotta fins) instead of another tower
-      // level-3 offices stay towers wherever they stand; only low / mid-rise ones become the lower designs
-      if (d !== 'financial' && small && midRise && lot.level <= 2 && coreFactor(lot) < 0.4 && v2 < 0.75) {
+      // outside the core: lower offices (ribbon-window, streamline moderne, terracotta fins, Deco, Brutalist, Chicago)
+      // level-3 offices stay towers wherever they stand; low / mid-rise ones on <= 2x2 lots become the six everyday designs
+      if (d !== 'financial' && mediumOrSmaller && lot.level <= 2 && v2 < 0.82 && core() < 0.45) {
         // AD5 rounds 2 + 4: six lower-office designs; the brutalist one needs era 4+ (else Chicago brick)
         const k = lot.r(403);
         if (k < 0.2) return buildMidRiseOffice;
@@ -111,25 +123,27 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       }
       return null;
     case 'apartment':
-      if ((d === 'portFringe' || d === 'port') && roll < 0.8) return buildLoftWarehouse;
+      if ((d === 'portFringe' || d === 'port') && roll < 0.22) return buildLoftWarehouse;
       if (d === 'oldtown') {
-        if (small && midRise && cornerSide(lot) >= 0 && v2 < 0.35) return buildMixedUse;
+        if (small && v2 < 0.35 && cornerSide(lot) >= 0 && midRise()) return buildMixedUse;
         return (l) => BASE_BUILDERS.apartment({ ...l, style: 'medieval' });
       }
-      if (lot.era >= 3 && lot.style !== 'glass' && lot.style !== 'pantheon' && small && midRise && coreFactor(lot) < 0.55) {
+      if (lot.era >= 3 && lot.style !== 'glass' && lot.style !== 'pantheon' && (small || (mediumOrSmaller && lot.level <= 2)) && v2 < 0.62 && midRise() && core() < 0.55) {
         const corner = cornerSide(lot) >= 0;
-        if (v2 < (corner ? 0.25 : 0.12)) return buildMixedUse;
-        if (v2 < (corner ? 0.5 : 0.37)) return buildParisianBlock;
+        const mixCut = lot.level <= 2 ? (corner ? 0.3 : 0.18) : (corner ? 0.25 : 0.12);
+        const parCut = lot.level <= 2 ? (corner ? 0.62 : 0.46) : (corner ? 0.5 : 0.37);
+        if (v2 < mixCut) return buildMixedUse;
+        if (v2 < parCut) return buildParisianBlock;
       }
       return null;
     case 'emporium':
-      // shop-houses and corner buildings for everyday commercial lots (the department store stays downtown)
-      if (d !== 'financial' && lot.era >= 3 && small && midRise) {
+      // shop-houses, high-street parades, and suburban strip malls for everyday <= 2x2 commercial lots (department store downtown)
+      if (d !== 'financial' && lot.era >= 3 && mediumOrSmaller && v2 < (lot.era >= 4 ? 0.88 : 0.72) && core() < 0.55) {
         const corner = cornerSide(lot) >= 0;
-        if (v2 < (corner ? 0.45 : 0.25)) return buildMixedUse;
-        if (v2 < (corner ? 0.7 : 0.55)) return buildShopRow;
+        if (v2 < (corner ? 0.45 : 0.28)) return buildMixedUse;
+        if (v2 < (corner ? 0.72 : 0.58)) return buildShopRow;
         // AD5 round 4: car-era strip mall on the suburban edge
-        if (lot.era >= 4 && coreFactor(lot) < 0.35 && v2 < 0.88) return buildStripMall;
+        if (lot.era >= 4 && v2 < 0.88 && core() < 0.35) return buildStripMall;
       }
       return null;
     case 'market':
@@ -142,9 +156,9 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       if (lot.era >= 3 && v2 < 0.58) return buildPrairieVilla;
       return null;
     case 'tavern':
-      if (d === 'oldtown' && lot.w * lot.h === 1 && v2 < 0.4) return buildMixedUse;
-      if (d !== 'oldtown' && d !== 'financial' && lot.era >= 4 && lot.w * lot.h === 1 && v2 >= 0.3 && v2 < 0.55) return buildDiner;
-      if (d !== 'oldtown' && d !== 'financial' && lot.era >= 3 && lot.w * lot.h === 1 && v2 < 0.5) return buildCornerCafe;
+      if (d === 'oldtown' && small && v2 < 0.4) return buildMixedUse;
+      if (d !== 'oldtown' && d !== 'financial' && lot.era >= 4 && small && v2 >= 0.3 && v2 < 0.55) return buildDiner;
+      if (d !== 'oldtown' && d !== 'financial' && lot.era >= 3 && small && v2 < 0.5) return buildCornerCafe;
       return null;
     // AD5 round 3: alternative civic / landmark designs (types the AD6 civic pass does not vary). Each keeps
     // the original design about half the time so cities differ; modern designs need era 4+.
@@ -163,18 +177,18 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
     case 'amphitheater':
       return lot.era >= 4 && v2 < 0.5 ? buildBandshell : null;
     case 'townhouse':
-      if (d === 'portFringe' && roll < 0.5) return buildLoftWarehouse;
+      if (d === 'portFringe' && roll < 0.18) return buildLoftWarehouse;
       if (d === 'oldtown') return (l) => BASE_BUILDERS.townhouse({ ...l, style: 'medieval' });
       return null;
     case 'house':
       return d === 'oldtown' ? (l) => BASE_BUILDERS.house({ ...l, style: 'medieval', era: Math.max(2, l.era) }) : null;
     case 'warehouse':
-      // AD5 round 5: dock warehouses on the old waterfront, tank farms in the modern port, sheds inland
+      // AD5 round 5: dock warehouses on the old waterfront, tank farms in the modern port, balanced sheds/lofts inland
       if ((d === 'port' || d === 'portFringe') && lot.era >= 2 && lot.era <= 3 && v2 < 0.5) return buildBondedWarehouse;
       if (d === 'port' && lot.era >= 4 && v2 < 0.3) return buildTankFarm;
-      if (d === 'port' && lot.era >= 3) return roll < 0.75 ? buildCorrugatedShed : null;
-      if (d !== 'port' && lot.era >= 4 && v2 < 0.35) return buildDistributionCentre;
-      if (d !== 'port' && lot.era >= 3 && roll < 0.6) return buildLoftWarehouse;
+      if (d === 'port' && lot.era >= 3) return roll < 0.45 ? buildCorrugatedShed : null;
+      if (d !== 'port' && lot.era >= 4 && v2 < 0.28) return buildDistributionCentre;
+      if (d !== 'port' && lot.era >= 3 && roll < 0.28) return buildLoftWarehouse;
       return null;
     // AD5 round 5: industrial alternatives. Each keeps the base design part of the time so cities differ.
     case 'factory':
@@ -211,6 +225,34 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       if (lot.era === 3) return v2 < 0.3 ? buildGasworks : v2 < 0.65 ? buildCoalStation : null;
       if (lot.era === 4) return v2 < 0.35 ? buildCoalStation : v2 < 0.6 ? buildGasPeaker : null;
       return v2 < 0.25 ? buildWindFarm : v2 < 0.5 ? buildSolarFarm : v2 < 0.75 ? buildGasPeaker : null;
+    // AD5 round 7. Banks read the district: a jewel-box bank is a small-town bank, not a financial-district one, and
+    // a drive-up bank does not belong in the old town.
+    case 'bank':
+      if (lot.era <= 1) return null;
+      if (lot.era === 2) return v2 < 0.45 ? buildPalazzoBank : null;
+      if (lot.era === 3) return v2 < 0.25 ? buildPalazzoBank : v2 < 0.55 && d !== 'financial' ? buildJewelBoxBank : null;
+      if (lot.era === 4) return v2 < 0.3 && d !== 'financial' ? buildJewelBoxBank : v2 < 0.6 && d !== 'oldtown' ? buildDriveUpBank : null;
+      return v2 < 0.45 && d !== 'oldtown' ? buildDriveUpBank : null;
+    case 'stock_exchange':
+      if (lot.era === 3 || lot.era === 4) return v2 < 0.5 ? buildBrickBourse : null;
+      return lot.era >= 5 && v2 < 0.55 ? buildTradingPavilion : null;
+    case 'recycling_center':
+      if (lot.era === 2) return v2 < 0.5 ? buildScrapYard : null;
+      if (lot.era === 3) return v2 < 0.4 ? buildScrapYard : null;
+      if (lot.era === 4) return v2 < 0.4 ? buildDropOffCentre : null;
+      return lot.era >= 5 && v2 < 0.5 ? buildDropOffCentre : null;
+    case 'freight_depot':
+      if (lot.era === 2 || lot.era === 3) return v2 < 0.5 ? buildGoodsShed : null;
+      return lot.era >= 4 && v2 < 0.5 ? buildCrossDock : null;
+    case 'parking_garage':
+      if (lot.era === 3) return v2 < 0.45 ? buildDecoGarage : null;
+      if (lot.era === 4) return v2 < 0.3 ? buildDecoGarage : v2 < 0.6 ? buildParkAndRide : null;
+      return lot.era >= 5 && v2 < 0.45 ? buildParkAndRide : null;
+    // the resource trades pick their designs in resourceVariants.ts (its own file, to ease merges)
+    case 'lumber_camp':
+    case 'mine':
+    case 'forge':
+      return resourceVariant(st, lot, d);
     default:
       return null;
   }
@@ -224,13 +266,68 @@ const AD5_INDUSTRY_TYPES = new Set<M2BuildingStructureType>(['factory', 'worksho
 /** AD5 round 6: farm, utility and power types that pick a variant design (own set, again to ease merges). */
 const AD5_RURAL_UTILITY_TYPES = new Set<M2BuildingStructureType>(['farm', 'substation', 'aqueduct', 'power_plant']);
 
+/**
+ * AD5 round 8: zone-building variety pickers, one per file (each owns its own lot.r salt range so its rolls stay
+ * independent of districtVariant's). They only see lots that districtVariant leaves on the base design.
+ */
+const AD5_R8_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistrict) => LotBuilder | null> = [
+  pickExtractionVariant, // lumber_camp, mine, forge (salts 411-419); never reads the district
+  pickWorkshopVariant, // workshop, factory, early warehouse (421-429)
+  pickHomeVariant, // house, villa, early townhouse / apartment (431-439)
+  pickShopVariant, // market, bank, tavern, early emporium (441-449)
+  pickSc3kVariant, // SimCity 3000 mid/late-era collectible archetypes (451-459)
+];
+
+/** districtVariant first, then the round-8 pickers, for a lot that districtVariant leaves on the base design. */
+export function pickVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
+  let v = districtVariant(st, lot, d);
+  for (let i = 0; v === null && i < AD5_R8_PICKERS.length; i++) v = AD5_R8_PICKERS[i](st, lot, d);
+  return v;
+}
+
+/** AD5 round 7: commerce, logistics and resource types that pick a variant design. */
+const AD5_ROUND7_TYPES = new Set<M2BuildingStructureType>(['bank', 'stock_exchange', 'recycling_center', 'freight_depot', 'parking_garage', 'lumber_camp', 'mine', 'forge']);
+
+/**
+ * Variant types whose pick (in districtVariant) and designs never read the visual district, so their lots skip
+ * lotDistrict (~120-300 tile reads and a Set per lot, 5-12% of a farm's build; PR #24 review, finding 2). A test
+ * (ruralUtilityVariety) checks that every district gives these types the same pick; remove a type here before
+ * making its design district-sensitive.
+ */
+export const DISTRICT_FREE_TYPES = new Set<M2BuildingStructureType>([
+  'farm',
+  'aqueduct',
+  'power_plant',
+  'stock_exchange',
+  'recycling_center',
+  'freight_depot',
+  'parking_garage',
+  'lumber_camp',
+  'mine',
+  'forge',
+]);
+
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
-  if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st) && !AD5_RURAL_UTILITY_TYPES.has(st)) return base;
+  if (!DISTRICT_TYPES.has(st) && !AD5_INDUSTRY_TYPES.has(st) && !AD5_RURAL_UTILITY_TYPES.has(st) && !AD5_ROUND7_TYPES.has(st)) return base;
+  if (DISTRICT_FREE_TYPES.has(st)) {
+    // 'mixed' is only a placeholder for the parameter: the types in this set do not read it (see above)
+    return (lot: Lot): void => (pickVariant(st, lot, 'mixed') ?? base)(lot);
+  }
   return (lot: Lot): void => {
     if (!lot.district) lot.district = lotDistrict(lot);
-    const v = districtVariant(st, lot, lot.district);
-    (v ?? base)(lot);
+    (pickVariant(st, lot, lot.district) ?? base)(lot);
   };
+}
+
+/**
+ * True for types whose design depends on tiles beyond the lot's 1-tile neighbours: the visual district, coreFactor
+ * (heights, mid-rise gates) or, for quays, the marina check. The chunk signature folds these lots' neighbourhood
+ * readings in (neighbourhoodSig.ts), so a change up to NEIGHBOURHOOD_HALO tiles outside a chunk still rebuilds it.
+ */
+export function readsNeighbourhood(st: StructureType): boolean {
+  const t = st as M2BuildingStructureType;
+  if (DISTRICT_FREE_TYPES.has(t)) return false;
+  return DISTRICT_TYPES.has(t) || AD5_INDUSTRY_TYPES.has(t) || AD5_RURAL_UTILITY_TYPES.has(t) || AD5_ROUND7_TYPES.has(t);
 }
 
 export const BUILDING_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = Object.fromEntries(

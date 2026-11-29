@@ -62,3 +62,30 @@ const REPEATABLE_KEYS = new Set([
 export function keyRepeatAllowed(key: string): boolean {
   return REPEATABLE_KEYS.has(key.toLowerCase());
 }
+
+/** The modifier and key fields of a KeyboardEvent that tool shortcuts read. */
+export interface ShortcutKeyEvent {
+  key: string;
+  code: string;
+  shiftKey: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+}
+
+/**
+ * The name a key press has in `ToolDef.shortcut`: the upper-cased key with no modifier ('R', '6'), or 'Shift+<digit>'
+ * for Shift with a number-row digit. Shift+digit reads `code` (Digit6), because `key` is then layout-dependent ('^' on
+ * a US keyboard, '&' on a French one). Returns null for any other modified key (Shift+letter commands such as Shift+F
+ * are handled before tool shortcuts in main.ts).
+ *
+ * Plain digits 0-8 are the overlay shortcuts (OVERLAY_DEFS), so the four wrath miracles use Shift+6 to Shift+9.
+ */
+export function shortcutKeyName(e: ShortcutKeyEvent): string | null {
+  if (e.altKey || e.ctrlKey || e.metaKey) return null;
+  if (e.shiftKey) {
+    const digit = /^Digit([0-9])$/.exec(e.code);
+    return digit ? `Shift+${digit[1]}` : null;
+  }
+  return e.key.toUpperCase();
+}

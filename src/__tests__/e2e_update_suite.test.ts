@@ -126,7 +126,7 @@ function clearFlatArena(
       t.zone = 'none';
       t.zoneDensity = 1;
       t.structure = 'none';
-      t.structureEra = 4;
+      t.structureEra = 3;
       t.level = 1;
       t.hp = 0;
       t.maxHp = 0;
@@ -199,7 +199,7 @@ function placeStructureFixture(
   ox: number,
   oy: number,
   st: StructureType,
-  era: EraId = 4
+  era: EraId = 3
 ): Tile {
   const dims =
     getFixedMultiTileDims(st) ??
@@ -339,7 +339,7 @@ function measureBatches(b: ChunkBatches): BatchBounds {
 let sharedSandWorld: WorldState | null = null;
 let sharedSandMesh: TerrainMeshCache | null = null;
 
-function inspectBuildingType(st: M2BuildingStructureType, era: EraId = 4): BatchBounds {
+function inspectBuildingType(st: M2BuildingStructureType, era: EraId = 3): BatchBounds {
   if (!sharedSandWorld) {
     sharedSandWorld = createIsolatedWorld();
     clearWholeMap(sharedSandWorld, 'sand', 1);
@@ -367,7 +367,7 @@ function inspectPierCoastalFixture(st: M2BuildingStructureType, dims: { w: numbe
   const oy = 20;
   clearFlatArena(sharedSandWorld, ox - 1, oy - 1, 7, 7, 1, 1, 'sand');
   sharedSandWorld.districts = [];
-  placeStructureFixture(sharedSandWorld, ox, oy, st, 4);
+  placeStructureFixture(sharedSandWorld, ox, oy, st, 3);
   for (let dx = 0; dx < dims.w; dx++) {
     sharedSandWorld.tiles[oy + dims.h][ox + dx].elevation = 0;
     sharedSandWorld.tiles[oy + dims.h][ox + dx].terrain = 'water';
@@ -741,7 +741,7 @@ function spawnUnitFixture(
     maxHp: 100,
     attack: 5,
     cooldown: 0,
-    era: 4,
+    era: 3,
     animPhase: 0.3,
     stateTimer: 1,
   });
@@ -1319,7 +1319,7 @@ describe('Tier 1 — Feature Coverage', () => {
     it('T1-F2-06: produces distinct era (1 vs 4) and DistrictArchTheme (brick_art_deco vs glass_metropolis) geometry', () => {
       for (const st of ['house', 'townhouse', 'villa', 'apartment'] as const) {
         const era1 = inspectBuildingType(st, 1);
-        const era4 = inspectBuildingType(st, 4);
+        const era4 = inspectBuildingType(st, 3);
         expect(era1.nonFinite).toBe(0);
         expect(era4.nonFinite).toBe(0);
         const sig1 = `${era1.vertexCount}|${(era1.maxY - era1.minY).toFixed(2)}|${era1.glassVerts}`;
@@ -1333,7 +1333,7 @@ describe('Tier 1 — Feature Coverage', () => {
         const dist = world.createDistrict(1, `D-${theme}`);
         dist.archTheme = theme;
         for (const [idx, st] of (['house', 'apartment', 'office_tower'] as const).entries()) {
-          const t = placeStructureFixture(world, 18 + idx * 2, 20, st, 4);
+          const t = placeStructureFixture(world, 18 + idx * 2, 20, st, 3);
           t.districtId = dist.id;
         }
         world.markAllRenderDirty();
@@ -3020,6 +3020,8 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
       world.stepRealtime(0.1);
       world.stepVisualEffectsRealtime(0.1);
     }
+    // A builder can finish a building on the very last frame; let its spark fade before asserting.
+    world.stepVisualEffectsRealtime(1);
     expect(world.effects).toHaveLength(0);
     expect(hasActiveMiracleHighlight(world)).toBe(false);
     const mh3d = measureMiracle3D(world);

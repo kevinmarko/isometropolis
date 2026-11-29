@@ -5,6 +5,11 @@ import { centerCameraOnTile, clampZoom, screenToTileElevated, tileToScreenElevat
 import { renderWorld } from '../render/sprites.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { BUILDING_BUILDERS, buildBuildingsChunk } from '../render3d/buildings3d.ts';
+import { buildInsula } from '../render3d/buildings/homeVariants.ts';
+import { INDUSTRIAL_BUILDERS } from '../render3d/buildings/industrial.ts';
+import { Frame, bench, frontRot, groundPlaza, hash01, localSides, type Lot, type Style } from '../render3d/buildings/kit.ts';
+import { MODULAR_BUILDERS } from '../render3d/buildings/modular.ts';
+import { SC3K_VARIANTS } from '../render3d/buildings/sc3kVariants.ts';
 import type { ChunkBatches, ChunkBuildContext } from '../render3d/chunkTypes.ts';
 import {
   CHUNK,
@@ -14,14 +19,17 @@ import {
 } from '../render3d/coords3d.ts';
 import { DynamicLayer3D } from '../render3d/dynamic3d.ts';
 import { NightTrailPool } from '../render3d/dynamic/trails.ts';
-import { GeoBatch } from '../render3d/geoKit.ts';
+import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import {
   Renderer3D,
   collectChunksToEnqueueOnDirty,
+  collectLampPoolPlacements,
   computeChunkSignature,
   tileSig,
 } from '../render3d/renderer3d.ts';
 import { buildRoadsChunk, getDeckHeightAt } from '../render3d/roads3d.ts';
+import { surfaceRoadYAt } from '../render3d/roads/splines.ts';
+import { emitPedestrianStreetTile, emitSurfaceRoadTile } from '../render3d/roads/surfaceRoads.ts';
 import { buildTerrainChunk } from '../render3d/terrain3d.ts';
 import { buildVegetationChunk, emitConifer } from '../render3d/vegetation3d.ts';
 import { buildWaterChunk } from '../render3d/water3d.ts';
@@ -47,6 +55,7 @@ import {
   type CameraState,
   type DistrictArchTheme,
   type MapPreset,
+  type RoadStyle,
   type StructureType,
   type TerrainType,
   type Tile,
@@ -91,7 +100,7 @@ function clearMapFull(
       t.zone = 'none';
       t.zoneDensity = 1;
       t.structure = 'none';
-      t.structureEra = 4;
+      t.structureEra = 3;
       t.level = 1;
       t.hp = 0;
       t.maxHp = 0;
@@ -196,7 +205,7 @@ function placeStruct(world: WorldState, ox: number, oy: number, st: StructureTyp
       const cell = world.tiles[oy + dy][ox + dx];
       cell.structure = st;
       cell.ownerCivId = 1;
-      cell.structureEra = 4;
+      cell.structureEra = 3;
       cell.level = 1;
       cell.maxHp = STRUCTURE_DEFS[st].maxHp;
       cell.hp = cell.maxHp;
@@ -532,7 +541,7 @@ describe('Tier 5 Adversarial — Geometry, Visual Parity & Z-Fighting Guards', (
         const dist = world.createDistrict(1, `T5-villa-${theme}-${level}`);
         dist.archTheme = theme;
         const v = placeStruct(world, 20, 20, 'villa');
-        v.structureEra = 5;
+        v.structureEra = 3;
         v.level = level;
         v.districtId = dist.id;
         world.markAllRenderDirty();
@@ -737,7 +746,7 @@ describe('Tier 5 Adversarial — Geometry, Visual Parity & Z-Fighting Guards', (
     // civ_el_rail placement clears forest on structure === 'none'
     clearMapFull(world, 'forest', 1);
     world.infiniteMana = true;
-    world.getChosenCiv().era = 4;
+    world.getChosenCiv().era = 3;
     const res = world.applyToolToTiles('civ_el_rail', [{ x: 20, y: 20 }, { x: 21, y: 20 }]);
     expect(res.appliedCount).toBe(2);
     expect(world.tiles[20][20].elevatedDeck?.kind).toBe('el_rail');
@@ -1797,4 +1806,433 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
       else (globalThis as { document: unknown }).document = prevDoc;
     }
   });
+
+  // 23. 3D Connected-Component & Tight eps=0.004 Vertical-Support Check on SC3K_VARIANTS, MODULAR_BUILDERS (all themes incl. brick_art_deco L3) & buildInsula
+  it('T5-23: SC3K_VARIANTS, buildInsula, and MODULAR_BUILDERS (all themes incl. brick_art_deco L3) benches & rooftop props have zero floating components (eps=0.004 support)', () => {
+    const findFloatingComponents = (batches: GeoBatch[], eps = 0.015, groundMaxY = 0.045, supportEps = 0.004, supportGroundMaxY = 0.025): Array<{ tris: number; minY: number; maxY: number }> => {
+      interface TriBox {
+        minX: number; maxX: number;
+        minY: number; maxY: number;
+        minZ: number; maxZ: number;
+      }
+      const tris: TriBox[] = [];
+      for (const b of batches) {
+        const p = b.pos;
+        for (let i = 0; i < p.length; i += 9) {
+          tris.push({
+            minX: Math.min(p[i], p[i + 3], p[i + 6]),
+            maxX: Math.max(p[i], p[i + 3], p[i + 6]),
+            minY: Math.min(p[i + 1], p[i + 4], p[i + 7]),
+            maxY: Math.max(p[i + 1], p[i + 4], p[i + 7]),
+            minZ: Math.min(p[i + 2], p[i + 5], p[i + 8]),
+            maxZ: Math.max(p[i + 2], p[i + 5], p[i + 8]),
+          });
+        }
+      }
+      const n = tris.length;
+      if (n === 0) return [];
+      const cluster = (ce: number): Map<number, { tris: number; minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number; indices: number[] }> => {
+        const parent = new Int32Array(n);
+        for (let i = 0; i < n; i++) parent[i] = i;
+        const find = (x: number): number => {
+          while (parent[x] !== x) {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+          }
+          return x;
+        };
+        const unite = (a: number, b: number): void => {
+          const ra = find(a), rb = find(b);
+          if (ra !== rb) parent[rb] = ra;
+        };
+        const cell = 0.2;
+        const buckets = new Map<string, number[]>();
+        for (let i = 0; i < n; i++) {
+          const t = tris[i];
+          const gx0 = Math.floor((t.minX - ce) / cell);
+          const gx1 = Math.floor((t.maxX + ce) / cell);
+          const gz0 = Math.floor((t.minZ - ce) / cell);
+          const gz1 = Math.floor((t.maxZ + ce) / cell);
+          for (let gx = gx0; gx <= gx1; gx++) {
+            for (let gz = gz0; gz <= gz1; gz++) {
+              const k = `${gx}:${gz}`;
+              let list = buckets.get(k);
+              if (!list) {
+                list = [];
+                buckets.set(k, list);
+              }
+              for (const j of list) {
+                const o = tris[j];
+                if (
+                  t.maxX + ce >= o.minX && o.maxX + ce >= t.minX &&
+                  t.maxY + ce >= o.minY && o.maxY + ce >= t.minY &&
+                  t.maxZ + ce >= o.minZ && o.maxZ + ce >= t.minZ
+                ) {
+                  unite(i, j);
+                }
+              }
+              list.push(i);
+            }
+          }
+        }
+        const compStats = new Map<number, { tris: number; minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number; indices: number[] }>();
+        for (let i = 0; i < n; i++) {
+          const r = find(i);
+          const t = tris[i];
+          const st = compStats.get(r);
+          if (!st) compStats.set(r, { tris: 1, minX: t.minX, maxX: t.maxX, minY: t.minY, maxY: t.maxY, minZ: t.minZ, maxZ: t.maxZ, indices: [i] });
+          else {
+            st.tris++;
+            st.indices.push(i);
+            if (t.minX < st.minX) st.minX = t.minX;
+            if (t.maxX > st.maxX) st.maxX = t.maxX;
+            if (t.minY < st.minY) st.minY = t.minY;
+            if (t.maxY > st.maxY) st.maxY = t.maxY;
+            if (t.minZ < st.minZ) st.minZ = t.minZ;
+            if (t.maxZ > st.maxZ) st.maxZ = t.maxZ;
+          }
+        }
+        return compStats;
+      };
+
+      const floating: Array<{ tris: number; minY: number; maxY: number }> = [];
+      for (const st of cluster(eps).values()) {
+        if (st.minY > groundMaxY) floating.push({ tris: st.tris, minY: st.minY, maxY: st.maxY });
+      }
+      // Tight vertical-support pass at supportEps = 0.004, supportGroundMaxY = 0.025 (catches 0.010 bench gaps even on open-bottom boxes)
+      const tightComps = cluster(supportEps);
+      const compOf = new Int32Array(n);
+      for (const [root, st] of tightComps) for (const idx of st.indices) compOf[idx] = root;
+      for (const [root, st] of tightComps) {
+        if (st.minY <= supportGroundMaxY) continue;
+        // Flat vertical facade attachments (panes/sills/signs/parapet quads) sit up to 0.016 in front of a wall
+        const isVerticalQuad = st.maxX - st.minX < 1e-3 || st.maxZ - st.minZ < 1e-3;
+        const floorXzTol = isVerticalQuad ? 0.017 : supportEps;
+        let supported = false;
+        for (let j = 0; j < n; j++) {
+          if (compOf[j] === root) continue;
+          const o = tris[j];
+          const onFloorBelow =
+            o.maxY >= st.minY - supportEps &&
+            o.minY <= st.minY + supportEps &&
+            st.maxX + floorXzTol >= o.minX && o.maxX + floorXzTol >= st.minX &&
+            st.maxZ + floorXzTol >= o.minZ && o.maxZ + floorXzTol >= st.minZ;
+          const onVerticalWall =
+            o.minY <= st.minY + supportEps &&
+            o.maxY >= st.maxY - supportEps &&
+            st.maxX + 0.008 >= o.minX && o.maxX + 0.008 >= st.minX &&
+            st.maxZ + 0.008 >= o.minZ && o.maxZ + 0.008 >= st.minZ;
+          if (onFloorBelow || onVerticalWall) {
+            supported = true;
+            break;
+          }
+        }
+        if (!supported) floating.push({ tris: st.tris, minY: st.minY, maxY: st.maxY });
+      }
+      return floating;
+    };
+
+    const mkGrid = (corner: boolean): Tile[][] => {
+      const g: Tile[][] = [];
+      for (let y = 0; y < 12; y++) {
+        const row: Tile[] = [];
+        for (let x = 0; x < 12; x++) {
+          row.push({ x, y, structure: 'none', zone: 'none', level: 2, multiTileOrigin: null } as unknown as Tile);
+        }
+        g.push(row);
+      }
+      for (let x = 0; x < 12; x++) g[7][x].structure = 'road';
+      if (corner) for (let y = 0; y < 12; y++) g[y][7].structure = 'road';
+      return g;
+    };
+    const none = [false, false, false, false];
+    const mkLot = (st: StructureType, tiles: Tile[][], tx: number, ty: number, w: number, h: number, style: Style, era: number, level: number, seed: number, theme: DistrictArchTheme = 'auto_era') => {
+      const rot = frontRot(tiles, tx, ty, w, h);
+      const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
+      const f = new Frame(b, tx + w / 2, ty + h / 2, 0, rot);
+      const lot: Lot = {
+        t: tiles[ty][tx], st, tx, ty, w, h, y0: 0, f,
+        hu: f.odd ? h / 2 : w / 2, hv: f.odd ? w / 2 : h / 2,
+        style, theme, level, density: level, era,
+        r: (salt) => hash01(tx + seed * 17, ty + seed * 31, salt),
+        tiles, state: undefined as never, waterSides: localSides(none, rot), waterWorld: none,
+        railSides: localSides(none, rot), railWorld: none,
+        lit: 0.75, abandoned: false, damaged: false, scorched: false, civCol: rgb('#3b82f6'), season: 'Summer', district: 'mixed',
+      };
+      return { lot, b };
+    };
+
+    const fails: string[] = [];
+    for (const entry of SC3K_VARIANTS) {
+      for (const era of entry.eras) {
+        for (const [w, h, corner] of [[1, 1, false], [1, 1, true], [2, 2, true]] as [number, number, boolean][]) {
+          const tiles = mkGrid(corner);
+          for (let seed = 0; seed < 4; seed++) {
+            const style: Style = era >= 5 ? 'glass' : era === 4 ? 'brick' : 'classical';
+            const { lot, b } = mkLot(entry.st, tiles, 5, 7 - h, w, h, style, era, 1 + (seed % 3), seed);
+            entry.fn(lot);
+            const floating = findFloatingComponents([b.s, b.e, b.g, b.m]);
+            if (floating.length > 0) fails.push(`${entry.name} era=${era} ${w}x${h} corner=${corner} seed=${seed}: ${JSON.stringify(floating)}`);
+          }
+        }
+      }
+    }
+
+    // Also verify buildInsula and MODULAR_BUILDERS benches & rooftop props across all 5 themes
+    for (let seed = 0; seed < 6; seed++) {
+      const tiles = mkGrid(seed % 2 === 1);
+      const { lot, b } = mkLot('townhouse', tiles, 5, 6, 1, 1, 'classical', 2, 2, seed);
+      buildInsula(lot);
+      const floating = findFloatingComponents([b.s, b.e, b.g, b.m]);
+      if (floating.length > 0) fails.push(`buildInsula seed=${seed}: ${JSON.stringify(floating)}`);
+    }
+    const allThemes: Array<[DistrictArchTheme, Style, number]> = [
+      ['auto_era', 'brick', 4],
+      ['brick_art_deco', 'brick', 4],
+      ['classical_mediterranean', 'classical', 3],
+      ['glass_metropolis', 'glass', 5],
+      ['living_pantheon', 'pantheon', 4],
+    ];
+    for (const st of ['apartment', 'office_tower', 'tavern', 'emporium'] as const) {
+      for (const [theme, style, era] of allThemes) {
+        for (const [w, h] of [[1, 1], [2, 2]] as [number, number][]) {
+          for (let seed = 0; seed < 4; seed++) {
+            const tiles = mkGrid(seed % 2 === 1);
+            const { lot, b } = mkLot(st, tiles, 5, 7 - h, w, h, style, era, 3, seed, theme);
+            MODULAR_BUILDERS[st](lot);
+            const floating = findFloatingComponents([b.s, b.e, b.g, b.m]);
+            if (floating.length > 0) fails.push(`MODULAR_BUILDERS.${st} ${theme} ${w}x${h} seed=${seed}: ${JSON.stringify(floating)}`);
+          }
+        }
+      }
+    }
+
+    // Explicit regression check for brick_art_deco level-3 pinned apartment & office_tower coordinates (benches + rooftop props)
+    const mkDecoGrid = (): Tile[][] => {
+      const g: Tile[][] = [];
+      for (let y = 0; y < 32; y++) {
+        const row: Tile[] = [];
+        for (let x = 0; x < 32; x++) row.push({ x, y, structure: 'none', zone: 'none', level: 3, multiTileOrigin: null } as unknown as Tile);
+        g.push(row);
+      }
+      for (let x = 0; x < 32; x++) {
+        g[21][x].structure = 'road';
+        g[23][x].structure = 'road';
+      }
+      return g;
+    };
+    const decoTiles = mkDecoGrid();
+    const decoCases: Array<['office_tower' | 'apartment', number, number, number, number]> = [
+      ['office_tower', 18, 18, 1, 1],
+      ['office_tower', 18, 19, 1, 1],
+      ['office_tower', 18, 20, 1, 1],
+      ['office_tower', 18, 22, 1, 1],
+      ['apartment', 18, 22, 2, 2],
+      ['apartment', 20, 18, 1, 1],
+      ['apartment', 20, 22, 1, 1],
+      ['apartment', 20, 22, 2, 2],
+    ];
+    for (const [st, tx, ty, w, h] of decoCases) {
+      const rot = frontRot(decoTiles, tx, ty, w, h);
+      const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
+      const f = new Frame(b, tx + w / 2, ty + h / 2, 0, rot);
+      MODULAR_BUILDERS[st]({
+        t: decoTiles[ty][tx], st, tx, ty, w, h, y0: 0, f,
+        hu: f.odd ? h / 2 : w / 2, hv: f.odd ? w / 2 : h / 2,
+        style: 'brick', theme: 'brick_art_deco', level: 3, density: 3, era: 4,
+        r: (salt) => hash01(tx, ty, salt),
+        tiles: decoTiles, state: undefined as never,
+        waterSides: localSides(none, rot), waterWorld: none,
+        railSides: localSides(none, rot), railWorld: none,
+        lit: 0.75, abandoned: false, damaged: false, scorched: false, civCol: rgb('#3b82f6'), season: 'Summer', district: 'mixed',
+      });
+      const floating = findFloatingComponents([b.s, b.e, b.g, b.m]);
+      if (floating.length > 0) fails.push(`brick_art_deco L3 ${st} (${tx},${ty}) ${w}x${h}: ${JSON.stringify(floating)}`);
+    }
+    expect(fails).toEqual([]);
+
+    // Direct bench() & groundPlaza() grounding check (0 floating gap at y, both on ground and on an elevated roof deck)
+    {
+      const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
+      const f = new Frame(b, 0.5, 0.5, 0, 0);
+      f.rbox(b.s, -0.3, -0.3, 0.3, 0.3, 0, 0.2, rgb('#888888'));
+      const deckY = groundPlaza(f, -0.25, -0.25, 0.25, 0.25, 0.2, { benches: true, planters: true, lamps: true, lit: true });
+      const benchStart = b.s.pos.length;
+      bench(f, 0, 0.15, true, deckY);
+      expect(findFloatingComponents([b.s, b.e, b.g, b.m])).toEqual([]);
+      let benchMinY = Infinity;
+      for (let i = benchStart; i < b.s.pos.length; i += 3) benchMinY = Math.min(benchMinY, b.s.pos[i + 1]);
+      expect(benchMinY).toBeCloseTo(deckY, 6);
+    }
+  }, 90_000);
+
+  // 24. Sloped-terrain (elev=1 -> elev=2) pedestrian_street & road emitLampPool grounding + interior canal skip
+  it('T5-24: sloped terrain (elev=1 -> elev=2) lamp pools conform within 0.025 of surfaceRoadYAt and interior canal (mask=15) emits no instanced pool', () => {
+    const world = createIsolatedWorld('living_pantheon', 2026);
+    const mesh = new TerrainMeshCache();
+
+    const checkSlopeStrip = (kind: 'pedestrian_street' | RoadStyle): void => {
+      clearMapFull(world, 'grass', 1);
+      for (let y = 18; y <= 24; y++) {
+        for (let x = 21; x <= 25; x++) {
+          world.tiles[y][x].elevation = 2;
+        }
+      }
+      for (let x = 18; x <= 24; x++) {
+        const t = world.tiles[20][x];
+        t.structure = kind === 'pedestrian_street' ? 'pedestrian_street' : 'road';
+        t.roadStyle = kind === 'pedestrian_street' ? undefined : kind;
+        t.level = 2;
+        t.roadDir = 2;
+      }
+      world.markAllRenderDirty();
+      mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
+
+      const ctx = makeCtx(world, mesh, 1, 1);
+      let poolVertsChecked = 0;
+      for (let tx = 19; tx <= 22; tx++) {
+        const t = world.tiles[20][tx];
+        if (kind === 'pedestrian_street') emitPedestrianStreetTile(ctx, tx, 20, t);
+        else emitSurfaceRoadTile(ctx, tx, 20, t);
+      }
+
+      const eb = ctx.batches.emissive;
+      for (let v = 0; v < eb.emis.length; v++) {
+        const e = eb.emis[v];
+        if (e >= 2.02 && e <= 2.06) {
+          poolVertsChecked++;
+          const vx = eb.pos[v * 3];
+          const vy = eb.pos[v * 3 + 1];
+          const vz = eb.pos[v * 3 + 2];
+          const roadY = surfaceRoadYAt(mesh, world.tiles, vx, vz);
+          expect(vy, `${kind} lamp pool minY >= roadY + 0.001 at (${vx.toFixed(2)},${vz.toFixed(2)})`).toBeGreaterThanOrEqual(roadY + 0.001 - 1e-5);
+          expect(Math.abs(vy - roadY), `${kind} lamp pool |y - surfaceRoadYAt| <= 0.025 at (${vx.toFixed(2)},${vz.toFixed(2)})`).toBeLessThanOrEqual(0.025);
+        }
+      }
+      expect(poolVertsChecked, `${kind} emitted sloped lamp pool vertices`).toBeGreaterThan(0);
+    };
+
+    for (const kind of ['pedestrian_street', 'cobble', 'street', 'one_way', 'tree_avenue', 'bus_tram', 'avenue_4lane', 'highway'] as const) {
+      checkSlopeStrip(kind);
+    }
+
+    // Interior canal basin (3x3 at 20..22, center 21,21 has canalMask===15) must emit 0 instanced lamp pools on (21,21)
+    clearMapFull(world, 'grass', 1);
+    for (let y = 20; y <= 22; y++) {
+      for (let x = 20; x <= 22; x++) {
+        world.tiles[y][x].structure = 'canal';
+      }
+    }
+    world.markAllRenderDirty();
+    mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
+    const { pools } = collectLampPoolPlacements(world.tiles, mesh);
+    const centerPools = pools.filter((p) => p.x >= 21 && p.x < 22 && p.z >= 21 && p.z < 22);
+    expect(centerPools, 'interior canalMask===15 tile (21,21) emits zero instanced lamp pools').toEqual([]);
+  });
+
+  // 25. Multi-theme / multi-era COPLANAR_STRICT = 2e-5 sweep across all 12 M1/M2 modified builders
+  it('T5-25: COPLANAR_STRICT = 2e-5 across all 12 M1/M2 modified MODULAR_BUILDERS & INDUSTRIAL_BUILDERS across themes, eras, corners & rotations', async () => {
+    const COPLANAR_STRICT = 2e-5;
+    const TARGET_TYPES: StructureType[] = [
+      'house', 'townhouse', 'apartment',
+      'market', 'tavern', 'bank', 'emporium', 'office_tower', 'stock_exchange',
+      'workshop', 'warehouse', 'factory',
+    ];
+    const themes: DistrictArchTheme[] = ['auto_era', 'brick_art_deco', 'classical_mediterranean', 'glass_metropolis', 'living_pantheon'];
+    const themeStyle: Record<DistrictArchTheme, (era: number) => Style> = {
+      auto_era: (era) => (era <= 2 ? 'medieval' : era === 3 ? 'classical' : era === 4 ? 'brick' : 'glass'),
+      brick_art_deco: () => 'brick',
+      classical_mediterranean: () => 'classical',
+      glass_metropolis: () => 'glass',
+      living_pantheon: () => 'pantheon',
+    };
+    const mkGrid = (corner: boolean): Tile[][] => {
+      const g: Tile[][] = [];
+      for (let y = 0; y < 12; y++) {
+        const row: Tile[] = [];
+        for (let x = 0; x < 12; x++) row.push({ x, y, structure: 'none', zone: 'none', level: 2, multiTileOrigin: null } as unknown as Tile);
+        g.push(row);
+      }
+      for (let x = 0; x < 12; x++) g[7][x].structure = 'road';
+      if (corner) for (let y = 0; y < 12; y++) g[y][7].structure = 'road';
+      return g;
+    };
+    const none = [false, false, false, false];
+    const failures: string[] = [];
+
+    const allBuilders: Record<string, (lot: Lot) => void> = {
+      ...(MODULAR_BUILDERS as Record<string, (lot: Lot) => void>),
+      ...(INDUSTRIAL_BUILDERS as Record<string, (lot: Lot) => void>),
+    };
+
+    const findStrict = (batches: GeoBatch[]): number => {
+      interface Tri { nx: number; ny: number; nz: number; d: number; v: number[]; r: number; g: number; bl: number; bb: number[] }
+      const buckets = new Map<string, Tri[]>();
+      for (const bat of batches) {
+        for (let i = 0; i < bat.pos.length; i += 9) {
+          const v = bat.pos.slice(i, i + 9), nx = bat.nor[i], ny = bat.nor[i + 1], nz = bat.nor[i + 2];
+          const d = nx * v[0] + ny * v[1] + nz * v[2];
+          const key = `${Math.round(nx * 20)}:${Math.round(ny * 20)}:${Math.round(nz * 20)}:${Math.round(d * 200)}`;
+          (buckets.get(key) ?? buckets.set(key, []).get(key)!).push({
+            nx, ny, nz, d, v, r: bat.col[i], g: bat.col[i + 1], bl: bat.col[i + 2],
+            bb: [
+              Math.min(v[0], v[3], v[6]), Math.max(v[0], v[3], v[6]),
+              Math.min(v[1], v[4], v[7]), Math.max(v[1], v[4], v[7]),
+              Math.min(v[2], v[5], v[8]), Math.max(v[2], v[5], v[8]),
+            ],
+          });
+        }
+      }
+      let hits = 0;
+      for (const list of buckets.values()) {
+        for (let i = 0; i < list.length; i++) {
+          const a = list[i];
+          const refX = Math.abs(a.nx) < 0.8 ? 1 : 0, refY = Math.abs(a.nx) < 0.8 ? 0 : 1;
+          let ux = refY * a.nz, uy = -refX * a.nz, uz = refX * a.ny - refY * a.nx;
+          const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+          const vx = a.ny * uz - a.nz * uy, vy = a.nz * ux - a.nx * uz, vz = a.nx * uy - a.ny * ux;
+          const pr = (v: number[], k: number): P2 => [v[k] * ux + v[k + 1] * uy + v[k + 2] * uz, v[k] * vx + v[k + 1] * vy + v[k + 2] * vz];
+          const pa = [pr(a.v, 0), pr(a.v, 3), pr(a.v, 6)];
+          for (let j = i + 1; j < list.length; j++) {
+            const q = list[j];
+            if (a.bb[1] < q.bb[0] - 1e-4 || q.bb[1] < a.bb[0] - 1e-4 || a.bb[3] < q.bb[2] - 1e-4 || q.bb[3] < a.bb[2] - 1e-4 || a.bb[5] < q.bb[4] - 1e-4 || q.bb[5] < a.bb[4] - 1e-4) continue;
+            if (a.nx * q.nx + a.ny * q.ny + a.nz * q.nz <= 0.999 || Math.abs(a.d - q.d) >= 1e-3) continue;
+            if (Math.hypot(a.r - q.r, a.g - q.g, a.bl - q.bl) <= 0.05) continue;
+            if (triOverlapArea2D(pa, [pr(q.v, 0), pr(q.v, 3), pr(q.v, 6)]) > COPLANAR_STRICT) hits++;
+          }
+        }
+      }
+      return hits;
+    };
+
+    for (const st of TARGET_TYPES) {
+      const builder = allBuilders[st];
+      expect(builder, `builder exists for ${st}`).toBeTypeOf('function');
+      for (const theme of themes) {
+        for (const era of [1, 3, 5]) {
+          for (const [w, h, corner] of [[1, 1, false], [1, 1, true], [2, 2, true]] as [number, number, boolean][]) {
+            const tiles = mkGrid(corner);
+            const tx = 5, ty = 7 - h;
+            const level = st === 'stock_exchange' ? 3 : era === 1 ? 1 : 2;
+            for (const rot of [0, 1, 2, 3]) {
+              const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
+              const f = new Frame(b, tx + w / 2, ty + h / 2, 0, rot);
+              builder({
+                t: tiles[ty][tx], st, tx, ty, w, h, y0: 0, f,
+                hu: f.odd ? h / 2 : w / 2, hv: f.odd ? w / 2 : h / 2,
+                style: themeStyle[theme](era), theme, level, density: level, era,
+                r: (salt: number) => hash01(tx + rot * 13, ty + era * 29, salt),
+                tiles, state: undefined as never, waterSides: localSides(none, rot), waterWorld: none,
+                railSides: localSides(none, rot), railWorld: none,
+                lit: 0.75, abandoned: false, damaged: false, scorched: false, civCol: rgb('#3b82f6'), season: 'Summer', district: 'mixed',
+              });
+              const hits = findStrict([b.s, b.e, b.g, b.m]);
+              if (hits > 0) failures.push(`${st} ${theme} era=${era} ${w}x${h} corner=${corner} rot=${rot}: strict=${hits}`);
+            }
+          }
+        }
+      }
+    }
+    expect(failures, 'COPLANAR_STRICT = 2e-5 across all 12 M1/M2 builders and all 4 rotations').toEqual([]);
+  }, 60_000);
 });

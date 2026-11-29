@@ -61,7 +61,7 @@ function makeCiv(id: number, x: number, y: number): Civilization {
     name: ['', 'Solaris', 'Azurea', 'Sylvan'][id] ?? `Civ${id}`,
     color: '#f59e0b',
     accentColor: '#fef08a',
-    era: 3,
+    era: 2,
     isAlive: true,
     capital: { x, y },
     cities: [{ x, y }],
@@ -126,7 +126,7 @@ function makeStraitArena(opts: { dock?: boolean } = {}): Arena {
     hall.structure = 'town_hall';
     hall.hp = 1500;
     hall.maxHp = 1500;
-    hall.structureEra = 3;
+    hall.structureEra = 2;
   }
   for (let y = 0; y < MAP_SIZE; y++) {
     for (let x = STRAIT.x0; x <= STRAIT.x1; x++) {
@@ -167,7 +167,7 @@ function addTroops(w: WorldState, civId: number, n: number, at: { x: number; y: 
         maxHp: role === 'warship' ? 260 : 155,
         attack: 26,
         cooldown: 0,
-        era: 3,
+        era: 2,
         animPhase: 0,
         stateTimer: 0.2,
       })

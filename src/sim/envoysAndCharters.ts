@@ -5,7 +5,7 @@ import type {
   EnvoyMissionKind,
   WorldContext,
 } from '../types.ts';
-import { ERA_DEFS, isCombatUnitRole, isMultiTilePrimary } from './constants.ts';
+import { ERA_DEFS, isCombatUnitRole, isMultiTilePrimary, eraWeight } from './constants.ts';
 import {
   adjustBilateralTrust,
   getStandingWith,
@@ -210,14 +210,21 @@ export function executeEnvoyMission(
       }
     }
 
-    const updated = adjustBilateralTrust(actorCiv, targetCiv, 14, '+Brokered Rival Truce');
-    actorCiv.envoyPrestigeCount = (actorCiv.envoyPrestigeCount ?? 0) + 1;
-    upsertCharterBuff(actorCiv, {
-      id: 'diplomatic_summit',
-      label: '🕊️ Diplomatic Summit Prestige',
-      remainingTicks: 10,
-      goldMult: 1.05,
-    });
+    const updated = adjustBilateralTrust(
+      actorCiv,
+      targetCiv,
+      endedThird ? 14 : 8,
+      endedThird ? '+Brokered Rival Truce' : '+De-escalation Envoy'
+    );
+    if (endedThird !== null) {
+      actorCiv.envoyPrestigeCount = (actorCiv.envoyPrestigeCount ?? 0) + 1;
+      upsertCharterBuff(actorCiv, {
+        id: 'diplomatic_summit',
+        label: '🕊️ Diplomatic Summit Prestige',
+        remainingTicks: 10,
+        goldMult: 1.05,
+      });
+    }
 
     actorCiv.diplomacyStandings[targetCiv.id] = {
       ...getStandingWith(actorCiv, targetCiv.id),
@@ -226,8 +233,8 @@ export function executeEnvoyMission(
 
     const message = endedThird
       ? `🕊️ Envoys of ${actorCiv.name} brokered a truce ending the war between ${targetCiv.name} & ${endedThird.name} (+14 Trust, Prestige #${actorCiv.envoyPrestigeCount})!`
-      : `🕊️ Envoys of ${actorCiv.name} de-escalated border friction with ${targetCiv.name} (+14 Trust, Prestige #${actorCiv.envoyPrestigeCount}, +5% Summit Gold)!`;
-    ctx.addChronicle(message, 'good', targetCiv.capital ?? actorCiv.capital ?? undefined);
+      : `🕊️ Envoys of ${actorCiv.name} de-escalated border friction with ${targetCiv.name} (+8 Trust; no active third-party war to broker for Summit Prestige).`;
+    ctx.addChronicle(message, endedThird ? 'good' : 'info', targetCiv.capital ?? actorCiv.capital ?? undefined);
 
     return {
       ok: true,
@@ -415,6 +422,17 @@ export function toggleTradeSanction(
   const curAB = getStandingWith(actorCiv, targetCiv.id);
   const nextActive = !Boolean(curAB.sanctionActive);
 
+  if (
+    nextActive &&
+    (actorCiv.relations[targetCiv.id] === 'war' || targetCiv.relations[actorCiv.id] === 'war')
+  ) {
+    return {
+      ok: false,
+      sanctionActive: false,
+      reason: `Trade with ${targetCiv.name} is already severed by open war.`,
+    };
+  }
+
   if (nextActive) {
     adjustBilateralTrust(actorCiv, targetCiv, -10, '-Trade Sanctions Imposed');
   }
@@ -449,16 +467,22 @@ export function toggleTradeSanction(
 }
 
 export function getActiveSanctionEffects(
-  civ: Pick<Civilization, 'diplomacyStandings'>
+  civ: Pick<Civilization, 'diplomacyStandings'> & Partial<Pick<Civilization, 'relations'>>
 ): ActiveSanctionEffects {
   let activeSanctionCount = 0;
-  for (const st of Object.values(civ.diplomacyStandings ?? {})) {
+  let industrySanctionCount = 0;
+  for (const [k, st] of Object.entries(civ.diplomacyStandings ?? {})) {
     if (st?.sanctionActive) {
       activeSanctionCount++;
+      const otherId = Number(k);
+      const rel = civ.relations?.[otherId] ?? 'neutral';
+      if (rel !== 'war') {
+        industrySanctionCount++;
+      }
     }
   }
 
-  const domesticIndustryMult = Number(clamp(1 + activeSanctionCount * 0.06, 1.0, 1.18).toFixed(3));
+  const domesticIndustryMult = Number(clamp(1 + industrySanctionCount * 0.06, 1.0, 1.18).toFixed(3));
   const exportDragMult =
     activeSanctionCount === 0
       ? 1
@@ -633,10 +657,12 @@ export function listManageableColonies(
   const assignments: ColonyCharterAssignment[] = [];
   const validKeys = new Set<string>();
 
-  const secondaryCities = civ.cities.slice(1);
+  const cap = civ.capital ?? civ.cities[0] ?? null;
+  const secondaryCities = civ.cities.filter((c) => !cap || c.x !== cap.x || c.y !== cap.y);
   for (let i = 0; i < secondaryCities.length; i++) {
     const city = secondaryCities[i];
     const key = `city:${city.x},${city.y}`;
+    if (validKeys.has(key)) continue;
     validKeys.add(key);
     const savedKind = civ.colonyCharters?.[key];
     const kind: ColonyCharterKind = isValidColonyCharterKind(savedKind)
@@ -645,8 +671,32 @@ export function listManageableColonies(
     assignments.push({
       key,
       kind,
-      label: `${civ.name} Town #${i + 2} (${city.x}, ${city.y})`,
+      label: `${civ.name} Town #${assignments.length + 2} (${city.x}, ${city.y})`,
     });
+  }
+
+  // Preserve charters on standing non-capital town halls even if civ.cities ordering/sync shifted
+  if (civ.colonyCharters) {
+    for (const existingKey of Object.keys(civ.colonyCharters)) {
+      if (validKeys.has(existingKey) || !existingKey.startsWith('city:')) continue;
+      const savedKind = civ.colonyCharters[existingKey];
+      if (!isValidColonyCharterKind(savedKind)) continue;
+      const parts = existingKey.slice(5).split(',');
+      if (parts.length !== 2) continue;
+      const cx = Number(parts[0]);
+      const cy = Number(parts[1]);
+      if (!Number.isInteger(cx) || !Number.isInteger(cy)) continue;
+      if (cap && cx === cap.x && cy === cap.y) continue;
+      const tile = ctx.tiles[cy]?.[cx];
+      if (tile && tile.ownerCivId === civ.id && tile.structure === 'town_hall' && tile.buildProgress >= 100) {
+        validKeys.add(existingKey);
+        assignments.push({
+          key: existingKey,
+          kind: savedKind,
+          label: `${civ.name} Town #${assignments.length + 2} (${cx}, ${cy})`,
+        });
+      }
+    }
   }
 
   for (const other of ctx.civs) {
@@ -732,7 +782,7 @@ export function listCharteredColonies(
  */
 export function getColonyCharterDeterrence(ctx: WorldContext, civ: Civilization): number {
   if (!civ.isAlive) return 0;
-  const eraScale = 1 + civ.era * 0.35;
+  const eraScale = 1 + eraWeight(civ.era) * 0.35;
   let raw = 0;
   for (const col of listCharteredColonies(ctx, civ)) {
     const roleMult = col.key.startsWith('vassal:') ? 1.5 : 1.0;
@@ -771,7 +821,7 @@ export function evaluateColonyChartersTick(
   const colonies = listCharteredColonies(ctx, civ);
   if (colonies.length === 0) return zero;
 
-  const eraScale = 1 + civ.era * 0.35;
+  const eraScale = 1 + eraWeight(civ.era) * 0.35;
   const isChosen = civ.id === ctx.chosenCivId;
 
   let rawFood = 0;

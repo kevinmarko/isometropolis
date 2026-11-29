@@ -6,7 +6,7 @@ import type {
   Tile,
   WorldContext,
 } from '../types.ts';
-import { BRIDGE_KIND_DEFS, isMultiTilePrimary } from './constants.ts';
+import { BRIDGE_KIND_DEFS, isMultiTilePrimary, eraWeight } from './constants.ts';
 
 export function isNavigableWater(tile: Tile | null | undefined): boolean {
   if (!tile || tile.terrain === 'lava') return false;
@@ -105,7 +105,7 @@ export function computeSeaportExportReport(
     (u) => u.hp > 0 && u.civId === civ.id && u.role === 'cargo_ship'
   ).length;
 
-  const capPerPort = 28 + civ.era * 6;
+  const capPerPort = 28 + eraWeight(civ.era) * 6;
   const shipBoost = 1 + Math.min(1.0, activeCargoShips * 0.25);
   const maxCapacity = activeSeaports * capPerPort * shipBoost;
   const exportedGoods =
@@ -208,13 +208,15 @@ export function findCargoShipTargets(
         nt.ownerCivId !== null &&
         nt.ownerCivId !== civId &&
         nt.buildProgress >= 100 &&
+        !nt.blockaded &&
         (nt.structure === 'dock' ||
           nt.structure === 'cargo_seaport' ||
           nt.structure === 'ferry_terminal')
       ) {
         const otherCiv = ctx.civs.find((c) => c.id === nt.ownerCivId);
+        if (!otherCiv || !otherCiv.isAlive) continue;
         const rel = civ?.relations[nt.ownerCivId] ?? 'neutral';
-        const revRel = otherCiv?.relations[civId] ?? 'neutral';
+        const revRel = otherCiv.relations[civId] ?? 'neutral';
         if (rel !== 'war' && revRel !== 'war' && dist >= 4) {
           foreignPorts.push({ coord: { x: cx, y: cy }, dist });
           break;

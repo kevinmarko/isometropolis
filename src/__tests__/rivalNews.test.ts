@@ -55,17 +55,17 @@ describe('rivalNews', () => {
   it('announces era and wonder milestones exactly once', () => {
     const { w, log } = mk([civ(0, 'Me'), civ(1, 'Azurea')]);
     tick(w);
-    w.civs[1].era = 4;
+    w.civs[1].era = 3;
     w.civs[1].wonderBuilt = true;
     tick(w, 3);
-    expect(log.filter((l) => l.includes('Azurea reached Age IV before you'))).toHaveLength(1);
+    expect(log.filter((l) => l.includes('Azurea reached Age III before you'))).toHaveLength(1);
     expect(log.filter((l) => l.includes('Pantheon Wonder first'))).toHaveLength(1);
   });
 
   it('does not announce an era the player already holds', () => {
-    const { w, log } = mk([civ(0, 'Me', { era: 3 }), civ(1, 'Azurea')]);
+    const { w, log } = mk([civ(0, 'Me', { era: 2 }), civ(1, 'Azurea')]);
     tick(w);
-    w.civs[1].era = 3;
+    w.civs[1].era = 2;
     tick(w, 3);
     expect(log).toEqual([]);
   });
@@ -100,7 +100,7 @@ describe('rivalNews', () => {
   it('caps output at two items per tick', () => {
     const { w, log } = mk([civ(0, 'Me'), civ(1, 'A'), civ(2, 'B'), civ(3, 'C')]);
     tick(w);
-    for (const c of w.civs.slice(1)) c.era = 3;
+    for (const c of w.civs.slice(1)) c.era = 2;
     tick(w);
     expect(log).toHaveLength(2);
     tick(w);
@@ -137,5 +137,38 @@ describe('rivalNews', () => {
     restored.totalTicks++;
     stepRivalNews(restored);
     expect(restored.chronicle.filter((e) => e.text.includes('Pantheon Wonder first'))).toHaveLength(0);
+  });
+
+  it('persists announced state through the compact browser save (serialize / deserialize)', () => {
+    const world = new WorldState('living_pantheon', 7);
+    const rival = world.civs.find((c) => c.id !== world.chosenCivId)!;
+    stepRivalNews(world);
+    rival.wonderBuilt = true;
+    world.totalTicks++;
+    stepRivalNews(world);
+    const st = world.rivalNews!;
+    expect(st.wonderSeen).toContain(rival.id);
+    // Optional war bookkeeping rides along too
+    st.armies = { [`${rival.id}:${world.chosenCivId}`]: { marching: true, since: 3, lastMarchTick: 4 } };
+    st.warMark = { [`${Math.min(rival.id, world.chosenCivId)}:${Math.max(rival.id, world.chosenCivId)}`]: 5 };
+
+    const restored = WorldState.deserialize(world.serialize());
+    expect(restored.rivalNews).toEqual(world.rivalNews);
+    expect(restored.rivalNews).not.toBe(world.rivalNews);
+    restored.totalTicks++;
+    stepRivalNews(restored);
+    expect(restored.chronicle.filter((e) => e.text.includes('Pantheon Wonder first'))).toHaveLength(0);
+  });
+
+  it('loads a compact save written without rival news (older saves) and starts the bookkeeping fresh', () => {
+    const world = new WorldState('living_pantheon', 7);
+    stepRivalNews(world);
+    const payload = JSON.parse(world.serialize()) as Record<string, unknown>;
+    delete payload.rivalNews;
+    const restored = WorldState.deserialize(JSON.stringify(payload));
+    expect(restored.rivalNews).toBeUndefined();
+    restored.totalTicks++;
+    stepRivalNews(restored);
+    expect(restored.rivalNews).toBeDefined();
   });
 });

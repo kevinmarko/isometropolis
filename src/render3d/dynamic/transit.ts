@@ -402,9 +402,142 @@ interface CachedTransitSpline {
    * one timetable: their vehicles are spaced evenly across the combined fleet so they never stack on one track.
    */
   routeKey: string;
+  /** True when the line runs the canonical route backwards (its endpoints sort after the far end's). */
+  reversed: boolean;
   groupBase: number;
   groupTotal: number;
   groupPhase: number;
+}
+
+/**
+ * Every tile field the spline build (route planning, ferry water routing, height sampling, bridge spans) reads.
+ * A rebuild is skipped while these fields are unchanged on every tile the last build read; see
+ * `TransitManager.rebuildTransitSplinesIfNeeded`. transitSplineCache.test.ts fails when the build starts reading a
+ * field that is not listed here.
+ */
+export const SPLINE_TILE_FIELDS = [
+  'structure',
+  'terrain',
+  'elevation',
+  'elevatedDeck',
+  'tunnelTube',
+  'isTunnel',
+  'bridgeKind',
+  'bridgeGroupId',
+  'hasRailCrossing',
+  'hasBusStop',
+  'manualStopKind',
+  'roadStyle',
+  'roadDir',
+  'drawbridgeOpen',
+  'multiTileOrigin',
+  'multiTileSize',
+] as const satisfies ReadonlyArray<keyof Tile>;
+
+function splineFieldKey(v: unknown): string {
+  if (v === undefined) return 'u';
+  if (v === null) return 'n';
+  return typeof v === 'object' ? JSON.stringify(v) : String(v);
+}
+
+/**
+ * The values of SPLINE_TILE_FIELDS on one tile ('' for no tile). Terrain only counts as water, deep water, lava or
+ * land: the build only tests for those (isWaterTile, the el-rail ramp test), and land terrain changes all the time
+ * (grass regrowing into forest under a viaduct, scorched land recovering).
+ */
+function splineTileKey(t: Tile | undefined): string {
+  if (!t) return '';
+  let key = '';
+  for (let i = 0; i < SPLINE_TILE_FIELDS.length; i++) {
+    const f = SPLINE_TILE_FIELDS[i];
+    if (f === 'terrain') {
+      const tr = t.terrain;
+      key += (tr === 'water' || tr === 'deep_water' || tr === 'lava' ? tr : 'land') + '|';
+    } else {
+      key += splineFieldKey(t[f]) + '|';
+    }
+  }
+  return key;
+}
+
+/**
+ * The terrain mesh values the spline height sampling reads for each footprint tile: its pad flag and its four corner
+ * heights (coords3d.ts tileCornerHeights, which groundHeightAt and the road / bridge deck heights go through). A
+ * height sample only reads these for the tile under it, and that tile is read through the grid too, so it is in the
+ * footprint. `mesh.geoVersion` moves with any building pad anywhere, so it cannot key this on its own.
+ */
+function readFootprintMesh(footprint: readonly number[], mesh: TerrainMeshCache): Float64Array {
+  const out = new Float64Array(footprint.length * 5);
+  const N = mesh.size;
+  const S = mesh.stride;
+  for (let i = 0; i < footprint.length; i++) {
+    const x = footprint[i] & 0xffff;
+    const y = footprint[i] >>> 16;
+    const o = i * 5;
+    if (x >= N || y >= N) {
+      out[o] = -1;
+      continue;
+    }
+    out[o] = mesh.isPad[y * N + x];
+    out[o + 1] = mesh.vertexH[y * S + x];
+    out[o + 2] = mesh.vertexH[y * S + x + 1];
+    out[o + 3] = mesh.vertexH[(y + 1) * S + x + 1];
+    out[o + 4] = mesh.vertexH[(y + 1) * S + x];
+  }
+  return out;
+}
+
+const isIndexKey = (p: string | symbol): p is string => {
+  if (typeof p !== 'string' || p.length === 0) return false;
+  const c = p.charCodeAt(0);
+  return c >= 48 && c <= 57;
+};
+
+/**
+ * A view of `tiles` that records which tiles are read through it (packed `y * 65536 + x`): a plain array of row
+ * proxies, so only the `row[x]` access goes through a trap. Only used while the splines are built, so the footprint
+ * is exact whatever helper reads the grid.
+ */
+const FOOTPRINT_MARK = new Uint32Array(MAP_SIZE * MAP_SIZE);
+let footprintMarkStamp = 0;
+
+function recordingTileGrid(tiles: Tile[][], read: number[]): Tile[][] {
+  footprintMarkStamp++;
+  if (footprintMarkStamp >= 0xfffffffe) {
+    FOOTPRINT_MARK.fill(0);
+    footprintMarkStamp = 1;
+  }
+  const stamp = footprintMarkStamp;
+  const seenOther = new Set<number>(); // tiles outside MAP_SIZE x MAP_SIZE (never in a real world)
+  const view: Tile[][] = new Array(tiles.length);
+  for (let y = 0; y < tiles.length; y++) {
+    const row = tiles[y];
+    if (!row) {
+      view[y] = row;
+      continue;
+    }
+    const rowBase = y * 65536;
+    const markBase = y * MAP_SIZE;
+    view[y] = new Proxy(row, {
+      get(rowTarget, q, rowReceiver) {
+        if (!isIndexKey(q)) return Reflect.get(rowTarget, q, rowReceiver);
+        const x = Number(q);
+        if (x < rowTarget.length) {
+          if (x < MAP_SIZE && y < MAP_SIZE) {
+            if (FOOTPRINT_MARK[markBase + x] !== stamp) {
+              FOOTPRINT_MARK[markBase + x] = stamp;
+              read.push(rowBase + x);
+            }
+          } else if (!seenOther.has(rowBase + x)) {
+            seenOther.add(rowBase + x);
+            read.push(rowBase + x);
+          }
+        }
+        return rowTarget[x];
+      },
+    });
+  }
+  return view;
 }
 
 /** Distance over which a train / tram crosses from its running track to the centreline at a terminus. */
@@ -448,9 +581,19 @@ export class TransitManager {
   private readonly unitTracks = new Map<number, UnitTrack>();
   private transitSplines: CachedTransitSpline[] = [];
   private lastLineCount = -1;
+  private lastLinesVersion = -1;
   private lastDirtyVersion = -1;
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
+  private lastMeshRef: TerrainMeshCache | null = null;
+  private lastMeshGeoVersion = -1;
+  /** Per line: its `overcrowded` flag at the last build. See `crowdingUnchanged`. */
+  private lastCrowding = new Uint8Array(0);
+  /** Tiles the last spline build read (packed `y * 65536 + x`) and their `splineTileKey` at that time. */
+  private footprint: number[] = [];
+  private footprintKeys: string[] = [];
+  /** Per footprint tile, the terrain mesh values the height sampling reads (see `readFootprintMesh`). */
+  private footprintMesh: Float64Array = new Float64Array(0);
   private frameStamp = 0;
 
   private readonly sampleOut = new Float64Array(6);
@@ -464,7 +607,9 @@ export class TransitManager {
   public invalidate(): void {
     this.lastStateRef = null;
     this.lastTilesRef = null;
+    this.lastMeshRef = null;
     this.lastDirtyVersion = -1;
+    this.lastLinesVersion = -1;
   }
 
   public dispose(): void {
@@ -473,27 +618,94 @@ export class TransitManager {
     this.lineUnitCounts.clear();
     this.lastStateRef = null;
     this.lastTilesRef = null;
+    this.lastMeshRef = null;
     this.lastDirtyVersion = -1;
+    this.lastLinesVersion = -1;
+    this.footprint = [];
+    this.footprintKeys = [];
+    this.footprintMesh = new Float64Array(0);
   }
 
+  /**
+   * The traffic solver sets `overcrowded` on the lines after evaluateCitySystems has compared them for
+   * `transitLinesVersion`, so a crowding change alone does not move the version; the bus consist (articulated or not)
+   * depends on it, so it is compared here, every frame (one flag per line).
+   */
+  private crowdingUnchanged(lines: readonly TransitLine[]): boolean {
+    const prev = this.lastCrowding;
+    if (prev.length !== lines.length) return false;
+    for (let i = 0; i < lines.length; i++) if (prev[i] !== (lines[i].overcrowded ? 1 : 0)) return false;
+    return true;
+  }
+
+  /**
+   * True when every tile the last build read still has the same SPLINE_TILE_FIELDS values and the same terrain mesh
+   * values under it.
+   */
+  private footprintUnchanged(tiles: Tile[][], mesh: TerrainMeshCache): boolean {
+    const now = readFootprintMesh(this.footprint, mesh);
+    const was = this.footprintMesh;
+    if (now.length !== was.length) return false;
+    for (let i = 0; i < now.length; i++) {
+      if (now[i] !== was[i] && !(Number.isNaN(now[i]) && Number.isNaN(was[i]))) return false;
+    }
+    const fp = this.footprint;
+    const keys = this.footprintKeys;
+    for (let i = 0; i < fp.length; i++) {
+      const packed = fp[i];
+      if (splineTileKey(tiles[packed >>> 16]?.[packed & 0xffff]) !== keys[i]) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Rebuilds the line splines only when something they are built from changed: the world / tile grid / terrain
+   * mesh objects (new game, load), the lines themselves (`transitLinesVersion`, bumped by every line edit and every
+   * visible change of the auto-generated lines, the line count and the crowding flags), or, on a tile the last build
+   * read, a SPLINE_TILE_FIELDS value or the terrain height under it. `renderDirtyVersion` moves on almost every sim
+   * tick (any tile anywhere), so it only triggers that footprint check (a few hundred tiles), not a rebuild. It used
+   * to rebuild every spline on every tick.
+   */
   private rebuildTransitSplinesIfNeeded(state: WorldState, mesh: TerrainMeshCache): void {
     const lineCount = state.transitLines.length;
+    // Line edits (colour, fleet, stops, consist) change no tile; WorldState.transitLinesVersion marks them
+    const linesVersion = (state as { transitLinesVersion?: number }).transitLinesVersion ?? 0;
     if (
       this.lastStateRef === state &&
+      this.lastLinesVersion === linesVersion &&
       this.lastTilesRef === state.tiles &&
-      this.lastDirtyVersion === state.renderDirtyVersion &&
-      this.lastLineCount === lineCount
+      this.lastMeshRef === mesh &&
+      this.lastLineCount === lineCount &&
+      this.crowdingUnchanged(state.transitLines)
     ) {
-      return;
+      // The mesh can be rebuilt a frame after the tiles changed, so a height-field change re-checks too
+      if (this.lastDirtyVersion === state.renderDirtyVersion && this.lastMeshGeoVersion === mesh.geoVersion) return;
+      this.lastDirtyVersion = state.renderDirtyVersion;
+      this.lastMeshGeoVersion = mesh.geoVersion;
+      if (this.footprintUnchanged(state.tiles, mesh)) return;
     }
     this.lastStateRef = state;
     this.lastTilesRef = state.tiles;
+    this.lastMeshRef = mesh;
+    this.lastMeshGeoVersion = mesh.geoVersion;
     this.lastDirtyVersion = state.renderDirtyVersion;
     this.lastLineCount = lineCount;
+    this.lastLinesVersion = linesVersion;
+    this.lastCrowding = new Uint8Array(lineCount);
+    for (let i = 0; i < lineCount; i++) this.lastCrowding[i] = state.transitLines[i].overcrowded ? 1 : 0;
     this.transitSplines.length = 0;
     this.lineTint.clear();
 
-    const tiles = state.tiles;
+    const fp: number[] = [];
+    this.buildTransitSplines(state, mesh, recordingTileGrid(state.tiles, fp));
+    const keys: string[] = new Array(fp.length);
+    for (let i = 0; i < fp.length; i++) keys[i] = splineTileKey(state.tiles[fp[i] >>> 16]?.[fp[i] & 0xffff]);
+    this.footprint = fp;
+    this.footprintKeys = keys;
+    this.footprintMesh = readFootprintMesh(fp, mesh);
+  }
+
+  private buildTransitSplines(state: WorldState, mesh: TerrainMeshCache, tiles: Tile[][]): void {
     let autoFerryCount = 0;
     for (let i = 0; i < state.transitLines.length; i++) {
       const line = state.transitLines[i];
@@ -530,14 +742,21 @@ export class TransitManager {
       if (pts.length < 2) continue;
       const first = pts[0];
       const last = pts[pts.length - 1];
-      // Route shape hash too, so two different routes between the same endpoints never share a timetable
+      // Route shape hash too, so two different routes between the same endpoints never share a timetable.
+      // Direction-independent: A->B and B->A on one track hash alike and share one timetable (see `reversed`).
+      const reversed = first[0] > last[0] || (first[0] === last[0] && first[1] > last[1]);
+      const ea = reversed ? last : first;
+      const eb = reversed ? first : last;
       let shape = 0;
-      for (let k = 0; k < pts.length; k++) shape = (Math.imul(shape, 31) + Math.round(pts[k][0] * 2) * 1031 + Math.round(pts[k][1] * 2)) | 0;
-      const routeKey = `${line.mode}|${first[0]},${first[1]}|${last[0]},${last[1]}|${pts.length}|${shape}`;
+      for (let k = 0; k < pts.length; k++) {
+        const p = pts[reversed ? pts.length - 1 - k : k];
+        shape = (Math.imul(shape, 31) + Math.round(p[0] * 2) * 1031 + Math.round(p[1] * 2)) | 0;
+      }
+      const routeKey = `${line.mode}|${ea[0]},${ea[1]}|${eb[0]},${eb[1]}|${pts.length}|${shape}`;
 
       const layerHint: LayerHint = line.mode === 'ferry' ? 'water' : isRailMode(line.mode) ? 'rail' : 'surface';
 
-      const spl = buildFilletedSpline(pts, mesh, tiles, layerHint, false, line.mode === 'ferry' ? 0.35 : 0.28);
+      const spl = buildFilletedSpline(pts, mesh, tiles, layerHint, false, line.mode === 'ferry' ? 0.35 : 0.28, undefined, 'auto');
       if (spl.totalLen < 0.5) continue;
 
       const articulated = line.mode === 'bus' && (Boolean(line.overcrowded) || (line.fleetSize ?? 1) >= 3);
@@ -564,6 +783,7 @@ export class TransitManager {
         maxS,
         turnsAtTerminus: line.mode === 'bus' || line.mode === 'ferry',
         routeKey,
+        reversed,
         groupBase: 0,
         groupTotal: 1,
         groupPhase: i * 0.37,
@@ -742,7 +962,7 @@ export class TransitManager {
       const hullClearance = u.role === 'boat' ? 0.16 : 0.28;
       if (isWater && !isVesselHullNavigable(tiles, px, pz, track.hx, track.hz, hullClearance)) continue;
 
-      sampleWorldHeight(mesh, tiles, px, pz, layerHint, this.heightScratch);
+      sampleWorldHeight(mesh, tiles, px, pz, layerHint, this.heightScratch, [track.hx, track.hz]);
       if (this.heightScratch.hidden) continue;
 
       let py = this.heightScratch.y;
@@ -857,7 +1077,8 @@ export class TransitManager {
       const rail = isRailMode(mode);
       const cycle = ts.profile.cycle;
       // Even headway: vehicles share one timetable offset by cycle / fleet (never bunch); lines are de-synced.
-      const lineOffset = ts.groupPhase * cycle;
+      // A reversed line on the same corridor runs half a cycle behind so the two directions never bunch
+      const lineOffset = (ts.groupPhase + (ts.reversed ? 0.5 : 0)) * cycle;
       const slots = Math.max(ts.groupTotal, ts.groupBase + desired);
 
       for (let v = 0; v < remaining; v++) {
@@ -961,7 +1182,7 @@ export class TransitManager {
             continue;
           }
 
-          sampleWorldHeight(mesh, tiles, px, pz, ts.layerHint, this.heightScratch);
+          sampleWorldHeight(mesh, tiles, px, pz, ts.layerHint, this.heightScratch, [hx, hz]);
           if (this.heightScratch.hidden) continue;
           const wy = this.heightScratch.y + (rail ? railHeadLiftAt(tiles, px, pz) : 0);
           let pitchY = hy;
@@ -974,9 +1195,9 @@ export class TransitManager {
             const bx = px - (hx / hl) * 0.12;
             const bz = pz - (hz / hl) * 0.12;
             if (isElRailRamp(tiles[Math.floor(fz)]?.[Math.floor(fx)]) || isElRailRamp(tiles[Math.floor(bz)]?.[Math.floor(bx)])) {
-              sampleWorldHeight(mesh, tiles, fx, fz, ts.layerHint, this.heightScratch);
+              sampleWorldHeight(mesh, tiles, fx, fz, ts.layerHint, this.heightScratch, [hx, hz]);
               const yf = this.heightScratch.y;
-              sampleWorldHeight(mesh, tiles, bx, bz, ts.layerHint, this.heightScratch);
+              sampleWorldHeight(mesh, tiles, bx, bz, ts.layerHint, this.heightScratch, [hx, hz]);
               pitchY = ((yf - this.heightScratch.y) / 0.24) * hl;
             }
           }
@@ -1028,7 +1249,7 @@ export class TransitManager {
       const tHLen = Math.hypot(tdx, tdz) || 1;
       const px = this.carSampleOut[0] + (-tdz / tHLen) * laneOff;
       const pz = this.carSampleOut[2] + (tdx / tHLen) * laneOff;
-      sampleWorldHeight(mesh, tiles, px, pz, layerHint, this.heightScratch);
+      sampleWorldHeight(mesh, tiles, px, pz, layerHint, this.heightScratch, [tdx, tdz]);
       if (this.heightScratch.hidden) break;
       this.trailPts[count * 3] = px;
       this.trailPts[count * 3 + 1] = this.heightScratch.y + 0.022;

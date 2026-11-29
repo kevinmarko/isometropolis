@@ -77,7 +77,7 @@ function makeTestWorld(gridSize = 12) {
     name: 'Solaris',
     color: '#f59e0b',
     accentColor: '#fef08a',
-    era: 4,
+    era: 3,
     isAlive: true,
     capital: { x: 1, y: 1 },
     cities: [{ x: 1, y: 1 }],
@@ -118,7 +118,9 @@ function makeTestWorld(gridSize = 12) {
     // Building age runs on the pace clock (sim/calendar.ts); the visible calendar is irrelevant here.
     paceYear: 100,
     paceMonth: 1,
-    yearLengthTicks: 3996,
+    paceMonthTick: 0,
+    paceYearTicks: 96,
+    yearLengthTicks: 2664,
     calendarTick: 0,
     totalTicks: 10,
     season: 'Spring',
@@ -311,10 +313,10 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
     const luxuryWard = addDistrict('Gilded Heights');
 
     const lots = [
-      placeBuilding(1, 1, 'villa', luxuryWard.id, 4),
-      placeBuilding(2, 1, 'villa', luxuryWard.id, 4),
-      placeBuilding(3, 1, 'office_tower', luxuryWard.id, 4),
-      placeBuilding(4, 1, 'emporium', luxuryWard.id, 4),
+      placeBuilding(1, 1, 'villa', luxuryWard.id, 3),
+      placeBuilding(2, 1, 'villa', luxuryWard.id, 3),
+      placeBuilding(3, 1, 'office_tower', luxuryWard.id, 3),
+      placeBuilding(4, 1, 'emporium', luxuryWard.id, 3),
     ];
     for (const t of lots) {
       t.landValue = 86;
@@ -356,9 +358,9 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
     const { ctx, civ, civOwnedTiles, addDistrict, placeBuilding } = makeTestWorld();
     const indWard = addDistrict('Smokestack Flats');
 
-    const b1 = placeBuilding(2, 2, 'factory', indWard.id, 4);
-    const b2 = placeBuilding(3, 2, 'house', indWard.id, 4);
-    const b3 = placeBuilding(4, 2, 'market', indWard.id, 4);
+    const b1 = placeBuilding(2, 2, 'factory', indWard.id, 3);
+    const b2 = placeBuilding(3, 2, 'house', indWard.id, 3);
+    const b3 = placeBuilding(4, 2, 'market', indWard.id, 3);
 
     b1.pollution = 72;
     b2.wasteLoad = 68;
@@ -400,11 +402,11 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
     const { ctx, civ, civOwnedTiles, addDistrict, placeBuilding } = makeTestWorld();
     const ward = addDistrict('Mill Row');
     const ecoWard = addDistrict('Green Mile');
-    const san = placeBuilding(2, 2, 'house', ward.id, 4);
-    const pol = placeBuilding(2, 6, 'house', ward.id, 4);
-    const parkLot = placeBuilding(8, 2, 'house', ward.id, 4);
-    placeBuilding(9, 3, 'park', ward.id, 4);
-    const eco = placeBuilding(8, 8, 'workshop', ecoWard.id, 4);
+    const san = placeBuilding(2, 2, 'house', ward.id, 3);
+    const pol = placeBuilding(2, 6, 'house', ward.id, 3);
+    const parkLot = placeBuilding(8, 2, 'house', ward.id, 3);
+    placeBuilding(9, 3, 'park', ward.id, 3);
+    const eco = placeBuilding(8, 8, 'workshop', ecoWard.id, 3);
     ecoWard.policies.ecoDistrict = true;
     for (const b of [san, pol, parkLot, eco]) {
       b.wasteLoad = 75; // over the 60 waste line for every lot
@@ -425,7 +427,7 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
   it('still blights an unserviced high-pollution area', () => {
     const { ctx, civ, civOwnedTiles, addDistrict, placeBuilding } = makeTestWorld();
     const ward = addDistrict('Tar Flats');
-    const lots = [placeBuilding(2, 2, 'factory', ward.id, 4), placeBuilding(3, 2, 'workshop', ward.id, 4)];
+    const lots = [placeBuilding(2, 2, 'factory', ward.id, 3), placeBuilding(3, 2, 'workshop', ward.id, 3)];
     for (const b of lots) {
       b.pollution = 85;
       b.landValue = 30;

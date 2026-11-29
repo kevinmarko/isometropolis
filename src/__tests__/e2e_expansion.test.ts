@@ -180,7 +180,7 @@ function setStruct(
   y: number,
   st: StructureType,
   civId: number | null = 1,
-  era: 1 | 2 | 3 | 4 | 5 = 3
+  era: 1 | 2 | 3 = 2
 ): Tile {
   const t = world.tiles[y][x];
   const def = STRUCTURE_DEFS[st];
@@ -500,7 +500,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
   it('T1-F02-02: job building job delta & resource cost', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = false;
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     clearRectArena(w, 40, 40, 4, 4, 1, 1, 'grass');
     const d = w.previewToolDetails('civ_factory', [{ x: 41, y: 41 }]);
     expect(d.validTiles).toBe(1);
@@ -514,7 +514,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
   it('T1-F02-03: multi-tile 4x4 scaled cost & beds/jobs', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = false;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 40, 40, 6, 6, 1, 1, 'grass');
     const single = w.previewToolDetails('civ_apartment', [{ x: 41, y: 41 }]);
     const drag4x4 = w.computeDragTiles('civ_apartment', { x: 41, y: 41 }, { x: 44, y: 44 });
@@ -551,7 +551,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
 
   // === F3: Live Service-Radius Rings ===
   it('T1-F03-01: fixed service radii lookup', () => {
-    expect(getStructureServiceRadius('hospital')).toBe(5);
+    expect(getStructureServiceRadius('hospital')).toBe(10);
     expect(getStructureServiceRadius('park')).toBe(3);
     expect(getStructureServiceRadius('metro_station')).toBe(6);
     expect(getStructureServiceRadius('train_station')).toBe(6);
@@ -616,7 +616,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     setStruct(w, 54, 54, 'park', 1, 3);
     const tH = w.tiles[52][52];
     const tP = w.tiles[54][54];
-    expect(getStructureServiceRadius(tH.structure, w.getCiv(tH.ownerCivId!))).toBe(5);
+    expect(getStructureServiceRadius(tH.structure, w.getCiv(tH.ownerCivId!))).toBe(10);
     expect(getStructureServiceRadius(tP.structure, w.getCiv(tP.ownerCivId!))).toBe(3);
   });
 
@@ -663,7 +663,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass', 10);
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 45;
     civ.residents = 45;
     clearRectArena(w, 50, 50, 10, 10, 1, 1, 'grass', 10);
@@ -694,7 +694,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass', 10);
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 60;
     civ.residents = 60;
     clearRectArena(w, 50, 50, 10, 10, 1, 1, 'grass', 10);
@@ -730,7 +730,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass', 10);
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 60;
     civ.residents = 60;
     clearRectArena(w, 50, 50, 12, 10, 1, 1, 'grass', 10);
@@ -803,11 +803,11 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
   it('T1-F05-03: protected structures resist overwrite', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 5;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 50, 50, 12, 12, 1, 1, 'grass');
-    setStruct(w, 50, 50, 'town_hall', 1, 5);
-    setStruct(w, 52, 50, 'wonder', 1, 5);
-    const histHouse = setStruct(w, 54, 50, 'house', 1, 5);
+    setStruct(w, 50, 50, 'town_hall', 1, 3);
+    setStruct(w, 52, 50, 'wonder', 1, 3);
+    const histHouse = setStruct(w, 54, 50, 'house', 1, 3);
     histHouse.historic = true;
     const megaRes = w.applyToolToTiles('civ_solar_colossus', [{ x: 56, y: 50 }]);
     expect(megaRes.appliedCount).toBe(1);
@@ -831,9 +831,9 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
   it('T1-F05-04: underground waterPipe / subwayTunnel / hasSubwayStation preserved', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 50, 50, 5, 5, 1, 1, 'grass');
-    const rt = setStruct(w, 52, 52, 'road', 1, 4);
+    const rt = setStruct(w, 52, 52, 'road', 1, 3);
     rt.roadStyle = 'street';
     rt.waterPipe = true;
     rt.subwayTunnel = true;
@@ -854,12 +854,12 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
   it('T1-F05-05: 4x4 single-side perimeter road propagation', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 48, 48, 10, 10, 1, 1, 'grass', 10);
-    setStruct(w, 49, 49, 'town_hall', 1, 4);
-    setStruct(w, 50, 49, 'aqueduct', 1, 4);
-    setStruct(w, 51, 49, 'power_plant', 1, 4);
-    setStruct(w, 52, 49, 'transit_depot', 1, 4);
+    setStruct(w, 49, 49, 'town_hall', 1, 3);
+    setStruct(w, 50, 49, 'aqueduct', 1, 3);
+    setStruct(w, 51, 49, 'power_plant', 1, 3);
+    setStruct(w, 52, 49, 'transit_depot', 1, 3);
     placeCompletedRoad(
       w,
       [
@@ -921,7 +921,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     clearRectArena(w, 36, 44, 26, 7, 1, 1, 'grass');
     carveWaterChannel(w, 44, 44, 14, 7);
     setStruct(w, 38, 47, 'town_hall', 1, 3);
@@ -989,7 +989,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
   it('T1-F07-01: 2x2 Cargo Seaport coastal placement', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     clearRectArena(w, 40, 40, 8, 8, 1, 1, 'grass');
     carveWaterChannel(w, 44, 40, 4, 8);
     const res = w.applyToolToTiles('civ_cargo_seaport', [{ x: 42, y: 42 }]);
@@ -1012,7 +1012,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 20;
     civ.residents = 20;
     clearRectArena(w, 40, 40, 12, 10, 1, 1, 'grass');
@@ -1055,7 +1055,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
       clearFullMap(w, null, 1, 'grass');
       for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
       const civ = w.getChosenCiv();
-      civ.era = 3;
+      civ.era = 2;
       civ.population = 20;
       civ.residents = 20;
       civ.gold = 100;
@@ -1100,7 +1100,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     clearRectArena(w, 40, 40, 22, 12, 1, 1, 'grass');
     carveWaterChannel(w, 48, 40, 14, 12);
     setStruct(w, 41, 41, 'town_hall', 1, 3);
@@ -1118,7 +1118,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass', 10);
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     clearRectArena(w, 40, 40, 10, 10, 1, 1, 'grass', 10);
     carveWaterChannel(w, 48, 40, 2, 10);
     setStruct(w, 41, 42, 'town_hall', 1, 3);
@@ -1184,7 +1184,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass', 10);
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     clearRectArena(w, 40, 40, 9, 5, 1, 1, 'grass', 10);
     carveWaterChannel(w, 44, 40, 1, 5);
     setStruct(w, 41, 42, 'town_hall', 1, 3);
@@ -1309,12 +1309,12 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
   it('T1-F09-04: seasonal canvas render contract (Winter snow, Spring blossoms, Autumn foliage)', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 40, 40, 8, 8, 1, 1, 'grass');
-    const house = setStruct(w, 41, 41, 'house', 1, 4);
-    const market = setStruct(w, 42, 41, 'market', 1, 4);
-    const factory = setStruct(w, 43, 41, 'factory', 1, 4);
-    const park = setStruct(w, 44, 41, 'park', 1, 4);
+    const house = setStruct(w, 41, 41, 'house', 1, 3);
+    const market = setStruct(w, 42, 41, 'market', 1, 3);
+    const factory = setStruct(w, 43, 41, 'factory', 1, 3);
+    const park = setStruct(w, 44, 41, 'park', 1, 3);
 
     for (const season of ['Winter', 'Spring', 'Autumn'] as const) {
       w.season = season;
@@ -1350,12 +1350,12 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
   it('T1-F09-05: Architecture ArchLotContext accepts seasonal & festival state', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 40, 40, 8, 8, 1, 1, 'grass');
     carveWaterChannel(w, 44, 40, 4, 8);
-    const house = setStruct(w, 41, 41, 'house', 1, 4);
-    const market = setStruct(w, 41, 42, 'market', 1, 4);
-    const factory = setStruct(w, 41, 43, 'factory', 1, 4);
+    const house = setStruct(w, 41, 41, 'house', 1, 3);
+    const market = setStruct(w, 41, 42, 'market', 1, 3);
+    const factory = setStruct(w, 41, 43, 'factory', 1, 3);
     w.applyToolToTiles('civ_cargo_seaport', [{ x: 42, y: 42 }]);
     const seaport = w.tiles[42][42];
 
@@ -1419,7 +1419,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 30;
     civ.residents = 30;
     clearRectArena(w, 45, 45, 8, 8, 1, 1, 'grass');
@@ -1563,7 +1563,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
   it('T1-F11-04: nightlife cityscape canvas rendering (neon, streetlamps, headlights)', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     w.dayTime = 0.96;
     clearRectArena(w, 36, 36, 10, 10, 1, 1, 'grass');
     placeCompletedRoad(
@@ -1578,8 +1578,8 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
       1,
       'tree_avenue'
     );
-    const office = setStruct(w, 40, 39, 'office_tower', 1, 4);
-    const emp = setStruct(w, 41, 39, 'emporium', 1, 4);
+    const office = setStruct(w, 40, 39, 'office_tower', 1, 3);
+    const emp = setStruct(w, 41, 39, 'emporium', 1, 3);
     w.transitLines = [
       {
         id: 'bus_night',
@@ -1669,7 +1669,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 24;
     civ.residents = 24;
     civ.ordinances.night_markets = true;
@@ -1722,7 +1722,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     const edgeX = MAP_SIZE - 1;
     clearRectArena(w, 60, 0, 5, 6, 1, 1, 'grass');
     clearRectArena(w, edgeX - 5, 60, 6, 5, 1, 1, 'grass');
@@ -1736,7 +1736,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     const edgeY = MAP_SIZE - 1;
     clearRectArena(w, 0, 48, 6, 5, 1, 1, 'grass');
     setStruct(w, 0, 50, 'rail_track', 1, 3);
@@ -1753,18 +1753,18 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     clearFullMap(w, null, 1, 'grass');
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     const civ = w.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
     civ.population = 24;
     civ.residents = 24;
     civ.food = 500;
     civ.stone = 500;
     clearRectArena(w, 0, 65, 16, 6, 1, 1, 'grass');
-    setStruct(w, 8, 68, 'town_hall', 1, 4);
-    setStruct(w, 7, 67, 'power_plant', 1, 4);
-    setStruct(w, 8, 67, 'power_plant', 1, 4);
+    setStruct(w, 8, 68, 'town_hall', 1, 3);
+    setStruct(w, 7, 67, 'power_plant', 1, 3);
+    setStruct(w, 8, 67, 'power_plant', 1, 3);
     for (let dx = 0; dx < 3; dx++) {
       for (let dy = 0; dy < 3; dy++) {
-        setStruct(w, 10 + dx, 65 + dy, 'factory', 1, 4);
+        setStruct(w, 10 + dx, 65 + dy, 'factory', 1, 3);
       }
     }
     placeCompletedRoad(
@@ -1787,7 +1787,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     clearFullMap(w, null, 1, 'grass');
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.food = 5;
     civ.stone = 5;
     civ.gold = 200;
@@ -1812,7 +1812,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     clearFullMap(w, null, 1, 'grass');
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 20;
     civ.residents = 20;
     civ.food = 500;
@@ -1858,7 +1858,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 50;
     civ.residents = 50;
     for (let i = 0; i < 5 && w.pendingDilemmas.length === 0; i++) {
@@ -1875,7 +1875,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     clearFullMap(w, null, 1, 'grass');
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 16; // < 28 so worlds_fair and grand_festival do not shadow merchant_armada
     civ.residents = 16;
     civ.food = 500;
@@ -1915,7 +1915,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 50;
     civ.residents = 50;
     w.stepWorldTick();
@@ -1935,7 +1935,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     w.units = [];
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 50;
     civ.residents = 50;
     civ.health = 75;
@@ -1972,8 +1972,8 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     w.civs[2].isAlive = false;
     const civ1 = w.civs[0];
     const civ2 = w.civs[1];
-    civ1.era = 3;
-    civ2.era = 3;
+    civ1.era = 2;
+    civ2.era = 2;
     civ1.population = 50;
     civ1.residents = 50;
     civ2.population = 8;
@@ -2013,8 +2013,8 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     w.civs[2].isAlive = false;
     const civ1 = w.civs[0];
     const civ2 = w.civs[1];
-    civ1.era = 3;
-    civ2.era = 3;
+    civ1.era = 2;
+    civ2.era = 2;
     civ1.population = 50;
     civ1.residents = 50;
     civ2.population = 8;
@@ -2046,8 +2046,8 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     w.civs[2].isAlive = false;
     const civ1 = w.civs[0];
     const civ2 = w.civs[1];
-    civ1.era = 3;
-    civ2.era = 3;
+    civ1.era = 2;
+    civ2.era = 2;
     civ1.population = 50;
     civ1.residents = 50;
     civ2.population = 8;
@@ -2079,8 +2079,8 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     w.civs[2].isAlive = false;
     const civ1 = w.civs[0];
     const civ2 = w.civs[1];
-    civ1.era = 3;
-    civ2.era = 3;
+    civ1.era = 2;
+    civ2.era = 2;
     civ1.population = 50;
     civ1.residents = 50;
     civ2.population = 8;
@@ -2125,7 +2125,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     w.selectDeityAspect('sun_architect');
     expect(w.deityPerkTier).toBe(1);
     const tier1Mod = getDeityModifiers('sun_architect', 1);
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     w.stepWorldTick();
     expect(w.deityPerkTier).toBeGreaterThan(1);
     expect(getDeityModifiers('sun_architect', w.deityPerkTier).faithRateMult).toBeGreaterThan(
@@ -2190,7 +2190,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
   it('T1-F17-02: place 3x3 Era Mega-Wonder', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 45, 45, 5, 5, 1, 1, 'grass');
     const mega3Tool = `civ_${MEGA_WONDER_DEFS.solar_colossus.type}` as ToolId;
     const res = w.applyToolToTiles(mega3Tool, [{ x: 46, y: 46 }]);
@@ -2208,7 +2208,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
   it('T1-F17-03: place 4x4 Era Mega-Wonder', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 5;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 45, 45, 6, 6, 1, 1, 'grass');
     const mega4Tool = `civ_${MEGA_WONDER_DEFS.world_tree_sanctum.type}` as ToolId;
     const res = w.applyToolToTiles(mega4Tool, [{ x: 46, y: 46 }]);
@@ -2228,7 +2228,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
       const w = createIsolatedWorld();
       w.infiniteMana = false;
       seedStockpiles(w, 1);
-      w.getChosenCiv().era = 4;
+      w.getChosenCiv().era = 3;
       clearRectArena(w, 45, 45, 5, 5, 1, 1, 'grass');
       if (aspect) w.selectDeityAspect(aspect);
       const tool = `civ_${MEGA_WONDER_DEFS.solar_colossus.type}` as ToolId;
@@ -2245,7 +2245,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
   it('T1-F17-05: Mega-Wonder combat capture & victory tracking', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 5;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 45, 45, 5, 5, 1, 1, 'grass');
     expect(w.applyToolToTiles('civ_solar_colossus', [{ x: 46, y: 46 }]).appliedCount).toBe(1);
     const v = w.evaluateVictories(true);
@@ -2318,7 +2318,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
-    w.getChosenCiv().era = 5;
+    w.getChosenCiv().era = 3;
     w.month = 11;
     w.season = 'Winter';
     w.dayTime = 0.96;
@@ -2349,14 +2349,14 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     clearFullMap(w, null, 1, 'grass');
     w.setDiplomacy(1, 2, 'trade');
     const civ = w.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
     civ.population = 50;
     civ.residents = 50;
     clearRectArena(w, 0, 40, 22, 10, 1, 1, 'grass');
     carveWaterChannel(w, 6, 43, 8, 4);
-    setStruct(w, 2, 42, 'town_hall', 1, 4);
-    const ft1 = setStruct(w, 5, 44, 'ferry_terminal', 1, 4);
-    setStruct(w, 14, 44, 'ferry_terminal', 2, 4);
+    setStruct(w, 2, 42, 'town_hall', 1, 3);
+    const ft1 = setStruct(w, 5, 44, 'ferry_terminal', 1, 3);
+    setStruct(w, 14, 44, 'ferry_terminal', 2, 3);
     placeCompletedRoad(w, [{ x: 0, y: 42 }, { x: 1, y: 42 }], 1, 'highway');
     w.borderConnections = scanBorderConnections(w.tiles);
     evaluateCitySystems(w);
@@ -2397,7 +2397,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     expect(colossusLocked.unlocked).toBe(false);
     expect(colossusLocked.reason).toContain('Requires');
 
-    civ.era = 5;
+    civ.era = 3;
     expect(getLandmarkUnlockStatus(w, civ, 'spaceport').unlocked).toBe(true);
     expect(getMegaWonderUnlockStatus(w, civ, 'world_tree_sanctum', 'verdant_shepherd')).toEqual(
       expect.objectContaining({ unlocked: true, affinityDiscount: 0.2 })
@@ -2477,7 +2477,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F02-03: infiniteMana = true zeroes displayed costs', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     clearRectArena(w, 39, 39, 3, 3, 1, 1, 'grass');
     const d = w.previewToolDetails('civ_wonder', [{ x: 40, y: 40 }]);
     expect(d.totalFaith).toBe(0);
@@ -2582,7 +2582,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass', 10);
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 60;
     civ.residents = 60;
     clearRectArena(w, 50, 50, 10, 10, 1, 1, 'grass', 10);
@@ -2620,7 +2620,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass', 10);
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 50;
     civ.residents = 50;
     clearRectArena(w, 48, 48, 10, 10, 1, 1, 'grass', 10);
@@ -2640,9 +2640,9 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass', 10);
-    w.civs[0].era = 3;
+    w.civs[0].era = 2;
     w.civs[0].population = 45;
-    w.civs[1].era = 3;
+    w.civs[1].era = 2;
     w.civs[1].population = 45;
     w.civs[1].residents = 45;
 
@@ -2664,9 +2664,9 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F05-01: partial overlap with historic tile aborts 4x4 placement', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 50, 50, 4, 4, 1, 1, 'grass');
-    const hist = setStruct(w, 52, 52, 'house', 1, 4);
+    const hist = setStruct(w, 52, 52, 'house', 1, 3);
     hist.historic = true;
     const coords = w.computeDragTiles('civ_apartment', { x: 50, y: 50 }, { x: 53, y: 53 });
     const res = w.applyToolToTiles('civ_apartment', coords);
@@ -2677,7 +2677,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F05-02: partial overlap with rival structure aborts 2x2 placement', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     clearRectArena(w, 50, 50, 4, 4, 1, 1, 'grass');
     setStruct(w, 51, 51, 'house', 2, 3);
     const coords = w.computeDragTiles('civ_bank', { x: 50, y: 50 }, { x: 51, y: 51 });
@@ -2687,25 +2687,22 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     expect(w.tiles[51][51].ownerCivId).toBe(2);
   });
 
-  it('T2-F05-03: smite_clear strips hasSubwayStation then waterPipe then road cleanly', () => {
+  it('T2-F05-03: smite_clear strips a buried waterPipe first, then removes the road and its subway station in one click', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 50, 50, 3, 3, 1, 1, 'grass');
-    const t = setStruct(w, 50, 50, 'road', 1, 4);
+    const t = setStruct(w, 50, 50, 'road', 1, 3);
     t.hasSubwayStation = true;
     t.waterPipe = true;
-
-    expect(w.applyToolToTiles('smite_clear', [{ x: 50, y: 50 }]).appliedCount).toBe(1);
-    expect(t.hasSubwayStation).toBe(false);
-    expect(t.waterPipe).toBe(true);
-    expect(t.structure).toBe('road');
 
     expect(w.applyToolToTiles('smite_clear', [{ x: 50, y: 50 }]).appliedCount).toBe(1);
     expect(t.waterPipe).toBe(false);
     expect(t.structure).toBe('road');
 
+    // Changed from the old station-first sequence: the station no longer costs its own click (road bug fix).
     expect(w.applyToolToTiles('smite_clear', [{ x: 50, y: 50 }]).appliedCount).toBe(1);
+    expect(t.hasSubwayStation).toBe(false);
     expect(t.structure).toBe('none');
   });
 
@@ -2722,7 +2719,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F05-05: 4x4 on uneven elevation (1 and 2) rejected', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     clearRectArena(w, 50, 50, 4, 4, 1, 1, 'grass');
     w.tiles[52][52].elevation = 2;
     const coords = w.computeDragTiles('civ_factory', { x: 50, y: 50 }, { x: 53, y: 53 });
@@ -2796,7 +2793,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F07-01: landlocked 2x2 Cargo Seaport rejected', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     clearRectArena(w, 50, 50, 6, 6, 1, 1, 'grass');
     expect(w.applyToolToTiles('civ_cargo_seaport', [{ x: 52, y: 52 }]).appliedCount).toBe(0);
   });
@@ -2804,7 +2801,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F07-02: deepwater-only 2x2 Cargo Seaport rejected', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 3;
+    w.getChosenCiv().era = 2;
     carveWaterChannel(w, 50, 50, 6, 6);
     expect(w.applyToolToTiles('civ_cargo_seaport', [{ x: 52, y: 52 }]).appliedCount).toBe(0);
   });
@@ -2814,7 +2811,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 120;
     civ.residents = 120;
     clearRectArena(w, 40, 40, 10, 8, 1, 1, 'grass');
@@ -2835,7 +2832,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 20;
     civ.residents = 20;
     clearRectArena(w, 40, 40, 12, 10, 1, 1, 'grass');
@@ -2878,7 +2875,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     const w = createIsolatedWorld();
     w.infiniteMana = false;
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.wood = 0;
     civ.stone = 0;
     civ.gold = 0;
@@ -2989,15 +2986,15 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F09-05: M3 render at minimum zoom 0.3 in Winter emits zero NaNs/throws', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 5;
+    w.getChosenCiv().era = 3;
     w.season = 'Winter';
     clearRectArena(w, 60, 60, 12, 12, 1, 1, 'grass');
     carveWaterChannel(w, 60, 60, 3, 12);
     w.applyToolToTiles('civ_world_tree_sanctum', [{ x: 64, y: 62 }]);
     w.applyToolToTiles('civ_cargo_seaport', [{ x: 63, y: 67 }]);
-    const house = setStruct(w, 68, 62, 'house', 1, 5);
-    const office = setStruct(w, 69, 62, 'office_tower', 1, 5);
-    const factory = setStruct(w, 70, 62, 'factory', 1, 5);
+    const house = setStruct(w, 68, 62, 'house', 1, 3);
+    const office = setStruct(w, 69, 62, 'office_tower', 1, 3);
+    const factory = setStruct(w, 70, 62, 'factory', 1, 3);
     placeCompletedRoad(w, [{ x: 68, y: 63 }, { x: 69, y: 63 }, { x: 70, y: 63 }], 1, 'street');
 
     const mock = createMockCtx();
@@ -3094,7 +3091,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
 
     // Verify unpowered grid sets missingUtility === 'power'
     w.tiles[41][42].structure = 'none';
-    civ.era = 3;
+    civ.era = 2;
     evaluateCitySystems(w);
     expect(w.tiles[41][44].powered).toBe(false);
     expect(w.tiles[41][44].missingUtility).toBe('power');
@@ -3157,7 +3154,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F11-04: unlit/construction-state apartment at night renders safely without lit window glow', () => {
     const w = createIsolatedWorld();
     clearRectArena(w, 40, 40, 4, 4, 1, 1, 'grass');
-    const apt = setStruct(w, 41, 41, 'apartment', 1, 4);
+    const apt = setStruct(w, 41, 41, 'apartment', 1, 3);
     apt.buildProgress = 20;
     w.dayTime = 0.96;
     const nightFactor = getNightModifiers(0.96).nightFactor;
@@ -3296,14 +3293,14 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     clearFullMap(w, null, 1, 'grass');
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     const civ = w.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
     civ.population = 20;
     civ.residents = 20;
     civ.food = 500;
     civ.stone = 500;
     clearRectArena(w, 0, 66, 12, 6, 1, 1, 'grass');
-    setStruct(w, 6, 68, 'town_hall', 1, 4);
-    setStruct(w, 6, 67, 'power_plant', 1, 4);
+    setStruct(w, 6, 68, 'town_hall', 1, 3);
+    setStruct(w, 6, 67, 'power_plant', 1, 3);
     placeCompletedRoad(
       w,
       [
@@ -3336,7 +3333,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F14-02: invalid choiceId keeps dilemma pending', () => {
     const w = createIsolatedWorld();
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 50;
     civ.residents = 50;
     w.stepWorldTick();
@@ -3349,7 +3346,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F14-03: double-resolution of same dilemma is a no-op', () => {
     const w = createIsolatedWorld();
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 50;
     civ.residents = 50;
     w.stepWorldTick();
@@ -3366,7 +3363,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     w.units = [];
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 50;
     civ.residents = 50;
     civ.health = 75;
@@ -3383,7 +3380,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F14-05: resolution when treasury gold is 0 clamps gold >= 0', () => {
     const w = createIsolatedWorld();
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 50;
     civ.residents = 50;
     w.stepWorldTick();
@@ -3424,10 +3421,10 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     w.civs[2].isAlive = false;
-    w.civs[0].era = 3;
+    w.civs[0].era = 2;
     w.civs[0].population = 50;
     w.civs[0].residents = 50;
-    w.civs[1].era = 3;
+    w.civs[1].era = 2;
     w.civs[1].population = 8;
     w.civs[1].residents = 8;
 
@@ -3462,9 +3459,9 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     w.civs[2].isAlive = false;
-    w.civs[0].era = 3;
+    w.civs[0].era = 2;
     w.civs[0].population = 50;
-    w.civs[1].era = 3;
+    w.civs[1].era = 2;
     w.civs[1].population = 8;
     w.setDiplomacy(1, 2, 'alliance');
     setStruct(w, 41, 42, 'town_hall', 1, 3);
@@ -3491,10 +3488,10 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     w.civs[2].isAlive = false;
-    w.civs[0].era = 3;
+    w.civs[0].era = 2;
     w.civs[0].population = 50;
     w.civs[0].residents = 50;
-    w.civs[1].era = 3;
+    w.civs[1].era = 2;
     w.civs[1].population = 8;
     w.civs[1].residents = 8;
     w.setDiplomacy(1, 2, 'trade');
@@ -3527,8 +3524,8 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass', 10);
-    w.civs[0].era = 3;
-    w.civs[1].era = 3;
+    w.civs[0].era = 2;
+    w.civs[1].era = 2;
     w.civs[1].population = 45;
     w.civs[1].residents = 45;
     w.setDiplomacy(1, 2, 'alliance');
@@ -3620,7 +3617,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F17-02: Mega-Wonder 4x4 blocked by edge clipping near MAP_SIZE border', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 5;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, MAP_SIZE - 4, MAP_SIZE - 4, 4, 4, 1, 1, 'grass');
     expect(w.applyToolToTiles('civ_world_tree_sanctum', [{ x: MAP_SIZE - 2, y: MAP_SIZE - 2 }]).appliedCount).toBe(0);
   });
@@ -3628,7 +3625,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F17-03: Mega-Wonder cannot be overwritten by civ_road drag', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 44, 44, 8, 8, 1, 1, 'grass');
     expect(w.applyToolToTiles('civ_solar_colossus', [{ x: 46, y: 46 }]).appliedCount).toBe(1);
     const roadDrag = w.computeDragTiles('civ_road', { x: 45, y: 47 }, { x: 50, y: 47 });
@@ -3642,7 +3639,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
-    w.getChosenCiv().era = 5;
+    w.getChosenCiv().era = 3;
     expect(w.applyToolToTiles('civ_world_tree_sanctum', [{ x: 46, y: 46 }]).appliedCount).toBe(1);
     w.recalculatePopAndCap();
     expect(w.getChosenCiv().housingCap).toBe(STRUCTURE_DEFS.world_tree_sanctum.housing);
@@ -3651,7 +3648,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F17-05: duplicate unique Mega-Wonder blocked for same civ', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 44, 44, 18, 8, 1, 1, 'grass');
     expect(w.applyToolToTiles('civ_solar_colossus', [{ x: 45, y: 45 }]).appliedCount).toBe(1);
     expect(w.applyToolToTiles('civ_solar_colossus', [{ x: 55, y: 45 }]).appliedCount).toBe(0);
@@ -3762,7 +3759,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
   it('T2-F18-05: non-dismissible activeDilemma guard persists across ticks and rejects invalid choices', () => {
     const w = createIsolatedWorld();
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 50;
     civ.residents = 50;
     w.stepWorldTick();
@@ -3809,12 +3806,12 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
   it('T3-02 (F1xF5): dragging 4x4 ghost over 1x1 houses with autoZoneGridRoads = false', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 45, 45, 6, 6, 1, 1, 'grass');
-    setStruct(w, 46, 46, 'house', 1, 4);
-    setStruct(w, 47, 46, 'house', 1, 4);
-    setStruct(w, 46, 47, 'house', 1, 4);
-    setStruct(w, 47, 47, 'house', 1, 4);
+    setStruct(w, 46, 46, 'house', 1, 3);
+    setStruct(w, 47, 46, 'house', 1, 3);
+    setStruct(w, 46, 47, 'house', 1, 3);
+    setStruct(w, 47, 47, 'house', 1, 3);
 
     const coords = w.computeDragTiles('civ_apartment', { x: 46, y: 46 }, { x: 49, y: 49 });
     const preview = w.previewToolDetails('civ_apartment', coords);
@@ -3843,7 +3840,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
   });
 
   it('T3-04 (F2xF17): cost/bed/job preview for 3x3 & 4x4 Mega-Wonder under matching Deity & Era lock', () => {
-    const setup = (aspect: DeityAspectId | null, era: 1 | 5) => {
+    const setup = (aspect: DeityAspectId | null, era: 1 | 3) => {
       const w = createIsolatedWorld();
       w.infiniteMana = false;
       seedStockpiles(w, 1);
@@ -3861,8 +3858,8 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     expect(lockPreview.validTiles).toBe(0);
     expect(lockPreview.label).toContain('Requires');
 
-    const wBase = setup(null, 5);
-    const wSynergy = setup('sun_architect', 5);
+    const wBase = setup(null, 3);
+    const wSynergy = setup('sun_architect', 3);
     const pBase = wBase.previewToolDetails(
       'civ_solar_colossus',
       wBase.computeDragTiles('civ_solar_colossus', { x: 46, y: 46 }, { x: 46, y: 46 })
@@ -3959,7 +3956,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 24;
     civ.residents = 24;
     civ.ordinances.night_markets = true;
@@ -3997,7 +3994,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
   it('T3-08 (F5xF8): dragging civ_road over drawbridge & adjacent canal preserves pipes/tunnels & passability', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 45, 45, 8, 5, 1, 1, 'grass');
     carveWaterChannel(w, 48, 47, 1, 1);
     expect(w.applyToolToTiles('civ_canal', [{ x: 48, y: 46 }]).appliedCount).toBe(1);
@@ -4060,10 +4057,10 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     w.civs[2].isAlive = false;
-    w.civs[0].era = 3;
+    w.civs[0].era = 2;
     w.civs[0].population = 50;
     w.civs[0].residents = 50;
-    w.civs[1].era = 3;
+    w.civs[1].era = 2;
     w.civs[1].population = 8;
     w.civs[1].residents = 8;
     w.setDiplomacy(1, 2, 'trade');
@@ -4098,7 +4095,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 20;
     civ.residents = 20;
     clearRectArena(w, 40, 40, 14, 8, 1, 1, 'grass');
@@ -4129,7 +4126,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 20;
     civ.residents = 20;
     clearRectArena(w, 40, 40, 12, 8, 1, 1, 'grass');
@@ -4164,7 +4161,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     clearFullMap(w, null, 1, 'grass');
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 20;
     civ.residents = 20;
     civ.food = 500;
@@ -4200,14 +4197,14 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
   it('T3-15 (F9xF11): Winter + Night simultaneous M3 rendering emits zero NaNs & balanced save/restore', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 5;
+    w.getChosenCiv().era = 3;
     w.season = 'Winter';
     w.dayTime = 0.96;
     clearRectArena(w, 36, 36, 12, 12, 1, 1, 'grass');
     carveWaterChannel(w, 36, 36, 3, 12);
     placeCompletedRoad(w, [{ x: 40, y: 40 }, { x: 41, y: 40 }, { x: 42, y: 40 }], 1, 'tree_avenue');
-    const apt = setStruct(w, 40, 39, 'apartment', 1, 5);
-    const emp = setStruct(w, 41, 39, 'emporium', 1, 5);
+    const apt = setStruct(w, 40, 39, 'apartment', 1, 3);
+    const emp = setStruct(w, 41, 39, 'emporium', 1, 3);
     w.applyToolToTiles('civ_cargo_seaport', [{ x: 39, y: 42 }]);
     w.applyToolToTiles('civ_world_tree_sanctum', [{ x: 43, y: 42 }]);
     w.transitLines = [
@@ -4277,7 +4274,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     const w = createIsolatedWorld();
     w.infiniteMana = true;
     const civ = w.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
     const sound = new SoundEngine();
 
     w.month = 0;
@@ -4305,7 +4302,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     clearFullMap(w, null, 1, 'grass');
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 18; // < 28 so merchant_armada is not shadowed
     civ.residents = 18;
     civ.food = 500;
@@ -4367,10 +4364,10 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     w.civs[2].isAlive = false;
-    w.civs[0].era = 3;
+    w.civs[0].era = 2;
     w.civs[0].population = 50;
     w.civs[0].residents = 50;
-    w.civs[1].era = 3;
+    w.civs[1].era = 2;
     w.civs[1].population = 8;
     w.civs[1].residents = 8;
     w.setDiplomacy(1, 2, 'trade');
@@ -4399,7 +4396,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
   it('T3-20 (F16xF17): Sun Architect + 3x3 Solar Colossus remains intact after aspect switch', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 45, 45, 5, 5, 1, 1, 'grass');
     expect(w.selectDeityAspect('sun_architect')).toBe(true);
     expect(w.applyToolToTiles('civ_solar_colossus', [{ x: 46, y: 46 }]).appliedCount).toBe(1);
@@ -4414,11 +4411,11 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
   it('T3-21 (F17xF5): overwriting 1x1 cottages to build 3x3 Mega-Wonder & overwrite protection', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 45, 45, 5, 5, 1, 1, 'grass');
     for (let dy = 0; dy < 3; dy++) {
       for (let dx = 0; dx < 3; dx++) {
-        setStruct(w, 46 + dx, 46 + dy, 'house', 1, 4);
+        setStruct(w, 46 + dx, 46 + dy, 'house', 1, 3);
       }
     }
     w.tiles[47][47].waterPipe = true;
@@ -4432,7 +4429,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
   it('T3-22 (F17xF18): 4x4 Mega-Wonder save/load round-trip', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
-    w.getChosenCiv().era = 5;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 45, 45, 6, 6, 1, 1, 'grass');
     expect(w.applyToolToTiles('civ_world_tree_sanctum', [{ x: 46, y: 46 }]).appliedCount).toBe(1);
     const loaded = WorldState.deserialize(w.serialize());
@@ -4453,7 +4450,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     w.units = [];
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 24;
     civ.residents = 24;
     civ.food = 500;
@@ -4480,10 +4477,10 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass', 10);
     w.civs[2].isAlive = false;
-    w.civs[0].era = 3;
+    w.civs[0].era = 2;
     w.civs[0].population = 60;
     w.civs[0].residents = 60;
-    w.civs[1].era = 3;
+    w.civs[1].era = 2;
     w.civs[1].population = 8;
     w.civs[1].residents = 8;
     w.setDiplomacy(1, 2, 'alliance');
@@ -4525,14 +4522,14 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     w.infiniteMana = false;
     clearFullMap(w, null, 1, 'grass', 10);
     const civ = w.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
     civ.population = 50;
     civ.residents = 50;
     seedStockpiles(w, 1, { food: 400, wood: 900, stone: 900, gold: 900, knowledge: 600, faith: 450 });
     clearRectArena(w, 40, 40, 24, 24, 1, 1, 'grass', 10);
 
     expect(w.autoZoneGridRoads).toBe(false);
-    setStruct(w, 41, 41, 'town_hall', 1, 4);
+    setStruct(w, 41, 41, 'town_hall', 1, 3);
     placeCompletedRoad(
       w,
       Array.from({ length: 14 }, (_, i) => ({ x: 42 + i, y: 41 })),
@@ -4572,18 +4569,18 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     expect(w.applyToolToTiles('civ_apartment', aptCoords).appliedCount).toBe(1);
     expect(w.applyToolToTiles('civ_office', offCoords).appliedCount).toBe(1);
 
-    setStruct(w, 43, 42, 'aqueduct', 1, 4);
-    setStruct(w, 43, 43, 'power_plant', 1, 4);
-    setStruct(w, 46, 47, 'hospital', 1, 4);
-    setStruct(w, 47, 47, 'fire_station', 1, 4);
-    setStruct(w, 48, 47, 'school', 1, 4);
+    setStruct(w, 43, 42, 'aqueduct', 1, 3);
+    setStruct(w, 43, 43, 'power_plant', 1, 3);
+    setStruct(w, 46, 47, 'hospital', 1, 3);
+    setStruct(w, 47, 47, 'fire_station', 1, 3);
+    setStruct(w, 48, 47, 'school', 1, 3);
 
     // Complete 4x4 construction sites
     for (const c of [...aptCoords, ...offCoords]) {
       w.tiles[c.y][c.x].buildProgress = 100;
     }
 
-    expect(getStructureServiceRadius('hospital', civ)).toBe(5);
+    expect(getStructureServiceRadius('hospital', civ)).toBe(10);
     expect(getStructureServiceRadius('fire_station', civ)).toBe(12);
     expect(getStructureServiceRadius('school', civ)).toBe(10);
 
@@ -4593,7 +4590,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     }
 
     // Overwrite 1x1 house with bus_tram road preserving waterPipe & subwayTunnel, then undo/redo
-    const h = setStruct(w, 43, 40, 'house', 1, 4);
+    const h = setStruct(w, 43, 40, 'house', 1, 3);
     h.waterPipe = true;
     h.subwayTunnel = true;
     w.activeRoadStyle = 'bus_tram';
@@ -4614,7 +4611,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     clearFullMap(w, null, 1, 'grass');
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 24;
     civ.residents = 24;
     clearRectArena(w, 40, 40, 24, 12, 1, 1, 'grass');
@@ -4668,21 +4665,21 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     w.units = [];
     const civ = w.getChosenCiv();
-    civ.era = 4;
+    civ.era = 3;
     civ.population = 24;
     civ.residents = 24;
     civ.food = 400;
     civ.ordinances.night_markets = true;
     civ.capital = { x: 20, y: 20 };
     civ.cities = [{ x: 20, y: 20 }];
-    setStruct(w, 20, 20, 'town_hall', 1, 4);
+    setStruct(w, 20, 20, 'town_hall', 1, 3);
     placeCompletedRoad(w, [{ x: 21, y: 20 }, { x: 22, y: 20 }, { x: 23, y: 20 }], 1, 'street', true);
-    setStruct(w, 21, 21, 'house', 1, 4);
-    setStruct(w, 22, 19, 'farm', 1, 4);
-    setStruct(w, 23, 19, 'farm', 1, 4);
-    setStruct(w, 22, 21, 'power_plant', 1, 4);
-    setStruct(w, 23, 21, 'tavern', 1, 4);
-    setStruct(w, 24, 20, 'emporium', 1, 4);
+    setStruct(w, 21, 21, 'house', 1, 3);
+    setStruct(w, 22, 19, 'farm', 1, 3);
+    setStruct(w, 23, 19, 'farm', 1, 3);
+    setStruct(w, 22, 21, 'power_plant', 1, 3);
+    setStruct(w, 23, 21, 'tavern', 1, 3);
+    setStruct(w, 24, 20, 'emporium', 1, 3);
     const sound = new SoundEngine();
 
     w.month = 0;
@@ -4721,7 +4718,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     for (const c of w.civs) if (c.id !== 1) c.isAlive = false;
     w.units = [];
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 48;
     civ.residents = 48;
     civ.food = 5;
@@ -4765,10 +4762,10 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass', 10);
     w.civs[2].isAlive = false;
-    w.civs[0].era = 3;
+    w.civs[0].era = 2;
     w.civs[0].population = 55;
     w.civs[0].residents = 55;
-    w.civs[1].era = 3;
+    w.civs[1].era = 2;
     w.civs[1].population = 8;
     w.civs[1].residents = 8;
     w.setDiplomacy(1, 2, 'alliance');
@@ -4814,8 +4811,8 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     clearRectArena(w, 45, 45, 12, 12, 1, 1, 'grass');
 
     expect(w.selectDeityAspect('sun_architect')).toBe(true);
-    for (let i = 0; i < 4; i++) w.grantEpiphany(1);
-    expect(w.getChosenCiv().era).toBe(5);
+    for (let i = 0; i < 2; i++) w.grantEpiphany(1);
+    expect(w.getChosenCiv().era).toBe(3);
     w.stepWorldTick();
     expect(w.deityPerkTier).toBeGreaterThan(1);
 
@@ -4840,7 +4837,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
   it('T4-07: Volcanic Caldera Tunnel & Canal Engineering (tunnels, canal/drawbridge, Winter/Night M3 render)', () => {
     const w = createIsolatedWorld('volcanic_caldera', 2026);
     w.infiniteMana = true;
-    w.getChosenCiv().era = 4;
+    w.getChosenCiv().era = 3;
     clearRectArena(w, 20, 20, 12, 8, 1, 1, 'grass');
     clearRectArena(w, 24, 21, 3, 3, 1, 3, 'mountain');
     carveWaterChannel(w, 20, 25, 3, 3);
@@ -4909,7 +4906,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     w.infiniteMana = true;
     clearFullMap(w, null, 1, 'grass');
     const civ = w.getChosenCiv();
-    civ.era = 3;
+    civ.era = 2;
     civ.population = 24;
     civ.residents = 24;
     civ.food = 500;
@@ -5015,7 +5012,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     expect(loaded.pendingDilemmas).toEqual([]);
 
     loaded.infiniteMana = true;
-    loaded.getChosenCiv().era = 3;
+    loaded.getChosenCiv().era = 2;
     expect(loaded.selectDeityAspect('forge_titan')).toBe(true);
     clearRectArena(loaded, 55, 55, 6, 6, 1, 1, 'grass');
     carveWaterChannel(loaded, 55, 55, 3, 6);
@@ -5038,7 +5035,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
         c.isAlive = false;
         continue;
       }
-      c.era = 5;
+      c.era = 3;
       c.population = 40;
       c.residents = 40;
       c.food = 400;
@@ -5055,13 +5052,13 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
       ).appliedCount
     ).toBe(12);
     expect(w.applyToolToTiles('civ_drawbridge', [{ x: 14, y: 47 }]).appliedCount).toBe(1);
-    setStruct(w, 12, 42, 'town_hall', 1, 5);
+    setStruct(w, 12, 42, 'town_hall', 1, 3);
     w.civs[0].capital = { x: 12, y: 42 };
     w.civs[0].cities = [{ x: 12, y: 42 }];
-    setStruct(w, 13, 42, 'power_plant', 1, 5);
-    setStruct(w, 14, 42, 'aqueduct', 1, 5);
-    setStruct(w, 15, 42, 'farm', 1, 5);
-    for (let dx = 0; dx < 3; dx++) setStruct(w, 10 + dx, 44, 'factory', 1, 5);
+    setStruct(w, 13, 42, 'power_plant', 1, 3);
+    setStruct(w, 14, 42, 'aqueduct', 1, 3);
+    setStruct(w, 15, 42, 'farm', 1, 3);
+    for (let dx = 0; dx < 3; dx++) setStruct(w, 10 + dx, 44, 'factory', 1, 3);
     placeCompletedRoad(
       w,
       Array.from({ length: 12 }, (_, x) => ({ x, y: 42 })),
@@ -5082,10 +5079,10 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
       true
     );
     // Route rail along y=43 so (10, 44) factory and (10, 47) canal remain intact
-    setStruct(w, 10, 43, 'train_station', 1, 5);
-    for (let x = 0; x < 10; x++) setStruct(w, x, 43, 'rail_track', 1, 5);
-    for (let x = 11; x < 20; x++) setStruct(w, x, 43, 'rail_track', 1, 5);
-    setStruct(w, 20, 43, 'train_station', 1, 5);
+    setStruct(w, 10, 43, 'train_station', 1, 3);
+    for (let x = 0; x < 10; x++) setStruct(w, x, 43, 'rail_track', 1, 3);
+    for (let x = 11; x < 20; x++) setStruct(w, x, 43, 'rail_track', 1, 3);
+    setStruct(w, 20, 43, 'train_station', 1, 3);
 
     // Orthogonal shoreline/canal-bank ferry terminals
     expect(w.applyToolToTiles('civ_ferry_terminal', [{ x: 8, y: 46 }]).appliedCount).toBe(1);
@@ -5094,15 +5091,15 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     expect(w.applyToolToTiles('civ_world_tree_sanctum', [{ x: 28, y: 41 }]).appliedCount).toBe(1);
 
     // Civ 2: allied commuter city with surplus workforce + road & ferry connection
-    setStruct(w, 40, 42, 'town_hall', 2, 5);
+    setStruct(w, 40, 42, 'town_hall', 2, 3);
     w.civs[1].capital = { x: 40, y: 42 };
     w.civs[1].cities = [{ x: 40, y: 42 }];
     for (let x = 35; x < 40; x++) placeCompletedRoad(w, [{ x, y: 42 }], 2, 'street', true);
-    setStruct(w, 39, 41, 'power_plant', 2, 5);
-    setStruct(w, 38, 41, 'aqueduct', 2, 5);
-    setStruct(w, 36, 41, 'apartment', 2, 5);
-    setStruct(w, 37, 41, 'apartment', 2, 5);
-    setStruct(w, 35, 41, 'farm', 2, 5);
+    setStruct(w, 39, 41, 'power_plant', 2, 3);
+    setStruct(w, 38, 41, 'aqueduct', 2, 3);
+    setStruct(w, 36, 41, 'apartment', 2, 3);
+    setStruct(w, 37, 41, 'apartment', 2, 3);
+    setStruct(w, 35, 41, 'farm', 2, 3);
     placeCompletedRoad(
       w,
       [

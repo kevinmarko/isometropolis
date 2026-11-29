@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+// @ts-ignore vite ?raw import (no vite/client types in this tsconfig)
+import indexHtml from '../../index.html?raw';
 import { WorldState } from '../sim/engine.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
 import { BRIDGE_KIND_DEFS } from '../sim/constants.ts';
@@ -103,10 +103,18 @@ describe('Milestone 3 — SimCity 3000 Road Planner, Bridges & Tunnels', () => {
     expect(world.tiles[18][18].bridgeKind).toBe('wooden_trestle');
     expect(isNavigableWater(world.tiles[18][18])).toBe(false);
 
-    world.applyCorridorPlan(plan, { bridgeKind: 'suspension', tool: 'civ_road' });
-    expect(world.tiles[18][18].bridgeKind).toBe('suspension');
+    // Re-dragging over a finished bridge keeps it, so the suspension deck goes on a second, untouched channel.
+    for (let x = 15; x <= 22; x++) {
+      const t = world.tiles[21][x];
+      t.structure = 'none';
+      t.terrain = x >= 17 && x <= 20 ? 'water' : 'grass';
+      t.elevation = x >= 17 && x <= 20 ? 0 : 1;
+    }
+    const plan2 = world.planCorridor({ tool: 'civ_road', start: { x: 15, y: 21 }, end: { x: 22, y: 21 } });
+    world.applyCorridorPlan(plan2, { bridgeKind: 'suspension', tool: 'civ_road' });
+    expect(world.tiles[21][18].bridgeKind).toBe('suspension');
     expect(BRIDGE_KIND_DEFS.suspension.shipClearance).toBe('all');
-    expect(isNavigableWater(world.tiles[18][18])).toBe(true);
+    expect(isNavigableWater(world.tiles[21][18])).toBe(true);
   });
 });
 
@@ -230,19 +238,29 @@ describe('Mountain tunnels', () => {
     expect(world2.tiles[25][23].isTunnel).toBeFalsy();
   });
 
-  it('bulldozing any tile of a bore removes the whole bore, portals included', () => {
+  it('bulldozing a bore tile leaves no mouthless tube: each surviving piece is mouthed at both ends', () => {
     const world = freshWorld();
-    ridgeRow(world, 25, 20, 27, 22, 24);
-    const plan = world.planCorridor({ tool: 'civ_road', start: { x: 20, y: 25 }, end: { x: 27, y: 25 } });
+    ridgeRow(world, 25, 18, 29, 21, 26); // a 6-tile mountain: portals at 20 and 27, interior 21..26
+    const plan = world.planCorridor({ tool: 'civ_road', start: { x: 18, y: 25 }, end: { x: 29, y: 25 } });
     world.applyCorridorPlan(plan, { approveTunnel: true, tool: 'civ_road' });
     world.applyToolToTiles('smite_clear', [{ x: 23, y: 25 }]);
-    for (let x = 21; x <= 25; x++) {
-      expect(world.tiles[25][x].tunnelTube).toBeUndefined();
-      expect(world.tiles[25][x].structure).toBe('none');
+    expect(world.tiles[25][23].tunnelTube).toBeUndefined();
+    // Every remaining run of tube tiles starts and ends with a portal, and has none inside.
+    const tubeXs = [];
+    for (let x = 18; x <= 29; x++) if (world.tiles[25][x].tunnelTube) tubeXs.push(x);
+    const runs: number[][] = [];
+    for (const x of tubeXs) {
+      const last = runs[runs.length - 1];
+      if (last && last[last.length - 1] === x - 1) last.push(x);
+      else runs.push([x]);
     }
-    // Approach roads outside the bore are left alone.
-    expect(world.tiles[25][20].structure).toBe('road');
-    expect(world.tiles[25][26].structure).toBe('road');
+    expect(runs.length).toBeGreaterThan(0);
+    for (const run of runs) {
+      run.forEach((x, i) => {
+        const isEnd = i === 0 || i === run.length - 1;
+        expect(Boolean(world.tiles[25][x].tunnelTube?.isPortal)).toBe(isEnd);
+      });
+    }
   });
 
   it('re-laying road over a bore keeps it a tunnel', () => {
@@ -287,7 +305,7 @@ describe('Mountain tunnels', () => {
   it('build-confirmation dialogs do not light-dismiss on the click that opens them', () => {
     // The tunnel and bridge dialogs open from the drag's pointerup. With closedby="any" the browser's trailing click
     // from that same release counted as a click outside and closed them at once (returnValue ''): nothing was built.
-    const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf8');
+    const html = indexHtml as string;
     for (const id of ['tunnel-confirm-dialog', 'bridge-picker-dialog']) {
       const tag = html.match(new RegExp(`<dialog id="${id}"[^>]*>`))?.[0] ?? '';
       expect(tag).toContain('closedby="closerequest"');

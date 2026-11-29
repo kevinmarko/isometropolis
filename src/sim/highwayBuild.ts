@@ -13,7 +13,8 @@
  * The AI planner (`aiBuildElevatedHighway`) lays a straight "bypass" over roads and open land near its busiest
  * streets, with four ramps (two per end). It never routes a deck over a building.
  */
-import { STRUCTURE_DEFS, getEffectiveRoadStyle } from './constants.ts';
+import { STRUCTURE_DEFS, getEffectiveRoadStyle, eraWeight, isMegaWonder } from './constants.ts';
+import { excavateRuinsTile } from './tourism.ts';
 import type { CardinalDir8, Civilization, Coord, EraId, Tile, WorldContext } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
 
@@ -35,8 +36,30 @@ export function partnerOffsetFor(dir: CardinalDir8): Coord {
 }
 
 /**
+ * Whether an elevated viaduct deck (El-Hwy or El-Rail) can be stamped onto `t` by `civId`:
+ * blocks lava, deep water, mountains (`elevation >= 3`), rival territory, historic lots, protected
+ * capitals/wonders/MegaWonders, and interchange cells (preserving `interchangeId` when dragging across).
+ */
+export function canStampElevatedDeckTile(t: Tile | undefined, civId: number): boolean {
+  if (!t || t.terrain === 'lava' || t.terrain === 'deep_water') return false;
+  if (t.elevation >= 3) return false;
+  if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
+  if (t.historic) return false;
+  if (
+    t.structure === 'town_hall' ||
+    t.structure === 'wonder' ||
+    isMegaWonder(t.structure) ||
+    t.structure === 'highway_interchange' ||
+    t.elevatedDeck?.interchangeId !== undefined
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Stamp one El-Hwy cross-section: the spine deck at (x, y) heading `dir`, and its opposite-direction partner.
- * Returns how many deck tiles were written (0..2). Lava is skipped; forest under an empty tile is cleared.
+ * Returns how many deck tiles were written (0..2). Blocked tiles are skipped; forest under an empty tile is cleared.
  */
 export function stampElevatedHighwayPair(
   tiles: Tile[][],
@@ -56,11 +79,15 @@ export function stampElevatedHighwayPair(
   ];
   for (const [lx, ly, ldir, lpOff] of lanes) {
     const t = tiles[ly]?.[lx];
-    if (!t || t.terrain === 'lava') continue;
-    if (t.terrain === 'forest' && t.structure === 'none') t.terrain = 'grass';
-    t.ownerCivId = civId;
-    t.elevatedDeck = { kind: 'highway', roadDir: ldir, partnerOffset: lpOff };
-    markDirty?.(t.x, t.y);
+    if (!canStampElevatedDeckTile(t, civId)) continue;
+    if (t!.terrain === 'forest' && t!.structure === 'none') {
+      t!.terrain = 'grass';
+      t!.resourceNode = 'none';
+      t!.resourceAmount = 0;
+    }
+    t!.ownerCivId = civId;
+    t!.elevatedDeck = { kind: 'highway', roadDir: ldir, partnerOffset: lpOff };
+    markDirty?.(t!.x, t!.y);
     applied++;
   }
   return applied;
@@ -72,24 +99,121 @@ export function stampHighwayRamp(
   connectDir: CardinalDir8,
   civId: number,
   era: EraId,
-  markDirty?: (x: number, y: number) => void
+  markDirty?: (x: number, y: number) => void,
+  ctx?: WorldContext
 ): void {
+  if (t.structure === 'ruins' && !t.excavated && ctx) {
+    const civ = ctx.getCiv(civId);
+    if (civ) excavateRuinsTile(ctx, civ, t);
+  }
   if (t.terrain === 'forest') t.terrain = 'grass';
   const def = STRUCTURE_DEFS.highway_ramp;
   t.ownerCivId = civId;
   t.structure = 'highway_ramp';
   t.structureEra = era;
   t.level = 1;
-  t.maxHp = Math.round(def.maxHp * (1 + (era - 1) * 0.35));
+  t.maxHp = Math.round(def.maxHp * (1 + (eraWeight(era) - 1) * 0.35));
   t.hp = t.maxHp;
   t.buildProgress = 100;
   t.zone = 'none';
   t.resourceNode = 'none';
   t.resourceAmount = 0;
+  t.ruinArtifactSeed = undefined;
   t.multiTileOrigin = null;
   t.multiTileSize = null;
   t.elevatedDeck = { kind: 'highway', isRamp: true, rampConnectDir: connectDir };
   markDirty?.(t.x, t.y);
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Player ramps: face the deck they sit next to                                                 */
+/* ------------------------------------------------------------------------------------------ */
+
+const CARDINALS: readonly CardinalDir8[] = [0, 2, 4, 6];
+
+/** A deck a ramp can climb onto: an elevated-highway lane (not another ramp) or an interchange. */
+function isRampTarget(t: Tile | undefined): boolean {
+  if (!t) return false;
+  if (t.structure === 'highway_interchange') return true;
+  return t.elevatedDeck?.kind === 'highway' && !t.elevatedDeck.isRamp && t.structure !== 'highway_ramp';
+}
+
+function isStreetEnd(t: Tile | undefined): boolean {
+  return (
+    !!t &&
+    !t.elevatedDeck &&
+    (t.structure === 'road' || t.structure === 'roundabout' || t.structure === 'pedestrian_street' || t.structure === 'toll_booth')
+  );
+}
+
+/**
+ * Which way a ramp at (x, y) should climb: towards the adjacent elevated-highway deck. A lane the ramp meets end-on
+ * (the lane runs along the ramp's axis, so the ramp continues it) beats one it meets side-on; a street under the low
+ * end breaks ties, then `preferred` (the rotation the player picked). Null when no deck touches the tile.
+ */
+export function chooseRampConnectDir(tiles: Tile[][], x: number, y: number, preferred?: CardinalDir8): CardinalDir8 | null {
+  let best: CardinalDir8 | null = null;
+  let bestScore = -Infinity;
+  for (const d of CARDINALS) {
+    const [vx, vy] = DIR8_VEC[d];
+    const n = tiles[y + vy]?.[x + vx];
+    if (!isRampTarget(n)) continue;
+    let score = 10;
+    const laneDir = n!.elevatedDeck?.roadDir;
+    if (n!.structure === 'highway_interchange' || (laneDir !== undefined && laneDir % 4 === d % 4)) score += 5;
+    if (isStreetEnd(tiles[y - vy]?.[x - vx])) score += 2;
+    if (d === preferred) score += 0.5;
+    if (score > bestScore) {
+      bestScore = score;
+      best = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * The tile for the second ramp a lane pair needs: each deck lane is one-way, so a ramp that meets one lane end-on
+ * gets a twin beside it at the partner lane's end (same climb direction). Null when the ramp is not at a lane end,
+ * the partner lane is missing, or the partner already has a ramp.
+ */
+export function twinRampSite(tiles: Tile[][], x: number, y: number, connectDir: CardinalDir8): Coord | null {
+  const [vx, vy] = DIR8_VEC[connectDir];
+  const lane = tiles[y + vy]?.[x + vx];
+  const d = lane?.elevatedDeck;
+  if (!lane || d?.kind !== 'highway' || d.isRamp || !d.partnerOffset || d.roadDir === undefined) return null;
+  if (d.roadDir % 4 !== connectDir % 4) return null;
+  const p = d.partnerOffset;
+  const partner = tiles[lane.y + p.y]?.[lane.x + p.x];
+  if (!isRampTarget(partner)) return null;
+  const site = tiles[y + p.y]?.[x + p.x];
+  if (!site || site.structure === 'highway_ramp') return null;
+  return { x: site.x, y: site.y };
+}
+
+/**
+ * After new deck is laid, re-aim any neighbouring ramp that does not climb onto a deck (one built before the
+ * highway reached it, or aimed the wrong way), so ramp and deck meet.
+ */
+export function reaimRampsBeside(tiles: Tile[][], deckTiles: Iterable<Coord>, markDirty?: (x: number, y: number) => void): number {
+  let n = 0;
+  for (const c of deckTiles) {
+    for (const d of CARDINALS) {
+      const [vx, vy] = DIR8_VEC[d];
+      const r = tiles[c.y + vy]?.[c.x + vx];
+      if (!r || r.structure !== 'highway_ramp' || r.elevatedDeck?.kind !== 'highway') continue;
+      const cur = r.elevatedDeck.rampConnectDir;
+      if (cur !== undefined) {
+        const [cx, cy] = DIR8_VEC[cur];
+        if (isRampTarget(tiles[r.y + cy]?.[r.x + cx])) continue;
+      }
+      const next = chooseRampConnectDir(tiles, r.x, r.y);
+      if (next === null || next === cur) continue;
+      r.elevatedDeck = { ...r.elevatedDeck, isRamp: true, rampConnectDir: next };
+      markDirty?.(r.x, r.y);
+      n++;
+    }
+  }
+  return n;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -109,9 +233,9 @@ export const AI_HIGHWAY_CFG = {
   linkDist: 6,
   /** A road tile counts as congested at this trafficLoad (0..100). */
   congestedLoad: 55,
-  /** Congested road tiles needed before an Age III civ bothers (Age IV+ always builds one). */
+  /** Congested road tiles needed before an Age II civ bothers (Age III+ always builds one). */
   congestedTiles: 3,
-  minEra: 3,
+  minEra: 2,
   minPopulation: 40,
   /** Run the (relatively costly) search every N AI ticks. */
   everyTicks: 12,
@@ -544,16 +668,16 @@ export function countCongestedRoads(tiles: Tile[][], civId: number): number {
 const BYPASS_RETRY_AT = new WeakMap<Civilization, number>();
 
 /**
- * AI step: an Age III+ city of 40+ with congested streets (or any Age IV+ city) lays one elevated bypass per Age
- * from III (max 1 at Age III, 2 from Age IV). Computer-run civs only: the player's own roads are never touched.
+ * AI step: an Age II+ city of 40+ with congested streets (or any Age III+ city) lays one elevated bypass,
+ * at most 1 at Age II and 2 from Age III. Computer-run civs only: the player's own roads are never touched.
  * Returns true when a bypass was built.
  */
 export function aiBuildElevatedHighway(ctx: WorldContext, civ: Civilization): boolean {
   if (civ.id === ctx.chosenCivId || !civ.isAlive) return false;
   if (civ.era < AI_HIGHWAY_CFG.minEra || civ.population < AI_HIGHWAY_CFG.minPopulation) return false;
-  const maxBypasses = civ.era >= 4 ? 2 : 1;
+  const maxBypasses = civ.era >= 3 ? 2 : 1;
   if (countCivRamps(ctx.tiles, civ.id) >= maxBypasses * 4) return false;
-  if (civ.era < 4 && countCongestedRoads(ctx.tiles, civ.id) < AI_HIGHWAY_CFG.congestedTiles) return false;
+  if (civ.era <= 2 && countCongestedRoads(ctx.tiles, civ.id) < AI_HIGHWAY_CFG.congestedTiles) return false;
 
   // Longest bypass the treasury can pay for
   let affordable = 0;
@@ -605,6 +729,10 @@ export interface InterchangeSite {
   /** Flyover axis: 'NS' (roadDir 4) or 'EW' (roadDir 2). */
   axis: 'NS' | 'EW';
   score: number;
+  /** Footprint side, 4 (cloverleaf, the default) or 3 (T). */
+  size?: 3 | 4;
+  /** Set for an interchange joining ground expressways (see ElevatedDeckState.atGrade). */
+  atGrade?: { x: number; y: number; stem?: 1 | -1 };
 }
 
 /** Cost of a 4x4 interchange, the player's rule: base price x (1 + (cells - 1) x 0.6) = x10. */
@@ -675,7 +803,7 @@ export function findInterchangeSite(tiles: Tile[][], civId: number): Interchange
   return best;
 }
 
-/** Stamp a finished 4x4 cloverleaf (same records as the player's decree and the showcase). */
+/** Stamp a finished interchange, 4x4 cloverleaf unless `site.size` says 3 (same records as the player's decree). */
 export function stampInterchange(
   tiles: Tile[][],
   site: InterchangeSite,
@@ -685,9 +813,10 @@ export function stampInterchange(
 ): void {
   const def = STRUCTURE_DEFS.highway_interchange;
   const id = site.oy * MAP_SIZE + site.ox;
-  const hp = Math.round(def.maxHp * (1 + (era - 1) * 0.35) * (1 + 15 * 0.35));
-  for (let dy = 0; dy < 4; dy++) {
-    for (let dx = 0; dx < 4; dx++) {
+  const sz = site.size ?? 4;
+  const hp = Math.round(def.maxHp * (1 + (eraWeight(era) - 1) * 0.35) * (1 + (sz * sz - 1) * 0.35));
+  for (let dy = 0; dy < sz; dy++) {
+    for (let dx = 0; dx < sz; dx++) {
       const c = tiles[site.oy + dy][site.ox + dx];
       if (c.terrain === 'forest') c.terrain = 'grass';
       c.ownerCivId = civId;
@@ -701,8 +830,9 @@ export function stampInterchange(
       c.resourceNode = 'none';
       c.resourceAmount = 0;
       c.multiTileOrigin = { x: site.ox, y: site.oy };
-      c.multiTileSize = { w: 4, h: 4 };
+      c.multiTileSize = { w: sz, h: sz };
       c.elevatedDeck = { kind: 'highway', interchangeId: id, roadDir: site.axis === 'NS' ? 4 : 2 };
+      if (site.atGrade) c.elevatedDeck.atGrade = { ...site.atGrade };
       markDirty?.(c.x, c.y);
     }
   }
@@ -720,11 +850,11 @@ export function countCivInterchanges(tiles: Tile[][], civId: number): number {
 }
 
 /**
- * AI step: from Age IV, one cloverleaf per bypass where it crosses a street, so traffic can change between the
+ * AI step: from Age III, one cloverleaf per bypass where it crosses a street, so traffic can change between the
  * motorway and the street grid mid-span instead of only at the ramps. Computer-run civs only.
  */
 export function aiBuildInterchange(ctx: WorldContext, civ: Civilization): boolean {
-  if (civ.id === ctx.chosenCivId || !civ.isAlive || civ.era < 4) return false;
+  if (civ.id === ctx.chosenCivId || !civ.isAlive || civ.era <= 2) return false;
   const bypasses = Math.floor(countCivRamps(ctx.tiles, civ.id) / 4);
   if (bypasses === 0 || countCivInterchanges(ctx.tiles, civ.id) >= bypasses) return false;
   const cost = aiInterchangeCost();

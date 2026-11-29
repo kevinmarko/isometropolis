@@ -62,6 +62,8 @@ export interface BridgeSpanInfo {
   startCoord: { x: number; y: number };
   endCoord: { x: number; y: number };
   towerIndices: number[];
+  /** Set when this tile is the bend of an L bridge: the two same-bridge neighbour directions it joins (N=0, E=2, S=4, W=6). */
+  cornerArms?: [CardinalDir8, CardinalDir8];
 }
 
 export interface CloverleafPaths {
@@ -74,6 +76,25 @@ export interface CloverleafPaths {
   lowerDeck: Vec3[];
   loops: Vec3[][];
   slipConnectors: Vec3[][];
+  /** Built for ground expressways (ElevatedDeckState.atGrade): single-carriageway flyover centred on the junction. */
+  atGrade: boolean;
+  /** Geometry centre (the junction tile's centre when atGrade, else the footprint's). */
+  centre: { x: number; z: number };
+  /** Normalized [u0, u1] intervals along upperDeck where right (+hw, local -x) barrier opens for ramp merges. */
+  upperOpenRight?: Array<[number, number]>;
+  /** Normalized [u0, u1] intervals along upperDeck where left (-hw, local +x) barrier opens for ramp merges. */
+  upperOpenLeft?: Array<[number, number]>;
+  /** Normalized [u0, u1] intervals along lowerDeck where +offset (local +z) curb opens for loop merges. */
+  lowerOpenPos?: Array<[number, number]>;
+  /** Normalized [u0, u1] intervals along lowerDeck where -offset (local -z) curb opens for loop merges. */
+  lowerOpenNeg?: Array<[number, number]>;
+  /** Exact world [x, z] centres of the cloverleaf loop eyes for landscaping. */
+  loopEyes?: Array<[number, number]>;
+  /** Clear radius inside each loop eye. */
+  loopEyeRadius?: number;
+  /** Whether lowerDeck ends inside the interchange on its start/end sides (no connecting street outside). */
+  lowerCapStart?: boolean;
+  lowerCapEnd?: boolean;
 }
 
 export interface RoadWidthSpec {
@@ -158,28 +179,153 @@ function isSurfaceRoadLike(t: Tile | undefined): boolean {
   return CORE_ROAD_STRUCTURES.has(t.structure);
 }
 
-function isInterchangeCrossConnected(nt: Tile, nx: number, ny: number, fromDirFromSelf: 1 | 2 | 4 | 8): boolean {
+interface InterchangeCrossSpec {
+  /** World Y (when upperNS) or world X (when !upperNS) centreline of the lower cross road. */
+  crossCenter: number;
+  /** Row indices (when upperNS) or column indices (when !upperNS) that connect to external streets. */
+  connectIndices: number[];
+  /** Whether a road connects on the negative local-X flank (West when upperNS, North when !upperNS). */
+  hasNeg: boolean;
+  /** Whether a road connects on the positive local-X flank (East when upperNS, South when !upperNS). */
+  hasPos: boolean;
+  /** Stem side (+1 or -1 in local X) for 3x3 T-interchanges. */
+  stemSign: 1 | -1;
+}
+
+function resolveInterchangeCrossSpec(
+  tiles: Tile[][],
+  nt: Tile,
+  ox: number,
+  oy: number,
+  w: number,
+  h: number,
+  upperNS: boolean,
+  dir: CardinalDir8
+): InterchangeCrossSpec {
+  const isCrossNeighbor = (fx: number, fy: number, bitTowardInterchange: 1 | 2 | 4 | 8): boolean => {
+    const f = tiles[fy]?.[fx];
+    if (!f || f.structure === 'highway_interchange') return false;
+    return isSurfaceRoadLike(f) || isRampConnectedFromDir(f, bitTowardInterchange);
+  };
+  const isInlineApproach = (fx: number, fy: number, stepOutX: number, stepOutY: number, axisNS: boolean): boolean => {
+    const f = tiles[fy]?.[fx];
+    if (!f || !isSurfaceRoadLike(f)) return false;
+    const beyond = tiles[fy + stepOutY]?.[fx + stepOutX];
+    if (beyond && isSurfaceRoadLike(beyond)) return true;
+    if (f.roadDir !== undefined) {
+      return axisNS ? f.roadDir === 0 || f.roadDir === 4 : f.roadDir === 2 || f.roadDir === 6;
+    }
+    return false;
+  };
+
+  if (w >= 4 && h >= 4) {
+    const baseIdx = upperNS ? oy : ox;
+    const i0 = baseIdx + 1;
+    const i1 = baseIdx + 2;
+    const negBit: 1 | 2 | 4 | 8 = upperNS ? 2 : 4;
+    const posBit: 1 | 2 | 4 | 8 = upperNS ? 8 : 1;
+
+    const evalIdx = (idx: number) => {
+      const nCoord: [number, number] = upperNS ? [ox - 1, idx] : [idx, oy - 1];
+      const pCoord: [number, number] = upperNS ? [ox + w, idx] : [idx, oy + h];
+      const negHas = isCrossNeighbor(nCoord[0], nCoord[1], negBit);
+      const posHas = isCrossNeighbor(pCoord[0], pCoord[1], posBit);
+      const negInline =
+        negHas && isInlineApproach(nCoord[0], nCoord[1], upperNS ? -1 : 0, upperNS ? 0 : -1, !upperNS);
+      const posInline =
+        posHas && isInlineApproach(pCoord[0], pCoord[1], upperNS ? 1 : 0, upperNS ? 0 : 1, !upperNS);
+      const score = (negHas ? 2 : 0) + (posHas ? 2 : 0) + (negInline ? 3 : 0) + (posInline ? 3 : 0);
+      return { negHas, posHas, negInline, posInline, score };
+    };
+
+    const e0 = evalIdx(i0);
+    const e1 = evalIdx(i1);
+    const dualCross = (e0.negInline && e1.negInline) || (e0.posInline && e1.posInline);
+    if (dualCross) {
+      return {
+        crossCenter: baseIdx + 2.0,
+        connectIndices: [i0, i1],
+        hasNeg: e0.negHas || e1.negHas,
+        hasPos: e0.posHas || e1.posHas,
+        stemSign: 1,
+      };
+    }
+    if (e0.score === 0 && e1.score === 0) {
+      return {
+        crossCenter: baseIdx + 2.0,
+        connectIndices: [],
+        hasNeg: false,
+        hasPos: false,
+        stemSign: 1,
+      };
+    }
+    const win = e1.score > e0.score ? 1 : 0;
+    const winIdx = win === 0 ? i0 : i1;
+    const ew = win === 0 ? e0 : e1;
+    return {
+      crossCenter: winIdx + 0.5,
+      connectIndices: [winIdx],
+      hasNeg: ew.negHas,
+      hasPos: ew.posHas,
+      stemSign: 1,
+    };
+  }
+
+  // 3x3 T-interchange (non-atGrade)
+  const midIdx = (upperNS ? oy : ox) + Math.floor((upperNS ? h : w) / 2);
+  const negBit: 1 | 2 | 4 | 8 = upperNS ? 2 : 4;
+  const posBit: 1 | 2 | 4 | 8 = upperNS ? 8 : 1;
+  const nCoord: [number, number] = upperNS ? [ox - 1, midIdx] : [midIdx, oy - 1];
+  const pCoord: [number, number] = upperNS ? [ox + w, midIdx] : [midIdx, oy + h];
+  const negHas = isCrossNeighbor(nCoord[0], nCoord[1], negBit);
+  const posHas = isCrossNeighbor(pCoord[0], pCoord[1], posBit);
+  let stemSign: 1 | -1 = dir === 0 || dir === 6 ? -1 : 1;
+  if (posHas && !negHas) stemSign = 1;
+  else if (negHas && !posHas) stemSign = -1;
+  void nt;
+  return {
+    crossCenter: midIdx + 0.5,
+    connectIndices: [midIdx],
+    hasNeg: stemSign === -1 && negHas,
+    hasPos: stemSign === 1 && posHas,
+    stemSign,
+  };
+}
+
+function isInterchangeCrossConnected(
+  tiles: Tile[][],
+  nt: Tile,
+  nx: number,
+  ny: number,
+  fromDirFromSelf: 1 | 2 | 4 | 8
+): boolean {
   if (nt.structure !== 'highway_interchange') return false;
   const ox = nt.multiTileOrigin?.x ?? nx;
   const oy = nt.multiTileOrigin?.y ?? ny;
   const sz = getMultiTileSize(nt);
-  const dir = nt.elevatedDeck?.roadDir ?? nt.roadDir ?? 4;
+  const dir = (nt.elevatedDeck?.roadDir ?? nt.roadDir ?? 4) as CardinalDir8;
   const upperNS = dir === 0 || dir === 4;
+  const ag = nt.elevatedDeck?.atGrade;
+  if (ag) {
+    // Ground-expressway interchange: both roads leave it on the junction's row and column; a T has no arm on the
+    // side away from its joining road. `side` is the interchange's side facing the approaching tile.
+    const ns = fromDirFromSelf === 1 || fromDirFromSelf === 4;
+    if (ns ? nx !== ag.x : ny !== ag.y) return false;
+    if (ns === upperNS || ag.stem === undefined) return true;
+    const side = fromDirFromSelf === 1 ? 4 : fromDirFromSelf === 4 ? 0 : fromDirFromSelf === 2 ? 6 : 2;
+    const stemWorld = upperNS ? (ag.stem > 0 ? 2 : 6) : ag.stem > 0 ? 4 : 0;
+    return side === stemWorld;
+  }
+  const spec = resolveInterchangeCrossSpec(tiles, nt, ox, oy, sz.w, sz.h, upperNS, dir);
   if (upperNS) {
-    // Lower cross road runs E-W through middle row(s)
-    if (fromDirFromSelf === 2 || fromDirFromSelf === 8) {
-      const midLo = oy + Math.floor((sz.h - 1) / 2);
-      const midHi = oy + Math.floor(sz.h / 2);
-      return ny >= midLo && ny <= midHi;
-    }
+    // Self is West of interchange (fromDirFromSelf === 2 -> East) or East of interchange (fromDirFromSelf === 8 -> West)
+    if (fromDirFromSelf === 2) return spec.hasNeg && spec.connectIndices.includes(ny);
+    if (fromDirFromSelf === 8) return spec.hasPos && spec.connectIndices.includes(ny);
     return false;
   }
-  // Lower cross road runs N-S through middle col(s)
-  if (fromDirFromSelf === 1 || fromDirFromSelf === 4) {
-    const midLo = ox + Math.floor((sz.w - 1) / 2);
-    const midHi = ox + Math.floor(sz.w / 2);
-    return nx >= midLo && nx <= midHi;
-  }
+  // Self is North of interchange (fromDirFromSelf === 4 -> South) or South of interchange (fromDirFromSelf === 1 -> North)
+  if (fromDirFromSelf === 4) return spec.hasNeg && spec.connectIndices.includes(nx);
+  if (fromDirFromSelf === 1) return spec.hasPos && spec.connectIndices.includes(nx);
   return false;
 }
 
@@ -250,6 +396,8 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
   ];
 
   let orthoMask = 0;
+  let coreRoadMask = 0;
+  let frontageMask = 0;
   let railMask = 0;
   let canalMask = 0;
   let deckMask = 0;
@@ -275,16 +423,16 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
             isHighConn ||
             isSurfaceRoadLike(nt) ||
             isRampConnectedFromDir(nt, bit) ||
-            isInterchangeCrossConnected(nt, nx, ny, bit);
+            isInterchangeCrossConnected(tiles, nt, nx, ny, bit);
           if (roadConn) orthoMask |= bit;
         }
       } else {
         const roadConn =
           isSurfaceRoadLike(nt) ||
           isRampConnectedFromDir(nt, bit) ||
-          isInterchangeCrossConnected(nt, nx, ny, bit) ||
-          FRONTAGE_STRUCTURES.has(nt.structure);
-        if (roadConn) orthoMask |= bit;
+          isInterchangeCrossConnected(tiles, nt, nx, ny, bit);
+        if (roadConn) coreRoadMask |= bit;
+        else if (FRONTAGE_STRUCTURES.has(nt.structure)) frontageMask |= bit;
       }
     }
 
@@ -323,6 +471,27 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
         nt.structure === 'rail_track' ||
         nt.structure === 'transit_portal';
       if (nDeck) deckMask |= bit;
+    }
+  }
+
+  if (!selfTunnelInterior && !selfIsRamp) {
+    orthoMask = coreRoadMask;
+    // Only extend a road stub into a frontage building (dock, ferry pier, station, depot) when the road
+    // genuinely terminates into it — never sprout side-arms across sidewalks on passing through-streets.
+    if (frontageMask !== 0) {
+      if (coreRoadMask === 0) {
+        for (const bit of [1, 2, 4, 8] as const) {
+          if ((frontageMask & bit) !== 0) {
+            orthoMask = bit;
+            break;
+          }
+        }
+      } else if (popcount4(coreRoadMask) === 1) {
+        const oppBit = coreRoadMask === 1 ? 4 : coreRoadMask === 2 ? 8 : coreRoadMask === 4 ? 1 : 2;
+        if ((frontageMask & oppBit) !== 0) {
+          orthoMask |= oppBit;
+        }
+      }
     }
   }
 
@@ -630,6 +799,21 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
     afterTile = tiles[yMax + 1]?.[tx];
   }
 
+  // Why: the axis above comes from run lengths, so an L bridge's bend tile gets the long leg's axis and the short
+  // leg looks unattached. A tile joined to exactly one bridge neighbour on each axis is a corner, whatever the lengths.
+  let cornerArms: [CardinalDir8, CardinalDir8] | undefined;
+  {
+    const ns: CardinalDir8[] = [];
+    const ew: CardinalDir8[] = [];
+    if (matches(tiles[ty - 1]?.[tx])) ns.push(0);
+    if (matches(tiles[ty + 1]?.[tx])) ns.push(4);
+    if (matches(tiles[ty]?.[tx + 1])) ew.push(2);
+    if (matches(tiles[ty]?.[tx - 1])) ew.push(6);
+    // A filled inside diagonal means a wide deck's edge/end tile, not a bend.
+    const diag = tiles[ty + (ns[0] === 0 ? -1 : 1)]?.[tx + (ew[0] === 2 ? 1 : -1)];
+    if (ns.length === 1 && ew.length === 1 && !matches(diag)) cornerArms = [ns[0], ew[0]];
+  }
+
   const isStartShore = Boolean(beforeTile && !isWaterTile(beforeTile));
   const isEndShore = Boolean(afterTile && !isWaterTile(afterTile));
   const startDirToBefore: CardinalDir8 = axis === 'EW' ? 6 : 0;
@@ -673,6 +857,7 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
     startCoord,
     endCoord,
     towerIndices,
+    cornerArms,
   };
 }
 
@@ -1104,6 +1289,11 @@ function catmullRom2D(pts: Array<[number, number]>, samplesPerSeg: number): Arra
   return out;
 }
 
+/** Expressway overpass (a ground expressway tile with hasOverpass): how far its deck rises over the cross road. */
+export const OVERPASS_LIFT = 0.34;
+/** The deck comes back to grade over this much of each approach tile. */
+export const OVERPASS_RAMP = 0.9;
+
 export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: Tile[][]): CloverleafPaths {
   const ox = tile.multiTileOrigin?.x ?? tile.x;
   const oy = tile.multiTileOrigin?.y ?? tile.y;
@@ -1113,10 +1303,12 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
   const baseY = tileBaseY(tile);
   const upperY = baseY + HIGHWAY_DECK_H;
   const lowerY = baseY + ROAD_LIFT;
-  const dir = tile.elevatedDeck?.roadDir ?? tile.roadDir ?? 4;
+  const dir = (tile.elevatedDeck?.roadDir ?? tile.roadDir ?? 4) as CardinalDir8;
   const upperNS = dir === 0 || dir === 4;
-  const cx = ox + w * 0.5;
-  const cz = oy + h * 0.5;
+  const ag = tile.elevatedDeck?.atGrade;
+  const crossSpec = ag ? null : resolveInterchangeCrossSpec(tiles, tile, ox, oy, w, h, upperNS, dir);
+  const cx = ag ? ag.x + 0.5 : upperNS ? ox + w * 0.5 : crossSpec!.crossCenter;
+  const cz = ag ? ag.y + 0.5 : upperNS ? crossSpec!.crossCenter : oy + h * 0.5;
 
   const toWorld = (lx: number, lz: number): [number, number] =>
     upperNS ? [cx + lx, cz + lz] : [cx - lz, cz + lx];
@@ -1124,147 +1316,407 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
   // Upper flyover along local Z; lower cross along local X
   const upperDeck: Vec3[] = [];
   const lowerDeck: Vec3[] = [];
-  const deckSteps = 8;
-  for (let i = 0; i <= deckSteps; i++) {
-    const u = -1 + (2 * i) / deckSteps;
-    const [ux, uz] = toWorld(0, u * (h * 0.5));
-    upperDeck.push([ux, upperY, uz]);
-    const [lx, lz] = toWorld(u * (w * 0.5), 0);
-    lowerDeck.push([lx, lowerY, lz]);
-  }
-
   const loops: Vec3[][] = [];
   const slipConnectors: Vec3[][] = [];
+  const upperOpenRight: Array<[number, number]> = [];
+  const upperOpenLeft: Array<[number, number]> = [];
+  const lowerOpenPos: Array<[number, number]> = [];
+  const lowerOpenNeg: Array<[number, number]> = [];
+  const loopEyes: Array<[number, number]> = [];
+  let loopEyeRadius = 0.095;
+  let lowerCapStart = false;
+  let lowerCapEnd = false;
+
+  const [x0Extent, x1Extent] = upperNS ? [ox - cx, ox + w - cx] : [oy - cz, oy + h - cz];
+  const [z0Extent, z1Extent] = upperNS ? [oy - cz, oy + h - cz] : [cx - ox - w, cx - ox];
+  let lxStart = x0Extent;
+  let lxEnd = x1Extent;
+
+  if (ag) {
+    // Footprint extent in local coords: the junction need not sit in the middle of a 4x4
+    const PLATEAU = 0.5;
+    const RAMP = Math.max(0.01, Math.min(-z0Extent, z1Extent) - PLATEAU);
+    const elevatedPast = (lz: number): boolean => {
+      const [wx, wz] = toWorld(0, lz);
+      const nt = tiles[Math.floor(wz)]?.[Math.floor(wx)];
+      return Boolean(nt && (nt.structure === 'highway_ramp' || (nt.elevatedDeck?.kind === 'highway' && nt.structure !== 'highway_interchange')));
+    };
+    const keepUp = [elevatedPast(z0Extent - 0.5), elevatedPast(z1Extent + 0.5)];
+    // 8 samples a tile, so the junction centre, plateau ends and ramp feet fall on samples
+    const steps = Math.max(2, Math.round((z1Extent - z0Extent) * 8));
+    for (let i = 0; i <= steps; i++) {
+      const lz = z0Extent + ((z1Extent - z0Extent) * i) / steps;
+      const fall = keepUp[lz < 0 ? 0 : 1] ? 0 : smoothstep01((Math.abs(lz) - PLATEAU) / RAMP);
+      const [ux, uz] = toWorld(0, lz);
+      upperDeck.push([ux, upperY + (lowerY - upperY) * fall, uz]);
+    }
+    // The lower road crosses the whole footprint (X), or only comes in from the joining side to just under the
+    // flyover (T)
+    const stem = ag.stem;
+    lxStart = stem === 1 ? 0.2 : x0Extent;
+    lxEnd = stem === -1 ? -0.2 : x1Extent;
+    lowerCapStart = stem === 1;
+    lowerCapEnd = stem === -1;
+    const lowerSteps = Math.max(4, Math.round((lxEnd - lxStart) * 8));
+    for (let i = 0; i <= lowerSteps; i++) {
+      const [lx, lz] = toWorld(lxStart + ((lxEnd - lxStart) * i) / lowerSteps, 0);
+      lowerDeck.push([lx, lowerY, lz]);
+    }
+  } else {
+    const deckSteps = 16;
+    for (let i = 0; i <= deckSteps; i++) {
+      const lz = z0Extent + ((z1Extent - z0Extent) * i) / deckSteps;
+      const [ux, uz] = toWorld(0, lz);
+      upperDeck.push([ux, upperY, uz]);
+    }
+    if (w >= 4 && h >= 4) {
+      lxStart = crossSpec!.hasNeg ? x0Extent : Math.max(x0Extent + 0.35, -1.52);
+      lxEnd = crossSpec!.hasPos ? x1Extent : Math.min(x1Extent - 0.35, 1.52);
+      lowerCapStart = !crossSpec!.hasNeg;
+      lowerCapEnd = !crossSpec!.hasPos;
+    } else {
+      const st = crossSpec!.stemSign;
+      if (st > 0) {
+        lxStart = -0.22;
+        lxEnd = crossSpec!.hasPos ? x1Extent : Math.min(x1Extent - 0.16, 1.34);
+        lowerCapStart = true;
+        lowerCapEnd = !crossSpec!.hasPos;
+      } else {
+        lxStart = crossSpec!.hasNeg ? x0Extent : Math.max(x0Extent + 0.16, -1.34);
+        lxEnd = 0.22;
+        lowerCapStart = !crossSpec!.hasNeg;
+        lowerCapEnd = true;
+      }
+    }
+    const lowerSteps = 16;
+    for (let i = 0; i <= lowerSteps; i++) {
+      const lx = lxStart + ((lxEnd - lxStart) * i) / lowerSteps;
+      const [wx, wz] = toWorld(lx, 0);
+      lowerDeck.push([wx, lowerY, wz]);
+    }
+  }
+
+  const pushInterval = (arr: Array<[number, number]>, a: number, b: number): void => {
+    const lo = Math.max(0, Math.min(1, Math.min(a, b)));
+    const hi = Math.max(0, Math.min(1, Math.max(a, b)));
+    if (hi - lo > 1e-3) arr.push([lo, hi]);
+  };
+  const upperU = (lz: number): number => (lz - z0Extent) / Math.max(1e-6, z1Extent - z0Extent);
+  const lowerU = (lx: number): number => (lx - lxStart) / Math.max(1e-6, lxEnd - lxStart);
 
   if (w >= 4 && h >= 4) {
-    // 4 classic 270-degree cloverleaf loop ramps, one per quadrant (mirror-symmetric).
-    // Built in quadrant-absolute coords (u = |lateral to flyover|, v = |along flyover|):
-    //   leg A runs beside the flyover deck edge at deck height, a true circular 270-degree
-    //   arc sweeps round the outside of the quadrant, and leg B runs beside the lower cross
-    //   road, landing at grade. The two legs pass over/under each other near the inner corner.
-    const LOOP_R = 0.34;
-    const LANE_U = 1.13; // flyover deck edge (0.94) + half loop width
-    const LANE_V = 0.62; // lower road edge (0.42) + half loop width
+    // 4 classic 270-degree cloverleaf loop ramps, one per quadrant (mirror-symmetric around (cx, cz)).
+    // Each loop merges tangentially out of/into the flyover gore and lower cross-road gore with zero stub caps,
+    // oriented clockwise for true right-hand-drive traffic (NW/SE ascend lower->upper; NE/SW descend upper->lower).
+    const LOOP_R = ag ? 0.28 : 0.30;
+    const LANE_U = ag ? 0.68 : 1.08;
+    const LANE_V = ag ? 0.58 : 0.44;
+    const uMerge = ag ? 0.30 : 0.76;
+    const vMergeStart = 0.14;
+    const vMergeDone = 0.46;
+    const vLowMerge = ag ? 0.24 : 0.22;
+    const uLowMergeDone = ag ? 0.46 : 0.96;
     const ccU = LANE_U + LOOP_R;
     const ccV = LANE_V + LOOP_R;
-    const quadPath: Array<[number, number]> = [];
-    for (let i = 0; i <= 4; i++) quadPath.push([LANE_U, 0.3 + ((ccV - 0.3) * i) / 4]);
-    const arcSegs = 20;
+    loopEyeRadius = ag ? 0.085 : 0.12;
+
+    interface LoopSample {
+      u: number;
+      v: number;
+      /** 0 = upperY, 1 = lowerY; exact endpoints 0 and 1, recessed 1.5mm inside deck overlap zones. */
+      gradeFrac: number;
+      recessUpper: boolean;
+      recessLower: boolean;
+    }
+    const quadSamples: LoopSample[] = [];
+    const legASteps = 6;
+    for (let i = 0; i <= legASteps; i++) {
+      const f = i / legASteps;
+      const v = vMergeStart + (ccV - vMergeStart) * f;
+      const tOut = smoothstep01((v - vMergeStart) / (vMergeDone - vMergeStart));
+      const u = uMerge + (LANE_U - uMerge) * tOut;
+      quadSamples.push({
+        u,
+        v,
+        gradeFrac: v <= vMergeDone ? 0 : smoothstep01((v - vMergeDone) / Math.max(0.05, ccV - vMergeDone)) * 0.06,
+        recessUpper: i > 0 && v < vMergeDone,
+        recessLower: false,
+      });
+    }
+    const arcSegs = 24;
     for (let i = 1; i <= arcSegs; i++) {
-      const th = Math.PI - (1.5 * Math.PI * i) / arcSegs;
-      quadPath.push([ccU + Math.cos(th) * LOOP_R, ccV + Math.sin(th) * LOOP_R]);
+      const f = i / arcSegs;
+      const th = Math.PI - 1.5 * Math.PI * f;
+      quadSamples.push({
+        u: ccU + Math.cos(th) * LOOP_R,
+        v: ccV + Math.sin(th) * LOOP_R,
+        gradeFrac: 0.06 + 0.91 * smoothstep01(Math.min(1, f / 0.92)),
+        recessUpper: false,
+        recessLower: false,
+      });
     }
-    for (let i = 1; i <= 4; i++) quadPath.push([ccU + ((0.97 - ccU) * i) / 4, LANE_V]);
-    const cum: number[] = [0];
-    for (let i = 1; i < quadPath.length; i++) {
-      cum.push(cum[i - 1] + Math.hypot(quadPath[i][0] - quadPath[i - 1][0], quadPath[i][1] - quadPath[i - 1][1]));
+    const legBSteps = 6;
+    for (let i = 1; i <= legBSteps; i++) {
+      const f = i / legBSteps;
+      const u = ccU + (uLowMergeDone - ccU) * f;
+      const tIn = smoothstep01(f);
+      const v = LANE_V + (vLowMerge - LANE_V) * tIn;
+      quadSamples.push({
+        u,
+        v,
+        gradeFrac: i === legBSteps ? 1 : 0.97 + 0.03 * smoothstep01(f),
+        recessUpper: false,
+        recessLower: i < legBSteps && v < 0.43,
+      });
     }
-    const total = cum[cum.length - 1] || 1;
+
     for (const [sx, szSign] of [
       [-1, -1],
       [1, -1],
       [1, 1],
       [-1, 1],
     ] as const) {
-      const pts: Vec3[] = quadPath.map(([u, v], idx) => {
-        const y = upperY + (lowerY - upperY) * smoothstep01(cum[idx] / total);
-        const [wx, wz] = toWorld(u * sx, v * szSign);
+      loopEyes.push(toWorld(ccU * sx, ccV * szSign));
+      const pts: Vec3[] = quadSamples.map((s) => {
+        let y = upperY + (lowerY - upperY) * s.gradeFrac;
+        if (s.recessUpper) y -= 0.0015;
+        else if (s.recessLower) y -= 0.0012;
+        const [wx, wz] = toWorld(s.u * sx, s.v * szSign);
         return [wx, y, wz];
       });
+      // Clockwise right-hand-drive travel: NW (-1,-1) and SE (+1,+1) climb lower->upper; NE and SW descend upper->lower.
+      if (sx * szSign > 0) pts.reverse();
       loops.push(pts);
+
+      // Open flyover & lower-road barriers across each loop's merge gore
+      const uGapA = upperU(vMergeStart * szSign);
+      const uGapB = upperU((vMergeDone + 0.04) * szSign);
+      if (sx < 0) pushInterval(upperOpenRight, uGapA, uGapB);
+      else pushInterval(upperOpenLeft, uGapA, uGapB);
+
+      const lGapA = lowerU((uLowMergeDone - 0.04) * sx);
+      const lGapB = lowerU((ccU - 0.04) * sx);
+      if (szSign > 0) pushInterval(lowerOpenPos, lGapA, lGapB);
+      else pushInterval(lowerOpenNeg, lGapA, lGapB);
     }
 
-    // Detect adjacent highway_ramp tiles along the 4x4 perimeter in local coords and emit rotated elevated slip connectors
-    const checkRampNeighbor = (rx: number, rz: number): boolean => {
+    // Detect adjacent highway_ramp tiles along the 4x4 perimeter whose rampConnectDir points INTO this interchange,
+    // and emit tangential elevated slip connectors merging smoothly into the outer flyover lane.
+    const fcx = ox + w * 0.5;
+    const fcz = oy + h * 0.5;
+    const toFootWorld = (fx: number, fz: number): [number, number] =>
+      upperNS ? [fcx + fx, fcz + fz] : [fcx - fz, fcz + fx];
+    const footToUpperLz = (fz: number): number =>
+      upperNS ? fcz + fz - cz : cx - (fcx - fz);
+
+    const checkRampPointingIn = (fx: number, fz: number, expectedFootDir: 'posX' | 'negX' | 'posZ' | 'negZ'): boolean => {
+      const [wx, wz] = toFootWorld(fx, fz);
+      const rx = Math.floor(wx);
+      const rz = Math.floor(wz);
       const nt = tiles[rz]?.[rx];
-      return Boolean(nt && (nt.structure === 'highway_ramp' || (nt.elevatedDeck?.isRamp && nt.elevatedDeck.kind !== 'el_rail')));
+      if (!nt || (nt.structure !== 'highway_ramp' && !(nt.elevatedDeck?.isRamp && nt.elevatedDeck.kind !== 'el_rail'))) {
+        return false;
+      }
+      const rDir = nt.elevatedDeck?.rampConnectDir ?? inferRampConnectDir(tiles, rx, rz);
+      const expDir: CardinalDir8 =
+        expectedFootDir === 'posX'
+          ? upperNS ? 2 : 4
+          : expectedFootDir === 'negX'
+            ? upperNS ? 6 : 0
+            : expectedFootDir === 'negZ'
+              ? upperNS ? 0 : 2
+              : upperNS ? 4 : 6;
+      return rDir === expDir;
     };
 
-    // Slip connectors stay at deck height and swing round the outside of the loops before
-    // merging tangentially into the flyover edge.
     const slipSpecs: ReadonlyArray<{
-      checkLocal: [number, number];
-      ctrlLocal: Array<[number, number]>;
+      checkFoot: [number, number];
+      expectDir: 'posX' | 'negX' | 'posZ' | 'negZ';
+      side: 'right' | 'left';
+      openFz: [number, number];
+      ctrlFoot: Array<[number, number]>;
     }> = [
       {
-        // Local West-South perimeter ramp (e.g. (63, 50) when upperNS)
-        checkLocal: [-2.5, 1.5],
-        ctrlLocal: [
-          [-2.0, 1.5],
-          [-1.72, 1.6],
-          [-1.38, 1.72],
-          [-1.14, 1.84],
-          [-1.02, 1.97],
+        // West-South perimeter ramp climbing +fx (e.g. showcase (63, 50) -> merges tangentially into SB lane)
+        checkFoot: [-2.5, 1.5],
+        expectDir: 'posX',
+        side: 'right',
+        openFz: [1.58, 1.95],
+        ctrlFoot: [
+          [-2.02, 1.5],
+          [-1.62, 1.51],
+          [-1.22, 1.58],
+          [-0.90, 1.72],
+          [-0.68, 1.88],
+          [-0.64, 1.99],
         ],
       },
       {
-        // Local South-East perimeter ramp (e.g. (67, 51) when upperNS)
-        checkLocal: [1.5, 2.5],
-        ctrlLocal: [
-          [1.5, 2.0],
-          [1.46, 1.88],
-          [1.32, 1.77],
-          [1.12, 1.71],
-          [1.0, 1.69],
+        // South-East perimeter ramp climbing -fz (e.g. showcase (67, 51) -> S-curves tangentially into NB lane)
+        checkFoot: [1.5, 2.5],
+        expectDir: 'negZ',
+        side: 'left',
+        openFz: [1.34, 1.76],
+        ctrlFoot: [
+          [1.5, 2.02],
+          [1.49, 1.88],
+          [1.30, 1.73],
+          [0.96, 1.58],
+          [0.70, 1.45],
+          [0.64, 1.34],
         ],
       },
       {
-        // Local East-North perimeter ramp
-        checkLocal: [2.5, -1.5],
-        ctrlLocal: [
-          [2.0, -1.5],
-          [1.72, -1.6],
-          [1.38, -1.72],
-          [1.14, -1.84],
-          [1.02, -1.97],
+        // East-North perimeter ramp climbing -fx (-> merges tangentially into NB lane)
+        checkFoot: [2.5, -1.5],
+        expectDir: 'negX',
+        side: 'left',
+        openFz: [-1.95, -1.58],
+        ctrlFoot: [
+          [2.02, -1.5],
+          [1.62, -1.51],
+          [1.22, -1.58],
+          [0.90, -1.72],
+          [0.68, -1.88],
+          [0.64, -1.99],
         ],
       },
       {
-        // Local North-West perimeter ramp
-        checkLocal: [-1.5, -2.5],
-        ctrlLocal: [
-          [-1.5, -2.0],
-          [-1.46, -1.88],
-          [-1.32, -1.77],
-          [-1.12, -1.71],
-          [-1.0, -1.69],
+        // North-West perimeter ramp climbing +fz (-> S-curves tangentially into SB lane)
+        checkFoot: [-1.5, -2.5],
+        expectDir: 'posZ',
+        side: 'right',
+        openFz: [-1.76, -1.34],
+        ctrlFoot: [
+          [-1.5, -2.02],
+          [-1.49, -1.88],
+          [-1.30, -1.73],
+          [-0.96, -1.58],
+          [-0.70, -1.45],
+          [-0.64, -1.34],
+        ],
+      },
+      {
+        // West-North perimeter ramp climbing +fx (oriented perimeter -> flyover)
+        checkFoot: [-2.5, -1.5],
+        expectDir: 'posX',
+        side: 'right',
+        openFz: [-1.95, -1.52],
+        ctrlFoot: [
+          [-2.02, -1.5],
+          [-1.62, -1.51],
+          [-1.22, -1.58],
+          [-0.90, -1.72],
+          [-0.68, -1.86],
+          [-0.64, -1.96],
+        ],
+      },
+      {
+        // East-South perimeter ramp climbing -fx (oriented perimeter -> flyover)
+        checkFoot: [2.5, 1.5],
+        expectDir: 'negX',
+        side: 'left',
+        openFz: [1.52, 1.95],
+        ctrlFoot: [
+          [2.02, 1.5],
+          [1.62, 1.51],
+          [1.22, 1.58],
+          [0.90, 1.72],
+          [0.68, 1.86],
+          [0.64, 1.96],
+        ],
+      },
+      {
+        // South-West perimeter ramp climbing -fz (oriented perimeter -> flyover)
+        checkFoot: [-1.5, 2.5],
+        expectDir: 'negZ',
+        side: 'right',
+        openFz: [1.34, 1.76],
+        ctrlFoot: [
+          [-1.5, 2.02],
+          [-1.49, 1.88],
+          [-1.30, 1.73],
+          [-0.96, 1.58],
+          [-0.70, 1.45],
+          [-0.64, 1.34],
+        ],
+      },
+      {
+        // North-East perimeter ramp climbing +fz (oriented perimeter -> flyover)
+        checkFoot: [1.5, -2.5],
+        expectDir: 'posZ',
+        side: 'left',
+        openFz: [-1.76, -1.34],
+        ctrlFoot: [
+          [1.5, -2.02],
+          [1.49, -1.88],
+          [1.30, -1.73],
+          [0.96, -1.58],
+          [0.70, -1.45],
+          [0.64, -1.34],
         ],
       },
     ];
 
-    for (const spec of slipSpecs) {
-      const [chkX, chkZ] = toWorld(spec.checkLocal[0], spec.checkLocal[1]);
-      if (checkRampNeighbor(Math.floor(chkX), Math.floor(chkZ))) {
-        const dense = catmullRom2D(spec.ctrlLocal, 4);
+    for (const spec of ag ? [] : slipSpecs) {
+      if (checkRampPointingIn(spec.checkFoot[0], spec.checkFoot[1], spec.expectDir)) {
+        const dense = catmullRom2D(spec.ctrlFoot, 4);
         slipConnectors.push(
-          dense.map(([lx, lz]) => {
-            const [wx, wz] = toWorld(lx, lz);
-            return [wx, upperY, wz];
+          dense.map(([fx, fz], idx) => {
+            const [wx, wz] = toFootWorld(fx, fz);
+            const insideFlyover = Math.abs(fx) < 0.96 && idx > 0;
+            return [wx, insideFlyover ? upperY - 0.0015 : upperY, wz];
           })
         );
+        const u0 = upperU(footToUpperLz(spec.openFz[0]));
+        const u1 = upperU(footToUpperLz(spec.openFz[1]));
+        if (spec.side === 'right') pushInterval(upperOpenRight, u0, u1);
+        else pushInterval(upperOpenLeft, u0, u1);
       }
     }
   } else {
-    // 3x3 T-interchange: 2 curved ramp loops connecting T-branch to through-highway
-    const halfCtrl: Array<[number, number]> = [
-      [0.55, 0.15],
-      [1.05, 0.35],
-      [1.12, 0.85],
-      [0.72, 1.12],
-      [0.32, 0.95],
-      [0.28, 0.45],
-    ];
+    // 3x3 T-interchange: 2 directional curved ramp connectors joining the stem road smoothly into the flyover.
+    const halfCtrl: Array<[number, number]> = ag
+      ? [
+          [1.18, 0.1],
+          [1.22, 0.48],
+          [1.04, 0.9],
+          [0.72, 1.06],
+          [0.4, 0.56],
+          [0.3, 0.18],
+        ]
+      : [
+          [1.16, 0.12],
+          [1.24, 0.48],
+          [1.16, 0.9],
+          [0.92, 1.16],
+          [0.78, 0.92],
+          [0.74, 0.52],
+        ];
+    const sxSign: 1 | -1 = ag ? (ag.stem ?? 1) : crossSpec!.stemSign;
     for (const szSign of [-1, 1] as const) {
-      const ctrl = halfCtrl.map(([px, pz]): [number, number] => [px, pz * szSign]);
+      const ctrl = halfCtrl.map(([px, pz]): [number, number] => [px * sxSign, pz * szSign]);
       const dense = catmullRom2D(ctrl, 4);
-      loops.push(
-        dense.map(([lx, lz], idx) => {
-          const u = idx / Math.max(1, dense.length - 1);
-          const y = lowerY + (upperY - lowerY) * smoothstep01(u);
-          const [wx, wz] = toWorld(lx, lz);
-          return [wx, y, wz];
-        })
-      );
+      const pts: Vec3[] = dense.map(([lx, lz], idx) => {
+        const u = idx / Math.max(1, dense.length - 1);
+        let y = lowerY + (upperY - lowerY) * smoothstep01(u);
+        if (idx > 0 && idx < dense.length - 1 && (u < 0.15 || u > 0.85)) y -= 0.0012;
+        const [wx, wz] = toWorld(lx, lz);
+        return [wx, y, wz];
+      });
+      // One ramp climbs onto the flyover, the opposite ramp descends onto the joining stem
+      if (sxSign * szSign < 0) pts.reverse();
+      loops.push(pts);
+
+      const uGap0 = upperU((ag ? 0.1 : 0.42) * szSign);
+      const uGap1 = upperU((ag ? 0.58 : 0.98) * szSign);
+      if (sxSign < 0) pushInterval(upperOpenRight, uGap0, uGap1);
+      else pushInterval(upperOpenLeft, uGap0, uGap1);
+
+      const lGap0 = lowerU(0.88 * sxSign);
+      const lGap1 = lowerU(1.28 * sxSign);
+      if (szSign > 0) pushInterval(lowerOpenPos, lGap0, lGap1);
+      else pushInterval(lowerOpenNeg, lGap0, lGap1);
     }
   }
 
@@ -1278,5 +1730,15 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
     lowerDeck,
     loops,
     slipConnectors,
+    atGrade: Boolean(ag),
+    centre: { x: cx, z: cz },
+    upperOpenRight,
+    upperOpenLeft,
+    lowerOpenPos,
+    lowerOpenNeg,
+    loopEyes,
+    loopEyeRadius,
+    lowerCapStart,
+    lowerCapEnd,
   };
 }

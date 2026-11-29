@@ -155,8 +155,10 @@ describe('AD9 line colours and consists', () => {
     expect(consistFor('bus', true, 10).cars.map((c) => c.arch)).toEqual(['bus', 'bus_trailer']);
     const freight = consistFor('freight_rail', false, 10);
     expect(freight.cars[0].arch).toBe('freight_loco');
-    expect(new Set(freight.cars.slice(1).map((c) => c.arch))).toEqual(new Set(['freight_car', 'tank_car', 'hopper_car']));
-    expect(freight.cars.slice(1).every((c) => c.tint >= 0)).toBe(true);
+    expect(new Set(freight.cars.slice(1, -1).map((c) => c.arch))).toEqual(new Set(['freight_car', 'tank_car', 'hopper_car']));
+    expect(freight.cars.slice(1, -1).every((c) => c.tint >= 0)).toBe(true);
+    // Push-pull: a second, reversed loco at the rear so the return leg is hauled, not pushed
+    expect(freight.cars[freight.cars.length - 1]).toMatchObject({ arch: 'freight_loco', flip: true });
     // A short route drops middle cars but keeps both ends
     const shortRail = consistFor('rail', false, 1.2);
     expect(shortRail.length).toBeLessThanOrEqual(1.2);

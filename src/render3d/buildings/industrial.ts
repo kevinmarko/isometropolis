@@ -19,6 +19,7 @@ import {
   container,
   fence,
   flagPole,
+  gambrelRoof,
   hvac,
   isWaterTile,
   hash01,
@@ -35,7 +36,10 @@ import {
   waterTank,
   weatherCol,
   windowedBlock,
+  windowRows,
   windowsAround,
+  barrelRibU,
+  barrelRibV,
 } from './kit.ts';
 import {
   archFace,
@@ -86,6 +90,7 @@ const DARK_RECESS = rgb('#1c222a');
 const COAL_DARK = rgb('#2d3138');
 const WARM_LANTERN = rgb('#fde68a');
 const FORGE_EMBER = rgb('#ea580c');
+
 
 const GATE_ROADS = new Set<string>([
   'road',
@@ -261,7 +266,7 @@ function buildFarm(lot: Lot): void {
     const nRibs = Math.max(3, Math.round((ghU1 - ghU0) / 0.12) + 1);
     for (let i = 0; i < nRibs; i++) {
       const ru = ghU0 + 0.01 + (i / Math.max(1, nRibs - 1)) * Math.max(0.02, ghU1 - ghU0 - 0.02);
-      f.barrelU(m, ru - 0.005, ru + 0.005, ghV0 - 0.002, ghV1 + 0.002, 0.045, 0.093, wc(P.steelDark), 10);
+      barrelRibU(f, m, ru - 0.005, ru + 0.005, ghV0, ghV1, 0.045, 0.09, wc(P.steelDark), 10);
     }
     cargoCrates(f, (ghU0 + ghU1) / 2, hv - 0.065, 0.007, seed, { count: 2, scale: 0.6 });
   } else if (era <= 2) {
@@ -582,6 +587,7 @@ function buildWorkshop(lot: Lot): void {
   const trim = wc(era <= 2 ? P.timber : P.limestone[2]);
   const roof = wc(era <= 3 ? P.terracotta : P.slate);
 
+  const rk = r(7);
   const topY = windowedBlock(
     f,
     u0,
@@ -598,7 +604,8 @@ function buildWorkshop(lot: Lot): void {
       lit,
       boarded,
       cornice: era >= 4,
-      parapet: era >= 4,
+      parapet: era >= 4 && (rk < 0.28 || rk >= 0.80),
+      clutter: false,
       blind: [0],
     },
     seed
@@ -627,21 +634,144 @@ function buildWorkshop(lot: Lot): void {
     }
   }
 
+  const vm = (v0 + v1) / 2;
   if (era <= 3) {
-    pitchedRoof(f, u0, v0, u1, v1, topY, 0.105, roof, {
-      kind: 'gable',
-      ridgeU: true,
-      overhang: 0.022,
-      gableWall: wall,
-      trim,
-      dormers: era >= 2 ? 1 : 0,
-      lit: boarded ? 0 : lit,
-      seed,
-      chimney: { u: u0 + 0.08, v: v0 + 0.07, col: wc(P.bricks[0]) },
-    });
+    if (rk < 0.38) {
+      pitchedRoof(f, u0, v0, u1, v1, topY, 0.105, roof, {
+        kind: 'gable',
+        ridgeU: true,
+        overhang: 0.022,
+        gableWall: wall,
+        trim,
+        dormers: era >= 2 ? 1 : 0,
+        lit: boarded ? 0 : lit,
+        seed,
+        chimney: { u: u0 + 0.08, v: v0 + 0.07, col: wc(P.bricks[0]) },
+      });
+    } else if (rk < 0.70) {
+      pitchedRoof(f, u0, v0, u1, v1, topY, 0.105, roof, {
+        kind: era >= 2 && r(8) < 0.5 ? 'clipped_gable' : 'hip',
+        ridgeU: false,
+        overhang: 0.022,
+        gableWall: wall,
+        trim,
+        dormers: era >= 2 ? 1 : 0,
+        lit: boarded ? 0 : lit,
+        seed,
+        chimney: { u: u0 + 0.08, v: v0 + 0.07, col: wc(P.bricks[0]) },
+      });
+    } else if (era <= 2) {
+      gambrelRoof(f, u0, v0, u1, v1, topY, 0.11, roof, wall, 0.018);
+      // Front shed dormer + eave trim collar
+      const du0 = u0 + 0.08, du1 = u1 - 0.08, dvm = vm + (v1 - vm) * 0.45;
+      if (du1 - du0 > 0.12) {
+        f.rbox(s, du0, dvm - 0.04, du1, v1 - 0.006, topY, 0.06, wall, { top: roof });
+        windowRows(f, du0, dvm - 0.04, du1, v1 - 0.006, 0, [topY + 0.016], seed + 51, {
+          bays: Math.max(1, Math.round((du1 - du0) / 0.12)),
+          wFrac: 0.52,
+          winH: 0.028,
+          lit: boarded ? 0 : lit * 0.6,
+          noFloors: true,
+        });
+      }
+      chimneyStack(f, u0 + 0.08, v0 + 0.07, topY + 0.04, 0.09, wc(P.bricks[0]), 0.03);
+    } else {
+      // Era 3 clerestory monitor roof
+      pitchedRoof(f, u0, v0, u1, v1, topY, 0.075, roof, {
+        kind: 'gable',
+        ridgeU: true,
+        overhang: 0.022,
+        gableWall: wall,
+        trim,
+        ridgeCap: false,
+      });
+      const mu0 = u0 + 0.08, mu1 = u1 - 0.08, mv0 = vm - 0.06, mv1 = vm + 0.06;
+      if (mu1 - mu0 > 0.12 && mv1 - mv0 > 0.08) {
+        f.rbox(s, mu0, mv0, mu1, mv1, topY + 0.045, 0.042, wall);
+        for (const sd of [0, 2]) {
+          windowRows(f, mu0, mv0, mu1, mv1, sd, [topY + 0.052], seed + 41, {
+            bays: Math.max(2, Math.round((mu1 - mu0) / 0.12)),
+            wFrac: 0.68,
+            winH: 0.024,
+            lit: boarded ? 0 : lit * 0.7,
+            sill: null,
+            noFloors: true,
+          });
+        }
+        pitchedRoof(f, mu0, mv0, mu1, mv1, topY + 0.087, 0.032, roof, {
+          kind: 'gable',
+          ridgeU: true,
+          overhang: 0.012,
+          gableWall: wall,
+          trim,
+        });
+      }
+    }
   } else {
-    sawtooth(f, u0 + 0.025, v0 + 0.025, u1 - 0.025, v1 - 0.025, topY, 2, 0.055, wc(P.steelDark), MUTED_GLASS, 0);
-    chimneyStack(f, u0 + 0.08, v0 + 0.07, topY, 0.09, wc(P.steelDark), 0.03);
+    if (rk < 0.28) {
+      sawtooth(f, u0 + 0.025, v0 + 0.025, u1 - 0.16, v1 - 0.025, topY + 0.003, 2, 0.055, wc(P.steelDark), MUTED_GLASS, 0);
+      chimneyStack(f, u1 - 0.08, vm, topY + 0.003, 0.09, wc(P.steelDark), 0.03);
+      if (!boarded) {
+        hvac(f, u1 - 0.08, v0 + 0.075, topY + 0.003, 0.06, 0.05, 0.028);
+        waterTank(f, u1 - 0.08, v1 - 0.08, topY + 0.003, 0.55);
+      }
+    } else if (rk < 0.56) {
+      // Barrel-vault workshop roof with ridge ventilator & clear rooftop mechanical pad
+      const bCol = wc(pick([P.steelDark, P.slate, SLATE_BLUE], r(8)));
+      const bu0 = u0 + 0.012, bu1 = u1 - 0.16, bv0 = v0 + 0.012, bv1 = v1 - 0.012;
+      const rise = Math.min(0.085, (bv1 - bv0) * 0.16);
+      f.barrelU(s, bu0, bu1, bv0, bv1, topY + 0.003, rise, bCol, 10, 0, shade(wall, 0.9));
+      // Ridge ventilator louver monitor + steel frame collar along barrel crown
+      const ventW = Math.max(0.12, (bu1 - bu0) * 0.55);
+      const um = (bu0 + bu1) / 2;
+      f.rbox(s, um - ventW / 2, vm - 0.028, um + ventW / 2, vm + 0.028, topY + 0.003 + rise - 0.004, 0.024, wc(P.steelDark), { top: wc(P.steel) });
+      f.rbox(s, um - ventW / 2 - 0.01, vm - 0.036, um + ventW / 2 + 0.01, vm + 0.036, topY + 0.003 + rise + 0.02, 0.008, wc(P.steel));
+      detail(f, () => {
+        for (const frac of [0.18, 0.42, 0.66, 0.88]) {
+          const ru = bu0 + frac * (bu1 - bu0);
+          barrelRibU(f, f.b.m, ru - 0.006, ru + 0.006, bv0, bv1, topY + 0.003, rise, P.steelDark, 10);
+        }
+      });
+      if (!boarded) {
+        hvac(f, u1 - 0.08, v0 + 0.075, topY + 0.003, 0.06, 0.05, 0.028);
+        chimneyStack(f, u1 - 0.08, vm, topY + 0.003, 0.08, wc(P.steelDark), 0.028);
+        waterTank(f, u1 - 0.08, v1 - 0.08, topY + 0.003, 0.52);
+      }
+    } else if (rk < 0.80) {
+      // Clerestory monitor shed with twin HVAC units and roof vents
+      const mu0 = u0 + 0.06, mu1 = u1 - 0.06, mv0 = vm - 0.075, mv1 = vm + 0.075;
+      if (mu1 - mu0 > 0.14 && mv1 - mv0 > 0.1) {
+        f.rbox(s, mu0, mv0, mu1, mv1, topY + 0.003, 0.055, wall);
+        for (const sd of [0, 2]) {
+          windowRows(f, mu0, mv0, mu1, mv1, sd, [topY + 0.013], seed + 43, {
+            bays: Math.max(2, Math.round((mu1 - mu0) / 0.1)),
+            wFrac: 0.68,
+            winH: 0.032,
+            lit: boarded ? 0 : lit * 0.7,
+            sill: trim,
+            mullion: wc(P.steelDark),
+            noFloors: true,
+          });
+        }
+        f.rbox(s, mu0 - 0.012, mv0 - 0.012, mu1 + 0.012, mv1 + 0.012, topY + 0.058, 0.012, wc(P.steelDark));
+      }
+      if (!boarded) {
+        hvac(f, u0 + 0.08, v0 + 0.07, topY + 0.003, 0.06, 0.05, 0.028);
+        hvac(f, u1 - 0.08, v0 + 0.07, topY + 0.003, 0.055, 0.045, 0.024);
+        waterTank(f, u1 - 0.08, v1 - 0.07, topY + 0.003, 0.5);
+        chimneyStack(f, u0 + 0.08, v1 - 0.07, topY + 0.003, 0.08, wc(P.steelDark), 0.028);
+      }
+    } else {
+      // Stepped industrial parapet + glazed skylight + mechanicals
+      f.rbox(s, u0 + 0.04, v1 - 0.026, u1 - 0.04, v1 + 0.002, topY + 0.016, 0.034, wall, { top: trim });
+      f.prismU(boarded ? s : f.b.g, u0 + 0.09, u1 - 0.09, vm - 0.06, vm + 0.06, topY + 0.003, 0.048, boarded ? rgb('#232a33') : MUTED_GLASS, wc(P.steelDark));
+      if (!boarded) {
+        hvac(f, u1 - 0.08, v0 + 0.07, topY + 0.003, 0.065, 0.05, 0.03);
+        hvac(f, u0 + 0.08, v0 + 0.07, topY + 0.003, 0.055, 0.045, 0.026);
+        waterTank(f, u0 + 0.09, v1 - 0.08, topY + 0.003, 0.52);
+        chimneyStack(f, u1 - 0.08, v1 - 0.08, topY + 0.003, 0.08, wc(P.steelDark), 0.028);
+      }
+    }
   }
 
   // Yard props
@@ -679,23 +809,52 @@ function buildWarehouse(lot: Lot): void {
       [u0 + 0.012, v1 - 0.004],
       [u1 - 0.012, v1 - 0.004],
     ]) {
-      f.box(s, pu, bBase + lowH + 0.006, pv, 0.018, upH, 0.018, timb);
+      f.box(s, pu, bBase + lowH + 0.006, pv, 0.018, upH - 0.002, 0.018, timb);
     }
     f.face(s, 0, v1, 0, 1, -0.072, 0.072, bBase, bBase + lowH * 0.85, timb, 0, 0.004);
     f.face(s, 0, v1, 0, 1, -0.056, 0.056, bBase, bBase + lowH * 0.78, P.door, 0, 0.007);
     const roofBase = bBase + lowH + 0.006 + upH;
-    pitchedRoof(f, u0, v0, u1, v1, roofBase, 0.105, wc(P.terracottaDark), {
-      kind: 'gable',
-      ridgeU: true,
-      overhang: 0.022,
-      trim: timb,
-      gableWall: wallUp,
-      dormers: 1,
-      lit: boarded ? 0 : lit,
-      seed,
-    });
+    const rk = r(6);
+    if (rk < 0.45) {
+      pitchedRoof(f, u0, v0, u1, v1, roofBase, 0.105, wc(P.terracottaDark), {
+        kind: 'gable',
+        ridgeU: true,
+        overhang: 0.022,
+        trim: timb,
+        gableWall: wallUp,
+        dormers: 1,
+        lit: boarded ? 0 : lit,
+        seed,
+      });
+    } else if (rk < 0.75) {
+      pitchedRoof(f, u0, v0, u1, v1, roofBase, 0.105, wc(P.terracottaDark), {
+        kind: r(7) < 0.5 ? 'hip' : 'clipped_gable',
+        ridgeU: true,
+        overhang: 0.022,
+        trim: timb,
+        gableWall: wallUp,
+        dormers: 2,
+        lit: boarded ? 0 : lit,
+        seed,
+        chimney: { u: u1 - 0.08, v: v0 + 0.07, col: wc(P.bricks[0]) },
+      });
+    } else {
+      gambrelRoof(f, u0, v0, u1, v1, roofBase, 0.105, wc(P.terracottaDark), wallUp, 0.018);
+      const du0 = u0 + 0.08, du1 = u1 - 0.08, vm = (v0 + v1) / 2;
+      if (du1 - du0 > 0.12) {
+        f.rbox(s, du0, vm, du1, v1 - 0.006, roofBase, 0.056, wallUp, { top: wc(P.terracottaDark) });
+        windowRows(f, du0, vm, du1, v1 - 0.006, 0, [roofBase + 0.014], seed + 17, {
+          bays: Math.max(1, Math.round((du1 - du0) / 0.14)),
+          wFrac: 0.5,
+          winH: 0.026,
+          lit: boarded ? 0 : lit * 0.6,
+          noFloors: true,
+        });
+      }
+      chimneyStack(f, u1 - 0.08, v0 + 0.07, roofBase + 0.04, 0.085, wc(P.bricks[0]), 0.03);
+    }
     // Projecting hoist beam
-    f.box(s, 0, roofBase - 0.02, v1 + 0.025, 0.02, 0.02, 0.055, timb);
+    f.box(s, 0, roofBase - 0.02, v1 + 0.025, 0.02, 0.018, 0.055, timb);
     cargoCrates(f, -hu + 0.16, hv - 0.075, 0.008, seed, { count: 3, scale: 0.78, barrels: true });
     return;
   }
@@ -718,6 +877,7 @@ function buildWarehouse(lot: Lot): void {
   f.rbox(s, u0, v1, u1, v1 + 0.052, 0.008, 0.024, wc(P.concrete[1]), { top: wc(P.concrete[0]) });
   f.rbox(m, u0, v1 + 0.052, u1, v1 + 0.058, 0.023, 0.007, P.steelDark);
 
+  const rk = r(6);
   for (let i = 0; i < bays; i++) {
     const bu0 = u0 + i * (bw + gap);
     const bu1 = bu0 + bw;
@@ -729,28 +889,111 @@ function buildWarehouse(lot: Lot): void {
       winH: 0.028,
       lit: boarded ? 0 : lit,
     });
-    // Company sign band above the dock door + painted base stripe
+    // Company sign band above the dock door + painted base stripe (inset from bay ends to avoid coplanar overlap)
     f.rbox(s, mid - bw * 0.36, v1 - 0.002, mid + bw * 0.36, v1 + 0.008, 0.008 + h * 0.82, 0.028, wc(signCol));
-    f.rbox(s, bu0, v1 - 0.002, bu1, v1 + 0.003, 0.008, 0.014, wc(signCol));
+    f.rbox(s, bu0 + 0.002, v1 + 0.001, bu1 - 0.002, v1 + 0.003, 0.008, 0.014, wc(signCol));
     // Framed roll-up dock bay door
     const dh = Math.min(0.11, h * 0.56);
     f.face(s, mid, v1, 0, 1, -bw * 0.30, bw * 0.30, 0.032, 0.032 + dh, wc(P.steel), 0, 0.004);
     f.face(s, mid, v1, 0, 1, -bw * 0.25, bw * 0.25, 0.032, 0.032 + dh - 0.01, DARK_RECESS, 0, 0.007);
 
     if (era === 3) {
-      pitchedRoof(f, bu0, v0, bu1, v1, 0.008 + h, 0.08, roofCol, {
-        kind: 'gable',
-        ridgeU: false,
-        overhang: 0.01,
-        trim: wc(P.steelDark),
-        gableWall: wall,
-      });
-    } else {
-      parapet(f, bu0, v0, bu1, v1, 0.008 + h, 0.024, 0.016, wc(P.concrete[1]));
-      if (i === bays - 1 && !boarded) {
-        waterTank(f, mid, (v0 + v1) / 2, 0.008 + h, 0.72);
+      if (rk < 0.32) {
+        pitchedRoof(f, bu0, v0, bu1, v1, 0.008 + h, 0.08, roofCol, {
+          kind: 'gable',
+          ridgeU: false,
+          overhang: 0.01,
+          trim: wc(P.steelDark),
+          gableWall: wall,
+        });
+      } else if (rk < 0.62) {
+        const rise = Math.min(0.075, bw * 0.22);
+        f.barrelV(s, bu0 + 0.006, bu1 - 0.006, v0 + 0.006, v1 - 0.006, 0.008 + h + 0.002, rise, roofCol, 8, 0, wall);
+        detail(f, () => {
+          const rm = (v0 + v1) / 2;
+          barrelRibV(f, f.b.m, bu0 + 0.006, bu1 - 0.006, rm - 0.006, rm + 0.006, 0.008 + h + 0.002, rise, wc(P.steelDark), 8);
+        });
+      } else if (rk < 0.85) {
+        pitchedRoof(f, bu0, v0, bu1, v1, 0.008 + h, 0.045, roofCol, {
+          kind: 'gable',
+          ridgeU: false,
+          overhang: 0.01,
+          trim: wc(P.steelDark),
+          gableWall: wall,
+          ridgeCap: false,
+        });
+        const mh = Math.min(0.05, bw * 0.18);
+        const mu0 = mid - mh, mu1 = mid + mh;
+        if (mu1 - mu0 > 0.05 && v1 - v0 > 0.14) {
+          f.rbox(s, mu0, v0 + 0.04, mu1, v1 - 0.04, 0.008 + h + 0.025, 0.038, wall);
+          for (const sd of [1, 3]) {
+            windowRows(f, mu0, v0 + 0.04, mu1, v1 - 0.04, sd, [0.008 + h + 0.032], seed + i * 11, {
+              bays: 2,
+              wFrac: 0.65,
+              winH: 0.022,
+              lit: boarded ? 0 : lit * 0.6,
+              sill: null,
+              noFloors: true,
+            });
+          }
+          pitchedRoof(f, mu0, v0 + 0.04, mu1, v1 - 0.04, 0.008 + h + 0.063, 0.025, roofCol, {
+            kind: 'gable',
+            ridgeU: false,
+            overhang: 0.008,
+            trim: wc(P.steelDark),
+          });
+        }
       } else {
-        sawtooth(f, bu0 + 0.02, v0 + 0.02, bu1 - 0.02, v1 - 0.02, 0.008 + h, 2, 0.048, roofCol, MUTED_GLASS, 0);
+        f.rbox(s, bu0 + 0.01, v1 - 0.024, bu1 - 0.01, v1 + 0.002, 0.008 + h, 0.028, wall, { top: wc(P.limestone[2]) });
+        pitchedRoof(f, bu0, v0, bu1, v1 - 0.024, 0.008 + h, 0.075, roofCol, {
+          kind: 'hip',
+          overhang: 0.01,
+          trim: wc(P.steelDark),
+        });
+      }
+    } else {
+      if (rk < 0.28) {
+        parapet(f, bu0, v0, bu1, v1, 0.008 + h, 0.024, 0.016, wc(P.concrete[1]));
+        if (i === bays - 1 && !boarded) {
+          waterTank(f, mid, (v0 + v1) / 2, 0.008 + h, 0.72);
+        } else {
+          sawtooth(f, bu0 + 0.02, v0 + 0.02, bu1 - 0.02, v1 - 0.02, 0.008 + h + 0.002, 2, 0.048, roofCol, MUTED_GLASS, 0);
+        }
+      } else if (rk < 0.56) {
+        // Bowstring barrel-truss bays
+        parapet(f, bu0, v0, bu1, v1, 0.008 + h, 0.02, 0.014, wc(P.concrete[1]));
+        const rise = Math.min(0.065, bw * 0.2);
+        f.barrelV(s, bu0 + 0.018, bu1 - 0.018, v0 + 0.018, v1 - 0.018, 0.008 + h + 0.002, rise, roofCol, 8, 0, wall);
+        detail(f, () => {
+          for (const vf of [0.25, 0.75]) {
+            const rv = v0 + 0.018 + vf * (v1 - v0 - 0.036);
+            barrelRibV(f, f.b.m, bu0 + 0.018, bu1 - 0.018, rv - 0.005, rv + 0.005, 0.008 + h + 0.002, rise, P.steelDark, 8);
+          }
+        });
+      } else if (rk < 0.82) {
+        // Stepped fascia parapet + glazed skylight monitor
+        parapet(f, bu0, v0, bu1, v1, 0.008 + h, 0.024, 0.016, wc(P.concrete[1]));
+        f.rbox(s, bu0 + 0.016, v1 - 0.026, bu1 - 0.016, v1 - 0.002, 0.008 + h + 0.024, 0.02, wc(signCol));
+        if (i === bays - 1 && !boarded) {
+          waterTank(f, mid, (v0 + v1) / 2, 0.008 + h, 0.72);
+        } else {
+          f.prismU(boarded ? s : f.b.g, bu0 + 0.03, bu1 - 0.03, v0 + 0.04, v1 - 0.04, 0.008 + h + 0.002, 0.042, boarded ? rgb('#232a33') : MUTED_GLASS, wc(P.steelDark));
+        }
+      } else {
+        // Butterfly / V-roof bays
+        parapet(f, bu0, v0, bu1, v1, 0.008 + h, 0.016, 0.014, wc(P.concrete[1]));
+        if (i === bays - 1 && !boarded) {
+          waterTank(f, mid, (v0 + v1) / 2, 0.008 + h, 0.72);
+        } else {
+          const vu0 = bu0 + 0.018, vu1 = bu1 - 0.018, vv0 = v0 + 0.018, vv1 = v1 - 0.018;
+          const yLow = 0.008 + h + 0.003, yHigh = yLow + 0.036;
+          f.quad(s, [vu0, yHigh, vv1], [mid, yLow, vv1], [mid, yLow, vv0], [vu0, yHigh, vv0], roofCol);
+          f.quad(s, [mid, yLow, vv1], [vu1, yHigh, vv1], [vu1, yHigh, vv0], [mid, yLow, vv0], shade(roofCol, 0.94));
+          f.tri(s, [vu0, yLow, vv1], [mid, yLow, vv1], [vu0, yHigh, vv1], wall);
+          f.tri(s, [mid, yLow, vv1], [vu1, yLow, vv1], [vu1, yHigh, vv1], wall);
+          f.tri(s, [mid, yLow, vv0], [vu0, yLow, vv0], [vu0, yHigh, vv0], shade(wall, 0.9));
+          f.tri(s, [vu1, yLow, vv0], [mid, yLow, vv0], [vu1, yHigh, vv0], shade(wall, 0.9));
+        }
       }
     }
   }
@@ -774,6 +1017,7 @@ function buildFactory(lot: Lot): void {
   fence(f, -hu + 0.025, -hv + 0.025, hu - 0.025, hv - 0.025, 0.032, wc(P.steelDark), 0.22, 0.008);
 
   const u0 = -hu + 0.08, u1 = hu - 0.08, v0 = -hv + 0.08, v1 = hv - 0.10;
+  const fk = r(4);
 
   if (era >= 5) {
     // High-tech clean-energy gigafactory (zero banned neon blue/cyan)
@@ -795,6 +1039,7 @@ function buildFactory(lot: Lot): void {
         office: true,
         lit,
         boarded,
+        clutter: false,
       },
       seed
     );
@@ -810,7 +1055,47 @@ function buildFactory(lot: Lot): void {
         sill: wc(P.steel),
       });
       parapet(f, cu0, cv0, cu1, cv1, podiumTop + upH, 0.024, 0.016, wc(P.steel));
-      sawtooth(f, cu0 + 0.02, cv0 + 0.02, cu1 - 0.02, cv1 - 0.02, podiumTop + upH, 2, 0.048, wc(MUTED_SOLAR), MUTED_GLASS, 0);
+      const upTop = podiumTop + upH + 0.002;
+      if (fk < 0.30) {
+        sawtooth(f, cu0 + 0.02, cv0 + 0.02, cu1 - 0.02, cv1 - 0.02, upTop, 2, 0.048, wc(MUTED_SOLAR), MUTED_GLASS, 0);
+      } else if (fk < 0.60) {
+        // Vaulted glass atrium
+        const gCol = boarded ? rgb('#232a33') : MUTED_GLASS;
+        const rise = Math.min(0.065, (cv1 - cv0) * 0.18);
+        f.barrelU(f.b.g, cu0 + 0.02, cu1 - 0.02, cv0 + 0.02, cv1 - 0.02, upTop, rise, gCol, 8, 0, wc(P.steelDark));
+        detail(f, () => {
+          for (const frac of [0.25, 0.5, 0.75]) {
+            const ru = cu0 + 0.02 + frac * (cu1 - cu0 - 0.04);
+            barrelRibU(f, f.b.m, ru - 0.006, ru + 0.006, cv0 + 0.02, cv1 - 0.02, upTop, rise, P.steel, 8);
+          }
+        });
+      } else if (fk < 0.85) {
+        // Butterfly solar canopy
+        const vm = (cv0 + cv1) / 2;
+        const yLow = upTop + 0.014, yHigh = yLow + 0.032;
+        f.rbox(m, cu0 + 0.03, vm - 0.012, cu1 - 0.03, vm + 0.012, upTop, 0.018, P.steelDark);
+        const sCol = boarded ? rgb('#232a33') : MUTED_SOLAR;
+        f.quad(f.b.g, [cu0 + 0.02, yLow, vm], [cu1 - 0.02, yLow, vm], [cu1 - 0.02, yHigh, cv0 + 0.02], [cu0 + 0.02, yHigh, cv0 + 0.02], sCol);
+        f.quad(f.b.g, [cu0 + 0.02, yHigh, cv1 - 0.02], [cu1 - 0.02, yHigh, cv1 - 0.02], [cu1 - 0.02, yLow, vm], [cu0 + 0.02, yLow, vm], shade(sCol, 0.94));
+      } else {
+        // Clerestory cleanroom monitor
+        const vm = (cv0 + cv1) / 2, mu0 = cu0 + 0.04, mu1 = cu1 - 0.04, mv0 = vm - 0.055, mv1 = vm + 0.055;
+        if (mu1 - mu0 > 0.12 && mv1 - mv0 > 0.08) {
+          f.rbox(s, mu0, mv0, mu1, mv1, upTop, 0.045, wc(P.modern[1]), { top: wc(P.steel) });
+          for (const sd of [0, 2]) {
+            windowRows(f, mu0, mv0, mu1, mv1, sd, [upTop + 0.008], seed + 23, {
+              bays: 2,
+              wFrac: 0.65,
+              winH: 0.026,
+              lit: boarded ? 0 : lit * 0.7,
+              sill: null,
+              noFloors: true,
+            });
+          }
+          f.rbox(s, mu0 - 0.008, mv0 - 0.008, mu1 + 0.008, mv1 + 0.008, upTop + 0.045, 0.009, wc(P.steelDark));
+        }
+        if (!boarded) hvac(f, cu1 - 0.06, cv0 + 0.05, upTop, 0.045, 0.038, 0.024);
+      }
     } else {
       roofClutter(f, u0, v0, u1, v1, podiumTop, seed);
     }
@@ -841,6 +1126,7 @@ function buildFactory(lot: Lot): void {
         bayW: 0.16,
         lit,
         boarded,
+        clutter: false,
       },
       seed
     );
@@ -902,7 +1188,56 @@ function buildFactory(lot: Lot): void {
     });
     const nTeeth = Math.max(2, Math.round((mv1 - mv0) / 0.2));
     const toothRoofs: RGB[] = [P.slate, P.terracottaDark, rgb('#5d7c96'), rgb('#6b6f5a')];
-    sawtooth(f, u0 + 0.008, mv0 + 0.008, u1 - 0.008, mv1 - 0.008, topY, nTeeth, 0.082, wc(toothRoofs[Math.floor(r(9) * 4)]), rgb('#9fb7bf'), 0);
+    const fRoof = wc(toothRoofs[Math.floor(r(9) * 4)]);
+    if (fk < 0.35) {
+      sawtooth(f, u0 + 0.008, mv0 + 0.008, u1 - 0.008, mv1 - 0.008, topY, nTeeth, 0.082, fRoof, rgb('#9fb7bf'), 0);
+    } else if (fk < 0.65) {
+      // Clerestory monitor foundry
+      pitchedRoof(f, u0, mv0, u1, mv1, topY, 0.065, fRoof, {
+        kind: 'gable',
+        ridgeU: true,
+        overhang: 0.014,
+        gableWall: wall,
+        trim: wc(P.limestone[2]),
+        ridgeCap: false,
+      });
+      const mMid = (mv0 + mv1) / 2, mHalf = Math.min(0.065, (mv1 - mv0) * 0.22);
+      f.rbox(s, u0 + 0.05, mMid - mHalf, u1 - 0.05, mMid + mHalf, topY + 0.036, 0.046, wall);
+      for (const sd of [0, 2]) {
+        windowRows(f, u0 + 0.05, mMid - mHalf, u1 - 0.05, mMid + mHalf, sd, [topY + 0.044], seed + 31, {
+          bays: Math.max(2, Math.round((u1 - u0 - 0.1) / 0.12)),
+          wFrac: 0.7,
+          winH: 0.028,
+          lit: boarded ? 0 : lit * 0.7,
+          sill: null,
+          noFloors: true,
+        });
+      }
+      pitchedRoof(f, u0 + 0.05, mMid - mHalf, u1 - 0.05, mMid + mHalf, topY + 0.082, 0.032, fRoof, {
+        kind: 'gable',
+        ridgeU: true,
+        overhang: 0.01,
+        trim: wc(P.limestone[2]),
+      });
+    } else if (fk < 0.85) {
+      // Barrel-vaulted foundry shed
+      const rise = Math.min(0.085, (mv1 - mv0) * 0.22);
+      f.barrelU(s, u0 + 0.008, u1 - 0.008, mv0 + 0.008, mv1 - 0.008, topY + 0.002, rise, fRoof, 8, 0, wall);
+      detail(f, () => {
+        for (const frac of [0.25, 0.5, 0.75]) {
+          const ru = u0 + 0.008 + frac * (u1 - u0 - 0.016);
+          barrelRibU(f, f.b.m, ru - 0.006, ru + 0.006, mv0 + 0.008, mv1 - 0.008, topY + 0.002, rise, P.steelDark, 8);
+        }
+      });
+    } else {
+      // Stepped brick parapet + hipped roof
+      f.rbox(s, u0 + 0.012, mv1 - 0.024, u1 - 0.012, mv1 - 0.002, topY, 0.032, wall, { top: wc(P.limestone[2]) });
+      pitchedRoof(f, u0 + 0.006, mv0 + 0.006, u1 - 0.006, mv1 - 0.026, topY, 0.08, fRoof, {
+        kind: 'hip',
+        overhang: 0.012,
+        trim: wc(P.limestone[2]),
+      });
+    }
 
     // Rear smokestacks clear of mv0 wall
     for (const sx of [u0 + 0.10, u0 + 0.26]) {

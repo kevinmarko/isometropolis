@@ -1,5 +1,17 @@
 import {
+  SERVICE_MAX_LEVEL,
+  getAllStationLoads,
+  getHealthCoverage,
+  getServiceStrength,
+  findServiceGap,
+  serviceLevel,
+  serviceUpgradeCost,
+  type ServiceGap,
+  type ServiceKind,
+} from './serviceCapacity.ts';
+import {
   ERA_DEFS,
+  MAX_ERA,
   STRUCTURE_DEFS,
   canMergeMultiTileBuilding,
   createDefaultBudget,
@@ -16,6 +28,8 @@ import {
   isMultiTilePrimary,
   isMunicipalVehicleRole,
   isHighwayTile,
+  eraWeight,
+  ZONE_REDEVELOPABLE_STRUCTURES,
 } from './constants.ts';
 import {
   CitySystemsReport,
@@ -52,11 +66,23 @@ import { canRedevelopTile } from './neighborhoods.ts';
 import { getActiveSanctionEffects } from './envoysAndCharters.ts';
 import { AI_HIGHWAY_CFG, aiBuildElevatedHighway, aiBuildInterchange, importGoldNeeded, payWithImports } from './highwayBuild.ts';
 import {
+  computeTreasuryPensionDrag,
+  getCivActiveWorkforce,
+  stepWorkforceAndMigrationTick,
+} from './workforce.ts';
+import {
+  autoCurateArtifactsInWorld,
+  excavateRuinsTile,
+  isFerryLineOperational,
+  maybeDiscoverTunnelArtifact,
+} from './tourism.ts';
+import {
   Civilization,
   EraId,
   MAP_SIZE,
   RciDemand,
   RoadStyle,
+  StaffingBottleneckStructure,
   StructureType,
   Tile,
   ToolId,
@@ -75,22 +101,40 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
-const REDEVELOPABLE_RCI: ReadonlySet<StructureType> = new Set([
-  'house',
-  'townhouse',
-  'villa',
-  'apartment',
-  'market',
-  'tavern',
-  'bank',
-  'emporium',
-  'office_tower',
-  'lumber_camp',
-  'mine',
-  'workshop',
-  'warehouse',
-  'factory',
-]);
+/** Shared with the zone tool's gate (engine canZoneTile) so the two lists cannot drift apart. */
+const REDEVELOPABLE_RCI = ZONE_REDEVELOPABLE_STRUCTURES;
+
+/** True when every member of `origin`'s merged parcel still shares its zone, zone density and elevation. */
+function isParcelUniform(tiles: Tile[][], origin: Tile): boolean {
+  const { w, h } = getMultiTileSize(origin);
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const cell = tiles[origin.y + dy]?.[origin.x + dx];
+      if (!cell) continue;
+      if (
+        cell.zone !== origin.zone ||
+        cell.zoneDensity !== origin.zoneDensity ||
+        cell.elevation !== origin.elevation
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * True for a non-primary multi-tile member whose zone/density/elevation differs from its parcel origin.
+ * Such members are fed to processZonesForCiv so a partial rezone (even one that dezoned the origin)
+ * still triggers a parcel split; uniform members stay out of the per-tick candidate scan.
+ */
+function parcelMemberMismatchesOrigin(tiles: Tile[][], t: Tile): boolean {
+  const o = t.multiTileOrigin;
+  if (!o) return false;
+  const origin = tiles[o.y]?.[o.x];
+  if (!origin) return false;
+  return t.zone !== origin.zone || t.zoneDensity !== origin.zoneDensity || t.elevation !== origin.elevation;
+}
 
 function isVehicleUnitRole(role: UnitRole): boolean {
   return (
@@ -179,19 +223,109 @@ function countOrthogonalBuildings(ctx: WorldContext, x: number, y: number): numb
   return count;
 }
 
-function hasAdjacentHighRise(ctx: WorldContext, ox: number, oy: number, mw = 1, mh = 1): boolean {
+function hasAdjacentMegaComplex(ctx: WorldContext, ox: number, oy: number, mw = 1, mh = 1): boolean {
   for (let dy = -1; dy <= mh; dy++) {
     for (let dx = -1; dx <= mw; dx++) {
       if (dx >= 0 && dx < mw && dy >= 0 && dy < mh) continue;
       const nx = ox + dx;
       const ny = oy + dy;
       if (!inBounds(nx, ny)) continue;
-      if (HEAVY_TIER3_STRUCTS.has(ctx.tiles[ny][nx].structure)) {
+      const nt = ctx.tiles[ny][nx];
+      if (!HEAVY_TIER3_STRUCTS.has(nt.structure)) continue;
+      const nsz = getMultiTileSize(nt);
+      if (nsz.w * nsz.h >= 9) {
         return true;
       }
     }
   }
   return false;
+}
+
+/**
+ * SimCity 3000 parcel sizing: instead of greedily swallowing the largest 4x4/3x3 block that fits,
+ * each zoned build rolls a target collectable lot size appropriate for its density tier and falls
+ * back to smaller footprints if the rolled size does not fit cleanly inside the same zone & tier.
+ *  - Tier 1 (Low):    1x1 individual lots (with rare 2x1 / 1x2 rural/market side-yards; never 2x2+)
+ *  - Tier 2 (Medium): ~52% 1x1, ~30% 2x1 / 1x2, ~18% 2x2 (max 2x2; never 3x3+)
+ *  - Tier 3 (High):   ~38% 1x1, ~26% 2x1 / 1x2, ~28% 2x2, ~8% 3x3 landmark (max 3x3; never 4x4)
+ */
+function rollParcelCandidatesForTier(
+  ctx: WorldContext,
+  st: StructureType,
+  tier: ZoneDensity,
+  rot: number,
+  allowRare3x3: boolean
+): Array<[number, number]> {
+  if (!canMergeMultiTileBuilding(st)) return [];
+  const rectPairs: Array<[number, number]> = rot % 2 === 0 ? [[2, 1], [1, 2]] : [[1, 2], [2, 1]];
+  const roll = ctx.rng();
+
+  if (tier === 1) {
+    const canRuralPair = st === 'farm' || st === 'lumber_camp' || st === 'market' || st === 'villa';
+    if (canRuralPair && roll >= 0.82) {
+      return rectPairs;
+    }
+    return [];
+  }
+
+  if (tier === 2) {
+    if (roll < 0.52) return [];
+    if (roll < 0.82) return rectPairs;
+    return [[2, 2], ...rectPairs];
+  }
+
+  // Tier 3 (High Density)
+  if (roll < 0.38) return [];
+  if (roll < 0.64) return rectPairs;
+  if (roll < 0.92 || !allowRare3x3) return [[2, 2], ...rectPairs];
+  return [[3, 3], [2, 2], ...rectPairs];
+}
+
+/**
+ * True when a `w`x`h` parcel of `st` respects the `rollParcelCandidatesForTier` caps for `tier`:
+ * Tier 1 → 1x1, or a 2x1/1x2 pair only for farm/lumber_camp/market/villa; Tier 2 → at most 2x2;
+ * Tier 3 → at most 3x3.
+ */
+function parcelFootprintFitsTier(st: StructureType, tier: ZoneDensity, w: number, h: number): boolean {
+  if (w <= 1 && h <= 1) return true;
+  if (tier === 1) {
+    const canRuralPair = st === 'farm' || st === 'lumber_camp' || st === 'market' || st === 'villa';
+    return canRuralPair && w * h === 2;
+  }
+  if (tier === 2) return w <= 2 && h <= 2;
+  return w <= 3 && h <= 3;
+}
+
+/**
+ * Split a merged parcel at (ox, oy) of size mw x mh into independent 1x1 lots (keeping each member's
+ * structure), dropping the merged-parcel HP bonus while preserving each cell's damage fraction.
+ */
+function splitParcelToSingles(
+  ctx: WorldContext,
+  civ: Civilization,
+  ox: number,
+  oy: number,
+  mw: number,
+  mh: number
+): void {
+  const eraHpFactor = 1 + (eraWeight(civ.era) - 1) * 0.35;
+  for (let dy = 0; dy < mh; dy++) {
+    for (let dx = 0; dx < mw; dx++) {
+      const cell = ctx.tiles[oy + dy]?.[ox + dx];
+      if (!cell) continue;
+      cell.multiTileOrigin = null;
+      cell.multiTileSize = null;
+      // Drop the merged-parcel HP bonus: rescale to the 1x1 value, keeping the damage fraction.
+      const cellDef = STRUCTURE_DEFS[cell.structure];
+      if (cellDef && cell.structure !== 'none') {
+        const frac = cell.maxHp > 0 ? clamp(cell.hp / cell.maxHp, 0, 1) : 1;
+        const soloMaxHp = Math.round(cellDef.maxHp * eraHpFactor);
+        cell.maxHp = soloMaxHp;
+        cell.hp = Math.round(soloMaxHp * frac);
+      }
+      ctx.markTileDirty?.(ox + dx, oy + dy);
+    }
+  }
 }
 
 function syncMultiTileProgressAndLevels(ctx: WorldContext, primariesOpt?: Tile[]): void {
@@ -313,12 +447,12 @@ function canSupportDensityTier(
     return civ.era >= 2 || waterOk;
   }
   const powerOk = Boolean(tile.powered || blockShare?.power);
-  if (civ.era >= 3 && civ.population >= 45 && (!waterOk || !powerOk)) {
+  if (civ.era >= 2 && civ.population >= 45 && (!waterOk || !powerOk)) {
     return false;
   }
   return (
     (roadNear || waterOk) &&
-    (civ.era >= 3 || (hasCivicAuraNearby(ctx, civ.id, x, y, 5) && civ.population >= 36))
+    (civ.era >= 2 || (hasCivicAuraNearby(ctx, civ.id, x, y, 5) && civ.population >= 36))
   );
 }
 
@@ -347,61 +481,157 @@ function pickArchetypeForZone(
   tier: ZoneDensity
 ): StructureType {
   const civ = ctx.getCiv(t.ownerCivId);
+  const era = civ?.era ?? 1;
   const district = getDistrictForTile(ctx, t);
   const spec = district?.specialization ?? 'general';
+  const roll = ctx.rng();
 
   if (zone === 'residential') {
-    if (tier === 1) return 'house';
+    if (tier === 3) return 'apartment';
+    const primeLand = (t.landValue ?? 40) >= 58;
+    const scenic = primeLand || hasWaterNearby(ctx, t.x, t.y, 4) || hasForestNearby(ctx, t.x, t.y, 2);
+    if (tier === 1) {
+      return (primeLand || scenic) && roll < 0.22 ? 'villa' : 'house';
+    }
     if (tier === 2) {
-      const primeLand = (t.landValue ?? 40) >= 58;
-      const scenic = hasWaterNearby(ctx, t.x, t.y, 4) || hasForestNearby(ctx, t.x, t.y, 2);
-      return (primeLand || scenic) && ctx.rng() < 0.56 ? 'villa' : 'townhouse';
+      return roll < (primeLand || scenic ? 0.42 : 0.2) ? 'villa' : 'townhouse';
     }
     return 'apartment';
   }
 
-  // Phase 3 & Phase 4: Clean High-Tech Office promotion for educated Era III+ cities or tech_office districts
-  if ((zone === 'commercial' || zone === 'industrial') && tier >= 2 && civ && civ.era >= 3) {
-    const educatedCity =
-      (civ.educationLevel ?? 25) >= 58 && (t.landValue ?? 40) >= 55 && Boolean(t.powered);
-    const techDistrict = spec === 'tech_office';
-    if (tier === 3 && (educatedCity || techDistrict)) {
-      return 'office_tower';
-    }
-    if (tier === 2 && techDistrict && ctx.rng() < 0.65) {
-      return 'office_tower';
-    }
-  }
+  // Clean High-Tech Office promotion for educated Era II+ cities or tech_office districts
+  const educatedCity =
+    Boolean(civ && civ.era >= 2) &&
+    (civ!.educationLevel ?? 25) >= 58 &&
+    (t.landValue ?? 40) >= 55 &&
+    Boolean(t.powered);
+  const techDistrict = Boolean(civ && civ.era >= 2) && spec === 'tech_office';
 
   if (zone === 'commercial') {
     if (spec === 'tourism_leisure') {
-      if (tier <= 2) return 'tavern';
+      if (tier === 1) return roll < 0.68 ? 'tavern' : 'market';
+      if (tier === 2) return roll < 0.58 ? 'tavern' : roll < 0.85 ? 'market' : 'emporium';
+      return roll < 0.72 ? 'emporium' : 'tavern';
+    }
+    if (tier === 1) {
+      return roll < 0.52 ? 'tavern' : 'market';
+    }
+    if (tier === 2) {
+      if (techDistrict && roll < 0.6) return 'office_tower';
+      if (roll < 0.34) return 'tavern';
+      if (roll < 0.64) return 'market';
+      if (roll < 0.86 || era < 2) return 'bank';
       return 'emporium';
     }
-    if (tier === 1) return ctx.rng() < 0.45 ? 'tavern' : 'market';
-    if (tier === 2) return ctx.rng() < 0.72 ? 'bank' : 'tavern';
+    // Tier 3 Commercial: mix downtown offices, department-store/shop-row emporiums, and grand banks
+    if (techDistrict) {
+      return roll < 0.82 ? 'office_tower' : 'emporium';
+    }
+    if (educatedCity) {
+      if (roll < 0.68) return 'office_tower';
+      if (roll < 0.9) return 'emporium';
+      return 'bank';
+    }
+    if (era >= 2 && roll < 0.16) return 'bank';
     return 'emporium';
   }
 
+  // Industrial zone
+  if (techDistrict && tier >= 2) {
+    if (tier === 3) return roll < 0.72 ? 'office_tower' : 'factory';
+    if (roll < 0.55) return 'office_tower';
+  }
   if (spec === 'forestry' && tier <= 2) {
     return tier === 1 ? 'lumber_camp' : 'workshop';
   }
   if (spec === 'mining' && tier <= 2) {
     return 'mine';
   }
-  if (spec === 'agri_food' && tier === 1) {
-    return 'farm';
+  if (spec === 'agri_food' && tier <= 2) {
+    return tier === 1 ? 'farm' : roll < 0.55 ? 'granary' : 'workshop';
   }
 
   if (tier === 1) {
-    if (t.terrain === 'forest') return 'lumber_camp';
-    if (t.terrain === 'hill') return 'mine';
+    if (t.terrain === 'forest' || t.resourceNode === 'timber') return 'lumber_camp';
+    if (t.terrain === 'hill' || t.resourceNode === 'stone' || t.resourceNode === 'gold_ore') return 'mine';
+    if ((t.terrain === 'fertile' || t.fertility >= 62 || era === 1) && roll < 0.24) return 'farm';
+    if (roll < 0.42) return 'forge';
     return 'workshop';
   }
   if (tier === 2) {
-    return ctx.rng() < 0.65 ? 'warehouse' : 'workshop';
+    // Keep warehouses as a modest logistics minority (~15%) instead of turning industrial blocks into seas of sheds
+    if (roll < 0.44) return 'workshop';
+    if (roll < 0.68) return 'forge';
+    if (era >= 2 && roll < 0.86) return 'factory';
+    return 'warehouse';
   }
-  return 'factory';
+  // Tier 3 Industrial: varied mills, foundries, daylight/Deco/clean factories & steelworks, with occasional warehouses
+  if (educatedCity && (t.landValue ?? 40) >= 68 && roll < 0.22) return 'office_tower';
+  if (roll < 0.68) return 'factory';
+  if (roll < 0.87) return 'forge';
+  return 'warehouse';
+}
+
+/**
+ * True when `st` is already a valid member of `pickArchetypeForZone`'s pool for `(zone, tier)` on `t`,
+ * preventing Tier-2 shops/workshops or Industrial farms/granaries/tech-offices from perpetually churning
+ * back to Lv.1 on every tick instead of leveling up vertically.
+ */
+function isArchetypeValidForZoneTier(
+  ctx: WorldContext,
+  t: Tile,
+  st: StructureType,
+  zone: Exclude<ZoneCategory, 'none'>,
+  tier: ZoneDensity
+): boolean {
+  const civ = ctx.getCiv(t.ownerCivId);
+  const era = civ?.era ?? 1;
+  const district = getDistrictForTile(ctx, t);
+  const spec = district?.specialization ?? 'general';
+
+  if (zone === 'residential') {
+    if (tier === 1) return st === 'house' || st === 'villa';
+    if (tier === 2) return st === 'townhouse' || st === 'villa';
+    return st === 'apartment';
+  }
+
+  const techDistrict = Boolean(civ && civ.era >= 2) && spec === 'tech_office';
+
+  if (zone === 'commercial') {
+    if (spec === 'tourism_leisure') {
+      if (tier === 1) return st === 'tavern' || st === 'market';
+      if (tier === 2) return st === 'tavern' || st === 'market' || st === 'emporium';
+      return st === 'emporium' || st === 'tavern';
+    }
+    if (tier === 1) return st === 'tavern' || st === 'market';
+    if (tier === 2) {
+      if (techDistrict && st === 'office_tower') return true;
+      return st === 'tavern' || st === 'market' || st === 'bank' || st === 'emporium';
+    }
+    return st === 'office_tower' || st === 'emporium' || st === 'bank';
+  }
+
+  // Industrial zone
+  if (techDistrict && tier >= 2) {
+    if (tier === 3) return st === 'office_tower' || st === 'factory';
+    if (st === 'office_tower') return true;
+  }
+  if (spec === 'forestry' && tier <= 2) {
+    return tier === 1 ? st === 'lumber_camp' : st === 'workshop';
+  }
+  if (spec === 'mining' && tier <= 2) {
+    return st === 'mine';
+  }
+  if (spec === 'agri_food' && tier <= 2) {
+    return tier === 1 ? st === 'farm' : st === 'granary' || st === 'workshop';
+  }
+  if (tier === 1) {
+    return st === 'lumber_camp' || st === 'mine' || st === 'farm' || st === 'forge' || st === 'workshop';
+  }
+  if (tier === 2) {
+    return st === 'workshop' || st === 'forge' || (era >= 2 && st === 'factory') || st === 'warehouse';
+  }
+  return st === 'factory' || st === 'forge' || st === 'warehouse' || st === 'office_tower';
 }
 
 export interface DetailedRciDemand extends RciDemand {
@@ -431,8 +661,13 @@ export function computeDetailedRciDemand(
   const vacancy = Math.max(0, civ.housingCap - civ.population);
   const occupancyRatio = civ.housingCap > 0 ? civ.population / civ.housingCap : 1.15;
 
-  const taxRate = civ.taxRate ?? 9;
-  const taxPull = clamp((9 - taxRate) * 2.5, -18, 14);
+  const flatTaxRate = civ.taxRate ?? 9;
+  const resTaxRate = civ.taxPolicy ? civ.taxPolicy.residentialTaxPct : flatTaxRate;
+  const comTaxRate = civ.taxPolicy ? civ.taxPolicy.commercialTaxPct : flatTaxRate;
+  const indTaxRate = civ.taxPolicy ? civ.taxPolicy.industrialTaxPct : flatTaxRate;
+  const resTaxPull = clamp((9 - resTaxRate) * 2.5, -18, 14);
+  const comTaxPull = clamp((9 - comTaxRate) * 2.5, -18, 14);
+  const indTaxPull = clamp((9 - indTaxRate) * 2.5, -18, 14);
   const nightBonus = civ.ordinances?.night_markets ? 7 : 0;
   const clinicBonus = civ.ordinances?.free_clinics ? 5 : 0;
 
@@ -442,7 +677,7 @@ export function computeDetailedRciDemand(
   const foodPull = civ.food >= 25 ? 10 : civ.food >= 10 ? 2 : -22;
   const healthPull = clamp((civ.health - 55) * 0.3, -15, 12);
   const residential = clamp(
-    Math.round(44 + occupancyPull + jobPull + foodPull + healthPull + taxPull + clinicBonus),
+    Math.round(44 + occupancyPull + jobPull + foodPull + healthPull + resTaxPull + clinicBonus),
     5,
     98
   );
@@ -471,18 +706,18 @@ export function computeDetailedRciDemand(
   // 2) Commercial Demand: normalized against population, land value & trade routes so it scales cleanly at any city size
   const targetComJobs = Math.max(
     10,
-    Math.round(civ.population * 0.28 + Math.max(0, sys.avgLandValue - 40) * 0.35 + activeRoutes * 5 + civ.era * 3)
+    Math.round(civ.population * 0.28 + Math.max(0, sys.avgLandValue - 40) * 0.35 + activeRoutes * 5 + eraWeight(civ.era) * 3)
   );
   const comRatio = clamp((targetComJobs - sys.comJobs) / Math.max(12, targetComJobs), -0.9, 1.1);
   const unempComPull = openJobs < 0 ? Math.min(20, Math.abs(openJobs) * 0.35) : 0;
   const supplyPull = sys.supplyChainPct >= 95 ? 8 : sys.supplyChainPct < 65 ? -8 : 0;
   const commercial = clamp(
-    Math.round(48 + comRatio * 44 + unempComPull + supplyPull + taxPull * 0.8 + nightBonus),
+    Math.round(48 + comRatio * 44 + unempComPull + supplyPull + comTaxPull * 0.8 + nightBonus),
     5,
     98
   );
 
-  const officesReady = civ.era >= 3 && (civ.educationLevel ?? 25) >= 58;
+  const officesReady = civ.era >= 2 && (civ.educationLevel ?? 25) >= 58;
   const comReason =
     sys.supplyChainPct < 65
       ? 'Goods Low'
@@ -512,7 +747,7 @@ export function computeDetailedRciDemand(
     openJobs < 0 ? Math.min(24, Math.abs(openJobs) * 0.42) : openJobs > 32 && sys.supplyChainPct >= 105 ? -14 : 0;
   const materialPull = (civ.wood < 45 ? 10 : 0) + (civ.stone < 35 ? 10 : 0);
   const industrial = clamp(
-    Math.round(46 + goodsGapRatio * 48 + unempIndPull + materialPull + taxPull * 0.5),
+    Math.round(46 + goodsGapRatio * 48 + unempIndPull + materialPull + indTaxPull * 0.5),
     5,
     98
   );
@@ -766,7 +1001,7 @@ function processZonesForCiv(
           root.elevation <= 3 &&
           root.onFire <= 0 &&
           root.plagueTimer <= 0 &&
-          (!isMultiTile(root) || isMultiTilePrimary(root))
+          (!isMultiTile(root) || isMultiTilePrimary(root) || parcelMemberMismatchesOrigin(ctx.tiles, root))
         ) {
           zonedTiles.push(root);
         }
@@ -788,10 +1023,41 @@ function processZonesForCiv(
   };
 
   const emptyCandidates: { tile: Tile; score: number; targetTier: ZoneDensity }[] = [];
-  const upgradeCandidates: { tile: Tile; score: number; targetTier: ZoneDensity }[] = [];
+  const upgradeCandidates: { tile: Tile; score: number; targetTier: ZoneDensity; split?: boolean }[] = [];
+  // Merged parcels are evaluated once per tick from their origin tile (zonedTiles may also hold
+  // non-primary members whose zone/tier no longer matches the origin, see parcelMemberMismatchesOrigin).
+  const seenParcels = new Set<number>();
 
   for (let zi = 0; zi < zonedTiles.length; zi++) {
-      const t = zonedTiles[zi];
+      let t = zonedTiles[zi];
+      if (isMultiTile(t)) {
+        const ox = t.multiTileOrigin!.x;
+        const oy = t.multiTileOrigin!.y;
+        const origin = ctx.tiles[oy]?.[ox];
+        if (!origin) continue;
+        const key = oy * MAP_SIZE + ox;
+        if (seenParcels.has(key)) continue;
+        seenParcels.add(key);
+        t = origin;
+        if (
+          !isParcelUniform(ctx.tiles, origin) &&
+          origin.structure !== 'none' &&
+          REDEVELOPABLE_RCI.has(origin.structure) &&
+          origin.buildProgress >= 100
+        ) {
+          // Partially rezoned / re-tiered parcel: split it to 1x1s first (handled ahead of regular upgrades).
+          upgradeCandidates.push({
+            tile: origin,
+            score: 1e9,
+            targetTier:
+              origin.zone === 'none'
+                ? origin.zoneDensity
+                : highestSupportedTier(ctx, civ, ox, oy, origin.zoneDensity, getShare(ox, oy)),
+            split: true,
+          });
+          continue;
+        }
+      }
       if (t.zone === 'none') continue;
       const x = t.x;
       const y = t.y;
@@ -824,7 +1090,7 @@ function processZonesForCiv(
         lvScore -
         orthoBldgs * 6;
 
-      if (t.structure === 'none') {
+      if (t.structure === 'none' || t.structure === 'ruins') {
         if (!blockConnected) continue;
         if (zoneDemand >= 5) {
           emptyCandidates.push({
@@ -836,16 +1102,13 @@ function processZonesForCiv(
       } else if (canRedevelopTile(ctx, t) && REDEVELOPABLE_RCI.has(t.structure) && t.buildProgress >= 100) {
         const curCat = getStructureZoneCategory(t.structure);
         const curTier = getStructureDensityTier(t.structure);
-        const { w: curW, h: curH } = getMultiTileSize(t);
-        const canConsolidateLarger =
-          curCat === t.zone &&
-          targetTier >= 2 &&
-          curW * curH < (targetTier === 3 ? 16 : 9) &&
-          zoneDemand >= 25;
-        if (curCat !== t.zone || targetTier > curTier || canConsolidateLarger) {
+        const validHere = isArchetypeValidForZoneTier(ctx, t, t.structure, t.zone, targetTier);
+        // Preserve existing collectable buildings once they are valid for their zone & supported tier!
+        // Only redevelop when rezoned to an incompatible category or promoted to a higher density tier.
+        if (!validHere && (curCat !== t.zone || targetTier > curTier)) {
           upgradeCandidates.push({
             tile: t,
-            score: zoneDemand + infraScore + (curCat !== t.zone ? 25 : canConsolidateLarger ? -6 : 0) + ctx.rng() * 6,
+            score: zoneDemand + infraScore + (curCat !== t.zone ? 25 : 0) + ctx.rng() * 6,
             targetTier,
           });
         }
@@ -864,114 +1127,60 @@ function processZonesForCiv(
   for (const item of emptyCandidates) {
     if (built >= maxNewZoneBuilds) break;
     const t = item.tile;
-    if (t.zone === 'none' || t.structure !== 'none' || isMultiTile(t)) continue;
-    let effectiveTier: ZoneDensity = item.targetTier;
-    if (effectiveTier === 3 && hasAdjacentHighRise(ctx, t.x, t.y)) {
-      effectiveTier = 2;
-    }
+    if (t.zone === 'none' || (t.structure !== 'none' && t.structure !== 'ruins') || isMultiTile(t)) continue;
+    const effectiveTier: ZoneDensity = item.targetTier;
     const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier);
     const def = STRUCTURE_DEFS[nextStruct];
 
     let chosenW = 1;
     let chosenH = 1;
-    if (canMergeMultiTileBuilding(nextStruct)) {
-      const candidates: Array<[number, number]> = [];
-      const rot = (t.x * 5 + t.y * 7 + civ.id * 3) % 4;
-      if (effectiveTier === 3 && ctx.rng() < 0.82) {
-        const megaPool: Array<[number, number]> = [
-          [4, 4],
-          [4, 3],
-          [3, 4],
-          [3, 3],
-          [4, 2],
-          [2, 4],
-          [3, 2],
-          [2, 3],
-          [2, 2],
-          [3, 1],
-          [1, 3],
-          [2, 1],
-          [1, 2],
-        ];
-        // Keep 4x4 / 3x3 near top of list so large zoned blocks reliably form monumental complexes!
-        candidates.push([4, 4], [3, 3]);
-        for (let k = 0; k < megaPool.length; k++) {
-          const pair = megaPool[(k + rot) % megaPool.length];
-          if (!candidates.some(([pw, ph]) => pw === pair[0] && ph === pair[1])) {
-            candidates.push(pair);
-          }
-        }
-      } else if (effectiveTier === 2 && ctx.rng() < 0.74) {
-        const medPool: Array<[number, number]> = [
-          [3, 3],
-          [3, 2],
-          [2, 3],
-          [2, 2],
-          [3, 1],
-          [1, 3],
-          [2, 1],
-          [1, 2],
-        ];
-        candidates.push([3, 3], [2, 2]);
-        for (let k = 0; k < medPool.length; k++) {
-          const pair = medPool[(k + rot) % medPool.length];
-          if (!candidates.some(([pw, ph]) => pw === pair[0] && ph === pair[1])) {
-            candidates.push(pair);
-          }
-        }
-      } else if (effectiveTier === 1 && ctx.rng() < 0.45) {
-        const lowPool: Array<[number, number]> = [
-          [2, 2],
-          [2, 1],
-          [1, 2],
-        ];
-        for (let k = 0; k < lowPool.length; k++) candidates.push(lowPool[(k + rot) % lowPool.length]);
-      }
+    const rot = (t.x * 5 + t.y * 7 + civ.id * 3) % 4;
+    const allowRare3x3 = effectiveTier === 3 && ((t.landValue ?? 40) >= 60 || demand[t.zone] >= 68);
+    const candidates = rollParcelCandidatesForTier(ctx, nextStruct, effectiveTier, rot, allowRare3x3);
 
-      for (const [cw, ch] of candidates) {
-        if (effectiveTier === 3 && hasAdjacentHighRise(ctx, t.x, t.y, cw, ch)) continue;
-        let ok = true;
-        let footprintHasRoad = false;
-        let footprintHasWater = false;
-        let footprintHasPower = false;
-        for (let dy = 0; dy < ch && ok; dy++) {
-          for (let dx = 0; dx < cw && ok; dx++) {
-            const cx = t.x + dx;
-            const cy = t.y + dy;
-            if (!inBounds(cx, cy)) {
-              ok = false;
-              break;
-            }
-            const cell = ctx.tiles[cy][cx];
-            const cShare = getShare(cx, cy);
-            if (cell.roadConnected || cell.roadWithin4 || cShare.road || hasRoadNearby(ctx, cx, cy, 4)) footprintHasRoad = true;
-            if (cell.watered || cShare.water || hasWaterNearby(ctx, cx, cy, 4)) footprintHasWater = true;
-            if (cell.powered || cShare.power) footprintHasPower = true;
-            if (
-              cell.ownerCivId !== civ.id ||
-              cell.zone !== t.zone ||
-              cell.elevation !== t.elevation ||
-              cell.structure !== 'none' ||
-              isMultiTile(cell) ||
-              cell.onFire > 0 ||
-              cell.plagueTimer > 0 ||
-              cell.zoneDensity < effectiveTier
-            ) {
-              ok = false;
-            }
-          }
-        }
-        if (ok) {
-          const mergedShare: BlockInfraShare = {
-            road: footprintHasRoad,
-            water: footprintHasWater,
-            power: footprintHasPower,
-          };
-          if (highestSupportedTier(ctx, civ, t.x, t.y, effectiveTier, mergedShare) >= effectiveTier) {
-            chosenW = cw;
-            chosenH = ch;
+    for (const [cw, ch] of candidates) {
+      if (cw * ch >= 9 && hasAdjacentMegaComplex(ctx, t.x, t.y, cw, ch)) continue;
+      let ok = true;
+      let footprintHasRoad = false;
+      let footprintHasWater = false;
+      let footprintHasPower = false;
+      for (let dy = 0; dy < ch && ok; dy++) {
+        for (let dx = 0; dx < cw && ok; dx++) {
+          const cx = t.x + dx;
+          const cy = t.y + dy;
+          if (!inBounds(cx, cy)) {
+            ok = false;
             break;
           }
+          const cell = ctx.tiles[cy][cx];
+          const cShare = getShare(cx, cy);
+          if (cell.roadConnected || cell.roadWithin4 || cShare.road || hasRoadNearby(ctx, cx, cy, 4)) footprintHasRoad = true;
+          if (cell.watered || cShare.water || hasWaterNearby(ctx, cx, cy, 4)) footprintHasWater = true;
+          if (cell.powered || cShare.power) footprintHasPower = true;
+          if (
+            cell.ownerCivId !== civ.id ||
+            cell.zone !== t.zone ||
+            cell.zoneDensity !== t.zoneDensity ||
+            cell.elevation !== t.elevation ||
+            (cell.structure !== 'none' && cell.structure !== 'ruins') ||
+            isMultiTile(cell) ||
+            cell.onFire > 0 ||
+            cell.plagueTimer > 0
+          ) {
+            ok = false;
+          }
+        }
+      }
+      if (ok) {
+        const mergedShare: BlockInfraShare = {
+          road: footprintHasRoad,
+          water: footprintHasWater,
+          power: footprintHasPower,
+        };
+        if (highestSupportedTier(ctx, civ, t.x, t.y, effectiveTier, mergedShare) >= effectiveTier) {
+          chosenW = cw;
+          chosenH = ch;
+          break;
         }
       }
     }
@@ -979,13 +1188,19 @@ function processZonesForCiv(
     const isMerged = chosenW * chosenH > 1;
     const originCoord = { x: t.x, y: t.y };
     const sizeObj = { w: chosenW, h: chosenH };
-    const multHp = Math.round(def.maxHp * (1 + (civ.era - 1) * 0.35) * (1 + (chosenW * chosenH - 1) * 0.35));
+    const multHp = Math.round(def.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (chosenW * chosenH - 1) * 0.35));
+    const startLvl: 1 | 2 =
+      t.watered && t.powered && (t.landValue ?? 40) >= 58 && ctx.rng() < 0.28 ? 2 : 1;
     for (let dy = 0; dy < chosenH; dy++) {
       for (let dx = 0; dx < chosenW; dx++) {
         const cell = ctx.tiles[t.y + dy][t.x + dx];
+        if (cell.structure === 'ruins' && !cell.excavated) {
+          excavateRuinsTile(ctx, civ, cell);
+        }
+        cell.ruinArtifactSeed = undefined;
         cell.structure = nextStruct;
         cell.structureEra = Math.max(cell.structureEra, civ.era) as EraId;
-        cell.level = 1;
+        cell.level = startLvl;
         cell.maxHp = multHp;
         cell.hp = multHp;
         cell.buildProgress = initialZoneProgress;
@@ -1010,40 +1225,101 @@ function processZonesForCiv(
 
   let upgraded = 0;
   for (const item of upgradeCandidates) {
-    if (upgraded >= maxZoneUpgrades) break;
+    // Split candidates sort first (score 1e9) and do not count against the upgrade budget.
+    if (upgraded >= maxZoneUpgrades && !item.split) break;
     const t = item.tile;
-    if (t.zone === 'none' || t.historic) continue;
+    if (t.historic || !isMultiTilePrimary(t)) continue;
+    if (t.structure === 'none' || !REDEVELOPABLE_RCI.has(t.structure)) continue;
+    if (!item.split && t.zone === 'none') continue;
     const ox = t.multiTileOrigin?.x ?? t.x;
     const oy = t.multiTileOrigin?.y ?? t.y;
     let { w: mw, h: mh } = getMultiTileSize(t);
-    let effectiveTier: ZoneDensity = item.targetTier;
+    const effectiveTier: ZoneDensity = item.targetTier;
     const curCat = getStructureZoneCategory(t.structure);
     const curTier = getStructureDensityTier(t.structure);
+    if (!item.split && t.zone !== 'none') {
+      if (isArchetypeValidForZoneTier(ctx, t, t.structure, t.zone, effectiveTier)) continue;
+      if (curCat === t.zone && effectiveTier <= curTier) continue;
+    }
 
-    // Try consolidating smaller 1x1/2x2/3x3 same-zone non-historic parcels into a 4x4 or 3x3 complex!
-    // Run consolidation BEFORE the 1x1 adjacent-high-rise downgrade so adjacent 1x1 towers can merge into a single 3x3/4x4!
-    let consolidated = false;
-    const candidateStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier);
-    if (canMergeMultiTileBuilding(candidateStruct) && mw * mh < (effectiveTier === 3 ? 16 : 9)) {
-      const growSizes: Array<[number, number]> =
-        effectiveTier === 3
-          ? [
-              [4, 4],
-              [4, 3],
-              [3, 4],
-              [3, 3],
-              [3, 2],
-              [2, 3],
-              [2, 2],
-            ]
-          : [
-              [3, 3],
-              [2, 2],
-            ];
+    // Validate existing multi-tile footprint before promoting: if any member cell is protected (historic/fire/plague),
+    // skip redevelopment; if the player partially rezoned or re-tiered part of the parcel, split it cleanly to 1x1s first.
+    if (mw > 1 || mh > 1) {
+      let anyProtected = false;
+      let uniformParcel = true;
+      for (let dy = 0; dy < mh; dy++) {
+        for (let dx = 0; dx < mw; dx++) {
+          const cell = ctx.tiles[oy + dy]?.[ox + dx];
+          if (
+            !cell ||
+            cell.ownerCivId !== civ.id ||
+            !canRedevelopTile(ctx, cell) ||
+            cell.onFire > 0 ||
+            cell.plagueTimer > 0
+          ) {
+            anyProtected = true;
+            break;
+          }
+          if (cell.zone !== t.zone || cell.zoneDensity !== t.zoneDensity || cell.elevation !== t.elevation) {
+            uniformParcel = false;
+          }
+        }
+        if (anyProtected) break;
+      }
+      if (anyProtected) continue;
+      if (!uniformParcel) {
+        splitParcelToSingles(ctx, civ, ox, oy, mw, mh);
+        mw = 1;
+        mh = 1;
+      }
+    }
+
+    if (item.split) {
+      // Re-evaluate the (now 1x1) origin against its own zone & tier; mismatched former members
+      // are picked up as ordinary 1x1 candidates on later ticks.
+      if (upgraded >= maxZoneUpgrades || t.zone === 'none' || mw > 1 || mh > 1) continue;
+      if (isArchetypeValidForZoneTier(ctx, t, t.structure, t.zone, effectiveTier)) continue;
+      if (curCat === t.zone && effectiveTier <= curTier) continue;
+    }
+    if (t.zone === 'none') continue;
+
+    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier);
+    if ((mw > 1 || mh > 1) && !canMergeMultiTileBuilding(nextStruct)) {
+      for (let dy = 0; dy < mh; dy++) {
+        for (let dx = 0; dx < mw; dx++) {
+          const cell = ctx.tiles[oy + dy]?.[ox + dx];
+          if (!cell) continue;
+          cell.multiTileOrigin = null;
+          cell.multiTileSize = null;
+          if (dx !== 0 || dy !== 0) cell.structure = 'none';
+          ctx.markTileDirty?.(ox + dx, oy + dy);
+        }
+      }
+      mw = 1;
+      mh = 1;
+    }
+
+    // A uniformly repainted parcel keeps its old footprint through the checks above; if that footprint
+    // exceeds the new tier's cap (e.g. a 3x3 apartment complex repainted Tier-II Commercial, or a 4x4
+    // block from an older save), split it to 1x1s so the growth roll below picks a capped size.
+    if ((mw > 1 || mh > 1) && !parcelFootprintFitsTier(nextStruct, effectiveTier, mw, mh)) {
+      splitParcelToSingles(ctx, civ, ox, oy, mw, mh);
+      mw = 1;
+      mh = 1;
+    }
+
+    // When promoting to a higher density tier (or rezoning), roll a SimCity 3000 parcel size
+    // and only merge across adjacent lower-tier/empty cells of the exact same zone & zoneDensity.
+    if (mw === 1 && mh === 1) {
+      const rot = (ox * 5 + oy * 7 + civ.id * 3) % 4;
+      const allowRare3x3 = effectiveTier === 3 && ((t.landValue ?? 40) >= 60 || demand[t.zone] >= 68);
+      const growSizes = rollParcelCandidatesForTier(ctx, nextStruct, effectiveTier, rot, allowRare3x3);
       for (const [gw, gh] of growSizes) {
-        if (gw * gh <= mw * mh) continue;
-        if (effectiveTier === 3 && hasAdjacentHighRise(ctx, ox, oy, gw, gh)) continue;
+        if (gw * gh >= 9 && hasAdjacentMegaComplex(ctx, ox, oy, gw, gh)) continue;
         let canGrow = true;
+        let footprintHasRoad = false;
+        let footprintHasWater = false;
+        let footprintHasPower = false;
         for (let dy = 0; dy < gh && canGrow; dy++) {
           for (let dx = 0; dx < gw && canGrow; dx++) {
             const cx = ox + dx;
@@ -1053,21 +1329,36 @@ function processZonesForCiv(
               break;
             }
             const cell = ctx.tiles[cy][cx];
+            const cShare = getShare(cx, cy);
+            if (cell.roadConnected || cell.roadWithin4 || cShare.road || hasRoadNearby(ctx, cx, cy, 4)) footprintHasRoad = true;
+            if (cell.watered || cShare.water || hasWaterNearby(ctx, cx, cy, 4)) footprintHasWater = true;
+            if (cell.powered || cShare.power) footprintHasPower = true;
             if (
               cell.ownerCivId !== civ.id ||
               cell.zone !== t.zone ||
+              cell.zoneDensity !== t.zoneDensity ||
               cell.elevation !== t.elevation ||
               !canRedevelopTile(ctx, cell) ||
               cell.onFire > 0 ||
-              cell.plagueTimer > 0 ||
-              cell.zoneDensity < effectiveTier
+              cell.plagueTimer > 0
             ) {
               canGrow = false;
               break;
             }
-            if (cell.structure !== 'none' && !REDEVELOPABLE_RCI.has(cell.structure)) {
-              canGrow = false;
-              break;
+            if (cell.structure !== 'none') {
+              if (!REDEVELOPABLE_RCI.has(cell.structure)) {
+                canGrow = false;
+                break;
+              }
+              const cellCat = getStructureZoneCategory(cell.structure);
+              const cellTier = getStructureDensityTier(cell.structure);
+              if (
+                isArchetypeValidForZoneTier(ctx, cell, cell.structure, t.zone, effectiveTier) ||
+                (cellCat === t.zone && cellTier >= effectiveTier)
+              ) {
+                canGrow = false;
+                break;
+              }
             }
             // Do not slice partially into another multi-tile building outside [ox..ox+gw-1, oy..oy+gh-1]
             if (cell.multiTileOrigin) {
@@ -1081,27 +1372,28 @@ function processZonesForCiv(
             }
           }
         }
-        if (canGrow) {
+        if (
+          canGrow &&
+          highestSupportedTier(ctx, civ, ox, oy, effectiveTier, {
+            road: footprintHasRoad,
+            water: footprintHasWater,
+            power: footprintHasPower,
+          }) >= effectiveTier
+        ) {
           mw = gw;
           mh = gh;
-          consolidated = true;
           break;
         }
       }
     }
 
-    if (!consolidated && effectiveTier === 3 && hasAdjacentHighRise(ctx, ox, oy, mw, mh)) {
-      effectiveTier = 2;
-    }
-    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier);
-
-    if (!consolidated && curCat === t.zone && effectiveTier <= curTier) continue;
-    if (!consolidated && nextStruct === t.structure) continue;
+    if (nextStruct === t.structure) continue;
     const def = STRUCTURE_DEFS[nextStruct];
     const isMerged = mw * mh > 1;
     const originCoord = { x: ox, y: oy };
     const sizeObj = { w: mw, h: mh };
-    const nextMaxHp = Math.round(def.maxHp * (1 + (civ.era - 1) * 0.35) * (1 + (mw * mh - 1) * 0.35));
+    const nextMaxHp = Math.round(def.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (mw * mh - 1) * 0.35));
+    const redevYear = Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1;
     for (let dy = 0; dy < mh; dy++) {
       for (let dx = 0; dx < mw; dx++) {
         const cell = ctx.tiles[oy + dy]?.[ox + dx];
@@ -1113,6 +1405,8 @@ function processZonesForCiv(
         cell.hp = nextMaxHp;
         cell.buildProgress = 100;
         cell.roadConnected = true;
+        cell.builtYear = redevYear;
+        cell.blightLevel = 0;
         cell.multiTileOrigin = isMerged ? { ...originCoord } : null;
         cell.multiTileSize = isMerged ? { ...sizeObj } : null;
         ctx.markTileDirty?.(ox + dx, oy + dy);
@@ -1134,6 +1428,12 @@ export function recalculateTerritories(ctx: WorldContext): void {
   const bestDist = TERR_DIST_BUF.fill(999);
   const ownerMap = TERR_OWNER_BUF.fill(-1);
   const tiles = ctx.tiles;
+  const deadCivIds = new Set<number>();
+  for (let i = 0; i < ctx.civs.length; i++) {
+    if (!ctx.civs[i].isAlive && ctx.civs[i].id !== ctx.chosenCivId) {
+      deadCivIds.add(ctx.civs[i].id);
+    }
+  }
 
   for (let y = 0; y < MAP_SIZE; y++) {
     const row = tiles[y];
@@ -1141,7 +1441,7 @@ export function recalculateTerritories(ctx: WorldContext): void {
       const t = row[x];
       const hasBuilding = t.structure !== 'none' && t.structure !== 'ruins';
       const hasZone = t.zone !== 'none';
-      if ((!hasBuilding && !hasZone) || t.ownerCivId === null) {
+      if ((!hasBuilding && !hasZone) || t.ownerCivId === null || deadCivIds.has(t.ownerCivId)) {
         continue;
       }
       const rad = hasBuilding ? STRUCTURE_DEFS[t.structure].territoryRadius : 2;
@@ -1176,13 +1476,25 @@ export function recalculateTerritories(ctx: WorldContext): void {
     const rowBase = y * MAP_SIZE;
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
-      if (((t.structure !== 'none' && t.structure !== 'ruins') || t.zone !== 'none') && t.ownerCivId !== null) {
+      if (
+        ((t.structure !== 'none' && t.structure !== 'ruins') || t.zone !== 'none') &&
+        t.ownerCivId !== null &&
+        !deadCivIds.has(t.ownerCivId)
+      ) {
         continue;
       }
       const o = ownerMap[rowBase + x];
       const nextOwner = o === -1 ? null : o;
       if (t.ownerCivId !== nextOwner) {
         t.ownerCivId = nextOwner;
+        if (nextOwner === null && t.zone !== 'none') {
+          t.zone = 'none';
+          t.zoneDensity = 1;
+        }
+        if (t.structure === 'ruins' && !t.excavated && nextOwner !== null) {
+          const claimCiv = ctx.getCiv(nextOwner);
+          if (claimCiv) excavateRuinsTile(ctx, claimCiv, t);
+        }
         ctx.markTileDirty?.(x, y);
       }
     }
@@ -1209,8 +1521,19 @@ function hasNearbyTile(
   return false;
 }
 
+/**
+ * Age II spans what used to be two ages. A Kingdoms civ past this population builds like the old later one
+ * (apartments, factories, emporia); before it, townhouses, warehouses and markets.
+ */
+export const LATE_KINGDOMS_POP = 22;
+
+/** True from Age III, or in Age II once the city has grown past LATE_KINGDOMS_POP. */
+export function isLateKingdoms(civ: Pick<Civilization, 'era' | 'population'>): boolean {
+  return civ.era >= 3 || (civ.era === 2 && civ.population >= LATE_KINGDOMS_POP);
+}
+
 export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolean {
-  if (!civ.isAlive || civ.era >= 5) return false;
+  if (!civ.isAlive || civ.era >= MAX_ERA) return false;
   const nextEra = (civ.era + 1) as EraId;
   const def = ERA_DEFS[nextEra];
   if (civ.knowledge < def.knowledgeReq || civ.population < def.popReq) {
@@ -1232,6 +1555,7 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
         }
       }
       if (t.ownerCivId === civ.id && t.structure !== 'none' && t.structure !== 'ruins') {
+        if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
         if (
           !t.historic &&
           (t.structure === 'town_hall' ||
@@ -1256,9 +1580,21 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
         ) {
           t.structureEra = nextEra;
         }
-        t.maxHp = Math.round(STRUCTURE_DEFS[t.structure].maxHp * (1 + (nextEra - 1) * 0.35 + (t.level - 1) * 0.25));
-        t.hp = t.maxHp;
-        ctx.markTileDirty?.(x, y);
+        const { w: mw, h: mh } = getMultiTileSize(t);
+        const areaMult = 1 + (mw * mh - 1) * 0.35;
+        const nextMaxHp = Math.round(
+          STRUCTURE_DEFS[t.structure].maxHp * (1 + (nextEra - 1) * 0.35 + (t.level - 1) * 0.25) * areaMult
+        );
+        for (let dy = 0; dy < mh; dy++) {
+          for (let dx = 0; dx < mw; dx++) {
+            const cell = ctx.tiles[y + dy]?.[x + dx];
+            if (!cell) continue;
+            cell.structureEra = t.structureEra;
+            cell.maxHp = nextMaxHp;
+            cell.hp = nextMaxHp;
+            ctx.markTileDirty?.(x + dx, y + dy);
+          }
+        }
       }
     }
   }
@@ -1273,7 +1609,7 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
       label: `${ERA_DEFS[nextEra].shortName}!`,
     });
   }
-  if (nextEra === 4) {
+  if (nextEra >= 3) {
     ctx.addChronicle(
       `${civ.name} modernized its Aqueducts into pressurized Underground Water Mains & Pumping Stations!`,
       'good',
@@ -1341,7 +1677,7 @@ export function placeAiStructure(ctx: WorldContext, civ: Civilization, site: Til
   const def = STRUCTURE_DEFS[kind];
   const dims = getFixedMultiTileDims(kind) ?? { w: 1, h: 1 };
   const multi = dims.w * dims.h > 1;
-  const hp = Math.round(def.maxHp * (1 + (civ.era - 1) * 0.35) * (1 + (dims.w * dims.h - 1) * 0.35));
+  const hp = Math.round(def.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (dims.w * dims.h - 1) * 0.35));
   for (let dy = 0; dy < dims.h; dy++) {
     for (let dx = 0; dx < dims.w; dx++) {
       const cell = ctx.tiles[site.y + dy][site.x + dx];
@@ -1353,6 +1689,10 @@ export function placeAiStructure(ctx: WorldContext, civ: Civilization, site: Til
       cell.maxHp = hp;
       cell.hp = cell.maxHp;
       cell.buildProgress = kind === 'park' ? 100 : 15;
+      if (kind === 'metro_station') {
+        cell.subwayTunnel = true;
+        maybeDiscoverTunnelArtifact(ctx, civ, cell, 'subway');
+      }
       cell.resourceNode = 'none';
       cell.resourceAmount = 0;
       cell.multiTileOrigin = multi ? { x: site.x, y: site.y } : null;
@@ -1371,6 +1711,49 @@ export function placeAiStructure(ctx: WorldContext, civ: Civilization, site: Til
 const SITE_STAMP = new Uint32Array(MAP_SIZE * MAP_SIZE);
 const SITE_SHARED = new Float64Array(MAP_SIZE * MAP_SIZE);
 let siteStampCounter = 0;
+// Same-call memo for hasRoadNearby(..., 3): each tile's street test, and each column's 7-row window of it
+const ROAD_STAMP = new Uint32Array(MAP_SIZE * MAP_SIZE);
+const ROAD_FLAG = new Uint8Array(MAP_SIZE * MAP_SIZE);
+const ROAD_COL_STAMP = new Uint32Array(MAP_SIZE * MAP_SIZE);
+const ROAD_COL_ANY = new Uint8Array(MAP_SIZE * MAP_SIZE);
+
+/** hasRoadNearby(ctx, x, y, 3), answered from the per-call memo. The map does not change during a site search. */
+function hasRoadNearby3Memo(ctx: WorldContext, x: number, y: number, stamp: number): boolean {
+  const yLo = y >= 3 ? y - 3 : 0;
+  const yHi = y + 3 < MAP_SIZE ? y + 3 : MAP_SIZE - 1;
+  const xLo = x >= 3 ? x - 3 : 0;
+  const xHi = x + 3 < MAP_SIZE ? x + 3 : MAP_SIZE - 1;
+  const tiles = ctx.tiles;
+  for (let nx = xLo; nx <= xHi; nx++) {
+    const cIdx = y * MAP_SIZE + nx;
+    if (ROAD_COL_STAMP[cIdx] !== stamp) {
+      let any = 0;
+      for (let ny = yLo; ny <= yHi; ny++) {
+        const idx = ny * MAP_SIZE + nx;
+        if (ROAD_STAMP[idx] !== stamp) {
+          const t = tiles[ny][nx];
+          ROAD_FLAG[idx] =
+            isRoadPassable(t) ||
+            t.structure === 'town_hall' ||
+            t.structure === 'pedestrian_street' ||
+            t.structure === 'transit_depot' ||
+            t.structure === 'metro_station'
+              ? 1
+              : 0;
+          ROAD_STAMP[idx] = stamp;
+        }
+        if (ROAD_FLAG[idx] === 1) {
+          any = 1;
+          break;
+        }
+      }
+      ROAD_COL_ANY[cIdx] = any;
+      ROAD_COL_STAMP[cIdx] = stamp;
+    }
+    if (ROAD_COL_ANY[cIdx] === 1) return true;
+  }
+  return false;
+}
 
 /** The anchor-independent part of a site's score for `kind`, or -Infinity when the tile cannot take it. */
 function siteSharedScore(
@@ -1381,7 +1764,8 @@ function siteSharedScore(
   y: number,
   anchors: readonly { x: number; y: number }[],
   /** The kind needs a street and the capital has streets: the site must be within 3 tiles of one. */
-  nearStreets: boolean
+  nearStreets: boolean,
+  stamp: number
 ): number {
   const t = ctx.tiles[y][x];
   // Never build under an elevated deck (El-Hwy / el-rail)
@@ -1391,24 +1775,17 @@ function siteSharedScore(
   if (t.ownerCivId !== null && t.ownerCivId !== civ.id) return -Infinity;
   if (kind === 'town_hall') {
     if (t.ownerCivId !== null) return -Infinity;
-    const minHallDist = anchors.reduce(
-      (min, c) => Math.min(min, Math.hypot(c.x - x, c.y - y)),
-      Infinity
-    );
+    let minHallDist = Infinity;
+    for (const c of anchors) minHallDist = Math.min(minHallDist, Math.hypot(c.x - x, c.y - y));
     if (minHallDist < 8) return -Infinity;
   }
 
-  let nearWater = false;
-  for (const [wx, wy] of [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ]) {
-    if (inBounds(x + wx, y + wy) && ctx.tiles[y + wy][x + wx].elevation === 0) {
-      nearWater = true;
-    }
-  }
+  const tiles = ctx.tiles;
+  const nearWater =
+    (x + 1 < MAP_SIZE && tiles[y][x + 1].elevation === 0) ||
+    (x > 0 && tiles[y][x - 1].elevation === 0) ||
+    (y + 1 < MAP_SIZE && tiles[y + 1][x].elevation === 0) ||
+    (y > 0 && tiles[y - 1][x].elevation === 0);
 
   if (kind === 'dock' && !nearWater) return -Infinity;
   // Same placement rules as the player's decrees (engine.ts canPlaceDecreeAt / canPlaceMultiTileAt)
@@ -1422,7 +1799,7 @@ function siteSharedScore(
   const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
   if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') return -Infinity;
   // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
-  if (nearStreets && !hasRoadNearby(ctx, x, y, 3)) return -Infinity;
+  if (nearStreets && !hasRoadNearby3Memo(ctx, x, y, stamp)) return -Infinity;
 
   let score = -orthoBldgs * 8;
   if (t.ownerCivId === civ.id) score += 6;
@@ -1496,6 +1873,8 @@ export function findBuildSiteForCiv(
   siteStampCounter = (siteStampCounter + 1) >>> 0;
   if (siteStampCounter === 0) {
     SITE_STAMP.fill(0);
+    ROAD_STAMP.fill(0);
+    ROAD_COL_STAMP.fill(0);
     siteStampCounter = 1;
   }
   const stamp = siteStampCounter;
@@ -1513,7 +1892,7 @@ export function findBuildSiteForCiv(
         if (SITE_STAMP[idx] === stamp) {
           shared = SITE_SHARED[idx];
         } else {
-          shared = siteSharedScore(ctx, civ, kind, x, y, anchors, nearStreets);
+          shared = siteSharedScore(ctx, civ, kind, x, y, anchors, nearStreets, stamp);
           SITE_STAMP[idx] = stamp;
           SITE_SHARED[idx] = shared;
         }
@@ -1953,7 +2332,7 @@ function createEmptyReport(ctx: WorldContext, civ: Civilization): CitySystemsRep
   const phase = getRushHourPhase(ctx.dayTime);
   return {
     civId: civ.id,
-    workforce: Math.max(4, Math.round(civ.population * 0.58)),
+    workforce: getCivActiveWorkforce(civ),
     jobsAvailable: 12,
     comJobs: 4,
     indJobs: 4,
@@ -1997,6 +2376,11 @@ function createEmptyReport(ctx: WorldContext, civ: Civilization): CitySystemsRep
     taxGoldPerTick: 0,
     ordinanceUpkeepPerTick: 0,
     sectors: [],
+    workforceTiers: civ.workforce,
+    demographics: civ.demographics,
+    migration: civ.migration,
+    archaeology: civ.archaeology,
+    tourism: civ.tourism,
   };
 }
 
@@ -2054,6 +2438,19 @@ function computeRawYields(
   const macroOfficeMult = ctx.macroCycle?.officeGoldMult ?? 1.0;
   const macroHarvestMult = ctx.macroCycle?.harvestMult ?? 1.0;
   const heritageTourismMult = civ.neighborhoodReport?.tourismHeritageMult ?? 1.0;
+  const bottlenecks = sys.workforceTiers?.staffingBottlenecks ?? civ.workforce?.staffingBottlenecks;
+  const getBottleneckMult = (s: StaffingBottleneckStructure): number => {
+    if (!bottlenecks) return 1.0;
+    for (let i = 0; i < bottlenecks.length; i++) {
+      if (bottlenecks[i].structure === s) return bottlenecks[i].staffingRatio;
+    }
+    return sys.workforceTiers?.highEraStaffingMult ?? civ.workforce?.highEraStaffingMult ?? 1.0;
+  };
+  const officeMult = getBottleneckMult('office_tower');
+  const mageMult = getBottleneckMult('mage_tower');
+  const domeMult = getBottleneckMult('botanical_dome');
+  const spaceMult = getBottleneckMult('spaceport');
+  const pensionCostGold = computeTreasuryPensionDrag(sys.demographics ?? civ.demographics);
   const seaportReport =
     sys.seaportExport ??
     computeSeaportExportReport(
@@ -2077,7 +2474,7 @@ function computeRawYields(
   }
 
   const harvestBase =
-    (stat.farmLevels * (2.6 + civ.era * 0.5) + stat.agriFoodBonus + stat.dirtRuralBonus * 0.65) *
+    (stat.farmLevels * (2.6 + eraWeight(civ.era) * 0.5) + stat.agriFoodBonus + stat.dirtRuralBonus * 0.65) *
     seasonMods.harvestMult *
     deityMods.harvestMult *
     macroHarvestMult;
@@ -2086,7 +2483,7 @@ function computeRawYields(
     harvestBase +
     stat.granaries * 2.5 +
     stat.warehouses * 1.2 +
-    stat.biodomes * 2.0 +
+    stat.biodomes * 2.0 * domeMult +
     (stat.hasPoseidonHarbor ? 6 : 0) +
     (stat.hasWorldTree ? 14 : 0) +
     contractFood;
@@ -2128,20 +2525,26 @@ function computeRawYields(
     (stat.hasTitanFoundry ? 16 : 0) +
     contractStone;
   const borderTourismGold = civ.population >= 8 ? conns.length * 1.4 : 0;
-  const nightOwlRetailMult = getNightOwlCommercialMultiplier(nightMods.isNight, ctx.transitLines, civ.id);
+  const nightOwlRetailMult = getNightOwlCommercialMultiplier(
+    nightMods.isNight,
+    ctx.transitLines,
+    civ.id,
+    ctx.tiles,
+    ctx.civs
+  );
   const commercialGold =
     (stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
       stat.banks * 4.5 +
       stat.emporiums * 6.5 +
-      stat.offices * 5.8 * macroOfficeMult +
+      stat.offices * 5.8 * macroOfficeMult * officeMult +
       stat.trainStations * 3.4 +
       stat.grandCentrals * 7.5 +
       stat.stockExchanges * 9.0 +
-      stat.spaceports * 12.0 +
+      stat.spaceports * 12.0 * spaceMult +
       stat.plazaComGoldBonus +
       stat.cobbleMarketBonus +
-      stat.techBonus +
+      stat.techBonus * officeMult +
       stat.tourismGoldBonus * heritageTourismMult +
       stat.postOffices * 2.6 +
       stat.museums * 4.5 * heritageTourismMult +
@@ -2190,6 +2593,9 @@ function computeRawYields(
     : 0;
   const dealsEff = computeActiveDealsEffects(civ);
   const regionalCompGold = civ.regionalCompetition?.competitionGoldPerTick ?? 0;
+  const tourismLoopGold = sys.tourism?.totalTourismGold ?? civ.tourism?.totalTourismGold ?? 0;
+  const curationLoreBonus = sys.archaeology?.totalLoreBonus ?? civ.archaeology?.totalLoreBonus ?? 0;
+  const curationFaithBonus = sys.archaeology?.totalFaithBonus ?? civ.archaeology?.totalFaithBonus ?? 0;
   const peakingFuelCost = civ.utilityPeakReport?.peakingFuelCostGold ?? 0;
   const rawMobilizationCost = civ.hazardReport?.mobilizationUpkeepGold ?? 0;
   // Checked together with the peaking fuel bill so the two can't jointly push the treasury negative. An unpaid
@@ -2204,13 +2610,15 @@ function computeRawYields(
     contractGold +
     (labor?.netWageTaxGold ?? 0) +
     regionalCompGold +
+    tourismLoopGold +
     (festBonuses?.goldBonus ?? 0) +
     megaWonderGold +
     tollIncome +
     transitNet +
     dealsEff.goldPerTick +
     sys.taxGoldPerTick * exchangeGoldMult * factionMods.comTaxGoldMult -
-    sys.ordinanceUpkeepPerTick +
+    sys.ordinanceUpkeepPerTick -
+    pensionCostGold +
     (civ.wonderBuilt ? 6 : 0);
   // Peaking fuel and emergency mobilization are charged after the +0.2 income floor so they draw on the treasury.
   const gold =
@@ -2224,24 +2632,25 @@ function computeRawYields(
       stat.markets * 1.4 +
       stat.villas * 1.4 +
       stat.emporiums * 2.2 +
-      stat.offices * 3.2 +
+      stat.offices * 3.2 * officeMult +
       (stat.schools * 2.4 +
-        stat.academies * (4.2 + civ.era * 1.2) +
+        stat.academies * (4.2 + eraWeight(civ.era) * 1.2) +
         stat.universities * 6.5) *
         eduBudgetMult +
       stat.theaters * 1.8 +
       stat.operaHouses * 4.5 +
-      stat.biodomes * 4.0 +
+      stat.biodomes * 4.0 * domeMult +
       stat.manors * 2.0 +
       stat.stockExchanges * 4.5 +
-      stat.spaceports * 11.0 +
-      stat.sanctums * 2.8 +
+      stat.spaceports * 11.0 * spaceMult +
+      stat.sanctums * 2.8 * mageMult +
       stat.hospitals * 1.4 +
       stat.postOffices * 0.8 +
       stat.museums * 5.0 +
       stat.cathedrals * 3.0 +
+      curationLoreBonus +
       stat.skyNeedles * 2.0 +
-      stat.techBonus * 0.65 +
+      stat.techBonus * 0.65 * officeMult +
       Math.min(18, civ.population * 0.12) +
       (stat.hasSolarColossus ? 12 : 0) +
       (stat.hasWorldTree ? 12 : 0) +
@@ -2253,10 +2662,11 @@ function computeRawYields(
     stat.theaters * 0.6 +
     stat.operaHouses * 1.4 +
     stat.manors * 1.0 +
-    stat.spaceports * 2.2 +
-    stat.sanctums * 1.2 +
+    stat.spaceports * 2.2 * spaceMult +
+    stat.sanctums * 1.2 * mageMult +
     stat.wonders * 2.5 +
     stat.cathedrals * 2.6 +
+    curationFaithBonus +
     (stat.hasSolarColossus ? 4.5 : 0) +
     (stat.hasPoseidonHarbor ? 1.5 : 0) +
     (stat.hasTitanFoundry ? 2.0 : 0) +
@@ -2309,7 +2719,7 @@ function evaluateTileUpgradeFactors(
       (s) => s.elevation === 0 || hasWaterConduit(s)
     );
   const ownerCiv = ownerId !== null ? ctx.getCiv(ownerId) : undefined;
-  const needsPower = Boolean(ownerCiv && ownerCiv.era >= 3);
+  const needsPower = Boolean(ownerCiv && ownerCiv.era >= 2);
   const hasPower = Boolean(t.powered);
   const hasSupply =
     t.structure === 'farm'
@@ -2421,7 +2831,7 @@ export function computeEconomyBreakdown(
         const t = ctx.tiles[y][x];
         if (t.ownerCivId !== civ.id || t.structure === 'none' || t.structure === 'ruins') continue;
         if (t.buildProgress < 100) {
-          stat.blueprints++;
+          if (isMultiTilePrimary(t)) stat.blueprints++;
           if (getStructureZoneCategory(t.structure) !== 'none') {
             accumulateStructureCount(ctx, stat, t);
           }
@@ -2443,6 +2853,7 @@ export function computeEconomyBreakdown(
   const sys = sysOpt ?? evaluateCitySystems(ctx).get(civ.id) ?? createEmptyReport(ctx, civ);
   const effectiveCiv = wonderPresent === civ.wonderBuilt ? civ : { ...civ, wonderBuilt: wonderPresent };
   const raw = computeRawYields(ctx, effectiveCiv, stat, tradeGold, sys);
+  const exchangeGoldMult = stat.stockExchanges > 0 ? 1.18 : 1.0;
   const round1 = (v: number): number => Math.round(v * 10) / 10;
 
   return {
@@ -2452,7 +2863,9 @@ export function computeEconomyBreakdown(
     woodPerTick: round1(raw.wood),
     stonePerTick: round1(raw.stone),
     goldPerTick: round1(raw.gold),
-    taxGoldPerTick: round1(sys.taxGoldPerTick * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult),
+    taxGoldPerTick: round1(
+      sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
+    ),
     ordinanceUpkeepPerTick: round1(sys.ordinanceUpkeepPerTick),
     tradeGoldPerTick: round1(tradeGold),
     lorePerTick: round1(raw.lore),
@@ -2530,6 +2943,10 @@ export interface BuildRecommendation {
   detail: string;
   toolId: ToolId;
   buttonLabel: string;
+  /** Map tile the recommendation is about (the underserved area, or the station to Upgrade); the HUD jumps there. */
+  focus?: { x: number; y: number };
+  /** True when the action is on the building at `focus` (an Upgrade), so the HUD selects it instead of a build tool. */
+  selectAtFocus?: boolean;
 }
 
 export interface CityAttractivenessReport {
@@ -2586,7 +3003,7 @@ export function computeProjectedPopDelta(
   const safeGrowthMult = Math.max(0.2, Number.isFinite(growthMult) ? growthMult : 1.0);
   const rawDelta = Math.max(
     0.8,
-    (2.2 + vacancy * fillRate + jobMagnet + (civ.era - 1) * 0.65) *
+    (2.2 + vacancy * fillRate + jobMagnet + (eraWeight(civ.era) - 1) * 0.65) *
       desireMult *
       clinicMult *
       safeGrowthMult
@@ -2599,7 +3016,9 @@ export function computeCityAttractiveness(
   civ: Civilization,
   econOpt?: EconomyBreakdown,
   rciOpt?: DetailedRciDemand,
-  tileStatsOpt?: { plaguedTiles: number; potentialUtilityBeds: number }
+  tileStatsOpt?: { plaguedTiles: number; potentialUtilityBeds: number },
+  /** Look up where residents lack each civic service (for the HUD advisor; the per-tick sim call skips it). */
+  opts?: { serviceGaps?: boolean }
 ): CityAttractivenessReport {
   const econ = econOpt ?? computeEconomyBreakdown(ctx, civ);
   const sys = econ.systems;
@@ -2618,13 +3037,14 @@ export function computeCityAttractiveness(
         if (t.plagueTimer > 0) plaguedTiles++;
         if (
           t.buildProgress >= 100 &&
+          isMultiTilePrimary(t) &&
           (t.missingUtility === 'road' ||
             t.missingUtility === 'water' ||
             t.missingUtility === 'power') &&
           getStructureZoneCategory(t.structure) === 'residential'
         ) {
           const def = STRUCTURE_DEFS[t.structure];
-          const baseBeds = def.housing + (t.structureEra - 1) * 2 + (t.level - 1) * 4;
+          const baseBeds = def.housing + (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
           const multLost = t.missingUtility === 'road' ? 0.45 : t.missingUtility === 'water' ? 0.28 : 0.22;
           potentialUtilityBeds += Math.max(1, Math.round(baseBeds * multLost));
         }
@@ -2685,6 +3105,20 @@ export function computeCityAttractiveness(
         ? 2
         : 0;
 
+  const demo = sys.demographics ?? civ.demographics;
+  let seniorCareLivabilityDelta = 0;
+  if (demo && demo.seniorCareDemandFactor >= 1.15) {
+    const avgCareAccess = (demo.hospitalAccessPct + demo.parkAccessPct + demo.transitAccessPct) / 3;
+    if (avgCareAccess < 55 && ctx.crisisSettings?.enabled !== false) {
+      seniorCareLivabilityDelta = -Math.min(
+        12,
+        Math.round((55 - avgCareAccess) * 0.22 * demo.seniorCareDemandFactor)
+      );
+    } else if (avgCareAccess >= 70) {
+      seniorCareLivabilityDelta = Math.min(4, Math.round((avgCareAccess - 65) * 0.12));
+    }
+  }
+
   const livabilityScore = clamp(
     Math.round(
       effHealth * 0.46 +
@@ -2694,7 +3128,8 @@ export function computeCityAttractiveness(
         effPollution * 0.22 -
         sys.avgCrime * 0.18 -
         gridLivabilityDrag -
-        waterLivabilityDrag
+        waterLivabilityDrag +
+        seniorCareLivabilityDelta
     ),
     10,
     100
@@ -2830,7 +3265,7 @@ export function computeCityAttractiveness(
   }
 
   if (vacancy <= Math.min(20, Math.max(5, Math.round(civ.population * 0.025)))) {
-    const useHighRise = civ.era >= 3;
+    const useHighRise = civ.era >= 2;
     recommendations.push({
       id: 'housing',
       priority: 'critical',
@@ -2863,7 +3298,7 @@ export function computeCityAttractiveness(
       detail:
         potentialUtilityBeds > 0
           ? `Place a Power Works on any connected road to unlock +${potentialUtilityBeds} housing beds & +18% output!`
-          : 'Place a Power Works touching a connected road to energize Age III+ towers & factories.',
+          : 'Place a Power Works touching a connected road to energize Age II+ towers & factories.',
       toolId: 'civ_power',
       buttonLabel: '⚡ Add Power',
     });
@@ -2884,12 +3319,12 @@ export function computeCityAttractiveness(
   if (unemployed >= 10) {
     const needInd = rci.industrial >= rci.commercial;
     const toolId: ToolId = needInd
-      ? civ.era >= 3
+      ? civ.era >= 2
         ? 'civ_factory'
         : 'civ_workshop'
-      : civ.era >= 3 && sys.educationLevel >= 58
+      : civ.era >= 2 && sys.educationLevel >= 58
         ? 'civ_office'
-        : civ.era >= 3
+        : civ.era >= 2
           ? 'civ_emporium'
           : 'civ_market';
     recommendations.push({
@@ -2906,7 +3341,8 @@ export function computeCityAttractiveness(
   }
 
   if (sys.supplyChainPct < 86) {
-    const indTool: ToolId = civ.era >= 3 ? 'civ_factory' : civ.era >= 2 ? 'civ_warehouse' : 'civ_workshop';
+    const industrialAge = isLateKingdoms(civ);
+    const indTool: ToolId = industrialAge ? 'civ_factory' : civ.era >= 2 ? 'civ_warehouse' : 'civ_workshop';
     recommendations.push({
       id: 'goods',
       priority: 'high',
@@ -2914,9 +3350,18 @@ export function computeCityAttractiveness(
       headline: `Shop Goods at ${sys.supplyChainPct}%`,
       detail: 'Commercial shops need more manufactured goods — build a Factory, Warehouse, or Workshop.',
       toolId: indTool,
-      buttonLabel: civ.era >= 3 ? '🏭 Factory' : '📦 Warehouse',
+      buttonLabel: industrialAge ? '🏭 Factory' : '📦 Warehouse',
     });
   }
+
+  // Where residents lack each civic service (serviceCapacity.ts), so a recommendation can point at the area.
+  const serviceGapMin = Math.max(30, Math.round(civ.residents * 0.04));
+  const gapOf = (kind: ServiceKind): ServiceGap | null => {
+    if (!opts?.serviceGaps) return null;
+    const g = findServiceGap(ctx, civ.id, kind);
+    return g && g.underserved >= serviceGapMin ? g : null;
+  };
+  const healthGap = gapOf('health');
 
   if (plaguedTiles > 0 || civ.health < 65) {
     recommendations.push({
@@ -2924,15 +3369,66 @@ export function computeCityAttractiveness(
       priority: plaguedTiles > 0 ? 'critical' : 'high',
       icon: '🏥',
       headline: plaguedTiles > 0 ? `${plaguedTiles} Plagued Tile(s)!` : `Public Health at ${civ.health}%`,
-      detail: 'Place an Apothecary Hospital (and Parks) to lift health >= 70% and accelerate immigration.',
+      detail: healthGap
+        ? `${healthGap.underserved} residents lack hospital care, most near (${healthGap.focus.x}, ${healthGap.focus.y}). Build a Hospital there (and Parks) to lift health >= 70%.`
+        : 'Place an Apothecary Hospital (and Parks) to lift health >= 70% and accelerate immigration.',
       toolId: 'civ_hospital',
       buttonLabel: '🏥 Hospital',
+      focus: healthGap?.focus,
     });
+  }
+
+  // Civic service coverage: hospitals, schools, police and fire. An overloaded station near the gap that can still be
+  // Upgraded is suggested first (more capacity and a wider reach); otherwise a new building where the gap is worst.
+  const SERVICE_ADVICE: ReadonlyArray<{
+    kind: ServiceKind;
+    minEra: number;
+    icon: string;
+    noun: string;
+    toolId: ToolId;
+    buttonLabel: string;
+  }> = [
+    { kind: 'health', minEra: 1, icon: '🏥', noun: 'Hospital', toolId: 'civ_hospital', buttonLabel: '🏥 Hospital' },
+    { kind: 'education', minEra: 1, icon: '🏫', noun: 'School', toolId: 'civ_school', buttonLabel: '🏫 School' },
+    { kind: 'fire', minEra: 1, icon: '🚒', noun: 'Fire Station', toolId: 'civ_fire', buttonLabel: '🚒 Fire Station' },
+    { kind: 'police', minEra: 2, icon: '🚓', noun: 'Police Station', toolId: 'civ_police', buttonLabel: '🚓 Police' },
+  ];
+  for (const adv of SERVICE_ADVICE) {
+    if (civ.era < adv.minEra) continue;
+    if (adv.kind === 'health' && recommendations.some((r) => r.id === 'health')) continue;
+    const gap = adv.kind === 'health' ? healthGap : gapOf(adv.kind);
+    if (!gap) continue;
+    const up = gap.upgradable;
+    if (up) {
+      const name = STRUCTURE_DEFS[up.structure]?.label ?? adv.noun;
+      recommendations.push({
+        id: `service-${adv.kind}`,
+        priority: 'high',
+        icon: adv.icon,
+        headline: `${name} Overloaded (${Math.round(up.ratio * 100)}%)`,
+        detail: `${gap.underserved} residents are underserved. Upgrade the ${name} at (${up.x}, ${up.y}) to Lv ${up.level + 1} for ${serviceUpgradeCost(up.structure, up.level)} gold: more capacity and a wider reach.`,
+        toolId: adv.toolId,
+        buttonLabel: '⬆ Upgrade',
+        focus: { x: up.x, y: up.y },
+        selectAtFocus: true,
+      });
+    } else {
+      recommendations.push({
+        id: `service-${adv.kind}`,
+        priority: 'high',
+        icon: adv.icon,
+        headline: `${gap.underserved} Residents Need a ${adv.noun}`,
+        detail: `Worst coverage is near (${gap.focus.x}, ${gap.focus.y}) with ${gap.blockUnderserved} underserved. Build a ${adv.noun} there.`,
+        toolId: adv.toolId,
+        buttonLabel: adv.buttonLabel,
+        focus: gap.focus,
+      });
+    }
   }
 
   if (rci.commercial >= 70 && unemployed < 10) {
     const comTool: ToolId =
-      civ.era >= 3 && sys.educationLevel >= 58 ? 'civ_office' : civ.era >= 3 ? 'civ_emporium' : 'civ_market';
+      isLateKingdoms(civ) && sys.educationLevel >= 58 ? 'civ_office' : isLateKingdoms(civ) ? 'civ_emporium' : 'civ_market';
     recommendations.push({
       id: 'commerce',
       priority: 'opportunity',
@@ -2944,7 +3440,7 @@ export function computeCityAttractiveness(
     });
   }
 
-  if (civ.era >= 3 && sys.educationLevel < 58) {
+  if (civ.era >= 2 && sys.educationLevel < 58) {
     recommendations.push({
       id: 'education',
       priority: 'opportunity',
@@ -2979,6 +3475,10 @@ export function computeCityAttractiveness(
       buttonLabel: '🟩 Zone Res',
     });
   }
+
+  // Most urgent first (stable within a priority), so the HUD's short list shows the critical items.
+  const priorityRank: Record<BuildRecommendation['priority'], number> = { critical: 0, high: 1, opportunity: 2 };
+  recommendations.sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority]);
 
   return {
     score,
@@ -3037,7 +3537,7 @@ export function diagnoseTileUpgrade(ctx: WorldContext, t: Tile): TileUpgradeDiag
   } else if (!hasCivicAura) {
     nextHint = 'Add Park, Power Works, Hospital, or Theater nearby for Lv.3';
   } else if (needsPower && !hasPower) {
-    nextHint = 'Connect Power Works via roads for Age III+ Lv.3';
+    nextHint = 'Connect Power Works via roads for Age II+ Lv.3';
   } else {
     nextHint = 'Ready to upgrade to Lv.3 on next tick!';
   }
@@ -3098,10 +3598,14 @@ export const AI_GROWTH_CFG = {
   /**
    * Grand charters, for very rich civs: past the `charterTowns` ordinary charters, up to `grandCharterTowns` more
    * towns at `grandCharterGold` × (grand charters already bought + 1), and only if the civ still holds its
-   * comfortable treasury (see aiComfortableTreasury) after paying. Lifts the ceiling from 7 towns to 10.
+   * comfortable treasury (see aiComfortableTreasury) after paying. The price stops rising after
+   * `maxGrandCharterSteps`, so towns 8 to 12 cost 100k, 200k, 300k, 300k and 300k. Was 3 towns (a ceiling of 10):
+   * by tick 900 every computer civ had 10 and sat on 80-290k Gold. At 400k and 500k no civ ever afforded town 11
+   * (fee plus treasury), and saving for it (aiTownSavingGoal) only made the piles bigger.
    */
-  grandCharterTowns: 3,
+  grandCharterTowns: 5,
   grandCharterGold: 100000,
+  maxGrandCharterSteps: 3,
   /** Mercenaries (see hireAiMercenaries): per-tick hires, Gold per era per hire, Gold kept, ticks between news lines. */
   mercPerTick: 2,
   mercGoldPerEra: 350,
@@ -3246,7 +3750,9 @@ export function aiTownCharterFee(halls: number, pop: number): number {
   if (bought < 0 || bought >= cfg.charterTowns + cfg.grandCharterTowns) return Infinity;
   // The town must still be justified by population, as if the free cap went on growing
   if (cfg.townHallBase + Math.floor(Math.max(0, pop) / cfg.popPerTownHall) <= halls) return Infinity;
-  if (bought >= cfg.charterTowns) return cfg.grandCharterGold * (bought - cfg.charterTowns + 1);
+  if (bought >= cfg.charterTowns) {
+    return cfg.grandCharterGold * Math.min(cfg.maxGrandCharterSteps, bought - cfg.charterTowns + 1);
+  }
   return cfg.charterGold * (bought + 1);
 }
 
@@ -3260,7 +3766,7 @@ export function aiCharterReserve(halls: number, pop: number): number {
 
 /** Per-civ cap on people/army units. Computer civs scale with population and barracks; the player's is unchanged. */
 export function aiMaxAgentsPerCiv(era: number, pop: number, barracks: number, computer = true): number {
-  const base = AI_GROWTH_CFG.agentsBase + era * AI_GROWTH_CFG.agentsPerEra;
+  const base = AI_GROWTH_CFG.agentsBase + eraWeight(era) * AI_GROWTH_CFG.agentsPerEra;
   if (!computer) return base;
   const extra =
     Math.min(AI_GROWTH_CFG.maxExtraAgentsFromPop, Math.floor(Math.max(0, pop) / AI_GROWTH_CFG.popPerExtraAgent)) +
@@ -3290,6 +3796,29 @@ export interface AiPlanOpts {
  * The AI wishlist: the first structure the civ still wants, in priority order, or null. Pure apart from the
  * site probes for coast / mine / landmark kinds.
  */
+/**
+ * Service capacity for AI civs (and the player's auto-build): upgrade the civ's most overloaded service station
+ * (below 60% strength, under the top level) with gold, at most one a tick and only while `reserve` gold stays in
+ * hand. An upgrade spends no build turn, so a city at its housing cap keeps building housing.
+ */
+export function aiUpgradeOverloadedService(ctx: WorldContext, civ: Civilization, reserve: number): boolean {
+  let worst: { t: Tile; ratio: number } | null = null;
+  for (const [idx, st] of getAllStationLoads(ctx)) {
+    if (st.civId !== civ.id || st.ratio >= 0.6) continue;
+    const t = ctx.tiles[Math.floor(idx / MAP_SIZE)]?.[idx % MAP_SIZE];
+    if (!t || t.ownerCivId !== civ.id || serviceLevel(t) >= SERVICE_MAX_LEVEL) continue;
+    if (!worst || st.ratio < worst.ratio) worst = { t, ratio: st.ratio };
+  }
+  if (!worst) return false;
+  const level = serviceLevel(worst.t);
+  const cost = serviceUpgradeCost(worst.t.structure, level);
+  if (civ.gold < cost + reserve) return false;
+  civ.gold -= cost;
+  worst.t.level = (level + 1) as Tile['level'];
+  ctx.markTileDirty?.(worst.t.x, worst.t.y);
+  return true;
+}
+
 export function chooseAiBuild(
   ctx: WorldContext,
   civ: Civilization,
@@ -3302,6 +3831,14 @@ export function chooseAiBuild(
   const era = civ.era;
   const pend = o.pending ?? {};
   const skip = o.skip;
+  // Service capacity: a kind whose station runs below 60% at the top level (an upgrade can no longer help; see
+  // aiUpgradeOverloadedService) asks for another station, capped a few over the usual target.
+  const overloadedKinds = new Set<string>();
+  for (const [idx, st] of getAllStationLoads(ctx)) {
+    if (st.civId !== civ.id || st.ratio >= 0.6) continue;
+    const t = ctx.tiles[Math.floor(idx / MAP_SIZE)]?.[idx % MAP_SIZE];
+    if (t && serviceLevel(t) >= SERVICE_MAX_LEVEL) overloadedKinds.add(st.kind);
+  }
   const cpu = o.computer;
   const have = (t: StructureType, v: number): number => v + (pend[t] ?? 0);
   // "One of each" wishes also count copies still under construction, or a landmark is re-wished every tick until
@@ -3322,7 +3859,7 @@ export function chooseAiBuild(
     : pop + 4 >= civ.housingCap;
   const housingTurn = !cpu || (o.tick + civ.id) % AI_GROWTH_CFG.housingSkipEvery !== 0;
   const housingKind: StructureType =
-    era >= 3 && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
+    isLateKingdoms(civ) && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
   const charterFee = cpu ? aiTownCharterFee(have('town_hall', stat.halls), pop) : Infinity;
   const tallTowns =
     cpu &&
@@ -3339,13 +3876,23 @@ export function chooseAiBuild(
       ? Math.min(AI_GROWTH_CFG.maxHungryFarms, AI_GROWTH_CFG.farmCap + Math.floor(pop / AI_GROWTH_CFG.popPerHungryFarm))
       : AI_GROWTH_CFG.farmCap;
   pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
+  // Power: none yet for a sizeable town, or (Age II+) too few buildings powered while the plant count is below one
+  // per ~14 housing/industry buildings (so it never adds plants the city does not need)
+  const powerShort =
+    (stat.powerPlants < 1 && totalHousing + stat.factories + stat.workshops >= 6) ||
+    (era >= 2 &&
+      (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
+      have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14));
+  // The player's auto-build sits at its housing cap on nearly every plan, so housing would always win; unpowered
+  // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first
+  pick('power_plant', !cpu && powerShort);
   pick(housingKind, nearCap && housingTurn);
-  // Urgent Era 3+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
-  pick('power_plant', cpu && era >= 3 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
+  // Urgent Era 2+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
+  pick('power_plant', cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
   pick(
     'substation',
     cpu &&
-      era >= 3 &&
+      era >= 2 &&
       stat.powerPlants >= 1 &&
       (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 82 &&
       own('substation', stat.substations) < 4
@@ -3353,8 +3900,8 @@ export function chooseAiBuild(
   pick('lumber_camp', have('lumber_camp', stat.mills) < tgt('lumberCamp'));
   pick('workshop', have('workshop', stat.workshops) < tgt('workshop'));
   pick('granary', have('granary', stat.granaries) < tgt('granary') && stat.farms >= 2);
-  pick('shrine', have('shrine', stat.shrines) < 1 + Math.floor(era / 2) + (cpu ? Math.floor(pop / 600) : 0));
-  pick('academy', have('academy', stat.academies) < 1 + Math.floor(era / 2) + (cpu ? Math.floor(pop / 700) : 0));
+  pick('shrine', have('shrine', stat.shrines) < 1 + Math.floor(eraWeight(era) / 2) + (cpu ? Math.floor(pop / 600) : 0));
+  pick('academy', have('academy', stat.academies) < 1 + Math.floor(eraWeight(era) / 2) + (cpu ? Math.floor(pop / 700) : 0));
   pick('dock', () => own('dock', stat.docks) < 1 && !!siteFor('dock'));
   pick('mine', () => have('mine', stat.mines) < tgt('mine') && !!siteFor('mine'));
   // The five landmarks are computer-only: the player's auto-build keeps its old wishlist (its few tries per plan
@@ -3367,7 +3914,40 @@ export function chooseAiBuild(
   pick('tavern', have('tavern', stat.taverns) < tgt('tavern') && pop >= 14);
   pick('warehouse', have('warehouse', stat.warehouses) < tgt('warehouse') && era >= 2);
   pick('bank', have('bank', stat.banks) < tgt('bank') && era >= 2 && pop >= 24);
-  pick('hospital', have('hospital', stat.hospitals) < tgt('hospital') && (pop >= 10 || stat.plaguedTiles > 0));
+  const aiDemo = cpu
+    ? (sys.demographics ??
+        (civ.demographics &&
+        civ.demographics.youth + civ.demographics.workingAge + civ.demographics.seniors === pop
+          ? civ.demographics
+          : undefined))
+    : undefined;
+  const wfTiers = sys.workforceTiers ?? civ.workforce;
+  const staffingShort = Boolean(cpu && wfTiers && wfTiers.highEraStaffingMult < 0.85);
+  const unslottedRelics = civ.archaeology
+    ? civ.archaeology.artifacts.filter((a) => !a.slottedAt).length
+    : 0;
+  const baseSchoolTarget =
+    cpu && aiDemo && aiDemo.schoolDemandFactor < 0.95
+      ? Math.max(1, Math.floor(tgt('school') * aiDemo.schoolDemandFactor))
+      : tgt('school');
+  const schoolTarget = staffingShort ? baseSchoolTarget + 1 : baseSchoolTarget;
+  const universityTarget = staffingShort ? tgt('university') + 1 : tgt('university');
+  const seniorCareBoost = Boolean(cpu && aiDemo && aiDemo.seniorCareDemandFactor >= 1.25);
+  const hospitalTarget =
+    tgt('hospital') + (seniorCareBoost && aiDemo!.hospitalAccessPct < 65 ? 1 : 0);
+  const parkTarget =
+    1 +
+    Math.floor((totalHousing + stat.factories) / 5) +
+    (seniorCareBoost && aiDemo!.parkAccessPct < 60 ? 1 : 0);
+  const transitTarget =
+    tgt('transitDepot') + (seniorCareBoost && aiDemo!.transitAccessPct < 55 ? 1 : 0);
+
+  pick(
+    'hospital',
+    (have('hospital', stat.hospitals) < hospitalTarget ||
+      (overloadedKinds.has('health') && have('hospital', stat.hospitals) < hospitalTarget + 3)) &&
+      (pop >= 10 || stat.plaguedTiles > 0)
+  );
   pick(
     'aqueduct',
     (stat.aqueducts < 2 && totalHousing >= 3) ||
@@ -3377,22 +3957,32 @@ export function chooseAiBuild(
   );
   pick(
     'park',
-    have('park', stat.parks) < 1 + Math.floor((totalHousing + stat.factories) / 5) &&
-      (sys.avgPollution >= 12 || totalHousing >= 5)
+    have('park', stat.parks) < parkTarget &&
+      (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
   );
-  pick(
-    'power_plant',
-    (era >= 1 && stat.powerPlants < 1 && totalHousing + stat.factories + stat.workshops >= 6) ||
-      (era >= 2 &&
-        (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
-        have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14))
-  );
+  pick('power_plant', powerShort);
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
   pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
-  pick('school', have('school', stat.schools) < tgt('school') && pop >= 15);
-  pick('fire_station', have('fire_station', stat.fireStations) < tgt('fireStation') && pop >= 16);
-  pick('transit_depot', have('transit_depot', stat.transitDepots) < tgt('transitDepot') && era >= 2 && pop >= 24);
-  pick('police_station', have('police_station', stat.policeStations) < tgt('policeStation') && era >= 2 && pop >= 28);
+  pick(
+    'school',
+    (have('school', stat.schools) < schoolTarget ||
+      (overloadedKinds.has('education') && have('school', stat.schools) < schoolTarget + 3)) &&
+      pop >= 15
+  );
+  pick(
+    'fire_station',
+    (have('fire_station', stat.fireStations) < tgt('fireStation') ||
+      (overloadedKinds.has('fire') && have('fire_station', stat.fireStations) < tgt('fireStation') + 3)) &&
+      pop >= 16
+  );
+  pick('transit_depot', have('transit_depot', stat.transitDepots) < transitTarget && era >= 2 && pop >= 24);
+  pick(
+    'police_station',
+    (have('police_station', stat.policeStations) < tgt('policeStation') ||
+      (overloadedKinds.has('police') && have('police_station', stat.policeStations) < tgt('policeStation') + 3)) &&
+      era >= 2 &&
+      pop >= 28
+  );
   pick('post_office', have('post_office', stat.postOffices) < tgt('postOffice') && era >= 2 && pop >= 32);
   pick(
     'courthouse',
@@ -3402,30 +3992,36 @@ export function chooseAiBuild(
     'recycling_center',
     have('recycling_center', stat.recyclingCenters) < tgt('recyclingCenter') && era >= 2 && pop >= 30
   );
-  pick('university', have('university', stat.universities) < tgt('university') && era >= 3 && pop >= 36);
+  pick('university', have('university', stat.universities) < universityTarget && era >= 2 && pop >= 36);
   pick(
     'metro_station',
     have('metro_station', stat.metroStations) < (cpu ? Math.max(2, aiScaledTarget('metroStation', pop)) : 2) &&
-      era >= 4 &&
+      era >= 3 &&
       pop >= 48
   );
   pick('cathedral', cpu && own('cathedral', stat.cathedrals) < 1 && era >= 2 && pop >= 36);
-  pick('museum', cpu && own('museum', stat.museums) < 1 && era >= 3 && pop >= 44);
+  pick(
+    'museum',
+    own('museum', stat.museums) < 1 &&
+      era >= 2 &&
+      pop >= 44 &&
+      (cpu || (unslottedRelics > 0 && own('cathedral', stat.cathedrals) < 1 && civ.gold >= 85 && civ.stone >= 65))
+  );
   pick(
     'service_plaza',
-    () => cpu && own('service_plaza', stat.servicePlazas) < 1 && era >= 3 && !!siteFor('service_plaza')
+    () => cpu && own('service_plaza', stat.servicePlazas) < 1 && era >= 2 && !!siteFor('service_plaza')
   );
-  pick('observation_tower', cpu && own('observation_tower', stat.skyNeedles) < 1 && era >= 4 && pop >= 56);
+  pick('observation_tower', cpu && own('observation_tower', stat.skyNeedles) < 1 && era >= 3 && pop >= 56);
   pick('forge', have('forge', stat.forges) < tgt('forge') && pop >= 10);
-  pick('factory', have('factory', stat.factories) < tgt('factory') && era >= 3 && (cpu || civ.stone >= 28));
-  pick('emporium', have('emporium', stat.emporiums) < tgt('emporium') && era >= 3 && (cpu || civ.gold >= 38));
+  pick('factory', have('factory', stat.factories) < tgt('factory') && era >= 2 && (cpu || civ.stone >= 28));
+  pick('emporium', have('emporium', stat.emporiums) < tgt('emporium') && era >= 2 && (cpu || civ.gold >= 38));
   pick(
     'barracks',
     have('barracks', stat.barracks) < tgt('barracks') + (cpu && civ.doctrine === 'conquest' ? 1 : 0) && pop >= 11
   );
   pick('amphitheater', have('amphitheater', stat.theaters) < tgt('amphitheater') && pop >= 12);
   pick('mage_tower', own('mage_tower', stat.sanctums) < 1 && era >= 2);
-  pick('airdock', own('airdock', stat.airports) < 1 && era >= 4);
+  pick('airdock', own('airdock', stat.airports) < 1 && era >= 3);
   pick(
     'watchtower',
     have('watchtower', stat.towers) < (cpu ? tgt('watchtower') : 2) + (civ.doctrine === 'conquest' ? 1 : 0)
@@ -3435,15 +4031,15 @@ export function chooseAiBuild(
   pick('wonder', era >= 2 && !civ.wonderBuilt && own('wonder', 0) < 1 && civ.gold >= 60 && civ.stone >= 50);
   // Fallback housing: while housing is thin, or (computer civs) when nothing else is wanted and the cap is near
   pick(
-    era >= 3 ? 'apartment' : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',
-    totalHousing < 6 + era * 3 || (cpu && nearCap)
+    isLateKingdoms(civ) ? 'apartment' : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',
+    totalHousing < 6 + eraWeight(era) * 3 || (cpu && nearCap)
   );
   return res.d;
 }
 
 /** Starting HP and attack of a newly recruited (or hired) unit. */
 export function aiUnitBaseStats(role: UnitRole, era: number): { hp: number; atk: number } {
-  const e = era - 1;
+  const e = eraWeight(era) - 1;
   switch (role) {
     case 'soldier': return { hp: 115 + e * 20, atk: 16 + e * 5 };
     case 'archer': return { hp: 85 + e * 16, atk: 14 + e * 5 };
@@ -3487,7 +4083,7 @@ export function hireAiMercenaries(
     }
   }
   if (!enemy) return 0;
-  const price = cfg.mercGoldPerEra * civ.era;
+  const price = cfg.mercGoldPerEra * eraWeight(civ.era);
   let hired = 0;
   while (
     hired < cfg.mercPerTick &&
@@ -3702,12 +4298,15 @@ export function stepCivilizationsTick(ctx: WorldContext): {
   const habitTilesByCiv = new Map<number, Tile[]>();
   const zonedTilesByCiv = new Map<number, Tile[]>();
   const ownedStructTilesByCiv = new Map<number, Tile[]>();
+  const prevCapitalByCiv = new Map<number, { x: number; y: number } | null>();
+  const hasOwnedTiles = new Set<number>();
 
   for (const civ of ctx.civs) {
     counts.set(civ.id, createEmptyCounts());
     habitTilesByCiv.set(civ.id, []);
     zonedTilesByCiv.set(civ.id, []);
     ownedStructTilesByCiv.set(civ.id, []);
+    prevCapitalByCiv.set(civ.id, civ.capital ? { x: civ.capital.x, y: civ.capital.y } : null);
     civ.capital = null;
     civ.cities = [];
   }
@@ -3718,13 +4317,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       const t = row[x];
       const ownerId = t.ownerCivId;
       if (ownerId !== null) {
+        hasOwnedTiles.add(ownerId);
         if (
           t.zone !== 'none' &&
           t.elevation > 0 &&
           t.elevation <= 3 &&
           t.onFire <= 0 &&
           t.plagueTimer <= 0 &&
-          (!isMultiTile(t) || isMultiTilePrimary(t))
+          (!isMultiTile(t) || isMultiTilePrimary(t) || parcelMemberMismatchesOrigin(ctx.tiles, t))
         ) {
           zonedTilesByCiv.get(ownerId)?.push(t);
         }
@@ -3765,8 +4365,10 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         );
         ctx.markTileDirty?.(x, y);
         if (t.buildProgress < 100) {
-          c.blueprints++;
-          if (isMultiTilePrimary(t)) c.unfinished[t.structure] = (c.unfinished[t.structure] ?? 0) + 1;
+          if (isMultiTilePrimary(t)) {
+            c.blueprints++;
+            c.unfinished[t.structure] = (c.unfinished[t.structure] ?? 0) + 1;
+          }
           continue;
         }
       }
@@ -3810,10 +4412,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           dealCrime = Math.round(computeActiveDealsEffects(civ).crimeDelta * 0.3);
           dealCrimeByCiv.set(civ.id, dealCrime);
         }
+        const cg = (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime;
         if (t.safetyCoverage) {
-          t.crimeRisk = clamp((t.crimeRisk ?? 0) - 10 + Math.max(0, dealCrime - 2), 0, 100);
+          // Service capacity: an overloaded station only partly holds crime down. q = 1 is the old covered rate.
+          const q = getServiceStrength(ctx, 'police', x, y) / 100;
+          const covered = -10 + Math.max(0, dealCrime - 2);
+          const delta = q >= 1 ? covered : Math.round(covered * q + cg * (1 - q));
+          t.crimeRisk = clamp((t.crimeRisk ?? 0) + delta, 0, 100);
         } else {
-          const cg = (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime;
           t.crimeRisk = clamp((t.crimeRisk ?? 0) + cg, 0, 100);
         }
       } else {
@@ -3868,6 +4474,24 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       if (canRedevelopTile(ctx, t) && t.structureEra < civ.era && ctx.rng() < 0.08) {
         t.structureEra = civ.era;
         ctx.markTileDirty?.(x, y);
+      }
+    }
+  }
+
+  for (const civ of ctx.civs) {
+    const prevCap = prevCapitalByCiv.get(civ.id);
+    if (prevCap && inBounds(prevCap.x, prevCap.y)) {
+      const capTile = ctx.tiles[prevCap.y][prevCap.x];
+      if (
+        capTile.ownerCivId === civ.id &&
+        capTile.structure === 'town_hall' &&
+        capTile.buildProgress >= 100
+      ) {
+        civ.capital = { x: prevCap.x, y: prevCap.y };
+        civ.cities = [
+          { x: prevCap.x, y: prevCap.y },
+          ...civ.cities.filter((c) => c.x !== prevCap.x || c.y !== prevCap.y),
+        ];
       }
     }
   }
@@ -3941,7 +4565,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           ctx.rng() < 0.25
         ) {
           t.level = 3;
-          t.roadStyle = roadOwner.era >= 3 && tl >= 88 ? 'highway' : 'bus_tram';
+          t.roadStyle = roadOwner.era >= 2 && tl >= 88 ? 'highway' : 'bus_tram';
           ctx.markTileDirty?.(x, y);
           roadOwner.stone -= 5;
           roadOwner.gold -= 6;
@@ -3950,7 +4574,12 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       }
     }
 
-    if (t.ownerCivId === null || t.buildProgress < 100 || !UPGRADABLE_STRUCTURES.has(t.structure)) {
+    if (
+      t.ownerCivId === null ||
+      t.buildProgress < 100 ||
+      !UPGRADABLE_STRUCTURES.has(t.structure) ||
+      (isMultiTile(t) && !isMultiTilePrimary(t))
+    ) {
       continue;
     }
 
@@ -3965,18 +4594,31 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           : t.level;
 
     if (eligibleLevel > t.level) {
-      t.level = (t.level + 1) as 1 | 2 | 3;
-      const mult = 1 + (t.structureEra - 1) * 0.35 + (t.level - 1) * 0.25;
-      t.maxHp = Math.round(STRUCTURE_DEFS[t.structure].maxHp * mult);
-      t.hp = t.maxHp;
-      ctx.markTileDirty?.(t.x, t.y);
+      const nextLevel = (t.level + 1) as 1 | 2 | 3;
+      const { w: mw, h: mh } = getMultiTileSize(t);
+      const areaMult = 1 + (mw * mh - 1) * 0.35;
+      const mult = (1 + (eraWeight(t.structureEra) - 1) * 0.35 + (nextLevel - 1) * 0.25) * areaMult;
+      const nextMaxHp = Math.round(STRUCTURE_DEFS[t.structure].maxHp * mult);
+      const ox = t.multiTileOrigin ? t.multiTileOrigin.x : t.x;
+      const oy = t.multiTileOrigin ? t.multiTileOrigin.y : t.y;
+      for (let dy = 0; dy < mh; dy++) {
+        for (let dx = 0; dx < mw; dx++) {
+          const cell = ctx.tiles[oy + dy]?.[ox + dx];
+          if (cell && cell.structure === t.structure && cell.ownerCivId === t.ownerCivId) {
+            cell.level = nextLevel;
+            cell.maxHp = nextMaxHp;
+            cell.hp = nextMaxHp;
+            ctx.markTileDirty?.(ox + dx, oy + dy);
+          }
+        }
+      }
       ctx.spawnEffect({
         type: 'spark',
         x: t.x + 0.5,
         y: t.y + 0.5,
         timer: 0.55,
         maxTimer: 0.55,
-        color: t.level === 3 ? '#fde047' : '#38bdf8',
+        color: nextLevel === 3 ? '#fde047' : '#38bdf8',
       });
     }
   }
@@ -4001,6 +4643,44 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     if (stat.halls === 0) {
       civ.isAlive = false;
       civ.health = 0;
+      civ.capital = null;
+      civ.cities = [];
+      if (civ.id !== ctx.chosenCivId && hasOwnedTiles.has(civ.id)) {
+        for (let dy = 0; dy < MAP_SIZE; dy++) {
+          const dRow = ctx.tiles[dy];
+          for (let dx = 0; dx < MAP_SIZE; dx++) {
+            const dt = dRow[dx];
+            if (dt.ownerCivId !== civ.id) continue;
+            dt.ownerCivId = null;
+            dt.zone = 'none';
+            dt.zoneDensity = 1;
+            if (
+              dt.structure === 'watchtower' ||
+              dt.structure === 'citadel' ||
+              dt.structure === 'sea_fort' ||
+              dt.structure === 'wall' ||
+              dt.structure === 'gate' ||
+              dt.structure === 'barracks'
+            ) {
+              if (dt.elevation > 0) {
+                dt.structure = 'ruins';
+                dt.level = 1;
+                dt.hp = STRUCTURE_DEFS.ruins.maxHp;
+                dt.maxHp = STRUCTURE_DEFS.ruins.maxHp;
+              } else {
+                dt.structure = 'none';
+                dt.level = 1;
+                dt.hp = 0;
+                dt.maxHp = 0;
+              }
+              dt.buildProgress = 100;
+              dt.multiTileOrigin = null;
+              dt.multiTileSize = null;
+            }
+            ctx.markTileDirty?.(dx, dy);
+          }
+        }
+      }
       continue;
     }
     civ.isAlive = true;
@@ -4044,8 +4724,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     const totalHousing = stat.houses + stat.townhouses + stat.villas + stat.apartments;
     const festivalActive = (civ.festivalTimer ?? 0) > 0;
     if (civ.deityAspect) {
-      const tier3 = civ.era >= 4 || civ.population >= 65;
-      const tier2 = civ.era >= 3 || civ.population >= 35;
+      const tier3 = civ.era >= 3 || civ.population >= 65;
+      const tier2 = civ.era >= 2 || civ.population >= 35;
       const unlockedTier = tier3 ? 3 : tier2 ? 2 : 1;
       civ.deityPerkTier = Math.max(civ.deityPerkTier ?? 1, unlockedTier);
     }
@@ -4055,6 +4735,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       : null;
 
     const eduHealthMult = getDepartmentBudgetMult(civ, 'educationHealth');
+    const hospitalCoverage = getHealthCoverage(ctx, civ.id);
     const factionMods = getFactionYieldModifiers(civ);
     const charterMods = getCharterBuffModifiers(civ);
     const effSmog = Math.max(0, sys.avgPollution + charterMods.pollDelta);
@@ -4064,7 +4745,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     );
     const rawHealth =
       72 +
-      Math.round(stat.hospitals * 12 * eduHealthMult) +
+      // Service capacity: hospitals help only the residents they serve at strength (healthCoverage 0..1, 1 = all).
+      Math.round(stat.hospitals * hospitalCoverage * 12 * eduHealthMult) +
       stat.aqueducts * 4 +
       stat.theaters * 3 +
       stat.parks * 3 +
@@ -4082,16 +4764,30 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       Math.min(4, stat.bikeStreets * 0.3) +
       (ordinances.free_clinics ? 10 : 0) +
       (civ.food >= Math.min(120, 18 + civ.population * 0.4) ? 6 : -8) -
-      Math.min(25, Math.max(0, totalHousing - 8 - stat.hospitals * 4 - stat.aqueducts * 2) * 1.5) -
+      Math.min(25, Math.max(0, totalHousing - 8 - stat.hospitals * hospitalCoverage * 4 - stat.aqueducts * 2) * 1.5) -
       Math.min(12, stat.factories * 2) -
       smogPenalty -
       Math.min(12, Math.floor((sys.unwateredBuildings + sys.unpoweredBuildings * 0.5) * 0.6)) -
       Math.max(0, (taxRate - 11) * 2) -
       plagueHealthPenalty(stat.plaguedTiles, totalHousing);
+    const demoHealth = sys.demographics ?? civ.demographics;
+    let seniorCareHealthDelta = 0;
+    if (demoHealth && demoHealth.seniorCareDemandFactor >= 1.15) {
+      const avgCare =
+        (demoHealth.hospitalAccessPct + demoHealth.parkAccessPct + demoHealth.transitAccessPct) / 3;
+      if (avgCare < 55 && ctx.crisisSettings?.enabled !== false) {
+        seniorCareHealthDelta = -Math.min(
+          8,
+          Math.round((55 - avgCare) * 0.15 * demoHealth.seniorCareDemandFactor)
+        );
+      } else if (avgCare >= 70) {
+        seniorCareHealthDelta = Math.min(4, Math.round((avgCare - 65) * 0.1));
+      }
+    }
     const peakHealthDelta = civ.utilityPeakReport?.residentialHealthDelta ?? 0;
     const clampedHealth = Math.max(
       0,
-      Math.min(100, Math.min(100, rawHealth) + peakHealthDelta)
+      Math.min(100, Math.min(100, rawHealth + seniorCareHealthDelta) + peakHealthDelta)
     );
     civ.health = Math.max(
       0,
@@ -4256,7 +4952,12 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
     // R2: Spawn Passenger Ferries along active Ferry TransitLines
     const civFerryLines = ctx.transitLines.filter(
-      (l) => l.civId === civ.id && l.mode === 'ferry' && l.path && l.path.length >= 2
+      (l) =>
+        l.civId === civ.id &&
+        l.mode === 'ferry' &&
+        l.path &&
+        l.path.length >= 2 &&
+        isFerryLineOperational(ctx.tiles, l, ctx.civs)
     );
     let existingFerries = ctx.units.filter((u) => u.civId === civ.id && u.role === 'ferry').length;
     for (const fl of civFerryLines) {
@@ -4416,7 +5117,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         role = 'warship';
       } else if (rc('trader') < stat.markets + stat.banks + stat.emporiums + stat.taverns + Math.max(0, stat.halls - 1)) {
         role = 'trader';
-      } else if ((stat.citadels > 0 || (stat.shrines > 0 && civ.era >= 3)) && rc('paladin') < Math.max(1, stat.citadels)) {
+      } else if ((stat.citadels > 0 || (stat.shrines > 0 && civ.era >= 2)) && rc('paladin') < Math.max(1, stat.citadels)) {
         role = 'paladin';
       } else if (rc('mage') < stat.sanctums) {
         role = 'mage';
@@ -4555,6 +5256,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         }
         return siteCache.get(k) ?? null;
       };
+      aiUpgradeOverloadedService(ctx, civ, AI_GROWTH_CFG.doubleBuildGold);
       let built = 0;
       let crowded = false;
       // A pick that cannot be afforded or sited is skipped so the next wish still gets its chance this tick.
@@ -4638,7 +5340,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'neutral' && ctx.rng() < 0.08) {
         civ.relations[other.id] = 'trade';
         other.relations[civ.id] = 'trade';
-      } else if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'trade' && civ.era >= 3 && ctx.rng() < 0.03) {
+      } else if (civ.doctrine === 'peaceful' && civ.relations[other.id] === 'trade' && civ.era >= 2 && ctx.rng() < 0.03) {
         civ.relations[other.id] = 'alliance';
         other.relations[civ.id] = 'alliance';
       }
@@ -4668,7 +5370,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     }
   }
   if (zonePioneersMovedIn) {
-    ctx.recalculatePopAndCap();
+    // Only residents changed since the full pass above, so housing caps and wonders stand
+    if (ctx.recalculatePopulation) ctx.recalculatePopulation();
+    else ctx.recalculatePopAndCap();
+  }
+  for (const civ of ctx.civs) {
+    if (civ.isAlive && civ.id !== ctx.chosenCivId) {
+      autoCurateArtifactsInWorld(ctx, civ.id);
+    }
   }
   const postSystemsByCiv = evaluateCitySystems(ctx, { reuseBorders: true });
 
@@ -4696,7 +5405,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       if (t.plagueTimer > 0) entry.plaguedTiles++;
       if (t.structure !== 'none' && t.structure !== 'ruins') {
         if (t.buildProgress < 100) {
-          entry.stat.blueprints++;
+          if (isMultiTilePrimary(t)) entry.stat.blueprints++;
           if (getStructureZoneCategory(t.structure) !== 'none') {
             accumulateStructureCount(ctx, entry.stat, t);
           }
@@ -4704,13 +5413,14 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           accumulateStructureCount(ctx, entry.stat, t);
           if (t.structure === 'wonder') entry.wonderPresent = true;
           if (
+            isMultiTilePrimary(t) &&
             (t.missingUtility === 'road' ||
               t.missingUtility === 'water' ||
               t.missingUtility === 'power') &&
             getStructureZoneCategory(t.structure) === 'residential'
           ) {
             const def = STRUCTURE_DEFS[t.structure];
-            const baseBeds = def.housing + (t.structureEra - 1) * 2 + (t.level - 1) * 4;
+            const baseBeds = def.housing + (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
             const multLost = t.missingUtility === 'road' ? 0.45 : t.missingUtility === 'water' ? 0.28 : 0.22;
             entry.potentialUtilityBeds += Math.max(1, Math.round(baseBeds * multLost));
           }
@@ -4751,7 +5461,9 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     civ.lastPopGrowth = Math.round((civ.residents - prevResidents) * 10) / 10;
   }
 
-  ctx.recalculatePopAndCap();
+  stepWorkforceAndMigrationTick(ctx, postSystemsByCiv);
+  if (ctx.recalculatePopulation) ctx.recalculatePopulation();
+  else ctx.recalculatePopAndCap();
   return { eraAdvanced, systemsByCiv: postSystemsByCiv };
 }
 

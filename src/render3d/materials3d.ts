@@ -168,12 +168,12 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     shader.uniforms.uReflect = { value: reflect };
     shader.uniforms.uHour = hourUniform;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nvarying float vEmis;\nvarying vec3 vWPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;\nvWPosCell = aWinCell;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uHour;\nvarying float vEmis;\nvarying vec3 vWPos;\n' + WIN_SCHEDULE_GLSL
+        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uHour;\nvarying float vEmis;\nflat varying float vWPosCell;\n' + WIN_SCHEDULE_GLSL
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
@@ -183,15 +183,19 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '  float vmax = max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));',
           '  vec3 hue = vColor.rgb / vmax;',
           '  vec3 glowCol = mix(uGlow, hue * mix(vec3(1.0), uGlow, 0.25) * 1.1, 0.62);',
-          '  float vE = vEmis;',
-          '  if (vEmis < 0.9 && uNight > 0.0) {',
+          '  float vE = vEmis >= 2.0 ? vEmis - 2.0 : vEmis;',
+          '  if (vEmis >= 0.12 && vEmis < 0.9 && uNight > 0.0) {',
           '    float hs = uHour < 12.0 ? uHour + 24.0 : uHour;',
-          '    float off = winOffFrac(hs, clamp(smoothstep(0.45, 0.9, vWPos.y) * 0.7 + step(hue.r * 0.95, hue.b) * 0.35, 0.0, 1.0));',
-          '    if (vEmis > 0.78) off *= 0.35;',
-          '    vec2 hq = vec2(floor(vEmis * 4096.0), floor(dot(vColor.rgb, vec3(1.0, 7.3, 13.1)) * 2048.0));',
+          '    float isOfficeBand = 1.0 - step(0.23, vEmis);',
+          '    float baseE = mix(vEmis, (vEmis - 0.12) * 10.0, isOfficeBand);',
+          '    float off = winOffFrac(hs, isOfficeBand);',
+          '    if (baseE > 0.78) off *= 0.35;',
+          // vWPosCell: per-face world-cell key (geoKit.ts fillWindowCells), constant across one window, so a face
+          // straddling an integer x / z line is never half lit; it decorrelates identical windows on other tiles.
+          '    vec2 hq = vec2(floor(baseE * 4096.0) + vWPosCell, floor(dot(vColor.rgb, vec3(1.0, 7.3, 13.1)) * 2048.0) + vWPosCell * 0.61);',
           '    float rnd = fract(sin(dot(hq, vec2(12.9898, 78.233))) * 43758.5453);',
           '    float on = smoothstep(off, off + 0.04, rnd);',
-          '    vE = vEmis * on;',
+          '    vE = baseE * on;',
           '    diffuseColor.rgb = mix(vec3(0.07, 0.1, 0.14), diffuseColor.rgb, on);',
           '  }',
           '  float e = vE * uNight * uGlowStrength;',
@@ -207,7 +211,7 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
         ].join('\n')
       );
   };
-  mat.customProgramCacheKey = () => `emis3-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
+  mat.customProgramCacheKey = () => `emis5-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
 }
 
 /** Sky-reflection only (no aEmis attribute required), for painted metal. */

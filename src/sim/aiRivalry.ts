@@ -21,7 +21,7 @@
  *
  * Entry point: {@link stepAiRivalryForCiv}, called once per civ per world tick from the diplomacy step in civAi.ts.
  */
-import { isCombatUnitRole } from './constants.ts';
+import { isCombatUnitRole, eraWeight } from './constants.ts';
 import {
   abandonSeaInvasion,
   cloneAiNavalVoyage,
@@ -35,7 +35,7 @@ import {
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { subjugateVassal } from './warfare.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
-import { CLASSIC_YEAR_TICKS, describeCalendarSpan } from './calendar.ts';
+import { describeCalendarSpan } from './calendar.ts';
 import {
   AiRivalryState,
   AiWarRecord,
@@ -315,7 +315,7 @@ export function getCivMilitaryStrength(ctx: WorldContext, civId: number): number
 export function computeCivScore(civ: Civilization): number {
   return Math.max(
     1,
-    civ.population / 40 + civ.knowledge / 60 + civ.era * 25 + (civ.wonderBuilt ? 40 : 0) + civ.cities.length * 20
+    civ.population / 40 + civ.knowledge / 60 + eraWeight(civ.era) * 25 + (civ.wonderBuilt ? 40 : 0) + civ.cities.length * 20
   );
 }
 
@@ -481,6 +481,7 @@ export function evaluateTension(ctx: WorldContext, civ: Civilization): Map<numbe
 export function isPassableLandTile(t: Tile): boolean {
   if (t.terrain === 'lava' || t.structure === 'canal') return false;
   if (t.elevation === 0 && !isRoadPassable(t) && t.structure !== 'sea_fort') return false;
+  if (t.elevation >= 3 && !isRoadPassable(t) && !t.isTunnel && !t.tunnelTube) return false;
   return true;
 }
 
@@ -664,8 +665,8 @@ interface CampaignState {
   field: RouteField | null;
   /** Units assigned to the field army (kept stable between ticks). */
   members: Set<number>;
-  /** Per-unit progress toward the town hall during the assault, to spot units stuck at a wall. */
-  progress: Map<number, { best: number; stuck: number }>;
+  /** Per-unit progress toward the town hall during march/assault, to spot units stuck at a wall. */
+  progress: Map<number, { best: number; bestRoute: number; stuck: number }>;
   warnedForWarStart: number | null;
   /** False when no land route links our capital to the target (the campaign fizzles). */
   reachable: boolean;
@@ -810,8 +811,8 @@ export function endWarBookkeeping(ctx: WorldContext, a: Civilization, b: Civiliz
 /** Treaty: back to neutral, truce on both sides, chronicle. `suedBy` names the side that asked for peace. */
 export function makeAiPeace(ctx: WorldContext, a: Civilization, b: Civilization, suedBy: Civilization | null): void {
   const rec = a.aiRivalry?.wars[b.id] ?? b.aiRivalry?.wars[a.id];
-  // Told in calendar words for this world's year length ("3 years" on the classic calendar, "4 months" on 90 min).
-  const span = describeCalendarSpan(rec ? ctx.totalTicks - rec.startTick : ctx.yearLengthTicks, ctx.yearLengthTicks);
+  // Told in pace (gameplay) years, the year on the HUD: "3 years" is 288 ticks in production, 36 on a 12-tick year.
+  const span = describeCalendarSpan(rec ? ctx.totalTicks - rec.startTick : ctx.paceYearTicks, ctx.paceYearTicks);
   a.relations[b.id] = 'neutral';
   b.relations[a.id] = 'neutral';
   endWarBookkeeping(ctx, a, b);
@@ -844,8 +845,9 @@ function proposePeaceToPlayer(
     endWarBookkeeping(ctx, civ, player);
     return;
   }
-  // Indemnity per pace year of war (12 ticks each, sim/calendar.ts): a balance rule, so not the visible calendar.
-  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / CLASSIC_YEAR_TICKS));
+  // Indemnity per pace year of war (`paceYearTicks`, 96 in production; sim/calendar.ts): a yearly rule, so it follows
+  // the gameplay year shown on the HUD, not the season cycle.
+  const years = Math.max(1, Math.round((ctx.totalTicks - rec.startTick) / ctx.paceYearTicks));
   const purse = Math.max(0, civ.gold) * cfg.indemnityMaxPurseShare;
   const indemnity =
     kind === 'sues'
@@ -1117,13 +1119,23 @@ function findHostileWallNear(ctx: WorldContext, civ: Civilization, ux: number, u
   const cx = Math.floor(ux);
   const cy = Math.floor(uy);
   let best: Tile | null = null;
-  let bestD = 2.6;
-  for (let dy = -2; dy <= 2; dy++) {
-    for (let dx = -2; dx <= 2; dx++) {
+  let bestD = 3.2;
+  for (let dy = -3; dy <= 3; dy++) {
+    for (let dx = -3; dx <= 3; dx++) {
       const t = ctx.tiles[cy + dy]?.[cx + dx];
       if (!t || t.ownerCivId === null || t.ownerCivId === civ.id) continue;
-      if (t.structure !== 'wall' && t.structure !== 'gate') continue;
-      if (civ.relations[t.ownerCivId] !== 'war' || t.breached) continue;
+      if (
+        t.structure !== 'wall' &&
+        t.structure !== 'gate' &&
+        t.structure !== 'citadel' &&
+        t.structure !== 'sea_fort'
+      ) {
+        continue;
+      }
+      if (t.buildProgress < 100 || t.breached) continue;
+      const owner = ctx.getCiv(t.ownerCivId);
+      if (!owner || !owner.isAlive) continue;
+      if (civ.relations[t.ownerCivId] !== 'war' && owner.relations[civ.id] !== 'war') continue;
       const d = Math.hypot(t.x + 0.5 - ux, t.y + 0.5 - uy);
       if (d < bestD) {
         bestD = d;
@@ -1285,15 +1297,16 @@ function driveFieldArmy(
     if (d <= cfg.approachDist && hallHostile) {
       // Assault the town hall; units stuck at an intact enemy wall batter it down first.
       const straight = Math.hypot(hallX - u.x, hallY - u.y);
-      const prog = camp.progress.get(u.id) ?? { best: straight, stuck: 0 };
-      if (straight < prog.best - 0.5) {
-        prog.best = straight;
+      const prog = camp.progress.get(u.id) ?? { best: straight, bestRoute: d, stuck: 0 };
+      if (straight < prog.best - 0.5 || d < prog.bestRoute) {
+        prog.best = Math.min(prog.best, straight);
+        prog.bestRoute = Math.min(prog.bestRoute, d);
         prog.stuck = 0;
       } else {
         prog.stuck++;
       }
       camp.progress.set(u.id, prog);
-      const wall = prog.stuck >= 4 ? findHostileWallNear(ctx, civ, u.x, u.y) : null;
+      const wall = prog.stuck >= 3 ? findHostileWallNear(ctx, civ, u.x, u.y) : null;
       u.orderType = 'attack_tile';
       u.orderX = wall ? wall.x + 0.5 : hallX;
       u.orderY = wall ? wall.y + 0.5 : hallY;
@@ -1307,6 +1320,26 @@ function driveFieldArmy(
     if (median >= 0 && d < median - cfg.cohesionGap) {
       holdInPlace(u); // wait for the column to catch up
       continue;
+    }
+    const straight = Math.hypot(hallX - u.x, hallY - u.y);
+    const prog = camp.progress.get(u.id) ?? { best: straight, bestRoute: d, stuck: 0 };
+    if (d < prog.bestRoute || straight < prog.best - 0.5) {
+      prog.best = Math.min(prog.best, straight);
+      prog.bestRoute = Math.min(prog.bestRoute, d);
+      prog.stuck = 0;
+    } else {
+      prog.stuck++;
+    }
+    camp.progress.set(u.id, prog);
+    if (prog.stuck >= 2) {
+      const outerWall = findHostileWallNear(ctx, civ, u.x, u.y);
+      if (outerWall) {
+        u.orderType = 'attack_tile';
+        u.orderX = outerWall.x + 0.5;
+        u.orderY = outerWall.y + 0.5;
+        u.orderTargetId = undefined;
+        continue;
+      }
     }
     const wp = pickRouteWaypoint(field, u.x, u.y, cfg.waypointLookahead);
     if (!wp) {

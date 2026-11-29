@@ -45,7 +45,7 @@ export function resetTile(t: Tile): void {
   t.structure = 'none';
   t.multiTileOrigin = null;
   t.multiTileSize = null;
-  t.structureEra = 4;
+  t.structureEra = 3;
   t.level = 1;
   t.variant = 0;
   t.zoneDensity = 1;

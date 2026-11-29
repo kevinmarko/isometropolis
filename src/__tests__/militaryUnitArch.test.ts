@@ -1,22 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import type { EraId, UnitRole } from '../types.ts';
-import { resolveUnitArch } from '../render3d/dynamic/pedestrians.ts';
+import { resolveUnitArch, resolveUnitArchForStyle } from '../render3d/dynamic/pedestrians.ts';
+import { type StyleEra, unitStyleEra } from '../render/styleEra.ts';
 import { createArchetypeGeometries } from '../render3d/dynamic/models.ts';
 import { ARCHETYPE_IDS, ARCHETYPE_TINTABLE } from '../render3d/dynamic/types.ts';
 import { WorldState } from '../sim/engine.ts';
 
-const arch = (role: UnitRole, era: EraId, isRaider = false) => resolveUnitArch({ role, era, isRaider });
+const arch = (role: UnitRole, style: StyleEra, isRaider = false) => resolveUnitArchForStyle(role, style, isRaider);
 
 describe('AD8 military unit archetype mapping (role, era, raider)', () => {
   it('swaps soldier, archer, cavalry, siege and warship models per era', () => {
-    const kits: Record<EraId, [string, string, string, string, string]> = {
+    const kits: Record<StyleEra, [string, string, string, string, string]> = {
       1: ['tribesman', 'hunter', 'tribal_rider', 'ram', 'canoe'],
       2: ['hoplite', 'bowman', 'chariot', 'ballista', 'trireme'],
       3: ['soldier', 'archer', 'cavalry', 'siege', 'warship'],
       4: ['vanguard', 'marksman', 'interceptor', 'pulse_artillery', 'aegis_cruiser'],
       5: ['celestial', 'starbow', 'pegasus', 'solar_cannon', 'dreadnought'],
     };
-    for (const era of [1, 2, 3, 4, 5] as EraId[]) {
+    for (const era of [1, 2, 3, 4, 5] as StyleEra[]) {
       const [soldier, archer, cavalry, siege, warship] = kits[era];
       expect(arch('soldier', era), `era ${era} soldier`).toBe(soldier);
       expect(arch('archer', era), `era ${era} archer`).toBe(archer);
@@ -27,8 +28,17 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
   });
 
   it('gives the mage a look per era (shaman, oracle, wizard, technomancer, astral sage)', () => {
-    const mages: Record<EraId, string> = { 1: 'shaman', 2: 'oracle', 3: 'mage', 4: 'technomancer', 5: 'astral_sage' };
-    for (const era of [1, 2, 3, 4, 5] as EraId[]) expect(arch('mage', era), `era ${era} mage`).toBe(mages[era]);
+    const mages: Record<StyleEra, string> = { 1: 'shaman', 2: 'oracle', 3: 'mage', 4: 'technomancer', 5: 'astral_sage' };
+    for (const era of [1, 2, 3, 4, 5] as StyleEra[]) expect(arch('mage', era), `era ${era} mage`).toBe(mages[era]);
+  });
+
+  it('draws Age I units tribal, mixes classical and medieval kits in Age II and modern with astral in Age III', () => {
+    const looks = (age: EraId) => new Set(Array.from({ length: 64 }, (_, id) => unitStyleEra(age, id)));
+    expect([...looks(1)]).toEqual([1]);
+    expect([...looks(2)].sort()).toEqual([2, 3]);
+    expect([...looks(3)].sort()).toEqual([4, 5]);
+    const u = { role: 'soldier' as UnitRole, era: 3 as EraId, isRaider: false, id: 5 };
+    expect(resolveUnitArch(u)).toBe(arch('soldier', unitStyleEra(3, 5)));
   });
 
   it('falls back to the base model when the era is missing (older saves)', () => {
@@ -36,7 +46,7 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
   });
 
   it('gives sapper, ranger and paladin their own models in every era', () => {
-    for (const era of [1, 3, 5] as EraId[]) {
+    for (const era of [1, 3, 5] as StyleEra[]) {
       expect(arch('sapper', era)).toBe('sapper');
       expect(arch('ranger', era)).toBe('ranger');
       expect(arch('paladin', era)).toBe('paladin');
@@ -46,7 +56,7 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
   it('renders raiding infantry as raiders, leaving other raider roles on their base model', () => {
     for (const role of ['soldier', 'sapper', 'archer', 'ranger'] as UnitRole[]) {
       expect(arch(role, 2, true)).toBe('raider');
-      expect(arch(role, 5, true)).toBe('raider');
+      expect(arch(role, 3, true)).toBe('raider');
     }
     expect(arch('cavalry', 3, true)).toBe('cavalry');
     expect(arch('cavalry', 1, true)).toBe('tribal_rider');
@@ -79,7 +89,7 @@ describe('AD8 military unit archetype mapping (role, era, raider)', () => {
 });
 
 describe('AD8 monster era variants', () => {
-  const MONSTER_KITS: Record<EraId, [string, string, string]> = {
+  const MONSTER_KITS: Record<StyleEra, [string, string, string]> = {
     1: ['wyrm', 'earth_titan', 'leviathan'],
     2: ['wyrm', 'earth_titan', 'leviathan'],
     3: ['dragon', 'behemoth', 'kraken'],
@@ -88,7 +98,7 @@ describe('AD8 monster era variants', () => {
   };
 
   it('gives dragon, behemoth and kraken a look per era (primal, base, machine age, astral)', () => {
-    for (const era of [1, 2, 3, 4, 5] as EraId[]) {
+    for (const era of [1, 2, 3, 4, 5] as StyleEra[]) {
       const [dragon, behemoth, kraken] = MONSTER_KITS[era];
       expect(arch('dragon', era), `era ${era} dragon`).toBe(dragon);
       expect(arch('behemoth', era), `era ${era} behemoth`).toBe(behemoth);
@@ -109,19 +119,19 @@ describe('AD8 monster era variants', () => {
     for (const id of ARCHETYPE_IDS) geos[id].dispose();
   });
 
-  it("summons god-power monsters in the summoner's era (it was hardcoded to Age IV)", () => {
+  it("summons god-power monsters in the summoner's age (it was hardcoded to the old Age IV)", () => {
     const world = new WorldState('living_pantheon', 2026);
     const civ = world.getChosenCiv();
     world.infiniteMana = true;
-    civ.era = 2;
+    civ.era = 1;
     world.applyToolToTiles('spawn_dragon', [civ.capital!]);
     const dragon = world.units.find((u) => u.role === 'dragon');
-    expect(dragon?.era).toBe(2);
+    expect(dragon?.era).toBe(1);
     expect(resolveUnitArch(dragon!)).toBe('wyrm');
-    civ.era = 5;
+    civ.era = 3;
     world.applyToolToTiles('spawn_behemoth', [civ.capital!]);
     const behemoth = world.units.find((u) => u.role === 'behemoth');
-    expect(behemoth?.era).toBe(5);
-    expect(resolveUnitArch(behemoth!)).toBe('crystal_titan');
+    expect(behemoth?.era).toBe(3);
+    expect(['iron_colossus', 'crystal_titan']).toContain(resolveUnitArch(behemoth!));
   });
 });

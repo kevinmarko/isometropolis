@@ -28,6 +28,7 @@ import {
   type UnitRole,
   type WorldSnapshot,
 } from '../types.ts';
+import { resolveUnitArch } from '../render3d/dynamic/pedestrians.ts';
 
 const SNAP_CACHE = new Map<string, WorldSnapshot>();
 
@@ -56,7 +57,7 @@ function clearFlat(world: WorldState, terrain: Tile['terrain'] = 'grass', elev: 
       t.zone = 'none';
       t.zoneDensity = 1;
       t.structure = 'none';
-      t.structureEra = 4;
+      t.structureEra = 3;
       t.level = 1;
       t.hp = 0;
       t.maxHp = 0;
@@ -347,7 +348,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
         maxHp: 100,
         attack: 5,
         cooldown: 0,
-        era: 4,
+        era: 3,
         animPhase: 0,
         stateTimer: 0,
       });
@@ -369,13 +370,17 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
       maxHp: 100,
       attack: 0,
       cooldown: 0,
-      era: 4,
+      era: 3,
       animPhase: 0,
       stateTimer: 0,
     });
 
     dyn.update(world, 0.016, 3.0, 0.38, new THREE.Vector3(25, 0, 26), 50, 0.0);
-    for (const [, , , meshName] of rolesAndCoords) {
+    // Age III units are drawn modern or astral depending on the unit (styleEra.ts): ask the resolver which model
+    const ERA_KIT_ROLES = new Set<UnitRole>(['soldier', 'archer', 'mage', 'cavalry', 'siege', 'dragon', 'behemoth', 'warship', 'kraken']);
+    for (const [role, , , listed] of rolesAndCoords) {
+      const u = world.units.find((v) => v.role === role)!;
+      const meshName = ERA_KIT_ROLES.has(role) ? `dynamic-${resolveUnitArch(u)}` : listed;
       const im = scene.getObjectByName(meshName) as THREE.InstancedMesh;
       expect(im.count, `${meshName} emitted`).toBeGreaterThan(0);
     }
@@ -425,7 +430,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
         maxHp: 100,
         attack: 5,
         cooldown: 0,
-        era: 4,
+        era: 3,
         animPhase: 0,
         stateTimer: 0,
       });
@@ -804,7 +809,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
         maxHp: 100,
         attack: 0,
         cooldown: 0,
-        era: 4,
+        era: 3,
         animPhase: 0,
         stateTimer: 0,
       });

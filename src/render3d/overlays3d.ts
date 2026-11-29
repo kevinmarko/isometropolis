@@ -12,7 +12,10 @@
 import * as THREE from 'three';
 import { MAP_SIZE, Tile } from '../types.ts';
 import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache } from '../render/terrainMesh.ts';
-import { BRIDGE_DECK_Y, HIGHWAY_DECK_H, isWaterTile } from './coords3d.ts';
+import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
+import { ROAD_LIFT, isWaterTile } from './coords3d.ts';
+import { overpassLift } from './roads/overpassGeometry.ts';
+import { getCloverleafPaths, getRoadDeckHeightAt, type Vec3 } from './roads/splines.ts';
 import { liveTileKey, terrainSurfaceHeightAt, tileFlags, tileHeightSampler } from './terrainField.ts';
 
 export type DataOverlayId = 'traffic' | 'landValue' | 'pollution';
@@ -90,9 +93,60 @@ const ROAD_STRUCTURES = new Set<string>([
   'highway_interchange',
 ]);
 
+/** True when tile (tx, ty) of a highway_interchange carries the upper flyover deck. */
+function interchangeTileCarriesUpperDeck(t: Tile, tx: number, ty: number): boolean {
+  const w = t.multiTileSize?.w ?? (t.multiTileOrigin ? getMultiTileSize(t).w : 1);
+  const h = t.multiTileSize?.h ?? (t.multiTileOrigin ? getMultiTileSize(t).h : 1);
+  if (w <= 1 && h <= 1) return true;
+  const ox = t.multiTileOrigin?.x ?? tx;
+  const oy = t.multiTileOrigin?.y ?? ty;
+  const dir = t.elevatedDeck?.roadDir ?? t.roadDir ?? 4;
+  const upperNS = dir === 0 || dir === 4;
+  const ag = t.elevatedDeck?.atGrade;
+  if (ag) return upperNS ? tx === ag.x : ty === ag.y;
+  if (upperNS) {
+    const lo = ox + Math.floor((w - 1) / 2);
+    const hi = ox + Math.floor(w / 2);
+    return tx >= lo && tx <= hi;
+  }
+  const lo = oy + Math.floor((h - 1) / 2);
+  const hi = oy + Math.floor(h / 2);
+  return ty >= lo && ty <= hi;
+}
+
+/** True when tile (tx, ty) of a highway_interchange carries the lower at-grade cross-road. */
+function interchangeTileCarriesLowerRoad(t: Tile, tx: number, ty: number): boolean {
+  const w = t.multiTileSize?.w ?? (t.multiTileOrigin ? getMultiTileSize(t).w : 1);
+  const h = t.multiTileSize?.h ?? (t.multiTileOrigin ? getMultiTileSize(t).h : 1);
+  if (w <= 1 && h <= 1) return false;
+  const ox = t.multiTileOrigin?.x ?? tx;
+  const oy = t.multiTileOrigin?.y ?? ty;
+  const dir = t.elevatedDeck?.roadDir ?? t.roadDir ?? 4;
+  const upperNS = dir === 0 || dir === 4;
+  const ag = t.elevatedDeck?.atGrade;
+  if (ag) {
+    if (upperNS ? ty !== ag.y : tx !== ag.x) return false;
+    if (ag.stem === undefined) return true;
+    return ag.stem > 0 ? (upperNS ? tx >= ag.x : ty >= ag.y) : upperNS ? tx <= ag.x : ty <= ag.y;
+  }
+  if (upperNS) {
+    const lo = oy + Math.floor((h - 1) / 2);
+    const hi = oy + Math.floor(h / 2);
+    return ty >= lo && ty <= hi;
+  }
+  const lo = ox + Math.floor((w - 1) / 2);
+  const hi = ox + Math.floor(w / 2);
+  return tx >= lo && tx <= hi;
+}
+
 export function isOverlayRoadTile(t: Tile | undefined | null): boolean {
   if (!t) return false;
   if (t.isTunnel && !t.tunnelTube?.isPortal) return false;
+  if (t.structure === 'highway_interchange') {
+    const tx = Number.isFinite(t.x) ? t.x : 0;
+    const ty = Number.isFinite(t.y) ? t.y : 0;
+    return interchangeTileCarriesUpperDeck(t, tx, ty) || interchangeTileCarriesLowerRoad(t, tx, ty);
+  }
   return ROAD_STRUCTURES.has(t.structure) || t.elevatedDeck?.kind === 'highway';
 }
 
@@ -123,25 +177,111 @@ class Builder {
   }
 }
 
-function roadHeight(mesh: TerrainMeshCache, tiles: Tile[][], t: Tile, x: number, z: number): number {
+const DECK_OVERLAY_LIFT = ROAD_LIFT_3D - ROAD_LIFT;
+
+export function roadHeight(mesh: TerrainMeshCache, tiles: Tile[][], t: Tile, x: number, z: number): number {
+  const tx = Number.isFinite(t.x) ? t.x : Math.floor(x);
+  const ty = Number.isFinite(t.y) ? t.y : Math.floor(z);
+  const sx = Math.max(tx + 1e-4, Math.min(tx + 1 - 1e-4, x));
+  const sz = Math.max(ty + 1e-4, Math.min(ty + 1 - 1e-4, z));
+  if (t.structure === 'bridge' || t.structure === 'drawbridge') {
+    return getRoadDeckHeightAt(mesh, tiles, sx, sz, 'bridge') + DECK_OVERLAY_LIFT;
+  }
+  if (t.structure === 'highway_ramp' || (t.elevatedDeck?.isRamp && t.elevatedDeck.kind !== 'el_rail')) {
+    return getRoadDeckHeightAt(mesh, tiles, sx, sz, 'highway') + DECK_OVERLAY_LIFT;
+  }
+  if (t.structure === 'highway_interchange') {
+    if (interchangeTileCarriesUpperDeck(t, tx, ty)) {
+      return getRoadDeckHeightAt(mesh, tiles, sx, sz, 'highway') + DECK_OVERLAY_LIFT;
+    }
+    return terrainSurfaceHeightAt(mesh, tiles, x, z) + ROAD_LIFT_3D;
+  }
+  if (t.elevatedDeck?.kind === 'highway') {
+    return getRoadDeckHeightAt(mesh, tiles, sx, sz, 'highway') + DECK_OVERLAY_LIFT;
+  }
   const g = terrainSurfaceHeightAt(mesh, tiles, x, z);
-  if (t.structure === 'bridge' || t.structure === 'drawbridge') return Math.max(g, BRIDGE_DECK_Y) + ROAD_LIFT_3D;
-  if (t.elevatedDeck?.kind === 'highway' || t.structure === 'highway_ramp') return g + HIGHWAY_DECK_H + ROAD_LIFT_3D;
-  return g + ROAD_LIFT_3D;
+  const overpass = t.structure === 'road' && t.roadStyle === 'highway' ? overpassLift(tiles, sx, sz) : 0;
+  return g + overpass + ROAD_LIFT_3D;
 }
 
-/** Traffic heat ribbons: one inset quad per road tile, joined to neighbouring road tiles. */
+function emitRibbon3D(
+  b: Builder,
+  pts: Vec3[],
+  halfW: number,
+  lift: number,
+  colorAt: (x: number, z: number) => [RGB, number]
+): void {
+  if (pts.length < 2) return;
+  let prevL = -1;
+  let prevR = -1;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[Math.max(0, i - 1)];
+    const c = pts[Math.min(pts.length - 1, i + 1)];
+    let dx = c[0] - a[0];
+    let dz = c[2] - a[2];
+    const len = Math.hypot(dx, dz) || 1;
+    dx /= len;
+    dz /= len;
+    const nx = -dz;
+    const nz = dx;
+    const [px, py, pz] = pts[i];
+    const [col, alpha] = colorAt(px, pz);
+    const y = py + lift;
+    const L = b.vert(px + nx * halfW, y, pz + nz * halfW, col, alpha);
+    const R = b.vert(px - nx * halfW, y, pz - nz * halfW, col, alpha);
+    if (prevL >= 0) {
+      b.idx.push(prevR, prevL, L, prevR, L, R);
+    }
+    prevL = L;
+    prevR = R;
+  }
+}
+
+/** Traffic heat ribbons: one inset quad per road tile (subdivided on curved ramps/bridges, ribboned on interchanges). */
 export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache): OverlayGeometryData {
   const b = new Builder();
+  const loadStyle = (rawLoad: number): [RGB, number] => {
+    const load = Math.max(0, Math.min(100, rawLoad)) / 100;
+    return [trafficColor(load), ROAD_ALPHA * (0.55 + 0.45 * Math.min(1, load * 2.2 + 0.25))];
+  };
+
   for (let ty = 0; ty < MAP_SIZE; ty++) {
     const row = tiles[ty];
     if (!row) continue;
     for (let tx = 0; tx < MAP_SIZE; tx++) {
       const t = row[tx];
+      if (!t) continue;
+      if (t.structure === 'highway_interchange') {
+        const w = t.multiTileSize?.w ?? (t.multiTileOrigin ? getMultiTileSize(t).w : 1);
+        const h = t.multiTileSize?.h ?? (t.multiTileOrigin ? getMultiTileSize(t).h : 1);
+        if (w > 1 || h > 1) {
+          if (!isMultiTilePrimary(t)) continue;
+          let maxLoad: number | undefined;
+          for (let dy = 0; dy < h; dy++) {
+            for (let dx = 0; dx < w; dx++) {
+              const ct = tiles[ty + dy]?.[tx + dx];
+              if (ct?.trafficLoad !== undefined) {
+                maxLoad = maxLoad === undefined ? ct.trafficLoad : Math.max(maxLoad, ct.trafficLoad);
+              }
+            }
+          }
+          if (maxLoad === undefined) continue;
+          const fallbackLoad = maxLoad;
+          const colorAt = (wx: number, wz: number): [RGB, number] => {
+            const st = tiles[Math.floor(wz)]?.[Math.floor(wx)];
+            return loadStyle(st?.trafficLoad ?? fallbackLoad);
+          };
+          const paths = getCloverleafPaths(t, mesh, tiles);
+          emitRibbon3D(b, paths.upperDeck, paths.atGrade ? 0.39 : 0.84, DECK_OVERLAY_LIFT, colorAt);
+          emitRibbon3D(b, paths.lowerDeck, paths.w >= 4 || paths.atGrade ? 0.37 : 0.31, DECK_OVERLAY_LIFT, colorAt);
+          for (const loop of paths.loops) emitRibbon3D(b, loop, 0.17, DECK_OVERLAY_LIFT, colorAt);
+          for (const slip of paths.slipConnectors) emitRibbon3D(b, slip, 0.24, DECK_OVERLAY_LIFT, colorAt);
+          b.tiles++;
+          continue;
+        }
+      }
       if (!isOverlayRoadTile(t) || t.trafficLoad === undefined) continue;
-      const load = Math.max(0, Math.min(100, t.trafficLoad)) / 100;
-      const c = trafficColor(load);
-      const a = ROAD_ALPHA * (0.55 + 0.45 * Math.min(1, load * 2.2 + 0.25));
+      const [c, a] = loadStyle(t.trafficLoad);
       const nW = isOverlayRoadTile(tiles[ty]?.[tx - 1]);
       const nE = isOverlayRoadTile(tiles[ty]?.[tx + 1]);
       const nN = isOverlayRoadTile(tiles[ty - 1]?.[tx]);
@@ -150,11 +290,39 @@ export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache): O
       const x1 = tx + 1 - (nE ? 0 : ROAD_INSET);
       const z0 = ty + (nN ? 0 : ROAD_INSET);
       const z1 = ty + 1 - (nS ? 0 : ROAD_INSET);
-      const i0 = b.vert(x0, roadHeight(mesh, tiles, t, x0, z0), z0, c, a);
-      const i1 = b.vert(x1, roadHeight(mesh, tiles, t, x1, z0), z0, c, a);
-      const i2 = b.vert(x1, roadHeight(mesh, tiles, t, x1, z1), z1, c, a);
-      const i3 = b.vert(x0, roadHeight(mesh, tiles, t, x0, z1), z1, c, a);
-      b.idx.push(i0, i3, i2, i0, i2, i1);
+      const curvedProfile =
+        t.structure === 'bridge' ||
+        t.structure === 'drawbridge' ||
+        t.structure === 'highway_ramp' ||
+        Boolean(t.elevatedDeck?.isRamp && t.elevatedDeck.kind !== 'el_rail') ||
+        (t.structure === 'road' && t.roadStyle === 'highway' && overpassLift(tiles, tx + 0.5, ty + 0.5) > 0);
+      if (curvedProfile) {
+        const sub = 4;
+        const base = b.pos.length / 3;
+        for (let j = 0; j <= sub; j++) {
+          const zz = z0 + ((z1 - z0) * j) / sub;
+          for (let i = 0; i <= sub; i++) {
+            const xx = x0 + ((x1 - x0) * i) / sub;
+            b.vert(xx, roadHeight(mesh, tiles, t, xx, zz), zz, c, a);
+          }
+        }
+        const stride = sub + 1;
+        for (let j = 0; j < sub; j++) {
+          for (let i = 0; i < sub; i++) {
+            const i0 = base + j * stride + i;
+            const i1 = i0 + 1;
+            const i3 = i0 + stride;
+            const i2 = i3 + 1;
+            b.idx.push(i0, i3, i2, i0, i2, i1);
+          }
+        }
+      } else {
+        const i0 = b.vert(x0, roadHeight(mesh, tiles, t, x0, z0), z0, c, a);
+        const i1 = b.vert(x1, roadHeight(mesh, tiles, t, x1, z0), z0, c, a);
+        const i2 = b.vert(x1, roadHeight(mesh, tiles, t, x1, z1), z1, c, a);
+        const i3 = b.vert(x0, roadHeight(mesh, tiles, t, x0, z1), z1, c, a);
+        b.idx.push(i0, i3, i2, i0, i2, i1);
+      }
       b.tiles++;
     }
   }

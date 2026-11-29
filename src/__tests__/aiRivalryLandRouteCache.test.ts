@@ -20,7 +20,7 @@ function makeTile(x: number, y: number): Tile {
 
 function makeCiv(id: number, x: number, y: number): Civilization {
   return {
-    id, name: `Civ${id}`, color: '#f59e0b', accentColor: '#fef08a', era: 3, isAlive: true, capital: { x, y },
+    id, name: `Civ${id}`, color: '#f59e0b', accentColor: '#fef08a', era: 2, isAlive: true, capital: { x, y },
     cities: [{ x, y }], food: 200, wood: 200, stone: 200, gold: 2000, knowledge: 300, educationLevel: 50, health: 80,
     residents: 400, population: 400, housingCap: 600, doctrine: 'balanced', autoBuild: true, rallyPoint: null,
     avatarUnitId: null, wonderBuilt: false, taxRate: 9,
@@ -50,7 +50,7 @@ function arena(opts: { dock: boolean; rivalSoldiers: number }): WorldState {
     const hall = w.tiles[h.y][h.x];
     hall.structure = 'town_hall';
     hall.hp = hall.maxHp = 1500;
-    hall.structureEra = 3;
+    hall.structureEra = 2;
   }
   for (let y = 0; y < MAP_SIZE; y++) {
     for (let x = 100; x <= 130; x++) {
@@ -71,7 +71,7 @@ function arena(opts: { dock: boolean; rivalSoldiers: number }): WorldState {
       const y = h.y + 0.5 + Math.floor(i / 4) - 1;
       w.spawnUnit({
         role: 'soldier', civId, x, y, tx: x, ty: y, state: 'idle', homeX: h.x, homeY: h.y, carryType: 'none',
-        carryAmount: 0, hp: 155, maxHp: 155, attack: 26, cooldown: 0, era: 3, animPhase: 0, stateTimer: 0.2,
+        carryAmount: 0, hp: 155, maxHp: 155, attack: 26, cooldown: 0, era: 2, animPhase: 0, stateTimer: 0.2,
       });
     }
   };

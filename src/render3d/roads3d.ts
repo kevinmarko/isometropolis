@@ -14,6 +14,7 @@ import {
 } from './roads/elevated.ts';
 import {
   emitCanalTile,
+  emitOverpassUnderpass,
   emitPedestrianStreetTile,
   emitRoundaboutTile,
   emitSurfaceRoadTile,
@@ -21,6 +22,8 @@ import {
 } from './roads/surfaceRoads.ts';
 import { emitRailTrackTile, emitTunnelPortalTile } from './roads/tunnelsRail.ts';
 import { emitTramwayTile } from './roads/tramway.ts';
+import { emitOverpassDeck } from './roads/overpassDeck.ts';
+import { isOverpassTile } from './roads/overpassGeometry.ts';
 
 export {
   buildRoadSpline,
@@ -63,6 +66,13 @@ export function buildRoadsChunk(ctx: ChunkBuildContext): void {
       } else {
         switch (t.structure) {
           case 'road':
+            if (isOverpassTile(t)) {
+              // Expressway overpass: the cross street or rail at grade, the highway on a raised span (never at grade)
+              if (t.hasRailCrossing) emitRailTrackTile(ctx, tx, ty, t);
+              else emitOverpassUnderpass(ctx, tx, ty, t);
+              emitOverpassDeck(ctx, tx, ty, t);
+              break;
+            }
             emitSurfaceRoadTile(ctx, tx, ty, t);
             if (t.tramRouteMask) emitTramwayTile(ctx, tx, ty, t);
             break;

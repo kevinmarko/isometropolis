@@ -188,8 +188,8 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     expect(subwayEra3.find((h) => h.tool === 'civ_subway')?.unlocked).toBe(true);
 
     expect(searchTools('power', 2).map((h) => h.tool)).toContain('civ_power');
-    expect(searchTools('wonder', 4).map((h) => h.tool)).toContain('civ_wonder');
-    expect(searchTools('wonder', 4).map((h) => h.tool)).toContain('civ_solar_colossus');
+    expect(searchTools('wonder', 3).map((h) => h.tool)).toContain('civ_wonder');
+    expect(searchTools('wonder', 3).map((h) => h.tool)).toContain('civ_solar_colossus');
     expect(searchTools('dragon', 2)[0]?.tool).toBe('spawn_dragon');
     expect(searchTools('hospital', 1)[0]?.tool).toBe('civ_hospital');
   });
@@ -212,8 +212,10 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
 
     // All 113 data-tool buttons present inside #build-toolbar with no duplicates
     const htmlTools = [...toolbarHtml.matchAll(/data-tool="([^"]+)"/g)].map((m) => m[1] as ToolId);
-    expect(htmlTools.length).toBe(113);
+    // Demolish (smite_clear) is listed twice on purpose: in Inspect and in Roads. Every other tool appears once.
+    expect(htmlTools.length).toBe(114);
     expect(new Set(htmlTools).size).toBe(113);
+    expect(htmlTools.filter((t) => t === 'smite_clear')).toHaveLength(2);
     for (const tid of Object.keys(TOOL_DEFS) as ToolId[]) {
       expect(htmlTools).toContain(tid);
     }
@@ -226,7 +228,8 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     const primaryHtmlTools = [...withoutSubpalettes.matchAll(/data-tool="([^"]+)"/g)].map(
       (m) => m[1] as ToolId
     );
-    expect(primaryHtmlTools.length).toBeLessThanOrEqual(36);
+    // Unique tools: Demolish has an upfront button in both Inspect and Roads.
+    expect(new Set(primaryHtmlTools).size).toBeLessThanOrEqual(36);
     expect(new Set(primaryHtmlTools)).toEqual(new Set(PRIMARY_SMART_TOOLS));
 
     // Required sub-palettes & static IDs remain intact
@@ -376,7 +379,7 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
 
     try {
       const world = new WorldState('living_pantheon', 2026);
-      world.getChosenCiv().era = 3;
+      world.getChosenCiv().era = 2;
       const hud = new HudView();
 
       // 1) Selecting civ_factory auto-opens its closed .smart-subpalette and highlights zones rail button

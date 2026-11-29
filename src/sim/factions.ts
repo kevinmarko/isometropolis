@@ -456,6 +456,11 @@ export function evaluateCivilizationFactions(
     merchantsEq += 10;
     merchantPos.push('Night Markets');
   }
+  const tourismGold = sys?.tourism?.totalTourismGold ?? civ.tourism?.totalTourismGold ?? 0;
+  if (tourismGold >= 8) {
+    merchantsEq += Math.min(10, 4 + Math.floor((tourismGold - 8) / 6));
+    merchantPos.push(`tourism & nightlife (+${tourismGold.toFixed(0)}🪙/t)`);
+  }
   if (comDealsCount > 0) {
     merchantsEq += Math.min(16, comDealsCount * 7);
     merchantPos.push(`${comDealsCount} business charter(s)`);
@@ -632,6 +637,12 @@ export function evaluateCivilizationFactions(
   if (festivalActive) {
     clergyEq += 12;
     clergyPos.push('Street Festival');
+  }
+  const archSets = sys?.archaeology?.activeSetCount ?? civ.archaeology?.activeSetCount ?? 0;
+  const archFaith = sys?.archaeology?.totalFaithBonus ?? civ.archaeology?.totalFaithBonus ?? 0;
+  if (archSets > 0 || archFaith >= 2) {
+    clergyEq += Math.min(12, archSets * 5 + Math.round(archFaith));
+    clergyPos.push('curated sacred relics');
   }
   if (ordinances.free_clinics) {
     clergyEq += 9;
