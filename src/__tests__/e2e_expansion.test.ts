@@ -4846,12 +4846,19 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     carveWaterChannel(w, 20, 25, 3, 3);
     carveWaterChannel(w, 29, 25, 3, 3);
 
-    const roadCoords = w.computeDragTiles('civ_road', { x: 22, y: 22 }, { x: 28, y: 22 });
-    const railCoords = w.computeDragTiles('civ_rail', { x: 22, y: 23 }, { x: 28, y: 23 });
-    expect(w.applyToolToTiles('civ_road', roadCoords).appliedCount).toBeGreaterThan(0);
-    expect(w.applyToolToTiles('civ_rail', railCoords).appliedCount).toBeGreaterThan(0);
+    // Tunnels are portal-to-portal bores from the corridor planner, approved the way the game's confirm dialog does.
+    const roadPlan = w.planCorridor({ tool: 'civ_road', start: { x: 22, y: 22 }, end: { x: 28, y: 22 } });
+    const railPlan = w.planCorridor({ tool: 'civ_rail', start: { x: 22, y: 23 }, end: { x: 28, y: 23 } });
+    expect(roadPlan.tunnelBores).toHaveLength(1);
+    expect(railPlan.tunnelBores).toHaveLength(1);
+    expect(w.applyCorridorPlan(roadPlan, { approveTunnel: true, tool: 'civ_road' }).appliedCount).toBeGreaterThan(0);
+    expect(w.applyCorridorPlan(railPlan, { approveTunnel: true, tool: 'civ_rail' }).appliedCount).toBeGreaterThan(0);
     expect(w.tiles[22][25].isTunnel).toBe(true);
     expect(w.tiles[23][25].isTunnel).toBe(true);
+    expect(w.tiles[22][25].tunnelTube?.kind).toBe('road');
+    expect(w.tiles[23][25].tunnelTube?.kind).toBe('rail');
+    expect(w.tiles[22][23].tunnelTube?.isPortal).toBe(true);
+    expect(w.tiles[22][27].tunnelTube?.isPortal).toBe(true);
 
     w.applyToolToTiles(
       'civ_canal',
