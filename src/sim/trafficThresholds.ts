@@ -1,9 +1,12 @@
 /**
  * Shared traffic congestion thresholds (trafficLoad is 0..100).
  * Single source for the stats counter, both overlays, the AI highway builder and the smart tool.
- * Reconcile with CONGESTED_TRAFFIC_LOAD in constants.ts at merge.
+ * The base level lives in constants.ts (the city-systems congested-roads count reads it there); this module
+ * re-exports it and derives the other bands from it.
  */
-export const CONGESTED_TRAFFIC_LOAD = 70;
+import { CONGESTED_TRAFFIC_LOAD } from './constants.ts';
+
+export { CONGESTED_TRAFFIC_LOAD };
 /** "Busy" (amber) level: 0.6x of congested (= 42). */
 export const BUSY_TRAFFIC_LOAD = Math.round(CONGESTED_TRAFFIC_LOAD * 0.6);
 /** Severe gridlock level (smart tool suggests a subway). */
