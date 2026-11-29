@@ -60,9 +60,9 @@ export function emitOverpassDeck(ctx: ChunkBuildContext, tx: number, ty: number,
     capStart: span.sideA === 'end',
     capEnd: span.sideB === 'end',
   });
-  // A bent each side of the crossing: where the path leaves the middle third of the tile, at the deck's height there
+  // A bent each side of the crossing: placed near the outer edges of the tile so wide avenue cross-streets stay clear
   const total = span.cum[span.cum.length - 1];
-  for (const frac of [0.12, 0.88]) {
+  for (const frac of [0.06, 0.94]) {
     const d = total * frac;
     let k = 1;
     while (k < span.cum.length - 1 && span.cum[k] < d) k++;

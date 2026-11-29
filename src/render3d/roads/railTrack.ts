@@ -59,31 +59,50 @@ export function emitDoubleTrackAlong(
   pts: V3[],
   factor: (u: number) => number,
   wires: boolean,
-  ballast = true
+  ballast = true,
+  groundYAt?: (x: number, z: number) => number
 ): void {
   if (pts.length < 2) return;
   const F = buildDeckFrames(pts);
   if (F.length < 2) return;
+  if (groundYAt) {
+    for (const f of F) {
+      const yPos = groundYAt(f.x + f.nx * 0.34, f.z + f.nz * 0.34);
+      const yNeg = groundYAt(f.x - f.nx * 0.34, f.z - f.nz * 0.34);
+      f.y = Math.max(f.y, (yPos + yNeg) * 0.5);
+      f.bank = (yPos - yNeg) / 0.68;
+    }
+  }
   if (ballast) {
     emitProfile(
       ctx.batches.ground,
       F,
       [
-        [0.37, -0.004],
+        [0.37, -0.008],
         [0.3, 0.026],
         [-0.3, 0.026],
-        [-0.37, -0.004],
+        [-0.37, -0.008],
       ],
       [C.ballast, C.ballastTop, C.ballast],
       false
     );
   }
   for (const side of [-1, 1]) {
-    const track = offsetPolyline(pts, (u) => side * RAIL_TRACK_OFFSET * factor(u));
+    const rawTrack = offsetPolyline(pts, (u) => side * RAIL_TRACK_OFFSET * factor(u));
+    const track: V3[] = groundYAt
+      ? rawTrack.map(([px, py, pz]) => [px, Math.max(py, groundYAt(px, pz)), pz])
+      : rawTrack;
     const lifted = track.map((p): V3 => [p[0], p[1] + 0.024, p[2]]);
     nearOnly(ctx.batches.solid, () => emitSleepersAlong(ctx.batches.solid, lifted, 0.11, 0.19));
     const TF = buildDeckFrames(track);
     if (TF.length < 2) continue;
+    if (groundYAt) {
+      for (const tf of TF) {
+        const yPos = groundYAt(tf.x + tf.nx * 0.1, tf.z + tf.nz * 0.1);
+        const yNeg = groundYAt(tf.x - tf.nx * 0.1, tf.z - tf.nz * 0.1);
+        tf.bank = (yPos - yNeg) / 0.2;
+      }
+    }
     for (const ro of [-RAIL_GAUGE_HALF, RAIL_GAUGE_HALF]) {
       emitProfile(
         ctx.batches.metal,
