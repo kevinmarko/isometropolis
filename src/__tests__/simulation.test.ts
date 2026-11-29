@@ -4203,13 +4203,16 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
     expect(world.applyToolToTiles('civ_road', [{ x: rx + 1, y: ry }]).appliedCount).toBe(1);
     expect(world.tiles[ry][rx + 1].hasOverpass).toBe(true);
 
-    // 4) Road dragged through an elevation-3 mountain ridge bores a Mountain Tunnel
+    // 4) A single road tile on an elevation-3 mountain is a visible surface mountain road. Tunnels are only ever
+    //    portal-to-portal bores laid by the corridor planner (see "Mountain tunnels" in roadPlanner.test.ts); a lone
+    //    isTunnel tile had no portals and rendered as nothing.
     world.setRoadStyle('street');
     world.tiles[ry][rx + 4].elevation = 3;
     world.tiles[ry][rx + 4].terrain = 'mountain';
     expect(world.applyToolToTiles('civ_road', [{ x: rx + 4, y: ry }]).appliedCount).toBe(1);
     expect(world.tiles[ry][rx + 4].structure).toBe('road');
-    expect(world.tiles[ry][rx + 4].isTunnel).toBe(true);
+    expect(world.tiles[ry][rx + 4].isTunnel).toBeFalsy();
+    expect(world.tiles[ry][rx + 4].tunnelTube).toBeUndefined();
 
     // 5) Bend Flip & Shift+Drag Block Ring
     const bendA = world.computeDragTiles('civ_road', { x: 10, y: 10 }, { x: 13, y: 12 }, { flipBend: false });
