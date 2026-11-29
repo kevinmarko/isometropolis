@@ -697,6 +697,12 @@ describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
     const mean = pops.reduce((a, b) => a + b, 0) / pops.length;
     // Pre-#13 baseline for this seed (docs/reviews/pr13-review.md): 3,385 people; the stalled PR #13 city had 2,350
     expect(mean, `player population per variation: ${pops.join(', ')}`).toBeGreaterThanOrEqual(3385 * 0.85);
+    // The mean alone would let one run sit at the stalled 2,350 level if the other two ran high, so every variation
+    // also needs its own floor: 2,600 sits just under the lowest run seen on a healthy build (2,602, above) and
+    // 250 people clear of the 2,350 stall.
+    for (const [i, pop] of pops.entries()) {
+      expect(pop, `player population of variation ${i} (all: ${pops.join(', ')})`).toBeGreaterThanOrEqual(2600);
+    }
   }, SHOWCASE_SIM_TIMEOUT_MS);
 
   it('no civ ever holds more than one of each unique landmark', () => {
