@@ -1116,8 +1116,14 @@ export interface MegaWonderDef {
 
 export interface CommuteStats {
   civId: number;
+  /** Commute trips that found a mode (avgCommuteMin and modeSplitPct cover only these). */
   totalDailyTrips: number;
   avgCommuteMin: number;
+  /**
+   * Commute trips no mode connects (no road link and no transit at both ends). Counted here, never averaged into
+   * avgCommuteMin. Optional: saves from before it existed load without it (read as 0).
+   */
+  unreachableTrips?: number;
   modeSplitPct: Record<CommuteMode, number>;
   freightRailSharePct: number;
   parkAndRideTransfers: number;
