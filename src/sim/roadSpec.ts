@@ -33,6 +33,11 @@ const STYLE_SPEC: Record<RoadStyle, { speed: number; capacity: number; lanesPerD
   highway_elevated: { speed: 2.2, capacity: 75, lanesPerDir: 3 },
 };
 
+/** Capacity of a level-1 street: the unit the load pass normalizes by. */
+export const STREET_CAPACITY = 28;
+/** trafficLoad normalizer for a level-1 street (the value the old street capacityCap used). */
+export const STREET_LOAD_CAP = 1.15;
+
 /** Capacity gained per widening level above 1 (every style). */
 const LEVEL_CAPACITY_STEP = 0.25;
 

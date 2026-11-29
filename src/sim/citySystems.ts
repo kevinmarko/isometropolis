@@ -25,7 +25,9 @@ import {
   isMultiTile,
   isMultiTilePrimary,
   getStructureServiceRadius,
+  CONGESTED_TRAFFIC_LOAD,
 } from './constants.ts';
+import { roadSpec, STREET_CAPACITY, STREET_LOAD_CAP } from './roadSpec.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import {
   computeSeaportExportReport,
@@ -3837,7 +3839,10 @@ export function evaluateCitySystems(
         const areaScale = Math.min(6.5, 1 + (mw * mh - 1) * 0.42);
         const tw = trafficWeightOf(st, t.level) * areaScale;
         if (tw > 0) {
+          // The building loads its NEAREST connected road of its own civ (ties split the weight), so the total stamped
+          // equals its weight however many roads happen to be nearby. Other civs' roads and unconnected roads get none.
           adjRoads.length = 0;
+          let bestDist = 99;
           const yLo = y >= 2 ? y - 2 : 0;
           const yHi = y + mh + 1 < MAP_SIZE ? y + mh + 1 : MAP_SIZE - 1;
           const xLo = x >= 2 ? x - 2 : 0;
@@ -3846,17 +3851,24 @@ export function evaluateCitySystems(
             const nRow = tiles[ny];
             for (let nx = xLo; nx <= xHi; nx++) {
               const rt = nRow[nx];
-              if (isRoadLike(rt.structure)) adjRoads.push(rt);
+              if (!isRoadLike(rt.structure) || !rt.roadConnected || rt.ownerCivId !== oid) continue;
+              const dist = Math.max(0, Math.max(x - nx, nx - (x + mw - 1))) + Math.max(0, Math.max(y - ny, ny - (y + mh - 1)));
+              if (dist < bestDist) {
+                bestDist = dist;
+                adjRoads.length = 0;
+                adjRoads.push(rt);
+              } else if (dist === bestDist) {
+                adjRoads.push(rt);
+              }
             }
           }
           if (adjRoads.length > 0) {
-            const share = tw / Math.min(adjRoads.length, 3);
-            for (const rt of adjRoads) {
-              const dist = Math.max(0, Math.max(x - rt.x, rt.x - (x + mw - 1))) + Math.max(0, Math.max(y - rt.y, rt.y - (y + mh - 1)));
-              const dFactor = dist <= 1 ? 1.0 : 0.42;
-              rawTraffic[rt.y * MAP_SIZE + rt.x] += share * dFactor;
+            const share = tw / adjRoads.length;
+            for (let ai = 0; ai < adjRoads.length; ai++) {
+              const rt = adjRoads[ai];
+              rawTraffic[rt.y * MAP_SIZE + rt.x] += share;
             }
-            if (oid !== null && adjRoads[0].roadConnected) {
+            if (oid !== null) {
               const zCat = getStructureZoneCategory(st);
               const roadAnchor = { x: adjRoads[0].x, y: adjRoads[0].y };
               if (zCat === 'residential' || st === 'farm' || st === 'mine' || st === 'lumber_camp') {
@@ -3925,14 +3937,9 @@ export function evaluateCitySystems(
         orig.road,
         dst.road,
         (px, py) => {
+          // Every drivable road piece (toll booths, roundabouts, ramps too), so one of them never cuts a corridor in two.
           const st = tiles[py][px].structure;
-          return (
-            st === 'road' ||
-            st === 'bridge' ||
-            st === 'gate' ||
-            st === 'drawbridge' ||
-            st === 'pedestrian_street'
-          );
+          return isRoadLike(st) || st === 'pedestrian_street';
         },
         170,
         tiles
@@ -3954,24 +3961,18 @@ export function evaluateCitySystems(
     const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
     const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
     const rStyle = getEffectiveRoadStyle(t);
-    const sDef = ROAD_STYLE_DEFS[rStyle];
-    const levelCap = t.level >= 3 ? 2.25 : t.level === 2 ? 1.55 : 1.0;
     const rtBudgetMult = getDepartmentBudgetMult(owner, 'roadsTransit');
     const overpassMult = t.hasOverpass ? 1.42 : 1.0;
-    const tierCap =
-      Math.max(
-        sDef.capacityCap,
-        rStyle === 'street' || rStyle === 'cobble' || rStyle === 'dirt' ? levelCap : sDef.capacityCap
-      ) *
-      rtBudgetMult *
-      overpassMult;
+    // Capacity comes from the shared roadSpec (style + widening level + roundabout), relative to a level-1 street.
+    const tierCap = (roadSpec(t).capacity / STREET_CAPACITY) * STREET_LOAD_CAP * rtBudgetMult * overpassMult;
     const bikeModeShift = rStyle === 'bike_green' ? 0.78 : 1.0;
     const transitMult = owner?.ordinances?.transit_subsidy ? 0.82 : 1.0;
     const transitRelief = 1 - Math.min(0.5, (t.transitCoverage ?? 0) * 0.005);
     const subwayOverheadMult = connectedTunnel[idx] ? 0.8 : 1.0;
     const distTransitMult = district?.policies.freeTransitPass ? 0.75 : 1.0;
     const distCongestionMult = getDistrictStreetReliefMult(district?.congestionTier, rushHour.id);
-    const connMult = t.roadConnected ? 1.0 : 0.45;
+    // A road that joins no network carries no traffic.
+    const connMult = t.roadConnected ? 1.0 : 0;
     t.trafficLoad = clamp(
       Math.round(
         ((rawTraffic[idx] *
@@ -3985,8 +3986,8 @@ export function evaluateCitySystems(
           connMult) /
           tierCap) *
           1.45
-      ) + Math.round((t.eventSurgeLoad ?? 0) * 0.85),
-      4,
+      ) + (t.roadConnected ? Math.round((t.eventSurgeLoad ?? 0) * 0.85) : 0),
+      0,
       100
     );
 
@@ -4081,7 +4082,7 @@ export function evaluateCitySystems(
         if (t.roadConnected) acc.connectedRoads++;
         const tl = t.trafficLoad ?? 0;
         acc.trafficSum += tl;
-        if (tl >= 70) acc.congestedRoads++;
+        if (tl >= CONGESTED_TRAFFIC_LOAD) acc.congestedRoads++;
         continue;
       }
 

@@ -1575,6 +1575,9 @@ export const ROAD_STYLE_ORDER: readonly RoadStyle[] = [
   'highway',
 ];
 
+/** trafficLoad (0-100) at or above which a road counts as congested. Shared by the city report, overlays and advisors. */
+export const CONGESTED_TRAFFIC_LOAD = 70;
+
 export const ROAD_STYLE_DEFS: Record<RoadStyle, RoadStyleDef> = {
   street: {
     id: 'street',
