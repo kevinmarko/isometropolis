@@ -1304,6 +1304,8 @@ function buildMarket(lot: Lot): void {
   });
 
   const variant = Math.floor(r(1) * 3);
+  // Era 1 rustic swap (timber/thatch pavilion) applies to every theme except pantheon, matching buildTavern/buildBank
+  const eraOneRustic = lot.era <= 1 && style !== 'pantheon';
   if (variant === 0 && style !== 'glass') {
     // Open-air striped market stalls with cargo crates & ridge-attached lanterns
     const cols = Math.max(2, Math.round(hu * 2));
@@ -1345,7 +1347,7 @@ function buildMarket(lot: Lot): void {
       bench(f, -hu + 0.12, hv - 0.05, true, 0.011);
       lampPost(f, hu - 0.1, hv - 0.05, 0.011, 0.085, lit > 0);
     }
-  } else if (lot.era <= 1) {
+  } else if (eraOneRustic) {
     // Era 1 timber-post & thatch covered trading pavilion (scales across 1x1..2x2 lots with trade stalls & baskets)
     const u0 = -hu + MARGIN + 0.03, u1 = hu - MARGIN - 0.03, v0 = -hv + MARGIN + 0.03, v1 = hv - MARGIN - 0.06;
     const h = FLOOR_H * 1.18;
@@ -1457,8 +1459,10 @@ function buildMarket(lot: Lot): void {
 
 function buildTavern(lot: Lot): void {
   const { f, hu, hv, r, lit, abandoned, damaged } = lot;
-  // Era 1 is always the thatched, timber-framed look regardless of district theme, so walls, roof and awning agree
-  const style = lot.era <= 1 && lot.style !== 'pantheon' ? 'medieval' : lot.style;
+  // Era 1 is the thatched, timber-framed look in every theme except pantheon, so walls, roof and awning agree;
+  // pantheon era-1 taverns keep their themed design
+  const eraOneRustic = lot.era <= 1 && lot.style !== 'pantheon';
+  const style = eraOneRustic ? 'medieval' : lot.style;
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
@@ -1468,7 +1472,7 @@ function buildTavern(lot: Lot): void {
   const warmLit = boarded ? 0 : Math.max(lit, lit > 0 ? 0.88 : 0);
   const wall = wc(style === 'medieval' ? P.stucco[0] : style === 'glass' ? P.modern[1] : pick(P.bricks, r(1)));
   const trim = wc(style === 'medieval' ? P.timber : P.limestone[1]);
-  const roof = wc(lot.era <= 1 ? P.thatch : style === 'medieval' ? P.terracottaDark : pick(P.roofTones, r(7)));
+  const roof = wc(eraOneRustic ? P.thatch : style === 'medieval' ? P.terracottaDark : pick(P.roofTones, r(7)));
   const awCol = wc(pick(P.awnings, r(2)));
 
   // L-shaped compound massing: 2-floor main hall + 1.5-floor side taproom wing + front-right beer garden patio
@@ -1477,7 +1481,7 @@ function buildTavern(lot: Lot): void {
     trim,
     roof,
     shop: true,
-    awning: lot.era <= 1 ? null : awCol,
+    awning: eraOneRustic ? null : awCol,
     piers: style !== 'medieval',
     lit: warmLit,
     boarded,
@@ -1498,7 +1502,7 @@ function buildTavern(lot: Lot): void {
       dormers: 1,
       lit: warmLit,
       seed: lot.tx * 59 + lot.ty,
-      chimney: { u: l.mainRect[2] - 0.07, v: l.mainRect[1] + 0.06, col: wc(lot.era <= 1 ? P.concrete[3] : P.bricks[0]) },
+      chimney: { u: l.mainRect[2] - 0.07, v: l.mainRect[1] + 0.06, col: wc(eraOneRustic ? P.concrete[3] : P.bricks[0]) },
     });
     pitchedRoof(f, l.wingRect[0], l.wingRect[1], l.wingRect[2], l.wingRect[3], l.wingTopY, 0.075, roof, {
       kind: 'gable',
@@ -1556,8 +1560,9 @@ function buildTavern(lot: Lot): void {
 
 function buildBank(lot: Lot): void {
   const { f, hu, hv, level, r, lit, abandoned, damaged } = lot;
-  // Era 1 banks are the fieldstone stronghouse in every theme (matches the era-1 thatch market/tavern)
-  const style = lot.era <= 1 && lot.style !== 'pantheon' ? 'medieval' : lot.style;
+  // Era 1 banks are the fieldstone stronghouse in every theme except pantheon (matches the era-1 thatch market/tavern)
+  const eraOneRustic = lot.era <= 1 && lot.style !== 'pantheon';
+  const style = eraOneRustic ? 'medieval' : lot.style;
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
@@ -1632,7 +1637,7 @@ function buildBank(lot: Lot): void {
     portico(f, -Math.min(0.28, (u1 - u0) * 0.34), Math.min(0.28, (u1 - u0) * 0.34), v1 + 0.055, 0.075, 0.012, FLOOR_H * 1.25, 4, trim, true, wc(P.copper));
     f.box(f.b.g, 0, topY, (v0 + v1) / 2, (u1 - u0 - stepU * 2) * 0.44, 0.025, (v1 - v0 - stepV * 2) * 0.44, boarded ? rgb('#232a33') : MUTED_GLASS);
   } else if (style === 'medieval') {
-    if (lot.era <= 1) {
+    if (eraOneRustic) {
       // Era 1 fieldstone & heavy-timber stronghouse with thatch roof & twin iron braziers (no anachronistic slate or clock)
       const wall = wc(P.concrete[3]);
       const timber = wc(P.timber);
