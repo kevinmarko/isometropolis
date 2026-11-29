@@ -175,6 +175,8 @@ interface ServiceState {
   stationList: ServiceStation[];
   /** findServiceGap results for this pass, keyed `${civId}:${kind}` (cleared by every pass). */
   gaps: Map<string, ServiceGap | null>;
+  /** getServiceCoverage results for this pass (cleared by every pass). */
+  coverage: Map<string, number>;
   /** Scratch for computeServiceCapacity: every station's covered tile indices, one kind at a time (grows). */
   covered: Int32Array;
 }
@@ -197,6 +199,7 @@ function stateFor(ctx: WorldContext): ServiceState {
       occupancy: s?.occupancy ?? new Float32Array(TOTAL_TILES),
       stationList: [],
       gaps: new Map(),
+      coverage: new Map(),
       covered: s?.covered ?? new Int32Array(1 << 16),
     };
     STATE.set(ctx, s);
@@ -272,6 +275,7 @@ export function computeServiceCapacity(
   s.stations.clear();
   s.healthCoverage.clear();
   s.gaps.clear();
+  s.coverage.clear();
   // Owner of every tile (-1 = unowned). evaluateCitySystems passes the grid it already filled this call; reading
   // `tiles[y][x].ownerCivId` here instead cost about half of this function, because each read pulls a tile object
   // the CPU no longer has cached. Without a grid (direct callers, tests) one is built from the tiles.
@@ -398,6 +402,32 @@ export function getHealthCoverage(ctx: WorldContext, civId: number): number {
   const s = STATE.get(ctx);
   if (!s || s.tiles !== ctx.tiles) return 1;
   return s.healthCoverage.get(civId) ?? 1;
+}
+
+/**
+ * Share 0..1 of a civ's residents served at full strength by one service (residents-weighted strength over its
+ * occupied housing), for the HUD. 1 before the first pass or when nobody lives in the civ's housing. Cached per pass.
+ */
+export function getServiceCoverage(ctx: WorldContext, civId: number, kind: ServiceKind): number {
+  const s = STATE.get(ctx);
+  if (!s || s.tiles !== ctx.tiles) return 1;
+  const key = `cov:${civId}:${kind}`;
+  const cached = s.coverage.get(key);
+  if (cached !== undefined) return cached;
+  const occ = s.occupancy;
+  const grid = s.strength[kind];
+  const tiles = ctx.tiles;
+  let people = 0;
+  let served = 0;
+  for (let i = 0; i < TOTAL_TILES; i++) {
+    const p = occ[i];
+    if (p <= 0 || tiles[(i / MAP_SIZE) | 0][i % MAP_SIZE].ownerCivId !== civId) continue;
+    people += p;
+    served += p * (grid[i] / 100);
+  }
+  const cov = people > 0 ? served / people : 1;
+  s.coverage.set(key, cov);
+  return cov;
 }
 
 /** Residents the last pass placed on a tile (0 before the first pass). */

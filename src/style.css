@@ -1556,6 +1556,36 @@ input[type='checkbox'][switch]:focus-visible {
   background: linear-gradient(90deg, #f59e0b, #38bdf8);
 }
 
+.dock-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* City vitals: one wrapping line of small chips under the advisor. */
+.empire-telemetry-row.vitals-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  margin-top: 6px;
+  padding: 4px 6px;
+}
+
+.vital-chip {
+  white-space: nowrap;
+}
+
+.vital-chip[data-tone='warn'] {
+  color: #fca5a5;
+  font-weight: 700;
+}
+
+.vital-chip[data-tone='neutral'] {
+  color: #fde68a;
+}
+
 .doctrine-row {
   display: flex;
   align-items: center;
@@ -2534,9 +2564,27 @@ dialog[open]:where(:not([data-closing]))::backdrop {
 }
 
 .insp-actions {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  margin-bottom: 5px;
+}
+
+/* The building's main action (Upgrade, Exhibit Relic) stands out from the toggles beside it. */
+.insp-actions .insp-primary-btn {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: var(--text-main);
+  font-weight: 700;
+}
+
+.insp-coord {
+  color: var(--text-muted);
+  font-size: 0.9em;
+}
+
+.insp-details {
+  margin-top: 5px;
 }
 
 .insp-actions .mini-btn[aria-pressed="true"] {

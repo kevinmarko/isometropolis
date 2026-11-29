@@ -60,6 +60,7 @@ import { isSupplyChainStructure } from '../sim/supplyChain.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
   SERVICE_MAX_LEVEL,
+  getServiceCoverage,
   getServiceStrength,
   getStationLoad,
   isCapacityService,
@@ -1212,11 +1213,33 @@ export class HudView {
       ? `🏆 ${state.victory.winnerName}`
       : `${bestTrack?.pct ?? 0}%`;
 
+    // City vitals, always visible: victory and health, how many residents each civic service reaches at full
+    // strength (serviceCapacity.ts), and water / power only when they fall short. Under 60% reads as a warning.
+    const vital = (icon: string, label: string, pct: number, title: string): string =>
+      `<span class="vital-chip" data-tone="${pct < 60 ? 'warn' : pct < 85 ? 'neutral' : 'good'}" title="${esc(title)}">${icon} ${label}${Math.round(pct)}%</span>`;
+    const svcVitals = (
+      [
+        ['health', '🏥', 'Hospital'],
+        ['education', '🏫', 'School'],
+        ['fire', '🚒', 'Fire'],
+        ['police', '🚓', 'Police'],
+      ] as const
+    )
+      .filter(([kind]) => kind !== 'police' || chosen.era >= 2)
+      .map(([kind, icon, name]) =>
+        vital(icon, '', getServiceCoverage(state, chosen.id, kind) * 100, `${name} coverage: share of residents fully served`)
+      )
+      .join('');
+    const sysV = econ.systems;
+    const utilVitals = [
+      sysV.waterStageActive && sysV.wateredPct < 90 ? vital('🚰', '', sysV.wateredPct, 'Buildings with water') : '',
+      sysV.powerStageActive && sysV.poweredPct < 90 ? vital('⚡', '', sysV.poweredPct, 'Buildings with power') : '',
+    ].join('');
     const nextEmpireHtml = `
-      <span>🏙️ ${chosen.cities.length || 1} Cities</span>
-      <span>💚 ${chosen.health}%</span>
-      <span>🚂 ${activeRoutes} Routes</span>
-      <span>👑 ${esc(victoryBadge)}</span>
+      <span class="vital-chip" title="Best victory track progress (Pantheon dialog has all tracks)">👑 ${esc(victoryBadge)}</span>
+      <span class="vital-chip" data-tone="${chosen.health < 60 ? 'warn' : 'good'}" title="Public health">💚 ${chosen.health}%</span>
+      ${svcVitals}${utilVitals}
+      <span class="vital-chip" title="Cities and active trade routes">🏙️ ${chosen.cities.length || 1} · 🚂 ${activeRoutes}</span>
     `;
     if (nextEmpireHtml !== this.lastEmpireHtml) {
       this.lastEmpireHtml = nextEmpireHtml;
@@ -1591,7 +1614,7 @@ export class HudView {
             <span>${diag.hasPower ? '⚡' : '⚪'} Power</span>
           </div>
           <div class="insp-k">${esc(diag.nextHint)} (Land Val ${diag.landValue} · Smog ${diag.pollution})</div>
-          ${utilityNotice ? `<div class="insp-k">${esc(utilityNotice)}</div>` : ''}
+          ${tile.missingUtility === 'job' && utilityNotice ? `<div class="insp-k">${esc(utilityNotice)}</div>` : ''}
         </div>`
       : utilityNotice
         ? `<div class="insp-upgrade"><div class="insp-k">${esc(utilityNotice)}</div></div>`
@@ -1608,7 +1631,7 @@ export class HudView {
       ((tile.structure === 'road' || tile.structure === 'bridge') && roadStyleDef?.id === 'one_way') ||
       tile.elevatedDeck?.kind === 'highway';
     const isTollBooth = tile.structure === 'toll_booth';
-    // Service capacity row: "Serving 7,200 of 1,200 residents (17%) · Lv 1", with the paid Upgrade button.
+    // Service capacity row: "Serving 7,200 of 1,200 residents (17%) · Lv 1". The paid Upgrade is in the action bar.
     const stationLoad = isCapacityService(tile.structure) ? getStationLoad(state, tile.x, tile.y) : undefined;
     const svcLevel = serviceLevel(tile);
     const canUpgradeService =
@@ -1618,12 +1641,13 @@ export class HudView {
       svcLevel < SERVICE_MAX_LEVEL;
     const upgradeCost = canUpgradeService ? serviceUpgradeCost(tile.structure, svcLevel) : 0;
     const serviceLoadRow = stationLoad
-      ? `<span class="insp-k">Service Load</span><span class="insp-v">Serving ${Math.round(stationLoad.load).toLocaleString()} of ${Math.round(stationLoad.capacity).toLocaleString()} residents (${Math.round(stationLoad.ratio * 100)}%) · Lv ${svcLevel}${
-          canUpgradeService
-            ? ` <button type="button" class="mini-btn" data-inspector-action="upgrade-service" title="Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents and reaches ${1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * svcLevel}x as far">⬆ Upgrade ${upgradeCost}🪙</button>`
-            : ''
-        }</span>`
+      ? `<span class="insp-k">Service Load</span><span class="insp-v">Serving ${Math.round(stationLoad.load).toLocaleString()} of ${Math.round(stationLoad.capacity).toLocaleString()} residents (${Math.round(stationLoad.ratio * 100)}%) · Lv ${svcLevel}</span>`
       : '';
+    const upgradeServiceBtn = canUpgradeService
+      ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-service" title="Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents and reaches ${1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * svcLevel}x as far">⬆ Upgrade to Lv ${svcLevel + 1} · ${upgradeCost}🪙</button>`
+      : '';
+    // Set while building the Curation card below; shown in the action bar.
+    let curateActionBtn = '';
     const roadCond = tile.roadCondition ?? 100;
     const noiseDb = tile.noiseLevel ?? 0;
 
@@ -1780,13 +1804,12 @@ export class HudView {
                   : 0;
               const canCurateHere =
                 unslottedVault > 0 && curationSlot.slottedArtifactIds.length < curationSlot.capacity;
-              const curateBtnHtml = canCurateHere
-                ? `<div style="margin-top:4px;" data-tile-x="${anchorX}" data-tile-y="${anchorY}"><button type="button" class="mini-btn" data-inspector-action="curate-here" title="Slot best matching Relic from your Vault into this landmark">✨ Exhibit Relic (${unslottedVault} in Vault)</button></div>`
+              curateActionBtn = canCurateHere
+                ? `<span data-tile-x="${anchorX}" data-tile-y="${anchorY}"><button type="button" class="mini-btn insp-primary-btn" data-inspector-action="curate-here" title="Slot best matching Relic from your Vault into this landmark">✨ Exhibit Relic (${unslottedVault} in Vault)</button></span>`
                 : '';
               return `<div class="insp-upgrade">
                 <div class="insp-k"><strong>🏺 Curation (${curationSlot.slottedArtifactIds.length}/${curationSlot.capacity})</strong>${slottedNames ? `: ${esc(slottedNames)}` : ''}</div>
                 <div class="insp-k">${esc(bonusLine)}</div>
-                ${curateBtnHtml}
               </div>`;
             })()
           : `<div class="insp-upgrade"><div class="insp-k"><strong>🏺 Curation (0/3)</strong> — Complete construction to exhibit uncovered artifacts in City Hall.</div></div>`
@@ -1871,8 +1894,17 @@ export class HudView {
       (u) => u.hp > 0 && Math.hypot(u.x - (tile.x + 0.5), u.y - (tile.y + 0.5)) <= 2.2
     );
     const actionsHtml =
-      canQueryRoutes || canToggleHistoric || canQuickMuster || isOneWayOrHwy || isTollBooth || hasNearbyUnit
+      upgradeServiceBtn ||
+      curateActionBtn ||
+      canQueryRoutes ||
+      canToggleHistoric ||
+      canQuickMuster ||
+      isOneWayOrHwy ||
+      isTollBooth ||
+      hasNearbyUnit
         ? `<div class="insp-actions" data-tile-x="${tile.x}" data-tile-y="${tile.y}">
+            ${upgradeServiceBtn}
+            ${curateActionBtn}
             ${
               hasNearbyUnit
                 ? `<button type="button" class="mini-btn" data-inspector-action="follow-unit" title="Ride nearby vehicle or unit with Follow-Cam (Shift+F)">🎥 Follow</button>`
@@ -1937,38 +1969,60 @@ export class HudView {
         >${esc(smartRec.label)}</button>
       </div>`;
 
+    // Summary first (what this building is doing), the rest folded under Details. Rows that would only read "—"
+    // are left out: an empty tile has no housing, build or HP, a tile without a deposit has no Resources row.
+    const isBuilt = tile.structure !== 'none';
+    const row = (k: string, v: string): string => `<span class="insp-k">${k}</span><span class="insp-v">${v}</span>`;
+    const summaryRows = [
+      tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
+      cohortInspectorRow,
+      ruinsInspectorRow,
+      nonRoadSurgeRow,
+      isBuilt ? row('Housing / Jobs', esc(housingJobsSummary)) : '',
+      serviceLoadRow,
+      supplyInspectorRow,
+      isBuilt
+        ? row('Build / HP', `${Math.round(tile.buildProgress)}% · ${Math.ceil(tile.hp)}/${tile.maxHp}${esc(housingInfo)}`)
+        : '',
+      row('Status', esc(hazard)),
+      isBuilt ? row('Services', esc(serviceSummary)) : '',
+    ].join('');
+    const detailRows = [
+      row('Terrain / Elev', `${esc(tile.terrain)} · Lv ${tile.elevation}`),
+      tile.ownerCivId === state.chosenCivId ? row('Realm', esc(owner)) : '',
+      row('District', esc(districtLabel)),
+      row('Zone Layer', esc(zoneText)),
+      row('Fertility / Moist', `${tile.fertility}% / ${tile.moisture}%`),
+      row('Land Val / Smog', tile.elevation > 0 ? `${tile.landValue ?? 40} · ${tile.pollution ?? 0} smog` : 'Coast'),
+      isBuilt
+        ? row(
+            'Waste / Crime / Stock',
+            `${tile.wasteLoad ?? 0}🗑️ · ${tile.crimeRisk ?? 0}⚖️${isShop ? ` · ${tile.retailStock ?? 0}%📦` : ''}`
+          )
+        : '',
+      tile.resourceNode !== 'none' ? row('Resources', `${tile.resourceNode} (${tile.resourceAmount})`) : '',
+      row('Living Nearby', esc(unitSummary)),
+    ].join('');
+
+    // The inspector re-renders on every refresh: keep the Details fold open if the player opened it.
+    const detailsOpen = Boolean(this.inspectorEl.querySelector?.('details.insp-details')?.hasAttribute('open'));
     this.inspectorEl.innerHTML = `
       <div class="insp-head-row">
-        <div><strong>Tile (${tile.x}, ${tile.y})</strong> · ${esc(stName)}${monumentNote}</div>
-        ${actionsHtml}
+        <div><strong>${esc(stName)}</strong>${monumentNote} <span class="insp-coord">(${tile.x}, ${tile.y})</span></div>
       </div>
+      ${actionsHtml}
       ${smartFixHtml}
-      <div class="insp-grid">
-        <span class="insp-k">Terrain / Elev</span><span class="insp-v">${esc(tile.terrain)} · Lv ${tile.elevation}</span>
-        <span class="insp-k">Realm</span><span class="insp-v">${esc(owner)}</span>
-        <span class="insp-k">District</span><span class="insp-v">${esc(districtLabel)}</span>
-        ${cohortInspectorRow}
-        ${ruinsInspectorRow}
-        ${nonRoadSurgeRow}
-        <span class="insp-k">Zone Layer</span><span class="insp-v">${esc(zoneText)}</span>
-        <span class="insp-k">Housing / Jobs</span><span class="insp-v">${esc(housingJobsSummary)}</span>
-        <span class="insp-k">Fertility / Moist</span><span class="insp-v">${tile.fertility}% / ${tile.moisture}%</span>
-        <span class="insp-k">Land Val / Smog</span><span class="insp-v">${tile.elevation > 0 ? `${tile.landValue ?? 40} · ${tile.pollution ?? 0} smog` : 'Coast'}</span>
-        <span class="insp-k">Services</span><span class="insp-v">${esc(serviceSummary)}</span>
-        <span class="insp-k">Waste / Crime / Stock</span><span class="insp-v">${tile.wasteLoad ?? 0}🗑️ · ${tile.crimeRisk ?? 0}⚖️${isShop ? ` · ${tile.retailStock ?? 0}%📦` : ''}</span>
-        ${supplyInspectorRow}
-        ${serviceLoadRow}
-        <span class="insp-k">Resources</span><span class="insp-v">${tile.resourceNode === 'none' ? '—' : `${tile.resourceNode} (${tile.resourceAmount})`}</span>
-        <span class="insp-k">Build / HP</span><span class="insp-v">${tile.structure === 'none' ? '—' : `${Math.round(tile.buildProgress)}% · ${Math.ceil(tile.hp)}/${tile.maxHp}${esc(housingInfo)}`}</span>
-        <span class="insp-k">Status</span><span class="insp-v">${esc(hazard)}</span>
-        <span class="insp-k">Living Nearby</span><span class="insp-v">${esc(unitSummary)}</span>
-      </div>
+      <div class="insp-grid">${summaryRows}</div>
       ${routeQueryHtml}
       ${staffingCardHtml}
       ${curationCardHtml}
       ${surgeCardHtml}
       ${diagHtml}
       ${roadHtml}
+      <details class="hud-disclosure insp-details"${detailsOpen ? ' open' : ''}>
+        <summary>Details</summary>
+        <div class="insp-grid">${detailRows}</div>
+      </details>
     `;
   }
 }

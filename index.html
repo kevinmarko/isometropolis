@@ -692,12 +692,15 @@
               <h2 class="panel-heading" id="chosen-card-title">Solaris Patronage</h2>
               <button type="button" id="btn-focus-capital" class="mini-btn" title="Jump camera to Chosen Capital">Capital</button>
             </div>
-            <div class="era-prog-row">
-              <span id="era-progress-label" class="era-prog-txt">Age I → II: 32/85 Lore</span>
-              <div class="era-track"><div id="era-progress-bar" class="era-fill"></div></div>
-            </div>
-            <div id="rci-demand-bar" class="rci-demand-bar" aria-label="Residential, Commercial, and Industrial demand"></div>
+            <!-- What to build next comes first: it is the part of the card the player acts on. -->
             <div id="city-growth-advisor" class="city-growth-advisor">
+              <div class="growth-advisor-subhead">What to Build Next</div>
+              <ul
+                id="growth-build-list"
+                class="growth-build-list"
+                role="list"
+                aria-label="Recommended next builds to attract citizens"
+              ></ul>
               <div class="growth-appeal-head">
                 <span id="growth-appeal-label" class="growth-appeal-lbl">Appeal 75/100 · 🌟 Thriving</span>
                 <span id="growth-rate-badge" class="growth-rate-badge">+8.0/t</span>
@@ -710,16 +713,13 @@
                 aria-labelledby="growth-appeal-label"
               ></progress>
               <div id="growth-balance-strip" class="growth-balance-strip"></div>
-              <div class="growth-advisor-subhead">What to Build Next to Attract People</div>
-              <ul
-                id="growth-build-list"
-                class="growth-build-list"
-                role="list"
-                aria-label="Recommended next builds to attract citizens"
-              ></ul>
             </div>
-            <div class="doctrine-row">
-              <span class="insp-k">Doctrine</span>
+            <div id="rci-demand-bar" class="rci-demand-bar" aria-label="Residential, Commercial, and Industrial demand"></div>
+            <div class="era-prog-row">
+              <span id="era-progress-label" class="era-prog-txt">Age I → II: 32/85 Lore</span>
+              <div class="era-track"><div id="era-progress-bar" class="era-fill"></div></div>
+            </div>
+            <div class="dock-controls-row">
               <div
                 id="doctrine-toolbar"
                 class="hud-toolbar doctrine-btns"
@@ -728,26 +728,27 @@
                 aria-label="Civilization doctrine"
                 aria-controls="city-canvas"
               >
-                <button type="button" data-doctrine="peaceful" aria-pressed="false" title="Favor trade treaties">Peace</button>
-                <button type="button" data-doctrine="balanced" aria-pressed="true" title="Grow steadily">Balance</button>
-                <button type="button" data-doctrine="conquest" aria-pressed="false" title="Expand &amp; raid rivals">War</button>
+                <button type="button" data-doctrine="peaceful" aria-pressed="false" title="Doctrine: favor trade treaties">Peace</button>
+                <button type="button" data-doctrine="balanced" aria-pressed="true" title="Doctrine: grow steadily">Balance</button>
+                <button type="button" data-doctrine="conquest" aria-pressed="false" title="Doctrine: expand &amp; raid rivals">War</button>
               </div>
+              <label for="autobuild-switch" class="switch-pill" title="Auto-Build Assist: let your civ's AI expand automatically around your blueprints">
+                <span>Auto</span>
+                <input id="autobuild-switch" type="checkbox" switch checked />
+              </label>
             </div>
-            <label for="autobuild-switch" class="switch-pill full-switch" title="Let Chosen Civ AI expand automatically around your blueprints">
-              <span>Auto-Build Assist</span>
-              <input id="autobuild-switch" type="checkbox" switch checked />
-            </label>
-            <div id="empire-telemetry-row" class="empire-telemetry-row"></div>
+            <!-- City vitals: victory, health, civic service coverage, and water/power when short. Always visible. -->
+            <div id="empire-telemetry-row" class="empire-telemetry-row vitals-row" aria-label="City vitals"></div>
             <div class="hud-accordion" aria-label="Chosen realm census and diplomacy">
-              <details class="hud-disclosure" id="census-details" open>
+              <details class="hud-disclosure" id="census-details">
                 <summary>District Census &amp; Yields</summary>
                 <div id="city-census-panel" class="census-panel"></div>
               </details>
-              <details class="hud-disclosure" id="standings-details" open>
+              <details class="hud-disclosure" id="standings-details">
                 <summary>Rival Realms &amp; Treaties</summary>
                 <div id="civ-standings-mini" class="standings-mini"></div>
               </details>
-              <details class="hud-disclosure" id="regional-details" open>
+              <details class="hud-disclosure" id="regional-details">
                 <summary>Regional Borders &amp; Cross-Civ</summary>
                 <div id="regional-telemetry-mini" class="standings-mini"></div>
               </details>

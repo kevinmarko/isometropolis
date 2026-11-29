@@ -1130,6 +1130,25 @@ document.getElementById('doctrine-toolbar')!.addEventListener('click', (e) => {
   }
 });
 
+// The dock's long stat sections start closed; remember which ones the player opens (per browser, best effort).
+for (const id of ['census-details', 'standings-details', 'regional-details']) {
+  const el = document.getElementById(id) as HTMLDetailsElement | null;
+  if (!el) continue;
+  const key = `isometropolis.dock.${id}`;
+  try {
+    if (localStorage.getItem(key) === 'open') el.open = true;
+  } catch {
+    // Storage blocked (private window): sections just start closed.
+  }
+  el.addEventListener('toggle', () => {
+    try {
+      localStorage.setItem(key, el.open ? 'open' : 'closed');
+    } catch {
+      // Ignore: remembering is a convenience.
+    }
+  });
+}
+
 document.getElementById('city-growth-advisor')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(
     'button[data-suggest-tool], button[data-advisor-focus-x]'
