@@ -4413,9 +4413,10 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           dealCrimeByCiv.set(civ.id, dealCrime);
         }
         const cg = (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime;
-        if (t.safetyCoverage) {
-          // Service capacity: an overloaded station only partly holds crime down. q = 1 is the old covered rate.
-          const q = getServiceStrength(ctx, 'police', x, y) / 100;
+        // Service capacity: an overloaded station only partly holds crime down, and so does one far away (far
+        // strength, serviceCapacity.ts). q = 1 is the old covered rate, q = 0 (no police at all) the old uncovered one.
+        const q = getServiceStrength(ctx, 'police', x, y) / 100;
+        if (q > 0) {
           const covered = -10 + Math.max(0, dealCrime - 2);
           const delta = q >= 1 ? covered : Math.round(covered * q + cg * (1 - q));
           t.crimeRisk = clamp((t.crimeRisk ?? 0) + delta, 0, 100);

@@ -9,7 +9,15 @@ import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { getStructureServiceRadius } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
+  SERVICE_FAR_EDGE,
+  SERVICE_FAR_FLOOR,
+  SERVICE_FAR_SPAN,
+  SERVICE_LV_DEBT_PER_KIND,
   SERVICE_PHASE_IN_PACE_YEARS,
+  addFarEducation,
+  farStrengthAt,
+  getServiceLandValueDebtGrid,
+  getServiceReach,
   computeServiceCapacity,
   countsTowardHousing,
   findServiceGap,
@@ -107,13 +115,13 @@ describe('Service capacity', () => {
     expect(getStationLoad(world, 45, 62)?.ratio).toBe(1);
   });
 
-  it('hospital coverage is the residents-weighted strength, and outside any hospital counts as unserved', () => {
+  it('hospital coverage is the residents-weighted strength; far from any hospital counts at the far floor', () => {
     const world = worldWith(2000);
     const civId = world.chosenCivId;
     const near = housingRow(world, 40, 60, 5, 200); // 1,000 residents in range
-    const far = housingRow(world, 150, 150, 5, 200); // 1,000 out of range
+    const far = housingRow(world, 150, 150, 5, 200); // 1,000 out of range, past the far span: the 10% floor
     computeServiceCapacity(world, [station(world, 42, 61, 'health', 1000)], new Map([[civId, [...near, ...far]]]));
-    expect(getHealthCoverage(world, civId)).toBeCloseTo(0.5);
+    expect(getHealthCoverage(world, civId)).toBeCloseTo(0.5 + 0.5 * SERVICE_FAR_FLOOR);
   });
 
   it('level multiplies capacity, budget scales it', () => {
@@ -213,10 +221,10 @@ describe('Service capacity', () => {
     const world = worldWith(2000);
     const civId = world.chosenCivId;
     const near = housingRow(world, 40, 60, 5, 200); // 1,000 covered by the hospital
-    const far = housingRow(world, 150, 150, 5, 200); // 1,000 with no hospital
+    const far = housingRow(world, 150, 150, 5, 200); // 1,000 with no hospital near (the 10% far floor)
     computeServiceCapacity(world, [station(world, 42, 61, 'health', 1000)], new Map([[civId, [...near, ...far]]]));
     const gap = findServiceGap(world, civId, 'health')!;
-    expect(gap.underserved).toBe(1000);
+    expect(gap.underserved).toBe(900);
     expect(gap.focus).toEqual({ x: 152, y: 150 });
     expect(gap.upgradable).toBeNull();
     // No school anywhere: everyone is underserved, and the worst block is still a real place in the city.
@@ -320,5 +328,82 @@ describe('Service capacity', () => {
     expect(snapshot()).toEqual(fromTiles);
     expect(getServiceStrength(world, 'police', 45, 66)).toBe(0);
     expect(getServiceStrength(world, 'police', 45, 65)).toBeGreaterThan(0);
+  });
+
+  describe('far access', () => {
+    it('residents past the radius still get a reduced strength that falls with distance to a floor', () => {
+      const world = worldWith(100);
+      const civId = world.chosenCivId;
+      const homes = [...housingRow(world, 70, 60, 1, 100)];
+      // Own a strip east of the station so far access reaches it (far access is own-territory only).
+      housingRow(world, 46, 60, 80, 0);
+      computeServiceCapacity(world, [station(world, 45, 60, 'police', 1200)], new Map([[civId, homes]]));
+      expect(getServiceReach(world, 'police', 50, 60)).toBe('near');
+      expect(getServiceStrength(world, 'police', 50, 60)).toBe(100);
+      // Just past r = 12: half strength, then fading.
+      expect(getServiceReach(world, 'police', 58, 60)).toBe('far');
+      expect(getServiceStrength(world, 'police', 58, 60)).toBe(farStrengthAt(1, 1));
+      expect(farStrengthAt(0, 1)).toBe(SERVICE_FAR_EDGE * 100);
+      const mid = getServiceStrength(world, 'police', 69, 60);
+      expect(mid).toBeLessThan(SERVICE_FAR_EDGE * 100);
+      expect(mid).toBeGreaterThan(SERVICE_FAR_FLOOR * 100);
+      // Past the span: the floor, anywhere in the civ's own territory.
+      expect(getServiceStrength(world, 'police', 45 + 12 + SERVICE_FAR_SPAN + 5, 60)).toBe(SERVICE_FAR_FLOOR * 100);
+      // Unowned land gets nothing, and a kind with no station anywhere is a real gap.
+      expect(getServiceReach(world, 'police', 200, 200)).toBe('none');
+      expect(getServiceReach(world, 'fire', 58, 60)).toBe('none');
+      expect(getServiceStrength(world, 'fire', 58, 60)).toBe(0);
+    });
+
+    it('far strength scales with how well the station keeps up, and far users add no load', () => {
+      const world = worldWith(2400 + 500);
+      const civId = world.chosenCivId;
+      const near = housingRow(world, 40, 60, 10, 240); // 2,400 in range on 1,200 capacity: ratio 0.5
+      const far = housingRow(world, 58, 61, 1, 500); // 500 just past the radius
+      computeServiceCapacity(world, [station(world, 45, 61, 'health', 1200)], new Map([[civId, [...near, ...far]]]));
+      expect(getStationLoad(world, 45, 61)!.load).toBeCloseTo(2400);
+      expect(getServiceReach(world, 'health', 58, 61)).toBe('far');
+      expect(getServiceStrength(world, 'health', 58, 61)).toBe(farStrengthAt(1, 0.5));
+    });
+
+    it('a far school gives a little education access', () => {
+      const world = worldWith(100);
+      const civId = world.chosenCivId;
+      housingRow(world, 46, 60, 40, 0);
+      computeServiceCapacity(world, [station(world, 45, 60, 'education', 900)], new Map([[civId, housingRow(world, 70, 60, 1, 100)]]));
+      const grid = new Float32Array(MAP_SIZE * MAP_SIZE);
+      addFarEducation(world, grid);
+      expect(grid[idx(50, 60)]).toBe(0); // in radius: the station's own stamp handles it
+      expect(grid[idx(58, 60)]).toBeGreaterThan(15);
+      expect(grid[idx(58, 60)]).toBeLessThanOrEqual(20);
+    });
+
+    it('homes pay a land-value debt per service they get at under full strength', () => {
+      const world = worldWith(200);
+      const civId = world.chosenCivId;
+      housingRow(world, 46, 60, 40, 0);
+      const inRange = housingRow(world, 47, 60, 1, 100);
+      const farHome = housingRow(world, 80, 60, 1, 100);
+      const st = (kind: ServiceStation['kind']): ServiceStation => station(world, 45, 60, kind, 5000);
+      computeServiceCapacity(world, [st('police'), st('fire'), st('education'), st('health')], new Map([[civId, [...inRange, ...farHome]]]));
+      const debt = getServiceLandValueDebtGrid(world)!;
+      expect(debt[idx(47, 60)]).toBe(0); // all four in range and keeping up
+      expect(debt[idx(80, 60)]).toBeGreaterThan(0);
+      expect(debt[idx(80, 60)]).toBeLessThan(4 * SERVICE_LV_DEBT_PER_KIND);
+      // No services at all: the full debt.
+      computeServiceCapacity(world, [], new Map([[civId, [...inRange, ...farHome]]]));
+      expect(getServiceLandValueDebtGrid(world)![idx(47, 60)]).toBe(4 * SERVICE_LV_DEBT_PER_KIND);
+      expect(getServiceLandValueDebtGrid(world)![idx(150, 150)]).toBe(0); // nobody lives there
+    });
+
+    it('far police give a partial strength (the crime formula blends by it), never full', () => {
+      const world = worldWith(100);
+      const civId = world.chosenCivId;
+      housingRow(world, 46, 60, 40, 0);
+      computeServiceCapacity(world, [station(world, 45, 60, 'police', 1200)], new Map([[civId, housingRow(world, 80, 60, 1, 100)]]));
+      const q = getServiceStrength(world, 'police', 80, 60) / 100;
+      expect(q).toBeGreaterThan(0);
+      expect(q).toBeLessThan(SERVICE_FAR_EDGE);
+    });
   });
 });

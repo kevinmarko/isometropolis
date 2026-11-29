@@ -87,7 +87,7 @@ describe('UI visibility of game systems', () => {
     expect(head?.focusTile).toEqual({ x: 60, y: 61 });
   });
 
-  it('service coverage is the residents-weighted share served at full strength', () => {
+  it('service coverage is the residents-weighted strength (far homes count at their far strength)', () => {
     const world = new WorldState();
     const civId = world.chosenCivId;
     const idx = (x: number, y: number): number => y * MAP_SIZE + x;
@@ -102,7 +102,8 @@ describe('UI visibility of game systems', () => {
     school.ownerCivId = civId;
     const st: ServiceStation = { tile: school, civId, kind: 'education', radius: 10, capacity: 5000 };
     computeServiceCapacity(world, [st], new Map([[civId, housing]]));
-    expect(getServiceCoverage(world, civId, 'education')).toBeCloseTo(0.5);
+    // Half live near the school (100%), half far past it (the 10% far floor).
+    expect(getServiceCoverage(world, civId, 'education')).toBeCloseTo(0.55);
     expect(getServiceCoverage(world, civId, 'police')).toBeCloseTo(0);
   });
 });

@@ -141,19 +141,27 @@ describe('Services overlay: map tint', () => {
     expect(stationTint.hex).toBe('#eab308');
 
     expect(serviceOverlayTint(world, world.tiles[60][42], 'police')!.level).toBe('half');
-    expect(serviceOverlayTint(world, world.tiles[140][150], 'police')!.level).toBe('gap');
-    expect(serviceOverlayTint(world, world.tiles[150][150], 'police')).toBeNull(); // empty, unserved: no tint
+    // Out of every radius, but the civ has a police station: residents travel to it, slowly (violet, not red).
+    expect(serviceOverlayTint(world, world.tiles[140][150], 'police')!.level).toBe('far');
+    // An empty home nobody lives in yet: still far, drawn paler than the occupied one.
+    const emptyFar = serviceOverlayTint(world, world.tiles[150][150], 'police')!;
+    expect(emptyFar.level).toBe('far');
+    expect(emptyFar.alpha).toBeLessThan(serviceOverlayTint(world, world.tiles[140][150], 'police')!.alpha);
+    expect(serviceOverlayTint(world, world.tiles[200][200], 'police')).toBeNull(); // unclaimed: no tint
     // Fire was never built: the same homes read as a gap for fire.
     expect(serviceOverlayTint(world, world.tiles[60][42], 'fire')!.level).toBe('gap');
+    // All services: each tile shows its worst one (fire is missing everywhere), the station its own load.
+    expect(serviceOverlayTint(world, world.tiles[60][42], 'all')!).toMatchObject({ level: 'gap', kind: 'fire' });
+    expect(serviceOverlayTint(world, world.tiles[62][45], 'all')!.level).toBe('station');
   });
 
-  it('the overlay key cycles through the four kinds and wraps', () => {
+  it('the overlay key cycles through the four kinds, then All, and wraps', () => {
     let k = SERVICE_OVERLAY_KINDS[0];
     const seen: string[] = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       seen.push(k);
       k = nextServiceOverlayKind(k);
     }
-    expect(seen).toEqual(['police', 'fire', 'education', 'health', 'police']);
+    expect(seen).toEqual(['police', 'fire', 'education', 'health', 'all', 'police']);
   });
 });

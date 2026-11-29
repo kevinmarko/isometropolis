@@ -17,6 +17,17 @@
  * Phase-in for saves made before this feature: strength starts at the old on/off value on load and blends to the
  * real one over SERVICE_PHASE_IN_PACE_YEARS gameplay years (see serviceRulesBlend). New worlds use the real rules.
  *
+ * Far access: a resident outside every station's radius is not cut off. They can still travel to a station of that
+ * kind further away (or a fire crew can drive out to them), it just takes longer, so they get a reduced "far" strength
+ * instead of 0. It starts at SERVICE_FAR_EDGE x the station's ratio just past its radius and falls to SERVICE_FAR_FLOOR
+ * over SERVICE_FAR_SPAN tiles (straight-line distance); beyond that, anywhere in the civ's territory, the floor of its
+ * best-running station of that kind applies. Far users add no load: they visit now and then, they are not the
+ * station's catchment. Only a civ with no station of a kind at all leaves its residents with nothing.
+ *
+ * The shortfall is a debt, not a wall: far strength holds crime down only partly (civAi), feeds the civ's health
+ * coverage at its strength, gives a little education access (addFarEducation), and every occupied home pays a
+ * land-value debt for each service it gets at under full strength (getServiceLandValueDebtGrid).
+ *
  * Results live in per-world grids here (not on tiles): nothing to clear when a station goes away, no tile-shape or
  * save-format change. Readers use the getters below, which fall back to the on/off coverage before the first pass.
  */
@@ -59,6 +70,25 @@ export const SERVICE_MAX_LEVEL = 3;
 
 /** Gameplay (pace) years an old save takes to move from the old on/off coverage to the capacity rules. */
 export const SERVICE_PHASE_IN_PACE_YEARS = 4;
+
+/** Far strength just past a station's radius, as a share of the station's own ratio. */
+export const SERVICE_FAR_EDGE = 0.5;
+/** Far strength at SERVICE_FAR_SPAN tiles past the radius and anywhere beyond it in the civ's territory. */
+export const SERVICE_FAR_FLOOR = 0.1;
+/** Tiles past a station's radius over which far strength falls from SERVICE_FAR_EDGE to SERVICE_FAR_FLOOR. */
+export const SERVICE_FAR_SPAN = 24;
+/** Land value an occupied home loses per service it gets at 0 strength (scaled by the shortfall; 4 kinds). */
+export const SERVICE_LV_DEBT_PER_KIND = 2;
+/** Education access a far school gives at 100 far strength (far strength tops out at SERVICE_FAR_EDGE x 100). */
+export const SERVICE_FAR_EDU_PEAK = 40;
+
+/** Far strength 0..100 at `past` tiles beyond a station's radius, for a station running at `ratio`. */
+export function farStrengthAt(past: number, ratio: number): number {
+  const p = past <= 0 ? 0 : past >= SERVICE_FAR_SPAN ? 1 : past / SERVICE_FAR_SPAN;
+  const f = SERVICE_FAR_EDGE - (SERVICE_FAR_EDGE - SERVICE_FAR_FLOOR) * p;
+  const v = Math.round(ratio * f * 100);
+  return v < 1 ? 1 : v;
+}
 
 export function isCapacityService(st: StructureType): boolean {
   return SERVICE_BASE_CAPACITY[st] !== undefined;
@@ -166,7 +196,12 @@ export interface StationLoad {
 
 interface ServiceState {
   tiles: Tile[][];
+  /** In-radius strength (0 outside every same-kind station's radius). */
   strength: Record<ServiceKind, Uint8Array>;
+  /** Far strength, only on the civ's own tiles where `strength` is 0 (0 elsewhere). */
+  far: Record<ServiceKind, Uint8Array>;
+  /** Land-value debt per occupied tile (SERVICE_LV_DEBT_PER_KIND x shortfall, summed over kinds, blended). */
+  lvDebt: Uint8Array;
   stations: Map<number, StationLoad>;
   /** Per civ: residents-weighted health strength 0..1 over the civ's occupied housing. */
   healthCoverage: Map<number, number>;
@@ -194,6 +229,13 @@ function stateFor(ctx: WorldContext): ServiceState {
         education: s?.strength.education ?? new Uint8Array(TOTAL_TILES),
         health: s?.strength.health ?? new Uint8Array(TOTAL_TILES),
       },
+      far: {
+        police: s?.far.police ?? new Uint8Array(TOTAL_TILES),
+        fire: s?.far.fire ?? new Uint8Array(TOTAL_TILES),
+        education: s?.far.education ?? new Uint8Array(TOTAL_TILES),
+        health: s?.far.health ?? new Uint8Array(TOTAL_TILES),
+      },
+      lvDebt: s?.lvDebt ?? new Uint8Array(TOTAL_TILES),
       stations: new Map(),
       healthCoverage: new Map(),
       occupancy: s?.occupancy ?? new Float32Array(TOTAL_TILES),
@@ -285,6 +327,7 @@ export function computeServiceCapacity(
   for (const kind of kinds) {
     const grid = s.strength[kind];
     grid.fill(0);
+    s.far[kind].fill(0);
     const list = stations.filter((st) => st.kind === kind);
     if (list.length === 0) continue;
     coverCount.fill(0);
@@ -344,9 +387,28 @@ export function computeServiceCapacity(
         if (grid[nIdx] < q) grid[nIdx] = q;
       }
     }
+    computeFarStrength(s, kind, list, owner);
+  }
+  // Land-value debt of every occupied home: the services it gets at under full strength (far or overloaded).
+  const debt = s.lvDebt;
+  debt.fill(0);
+  if (blend > 0) {
+    const g = s.strength;
+    const f = s.far;
+    for (let i = 0; i < TOTAL_TILES; i++) {
+      if (!(occ[i] > 0)) continue;
+      const short =
+        400 -
+        (g.police[i] || f.police[i]) -
+        (g.fire[i] || f.fire[i]) -
+        (g.education[i] || f.education[i]) -
+        (g.health[i] || f.health[i]);
+      if (short > 0) debt[i] = Math.round(((short / 100) * SERVICE_LV_DEBT_PER_KIND) * blend);
+    }
   }
   // Residents-weighted health strength per civ (hospitals' civ-wide health term scales by it).
   const health = s.strength.health;
+  const healthFar = s.far.health;
   for (const [civId, entries] of housingByCiv) {
     let total = 0;
     let served = 0;
@@ -354,7 +416,7 @@ export function computeServiceCapacity(
       const o = occ[e.idx];
       if (o <= 0) continue;
       total += o;
-      served += (o * health[e.idx]) / 100;
+      served += (o * (health[e.idx] || healthFar[e.idx])) / 100;
     }
     const raw = total > 0 ? served / total : 1;
     s.healthCoverage.set(civId, 1 - blend * (1 - raw));
@@ -362,8 +424,104 @@ export function computeServiceCapacity(
 }
 
 /**
- * Strength 0..100 of a service on a tile. Before the first capacity pass on this world (e.g. right after a load)
- * it falls back to the on/off coverage: 100 where covered, else 0.
+ * Far strength of one kind (see the header): each station reaches SERVICE_FAR_SPAN tiles past its radius on its own
+ * civ's tiles that no same-kind station covers, then every other tile of a civ with such a station gets the floor of
+ * that civ's best-running one. Unowned land gets none (nobody lives there).
+ */
+function computeFarStrength(s: ServiceState, kind: ServiceKind, list: ServiceStation[], owner: Int16Array): void {
+  const grid = s.strength[kind];
+  const far = s.far[kind];
+  const bestByCiv = new Map<number, number>();
+  for (const st of list) {
+    const civId = st.civId;
+    if (civId < 0) continue;
+    const ratio = s.stations.get(st.tile.y * MAP_SIZE + st.tile.x)?.ratio ?? 1;
+    if (ratio > (bestByCiv.get(civId) ?? 0)) bestByCiv.set(civId, ratio);
+    const rad = st.radius;
+    const radSq = rad * rad;
+    const outer = rad + SERVICE_FAR_SPAN;
+    const outerSq = outer * outer;
+    const cx = st.tile.x;
+    const cy = st.tile.y;
+    for (let dy = -outer; dy <= outer; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= MAP_SIZE) continue;
+      for (let dx = -outer; dx <= outer; dx++) {
+        const nx = cx + dx;
+        if (nx < 0 || nx >= MAP_SIZE) continue;
+        const dSq = dx * dx + dy * dy;
+        if (dSq <= radSq || dSq > outerSq) continue;
+        const nIdx = ny * MAP_SIZE + nx;
+        if (owner[nIdx] !== civId || grid[nIdx] > 0) continue;
+        const v = farStrengthAt(Math.sqrt(dSq) - rad, ratio);
+        if (far[nIdx] < v) far[nIdx] = v;
+      }
+    }
+  }
+  if (bestByCiv.size === 0) return;
+  let lastCiv = -3;
+  let lastFloor = 0;
+  for (let i = 0; i < TOTAL_TILES; i++) {
+    const o = owner[i];
+    if (o < 0 || grid[i] > 0) continue;
+    if (o !== lastCiv) {
+      lastCiv = o;
+      const best = bestByCiv.get(o);
+      lastFloor = best === undefined ? 0 : Math.max(1, Math.round(best * SERVICE_FAR_FLOOR * 100));
+    }
+    if (lastFloor > far[i]) far[i] = lastFloor;
+  }
+}
+
+/** How a tile is reached by one service after the last pass. */
+export type ServiceReach = 'near' | 'far' | 'none';
+
+/**
+ * Whether residents on (x, y) have a station of `kind` within its radius ('near'), only further away ('far', at
+ * reduced strength), or none at all. 'near' before the first pass wherever the on/off coverage applies.
+ */
+export function getServiceReach(ctx: WorldContext, kind: ServiceKind, x: number, y: number): ServiceReach {
+  const s = STATE.get(ctx);
+  const i = y * MAP_SIZE + x;
+  if (s && s.tiles === ctx.tiles) {
+    if (s.strength[kind][i] > 0) return 'near';
+    if (s.far[kind][i] > 0) {
+      // A multi-tile cell carrying the on/off flag counts as near, like getServiceStrength.
+      const t = kind === 'police' || kind === 'fire' ? ctx.tiles[y]?.[x] : undefined;
+      if (t && (kind === 'police' ? t.safetyCoverage : t.fireCoverage)) return 'near';
+      return 'far';
+    }
+  }
+  return getServiceStrength(ctx, kind, x, y) > 0 ? 'near' : 'none';
+}
+
+/**
+ * Land-value debt per tile index from the last pass (see SERVICE_LV_DEBT_PER_KIND), or null before the first pass.
+ * The grid is reused by the next pass: read it, do not keep it.
+ */
+export function getServiceLandValueDebtGrid(ctx: WorldContext): Uint8Array | null {
+  const s = STATE.get(ctx);
+  return s && s.tiles === ctx.tiles ? s.lvDebt : null;
+}
+
+/**
+ * Adds the education access far schools give (far strength x SERVICE_FAR_EDU_PEAK / 100) into `eduGrid`, a
+ * per-tile-index field. No-op before the first pass.
+ */
+export function addFarEducation(ctx: WorldContext, eduGrid: Float32Array): void {
+  const s = STATE.get(ctx);
+  if (!s || s.tiles !== ctx.tiles) return;
+  const far = s.far.education;
+  for (let i = 0; i < TOTAL_TILES; i++) {
+    const v = far[i];
+    if (v > 0) eduGrid[i] += (v * SERVICE_FAR_EDU_PEAK) / 100;
+  }
+}
+
+/**
+ * Strength 0..100 of a service on a tile: the in-radius strength, else the far strength (getServiceReach tells the
+ * two apart). Before the first capacity pass on this world (e.g. right after a load) it falls back to the on/off
+ * coverage: 100 where covered, else 0.
  */
 export function getServiceStrength(ctx: WorldContext, kind: ServiceKind, x: number, y: number): number {
   const s = STATE.get(ctx);
@@ -381,7 +539,7 @@ export function getServiceStrength(ctx: WorldContext, kind: ServiceKind, x: numb
     const t = ctx.tiles[y]?.[x];
     if (t && (kind === 'police' ? t.safetyCoverage : t.fireCoverage)) return 100;
   }
-  return q;
+  return q > 0 ? q : s.far[kind][y * MAP_SIZE + x];
 }
 
 /** Load and capacity of the service building at (x, y), or undefined if it is not one (or no pass ran yet). */
@@ -405,8 +563,8 @@ export function getHealthCoverage(ctx: WorldContext, civId: number): number {
 }
 
 /**
- * Share 0..1 of a civ's residents served at full strength by one service (residents-weighted strength over its
- * occupied housing), for the HUD. 1 before the first pass or when nobody lives in the civ's housing. Cached per pass.
+ * Residents-weighted strength 0..1 of one service over a civ's occupied housing (far homes count at their far
+ * strength), for the HUD. 1 before the first pass or when nobody lives in the civ's housing. Cached per pass.
  */
 export function getServiceCoverage(ctx: WorldContext, civId: number, kind: ServiceKind): number {
   const s = STATE.get(ctx);
@@ -416,6 +574,7 @@ export function getServiceCoverage(ctx: WorldContext, civId: number, kind: Servi
   if (cached !== undefined) return cached;
   const occ = s.occupancy;
   const grid = s.strength[kind];
+  const far = s.far[kind];
   const tiles = ctx.tiles;
   let people = 0;
   let served = 0;
@@ -423,7 +582,7 @@ export function getServiceCoverage(ctx: WorldContext, civId: number, kind: Servi
     const p = occ[i];
     if (p <= 0 || tiles[(i / MAP_SIZE) | 0][i % MAP_SIZE].ownerCivId !== civId) continue;
     people += p;
-    served += p * (grid[i] / 100);
+    served += p * ((grid[i] || far[i]) / 100);
   }
   const cov = people > 0 ? served / people : 1;
   s.coverage.set(key, cov);
@@ -604,6 +763,7 @@ export function findServiceGap(ctx: WorldContext, civId: number, kind: ServiceKi
 function scanServiceGap(s: ServiceState, ctx: WorldContext, civId: number, kind: ServiceKind): ServiceGap | null {
   const occ = s.occupancy;
   const grid = s.strength[kind];
+  const far = s.far[kind];
   const tiles = ctx.tiles;
   const blockUnmet = new Float64Array(GAP_BLOCKS_PER_SIDE * GAP_BLOCKS_PER_SIDE);
   const blockSx = new Float64Array(blockUnmet.length);
@@ -615,7 +775,7 @@ function scanServiceGap(s: ServiceState, ctx: WorldContext, civId: number, kind:
       const i = y * MAP_SIZE + x;
       const people = occ[i];
       if (people <= 0 || row[x].ownerCivId !== civId) continue;
-      const unmet = people * (1 - grid[i] / 100);
+      const unmet = people * (1 - (grid[i] || far[i]) / 100);
       if (unmet <= 0) continue;
       total += unmet;
       const b = Math.floor(y / GAP_BLOCK) * GAP_BLOCKS_PER_SIDE + Math.floor(x / GAP_BLOCK);
