@@ -9,7 +9,8 @@ import {
   WORLD_TENSION_TIER_DEFS,
   evaluateWorldTension,
 } from './worldTension.ts';
-import { EraId, MAP_SIZE, OracleReport, WorldContext } from '../types.ts';
+import { worstBottleneck } from './trafficThresholds.ts';
+import { CommuteStats, EraId, MAP_SIZE, OracleReport, WorldContext } from '../types.ts';
 
 export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   const reports: OracleReport[] = [];
@@ -225,6 +226,12 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
     focusTile: firstHazard,
   });
 
+  const getCommuteStats = (c: WorldContext, civId: number): CommuteStats | undefined => {
+    const m = c.commuteStatsByCiv as unknown;
+    if (m instanceof Map) return m.get(civId) as CommuteStats | undefined;
+    return (m as Record<number, CommuteStats> | undefined)?.[civId];
+  };
+
   // 5. City Steward (Transit, Water Mains, Power Grid, Land Value & Treasury)
   const sys = evaluateCitySystems(ctx).get(chosen.id);
   const sysStatus: 'good' | 'warn' | 'urgent' = !sys
@@ -238,6 +245,17 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
           sys.employmentPct < 75
         ? 'warn'
         : 'good';
+  const commute = chosen.commuteStats ?? getCommuteStats(ctx, chosen.id);
+  const worstJam = worstBottleneck(commute?.topBottlenecks);
+  const congestionTop = Boolean(
+    sys && (sys.congestedRoads >= 3 || (worstJam !== undefined && worstJam.vcRatio >= 1))
+  );
+  // Congestion outranks the soft items (waste, crime, schooling) once it is severe, but not hard shortages.
+  const hardShortage = Boolean(sys && (sys.unroadedBuildings > 0 || sys.unwateredBuildings > 0 || sys.unpoweredBuildings > 0));
+  const congestionLeads = congestionTop && !hardShortage;
+  const congestionAdvice = worstJam
+    ? `Worst bottleneck at (${worstJam.x},${worstJam.y}): +${Math.round(worstJam.delaySec)}s delay, v/c ${worstJam.vcRatio.toFixed(2)} — widen it into an Avenue or add a Transit Depot 🚌 / Metro Station 🚇.`
+    : 'Widen congested streets into Lv.2/3 Avenues or add a Transit Depot 🚌 / Metro Station 🚇.';
   reports.push({
     id: 'treasury',
     name: 'Steward Vera',
@@ -251,6 +269,8 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
           `Shortages: ${sys.unroadedBuildings} road · ${sys.unwateredBuildings} dry · ${sys.unpoweredBuildings} power | Waste ${sys.avgWaste} · Crime ${sys.avgCrime} | Offices: ${sys.officeCount} · Districts: ${sys.districtCount}.`,
           sys.unroadedBuildings > 0
             ? 'Connect isolated neighborhoods to the Town Hall street grid with the Road tool.'
+            : congestionLeads
+              ? congestionAdvice
             : sys.unwateredBuildings > 0
               ? 'Place an Aqueduct along connected streets to pressurize dry Age II+ or dense blocks.'
               : sys.unpoweredBuildings > 0
@@ -262,11 +282,11 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
                     : sys.educationLevel < 58 && chosen.era >= 2
                       ? 'Build a Schoolhouse 🏫 and Grand University 🎓 to push Education >= 58% and unlock clean Office Towers.'
                       : sys.congestedRoads > 0
-                        ? 'Widen congested streets into Lv.2/3 Avenues or add a Transit Depot 🚌 / Metro Station 🚇.'
+                        ? congestionAdvice
                         : 'Open 🏛️ City Hall to manage named Districts, local policies, Tax Rate (4–16%), or Ordinances.',
         ]
       : ['Place an Outpost to re-establish civic administration and street conduction.'],
-    focusTile: chosen.capital ?? undefined,
+    focusTile: (congestionLeads && worstJam ? { x: worstJam.x, y: worstJam.y } : undefined) ?? chosen.capital ?? undefined,
   });
 
   // 6. Dean Corvus (Workforce Pipeline, Brain Drain & Generational Cohorts)

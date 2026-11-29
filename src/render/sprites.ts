@@ -45,6 +45,7 @@ import {
 } from '../sim/constants.ts';
 import { DISTRICT_SPEC_DEFS, computeDistrictSummaries, getDistrictForTile } from '../sim/districts.ts';
 import { WorldState } from '../sim/engine.ts';
+import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
 import {
   CameraRotation,
@@ -8182,12 +8183,12 @@ function drawOverlayTint(
     const alpha = t.zoneDensity === 3 ? 0.58 : t.zoneDensity === 2 ? 0.42 : 0.28;
     fill = `rgba(${base}, ${alpha})`;
   } else if (overlay === 'traffic') {
-    if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'gate' || t.structure === 'drawbridge') {
+    if (TRAFFIC_ROAD_STRUCTURES.has(t.structure)) {
       const tl = t.trafficLoad ?? 0;
       fill =
-        tl >= 68
+        tl >= CONGESTED_TRAFFIC_LOAD
           ? 'rgba(239, 68, 68, 0.68)'
-          : tl >= 38
+          : tl >= BUSY_TRAFFIC_LOAD
             ? 'rgba(234, 179, 8, 0.58)'
             : 'rgba(34, 197, 94, 0.48)';
     } else if (t.structure === 'canal') {
@@ -8201,8 +8202,6 @@ function drawOverlayTint(
       fill = 'rgba(56, 189, 248, 0.55)';
     } else if (t.structure === 'pedestrian_street') {
       fill = 'rgba(74, 222, 128, 0.45)';
-    } else if ((t.transitCoverage ?? 0) >= 30 && (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'drawbridge')) {
-      fill = 'rgba(34, 211, 238, 0.48)';
     }
   } else if (overlay === 'land_value' && t.elevation > 0) {
     const lv = t.landValue ?? 40;
@@ -8249,6 +8248,16 @@ function drawOverlayTint(
     if (c) fill = tintToCss(c);
   }
   if (fill) drawDiamond(ctx, sx, sy, w, h, fill);
+
+  // Transit coverage is a subtle secondary cue on roads: it never replaces the congestion colour.
+  if (overlay === 'traffic' && (t.transitCoverage ?? 0) >= 30 && TRAFFIC_ROAD_STRUCTURES.has(t.structure)) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.9)';
+    ctx.beginPath();
+    ctx.arc(sx, sy + h * 0.5, Math.max(1.2, w * 0.035), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   if (overlay === 'utilities') {
     const isWaterRoad =

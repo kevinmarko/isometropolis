@@ -14,6 +14,7 @@ import { MAP_SIZE, Tile } from '../types.ts';
 import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache } from '../render/terrainMesh.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
 import { ROAD_LIFT, isWaterTile } from './coords3d.ts';
+import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD } from '../sim/trafficThresholds.ts';
 import { overpassLift } from './roads/overpassGeometry.ts';
 import { getCloverleafPaths, getRoadDeckHeightAt, type Vec3 } from './roads/splines.ts';
 import { liveTileKey, terrainSurfaceHeightAt, tileFlags, tileHeightSampler } from './terrainField.ts';
@@ -71,7 +72,15 @@ function ramp(stops: Array<[number, RGB]>, v: number): RGB {
 
 /** Traffic load 0..1 -> green / amber / red. */
 export function trafficColor(v: number): RGB {
-  return ramp([[0, [0.13, 0.77, 0.37]], [0.38, [0.92, 0.7, 0.03]], [0.68, [0.94, 0.27, 0.27]], [1, [0.62, 0.05, 0.2]]], v);
+  return ramp(
+    [
+      [0, [0.13, 0.77, 0.37]],
+      [BUSY_TRAFFIC_LOAD / 100, [0.92, 0.7, 0.03]],
+      [CONGESTED_TRAFFIC_LOAD / 100, [0.94, 0.27, 0.27]],
+      [1, [0.62, 0.05, 0.2]],
+    ],
+    v
+  );
 }
 /** Land value 0..1 -> brown / teal / violet, matching the 2D legend. */
 export function landValueColor(v: number): RGB {
@@ -139,9 +148,10 @@ function interchangeTileCarriesLowerRoad(t: Tile, tx: number, ty: number): boole
   return tx >= lo && tx <= hi;
 }
 
+const TUNNEL_CELL_ALPHA = 0.5;
+
 export function isOverlayRoadTile(t: Tile | undefined | null): boolean {
   if (!t) return false;
-  if (t.isTunnel && !t.tunnelTube?.isPortal) return false;
   if (t.structure === 'highway_interchange') {
     const tx = Number.isFinite(t.x) ? t.x : 0;
     const ty = Number.isFinite(t.y) ? t.y : 0;
@@ -281,7 +291,9 @@ export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache): O
         }
       }
       if (!isOverlayRoadTile(t) || t.trafficLoad === undefined) continue;
-      const [c, a] = loadStyle(t.trafficLoad);
+      const [c, a0] = loadStyle(t.trafficLoad);
+      // Tunnel cells (not portals) are drawn dimmer: the load is real but the road is underground.
+      const a = t.isTunnel && !t.tunnelTube?.isPortal ? a0 * TUNNEL_CELL_ALPHA : a0;
       const nW = isOverlayRoadTile(tiles[ty]?.[tx - 1]);
       const nE = isOverlayRoadTile(tiles[ty]?.[tx + 1]);
       const nN = isOverlayRoadTile(tiles[ty - 1]?.[tx]);
