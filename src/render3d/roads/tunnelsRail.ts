@@ -150,7 +150,7 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
   const headwallBase = Math.min(groundEdgeY, deckY) - 0.35;
   const boreR = 0.34;
   const boreWallH = 0.14;
-  const headwallTop = deckY + boreWallH + boreR + 0.2;
+  const headwallTop = deckY + boreWallH + boreR + 0.13;
   const isOutNS = fx === 0;
   const fwdHint = (s: number): V3 => [fx * s, 0, fz * s];
   const latHint = (s: number): V3 => [rx * s, 0, rz * s];
@@ -174,7 +174,7 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
     headwallTop,
     centerZ + fz * (wallMidFwd + 0.03),
     isOutNS ? halfTotalW * 2 + 0.06 : wallDepth + 0.06,
-    0.055,
+    0.05,
     isOutNS ? wallDepth + 0.06 : halfTotalW * 2 + 0.06,
     C.concreteCap,
     { sides: C.concreteDark, noBottom: true }
@@ -189,43 +189,69 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
     });
   }
 
-  // 2. Rock & turf hillside massing wrapped round the headwall so the portal reads as cut
-  //    into the cliff (ref3) instead of a free-standing block.
+  // 2. Architectural battered retaining wingwalls & compact turf collar tying the portal cleanly into the hillside
   {
-    const yTop = headwallTop - 0.012;
-    const topLat = halfTotalW + 0.02;
-    const footLat = halfTotalW + 0.78;
-    const backTop = -1.35;
-    const backFoot = -2.05;
-    const gAt = (lat: number, fwd: number): number => {
+    const yCap = headwallTop + 0.045;
+    const turf = rgb('#66a33c');
+    const turfSlope = rgb('#568f31');
+    const backCollarFwd = -1.02;
+    const gHill = (lat: number, fwd: number): number => {
       const p = P(lat, fwd, 0);
-      return Math.min(groundHeightAt(mesh, tiles, p[0], p[2]), yTop) - 0.06;
+      return groundHeightAt(mesh, tiles, p[0], p[2]);
     };
-    const turf = rgb('#6aa63d');
-    const turfDark = rgb('#5a9433');
-    const rockA = rgb('#d6c9ad');
-    const rockB = rgb('#bfae8c');
-    const ledge = rgb('#a8987a');
-    const fFoot = faceFwd + 0.14;
-    // Turf plateau over the bore
-    orientedQuad(gSolid, P(-topLat, backFwd, yTop), P(topLat, backFwd, yTop), P(topLat, backTop, yTop), P(-topLat, backTop, yTop), turf, [0, 1, 0]);
+    const yBackL = Math.min(yCap, Math.max(deckY + 0.18, gHill(-halfTotalW, backCollarFwd)));
+    const yBackR = Math.min(yCap, Math.max(deckY + 0.18, gHill(halfTotalW, backCollarFwd)));
+    // Sodded crown collar directly behind the headwall coping down/up to the natural mountain slope
+    orientedQuad(
+      gSolid,
+      P(-halfTotalW, backFwd, yCap - 0.01),
+      P(halfTotalW, backFwd, yCap - 0.01),
+      P(halfTotalW, backCollarFwd, yBackR),
+      P(-halfTotalW, backCollarFwd, yBackL),
+      turf,
+      [0, 1, 0]
+    );
+
+    // Flared concrete retaining wingwalls on each side of the approach (compact footprint, zero wide cliff triangles)
+    const wingThick = 0.085;
+    const wingFwd = faceFwd + 0.28;
     for (const s of [-1, 1]) {
-      const tF = P(s * topLat, faceFwd, yTop);
-      const tB = P(s * topLat, backTop, yTop);
-      const fF = P(s * footLat, fFoot, gAt(s * footLat, fFoot));
-      const fB = P(s * footLat * 0.85, backFoot + 0.25, gAt(s * footLat * 0.85, backFoot + 0.25));
-      // Stratified rock flank: upper ledge band + lower talus
-      const mF: V3 = [(tF[0] + fF[0]) * 0.5, (tF[1] + fF[1]) * 0.5, (tF[2] + fF[2]) * 0.5];
-      const mB: V3 = [(tB[0] + fB[0]) * 0.5, (tB[1] + fB[1]) * 0.5, (tB[2] + fB[2]) * 0.5];
-      const up: V3 = [rx * s * 0.6, 0.8, rz * s * 0.6];
-      orientedQuad(gSolid, tF, tB, mB, mF, rockA, up);
-      orientedQuad(gSolid, mF, mB, fB, fF, rockB, up);
-      // Front cheek beside the headwall (faces outward along the approach)
-      const base = P(s * topLat, faceFwd, gAt(s * topLat, faceFwd));
-      orientedTri(gSolid, tF, fF, base, ledge, fwdHint(1));
-      // Back corner wedge down to the hill
-      const bk = P(0, backFoot, gAt(0, backFoot));
-      orientedQuad(gSolid, tB, P(0, backTop, yTop), bk, fB, turfDark, [-fx * 0.7, 0.7, -fz * 0.7]);
+      const innerLat = s * (halfTotalW - 0.02);
+      const outerLat = innerLat + s * wingThick;
+      const flareInLat = innerLat + s * 0.08;
+      const flareOutLat = flareInLat + s * wingThick;
+      const yHi = headwallTop - 0.08;
+      const yFootGround = Math.min(yHi - 0.12, Math.max(deckY - 0.12, gHill(flareOutLat, wingFwd)));
+      const yLo = yFootGround + 0.09;
+      const yBase = Math.min(headwallBase, yFootGround - 0.15);
+
+      const iTopA = P(innerLat, faceFwd, yHi);
+      const oTopA = P(outerLat, faceFwd, yHi);
+      const iTopB = P(flareInLat, wingFwd, yLo);
+      const oTopB = P(flareOutLat, wingFwd, yLo);
+      const iBotA = P(innerLat, faceFwd, yBase);
+      const oBotA = P(outerLat, faceFwd, yBase);
+      const iBotB = P(flareInLat, wingFwd, yBase);
+      const oBotB = P(flareOutLat, wingFwd, yBase);
+
+      // Outer, inner, front-toe, and sloped stone-coping faces of the wingwall
+      orientedQuad(gSolid, oBotA, oBotB, oTopB, oTopA, C.concreteDark, latHint(s));
+      orientedQuad(gSolid, iBotA, iTopA, iTopB, iBotB, C.concrete, latHint(-s));
+      orientedQuad(gSolid, iBotB, iTopB, oTopB, oBotB, C.concreteDark, fwdHint(1));
+      orientedQuad(gSolid, iTopA, oTopA, oTopB, iTopB, C.concreteCap, [0, 1, 0]);
+
+      // Side cheek closing the back of the headwall into the hillside
+      const bCheekBot = P(s * halfTotalW, backCollarFwd, yBase);
+      const bCheekTop = P(s * halfTotalW, backCollarFwd, s < 0 ? yBackL : yBackR);
+      orientedQuad(
+        gSolid,
+        P(s * halfTotalW, backFwd, yBase),
+        bCheekBot,
+        bCheekTop,
+        P(s * halfTotalW, backFwd, yCap - 0.01),
+        turfSlope,
+        latHint(s)
+      );
     }
   }
 

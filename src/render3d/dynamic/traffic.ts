@@ -3,9 +3,10 @@
  * simulation & emission for DynamicLayer3D. Zero per-frame heap allocations in update().
  */
 import { CardinalDir8, MAP_SIZE, Tile } from '../../types.ts';
+import { getMultiTileSize } from '../../sim/constants.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
-import { HIGHWAY_DECK_H, ROAD_LIFT, hash01 } from '../coords3d.ts';
+import { HIGHWAY_DECK_H, hash01 } from '../coords3d.ts';
 import { getCloverleafPaths } from '../roads/splines.ts';
 import { isOverpassTile, overpassCrossMask } from '../roads/overpassGeometry.ts';
 import { P } from '../buildings/kit.ts';
@@ -137,6 +138,40 @@ export class TrafficManager {
     this.streams.length = 0;
     this.agents.length = 0;
 
+    // Helper for 4x4 elevated interchanges: maps the two central flyover carriageway columns/rows to their directional
+    // CardinalDir8 (e.g. col ox+1 = SB 4, col ox+2 = NB 0) so highway corridors walk straight through without popping.
+    const interchangeFlyoverDir = (t: Tile | undefined, tx: number, ty: number): CardinalDir8 | undefined => {
+      if (!t || t.structure !== 'highway_interchange' || t.elevatedDeck?.atGrade) return undefined;
+      const sz = getMultiTileSize(t);
+      if (sz.w < 4 || sz.h < 4) return undefined;
+      const ox = t.multiTileOrigin?.x ?? tx;
+      const oy = t.multiTileOrigin?.y ?? ty;
+      const d = (t.elevatedDeck?.roadDir ?? t.roadDir ?? 4) as CardinalDir8;
+      const isNS = d === 0 || d === 4;
+      if (isNS) {
+        if (tx === ox + 1) return 4;
+        if (tx === ox + 2) return 0;
+        return undefined;
+      }
+      if (ty === oy + 2) return 2;
+      if (ty === oy + 1) return 6;
+      return undefined;
+    };
+
+    const isCoreHwyTile = (tx: number, ty: number): boolean => {
+      const t = tiles[ty]?.[tx];
+      if (!t || t.structure === 'highway_interchange') return false;
+      return (
+        (t.elevatedDeck?.kind === 'highway' && !t.elevatedDeck.isRamp) ||
+        (t.tunnelTube?.kind === 'road' && t.tunnelTube.roadStyle === 'highway') ||
+        (t.structure === 'bridge' && t.roadStyle === 'highway') ||
+        (t.structure === 'road' && t.roadStyle === 'highway')
+      );
+    };
+
+    // Track perimeter slip connectors by their entry point so adjacent highway_ramp tiles merge into one smooth spline
+    const pendingSlipByEntry: Array<{ entryX: number; entryZ: number; pts: Array<[number, number, number]>; claimed: boolean }> = [];
+
     // 1. Extract 4x4 / 3x3 Cloverleaf interchanges using M1's exact getCloverleafPaths()
     const seenClover = new Set<string>();
     for (let y = 0; y < MAP_SIZE; y++) {
@@ -151,9 +186,8 @@ export class TrafficManager {
 
         const cp = getCloverleafPaths(t, mesh, tiles);
         const yUpper = cp.baseY + HIGHWAY_DECK_H;
-        const yLower = cp.baseY + ROAD_LIFT;
-        const cx = ox + cp.w * 0.5;
-        const cz = oy + cp.h * 0.5;
+        const fcx = ox + cp.w * 0.5;
+        const fcz = oy + cp.h * 0.5;
 
         if (cp.atGrade) {
           // Ground-expressway interchange: one carriageway each way along the sloped flyover and along the lower road
@@ -176,114 +210,116 @@ export class TrafficManager {
                 isCloverleaf: true,
                 isOneWay: false,
                 isRamp: false,
+                laneOffsetOverride: 0.16,
               });
             }
           }
-        } else if (cp.upperAxis === 'NS') {
-          // Upper N-S flyover: 2-wide carriageways at cx-0.5 (SB) and cx+0.5 (NB)
-          this.streams.push({
-            spline: new SplinePath([cx - 0.5, cx - 0.5], [yUpper, yUpper], [oy - 0.1, oy + cp.h + 0.1], false),
-            layerHint: 'elevated',
-            laneSlot: 0,
-            baseSpeed: 2.3,
-            isHighway: true,
-            isDirt: false,
-            isBusTram: false,
-            isCloverleaf: true,
-            isOneWay: false,
-            isRamp: false,
-          });
-          this.streams.push({
-            spline: new SplinePath([cx + 0.5, cx + 0.5], [yUpper, yUpper], [oy + cp.h + 0.1, oy - 0.1], false),
-            layerHint: 'elevated',
-            laneSlot: 1,
-            baseSpeed: 2.3,
-            isHighway: true,
-            isDirt: false,
-            isBusTram: false,
-            isCloverleaf: true,
-            isOneWay: false,
-            isRamp: false,
-          });
-          // Lower E-W cross deck centered on cz (right-hand offset ±0.16 lands cleanly inside ±0.39 barriers)
-          this.streams.push({
-            spline: new SplinePath([ox + cp.w + 0.1, ox - 0.1], [yLower, yLower], [cz, cz], false),
-            layerHint: 'surface',
-            laneSlot: 0,
-            baseSpeed: 1.9,
-            isHighway: true,
-            isDirt: false,
-            isBusTram: false,
-            isCloverleaf: true,
-            isOneWay: false,
-            isRamp: false,
-          });
-          this.streams.push({
-            spline: new SplinePath([ox - 0.1, ox + cp.w + 0.1], [yLower, yLower], [cz, cz], false),
-            layerHint: 'surface',
-            laneSlot: 1,
-            baseSpeed: 1.9,
-            isHighway: true,
-            isDirt: false,
-            isBusTram: false,
-            isCloverleaf: true,
-            isOneWay: false,
-            isRamp: false,
-          });
         } else {
-          // Upper E-W flyover
-          this.streams.push({
-            spline: new SplinePath([ox - 0.1, ox + cp.w + 0.1], [yUpper, yUpper], [cz + 0.5, cz + 0.5], false),
-            layerHint: 'elevated',
-            laneSlot: 1,
-            baseSpeed: 2.3,
-            isHighway: true,
-            isDirt: false,
-            isBusTram: false,
-            isCloverleaf: true,
-            isOneWay: false,
-            isRamp: false,
-          });
-          this.streams.push({
-            spline: new SplinePath([ox + cp.w + 0.1, ox - 0.1], [yUpper, yUpper], [cz - 0.5, cz - 0.5], false),
-            layerHint: 'elevated',
-            laneSlot: 0,
-            baseSpeed: 2.3,
-            isHighway: true,
-            isDirt: false,
-            isBusTram: false,
-            isCloverleaf: true,
-            isOneWay: false,
-            isRamp: false,
-          });
-          // Lower N-S cross deck centered on cx (right-hand offset ±0.16 lands cleanly inside ±0.39 barriers)
-          this.streams.push({
-            spline: new SplinePath([cx, cx], [yLower, yLower], [oy - 0.1, oy + cp.h + 0.1], false),
-            layerHint: 'surface',
-            laneSlot: 0,
-            baseSpeed: 1.9,
-            isHighway: true,
-            isDirt: false,
-            isBusTram: false,
-            isCloverleaf: true,
-            isOneWay: false,
-            isRamp: false,
-          });
-          this.streams.push({
-            spline: new SplinePath([cx, cx], [yLower, yLower], [oy + cp.h + 0.1, oy - 0.1], false),
-            layerHint: 'surface',
-            laneSlot: 1,
-            baseSpeed: 1.9,
-            isHighway: true,
-            isDirt: false,
-            isBusTram: false,
-            isCloverleaf: true,
-            isOneWay: false,
-            isRamp: false,
-          });
+          // Only emit standalone upperDeck fallback streams when an elevated interchange is isolated from highway corridors
+          const corridorContinues =
+            cp.w >= 4 &&
+            cp.h >= 4 &&
+            (cp.upperAxis === 'NS'
+              ? isCoreHwyTile(ox + 1, oy - 1) ||
+                isCoreHwyTile(ox + 2, oy - 1) ||
+                isCoreHwyTile(ox + 1, oy + cp.h) ||
+                isCoreHwyTile(ox + 2, oy + cp.h)
+              : isCoreHwyTile(ox - 1, oy + 1) ||
+                isCoreHwyTile(ox - 1, oy + 2) ||
+                isCoreHwyTile(ox + cp.w, oy + 1) ||
+                isCoreHwyTile(ox + cp.w, oy + 2));
+
+          if (!corridorContinues) {
+            if (cp.upperAxis === 'NS') {
+              const halfSep = cp.w >= 4 ? 0.5 : 0;
+              this.streams.push({
+                spline: new SplinePath([fcx - halfSep, fcx - halfSep], [yUpper, yUpper], [oy - 0.1, oy + cp.h + 0.1], false),
+                layerHint: 'elevated',
+                laneSlot: 0,
+                baseSpeed: 2.3,
+                isHighway: true,
+                isDirt: false,
+                isBusTram: false,
+                isCloverleaf: true,
+                isOneWay: false,
+                isRamp: false,
+              });
+              this.streams.push({
+                spline: new SplinePath([fcx + halfSep, fcx + halfSep], [yUpper, yUpper], [oy + cp.h + 0.1, oy - 0.1], false),
+                layerHint: 'elevated',
+                laneSlot: 1,
+                baseSpeed: 2.3,
+                isHighway: true,
+                isDirt: false,
+                isBusTram: false,
+                isCloverleaf: true,
+                isOneWay: false,
+                isRamp: false,
+              });
+            } else {
+              const halfSep = cp.h >= 4 ? 0.5 : 0;
+              this.streams.push({
+                spline: new SplinePath([ox - 0.1, ox + cp.w + 0.1], [yUpper, yUpper], [fcz + halfSep, fcz + halfSep], false),
+                layerHint: 'elevated',
+                laneSlot: 1,
+                baseSpeed: 2.3,
+                isHighway: true,
+                isDirt: false,
+                isBusTram: false,
+                isCloverleaf: true,
+                isOneWay: false,
+                isRamp: false,
+              });
+              this.streams.push({
+                spline: new SplinePath([ox + cp.w + 0.1, ox - 0.1], [yUpper, yUpper], [fcz - halfSep, fcz - halfSep], false),
+                layerHint: 'elevated',
+                laneSlot: 0,
+                baseSpeed: 2.3,
+                isHighway: true,
+                isDirt: false,
+                isBusTram: false,
+                isCloverleaf: true,
+                isOneWay: false,
+                isRamp: false,
+              });
+            }
+          }
+
+          // Lower cross deck: follow cp.lowerDeck directly (aligned to actual crossing street, stopping before buildings)
+          if (cp.lowerDeck.length >= 2) {
+            const p0 = cp.lowerDeck[0];
+            const pN = cp.lowerDeck[cp.lowerDeck.length - 1];
+            const dlx = pN[0] - p0[0];
+            const dlz = pN[2] - p0[2];
+            const dl = Math.hypot(dlx, dlz) || 1;
+            const ux = dlx / dl;
+            const uz = dlz / dl;
+            const extStart = cp.lowerCapStart ? 0 : 0.1;
+            const extEnd = cp.lowerCapEnd ? 0 : 0.1;
+            const a: [number, number, number] = [p0[0] - ux * extStart, p0[1], p0[2] - uz * extStart];
+            const b: [number, number, number] = [pN[0] + ux * extEnd, pN[1], pN[2] + uz * extEnd];
+            for (const [sPt, ePt] of [
+              [a, b],
+              [b, a],
+            ] as const) {
+              this.streams.push({
+                spline: new SplinePath([sPt[0], ePt[0]], [sPt[1], ePt[1]], [sPt[2], ePt[2]], false),
+                layerHint: 'surface',
+                laneSlot: 1,
+                baseSpeed: 1.9,
+                isHighway: true,
+                isDirt: false,
+                isBusTram: false,
+                isCloverleaf: true,
+                isOneWay: false,
+                isRamp: false,
+                laneOffsetOverride: 0.16,
+              });
+            }
+          }
         }
 
-        // Teardrop loop ramps from M1 getCloverleafPaths() (single-lane 0.36 deck: center on spline)
+        // Banked cloverleaf loop ramps from M1 getCloverleafPaths() (single-lane deck: center on spline)
         for (const loopPts of cp.loops) {
           if (loopPts.length < 3) continue;
           const xs = loopPts.map((p) => p[0]);
@@ -304,40 +340,26 @@ export class TrafficManager {
           });
         }
 
-        // Slip connectors from perimeter ramps onto interchange (single-lane 0.50 deck: center on spline)
+        // Register slip connectors so adjacent highway_ramp tiles concatenate seamlessly onto them
         for (const slipPts of cp.slipConnectors) {
           if (slipPts.length < 2) continue;
-          const xs = slipPts.map((p) => p[0]);
-          const ys = slipPts.map((p) => p[1]);
-          const zs = slipPts.map((p) => p[2]);
-          this.streams.push({
-            spline: new SplinePath(xs, ys, zs, false),
-            layerHint: 'elevated',
-            laneSlot: 1,
-            baseSpeed: 1.5,
-            isHighway: true,
-            isDirt: false,
-            isBusTram: false,
-            isCloverleaf: true,
-            isOneWay: false,
-            isRamp: false,
-            laneOffsetOverride: 0,
+          pendingSlipByEntry.push({
+            entryX: slipPts[0][0],
+            entryZ: slipPts[0][2],
+            pts: slipPts.map((p) => [p[0], p[1], p[2]]),
+            claimed: false,
           });
         }
       }
     }
 
-    // 2. Extract 2-wide elevated highway corridors + 2x2 corner elbows + tunnel portals + suspension bridges
+    // 2. Extract 2-wide elevated highway corridors + 4x4 interchange flyovers + 2x2 corner elbows + tunnels + bridges
     const visitedHwy = new Uint8Array(MAP_SIZE * MAP_SIZE);
     const isHwyNode = (tx: number, ty: number): boolean => {
       const t = tiles[ty]?.[tx];
       if (!t) return false;
-      return (
-        (t.elevatedDeck?.kind === 'highway' && !t.elevatedDeck.isRamp && t.structure !== 'highway_interchange') ||
-        (t.tunnelTube?.kind === 'road' && t.tunnelTube.roadStyle === 'highway') ||
-        (t.structure === 'bridge' && t.roadStyle === 'highway') ||
-        (t.structure === 'road' && t.roadStyle === 'highway')
-      );
+      if (interchangeFlyoverDir(t, tx, ty) !== undefined) return true;
+      return isCoreHwyTile(tx, ty);
     };
     const isElevHwyOnly = (t: Tile | undefined): boolean =>
       Boolean(
@@ -388,7 +410,10 @@ export class TrafficManager {
 
     const hwyDirOf = (tx: number, ty: number): CardinalDir8 | undefined => {
       const t = tiles[ty]?.[tx];
-      return t ? t.elevatedDeck?.roadDir ?? t.tunnelTube?.roadDir ?? t.roadDir : undefined;
+      if (!t) return undefined;
+      const icD = interchangeFlyoverDir(t, tx, ty);
+      if (icD !== undefined) return icD;
+      return t.elevatedDeck?.roadDir ?? t.tunnelTube?.roadDir ?? t.roadDir;
     };
 
     const stepElbowForward = (
@@ -576,17 +601,65 @@ export class TrafficManager {
       }
     }
 
-    // 3. Extract highway ramps (connect surface road -> ramp -> interchange/elevated edge)
+    // 3. Extract highway ramps (connect surface road <-> ramp <-> interchange slip connector / elevated carriageway)
     for (let y = 1; y < MAP_SIZE - 1; y++) {
       for (let x = 1; x < MAP_SIZE - 1; x++) {
         const t = tiles[y][x];
         if (t.structure !== 'highway_ramp' && !t.elevatedDeck?.isRamp) continue;
         if (t.elevatedDeck?.kind === 'el_rail') continue; // AD9 el-rail ramps carry trains, not cars
-        const dir = t.elevatedDeck?.rampConnectDir ?? t.roadDir ?? 2;
+        const dir = (t.elevatedDeck?.rampConnectDir ?? t.roadDir ?? 2) as CardinalDir8;
         const [dx, dz] = DIR8_VEC[dir];
         const sx = Math.round(dx);
         const sz = Math.round(dz);
-        const offsets = [-0.65, -0.49, -0.25, 0, 0.25, 0.49, 0.65];
+        const highEdgeX = x + 0.5 + sx * 0.5;
+        const highEdgeZ = y + 0.5 + sz * 0.5;
+
+        // Check if this perimeter ramp feeds directly into a 4x4 interchange slip connector
+        const matchedSlip = pendingSlipByEntry.find(
+          (sl) => !sl.claimed && Math.hypot(sl.entryX - highEdgeX, sl.entryZ - highEdgeZ) < 0.2
+        );
+        if (matchedSlip) {
+          matchedSlip.claimed = true;
+          const rampOffs = [-0.62, -0.48, -0.25, 0, 0.25, 0.45];
+          const xs: number[] = [];
+          const ys: number[] = [];
+          const zs: number[] = [];
+          const hs: HeightSample = { y: 0, hidden: false };
+          for (const off of rampOffs) {
+            const px = x + 0.5 + sx * off;
+            const pz = y + 0.5 + sz * off;
+            sampleWorldHeight(mesh, tiles, px, pz, 'elevated', hs);
+            xs.push(px);
+            ys.push(hs.y);
+            zs.push(pz);
+          }
+          for (let k = 1; k < matchedSlip.pts.length; k++) {
+            xs.push(matchedSlip.pts[k][0]);
+            ys.push(matchedSlip.pts[k][1]);
+            zs.push(matchedSlip.pts[k][2]);
+          }
+          this.streams.push({
+            spline: new SplinePath(xs, ys, zs, false),
+            layerHint: 'elevated',
+            laneSlot: 1,
+            baseSpeed: 1.55,
+            isHighway: true,
+            isDirt: false,
+            isBusTram: false,
+            isCloverleaf: true,
+            isOneWay: false,
+            isRamp: true,
+            laneOffsetOverride: 0,
+          });
+          continue;
+        }
+
+        const highT = tiles[y + sz]?.[x + sx];
+        const oppDir = ((dir + 4) % 8) as CardinalDir8;
+        const highDir = highT ? hwyDirOf(x + sx, y + sz) : undefined;
+        const isOffRamp = highDir !== undefined && highDir === oppDir;
+        const baseOffsets = [-0.65, -0.49, -0.25, 0, 0.25, 0.49, 0.65];
+        const offsets = isOffRamp ? [...baseOffsets].reverse() : baseOffsets;
         const pts: Array<readonly [number, number]> = offsets.map((off) => [
           x + sx * off + 0.5,
           y + sz * off + 0.5,
@@ -605,6 +678,28 @@ export class TrafficManager {
           laneOffsetOverride: 0,
         });
       }
+    }
+
+    for (const sl of pendingSlipByEntry) {
+      if (sl.claimed) continue;
+      this.streams.push({
+        spline: new SplinePath(
+          sl.pts.map((p) => p[0]),
+          sl.pts.map((p) => p[1]),
+          sl.pts.map((p) => p[2]),
+          false
+        ),
+        layerHint: 'elevated',
+        laneSlot: 1,
+        baseSpeed: 1.5,
+        isHighway: true,
+        isDirt: false,
+        isBusTram: false,
+        isCloverleaf: true,
+        isOneWay: false,
+        isRamp: false,
+        laneOffsetOverride: 0,
+      });
     }
 
     // 4. Extract OD flows from state.odFlowIndex (road vehicle modes on 2-way surface roads only)
