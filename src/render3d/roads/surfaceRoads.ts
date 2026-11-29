@@ -54,6 +54,7 @@ const C = {
   medianGrass: rgb('#5a9c39'),
   shrub: rgb('#3b7a32'),
   bikeTrack: rgb('#c45d3c'),
+  busLane: rgb('#b8453a'),
   benchWood: rgb('#8b5a2b'),
   // Bus tram
   transitBed: rgb('#7a8390'),
@@ -454,6 +455,42 @@ function emitBikeDiamond(g: GeoBatch, cx: number, y: number, cz: number, dx: num
   );
 }
 
+/**
+ * "BUS" as merged strokes on a 3x5 cell grid: [col0, row0, col1, row1] inclusive (row 0 is the far, top edge).
+ * ~14 rectangles instead of one quad per painted cell.
+ */
+const BUS_STROKES: readonly (readonly (readonly [number, number, number, number])[])[] = [
+  [[0, 0, 0, 4], [1, 0, 1, 0], [1, 2, 1, 2], [1, 4, 1, 4], [2, 1, 2, 1], [2, 3, 2, 3]], // B
+  [[0, 0, 0, 4], [2, 0, 2, 4], [1, 4, 1, 4]], // U
+  [[0, 0, 2, 0], [0, 1, 0, 1], [0, 2, 2, 2], [2, 3, 2, 3], [0, 4, 2, 4]], // S
+];
+
+/**
+ * Paints "BUS" on a lane, reading along the direction of travel (dx, dz): first letter furthest ahead, as a driver
+ * reads road text. `hAt` gives the road surface height (plus lift) so the paint follows slopes.
+ */
+function emitBusText(g: GeoBatch, cx: number, cz: number, dx: number, dz: number, hAt: (x: number, z: number) => number): void {
+  const px = 0.0165; // one glyph cell
+  const rx = -dz;
+  const rz = dx;
+  const pitch = 4 * px; // glyph advance (3 cells + 1 gap)
+  const p = (aa: number, ll: number): V3 => {
+    const x = cx + dx * aa + rx * ll;
+    const z = cz + dz * aa + rz * ll;
+    return [x, hAt(x, z), z];
+  };
+  for (let gi = 0; gi < BUS_STROKES.length; gi++) {
+    const along0 = (1 - gi) * pitch;
+    for (const [c0, r0, c1, r1] of BUS_STROKES[gi]) {
+      const a0 = along0 + (2 - r1) * px - px / 2;
+      const a1 = along0 + (2 - r0) * px + px / 2;
+      const l0 = (c0 - 1) * px - px / 2;
+      const l1 = (c1 - 1) * px + px / 2;
+      g.quad(p(a0, l0), p(a0, l1), p(a1, l1), p(a1, l0), C.white);
+    }
+  }
+}
+
 /** Emits sidewalk corner quadrants & straight shoulder aprons that do not conflict with road arms. */
 function emitSidewalkApron(
   ctx: ChunkBuildContext,
@@ -728,6 +765,10 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     } else if (style === 'dirt') {
       gGround.ribbon(spline.centerline, 0.055, C.dirtRut, 0.0015, 0.09);
       gGround.ribbon(spline.centerline, 0.055, C.dirtRut, 0.0015, -0.09);
+    } else if (style === 'bus_lane') {
+      gGround.ribbon(spline.centerline, spec.kRoad * 0.5, C.busLane, 0.0015, spec.kRoad * 0.5);
+      gGround.ribbon(spline.centerline, spec.kRoad * 0.5, C.busLane, 0.0015, -spec.kRoad * 0.5);
+      emitDashedRibbon(gGround, spline.centerline, 0.02, C.white, 0.002);
     } else if (style === 'bus_tram' && !t.tramRouteMask) {
       // (A tram line on this street draws its own double track: roads/tramway.ts)
       gGround.ribbon(spline.centerline, 0.28, C.transitBed, 0.0015);
@@ -1080,6 +1121,27 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     if ((tx + ty) % 2 === 0 && !underOverpass) {
       const ly = yMid + 0.021;
       emitStreetLamp(ctx, tx + 0.5, ly, ty + 0.5, 0.24, 'double', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225);
+    }
+  } else if (style === 'bus_lane') {
+    if (!topo.isBend) {
+      for (const arm of spline.arms) {
+        // Terracotta lane each side of a white dashed centre line.
+        gGround.ribbon(arm.pts, spec.kRoad * 0.5, C.busLane, 0.0015, spec.kRoad * 0.5);
+        gGround.ribbon(arm.pts, spec.kRoad * 0.5, C.busLane, 0.0015, -spec.kRoad * 0.5);
+        emitDashedRibbon(gGround, arm.pts, 0.02, C.white, 0.002);
+      }
+    }
+    // "BUS" paint every fourth tile along a straight run (one marking per lane, facing its own direction of travel).
+    if (isTrueStraight && !underOverpass && (tx + ty) % 4 === 0) {
+      const ns = topo.orthoMask === 5;
+      const dx = ns ? 0 : 1;
+      const dz = ns ? 1 : 0;
+      const busY = (x: number, z: number): number => yAt(x, z) + 0.003;
+      const off = spec.kRoad * 0.5;
+      const lx = ns ? off : 0;
+      const lz = ns ? 0 : off;
+      emitBusText(gGround, tx + 0.5 + lx, ty + 0.5 + lz, dx, dz, busY);
+      emitBusText(gGround, tx + 0.5 - lx, ty + 0.5 - lz, -dx, -dz, busY);
     }
   } else if (style === 'bus_tram') {
     if (!topo.isBend) {

@@ -14,6 +14,8 @@ interface TStream {
   spline: { totalLen: number; xs: ArrayLike<number> };
   isOd?: boolean;
   isBusTram: boolean;
+  bnS?: number;
+  congested?: boolean;
 }
 interface TAgent {
   streamIdx: number;
@@ -22,6 +24,7 @@ interface TAgent {
   speed: number;
   archetype: string;
   laneSlot: number;
+  respawnIn: number;
 }
 interface Internals {
   streams: TStream[];
@@ -135,6 +138,19 @@ describe('TrafficManager seeding', () => {
     vRun(w, 50, 30, 45, 'bus_tram');
     const tm = new TrafficManager();
     tm.update(w, mesh(w), 0.05, 0, 0, 50, 40, 0, NOOP);
+    const { streams, agents } = inner(tm);
+    const si = streams.findIndex((s) => s.isBusTram);
+    expect(si).toBeGreaterThanOrEqual(0);
+    expect(agents.some((a) => a.streamIdx === si && a.archetype === 'bus')).toBe(true);
+  });
+});
+
+describe('TrafficManager bus_lane runs', () => {
+  it('give bus_lane runs buses like bus_tram runs', () => {
+    const w = arena();
+    hRun(w, 40, 20, 40, 'bus_lane' as Tile['roadStyle']);
+    const tm = new TrafficManager();
+    tm.update(w, mesh(w), 0.05, 0, 0, 30, 40, 0, NOOP);
     const { streams, agents } = inner(tm);
     const si = streams.findIndex((s) => s.isBusTram);
     expect(si).toBeGreaterThanOrEqual(0);
@@ -348,3 +364,168 @@ describe('TrafficManager roundabouts', () => {
     }
   });
 });
+
+function setLoad(w: WorldState, y: number, x0: number, x1: number, load: number): void {
+  for (let x = x0; x <= x1; x++) w.tiles[y][x].trafficLoad = load;
+}
+function streamAt(tm: TrafficManager, y: number): number {
+  return inner(tm).streams.findIndex((st) => Math.round(zOf(st) - 0.5) === y);
+}
+function zOf(st: TStream): number {
+  return (st.spline as unknown as { zs: ArrayLike<number> }).zs[0];
+}
+function countOn(tm: TrafficManager, si: number): number {
+  return inner(tm).agents.filter((a) => a.streamIdx === si).length;
+}
+
+describe('TrafficManager load-driven density, queues and OD respawn', () => {
+  it('a busy road gets more cars than a quiet one, and counts re-balance on load change without a rebuild', () => {
+    const w = arena();
+    hRun(w, 60, 10, 60);
+    hRun(w, 70, 10, 60);
+    setLoad(w, 60, 10, 60, 85);
+    setLoad(w, 70, 10, 60, 5);
+    const m = mesh(w);
+    const tm = new TrafficManager();
+    tm.update(w, m, 0.05, 0, 0, 50, 60, 0, NOOP);
+    const busy = streamAt(tm, 60);
+    const quiet = streamAt(tm, 70);
+    expect(busy).toBeGreaterThanOrEqual(0);
+    expect(quiet).toBeGreaterThanOrEqual(0);
+    expect(countOn(tm, busy)).toBeGreaterThan(countOn(tm, quiet) * 2);
+    expect(countOn(tm, quiet)).toBeGreaterThanOrEqual(1);
+
+    // Loads swap: the cars re-balance with no rebuild, and surviving cars never teleport.
+    setLoad(w, 60, 10, 60, 5);
+    setLoad(w, 70, 10, 60, 85);
+    const before = new Map(inner(tm).agents.map((a) => [a, a.s]));
+    let maxJump = 0;
+    for (let i = 0; i < 400; i++) {
+      tm.update(w, m, 0.05, i * 0.05, 0, 50, 60, 0, NOOP);
+      for (const a of inner(tm).agents) {
+        const prev = before.get(a);
+        if (prev !== undefined) {
+          const d = Math.abs(a.s - prev);
+          if (d < 20) maxJump = Math.max(maxJump, d); // the long street wraps once a car reaches its end
+          before.set(a, a.s);
+        }
+      }
+    }
+    expect(tm.rebuildCount).toBe(1);
+    expect(maxJump).toBeLessThan(0.25);
+    expect(countOn(tm, streamAt(tm, 70))).toBeGreaterThan(countOn(tm, streamAt(tm, 60)) * 2);
+  });
+
+  it('a congested stream runs slower and packs its cars closer, with a queue before the bottleneck', () => {
+    const w = arena();
+    hRun(w, 60, 10, 60);
+    hRun(w, 70, 10, 60);
+    setLoad(w, 60, 10, 60, 95);
+    setLoad(w, 70, 10, 60, 10);
+    w.tiles[60][40].bottleneckDelaySec = 30;
+    const m = mesh(w);
+    const tm = new TrafficManager();
+    const spacing: number[] = [];
+    const speed: number[] = [];
+    const queued: number[] = [];
+    const free: number[] = [];
+    for (let i = 0; i < 700; i++) {
+      tm.update(w, m, 0.05, i * 0.05, 0, 50, 60, 0, NOOP);
+      if (i < 300) continue;
+      const { streams, agents } = inner(tm);
+      const jam = streamAt(tm, 60);
+      const calm = streamAt(tm, 70);
+      for (const a of agents) {
+        if (a.streamIdx === jam) {
+          const d = a.dir * (streams[jam].bnS! - a.s);
+          if (d > 0 && d < 1.5) queued.push(a.speed);
+          else if (d > 5) free.push(a.speed);
+        }
+      }
+      if (i % 50 === 0) {
+        const gaps = (si: number) => {
+          const ss = agents.filter((a) => a.streamIdx === si && a.dir === 1).map((a) => a.s).sort((p, q) => p - q);
+          let sum = 0;
+          for (let k = 1; k < ss.length; k++) sum += ss[k] - ss[k - 1];
+          return ss.length > 1 ? sum / (ss.length - 1) : Infinity;
+        };
+        spacing.push(gaps(calm) / gaps(jam));
+        speed.push(
+          mean(agents.filter((a) => a.streamIdx === calm).map((a) => a.speed)) /
+            Math.max(1e-6, mean(agents.filter((a) => a.streamIdx === jam).map((a) => a.speed)))
+        );
+      }
+    }
+    const { streams } = inner(tm);
+    expect(streams[streamAt(tm, 60)].congested).toBe(true);
+    expect(streams[streamAt(tm, 60)].bnS).toBeGreaterThan(0);
+    expect(mean(spacing)).toBeGreaterThan(1.5); // jam cars are much closer together
+    expect(mean(speed)).toBeGreaterThan(1.15); // ...and slower than the calm road's cars
+    expect(queued.length).toBeGreaterThan(0);
+    expect(mean(queued)).toBeLessThan(mean(free) * 0.8); // queue crawling into the bottleneck
+    expect(minGap(tm)).toBeGreaterThanOrEqual(0.29);
+  });
+
+  it('OD cars start at the origin, leave at the destination and respawn at the origin without a visible jump', () => {
+    const w = arena();
+    hRun(w, 60, 10, 40);
+    setLoad(w, 60, 10, 40, 40);
+    const path = [];
+    for (let x = 10; x <= 40; x++) path.push({ x, y: 60 });
+    w.odFlowIndex = new Map([
+      ['a', [{ origin: path[0], dest: path[path.length - 1], category: 'commute', primaryMode: 'car', trips: 10, travelMin: 5, path }]],
+    ]) as WorldState['odFlowIndex'];
+    const emitted: number[] = [];
+    const em: DynamicEmitter = { ...NOOP, emitVehicle: (_a, x) => void emitted.push(x) };
+    const tm = new TrafficManager();
+    const m = mesh(w);
+    tm.update(w, m, 0.05, 0, 0, 30, 60, 0, em);
+    const odIdx = inner(tm).streams.findIndex((s) => s.isOd);
+    const od = inner(tm).agents.filter((a) => a.streamIdx === odIdx);
+    expect(od.length).toBeGreaterThan(1);
+    expect(od.every((a) => a.s < 0.5)).toBe(true); // everyone starts at the origin end
+    const len = inner(tm).streams[odIdx].spline.totalLen;
+    const last = new Map(od.map((a) => [a, a.s]));
+    let respawns = 0;
+    for (let i = 0; i < 900; i++) {
+      emitted.length = 0;
+      tm.update(w, m, 0.1, i * 0.1, 0, 30, 60, 0, em);
+      for (const a of od) {
+        const prev = last.get(a)!;
+        if (a.s < prev - 0.5) {
+          respawns++;
+          expect(prev).toBeGreaterThan(len - 1.2); // it left through the destination...
+          expect(a.s).toBeLessThan(0.2); // ...and re-enters at the origin
+          expect(a.respawnIn).toBeGreaterThan(0); // off-street (not drawn) while it jumps
+        }
+        last.set(a, a.s);
+      }
+    }
+    expect(respawns).toBeGreaterThan(1);
+  });
+
+  it('never exceeds the 600-car budget while loads swing', () => {
+    const w = arena();
+    for (let y = 6; y < 148; y += 2) hRun(w, y, 6, 146);
+    for (let x = 6; x < 148; x += 2) vRun(w, x, 6, 146);
+    const setAll = (v: number) => {
+      for (let y = 6; y <= 146; y++) for (let x = 6; x <= 146; x++) if (w.tiles[y][x].structure === 'road') w.tiles[y][x].trafficLoad = v;
+    };
+    setAll(100);
+    const m = mesh(w);
+    const tm = new TrafficManager();
+    let peak = 0;
+    for (let i = 0; i < 260; i++) {
+      if (i === 60) setAll(3);
+      if (i === 140) setAll(95);
+      tm.update(w, m, 0.05, i * 0.05, 0, 60, 60, 0, NOOP);
+      peak = Math.max(peak, inner(tm).agents.length);
+      expect(inner(tm).agents.length).toBeLessThanOrEqual(600);
+    }
+    expect(peak).toBe(600);
+  });
+});
+
+function mean(xs: number[]): number {
+  return xs.length ? xs.reduce((p, q) => p + q, 0) / xs.length : 0;
+}

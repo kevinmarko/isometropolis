@@ -1,5 +1,6 @@
 import { findShortestGridPath, isRailTile } from '../sim/citySystems.ts';
 import { STRUCTURE_DEFS, getMultiTileSize, hasSubwayStation } from '../sim/constants.ts';
+import { roadSpec } from '../sim/roadSpec.ts';
 import {
   findCargoShipTargets,
   isNavigableWater,
@@ -700,4 +701,279 @@ export function drawRouteQueryOverlay(
   }
 
   ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2 player tools: selection route view + transit stop editor (pure data helpers)
+// ---------------------------------------------------------------------------
+
+type OdFlowLike = {
+  origin: Coord;
+  dest: Coord;
+  category: string;
+  primaryMode: string;
+  trips: number;
+  travelMin: number;
+  path: Coord[];
+};
+
+type OdStateLike = Pick<WorldContext, 'tiles'> & { odFlowIndex?: Map<string, OdFlowLike[]> };
+
+export interface SelectionFlowRow {
+  mode: string;
+  category: string;
+  trips: number;
+  minutes: number;
+  origin: Coord;
+  dest: Coord;
+  /** 'out' = commuters leave the selection, 'in' = they arrive, 'through' = flow passes over a selected road tile. */
+  direction: 'out' | 'in' | 'through';
+}
+
+export interface RoadSelectionInfo {
+  trafficLoad: number;
+  capacity: number;
+  bottleneckDelaySec: number;
+}
+
+const ROAD_LIKE_STRUCTS = new Set<StructureType>(['road', 'bridge', 'highway_ramp', 'highway_interchange', 'roundabout']);
+
+export function isRoadSelection(t: Tile | null | undefined): boolean {
+  return Boolean(t && ROAD_LIKE_STRUCTS.has(t.structure));
+}
+
+/**
+ * Flows for the selected tile. Building: origin or dest within the footprint +2. Road tile: flows whose path crosses
+ * it. Top flows first, capped at `limit`.
+ */
+export function selectionFlows(state: OdStateLike, tile: Tile, limit = 6): SelectionFlowRow[] {
+  const index = state.odFlowIndex;
+  if (!index || index.size === 0) return [];
+  const ox = tile.multiTileOrigin ? tile.multiTileOrigin.x : tile.x;
+  const oy = tile.multiTileOrigin ? tile.multiTileOrigin.y : tile.y;
+  const root = state.tiles[oy]?.[ox] ?? tile;
+  const road = isRoadSelection(root);
+  const { w, h } = road ? { w: 1, h: 1 } : getMultiTileSize(root);
+  const seen = new Set<object>();
+  const picked: SelectionFlowRow[] = [];
+  const inFoot = (c: Coord) => c.x >= ox - 2 && c.x <= ox + w + 1 && c.y >= oy - 2 && c.y <= oy + h + 1;
+  const consider = (fl: OdFlowLike) => {
+    if (seen.has(fl)) return;
+    seen.add(fl);
+    let direction: SelectionFlowRow['direction'] | null = null;
+    if (road) {
+      if (fl.path?.some((p) => p.x === tile.x && p.y === tile.y)) direction = 'through';
+    } else if (inFoot(fl.origin)) direction = 'out';
+    else if (inFoot(fl.dest)) direction = 'in';
+    if (!direction) return;
+    picked.push({
+      mode: fl.primaryMode,
+      category: fl.category,
+      trips: fl.trips,
+      minutes: fl.travelMin,
+      origin: fl.origin,
+      dest: fl.dest,
+      direction,
+    });
+  };
+  if (road) {
+    // Flows are indexed by endpoint buckets, so a through-flow may sit anywhere: scan every bucket once.
+    index.forEach((bucket) => bucket.forEach(consider));
+  } else {
+    for (let dy = -2; dy <= h + 1; dy++) {
+      for (let dx = -2; dx <= w + 1; dx++) {
+        const bucket = index.get(`${ox + dx},${oy + dy}`);
+        if (bucket) for (const fl of bucket) consider(fl);
+      }
+    }
+  }
+  return topFlowsByTrips(picked, limit);
+}
+
+export function roadSelectionInfo(tile: Tile): RoadSelectionInfo | null {
+  if (!isRoadSelection(tile)) return null;
+  return {
+    trafficLoad: tile.trafficLoad ?? 0,
+    capacity: Math.round(roadSpec(tile).capacity),
+    bottleneckDelaySec: tile.bottleneckDelaySec ?? 0,
+  };
+}
+
+const FLOW_MODE_LABEL: Record<string, string> = {
+  car: 'drive',
+  highway: 'highway',
+  park_and_ride: 'park & ride',
+  bus: 'bus',
+  tram: 'tram',
+  subway: 'subway',
+  rail: 'rail',
+  freight_rail: 'freight rail',
+  ferry: 'ferry',
+  walk: 'walk',
+  bike: 'bike',
+};
+
+function escHtml(s: unknown): string {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** HTML block for the inspector: road stats (road tiles) plus the top flows list. */
+export function renderRouteViewHtml(state: OdStateLike, tile: Tile): string {
+  const rows = selectionFlows(state, tile);
+  const road = roadSelectionInfo(tile);
+  const roadHtml = road
+    ? `<div class="insp-k" data-route-view="road">🛣️ Load <strong>${road.trafficLoad}%</strong> · Capacity <strong>${road.capacity}</strong> veh/tile · Bottleneck delay <strong>${road.bottleneckDelaySec}s</strong></div>`
+    : '';
+  const arrow = (d: SelectionFlowRow['direction']) => (d === 'out' ? '→ to' : d === 'in' ? '← from' : '↔');
+  const rowsHtml =
+    rows.length > 0
+      ? rows
+          .map((r) => {
+            const other = r.direction === 'in' ? r.origin : r.dest;
+            const where =
+              r.direction === 'through'
+                ? `(${r.origin.x},${r.origin.y}) → (${r.dest.x},${r.dest.y})`
+                : `${arrow(r.direction)} (${other.x},${other.y})`;
+            return `<li data-flow-dir="${r.direction}">${escHtml(FLOW_MODE_LABEL[r.mode] ?? r.mode)} ${escHtml(where)} · <strong>${r.trips}</strong> trips · ${r.minutes}m</li>`;
+          })
+          .join('')
+      : '<li class="insp-k">No simulated commuter flows here yet</li>';
+  return `<div class="insp-upgrade" data-route-view="flows">
+    <div class="insp-k"><strong>🧭 ${road ? 'Traffic through this road' : 'Where commuters go and come from'}</strong></div>
+    ${roadHtml}
+    <ul class="insp-flow-list" aria-label="Top commuter flows">${rowsHtml}</ul>
+  </div>`;
+}
+
+const STATION_STRUCTS = new Set<StructureType>([
+  'train_station',
+  'grand_central',
+  'metro_station',
+  'transit_portal',
+  'ferry_terminal',
+  'transit_depot',
+]);
+
+function isStopCandidateTile(t: Tile | undefined): boolean {
+  return Boolean(t && (t.hasBusStop || t.manualStopKind || STATION_STRUCTS.has(t.structure)));
+}
+
+type LineGeom = { path?: Coord[]; from: Coord; to: Coord; stops?: Coord[] };
+
+/** Bus stops / stations within 2 tiles of the line path that are not already an anchor of the line. */
+export function candidateStopsForLine(line: LineGeom, tiles: Tile[][]): Coord[] {
+  const taken = new Set<string>([line.from, line.to, ...(line.stops ?? [])].map((c) => `${c.x},${c.y}`));
+  const out: Coord[] = [];
+  const seen = new Set<string>();
+  for (const p of line.path ?? []) {
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const x = p.x + dx;
+        const y = p.y + dy;
+        const k = `${x},${y}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (taken.has(k)) continue;
+        if (isStopCandidateTile(tiles[y]?.[x])) out.push({ x, y });
+      }
+    }
+  }
+  return out;
+}
+
+export type StopEdit =
+  | { kind: 'add'; stop: Coord }
+  | { kind: 'remove'; index: number }
+  | { kind: 'move'; index: number; delta: -1 | 1 };
+
+/** New stops array for an edit, or null when the edit is a no-op / invalid. Adds insert in path order. */
+export function applyStopEdit(line: Pick<LineGeom, 'path' | 'stops'>, edit: StopEdit): Coord[] | null {
+  const stops = (line.stops ?? []).map((s) => ({ x: s.x, y: s.y }));
+  if (edit.kind === 'remove') {
+    if (edit.index < 0 || edit.index >= stops.length) return null;
+    stops.splice(edit.index, 1);
+    return stops;
+  }
+  if (edit.kind === 'move') {
+    const j = edit.index + edit.delta;
+    if (edit.index < 0 || edit.index >= stops.length || j < 0 || j >= stops.length) return null;
+    [stops[edit.index], stops[j]] = [stops[j], stops[edit.index]];
+    return stops;
+  }
+  if (stops.some((s) => s.x === edit.stop.x && s.y === edit.stop.y)) return null;
+  const pathIdx = (c: Coord): number => {
+    const path = line.path ?? [];
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < path.length; i++) {
+      const d = Math.abs(path[i].x - c.x) + Math.abs(path[i].y - c.y);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  };
+  const at = pathIdx(edit.stop);
+  let ins = stops.length;
+  for (let i = 0; i < stops.length; i++) {
+    if (pathIdx(stops[i]) > at) {
+      ins = i;
+      break;
+    }
+  }
+  stops.splice(ins, 0, { x: edit.stop.x, y: edit.stop.y });
+  return stops;
+}
+
+/** Stop editor HTML for one line card. Boardings / tripRiders render only when the sim supplied them. */
+export function renderStopEditorHtml(
+  line: LineGeom & {
+    id: string;
+    stopBoardings?: Array<{ x: number; y: number; boardings: number }>;
+    tripRiders?: number;
+  },
+  tiles: Tile[][]
+): string {
+  const stops = line.stops ?? [];
+  const id = escHtml(line.id);
+  const fmt = (c: Coord) => `(${c.x},${c.y})`;
+  const bd = (c: Coord) => {
+    const v = line.stopBoardings?.find((b) => b.x === c.x && b.y === c.y)?.boardings;
+    return v === undefined ? '' : ` · <span data-stop-boardings>${v} boardings/day</span>`;
+  };
+  const stopRows = stops
+    .map(
+      (s, i) => `<li data-stop-index="${i}">
+        <span>Stop ${i + 1} ${fmt(s)}${bd(s)}</span>
+        <button type="button" class="mini-btn" data-transit-op="stop-up" data-line-id="${id}" data-stop-index="${i}" aria-label="Move stop ${i + 1} earlier"${i === 0 ? ' disabled' : ''}>↑</button>
+        <button type="button" class="mini-btn" data-transit-op="stop-down" data-line-id="${id}" data-stop-index="${i}" aria-label="Move stop ${i + 1} later"${i === stops.length - 1 ? ' disabled' : ''}>↓</button>
+        <button type="button" class="mini-btn" data-transit-op="stop-remove" data-line-id="${id}" data-stop-index="${i}" aria-label="Remove stop ${i + 1} at ${s.x},${s.y}">✕</button>
+      </li>`
+    )
+    .join('');
+  const candidates = candidateStopsForLine(line, tiles);
+  const options = candidates.map((c) => `<option value="${c.x},${c.y}">${fmt(c)}</option>`).join('');
+  const dis = candidates.length === 0 ? ' disabled' : '';
+  const riders =
+    line.tripRiders !== undefined ? `<span class="insp-k" data-trip-riders>${line.tripRiders} trip riders/day</span>` : '';
+  return `<details class="stop-editor" data-line-id="${id}">
+    <summary>Stops (${stops.length + 2})</summary>
+    ${riders}
+    <ul aria-label="Line stops">
+      <li><span>Start ${fmt(line.from)}${bd(line.from)}</span></li>
+      ${stopRows}
+      <li><span>End ${fmt(line.to)}${bd(line.to)}</span></li>
+    </ul>
+    <div class="stop-add">
+      <select data-stop-pick data-line-id="${id}" aria-label="Stop to add"${dis}>
+        ${options || '<option value="">No stops within 2 tiles</option>'}
+      </select>
+      <button type="button" class="mini-btn" data-transit-op="stop-add" data-line-id="${id}" aria-label="Add selected stop to line"${dis}>+ Add stop</button>
+    </div>
+  </details>`;
 }

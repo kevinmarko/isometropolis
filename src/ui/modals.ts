@@ -1,3 +1,4 @@
+import { applyStopEdit, renderStopEditorHtml, type StopEdit } from '../render/routeQuery.ts';
 import { TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/dynamic/transitService.ts';
 import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
@@ -626,6 +627,20 @@ export class ModalsController {
             `${line.name ?? line.id} schedule set to ${TRANSIT_SCHEDULE_DEFS[nextSched].shortLabel}.`,
             'click'
           );
+        }
+      } else if (op === 'stop-add' || op === 'stop-remove' || op === 'stop-up' || op === 'stop-down') {
+        let edit: StopEdit | null = null;
+        const idx = Number(btn.dataset.stopIndex);
+        if (op === 'stop-add') {
+          const sel = btn.parentElement?.querySelector<HTMLSelectElement>('select[data-stop-pick]');
+          const [sx, sy] = (sel?.value ?? '').split(',').map(Number);
+          if (Number.isFinite(sx) && Number.isFinite(sy)) edit = { kind: 'add', stop: { x: sx, y: sy } };
+        } else if (op === 'stop-remove') edit = { kind: 'remove', index: idx };
+        else edit = { kind: 'move', index: idx, delta: op === 'stop-up' ? -1 : 1 };
+        const next = edit ? applyStopEdit(line, edit) : null;
+        if (next && state.updateTransitLine(lineId, { stops: next })) {
+          this.renderCityHall();
+          this.deps.onStateMutated(`${line.name ?? line.id} stops updated.`, 'click');
         }
       } else if (op === 'delete') {
         if (state.deleteTransitLine(lineId)) {
@@ -1381,6 +1396,7 @@ export class ModalsController {
                     <button type="button" class="mini-btn" data-transit-op="fare-cycle" data-line-id="${esc(l.id)}" title="Cycle fare tier">Fare: ${esc(fare)}</button>
                     <button type="button" class="mini-btn" data-transit-op="delete" data-line-id="${esc(l.id)}" title="Delete line">✕</button>
                   </div>
+                  ${renderStopEditorHtml(l, state.tiles)}
                 </div>`;
               })
               .join('')}</div>`
