@@ -2456,6 +2456,55 @@ export class WorldState implements WorldContext {
     return true;
   }
 
+  /** Shortest connected path through the anchors (from, ...stops, to) over the mode's own network. */
+  private routeTransitPath(mode: TransitMode, anchors: Coord[]): Coord[] {
+    const fullPath: Coord[] = [];
+    for (let i = 0; i < anchors.length - 1; i++) {
+      const a = anchors[i];
+      const b = anchors[i + 1];
+      const seg = findShortestGridPath(
+        a,
+        b,
+        (px, py) => {
+          if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
+          const pt = this.tiles[py]?.[px];
+          if (!pt) return false;
+          if (mode === 'ferry') return pt.elevation === 0 && pt.terrain !== 'lava';
+          if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
+            return Boolean(
+              pt.structure === 'rail_track' ||
+                pt.structure === 'rail_bridge' ||
+                pt.structure === 'train_station' ||
+                pt.structure === 'grand_central' ||
+                pt.structure === 'freight_depot' ||
+                pt.structure === 'transit_portal' ||
+                pt.elevatedDeck?.kind === 'el_rail'
+            );
+          }
+          if (mode === 'metro') {
+            return Boolean(pt.subwayTunnel || pt.hasSubwayStation || pt.structure === 'metro_station' || pt.structure === 'transit_portal');
+          }
+          return Boolean(
+            pt.structure === 'road' ||
+              pt.structure === 'bridge' ||
+              pt.structure === 'drawbridge' ||
+              pt.structure === 'roundabout' ||
+              pt.structure === 'toll_booth' ||
+              pt.structure === 'transit_depot' ||
+              pt.structure === 'town_hall'
+          );
+        },
+        200
+      );
+      if (seg && seg.length >= 2) {
+        for (let k = fullPath.length > 0 ? 1 : 0; k < seg.length; k++) {
+          fullPath.push(seg[k]);
+        }
+      }
+    }
+    return fullPath;
+  }
+
   public createTransitLine(opts: {
     civId?: number;
     mode: TransitMode;
@@ -2485,50 +2534,7 @@ export class WorldState implements WorldContext {
 
     const stops = (opts.stops ?? []).map((s) => ({ x: s.x, y: s.y }));
     const anchors: Coord[] = [{ x: opts.from.x, y: opts.from.y }, ...stops, { x: opts.to.x, y: opts.to.y }];
-    const fullPath: Coord[] = [];
-    for (let i = 0; i < anchors.length - 1; i++) {
-      const a = anchors[i];
-      const b = anchors[i + 1];
-      const seg = findShortestGridPath(
-        a,
-        b,
-        (px, py) => {
-          if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
-          const pt = this.tiles[py]?.[px];
-          if (!pt) return false;
-          if (opts.mode === 'ferry') return pt.elevation === 0 && pt.terrain !== 'lava';
-          if (opts.mode === 'rail' || opts.mode === 'el_rail' || opts.mode === 'freight_rail') {
-            return Boolean(
-              pt.structure === 'rail_track' ||
-                pt.structure === 'rail_bridge' ||
-                pt.structure === 'train_station' ||
-                pt.structure === 'grand_central' ||
-                pt.structure === 'freight_depot' ||
-                pt.structure === 'transit_portal' ||
-                pt.elevatedDeck?.kind === 'el_rail'
-            );
-          }
-          if (opts.mode === 'metro') {
-            return Boolean(pt.subwayTunnel || pt.hasSubwayStation || pt.structure === 'metro_station' || pt.structure === 'transit_portal');
-          }
-          return Boolean(
-            pt.structure === 'road' ||
-              pt.structure === 'bridge' ||
-              pt.structure === 'drawbridge' ||
-              pt.structure === 'roundabout' ||
-              pt.structure === 'toll_booth' ||
-              pt.structure === 'transit_depot' ||
-              pt.structure === 'town_hall'
-          );
-        },
-        200
-      );
-      if (seg && seg.length >= 2) {
-        for (let k = fullPath.length > 0 ? 1 : 0; k < seg.length; k++) {
-          fullPath.push(seg[k]);
-        }
-      }
-    }
+    const fullPath = this.routeTransitPath(opts.mode, anchors);
 
     const lineId = `custom-${opts.mode}-${civId}-${this.nextId()}`;
     const dist = Math.hypot(opts.to.x - opts.from.x, opts.to.y - opts.from.y);
@@ -2544,6 +2550,7 @@ export class WorldState implements WorldContext {
       serviceKind: opts.mode === 'freight_rail' ? 'freight' : 'passenger',
       schedule: opts.schedule ?? 'all_day',
       fleetSize,
+      fleetUserSet: opts.fleetSize !== undefined,
       fareTier: opts.fareTier ?? 'standard',
       customEdited: true,
       riders: Math.max(12, Math.round((fullPath.length || dist) * 1.8 + stops.length * 6)),
@@ -2570,6 +2577,7 @@ export class WorldState implements WorldContext {
     }
     if (patch.fleetSize !== undefined) {
       line.fleetSize = Math.max(1, Math.min(6, Math.round(patch.fleetSize)));
+      line.fleetUserSet = true;
     }
     if (patch.fareTier !== undefined) {
       line.fareTier = patch.fareTier;
@@ -2579,6 +2587,11 @@ export class WorldState implements WorldContext {
     }
     if (patch.stops !== undefined) {
       line.stops = patch.stops.map((s) => ({ x: s.x, y: s.y }));
+      // Re-route through the new stops, then mark the line edited: a customEdited line is authoritative over the
+      // auto-generated line with the same id, so these stops/path survive every network rebuild.
+      const anchors: Coord[] = [{ ...line.from }, ...line.stops, { ...line.to }];
+      const rerouted = this.routeTransitPath(line.mode, anchors);
+      if (rerouted.length >= 2) line.path = rerouted;
       line.customEdited = true;
     }
     this.transitLinesVersion++;
@@ -7268,6 +7281,9 @@ export class WorldState implements WorldContext {
                   ? '#fb7185'
                   : '#22d3ee'),
           fleetSize: typeof tl.fleetSize === 'number' && tl.fleetSize >= 1 ? tl.fleetSize : 1,
+          // Old saves have no flag: any fleet above the old default of 1 was chosen by the player.
+          fleetUserSet:
+            typeof tl.fleetUserSet === 'boolean' ? tl.fleetUserSet : typeof tl.fleetSize === 'number' && tl.fleetSize > 1,
           fareTier: tl.fareTier ?? 'standard',
           schedule: (tl.schedule ?? 'all_day') as TransitScheduleMode,
           headwayMin: typeof tl.headwayMin === 'number' ? tl.headwayMin : undefined,

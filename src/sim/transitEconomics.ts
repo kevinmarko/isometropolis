@@ -267,6 +267,27 @@ function getModeBaseHeadway(mode: TransitMode, pathLen: number): number {
   }
 }
 
+/** Highest fleet the auto-sizer (and the player-facing editor) will use. */
+export const MAX_TRANSIT_FLEET = 6;
+
+/**
+ * Smallest fleet (1..MAX_TRANSIT_FLEET) that keeps the line's rush-hour load at or under 85% of capacity. Mirrors the
+ * demand terms of evaluateTransitLineEconomics (fleet-induced ridership, fare and schedule multipliers).
+ */
+export function autoFleetSize(line: TransitLine): number {
+  const schedule: TransitScheduleMode = line.schedule ?? 'all_day';
+  const cap = getModeVehicleCapacity(line.mode);
+  const fareRiderMult = line.fareTier === 'free' ? 1.3 : line.fareTier === 'premium' ? 0.92 : 1.0;
+  const scheduleRiderMult = schedule === 'rush_express' ? 1.12 : schedule === 'night_owl' ? 1.02 : 1.0;
+  const rushLoad = schedule === 'rush_express' ? 1.12 : 1.25;
+  for (let f = 1; f < MAX_TRANSIT_FLEET; f++) {
+    const induced = 1 + Math.min(0.36, (f - 1) * 0.08);
+    const demand = Math.max(1, Math.round(line.riders * induced * fareRiderMult * scheduleRiderMult));
+    if ((demand * rushLoad) / (f * cap) <= 0.85) return f;
+  }
+  return MAX_TRANSIT_FLEET;
+}
+
 export interface TransitEconomicsContext {
   tiles?: Tile[][];
   dayTime: number;
@@ -299,7 +320,7 @@ export function evaluateTransitLineEconomics(
   const peakRush = isPeakRushPhase(rushPhase);
   const isNight = context.isNight ?? getNightModifiers(context.dayTime).isNight;
 
-  const fleet = Math.max(1, line.fleetSize ?? 1);
+  const fleet = Math.max(1, line.fleetSize ?? autoFleetSize(line));
   const pathLen =
     line.path && line.path.length >= 2
       ? line.path.length
