@@ -175,6 +175,8 @@ interface ServiceState {
   stationList: ServiceStation[];
   /** findServiceGap results for this pass, keyed `${civId}:${kind}` (cleared by every pass). */
   gaps: Map<string, ServiceGap | null>;
+  /** Scratch for computeServiceCapacity: every station's covered tile indices, one kind at a time (grows). */
+  covered: Int32Array;
 }
 
 const STATE = new WeakMap<object, ServiceState>();
@@ -195,6 +197,7 @@ function stateFor(ctx: WorldContext): ServiceState {
       occupancy: s?.occupancy ?? new Float32Array(TOTAL_TILES),
       stationList: [],
       gaps: new Map(),
+      covered: s?.covered ?? new Int32Array(1 << 16),
     };
     STATE.set(ctx, s);
   }
@@ -234,6 +237,23 @@ export function fillOccupancy(
 }
 
 /**
+ * Owner of every tile as an Int16Array: the civ id, -1 for unowned (null), -2 for a missing owner (undefined, in
+ * hand-built test grids), which matches no station, as `ownerCivId === null || === civId` did.
+ */
+function buildOwnerGrid(tiles: Tile[][]): Int16Array {
+  const out = new Int16Array(TOTAL_TILES);
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const o = row[x]?.ownerCivId;
+      out[y * MAP_SIZE + x] = o === null ? -1 : o === undefined ? -2 : o;
+    }
+  }
+  return out;
+}
+
+/**
  * Computes every service kind's tile strengths and station loads for `ctx` from the collected stations and the
  * housing, and stores them for the getters. Coverage follows the on/off rule it replaces: a station covers tiles in
  * its radius that are unowned or its own civ's.
@@ -241,7 +261,8 @@ export function fillOccupancy(
 export function computeServiceCapacity(
   ctx: WorldContext,
   stations: ServiceStation[],
-  housingByCiv: Map<number, HousingEntry[]>
+  housingByCiv: Map<number, HousingEntry[]>,
+  ownerGrid?: Int16Array
 ): void {
   const s = stateFor(ctx);
   const occ = s.occupancy;
@@ -251,11 +272,10 @@ export function computeServiceCapacity(
   s.stations.clear();
   s.healthCoverage.clear();
   s.gaps.clear();
-  const tiles = ctx.tiles;
-  const covers = (st: ServiceStation, nIdx: number): boolean => {
-    const o = tiles[(nIdx / MAP_SIZE) | 0][nIdx % MAP_SIZE].ownerCivId;
-    return o === null || o === st.civId;
-  };
+  // Owner of every tile (-1 = unowned). evaluateCitySystems passes the grid it already filled this call; reading
+  // `tiles[y][x].ownerCivId` here instead cost about half of this function, because each read pulls a tile object
+  // the CPU no longer has cached. Without a grid (direct callers, tests) one is built from the tiles.
+  const owner = ownerGrid ?? buildOwnerGrid(ctx.tiles);
   const coverCount = new Uint16Array(TOTAL_TILES);
   const kinds: ServiceKind[] = ['police', 'fire', 'education', 'health'];
   for (const kind of kinds) {
@@ -264,35 +284,61 @@ export function computeServiceCapacity(
     const list = stations.filter((st) => st.kind === kind);
     if (list.length === 0) continue;
     coverCount.fill(0);
-    const forEachCovered = (st: ServiceStation, visit: (nIdx: number) => void): void => {
+    // 1. Each station's covered tiles, found once into one flat list (station i owns covered[starts[i]..starts[i+1]]),
+    //    counting how many same-kind stations cover each tile (to split shared load). Steps 2 and 3 replay the list
+    //    in the same dy/dx order the radius walk used, so the sums come out bit-for-bit the same.
+    const starts = new Int32Array(list.length + 1);
+    let n = 0;
+    for (let i = 0; i < list.length; i++) {
+      const st = list[i];
+      starts[i] = n;
       const rad = st.radius;
       const radSq = rad * rad;
+      const cx = st.tile.x;
+      const cy = st.tile.y;
+      const civId = st.civId;
+      const side = 2 * rad + 1;
+      if (n + side * side > s.covered.length) {
+        const grown = new Int32Array(Math.max(n + side * side, s.covered.length * 2));
+        grown.set(s.covered.subarray(0, n));
+        s.covered = grown;
+      }
+      const covered = s.covered;
       for (let dy = -rad; dy <= rad; dy++) {
-        const ny = st.tile.y + dy;
+        const ny = cy + dy;
         if (ny < 0 || ny >= MAP_SIZE) continue;
         for (let dx = -rad; dx <= rad; dx++) {
-          const nx = st.tile.x + dx;
+          const nx = cx + dx;
           if (nx < 0 || nx >= MAP_SIZE || dx * dx + dy * dy > radSq) continue;
           const nIdx = ny * MAP_SIZE + nx;
-          if (covers(st, nIdx)) visit(nIdx);
+          const o = owner[nIdx];
+          if (o === -1 || o === civId) {
+            covered[n++] = nIdx;
+            coverCount[nIdx]++;
+          }
         }
       }
-    };
-    // 1. How many same-kind stations cover each tile (to split shared load).
-    for (const st of list) forEachCovered(st, (nIdx) => { coverCount[nIdx]++; });
+    }
+    starts[list.length] = n;
+    const covered = s.covered;
     // 2. Each station's share of the residents in range, its ratio, then 3. each tile's best strength.
-    for (const st of list) {
+    for (let i = 0; i < list.length; i++) {
+      const st = list[i];
+      const from = starts[i];
+      const to = starts[i + 1];
       let load = 0;
-      forEachCovered(st, (nIdx) => {
+      for (let j = from; j < to; j++) {
+        const nIdx = covered[j];
         if (occ[nIdx] > 0) load += occ[nIdx] / coverCount[nIdx];
-      });
+      }
       const raw = load <= 0 ? 1 : Math.min(1, st.capacity / load);
       const ratio = 1 - blend * (1 - raw);
       const q = Math.max(1, Math.round(ratio * 100));
       s.stations.set(st.tile.y * MAP_SIZE + st.tile.x, { kind, civId: st.civId, load, capacity: st.capacity, ratio });
-      forEachCovered(st, (nIdx) => {
+      for (let j = from; j < to; j++) {
+        const nIdx = covered[j];
         if (grid[nIdx] < q) grid[nIdx] = q;
-      });
+      }
     }
   }
   // Residents-weighted health strength per civ (hospitals' civ-wide health term scales by it).

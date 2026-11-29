@@ -3081,7 +3081,8 @@ export function evaluateCitySystems(
   computeServiceCapacity(
     ctx,
     buildServiceStations(civById, fireStationsByCiv, policeStationsByCiv, hospitalsByCiv, eduStations),
-    housingByCiv
+    housingByCiv,
+    ownerGrid
   );
   for (const e of eduStations) {
     const ratio = getStationLoad(ctx, e.t.x, e.t.y)?.ratio ?? 1;

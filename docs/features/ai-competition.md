@@ -237,6 +237,13 @@ Where a late tick goes now (vite-node):
   - `recalculatePopAndCap` skips empty and unowned tiles early and looks civs up by id once. Its agents-and-residents half is now `recalculatePopulation()`, which `stepCivilizationsTick` uses after zone move-ins, since only `civ.residents` changes there.
   - The AI build-site search answers its "within 3 tiles of a street" test from a per-call memo (`findBuildSiteForCiv` ~2× faster).
 
+**Fifth fix: reuse what was already read.** A fresh late-game profile (seed 2026, ticks 300–340) showed two whole-map reads that were not needed:
+- `computeServiceCapacity` walked every station's radius three times, reading `ownerCivId` from tile objects each time, and cost ≈ 6% of the tick. It now takes the `ownerGrid` `evaluateCitySystems` already filled, and finds each station's covered tiles once into a flat list. It is 2.3× faster (3.15 to 1.39 ms per tick).
+- `rebuildTradeRoutes` ran the blockade pass as a full-map loop at the end of every tick, and the next frame then walked the map again for a new structure census. The tick now walks a fresh census, hands it to `evaluateNavalBlockades`, and leaves it cached for that frame.
+- The census walk checks `'none'` before its `Set` lookup, which makes it 2.8× faster.
+
+Both are bit-identical on all three hash scenarios and on a mixed tick-plus-frames run. Numbers and the walk benchmark are in docs/perf/service_capacity_census.md.
+
 The war code adds under 1 ms.
 
 The game runs one world tick every 1.35 s at 1×, 0.68 s at 2× and 0.34 s at 3×, so a ~135–170 ms tick fits inside the 3× interval. The slowest ticks can still be noticed now and then.

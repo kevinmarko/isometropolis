@@ -8,6 +8,7 @@ import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
   CENSUS_MAX_AGE_S,
+  getFreshStructureCensus,
   getRealtimeStructureCensus,
   structureCensusStats,
 } from '../sim/structureCensus.ts';
@@ -221,5 +222,50 @@ describe('realtime structure census', () => {
     const walks = structureCensusStats.walks - before;
     expect(walks).toBeGreaterThan(0);
     expect(walks).toBeLessThanOrEqual(Math.ceil((frames * DT) / CENSUS_MAX_AGE_S) + 2);
+  });
+  it('a world tick leaves a census the next realtime frame reuses instead of walking the map again', () => {
+    const world = new WorldState('living_pantheon', 2026);
+    world.stepWorldTick();
+    const walks = structureCensusStats.walks;
+    const census = getRealtimeStructureCensus(world, DT);
+    expect(census.fresh).toBe(false);
+    expect(structureCensusStats.walks).toBe(walks);
+    // A fresh census walks even while the cached one is still valid; only with `cache` does it replace it.
+    const cached = getRealtimeStructureCensus(world, 0);
+    expect(getFreshStructureCensus(world).fresh).toBe(true);
+    expect(structureCensusStats.walks).toBe(walks + 1);
+    expect(getRealtimeStructureCensus(world, 0)).toBe(cached);
+    getFreshStructureCensus(world, true);
+    expect(getRealtimeStructureCensus(world, 0)).not.toBe(cached);
+    expect(structureCensusStats.walks).toBe(walks + 2);
+  });
+
+  it('the blockade pass on a fresh census matches the full-map pass, stale flags included', () => {
+    const build = () => {
+      const world = lakeWorld();
+      const [a, b] = world.civs;
+      setSt(world, 30, 40, 'dock', a.id);
+      setSt(world, 60, 35, 'cargo_seaport', a.id);
+      setSt(world, 45, 51, 'ferry_terminal', b.id);
+      setSt(world, 45, 29, 'sea_fort', b.id);
+      world.setDiplomacy(a.id, b.id, 'war');
+      spawnShip(world, 'warship', b.id, 32, 40);
+      spawnShip(world, 'warship', b.id, 58, 36);
+      // Leftover flags on tiles that are no longer ports.
+      world.tiles[10][10].blockaded = true;
+      world.tiles[40][45].blockaded = true;
+      return world;
+    };
+    const flags = (world: WorldState) =>
+      world.tiles.flatMap((row) => row.filter((t) => t.blockaded).map((t) => `${t.x},${t.y}`));
+    const full = build();
+    const viaCensus = build();
+    const fullReport = evaluateNavalBlockades(full);
+    const censusReport = evaluateNavalBlockades(viaCensus, getFreshStructureCensus(viaCensus));
+    expect(JSON.stringify(censusReport, (_k, v) => (v instanceof Map || v instanceof Set ? [...v] : v))).toBe(
+      JSON.stringify(fullReport, (_k, v) => (v instanceof Map || v instanceof Set ? [...v] : v))
+    );
+    expect(flags(viaCensus)).toEqual(flags(full));
+    expect(flags(full)).not.toContain('10,10');
   });
 });
