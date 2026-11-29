@@ -10007,7 +10007,7 @@ export function renderWorld(
       if (selT && selT.structure !== 'none') {
         const svcSt: StructureType = hasSubwayStation(selT) ? 'metro_station' : selT.structure;
         const ownerCiv = state.getCiv(selT.ownerCivId) ?? chosen;
-        const sr = getStructureServiceRadius(svcSt, ownerCiv);
+        const sr = getStructureServiceRadius(svcSt, ownerCiv, selT.level);
         if (sr !== null) {
           const fp = new Set<string>();
           let cxSvc = selT.x;

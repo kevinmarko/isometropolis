@@ -3684,26 +3684,32 @@ export function getDepartmentBudgetMult(
   return Math.max(0.5, Math.min(1.5, pct / 100));
 }
 
+/** Reach a paid service Upgrade adds per level above 1 (serviceCapacity.ts): level 2 = 1.25x, level 3 = 1.5x. */
+export const SERVICE_RADIUS_GROWTH_PER_LEVEL = 0.25;
+
 export function getStructureServiceRadius(
   st: StructureType,
-  civ?: Pick<Civilization, 'budget'>
+  civ?: Pick<Civilization, 'budget'>,
+  level: number = 1
 ): number | null {
+  const lv = Math.max(1, Math.min(3, Math.round(level || 1)));
+  const grow = 1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * (lv - 1);
   switch (st) {
     case 'hospital':
       // Capacity rules (serviceCapacity.ts): a hospital serves its district, so it reaches as far as a school.
-      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth')));
+      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth') * grow));
     case 'fire_station':
-      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice')));
+      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice') * grow));
     case 'police_station':
     case 'courthouse': // courthouses and citadels police their district too (serviceCapacity.ts)
     case 'citadel':
-      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice')));
+      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice') * grow));
     case 'school':
-      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth')));
+      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth') * grow));
     case 'academy':
-      return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth')));
+      return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth') * grow));
     case 'university':
-      return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'educationHealth')));
+      return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'educationHealth') * grow));
     case 'park':
       return 3;
     case 'metro_station':

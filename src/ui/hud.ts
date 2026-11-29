@@ -31,6 +31,7 @@ import {
   isSizableDecreeTool,
   isWaterPipeEra,
   eraWeight,
+  SERVICE_RADIUS_GROWTH_PER_LEVEL,
 } from '../sim/constants.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
 import { getDistrictForTile, DISTRICT_SPEC_DEFS } from '../sim/districts.ts';
@@ -1609,7 +1610,7 @@ export class HudView {
     const serviceLoadRow = stationLoad
       ? `<span class="insp-k">Service Load</span><span class="insp-v">Serving ${Math.round(stationLoad.load).toLocaleString()} of ${Math.round(stationLoad.capacity).toLocaleString()} residents (${Math.round(stationLoad.ratio * 100)}%) · Lv ${svcLevel}${
           canUpgradeService
-            ? ` <button type="button" class="mini-btn" data-inspector-action="upgrade-service" title="Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents">⬆ Upgrade ${upgradeCost}🪙</button>`
+            ? ` <button type="button" class="mini-btn" data-inspector-action="upgrade-service" title="Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents and reaches ${1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * svcLevel}x as far">⬆ Upgrade ${upgradeCost}🪙</button>`
             : ''
         }</span>`
       : '';

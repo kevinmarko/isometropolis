@@ -40,7 +40,10 @@ const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
 
 export type ServiceKind = 'police' | 'fire' | 'education' | 'health';
 
-/** Residents a level-1 building serves at 100% department budget. Levels 2 and 3 serve 2x and 3x. */
+/**
+ * Residents a level-1 building serves at 100% department budget. Levels 2 and 3 serve 2x and 3x, and reach 1.25x and
+ * 1.5x as far (getStructureServiceRadius).
+ */
 export const SERVICE_BASE_CAPACITY: Partial<Record<StructureType, number>> = {
   police_station: 1200,
   courthouse: 1200,
@@ -372,7 +375,7 @@ export function buildServiceStations(
       const civ = civById.get(civId);
       const mult = getDepartmentBudgetMult(civ, dept);
       for (const tile of list) {
-        const radius = getStructureServiceRadius(tile.structure, civ) ?? 6;
+        const radius = getStructureServiceRadius(tile.structure, civ, tile.level) ?? 6;
         out.push({ tile, civId, kind, radius, capacity: serviceCapacityOf(tile, mult) });
       }
     }

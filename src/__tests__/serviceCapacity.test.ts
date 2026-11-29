@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { aiUpgradeOverloadedService } from '../sim/civAi.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
+import { getStructureServiceRadius } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
   SERVICE_PHASE_IN_PACE_YEARS,
@@ -167,6 +168,39 @@ describe('Service capacity', () => {
     const broke = world.upgradeServiceBuilding(70, 70);
     expect(broke.ok).toBe(false);
     expect(t.level).toBe(1);
+  });
+
+  it('each Upgrade level widens the service area, for every civic service', () => {
+    for (const st of ['hospital', 'school', 'academy', 'university', 'police_station', 'fire_station'] as const) {
+      const r1 = getStructureServiceRadius(st)!;
+      const r2 = getStructureServiceRadius(st, undefined, 2)!;
+      const r3 = getStructureServiceRadius(st, undefined, 3)!;
+      expect(r2).toBeGreaterThan(r1);
+      expect(r3).toBeGreaterThan(r2);
+      expect(r3).toBe(Math.round(r1 * 1.5));
+      // Past the top level stays at the top radius.
+      expect(getStructureServiceRadius(st, undefined, 7)).toBe(r3);
+    }
+    // Non-service buildings ignore the level.
+    expect(getStructureServiceRadius('park', undefined, 3)).toBe(3);
+  });
+
+  it('an upgraded police station covers tiles beyond its level-1 reach', () => {
+    const world = new WorldState();
+    const civ = world.getChosenCiv();
+    const t = world.tiles[70][70];
+    t.ownerCivId = civ.id;
+    t.structure = 'police_station';
+    t.buildProgress = 100;
+    t.level = 1;
+    civ.gold = 100_000;
+    const far = world.tiles[70][86]; // 16 tiles east: outside r=12, inside r=18
+    far.ownerCivId = civ.id;
+    evaluateCitySystems(world);
+    expect(far.safetyCoverage).toBe(false);
+    expect(world.upgradeServiceBuilding(70, 70).ok).toBe(true);
+    expect(world.upgradeServiceBuilding(70, 70).ok).toBe(true);
+    expect(far.safetyCoverage).toBe(true);
   });
 
   it('the AI upgrades its most overloaded station with spare gold instead of spending a build turn', () => {
