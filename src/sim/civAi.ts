@@ -26,6 +26,7 @@ import {
   isMunicipalVehicleRole,
   isHighwayTile,
   eraWeight,
+  ZONE_REDEVELOPABLE_STRUCTURES,
 } from './constants.ts';
 import {
   CitySystemsReport,
@@ -97,27 +98,8 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
-const REDEVELOPABLE_RCI: ReadonlySet<StructureType> = new Set([
-  'house',
-  'townhouse',
-  'villa',
-  'apartment',
-  'market',
-  'tavern',
-  'bank',
-  'emporium',
-  'office_tower',
-  'farm',
-  // Zoned agri-food Tier-2 granaries must stay redevelopable so promotion/rezoning can replace them.
-  // Candidates only ever come from zoned tiles, so civic granaries on unzoned land are never torn down.
-  'granary',
-  'lumber_camp',
-  'mine',
-  'workshop',
-  'forge',
-  'warehouse',
-  'factory',
-]);
+/** Shared with the zone tool's gate (engine canZoneTile) so the two lists cannot drift apart. */
+const REDEVELOPABLE_RCI = ZONE_REDEVELOPABLE_STRUCTURES;
 
 /** True when every member of `origin`'s merged parcel still shares its zone, zone density and elevation. */
 function isParcelUniform(tiles: Tile[][], origin: Tile): boolean {

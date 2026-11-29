@@ -1906,6 +1906,33 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
   return 'none';
 }
 
+/**
+ * RCI structures that zoned land can grow and that may therefore be replaced when their lot is rezoned or
+ * re-tiered. Shared by the AI redevelopment pass (civAi) and the player's zone tool gate (engine canZoneTile)
+ * so the two can't drift apart.
+ */
+export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'house',
+  'townhouse',
+  'villa',
+  'apartment',
+  'market',
+  'tavern',
+  'bank',
+  'emporium',
+  'office_tower',
+  'farm',
+  // Zoned agri-food Tier-2 granaries must stay redevelopable so promotion/rezoning can replace them.
+  // Candidates only ever come from zoned tiles, so civic granaries on unzoned land are never torn down.
+  'granary',
+  'lumber_camp',
+  'mine',
+  'workshop',
+  'forge',
+  'warehouse',
+  'factory',
+]);
+
 export function getStructureDensityTier(st: StructureType): ZoneDensity {
   if (st === 'apartment' || st === 'emporium' || st === 'factory' || st === 'office_tower') return 3;
   if (st === 'townhouse' || st === 'villa' || st === 'bank' || st === 'warehouse' || st === 'forge') return 2;
