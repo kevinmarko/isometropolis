@@ -106,4 +106,42 @@ describe('one traffic truth: load = solver volume / capacity', () => {
     evaluateCitySystems(w);
     expect(load(w, 35, 30)).toBeGreaterThan(0);
   });
+
+  it('reads lower at night than at rush hour for the same volume', () => {
+    const w = fixture();
+    network(w);
+    const cap = roadSpec(w.tiles[30][35]).capacity;
+    w.dayTime = 0.28;
+    run(w, [[35, 30, cap]], 8);
+    const rush = load(w, 35, 30);
+    w.dayTime = 0.95;
+    run(w, [[35, 30, cap]], 1);
+    expect(load(w, 35, 30)).toBeLessThan(rush);
+    expect(load(w, 35, 30)).toBeGreaterThan(0);
+  });
+
+  it('does not blend with the previous map after a snapshot restore', () => {
+    const w = fixture();
+    network(w);
+    const cap = roadSpec(w.tiles[30][35]).capacity;
+    run(w, [[35, 30, cap]], 8);
+    expect(load(w, 35, 30)).toBeGreaterThan(60);
+    w.restoreFromSnapshot(w.toSnapshot(), true);
+    expect((w as unknown as WithVolume).roadVolumeVeh).toBeUndefined();
+    // First post-restore run with zero volume: a blend with the old map would leave about 35.
+    run(w, [[35, 30, 0.0001]], 1);
+    expect(load(w, 35, 30)).toBeLessThanOrEqual(1);
+  });
+
+  it('blends only when the solver volumes changed between evaluations', () => {
+    const w = fixture();
+    network(w);
+    const cap = roadSpec(w.tiles[30][35]).capacity;
+    run(w, [[35, 30, cap]], 1);
+    const first = load(w, 35, 30);
+    // Same buffer, evaluated again without a new solver run: no further blending toward the target.
+    evaluateCitySystems(w);
+    evaluateCitySystems(w);
+    expect(load(w, 35, 30)).toBe(first);
+  });
 });
