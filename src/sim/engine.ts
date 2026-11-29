@@ -7217,6 +7217,10 @@ export class WorldState implements WorldContext {
               .filter((b) => b && typeof b.remainingTicks === 'number' && b.remainingTicks > 0)
               .map((b) => ({ ...b }))
           : undefined,
+        // Saves from before the 'bike' commute mode load with bike = 0
+        commuteStats: c.commuteStats
+          ? { ...c.commuteStats, modeSplitPct: { ...c.commuteStats.modeSplitPct, bike: c.commuteStats.modeSplitPct?.bike ?? 0 } }
+          : undefined,
         rushHourSurgeTolls: Boolean(c.rushHourSurgeTolls),
         diplomacyStandings: cloneDiplomacyStandings(c.diplomacyStandings),
         regionalCompetition: c.regionalCompetition ? { ...c.regionalCompetition } : undefined,

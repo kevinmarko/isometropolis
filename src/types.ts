@@ -63,6 +63,7 @@ export type TransitMode =
 
 export type CommuteMode =
   | 'walk'
+  | 'bike'
   | 'car'
   | 'highway'
   | 'park_and_ride'
