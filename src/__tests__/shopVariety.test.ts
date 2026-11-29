@@ -10,6 +10,7 @@ import type { StructureType, Tile } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
 import { MODULAR_BUILDERS } from '../render3d/buildings/modular.ts';
+import { buildCornerCafe, buildShopRow, buildStripMall } from '../render3d/buildings/archetypes.ts';
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
 import {
   COMMERCE_BASE_SHARE,
@@ -66,6 +67,7 @@ interface BuildOpts {
   era?: number;
   lit?: number;
   abandoned?: boolean;
+  damaged?: boolean;
   district?: VisualDistrict;
   level?: number;
   w?: number;
@@ -103,7 +105,7 @@ function mkLot(o: BuildOpts, b: Built['b']): Lot {
     railWorld: none,
     lit: o.lit ?? 0.7,
     abandoned: !!o.abandoned,
-    damaged: false,
+    damaged: !!o.damaged,
     scorched: false,
     civCol: rgb('#3b82f6'),
     season: 'Summer',
@@ -379,4 +381,114 @@ describe('AD5 commercial variety', () => {
     expect(pickShopVariant('office_tower', lot, 'mixed')).toBe(null);
     expect(pickShopVariant('house', lot, 'mixed')).toBe(null);
   });
+
+  it('M1 base commercial builders (market, bank, tavern, emporium) vary era 3-5 roofs cleanly under COPLANAR_STRICT and lodFar', async () => {
+    const mkLod = (): GeoBatch => {
+      const b = new GeoBatch();
+      b.lodNear = new GeoBatch();
+      b.lodFar = new GeoBatch();
+      return b;
+    };
+    const maxYOf = (bats: GeoBatch[]): number => {
+      let y = 0;
+      for (const b of bats) for (let i = 1; i < b.pos.length; i += 3) y = Math.max(y, b.pos[i]);
+      return y;
+    };
+    for (const st of ['market', 'bank', 'tavern', 'emporium'] as Commerce[]) {
+      const sigs = new Set<string>();
+      for (const era of [3, 4, 5]) {
+        await yieldToEventLoop();
+        for (const style of ERA_STYLES[era]) {
+          for (const [w, h, corner, tx, ty] of SIZES) {
+            for (let seed = 0; seed < 4; seed++) {
+              const o: BuildOpts = { st, seed, era, style, w, h, tx, ty, tiles: streetTiles(corner), level: 1 + (seed % 3) };
+              const r = build(MODULAR_BUILDERS[st], o);
+              check(`M1 ${st} era=${era} ${style} ${w}x${h} seed=${seed}`, r, o);
+              expect(maxEmis(build(MODULAR_BUILDERS[st], { ...o, lit: 0 })), `M1 ${st} dark`).toBe(0);
+              expect(maxEmis(build(MODULAR_BUILDERS[st], { ...o, abandoned: true, lit: 0.75 })), `M1 ${st} abandoned`).toBe(0);
+              expect(maxEmis(build(MODULAR_BUILDERS[st], { ...o, damaged: true, lit: 0.2 })), `M1 ${st} damaged`).toBe(0);
+              if (w === 1 && h === 1 && (seed < 2 || (st === 'bank' && style === 'classical'))) {
+                const lb = { s: mkLod(), e: mkLod(), g: mkLod(), m: mkLod() };
+                MODULAR_BUILDERS[st](mkLot({ ...o, lit: 0.75 }, lb));
+                const nearMaxY = maxYOf([lb.s, lb.e, lb.g, lb.m, lb.s.lodNear!, lb.e.lodNear!, lb.g.lodNear!, lb.m.lodNear!]);
+                const farBats = [lb.s, lb.e, lb.g, lb.m, lb.s.lodFar!, lb.e.lodFar!, lb.g.lodFar!, lb.m.lodFar!];
+                const farMaxY = maxYOf(farBats);
+                expect(farMaxY, `M1 ${st} era=${era} ${style} lodFar crown`).toBeGreaterThanOrEqual(nearMaxY - 0.1);
+                if (st === 'bank' && style === 'classical') {
+                  let farEmis = 0;
+                  for (const bat of farBats) for (const e of bat.emis) farEmis = Math.max(farEmis, e);
+                  expect(farEmis, `M1 bank classical era=${era} seed=${seed} lodFar maxEmis`).toBeGreaterThanOrEqual(0.9);
+                }
+                if (seed < 2) sigs.add(`${Math.round(nearMaxY * 50)}:${Math.round(verts(r) / 60)}`);
+              }
+            }
+          }
+        }
+      }
+      expect(sigs.size, `M1 base ${st}: distinct era 3-5 roof silhouettes`).toBeGreaterThanOrEqual(3);
+    }
+  }, 60_000);
+
+  it('M2 commercial flat-roof billboards/terraces & frontage life emit e >= 0.9 in lodFar when powered and 0 when dark', () => {
+    const mkLod = (): GeoBatch => {
+      const b = new GeoBatch();
+      b.lodNear = new GeoBatch();
+      b.lodFar = new GeoBatch();
+      return b;
+    };
+    const commercialFlat: Array<[string, (lot: Lot) => void, Commerce, boolean]> = [
+      ['shopRow', buildShopRow, 'market', true],
+      ['cornerCafe', buildCornerCafe, 'market', true],
+      ['stripMall', buildStripMall, 'emporium', false],
+      ['emporium', MODULAR_BUILDERS.emporium, 'emporium', true],
+    ];
+    for (const [name, fn, st, strict] of commercialFlat) {
+      let sawFarLit = false;
+      for (let seed = 0; seed < 8; seed++) {
+        const o: BuildOpts = { st, seed, era: 4, style: 'brick', w: 1, h: 1, tx: 4, ty: 5, tiles: streetTiles(seed % 2 === 1), level: 2, lit: 0.75 };
+        const r = build(fn, o);
+        if (strict) check(`M2 commercial ${name} seed=${seed}`, r, o);
+        else expect(coplanarHits([r.b.s, r.b.e, r.b.g, r.b.m], 1e-3), `M2 commercial ${name} seed=${seed} loose`).toBe(0);
+        expect(maxEmis(build(fn, { ...o, lit: 0 })), `M2 ${name} dark`).toBe(0);
+        expect(maxEmis(build(fn, { ...o, abandoned: true, lit: 0.75 })), `M2 ${name} abandoned`).toBe(0);
+        expect(maxEmis(build(fn, { ...o, damaged: true, lit: 0.2 })), `M2 ${name} damaged`).toBe(0);
+
+        const lb = { s: mkLod(), e: mkLod(), g: mkLod(), m: mkLod() };
+        fn(mkLot(o, lb));
+        let farEmis = 0;
+        for (const bat of [lb.s, lb.e, lb.g, lb.m, lb.s.lodFar!, lb.e.lodFar!, lb.g.lodFar!, lb.m.lodFar!]) {
+          for (const e of bat.emis) farEmis = Math.max(farEmis, e);
+        }
+        if (farEmis >= 0.9) sawFarLit = true;
+      }
+      expect(sawFarLit, `M2 ${name} powered commercial retains e >= 0.9 in lodFar`).toBe(true);
+    }
+
+    // All 4 base commercial builders across ALL eras (1..5) and ERA_STYLES retain e >= 0.9 in lodFar when powered
+    for (const st of ['market', 'bank', 'tavern', 'emporium'] as Commerce[]) {
+      for (let era = 1; era <= 5; era++) {
+        for (const style of ERA_STYLES[era]) {
+          for (const [w, h, corner, tx, ty] of SIZES) {
+            for (let seed = 0; seed < 4; seed++) {
+              const o: BuildOpts = { st, seed, era, style, w, h, tx, ty, tiles: streetTiles(corner), level: 1 + (seed % 3), lit: 0.75 };
+              const lb = { s: mkLod(), e: mkLod(), g: mkLod(), m: mkLod() };
+              MODULAR_BUILDERS[st](mkLot(o, lb));
+              let farEmis = 0;
+              for (const bat of [lb.s, lb.e, lb.g, lb.m, lb.s.lodFar!, lb.e.lodFar!, lb.g.lodFar!, lb.m.lodFar!]) {
+                for (const e of bat.emis) farEmis = Math.max(farEmis, e);
+              }
+              expect(farEmis, `base ${st} era=${era} ${style} ${w}x${h} seed=${seed} lodFar maxEmis`).toBeGreaterThanOrEqual(0.9);
+              for (const darkState of [
+                { lit: 0, abandoned: false, damaged: false },
+                { lit: 0.75, abandoned: true, damaged: false },
+                { lit: 0.75, abandoned: false, damaged: true },
+              ]) {
+                expect(maxEmis(build(MODULAR_BUILDERS[st], { ...o, ...darkState })), `base ${st} era=${era} ${style} dark`).toBe(0);
+              }
+            }
+          }
+        }
+      }
+    }
+  }, 60_000);
 });
