@@ -186,6 +186,8 @@ export class NightTrailPool {
   public commit(nightFactor: number): void {
     const active = nightFactor > 0.15 && this.trailCount > 0;
     this.mesh.visible = active;
+    const mat = this.mesh.material as THREE.MeshBasicMaterial;
+    mat.opacity = active ? Math.min(1, Math.max(0, (nightFactor - 0.15) / 0.3)) : 1;
     if (active) {
       this.geometry.setDrawRange(0, this.trailCount * INDICES_PER_TRAIL);
       this.posAttr.needsUpdate = true;

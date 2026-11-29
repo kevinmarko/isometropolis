@@ -25,7 +25,7 @@ import {
   computeChunkSignature,
   type DirtyChunkSyncState,
 } from '../render3d/renderer3d.ts';
-import { getRoadDeckHeightAt } from '../render3d/roads/splines.ts';
+import { computeRoadTileTopology, getCloverleafPaths, getRoadDeckHeightAt } from '../render3d/roads/splines.ts';
 import { buildRoadsChunk } from '../render3d/roads3d.ts';
 import { terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
 import {
@@ -434,22 +434,70 @@ describe('codebase review fixes — 3D traffic & metro overlay heights', () => {
     );
     expect(roadHeight(mesh, tiles, tiles[oy + 1][ox], ox + 0.5, oy + 1.5)).toBeCloseTo(gY + ROAD_LIFT_3D, 4);
 
-    // Built geometry emits cloverleaf ribbons and leaves outer grass corners & loop-eye pine pads clear
+    // Built geometry emits cloverleaf ribbons and leaves outer grass corners & all 4 loop-eye pine pads clear
     const geo = buildTrafficGeometry(tiles, mesh);
     expect(geo.tileCount).toBe(1);
     expect(geo.indices.length).toBeGreaterThan(0);
+    const cp = getCloverleafPaths(tiles[oy][ox], mesh, tiles);
+    const eyes = cp.loopEyes ?? [];
+    expect(eyes.length).toBe(4);
+    const clearR = (cp.loopEyeRadius ?? 0.12) - 0.01;
     let nearOuterCorner = 0;
     let nearPineEye = 0;
-    const eyeX = ox + 2 + 1.47;
-    const eyeZ = oy + 2 + 0.96;
     for (let i = 0; i < geo.positions.length; i += 3) {
       const vx = geo.positions[i];
       const vz = geo.positions[i + 2];
       if (Math.hypot(vx - (ox + 0.1), vz - (oy + 0.1)) < 0.12) nearOuterCorner++;
-      if (Math.hypot(vx - eyeX, vz - eyeZ) < 0.14) nearPineEye++;
+      for (const [eyeX, eyeZ] of eyes) {
+        if (Math.hypot(vx - eyeX, vz - eyeZ) < clearR) nearPineEye++;
+      }
     }
     expect(nearOuterCorner).toBe(0);
     expect(nearPineEye).toBe(0);
+  });
+
+  it('4x4 cloverleaf aligns cross-street, opens gore barriers, and keeps passing streets clear of frontage side-stubs', () => {
+    const tiles = makeTiles(1);
+    const ox = 64;
+    const oy = 47;
+    for (let dy = 0; dy < 4; dy++) {
+      for (let dx = 0; dx < 4; dx++) {
+        const t = tiles[oy + dy][ox + dx];
+        t.structure = 'highway_interchange';
+        t.multiTileOrigin = { x: ox, y: oy };
+        t.multiTileSize = { w: 4, h: 4 };
+        t.elevatedDeck = { kind: 'highway', interchangeId: oy * MAP_SIZE + ox, roadDir: 4 };
+      }
+    }
+    // East-west street approaching only on row oy + 1 (y = 48), with an apartment at (ox - 1, oy + 2)
+    tiles[48][62].structure = 'road';
+    tiles[48][63].structure = 'road';
+    tiles[49][63].structure = 'apartment';
+    tiles[48][68].structure = 'road';
+    tiles[49][68].structure = 'road';
+    // Perimeter ramp at (67, 51) climbing North into the interchange
+    tiles[51][67].structure = 'highway_ramp';
+    tiles[51][67].elevatedDeck = { kind: 'highway', isRamp: true, rampConnectDir: 0 };
+
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(tiles, 1);
+    const cp = getCloverleafPaths(tiles[oy][ox], mesh, tiles);
+    // Lower deck centres on y = 48.5 (row 48) rather than the 49.0 seam, and connects (68, 48) but NOT (68, 49)
+    expect(cp.centre.z).toBeCloseTo(48.5, 5);
+    expect(cp.slipConnectors.length).toBe(1);
+    expect((cp.upperOpenRight ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((cp.upperOpenLeft ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((computeRoadTileTopology(tiles, 68, 48).orthoMask & 8) !== 0).toBe(true);
+    expect((computeRoadTileTopology(tiles, 68, 49).orthoMask & 8) !== 0).toBe(false);
+
+    // Passing street alongside transit_depot stays a 2-arm straight road (no fake 3-way curb cut)
+    tiles[50][69].structure = 'road';
+    tiles[50][70].structure = 'road';
+    tiles[50][71].structure = 'road';
+    tiles[51][70].structure = 'transit_depot';
+    const passTopo = computeRoadTileTopology(tiles, 70, 50);
+    expect(passTopo.orthoMask).toBe(10);
+    expect(passTopo.armCount).toBe(2);
   });
 
   it('places metro dashed ribbons and stop roundels above relief-lifted natural hills (terrainSurfaceHeightAt)', () => {

@@ -43,6 +43,7 @@ import {
   MARGIN,
   P,
   RGB,
+  awning,
   bayStack,
   car,
   cargoCrates,
@@ -63,7 +64,6 @@ import {
   rgb,
   shade,
   steppedGable,
-  stripedAwning,
   tintCol,
   waterTank,
   weatherCol,
@@ -698,11 +698,16 @@ export function buildBauhausTerraceRow(lot: Lot): void {
           f.rbox(s, bu0 + 0.03, pv1 + 0.015, bu1 - 0.03, v1 - 0.028, ty, 0.008, wood);
           detail(f, () => {
             const py = ty + FLOOR_H * 0.78;
+            const postTop = py - 0.006;
+            const backV = pv1 + 0.03;
+            const frontV = v1 - 0.036;
             for (const pu of [bu0 + 0.038, bu1 - 0.038]) {
-              f.box(s, pu, ty + 0.008, v1 - 0.036, 0.009, py - (ty + 0.008), 0.009, wood);
+              f.box(s, pu, ty + 0.008, frontV, 0.009, postTop - (ty + 0.008), 0.009, wood);
+              f.box(s, pu, ty + 0.008, backV, 0.009, postTop - (ty + 0.008), 0.009, wood);
+              f.rbox(s, pu - 0.0045, backV - 0.0045, pu + 0.0045, frontV + 0.0045, postTop, 0.006, wood);
             }
             for (let b = 0; b < 3; b++) {
-              const bv = pv1 + 0.03 + (b / 2) * Math.max(0.04, v1 - 0.05 - (pv1 + 0.03));
+              const bv = backV + (b / 2) * Math.max(0.04, v1 - 0.05 - backV);
               f.rbox(s, bu0 + 0.032, bv - 0.004, bu1 - 0.032, bv + 0.004, py, 0.007, wood);
             }
             f.rbox(c.g, bu0 + 0.032, v1 - 0.03, bu1 - 0.032, v1 - 0.025, ty + 0.008, 0.024, rgb('#7ea4b8'));
@@ -1029,7 +1034,16 @@ export function buildBoscoTerraceApartment(lot: Lot): void {
   if (!c.boarded && cu1 - cu0 > 0.2 && cv1 - cv0 > 0.2) {
     f.rbox(s, cu0 + 0.03, cv0 + 0.03, cu1 - 0.03, cv1 - 0.03, cy + 0.002, 0.012, cedar, { top: green });
     detail(f, () => {
-      f.rbox(c.m, cu0 + 0.05, cv0 + 0.05, cu1 - 0.05, cv0 + Math.min(0.18, (cv1 - cv0) * 0.45), cy + 0.042, 0.006, P.steelDark);
+      const pu0 = cu0 + 0.05;
+      const pu1 = cu1 - 0.05;
+      const pv0 = cv0 + 0.05;
+      const pv1 = cv0 + Math.min(0.18, (cv1 - cv0) * 0.45);
+      for (const px of [pu0 + 0.006, pu1 - 0.006]) {
+        for (const pz of [pv0 + 0.006, pv1 - 0.006]) {
+          f.box(c.m, px, cy + 0.014, pz, 0.008, 0.028, 0.008, P.steelDark);
+        }
+      }
+      f.rbox(c.m, pu0, pv0, pu1, pv1, cy + 0.042, 0.006, P.steelDark);
       f.rbox(c.g, cu0 + 0.055, cv0 + 0.055, cu1 - 0.055, cv0 + Math.min(0.175, (cv1 - cv0) * 0.44), cy + 0.048, 0.006, rgb('#364552'));
     });
   }
@@ -1071,7 +1085,7 @@ export function buildCornerBodega(lot: Lot): void {
       wall: brick,
       trim,
       roof: wc(P.flatRoof[0]),
-      bayW: 0.14,
+      bayW: 0.18,
       shop: true,
       shopUnits: false,
       awning: null,
@@ -1083,12 +1097,19 @@ export function buildCornerBodega(lot: Lot): void {
     c.seed
   );
 
-  // Striped canvas awning across front + side return if corner lot
+  // Bold striped canvas awning across front + side return if corner lot (kept within vertex budget)
   const ay = Y0 + 0.04 + FLOOR_H * 0.8;
   if (!c.boarded) {
-    stripedAwning(f, 0, u0 + 0.02, u1 - 0.02, v1, ay, 0.052, awCol, P.white, 0.024);
-    if (corner === 1) stripedAwning(f, 1, v0 + 0.04, v1 - 0.02, u1, ay, 0.048, awCol, P.white, 0.024);
-    else if (corner === 3) stripedAwning(f, 3, v0 + 0.04, v1 - 0.02, u0, ay, 0.048, awCol, P.white, 0.024);
+    const boldStripedAwning = (side: number, t0: number, t1: number, edge: number, depth: number): void => {
+      const n = Math.max(3, Math.round((t1 - t0) / 0.09));
+      const sw = (t1 - t0) / n;
+      for (let i = 0; i < n; i++) {
+        awning(f, side, t0 + i * sw, t0 + (i + 1) * sw, edge, ay, depth, i % 2 === 0 ? awCol : P.white, 0.024);
+      }
+    };
+    boldStripedAwning(0, u0 + 0.02, u1 - 0.02, v1, 0.052);
+    if (corner === 1) boldStripedAwning(1, v0 + 0.04, v1 - 0.02, u1, 0.048);
+    else if (corner === 3) boldStripedAwning(3, v0 + 0.04, v1 - 0.02, u0, 0.048);
   }
 
   // Projecting glowing vertical corner "DELI / BODEGA" blade sign (core glow, distinct front plane from bracket)
@@ -1105,7 +1126,7 @@ export function buildCornerBodega(lot: Lot): void {
   // Sidewalk tilted fruit/flower display stands & upper wrought-iron fire escape (near-only)
   detail(f, () => {
     if (!c.boarded) {
-      const nBins = Math.max(2, Math.min(4, Math.round((u1 - u0) / 0.18)));
+      const nBins = Math.max(2, Math.min(3, Math.round((u1 - u0) / 0.22)));
       const binSpan = (u1 - u0) * 0.72;
       for (let i = 0; i < nBins; i++) {
         const bu = -binSpan / 2 + ((i + 0.5) / nBins) * binSpan;
@@ -1468,8 +1489,9 @@ export function buildCornerDepartmentStore(lot: Lot): void {
   const rV = v1 - inS - rR * 0.55;
   const drumH = FLOOR_H * 1.15;
   f.rbox(s, rU - rR * 1.05, rV - rR * 1.05, rU + rR * 1.05, rV + rR * 1.05, topY + 0.002, drumH, trim);
-  clockFace(f, rU, rV + rR * 1.05, 0, 1, topY + 0.002 + drumH * 0.52, rR * 0.56, c.on);
-  clockFace(f, rU + rotSide * rR * 1.05, rV, rotSide, 0, topY + 0.002 + drumH * 0.52, rR * 0.56, c.on);
+  const clockR = Math.min(rR * 0.56, drumH * 0.42);
+  clockFace(f, rU, rV + rR * 1.05, 0, 1, topY + 0.002 + drumH * 0.52, clockR, c.on);
+  clockFace(f, rU + rotSide * rR * 1.05, rV, rotSide, 0, topY + 0.002 + drumH * 0.52, clockR, c.on);
   domeOnDrum(f, rU, rV, topY + 0.002 + drumH, rR * 0.92, 0.035, trim, verdigris, false, c.lit);
 
   // Brass corner marquee & rooftop skylight
@@ -1626,7 +1648,7 @@ export function buildServiceGarage(lot: Lot): void {
     }
     // Pump island curb
     f.rbox(s, -cw * 0.42, (cv0 + cv1) / 2 - 0.028, cw * 0.42, (cv0 + cv1) / 2 + 0.028, Y0, 0.012, wc(P.concrete[1]));
-    f.rbox(s, -cw / 2, cv0, cw / 2, cv1, canY, 0.028, enamel, { top: wc(P.flatRoof[1]) });
+    f.box(s, 0, canY, (cv0 + cv1) / 2, cw, 0.028, cv1 - cv0, enamel, { noBottom: false, top: wc(P.flatRoof[1]) });
     coreGlowFace(c, 0, cv1, 0, 1, -cw * 0.46, cw * 0.46, canY + 0.006, canY + 0.022, stripe, stripe, 0.004, 0.95);
 
     // Tall roadside lollipop petrol/service sign

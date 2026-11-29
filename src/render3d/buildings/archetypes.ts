@@ -62,6 +62,7 @@ import {
   decoCrown,
   gardenPool,
   lawn,
+  emitFrontageProp,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
 
@@ -75,6 +76,7 @@ const CW_BOT = rgb('#5f7d8c');
 const CW_FIN = rgb('#d9dfe3');
 const CW_STEEL = rgb('#4b545c');
 const DARK_GLASS = rgb('#2e3a44');
+
 
 /** One curtain-wall volume: spandrel core, near-full-height glass panes, metal fins. Returns top y. */
 function curtainVolume(
@@ -192,10 +194,18 @@ export function buildGlassOffice(lot: Lot): void {
     const um = u0 + (u1 - u0) * (0.52 + r(416) * 0.1);
     const vm = v0 + (v1 - v0) * 0.45;
     const backFl = Math.max(3, Math.round(tFl * 0.62));
-    curtainVolume(lot, um - 0.002, v0, u1, vm, y1, backFl, shade(DARK_GLASS, 1.7), seed + 31, [1, 2], boarded, false);
+    const backTop1 = curtainVolume(lot, um - 0.002, v0, u1, vm, y1, backFl, shade(DARK_GLASS, 1.7), seed + 31, [1, 2], boarded, false);
     // dark block's street and inner faces where they are visible above / beside the tall block
     topY = curtainVolume(lot, u0, vm, u1, v1, y1, tFl, tint, seed, [0, 1, 3, 2], boarded, true);
-    curtainVolume(lot, u0, v0, um - 0.002, vm, y1, Math.max(3, backFl - 2), shade(DARK_GLASS, 1.9), seed + 47, [2, 3], boarded, false);
+    const backTop2 = curtainVolume(lot, u0, v0, um - 0.002, vm, y1, Math.max(3, backFl - 2), shade(DARK_GLASS, 1.9), seed + 47, [2, 3], boarded, false);
+    if (!boarded) {
+      roofClutter(f, um - 0.002, v0, u1, vm, backTop1, seed + 33, {
+        wall: P.concrete[1], lit, boarded, era: lot.era, style: lot.style, use: 'office', floors: backFl, green: r(418) < 0.35,
+      });
+      roofClutter(f, u0, v0, um - 0.002, vm, backTop2, seed + 49, {
+        wall: P.concrete[1], lit, boarded, era: lot.era, style: lot.style, use: 'office', floors: Math.max(3, backFl - 2),
+      });
+    }
     crownRect = [u0, vm, u1, v1];
   } else {
     // Notched L-plan: a full-height corner recess with a sky garden on the setback
@@ -215,7 +225,7 @@ export function buildGlassOffice(lot: Lot): void {
   // mechanical penthouse + roof clutter on the tall block
   const [a0, b0, a1, b1] = crownRect;
   parapet(f, a0, b0, a1, b1, topY, 0.022, 0.01, CW_FIN);
-  if (!boarded) roofClutter(f, a0, b0, a1, b1, topY, seed + 5, { wall: P.concrete[1] });
+  if (!boarded) roofClutter(f, a0, b0, a1, b1, topY, seed + 5, { wall: P.concrete[1], lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
   if (lit > 0 && floors >= 12) beacon(f, (a0 + a1) / 2, (b0 + b1) / 2, topY, 0.12);
 }
 
@@ -758,6 +768,14 @@ export function buildParisianBlock(lot: Lot): void {
   if (!boarded) {
     balconyRow(f, u0 + 0.008, u1 - 0.008, v1, fy(1), 0.024, trim, P.steelDark, true);
     if (floors >= 4) balconyRow(f, u0 + 0.008, u1 - 0.008, v1, fy(floors - 1), 0.024, trim, P.steelDark, true);
+    if (corner >= 0 && v1 - v0 > 0.5) {
+      const sEdge = corner === 1 ? u1 : u0;
+      balconyRow(f, v0 + 0.03, v1 - 0.12, sEdge, fy(1), 0.024, trim, P.steelDark, true, corner as 1 | 3);
+      if (floors >= 4) balconyRow(f, v0 + 0.03, v1 - 0.12, sEdge, fy(floors - 1), 0.024, trim, P.steelDark, true, corner as 1 | 3);
+    }
+    const fv = hv - 0.036;
+    emitFrontageProp(f, -hu + 0.16, fv, 0.008, r(1905) < 0.55 ? 'cafe' : 'planter', wc(P.wood));
+    emitFrontageProp(f, hu - 0.18, fv, 0.008, r(1906) < 0.5 ? 'rack' : 'planter', wc(P.wood));
   }
   mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.09, zinc, lit, seed);
   // paired party-wall chimney stacks on the mansard top
@@ -811,6 +829,10 @@ export function buildMixedUse(lot: Lot): void {
     const bc = corner === 1 ? u0 + (u1 - u0) * 0.33 : corner === 3 ? u1 - (u1 - u0) * 0.33 : 0;
     bayStack(f, bc, v1, 0.008 + gH + 0.01, floors - 1, (topY - 0.03 - (0.008 + gH + 0.01)) / (floors - 1), 0.15, 0.03, shade(wall, 0.97), trim, oldTown ? roofTile : wc(P.slate), lit, seed);
   }
+  if (!boarded && !oldTown && corner >= 0 && v1 - v0 > 0.5) {
+    const sEdge = corner === 1 ? u1 : u0;
+    balconyRow(f, v0 + 0.04, v1 - 0.11, sEdge, 0.008 + gH, 0.024, shade(trim, 0.96), P.steelDark, true, corner as 1 | 3);
+  }
   if (roofKind === 'mansard') {
     mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.075, wc(P.slate), lit, seed);
   } else if (roofKind === 'hip') {
@@ -818,14 +840,19 @@ export function buildMixedUse(lot: Lot): void {
       kind: 'hip', overhang: oldTown ? 0.03 : 0.02, trim, dormers: oldTown ? 0 : 2, lit, seed, chimney: { u: u0 + 0.08, v: v0 + 0.08, col: wc(P.bricks[0]) },
     });
   } else if (!boarded) {
-    roofDeck(f, u0 + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, topY, seed);
+    roofDeck(f, u0 + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, topY, seed, { lit, boarded });
   }
   if (corner >= 0 && !oldTown) {
     const cu = corner === 1 ? u1 - 0.01 : u0 + 0.01;
     const y0t = 0.008 + gH;
     cornerTurret(f, cu, v1 - 0.01, y0t, topY + (roofKind === 'hip' ? 0.05 : 0.02) - y0t, tw, wall, trim, wc(r(1918) < 0.5 ? P.copper : P.slate), lit, seed, true);
   }
-  if (!boarded) lampPost(f, corner === 1 ? -hu + 0.08 : hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
+  if (!boarded) {
+    lampPost(f, corner === 1 ? -hu + 0.08 : hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
+    const pu = corner === 1 ? hu - 0.18 : -hu + 0.18;
+    const fv = oldTown ? hv - 0.038 : hv - 0.036;
+    emitFrontageProp(f, pu, fv, 0.008, r(1919) < 0.45 ? 'cafe' : r(1919) < 0.78 ? 'planter' : 'rack', wc(P.wood));
+  }
   void s;
 }
 
@@ -890,8 +917,12 @@ export function buildMidRiseOffice(lot: Lot): void {
   const pu0 = u0 + (u1 - u0) * 0.3, pu1 = u1 - 0.06, pv0 = v0 + 0.06, pv1 = v0 + (v1 - v0) * 0.55;
   f.rbox(s, pu0, pv0, pu1, pv1, topY, 0.065, wc(P.concrete[1]), { top: P.flatRoof[2] });
   detail(f, () => f.face(f.b.m, (pu0 + pu1) / 2, pv1, 0, 1, -(pu1 - pu0) / 2 + 0.01, (pu1 - pu0) / 2 - 0.01, topY + 0.012, topY + 0.05, P.steelDark, 0, 0.002));
-  if (!boarded && r(1924) < 0.6) roofGarden(f, u0 + 0.03, pv1 + 0.02, u1 - 0.03, v1 - 0.03, topY, seed);
-  if (!boarded) lampPost(f, hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
+  if (!boarded) {
+    if (r(1924) < 0.6) roofGarden(f, u0 + 0.03, pv1 + 0.02, u1 - 0.03, v1 - 0.03, topY, seed, { lit, boarded });
+    else roofClutter(f, u0 + 0.03, pv1 + 0.02, u1 - 0.03, v1 - 0.03, topY, seed + 7, { wall: spand, lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
+    lampPost(f, hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
+    emitFrontageProp(f, -hu + 0.16, hv - 0.036, 0.008, r(1925) < 0.55 ? 'planter' : 'rack', wc(P.limestone[1]));
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -939,7 +970,7 @@ export function buildPodiumTower(lot: Lot): void {
     prev = [a0, b0, a1, b1];
     y = top;
   }
-  if (!boarded) roofClutter(f, prev[0], prev[1], prev[2], prev[3], y, seed + 5, { wall: P.concrete[1] });
+  if (!boarded) roofClutter(f, prev[0], prev[1], prev[2], prev[3], y, seed + 5, { wall: P.concrete[1], lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
   if (lit > 0 && floors >= 12) beacon(f, (prev[0] + prev[2]) / 2, (prev[1] + prev[3]) / 2, y, 0.12);
 }
 
@@ -980,6 +1011,7 @@ export function buildShopRow(lot: Lot): void {
       wall, trim, roof: wc(pick(P.flatRoof, hb(1947))), bayW: 0.1, lit, boarded, blind,
       shop: true, shopUnits: true, awning: sideShop ? wc(pick(AWNINGS_X, hb(1948))) : null, awningSides: sideShop ? [corner] : [],
       cornice: true, parapet: roofKind !== 'gable', clutter: roofKind === 'flat',
+      era: lot.era, style: lot.style, use: 'commercial',
     }, lot.tx * 137 + lot.ty * 5 + i * 7);
     if (roofKind === 'gable') {
       pitchedRoof(f, bu0, v0, bu1, v1, topY, 0.1, wc(pick(P.roofTiles, hb(1949))), {
@@ -987,6 +1019,10 @@ export function buildShopRow(lot: Lot): void {
       });
     } else if (roofKind === 'mansard') {
       mansard(f, bu0 + 0.005, v0 + 0.005, bu1 - 0.005, v1 - 0.005, topY + 0.016, 0.065, wc(P.slate), lit, lot.tx + i);
+    }
+    if (!boarded && bu1 - bu0 > 0.22) {
+      const kinds = ['cafe', 'planter', 'rack', 'kiosk'] as const;
+      emitFrontageProp(f, (bu0 + bu1) / 2, hv - 0.036, 0.008, kinds[Math.floor(hb(1950) * 4) % 4], wc(P.wood));
     }
   }
 }
@@ -1028,7 +1064,7 @@ export function buildCornerCafe(lot: Lot): void {
   }
   const fl = 1 + (lot.level >= 2 ? 1 : 0);
   const hip = r(1954) < 0.5;
-  const top = windowedBlock(f, u0, v0, u1, v1, y1, fl, { wall: upper, trim, roof: wc(P.flatRoof[0]), bayW: 0.13, lit, boarded, entrance: false, cornice: !hip, parapet: !hip, clutter: !hip }, seed + 3);
+  const top = windowedBlock(f, u0, v0, u1, v1, y1, fl, { wall: upper, trim, roof: wc(P.flatRoof[0]), bayW: 0.13, lit, boarded, entrance: false, cornice: !hip, parapet: !hip, clutter: !hip, era: lot.era, style: lot.style, use: 'commercial' }, seed + 3);
   if (hip) pitchedRoof(f, u0, v0, u1, v1, top, 0.09, wc(pick(P.roofTiles, r(1955))), { kind: 'hip', overhang: 0.02, trim, dormers: 1, lit, seed, chimney: { u: u0 + 0.07, v: v0 + 0.07, col: wc(P.bricks[0]) } });
   if (boarded) return;
   const ay = 0.008 + 0.04 + FLOOR_H * 0.75 + 0.012;
@@ -1130,7 +1166,10 @@ export function buildStreamlineOffice(lot: Lot): void {
   f.rbox(s, pu0, v0 + 0.06, pu1, v0 + 0.06 + (vc - v0) * 0.5, y0 + H, 0.06, wall, { top: roofCol });
   detail(f, () => {
     f.rbox(s, pu0 + 0.01, v0 + 0.06 + (vc - v0) * 0.5, pu1 - 0.01, v0 + 0.065 + (vc - v0) * 0.5, y0 + H + 0.015, 0.006, accent);
-    if (!boarded) lampPost(f, sg > 0 ? -hu + 0.06 : hu - 0.06, hv - 0.03, 0.008, 0.085, lit > 0);
+    if (!boarded) {
+      lampPost(f, sg > 0 ? -hu + 0.06 : hu - 0.06, hv - 0.03, 0.008, 0.085, lit > 0);
+      emitFrontageProp(f, sg > 0 ? 0.05 : -0.05, hv - 0.032, 0.008, r(1965) < 0.5 ? 'planter' : 'rack', accent);
+    }
   });
 }
 
@@ -1194,8 +1233,9 @@ export function buildFinOffice(lot: Lot): void {
   f.rbox(s, t0, s0, t1, s1, top, FLOOR_H, rgb('#2e3a44'), { top: wc(P.flatRoof[2]) });
   windowsAround(f, t0, s0, t1, s1, [top + 0.01], seed + 11, { bays: Math.max(3, Math.round((t1 - t0) / 0.07)), wFrac: 0.92, winH: FLOOR_H * 0.82, lit, glass: true, office: true, col: glass });
   if (!boarded) {
-    roofGarden(f, u0 + 0.03, s1 + 0.02, u1 - 0.03, v1 - 0.03, top, seed);
-    roofClutter(f, t0, s0, t1, s1, top + FLOOR_H, seed + 5, { wall: P.concrete[1] });
+    roofGarden(f, u0 + 0.03, s1 + 0.02, u1 - 0.03, v1 - 0.03, top, seed, { lit, boarded });
+    roofClutter(f, t0, s0, t1, s1, top + FLOOR_H, seed + 5, { wall: P.concrete[1], lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
+    emitFrontageProp(f, -hu + 0.16, hv - 0.036, 0.008, r(1975) < 0.5 ? 'planter' : 'bench', stone);
   }
 }
 
@@ -1307,7 +1347,7 @@ export function buildModernistVilla(lot: Lot): void {
   const sr = Math.min(0.09, D * 0.28);
   const su = flip ? u1 - sr - 0.03 : u0 + sr + 0.03;
   f.cyl(s, su, top, v0 + sr + 0.03, sr, 0.07, white, 10, sr, shade(white, 0.92));
-  if (!boarded) roofDeck(f, flip ? u0 + 0.03 : su + sr + 0.03, v0 + 0.04, flip ? su - sr - 0.03 : u1 - 0.03, v1 - 0.04, top, seed);
+  if (!boarded) roofDeck(f, flip ? u0 + 0.03 : su + sr + 0.03, v0 + 0.04, flip ? su - sr - 0.03 : u1 - 0.03, v1 - 0.04, top, seed, { lit, boarded });
   // external ramp / stair to the roof on the side (a slim slab rising along the wall)
   detail(f, () => {
     const ru = flip ? u0 - 0.025 : u1 + 0.025;
@@ -1438,11 +1478,12 @@ function buildStripMallFacing(lot: Lot): void {
   const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, 1, {
     wall, trim: shade(wall, 1.06), roof: wc(P.flatRoof[2]), bayW: 0.12, lit, boarded,
     shop: true, shopUnits: true, awning: null, cornice: false, parapet: true, clutter: true,
+    era: lot.era, style: lot.style, use: 'commercial',
   }, seed);
   // raised sign parapet (false front) over the canopy, then the canopy slab on posts
   f.rbox(s, u0 + 0.004, v1 - 0.01, u1 - 0.004, v1 + 0.012, topY, 0.03, band, { top: shade(band, 0.9) });
   const cy = 0.008 + FLOOR_H * 1.2;
-  f.rbox(s, u0, v1, u1, v1 + 0.07, cy, 0.012, shade(wall, 0.9), { top: wc(P.flatRoof[1]) });
+  f.rbox(s, u0, v1 + 0.004, u1, v1 + 0.07, cy, 0.012, shade(wall, 0.9), { top: wc(P.flatRoof[1]) });
   detail(f, () => {
     const n = Math.max(3, Math.round((u1 - u0) / 0.16));
     for (let i = 0; i <= n; i++) f.box(s, u0 + 0.008 + (i / n) * (u1 - u0 - 0.016), 0.008, v1 + 0.064, 0.009, cy - 0.008, 0.009, P.white);
@@ -1511,11 +1552,12 @@ export function buildMarketHall(lot: Lot): void {
   const ys = y0 + wallH;
   const rise = Math.min(R * 0.85, 0.24);
   // glazed barrel vault (glass batch) with iron ribs (core every other one, rest near-only)
-  f.barrelV(f.b.g, u0 + 0.004, u1 - 0.004, v0, v1 - 0.03, ys, rise, glassCol, 12);
-  const nRib = Math.max(3, Math.round((v1 - v0) / 0.08));
+  f.barrelV(f.b.g, u0 + 0.004, u1 - 0.004, v0, v1 - 0.03, ys, rise, glassCol, 8);
+  const ribRise = rise * ((R + 0.002) / (R - 0.004));
+  const nRib = Math.max(3, Math.round((v1 - v0) / 0.18));
   for (let i = 0; i <= nRib; i++) {
     const rv = v0 + 0.006 + (i / nRib) * (v1 - 0.03 - v0 - 0.012);
-    const rib = (): void => f.barrelV(s, u0 + 0.001, u1 - 0.001, rv - 0.004, rv + 0.004, ys, rise + 0.004, iron, 12);
+    const rib = (): void => f.barrelV(s, u0 - 0.002, u1 + 0.002, rv - 0.004, rv + 0.004, ys + 0.004, ribRise, iron, 8);
     if (i % 2 === 0) rib();
     else detail(f, rib);
   }
@@ -1623,7 +1665,11 @@ export function buildArtDecoOffice(lot: Lot): void {
       f.face(s, (u0 + u1) / 2, v1, 0, 1, t - 0.008, t + 0.008, 0.008 + FLOOR_H * 1.5 + 0.004, 0.008 + FLOOR_H * 1.5 + 0.014, span, 0, 0.004);
     }
   });
-  if (!boarded) lampPost(f, hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
+  if (!boarded) {
+    lampPost(f, hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
+    const pu = um > 0 ? -hu + 0.14 : hu - 0.20;
+    emitFrontageProp(f, pu, hv - 0.036, 0.008, r(2054) < 0.5 ? 'planter' : 'kiosk', stone);
+  }
 }
 const BRONZE_DECO = rgb('#8a6a3a');
 
@@ -1694,8 +1740,11 @@ export function buildBrutalistOffice(lot: Lot): void {
   f.rbox(s, -hu + 0.035, cv - 0.045, U0 + 0.03, cv + 0.045, y0, y - y0 + ch, shade(conc, 0.92), { top: shade(conc, 1.02) });
   f.rbox(s, U1 - 0.03, cv - 0.045, hu - 0.035, cv + 0.045, y0, y - y0 + ch * 0.7, shade(conc, 0.92), { top: shade(conc, 1.02) });
   parapet(f, last[0], last[1], last[2], last[3], y, 0.02, 0.014, shade(conc, 1.04));
-  if (!boarded) roofClutter(f, last[0] + 0.08, last[1] + 0.06, last[2] - 0.08, last[3] - 0.04, y, seed + 9, { wall: conc });
-  if (!boarded) lampPost(f, hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
+  if (!boarded) {
+    roofClutter(f, last[0] + 0.08, last[1] + 0.06, last[2] - 0.08, last[3] - 0.04, y, seed + 9, { wall: conc, lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
+    lampPost(f, hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
+    emitFrontageProp(f, -hu + 0.16, hv - 0.036, 0.008, r(2063) < 0.5 ? 'planter' : 'bench', conc);
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1738,13 +1787,18 @@ export function buildChicagoOffice(lot: Lot): void {
   const atticTop = windowedBlock(f, u0, v0, u1, v1, shaftTop, 1, {
     wall: brick, trim: stone, roof: wc(P.flatRoof[2]), bayW: 0.08, wFrac: 0.45, winH: FLOOR_H * 0.45, lit, boarded, blind, office: true, cornice: false, parapet: false, clutter: false, entrance: false,
   }, seed + 5);
-  // oriel bays through the shaft
+  // oriel bays through the shaft (plus optional side-street oriel bay on corners)
   if (!boarded && u1 - u0 > 0.5) {
     const ow = Math.min(0.14, (u1 - u0) * 0.2);
     for (const t of [0.27, 0.73]) {
       const oc = u0 + (u1 - u0) * t;
       bayStack(f, oc, v1, baseTop + 0.01, shaftFl, (shaftTop - baseTop - 0.02) / shaftFl, ow, 0.03, shade(brick, 0.96), stone, wc(P.copper), lit, seed + Math.round(t * 10));
     }
+  }
+  if (!boarded && corner >= 0 && v1 - v0 > 0.5 && r(2076) < 0.55) {
+    const sEdge = corner === 1 ? u1 : u0;
+    const owS = Math.min(0.14, (v1 - v0) * 0.28);
+    bayStack(f, (v0 + v1) / 2, sEdge, baseTop + 0.01, shaftFl, (shaftTop - baseTop - 0.02) / shaftFl, owS, 0.028, shade(brick, 0.96), stone, wc(P.copper), lit, seed + 29, corner as 1 | 3);
   }
   // heavy bracketed cornice
   f.rbox(s, u0 - 0.03, v0 - 0.03, u1 + 0.03, v1 + 0.03, atticTop, 0.022, stone, { top: wc(P.flatRoof[0]) });
@@ -1756,7 +1810,9 @@ export function buildChicagoOffice(lot: Lot): void {
   parapet(f, u0, v0, u1, v1, top, 0.014, 0.01, shade(brick, 0.9));
   if (!boarded) {
     waterTank(f, u0 + (u1 - u0) * 0.7, v0 + 0.12, top);
-    roofClutter(f, u0 + 0.04, v0 + 0.04, u0 + (u1 - u0) * 0.5, v1 - 0.1, top, seed + 7, { tank: false, wall: brick });
+    roofClutter(f, u0 + 0.04, v0 + 0.04, u0 + (u1 - u0) * 0.5, v1 - 0.1, top, seed + 7, { tank: false, wall: brick, lit, boarded, era: lot.era, style: lot.style, use: 'office', floors });
+    emitFrontageProp(f, -hu + 0.14, hv - 0.036, 0.008, 'planter', stone);
+    emitFrontageProp(f, hu - 0.14, hv - 0.036, 0.008, r(2077) < 0.5 ? 'kiosk' : 'rack', stone);
   }
   // ghost sign: faded painted panel high on the blind party wall
   if (ghostSide >= 0) {

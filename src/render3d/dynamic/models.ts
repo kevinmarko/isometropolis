@@ -317,7 +317,7 @@ function buildSedan(isTaxi: boolean): THREE.BufferGeometry {
     b.box(0, 0.021, 0, W + 0.002, 0.004, L * 0.45, CHASSIS);
     b.box(0, 0.053, -0.002, 0.022, 0.008, 0.014, TAXI_SIGN, { e: 2.4 });
   }
-  addHeadAndTailLights(b, W, L * 0.5 + 0.002, -L * 0.5 - 0.002, 0.018, 1.7, 1.5);
+  addHeadAndTailLights(b, W, L * 0.5 + 0.002, -L * 0.5 - 0.002, 0.018, 2.1, 1.8);
   return b.toGeometry();
 }
 

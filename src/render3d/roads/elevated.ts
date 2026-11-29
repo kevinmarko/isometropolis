@@ -80,8 +80,16 @@ export type Prof = [number, number];
 /**
  * Mitred frames along a 3D polyline. `bankK` > 0 tilts the deck into curves (inner edge
  * lower) proportionally to curvature, clamped to `maxBank` (slope).
+ * Optional `startTan` / `endTan` pin exact horizontal endpoint tangents `[dx, dz]` so curved
+ * segments meet straight abutting tiles with zero normal/miter kink.
  */
-export function buildDeckFrames(pts: V3[], bankK = 0, maxBank = 0.12): DeckFrame[] {
+export function buildDeckFrames(
+  pts: V3[],
+  bankK = 0,
+  maxBank = 0.12,
+  startTan?: [number, number],
+  endTan?: [number, number]
+): DeckFrame[] {
   const clean: V3[] = [];
   for (const p of pts) {
     const q = clean[clean.length - 1];
@@ -97,6 +105,13 @@ export function buildDeckFrames(pts: V3[], bankK = 0, maxBank = 0.12): DeckFrame
     const c = clean[Math.min(n - 1, i + 1)];
     let dx = c[0] - a[0];
     let dz = c[2] - a[2];
+    if (i === 0 && startTan) {
+      dx = startTan[0];
+      dz = startTan[1];
+    } else if (i === n - 1 && endTan) {
+      dx = endTan[0];
+      dz = endTan[1];
+    }
     const l = Math.hypot(dx, dz) || 1;
     dx /= l;
     dz /= l;
@@ -124,12 +139,17 @@ function fp(f: DeckFrame, o: number, y: number): V3 {
 }
 
 function lerpFrame(a: DeckFrame, b: DeckFrame, u: number): DeckFrame {
+  let nx = a.nx + (b.nx - a.nx) * u;
+  let nz = a.nz + (b.nz - a.nz) * u;
+  const nl = Math.hypot(nx, nz) || 1;
+  nx /= nl;
+  nz /= nl;
   return {
     x: a.x + (b.x - a.x) * u,
     y: a.y + (b.y - a.y) * u,
     z: a.z + (b.z - a.z) * u,
-    nx: a.nx + (b.nx - a.nx) * u,
-    nz: a.nz + (b.nz - a.nz) * u,
+    nx,
+    nz,
     bank: a.bank + (b.bank - a.bank) * u,
   };
 }
@@ -248,106 +268,296 @@ export interface DeckStyle {
   capEnd: boolean;
   /** Dash phase offset (world units) for continuity across tiles. */
   dashPhase?: number;
+  /** Normalized [u0, u1] intervals along F where right (+hw) barrier opens for ramp/loop merges. */
+  openRight?: Array<[number, number]>;
+  /** Normalized [u0, u1] intervals along F where left (-hw) barrier opens for ramp/loop merges. */
+  openLeft?: Array<[number, number]>;
+  /** Normalized [0, taperStartBarrier] fraction tapering barrier height & slab depth from 0 at start. */
+  taperStartBarrier?: number;
+  /** Normalized [1 - taperEndBarrier, 1] fraction tapering barrier height down to 0 at end. */
+  taperEndBarrier?: number;
+  /** Optional ending deck width at u = 1 for smooth merge tapers. */
+  endWidth?: number;
 }
 
 const BARRIER_TW = 0.024;
 
+function mergeIntervals(raw?: Array<[number, number]>): Array<[number, number]> {
+  if (!raw || raw.length === 0) return [];
+  const valid: Array<[number, number]> = [];
+  for (const [a, b] of raw) {
+    const lo = Math.max(0, Math.min(1, Math.min(a, b)));
+    const hi = Math.max(0, Math.min(1, Math.max(a, b)));
+    if (hi - lo > 1e-3) valid.push([lo, hi]);
+  }
+  valid.sort((p, q) => p[0] - q[0]);
+  const out: Array<[number, number]> = [];
+  for (const iv of valid) {
+    const prev = out[out.length - 1];
+    if (prev && iv[0] <= prev[1] + 0.008) prev[1] = Math.max(prev[1], iv[1]);
+    else out.push([iv[0], iv[1]]);
+  }
+  return out;
+}
+
+function inIntervals(u: number, ivs: ReadonlyArray<[number, number]>): boolean {
+  for (const [lo, hi] of ivs) {
+    if (u >= lo - 1e-5 && u <= hi + 1e-5) return true;
+  }
+  return false;
+}
+
 /**
  * Concrete box-girder deck with jersey barriers on both edges. Solid parts go to `solid`,
- * the running surface + lane paint to `ground`.
+ * the running surface + lane paint to `ground`. Supports gore merge openings (`openRight` / `openLeft`)
+ * and smooth ramp entrance/exit barrier tapers.
  */
 export function emitHighwayDeck(gSolid: GeoBatch, gGround: GeoBatch, F: DeckFrame[], s: DeckStyle): void {
   if (F.length < 2) return;
-  const hw = s.width * 0.5;
-  const D = s.depth;
-  const H = s.barrierH;
+  const openR = mergeIntervals(s.openRight);
+  const openL = mergeIntervals(s.openLeft);
   const tw = BARRIER_TW;
-  const prof: Prof[] = [
-    [-hw, -D],
-    [hw, -D],
-    [hw, 0],
-    [hw, H],
-    [hw - tw, H],
-    [hw - 0.035, H * 0.32],
-    [hw - 0.055, 0],
-    [-hw + 0.055, 0],
-    [-hw + 0.035, H * 0.32],
-    [-hw + tw, H],
-    [-hw, H],
-    [-hw, 0],
-  ];
-  emitProfile(gSolid, F, prof, [
-    C.soffit, // bottom
-    C.fascia, // right fascia
-    C.barrier, // right barrier outer
-    C.barrierCap, // right barrier top
-    C.barrier, // right barrier inner upper
-    C.barrierShade, // right barrier inner toe
-    null, // running surface (ground batch)
-    C.barrierShade,
-    C.barrier,
-    C.barrierCap,
-    C.barrier,
-    C.fascia,
-  ]);
-  emitProfileEdge(gGround, F, [hw - 0.055, 0], [-hw + 0.055, 0], s.asphalt);
 
-  if (s.median) {
-    const med: Prof[] = [
-      [0.05, 0],
-      [0.03, H * 0.3],
-      [0.014, H * 0.95],
-      [-0.014, H * 0.95],
-      [-0.03, H * 0.3],
-      [-0.05, 0],
+  // Parameterize F by cumulative horizontal arc length u in [0, 1] and split at barrier gap boundaries
+  const cum: number[] = [0];
+  for (let i = 1; i < F.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(F[i].x - F[i - 1].x, F[i].z - F[i - 1].z));
+  }
+  const totalLen = cum[cum.length - 1];
+  const baseU: number[] = cum.map((c, idx) => (totalLen > 1e-6 ? c / totalLen : idx / (F.length - 1)));
+  const frameAtU = (u: number): DeckFrame => {
+    if (u <= 0) return F[0];
+    if (u >= 1) return F[F.length - 1];
+    let i = 0;
+    while (i < F.length - 2 && baseU[i + 1] < u) i++;
+    const du = baseU[i + 1] - baseU[i];
+    return lerpFrame(F[i], F[i + 1], du > 1e-8 ? Math.max(0, Math.min(1, (u - baseU[i]) / du)) : 0);
+  };
+
+  const splitSet: number[] = [...baseU];
+  for (const [lo, hi] of [...openR, ...openL]) {
+    if (lo > 1e-4 && lo < 1 - 1e-4) splitSet.push(lo);
+    if (hi > 1e-4 && hi < 1 - 1e-4) splitSet.push(hi);
+  }
+  if (s.taperStartBarrier && s.taperStartBarrier > 1e-3 && s.taperStartBarrier < 1 - 1e-3) {
+    splitSet.push(s.taperStartBarrier);
+  }
+  if (s.taperEndBarrier && s.taperEndBarrier > 1e-3 && s.taperEndBarrier < 1 - 1e-3) {
+    splitSet.push(1 - s.taperEndBarrier);
+  }
+  splitSet.sort((a, b) => a - b);
+  const U: number[] = [];
+  for (const u of splitSet) {
+    if (U.length === 0 || u - U[U.length - 1] > 1e-4) U.push(u);
+  }
+  if (U.length < 2) return;
+  const FR: DeckFrame[] = U.map(frameAtU);
+
+  const wEnd = s.endWidth ?? s.width;
+  const hwAt = (u: number): number => 0.5 * (s.width + (wEnd - s.width) * u);
+  const dAt = (u: number): number => {
+    let sc = 1;
+    if (s.taperStartBarrier && s.taperStartBarrier > 1e-4 && u < s.taperStartBarrier) {
+      sc = Math.min(sc, 0.12 + 0.88 * (u / s.taperStartBarrier));
+    }
+    if (s.taperEndBarrier && s.taperEndBarrier > 1e-4 && u > 1 - s.taperEndBarrier) {
+      sc = Math.min(sc, 0.14 + 0.86 * ((1 - u) / s.taperEndBarrier));
+    }
+    return s.depth * sc;
+  };
+  const hAt = (u: number): number => {
+    let sc = 1;
+    if (s.taperStartBarrier && s.taperStartBarrier > 1e-4 && u < s.taperStartBarrier) {
+      sc = Math.min(sc, u / s.taperStartBarrier);
+    }
+    if (s.taperEndBarrier && s.taperEndBarrier > 1e-4 && u > 1 - s.taperEndBarrier) {
+      sc = Math.min(sc, (1 - u) / s.taperEndBarrier);
+    }
+    return s.barrierH * Math.max(0.06, sc);
+  };
+
+  const m = FR.length;
+  const segROpen: boolean[] = [];
+  const segLOpen: boolean[] = [];
+  for (let i = 0; i < m - 1; i++) {
+    const uMid = (U[i] + U[i + 1]) * 0.5;
+    const rO = inIntervals(uMid, openR);
+    const lO = inIntervals(uMid, openL);
+    segROpen.push(rO);
+    segLOpen.push(lO);
+
+    const f0 = FR[i];
+    const f1 = FR[i + 1];
+    const hw0 = hwAt(U[i]);
+    const hw1 = hwAt(U[i + 1]);
+    const D0 = dAt(U[i]);
+    const D1 = dAt(U[i + 1]);
+    const H0 = hAt(U[i]);
+    const H1 = hAt(U[i + 1]);
+
+    // Continuous box-girder soffit and side fascias
+    gSolid.quad(fp(f0, -hw0, -D0), fp(f1, -hw1, -D1), fp(f1, hw1, -D1), fp(f0, hw0, -D0), C.soffit);
+    gSolid.quad(fp(f0, hw0, -D0), fp(f1, hw1, -D1), fp(f1, hw1, 0), fp(f0, hw0, 0), C.fascia);
+    gSolid.quad(fp(f0, -hw0, 0), fp(f1, -hw1, 0), fp(f1, -hw1, -D1), fp(f0, -hw0, -D0), C.fascia);
+
+    // Asphalt extends flush to deck edge wherever barrier is open or tapered flat
+    const rBar0 = !rO && (H0 > 1e-4 || H1 > 1e-4);
+    const lBar0 = !lO && (H0 > 1e-4 || H1 > 1e-4);
+    const rAsph0 = rBar0 ? hw0 - 0.055 : hw0;
+    const rAsph1 = rBar0 ? hw1 - 0.055 : hw1;
+    const lAsph0 = lBar0 ? -hw0 + 0.055 : -hw0;
+    const lAsph1 = lBar0 ? -hw1 + 0.055 : -hw1;
+    gGround.quad(fp(f0, rAsph0, 0), fp(f1, rAsph1, 0), fp(f1, lAsph1, 0), fp(f0, lAsph0, 0), s.asphalt);
+
+    if (rBar0) {
+      gSolid.quad(fp(f0, hw0, 0), fp(f1, hw1, 0), fp(f1, hw1, H1), fp(f0, hw0, H0), C.barrier);
+      gSolid.quad(fp(f0, hw0, H0), fp(f1, hw1, H1), fp(f1, hw1 - tw, H1), fp(f0, hw0 - tw, H0), C.barrierCap);
+      gSolid.quad(fp(f0, hw0 - tw, H0), fp(f1, hw1 - tw, H1), fp(f1, hw1 - 0.035, H1 * 0.32), fp(f0, hw0 - 0.035, H0 * 0.32), C.barrier);
+      gSolid.quad(fp(f0, hw0 - 0.035, H0 * 0.32), fp(f1, hw1 - 0.035, H1 * 0.32), fp(f1, hw1 - 0.055, 0), fp(f0, hw0 - 0.055, 0), C.barrierShade);
+    }
+    if (lBar0) {
+      gSolid.quad(fp(f0, -hw0 + 0.055, 0), fp(f1, -hw1 + 0.055, 0), fp(f1, -hw1 + 0.035, H1 * 0.32), fp(f0, -hw0 + 0.035, H0 * 0.32), C.barrierShade);
+      gSolid.quad(fp(f0, -hw0 + 0.035, H0 * 0.32), fp(f1, -hw1 + 0.035, H1 * 0.32), fp(f1, -hw1 + tw, H1), fp(f0, -hw0 + tw, H0), C.barrier);
+      gSolid.quad(fp(f0, -hw0 + tw, H0), fp(f1, -hw1 + tw, H1), fp(f1, -hw1, H1), fp(f0, -hw0, H0), C.barrierCap);
+      gSolid.quad(fp(f0, -hw0, H0), fp(f1, -hw1, H1), fp(f1, -hw1, 0), fp(f0, -hw0, 0), C.barrier);
+    }
+  }
+
+  // Cap interior jersey barrier noses cleanly wherever a gore merge opening starts or ends
+  for (let i = 1; i < m - 1; i++) {
+    const Hk = hAt(U[i]);
+    if (Hk <= 0.004) continue;
+    const hwk = hwAt(U[i]);
+    const cR: Prof[] = [
+      [hwk, 0],
+      [hwk, Hk],
+      [hwk - tw, Hk],
+      [hwk - 0.055, 0],
     ];
-    emitProfile(gSolid, F, med, [C.barrierShade, C.barrier, C.barrierCap, C.barrier, C.barrierShade], false);
+    const cL: Prof[] = [
+      [-hwk + 0.055, 0],
+      [-hwk + tw, Hk],
+      [-hwk, Hk],
+      [-hwk, 0],
+    ];
+    if (!segROpen[i - 1] && segROpen[i]) emitProfileCap(gSolid, [FR[i - 1], FR[i]], cR, true, C.barrier);
+    else if (segROpen[i - 1] && !segROpen[i]) emitProfileCap(gSolid, [FR[i], FR[i + 1]], cR, false, C.barrier);
+    if (!segLOpen[i - 1] && segLOpen[i]) emitProfileCap(gSolid, [FR[i - 1], FR[i]], cL, true, C.barrier);
+    else if (segLOpen[i - 1] && !segLOpen[i]) emitProfileCap(gSolid, [FR[i], FR[i + 1]], cL, false, C.barrier);
+  }
+
+  const medProf: Prof[] = [
+    [0.05, 0],
+    [0.03, s.barrierH * 0.3],
+    [0.014, s.barrierH * 0.95],
+    [-0.014, s.barrierH * 0.95],
+    [-0.03, s.barrierH * 0.3],
+    [-0.05, 0],
+  ];
+  if (s.median) {
+    emitProfile(gSolid, FR, medProf, [C.barrierShade, C.barrier, C.barrierCap, C.barrier, C.barrierShade], false);
   }
 
   const ph = s.dashPhase ?? 0;
+  const hwBase = s.width * 0.5;
   if (s.paint === 'hwy2') {
     for (const sg of [-1, 1]) {
-      emitPaintStrip(gGround, F, sg > 0 ? 0.075 : -0.091, sg > 0 ? 0.091 : -0.075, C.yellow);
-      const eo = sg * (hw - 0.095);
-      emitPaintStrip(gGround, F, eo - 0.008, eo + 0.008, C.white);
-      emitPaintDashes(gGround, F, sg * (hw * 0.5 + 0.02), 0.016, C.white, 0.1, 0.1, ph);
+      emitPaintStrip(gGround, FR, sg > 0 ? 0.075 : -0.091, sg > 0 ? 0.091 : -0.075, C.yellow);
+      emitPaintDashes(gGround, FR, sg * (hwBase * 0.5 + 0.02), 0.016, C.white, 0.1, 0.1, ph);
+      const eo = sg * (hwBase - 0.095);
+      const sideOpen = sg > 0 ? segROpen : segLOpen;
+      for (let i = 0; i < m - 1; i++) {
+        const pair = [FR[i], FR[i + 1]];
+        if (sideOpen[i]) {
+          emitPaintDashes(gGround, pair, eo, 0.016, C.white, 0.055, 0.055, ph + U[i] * totalLen);
+        } else {
+          emitPaintStrip(gGround, pair, eo - 0.008, eo + 0.008, C.white);
+        }
+      }
     }
   } else if (s.paint === 'single') {
-    for (const sg of [-1, 1]) {
-      const eo = sg * (hw - 0.09);
-      emitPaintStrip(gGround, F, eo - 0.008, eo + 0.008, C.white);
+    for (let i = 0; i < m - 1; i++) {
+      const f0 = FR[i];
+      const f1 = FR[i + 1];
+      const eo0 = hwAt(U[i]) - 0.09;
+      const eo1 = hwAt(U[i + 1]) - 0.09;
+      for (const sg of [-1, 1]) {
+        gGround.quad(
+          fp(f0, sg * eo0 - 0.008, 0.003),
+          fp(f0, sg * eo0 + 0.008, 0.003),
+          fp(f1, sg * eo1 + 0.008, 0.003),
+          fp(f1, sg * eo1 - 0.008, 0.003),
+          C.white
+        );
+      }
     }
-    emitPaintDashes(gGround, F, 0, 0.016, C.white, 0.1, 0.1, ph);
+    emitPaintDashes(gGround, FR, 0, 0.016, C.white, 0.1, 0.1, ph);
   } else if (s.paint === 'edges') {
-    for (const sg of [-1, 1]) {
-      const eo = sg * (hw - 0.075);
-      emitPaintStrip(gGround, F, eo - 0.007, eo + 0.007, C.white);
+    for (let i = 0; i < m - 1; i++) {
+      const f0 = FR[i];
+      const f1 = FR[i + 1];
+      const eo0 = Math.max(0.06, hwAt(U[i]) - 0.075);
+      const eo1 = Math.max(0.06, hwAt(U[i + 1]) - 0.075);
+      for (const sg of [-1, 1]) {
+        gGround.quad(
+          fp(f0, sg * eo0 - 0.007, 0.003),
+          fp(f0, sg * eo0 + 0.007, 0.003),
+          fp(f1, sg * eo1 + 0.007, 0.003),
+          fp(f1, sg * eo1 - 0.007, 0.003),
+          C.white
+        );
+      }
     }
   }
 
-  const capBox: Prof[] = [
-    [-hw, -D],
-    [hw, -D],
-    [hw, 0],
-    [-hw, 0],
-  ];
-  const capR: Prof[] = [
-    [hw, 0],
-    [hw, H],
-    [hw - tw, H],
-    [hw - 0.055, 0],
-  ];
-  const capL: Prof[] = [
-    [-hw + 0.055, 0],
-    [-hw + tw, H],
-    [-hw, H],
-    [-hw, 0],
-  ];
   for (const atEnd of [false, true]) {
     if (atEnd ? !s.capEnd : !s.capStart) continue;
-    emitProfileCap(gSolid, F, capBox, atEnd, C.fascia);
-    emitProfileCap(gSolid, F, capR, atEnd, C.barrier);
-    emitProfileCap(gSolid, F, capL, atEnd, C.barrier);
+    const uEnd = atEnd ? 1 : 0;
+    const hwk = hwAt(uEnd);
+    const Dk = dAt(uEnd);
+    const Hk = hAt(uEnd);
+    const capBox: Prof[] = [
+      [-hwk, -Dk],
+      [hwk, -Dk],
+      [hwk, 0],
+      [-hwk, 0],
+    ];
+    emitProfileCap(gSolid, FR, capBox, atEnd, C.fascia);
+    if (Hk > 0.004) {
+      const rO = atEnd ? segROpen[m - 2] : segROpen[0];
+      const lO = atEnd ? segLOpen[m - 2] : segLOpen[0];
+      if (!rO) {
+        emitProfileCap(
+          gSolid,
+          FR,
+          [
+            [hwk, 0],
+            [hwk, Hk],
+            [hwk - tw, Hk],
+            [hwk - 0.055, 0],
+          ],
+          atEnd,
+          C.barrier
+        );
+      }
+      if (!lO) {
+        emitProfileCap(
+          gSolid,
+          FR,
+          [
+            [-hwk + 0.055, 0],
+            [-hwk + tw, Hk],
+            [-hwk, Hk],
+            [-hwk, 0],
+          ],
+          atEnd,
+          C.barrier
+        );
+      }
+    }
+    if (s.median) {
+      emitProfileCap(gSolid, FR, medProf, atEnd, C.barrier);
+    }
   }
 }
 
@@ -419,8 +629,19 @@ function isElevHwyOrBridge(t: Tile | undefined): boolean {
   return t.structure === 'bridge' && (t.bridgeKind === 'suspension' || t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated');
 }
 
-/** Tiles a highway deck runs straight into (no end cap needed). */
-function continuesDeck(t: Tile | undefined): boolean {
+/** Tiles a full-width highway deck runs straight into (no abutment end cap needed). */
+function continuesFullDeck(t: Tile | undefined): boolean {
+  if (!t) return false;
+  return Boolean(
+    (t.elevatedDeck?.kind === 'highway' && !t.elevatedDeck.isRamp) ||
+      t.structure === 'highway_interchange' ||
+      t.structure === 'bridge' ||
+      t.tunnelTube?.isPortal
+  );
+}
+
+/** Tiles a 0.56-wide highway ramp runs into without needing a dead-end wall. */
+function continuesRampDeck(t: Tile | undefined): boolean {
   if (!t) return false;
   return Boolean(
     t.elevatedDeck?.kind === 'highway' ||
@@ -429,6 +650,29 @@ function continuesDeck(t: Tile | undefined): boolean {
       t.structure === 'bridge' ||
       t.tunnelTube?.isPortal
   );
+}
+
+function hasSideRampPointingInto(tiles: Tile[][], rx: number, ry: number, expectedDir: CardinalDir8): boolean {
+  const nt = tiles[ry]?.[rx];
+  if (!nt) return false;
+  if (nt.structure !== 'highway_ramp' && !(nt.elevatedDeck?.isRamp && nt.elevatedDeck.kind !== 'el_rail')) {
+    return false;
+  }
+  const rDir = nt.elevatedDeck?.rampConnectDir;
+  if (rDir !== undefined) return rDir === expectedDir;
+  const dirs: ReadonlyArray<{ dx: number; dy: number; dir: CardinalDir8 }> = [
+    { dx: 0, dy: -1, dir: 0 },
+    { dx: 1, dy: 0, dir: 2 },
+    { dx: 0, dy: 1, dir: 4 },
+    { dx: -1, dy: 0, dir: 6 },
+  ];
+  for (const d of dirs) {
+    const adj = tiles[ry + d.dy]?.[rx + d.dx];
+    if (adj && (adj.elevatedDeck?.kind === 'highway' || adj.structure === 'highway_interchange' || adj.structure === 'bridge')) {
+      return d.dir === expectedDir;
+    }
+  }
+  return false;
 }
 
 interface CornerBlockMatch {
@@ -516,8 +760,7 @@ const HWY2: Omit<DeckStyle, 'capStart' | 'capEnd'> = {
   paint: 'hwy2',
 };
 
-/** Deck top for an elevated highway tile (matches getRoadDeckHeightAt used by traffic). */
-function hwyTileDeckY(ctx: ChunkBuildContext, tx: number, ty: number): number {
+function rawHwyPairDeckY(ctx: ChunkBuildContext, tx: number, ty: number): number {
   const t = ctx.tiles[ty]?.[tx];
   if (!t) return HIGHWAY_DECK_H;
   let y = getRoadDeckHeightAt(ctx.mesh, ctx.tiles, tx + 0.5, ty + 0.5, 'highway');
@@ -526,6 +769,20 @@ function hwyTileDeckY(ctx: ChunkBuildContext, tx: number, ty: number): number {
     y = Math.max(y, getRoadDeckHeightAt(ctx.mesh, ctx.tiles, tx + p.x + 0.5, ty + p.y + 0.5, 'highway'));
   }
   return y;
+}
+
+/** Deck top for an elevated highway tile (unified across 2x2 corners so straight legs join without vertical steps). */
+function hwyTileDeckY(ctx: ChunkBuildContext, tx: number, ty: number): number {
+  const c = find2x2CornerBlock(ctx.tiles, tx, ty);
+  if (c) {
+    return Math.max(
+      rawHwyPairDeckY(ctx, c.bx, c.bz),
+      rawHwyPairDeckY(ctx, c.bx + 1, c.bz),
+      rawHwyPairDeckY(ctx, c.bx, c.bz + 1),
+      rawHwyPairDeckY(ctx, c.bx + 1, c.bz + 1)
+    );
+  }
+  return rawHwyPairDeckY(ctx, tx, ty);
 }
 
 export function emitElevatedHighwayTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
@@ -539,6 +796,10 @@ export function emitElevatedHighwayTile(ctx: ChunkBuildContext, tx: number, ty: 
     if (tx !== corner.bx || ty !== corner.bz) return;
     const { bx, bz, hasN, hasE, hasS, hasW } = corner;
     const deckY = hwyTileDeckY(ctx, bx, bz);
+    const nsRow = hasN ? bz - 1 : bz + 2;
+    const ewCol = hasW ? bx - 1 : bx + 2;
+    const yStart = isElevHwy(tiles[nsRow]?.[bx]) ? (deckY + hwyTileDeckY(ctx, bx, nsRow)) * 0.5 : deckY;
+    const yEnd = isElevHwy(tiles[bz]?.[ewCol]) ? (deckY + hwyTileDeckY(ctx, ewCol, bz)) * 0.5 : deckY;
     const pivX = hasE ? bx + 2 : bx;
     const pivZ = hasS ? bz + 2 : bz;
     const mNS: [number, number] = [bx + 1.0, hasN ? bz : bz + 2.0];
@@ -551,17 +812,22 @@ export function emitElevatedHighwayTile(ctx: ChunkBuildContext, tx: number, ty: 
     const segs = 16;
     const pts: V3[] = [];
     for (let i = 0; i <= segs; i++) {
-      const a = th0 + dTh * (i / segs);
-      pts.push([pivX + Math.cos(a), deckY, pivZ + Math.sin(a)]);
+      const u = i / segs;
+      const a = th0 + dTh * u;
+      const y = u < 0.5 ? yStart + (deckY - yStart) * (u / 0.5) : deckY + (yEnd - deckY) * ((u - 0.5) / 0.5);
+      pts.push([pivX + Math.cos(a), y, pivZ + Math.sin(a)]);
     }
-    const F = buildDeckFrames(pts);
+    const sgn = dTh >= 0 ? 1 : -1;
+    const startTan: [number, number] = [-Math.sin(th0) * sgn, Math.cos(th0) * sgn];
+    const endTan: [number, number] = [-Math.sin(th0 + dTh) * sgn, Math.cos(th0 + dTh) * sgn];
+    const F = buildDeckFrames(pts, 0, 0.12, startTan, endTan);
     emitHighwayDeck(gSolid, gGround, F, { ...HWY2, capStart: false, capEnd: false });
     for (const fi of [4, 12]) {
       const f = F[fi];
-      emitBent(ctx, f.x, f.z, f.nx, f.nz, deckY - HWY2.depth, [-0.48, 0.48], 1.62);
+      emitBent(ctx, f.x, f.z, f.nx, f.nz, f.y - HWY2.depth, [-0.48, 0.48], 1.62);
     }
     const mid = F[8];
-    emitMedianLamp(ctx, mid.x, deckY + 0.07, mid.z, mid.nx, mid.nz);
+    emitMedianLamp(ctx, mid.x, mid.y + 0.07, mid.z, mid.nx, mid.nz);
     return;
   }
 
@@ -577,11 +843,13 @@ export function emitElevatedHighwayTile(ctx: ChunkBuildContext, tx: number, ty: 
     const deckY = hwyTileDeckY(ctx, tx, ty);
     const sx = isNS ? 0 : 1;
     const sz = isNS ? 1 : 0;
-    const prevT = tiles[ty - sz]?.[tx - sx];
-    const nextT = tiles[ty + sz]?.[tx + sx];
+    const prevA = tiles[ty - sz]?.[tx - sx];
+    const prevB = tiles[ty + pOff.y - sz]?.[tx + pOff.x - sx];
+    const nextA = tiles[ty + sz]?.[tx + sx];
+    const nextB = tiles[ty + pOff.y + sz]?.[tx + pOff.x + sx];
     // Smooth the deck height across tile edges when elevation changes between tiles
-    const yPrev = isElevHwy(prevT) ? (deckY + hwyTileDeckY(ctx, tx - sx, ty - sz)) * 0.5 : deckY;
-    const yNext = isElevHwy(nextT) ? (deckY + hwyTileDeckY(ctx, tx + sx, ty + sz)) * 0.5 : deckY;
+    const yPrev = isElevHwy(prevA) ? (deckY + hwyTileDeckY(ctx, tx - sx, ty - sz)) * 0.5 : deckY;
+    const yNext = isElevHwy(nextA) ? (deckY + hwyTileDeckY(ctx, tx + sx, ty + sz)) * 0.5 : deckY;
     const ax = isNS ? tx + 1.0 : tx;
     const az = isNS ? ty : ty + 1.0;
     const pts: V3[] = [
@@ -590,10 +858,26 @@ export function emitElevatedHighwayTile(ctx: ChunkBuildContext, tx: number, ty: 
       [ax + sx, yNext, az + sz],
     ];
     const F = buildDeckFrames(pts);
+
+    // Open outer barrier where a side-on highway_ramp merges into this carriageway:
+    // isNS -> F runs +Z, so +hw (right) faces West (tx - 1, ty) and -hw (left) faces East (tx + 2, ty)
+    // !isNS -> F runs +X, so -hw (left) faces North (tx, ty - 1) and +hw (right) faces South (tx, ty + 2)
+    const openRight: Array<[number, number]> = [];
+    const openLeft: Array<[number, number]> = [];
+    if (isNS) {
+      if (hasSideRampPointingInto(tiles, tx - 1, ty, 2)) openRight.push([0.14, 0.86]);
+      if (hasSideRampPointingInto(tiles, tx + 2, ty, 6)) openLeft.push([0.14, 0.86]);
+    } else {
+      if (hasSideRampPointingInto(tiles, tx, ty + 2, 0)) openRight.push([0.14, 0.86]);
+      if (hasSideRampPointingInto(tiles, tx, ty - 1, 4)) openLeft.push([0.14, 0.86]);
+    }
+
     emitHighwayDeck(gSolid, gGround, F, {
       ...HWY2,
-      capStart: !continuesDeck(prevT),
-      capEnd: !continuesDeck(nextT),
+      capStart: !(continuesFullDeck(prevA) || continuesFullDeck(prevB)),
+      capEnd: !(continuesFullDeck(nextA) || continuesFullDeck(nextB)),
+      openRight,
+      openLeft,
     });
 
     // One hammerhead bent per tile, skipping perpendicular cross-streets underneath
@@ -636,6 +920,15 @@ export function emitElevatedHighwayTile(ctx: ChunkBuildContext, tx: number, ty: 
     : [[tx, deckY, ty + 0.5], [tx + 0.5, deckY, ty + 0.5], [tx + 1, deckY, ty + 0.5]];
   const prevT = isNS ? tiles[ty - 1]?.[tx] : tiles[ty]?.[tx - 1];
   const nextT = isNS ? tiles[ty + 1]?.[tx] : tiles[ty]?.[tx + 1];
+  const openRight: Array<[number, number]> = [];
+  const openLeft: Array<[number, number]> = [];
+  if (isNS) {
+    if (hasSideRampPointingInto(tiles, tx - 1, ty, 2)) openRight.push([0.14, 0.86]);
+    if (hasSideRampPointingInto(tiles, tx + 1, ty, 6)) openLeft.push([0.14, 0.86]);
+  } else {
+    if (hasSideRampPointingInto(tiles, tx, ty + 1, 0)) openRight.push([0.14, 0.86]);
+    if (hasSideRampPointingInto(tiles, tx, ty - 1, 4)) openLeft.push([0.14, 0.86]);
+  }
   const F = buildDeckFrames(pts);
   emitHighwayDeck(gSolid, gGround, F, {
     width: 0.9,
@@ -644,8 +937,10 @@ export function emitElevatedHighwayTile(ctx: ChunkBuildContext, tx: number, ty: 
     asphalt: C.asphalt,
     median: false,
     paint: 'single',
-    capStart: !continuesDeck(prevT),
-    capEnd: !continuesDeck(nextT),
+    capStart: !continuesFullDeck(prevT),
+    capEnd: !continuesFullDeck(nextT),
+    openRight,
+    openLeft,
   });
   if (t.structure !== 'road') {
     const f = F[1];
@@ -932,6 +1227,81 @@ export function emitElRailRampTile(ctx: ChunkBuildContext, tx: number, ty: numbe
   }
 }
 
+function emitSegmentedCurb(
+  g: GeoBatch,
+  pts: V3[],
+  offset: number,
+  hTop: number,
+  hBot: number,
+  thick: number,
+  sideCol: RGB,
+  topCol: RGB,
+  openRaw?: Array<[number, number]>
+): void {
+  if (pts.length < 2) return;
+  const open = mergeIntervals(openRaw);
+  if (open.length === 0) {
+    emitSlopedCurb(g, pts, offset, hTop, hBot, thick, sideCol, topCol);
+    return;
+  }
+  const cum: number[] = [0];
+  for (let i = 1; i < pts.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][2] - pts[i - 1][2]));
+  }
+  const total = cum[cum.length - 1];
+  if (total < 1e-5) return;
+  const ptAtU = (u: number): V3 => {
+    if (u <= 0) return pts[0];
+    if (u >= 1) return pts[pts.length - 1];
+    const target = u * total;
+    let i = 0;
+    while (i < pts.length - 2 && cum[i + 1] < target) i++;
+    const seg = cum[i + 1] - cum[i];
+    const f = seg > 1e-8 ? Math.max(0, Math.min(1, (target - cum[i]) / seg)) : 0;
+    const a = pts[i];
+    const b = pts[i + 1];
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+  };
+
+  let cur = 0;
+  for (const [lo, hi] of open) {
+    if (lo - cur > 0.015) {
+      const sub: V3[] = [ptAtU(cur)];
+      for (let i = 1; i < pts.length - 1; i++) {
+        const u = cum[i] / total;
+        if (u > cur + 1e-4 && u < lo - 1e-4) sub.push(pts[i]);
+      }
+      sub.push(ptAtU(lo));
+      emitSlopedCurb(g, sub, offset, hTop, hBot, thick, sideCol, topCol);
+    }
+    cur = Math.max(cur, hi);
+  }
+  if (1 - cur > 0.015) {
+    const sub: V3[] = [ptAtU(cur)];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const u = cum[i] / total;
+      if (u > cur + 1e-4 && u < 1 - 1e-4) sub.push(pts[i]);
+    }
+    sub.push(ptAtU(1));
+    emitSlopedCurb(g, sub, offset, hTop, hBot, thick, sideCol, topCol);
+  }
+}
+
+function minDistToPolyline2D(px: number, pz: number, poly: ReadonlyArray<V3>): number {
+  let best = Infinity;
+  for (let i = 0; i < poly.length - 1; i++) {
+    const ax = poly[i][0];
+    const az = poly[i][2];
+    const vx = poly[i + 1][0] - ax;
+    const vz = poly[i + 1][2] - az;
+    const l2 = vx * vx + vz * vz;
+    const t = l2 > 1e-9 ? Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / l2)) : 0;
+    const d = Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
+    if (d < best) best = d;
+  }
+  return best;
+}
+
 export function emitHighwayRampTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
   const { tiles, mesh } = ctx;
   const gGround = ctx.batches.ground;
@@ -961,7 +1331,51 @@ export function emitHighwayRampTile(ctx: ChunkBuildContext, tx: number, ty: numb
     pts.push([tx + fx, getRampHeightAt(mesh, tiles, tx, ty, sfx, sfz), ty + fz]);
   }
   const highT = tiles[ty + dz]?.[tx + dx];
+  let sideOnHwy = false;
+  if (highT && isElevHwy(highT) && (dir === 0 || dir === 2 || dir === 4 || dir === 6)) {
+    const pOff = highT.elevatedDeck?.partnerOffset;
+    const hwyIsNS =
+      pOff && (pOff.x !== 0 || pOff.y !== 0)
+        ? pOff.x !== 0
+        : ((highT.elevatedDeck?.roadDir ?? 2) % 4) === 0;
+    const rampIsNS = dir === 0 || dir === 4;
+    if (rampIsNS !== hwyIsNS) {
+      sideOnHwy = true;
+      // Bridge the 0.06 inset of the 1.88-wide highway deck through the opened barrier gap
+      const top = pts[pts.length - 1];
+      pts.push([top[0] + dx * 0.068, top[1] - 0.001, top[2] + dz * 0.068]);
+    }
+  }
+
   const F = buildDeckFrames(pts);
+
+  // Flared sidewalk/asphalt entrance apron when the low end meets a surface street (avoids exposed wide sidewalk corners)
+  const lowT = tiles[ty - dz]?.[tx - dx];
+  if (
+    lowT &&
+    (lowT.structure === 'road' || lowT.structure === 'roundabout' || lowT.structure === 'toll_booth' || lowT.structure === 'pedestrian_street') &&
+    (dir === 0 || dir === 2 || dir === 4 || dir === 6)
+  ) {
+    const f0 = F[0];
+    const fApron = lerpFrame(F[0], F[Math.min(F.length - 1, 3)], 0.85);
+    const y0 = f0.y - 0.0015;
+    const y1 = fApron.y - 0.002;
+    gGround.quad(
+      [f0.x + f0.nx * 0.44, y0, f0.z + f0.nz * 0.44],
+      [fApron.x + fApron.nx * 0.28, y1, fApron.z + fApron.nz * 0.28],
+      [fApron.x - fApron.nx * 0.28, y1, fApron.z - fApron.nz * 0.28],
+      [f0.x - f0.nx * 0.44, y0, f0.z - f0.nz * 0.44],
+      C.fascia
+    );
+    gGround.quad(
+      [f0.x + f0.nx * 0.31, y0 + 0.0008, f0.z + f0.nz * 0.31],
+      [fApron.x + fApron.nx * 0.27, y1 + 0.0008, fApron.z + fApron.nz * 0.27],
+      [fApron.x - fApron.nx * 0.27, y1 + 0.0008, fApron.z - fApron.nz * 0.27],
+      [f0.x - f0.nx * 0.31, y0 + 0.0008, f0.z - f0.nz * 0.31],
+      C.asphaltRamp
+    );
+  }
+
   emitHighwayDeck(gSolid, gGround, F, {
     width: 0.56,
     depth: 0.075,
@@ -969,9 +1383,14 @@ export function emitHighwayRampTile(ctx: ChunkBuildContext, tx: number, ty: numb
     asphalt: C.asphaltRamp,
     median: false,
     paint: 'edges',
-    capStart: true,
-    capEnd: !continuesDeck(highT),
+    capStart: false,
+    capEnd: !continuesRampDeck(highT),
+    taperStartBarrier: 0.28,
+    taperEndBarrier: sideOnHwy ? 0.12 : undefined,
   });
+
+  // Subtle center lane guide dashes along the ramp
+  emitPaintDashes(gGround, F, 0, 0.012, C.white, 0.08, 0.1, 0, 0.003);
 
   // Round pier under the high end
   const hp = pts[Math.round(steps * 0.72)];
@@ -994,6 +1413,8 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
   const upperY = baseY + HIGHWAY_DECK_H;
   const toWorld = (lx: number, lz: number): [number, number] =>
     upperAxis === 'NS' ? [cx + lx, cz + lz] : [cx - lz, cz + lx];
+  const toLocal = (wx: number, wz: number): [number, number] =>
+    upperAxis === 'NS' ? [wx - cx, wz - cz] : [wz - cz, cx - wx];
 
   // 1. Landscaped grass infield across full multi-tile footprint
   gGround.quad(
@@ -1004,113 +1425,294 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
     C.infieldGrass
   );
 
-  // Small trees in the eye of each loop (4x4)
-  if (w >= 4 && h >= 4) {
-    for (const [sx, sz] of [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
+  // Compact conifer inside each cloverleaf loop eye (strictly within clear inner loop radius)
+  const eyes = paths.loopEyes ?? [];
+  const eyeR = paths.loopEyeRadius ?? 0.11;
+  for (let idx = 0; idx < eyes.length; idx++) {
+    const [wx, wz] = eyes[idx];
+    gSolid.cylinder(wx, baseY + 0.004, wz, eyeR, 0.01, rgb('#7fb55a'), 10);
+    emitConifer(gSolid, wx, baseY + 0.014, wz, 0.24 + (idx % 2) * 0.03, rgb('#2f6b3a'));
+  }
+
+  // Additional perimeter lawn pines in open corners far from all roadways & slip ramps
+  if (w >= 4 && h >= 4 && !atGrade) {
+    const allRoadPolys: V3[][] = [upperDeck, lowerDeck, ...loops, ...slipConnectors];
+    for (const [fx, fz] of [
+      [ox + 0.42, oz + 0.42],
+      [ox + w - 0.42, oz + 0.42],
+      [ox + 0.42, oz + h - 0.42],
+      [ox + w - 0.42, oz + h - 0.42],
     ]) {
-      const [wx, wz] = atGrade ? toWorld(sx * 0.99, sz * 0.91) : toWorld(sx * 1.47, sz * 0.96);
-      // Lawn pad plus three pines in each loop eye
-      gSolid.cylinder(wx, baseY + 0.004, wz, 0.28, 0.012, rgb('#7fb55a'), 10);
-      for (let k = 0; k < 3; k++) {
-        const a = (k / 3) * Math.PI * 2 + 0.5;
-        emitConifer(gSolid, wx + Math.cos(a) * 0.12, baseY + 0.016, wz + Math.sin(a) * 0.12, 0.3 + 0.05 * k, rgb('#2f6b3a'));
+      let clear = true;
+      for (const poly of allRoadPolys) {
+        if (minDistToPolyline2D(fx, fz, poly) < 0.62) {
+          clear = false;
+          break;
+        }
+      }
+      if (clear) {
+        emitConifer(gSolid, fx, baseY + 0.008, fz, 0.28, rgb('#35743e'));
       }
     }
   }
 
-  // 2. Lower cross road (at grade, flush with surface streets)
+  // Precompute exact asymmetric gore barrier trim intervals for every loop and slip connector,
+  // plus the exact matching barrier/curb openings on upperDeck and lowerDeck!
   const lowerWidth = w >= 4 || atGrade ? 0.84 : 0.72;
+  const hwU = (atGrade ? 0.94 : HWY2.width) * 0.5;
+  const hwL = lowerWidth * 0.5;
+  const [uStartLx, uStartLz] = toLocal(upperDeck[0][0], upperDeck[0][2]);
+  const [, uEndLz] = toLocal(upperDeck[upperDeck.length - 1][0], upperDeck[upperDeck.length - 1][2]);
+  void uStartLx;
+  const [lStartLx] = toLocal(lowerDeck[0][0], lowerDeck[0][2]);
+  const [lEndLx] = toLocal(lowerDeck[lowerDeck.length - 1][0], lowerDeck[lowerDeck.length - 1][2]);
+  const lxMin = Math.min(lStartLx, lEndLx);
+  const lxMax = Math.max(lStartLx, lEndLx);
+  const upperUFromLz = (lz: number): number => (lz - uStartLz) / Math.max(1e-6, uEndLz - uStartLz);
+  const lowerUFromLx = (lx: number): number => (lx - lStartLx) / Math.max(1e-6, lEndLx - lStartLx);
+
+  const exactUpperOpenR: Array<[number, number]> = [...(paths.upperOpenRight ?? [])];
+  const exactUpperOpenL: Array<[number, number]> = [...(paths.upperOpenLeft ?? [])];
+  const exactLowerOpenPos: Array<[number, number]> = [...(paths.lowerOpenPos ?? [])];
+  const exactLowerOpenNeg: Array<[number, number]> = [...(paths.lowerOpenNeg ?? [])];
+
+  const analyzeRampGore = (
+    F: DeckFrame[],
+    w0: number,
+    w1: number
+  ): { openRight: Array<[number, number]>; openLeft: Array<[number, number]> } => {
+    const openRight: Array<[number, number]> = [];
+    const openLeft: Array<[number, number]> = [];
+    if (F.length < 2) return { openRight, openLeft };
+    const cum: number[] = [0];
+    for (let i = 1; i < F.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(F[i].x - F[i - 1].x, F[i].z - F[i - 1].z));
+    }
+    const total = cum[cum.length - 1];
+    if (total < 1e-5) return { openRight, openLeft };
+    const fAt = (u: number): DeckFrame => {
+      const s = u * total;
+      let i = 0;
+      while (i < F.length - 2 && cum[i + 1] < s) i++;
+      const seg = cum[i + 1] - cum[i];
+      return lerpFrame(F[i], F[i + 1], seg > 1e-8 ? Math.max(0, Math.min(1, (s - cum[i]) / seg)) : 0);
+    };
+
+    const S = 96;
+    let rStart: number | null = null;
+    let lStart: number | null = null;
+    for (let k = 0; k <= S; k++) {
+      const u = k / S;
+      const f = fAt(u);
+      const hw = 0.5 * (w0 + (w1 - w0) * u);
+      const [rx, rz] = toLocal(f.x + f.nx * hw, f.z + f.nz * hw);
+      const [lx, lz] = toLocal(f.x - f.nx * hw, f.z - f.nz * hw);
+      const nearUpper = f.y > baseY + HIGHWAY_DECK_H * 0.52;
+      const nearLower = f.y < baseY + 0.16;
+
+      const rInside =
+        (nearUpper && Math.abs(rx) <= hwU + 0.018) ||
+        (nearLower && Math.abs(rz) <= hwL + 0.018 && rx >= lxMin - 0.04 && rx <= lxMax + 0.04);
+      const lInside =
+        (nearUpper && Math.abs(lx) <= hwU + 0.018) ||
+        (nearLower && Math.abs(lz) <= hwL + 0.018 && lx >= lxMin - 0.04 && lx <= lxMax + 0.04);
+
+      if (rInside && rStart === null) rStart = u;
+      else if (!rInside && rStart !== null) {
+        openRight.push([Math.max(0, rStart - 0.008), Math.min(1, u + 0.008)]);
+        rStart = null;
+      }
+      if (lInside && lStart === null) lStart = u;
+      else if (!lInside && lStart !== null) {
+        openLeft.push([Math.max(0, lStart - 0.008), Math.min(1, u + 0.008)]);
+        lStart = null;
+      }
+
+      if (nearUpper) {
+        const minX = Math.min(rx, lx);
+        const maxX = Math.max(rx, lx);
+        const uA0 = upperUFromLz(Math.min(rz, lz) - 0.025);
+        const uA1 = upperUFromLz(Math.max(rz, lz) + 0.025);
+        if (minX <= -hwU + 0.03 && maxX >= -hwU - 0.04) exactUpperOpenR.push([uA0, uA1]);
+        if (minX <= hwU + 0.04 && maxX >= hwU - 0.03) exactUpperOpenL.push([uA0, uA1]);
+      }
+      if (nearLower && Math.max(rx, lx) >= lxMin && Math.min(rx, lx) <= lxMax) {
+        const minZ = Math.min(rz, lz);
+        const maxZ = Math.max(rz, lz);
+        const lA0 = lowerUFromLx(Math.min(rx, lx) - 0.025);
+        const lA1 = lowerUFromLx(Math.max(rx, lx) + 0.025);
+        if (minZ <= hwL + 0.04 && maxZ >= hwL - 0.03) exactLowerOpenPos.push([lA0, lA1]);
+        if (minZ <= -hwL + 0.03 && maxZ >= -hwL - 0.04) exactLowerOpenNeg.push([lA0, lA1]);
+      }
+    }
+    if (rStart !== null) openRight.push([Math.max(0, rStart - 0.008), 1]);
+    if (lStart !== null) openLeft.push([Math.max(0, lStart - 0.008), 1]);
+    return { openRight, openLeft };
+  };
+
+  const loopWidth = atGrade ? 0.36 : 0.34;
+  const builtLoops = loops.map((loopPts) => {
+    const F = buildDeckFrames(loopPts, 0.035, 0.11);
+    const gore = analyzeRampGore(F, loopWidth, loopWidth);
+    return { F, gore };
+  });
+  const builtSlips = slipConnectors.map((slipPts) => {
+    const F = buildDeckFrames(slipPts, 0.02, 0.06);
+    const gore = analyzeRampGore(F, 0.56, 0.38);
+    return { F, gore };
+  });
+
+  // 2. Lower cross road (at grade, flush with surface streets, with exact open curb gaps at loop merges)
   gGround.ribbon(lowerDeck, lowerWidth, C.asphalt, 0);
-  emitSlopedCurb(gSolid, lowerDeck, lowerWidth * 0.5 - 0.03, 0.03, -0.005, 0.055, C.barrier, C.barrierCap);
-  emitSlopedCurb(gSolid, lowerDeck, -(lowerWidth * 0.5 - 0.03), 0.03, -0.005, 0.055, C.barrier, C.barrierCap);
+  emitSegmentedCurb(
+    gSolid,
+    lowerDeck,
+    lowerWidth * 0.5 - 0.03,
+    0.03,
+    -0.005,
+    0.055,
+    C.barrier,
+    C.barrierCap,
+    exactLowerOpenPos
+  );
+  emitSegmentedCurb(
+    gSolid,
+    lowerDeck,
+    -(lowerWidth * 0.5 - 0.03),
+    0.03,
+    -0.005,
+    0.055,
+    C.barrier,
+    C.barrierCap,
+    exactLowerOpenNeg
+  );
   const FL = buildDeckFrames(lowerDeck);
-  emitPaintDashes(gGround, FL, 0, 0.016, C.white, 0.1, 0.1, 0, 0.002);
-  for (const sg of [-1, 1]) {
-    const eo = sg * (lowerWidth * 0.5 - 0.1);
-    emitPaintStrip(gGround, FL, eo - 0.007, eo + 0.007, C.white, 0.002);
+  if (FL.length >= 2) {
+    emitPaintDashes(gGround, FL, 0, 0.016, C.white, 0.1, 0.1, 0, 0.002);
+    for (const sg of [-1, 1]) {
+      const eo = sg * (lowerWidth * 0.5 - 0.1);
+      emitPaintStrip(gGround, FL, eo - 0.007, eo + 0.007, C.white, 0.002);
+    }
+    const endCurbProf: Prof[] = [
+      [-lowerWidth * 0.5, -0.005],
+      [lowerWidth * 0.5, -0.005],
+      [lowerWidth * 0.5, 0.03],
+      [-lowerWidth * 0.5, 0.03],
+    ];
+    if (paths.lowerCapStart) emitProfileCap(gSolid, FL, endCurbProf, false, C.barrier);
+    if (paths.lowerCapEnd) emitProfileCap(gSolid, FL, endCurbProf, true, C.barrier);
   }
 
-  // 3. Banked loop ramps climbing from grade to the flyover
-  const loopStyle: DeckStyle = {
-    width: 0.38,
-    depth: 0.06,
-    barrierH: 0.055,
-    asphalt: C.asphaltRamp,
-    median: false,
-    paint: 'edges',
-    capStart: true,
-    capEnd: true,
-  };
-  for (const loopPts of loops) {
-    const F = buildDeckFrames(loopPts, 0.035, 0.11);
-    emitHighwayDeck(gSolid, gGround, F, loopStyle);
-    // Columns every ~0.42 along the loop where it is clear of the ground
+  // 3. Banked loop ramps with exact asymmetric gore barrier trimming
+  for (const { F, gore } of builtLoops) {
+    const startLow = F.length > 0 && F[0].y < baseY + 0.12;
+    const endLow = F.length > 0 && F[F.length - 1].y < baseY + 0.12;
+    emitHighwayDeck(gSolid, gGround, F, {
+      width: loopWidth,
+      depth: 0.056,
+      barrierH: 0.052,
+      asphalt: C.asphaltRamp,
+      median: false,
+      paint: 'edges',
+      capStart: false,
+      capEnd: false,
+      openRight: gore.openRight,
+      openLeft: gore.openLeft,
+      taperStartBarrier: startLow ? 0.22 : undefined,
+      taperEndBarrier: endLow ? 0.22 : undefined,
+    });
     let acc = 0;
-    let next = 0.3;
-    for (let i = 1; i < F.length; i++) {
+    let next = 0.34;
+    for (let i = 1; i < F.length - 1; i++) {
       acc += Math.hypot(F[i].x - F[i - 1].x, F[i].z - F[i - 1].z);
       if (acc < next) continue;
-      next += 0.42;
+      next += 0.44;
       const f = F[i];
+      if (minDistToPolyline2D(f.x, f.z, lowerDeck) < lowerWidth * 0.5 + 0.14) continue;
+      if (minDistToPolyline2D(f.x, f.z, upperDeck) < (atGrade ? 0.52 : 0.98)) continue;
       const gy = groundHeightAt(mesh, tiles, f.x, f.z);
-      if (f.y - gy > 0.2) emitRoundPier(gSolid, f.x, gy, f.z, f.y - loopStyle.depth, 0.05);
+      if (f.y - gy > 0.18) emitRoundPier(gSolid, f.x, gy, f.z, f.y - 0.056, 0.048);
     }
   }
 
-  // 4. Outer perimeter slip connectors aligning flush with adjacent highway_ramp tiles
-  for (const slipPts of slipConnectors) {
-    const F = buildDeckFrames(slipPts, 0.02, 0.06);
+  // 4. Outer perimeter slip connectors with exact asymmetric gore barrier trimming
+  for (const { F, gore } of builtSlips) {
     emitHighwayDeck(gSolid, gGround, F, {
       width: 0.56,
-      depth: 0.075,
+      endWidth: 0.38,
+      depth: 0.072,
       barrierH: 0.065,
       asphalt: C.asphaltRamp,
       median: false,
       paint: 'edges',
       capStart: false,
-      capEnd: true,
+      capEnd: false,
+      openRight: gore.openRight,
+      openLeft: gore.openLeft,
     });
-    const mid = F[Math.floor(F.length * 0.45)];
-    emitRoundPier(gSolid, mid.x, groundHeightAt(mesh, tiles, mid.x, mid.z), mid.z, mid.y - 0.075, 0.07);
+    const mid = F[Math.floor(F.length * 0.36)];
+    if (
+      mid &&
+      minDistToPolyline2D(mid.x, mid.z, lowerDeck) > lowerWidth * 0.5 + 0.14 &&
+      minDistToPolyline2D(mid.x, mid.z, upperDeck) > 1.0
+    ) {
+      emitRoundPier(gSolid, mid.x, groundHeightAt(mesh, tiles, mid.x, mid.z), mid.z, mid.y - 0.072, 0.068);
+    }
   }
 
-  // 5. Upper 2-wide flyover deck
+  // 5. Upper 2-wide flyover deck with exact gore barrier openings
   const uA = upperDeck[0];
   const uB = upperDeck[upperDeck.length - 1];
-  const nA = tiles[Math.floor(uA[2] - (uB[2] - uA[2]) * 0.05)]?.[Math.floor(uA[0] - (uB[0] - uA[0]) * 0.05)];
-  const nB = tiles[Math.floor(uB[2] + (uB[2] - uA[2]) * 0.05)]?.[Math.floor(uB[0] + (uB[0] - uA[0]) * 0.05)];
+  const stepX = Math.sign(uB[0] - uA[0]) * 0.25;
+  const stepZ = Math.sign(uB[2] - uA[2]) * 0.25;
+  const latX = upperAxis === 'NS' ? 0.45 : 0;
+  const latZ = upperAxis === 'NS' ? 0 : 0.45;
+  const endContinues = (ep: V3, sx: number, sz: number): boolean => {
+    for (const ls of [-1, 1]) {
+      const nt = tiles[Math.floor(ep[2] + sz + latZ * ls)]?.[Math.floor(ep[0] + sx + latX * ls)];
+      if (continuesFullDeck(nt) && nt?.structure !== 'highway_interchange') return true;
+    }
+    return false;
+  };
   const FU = buildDeckFrames(upperDeck);
   if (atGrade) {
-    // One carriageway, like the expressways it joins; an end that has come down to grade needs no cap
-    const lowEnd = (p: V3): boolean => p[1] - baseY < 0.05;
-    emitHighwayDeck(gSolid, gGround, FU, { ...HWY2, width: 0.94, capStart: !lowEnd(uA), capEnd: !lowEnd(uB) });
+    const lowStart = uA[1] - baseY < 0.05;
+    const lowEnd = uB[1] - baseY < 0.05;
+    emitHighwayDeck(gSolid, gGround, FU, {
+      ...HWY2,
+      width: 0.94,
+      capStart: !lowStart,
+      capEnd: !lowEnd,
+      openRight: exactUpperOpenR,
+      openLeft: exactUpperOpenL,
+      taperStartBarrier: lowStart ? 0.14 : undefined,
+      taperEndBarrier: lowEnd ? 0.14 : undefined,
+    });
   } else {
     emitHighwayDeck(gSolid, gGround, FU, {
       ...HWY2,
-      capStart: !continuesDeck(nA) || nA?.structure === 'highway_interchange',
-      capEnd: !continuesDeck(nB) || nB?.structure === 'highway_interchange',
+      capStart: !endContinues(uA, -stepX, -stepZ),
+      capEnd: !endContinues(uB, stepX, stepZ),
+      openRight: exactUpperOpenR,
+      openLeft: exactUpperOpenL,
     });
   }
 
-  // Flyover bents clear of the lower cross road, lamps over the crossing approaches. Over ground expressways the
-  // deck is only up near the middle, so one bent each side of the lower road, at the deck's height there.
+  // Flyover bents clear of lowerDeck, loops, and slipConnectors
   const fU = FU[Math.floor(FU.length / 2)];
   const deckYAt = (wx: number, wz: number): number => {
     let best = upperDeck[0];
     for (const p of upperDeck) if (Math.hypot(p[0] - wx, p[2] - wz) < Math.hypot(best[0] - wx, best[2] - wz)) best = p;
     return best[1];
   };
-  const bentOffsets = atGrade ? [-0.62, 0.62] : w >= 4 ? [-1.6, -0.82, 0.82, 1.6] : [-1.1, 1.1];
+  const bentOffsets = atGrade ? [-0.62, 0.62] : w >= 4 ? [-1.35, -0.64, 0.64, 1.35] : [-0.95, 0.95];
   for (const off of bentOffsets) {
     const [bx, bz] = toWorld(0, off);
+    if (minDistToPolyline2D(bx, bz, lowerDeck) < lowerWidth * 0.5 + 0.14) continue;
     if (atGrade) emitBent(ctx, bx, bz, fU.nx, fU.nz, deckYAt(bx, bz) - HWY2.depth, [-0.26, 0.26], 0.8);
     else emitBent(ctx, bx, bz, fU.nx, fU.nz, upperY - HWY2.depth, [-0.48, 0.48], 1.6);
   }
-  for (const off of atGrade ? [-0.62, 0.62] : w >= 4 ? [-0.82, 0.82] : [-1.1, 1.1]) {
+  for (const off of atGrade ? [-0.62, 0.62] : w >= 4 ? [-0.82, 0.82] : [-0.95, 0.95]) {
     const [lx, lz] = toWorld(0, off);
     emitMedianLamp(ctx, lx, (atGrade ? deckYAt(lx, lz) : upperY) + 0.07, lz, fU.nx, fU.nz);
   }
