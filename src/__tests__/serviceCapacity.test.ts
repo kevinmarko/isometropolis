@@ -286,4 +286,39 @@ describe('Service capacity', () => {
     expect(st.tile.level).toBe(2);
     expect(civ.gold).toBeLessThan(5000);
   });
+  it("the owner grid evaluateCitySystems passes in gives exactly the strengths and loads of reading the tiles", () => {
+    const world = worldWith(5000);
+    const civId = world.chosenCivId;
+    const other = world.civs.find((c) => c.id !== civId)!.id;
+    const housing = [...housingRow(world, 40, 60, 10, 240), ...housingRow(world, 40, 64, 10, 260)];
+    // A strip of another civ's land inside every station's radius: no station may cover it.
+    for (let x = 38; x <= 52; x++) world.tiles[66][x].ownerCivId = other;
+    const stations = (): ServiceStation[] => [
+      station(world, 45, 62, 'police', 1200),
+      station(world, 47, 62, 'police', 900),
+      station(world, 44, 61, 'fire', 3000),
+      station(world, 46, 63, 'education', 800),
+      station(world, 43, 62, 'health', 1500),
+    ];
+    const kinds = ['police', 'fire', 'education', 'health'] as const;
+    const snapshot = () => {
+      const strengths = kinds.map((k) => {
+        const out: number[] = [];
+        for (let y = 45; y <= 80; y++) for (let x = 28; x <= 62; x++) out.push(getServiceStrength(world, k, x, y));
+        return out;
+      });
+      const loads = stations().map((st) => getStationLoad(world, st.tile.x, st.tile.y));
+      return { strengths, loads, health: getHealthCoverage(world, civId) };
+    };
+    computeServiceCapacity(world, stations(), new Map([[civId, housing]]));
+    const fromTiles = snapshot();
+    const grid = new Int16Array(MAP_SIZE * MAP_SIZE);
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) grid[idx(x, y)] = world.tiles[y][x].ownerCivId ?? -1;
+    }
+    computeServiceCapacity(world, stations(), new Map([[civId, housing]]), grid);
+    expect(snapshot()).toEqual(fromTiles);
+    expect(getServiceStrength(world, 'police', 45, 66)).toBe(0);
+    expect(getServiceStrength(world, 'police', 45, 65)).toBeGreaterThan(0);
+  });
 });

@@ -151,6 +151,7 @@ import {
   triggerTrialInvasion,
   type TrialInvasionResult,
 } from './warfare.ts';
+import { getFreshStructureCensus } from './structureCensus.ts';
 import {
   WARFARE_PACING_DEFS,
   WARFARE_PACING_ORDER,
@@ -1904,8 +1905,12 @@ export class WorldState implements WorldContext {
     return { ok: true, message: `${target.name} yielded ${paid}🪙 tribute.` };
   }
 
-  public rebuildTradeRoutes(): void {
-    const { fullyBlockadedCivs } = evaluateNavalBlockades(this);
+  /**
+   * `cacheCensus` (end of stepWorldTick only): leave the structure census walked here for the next realtime step to
+   * reuse (structureCensus.getFreshStructureCensus).
+   */
+  public rebuildTradeRoutes(cacheCensus = false): void {
+    const { fullyBlockadedCivs } = evaluateNavalBlockades(this, getFreshStructureCensus(this, cacheCensus));
     const chosenSeaMult = getActiveRelicModifiers(this, this.chosenCivId).seaTradeMult;
     const hasAirdock = new Set<number>();
     const hasDock = new Set<number>();
@@ -3079,7 +3084,7 @@ export class WorldState implements WorldContext {
     evaluateScenarioProgress(this);
     stepPeaceOffer(this);
     stepRivalNews(this);
-    this.rebuildTradeRoutes();
+    this.rebuildTradeRoutes(true);
     this.evaluateVictories(true);
     this.newsFeed = generateCityHeadlines(this);
     return { eraAdvanced };
