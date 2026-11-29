@@ -52,6 +52,20 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     });
   }
 
+  // A rival fleet sailing at the player: urgent for the whole voyage, not just the one chronicle warning.
+  for (const civ of ctx.civs) {
+    const v = civ.aiRivalry?.naval;
+    if (!civ.isAlive || !v || v.enemyId !== chosen.id || v.phase === 'returning') continue;
+    const what =
+      v.phase === 'muster' ? 'is gathering an invasion fleet' : v.phase === 'sailing' ? 'fleet is sailing at you' : 'troops are ashore';
+    headlines.push({
+      id: `naval-${civ.id}-${v.phase}`,
+      text: `⚓ URGENT: ${civ.name} ${what} — landing near (${v.landing.x}, ${v.landing.y}). Garrison it!`,
+      severity: v.phase === 'muster' ? 'warn' : 'urgent',
+      focusTile: v.landing,
+    });
+  }
+
   if (ctx.activeDilemma) {
     if (ctx.activeDilemma.isCrisis) {
       headlines.push({
@@ -375,26 +389,60 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     }
   }
 
-  if ((chosen.bonds?.length ?? 0) > 0) {
-    const debt = chosen.bonds!.reduce((s, b) => s + b.principal, 0);
+  const peak = chosen.utilityPeakReport;
+  if (peak && (peak.gridStatus === 'rolling_brownouts' || peak.gridStatus === 'grid_blackout')) {
     headlines.push({
-      id: `bonds-${debt}`,
-      text: `🏦 Municipal Bonds (${chosen.creditRating ?? 'AA'} rating): ${Math.round(debt)}🪙 principal active.`,
-      severity: 'info',
+      id: `grid-${peak.gridStatus}-${peak.brownoutBuildingCount}`,
+      text:
+        peak.gridStatus === 'grid_blackout'
+          ? `⚡ BLACKOUT: ${peak.brownoutBuildingCount} buildings dark (load ${Math.round(peak.powerLoadPct)}%) — add Power Works or Substations!`
+          : `⚡ Rolling Brownouts: ${peak.brownoutBuildingCount} buildings losing power (load ${Math.round(peak.powerLoadPct)}%) — add Power Works or set grid priority in City Hall.`,
+      severity: peak.gridStatus === 'grid_blackout' ? 'urgent' : 'warn',
+      focusTile: cap,
+      actionKind: 'city_hall',
+    });
+  }
+  if (peak && peak.waterStatus === 'low_pressure') {
+    headlines.push({
+      id: `water-low-${peak.lowPressureBuildingCount}`,
+      text: `🚰 Low Water Pressure: ${peak.lowPressureBuildingCount} buildings short of water — extend Aqueducts / Water Mains.`,
+      severity: 'warn',
+      focusTile: cap,
       actionKind: 'city_hall',
     });
   }
 
-  for (const entry of ctx.chronicle.slice(0, 3)) {
-    headlines.push({
-      id: `chron-${entry.id}`,
-      text: entry.text,
-      severity: entry.severity,
-      focusTile: entry.focusTile,
-    });
+  if ((chosen.bonds?.length ?? 0) > 0) {
+    const debt = chosen.bonds!.reduce((s, b) => s + b.principal, 0);
+    const arrears = chosen.bonds!.reduce((s, b) => s + (b.arrears ?? 0), 0);
+    const missed = chosen.bonds!.reduce((s, b) => s + (b.missedPayments ?? 0), 0);
+    headlines.push(
+      arrears > 0
+        ? {
+            id: `bonds-arrears-${Math.round(arrears)}`,
+            text: `🏦 Bond Arrears: ${Math.round(arrears)}🪙 overdue (${missed} missed payment${missed === 1 ? '' : 's'}, 5% late penalty) — raise gold or your credit rating falls.`,
+            severity: 'warn',
+            actionKind: 'city_hall',
+          }
+        : {
+            id: `bonds-${debt}`,
+            text: `🏦 Municipal Bonds (${chosen.creditRating ?? 'AA'} rating): ${Math.round(debt)}🪙 principal active.`,
+            severity: 'info',
+            actionKind: 'city_hall',
+          }
+    );
   }
 
-  if (headlines.length < 3) {
+  // The newest chronicle events (discoveries, rival news, warnings) are what just happened: they always get their
+  // slots, so a city with many standing headlines does not push them out at the 10-headline cap below.
+  const chronicleHeadlines: NewsHeadline[] = ctx.chronicle.slice(0, 3).map((entry) => ({
+    id: `chron-${entry.id}`,
+    text: entry.text,
+    severity: entry.severity,
+    focusTile: entry.focusTile,
+  }));
+
+  if (headlines.length + chronicleHeadlines.length < 3) {
     headlines.push({
       id: `tip-roads-${chosen.id}`,
       text: `🏛️ Civic Gazette: ${chosen.name} thrives at Pop ${chosen.population} · Press \\ for Underground X-Ray or Shift+F for Follow-Cam.`,
@@ -403,5 +451,12 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     });
   }
 
-  return headlines.slice(0, 10);
+  // Most severe first (stable within a severity) so warnings are not the ones the cap drops.
+  const rank = (sev: NewsHeadline['severity']): number =>
+    sev === 'urgent' ? 0 : sev === 'warn' ? 1 : sev === 'deal' ? 2 : 3;
+  const standing = headlines
+    .map((h, i) => ({ h, i }))
+    .sort((a, b) => rank(a.h.severity) - rank(b.h.severity) || a.i - b.i)
+    .map((e) => e.h);
+  return [...standing.slice(0, 10 - chronicleHeadlines.length), ...chronicleHeadlines];
 }

@@ -1316,6 +1316,12 @@ export class ModalsController {
                 const hasHubBonus = (l.stationTransferBonus ?? 0) > 0 || Boolean(l.isTransferHub);
                 const label = l.name ?? `${l.mode.toUpperCase()} (${l.from.x},${l.from.y}→${l.to.x},${l.to.y})`;
                 const lineCol = transitLineColor(l);
+                // Per-line economics from the traffic solver (trafficSolver.ts): fares in, running cost out.
+                const lineNet = (l.fareRevenue ?? 0) - (l.operatingCost ?? 0);
+                const lineEconHtml =
+                  l.fareRevenue !== undefined || l.operatingCost !== undefined
+                    ? ` · <span style="color:${lineNet >= 0 ? '#86efac' : '#fca5a5'}" title="Fares ${(l.fareRevenue ?? 0).toFixed(1)}🪙/t − running cost ${(l.operatingCost ?? 0).toFixed(1)}🪙/t">${lineNet >= 0 ? '+' : ''}${lineNet.toFixed(1)}🪙/t net</span>`
+                    : '';
                 // A failed routing falls back to the two anchors as the path, so test the real route, not the path length
                 const routed =
                   l.mode === 'ferry' ? Boolean(l.path && l.path.length >= 2) : planLineRoute(l, state.tiles) !== null;
@@ -1328,7 +1334,7 @@ export class ModalsController {
                 return `<div class="regional-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                     <strong><span class="civ-dot" style="background:${lineCol}"></span>${TRANSIT_MODE_ICON[l.mode] ?? ''} ${esc(label)}</strong>
-                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}</span>
+                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}${lineEconHtml}</span>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                     <button type="button" class="mini-btn" data-transit-op="fleet-down" data-line-id="${esc(l.id)}" title="Decrease fleet">− Fleet</button>
@@ -1377,6 +1383,11 @@ export class ModalsController {
                     </div>
                   </div>
                   <div class="insp-k">Principal ${b.principal}🪙 · -${b.paymentPerTick}🪙/t · ${b.remainingTicks}/${b.totalTicks}t remaining (${b.interestRatePct}%)</div>
+                  ${
+                    (b.arrears ?? 0) > 0
+                      ? `<div class="insp-k" style="color:#fca5a5;font-weight:700;">⚠️ Arrears ${Math.round(b.arrears ?? 0)}🪙 overdue · ${b.missedPayments ?? 0} missed payment${(b.missedPayments ?? 0) === 1 ? '' : 's'} (5% late penalty)</div>`
+                      : ''
+                  }
                 </div>`;
               })
               .join('')
