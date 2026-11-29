@@ -304,6 +304,7 @@ function parseHexColor(hex: string | undefined, fallback: number): number {
 function isSidewalkRoad(t: Tile | undefined): boolean {
   if (!t || t.structure !== 'road') return false;
   if (t.isTunnel || t.tunnelTube || t.elevatedDeck) return false;
+  if (t.hasRailCrossing) return false; // walkers never stroll across the tracks
   const spec = roadWidthSpec(t.roadStyle ?? 'cobble', t.level);
   return spec.hasSidewalk;
 }
