@@ -972,7 +972,7 @@ export class HudView {
     this.faithBar.style.width = `${faithPct.toFixed(0)}%`;
 
     const econ = computeEconomyBreakdown(state, chosen, getCachedCitySystems(state, chosen.id));
-    const attract = computeCityAttractiveness(state, chosen, econ);
+    const attract = computeCityAttractiveness(state, chosen, econ, undefined, undefined, { serviceGaps: true });
     const fmtRate = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(1)}/t`;
 
     this.foodLabel.textContent = Math.floor(chosen.food).toLocaleString();
@@ -1171,22 +1171,32 @@ export class HudView {
       this.growthBalanceStrip.innerHTML = nextGrowthStripHtml;
     }
 
+    // Up to 3, most urgent first. A recommendation tied to a place jumps the camera there: an Upgrade selects the
+    // overloaded building (its inspector has the Upgrade button), a build picks the tool over the underserved area.
     const nextGrowthListHtml = attract.recommendations
-      .slice(0, 2)
-      .map(
-        (rec) => `<li class="growth-rec-item" data-priority="${rec.priority}">
+      .slice(0, 3)
+      .map((rec) => {
+        const focusAttrs = rec.focus
+          ? ` data-advisor-focus-x="${rec.focus.x}" data-advisor-focus-y="${rec.focus.y}"${rec.selectAtFocus ? ' data-advisor-select="1"' : ''}`
+          : '';
+        const toolAttr = rec.selectAtFocus ? '' : ` data-suggest-tool="${rec.toolId}"`;
+        const title = rec.selectAtFocus
+          ? `Jump to (${rec.focus?.x}, ${rec.focus?.y}) and select the building`
+          : rec.focus
+            ? `Jump to (${rec.focus.x}, ${rec.focus.y}) and select the ${TOOL_DEFS[rec.toolId].label} tool`
+            : `Select ${TOOL_DEFS[rec.toolId].label} tool`;
+        return `<li class="growth-rec-item" data-priority="${rec.priority}">
           <div class="growth-rec-copy">
             <span class="growth-rec-title">${rec.icon} ${esc(rec.headline)}</span>
             <span class="growth-rec-sub">${esc(rec.detail)}</span>
           </div>
           <button
             type="button"
-            class="mini-btn advisor-act-btn"
-            data-suggest-tool="${rec.toolId}"
-            title="Select ${esc(TOOL_DEFS[rec.toolId].label)} tool"
-          >${esc(rec.buttonLabel)}</button>
-        </li>`
-      )
+            class="mini-btn advisor-act-btn"${toolAttr}${focusAttrs}
+            title="${esc(title)}"
+          >${rec.focus ? '📍 ' : ''}${esc(rec.buttonLabel)}</button>
+        </li>`;
+      })
       .join('');
     if (nextGrowthListHtml !== this.lastGrowthListHtml) {
       this.lastGrowthListHtml = nextGrowthListHtml;

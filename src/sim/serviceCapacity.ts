@@ -173,6 +173,8 @@ interface ServiceState {
   occupancy: Float32Array;
   /** The stations of the last pass (for placement forecasts). */
   stationList: ServiceStation[];
+  /** findServiceGap results for this pass, keyed `${civId}:${kind}` (cleared by every pass). */
+  gaps: Map<string, ServiceGap | null>;
 }
 
 const STATE = new WeakMap<object, ServiceState>();
@@ -192,6 +194,7 @@ function stateFor(ctx: WorldContext): ServiceState {
       healthCoverage: new Map(),
       occupancy: s?.occupancy ?? new Float32Array(TOTAL_TILES),
       stationList: [],
+      gaps: new Map(),
     };
     STATE.set(ctx, s);
   }
@@ -247,6 +250,7 @@ export function computeServiceCapacity(
   s.stationList = stations;
   s.stations.clear();
   s.healthCoverage.clear();
+  s.gaps.clear();
   const tiles = ctx.tiles;
   const covers = (st: ServiceStation, nIdx: number): boolean => {
     const o = tiles[(nIdx / MAP_SIZE) | 0][nIdx % MAP_SIZE].ownerCivId;
@@ -485,4 +489,96 @@ export function forecastServiceStation(
   const raw = load <= 0 ? 1 : Math.min(1, capacity / load);
   const ratio = 1 - serviceRulesBlend(ctx) * (1 - raw);
   return { kind, radius, capacity, residentsInRange, load, ratio, underservedInRange };
+}
+
+/** Where a civ's residents most lack one service, for the "What to Build Next" advisor. */
+export interface ServiceGap {
+  kind: ServiceKind;
+  /** Residents who get this service at under full strength, weighted by how much they miss (0..residents). */
+  underserved: number;
+  /** Centre of the worst-served 8x8 block of the civ's housing (with its neighbours): where a new station helps most. */
+  focus: { x: number; y: number };
+  /** Underserved residents around `focus` (that block and its 8 neighbours). */
+  blockUnderserved: number;
+  /**
+   * The civ's own station of this kind closest to `focus` that reaches it, is overloaded and can still be
+   * Upgraded (level < SERVICE_MAX_LEVEL); upgrading it is usually cheaper than a new building. Null when none.
+   */
+  upgradable: { x: number; y: number; level: number; ratio: number; structure: StructureType } | null;
+}
+
+const GAP_BLOCK = 8;
+const GAP_BLOCKS_PER_SIDE = Math.ceil(MAP_SIZE / GAP_BLOCK);
+
+/**
+ * The civ's biggest gap in one service after the last city-systems pass, or null before the first pass or when
+ * every resident is fully served. One scan of the map per civ and kind, cached until the next city-systems pass.
+ */
+export function findServiceGap(ctx: WorldContext, civId: number, kind: ServiceKind): ServiceGap | null {
+  const s = STATE.get(ctx);
+  if (!s || s.tiles !== ctx.tiles) return null;
+  const key = `${civId}:${kind}`;
+  const cached = s.gaps.get(key);
+  if (cached !== undefined) return cached;
+  const gap = scanServiceGap(s, ctx, civId, kind);
+  s.gaps.set(key, gap);
+  return gap;
+}
+
+function scanServiceGap(s: ServiceState, ctx: WorldContext, civId: number, kind: ServiceKind): ServiceGap | null {
+  const occ = s.occupancy;
+  const grid = s.strength[kind];
+  const tiles = ctx.tiles;
+  const blockUnmet = new Float64Array(GAP_BLOCKS_PER_SIDE * GAP_BLOCKS_PER_SIDE);
+  const blockSx = new Float64Array(blockUnmet.length);
+  const blockSy = new Float64Array(blockUnmet.length);
+  let total = 0;
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const i = y * MAP_SIZE + x;
+      const people = occ[i];
+      if (people <= 0 || row[x].ownerCivId !== civId) continue;
+      const unmet = people * (1 - grid[i] / 100);
+      if (unmet <= 0) continue;
+      total += unmet;
+      const b = Math.floor(y / GAP_BLOCK) * GAP_BLOCKS_PER_SIDE + Math.floor(x / GAP_BLOCK);
+      blockUnmet[b] += unmet;
+      blockSx[b] += unmet * x;
+      blockSy[b] += unmet * y;
+    }
+  }
+  if (total <= 0) return null;
+  let best = 0;
+  for (let b = 1; b < blockUnmet.length; b++) if (blockUnmet[b] > blockUnmet[best]) best = b;
+  // Centre on the worst block and its 8 neighbours, so a district split by a block edge is not cut in half.
+  const bx = best % GAP_BLOCKS_PER_SIDE;
+  const by = Math.floor(best / GAP_BLOCKS_PER_SIDE);
+  let near = 0;
+  let sx = 0;
+  let sy = 0;
+  for (let ny = Math.max(0, by - 1); ny <= Math.min(GAP_BLOCKS_PER_SIDE - 1, by + 1); ny++) {
+    for (let nx = Math.max(0, bx - 1); nx <= Math.min(GAP_BLOCKS_PER_SIDE - 1, bx + 1); nx++) {
+      const b = ny * GAP_BLOCKS_PER_SIDE + nx;
+      near += blockUnmet[b];
+      sx += blockSx[b];
+      sy += blockSy[b];
+    }
+  }
+  const focus = { x: Math.round(sx / near), y: Math.round(sy / near) };
+  let upgradable: ServiceGap['upgradable'] = null;
+  let bestD = Infinity;
+  for (const st of s.stationList) {
+    if (st.kind !== kind || st.civId !== civId) continue;
+    const t = st.tile;
+    const lv = serviceLevel(t);
+    if (lv >= SERVICE_MAX_LEVEL || t.buildProgress < 100) continue;
+    const load = s.stations.get(t.y * MAP_SIZE + t.x);
+    if (!load || load.ratio >= 0.95) continue;
+    const d = (t.x - focus.x) ** 2 + (t.y - focus.y) ** 2;
+    if (d > st.radius * st.radius || d >= bestD) continue;
+    bestD = d;
+    upgradable = { x: t.x, y: t.y, level: lv, ratio: load.ratio, structure: t.structure };
+  }
+  return { kind, underserved: Math.round(total), focus, blockUnderserved: Math.round(near), upgradable };
 }

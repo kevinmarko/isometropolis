@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { aiUpgradeOverloadedService } from '../sim/civAi.ts';
+import {
+  aiUpgradeOverloadedService,
+  computeCityAttractiveness,
+  computeDetailedRciDemand,
+  computeEconomyBreakdown,
+} from '../sim/civAi.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { getStructureServiceRadius } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -7,6 +12,7 @@ import {
   SERVICE_PHASE_IN_PACE_YEARS,
   computeServiceCapacity,
   countsTowardHousing,
+  findServiceGap,
   fillOccupancy,
   getHealthCoverage,
   getServiceStrength,
@@ -201,6 +207,63 @@ describe('Service capacity', () => {
     expect(world.upgradeServiceBuilding(70, 70).ok).toBe(true);
     expect(world.upgradeServiceBuilding(70, 70).ok).toBe(true);
     expect(far.safetyCoverage).toBe(true);
+  });
+
+  it('finds the worst-served block of housing for each service', () => {
+    const world = worldWith(2000);
+    const civId = world.chosenCivId;
+    const near = housingRow(world, 40, 60, 5, 200); // 1,000 covered by the hospital
+    const far = housingRow(world, 150, 150, 5, 200); // 1,000 with no hospital
+    computeServiceCapacity(world, [station(world, 42, 61, 'health', 1000)], new Map([[civId, [...near, ...far]]]));
+    const gap = findServiceGap(world, civId, 'health')!;
+    expect(gap.underserved).toBe(1000);
+    expect(gap.focus).toEqual({ x: 152, y: 150 });
+    expect(gap.upgradable).toBeNull();
+    // No school anywhere: everyone is underserved, and the worst block is still a real place in the city.
+    const edu = findServiceGap(world, civId, 'education')!;
+    expect(edu.underserved).toBe(2000);
+    expect(edu.blockUnderserved).toBe(1000);
+    expect([edu.focus, gap.focus]).toContainEqual({ x: 152, y: 150 });
+  });
+
+  it('points at an overloaded station that can still be Upgraded', () => {
+    const world = worldWith(2400);
+    const civId = world.chosenCivId;
+    const housing = housingRow(world, 40, 60, 10, 240);
+    const st = station(world, 45, 62, 'health', 1200);
+    st.tile.structure = 'hospital';
+    st.tile.buildProgress = 100;
+    st.tile.level = 1;
+    computeServiceCapacity(world, [st], new Map([[civId, housing]]));
+    const gap = findServiceGap(world, civId, 'health')!;
+    expect(gap.upgradable).toMatchObject({ x: 45, y: 62, level: 1, structure: 'hospital' });
+    st.tile.level = 3; // at the top level there is nothing to upgrade (cache is per pass, so recompute)
+    computeServiceCapacity(world, [st], new Map([[civId, housing]]));
+    expect(findServiceGap(world, civId, 'health')!.upgradable).toBeNull();
+  });
+
+  it('the build advisor recommends schools, hospitals and fire stations with a place to jump to', () => {
+    const world = worldWith(2000);
+    const civ = world.getChosenCiv();
+    civ.residents = 2000;
+    // The economy pass re-runs the city's own capacity pass, so take it first, then install the test housing.
+    const econ = computeEconomyBreakdown(world, civ);
+    const rci = computeDetailedRciDemand(world, civ, econ.systems);
+    const housing = housingRow(world, 150, 150, 10, 200);
+    computeServiceCapacity(world, [], new Map([[civ.id, housing]]));
+    const stats = { plaguedTiles: 0, potentialUtilityBeds: 0 };
+    const plain = computeCityAttractiveness(world, civ, econ, rci, stats);
+    expect(plain.recommendations.some((r) => r.id.startsWith('service-'))).toBe(false);
+    const recs = computeCityAttractiveness(world, civ, econ, rci, stats, { serviceGaps: true }).recommendations;
+    for (const tool of ['civ_school', 'civ_fire'] as const) {
+      const rec = recs.find((r) => r.toolId === tool && r.id.startsWith('service-'));
+      expect(rec, tool).toBeDefined();
+      expect(rec!.focus).toEqual({ x: 155, y: 150 }); // centre of the 10-tile row 150..159
+    }
+    expect(recs.some((r) => r.toolId === 'civ_hospital' && r.focus)).toBe(true);
+    // Most urgent first.
+    const rank = { critical: 0, high: 1, opportunity: 2 } as const;
+    for (let i = 1; i < recs.length; i++) expect(rank[recs[i].priority]).toBeGreaterThanOrEqual(rank[recs[i - 1].priority]);
   });
 
   it('the AI upgrades its most overloaded station with spare gold instead of spending a build turn', () => {

@@ -111,7 +111,7 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   });
 
   // 2. Grand Architect (Ages, Desirability, Housing, Health & Food)
-  const attract = computeCityAttractiveness(ctx, chosen);
+  const attract = computeCityAttractiveness(ctx, chosen, undefined, undefined, undefined, { serviceGaps: true });
   const rci = attract.rci;
   const housingTight = attract.vacancy <= 4;
   const growth = chosen.lastPopGrowth ?? attract.projectedGrowthPerTick;

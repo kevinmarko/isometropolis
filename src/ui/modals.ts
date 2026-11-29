@@ -1138,7 +1138,7 @@ export class ModalsController {
     const state = this.deps.getState();
     const chosen = state.getChosenCiv();
     const econ = computeEconomyBreakdown(state, chosen);
-    const attract = computeCityAttractiveness(state, chosen, econ);
+    const attract = computeCityAttractiveness(state, chosen, econ, undefined, undefined, { serviceGaps: true });
     const sys = econ.systems;
     const taxRate = Math.max(4, Math.min(16, Math.round(chosen.taxRate ?? 9)));
     const taxTierLabel =

@@ -3,8 +3,11 @@ import {
   getAllStationLoads,
   getHealthCoverage,
   getServiceStrength,
+  findServiceGap,
   serviceLevel,
   serviceUpgradeCost,
+  type ServiceGap,
+  type ServiceKind,
 } from './serviceCapacity.ts';
 import {
   ERA_DEFS,
@@ -2940,6 +2943,10 @@ export interface BuildRecommendation {
   detail: string;
   toolId: ToolId;
   buttonLabel: string;
+  /** Map tile the recommendation is about (the underserved area, or the station to Upgrade); the HUD jumps there. */
+  focus?: { x: number; y: number };
+  /** True when the action is on the building at `focus` (an Upgrade), so the HUD selects it instead of a build tool. */
+  selectAtFocus?: boolean;
 }
 
 export interface CityAttractivenessReport {
@@ -3009,7 +3016,9 @@ export function computeCityAttractiveness(
   civ: Civilization,
   econOpt?: EconomyBreakdown,
   rciOpt?: DetailedRciDemand,
-  tileStatsOpt?: { plaguedTiles: number; potentialUtilityBeds: number }
+  tileStatsOpt?: { plaguedTiles: number; potentialUtilityBeds: number },
+  /** Look up where residents lack each civic service (for the HUD advisor; the per-tick sim call skips it). */
+  opts?: { serviceGaps?: boolean }
 ): CityAttractivenessReport {
   const econ = econOpt ?? computeEconomyBreakdown(ctx, civ);
   const sys = econ.systems;
@@ -3345,16 +3354,76 @@ export function computeCityAttractiveness(
     });
   }
 
+  // Where residents lack each civic service (serviceCapacity.ts), so a recommendation can point at the area.
+  const serviceGapMin = Math.max(30, Math.round(civ.residents * 0.04));
+  const gapOf = (kind: ServiceKind): ServiceGap | null => {
+    if (!opts?.serviceGaps) return null;
+    const g = findServiceGap(ctx, civ.id, kind);
+    return g && g.underserved >= serviceGapMin ? g : null;
+  };
+  const healthGap = gapOf('health');
+
   if (plaguedTiles > 0 || civ.health < 65) {
     recommendations.push({
       id: 'health',
       priority: plaguedTiles > 0 ? 'critical' : 'high',
       icon: '🏥',
       headline: plaguedTiles > 0 ? `${plaguedTiles} Plagued Tile(s)!` : `Public Health at ${civ.health}%`,
-      detail: 'Place an Apothecary Hospital (and Parks) to lift health >= 70% and accelerate immigration.',
+      detail: healthGap
+        ? `${healthGap.underserved} residents lack hospital care, most near (${healthGap.focus.x}, ${healthGap.focus.y}). Build a Hospital there (and Parks) to lift health >= 70%.`
+        : 'Place an Apothecary Hospital (and Parks) to lift health >= 70% and accelerate immigration.',
       toolId: 'civ_hospital',
       buttonLabel: '🏥 Hospital',
+      focus: healthGap?.focus,
     });
+  }
+
+  // Civic service coverage: hospitals, schools, police and fire. An overloaded station near the gap that can still be
+  // Upgraded is suggested first (more capacity and a wider reach); otherwise a new building where the gap is worst.
+  const SERVICE_ADVICE: ReadonlyArray<{
+    kind: ServiceKind;
+    minEra: number;
+    icon: string;
+    noun: string;
+    toolId: ToolId;
+    buttonLabel: string;
+  }> = [
+    { kind: 'health', minEra: 1, icon: '🏥', noun: 'Hospital', toolId: 'civ_hospital', buttonLabel: '🏥 Hospital' },
+    { kind: 'education', minEra: 1, icon: '🏫', noun: 'School', toolId: 'civ_school', buttonLabel: '🏫 School' },
+    { kind: 'fire', minEra: 1, icon: '🚒', noun: 'Fire Station', toolId: 'civ_fire', buttonLabel: '🚒 Fire Station' },
+    { kind: 'police', minEra: 2, icon: '🚓', noun: 'Police Station', toolId: 'civ_police', buttonLabel: '🚓 Police' },
+  ];
+  for (const adv of SERVICE_ADVICE) {
+    if (civ.era < adv.minEra) continue;
+    if (adv.kind === 'health' && recommendations.some((r) => r.id === 'health')) continue;
+    const gap = adv.kind === 'health' ? healthGap : gapOf(adv.kind);
+    if (!gap) continue;
+    const up = gap.upgradable;
+    if (up) {
+      const name = STRUCTURE_DEFS[up.structure]?.label ?? adv.noun;
+      recommendations.push({
+        id: `service-${adv.kind}`,
+        priority: 'high',
+        icon: adv.icon,
+        headline: `${name} Overloaded (${Math.round(up.ratio * 100)}%)`,
+        detail: `${gap.underserved} residents are underserved. Upgrade the ${name} at (${up.x}, ${up.y}) to Lv ${up.level + 1} for ${serviceUpgradeCost(up.structure, up.level)} gold: more capacity and a wider reach.`,
+        toolId: adv.toolId,
+        buttonLabel: '⬆ Upgrade',
+        focus: { x: up.x, y: up.y },
+        selectAtFocus: true,
+      });
+    } else {
+      recommendations.push({
+        id: `service-${adv.kind}`,
+        priority: 'high',
+        icon: adv.icon,
+        headline: `${gap.underserved} Residents Need a ${adv.noun}`,
+        detail: `Worst coverage is near (${gap.focus.x}, ${gap.focus.y}) with ${gap.blockUnderserved} underserved. Build a ${adv.noun} there.`,
+        toolId: adv.toolId,
+        buttonLabel: adv.buttonLabel,
+        focus: gap.focus,
+      });
+    }
   }
 
   if (rci.commercial >= 70 && unemployed < 10) {
@@ -3406,6 +3475,10 @@ export function computeCityAttractiveness(
       buttonLabel: '🟩 Zone Res',
     });
   }
+
+  // Most urgent first (stable within a priority), so the HUD's short list shows the critical items.
+  const priorityRank: Record<BuildRecommendation['priority'], number> = { critical: 0, high: 1, opportunity: 2 };
+  recommendations.sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority]);
 
   return {
     score,
