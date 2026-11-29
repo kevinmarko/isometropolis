@@ -4,7 +4,7 @@
  * `computeChunkSignature` hashes the chunk's tiles plus a 1-tile halo, which covers what most builders read (the lot,
  * its frontage, its neighbours). Some designs read further:
  *  - the visual district (`lotDistrict`): coreFactor out to CORE_R = 7 tiles from the lot centre, portScore to 5,
- *    cobbled streets to 2;
+ *    historic buildings to 2;
  *  - tower and apartment heights and the mid-rise gates (`jitteredCore`, `coreFactor` thresholds);
  *  - the quay's marina check: open water (water with nothing built on it) up to 3 tiles out, and no ferry, dock or
  *    seaport within 2;
@@ -26,7 +26,7 @@ import type { Tile } from '../../types.ts';
 import { CHUNK, hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
 import { CORE_R, coreFactor, streetRun, waterWorldSides, type Lot } from './kit.ts';
-import { DISTRICT_TUNING, cobbleNear, portScore } from './districtStyle.ts';
+import { DISTRICT_TUNING, historicNear, portScore } from './districtStyle.ts';
 import { marinaReach } from './civicKit.ts';
 import { readsNeighbourhood } from './registry.ts';
 
@@ -67,6 +67,8 @@ export function neighbourhoodInputHash(tiles: Tile[][], cx: number, cy: number):
       h = mix(h, y * 4096 + x);
       h = mix(h, strId(t.structure));
       if (t.roadStyle) h = mix(h, strId(t.roadStyle));
+      // oldtown reads historic flags around the lot (districtStyle.historicNear)
+      if (t.historic) h = mix(h, 0x4157);
       // portScore counts a multi-tile structure once, at its origin
       const o = t.multiTileOrigin;
       if (o) h = mix(h, o.y * 4096 + o.x);
@@ -96,7 +98,7 @@ function readingsHash(tiles: Tile[][], cx: number, cy: number): number {
       for (const th of CORE_THRESHOLDS) h = mix(h, sgn(core - th));
       h = mix(h, sgn(ps - DISTRICT_TUNING.portScore));
       h = mix(h, sgn(ps - DISTRICT_TUNING.fringeScore));
-      h = mix(h, cobbleNear(lot) ? 1 : 0);
+      h = mix(h, historicNear(lot) ? 1 : 0);
       // height terms: round(a + b * jitteredCore) in the tower and apartment builders (a is an integer)
       const jc = jittered(core, tx, ty, 330);
       const jc412 = jittered(core, tx, ty, 412);

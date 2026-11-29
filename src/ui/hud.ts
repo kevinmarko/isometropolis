@@ -22,6 +22,7 @@ import {
   ZONE_META,
   getEffectiveRoadStyle,
   getFixedMultiTileDims,
+  getStructureDensityTier,
   getLandmarkUnlockStatus,
   getMultiTileSize,
   getUnitVeterancyRank,
@@ -35,6 +36,7 @@ import {
 } from '../sim/constants.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
 import { getDistrictForTile, DISTRICT_SPEC_DEFS } from '../sim/districts.ts';
+import { computeDesirability, isInDeclineGrace, shouldDecline } from '../sim/desirability.ts';
 import { getStandingWith } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
@@ -1622,6 +1624,40 @@ export class HudView {
         ? `<div class="insp-upgrade"><div class="insp-k">${esc(utilityNotice)}</div></div>`
         : '';
 
+    // Market desirability: why this lot grew (or did not grow) into what it is. Zoning is the ceiling, this decides.
+    const des = tile.zone !== 'none' && tile.elevation > 0 ? computeDesirability(state, tile, tile.zone) : null;
+    const romanOf = (n: number): string => (n === 3 ? 'III' : n === 2 ? 'II' : 'I');
+    const curDensityTier = tile.structure !== 'none' ? getStructureDensityTier(tile.structure) : 0;
+    const marketRowText = des
+      ? `${des.score}/100 · supports ${romanOf(des.tier)}${des.tier < tile.zoneDensity ? ` (zoned ${romanOf(tile.zoneDensity)})` : ''}`
+      : '';
+    const fmtFactor = (f: { label: string; points: number }): string =>
+      `<span class="${f.points > 0 ? 'insp-pos' : 'insp-neg'}">${f.points > 0 ? '+' : ''}${Math.round(f.points)} ${esc(f.label)}</span>`;
+    const marketHtml = des
+      ? (() => {
+          const pulls = des.factors.filter((f) => f.points >= 1).slice(0, 4);
+          const drags = des.factors.filter((f) => f.points <= -1).slice(0, 3);
+          const tierNow = curDensityTier as 1 | 2 | 3;
+          const poorSpot = curDensityTier >= 2 && !tile.historic && shouldDecline(des.score, tierNow);
+          const inGrace = isInDeclineGrace(tile, state.paceYear);
+          const declining = poorSpot && !inGrace && shouldDecline(des.score, tierNow, des.inputs.demand);
+          const heldByDemand = poorSpot && !inGrace && !declining;
+          const note = declining
+            ? '📉 The market no longer sustains a building this size here; it will slowly shrink unless conditions improve.'
+            : heldByDemand
+              ? '⚠️ A poor spot for a building this size; only strong city-wide demand keeps it occupied.'
+              : des.tier < tile.zoneDensity
+              ? `Zoned ${romanOf(tile.zoneDensity)}, but the market only supports ${romanOf(des.tier)} here: fix the drags to grow taller.`
+              : 'The market supports the zoned density here.';
+          return `<div class="insp-upgrade insp-market">
+          <div class="insp-k">🏙️ Market demand for this lot: <strong>${des.score}</strong>/100</div>
+          ${pulls.length ? `<div class="insp-upgrade-flags">${pulls.map(fmtFactor).join('')}</div>` : ''}
+          ${drags.length ? `<div class="insp-upgrade-flags">${drags.map(fmtFactor).join('')}</div>` : ''}
+          <div class="insp-k">${esc(note)}</div>
+        </div>`;
+        })()
+      : '';
+
     const ownerCiv = tile.ownerCivId !== null ? state.getCiv(tile.ownerCivId) : undefined;
     const seaportSummary =
       tile.structure === 'cargo_seaport' && ownerCiv
@@ -1989,6 +2025,7 @@ export class HudView {
       ruinsInspectorRow,
       nonRoadSurgeRow,
       isBuilt ? row('Housing / Jobs', esc(housingJobsSummary)) : '',
+      des ? row('Market', esc(marketRowText)) : '',
       serviceLoadRow,
       supplyInspectorRow,
       isBuilt
@@ -2028,6 +2065,7 @@ export class HudView {
       ${curationCardHtml}
       ${surgeCardHtml}
       ${diagHtml}
+      ${marketHtml}
       ${roadHtml}
       <details class="hud-disclosure insp-details"${detailsOpen ? ' open' : ''}>
         <summary>Details</summary>

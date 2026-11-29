@@ -1833,6 +1833,15 @@ input[type='checkbox'][switch]:focus-visible {
   color: var(--text-main);
 }
 
+/* Market desirability card: what pulls a lot up (green) or holds it back (red) */
+.insp-pos {
+  color: var(--civ3);
+}
+
+.insp-neg {
+  color: var(--danger);
+}
+
 /* Bottom Chronicle & Live News Ticker */
 .ticker-bar {
   display: flex;
