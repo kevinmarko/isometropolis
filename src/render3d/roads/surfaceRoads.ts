@@ -455,35 +455,38 @@ function emitBikeDiamond(g: GeoBatch, cx: number, y: number, cz: number, dx: num
   );
 }
 
-/** 3x5 block glyphs (rows top to bottom, '#' = paint) for the BUS lane marking. */
-const BUS_GLYPHS: readonly (readonly string[])[] = [
-  ['##.', '#.#', '##.', '#.#', '##.'], // B
-  ['#.#', '#.#', '#.#', '#.#', '###'], // U
-  ['###', '#..', '###', '..#', '###'], // S
+/**
+ * "BUS" as merged strokes on a 3x5 cell grid: [col0, row0, col1, row1] inclusive (row 0 is the far, top edge).
+ * ~14 rectangles instead of one quad per painted cell.
+ */
+const BUS_STROKES: readonly (readonly (readonly [number, number, number, number])[])[] = [
+  [[0, 0, 0, 4], [1, 0, 1, 0], [1, 2, 1, 2], [1, 4, 1, 4], [2, 1, 2, 1], [2, 3, 2, 3]], // B
+  [[0, 0, 0, 4], [2, 0, 2, 4], [1, 4, 1, 4]], // U
+  [[0, 0, 2, 0], [0, 1, 0, 1], [0, 2, 2, 2], [2, 3, 2, 3], [0, 4, 2, 4]], // S
 ];
 
 /**
- * Paints "BUS" on a lane, reading along the direction of travel (dx, dz). Block letters are laid out so the text
- * is legible to a driver approaching the marking: first letter nearest the driver.
+ * Paints "BUS" on a lane, reading along the direction of travel (dx, dz): first letter furthest ahead, as a driver
+ * reads road text. `hAt` gives the road surface height (plus lift) so the paint follows slopes.
  */
-function emitBusText(g: GeoBatch, cx: number, y: number, cz: number, dx: number, dz: number): void {
+function emitBusText(g: GeoBatch, cx: number, cz: number, dx: number, dz: number, hAt: (x: number, z: number) => number): void {
   const px = 0.0165; // one glyph cell
   const rx = -dz;
   const rz = dx;
   const pitch = 4 * px; // glyph advance (3 cells + 1 gap)
-  for (let gi = 0; gi < BUS_GLYPHS.length; gi++) {
-    const glyph = BUS_GLYPHS[gi];
-    // Text runs away from the driver: letter 0 is furthest along -travel direction? Reading order is toward the driver.
-    const along0 = (1 - gi) * pitch; // positive = ahead
-    for (let r = 0; r < 5; r++) {
-      for (let c = 0; c < 3; c++) {
-        if (glyph[r][c] !== '#') continue;
-        // Rows run top (far from driver, ahead) to bottom (near driver): row 0 is furthest ahead.
-        const a0 = along0 + (2 - r) * px - px / 2 + 0; // row offset ahead
-        const l0 = (c - 1) * px - px / 2;
-        const p = (aa: number, ll: number): V3 => [cx + dx * aa + rx * ll, y, cz + dz * aa + rz * ll];
-        g.quad(p(a0, l0), p(a0, l0 + px), p(a0 + px, l0 + px), p(a0 + px, l0), C.white);
-      }
+  const p = (aa: number, ll: number): V3 => {
+    const x = cx + dx * aa + rx * ll;
+    const z = cz + dz * aa + rz * ll;
+    return [x, hAt(x, z), z];
+  };
+  for (let gi = 0; gi < BUS_STROKES.length; gi++) {
+    const along0 = (1 - gi) * pitch;
+    for (const [c0, r0, c1, r1] of BUS_STROKES[gi]) {
+      const a0 = along0 + (2 - r1) * px - px / 2;
+      const a1 = along0 + (2 - r0) * px + px / 2;
+      const l0 = (c0 - 1) * px - px / 2;
+      const l1 = (c1 - 1) * px + px / 2;
+      g.quad(p(a0, l0), p(a0, l1), p(a1, l1), p(a1, l0), C.white);
     }
   }
 }
@@ -1128,16 +1131,17 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         emitDashedRibbon(gGround, arm.pts, 0.02, C.white, 0.002);
       }
     }
-    // "BUS" paint every third tile along a straight run (one marking per lane, facing its own direction of travel).
-    if (isTrueStraight && !underOverpass && (tx + ty) % 3 === 0) {
+    // "BUS" paint every fourth tile along a straight run (one marking per lane, facing its own direction of travel).
+    if (isTrueStraight && !underOverpass && (tx + ty) % 4 === 0) {
       const ns = topo.orthoMask === 5;
       const dx = ns ? 0 : 1;
       const dz = ns ? 1 : 0;
+      const busY = (x: number, z: number): number => yAt(x, z) + 0.003;
       const off = spec.kRoad * 0.5;
       const lx = ns ? off : 0;
       const lz = ns ? 0 : off;
-      emitBusText(gGround, tx + 0.5 + lx, yMid + 0.003, ty + 0.5 + lz, dx, dz);
-      emitBusText(gGround, tx + 0.5 - lx, yMid + 0.003, ty + 0.5 - lz, -dx, -dz);
+      emitBusText(gGround, tx + 0.5 + lx, ty + 0.5 + lz, dx, dz, busY);
+      emitBusText(gGround, tx + 0.5 - lx, ty + 0.5 - lz, -dx, -dz, busY);
     }
   } else if (style === 'bus_tram') {
     if (!topo.isBend) {

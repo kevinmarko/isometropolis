@@ -347,6 +347,8 @@ export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache): O
 const GAP_DEAD_END: RGB = [0.96, 0.62, 0.04];
 const GAP_DISCONNECTED: RGB = [0.94, 0.27, 0.27];
 const GAP_ALPHA = 0.78;
+const GAP_RING_W = 0.1;
+const GAP_RING_LIFT = 1.1;
 
 /** Amber markers on dead-end road tiles and red footprints under buildings with no connected road. */
 export function buildNetworkGapsGeometry(tiles: Tile[][], mesh: TerrainMeshCache): OverlayGeometryData {
@@ -367,7 +369,16 @@ export function buildNetworkGapsGeometry(tiles: Tile[][], mesh: TerrainMeshCache
   for (const d of gaps.disconnected) {
     const t = tiles[d.y][d.x];
     const size = t.multiTileOrigin ? getMultiTileSize(t) : { w: 1, h: 1 };
-    quad(d.x + 0.04, d.y + 0.04, d.x + size.w - 0.04, d.y + size.h - 0.04, (x, z) => terrainSurfaceHeightAt(mesh, tiles, x, z) + TERRAIN_LIFT, GAP_DISCONNECTED);
+    // A ring just outside the footprint, raised above roof height (the layer ignores depth, so it shows through the building).
+    const x0 = d.x - GAP_RING_W;
+    const z0 = d.y - GAP_RING_W;
+    const x1 = d.x + size.w + GAP_RING_W;
+    const z1 = d.y + size.h + GAP_RING_W;
+    const hAt = (x: number, z: number): number => terrainSurfaceHeightAt(mesh, tiles, x, z) + GAP_RING_LIFT;
+    quad(x0, z0, x1, z0 + GAP_RING_W * 2, hAt, GAP_DISCONNECTED);
+    quad(x0, z1 - GAP_RING_W * 2, x1, z1, hAt, GAP_DISCONNECTED);
+    quad(x0, z0, x0 + GAP_RING_W * 2, z1, hAt, GAP_DISCONNECTED);
+    quad(x1 - GAP_RING_W * 2, z0, x1, z1, hAt, GAP_DISCONNECTED);
   }
   return b.finish();
 }
@@ -641,6 +652,7 @@ export class DataOverlays3D {
       mesh.frustumCulled = false;
       mesh.visible = false;
       mesh.renderOrder = id === 'traffic' || id === 'network_gaps' ? 20 : 10;
+      if (id === 'network_gaps') mat.depthTest = false; // markers must show through buildings
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       this.group.add(mesh);

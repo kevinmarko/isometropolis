@@ -8252,7 +8252,7 @@ function drawOverlayTint(
     const c = serviceOverlayTint(state, t, getServiceOverlayKind());
     if (c) fill = tintToCss(c);
   } else if (overlay === 'network_gaps') {
-    const gap = networkGapMap(state.tiles, state.renderDirtyVersion * 1_000_000 + state.totalTicks).get(t.y * MAP_SIZE + t.x);
+    const gap = networkGapMap(state.tiles, state.renderDirtyVersion).get(t.y * MAP_SIZE + t.x);
     if (gap === 'dead_end') fill = 'rgba(245, 158, 11, 0.8)';
     else if (gap === 'disconnected') fill = 'rgba(239, 68, 68, 0.75)';
     else if (TRAFFIC_ROAD_STRUCTURES.has(t.structure)) fill = 'rgba(148, 163, 184, 0.22)';

@@ -88,6 +88,23 @@ describe('network diagnostics', () => {
     expect(findDeadEnds(edge).map((d) => d.x)).toEqual([4]);
   });
 
+  it('counts diagonal links (diagEdges) so a diagonal road is not a dead end', () => {
+    const tiles = blankTiles();
+    // Diagonal run NE-ward from (10,20): (10,20) -> (11,19) -> (12,18), linked via diagEdges NE=1 / SW=4.
+    for (const [x, y] of [[10, 20], [11, 19], [12, 18]]) road(tiles, x, y);
+    tiles[20][10].diagEdges = 1;
+    tiles[19][11].diagEdges = 1 | 4;
+    tiles[18][12].diagEdges = 4;
+    const dead = findDeadEnds(tiles);
+    expect(dead).toHaveLength(2);
+    expect(dead).not.toContainEqual({ x: 11, y: 19 });
+    // Without the diagonal bits every tile is an isolated (zero-neighbour) road: not a one-neighbour dead end either.
+    // A road continuing from the end of a diagonal link is counted through the reciprocal bit alone.
+    road(tiles, 13, 18);
+    const dead2 = findDeadEnds(tiles);
+    expect(dead2).not.toContainEqual({ x: 12, y: 18 });
+  });
+
   it('treats a closed road ring as having no dead ends', () => {
     const tiles = blankTiles();
     for (let i = 0; i < 4; i++) {

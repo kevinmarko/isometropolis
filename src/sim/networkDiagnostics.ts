@@ -44,6 +44,13 @@ const ORTHO: ReadonlyArray<readonly [number, number]> = [
   [-1, 0],
 ];
 
+const DIAG: ReadonlyArray<readonly [number, number, number, number]> = [
+  [1, -1, 1, 4], // NE <-> SW
+  [1, 1, 2, 8], // SE <-> NW
+  [-1, 1, 4, 1], // SW <-> NE
+  [-1, -1, 8, 2], // NW <-> SE
+];
+
 /** Road tiles with exactly one walkable / driveable orthogonal neighbour that are not on the map edge. */
 export function findDeadEnds(tiles: Grid): TileCoord[] {
   const out: TileCoord[] = [];
@@ -55,6 +62,14 @@ export function findDeadEnds(tiles: Grid): TileCoord[] {
       if (!t || !isTravelTile(t) || t.buildProgress < 100) continue;
       let n = 0;
       for (const [dx, dy] of ORTHO) if (isTravelTile(tiles[y + dy]?.[x + dx])) n++;
+      if (n <= 1) {
+        // Diagonal links (tile.diagEdges: NE=1, SE=2, SW=4, NW=8), set on either end of the link.
+        const selfDiag = t.diagEdges ?? 0;
+        for (const [dx, dy, bit, opp] of DIAG) {
+          const nt = tiles[y + dy]?.[x + dx];
+          if (isTravelTile(nt) && ((selfDiag & bit) !== 0 || ((nt!.diagEdges ?? 0) & opp) !== 0)) n++;
+        }
+      }
       if (n === 1) out.push({ x, y });
     }
   }

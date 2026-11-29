@@ -176,6 +176,7 @@ const rotTween = new RotationTween();
 let rotTweenMs = ROTATION_TWEEN_MS; // debug: __isoDebug.ux.setRotateMs() stretches it for tests
 let daySpeed = 1;
 let dataOverlays: DataOverlays3D | null = null;
+const dataOverlayFlags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false };
 let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
 let inspectedBuilding: { x: number; y: number } | null = null;
@@ -2536,7 +2537,11 @@ function tick(now: number): void {
       if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
       dataOverlays.group.visible = true;
       const lookAt = cameraLookTarget(cam);
-      dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, { ...ux.flags, network_gaps: overlay === 'network_gaps' }, now / 1000, dt, lookAt.x, lookAt.z);
+      dataOverlayFlags.traffic = ux.flags.traffic;
+      dataOverlayFlags.landValue = ux.flags.landValue;
+      dataOverlayFlags.pollution = ux.flags.pollution;
+      dataOverlayFlags.network_gaps = overlay === 'network_gaps';
+      dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, dataOverlayFlags, now / 1000, dt, lookAt.x, lookAt.z);
       if (ux.flags.transit || transitOverlay) {
         if (!transitOverlay) transitOverlay = new TransitLineOverlay3D(r3.scene);
         transitOverlay.update(state, getTerrainMeshCache(), Boolean(ux.flags.transit), now / 1000);
