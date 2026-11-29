@@ -14,6 +14,7 @@
  * streets, with four ramps (two per end). It never routes a deck over a building.
  */
 import { STRUCTURE_DEFS, getEffectiveRoadStyle, eraWeight, isMegaWonder } from './constants.ts';
+import { AI_BYPASS_CONGESTED_LOAD } from './trafficThresholds.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import type { CardinalDir8, Civilization, Coord, EraId, Tile, WorldContext } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
@@ -232,7 +233,7 @@ export const AI_HIGHWAY_CFG = {
   /** Each end must lie within this many tiles of a street; the AI lays the link road. */
   linkDist: 6,
   /** A road tile counts as congested at this trafficLoad (0..100). */
-  congestedLoad: 55,
+  congestedLoad: AI_BYPASS_CONGESTED_LOAD,
   /** Congested road tiles needed before an Age II civ bothers (Age III+ always builds one). */
   congestedTiles: 3,
   minEra: 2,

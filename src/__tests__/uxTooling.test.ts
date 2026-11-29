@@ -264,11 +264,11 @@ describe('ux-tooling: 3D data overlay colour mapping', () => {
     expect(tintValue(undefined, 'pollution')).toBeNaN();
   });
 
-  it('road detection covers bridges and highway decks but not buried tunnels', () => {
+  it('road detection covers bridges, highway decks and tunnel cells (drawn dimmer)', () => {
     expect(isOverlayRoadTile({ structure: 'road' } as Tile)).toBe(true);
     expect(isOverlayRoadTile({ structure: 'bridge' } as Tile)).toBe(true);
     expect(isOverlayRoadTile({ structure: 'none', elevatedDeck: { kind: 'highway' } } as unknown as Tile)).toBe(true);
-    expect(isOverlayRoadTile({ structure: 'road', isTunnel: true } as Tile)).toBe(false);
+    expect(isOverlayRoadTile({ structure: 'road', isTunnel: true } as Tile)).toBe(true);
     expect(isOverlayRoadTile({ structure: 'villa' } as unknown as Tile)).toBe(false);
   });
 });
