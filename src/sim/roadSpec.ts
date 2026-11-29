@@ -27,6 +27,7 @@ const STYLE_SPEC: Record<RoadStyle, { speed: number; capacity: number; lanesPerD
   tree_avenue: { speed: 1.2, capacity: 38, lanesPerDir: 1 },
   bike_green: { speed: 1.2, capacity: 38, lanesPerDir: 1 },
   bus_tram: { speed: 1.2, capacity: 38, lanesPerDir: 1 },
+  bus_lane: { speed: 1.1, capacity: 28, lanesPerDir: 1 },
   one_way: { speed: 1.32, capacity: 44, lanesPerDir: 2 },
   avenue_4lane: { speed: 1.45, capacity: 55, lanesPerDir: 2 },
   highway: { speed: 2.2, capacity: 75, lanesPerDir: 3 },
@@ -63,4 +64,17 @@ export function roadSpec(
     lanesPerDir: base.lanesPerDir,
     motorway: deckHwy || ramp || style === 'highway' || style === 'highway_elevated',
   };
+}
+
+/** Styles whose buses and trams run in their own lane and so ignore the general-traffic congestion on the tile. */
+const TRANSIT_PRIORITY_STYLES: ReadonlySet<RoadStyle> = new Set<RoadStyle>(['bus_lane']);
+
+/**
+ * True when transit (bus / tram) on this tile ignores congestion: the solver keeps its free-flow speed instead of
+ * the volume-delay penalty cars pay.
+ */
+export function isTransitPriority(t: Pick<Tile, 'structure' | 'roadStyle'> & { elevatedDeck?: Tile['elevatedDeck'] }): boolean {
+  if (t.elevatedDeck?.kind === 'highway') return false;
+  if (t.structure !== 'road' && t.structure !== 'bridge') return false;
+  return TRANSIT_PRIORITY_STYLES.has(getEffectiveRoadStyle(t));
 }
