@@ -739,8 +739,9 @@ function labelRoadComponents(tiles: Tile[][], driveable: readonly Tile[], drvSta
 
 /*
  * Phase 2 mode choice: generalized cost in minutes per mode, then a logit with LOGIT_THETA per minute.
- *   walk    = walk minutes along the pedestrian graph (1 tile per minute, up to 30 minutes)
- *   bike    = 0.4 x distance + 1 (x0.8 on bike_green lanes), up to ~12 tiles
+ *   walk    = walk minutes along the pedestrian graph (1 tile per minute, up to 30 minutes), weighted like
+ *             transit access walking (first tile once, the rest twice)
+ *   bike    = 2 + ride x (1 + distance / 10), ride = 0.4 x distance (x0.8 on bike_green lanes), up to 25 tiles
  *   car     = drive + 2 parking + 1.5 searching (+ tolls / cordon as minutes); 'highway' when the route uses the motorway
  *   transit = walk to and from the stop x2 + half the headway x1.5 + in-vehicle + 5 per transfer
  * Policy levers (cordon, tolls, fares, schedules, transfer hubs, crowding) enter as minute penalties or credits.
@@ -779,9 +780,12 @@ const CAR_PARK_MIN = 2;
 const CAR_SEARCH_MIN = 1.5;
 const MAX_WALK_TILES = MAX_WALK_MIN / WALK_MIN_PER_TILE;
 const BIKE_MIN_PER_TILE = 0.4;
-const BIKE_FIXED_MIN = 1;
+/** Unlocking, parking and locking the bike at each end (counted as time and as cost). */
+const BIKE_FIXED_MIN = 2;
 const BIKE_GREEN_FACTOR = 0.8;
-const BIKE_MAX_TILES = 12;
+/** Riding effort grows with distance: a ride of BIKE_COMFORT_TILES feels twice its minutes, so long rides taper off. */
+const BIKE_COMFORT_TILES = 10;
+const BIKE_MAX_TILES = 25;
 /** Bicycles appear from the second era on. */
 const BIKE_MIN_ERA = 2;
 /**
@@ -1939,11 +1943,13 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const carMin = odRes ? odRes.travelTimeCost * DRIVE_MIN_PER_TILE : distTiles * 1.3 * DRIVE_MIN_PER_TILE;
           if (pr.walkTiles <= MAX_WALK_TILES) {
             tm[M_WALK] = pr.walkTiles * WALK_MIN_PER_TILE;
-            gc[M_WALK] = tm[M_WALK];
+            // Walking minutes weigh like the walk to a transit stop (first tile once, the rest twice)
+            gc[M_WALK] = accessCost(pr.walkTiles);
           }
           if (bikesAvailable && pr.walkTiles <= BIKE_MAX_TILES) {
-            tm[M_BIKE] = BIKE_MIN_PER_TILE * (pr.walkTiles - (1 - BIKE_GREEN_FACTOR) * pr.greenTiles) + BIKE_FIXED_MIN;
-            gc[M_BIKE] = tm[M_BIKE];
+            const rideMin = BIKE_MIN_PER_TILE * (pr.walkTiles - (1 - BIKE_GREEN_FACTOR) * pr.greenTiles);
+            tm[M_BIKE] = rideMin + BIKE_FIXED_MIN;
+            gc[M_BIKE] = BIKE_FIXED_MIN + rideMin * (1 + pr.walkTiles / BIKE_COMFORT_TILES);
           }
           const carMode = odRes?.usedHighway ? M_HIGHWAY : M_CAR;
           if (roadReachable) {
