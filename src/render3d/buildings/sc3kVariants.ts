@@ -6,7 +6,7 @@
  * structures rather than repetitive slabs or warehouses:
  *
  *  Residential:
- *   - house (era 3–4)      → California Craftsman bungalow, Storybook Tudor Revival cottage
+ *   - house (era 3–4; also era 5 on brick_art_deco lots) → California Craftsman bungalow, Storybook Tudor Revival cottage
  *   - house (era 4–5)      → Mid-Century Modern butterfly-roof ranch
  *   - townhouse (era 3–5)  → San Francisco "Painted Ladies" Italianate bay-front row
  *   - townhouse (era 4–5)  → Bauhaus / contemporary terraced row with rooftop pergolas
@@ -1766,8 +1766,8 @@ export interface Sc3kVariantEntry {
 }
 
 export const SC3K_VARIANTS: readonly Sc3kVariantEntry[] = [
-  { name: 'craftsmanBungalow', fn: buildCraftsmanBungalow, st: 'house', eras: [3, 4] },
-  { name: 'tudorRevivalHouse', fn: buildTudorRevivalHouse, st: 'house', eras: [3, 4] },
+  { name: 'craftsmanBungalow', fn: buildCraftsmanBungalow, st: 'house', eras: [3, 4, 5] },
+  { name: 'tudorRevivalHouse', fn: buildTudorRevivalHouse, st: 'house', eras: [3, 4, 5] },
   { name: 'butterflyMcmHouse', fn: buildButterflyMcmHouse, st: 'house', eras: [4, 5] },
   { name: 'paintedLadiesRow', fn: buildPaintedLadiesRow, st: 'townhouse', eras: [3, 4, 5] },
   { name: 'bauhausTerraceRow', fn: buildBauhausTerraceRow, st: 'townhouse', eras: [4, 5] },
@@ -1787,7 +1787,7 @@ export const SC3K_VARIANTS: readonly Sc3kVariantEntry[] = [
 /**
  * Picks a SimCity 3000 collectible archetype on lots left on the base design by earlier pickers,
  * keeping ~50–60% on the base design so every block mixes base + AD5 + SC3K collectibles.
- * Uses only reserved salts 451–452.
+ * Uses only reserved salts 451–459 (the picker reads 451–452; builders read 451–452 for tints and 458–459 via makeCtx).
  */
 export function pickSc3kVariant(st: StructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
   const era = lot.era;

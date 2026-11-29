@@ -80,6 +80,7 @@ import {
   getMultiTileSize,
   getStructureDensityTier,
   getStructureZoneCategory,
+  ZONE_REDEVELOPABLE_STRUCTURES,
   isCombatUnitRole,
   isMegaWonder,
   isMultiTile,
@@ -367,23 +368,6 @@ import {
   ZoneCategory,
   ZoneDensity,
 } from '../types.ts';
-
-const REZONEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set([
-  'house',
-  'townhouse',
-  'villa',
-  'apartment',
-  'market',
-  'tavern',
-  'bank',
-  'emporium',
-  'office_tower',
-  'lumber_camp',
-  'mine',
-  'workshop',
-  'warehouse',
-  'factory',
-]);
 
 const PACKED_TERRAINS: readonly TerrainType[] = [
   'deep_water',
@@ -3429,7 +3413,12 @@ export class WorldState implements WorldContext {
     if (t.ownerCivId !== null && t.ownerCivId !== chosen.id && t.structure !== 'none') return false;
     if (t.structure === 'none' || t.structure === 'ruins') return true;
     if (t.structure === 'aqueduct' && isWaterPipeEra(chosen.era)) return true;
-    return REZONEABLE_STRUCTURES.has(t.structure);
+    if (!ZONE_REDEVELOPABLE_STRUCTURES.has(t.structure)) return false;
+    // Farms and granaries have no intrinsic RCI category, so hand-placed ones (player decree, AI civic build,
+    // map gen) sit on unzoned land. Only zone-grown ones (already on a zoned lot) may be rezoned/upzoned;
+    // otherwise painting a zone would quietly hand a civic food building to the AI redevelopment pass.
+    if (t.zone === 'none' && getStructureZoneCategory(t.structure) === 'none') return false;
+    return true;
   }
 
   private resolveNextZoneDensity(

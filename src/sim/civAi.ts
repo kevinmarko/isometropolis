@@ -26,6 +26,7 @@ import {
   isMunicipalVehicleRole,
   isHighwayTile,
   eraWeight,
+  ZONE_REDEVELOPABLE_STRUCTURES,
 } from './constants.ts';
 import {
   CitySystemsReport,
@@ -97,27 +98,8 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
-const REDEVELOPABLE_RCI: ReadonlySet<StructureType> = new Set([
-  'house',
-  'townhouse',
-  'villa',
-  'apartment',
-  'market',
-  'tavern',
-  'bank',
-  'emporium',
-  'office_tower',
-  'farm',
-  // Zoned agri-food Tier-2 granaries must stay redevelopable so promotion/rezoning can replace them.
-  // Candidates only ever come from zoned tiles, so civic granaries on unzoned land are never torn down.
-  'granary',
-  'lumber_camp',
-  'mine',
-  'workshop',
-  'forge',
-  'warehouse',
-  'factory',
-]);
+/** Shared with the zone tool's gate (engine canZoneTile) so the two lists cannot drift apart. */
+const REDEVELOPABLE_RCI = ZONE_REDEVELOPABLE_STRUCTURES;
 
 /** True when every member of `origin`'s merged parcel still shares its zone, zone density and elevation. */
 function isParcelUniform(tiles: Tile[][], origin: Tile): boolean {
@@ -294,6 +276,53 @@ function rollParcelCandidatesForTier(
   if (roll < 0.64) return rectPairs;
   if (roll < 0.92 || !allowRare3x3) return [[2, 2], ...rectPairs];
   return [[3, 3], [2, 2], ...rectPairs];
+}
+
+/**
+ * True when a `w`x`h` parcel of `st` respects the `rollParcelCandidatesForTier` caps for `tier`:
+ * Tier 1 → 1x1, or a 2x1/1x2 pair only for farm/lumber_camp/market/villa; Tier 2 → at most 2x2;
+ * Tier 3 → at most 3x3.
+ */
+function parcelFootprintFitsTier(st: StructureType, tier: ZoneDensity, w: number, h: number): boolean {
+  if (w <= 1 && h <= 1) return true;
+  if (tier === 1) {
+    const canRuralPair = st === 'farm' || st === 'lumber_camp' || st === 'market' || st === 'villa';
+    return canRuralPair && w * h === 2;
+  }
+  if (tier === 2) return w <= 2 && h <= 2;
+  return w <= 3 && h <= 3;
+}
+
+/**
+ * Split a merged parcel at (ox, oy) of size mw x mh into independent 1x1 lots (keeping each member's
+ * structure), dropping the merged-parcel HP bonus while preserving each cell's damage fraction.
+ */
+function splitParcelToSingles(
+  ctx: WorldContext,
+  civ: Civilization,
+  ox: number,
+  oy: number,
+  mw: number,
+  mh: number
+): void {
+  const eraHpFactor = 1 + (eraWeight(civ.era) - 1) * 0.35;
+  for (let dy = 0; dy < mh; dy++) {
+    for (let dx = 0; dx < mw; dx++) {
+      const cell = ctx.tiles[oy + dy]?.[ox + dx];
+      if (!cell) continue;
+      cell.multiTileOrigin = null;
+      cell.multiTileSize = null;
+      // Drop the merged-parcel HP bonus: rescale to the 1x1 value, keeping the damage fraction.
+      const cellDef = STRUCTURE_DEFS[cell.structure];
+      if (cellDef && cell.structure !== 'none') {
+        const frac = cell.maxHp > 0 ? clamp(cell.hp / cell.maxHp, 0, 1) : 1;
+        const soloMaxHp = Math.round(cellDef.maxHp * eraHpFactor);
+        cell.maxHp = soloMaxHp;
+        cell.hp = Math.round(soloMaxHp * frac);
+      }
+      ctx.markTileDirty?.(ox + dx, oy + dy);
+    }
+  }
 }
 
 function syncMultiTileProgressAndLevels(ctx: WorldContext, primariesOpt?: Tile[]): void {
@@ -1236,24 +1265,7 @@ function processZonesForCiv(
       }
       if (anyProtected) continue;
       if (!uniformParcel) {
-        const eraHpFactor = 1 + (eraWeight(civ.era) - 1) * 0.35;
-        for (let dy = 0; dy < mh; dy++) {
-          for (let dx = 0; dx < mw; dx++) {
-            const cell = ctx.tiles[oy + dy]?.[ox + dx];
-            if (!cell) continue;
-            cell.multiTileOrigin = null;
-            cell.multiTileSize = null;
-            // Drop the merged-parcel HP bonus: rescale to the 1x1 value, keeping the damage fraction.
-            const cellDef = STRUCTURE_DEFS[cell.structure];
-            if (cellDef && cell.structure !== 'none') {
-              const frac = cell.maxHp > 0 ? clamp(cell.hp / cell.maxHp, 0, 1) : 1;
-              const soloMaxHp = Math.round(cellDef.maxHp * eraHpFactor);
-              cell.maxHp = soloMaxHp;
-              cell.hp = Math.round(soloMaxHp * frac);
-            }
-            ctx.markTileDirty?.(ox + dx, oy + dy);
-          }
-        }
+        splitParcelToSingles(ctx, civ, ox, oy, mw, mh);
         mw = 1;
         mh = 1;
       }
@@ -1280,6 +1292,15 @@ function processZonesForCiv(
           ctx.markTileDirty?.(ox + dx, oy + dy);
         }
       }
+      mw = 1;
+      mh = 1;
+    }
+
+    // A uniformly repainted parcel keeps its old footprint through the checks above; if that footprint
+    // exceeds the new tier's cap (e.g. a 3x3 apartment complex repainted Tier-II Commercial, or a 4x4
+    // block from an older save), split it to 1x1s so the growth roll below picks a capped size.
+    if ((mw > 1 || mh > 1) && !parcelFootprintFitsTier(nextStruct, effectiveTier, mw, mh)) {
+      splitParcelToSingles(ctx, civ, ox, oy, mw, mh);
       mw = 1;
       mh = 1;
     }
