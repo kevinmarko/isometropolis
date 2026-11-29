@@ -3039,21 +3039,33 @@ export class ModalsController {
   }
 
   public openTunnelConfirmDialog(
-    bore: { interior: Coord[]; axis: 'NS' | 'EW' },
-    cost: { stone: number; gold: number },
-    onApprove: (autoApprove: boolean) => void
+    bores: ReadonlyArray<{ interior: Coord[]; axis: 'NS' | 'EW' }>,
+    kind: 'road' | 'rail',
+    onApprove: (autoApprove: boolean) => void,
+    onCancel?: () => void
   ): void {
     const dlg = document.getElementById('tunnel-confirm-dialog') as HTMLDialogElement | null;
     const summaryEl = document.getElementById('tunnel-confirm-summary');
     const autoChk = document.getElementById('tunnel-auto-chk') as HTMLInputElement | null;
-    if (!dlg || !summaryEl) return;
+    if (!dlg || !summaryEl || bores.length === 0) return;
 
-    summaryEl.textContent = `Excavate ${bore.interior.length}-tile ${bore.axis} Mountain Tunnel beneath intact alpine peaks? Surface forests and mountains remain preserved overhead. Bore surcharge: ~${cost.stone}🪨 ${cost.gold}🪙.`;
+    // The rock surcharge per bored tile, matching planCorridorDrag's estimate (+4 stone, and +3 gold for roads).
+    const boredTiles = bores.reduce((sum, b) => sum + b.interior.length, 0);
+    const surchargeStone = boredTiles * 4;
+    const surchargeGold = kind === 'road' ? boredTiles * 3 : 0;
+    const what = kind === 'rail' ? 'Rail Tunnel' : 'Road Tunnel';
+    const subject =
+      bores.length === 1
+        ? `a ${boredTiles}-tile ${bores[0].axis === 'NS' ? 'north–south' : 'east–west'} Mountain ${what}`
+        : `${bores.length} Mountain ${what}s (${boredTiles} tiles in total)`;
+    summaryEl.textContent = `Bore ${subject} through the peaks? The mountains and forests above stay untouched. Tunnel surcharge: ${surchargeStone}🪨${surchargeGold > 0 ? ` ${surchargeGold}🪙` : ''} (included in the corridor cost).`;
     const onClose = () => {
       const val = dlg.returnValue;
       dlg.returnValue = '';
       if (val === 'approve') {
         onApprove(Boolean(autoChk?.checked));
+      } else {
+        onCancel?.();
       }
     };
     dlg.addEventListener('close', onClose, { once: true });

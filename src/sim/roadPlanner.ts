@@ -321,9 +321,11 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
     flushSpan();
   }
 
-  // Analyze portal-to-portal mountain tunnel bores (only when >=2 interior mountain/ridge tiles flanked by lower entry/exit)
+  // Analyze portal-to-portal mountain tunnel bores (only when >=2 interior mountain/ridge tiles flanked by lower entry/exit).
+  // Roads and rail only: the Highway tool always builds an elevated twin deck (applyCorridorInner's highway branch
+  // returns before bores are read), so offering it a bore would ask the player to approve a tunnel that is never dug.
   const tunnelBores: CorridorDragPlan['tunnelBores'] = [];
-  if ((req.tool === 'civ_road' || req.tool === 'civ_rail' || req.tool === 'civ_highway') && coords.length >= 4) {
+  if ((req.tool === 'civ_road' || req.tool === 'civ_rail') && coords.length >= 4) {
     let startIdx = -1;
     for (let i = 1; i < coords.length - 1; i++) {
       const c = coords[i];

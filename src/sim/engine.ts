@@ -3645,21 +3645,23 @@ export class WorldState implements WorldContext {
         }
         if (!this.infiniteMana) {
           const isBridge = st === 'bridge';
-          const isTunnel = !isBridge && t.elevation >= 3;
+          // Same rule as applyToolInner: mountain rock surcharge; no overpass over a mountain road or an existing bore.
+          const isMountain = !isBridge && t.elevation >= 3;
+          const onBore = !isBridge && t.tunnelTube?.kind === 'road';
           const wasRail =
             t.structure === 'rail_track' ||
             t.structure === 'rail_bridge' ||
             Boolean(t.hasRailCrossing);
           const wasCrossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
           const makeOverpass =
-            !isBridge && !isTunnel && this.activeRoadStyle === 'highway' && (wasCrossRoad || wasRail);
+            !isBridge && !isMountain && !onBore && this.activeRoadStyle === 'highway' && (wasCrossRoad || wasRail);
           woodCost += isBridge ? styleDef.bridgeWoodCost : styleDef.woodCost;
           stoneCost +=
             (isBridge ? styleDef.bridgeStoneCost : styleDef.stoneCost) +
-            (isTunnel ? 4 : makeOverpass ? 3 : 0);
+            (isMountain ? 4 : makeOverpass ? 3 : 0);
           goldCost +=
             (isBridge ? styleDef.bridgeGoldCost : styleDef.goldCost) +
-            (isTunnel ? 3 : makeOverpass ? 2 : 0);
+            (isMountain ? 3 : makeOverpass ? 2 : 0);
         }
         continue;
       }
@@ -4052,36 +4054,86 @@ export class WorldState implements WorldContext {
     return outcome;
   }
 
+  /**
+   * The cardinal direction a tunnel portal at `portal` opens toward: away from `inner`, its neighbour inside the bore.
+   * `portalDir` is read as this OUTWARD direction everywhere (dynamic/paths.ts hides vehicles on the mountain side of
+   * it, splines.ts and tunnelsRail.ts look for the approach road along it). A diagonal (45°) bore has no cardinal
+   * outward step, so it takes whichever of the two cardinal components opens onto lower ground.
+   */
+  private tunnelPortalOutwardDir(portal: Coord, inner: Coord): 0 | 2 | 4 | 6 {
+    const dx = Math.sign(portal.x - inner.x);
+    const dy = Math.sign(portal.y - inner.y);
+    if (dx === 0 && dy === 0) return 4;
+    if (dx === 0) return dy < 0 ? 0 : 4;
+    if (dy === 0) return dx > 0 ? 2 : 6;
+    const horiz = this.tiles[portal.y]?.[portal.x + dx];
+    const vert = this.tiles[portal.y + dy]?.[portal.x];
+    const horizElev = horiz ? horiz.elevation : 99;
+    const vertElev = vert ? vert.elevation : 99;
+    if (vertElev < horizElev) return dy < 0 ? 0 : 4;
+    return dx > 0 ? 2 : 6;
+  }
+
+  /**
+   * Stamps tunnel metadata on a bore: two portals and the interior tiles between them, in path order (`entry` is the
+   * end the drag started from). Each tile gets its own axis and travel direction from its neighbours on the path, so
+   * a bore that bends (an L-shaped drag) or runs diagonally keeps the right heading on every tile, and each portal
+   * faces outward whichever way the player dragged. Tiles that have no road/rail yet (direct callers; the corridor
+   * builder lays the surface structure first) get a complete one here.
+   */
   public applyTunnelBore(
     bore: { entry: Coord; exit: Coord; interior: Coord[]; axis: 'NS' | 'EW' },
     kind: 'road' | 'rail',
     roadStyle: RoadStyle,
-    civId: number
+    civId: number,
+    dirByKey?: ReadonlyMap<string, CardinalDir8>
   ): number {
     const groupId = this.nextId();
-    const portalDir = (bore.axis === 'NS' ? 4 : 2) as 0 | 2 | 4 | 6;
     const allPts = [bore.entry, ...bore.interior, bore.exit];
+    const n = allPts.length;
     let laid = 0;
-    for (let i = 0; i < allPts.length; i++) {
+    for (let i = 0; i < n; i++) {
       const c = allPts[i];
       const t = this.tiles[c.y]?.[c.x];
       if (!t || t.terrain === 'lava') continue;
-      const isPortal = i === 0 || i === allPts.length - 1;
+      const isPortal = i === 0 || i === n - 1;
+      const before = allPts[Math.max(0, i - 1)];
+      const after = allPts[Math.min(n - 1, i + 1)];
+      const travelDir = dirByKey?.get(`${c.x},${c.y}`) ?? stepToCardinalDir8(after.x - before.x, after.y - before.y);
+      const portalDir = isPortal ? this.tunnelPortalOutwardDir(c, i === 0 ? allPts[1] : allPts[n - 2]) : undefined;
+      const axis: 'NS' | 'EW' =
+        portalDir !== undefined
+          ? portalDir === 0 || portalDir === 4
+            ? 'NS'
+            : 'EW'
+          : Math.abs(after.y - before.y) >= Math.abs(after.x - before.x)
+            ? 'NS'
+            : 'EW';
       t.ownerCivId = civId;
       t.tunnelTube = {
         groupId,
         kind,
-        axis: bore.axis,
+        axis,
         roadStyle: kind === 'road' ? roadStyle : undefined,
-        roadDir: (bore.axis === 'NS' ? 4 : 2) as CardinalDir8,
+        roadDir: travelDir,
         ownerCivId: civId,
         isPortal,
-        portalDir: isPortal ? (i === 0 ? portalDir : (((portalDir + 4) % 8) as 0 | 2 | 4 | 6)) : undefined,
+        portalDir,
       };
       t.isTunnel = true;
       if (t.structure === 'none' || t.structure === 'ruins') {
-        t.structure = kind === 'rail' ? 'rail_track' : 'road';
-        t.roadStyle = kind === 'road' ? roadStyle : undefined;
+        if (kind === 'rail') {
+          t.structure = 'rail_track';
+          t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
+        } else {
+          const styleDef = ROAD_STYLE_DEFS[roadStyle];
+          t.structure = 'road';
+          t.roadStyle = roadStyle;
+          t.level = styleDef.defaultLevel;
+          t.maxHp = STRUCTURE_DEFS.road.maxHp * styleDef.defaultLevel;
+        }
+        t.hp = t.maxHp;
+        t.roadDir = travelDir;
         t.roadCondition = t.roadCondition ?? 100;
         t.buildProgress = 100;
       }
@@ -4089,6 +4141,36 @@ export class WorldState implements WorldContext {
       laid++;
     }
     return laid;
+  }
+
+  /**
+   * Every tile of the tunnel bore through (x, y), found by walking 8-neighbours with the same tunnel group. Bores are
+   * at most one drag long (≤ 96 tiles), so the walk is capped well above that.
+   */
+  private collectTunnelGroup(x: number, y: number): Coord[] {
+    const start = this.tiles[y]?.[x];
+    const groupId = start?.tunnelTube?.groupId;
+    if (groupId === undefined) return [];
+    const out: Coord[] = [];
+    const seen = new Set<string>([`${x},${y}`]);
+    const queue: Coord[] = [{ x, y }];
+    while (queue.length > 0 && out.length < 256) {
+      const c = queue.shift() as Coord;
+      out.push(c);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = c.x + dx;
+          const ny = c.y + dy;
+          const k = `${nx},${ny}`;
+          if (seen.has(k)) continue;
+          if (this.tiles[ny]?.[nx]?.tunnelTube?.groupId !== groupId) continue;
+          seen.add(k);
+          queue.push({ x: nx, y: ny });
+        }
+      }
+    }
+    return out;
   }
 
   public applyBridgeChoice(
@@ -4204,21 +4286,23 @@ export class WorldState implements WorldContext {
       for (const c of span.coords) handledWater.add(`${c.x},${c.y}`);
     }
 
-    const handledTunnel = new Set<string>();
-    if (plan.tunnelBores.length > 0 && (approveTunnel || this.autoApproveTunnels)) {
-      for (const bore of plan.tunnelBores) {
-        applied += this.applyTunnelBore(bore, isRail ? 'rail' : 'road', roadStyle, chosen.id);
-        for (const c of [bore.entry, ...bore.interior, bore.exit]) handledTunnel.add(`${c.x},${c.y}`);
-      }
+    // Approved bores are laid like every other corridor tile below (so tunnel roads get the same level, hp, heading
+    // and diagonal links as the surface road they continue), then stamped with tunnel metadata afterwards.
+    const bores = plan.tunnelBores.length > 0 && (approveTunnel || this.autoApproveTunnels) ? plan.tunnelBores : [];
+    const boreInterior = new Set<string>();
+    for (const bore of bores) {
+      for (const c of bore.interior) boreInterior.add(`${c.x},${c.y}`);
     }
 
+    const laidKeys = new Set<string>();
     for (const c of plan.coords) {
       const k = `${c.x},${c.y}`;
-      if (handledWater.has(k) || handledTunnel.has(k)) continue;
+      if (handledWater.has(k)) continue;
       const t = this.tiles[c.y]?.[c.x];
       if (!t || t.terrain === 'lava' || t.elevation === 0) continue;
       if (t.ownerCivId !== null && t.ownerCivId !== chosen.id && t.structure !== 'none') continue;
-      if (t.terrain === 'forest') t.terrain = 'grass';
+      // Surface forest above a bore stays standing; only open ground (and portal cuttings) is cleared.
+      if (t.terrain === 'forest' && !boreInterior.has(k)) t.terrain = 'grass';
       t.ownerCivId = chosen.id;
       const diagBits = plan.diagEdgesByKey.get(k) ?? 0;
       const dir = plan.dirByKey.get(k) ?? 2;
@@ -4243,10 +4327,21 @@ export class WorldState implements WorldContext {
         t.maxHp = STRUCTURE_DEFS.road.maxHp * styleDef.defaultLevel;
         t.hp = t.maxHp;
         t.buildProgress = 100;
-        if (t.elevation >= 3) t.isTunnel = true;
       }
       this.markTileDirty(t.x, t.y);
+      laidKeys.add(k);
       applied++;
+    }
+
+    for (const bore of bores) {
+      this.applyTunnelBore(bore, isRail ? 'rail' : 'road', roadStyle, chosen.id, plan.dirByKey);
+      for (const c of [bore.entry, ...bore.interior, bore.exit]) {
+        const k = `${c.x},${c.y}`;
+        if (!laidKeys.has(k)) {
+          laidKeys.add(k);
+          applied++;
+        }
+      }
     }
 
     if (applied > 0) {
@@ -4289,7 +4384,20 @@ export class WorldState implements WorldContext {
 
     if (tool === 'smite_clear') {
       let cleared = 0;
+      // A tunnel is one structure: demolishing any tile of a bore fills in the whole bore, portals included, rather than
+      // leaving a tube that ends in solid rock or a portal that leads nowhere.
+      const clearCoords: Coord[] = [];
+      const clearSeen = new Set<string>();
       for (const c of coords) {
+        const group = this.tiles[c.y]?.[c.x]?.tunnelTube ? this.collectTunnelGroup(c.x, c.y) : [c];
+        for (const g of group) {
+          const k = `${g.x},${g.y}`;
+          if (clearSeen.has(k)) continue;
+          clearSeen.add(k);
+          clearCoords.push(g);
+        }
+      }
+      for (const c of clearCoords) {
         const t = this.tiles[c.y]?.[c.x];
         if (!t) continue;
         if (t.structure === 'town_hall' && t.ownerCivId === chosen.id) {
@@ -5291,17 +5399,28 @@ export class WorldState implements WorldContext {
         if (st === 'road' || st === 'bridge') {
           const styleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
           const isBridge = st === 'bridge';
-          const isTunnel = !isBridge && t.elevation >= 3;
+          // Mountain (elevation >= 3) roads cost extra rock work. They are only tunnels when they belong to a bore
+          // (tunnelTube, laid by applyCorridorPlan with two portals); otherwise they are surface mountain roads.
+          const isMountain = !isBridge && t.elevation >= 3;
+          // Re-laying road over an existing bore (restyle, crossing drag) must not strip its tunnel metadata.
+          const keptTube = !isBridge && t.tunnelTube?.kind === 'road' ? t.tunnelTube : undefined;
           const wasRail =
             t.structure === 'rail_track' ||
             t.structure === 'rail_bridge' ||
             Boolean(t.hasRailCrossing);
           const wasCrossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
-          const makeOverpass = !isBridge && !isTunnel && this.activeRoadStyle === 'highway' && (wasCrossRoad || wasRail);
+          const makeOverpass =
+            !isBridge && !isMountain && !keptTube && this.activeRoadStyle === 'highway' && (wasCrossRoad || wasRail);
           const woodCost = isBridge ? styleDef.bridgeWoodCost : styleDef.woodCost;
-          const stoneCost = (isBridge ? styleDef.bridgeStoneCost : styleDef.stoneCost) + (isTunnel ? 4 : makeOverpass ? 3 : 0);
-          const goldCost = (isBridge ? styleDef.bridgeGoldCost : styleDef.goldCost) + (isTunnel ? 3 : makeOverpass ? 2 : 0);
-          const buildLabel = isTunnel ? `${styleDef.shortLabel} Tunnel` : isBridge ? styleDef.bridgeLabel : styleDef.label;
+          const stoneCost = (isBridge ? styleDef.bridgeStoneCost : styleDef.stoneCost) + (isMountain ? 4 : makeOverpass ? 3 : 0);
+          const goldCost = (isBridge ? styleDef.bridgeGoldCost : styleDef.goldCost) + (isMountain ? 3 : makeOverpass ? 2 : 0);
+          const buildLabel = keptTube
+            ? `${styleDef.shortLabel} Tunnel`
+            : isMountain
+              ? `${styleDef.shortLabel} Mountain Road`
+              : isBridge
+                ? styleDef.bridgeLabel
+                : styleDef.label;
           if (!this.infiniteMana) {
             if (chosen.wood < woodCost || chosen.stone < stoneCost || chosen.gold < goldCost) {
               if (placed === 0) {
@@ -5325,13 +5444,14 @@ export class WorldState implements WorldContext {
           t.ownerCivId = chosen.id;
           t.structure = st;
           t.waterPipe = preservedPipe || undefined;
-          if (!isBridge && !isTunnel) {
+          if (!isBridge && !keptTube) {
             t.hasSubwayStation = preservedSubwayStation;
             if (preservedSubwayStation) t.subwayTunnel = true;
           }
           t.hasRailCrossing = wasRail || undefined;
           t.hasOverpass = makeOverpass || undefined;
-          t.isTunnel = isTunnel || undefined;
+          t.tunnelTube = keptTube ? { ...keptTube, roadStyle: this.activeRoadStyle } : undefined;
+          t.isTunnel = keptTube ? true : undefined;
           t.roadStyle = this.activeRoadStyle;
           t.roadCondition = 100;
           if (coords.length >= 2) {
@@ -5354,7 +5474,7 @@ export class WorldState implements WorldContext {
           t.buildProgress = 100;
           t.resourceNode = 'none';
           t.resourceAmount = 0;
-          if (!isBridge && !isTunnel && this.activeRoadStyle !== 'highway') {
+          if (!isBridge && !isMountain && !keptTube && this.activeRoadStyle !== 'highway') {
             newlyPlacedRoads.push({ x: t.x, y: t.y });
           }
           placed++;
@@ -5396,6 +5516,8 @@ export class WorldState implements WorldContext {
         const stDef = STRUCTURE_DEFS[st];
         const isRailTunnel = st === 'rail_track' && t.elevation >= 3;
         const extraTunnelStone = isRailTunnel ? 4 : 0;
+        // As for roads: a rail bore keeps its tunnel metadata when track is re-laid over it, nothing else is a tunnel.
+        const keptRailTube = st === 'rail_track' && t.tunnelTube?.kind === 'rail' ? t.tunnelTube : undefined;
         if (!this.infiniteMana) {
           if (
             chosen.wood < stDef.woodCost ||
@@ -5429,7 +5551,8 @@ export class WorldState implements WorldContext {
           t.drawbridgeOpen = false;
           t.roadStyle = this.activeRoadStyle || 'cobble';
         }
-        t.isTunnel = isRailTunnel || undefined;
+        t.tunnelTube = keptRailTube;
+        t.isTunnel = keptRailTube ? true : undefined;
         if (st === 'pedestrian_street' && preservedSubwayStation) {
           t.hasSubwayStation = true;
           t.subwayTunnel = true;

@@ -1486,10 +1486,17 @@ function finishPointerInteraction(e: PointerEvent): void {
     ) {
       const commitWithPrompts = (chosenBridge: BridgeKind, tunnelOk: boolean) => {
         if (planSnap.tunnelBores.length > 0 && !tunnelOk && !state.autoApproveTunnels) {
-          modals.openTunnelConfirmDialog(planSnap.tunnelBores[0], planSnap.cost, (autoChk) => {
-            if (autoChk) state.setAutoApproveTunnels(true);
-            finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: true, tool: activeTool }));
-          });
+          // Capture the tool now: the dialog resolves later, after the player may have switched tools.
+          const toolSnap = activeTool;
+          modals.openTunnelConfirmDialog(
+            planSnap.tunnelBores,
+            toolSnap === 'civ_rail' ? 'rail' : 'road',
+            (autoChk) => {
+              if (autoChk) state.setAutoApproveTunnels(true);
+              finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: true, tool: toolSnap }));
+            },
+            () => hud.announce('Tunnel cancelled: nothing was built.')
+          );
           return;
         }
         finishCommit(state.applyCorridorPlan(planSnap, { bridgeKind: chosenBridge, approveTunnel: tunnelOk || state.autoApproveTunnels, tool: activeTool }));
