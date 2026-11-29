@@ -101,7 +101,8 @@ describe('one traffic truth: load = solver volume / capacity', () => {
     a.structure = 'apartment';
     a.level = 3;
     a.buildProgress = 100;
-    expect((w as unknown as WithVolume).roadVolumeVeh).toBeUndefined();
+    // The constructor's first evaluation already ran the solver: drop its volume to take the fallback path
+    (w as unknown as WithVolume).roadVolumeVeh = undefined;
     evaluateCitySystems(w);
     expect(load(w, 35, 30)).toBeGreaterThan(0);
   });

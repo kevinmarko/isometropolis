@@ -182,10 +182,10 @@ describe('walking and biking as commute modes', () => {
 
 describe('ridership from real trips', () => {
   /** Homes in zone (1, 2) and jobs in zone (3, 2) on one long street (~34 tiles: too far to walk or bike). */
-  function corridor(homeRows: number): { w: WorldState; roadY: number } {
+  function corridor(homeRows: number, style: Tile['roadStyle'] = 'street'): { w: WorldState; roadY: number } {
     const w = blankWorld();
     const roadY = 40;
-    for (let x = 16; x <= 63; x++) road(w, x, roadY);
+    for (let x = 16; x <= 63; x++) road(w, x, roadY, style);
     for (let r = 1; r <= homeRows; r++) for (let x = 20; x <= 27; x++) building(w, x, roadY - r, 'apartment');
     for (let x = 54; x <= 61; x++) building(w, x, roadY + 1, 'emporium');
     return { w, roadY };
@@ -224,9 +224,9 @@ describe('ridership from real trips', () => {
     expect(l.fareRevenue ?? 0).toBeGreaterThan(0);
   });
 
-  it('a line loaded past its capacity sends the overflow back to the car', () => {
-    // ~2300 workers on one street: the drive jams, nearly everyone wants the two-bus line
-    const { w, roadY } = corridor(8);
+  function jammedCorridorBus(style: Tile['roadStyle']): { w: WorldState; lineId: string; s: CommuteStats } {
+    // ~2300 workers on one street: the drive jams
+    const { w, roadY } = corridor(8, style);
     const line = w.createTransitLine({
       civId: w.getChosenCiv().id,
       mode: 'bus',
@@ -235,10 +235,25 @@ describe('ridership from real trips', () => {
       fleetSize: 2,
     })!;
     solve(w);
-    const s = solve(w);
-    const l = w.transitLines.find((q) => q.id === line.id)!;
+    return { w, lineId: line.id, s: solve(w) };
+  }
+
+  it('buses stuck in the jam lose riders; a bus lane keeps them moving', () => {
+    const street = jammedCorridorBus('street');
+    const lane = jammedCorridorBus('bus_lane');
+    const sRiders = street.w.transitLines.find((q) => q.id === street.lineId)!.tripDemand ?? 0;
+    const lRiders = lane.w.transitLines.find((q) => q.id === lane.lineId)!.tripDemand ?? 0;
+    expect(lRiders).toBeGreaterThan(sRiders * 3);
+    expect(lane.s.modeSplitPct.bus).toBeGreaterThan(street.s.modeSplitPct.bus);
+  });
+
+  it('a line loaded past its capacity sends the overflow back to the car', () => {
+    // On a bus lane everyone the stops cover wants the two-bus line; it cannot carry them all
+    const { w, lineId, s } = jammedCorridorBus('bus_lane');
+    const l = w.transitLines.find((q) => q.id === lineId)!;
     const econ = evaluateTransitLineEconomics(l, { tiles: w.tiles, dayTime: w.dayTime });
     expect(l.tripRiders ?? 0).toBeGreaterThan(0);
+    expect(l.tripDemand ?? 0).toBeGreaterThan(l.tripRiders!);
     expect(l.tripRiders!).toBeLessThanOrEqual(Math.ceil(econ.tripCapacity) + 1);
     expect(l.overcrowded).toBe(true);
     expect(s.overcrowdedLineCount).toBeGreaterThanOrEqual(1);

@@ -108,6 +108,11 @@ function prepCorridorCity(
   return { originX, destX, roadY };
 }
 
+/** Re-evaluate until the lagged, smoothed trafficLoad has caught up with the current mode split. */
+function settle(world: WorldState, runs = 4): void {
+  for (let i = 0; i < runs; i++) evaluateCitySystems(world, { reuseBorders: true });
+}
+
 function getMassTransitSharePct(world: WorldState, civId: number): number {
   const s = world.commuteStatsByCiv.get(civId) ?? world.getCiv(civId)?.commuteStats;
   if (!s) return 0;
@@ -140,7 +145,9 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
       }
     }
 
+    // trafficLoad follows the previous solver run's volume over capacity, smoothed 50/50: settle before reading it
     evaluateCitySystems(world);
+    settle(world);
     const baseStats = civ.commuteStats!;
     expect(baseStats.congestionZoneGold ?? 0).toBe(0);
     const baseCarShare = baseStats.modeSplitPct.car + baseStats.modeSplitPct.highway;
@@ -151,6 +158,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
 
     // Enact Standard Cordon (2 gold)
     expect(world.setDistrictCongestionTier(downtown.id, 'standard')).toBe(true);
+    settle(world);
     const stdStats = civ.commuteStats!;
     const stdCordonGold = stdStats.congestionZoneGold ?? 0;
     expect(stdCordonGold).toBeGreaterThan(0);
@@ -168,6 +176,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
 
     // Enact Peak Surge Cordon (5 gold during morning rush)
     expect(world.setDistrictCongestionTier(downtown.id, 'peak_surge')).toBe(true);
+    settle(world);
     const surgeStats = civ.commuteStats!;
     expect(surgeStats.rushSurgeActive).toBe(true);
     expect(surgeStats.congestionZoneGold ?? 0).toBeGreaterThan(stdCordonGold);

@@ -3745,6 +3745,11 @@ export function evaluateCitySystems(
       if (prev.overcrowded !== undefined) line.overcrowded = prev.overcrowded;
       if (prev.headwayMin !== undefined) line.headwayMin = prev.headwayMin;
       if (prev.stationTransferBonus !== undefined) line.stationTransferBonus = prev.stationTransferBonus;
+      // Phase 2: the solver's trip ridership carries over, so economics and the fleet auto-sizer (which sizes from the
+      // demand before overflow, tripDemand) work from real trips until the next solver run refreshes them
+      if (prev.tripRiders !== undefined) line.tripRiders = prev.tripRiders;
+      if (prev.tripDemand !== undefined) line.tripDemand = prev.tripDemand;
+      if (prev.stopBoardings) line.stopBoardings = prev.stopBoardings;
     }
     if (line.customEdited) {
       // Base riders come from the line's own geometry every rebuild, so a hub multiplier never compounds or lingers.

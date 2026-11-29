@@ -371,6 +371,8 @@ export interface TransitLine {
   stationTransferBonus?: number;
   /** Phase 2: daily commute trips the solver assigned to this line (stop catchments cover both trip ends). */
   tripRiders?: number;
+  /** Phase 2: commute trips that chose this line before overflow past its capacity went back to the car. */
+  tripDemand?: number;
   /** Phase 2: daily boardings per stop (from, stops, to), from the same trip assignment. */
   stopBoardings?: Array<{ x: number; y: number; boardings: number }>;
   fleetSize?: number;
@@ -1787,10 +1789,13 @@ export interface WorldContext {
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   /**
    * Phase 2 ("one traffic truth"): peak-hour vehicles per tile (index y * MAP_SIZE + x) that the traffic solver
-   * assigned on its last run (ground and deck together). The traffic-load pass turns it into trafficLoad (volume over
-   * roadSpec capacity). Not saved; absent until the solver has run once.
+   * assigned on its last run to the ground road (streets, surface expressways, the street under a deck). The
+   * traffic-load pass turns it into trafficLoad (volume over roadSpec capacity). Not saved; absent until the solver has
+   * run once.
    */
   roadVolumeVeh?: Float32Array;
+  /** Same, for traffic on elevated motorway decks, ramps and interchange cells (kept out of roadVolumeVeh). */
+  roadVolumeVehDeck?: Float32Array;
   commuteStatsByCiv?: Map<number, CommuteStats>;
   history: HistorySample[];
   nextId(): number;

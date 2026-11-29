@@ -280,16 +280,56 @@ export function autoFleetSize(line: TransitLine): number {
   const fareRiderMult = line.fareTier === 'free' ? 1.3 : line.fareTier === 'premium' ? 0.92 : 1.0;
   const scheduleRiderMult = schedule === 'rush_express' ? 1.12 : schedule === 'night_owl' ? 1.02 : 1.0;
   const rushLoad = schedule === 'rush_express' ? 1.12 : 1.25;
+  // Trip-assigned demand (before overflow to the car) already includes the fare / schedule / service effects (they are
+  // mode-choice terms); each vehicle carries a load per round trip, several round trips per peak period
+  const tripDemand = typeof line.tripDemand === 'number' ? line.tripDemand : line.tripRiders;
+  const cycles = typeof tripDemand === 'number' ? lineCyclesPerPeriod(line) : 1;
   for (let f = 1; f < MAX_TRANSIT_FLEET; f++) {
     const induced = 1 + Math.min(0.36, (f - 1) * 0.08);
-    // Trip-assigned ridership already includes the fare / schedule / service effects (they are mode-choice terms)
     const demand =
-      typeof line.tripRiders === 'number'
-        ? Math.max(1, Math.round(line.tripRiders * TRIP_RIDER_SCALE))
+      typeof tripDemand === 'number'
+        ? Math.max(1, Math.round(tripDemand * TRIP_RIDER_SCALE))
         : Math.max(1, Math.round(line.riders * induced * fareRiderMult * scheduleRiderMult));
-    if ((demand * rushLoad) / (f * cap) <= 0.85) return f;
+    if ((demand * rushLoad) / (f * cap * cycles) <= 0.85) return f;
   }
   return MAX_TRANSIT_FLEET;
+}
+
+/**
+ * In-vehicle minutes per tile of line (stops included). A street car drives 0.85 min per tile at free flow: buses and
+ * trams run a little quicker on their own lanes and signal priority, metro and rail at about twice car speed.
+ */
+export function getModeMinPerTile(mode: TransitMode): number {
+  switch (mode) {
+    case 'metro':
+      return 0.4;
+    case 'rail':
+    case 'el_rail':
+    case 'freight_rail':
+      return 0.38;
+    case 'tram':
+      return 0.65;
+    case 'ferry':
+      return 0.6;
+    case 'bus':
+    default:
+      return 0.8;
+  }
+}
+
+function linePathLen(line: TransitLine): number {
+  return line.path && line.path.length >= 2
+    ? line.path.length
+    : Math.max(4, Math.round(Math.hypot(line.to.x - line.from.x, line.to.y - line.from.y)) + 2);
+}
+
+/** Minutes of the busiest service period a line's capacity is counted over (the rush). */
+export const PEAK_PERIOD_MIN = 120;
+
+/** Round trips each vehicle makes in the peak period (at least one): PEAK_PERIOD_MIN over the round-trip time. */
+export function lineCyclesPerPeriod(line: TransitLine): number {
+  const roundTripMin = 2 * linePathLen(line) * getModeMinPerTile(line.mode);
+  return Math.max(1, PEAK_PERIOD_MIN / Math.max(1, roundTripMin));
 }
 
 export interface TransitEconomicsContext {
@@ -452,17 +492,19 @@ export function evaluateTransitLineEconomics(
       : schedule === 'night_owl'
         ? 0.55
         : 0.6;
+  // Trip-based load counts every round trip the fleet makes in the peak period, not just one load per vehicle
+  const periodCapacity = tripBased ? totalCapacity * lineCyclesPerPeriod(line) : totalCapacity;
   const peakLoadPct = Math.min(
     100,
-    Math.max(0, Math.round(((baseDemandRiders * rushLoadFactor) / totalCapacity) * 100))
+    Math.max(0, Math.round(((baseDemandRiders * rushLoadFactor) / periodCapacity) * 100))
   );
   const overcrowded = peakLoadPct >= 90;
 
-  const tripCapacity = totalCapacity / (TRIP_RIDER_SCALE * rushLoadFactor);
+  const tripCapacity = (totalCapacity * lineCyclesPerPeriod(line)) / (TRIP_RIDER_SCALE * rushLoadFactor);
 
   const softCap = Math.round(totalCapacity * 0.92);
   const effectiveRiders = tripBased
-    ? Math.min(totalCapacity, unconstrainedRiders) // the solver already sent the overflow back to the car
+    ? Math.min(periodCapacity, unconstrainedRiders) // the solver already sent the overflow back to the car
     : unconstrainedRiders > softCap
       ? Math.min(totalCapacity, softCap + Math.round((unconstrainedRiders - softCap) * 0.2))
       : unconstrainedRiders;

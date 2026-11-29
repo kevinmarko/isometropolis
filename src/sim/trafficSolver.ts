@@ -13,13 +13,21 @@ import {
   WorldContext,
 } from '../types.ts';
 import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation, isDiagonalOverpass, overpassAxis } from './constants.ts';
-import { computeWalkField, beginPedestrianNet, walkFieldDistNear, walkFieldGreenDist } from './pedestrianNet.ts';
-import { roadSpec } from './roadSpec.ts';
+import {
+  beginPedestrianNet,
+  computeWalkField,
+  pedestrianWalkClass,
+  walkFieldDistFromBuilding,
+  walkFieldDistNear,
+  walkFieldGreenDist,
+} from './pedestrianNet.ts';
+import { isTransitPriority, roadSpec } from './roadSpec.ts';
 import { getNightModifiers } from './seasons.ts';
 import { isFerryLineOperational } from './tourism.ts';
 import {
   TransitLineEconomicsResult,
   evaluateTransitLineEconomics,
+  getModeMinPerTile,
   getDistrictCarUtilityDrag,
   getDistrictCordonCharge,
   getDistrictRoadImpedancePenalty,
@@ -764,7 +772,9 @@ const LOGIT_THETA = 0.25;
 /** Old utility-scale policy levers (cordon push / drag, fare tier, night owl, express, crowding) -> minutes. */
 const POLICY_MIN_PER_UTIL = 6;
 /** Route pricing impedance (tolls, cordon tiles; in driving-cost units) -> perceived minutes in the mode choice. */
-const PRICING_MIN_PER_COST = 0.25;
+const PRICING_MIN_PER_COST = 0.12;
+/** Cordon-tier car drag and transit push (old utility units) -> minutes; gentler than other levers since the cordon also prices the route. */
+const CORDON_MIN_PER_UTIL = 3;
 const CAR_PARK_MIN = 2;
 const CAR_SEARCH_MIN = 1.5;
 const MAX_WALK_TILES = MAX_WALK_MIN / WALK_MIN_PER_TILE;
@@ -774,8 +784,41 @@ const BIKE_GREEN_FACTOR = 0.8;
 const BIKE_MAX_TILES = 12;
 /** Bicycles appear from the second era on. */
 const BIKE_MIN_ERA = 2;
+/**
+ * Walk distance / bike-lane tiles per (origin anchor, destination anchor), valid while the pedestrian network
+ * fingerprint (walkCacheHash) and tile grid are unchanged: repeated city evaluations skip the origin searches.
+ */
+const WALK_CACHE = new Map<number, [number, number]>();
+const WALK_CACHE_MAX = 20000;
+/** Structures pedestrianWalkClass can find walkable (everything else is skipped by the fingerprint without a call). */
+const PED_CANDIDATE: ReadonlySet<Tile['structure']> = new Set<Tile['structure']>([
+  'road',
+  'bridge',
+  'drawbridge',
+  'pedestrian_street',
+  'roundabout',
+  'park',
+  'quay',
+  'gate',
+  'metro_station',
+  'train_station',
+  'grand_central',
+  'ferry_terminal',
+  'transit_depot',
+]);
+let walkCacheHash = 0;
+let walkCacheTiles: Tile[][] | null = null;
+
+/** Walking to the stop counts double, except the first tile (door to street), which a driver walks too. */
 const TRANSIT_ACCESS_WEIGHT = 2;
+const SHARED_ACCESS_TILES = 1;
 const TRANSIT_WAIT_WEIGHT = 1.5;
+/**
+ * The headway formula is a service-frequency index rather than timetable minutes: riders time their walk to the stop,
+ * so the perceived wait is capped (doubled for a thin night service).
+ */
+const MAX_PERCEIVED_WAIT_MIN = 6;
+const MAX_PERCEIVED_NIGHT_WAIT_MIN = 12;
 const TRANSFER_PENALTY_MIN = 5;
 /** At night, lines other than a night owl run this much sparser (the night owl schedule is the 24h service). */
 const NIGHT_THIN_HEADWAY_MULT = 2;
@@ -784,7 +827,6 @@ const TRANSFER_RADIUS = 2.5;
 /** Park-and-ride: the drive to the garage covers this share of the car trip, the ride most of the rest. */
 const PNR_DRIVE_SHARE = 0.4;
 const PNR_RIDE_SHARE = 0.6;
-const MAX_CATCHMENT_TILES = 8;
 
 /** A passenger line as the mode choice sees it. */
 interface LineInfo {
@@ -795,39 +837,56 @@ interface LineInfo {
   stops: number[];
   /** Position of each stop along the line (tiles). */
   pos: number[];
+  /** Path index of each stop when every stop lies on line.path, else null. */
+  pathIdx: number[] | null;
   catchment: number;
   minPerTile: number;
-  /** Half the headway x the wait weight (minutes). */
+  /** Perceived wait (half the headway, capped) x the wait weight (minutes). */
   waitCost: number;
-  headwayMin: number;
-  /** Service-quality credit (minutes, positive = feels quicker): hubs, fare tier, night owl, express, crowding. */
+  /** Perceived wait in minutes (door-to-door time). */
+  waitMin: number;
+  /** Service credit in minutes (positive = feels quicker): hubs, fare tier, night owl, express, crowding. */
   serviceMin: number;
   /** Rush express in the peak: commutes of 10+ tiles ride 22% faster and get the express credit. */
   expressMin: number;
   express: boolean;
+  /** Bus / tram: cumulative congestion delay (minutes) from the first stop to each stop, refreshed per MSA pass. */
+  delayAtStop: Float64Array;
+  /** Street-running (bus, tram): shares the road with cars, so it is delayed by their congestion. */
+  streetRunning: boolean;
   boardings: Float64Array;
 }
 
+/**
+ * How a zone's homes (or jobs) reach each line: the share of the zone's demand within walking catchment of one of the
+ * line's stops, the mean walk of that covered demand, and the stop most of it uses (plus the runner-up).
+ */
 interface StopAccess {
-  /** Walk to the line's nearest stop (tiles), Infinity when no stop is within the catchment. */
+  frac: Float64Array;
   dist: Float64Array;
   stop: Int32Array;
+  stop2: Int32Array;
 }
 
 interface TransitOptions {
   /** Per mode index: generalized cost and door-to-door minutes of the best option (Infinity = none). */
   gc: Float64Array;
   time: Float64Array;
-  /** Per mode index: first line and its boarding stop, second line (-1 = none) and its boarding stop. */
+  /** Per mode index: share of the pair's trips both of whose ends the option's lines cover. */
+  cov: Float64Array;
+  /** Per mode index: first line, its boarding and alighting stops; second line (-1 = none) and its stops. */
   l1: Int32Array;
   k1: Int32Array;
+  a1: Int32Array;
   l2: Int32Array;
   k2: Int32Array;
+  a2: Int32Array;
   /** Park-and-ride: the line ridden from a stop near a garage, its boarding stop, and the costs past the drive. */
   pnrLine: number;
   pnrStop: number;
   pnrGc: number;
   pnrTime: number;
+  pnrCov: number;
 }
 
 interface TransitRec {
@@ -860,7 +919,7 @@ function lineCommuteMode(mode: TransitLine['mode']): number {
   }
 }
 
-/** Stop catchment (walking tiles): bus and tram about 5, metro and rail about 8. */
+/** Stop catchment (walking tiles from a building): bus and tram about 5, metro and rail about 8. */
 function lineCatchment(mode: TransitLine['mode']): number {
   switch (mode) {
     case 'metro':
@@ -874,29 +933,11 @@ function lineCatchment(mode: TransitLine['mode']): number {
   }
 }
 
-/**
- * In-vehicle minutes per tile of line (stops included). A street car drives 0.85 min per tile at free flow: buses and
- * trams run a little quicker on their own lanes and signal priority, metro and rail at about twice car speed.
- */
-function lineMinPerTile(mode: TransitLine['mode']): number {
-  switch (mode) {
-    case 'metro':
-      return 0.4;
-    case 'rail':
-    case 'el_rail':
-      return 0.38;
-    case 'tram':
-      return 0.65;
-    case 'ferry':
-      return 0.6;
-    default:
-      return 0.8;
-  }
-}
-
 function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNight: boolean): LineInfo {
   // Only a night owl keeps its full timetable through the night; other lines run a thin night service
-  const headwayMin = econ.headwayMin * (isNight && econ.schedule !== 'night_owl' ? NIGHT_THIN_HEADWAY_MULT : 1);
+  const thin = isNight && econ.schedule !== 'night_owl';
+  const headwayMin = econ.headwayMin * (thin ? NIGHT_THIN_HEADWAY_MULT : 1);
+  const waitMin = Math.min(headwayMin / 2, thin ? MAX_PERCEIVED_NIGHT_WAIT_MIN : MAX_PERCEIVED_WAIT_MIN);
   const stops: number[] = [];
   const pushStop = (c: Coord): void => {
     if (c.x < 0 || c.y < 0 || c.x >= MAP_SIZE || c.y >= MAP_SIZE) return;
@@ -908,7 +949,7 @@ function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNi
   pushStop(line.to);
   // Stop positions along the line: path indices when every stop lies on the path, else the stop-to-stop chain
   const pos: number[] = new Array(stops.length).fill(0);
-  let onPath = false;
+  let pathIdx: number[] | null = null;
   if (line.path && line.path.length >= 2) {
     const at = new Map<number, number>();
     for (let i = 0; i < line.path.length; i++) {
@@ -916,10 +957,12 @@ function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNi
       const k = p.y * MAP_SIZE + p.x;
       if (!at.has(k)) at.set(k, i);
     }
-    onPath = stops.every((s) => at.has(s));
-    if (onPath) for (let k = 0; k < stops.length; k++) pos[k] = at.get(stops[k])!;
+    if (stops.every((s) => at.has(s))) {
+      pathIdx = stops.map((s) => at.get(s)!);
+      for (let k = 0; k < stops.length; k++) pos[k] = pathIdx[k];
+    }
   }
-  if (!onPath) {
+  if (!pathIdx) {
     for (let k = 1; k < stops.length; k++) {
       const a = stops[k - 1];
       const b = stops[k];
@@ -934,15 +977,47 @@ function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNi
     mode: lineCommuteMode(line.mode),
     stops,
     pos,
+    pathIdx,
     catchment: lineCatchment(line.mode),
-    minPerTile: lineMinPerTile(line.mode),
-    waitCost: (headwayMin / 2) * TRANSIT_WAIT_WEIGHT,
-    headwayMin,
+    minPerTile: getModeMinPerTile(line.mode),
+    waitCost: waitMin * TRANSIT_WAIT_WEIGHT,
+    waitMin,
     serviceMin: econ.serviceUtilityBonus * POLICY_MIN_PER_UTIL,
     expressMin: econ.longCommuteExpressBonus * POLICY_MIN_PER_UTIL,
     express,
+    delayAtStop: new Float64Array(stops.length),
+    streetRunning: line.mode === 'bus' || line.mode === 'tram',
     boardings: new Float64Array(stops.length),
   };
+}
+
+/**
+ * Street-running lines (bus, tram) sit in the same traffic as cars: per path tile the car's BPR congestion delay is
+ * added to in-vehicle time, except on transit-priority tiles (bus lanes). Reads the current solver volumes.
+ */
+function updateLineDelays(tiles: Tile[][], lines: readonly LineInfo[]): void {
+  for (const L of lines) {
+    L.delayAtStop.fill(0);
+    if (!L.streetRunning || !L.pathIdx) continue;
+    const path = L.line.path!;
+    // Cumulative delay along the path, sampled at each stop's path index
+    const order = L.pathIdx.map((p, k) => [p, k] as const).sort((a, b) => a[0] - b[0]);
+    let cum = 0;
+    let pi = 0;
+    for (const [pIdx, k] of order) {
+      for (; pi < pIdx && pi < path.length; pi++) {
+        const c = path[pi];
+        const t = tiles[c.y]?.[c.x];
+        if (!t || isTransitPriority(t)) continue;
+        const vol = CAR_VOL_BUF[c.y * MAP_SIZE + c.x];
+        if (vol <= 0) continue;
+        const spec = roadSpec(t);
+        const bpr = Math.min(BPR_MAX_FACTOR, 1 + 0.18 * Math.pow(vol / Math.max(1, spec.capacity), 3.2));
+        cum += (bpr - 1) * (DRIVE_MIN_PER_TILE / Math.max(0.1, spec.speed));
+      }
+      L.delayAtStop[k] = cum;
+    }
+  }
 }
 
 /** Transfer points between every two lines: flat [stopOnA, stopOnB, walkTiles] triples, indexed a * n + b. */
@@ -972,21 +1047,140 @@ function buildTransferTable(lines: readonly LineInfo[]): Array<number[] | undefi
   return table;
 }
 
-/** Per line, the closest stop to the last walk field's start (within the line's catchment). */
-function nearestStops(lines: readonly LineInfo[]): StopAccess {
-  const dist = new Float64Array(lines.length).fill(Infinity);
-  const stop = new Int32Array(lines.length).fill(-1);
-  for (let li = 0; li < lines.length; li++) {
+function emptyStopAccess(n: number): StopAccess {
+  return {
+    frac: new Float64Array(n),
+    dist: new Float64Array(n).fill(Infinity),
+    stop: new Int32Array(n).fill(-1),
+    stop2: new Int32Array(n).fill(-1),
+  };
+}
+
+type ZoneAccess = { home: Array<StopAccess | null>; job: Array<StopAccess | null> };
+/** Last zone access per civ and the fingerprint (pedestrian network, line stops, zone demand) it was built for. */
+const ZONE_ACCESS_CACHE = new Map<number, { key: number; tiles: Tile[][]; nLines: number; access: ZoneAccess }>();
+
+const ACC_BEST_D = new Float32Array(TOTAL_TILES);
+const ACC_BEST_K = new Int32Array(TOTAL_TILES);
+const ACC_STAMP = new Uint32Array(TOTAL_TILES);
+let accStamp = 0;
+
+/**
+ * Catchment coverage per demand building: one short pedestrian search out of every stop, then for each zone (homes
+ * and jobs apart) and line, the share of the zone's demand weight within the line's catchment, its mean walk and the
+ * stops it uses. `zoneDemand(zoneIdx)` returns that zone's flat [tileIdx, weight, isJob] list (or null).
+ */
+function buildZoneAccess(
+  tiles: Tile[][],
+  lines: readonly LineInfo[],
+  zoneDemand: (zoneIdx: number) => number[] | null,
+  zoneCount: number,
+  zoneGrid: number,
+  zoneCell: number
+): ZoneAccess {
+  const n = lines.length;
+  const home: Array<StopAccess | null> = new Array(zoneCount).fill(null);
+  const job: Array<StopAccess | null> = new Array(zoneCount).fill(null);
+  const zoneTotals = new Map<number, number>(); // zoneIdx * 2 + isJob -> total weight
+  const totalOf = (z: number, isJob: number): number => {
+    const key = z * 2 + isJob;
+    let t = zoneTotals.get(key);
+    if (t === undefined) {
+      t = 0;
+      const dm = zoneDemand(z);
+      if (dm) for (let i = 0; i < dm.length; i += 3) if (dm[i + 2] === isJob) t += dm[i + 1];
+      zoneTotals.set(key, t);
+    }
+    return t;
+  };
+  for (let li = 0; li < n; li++) {
     const L = lines[li];
+    accStamp++;
+    if (accStamp >= 0xfffffffe) {
+      ACC_STAMP.fill(0);
+      accStamp = 1;
+    }
+    const zonesSeen = new Set<number>();
     for (let k = 0; k < L.stops.length; k++) {
-      const d = walkFieldDistNear(L.stops[k]);
-      if (d <= L.catchment && d < dist[li]) {
-        dist[li] = d;
-        stop[li] = k;
+      const s = L.stops[k];
+      const sx = s % MAP_SIZE;
+      const sy = (s / MAP_SIZE) | 0;
+      computeWalkField(tiles, s, L.catchment);
+      const zx0 = Math.max(0, ((sx - L.catchment) / zoneCell) | 0);
+      const zx1 = Math.min(zoneGrid - 1, ((sx + L.catchment) / zoneCell) | 0);
+      const zy0 = Math.max(0, ((sy - L.catchment) / zoneCell) | 0);
+      const zy1 = Math.min(zoneGrid - 1, ((sy + L.catchment) / zoneCell) | 0);
+      for (let zy = zy0; zy <= zy1; zy++) {
+        for (let zx = zx0; zx <= zx1; zx++) {
+          const z = zy * zoneGrid + zx;
+          const dm = zoneDemand(z);
+          if (!dm) continue;
+          for (let i = 0; i < dm.length; i += 3) {
+            const bi = dm[i];
+            const bdx = (bi % MAP_SIZE) - sx;
+            const bdy = ((bi / MAP_SIZE) | 0) - sy;
+            if (bdx > L.catchment + 1 || bdx < -L.catchment - 1 || bdy > L.catchment + 1 || bdy < -L.catchment - 1) continue;
+            const d = walkFieldDistFromBuilding(bi, 2);
+            if (!(d <= L.catchment)) continue;
+            if (ACC_STAMP[bi] !== accStamp) {
+              ACC_STAMP[bi] = accStamp;
+              ACC_BEST_D[bi] = d;
+              ACC_BEST_K[bi] = k;
+              zonesSeen.add(z);
+            } else if (d < ACC_BEST_D[bi]) {
+              ACC_BEST_D[bi] = d;
+              ACC_BEST_K[bi] = k;
+            }
+          }
+        }
+      }
+    }
+    // Aggregate per zone and side
+    for (const z of zonesSeen) {
+      const dm = zoneDemand(z)!;
+      for (let isJob = 0; isJob <= 1; isJob++) {
+        const total = totalOf(z, isJob);
+        if (!(total > 0)) continue;
+        let covW = 0;
+        let distW = 0;
+        const votes = new Float64Array(L.stops.length);
+        for (let i = 0; i < dm.length; i += 3) {
+          if (dm[i + 2] !== isJob) continue;
+          const bi = dm[i];
+          if (ACC_STAMP[bi] !== accStamp) continue;
+          const w = dm[i + 1];
+          covW += w;
+          distW += w * ACC_BEST_D[bi];
+          votes[ACC_BEST_K[bi]] += w;
+        }
+        if (!(covW > 0)) continue;
+        let k1 = -1;
+        let k2 = -1;
+        for (let k = 0; k < votes.length; k++) {
+          if (votes[k] <= 0) continue;
+          if (k1 < 0 || votes[k] > votes[k1]) {
+            k2 = k1;
+            k1 = k;
+          } else if (k2 < 0 || votes[k] > votes[k2]) {
+            k2 = k;
+          }
+        }
+        const side = isJob ? job : home;
+        const acc = (side[z] ??= emptyStopAccess(n));
+        acc.frac[li] = Math.min(1, covW / total);
+        acc.dist[li] = distW / covW;
+        acc.stop[li] = k1;
+        acc.stop2[li] = k2;
       }
     }
   }
-  return { dist, stop };
+  return { home, job };
+}
+
+/** Generalized cost of walking `d` tiles to or from a stop: the first tile counts once, the rest twice. */
+function accessCost(d: number): number {
+  const shared = Math.min(d, SHARED_ACCESS_TILES);
+  return (shared + TRANSIT_ACCESS_WEIGHT * (d - shared)) * WALK_MIN_PER_TILE;
 }
 
 /**
@@ -997,56 +1191,72 @@ function nearestStops(lines: readonly LineInfo[]): StopAccess {
 function bestTransitOptions(
   lines: readonly LineInfo[],
   transfers: ReadonlyArray<number[] | undefined>,
-  oAcc: StopAccess,
-  dAcc: StopAccess,
+  oAcc: StopAccess | null,
+  dAcc: StopAccess | null,
   distTiles: number,
   hasGarage: boolean
 ): TransitOptions | null {
+  if (!dAcc) return null;
   const n = lines.length;
   const longCommute = distTiles >= 10;
   let any = false;
   const out: TransitOptions = {
     gc: new Float64Array(N_MODES).fill(Infinity),
     time: new Float64Array(N_MODES),
+    cov: new Float64Array(N_MODES),
     l1: new Int32Array(N_MODES).fill(-1),
     k1: new Int32Array(N_MODES).fill(-1),
+    a1: new Int32Array(N_MODES).fill(-1),
     l2: new Int32Array(N_MODES).fill(-1),
     k2: new Int32Array(N_MODES).fill(-1),
+    a2: new Int32Array(N_MODES).fill(-1),
     pnrLine: -1,
     pnrStop: -1,
     pnrGc: Infinity,
     pnrTime: 0,
+    pnrCov: 0,
   };
   const ride = (L: LineInfo, ka: number, kb: number): number => {
     const tiles = Math.abs(L.pos[kb] - L.pos[ka]);
     return tiles * L.minPerTile * (L.express && longCommute ? 0.78 : 1);
   };
   const credit = (L: LineInfo): number => L.serviceMin + (longCommute ? L.expressMin : 0);
+  // Expected generalized cost weighs each option by coverage too, so a well-covered line beats a marginal one
+  const better = (m: number, g: number, cov: number): boolean =>
+    out.gc[m] === Infinity || g - Math.log(Math.max(1e-6, cov)) / LOGIT_THETA < out.gc[m] - Math.log(Math.max(1e-6, out.cov[m])) / LOGIT_THETA;
   for (let a = 0; a < n; a++) {
     const A = lines[a];
-    const oWalk = oAcc.dist[a];
     const da = dAcc.dist[a];
+    const oWalk = oAcc ? oAcc.dist[a] : Infinity;
     if (oWalk < Infinity && da < Infinity) {
-      const ko = oAcc.stop[a];
-      const kd = dAcc.stop[a];
+      let ko = oAcc!.stop[a];
+      let kd = dAcc.stop[a];
+      // Both ends use the same stop for most of their demand: ride from (or to) the runner-up stop instead
+      if (ko === kd) {
+        if (dAcc.stop2[a] >= 0) kd = dAcc.stop2[a];
+        else if (oAcc!.stop2[a] >= 0) ko = oAcc!.stop2[a];
+      }
       const ivt = ko !== kd ? ride(A, ko, kd) : 0;
-      if (ivt > 0) {
-        const g =
-          TRANSIT_ACCESS_WEIGHT * (oWalk + da) * WALK_MIN_PER_TILE + A.waitCost + ivt - credit(A);
-        if (g < out.gc[A.mode]) {
+      const cov = oAcc!.frac[a] * dAcc.frac[a];
+      if (ivt > 0 && cov > 0) {
+        const g = accessCost(oWalk) + accessCost(da) + A.waitCost + ivt - credit(A);
+        if (better(A.mode, g, cov)) {
           out.gc[A.mode] = g;
-          out.time[A.mode] = (oWalk + da) * WALK_MIN_PER_TILE + A.headwayMin / 2 + ivt;
+          out.time[A.mode] = (oWalk + da) * WALK_MIN_PER_TILE + A.waitMin + ivt;
+          out.cov[A.mode] = cov;
           out.l1[A.mode] = a;
           out.k1[A.mode] = ko;
+          out.a1[A.mode] = kd;
           out.l2[A.mode] = -1;
           out.k2[A.mode] = -1;
+          out.a2[A.mode] = -1;
           any = true;
         }
       }
     }
     // One transfer: A from the origin, B to the destination
     if (oWalk < Infinity) {
-      const ko = oAcc.stop[a];
+      const ko = oAcc!.stop[a];
       for (let b = 0; b < n; b++) {
         if (b === a) continue;
         const dB = dAcc.dist[b];
@@ -1055,6 +1265,7 @@ function bestTransitOptions(
         if (!pts) continue;
         const B = lines[b];
         const kd = dAcc.stop[b];
+        const cov = oAcc!.frac[a] * dAcc.frac[b];
         for (let p = 0; p < pts.length; p += 3) {
           const kxA = pts[p];
           const kxB = pts[p + 1];
@@ -1063,7 +1274,9 @@ function bestTransitOptions(
           const ivtA = ride(A, ko, kxA);
           const ivtB = ride(B, kxB, kd);
           const g =
-            TRANSIT_ACCESS_WEIGHT * (oWalk + w + dB) * WALK_MIN_PER_TILE +
+            accessCost(oWalk) +
+            TRANSIT_ACCESS_WEIGHT * w * WALK_MIN_PER_TILE +
+            accessCost(dB) +
             A.waitCost +
             B.waitCost +
             ivtA +
@@ -1071,13 +1284,16 @@ function bestTransitOptions(
             TRANSFER_PENALTY_MIN -
             (credit(A) + credit(B)) / 2;
           const m = ivtA >= ivtB ? A.mode : B.mode;
-          if (g < out.gc[m]) {
+          if (better(m, g, cov)) {
             out.gc[m] = g;
-            out.time[m] = (oWalk + w + dB) * WALK_MIN_PER_TILE + (A.headwayMin + B.headwayMin) / 2 + ivtA + ivtB;
+            out.time[m] = (oWalk + w + dB) * WALK_MIN_PER_TILE + A.waitMin + B.waitMin + ivtA + ivtB;
+            out.cov[m] = cov;
             out.l1[m] = a;
             out.k1[m] = ko;
+            out.a1[m] = kxA;
             out.l2[m] = b;
             out.k2[m] = kxB;
+            out.a2[m] = kd;
             any = true;
           }
         }
@@ -1098,12 +1314,13 @@ function bestTransitOptions(
       }
       const ivt = distTiles * PNR_RIDE_SHARE * A.minPerTile;
       if (kb !== kd && ivt > 0) {
-        const g = A.waitCost + ivt + TRANSIT_ACCESS_WEIGHT * da * WALK_MIN_PER_TILE + TRANSFER_PENALTY_MIN - credit(A);
+        const g = A.waitCost + ivt + accessCost(da) + TRANSFER_PENALTY_MIN - credit(A);
         if (g < out.pnrGc) {
           out.pnrGc = g;
-          out.pnrTime = A.headwayMin / 2 + ivt + da * WALK_MIN_PER_TILE;
+          out.pnrTime = A.waitMin + ivt + da * WALK_MIN_PER_TILE;
           out.pnrLine = a;
           out.pnrStop = kb;
+          out.pnrCov = dAcc.frac[a];
           any = true;
         }
       }
@@ -1236,6 +1453,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     if (civ.isAlive) ownedByCiv.set(civ.id, []);
   }
 
+  let pedHash = 0x2545f491;
   const processSolverTile = (t: Tile): void => {
     if (
       t.structure === 'metro_station' ||
@@ -1261,6 +1479,12 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       }
     }
     if (t.structure === 'none') return;
+    // Fingerprint of the pedestrian network (walk class, bike lanes, diagonal links) for the walk cache
+    const pc = PED_CANDIDATE.has(t.structure) ? pedestrianWalkClass(t) : 0;
+    if (pc !== 0) {
+      const sig = ((t.y * MAP_SIZE + t.x) << 4) ^ (pc | (t.roadStyle === 'bike_green' ? 8 : 0)) ^ ((t.diagEdges ?? 0) << 28);
+      pedHash = (Math.imul(pedHash ^ sig, 0x9e3779b1) + 0x7f4a7c15) | 0;
+    }
     if (t.structure === 'parking_garage') garageCoords.push(t);
     if (t.structure === 'freight_depot') freightDepots.push(t);
     if (t.structure === 'cargo_seaport' || t.structure === 'emporium' || t.structure === 'grand_central') {
@@ -1327,6 +1551,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     }
   }
   activeMaxSpeed = sawMotorway ? MAX_ROAD_SPEED : MAX_SURFACE_SPEED;
+  if (pedHash !== walkCacheHash || tiles !== walkCacheTiles) {
+    WALK_CACHE.clear();
+    walkCacheHash = pedHash;
+    walkCacheTiles = tiles;
+  }
 
   // Road networks (undirected connectivity): a pair on two different networks is unreachable without a search
   const compStamp = labelRoadComponents(tiles, scanDriveable, drvStamp);
@@ -1499,18 +1728,39 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       /** Best transit option per mode (null: no line covers both ends). */
       transit: TransitOptions | null;
     }
-    // Destination-side stop access: one short pedestrian search per destination zone (after the origin's reads)
-    const destAccessCache = new Map<TazNode, StopAccess>();
-    const destAccess = (dst: TazNode): StopAccess => {
-      let acc = destAccessCache.get(dst);
-      if (!acc) {
-        const da = dst.jobAnchor!;
-        computeWalkField(tiles, da.y * MAP_SIZE + da.x, MAX_CATCHMENT_TILES);
-        acc = nearestStops(pLines);
-        destAccessCache.set(dst, acc);
+    // Stop catchments measured per demand building: for every zone (homes and jobs apart) and line, the covered
+    // share of the zone's demand, its mean walk and the stops it uses
+    // Reused while the pedestrian network, the lines' stops and the zones' demand are all unchanged
+    let zoneAccess: ZoneAccess | null = null;
+    if (nL > 0) {
+      let key = pedHash;
+      const mix = (v: number): void => {
+        key = (Math.imul(key ^ v, 0x85ebca6b) + 0x27d4eb2f) | 0;
+      };
+      for (const L of pLines) {
+        mix(L.catchment);
+        for (const s of L.stops) mix(s);
       }
-      return acc;
-    };
+      for (const z of tazList) {
+        const dm = z.demand;
+        for (let i = 0; i < dm.length; i++) mix(Math.round(dm[i] * 16));
+      }
+      const cached = ZONE_ACCESS_CACHE.get(civ.id);
+      if (cached && cached.key === key && cached.tiles === tiles && cached.nLines === nL) {
+        zoneAccess = cached.access;
+      } else {
+        zoneAccess = buildZoneAccess(
+          tiles,
+          pLines,
+          (z) => (tazList[z].demand.length > 0 ? tazList[z].demand : null),
+          tazList.length,
+          TAZ_GRID,
+          TAZ_CELL
+        );
+        ZONE_ACCESS_CACHE.set(civ.id, { key, tiles, nLines: nL, access: zoneAccess });
+      }
+    }
+    const zoneIdxOf = (z: TazNode): number => z.tazY * TAZ_GRID + z.tazX;
     const pairsByOrigin: OdPair[][] = [];
     for (let oi = 0; oi < activeOrigins.length; oi++) {
       const orig = activeOrigins[oi];
@@ -1556,20 +1806,33 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       }
       pairsByOrigin.push(pairs);
 
-      // One pedestrian search per origin: the walk to every destination and to the stops of every line
+      // One pedestrian search per origin (the walk to every destination), reused while the pedestrian network is
+      // unchanged: repeated evaluations (AI, advisors) mostly see the same anchors
       if (pairs.length === 0) continue;
-      computeWalkField(tiles, oIdx, MAX_WALK_TILES);
+      let searched = false;
       for (const pr of pairs) {
         const da = pr.dst.jobAnchor!;
         const dIdx = da.y * MAP_SIZE + da.x;
+        const key = oIdx * TOTAL_TILES + dIdx;
+        const hit = WALK_CACHE.get(key);
+        if (hit) {
+          pr.walkTiles = hit[0];
+          pr.greenTiles = hit[1];
+          continue;
+        }
+        if (!searched) {
+          computeWalkField(tiles, oIdx, MAX_WALK_TILES);
+          searched = true;
+        }
         pr.walkTiles = walkFieldDistNear(dIdx);
         pr.greenTiles = walkFieldGreenDist(dIdx);
+        if (WALK_CACHE.size < WALK_CACHE_MAX) WALK_CACHE.set(key, [pr.walkTiles, pr.greenTiles]);
       }
-      if (nL > 0) {
-        const oAcc = nearestStops(pLines);
+      if (zoneAccess) {
+        const oAcc = zoneAccess.home[zoneIdxOf(orig)];
         for (const pr of pairs) {
           if (pr.walkOnly) continue;
-          const dAcc = destAccess(pr.dst);
+          const dAcc = zoneAccess.job[zoneIdxOf(pr.dst)];
           pr.transit = bestTransitOptions(pLines, transfers, oAcc, dAcc, pr.distTiles, civGarages > 0);
         }
       }
@@ -1580,10 +1843,13 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     const gc = new Float64Array(N_MODES);
     const tm = new Float64Array(N_MODES);
     const sh = new Float64Array(N_MODES);
+    const cv = new Float64Array(N_MODES);
+    const hasStreetTransit = pLines.some((L) => L.streetRunning);
 
     // 2 MSA iterations: iter 0 (55% of demand) loads CAR_VOL/HWY_VOL; iter 1 re-routes the rest around that congestion
     for (let iter = 0; iter < 2; iter++) {
       const msaStep = iter === 0 ? 0.55 : 0.45;
+      if (hasStreetTransit) updateLineDelays(tiles, pLines);
       for (let oi = 0; oi < pairsByOrigin.length; oi++) {
         const pairs = pairsByOrigin[oi];
         if (pairs.length === 0) continue;
@@ -1665,7 +1931,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           // Policy levers as minutes: cordon pricing pushes riders onto transit and adds a car penalty; well-served
           // zones (transit coverage, which the transit subsidy raises) make transit feel quicker
           const transitCreditMin =
-            (cordonTransitPush + (orig.transitScore + dst.transitScore) * 0.005 * 0.5) * POLICY_MIN_PER_UTIL;
+            cordonTransitPush * CORDON_MIN_PER_UTIL + (orig.transitScore + dst.transitScore) * 0.005 * 0.5 * POLICY_MIN_PER_UTIL;
 
           // Generalized cost (minutes) and door-to-door time per mode; Infinity = mode not available for this trip
           gc.fill(Infinity);
@@ -1684,41 +1950,62 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             // Tolls and cordon charges along the route (route impedance beyond travel time), as minutes
             const pricingMin = odRes ? Math.max(0, odRes.totalCost - odRes.travelTimeCost) * DRIVE_MIN_PER_TILE * PRICING_MIN_PER_COST : 0;
             tm[carMode] = carMin;
-            gc[carMode] = carMin + CAR_PARK_MIN + CAR_SEARCH_MIN + pricingMin + cordonCarDrag * POLICY_MIN_PER_UTIL;
+            gc[carMode] = carMin + CAR_PARK_MIN + CAR_SEARCH_MIN + pricingMin + cordonCarDrag * CORDON_MIN_PER_UTIL;
           }
           const tOpt = pr.transit;
+          cv.fill(1);
           if (tOpt) {
             for (let m = M_BUS; m <= M_FERRY; m++) {
               if (tOpt.gc[m] < Infinity) {
-                gc[m] = tOpt.gc[m] - transitCreditMin;
-                tm[m] = tOpt.time[m];
+                // Bus / tram sit in the cars' congestion (except on bus lanes)
+                const L1 = pLines[tOpt.l1[m]];
+                let delay = Math.abs(L1.delayAtStop[tOpt.a1[m]] - L1.delayAtStop[tOpt.k1[m]]);
+                if (tOpt.l2[m] >= 0) {
+                  const L2 = pLines[tOpt.l2[m]];
+                  delay += Math.abs(L2.delayAtStop[tOpt.a2[m]] - L2.delayAtStop[tOpt.k2[m]]);
+                }
+                gc[m] = tOpt.gc[m] + delay - transitCreditMin;
+                tm[m] = tOpt.time[m] + delay;
+                cv[m] = tOpt.cov[m];
               }
             }
             if (roadReachable && tOpt.pnrLine >= 0) {
               const driveLeg = PNR_DRIVE_SHARE * carMin;
               gc[M_PNR] = driveLeg + CAR_PARK_MIN + tOpt.pnrGc - transitCreditMin;
               tm[M_PNR] = driveLeg + tOpt.pnrTime;
+              cv[M_PNR] = tOpt.pnrCov;
             }
           }
 
-          // Multinomial logit over generalized cost (theta per minute)
+          // Multinomial logit over generalized cost (theta per minute). A transit option only serves the share of the
+          // pair's trips its stop catchments cover (cv), so it enters with that availability weight.
           let minG = Infinity;
-          for (let m = 0; m < N_MODES; m++) if (gc[m] < minG) minG = gc[m];
+          let hasUncoveredMode = false;
+          let covMax = 0;
+          for (let m = 0; m < N_MODES; m++) {
+            if (!(gc[m] < Infinity)) continue;
+            if (gc[m] < minG) minG = gc[m];
+            if (m < M_PNR) hasUncoveredMode = true;
+            else if (cv[m] > covMax) covMax = cv[m];
+          }
           if (!(minG < Infinity)) {
             // No mode connects this pair: reported separately, never averaged in as a made-up commute
             if (iter === 1) unreachableTrips += pairTrips;
             continue;
           }
+          // Without walk, bike or car, the trips no stop covers have no way to go at all
+          const servedFrac = hasUncoveredMode ? 1 : covMax;
           let sumExp = 0;
           for (let m = 0; m < N_MODES; m++) {
-            const e = gc[m] < Infinity ? Math.exp(-LOGIT_THETA * (gc[m] - minG)) : 0;
+            const e = gc[m] < Infinity ? cv[m] * Math.exp(-LOGIT_THETA * (gc[m] - minG)) : 0;
             sh[m] = e;
             sumExp += e;
           }
           for (let m = 0; m < N_MODES; m++) {
-            sh[m] /= sumExp;
+            sh[m] = (sh[m] / sumExp) * servedFrac;
             modeSums[MODE_KEYS[m]] += weightedTrips * sh[m];
           }
+          if (iter === 1 && servedFrac < 1) unreachableTrips += pairTrips * (1 - servedFrac);
 
           // Road loading: peak-hour vehicles (trips x car share x peak factor) for the BPR curve, trips for dirFlow
           const tripFlow = pairTrips * sh[carMode] * msaStep;
@@ -1751,14 +2038,15 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
               pairMin += sh[m] * tm[m];
               if (sh[m] > sh[bestMode]) bestMode = m;
             }
-            totalTrips += pairTrips;
+            // pairMin already carries the served share (shares sum to servedFrac)
+            totalTrips += pairTrips * servedFrac;
             totalWeightedMin += pairTrips * pairMin;
             pushFlow(civFlows, {
               origin: oa,
               dest: da,
               category: 'commute',
               primaryMode: MODE_KEYS[bestMode],
-              trips: pairTrips,
+              trips: Math.round(pairTrips * servedFrac),
               travelMin: Math.max(1, Math.round(tm[bestMode])),
               path: odRes && odRes.path.length >= 2 ? odRes.path : [oa, da],
             });
@@ -1804,6 +2092,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       for (let li = 0; li < nL; li++) {
         const L = pLines[li];
         L.line.tripRiders = Math.round(riders[li]);
+        // Demand before the overflow went back to the car: what the fleet auto-sizer should serve
+        L.line.tripDemand = Math.round(raw[li]);
         L.line.stopBoardings = L.stops.map((s, k) => ({
           x: s % MAP_SIZE,
           y: (s / MAP_SIZE) | 0,
@@ -2019,9 +2309,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     bottlenecks.sort((a, b) => b.delaySec - a.delaySec);
     const stats: CommuteStats = {
       civId: civ.id,
-      totalDailyTrips: totalTrips,
+      totalDailyTrips: Math.round(totalTrips),
       avgCommuteMin: totalTrips > 0 ? Math.round(totalWeightedMin / totalTrips) : 6,
-      unreachableTrips,
+      unreachableTrips: Math.round(unreachableTrips),
       modeSplitPct,
       freightRailSharePct: freightOffloadPct,
       parkAndRideTransfers,
@@ -2046,13 +2336,20 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
   state.odFlowIndex = odIndex;
   state.commuteStatsByCiv = commuteByCiv;
 
-  // Contract for the traffic-load pass: peak vehicles per tile (ground + deck), one buffer reused across runs
+  // Contract for the traffic-load pass: peak vehicles per tile on the ground road (the load pass divides by the ground
+  // road's capacity), and separately on motorway decks / ramps; one buffer each, reused across runs
   let vol = state.roadVolumeVeh;
   if (!vol || vol.length !== TOTAL_TILES) {
     vol = new Float32Array(TOTAL_TILES);
     state.roadVolumeVeh = vol;
   }
-  for (let i = 0; i < TOTAL_TILES; i++) vol[i] = CAR_VOL_BUF[i] + HWY_VOL_BUF[i];
+  vol.set(CAR_VOL_BUF);
+  let deck = state.roadVolumeVehDeck;
+  if (!deck || deck.length !== TOTAL_TILES) {
+    deck = new Float32Array(TOTAL_TILES);
+    state.roadVolumeVehDeck = deck;
+  }
+  deck.set(HWY_VOL_BUF);
 }
 
 export function stampRoadWithin4(tiles: Tile[][], driveableTilesOpt?: Tile[]): void {

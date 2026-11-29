@@ -446,6 +446,32 @@ export function walkFieldDistNear(idx: number): number {
   return best;
 }
 
+/**
+ * Walk from a building tile (not itself on the pedestrian graph) to the last field's start: the best walkable tile
+ * within `reach` tiles (through yards, courtyards and back lots, straight-line) plus that tile's walk. Infinity when
+ * none is reached.
+ */
+export function walkFieldDistFromBuilding(idx: number, reach = 3): number {
+  let best = walkFieldDist(idx);
+  if (best < Infinity) return best;
+  const x = idx % MAP_SIZE;
+  const y = (idx / MAP_SIZE) | 0;
+  for (let dy = -reach; dy <= reach; dy++) {
+    const ny = y + dy;
+    if (ny < 0 || ny >= MAP_SIZE) continue;
+    for (let dx = -reach; dx <= reach; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      if (nx < 0 || nx >= MAP_SIZE) continue;
+      const ni = ny * MAP_SIZE + nx;
+      if (PED_FIELD_STAMP[ni] !== pedFieldStamp) continue;
+      const d = PED_DIST[ni] + Math.hypot(dx, dy);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
 /** Tiles of the last field's shortest walk to this tile that run on bike_green lanes (0 when not reached). */
 export function walkFieldGreenDist(idx: number): number {
   return idx >= 0 && idx < PED_N && PED_FIELD_STAMP[idx] === pedFieldStamp ? PED_GREEN_DIST[idx] : 0;
