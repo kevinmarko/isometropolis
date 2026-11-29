@@ -22,10 +22,12 @@ Read this first. It covers how the project works, what has been done and what is
 - **Picking:** `pickTileAtScreen()` in `main.ts` uses `surfaceViewTileCorners()`. Overlays follow the lifted terrain via `overlaySurfaceTransform()` in `src/render/sprites.ts`.
 
 ## Verify (must pass before any commit)
+**Testing is local. Ignore GitHub Actions.** Since 2026-11-29 we don't rely on the CI in `.github/workflows/ci.yml`. Its runs on `main` began failing in 2–3 s with no logs and no steps run (an Actions/billing-side problem, not a code one), and a red or green check there says nothing about the code. As in our other projects, run the command below on your own machine (or in the Claude cloud container) before every commit and before merging a PR, and say in the PR that it passed. Don't wait on, re-run, or debug Actions runs, and don't treat their status as a merge gate.
+
 ```
 npx tsc --noEmit && npm run build && npm test
 ```
-- `npm test` runs the full suite with `--testTimeout=15000`, at most 4 workers and never more than the CPUs (`MAX_WORKERS` in `vitest.config.ts`). It takes about 120–130 s on 4 cores. `npm run test:fast` skips `HEAVY_TESTS` and is what CI runs.
+- `npm test` runs the full suite with `--testTimeout=15000`, at most 4 workers and never more than the CPUs (`MAX_WORKERS` in `vitest.config.ts`). It takes about 120–130 s on 4 cores. `npm run test:fast` skips `HEAVY_TESTS`. It is no longer quick: on 2026-11-29 it ran 119 files / 1002 tests in ~4 min on 4 cores, because new test files land in `fast` by default and many now run whole-world sims (e.g. `calendarPacing` ~58 s, the `e2e_wave4_tier*` files ~20–40 s each). Move such files to `HEAVY_TESTS` in `vitest.config.ts`.
 - Heavy tests and timeouts (fixed 2026-11-25; it used to fail intermittently on 4-core machines):
   - Heavy tests get their own timeout instead of a raised global one. `perfBudget.test.ts > measures` builds every showcase chunk (~11 s alone: ~7 s vegetation, ~2 s terrain) and uses `it(..., 90_000)`. Do the same for any new test that takes more than ~5 s alone.
   - `src/test/vitestSetup.ts` (loaded via `test.setupFiles` in `vitest.config.ts`, inherited by both projects) waits for one `setImmediate` after every test. Without it, files full of synchronous tests starve the worker's event loop, and vitest's fixed 60 s worker RPC timeout fires as an unhandled `[vitest-worker]: Timeout calling "onTaskUpdate"` error. `npm test` then exits 1 even though every test passed. Do not remove it.
