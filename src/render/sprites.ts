@@ -45,6 +45,7 @@ import {
 } from '../sim/constants.ts';
 import { DISTRICT_SPEC_DEFS, computeDistrictSummaries, getDistrictForTile } from '../sim/districts.ts';
 import { WorldState } from '../sim/engine.ts';
+import { networkGapMap } from '../sim/networkDiagnostics.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
 import {
@@ -4078,6 +4079,10 @@ function drawRoadOrBridge(
       ctx.arc(lx, ly - 5.2 * z, 1.1 * z, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (style === 'bus_lane') {
+    // Terracotta bus lane each side of a slate general-traffic centre
+    drawRoadSurfaceBand(ctx, sx, sy, w, h, 0.215, nN, nS, nW, nE, sN, sS, sW, sE, '#b8453a');
+    drawRoadSurfaceBand(ctx, sx, sy, w, h, 0.095, nN, nS, nW, nE, sN, sS, sW, sE, '#475569');
   } else if (style === 'bike_green') {
     // Landscaped green verge, crisp white border, terracotta-red cycle track & center dashes
     drawRoadSurfaceBand(ctx, sx, sy, w, h, 0.22, nN, nS, nW, nE, sN, sS, sW, sE, '#f8fafc');
@@ -8246,6 +8251,11 @@ function drawOverlayTint(
   } else if (overlay === 'services') {
     const c = serviceOverlayTint(state, t, getServiceOverlayKind());
     if (c) fill = tintToCss(c);
+  } else if (overlay === 'network_gaps') {
+    const gap = networkGapMap(state.tiles, state.renderDirtyVersion).get(t.y * MAP_SIZE + t.x);
+    if (gap === 'dead_end') fill = 'rgba(245, 158, 11, 0.8)';
+    else if (gap === 'disconnected') fill = 'rgba(239, 68, 68, 0.75)';
+    else if (TRAFFIC_ROAD_STRUCTURES.has(t.structure)) fill = 'rgba(148, 163, 184, 0.22)';
   }
   if (fill) drawDiamond(ctx, sx, sy, w, h, fill);
 

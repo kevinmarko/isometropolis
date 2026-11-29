@@ -674,6 +674,15 @@ export function roadWidthSpec(style: RoadStyle, level: 1 | 2 | 3 = 2): RoadWidth
         medianHalfW: 0,
         barrierHalfW: 0,
       };
+    case 'bus_lane':
+      return {
+        kRoad: 0.34,
+        kCurb: 0.45,
+        hasSidewalk: true,
+        sidewalkH: 0.016,
+        medianHalfW: 0,
+        barrierHalfW: 0,
+      };
     case 'bus_tram':
       return {
         kRoad: 0.34,

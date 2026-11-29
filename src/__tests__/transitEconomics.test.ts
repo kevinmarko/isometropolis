@@ -108,6 +108,11 @@ function prepCorridorCity(
   return { originX, destX, roadY };
 }
 
+/** Re-evaluate until the lagged, smoothed trafficLoad has caught up with the current mode split. */
+function settle(world: WorldState, runs = 4): void {
+  for (let i = 0; i < runs; i++) evaluateCitySystems(world, { reuseBorders: true });
+}
+
 function getMassTransitSharePct(world: WorldState, civId: number): number {
   const s = world.commuteStatsByCiv.get(civId) ?? world.getCiv(civId)?.commuteStats;
   if (!s) return 0;
@@ -140,7 +145,9 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
       }
     }
 
+    // trafficLoad follows the previous solver run's volume over capacity, smoothed 50/50: settle before reading it
     evaluateCitySystems(world);
+    settle(world);
     const baseStats = civ.commuteStats!;
     expect(baseStats.congestionZoneGold ?? 0).toBe(0);
     const baseCarShare = baseStats.modeSplitPct.car + baseStats.modeSplitPct.highway;
@@ -151,6 +158,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
 
     // Enact Standard Cordon (2 gold)
     expect(world.setDistrictCongestionTier(downtown.id, 'standard')).toBe(true);
+    settle(world);
     const stdStats = civ.commuteStats!;
     const stdCordonGold = stdStats.congestionZoneGold ?? 0;
     expect(stdCordonGold).toBeGreaterThan(0);
@@ -168,6 +176,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
 
     // Enact Peak Surge Cordon (5 gold during morning rush)
     expect(world.setDistrictCongestionTier(downtown.id, 'peak_surge')).toBe(true);
+    settle(world);
     const surgeStats = civ.commuteStats!;
     expect(surgeStats.rushSurgeActive).toBe(true);
     expect(surgeStats.congestionZoneGold ?? 0).toBeGreaterThan(stdCordonGold);
@@ -291,7 +300,7 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
     expect(world.cycleTransitLineSchedule(line.id)).toBe('all_day');
   });
 
-  it('flags overcrowded lines at peakLoadPct >= 90 and clears overcrowding when fleetSize increases', () => {
+  it('flags overcrowded lines at peakLoadPct >= 90 from trip ridership and clears overcrowding when fleetSize increases', () => {
     const world = new WorldState();
     world.infiniteMana = true;
     world.dayTime = 0.28; // Morning rush
@@ -314,10 +323,17 @@ describe('Transit Economics, District Congestion Pricing, Surge Tolls & Schedule
       fleetSize: 1,
     })!;
 
+    // Phase 2: load comes from the commute trips the solver assigns (tripRiders). A single bus on this long route runs
+    // every ~22 minutes, so few commuters choose it; crowding is what happens when more trips board than it carries.
     const crowdedState = world.transitLines.find((l) => l.id === line.id)!;
-    expect(crowdedState.peakLoadPct!).toBeGreaterThanOrEqual(90);
-    expect(crowdedState.overcrowded).toBe(true);
-    expect(civ.commuteStats!.overcrowdedLineCount).toBeGreaterThanOrEqual(1);
+    expect(crowdedState.tripRiders).toBeDefined();
+    const ctx = { tiles: world.tiles, dayTime: world.dayTime };
+    const crowdedEcon = evaluateTransitLineEconomics({ ...crowdedState, tripRiders: 300 }, ctx);
+    expect(crowdedEcon.peakLoadPct).toBeGreaterThanOrEqual(90);
+    expect(crowdedEcon.overcrowded).toBe(true);
+    const relievedEcon = evaluateTransitLineEconomics({ ...crowdedState, tripRiders: 300, fleetSize: 5 }, ctx);
+    expect(relievedEcon.peakLoadPct).toBeLessThan(90);
+    expect(relievedEcon.overcrowded).toBe(false);
     const crowdedHeadway = crowdedState.headwayMin!;
     const crowdedBusShare = civ.commuteStats!.modeSplitPct.bus;
     const crowdedRidership = civ.commuteStats!.transitRidership;

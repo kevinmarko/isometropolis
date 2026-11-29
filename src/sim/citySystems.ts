@@ -380,6 +380,15 @@ function getStampKernel(radius: number): StampKernel {
 }
 
 const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
+/** Per-world smoothed trafficLoad (unrounded), since the evaluation pass clears the tile field before the load pass. */
+const SMOOTHED_ROAD_LOAD = new WeakMap<object, { load: Float32Array; buf: Float32Array | null; sum: number }>();
+/** Peak rush-hour trafficMult (morning rush): roadVolumeVeh is peak-hour, so this phase reads as the solver's v/c. */
+const PEAK_RUSH_TRAFFIC_MULT = 1.3;
+
+/** Forget the smoothed road load of a world (snapshot restore), so the next load does not blend with the old map. */
+export function resetRoadLoadSmoothing(ctx: object): void {
+  SMOOTHED_ROAD_LOAD.delete(ctx);
+}
 /** AD9 tram route masks: per-evaluation scratch (bit 16 = on a tram path), and the tiles left carrying a mask. */
 const TRAM_MASK_SCRATCH = new Uint8Array(TOTAL_TILES);
 const TRAM_MASK_TILES = new WeakMap<Tile[][], number[]>();
@@ -3743,6 +3752,11 @@ export function evaluateCitySystems(
       if (prev.overcrowded !== undefined) line.overcrowded = prev.overcrowded;
       if (prev.headwayMin !== undefined) line.headwayMin = prev.headwayMin;
       if (prev.stationTransferBonus !== undefined) line.stationTransferBonus = prev.stationTransferBonus;
+      // Phase 2: the solver's trip ridership carries over, so economics and the fleet auto-sizer (which sizes from the
+      // demand before overflow, tripDemand) work from real trips until the next solver run refreshes them
+      if (prev.tripRiders !== undefined) line.tripRiders = prev.tripRiders;
+      if (prev.tripDemand !== undefined) line.tripDemand = prev.tripDemand;
+      if (prev.stopBoardings) line.stopBoardings = prev.stopBoardings;
     }
     if (line.customEdited) {
       // Base riders come from the line's own geometry every rebuild, so a hub multiplier never compounds or lingers.
@@ -4063,6 +4077,29 @@ export function evaluateCitySystems(
     }
   }
 
+  // Phase 2 "one traffic truth": once the solver has produced road volumes, trafficLoad is volume / capacity and the
+  // separate corridor routing below is skipped. Before the first solver run (and in tests that never set the field)
+  // the building-stamp path stays as it was.
+  const solverVolume = ctx.roadVolumeVeh && ctx.roadVolumeVeh.length >= TOTAL_TILES ? ctx.roadVolumeVeh : null;
+
+  let smoothedLoad: Float32Array | undefined;
+  let blendNow = false;
+  if (solverVolume) {
+    let state = SMOOTHED_ROAD_LOAD.get(ctx);
+    if (!state) {
+      state = { load: new Float32Array(TOTAL_TILES).fill(-1), buf: null, sum: NaN };
+      SMOOTHED_ROAD_LOAD.set(ctx, state);
+    }
+    // Blend only when the solver produced new volumes (evaluations run several times a tick; the solver once).
+    let sum = 0;
+    for (let i = 0; i < TOTAL_TILES; i++) sum += solverVolume[i] * ((i & 15) + 1);
+    blendNow = state.buf !== solverVolume || state.sum !== sum;
+    state.buf = solverVolume;
+    state.sum = sum;
+    smoothedLoad = state.load;
+  }
+  const rushScale = rushHour.trafficMult / PEAK_RUSH_TRAFFIC_MULT;
+
   // Origin -> Destination Arterial Corridor Routing (bridges, gates, highways & avenues feel real downstream commute!)
   for (const [civId, origins] of tripOriginsByCiv) {
     const dests = tripDestsByCiv.get(civId);
@@ -4116,7 +4153,8 @@ export function evaluateCitySystems(
     const distCongestionMult = getDistrictStreetReliefMult(district?.congestionTier, rushHour.id);
     // A road that joins no network carries no traffic.
     const connMult = t.roadConnected ? 1.0 : 0;
-    t.trafficLoad = clamp(
+    // Stamp load: building access, delivery and corridor traffic the solver does not model (original formula).
+    const stampLoad = clamp(
       Math.round(
         ((rawTraffic[idx] *
           rushHour.trafficMult *
@@ -4133,6 +4171,24 @@ export function evaluateCitySystems(
       0,
       100
     );
+    t.trafficLoad = stampLoad;
+    if (solverVolume) {
+      // Solver load: peak-hour commute vehicles over the road's real capacity (roadSpec), v/c 1.0 landing on the
+      // congested threshold. Budget and overpass scale capacity. The solver already models bike lanes, cordon pricing
+      // and transit subsidy through mode choice, so only the free-transit district pass scales demand here. Time of
+      // day scales the peak value; the volume-only load is blended 50/50 with the previous run's against flicker.
+      // The overlay shows whichever of the two is higher, so a solver jam always shows.
+      let base = -1;
+      if (t.roadConnected) {
+        const cap = roadSpec(t).capacity * rtBudgetMult * overpassMult;
+        const target = cap > 0 ? ((solverVolume[idx] * distTransitMult) / cap) * CONGESTED_TRAFFIC_LOAD : 0;
+        const prev = smoothedLoad![idx];
+        base = blendNow && prev >= 0 ? prev * 0.5 + target * 0.5 : prev >= 0 && !blendNow ? prev : target;
+      }
+      smoothedLoad![idx] = base;
+      const volumeLoad = base < 0 ? 0 : clamp(Math.round(base * rushScale + Math.round((t.eventSurgeLoad ?? 0) * 0.85)), 0, 100);
+      if (volumeLoad > stampLoad) t.trafficLoad = volumeLoad;
+    }
 
     // Road pavement wear/repair driven by Roads & Transit budget & traffic volume. Once per world tick: only in the
     // tick's main pass (advanceNeighborhoodTick). It used to run in every evaluateCitySystems call, so roads wore

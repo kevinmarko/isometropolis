@@ -54,6 +54,7 @@ import {
   isTramStopTile,
   requiresRoadConnection,
   wouldCreateRoad2x2,
+  resetRoadLoadSmoothing,
 } from './citySystems.ts';
 import {
   BRIDGE_KIND_DEFS,
@@ -7036,6 +7037,9 @@ export class WorldState implements WorldContext {
     this.autoZoneGridRoads = Boolean(snap.autoZoneGridRoads);
     this.roadAutoZone = snap.roadAutoZone ?? 'none';
     this.activeDistrictId = snap.activeDistrictId ?? null;
+    // A restored map must not inherit the previous map's solver volumes or smoothed road load.
+    (this as unknown as { roadVolumeVeh?: Float32Array }).roadVolumeVeh = undefined;
+    resetRoadLoadSmoothing(this);
     this.tiles = snap.tiles.map((row) =>
       row.map((t) => {
         const structure = t.structure ?? 'none';
@@ -7216,6 +7220,10 @@ export class WorldState implements WorldContext {
           ? c.activeCharterBuffs
               .filter((b) => b && typeof b.remainingTicks === 'number' && b.remainingTicks > 0)
               .map((b) => ({ ...b }))
+          : undefined,
+        // Saves from before the 'bike' commute mode load with bike = 0
+        commuteStats: c.commuteStats
+          ? { ...c.commuteStats, modeSplitPct: { ...c.commuteStats.modeSplitPct, bike: c.commuteStats.modeSplitPct?.bike ?? 0 } }
           : undefined,
         rushHourSurgeTolls: Boolean(c.rushHourSurgeTolls),
         diplomacyStandings: cloneDiplomacyStandings(c.diplomacyStandings),
