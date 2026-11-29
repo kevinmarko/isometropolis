@@ -1131,10 +1131,23 @@ document.getElementById('doctrine-toolbar')!.addEventListener('click', (e) => {
 });
 
 document.getElementById('city-growth-advisor')!.addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-suggest-tool]');
-  const tool = btn?.dataset.suggestTool as ToolId | undefined;
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(
+    'button[data-suggest-tool], button[data-advisor-focus-x]'
+  );
+  if (!btn) return;
+  const tool = btn.dataset.suggestTool as ToolId | undefined;
   if (tool) {
     selectTool(tool);
+  }
+  // Recommendations tied to a place (an underserved area, an overloaded station) jump the camera there.
+  const fx = Number(btn.dataset.advisorFocusX);
+  const fy = Number(btn.dataset.advisorFocusY);
+  if (btn.dataset.advisorFocusX !== undefined && Number.isFinite(fx) && Number.isFinite(fy)) {
+    centerCameraOnTile(cam, fx, fy);
+    if (btn.dataset.advisorSelect) {
+      selectedTile = { x: fx, y: fy };
+      refreshInspector();
+    }
   }
 });
 
