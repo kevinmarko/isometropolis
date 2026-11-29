@@ -1564,8 +1564,26 @@ input[type='checkbox'][switch]:focus-visible {
   margin-top: 6px;
 }
 
-.empire-telemetry-row[hidden] {
-  display: none;
+/* City vitals: one wrapping line of small chips under the advisor. */
+.empire-telemetry-row.vitals-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  margin-top: 6px;
+  padding: 4px 6px;
+}
+
+.vital-chip {
+  white-space: nowrap;
+}
+
+.vital-chip[data-tone='warn'] {
+  color: #fca5a5;
+  font-weight: 700;
+}
+
+.vital-chip[data-tone='neutral'] {
+  color: #fde68a;
 }
 
 .doctrine-row {

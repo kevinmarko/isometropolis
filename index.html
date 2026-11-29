@@ -737,8 +737,8 @@
                 <input id="autobuild-switch" type="checkbox" switch checked />
               </label>
             </div>
-            <!-- Cities, health, routes and victory repeat the top bar and the census, so the row is kept for the HUD code but not shown. -->
-            <div id="empire-telemetry-row" class="empire-telemetry-row" hidden></div>
+            <!-- City vitals: victory, health, civic service coverage, and water/power when short. Always visible. -->
+            <div id="empire-telemetry-row" class="empire-telemetry-row vitals-row" aria-label="City vitals"></div>
             <div class="hud-accordion" aria-label="Chosen realm census and diplomacy">
               <details class="hud-disclosure" id="census-details">
                 <summary>District Census &amp; Yields</summary>

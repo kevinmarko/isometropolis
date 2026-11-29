@@ -60,6 +60,7 @@ import { isSupplyChainStructure } from '../sim/supplyChain.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
   SERVICE_MAX_LEVEL,
+  getServiceCoverage,
   getServiceStrength,
   getStationLoad,
   isCapacityService,
@@ -1212,11 +1213,33 @@ export class HudView {
       ? `🏆 ${state.victory.winnerName}`
       : `${bestTrack?.pct ?? 0}%`;
 
+    // City vitals, always visible: victory and health, how many residents each civic service reaches at full
+    // strength (serviceCapacity.ts), and water / power only when they fall short. Under 60% reads as a warning.
+    const vital = (icon: string, label: string, pct: number, title: string): string =>
+      `<span class="vital-chip" data-tone="${pct < 60 ? 'warn' : pct < 85 ? 'neutral' : 'good'}" title="${esc(title)}">${icon} ${label}${Math.round(pct)}%</span>`;
+    const svcVitals = (
+      [
+        ['health', '🏥', 'Hospital'],
+        ['education', '🏫', 'School'],
+        ['fire', '🚒', 'Fire'],
+        ['police', '🚓', 'Police'],
+      ] as const
+    )
+      .filter(([kind]) => kind !== 'police' || chosen.era >= 2)
+      .map(([kind, icon, name]) =>
+        vital(icon, '', getServiceCoverage(state, chosen.id, kind) * 100, `${name} coverage: share of residents fully served`)
+      )
+      .join('');
+    const sysV = econ.systems;
+    const utilVitals = [
+      sysV.waterStageActive && sysV.wateredPct < 90 ? vital('🚰', '', sysV.wateredPct, 'Buildings with water') : '',
+      sysV.powerStageActive && sysV.poweredPct < 90 ? vital('⚡', '', sysV.poweredPct, 'Buildings with power') : '',
+    ].join('');
     const nextEmpireHtml = `
-      <span>🏙️ ${chosen.cities.length || 1} Cities</span>
-      <span>💚 ${chosen.health}%</span>
-      <span>🚂 ${activeRoutes} Routes</span>
-      <span>👑 ${esc(victoryBadge)}</span>
+      <span class="vital-chip" title="Best victory track progress (Pantheon dialog has all tracks)">👑 ${esc(victoryBadge)}</span>
+      <span class="vital-chip" data-tone="${chosen.health < 60 ? 'warn' : 'good'}" title="Public health">💚 ${chosen.health}%</span>
+      ${svcVitals}${utilVitals}
+      <span class="vital-chip" title="Cities and active trade routes">🏙️ ${chosen.cities.length || 1} · 🚂 ${activeRoutes}</span>
     `;
     if (nextEmpireHtml !== this.lastEmpireHtml) {
       this.lastEmpireHtml = nextEmpireHtml;
