@@ -771,7 +771,7 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
         expect(sigs.size, `M1 L3 ${st} ${theme}: distinct crown looks`).toBeGreaterThanOrEqual(4);
       }
     }
-  }, 30_000);
+  }, ARCHETYPE_SWEEP_TIMEOUT_MS);
 
   it('M2 level-3 apartments/offices keep pinned brick_art_deco silhouettes invariant while non-pinned flat roofs receive active rooftop & frontage life', () => {
     const mkGrid = (corner: boolean): Tile[][] => {
@@ -1058,5 +1058,5 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
         }
       }
     }
-  }, 30_000);
+  }, ARCHETYPE_SWEEP_TIMEOUT_MS);
 });
