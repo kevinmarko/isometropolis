@@ -178,6 +178,34 @@ describe('walking and biking as commute modes', () => {
     expect(ancient.modeSplitPct.bike).toBe(0);
     expect(ancient.modeSplitPct.walk).toBeGreaterThan(0);
   });
+
+  /** One home block and one job block `dist` tiles apart along a single uncongested street. */
+  function commuteAt(dist: number): CommuteStats {
+    const w = blankWorld(3);
+    for (let x = 16; x <= 26 + dist; x++) road(w, x, 40);
+    for (let x = 20; x <= 23; x++) building(w, x, 39, 'apartment', 2);
+    for (let x = 20 + dist; x <= 23 + dist; x++) building(w, x, 41, 'emporium', 2);
+    return solve(w);
+  }
+
+  it('nobody walks half an hour when a car does it in a third of the time', () => {
+    for (const d of [14, 20]) {
+      const m = commuteAt(d).modeSplitPct;
+      expect(m.walk).toBeLessThanOrEqual(5);
+      expect(m.car + m.highway).toBeGreaterThan(m.walk);
+    }
+  });
+
+  it('bike share tapers with distance instead of falling off a cliff', () => {
+    const b10 = commuteAt(10).modeSplitPct.bike;
+    const b14 = commuteAt(14).modeSplitPct.bike;
+    const b20 = commuteAt(20).modeSplitPct.bike;
+    const b28 = commuteAt(28).modeSplitPct.bike;
+    expect(b14).toBeGreaterThan(20); // past the old 12-tile cut-off, bikes still carry a big share
+    expect(b20).toBeLessThan(b10);
+    expect(b28).toBeLessThan(b20);
+    expect(b28).toBe(0); // beyond the 25-tile reach
+  });
 });
 
 describe('ridership from real trips', () => {
