@@ -69,6 +69,7 @@ import {
   type ServiceOverlayKind,
 } from './render/serviceOverlay.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
+import { findNetworkGaps } from './sim/networkDiagnostics.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
 import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
@@ -673,6 +674,10 @@ function selectOverlay(mode: OverlayMode): void {
   overlay = mode;
   hud.syncOverlaySelection(mode);
   if (mode === 'services') hud.announce(`Services overlay: ${SERVICE_KIND_LABEL[getServiceOverlayKind()]}`);
+  if (mode === 'network_gaps') {
+    const gaps = findNetworkGaps(state.tiles);
+    hud.announce(`Gaps overlay: ${gaps.deadEnds.length} dead-end roads (amber), ${gaps.disconnected.length} buildings with no road (red)`);
+  }
   sound.playClick();
 }
 
@@ -2531,7 +2536,7 @@ function tick(now: number): void {
       if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
       dataOverlays.group.visible = true;
       const lookAt = cameraLookTarget(cam);
-      dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, ux.flags, now / 1000, dt, lookAt.x, lookAt.z);
+      dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, { ...ux.flags, network_gaps: overlay === 'network_gaps' }, now / 1000, dt, lookAt.x, lookAt.z);
       if (ux.flags.transit || transitOverlay) {
         if (!transitOverlay) transitOverlay = new TransitLineOverlay3D(r3.scene);
         transitOverlay.update(state, getTerrainMeshCache(), Boolean(ux.flags.transit), now / 1000);

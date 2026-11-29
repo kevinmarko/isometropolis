@@ -186,7 +186,7 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
     if (rStyle === 'avenue_4lane') return '#475569';
     if (rStyle === 'one_way') return '#6366f1';
     if (rStyle === 'street') return '#64748b';
-    if (rStyle === 'bus_tram') return '#be123c';
+    if (rStyle === 'bus_tram' || rStyle === 'bus_lane') return '#be123c';
     if (rStyle === 'bike_green') return '#10b981';
     if (rStyle === 'tree_avenue') return '#65a30d';
     if (rStyle === 'dirt') return '#a16207';

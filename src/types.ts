@@ -40,6 +40,7 @@ export type RoadStyle =
   | 'tree_avenue'
   | 'bike_green'
   | 'bus_tram'
+  | 'bus_lane'
   | 'avenue_4lane'
   | 'highway'
   | 'highway_elevated';
@@ -400,7 +401,8 @@ export type OverlayMode =
   | 'land_value'
   | 'utilities'
   | 'noise'
-  | 'services';
+  | 'services'
+  | 'network_gaps';
 
 export type MapPreset =
   | 'living_pantheon'
