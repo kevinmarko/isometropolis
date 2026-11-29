@@ -258,8 +258,11 @@ const EVENT_SURGE_VC = 1.6;
 const PEAK_VEHICLES_PER_TRIP = 0.12;
 /** Game minutes per tile of free-flow driving at relative speed 1 (a street). */
 const DRIVE_MIN_PER_TILE = 0.85;
-/** Walking speed: one tile per game minute, and nobody walks for more than half an hour. */
-const WALK_MIN_PER_TILE = 1.0;
+/**
+ * Walking pace: a car on a plain street (0.85 min/tile) is ~2.4x quicker, on an avenue ~3.4x, so "the fastest way"
+ * walks only short trips. The walk to a transit stop uses the same pace; nobody walks for more than half an hour.
+ */
+const WALK_MIN_PER_TILE = 2.0;
 const MAX_WALK_MIN = 30;
 /** Fastest relative speed any road can have (highway 2.2 x roundabout 1.15); keeps the A* heuristic admissible. */
 const MAX_ROAD_SPEED = 2.2 * 1.15;
@@ -368,6 +371,8 @@ interface RouteResult {
   totalCost: number;
   travelTimeCost: number;
   highestCordonTier: CongestionPricingTier;
+  /** travelTimeCost when the route was searched (reused routes carry it on, so the reuse slack never compounds). */
+  searchedTime?: number;
 }
 
 /** Search-expansion budget for goals up to `maxDist` tiles away (Euclidean). */
@@ -632,6 +637,34 @@ function buildRoute(tiles: Tile[][], endNode: number): RouteResult {
   };
 }
 
+/**
+ * A route's travel time at the current road volumes (the same link cost searchRoutes uses, without pricing). Valid only
+ * within the solver run that built the route (the road cache along it is still filled).
+ */
+function routeTimeNow(route: RouteResult): number {
+  const nodes = route.nodes;
+  let t = 0;
+  for (let p = 1; p < nodes.length; p++) {
+    const node = nodes[p];
+    const idx = node >= UNDER_LAYER ? node - UNDER_LAYER : node;
+    const prev = nodes[p - 1];
+    const pIdx = prev >= UNDER_LAYER ? prev - UNDER_LAYER : prev;
+    const dx = (idx % MAP_SIZE) - (pIdx % MAP_SIZE);
+    const dy = ((idx / MAP_SIZE) | 0) - ((pIdx / MAP_SIZE) | 0);
+    const stepDist = dx !== 0 && dy !== 0 ? 1.414 : 1.0;
+    const vol = nodeLevel(node) >= 1 ? HWY_VOL_BUF[idx] : CAR_VOL_BUF[idx];
+    const bpr = vol > 0 ? Math.min(BPR_MAX_FACTOR, 1 + 0.18 * Math.pow(vol / Math.max(1, RC_CAP_BUF[node]), 3.2)) : 1;
+    t += (stepDist / RC_SPEED_BUF[node]) * bpr + Math.abs(RC_ELEV_BUF[idx] - RC_ELEV_BUF[pIdx]) * 0.35;
+  }
+  return t;
+}
+
+/**
+ * Congestion only ever makes links slower, so routes whose own time rose by at most this factor since they were
+ * searched are still within it of the fastest: the next demand slice reuses them instead of searching again.
+ */
+const ROUTE_REUSE_SLACK = 1.02;
+
 /** Start node for a trip from this tile: the street under a deck lane, else the tile itself. */
 function startNodesOf(idx: number): number[] {
   const f = RC_FLAGS_BUF[idx];
@@ -739,11 +772,15 @@ function labelRoadComponents(tiles: Tile[][], driveable: readonly Tile[], drvSta
 
 /*
  * Phase 2 mode choice: generalized cost in minutes per mode, then a logit with LOGIT_THETA per minute.
- *   walk    = walk minutes along the pedestrian graph (1 tile per minute, up to 30 minutes), weighted like
- *             transit access walking (first tile once, the rest twice)
- *   bike    = 2 + ride x (1 + distance / 10), ride = 0.4 x distance (x0.8 on bike_green lanes), up to 25 tiles
+ * People take the fastest way: every cost below is real minutes (policy levers aside), and the logit is sharp.
+ *   walk    = walk minutes along the pedestrian graph (2 minutes per tile, up to 30 minutes)
+ *   bike    = 2 + 0.7 x distance (x0.8 on bike_green lanes), up to 25 tiles
  *   car     = drive + 2 parking + 1.5 searching (+ tolls / cordon as minutes); 'highway' when the route uses the motorway
- *   transit = walk to and from the stop x2 + half the headway x1.5 + in-vehicle + 5 per transfer
+ *   transit = walk to and from the stop + half the headway (capped) + in-vehicle + 2 per transfer, plus the extra
+ *             headways spent waiting for a vehicle with room once a line is full (fed back between demand slices)
+ * Trips of up to 10 walking tiles are walked or biked by ~95% of commuters regardless of the other modes' speed, and
+ * the 20% of commuters with no car pick the fastest of walking, biking and transit.
+ * Demand is assigned in three slices, each routed around the congestion and crowding of the slices before it.
  * Policy levers (cordon, tolls, fares, schedules, transfer hubs, crowding) enter as minute penalties or credits.
  */
 const MODE_KEYS: readonly CommuteMode[] = [
@@ -769,7 +806,8 @@ const M_TRAM = 6;
 const M_SUBWAY = 7;
 const M_RAIL = 8;
 const M_FERRY = 9;
-const LOGIT_THETA = 0.25;
+/** Sharp choice: an option 4 minutes slower than the fastest gets ~17% of its weight, 8 minutes ~3%; near-ties split. */
+const LOGIT_THETA = 0.45;
 /** Old utility-scale policy levers (cordon push / drag, fare tier, night owl, express, crowding) -> minutes. */
 const POLICY_MIN_PER_UTIL = 6;
 /** Route pricing impedance (tolls, cordon tiles; in driving-cost units) -> perceived minutes in the mode choice. */
@@ -779,13 +817,24 @@ const CORDON_MIN_PER_UTIL = 3;
 const CAR_PARK_MIN = 2;
 const CAR_SEARCH_MIN = 1.5;
 const MAX_WALK_TILES = MAX_WALK_MIN / WALK_MIN_PER_TILE;
-const BIKE_MIN_PER_TILE = 0.4;
-/** Unlocking, parking and locking the bike at each end (counted as time and as cost). */
+/** Pedestrian-graph search radius per origin (tiles): the longer of the walking and the biking reach. */
+const PED_SEARCH_TILES = 25;
+/** About 3x walking pace: a little quicker than a car on a plain street, slower than one on an avenue or highway. */
+const BIKE_MIN_PER_TILE = 0.7;
+/** Unlocking, parking and locking the bike at each end. */
 const BIKE_FIXED_MIN = 2;
 const BIKE_GREEN_FACTOR = 0.8;
-/** Riding effort grows with distance: a ride of BIKE_COMFORT_TILES feels twice its minutes, so long rides taper off. */
-const BIKE_COMFORT_TILES = 10;
 const BIKE_MAX_TILES = 25;
+/** Trips this short (walking tiles) are walked or biked by nearly everyone, whatever a car or bus would save. */
+const ACTIVE_TRIP_TILES = 10;
+/** Commuters whose household has no car: they choose among walking, biking and transit only. */
+const NO_CAR_SHARE = 0.2;
+/** Share of a short trip on foot or bike when a walking route exists; the rest picks among the other modes. */
+const ACTIVE_TRIP_SHARE = 0.95;
+/** Incremental assignment: each slice of demand sees the road congestion and line crowding of the slices before it. */
+const ASSIGN_SLICES: readonly number[] = [0.45, 0.3, 0.25];
+/** Riders who cannot board wait for a later vehicle: each extra full load costs one more headway (2 x the mean wait). */
+const CROWD_MAX_EXTRA_MIN = 30;
 /** Bicycles appear from the second era on. */
 const BIKE_MIN_ERA = 2;
 /**
@@ -813,17 +862,21 @@ const PED_CANDIDATE: ReadonlySet<Tile['structure']> = new Set<Tile['structure']>
 let walkCacheHash = 0;
 let walkCacheTiles: Tile[][] | null = null;
 
-/** Walking to the stop counts double, except the first tile (door to street), which a driver walks too. */
-const TRANSIT_ACCESS_WEIGHT = 2;
+/**
+ * People take the fastest way: walking to the stop and waiting count as the minutes they are (weight 1). Kept as named
+ * weights so a perceived-cost model can come back without touching the call sites.
+ */
+const TRANSIT_ACCESS_WEIGHT = 1;
 const SHARED_ACCESS_TILES = 1;
-const TRANSIT_WAIT_WEIGHT = 1.5;
+const TRANSIT_WAIT_WEIGHT = 1;
 /**
  * The headway formula is a service-frequency index rather than timetable minutes: riders time their walk to the stop,
  * so the perceived wait is capped (doubled for a thin night service).
  */
 const MAX_PERCEIVED_WAIT_MIN = 6;
 const MAX_PERCEIVED_NIGHT_WAIT_MIN = 12;
-const TRANSFER_PENALTY_MIN = 5;
+/** Changing lines: walking between platforms (the second line's wait is counted separately). */
+const TRANSFER_PENALTY_MIN = 2;
 /** At night, lines other than a night owl run this much sparser (the night owl schedule is the 24h service). */
 const NIGHT_THIN_HEADWAY_MULT = 2;
 /** Two stops of different lines this close (tiles) are a transfer point. */
@@ -1726,7 +1779,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       walkOnly: boolean;
       /** Origin and destination roads lie on the same road network. */
       roadLinked: boolean;
-      /** Walk along the pedestrian graph (tiles; Infinity past MAX_WALK_TILES) and the part of it on bike lanes. */
+      /** Walk along the pedestrian graph (tiles; Infinity past PED_SEARCH_TILES) and the part of it on bike lanes. */
       walkTiles: number;
       greenTiles: number;
       /** Best transit option per mode (null: no line covers both ends). */
@@ -1825,7 +1878,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           continue;
         }
         if (!searched) {
-          computeWalkField(tiles, oIdx, MAX_WALK_TILES);
+          computeWalkField(tiles, oIdx, PED_SEARCH_TILES);
           searched = true;
         }
         pr.walkTiles = walkFieldDistNear(dIdx);
@@ -1848,12 +1901,28 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     const tm = new Float64Array(N_MODES);
     const sh = new Float64Array(N_MODES);
     const cv = new Float64Array(N_MODES);
+    const shNc = new Float64Array(N_MODES);
     const hasStreetTransit = pLines.some((L) => L.streetRunning);
 
-    // 2 MSA iterations: iter 0 (55% of demand) loads CAR_VOL/HWY_VOL; iter 1 re-routes the rest around that congestion
-    for (let iter = 0; iter < 2; iter++) {
-      const msaStep = iter === 0 ? 0.55 : 0.45;
+    // Incremental assignment over ASSIGN_SLICES: each slice of demand is routed around the road congestion (CAR_VOL /
+    // HWY_VOL) and line crowding the earlier slices built up; the last slice also records the per-pair flows
+    const lastIter = ASSIGN_SLICES.length - 1;
+    const routesByOrigin: Array<Array<RouteResult | null>> = [];
+    const lineLoad = new Float64Array(nL);
+    const crowdMin = new Float64Array(nL);
+    let assignedFrac = 0;
+    for (let iter = 0; iter <= lastIter; iter++) {
+      const msaStep = ASSIGN_SLICES[iter];
       if (hasStreetTransit) updateLineDelays(tiles, pLines);
+      // A line already loaded past what its fleet carries for the demand assigned so far makes riders wait for a
+      // later vehicle: one more headway per extra full load
+      if (assignedFrac > 0) {
+        for (let li = 0; li < nL; li++) {
+          const cap = pLines[li].econ.tripCapacity * assignedFrac;
+          const ratio = cap > 0 ? lineLoad[li] / cap : lineLoad[li] > 0 ? Infinity : 0;
+          crowdMin[li] = ratio > 1 ? Math.min(CROWD_MAX_EXTRA_MIN, 2 * pLines[li].waitMin * (ratio - 1)) : 0;
+        }
+      }
       for (let oi = 0; oi < pairsByOrigin.length; oi++) {
         const pairs = pairsByOrigin[oi];
         if (pairs.length === 0) continue;
@@ -1873,12 +1942,42 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           goalTiles.push(da.y * MAP_SIZE + da.x);
           if (pr.distTiles > maxGoalDist) maxGoalDist = pr.distTiles;
         }
-        const routes: Array<RouteResult | null> = new Array(goalTiles.length).fill(null);
-        if (goalTiles.length > 0) {
-          if (RC_STAMP_BUF[oIdx] !== roadCacheStamp) fillRoadCache(oIdx, tiles[oa.y][oa.x]);
-          const ends = searchRoutes(tiles, [groundNodeOf(oIdx)], goalTiles, searchBudget(maxGoalDist));
-          for (let g = 0; g < ends.length; g++) routes[g] = ends[g] >= 0 ? buildRoute(tiles, ends[g]) : null;
+        let routes: Array<RouteResult | null> = new Array(goalTiles.length).fill(null);
+        // Later slices reuse each route while congestion has barely slowed it (see ROUTE_REUSE_SLACK) and search
+        // again only for the destinations whose routes did slow
+        const prevRoutes = iter > 0 ? routesByOrigin[oi] : undefined;
+        let searchGoals = goalTiles;
+        let searchSlots: number[] | null = null;
+        if (prevRoutes !== undefined && prevRoutes.length === goalTiles.length) {
+          routes = new Array(goalTiles.length).fill(null);
+          searchGoals = [];
+          searchSlots = [];
+          let slowGoalDist = 0;
+          for (let g = 0; g < prevRoutes.length; g++) {
+            const r = prevRoutes[g];
+            if (!r) continue; // unreachable stays unreachable: congestion never connects roads
+            const now = routeTimeNow(r);
+            const searched = r.searchedTime ?? r.travelTimeCost;
+            if (now > searched * ROUTE_REUSE_SLACK + 1e-6) {
+              searchGoals.push(goalTiles[g]);
+              searchSlots.push(g);
+              const gi = goalTiles[g];
+              const d = Math.hypot((gi % MAP_SIZE) - oa.x, ((gi / MAP_SIZE) | 0) - oa.y);
+              if (d > slowGoalDist) slowGoalDist = d;
+              continue;
+            }
+            routes[g] = { ...r, travelTimeCost: now, totalCost: r.totalCost + (now - r.travelTimeCost), searchedTime: searched };
+          }
+          maxGoalDist = slowGoalDist;
         }
+        if (searchGoals.length > 0) {
+          if (RC_STAMP_BUF[oIdx] !== roadCacheStamp) fillRoadCache(oIdx, tiles[oa.y][oa.x]);
+          const ends = searchRoutes(tiles, [groundNodeOf(oIdx)], searchGoals, searchBudget(maxGoalDist));
+          for (let g = 0; g < ends.length; g++) {
+            routes[searchSlots ? searchSlots[g] : g] = ends[g] >= 0 ? buildRoute(tiles, ends[g]) : null;
+          }
+        }
+        routesByOrigin[oi] = routes;
 
         for (let pi = 0; pi < pairs.length; pi++) {
           const pr = pairs[pi];
@@ -1891,7 +1990,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           if (pr.walkOnly) {
             // Across the street (or the same block): a two-minute walk, nothing on the roads
             modeSums.walk += weightedTrips;
-            if (iter === 1) {
+            if (iter === lastIter) {
               totalTrips += pairTrips;
               totalWeightedMin += pairTrips * 2;
               pushFlow(civFlows, {
@@ -1943,13 +2042,12 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const carMin = odRes ? odRes.travelTimeCost * DRIVE_MIN_PER_TILE : distTiles * 1.3 * DRIVE_MIN_PER_TILE;
           if (pr.walkTiles <= MAX_WALK_TILES) {
             tm[M_WALK] = pr.walkTiles * WALK_MIN_PER_TILE;
-            // Walking minutes weigh like the walk to a transit stop (first tile once, the rest twice)
-            gc[M_WALK] = accessCost(pr.walkTiles);
+            gc[M_WALK] = tm[M_WALK];
           }
           if (bikesAvailable && pr.walkTiles <= BIKE_MAX_TILES) {
             const rideMin = BIKE_MIN_PER_TILE * (pr.walkTiles - (1 - BIKE_GREEN_FACTOR) * pr.greenTiles);
             tm[M_BIKE] = rideMin + BIKE_FIXED_MIN;
-            gc[M_BIKE] = BIKE_FIXED_MIN + rideMin * (1 + pr.walkTiles / BIKE_COMFORT_TILES);
+            gc[M_BIKE] = tm[M_BIKE];
           }
           const carMode = odRes?.usedHighway ? M_HIGHWAY : M_CAR;
           if (roadReachable) {
@@ -1970,15 +2068,17 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
                   const L2 = pLines[tOpt.l2[m]];
                   delay += Math.abs(L2.delayAtStop[tOpt.a2[m]] - L2.delayAtStop[tOpt.k2[m]]);
                 }
-                gc[m] = tOpt.gc[m] + delay - transitCreditMin;
-                tm[m] = tOpt.time[m] + delay;
+                const crowd = crowdMin[tOpt.l1[m]] + (tOpt.l2[m] >= 0 ? crowdMin[tOpt.l2[m]] : 0);
+                gc[m] = tOpt.gc[m] + delay + crowd - transitCreditMin;
+                tm[m] = tOpt.time[m] + delay + crowd;
                 cv[m] = tOpt.cov[m];
               }
             }
             if (roadReachable && tOpt.pnrLine >= 0) {
               const driveLeg = PNR_DRIVE_SHARE * carMin;
-              gc[M_PNR] = driveLeg + CAR_PARK_MIN + tOpt.pnrGc - transitCreditMin;
-              tm[M_PNR] = driveLeg + tOpt.pnrTime;
+              const crowd = crowdMin[tOpt.pnrLine];
+              gc[M_PNR] = driveLeg + CAR_PARK_MIN + tOpt.pnrGc + crowd - transitCreditMin;
+              tm[M_PNR] = driveLeg + tOpt.pnrTime + crowd;
               cv[M_PNR] = tOpt.pnrCov;
             }
           }
@@ -1996,7 +2096,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           }
           if (!(minG < Infinity)) {
             // No mode connects this pair: reported separately, never averaged in as a made-up commute
-            if (iter === 1) unreachableTrips += pairTrips;
+            if (iter === lastIter) unreachableTrips += pairTrips;
             continue;
           }
           // Without walk, bike or car, the trips no stop covers have no way to go at all
@@ -2007,11 +2107,49 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             sh[m] = e;
             sumExp += e;
           }
+          for (let m = 0; m < N_MODES; m++) sh[m] = (sh[m] / sumExp) * servedFrac;
+          // Households without a car take the fastest of walking, biking and transit; where none of those reaches
+          // (or no stop covers them) they get a lift and ride like everyone else
+          let ncMin = Infinity;
           for (let m = 0; m < N_MODES; m++) {
-            sh[m] = (sh[m] / sumExp) * servedFrac;
-            modeSums[MODE_KEYS[m]] += weightedTrips * sh[m];
+            if (m === M_CAR || m === M_HIGHWAY || m === M_PNR) continue;
+            if (gc[m] < ncMin && (m < M_PNR || cv[m] > 0)) ncMin = gc[m];
           }
-          if (iter === 1 && servedFrac < 1) unreachableTrips += pairTrips * (1 - servedFrac);
+          if (ncMin < Infinity) {
+            let ncCov = 0;
+            let ncActive = false;
+            let ncSum = 0;
+            for (let m = 0; m < N_MODES; m++) {
+              const ok = gc[m] < Infinity && m !== M_CAR && m !== M_HIGHWAY && m !== M_PNR;
+              const e = ok ? cv[m] * Math.exp(-LOGIT_THETA * (gc[m] - ncMin)) : 0;
+              shNc[m] = e;
+              ncSum += e;
+              if (ok && m < M_PNR) ncActive = true;
+              else if (ok && cv[m] > ncCov) ncCov = cv[m];
+            }
+            const ncServed = ncActive ? 1 : ncCov;
+            for (let m = 0; m < N_MODES; m++) {
+              const nc = (shNc[m] / ncSum) * ncServed + (1 - ncServed) * sh[m];
+              sh[m] = (1 - NO_CAR_SHARE) * sh[m] + NO_CAR_SHARE * nc;
+            }
+          }
+          // Short trips: nearly everyone walks or bikes (the faster of the two, sharply), whatever the car would save
+          const activeOk = gc[M_WALK] < Infinity || gc[M_BIKE] < Infinity;
+          if (activeOk && pr.walkTiles <= ACTIVE_TRIP_TILES) {
+            const gW = gc[M_WALK];
+            const gB = gc[M_BIKE];
+            const gMin = Math.min(gW, gB);
+            const eW = gW < Infinity ? Math.exp(-LOGIT_THETA * (gW - gMin)) : 0;
+            const eB = gB < Infinity ? Math.exp(-LOGIT_THETA * (gB - gMin)) : 0;
+            const otherSum = 1 - sh[M_WALK] - sh[M_BIKE];
+            const activeShare = otherSum > 1e-9 ? ACTIVE_TRIP_SHARE : 1;
+            const otherScale = otherSum > 1e-9 ? (1 - ACTIVE_TRIP_SHARE) / otherSum : 0;
+            for (let m = 0; m < N_MODES; m++) if (m !== M_WALK && m !== M_BIKE) sh[m] *= otherScale;
+            sh[M_WALK] = (activeShare * eW) / (eW + eB);
+            sh[M_BIKE] = (activeShare * eB) / (eW + eB);
+          }
+          for (let m = 0; m < N_MODES; m++) modeSums[MODE_KEYS[m]] += weightedTrips * sh[m];
+          if (iter === lastIter && servedFrac < 1) unreachableTrips += pairTrips * (1 - servedFrac);
 
           // Road loading: peak-hour vehicles (trips x car share x peak factor) for the BPR curve, trips for dirFlow
           const tripFlow = pairTrips * sh[carMode] * msaStep;
@@ -2022,9 +2160,14 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             for (let m = M_PNR; m <= M_FERRY; m++) {
               if (sh[m] <= 0) continue;
               const isPnr = m === M_PNR;
+              const lineTrips = weightedTrips * sh[m];
+              const recL1 = isPnr ? tOpt.pnrLine : tOpt.l1[m];
+              const recL2 = isPnr ? -1 : tOpt.l2[m];
+              lineLoad[recL1] += lineTrips;
+              if (recL2 >= 0) lineLoad[recL2] += lineTrips;
               recs.push({
                 mode: m,
-                trips: weightedTrips * sh[m],
+                trips: lineTrips,
                 time: tm[m],
                 l1: isPnr ? tOpt.pnrLine : tOpt.l1[m],
                 k1: isPnr ? tOpt.pnrStop : tOpt.k1[m],
@@ -2037,7 +2180,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             }
           }
 
-          if (iter === 1) {
+          if (iter === lastIter) {
             let pairMin = 0;
             let bestMode = carMode;
             for (let m = 0; m < N_MODES; m++) {
@@ -2059,6 +2202,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           }
         }
       }
+      assignedFrac += msaStep;
     }
 
     // Ridership from real trips: each line's riders and per-stop boardings; a line loaded past its capacity sends

@@ -163,7 +163,7 @@ describe('walking and biking as commute modes', () => {
     const flows = allFlows(w).filter((f) => f.dest.x - f.origin.x >= 4);
     expect(flows.length).toBeGreaterThan(0);
     expect(flows[0].primaryMode).toBe('bike');
-    expect(flows[0].travelMin).toBeLessThanOrEqual(5);
+    expect(flows[0].travelMin).toBeLessThanOrEqual(7);
     expect(s.modeSplitPct.bike).toBeGreaterThan(s.modeSplitPct.walk);
     expect(s.modeSplitPct.bike).toBeGreaterThan(s.modeSplitPct.car);
     expect(s.modeSplitPct.walk).toBeGreaterThan(0); // walking is always an option this close
@@ -188,23 +188,26 @@ describe('walking and biking as commute modes', () => {
     return solve(w);
   }
 
-  it('nobody walks half an hour when a car does it in a third of the time', () => {
-    for (const d of [14, 20]) {
+  it('trips of up to ~10 tiles are walked or biked by nearly everyone', () => {
+    for (const d of [3, 6]) {
       const m = commuteAt(d).modeSplitPct;
-      expect(m.walk).toBeLessThanOrEqual(5);
-      expect(m.car + m.highway).toBeGreaterThan(m.walk);
+      expect(m.walk + m.bike).toBeGreaterThanOrEqual(93);
     }
+    // Before bicycles, the short trips are walked
+    const w = blankWorld(1);
+    for (let x = 16; x <= 32; x++) road(w, x, 40);
+    for (let x = 20; x <= 23; x++) building(w, x, 39, 'apartment', 2);
+    for (let x = 26; x <= 29; x++) building(w, x, 41, 'emporium', 2);
+    expect(solve(w).modeSplitPct.walk).toBeGreaterThanOrEqual(93);
   });
 
-  it('bike share tapers with distance instead of falling off a cliff', () => {
-    const b10 = commuteAt(10).modeSplitPct.bike;
-    const b14 = commuteAt(14).modeSplitPct.bike;
-    const b20 = commuteAt(20).modeSplitPct.bike;
-    const b28 = commuteAt(28).modeSplitPct.bike;
-    expect(b14).toBeGreaterThan(20); // past the old 12-tile cut-off, bikes still carry a big share
-    expect(b20).toBeLessThan(b10);
-    expect(b28).toBeLessThan(b20);
-    expect(b28).toBe(0); // beyond the 25-tile reach
+  it('longer trips take the fastest way: nobody walks half an hour when a car does it far quicker', () => {
+    const m20 = commuteAt(20).modeSplitPct;
+    expect(m20.walk).toBeLessThanOrEqual(2);
+    const m28 = commuteAt(28).modeSplitPct;
+    expect(m28.bike).toBe(0); // beyond the 25-tile reach
+    expect(m28.walk).toBe(0);
+    expect(m28.car + m28.highway).toBeGreaterThanOrEqual(75); // the no-car households have nothing else that reaches
   });
 });
 
@@ -287,6 +290,27 @@ describe('ridership from real trips', () => {
     expect(s.overcrowdedLineCount).toBeGreaterThanOrEqual(1);
     expect(s.modeSplitPct.bus).toBeGreaterThan(0);
     expect(s.modeSplitPct.car + s.modeSplitPct.highway).toBeGreaterThan(s.modeSplitPct.bus);
+  });
+
+  it('a full line makes riders wait for a later vehicle, so fewer choose it than an uncrowded one', () => {
+    // ~550 workers on a bus-lane street: busy enough that a one-bus line fills up, not so jammed that any wait wins
+    const demandWith = (fleetSize: number): number => {
+      const { w, roadY } = corridor(3, 'bus_lane');
+      const line = w.createTransitLine({
+        civId: w.getChosenCiv().id,
+        mode: 'bus',
+        from: { x: 20, y: roadY },
+        to: { x: 58, y: roadY },
+        fleetSize,
+      })!;
+      solve(w);
+      solve(w);
+      return w.transitLines.find((q) => q.id === line.id)!.tripDemand ?? 0;
+    };
+    const small = demandWith(1);
+    const big = demandWith(12);
+    expect(small).toBeGreaterThan(0);
+    expect(big).toBeGreaterThan(small);
   });
 
   it('writes peak vehicles per tile to roadVolumeVeh, reusing one buffer', () => {
