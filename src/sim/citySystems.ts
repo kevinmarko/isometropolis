@@ -48,7 +48,7 @@ import {
   isWasteSiteType,
   isWaterSourceType,
 } from './utilities/common.ts';
-import { waterSourceSeedRadius } from './utilities/water.ts';
+import { sewageLandValuePenalty, waterSourceSeedRadius } from './utilities/water.ts';
 import { collectUtilitySite, runUtilityHooks } from './utilities/hooks.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
@@ -3868,7 +3868,7 @@ export function evaluateCitySystems(
       const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
       // Service debt: an occupied home loses value for each service it only reaches far away or at reduced strength.
       const svcDebt = serviceLvDebt !== null ? serviceLvDebt[idx] : 0;
-      const rawLv = Math.round(baseLv + lvCap + cleanAirBonus + districtLvBonus + historicBonus - poll * 0.55 - svcDebt);
+      const rawLv = Math.round(baseLv + lvCap + cleanAirBonus + districtLvBonus + historicBonus - poll * 0.55 - svcDebt - (owner ? sewageLandValuePenalty(owner, st) : 0));
       t.landValue = rawLv < 5 ? 5 : rawLv > 100 ? 100 : rawLv;
       if (st !== 'none') {
         t.missingUtility = computeTileMissingUtility(owner, t);

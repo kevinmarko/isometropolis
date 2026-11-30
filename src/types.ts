@@ -1377,6 +1377,8 @@ export interface Civilization {
   gridPriorityMode?: GridPriorityMode;
   utilityPeakReport?: UtilityPeakReport;
   utilityLedger?: UtilityLedger;
+  /** 0..1 share of sewage left untreated (Age II+, pop >= 60); derived each tick by utilities/water.ts. */
+  sewageStress?: number;
   supplyChainReport?: SpatialSupplyChainReport;
   neighborhoodReport?: NeighborhoodCivReport;
   emergencyMode?: EmergencyResponseMode;

@@ -112,3 +112,23 @@ Each building makes trash as today (3, or 5 for factory/market). If disposal cap
 
 ## 7. Results
 _(each workstream appends here)_
+
+### B — Water & Sewage results
+
+Final numbers (all in `WATER_CFG`, `src/sim/utilities/water.ts`):
+* **Well** 350 residents, halved (175) when the tile's `pollution` is above 40. **Pump** 2,500 × (1 − max `waterContam` of the open-water tiles orthogonally next to it / 100). **Treatment** 6,000, ignores contamination. **Tower** 0 supply; seeds water r6.
+* **Tower buffer**: +10% of total water supply each, cap +40% (4 towers), applied before the Utilities budget in `gridCrises`. `towersCoverCity(n, pop)` (n ≥ 1 and n × 3,000 ≥ pop) switches off both the `summer_drawdown` tier and the "Summer, load > 1.15, no aqueduct" low-pressure escalation. Over 1.15 load still reads `low_pressure`.
+* **Aqueduct fix** (`gridCrises.evaluateUtilityPeakCrises`): `aqueductCount > 0 ? 1,500 : 0` (one network-wide spring) plus 4 per pipe tile (aqueduct tiles included, since they are pipes) capped at 1,500. A 20-tile run is ~1,580 residents, not 30,000. Age I has no water check, so it is unaffected. The old `stat.aqueducts * 4` health bonus in `civAi.ts` is per tile and was left alone (open item: it still rewards long aqueducts).
+* **Outfall** treats 3,000, plant treats 9,000 (unchanged stubs). Once per world tick (guarded by a per-tick set, since `evaluateCitySystems` runs 2+ times per tick) an outfall (buildProgress ≥ 80) raises `waterContam` on intake-water tiles within r8 by `3 × (1 − d/9)` up to a cap of `85 × (1 − d/9)`. Every contaminated tile decays 0.2 per tick. Cost is O(outfalls × 289 tiles + contaminated tiles): a `WeakMap` registry (keyed on `ctx.tiles`) holds the sparse set, decays it once per world tick, and is rebuilt from the map on first use and every 300 ticks (so loaded saves and test edits are picked up). Cleared tiles lose the field (no save bloat). `waterContam` already round-trips through `wct`.
+* **Untreated sewage**: `civ.sewageStress` (new optional `Civilization` field, derived every tick in `tickWaterAndSewage` from last tick's `utilityLedger.sewage.untreatedPct`) is 0..1 and is 0 below Age II, below 60 residents, or with the *Water Pressure* crisis switch off. Effects at stress 1: health −7 (`civAi.ts` `rawHealth`), land value −2 on its homes (house/townhouse/villa/apartment; `citySystems.ts`, one subtraction in the land-value pass; applying −4 to every tile flipped the knife-edge cross-civ labour assertion of `e2e_expansion` T4-10, and −4 on homes the town count in `gridCrisesScale.showcase`: both are chaotic in town count / jobs, so it was tuned down to −2), plague/blight chance × 3 (`civAi.ts`: the waste plague roll and the blight roll; no new RNG draws). It is not a `UtilityShortage` and never blocks growth.
+* Pollution/land-value stamps for the sewage buildings were left as the scaffold had them (plant smog 6 r2, outfall −12 LV r3).
+* **AI** (`civAi.ts` `pickAiWaterBuild`, one call after the aqueduct pick in `chooseAiBuild`): untreated sewage at pop ≥ 60 builds a sewage plant (Age III) or outfall (Age II); a short water status builds pump (if a shore site exists, ≤ ceil(pop/2500)), else well (≤ 8), and towers (≤ ceil(pop/3000), first choice in `summer_drawdown`). One of each kind pending at a time. `siteSharedScore` now rejects sites for pumps/outfalls/treatment that do not touch water.
+
+Balance: with seed 2026 / 300 ticks all three civs reach Age III, build towers, pumps, wells, outfalls and plants, and finish at health 100 (stress ≤ 0.05). All six `*.showcase.test.ts` files pass unchanged.
+
+Tests: `utilWater.test.ts` (15, ~17 s) and `utilWaterSim.test.ts` (300-tick AI sim, ~65 s), both in HEAVY_TESTS.
+
+Left open / for the lead:
+* `ledger.ts` rebuilds `L.water` from empty, so `contaminatedPumps` is always 0 and `supplyResidents` is the sum of source output only (no towns/aqueduct/buffer). Suggested: count with `isPumpContaminated(ctx, t)` (exported from water.ts) in `buildUtilityLedger`, and pass the real total from gridCrises as `waterSupplyResidents`.
+* D can read `Tile.waterContam` (0-100) for a contamination layer and `civ.sewageStress` for a warning.
+* `scanCivUtilityBuffers` is re-run by `evaluateUtilityPeakCrises` each tick; pump contamination is read there per pump (cheap, 4 neighbours).
