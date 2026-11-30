@@ -73,6 +73,7 @@ import {
   type ServiceOverlayKind,
 } from './render/serviceOverlay.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
+import { SmartFixMark3D } from './render3d/smartFixMark3d.ts';
 import { findNetworkGaps } from './sim/networkDiagnostics.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
@@ -184,6 +185,8 @@ let dataOverlays: DataOverlays3D | null = null;
 const dataOverlayFlags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false };
 let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
+/** 3D-mode Smart Fix outline (draped, depth-tested); the 2D canvas version is only drawn when 3D is off. */
+let smartFixMark3d: SmartFixMark3D | null = null;
 let inspectedBuilding: { x: number; y: number } | null = null;
 let inspectedBuildingSig = '';
 const unitProjVec = new Vector3();
@@ -544,6 +547,7 @@ function togglePhotoMode(force?: boolean): void {
     if (dataOverlays) dataOverlays.group.visible = false;
     if (transitOverlay) transitOverlay.mesh.visible = false;
     if (buildingHighlight) buildingHighlight.group.visible = false;
+    if (smartFixMark3d) smartFixMark3d.group.visible = false;
     try {
       ugBar?.hidePopover?.();
     } catch {
@@ -554,6 +558,7 @@ function togglePhotoMode(force?: boolean): void {
     photoDayTimeOverride = null;
     if (dataOverlays) dataOverlays.group.visible = true;
     if (buildingHighlight) buildingHighlight.group.visible = buildingHighlight.visible;
+    if (smartFixMark3d) smartFixMark3d.group.visible = smartFixMark3d.active;
     if (viewLayer === 'underground') {
       try {
         ugBar?.showPopover?.();
@@ -587,9 +592,11 @@ function exportPhotoPostcard(): void {
     const prevDataVis = dataOverlays?.group.visible ?? false;
     const prevTransitVis = transitOverlay?.mesh.visible ?? false;
     const prevBldgVis = buildingHighlight?.group.visible ?? false;
+    const prevSmartFixVis = smartFixMark3d?.group.visible ?? false;
     if (dataOverlays) dataOverlays.group.visible = false;
     if (transitOverlay) transitOverlay.mesh.visible = false;
     if (buildingHighlight) buildingHighlight.group.visible = false;
+    if (smartFixMark3d) smartFixMark3d.group.visible = false;
     renderer3d.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? performance.now() / 1000,
       dayTimeOverride: photoDayTimeOverride,
@@ -599,6 +606,7 @@ function exportPhotoPostcard(): void {
       if (dataOverlays) dataOverlays.group.visible = prevDataVis;
       if (transitOverlay) transitOverlay.mesh.visible = prevTransitVis;
       if (buildingHighlight) buildingHighlight.group.visible = prevBldgVis;
+      if (smartFixMark3d) smartFixMark3d.group.visible = prevSmartFixVis;
     }
   }
   renderWorld(ctx, state, cam, viewportW, viewportH, {
@@ -2569,6 +2577,7 @@ function tick(now: number): void {
       if (dataOverlays) dataOverlays.group.visible = false;
       if (transitOverlay) transitOverlay.mesh.visible = false;
       if (buildingHighlight) buildingHighlight.group.visible = false;
+      if (smartFixMark3d) smartFixMark3d.group.visible = false;
     } else {
       if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
       dataOverlays.group.visible = true;
@@ -2586,6 +2595,14 @@ function tick(now: number): void {
       if (buildingHighlight) {
         buildingHighlight.group.visible = buildingHighlight.visible;
         buildingHighlight.update(nowPerf);
+      }
+      // Smart Fix outline lives in the scene (occluded by buildings); expiry mirrors the 2D path.
+      const liveSmartFix = !smartFixMark || now > smartFixMark.until ? null : smartFixMark;
+      if (liveSmartFix || smartFixMark3d) {
+        if (!smartFixMark3d) smartFixMark3d = new SmartFixMark3D(r3.scene);
+        smartFixMark3d.set(liveSmartFix, state.tiles, getTerrainMeshCache());
+        smartFixMark3d.group.visible = smartFixMark3d.active;
+        smartFixMark3d.update(frozenTimeSec ?? now / 1000);
       }
     }
     r3.render(state, cam, viewportW, viewportH, {
@@ -2624,7 +2641,8 @@ function tick(now: number): void {
       : undefined,
     hoverTile: isPhotoMode ? null : hoverTile,
     selectedTile: isPhotoMode ? null : selectedTile,
-    smartFix: isPhotoMode || !smartFixMark || now > smartFixMark.until ? null : smartFixMark,
+    // In 3D the mark is a scene object (SmartFixMark3D) so buildings occlude it; the 2D canvas draws it only without 3D.
+    smartFix: draw3D || isPhotoMode || !smartFixMark || now > smartFixMark.until ? null : smartFixMark,
     previewTiles: isPhotoMode ? [] : previewTiles,
     previewCostFaith,
     previewLabel,
