@@ -103,8 +103,10 @@ describe('Milestone 3 — Road Hierarchy, 2-Tile Highways & Transit Hubs', () =>
     expect(world.applyToolToTiles('civ_substation', [{ x: 48, y: 42 }]).appliedCount).toBe(1);
     expect(world.tiles[42][48].structure).toBe('substation');
 
-    const tInter = world.applyToolToTiles('civ_interchange_t', [{ x: 40, y: 40 }]);
+    // A 3x3 footprint reaching under the viaduct on row 42 is refused; clear of it, the interchange goes up
+    expect(world.applyToolToTiles('civ_interchange_t', [{ x: 40, y: 40 }]).appliedCount).toBe(0);
+    const tInter = world.applyToolToTiles('civ_interchange_t', [{ x: 49, y: 44 }]);
     expect(tInter.appliedCount).toBe(1);
-    expect(world.tiles[40][40].structure).toBe('highway_interchange');
+    expect(world.tiles[44][49].structure).toBe('highway_interchange');
   });
 });

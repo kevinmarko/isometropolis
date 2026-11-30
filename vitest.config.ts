@@ -67,6 +67,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/wave3Balance.showcase.test.ts', // 60 showcase ticks: blight stays low, plague contagion stays contained (PR #29)
   'src/__tests__/calendarDefault.showcase.test.ts', // 200 showcase ticks + 680 new-world ticks on the production calendar defaults
   'src/__tests__/paceYearConstruction.test.ts', // 2x 192-tick new-world sims: construction speed on a 12- vs 96-tick pace year
+  'src/__tests__/viaductPlacement.test.ts', // ~16 s: every build tool against a viaduct, plus a short zone-growth sim
   // moved from fast on 2026-11-29: each took >= 8 s (summed per-test time, 4 cores) and made test:fast ~4 min
   'src/__tests__/calendarPacing.test.ts', // ~58 s
   'src/__tests__/e2e_wave4_tier5_adversarial.test.ts', // ~39 s

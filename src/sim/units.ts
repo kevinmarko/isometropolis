@@ -1,4 +1,5 @@
 import { findShortestGridPath, isRailTile } from './citySystems.ts';
+import { isViaductOverhead } from './elRailPlacement.ts';
 import { isElRailDeck } from './elRailRamps.ts';
 import { RAIL_GROUND, type RailPath, findRailRoute, visitRailNetwork } from './railRouting.ts';
 import {
@@ -1990,7 +1991,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                 excavateRuinsTile(ctx, civ, site);
               }
               site.ownerCivId = civ.id;
-              if (site.structure === 'none' || site.structure === 'ruins') {
+              if ((site.structure === 'none' || site.structure === 'ruins') && !isViaductOverhead(site, ctx.tiles)) {
                 const shrineDef = STRUCTURE_DEFS.shrine;
                 site.ruinArtifactSeed = undefined;
                 site.structure = 'shrine';

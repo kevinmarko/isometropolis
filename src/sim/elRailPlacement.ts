@@ -1,5 +1,7 @@
 /**
- * Where the Elevated Rail tool may build, shared by the cost preview and the apply path (engine.ts).
+ * Where the Elevated Rail tool may build, shared by the cost preview and the apply path (engine.ts), and the reverse
+ * rule: what may be built under a viaduct that already stands (`viaductBlocks`, used by every path that places a
+ * structure or grows a zone).
  *
  * Hills of every height are fine: the viaduct climbs over them on a smoothed grade (render3d/roads/elRailProfile.ts).
  * A drag is all or nothing: a viaduct with holes in it is useless, so one blocked tile refuses the whole line with
@@ -11,7 +13,7 @@ import { isPlayerElRail } from './elRailRamps.ts';
 import type { Coord, StructureType, Tile } from '../types.ts';
 
 /** Ground structures a viaduct passes over: streets, track, water crossings and other low works. Never buildings. */
-const PASSES_OVER: ReadonlySet<StructureType> = new Set<StructureType>([
+export const PASSES_OVER: ReadonlySet<StructureType> = new Set<StructureType>([
   'none',
   'road',
   'roundabout',
@@ -32,6 +34,28 @@ const RAIL_STOPS: ReadonlySet<StructureType> = new Set<StructureType>([
   'freight_depot',
   'transit_portal',
 ]);
+
+/** Player-facing refusal for anything that would not fit under a viaduct, in the cost preview and on apply. */
+export const VIADUCT_BLOCK_REASON = 'Blocked: an Elevated Rail viaduct is in the way (demolish it or build beside it)';
+
+/**
+ * True when a viaduct runs over `t`: an el-rail deck or ramp of the player's line. A ramp the fix-up laid over ground
+ * track is not one (it is the track). Pass `tiles` so that ramps from old saves are told apart correctly.
+ */
+export function isViaductOverhead(t: Tile | undefined, tiles?: Tile[][]): boolean {
+  if (t?.elevatedDeck?.kind !== 'el_rail') return false;
+  // A road or rail bore dug beneath a viaduct leaves the deck where it is
+  return Boolean(t.isTunnel || t.tunnelTube) || isPlayerElRail(t, tiles);
+}
+
+/**
+ * True when `st` cannot be placed on `t` because of the viaduct over it: only the low ground works in PASSES_OVER fit.
+ * A subway station on a street or plaza is a stairway in the sidewalk (the street stays), so it fits too.
+ */
+export function viaductBlocks(t: Tile | undefined, st: StructureType, tiles?: Tile[][]): boolean {
+  if (!t || PASSES_OVER.has(st) || !isViaductOverhead(t, tiles)) return false;
+  return !(st === 'metro_station' && (t.structure === 'road' || t.structure === 'pedestrian_street'));
+}
 
 /** Why a viaduct cannot be built on `t` (player-facing, reads after "No Elevated Rail built: "), or null. */
 export function elRailBlockReason(t: Tile | undefined, civId: number): string | null {

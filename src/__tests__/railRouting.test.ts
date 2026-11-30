@@ -181,6 +181,9 @@ describe('joins that have no room for a ramp, as the tools lay them', () => {
     expect(out.reason).toContain(`branch line at (45, ${Y})`);
     expect(reaches(w, { x: 45, y: 40 }, { x: 30, y: Y })).toBe(false);
     expect(reaches(w, { x: 30, y: Y }, { x: 60, y: Y })).toBe(true);
+    // The advice works: a station on the branch beside the viaduct links the two.
+    put(w, 45, Y - 1, 'train_station');
+    expect(reaches(w, { x: 45, y: 40 }, { x: 40, y: Y })).toBe(true);
   });
 
   it('says nothing about a line that simply crosses underneath', () => {
