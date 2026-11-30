@@ -86,6 +86,7 @@ import {
   getViewNeighbor,
 } from './urbanFabric.ts';
 import { tileStyleEra, unitStyleEra } from './styleEra.ts';
+import { getUtilityLayer, utilityLayerTint, utilityTintCss } from './utilityOverlay.ts';
 import { fmtResidents, forecastText, getServiceOverlayKind, serviceOverlayTint, tintToCss } from './serviceOverlay.ts';
 import { forecastServiceStation, getStationLoad, type StationLoad } from '../sim/serviceCapacity.ts';
 import type { Civilization } from '../types.ts';
@@ -8210,6 +8211,10 @@ function drawOverlayTint(
     if (poll >= 45 || lv < 35) fill = 'rgba(180, 83, 9, 0.52)';
     else if (lv >= 70) fill = 'rgba(168, 85, 247, 0.56)';
     else if (lv >= 52) fill = 'rgba(56, 189, 248, 0.44)';
+  } else if (overlay === 'utilities' && getUtilityLayer() !== 'overview') {
+    // picked layer (power / water / contamination / trash): see utilityOverlay.ts
+    const c = utilityLayerTint(t, getUtilityLayer());
+    if (c) fill = utilityTintCss(c);
   } else if (overlay === 'utilities') {
     if (t.structure === 'power_plant') {
       fill = 'rgba(250, 204, 21, 0.78)';
@@ -8250,7 +8255,7 @@ function drawOverlayTint(
   }
   if (fill) drawDiamond(ctx, sx, sy, w, h, fill);
 
-  if (overlay === 'utilities') {
+  if (overlay === 'utilities' && getUtilityLayer() === 'overview') {
     const isWaterRoad =
       Boolean(t.watered) &&
       (t.structure === 'road' ||

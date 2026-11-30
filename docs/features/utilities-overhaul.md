@@ -161,3 +161,27 @@ Notes for the lead / open items:
 * Capacity is summed before the hook runs, so an unpaid gas plant is detected from `civ.gold` directly (same tick, no lag). With several gas plants and gold between one and N fuel bills, the last ones may be billed 0 while still producing for that tick.
 * Meltdown logic lives in power.ts, not `disasters.ts` (no edit needed there). The gas pollution case (10 smog r3) is unchanged.
 * Meltdown leaves `ruins`, which the AI/advisor excavation code ignores because `excavated = true`.
+
+
+### D — Visuals & UI results
+
+**3D models** (`src/render3d/buildings/utilityPlants.ts`, tests `src/__tests__/utilVisual.test.ts`). All 12 new types have their own model: gas plant (turbine hall, heat-recovery boiler, twin banded stacks, transformer yard), wind turbine (one tall tower, nacelle, three static blades), solar farm (rows of tilted PV tables, inverter cabin), nuclear plant (containment dome, turbine hall, two hyperboloid cooling towers with steam), water well (stone ring, timber roof), pump (pump house + intake pipe toward the shore side), water tower (tank on braced legs; timber with a cone roof before Age III, steel "mushroom" after), treatment works (clarifier basins with scraper bridges, filter beds), sewage outfall (valve house, pipe, stained headwall), sewage plant (settling tanks, digester domes), landfill (terraced mound, gas flares, gate, truck) and incinerator (tipping hall, boiler hall, flue house, one tall stack with steam). Footprints follow `getFixedMultiTileDims`; on a lot whose long axis is v the builder turns its frame by 90 degrees. Checks (finite, no degenerate or coplanar triangles, inside the lot, dark when unlit / derelict / damaged, a light with e >= 0.9 outside `detail()` in both the near and far LOD view when powered, a triangle budget) run for every type at every rotation, era 1/3/5, street, corner and water-side lots.
+* **Landfill fill:** the mound height uses `lot.t.landfillFill` in 5 steps (`landfillFillBucket`, 0-5). `tileSig` in `renderer3d.ts` (one added line) folds in that bucket for landfill tiles, so a chunk rebuilds only when the step changes.
+* **Registry:** `power_plant` (Coal) no longer picks wind / solar / gas-peaker looks; `ruralUtilityVariety.test.ts` expectation changed for that reason (era 4 and 5 now expect only the coal station look).
+
+**UI** (reads only `civ.utilityLedger`; every field treated as possibly missing)
+* **Utilities report** (`src/ui/utilityReport.ts`, HUD button "Utilities", dialog `#utilities-dialog` in `index.html`): tabs Power / Water / Sewage / Trash, each with a supply-vs-demand `<progress>` plus a status word (Covered / Tight / Short / No demand yet), key figures (fuel gold per tick, towers, contaminated pumps, untreated %, backlog) and a responsive table of the ledger's `sources` (structure label from `STRUCTURE_DEFS`, count, output). Trash also lists landfills with fill %. The panels refresh once a second while the dialog is open (a panel holding focus is not re-rendered).
+* **Utility overlay** (`src/render/utilityOverlay.ts`): the existing Utilities overlay gets a picker with Overview (the old view), Power (`t.powered`), Water (`t.watered`), Dirty (`t.waterContam`) and Trash (`t.wasteLoad`, landfill fill). Clicking the Utilities button again cycles the layers, as Services does. Painted by `sprites.ts` and the minimap (cache key includes the layer). No `OverlayMode` change in `types.ts`.
+* **Minimap:** colours for the 12 new types (`UTILITY_MINIMAP_COLOR`). **Underground view:** wells, pumps, towers, treatment and sewage buildings join the pipe layer like aqueducts (sewage in brown); every power source joins the power layer.
+* **Inspector:** a landfill shows "NN% full", a pump shows its intake contamination (`utilityInspectorInfo`).
+* **Advisor** (`civAi.ts` build recommendations): wording for power / water updated, plus new ledger-based advice: power short (solar farms and night brownouts, add gas / nuclear), stretched water (water tower), untreated sewage >= 20%, a landfill >= 80% full, trash piling up.
+* **Showcase:** 1 wind turbine, 2 water towers, a sewage plant and a 62%-full landfill on the bluff strip (showcase tile coordinates 44-64, 44-46). A 5-turbine row (or even 2) added enough MW to flip `gridCrisesScale.showcase` (the stripped grid no longer browns out) and `showcasePacing.showcase` (the first raid moves out of the 120-tick window); one turbine keeps both green. Re-add the row once workstream A has tuned power.
+* Screenshots: `docs/features/img/utilities-report-power.png`, `-trash.png`, `-mobile.png`.
+
+**modern-web-guidance guides applied:** `tabs`, `responsive-table`, `progress`, `dialog` (the `dataviz` skill for the meter / status colours).
+
+**Open items for the lead**
+* `focusgroup` (the guide's preferred tablist keyboard model) is not in Firefox / Safari and its polyfill is an npm package, so the tabs implement roving tabindex and arrow / Home / End keys by hand (selection follows focus).
+* The ledger's `waste.generatedPerTick` is 0 until workstream C fills it, so the Trash meter reads "No demand yet" until then.
+* The advisor and the report only use ledger fields that exist today (`types.ts` is unchanged). If A/B/C add optional fields (for example a power storage figure, or pump contamination per pump), the report can show them with a few lines in `utilityReport.ts`.
+* The showcase has no sewage rules yet; once B lands, check that the one sewage plant (9,000 residents) keeps the showcase's wastewater fully treated (population about 3,000).

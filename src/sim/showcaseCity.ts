@@ -922,6 +922,15 @@ export function createShowcaseMetropolis(): WorldState {
   setLot(world, chosen.id, 57, 61, 2, 2, 'grand_central', 3, D);
   setLot(world, chosen.id, 71, 47, 2, 2, 'cargo_seaport', 3, H);
   setLot(world, chosen.id, 69, 49, 2, 1, 'freight_depot', 2, H);
+  // Utilities overhaul: a wind turbine on the bluff strip, a water tower at each end of it, a sewage plant, a landfill at the bluff's west end
+  // one turbine only: a longer row adds enough MW to flip gridCrisesScale / showcasePacing (razor-thin grid margin); re-add the row once power is tuned
+  setLot(world, chosen.id, 62, 46, 1, 1, 'wind_turbine', 3, D);
+  setLot(world, chosen.id, 48, 46, 1, 1, 'water_tower', 3, D);
+  setLot(world, chosen.id, 64, 46, 1, 1, 'water_tower', 3, D);
+  // a sewage plant keeps the showcase's wastewater treated (untreated sewage costs health once the sewage rules land)
+  setLot(world, chosen.id, 54, 44, 2, 2, 'sewage_plant', 3, D);
+  setLot(world, chosen.id, 44, 44, 3, 3, 'landfill', 2, D);
+  world.tiles[44 + SHOWCASE_OFFSET][44 + SHOWCASE_OFFSET].landfillFill = 62;
   setLot(world, chosen.id, 51, 50, 2, 2, 'university', 3, D);
   setLot(world, chosen.id, 52, 54, 2, 2, 'office_tower', 3, D);
   setLot(world, chosen.id, 51, 58, 2, 2, 'apartment', 3, D);
