@@ -1269,8 +1269,14 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     expect(t20.plagueTimer).toBe(0);
 
     // smite_clear on road with no waterPipe + orphaned elevatedDeck on structure==='none'
+    // The highway deck comes down on the first click and the road under it on the second
     populate(22, 20, 'road');
     world.applyToolToTiles('smite_clear', [{ x: 22, y: 20 }]);
+    expect(world.tiles[20][22].elevatedDeck).toBeUndefined();
+    expect(world.tiles[20][22].structure).toBe('road');
+    world.applyToolToTiles('smite_clear', [{ x: 22, y: 20 }]);
+    expect(world.tiles[20][22].structure).toBe('none');
+    expect(world.tiles[20][22].tunnelTube).toBeUndefined();
     world.tiles[20][24].elevatedDeck = { kind: 'el_rail', roadDir: 2 };
     world.applyToolToTiles('smite_clear', [{ x: 24, y: 20 }]);
     expect(world.tiles[20][24].elevatedDeck).toBeUndefined();
