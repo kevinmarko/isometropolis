@@ -128,6 +128,8 @@ import {
 } from './regional.ts';
 import {
   canStampElevatedDeckTile,
+  elRailInHighwayPath,
+  isHighwayOverpass,
   chooseRampConnectDir,
   partnerOffsetFor,
   reaimRampsBeside,
@@ -2243,8 +2245,8 @@ export class WorldState implements WorldContext {
       if (!t) return false;
       if (t.structure !== 'none') {
         if (t.ownerCivId !== null && t.ownerCivId !== chosenId) return false;
-        // Only the viaduct comes down on this click, so even the last Town Hall under one may be clicked
-        if (isViaductOverhead(t, this.tiles)) return true;
+        // Only the raised deck comes down on this click, so even the last Town Hall under one may be clicked
+        if (isViaductOverhead(t, this.tiles) || isHighwayOverpass(t)) return true;
         if (t.structure === 'town_hall' && t.ownerCivId === chosenId) {
           // Counted fresh each time: a drag that clears one hall must not then clear the last.
           let ownHalls = 0;
@@ -2267,6 +2269,27 @@ export class WorldState implements WorldContext {
           t.subwayTunnel
       );
     };
+  }
+
+  /** Demolishing one lane of a 2-wide elevated highway takes the partner lane too: no orphan half-deck is left. */
+  private removePartnerLane(
+    c: Coord,
+    lane: NonNullable<Tile['elevatedDeck']>,
+    deckTaken: Map<Tile, boolean>,
+    isClearable: (t: Tile) => boolean
+  ): void {
+    const off = lane.partnerOffset;
+    if (!off) return;
+    const px = c.x + off.x;
+    const py = c.y + off.y;
+    const partner = this.tiles[py]?.[px];
+    const back = partner?.elevatedDeck?.partnerOffset;
+    if (!partner || partner.structure === 'highway_interchange' || back?.x !== -off.x || back.y !== -off.y) return;
+    // "Already counted" for a lane the Demolish preview left out (its ground belongs to another realm)
+    deckTaken.set(partner, !isClearable(partner));
+    partner.elevatedDeck = undefined;
+    this.markTileDirty(px, py);
+    if (partner.structure === 'none') stampPlayerCleared(this, px, py);
   }
 
   public destroyStructureAt(
@@ -3659,15 +3682,25 @@ export class WorldState implements WorldContext {
       const isClearable = this.makeSmiteClearPredicate(this.getChosenCiv().id);
       const hits = coords.map((c) => this.tiles[c.y]?.[c.x]).filter((t) => isClearable(t));
       const clearable = hits.length;
-      const viaductOnly = hits.every((t) => t!.structure !== 'none' && isViaductOverhead(t, this.tiles));
+      const viaducts = hits.filter((t) => t!.structure !== 'none' && isViaductOverhead(t, this.tiles)).length;
+      const decks = hits.filter((t) => isHighwayOverpass(t)).length;
+      // When every hit only loses its raised deck, say so, so the player sees the ground is safe
+      const raised =
+        viaducts === clearable
+          ? ['Viaduct only', 'viaduct tiles only']
+          : decks === clearable
+            ? ['Highway deck only', 'highway deck tiles only']
+            : viaducts + decks === clearable
+              ? ['Raised deck only', 'raised deck tiles only']
+              : null;
       const label =
         clearable === 0
           ? 'Nothing to clear'
-          : !viaductOnly
+          : !raised
             ? `${clearable} tiles · Free`
             : clearable === 1
-              ? 'Viaduct only · Free'
-              : `${clearable} viaduct tiles only · Free`;
+              ? `${raised[0]} · Free`
+              : `${clearable} ${raised[1]} · Free`;
       return emptyDetails(label, 0, clearable);
     }
 
@@ -3871,6 +3904,21 @@ export class WorldState implements WorldContext {
       const needEra = 2;
       const minOk = this.infiniteMana || chosen.era >= needEra;
       if (!minOk) return emptyDetails(`Requires Age ${needEra}`, 0, 0);
+      const dirs = new Map(
+        coords.map((c, i) => {
+          const next = coords[i + 1];
+          const prev = coords[i - 1];
+          const dir = next
+            ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
+            : prev
+              ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
+              : 2;
+          return [c, dir] as const;
+        })
+      );
+      if (elRailInHighwayPath(this.tiles, coords, (c) => dirs.get(c)!)) {
+        return emptyDetails('Blocked: Elevated Rail in the way', 0, 0);
+      }
       let validCount = 0;
       for (let i = 0; i < coords.length; i++) {
         const c = coords[i];
@@ -5031,6 +5079,16 @@ export class WorldState implements WorldContext {
         };
       }
 
+      const rail = elRailInHighwayPath(this.tiles, plan.coords, (c) => plan.dirByKey.get(`${c.x},${c.y}`) ?? 2);
+      if (rail) {
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: `No Elevated Highway built: Elevated Rail in the way at (${rail.x}, ${rail.y}). Demolish it or go around.`,
+        };
+      }
+
       const approvedBores: CorridorDragPlan['tunnelBores'] = [];
       const boreKeySet = new Set<string>();
       if (plan.tunnelBores.length > 0 && (approveTunnel || this.autoApproveTunnels)) {
@@ -5517,9 +5575,19 @@ export class WorldState implements WorldContext {
       const tunnelHits: Array<{ x: number; y: number; groupId: number }> = [];
       const landfillClears: LandfillFootprint[] = [];
       const viaductsRemoved: Tile[] = [];
+      // Tiles whose raised deck this drag has already taken down, and whether each is in the cleared count yet. The
+      // drag is done with them: a visit as the other highway lane must not go on to remove the ground underneath.
+      const deckTaken = new Map<Tile, boolean>();
       for (const c of coords) {
         const t = this.tiles[c.y]?.[c.x];
-        if (!t || !isClearable(t)) continue;
+        if (!t) continue;
+        const counted = deckTaken.get(t);
+        if (counted !== undefined) {
+          if (!counted) cleared++;
+          deckTaken.set(t, true);
+          continue;
+        }
+        if (!isClearable(t)) continue;
         // A viaduct over a street, track, canal or other ground work is its own click: it comes down and everything
         // under it (pipe and tunnel included) stays. A ramp the game laid over ground track is not the viaduct: it
         // goes with the track below.
@@ -5527,7 +5595,18 @@ export class WorldState implements WorldContext {
           t.elevatedDeck = undefined;
           this.markTileDirty(c.x, c.y);
           viaductsRemoved.push(t);
+          deckTaken.set(t, true);
           cleared++;
+          continue;
+        }
+        // Likewise a highway deck over ground work: both lanes come down, whatever is under them stays
+        if (isHighwayOverpass(t)) {
+          const lane = t.elevatedDeck!;
+          t.elevatedDeck = undefined;
+          this.markTileDirty(c.x, c.y);
+          deckTaken.set(t, true);
+          cleared++;
+          this.removePartnerLane(c, lane, deckTaken, isClearable);
           continue;
         }
         if (t.tunnelTube) tunnelHits.push({ x: c.x, y: c.y, groupId: t.tunnelTube.groupId });
@@ -5572,24 +5651,7 @@ export class WorldState implements WorldContext {
         }
         cleared++;
         stampPlayerCleared(this, c.x, c.y);
-        // A 2-wide elevated highway: take the partner lane too, so no orphan half-deck is left behind.
-        if (deck?.partnerOffset) {
-          const px = c.x + deck.partnerOffset.x;
-          const py = c.y + deck.partnerOffset.y;
-          const partner = this.tiles[py]?.[px];
-          const back = partner?.elevatedDeck?.partnerOffset;
-          if (
-            partner &&
-            partner.structure !== 'highway_interchange' &&
-            back &&
-            back.x === -deck.partnerOffset.x &&
-            back.y === -deck.partnerOffset.y
-          ) {
-            partner.elevatedDeck = undefined;
-            this.markTileDirty(px, py);
-            stampPlayerCleared(this, px, py);
-          }
-        }
+        if (deck) this.removePartnerLane(c, deck, deckTaken, isClearable);
       }
       for (const fp of landfillClears) finishLandfillClear(this, fp);
       if (cleared > 0) {
