@@ -5,6 +5,8 @@ description: Take a finished Isometropolis change from working tree to merged on
 
 # Land a change
 
+For the local Mac checkout. A Claude cloud session works on its assigned `callingallships/*` branch, opens a draft PR and leaves merging to the user (`gh pr` porcelain is blocked there; it uses `gh api`).
+
 The local test run is the merge gate. GitHub Actions fails on billing; ignore those failures and never wait on CI.
 
 ## Steps
@@ -28,7 +30,8 @@ The local test run is the merge gate. GitHub Actions fails on billing; ignore th
 
 - `~/.gemini/antigravity/scratch/isometropolis` - Gemini's checkout. Read it, never write, pull or reset it. The user updates it themselves.
 - `~/Isometropolis-perfbench`.
-- PR 57, `callingallships/*` branches, and the `worktree-agent-a4864a6bc38e9205f` worktree/branch.
+- PR 57 and the `worktree-agent-a4864a6bc38e9205f` worktree/branch.
+- Other sessions' open work: `callingallships/*` branches are Claude cloud sessions (claude.ai/code) working for the user, each with its own PR. Don't push to, rebase or delete them; they are real work, not abandoned experiments.
 
 ## Subagent model choice
 

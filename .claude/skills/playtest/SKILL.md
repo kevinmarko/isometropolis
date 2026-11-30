@@ -5,6 +5,8 @@ description: Run Isometropolis in the built-in browser and check a change in the
 
 # Playtest in the game
 
+Mac only: this uses the desktop app's preview browser and `.claude/launch.json`, which is git-ignored and exists only in ~/Isometropolis. In a Claude cloud session use the `art-review` skill instead (headless captures of production builds); `__isoDebug` below works there too through Playwright.
+
 ## Start the game
 
 - Port **5189 is the player's** (the "Play Isometropolis" launcher). Agents use **5190**.
