@@ -2,13 +2,14 @@ import { ERA_DEFS, MAX_ERA, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
 import { MEGA_WONDER_DEFS, type MegaWonderId } from './pantheon.ts';
 import type { EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
 
-export type SmartCategoryId = 'inspect' | 'zones' | 'roads' | 'transit' | 'civic' | 'miracles';
+export type SmartCategoryId = 'inspect' | 'zones' | 'roads' | 'transit' | 'utilities' | 'civic' | 'miracles';
 
 export const SMART_CATEGORY_ORDER: readonly SmartCategoryId[] = [
   'inspect',
   'zones',
   'roads',
   'transit',
+  'utilities',
   'civic',
   'miracles',
 ];
@@ -149,18 +150,41 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
     ]
   ),
+  // Utilities overhaul (docs/features/utilities-overhaul.md): power, water, sewage and trash in one place.
+  utilities: defineCategory(
+    'utilities',
+    'Utilities: Power, Water & Trash',
+    'Utilities',
+    '🔌',
+    // Three upfront buttons keeps the toolbar within its 36 primary-button budget (smartToolbar.test.ts).
+    ['civ_power', 'civ_aqueduct', 'civ_landfill'],
+    [
+      {
+        id: 'utilities-power',
+        summary: '⚡ Power Generation & Grid (5)',
+        tools: ['civ_gas_plant', 'civ_wind_turbine', 'civ_solar_farm', 'civ_nuclear_plant', 'civ_substation'],
+      },
+      {
+        id: 'utilities-water-sewage',
+        summary: '💧 Water & Sewage (6)',
+        tools: ['civ_water_pump', 'civ_water_tower', 'civ_water_well', 'civ_water_treatment', 'civ_sewage_outfall', 'civ_sewage_plant'],
+      },
+      {
+        id: 'utilities-trash',
+        summary: '🗑️ Trash & Recycling (2)',
+        tools: ['civ_sanitation', 'civ_incinerator'],
+      },
+    ]
+  ),
   civic: defineCategory(
     'civic',
     'Civic, Wonders & Defense',
     'Civic',
     '🏛️',
     [
-      'civ_aqueduct',
-      'civ_power',
       'civ_park',
       'civ_fire',
       'civ_police',
-      'civ_sanitation',
       'civ_hospital',
       'civ_school',
       'civ_university',
@@ -199,9 +223,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'civic-defense-garrison',
-        summary: '🛡️ Grid Relay, Forts & Garrison (7)',
+        summary: '🛡️ Forts & Garrison (6)',
         tools: [
-          'civ_substation',
           'civ_barracks',
           'civ_defense',
           'civ_citadel',
@@ -351,6 +374,18 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_cathedral: 'cathedral',
   civ_observation_tower: 'observation_tower',
   civ_service_plaza: 'service_plaza',
+  civ_gas_plant: 'gas_plant',
+  civ_wind_turbine: 'wind_turbine',
+  civ_solar_farm: 'solar_farm',
+  civ_nuclear_plant: 'nuclear_plant',
+  civ_water_well: 'water_well',
+  civ_water_pump: 'water_pump',
+  civ_water_tower: 'water_tower',
+  civ_water_treatment: 'water_treatment',
+  civ_sewage_outfall: 'sewage_outfall',
+  civ_sewage_plant: 'sewage_plant',
+  civ_landfill: 'landfill',
+  civ_incinerator: 'incinerator',
 };
 
 const MEGA_WONDER_TOOL_MAP: Partial<Record<ToolId, MegaWonderId>> = {
@@ -604,6 +639,18 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_drawbridge: 'bascule bridge canal water',
   civ_quay: 'seawall promenade waterfront embankment',
   civ_aqueduct: 'water pipe main hydrant utility irrigation',
+  civ_gas_plant: 'gas turbine power plant electricity generator fuel',
+  civ_wind_turbine: 'wind turbine windmill renewable clean power electricity',
+  civ_solar_farm: 'solar panel photovoltaic renewable clean power electricity',
+  civ_nuclear_plant: 'nuclear reactor atomic power plant electricity',
+  civ_water_well: 'well groundwater water supply',
+  civ_water_pump: 'water pump pumping station intake supply',
+  civ_water_tower: 'water tower tank storage pressure',
+  civ_water_treatment: 'water treatment filtration purification plant',
+  civ_sewage_outfall: 'sewage sewer drain outfall wastewater pipe',
+  civ_sewage_plant: 'sewage treatment wastewater sewer plant',
+  civ_landfill: 'landfill dump garbage trash waste',
+  civ_incinerator: 'incinerator burn garbage trash waste energy',
   civ_power: 'electricity power plant generator energy utility',
   civ_substation: 'transformer relay power grid electricity',
   civ_park: 'trees plaza smog pollution land value',

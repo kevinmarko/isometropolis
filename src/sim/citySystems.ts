@@ -42,6 +42,14 @@ import {
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
 import { evaluateUtilityPeakCrises, powerPlantCapacityMw } from './gridCrises.ts';
+import {
+  isPowerSourceType,
+  isUtilitySiteType,
+  isWasteSiteType,
+  isWaterSourceType,
+} from './utilities/common.ts';
+import { waterSourceSeedRadius } from './utilities/water.ts';
+import { collectUtilitySite, runUtilityHooks } from './utilities/hooks.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { getDistrictStreetReliefMult } from './transitEconomics.ts';
@@ -1421,6 +1429,15 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'cathedral',
   'observation_tower',
   'service_plaza',
+  // Utilities overhaul: plants & disposal sites need road access (wind turbines, wells, towers, outfalls do not).
+  'gas_plant',
+  'solar_farm',
+  'nuclear_plant',
+  'water_pump',
+  'water_treatment',
+  'sewage_plant',
+  'landfill',
+  'incinerator',
 ]);
 
 export function requiresRoadConnection(st: StructureType): boolean {
@@ -1754,6 +1771,10 @@ function trafficWeightOf(st: StructureType, level: number): number {
 interface CivAccum {
   factionScan: CivFactionTileScan;
   civOwnedTiles: Tile[];
+  /** Finished (>= 80%) primary tiles of power / water / sewage / waste buildings (utilities overhaul). */
+  utilitySites: Tile[];
+  /** MW from non-coal power sources (utilities/power.ts), before the Utilities budget. */
+  utilSourceMw: number;
   highValueTileCount: number;
   inclusionaryTileCount: number;
   jobsAvailable: number;
@@ -1811,6 +1832,8 @@ const ROAD_WEAR_PASSES_PER_TICK = 2;
 class CivAccumState implements CivAccum {
   factionScan: CivFactionTileScan;
   civOwnedTiles: Tile[];
+  utilitySites: Tile[];
+  utilSourceMw: number;
   highValueTileCount: number;
   inclusionaryTileCount: number;
   jobsAvailable: number;
@@ -1861,6 +1884,8 @@ class CivAccumState implements CivAccum {
   constructor(transitLineCount: number) {
     this.factionScan = createFactionTileScan();
     this.civOwnedTiles = [];
+    this.utilitySites = [];
+    this.utilSourceMw = 0;
     this.highValueTileCount = 0;
     this.inclusionaryTileCount = 0;
     this.jobsAvailable = 0;
@@ -1888,6 +1913,8 @@ class CivAccumState implements CivAccum {
     this.unpoweredBuildings = 0;
     this.joblessBuildings = 0;
     this.powerPlants = 0;
+    this.utilSourceMw = 0;
+    this.utilitySites.length = 0;
     this.rawPowerDemandUnits = 0;
     this.hasPoseidonHarbor = false;
     this.lvSum = 0;
@@ -2299,11 +2326,11 @@ export function evaluateCitySystems(
       }
       if (st === 'none') continue;
       const bp = t.buildProgress;
-      if (st === 'aqueduct' && !waterPipe && bp >= 80 && oid !== null) {
+      if (bp >= 80 && oid !== null && ((st === 'aqueduct' && !waterPipe) || isWaterSourceType(st))) {
         t.watered = true;
         waterRoadDist[idx] = 0;
         waterRoadQueue.push({ x, y, dist: 0, civId: oid });
-        pushWaterSeed(x, y, oid, 4);
+        pushWaterSeed(x, y, oid, waterSourceSeedRadius(st));
       }
       if (isMultiTilePrimary(t)) {
         if (isMultiTile(t)) {
@@ -2347,7 +2374,7 @@ export function evaluateCitySystems(
         stampField(x, y, 2, lvBonusGrid, 4);
       }
 
-      if (st === 'power_plant' && oid !== null) {
+      if (oid !== null && isPowerSourceType(st)) {
         t.powered = true;
         powerDist[idx] = 0;
         powerRoadQueue.push({ x, y, dist: 0, civId: oid });
@@ -2423,7 +2450,7 @@ export function evaluateCitySystems(
           const arr = hospitalsByCiv.get(oid) ?? [];
           arr.push(t);
           hospitalsByCiv.set(oid, arr);
-        } else if (st === 'recycling_center') {
+        } else if (isWasteSiteType(st)) {
           const arr = recyclingByCiv.get(oid) ?? [];
           arr.push(t);
           recyclingByCiv.set(oid, arr);
@@ -2728,7 +2755,7 @@ export function evaluateCitySystems(
         if (hasWaterConduit(cur) && cur.ownerCivId !== null && waterCiv === null) {
           waterCiv = cur.ownerCivId;
         }
-        if (cur.structure === 'power_plant' && cur.buildProgress >= 80 && cur.ownerCivId !== null && powerCiv === null) {
+        if (isPowerSourceType(cur.structure) && cur.buildProgress >= 80 && cur.ownerCivId !== null && powerCiv === null) {
           powerCiv = cur.ownerCivId;
         }
         for (let d = 0; d < 4; d++) {
@@ -3124,7 +3151,7 @@ export function evaluateCitySystems(
     for (const cell of comp.tiles) {
       if (cell.roadConnected) compRoad = true;
       if (hasWaterConduit(cell) || cell.watered) compWater = true;
-      if ((cell.structure === 'power_plant' && cell.buildProgress >= 80) || cell.powered) compPower = true;
+      if ((isPowerSourceType(cell.structure) && cell.buildProgress >= 80) || cell.powered) compPower = true;
       for (const [dx, dy] of [
         [1, 0],
         [-1, 0],
@@ -4112,6 +4139,8 @@ export function evaluateCitySystems(
         acc.powerPlants += 0.5;
       } else if (t.structure === 'poseidon_harbor' && t.buildProgress >= 80) {
         acc.hasPoseidonHarbor = true;
+      } else if (t.buildProgress >= 80 && isUtilitySiteType(t.structure) && isMultiTilePrimary(t)) {
+        collectUtilitySite(ctx, civById.get(t.ownerCivId!), acc, t);
       }
 
       if (t.structure === 'market' || t.structure === 'tavern' || t.structure === 'emporium') {
@@ -4381,7 +4410,9 @@ export function evaluateCitySystems(
     const powerDemand = Number(
       (Math.max(1, acc.rawPowerDemandUnits) * seasonMods.powerDemandMult * nightMods.powerDemandMult).toFixed(1)
     );
-    const basePowerCapacity = Number((acc.powerPlants * powerPlantCapacityMw(civ.era) * utilBudgetMult).toFixed(1));
+    const basePowerCapacity = Number(
+      ((acc.powerPlants * powerPlantCapacityMw(civ.era) + acc.utilSourceMw) * utilBudgetMult).toFixed(1)
+    );
     const peakReport = evaluateUtilityPeakCrises(ctx, civ, {
       basePowerCapacity,
       powerDemand,
@@ -4394,6 +4425,7 @@ export function evaluateCitySystems(
       ownedTiles: acc.civOwnedTiles,
     });
     civ.utilityPeakReport = peakReport;
+    runUtilityHooks(ctx, civ, acc.utilitySites, acc.civOwnedTiles, utilBudgetMult, basePowerCapacity, powerDemand);
     const powerCapacity = peakReport.effectivePowerCap;
     const powerLoadPct = peakReport.powerLoadPct;
 

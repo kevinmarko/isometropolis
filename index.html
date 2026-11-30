@@ -186,7 +186,11 @@
                 <span class="rail-ico" aria-hidden="true">🚇</span>
                 <span class="rail-lbl">Transit</span>
               </button>
-              <button type="button" id="rail-btn-civic" class="rail-btn" data-rail-cat="civic" popovertarget="flyout-civic" style="--rail-anchor:--ra-civic" title="Civic Utilities, Services, Wonders &amp; Defense">
+              <button type="button" id="rail-btn-utilities" class="rail-btn" data-rail-cat="utilities" popovertarget="flyout-utilities" style="--rail-anchor:--ra-utilities" title="Utilities — Power, Water, Sewage &amp; Trash">
+                <span class="rail-ico" aria-hidden="true">🔌</span>
+                <span class="rail-lbl">Utilities</span>
+              </button>
+              <button type="button" id="rail-btn-civic" class="rail-btn" data-rail-cat="civic" popovertarget="flyout-civic" style="--rail-anchor:--ra-civic" title="Civic Services, Wonders &amp; Defense">
                 <span class="rail-ico" aria-hidden="true">🏛️</span>
                 <span class="rail-lbl">Civic</span>
               </button>
@@ -488,6 +492,47 @@
               </details>
             </div>
 
+            <!-- Flyout: Utilities (power, water, sewage, trash) — docs/features/utilities-overhaul.md -->
+            <div id="flyout-utilities" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-utilities" aria-label="Utilities: power, water, sewage and trash">
+              <div class="flyout-head">
+                <span>🔌 Utilities: Power, Water &amp; Trash</span>
+                <button type="button" class="close-x" popovertarget="flyout-utilities" popovertargetaction="hide" aria-label="Close Utilities flyout">✕</button>
+              </div>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Core utilities" aria-controls="city-canvas" class="tool-group">
+                <button type="button" data-tool="civ_power" aria-pressed="false" title="Coal Power Plant"><span class="t-ico">⚡</span><span class="t-lbl">Coal Plant</span></button>
+                <button type="button" data-tool="civ_aqueduct" aria-pressed="false" title="Water Pipe / Aqueduct"><span class="t-ico">🚰</span><span class="t-lbl">Aqueduct</span></button>
+                <button type="button" data-tool="civ_landfill" aria-pressed="false" title="Landfill 3×3"><span class="t-ico">🗑️</span><span class="t-lbl">Landfill 3×3</span></button>
+              </div>
+              <details class="smart-subpalette">
+                <summary>⚡ Power Generation &amp; Grid (5)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Power generation and grid" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_gas_plant" aria-pressed="false" title="Gas-Fired Power Plant 2×1"><span class="t-ico">🔥</span><span class="t-lbl">Gas Plant 2×1</span></button>
+                  <button type="button" data-tool="civ_wind_turbine" aria-pressed="false" title="Wind Turbine"><span class="t-ico">🌬️</span><span class="t-lbl">Wind</span></button>
+                  <button type="button" data-tool="civ_solar_farm" aria-pressed="false" title="Solar Farm 2×2"><span class="t-ico">☀️</span><span class="t-lbl">Solar 2×2</span></button>
+                  <button type="button" data-tool="civ_nuclear_plant" aria-pressed="false" title="Nuclear Power Plant 3×3"><span class="t-ico">☢️</span><span class="t-lbl">Nuclear 3×3</span></button>
+                  <button type="button" data-tool="civ_substation" aria-pressed="false" title="Grid Substation Relay (1×1, Age III+)"><span class="t-ico">🔌</span><span class="t-lbl">Substation</span></button>
+                </div>
+              </details>
+              <details class="smart-subpalette">
+                <summary>💧 Water &amp; Sewage (6)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Water and sewage" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_water_pump" aria-pressed="false" title="Water Pumping Station"><span class="t-ico">🚰</span><span class="t-lbl">Pump</span></button>
+                  <button type="button" data-tool="civ_water_tower" aria-pressed="false" title="Water Tower"><span class="t-ico">🗼</span><span class="t-lbl">Tower</span></button>
+                  <button type="button" data-tool="civ_water_well" aria-pressed="false" title="Water Well"><span class="t-ico">🪣</span><span class="t-lbl">Well</span></button>
+                  <button type="button" data-tool="civ_water_treatment" aria-pressed="false" title="Water Treatment Plant 2×2"><span class="t-ico">🧪</span><span class="t-lbl">Treatment 2×2</span></button>
+                  <button type="button" data-tool="civ_sewage_outfall" aria-pressed="false" title="Sewage Outfall"><span class="t-ico">🕳️</span><span class="t-lbl">Outfall</span></button>
+                  <button type="button" data-tool="civ_sewage_plant" aria-pressed="false" title="Sewage Treatment Plant 2×2"><span class="t-ico">🏭</span><span class="t-lbl">Sewage 2×2</span></button>
+                </div>
+              </details>
+              <details class="smart-subpalette">
+                <summary>🗑️ Trash &amp; Recycling (2)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Trash and recycling" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_sanitation" aria-pressed="false" title="Recycling Works"><span class="t-ico">♻️</span><span class="t-lbl">Recycle</span></button>
+                  <button type="button" data-tool="civ_incinerator" aria-pressed="false" title="Waste Incinerator 2×2"><span class="t-ico">♨️</span><span class="t-lbl">Incinerator 2×2</span></button>
+                </div>
+              </details>
+            </div>
+
             <!-- Flyout 5: Civic Services, Landmarks, Pantheon & Defense -->
             <div id="flyout-civic" popover="auto" class="rail-flyout" style="--rail-anchor:--ra-civic" aria-label="Civic, Landmarks, Pantheon and Defense tools">
               <div class="flyout-head">
@@ -529,13 +574,10 @@
                   <div id="mil-relics-toolbar" class="hud-toolbar mil-relics-btns" role="toolbar" focusgroup="toolbar wrap" aria-label="Champion War Relics" aria-controls="city-canvas"></div>
                 </details>
               </div>
-              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Civic utilities and services" aria-controls="city-canvas" class="tool-group">
-                <button type="button" data-tool="civ_aqueduct" aria-pressed="false" title="Water Pipe / Aqueduct"><span class="t-ico">🚰</span><span class="t-lbl">Aqueduct</span></button>
-                <button type="button" data-tool="civ_power" aria-pressed="false" title="Municipal Power Works"><span class="t-ico">⚡</span><span class="t-lbl">Power</span></button>
+              <div role="toolbar" focusgroup="toolbar wrap" aria-label="Civic services" aria-controls="city-canvas" class="tool-group">
                 <button type="button" data-tool="civ_park" aria-pressed="false" title="Civic Park (-Smog +LV)"><span class="t-ico">🌳</span><span class="t-lbl">Park</span></button>
                 <button type="button" data-tool="civ_fire" aria-pressed="false" title="Fire Station"><span class="t-ico">🚒</span><span class="t-lbl">Fire</span></button>
                 <button type="button" data-tool="civ_police" aria-pressed="false" title="Precinct Watch"><span class="t-ico">🚓</span><span class="t-lbl">Precinct</span></button>
-                <button type="button" data-tool="civ_sanitation" aria-pressed="false" title="Recycling Works"><span class="t-ico">♻️</span><span class="t-lbl">Recycle</span></button>
                 <button type="button" data-tool="civ_hospital" aria-pressed="false" title="Hospital"><span class="t-ico">🏥</span><span class="t-lbl">Hospital</span></button>
                 <button type="button" data-tool="civ_school" aria-pressed="false" title="Schoolhouse"><span class="t-ico">🏫</span><span class="t-lbl">School</span></button>
                 <button type="button" data-tool="civ_university" aria-pressed="false" title="Grand University"><span class="t-ico">🎓</span><span class="t-lbl">University</span></button>
@@ -571,9 +613,8 @@
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>🛡️ Grid Relay, Forts &amp; Garrison (7)</summary>
-                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Grid relay, forts and garrison" aria-controls="city-canvas" class="tool-group">
-                  <button type="button" data-tool="civ_substation" aria-pressed="false" title="Grid Substation Relay (1×1, Age III+)"><span class="t-ico">🔌</span><span class="t-lbl">Substation</span></button>
+                <summary>🛡️ Forts &amp; Garrison (6)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Forts and garrison" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_barracks" aria-pressed="false" title="Garrison Barracks"><span class="t-ico">🛡️</span><span class="t-lbl">Barracks</span></button>
                   <button type="button" data-tool="civ_defense" aria-pressed="false" title="Watchtower (K)"><span class="t-ico">🏹</span><span class="t-lbl">Watchtower</span></button>
                   <button type="button" data-tool="civ_citadel" aria-pressed="false" title="Star Citadel"><span class="t-ico">🏯</span><span class="t-lbl">Citadel</span></button>

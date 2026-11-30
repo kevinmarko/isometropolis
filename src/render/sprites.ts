@@ -9599,6 +9599,18 @@ function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile): Stru
   if (tool === 'civ_cathedral') return 'cathedral';
   if (tool === 'civ_observation_tower') return 'observation_tower';
   if (tool === 'civ_service_plaza') return 'service_plaza';
+  if (tool === 'civ_gas_plant') return 'gas_plant';
+  if (tool === 'civ_wind_turbine') return 'wind_turbine';
+  if (tool === 'civ_solar_farm') return 'solar_farm';
+  if (tool === 'civ_nuclear_plant') return 'nuclear_plant';
+  if (tool === 'civ_water_well') return 'water_well';
+  if (tool === 'civ_water_pump') return 'water_pump';
+  if (tool === 'civ_water_tower') return 'water_tower';
+  if (tool === 'civ_water_treatment') return 'water_treatment';
+  if (tool === 'civ_sewage_outfall') return 'sewage_outfall';
+  if (tool === 'civ_sewage_plant') return 'sewage_plant';
+  if (tool === 'civ_landfill') return 'landfill';
+  if (tool === 'civ_incinerator') return 'incinerator';
   return 'none';
 }
 

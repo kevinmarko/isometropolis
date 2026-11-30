@@ -81,6 +81,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/roadPlanner.test.ts', // ~13 s
   'src/__tests__/gridCrises.test.ts', // ~12 s
   'src/__tests__/civicLandmarksHighways.test.ts', // ~12 s
+  'src/__tests__/utilitiesScaffold.test.ts', // ~11 s (12 fresh worlds)
   'src/__tests__/r2_people_miracles_render.test.ts', // ~12 s
   'src/__tests__/renderDirtyList.test.ts', // ~11 s
   'src/__tests__/tramAlignment.test.ts', // ~11 s

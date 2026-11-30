@@ -9,6 +9,7 @@ import { INDUSTRIAL_BUILDERS, IndustrialStructureType } from './industrial.ts';
 import { CIVIC_BUILDERS, CivicStructureType } from './civic.ts';
 import { LANDMARK_BUILDERS, LandmarkStructureType } from './landmarks.ts';
 import { WONDER_BUILDERS, WonderStructureType } from './wonders.ts';
+import { UTILITY_PLANT_BUILDERS, UtilityPlantStructureType } from './utilityPlants.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -71,7 +72,8 @@ export type M2BuildingStructureType =
   | IndustrialStructureType
   | CivicStructureType
   | LandmarkStructureType
-  | WonderStructureType;
+  | WonderStructureType
+  | UtilityPlantStructureType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -79,6 +81,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...CIVIC_BUILDERS,
   ...LANDMARK_BUILDERS,
   ...WONDER_BUILDERS,
+  ...UTILITY_PLANT_BUILDERS,
 };
 
 /**
@@ -424,6 +427,18 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   cathedral: 'building',
   observation_tower: 'building',
   service_plaza: 'building',
+  gas_plant: 'building',
+  wind_turbine: 'building',
+  solar_farm: 'building',
+  nuclear_plant: 'building',
+  water_well: 'building',
+  water_pump: 'building',
+  water_tower: 'building',
+  water_treatment: 'building',
+  sewage_outfall: 'building',
+  sewage_plant: 'building',
+  landfill: 'building',
+  incinerator: 'building',
 };
 
 export function assertStructureCoverage(): {

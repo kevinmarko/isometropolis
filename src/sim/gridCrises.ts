@@ -5,6 +5,8 @@ import {
 } from './constants.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { isWaterSourceType } from './utilities/common.ts';
+import { waterSourceResidents } from './utilities/water.ts';
 import type {
   Civilization,
   GridCrisisStatus,
@@ -112,9 +114,12 @@ export interface UtilityPeakInputs {
   domeCount?: number;
   granaryCount?: number;
   waterPipeCount?: number;
+  /** Residents served by the new water sources (wells, pumps, treatment); see utilities/water.ts. */
+  waterSourceResidents?: number;
 }
 
 interface ScannedUtilityBuffers {
+  waterSourceResidents: number;
   substationCount: number;
   aqueductCount: number;
   domeCount: number;
@@ -163,6 +168,7 @@ function scanCivUtilityBuffers(
   let domeCount = 0;
   let granaryCount = 0;
   let waterPipeCount = 0;
+  let sourceResidents = 0;
 
   const visitTile = (t: Tile): void => {
     if (t.ownerCivId !== civId) return;
@@ -176,6 +182,7 @@ function scanCivUtilityBuffers(
     else if (t.structure === 'aqueduct') aqueductCount++;
     else if (t.structure === 'botanical_dome') domeCount++;
     else if (t.structure === 'granary') granaryCount++;
+    else if (isWaterSourceType(t.structure)) sourceResidents += waterSourceResidents(ctx, null, t);
   };
 
   if (ownedTiles) {
@@ -193,6 +200,7 @@ function scanCivUtilityBuffers(
   }
 
   return {
+    waterSourceResidents: sourceResidents,
     substationCount,
     aqueductCount,
     domeCount,
@@ -230,6 +238,7 @@ export function evaluateUtilityPeakCrises(
   const domeCount = inputs.domeCount ?? scanned!.domeCount;
   const granaryCount = inputs.granaryCount ?? scanned!.granaryCount;
   const waterPipeCount = inputs.waterPipeCount ?? scanned!.waterPipeCount;
+  const newSourceResidents = inputs.waterSourceResidents ?? scanned?.waterSourceResidents ?? 0;
 
   const gridCrisesOn = isCrisisEnabled(ctx, 'powerGrid');
   const substationOutageMult =
@@ -384,6 +393,7 @@ export function evaluateUtilityPeakCrises(
         aqueductCount * W.perAqueduct +
         domeCount * W.perDome +
         granaryCount * W.perGranary +
+        newSourceResidents +
         Math.min(W.pipeCap, netPipeTiles * W.perPipeTile)) *
       utilBudgetMult;
     const waterDemand = civ.population * seasonMods.waterDemandMult;

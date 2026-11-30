@@ -1,0 +1,48 @@
+/**
+ * Glue between citySystems.ts and the utility modules (lead-owned). citySystems calls exactly two
+ * functions here, so the workstreams never have to edit the hot per-tile loop:
+ *
+ *   collectUtilitySite(...)  — per finished primary utility tile, inside the accumulator loop
+ *   runUtilityHooks(...)     — once per civ per tick, after the power/water crisis report
+ *
+ * `power_plant` (coal) is NOT added to utilSourceMw: it still goes through acc.powerPlants so the legacy
+ * Colossus / Titan Foundry half-plant bonuses keep working.
+ */
+import type { Civilization, Tile, WorldContext } from '../../types.ts';
+import { isPowerSourceType } from './common.ts';
+import { buildUtilityLedger } from './ledger.ts';
+import { powerSourceCapacityMw, tickPowerSources } from './power.ts';
+import { tickWaste } from './waste.ts';
+import { tickWaterAndSewage } from './water.ts';
+
+export interface UtilityAccum {
+  utilitySites: Tile[];
+  utilSourceMw: number;
+}
+
+export function collectUtilitySite(
+  ctx: WorldContext,
+  civ: Civilization | undefined,
+  acc: UtilityAccum,
+  t: Tile
+): void {
+  acc.utilitySites.push(t);
+  if (civ && t.structure !== 'power_plant' && isPowerSourceType(t.structure)) {
+    acc.utilSourceMw += powerSourceCapacityMw(ctx, civ, t);
+  }
+}
+
+export function runUtilityHooks(
+  ctx: WorldContext,
+  civ: Civilization,
+  sites: ReadonlyArray<Tile>,
+  ownedTiles: ReadonlyArray<Tile>,
+  utilBudgetMult: number,
+  powerSupplyMw: number,
+  powerDemandMw: number
+): void {
+  tickPowerSources(ctx, civ, sites);
+  tickWaterAndSewage(ctx, civ, sites);
+  tickWaste(ctx, civ, sites);
+  buildUtilityLedger(ctx, civ, { sites, ownedTiles, utilBudgetMult, powerSupplyMw, powerDemandMw });
+}
