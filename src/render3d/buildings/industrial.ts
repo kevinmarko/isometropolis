@@ -8,6 +8,7 @@ import {
   detail,
   ELEV_UNIT,
   FLOOR_H,
+  Frame,
   Lot,
   P,
   RGB,
@@ -1999,10 +2000,39 @@ function buildParkingGarage(lot: Lot): void {
   if (!boarded) {
     car(f, -0.15, 0.09, false, P.cars[0], roofY);
     car(f, 0.12, 0.09, false, P.cars[2], roofY);
+    rooftopParking(f, u0, v0, u1, v1, roofY, stU0, lot.tx * 7 + lot.ty * 3);
     // Muted architectural slate-navy parking sign
     f.box(s, u1 - 0.08, roofY, v1 - 0.08, 0.022, 0.10, 0.085, wc(SIGN_NAVY));
     f.face(lit > 0 ? f.b.e : s, u1 - 0.068, v1 - 0.08, 1, 0, -0.025, 0.025, roofY + 0.035, roofY + 0.082, P.white, lit > 0 ? 0.45 : 0, 0.003);
   }
+}
+
+/**
+ * Top deck of a parking garage (rooftops pass): a row of painted bays along the back and front parapets with
+ * cars parked in about two thirds of them, the drive aisle between left clear. The back row stops short of the
+ * stair core (u >= stU0), the front row short of the sign post at the +u end.
+ */
+const BAY_LINE = rgb('#e8e4d8');
+function rooftopParking(f: Frame, u0: number, v0: number, u1: number, v1: number, roofY: number, stU0: number, seed: number): void {
+  const bayW = 0.062, L = 0.082;
+  const rows: Array<[number, number, number]> = [
+    [v0 + 0.026 + L / 2, u0 + 0.03, stU0 - 0.02], // back row: centre v, first u, last u
+    [v1 - 0.026 - L / 2, u0 + 0.03, u1 - 0.14],
+  ];
+  rows.forEach(([cv, ua, ub], ri) => {
+    const n = Math.floor((ub - ua) / bayW);
+    if (n < 2) return;
+    detail(f, () => {
+      for (let k = 0; k <= n; k++) {
+        const lu = ua + k * bayW;
+        f.flat(f.b.s, lu - 0.002, cv - L / 2, lu + 0.002, cv + L / 2, roofY + 0.0016, BAY_LINE);
+      }
+    });
+    for (let k = 0; k < n; k++) {
+      if (hash01(seed + ri * 31, k, 613) > 0.66) continue;
+      car(f, ua + (k + 0.5) * bayW, cv, false, pick(P.cars, hash01(seed + ri * 31, k, 614)), roofY);
+    }
+  });
 }
 
 function buildAqueduct(lot: Lot): void {

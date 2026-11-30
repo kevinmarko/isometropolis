@@ -24,6 +24,7 @@ import {
   waterWorldSides,
   portico,
   rgb,
+  roofClutter,
   shade,
   weatherCol,
   windowedBlock,
@@ -188,6 +189,10 @@ export function buildMuseum(lot: Lot): void {
     entrance: false,
     clutter: false,
   }, seed + 5);
+  if (!boarded) {
+    // top-lit galleries: rows of skylights on the main roof around the pavilion (rooftops pass)
+    roofClutter(f, u0, v0, u1, v1, topY, seed + 91, { fillOnly: true, kit: 'civic', era, reserve: [[-pu - 0.03, pv0 - 0.03, pu + 0.03, pv1 + 0.03]] });
+  }
   const glassDome = era >= 5;
   if (glassDome) {
     // Modern glass dome over the atrium
