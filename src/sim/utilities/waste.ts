@@ -72,6 +72,14 @@ export function landfillNuisanceScale(t: Tile): number {
   return 0.5 + 0.75 * f;
 }
 
+/** Number of landfill mound heights (0..LANDFILL_STEPS) the 3D model and the chunk signature use. */
+export const LANDFILL_STEPS = 5;
+/** Landfill fill (0-100, may be missing) -> mound step 0..LANDFILL_STEPS. */
+export function landfillFillBucket(fill: number | undefined): number {
+  const f = Number.isFinite(fill) ? Math.max(0, Math.min(100, fill as number)) : 0;
+  return Math.round((f / 100) * LANDFILL_STEPS);
+}
+
 export function wasteGenerationOf(structure: StructureType): number {
   return structure === 'factory' || structure === 'market' ? 5 : 3;
 }
@@ -122,7 +130,10 @@ export function settleWaste(ctx: WorldContext): void {
         const share = disposalCapacityPerTick(t) * u;
         if (share <= 0) continue;
         const tons = (accepted * share) / cap;
+        const before = landfillFillBucket(t.landfillFill);
         t.landfillFill = Math.min(100, (t.landfillFill ?? 0) + (tons / LANDFILL_CAPACITY_TONS) * 100);
+        // The mound height is part of the chunk signature: redraw when it steps up (renderer3d tileSig).
+        if (landfillFillBucket(t.landfillFill) !== before) ctx.markTileDirty?.(t.x, t.y);
       }
     }
     let incinerators = 0;

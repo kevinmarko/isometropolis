@@ -25,6 +25,7 @@ import type { GeoBatch } from '../geoKit.ts';
 import { BEACON, Frame, P, detail, fence, pad, pick, pitchedRoof, rgb, shade, tintCol, weatherCol } from './kit.ts';
 import type { Lot, RGB } from './kit.ts';
 import { lorry, plume } from './industrial.ts';
+import { LANDFILL_STEPS, landfillFillBucket } from '../../sim/utilities/waste.ts';
 
 export type UtilityPlantStructureType =
   | 'gas_plant'
@@ -40,13 +41,8 @@ export type UtilityPlantStructureType =
   | 'landfill'
   | 'incinerator';
 
-/** Number of landfill mound heights (0..LANDFILL_STEPS); the chunk signature uses the same buckets. */
-export const LANDFILL_STEPS = 5;
-/** Landfill fill (0-100, may be missing) -> mound step 0..LANDFILL_STEPS. */
-export function landfillFillBucket(fill: number | undefined): number {
-  const f = Number.isFinite(fill) ? Math.max(0, Math.min(100, fill as number)) : 0;
-  return Math.round((f / 100) * LANDFILL_STEPS);
-}
+// The fill buckets live with the sim (it marks a landfill dirty when its bucket changes); re-exported here.
+export { LANDFILL_STEPS, landfillFillBucket };
 
 /* ------------------------------------------------------------------------------------------ */
 /* Shared helpers                                                                              */
