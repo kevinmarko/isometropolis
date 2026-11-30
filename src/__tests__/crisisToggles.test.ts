@@ -569,7 +569,20 @@ describe('Crisis settings on the showcase metropolis', () => {
     const player = w.chosenCivId;
     // Stress it: frequent raids, and strip the grid & water buffers so Summer/Winter nights would brown out.
     w.setWarfarePacingMode('mythic_trials');
-    const strip = new Set<StructureType>(['substation', 'aqueduct', 'granary', 'botanical_dome']);
+    const strip = new Set<StructureType>([
+      'substation',
+      'aqueduct',
+      'granary',
+      'botanical_dome',
+      // The utilities overhaul's extra generation and water buffers (the showcase's wind turbine and water
+      // towers, an incinerator the AI may build mid-run): without them the "under-built" city is not under-built.
+      'wind_turbine',
+      'solar_farm',
+      'gas_plant',
+      'nuclear_plant',
+      'incinerator',
+      'water_tower',
+    ]);
     for (const row of w.tiles) {
       for (const t of row) {
         if (t.ownerCivId === player && strip.has(t.structure)) {
