@@ -2474,6 +2474,23 @@ export function evaluateCitySystems(
         case 'power_plant':
           stampField(x, y, 3, pollGrid, 24 * cleanAirMult);
           break;
+        // Utilities overhaul (docs/features/utilities-overhaul.md): starting values, tuned by workstreams A-C.
+        case 'gas_plant':
+          stampField(x, y, 3, pollGrid, 10 * cleanAirMult);
+          break;
+        case 'incinerator':
+          stampField(x, y, 4, pollGrid, 30 * cleanAirMult);
+          break;
+        case 'landfill':
+          stampField(x, y, 4, pollGrid, 16 * cleanAirMult);
+          stampField(x, y, 5, lvBonusGrid, -20);
+          break;
+        case 'sewage_plant':
+          stampField(x, y, 2, pollGrid, 6 * cleanAirMult);
+          break;
+        case 'sewage_outfall':
+          stampField(x, y, 3, lvBonusGrid, -12);
+          break;
         case 'warehouse':
           stampField(x, y, 2, pollGrid, 14 * cleanAirMult);
           break;

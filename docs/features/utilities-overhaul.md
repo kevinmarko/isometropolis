@@ -92,6 +92,7 @@ Each building makes trash as today (3, or 5 for factory/market). If disposal cap
 * Water supply: `gridCrises.scanCivUtilityBuffers` adds `water.ts waterSourceResidents()` to `waterSupplyCap`.
 * Trash collection: landfills & incinerators join `recyclingByCiv` (same coverage radius as recycling centres).
 * Per-tick: `runUtilityHooks` → `tickPowerSources`, `tickWaterAndSewage`, `tickWaste` (each gets the civ's finished utility primaries), then `buildUtilityLedger`.
+* Pollution / land value: the `switch` in `citySystems.ts` (search `Utilities overhaul (docs/features`) already has cases for gas_plant, incinerator, landfill, sewage_plant, sewage_outfall with the §2 numbers. **Tune the numbers in place; don't add a second stamping path.** A owns the gas line, B the sewage lines, C the landfill/incinerator lines.
 * Road access: plants, pumps, treatment, sewage plant, landfill, incinerator are in `URBAN_ROAD_REQUIRED_STRUCTS`.
 
 **Lead (done before the fan-out):** new structure/tool ids, defs, costs, footprints, placement rules (shore checks), toolbar "Utilities" category, tool→structure maps, packed save list, save fields `landfillFill` & `waterContam`, the `UtilityLedger` type, stub modules + hook calls, a scaffold test.
