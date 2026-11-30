@@ -2796,6 +2796,8 @@ void main() {
     // Scenic streams re-traced during an earlier chunk build: rebuild every other chunk whose share changed.
     // (After invalidateAll every chunk rebuilds anyway; draining still clears the list.)
     for (const idx of takeStreamDirtyChunks()) this.forceChunkRebuild(idx);
+    // Ground rail grading (render/railGrade.ts) moved terrain vertices outside the edited tiles' chunks.
+    for (const idx of mesh.takeGradeDirtyChunks()) this.forceChunkRebuild(idx);
 
     const allBuilt = this.chunks.every((c) => c.built);
     let rebuilt = 0;
