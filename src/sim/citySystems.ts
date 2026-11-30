@@ -51,6 +51,7 @@ import {
 import { waterSourceSeedRadius } from './utilities/water.ts';
 import { collectUtilitySite, runUtilityHooks } from './utilities/hooks.ts';
 import { FALLOUT_RADIUS, falloutPollution } from './utilities/power.ts';
+import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { getDistrictStreetReliefMult } from './transitEconomics.ts';
@@ -2487,10 +2488,13 @@ export function evaluateCitySystems(
           // Nuclear meltdown fallout (power.ts): fades over FALLOUT_TICKS; ordinary ruins have no falloutUntil.
           if (t.falloutUntil !== undefined) stampField(x, y, FALLOUT_RADIUS, pollGrid, falloutPollution(t, ctx.totalTicks));
           break;
-        case 'landfill':
-          stampField(x, y, 4, pollGrid, 16 * cleanAirMult);
-          stampField(x, y, 5, lvBonusGrid, -20);
+        case 'landfill': {
+          // Grows with the fill (waste.ts landfillNuisanceScale): 8 smog / -10 LV when new, 20 / -25 when full.
+          const nuis = landfillNuisanceScale(t);
+          stampField(x, y, 4, pollGrid, 16 * nuis * cleanAirMult);
+          stampField(x, y, 5, lvBonusGrid, -20 * nuis);
           break;
+        }
         case 'sewage_plant':
           stampField(x, y, 2, pollGrid, 6 * cleanAirMult);
           break;
@@ -3150,9 +3154,9 @@ export function evaluateCitySystems(
   addFarEducation(ctx, eduGrid);
   for (const [civId, centers] of recyclingByCiv) {
     const utilMult = getDepartmentBudgetMult(civById.get(civId), 'utilities');
-    const rad = Math.max(7, Math.round(14 * utilMult));
-    const radSq = rad * rad;
     for (const st of centers) {
+      const rad = wasteCollectionRadius(st.structure, utilMult); // per site type (waste.ts)
+      const radSq = rad * rad;
       const recycles = st.structure === 'recycling_center'; // landfills / incinerators collect but do not cut generation
       for (let dy = -rad; dy <= rad; dy++) {
         const ny = st.y + dy;

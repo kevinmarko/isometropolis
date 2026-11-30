@@ -13,7 +13,10 @@ import {
   LANDFILL_CAPACITY_TONS,
   aiWasteBuildWanted,
   disposalCapacityPerTick,
+  landfillNuisanceScale,
+  wasteCollectionRadius,
 } from '../sim/utilities/waste.ts';
+import { evaluateCitySystems } from '../sim/citySystems.ts';
 import type { Civilization, StructureType } from '../types.ts';
 
 /** A flat, owned 30x30 arena at (30..59, 30..59), Age III, AI auto-build off. */
@@ -285,5 +288,42 @@ describe('AI trash building', () => {
     expect(aiWasteBuildWanted(civ, none)).toBe('landfill');
     // A copy already queued stops a second order.
     expect(aiWasteBuildWanted(civ, (st) => (st === 'landfill' ? 1 : 0))).toBeNull();
+  });
+});
+
+describe('waste site reach and landfill nuisance', () => {
+  it('each site type has its own collection radius, scaled by the Utilities budget with a floor', () => {
+    expect(wasteCollectionRadius('landfill', 1)).toBe(18);
+    expect(wasteCollectionRadius('recycling_center', 1)).toBe(14);
+    expect(wasteCollectionRadius('incinerator', 1)).toBe(11);
+    expect(wasteCollectionRadius('landfill', 1.2)).toBe(22);
+    expect(wasteCollectionRadius('incinerator', 0.1)).toBe(6); // floor = ceil(base / 2)
+
+    const w = arena();
+    expect(w.applyToolToTiles('civ_incinerator', [{ x: 31, y: 31 }]).appliedCount).toBe(1);
+    for (let y = 31; y < 34; y++) for (let x = 31; x < 34; x++) w.tiles[y][x].buildProgress = 100;
+    evaluateCitySystems(w);
+    const o = w.tiles[31][31];
+    const r = wasteCollectionRadius('incinerator', 1);
+    expect(w.tiles[o.y][o.x + r].sanitationCoverage).toBe(true);
+    expect(w.tiles[o.y][o.x + r + 2].sanitationCoverage ?? false).toBe(false);
+  });
+
+  it('a landfill smells worse and depresses land value more as it fills', () => {
+    const w = arena();
+    expect(w.applyToolToTiles('civ_landfill', [{ x: 44, y: 44 }]).appliedCount).toBe(1);
+    for (let y = 44; y < 47; y++) for (let x = 44; x < 47; x++) w.tiles[y][x].buildProgress = 100;
+    const lf = w.tiles[44][44];
+    const probe = w.tiles[44][47]; // 3 tiles east: just outside the 3x3 footprint, inside the radius-4 smog
+    lf.landfillFill = 0;
+    expect(landfillNuisanceScale(lf)).toBeCloseTo(0.5, 5);
+    evaluateCitySystems(w);
+    const pollEmpty = probe.pollution ?? 0;
+    const lvEmpty = probe.landValue ?? 0;
+    lf.landfillFill = 100;
+    expect(landfillNuisanceScale(lf)).toBeCloseTo(1.25, 5);
+    evaluateCitySystems(w);
+    expect(probe.pollution ?? 0).toBeGreaterThan(pollEmpty);
+    expect(probe.landValue ?? 0).toBeLessThan(lvEmpty);
   });
 });

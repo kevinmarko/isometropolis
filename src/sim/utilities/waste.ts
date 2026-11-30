@@ -47,6 +47,31 @@ export function disposalCapacityPerTick(t: Tile): number {
 }
 
 /** Trash units one building makes per tick before recycling. */
+/**
+ * Base collection radius (tiles, at a 100% Utilities budget) per waste site. Landfill trucks range farthest
+ * (the dump sits out of town and its fleet is built for long hauls); an incinerator's crews work a tighter
+ * urban beat; a recycling centre sits between. The budget scales it, with a floor of half the base.
+ */
+export const WASTE_COLLECTION_RADIUS: Readonly<Partial<Record<StructureType, number>>> = {
+  landfill: 18,
+  recycling_center: 14,
+  incinerator: 11,
+};
+
+export function wasteCollectionRadius(st: StructureType, utilMult: number): number {
+  const base = WASTE_COLLECTION_RADIUS[st] ?? 14;
+  return Math.max(Math.ceil(base / 2), Math.round(base * utilMult));
+}
+
+/**
+ * Landfill nuisance multiplier from how full it is: 0.5 when freshly opened (small working face), 1.25 when
+ * full (a mountain of exposed trash, methane and gulls). Scales both its smog and its land-value penalty.
+ */
+export function landfillNuisanceScale(t: Tile): number {
+  const f = Math.min(100, Math.max(0, t.landfillFill ?? 0)) / 100;
+  return 0.5 + 0.75 * f;
+}
+
 export function wasteGenerationOf(structure: StructureType): number {
   return structure === 'factory' || structure === 'market' ? 5 : 3;
 }
