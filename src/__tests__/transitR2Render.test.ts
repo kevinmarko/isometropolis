@@ -79,7 +79,8 @@ describe('transit vehicle layer follows line edits (R2 #3 consumer)', () => {
     };
     frame();
     expect(tints[0]).toBe(0xfb7185);
-    expect(arch).toEqual(['bus']);
+    // Riders waiting at the stops are drawn too; the vehicles are just the one bus
+    expect(arch.filter((a) => a !== 'commuter' && a !== 'pedestrian')).toEqual(['bus']);
     const dirty = world.renderDirtyVersion;
     // Edit in place (as updateTransitLine does): no tile changes, renderDirtyVersion unchanged
     world.transitLines[0].color = '#00ff00';

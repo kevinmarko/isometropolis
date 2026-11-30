@@ -27,10 +27,14 @@ export interface BusHold {
   squeeze: number;
   /** Braking for a red signal: keeps stopping until it turns green (never changes its mind into an amber run). */
   sigHold: boolean;
+  /** Lights (vehicleLights.ts): brake-light hold timer, blinker phase, and last frame's speed. */
+  brakeHold: number;
+  signalPhase: number;
+  prevSpeed: number;
 }
 
-export function makeBusHold(): BusHold {
-  return { lag: 0, rate: 1, carHeld: 0, squeeze: 0, sigHold: false };
+export function makeBusHold(signalPhase = 0): BusHold {
+  return { lag: 0, rate: 1, carHeld: 0, squeeze: 0, sigHold: false, brakeHold: 0, signalPhase, prevSpeed: 0 };
 }
 
 /**

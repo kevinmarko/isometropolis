@@ -21,6 +21,8 @@ import {
 import type { CarOccupancy } from './carOccupancy.ts';
 import { BUS_LOOKAHEAD, BusHold, busRateTarget, busStopsForSignal, makeBusHold, stepBusHold } from './busHold.ts';
 import { WALK_LOOKS, packPersonTint } from './peopleLook.ts';
+import { TURN_LOOKAHEAD, VEHICLE_LIGHTS, VehicleLightSpec, isBraking, nextBrakeHold, turnSignalSide } from './vehicleLights.ts';
+import { emitVehicleLights } from './traffic.ts';
 import { RAIL_TRACK_OFFSET, TRAM_TRACK_OFFSET, railHeadLiftAt, railTrackFactorAt } from '../roads/railGeom.ts';
 import { isElRailRamp } from '../../sim/elRailRamps.ts';
 import {
@@ -418,6 +420,17 @@ interface CachedTransitSpline {
   holds: BusHold[];
   /** Bus and tram lines: riders waiting at each stop (see StopWaiting). */
   wait: StopWaiting | null;
+  /** Buses: lamp positions relative to the front car (an articulated bus has its tail lamps on the trailer). */
+  lightSpec: VehicleLightSpec | null;
+}
+
+/** A bus's lamps relative to its front car; an articulated bus's tail lamps sit at the back of the trailer. */
+function busLightSpec(cars: readonly ConsistCar[], length: number): VehicleLightSpec | null {
+  const base = VEHICLE_LIGHTS.bus;
+  if (!base || cars.length === 0) return null;
+  if (cars.length === 1) return base;
+  // Front car centre is `cars[0].offset` from the consist centre; the consist ends `length / 2` behind that centre
+  return { ...base, rear: -(cars[0].offset + length * 0.5) + 0.002 };
 }
 
 /** Most riders drawn waiting at one stop for one direction. */
@@ -468,6 +481,7 @@ export const SPLINE_TILE_FIELDS = [
   'hasBusStop',
   'manualStopKind',
   'roadStyle',
+  'level',
   'roadDir',
   'drawbridgeOpen',
   'multiTileOrigin',
@@ -843,6 +857,7 @@ export class TransitManager {
         stops,
         holds,
         wait: line.mode === 'bus' || line.mode === 'tram' ? this.buildStopWaiting(line, spl, stops, profile.cycle, tiles) : null,
+        lightSpec: line.mode === 'bus' ? busLightSpec(cars, length) : null,
       });
     }
     // Shared timetables for lines on the same route (see CachedTransitSpline.routeKey)
@@ -1345,7 +1360,7 @@ export class TransitManager {
       for (let v = 0; v < remaining; v++) {
         let hold: BusHold | null = null;
         if (mode === 'bus') {
-          while (ts.holds.length <= v) ts.holds.push(makeBusHold());
+          while (ts.holds.length <= v) ts.holds.push(makeBusHold(hash01(li, ts.holds.length, 4243)));
           hold = ts.holds[v];
         }
         sampleServiceProfile(ts.profile, timeSec + lineOffset + ((ts.groupBase + v) / slots) * cycle - (hold ? hold.lag : 0), this.svc);
@@ -1394,6 +1409,9 @@ export class TransitManager {
             }
           }
           stepBusHold(hold, busRateTarget(obstacle, this.svc.speed, hold.lag), stepDt, byCar);
+          const eff = this.svc.dwelling ? 0 : this.svc.speed * hold.rate;
+          hold.brakeHold = nextBrakeHold(hold.brakeHold, stepDt, isBraking(hold.prevSpeed, eff, eff, this.svc.dwelling || hold.rate < 0.05, stepDt));
+          hold.prevSpeed = eff;
         }
 
         // Right-hand running: forward trips on one track, return trips on the other; trains and trams cross to
@@ -1507,6 +1525,15 @@ export class TransitManager {
             }
           }
           emitter.emitVehicle(car.arch, px, wy, pz, hx, pitchY, hz, car.tint >= 0 ? car.tint : ts.tintHex, 1);
+          if (c === 0 && hold && ts.lightSpec) {
+            let turn: -1 | 0 | 1 = 0;
+            const aheadS = carS + dir * TURN_LOOKAHEAD;
+            if (!turning && !this.svc.dwelling && aheadS >= 0 && aheadS <= spl.totalLen) {
+              spl.sampleAt(aheadS, this.sampleOut);
+              turn = turnSignalSide(hx, hz, this.sampleOut[3] * dir, this.sampleOut[5] * dir);
+            }
+            emitVehicleLights(emitter, hold, ts.lightSpec, px, wy, pz, hx, pitchY, hz, turn, timeSec, nightFactor);
+          }
         }
 
         // Curved night light trail behind the leading end of passenger vehicles
