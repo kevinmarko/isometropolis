@@ -5,6 +5,7 @@
  * ZERO `three` or DOM imports — runs deterministically in Node/Vitest and browser.
  */
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
+import { elRailArms, elRailDeckHeightAt, elRailNodeY } from './elRailProfile.ts';
 import { CardinalDir8, MAP_SIZE, RoadStyle, Tile } from '../../types.ts';
 import { getMultiTileSize } from '../../sim/constants.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
@@ -351,6 +352,19 @@ function isRailConnectable(t: Tile | undefined): boolean {
   );
 }
 
+/**
+ * Whether the ground track on `self` draws an arm into the rail-connectable neighbour `nt` at (nx, ny), a step
+ * (dx, dy) away. A viaduct standing over a street or open ground is not ground track: a ramp joins along its own
+ * axis, and a level deck only where it ends (a T or L at grade). Track passing under a viaduct ignores the deck.
+ */
+function isGroundRailArm(tiles: Tile[][], self: Tile | undefined, nt: Tile, nx: number, ny: number, dx: number): boolean {
+  const d = nt.elevatedDeck;
+  if (d?.kind !== 'el_rail' || isRailConnectable({ ...nt, elevatedDeck: undefined })) return true;
+  if (d.isRamp) return (d.rampConnectDir === 2 || d.rampConnectDir === 6) === (dx !== 0);
+  if (self?.elevatedDeck && !self.elevatedDeck.isRamp) return false;
+  return elRailArms(tiles, nx, ny).filter(Boolean).length <= 1;
+}
+
 function isCanalWaterConn(t: Tile | undefined): boolean {
   if (!t) return false;
   return (
@@ -529,7 +543,7 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
       }
     }
 
-    if (isRailConnectable(nt) && !selfTunnelInterior) {
+    if (isRailConnectable(nt) && !selfTunnelInterior && isGroundRailArm(tiles, self, nt, nx, ny, dx)) {
       railMask |= bit;
     }
 
@@ -1064,9 +1078,25 @@ export function elRailRampHeightAt(mesh: TerrainMeshCache, tiles: Tile[][], x: n
   const tx = Math.floor(x);
   const ty = Math.floor(z);
   const t = tiles[ty]?.[tx];
-  const low = surfaceRoadYAt(mesh, tiles, x, z);
-  if (!t) return low;
-  const high = Math.max(tileBaseY(t), groundHeightAt(mesh, tiles, x, z)) + HIGHWAY_DECK_H;
+  const d = t?.elevatedDeck;
+  if (!t || !d) return surfaceRoadYAt(mesh, tiles, x, z);
+  // One straight incline between two fixed heights: the ground track at the ramp's foot and the deck at its head.
+  // The ground in between (a bank, a step in the terrain) never bends it, and it does not twist across its width.
+  const down = d.rampConnectDir ?? 4;
+  const ux = down === 2 ? 1 : down === 6 ? -1 : 0;
+  const uz = down === 4 ? 1 : down === 0 ? -1 : 0;
+  const step = d.rampStep ?? 0;
+  const len = d.rampLen ?? 1;
+  const footX = tx + ux * step;
+  const footY = ty + uz * step;
+  const low = surfaceRoadYAt(mesh, tiles, footX + 0.5 + ux * 0.4999, footY + 0.5 + uz * 0.4999);
+  const headX = footX - ux * len;
+  const headY = footY - uz * len;
+  const head = tiles[headY]?.[headX];
+  const high =
+    head?.elevatedDeck?.kind === 'el_rail' && !head.elevatedDeck.isRamp
+      ? elRailNodeY(mesh, tiles, headX, headY)
+      : Math.max(tileBaseY(t), groundHeightAt(mesh, tiles, tx + 0.5, ty + 0.5)) + HIGHWAY_DECK_H;
   return low + (high - low) * elRailRampFraction(t, x - tx, z - ty);
 }
 
@@ -1127,6 +1157,7 @@ export function getRoadDeckHeightAt(
     if (t.structure === 'highway_interchange') {
       return tileBaseY(t) + HIGHWAY_DECK_H;
     }
+    if (t.elevatedDeck?.kind === 'el_rail') return elRailDeckHeightAt(mesh, tiles, cx, cz);
     return Math.max(tileBaseY(t), groundHeightAt(mesh, tiles, cx, cz)) + HIGHWAY_DECK_H;
   }
 

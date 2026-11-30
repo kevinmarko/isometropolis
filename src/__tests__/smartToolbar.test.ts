@@ -45,7 +45,8 @@ function makeBaseTile(overrides: Partial<Tile> = {}): Tile {
 }
 
 describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
-  it('collapses 125 tools into 7 smart categories with <= 36 primary upfront buttons and 100% ToolId parity', () => {
+  // The budget is 37: Elevated Rail sits up front beside Rail Track (players could not find it in a drawer).
+  it('collapses 125 tools into 7 smart categories with <= 37 primary upfront buttons and 100% ToolId parity', () => {
     expect(SMART_CATEGORY_ORDER).toEqual([
       'inspect',
       'zones',
@@ -55,7 +56,7 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
       'civic',
       'miracles',
     ]);
-    expect(PRIMARY_SMART_TOOLS.length).toBeLessThanOrEqual(36);
+    expect(PRIMARY_SMART_TOOLS.length).toBeLessThanOrEqual(37);
     expect(PRIMARY_SMART_TOOLS.length).toBeGreaterThanOrEqual(20);
 
     const allDefIds = Object.keys(TOOL_DEFS) as ToolId[];
@@ -230,7 +231,7 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
       (m) => m[1] as ToolId
     );
     // Unique tools: Demolish has an upfront button in both Inspect and Roads.
-    expect(new Set(primaryHtmlTools).size).toBeLessThanOrEqual(36);
+    expect(new Set(primaryHtmlTools).size).toBeLessThanOrEqual(37);
     expect(new Set(primaryHtmlTools)).toEqual(new Set(PRIMARY_SMART_TOOLS));
 
     // Required sub-palettes & static IDs remain intact

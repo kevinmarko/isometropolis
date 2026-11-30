@@ -1,9 +1,9 @@
 /**
  * AD9 el-rail ramps: an elevated rail viaduct never meets ground track directly. Where a viaduct (a tile with an
- * `el_rail` elevatedDeck) runs onto plain ground `rail_track` along its axis, a ramp is inserted: up to two tiles
- * whose deck carries `isRamp`, `rampConnectDir` (the downhill cardinal direction, towards the ground track),
- * `rampLen` (1 or 2), `rampStep` (0 = low tile touching the ground track, 1 = the tile touching the viaduct) and
- * `rampOrigin` (what the tile is underneath: a player viaduct tile, or plain ground track).
+ * `el_rail` elevatedDeck) runs onto plain ground `rail_track` along its axis, or stops on open ground, a ramp is
+ * inserted: up to two tiles whose deck carries `isRamp`, `rampConnectDir` (the downhill cardinal direction, towards
+ * the ground track or the open end), `rampLen` (1 or 2), `rampStep` (0 = low tile, 1 = the tile touching the viaduct)
+ * and `rampOrigin` (what the tile is underneath: a player viaduct tile, or plain ground track).
  * The renderer draws a sloped deck on retaining walls (roads/elevated.ts `emitElRailRampTile`) and every height
  * query (vehicles, track, overlays) follows the same eased profile (`elRailRampFraction`).
  *
@@ -32,6 +32,13 @@
  * viaduct's own end tiles slope down to it and the ground track joins the ramp's low end exactly as at a T or L
  * junction at grade (the ground tile's rail mask already counts the ramp as rail and the ramp draws its rails
  * straight to the tile edge, so the renderer needs nothing extra).
+ *
+ * Open ends (after every join has claimed its tiles): a viaduct end with exactly one viaduct neighbour and no ground
+ * track, crossing or rail building beside it comes down to the ground on its own last tiles, so a line dragged across
+ * empty land has a ramp at both ends. Two tiles when both stand on open ground, run straight and leave a level tile
+ * before the next corner, junction or opposite open end; otherwise one steep tile (a straight line of 3 or 4); a line
+ * of 1 or 2 tiles, or an end over a road, water or a building, stays raised. Extending the viaduct levels the ramp
+ * and ramps the new end; Rail Track laid from the foot takes the ramp over (rules 1 to 3).
  *
  * `syncElRailRamps` runs at the start of every evaluateCitySystems pass but only recomputes when the rail / deck
  * topology may have changed (WorldState.railTopologyVersion, bumped by markTileDirty near el-rail tiles), after a
@@ -250,7 +257,79 @@ function planRamps(tiles: Tile[][], viaduct: readonly number[]): Map<number, Ram
       // 4. No valid ramp position: leave the join alone.
     }
   }
+
+  // Open ends: a viaduct that stops with nothing to join comes down to the ground on its own last tiles.
+  for (const ei of viaduct) {
+    const x = ei % MAP_SIZE;
+    const y = (ei - x) / MAP_SIZE;
+    const d = openEndDir(tiles, x, y);
+    if (d === null || !free(ei) || !isOpenGround(tiles[y][x])) continue;
+    const [dx, dy] = VEC[d];
+    const ns = d === 0 || d === 4;
+    // (x - n * dx, y - n * dy) walks back up the line from the open end
+    const bx = x - dx;
+    const by = y - dy;
+    const b2x = x - 2 * dx;
+    const b2y = y - 2 * dy;
+    const bi = idxOf(bx, by);
+    if (claimed.has(bi)) continue;
+    if (
+      isOpenGround(at(tiles, bx, by)) &&
+      !isJunction(bx, by, ns) &&
+      isV(b2x, b2y) &&
+      !isJunction(b2x, b2y, ns) &&
+      openEndDir(tiles, b2x, b2y) === null &&
+      openEndDir(tiles, x - 3 * dx, y - 3 * dy) === null &&
+      free(bi) &&
+      !claimed.has(idxOf(b2x, b2y))
+    ) {
+      claimed.set(ei, { down: d, len: 2, step: 0 });
+      claimed.set(bi, { down: d, len: 2, step: 1 });
+      level.add(idxOf(b2x, b2y));
+    } else if (openEndDir(tiles, bx, by) === null) {
+      claimed.set(ei, { down: d, len: 1, step: 0 });
+      level.add(bi);
+    }
+  }
   return claimed;
+}
+
+/**
+ * The downhill direction of an open viaduct end at (x, y): a viaduct tile with exactly one viaduct neighbour and no
+ * ground track, crossing or rail building on any side. Null for every other tile.
+ */
+function openEndDir(tiles: Tile[][], x: number, y: number): Card | null {
+  if (!isPlayerElRail(at(tiles, x, y), tiles)) return null;
+  let down: Card | null = null;
+  let neighbours = 0;
+  for (const d of CARDS) {
+    const [dx, dy] = VEC[d];
+    const n = at(tiles, x + dx, y + dy);
+    if (isPlayerElRail(n, tiles)) {
+      neighbours++;
+      down = ((d + 4) % 8) as Card;
+    } else if (isBaseGroundTrack(n, tiles) || isFixedJoin(n)) {
+      return null;
+    }
+  }
+  return neighbours === 1 ? down : null;
+}
+
+/**
+ * True when the viaduct tile at (x, y) is an end of the line that is still up in the air: a level deck with at most
+ * one viaduct neighbour, no ramp beyond it and no station beside it (no room for a ramp). Call after the ramp fix-up.
+ */
+export function isElRailRaisedEnd(tiles: Tile[][], x: number, y: number): boolean {
+  if (!isElRailDeck(at(tiles, x, y))) return false;
+  let neighbours = 0;
+  for (const d of CARDS) {
+    const [dx, dy] = VEC[d];
+    const n = at(tiles, x + dx, y + dy);
+    if (isElRailRamp(n) && !isPlayerElRail(n, tiles)) return false; // a ramp on the ground track beyond
+    if (n && isRailBuildingJoin(n) && n.structure !== 'rail_bridge') return false;
+    if (isPlayerElRail(n, tiles)) neighbours++;
+  }
+  return neighbours <= 1;
 }
 
 /**

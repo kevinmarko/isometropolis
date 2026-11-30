@@ -33,7 +33,31 @@ How transit lines look and move: the service model, rolling stock, track, catena
 
 `ensureElRailRamps(tiles)` runs first in every `evaluateCitySystems` (so the el-rail tool, the showcase and loading a save all go through it) and returns changed tiles (marked dirty). A level el-rail deck tile whose neighbour along its axis is ground `rail_track` (or a level crossing) gets a ramp: 2 tiles on the ground side, else 2 tiles on the viaduct side when both stand on open ground and the viaduct continues behind them, else a 1-tile ramp (on the viaduct end for a crossing). A ramp is an `el_rail` `elevatedDeck` with `isRamp`, `rampConnectDir` (downhill), `rampLen` (1 | 2) and `rampStep` (0 = low end). Ramps whose viaduct has gone revert to plain track. Saved with the deck object, so old saves load unchanged and get ramps on their first evaluation.
 
+Open ends: after every join has its ramp, a viaduct end with one viaduct neighbour and no track, crossing or rail building beside it ramps down on its own last tiles (two when they are open ground, straight, and leave a level tile before the next corner, junction or opposite open end; one steep tile on a straight line of 3 or 4). Lines of 1 or 2 tiles, and ends over a road, water or a building, stay raised, and the tool says so.
+
 `elRailRampFraction` (smoothstep over the ramp length) drives `elRailRampHeightAt` in `roads/splines.ts`, which `getRoadDeckHeightAt` returns on ramp tiles for every layer. `emitElRailRampTile` (`roads/elevated.ts`) draws the sloped deck slab, brick retaining walls from the ground to the soffit, parapets fading to nothing near grade, and the track and wires on the slope. Road traffic ignores el-rail ramps.
+
+### Building: Rail Track and Elevated Rail
+
+Both sit side by side in the Transit flyout (Age II+).
+
+| | Rail Track (`civ_rail`) | Elevated Rail (`civ_el_rail`) |
+|---|---|---|
+| Streets | level crossing (an expressway lifts over it) | passes over, no crossing |
+| Ground rail | joins it | passes over it, or ramps down onto it at a line end |
+| Water | rail bridge (Steel Truss on deep water) | shallow water only |
+| Canals | blocked | passes over |
+| Hills at elevation 3+ | tunnel / mountain track | climbs over on a smooth grade |
+| Buildings | clears ordinary ones | refused |
+| Elevated highway deck | passes under | refused (one deck per tile) |
+
+Rail Track never rises over anything; the only sloped track is the ramp laid where it joins a viaduct. An Elevated Rail drag is all or nothing (`sim/elRailPlacement.ts`): one blocked tile, or too few resources, and nothing is built or charged; the message names the reason and the tile. Rail stations on the drag are left standing and the line connects to them. The lot under a new viaduct tile loses its zoning and trees, and cannot be zoned again while the viaduct stands.
+
+### How track and viaducts are drawn
+
+- Ground rail follows a graded height (`render/railGrade.ts`): at most 0.3 elevation levels per tile, level across the track, written into the terrain corners so the hills form embankments and cuttings beside it.
+- A viaduct follows one smoothed profile (`render3d/roads/elRailProfile.ts`): at most half a level per tile, level over water, curved at corners. A ramp is a single eased incline from the ground track at its foot to the deck at its head.
+- Where a street, track or channel runs the same way as the viaduct, the deck stands on columns at the tile corners; where it crosses, the tile has one wide arch.
 
 ## Stations
 

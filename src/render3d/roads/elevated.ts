@@ -11,7 +11,7 @@ import { isMultiTilePrimary } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { RAIL_HEAD_Y, RAIL_WIRE_H, railEdgeFactor } from './railGeom.ts';
 import { emitCatenaryPortal, emitDoubleTrackAlong } from './railTrack.ts';
-import { HIGHWAY_DECK_H, groundHeightAt, tileBaseY } from '../coords3d.ts';
+import { HIGHWAY_DECK_H, groundHeightAt } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
 import { emitConifer } from '../vegetation3d.ts';
 import {
@@ -22,6 +22,7 @@ import {
 } from './splines.ts';
 import { emitSlopedCurb } from './surfaceRoads.ts';
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
+import { ARM_STEPS, elRailBranchY, elRailRunY, elRailTileProfile, type ElRailTileProfile } from './elRailProfile.ts';
 
 /** Highway deck surface colour; shared by tunnel approach roads so the tones match. */
 export const HIGHWAY_DECK_ASPHALT = rgb('#55524e');
@@ -960,120 +961,209 @@ function isElRailNeighbor(t: Tile | undefined): boolean {
   );
 }
 
+/** The running line of one viaduct piece: world point, unit tangent and deck height a fraction `a` (0..1) along it. */
+type ElRailPath = (a: number) => { x: number; z: number; dx: number; dz: number; y: number };
+
+const EL_D = 0.075;
+const EL_HW_DECK = 0.41;
+const EL_HW_WALL = 0.335; // arcade wall half-width (cornice overhangs it)
+const EL_PAR_H = 0.075;
+const EL_PAR_T = 0.05;
+/** Columns of a viaduct running along a street stand this far either side of the centreline, clear of the traffic. */
+const EL_COLUMN_OFFSET = 0.42;
+
+/** What passes under a viaduct tile at ground level, if anything. */
+function elRailUnderFamily(t: Tile | undefined): 'road' | 'rail' | 'water' | null {
+  switch (t?.structure) {
+    case 'road':
+    case 'roundabout':
+    case 'pedestrian_street':
+    case 'bridge':
+    case 'drawbridge':
+      return 'road';
+    case 'rail_track':
+    case 'rail_bridge':
+      return 'rail';
+    case 'canal':
+    case 'quay':
+    case 'aqueduct':
+      return 'water';
+    default:
+      return null;
+  }
+}
+
+/** Straight edge-to-edge line, or a quarter circle about the tile corner shared by two perpendicular arms. */
+function elRailRunPath(p: ElRailTileProfile, tx: number, ty: number): ElRailPath {
+  const cx = tx + 0.5;
+  const cz = ty + 0.5;
+  const [fx, fz] = ARM_STEPS[p.from];
+  const [ex, ez] = ARM_STEPS[p.to];
+  if (p.shape === 'corner') {
+    const ox = cx + (fx + ex) * 0.5;
+    const oz = cz + (fz + ez) * 0.5;
+    return (a) => {
+      const th = (a * Math.PI) / 2;
+      const c = Math.cos(th);
+      const s = Math.sin(th);
+      return {
+        x: ox - (ex * c + fx * s) * 0.5,
+        z: oz - (ez * c + fz * s) * 0.5,
+        dx: ex * s - fx * c,
+        dz: ez * s - fz * c,
+        y: elRailRunY(p, a),
+      };
+    };
+  }
+  return (a) => ({ x: cx + fx * (0.5 - a), z: cz + fz * (0.5 - a), dx: -fx, dz: -fz, y: elRailRunY(p, a) });
+}
+
+/** Deck slab with stone cornice; a brick parapet on each side that asks for one. */
+function elRailDeckProfile(left: boolean, right: boolean): { prof: Prof[]; cols: Array<RGB | null> } {
+  const prof: Prof[] = [
+    [-EL_HW_DECK, -EL_D],
+    [EL_HW_DECK, -EL_D],
+    [EL_HW_DECK, 0],
+  ];
+  const cols: Array<RGB | null> = [C.stoneMid, C.stoneLight];
+  if (right) {
+    prof.push([EL_HW_DECK, EL_PAR_H], [EL_HW_DECK - EL_PAR_T, EL_PAR_H], [EL_HW_DECK - EL_PAR_T, 0]);
+    cols.push(C.brick, C.stoneLight, C.brickDark);
+  }
+  cols.push(null); // deck top (ballast covers it)
+  if (left) {
+    prof.push([-EL_HW_DECK + EL_PAR_T, 0], [-EL_HW_DECK + EL_PAR_T, EL_PAR_H], [-EL_HW_DECK, EL_PAR_H], [-EL_HW_DECK, 0]);
+    cols.push(C.brickDark, C.stoneLight, C.brick, C.stoneLight);
+  } else {
+    prof.push([-EL_HW_DECK, 0]);
+    cols.push(C.stoneLight);
+  }
+  return { prof, cols };
+}
+
 /**
  * Brick arcade railway viaduct (ref4): three round arches per tile on slender brick piers
  * (one wide segmental arch where a street passes beneath), a stone cornice, brick parapets,
- * and a ballasted double-rail track on top.
+ * and a ballasted double-rail track on top. The deck follows the shared el-rail profile (elRailProfile.ts), so it
+ * climbs over higher ground in one smooth line, and turns on a curve at corners.
  */
 export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
   const { tiles, mesh } = ctx;
   const gGround = ctx.batches.ground;
   const gSolid = ctx.batches.solid;
   const gMetal = ctx.batches.metal;
-  const gEmis = ctx.batches.emissive;
 
-  const hasN = isElRailNeighbor(tiles[ty - 1]?.[tx]);
-  const hasS = isElRailNeighbor(tiles[ty + 1]?.[tx]);
-  const hasE = isElRailNeighbor(tiles[ty]?.[tx + 1]);
-  const hasW = isElRailNeighbor(tiles[ty]?.[tx - 1]);
+  const profile = elRailTileProfile(mesh, tiles, tx, ty);
+  const path = elRailRunPath(profile, tx, ty);
+  const { from, to, shape } = profile;
+  const beyond = (k: number): boolean => profile.arms[k] || isElRailNeighbor(tiles[ty + ARM_STEPS[k][1]]?.[tx + ARM_STEPS[k][0]]);
+  const hasPrev = beyond(from);
+  const hasNext = beyond(to);
+  const branches = shape === 'junction' ? [0, 1, 2, 3].filter((k) => k !== from && k !== to && profile.arms[k]) : [];
 
-  let isNS = true;
-  if ((hasE || hasW) && !(hasN || hasS)) isNS = false;
-  else if (!(hasN || hasS) && (t.elevatedDeck?.roadDir === 2 || t.elevatedDeck?.roadDir === 6)) isNS = false;
-
-  const cx = tx + 0.5;
-  const cz = ty + 0.5;
-  const groundY = groundHeightAt(mesh, tiles, cx, cz);
-  const deckY = Math.max(tileBaseY(t), groundY) + HIGHWAY_DECK_H;
-  const hasPrev = isNS ? hasN : hasW;
-  const hasNext = isNS ? hasS : hasE;
-
-  // Along-axis unit d, lateral normal n (matches buildDeckFrames convention n = (-dz, dx))
-  const dX = isNS ? 0 : 1;
-  const dZ = isNS ? 1 : 0;
-  const nX = -dZ;
-  const nZ = dX;
-  const ox0 = isNS ? cx : tx;
-  const oz0 = isNS ? ty : cz;
-  const W = (a: number, o: number, y: number): V3 => [ox0 + dX * a + nX * o, y, oz0 + dZ * a + nZ * o];
+  const W = (a: number, o: number, y: number): V3 => {
+    const q = path(a);
+    return [q.x - q.dz * o, y, q.z + q.dx * o];
+  };
+  const deckY = (a: number): number => path(a).y;
+  const deckBot = (a: number): number => deckY(a) - EL_D;
   const gyAt = (a: number): number => {
     const p = W(a, 0, 0);
     return groundHeightAt(mesh, tiles, p[0], p[2]) - 0.04;
   };
 
   // --- Deck slab with stone cornice + brick parapets -------------------------------------
-  const D = 0.075;
-  const hwD = 0.41;
-  const parH = 0.075;
-  const parT = 0.05;
-  const F = buildDeckFrames([W(0, 0, deckY), W(0.5, 0, deckY), W(1, 0, deckY)]);
-  const deckProf: Prof[] = [
-    [-hwD, -D],
-    [hwD, -D],
-    [hwD, 0],
-    [hwD, parH],
-    [hwD - parT, parH],
-    [hwD - parT, 0],
-    [-hwD + parT, 0],
-    [-hwD + parT, parH],
-    [-hwD, parH],
-    [-hwD, 0],
-  ];
-  emitProfile(gSolid, F, deckProf, [
-    C.stoneMid,
-    C.stoneLight,
-    C.brick,
-    C.stoneLight,
-    C.brickDark,
-    null,
-    C.brickDark,
-    C.stoneLight,
-    C.brick,
-    C.stoneLight,
-  ]);
-  emitProfileEdge(gGround, F, [hwD - parT, 0], [-hwD + parT, 0], C.ballast);
+  const steps = shape === 'corner' ? 8 : 4;
+  const pts: V3[] = [];
+  for (let i = 0; i <= steps; i++) pts.push(W(i / steps, 0, deckY(i / steps)));
+  const q0 = path(0);
+  const q1 = path(1);
+  const F = buildDeckFrames(pts, 0, 0.12, [q0.dx, q0.dz], [q1.dx, q1.dz]);
+  // The +offset side of the run faces (-dz, dx): no parapet across the mouth of a branch on that side.
+  const open = (side: number): boolean => branches.some((k) => (-q0.dz * ARM_STEPS[k][0] + q0.dx * ARM_STEPS[k][1]) * side > 0);
+  const deck = elRailDeckProfile(!open(-1), !open(1));
+  emitProfile(gSolid, F, deck.prof, deck.cols);
+  emitProfileEdge(gGround, F, [EL_HW_DECK - EL_PAR_T, 0], [-EL_HW_DECK + EL_PAR_T, 0], C.ballast);
   for (const atEnd of [false, true]) {
     if (atEnd ? hasNext : hasPrev) continue;
-    emitProfileCap(gSolid, F, [[-hwD, -D], [hwD, -D], [hwD, 0], [-hwD, 0]], atEnd, C.stoneMid);
-    emitProfileCap(gSolid, F, [[hwD - parT, 0], [hwD, 0], [hwD, parH], [hwD - parT, parH]], atEnd, C.brick);
-    emitProfileCap(gSolid, F, [[-hwD, 0], [-hwD + parT, 0], [-hwD + parT, parH], [-hwD, parH]], atEnd, C.brick);
+    emitProfileCap(gSolid, F, [[-EL_HW_DECK, -EL_D], [EL_HW_DECK, -EL_D], [EL_HW_DECK, 0], [-EL_HW_DECK, 0]], atEnd, C.stoneMid);
+    emitProfileCap(gSolid, F, [[EL_HW_DECK - EL_PAR_T, 0], [EL_HW_DECK, 0], [EL_HW_DECK, EL_PAR_H], [EL_HW_DECK - EL_PAR_T, EL_PAR_H]], atEnd, C.brick);
+    emitProfileCap(gSolid, F, [[-EL_HW_DECK, 0], [-EL_HW_DECK + EL_PAR_T, 0], [-EL_HW_DECK + EL_PAR_T, EL_PAR_H], [-EL_HW_DECK, EL_PAR_H]], atEnd, C.brick);
   }
 
   // --- AD9 double track: ballast shoulder, two tracks (closing to one at single-track ends), catenary -----------
-  emitProfile(
-    gSolid,
-    F,
-    [
-      [0.335, 0],
-      [0.3, 0.03],
-      [-0.3, 0.03],
-      [-0.335, 0],
-    ],
-    [C.ballast, C.ballastTop, C.ballast],
-    false
-  );
-  const rotY = Math.atan2(dZ, dX);
-  const fPrev = railEdgeFactor(tiles, tx, ty, isNS ? 0 : 3);
-  const fNext = railEdgeFactor(tiles, tx, ty, isNS ? 2 : 1);
-  const trackPts = [W(0, 0, deckY + 0.004), W(0.25, 0, deckY + 0.004), W(0.5, 0, deckY + 0.004), W(0.75, 0, deckY + 0.004), W(1, 0, deckY + 0.004)];
+  const shoulder: Prof[] = [
+    [0.335, 0],
+    [0.3, 0.03],
+    [-0.3, 0.03],
+    [-0.335, 0],
+  ];
+  emitProfile(gSolid, F, shoulder, [C.ballast, C.ballastTop, C.ballast], false);
+  const fPrev = railEdgeFactor(tiles, tx, ty, from as 0 | 1 | 2 | 3);
+  const fNext = railEdgeFactor(tiles, tx, ty, to as 0 | 1 | 2 | 3);
+  const trackPts = pts.map(([x, y, z]): V3 => [x, y + 0.004, z]);
   emitDoubleTrackAlong(ctx, trackPts, (u) => (u < 0.5 ? fPrev + (1 - fPrev) * (u / 0.5) : 1 + (fNext - 1) * ((u - 0.5) / 0.5)), true, false);
-  if ((tx + ty) % 2 === 1) {
-    const mp = W(0.5, 0, deckY);
-    emitCatenaryPortal(gMetal, mp, dX, dZ, hwD - parT * 0.5, deckY + parH, deckY + 0.004 + RAIL_HEAD_Y + RAIL_WIRE_H);
+  // Side branches of a junction: a half-length deck and track from the middle out to the edge
+  for (const k of branches) {
+    const [bx, bz] = ARM_STEPS[k];
+    const arm: V3[] = [0, 0.25, 0.5].map((r): V3 => [tx + 0.5 + bx * r, elRailBranchY(profile, k, r), ty + 0.5 + bz * r]);
+    const mouth: V3[] = [
+      [tx + 0.5 + bx * EL_HW_DECK, elRailBranchY(profile, k, EL_HW_DECK), ty + 0.5 + bz * EL_HW_DECK],
+      arm[2],
+    ];
+    const slab = elRailDeckProfile(true, true);
+    emitProfile(gSolid, buildDeckFrames(mouth), slab.prof, slab.cols);
+    const under = arm.map(([x, y, z]): V3 => [x, y - 0.003, z]);
+    emitProfile(gSolid, buildDeckFrames(under), shoulder, [C.ballast, C.ballastTop, C.ballast], false);
+    const fEdge = railEdgeFactor(tiles, tx, ty, k as 0 | 1 | 2 | 3);
+    emitDoubleTrackAlong(ctx, arm.map(([x, y, z]): V3 => [x, y + 0.002, z]), (u) => 1 + (fEdge - 1) * u, true, false);
+  }
+  if (!branches.length && (tx + ty) % 2 === 1) {
+    const m = path(0.5);
+    emitCatenaryPortal(gMetal, [m.x, m.y, m.z], m.dx, m.dz, EL_HW_DECK - EL_PAR_T * 0.5, m.y + EL_PAR_H, m.y + 0.004 + RAIL_HEAD_Y + RAIL_WIRE_H);
   }
 
   // --- Brick arcade underneath -------------------------------------------------------------
-  const deckBot = deckY - D;
-  const hwW = 0.335; // arcade wall half-width (cornice overhangs it)
-  const underRoad = t.structure === 'road' || t.structure === 'rail_track';
+  const cx = tx + 0.5;
+  const cz = ty + 0.5;
+  const groundY = groundHeightAt(mesh, tiles, cx, cz);
+  const lowBot = Math.min(deckBot(0), deckBot(0.5), deckBot(1));
+  const hwW = EL_HW_WALL;
+  // A street, track or channel running the same way as the viaduct passes between columns at the tile corners; one
+  // crossing underneath goes through a single wide arch; open ground gets the three-arch arcade.
+  const family = elRailUnderFamily(t);
+  if (family && [from, to].some((k) => elRailUnderFamily(tiles[ty + ARM_STEPS[k][1]]?.[tx + ARM_STEPS[k][0]]) === family)) {
+    for (const a of [0.045, 0.955]) {
+      const q = path(a);
+      const rotY = Math.atan2(q.dz, q.dx);
+      for (const s of [-1, 1]) {
+        const foot = W(a, s * EL_COLUMN_OFFSET, 0);
+        const gy = groundHeightAt(mesh, tiles, foot[0], foot[2]) - 0.04;
+        gSolid.box(foot[0], gy, foot[2], 0.075, deckBot(a) - gy, 0.07, C.brick, { rotY, noBottom: true });
+      }
+      const beam = W(a, 0, deckBot(a) - 0.05);
+      gSolid.box(beam[0], beam[1], beam[2], 0.075, 0.05, EL_COLUMN_OFFSET * 2 + 0.07, C.stoneMid, { rotY });
+    }
+    emitElRailLantern(ctx, tx, ty, branches.length > 0, W, deckY(0.5));
+    return;
+  }
+  const underRoad = family !== null;
   const n = underRoad ? 1 : 3;
   const pt = n === 3 ? 0.08 : 0.12;
   const halfSpan = (1 / n - pt) * 0.5;
   const crownGap = 0.045;
-  const rise = Math.max(0.06, Math.min(halfSpan, deckBot - crownGap - (groundY + (n === 3 ? 0.2 : 0.16))));
-  const springY = deckBot - crownGap - rise;
+  const rise = Math.max(0.06, Math.min(halfSpan, lowBot - crownGap - (groundY + (n === 3 ? 0.2 : 0.16))));
+  const springY = lowBot - crownGap - rise;
   const segs = n === 3 ? 6 : 8;
   const ringW = n === 3 ? 0.028 : 0.04;
+  const normal = (a: number, s: number): V3 => {
+    const q = path(a);
+    return [-q.dz * s, 0, q.dx * s];
+  };
+  const along = (a: number, s: number): V3 => {
+    const q = path(a);
+    return [q.dx * s, 0, q.dz * s];
+  };
 
   // Piers (outer faces both sides), including half-piers at tile ends
   for (let k = 0; k <= n; k++) {
@@ -1084,13 +1174,15 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
     const g1 = gyAt(a1);
     for (const s of [-1, 1]) {
       const o = s * hwW;
-      orientedQuad(gSolid, W(a0, o, g0), W(a1, o, g1), W(a1, o, deckBot), W(a0, o, deckBot), C.brick, [nX * s, 0, nZ * s]);
+      orientedQuad(gSolid, W(a0, o, g0), W(a1, o, g1), W(a1, o, deckBot(a1)), W(a0, o, deckBot(a0)), C.brick, normal((a0 + a1) * 0.5, s));
     }
     // Stone impost blocks at the springing line
     const impA0 = Math.max(0, k / n - pt / 2 - 0.012);
     const impA1 = Math.min(1, k / n + pt / 2 + 0.012);
-    const ic = W((impA0 + impA1) * 0.5, 0, springY - 0.018);
-    gSolid.box(ic[0], ic[1], ic[2], impA1 - impA0, 0.026, hwW * 2 + 0.02, C.stoneLight, { rotY, noBottom: true });
+    const mid = (impA0 + impA1) * 0.5;
+    const ic = W(mid, 0, springY - 0.018);
+    const q = path(mid);
+    gSolid.box(ic[0], ic[1], ic[2], impA1 - impA0, 0.026, hwW * 2 + 0.02, C.stoneLight, { rotY: Math.atan2(q.dz, q.dx), noBottom: true });
   }
   // Tile-end faces when the viaduct terminates
   for (const [a, has, sg] of [
@@ -1099,7 +1191,7 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
   ] as const) {
     if (has) continue;
     const gy = gyAt(a);
-    orientedQuad(gSolid, W(a, -hwW, gy), W(a, hwW, gy), W(a, hwW, deckBot), W(a, -hwW, deckBot), C.brickDark, [dX * sg, 0, dZ * sg]);
+    orientedQuad(gSolid, W(a, -hwW, gy), W(a, hwW, gy), W(a, hwW, deckBot(a)), W(a, -hwW, deckBot(a)), C.brickDark, along(a, sg));
   }
 
   for (let k = 0; k < n; k++) {
@@ -1116,21 +1208,22 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
     // Jambs (pier faces inside the opening) from ground to springing
     const gL = gyAt(aL);
     const gR = gyAt(aR);
-    orientedQuad(gSolid, W(aL, -hwW, gL), W(aL, hwW, gL), W(aL, hwW, springY), W(aL, -hwW, springY), C.brickDark, [dX, 0, dZ]);
-    orientedQuad(gSolid, W(aR, -hwW, gR), W(aR, hwW, gR), W(aR, hwW, springY), W(aR, -hwW, springY), C.brickDark, [-dX, 0, -dZ]);
+    orientedQuad(gSolid, W(aL, -hwW, gL), W(aL, hwW, gL), W(aL, hwW, springY), W(aL, -hwW, springY), C.brickDark, along(aL, 1));
+    orientedQuad(gSolid, W(aR, -hwW, gR), W(aR, hwW, gR), W(aR, hwW, springY), W(aR, -hwW, springY), C.brickDark, along(aR, -1));
     for (let j = 0; j < segs; j++) {
       const [a0, y0] = arch[j];
       const [a1, y1] = arch[j + 1];
       // Intrados (vault soffit), facing the arch centre
       const midA = (a0 + a1) * 0.5;
       const midY = (y0 + y1) * 0.5;
-      const hint: V3 = [dX * (ac - midA), springY - midY, dZ * (ac - midA)];
+      const dir = path(midA);
+      const hint: V3 = [dir.dx * (ac - midA), springY - midY, dir.dz * (ac - midA)];
       orientedQuad(gSolid, W(a0, -hwW, y0), W(a1, -hwW, y1), W(a1, hwW, y1), W(a0, hwW, y0), C.archSoffit, hint);
       for (const s of [-1, 1]) {
         const o = s * hwW;
-        const nh: V3 = [nX * s, 0, nZ * s];
+        const nh = normal(midA, s);
         // Spandrel wall above the arch
-        orientedQuad(gSolid, W(a0, o, y0), W(a1, o, y1), W(a1, o, deckBot), W(a0, o, deckBot), C.brick, nh);
+        orientedQuad(gSolid, W(a0, o, y0), W(a1, o, y1), W(a1, o, deckBot(a1)), W(a0, o, deckBot(a0)), C.brick, nh);
         // Lighter voussoir ring proud of the wall face
         const [r0a, r0y] = ring[j];
         const [r1a, r1y] = ring[j + 1];
@@ -1140,13 +1233,16 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
     }
   }
 
-  // Warm viaduct lanterns every 2 tiles (ref4_night_station.jpg)
-  if ((tx + ty) % 2 === 0) {
-    const side = (tx + ty) % 4 === 0 ? hwD - parT * 0.5 : -(hwD - parT * 0.5);
-    const lp = W(0.5, side, deckY + parH);
-    gMetal.cylinder(lp[0], lp[1], lp[2], 0.011, 0.17, C.pole, 5);
-    gEmis.box(lp[0], lp[1] + 0.17, lp[2], 0.036, 0.036, 0.036, C.warmLamp, { e: 1.0 });
-  }
+  emitElRailLantern(ctx, tx, ty, branches.length > 0, W, deckY(0.5));
+}
+
+/** Warm viaduct lanterns every 2 tiles (ref4_night_station.jpg). */
+function emitElRailLantern(ctx: ChunkBuildContext, tx: number, ty: number, junction: boolean, W: (a: number, o: number, y: number) => V3, midY: number): void {
+  if (junction || (tx + ty) % 2 !== 0) return;
+  const side = (tx + ty) % 4 === 0 ? EL_HW_DECK - EL_PAR_T * 0.5 : -(EL_HW_DECK - EL_PAR_T * 0.5);
+  const lp = W(0.5, side, midY + EL_PAR_H);
+  ctx.batches.metal.cylinder(lp[0], lp[1], lp[2], 0.011, 0.17, C.pole, 5);
+  ctx.batches.emissive.box(lp[0], lp[1] + 0.17, lp[2], 0.036, 0.036, 0.036, C.warmLamp, { e: 1.0 });
 }
 
 /**

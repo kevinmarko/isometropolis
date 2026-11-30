@@ -292,7 +292,8 @@ import {
   TRANSIT_SCHEDULE_ORDER,
 } from './transitEconomics.ts';
 import { GRID_PRIORITY_DEFS, isValidGridPriorityMode } from './gridCrises.ts';
-import { isPlayerElRail, touchesElRail } from './elRailRamps.ts';
+import { isElRailRaisedEnd, touchesElRail } from './elRailRamps.ts';
+import { planElRailDrag } from './elRailPlacement.ts';
 import {
   ActiveScenarioState,
   AdvisorPetition,
@@ -3452,6 +3453,7 @@ export class WorldState implements WorldContext {
     if (t.terrain === 'lava' || t.elevation <= 0 || t.elevation > 3) return false;
     const chosen = this.getChosenCiv();
     if (t.ownerCivId !== null && t.ownerCivId !== chosen.id && t.structure !== 'none') return false;
+    if (t.structure === 'none' && t.elevatedDeck?.kind === 'el_rail') return false; // growth would pierce the viaduct
     if (t.structure === 'none' || t.structure === 'ruins') return true;
     if (t.structure === 'aqueduct' && isWaterPipeEra(chosen.era)) return true;
     if (!ZONE_REDEVELOPABLE_STRUCTURES.has(t.structure)) return false;
@@ -3819,44 +3821,56 @@ export class WorldState implements WorldContext {
       return cap;
     };
 
-    if (tool === 'civ_highway' || tool === 'civ_el_rail') {
+    if (tool === 'civ_el_rail') {
+      const minEra = getToolMinEra('civ_el_rail');
+      if (!this.infiniteMana && chosen.era < minEra) return emptyDetails(`Requires ${ERA_DEFS[minEra].name}`);
+      const plan = planElRailDrag(this.tiles, coords, chosen.id);
+      if (plan.blocked) return emptyDetails(`Blocked: ${plan.blocked.reason}`);
+      const n = plan.build.length;
+      const cost = this.infiniteMana ? { wood: 0, stone: 0, gold: 0 } : plan.cost;
+      const afford = chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold;
+      return {
+        totalFaith: 0,
+        woodCost: cost.wood,
+        stoneCost: cost.stone,
+        goldCost: cost.gold,
+        housingDelta: 0,
+        jobsDelta: 0,
+        validTiles: afford ? n : 0,
+        label: n === 0 ? 'Nothing to build' : afford ? `${n} Elevated Rail` : `Can't afford ${n} Elevated Rail`,
+      };
+    }
+
+    if (tool === 'civ_highway') {
       const needEra = 2;
       const minOk = this.infiniteMana || chosen.era >= needEra;
       if (!minOk) return emptyDetails(`Requires Age ${needEra}`, 0, 0);
       let validCount = 0;
-      if (tool === 'civ_highway') {
-        for (let i = 0; i < coords.length; i++) {
-          const c = coords[i];
-          const next = coords[i + 1];
-          const prev = coords[i - 1];
-          const dir = next
-            ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
-            : prev
-              ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
-              : 2;
-          const pOff = partnerOffsetFor(dir);
-          const tA = this.tiles[c.y]?.[c.x];
-          const tB = this.tiles[c.y + pOff.y]?.[c.x + pOff.x];
-          if (canStampElevatedDeckTile(tA, chosen.id) || canStampElevatedDeckTile(tB, chosen.id)) {
-            validCount++;
-          }
+      for (let i = 0; i < coords.length; i++) {
+        const c = coords[i];
+        const next = coords[i + 1];
+        const prev = coords[i - 1];
+        const dir = next
+          ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
+          : prev
+            ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
+            : 2;
+        const pOff = partnerOffsetFor(dir);
+        const tA = this.tiles[c.y]?.[c.x];
+        const tB = this.tiles[c.y + pOff.y]?.[c.x + pOff.x];
+        if (canStampElevatedDeckTile(tA, chosen.id) || canStampElevatedDeckTile(tB, chosen.id)) {
+          validCount++;
         }
-      } else {
-        validCount = coords.filter((c) => {
-          const t = this.tiles[c.y]?.[c.x];
-          return canStampElevatedDeckTile(t, chosen.id) && !isPlayerElRail(t, this.tiles);
-        }).length;
       }
-      const costPer = tool === 'civ_highway' ? { w: 4, s: 10, g: 10 } : { w: 3, s: 6, g: 4 };
       return {
         totalFaith: 0,
-        woodCost: this.infiniteMana ? 0 : validCount * costPer.w,
-        stoneCost: this.infiniteMana ? 0 : validCount * costPer.s,
-        goldCost: this.infiniteMana ? 0 : validCount * costPer.g,
+        woodCost: this.infiniteMana ? 0 : validCount * 4,
+        stoneCost: this.infiniteMana ? 0 : validCount * 10,
+        goldCost: this.infiniteMana ? 0 : validCount * 10,
         housingDelta: 0,
         jobsDelta: 0,
         validTiles: validCount,
-        label: validCount > 0 ? `${validCount} ${tool === 'civ_highway' ? 'El-Highway' : 'El-Rail'}` : 'Blocked',
+        label: validCount > 0 ? `${validCount} El-Highway` : 'Blocked',
       };
     }
 
@@ -5325,6 +5339,65 @@ export class WorldState implements WorldContext {
     return outcome;
   }
 
+  /** The Elevated Rail decree: one viaduct line along the drag, all or nothing (sim/elRailPlacement.ts). */
+  private applyElRail(coords: Coord[], chosen: Civilization): ToolApplyOutcome {
+    const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
+    const minEra = getToolMinEra('civ_el_rail');
+    if (!this.infiniteMana && chosen.era < minEra) {
+      return fail(`Elevated Rail requires ${ERA_DEFS[minEra].name} or later.`);
+    }
+    const plan = planElRailDrag(this.tiles, coords, chosen.id);
+    if (plan.blocked) {
+      const { x, y, reason } = plan.blocked;
+      return fail(`No Elevated Rail built: ${reason} at (${x}, ${y}).`);
+    }
+    if (plan.build.length === 0) {
+      return fail(plan.stops > 0 ? 'Nothing to build: drag Elevated Rail beyond the station.' : 'Elevated Rail is already built here.');
+    }
+    if (!this.infiniteMana) {
+      const { wood, stone, gold } = plan.cost;
+      if (chosen.wood < wood || chosen.stone < stone || chosen.gold < gold) {
+        const n = plan.build.length;
+        return fail(`${chosen.name} needs ${wood}🪵 ${stone}🪨 ${gold}🪙 for ${n} tile${n === 1 ? '' : 's'} of Elevated Rail.`);
+      }
+      chosen.wood -= wood;
+      chosen.stone -= stone;
+      chosen.gold -= gold;
+    }
+    for (const i of plan.build) {
+      const c = coords[i];
+      const t = this.tiles[c.y][c.x];
+      const next = coords[i + 1];
+      const prev = coords[i - 1];
+      const dir = next
+        ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
+        : prev
+          ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
+          : 2;
+      t.elevatedDeck = { kind: 'el_rail', roadDir: dir };
+      if (t.structure === 'none') {
+        // Nothing may grow up through the viaduct: the lot underneath loses its zoning and any trees.
+        t.zone = 'none';
+        t.zoneDensity = 1;
+        if (t.terrain === 'forest') {
+          t.terrain = 'grass';
+          t.resourceNode = 'none';
+          t.resourceAmount = 0;
+        }
+      }
+      if (t.ownerCivId === null && t.elevation > 0) t.ownerCivId = chosen.id;
+      this.markTileDirty(t.x, t.y);
+    }
+    recalculateTerritories(this);
+    evaluateCitySystems(this);
+    const outcome: ToolApplyOutcome = { appliedCount: plan.build.length, faithSpent: 0, sound: 'place' };
+    const raised = [coords[0], coords[coords.length - 1]].find((c) => isElRailRaisedEnd(this.tiles, c.x, c.y));
+    if (raised) {
+      outcome.reason = `Elevated Rail built. The end at (${raised.x}, ${raised.y}) stays raised: to bring it down, run it on to open ground (3+ tiles) or straight onto Rail Track.`;
+    }
+    return outcome;
+  }
+
   private applyToolInner(tool: ToolId, coords: Coord[]): ToolApplyOutcome {
     const def = TOOL_DEFS[tool];
     const center = coords[coords.length - 1];
@@ -6018,45 +6091,7 @@ export class WorldState implements WorldContext {
       }
 
       if (tool === 'civ_el_rail') {
-        if (!this.infiniteMana && chosen.era < getToolMinEra('civ_el_rail')) {
-          return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Elevated Rail requires Age II: Kingdoms or later.' };
-        }
-        let laid = 0;
-        for (let i = 0; i < coords.length; i++) {
-          const c = coords[i];
-          const t = this.tiles[c.y]?.[c.x];
-          // A viaduct tile is already built (a ramp on it levels out once the deck runs past it); a ramp the
-          // fix-up laid over ground track is track underneath, so the viaduct is built over it.
-          if (!canStampElevatedDeckTile(t, chosen.id) || isPlayerElRail(t, this.tiles)) continue;
-          if (!this.infiniteMana) {
-            if (chosen.wood < def.woodCost || chosen.stone < def.stoneCost || chosen.gold < def.goldCost) break;
-            chosen.wood -= def.woodCost;
-            chosen.stone -= def.stoneCost;
-            chosen.gold -= def.goldCost;
-          }
-          const next = coords[i + 1];
-          const prev = coords[i - 1];
-          const dir = next
-            ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
-            : prev
-              ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
-              : 2;
-          t!.elevatedDeck = { kind: 'el_rail', roadDir: dir };
-          if (t!.terrain === 'forest' && t!.structure === 'none') {
-            t!.terrain = 'grass';
-            t!.resourceNode = 'none';
-            t!.resourceAmount = 0;
-          }
-          if (t!.ownerCivId === null && t!.elevation > 0) t!.ownerCivId = chosen.id;
-          this.markTileDirty(t!.x, t!.y);
-          laid++;
-        }
-        if (laid > 0) {
-          recalculateTerritories(this);
-          evaluateCitySystems(this);
-          return { appliedCount: laid, faithSpent: 0, sound: 'place' };
-        }
-        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Elevated Rail blocked or insufficient resources.' };
+        return this.applyElRail(coords, chosen);
       }
 
       if (tool === 'civ_highway') {
@@ -6720,6 +6755,7 @@ export class WorldState implements WorldContext {
               if (
                 zt.structure === 'none' &&
                 zt.zone === 'none' &&
+                zt.elevatedDeck?.kind !== 'el_rail' &&
                 zt.elevation >= 1 &&
                 zt.elevation <= 2 &&
                 zt.terrain !== 'lava' &&

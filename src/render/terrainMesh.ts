@@ -4,6 +4,7 @@ import {
   StructureType,
   Tile,
 } from '../types.ts';
+import { RailGrader, railGradeTileKey } from './railGrade.ts';
 
 export interface ViewTileCorners {
   hN: number;
@@ -35,6 +36,9 @@ export const GEO_BLOCKS = Math.ceil(MAP_SIZE / (1 << GEO_BLOCK_SHIFT));
 const GEO_EDIT_RADIUS = 4;
 /** Shore field reach (SDF radius 7 + 2 blur passes = 9 tiles, same as SHORE_HALO) plus the bilinear tap and a spare. */
 const GEO_WATER_RADIUS = 12;
+/** Chunk size of the 3D renderer (render3d/coords3d.ts CHUNK) and the vertex reach of a chunk build past its edge. */
+const CHUNK_TILES = 16;
+const CHUNK_VERTEX_REACH = 3;
 
 export class TerrainMeshCache {
   public readonly size = MAP_SIZE;
@@ -48,6 +52,17 @@ export class TerrainMeshCache {
   private readonly bfsQy = new Int16Array(MAP_SIZE * MAP_SIZE);
   private readonly tileGeoKey = new Int32Array(MAP_SIZE * MAP_SIZE);
   private readonly tileWaterKey = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  /** Per-tile rail grading inputs (railGrade.ts railGradeTileKey). */
+  private readonly tileRailKey = new Int32Array(MAP_SIZE * MAP_SIZE);
+  /** Ground-rail grading of the corridor vertices (railGrade.ts). */
+  private readonly railGrader = new RailGrader();
+  /** vertexH of the previous build, and its grading offsets (graded - natural), to find far-reaching grade changes. */
+  private readonly prevVertexH = new Float32Array((MAP_SIZE + 1) * (MAP_SIZE + 1));
+  private readonly gradeOffset = new Float32Array((MAP_SIZE + 1) * (MAP_SIZE + 1));
+  private readonly naturalScratch = new Float32Array((MAP_SIZE + 1) * (MAP_SIZE + 1));
+  private hadGrade = false;
+  /** Render chunks (cy * chunksPerSide + cx) whose vertices the rail grading moved; see takeGradeDirtyChunks. */
+  private readonly gradeDirtyChunks = new Set<number>();
   private waterDirty = true;
   public builtVersion = -1;
   /**
@@ -63,8 +78,7 @@ export class TerrainMeshCache {
   public readonly blockStamp = new Uint32Array(GEO_BLOCKS * GEO_BLOCKS);
 
   /** Stamp the blocks overlapping tiles [x-r, x+r] x [y-r, y+r] with the geoVersion this rebuild will produce. */
-  private markGeoDirty(x: number, y: number, r: number): void {
-    const stamp = this.geoVersion + 1;
+  private markGeoDirty(x: number, y: number, r: number, stamp = this.geoVersion + 1): void {
     const bx0 = Math.max(0, (x - r) >> GEO_BLOCK_SHIFT);
     const bx1 = Math.min(GEO_BLOCKS - 1, (x + r) >> GEO_BLOCK_SHIFT);
     const by0 = Math.max(0, (y - r) >> GEO_BLOCK_SHIFT);
@@ -115,6 +129,12 @@ export class TerrainMeshCache {
           geoChanged = true;
           if (!isInitial) this.markGeoDirty(x, y, GEO_EDIT_RADIUS);
         }
+        const rKey = railGradeTileKey(t);
+        if (rKey !== this.tileRailKey[idx]) {
+          this.tileRailKey[idx] = rKey;
+          geoChanged = true;
+          if (!isInitial) this.markGeoDirty(x, y, GEO_EDIT_RADIUS);
+        }
         if (wKey !== this.tileWaterKey[idx]) {
           this.tileWaterKey[idx] = wKey;
           waterChanged = true;
@@ -131,6 +151,7 @@ export class TerrainMeshCache {
     this.geoVersion++;
 
     // 2. Derive continuous vertex heightfield (129x129)
+    this.prevVertexH.set(this.vertexH);
     for (let vy = 0; vy <= N; vy++) {
       for (let vx = 0; vx <= N; vx++) {
         let sum = 0;
@@ -182,6 +203,7 @@ export class TerrainMeshCache {
         this.vertexH[vy * S + vx] = h;
       }
     }
+    this.applyRailGrade(tiles, isInitial);
 
     if (!waterChanged) return;
     this.waterDirty = false;
@@ -254,6 +276,54 @@ export class TerrainMeshCache {
         this.vertexDepth[vy * S + vx] = touchesLand ? Math.min(0.4, dCnt > 0 ? dSum / dCnt : 0) : dCnt > 0 ? dSum / dCnt : 3;
       }
     }
+  }
+
+  /**
+   * 2b. Grade the ground rail corridor (railGrade.ts). A rail edit moves heights along the line, further than the
+   * per-tile edit radius: every vertex whose graded height changed stamps its own neighbourhood, and the render
+   * chunks reading it are queued for takeGradeDirtyChunks (their tile signatures do not see the change).
+   */
+  private applyRailGrade(tiles: Tile[][], isInitial: boolean): void {
+    const S = this.stride;
+    const N = this.size;
+    const vh = this.vertexH;
+    const off = this.gradeOffset;
+    const nat = this.naturalScratch;
+    nat.set(vh);
+    const has = this.railGrader.apply(tiles, vh, this.isPad);
+    if (!has && !this.hadGrade) return; // no rail now or before: every offset is 0
+    this.hadGrade = has;
+    const chunksPerSide = Math.ceil(N / CHUNK_TILES);
+    for (let vy = 0; vy <= N; vy++) {
+      for (let vx = 0; vx <= N; vx++) {
+        const v = vy * S + vx;
+        const newOff = vh[v] - nat[v];
+        const oldOff = off[v];
+        off[v] = newOff;
+        if (isInitial) continue;
+        if (vh[v] === this.prevVertexH[v]) continue;
+        if (newOff === 0 && oldOff === 0) continue; // natural change: the tile edit's own radius covers it
+        // geoVersion was already bumped for this rebuild
+        this.markGeoDirty(vx, vy, GEO_EDIT_RADIUS, this.geoVersion);
+        const cx0 = Math.max(0, Math.floor((vx - CHUNK_VERTEX_REACH) / CHUNK_TILES));
+        const cx1 = Math.min(chunksPerSide - 1, Math.floor((vx + CHUNK_VERTEX_REACH) / CHUNK_TILES));
+        const cy0 = Math.max(0, Math.floor((vy - CHUNK_VERTEX_REACH) / CHUNK_TILES));
+        const cy1 = Math.min(chunksPerSide - 1, Math.floor((vy + CHUNK_VERTEX_REACH) / CHUNK_TILES));
+        for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) this.gradeDirtyChunks.add(cy * chunksPerSide + cx);
+      }
+    }
+  }
+
+  /**
+   * Returns and clears the render chunks (cy * CHUNKS_PER_SIDE + cx) whose terrain vertices the rail grading moved
+   * since the last call. The renderer force-rebuilds them: a rail edit can regrade ground well outside the edited
+   * tiles' chunk, which the chunk tile signatures cannot see.
+   */
+  public takeGradeDirtyChunks(): number[] {
+    if (this.gradeDirtyChunks.size === 0) return [];
+    const out = [...this.gradeDirtyChunks];
+    this.gradeDirtyChunks.clear();
+    return out;
   }
 
   public getViewWaterDepthCorners(

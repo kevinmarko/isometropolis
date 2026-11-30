@@ -54,6 +54,7 @@ import { REFLECT_RADIUS, tileReflectSpec } from './water/shoreReflect.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfaceRoadYAt } from './roads/splines.ts';
 import { OVERPASS_INFLUENCE_RADIUS, isOverpassTile, overpassLift } from './roads/overpassGeometry.ts';
+import { EL_RAIL_PROFILE_RADIUS } from './roads/elRailProfile.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
 import { NEIGHBOURHOOD_HALO, neighbourhoodSig } from './buildings/neighbourhoodSig.ts';
 import { landfillFillBucket } from './buildings/utilityPlants.ts';
@@ -221,6 +222,42 @@ export function overpassHaloTiles(tiles: Tile[][], xs: number, xe: number, ys: n
   return out;
 }
 
+/**
+ * Tiles outside the window [xs, xe) x [ys, ye) that a chunk's el-rail decks read. A deck's height follows the ground
+ * up to EL_RAIL_PROFILE_RADIUS tiles along the viaduct, and a ramp reads the deck up to two tiles further, so the
+ * chunk must redraw when any of those change. Returned each once.
+ */
+export function elRailHaloTiles(tiles: Tile[][], xs: number, xe: number, ys: number, ye: number): Array<{ x: number; y: number }> {
+  const out: Array<{ x: number; y: number }> = [];
+  let seen: Set<number> | null = null;
+  const R = EL_RAIL_PROFILE_RADIUS + 2;
+  for (let y = ys; y < ye; y++) {
+    const row = tiles[y];
+    for (let x = xs; x < xe; x++) {
+      if (row[x].elevatedDeck?.kind !== 'el_rail') continue;
+      seen ??= new Set<number>();
+      for (let yy = Math.max(0, y - R); yy <= Math.min(MAP_SIZE - 1, y + R); yy++) {
+        const reach = R - Math.abs(yy - y);
+        for (let xx = Math.max(0, x - reach); xx <= Math.min(MAP_SIZE - 1, x + reach); xx++) {
+          if (xx >= xs && xx < xe && yy >= ys && yy < ye) continue;
+          const k = yy * MAP_SIZE + xx;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          out.push({ x: xx, y: yy });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** The parts of a tile the el-rail profile reads: its height, water, and the viaduct standing on it. */
+function elRailProfileSig(t: Tile): number {
+  const d = t.elevatedDeck?.kind === 'el_rail' ? t.elevatedDeck : undefined;
+  const deck = d ? 1 + (d.isRamp ? 1 + ((d.rampConnectDir ?? 0) << 2) + ((d.rampStep ?? 0) << 6) + ((d.rampLen ?? 0) << 8) : 0) : 0;
+  return (t.elevation & 0xf) | (isWaterTile(t) ? 16 : 0) | (deck << 5);
+}
+
 const SIG_NON_PAD_STRUCTURES = new Set<string>([
   'none',
   'road',
@@ -352,6 +389,7 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
   }
   // Expressway overpasses read tiles further out than the halo (approach tiles and what joins them): fold those
   for (const p of overpassHaloTiles(tiles, xs, xe, ys, ye)) h = (Math.imul(h, 16777619) ^ tileSig(tiles[p.y][p.x])) | 0;
+  for (const p of elRailHaloTiles(tiles, xs, xe, ys, ye)) h = (Math.imul(h, 16777619) ^ elRailProfileSig(tiles[p.y][p.x])) | 0;
   // 2x2 elevated highway elbows (find2x2CornerBlock) and paired highway cross-street checks read up to 2 tiles past
   // the chunk edge when an elevated highway approaches a seam.
   if (hasSeamHighway) {
@@ -2765,6 +2803,8 @@ void main() {
     // Scenic streams re-traced during an earlier chunk build: rebuild every other chunk whose share changed.
     // (After invalidateAll every chunk rebuilds anyway; draining still clears the list.)
     for (const idx of takeStreamDirtyChunks()) this.forceChunkRebuild(idx);
+    // Ground rail grading (render/railGrade.ts) moved terrain vertices outside the edited tiles' chunks.
+    for (const idx of mesh.takeGradeDirtyChunks()) this.forceChunkRebuild(idx);
 
     const allBuilt = this.chunks.every((c) => c.built);
     let rebuilt = 0;
