@@ -214,6 +214,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
       avgCommuteMin: 9,
       modeSplitPct: {
         walk: 15,
+        bike: 0,
         car: 25,
         highway: 5,
         park_and_ride: 10,
@@ -306,6 +307,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
       avgCommuteMin: 28,
       modeSplitPct: {
         walk: 10,
+        bike: 0,
         car: 85,
         highway: 5,
         park_and_ride: 0,

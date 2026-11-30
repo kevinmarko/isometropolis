@@ -88,7 +88,7 @@ function carriagewaySigns(w: WorldState, axis: 'NS' | 'EW', lane: number): numbe
   const mesh = new TerrainMeshCache();
   mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion);
   const tm = new TrafficManager();
-  const emitter: DynamicEmitter = { emitVehicle() {}, emitWake() {}, emitTrailFromPoints() {} };
+  const emitter: DynamicEmitter = { emitVehicle() {}, emitWake() {}, emitTrailFromPoints() {}, emitLight() {} };
   tm.update(w, mesh, 0.05, 0, 0, OX + 2, OY + 2, 1000, emitter);
   const streams = (
     tm as unknown as {

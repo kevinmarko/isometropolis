@@ -27,6 +27,7 @@ import {
   buildTrafficGeometry,
   isOverlayRoadTile,
   landValueColor,
+  needsTransit,
   pollutionColor,
   tintValue,
   trafficColor,
@@ -264,11 +265,11 @@ describe('ux-tooling: 3D data overlay colour mapping', () => {
     expect(tintValue(undefined, 'pollution')).toBeNaN();
   });
 
-  it('road detection covers bridges and highway decks but not buried tunnels', () => {
+  it('road detection covers bridges, highway decks and tunnel cells (drawn dimmer)', () => {
     expect(isOverlayRoadTile({ structure: 'road' } as Tile)).toBe(true);
     expect(isOverlayRoadTile({ structure: 'bridge' } as Tile)).toBe(true);
     expect(isOverlayRoadTile({ structure: 'none', elevatedDeck: { kind: 'highway' } } as unknown as Tile)).toBe(true);
-    expect(isOverlayRoadTile({ structure: 'road', isTunnel: true } as Tile)).toBe(false);
+    expect(isOverlayRoadTile({ structure: 'road', isTunnel: true } as Tile)).toBe(true);
     expect(isOverlayRoadTile({ structure: 'villa' } as unknown as Tile)).toBe(false);
   });
 });
@@ -278,6 +279,7 @@ describe('ux-tooling: 3D data overlays are a separate layer', () => {
   for (let x = 100; x < 110; x++) {
     tiles[120][x].structure = 'road';
     tiles[120][x].trafficLoad = (x - 100) * 10;
+    tiles[120][x].transitCoverage = 50; // served by transit: no "needs transit" stripes here
   }
   tiles[125][105].pollution = 60;
   const mesh = new TerrainMeshCache();
@@ -293,6 +295,42 @@ describe('ux-tooling: 3D data overlays are a separate layer', () => {
     const last = Array.from(g.colors.slice(g.colors.length - 4, g.colors.length - 1));
     expect(first[1]).toBeGreaterThan(first[0]);
     expect(last[0]).toBeGreaterThan(last[1]);
+  });
+
+  it('stripes jammed streets with no transit nearby, and only those', () => {
+    const t2 = flatTiles(1);
+    const road = (x: number, y: number, load: number, cov: number, style?: Tile['roadStyle']) => {
+      const t = t2[y][x];
+      t.structure = 'road';
+      t.trafficLoad = load;
+      t.transitCoverage = cov;
+      if (style) t.roadStyle = style;
+    };
+    road(100, 120, 95, 0); // jammed, unserved: stripes
+    road(101, 120, 95, 80); // jammed but served
+    road(102, 120, 20, 0); // free-flowing
+    road(110, 130, 95, 0, 'highway'); // highways never get transit stripes
+    const m2 = new TerrainMeshCache();
+    m2.rebuildIfNeeded(t2, 1);
+    const g = buildTrafficGeometry(t2, m2);
+    expect(g.tileCount).toBe(4);
+    expect(g.indices.length).toBeGreaterThan(4 * 6);
+    // Every stripe vertex is white and lies on the one unserved tile, just above its heat quad
+    let stripeVerts = 0;
+    for (let v = 0; v < g.colors.length / 4; v++) {
+      if (g.colors[v * 4] === 1 && g.colors[v * 4 + 1] === 1 && g.colors[v * 4 + 2] === 1) {
+        stripeVerts++;
+        expect(g.positions[v * 3]).toBeGreaterThanOrEqual(100);
+        expect(g.positions[v * 3]).toBeLessThanOrEqual(101);
+        expect(g.positions[v * 3 + 2]).toBeGreaterThanOrEqual(120);
+        expect(g.positions[v * 3 + 2]).toBeLessThanOrEqual(121);
+      }
+    }
+    expect(stripeVerts).toBeGreaterThanOrEqual(9);
+    expect(needsTransit(t2[120][100])).toBe(true);
+    expect(needsTransit(t2[120][101])).toBe(false);
+    expect(needsTransit(t2[120][102])).toBe(false);
+    expect(needsTransit(t2[130][110])).toBe(false);
   });
 
   it('pollution tint skips clean land and stays inside the view window', () => {

@@ -1,4 +1,12 @@
-import { computeServiceCapacity, buildServiceStations, getStationLoad, tileHousingCapacity, type HousingEntry } from './serviceCapacity.ts';
+import {
+  addFarEducation,
+  buildServiceStations,
+  computeServiceCapacity,
+  getServiceLandValueDebtGrid,
+  getStationLoad,
+  tileHousingCapacity,
+  type HousingEntry,
+} from './serviceCapacity.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
 import {
@@ -17,7 +25,9 @@ import {
   isMultiTile,
   isMultiTilePrimary,
   getStructureServiceRadius,
+  CONGESTED_TRAFFIC_LOAD,
 } from './constants.ts';
+import { roadSpec, STREET_CAPACITY, STREET_LOAD_CAP } from './roadSpec.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import {
   computeSeaportExportReport,
@@ -36,7 +46,7 @@ import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
 import { evaluateUtilityPeakCrises, powerPlantCapacityMw } from './gridCrises.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
-import { getDistrictStreetReliefMult } from './transitEconomics.ts';
+import { autoFleetSize, getDistrictStreetReliefMult } from './transitEconomics.ts';
 import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
 import { evaluateHazardResilience } from './disasters.ts';
 import { computeSplitTaxGoldPerTick } from './macroFinance.ts';
@@ -370,6 +380,15 @@ function getStampKernel(radius: number): StampKernel {
 }
 
 const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
+/** Per-world smoothed trafficLoad (unrounded), since the evaluation pass clears the tile field before the load pass. */
+const SMOOTHED_ROAD_LOAD = new WeakMap<object, { load: Float32Array; buf: Float32Array | null; sum: number }>();
+/** Peak rush-hour trafficMult (morning rush): roadVolumeVeh is peak-hour, so this phase reads as the solver's v/c. */
+const PEAK_RUSH_TRAFFIC_MULT = 1.3;
+
+/** Forget the smoothed road load of a world (snapshot restore), so the next load does not blend with the old map. */
+export function resetRoadLoadSmoothing(ctx: object): void {
+  SMOOTHED_ROAD_LOAD.delete(ctx);
+}
 /** AD9 tram route masks: per-evaluation scratch (bit 16 = on a tram path), and the tiles left carrying a mask. */
 const TRAM_MASK_SCRATCH = new Uint8Array(TOTAL_TILES);
 const TRAM_MASK_TILES = new WeakMap<Tile[][], number[]>();
@@ -564,6 +583,102 @@ function isNavigableWaterFast(t: Tile | undefined): boolean {
     );
   }
   return t.structure === 'none' || t.structure === 'rail_bridge' || t.structure === 'aqueduct';
+}
+
+/** Order-independent key for a pair of endpoint tiles, e.g. `12.40~30.8`. Used for stable transit line ids. */
+function endpointKey(a: Coord, b: Coord): string {
+  const aFirst = a.x < b.x || (a.x === b.x && a.y <= b.y);
+  const lo = aFirst ? a : b;
+  const hi = aFirst ? b : a;
+  return `${lo.x}.${lo.y}~${hi.x}.${hi.y}`;
+}
+
+export interface StationNetworkEdge {
+  i: number;
+  j: number;
+  path: Coord[];
+}
+
+/**
+ * Connects stations into a spanning forest of adjacent-station segments (one tree per connected network) instead of
+ * one line per station pair. Candidate pairs are each station's nearest neighbours (plus a bounded cross-network
+ * fallback), then the shortest routes win (Kruskal), so a route that runs through another station is superseded by
+ * the two shorter segments. Result size is at most `stations - 1`, further bounded by `maxEdges`.
+ */
+function buildStationNetworkEdges(
+  stations: readonly Coord[],
+  findPath: (a: Coord, b: Coord) => Coord[] | null,
+  maxEdges = 40
+): StationNetworkEdge[] {
+  const n = stations.length;
+  if (n < 2) return [];
+  const tried = new Set<number>();
+  const cand: StationNetworkEdge[] = [];
+  const tryPair = (p: number, q: number): StationNetworkEdge | null => {
+    const i = Math.min(p, q);
+    const j = Math.max(p, q);
+    const key = i * n + j;
+    if (tried.has(key)) return null;
+    tried.add(key);
+    const path = findPath(stations[i], stations[j]);
+    if (!path || path.length < 1) return null;
+    const e = { i, j, path };
+    cand.push(e);
+    return e;
+  };
+  const NEAREST_K = 5;
+  const order: number[] = [];
+  for (let i = 0; i < n; i++) {
+    order.length = 0;
+    for (let j = 0; j < n; j++) if (j !== i) order.push(j);
+    const si = stations[i];
+    order.sort(
+      (p, q) =>
+        Math.hypot(stations[p].x - si.x, stations[p].y - si.y) - Math.hypot(stations[q].x - si.x, stations[q].y - si.y)
+    );
+    for (let k = 0; k < order.length && k < NEAREST_K; k++) tryPair(i, order[k]);
+  }
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+  const find = (x: number): number => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  };
+  const accepted: StationNetworkEdge[] = [];
+  let comps = n;
+  const accept = (e: StationNetworkEdge): void => {
+    const ri = find(e.i);
+    const rj = find(e.j);
+    if (ri === rj) return;
+    parent[ri] = rj;
+    comps--;
+    accepted.push(e);
+  };
+  cand.sort((p, q) => p.path.length - q.path.length || p.i - q.i || p.j - q.j);
+  for (const e of cand) accept(e);
+  // Networks the nearest-neighbour pass missed: try cross-network pairs by distance, with a hard pathfinding budget.
+  if (comps > 1 && n <= 80) {
+    const cross: Array<{ i: number; j: number; d: number }> = [];
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (tried.has(i * n + j)) continue;
+        cross.push({ i, j, d: Math.hypot(stations[i].x - stations[j].x, stations[i].y - stations[j].y) });
+      }
+    }
+    cross.sort((p, q) => p.d - q.d || p.i - q.i || p.j - q.j);
+    let budget = 3 * n;
+    for (const c of cross) {
+      if (comps <= 1 || budget <= 0) break;
+      if (find(c.i) === find(c.j)) continue;
+      budget--;
+      const e = tryPair(c.i, c.j);
+      if (e) accept(e);
+    }
+  }
+  return accepted.length > maxEdges ? accepted.slice(0, maxEdges) : accepted;
 }
 
 export function findShortestGridPath(
@@ -2355,20 +2470,15 @@ export function evaluateCitySystems(
 
       if (oid !== null) {
         if (hasSubwayStation(t)) {
-          stampField(x, y, 6, transitGrid, 98, oid);
-          stampField(x, y, 5, lvBonusGrid, 16);
           const arr = metroStationsByCiv.get(oid) ?? [];
           arr.push(t);
           metroStationsByCiv.set(oid, arr);
         }
         if (st === 'transit_depot') {
-          stampField(x, y, 4, transitGrid, 76, oid);
           const arr = transitDepotsByCiv.get(oid) ?? [];
           arr.push(t);
           transitDepotsByCiv.set(oid, arr);
         } else if (st === 'train_station' || st === 'grand_central') {
-          stampField(x, y, st === 'grand_central' ? 8 : 6, transitGrid, st === 'grand_central' ? 96 : 88, oid);
-          stampField(x, y, st === 'grand_central' ? 6 : 4, lvBonusGrid, st === 'grand_central' ? 22 : 14);
           const arr = trainStationsByCiv.get(oid) ?? [];
           arr.push(t);
           trainStationsByCiv.set(oid, arr);
@@ -3088,6 +3198,8 @@ export function evaluateCitySystems(
     const ratio = getStationLoad(ctx, e.t.x, e.t.y)?.ratio ?? 1;
     stampField(e.t.x, e.t.y, e.radius, eduGrid, e.peak * ratio);
   }
+  // Homes past every school's radius still reach one further away, for a little education (serviceCapacity.ts).
+  addFarEducation(ctx, eduGrid);
   for (const [civId, centers] of recyclingByCiv) {
     const utilMult = getDepartmentBudgetMult(civById.get(civId), 'utilities');
     const rad = Math.max(7, Math.round(14 * utilMult));
@@ -3222,104 +3334,86 @@ export function evaluateCitySystems(
       });
     }
   }
+  // Metro: one segment per adjacent station pair along the tunnel graph (a spanning tree per connected network),
+  // never one line per station pair. Stations with no tunnel connection get no line at all (no ghost service).
   for (const [civId, metros] of metroStationsByCiv) {
-    for (let i = 0; i < metros.length; i++) {
-      for (let j = i + 1; j < metros.length; j++) {
-        const d = Math.hypot(metros[i].x - metros[j].x, metros[i].y - metros[j].y);
-        let tunnelPath = findShortestGridPath(
-          metros[i],
-          metros[j],
-          (px, py) => {
-            const pt = tiles[py]?.[px];
-            return Boolean(
-              pt &&
-                (pt.subwayTunnel ||
-                  hasSubwayStation(pt) ||
-                  pt.structure === 'transit_portal' ||
-                  pt.tunnelTube?.kind === 'rail')
-            );
-          },
-          260,
-          tiles
-        );
-        if (!tunnelPath) {
-          const portalBridgePath = findShortestGridPath(
-            metros[i],
-            metros[j],
-            (px, py) => {
-              const pt = tiles[py]?.[px];
-              return Boolean(
-                pt &&
-                  (pt.subwayTunnel ||
-                    hasSubwayStation(pt) ||
-                    pt.structure === 'transit_portal' ||
-                    isRailTile(pt))
-              );
-            },
-            260,
-            tiles
+    const findMetroPath = (a: Coord, b: Coord): Coord[] | null => {
+      const tunnelPath = findShortestGridPath(
+        a,
+        b,
+        (px, py) => {
+          const pt = tiles[py]?.[px];
+          return Boolean(
+            pt &&
+              (pt.subwayTunnel ||
+                hasSubwayStation(pt) ||
+                pt.structure === 'transit_portal' ||
+                pt.tunnelTube?.kind === 'rail')
           );
-          if (portalBridgePath && portalBridgePath.some((p) => tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
-            tunnelPath = portalBridgePath;
-          }
-        }
-        if (tunnelPath) {
-          transitLines.push({
-            id: `metro-${civId}-${i}-${j}`,
-            civId,
-            from: { x: metros[i].x, y: metros[i].y },
-            to: { x: metros[j].x, y: metros[j].y },
-            mode: 'metro',
-            riders: Math.round(28 + tunnelPath.length * 1.8),
-            path: tunnelPath,
-          });
-        } else if (d <= 12) {
-          transitLines.push({
-            id: `metro-${civId}-${i}-${j}`,
-            civId,
-            from: { x: metros[i].x, y: metros[i].y },
-            to: { x: metros[j].x, y: metros[j].y },
-            mode: 'metro',
-            riders: Math.round(18 + d * 1.4),
-          });
-        }
+        },
+        260,
+        tiles
+      );
+      if (tunnelPath) return tunnelPath;
+      const portalBridgePath = findShortestGridPath(
+        a,
+        b,
+        (px, py) => {
+          const pt = tiles[py]?.[px];
+          return Boolean(
+            pt &&
+              (pt.subwayTunnel ||
+                hasSubwayStation(pt) ||
+                pt.structure === 'transit_portal' ||
+                isRailTile(pt))
+          );
+        },
+        260,
+        tiles
+      );
+      if (portalBridgePath && portalBridgePath.some((p) => tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
+        return portalBridgePath;
       }
+      return null;
+    };
+    for (const e of buildStationNetworkEdges(metros, findMetroPath)) {
+      transitLines.push({
+        id: `metro-${civId}-${endpointKey(metros[e.i], metros[e.j])}`,
+        civId,
+        from: { x: metros[e.i].x, y: metros[e.i].y },
+        to: { x: metros[e.j].x, y: metros[e.j].y },
+        mode: 'metro',
+        riders: Math.round(28 + e.path.length * 1.8),
+        path: e.path,
+      });
     }
   }
   for (const [civId, stations] of trainStationsByCiv) {
-    for (let i = 0; i < stations.length; i++) {
-      for (let j = i + 1; j < stations.length; j++) {
-        const railPath = findShortestGridPath(
-          stations[i],
-          stations[j],
-          (px, py) => isRailTile(tiles[py]?.[px]),
-          340,
-          tiles
-        );
-        if (railPath) {
-          let elDeckCount = 0;
-          for (const step of railPath) {
-            if (tiles[step.y]?.[step.x]?.elevatedDeck?.kind === 'el_rail') elDeckCount++;
-          }
-          const lineMode: TransitMode = elDeckCount > railPath.length * 0.45 ? 'el_rail' : 'rail';
-          transitLines.push({
-            id: `${lineMode}-${civId}-${i}-${j}`,
-            civId,
-            from: { x: stations[i].x, y: stations[i].y },
-            to: { x: stations[j].x, y: stations[j].y },
-            mode: lineMode,
-            riders: Math.round(26 + railPath.length * 1.7),
-            path: railPath,
-          });
-        }
+    const findRailPath = (a: Coord, b: Coord): Coord[] | null =>
+      findShortestGridPath(a, b, (px, py) => isRailTile(tiles[py]?.[px]), 340, tiles);
+    for (const e of buildStationNetworkEdges(stations, findRailPath)) {
+      const railPath = e.path;
+      let elDeckCount = 0;
+      for (const step of railPath) {
+        if (tiles[step.y]?.[step.x]?.elevatedDeck?.kind === 'el_rail') elDeckCount++;
       }
+      const lineMode: TransitMode = elDeckCount > railPath.length * 0.45 ? 'el_rail' : 'rail';
+      transitLines.push({
+        id: `${lineMode}-${civId}-${endpointKey(stations[e.i], stations[e.j])}`,
+        civId,
+        from: { x: stations[e.i].x, y: stations[e.i].y },
+        to: { x: stations[e.j].x, y: stations[e.j].y },
+        mode: lineMode,
+        riders: Math.round(26 + railPath.length * 1.7),
+        path: railPath,
+      });
     }
   }
   // Freight Rail corridors linking 2x1 Freight Depots to Cargo Seaports / Train Stations
   for (const [civId, fDepots] of freightDepotsByCiv) {
     const fTargets = [...(seaportsByCiv.get(civId) ?? []), ...(trainStationsByCiv.get(civId) ?? [])];
     if (fTargets.length === 0) continue;
-    fDepots.forEach((dep, idx) => {
+    fDepots.forEach((dep) => {
       const sorted = [...fTargets].sort(
         (a, b) => Math.hypot(a.x - dep.x, a.y - dep.y) - Math.hypot(b.x - dep.x, b.y - dep.y)
       );
@@ -3336,7 +3430,7 @@ export function evaluateCitySystems(
         );
         if (fPath && fPath.length >= 2) {
           transitLines.push({
-            id: `freight-${civId}-${idx}-${dst.x}-${dst.y}`,
+            id: `freight-${civId}-${endpointKey(dep, dst)}`,
             civId,
             from: { x: dep.x, y: dep.y },
             to: { x: dst.x, y: dst.y },
@@ -3360,22 +3454,17 @@ export function evaluateCitySystems(
         : depots.length > 0 && stopsCapped.length >= 1
           ? [[depots[0], stopsCapped[0]]]
           : [];
-    let lineNo = 0;
     for (const anchors of chains) {
     for (let i = 0; i < anchors.length - 1; i++) {
       const a = anchors[i];
       const b = anchors[i + 1];
-      const lineIdx = lineNo++;
       const tramPath = findTramPath(tiles, a, b, 240);
       if (tramPath && tramPath.length >= 2) {
         const stopsOnRoute = stopsCapped
           .filter((s) => tramPath.some((p) => Math.hypot(p.x - s.x, p.y - s.y) <= 1.5))
           .map((s) => ({ x: s.x, y: s.y }));
-        for (const pt of tramPath) {
-          stampField(pt.x, pt.y, 2, transitGrid, 36, civId);
-        }
         transitLines.push({
-          id: `tram-${civId}-${lineIdx}`,
+          id: `tram-${civId}-${endpointKey(a, b)}`,
           civId,
           from: { x: a.x, y: a.y },
           to: { x: b.x, y: b.y },
@@ -3412,7 +3501,7 @@ export function evaluateCitySystems(
       }
     }
 
-    depots.forEach((dTile, idx) => {
+    depots.forEach((dTile) => {
       const sortedHubs = hubs
         .filter((h) => Math.hypot(h.x - dTile.x, h.y - dTile.y) >= 3)
         .sort((a, b) => Math.hypot(a.x - dTile.x, a.y - dTile.y) - Math.hypot(b.x - dTile.x, b.y - dTile.y))
@@ -3423,7 +3512,7 @@ export function evaluateCitySystems(
       }
 
       let routedForDepot = 0;
-      sortedHubs.forEach((goal, hIdx) => {
+      sortedHubs.forEach((goal) => {
         if (routedForDepot >= 2) return;
         const busPath = findShortestGridPath(
           { x: dTile.x, y: dTile.y },
@@ -3449,10 +3538,9 @@ export function evaluateCitySystems(
               ptTile.hasBusStop = true;
               stops.push({ x: pt.x, y: pt.y });
             }
-            stampField(pt.x, pt.y, 2, transitGrid, 32, civId);
           }
           transitLines.push({
-            id: `bus-${civId}-${idx}-${hIdx}`,
+            id: `bus-${civId}-${endpointKey(dTile, goal)}`,
             civId,
             from: { x: dTile.x, y: dTile.y },
             to: { x: goal.x, y: goal.y },
@@ -3464,17 +3552,6 @@ export function evaluateCitySystems(
           routedForDepot++;
         }
       });
-
-      if (routedForDepot === 0 && sortedHubs.length > 0) {
-        transitLines.push({
-          id: `bus-${civId}-${idx}-0`,
-          civId,
-          from: { x: dTile.x, y: dTile.y },
-          to: { x: sortedHubs[0].x, y: sortedHubs[0].y },
-          mode: 'bus',
-          riders: 16,
-        });
-      }
     });
   }
   // Coastal & Cross-Civ Commuter Ferry Routes between Harbor Docks and Ferry Terminals across navigable water
@@ -3529,7 +3606,7 @@ export function evaluateCitySystems(
     }
     return cid;
   };
-  const sharesWaterComponent = (a: Tile, b: Tile): boolean => {
+  const sharesWaterComponent = (a: Coord, b: Coord): boolean => {
     const compsA: number[] = [];
     const aSelf = ensureWaterCompAt(a.y * MAP_SIZE + a.x);
     if (aSelf > 0) compsA.push(aSelf);
@@ -3554,37 +3631,37 @@ export function evaluateCitySystems(
   };
   for (const civId of ferryCivIds) {
     const docks = ferryTerminalsByCiv.get(civId) ?? [];
-    for (let i = 0; i < docks.length; i++) {
-      for (let j = i + 1; j < docks.length; j++) {
-        const a = docks[i];
-        const b = docks[j];
-        const d = Math.hypot(a.x - b.x, a.y - b.y);
-        if (d < 4 || d > 105) continue;
-        if (!sharesWaterComponent(a, b)) continue;
-        const waterPath = findShortestGridPath(
-          a,
-          b,
-          (px, py) =>
-            (px === a.x && py === a.y) ||
-            (px === b.x && py === b.y) ||
-            (isNavigableWater(tiles[py]?.[px]) && !tiles[py]?.[px]?.blockaded),
-          Math.min(180, Math.ceil(d * 2.1) + 16),
-          null
-        );
-        if (waterPath && waterPath.length >= 4) {
-          transitLines.push({
-            id: `ferry-${civId}-${i}-${j}`,
-            civId,
-            from: { x: a.x, y: a.y },
-            to: { x: b.x, y: b.y },
-            mode: 'ferry',
-            riders: Math.round(16 + waterPath.length * 1.2),
-            path: waterPath,
-          });
-          stampField(a.x, a.y, 5, transitGrid, 68, civId);
-          stampField(b.x, b.y, 5, transitGrid, 68, civId);
-        }
-      }
+    // One route per adjacent dock pair (a spanning tree per connected water network), not one per dock pair.
+    const findFerryPath = (a: Coord, b: Coord): Coord[] | null => {
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d < 4 || d > 105) return null;
+      if (!sharesWaterComponent(a, b)) return null;
+      const waterPath = findShortestGridPath(
+        a,
+        b,
+        (px, py) =>
+          (px === a.x && py === a.y) ||
+          (px === b.x && py === b.y) ||
+          (isNavigableWater(tiles[py]?.[px]) && !tiles[py]?.[px]?.blockaded),
+        Math.min(180, Math.ceil(d * 2.1) + 16),
+        null
+      );
+      return waterPath && waterPath.length >= 4 ? waterPath : null;
+    };
+    for (const e of buildStationNetworkEdges(docks, findFerryPath)) {
+      const a = docks[e.i];
+      const b = docks[e.j];
+      transitLines.push({
+        id: `ferry-${civId}-${endpointKey(a, b)}`,
+        civId,
+        from: { x: a.x, y: a.y },
+        to: { x: b.x, y: b.y },
+        mode: 'ferry',
+        riders: Math.round(16 + e.path.length * 1.2),
+        path: e.path,
+      });
+      stampField(a.x, a.y, 5, transitGrid, 68, civId);
+      stampField(b.x, b.y, 5, transitGrid, 68, civId);
     }
   }
   // Cross-civilization ferries across non-hostile borders (blocked during 'war')
@@ -3623,7 +3700,7 @@ export function evaluateCitySystems(
           );
           if (waterPath && waterPath.length >= 4) {
             transitLines.push({
-              id: `ferry-x-${civAId}-${civBId}-${crossIdx}`,
+              id: `ferry-x-${civAId}-${civBId}-${endpointKey(a, b)}`,
               civId: civAId,
               from: { x: a.x, y: a.y },
               to: { x: b.x, y: b.y },
@@ -3640,22 +3717,104 @@ export function evaluateCitySystems(
     }
   }
 
-  for (const customLine of preservedCustomLines) {
-    if (!transitLines.some((l) => l.id === customLine.id)) {
-      transitLines.push(customLine);
+  // An edited line is authoritative: it replaces the auto line with the same id (or the same endpoints, for lines
+  // saved under an older id scheme), so edited stops/path survive every rebuild.
+  const lineSpanKey = (l: TransitLine): string => `${l.mode}|${l.civId}|${endpointKey(l.from, l.to)}`;
+  if (preservedCustomLines.length > 0) {
+    const overrideIds = new Set<string>();
+    const overrideKeys = new Set<string>();
+    for (const c of preservedCustomLines) {
+      overrideIds.add(c.id);
+      if (!c.id.startsWith('custom-')) overrideKeys.add(lineSpanKey(c));
     }
+    for (let i = transitLines.length - 1; i >= 0; i--) {
+      const l = transitLines[i];
+      if (overrideIds.has(l.id) || overrideKeys.has(lineSpanKey(l))) transitLines.splice(i, 1);
+    }
+    for (const customLine of preservedCustomLines) transitLines.push(customLine);
+  }
+  const prevLinesBySpan = new Map<string, TransitLine>();
+  for (const [, prev] of prevLinesById) {
+    const k = lineSpanKey(prev);
+    if (!prevLinesBySpan.has(k)) prevLinesBySpan.set(k, prev);
   }
   for (const line of transitLines) {
-    const prev = prevLinesById.get(line.id);
+    const prev = prevLinesById.get(line.id) ?? prevLinesBySpan.get(lineSpanKey(line));
     if (prev && !line.customEdited) {
       if (prev.name) line.name = prev.name;
       if (prev.color) line.color = prev.color;
-      if (prev.fleetSize) line.fleetSize = prev.fleetSize;
+      if (prev.fleetUserSet && prev.fleetSize) {
+        line.fleetSize = prev.fleetSize;
+        line.fleetUserSet = true;
+      }
       if (prev.fareTier) line.fareTier = prev.fareTier;
       if (prev.schedule) line.schedule = prev.schedule;
       if (prev.overcrowded !== undefined) line.overcrowded = prev.overcrowded;
       if (prev.headwayMin !== undefined) line.headwayMin = prev.headwayMin;
       if (prev.stationTransferBonus !== undefined) line.stationTransferBonus = prev.stationTransferBonus;
+      // Phase 2: the solver's trip ridership carries over, so economics and the fleet auto-sizer (which sizes from the
+      // demand before overflow, tripDemand) work from real trips until the next solver run refreshes them
+      if (prev.tripRiders !== undefined) line.tripRiders = prev.tripRiders;
+      if (prev.tripDemand !== undefined) line.tripDemand = prev.tripDemand;
+      if (prev.stopBoardings) line.stopBoardings = prev.stopBoardings;
+    }
+    if (line.customEdited) {
+      // Base riders come from the line's own geometry every rebuild, so a hub multiplier never compounds or lingers.
+      // Same per-mode base the auto lines use (metro/rail/ferry), plus the edited stops.
+      const len = line.path?.length ?? 8;
+      const stopsBonus = (line.stops?.length ?? 0) * 6;
+      const modeBase = line.id.startsWith('custom-')
+        ? len * 1.8 // player-drawn lines keep the formula createTransitLine used
+        : line.mode === 'metro'
+          ? 28 + len * 1.8
+          : line.mode === 'rail' || line.mode === 'el_rail'
+            ? 26 + len * 1.7
+            : line.mode === 'ferry'
+              ? 16 + len * 1.2
+              : len * 1.8;
+      line.riders = Math.max(12, Math.round(modeBase + stopsBonus));
+      line.eventSurgeRiders = undefined; // the surge pass re-adds it on top of the fresh base
+    }
+  }
+
+  // Transit coverage (station/depot stamps) only for stations that sit on an operating line of their own mode.
+  {
+    const servedMetro = new Set<number>();
+    const servedRail = new Set<number>();
+    const servedBus = new Set<number>();
+    for (const line of transitLines) {
+      if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
+      if (line.mode === 'ferry') continue;
+      const target =
+        line.mode === 'metro'
+          ? servedMetro
+          : line.mode === 'rail' || line.mode === 'el_rail'
+            ? servedRail
+            : servedBus;
+      target.add(line.from.y * MAP_SIZE + line.from.x);
+      target.add(line.to.y * MAP_SIZE + line.to.x);
+      if (line.stops) for (const sp of line.stops) target.add(sp.y * MAP_SIZE + sp.x);
+    }
+    for (const [civId, metros] of metroStationsByCiv) {
+      for (const st of metros) {
+        if (!servedMetro.has(st.y * MAP_SIZE + st.x)) continue;
+        stampField(st.x, st.y, 6, transitGrid, 98, civId);
+        stampField(st.x, st.y, 5, lvBonusGrid, 16);
+      }
+    }
+    for (const [civId, depots] of transitDepotsByCiv) {
+      for (const st of depots) {
+        if (!servedBus.has(st.y * MAP_SIZE + st.x)) continue;
+        stampField(st.x, st.y, 4, transitGrid, 76, civId);
+      }
+    }
+    for (const [civId, stations] of trainStationsByCiv) {
+      for (const st of stations) {
+        if (!servedRail.has(st.y * MAP_SIZE + st.x)) continue;
+        const gc = st.structure === 'grand_central';
+        stampField(st.x, st.y, gc ? 8 : 6, transitGrid, gc ? 96 : 88, civId);
+        stampField(st.x, st.y, gc ? 6 : 4, lvBonusGrid, gc ? 22 : 14);
+      }
     }
   }
 
@@ -3676,6 +3835,7 @@ export function evaluateCitySystems(
                 ? 32
                 : 64;
   for (const line of transitLines) {
+    if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
     if (line.mode === 'ferry' && !isFerryLineOperational(tiles, line, civById)) continue;
     const bit = modeBit(line.mode);
     const endpoints = [line.from, line.to, ...(line.stops ?? [])];
@@ -3699,15 +3859,13 @@ export function evaluateCitySystems(
     return n;
   };
   for (const line of transitLines) {
+    if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
     if (line.mode === 'ferry' && !isFerryLineOperational(tiles, line, civById)) continue;
     const fBits = countBits(modeMaskGrid[line.from.y * MAP_SIZE + line.from.x] ?? 0);
     const tBits = countBits(modeMaskGrid[line.to.y * MAP_SIZE + line.to.x] ?? 0);
     if (fBits >= 2 || tBits >= 2) {
       line.isTransferHub = true;
-      const baseRiders = line.customEdited
-        ? Math.max(12, Math.round((line.path?.length ?? 8) * 1.8 + (line.stops?.length ?? 0) * 6))
-        : line.riders;
-      line.riders = Math.round(baseRiders * 1.35);
+      line.riders = Math.round(line.riders * 1.35);
       line.eventSurgeRiders = undefined;
       if (fBits >= 2) {
         const ft = tiles[line.from.y][line.from.x];
@@ -3722,6 +3880,12 @@ export function evaluateCitySystems(
         stampField(line.to.x, line.to.y, 3, lvBonusGrid, 10);
       }
     }
+  }
+
+  // Lines the player has not sized get a fleet that matches their demand (see autoFleetSize), so the default network is
+  // not permanently overcrowded. Player-set fleets (fleetUserSet) are never touched.
+  for (const line of transitLines) {
+    if (!line.fleetUserSet) line.fleetSize = autoFleetSize(line);
   }
 
   // Auto lines are rebuilt as new objects every evaluation: bump the version only when something a renderer shows changed.
@@ -3744,6 +3908,7 @@ export function evaluateCitySystems(
   const tripOriginsByCiv = new Map<number, Array<{ road: Coord; weight: number; transit: number }>>();
   const tripDestsByCiv = new Map<number, Array<{ road: Coord; weight: number; transit: number }>>();
   const adjRoads: Tile[] = [];
+  const serviceLvDebt = getServiceLandValueDebtGrid(ctx);
 
   // Power and bus stops are final by now, and so is the shortage of every tile but the late ones flagged here. This
   // loop visits every tile anyway, so it compares them with the codes captured in Pass 1 and marks the changes
@@ -3811,7 +3976,9 @@ export function evaluateCitySystems(
       const historicBonus = t.historic ? 6 : 0;
       const baseLv = t.elevation === 0 ? 45 : 34 + t.fertility * 0.14;
       const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
-      const rawLv = Math.round(baseLv + lvCap + cleanAirBonus + districtLvBonus + historicBonus - poll * 0.55);
+      // Service debt: an occupied home loses value for each service it only reaches far away or at reduced strength.
+      const svcDebt = serviceLvDebt !== null ? serviceLvDebt[idx] : 0;
+      const rawLv = Math.round(baseLv + lvCap + cleanAirBonus + districtLvBonus + historicBonus - poll * 0.55 - svcDebt);
       t.landValue = rawLv < 5 ? 5 : rawLv > 100 ? 100 : rawLv;
       if (st !== 'none') {
         t.missingUtility = computeTileMissingUtility(owner, t);
@@ -3824,7 +3991,11 @@ export function evaluateCitySystems(
         const areaScale = Math.min(6.5, 1 + (mw * mh - 1) * 0.42);
         const tw = trafficWeightOf(st, t.level) * areaScale;
         if (tw > 0) {
+          // The building loads its NEAREST connected road (ties split the weight), so the total stamped equals its
+          // weight however many roads happen to be nearby. Its own civ's (or unclaimed) roads win; a road claimed by
+          // another civ is used only when it is the only frontage (border blocks). Unconnected roads get none.
           adjRoads.length = 0;
+          let bestDist = 99;
           const yLo = y >= 2 ? y - 2 : 0;
           const yHi = y + mh + 1 < MAP_SIZE ? y + mh + 1 : MAP_SIZE - 1;
           const xLo = x >= 2 ? x - 2 : 0;
@@ -3833,17 +4004,28 @@ export function evaluateCitySystems(
             const nRow = tiles[ny];
             for (let nx = xLo; nx <= xHi; nx++) {
               const rt = nRow[nx];
-              if (isRoadLike(rt.structure)) adjRoads.push(rt);
+              if (!isRoadLike(rt.structure) || !rt.roadConnected) continue;
+              const foreign = rt.ownerCivId !== oid && rt.ownerCivId !== null;
+              const dist =
+                Math.max(0, Math.max(x - nx, nx - (x + mw - 1))) +
+                Math.max(0, Math.max(y - ny, ny - (y + mh - 1))) +
+                (foreign ? 16 : 0);
+              if (dist < bestDist) {
+                bestDist = dist;
+                adjRoads.length = 0;
+                adjRoads.push(rt);
+              } else if (dist === bestDist) {
+                adjRoads.push(rt);
+              }
             }
           }
           if (adjRoads.length > 0) {
-            const share = tw / Math.min(adjRoads.length, 3);
-            for (const rt of adjRoads) {
-              const dist = Math.max(0, Math.max(x - rt.x, rt.x - (x + mw - 1))) + Math.max(0, Math.max(y - rt.y, rt.y - (y + mh - 1)));
-              const dFactor = dist <= 1 ? 1.0 : 0.42;
-              rawTraffic[rt.y * MAP_SIZE + rt.x] += share * dFactor;
+            const share = tw / adjRoads.length;
+            for (let ai = 0; ai < adjRoads.length; ai++) {
+              const rt = adjRoads[ai];
+              rawTraffic[rt.y * MAP_SIZE + rt.x] += share;
             }
-            if (oid !== null && adjRoads[0].roadConnected) {
+            if (oid !== null) {
               const zCat = getStructureZoneCategory(st);
               const roadAnchor = { x: adjRoads[0].x, y: adjRoads[0].y };
               if (zCat === 'residential' || st === 'farm' || st === 'mine' || st === 'lumber_camp') {
@@ -3895,6 +4077,29 @@ export function evaluateCitySystems(
     }
   }
 
+  // Phase 2 "one traffic truth": once the solver has produced road volumes, trafficLoad is volume / capacity and the
+  // separate corridor routing below is skipped. Before the first solver run (and in tests that never set the field)
+  // the building-stamp path stays as it was.
+  const solverVolume = ctx.roadVolumeVeh && ctx.roadVolumeVeh.length >= TOTAL_TILES ? ctx.roadVolumeVeh : null;
+
+  let smoothedLoad: Float32Array | undefined;
+  let blendNow = false;
+  if (solverVolume) {
+    let state = SMOOTHED_ROAD_LOAD.get(ctx);
+    if (!state) {
+      state = { load: new Float32Array(TOTAL_TILES).fill(-1), buf: null, sum: NaN };
+      SMOOTHED_ROAD_LOAD.set(ctx, state);
+    }
+    // Blend only when the solver produced new volumes (evaluations run several times a tick; the solver once).
+    let sum = 0;
+    for (let i = 0; i < TOTAL_TILES; i++) sum += solverVolume[i] * ((i & 15) + 1);
+    blendNow = state.buf !== solverVolume || state.sum !== sum;
+    state.buf = solverVolume;
+    state.sum = sum;
+    smoothedLoad = state.load;
+  }
+  const rushScale = rushHour.trafficMult / PEAK_RUSH_TRAFFIC_MULT;
+
   // Origin -> Destination Arterial Corridor Routing (bridges, gates, highways & avenues feel real downstream commute!)
   for (const [civId, origins] of tripOriginsByCiv) {
     const dests = tripDestsByCiv.get(civId);
@@ -3912,14 +4117,9 @@ export function evaluateCitySystems(
         orig.road,
         dst.road,
         (px, py) => {
+          // Every drivable road piece (toll booths, roundabouts, ramps too), so one of them never cuts a corridor in two.
           const st = tiles[py][px].structure;
-          return (
-            st === 'road' ||
-            st === 'bridge' ||
-            st === 'gate' ||
-            st === 'drawbridge' ||
-            st === 'pedestrian_street'
-          );
+          return isRoadLike(st) || st === 'pedestrian_street';
         },
         170,
         tiles
@@ -3941,25 +4141,20 @@ export function evaluateCitySystems(
     const owner = t.ownerCivId !== null ? civById.get(t.ownerCivId) : undefined;
     const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
     const rStyle = getEffectiveRoadStyle(t);
-    const sDef = ROAD_STYLE_DEFS[rStyle];
-    const levelCap = t.level >= 3 ? 2.25 : t.level === 2 ? 1.55 : 1.0;
     const rtBudgetMult = getDepartmentBudgetMult(owner, 'roadsTransit');
     const overpassMult = t.hasOverpass ? 1.42 : 1.0;
-    const tierCap =
-      Math.max(
-        sDef.capacityCap,
-        rStyle === 'street' || rStyle === 'cobble' || rStyle === 'dirt' ? levelCap : sDef.capacityCap
-      ) *
-      rtBudgetMult *
-      overpassMult;
+    // Capacity comes from the shared roadSpec (style + widening level + roundabout), relative to a level-1 street.
+    const tierCap = (roadSpec(t).capacity / STREET_CAPACITY) * STREET_LOAD_CAP * rtBudgetMult * overpassMult;
     const bikeModeShift = rStyle === 'bike_green' ? 0.78 : 1.0;
     const transitMult = owner?.ordinances?.transit_subsidy ? 0.82 : 1.0;
     const transitRelief = 1 - Math.min(0.5, (t.transitCoverage ?? 0) * 0.005);
     const subwayOverheadMult = connectedTunnel[idx] ? 0.8 : 1.0;
     const distTransitMult = district?.policies.freeTransitPass ? 0.75 : 1.0;
     const distCongestionMult = getDistrictStreetReliefMult(district?.congestionTier, rushHour.id);
-    const connMult = t.roadConnected ? 1.0 : 0.45;
-    t.trafficLoad = clamp(
+    // A road that joins no network carries no traffic.
+    const connMult = t.roadConnected ? 1.0 : 0;
+    // Stamp load: building access, delivery and corridor traffic the solver does not model (original formula).
+    const stampLoad = clamp(
       Math.round(
         ((rawTraffic[idx] *
           rushHour.trafficMult *
@@ -3972,10 +4167,28 @@ export function evaluateCitySystems(
           connMult) /
           tierCap) *
           1.45
-      ) + Math.round((t.eventSurgeLoad ?? 0) * 0.85),
-      4,
+      ) + (t.roadConnected ? Math.round((t.eventSurgeLoad ?? 0) * 0.85) : 0),
+      0,
       100
     );
+    t.trafficLoad = stampLoad;
+    if (solverVolume) {
+      // Solver load: peak-hour commute vehicles over the road's real capacity (roadSpec), v/c 1.0 landing on the
+      // congested threshold. Budget and overpass scale capacity. The solver already models bike lanes, cordon pricing
+      // and transit subsidy through mode choice, so only the free-transit district pass scales demand here. Time of
+      // day scales the peak value; the volume-only load is blended 50/50 with the previous run's against flicker.
+      // The overlay shows whichever of the two is higher, so a solver jam always shows.
+      let base = -1;
+      if (t.roadConnected) {
+        const cap = roadSpec(t).capacity * rtBudgetMult * overpassMult;
+        const target = cap > 0 ? ((solverVolume[idx] * distTransitMult) / cap) * CONGESTED_TRAFFIC_LOAD : 0;
+        const prev = smoothedLoad![idx];
+        base = blendNow && prev >= 0 ? prev * 0.5 + target * 0.5 : prev >= 0 && !blendNow ? prev : target;
+      }
+      smoothedLoad![idx] = base;
+      const volumeLoad = base < 0 ? 0 : clamp(Math.round(base * rushScale + Math.round((t.eventSurgeLoad ?? 0) * 0.85)), 0, 100);
+      if (volumeLoad > stampLoad) t.trafficLoad = volumeLoad;
+    }
 
     // Road pavement wear/repair driven by Roads & Transit budget & traffic volume. Once per world tick: only in the
     // tick's main pass (advanceNeighborhoodTick). It used to run in every evaluateCitySystems call, so roads wore
@@ -4068,7 +4281,7 @@ export function evaluateCitySystems(
         if (t.roadConnected) acc.connectedRoads++;
         const tl = t.trafficLoad ?? 0;
         acc.trafficSum += tl;
-        if (tl >= 70) acc.congestedRoads++;
+        if (tl >= CONGESTED_TRAFFIC_LOAD) acc.congestedRoads++;
         continue;
       }
 

@@ -9,7 +9,7 @@ import { emitDoubleTrackAlong } from './railTrack.ts';
 import { WATER_Y, tileBaseY } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
 import { emitSlopedBoxSoffit } from './elevated.ts';
-import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt } from './splines.ts';
+import { type BridgeSpanInfo, computeRoadTileTopology, getBridgeDeckHeightWithInfo, getBridgeSpanInfo, getRoadDeckHeightAt } from './splines.ts';
 import { emitSlopedCurb } from './surfaceRoads.ts';
 
 const C = {
@@ -113,14 +113,14 @@ function sampleBridgeTileLine(
   ctx: ChunkBuildContext,
   tx: number,
   ty: number,
-  axis: 'NS' | 'EW',
+  info: BridgeSpanInfo,
   latCenter: number,
   segs = 4
 ): V3[] {
   const { mesh, tiles } = ctx;
   const pts: V3[] = [];
   // L-bridge bend: turn the deck through the tile centre (quad bezier between the two joined edge midpoints), like a ground road corner.
-  const corner = getBridgeSpanInfo(tiles, tx, ty).cornerArms;
+  const corner = info.cornerArms;
   if (corner) {
     const edge = (d: number): [number, number] =>
       d === 0 ? [tx + 0.5, ty] : d === 2 ? [tx + 1, ty + 0.5] : d === 4 ? [tx + 0.5, ty + 1] : [tx, ty + 0.5];
@@ -132,20 +132,21 @@ function sampleBridgeTileLine(
       const x = mt * mt * a[0] + 2 * mt * t * (tx + 0.5) + t * t * b[0];
       const z = mt * mt * a[1] + 2 * mt * t * (ty + 0.5) + t * t * b[1];
       // keep the height sample strictly inside the tile so it never reads the neighbour's span
-      const sx = Math.min(tx + 1 - 1e-5, Math.max(tx + 1e-5, x));
-      const sz = Math.min(ty + 1 - 1e-5, Math.max(ty + 1e-5, z));
-      pts.push([x, getRoadDeckHeightAt(mesh, tiles, sx, sz, 'bridge'), z]);
+      const fx = Math.min(1 - 1e-5, Math.max(1e-5, x - tx));
+      const fz = Math.min(1 - 1e-5, Math.max(1e-5, z - ty));
+      pts.push([x, getBridgeDeckHeightWithInfo(mesh, tiles, tx, ty, fx, fz, info), z]);
     }
     return pts;
   }
+  const axis = info.axis;
   for (let i = 0; i <= segs; i++) {
     const u = i / segs;
     const x = axis === 'EW' ? tx + u : latCenter;
     const z = axis === 'NS' ? ty + u : latCenter;
     const uSample = i === segs ? 1 - 1e-5 : u;
-    const sx = axis === 'EW' ? tx + uSample : latCenter;
-    const sz = axis === 'NS' ? ty + uSample : latCenter;
-    const y = getRoadDeckHeightAt(mesh, tiles, sx, sz, 'bridge');
+    const fx = axis === 'EW' ? uSample : Math.max(0, Math.min(1 - 1e-5, latCenter - tx));
+    const fz = axis === 'NS' ? uSample : Math.max(0, Math.min(1 - 1e-5, latCenter - ty));
+    const y = getBridgeDeckHeightWithInfo(mesh, tiles, tx, ty, fx, fz, info);
     pts.push([x, y, z]);
   }
   return pts;
@@ -207,7 +208,7 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
   const cableHalfOff = latCount >= 2 ? 0.90 : 0.42;
   const EW = info.axis === 'EW';
 
-  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, latCenter, 4);
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info, latCenter, 4);
   emitSlopedBoxSoffit(gSolid, pts, deckW, 0.09, C.girder, -0.005);
   gGround.ribbon(pts, deckW, C.asphalt, 0);
 
@@ -369,7 +370,7 @@ function emitSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
   const gMetal = ctx.batches.metal;
 
   const info = getBridgeSpanInfo(tiles, tx, ty);
-  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? ty + 0.5 : tx + 0.5, 4);
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info, info.axis === 'EW' ? ty + 0.5 : tx + 0.5, 4);
   const deckW = 0.88;
 
   emitSlopedBoxSoffit(gSolid, pts, deckW, 0.08, C.girder, -0.005);
@@ -472,7 +473,7 @@ function emitStoneArchTile(ctx: ChunkBuildContext, tx: number, ty: number): void
   const info = getBridgeSpanInfo(tiles, tx, ty);
   const cx = tx + 0.5;
   const cz = ty + 0.5;
-  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info, info.axis === 'EW' ? cz : cx, 4);
   const deckW = 0.88;
 
   emitSlopedBoxSoffit(gSolid, pts, deckW, 0.08, C.stoneMid, -0.005);
@@ -520,7 +521,7 @@ function emitCausewayTile(ctx: ChunkBuildContext, tx: number, ty: number): void 
   const gGround = ctx.batches.ground;
   const gSolid = ctx.batches.solid;
   const info = getBridgeSpanInfo(tiles, tx, ty);
-  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? ty + 0.5 : tx + 0.5, 4);
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info, info.axis === 'EW' ? ty + 0.5 : tx + 0.5, 4);
   const deckY = pts[2][1];
   const bot = WATER_Y - 0.18;
 
@@ -539,7 +540,7 @@ function emitWoodenTrestleTile(ctx: ChunkBuildContext, tx: number, ty: number): 
   const info = getBridgeSpanInfo(tiles, tx, ty);
   const cx = tx + 0.5;
   const cz = ty + 0.5;
-  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info, info.axis === 'EW' ? cz : cx, 4);
 
   emitSlopedBoxSoffit(gSolid, pts, 0.74, 0.045, C.woodBent, -0.005);
   gGround.ribbon(pts, 0.68, C.woodDeck, 0);
@@ -581,7 +582,7 @@ function emitDrawbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: T
   if (latCount >= 2 && !info.isLatPrimary) return;
   const cx = tx + 0.5;
   const cz = ty + 0.5;
-  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info, info.axis === 'EW' ? cz : cx, 4);
   const deckY = pts[2][1];
   const isOpen = Boolean(t.drawbridgeOpen);
 
@@ -683,7 +684,7 @@ function emitRailBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
   const info = getBridgeSpanInfo(tiles, tx, ty);
   const cx = tx + 0.5;
   const cz = ty + 0.5;
-  const pts = sampleBridgeTileLine(ctx, tx, ty, info.axis, info.axis === 'EW' ? cz : cx, 4);
+  const pts = sampleBridgeTileLine(ctx, tx, ty, info, info.axis === 'EW' ? cz : cx, 4);
 
   emitSlopedBoxSoffit(gSolid, pts, 0.72, 0.07, C.steelDark, -0.005);
   gGround.ribbon(pts, 0.64, C.ballast, 0.02);

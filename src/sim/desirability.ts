@@ -1,0 +1,327 @@
+/**
+ * Lot desirability: how much the market wants to build on a zoned lot, per zone type.
+ *
+ * Zoning says what is *allowed* (the painted density is a ceiling); desirability decides what actually gets built
+ * there. Each zone weighs the city around the lot differently:
+ *
+ *  - Residential wants valuable, clean, quiet, safe land within commuting distance of jobs, covered by hospitals,
+ *    police, fire and schools, with transit.
+ *  - Commercial wants customers (residents) nearby, foot traffic from transit, land value, and low crime.
+ *  - Industrial wants freight access (highways, rail, ports, depots), a workforce within reach, and cheap land.
+ *    It does not mind pollution.
+ *
+ * Every zone also feels the city-wide RCI demand: a booming market builds bigger, a slack one builds smaller.
+ *
+ * The score is 0..100. It maps to the tallest tier the market supports (DESIRABILITY_TIER_2 / _3) and, with a
+ * margin of hysteresis (DESIRABILITY_DECLINE_MARGIN), to when an existing building is too big for its spot and
+ * declines one tier. Every factor is reported with its points so the inspector can explain a lot.
+ *
+ * Roads only matter here for what they really do: land value / pollution / noise around them (already folded into
+ * those tile fields by citySystems) and freight access for industry. A road's style no longer decides a building.
+ *
+ * Access figures (jobs, customers, workers, freight) come from summed-area tables over the whole map, rebuilt at
+ * most once per sim tick (keyed by `ctx.tiles` and `ctx.totalTicks`). No tile fields and no save format change.
+ */
+import { MAP_SIZE } from '../types.ts';
+import type { RciDemand, StructureType, Tile, WorldContext, ZoneDensity } from '../types.ts';
+import { getMultiTileSize, isHighwayTile, isMultiTile, isMultiTilePrimary } from './constants.ts';
+import { jobsProvidedBy } from './citySystems.ts';
+import { getServiceStrength, tileHousingCapacity } from './serviceCapacity.ts';
+
+export type DevZone = 'residential' | 'commercial' | 'industrial';
+
+/** Minimum score for a tier-II building. */
+export const DESIRABILITY_TIER_2 = 40;
+/** Minimum score for a tier-III building. */
+export const DESIRABILITY_TIER_3 = 60;
+/** An existing building declines only once its score sits this far below the minimum for its own tier. */
+export const DESIRABILITY_DECLINE_MARGIN = 12;
+
+/** Commute / catchment radii (Chebyshev, tiles) and the access saturation constants. */
+export const ACCESS_TUNING = {
+  jobRadius: 10,
+  jobHalf: 40,
+  customerRadius: 8,
+  customerHalf: 60,
+  workerRadius: 12,
+  workerHalf: 80,
+  freightRadius: 4,
+  freightHalf: 4,
+};
+
+/** Freight weight a tile adds within `freightRadius`. */
+const FREIGHT_W: Partial<Record<StructureType, number>> = {
+  cargo_seaport: 6,
+  freight_depot: 4,
+  train_station: 3,
+  dock: 3,
+  highway_ramp: 2,
+  highway_interchange: 2,
+  rail_track: 0.6,
+  rail_bridge: 0.6,
+};
+
+export interface DesirabilityFactor {
+  key: string;
+  label: string;
+  /** Signed contribution to the score. */
+  points: number;
+}
+
+export interface DesirabilityInputs {
+  landValue: number;
+  pollution: number;
+  noise: number;
+  crime: number;
+  blight: number;
+  transit: number;
+  education: number;
+  health: number;
+  police: number;
+  fire: number;
+  /** 0..100 saturating access to jobs / residents (as customers) / residents (as workers) / freight. */
+  jobAccess: number;
+  customerAccess: number;
+  workerAccess: number;
+  freightAccess: number;
+  /** City-wide demand 0..100 for this zone (50 when unknown). */
+  demand: number;
+}
+
+export interface Desirability {
+  zone: DevZone;
+  /** 0..100. */
+  score: number;
+  /** Tallest tier the market supports at this score (before the painted ceiling and utilities). */
+  tier: ZoneDensity;
+  factors: DesirabilityFactor[];
+  inputs: DesirabilityInputs;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Access grids (summed-area tables)
+
+const SAT_W = MAP_SIZE + 1;
+
+interface AccessGrids {
+  tiles: Tile[][] | null;
+  tick: number;
+  jobs: Float64Array;
+  housing: Float64Array;
+  freight: Float64Array;
+}
+
+const GRIDS: AccessGrids = {
+  tiles: null,
+  tick: Number.NaN,
+  jobs: new Float64Array(SAT_W * SAT_W),
+  housing: new Float64Array(SAT_W * SAT_W),
+  freight: new Float64Array(SAT_W * SAT_W),
+};
+
+/** Forget the cached access grids (tests that edit tiles within one tick). */
+export function invalidateDesirabilityCache(): void {
+  GRIDS.tiles = null;
+}
+
+function buildSat(sat: Float64Array): void {
+  for (let y = 1; y <= MAP_SIZE; y++) {
+    let rowSum = 0;
+    const base = y * SAT_W;
+    const prev = (y - 1) * SAT_W;
+    for (let x = 1; x <= MAP_SIZE; x++) {
+      rowSum += sat[base + x];
+      sat[base + x] = rowSum + sat[prev + x];
+    }
+  }
+}
+
+function ensureGrids(ctx: WorldContext): AccessGrids {
+  const tick = typeof ctx.totalTicks === 'number' ? ctx.totalTicks : Number.NaN;
+  // NaN never equals itself, so contexts without a tick counter rebuild on every call (tests, tools).
+  if (GRIDS.tiles === ctx.tiles && GRIDS.tick === tick) return GRIDS;
+  const { jobs, housing, freight } = GRIDS;
+  jobs.fill(0);
+  housing.fill(0);
+  freight.fill(0);
+  const tiles = ctx.tiles;
+  const rows = Math.min(MAP_SIZE, tiles.length);
+  for (let y = 0; y < rows; y++) {
+    const row = tiles[y];
+    const cols = Math.min(MAP_SIZE, row.length);
+    for (let x = 0; x < cols; x++) {
+      const t = row[x];
+      const st = t.structure;
+      if (st === 'none' || st === 'ruins') continue;
+      const idx = (y + 1) * SAT_W + (x + 1);
+      const fw = FREIGHT_W[st];
+      if (fw !== undefined) freight[idx] += fw;
+      else if (isHighwayTile(t)) freight[idx] += 1;
+      else if (st === 'road' && t.roadStyle === 'avenue_4lane') freight[idx] += 0.3;
+      else if (st === 'road') freight[idx] += 0.05;
+      if (t.ownerCivId === null || t.buildProgress < 100) continue;
+      if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
+      const { w, h } = getMultiTileSize(t);
+      const area = w * h;
+      const footprintMult = area <= 1 ? 1 : area * (area >= 16 ? 1.25 : area >= 9 ? 1.18 : 1.1);
+      const j = jobsProvidedBy(st, t.level);
+      if (j > 0) jobs[idx] += j * footprintMult;
+      const hc = tileHousingCapacity(t);
+      if (hc > 0) housing[idx] += hc * (area > 1 ? area : 1);
+    }
+  }
+  buildSat(jobs);
+  buildSat(housing);
+  buildSat(freight);
+  GRIDS.tiles = ctx.tiles;
+  GRIDS.tick = tick;
+  return GRIDS;
+}
+
+function boxSum(sat: Float64Array, x: number, y: number, r: number): number {
+  const x0 = Math.max(0, x - r);
+  const y0 = Math.max(0, y - r);
+  const x1 = Math.min(MAP_SIZE, x + r + 1);
+  const y1 = Math.min(MAP_SIZE, y + r + 1);
+  return sat[y1 * SAT_W + x1] - sat[y0 * SAT_W + x1] - sat[y1 * SAT_W + x0] + sat[y0 * SAT_W + x0];
+}
+
+/** Saturating 0..100 curve: `half` units give ~63. */
+function saturate(v: number, half: number): number {
+  return v <= 0 ? 0 : Math.round(100 * (1 - Math.exp(-v / half)));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Demand memo (so the inspector can show the same demand the zoning pass used without re-evaluating the city)
+
+const LAST_DEMAND = new WeakMap<Tile[][], Map<number, RciDemand>>();
+
+/** Recorded by the zoning pass each tick. */
+export function noteCivDemand(ctx: WorldContext, civId: number, demand: RciDemand): void {
+  let m = LAST_DEMAND.get(ctx.tiles);
+  if (!m) LAST_DEMAND.set(ctx.tiles, (m = new Map()));
+  m.set(civId, { residential: demand.residential, commercial: demand.commercial, industrial: demand.industrial });
+}
+
+export function getLastCivDemand(ctx: WorldContext, civId: number | null): RciDemand | undefined {
+  if (civId === null) return undefined;
+  return LAST_DEMAND.get(ctx.tiles)?.get(civId);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Scoring
+
+export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone, demand?: RciDemand): DesirabilityInputs {
+  const g = ensureGrids(ctx);
+  const { x, y } = t;
+  const A = ACCESS_TUNING;
+  const d = demand ?? getLastCivDemand(ctx, t.ownerCivId);
+  return {
+    landValue: t.landValue ?? 40,
+    pollution: t.pollution ?? 0,
+    noise: t.noiseLevel ?? 0,
+    crime: t.crimeRisk ?? 0,
+    blight: t.blightLevel ?? 0,
+    transit: t.transitCoverage ?? 0,
+    education: t.educationAccess ?? 0,
+    health: getServiceStrength(ctx, 'health', x, y),
+    police: getServiceStrength(ctx, 'police', x, y),
+    fire: getServiceStrength(ctx, 'fire', x, y),
+    jobAccess: saturate(boxSum(g.jobs, x, y, A.jobRadius), A.jobHalf),
+    customerAccess: saturate(boxSum(g.housing, x, y, A.customerRadius), A.customerHalf),
+    workerAccess: saturate(boxSum(g.housing, x, y, A.workerRadius), A.workerHalf),
+    freightAccess: saturate(boxSum(g.freight, x, y, A.freightRadius), A.freightHalf),
+    demand: d ? d[zone] : 50,
+  };
+}
+
+function tierForScore(score: number): ZoneDensity {
+  return score >= DESIRABILITY_TIER_3 ? 3 : score >= DESIRABILITY_TIER_2 ? 2 : 1;
+}
+
+/** Minimum score a building of `tier` needs to be built. */
+export function minScoreForTier(tier: ZoneDensity): number {
+  return tier === 3 ? DESIRABILITY_TIER_3 : tier === 2 ? DESIRABILITY_TIER_2 : 0;
+}
+
+/** Pure scoring from already-read inputs (exported for tests). */
+export function scoreDesirability(zone: DevZone, i: DesirabilityInputs): Desirability {
+  const f: DesirabilityFactor[] = [];
+  const add = (key: string, label: string, points: number): void => {
+    const p = Math.round(points * 10) / 10;
+    if (p !== 0) f.push({ key, label, points: p });
+  };
+  let base: number;
+  if (zone === 'residential') {
+    base = 35;
+    add('landValue', 'Land value', (i.landValue - 45) * 0.55);
+    add('pollution', 'Pollution', -i.pollution * 0.5);
+    add('noise', 'Noise', -i.noise * 0.15);
+    add('crime', 'Crime', -i.crime * 0.2);
+    add('blight', 'Blight', -i.blight * 0.25);
+    add('jobs', 'Jobs within commute', (i.jobAccess - 40) * 0.25);
+    add('health', 'Hospital coverage', i.health * 0.07);
+    add('police', 'Police coverage', i.police * 0.05);
+    add('fire', 'Fire coverage', i.fire * 0.03);
+    add('schools', 'Schools', i.education * 0.06);
+    add('transit', 'Transit', i.transit * 0.08);
+  } else if (zone === 'commercial') {
+    base = 35;
+    add('landValue', 'Land value', (i.landValue - 45) * 0.4);
+    add('customers', 'Customers nearby', (i.customerAccess - 40) * 0.3);
+    add('transit', 'Transit foot traffic', i.transit * 0.1);
+    add('schools', 'Educated workers', i.education * 0.04);
+    add('police', 'Police coverage', i.police * 0.04);
+    add('crime', 'Crime', -i.crime * 0.25);
+    add('pollution', 'Pollution', -i.pollution * 0.15);
+    add('blight', 'Blight', -i.blight * 0.25);
+  } else {
+    base = 40;
+    add('freight', 'Freight access', (i.freightAccess - 30) * 0.25);
+    add('workers', 'Workers nearby', (i.workerAccess - 40) * 0.25);
+    add('landCost', 'Land cost', -Math.max(0, i.landValue - 55) * 0.4);
+    add('fire', 'Fire coverage', i.fire * 0.05);
+    add('crime', 'Crime', -i.crime * 0.1);
+    add('blight', 'Blight', -i.blight * 0.15);
+  }
+  add('demand', 'City demand', (i.demand - 50) * 0.2);
+  let score = base;
+  for (const x of f) score += x.points;
+  score = Math.max(0, Math.min(100, Math.round(score)));
+  f.sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
+  return { zone, score, tier: tierForScore(score), factors: f, inputs: i };
+}
+
+export function computeDesirability(ctx: WorldContext, t: Tile, zone: DevZone, demand?: RciDemand): Desirability {
+  return scoreDesirability(zone, readDesirabilityInputs(ctx, t, zone, demand));
+}
+
+/**
+ * City-wide demand (0..100, 50 = balanced) at or above which nothing in that zone declines: while people still
+ * want more homes / shops / jobs than exist, even a mediocre lot stays occupied. Abandonment needs both a poor
+ * location *and* a soft market.
+ */
+export const DESIRABILITY_DECLINE_DEMAND_CEILING = 50;
+
+/**
+ * Pace years after construction during which a building never declines: owners hold on to a new investment, so a
+ * lot does not build and then shrink straight away. Buildings with no recorded `builtYear` (older saves) count as old.
+ */
+export const DESIRABILITY_DECLINE_GRACE_YEARS = 1;
+
+/** True while `t` is inside its post-construction grace period (see DESIRABILITY_DECLINE_GRACE_YEARS). */
+export function isInDeclineGrace(t: Tile, paceYear: number): boolean {
+  if (t.builtYear === undefined || !Number.isFinite(t.builtYear) || !Number.isFinite(paceYear)) return false;
+  return paceYear - t.builtYear < DESIRABILITY_DECLINE_GRACE_YEARS;
+}
+
+/**
+ * True when an existing building of `curTier` has fallen far enough below its tier's minimum that the market
+ * no longer sustains it (the hysteresis margin keeps buildings from flickering between tiers). Pass the zone's
+ * city-wide `demand` to also require a soft market (see DESIRABILITY_DECLINE_DEMAND_CEILING).
+ */
+export function shouldDecline(score: number, curTier: ZoneDensity, demand?: number): boolean {
+  if (curTier <= 1) return false;
+  if (demand !== undefined && demand >= DESIRABILITY_DECLINE_DEMAND_CEILING) return false;
+  return score < minScoreForTier(curTier) - DESIRABILITY_DECLINE_MARGIN;
+}

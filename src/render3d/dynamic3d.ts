@@ -23,6 +23,7 @@ import {
 import { createArchetypeGeometries } from './dynamic/models.ts';
 import { WakePool } from './dynamic/wakes.ts';
 import { NightTrailPool } from './dynamic/trails.ts';
+import { LightDotPool } from './dynamic/lightDots.ts';
 import { TrafficManager } from './dynamic/traffic.ts';
 import { TransitManager } from './dynamic/transit.ts';
 import { PedestrianManager } from './dynamic/pedestrians.ts';
@@ -41,6 +42,7 @@ export class DynamicLayer3D {
   private readonly swingAttrs: Record<ArchetypeId, THREE.InstancedBufferAttribute>;
   private readonly wakes: WakePool;
   private readonly trails: NightTrailPool;
+  private readonly lightDots: LightDotPool;
   private readonly traffic = new TrafficManager();
   private readonly transit = new TransitManager();
   private readonly pedestrians = new PedestrianManager();
@@ -113,6 +115,7 @@ export class DynamicLayer3D {
     this.swingAttrs = swingAttrs;
     this.wakes = new WakePool(this.root);
     this.trails = new NightTrailPool(this.root);
+    this.lightDots = new LightDotPool(this.root);
     this.birds = new BirdFlocks(this.root);
     this.boats = new BoatFleet(this.root);
     this.beams = new LighthouseBeams(this.root);
@@ -146,6 +149,9 @@ export class DynamicLayer3D {
       },
       emitTrailFromPoints: (pts, count, r, g, b, width = 0.032) => {
         this.trails.addFromPoints(pts, count, r, g, b, width);
+      },
+      emitLight: (x, y, z, r, g, b, size) => {
+        this.lightDots.add(x, y, z, r, g, b, size);
       },
     };
   }
@@ -210,6 +216,7 @@ export class DynamicLayer3D {
     }
     this.wakes.reset();
     this.trails.reset();
+    this.lightDots.reset();
 
     const mesh = getTerrainMeshCache();
     if (this.lastStateRef !== state || this.lastTilesRef !== state.tiles) {
@@ -225,8 +232,9 @@ export class DynamicLayer3D {
     }
     mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
 
-    this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
-    this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
+    // Cars see last frame's buses (transit updates after traffic, reading this frame's cars)
+    this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.transit.busOccupancy);
+    this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy);
     this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
 
     this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
@@ -254,6 +262,7 @@ export class DynamicLayer3D {
 
     this.wakes.commit();
     this.trails.commit(nightFactor);
+    this.lightDots.commit();
   }
 
   public dispose(): void {
@@ -266,6 +275,7 @@ export class DynamicLayer3D {
     }
     this.wakes.dispose();
     this.trails.dispose();
+    this.lightDots.dispose();
     releaseDynamicMaterials();
     this.traffic.dispose();
     this.transit.dispose();

@@ -269,7 +269,7 @@ describe('traffic over and under an overpass', () => {
         (Math.abs(dz) > Math.abs(dx) ? street : highway).push([x, y, z]);
       },
       emitWake() {},
-      emitTrailFromPoints() {},
+      emitTrailFromPoints() {}, emitLight() {},
     };
     for (let i = 0; i < 400; i++) tm.update(w, mesh, 0.1, i * 0.1, 0, 40, 40, 1000, emitter);
     // Cars on the cross street do drive through the overpass tile (the run no longer stops short of it)...
@@ -431,5 +431,83 @@ describe('chunk redraw around an overpass', () => {
     const before = computeChunkSignature(w.tiles, 2, 2);
     road(w, 46 + OVERPASS_INFLUENCE_RADIUS + 1, 41, 'street');
     expect(computeChunkSignature(w.tiles, 2, 2)).toBe(before);
+  });
+});
+
+describe('2-wide parallel expressway overpasses', () => {
+  it('keeps parallel divided carriageways straight, level across 1-tile overpass gaps, and unbroken on the cross-street beneath', () => {
+    const w = arena();
+    // 2-wide NS ground expressway at x = 40 (roadDir = 0) and x = 41 (roadDir = 4)
+    for (let y = 32; y <= 50; y++) {
+      road(w, 40, y, 'highway', 0);
+      road(w, 41, y, 'highway', 4);
+    }
+    // Two EW cross-streets 1 tile apart at y = 40 and y = 42 (gap at y = 41)
+    for (const cy of [40, 42]) {
+      for (let x = 34; x <= 47; x++) {
+        if (x === 40 || x === 41) continue;
+        road(w, x, cy, 'street');
+      }
+      overpass(w, 40, cy, 0);
+      overpass(w, 41, cy, 4);
+    }
+
+    // Both lanes at y = 40 and y = 42 stay strictly NS (no 90° lateral snap toward parallel partner)
+    for (const cx of [40, 41]) {
+      const span40 = overpassSpanAt(w.tiles, cx, 40)!;
+      const span42 = overpassSpanAt(w.tiles, cx, 42)!;
+      expect(span40).not.toBeNull();
+      expect(span42).not.toBeNull();
+      expect(span40.armA.dx).toBe(0);
+      expect(span40.armB.dx).toBe(0);
+      expect(span42.armA.dx).toBe(0);
+      expect(span42.armB.dx).toBe(0);
+      // Both ends connect to approach/gap expressway tiles ('approach' rather than 'end'),
+      // and the deck stays flat at full OVERPASS_LIFT across the 1-tile gap at y = 41 (zero rollercoaster dip)
+      const northSide40 = span40.armA.dy < 0 ? span40.sideA : span40.sideB;
+      const southSide40 = span40.armA.dy > 0 ? span40.sideA : span40.sideB;
+      const northSide42 = span42.armA.dy < 0 ? span42.sideA : span42.sideB;
+      const southSide42 = span42.armA.dy > 0 ? span42.sideA : span42.sideB;
+      expect(northSide40).toBe('approach');
+      expect(southSide40).toBe('approach');
+      expect(northSide42).toBe('approach');
+      expect(southSide42).toBe('approach');
+
+      const deck40 = overpassDeckPoints(w.tiles, cx, 40)!;
+      const gapHalf40 = deck40.filter(([, , z]) => z >= 40.5);
+      expect(gapHalf40.length).toBeGreaterThan(2);
+      for (const [, lift] of gapHalf40) expect(lift).toBeCloseTo(OVERPASS_LIFT, 5);
+
+      // Gap tile y = 41 stays flat at full OVERPASS_LIFT
+      expect(overpassLift(w.tiles, cx + 0.5, 41.5)).toBeCloseTo(OVERPASS_LIFT, 5);
+
+      // Both parallel overpass lanes report full EW crossMask (2 | 8 = 10) so cross-streets don't dead-end in the middle
+      expect(overpassCrossMask(w.tiles, cx, 40)).toBe(10);
+      expect(overpassCrossMask(w.tiles, cx, 42)).toBe(10);
+    }
+
+    // Verify cross-street cars traverse BOTH x = 40 and x = 41 at grade beneath the 2-wide overpass
+    const mesh = makeMesh(w);
+    const grade = surfaceRoadYAt(mesh, w.tiles, 40.5, 40.5);
+    const tm = new TrafficManager();
+    let seen40 = 0;
+    let seen41 = 0;
+    const emitter: DynamicEmitter = {
+      emitVehicle(_id, x, y, z, dx, _dy, dz) {
+        if (Math.floor(z) !== 40 || Math.abs(dx) <= Math.abs(dz)) return;
+        if (Math.floor(x) === 40) {
+          seen40++;
+          expect(y).toBeCloseTo(grade, 2);
+        } else if (Math.floor(x) === 41) {
+          seen41++;
+          expect(y).toBeCloseTo(grade, 2);
+        }
+      },
+      emitWake() {},
+      emitTrailFromPoints() {}, emitLight() {},
+    };
+    for (let i = 0; i < 450; i++) tm.update(w, mesh, 0.1, i * 0.1, 0, 40.5, 40.5, 1000, emitter);
+    expect(seen40).toBeGreaterThan(0);
+    expect(seen41).toBeGreaterThan(0);
   });
 });

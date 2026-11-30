@@ -1571,9 +1571,13 @@ export const ROAD_STYLE_ORDER: readonly RoadStyle[] = [
   'tree_avenue',
   'bike_green',
   'bus_tram',
+  'bus_lane',
   'avenue_4lane',
   'highway',
 ];
+
+/** trafficLoad (0-100) at or above which a road counts as congested. Shared by the city report, overlays and advisors. */
+export const CONGESTED_TRAFFIC_LOAD = 70;
 
 export const ROAD_STYLE_DEFS: Record<RoadStyle, RoadStyleDef> = {
   street: {
@@ -1722,6 +1726,27 @@ export const ROAD_STYLE_DEFS: Record<RoadStyle, RoadStyleDef> = {
     pollDelta: -4,
     metaBadge: '2.25× Bus · +Transit · Age II+',
     summary: 'Crimson bus-only lanes & embedded streetcar rails boosting Bus & emergency dispatch speed to 2.25× (Age II+).',
+  },
+  bus_lane: {
+    id: 'bus_lane',
+    label: 'Bus-Lane Street',
+    shortLabel: 'Bus Lane',
+    bridgeLabel: 'Bus-Lane Stone Bridge',
+    icon: '🚌',
+    defaultLevel: 2,
+    minEra: 2,
+    woodCost: 2,
+    stoneCost: 3,
+    goldCost: 2,
+    bridgeWoodCost: 5,
+    bridgeStoneCost: 6,
+    bridgeGoldCost: 3,
+    speedMult: 1.1,
+    capacityCap: 1.15,
+    lvBonus: 3,
+    pollDelta: 0,
+    metaBadge: 'Street cap · Buses skip jams',
+    summary: 'Street with a painted red bus lane each side: cars queue like a normal street, but buses and trams ignore congestion.',
   },
   avenue_4lane: {
     id: 'avenue_4lane',
@@ -4012,9 +4037,17 @@ export const OVERLAY_DEFS: OverlayDef[] = [
     id: 'services',
     label: 'Services',
     shortcut: '8',
-    lowLabel: 'Unserved Homes',
+    lowLabel: 'None · Far (violet)',
     highLabel: 'Full Strength',
-    gradient: 'linear-gradient(90deg, #ef4444, #f97316, #eab308, #22c55e)',
+    gradient: 'linear-gradient(90deg, #ef4444, #a855f7, #f97316, #eab308, #22c55e)',
+  },
+  {
+    id: 'network_gaps',
+    label: 'Gaps',
+    shortcut: '',
+    lowLabel: 'Dead-end road (amber)',
+    highLabel: 'Building with no road (red)',
+    gradient: 'linear-gradient(90deg, #f59e0b, #f59e0b 50%, #ef4444 50%, #ef4444)',
   },
 ];
 

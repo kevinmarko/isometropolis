@@ -217,6 +217,17 @@ export function overpassHaloTiles(tiles: Tile[][], xs: number, xe: number, ys: n
   return out;
 }
 
+const SIG_NON_PAD_STRUCTURES = new Set<string>([
+  'none',
+  'road',
+  'bridge',
+  'rail_track',
+  'rail_bridge',
+  'canal',
+  'aqueduct',
+  'pedestrian_street',
+]);
+
 function isBridgeTile(t: Tile | undefined): boolean {
   return Boolean(t && (t.structure === 'bridge' || t.structure === 'rail_bridge' || t.structure === 'drawbridge'));
 }
@@ -237,6 +248,7 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
   let wMaxY = -1;
   let hasSeamHighway = false;
   let bridgeSeeds: number[] | null = null;
+  let interchangeOrigins: number[] | null = null;
 
   for (let y = ys; y < ye; y++) {
     const row = tiles[y];
@@ -244,6 +256,13 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
     for (let x = xs; x < xe; x++) {
       const t = row[x];
       h = (Math.imul(h, 16777619) ^ tileSig(t)) | 0;
+      if (t.structure === 'highway_interchange') {
+        const ox = t.multiTileOrigin?.x ?? x;
+        const oy = t.multiTileOrigin?.y ?? y;
+        const ok: number = oy * MAP_SIZE + ox;
+        if (!interchangeOrigins) interchangeOrigins = [];
+        if (!interchangeOrigins.includes(ok)) interchangeOrigins.push(ok);
+      }
       if (inChunkY && x >= x0 && x < x1) {
         if (isWaterTile(t) || (t.structure === 'canal' && t.elevation === 0)) {
           if (x < wMinX) wMinX = x;
@@ -264,6 +283,29 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
       }
     }
   }
+  // 3-tile terrain elevation/pad/water ring: Gaussian smooth-field (GAUSS_SPAN = 6) reads vertexH[x0-2..x1+2],
+  // which depends on tile elevation, pad origin elevation, and water flags up to 3 tiles outside [x0, x1) x [y0, y1).
+  const tx0 = Math.max(0, x0 - 3);
+  const tx1 = Math.min(MAP_SIZE, (cx + 1) * CHUNK + 3);
+  const ty0 = Math.max(0, y0 - 3);
+  const ty1 = Math.min(MAP_SIZE, (cy + 1) * CHUNK + 3);
+  for (let yy = ty0; yy < ty1; yy++) {
+    const row = tiles[yy];
+    const inY = yy >= ys && yy < ye;
+    for (let xx = tx0; xx < tx1; xx++) {
+      if (inY && xx >= xs && xx < xe) {
+        xx = xe - 1;
+        continue;
+      }
+      const rt = row[xx];
+      const isPad = SIG_NON_PAD_STRUCTURES.has(rt.structure) ? 0 : 1;
+      const oTile = isPad && rt.multiTileOrigin ? tiles[rt.multiTileOrigin.y]?.[rt.multiTileOrigin.x] : undefined;
+      const effElev = (oTile ? oTile.elevation : rt.elevation) & 0xf;
+      const wBit = isWaterTile(rt) ? 1 : 0;
+      const v = (effElev << 2) | (isPad << 1) | wBit;
+      h = (Math.imul(h, 16777619) ^ ((yy * MAP_SIZE + xx) * 31 + v)) | 0;
+    }
+  }
   // A merged lot whose origin is in this chunk can stick out up to 3 tiles past it, and its builder reads its whole
   // footprint and the ring around it (frontage, water and rail sides): fold the tiles of that ring the window missed.
   for (let y = y0; y < y1; y++) {
@@ -277,6 +319,29 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
         for (let xx = x - 1; xx <= x + w; xx++) {
           if ((xx >= xs && xx < xe && yy >= ys && yy < ye) || xx < 0 || yy < 0 || xx >= MAP_SIZE || yy >= MAP_SIZE) continue;
           h = (Math.imul(h, 16777619) ^ tileSig(tiles[yy][xx])) | 0;
+        }
+      }
+    }
+  }
+  // Any highway_interchange touching [xs, xe) x [ys, ye) reads its 2-tile approach perimeter [ox-2..ox+w+1] x [oy-2..oy+h+1]
+  // for paired expressway lanes, cross-streets, and perimeter slip ramps (even when straddling a chunk seam).
+  if (interchangeOrigins) {
+    for (let i = 0; i < interchangeOrigins.length; i++) {
+      const ok: number = interchangeOrigins[i];
+      const ox = ok % MAP_SIZE;
+      const oy = (ok / MAP_SIZE) | 0;
+      const ot = tiles[oy]?.[ox];
+      const { w, h: ih } = ot ? getMultiTileSize(ot) : { w: 4, h: 4 };
+      const ix0 = Math.max(0, ox - 2);
+      const ix1 = Math.min(MAP_SIZE - 1, ox + w + 1);
+      const iy0 = Math.max(0, oy - 2);
+      const iy1 = Math.min(MAP_SIZE - 1, oy + ih + 1);
+      for (let yy = iy0; yy <= iy1; yy++) {
+        const row = tiles[yy];
+        for (let xx = ix0; xx <= ix1; xx++) {
+          if (xx >= xs && xx < xe && yy >= ys && yy < ye) continue;
+          h = (Math.imul(h, 16777619) ^ (yy * MAP_SIZE + xx)) | 0;
+          h = (Math.imul(h, 16777619) ^ tileSig(row[xx])) | 0;
         }
       }
     }

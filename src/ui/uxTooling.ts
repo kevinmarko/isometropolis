@@ -162,7 +162,7 @@ export class UxHud {
       <div class="ux-ov-grid">
         ${(
           [
-            ['traffic', 'Traffic heatmap', trafficColor, 'Road congestion painted on the roads'],
+            ['traffic', 'Traffic heatmap', trafficColor, 'Road congestion painted on the roads: green free, amber busy, red jammed. White stripes: jammed with no transit nearby, a good place for a bus or tram line'],
             ['landValue', 'Land value', landValueColor, 'Neighbourhood land value tint'],
             ['pollution', 'Pollution', pollutionColor, 'Smog and industrial pollution tint'],
             ['transit', 'Transit lines', transitLegendColor, 'Every bus, tram, rail, metro and ferry line in its own colour, with its stops'],

@@ -230,10 +230,20 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
 
   it('subdivides Tier III zones into SimCity 3000 towers/blocks without 4x4 slabs or forced Tier II neighbor downgrades', () => {
     const { world, ox, oy } = setupServicedStrip(4300, 8, 4, 'industrial', 3);
-    // Add residential workforce so industrial demand stays healthy
+    // Add a residential workforce and a freight depot within reach: heavy industry only builds where the market
+    // supports it (src/sim/desirability.ts), so the tier-III strip needs workers and goods access, not just a census.
     const civ = world.getChosenCiv();
     civ.population = 180;
     civ.residents = 180;
+    for (let x = ox - 4; x <= ox + 12; x++) {
+      const h = world.tiles[oy + 6][x];
+      h.structure = 'apartment';
+      h.buildProgress = 100;
+      h.level = 1;
+    }
+    world.tiles[oy + 4][ox + 9].structure = 'freight_depot';
+    world.tiles[oy + 4][ox + 9].buildProgress = 100;
+    evaluateCitySystems(world);
     for (let i = 0; i < 12; i++) world.stepWorldTick();
 
     let primaries = 0;

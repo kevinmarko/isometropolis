@@ -45,6 +45,8 @@ import {
 } from '../sim/constants.ts';
 import { DISTRICT_SPEC_DEFS, computeDistrictSummaries, getDistrictForTile } from '../sim/districts.ts';
 import { WorldState } from '../sim/engine.ts';
+import { networkGapMap } from '../sim/networkDiagnostics.ts';
+import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
 import {
   CameraRotation,
@@ -4077,6 +4079,10 @@ function drawRoadOrBridge(
       ctx.arc(lx, ly - 5.2 * z, 1.1 * z, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (style === 'bus_lane') {
+    // Terracotta bus lane each side of a slate general-traffic centre
+    drawRoadSurfaceBand(ctx, sx, sy, w, h, 0.215, nN, nS, nW, nE, sN, sS, sW, sE, '#b8453a');
+    drawRoadSurfaceBand(ctx, sx, sy, w, h, 0.095, nN, nS, nW, nE, sN, sS, sW, sE, '#475569');
   } else if (style === 'bike_green') {
     // Landscaped green verge, crisp white border, terracotta-red cycle track & center dashes
     drawRoadSurfaceBand(ctx, sx, sy, w, h, 0.22, nN, nS, nW, nE, sN, sS, sW, sE, '#f8fafc');
@@ -8182,12 +8188,12 @@ function drawOverlayTint(
     const alpha = t.zoneDensity === 3 ? 0.58 : t.zoneDensity === 2 ? 0.42 : 0.28;
     fill = `rgba(${base}, ${alpha})`;
   } else if (overlay === 'traffic') {
-    if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'gate' || t.structure === 'drawbridge') {
+    if (TRAFFIC_ROAD_STRUCTURES.has(t.structure)) {
       const tl = t.trafficLoad ?? 0;
       fill =
-        tl >= 68
+        tl >= CONGESTED_TRAFFIC_LOAD
           ? 'rgba(239, 68, 68, 0.68)'
-          : tl >= 38
+          : tl >= BUSY_TRAFFIC_LOAD
             ? 'rgba(234, 179, 8, 0.58)'
             : 'rgba(34, 197, 94, 0.48)';
     } else if (t.structure === 'canal') {
@@ -8201,8 +8207,6 @@ function drawOverlayTint(
       fill = 'rgba(56, 189, 248, 0.55)';
     } else if (t.structure === 'pedestrian_street') {
       fill = 'rgba(74, 222, 128, 0.45)';
-    } else if ((t.transitCoverage ?? 0) >= 30 && (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'drawbridge')) {
-      fill = 'rgba(34, 211, 238, 0.48)';
     }
   } else if (overlay === 'land_value' && t.elevation > 0) {
     const lv = t.landValue ?? 40;
@@ -8247,8 +8251,22 @@ function drawOverlayTint(
   } else if (overlay === 'services') {
     const c = serviceOverlayTint(state, t, getServiceOverlayKind());
     if (c) fill = tintToCss(c);
+  } else if (overlay === 'network_gaps') {
+    const gap = networkGapMap(state.tiles, state.renderDirtyVersion).get(t.y * MAP_SIZE + t.x);
+    if (gap === 'dead_end') fill = 'rgba(245, 158, 11, 0.8)';
+    else if (gap === 'disconnected') fill = 'rgba(239, 68, 68, 0.75)';
+    else if (TRAFFIC_ROAD_STRUCTURES.has(t.structure)) fill = 'rgba(148, 163, 184, 0.22)';
   }
   if (fill) drawDiamond(ctx, sx, sy, w, h, fill);
+
+  // Transit coverage is a subtle secondary cue on roads: it never replaces the congestion colour.
+  if (overlay === 'traffic' && (t.transitCoverage ?? 0) >= 30 && TRAFFIC_ROAD_STRUCTURES.has(t.structure)) {
+    // No save/restore: only fillStyle changes, and every caller sets its own fillStyle before drawing.
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.9)';
+    ctx.beginPath();
+    ctx.arc(sx, sy + h * 0.5, Math.max(1.2, w * 0.035), 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   if (overlay === 'utilities') {
     const isWaterRoad =
@@ -8337,7 +8355,8 @@ function drawUtilityAlertBadge(
           : '#facc15';
 
   // In normal view, draw only a discreet 2.5px indicator dot so giant circles never obscure architecture
-  if (overlay !== 'utilities' && overlay !== 'civic' && overlay !== 'traffic') {
+  // (the traffic overlay keeps the full badge only for buildings cut off from the road network)
+  if (overlay !== 'utilities' && overlay !== 'civic' && !(overlay === 'traffic' && shortage === 'road')) {
     ctx.save();
     ctx.globalAlpha = 0.78;
     ctx.fillStyle = ringCol;
@@ -10220,7 +10239,8 @@ export function renderWorld(
 
       // Data Overlays & RCI Zone Pads
       if (!pmClean) {
-        drawOverlayTint(ctx, state, t, sx, sy, tileW, tileH, interaction.overlay);
+        // In 3D the traffic overlay is the road heatmap (overlays3d.ts); tinting whole tiles here would bury it.
+        drawOverlayTint(ctx, state, t, sx, sy, tileW, tileH, oo && interaction.overlay === 'traffic' ? 'none' : interaction.overlay);
         drawZonePad(ctx, state, t, sx, sy, tileW, tileH, z, interaction.overlay, interaction.activeTool, oo);
       }
 

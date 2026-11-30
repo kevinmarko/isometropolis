@@ -9,14 +9,25 @@ import {
   RushHourPhase,
   SimulatedOdFlow,
   Tile,
+  TransitLine,
   WorldContext,
 } from '../types.ts';
 import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation, isDiagonalOverpass, overpassAxis } from './constants.ts';
+import {
+  beginPedestrianNet,
+  computeWalkField,
+  pedestrianWalkClass,
+  walkFieldDistFromBuilding,
+  walkFieldDistNear,
+  walkFieldGreenDist,
+} from './pedestrianNet.ts';
+import { isTransitPriority, roadSpec } from './roadSpec.ts';
 import { getNightModifiers } from './seasons.ts';
 import { isFerryLineOperational } from './tourism.ts';
 import {
   TransitLineEconomicsResult,
   evaluateTransitLineEconomics,
+  getModeMinPerTile,
   getDistrictCarUtilityDrag,
   getDistrictCordonCharge,
   getDistrictRoadImpedancePenalty,
@@ -31,8 +42,9 @@ const TAZ_CELL = 16;
 const TAZ_GRID = MAP_SIZE / TAZ_CELL; // 18 x 18 = 324
 
 /**
- * Search nodes past TOTAL_TILES are the street (or rail-side road) passing under an expressway overpass: an overpass
- * tile is two nodes, the highway on top and the cross road underneath, so the two pass through without a turn.
+ * Search nodes past TOTAL_TILES are the street (or rail-side road) passing under an expressway overpass or under an
+ * elevated-highway deck: such a tile is two nodes, the highway on top and the road underneath, so the two pass
+ * through without a turn.
  */
 const UNDER_LAYER = TOTAL_TILES;
 
@@ -137,18 +149,6 @@ const ONEWAY_DIR_VECS: Record<CardinalDir8, readonly [number, number]> = {
   7: [-1, -1],
 };
 
-function isStepAllowedByOneWay(fromT: Tile, dx: number, dy: number): boolean {
-  const dir = fromT.elevatedDeck?.kind === 'highway'
-    ? fromT.elevatedDeck.roadDir
-    : getEffectiveRoadStyle(fromT) === 'one_way'
-      ? fromT.roadDir
-      : undefined;
-  if (dir === undefined) return true;
-  const vec = ONEWAY_DIR_VECS[dir];
-  // Block strictly opposing direction; allow forward and perpendicular/turning maneuvers
-  return !(dx === -vec[0] && dy === -vec[1]);
-}
-
 function tilePricingImpedance(t: Tile, fromDistrictId: number | null): number {
   let feePenalty = 0;
   if (t.structure === 'toll_booth') {
@@ -173,6 +173,7 @@ function tilePricingImpedance(t: Tile, fromDistrictId: number | null): number {
 function emptyModeSplit(): Record<CommuteMode, number> {
   return {
     walk: 0,
+    bike: 0,
     car: 0,
     highway: 0,
     park_and_ride: 0,
@@ -205,35 +206,69 @@ function nextSolverStamp(): number {
 }
 
 /*
- * Road attributes `runShortestSurfaceOrHwyPath` reads for every edge it relaxes (about 150-250 searches of up to 560
- * expansions per city evaluation on a big map), read from the tile once per `runMultiModalTrafficSolver` call instead.
- * The solver never changes them while it runs (it only writes traffic outputs), and the values below are computed
- * exactly as `isDriveable`, `isStepAllowedByOneWay` and the former per-edge `tilePhysicalBprCost` did, so every cost
- * is bit-identical.
+ * Road attributes the route search reads for every edge it relaxes, read from the tile once per
+ * `runMultiModalTrafficSolver` call (or `findCarRoute`) instead. The solver never changes them while it runs (it only
+ * writes traffic outputs).
+ *
+ * Search nodes: every driveable tile is one node; a tile that carries two independent roads is two nodes (the second
+ * at `idx + UNDER_LAYER`): an expressway overpass (highway on top, cross street underneath) and an elevated-highway
+ * deck laid over a ground road (deck on top, street underneath). Each node has a level: ground (0), deck lane (1) or
+ * connector (2: on-ramp or interchange cell). Ground and deck only meet through a connector.
  */
 const RC_STAMP_BUF = new Uint32Array(TOTAL_TILES);
 let roadCacheStamp = 0;
-const RC_FLAGS_BUF = new Uint8Array(TOTAL_TILES);
-const RC_SPEED_BUF = new Float64Array(TOTAL_TILES);
-const RC_CAP_BUF = new Float64Array(TOTAL_TILES);
+const RC_FLAGS_BUF = new Uint16Array(TOTAL_TILES);
+/** Per search node (top layer at idx, under layer at idx + UNDER_LAYER). */
+const RC_SPEED_BUF = new Float64Array(TOTAL_TILES * 2);
+const RC_CAP_BUF = new Float64Array(TOTAL_TILES * 2);
+/** One-way direction 0..7 per search node, -1 = two-way. */
+const RC_ONEWAY_BUF = new Int8Array(TOTAL_TILES * 2);
+/** On-ramp climb direction 0..7 (towards the deck), -1 = none / unknown (any side). */
+const RC_RAMPDIR_BUF = new Int8Array(TOTAL_TILES);
 const RC_ELEV_BUF = new Float64Array(TOTAL_TILES);
-/** One-way direction 0..7, -1 = none (every step allowed), -2 = unusual value (ask isStepAllowedByOneWay). */
-const RC_ONEWAY_BUF = new Int8Array(TOTAL_TILES);
 /**
- * Memo of the BPR congestion factor `1 + 0.18 (vol / cap)^3.2` per tile, for the volume it was computed at. Volumes
- * only change on the tiles of an assigned path, between searches, so most relaxations reuse it instead of another
- * Math.pow (the dominant cost of the search). Keyed on the exact volume, so the factor is bit-identical.
+ * Memo of the BPR congestion factor per search node, for the volume it was computed at. Volumes only change on the
+ * nodes of an assigned path, between searches, so most relaxations reuse it instead of another Math.pow.
  */
-const RC_BPR_VOL_BUF = new Float64Array(TOTAL_TILES);
-const RC_BPR_BUF = new Float64Array(TOTAL_TILES);
+const RC_BPR_VOL_BUF = new Float64Array(TOTAL_TILES * 2);
+const RC_BPR_BUF = new Float64Array(TOTAL_TILES * 2);
 const RC_DRIVEABLE = 1;
-const RC_DECK_HWY = 2;
-const RC_RAMP = 4; // highway_ramp or highway_interchange
+/** Elevated-highway deck lane (not a ramp or interchange). */
+const RC_DECK_LANE = 2;
+/** highway_ramp or highway_interchange (or an `isRamp` deck): where ground and deck traffic may swap. */
+const RC_CONNECTOR = 4;
 const RC_PRICED = 8; // toll booth or in a district: tilePricingImpedance may be non-zero
 const RC_OVERPASS_NS = 16; // expressway overpass carrying the highway north-south (cross road east-west)
 const RC_OVERPASS_EW = 32;
 const RC_OVERPASS_DIAG = 64; // diagonal expressway overpass: highway on its diagonal arms, cross road orthogonal underneath
 const RC_OVERPASS = RC_OVERPASS_NS | RC_OVERPASS_EW | RC_OVERPASS_DIAG;
+/** Deck lane laid over a driveable ground road: the deck is the top node, the street the under node. */
+const RC_DECK_OVER_ROAD = 128;
+/** Top node is part of the motorway network (surface expressway, deck, ramp, interchange). */
+const RC_MOTORWAY = 256;
+
+/** BPR congestion factor `1 + 0.18 (v/c)^3.2`, clamped: even a jammed road moves at a quarter of free flow. */
+const BPR_MAX_FACTOR = 4;
+/** v/c an event surge of 100 adds on a road tile (crowds leaving a stadium or opera house jam the streets). */
+const EVENT_SURGE_VC = 1.6;
+/**
+ * Daily commute trips -> peak-hour vehicles on a link (trips x car share x this). The BPR curve and the bottleneck
+ * report work in vehicles per tile, the unit roadSpec capacities are in.
+ */
+const PEAK_VEHICLES_PER_TRIP = 0.12;
+/** Game minutes per tile of free-flow driving at relative speed 1 (a street). */
+const DRIVE_MIN_PER_TILE = 0.85;
+/**
+ * Walking pace: a car on a plain street (0.85 min/tile) is ~2.4x quicker, on an avenue ~3.4x, so "the fastest way"
+ * walks only short trips. The walk to a transit stop uses the same pace; nobody walks for more than half an hour.
+ */
+const WALK_MIN_PER_TILE = 2.0;
+const MAX_WALK_MIN = 30;
+/** Fastest relative speed any road can have (highway 2.2 x roundabout 1.15); keeps the A* heuristic admissible. */
+const MAX_ROAD_SPEED = 2.2 * 1.15;
+/** Fastest relative speed off the motorway network (avenue 1.45 x roundabout 1.15). */
+const MAX_SURFACE_SPEED = 1.45 * 1.15;
+let activeMaxSpeed = MAX_ROAD_SPEED;
 
 function beginRoadCache(): void {
   roadCacheStamp++;
@@ -243,102 +278,186 @@ function beginRoadCache(): void {
   }
 }
 
+/** Ground structures that carry a road at street level (the part of a deck tile cars can drive underneath). */
+function isGroundRoad(t: Tile): boolean {
+  return (
+    t.structure === 'road' ||
+    t.structure === 'bridge' ||
+    t.structure === 'drawbridge' ||
+    t.structure === 'roundabout' ||
+    t.structure === 'toll_booth' ||
+    t.structure === 'gate' ||
+    t.structure === 'pedestrian_street' ||
+    Boolean(t.tunnelTube?.kind === 'road')
+  );
+}
+
+function isConnectorTile(t: Tile): boolean {
+  return (
+    t.structure === 'highway_ramp' ||
+    t.structure === 'highway_interchange' ||
+    Boolean(t.elevatedDeck?.kind === 'highway' && t.elevatedDeck.isRamp)
+  );
+}
+
+function validDir(d: unknown): number {
+  return typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 7 ? d : -1;
+}
+
 function fillRoadCache(idx: number, t: Tile): void {
   RC_STAMP_BUF[idx] = roadCacheStamp;
   const deckHwy = t.elevatedDeck?.kind === 'highway';
+  const connector = isConnectorTile(t);
+  const deckLane = deckHwy && !connector;
   let flags = 0;
   if (isDriveable(t)) flags |= RC_DRIVEABLE;
-  if (deckHwy) flags |= RC_DECK_HWY;
-  if (t.structure === 'highway_ramp' || t.structure === 'highway_interchange') flags |= RC_RAMP;
+  if (deckLane) flags |= RC_DECK_LANE;
+  if (connector) flags |= RC_CONNECTOR;
+  if (deckLane && isGroundRoad(t)) flags |= RC_DECK_OVER_ROAD;
   if (t.structure === 'toll_booth' || t.districtId != null) flags |= RC_PRICED;
-  const ovp = overpassAxis(t);
+  const ovp = deckHwy ? null : overpassAxis(t);
   if (ovp) flags |= ovp === 'NS' ? RC_OVERPASS_NS : RC_OVERPASS_EW;
-  if (!ovp && isDiagonalOverpass(t)) flags |= RC_OVERPASS_DIAG;
+  if (!ovp && !deckHwy && isDiagonalOverpass(t)) flags |= RC_OVERPASS_DIAG;
+  const spec = roadSpec(t);
+  if (spec.motorway) flags |= RC_MOTORWAY;
   RC_FLAGS_BUF[idx] = flags;
   RC_ELEV_BUF[idx] = t.elevation;
-  const rStyle = getEffectiveRoadStyle(t);
-  // isStepAllowedByOneWay. An interchange joining ground expressways carries both directions of both roads, so its
-  // roadDir (the flyover axis) is no one-way.
-  const dir = deckHwy
-    ? t.elevatedDeck!.atGrade
-      ? undefined
-      : t.elevatedDeck!.roadDir
-    : rStyle === 'one_way'
-      ? t.roadDir
-      : undefined;
-  RC_ONEWAY_BUF[idx] =
-    dir === undefined ? -1 : typeof dir === 'number' && Number.isInteger(dir) && dir >= 0 && dir <= 7 ? dir : -2;
-  // Free-flow speed and capacity (the BPR link cost is (stepLength / speed) * (1 + 0.18 (flow / cap)^3.2))
-  let speed = 1.0;
-  let cap = 28;
-  if (deckHwy) {
-    speed = 2.2;
-    cap = 75;
-  } else if (rStyle === 'avenue_4lane') {
-    speed = 1.45;
-    cap = 55;
-  } else if (rStyle === 'one_way') {
-    speed = 1.32;
-    cap = 44;
-  } else if (rStyle === 'bus_tram' || rStyle === 'tree_avenue' || rStyle === 'bike_green') {
-    speed = 1.2;
-    cap = 38;
-  } else if (rStyle === 'dirt') {
-    speed = 0.72;
-    cap = 16;
+  RC_SPEED_BUF[idx] = spec.speed;
+  RC_CAP_BUF[idx] = spec.capacity;
+  const ground1Way = getEffectiveRoadStyle(t) === 'one_way' ? validDir(t.roadDir) : -1;
+  // Deck lanes are one-way along the deck's roadDir; ramps and interchange cells carry traffic both ways (an
+  // interchange's roadDir is only its flyover axis).
+  RC_ONEWAY_BUF[idx] = deckLane ? validDir(t.elevatedDeck!.roadDir) : connector ? -1 : ground1Way;
+  RC_RAMPDIR_BUF[idx] =
+    connector && t.structure !== 'highway_interchange' ? validDir(t.elevatedDeck?.rampConnectDir) : -1;
+  const uIdx = idx + UNDER_LAYER;
+  if ((flags & RC_DECK_OVER_ROAD) !== 0) {
+    const g = roadSpec({ structure: t.structure, roadStyle: t.roadStyle, level: t.level, roadCondition: t.roadCondition });
+    RC_SPEED_BUF[uIdx] = g.speed;
+    RC_CAP_BUF[uIdx] = g.capacity;
+    RC_ONEWAY_BUF[uIdx] = ground1Way;
+  } else if ((flags & RC_OVERPASS) !== 0) {
+    // The cross road under an expressway overpass: a plain street
+    const g = roadSpec({ structure: 'road', roadStyle: 'street', level: 1, roadCondition: t.roadCondition });
+    RC_SPEED_BUF[uIdx] = g.speed;
+    RC_CAP_BUF[uIdx] = g.capacity;
+    RC_ONEWAY_BUF[uIdx] = -1;
   }
-  if (t.structure === 'roundabout') {
-    speed *= 1.15;
-    cap *= 1.25;
-  }
-  if ((t.roadCondition ?? 100) < 60) {
-    speed *= 0.65; // Pothole penalty
-  }
-  RC_SPEED_BUF[idx] = speed;
-  RC_CAP_BUF[idx] = cap;
   RC_BPR_VOL_BUF[idx] = NaN; // no memoized BPR factor for this solver run yet
+  RC_BPR_VOL_BUF[uIdx] = NaN;
 }
 
-/** Only called from runMultiModalTrafficSolver, which starts the road-attribute cache (`beginRoadCache`) it reads. */
-function runShortestSurfaceOrHwyPath(
-  tiles: Tile[][],
-  start: Coord,
-  goal: Coord,
-  allowOneWayReverse = false,
-  maxExpand = 560
-): {
+/** 0 ground, 1 deck lane, 2 connector. */
+function nodeLevel(node: number): number {
+  if (node >= UNDER_LAYER) return 0;
+  const f = RC_FLAGS_BUF[node];
+  return (f & RC_DECK_LANE) !== 0 ? 1 : (f & RC_CONNECTOR) !== 0 ? 2 : 0;
+}
+
+/** The node a trip starting or ending on this tile uses: the street under a deck, else the tile itself. */
+function groundNodeOf(idx: number): number {
+  return (RC_FLAGS_BUF[idx] & RC_DECK_OVER_ROAD) !== 0 ? idx + UNDER_LAYER : idx;
+}
+
+const CLOSED_BUF = new Uint32Array(TOTAL_TILES * 2);
+const GOAL_STAMP_BUF = new Uint32Array(TOTAL_TILES);
+const GOAL_SLOT_BUF = new Int32Array(TOTAL_TILES);
+
+interface RouteResult {
   path: Coord[];
+  /** Search node per path entry (>= UNDER_LAYER for the lower road of a two-road tile). */
+  nodes: number[];
   usedHighway: boolean;
   totalCost: number;
   travelTimeCost: number;
   highestCordonTier: CongestionPricingTier;
-} | null {
-  const sIdx = start.y * MAP_SIZE + start.x;
-  const gIdx = goal.y * MAP_SIZE + goal.x;
+  /** travelTimeCost when the route was searched (reused routes carry it on, so the reuse slack never compounds). */
+  searchedTime?: number;
+}
+
+/** Search-expansion budget for goals up to `maxDist` tiles away (Euclidean). */
+function searchBudget(maxDist: number): number {
+  return Math.min(TOTAL_TILES * 2, Math.max(4000, Math.ceil(40 * maxDist)));
+}
+
+/**
+ * A* from `startNodes` to every goal tile at once (heuristic: octile distance to the nearest goal over the fastest
+ * road speed, so it stays admissible and consistent). Stale heap entries are skipped without counting toward
+ * `maxExpand`. Returns, per goal, the settled (or at least reached) node, or -1 when the search never reached it.
+ * Only called after `beginRoadCache`.
+ */
+function searchRoutes(
+  tiles: Tile[][],
+  startNodes: readonly number[],
+  goalTiles: readonly number[],
+  maxExpand: number,
+  allowOneWayReverse = false
+): number[] {
   const stamp = nextSolverStamp();
-  SOLVER_STAMP_BUF[sIdx] = stamp;
-  DIST_BUF[sIdx] = 0;
-  TIME_BUF[sIdx] = 0;
-  PREV_BUF[sIdx] = -1;
+  const nGoals = goalTiles.length;
+  const found: number[] = new Array(nGoals).fill(-1);
+  if (nGoals === 0) return found;
+  const gx: number[] = new Array(nGoals);
+  const gy: number[] = new Array(nGoals);
+  // Unique goal tiles (two destinations may share an anchor)
+  let uniqueGoals = 0;
+  for (let k = 0; k < nGoals; k++) {
+    const g = goalTiles[k];
+    gx[k] = g % MAP_SIZE;
+    gy[k] = (g / MAP_SIZE) | 0;
+    if (GOAL_STAMP_BUF[g] !== stamp) {
+      GOAL_STAMP_BUF[g] = stamp;
+      GOAL_SLOT_BUF[g] = -1;
+      uniqueGoals++;
+    }
+  }
+  const invSpeed = 1 / activeMaxSpeed;
+  const heur = (tileIdx: number): number => {
+    const x = tileIdx % MAP_SIZE;
+    const y = (tileIdx / MAP_SIZE) | 0;
+    let best = Infinity;
+    for (let k = 0; k < nGoals; k++) {
+      const ax = Math.abs(x - gx[k]);
+      const ay = Math.abs(y - gy[k]);
+      const oct = ax > ay ? ax + 0.414 * ay : ay + 0.414 * ax;
+      if (oct < best) best = oct;
+    }
+    return best * invSpeed;
+  };
+
   SOLVER_HEAP.reset();
-  SOLVER_HEAP.push(sIdx, 0);
+  for (const sNode of startNodes) {
+    SOLVER_STAMP_BUF[sNode] = stamp;
+    DIST_BUF[sNode] = 0;
+    TIME_BUF[sNode] = 0;
+    PREV_BUF[sNode] = -1;
+    const sTile = sNode >= UNDER_LAYER ? sNode - UNDER_LAYER : sNode;
+    SOLVER_HEAP.push(sNode, heur(sTile));
+  }
 
   let expanded = 0;
-  let reached = false;
-  let gNode = gIdx;
+  let settledGoals = 0;
   const rcStamp = roadCacheStamp;
-  while (SOLVER_HEAP.size > 0 && expanded < maxExpand) {
+  while (SOLVER_HEAP.size > 0) {
     const cur = SOLVER_HEAP.pop();
-    if (cur === gIdx || cur === gIdx + UNDER_LAYER) {
-      reached = true;
-      gNode = cur;
-      break;
+    if (CLOSED_BUF[cur] === stamp) continue; // stale duplicate entry
+    CLOSED_BUF[cur] = stamp;
+    const under = cur >= UNDER_LAYER;
+    const cTile = under ? cur - UNDER_LAYER : cur;
+    // A goal under an elevated deck is reached on the street, never on the deck lane above it (no exit without a ramp)
+    if (
+      GOAL_STAMP_BUF[cTile] === stamp &&
+      GOAL_SLOT_BUF[cTile] === -1 &&
+      (under || (RC_FLAGS_BUF[cTile] & RC_DECK_OVER_ROAD) === 0)
+    ) {
+      GOAL_SLOT_BUF[cTile] = cur;
+      settledGoals++;
+      if (settledGoals >= uniqueGoals) break;
     }
+    if (expanded >= maxExpand) break;
     expanded++;
     const curDist = DIST_BUF[cur];
     const curTime = TIME_BUF[cur];
-    const under = cur >= UNDER_LAYER;
-    const cTile = under ? cur - UNDER_LAYER : cur;
     const cx = cTile % MAP_SIZE;
     const cy = (cTile / MAP_SIZE) | 0;
     const ct = tiles[cy][cx];
@@ -346,7 +465,10 @@ function runShortestSurfaceOrHwyPath(
     if (RC_STAMP_BUF[cTile] !== rcStamp) fillRoadCache(cTile, ct);
     const ctFlags = RC_FLAGS_BUF[cTile];
     const ctElev = RC_ELEV_BUF[cTile];
-    const ctOneWay = RC_ONEWAY_BUF[cTile];
+    const curLevel = nodeLevel(cur);
+    const curOneWay = RC_ONEWAY_BUF[cur];
+    const curRampDir = curLevel === 2 ? RC_RAMPDIR_BUF[cTile] : -1;
+    const isStart = PREV_BUF[cur] === -1;
 
     const ctDiag = ct.diagEdges ?? 0;
     const dirLim = ctDiag === 0 ? 4 : 8;
@@ -354,12 +476,12 @@ function runShortestSurfaceOrHwyPath(
       const dx = SHORTEST_DIRS[i][0];
       const dy = SHORTEST_DIRS[i][1];
       if (i >= 4) {
-        // Diagonal step only if diagEdges matches or endpoint is highway interchange
+        // Diagonal step only if diagEdges matches
         const diagBit = dx === 1 && dy === -1 ? 1 : dx === 1 && dy === 1 ? 2 : dx === -1 && dy === 1 ? 4 : 8;
         if ((ctDiag & diagBit) === 0) continue;
       }
       // On an overpass the top node leaves only along the highway, the node underneath only along the cross road
-      if ((ctFlags & RC_OVERPASS) !== 0 && cur !== sIdx) {
+      if ((ctFlags & RC_OVERPASS) !== 0 && !isStart) {
         if ((ctFlags & RC_OVERPASS_DIAG) !== 0) {
           if ((dx !== 0 && dy !== 0) === under) continue;
         } else {
@@ -374,79 +496,126 @@ function runShortestSurfaceOrHwyPath(
       if (RC_STAMP_BUF[nIdx] !== rcStamp) fillRoadCache(nIdx, tiles[ny][nx]);
       const ntFlags = RC_FLAGS_BUF[nIdx];
       if ((ntFlags & RC_DRIVEABLE) === 0) continue;
+
+      // Which node of the neighbour this step reaches, and whether ground / deck may meet here
       let nNode = nIdx;
+      let nLevel = 0;
       if ((ntFlags & RC_OVERPASS) !== 0) {
+        if (curLevel === 1) continue;
         if ((ntFlags & RC_OVERPASS_DIAG) !== 0) {
           if (dx === 0 || dy === 0) nNode = nIdx + UNDER_LAYER;
         } else {
           if (dx !== 0 && dy !== 0) continue;
           if ((dx === 0) !== ((ntFlags & RC_OVERPASS_NS) !== 0)) nNode = nIdx + UNDER_LAYER;
         }
-      }
-      if (!allowOneWayReverse && ctOneWay !== -1) {
-        if (ctOneWay === -2) {
-          if (!isStepAllowedByOneWay(ct, dx, dy)) continue;
+      } else if ((ntFlags & RC_DECK_LANE) !== 0) {
+        // A deck lane is entered only from another deck lane or from a connector (a ramp only along its climb)
+        const rampMiss =
+          curLevel === 2 &&
+          curRampDir >= 0 &&
+          !(dx === ONEWAY_DIR_VECS[curRampDir as CardinalDir8][0] && dy === ONEWAY_DIR_VECS[curRampDir as CardinalDir8][1]);
+        if (curLevel === 0 || rampMiss) {
+          if ((ntFlags & RC_DECK_OVER_ROAD) === 0) continue;
+          nNode = nIdx + UNDER_LAYER; // the street under the deck
         } else {
-          const vec = ONEWAY_DIR_VECS[ctOneWay as CardinalDir8];
-          if (dx === -vec[0] && dy === -vec[1]) continue;
+          nLevel = 1;
+        }
+      } else if ((ntFlags & RC_CONNECTOR) !== 0) {
+        nLevel = 2;
+        if (curLevel === 1) {
+          // Off a deck onto a ramp only at the ramp's high end
+          const nr = RC_RAMPDIR_BUF[nIdx];
+          if (nr >= 0) {
+            const v = ONEWAY_DIR_VECS[nr as CardinalDir8];
+            if (!(dx === -v[0] && dy === -v[1])) continue;
+          }
+        }
+      } else if (curLevel === 1) {
+        continue; // no stepping off a deck onto the ground except through a ramp or interchange
+      }
+
+      const nOneWay = RC_ONEWAY_BUF[nNode];
+      if (!allowOneWayReverse) {
+        // Neither leave a one-way against its direction nor enter one against it
+        if (curOneWay >= 0) {
+          const v = ONEWAY_DIR_VECS[curOneWay as CardinalDir8];
+          if (dx === -v[0] && dy === -v[1]) continue;
+        }
+        if (nOneWay >= 0) {
+          const v = ONEWAY_DIR_VECS[nOneWay as CardinalDir8];
+          if (dx === -v[0] && dy === -v[1]) continue;
+        }
+      }
+      if (curLevel === 1 && nLevel === 1 && curOneWay >= 0 && nOneWay >= 0) {
+        // Parallel deck lanes: no hop across the median (a free mid-span U-turn) and no sideways lane jump
+        if (((curOneWay + 4) & 7) === nOneWay) continue;
+        if (curOneWay === nOneWay) {
+          const v = ONEWAY_DIR_VECS[curOneWay as CardinalDir8];
+          if (dx * v[0] + dy * v[1] === 0) continue;
         }
       }
 
-      const vol = CAR_VOL_BUF[nIdx] + HWY_VOL_BUF[nIdx] * 0.6;
+      const vol = nLevel >= 1 ? HWY_VOL_BUF[nIdx] : CAR_VOL_BUF[nIdx];
       const slopePenalty = Math.abs(RC_ELEV_BUF[nIdx] - ctElev) * 0.35;
-      // Entering an elevated highway requires a ramp/interchange/highway continuity
-      let deckPenalty = 0;
-      if ((ntFlags & RC_DECK_HWY) !== (ctFlags & RC_DECK_HWY)) {
-        if ((ctFlags & RC_RAMP) === 0 && (ntFlags & RC_RAMP) === 0) {
-          deckPenalty = 6.0;
-        }
-      }
       // BPR link cost from the cached speed / capacity
       const stepDist = dx !== 0 && dy !== 0 ? 1.414 : 1.0;
       let bpr = 1;
       if (vol > 0) {
-        if (RC_BPR_VOL_BUF[nIdx] === vol) {
-          bpr = RC_BPR_BUF[nIdx];
+        if (RC_BPR_VOL_BUF[nNode] === vol) {
+          bpr = RC_BPR_BUF[nNode];
         } else {
-          bpr = 1 + 0.18 * Math.pow(vol / Math.max(1, RC_CAP_BUF[nIdx]), 3.2);
-          RC_BPR_VOL_BUF[nIdx] = vol;
-          RC_BPR_BUF[nIdx] = bpr;
+          bpr = Math.min(BPR_MAX_FACTOR, 1 + 0.18 * Math.pow(vol / Math.max(1, RC_CAP_BUF[nNode]), 3.2));
+          RC_BPR_VOL_BUF[nNode] = vol;
+          RC_BPR_BUF[nNode] = bpr;
         }
       }
-      const stepPhysical = (stepDist / RC_SPEED_BUF[nIdx]) * bpr + slopePenalty + deckPenalty;
+      const stepPhysical = (stepDist / RC_SPEED_BUF[nNode]) * bpr + slopePenalty;
       const stepPricing = (ntFlags & RC_PRICED) !== 0 ? tilePricingImpedance(tiles[ny][nx], ctDistId) : 0;
       const nextCost = curDist + stepPhysical + stepPricing;
+      if (CLOSED_BUF[nNode] === stamp) continue;
       const prevDist = SOLVER_STAMP_BUF[nNode] === stamp ? DIST_BUF[nNode] : 1e9;
       if (nextCost < prevDist) {
         SOLVER_STAMP_BUF[nNode] = stamp;
         DIST_BUF[nNode] = nextCost;
         TIME_BUF[nNode] = curTime + stepPhysical;
         PREV_BUF[nNode] = cur;
-        SOLVER_HEAP.push(nNode, nextCost);
+        SOLVER_HEAP.push(nNode, nextCost + heur(nIdx));
       }
     }
   }
 
-  if (!reached) {
-    const gUnder = gIdx + UNDER_LAYER;
-    const dTop = SOLVER_STAMP_BUF[gIdx] === stamp ? DIST_BUF[gIdx] : 1e9;
+  for (let k = 0; k < nGoals; k++) {
+    const g = goalTiles[k];
+    const slot = GOAL_SLOT_BUF[g];
+    if (slot >= 0) {
+      found[k] = slot;
+      continue;
+    }
+    // Budget ran out before the goal settled: take the best path found so far, if any
+    const gUnder = g + UNDER_LAYER;
+    const dTop = SOLVER_STAMP_BUF[g] === stamp && (RC_FLAGS_BUF[g] & RC_DECK_OVER_ROAD) === 0 ? DIST_BUF[g] : 1e9;
     const dUnder = SOLVER_STAMP_BUF[gUnder] === stamp ? DIST_BUF[gUnder] : 1e9;
-    gNode = dUnder < dTop ? gUnder : gIdx;
-    if (Math.min(dTop, dUnder) >= 1e8) return null;
+    if (Math.min(dTop, dUnder) < 1e8) found[k] = dUnder < dTop ? gUnder : g;
   }
+  return found;
+}
 
+/** Walk PREV_BUF back from a node `searchRoutes` returned (before the next search overwrites the buffers). */
+function buildRoute(tiles: Tile[][], endNode: number): RouteResult {
   const path: Coord[] = [];
+  const nodes: number[] = [];
   let usedHighway = false;
   let highestCordonTier: CongestionPricingTier = 'off';
-  let cur = gNode;
+  let cur = endNode;
   let guard = 0;
-  while (cur !== -1 && guard < 360) {
+  while (cur !== -1 && guard < TOTAL_TILES * 2) {
     const pTile = cur >= UNDER_LAYER ? cur - UNDER_LAYER : cur;
     const px = pTile % MAP_SIZE;
     const py = (pTile / MAP_SIZE) | 0;
     const pt = tiles[py][px];
     path.push({ x: px, y: py });
-    if (pt.elevatedDeck?.kind === 'highway') usedHighway = true;
+    nodes.push(cur);
+    if (cur < UNDER_LAYER && (RC_FLAGS_BUF[pTile] & RC_MOTORWAY) !== 0) usedHighway = true;
     if (pt.districtId != null) {
       const dt = activeDistrictById.get(pt.districtId)?.congestionTier;
       if (dt && dt !== 'off') {
@@ -457,20 +626,815 @@ function runShortestSurfaceOrHwyPath(
     guard++;
   }
   path.reverse();
+  nodes.reverse();
   return {
     path,
+    nodes,
     usedHighway,
-    totalCost: DIST_BUF[gNode],
-    travelTimeCost: TIME_BUF[gNode],
+    totalCost: DIST_BUF[endNode],
+    travelTimeCost: TIME_BUF[endNode],
     highestCordonTier,
   };
 }
 
-/** One car route search outside a solver run (tests, tools): it starts its own road-attribute cache. */
-export function findCarRoute(tiles: Tile[][], start: Coord, goal: Coord): Coord[] | null {
-  beginRoadCache();
-  return runShortestSurfaceOrHwyPath(tiles, start, goal, false, 4000)?.path ?? null;
+/**
+ * A route's travel time at the current road volumes (the same link cost searchRoutes uses, without pricing). Valid only
+ * within the solver run that built the route (the road cache along it is still filled).
+ */
+function routeTimeNow(route: RouteResult): number {
+  const nodes = route.nodes;
+  let t = 0;
+  for (let p = 1; p < nodes.length; p++) {
+    const node = nodes[p];
+    const idx = node >= UNDER_LAYER ? node - UNDER_LAYER : node;
+    const prev = nodes[p - 1];
+    const pIdx = prev >= UNDER_LAYER ? prev - UNDER_LAYER : prev;
+    const dx = (idx % MAP_SIZE) - (pIdx % MAP_SIZE);
+    const dy = ((idx / MAP_SIZE) | 0) - ((pIdx / MAP_SIZE) | 0);
+    const stepDist = dx !== 0 && dy !== 0 ? 1.414 : 1.0;
+    const vol = nodeLevel(node) >= 1 ? HWY_VOL_BUF[idx] : CAR_VOL_BUF[idx];
+    const bpr = vol > 0 ? Math.min(BPR_MAX_FACTOR, 1 + 0.18 * Math.pow(vol / Math.max(1, RC_CAP_BUF[node]), 3.2)) : 1;
+    t += (stepDist / RC_SPEED_BUF[node]) * bpr + Math.abs(RC_ELEV_BUF[idx] - RC_ELEV_BUF[pIdx]) * 0.35;
+  }
+  return t;
 }
+
+/**
+ * Congestion only ever makes links slower, so routes whose own time rose by at most this factor since they were
+ * searched are still within it of the fastest: the next demand slice reuses them instead of searching again.
+ */
+const ROUTE_REUSE_SLACK = 1.02;
+
+/** Start node for a trip from this tile: the street under a deck lane, else the tile itself. */
+function startNodesOf(idx: number): number[] {
+  const f = RC_FLAGS_BUF[idx];
+  // A trip under a deck starts on the street; it reaches the deck only through a ramp like everyone else
+  return (f & RC_DECK_OVER_ROAD) !== 0 ? [idx + UNDER_LAYER] : [idx];
+}
+
+/**
+ * One uncongested car route search outside a solver run (tests, tools): it starts its own road-attribute cache, so
+ * no solver volumes apply. `travelMin` is free-flow driving minutes; `usedHighway` is true when it uses the motorway.
+ */
+export function findCarRouteInfo(
+  tiles: Tile[][],
+  start: Coord,
+  goal: Coord
+): { path: Coord[]; travelMin: number; usedHighway: boolean } | null {
+  beginRoadCache();
+  CAR_VOL_BUF.fill(0);
+  HWY_VOL_BUF.fill(0);
+  activeMaxSpeed = MAX_ROAD_SPEED;
+  const sIdx = start.y * MAP_SIZE + start.x;
+  const gIdx = goal.y * MAP_SIZE + goal.x;
+  fillRoadCache(sIdx, tiles[start.y][start.x]);
+  const budget = Math.max(8000, searchBudget(Math.hypot(goal.x - start.x, goal.y - start.y)));
+  const end = searchRoutes(tiles, startNodesOf(sIdx), [gIdx], budget)[0];
+  if (end < 0) return null;
+  const r = buildRoute(tiles, end);
+  return { path: r.path, travelMin: r.travelTimeCost * DRIVE_MIN_PER_TILE, usedHighway: r.usedHighway };
+}
+
+/** One car route search outside a solver run (tests, tools). */
+export function findCarRoute(tiles: Tile[][], start: Coord, goal: Coord): Coord[] | null {
+  return findCarRouteInfo(tiles, start, goal)?.path ?? null;
+}
+
+function pushFlow(map: Map<string, SimulatedOdFlow[]>, flow: SimulatedOdFlow): void {
+  const key = `${flow.origin.x},${flow.origin.y}`;
+  const arr = map.get(key);
+  if (arr) arr.push(flow);
+  else map.set(key, [flow]);
+}
+
+/** Road tiles a zone's trips may start or end on: street-level roads, not expressways (no driveways there). */
+function isAnchorRoad(t: Tile): boolean {
+  return isGroundRoad(t) && t.roadStyle !== 'highway' && t.roadStyle !== 'highway_elevated';
+}
+
+const DRV_STAMP_BUF = new Uint32Array(TOTAL_TILES);
+let drvStampCounter = 0;
+function nextDrvStamp(): number {
+  drvStampCounter++;
+  if (drvStampCounter >= 0xfffffffe) {
+    DRV_STAMP_BUF.fill(0);
+    COMP_STAMP_BUF.fill(0);
+    drvStampCounter = 1;
+  }
+  return drvStampCounter;
+}
+const COMP_BUF = new Int32Array(TOTAL_TILES);
+const COMP_STAMP_BUF = new Uint32Array(TOTAL_TILES);
+const COMP_QUEUE = new Int32Array(TOTAL_TILES);
+
+/**
+ * Label connected road networks (4-neighbour, plus diagonal edges a tile declares), ignoring direction and level.
+ * Two tiles on different labels can never be joined by a drive, so the solver skips the search for them. Returns the
+ * stamp the labels in COMP_BUF are valid for (the driveable-set stamp).
+ */
+function labelRoadComponents(tiles: Tile[][], driveable: readonly Tile[], drvStamp: number): number {
+  let comp = 0;
+  for (let i = 0; i < driveable.length; i++) {
+    const seed = driveable[i].y * MAP_SIZE + driveable[i].x;
+    if (COMP_STAMP_BUF[seed] === drvStamp) continue;
+    COMP_STAMP_BUF[seed] = drvStamp;
+    COMP_BUF[seed] = comp;
+    let head = 0;
+    let tail = 0;
+    COMP_QUEUE[tail++] = seed;
+    while (head < tail) {
+      const cur = COMP_QUEUE[head++];
+      const cx = cur % MAP_SIZE;
+      const cy = (cur / MAP_SIZE) | 0;
+      const diag = tiles[cy][cx].diagEdges ?? 0;
+      const lim = diag === 0 ? 4 : 8;
+      for (let k = 0; k < lim; k++) {
+        const dx = SHORTEST_DIRS[k][0];
+        const dy = SHORTEST_DIRS[k][1];
+        if (k >= 4) {
+          const bit = dx === 1 && dy === -1 ? 1 : dx === 1 && dy === 1 ? 2 : dx === -1 && dy === 1 ? 4 : 8;
+          if ((diag & bit) === 0) continue;
+        }
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
+        const ni = ny * MAP_SIZE + nx;
+        if (DRV_STAMP_BUF[ni] !== drvStamp || COMP_STAMP_BUF[ni] === drvStamp) continue;
+        COMP_STAMP_BUF[ni] = drvStamp;
+        COMP_BUF[ni] = comp;
+        COMP_QUEUE[tail++] = ni;
+      }
+    }
+    comp++;
+  }
+  return drvStamp;
+}
+
+/*
+ * Phase 2 mode choice: generalized cost in minutes per mode, then a logit with LOGIT_THETA per minute.
+ * People take the fastest way: every cost below is real minutes (policy levers aside), and the logit is sharp.
+ *   walk    = walk minutes along the pedestrian graph (2 minutes per tile, up to 30 minutes)
+ *   bike    = 2 + 1.4 x distance (x0.8 on bike_green lanes), up to 25 tiles
+ *   car     = drive + 2 parking + 1.5 searching + up to 10 more parking in a dense job zone (+ tolls / cordon as
+ *             minutes); 'highway' when the route uses the motorway
+ *   transit = walk to and from the stop + half the headway (capped) + in-vehicle + 2 per transfer, plus the extra
+ *             headways spent waiting for a vehicle with room once a line is full (fed back between demand slices);
+ *             metro and rail are perceived 6 minutes quicker (reliable, no traffic, no parking)
+ * Trips of up to 10 walking tiles are walked, biked or taken by metro / rail (the fastest of those) by ~95% of
+ * commuters regardless of the car's or bus's speed, and
+ * the 20% of commuters with no car pick the fastest of walking, biking and transit.
+ * Demand is assigned in three slices, each routed around the congestion and crowding of the slices before it.
+ * Policy levers (cordon, tolls, fares, schedules, transfer hubs, crowding) enter as minute penalties or credits.
+ */
+const MODE_KEYS: readonly CommuteMode[] = [
+  'walk',
+  'bike',
+  'car',
+  'highway',
+  'park_and_ride',
+  'bus',
+  'tram',
+  'subway',
+  'rail',
+  'ferry',
+];
+const N_MODES = MODE_KEYS.length;
+const M_WALK = 0;
+const M_BIKE = 1;
+const M_CAR = 2;
+const M_HIGHWAY = 3;
+const M_PNR = 4;
+const M_BUS = 5;
+const M_TRAM = 6;
+const M_SUBWAY = 7;
+const M_RAIL = 8;
+const M_FERRY = 9;
+/** Sharp choice: an option 4 minutes slower than the fastest gets ~17% of its weight, 8 minutes ~3%; near-ties split. */
+const LOGIT_THETA = 0.45;
+/** Old utility-scale policy levers (cordon push / drag, fare tier, night owl, express, crowding) -> minutes. */
+const POLICY_MIN_PER_UTIL = 6;
+/** Route pricing impedance (tolls, cordon tiles; in driving-cost units) -> perceived minutes in the mode choice. */
+const PRICING_MIN_PER_COST = 0.12;
+/** Cordon-tier car drag and transit push (old utility units) -> minutes; gentler than other levers since the cordon also prices the route. */
+const CORDON_MIN_PER_UTIL = 3;
+const CAR_PARK_MIN = 2;
+const CAR_SEARCH_MIN = 1.5;
+/** Downtown parking: each this many job weight in the destination zone adds a minute of circling and walking from the garage. */
+const DENSE_PARK_JOBS_PER_MIN = 220;
+/** Cap on the downtown parking time (the densest core). */
+const DENSE_PARK_MAX_MIN = 10;
+const MAX_WALK_TILES = MAX_WALK_MIN / WALK_MIN_PER_TILE;
+/** Pedestrian-graph search radius per origin (tiles): the longer of the walking and the biking reach. */
+const PED_SEARCH_TILES = 25;
+/**
+ * A bit under 1.5x walking pace and well behind a car: a car is ~1.65x faster on a plain street and 2-3x on an
+ * avenue or highway, so a bike wins the short hops but metro, rail and car win the cross-town trips.
+ */
+const BIKE_MIN_PER_TILE = 1.4;
+/** Unlocking, parking and locking the bike at each end. */
+const BIKE_FIXED_MIN = 2;
+const BIKE_GREEN_FACTOR = 0.8;
+const BIKE_MAX_TILES = 25;
+/** Trips this short (walking tiles) are walked or biked by nearly everyone, whatever a car or bus would save. */
+const ACTIVE_TRIP_TILES = 10;
+/** Commuters whose household has no car: they choose among walking, biking and transit only. */
+const NO_CAR_SHARE = 0.2;
+/** Share of a short trip on foot or bike when a walking route exists; the rest picks among the other modes. */
+const ACTIVE_TRIP_SHARE = 0.95;
+/** Incremental assignment: each slice of demand sees the road congestion and line crowding of the slices before it. */
+const ASSIGN_SLICES: readonly number[] = [0.45, 0.3, 0.25];
+/** Riders who cannot board wait for a later vehicle: each extra full load costs one more headway (2 x the mean wait). */
+const CROWD_MAX_EXTRA_MIN = 30;
+/**
+ * Rail bonus (minutes): commuters prefer a metro or train to an equally quick bus, bike or car ride. It never sits in
+ * traffic, it runs on time and there is no parking to find (transport models use a similar rail-factor constant).
+ */
+const RAIL_BONUS_MIN = 6;
+/** Modes that take short trips (within ACTIVE_TRIP_TILES): on foot, by bike, or on grade-separated metro / rail. */
+const ACTIVE_MODES: readonly number[] = [M_WALK, M_BIKE, M_SUBWAY, M_RAIL];
+const ACTIVE_MODE_SET: readonly boolean[] = Array.from({ length: MODE_KEYS.length }, (_, m) => ACTIVE_MODES.includes(m));
+const activeE = new Float64Array(MODE_KEYS.length);
+/** Bicycles appear from the second era on. */
+const BIKE_MIN_ERA = 2;
+/**
+ * Walk distance / bike-lane tiles per (origin anchor, destination anchor), valid while the pedestrian network
+ * fingerprint (walkCacheHash) and tile grid are unchanged: repeated city evaluations skip the origin searches.
+ */
+const WALK_CACHE = new Map<number, [number, number]>();
+const WALK_CACHE_MAX = 20000;
+/** Structures pedestrianWalkClass can find walkable (everything else is skipped by the fingerprint without a call). */
+const PED_CANDIDATE: ReadonlySet<Tile['structure']> = new Set<Tile['structure']>([
+  'road',
+  'bridge',
+  'drawbridge',
+  'pedestrian_street',
+  'roundabout',
+  'park',
+  'quay',
+  'gate',
+  'metro_station',
+  'train_station',
+  'grand_central',
+  'ferry_terminal',
+  'transit_depot',
+]);
+let walkCacheHash = 0;
+let walkCacheTiles: Tile[][] | null = null;
+
+/**
+ * People take the fastest way: walking to the stop and waiting count as the minutes they are (weight 1). Kept as named
+ * weights so a perceived-cost model can come back without touching the call sites.
+ */
+const TRANSIT_ACCESS_WEIGHT = 1;
+const SHARED_ACCESS_TILES = 1;
+const TRANSIT_WAIT_WEIGHT = 1;
+/**
+ * The headway formula is a service-frequency index rather than timetable minutes: riders time their walk to the stop,
+ * so the perceived wait is capped (doubled for a thin night service).
+ */
+const MAX_PERCEIVED_WAIT_MIN = 6;
+const MAX_PERCEIVED_NIGHT_WAIT_MIN = 12;
+/** Changing lines: walking between platforms (the second line's wait is counted separately). */
+const TRANSFER_PENALTY_MIN = 2;
+/** At night, lines other than a night owl run this much sparser (the night owl schedule is the 24h service). */
+const NIGHT_THIN_HEADWAY_MULT = 2;
+/** Two stops of different lines this close (tiles) are a transfer point. */
+const TRANSFER_RADIUS = 2.5;
+/** Park-and-ride: the drive to the garage covers this share of the car trip, the ride most of the rest. */
+const PNR_DRIVE_SHARE = 0.4;
+const PNR_RIDE_SHARE = 0.6;
+
+/** A passenger line as the mode choice sees it. */
+interface LineInfo {
+  line: TransitLine;
+  econ: TransitLineEconomicsResult;
+  mode: number;
+  /** Stop tile indices in running order: from, stops, to. */
+  stops: number[];
+  /** Position of each stop along the line (tiles). */
+  pos: number[];
+  /** Path index of each stop when every stop lies on line.path, else null. */
+  pathIdx: number[] | null;
+  catchment: number;
+  minPerTile: number;
+  /** Perceived wait (half the headway, capped) x the wait weight (minutes). */
+  waitCost: number;
+  /** Perceived wait in minutes (door-to-door time). */
+  waitMin: number;
+  /** Service credit in minutes (positive = feels quicker): hubs, fare tier, night owl, express, crowding. */
+  serviceMin: number;
+  /** Rush express in the peak: commutes of 10+ tiles ride 22% faster and get the express credit. */
+  expressMin: number;
+  express: boolean;
+  /** Bus / tram: cumulative congestion delay (minutes) from the first stop to each stop, refreshed per MSA pass. */
+  delayAtStop: Float64Array;
+  /** Street-running (bus, tram): shares the road with cars, so it is delayed by their congestion. */
+  streetRunning: boolean;
+  boardings: Float64Array;
+}
+
+/**
+ * How a zone's homes (or jobs) reach each line: the share of the zone's demand within walking catchment of one of the
+ * line's stops, the mean walk of that covered demand, and the stop most of it uses (plus the runner-up).
+ */
+interface StopAccess {
+  frac: Float64Array;
+  dist: Float64Array;
+  stop: Int32Array;
+  stop2: Int32Array;
+}
+
+interface TransitOptions {
+  /** Per mode index: generalized cost and door-to-door minutes of the best option (Infinity = none). */
+  gc: Float64Array;
+  time: Float64Array;
+  /** Per mode index: share of the pair's trips both of whose ends the option's lines cover. */
+  cov: Float64Array;
+  /** Per mode index: first line, its boarding and alighting stops; second line (-1 = none) and its stops. */
+  l1: Int32Array;
+  k1: Int32Array;
+  a1: Int32Array;
+  l2: Int32Array;
+  k2: Int32Array;
+  a2: Int32Array;
+  /** Park-and-ride: the line ridden from a stop near a garage, its boarding stop, and the costs past the drive. */
+  pnrLine: number;
+  pnrStop: number;
+  pnrGc: number;
+  pnrTime: number;
+  pnrCov: number;
+}
+
+interface TransitRec {
+  mode: number;
+  trips: number;
+  time: number;
+  l1: number;
+  k1: number;
+  l2: number;
+  k2: number;
+  /** Mode the trip falls back to when its line is full (-1: no road link, it stays aboard). */
+  carMode: number;
+  carMin: number;
+  route: RouteResult | null;
+}
+
+function lineCommuteMode(mode: TransitLine['mode']): number {
+  switch (mode) {
+    case 'tram':
+      return M_TRAM;
+    case 'metro':
+      return M_SUBWAY;
+    case 'rail':
+    case 'el_rail':
+      return M_RAIL;
+    case 'ferry':
+      return M_FERRY;
+    default:
+      return M_BUS;
+  }
+}
+
+/** Stop catchment (walking tiles from a building): bus and tram about 5, metro and rail about 8. */
+function lineCatchment(mode: TransitLine['mode']): number {
+  switch (mode) {
+    case 'metro':
+    case 'rail':
+    case 'el_rail':
+      return 8;
+    case 'ferry':
+      return 6;
+    default:
+      return 5;
+  }
+}
+
+function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNight: boolean): LineInfo {
+  // Only a night owl keeps its full timetable through the night; other lines run a thin night service
+  const thin = isNight && econ.schedule !== 'night_owl';
+  const headwayMin = econ.headwayMin * (thin ? NIGHT_THIN_HEADWAY_MULT : 1);
+  const waitMin = Math.min(headwayMin / 2, thin ? MAX_PERCEIVED_NIGHT_WAIT_MIN : MAX_PERCEIVED_WAIT_MIN);
+  const stops: number[] = [];
+  const pushStop = (c: Coord): void => {
+    if (c.x < 0 || c.y < 0 || c.x >= MAP_SIZE || c.y >= MAP_SIZE) return;
+    const idx = c.y * MAP_SIZE + c.x;
+    if (stops.length === 0 || stops[stops.length - 1] !== idx) stops.push(idx);
+  };
+  pushStop(line.from);
+  if (line.stops) for (const s of line.stops) pushStop(s);
+  pushStop(line.to);
+  // Stop positions along the line: path indices when every stop lies on the path, else the stop-to-stop chain
+  const pos: number[] = new Array(stops.length).fill(0);
+  let pathIdx: number[] | null = null;
+  if (line.path && line.path.length >= 2) {
+    const at = new Map<number, number>();
+    for (let i = 0; i < line.path.length; i++) {
+      const p = line.path[i];
+      const k = p.y * MAP_SIZE + p.x;
+      if (!at.has(k)) at.set(k, i);
+    }
+    if (stops.every((s) => at.has(s))) {
+      pathIdx = stops.map((s) => at.get(s)!);
+      for (let k = 0; k < stops.length; k++) pos[k] = pathIdx[k];
+    }
+  }
+  if (!pathIdx) {
+    for (let k = 1; k < stops.length; k++) {
+      const a = stops[k - 1];
+      const b = stops[k];
+      const d = Math.hypot((a % MAP_SIZE) - (b % MAP_SIZE), ((a / MAP_SIZE) | 0) - ((b / MAP_SIZE) | 0));
+      pos[k] = pos[k - 1] + d * 1.2;
+    }
+  }
+  const express = econ.longCommuteExpressBonus > 0;
+  return {
+    line,
+    econ,
+    mode: lineCommuteMode(line.mode),
+    stops,
+    pos,
+    pathIdx,
+    catchment: lineCatchment(line.mode),
+    minPerTile: getModeMinPerTile(line.mode),
+    waitCost: waitMin * TRANSIT_WAIT_WEIGHT,
+    waitMin,
+    serviceMin: econ.serviceUtilityBonus * POLICY_MIN_PER_UTIL,
+    expressMin: econ.longCommuteExpressBonus * POLICY_MIN_PER_UTIL,
+    express,
+    delayAtStop: new Float64Array(stops.length),
+    streetRunning: line.mode === 'bus' || line.mode === 'tram',
+    boardings: new Float64Array(stops.length),
+  };
+}
+
+/**
+ * Street-running lines (bus, tram) sit in the same traffic as cars: per path tile the car's BPR congestion delay is
+ * added to in-vehicle time, except on transit-priority tiles (bus lanes). Reads the current solver volumes.
+ */
+function updateLineDelays(tiles: Tile[][], lines: readonly LineInfo[]): void {
+  for (const L of lines) {
+    L.delayAtStop.fill(0);
+    if (!L.streetRunning || !L.pathIdx) continue;
+    const path = L.line.path!;
+    // Cumulative delay along the path, sampled at each stop's path index
+    const order = L.pathIdx.map((p, k) => [p, k] as const).sort((a, b) => a[0] - b[0]);
+    let cum = 0;
+    let pi = 0;
+    for (const [pIdx, k] of order) {
+      for (; pi < pIdx && pi < path.length; pi++) {
+        const c = path[pi];
+        const t = tiles[c.y]?.[c.x];
+        if (!t || isTransitPriority(t)) continue;
+        const vol = CAR_VOL_BUF[c.y * MAP_SIZE + c.x];
+        if (vol <= 0) continue;
+        const spec = roadSpec(t);
+        const bpr = Math.min(BPR_MAX_FACTOR, 1 + 0.18 * Math.pow(vol / Math.max(1, spec.capacity), 3.2));
+        cum += (bpr - 1) * (DRIVE_MIN_PER_TILE / Math.max(0.1, spec.speed));
+      }
+      L.delayAtStop[k] = cum;
+    }
+  }
+}
+
+/** Transfer points between every two lines: flat [stopOnA, stopOnB, walkTiles] triples, indexed a * n + b. */
+function buildTransferTable(lines: readonly LineInfo[]): Array<number[] | undefined> {
+  const n = lines.length;
+  const table: Array<number[] | undefined> = new Array(n * n);
+  for (let a = 0; a < n; a++) {
+    const A = lines[a];
+    for (let b = a + 1; b < n; b++) {
+      const B = lines[b];
+      for (let ka = 0; ka < A.stops.length; ka++) {
+        const ax = A.stops[ka] % MAP_SIZE;
+        const ay = (A.stops[ka] / MAP_SIZE) | 0;
+        for (let kb = 0; kb < B.stops.length; kb++) {
+          const dx = (B.stops[kb] % MAP_SIZE) - ax;
+          if (dx > TRANSFER_RADIUS || dx < -TRANSFER_RADIUS) continue;
+          const dy = ((B.stops[kb] / MAP_SIZE) | 0) - ay;
+          if (dy > TRANSFER_RADIUS || dy < -TRANSFER_RADIUS) continue;
+          const d = Math.hypot(dx, dy);
+          if (d > TRANSFER_RADIUS) continue;
+          (table[a * n + b] ??= []).push(ka, kb, d);
+          (table[b * n + a] ??= []).push(kb, ka, d);
+        }
+      }
+    }
+  }
+  return table;
+}
+
+function emptyStopAccess(n: number): StopAccess {
+  return {
+    frac: new Float64Array(n),
+    dist: new Float64Array(n).fill(Infinity),
+    stop: new Int32Array(n).fill(-1),
+    stop2: new Int32Array(n).fill(-1),
+  };
+}
+
+type ZoneAccess = { home: Array<StopAccess | null>; job: Array<StopAccess | null> };
+/** Last zone access per civ and the fingerprint (pedestrian network, line stops, zone demand) it was built for. */
+const ZONE_ACCESS_CACHE = new Map<number, { key: number; tiles: Tile[][]; nLines: number; access: ZoneAccess }>();
+
+const ACC_BEST_D = new Float32Array(TOTAL_TILES);
+const ACC_BEST_K = new Int32Array(TOTAL_TILES);
+const ACC_STAMP = new Uint32Array(TOTAL_TILES);
+let accStamp = 0;
+
+/**
+ * Catchment coverage per demand building: one short pedestrian search out of every stop, then for each zone (homes
+ * and jobs apart) and line, the share of the zone's demand weight within the line's catchment, its mean walk and the
+ * stops it uses. `zoneDemand(zoneIdx)` returns that zone's flat [tileIdx, weight, isJob] list (or null).
+ */
+function buildZoneAccess(
+  tiles: Tile[][],
+  lines: readonly LineInfo[],
+  zoneDemand: (zoneIdx: number) => number[] | null,
+  zoneCount: number,
+  zoneGrid: number,
+  zoneCell: number
+): ZoneAccess {
+  const n = lines.length;
+  const home: Array<StopAccess | null> = new Array(zoneCount).fill(null);
+  const job: Array<StopAccess | null> = new Array(zoneCount).fill(null);
+  const zoneTotals = new Map<number, number>(); // zoneIdx * 2 + isJob -> total weight
+  const totalOf = (z: number, isJob: number): number => {
+    const key = z * 2 + isJob;
+    let t = zoneTotals.get(key);
+    if (t === undefined) {
+      t = 0;
+      const dm = zoneDemand(z);
+      if (dm) for (let i = 0; i < dm.length; i += 3) if (dm[i + 2] === isJob) t += dm[i + 1];
+      zoneTotals.set(key, t);
+    }
+    return t;
+  };
+  for (let li = 0; li < n; li++) {
+    const L = lines[li];
+    accStamp++;
+    if (accStamp >= 0xfffffffe) {
+      ACC_STAMP.fill(0);
+      accStamp = 1;
+    }
+    const zonesSeen = new Set<number>();
+    for (let k = 0; k < L.stops.length; k++) {
+      const s = L.stops[k];
+      const sx = s % MAP_SIZE;
+      const sy = (s / MAP_SIZE) | 0;
+      computeWalkField(tiles, s, L.catchment);
+      const zx0 = Math.max(0, ((sx - L.catchment) / zoneCell) | 0);
+      const zx1 = Math.min(zoneGrid - 1, ((sx + L.catchment) / zoneCell) | 0);
+      const zy0 = Math.max(0, ((sy - L.catchment) / zoneCell) | 0);
+      const zy1 = Math.min(zoneGrid - 1, ((sy + L.catchment) / zoneCell) | 0);
+      for (let zy = zy0; zy <= zy1; zy++) {
+        for (let zx = zx0; zx <= zx1; zx++) {
+          const z = zy * zoneGrid + zx;
+          const dm = zoneDemand(z);
+          if (!dm) continue;
+          for (let i = 0; i < dm.length; i += 3) {
+            const bi = dm[i];
+            const bdx = (bi % MAP_SIZE) - sx;
+            const bdy = ((bi / MAP_SIZE) | 0) - sy;
+            if (bdx > L.catchment + 1 || bdx < -L.catchment - 1 || bdy > L.catchment + 1 || bdy < -L.catchment - 1) continue;
+            const d = walkFieldDistFromBuilding(bi, 2);
+            if (!(d <= L.catchment)) continue;
+            if (ACC_STAMP[bi] !== accStamp) {
+              ACC_STAMP[bi] = accStamp;
+              ACC_BEST_D[bi] = d;
+              ACC_BEST_K[bi] = k;
+              zonesSeen.add(z);
+            } else if (d < ACC_BEST_D[bi]) {
+              ACC_BEST_D[bi] = d;
+              ACC_BEST_K[bi] = k;
+            }
+          }
+        }
+      }
+    }
+    // Aggregate per zone and side
+    for (const z of zonesSeen) {
+      const dm = zoneDemand(z)!;
+      for (let isJob = 0; isJob <= 1; isJob++) {
+        const total = totalOf(z, isJob);
+        if (!(total > 0)) continue;
+        let covW = 0;
+        let distW = 0;
+        const votes = new Float64Array(L.stops.length);
+        for (let i = 0; i < dm.length; i += 3) {
+          if (dm[i + 2] !== isJob) continue;
+          const bi = dm[i];
+          if (ACC_STAMP[bi] !== accStamp) continue;
+          const w = dm[i + 1];
+          covW += w;
+          distW += w * ACC_BEST_D[bi];
+          votes[ACC_BEST_K[bi]] += w;
+        }
+        if (!(covW > 0)) continue;
+        let k1 = -1;
+        let k2 = -1;
+        for (let k = 0; k < votes.length; k++) {
+          if (votes[k] <= 0) continue;
+          if (k1 < 0 || votes[k] > votes[k1]) {
+            k2 = k1;
+            k1 = k;
+          } else if (k2 < 0 || votes[k] > votes[k2]) {
+            k2 = k;
+          }
+        }
+        const side = isJob ? job : home;
+        const acc = (side[z] ??= emptyStopAccess(n));
+        acc.frac[li] = Math.min(1, covW / total);
+        acc.dist[li] = distW / covW;
+        acc.stop[li] = k1;
+        acc.stop2[li] = k2;
+      }
+    }
+  }
+  return { home, job };
+}
+
+/** Generalized cost of walking `d` tiles to or from a stop: the first tile counts once, the rest twice. */
+function accessCost(d: number): number {
+  const shared = Math.min(d, SHARED_ACCESS_TILES);
+  return (shared + TRANSIT_ACCESS_WEIGHT * (d - shared)) * WALK_MIN_PER_TILE;
+}
+
+/**
+ * Best transit option per mode for one OD pair: a direct ride on a line whose catchments cover both ends, or two
+ * lines with one transfer. Returns null when no line serves the pair. Park-and-ride uses a line covering the
+ * destination, boarded at its stop nearest to where the drive comes from (the far end of the line).
+ */
+function bestTransitOptions(
+  lines: readonly LineInfo[],
+  transfers: ReadonlyArray<number[] | undefined>,
+  oAcc: StopAccess | null,
+  dAcc: StopAccess | null,
+  distTiles: number,
+  hasGarage: boolean
+): TransitOptions | null {
+  if (!dAcc) return null;
+  const n = lines.length;
+  const longCommute = distTiles >= 10;
+  let any = false;
+  const out: TransitOptions = {
+    gc: new Float64Array(N_MODES).fill(Infinity),
+    time: new Float64Array(N_MODES),
+    cov: new Float64Array(N_MODES),
+    l1: new Int32Array(N_MODES).fill(-1),
+    k1: new Int32Array(N_MODES).fill(-1),
+    a1: new Int32Array(N_MODES).fill(-1),
+    l2: new Int32Array(N_MODES).fill(-1),
+    k2: new Int32Array(N_MODES).fill(-1),
+    a2: new Int32Array(N_MODES).fill(-1),
+    pnrLine: -1,
+    pnrStop: -1,
+    pnrGc: Infinity,
+    pnrTime: 0,
+    pnrCov: 0,
+  };
+  const ride = (L: LineInfo, ka: number, kb: number): number => {
+    const tiles = Math.abs(L.pos[kb] - L.pos[ka]);
+    return tiles * L.minPerTile * (L.express && longCommute ? 0.78 : 1);
+  };
+  const credit = (L: LineInfo): number => L.serviceMin + (longCommute ? L.expressMin : 0);
+  // Expected generalized cost weighs each option by coverage too, so a well-covered line beats a marginal one
+  const better = (m: number, g: number, cov: number): boolean =>
+    out.gc[m] === Infinity || g - Math.log(Math.max(1e-6, cov)) / LOGIT_THETA < out.gc[m] - Math.log(Math.max(1e-6, out.cov[m])) / LOGIT_THETA;
+  for (let a = 0; a < n; a++) {
+    const A = lines[a];
+    const da = dAcc.dist[a];
+    const oWalk = oAcc ? oAcc.dist[a] : Infinity;
+    if (oWalk < Infinity && da < Infinity) {
+      let ko = oAcc!.stop[a];
+      let kd = dAcc.stop[a];
+      // Both ends use the same stop for most of their demand: ride from (or to) the runner-up stop instead
+      if (ko === kd) {
+        if (dAcc.stop2[a] >= 0) kd = dAcc.stop2[a];
+        else if (oAcc!.stop2[a] >= 0) ko = oAcc!.stop2[a];
+      }
+      const ivt = ko !== kd ? ride(A, ko, kd) : 0;
+      const cov = oAcc!.frac[a] * dAcc.frac[a];
+      if (ivt > 0 && cov > 0) {
+        const g = accessCost(oWalk) + accessCost(da) + A.waitCost + ivt - credit(A);
+        if (better(A.mode, g, cov)) {
+          out.gc[A.mode] = g;
+          out.time[A.mode] = (oWalk + da) * WALK_MIN_PER_TILE + A.waitMin + ivt;
+          out.cov[A.mode] = cov;
+          out.l1[A.mode] = a;
+          out.k1[A.mode] = ko;
+          out.a1[A.mode] = kd;
+          out.l2[A.mode] = -1;
+          out.k2[A.mode] = -1;
+          out.a2[A.mode] = -1;
+          any = true;
+        }
+      }
+    }
+    // One transfer: A from the origin, B to the destination
+    if (oWalk < Infinity) {
+      const ko = oAcc!.stop[a];
+      for (let b = 0; b < n; b++) {
+        if (b === a) continue;
+        const dB = dAcc.dist[b];
+        if (!(dB < Infinity)) continue;
+        const pts = transfers[a * n + b];
+        if (!pts) continue;
+        const B = lines[b];
+        const kd = dAcc.stop[b];
+        const cov = oAcc!.frac[a] * dAcc.frac[b];
+        for (let p = 0; p < pts.length; p += 3) {
+          const kxA = pts[p];
+          const kxB = pts[p + 1];
+          const w = pts[p + 2];
+          if (kxA === ko || kxB === kd) continue; // a direct ride on one of them is the better option
+          const ivtA = ride(A, ko, kxA);
+          const ivtB = ride(B, kxB, kd);
+          const g =
+            accessCost(oWalk) +
+            TRANSIT_ACCESS_WEIGHT * w * WALK_MIN_PER_TILE +
+            accessCost(dB) +
+            A.waitCost +
+            B.waitCost +
+            ivtA +
+            ivtB +
+            TRANSFER_PENALTY_MIN -
+            (credit(A) + credit(B)) / 2;
+          const m = ivtA >= ivtB ? A.mode : B.mode;
+          if (better(m, g, cov)) {
+            out.gc[m] = g;
+            out.time[m] = (oWalk + w + dB) * WALK_MIN_PER_TILE + A.waitMin + B.waitMin + ivtA + ivtB;
+            out.cov[m] = cov;
+            out.l1[m] = a;
+            out.k1[m] = ko;
+            out.a1[m] = kxA;
+            out.l2[m] = b;
+            out.k2[m] = kxB;
+            out.a2[m] = kd;
+            any = true;
+          }
+        }
+      }
+    }
+    // Park-and-ride onto a (non-ferry) line that reaches the destination
+    if (hasGarage && da < Infinity && A.line.mode !== 'ferry') {
+      const kd = dAcc.stop[a];
+      // Board at the stop furthest along the line from the destination stop (where the drive comes in)
+      let kb = 0;
+      let far = -1;
+      for (let k = 0; k < A.stops.length; k++) {
+        const d = Math.abs(A.pos[k] - A.pos[kd]);
+        if (d > far) {
+          far = d;
+          kb = k;
+        }
+      }
+      const ivt = distTiles * PNR_RIDE_SHARE * A.minPerTile;
+      if (kb !== kd && ivt > 0) {
+        const g = A.waitCost + ivt + accessCost(da) + TRANSFER_PENALTY_MIN - credit(A);
+        if (g < out.pnrGc) {
+          out.pnrGc = g;
+          out.pnrTime = A.waitMin + ivt + da * WALK_MIN_PER_TILE;
+          out.pnrLine = a;
+          out.pnrStop = kb;
+          out.pnrCov = dAcc.frac[a];
+          any = true;
+        }
+      }
+    }
+  }
+  return any ? out : null;
+}
+
+/** Add `tripFlow` daily trips (as peak-hour vehicles, and as trips on the direction counters) along a route. */
+function loadRoute(route: RouteResult, tripFlow: number): void {
+  const vehFlow = tripFlow * PEAK_VEHICLES_PER_TRIP;
+  const path = route.path;
+  for (let p = 0; p < path.length; p++) {
+    const curP = path[p];
+    const idx = curP.y * MAP_SIZE + curP.x;
+    if (nodeLevel(route.nodes[p]) >= 1) {
+      HWY_VOL_BUF[idx] += vehFlow;
+    } else {
+      CAR_VOL_BUF[idx] += vehFlow;
+    }
+    if (p < path.length - 1) {
+      const nxt = path[p + 1];
+      const ddx = nxt.x - curP.x;
+      const ddy = nxt.y - curP.y;
+      const dirIdx = ddy < 0 ? 0 : ddx > 0 ? 1 : ddy > 0 ? 2 : 3;
+      DIR_FLOW_BUF[idx * 4 + dirIdx] += tripFlow;
+    }
+  }
+}
+
+
+/** Most zones a civ sends commuters from per solver pass (the largest by workers), and destinations per origin. */
+const MAX_ORIGIN_ZONES = 32;
+const MAX_DESTS_PER_ORIGIN = 6;
+/** Destination weight jobs x exp(-d / DEST_DECAY_TILES): nearby jobs win, a big centre further off still draws. */
+const DEST_DECAY_TILES = 18;
+/** Destinations per origin cover at least this share of the origin's total destination weight (until the cap). */
+const DEST_WEIGHT_COVER = 0.9;
 
 export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: Tile[]): void {
   beginRoadCache();
@@ -495,6 +1459,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
   }
 
   const tiles = state.tiles;
+  beginPedestrianNet(tiles);
   const odIndex = new Map<string, SimulatedOdFlow[]>();
   const commuteByCiv = new Map<number, CommuteStats>();
   const garageCoords: Tile[] = [];
@@ -508,9 +1473,21 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     workers: number;
     jobs: number;
     freightOut: number;
-    roadAnchor: Coord | null;
+    /** Road tile trips from this zone's homes start at (the driveway nearest the housing centroid). */
+    homeAnchor: Coord | null;
+    /** Road tile trips to this zone's jobs end at (the driveway nearest the job centroid). */
+    jobAnchor: Coord | null;
     transitScore: number;
     cordonTier: CongestionPricingTier;
+    /** Demand-weighted coordinate sums: housing (h*) and jobs (j*). */
+    hx: number;
+    hy: number;
+    jx: number;
+    jy: number;
+    /** Ground road tiles of this civ inside the zone (fallback anchors). */
+    roads: number[];
+    /** Demand buildings, flat [tileIdx, weight, isJob (0/1)] triples. */
+    demand: number[];
   }
   const tazByCiv = new Map<number, TazNode[]>();
   const ensureTazList = (civId: number): TazNode[] => {
@@ -525,9 +1502,16 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             workers: 0,
             jobs: 0,
             freightOut: 0,
-            roadAnchor: null,
+            homeAnchor: null,
+            jobAnchor: null,
             transitScore: 0,
             cordonTier: 'off',
+            hx: 0,
+            hy: 0,
+            jx: 0,
+            jy: 0,
+            roads: [],
+            demand: [],
           });
         }
       }
@@ -536,12 +1520,16 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     return arr;
   };
 
+  const scanDriveable: Tile[] = [];
+  const drvStamp = nextDrvStamp();
+  let sawMotorway = false;
   const transitStationCoords: Tile[] = [];
   const ownedByCiv = new Map<number, Tile[]>();
   for (const civ of state.civs) {
     if (civ.isAlive) ownedByCiv.set(civ.id, []);
   }
 
+  let pedHash = 0x2545f491;
   const processSolverTile = (t: Tile): void => {
     if (
       t.structure === 'metro_station' ||
@@ -559,7 +1547,20 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       const ownedArr = ownedByCiv.get(t.ownerCivId);
       if (ownedArr) ownedArr.push(t);
     }
+    if (isDriveable(t)) {
+      scanDriveable.push(t);
+      DRV_STAMP_BUF[t.y * MAP_SIZE + t.x] = drvStamp;
+      if (!sawMotorway && (t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated' || t.elevatedDeck?.kind === 'highway' || isConnectorTile(t))) {
+        sawMotorway = true;
+      }
+    }
     if (t.structure === 'none') return;
+    // Fingerprint of the pedestrian network (walk class, bike lanes, diagonal links) for the walk cache
+    const pc = PED_CANDIDATE.has(t.structure) ? pedestrianWalkClass(t) : 0;
+    if (pc !== 0) {
+      const sig = ((t.y * MAP_SIZE + t.x) << 4) ^ (pc | (t.roadStyle === 'bike_green' ? 8 : 0)) ^ ((t.diagEdges ?? 0) << 28);
+      pedHash = (Math.imul(pedHash ^ sig, 0x9e3779b1) + 0x7f4a7c15) | 0;
+    }
     if (t.structure === 'parking_garage') garageCoords.push(t);
     if (t.structure === 'freight_depot') freightDepots.push(t);
     if (t.structure === 'cargo_seaport' || t.structure === 'emporium' || t.structure === 'grand_central') {
@@ -575,19 +1576,32 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         taz.cordonTier = getHigherCongestionTier(taz.cordonTier, dTier);
       }
     }
+    const tIdx = t.y * MAP_SIZE + t.x;
     if (isDriveable(t)) {
-      if (!taz.roadAnchor) taz.roadAnchor = { x: t.x, y: t.y };
+      if (isAnchorRoad(t)) taz.roads.push(tIdx);
       if ((t.transitCoverage ?? 0) > taz.transitScore) {
         taz.transitScore = t.transitCoverage ?? 0;
       }
     }
     const zCat = getStructureZoneCategory(t.structure);
     if (zCat === 'residential') {
-      taz.workers += t.level * (t.zoneDensity ?? 1) * 4;
+      const w = t.level * (t.zoneDensity ?? 1) * 4;
+      taz.workers += w;
+      taz.hx += t.x * w;
+      taz.hy += t.y * w;
+      taz.demand.push(tIdx, w, 0);
     } else if (zCat === 'commercial') {
-      taz.jobs += t.level * 5;
+      const w = t.level * 5;
+      taz.jobs += w;
+      taz.jx += t.x * w;
+      taz.jy += t.y * w;
+      taz.demand.push(tIdx, w, 1);
     } else if (zCat === 'industrial' || t.structure === 'farm' || t.structure === 'mine' || t.structure === 'lumber_camp') {
-      taz.jobs += t.level * 4;
+      const w = t.level * 4;
+      taz.jobs += w;
+      taz.jx += t.x * w;
+      taz.jy += t.y * w;
+      taz.demand.push(tIdx, w, 1);
       taz.freightOut += t.level * 6;
     }
 
@@ -612,6 +1626,71 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       }
     }
   }
+  activeMaxSpeed = sawMotorway ? MAX_ROAD_SPEED : MAX_SURFACE_SPEED;
+  if (pedHash !== walkCacheHash || tiles !== walkCacheTiles) {
+    WALK_CACHE.clear();
+    walkCacheHash = pedHash;
+    walkCacheTiles = tiles;
+  }
+
+  // Road networks (undirected connectivity): a pair on two different networks is unreachable without a search
+  const compStamp = labelRoadComponents(tiles, scanDriveable, drvStamp);
+  const compOf = (idx: number): number => (COMP_STAMP_BUF[idx] === compStamp ? COMP_BUF[idx] : -1);
+  /**
+   * The road a zone's homes (isJob 0) or jobs (1) use: among the roads next to its demand buildings, the network that
+   * serves most of that demand, and on it the tile closest to the demand-weighted centroid. Falls back to the zone's
+   * own road nearest the centroid when no building touches a road.
+   */
+  const pickAnchor = (taz: TazNode, isJob: number, cx: number, cy: number): Coord | null => {
+    const tally = new Map<number, number>();
+    const cand: number[] = [];
+    const dm = taz.demand;
+    for (let i = 0; i < dm.length; i += 3) {
+      if (dm[i + 2] !== isJob) continue;
+      const bi = dm[i];
+      const bx = bi % MAP_SIZE;
+      const by = (bi / MAP_SIZE) | 0;
+      for (let k = 0; k < 4; k++) {
+        const nx = bx + SHORTEST_DIRS[k][0];
+        const ny = by + SHORTEST_DIRS[k][1];
+        if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
+        const ni = ny * MAP_SIZE + nx;
+        if (DRV_STAMP_BUF[ni] !== drvStamp || !isAnchorRoad(tiles[ny][nx])) continue;
+        const c = compOf(ni);
+        tally.set(c, (tally.get(c) ?? 0) + dm[i + 1]);
+        cand.push(ni);
+      }
+    }
+    let bestComp = -1;
+    let bestW = -1;
+    tally.forEach((w, c) => {
+      if (w > bestW) {
+        bestW = w;
+        bestComp = c;
+      }
+    });
+    const pool = cand.length > 0 ? cand : taz.roads;
+    let best = -1;
+    let bestD = Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      const ri = pool[i];
+      if (cand.length > 0 && compOf(ri) !== bestComp) continue;
+      const dx = (ri % MAP_SIZE) - cx;
+      const dy = ((ri / MAP_SIZE) | 0) - cy;
+      const d = dx * dx + dy * dy;
+      if (d < bestD) {
+        bestD = d;
+        best = ri;
+      }
+    }
+    return best >= 0 ? { x: best % MAP_SIZE, y: (best / MAP_SIZE) | 0 } : null;
+  };
+  tazByCiv.forEach((list) => {
+    for (const taz of list) {
+      if (taz.workers > 0) taz.homeAnchor = pickAnchor(taz, 0, taz.hx / taz.workers, taz.hy / taz.workers);
+      if (taz.jobs > 0) taz.jobAnchor = pickAnchor(taz, 1, taz.jx / taz.jobs, taz.jy / taz.jobs);
+    }
+  });
 
   for (const g of garageCoords) {
     let nearbyStations = 0;
@@ -644,13 +1723,10 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     if (!civ.isAlive) continue;
     const tazList = ensureTazList(civ.id);
     const activeOrigins = tazList
-      .filter((z) => z.workers > 0 && z.roadAnchor)
+      .filter((z) => z.workers > 0 && z.homeAnchor)
       .sort((a, b) => b.workers - a.workers)
-      .slice(0, 8);
-    const activeDests = tazList
-      .filter((z) => z.jobs > 0 && z.roadAnchor)
-      .sort((a, b) => b.jobs - a.jobs)
-      .slice(0, 8);
+      .slice(0, MAX_ORIGIN_ZONES);
+    const activeDests = tazList.filter((z) => z.jobs > 0 && z.jobAnchor);
 
     const civLines = state.transitLines.filter(
       (l) => l.civId === civ.id && (l.mode !== 'ferry' || isFerryLineOperational(tiles, l, state.civs))
@@ -664,40 +1740,14 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
 
     // Evaluate per-line transit economics (headway, hub/garage transfer bonus, schedule, crowding)
     const lineEconMap = new Map<string, TransitLineEconomicsResult>();
-    let overcrowdedLineCount = 0;
-    let expressLineCount = 0;
-    let bestHeadwayMin = 12;
-    let bestTransferBonus = 0;
-    let passengerLineCount = 0;
-
-    let busBaseU = -99;
-    let busExpressU = 0;
-    let busCnt = 0;
-    let tramBaseU = -99;
-    let tramExpressU = 0;
-    let tramCnt = 0;
-    let metroBaseU = -99;
-    let metroExpressU = 0;
-    let metroCnt = 0;
-    let railBaseU = -99;
-    let railExpressU = 0;
-    let railCnt = 0;
-    let ferryBaseU = -99;
-    let ferryExpressU = 0;
-    let ferryCnt = 0;
-    let bestAnyBaseU = 0;
-    let bestAnyExpressU = 0;
-    let hasAnyPassengerEcon = false;
-
-    for (let li = 0; li < civLines.length; li++) {
-      const line = civLines[li];
-      const econ = evaluateTransitLineEconomics(line, {
-        tiles,
-        dayTime: state.dayTime,
-        rushPhase: rushWindow.id,
-        isNight: nightMods.isNight,
-        activeGarages: civActiveGarages,
-      });
+    const econCtx = {
+      tiles,
+      dayTime: state.dayTime,
+      rushPhase: rushWindow.id,
+      isNight: nightMods.isNight,
+      activeGarages: civActiveGarages,
+    };
+    const applyEcon = (line: TransitLine, econ: TransitLineEconomicsResult): void => {
       lineEconMap.set(line.id, econ);
       line.schedule = econ.schedule;
       line.headwayMin = econ.headwayMin;
@@ -706,89 +1756,282 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       line.peakLoadPct = econ.peakLoadPct;
       line.fareRevenue = econ.fareRevenue;
       line.operatingCost = econ.operatingCost;
-
-      const isFreightLine = line.mode === 'freight_rail' || line.serviceKind === 'freight';
-      if (!isFreightLine) {
-        if (econ.overcrowded) overcrowdedLineCount++;
-        if (econ.schedule === 'rush_express') expressLineCount++;
-        passengerLineCount++;
-        if (econ.headwayMin < bestHeadwayMin) bestHeadwayMin = econ.headwayMin;
-        if (econ.stationTransferBonus > bestTransferBonus) bestTransferBonus = econ.stationTransferBonus;
-        if (!hasAnyPassengerEcon || econ.baseUtilityBonus > bestAnyBaseU) {
-          bestAnyBaseU = econ.baseUtilityBonus;
-          hasAnyPassengerEcon = true;
-        }
-        if (econ.longCommuteExpressBonus > bestAnyExpressU) {
-          bestAnyExpressU = econ.longCommuteExpressBonus;
-        }
+    };
+    const pLines: LineInfo[] = [];
+    let hasRail = false;
+    let hasFreightRail = false;
+    for (let li = 0; li < civLines.length; li++) {
+      const line = civLines[li];
+      const econ = evaluateTransitLineEconomics(line, econCtx);
+      applyEcon(line, econ);
+      if (line.mode === 'rail' || line.mode === 'el_rail') hasRail = true;
+      if (line.mode === 'freight_rail' || line.serviceKind === 'freight') {
+        hasFreightRail = true;
+        line.tripRiders = undefined;
+        line.stopBoardings = undefined;
+        continue;
       }
-      if (line.mode === 'bus') {
-        busCnt++;
-        if (econ.baseUtilityBonus > busBaseU) busBaseU = econ.baseUtilityBonus;
-        if (econ.longCommuteExpressBonus > busExpressU) busExpressU = econ.longCommuteExpressBonus;
-      } else if (line.mode === 'tram') {
-        tramCnt++;
-        if (econ.baseUtilityBonus > tramBaseU) tramBaseU = econ.baseUtilityBonus;
-        if (econ.longCommuteExpressBonus > tramExpressU) tramExpressU = econ.longCommuteExpressBonus;
-      } else if (line.mode === 'metro') {
-        metroCnt++;
-        if (econ.baseUtilityBonus > metroBaseU) metroBaseU = econ.baseUtilityBonus;
-        if (econ.longCommuteExpressBonus > metroExpressU) metroExpressU = econ.longCommuteExpressBonus;
-      } else if (line.mode === 'rail' || line.mode === 'el_rail') {
-        railCnt++;
-        if (econ.baseUtilityBonus > railBaseU) railBaseU = econ.baseUtilityBonus;
-        if (econ.longCommuteExpressBonus > railExpressU) railExpressU = econ.longCommuteExpressBonus;
-      } else if (line.mode === 'ferry') {
-        ferryCnt++;
-        if (econ.baseUtilityBonus > ferryBaseU) ferryBaseU = econ.baseUtilityBonus;
-        if (econ.longCommuteExpressBonus > ferryExpressU) ferryExpressU = econ.longCommuteExpressBonus;
-      }
+      pLines.push(buildLineInfo(line, econ, nightMods.isNight));
     }
-
-    // Business-deal transit boost is NOT added here again: it already lifts tile transitCoverage in
-    // evaluateCitySystems, which feeds the TAZ transit score/quality used by this model.
-    const hasBus = busCnt > 0;
-    const hasTram = tramCnt > 0;
-    const hasSubway = metroCnt > 0;
-    const hasRail = railCnt > 0;
-    const hasFreightRail = civLines.some((l) => l.mode === 'freight_rail' || l.serviceKind === 'freight');
-    const hasFerry = ferryCnt > 0;
-    const busNetU = hasBus ? busBaseU + Math.min(0.18, (busCnt - 1) * 0.06) : 0;
-    const tramNetU = hasTram ? tramBaseU + Math.min(0.18, (tramCnt - 1) * 0.06) : 0;
-    const metroNetU = hasSubway ? metroBaseU + Math.min(0.18, (metroCnt - 1) * 0.06) : 0;
-    const railNetU = railCnt > 0 ? railBaseU + Math.min(0.18, (railCnt - 1) * 0.06) : 0;
-    const ferryNetU = hasFerry ? ferryBaseU + Math.min(0.18, (ferryCnt - 1) * 0.06) : 0;
-    const allPassengerLinesCrowded =
-      passengerLineCount > 0 && overcrowdedLineCount >= passengerLineCount;
+    const nL = pLines.length;
+    const transfers = buildTransferTable(pLines);
+    const bikesAvailable = civ.era >= BIKE_MIN_ERA;
 
     const modeSums = emptyModeSplit();
     let totalTrips = 0;
     let totalWeightedMin = 0;
+    let unreachableTrips = 0;
     let parkAndRideTransfers = civGarages * 18;
+    const civFlows = new Map<string, SimulatedOdFlow[]>();
 
-    // 2 MSA iterations: iter 0 (50% weights) updates CAR_VOL/HWY_VOL; iter 1 routes residual onto alternate highways/one-ways
-    for (let iter = 0; iter < 2; iter++) {
-      const msaStep = iter === 0 ? 0.55 : 0.45;
-      for (let oi = 0; oi < activeOrigins.length; oi++) {
-        const orig = activeOrigins[oi];
-        if (!orig.roadAnchor) continue;
-        // Gravity top 2 destinations per origin TAZ
-        const rankedDests = activeDests
-          .filter((d) => d.roadAnchor && (d.tazX !== orig.tazX || d.tazY !== orig.tazY))
-          .slice(0, 3);
-        if (rankedDests.length === 0 && orig.roadAnchor) {
-          rankedDests.push(orig);
+    /*
+     * Pair each origin zone's homes with the job zones they actually commute to, nearest first: every zone with jobs
+     * (the origin's own included) is weighted jobs x exp(-d / 18), and the origin's workers are split over the
+     * heaviest destinations until they cover 90% of that weight (at most 6). Trips are conserved: one per worker.
+     */
+    interface OdPair {
+      orig: TazNode;
+      dst: TazNode;
+      trips: number;
+      distTiles: number;
+      /** Under 2 tiles apart: they just walk. */
+      walkOnly: boolean;
+      /** Origin and destination roads lie on the same road network. */
+      roadLinked: boolean;
+      /** Walk along the pedestrian graph (tiles; Infinity past PED_SEARCH_TILES) and the part of it on bike lanes. */
+      walkTiles: number;
+      greenTiles: number;
+      /** Best transit option per mode (null: no line covers both ends). */
+      transit: TransitOptions | null;
+    }
+    // Stop catchments measured per demand building: for every zone (homes and jobs apart) and line, the covered
+    // share of the zone's demand, its mean walk and the stops it uses
+    // Reused while the pedestrian network, the lines' stops and the zones' demand are all unchanged
+    let zoneAccess: ZoneAccess | null = null;
+    if (nL > 0) {
+      let key = pedHash;
+      const mix = (v: number): void => {
+        key = (Math.imul(key ^ v, 0x85ebca6b) + 0x27d4eb2f) | 0;
+      };
+      for (const L of pLines) {
+        mix(L.catchment);
+        for (const s of L.stops) mix(s);
+      }
+      for (const z of tazList) {
+        const dm = z.demand;
+        for (let i = 0; i < dm.length; i++) mix(Math.round(dm[i] * 16));
+      }
+      const cached = ZONE_ACCESS_CACHE.get(civ.id);
+      if (cached && cached.key === key && cached.tiles === tiles && cached.nLines === nL) {
+        zoneAccess = cached.access;
+      } else {
+        zoneAccess = buildZoneAccess(
+          tiles,
+          pLines,
+          (z) => (tazList[z].demand.length > 0 ? tazList[z].demand : null),
+          tazList.length,
+          TAZ_GRID,
+          TAZ_CELL
+        );
+        ZONE_ACCESS_CACHE.set(civ.id, { key, tiles, nLines: nL, access: zoneAccess });
+      }
+    }
+    const zoneIdxOf = (z: TazNode): number => z.tazY * TAZ_GRID + z.tazX;
+    const pairsByOrigin: OdPair[][] = [];
+    for (let oi = 0; oi < activeOrigins.length; oi++) {
+      const orig = activeOrigins[oi];
+      const oa = orig.homeAnchor!;
+      const ranked: Array<{ dst: TazNode; w: number; d: number }> = [];
+      let totalW = 0;
+      for (let di = 0; di < activeDests.length; di++) {
+        const dst = activeDests[di];
+        const da = dst.jobAnchor!;
+        const d = Math.hypot(da.x - oa.x, da.y - oa.y);
+        const w = dst.jobs * Math.exp(-d / DEST_DECAY_TILES);
+        if (w <= 0) continue;
+        ranked.push({ dst, w, d });
+        totalW += w;
+      }
+      ranked.sort((a, b) => b.w - a.w);
+      const chosen: typeof ranked = [];
+      let cumW = 0;
+      for (let k = 0; k < ranked.length && chosen.length < MAX_DESTS_PER_ORIGIN; k++) {
+        chosen.push(ranked[k]);
+        cumW += ranked[k].w;
+        if (cumW >= totalW * DEST_WEIGHT_COVER) break;
+      }
+      const oIdx = oa.y * MAP_SIZE + oa.x;
+      const oComp = compOf(oIdx);
+      const pairs: OdPair[] = [];
+      for (const c of chosen) {
+        const trips = Math.round((orig.workers * c.w) / Math.max(1e-9, cumW));
+        if (trips <= 0) continue;
+        const da = c.dst.jobAnchor!;
+        const dComp = compOf(da.y * MAP_SIZE + da.x);
+        pairs.push({
+          orig,
+          dst: c.dst,
+          trips,
+          distTiles: c.d,
+          walkOnly: c.d < 2,
+          roadLinked: oComp >= 0 && oComp === dComp,
+          walkTiles: Infinity,
+          greenTiles: 0,
+          transit: null,
+        });
+      }
+      pairsByOrigin.push(pairs);
+
+      // One pedestrian search per origin (the walk to every destination), reused while the pedestrian network is
+      // unchanged: repeated evaluations (AI, advisors) mostly see the same anchors
+      if (pairs.length === 0) continue;
+      let searched = false;
+      for (const pr of pairs) {
+        const da = pr.dst.jobAnchor!;
+        const dIdx = da.y * MAP_SIZE + da.x;
+        const key = oIdx * TOTAL_TILES + dIdx;
+        const hit = WALK_CACHE.get(key);
+        if (hit) {
+          pr.walkTiles = hit[0];
+          pr.greenTiles = hit[1];
+          continue;
         }
+        if (!searched) {
+          computeWalkField(tiles, oIdx, PED_SEARCH_TILES);
+          searched = true;
+        }
+        pr.walkTiles = walkFieldDistNear(dIdx);
+        pr.greenTiles = walkFieldGreenDist(dIdx);
+        if (WALK_CACHE.size < WALK_CACHE_MAX) WALK_CACHE.set(key, [pr.walkTiles, pr.greenTiles]);
+      }
+      if (zoneAccess) {
+        const oAcc = zoneAccess.home[zoneIdxOf(orig)];
+        for (const pr of pairs) {
+          if (pr.walkOnly) continue;
+          const dAcc = zoneAccess.job[zoneIdxOf(pr.dst)];
+          pr.transit = bestTransitOptions(pLines, transfers, oAcc, dAcc, pr.distTiles, civGarages > 0);
+        }
+      }
+    }
 
-        for (const dst of rankedDests) {
-          if (!dst.roadAnchor) continue;
-          const distTiles = Math.hypot(dst.roadAnchor.x - orig.roadAnchor.x, dst.roadAnchor.y - orig.roadAnchor.y);
-          const pairTrips = Math.max(6, Math.round((orig.workers * 0.45 * (dst.jobs + 4)) / Math.max(12, distTiles + 12)));
-          const odRes = runShortestSurfaceOrHwyPath(tiles, orig.roadAnchor, dst.roadAnchor);
-          const transitQuality = (orig.transitScore + dst.transitScore) * 0.005;
+    // Transit (and park-and-ride) trips per line option, for line ridership and overcrowding
+    const recs: TransitRec[] = [];
+    const gc = new Float64Array(N_MODES);
+    const tm = new Float64Array(N_MODES);
+    const sh = new Float64Array(N_MODES);
+    const cv = new Float64Array(N_MODES);
+    const shNc = new Float64Array(N_MODES);
+    const hasStreetTransit = pLines.some((L) => L.streetRunning);
 
-          const origAnchorDistId = tiles[orig.roadAnchor.y][orig.roadAnchor.x].districtId;
-          const dstAnchorDistId = tiles[dst.roadAnchor.y][dst.roadAnchor.x].districtId;
+    // Incremental assignment over ASSIGN_SLICES: each slice of demand is routed around the road congestion (CAR_VOL /
+    // HWY_VOL) and line crowding the earlier slices built up; the last slice also records the per-pair flows
+    const lastIter = ASSIGN_SLICES.length - 1;
+    const routesByOrigin: Array<Array<RouteResult | null>> = [];
+    const lineLoad = new Float64Array(nL);
+    const crowdMin = new Float64Array(nL);
+    let assignedFrac = 0;
+    for (let iter = 0; iter <= lastIter; iter++) {
+      const msaStep = ASSIGN_SLICES[iter];
+      if (hasStreetTransit) updateLineDelays(tiles, pLines);
+      // A line already loaded past what its fleet carries for the demand assigned so far makes riders wait for a
+      // later vehicle: one more headway per extra full load
+      if (assignedFrac > 0) {
+        for (let li = 0; li < nL; li++) {
+          const cap = pLines[li].econ.tripCapacity * assignedFrac;
+          const ratio = cap > 0 ? lineLoad[li] / cap : lineLoad[li] > 0 ? Infinity : 0;
+          crowdMin[li] = ratio > 1 ? Math.min(CROWD_MAX_EXTRA_MIN, 2 * pLines[li].waitMin * (ratio - 1)) : 0;
+        }
+      }
+      for (let oi = 0; oi < pairsByOrigin.length; oi++) {
+        const pairs = pairsByOrigin[oi];
+        if (pairs.length === 0) continue;
+        const orig = pairs[0].orig;
+        const oa = orig.homeAnchor!;
+        const oIdx = oa.y * MAP_SIZE + oa.x;
+
+        // One A* from this origin to every road-linked destination at once
+        const goalTiles: number[] = [];
+        const goalOf: number[] = new Array(pairs.length).fill(-1);
+        let maxGoalDist = 0;
+        for (let pi = 0; pi < pairs.length; pi++) {
+          const pr = pairs[pi];
+          if (pr.walkOnly || !pr.roadLinked) continue;
+          const da = pr.dst.jobAnchor!;
+          goalOf[pi] = goalTiles.length;
+          goalTiles.push(da.y * MAP_SIZE + da.x);
+          if (pr.distTiles > maxGoalDist) maxGoalDist = pr.distTiles;
+        }
+        let routes: Array<RouteResult | null> = new Array(goalTiles.length).fill(null);
+        // Later slices reuse each route while congestion has barely slowed it (see ROUTE_REUSE_SLACK) and search
+        // again only for the destinations whose routes did slow
+        const prevRoutes = iter > 0 ? routesByOrigin[oi] : undefined;
+        let searchGoals = goalTiles;
+        let searchSlots: number[] | null = null;
+        if (prevRoutes !== undefined && prevRoutes.length === goalTiles.length) {
+          routes = new Array(goalTiles.length).fill(null);
+          searchGoals = [];
+          searchSlots = [];
+          let slowGoalDist = 0;
+          for (let g = 0; g < prevRoutes.length; g++) {
+            const r = prevRoutes[g];
+            if (!r) continue; // unreachable stays unreachable: congestion never connects roads
+            const now = routeTimeNow(r);
+            const searched = r.searchedTime ?? r.travelTimeCost;
+            if (now > searched * ROUTE_REUSE_SLACK + 1e-6) {
+              searchGoals.push(goalTiles[g]);
+              searchSlots.push(g);
+              const gi = goalTiles[g];
+              const d = Math.hypot((gi % MAP_SIZE) - oa.x, ((gi / MAP_SIZE) | 0) - oa.y);
+              if (d > slowGoalDist) slowGoalDist = d;
+              continue;
+            }
+            routes[g] = { ...r, travelTimeCost: now, totalCost: r.totalCost + (now - r.travelTimeCost), searchedTime: searched };
+          }
+          maxGoalDist = slowGoalDist;
+        }
+        if (searchGoals.length > 0) {
+          if (RC_STAMP_BUF[oIdx] !== roadCacheStamp) fillRoadCache(oIdx, tiles[oa.y][oa.x]);
+          const ends = searchRoutes(tiles, [groundNodeOf(oIdx)], searchGoals, searchBudget(maxGoalDist));
+          for (let g = 0; g < ends.length; g++) {
+            routes[searchSlots ? searchSlots[g] : g] = ends[g] >= 0 ? buildRoute(tiles, ends[g]) : null;
+          }
+        }
+        routesByOrigin[oi] = routes;
+
+        for (let pi = 0; pi < pairs.length; pi++) {
+          const pr = pairs[pi];
+          const dst = pr.dst;
+          const da = dst.jobAnchor!;
+          const pairTrips = pr.trips;
+          const distTiles = pr.distTiles;
+          const weightedTrips = pairTrips * msaStep;
+
+          if (pr.walkOnly) {
+            // Across the street (or the same block): a two-minute walk, nothing on the roads
+            modeSums.walk += weightedTrips;
+            if (iter === lastIter) {
+              totalTrips += pairTrips;
+              totalWeightedMin += pairTrips * 2;
+              pushFlow(civFlows, {
+                origin: oa,
+                dest: da,
+                category: 'commute',
+                primaryMode: 'walk',
+                trips: pairTrips,
+                travelMin: 2,
+                path: [oa, da],
+              });
+            }
+            continue;
+          }
+
+          const odRes = goalOf[pi] >= 0 ? routes[goalOf[pi]] : null;
+          // Same network but the search budget ran out (a very winding route): drive it at an estimated detour
+          const estimatedDrive = !odRes && pr.roadLinked;
+          const roadReachable = Boolean(odRes) || estimatedDrive;
+
+          const origAnchorDistId = tiles[oa.y][oa.x].districtId;
+          const dstAnchorDistId = tiles[da.y][da.x].districtId;
           let pairCordonTier = getHigherCongestionTier(orig.cordonTier, dst.cordonTier);
           if (origAnchorDistId != null) {
             pairCordonTier = getHigherCongestionTier(
@@ -807,198 +2050,251 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           }
           const cordonTransitPush = getDistrictTransitUtilityBoost(pairCordonTier, rushWindow.id);
           const cordonCarDrag = getDistrictCarUtilityDrag(pairCordonTier, rushWindow.id);
-          const isLongCommute = distTiles >= 10;
+          // Policy levers as minutes: cordon pricing pushes riders onto transit and adds a car penalty; well-served
+          // zones (transit coverage, which the transit subsidy raises) make transit feel quicker
+          const transitCreditMin =
+            cordonTransitPush * CORDON_MIN_PER_UTIL + (orig.transitScore + dst.transitScore) * 0.005 * 0.5 * POLICY_MIN_PER_UTIL;
 
-          // Multinomial Logit utility weights
-          const uWalk = distTiles <= 8 ? 1.8 - distTiles * 0.16 - (odRes ? 0 : 0.5) : -6;
-          const unbridgedRoadDrag = odRes ? 0 : Math.max(1.8, distTiles * 0.055);
-          const uCar = odRes
-            ? 1.4 - odRes.totalCost * 0.04 - (odRes.usedHighway ? 0.2 : 0) - cordonCarDrag
-            : 1.4 - unbridgedRoadDrag - cordonCarDrag;
-          const uHwy = odRes?.usedHighway
-            ? 1.85 - odRes.totalCost * 0.03 - cordonCarDrag * 0.85
-            : -6;
-          const uPnR =
-            civGarages > 0 && (hasRail || hasSubway || hasBus || hasTram)
-              ? 1.25 +
-                transitQuality +
-                cordonTransitPush +
-                bestAnyBaseU +
-                (isLongCommute ? bestAnyExpressU : 0)
-              : -6;
-          const uBus = hasBus
-            ? 1.0 +
-              transitQuality * 1.1 +
-              cordonTransitPush +
-              busNetU +
-              (isLongCommute ? busExpressU : 0)
-            : -6;
-          const uTram = hasTram
-            ? 1.15 +
-              transitQuality * 1.15 +
-              cordonTransitPush +
-              tramNetU +
-              (isLongCommute ? tramExpressU : 0)
-            : -6;
-          const uSubway = hasSubway
-            ? 1.55 +
-              transitQuality * 1.2 +
-              cordonTransitPush +
-              metroNetU +
-              (isLongCommute ? metroExpressU : 0)
-            : -6;
-          const uRail = hasRail
-            ? 1.45 +
-              transitQuality * 1.1 +
-              cordonTransitPush +
-              railNetU +
-              (isLongCommute ? railExpressU : 0)
-            : -6;
-          const uFerry = hasFerry
-            ? 0.95 +
-              cordonTransitPush * 0.75 +
-              ferryNetU +
-              (isLongCommute ? ferryExpressU : 0)
-            : -6;
-
-          const ew = Math.exp(uWalk);
-          const ec = Math.exp(uCar);
-          const eh = Math.exp(uHwy);
-          const ep = Math.exp(uPnR);
-          const eb = Math.exp(uBus);
-          const et = Math.exp(uTram);
-          const es = Math.exp(uSubway);
-          const er = Math.exp(uRail);
-          const ef = Math.exp(uFerry);
-          const sumExp = ew + ec + eh + ep + eb + et + es + er + ef;
-
-          let bestMode: CommuteMode = odRes?.usedHighway ? 'highway' : 'car';
-          const invSum = 1 / sumExp;
-          const sw = ew * invSum;
-          const sc = ec * invSum;
-          const sh = eh * invSum;
-          const sp = ep * invSum;
-          const sb = eb * invSum;
-          const st = et * invSum;
-          const ss = es * invSum;
-          const sr = er * invSum;
-          const sf = ef * invSum;
-          const weightedTrips = pairTrips * msaStep;
-          modeSums.walk += weightedTrips * sw;
-          modeSums.car += weightedTrips * sc;
-          modeSums.highway += weightedTrips * sh;
-          modeSums.park_and_ride += weightedTrips * sp;
-          modeSums.bus += weightedTrips * sb;
-          modeSums.tram += weightedTrips * st;
-          modeSums.subway += weightedTrips * ss;
-          modeSums.rail += weightedTrips * sr;
-          modeSums.ferry += weightedTrips * sf;
-
-          let iter1CarShare = sc + sh;
-          let iter1WalkShare = sw;
-          let iter1TransitShare = sp + sb + st + ss + sr + sf;
-          if (iter === 1) {
-            let bestShare = 0;
-            if (sw > bestShare) { bestShare = sw; bestMode = 'walk'; }
-            if (sc > bestShare) { bestShare = sc; bestMode = 'car'; }
-            if (sh > bestShare) { bestShare = sh; bestMode = 'highway'; }
-            if (sp > bestShare) { bestShare = sp; bestMode = 'park_and_ride'; }
-            if (sb > bestShare) { bestShare = sb; bestMode = 'bus'; }
-            if (st > bestShare) { bestShare = st; bestMode = 'tram'; }
-            if (ss > bestShare) { bestShare = ss; bestMode = 'subway'; }
-            if (sr > bestShare) { bestShare = sr; bestMode = 'rail'; }
-            if (sf > bestShare) { bestMode = 'ferry'; }
+          // Generalized cost (minutes) and door-to-door time per mode; Infinity = mode not available for this trip
+          gc.fill(Infinity);
+          tm.fill(0);
+          const carMin = odRes ? odRes.travelTimeCost * DRIVE_MIN_PER_TILE : distTiles * 1.3 * DRIVE_MIN_PER_TILE;
+          if (pr.walkTiles <= MAX_WALK_TILES) {
+            tm[M_WALK] = pr.walkTiles * WALK_MIN_PER_TILE;
+            gc[M_WALK] = tm[M_WALK];
+          }
+          if (bikesAvailable && pr.walkTiles <= BIKE_MAX_TILES) {
+            const rideMin = BIKE_MIN_PER_TILE * (pr.walkTiles - (1 - BIKE_GREEN_FACTOR) * pr.greenTiles);
+            tm[M_BIKE] = rideMin + BIKE_FIXED_MIN;
+            gc[M_BIKE] = tm[M_BIKE];
+          }
+          const carMode = odRes?.usedHighway ? M_HIGHWAY : M_CAR;
+          if (roadReachable) {
+            // Tolls and cordon charges along the route (route impedance beyond travel time), as minutes
+            const pricingMin = odRes ? Math.max(0, odRes.totalCost - odRes.travelTimeCost) * DRIVE_MIN_PER_TILE * PRICING_MIN_PER_COST : 0;
+            tm[carMode] = carMin;
+            const denseParkMin = Math.min(DENSE_PARK_MAX_MIN, dst.jobs / DENSE_PARK_JOBS_PER_MIN);
+            gc[carMode] = carMin + CAR_PARK_MIN + CAR_SEARCH_MIN + denseParkMin + pricingMin + cordonCarDrag * CORDON_MIN_PER_UTIL;
+          }
+          const tOpt = pr.transit;
+          cv.fill(1);
+          if (tOpt) {
+            for (let m = M_BUS; m <= M_FERRY; m++) {
+              if (tOpt.gc[m] < Infinity) {
+                // Bus / tram sit in the cars' congestion (except on bus lanes)
+                const L1 = pLines[tOpt.l1[m]];
+                let delay = Math.abs(L1.delayAtStop[tOpt.a1[m]] - L1.delayAtStop[tOpt.k1[m]]);
+                if (tOpt.l2[m] >= 0) {
+                  const L2 = pLines[tOpt.l2[m]];
+                  delay += Math.abs(L2.delayAtStop[tOpt.a2[m]] - L2.delayAtStop[tOpt.k2[m]]);
+                }
+                const crowd = crowdMin[tOpt.l1[m]] + (tOpt.l2[m] >= 0 ? crowdMin[tOpt.l2[m]] : 0);
+                gc[m] = tOpt.gc[m] + delay + crowd - transitCreditMin - (m === M_SUBWAY || m === M_RAIL ? RAIL_BONUS_MIN : 0);
+                tm[m] = tOpt.time[m] + delay + crowd;
+                cv[m] = tOpt.cov[m];
+              }
+            }
+            if (roadReachable && tOpt.pnrLine >= 0) {
+              const driveLeg = PNR_DRIVE_SHARE * carMin;
+              const crowd = crowdMin[tOpt.pnrLine];
+              gc[M_PNR] = driveLeg + CAR_PARK_MIN + tOpt.pnrGc + crowd - transitCreditMin;
+              tm[M_PNR] = driveLeg + tOpt.pnrTime + crowd;
+              cv[M_PNR] = tOpt.pnrCov;
+            }
           }
 
-          const roadFlowFrac = (ec + eh * 0.95) / sumExp;
-          const flowPush = pairTrips * roadFlowFrac * msaStep;
-
-          if (odRes && odRes.path.length >= 2) {
-            for (let p = 0; p < odRes.path.length; p++) {
-              const curP = odRes.path[p];
-              const idx = curP.y * MAP_SIZE + curP.x;
-              const tile = tiles[curP.y][curP.x];
-              if (tile.elevatedDeck?.kind === 'highway') {
-                HWY_VOL_BUF[idx] += flowPush;
-              } else {
-                CAR_VOL_BUF[idx] += flowPush;
-              }
-              if (p < odRes.path.length - 1) {
-                const nxt = odRes.path[p + 1];
-                const ddx = nxt.x - curP.x;
-                const ddy = nxt.y - curP.y;
-                const dirIdx = ddy < 0 ? 0 : ddx > 0 ? 1 : ddy > 0 ? 2 : 3;
-                DIR_FLOW_BUF[idx * 4 + dirIdx] += flowPush;
-              }
+          // Multinomial logit over generalized cost (theta per minute). A transit option only serves the share of the
+          // pair's trips its stop catchments cover (cv), so it enters with that availability weight.
+          let minG = Infinity;
+          let hasUncoveredMode = false;
+          let covMax = 0;
+          for (let m = 0; m < N_MODES; m++) {
+            if (!(gc[m] < Infinity)) continue;
+            if (gc[m] < minG) minG = gc[m];
+            if (m < M_PNR) hasUncoveredMode = true;
+            else if (cv[m] > covMax) covMax = cv[m];
+          }
+          if (!(minG < Infinity)) {
+            // No mode connects this pair: reported separately, never averaged in as a made-up commute
+            if (iter === lastIter) unreachableTrips += pairTrips;
+            continue;
+          }
+          // Without walk, bike or car, the trips no stop covers have no way to go at all
+          const servedFrac = hasUncoveredMode ? 1 : covMax;
+          let sumExp = 0;
+          for (let m = 0; m < N_MODES; m++) {
+            const e = gc[m] < Infinity ? cv[m] * Math.exp(-LOGIT_THETA * (gc[m] - minG)) : 0;
+            sh[m] = e;
+            sumExp += e;
+          }
+          for (let m = 0; m < N_MODES; m++) sh[m] = (sh[m] / sumExp) * servedFrac;
+          // Households without a car take the fastest of walking, biking and transit; where none of those reaches
+          // (or no stop covers them) they get a lift and ride like everyone else
+          let ncMin = Infinity;
+          for (let m = 0; m < N_MODES; m++) {
+            if (m === M_CAR || m === M_HIGHWAY || m === M_PNR) continue;
+            if (gc[m] < ncMin && (m < M_PNR || cv[m] > 0)) ncMin = gc[m];
+          }
+          if (ncMin < Infinity) {
+            let ncCov = 0;
+            let ncActive = false;
+            let ncSum = 0;
+            for (let m = 0; m < N_MODES; m++) {
+              const ok = gc[m] < Infinity && m !== M_CAR && m !== M_HIGHWAY && m !== M_PNR;
+              const e = ok ? cv[m] * Math.exp(-LOGIT_THETA * (gc[m] - ncMin)) : 0;
+              shNc[m] = e;
+              ncSum += e;
+              if (ok && m < M_PNR) ncActive = true;
+              else if (ok && cv[m] > ncCov) ncCov = cv[m];
             }
-
-            if (iter === 1) {
-              const carMin = odRes.travelTimeCost * 0.85;
-              const walkMin = distTiles * 0.85;
-              const fastModeFactor = hasSubway || railCnt > 0 ? 0.34 : hasTram ? 0.44 : 0.52;
-              const expressSpeedMult = isLongCommute && expressLineCount > 0 ? 0.78 : 1.0;
-              const transitWaitMin = Math.max(
-                0.6,
-                bestHeadwayMin * 0.16 -
-                  bestTransferBonus * 1.6 +
-                  (allPassengerLinesCrowded ? 1.8 : 0)
-              );
-              const transitMin = Math.max(
-                2,
-                distTiles * fastModeFactor * expressSpeedMult + transitWaitMin
-              );
-              const travelMin = Math.max(
-                2,
-                Math.round(
-                  iter1CarShare * carMin + iter1WalkShare * walkMin + iter1TransitShare * transitMin
-                )
-              );
-              totalTrips += pairTrips;
-              totalWeightedMin += pairTrips * travelMin;
-              const key = `${orig.roadAnchor.x},${orig.roadAnchor.y}`;
-              const bucket = odIndex.get(key) ?? [];
-              if (bucket.length < 4) {
-                bucket.push({
-                  origin: orig.roadAnchor,
-                  dest: dst.roadAnchor,
-                  category: 'commute',
-                  primaryMode: bestMode,
-                  trips: pairTrips,
-                  travelMin,
-                  path: odRes.path,
-                });
-                odIndex.set(key, bucket);
-              }
+            const ncServed = ncActive ? 1 : ncCov;
+            for (let m = 0; m < N_MODES; m++) {
+              const nc = (shNc[m] / ncSum) * ncServed + (1 - ncServed) * sh[m];
+              sh[m] = (1 - NO_CAR_SHARE) * sh[m] + NO_CAR_SHARE * nc;
             }
-          } else if (iter === 1) {
-            const disconnectedMin = Math.max(18, distTiles * 2.2);
-            const walkMin = distTiles <= 8 ? distTiles * 0.85 : disconnectedMin;
-            const fastModeFactor = hasSubway || railCnt > 0 ? 0.34 : hasTram ? 0.44 : 0.52;
-            const expressSpeedMult = isLongCommute && expressLineCount > 0 ? 0.78 : 1.0;
-            const transitWaitMin = Math.max(
-              0.6,
-              bestHeadwayMin * 0.16 -
-                bestTransferBonus * 1.6 +
-                (allPassengerLinesCrowded ? 1.8 : 0)
-            );
-            const transitMin = Math.max(
-              2,
-              distTiles * fastModeFactor * expressSpeedMult + transitWaitMin
-            );
-            const unbridgedMin = Math.max(
-              4,
-              Math.round(
-                iter1CarShare * disconnectedMin +
-                  iter1WalkShare * walkMin +
-                  iter1TransitShare * (passengerLineCount > 0 ? transitMin : disconnectedMin)
-              )
-            );
-            totalTrips += pairTrips;
-            totalWeightedMin += pairTrips * unbridgedMin;
+          }
+          // Short trips: nearly everyone walks, bikes or takes the metro / train (whichever is fastest, sharply), whatever
+          // a car or bus would save. Metro and rail stay in the running because station to station they beat a walk.
+          const activeOk = gc[M_WALK] < Infinity || gc[M_BIKE] < Infinity;
+          if (activeOk && pr.walkTiles <= ACTIVE_TRIP_TILES) {
+            let gMin = Infinity;
+            for (const m of ACTIVE_MODES) if (gc[m] < gMin) gMin = gc[m];
+            let eSum = 0;
+            let fastSum = 0;
+            for (const m of ACTIVE_MODES) {
+              // A metro / rail option only serves the share of trips its stations cover
+              const e = gc[m] < Infinity ? (m === M_WALK || m === M_BIKE ? 1 : cv[m]) * Math.exp(-LOGIT_THETA * (gc[m] - gMin)) : 0;
+              activeE[m] = e;
+              eSum += e;
+              fastSum += sh[m];
+            }
+            const otherSum = 1 - fastSum;
+            const activeShare = otherSum > 1e-9 ? ACTIVE_TRIP_SHARE : 1;
+            const otherScale = otherSum > 1e-9 ? (1 - ACTIVE_TRIP_SHARE) / otherSum : 0;
+            for (let m = 0; m < N_MODES; m++) if (!ACTIVE_MODE_SET[m]) sh[m] *= otherScale;
+            for (const m of ACTIVE_MODES) sh[m] = (activeShare * activeE[m]) / eSum;
+          }
+          for (let m = 0; m < N_MODES; m++) modeSums[MODE_KEYS[m]] += weightedTrips * sh[m];
+          if (iter === lastIter && servedFrac < 1) unreachableTrips += pairTrips * (1 - servedFrac);
+
+          // Road loading: peak-hour vehicles (trips x car share x peak factor) for the BPR curve, trips for dirFlow
+          const tripFlow = pairTrips * sh[carMode] * msaStep;
+          if (odRes && odRes.path.length >= 2 && tripFlow > 0) loadRoute(odRes, tripFlow);
+
+          // Transit trips onto their lines (both iterations, MSA-weighted like the mode split)
+          if (tOpt) {
+            for (let m = M_PNR; m <= M_FERRY; m++) {
+              if (sh[m] <= 0) continue;
+              const isPnr = m === M_PNR;
+              const lineTrips = weightedTrips * sh[m];
+              const recL1 = isPnr ? tOpt.pnrLine : tOpt.l1[m];
+              const recL2 = isPnr ? -1 : tOpt.l2[m];
+              lineLoad[recL1] += lineTrips;
+              if (recL2 >= 0) lineLoad[recL2] += lineTrips;
+              recs.push({
+                mode: m,
+                trips: lineTrips,
+                time: tm[m],
+                l1: isPnr ? tOpt.pnrLine : tOpt.l1[m],
+                k1: isPnr ? tOpt.pnrStop : tOpt.k1[m],
+                l2: isPnr ? -1 : tOpt.l2[m],
+                k2: isPnr ? -1 : tOpt.k2[m],
+                carMode: roadReachable ? carMode : -1,
+                carMin,
+                route: odRes,
+              });
+            }
+          }
+
+          if (iter === lastIter) {
+            let pairMin = 0;
+            let bestMode = carMode;
+            for (let m = 0; m < N_MODES; m++) {
+              pairMin += sh[m] * tm[m];
+              if (sh[m] > sh[bestMode]) bestMode = m;
+            }
+            // pairMin already carries the served share (shares sum to servedFrac)
+            totalTrips += pairTrips * servedFrac;
+            totalWeightedMin += pairTrips * pairMin;
+            pushFlow(civFlows, {
+              origin: oa,
+              dest: da,
+              category: 'commute',
+              primaryMode: MODE_KEYS[bestMode],
+              trips: Math.round(pairTrips * servedFrac),
+              travelMin: Math.max(1, Math.round(tm[bestMode])),
+              path: odRes && odRes.path.length >= 2 ? odRes.path : [oa, da],
+            });
           }
         }
       }
+      assignedFrac += msaStep;
     }
+
+    // Ridership from real trips: each line's riders and per-stop boardings; a line loaded past its capacity sends
+    // the overflow back to the car (onto that trip's road route)
+    let overcrowdedLineCount = 0;
+    let expressLineCount = 0;
+    if (nL > 0) {
+      const raw = new Float64Array(nL);
+      for (const r of recs) {
+        raw[r.l1] += r.trips;
+        if (r.l2 >= 0) raw[r.l2] += r.trips;
+      }
+      const spill = new Float64Array(nL);
+      for (let li = 0; li < nL; li++) {
+        const cap = pLines[li].econ.tripCapacity;
+        spill[li] = raw[li] > cap ? (raw[li] - cap) / raw[li] : 0;
+      }
+      const riders = new Float64Array(nL);
+      for (const r of recs) {
+        const f = r.carMode >= 0 ? Math.max(spill[r.l1], r.l2 >= 0 ? spill[r.l2] : 0) : 0;
+        if (f > 0) {
+          const moved = r.trips * f;
+          r.trips -= moved;
+          const key = MODE_KEYS[r.mode];
+          modeSums[key] = Math.max(0, modeSums[key] - moved);
+          modeSums[MODE_KEYS[r.carMode]] += moved;
+          totalWeightedMin += moved * (r.carMin - r.time);
+          if (r.route && r.route.path.length >= 2) loadRoute(r.route, moved);
+        }
+        riders[r.l1] += r.trips;
+        pLines[r.l1].boardings[r.k1] += r.trips;
+        if (r.l2 >= 0) {
+          riders[r.l2] += r.trips;
+          pLines[r.l2].boardings[r.k2] += r.trips;
+        }
+      }
+      for (let li = 0; li < nL; li++) {
+        const L = pLines[li];
+        L.line.tripRiders = Math.round(riders[li]);
+        // Demand before the overflow went back to the car: what the fleet auto-sizer should serve
+        L.line.tripDemand = Math.round(raw[li]);
+        L.line.stopBoardings = L.stops.map((s, k) => ({
+          x: s % MAP_SIZE,
+          y: (s / MAP_SIZE) | 0,
+          boardings: Math.round(L.boardings[k]),
+        }));
+        // Fare revenue, load and the overcrowded flag from the trips the line actually carries
+        applyEcon(L.line, evaluateTransitLineEconomics(L.line, econCtx));
+      }
+    }
+    for (let li = 0; li < civLines.length; li++) {
+      const line = civLines[li];
+      if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
+      const econ = lineEconMap.get(line.id);
+      if (!econ) continue;
+      if (econ.overcrowded) overcrowdedLineCount++;
+      if (econ.schedule === 'rush_express') expressLineCount++;
+    }
+
+    // Route Query reads the busiest flows from each origin road
+    civFlows.forEach((flows, key) => {
+      flows.sort((a, b) => b.trips - a.trips);
+      const bucket = odIndex.get(key) ?? [];
+      for (let i = 0; i < flows.length && i < 4; i++) bucket.push(flows[i]);
+      odIndex.set(key, bucket);
+    });
 
     parkAndRideTransfers += Math.round(modeSums.park_and_ride);
 
@@ -1009,7 +2305,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       freightOffloadPct = Math.min(65, 32 + civFreightDepots.length * 14);
       if (civFreightDepots[0] && civFreightSinks[0]) {
         const fKey = `${civFreightDepots[0].x},${civFreightDepots[0].y}`;
-        odIndex.set(fKey, [
+        const fBucket = odIndex.get(fKey) ?? [];
+        fBucket.push(
           {
             origin: { x: civFreightDepots[0].x, y: civFreightDepots[0].y },
             dest: { x: civFreightSinks[0].x, y: civFreightSinks[0].y },
@@ -1021,8 +2318,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
               { x: civFreightDepots[0].x, y: civFreightDepots[0].y },
               { x: civFreightSinks[0].x, y: civFreightSinks[0].y },
             ],
-          },
-        ]);
+          }
+        );
+        odIndex.set(fKey, fBucket);
       }
     }
 
@@ -1059,8 +2357,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       const x = t.x;
       const y = t.y;
       const idx = y * MAP_SIZE + x;
-      const cVol = CAR_VOL_BUF[idx];
-      const hVol = HWY_VOL_BUF[idx];
+      // Peak-hour vehicles on the tile (ground roads / motorway decks), and the same flow in daily trips
+      const cVeh = CAR_VOL_BUF[idx];
+      const hVeh = HWY_VOL_BUF[idx];
+      const cVol = cVeh / PEAK_VEHICLES_PER_TRIP;
+      const hVol = hVeh / PEAK_VEHICLES_PER_TRIP;
       if (cVol > 0 || hVol > 0) {
         t.dirFlow = [
           Math.round(DIR_FLOW_BUF[idx * 4]),
@@ -1115,9 +2416,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           t.trafficLoad = Math.max(6, Math.round((t.trafficLoad ?? 20) * 0.88));
         }
 
-        const cap = t.elevatedDeck?.kind === 'highway' ? 75 : getEffectiveRoadStyle(t) === 'avenue_4lane' ? 55 : 32;
-        const totalLoad = (t.trafficLoad ?? 0) * 0.45 + cVol * 0.65 + hVol * 0.3 + (t.eventSurgeLoad ?? 0) * 0.65;
-        const vcRatio = Number((totalLoad / cap).toFixed(2));
+        // Bottleneck: assigned peak vehicles over the tile's capacity, v/c capped at 3. trafficLoad is a 0..100 index,
+        // not vehicles, so it stays out of v/c; an event surge (0..100) adds up to 1.6x capacity of crowd traffic.
+        const cap = Math.max(1, roadSpec(t).capacity);
+        const totalLoad = cVeh + hVeh + ((t.eventSurgeLoad ?? 0) / 100) * cap * EVENT_SURGE_VC;
+        const vcRatio = Number(Math.min(3, totalLoad / cap).toFixed(2));
         const roundMult = t.structure === 'roundabout' ? 0.25 : getEffectiveRoadStyle(t) === 'one_way' ? 0.65 : 1.0;
         const delaySec = vcRatio > 0.72 ? Math.round(Math.min(90, Math.pow(vcRatio - 0.55, 2) * 34 * roundMult)) : 0;
         t.bottleneckDelaySec = delaySec > 0 ? delaySec : undefined;
@@ -1182,8 +2485,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     bottlenecks.sort((a, b) => b.delaySec - a.delaySec);
     const stats: CommuteStats = {
       civId: civ.id,
-      totalDailyTrips: totalTrips,
+      totalDailyTrips: Math.round(totalTrips),
       avgCommuteMin: totalTrips > 0 ? Math.round(totalWeightedMin / totalTrips) : 6,
+      unreachableTrips: Math.round(unreachableTrips),
       modeSplitPct,
       freightRailSharePct: freightOffloadPct,
       parkAndRideTransfers,
@@ -1207,6 +2511,21 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
 
   state.odFlowIndex = odIndex;
   state.commuteStatsByCiv = commuteByCiv;
+
+  // Contract for the traffic-load pass: peak vehicles per tile on the ground road (the load pass divides by the ground
+  // road's capacity), and separately on motorway decks / ramps; one buffer each, reused across runs
+  let vol = state.roadVolumeVeh;
+  if (!vol || vol.length !== TOTAL_TILES) {
+    vol = new Float32Array(TOTAL_TILES);
+    state.roadVolumeVeh = vol;
+  }
+  vol.set(CAR_VOL_BUF);
+  let deck = state.roadVolumeVehDeck;
+  if (!deck || deck.length !== TOTAL_TILES) {
+    deck = new Float32Array(TOTAL_TILES);
+    state.roadVolumeVehDeck = deck;
+  }
+  deck.set(HWY_VOL_BUF);
 }
 
 export function stampRoadWithin4(tiles: Tile[][], driveableTilesOpt?: Tile[]): void {

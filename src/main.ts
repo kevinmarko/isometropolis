@@ -9,6 +9,7 @@ import {
   screenToTileElevated,
   tileToScreenElevated,
   zoomAtScreenPoint,
+  setCloseZoomAllowed,
 } from './render/isoMath.ts';
 import { renderMinimap } from './render/minimap.ts';
 import { FollowCamController } from './render/followCam.ts';
@@ -62,13 +63,14 @@ import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick, sho
 import { SpacePanGesture } from './ui/spacePan.ts';
 import {
   SERVICE_KIND_LABEL,
-  SERVICE_OVERLAY_KINDS,
   getServiceOverlayKind,
+  isServiceOverlayKind,
   nextServiceOverlayKind,
   setServiceOverlayKind,
+  type ServiceOverlayKind,
 } from './render/serviceOverlay.ts';
-import type { ServiceKind } from './sim/serviceCapacity.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
+import { findNetworkGaps } from './sim/networkDiagnostics.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
 import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera } from './render3d/cameraTween.ts';
@@ -112,6 +114,7 @@ function ensureRenderer3D(): Renderer3D | null {
   return renderer3d;
 }
 if (use3D && !ensureRenderer3D()) use3D = false;
+setCloseZoomAllowed(use3D);
 function syncRendererButton(): void {
   const btn = document.getElementById('btn-renderer-3d');
   if (btn) {
@@ -175,6 +178,7 @@ const rotTween = new RotationTween();
 let rotTweenMs = ROTATION_TWEEN_MS; // debug: __isoDebug.ux.setRotateMs() stretches it for tests
 let daySpeed = 1;
 let dataOverlays: DataOverlays3D | null = null;
+const dataOverlayFlags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false };
 let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
 let inspectedBuilding: { x: number; y: number } | null = null;
@@ -673,10 +677,14 @@ function selectOverlay(mode: OverlayMode): void {
   overlay = mode;
   hud.syncOverlaySelection(mode);
   if (mode === 'services') hud.announce(`Services overlay: ${SERVICE_KIND_LABEL[getServiceOverlayKind()]}`);
+  if (mode === 'network_gaps') {
+    const gaps = findNetworkGaps(state.tiles);
+    hud.announce(`Gaps overlay: ${gaps.deadEnds.length} dead-end roads (amber), ${gaps.disconnected.length} buildings with no road (red)`);
+  }
   sound.playClick();
 }
 
-function selectServiceOverlayKind(kind: ServiceKind): void {
+function selectServiceOverlayKind(kind: ServiceOverlayKind): void {
   setServiceOverlayKind(kind);
   hud.syncServiceKindSelection(kind);
   hud.announce(`Services overlay: ${SERVICE_KIND_LABEL[kind]}`);
@@ -873,6 +881,8 @@ function toggleRenderer3D(force?: boolean): void {
   } catch {
     // ignore
   }
+  setCloseZoomAllowed(use3D);
+  cam.zoom = clampZoom(cam.zoom);
   syncRendererButton();
   hud.announce(use3D ? '3D renderer enabled' : 'Classic 2D renderer enabled');
   sound.playClick();
@@ -1098,8 +1108,8 @@ document.getElementById('overlay-toolbar')!.addEventListener('click', (e) => {
 
 document.getElementById('service-kind-picker')?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-service-kind]');
-  const kind = btn?.dataset.serviceKind as ServiceKind | undefined;
-  if (kind && SERVICE_OVERLAY_KINDS.includes(kind)) selectServiceOverlayKind(kind);
+  const kind = btn?.dataset.serviceKind;
+  if (isServiceOverlayKind(kind)) selectServiceOverlayKind(kind);
 });
 
 document.getElementById('civ-selector')!.addEventListener('click', (e) => {
@@ -2531,7 +2541,12 @@ function tick(now: number): void {
       if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
       dataOverlays.group.visible = true;
       const lookAt = cameraLookTarget(cam);
-      dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, ux.flags, now / 1000, dt, lookAt.x, lookAt.z);
+      // The World Overlays "Traffic" button shows the road heatmap in 3D (the 2D tile tint is skipped there)
+      dataOverlayFlags.traffic = ux.flags.traffic || overlay === 'traffic';
+      dataOverlayFlags.landValue = ux.flags.landValue;
+      dataOverlayFlags.pollution = ux.flags.pollution;
+      dataOverlayFlags.network_gaps = overlay === 'network_gaps';
+      dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, dataOverlayFlags, now / 1000, dt, lookAt.x, lookAt.z);
       if (ux.flags.transit || transitOverlay) {
         if (!transitOverlay) transitOverlay = new TransitLineOverlay3D(r3.scene);
         transitOverlay.update(state, getTerrainMeshCache(), Boolean(ux.flags.transit), now / 1000);

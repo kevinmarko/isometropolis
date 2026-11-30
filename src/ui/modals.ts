@@ -1,3 +1,4 @@
+import { applyStopEdit, renderStopEditorHtml, type StopEdit } from '../render/routeQuery.ts';
 import { TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/dynamic/transitService.ts';
 import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
@@ -165,10 +166,22 @@ import {
   StaffingBottleneckStructure,
   ToolId,
   TransitLine,
+  Tile,
   TransitMode,
   WarRelicId,
 } from '../types.ts';
 import { closeTopLayer } from './a11yFallbacks.ts';
+import { countLineStops, formatAvgCommute } from '../sim/trafficThresholds.ts';
+
+/** planLineRoute result per line object, valid while the line keeps the same path array (lines are rebuilt as new objects). */
+const lineRoutedCache = new WeakMap<TransitLine, { path: TransitLine['path']; routed: boolean }>();
+function isLineRoutedCached(l: TransitLine, tiles: Tile[][]): boolean {
+  const hit = lineRoutedCache.get(l);
+  if (hit && hit.path === l.path) return hit.routed;
+  const routed = planLineRoute(l, tiles) !== null;
+  lineRoutedCache.set(l, { path: l.path, routed });
+  return routed;
+}
 
 function formatArtifactThemeLabel(theme: ArtifactTheme | string): string {
   switch (theme) {
@@ -397,6 +410,16 @@ export class ModalsController {
     }
 
     this.cityTransitBody?.addEventListener('click', (e) => {
+      const focusBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-focus-x]');
+      if (focusBtn) {
+        const fx = Number(focusBtn.dataset.focusX);
+        const fy = Number(focusBtn.dataset.focusY);
+        if (Number.isFinite(fx) && Number.isFinite(fy)) {
+          this.cityDialog?.close?.();
+          this.deps.focusTile({ x: fx, y: fy });
+        }
+        return;
+      }
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-transit-op]');
       if (!btn) return;
       const op = btn.dataset.transitOp;
@@ -604,6 +627,20 @@ export class ModalsController {
             `${line.name ?? line.id} schedule set to ${TRANSIT_SCHEDULE_DEFS[nextSched].shortLabel}.`,
             'click'
           );
+        }
+      } else if (op === 'stop-add' || op === 'stop-remove' || op === 'stop-up' || op === 'stop-down') {
+        let edit: StopEdit | null = null;
+        const idx = Number(btn.dataset.stopIndex);
+        if (op === 'stop-add') {
+          const sel = btn.parentElement?.querySelector<HTMLSelectElement>('select[data-stop-pick]');
+          const [sx, sy] = (sel?.value ?? '').split(',').map(Number);
+          if (Number.isFinite(sx) && Number.isFinite(sy)) edit = { kind: 'add', stop: { x: sx, y: sy } };
+        } else if (op === 'stop-remove') edit = { kind: 'remove', index: idx };
+        else edit = { kind: 'move', index: idx, delta: op === 'stop-up' ? -1 : 1 };
+        const next = edit ? applyStopEdit(line, edit) : null;
+        if (next && state.updateTransitLine(lineId, { stops: next })) {
+          this.renderCityHall();
+          this.deps.onStateMutated(`${line.name ?? line.id} stops updated.`, 'click');
         }
       } else if (op === 'delete') {
         if (state.deleteTransitLine(lineId)) {
@@ -1275,6 +1312,21 @@ export class ModalsController {
       const crowdedCount =
         cStats?.overcrowdedLineCount ?? civLines.filter((l) => l.overcrowded).length;
       const surgeBtnHtml = `<button type="button" class="mini-btn" data-transit-op="toggle-surge-tolls" aria-pressed="${surgeOn ? 'true' : 'false'}" title="Scale Toll Booth fees 1.75x in Morning/Evening Rush and 0.85x at Quiet Night">${surgeOn ? '⚡ Surge Tolls: ON (1.75×)' : '🛣️ Surge Tolls: OFF'}</button>`;
+      const unreachable = (cStats as { unreachableTrips?: number } | undefined)?.unreachableTrips ?? 0;
+      const unreachableHtml =
+        unreachable > 0
+          ? `<div class="insp-k" style="margin-top:4px;color:#fca5a5;">⚠️ ${unreachable} trip${unreachable === 1 ? '' : 's'} can't reach work</div>`
+          : '';
+      const bottlenecks = cStats?.topBottlenecks ?? [];
+      const bottleneckHtml =
+        bottlenecks.length > 0
+          ? `<div class="insp-k" style="margin-top:4px;">🚧 Bottlenecks: ${bottlenecks
+              .map(
+                (b) =>
+                  `<button type="button" class="mini-btn" data-focus-x="${b.x}" data-focus-y="${b.y}" title="Jump to this junction">(${b.x},${b.y}) +${Math.round(b.delaySec)}s · v/c ${b.vcRatio.toFixed(2)}</button>`
+              )
+              .join(' ')}</div>`
+          : '';
       const splitHtml = cStats && ms
         ? `<div class="regional-card" style="margin-bottom:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -1285,8 +1337,9 @@ export class ModalsController {
               </div>
             </div>
             <div class="insp-k" style="margin-top:4px;">
-              Avg Commute: <strong>${cStats.avgCommuteMin}m</strong> · Ridership: <strong>${cStats.transitRidership}</strong> · Farebox: <strong>+${cStats.transitFareGold}🪙 / -${cStats.transitUpkeepGold}🪙 (${cStats.fareboxRecoveryPct}%)</strong> · Tolls: <strong>+${cStats.totalTollGold}🪙${cStats.rushSurgeActive ? ' ⚡' : ''}</strong> · Cordon: <strong>+${cordonGold}🪙</strong> · Express: <strong>${expressCount}</strong> · Overcrowded: <strong>${crowdedCount > 0 ? `⚠️ ${crowdedCount} &gt;90% load` : '0 (&le;90% load)'}</strong>
+              Avg Commute: <strong>${formatAvgCommute(cStats)}</strong> · Ridership: <strong>${cStats.transitRidership}</strong> · Farebox: <strong>+${cStats.transitFareGold}🪙 / -${cStats.transitUpkeepGold}🪙 (${cStats.fareboxRecoveryPct}%)</strong> · Tolls: <strong>+${cStats.totalTollGold}🪙${cStats.rushSurgeActive ? ' ⚡' : ''}</strong> · Cordon: <strong>+${cordonGold}🪙</strong> · Express: <strong>${expressCount}</strong> · Overcrowded: <strong>${crowdedCount > 0 ? `⚠️ ${crowdedCount} &gt;90% load` : '0 (&le;90% load)'}</strong>
             </div>
+            ${unreachableHtml}${bottleneckHtml}
             <div class="insp-k" style="margin-top:4px;">
               Pavement: <strong>${cStats.avgRoadCondition}%</strong> (${cStats.potholedRoadCount} potholes) · Avg Noise: <strong>${cStats.avgNoise} dB</strong>
             </div>
@@ -1305,8 +1358,7 @@ export class ModalsController {
           </div>`;
       const linesHtml =
         civLines.length > 0
-          ? `<div class="regional-grid">${civLines
-              .slice(0, 8)
+          ? `<div class="regional-grid" style="max-height:420px;overflow-y:auto;">${civLines
               .map((l) => {
                 const fleet = l.fleetSize ?? 1;
                 const fare = l.fareTier ?? 'standard';
@@ -1324,8 +1376,8 @@ export class ModalsController {
                     : '';
                 // A failed routing falls back to the two anchors as the path, so test the real route, not the path length
                 const routed =
-                  l.mode === 'ferry' ? Boolean(l.path && l.path.length >= 2) : planLineRoute(l, state.tiles) !== null;
-                const stopCount = (l.stops?.length ?? 0) + 2;
+                  l.mode === 'ferry' ? Boolean(l.path && l.path.length >= 2) : isLineRoutedCached(l, state.tiles);
+                const stopCount = countLineStops(l);
                 const routeInfo = routed
                   ? `${l.path!.length} tiles · ${stopCount} stops`
                   : l.mode === 'ferry'
@@ -1344,6 +1396,7 @@ export class ModalsController {
                     <button type="button" class="mini-btn" data-transit-op="fare-cycle" data-line-id="${esc(l.id)}" title="Cycle fare tier">Fare: ${esc(fare)}</button>
                     <button type="button" class="mini-btn" data-transit-op="delete" data-line-id="${esc(l.id)}" title="Delete line">✕</button>
                   </div>
+                  ${renderStopEditorHtml(l, state.tiles)}
                 </div>`;
               })
               .join('')}</div>`

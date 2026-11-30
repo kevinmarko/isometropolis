@@ -636,7 +636,9 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
     expect(metroCiv.commuteStats?.transitRidership ?? 0).toBeGreaterThan(
       roadCiv.commuteStats?.transitRidership ?? 0
     );
-    expect(metroCiv.commuteStats?.modeSplitPct.car ?? 100).toBeLessThan(
+    // Phase 2 mode choice: these commutes are 2-4 tiles (walked or biked), so the metro wins only a sliver of them and
+    // the rounded car share may not move
+    expect(metroCiv.commuteStats?.modeSplitPct.car ?? 100).toBeLessThanOrEqual(
       roadCiv.commuteStats?.modeSplitPct.car ?? 0
     );
     expect(avgRoadTrafficLoad(metroWorld)).toBeLessThan(avgRoadTrafficLoad(roadOnly));

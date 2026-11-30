@@ -408,14 +408,22 @@ export function emitRailTrackTile(ctx: ChunkBuildContext, tx: number, ty: number
   };
   // Overhead wires on every running line; one mast portal every other tile on plain two-ended pieces.
   const wantMast = railCount === 2 && topo.diagMask === 0 && (tx + ty) % 2 === 0;
+  const clampX = (x: number): number => Math.max(tx, Math.min(tx + 1 - 1e-5, x));
+  const clampZ = (z: number): number => Math.max(ty, Math.min(ty + 1 - 1e-5, z));
+  const yRailAt = (x: number, z: number): number => surfaceRoadYAt(mesh, tiles, clampX(x), clampZ(z));
   const portalAt = (pts: V3[]): void => {
     if (pts.length < 2) return;
     const i = Math.floor(pts.length / 2);
     const a = pts[Math.max(0, i - 1)];
     const b = pts[Math.min(pts.length - 1, i + 1)];
     const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
+    const dx = (b[0] - a[0]) / l;
+    const dz = (b[2] - a[2]) / l;
+    const nx = -dz;
+    const nz = dx;
     const p = pts[i];
-    emitCatenaryPortal(ctx.batches.metal, p, (b[0] - a[0]) / l, (b[2] - a[2]) / l, 0.4, p[1] - 0.01, p[1] + RAIL_HEAD_Y + RAIL_WIRE_H);
+    const footY = Math.min(yRailAt(p[0] + nx * 0.4, p[2] + nz * 0.4), yRailAt(p[0] - nx * 0.4, p[2] - nz * 0.4)) - 0.01;
+    emitCatenaryPortal(ctx.batches.metal, p, dx, dz, 0.4, footY, p[1] + RAIL_HEAD_Y + RAIL_WIRE_H);
   };
 
   if (isRailBend) {
@@ -430,24 +438,33 @@ export function emitRailTrackTile(ctx: ChunkBuildContext, tx: number, ty: number
     const endDir = startDir === dirs[0] ? dirs[1] ?? dirs[0] : dirs[0];
     const fS = edgeF(startDir);
     const fE = edgeF(endDir);
-    emitDoubleTrackAlong(ctx, pts, (u) => (u < 0.5 ? fS + (1 - fS) * (u / 0.5) : 1 + (fE - 1) * ((u - 0.5) / 0.5)), true);
+    emitDoubleTrackAlong(ctx, pts, (u) => (u < 0.5 ? fS + (1 - fS) * (u / 0.5) : 1 + (fE - 1) * ((u - 0.5) / 0.5)), true, true, yRailAt);
     if (wantMast) portalAt(pts);
     return;
   }
 
   if (spline.arms.length > 0) {
-    // Centre ballast pad under the junction
-    const yMid = surfaceRoadYAt(mesh, tiles, tx + 0.5, ty + 0.5);
-    gGround.box(tx + 0.5, yMid, ty + 0.5, 0.6, 0.022, 0.6, C.ballastTop, { noBottom: true, sides: C.ballast });
+    // Centre ballast pad under the junction (conforms to sloped terrain on rail junctions)
+    if (spline.arms.length >= 3 || (!topo.isStraightNS && !topo.isStraightWE)) {
+      const x0 = tx + 0.2, x1 = tx + 0.8, z0 = ty + 0.2, z1 = ty + 0.8;
+      const y00 = yRailAt(x0, z0) + 0.022, y10 = yRailAt(x1, z0) + 0.022;
+      const y11 = yRailAt(x1, z1) + 0.022, y01 = yRailAt(x0, z1) + 0.022;
+      const ym = Math.max(yRailAt(tx + 0.5, ty + 0.5) + 0.022, (y00 + y10 + y11 + y01) * 0.25);
+      const pc: V3 = [tx + 0.5, ym, ty + 0.5];
+      gGround.tri(pc, [x0, y01, z1], [x1, y11, z1], C.ballastTop);
+      gGround.tri(pc, [x1, y11, z1], [x1, y10, z0], C.ballastTop);
+      gGround.tri(pc, [x1, y10, z0], [x0, y00, z0], C.ballastTop);
+      gGround.tri(pc, [x0, y00, z0], [x0, y01, z1], C.ballastTop);
+    }
     for (const arm of spline.arms) {
       const fEdge = edgeF(arm.dir);
-      emitDoubleTrackAlong(ctx, arm.pts, (u) => 1 + (fEdge - 1) * u, true);
+      emitDoubleTrackAlong(ctx, arm.pts, (u) => 1 + (fEdge - 1) * u, true, true, yRailAt);
     }
     if (wantMast) portalAt(spline.arms[0].pts);
     return;
   }
 
   // Isolated rail tile fallback
-  emitDoubleTrackAlong(ctx, spline.centerline, () => 1, false);
+  emitDoubleTrackAlong(ctx, spline.centerline, () => 1, false, true, yRailAt);
   void ROAD_LIFT;
 }

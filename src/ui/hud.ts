@@ -5,7 +5,7 @@ import {
   diagnoseTileUpgrade,
 } from '../sim/civAi.ts';
 import { getCompassHeadingLabel } from '../render/isoMath.ts';
-import { canInspectRoutesOnTile, computeRouteQueryLinks } from '../render/routeQuery.ts';
+import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
 import { getCachedCitySystems, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
 import {
   BRIDGE_KIND_DEFS,
@@ -22,6 +22,7 @@ import {
   ZONE_META,
   getEffectiveRoadStyle,
   getFixedMultiTileDims,
+  getStructureDensityTier,
   getLandmarkUnlockStatus,
   getMultiTileSize,
   getUnitVeterancyRank,
@@ -35,6 +36,7 @@ import {
 } from '../sim/constants.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
 import { getDistrictForTile, DISTRICT_SPEC_DEFS } from '../sim/districts.ts';
+import { computeDesirability, isInDeclineGrace, shouldDecline } from '../sim/desirability.ts';
 import { getStandingWith } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
@@ -61,11 +63,13 @@ import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
   SERVICE_MAX_LEVEL,
   getServiceCoverage,
+  getServiceReach,
   getServiceStrength,
   getStationLoad,
   isCapacityService,
   serviceLevel,
   serviceUpgradeCost,
+  type ServiceKind,
 } from '../sim/serviceCapacity.ts';
 import {
   ArtifactTheme,
@@ -1227,7 +1231,7 @@ export class HudView {
     )
       .filter(([kind]) => kind !== 'police' || chosen.era >= 2)
       .map(([kind, icon, name]) =>
-        vital(icon, '', getServiceCoverage(state, chosen.id, kind) * 100, `${name} coverage: share of residents fully served`)
+        vital(icon, '', getServiceCoverage(state, chosen.id, kind) * 100, `${name} coverage: residents-weighted strength (homes far from a station count partly)`)
       )
       .join('');
     const sysV = econ.systems;
@@ -1620,6 +1624,40 @@ export class HudView {
         ? `<div class="insp-upgrade"><div class="insp-k">${esc(utilityNotice)}</div></div>`
         : '';
 
+    // Market desirability: why this lot grew (or did not grow) into what it is. Zoning is the ceiling, this decides.
+    const des = tile.zone !== 'none' && tile.elevation > 0 ? computeDesirability(state, tile, tile.zone) : null;
+    const romanOf = (n: number): string => (n === 3 ? 'III' : n === 2 ? 'II' : 'I');
+    const curDensityTier = tile.structure !== 'none' ? getStructureDensityTier(tile.structure) : 0;
+    const marketRowText = des
+      ? `${des.score}/100 · supports ${romanOf(des.tier)}${des.tier < tile.zoneDensity ? ` (zoned ${romanOf(tile.zoneDensity)})` : ''}`
+      : '';
+    const fmtFactor = (f: { label: string; points: number }): string =>
+      `<span class="${f.points > 0 ? 'insp-pos' : 'insp-neg'}">${f.points > 0 ? '+' : ''}${Math.round(f.points)} ${esc(f.label)}</span>`;
+    const marketHtml = des
+      ? (() => {
+          const pulls = des.factors.filter((f) => f.points >= 1).slice(0, 4);
+          const drags = des.factors.filter((f) => f.points <= -1).slice(0, 3);
+          const tierNow = curDensityTier as 1 | 2 | 3;
+          const poorSpot = curDensityTier >= 2 && !tile.historic && shouldDecline(des.score, tierNow);
+          const inGrace = isInDeclineGrace(tile, state.paceYear);
+          const declining = poorSpot && !inGrace && shouldDecline(des.score, tierNow, des.inputs.demand);
+          const heldByDemand = poorSpot && !inGrace && !declining;
+          const note = declining
+            ? '📉 The market no longer sustains a building this size here; it will slowly shrink unless conditions improve.'
+            : heldByDemand
+              ? '⚠️ A poor spot for a building this size; only strong city-wide demand keeps it occupied.'
+              : des.tier < tile.zoneDensity
+              ? `Zoned ${romanOf(tile.zoneDensity)}, but the market only supports ${romanOf(des.tier)} here: fix the drags to grow taller.`
+              : 'The market supports the zoned density here.';
+          return `<div class="insp-upgrade insp-market">
+          <div class="insp-k">🏙️ Market demand for this lot: <strong>${des.score}</strong>/100</div>
+          ${pulls.length ? `<div class="insp-upgrade-flags">${pulls.map(fmtFactor).join('')}</div>` : ''}
+          ${drags.length ? `<div class="insp-upgrade-flags">${drags.map(fmtFactor).join('')}</div>` : ''}
+          <div class="insp-k">${esc(note)}</div>
+        </div>`;
+        })()
+      : '';
+
     const ownerCiv = tile.ownerCivId !== null ? state.getCiv(tile.ownerCivId) : undefined;
     const seaportSummary =
       tile.structure === 'cargo_seaport' && ownerCiv
@@ -1844,6 +1882,14 @@ export class HudView {
     };
     if (tile.fireCoverage) serviceBadges.push(`🚒Fire${pctTag('fire')}`);
     if (tile.safetyCoverage) serviceBadges.push(`🚓Safe${pctTag('police')}`);
+    // Far access: past every station's radius, residents still reach one further away at reduced strength.
+    if (tile.ownerCivId !== null) {
+      const farIcon: Record<ServiceKind, string> = { police: '🚓', fire: '🚒', education: '🎓', health: '🏥' };
+      for (const kind of ['police', 'fire', 'education', 'health'] as const) {
+        if (getServiceReach(state, kind, tile.x, tile.y) !== 'far') continue;
+        serviceBadges.push(`${farIcon[kind]}Far ${getServiceStrength(state, kind, tile.x, tile.y)}%`);
+      }
+    }
     if (tile.sanitationCoverage) serviceBadges.push('♻️Clean');
     if ((tile.transitCoverage ?? 0) >= 20) serviceBadges.push(`🚌${tile.transitCoverage}%`);
     if ((tile.educationAccess ?? 0) >= 20) serviceBadges.push(`🎓${tile.educationAccess}%`);
@@ -1950,7 +1996,8 @@ export class HudView {
                 ? routeLinks.map((l) => `<span style="color:${l.color}">${esc(l.label)}</span>`).join(' · ')
                 : 'No connected destinations within 26 tiles yet'
             }</div>
-          </div>`
+          </div>
+          ${renderRouteViewHtml(state, tile)}`
         : '';
 
     const chosen = state.getChosenCiv();
@@ -1979,6 +2026,7 @@ export class HudView {
       ruinsInspectorRow,
       nonRoadSurgeRow,
       isBuilt ? row('Housing / Jobs', esc(housingJobsSummary)) : '',
+      des ? row('Market', esc(marketRowText)) : '',
       serviceLoadRow,
       supplyInspectorRow,
       isBuilt
@@ -2018,6 +2066,7 @@ export class HudView {
       ${curationCardHtml}
       ${surgeCardHtml}
       ${diagHtml}
+      ${marketHtml}
       ${roadHtml}
       <details class="hud-disclosure insp-details"${detailsOpen ? ' open' : ''}>
         <summary>Details</summary>

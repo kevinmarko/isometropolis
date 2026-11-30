@@ -105,14 +105,27 @@ interface HighwayArm extends Arm {
   weak: boolean;
 }
 
+/** True when orthogonal neighbour `nt` runs parallel beside `self` rather than inline along `arm`. */
+function isParallelHighwayBeside(self: Tile | undefined, nt: Tile | undefined, arm: Arm): boolean {
+  if (!self || !nt || (arm.dx !== 0 && arm.dy !== 0)) return false;
+  if (nt.structure !== 'road' || nt.roadStyle !== 'highway' || nt.isTunnel) return false;
+  const runNS = arm.dx !== 0; // arm steps E/W -> parallel highway carriageways run N/S
+  const sNS = self.roadDir === 0 || self.roadDir === 4;
+  const sEW = self.roadDir === 2 || self.roadDir === 6;
+  const nNS = nt.roadDir === 0 || nt.roadDir === 4;
+  const nEW = nt.roadDir === 2 || nt.roadDir === 6;
+  return runNS ? sNS && nNS : sEW && nEW;
+}
+
 /**
  * How neighbour `nt`, lying in direction `arm` from the overpass tile, relates to it: 'strong' (a ground expressway,
  * bridge or tunnel portal that runs into the tile), 'weak' (a ramp whose connect direction points here, or an
- * interchange: it may be joining from the side) or null (it does not connect: an elevated deck or El-Hwy pillar,
- * or a ramp leading elsewhere).
+ * interchange: it may be joining from the side) or null (it does not connect: an elevated deck, a parallel partner
+ * carriageway beside us, or a ramp leading elsewhere).
  */
-function armStrength(nt: Tile | undefined, arm: Arm): 'strong' | 'weak' | null {
+function armStrength(self: Tile | undefined, nt: Tile | undefined, arm: Arm): 'strong' | 'weak' | null {
   if (!nt) return null;
+  if (isParallelHighwayBeside(self, nt, arm)) return null;
   if (nt.structure === 'highway_interchange') return 'weak';
   const deck = nt.elevatedDeck;
   if (nt.structure === 'highway_ramp' || deck?.isRamp) {
@@ -135,7 +148,7 @@ function highwayArms(tiles: Tile[][], x: number, y: number): HighwayArm[] {
   const self = tiles[y]?.[x];
   const out: HighwayArm[] = [];
   for (const a of ORTHO) {
-    const k = armStrength(tiles[y + a.dy]?.[x + a.dx], a);
+    const k = armStrength(self, tiles[y + a.dy]?.[x + a.dx], a);
     if (k) out.push({ ...a, weak: k === 'weak' });
   }
   if (self) {
@@ -266,12 +279,58 @@ function classifySide(tiles: Tile[][], tx: number, ty: number, arm: Arm): SideKi
   return 'end';
 }
 
-/** The street or rail sides under an overpass tile: its road arms that are not part of the highway. */
+function isUnderpassConnTile(self: Tile | undefined, ct: Tile | undefined): boolean {
+  if (!ct) return false;
+  if (ct.structure === 'road' && !ct.isTunnel && !isHighwayLike(ct)) return true;
+  if (
+    ct.structure === 'pedestrian_street' ||
+    ct.structure === 'roundabout' ||
+    ct.structure === 'toll_booth' ||
+    ((ct.structure === 'bridge' || ct.structure === 'drawbridge') && !isHighwayLike(ct))
+  ) {
+    return true;
+  }
+  return Boolean(self?.hasRailCrossing && (ct.structure === 'rail_track' || ct.hasRailCrossing));
+}
+
+function hasOuterUnderpassFlank(tiles: Tile[][], self: Tile | undefined, tx: number, ty: number, arm: Arm): boolean {
+  let cx = tx + arm.dx;
+  let cy = ty + arm.dy;
+  for (let k = 0; k < 4; k++) {
+    const ct = tiles[cy]?.[cx];
+    if (!ct) return false;
+    if (isOverpassTile(ct) && isParallelHighwayBeside(self, ct, arm)) {
+      cx += arm.dx;
+      cy += arm.dy;
+      continue;
+    }
+    return isUnderpassConnTile(self, ct);
+  }
+  return false;
+}
+
+/** The street or rail sides under an overpass tile: its road arms that are not part of the highway (including across parallel multi-lane overpasses). */
 function crossRoadMask(tiles: Tile[][], tx: number, ty: number, a: Arm, b: Arm): number {
+  const self = tiles[ty]?.[tx];
   const mask = computeRoadTileTopology(tiles, tx, ty).orthoMask;
   let hwy = 0;
-  for (const arm of ORTHO) if (isHighwayLike(tiles[ty + arm.dy]?.[tx + arm.dx]) || sameArm(arm, a) || sameArm(arm, b)) hwy |= orthoBit(arm);
-  return mask & ~hwy;
+  for (const arm of ORTHO) {
+    const nt = tiles[ty + arm.dy]?.[tx + arm.dx];
+    if (isHighwayLike(nt) || sameArm(arm, a) || sameArm(arm, b)) hwy |= orthoBit(arm);
+  }
+  let out = mask & ~hwy;
+  // Multi-lane parallel expressway overpass: keep the cross-street continuous across shared interior overpass edges
+  // whenever a non-highway street (or rail) enters on one flank and exits on the opposite flank.
+  for (const arm of ORTHO) {
+    if (sameArm(arm, a) || sameArm(arm, b)) continue;
+    const nt = tiles[ty + arm.dy]?.[tx + arm.dx];
+    if (isOverpassTile(nt) && isParallelHighwayBeside(self, nt, arm)) {
+      if (hasOuterUnderpassFlank(tiles, self, tx, ty, arm) && hasOuterUnderpassFlank(tiles, self, tx, ty, oppositeArm(arm))) {
+        out |= orthoBit(arm);
+      }
+    }
+  }
+  return out;
 }
 
 /** Street or rail sides (N=1 E=2 S=4 W=8) under overpass tile (x, y), without building its deck path. 0 for a non-overpass tile. */
@@ -387,14 +446,26 @@ export function overpassLift(tiles: Tile[][], x: number, z: number, heading?: re
   return carried === 2 ? OVERPASS_LIFT : lift;
 }
 
+/** Cheap zero-allocation check: true only when (tx, ty) or one of its 8 neighbours has `hasOverpass`. */
+export function hasNearbyOverpass(tiles: Tile[][], tx: number, ty: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) {
+    const row = tiles[ty + dy];
+    if (!row) continue;
+    for (let dx = -1; dx <= 1; dx++) {
+      if (row[tx + dx]?.hasOverpass) return true;
+    }
+  }
+  return false;
+}
+
 /** Points [x, lift, z] along the deck of overpass tile (tx, ty), including the stretch it reaches into approach tiles. */
 export function overpassDeckPoints(tiles: Tile[][], tx: number, ty: number): Array<[number, number, number]> | null {
   const span = overpassSpanAt(tiles, tx, ty);
   if (!span) return null;
-  const pts: Array<[number, number]> = [];
+  const outPts: Array<[number, number, number]> = [];
   // How far the deck reaches past this tile on a side: nothing onto another overpass (it draws its own tile),
   // half a gap tile when the far side is also an overpass, else the ramp
-  const reachPts = (arm: Arm, side: SideKind): Array<[number, number]> => {
+  const reachPts = (arm: Arm, side: SideKind): Array<[number, number, number]> => {
     if (side !== 'approach') return [];
     const nx = tx + arm.dx;
     const ny = ty + arm.dy;
@@ -405,24 +476,28 @@ export function overpassDeckPoints(tiles: Tile[][], tx: number, ty: number): Arr
     const other = sameArm(ap[0], oppositeArm(arm)) ? ap[1] : ap[0];
     const gap = overpassPointsAt(tiles, nx + other.dx, ny + other.dy, oppositeArm(other));
     const reach = gap ? total * 0.5 : Math.min(OVERPASS_RAMP, total);
-    const out: Array<[number, number]> = [];
+    const ramp = Math.min(OVERPASS_RAMP, total);
+    const out: Array<[number, number, number]> = [];
     const n = Math.max(2, Math.round(reach / 0.07));
     for (let i = 1; i <= n; i++) {
       const d = (reach * i) / n;
       let k = 1;
       while (k < cum.length - 1 && cum[k] < d) k++;
       const u = (d - cum[k - 1]) / Math.max(1e-6, cum[k] - cum[k - 1]);
-      out.push([path[k - 1][0] + (path[k][0] - path[k - 1][0]) * u, path[k - 1][1] + (path[k][1] - path[k - 1][1]) * u]);
+      const px = path[k - 1][0] + (path[k][0] - path[k - 1][0]) * u;
+      const pz = path[k - 1][1] + (path[k][1] - path[k - 1][1]) * u;
+      const lift = gap ? OVERPASS_LIFT : OVERPASS_LIFT * (1 - smoothstep01(projectOnPath(path, cum, px, pz) / ramp));
+      out.push([px, lift, pz]);
     }
     return out;
   };
   const before = reachPts(span.armA, span.sideA).reverse();
   const after = reachPts(span.armB, span.sideB);
-  for (const p of before) pts.push(p);
+  for (const p of before) outPts.push(p);
   // The deck's own path, a few extra samples for the in-tile ramps
-  for (const p of span.path) pts.push(p);
-  for (const p of after) pts.push(p);
-  return pts.map(([x, z]) => [x, overpassLift(tiles, x, z), z]);
+  for (const [px, pz] of span.path) outPts.push([px, spanLift(span, px, pz), pz]);
+  for (const p of after) outPts.push(p);
+  return outPts;
 }
 
 /**

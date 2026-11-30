@@ -25,8 +25,14 @@ import {
   computeChunkSignature,
   type DirtyChunkSyncState,
 } from '../render3d/renderer3d.ts';
-import { computeRoadTileTopology, getCloverleafPaths, getRoadDeckHeightAt } from '../render3d/roads/splines.ts';
+import {
+  computeRoadTileTopology,
+  getCloverleafPaths,
+  getRoadDeckHeightAt,
+  terrainTriHeightAt,
+} from '../render3d/roads/splines.ts';
 import { buildRoadsChunk } from '../render3d/roads3d.ts';
+import { buildTerrainChunk } from '../render3d/terrain3d.ts';
 import { terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
 import {
   TRANSIT_OVERLAY_LIFT,
@@ -36,7 +42,7 @@ import { buildWaterChunk } from '../render3d/water3d.ts';
 import { esc } from '../render/followCam.ts';
 import { tickBondsForCiv } from '../sim/finance.ts';
 import { canStampElevatedDeckTile } from '../sim/highwayBuild.ts';
-import { MAP_SIZE, type Tile, type TransitLine, type UnitAgent } from '../types.ts';
+import { MAP_SIZE, type RoadStyle, type Tile, type TransitLine, type UnitAgent } from '../types.ts';
 import { createIsolatedWorld, stepTicks } from './support/e2eWave4Harness.ts';
 
 function makeTiles(elev: 0 | 1 | 2 | 3 | 4 = 1): Tile[][] {
@@ -849,5 +855,190 @@ describe('codebase review fixes — engine, undo, economy, warfare & UI security
     expect(escaped).toContain('&quot;');
     expect(escaped).toContain('&#39;');
     expect(escaped).toContain('&amp;');
+  });
+});
+
+describe('road slope/crease conformance, parallel carriageways, and halo signatures', () => {
+  it('keeps every surface road style, 90° bend, and diagonal street >= terrainTriHeightAt + ROAD_LIFT across slopes and convex diagonal creases', () => {
+    const roadStyles: RoadStyle[] = [
+      'dirt',
+      'cobble',
+      'street',
+      'one_way',
+      'tree_avenue',
+      'bike_green',
+      'bus_tram',
+      'avenue_4lane',
+      'highway',
+    ];
+    const baryWeights: ReadonlyArray<[number, number, number]> = [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+      [1 / 3, 1 / 3, 1 / 3],
+      [0.5, 0.5, 0],
+      [0.5, 0, 0.5],
+      [0, 0.5, 0.5],
+      [0.6, 0.2, 0.2],
+      [0.2, 0.6, 0.2],
+      [0.2, 0.2, 0.6],
+    ];
+
+    for (const style of roadStyles) {
+      const tiles = makeTiles(1);
+      // Cross-slope NS road at x = 36 (West neighbor pad at elev 2, East at elev 1)
+      for (let y = 34; y <= 38; y++) {
+        tiles[y][35].elevation = 2;
+        tiles[y][35].structure = 'house';
+        tiles[y][36].structure = 'road';
+        tiles[y][36].roadStyle = style;
+        tiles[y][36].level = 2;
+        if (style === 'one_way') tiles[y][36].roadDir = 4;
+        if (style === 'bus_tram') tiles[y][36].tramRouteMask = 5;
+      }
+      // Convex diagonal-crease road at (40, 36): NW (39,35) and SE (41,37) are elev-2 pads -> h00 = h11 > h10 = h01
+      tiles[35][39].elevation = 2;
+      tiles[35][39].structure = 'house';
+      tiles[37][41].elevation = 2;
+      tiles[37][41].structure = 'house';
+      for (let y = 35; y <= 37; y++) {
+        tiles[y][40].structure = 'road';
+        tiles[y][40].roadStyle = style;
+        tiles[y][40].level = 2;
+        if (style === 'one_way') tiles[y][40].roadDir = 4;
+      }
+      // 90° sloped bend at (44, 36) connecting N (44, 35) and E (45, 36) next to an elev-2 pad at (43, 37)
+      tiles[37][43].elevation = 2;
+      tiles[37][43].structure = 'house';
+      tiles[35][44].structure = 'road';
+      tiles[35][44].roadStyle = style;
+      tiles[36][44].structure = 'road';
+      tiles[36][44].roadStyle = style;
+      tiles[36][45].structure = 'road';
+      tiles[36][45].roadStyle = style;
+
+      const mesh = new TerrainMeshCache();
+      mesh.rebuildIfNeeded(tiles, 1);
+      const ctx = makeCtx(tiles, mesh, 2, 2); // chunk (2,2) covers [32..47] x [32..47]
+      buildRoadsChunk(ctx);
+
+      const pos = ctx.batches.ground.pos;
+      expect(pos.length, `${style} ground vertices emitted`).toBeGreaterThan(0);
+      for (let i = 0; i < pos.length; i += 9) {
+        const ax = pos[i], ay = pos[i + 1], az = pos[i + 2];
+        const bx = pos[i + 3], by = pos[i + 4], bz = pos[i + 5];
+        const cx = pos[i + 6], cy = pos[i + 7], cz = pos[i + 8];
+        for (const [wa, wb, wc] of baryWeights) {
+          const px = ax * wa + bx * wb + cx * wc;
+          const py = ay * wa + by * wb + cy * wc;
+          const pz = az * wa + bz * wb + cz * wc;
+          const terrY = terrainTriHeightAt(mesh, tiles, px, pz);
+          expect(
+            py,
+            `${style} road ground tri sank below terrain at (${px.toFixed(3)}, ${pz.toFixed(3)})`
+          ).toBeGreaterThanOrEqual(terrY + ROAD_LIFT - 1e-4);
+        }
+      }
+    }
+  });
+
+  it('paves urban road and roundabout terrain foundations in stone while preserving natural grass on dirt, bikeways, and mountain tunnel bores', () => {
+    const tiles = makeTiles(1);
+    tiles[34][34].structure = 'road';
+    tiles[34][34].roadStyle = 'street';
+    tiles[34][36].structure = 'roundabout';
+    tiles[34][38].structure = 'road';
+    tiles[34][38].roadStyle = 'dirt';
+    tiles[34][40].structure = 'road';
+    tiles[34][40].roadStyle = 'highway';
+    tiles[34][40].isTunnel = true;
+    tiles[34][40].tunnelTube = { kind: 'road', axis: 'EW', isPortal: false, groupId: 1, ownerCivId: 1 };
+
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(tiles, 1);
+    const ctx = makeCtx(tiles, mesh, 2, 2);
+    buildTerrainChunk(ctx);
+
+    const sampleTileColor = (tx: number, ty: number): [number, number, number] => {
+      const { pos, col } = ctx.batches.ground;
+      for (let i = 0; i < pos.length; i += 9) {
+        const mx = (pos[i] + pos[i + 3] + pos[i + 6]) / 3;
+        const mz = (pos[i + 2] + pos[i + 5] + pos[i + 8]) / 3;
+        if (Math.floor(mx) === tx && Math.floor(mz) === ty) {
+          return [col[i], col[i + 1], col[i + 2]];
+        }
+      }
+      throw new Error(`No terrain triangle found for (${tx}, ${ty})`);
+    };
+
+    const [sr, sg] = sampleTileColor(34, 34); // street -> stone paving (neutral grey-tan, not green)
+    expect(Math.abs(sg - sr)).toBeLessThan(0.05);
+    const [rr, rg] = sampleTileColor(36, 34); // roundabout -> stone paving
+    expect(Math.abs(rg - rr)).toBeLessThan(0.05);
+    const [dr, dg] = sampleTileColor(38, 34); // dirt road -> natural grass
+    expect(dg - dr).toBeGreaterThan(0.06);
+    const [tr, tg] = sampleTileColor(40, 34); // mountain tunnel interior -> natural grass
+    expect(tg - tr).toBeGreaterThan(0.06);
+  });
+
+  it('decouples side-by-side parallel multi-lane carriageways mid-block while connecting them at cross-streets', () => {
+    const tiles = makeTiles(1);
+    for (let y = 34; y <= 42; y++) {
+      tiles[y][40].structure = 'road';
+      tiles[y][40].roadStyle = 'avenue_4lane';
+      tiles[y][40].roadDir = 0; // Northbound
+      tiles[y][41].structure = 'road';
+      tiles[y][41].roadStyle = 'avenue_4lane';
+      tiles[y][41].roadDir = 4; // Southbound
+    }
+    // Mid-block tiles (y = 36) stay pure straight NS (orthoMask === 5), preserving center medians and forward dashes
+    const midW = computeRoadTileTopology(tiles, 40, 36);
+    const midE = computeRoadTileTopology(tiles, 41, 36);
+    expect(midW.orthoMask).toBe(5);
+    expect(midE.orthoMask).toBe(5);
+    expect(midW.isStraightNS).toBe(true);
+    expect(midE.isStraightNS).toBe(true);
+
+    // Add an EW cross-street at y = 38 outside both flanks (x = 39 and x = 42): both carriageways open laterally!
+    tiles[38][39].structure = 'road';
+    tiles[38][39].roadStyle = 'street';
+    tiles[38][42].structure = 'road';
+    tiles[38][42].roadStyle = 'street';
+    const crossW = computeRoadTileTopology(tiles, 40, 38);
+    const crossE = computeRoadTileTopology(tiles, 41, 38);
+    expect(crossW.orthoMask).toBe(15);
+    expect(crossE.orthoMask).toBe(15);
+  });
+
+  it('invalidates computeChunkSignature for 3-tile cross-chunk terrain/pad edits and straddling highway_interchange approaches', () => {
+    // 1. 3-tile terrain elevation & pad edit outside chunk (2, 2) [32..47]: tile (29, 40) is 3 tiles West of x0 = 32
+    const tiles = makeTiles(1);
+    const sigBase = computeChunkSignature(tiles, 2, 2);
+    tiles[40][29].elevation = 3;
+    const sigElev = computeChunkSignature(tiles, 2, 2);
+    expect(sigElev).not.toBe(sigBase);
+
+    tiles[40][29].elevation = 1;
+    expect(computeChunkSignature(tiles, 2, 2)).toBe(sigBase);
+    tiles[40][29].structure = 'house'; // pad flag flips 0 -> 1
+    expect(computeChunkSignature(tiles, 2, 2)).not.toBe(sigBase);
+
+    // 2. Straddling 4x4 highway_interchange at origin (30, 38) spanning x = 30..33 across chunk (1,2) and chunk (2,2)
+    const hwyTiles = makeTiles(1);
+    for (let dy = 0; dy < 4; dy++) {
+      for (let dx = 0; dx < 4; dx++) {
+        const cell = hwyTiles[38 + dy][30 + dx];
+        cell.structure = 'highway_interchange';
+        cell.multiTileOrigin = { x: 30, y: 38 };
+        cell.multiTileSize = { w: 4, h: 4 };
+      }
+    }
+    const sigBeforeApproach = computeChunkSignature(hwyTiles, 2, 2);
+    // Edit approach road at x = 28 (2 tiles West of interchange origin 30, 4 tiles West of chunk (2,2) x0 = 32!)
+    hwyTiles[39][28].structure = 'road';
+    hwyTiles[39][28].roadStyle = 'highway_elevated';
+    hwyTiles[39][28].elevatedDeck = { kind: 'highway', roadDir: 2 };
+    const sigAfterApproach = computeChunkSignature(hwyTiles, 2, 2);
+    expect(sigAfterApproach).not.toBe(sigBeforeApproach);
   });
 });

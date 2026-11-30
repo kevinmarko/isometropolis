@@ -2,7 +2,8 @@
  * Vitest setup: two projects so the quick subset can run on its own.
  *
  *   npm test           -> both projects (the full suite, unchanged coverage)
- *   npm run test:fast  -> only `fast` (everything except HEAVY_TESTS), target < ~25 s
+ *   npm run test:fast  -> only `fast` (everything except HEAVY_TESTS), ~90 s on 4 cores (2026-11-29;
+ *                        ~40 s of that is module loading). Keep files that take >= ~8 s in HEAVY_TESTS
  *
  * A test file is "heavy" when it builds whole worlds, runs long simulations or meshes the full map. New test files
  * land in `fast` automatically; if one takes more than a few seconds, add it to HEAVY_TESTS.
@@ -64,6 +65,36 @@ export const HEAVY_TESTS = [
   'src/__tests__/wave3Balance.showcase.test.ts', // 60 showcase ticks: blight stays low, plague contagion stays contained (PR #29)
   'src/__tests__/calendarDefault.showcase.test.ts', // 200 showcase ticks + 680 new-world ticks on the production calendar defaults
   'src/__tests__/paceYearConstruction.test.ts', // 2x 192-tick new-world sims: construction speed on a 12- vs 96-tick pace year
+  // moved from fast on 2026-11-29: each took >= 8 s (summed per-test time, 4 cores) and made test:fast ~4 min
+  'src/__tests__/calendarPacing.test.ts', // ~58 s
+  'src/__tests__/e2e_wave4_tier5_adversarial.test.ts', // ~39 s
+  'src/__tests__/e2e_wave4_tier3.test.ts', // ~29 s
+  'src/__tests__/roadBugs_uiAndAi.test.ts', // ~29 s
+  'src/__tests__/e2e_wave4_tier2.test.ts', // ~28 s
+  'src/__tests__/tourismArchaeology.test.ts', // ~28 s
+  'src/__tests__/e2e_wave4_tier1.test.ts', // ~22 s
+  'src/__tests__/e2e_wave4_tier4.test.ts', // ~22 s
+  'src/__tests__/pr8Review.test.ts', // ~17 s
+  'src/__tests__/highwayJunctions.test.ts', // ~17 s
+  'src/__tests__/roadBugs_removal.test.ts', // ~17 s
+  'src/__tests__/elRailRamps.test.ts', // ~16 s
+  'src/__tests__/roadPlanner.test.ts', // ~13 s
+  'src/__tests__/gridCrises.test.ts', // ~12 s
+  'src/__tests__/civicLandmarksHighways.test.ts', // ~12 s
+  'src/__tests__/r2_people_miracles_render.test.ts', // ~12 s
+  'src/__tests__/renderDirtyList.test.ts', // ~11 s
+  'src/__tests__/tramAlignment.test.ts', // ~11 s
+  'src/__tests__/bridgeDemolish.test.ts', // ~11 s
+  'src/__tests__/roadHierarchy.test.ts', // ~10 s
+  'src/__tests__/roadBugs_planner_apply.test.ts', // ~10 s
+  'src/__tests__/workforceDemographics.test.ts', // ~10 s
+  'src/__tests__/highwayRampAlign.test.ts', // ~10 s
+  'src/__tests__/tunnelDemolish.test.ts', // ~9 s
+  'src/__tests__/factionsCouncil.test.ts', // ~9 s
+  'src/__tests__/wave4UiIntegration.test.ts', // ~9 s
+  'src/__tests__/transitSplineCache.test.ts', // ~9 s
+  'src/__tests__/streamChunkInvalidation.test.ts', // ~8 s
+  'src/__tests__/editUndo.test.ts', // ~8 s
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

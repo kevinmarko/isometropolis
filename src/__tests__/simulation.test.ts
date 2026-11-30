@@ -1129,6 +1129,19 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(autoRoads.length).toBeGreaterThanOrEqual(5);
     expect(resLots.length).toBeGreaterThanOrEqual(16);
 
+    // Towers only rise where the market supports them (src/sim/desirability.ts): put jobs, police and a hospital
+    // just south of the block.
+    const civic: StructureType[] = ['office_tower', 'office_tower', 'office_tower', 'office_tower', 'police_station', 'hospital'];
+    civic.forEach((st, i) => {
+      const t = world.tiles[by + 7][bx + i];
+      t.elevation = 1;
+      t.terrain = 'grass';
+      t.structure = st;
+      t.buildProgress = 100;
+      t.level = 1;
+      t.ownerCivId = solaris.id;
+    });
+
     // Run ticks so zoned lots develop & promote into multiple SimCity 3000 parcels (no 4x4 slab; 3x3 complexes stay spaced out)
     for (let i = 0; i < 16; i++) {
       world.stepWorldTick();
@@ -1704,6 +1717,8 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
     world.tiles[by - 1][bx + 5].buildProgress = 100;
     world.applyToolToTiles('civ_metro', [{ x: bx + 10, y: by - 1 }]);
     world.tiles[by - 1][bx + 10].buildProgress = 100;
+    // Unconnected stations no longer form a pathless "ghost" metro line: lay the tunnel between the two stations.
+    for (let x = bx + 5; x <= bx + 10; x++) world.tiles[by - 1][x].subwayTunnel = true;
 
     evaluateCitySystems(world);
     expect(streetTile.transitCoverage ?? 0).toBeGreaterThan(30);
@@ -1826,6 +1841,14 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
     ] as const) {
       world.applyToolToTiles(tool, [{ x: bx + dx, y: by - 1 }]);
       world.tiles[by - 1][bx + dx].buildProgress = 100;
+    }
+
+    // Offices need customers and staff within reach (src/sim/desirability.ts), so give the campus a housed block.
+    for (let x = bx - 2; x <= bx + 10; x++) {
+      const h = world.tiles[by + 3][x];
+      h.structure = 'apartment';
+      h.buildProgress = 100;
+      h.level = 1;
     }
 
     evaluateCitySystems(world);
@@ -2739,6 +2762,18 @@ describe('Multi-Tile 1x1, Long (2x1 / 1x3), 2x2 & 3x3 Buildings', () => {
         t.ownerCivId = solaris.id;
         padCoords.push({ x, y });
       }
+    }
+    // Dense housing only goes up where the market supports it (src/sim/desirability.ts): jobs, police and a
+    // hospital within reach, not just pipes and power.
+    const civicRow: [number, StructureType][] = [
+      [zx - 1, 'office_tower'], [zx, 'office_tower'], [zx + 1, 'office_tower'], [zx + 2, 'office_tower'],
+      [zx + 3, 'office_tower'], [zx + 5, 'police_station'], [zx + 6, 'hospital'],
+    ];
+    for (const [x, st] of civicRow) {
+      const t = world.tiles[zy + 5][x];
+      t.structure = st;
+      t.buildProgress = 100;
+      t.level = 1;
     }
 
     for (let i = 0; i < 18; i++) {
@@ -4369,6 +4404,9 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
     world.tiles[by - 1][bx + 3].buildProgress = 100;
     world.tiles[by][bx + 14].hasSubwayStation = true;
     world.tiles[by][bx + 14].subwayTunnel = true;
+    // The two metro stations must really be tunnel-connected to form a metro line (unconnected stations no longer
+    // create a pathless "ghost" metro line), so lay the tunnel between them.
+    for (let x = bx + 3; x <= bx + 14; x++) world.tiles[by - 1][x].subwayTunnel = true;
 
     evaluateCitySystems(world);
 

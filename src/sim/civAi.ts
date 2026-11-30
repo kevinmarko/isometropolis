@@ -77,6 +77,13 @@ import {
   maybeDiscoverTunnelArtifact,
 } from './tourism.ts';
 import {
+  computeDesirability,
+  isInDeclineGrace,
+  noteCivDemand,
+  shouldDecline,
+  type Desirability,
+} from './desirability.ts';
+import {
   Civilization,
   EraId,
   MAP_SIZE,
@@ -474,38 +481,62 @@ function highestSupportedTier(
   return 1;
 }
 
+/** One roll over `[structure, weight]` pairs; non-positive weights never win. */
+function weightedPick(roll: number, options: ReadonlyArray<readonly [StructureType, number]>): StructureType {
+  let total = 0;
+  for (const [, w] of options) if (w > 0) total += w;
+  let r = roll * total;
+  for (const [st, w] of options) {
+    if (w <= 0) continue;
+    r -= w;
+    if (r < 0) return st;
+  }
+  return options[options.length - 1][0];
+}
+
+/**
+ * Which building a zoned lot gets at `tier`. The pool per (zone, tier) is fixed (see isArchetypeValidForZoneTier);
+ * the odds come from the lot's desirability inputs: clean valuable scenic land grows villas, customers grow markets
+ * and department stores, transit and an educated workforce grow offices, freight access grows warehouses and
+ * factories. District specializations and terrain resources still override.
+ */
 function pickArchetypeForZone(
   ctx: WorldContext,
   t: Tile,
   zone: Exclude<ZoneCategory, 'none'>,
-  tier: ZoneDensity
+  tier: ZoneDensity,
+  desOpt?: Desirability
 ): StructureType {
   const civ = ctx.getCiv(t.ownerCivId);
   const era = civ?.era ?? 1;
   const district = getDistrictForTile(ctx, t);
   const spec = district?.specialization ?? 'general';
   const roll = ctx.rng();
+  const i = (desOpt && desOpt.zone === zone ? desOpt : computeDesirability(ctx, t, zone)).inputs;
+  const lv = i.landValue;
 
   if (zone === 'residential') {
     if (tier === 3) return 'apartment';
-    const primeLand = (t.landValue ?? 40) >= 58;
-    const scenic = primeLand || hasWaterNearby(ctx, t.x, t.y, 4) || hasForestNearby(ctx, t.x, t.y, 2);
-    if (tier === 1) {
-      return (primeLand || scenic) && roll < 0.22 ? 'villa' : 'house';
-    }
-    if (tier === 2) {
-      return roll < (primeLand || scenic ? 0.42 : 0.2) ? 'villa' : 'townhouse';
-    }
-    return 'apartment';
+    const scenic = hasWaterNearby(ctx, t.x, t.y, 4) || hasForestNearby(ctx, t.x, t.y, 2);
+    // Villas follow the money and the view, and shun smoke and noise.
+    const appeal = (lv - 50) / 50 + (scenic ? 0.25 : 0) - i.pollution / 80 - i.noise / 200;
+    const villaP =
+      tier === 1 ? clamp(appeal * 0.45, 0, 0.45) : clamp(0.12 + appeal * 0.5, 0.05, 0.6);
+    return roll < villaP ? 'villa' : tier === 1 ? 'house' : 'townhouse';
   }
 
   // Clean High-Tech Office promotion for educated Era II+ cities or tech_office districts
   const educatedCity =
     Boolean(civ && civ.era >= 2) &&
     (civ!.educationLevel ?? 25) >= 58 &&
-    (t.landValue ?? 40) >= 55 &&
+    lv >= 55 &&
     Boolean(t.powered);
   const techDistrict = Boolean(civ && civ.era >= 2) && spec === 'tech_office';
+  const cust = i.customerAccess / 100;
+  const transit = i.transit / 100;
+  const freight = i.freightAccess / 100;
+  const workers = i.workerAccess / 100;
+  const prime = Math.max(0, lv - 50) / 40;
 
   if (zone === 'commercial') {
     if (spec === 'tourism_leisure') {
@@ -513,27 +544,39 @@ function pickArchetypeForZone(
       if (tier === 2) return roll < 0.58 ? 'tavern' : roll < 0.85 ? 'market' : 'emporium';
       return roll < 0.72 ? 'emporium' : 'tavern';
     }
+    const nightlife = civ?.ordinances?.night_markets ? 0.4 : 0;
     if (tier === 1) {
-      return roll < 0.52 ? 'tavern' : 'market';
+      // Taverns live on passing trade, markets on the households around them.
+      return weightedPick(roll, [
+        ['tavern', 0.7 + transit * 0.8 + nightlife],
+        ['market', 0.7 + cust * 0.8],
+      ]);
     }
     if (tier === 2) {
       if (techDistrict && roll < 0.6) return 'office_tower';
-      if (roll < 0.34) return 'tavern';
-      if (roll < 0.64) return 'market';
-      if (roll < 0.86 || era < 2) return 'bank';
-      return 'emporium';
+      const r2 = techDistrict ? (roll - 0.6) / 0.4 : roll;
+      return weightedPick(r2, [
+        ['tavern', 0.6 + transit * 0.5 + nightlife],
+        ['market', 0.6 + cust * 0.6],
+        ['bank', 0.45 + prime * 0.6],
+        ['emporium', era >= 2 ? 0.15 + cust * 0.3 + prime * 0.2 : 0],
+      ]);
     }
-    // Tier 3 Commercial: mix downtown offices, department-store/shop-row emporiums, and grand banks
+    // Tier 3 Commercial: downtown offices, department-store/shop-row emporiums, and grand banks
     if (techDistrict) {
       return roll < 0.82 ? 'office_tower' : 'emporium';
     }
     if (educatedCity) {
-      if (roll < 0.68) return 'office_tower';
-      if (roll < 0.9) return 'emporium';
-      return 'bank';
+      return weightedPick(roll, [
+        ['office_tower', 1.1 + transit * 0.8 + (i.education / 100) * 0.6],
+        ['emporium', 0.35 + cust * 0.6],
+        ['bank', 0.12 + prime * 0.3],
+      ]);
     }
-    if (era >= 2 && roll < 0.16) return 'bank';
-    return 'emporium';
+    return weightedPick(roll, [
+      ['emporium', 1],
+      ['bank', era >= 2 ? 0.08 + prime * 0.25 : 0],
+    ]);
   }
 
   // Industrial zone
@@ -554,22 +597,30 @@ function pickArchetypeForZone(
   if (tier === 1) {
     if (t.terrain === 'forest' || t.resourceNode === 'timber') return 'lumber_camp';
     if (t.terrain === 'hill' || t.resourceNode === 'stone' || t.resourceNode === 'gold_ore') return 'mine';
-    if ((t.terrain === 'fertile' || t.fertility >= 62 || era === 1) && roll < 0.24) return 'farm';
-    if (roll < 0.42) return 'forge';
-    return 'workshop';
+    const fertile = t.terrain === 'fertile' || t.fertility >= 62 || era === 1;
+    return weightedPick(roll, [
+      ['farm', fertile ? 0.18 + t.fertility / 400 : 0],
+      ['forge', 0.15 + freight * 0.15],
+      ['workshop', 0.5 + workers * 0.2],
+    ]);
   }
   if (tier === 2) {
-    // Keep warehouses as a modest logistics minority (~15%) instead of turning industrial blocks into seas of sheds
-    if (roll < 0.44) return 'workshop';
-    if (roll < 0.68) return 'forge';
-    if (era >= 2 && roll < 0.86) return 'factory';
-    return 'warehouse';
+    // Warehouses stay a logistics minority, but cluster where the freight is.
+    return weightedPick(roll, [
+      ['workshop', 0.4 + workers * 0.15],
+      ['forge', 0.24],
+      ['factory', era >= 2 ? 0.1 + freight * 0.12 + workers * 0.1 : 0],
+      ['warehouse', 0.06 + freight * 0.14],
+    ]);
   }
-  // Tier 3 Industrial: varied mills, foundries, daylight/Deco/clean factories & steelworks, with occasional warehouses
-  if (educatedCity && (t.landValue ?? 40) >= 68 && roll < 0.22) return 'office_tower';
-  if (roll < 0.68) return 'factory';
-  if (roll < 0.87) return 'forge';
-  return 'warehouse';
+  // Tier 3 Industrial: mills, foundries, clean factories & steelworks, warehouses at the freight hubs
+  if (educatedCity && lv >= 68 && roll < 0.22) return 'office_tower';
+  const r3 = ctx.rng();
+  return weightedPick(r3, [
+    ['factory', 0.55 + workers * 0.2],
+    ['forge', 0.19],
+    ['warehouse', 0.06 + freight * 0.12],
+  ]);
 }
 
 /**
@@ -865,6 +916,8 @@ function processZonesForCiv(
   const visitedComp = ZONE_VISITED_BUF;
 
   const isHabitBlockTile = (t: Tile): boolean => isHabitBlockTileForCiv(t, civ.id);
+  // The inspector reads the demand this pass used (see desirability.ts).
+  noteCivDemand(ctx, civ.id, demand);
 
   const zonedTiles: Tile[] = zonedTilesOpt ?? [];
 
@@ -1022,8 +1075,22 @@ function processZonesForCiv(
     };
   };
 
-  const emptyCandidates: { tile: Tile; score: number; targetTier: ZoneDensity }[] = [];
-  const upgradeCandidates: { tile: Tile; score: number; targetTier: ZoneDensity; split?: boolean }[] = [];
+  const emptyCandidates: { tile: Tile; score: number; targetTier: ZoneDensity; des: Desirability }[] = [];
+  const upgradeCandidates: {
+    tile: Tile;
+    score: number;
+    targetTier: ZoneDensity;
+    split?: boolean;
+    des?: Desirability;
+  }[] = [];
+  // Built lots the market no longer sustains at their tier (see desirability.ts shouldDecline).
+  const declineCandidates: { tile: Tile; des: Desirability; curTier: ZoneDensity }[] = [];
+  /**
+   * Zoning is a ceiling, desirability decides: the tallest tier utilities allow (and the painted density permits),
+   * capped by the tier the market supports on this lot.
+   */
+  const marketTier = (supported: ZoneDensity, des: Desirability): ZoneDensity =>
+    (des.tier < supported ? des.tier : supported) as ZoneDensity;
   // Merged parcels are evaluated once per tick from their origin tile (zonedTiles may also hold
   // non-primary members whose zone/tier no longer matches the origin, see parcelMemberMismatchesOrigin).
   const seenParcels = new Set<number>();
@@ -1046,14 +1113,15 @@ function processZonesForCiv(
           origin.buildProgress >= 100
         ) {
           // Partially rezoned / re-tiered parcel: split it to 1x1s first (handled ahead of regular upgrades).
+          const splitDes = origin.zone === 'none' ? undefined : computeDesirability(ctx, origin, origin.zone, demand);
           upgradeCandidates.push({
             tile: origin,
             score: 1e9,
-            targetTier:
-              origin.zone === 'none'
-                ? origin.zoneDensity
-                : highestSupportedTier(ctx, civ, ox, oy, origin.zoneDensity, getShare(ox, oy)),
+            targetTier: splitDes
+              ? marketTier(highestSupportedTier(ctx, civ, ox, oy, origin.zoneDensity, getShare(ox, oy)), splitDes)
+              : origin.zoneDensity,
             split: true,
+            des: splitDes,
           });
           continue;
         }
@@ -1063,7 +1131,8 @@ function processZonesForCiv(
       const y = t.y;
 
       const share = getShare(x, y);
-      const targetTier = highestSupportedTier(ctx, civ, x, y, t.zoneDensity, share);
+      const des = computeDesirability(ctx, t, t.zone, demand);
+      const targetTier = marketTier(highestSupportedTier(ctx, civ, x, y, t.zoneDensity, share), des);
       const zoneDemand = demand[t.zone];
       const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
       const touchesRoad = hasRoadNearby(ctx, x, y, 1);
@@ -1073,12 +1142,8 @@ function processZonesForCiv(
         share.road ||
         touchesRoad ||
         hasRoadNearby(ctx, x, y, 4);
-      const lvScore =
-        t.zone === 'residential'
-          ? ((t.landValue ?? 40) - 40) * 0.22 - (t.pollution ?? 0) * 0.25
-          : t.zone === 'commercial'
-            ? ((t.landValue ?? 40) - 40) * 0.14
-            : 0;
+      // The most desirable lots fill first (replaces the old land-value/pollution-only nudge).
+      const lvScore = (des.score - 45) * 0.3;
       const roadScore = touchesRoad ? 22 : hasRoadNearby(ctx, x, y, 2) ? 12 : blockConnected ? 10 : 0;
       const waterOk = Boolean(t.watered) || share.water || hasWaterNearby(ctx, x, y, 4);
       const infraScore =
@@ -1097,6 +1162,7 @@ function processZonesForCiv(
             tile: t,
             score: zoneDemand + infraScore + ctx.rng() * 8,
             targetTier,
+            des,
           });
         }
       } else if (canRedevelopTile(ctx, t) && REDEVELOPABLE_RCI.has(t.structure) && t.buildProgress >= 100) {
@@ -1110,7 +1176,15 @@ function processZonesForCiv(
             tile: t,
             score: zoneDemand + infraScore + (curCat !== t.zone ? 25 : 0) + ctx.rng() * 6,
             targetTier,
+            des,
           });
+        } else if (
+          curCat === t.zone &&
+          !t.historic &&
+          !isInDeclineGrace(t, ctx.paceYear) &&
+          shouldDecline(des.score, curTier as ZoneDensity, des.inputs.demand)
+        ) {
+          declineCandidates.push({ tile: t, des, curTier: curTier as ZoneDensity });
         }
       }
   }
@@ -1129,7 +1203,7 @@ function processZonesForCiv(
     const t = item.tile;
     if (t.zone === 'none' || (t.structure !== 'none' && t.structure !== 'ruins') || isMultiTile(t)) continue;
     const effectiveTier: ZoneDensity = item.targetTier;
-    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier);
+    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des);
     const def = STRUCTURE_DEFS[nextStruct];
 
     let chosenW = 1;
@@ -1283,7 +1357,7 @@ function processZonesForCiv(
     }
     if (t.zone === 'none') continue;
 
-    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier);
+    const nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des);
     if ((mw > 1 || mh > 1) && !canMergeMultiTileBuilding(nextStruct)) {
       for (let dy = 0; dy < mh; dy++) {
         for (let dx = 0; dx < mw; dx++) {
@@ -1422,6 +1496,73 @@ function processZonesForCiv(
     });
     upgraded++;
   }
+
+  // Market decline: a building far below what its lot can sustain steps down one tier. Slow on purpose (a small
+  // chance, one building per civ per tick, the hysteresis margin in shouldDecline), so a neighbourhood that loses its
+  // jobs, services or clean air fades over years instead of collapsing in one tick, and recovers when fixed.
+  // One roll per civ per tick (not per candidate: a city with many struggling lots, or one multi-tile building whose
+  // every footprint cell is a candidate, must not decline faster), then the worst-off building that may be touched.
+  if (declineCandidates.length > 0 && ctx.rng() < MARKET_DECLINE_CHANCE) {
+    declineCandidates.sort((a, b) => a.des.score - b.des.score);
+    for (const item of declineCandidates) {
+      if (declineBuilding(ctx, civ, item.tile, item.curTier, item.des)) break;
+    }
+  }
+}
+
+/** Per-tick chance that the worst-off declining building in a civ actually steps down. */
+export const MARKET_DECLINE_CHANCE = 0.08;
+
+/** Replaces a building with a one-tier-smaller one of the same zone. Returns false when it may not be touched. */
+function declineBuilding(
+  ctx: WorldContext,
+  civ: Civilization,
+  t: Tile,
+  curTier: ZoneDensity,
+  des: Desirability
+): boolean {
+  if (t.zone === 'none' || curTier <= 1 || t.historic) return false;
+  const ox = t.multiTileOrigin?.x ?? t.x;
+  const oy = t.multiTileOrigin?.y ?? t.y;
+  const { w: mw, h: mh } = getMultiTileSize(t);
+  for (let dy = 0; dy < mh; dy++) {
+    for (let dx = 0; dx < mw; dx++) {
+      const cell = ctx.tiles[oy + dy]?.[ox + dx];
+      if (!cell || cell.ownerCivId !== civ.id || !canRedevelopTile(ctx, cell) || cell.onFire > 0 || cell.plagueTimer > 0) {
+        return false;
+      }
+    }
+  }
+  const lowerTier = (curTier - 1) as ZoneDensity;
+  const nextStruct = pickArchetypeForZone(ctx, t, t.zone, lowerTier, des);
+  if (nextStruct === t.structure) return false;
+  const nextMaxHp = Math.round(STRUCTURE_DEFS[nextStruct].maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35));
+  const year = Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1;
+  // The old footprint breaks up into 1x1 lots of the smaller building; later ticks may merge them again.
+  for (let dy = 0; dy < mh; dy++) {
+    for (let dx = 0; dx < mw; dx++) {
+      const cell = ctx.tiles[oy + dy]?.[ox + dx];
+      if (!cell) continue;
+      cell.structure = nextStruct;
+      cell.level = 1;
+      cell.maxHp = nextMaxHp;
+      cell.hp = nextMaxHp;
+      cell.buildProgress = 100;
+      cell.builtYear = year;
+      cell.multiTileOrigin = null;
+      cell.multiTileSize = null;
+      ctx.markTileDirty?.(ox + dx, oy + dy);
+    }
+  }
+  ctx.spawnEffect({
+    type: 'spark',
+    x: ox + mw * 0.5,
+    y: oy + mh * 0.5,
+    timer: 0.55,
+    maxTimer: 0.55,
+    color: '#f97316',
+  });
+  return true;
 }
 
 export function recalculateTerritories(ctx: WorldContext): void {
@@ -4413,9 +4554,10 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           dealCrimeByCiv.set(civ.id, dealCrime);
         }
         const cg = (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime;
-        if (t.safetyCoverage) {
-          // Service capacity: an overloaded station only partly holds crime down. q = 1 is the old covered rate.
-          const q = getServiceStrength(ctx, 'police', x, y) / 100;
+        // Service capacity: an overloaded station only partly holds crime down, and so does one far away (far
+        // strength, serviceCapacity.ts). q = 1 is the old covered rate, q = 0 (no police at all) the old uncovered one.
+        const q = getServiceStrength(ctx, 'police', x, y) / 100;
+        if (q > 0) {
           const covered = -10 + Math.max(0, dealCrime - 2);
           const delta = q >= 1 ? covered : Math.round(covered * q + cg * (1 - q));
           t.crimeRisk = clamp((t.crimeRisk ?? 0) + delta, 0, 100);
