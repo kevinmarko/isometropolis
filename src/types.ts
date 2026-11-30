@@ -32,6 +32,12 @@ export type ZoneDensity = 1 | 2 | 3;
 export type CardinalDir8 = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7; // N, NE, E, SE, S, SW, W, NW
 export type ViewLayerMode = 'surface' | 'underground';
 
+/**
+ * Look and small effect variant of a `park` tile (plazas-and-parks, 2026-11-30). Undefined = 'classic', the
+ * original Civic Park, so old saves and parks built without a choice are unchanged. See PARK_STYLE_DEFS.
+ */
+export type ParkStyle = 'classic' | 'garden' | 'town_square' | 'playground' | 'sports' | 'market_square';
+
 export type RoadStyle =
   | 'street'
   | 'dirt'
@@ -478,6 +484,8 @@ export interface Tile {
   lavaAge: number;
   variant: number;
   roadStyle?: RoadStyle;
+  /** Park tiles only: the chosen style (undefined = 'classic'). */
+  parkStyle?: ParkStyle;
   subwayTunnel?: boolean;
   hasSubwayStation?: boolean;
   waterPipe?: boolean;

@@ -2169,7 +2169,7 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
       const buckets = new Map<string, Tri[]>();
       for (const bat of batches) {
         for (let i = 0; i < bat.pos.length; i += 9) {
-          const v = bat.pos.slice(i, i + 9), nx = bat.nor[i], ny = bat.nor[i + 1], nz = bat.nor[i + 2];
+          const v = Array.from(bat.pos.subarray(i, i + 9)), nx = bat.nor[i], ny = bat.nor[i + 1], nz = bat.nor[i + 2];
           const d = nx * v[0] + ny * v[1] + nz * v[2];
           const key = `${Math.round(nx * 20)}:${Math.round(ny * 20)}:${Math.round(nz * 20)}:${Math.round(d * 200)}`;
           (buckets.get(key) ?? buckets.set(key, []).get(key)!).push({

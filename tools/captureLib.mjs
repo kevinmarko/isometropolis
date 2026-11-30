@@ -52,9 +52,10 @@ export function loadPlaywright() {
 /**
  * Open the game and return `shoot(shot, file)` that frames a bookmark and writes a PNG.
  * `freezeTime` pins the animation clock (cars, people, water) so repeated captures match; capture.mjs leaves it
- * off to keep its art-review output identical to before. `clipToView` crops shots to the 3D canvas.
+ * off to keep its art-review output identical to before. `clipToView` crops shots to the 3D canvas. `url` overrides
+ * BASE_URL (tools/artReview.mjs serves base and head builds on their own ports).
  */
-export async function openCapture({ settleMs = 3500, freezeTime = null, clipToView = false } = {}) {
+export async function openCapture({ settleMs = 3500, freezeTime = null, clipToView = false, url = BASE_URL } = {}) {
   const { chromium, launchOptions } = loadPlaywright();
   const browser = await chromium.launch(launchOptions);
   const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1 });
@@ -63,7 +64,7 @@ export async function openCapture({ settleMs = 3500, freezeTime = null, clipToVi
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 180000 });
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 180000 });
 
   // Concurrent edits trigger Vite full reloads that reset the camera; re-init and retry when that happens.
   async function ensureInit() {
@@ -105,6 +106,13 @@ export async function openCapture({ settleMs = 3500, freezeTime = null, clipToVi
           window.__capShot = s.name;
         }, s);
         await page.waitForTimeout(settleMs); // let time-sliced chunk rebuilds finish
+        // Then wait until the renderer reports no queued or running chunk rebuild (builds with `pendingChunks`, from
+        // 2026-11-30): a fixed settle alone let the first shot of a session catch the initial build in flight
+        // (half-built view, inflated triangle counts). Older builds without the field fall through at once.
+        await page
+          .waitForFunction(() => (window.__isoDebug.stats3D()?.pendingChunks ?? 0) === 0, null, { timeout: 120000, polling: 250 })
+          .catch(() => {});
+        await page.waitForTimeout(300); // a couple of frames so the last rebuilt chunk is drawn
         const still = await page.evaluate((n) => window.__capInit === true && window.__capShot === n, s.name);
         if (!still) continue; // page reloaded while settling
         // clipToView: only the 3D canvas (HUD text such as the scrolling gazette ticker is not part of the render)

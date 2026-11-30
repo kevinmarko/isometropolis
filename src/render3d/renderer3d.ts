@@ -143,6 +143,7 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + ((t.tramRouteMask ?? 0) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.roadCondition ?? 100) < 60 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.waterPipe ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.parkStyle ?? '')) | 0;
   // a landfill's mound height follows its fill: rebuild the chunk only when the bucketed step changes (utilityPlants.ts)
   if (t.structure === 'landfill') h = (Math.imul(h, 31) + landfillFillBucket(t.landfillFill) + 1) | 0;
   if (t.multiTileOrigin) {
@@ -2278,9 +2279,15 @@ varying vec3 vColor;
 void main() {
   float d = length(vUv * 2.0 - 1.0);
   if (d >= 1.0) discard;
-  float falloff = pow(1.0 - d, 1.8) * smoothstep(1.0, 0.15, d);
+  // Bright core + soft tail (closer to a lamp's inverse-square spill than a flat-topped disc). The old single
+  // pow(1-d, 1.8) * 0.8 disc summed additively along a street into a clipped amber blanket at night; with most
+  // energy in the core, overlapping tails now add up to a gentle fill and each lamp still reads on its own.
+  float r = 1.0 - d;
+  float core = r * r * r * r;
+  float tail = r * r;
+  float falloff = (core * 0.62 + tail * 0.16) * smoothstep(1.0, 0.7, d);
   float visFade = smoothstep(0.05, 0.15, uNight);
-  vec3 col = vColor * (falloff * 0.8 * uNight * visFade);
+  vec3 col = vColor * (falloff * uNight * visFade);
   gl_FragColor = vec4(col, 1.0);
 }`,
       transparent: true,
@@ -3365,6 +3372,8 @@ void main() {
     triangles: number;
     frameMs: number;
     buildMs: number;
+    /** Chunk rebuilds still queued or in progress (capture tools wait for 0 so shots and counts are settled). */
+    pendingChunks: number;
     lighting: EnvironmentLightingState | null;
     lampPools: { count: number; cap: number; visible: boolean; truncated: boolean };
   } {
@@ -3374,6 +3383,7 @@ void main() {
       triangles: info.triangles,
       frameMs: this.lastFrameMs,
       buildMs: this.lastBuildMs,
+      pendingChunks: this.dirtyQueue.length + (this.pendingJob !== null ? 1 : 0),
       lighting: this.lastLighting ? environmentLightingToState(this.lastLighting) : null,
       lampPools: {
         count: this.lastLampPoolCount ?? 0,

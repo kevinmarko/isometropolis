@@ -52,11 +52,8 @@ export function buildWaterChunk(ctx: ChunkBuildContext): void {
   const refl = buildReflectionSampler(tiles, x0, y0, x1, y1);
   const tint: [number, number, number] = [0, 0, 0];
   const push = (b: GeoBatch, x: number, z: number, dep: number): void => {
-    b.pos.push(x, WATER_Y, z);
-    b.nor.push(0, 1, 0);
-    if (refl && dep < 4.2 && refl(x, z, tint)) b.col.push(tint[0], tint[1], tint[2]);
-    else b.col.push(0, 0, 0);
-    b.emis.push(dep);
+    if (refl && dep < 4.2 && refl(x, z, tint)) b.pushVertex(x, WATER_Y, z, 0, 1, 0, tint[0], tint[1], tint[2], dep);
+    else b.pushVertex(x, WATER_Y, z, 0, 1, 0, 0, 0, 0, dep);
   };
   const emitGrid = (b: GeoBatch, tx: number, ty: number, sub: number, depAt: (i: number, j: number) => number): void => {
     const step = 1 / sub;

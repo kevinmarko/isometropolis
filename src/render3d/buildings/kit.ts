@@ -1057,7 +1057,7 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
   if (st.clutter !== false && st.parapet !== false && (st.clutter === true || st.cornice !== false) && !st.boarded && u1 - u0 > 0.22 && v1 - v0 > 0.22) {
     if (st.legacyClutter) {
       if (hash01(seed, 95, 6) < 0.7) {
-        roofClutter(f, u0, v0, u1, v1, y + H, seed * 7 + 3, { green: floors <= 7 && hash01(seed, 96, 6) < 0.3, tank: hash01(seed, 97, 6) < 0.25, wall: st.wall, legacy: true });
+        roofClutter(f, u0, v0, u1, v1, y + H, seed * 7 + 3, { green: floors <= 7 && hash01(seed, 96, 6) < 0.3, tank: hash01(seed, 97, 6) < 0.25, wall: st.wall, legacy: true, use: st.use ?? (st.office ? 'office' : st.shop ? 'commercial' : 'residential') });
       }
     } else {
       const use = st.use ?? (st.office ? 'office' : st.shop ? 'commercial' : 'residential');
@@ -1173,15 +1173,17 @@ interface ClutterRec {
   bb: number[];
   /** emitted vertex ranges per batch (vertex indices, [v0, v1)) */
   ranges: { b: GeoBatch; v0: number; v1: number }[];
+  /**
+   * One area-fill item (emitRoofFill) rather than a whole clutter set: cut as soon as a later block covers or
+   * touches its footprint at its roof level, not only when the block swallows it completely.
+   */
+  item?: boolean;
 }
 const clutterLog = new WeakMap<Frame, ClutterRec[]>();
 
 /** Removes vertices [v0, v1) from a batch (all attribute arrays). */
 function cutRange(b: GeoBatch, v0: number, v1: number): void {
-  b.pos.splice(v0 * 3, (v1 - v0) * 3);
-  b.nor.splice(v0 * 3, (v1 - v0) * 3);
-  b.col.splice(v0 * 3, (v1 - v0) * 3);
-  b.emis.splice(v0, v1 - v0);
+  b.removeVertices(v0, v1);
 }
 
 /**
@@ -1193,28 +1195,57 @@ function cullBuriedClutter(f: Frame, u0: number, v0: number, u1: number, v1: num
   const log = clutterLog.get(f);
   if (!log || log.length === 0) return;
   const pa = f.p(u0, y, v0), pb = f.p(u1, y, v1);
-  const minX = Math.min(pa[0], pb[0]) + 0.003, maxX = Math.max(pa[0], pb[0]) - 0.003;
-  const minZ = Math.min(pa[2], pb[2]) + 0.003, maxZ = Math.max(pa[2], pb[2]) - 0.003;
+  const bx0 = Math.min(pa[0], pb[0]), bx1 = Math.max(pa[0], pb[0]);
+  const bz0 = Math.min(pa[2], pb[2]), bz1 = Math.max(pa[2], pb[2]);
+  const minX = bx0 + 0.003, maxX = bx1 - 0.003, minZ = bz0 + 0.003, maxZ = bz1 - 0.003;
   const baseY = pa[1];
   const topY = f.p(0, yTop, 0)[1];
   for (let i = log.length - 1; i >= 0; i--) {
+    if (i >= log.length) continue; // earlier cuts in this pass can drop several records
     const rec = log[i];
     const q = rec.bb;
-    if (q[0] < minX || q[1] < minZ || q[2] > maxX || q[3] > maxZ) continue;
-    if (baseY > q[4] + 0.004) continue;
-    let maxY = q[4];
-    for (const r of rec.ranges) for (let v = r.v0; v < r.v1; v++) if (r.b.pos[v * 3 + 1] > maxY) maxY = r.b.pos[v * 3 + 1];
-    if (topY < maxY + 0.01) continue;
-    // swallowed: cut every range, then shift later records that sit after it in the same batch
-    for (const r of rec.ranges) {
-      const n = r.v1 - r.v0;
-      cutRange(r.b, r.v0, r.v1);
-      for (const o of log) {
-        if (o === rec) continue;
-        for (const or of o.ranges) if (or.b === r.b && or.v0 >= r.v1) { or.v0 -= n; or.v1 -= n; }
+    if (rec.item) {
+      // a fill item under or against the new block: overlap or touch (2 mm) at the item's roof level
+      if (q[0] > bx1 + 0.002 || q[2] < bx0 - 0.002 || q[1] > bz1 + 0.002 || q[3] < bz0 - 0.002) continue;
+      if (baseY > q[4] + 0.004 || topY < q[4] + 0.004) continue;
+    } else {
+      if (q[0] < minX || q[1] < minZ || q[2] > maxX || q[3] > maxZ) continue;
+      if (baseY > q[4] + 0.004) continue;
+      let maxY = q[4];
+      for (const r of rec.ranges) for (let v = r.v0; v < r.v1; v++) if (r.b.pos[v * 3 + 1] > maxY) maxY = r.b.pos[v * 3 + 1];
+      if (topY < maxY + 0.01) continue;
+    }
+    cutClutterRec(log, rec);
+  }
+}
+
+/**
+ * Cuts every range of `rec` and keeps the rest of the log consistent: ranges after a cut shift down, ranges that
+ * contain it (a clutter set around its own fill items) shrink, and records wholly inside it (those fill items,
+ * when their set is swallowed) are dropped since their vertices are gone.
+ */
+function cutClutterRec(log: ClutterRec[], rec: ClutterRec): void {
+  const cuts = rec.ranges.map((r) => ({ ...r }));
+  log.splice(log.indexOf(rec), 1);
+  for (const r of cuts) {
+    const n = r.v1 - r.v0;
+    if (n <= 0) continue;
+    for (let k = log.length - 1; k >= 0; k--) {
+      const o = log[k];
+      if (o.ranges.some((or) => or.b === r.b && or.v0 >= r.v0 && or.v1 <= r.v1 && or.v1 > or.v0)) log.splice(k, 1);
+    }
+    cutRange(r.b, r.v0, r.v1);
+    for (const o of log) {
+      for (const or of o.ranges) {
+        if (or.b !== r.b) continue;
+        if (or.v0 >= r.v1) {
+          or.v0 -= n;
+          or.v1 -= n;
+        } else if (or.v0 <= r.v0 && or.v1 >= r.v1) or.v1 -= n;
       }
     }
-    log.splice(i, 1);
+    // later cuts of this same record sit after this one in their batch
+    for (const r2 of cuts) if (r2 !== r && r2.b === r.b && r2.v0 >= r.v1) { r2.v0 -= n; r2.v1 -= n; }
   }
 }
 
@@ -1229,6 +1260,14 @@ export interface RoofClutterOpts {
   use?: 'residential' | 'commercial' | 'office' | 'industrial';
   floors?: number;
   legacy?: boolean;
+  /**
+   * Only the area-scaled equipment fill (emitRoofFill), no preset / bulkhead: for roofs a builder already dressed
+   * in part (museum pavilion, mansard chimneys). `kit` picks the item mix, `reserve` lists local rects
+   * (u0, v0, u1, v1) the builder already uses on this roof.
+   */
+  fillOnly?: boolean;
+  kit?: RoofKitName;
+  reserve?: number[][];
 }
 
 const SOLAR_PANEL_COL = rgb('#36414c');
@@ -1258,7 +1297,7 @@ export function roofClutter(f: Frame, u0: number, v0: number, u1: number, v1: nu
       if (end > starts[i]) rec.ranges.push({ b: bats[i], v0: starts[i], v1: end });
     }
   };
-  const fn = o.legacy ? emitRoofClutterLegacy : emitRoofClutter;
+  const fn = o.fillOnly ? emitRoofFillOnly : o.legacy ? emitRoofClutterLegacy : emitRoofClutter;
   detail(f, () => record(() => fn(f, u0, v0, u1, v1, y, seed, o, false)));
   farOnly(f, () => record(() => fn(f, u0, v0, u1, v1, y, seed, o, true)));
 }
@@ -1271,13 +1310,17 @@ function emitRoofClutterLegacy(f: Frame, u0: number, v0: number, u1: number, v1:
   const a0 = u0 + inset, a1 = u1 - inset, b0 = v0 + inset, b1 = v1 - inset;
   const du = a1 - a0, dv = b1 - b0;
   if (du < 0.1 || dv < 0.1) return;
+  // footprints of what this pass places (the emitted geometry is unchanged), so the area fill avoids them
+  const used: number[][] = [];
   const unit = (pu: number, pv: number, su: number, sv: number, h: number, col: RGB): void => {
+    used.push([pu - su / 2, pv - sv / 2, pu + su / 2, pv + sv / 2]);
     if (far) f.flat(f.b.s, pu - su / 2, pv - sv / 2, pu + su / 2, pv + sv / 2, y + Math.min(h, 0.012), shade(col, 1.08));
     else hvac(f, pu, pv, y, su, sv, h, col);
   };
   if (o.green) {
     if (far) f.flat(f.b.s, a0, b0, a0 + du * 0.62, b1, y + 0.012, pick(P.greenRoof, hash01(seed, 3, 1)));
     else roofGarden(f, a0, b0, a0 + du * 0.62, b1, y, seed, { legacy: true });
+    used.push([a0, b0, a0 + du * 0.62, b1]);
     unit(a1 - du * 0.17, b0 + dv * 0.25, du * 0.2, dv * 0.22, 0.035, P.hvac);
   } else {
     const n = 2 + Math.floor(hash01(seed, 1, 4) * 2);
@@ -1294,19 +1337,27 @@ function emitRoofClutterLegacy(f: Frame, u0: number, v0: number, u1: number, v1:
     if (hash01(seed, 21, 4) > 0.55) {
       const sk = Math.min(0.1, du * 0.3);
       const su = a0 + sk, sv = b0 + dv * 0.5;
+      used.push([su - sk / 2, sv - sk * 0.35, su + sk / 2, sv + sk * 0.35]);
       if (far) f.flat(f.b.g, su - sk / 2, sv - sk * 0.35, su + sk / 2, sv + sk * 0.35, y + 0.0095, rgb('#7fa6c0'));
       else f.box(f.b.g, su, y, sv, sk, 0.016, sk * 0.7, rgb('#7fa6c0'));
     }
-    if (!far && hash01(seed, 22, 4) > 0.6) f.cyl(f.b.m, a0 + 0.03, y, b1 - 0.03, 0.006, 0.07, P.steelDark, 5);
+    if (hash01(seed, 22, 4) > 0.6) {
+      used.push([a0 + 0.02, b1 - 0.04, a0 + 0.04, b1 - 0.02]);
+      if (!far) f.cyl(f.b.m, a0 + 0.03, y, b1 - 0.03, 0.006, 0.07, P.steelDark, 5);
+    }
   }
   // stair / elevator bulkhead
   const bw = Math.min(0.08, du * 0.3), bd = Math.min(0.07, dv * 0.3);
   f.box(f.b.s, a1 - bw / 2 - 0.01, y, b1 - bd / 2 - 0.01, bw, 0.055, bd, o.wall ?? P.concrete[0], { top: P.flatRoof[0] });
+  used.push([a1 - bw - 0.01, b1 - bd - 0.01, a1 - 0.01, b1 - 0.01]);
   if (o.tank) {
     const tu = a0 + du * 0.78, tv = b0 + dv * 0.62;
+    used.push([tu - 0.05, tv - 0.05, tu + 0.05, tv + 0.05]);
     if (far) f.cyl(f.b.s, tu, y, tv, 0.04, 0.16, P.wood, 5, 0.04, shade(P.wood, 0.75));
     else waterTank(f, tu, tv, y, 1);
   }
+  // The pinned brick_art_deco silhouettes above are unchanged; the area fill is added after them.
+  emitRoofFill(f, a0, b0, a1, b1, y, seed, o.use ?? 'residential', o.era ?? 4, o.style === 'glass', far, used);
 }
 
 /**
@@ -1332,8 +1383,13 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
   const bd = hasBulkhead ? Math.min(0.068, dv * 0.26) : 0;
   const bhx0 = a1 - bw - 0.005;
   const bhz1 = b0 + bd + 0.005;
+  // Footprints (local u0,v0,u1,v1) of everything placed below, so the area fill at the end only uses free roof.
+  // Pushed in both LOD passes so near and far fills pick the same cells.
+  const used: number[][] = [];
+  const occupy = (pu0: number, pv0: number, pu1: number, pv1: number): void => void used.push([pu0, pv0, pu1, pv1]);
   if (hasBulkhead) {
     f.box(s, a1 - bw / 2 - 0.005, y, b0 + bd / 2 + 0.005, bw, 0.052, bd, o.wall ?? P.concrete[0], { top: P.flatRoof[0] });
+    occupy(bhx0, b0, a1, bhz1);
   }
 
   // Left-side / Front-side disjoint usable spans strictly clear of the bulkhead
@@ -1364,6 +1420,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
   }
 
   const emitUnit = (pu: number, pv: number, su: number, sv: number, h: number, col: RGB): void => {
+    occupy(pu - su / 2, pv - sv / 2, pu + su / 2, pv + sv / 2);
     if (far) f.flat(s, pu - su / 2, pv - sv / 2, pu + su / 2, pv + sv / 2, y + Math.min(h, 0.012), shade(col, 1.08));
     else hvac(f, pu, pv, y, su, sv, h, col);
   };
@@ -1372,6 +1429,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
 
   if (preset === 'green') {
     const gu1 = Math.max(a0 + 0.08, Math.min(a0 + du * 0.56, bhx0 - 0.015));
+    occupy(a0, b0, gu1, b1);
     if (far) {
       f.flat(s, a0, b0, gu1, b1, y + 0.012, pick(P.greenRoof, hash01(seed, 3, 1)));
     } else {
@@ -1392,6 +1450,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
     const tu0 = a0 + 0.01;
     const tu1 = Math.min(a1 - 0.01, tu0 + Math.min(du - 0.02, 0.36));
     if (tu1 - tu0 >= 0.14 && tv1 - tv0 >= 0.12) {
+      occupy(tu0, tv0, tu1, tv1);
       const wood = P.woodLight;
       if (far) {
         f.flat(s, tu0, tv0, tu1, tv1, y + 0.008, wood);
@@ -1430,6 +1489,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
     const gv1 = Math.min(b1 - 0.02, gv0 + Math.min(0.20, dv * 0.85));
     const gCol = boarded ? rgb('#232a33') : rgb('#8eb4c6');
     const gEmis = isLit ? 0.45 : 0;
+    occupy(gu0, gv0, gu1, gv1);
     if (far) {
       f.flat(f.b.g, gu0, gv0, gu1, gv1, y + 0.014, gCol, gEmis);
     } else {
@@ -1452,6 +1512,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
     const cu0 = a0 + 0.02;
     const cu1 = Math.min(leftEnd - 0.01, cu0 + Math.min(0.24, leftSpan * 0.82));
     const cv = Math.max(bhz1 + 0.04, b0 + dv * 0.65);
+    occupy(cu0, cv - 0.02, cu1, cv + 0.02);
     if (far) {
       f.flat(s, cu0, cv - 0.016, cu1, cv + 0.016, y + 0.012, GARMENT_COLS[1]);
     } else {
@@ -1477,6 +1538,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
     const signBg = pick(SHOPFRONTS, hash01(seed, 31, 7));
     const faceCol = isLit ? rgb('#ffe8b6') : signBg;
     const faceEmis = isLit ? 0.95 : 0;
+    occupy(smu - sw / 2, sv - 0.012, smu + sw / 2, sv + 0.012);
     if (far) {
       f.box(s, smu, y + 0.016, sv, sw, 0.032, 0.012, P.steelDark);
       f.face(isLit ? f.b.e : s, smu, sv + 0.006, 0, 1, -sw * 0.44, sw * 0.44, y + 0.018, y + 0.045, faceCol, faceEmis, 0.002);
@@ -1499,6 +1561,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
         const pv0 = b0 + 0.02 + r * 0.105;
         const pv1 = Math.min(b1 - 0.01, pv0 + 0.075);
         if (pv1 - pv0 < 0.045) break;
+        occupy(pu0, pv0, pu1, pv1);
         if (far) {
           f.flat(s, pu0, pv0, pu1, pv1, y + 0.012, SOLAR_PANEL_COL);
         } else {
@@ -1519,6 +1582,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
     const md = Math.min(0.11, dv * 0.44);
     if (mw >= 0.06 && md >= 0.06) {
       const mc = (mu0 + mu0 + mw) / 2, mv = b0 + 0.015 + md / 2;
+      occupy(mu0, b0 + 0.015, mu0 + mw, b0 + 0.015 + md);
       if (far) {
         f.flat(s, mu0, b0 + 0.015, mu0 + mw, b0 + 0.015 + md, y + 0.014, P.hvac);
       } else {
@@ -1528,6 +1592,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
       // Cooling drum(s) in front-left slot (disjoint from mech box and bulkhead)
       const cv = b0 + 0.015 + md + 0.045;
       if (cv + 0.028 < b1 && leftSpan >= 0.14) {
+        occupy(mu0 + 0.01, cv - 0.024, mu0 + 0.058, cv + 0.024);
         if (far) {
           f.flat(s, mu0 + 0.01, cv - 0.024, mu0 + 0.058, cv + 0.024, y + 0.012, P.hvac);
         } else {
@@ -1545,14 +1610,185 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
     const cu = a1 - 0.055, cv = b1 - 0.06;
     if (cu - 0.04 > leftEnd && cv - 0.045 > bhz1) {
       if (o.tank && era <= 4 && use !== 'industrial') {
+        occupy(cu - 0.045, cv - 0.045, cu + 0.045, cv + 0.045);
         if (far) f.cyl(s, cu, y, cv, 0.034, 0.13, P.wood, 5, 0.034, shade(P.wood, 0.75));
         else waterTank(f, cu, cv, y, 0.85);
-      } else if (!far && era >= 4 && hash01(seed, 42, 8) < 0.55) {
-        f.cyl(f.b.m, cu, y, cv, 0.004, 0.075, P.steel, 4);
-        f.cyl(s, cu + 0.01, y + 0.044, cv, 0.014, 0.008, P.white, 5, 0.002);
-        if (floors >= 8 && isLit) f.box(f.b.e, cu, y + 0.075, cv, 0.016, 0.016, 0.016, BEACON, { e: 0.95 });
+      } else if (era >= 4 && hash01(seed, 42, 8) < 0.55) {
+        occupy(cu - 0.03, cv - 0.03, cu + 0.03, cv + 0.03);
+        if (!far) {
+          f.cyl(f.b.m, cu, y, cv, 0.004, 0.075, P.steel, 4);
+          f.cyl(s, cu + 0.01, y + 0.044, cv, 0.014, 0.008, P.white, 5, 0.002);
+          if (floors >= 8 && isLit) f.box(f.b.e, cu, y + 0.075, cv, 0.016, 0.016, 0.016, BEACON, { e: 0.95 });
+        }
       }
     }
+  }
+
+  emitRoofFill(f, a0, b0, a1, b1, y, seed, use, era, o.style === 'glass', far, used);
+}
+
+export type RoofKitName = NonNullable<RoofClutterOpts['use']> | 'civic' | 'deck';
+/** `roofClutter(..., { fillOnly: true })`: just the area fill, inset like the presets, clear of `o.reserve`. */
+function emitRoofFillOnly(f: Frame, u0: number, v0: number, u1: number, v1: number, y: number, seed: number, o: RoofClutterOpts, far: boolean): void {
+  const inset = 0.03;
+  const used = (o.reserve ?? []).map((r) => [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])]);
+  emitRoofFill(f, u0 + inset, v0 + inset, u1 - inset, v1 - inset, y, seed, o.kit ?? o.use ?? 'residential', o.era ?? 4, o.style === 'glass', far, used);
+}
+
+type RoofKit = 'hvac' | 'condenser' | 'skylight' | 'vents' | 'hatch' | 'solar' | 'planter' | 'dish' | 'tank';
+/** Relative weights of the fill items per building use (see emitRoofFill). */
+const ROOF_KIT: Record<RoofKitName, Array<[RoofKit, number]>> = {
+  office: [['hvac', 30], ['condenser', 22], ['skylight', 16], ['vents', 12], ['hatch', 6], ['solar', 18]],
+  commercial: [['hvac', 30], ['condenser', 26], ['skylight', 16], ['vents', 14], ['hatch', 6], ['solar', 10]],
+  industrial: [['hvac', 24], ['condenser', 22], ['skylight', 24], ['vents', 30]],
+  residential: [['hvac', 18], ['vents', 18], ['planter', 22], ['dish', 14], ['tank', 12], ['hatch', 10], ['solar', 16]],
+  // museums, galleries, halls: top-lit rooms under rows of skylights, a little plant
+  civic: [['skylight', 46], ['hvac', 18], ['condenser', 12], ['vents', 14], ['hatch', 10]],
+  // mansard / zinc decks: chimney-pot vents, roof hatches and small skylights, no plant rooms
+  deck: [['vents', 42], ['hatch', 22], ['skylight', 24], ['dish', 12]],
+};
+const SKYLIGHT_COL = rgb('#7fa6c0');
+const ROOF_FILL_CELL = 0.17;
+
+/**
+ * Area-scaled roof fill (rooftops pass, 2026-11-30). The presets above place a fixed handful of items, which
+ * furnishes a one-tile roof but leaves 80%+ of a 2x2 office or a long slab bare (captures/prof/roofProbe.ts
+ * measured downtown roofs 51% bare). This walks the free roof in ~0.17-tile cells and drops one item into about
+ * half of them: HVAC, condenser pairs, skylights, vent stacks, hatches, solar rows (modern / glass), and on homes
+ * planters, dishes and old water tanks. Every item stays inside its cell and clear of `used`, so nothing shares a
+ * face plane (no z-fighting). Near LOD gets the 3D items; the far pass gets one flat patch per item.
+ * Nothing here is emissive, so dark lots stay dark.
+ */
+function emitRoofFill(
+  f: Frame,
+  a0: number,
+  b0: number,
+  a1: number,
+  b1: number,
+  y: number,
+  seed: number,
+  use: RoofKitName,
+  era: number,
+  glass: boolean,
+  far: boolean,
+  used: number[][]
+): void {
+  const du = a1 - a0, dv = b1 - b0;
+  const nu = Math.floor(du / ROOF_FILL_CELL), nv = Math.floor(dv / ROOF_FILL_CELL);
+  if (nu * nv < 3) return; // small roofs: the preset already reads as furnished
+  const cu = du / nu, cv = dv / nv;
+  const modern = era >= 5 || glass;
+  const kit = ROOF_KIT[use].filter(([k]) => (k === 'solar' ? modern : k === 'tank' ? era <= 4 : k === 'dish' ? era >= 4 : true));
+  const total = kit.reduce((a, [, w]) => a + w, 0);
+  const density = use === 'residential' || use === 'deck' ? 0.5 : 0.6;
+  const M = 0.012; // clearance to anything already placed
+  const free = (r: number[]): boolean => !used.some((q) => q[0] < r[2] + M && r[0] < q[2] + M && q[1] < r[3] + M && r[1] < q[3] + M);
+  for (let i = 0; i < nu; i++) {
+    for (let j = 0; j < nv; j++) {
+      const h = (n: number): number => hash01(seed * 13 + i * 31, j * 17 + n, 907);
+      if (h(0) > density) continue;
+      let pickW = h(1) * total;
+      let kind: RoofKit = kit[0][0];
+      for (const [k, w] of kit) {
+        if ((pickW -= w) < 0) {
+          kind = k;
+          break;
+        }
+      }
+      // footprint inside the cell (8 mm margin), jittered
+      const maxS = Math.min(cu, cv) - 0.016;
+      let su: number, sv: number;
+      if (kind === 'solar') {
+        su = Math.min(cu - 0.016, 0.13);
+        sv = Math.min(cv - 0.016, 0.075);
+      } else if (kind === 'condenser') {
+        su = Math.min(maxS, 0.1);
+        sv = Math.min(maxS, 0.045);
+      } else {
+        const lo = kind === 'vents' || kind === 'hatch' || kind === 'dish' ? 0.04 : 0.05;
+        su = Math.min(maxS, lo + h(2) * 0.05);
+        sv = Math.min(maxS, lo + h(3) * 0.05);
+      }
+      if (su < 0.035 || sv < 0.035) continue;
+      const pu = a0 + i * cu + 0.008 + su / 2 + h(4) * (cu - 0.016 - su);
+      const pv = b0 + j * cv + 0.008 + sv / 2 + h(5) * (cv - 0.016 - sv);
+      const r = [pu - su / 2, pv - sv / 2, pu + su / 2, pv + sv / 2];
+      if (!free(r)) continue;
+      used.push(r);
+      const wa = f.p(r[0], y, r[1]), wb = f.p(r[2], y, r[3]);
+      const wbb = [Math.min(wa[0], wb[0]), Math.min(wa[2], wb[2]), Math.max(wa[0], wb[0]), Math.max(wa[2], wb[2]), wa[1]];
+      const col = pick(HVAC_COLS, h(6));
+      // each item is its own clutter record so a block built later on this roof cuts just the items it covers
+      const bats = [f.b.s, f.b.e, f.b.g, f.b.m].map((b) => b.sink ?? b);
+      const starts = bats.map((b) => b.pos.length / 3);
+      emitRoofFillItem(f, kind, r, pu, pv, su, sv, y, col, far, h);
+      const log = clutterLog.get(f);
+      if (log) {
+        const rec: ClutterRec = { bb: wbb, ranges: [], item: true };
+        for (let k = 0; k < bats.length; k++) {
+          const end = bats[k].pos.length / 3;
+          if (end > starts[k]) rec.ranges.push({ b: bats[k], v0: starts[k], v1: end });
+        }
+        log.push(rec);
+      }
+    }
+  }
+}
+
+/** One fill item (see emitRoofFill); `h(n)` is the cell's hash stream. */
+function emitRoofFillItem(f: Frame, kind: RoofKit, r: number[], pu: number, pv: number, su: number, sv: number, y: number, col: RGB, far: boolean, h: (n: number) => number): void {
+  const s = f.b.s;
+  if (far) {
+    const fc = kind === 'solar' ? SOLAR_PANEL_COL : kind === 'skylight' ? SKYLIGHT_COL : kind === 'planter' ? P.hedge : shade(col, 1.08);
+    f.flat(kind === 'skylight' ? f.b.g : s, r[0], r[1], r[2], r[3], y + 0.012, fc);
+    return;
+  }
+  switch (kind) {
+    case 'hvac':
+      hvac(f, pu, pv, y, su, sv, 0.022 + h(7) * 0.022, col);
+      break;
+    case 'condenser': {
+      // two fan units side by side, a gap between them so their side faces never touch
+      const w = (su - 0.006) / 2;
+      for (const k of [-1, 1]) {
+        const uu = pu + k * (w / 2 + 0.003);
+        f.box(s, uu, y, pv, w, 0.022, sv, col, { top: shade(col, 1.08) });
+        f.cyl(f.b.m, uu, y + 0.022, pv, Math.min(w, sv) * 0.34, 0.004, P.steelDark, 6);
+      }
+      break;
+    }
+    case 'skylight':
+      f.box(s, pu, y, pv, su, 0.008, sv, shade(P.hvac, 0.9));
+      f.box(f.b.g, pu, y + 0.008, pv, su - 0.01, 0.01, sv - 0.01, SKYLIGHT_COL, { top: shade(SKYLIGHT_COL, 1.12) });
+      break;
+    case 'vents': {
+      const n = 2 + Math.floor(h(8) * 2);
+      for (let k = 0; k < n; k++) {
+        const vu = r[0] + 0.01 + (k / Math.max(1, n - 1)) * (su - 0.02);
+        const vv = pv + (h(9 + k) - 0.5) * (sv - 0.02);
+        f.cyl(f.b.m, vu, y, vv, 0.006, 0.026 + h(12 + k) * 0.03, P.steelDark, 5, 0.006, P.steel);
+      }
+      break;
+    }
+    case 'hatch':
+      f.box(s, pu, y, pv, su, 0.016, sv, shade(P.concrete[0], 0.92), { top: shade(P.hvac, 0.84) });
+      break;
+    case 'solar':
+      f.rbox(f.b.m, r[0] + 0.01, r[1] + 0.006, r[2] - 0.01, r[1] + 0.014, y, 0.021, P.steelDark);
+      f.rbox(f.b.m, r[0] + 0.01, r[3] - 0.014, r[2] - 0.01, r[3] - 0.006, y, 0.008, P.steelDark);
+      f.quad(s, [r[0], y + 0.008, r[3]], [r[2], y + 0.008, r[3]], [r[2], y + 0.025, r[1]], [r[0], y + 0.025, r[1]], SOLAR_PANEL_COL);
+      break;
+    case 'planter':
+      f.box(s, pu, y, pv, su, 0.014, sv, shade(P.wood, 0.9), { top: rgb('#5a4630') });
+      f.dome(s, pu, y + 0.014, pv, Math.min(su, sv) * 0.42, pick([P.hedge, rgb('#4f8f3a'), rgb('#6aa05a')], h(10)), 6, 2, 1.1);
+      break;
+    case 'dish':
+      f.box(s, pu, y, pv, 0.02, 0.012, 0.02, P.steelDark);
+      f.cyl(s, pu + 0.004, y + 0.012, pv, 0.017, 0.006, P.white, 6, 0.004);
+      break;
+    case 'tank':
+      waterTank(f, pu, pv, y, Math.min(0.75, Math.min(su, sv) / 0.09));
+      break;
   }
 }
 
@@ -1955,7 +2191,8 @@ export function mansard(f: Frame, u0: number, v0: number, u1: number, v1: number
   f.quad(s, [u1, y, v0], [u0, y, v0], [u0 + i, y + h, v0 + i], [u1 - i, y + h, v0 + i], lo);
   f.quad(s, [u1, y, v1], [u1, y, v0], [u1 - i, y + h, v0 + i], [u1 - i, y + h, v1 - i], shade(col, 0.95));
   f.quad(s, [u0, y, v0], [u0, y, v1], [u0 + i, y + h, v1 - i], [u0 + i, y + h, v0 + i], lo);
-  f.flat(s, u0 + i, v0 + i, u1 - i, v1 - i, y + h, P.flatRoof[1]);
+  // the deck reads as zinc / lead like the slopes (it was pale membrane: a cream slab on every mansard)
+  f.flat(s, u0 + i, v0 + i, u1 - i, v1 - i, y + h, mix(shade(col, 0.82), P.flatRoof[1], 0.25));
   const w = u1 - u0;
   const n = Math.max(0, Math.min(4, Math.floor(w / 0.26)));
   for (let k = 0; k < n; k++) {
@@ -2651,6 +2888,8 @@ export function chamferedBlock(
   const fh = st.floorH ?? FLOOR_H;
   const gH = st.shop ? fh * 1.5 : fh;
   const H = gH + (floors - 1) * fh + 0.025;
+  // like windowedBlock: clutter already on the roof this tower stands on is cut where the tower covers it
+  cullBuriedClutter(f, u0, v0, u1, v1, y, y + H);
   const c = Math.max(0.02, Math.min(chamfer, (u1 - u0) * 0.26, (v1 - v0) * 0.26));
   const plinthH = st.shop ? 0.04 : 0.028;
   const plinthCol = st.shop ? mix(st.trim, BASE_COURSE, 0.7) : shade(st.trim, 0.86);

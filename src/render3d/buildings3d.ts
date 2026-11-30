@@ -8,6 +8,7 @@ import type { DistrictArchTheme, StructureType } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
 import { buildEmptyLot } from './buildings/archetypes.ts';
+import { buildFormalGarden, buildMarketSquare, buildPlayground, buildSportsCourts, buildTownSquare } from './buildings/parkStyles.ts';
 import {
   FLOOR_H,
   Frame,
@@ -262,7 +263,15 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       }
 
       if (layer === 'park') {
-        buildParkFurniture(lot);
+        // Park styles (PARK_STYLE_DEFS); unset = classic, the original park furniture
+        switch (t.parkStyle) {
+          case 'town_square': buildTownSquare(lot); break;
+          case 'market_square': buildMarketSquare(lot); break;
+          case 'garden': buildFormalGarden(lot); break;
+          case 'playground': buildPlayground(lot); break;
+          case 'sports': buildSportsCourts(lot); break;
+          default: buildParkFurniture(lot);
+        }
       } else {
         const builder = BUILDING_BUILDERS[t.structure as M2BuildingStructureType];
         builder(lot);

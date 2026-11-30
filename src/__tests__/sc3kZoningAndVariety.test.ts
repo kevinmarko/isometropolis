@@ -61,13 +61,13 @@ const coplanarHits = (bats: GeoBatch[], minArea = 2e-5): number => {
   const buckets = new Map<string, T[]>();
   for (const bat of bats) {
     for (let i = 0; i < bat.pos.length; i += 9) {
-      const v = bat.pos.slice(i, i + 9), n = bat.nor.slice(i, i + 3);
+      const v = Array.from(bat.pos.subarray(i, i + 9)), n = Array.from(bat.nor.subarray(i, i + 3));
       const d = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
       const rec: T = {
         n,
         d,
         v,
-        c: bat.col.slice(i, i + 3),
+        c: Array.from(bat.col.subarray(i, i + 3)),
         bb: [
           Math.min(v[0], v[3], v[6]),
           Math.max(v[0], v[3], v[6]),
@@ -831,7 +831,8 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
       pinnedOfficeVerts.add((b.s.pos.length + b.e.pos.length + b.g.pos.length + b.m.pos.length) / 3);
     }
     expect(pinnedOfficeVerts.size).toBe(4);
-    expect([...pinnedOfficeVerts]).toEqual([2112, 5391, 4884, 2940]);
+    // brick_art_deco L3 keeps its crowns / legacy clutter; the counts include the area-scaled roof fill (rooftops pass)
+    expect([...pinnedOfficeVerts]).toEqual([2244, 5451, 4884, 2940]);
 
     // Exact HEAD (1d42935) 9/9 pinned brick_art_deco L3 vertex-count invariance in WorldState chunk (1,1)
     const world = new WorldState();
@@ -929,14 +930,14 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
       measurePinned('office_tower', 18, 22),
       measurePinned('office_tower', 18, 19),
       measurePinned('office_tower', 18, 20),
-    ]).toEqual([2256, 5391, 4884, 2940]);
+    ]).toEqual([2388, 5451, 4884, 2940]);
     expect([
       measurePinned('apartment', 18, 22, 2, 2),
       measurePinned('apartment', 20, 18, 1, 1),
       measurePinned('apartment', 20, 22, 1, 1),
       measurePinned('apartment', 20, 22, 2, 2),
       measurePinned('apartment', 21, 27, 2, 2, true),
-    ]).toEqual([9447, 3825, 4464, 7776, 3498]);
+    ]).toEqual([10509, 3909, 4548, 11106, 3498]);
 
     // Non-pinned level-3 auto_era cases across seeds stay clean and dark-lot safe
     for (const st of ['apartment', 'office_tower'] as const) {

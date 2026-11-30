@@ -1914,7 +1914,7 @@ function buildApartment(lot: Lot): void {
           } else if (chamferTop && tu1 - tu0 > 0.6) {
             octRoofCrown(f, tu0, tv0, tu1, tv1, topY, (tu1 - tu0) * 0.16, roof, lot.tx * 29 + lot.ty, lit);
           } else if (r(16) < 0.92) {
-            roofClutter(f, tu0, tv0, tu1, tv1, topY, lot.tx * 29 + lot.ty, { green: r(12) < 0.25, tank: r(13) < 0.34, wall, legacy: true });
+            roofClutter(f, tu0, tv0, tu1, tv1, topY, lot.tx * 29 + lot.ty, { green: r(12) < 0.25, tank: r(13) < 0.34, wall, legacy: true, use: 'residential' });
             if (fl > 12 && lit > 0) beacon(f, (tu0 + tu1) / 2, (tv0 + tv1) / 2, topY, 0.08);
           }
         }
@@ -2946,7 +2946,7 @@ function buildOfficeTower(lot: Lot): void {
           if (totalFl > 9 && cu1 - cu0 > 0.22) {
             decoCrown(f, cu0 + 0.03, cv0 + 0.03, cu1 - 0.03, cv1 - 0.03, y2, wall, trim, lit, lot.tx * 11 + lot.ty);
           } else {
-            roofClutter(f, cu0 + 0.02, cv0 + 0.02, cu1 - 0.02, cv1 - 0.02, y2, seed + 19, { wall, legacy: true });
+            roofClutter(f, cu0 + 0.02, cv0 + 0.02, cu1 - 0.02, cv1 - 0.02, y2, seed + 19, { wall, legacy: true, use: 'office' });
           }
         }
       } else if (allowNewCrown) {

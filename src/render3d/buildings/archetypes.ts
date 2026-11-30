@@ -777,14 +777,30 @@ export function buildParisianBlock(lot: Lot): void {
     emitFrontageProp(f, -hu + 0.16, fv, 0.008, r(1905) < 0.55 ? 'cafe' : 'planter', wc(P.wood));
     emitFrontageProp(f, hu - 0.18, fv, 0.008, r(1906) < 0.5 ? 'rack' : 'planter', wc(P.wood));
   }
-  mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.09, zinc, lit, seed);
+  const deckY = mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.09, zinc, lit, seed);
   // paired party-wall chimney stacks on the mansard top
   for (const cu of [u0 + 0.06, u1 - 0.06]) chimneyStack(f, cu, (v0 + v1) / 2, topY + 0.09, 0.05, wc(P.bricks[3]), 0.05);
+  const tu = corner === 1 ? u1 - 0.02 : u0 + 0.02;
+  if (!boarded) {
+    // zinc deck: chimney-pot vents, hatches and skylights between the stacks (rooftops pass)
+    const mv = (v0 + v1) / 2;
+    const reserve = [u0 + 0.06, u1 - 0.06].map((cu) => [cu - 0.045, mv - 0.045, cu + 0.045, mv + 0.045]);
+    if (corner >= 0) reserve.push([tu - 0.1, v1 - 0.12, tu + 0.1, v1 + 0.08]);
+    mansardDeckFill(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, deckY, seed + 77, lot.era, reserve);
+  }
   if (corner >= 0) {
-    const tu = corner === 1 ? u1 - 0.02 : u0 + 0.02;
     const ty0 = 0.008 + gH;
     cornerTurret(f, tu, v1 - 0.02, ty0, topY + 0.03 - ty0, 0.075, wall, trim, zinc, lit, seed, false);
   }
+}
+
+/**
+ * Equipment on a mansard's flat zinc deck: the deck is the mansard rect inset like mansard() does, then filled by
+ * roofClutter's fill-only mode with the 'deck' kit (vents, hatches, skylights), clear of `reserve`.
+ */
+function mansardDeckFill(f: Frame, u0: number, v0: number, u1: number, v1: number, deckY: number, seed: number, era: number, reserve: number[][]): void {
+  const i = Math.min(0.03, (u1 - u0) * 0.1, (v1 - v0) * 0.1);
+  roofClutter(f, u0 + i, v0 + i, u1 - i, v1 - i, deckY, seed, { fillOnly: true, kit: 'deck', era, reserve });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -834,7 +850,12 @@ export function buildMixedUse(lot: Lot): void {
     balconyRow(f, v0 + 0.04, v1 - 0.11, sEdge, 0.008 + gH, 0.024, shade(trim, 0.96), P.steelDark, true, corner as 1 | 3);
   }
   if (roofKind === 'mansard') {
-    mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.075, wc(P.slate), lit, seed);
+    const deckY = mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.075, wc(P.slate), lit, seed);
+    if (!boarded) {
+      const cu = corner === 1 ? u1 - 0.01 : u0 + 0.01;
+      const reserve = corner >= 0 && !oldTown ? [[cu - tw - 0.03, v1 - tw - 0.04, cu + tw + 0.03, v1 + tw]] : [];
+      mansardDeckFill(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, deckY, seed + 77, lot.era, reserve);
+    }
   } else if (roofKind === 'hip') {
     pitchedRoof(f, u0, v0, u1, v1, topY, oldTown ? 0.1 : 0.12, roofTile, {
       kind: 'hip', overhang: oldTown ? 0.03 : 0.02, trim, dormers: oldTown ? 0 : 2, lit, seed, chimney: { u: u0 + 0.08, v: v0 + 0.08, col: wc(P.bricks[0]) },
