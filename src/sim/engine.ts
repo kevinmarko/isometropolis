@@ -7587,6 +7587,7 @@ export class WorldState implements WorldContext {
         if (t.wasteLoad !== undefined) setExtra('wl', t.wasteLoad);
         if (t.landfillFill !== undefined) setExtra('lff', t.landfillFill);
         if (t.waterContam !== undefined) setExtra('wct', t.waterContam);
+        if (t.falloutUntil !== undefined) setExtra('fou', t.falloutUntil);
         if (t.crimeRisk !== undefined) setExtra('cr', t.crimeRisk);
         if (t.educationAccess) setExtra('ea', t.educationAccess);
         if (t.districtId != null) setExtra('di', t.districtId);
@@ -7807,6 +7808,7 @@ export class WorldState implements WorldContext {
           if (ex.wl !== undefined) t.wasteLoad = ex.wl as number;
           if (ex.lff !== undefined) t.landfillFill = ex.lff as number;
           if (ex.wct !== undefined) t.waterContam = ex.wct as number;
+          if (ex.fou !== undefined) t.falloutUntil = ex.fou as number;
           if (ex.cr !== undefined) t.crimeRisk = ex.cr as number;
           if (ex.ea !== undefined) t.educationAccess = ex.ea as number;
           if (ex.di !== undefined) t.districtId = ex.di as number;

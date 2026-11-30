@@ -50,6 +50,7 @@ import {
 } from './utilities/common.ts';
 import { waterSourceSeedRadius } from './utilities/water.ts';
 import { collectUtilitySite, runUtilityHooks } from './utilities/hooks.ts';
+import { FALLOUT_RADIUS, falloutPollution } from './utilities/power.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { getDistrictStreetReliefMult } from './transitEconomics.ts';
@@ -2481,6 +2482,10 @@ export function evaluateCitySystems(
           break;
         case 'incinerator':
           stampField(x, y, 4, pollGrid, 30 * cleanAirMult);
+          break;
+        case 'ruins':
+          // Nuclear meltdown fallout (power.ts): fades over FALLOUT_TICKS; ordinary ruins have no falloutUntil.
+          if (t.falloutUntil !== undefined) stampField(x, y, FALLOUT_RADIUS, pollGrid, falloutPollution(t, ctx.totalTicks));
           break;
         case 'landfill':
           stampField(x, y, 4, pollGrid, 16 * cleanAirMult);

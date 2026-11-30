@@ -140,3 +140,24 @@ Code: `src/sim/utilities/waste.ts` (all logic), small hunks in `civAi.ts` (trash
 * New derived tile flag `recycleCoverage` (types.ts, `tileShape.ts`, `editHistory.ts` DERIVED_TILE_KEYS), set in the recycling coverage block of `citySystems.ts`.
 
 **Left open**: the coverage radius is still `max(7, 14 x utilMult)` for all three site types; a landfill's smell and the land-value malus are not scaled by its fill; the AI places no incinerator to replace a full landfill in Age I (only another landfill).
+
+### A — Power results
+
+Code: `src/sim/utilities/power.ts` (all logic), one `case 'ruins'` in the `citySystems.ts` emitter switch (fallout), one AI line in `civAi.ts`, tests `utilPower.test.ts` + `utilPowerAiSim.test.ts` (heavy, ~15-25 s).
+
+| Source | Final numbers |
+|---|---|
+| Coal `power_plant` | Unchanged (57 / 185 / 521 MW; still summed via `acc.powerPlants`). |
+| Wind | 14 / 22 / 34 MW. Hill (elev >= 2) x1.35, Winter x1.2, Summer x0.85, plus a deterministic gust of +-6% (hash of tick>>2 and tile; no RNG). |
+| Solar | 240 MW x (1 - `nightFactor`), so 0 at night and partial at dusk/dawn; Winter x0.6. |
+| Gas | 0 / 150 / 360 MW. Fuel 0.6 gold per plant per tick in Age II, 1.0 in Age III. Output is 0 when `civ.gold` < one plant's fuel; the bill uses the same test. |
+| Nuclear | 1600 MW, upkeep 2.5 gold per tick (gold never goes below 0). |
+| Meltdown | Only with the `disasters` crisis on. Per plant per tick: 0.4% when HP < 40%, +0.25% when the Utilities budget mult < 0.7. The roll is a pure hash of (tick, tile), so `ctx.rng` is not advanced. The 3x3 becomes `ruins` (excavated) and the primary tile gets `falloutUntil = tick + 1500`. |
+| Fallout | Pollution stamped by the ruins tile: radius 10, peak 70, fading linearly over 1500 ticks. Saved as tile field `falloutUntil` (engine extras key `fou`, also added to `tileShape.ts`). |
+| AI (`pickAiPowerSource`) | Replaces the final `pick('power_plant', powerShort)`. Order: nuclear (Age III, gold >= 500, budget >= 85%, < 2), solar (Age III, gold >= 140, < 3), then gas (Age II+, gold >= 200, clean air) / wind (Age II+, < 4; first when avg pollution >= 14 or gold < 120), else coal. Never stacks a new plant while one is unfinished; kinds in `skip` fall through. New generators count in `stat.powerPlants`. The earlier Age II rescue line (`pick('power_plant', cpu && ... < 1)`) still builds coal first. |
+
+Notes for the lead / open items:
+* `evaluateCitySystems` runs many times per tick (placements, advisors, AI), so `tickPowerSources` guards on `ctx.totalTicks` with a module-level `WeakMap<Civilization, tick>` (not saved: at worst one double bill after a load). It does nothing at tick 0.
+* Capacity is summed before the hook runs, so an unpaid gas plant is detected from `civ.gold` directly (same tick, no lag). With several gas plants and gold between one and N fuel bills, the last ones may be billed 0 while still producing for that tick.
+* Meltdown logic lives in power.ts, not `disasters.ts` (no edit needed there). The gas pollution case (10 smog r3) is unchanged.
+* Meltdown leaves `ruins`, which the AI/advisor excavation code ignores because `excavated = true`.

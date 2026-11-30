@@ -44,6 +44,7 @@ import {
 } from './citySystems.ts';
 import { stepAiRivalryForCiv } from './aiRivalry.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { isAltPowerPlant, pickAiPowerSource } from './utilities/power.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
 import { getDistrictForTile } from './districts.ts';
@@ -2382,7 +2383,7 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   else if (t.structure === 'park') {
     c.parks++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.6;
-  } else if (t.structure === 'power_plant') c.powerPlants++;
+  } else if (t.structure === 'power_plant' || isAltPowerPlant(t.structure)) c.powerPlants++;
   else if (t.structure === 'substation') c.substations++;
   else if (t.structure === 'transit_depot') c.transitDepots++;
   else if (t.structure === 'metro_station') {
@@ -4115,7 +4116,7 @@ export function chooseAiBuild(
     have('park', stat.parks) < parkTarget &&
       (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
   );
-  pick('power_plant', powerShort);
+  pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, powerShort);
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
   pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
   pick(
