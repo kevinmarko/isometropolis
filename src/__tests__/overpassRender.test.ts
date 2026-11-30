@@ -269,7 +269,7 @@ describe('traffic over and under an overpass', () => {
         (Math.abs(dz) > Math.abs(dx) ? street : highway).push([x, y, z]);
       },
       emitWake() {},
-      emitTrailFromPoints() {},
+      emitTrailFromPoints() {}, emitLight() {},
     };
     for (let i = 0; i < 400; i++) tm.update(w, mesh, 0.1, i * 0.1, 0, 40, 40, 1000, emitter);
     // Cars on the cross street do drive through the overpass tile (the run no longer stops short of it)...
@@ -504,7 +504,7 @@ describe('2-wide parallel expressway overpasses', () => {
         }
       },
       emitWake() {},
-      emitTrailFromPoints() {},
+      emitTrailFromPoints() {}, emitLight() {},
     };
     for (let i = 0; i < 450; i++) tm.update(w, mesh, 0.1, i * 0.1, 0, 40.5, 40.5, 1000, emitter);
     expect(seen40).toBeGreaterThan(0);

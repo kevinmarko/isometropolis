@@ -14,6 +14,7 @@ import { frontRot } from '../buildings/kit.ts';
 import { precipitationAt } from '../fx/weather3d.ts';
 import { ArchetypeId, DynamicEmitter } from './types.ts';
 import { clamp } from './paths.ts';
+import { WalkTripManager } from './walkTrips.ts';
 import {
   CivilianArch,
   LOOK_BACKPACK,
@@ -412,6 +413,8 @@ function rainOverride(): boolean | undefined {
 export class PedestrianManager {
   private readonly tracks = new Map<number, PersonTrack>();
   private readonly ambient: AmbientWalker[] = [];
+  /** Walkers following the simulation's real walk trips (state.odFlowIndex). */
+  public readonly walkTrips = new WalkTripManager((arch, R) => makePerson(arch, R));
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
   private lastDirtyVersion = -1;
@@ -436,11 +439,13 @@ export class PedestrianManager {
     this.lastTilesRef = null;
     this.lastDirtyVersion = -1;
     this.lastAmbientRebuildSec = -Infinity;
+    this.walkTrips.invalidate();
   }
 
   public dispose(): void {
     this.tracks.clear();
     this.ambient.length = 0;
+    this.walkTrips.dispose();
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.lastDirtyVersion = -1;
@@ -1097,7 +1102,15 @@ export class PedestrianManager {
       }
     }
 
-    // 2. Ambient sidewalk / plaza / park / quay people
+    // 2. Real walk trips from the commute solver: sidewalk walkers that wait at signalised junctions
+    if (cullR2 >= 0) {
+      this.walkTrips.update(
+        state, mesh, timeSec, targetX, targetZ, viewR,
+        Math.round(ambientBudgetFor(viewR) * 0.5), zoomKeepFor(viewR), raining, emitter
+      );
+    }
+
+    // 3. Ambient sidewalk / plaza / park / quay people
     if (cullR2 < 0) return;
     // Budget: pass 1 finds every walker's real position and whether it is eligible and in view; a keep-hash
     // histogram then gives the exact cutoff that leaves at most the budget, so a small change in the

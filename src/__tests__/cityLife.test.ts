@@ -17,7 +17,7 @@ const wakes: number[] = [];
 const emitter: DynamicEmitter = {
   emitVehicle: () => {},
   emitWake: (x, z) => void wakes.push(x, z),
-  emitTrailFromPoints: () => {},
+  emitTrailFromPoints: () => {}, emitLight: () => {},
 };
 
 describe('city life: birds and boats', () => {

@@ -9,6 +9,7 @@ let vehicleMat: THREE.MeshStandardMaterial | null = null;
 let depthMat: THREE.MeshDepthMaterial | null = null;
 let wakeMat: THREE.ShaderMaterial | null = null;
 let trailMat: THREE.MeshBasicMaterial | null = null;
+let lightDotMat: THREE.MeshBasicMaterial | null = null;
 let materialRefCount = 0;
 
 export function acquireDynamicMaterials(): void {
@@ -300,6 +301,13 @@ export function getNightTrailMaterial(): THREE.MeshBasicMaterial {
   return trailMat;
 }
 
+/** Unlit HDR material for vehicle light dots (per-instance colour, not tone-mapped so bloom picks them up). */
+export function getLightDotMaterial(): THREE.MeshBasicMaterial {
+  if (lightDotMat) return lightDotMat;
+  lightDotMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
+  return lightDotMat;
+}
+
 function disposeDynamicMaterialsNow(): void {
   if (vehicleMat) {
     vehicleMat.dispose();
@@ -316,6 +324,10 @@ function disposeDynamicMaterialsNow(): void {
   if (trailMat) {
     trailMat.dispose();
     trailMat = null;
+  }
+  if (lightDotMat) {
+    lightDotMat.dispose();
+    lightDotMat = null;
   }
 }
 

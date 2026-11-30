@@ -32,7 +32,7 @@ interface Internals {
 }
 const inner = (tm: TrafficManager): Internals => tm as unknown as Internals;
 
-const NOOP: DynamicEmitter = { emitVehicle() {}, emitWake() {}, emitTrailFromPoints() {} };
+const NOOP: DynamicEmitter = { emitVehicle() {}, emitWake() {}, emitTrailFromPoints() {}, emitLight() {} };
 
 function arena(x0 = 0, x1 = 256, y0 = 0, y1 = 256): WorldState {
   const w = new WorldState();
@@ -336,7 +336,7 @@ describe('TrafficManager roundabouts', () => {
           pts.push({ x, z, dx, dz });
         },
         emitWake() {},
-        emitTrailFromPoints() {},
+        emitTrailFromPoints() {}, emitLight() {},
       };
       for (let i = 0; i < 400; i++) tm.update(w, m, 0.05, 0, 0, 42, 60, 1000, em);
       const inTile = pts.filter((p) => Math.floor(p.x) === 42 && Math.floor(p.z) === 60);

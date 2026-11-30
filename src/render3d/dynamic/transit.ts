@@ -5,17 +5,24 @@
 import { MAP_SIZE, Tile, TransitLine, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
-import { WATER_Y, isWaterTile } from '../coords3d.ts';
-import { getBridgeSpanInfo } from '../roads/splines.ts';
+import { WATER_Y, hash01, isWaterTile } from '../coords3d.ts';
+import { getBridgeSpanInfo, roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
 import { ArchetypeId, DynamicEmitter, LayerHint } from './types.ts';
 import {
   HeightSample,
   SplinePath,
   buildFilletedSpline,
+  buildSignalMask,
   clamp,
   getRightHandLaneOffset,
+  isTrafficAxisGreen,
   sampleWorldHeight,
 } from './paths.ts';
+import type { CarOccupancy } from './carOccupancy.ts';
+import { BUS_LOOKAHEAD, BusHold, busRateTarget, busStopsForSignal, makeBusHold, stepBusHold } from './busHold.ts';
+import { WALK_LOOKS, packPersonTint } from './peopleLook.ts';
+import { TURN_LOOKAHEAD, VEHICLE_LIGHTS, VehicleLightSpec, isBraking, nextBrakeHold, turnSignalSide } from './vehicleLights.ts';
+import { emitVehicleLights } from './traffic.ts';
 import { RAIL_TRACK_OFFSET, TRAM_TRACK_OFFSET, railHeadLiftAt, railTrackFactorAt } from '../roads/railGeom.ts';
 import { isElRailRamp } from '../../sim/elRailRamps.ts';
 import {
@@ -407,6 +414,52 @@ interface CachedTransitSpline {
   groupBase: number;
   groupTotal: number;
   groupPhase: number;
+  /** Stop arc positions (consist centre), termini first and last. */
+  stops: number[];
+  /** Buses: each vehicle's hold state (signals, the car ahead), carried across rebuilds by line id. */
+  holds: BusHold[];
+  /** Bus and tram lines: riders waiting at each stop (see StopWaiting). */
+  wait: StopWaiting | null;
+  /** Buses: lamp positions relative to the front car (an articulated bus has its tail lamps on the trailer). */
+  lightSpec: VehicleLightSpec | null;
+}
+
+/** A bus's lamps relative to its front car; an articulated bus's tail lamps sit at the back of the trailer. */
+function busLightSpec(cars: readonly ConsistCar[], length: number): VehicleLightSpec | null {
+  const base = VEHICLE_LIGHTS.bus;
+  if (!base || cars.length === 0) return null;
+  if (cars.length === 1) return base;
+  // Front car centre is `cars[0].offset` from the consist centre; the consist ends `length / 2` behind that centre
+  return { ...base, rear: -(cars[0].offset + length * 0.5) + 0.002 };
+}
+
+/** Most riders drawn waiting at one stop for one direction. */
+const MAX_WAITING = 6;
+/** Most waiting / boarding riders drawn per frame, all lines together. */
+const MAX_WAITING_DRAWN = 140;
+const NOT_BOARDING = 255;
+const RIDER_COATS = [0x2c3e50, 0x45494f, 0xb58a5a, 0x7a2e3a, 0xd8ccb2, 0x3d5a73, 0xd9654b, 0xe3a83a, 0x7fa36b, 0x2f8f8a, 0x6fa8d6, 0x9a5a86];
+
+/**
+ * Riders waiting at a line's stops, one group per (stop, direction it leaves in): group `k * 2 + (dir > 0 ? 1 : 0)`.
+ * The crowd grows between vehicles up to a size set by the stop's boardings, then walks to the door during the dwell.
+ */
+interface StopWaiting {
+  waiting: Float32Array;
+  cap: Float32Array;
+  boardStamp: Int32Array;
+  boardP: Float32Array;
+  boardS: Float32Array;
+  boardN: Uint8Array;
+  batch: Uint16Array;
+  /** Kerb spot (sidewalk on the departure side), its height above the road, facing (towards the road) and along. */
+  gx: Float32Array;
+  gz: Float32Array;
+  gyOff: Float32Array;
+  fx: Float32Array;
+  fz: Float32Array;
+  /** Seconds between vehicles at a stop. */
+  headway: number;
 }
 
 /**
@@ -428,6 +481,7 @@ export const SPLINE_TILE_FIELDS = [
   'hasBusStop',
   'manualStopKind',
   'roadStyle',
+  'level',
   'roadDir',
   'drawbridgeOpen',
   'multiTileOrigin',
@@ -603,6 +657,12 @@ export class TransitManager {
   private readonly lineUnitCounts = new Map<string, number>();
   private readonly lineTint = new Map<string, number>();
   private readonly svc = makeServiceSample();
+  /** Bus hold states by line id (see CachedTransitSpline.holds). */
+  private readonly busHolds = new Map<string, BusHold[]>();
+  private readonly signalMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  private signalTilesRef: unknown = null;
+  private signalDirtyVersion = -1;
+  private waitingDrawn = 0;
 
   public invalidate(): void {
     this.lastStateRef = null;
@@ -616,6 +676,8 @@ export class TransitManager {
     this.unitTracks.clear();
     this.transitSplines.length = 0;
     this.lineUnitCounts.clear();
+    this.busHolds.clear();
+    this.signalTilesRef = null;
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.lastMeshRef = null;
@@ -770,6 +832,11 @@ export class TransitManager {
       }
       const stops = buildStopList(stopS, minS, maxS, Math.max(0.6, half));
       const profile = buildServiceProfile(stops, TRANSIT_MODE_SPECS[line.mode]);
+      let holds: BusHold[] = [];
+      if (line.mode === 'bus') {
+        holds = this.busHolds.get(line.id) ?? [];
+        this.busHolds.set(line.id, holds);
+      }
 
       this.transitSplines.push({
         line,
@@ -787,6 +854,10 @@ export class TransitManager {
         groupBase: 0,
         groupTotal: 1,
         groupPhase: i * 0.37,
+        stops,
+        holds,
+        wait: line.mode === 'bus' || line.mode === 'tram' ? this.buildStopWaiting(line, spl, stops, profile.cycle, tiles) : null,
+        lightSpec: line.mode === 'bus' ? busLightSpec(cars, length) : null,
       });
     }
     // Shared timetables for lines on the same route (see CachedTransitSpline.routeKey)
@@ -806,6 +877,205 @@ export class TransitManager {
     for (const ts of this.transitSplines) ts.groupTotal = groups.get(ts.routeKey)!.total;
   }
 
+  /** Kerb spots and crowd sizes for a bus / tram line's stops. */
+  private buildStopWaiting(line: TransitLine, spl: SplinePath, stops: readonly number[], cycle: number, tiles: Tile[][]): StopWaiting {
+    const g = stops.length * 2;
+    const w: StopWaiting = {
+      waiting: new Float32Array(g),
+      cap: new Float32Array(g),
+      boardStamp: new Int32Array(g),
+      boardP: new Float32Array(g),
+      boardS: new Float32Array(g),
+      boardN: new Uint8Array(g).fill(NOT_BOARDING),
+      batch: new Uint16Array(g),
+      gx: new Float32Array(g),
+      gz: new Float32Array(g),
+      gyOff: new Float32Array(g),
+      fx: new Float32Array(g),
+      fz: new Float32Array(g),
+      headway: Math.max(4, cycle / Math.max(1, line.fleetSize ?? 1)),
+    };
+    const out = new Float64Array(6);
+    const last = stops.length - 1;
+    for (let k = 0; k < stops.length; k++) {
+      spl.sampleAt(stops[k], out);
+      const tx = clamp(Math.floor(out[0]), 0, MAP_SIZE - 1);
+      const ty = clamp(Math.floor(out[2]), 0, MAP_SIZE - 1);
+      const t = tiles[ty]?.[tx];
+      let boardings = -1;
+      for (const sb of line.stopBoardings ?? []) {
+        if (Math.abs(sb.x - tx) + Math.abs(sb.y - ty) <= 1) boardings = Math.max(boardings, sb.boardings);
+      }
+      const cap = boardings < 0 ? 2 : clamp(Math.round(1 + boardings / 30), 1, MAX_WAITING);
+      let lat = 0.36;
+      let yOff = 0;
+      if (t && (t.structure === 'road' || t.structure === 'bridge')) {
+        const spec = roadWidthSpec(t.roadStyle ?? 'cobble', t.level);
+        if (spec.hasSidewalk) {
+          lat = spec.kRoad + (0.5 - spec.kRoad) * 0.4;
+          yOff = spec.sidewalkH;
+        }
+      }
+      const hl = Math.hypot(out[3], out[5]) || 1;
+      for (let d = 0; d < 2; d++) {
+        const dir = d === 1 ? 1 : -1;
+        const gi = k * 2 + d;
+        // Nobody boards at a terminus in the direction that ends there
+        if ((k === 0 && dir < 0) || (k === last && dir > 0)) continue;
+        const hx = (out[3] / hl) * dir;
+        const hz = (out[5] / hl) * dir;
+        // Right of the departure heading: the kerb the vehicle pulls up at
+        const rx = -hz;
+        const rz = hx;
+        w.cap[gi] = cap;
+        w.waiting[gi] = cap * hash01(k, d, 913);
+        w.gx[gi] = out[0] + rx * lat;
+        w.gz[gi] = out[2] + rz * lat;
+        w.gyOff[gi] = yOff;
+        w.fx[gi] = -rx;
+        w.fz[gi] = -rz;
+      }
+    }
+    return w;
+  }
+
+  private refreshSignalMask(state: WorldState): void {
+    if (this.signalTilesRef === state.tiles && this.signalDirtyVersion === state.renderDirtyVersion) return;
+    this.signalTilesRef = state.tiles;
+    this.signalDirtyVersion = state.renderDirtyVersion;
+    buildSignalMask(state.tiles, this.signalMask);
+  }
+
+  /**
+   * Distance (tiles) from a bus front at arc `headS`, heading `dir`, to the stop line of a red signal within
+   * BUS_LOOKAHEAD; Infinity when the way is clear or the front is already in the junction.
+   */
+  private signalStopDistance(spl: SplinePath, headS: number, dir: number, timeSec: number): number {
+    if (headS < 0 || headS > spl.totalLen) return Infinity;
+    spl.sampleAt(headS, this.carSampleOut);
+    const headIdx = clamp(Math.floor(this.carSampleOut[2]), 0, MAP_SIZE - 1) * MAP_SIZE + clamp(Math.floor(this.carSampleOut[0]), 0, MAP_SIZE - 1);
+    if (this.signalMask[headIdx] === 1) return Infinity;
+    const step = 0.05;
+    for (let k = 1; k * step <= BUS_LOOKAHEAD; k++) {
+      const s = headS + dir * k * step;
+      if (s < 0 || s > spl.totalLen) break;
+      spl.sampleAt(s, this.carSampleOut);
+      const idx = clamp(Math.floor(this.carSampleOut[2]), 0, MAP_SIZE - 1) * MAP_SIZE + clamp(Math.floor(this.carSampleOut[0]), 0, MAP_SIZE - 1);
+      if (idx === headIdx || this.signalMask[idx] !== 1) continue;
+      const isEW = Math.abs(this.carSampleOut[3]) > Math.abs(this.carSampleOut[5]);
+      if (isTrafficAxisGreen(timeSec, isEW)) return Infinity;
+      return Math.max(0, (k - 0.5) * step - 0.06);
+    }
+    return Infinity;
+  }
+
+  /** A vehicle dwelling at one of the line's stops: the riders waiting for its direction board. */
+  private markBoarding(ts: CachedTransitSpline, stamp: number): void {
+    const w = ts.wait;
+    if (!w) return;
+    const s = this.svc.s;
+    for (let k = 0; k < ts.stops.length; k++) {
+      if (Math.abs(ts.stops[k] - s) > 1e-3) continue;
+      const gi = k * 2 + (this.svc.departDir > 0 ? 1 : 0);
+      if (w.cap[gi] <= 0) return;
+      if (w.boardN[gi] === NOT_BOARDING) w.boardN[gi] = Math.min(MAX_WAITING, Math.floor(w.waiting[gi]));
+      w.boardStamp[gi] = stamp;
+      w.boardP[gi] = this.svc.dwellP;
+      w.boardS[gi] = s;
+      return;
+    }
+  }
+
+  /** Grows each stop's crowd, resets it after a vehicle leaves, and draws the riders (walking to the door while boarding). */
+  private updateStopWaiting(
+    ts: CachedTransitSpline,
+    li: number,
+    stamp: number,
+    dt: number,
+    timeSec: number,
+    mesh: TerrainMeshCache,
+    tiles: Tile[][],
+    targetX: number,
+    targetZ: number,
+    viewR2: number,
+    emitter: DynamicEmitter
+  ): void {
+    const w = ts.wait;
+    if (!w) return;
+    const spl = ts.spline;
+    const doorLat = ts.line.mode === 'tram' ? TRAM_TRACK_OFFSET + 0.06 : 0.22;
+    for (let gi = 0; gi < w.cap.length; gi++) {
+      const cap = w.cap[gi];
+      if (cap <= 0) continue;
+      const boarding = w.boardStamp[gi] === stamp;
+      if (!boarding && w.boardN[gi] !== NOT_BOARDING) {
+        // The vehicle has left with everyone who was waiting
+        w.waiting[gi] = 0;
+        w.boardN[gi] = NOT_BOARDING;
+        w.batch[gi] = (w.batch[gi] + 1) & 0xffff;
+      }
+      if (!boarding) w.waiting[gi] = Math.min(cap, w.waiting[gi] + (dt * cap) / w.headway);
+      const n = boarding ? w.boardN[gi] : Math.floor(w.waiting[gi]);
+      if (n <= 0) continue;
+      const gx = w.gx[gi];
+      const gz = w.gz[gi];
+      const ddx = gx - targetX;
+      const ddz = gz - targetZ;
+      if (viewR2 < 0 || ddx * ddx + ddz * ddz > viewR2) continue;
+      const fx = w.fx[gi];
+      const fz = w.fz[gi];
+      // Along the kerb: the departure heading is (fz, -fx) rotated from the facing (towards the road)
+      const ax = -fz;
+      const az = fx;
+      let doorX = 0;
+      let doorZ = 0;
+      const dir = (gi & 1) === 1 ? 1 : -1;
+      if (boarding) {
+        const sDoor = clamp(w.boardS[gi] + dir * Math.max(0, ts.consistLen * 0.5 - 0.09), 0, spl.totalLen);
+        spl.sampleAt(sDoor, this.carSampleOut);
+        const hl = Math.hypot(this.carSampleOut[3], this.carSampleOut[5]) || 1;
+        doorX = this.carSampleOut[0] + (-this.carSampleOut[5] / hl) * dir * doorLat;
+        doorZ = this.carSampleOut[2] + (this.carSampleOut[3] / hl) * dir * doorLat;
+      }
+      const batch = w.batch[gi];
+      for (let i = 0; i < n; i++) {
+        if (this.waitingDrawn >= MAX_WAITING_DRAWN) return;
+        const r1 = hash01(li * 131 + gi, i + batch * 7, 401);
+        const r2 = hash01(li * 131 + gi, i + batch * 7, 402);
+        const spread = (i - (n - 1) * 0.5) * 0.075 + (r1 - 0.5) * 0.025;
+        const back = r2 * 0.05;
+        let px = gx + ax * spread - fx * back;
+        let pz = gz + az * spread - fz * back;
+        let hx = fx + ax * (r1 - 0.5) * 0.6;
+        let hz = fz + az * (r1 - 0.5) * 0.6;
+        let swing = 0.14 * Math.sin(timeSec * 1.6 + r1 * 20);
+        let yOff = w.gyOff[gi];
+        if (boarding) {
+          const q = clamp((w.boardP[gi] - 0.08 - i * 0.1) / 0.3, 0, 1);
+          if (q >= 1) continue; // on board
+          if (q > 0) {
+            const ox = doorX - px;
+            const oz = doorZ - pz;
+            px += ox * q;
+            pz += oz * q;
+            hx = ox;
+            hz = oz;
+            swing = Math.sin(timeSec * 9 + r2 * 20);
+            yOff *= 1 - clamp((q - 0.4) / 0.4, 0, 1); // step off the kerb onto the road
+          }
+        }
+        const y = surfaceRoadYAt(mesh, tiles, px, pz) + yOff;
+        const arch = r2 < 0.55 ? 'commuter' : 'pedestrian';
+        const looks = WALK_LOOKS[arch];
+        const look = looks[Math.min(looks.length - 1, Math.floor(hash01(li, gi * 8 + i, 403) * looks.length))];
+        const coat = RIDER_COATS[Math.floor(r1 * RIDER_COATS.length) % RIDER_COATS.length];
+        const tint = packPersonTint(coat, Math.floor(r2 * 8) & 7, Math.floor(r1 * 7) & 7, look);
+        emitter.emitVehicle(arch, px, y, pz, hx, 0, hz, tint, 1, swing);
+        this.waitingDrawn++;
+      }
+    }
+  }
+
   public update(
     state: WorldState,
     mesh: TerrainMeshCache,
@@ -815,11 +1085,17 @@ export class TransitManager {
     targetX: number,
     targetZ: number,
     cullR: number,
-    emitter: DynamicEmitter
+    emitter: DynamicEmitter,
+    occupancy?: CarOccupancy
   ): void {
     this.rebuildTransitSplinesIfNeeded(state, mesh);
+    this.refreshSignalMask(state);
+    this.waitingDrawn = 0;
     const tiles = state.tiles;
     const cullR2 = cullR <= 0 ? -1 : cullR * cullR;
+    // Waiting riders use the trimmed people radius (pedestrians.ts PEOPLE_MARGIN_TRIM)
+    const peopleR = Math.max(8, cullR - 22);
+    const peopleR2 = cullR <= 0 ? -1 : peopleR * peopleR;
     const drawTrails = nightFactor > 0.15;
     const stepDt = clamp(dt, 0, 0.1);
     const stamp = ++this.frameStamp;
@@ -1082,14 +1358,61 @@ export class TransitManager {
       const slots = Math.max(ts.groupTotal, ts.groupBase + desired);
 
       for (let v = 0; v < remaining; v++) {
-        sampleServiceProfile(ts.profile, timeSec + lineOffset + ((ts.groupBase + v) / slots) * cycle, this.svc);
+        let hold: BusHold | null = null;
+        if (mode === 'bus') {
+          while (ts.holds.length <= v) ts.holds.push(makeBusHold(hash01(li, ts.holds.length, 4243)));
+          hold = ts.holds[v];
+        }
+        sampleServiceProfile(ts.profile, timeSec + lineOffset + ((ts.groupBase + v) / slots) * cycle - (hold ? hold.lag : 0), this.svc);
         const sC = this.svc.s;
         const dir = this.svc.dir;
+        if (this.svc.dwelling) this.markBoarding(ts, stamp);
 
         spl.sampleAt(sC, this.sampleOut);
         const ddx = this.sampleOut[0] - targetX;
         const ddz = this.sampleOut[2] - targetZ;
-        if (ddx * ddx + ddz * ddz > cullR2) continue;
+        if (ddx * ddx + ddz * ddz > cullR2) {
+          if (hold) stepBusHold(hold, busRateTarget(Infinity, this.svc.speed, hold.lag), stepDt, false);
+          continue;
+        }
+        if (hold) {
+          // Hold for a red signal or the car in front (not while dwelling or turning round at a terminus)
+          let obstacle = Infinity;
+          let byCar = false;
+          if (this.svc.dwelling) hold.sigHold = false;
+          else {
+            const headS = sC + dir * ts.consistLen * 0.5;
+            const v0 = this.svc.speed * hold.rate;
+            const dSig = this.signalStopDistance(spl, headS, dir, timeSec);
+            if (dSig < Infinity && (hold.sigHold || busStopsForSignal(dSig, v0))) {
+              obstacle = dSig;
+              hold.sigHold = true;
+            } else {
+              hold.sigHold = false;
+            }
+            if (occupancy && hold.squeeze <= 0 && headS >= 0 && headS <= spl.totalLen) {
+              spl.sampleAt(headS, this.carSampleOut);
+              const hl = Math.hypot(this.carSampleOut[3], this.carSampleOut[5]) || 1;
+              const hx = (this.carSampleOut[3] / hl) * dir;
+              const hz = (this.carSampleOut[5] / hl) * dir;
+              const tX = clamp(Math.floor(this.carSampleOut[0]), 0, MAP_SIZE - 1);
+              const tY = clamp(Math.floor(this.carSampleOut[2]), 0, MAP_SIZE - 1);
+              const lat = getRightHandLaneOffset(tiles[tY]?.[tX], ts.layerHint, 1);
+              const fx = this.carSampleOut[0] - hz * lat;
+              const fz = this.carSampleOut[2] + hx * lat;
+              // Car centre minus half a car and a small gap
+              const dCar = occupancy.aheadDistance(fx, fz, hx, hz, BUS_LOOKAHEAD + 0.2, 0.09) - 0.09 - 0.07;
+              if (dCar < obstacle) {
+                obstacle = Math.max(0, dCar);
+                byCar = true;
+              }
+            }
+          }
+          stepBusHold(hold, busRateTarget(obstacle, this.svc.speed, hold.lag), stepDt, byCar);
+          const eff = this.svc.dwelling ? 0 : this.svc.speed * hold.rate;
+          hold.brakeHold = nextBrakeHold(hold.brakeHold, stepDt, isBraking(hold.prevSpeed, eff, eff, this.svc.dwelling || hold.rate < 0.05, stepDt));
+          hold.prevSpeed = eff;
+        }
 
         // Right-hand running: forward trips on one track, return trips on the other; trains and trams cross to
         // the centreline over the last TERMINUS_CROSSOVER tiles so changing ends at a terminus has no jump.
@@ -1202,10 +1525,19 @@ export class TransitManager {
             }
           }
           emitter.emitVehicle(car.arch, px, wy, pz, hx, pitchY, hz, car.tint >= 0 ? car.tint : ts.tintHex, 1);
+          if (c === 0 && hold && ts.lightSpec) {
+            let turn: -1 | 0 | 1 = 0;
+            const aheadS = carS + dir * TURN_LOOKAHEAD;
+            if (!turning && !this.svc.dwelling && aheadS >= 0 && aheadS <= spl.totalLen) {
+              spl.sampleAt(aheadS, this.sampleOut);
+              turn = turnSignalSide(hx, hz, this.sampleOut[3] * dir, this.sampleOut[5] * dir);
+            }
+            emitVehicleLights(emitter, hold, ts.lightSpec, px, wy, pz, hx, pitchY, hz, turn, timeSec, nightFactor);
+          }
         }
 
         // Curved night light trail behind the leading end of passenger vehicles
-        if (drawTrails && mode !== 'freight_rail' && mode !== 'ferry' && !this.svc.dwelling) {
+        if (drawTrails && mode !== 'freight_rail' && mode !== 'ferry' && !this.svc.dwelling && (!hold || hold.rate > 0.05)) {
           const front = ts.turnsAtTerminus ? headS : sC + dir * ts.consistLen * 0.5;
           const trailLen = rail ? 1.35 : mode === 'tram' ? 0.95 : 0.85;
           const width = rail ? 0.036 : mode === 'tram' ? 0.032 : 0.03;
@@ -1213,6 +1545,7 @@ export class TransitManager {
           this.emitSplineTrail(spl, clamp(front, 0, spl.totalLen), dir, laneOff, trailLen, 2.2, 1.5, 0.56, width, ts.layerHint, mesh, tiles, emitter);
         }
       }
+      if (ts.wait) this.updateStopWaiting(ts, li, stamp, stepDt, timeSec, mesh, tiles, targetX, targetZ, peopleR2, emitter);
     }
   }
 

@@ -12,6 +12,16 @@ import { P } from '../buildings/kit.ts';
 import { CONGESTED_TRAFFIC_LOAD } from '../../sim/trafficThresholds.ts';
 import { ArchetypeId, DIR8_VEC, DynamicEmitter, LayerHint } from './types.ts';
 import {
+  TURN_LOOKAHEAD,
+  VEHICLE_LIGHTS,
+  blinkOn,
+  isBraking,
+  nextBrakeHold,
+  nightLightLevel,
+  turnSignalSide,
+  type VehicleLightSpec,
+} from './vehicleLights.ts';
+import {
   HeightSample,
   SplinePath,
   buildFilletedSpline,
@@ -21,6 +31,7 @@ import {
   isTrafficAxisGreen,
   sampleWorldHeight,
 } from './paths.ts';
+import { CarOccupancy } from './carOccupancy.ts';
 
 interface RoadStream {
   spline: SplinePath;
@@ -69,6 +80,10 @@ interface RoadAgent {
   isFastTrail: boolean;
   /** > 0 while an OD car is off the street (removed at its destination, waiting to respawn at the origin). */
   respawnIn: number;
+  /** Seconds of brake light left (refilled while braking, so the lamps do not flicker). */
+  brakeHold: number;
+  /** 0..1 offset of this car's turn-signal blink. */
+  signalPhase: number;
 }
 
 /** Total car budget across the whole city. */
@@ -229,6 +244,8 @@ export class TrafficManager {
   private streams: RoadStream[] = [];
   private agents: RoadAgent[] = [];
   private signalMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  /** This frame's drawn cars by tile, for buses to find the car in front (see TransitManager). */
+  public readonly occupancy = new CarOccupancy(MAX_AGENTS);
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
   private lastDirtyVersion = -1;
@@ -1474,6 +1491,8 @@ export class TrafficManager {
     ag.laneSlot = st.isOneWay ? k % 2 : st.laneSlot;
     ag.isFastTrail = archetype === 'sedan' || archetype === 'taxi' || st.isHighway;
     ag.respawnIn = respawnIn;
+    ag.brakeHold = 0;
+    ag.signalPhase = hash01(si, k, 4242);
     this.agents.push(ag);
   }
 
@@ -1489,6 +1508,7 @@ export class TrafficManager {
     emitter: DynamicEmitter
   ): void {
     this.rebuildIfNeeded(state, mesh);
+    this.occupancy.reset();
     const tiles = state.tiles;
     const cullR2 = cullR <= 0 ? -1 : cullR * cullR;
     const drawTrails = nightFactor > 0.15;
@@ -1625,8 +1645,15 @@ export class TrafficManager {
         }
       }
 
+      const speedBefore = a.speed;
       if (a.speed > target) a.speed = Math.max(target, a.speed - stepDt * brake);
       else a.speed = Math.min(target, a.speed + stepDt * 2.4);
+
+      a.brakeHold = nextBrakeHold(
+        a.brakeHold,
+        stepDt,
+        isBraking(speedBefore, a.speed, target, shouldStop || gapAhead < stopGap, stepDt)
+      );
 
       let adv = a.speed * stepDt;
       if (gapAhead !== Infinity) {
@@ -1688,6 +1715,7 @@ export class TrafficManager {
       const rz = dx / hLen;
       const px = wx + rx * laneOff;
       const pz = wz + rz * laneOff;
+      if (st.layerHint === 'surface' && !st.isHighway) this.occupancy.add(px, pz, dx, dz);
 
       // Re-sample exact height & tunnel visibility at lane-offset position
       if (!st.isCloverleaf) {
@@ -1697,6 +1725,14 @@ export class TrafficManager {
       }
 
       emitter.emitVehicle(a.archetype, px, wy, pz, dx, dy, dz, a.tintHex, 1);
+
+      const lightSpec = VEHICLE_LIGHTS[a.archetype];
+      if (lightSpec) {
+        // Turn signal: compare the current heading with the heading a short way ahead along the spline.
+        spl.sampleAt(a.s + a.dir * TURN_LOOKAHEAD, this.trailSampleOut);
+        const turn = turnSignalSide(dx, dz, this.trailSampleOut[3] * a.dir, this.trailSampleOut[5] * a.dir);
+        emitVehicleLights(emitter, a, lightSpec, px, wy, pz, dx, dy, dz, turn, timeSec, nightFactor);
+      }
 
       // Curved golden-white/amber night light trails behind moving vehicles (nightFactor > 0.15)
       if (drawTrails && a.isFastTrail && a.speed > 0.4) {
@@ -1744,6 +1780,82 @@ export class TrafficManager {
         }
       }
     }
+  }
+}
+
+const BRAKE_R = 3.6;
+const BRAKE_G = 0.14;
+const BRAKE_B = 0.1;
+const BRAKE_SIZE = 0.02;
+const TAIL_SIZE = 0.015;
+const HEAD_SIZE = 0.018;
+const SIGNAL_SIZE = 0.018;
+
+/** Emit brake lights, turn-signal blinkers and night head/tail lamps for one road car (allocation-free). */
+export function emitVehicleLights(
+  emitter: DynamicEmitter,
+  a: { brakeHold: number; signalPhase: number },
+  ls: VehicleLightSpec,
+  px: number,
+  py: number,
+  pz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  turn: -1 | 0 | 1,
+  timeSec: number,
+  nightFactor: number
+): void {
+  const hl = Math.hypot(dx, dz) || 1;
+  const fx = dx / hl;
+  const fz = dz / hl;
+  const rx = -fz;
+  const rz = fx;
+  const slope = dy / hl;
+  const night = nightLightLevel(nightFactor);
+  const braking = a.brakeHold > 0;
+  const signalOn = turn !== 0 && blinkOn(timeSec, a.signalPhase);
+
+  // Rear pair: bright brake lamps, or dim red tail lamps at night.
+  if (braking || night > 0) {
+    const k = braking ? 1 : night * 0.33;
+    const size = braking ? BRAKE_SIZE : TAIL_SIZE;
+    const bx = px + fx * ls.rear;
+    const bz = pz + fz * ls.rear;
+    const by = py + ls.y + slope * ls.rear;
+    emitter.emitLight(bx + rx * ls.lx, by, bz + rz * ls.lx, BRAKE_R * k, BRAKE_G * k, BRAKE_B * k, size);
+    emitter.emitLight(bx - rx * ls.lx, by, bz - rz * ls.lx, BRAKE_R * k, BRAKE_G * k, BRAKE_B * k, size);
+  }
+  // Headlights: two warm white dots fading in with night.
+  if (night > 0) {
+    const hx = px + fx * ls.front;
+    const hz = pz + fz * ls.front;
+    const hy = py + ls.y + slope * ls.front;
+    const k = night;
+    emitter.emitLight(hx + rx * ls.lx, hy, hz + rz * ls.lx, 3.0 * k, 2.6 * k, 1.7 * k, HEAD_SIZE);
+    emitter.emitLight(hx - rx * ls.lx, hy, hz - rz * ls.lx, 3.0 * k, 2.6 * k, 1.7 * k, HEAD_SIZE);
+  }
+  // Blinking amber dots at the front and rear corner on the turning side (right normal = (-fz, fx)).
+  if (signalOn) {
+    const side = turn * ls.corner;
+    emitter.emitLight(
+      px + fx * ls.front + rx * side,
+      py + ls.y + slope * ls.front,
+      pz + fz * ls.front + rz * side,
+      3.4,
+      1.8,
+      0.08,
+      SIGNAL_SIZE
+    );
+    emitter.emitLight(
+      px + fx * ls.rear + rx * side,
+      py + ls.y + slope * ls.rear,
+      pz + fz * ls.rear + rz * side,
+      3.4,
+      1.8,
+      0.08,
+      SIGNAL_SIZE
+    );
   }
 }
 
