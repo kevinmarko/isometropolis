@@ -163,9 +163,9 @@ function coplanarHits(bats: GeoBatch[], minArea = COPLANAR_STRICT): number {
   const buckets = new Map<string, T[]>();
   for (const bat of bats) {
     for (let i = 0; i < bat.pos.length; i += 9) {
-      const v = bat.pos.slice(i, i + 9), n = bat.nor.slice(i, i + 3);
+      const v = Array.from(bat.pos.subarray(i, i + 9)), n = Array.from(bat.nor.subarray(i, i + 3));
       const d = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
-      const rec: T = { n, d, v, c: bat.col.slice(i, i + 3), bb: [Math.min(v[0], v[3], v[6]), Math.max(v[0], v[3], v[6]), Math.min(v[1], v[4], v[7]), Math.max(v[1], v[4], v[7]), Math.min(v[2], v[5], v[8]), Math.max(v[2], v[5], v[8])] };
+      const rec: T = { n, d, v, c: Array.from(bat.col.subarray(i, i + 3)), bb: [Math.min(v[0], v[3], v[6]), Math.max(v[0], v[3], v[6]), Math.min(v[1], v[4], v[7]), Math.max(v[1], v[4], v[7]), Math.min(v[2], v[5], v[8]), Math.max(v[2], v[5], v[8])] };
       const key = `${Math.round(n[0] * 20)}:${Math.round(n[1] * 20)}:${Math.round(n[2] * 20)}:${Math.round(d * 200)}`;
       (buckets.get(key) ?? buckets.set(key, []).get(key)!).push(rec);
     }

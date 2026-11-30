@@ -31,13 +31,7 @@ function scratchLike(src: GeoBatch): GeoBatch {
 
 /** Appends `src`'s triangles to `dst` with x/z scaled about (cx, cz) and y about y0. */
 function appendScaled(src: GeoBatch, dst: GeoBatch, cx: number, y0: number, cz: number, k: number): void {
-  const out = dst.sink ?? dst;
-  const p = src.pos;
-  for (let i = 0; i < p.length; i += 3) out.pos.push(cx + (p[i] - cx) * k, y0 + (p[i + 1] - y0) * k, cz + (p[i + 2] - cz) * k);
-  for (const v of src.nor) out.nor.push(v);
-  for (const v of src.col) out.col.push(v);
-  for (const v of src.emis) out.emis.push(v);
-  if (src.useEmis) out.useEmis = true;
+  (dst.sink ?? dst).append(src, cx, y0, cz, k);
 }
 
 /** Builds `fn` on `lot` scaled up by `k` (see the file header). k <= 1 builds it as is. */

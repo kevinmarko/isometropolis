@@ -96,12 +96,173 @@ export function fillWindowCells(
   }
 }
 
+const EMPTY_F64 = new Float64Array(0);
+
+/** Returns `a` (holding `n` live values) or a copy with room for at least `need` values (capacity doubles). */
+function growF64(a: Float64Array, n: number, need: number): Float64Array {
+  if (need <= a.length) return a;
+  let cap = a.length < 64 ? 64 : a.length * 2;
+  if (cap < need) cap = need;
+  const z = new Float64Array(cap);
+  z.set(a.subarray(0, n));
+  return z;
+}
+
+/** Array.splice(start, del) for a typed array holding `n` live values; returns the new count. */
+function cutF64(a: Float64Array, n: number, start: number, del: number): number {
+  if (start >= n || del <= 0) return n;
+  if (del > n - start) del = n - start;
+  a.copyWithin(start, start + del, n);
+  return n - del;
+}
+
+/**
+ * Vertex storage (perf, 2026-11-30): the four attribute streams live in growable Float64Arrays with explicit
+ * counts instead of `number[]` + `push`. Growing plain arrays to millions of doubles (and dropping them after
+ * `toGeometry`) dominated the chunk build: `tri` was ~20% and GC ~11% of a whole-map build. Float64 (not Float32)
+ * keeps every value bit-identical to the old arrays until `toGeometry` rounds to Float32 exactly as before, so
+ * code that reads positions back (lot scaling, window-cell keys, roof-clutter culling) sees the same numbers.
+ *
+ * `pos` / `nor` / `col` / `emis` are read views (`subarray`, zero-copy, cached while the count is unchanged):
+ * `.length`, indexing, iteration and in-place writes (`kit.cyl` re-tags emis) behave as with the old arrays.
+ * They are NOT growable: append with `tri` / `quad` / the primitives, `pushVertex`, `pushTriRaw` or `append`,
+ * and remove with `removeVertices`. Do not keep a view across appends (a grow swaps the buffer).
+ */
 export class GeoBatch {
-  public pos: number[] = [];
-  public nor: number[] = [];
-  public col: number[] = [];
-  public emis: number[] = [];
+  private _p: Float64Array = EMPTY_F64;
+  private _n: Float64Array = EMPTY_F64;
+  private _c: Float64Array = EMPTY_F64;
+  private _e: Float64Array = EMPTY_F64;
+  private _pn = 0;
+  private _nn = 0;
+  private _cn = 0;
+  private _en = 0;
+  private _pv: Float64Array = EMPTY_F64;
+  private _nv: Float64Array = EMPTY_F64;
+  private _cv: Float64Array = EMPTY_F64;
+  private _ev: Float64Array = EMPTY_F64;
   public useEmis = false;
+
+  /** Positions, xyz per vertex (read view; see the class comment). */
+  get pos(): Float64Array {
+    const v = this._pv;
+    return v.length === this._pn && v.buffer === this._p.buffer ? v : (this._pv = this._p.subarray(0, this._pn));
+  }
+  /** Normals, xyz per vertex (read view). */
+  get nor(): Float64Array {
+    const v = this._nv;
+    return v.length === this._nn && v.buffer === this._n.buffer ? v : (this._nv = this._n.subarray(0, this._nn));
+  }
+  /** Linear vertex colours, rgb per vertex (read view). */
+  get col(): Float64Array {
+    const v = this._cv;
+    return v.length === this._cn && v.buffer === this._c.buffer ? v : (this._cv = this._c.subarray(0, this._cn));
+  }
+  /** Per-vertex emissive / auxiliary scalar (read view). */
+  get emis(): Float64Array {
+    const v = this._ev;
+    return v.length === this._en && v.buffer === this._e.buffer ? v : (this._ev = this._e.subarray(0, this._en));
+  }
+
+  /** Appends one vertex to all four streams (no `sink` redirect, like the direct pushes it replaces). */
+  pushVertex(x: number, y: number, z: number, nx: number, ny: number, nz: number, r: number, g: number, b: number, e: number): void {
+    let n = this._pn;
+    const p = (this._p = growF64(this._p, n, n + 3));
+    p[n] = x; p[n + 1] = y; p[n + 2] = z;
+    this._pn = n + 3;
+    n = this._nn;
+    const q = (this._n = growF64(this._n, n, n + 3));
+    q[n] = nx; q[n + 1] = ny; q[n + 2] = nz;
+    this._nn = n + 3;
+    n = this._cn;
+    const c = (this._c = growF64(this._c, n, n + 3));
+    c[n] = r; c[n + 1] = g; c[n + 2] = b;
+    this._cn = n + 3;
+    n = this._en;
+    const em = (this._e = growF64(this._e, n, n + 1));
+    em[n] = e;
+    this._en = n + 1;
+  }
+
+  /**
+   * Appends one triangle with a shared normal and one colour per vertex, written as given (no normal computed, no
+   * `sink` redirect, `useEmis` untouched): the terrain builder's own triangle path.
+   */
+  pushTriRaw(
+    a: V3, b: V3, c: V3, nx: number, ny: number, nz: number,
+    r0: number, g0: number, b0: number, r1: number, g1: number, b1: number, r2: number, g2: number, b2: number, e: number
+  ): void {
+    this.writeTri(a, b, c, nx, ny, nz, r0, g0, b0, r1, g1, b1, r2, g2, b2, e);
+  }
+
+  private writeTri(
+    a: V3, b: V3, c: V3, nx: number, ny: number, nz: number,
+    r0: number, g0: number, b0: number, r1: number, g1: number, b1: number, r2: number, g2: number, b2: number, e: number
+  ): void {
+    let n = this._pn;
+    const p = (this._p = growF64(this._p, n, n + 9));
+    p[n] = a[0]; p[n + 1] = a[1]; p[n + 2] = a[2];
+    p[n + 3] = b[0]; p[n + 4] = b[1]; p[n + 5] = b[2];
+    p[n + 6] = c[0]; p[n + 7] = c[1]; p[n + 8] = c[2];
+    this._pn = n + 9;
+    n = this._nn;
+    const q = (this._n = growF64(this._n, n, n + 9));
+    q[n] = nx; q[n + 1] = ny; q[n + 2] = nz;
+    q[n + 3] = nx; q[n + 4] = ny; q[n + 5] = nz;
+    q[n + 6] = nx; q[n + 7] = ny; q[n + 8] = nz;
+    this._nn = n + 9;
+    n = this._cn;
+    const col = (this._c = growF64(this._c, n, n + 9));
+    col[n] = r0; col[n + 1] = g0; col[n + 2] = b0;
+    col[n + 3] = r1; col[n + 4] = g1; col[n + 5] = b1;
+    col[n + 6] = r2; col[n + 7] = g2; col[n + 8] = b2;
+    this._cn = n + 9;
+    n = this._en;
+    const em = (this._e = growF64(this._e, n, n + 3));
+    em[n] = e; em[n + 1] = e; em[n + 2] = e;
+    this._en = n + 3;
+  }
+
+  /**
+   * Appends all of `src`'s vertices (not its LOD children). With `k`, positions are scaled by `k` about
+   * (cx, y0, cz) as `cx + (x - cx) * k` etc. (lotScale.ts); normals, colours and emis are copied as is.
+   */
+  append(src: GeoBatch, cx = 0, y0 = 0, cz = 0, k = 1): void {
+    const sp = src._p, spn = src._pn;
+    let n = this._pn;
+    const p = (this._p = growF64(this._p, n, n + spn));
+    if (k === 1 && cx === 0 && y0 === 0 && cz === 0) {
+      p.set(sp.subarray(0, spn), n);
+    } else {
+      for (let i = 0; i < spn; i += 3) {
+        p[n + i] = cx + (sp[i] - cx) * k;
+        p[n + i + 1] = y0 + (sp[i + 1] - y0) * k;
+        p[n + i + 2] = cz + (sp[i + 2] - cz) * k;
+      }
+    }
+    this._pn = n + spn;
+    n = this._nn;
+    this._n = growF64(this._n, n, n + src._nn);
+    this._n.set(src._n.subarray(0, src._nn), n);
+    this._nn = n + src._nn;
+    n = this._cn;
+    this._c = growF64(this._c, n, n + src._cn);
+    this._c.set(src._c.subarray(0, src._cn), n);
+    this._cn = n + src._cn;
+    n = this._en;
+    this._e = growF64(this._e, n, n + src._en);
+    this._e.set(src._e.subarray(0, src._en), n);
+    this._en = n + src._en;
+    if (src.useEmis) this.useEmis = true;
+  }
+
+  /** Removes vertices [v0, v1) from all streams (what `splice` did on the old arrays, clamped the same way). */
+  removeVertices(v0: number, v1: number): void {
+    this._pn = cutF64(this._p, this._pn, v0 * 3, (v1 - v0) * 3);
+    this._nn = cutF64(this._n, this._nn, v0 * 3, (v1 - v0) * 3);
+    this._cn = cutF64(this._c, this._cn, v0 * 3, (v1 - v0) * 3);
+    this._en = cutF64(this._e, this._en, v0, v1 - v0);
+  }
   /**
    * Building LOD children (renderer chunks only, see `enableLod`). `lodNear` holds fine detail drawn only at
    * near zoom, `lodFar` cheap substitutes drawn only at far zoom. `toGeometry` packs them into ONE geometry as
@@ -141,12 +302,8 @@ export class GeoBatch {
     let nz = ux * vy - uy * vx;
     const len = Math.hypot(nx, ny, nz) || 1;
     nx /= len; ny /= len; nz /= len;
-    this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-    for (let i = 0; i < 3; i++) {
-      this.nor.push(nx, ny, nz);
-      this.col.push(color[0], color[1], color[2]);
-      this.emis.push(e);
-    }
+    const r = color[0], gg = color[1], bb = color[2];
+    this.writeTri(a, b, c, nx, ny, nz, r, gg, bb, r, gg, bb, r, gg, bb, e);
     if (e > 0) this.useEmis = true;
   }
 
@@ -190,34 +347,50 @@ export class GeoBatch {
   /** Vertical cylinder / prism with `seg` sides. */
   cylinder(cx: number, y0: number, cz: number, r: number, h: number, color: RGB, seg = 8, topR = r, capColor?: RGB): void {
     const y1 = y0 + h;
+    // Rim points are computed once per angle (each was computed twice, by both neighbouring segments) with the
+    // same expressions, so the output is identical; trunks of every tree go through here.
+    const bot: V3[] = new Array(seg + 1);
+    const top: V3[] = new Array(seg + 1);
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      bot[i] = [cx + ca * r, y0, cz + sa * r];
+      top[i] = [cx + ca * topR, y1, cz + sa * topR];
+    }
+    const cap: V3 = [cx, y1, cz];
+    const capC = capColor ?? color;
     for (let i = 0; i < seg; i++) {
-      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
-      const b0: V3 = [cx + Math.cos(a0) * r, y0, cz + Math.sin(a0) * r];
-      const b1: V3 = [cx + Math.cos(a1) * r, y0, cz + Math.sin(a1) * r];
-      const t0: V3 = [cx + Math.cos(a0) * topR, y1, cz + Math.sin(a0) * topR];
-      const t1: V3 = [cx + Math.cos(a1) * topR, y1, cz + Math.sin(a1) * topR];
       if (topR <= 0.0001) {
-        this.tri(b0, t0, b1, color);
+        this.tri(bot[i], top[i], bot[i + 1], color);
       } else {
-        this.quad(b0, t0, t1, b1, color);
-        this.tri([cx, y1, cz], t1, t0, capColor ?? color);
+        this.quad(bot[i], top[i], top[i + 1], bot[i + 1], color);
+        this.tri(cap, top[i + 1], top[i], capC);
       }
     }
   }
 
   /** Hemisphere / dome. */
   dome(cx: number, y0: number, cz: number, r: number, color: RGB, seg = 10, rings = 4, hScale = 1): void {
+    // Vertex grid computed once: vertex (i, j) used to be recomputed (6 trig calls + an array) by every quad
+    // touching it, ~4x per vertex. Same expressions in the same order, so the floats are identical. Tree crowns
+    // are domes, which made this the largest single caller of `tri` in a whole-map build.
+    const cosA = new Float64Array(seg + 1), sinA = new Float64Array(seg + 1);
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      cosA[i] = Math.cos(a);
+      sinA[i] = Math.sin(a);
+    }
+    const grid: V3[] = new Array((rings + 1) * (seg + 1));
+    for (let j = 0; j <= rings; j++) {
+      const p = (j / rings) * Math.PI * 0.5;
+      const cp = Math.cos(p), y = y0 + Math.sin(p) * r * hScale;
+      for (let i = 0; i <= seg; i++) grid[j * (seg + 1) + i] = [cx + cosA[i] * cp * r, y, cz + sinA[i] * cp * r];
+    }
     for (let j = 0; j < rings; j++) {
-      const p0 = (j / rings) * Math.PI * 0.5, p1 = ((j + 1) / rings) * Math.PI * 0.5;
+      const r0 = j * (seg + 1), r1 = r0 + seg + 1;
       for (let i = 0; i < seg; i++) {
-        const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
-        const v = (a: number, p: number): V3 => [
-          cx + Math.cos(a) * Math.cos(p) * r,
-          y0 + Math.sin(p) * r * hScale,
-          cz + Math.sin(a) * Math.cos(p) * r,
-        ];
-        if (j === rings - 1) this.tri(v(a0, p0), v(a0, p1), v(a1, p0), color);
-        else this.quad(v(a0, p0), v(a0, p1), v(a1, p1), v(a1, p0), color);
+        if (j === rings - 1) this.tri(grid[r0 + i], grid[r1 + i], grid[r0 + i + 1], color);
+        else this.quad(grid[r0 + i], grid[r1 + i], grid[r1 + i + 1], grid[r0 + i + 1], color);
       }
     }
   }
@@ -324,11 +497,7 @@ export class GeoBatch {
   }
 
   merge(other: GeoBatch): void {
-    this.pos.push(...other.pos);
-    this.nor.push(...other.nor);
-    this.col.push(...other.col);
-    this.emis.push(...other.emis);
-    this.useEmis = this.useEmis || other.useEmis;
+    this.append(other);
   }
 
   /**
@@ -358,22 +527,22 @@ export class GeoBatch {
     let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     let o = 0;
     for (const b of parts) {
-      const bn = b.pos.length;
+      const bp = b.pos, bnor = b.nor, bcol = b.col, bem = b.emis;
+      const bn = bp.length;
+      // One fused pass (Float64 -> Float32 rounding happens on store, as with the old number[]). Measured faster
+      // than three Float32Array.set(Float64Array) calls, which V8 runs as a slow converting copy.
       for (let i = 0; i < bn; i += 3) {
-        const x = b.pos[i], y = b.pos[i + 1], z = b.pos[i + 2];
+        const x = bp[i], y = bp[i + 1], z = bp[i + 2];
         const j = o + i;
         posArr[j] = x; posArr[j + 1] = y; posArr[j + 2] = z;
-        norArr[j] = b.nor[i]; norArr[j + 1] = b.nor[i + 1]; norArr[j + 2] = b.nor[i + 2];
-        colArr[j] = b.col[i]; colArr[j + 1] = b.col[i + 1]; colArr[j + 2] = b.col[i + 2];
+        norArr[j] = bnor[i]; norArr[j + 1] = bnor[i + 1]; norArr[j + 2] = bnor[i + 2];
+        colArr[j] = bcol[i]; colArr[j + 1] = bcol[i + 1]; colArr[j + 2] = bcol[i + 2];
         if (x < minX) minX = x; if (x > maxX) maxX = x;
         if (y < minY) minY = y; if (y > maxY) maxY = y;
         if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
       }
-      if (emisArr && b.emis.length === bn / 3) {
-        const vo = o / 3;
-        for (let i = 0; i < b.emis.length; i++) emisArr[vo + i] = b.emis[i];
-      }
-      if (cellArr) fillWindowCells(b.pos, b.col, b.emis.length === bn / 3 ? b.emis : null, cellArr, o / 3, bn / 3);
+      if (emisArr && bem.length === bn / 3) emisArr.set(bem, o / 3);
+      if (cellArr) fillWindowCells(bp, bcol, bem.length === bn / 3 ? bem : null, cellArr, o / 3, bn / 3);
       o += bn;
     }
     const g = new THREE.BufferGeometry();

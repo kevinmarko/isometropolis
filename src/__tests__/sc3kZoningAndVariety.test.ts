@@ -61,13 +61,13 @@ const coplanarHits = (bats: GeoBatch[], minArea = 2e-5): number => {
   const buckets = new Map<string, T[]>();
   for (const bat of bats) {
     for (let i = 0; i < bat.pos.length; i += 9) {
-      const v = bat.pos.slice(i, i + 9), n = bat.nor.slice(i, i + 3);
+      const v = Array.from(bat.pos.subarray(i, i + 9)), n = Array.from(bat.nor.subarray(i, i + 3));
       const d = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
       const rec: T = {
         n,
         d,
         v,
-        c: bat.col.slice(i, i + 3),
+        c: Array.from(bat.col.subarray(i, i + 3)),
         bb: [
           Math.min(v[0], v[3], v[6]),
           Math.max(v[0], v[3], v[6]),

@@ -125,21 +125,24 @@ function limestoneAt(y: number, salt: number): RGB {
   return shade(strataColor(Math.floor(y / STRATA_H)), 0.98 + salt * 0.04);
 }
 
-/** Pushes one triangle with a shared normal and per-vertex colours. */
-function pushTri(g: GeoBatch, a: V3, b: V3, c: V3, n: V3, ca: RGB, cb: RGB, cc: RGB): void {
+/**
+ * Pushes one triangle with a shared normal and per-vertex colours, each colour multiplied by `jit` (1 = as given)
+ * and clamped to 1. Unrolled into one push per array and free of temporary arrays: this runs for every ground
+ * triangle (~7% of a whole-map build before), so per-call allocations showed up as GC time.
+ */
+function pushTri(g: GeoBatch, a: V3, b: V3, c: V3, n: V3, ca: RGB, cb: RGB, cc: RGB, jit = 1): void {
   if (g.sink) g = g.sink; // LOD scopes (perf/terrainLod.ts)
   // Strata clipping can produce collinear/duplicate points; never emit zero-area slivers
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
   const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
   if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) <= 1e-7) return;
-  g.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-  const cols = [ca, cb, cc];
-  for (let i = 0; i < 3; i++) {
-    g.nor.push(n[0], n[1], n[2]);
-    const cl = cols[i];
-    g.col.push(Math.min(1, cl[0]), Math.min(1, cl[1]), Math.min(1, cl[2]));
-    g.emis.push(0);
-  }
+  g.pushTriRaw(
+    a, b, c, n[0], n[1], n[2],
+    Math.min(1, ca[0] * jit), Math.min(1, ca[1] * jit), Math.min(1, ca[2] * jit),
+    Math.min(1, cb[0] * jit), Math.min(1, cb[1] * jit), Math.min(1, cb[2] * jit),
+    Math.min(1, cc[0] * jit), Math.min(1, cc[1] * jit), Math.min(1, cc[2] * jit),
+    0
+  );
 }
 
 /** Clips a convex polygon to y in [y0, y1]. */
@@ -208,8 +211,7 @@ function triGround(
     const f = 1 - ((0.93 - ny) / 0.09) * (terraced ? 0.08 : 0.1);
     ca = shade(ca, f); cb = shade(cb, f); cc = shade(cc, f);
   }
-  const j = (cl: RGB): RGB => [cl[0] * jit, cl[1] * jit, cl[2] * jit];
-  pushTri(g, a, b, c, n === fn ? fn : (ny >= 0.93 ? fn : n), j(ca), j(cb), j(cc));
+  pushTri(g, a, b, c, n === fn ? fn : (ny >= 0.93 ? fn : n), ca, cb, cc, jit);
 }
 
 /**

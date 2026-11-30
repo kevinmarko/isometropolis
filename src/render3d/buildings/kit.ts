@@ -1178,10 +1178,7 @@ const clutterLog = new WeakMap<Frame, ClutterRec[]>();
 
 /** Removes vertices [v0, v1) from a batch (all attribute arrays). */
 function cutRange(b: GeoBatch, v0: number, v1: number): void {
-  b.pos.splice(v0 * 3, (v1 - v0) * 3);
-  b.nor.splice(v0 * 3, (v1 - v0) * 3);
-  b.col.splice(v0 * 3, (v1 - v0) * 3);
-  b.emis.splice(v0, v1 - v0);
+  b.removeVertices(v0, v1);
 }
 
 /**
