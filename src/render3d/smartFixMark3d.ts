@@ -21,6 +21,9 @@ export const LINE_LIFT = 0.006;
 /** Hidden-pass strength relative to the visible pass. */
 export const GHOST_FILL = 0.18;
 export const GHOST_LINE = 0.35;
+/** The spot is where to act, so its see-through copy stays strong enough to find behind a tower. */
+export const GHOST_SPOT_FILL = 0.45;
+export const GHOST_SPOT_LINE = 0.7;
 
 /** Height sampler: world (x,z) inside tile (tx,ty) -> world Y, already including the drape lift. */
 export type MarkHeightSampler = (x: number, z: number, tx: number, ty: number) => number;
@@ -238,8 +241,8 @@ export class SmartFixMark3D {
     const sl = 0.8 + 0.2 * pulse;
     sSolid.fillMat.opacity = sf;
     sSolid.lineMat.opacity = sl;
-    sGhost.fillMat.opacity = sf * GHOST_FILL;
-    sGhost.lineMat.opacity = sl * GHOST_LINE;
+    sGhost.fillMat.opacity = sf * GHOST_SPOT_FILL;
+    sGhost.lineMat.opacity = sl * GHOST_SPOT_LINE;
   }
 
   public dispose(): void {
