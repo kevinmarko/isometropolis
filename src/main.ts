@@ -2541,7 +2541,8 @@ function tick(now: number): void {
       if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
       dataOverlays.group.visible = true;
       const lookAt = cameraLookTarget(cam);
-      dataOverlayFlags.traffic = ux.flags.traffic;
+      // The World Overlays "Traffic" button shows the road heatmap in 3D (the 2D tile tint is skipped there)
+      dataOverlayFlags.traffic = ux.flags.traffic || overlay === 'traffic';
       dataOverlayFlags.landValue = ux.flags.landValue;
       dataOverlayFlags.pollution = ux.flags.pollution;
       dataOverlayFlags.network_gaps = overlay === 'network_gaps';

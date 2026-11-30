@@ -8355,7 +8355,8 @@ function drawUtilityAlertBadge(
           : '#facc15';
 
   // In normal view, draw only a discreet 2.5px indicator dot so giant circles never obscure architecture
-  if (overlay !== 'utilities' && overlay !== 'civic' && overlay !== 'traffic') {
+  // (the traffic overlay keeps the full badge only for buildings cut off from the road network)
+  if (overlay !== 'utilities' && overlay !== 'civic' && !(overlay === 'traffic' && shortage === 'road')) {
     ctx.save();
     ctx.globalAlpha = 0.78;
     ctx.fillStyle = ringCol;
@@ -10238,7 +10239,8 @@ export function renderWorld(
 
       // Data Overlays & RCI Zone Pads
       if (!pmClean) {
-        drawOverlayTint(ctx, state, t, sx, sy, tileW, tileH, interaction.overlay);
+        // In 3D the traffic overlay is the road heatmap (overlays3d.ts); tinting whole tiles here would bury it.
+        drawOverlayTint(ctx, state, t, sx, sy, tileW, tileH, oo && interaction.overlay === 'traffic' ? 'none' : interaction.overlay);
         drawZonePad(ctx, state, t, sx, sy, tileW, tileH, z, interaction.overlay, interaction.activeTool, oo);
       }
 

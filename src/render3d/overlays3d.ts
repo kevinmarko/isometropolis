@@ -56,6 +56,65 @@ export const FLAT_EPS = 0.06;
 export const TINT_RADIUS = 44;
 export const TINT_RECENTRE = 14;
 export const ROAD_ALPHA = 0.82;
+/**
+ * Transit coverage (0..100) below which a jammed street counts as unserved: the traffic heatmap stripes it white,
+ * meaning "a bus or tram line here would take cars off this road". Same threshold as the 2D overlay's coverage dot.
+ */
+export const TRANSIT_SERVED_COVERAGE = 30;
+const STRIPE_RGB: RGB = [1, 1, 1];
+const STRIPE_ALPHA = 0.85;
+/** Stripe pitch and width (tiles, measured along x + z) and lift over the heat quad (avoids z-fighting). */
+const STRIPE_PITCH = 0.3;
+const STRIPE_W = 0.1;
+const STRIPE_LIFT = 0.004;
+
+/** A jammed surface street with little or no transit nearby (gets the white "needs transit" stripes). */
+export function needsTransit(t: Tile): boolean {
+  return (
+    (t.trafficLoad ?? 0) >= CONGESTED_TRAFFIC_LOAD &&
+    (t.transitCoverage ?? 0) < TRANSIT_SERVED_COVERAGE &&
+    t.roadStyle !== 'highway' &&
+    !t.isTunnel &&
+    !t.elevatedDeck &&
+    t.structure !== 'highway_ramp' &&
+    t.structure !== 'highway_interchange'
+  );
+}
+
+/** Clips a convex polygon (flat x, z pairs) to the half-plane s * (x + z) >= s * c. */
+function clipDiag(poly: number[], c: number, s: 1 | -1): number[] {
+  const out: number[] = [];
+  const n = poly.length / 2;
+  for (let i = 0; i < n; i++) {
+    const ax = poly[i * 2];
+    const az = poly[i * 2 + 1];
+    const bx = poly[((i + 1) % n) * 2];
+    const bz = poly[((i + 1) % n) * 2 + 1];
+    const da = s * (ax + az - c);
+    const db = s * (bx + bz - c);
+    if (da >= 0) out.push(ax, az);
+    if ((da >= 0) !== (db >= 0)) {
+      const t = da / (da - db);
+      out.push(ax + (bx - ax) * t, az + (bz - az) * t);
+    }
+  }
+  return out;
+}
+
+/** Diagonal white stripes over the rectangle [x0, x1] x [z0, z1], following the road surface. */
+function emitStripes(b: Builder, x0: number, z0: number, x1: number, z1: number, h: (x: number, z: number) => number): void {
+  const rect = [x0, z0, x1, z0, x1, z1, x0, z1];
+  const lo = x0 + z0;
+  const hi = x1 + z1;
+  for (let u = lo + STRIPE_PITCH * 0.5; u < hi; u += STRIPE_PITCH) {
+    const band = clipDiag(clipDiag(rect, u, 1), u + STRIPE_W, -1);
+    const n = band.length / 2;
+    if (n < 3) continue;
+    const base = b.vert(band[0], h(band[0], band[1]) + STRIPE_LIFT, band[1], STRIPE_RGB, STRIPE_ALPHA);
+    for (let i = 1; i < n; i++) b.vert(band[i * 2], h(band[i * 2], band[i * 2 + 1]) + STRIPE_LIFT, band[i * 2 + 1], STRIPE_RGB, STRIPE_ALPHA);
+    for (let i = 1; i < n - 1; i++) b.idx.push(base, base + i + 1, base + i);
+  }
+}
 
 // ---------------------------------------------------------------- colour ramps (pure, exported for tests)
 type RGB = [number, number, number];
@@ -337,6 +396,7 @@ export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache): O
         const i2 = b.vert(x1, roadHeight(mesh, tiles, t, x1, z1), z1, c, a);
         const i3 = b.vert(x0, roadHeight(mesh, tiles, t, x0, z1), z1, c, a);
         b.idx.push(i0, i3, i2, i0, i2, i1);
+        if (needsTransit(t)) emitStripes(b, x0, z0, x1, z1, (x, z) => roadHeight(mesh, tiles, t, x, z));
       }
       b.tiles++;
     }
