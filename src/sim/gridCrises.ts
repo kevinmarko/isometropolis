@@ -388,6 +388,8 @@ export function evaluateUtilityPeakCrises(
 
   let waterStatus: WaterPressureStatus = 'pressurized';
   let lowPressureBuildingCount = 0;
+  let waterSupplyResidents: number | undefined;
+  let waterDemandResidents: number | undefined;
 
   if (waterCheckActive) {
     // Demand and supply are both in residents. Each town's wells serve ~1,200 people, each completed
@@ -411,6 +413,8 @@ export function evaluateUtilityPeakCrises(
     const towersHoldDrawdown = towersCoverCity(waterTowerCount, civ.population);
     const waterDemand = civ.population * seasonMods.waterDemandMult;
     const waterLoadRatio = waterDemand / Math.max(1, waterSupplyCap);
+    waterSupplyResidents = Math.round(waterSupplyCap);
+    waterDemandResidents = Math.round(waterDemand);
 
     if (
       waterLoadRatio > 1.24 ||
@@ -461,5 +465,7 @@ export function evaluateUtilityPeakCrises(
     peakingFuelCostGold,
     industrialOutputMult,
     residentialHealthDelta,
+    waterSupplyResidents,
+    waterDemandResidents,
   };
 }

@@ -129,6 +129,24 @@ describe('water sources (well / pump / treatment)', () => {
     evaluateCitySystems(w);
     const line = w.getChosenCiv().utilityLedger!.water.sources.find((s) => s.structure === 'water_pump');
     expect(line!.output).toBeCloseTo(1250, 0);
+    expect(w.getChosenCiv().utilityLedger!.water.contaminatedPumps).toBe(1);
+    for (let y = 36; y < 48; y++) for (let x = 38; x < 40; x++) w.tiles[y][x].waterContam = undefined;
+    evaluateCitySystems(w);
+    expect(w.getChosenCiv().utilityLedger!.water.contaminatedPumps).toBe(0);
+  });
+
+  it("the ledger's water supply / demand are the pressure check's own totals (towns, spring, towers included)", () => {
+    const w = arena();
+    addHouses(w);
+    put(w, 45, 45, 'water_well');
+    put(w, 50, 50, 'water_tower');
+    setPop(w, 3000);
+    evaluateCitySystems(w);
+    const civ = w.getChosenCiv();
+    const peak = civ.utilityPeakReport!;
+    expect(peak.waterSupplyResidents).toBeGreaterThan(350); // more than the well alone: towns + tower buffer
+    expect(civ.utilityLedger!.water.supplyResidents).toBe(peak.waterSupplyResidents);
+    expect(civ.utilityLedger!.water.demandResidents).toBe(peak.waterDemandResidents);
   });
 });
 

@@ -10,7 +10,7 @@ import type { Civilization, StructureType, Tile, UtilityLedger, UtilitySourceLin
 import { isMultiTile, isMultiTilePrimary } from '../constants.ts';
 import { POWER_SOURCE_TYPES, SEWAGE_TYPES, WASTE_TYPES, WATER_SOURCE_TYPES } from './common.ts';
 import { powerSourceCapacityMw, powerSourceFuelGold } from './power.ts';
-import { sewageCapacityResidents, waterSourceResidents } from './water.ts';
+import { isPumpContaminated, sewageCapacityResidents, waterSourceResidents } from './water.ts';
 import { disposalCapacityPerTick } from './waste.ts';
 
 export function emptyUtilityLedger(): UtilityLedger {
@@ -71,6 +71,7 @@ export function buildUtilityLedger(ctx: WorldContext, civ: Civilization, inputs:
       waterSum += r;
       addLine(L.water.sources, st, r);
       if (st === 'water_tower') L.water.towerCount += 1;
+      if (st === 'water_pump' && isPumpContaminated(ctx, t)) L.water.contaminatedPumps += 1;
     }
     if (SEWAGE_TYPES.has(st)) {
       const c = sewageCapacityResidents(ctx, civ, t) * u;
@@ -86,8 +87,11 @@ export function buildUtilityLedger(ctx: WorldContext, civ: Civilization, inputs:
   }
   L.power.supplyMw = Number(inputs.powerSupplyMw.toFixed(1));
   L.power.demandMw = Number(inputs.powerDemandMw.toFixed(1));
-  L.water.supplyResidents = Math.round(inputs.waterSupplyResidents ?? waterSum);
-  L.water.demandResidents = Math.round(civ.population);
+  // Prefer the pressure check's own totals (gridCrises: towns, aqueduct spring, pipes, tower buffer) so the panel
+  // matches the HUD status; fall back to the sum of the new sources when the check is off (Age I / small towns).
+  const peak = civ.utilityPeakReport;
+  L.water.supplyResidents = Math.round(inputs.waterSupplyResidents ?? peak?.waterSupplyResidents ?? waterSum);
+  L.water.demandResidents = Math.round(peak?.waterDemandResidents ?? civ.population);
   L.sewage.demandResidents = civ.era >= 2 ? Math.round(civ.population) : 0;
   L.sewage.untreatedPct =
     L.sewage.demandResidents > 0

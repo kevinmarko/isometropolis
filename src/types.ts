@@ -783,6 +783,10 @@ export interface UtilityPeakReport {
   peakingFuelCostGold: number;
   industrialOutputMult: number;
   residentialHealthDelta: number;
+  /** Water supply in residents exactly as the pressure check used it (towns + aqueduct spring + new sources + pipes, x tower buffer x budget). Undefined when the water check is off (Age I / tiny towns). */
+  waterSupplyResidents?: number;
+  /** Seasonal water demand in residents the pressure check compared against. */
+  waterDemandResidents?: number;
 }
 
 export type CommodityKind =
