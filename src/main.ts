@@ -9,6 +9,7 @@ import {
   screenToTileElevated,
   tileToScreenElevated,
   zoomAtScreenPoint,
+  setCloseZoomAllowed,
 } from './render/isoMath.ts';
 import { renderMinimap } from './render/minimap.ts';
 import { FollowCamController } from './render/followCam.ts';
@@ -113,6 +114,7 @@ function ensureRenderer3D(): Renderer3D | null {
   return renderer3d;
 }
 if (use3D && !ensureRenderer3D()) use3D = false;
+setCloseZoomAllowed(use3D);
 function syncRendererButton(): void {
   const btn = document.getElementById('btn-renderer-3d');
   if (btn) {
@@ -879,6 +881,8 @@ function toggleRenderer3D(force?: boolean): void {
   } catch {
     // ignore
   }
+  setCloseZoomAllowed(use3D);
+  cam.zoom = clampZoom(cam.zoom);
   syncRendererButton();
   hud.announce(use3D ? '3D renderer enabled' : 'Classic 2D renderer enabled');
   sound.playClick();

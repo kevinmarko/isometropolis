@@ -529,3 +529,49 @@ describe('TrafficManager load-driven density, queues and OD respawn', () => {
 function mean(xs: number[]): number {
   return xs.length ? xs.reduce((p, q) => p + q, 0) / xs.length : 0;
 }
+
+describe('cars behind buses', () => {
+  it('queue behind a stopped bus in their lane and do not drive through it', async () => {
+    const { CarOccupancy } = await import('../render3d/dynamic/carOccupancy.ts');
+    const w = arena();
+    hRun(w, 60, 10, 100);
+    const m = mesh(w);
+    const tm = new TrafficManager();
+    // Probe the lanes: eastbound and westbound emitted z
+    let zEast = NaN;
+    let zWest = NaN;
+    const probe: DynamicEmitter = {
+      ...NOOP,
+      emitVehicle(_id, _x, _y, z, dx) {
+        if (dx > 0.9) zEast = z;
+        else if (dx < -0.9) zWest = z;
+      },
+    };
+    tm.update(w, m, 0.05, 0, 0, 55, 60, 200, probe);
+    expect(Number.isFinite(zEast) && Number.isFinite(zWest)).toBe(true);
+    // A stopped bus in each direction at x = 60 (rear end at 60 eastbound, 61 westbound)
+    const buses = new CarOccupancy(4);
+    const cars: { x: number; dx: number }[] = [];
+    const rec: DynamicEmitter = { ...NOOP, emitVehicle: (_id, x, _y, _z, dx) => void cars.push({ x, dx }) };
+    let overlaps = 0;
+    let queuedEast = 0;
+    // Under the 10 s bus patience
+    for (let i = 0; i < 180; i++) {
+      buses.reset();
+      buses.add(60, zEast, 1, 0, 0);
+      buses.add(61, zWest, -1, 0, 0);
+      cars.length = 0;
+      tm.update(w, m, 0.05, 0.05 * (i + 1), 0, 55, 60, 200, rec, buses);
+      if (i < 60) continue; // cars seeded inside the bus drive off
+      queuedEast = 0;
+      for (const c of cars) {
+        // Car front inside the bus (bus is ~0.33 long ahead of its rear end)
+        if (c.dx > 0.9 && c.x + 0.08 > 60.02 && c.x < 60.3) overlaps++;
+        if (c.dx < -0.9 && c.x - 0.08 < 60.98 && c.x > 60.7) overlaps++;
+        if (c.dx > 0.9 && c.x > 59.4 && c.x < 60) queuedEast++;
+      }
+    }
+    expect(overlaps).toBe(0);
+    expect(queuedEast).toBeGreaterThanOrEqual(1);
+  });
+});

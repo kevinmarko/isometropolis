@@ -145,6 +145,33 @@ describe('buses in traffic', () => {
     expect(passed).toBe(true);
   });
 
+  it('publishes each drawn bus (rear end, heading) so cars behind can find it', () => {
+    const world = flatWorld();
+    for (let x = 60; x <= 75; x++) world.tiles[45][x].structure = 'road';
+    world.markAllRenderDirty();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(world.tiles, world.renderDirtyVersion);
+    world.transitLines = [busLine(60, 75, 45)];
+    const { calls, emitter } = recorder();
+    const tm = new TransitManager();
+    let found = false;
+    for (let t = 0; t < 20 && !found; t += 1 / 10) {
+      calls.length = 0;
+      tm.update(world, mesh, 1 / 10, t, 0, 67, 45, 200, emitter, new CarOccupancy(1));
+      const bus = calls.find((c) => c.id === 'bus' && Math.abs(c.dx) > 0.9);
+      if (!bus || tm.busOccupancy.size === 0) continue;
+      const h = Math.sign(bus.dx);
+      // From a car 0.6 behind the bus centre in its lane: the rear end is ~0.6 - half a bus ahead
+      const d = tm.busOccupancy.aheadDistance(bus.x - h * 0.6, bus.z, h, 0, 1.4, 0.09);
+      if (d < Infinity) {
+        expect(d).toBeGreaterThan(0.3);
+        expect(d).toBeLessThan(0.5);
+        found = true;
+      }
+    }
+    expect(found).toBe(true);
+  });
+
   it('a bus stops at the line of a red signal and goes on green', () => {
     const world = flatWorld();
     for (let x = 60; x <= 76; x++) world.tiles[45][x].structure = 'road';

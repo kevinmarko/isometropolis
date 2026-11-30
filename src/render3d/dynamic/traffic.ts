@@ -84,7 +84,18 @@ interface RoadAgent {
   brakeHold: number;
   /** 0..1 offset of this car's turn-signal blink. */
   signalPhase: number;
+  /** Seconds stopped behind a bus, and seconds left ignoring buses after a long wait (see BUS_PATIENCE_SEC). */
+  busWait: number;
+  busIgnore: number;
 }
+
+/** How far ahead (tiles) a car looks for a bus in its lane. */
+const BUS_LOOKAHEAD = 1.4;
+/** Half a car's length: a bus's rear end counts as a car centre this far behind it. */
+const CAR_HALF_LEN = 0.08;
+/** A car stopped behind a bus this long (e.g. at a terminus layover) stops queueing on buses for BUS_IGNORE_SEC. */
+const BUS_PATIENCE_SEC = 10;
+const BUS_IGNORE_SEC = 3;
 
 /** Total car budget across the whole city. */
 const MAX_AGENTS = 600;
@@ -1493,6 +1504,8 @@ export class TrafficManager {
     ag.respawnIn = respawnIn;
     ag.brakeHold = 0;
     ag.signalPhase = hash01(si, k, 4242);
+    ag.busWait = 0;
+    ag.busIgnore = 0;
     this.agents.push(ag);
   }
 
@@ -1505,7 +1518,8 @@ export class TrafficManager {
     targetX: number,
     targetZ: number,
     cullR: number,
-    emitter: DynamicEmitter
+    emitter: DynamicEmitter,
+    buses?: CarOccupancy
   ): void {
     this.rebuildIfNeeded(state, mesh);
     this.occupancy.reset();
@@ -1643,6 +1657,49 @@ export class TrafficManager {
           target = cap;
           brake = 6;
         }
+      }
+      // Queue behind a bus in this lane (buses are not on the car streams, so they are found by position)
+      let byBus = false;
+      if (a.busIgnore > 0) {
+        a.busIgnore -= stepDt;
+      } else if (
+        buses &&
+        buses.size > 0 &&
+        st.layerHint === 'surface' &&
+        !st.isHighway &&
+        curTile?.structure !== 'roundabout'
+      ) {
+        const laneOff0 =
+          st.laneOffsetOverride !== undefined
+            ? st.laneOffsetOverride
+            : getRightHandLaneOffset(curTile, st.layerHint, a.laneSlot);
+        const hl0 = Math.hypot(dx, dz) || 1;
+        const lx = wx - (dz / hl0) * laneOff0;
+        const lz = wz + (dx / hl0) * laneOff0;
+        const dBus = buses.aheadDistance(lx, lz, dx, dz, BUS_LOOKAHEAD, 0.09);
+        if (dBus < Infinity) {
+          const raw = dBus + CAR_HALF_LEN;
+          const v = buses.lastSpeed;
+          let cap: number;
+          if (raw <= FOLLOW_HARD_GAP) cap = 0;
+          else if (raw < stopGap) cap = (v * (raw - FOLLOW_HARD_GAP)) / (stopGap - FOLLOW_HARD_GAP);
+          else cap = Math.sqrt(v * v + 2 * FOLLOW_BRAKE * (raw - stopGap));
+          if (raw < gapAhead) gapAhead = raw;
+          if (cap < target) {
+            target = cap;
+            brake = 6;
+            byBus = true;
+          }
+        }
+      }
+      if (byBus && a.speed < 0.05) {
+        a.busWait += stepDt;
+        if (a.busWait >= BUS_PATIENCE_SEC) {
+          a.busWait = 0;
+          a.busIgnore = BUS_IGNORE_SEC;
+        }
+      } else if (!byBus) {
+        a.busWait = 0;
       }
 
       const speedBefore = a.speed;
@@ -1812,7 +1869,9 @@ export function emitVehicleLights(
   const rx = -fz;
   const rz = fx;
   const slope = dy / hl;
-  const night = nightLightLevel(nightFactor);
+  // Lamps come on at a usable brightness: at a near-zero level the unlit dots draw as dark specks on the body.
+  const nl = nightLightLevel(nightFactor);
+  const night = nl > 0 ? 0.4 + 0.6 * nl : 0;
   const braking = a.brakeHold > 0;
   const signalOn = turn !== 0 && blinkOn(timeSec, a.signalPhase);
 

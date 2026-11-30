@@ -18,7 +18,7 @@ import {
   isTrafficAxisGreen,
   sampleWorldHeight,
 } from './paths.ts';
-import type { CarOccupancy } from './carOccupancy.ts';
+import { CarOccupancy } from './carOccupancy.ts';
 import { BUS_LOOKAHEAD, BusHold, busRateTarget, busStopsForSignal, makeBusHold, stepBusHold } from './busHold.ts';
 import { WALK_LOOKS, packPersonTint } from './peopleLook.ts';
 import { TURN_LOOKAHEAD, VEHICLE_LIGHTS, VehicleLightSpec, isBraking, nextBrakeHold, turnSignalSide } from './vehicleLights.ts';
@@ -652,6 +652,8 @@ export class TransitManager {
 
   private readonly sampleOut = new Float64Array(6);
   private readonly carSampleOut = new Float64Array(6);
+  /** This frame's drawn bus sections (rear end, heading, speed) so road cars queue behind buses. */
+  public readonly busOccupancy = new CarOccupancy(256);
   private readonly trailPts = new Float32Array(TRAIL_SLOTS * 3);
   private readonly heightScratch: HeightSample = { y: 0, hidden: false };
   private readonly lineUnitCounts = new Map<string, number>();
@@ -1091,6 +1093,7 @@ export class TransitManager {
     this.rebuildTransitSplinesIfNeeded(state, mesh);
     this.refreshSignalMask(state);
     this.waitingDrawn = 0;
+    this.busOccupancy.reset();
     const tiles = state.tiles;
     const cullR2 = cullR <= 0 ? -1 : cullR * cullR;
     // Waiting riders use the trimmed people radius (pedestrians.ts PEOPLE_MARGIN_TRIM)
@@ -1525,6 +1528,12 @@ export class TransitManager {
             }
           }
           emitter.emitVehicle(car.arch, px, wy, pz, hx, pitchY, hz, car.tint >= 0 ? car.tint : ts.tintHex, 1);
+          if (hold && !turning) {
+            // Road cars queue behind each bus section (read by TrafficManager next frame): its rear end and speed.
+            const hl = Math.hypot(hx, hz) || 1;
+            const back = (CAR_LENGTH[car.arch] ?? 0.33) * 0.5;
+            this.busOccupancy.add(px - (hx / hl) * back, pz - (hz / hl) * back, hx, hz, hold.prevSpeed);
+          }
           if (c === 0 && hold && ts.lightSpec) {
             let turn: -1 | 0 | 1 = 0;
             const aheadS = carS + dir * TURN_LOOKAHEAD;
