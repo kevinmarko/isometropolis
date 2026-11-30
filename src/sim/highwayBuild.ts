@@ -37,7 +37,7 @@ export function partnerOffsetFor(dir: CardinalDir8): Coord {
 }
 
 /**
- * Whether an elevated viaduct deck (El-Hwy or El-Rail) can be stamped onto `t` by `civId`:
+ * Whether an El-Hwy deck can be stamped onto `t` by `civId`:
  * blocks lava, deep water, mountains (`elevation >= 3`), rival territory, historic lots, protected
  * capitals/wonders/MegaWonders, interchange cells (preserving `interchangeId` when dragging across), and Elevated
  * Rail (viaduct or ramp: stamping over it would silently cut the line).

@@ -1,6 +1,6 @@
 /**
- * Elevated-highway decks: what Demolish takes first, why an El-Hwy drag cannot cross Elevated Rail, the cloverleaf's
- * age gate, and the age each build button's tooltip promises.
+ * Elevated-highway decks: what Demolish takes first, why an El-Hwy drag cannot cross Elevated Rail, and the age each
+ * build button's tooltip promises.
  */
 import { describe, expect, it } from 'vitest';
 // @ts-ignore vite ?raw import (no vite/client types in this tsconfig)
@@ -9,7 +9,7 @@ import { BRIDGE_KIND_DEFS, ROAD_STYLE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import { stampElevatedHighwayPair } from '../sim/highwayBuild.ts';
 import { getToolMinEra } from '../sim/smartTools.ts';
-import type { BridgeKind, Coord, EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
+import type { BridgeKind, Coord, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
 import { resetTile } from './helpers/render3dProbe.ts';
 
 const Y = 50;
@@ -122,6 +122,18 @@ describe('Demolish on an elevated highway', () => {
     expect(at(w, X).structure).toBe('road');
   });
 
+  it('does not count a lane over a rival street that the preview left out', () => {
+    const w = highwayWorld();
+    at(w, X, Y + 1).ownerCivId = w.chosenCivId + 1;
+    const coords = [
+      { x: X, y: Y },
+      { x: X, y: Y + 1 },
+    ];
+    expect(w.previewToolDetails('smite_clear', coords).validTiles).toBe(1);
+    expect(w.applyToolToTiles('smite_clear', coords).appliedCount).toBe(1);
+    expect(at(w, X, Y + 1).structure).toBe('road');
+  });
+
   it('still removes a ramp whole', () => {
     const w = highwayWorld([]);
     expect(w.applyToolToTiles('civ_highway_ramp', [{ x: 29, y: Y }]).appliedCount).toBeGreaterThan(0);
@@ -191,30 +203,6 @@ describe('El-Hwy across Elevated Rail', () => {
     put(w, X, Y, 'rail_track');
     expect(drag(w, 'civ_highway', { x: 30, y: Y }, { x: 39, y: Y }).res.appliedCount).toBe(20);
     expect(at(w, X).structure).toBe('rail_track');
-  });
-});
-
-describe('interchange ages', () => {
-  function inAge(era: EraId): WorldState {
-    const w = flatWorld();
-    w.infiniteMana = false;
-    w.faith = 100_000;
-    const civ = w.getChosenCiv();
-    civ.era = era;
-    civ.wood = civ.stone = civ.gold = 100_000;
-    return w;
-  }
-
-  it('builds the T-Interchange in Age II but holds the cloverleaf until Age III', () => {
-    const site = [{ x: 30, y: 30 }];
-    const young = inAge(2);
-    expect(young.previewToolDetails('civ_interchange_clover', site)).toMatchObject({ validTiles: 0 });
-    expect(young.previewToolDetails('civ_interchange_clover', site).label).toMatch(/^Requires /);
-    const refused = young.applyToolToTiles('civ_interchange_clover', site);
-    expect(refused.appliedCount).toBe(0);
-    expect(refused.reason).toContain('Age III');
-    expect(young.applyToolToTiles('civ_interchange_t', site).appliedCount).toBe(1);
-    expect(inAge(3).applyToolToTiles('civ_interchange_clover', site).appliedCount).toBe(1);
   });
 });
 

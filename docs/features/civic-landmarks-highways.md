@@ -7,9 +7,9 @@ Requested as "add more civic buildings, landmarks, and highways to the gameplay"
 
 Highways were already in the game before this round:
 
-- **Tools.** The Roads & Highways flyout has El-Hwy 2×, Hwy Ramp, T-Interchange 3×3 (all Age II+) and Cloverleaf 4×4 (Age III), plus the "Highway" and "El-Hwy" road styles (Age II+).
+- **Tools.** The Roads & Highways flyout has El-Hwy 2×, Hwy Ramp, T-Interchange 3×3 (all Age II+) and Cloverleaf 4×4 (listed as Age III, though the tool and crossing expressways both build it from Age II), plus the "Highway" and "El-Hwy" road styles (Age II+).
 - **Traffic.** `trafficSolver.ts` routes cars onto highway decks, gives them a capacity of 75 against 32 for a street, and records a `highway` commute mode.
-- **AI.** AI civs upgrade their busiest Age III+ arterials to surface expressways.
+- **AI.** AI civs from Age II upgrade their busiest arterials to surface expressways.
 
 This round fixes the one gap in that system and adds a building that earns from highway traffic.
 
@@ -133,9 +133,9 @@ The first version reused `connectSiteToRoadNetwork`, which only tries two L-shap
 | Rule | Value |
 |---|---|
 | Who | Computer-run civs only; the player's roads are never touched |
-| Age / population | Age III+ and pop ≥ 40 |
-| Trigger | At Age III, ≥ 3 owned street tiles with `trafficLoad ≥ 55`; from Age IV, always |
-| How many | 1 bypass at Age III, 2 from Age IV (counted as ramps / 4) |
+| Age / population | Age II+ and pop ≥ 40 |
+| Trigger | At Age II, ≥ 3 owned street tiles with `trafficLoad ≥ 55`; from Age III, always |
+| How many | 1 bypass at Age II, 2 from Age III (counted as ramps / 4) |
 | How often | Every 12 ticks (`AI_HIGHWAY_CFG.everyTicks`) |
 | Cost | The player's El-Hwy price per span, plus 4 ramps, plus each link-road tile at street price |
 | Imports | AI civs are stone-poor and gold-rich, so missing wood or stone is bought at 5 Gold per unit, keeping 200 Gold in reserve. This applies to bypasses only. |
@@ -154,9 +154,9 @@ The AI's build list gains:
 |---|---|
 | Lighthouse | After the first dock, pop ≥ 12, and a shore site exists |
 | Cathedral | Age II+, pop ≥ 36 |
-| Museum | Age III+, pop ≥ 44 |
-| Service plaza | Age III+, once a site beside a highway exists (usually its own bypass) |
-| Sky Needle | Age IV+, pop ≥ 56 |
+| Museum | Age II+, pop ≥ 44 |
+| Service plaza | Age II+, once a site beside a highway exists (usually its own bypass) |
+| Sky Needle | Age III+, pop ≥ 56 |
 
 `findBuildSiteForCiv` follows the same rules as the player's decrees:
 
@@ -210,7 +210,7 @@ The lighthouse model now turns its frame towards the sea (`orientedFrame(lot, se
 
 ### AI cloverleaf interchanges
 
-From Age IV, the AI drops one **4×4 cloverleaf per bypass** where the bypass crosses a busy perpendicular street (`findInterchangeSite`, `aiBuildInterchange`).
+From Age III, the AI drops one **4×4 cloverleaf per bypass** where the bypass crosses a busy perpendicular street (`findInterchangeSite`, `aiBuildInterchange`).
 
 **Alignment.** A 4×4 cloverleaf lines up with a 2-wide deck when it covers the deck's two columns plus one either side. Its flyover centre (origin + 2) then sits exactly on the deck's median seam, which is how the showcase city attaches its cloverleaf.
 
@@ -231,8 +231,15 @@ Correction to Round 2: the beam was always hidden by a hill *between the camera 
 ### Tests (added to `aiHighwaysLandmarks.test.ts`, now 14)
 
 - **Bend.** Houses fill an arena except for an L-shaped 2-wide corridor. The planner finds the bend; exactly one elbow block forms; nothing outside the corridor is decked; both ends reach their streets.
-- **Interchange.** It is placed centred on the deck where the bypass crosses a street, and the motorway continues on both sides. The limit is one per bypass. The Age IV, bypass and player gates hold.
+- **Interchange.** It is placed centred on the deck where the bypass crosses a street, and the motorway continues on both sides. The limit is one per bypass. The Age III, bypass and player gates hold.
 - **Beam occlusion.** A ridge two tiles west cuts the westward cone to between 1 and 2 tiles, while the seaward cone stays full length. The drawn instance scales match.
+
+## Demolish and Elevated Rail
+
+- **Demolish** on a plain deck over a street, building or other ground work removes only the deck, both lanes of it. A second click removes what is underneath. One drag never does both, even when it covers both lanes. Ramps and interchanges are structures of their own and still come down whole (`isHighwayOverpass`).
+- **Elevated Rail.** An El-Hwy drag that would put either lane on a viaduct or rail ramp is refused whole, with the tile (`elRailInHighwayPath`). Ground rail track still passes under a highway deck.
+
+Tests: `src/__tests__/highwayDeck.test.ts`, which also checks that the age in each build button's tooltip matches the game's tables.
 
 ## Follow-ups (not done)
 

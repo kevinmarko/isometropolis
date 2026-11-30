@@ -2272,7 +2272,12 @@ export class WorldState implements WorldContext {
   }
 
   /** Demolishing one lane of a 2-wide elevated highway takes the partner lane too: no orphan half-deck is left. */
-  private removePartnerLane(c: Coord, lane: NonNullable<Tile['elevatedDeck']>, deckTaken: Map<Tile, boolean>): void {
+  private removePartnerLane(
+    c: Coord,
+    lane: NonNullable<Tile['elevatedDeck']>,
+    deckTaken: Map<Tile, boolean>,
+    isClearable: (t: Tile) => boolean
+  ): void {
     const off = lane.partnerOffset;
     if (!off) return;
     const px = c.x + off.x;
@@ -2280,9 +2285,10 @@ export class WorldState implements WorldContext {
     const partner = this.tiles[py]?.[px];
     const back = partner?.elevatedDeck?.partnerOffset;
     if (!partner || partner.structure === 'highway_interchange' || back?.x !== -off.x || back.y !== -off.y) return;
+    // "Already counted" for a lane the Demolish preview left out (its ground belongs to another realm)
+    deckTaken.set(partner, !isClearable(partner));
     partner.elevatedDeck = undefined;
     this.markTileDirty(px, py);
-    deckTaken.set(partner, false);
     if (partner.structure === 'none') stampPlayerCleared(this, px, py);
   }
 
@@ -3966,8 +3972,6 @@ export class WorldState implements WorldContext {
     }
 
     if (tool === 'civ_interchange_t' || tool === 'civ_interchange_clover') {
-      const minEra = getToolMinEra(tool);
-      if (!this.infiniteMana && chosen.era < minEra) return emptyDetails(`Requires ${ERA_DEFS[minEra].name}`);
       const sz = tool === 'civ_interchange_clover' ? 4 : 3;
       const rect = coords.length === 1 ? { ox: coords[0].x, oy: coords[0].y, mw: sz, mh: sz } : this.getBoundingRect(coords);
       const ok = this.canPlaceMultiTileAt(rect.ox, rect.oy, sz, sz, 'highway_interchange');
@@ -5602,7 +5606,7 @@ export class WorldState implements WorldContext {
           this.markTileDirty(c.x, c.y);
           deckTaken.set(t, true);
           cleared++;
-          this.removePartnerLane(c, lane, deckTaken);
+          this.removePartnerLane(c, lane, deckTaken, isClearable);
           continue;
         }
         if (t.tunnelTube) tunnelHits.push({ x: c.x, y: c.y, groupId: t.tunnelTube.groupId });
@@ -5647,7 +5651,7 @@ export class WorldState implements WorldContext {
         }
         cleared++;
         stampPlayerCleared(this, c.x, c.y);
-        if (deck) this.removePartnerLane(c, deck, deckTaken);
+        if (deck) this.removePartnerLane(c, deck, deckTaken, isClearable);
       }
       for (const fp of landfillClears) finishLandfillClear(this, fp);
       if (cleared > 0) {
@@ -6376,14 +6380,12 @@ export class WorldState implements WorldContext {
         let st = origin ? this.resolveDecreeStructure(tool, origin) : firstResolvedSt;
         if (tool === 'civ_market' && effectiveCoords.length >= 2) st = 'market';
         const stDef = STRUCTURE_DEFS[st];
-        // Both interchange sizes are one structure: the cloverleaf's later age belongs to its tool
-        const minEra = interchangeSize !== null ? getToolMinEra(tool) : stDef.minEra;
-        if (!this.infiniteMana && chosen.era < minEra) {
+        if (!this.infiniteMana && chosen.era < stDef.minEra) {
           return {
             appliedCount: 0,
             faithSpent: 0,
             sound: 'click',
-            reason: `Reach ${ERA_DEFS[minEra].name} (or enable Inf. Mana) for ${interchangeSize !== null ? def.label : stDef.label}.`,
+            reason: `Reach ${ERA_DEFS[stDef.minEra].name} (or enable Inf. Mana) for ${stDef.label}.`,
           };
         }
         let affinityDiscount = 0;
