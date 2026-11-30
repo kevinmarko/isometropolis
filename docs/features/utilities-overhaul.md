@@ -112,3 +112,31 @@ Each building makes trash as today (3, or 5 for factory/market). If disposal cap
 
 ## 7. Results
 _(each workstream appends here)_
+
+### C — Trash results
+
+Code: `src/sim/utilities/waste.ts` (all logic), small hunks in `civAi.ts` (trash tile tick, one `settleWaste` call, `pickAiWasteBuild`, truck spawn), `units.ts` (truck patrol), `citySystems.ts` (recycling coverage block, one reset line), `engine.ts` (`smite_clear`: full landfill -> park), `types.ts` (optional fields). Tests: `src/__tests__/utilWaste.test.ts` (HEAVY, ~35 s).
+
+**How it works.** The per-tile trash tick (civAi) adds what each building makes to `civ.wasteGenAcc` (3 t, 5 t for factory / market, x0.7 inside a recycling centre's radius via the derived tile flag `recycleCoverage`) and, for covered tiles, to `civ.wasteColAcc`. `settleWaste(ctx)` runs once per world tick right after that loop and before the first `evaluateCitySystems`: it publishes `civ.wasteGeneratedPerTick` and `civ.wasteDemandPerTick`, sets `civ.wasteDisposalRatio = min(1, ledger.disposalCapPerTick / collected tons)` (one-tick lag: the tile tick reads last tick's ratio), fills landfills, and charges incinerator upkeep. `tickWaste` is intentionally a no-op: `evaluateCitySystems` (and so the hook) runs 2+ times per world tick, which would double-fill landfills.
+* Covered tile: `wasteLoad -= 8 x ratio` and `+= generated x (1 - ratio)`. At ratio 1 it is exactly the old `-8`. Uncovered tiles are unchanged (`+3` / `+5`, now x1 as before).
+* Landfills, incinerators and recycling centres make trash themselves (3 t each, as every building does), so a landfill + 30 houses is 93 t of demand.
+
+**Final numbers**
+| Item | Value |
+|---|---|
+| Disposal (t/tick, x Utilities budget) | landfill 60 (0 when full), incinerator 90, recycling 25 (unchanged) |
+| Landfill lifetime | `LANDFILL_CAPACITY_TONS = 50,000` t = 100% (about 830 ticks, ~8.7 pace years at its full 60 t/tick). Tons are split between landfills in proportion to their capacity. At 100 the capacity drops to 0. |
+| Recycling | -30% generation inside its radius (`RECYCLING_GENERATION_CUT`), Wood/Stone reclaim kept |
+| Incinerator upkeep | `INCINERATOR_UPKEEP_GOLD = 3` gold per finished incinerator per tick, deducted in `settleWaste`; also in `civ.wasteUpkeepGoldPerTick` |
+| Incinerator MW | 25 (Age I-II) / 45 (Age III), `incineratorMw` unchanged |
+| Full landfill bulldozed (`smite_clear`) | a `park` on each of its 3x3 tiles (applied after the whole drag, so the new park is not bulldozed by the same drag); any landfill's `landfillFill` is cleared on bulldoze |
+| Trucks | `sanitation_truck` spawn at landfills and incinerators too (cap `min(3, recycling + landfills + incinerators)`); they also patrol to them |
+| AI | `pickAiWasteBuild` -> `waste.ts aiWasteBuildWanted`: a landfill when no landfill stands and trash backs up (backlog > 20 or demand > 0), more landfills (cap `1 + pop/160`) when demand > 90% of capacity or every landfill is >= 80% full; an incinerator from Age II (a landfill must exist; cap `1 + pop/420`) in the same conditions. |
+| Pollution | unchanged: landfill smog 16 r4 / land value -20 r5, incinerator smog 30 r4 |
+
+**For the lead to reconcile**
+* `ledger.ts`: `buildUtilityLedger` still writes `waste.generatedPerTick = 0` (it overwrites the ledger after `tickWaste`). One line fixes it: `L.waste.generatedPerTick = civ.wasteGeneratedPerTick ?? 0;`. The UI can also read `civ.wasteGeneratedPerTick` / `civ.wasteDemandPerTick` / `civ.wasteDisposalRatio` / `civ.wasteUpkeepGoldPerTick` directly.
+* Incinerator upkeep is charged by C (`settleWaste`). If A's `powerSourceFuelGold` also returns a fuel cost for `incinerator`, it would be charged twice: it should return 0 for it (the ledger's `fuelGoldPerTick` can add `civ.wasteUpkeepGoldPerTick` for display).
+* New derived tile flag `recycleCoverage` (types.ts, `tileShape.ts`, `editHistory.ts` DERIVED_TILE_KEYS), set in the recycling coverage block of `citySystems.ts`.
+
+**Left open**: the coverage radius is still `max(7, 14 x utilMult)` for all three site types; a landfill's smell and the land-value malus are not scaled by its fill; the AI places no incinerator to replace a full landfill in Age I (only another landfill).

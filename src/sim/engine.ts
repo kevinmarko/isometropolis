@@ -1,3 +1,4 @@
+import { finishLandfillClear, landfillFootprint, type LandfillFootprint } from './utilities/waste.ts';
 import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
 import {
   SERVICE_MAX_LEVEL,
@@ -5336,6 +5337,7 @@ export class WorldState implements WorldContext {
       let cleared = 0;
       const isClearable = this.makeSmiteClearPredicate(chosen.id);
       const tunnelHits: Array<{ x: number; y: number; groupId: number }> = [];
+      const landfillClears: LandfillFootprint[] = [];
       for (const c of coords) {
         const t = this.tiles[c.y]?.[c.x];
         if (!t || !isClearable(t)) continue;
@@ -5355,7 +5357,9 @@ export class WorldState implements WorldContext {
           if (t.structure === 'ruins' && !t.excavated) {
             excavateRuinsTile(this, this.getCiv(t.ownerCivId) ?? chosen, t);
           }
+          const landfillFp = landfillFootprint(this.tiles, t);
           this.destroyStructureAt(c.x, c.y, false, true);
+          if (landfillFp) landfillClears.push(landfillFp); // a full landfill becomes a park once the drag is done
           t.zone = 'none';
           t.zoneDensity = 1;
         } else if (t.elevatedDeck || t.tunnelTube || t.isTunnel) {
@@ -5398,6 +5402,7 @@ export class WorldState implements WorldContext {
           }
         }
       }
+      for (const fp of landfillClears) finishLandfillClear(this, fp);
       if (cleared > 0) {
         if (tunnelHits.length > 0) this.tidyTunnelsAfterClear(tunnelHits);
         recalculateTerritories(this);

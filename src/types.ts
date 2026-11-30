@@ -494,6 +494,8 @@ export interface Tile {
   fireCoverage?: boolean;
   safetyCoverage?: boolean;
   sanitationCoverage?: boolean;
+  /** Derived each citySystems pass (not saved): inside a recycling centre's radius, so it makes 30% less trash. */
+  recycleCoverage?: boolean;
   educationAccess?: number;
   districtId?: number | null;
   retailStock?: number;
@@ -1377,6 +1379,17 @@ export interface Civilization {
   gridPriorityMode?: GridPriorityMode;
   utilityPeakReport?: UtilityPeakReport;
   utilityLedger?: UtilityLedger;
+  /** Trash (src/sim/utilities/waste.ts): share 0-1 of collected trash the civ's disposal sites can take; covered tiles shed 8 x this per tick. */
+  wasteDisposalRatio?: number;
+  /** Tons of trash the civ's buildings made last tick (after recycling). The ledger's `waste.generatedPerTick`. */
+  wasteGeneratedPerTick?: number;
+  /** Tons last tick that covered tiles handed to collection (what disposal has to absorb). */
+  wasteDemandPerTick?: number;
+  /** Gold per tick the civ's incinerators cost (already deducted by settleWaste). */
+  wasteUpkeepGoldPerTick?: number;
+  /** Per-tick accumulators written by the trash tile tick and cleared by settleWaste. */
+  wasteGenAcc?: number;
+  wasteColAcc?: number;
   supplyChainReport?: SpatialSupplyChainReport;
   neighborhoodReport?: NeighborhoodCivReport;
   emergencyMode?: EmergencyResponseMode;

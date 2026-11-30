@@ -2192,6 +2192,7 @@ export function evaluateCitySystems(
       if (t.fireCoverage !== false) t.fireCoverage = false;
       if (t.safetyCoverage !== false) t.safetyCoverage = false;
       if (t.sanitationCoverage !== false) t.sanitationCoverage = false;
+      if (t.recycleCoverage) t.recycleCoverage = false;
       if (t.educationAccess !== 0) t.educationAccess = 0;
       if (oid !== null && st !== 'none') {
         // Housing as recalculatePopAndCap counts it, with the shortage from before this pass reset it.
@@ -3147,6 +3148,7 @@ export function evaluateCitySystems(
     const rad = Math.max(7, Math.round(14 * utilMult));
     const radSq = rad * rad;
     for (const st of centers) {
+      const recycles = st.structure === 'recycling_center'; // landfills / incinerators collect but do not cut generation
       for (let dy = -rad; dy <= rad; dy++) {
         const ny = st.y + dy;
         if (ny < 0 || ny >= MAP_SIZE) continue;
@@ -3154,7 +3156,10 @@ export function evaluateCitySystems(
           const nx = st.x + dx;
           if (nx < 0 || nx >= MAP_SIZE || dx * dx + dy * dy > radSq) continue;
           const nt = tiles[ny][nx];
-          if (nt.ownerCivId === null || nt.ownerCivId === civId) nt.sanitationCoverage = true;
+          if (nt.ownerCivId === null || nt.ownerCivId === civId) {
+            nt.sanitationCoverage = true;
+            if (recycles) nt.recycleCoverage = true;
+          }
         }
       }
     }

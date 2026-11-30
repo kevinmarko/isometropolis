@@ -1,3 +1,4 @@
+import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
 import {
   SERVICE_MAX_LEVEL,
   getAllStationLoads,
@@ -3960,6 +3961,19 @@ export function aiUpgradeOverloadedService(ctx: WorldContext, civ: Civilization,
   return true;
 }
 
+/**
+ * Trash disposal for the AI (utilities/waste.ts `aiWasteBuildWanted`): a landfill when trash backs up in Age I,
+ * an incinerator later, and a fresh landfill when the last one nears full.
+ */
+function pickAiWasteBuild(
+  civ: Civilization,
+  pick: (t: StructureType, cond: boolean) => void,
+  queued: (st: StructureType) => number
+): void {
+  const want = aiWasteBuildWanted(civ, queued);
+  if (want) pick(want, true);
+}
+
 export function chooseAiBuild(
   ctx: WorldContext,
   civ: Civilization,
@@ -4133,6 +4147,7 @@ export function chooseAiBuild(
     'recycling_center',
     have('recycling_center', stat.recyclingCenters) < tgt('recyclingCenter') && era >= 2 && pop >= 30
   );
+  pickAiWasteBuild(civ, pick, (st) => (pend[st] ?? 0) + (stat.unfinished[st] ?? 0));
   pick('university', have('university', stat.universities) < universityTarget && era >= 2 && pop >= 36);
   pick(
     'metro_station',
@@ -4532,10 +4547,18 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         t.structure !== 'pedestrian_street' &&
         isMultiTilePrimary(t)
       ) {
+        // Trash (utilities/waste.ts): a recycling centre cuts what a tile makes by 30%; covered tiles hand it to
+        // collection and shed 8 x the civ's disposal ratio (1 = all of it is taken), the rest piles up.
+        const wg = wasteGenerationOf(t.structure) * (t.recycleCoverage ? 1 - RECYCLING_GENERATION_CUT : 1);
+        civ.wasteGenAcc = (civ.wasteGenAcc ?? 0) + wg;
         if (t.sanitationCoverage) {
-          t.wasteLoad = Math.max(0, (t.wasteLoad ?? 0) - 8);
+          civ.wasteColAcc = (civ.wasteColAcc ?? 0) + wg;
+          const dr = civ.wasteDisposalRatio ?? 1;
+          t.wasteLoad =
+            dr >= 1
+              ? Math.max(0, (t.wasteLoad ?? 0) - COLLECTION_RATE)
+              : clamp((t.wasteLoad ?? 0) - COLLECTION_RATE * dr + wg * (1 - dr), 0, 100);
         } else {
-          const wg = t.structure === 'factory' || t.structure === 'market' ? 5 : 3;
           t.wasteLoad = clamp((t.wasteLoad ?? 0) + wg, 0, 100);
           if (
             disastersOn &&
@@ -4639,6 +4662,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
   }
 
   // Plague propagation & Density Upgrades (house, farm, market -> level 1..3)
+  settleWaste(ctx); // trash totals -> disposal ratio, landfill fill, incinerator upkeep (utilities/waste.ts)
   const systemsByCiv = evaluateCitySystems(ctx, { advanceNeighborhoodTick: true });
   const widenedRoadCivs = new Set<number>();
 
@@ -5077,8 +5101,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     );
     spawnFleetVehicle(
       'sanitation_truck',
-      (t) => t.structure === 'recycling_center',
-      Math.min(2, stat.recyclingCenters)
+      (t) => t.structure === 'recycling_center' || t.structure === 'landfill' || t.structure === 'incinerator',
+      Math.min(3, stat.recyclingCenters + wasteSiteCount(civ))
     );
     const freightSources = stat.warehouses + stat.factories + stat.farms;
     const freightSinks = stat.markets + stat.taverns + stat.emporiums + stat.offices;
