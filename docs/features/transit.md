@@ -47,7 +47,7 @@ Both sit side by side in the Transit flyout (Age II+).
 | Ground rail | joins it | passes over it, or ramps down onto it at a line end |
 | Water | rail bridge (Steel Truss on deep water) | shallow water only |
 | Canals | blocked | passes over |
-| Hills at elevation 3+ | tunnel / mountain track | refused |
+| Hills at elevation 3+ | tunnel / mountain track | climbs over on a smooth grade |
 | Buildings | clears ordinary ones | refused |
 | Elevated highway deck | passes under | refused (one deck per tile) |
 

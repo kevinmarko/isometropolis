@@ -3690,7 +3690,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Viaduct over streets, track, canals and shallow water, with no crossings. Ramps down on open ground (3+ tiles) or onto Rail Track. Blocked by buildings, elevation 3+ ground, deep water and highway decks.',
+    description: 'Viaduct over streets, track, hills, canals and shallow water, with no crossings. Ramps down on open ground (3+ tiles) or onto Rail Track. Blocked by buildings, deep water and highway decks.',
   },
   civ_transit_portal: {
     id: 'civ_transit_portal',

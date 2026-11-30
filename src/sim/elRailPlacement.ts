@@ -1,13 +1,13 @@
 /**
  * Where the Elevated Rail tool may build, shared by the cost preview and the apply path (engine.ts).
  *
+ * Hills of every height are fine: the viaduct climbs over them on a smoothed grade (render3d/roads/elRailProfile.ts).
  * A drag is all or nothing: a viaduct with holes in it is useless, so one blocked tile refuses the whole line with
  * the reason. Tiles that already carry the viaduct are free, and rail stations along the drag are left standing (the
  * line joins them from the side; sim/elRailRamps.ts brings it down to them).
  */
 import { STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
 import { isPlayerElRail } from './elRailRamps.ts';
-import { canStampElevatedDeckTile } from './highwayBuild.ts';
 import type { Coord, StructureType, Tile } from '../types.ts';
 
 /** Ground structures a viaduct passes over: streets, track, water crossings and other low works. Never buildings. */
@@ -38,7 +38,6 @@ export function elRailBlockReason(t: Tile | undefined, civId: number): string | 
   if (!t) return 'off the map';
   if (t.terrain === 'lava') return 'lava';
   if (t.terrain === 'deep_water') return 'deep water (Rail Track can bridge it with a Steel Truss)';
-  if (t.elevation >= 3) return 'ground too high for a viaduct, elevation 3+ (lower it, go around, or tunnel with Rail Track)';
   if (t.tunnelTube || t.isTunnel) return 'a tunnel mouth';
   if (t.ownerCivId !== null && t.ownerCivId !== civId) return "another realm's land";
   if (t.historic) return 'a historic landmark';
@@ -48,7 +47,7 @@ export function elRailBlockReason(t: Tile | undefined, civId: number): string | 
   if (t.elevatedDeck?.kind === 'highway') return 'an elevated highway (Rail Track can pass under its deck)';
   if (t.hasOverpass) return 'an expressway overpass';
   if (!PASSES_OVER.has(t.structure)) return `${STRUCTURE_DEFS[t.structure].label} in the way (demolish it or go around)`;
-  return canStampElevatedDeckTile(t, civId) ? null : 'protected ground';
+  return null;
 }
 
 export interface ElRailDragPlan {

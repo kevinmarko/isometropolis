@@ -107,7 +107,8 @@ describe('el-rail deck profile', () => {
     ensureElRailRamps(w.tiles);
     const mesh = meshFor(w);
     const ramp = [];
-    for (let x = 30; x <= 48; x++) if (w.tiles[Y][x].elevatedDeck?.isRamp) ramp.push(x);
+    // (The viaduct's open west end gets its own ramp down to the ground; only the join with the track matters here.)
+    for (let x = 34; x <= 48; x++) if (w.tiles[Y][x].elevatedDeck?.isRamp) ramp.push(x);
     expect(ramp.length).toBeGreaterThan(0);
     const a = ramp[0];
     const b = ramp[ramp.length - 1] + 1;

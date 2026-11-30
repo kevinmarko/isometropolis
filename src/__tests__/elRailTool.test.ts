@@ -246,26 +246,15 @@ describe('Elevated Rail drags: what it crosses', () => {
     stable(w);
   });
 
-  it('never leaves holes on a hill: continuous over elevation 2, refused whole over elevation 3', () => {
-    const hill = (summit: boolean): WorldState => {
-      const w = flatWorld();
-      for (let y = 52; y <= 60; y++) for (let x = 57; x <= 66; x++) set(w, x, y, { elevation: 2 });
-      if (summit) for (let y = 54; y <= 58; y++) for (let x = 59; x <= 64; x++) set(w, x, y, { elevation: 3 });
-      return w;
-    };
-    const decked = (w: WorldState): number => w.tiles[56].slice(54, 69).filter((t) => t.elevatedDeck?.kind === 'el_rail').length;
-
-    const low = hill(false);
-    expect(drag(low, { x: 54, y: 56 }, { x: 68, y: 56 }).appliedCount).toBe(15);
-    expect(decked(low)).toBe(15);
-    stable(low);
-
-    const high = hill(true);
-    high.getChosenCiv().era = 3;
-    const res = drag(high, { x: 54, y: 56 }, { x: 68, y: 56 });
-    expect(res.appliedCount).toBe(0);
-    expect(res.reason).toMatch(/too high.*\(59, 56\)/);
-    expect(decked(high)).toBe(0);
+  it('never leaves holes on a hill: the line runs unbroken over elevation 2, 3 and 4', () => {
+    const w = flatWorld();
+    for (let y = 52; y <= 60; y++) for (let x = 57; x <= 66; x++) set(w, x, y, { elevation: 2 });
+    for (let y = 54; y <= 58; y++) for (let x = 59; x <= 64; x++) set(w, x, y, { elevation: 3 });
+    for (let x = 61; x <= 62; x++) set(w, x, 56, { elevation: 4, terrain: 'mountain' });
+    w.getChosenCiv().era = 3;
+    expect(drag(w, { x: 54, y: 56 }, { x: 68, y: 56 }).appliedCount).toBe(15);
+    expect(w.tiles[56].slice(54, 69).filter((t) => t.elevatedDeck?.kind === 'el_rail').length).toBe(15);
+    stable(w);
   });
 
   it('crosses shallow water, canals and bridges; an end over water stays raised', () => {
@@ -326,8 +315,6 @@ describe('Elevated Rail refusals, cost and undo', () => {
   refused('a house', building('house'), /Cottage Dwelling in the way/);
   refused('a park', building('park'), /in the way/);
   refused('a city wall', building('wall'), /in the way/);
-  refused('a mountain', (w) => set(w, 35, Y, { elevation: 3, terrain: 'mountain' }), /too high/);
-  refused('grass raised to elevation 3', (w) => set(w, 35, Y, { elevation: 3 }), /too high/);
   refused('deep water', (w) => water(w, 35, Y, 'deep_water'), /deep water/);
   refused('an elevated highway', (w) => set(w, 35, Y, { elevatedDeck: { kind: 'highway', roadDir: 4 } }), /elevated highway/);
   refused('a highway ramp', (w) => set(w, 35, Y, { structure: 'highway_ramp' }), /highway ramp/);
