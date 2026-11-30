@@ -57,7 +57,20 @@ describe('Grid & water crises at real city scale', () => {
 
     // Under-built: strip the substations, aqueducts, granaries and domes. Summer midnight now browns out
     // (or blacks out) and water drops to Low Pressure.
-    const strip = new Set<StructureType>(['substation', 'aqueduct', 'granary', 'botanical_dome']);
+    const strip = new Set<StructureType>([
+      'substation',
+      'aqueduct',
+      'granary',
+      'botanical_dome',
+      // The utilities overhaul's extra generation and water buffers (the showcase's wind turbine and water
+      // towers, an incinerator the AI may build mid-run): without them the "under-built" city is not under-built.
+      'wind_turbine',
+      'solar_farm',
+      'gas_plant',
+      'nuclear_plant',
+      'incinerator',
+      'water_tower',
+    ]);
     let stripped = 0;
     for (const row of world.tiles) {
       for (const t of row) {
