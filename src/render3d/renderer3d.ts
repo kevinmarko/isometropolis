@@ -2210,9 +2210,15 @@ varying vec3 vColor;
 void main() {
   float d = length(vUv * 2.0 - 1.0);
   if (d >= 1.0) discard;
-  float falloff = pow(1.0 - d, 1.8) * smoothstep(1.0, 0.15, d);
+  // Bright core + soft tail (closer to a lamp's inverse-square spill than a flat-topped disc). The old single
+  // pow(1-d, 1.8) * 0.8 disc summed additively along a street into a clipped amber blanket at night; with most
+  // energy in the core, overlapping tails now add up to a gentle fill and each lamp still reads on its own.
+  float r = 1.0 - d;
+  float core = r * r * r * r;
+  float tail = r * r;
+  float falloff = (core * 0.62 + tail * 0.16) * smoothstep(1.0, 0.7, d);
   float visFade = smoothstep(0.05, 0.15, uNight);
-  vec3 col = vColor * (falloff * 0.8 * uNight * visFade);
+  vec3 col = vColor * (falloff * uNight * visFade);
   gl_FragColor = vec4(col, 1.0);
 }`,
       transparent: true,
