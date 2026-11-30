@@ -13,9 +13,12 @@ export class CarOccupancy {
   private readonly zs: Float32Array;
   private readonly hx: Float32Array;
   private readonly hz: Float32Array;
+  private readonly sp: Float32Array;
   private readonly touched: Int32Array;
   private touchedCount = 0;
   private count = 0;
+  /** Speed (tiles/s) of the mover the last aheadDistance() call found (0 if none). */
+  public lastSpeed = 0;
 
   constructor(cap = DEFAULT_CAP) {
     this.next = new Int32Array(cap);
@@ -23,6 +26,7 @@ export class CarOccupancy {
     this.zs = new Float32Array(cap);
     this.hx = new Float32Array(cap);
     this.hz = new Float32Array(cap);
+    this.sp = new Float32Array(cap);
     this.touched = new Int32Array(cap);
   }
 
@@ -36,8 +40,8 @@ export class CarOccupancy {
     this.count = 0;
   }
 
-  /** Records a car at (x, z) heading (dx, dz). Ignored once the buffer is full or off the map. */
-  public add(x: number, z: number, dx: number, dz: number): void {
+  /** Records a mover at (x, z) heading (dx, dz) at `speed`. Ignored once the buffer is full or off the map. */
+  public add(x: number, z: number, dx: number, dz: number, speed = 0): void {
     if (this.count >= this.xs.length) return;
     const tx = Math.floor(x);
     const tz = Math.floor(z);
@@ -49,6 +53,7 @@ export class CarOccupancy {
     this.zs[i] = z;
     this.hx[i] = dx / h;
     this.hz[i] = dz / h;
+    this.sp[i] = speed;
     const cell = tz * MAP_SIZE + tx;
     if (this.head[cell] < 0) this.touched[this.touchedCount++] = cell;
     this.next[i] = this.head[cell];
@@ -60,6 +65,7 @@ export class CarOccupancy {
    * (headings within ~60 degrees) in the same lane (within `latTol` sideways), up to `maxAhead`; Infinity if none.
    */
   public aheadDistance(x: number, z: number, hx: number, hz: number, maxAhead: number, latTol: number): number {
+    this.lastSpeed = 0;
     const h = Math.hypot(hx, hz);
     if (h < 1e-6 || this.count === 0) return Infinity;
     const ux = hx / h;
@@ -81,6 +87,7 @@ export class CarOccupancy {
           const lat = -ox * uz + oz * ux;
           if (lat > latTol || lat < -latTol) continue;
           best = along;
+          this.lastSpeed = this.sp[i];
         }
       }
     }

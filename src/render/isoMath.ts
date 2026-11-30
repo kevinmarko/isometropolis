@@ -20,6 +20,14 @@ export type ViewCornerProvider = (tiles: Tile[][], tx: number, ty: number, rot: 
 
 export const MIN_ZOOM = 0.13;
 export const MAX_ZOOM = 2.8;
+/** The 3D renderer can zoom in far closer (street level: a car ~65 px long) than the 2D sprite renderer. */
+export const MAX_ZOOM_3D = 12;
+let zoomCeiling = MAX_ZOOM;
+
+/** Picks the closest zoom allowed: MAX_ZOOM_3D while the 3D renderer is active, else MAX_ZOOM. */
+export function setCloseZoomAllowed(allowed: boolean): void {
+  zoomCeiling = allowed ? MAX_ZOOM_3D : MAX_ZOOM;
+}
 
 export function inBounds(tx: number, ty: number): boolean {
   return tx >= 0 && ty >= 0 && tx < MAP_SIZE && ty < MAP_SIZE;
@@ -312,7 +320,7 @@ export function getCompassHeadingLabel(rotation: CameraRotation = 0): {
 }
 
 export function clampZoom(zoom: number): number {
-  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+  return Math.max(MIN_ZOOM, Math.min(zoomCeiling, zoom));
 }
 
 export interface VisibleViewBounds {

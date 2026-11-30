@@ -232,7 +232,8 @@ export class DynamicLayer3D {
     }
     mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
 
-    this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
+    // Cars see last frame's buses (transit updates after traffic, reading this frame's cars)
+    this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.transit.busOccupancy);
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy);
     this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
 
