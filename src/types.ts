@@ -486,6 +486,8 @@ export interface Tile {
   wasteLoad?: number;
   /** Landfill primary tile: how full it is, 0-100 (saved). See src/sim/utilities/waste.ts. */
   landfillFill?: number;
+  /** Meltdown ruins primary tile: world tick the fallout ends (saved). See src/sim/utilities/power.ts. */
+  falloutUntil?: number;
   /** Water tile: raw-sewage contamination, 0-100 (saved). See src/sim/utilities/water.ts. */
   waterContam?: number;
   /** Derived each citySystems pass (not saved): this building's wastewater is treated. */
