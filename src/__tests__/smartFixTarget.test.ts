@@ -42,7 +42,8 @@ describe('Smart Fix target', () => {
     expect(rec.tool).toBe('civ_roundabout');
     const t = locateSmartFixTarget(g, 9, 10, rec)!;
     expect(t.spot).toEqual([{ x: 13, y: 10 }]);
-    expect(t.focus).toEqual({ x: 13, y: 10 });
+    // The camera frames both the inspected tile and the junction.
+    expect(t.focus).toEqual({ x: 11, y: 10 });
   });
 
   it('outlines the whole jammed street to widen, stopping where traffic eases', () => {
@@ -99,5 +100,52 @@ describe('Smart Fix target', () => {
     const rec = recommendSmartToolForTile(g[5][5], 1);
     expect(rec.tool).toBe('inspect');
     expect(locateSmartFixTarget(g, 5, 5, rec)).toBeNull();
+  });
+  it('points a water main at the streets beside the dry homes, not at a lot', () => {
+    const g = grid();
+    for (let x = 0; x < N; x++) road(g, x, 7);
+    for (const [x, y] of [
+      [5, 6],
+      [6, 6],
+      [6, 8],
+    ]) {
+      g[y][x].structure = 'house';
+      g[y][x].missingUtility = 'water';
+    }
+    const rec = recommendSmartToolForTile(g[6][5], 1);
+    expect(rec.tool).toBe('civ_aqueduct');
+    const t = locateSmartFixTarget(g, 5, 6, rec)!;
+    expect(keys(t.area)).toEqual(keys([{ x: 5, y: 6 }, { x: 6, y: 6 }, { x: 6, y: 8 }]));
+    expect(keys(t.spot)).toEqual(keys([{ x: 5, y: 7 }, { x: 6, y: 7 }]));
+  });
+
+  it('only offers a park lot close enough to scrub the smog, never under an elevated line, building over a home if it must', () => {
+    const g = grid();
+    for (let y = 0; y < N; y++) road(g, 12, y);
+    for (const [x, y] of [
+      [13, 5],
+      [13, 6],
+    ]) {
+      g[y][x].structure = 'factory';
+      g[y][x].pollution = 80;
+    }
+    // Every road-side lot near the smog is taken except one under an elevated rail and one far away.
+    for (let y = 0; y < N; y++) {
+      for (const x of [11, 13]) if (g[y][x].structure === 'none') g[y][x].structure = 'house';
+    }
+    g[4][11].structure = 'none';
+    g[4][11].elevatedDeck = { kind: 'el_rail', roadDir: 0 } as Tile['elevatedDeck'];
+    g[20][11].structure = 'none';
+    const rec = recommendSmartToolForTile(g[5][13], 1);
+    expect(rec.tool).toBe('civ_park');
+    // No empty lot in reach: build over the nearest small home instead, and say so.
+    const over = locateSmartFixTarget(g, 13, 5, rec)!;
+    expect(over.spot).toHaveLength(1);
+    expect(g[over.spot[0].y][over.spot[0].x].structure).toBe('house');
+    expect(over.spot[0]).not.toEqual({ x: 11, y: 4 });
+    expect(over.hint).toContain('build the park over this small lot');
+    // An empty lot two tiles from the smog wins over building on a home.
+    g[7][11].structure = 'none';
+    expect(locateSmartFixTarget(g, 13, 5, rec)!.spot).toEqual([{ x: 11, y: 7 }]);
   });
 });
