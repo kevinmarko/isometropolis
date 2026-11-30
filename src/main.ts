@@ -14,7 +14,9 @@ import {
 import { renderMinimap } from './render/minimap.ts';
 import { FollowCamController } from './render/followCam.ts';
 import { clearRouteQueryCache } from './render/routeQuery.ts';
-import { getTerrainMeshCache, renderWorld } from './render/sprites.ts';
+import { getTerrainMeshCache, renderWorld, type SmartFixMark } from './render/sprites.ts';
+import { recommendSmartToolForTile } from './sim/smartTools.ts';
+import { locateSmartFixTarget } from './sim/smartFixTarget.ts';
 import type { UndergroundFilters } from './render/undergroundRenderer.ts';
 import {
   BRIDGE_KIND_DEFS,
@@ -27,6 +29,7 @@ import {
   TOOL_DEFS,
   WAR_RELIC_DEFS,
   isCombatUnitRole,
+  MAX_ERA,
 } from './sim/constants.ts';
 import { WorldState } from './sim/engine.ts';
 import { bridgeKindProblem } from './sim/roadPlanner.ts';
@@ -70,6 +73,7 @@ import {
   type ServiceOverlayKind,
 } from './render/serviceOverlay.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
+import { SmartFixMark3D } from './render3d/smartFixMark3d.ts';
 import { findNetworkGaps } from './sim/networkDiagnostics.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
@@ -181,6 +185,8 @@ let dataOverlays: DataOverlays3D | null = null;
 const dataOverlayFlags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false };
 let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
+/** 3D-mode Smart Fix outline (draped, depth-tested); the 2D canvas version is only drawn when 3D is off. */
+let smartFixMark3d: SmartFixMark3D | null = null;
 let inspectedBuilding: { x: number; y: number } | null = null;
 let inspectedBuildingSig = '';
 const unitProjVec = new Vector3();
@@ -188,6 +194,9 @@ let tourDayOverride: number | null = null;
 let wasFollowing = false;
 let flight: { sx: number; sy: number; sz: number; tx: number; ty: number; tz: number; t0: number; dur: number } | null = null;
 let preTourOverlays: DataOverlayFlags | null = null;
+/** Smart Fix outline: where the recommended action belongs. Cleared on a new tool, a new selection or after a while. */
+let smartFixMark: (SmartFixMark & { tool: ToolId; until: number }) | null = null;
+const SMART_FIX_MARK_MS = 45000;
 /** Debug/visual-regression: pin the renderer's animation clock (water, traffic, people) to a fixed second. */
 let frozenTimeSec: number | null = null;
 const prefersReducedMotion = (): boolean => {
@@ -538,6 +547,7 @@ function togglePhotoMode(force?: boolean): void {
     if (dataOverlays) dataOverlays.group.visible = false;
     if (transitOverlay) transitOverlay.mesh.visible = false;
     if (buildingHighlight) buildingHighlight.group.visible = false;
+    if (smartFixMark3d) smartFixMark3d.group.visible = false;
     try {
       ugBar?.hidePopover?.();
     } catch {
@@ -548,6 +558,7 @@ function togglePhotoMode(force?: boolean): void {
     photoDayTimeOverride = null;
     if (dataOverlays) dataOverlays.group.visible = true;
     if (buildingHighlight) buildingHighlight.group.visible = buildingHighlight.visible;
+    if (smartFixMark3d) smartFixMark3d.group.visible = smartFixMark3d.active;
     if (viewLayer === 'underground') {
       try {
         ugBar?.showPopover?.();
@@ -581,9 +592,11 @@ function exportPhotoPostcard(): void {
     const prevDataVis = dataOverlays?.group.visible ?? false;
     const prevTransitVis = transitOverlay?.mesh.visible ?? false;
     const prevBldgVis = buildingHighlight?.group.visible ?? false;
+    const prevSmartFixVis = smartFixMark3d?.group.visible ?? false;
     if (dataOverlays) dataOverlays.group.visible = false;
     if (transitOverlay) transitOverlay.mesh.visible = false;
     if (buildingHighlight) buildingHighlight.group.visible = false;
+    if (smartFixMark3d) smartFixMark3d.group.visible = false;
     renderer3d.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? performance.now() / 1000,
       dayTimeOverride: photoDayTimeOverride,
@@ -593,6 +606,7 @@ function exportPhotoPostcard(): void {
       if (dataOverlays) dataOverlays.group.visible = prevDataVis;
       if (transitOverlay) transitOverlay.mesh.visible = prevTransitVis;
       if (buildingHighlight) buildingHighlight.group.visible = prevBldgVis;
+      if (smartFixMark3d) smartFixMark3d.group.visible = prevSmartFixVis;
     }
   }
   renderWorld(ctx, state, cam, viewportW, viewportH, {
@@ -655,6 +669,7 @@ function toolCursor(): string {
 }
 
 function selectTool(tool: ToolId): void {
+  if (smartFixMark && tool !== smartFixMark.tool) smartFixMark = null;
   // A shortcut pressed mid-drag must not hand the dragged path to the new tool (X would demolish a road drag).
   if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);
   activeTool = tool;
@@ -2281,6 +2296,31 @@ const ux = new UxHud({
   onCardClose: () => closeBuildingInspect(),
 });
 
+hud.onSmartFix = (x, y) => {
+  const tile = state.tiles[y]?.[x];
+  if (!tile) return;
+  const era = state.infiniteMana ? MAX_ERA : state.getChosenCiv().era;
+  const rec = recommendSmartToolForTile(tile, era);
+  const target = locateSmartFixTarget(state.tiles, x, y, rec);
+  if (!target) {
+    smartFixMark = null;
+    return;
+  }
+  smartFixMark = {
+    area: new Set(target.area.map((c) => `${c.x},${c.y}`)),
+    spot: new Set(target.spot.map((c) => `${c.x},${c.y}`)),
+    tool: rec.tool,
+    until: performance.now() + SMART_FIX_MARK_MS,
+  };
+  const all = [...target.area, ...target.spot];
+  const span = Math.max(
+    Math.max(...all.map((c) => c.x)) - Math.min(...all.map((c) => c.x)),
+    Math.max(...all.map((c) => c.y)) - Math.min(...all.map((c) => c.y))
+  );
+  flyTo(target.focus.x, target.focus.y, Math.min(2.2, Math.max(0.9, 18 / (span + 6))), 900);
+  hud.announce(`${rec.label}: ${target.hint}`);
+};
+
 function flyTo(x: number, y: number, zoom: number, ms = 1400): void {
   if (followCam.isActive) {
     // a flight and the follow camera would fight: the follow pulls the camera back once the flight ends
@@ -2537,6 +2577,7 @@ function tick(now: number): void {
       if (dataOverlays) dataOverlays.group.visible = false;
       if (transitOverlay) transitOverlay.mesh.visible = false;
       if (buildingHighlight) buildingHighlight.group.visible = false;
+      if (smartFixMark3d) smartFixMark3d.group.visible = false;
     } else {
       if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
       dataOverlays.group.visible = true;
@@ -2554,6 +2595,14 @@ function tick(now: number): void {
       if (buildingHighlight) {
         buildingHighlight.group.visible = buildingHighlight.visible;
         buildingHighlight.update(nowPerf);
+      }
+      // Smart Fix outline lives in the scene (occluded by buildings); expiry mirrors the 2D path.
+      const liveSmartFix = !smartFixMark || now > smartFixMark.until ? null : smartFixMark;
+      if (liveSmartFix || smartFixMark3d) {
+        if (!smartFixMark3d) smartFixMark3d = new SmartFixMark3D(r3.scene);
+        smartFixMark3d.set(liveSmartFix, state.tiles, getTerrainMeshCache());
+        smartFixMark3d.group.visible = smartFixMark3d.active;
+        smartFixMark3d.update(frozenTimeSec ?? now / 1000);
       }
     }
     r3.render(state, cam, viewportW, viewportH, {
@@ -2592,6 +2641,8 @@ function tick(now: number): void {
       : undefined,
     hoverTile: isPhotoMode ? null : hoverTile,
     selectedTile: isPhotoMode ? null : selectedTile,
+    // In 3D the mark is a scene object (SmartFixMark3D) so buildings occlude it; the 2D canvas draws it only without 3D.
+    smartFix: draw3D || isPhotoMode || !smartFixMark || now > smartFixMark.until ? null : smartFixMark,
     previewTiles: isPhotoMode ? [] : previewTiles,
     previewCostFaith,
     previewLabel,
