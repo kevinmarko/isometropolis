@@ -13,6 +13,7 @@ import { excavateRuinsTile, maybeDiscoverTunnelArtifact } from '../sim/tourism.t
 import { handleStructureDefeatedInCombat } from '../sim/warfare.ts';
 import { EraId, MAP_SIZE, StructureType, Tile } from '../types.ts';
 import { assertTourismInvariants, requireWave4R2 } from './support/e2eWave4Harness.ts';
+import { BULK_TOOL_EDIT_TIMEOUT_MS } from './support/timeouts.ts';
 
 function clearArena(world: WorldState, civId: number | null = null, elev: 0 | 1 | 2 = 1): void {
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -851,5 +852,5 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     world.destroyStructureAt(62, 61, false);
     expect(tubeTile.excavated).toBe(true);
     expect(maybeDiscoverTunnelArtifact(world, civ, tubeTile, 'mountain_tunnel')).toBeNull();
-  });
+  }, BULK_TOOL_EDIT_TIMEOUT_MS); // 31 applyToolToTiles calls, each ~0.35 s of whole-map undo snapshot/diff
 });
