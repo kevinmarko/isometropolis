@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { getRoadFacingInfo } from '../render/buildingDetails.ts';
 import {
   centerCameraOnTile,
   rotateCameraBy,
@@ -3100,36 +3099,10 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
     expect(restored.chronicle[0]?.text).toContain(`Expanded "Legacy 128 Save" from 128×128 onto a vast ${MAP_SIZE}×${MAP_SIZE} frontier!`);
   });
 
-  it('detects street-facing & corner-lot architecture and traces commuter/freight/transit Route Query links', () => {
+  it('traces commuter/freight/transit Route Query links', () => {
     const world = new WorldState('living_pantheon', 2026);
     const solaris = world.getChosenCiv();
     const cap = solaris.capital!;
-
-    // Carve an intersection corner at (bx, by): streets along y = by + 1 (SW) and x = bx + 1 (SE)
-    const bx = 56;
-    const by = 56;
-    for (let y = by - 2; y <= by + 4; y++) {
-      for (let x = bx - 2; x <= bx + 6; x++) {
-        const t = world.tiles[y][x];
-        t.elevation = 1;
-        t.terrain = 'grass';
-        t.structure = 'none';
-        t.ownerCivId = solaris.id;
-      }
-    }
-    world.tiles[by][bx].structure = 'bank';
-    world.tiles[by][bx].buildProgress = 100;
-    world.tiles[by + 1][bx].structure = 'road';
-    world.tiles[by + 1][bx].buildProgress = 100;
-    world.tiles[by][bx + 1].structure = 'road';
-    world.tiles[by][bx + 1].buildProgress = 100;
-
-    const facing = getRoadFacingInfo(world, world.tiles[by][bx], 1, 1);
-    expect(facing.sw).toBe(true);
-    expect(facing.se).toBe(true);
-    expect(facing.isCornerLot).toBe(true);
-    expect(facing.frontCornerStreet).toBe(true);
-    expect(facing.preferredSide).toBe('both');
 
     // Starter house near Solaris capital should trace commute, shop, and civic links
     const starterHouse = world.tiles[cap.y - 1][cap.x - 1];
@@ -4349,11 +4322,6 @@ describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Ov
       else expect(dims).toEqual({ mw: 2, mh: 3 });
     }
 
-    // At rot=0, South road is screen SW; at rot=1 (90° CW), South (+y) becomes -rx (screen NW)!
-    expect(getRoadFacingInfo(flatWorld, flatWorld.tiles[oy][ox], 3, 2, 0).sw).toBe(true);
-    expect(getRoadFacingInfo(flatWorld, flatWorld.tiles[oy][ox], 3, 2, 1).nw).toBe(true);
-    expect(getRoadFacingInfo(flatWorld, flatWorld.tiles[oy][ox], 3, 2, 2).ne).toBe(true);
-    expect(getRoadFacingInfo(flatWorld, flatWorld.tiles[oy][ox], 3, 2, 3).se).toBe(true);
   });
 
   it('routes Bus corridors with Curbside Bus Shelters, detects Multi-Modal Transfer Hubs, and flows O->D Corridor Traffic', () => {

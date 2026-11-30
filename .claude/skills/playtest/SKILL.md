@@ -25,10 +25,9 @@ const D = window.__isoDebug;
 D.loadShowcase();                 // known, developed test city
 D.getState();                     // full sim state: grid, era, money, ...
 D.focusTile(x, y, zoom);          // fly the camera to a tile
-D.setRenderer3D(true);            // 3D renderer on (false = 2D)
 D.setQuality3D('high');           // 'low' | 'medium' | 'high'
 D.stats3D();                      // draw calls, triangles
-D.r3d();                          // the Renderer3D instance (scene, overlays)
+D.r3d();                          // the Renderer3D instance (scene, overlays); the city is always 3D
 D.setDayTime(0.5);                // 0..1, noon = 0.5
 D.freezeTime(30);                 // pause sim for N seconds (null = resume)
 D.shotMode(true);                 // hide HUD for clean screenshots

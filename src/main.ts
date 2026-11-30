@@ -104,37 +104,33 @@ const canvas = document.getElementById('city-canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement;
 const canvas3d = document.getElementById('city-canvas-3d') as HTMLCanvasElement;
-const RENDERER_KEY = 'isometropolis_renderer';
-let renderer3d: Renderer3D | null = null;
-let use3D = false;
-try {
-  use3D = localStorage.getItem(RENDERER_KEY) !== 'classic';
-} catch {
-  use3D = true;
-}
-function ensureRenderer3D(): Renderer3D | null {
-  if (renderer3d) return renderer3d;
+/** The city is drawn in 3D (WebGL2); the 2D canvas on top only carries overlays and the underground view. */
+function createRenderer3D(): Renderer3D | null {
   if (!canvas3d || !Renderer3D.isSupported()) return null;
   try {
-    renderer3d = new Renderer3D(canvas3d);
+    const r = new Renderer3D(canvas3d);
     const rect = canvas3d.getBoundingClientRect();
-    renderer3d.resize(Math.max(1, rect.width), Math.max(1, rect.height), Math.min(window.devicePixelRatio || 1, 2));
+    r.resize(Math.max(1, rect.width), Math.max(1, rect.height), Math.min(window.devicePixelRatio || 1, 2));
+    return r;
   } catch (err) {
-    console.warn('[3D] WebGL renderer unavailable, using classic renderer', err);
-    renderer3d = null;
+    console.warn('[3D] WebGL renderer unavailable', err);
+    return null;
   }
-  return renderer3d;
 }
-if (use3D && !ensureRenderer3D()) use3D = false;
-setCloseZoomAllowed(use3D);
-function syncRendererButton(): void {
-  const btn = document.getElementById('btn-renderer-3d');
-  if (btn) {
-    btn.setAttribute('aria-pressed', String(use3D));
-    btn.innerHTML = use3D ? '<span aria-hidden="true">🧊</span> 3D' : '<span aria-hidden="true">🗺️</span> 2D';
-  }
-  if (canvas3d) canvas3d.hidden = !use3D;
+/** Without WebGL2 there is no way to draw the city: say so on the page instead of starting the frame loop. */
+function showWebGLUnavailable(): void {
+  if (canvas3d) canvas3d.hidden = true;
+  const msg = document.createElement('p');
+  msg.id = 'webgl-unavailable';
+  msg.className = 'webgl-unavailable';
+  msg.setAttribute('role', 'alert');
+  msg.textContent =
+    "This browser can't run Isometropolis's 3D view — try an up-to-date Chrome, Edge, Safari or Firefox with hardware acceleration on.";
+  (document.querySelector('.viewport-wrap') ?? document.body).append(msg);
 }
+const renderer3d: Renderer3D | null = createRenderer3D();
+if (!renderer3d) showWebGLUnavailable();
+setCloseZoomAllowed(true);
 
 const sound = new SoundEngine();
 const hud = new HudView();
@@ -193,7 +189,7 @@ let dataOverlays: DataOverlays3D | null = null;
 const dataOverlayFlags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false };
 let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
-/** 3D-mode Smart Fix outline (draped, depth-tested); the 2D canvas version is only drawn when 3D is off. */
+/** Smart Fix outline in the 3D scene (draped, depth-tested so buildings occlude it). */
 let smartFixMark3d: SmartFixMark3D | null = null;
 let inspectedBuilding: { x: number; y: number } | null = null;
 let inspectedBuildingSig = '';
@@ -237,7 +233,7 @@ const tweenPickCamera = new OrthographicCamera(-1, 1, 1, -1, 1, 1000);
 
 function pickTileAtScreen(sx: number, sy: number): { tx: number; ty: number } {
   const mesh = getTerrainMeshCache();
-  const in3D = use3D && renderer3d !== null && viewLayer === 'surface';
+  const in3D = renderer3d !== null && viewLayer === 'surface';
   // The time the frame on screen was drawn with, not the event's: see RotationTween.drawnMs.
   const drawnMs = rotTween.drawnMs;
   if (in3D && rotTween.active(drawnMs)) {
@@ -266,7 +262,7 @@ function rotateCamera(deltaSteps: -1 | 1, quiet = false): void {
   const prevTarget = cameraLookTarget(cam);
   const nextRot = rotateCameraBy(cam, deltaSteps, state.tiles, viewportW, viewportH, getTerrainMeshCache());
   // cam.rotation is already final (state + 2D maths exact); the 3D view swings (and pans) there over ~300 ms.
-  if (use3D && renderer3d && viewLayer === 'surface' && !prefersReducedMotion()) {
+  if (renderer3d && viewLayer === 'surface' && !prefersReducedMotion()) {
     rotTween.start(prevRot, nextRot, performance.now(), rotTweenMs, prevTarget, cameraLookTarget(cam));
   } else rotTween.cancel();
   if (quiet) return;
@@ -595,7 +591,7 @@ function exportPhotoPostcard(): void {
   octx.lineWidth = Math.round(4 * dpr);
   const inset = Math.round(8 * dpr);
   octx.strokeRect(inset, inset, outCanvas.width - inset * 2, outCanvas.height - inset * 2);
-  const draw3DSurface = use3D && renderer3d !== null && viewLayer === 'surface';
+  const draw3DSurface = renderer3d !== null && viewLayer === 'surface';
   if (draw3DSurface && renderer3d) {
     const prevDataVis = dataOverlays?.group.visible ?? false;
     const prevTransitVis = transitOverlay?.mesh.visible ?? false;
@@ -618,7 +614,6 @@ function exportPhotoPostcard(): void {
     }
   }
   renderWorld(ctx, state, cam, viewportW, viewportH, {
-    overlayOnly: draw3DSurface,
     hoverTile: null,
     selectedTile: null,
     previewTiles: [],
@@ -903,28 +898,6 @@ document.getElementById('btn-follow-exit')?.addEventListener('click', () => {
 });
 
 document.getElementById('btn-photo-mode')?.addEventListener('click', () => togglePhotoMode());
-function toggleRenderer3D(force?: boolean): void {
-  const want = force ?? !use3D;
-  closeBuildingInspect();
-  if (want && !ensureRenderer3D()) {
-    hud.announce('3D renderer needs WebGL2 — staying on classic 2D renderer');
-    use3D = false;
-  } else {
-    use3D = want;
-  }
-  try {
-    localStorage.setItem(RENDERER_KEY, use3D ? '3d' : 'classic');
-  } catch {
-    // ignore
-  }
-  setCloseZoomAllowed(use3D);
-  cam.zoom = clampZoom(cam.zoom);
-  syncRendererButton();
-  hud.announce(use3D ? '3D renderer enabled' : 'Classic 2D renderer enabled');
-  sound.playClick();
-}
-document.getElementById('btn-renderer-3d')?.addEventListener('click', () => toggleRenderer3D());
-syncRendererButton();
 document.getElementById('flyout-btn-photo-mode')?.addEventListener('click', () => togglePhotoMode());
 document.getElementById('btn-photo-exit')?.addEventListener('click', () => togglePhotoMode(false));
 document.getElementById('btn-photo-export')?.addEventListener('click', exportPhotoPostcard);
@@ -1718,7 +1691,7 @@ function finishPointerInteraction(e: PointerEvent): void {
       const rx1 = Math.max(x0, x1);
       const ry0 = Math.min(y0, y1);
       const ry1 = Math.max(y0, y1);
-      const use3DRenderer = use3D && renderer3d !== null && viewLayer === 'surface';
+      const use3DRenderer = renderer3d !== null && viewLayer === 'surface';
       const mesh3d = use3DRenderer ? getTerrainMeshCache() : null;
       if (use3DRenderer && renderer3d && mesh3d) {
         mesh3d.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
@@ -2106,11 +2079,6 @@ window.addEventListener('keydown', (e) => {
     togglePhotoMode();
     return;
   }
-  if (e.shiftKey && keyUpper === 'G') {
-    e.preventDefault();
-    toggleRenderer3D();
-    return;
-  }
   if (e.key === 'Escape') {
     const escAction = escapeAction({
       photoMode,
@@ -2296,6 +2264,7 @@ function stopRenderLoop(): void {
 }
 
 function startRenderLoop(): void {
+  if (!renderer3d) return; // no WebGL2: the page shows why instead of drawing
   if (rafId === null && !isViewportSkipped && !document.hidden) {
     lastTime = performance.now();
     rafId = requestAnimationFrame(tick);
@@ -2421,7 +2390,7 @@ function closeBuildingInspect(): void {
 
 function openBuildingInspect(tx: number, ty: number): void {
   const t = state.tiles[ty]?.[tx];
-  const in3D = use3D && renderer3d !== null && viewLayer === 'surface';
+  const in3D = renderer3d !== null && viewLayer === 'surface';
   if (!t || !in3D || !isInspectableBuilding(t)) {
     closeBuildingInspect();
     return;
@@ -2441,7 +2410,7 @@ function openBuildingInspect(tx: number, ty: number): void {
 
 function syncBuildingInspectCard(): void {
   if (!inspectedBuilding) return;
-  if (!use3D || !renderer3d || viewLayer !== 'surface') {
+  if (!renderer3d || viewLayer !== 'surface') {
     closeBuildingInspect();
     return;
   }
@@ -2468,7 +2437,7 @@ function syncBuildingInspectCard(): void {
 
 /** Click a 3D car / pedestrian (inspect tool): lock the follow camera onto it. Returns true when one was hit. */
 function tryFollowDynamicAt(sx: number, sy: number): boolean {
-  if (!(use3D && renderer3d && viewLayer === 'surface')) return false;
+  if (!(renderer3d && viewLayer === 'surface')) return false;
   const hit = pickDynamicAt(dynamicRoot() ?? renderer3d.scene, renderer3d.camera, sx, sy, viewportW, viewportH);
   if (!hit) return false;
   closeBuildingInspect();
@@ -2590,7 +2559,7 @@ function tick(now: number): void {
 
   maybeOpenPendingDilemma();
 
-  const draw3D = use3D && renderer3d !== null && viewLayer === 'surface';
+  const draw3D = renderer3d !== null && viewLayer === 'surface';
   if (canvas3d) canvas3d.hidden = !draw3D;
   const nowPerf = performance.now();
   const viewYaw = draw3D ? rotTween.yawAt(nowPerf) : 0;
@@ -2623,7 +2592,7 @@ function tick(now: number): void {
         buildingHighlight.group.visible = buildingHighlight.visible;
         buildingHighlight.update(nowPerf);
       }
-      // Smart Fix outline lives in the scene (occluded by buildings); expiry mirrors the 2D path.
+      // Smart Fix outline lives in the scene (occluded by buildings) until it expires.
       const liveSmartFix = !smartFixMark || now > smartFixMark.until ? null : smartFixMark;
       if (liveSmartFix || smartFixMark3d) {
         if (!smartFixMark3d) smartFixMark3d = new SmartFixMark3D(r3.scene);
@@ -2653,7 +2622,6 @@ function tick(now: number): void {
     ctx.restore();
   } else
   renderWorld(ctx, state, cam, viewportW, viewportH, {
-    overlayOnly: draw3D,
     // Overlays (tool highlight, hover) sit on a bridge/elevated deck where one is drawn, so the player
     // sees the deck they are targeting rather than the water or ground under it.
     overlayCornerProvider: draw3D
@@ -2668,8 +2636,6 @@ function tick(now: number): void {
       : undefined,
     hoverTile: isPhotoMode ? null : hoverTile,
     selectedTile: isPhotoMode ? null : selectedTile,
-    // In 3D the mark is a scene object (SmartFixMark3D) so buildings occlude it; the 2D canvas draws it only without 3D.
-    smartFix: draw3D || isPhotoMode || !smartFixMark || now > smartFixMark.until ? null : smartFixMark,
     previewTiles: isPhotoMode ? [] : previewTiles,
     previewCostFaith,
     previewLabel,
@@ -2769,7 +2735,8 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       hud.updateMetrics(state, true);
     },
     setUnderground: (on: boolean) => toggleUndergroundMode(on ? 'underground' : 'surface'),
-    setRenderer3D: (on: boolean) => toggleRenderer3D(on),
+    /** 3D is the only renderer now; kept so older capture scripts calling setRenderer3D(true) still run. */
+    setRenderer3D: (_on: boolean) => undefined,
     setQuality3D: (q: Quality3D) => renderer3d?.setQuality(q),
     stats3D: () => renderer3d?.getStats() ?? null,
     r3d: () => renderer3d,

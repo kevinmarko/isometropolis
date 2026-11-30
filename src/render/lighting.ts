@@ -1,6 +1,5 @@
 import { Season } from '../types.ts';
 import { getNightModifiers } from '../sim/seasons.ts';
-import { createScratchCanvas, drawAtlasGlow, type GlowKind, getScratch2D, type ScratchCanvas } from './textureAtlas.ts';
 
 export type LightingPhase = 'dawn' | 'daylight' | 'golden_hour' | 'twilight' | 'night';
 
@@ -155,88 +154,4 @@ export function computeLightingRig(dayTime: number, season: Season): LightingRig
     emissiveStrength: 0,
     sunshaftAlpha: 0,
   };
-}
-
-export class LightingCompositor {
-  private bloomCanvas: ScratchCanvas | null = null;
-  private bloomCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
-  private bloomActive = false;
-
-  public beginBloom(vw: number, vh: number, rig: LightingRig): void {
-    this.bloomActive = false;
-    if (rig.emissiveStrength <= 0.12 || vw <= 0 || vh <= 0) return;
-
-    const bw = Math.max(2, Math.floor(vw * 0.5));
-    const bh = Math.max(2, Math.floor(vh * 0.5));
-    if (!this.bloomCanvas || this.bloomCanvas.width !== bw || this.bloomCanvas.height !== bh) {
-      this.bloomCanvas = createScratchCanvas(bw, bh);
-      this.bloomCtx = getScratch2D(this.bloomCanvas);
-    }
-    if (!this.bloomCtx) return;
-
-    this.bloomCtx.clearRect(0, 0, bw, bh);
-    this.bloomActive = true;
-  }
-
-  public addBloomGlow(x: number, y: number, radius: number, kind: GlowKind, alpha = 0.7): void {
-    if (!this.bloomActive || !this.bloomCtx || radius <= 0.5 || alpha <= 0.02) return;
-    const g = this.bloomCtx as CanvasRenderingContext2D;
-    g.save();
-    g.globalCompositeOperation = 'lighter';
-    drawAtlasGlow(g, kind, x * 0.5, y * 0.5, radius * 0.5, alpha);
-    g.restore();
-  }
-
-  public applyPostLighting(
-    ctx: CanvasRenderingContext2D,
-    vw: number,
-    vh: number,
-    rig: LightingRig,
-    camZoom: number
-  ): void {
-    if (vw <= 0 || vh <= 0) return;
-
-    // Color grade tint preserving shadow chroma instead of muddying with grey veil
-    if (rig.gradeTint && rig.gradeAlpha > 0.01) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'multiply';
-      ctx.globalAlpha = rig.gradeAlpha;
-      ctx.fillStyle = rig.gradeTint;
-      ctx.fillRect(0, 0, vw, vh);
-      ctx.restore();
-    }
-
-    // Half-res additive emissive bloom composited softly with screen blend
-    if (this.bloomActive && this.bloomCanvas && rig.emissiveStrength > 0.1) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      ctx.globalAlpha = Math.min(0.82, 0.35 + rig.emissiveStrength * 0.45);
-      ctx.drawImage(this.bloomCanvas, 0, 0, vw, vh);
-      ctx.restore();
-    }
-
-    // Golden Hour / Dawn diagonal sunshafts from WNW key light
-    if (rig.sunshaftAlpha > 0.02) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      ctx.globalAlpha = rig.sunshaftAlpha;
-      const shaftGrad = ctx.createLinearGradient(0, 0, vw * 0.72, vh * 0.78);
-      shaftGrad.addColorStop(0, 'rgba(255, 224, 158, 0.55)');
-      shaftGrad.addColorStop(0.55, 'rgba(244, 184, 122, 0.18)');
-      shaftGrad.addColorStop(1, 'rgba(244, 184, 122, 0)');
-      ctx.fillStyle = shaftGrad;
-      ctx.fillRect(0, 0, vw, vh);
-      ctx.restore();
-    }
-
-    // Subtle zoom-out aerial horizon haze
-    if (camZoom < 0.48) {
-      const hazeAlpha = Math.min(0.16, (0.48 - camZoom) * 0.65);
-      ctx.save();
-      ctx.fillStyle = rig.skyTop;
-      ctx.globalAlpha = hazeAlpha;
-      ctx.fillRect(0, 0, vw, Math.min(vh * 0.28, 160));
-      ctx.restore();
-    }
-  }
 }

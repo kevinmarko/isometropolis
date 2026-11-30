@@ -157,7 +157,7 @@ export function getRightHandLaneOffset(
 }
 
 /**
- * Synchronized 8.4s traffic signal cycle matching `src/render/microProps.ts:69-71`.
+ * Synchronized 8.4s traffic signal cycle: east-west green for the first 45%, north-south for 50-95%.
  */
 export function isTrafficAxisGreen(timeSec: number, isEastWest: boolean): boolean {
   const cycle = (((timeSec % 8.4) + 8.4) % 8.4) / 8.4;

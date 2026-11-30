@@ -5,7 +5,36 @@ import { screenToTile } from './isoMath.ts';
 import { getServiceOverlayKind, serviceOverlayTint } from './serviceOverlay.ts';
 import { getUtilityLayer, utilityLayerMinimapHex } from './utilityOverlay.ts';
 import type { StructureType } from '../types.ts';
-import { createScratchCanvas, getScratch2D, type ScratchCanvas } from './textureAtlas.ts';
+
+type ScratchCanvas = OffscreenCanvas | HTMLCanvasElement;
+
+function createScratchCanvas(w: number, h: number): ScratchCanvas | null {
+  const cw = Math.max(1, Math.floor(w));
+  const ch = Math.max(1, Math.floor(h));
+  if (typeof OffscreenCanvas !== 'undefined') {
+    try {
+      return new OffscreenCanvas(cw, ch);
+    } catch {
+      // Fall through to DOM canvas
+    }
+  }
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    return c;
+  }
+  return null;
+}
+
+function getScratch2D(canvas: ScratchCanvas | null): CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null {
+  if (!canvas) return null;
+  try {
+    return canvas.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  } catch {
+    return null;
+  }
+}
 
 const abgrCache = new Map<string, number>();
 

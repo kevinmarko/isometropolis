@@ -1324,7 +1324,7 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
   });
 
   // 16. photoModeClean: true Strict Clean Canvas2D Overlay
-  it('T5-16: renderWorld with overlayOnly: true and photoModeClean: true suppresses zone pads, trade arcs, metro dashes, and hover', () => {
+  it('T5-16: renderWorld with photoModeClean: true suppresses zone pads, trade arcs, metro dashes, and hover', () => {
     const showcase = createShowcaseMetropolis();
     const cam: CameraState = { x: 0, y: 0, zoom: 1.5, rotation: 0 };
     centerCameraOnTile(cam, 58 + SHOWCASE_OFFSET, 61 + SHOWCASE_OFFSET);
@@ -1342,7 +1342,6 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
       gridMode: 'full',
       routeQueryActive: true,
       showProblemBadges: true,
-      overlayOnly: true,
       viewLayer: 'surface',
       photoModeClean: true,
     });

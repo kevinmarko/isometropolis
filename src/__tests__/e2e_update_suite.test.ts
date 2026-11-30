@@ -8,7 +8,6 @@ import {
 } from '../render/isoMath.ts';
 import { renderWorld } from '../render/sprites.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
-import { getTextureAtlas } from '../render/textureAtlas.ts';
 import {
   BUILDING_BUILDERS,
   STRUCTURE_COVERAGE,
@@ -594,19 +593,6 @@ function hasActiveMiracleHighlight(world: WorldState): boolean {
   return getActiveMiracleHighlights(world).length > 0;
 }
 
-function withAmberGlowSprite<T>(ctx: CanvasRenderingContext2D, fn: () => T): T {
-  const atlas = getTextureAtlas(ctx);
-  const prevAmber = atlas.glows.amber;
-  if (!prevAmber) {
-    atlas.glows.amber = { width: 64, height: 64 } as unknown as HTMLCanvasElement;
-  }
-  try {
-    return fn();
-  } finally {
-    atlas.glows.amber = prevAmber;
-  }
-}
-
 interface MiracleHighlightPassResult {
   tileCount3D: number;
   ringCount3D: number;
@@ -614,8 +600,6 @@ interface MiracleHighlightPassResult {
   maxRingAlpha3D: number;
   clearedTileCount3D: number;
   clearedRingCount3D: number;
-  fallback2DFillDelta: number;
-  fallback2DEllipseDelta: number;
 }
 
 const MIRACLE_TEST_MESH = new TerrainMeshCache();
@@ -665,7 +649,7 @@ function renderMiracleHighlightPass(
   const savedWeather = world.weather;
   world.effects = [];
   world.weather = [];
-  const makeOpts = (overlayOnly: boolean) => ({
+  const opts = {
     hoverTile: null,
     selectedTile: null,
     previewTiles: [] as Coord[],
@@ -676,31 +660,25 @@ function renderMiracleHighlightPass(
     timeSec,
     gridMode: 'off' as const,
     showProblemBadges: false,
-    overlayOnly,
     viewLayer: 'surface' as const,
-  });
+  };
   try {
     // 1. 3D WebGL miracle highlight instance contract
     const active3D = measureMiracle3D(world);
 
-    // 2. 2D classic mode fallback (overlayOnly: false) with vs without miracleHighlights
-    const active2DMock = createStrictMockCanvas2D();
-    renderWorld(active2DMock.ctx, world, cam, 1280, 720, makeOpts(false));
-
+    // 2. The same world with no highlights: the 3D instances clear
     const savedHighlights = world.miracleHighlights;
     let cleared3D: { tileCount: number; ringCount: number };
-    const baseline2DMock = createStrictMockCanvas2D();
     world.miracleHighlights = [];
     try {
       const c3 = measureMiracle3D(world);
       cleared3D = { tileCount: c3.tileCount, ringCount: c3.ringCount };
-      renderWorld(baseline2DMock.ctx, world, cam, 1280, 720, makeOpts(false));
     } finally {
       world.miracleHighlights = savedHighlights;
     }
 
-    // 3. 3D 2D-overlay isolation pass (overlayOnly: true -> 2D fallback suppressed)
-    renderWorld(mock.ctx, world, cam, 1280, 720, makeOpts(true));
+    // 3. The 2D overlay layer draws no miracle tiles or rings (they are 3D only)
+    renderWorld(mock.ctx, world, cam, 1280, 720, opts);
 
     return {
       tileCount3D: active3D.tileCount,
@@ -709,8 +687,6 @@ function renderMiracleHighlightPass(
       maxRingAlpha3D: active3D.maxRingAlpha,
       clearedTileCount3D: cleared3D.tileCount,
       clearedRingCount3D: cleared3D.ringCount,
-      fallback2DFillDelta: active2DMock.fillCalls - baseline2DMock.fillCalls,
-      fallback2DEllipseDelta: active2DMock.ellipseCalls - baseline2DMock.ellipseCalls,
     };
   } finally {
     world.effects = savedEffects;
@@ -1397,7 +1373,7 @@ describe('Tier 1 — Feature Coverage', () => {
       dyn.dispose();
     });
 
-    it('T1-F3-03: renderWorld with overlayOnly:true draws zero 2D flat-rect humanoid boxes for villager/builder/priest/trader/soldier', () => {
+    it('T1-F3-03: renderWorld (overlay layer) draws zero 2D flat-rect humanoid boxes for villager/builder/priest/trader/soldier', () => {
       const world = createIsolatedWorld();
       clearWholeMap(world, 'grass', 1);
       (['villager', 'builder', 'priest', 'trader', 'soldier'] as const).forEach((role, i) => {
@@ -1418,7 +1394,6 @@ describe('Tier 1 — Feature Coverage', () => {
         timeSec: 1.0,
         gridMode: 'off',
         showProblemBadges: false,
-        overlayOnly: true,
         viewLayer: 'surface',
       });
       expect(mock.fillRectCalls).toHaveLength(0);
@@ -1429,7 +1404,7 @@ describe('Tier 1 — Feature Coverage', () => {
       expect(mock.strokeCalls).toBeLessThanOrEqual(12);
     });
 
-    it('T1-F3-04: renderWorld suppresses 2D wildlife bleed in overlayOnly:true while still drawing sprites in overlayOnly:false', () => {
+    it('T1-F3-04: renderWorld draws no 2D wildlife or villager sprites over the 3D view', () => {
       const world = createIsolatedWorld();
       clearWholeMap(world, 'grass', 1);
       spawnUnitFixture(world, 'wildlife', 25.5, 25.5, null);
@@ -1450,7 +1425,6 @@ describe('Tier 1 — Feature Coverage', () => {
         timeSec: 1.0,
         gridMode: 'off',
         showProblemBadges: false,
-        overlayOnly: true,
         viewLayer: 'surface',
       });
       expect(mock.fillRectCalls).toHaveLength(0);
@@ -1459,23 +1433,6 @@ describe('Tier 1 — Feature Coverage', () => {
       expect(mock.ellipseCalls).toBe(0);
       expect(mock.drawImageCalls).toBe(0);
       expect(mock.strokeCalls).toBeLessThanOrEqual(12);
-
-      mock.reset();
-      renderWorld(mock.ctx, world, cam, 1280, 720, {
-        hoverTile: null,
-        selectedTile: null,
-        previewTiles: [],
-        previewCostFaith: 0,
-        previewLabel: '',
-        activeTool: 'inspect',
-        overlay: 'none',
-        timeSec: 1.0,
-        gridMode: 'off',
-        showProblemBadges: false,
-        overlayOnly: false,
-        viewLayer: 'surface',
-      });
-      expect(mock.fillRectCalls.length).toBeGreaterThan(0);
     });
 
     it('T1-F3-05: advancing timeSec animates 3D pedestrian transforms smoothly without NaNs and disposes cleanly', () => {
@@ -1739,9 +1696,7 @@ describe('Tier 1 — Feature Coverage', () => {
         expect(pass.maxRingAlpha3D, `${tool} 3D ringAlpha`).toBeGreaterThan(0);
         expect(pass.clearedTileCount3D, `${tool} 3D cleared tiles`).toBe(0);
         expect(pass.clearedRingCount3D, `${tool} 3D cleared rings`).toBe(0);
-        expect(pass.fallback2DFillDelta, `${tool} 2D fallback tile fills`).toBeGreaterThan(0);
-        expect(pass.fallback2DEllipseDelta, `${tool} 2D fallback ring ellipses`).toBeGreaterThan(0);
-        expect(mock.fillCalls, `${tool} overlayOnly:true suppresses 2D fallback`).toBe(0);
+        expect(mock.fillCalls, `${tool} 2D overlay layer draws no miracle fills`).toBe(0);
 
         // Advance 3.0s real time WITHOUT calling stepWorldTick() (paused)
         for (let i = 0; i < 30; i++) {
@@ -1756,25 +1711,20 @@ describe('Tier 1 — Feature Coverage', () => {
         const fadedPass = renderMiracleHighlightPass(createStrictMockCanvas2D(), world, cam, 3.1);
         expect(fadedPass.tileCount3D, `${tool} post-fade pass 3D tiles`).toBe(0);
         expect(fadedPass.ringCount3D, `${tool} post-fade pass 3D rings`).toBe(0);
-        expect(fadedPass.fallback2DFillDelta, `${tool} post-fade 2D fallback fills`).toBe(0);
-        expect(fadedPass.fallback2DEllipseDelta, `${tool} post-fade 2D fallback ellipses`).toBe(0);
 
         mock.reset();
-        withAmberGlowSprite(mock.ctx, () => {
-          renderWorld(mock.ctx, world, cam, 1280, 720, {
-            hoverTile: null,
-            selectedTile: null,
-            previewTiles: [],
-            previewCostFaith: 0,
-            previewLabel: '',
-            activeTool: 'inspect',
-            overlay: 'none',
-            timeSec: 3.1,
-            gridMode: 'off',
-            showProblemBadges: false,
-            overlayOnly: true,
-            viewLayer: 'surface',
-          });
+        renderWorld(mock.ctx, world, cam, 1280, 720, {
+          hoverTile: null,
+          selectedTile: null,
+          previewTiles: [],
+          previewCostFaith: 0,
+          previewLabel: '',
+          activeTool: 'inspect',
+          overlay: 'none',
+          timeSec: 3.1,
+          gridMode: 'off',
+          showProblemBadges: false,
+          viewLayer: 'surface',
         });
         expect(mock.fillCalls, `${tool} leaves zero persistent yellow fills`).toBe(0);
         expect(mock.drawImageCalls, `${tool} leaves zero persistent amber glow draws`).toBe(0);
@@ -1810,9 +1760,7 @@ describe('Tier 1 — Feature Coverage', () => {
         expect(pass.maxRingAlpha3D, `${tool} 3D ringAlpha`).toBeGreaterThan(0);
         expect(pass.clearedTileCount3D, `${tool} 3D cleared tiles`).toBe(0);
         expect(pass.clearedRingCount3D, `${tool} 3D cleared rings`).toBe(0);
-        expect(pass.fallback2DFillDelta, `${tool} 2D fallback tile fills`).toBeGreaterThan(0);
-        expect(pass.fallback2DEllipseDelta, `${tool} 2D fallback ring ellipses`).toBeGreaterThan(0);
-        expect(mock.fillCalls, `${tool} overlayOnly:true suppresses 2D fallback`).toBe(0);
+        expect(mock.fillCalls, `${tool} 2D overlay layer draws no miracle fills`).toBe(0);
 
         for (let i = 0; i < 30; i++) world.stepRealtime(0.1);
         expect(world.effects).toHaveLength(0);
@@ -1822,8 +1770,6 @@ describe('Tier 1 — Feature Coverage', () => {
         const faded = renderMiracleHighlightPass(mock, world, cam, 3.1);
         expect(faded.tileCount3D, `${tool} post-fade 3D tiles`).toBe(0);
         expect(faded.ringCount3D, `${tool} post-fade 3D rings`).toBe(0);
-        expect(faded.fallback2DFillDelta, `${tool} post-fade 2D fallback fills`).toBe(0);
-        expect(faded.fallback2DEllipseDelta, `${tool} post-fade 2D fallback ellipses`).toBe(0);
         expect(mock.fillCalls, `${tool} post-fade fills`).toBe(0);
         expect(mock.drawImageCalls, `${tool} post-fade drawImage`).toBe(0);
         expect(mock.strokeCalls, `${tool} post-fade strokes`).toBeLessThanOrEqual(12);
@@ -1853,7 +1799,6 @@ describe('Tier 1 — Feature Coverage', () => {
         timeSec: 2.0,
         gridMode: 'off',
         showProblemBadges: false,
-        overlayOnly: true,
         viewLayer: 'surface',
       });
       expect(mock.fillCalls).toBe(0);
@@ -1880,7 +1825,6 @@ describe('Tier 1 — Feature Coverage', () => {
         timeSec: 4.0,
         gridMode: 'off',
         showProblemBadges: false,
-        overlayOnly: true,
         viewLayer: 'surface',
       });
       expect(mock.fillCalls).toBe(0);
@@ -1900,21 +1844,18 @@ describe('Tier 1 — Feature Coverage', () => {
       const mock = createStrictMockCanvas2D();
       const cam: CameraState = { x: 0, y: 0, zoom: 1.5, rotation: 0 };
       centerCameraOnTile(cam, 32, 32);
-      withAmberGlowSprite(mock.ctx, () => {
-        renderWorld(mock.ctx, world, cam, 1280, 720, {
-          hoverTile: null,
-          selectedTile: null,
-          previewTiles: [],
-          previewCostFaith: 0,
-          previewLabel: '',
-          activeTool: 'inspect',
-          overlay: 'none',
-          timeSec: 3.6,
-          gridMode: 'off',
-          showProblemBadges: false,
-          overlayOnly: true,
-          viewLayer: 'surface',
-        });
+      renderWorld(mock.ctx, world, cam, 1280, 720, {
+        hoverTile: null,
+        selectedTile: null,
+        previewTiles: [],
+        previewCostFaith: 0,
+        previewLabel: '',
+        activeTool: 'inspect',
+        overlay: 'none',
+        timeSec: 3.6,
+        gridMode: 'off',
+        showProblemBadges: false,
+        viewLayer: 'surface',
       });
       expect(mock.fillCalls).toBe(0);
       expect(mock.drawImageCalls).toBe(0);
@@ -1942,9 +1883,7 @@ describe('Tier 1 — Feature Coverage', () => {
         expect(pass.maxRingAlpha3D, `${tool} 3D ringAlpha`).toBeGreaterThan(0);
         expect(pass.clearedTileCount3D, `${tool} 3D cleared tiles`).toBe(0);
         expect(pass.clearedRingCount3D, `${tool} 3D cleared rings`).toBe(0);
-        expect(pass.fallback2DFillDelta, `${tool} 2D fallback tile fills`).toBeGreaterThan(0);
-        expect(pass.fallback2DEllipseDelta, `${tool} 2D fallback ring ellipses`).toBeGreaterThan(0);
-        expect(mock.fillCalls, `${tool} overlayOnly:true suppresses 2D fallback`).toBe(0);
+        expect(mock.fillCalls, `${tool} 2D overlay layer draws no miracle fills`).toBe(0);
 
         for (let i = 0; i < 30; i++) world.stepRealtime(0.1);
         expect(hasActiveMiracleHighlight(world)).toBe(false);
@@ -1956,8 +1895,6 @@ describe('Tier 1 — Feature Coverage', () => {
         const fadedPass = renderMiracleHighlightPass(createStrictMockCanvas2D(), world, cam, 3.2);
         expect(fadedPass.tileCount3D, `${tool} post-fade pass 3D tiles`).toBe(0);
         expect(fadedPass.ringCount3D, `${tool} post-fade pass 3D rings`).toBe(0);
-        expect(fadedPass.fallback2DFillDelta, `${tool} post-fade 2D fallback fills`).toBe(0);
-        expect(fadedPass.fallback2DEllipseDelta, `${tool} post-fade 2D fallback ellipses`).toBe(0);
 
         mock.reset();
         renderWorld(mock.ctx, world, cam, 1280, 720, {
@@ -1971,7 +1908,6 @@ describe('Tier 1 — Feature Coverage', () => {
           timeSec: 3.2,
           gridMode: 'off',
           showProblemBadges: false,
-          overlayOnly: true,
           viewLayer: 'surface',
         });
         expect(mock.fillCalls).toBe(0);
@@ -2023,7 +1959,7 @@ describe('Tier 1 — Feature Coverage', () => {
       }
     });
 
-    it('T1-F8-04: renderWorld overlayOnly:true across all 4 rotations on MAP_SIZE×MAP_SIZE has zero NaNs and balanced save/restore', () => {
+    it('T1-F8-04: renderWorld across all 4 rotations on MAP_SIZE×MAP_SIZE has zero NaNs and balanced save/restore', () => {
       const showcase = createShowcaseMetropolis();
       const cap = showcase.getChosenCiv().capital!;
       const mock = createStrictMockCanvas2D();
@@ -2042,7 +1978,6 @@ describe('Tier 1 — Feature Coverage', () => {
           timeSec: 1.0,
           gridMode: 'off',
           showProblemBadges: false,
-          overlayOnly: true,
           viewLayer: 'surface',
         });
         expect(mock.nonFiniteArgs).toEqual([]);
@@ -2334,7 +2269,7 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
       dyn.dispose();
     });
 
-    it('T2-F3-04: non-standard combat/mythic/mounted/naval roles (all 14) produce zero 2D bleed in overlayOnly', () => {
+    it('T2-F3-04: non-standard combat/mythic/mounted/naval roles (all 14) produce zero 2D bleed in the overlay layer', () => {
       const world = createIsolatedWorld();
       clearWholeMap(world, 'grass', 1);
       const roles: readonly UnitRole[] = [
@@ -2379,7 +2314,6 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
         timeSec: 1.0,
         gridMode: 'off',
         showProblemBadges: false,
-        overlayOnly: true,
         viewLayer: 'surface',
       });
       expect(mock.fillRectCalls).toHaveLength(0);
@@ -2534,7 +2468,6 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
           timeSec: 1.0,
           gridMode: 'off',
           showProblemBadges: false,
-          overlayOnly: true,
           viewLayer: 'surface',
         });
         expect(mock.nonFiniteArgs).toEqual([]);
@@ -2694,7 +2627,6 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
         activeTool: 'civ_subway',
         overlay: 'none',
         timeSec: 1.0,
-        overlayOnly: true,
         viewLayer: 'underground',
       });
       expect(mock.nonFiniteArgs).toEqual([]);
@@ -2785,7 +2717,7 @@ describe('Tier 3 — Cross-Feature Combinations', () => {
     expect(b.triangleCount).toBeGreaterThan(100);
   });
 
-  it('T3-04 (F3×F2): 3D pedestrians coexist with vehicles and buildings in DynamicLayer3D while overlayOnly suppresses 2D boxes', () => {
+  it('T3-04 (F3×F2): 3D pedestrians coexist with vehicles and buildings in DynamicLayer3D while the 2D overlay layer draws no boxes', () => {
     const world = createIsolatedWorld();
     clearWholeMap(world, 'grass', 1);
     placeStructureFixture(world, 24, 24, 'house');
@@ -2820,7 +2752,6 @@ describe('Tier 3 — Cross-Feature Combinations', () => {
       timeSec: 1.0,
       gridMode: 'off',
       showProblemBadges: false,
-      overlayOnly: true,
       viewLayer: 'surface',
     });
     expect(mock.fillRectCalls).toHaveLength(0);
@@ -2902,21 +2833,18 @@ describe('Tier 3 — Cross-Feature Combinations', () => {
     const mock = createStrictMockCanvas2D();
     const cam: CameraState = { x: 0, y: 0, zoom: 1.5, rotation: 0 };
     centerCameraOnTile(cam, 21, 20);
-    withAmberGlowSprite(mock.ctx, () => {
-      renderWorld(mock.ctx, world, cam, 1280, 720, {
-        hoverTile: null,
-        selectedTile: null,
-        previewTiles: [],
-        previewCostFaith: 0,
-        previewLabel: '',
-        activeTool: 'inspect',
-        overlay: 'none',
-        timeSec: 4.0,
-        gridMode: 'off',
-        showProblemBadges: false,
-        overlayOnly: true,
-        viewLayer: 'surface',
-      });
+    renderWorld(mock.ctx, world, cam, 1280, 720, {
+      hoverTile: null,
+      selectedTile: null,
+      previewTiles: [],
+      previewCostFaith: 0,
+      previewLabel: '',
+      activeTool: 'inspect',
+      overlay: 'none',
+      timeSec: 4.0,
+      gridMode: 'off',
+      showProblemBadges: false,
+      viewLayer: 'surface',
     });
     expect(mock.fillCalls).toBe(0);
     expect(mock.drawImageCalls).toBe(0);
@@ -2975,7 +2903,6 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
       timeSec: 1.5,
       gridMode: 'off',
       showProblemBadges: false,
-      overlayOnly: true,
       viewLayer: 'surface',
     });
     expect(mock.fillRectCalls).toHaveLength(0);
@@ -3042,7 +2969,6 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
       timeSec: 5.0,
       gridMode: 'off',
       showProblemBadges: false,
-      overlayOnly: true,
       viewLayer: 'surface',
     });
     expect(mock.drawImageCalls).toBe(0);
@@ -3094,9 +3020,7 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
     expect(pass.maxRingAlpha3D, 'T4-03 active 3D ringAlpha').toBeGreaterThan(0);
     expect(pass.clearedTileCount3D, 'T4-03 cleared 3D tiles').toBe(0);
     expect(pass.clearedRingCount3D, 'T4-03 cleared 3D rings').toBe(0);
-    expect(pass.fallback2DFillDelta, 'T4-03 active 2D fallback fills').toBeGreaterThan(0);
-    expect(pass.fallback2DEllipseDelta, 'T4-03 active 2D fallback ellipses').toBe(4);
-    expect(mock.fillCalls, 'T4-03 overlayOnly:true suppresses 2D fallback').toBe(0);
+    expect(mock.fillCalls, 'T4-03 2D overlay layer draws no miracle fills').toBe(0);
 
     // Paused: zero stepWorldTick calls, only real-time stepRealtime
     for (let i = 0; i < 32; i++) world.stepRealtime(0.1);
@@ -3109,25 +3033,20 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
     const fadedPass = renderMiracleHighlightPass(createStrictMockCanvas2D(), world, cam, 3.3);
     expect(fadedPass.tileCount3D, 'T4-03 post-fade pass 3D tiles').toBe(0);
     expect(fadedPass.ringCount3D, 'T4-03 post-fade pass 3D rings').toBe(0);
-    expect(fadedPass.fallback2DFillDelta, 'T4-03 post-fade 2D fallback fills').toBe(0);
-    expect(fadedPass.fallback2DEllipseDelta, 'T4-03 post-fade 2D fallback ellipses').toBe(0);
 
     mock.reset();
-    withAmberGlowSprite(mock.ctx, () => {
-      renderWorld(mock.ctx, world, cam, 1280, 720, {
-        hoverTile: null,
-        selectedTile: null,
-        previewTiles: [],
-        previewCostFaith: 0,
-        previewLabel: '',
-        activeTool: 'inspect',
-        overlay: 'none',
-        timeSec: 3.3,
-        gridMode: 'off',
-        showProblemBadges: false,
-        overlayOnly: true,
-        viewLayer: 'surface',
-      });
+    renderWorld(mock.ctx, world, cam, 1280, 720, {
+      hoverTile: null,
+      selectedTile: null,
+      previewTiles: [],
+      previewCostFaith: 0,
+      previewLabel: '',
+      activeTool: 'inspect',
+      overlay: 'none',
+      timeSec: 3.3,
+      gridMode: 'off',
+      showProblemBadges: false,
+      viewLayer: 'surface',
     });
     expect(mock.fillCalls).toBe(0);
     expect(mock.drawImageCalls).toBe(0);

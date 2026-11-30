@@ -1,37 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SoundEngine } from '../audio.ts';
 import {
-  drawSnowRoofOverlay,
-  drawMiniTree,
-  makeLotProjector,
-  type ArchLotContext,
-} from '../render/architecture/archPrimitives.ts';
-import { renderCommercialArchitecture } from '../render/architecture/commercialArch.ts';
-import { renderIndustrialArchitecture } from '../render/architecture/industrialArch.ts';
-import {
-  renderCanalLot,
-  renderCargoSeaportLot,
-  renderDrawbridgeLot,
-  renderFerryTerminalLot,
-  renderLandmarkFaithDefenseArchitecture,
-} from '../render/architecture/landmarksArch.ts';
-import { renderResidentialArchitecture } from '../render/architecture/residentialArch.ts';
-import {
-  drawBuildingTechAndSignage,
-  drawMultiTileLotMicroProps,
-  getRoadFacingInfo,
-} from '../render/buildingDetails.ts';
-import { tileToWorld } from '../render/isoMath.ts';
-import {
   canInspectRoutesOnTile,
   computeRouteQueryLinks,
   drawRouteQueryOverlay,
 } from '../render/routeQuery.ts';
-import {
-  drawContinuousTransitAndPedestrians,
-  drawRoadCurvesAndSpecialInfra,
-  drawUrbanLotApronAndPocketInfill,
-} from '../render/urbanFabric.ts';
 import { evaluateCitySystems, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
 import { computeEconomyBreakdown } from '../sim/civAi.ts';
 import {
@@ -350,49 +323,6 @@ function createMockCtx(): MockCanvasMetrics {
 
   state.ctx = stub as unknown as CanvasRenderingContext2D;
   return state;
-}
-
-function makeArchCtx(
-  ctx: CanvasRenderingContext2D,
-  world: WorldState,
-  tile: Tile,
-  st: StructureType,
-  overrides: Partial<ArchLotContext> = {}
-): ArchLotContext {
-  const z = overrides.z ?? 1;
-  const mw = overrides.mw ?? tile.multiTileSize?.w ?? 1;
-  const mh = overrides.mh ?? tile.multiTileSize?.h ?? 1;
-  const sx = overrides.sx ?? 640;
-  const sy = overrides.sy ?? 360;
-  const tileW = TILE_W * z;
-  const tileH = TILE_H * z;
-  const proj = makeLotProjector(sx, sy, tileW, tileH, mw, mh);
-  const nightFactor = overrides.nightFactor ?? getNightModifiers(world.dayTime).nightFactor;
-  return {
-    ctx,
-    st,
-    era: tile.structureEra ?? 3,
-    level: tile.level ?? 1,
-    season: world.season,
-    proj,
-    mw,
-    mh,
-    sx,
-    sy,
-    tileW,
-    tileH,
-    z,
-    nightFactor,
-    timeSec: 12.5,
-    litWin: nightFactor > 0.25,
-    archStyle: 1,
-    seed: tile.x * 31 + tile.y * 17 + 7,
-    civColor: '#f59e0b',
-    civAccent: '#fef08a',
-    smokeStrength: 0.4,
-    facing: getRoadFacingInfo(world, tile, mw, mh, 0),
-    ...overrides,
-  };
 }
 
 interface NodeFsLike {
@@ -1308,96 +1238,6 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     }
   });
 
-  it('T1-F09-04: seasonal canvas render contract (Winter snow, Spring blossoms, Autumn foliage)', () => {
-    const w = createIsolatedWorld();
-    w.infiniteMana = true;
-    w.getChosenCiv().era = 3;
-    clearRectArena(w, 40, 40, 8, 8, 1, 1, 'grass');
-    const house = setStruct(w, 41, 41, 'house', 1, 3);
-    const market = setStruct(w, 42, 41, 'market', 1, 3);
-    const factory = setStruct(w, 43, 41, 'factory', 1, 3);
-    const park = setStruct(w, 44, 41, 'park', 1, 3);
-
-    for (const season of ['Winter', 'Spring', 'Autumn'] as const) {
-      w.season = season;
-      const mock = createMockCtx();
-      for (const [t, fn] of [
-        [house, renderResidentialArchitecture],
-        [market, renderCommercialArchitecture],
-        [factory, renderIndustrialArchitecture],
-        [park, renderLandmarkFaithDefenseArchitecture],
-      ] as const) {
-        const ac = makeArchCtx(mock.ctx, w, t, t.structure);
-        expect(fn(ac)).toBe(true);
-        drawUrbanLotApronAndPocketInfill(mock.ctx, w, t, 640, 360, TILE_W, TILE_H, 1, 0, 0, 5);
-      }
-      drawMiniTree(mock.ctx, 640, 360, 6, 1, season, 3);
-      if (season === 'Winter') {
-        const proj = makeLotProjector(640, 360, TILE_W, TILE_H, 1, 1);
-        drawSnowRoofOverlay(mock.ctx, proj, 0.1, 0.1, 0.9, 0.9, -12, 1);
-      }
-      expect(mock.fillCalls).toBeGreaterThan(0);
-      expect(mock.saveDepth).toBe(0);
-      expect(mock.nonFiniteArgs).toEqual([]);
-      if (season === 'Winter') {
-        expect(mock.fillStyles.some((c) => c.includes('248, 250, 252') || c === '#cbd5e1' || c === '#f8fafc')).toBe(true);
-      } else if (season === 'Spring') {
-        expect(mock.fillStyles).toContain('#f472b6');
-      } else if (season === 'Autumn') {
-        expect(mock.fillStyles).toContain('#f59e0b');
-      }
-    }
-  });
-
-  it('T1-F09-05: Architecture ArchLotContext accepts seasonal & festival state', () => {
-    const w = createIsolatedWorld();
-    w.infiniteMana = true;
-    w.getChosenCiv().era = 3;
-    clearRectArena(w, 40, 40, 8, 8, 1, 1, 'grass');
-    carveWaterChannel(w, 44, 40, 4, 8);
-    const house = setStruct(w, 41, 41, 'house', 1, 3);
-    const market = setStruct(w, 41, 42, 'market', 1, 3);
-    const factory = setStruct(w, 41, 43, 'factory', 1, 3);
-    w.applyToolToTiles('civ_cargo_seaport', [{ x: 42, y: 42 }]);
-    const seaport = w.tiles[42][42];
-
-    for (const season of ['Winter', 'Autumn'] as const) {
-      w.season = season;
-      const mock = createMockCtx();
-      expect(
-        renderResidentialArchitecture(
-          makeArchCtx(mock.ctx, w, house, 'house', { festivalActive: true, deityAspect: 'sun_architect' })
-        )
-      ).toBe(true);
-      expect(
-        renderCommercialArchitecture(
-          makeArchCtx(mock.ctx, w, market, 'market', { festivalActive: true, deityAspect: 'sun_architect' })
-        )
-      ).toBe(true);
-      expect(
-        renderIndustrialArchitecture(
-          makeArchCtx(mock.ctx, w, factory, 'factory', { festivalActive: true, deityAspect: 'sun_architect' })
-        )
-      ).toBe(true);
-      const portCtx = makeArchCtx(mock.ctx, w, seaport, 'cargo_seaport', {
-        mw: 2,
-        mh: 2,
-        festivalActive: true,
-        deityAspect: 'sun_architect',
-      });
-      expect(renderLandmarkFaithDefenseArchitecture(portCtx)).toBe(true);
-      renderCargoSeaportLot(portCtx);
-      renderFerryTerminalLot(makeArchCtx(mock.ctx, w, house, 'ferry_terminal', { festivalActive: true }));
-      drawMultiTileLotMicroProps(mock.ctx, portCtx.proj, 2, 2, 1, 'cargo_seaport', 0, 7, portCtx.facing, {
-        season,
-        timeSec: 4,
-        festivalActive: true,
-        deityAspect: 'sun_architect',
-      });
-      expect(mock.saveDepth).toBe(0);
-      expect(mock.nonFiniteArgs).toEqual([]);
-    }
-  });
 });
 
 describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 tests)', () => {
@@ -1560,90 +1400,6 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     expect(getRushHourPhase(0.5).id).toBe('midday_freight');
     expect(getRushHourPhase(0.72).id).toBe('evening_rush');
     expect(getRushHourPhase(0.96).id).toBe('quiet_night');
-  });
-
-  it('T1-F11-04: nightlife cityscape canvas rendering (neon, streetlamps, headlights)', () => {
-    const w = createIsolatedWorld();
-    w.infiniteMana = true;
-    w.getChosenCiv().era = 3;
-    w.dayTime = 0.96;
-    clearRectArena(w, 36, 36, 10, 10, 1, 1, 'grass');
-    placeCompletedRoad(
-      w,
-      [
-        { x: 38, y: 40 },
-        { x: 39, y: 40 },
-        { x: 40, y: 40 },
-        { x: 41, y: 40 },
-        { x: 42, y: 40 },
-      ],
-      1,
-      'tree_avenue'
-    );
-    const office = setStruct(w, 40, 39, 'office_tower', 1, 3);
-    const emp = setStruct(w, 41, 39, 'emporium', 1, 3);
-    w.transitLines = [
-      {
-        id: 'bus_night',
-        civId: 1,
-        mode: 'bus',
-        from: { x: 38, y: 40 },
-        to: { x: 42, y: 40 },
-        path: [
-          { x: 38, y: 40 },
-          { x: 39, y: 40 },
-          { x: 40, y: 40 },
-          { x: 41, y: 40 },
-          { x: 42, y: 40 },
-        ],
-        riders: 18,
-      },
-    ];
-
-    const nightFactor = getNightModifiers(0.96).nightFactor;
-    const mock = createMockCtx();
-    const camPos = tileToWorld(40, 40, 0);
-    const cam = { x: camPos.x, y: camPos.y, zoom: 1.2, rotation: 0 as const };
-
-    expect(
-      renderCommercialArchitecture(makeArchCtx(mock.ctx, w, office, 'office_tower', { z: 1.2, nightFactor }))
-    ).toBe(true);
-    expect(
-      renderCommercialArchitecture(makeArchCtx(mock.ctx, w, emp, 'emporium', { z: 1.2, nightFactor }))
-    ).toBe(true);
-    drawBuildingTechAndSignage(mock.ctx, 640, 360, TILE_W * 1.2, TILE_H * 1.2, 42, 1.2, 4, nightFactor, 8, {
-      neonSign: true,
-      rooftopBillboard: true,
-      solarRoof: true,
-      seed: 3,
-    });
-    drawRoadCurvesAndSpecialInfra(
-      mock.ctx,
-      w,
-      w.tiles[40][40],
-      640,
-      360,
-      TILE_W * 1.2,
-      TILE_H * 1.2,
-      1.2,
-      0,
-      true,
-      true,
-      true,
-      true,
-      0.3,
-      0.22,
-      '#64748b',
-      '#334155',
-      nightFactor,
-      8
-    );
-    drawContinuousTransitAndPedestrians(mock.ctx, w, cam, 1280, 720, nightFactor, 8);
-
-    expect(mock.gradientCalls).toBeGreaterThan(0);
-    expect(mock.fillStyles.some((c) => c === '#fef9c3' || c === '#fde68a' || c === '#fecaca')).toBe(true);
-    expect(mock.nonFiniteArgs).toEqual([]);
-    expect(mock.saveDepth).toBe(0);
   });
 
   it('T1-F11-05: night factor smooth dusk/night/dawn curve', () => {
@@ -2276,12 +2032,10 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     expect(TILE_H).toBe(24);
     const settledFiles = [
       ...(await listTsFiles('src/sim')),
-      ...(await listTsFiles('src/render/architecture')),
       `${REPO_ROOT_PATH}src/audio.ts`,
       `${REPO_ROOT_PATH}src/types.ts`,
       `${REPO_ROOT_PATH}src/render/routeQuery.ts`,
-      `${REPO_ROOT_PATH}src/render/urbanFabric.ts`,
-      `${REPO_ROOT_PATH}src/render/buildingDetails.ts`,
+      `${REPO_ROOT_PATH}src/render/sprites.ts`,
     ];
     for (const file of settledFiles) {
       const content = fsMod.readFileSync(file, 'utf8');
@@ -2985,61 +2739,6 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     }
   });
 
-  it('T2-F09-05: M3 render at minimum zoom 0.3 in Winter emits zero NaNs/throws', () => {
-    const w = createIsolatedWorld();
-    w.infiniteMana = true;
-    w.getChosenCiv().era = 3;
-    w.season = 'Winter';
-    clearRectArena(w, 60, 60, 12, 12, 1, 1, 'grass');
-    carveWaterChannel(w, 60, 60, 3, 12);
-    w.applyToolToTiles('civ_world_tree_sanctum', [{ x: 64, y: 62 }]);
-    w.applyToolToTiles('civ_cargo_seaport', [{ x: 63, y: 67 }]);
-    const house = setStruct(w, 68, 62, 'house', 1, 3);
-    const office = setStruct(w, 69, 62, 'office_tower', 1, 3);
-    const factory = setStruct(w, 70, 62, 'factory', 1, 3);
-    placeCompletedRoad(w, [{ x: 68, y: 63 }, { x: 69, y: 63 }, { x: 70, y: 63 }], 1, 'street');
-
-    const mock = createMockCtx();
-    const z = 0.3;
-    const camPos = tileToWorld(65, 64, 0);
-    const cam = { x: camPos.x, y: camPos.y, zoom: z, rotation: 0 as const };
-    renderResidentialArchitecture(makeArchCtx(mock.ctx, w, house, 'house', { z }));
-    renderCommercialArchitecture(makeArchCtx(mock.ctx, w, office, 'office_tower', { z }));
-    renderIndustrialArchitecture(makeArchCtx(mock.ctx, w, factory, 'factory', { z }));
-    renderLandmarkFaithDefenseArchitecture(
-      makeArchCtx(mock.ctx, w, w.tiles[67][63], 'cargo_seaport', { z, mw: 2, mh: 2 })
-    );
-    renderLandmarkFaithDefenseArchitecture(
-      makeArchCtx(mock.ctx, w, w.tiles[62][64], 'world_tree_sanctum', { z, mw: 4, mh: 4 })
-    );
-    drawUrbanLotApronAndPocketInfill(mock.ctx, w, house, 640, 360, TILE_W * z, TILE_H * z, z, 0, 0, 1);
-    drawRoadCurvesAndSpecialInfra(
-      mock.ctx,
-      w,
-      w.tiles[63][68],
-      640,
-      360,
-      TILE_W * z,
-      TILE_H * z,
-      z,
-      0,
-      true,
-      true,
-      false,
-      false,
-      0.3,
-      0.22,
-      '#64748b',
-      '#334155',
-      0,
-      1
-    );
-    drawContinuousTransitAndPedestrians(mock.ctx, w, cam, 1280, 720, 0, 1);
-
-    expect(mock.nonFiniteArgs).toEqual([]);
-    expect(mock.saveDepth).toBe(0);
-  });
-
   // === F10 Boundaries ===
   it('T2-F10-01: 0-farm city in Summer does not multiply non-existent farm yield', () => {
     const w = createIsolatedWorld();
@@ -3151,36 +2850,6 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     expect(getRushHourPhase(0.999).id).toBe('quiet_night');
     expect(getNightModifiers(0.0).isNight).toBe(true);
     expect(getNightModifiers(0.999).isNight).toBe(true);
-  });
-
-  it('T2-F11-04: unlit/construction-state apartment at night renders safely without lit window glow', () => {
-    const w = createIsolatedWorld();
-    clearRectArena(w, 40, 40, 4, 4, 1, 1, 'grass');
-    const apt = setStruct(w, 41, 41, 'apartment', 1, 3);
-    apt.buildProgress = 20;
-    w.dayTime = 0.96;
-    const nightFactor = getNightModifiers(0.96).nightFactor;
-    const mock = createMockCtx();
-    const ac = makeArchCtx(mock.ctx, w, apt, 'apartment', {
-      litWin: false,
-      nightFactor,
-    });
-    expect(renderResidentialArchitecture(ac)).toBe(true);
-    expect(
-      mock.fillStyles.some((s) => /254,\s*240,\s*138|253,\s*224,\s*71|#fef08a|#fde68a|#fef9c3|#fde047/i.test(s))
-    ).toBe(false);
-    expect(mock.nonFiniteArgs).toEqual([]);
-    expect(mock.saveDepth).toBe(0);
-
-    const litMock = createMockCtx();
-    const litAc = makeArchCtx(litMock.ctx, w, apt, 'apartment', {
-      litWin: true,
-      nightFactor,
-    });
-    expect(renderResidentialArchitecture(litAc)).toBe(true);
-    expect(litMock.fillStyles.some((s) => /254,\s*240,\s*138/.test(s))).toBe(true);
-    expect(litMock.nonFiniteArgs).toEqual([]);
-    expect(litMock.saveDepth).toBe(0);
   });
 
   it('T2-F11-05: large dt = 20 sub-steps cleanly with finite units', () => {
@@ -4196,82 +3865,6 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     expect(links).toContainEqual(expect.objectContaining({ side: 'W', x: 0, y: 60, kind: 'sea' }));
   });
 
-  it('T3-15 (F9xF11): Winter + Night simultaneous M3 rendering emits zero NaNs & balanced save/restore', () => {
-    const w = createIsolatedWorld();
-    w.infiniteMana = true;
-    w.getChosenCiv().era = 3;
-    w.season = 'Winter';
-    w.dayTime = 0.96;
-    clearRectArena(w, 36, 36, 12, 12, 1, 1, 'grass');
-    carveWaterChannel(w, 36, 36, 3, 12);
-    placeCompletedRoad(w, [{ x: 40, y: 40 }, { x: 41, y: 40 }, { x: 42, y: 40 }], 1, 'tree_avenue');
-    const apt = setStruct(w, 40, 39, 'apartment', 1, 3);
-    const emp = setStruct(w, 41, 39, 'emporium', 1, 3);
-    w.applyToolToTiles('civ_cargo_seaport', [{ x: 39, y: 42 }]);
-    w.applyToolToTiles('civ_world_tree_sanctum', [{ x: 43, y: 42 }]);
-    w.transitLines = [
-      {
-        id: 'bus_w_n',
-        civId: 1,
-        mode: 'bus',
-        from: { x: 40, y: 40 },
-        to: { x: 42, y: 40 },
-        path: [
-          { x: 40, y: 40 },
-          { x: 41, y: 40 },
-          { x: 42, y: 40 },
-        ],
-        riders: 12,
-      },
-    ];
-
-    const nightFactor = getNightModifiers(0.96).nightFactor;
-    const mock = createMockCtx();
-    const camPos = tileToWorld(40, 40, 0);
-    const cam = { x: camPos.x, y: camPos.y, zoom: 1.0, rotation: 0 as const };
-
-    drawUrbanLotApronAndPocketInfill(mock.ctx, w, apt, 640, 360, TILE_W, TILE_H, 1, 0, nightFactor, 12);
-    drawRoadCurvesAndSpecialInfra(
-      mock.ctx,
-      w,
-      w.tiles[40][40],
-      640,
-      360,
-      TILE_W,
-      TILE_H,
-      1,
-      0,
-      true,
-      true,
-      true,
-      true,
-      0.3,
-      0.22,
-      '#64748b',
-      '#334155',
-      nightFactor,
-      12
-    );
-    expect(renderResidentialArchitecture(makeArchCtx(mock.ctx, w, apt, 'apartment', { nightFactor }))).toBe(true);
-    expect(renderCommercialArchitecture(makeArchCtx(mock.ctx, w, emp, 'emporium', { nightFactor }))).toBe(true);
-    expect(
-      renderLandmarkFaithDefenseArchitecture(
-        makeArchCtx(mock.ctx, w, w.tiles[42][39], 'cargo_seaport', { mw: 2, mh: 2, nightFactor })
-      )
-    ).toBe(true);
-    expect(
-      renderLandmarkFaithDefenseArchitecture(
-        makeArchCtx(mock.ctx, w, w.tiles[42][43], 'world_tree_sanctum', { mw: 4, mh: 4, nightFactor })
-      )
-    ).toBe(true);
-    drawContinuousTransitAndPedestrians(mock.ctx, w, cam, 1280, 720, nightFactor, 12);
-    drawRouteQueryOverlay(mock.ctx, w, cam, 1280, 720, { x: 39, y: 42 }, 12);
-
-    expect(mock.fillCalls).toBeGreaterThan(0);
-    expect(mock.nonFiniteArgs).toEqual([]);
-    expect(mock.saveDepth).toBe(0);
-  });
-
   it('T3-16 (F10xF12): Winter + Night combined modifiers & procedural music', () => {
     const w = createIsolatedWorld();
     w.infiniteMana = true;
@@ -4836,7 +4429,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     expect(loaded.evaluateVictories(true)).toEqual(vBefore);
   });
 
-  it('T4-07: Volcanic Caldera Tunnel & Canal Engineering (tunnels, canal/drawbridge, Winter/Night M3 render)', () => {
+  it('T4-07: Volcanic Caldera Tunnel & Canal Engineering (tunnels, canal/drawbridge)', () => {
     const w = createIsolatedWorld('volcanic_caldera', 2026);
     w.infiniteMana = true;
     w.getChosenCiv().era = 3;
@@ -4871,36 +4464,6 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     w.season = 'Winter';
     evaluateCitySystems(w);
     for (let i = 0; i < 10; i++) w.stepRealtime(0.25);
-
-    const nightFactor = getNightModifiers(0.96).nightFactor;
-    const mock = createMockCtx();
-    drawUrbanLotApronAndPocketInfill(mock.ctx, w, w.tiles[26][24], 640, 360, TILE_W, TILE_H, 1, 0, nightFactor, 4);
-    drawRoadCurvesAndSpecialInfra(
-      mock.ctx,
-      w,
-      w.tiles[22][25],
-      640,
-      360,
-      TILE_W,
-      TILE_H,
-      1,
-      0,
-      false,
-      false,
-      true,
-      true,
-      0.3,
-      0.22,
-      '#64748b',
-      '#334155',
-      nightFactor,
-      4
-    );
-    renderCanalLot(makeArchCtx(mock.ctx, w, w.tiles[26][24], 'canal', { nightFactor }));
-    renderDrawbridgeLot(makeArchCtx(mock.ctx, w, w.tiles[26][26], 'drawbridge', { nightFactor }));
-    expect(mock.fillCalls).toBeGreaterThan(0);
-    expect(mock.nonFiniteArgs).toEqual([]);
-    expect(mock.saveDepth).toBe(0);
   });
 
   it('T4-08: Blockade Crisis & Seaport Recovery (seaport -> warship blockade -> sea_fort relief)', () => {

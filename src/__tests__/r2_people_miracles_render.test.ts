@@ -440,7 +440,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
     centerCameraOnTile(cam, 50, 50);
     const mock = createTrackingMockCtx();
 
-    // 1. overlayOnly: true suppresses 2D wildlife specks, 2D humanoids, drawZonePad on built lots, blessedTimer & waste/fire/pollution bleeds
+    // 1. The overlay layer draws no 2D wildlife specks, 2D humanoids, drawZonePad on built lots, blessedTimer & waste/fire/pollution bleeds
     renderWorld(mock.ctx, world, cam, 1440, 900, {
       hoverTile: null,
       selectedTile: null,
@@ -452,7 +452,6 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
       timeSec: 2.0,
       gridMode: 'off',
       showProblemBadges: false,
-      overlayOnly: true,
       viewLayer: 'surface',
     });
     expect(mock.fillRectCalls).toBe(0);
@@ -462,7 +461,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
     expect(mock.strokeCalls).toBeLessThanOrEqual(12);
     expect(mock.saveDepth).toBe(0);
 
-    // 2. Empty zoned lot still gets drawZonePad in overlayOnly: true, while built lot does not
+    // 2. Empty zoned lot still gets drawZonePad, while built lot does not
     houseTile.onFire = 0;
     houseTile.wasteLoad = 0;
     houseTile.pollution = 0;
@@ -480,44 +479,13 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
       timeSec: 2.0,
       gridMode: 'off',
       showProblemBadges: false,
-      overlayOnly: true,
       viewLayer: 'surface',
     });
     // Built tile (50,50) + empty tile (50,52): only empty tile draws parcel gridlines + density pip
     expect(mock.arcCalls).toBe(1);
     expect(mock.fillCalls).toBe(4); // 2 drawOverlayTint + 1 empty drawZonePad + 1 pip
 
-    // 3. 2D fallback (overlayOnly: false): blessedTimer=16 & solar_blessing draw 0 persistent yellow/amber overlays, while miracleHighlights fades cleanly
-    world.weather.push({
-      id: 99,
-      type: 'solar_blessing',
-      x: 50,
-      y: 50,
-      vx: 0,
-      vy: 0,
-      radius: 3,
-      duration: 10,
-      maxDuration: 18,
-    });
-    mock.reset();
-    renderWorld(mock.ctx, world, cam, 1440, 900, {
-      hoverTile: null,
-      selectedTile: null,
-      previewTiles: [],
-      previewCostFaith: 0,
-      previewLabel: '',
-      activeTool: 'inspect',
-      overlay: 'none',
-      timeSec: 2.0,
-      gridMode: 'off',
-      showProblemBadges: false,
-      overlayOnly: false,
-      viewLayer: 'surface',
-    });
-    expect(mock.fillStyles).not.toContain('rgba(253, 224, 71, 0.22)');
-    expect(mock.fillRectCalls).toBeGreaterThan(0); // 2D fallback still draws units
-
-    // 4. Subway X-ray viewport bounding on 256x256 (must not scan all 82,944 tiles)
+    // 3. Subway X-ray viewport bounding on 256x256 (must not scan all 82,944 tiles)
     let tileReads = 0;
     const origRows = world.tiles;
     const proxiedRows = origRows.map((row) =>
@@ -544,7 +512,6 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
         timeSec: 2.0,
         gridMode: 'off',
         showProblemBadges: false,
-        overlayOnly: true,
         viewLayer: 'surface',
       });
       baseReads = tileReads;
@@ -561,7 +528,6 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
         timeSec: 2.0,
         gridMode: 'off',
         showProblemBadges: false,
-        overlayOnly: true,
         viewLayer: 'surface',
       });
       xrayReads = tileReads;
