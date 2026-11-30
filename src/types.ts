@@ -1596,6 +1596,8 @@ export interface UnitAgent {
   isInvasionLeader?: boolean;
   railDestX?: number;
   railDestY?: number;
+  /** Free-roaming trains: 1 while on an Elevated Rail viaduct, 0 on the ground (sim/railRouting.ts). */
+  railLevel?: 0 | 1;
   lineId?: string;
   routeWaypointIdx?: number;
   routeDir?: 1 | -1;

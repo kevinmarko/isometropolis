@@ -29,6 +29,10 @@ How transit lines look and move: the service model, rolling stock, track, catena
 
 `evaluateCitySystems` stamps `Tile.tramRouteMask` (N=1, E=2, S=4, W=8; derived, not saved) on road tiles along tram line paths; it is part of the chunk signature, so tram line edits rebuild only the affected chunks. `emitTramwayTile` lays a grooved double track along the masked arms (straight, curved through the centre, or arms for tees) with contact wires and span-wire poles every other straight tile. `bus_tram` streets skip their old single track and catenary where a tram line runs.
 
+## Where trains can go (`sim/railRouting.ts`)
+
+Ground track and a viaduct are two levels, even on the same tile. A train changes level only on a ramp (along the ramp's axis), at a rail station, freight depot or transit portal, or where a viaduct end runs straight onto track with no room for a ramp. A viaduct crossing over track, or running beside it, is not a junction. Line building, free-roaming trains, the route inspector, the new-line preview and freight supply all search (tile, level) nodes. Stored line paths keep coordinates only; `railPathLevels` recovers the levels so a train under a viaduct is drawn on the ground.
+
 ## El-rail ramps (`sim/elRailRamps.ts`)
 
 `ensureElRailRamps(tiles)` runs first in every `evaluateCitySystems` (so the el-rail tool, the showcase and loading a save all go through it) and returns changed tiles (marked dirty). A level el-rail deck tile whose neighbour along its axis is ground `rail_track` (or a level crossing) gets a ramp: 2 tiles on the ground side, else 2 tiles on the viaduct side when both stand on open ground and the viaduct continues behind them, else a 1-tile ramp (on the viaduct end for a crossing). A ramp is an `el_rail` `elevatedDeck` with `isRamp`, `rampConnectDir` (downhill), `rampLen` (1 | 2) and `rampStep` (0 = low end). Ramps whose viaduct has gone revert to plain track. Saved with the deck object, so old saves load unchanged and get ramps on their first evaluation.

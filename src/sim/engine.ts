@@ -293,6 +293,7 @@ import {
 } from './transitEconomics.ts';
 import { GRID_PRIORITY_DEFS, isValidGridPriorityMode } from './gridCrises.ts';
 import { isElRailRaisedEnd, touchesElRail } from './elRailRamps.ts';
+import { type RailLevel, findRailRoute } from './railRouting.ts';
 import { planElRailDrag } from './elRailPlacement.ts';
 import {
   ActiveScenarioState,
@@ -2483,43 +2484,48 @@ export class WorldState implements WorldContext {
   /** Shortest connected path through the anchors (from, ...stops, to) over the mode's own network. */
   private routeTransitPath(mode: TransitMode, anchors: Coord[]): Coord[] {
     const fullPath: Coord[] = [];
+    // The level the train arrives on at an intermediate stop; the next leg leaves on the same one.
+    let railLevel: RailLevel | undefined;
     for (let i = 0; i < anchors.length - 1; i++) {
       const a = anchors[i];
       const b = anchors[i + 1];
-      const seg = findShortestGridPath(
-        a,
-        b,
-        (px, py) => {
-          if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
-          const pt = this.tiles[py]?.[px];
-          if (!pt) return false;
-          if (mode === 'ferry') return pt.elevation === 0 && pt.terrain !== 'lava';
-          if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
-            return Boolean(
-              pt.structure === 'rail_track' ||
-                pt.structure === 'rail_bridge' ||
-                pt.structure === 'train_station' ||
-                pt.structure === 'grand_central' ||
-                pt.structure === 'freight_depot' ||
-                pt.structure === 'transit_portal' ||
-                pt.elevatedDeck?.kind === 'el_rail'
-            );
-          }
-          if (mode === 'metro') {
-            return Boolean(pt.subwayTunnel || pt.hasSubwayStation || pt.structure === 'metro_station' || pt.structure === 'transit_portal');
-          }
+      const passable = (px: number, py: number): boolean => {
+        if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
+        const pt = this.tiles[py]?.[px];
+        if (!pt) return false;
+        if (mode === 'ferry') return pt.elevation === 0 && pt.terrain !== 'lava';
+        if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
           return Boolean(
-            pt.structure === 'road' ||
-              pt.structure === 'bridge' ||
-              pt.structure === 'drawbridge' ||
-              pt.structure === 'roundabout' ||
-              pt.structure === 'toll_booth' ||
-              pt.structure === 'transit_depot' ||
-              pt.structure === 'town_hall'
+            pt.structure === 'rail_track' ||
+              pt.structure === 'rail_bridge' ||
+              pt.structure === 'train_station' ||
+              pt.structure === 'grand_central' ||
+              pt.structure === 'freight_depot' ||
+              pt.structure === 'transit_portal' ||
+              pt.elevatedDeck?.kind === 'el_rail'
           );
-        },
-        200
-      );
+        }
+        if (mode === 'metro') {
+          return Boolean(pt.subwayTunnel || pt.hasSubwayStation || pt.structure === 'metro_station' || pt.structure === 'transit_portal');
+        }
+        return Boolean(
+          pt.structure === 'road' ||
+            pt.structure === 'bridge' ||
+            pt.structure === 'drawbridge' ||
+            pt.structure === 'roundabout' ||
+            pt.structure === 'toll_booth' ||
+            pt.structure === 'transit_depot' ||
+            pt.structure === 'town_hall'
+        );
+      };
+      let seg: Coord[] | null;
+      if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
+        const route = findRailRoute(this.tiles, a, b, { maxSteps: 200, passable, startLevel: railLevel });
+        seg = route?.path ?? null;
+        railLevel = route?.levels[route.levels.length - 1];
+      } else {
+        seg = findShortestGridPath(a, b, passable, 200);
+      }
       if (seg && seg.length >= 2) {
         for (let k = fullPath.length > 0 ? 1 : 0; k < seg.length; k++) {
           fullPath.push(seg[k]);

@@ -1,4 +1,5 @@
 import { findShortestGridPath, isRailTile } from '../sim/citySystems.ts';
+import { findRailRoute } from '../sim/railRouting.ts';
 import { STRUCTURE_DEFS, getMultiTileSize, hasSubwayStation } from '../sim/constants.ts';
 import { roadSpec } from '../sim/roadSpec.ts';
 import {
@@ -153,17 +154,13 @@ export function computeRouteQueryLinks(
       );
     }
     if (pathMode === 'rail') {
-      return (
-        findShortestGridPath(
-          from,
-          target,
-          (px, py) =>
-            (px === ox && py === oy) ||
-            (px === target.x && py === target.y) ||
-            isRailTile(state.tiles[py]?.[px]),
-          160
-        ) ?? undefined
-      );
+      return findRailRoute(state.tiles, from, target, {
+        maxSteps: 160,
+        passable: (px, py) =>
+          (px === ox && py === oy) ||
+          (px === target.x && py === target.y) ||
+          isRailTile(state.tiles[py]?.[px]),
+      })?.path;
     }
     if (manhattan > 56) return undefined;
     return (

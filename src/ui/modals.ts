@@ -3,6 +3,7 @@ import { TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/
 import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
 import { CitySystemsReport, ORDINANCE_DEFS, findShortestGridPath } from '../sim/citySystems.ts';
+import { findRailRoute } from '../sim/railRouting.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
 import {
   GRID_PRIORITY_DEFS,
@@ -551,45 +552,44 @@ export class ModalsController {
           );
 
         const isReachable = (a: Coord, b: Coord, mode: TransitMode): boolean => {
-          const path = findShortestGridPath(
-            a,
-            b,
-            (px, py) => {
-              if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
-              const pt = state.tiles[py]?.[px];
-              if (!pt) return false;
-              if (mode === 'ferry') return isNavigableWater(pt);
-              if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
-                return Boolean(
-                  pt.structure === 'rail_track' ||
-                    pt.structure === 'rail_bridge' ||
-                    pt.structure === 'train_station' ||
-                    pt.structure === 'grand_central' ||
-                    pt.structure === 'freight_depot' ||
-                    pt.structure === 'transit_portal' ||
-                    pt.elevatedDeck?.kind === 'el_rail'
-                );
-              }
-              if (mode === 'metro') {
-                return Boolean(
-                  pt.subwayTunnel ||
-                    pt.hasSubwayStation ||
-                    pt.structure === 'metro_station' ||
-                    pt.structure === 'transit_portal'
-                );
-              }
+          const passable = (px: number, py: number): boolean => {
+            if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
+            const pt = state.tiles[py]?.[px];
+            if (!pt) return false;
+            if (mode === 'ferry') return isNavigableWater(pt);
+            if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
               return Boolean(
-                pt.structure === 'road' ||
-                  pt.structure === 'bridge' ||
-                  pt.structure === 'drawbridge' ||
-                  pt.structure === 'roundabout' ||
-                  pt.structure === 'toll_booth' ||
-                  pt.structure === 'transit_depot' ||
-                  pt.structure === 'town_hall'
+                pt.structure === 'rail_track' ||
+                  pt.structure === 'rail_bridge' ||
+                  pt.structure === 'train_station' ||
+                  pt.structure === 'grand_central' ||
+                  pt.structure === 'freight_depot' ||
+                  pt.structure === 'transit_portal' ||
+                  pt.elevatedDeck?.kind === 'el_rail'
               );
-            },
-            200
-          );
+            }
+            if (mode === 'metro') {
+              return Boolean(
+                pt.subwayTunnel ||
+                  pt.hasSubwayStation ||
+                  pt.structure === 'metro_station' ||
+                  pt.structure === 'transit_portal'
+              );
+            }
+            return Boolean(
+              pt.structure === 'road' ||
+                pt.structure === 'bridge' ||
+                pt.structure === 'drawbridge' ||
+                pt.structure === 'roundabout' ||
+                pt.structure === 'toll_booth' ||
+                pt.structure === 'transit_depot' ||
+                pt.structure === 'town_hall'
+            );
+          };
+          const path =
+            mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail'
+              ? findRailRoute(state.tiles, a, b, { maxSteps: 200, passable })?.path
+              : findShortestGridPath(a, b, passable, 200);
           return Boolean(path && path.length >= 2);
         };
 
