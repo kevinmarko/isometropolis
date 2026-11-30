@@ -88,6 +88,7 @@ import {
   getViewNeighbor,
 } from './urbanFabric.ts';
 import { tileStyleEra, unitStyleEra } from './styleEra.ts';
+import { getUtilityLayer, utilityLayerTint, utilityTintCss } from './utilityOverlay.ts';
 import { fmtResidents, forecastText, getServiceOverlayKind, serviceOverlayTint, tintToCss } from './serviceOverlay.ts';
 import { forecastServiceStation, getStationLoad, type StationLoad } from '../sim/serviceCapacity.ts';
 import type { Civilization } from '../types.ts';
@@ -8278,6 +8279,10 @@ function drawOverlayTint(
     if (poll >= 45 || lv < 35) fill = 'rgba(180, 83, 9, 0.52)';
     else if (lv >= 70) fill = 'rgba(168, 85, 247, 0.56)';
     else if (lv >= 52) fill = 'rgba(56, 189, 248, 0.44)';
+  } else if (overlay === 'utilities' && getUtilityLayer() !== 'overview') {
+    // picked layer (power / water / contamination / trash): see utilityOverlay.ts
+    const c = utilityLayerTint(t, getUtilityLayer());
+    if (c) fill = utilityTintCss(c);
   } else if (overlay === 'utilities') {
     if (t.structure === 'power_plant') {
       fill = 'rgba(250, 204, 21, 0.78)';
@@ -8332,7 +8337,7 @@ function drawOverlayTint(
     ctx.fill();
   }
 
-  if (overlay === 'utilities') {
+  if (overlay === 'utilities' && getUtilityLayer() === 'overview') {
     const isWaterRoad =
       Boolean(t.watered) &&
       (t.structure === 'road' ||
@@ -9682,6 +9687,18 @@ function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile): Stru
   if (tool === 'civ_cathedral') return 'cathedral';
   if (tool === 'civ_observation_tower') return 'observation_tower';
   if (tool === 'civ_service_plaza') return 'service_plaza';
+  if (tool === 'civ_gas_plant') return 'gas_plant';
+  if (tool === 'civ_wind_turbine') return 'wind_turbine';
+  if (tool === 'civ_solar_farm') return 'solar_farm';
+  if (tool === 'civ_nuclear_plant') return 'nuclear_plant';
+  if (tool === 'civ_water_well') return 'water_well';
+  if (tool === 'civ_water_pump') return 'water_pump';
+  if (tool === 'civ_water_tower') return 'water_tower';
+  if (tool === 'civ_water_treatment') return 'water_treatment';
+  if (tool === 'civ_sewage_outfall') return 'sewage_outfall';
+  if (tool === 'civ_sewage_plant') return 'sewage_plant';
+  if (tool === 'civ_landfill') return 'landfill';
+  if (tool === 'civ_incinerator') return 'incinerator';
   return 'none';
 }
 

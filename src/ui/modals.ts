@@ -171,6 +171,7 @@ import {
   WarRelicId,
 } from '../types.ts';
 import { closeTopLayer } from './a11yFallbacks.ts';
+import { UtilityReportView } from './utilityReport.ts';
 import { countLineStops, formatAvgCommute } from '../sim/trafficThresholds.ts';
 
 /** planLineRoute result per line object, valid while the line keeps the same path array (lines are rebuilt as new objects). */
@@ -268,6 +269,10 @@ export class ModalsController {
   private miraclesDialog = document.getElementById('miracles-dialog') as HTMLDialogElement;
   private miraclesBody = document.getElementById('miracles-dialog-body')!;
 
+  private utilitiesDialog = document.getElementById('utilities-dialog') as HTMLDialogElement | null;
+  private utilityReport: UtilityReportView | null = null;
+  private utilityReportTimer: ReturnType<typeof setInterval> | null = null;
+
   private worldDialog = document.getElementById('world-dialog') as HTMLDialogElement;
   private worldBody = document.getElementById('world-dialog-body')!;
 
@@ -348,6 +353,24 @@ export class ModalsController {
           renderFn();
           this.deps.onUiFeedback?.(undefined, 'click');
         }
+      });
+    }
+
+    // Utilities report: power / water / sewage / trash tabs from civ.utilityLedger (ui/utilityReport.ts)
+    // (minimal test stubs have no querySelector: skip the report there)
+    if (this.utilitiesDialog && typeof this.utilitiesDialog.querySelector === 'function' && typeof this.utilitiesDialog.addEventListener === 'function') {
+      const dlg = this.utilitiesDialog;
+      this.utilityReport = new UtilityReportView(dlg);
+      const refresh = (): void => this.utilityReport?.update(this.deps.getState().getChosenCiv().utilityLedger);
+      dlg.addEventListener('command', (event) => {
+        if ((event as { command?: string }).command !== 'show-modal') return;
+        refresh();
+        this.deps.onUiFeedback?.(undefined, 'click');
+        if (this.utilityReportTimer === null) this.utilityReportTimer = setInterval(refresh, 1000);
+      });
+      dlg.addEventListener('close', () => {
+        if (this.utilityReportTimer !== null) clearInterval(this.utilityReportTimer);
+        this.utilityReportTimer = null;
       });
     }
 

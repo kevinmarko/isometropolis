@@ -34,6 +34,7 @@ const DERIVED_TILE_KEYS: ReadonlySet<string> = new Set([
   'fireCoverage',
   'safetyCoverage',
   'sanitationCoverage',
+  'recycleCoverage',
   'educationAccess',
   'roadWithin4',
   'noiseLevel',

@@ -5,6 +5,8 @@ import {
 } from './constants.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { isWaterSourceType } from './utilities/common.ts';
+import { towersCoverCity, waterSourceResidents, waterTowerBufferPct } from './utilities/water.ts';
 import type {
   Civilization,
   GridCrisisStatus,
@@ -112,9 +114,14 @@ export interface UtilityPeakInputs {
   domeCount?: number;
   granaryCount?: number;
   waterPipeCount?: number;
+  waterTowerCount?: number;
+  /** Residents served by the new water sources (wells, pumps, treatment); see utilities/water.ts. */
+  waterSourceResidents?: number;
 }
 
 interface ScannedUtilityBuffers {
+  waterTowerCount: number;
+  waterSourceResidents: number;
   substationCount: number;
   aqueductCount: number;
   domeCount: number;
@@ -163,6 +170,8 @@ function scanCivUtilityBuffers(
   let domeCount = 0;
   let granaryCount = 0;
   let waterPipeCount = 0;
+  let sourceResidents = 0;
+  let waterTowerCount = 0;
 
   const visitTile = (t: Tile): void => {
     if (t.ownerCivId !== civId) return;
@@ -176,6 +185,10 @@ function scanCivUtilityBuffers(
     else if (t.structure === 'aqueduct') aqueductCount++;
     else if (t.structure === 'botanical_dome') domeCount++;
     else if (t.structure === 'granary') granaryCount++;
+    else if (isWaterSourceType(t.structure)) {
+      sourceResidents += waterSourceResidents(ctx, null, t);
+      if (t.structure === 'water_tower') waterTowerCount++;
+    }
   };
 
   if (ownedTiles) {
@@ -193,6 +206,8 @@ function scanCivUtilityBuffers(
   }
 
   return {
+    waterTowerCount,
+    waterSourceResidents: sourceResidents,
     substationCount,
     aqueductCount,
     domeCount,
@@ -220,7 +235,8 @@ export function evaluateUtilityPeakCrises(
     inputs.aqueductCount === undefined ||
     inputs.domeCount === undefined ||
     inputs.granaryCount === undefined ||
-    inputs.waterPipeCount === undefined;
+    inputs.waterPipeCount === undefined ||
+    inputs.waterTowerCount === undefined;
   const scanned = needScan
     ? scanCivUtilityBuffers(ctx, civ.id, inputs.ownedTiles)
     : null;
@@ -230,6 +246,8 @@ export function evaluateUtilityPeakCrises(
   const domeCount = inputs.domeCount ?? scanned!.domeCount;
   const granaryCount = inputs.granaryCount ?? scanned!.granaryCount;
   const waterPipeCount = inputs.waterPipeCount ?? scanned!.waterPipeCount;
+  const waterTowerCount = inputs.waterTowerCount ?? scanned?.waterTowerCount ?? 0;
+  const newSourceResidents = inputs.waterSourceResidents ?? scanned?.waterSourceResidents ?? 0;
 
   const gridCrisesOn = isCrisisEnabled(ctx, 'powerGrid');
   const substationOutageMult =
@@ -370,6 +388,8 @@ export function evaluateUtilityPeakCrises(
 
   let waterStatus: WaterPressureStatus = 'pressurized';
   let lowPressureBuildingCount = 0;
+  let waterSupplyResidents: number | undefined;
+  let waterDemandResidents: number | undefined;
 
   if (waterCheckActive) {
     // Demand and supply are both in residents. Each town's wells serve ~1,200 people, each completed
@@ -378,20 +398,27 @@ export function evaluateUtilityPeakCrises(
     // units" against demand in residents, so every real city of 1,000+ people read Low Pressure.)
     const W = WATER_SUPPLY_RESIDENTS;
     const townCount = Math.max(1, civ.cities?.length ?? 1);
-    const netPipeTiles = Math.max(0, waterPipeCount - aqueductCount);
+    // Utilities overhaul: an aqueduct network is ONE spring (no longer 1,500 per tile); every pipe tile
+    // (aqueduct tiles included) adds the small distribution headroom. Water towers buffer the total (+10% each, +40% cap).
+    const towerBuffer = 1 + waterTowerBufferPct(waterTowerCount) / 100;
     const waterSupplyCap =
       (townCount * W.perTown +
-        aqueductCount * W.perAqueduct +
+        (aqueductCount > 0 ? W.perAqueduct : 0) +
         domeCount * W.perDome +
         granaryCount * W.perGranary +
-        Math.min(W.pipeCap, netPipeTiles * W.perPipeTile)) *
+        newSourceResidents +
+        Math.min(W.pipeCap, waterPipeCount * W.perPipeTile)) *
+      towerBuffer *
       utilBudgetMult;
+    const towersHoldDrawdown = towersCoverCity(waterTowerCount, civ.population);
     const waterDemand = civ.population * seasonMods.waterDemandMult;
     const waterLoadRatio = waterDemand / Math.max(1, waterSupplyCap);
+    waterSupplyResidents = Math.round(waterSupplyCap);
+    waterDemandResidents = Math.round(waterDemand);
 
     if (
       waterLoadRatio > 1.24 ||
-      (ctx.season === 'Summer' && waterLoadRatio > 1.15 && aqueductCount === 0)
+      (ctx.season === 'Summer' && waterLoadRatio > 1.15 && aqueductCount === 0 && !towersHoldDrawdown)
     ) {
       waterStatus = 'low_pressure';
       const deficitFrac = clamp(
@@ -403,7 +430,7 @@ export function evaluateUtilityPeakCrises(
         1,
         Math.min(inputs.buildingsTotal, Math.round(inputs.buildingsTotal * deficitFrac))
       );
-    } else if (ctx.season === 'Summer' && waterLoadRatio > 0.95) {
+    } else if (ctx.season === 'Summer' && waterLoadRatio > 0.95 && !towersHoldDrawdown) {
       waterStatus = 'summer_drawdown';
       const deficitFrac = clamp((waterLoadRatio - 0.95) * 0.85, 0.06, 0.45);
       lowPressureBuildingCount = Math.max(
@@ -438,5 +465,7 @@ export function evaluateUtilityPeakCrises(
     peakingFuelCostGold,
     industrialOutputMult,
     residentialHealthDelta,
+    waterSupplyResidents,
+    waterDemandResidents,
   };
 }
