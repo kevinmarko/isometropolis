@@ -403,7 +403,7 @@ const SPECIAL_TOOL_MIN_ERA: Partial<Record<ToolId, EraId>> = {
   civ_highway: 2,
   civ_highway_ramp: 2,
   civ_interchange_t: 2,
-  civ_interchange_clover: 3,
+  civ_interchange_clover: 2,
   civ_tram_stop: 2,
   civ_airdock: 3,
 };

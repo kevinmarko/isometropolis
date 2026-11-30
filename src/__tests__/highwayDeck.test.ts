@@ -206,6 +206,25 @@ describe('El-Hwy across Elevated Rail', () => {
   });
 });
 
+describe('Cloverleaf interchange age', () => {
+  it('is listed and built from Age II, like the T-interchange', () => {
+    expect(getToolMinEra('civ_interchange_clover')).toBe(2);
+    expect(getToolMinEra('civ_interchange_t')).toBe(2);
+    for (const [era, built] of [
+      [1, 0],
+      [2, 1],
+    ] as const) {
+      const w = flatWorld();
+      w.infiniteMana = false;
+      const civ = w.getChosenCiv();
+      civ.era = era;
+      civ.wood = civ.stone = civ.gold = 10_000;
+      expect(w.applyToolToTiles('civ_interchange_clover', [{ x: X, y: Y }]).appliedCount).toBe(built);
+      expect(at(w, X + 3, Y + 3).structure).toBe(built ? 'highway_interchange' : 'none');
+    }
+  });
+});
+
 describe('build button tooltips', () => {
   it('name the age the game really unlocks each tool, road style and bridge in', () => {
     const roman = ['I', 'II', 'III'];
