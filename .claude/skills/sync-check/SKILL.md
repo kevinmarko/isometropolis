@@ -1,40 +1,69 @@
 ---
 name: sync-check
-description: Check that ~/Isometropolis matches GitHub main, that every branch's work (including Gemini's) is merged, and which game version each running server shows. Use when the user asks whether folders are in sync, whether updates are merged, or why the game looks out of date.
+description: Check that ~/Isometropolis matches GitHub main, that every branch's work (including Gemini's) is merged, and which version of the game the player is actually seeing. Use when the user asks whether folders are in sync, whether updates are merged, whether two copies differ, or why the game looks old or out of date.
 ---
 
 # Sync check
 
-Read-only except for fast-forwarding ~/Isometropolis.
+Read-only, except fast-forwarding ~/Isometropolis when it is on a clean `main`.
+
+The user usually asks because the game *looks* old, so the answer has three parts: is the code on disk current, which folder is the browser actually being served from, and is anything still unmerged.
+
+## 1. Code on disk vs GitHub
 
 ```bash
 cd ~/Isometropolis
 git fetch --prune -q
-git status -sb | head -1                      # want: main...origin/main
+git status -sb | head -1                  # want: main...origin/main
 git log --oneline -1 origin/main
 
-# Branches with commits not on main (ignore callingallships/*)
+# Branches with commits not on main. callingallships/* are someone else's experiments: ignore them.
 for b in $(git branch -r | grep -v -e HEAD -e callingallships); do
   n=$(git rev-list --count origin/main..$b); [ "$n" -gt 0 ] && echo "$b +$n"
 done
+```
 
-# Gemini's checkout - READ ONLY, never pull/reset/edit it
+## 2. Gemini's checkout (read only)
+
+`~/.gemini/antigravity/scratch/isometropolis` belongs to the Gemini agent. Never pull, fetch, checkout or edit there. Its own `git status` is stale because it hasn't fetched, so measure it against ~/Isometropolis's fresh `origin/main` instead:
+
+```bash
 G=~/.gemini/antigravity/scratch/isometropolis
-git -C "$G" log --oneline -1; git -C "$G" status -sb | head -1
+gh=$(git -C "$G" rev-parse HEAD); git -C "$G" status --porcelain | head -3
+git rev-list --count $gh..origin/main     # commits Gemini's folder is behind
+git merge-base --is-ancestor $gh origin/main && echo "its HEAD is merged"
+# Local Gemini branches whose tips aren't on main (may be unpushed work):
+git -C "$G" for-each-ref --format='%(refname:short) %(objectname)' refs/heads | while read b s; do
+  git merge-base --is-ancestor $s origin/main 2>/dev/null || echo "not on main: $b $s"; done
+```
 
-# Which folder each game server runs from
+A branch "not on main" may have been squashed or rebased in under new hashes - compare commit titles with `git log origin/main --oneline | grep` before calling it lost.
+
+## 3. What the player is seeing
+
+Only Vite/node processes are game servers. Claude and editors also run with the repo as their working folder, so filter by command:
+
+```bash
 for pid in $(lsof -tiTCP -sTCP:LISTEN); do
-  c=$(lsof -a -p $pid -d cwd -Fn | sed -n 's/^n//p')
-  case "$c" in *sometropolis*) echo "$pid $(lsof -a -p $pid -iTCP -sTCP:LISTEN -Fn | sed -n 's/^n//p') $c";; esac
+  case "$(ps -o command= -p $pid)" in *vite*) ;; *) continue;; esac
+  cwd=$(lsof -a -p $pid -d cwd -Fn | sed -n 's/^n//p'); case "$cwd" in *sometropolis*) ;; *) continue;; esac
+  echo "$(lsof -P -a -p $pid -iTCP -sTCP:LISTEN -Fn | sed -n 's/^n//p') $cwd"
 done
 ```
 
-If ~/Isometropolis is on main, clean and behind: `git pull --ff-only`. If it is on a work branch, report it rather than switching.
+Port 5189 is the player's game (the "Play Isometropolis" launcher); 5190 is the agent's. If 5189 is served from anywhere but ~/Isometropolis, the player sees a stale build.
 
-If Gemini's folder is behind, tell the user and give them the command to run themselves:
+Other ways the game looks old even when the code is current: a browser tab opened before the last merge (hard refresh with Cmd+Shift+R), or an old `dist/` build opened directly.
 
-```bash
-cd ~/.gemini/antigravity/scratch/isometropolis && git checkout main && git pull origin main
-```
+## Fixes
 
-If port 5189 is served from anywhere but ~/Isometropolis, the player sees a stale build; the "Play Isometropolis" launcher replaces it on next launch.
+- ~/Isometropolis on clean `main` and behind: `git pull --ff-only`. On a work branch: report it, don't switch.
+- Stale 5189: the "Play Isometropolis" launcher in ~/Isometropolis pulls main and replaces the old server.
+- Gemini's folder behind: give the user the command to run themselves:
+  ```bash
+  cd ~/.gemini/antigravity/scratch/isometropolis && git checkout main && git pull origin main
+  ```
+
+## Answer
+
+Lead with the verdict (current or not, and what the player is actually running), then the three parts in a few bullets, then the fix. Say plainly that you changed nothing besides a fetch.

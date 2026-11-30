@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: add-bakery
+expected_outcome: |
+  Adds a bakery StructureType and STRUCTURE_DEFS entry, routes it in registry.ts to a builder in the commercial family file built from kit.ts helpers with detail()/farOnly() LOD, updates coverage tests, and passes tsc and the touched tests.
