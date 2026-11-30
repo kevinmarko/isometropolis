@@ -293,7 +293,7 @@ import {
 } from './transitEconomics.ts';
 import { GRID_PRIORITY_DEFS, isValidGridPriorityMode } from './gridCrises.ts';
 import { isElRailRaisedEnd, touchesElRail } from './elRailRamps.ts';
-import { type RailLevel, findRailRoute } from './railRouting.ts';
+import { type RailLevel, findRailRoute, isBranchUnderElRail } from './railRouting.ts';
 import { planElRailDrag } from './elRailPlacement.ts';
 import {
   ActiveScenarioState,
@@ -5397,10 +5397,20 @@ export class WorldState implements WorldContext {
     recalculateTerritories(this);
     evaluateCitySystems(this);
     const outcome: ToolApplyOutcome = { appliedCount: plan.build.length, faithSpent: 0, sound: 'place' };
+    const notes: string[] = [];
     const raised = [coords[0], coords[coords.length - 1]].find((c) => isElRailRaisedEnd(this.tiles, c.x, c.y));
     if (raised) {
-      outcome.reason = `Elevated Rail built. The end at (${raised.x}, ${raised.y}) stays raised: to bring it down, run it on to open ground (3+ tiles) or straight onto Rail Track.`;
+      notes.push(
+        `The end at (${raised.x}, ${raised.y}) stays raised: to bring it down, run it on to open ground (3+ tiles) or straight onto Rail Track.`
+      );
     }
+    const cut = plan.build.map((i) => coords[i]).find((c) => isBranchUnderElRail(this.tiles, c.x, c.y));
+    if (cut) {
+      notes.push(
+        `The branch line at (${cut.x}, ${cut.y}) now meets only the track under the viaduct: a station where it meets lets its trains reach the viaduct.`
+      );
+    }
+    if (notes.length > 0) outcome.reason = ['Elevated Rail built.', ...notes].join(' ');
     return outcome;
   }
 

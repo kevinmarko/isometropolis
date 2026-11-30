@@ -1233,10 +1233,12 @@ class SupplyChainScratch {
             }
             if (!isFreightRailTile(nt, civId)) continue;
             const nIdx = ny * w + nx;
-            for (let nLevel = RAIL_GROUND as number; nLevel <= RAIL_DECK; nLevel++) {
+            // Away from viaducts (almost every step) there is one level, and the diagonal check above is the rule.
+            const flat = ct.elevatedDeck === undefined && nt.elevatedDeck === undefined;
+            for (let nLevel = RAIL_GROUND as number; nLevel <= (flat ? RAIL_GROUND : RAIL_DECK); nLevel++) {
               const node = nIdx * 2 + nLevel;
               if (railCompStamp[node] === rCompMark) continue;
-              if (!canRailStep(tiles, ct, level, nt, nLevel as RailLevel)) continue;
+              if (!flat && !canRailStep(tiles, ct, level, nt, nLevel as RailLevel)) continue;
               railCompStamp[node] = rCompMark;
               railQueue[tail++] = node;
             }

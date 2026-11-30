@@ -3,11 +3,11 @@
  * ramp, at a rail stop, or where a viaduct end runs straight onto track.
  */
 import { describe, expect, it } from 'vitest';
-import { WorldState } from '../sim/engine.ts';
+import { type ToolApplyOutcome, WorldState } from '../sim/engine.ts';
 import { ensureElRailRamps } from '../sim/elRailRamps.ts';
 import { RAIL_DECK, RAIL_GROUND, findRailRoute, railPathLevels } from '../sim/railRouting.ts';
 import { stepUnitsRealtime } from '../sim/units.ts';
-import type { Coord, StructureType, Tile } from '../types.ts';
+import { MAP_SIZE, type Coord, type StructureType, type Tile } from '../types.ts';
 import { resetTile } from './helpers/render3dProbe.ts';
 
 const Y = 50;
@@ -134,6 +134,63 @@ describe('where trains change level', () => {
   });
 });
 
+describe('joins that have no room for a ramp, as the tools lay them', () => {
+  const lay = (w: WorldState, tool: 'civ_rail' | 'civ_el_rail', a: Coord, b: Coord): ToolApplyOutcome =>
+    w.applyToolToTiles(tool, w.planCorridor({ tool, start: a, end: b, flipBend: false }).coords);
+  const reaches = (w: WorldState, a: Coord, b: Coord): boolean => route(w, a, b) !== null;
+
+  it('double track onto a double viaduct connects on both tracks', () => {
+    const w = flatWorld();
+    for (const y of [Y, Y + 1]) {
+      lay(w, 'civ_rail', { x: 30, y }, { x: 39, y });
+      lay(w, 'civ_el_rail', { x: 40, y }, { x: 48, y });
+      lay(w, 'civ_rail', { x: 49, y }, { x: 58, y });
+    }
+    for (const y of [Y, Y + 1]) expect(reaches(w, { x: 30, y }, { x: 58, y })).toBe(true);
+  });
+
+  it.each([Y, Y - 1])('Rail Track turning off a viaduct end, dragged from row %i, connects', (from) => {
+    const w = flatWorld();
+    lay(w, 'civ_el_rail', { x: 40, y: Y }, { x: 48, y: Y });
+    lay(w, 'civ_rail', { x: 48, y: from }, { x: 48, y: 42 });
+    expect(reaches(w, { x: 40, y: Y }, { x: 48, y: 42 })).toBe(true);
+    expect(reaches(w, { x: 48, y: 42 }, { x: 40, y: Y })).toBe(true);
+  });
+
+  it.each([48, 49])('a station beside the ramp end at x=%i is served', (x) => {
+    const w = flatWorld();
+    put(w, x, Y - 1, 'train_station');
+    put(w, 39, Y, 'train_station');
+    lay(w, 'civ_el_rail', { x: 40, y: Y }, { x: 50, y: Y });
+    expect(reaches(w, { x, y: Y - 1 }, { x: 39, y: Y })).toBe(true);
+  });
+
+  it('a diagonal corridor leaving the foot of a ramp connects', () => {
+    const w = flatWorld();
+    lay(w, 'civ_el_rail', { x: 40, y: Y }, { x: 48, y: Y });
+    lay(w, 'civ_rail', { x: 49, y: Y }, { x: 50, y: Y });
+    lay(w, 'civ_rail', { x: 50, y: Y }, { x: 56, y: Y - 6 });
+    expect(reaches(w, { x: 40, y: Y }, { x: 56, y: Y - 6 })).toBe(true);
+  });
+
+  it('warns when a new viaduct leaves a branch line meeting only the track underneath', () => {
+    const w = flatWorld();
+    lay(w, 'civ_rail', { x: 30, y: Y }, { x: 60, y: Y });
+    lay(w, 'civ_rail', { x: 45, y: Y - 1 }, { x: 45, y: 40 });
+    const out = lay(w, 'civ_el_rail', { x: 40, y: Y }, { x: 50, y: Y });
+    expect(out.reason).toContain(`branch line at (45, ${Y})`);
+    expect(reaches(w, { x: 45, y: 40 }, { x: 30, y: Y })).toBe(false);
+    expect(reaches(w, { x: 30, y: Y }, { x: 60, y: Y })).toBe(true);
+  });
+
+  it('says nothing about a line that simply crosses underneath', () => {
+    const w = flatWorld();
+    lay(w, 'civ_rail', { x: 45, y: 40 }, { x: 45, y: 60 });
+    const out = lay(w, 'civ_el_rail', { x: 40, y: Y }, { x: 50, y: Y });
+    expect(out.reason ?? '').not.toContain('branch line');
+  });
+});
+
 describe('viaduct built over its own track', () => {
   const stacked = (): WorldState => {
     const w = flatWorld();
@@ -210,5 +267,7 @@ describe('trains and lines in the world', () => {
     expect(visited.has('47,50')).toBe(true);
     expect([...visited].every((k) => k.endsWith(`,${Y}`))).toBe(true);
     expect(train.railLevel).toBe(RAIL_GROUND);
+    // Remembered for drawing: it is on the ground where it ran under the viaduct.
+    expect(train.railUnder).toEqual([Y * MAP_SIZE + 45]);
   });
 });

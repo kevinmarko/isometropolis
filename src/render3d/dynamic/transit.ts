@@ -24,8 +24,7 @@ import { WALK_LOOKS, packPersonTint } from './peopleLook.ts';
 import { TURN_LOOKAHEAD, VEHICLE_LIGHTS, VehicleLightSpec, isBraking, nextBrakeHold, turnSignalSide } from './vehicleLights.ts';
 import { emitVehicleLights } from './traffic.ts';
 import { RAIL_TRACK_OFFSET, TRAM_TRACK_OFFSET, railHeadLiftAt, railTrackFactorAt } from '../roads/railGeom.ts';
-import { isElRailDeck, isElRailRamp } from '../../sim/elRailRamps.ts';
-import { RAIL_DECK, RAIL_GROUND, railPathLevels } from '../../sim/railRouting.ts';
+import { isElRailRamp } from '../../sim/elRailRamps.ts';
 import {
   CAR_LENGTH,
   ConsistCar,
@@ -40,6 +39,7 @@ import {
   projectOntoPolyline,
   sampleServiceProfile,
   transitLineColorHex,
+  railUnderDeckTiles,
 } from './transitService.ts';
 
 interface UnitTrack {
@@ -626,13 +626,11 @@ function is3DRenderedUnitRole(role: UnitRole): boolean {
 
 /**
  * A train on track that runs under a viaduct is drawn on the ground ('surface'), not on the deck above it.
- * `under` holds the tile indices where its line does that; a free-roaming train says so itself (`railLevel`).
+ * `under` holds the tile indices where it does that: its line's, or a free-roaming train's own (`railUnder`).
  */
-function railHintAt(tiles: Tile[][], x: number, z: number, under: ReadonlySet<number> | undefined, grounded: boolean): LayerHint {
-  const tx = Math.floor(x);
-  const ty = Math.floor(z);
-  if (under?.has(ty * MAP_SIZE + tx)) return 'surface';
-  return grounded && isElRailDeck(tiles[ty]?.[tx]) ? 'surface' : 'rail';
+function railHintAt(x: number, z: number, under: ReadonlySet<number> | undefined, own?: readonly number[]): LayerHint {
+  const idx = Math.floor(z) * MAP_SIZE + Math.floor(x);
+  return under?.has(idx) || own?.includes(idx) ? 'surface' : 'rail';
 }
 
 function getUnitLayerHint(u: UnitAgent, t: Tile | undefined): LayerHint {
@@ -818,16 +816,8 @@ export class TransitManager {
         pts = [];
         for (let k = 0; k < route.pts.length; k++) pts.push([route.pts[k].x + 0.5, route.pts[k].y + 0.5]);
         stopTiles = route.stopIdx.map((k) => route.pts[k]);
-        if (isRailMode(line.mode)) {
-          const levels = railPathLevels(tiles, route.pts, line.mode === 'el_rail' ? RAIL_DECK : RAIL_GROUND);
-          for (let k = 0; k < route.pts.length; k++) {
-            const p = route.pts[k];
-            if (levels[k] !== RAIL_GROUND || !isElRailDeck(tiles[p.y]?.[p.x])) continue;
-            let under = this.lineUnderDeck.get(line.id);
-            if (!under) this.lineUnderDeck.set(line.id, (under = new Set()));
-            under.add(p.y * MAP_SIZE + p.x);
-          }
-        }
+        const under = railUnderDeckTiles(line.mode, tiles, route.pts);
+        if (under) this.lineUnderDeck.set(line.id, under);
       }
       if (pts.length < 2) continue;
       const first = pts[0];
@@ -1245,8 +1235,8 @@ export class TransitManager {
       const tile = tiles[tileY]?.[tileX];
       let layerHint = getUnitLayerHint(u, tile);
       const underDeck = u.lineId !== undefined ? this.lineUnderDeck.get(u.lineId) : undefined;
-      const grounded = u.lineId === undefined && u.railLevel === RAIL_GROUND;
-      if (layerHint === 'rail') layerHint = railHintAt(tiles, u.x, u.y, underDeck, grounded);
+      const ownUnder = u.lineId === undefined ? u.railUnder : undefined;
+      if (layerHint === 'rail') layerHint = railHintAt(u.x, u.y, underDeck, ownUnder);
 
       // Right-hand lane offset for road vehicles (not trams, trains, ships, airships)
       let laneOff = 0;
@@ -1330,7 +1320,7 @@ export class TransitManager {
           const cx = px - track.hx * back;
           const cz = pz - track.hz * back;
           back += len * 0.5;
-          sampleWorldHeight(mesh, tiles, cx, cz, railHintAt(tiles, cx, cz, underDeck, grounded), this.heightScratch);
+          sampleWorldHeight(mesh, tiles, cx, cz, railHintAt(cx, cz, underDeck, ownUnder), this.heightScratch);
           if (!this.heightScratch.hidden) {
             const carColor = freight ? (c === 1 ? 0x8a9099 : 0x3d6f9c) : tint;
             const flip = arch === 'train_cab' ? -1 : 1;
@@ -1538,7 +1528,7 @@ export class TransitManager {
           }
 
           const underLine = rail ? this.lineUnderDeck.get(line.id) : undefined;
-          const hint = underLine ? railHintAt(tiles, px, pz, underLine, false) : ts.layerHint;
+          const hint = underLine ? railHintAt(px, pz, underLine) : ts.layerHint;
           sampleWorldHeight(mesh, tiles, px, pz, hint, this.heightScratch, [hx, hz]);
           if (this.heightScratch.hidden) continue;
           const wy = this.heightScratch.y + (rail ? railHeadLiftAt(tiles, px, pz) : 0);
@@ -1623,7 +1613,7 @@ export class TransitManager {
       const tHLen = Math.hypot(tdx, tdz) || 1;
       const px = this.carSampleOut[0] + (-tdz / tHLen) * laneOff;
       const pz = this.carSampleOut[2] + (tdx / tHLen) * laneOff;
-      const hint = under ? railHintAt(tiles, px, pz, under, false) : layerHint;
+      const hint = under ? railHintAt(px, pz, under) : layerHint;
       sampleWorldHeight(mesh, tiles, px, pz, hint, this.heightScratch, [tdx, tdz]);
       if (this.heightScratch.hidden) break;
       this.trailPts[count * 3] = px;

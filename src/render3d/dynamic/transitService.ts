@@ -12,7 +12,9 @@
  *   the vehicles' livery, the UI swatch, the 3D line overlay and the underground view always agree.
  * - Consists (`consistFor`): which cars make up a vehicle and where each sits relative to the consist centre.
  */
-import type { Coord, Tile, TransitLine, TransitMode } from '../../types.ts';
+import { MAP_SIZE, type Coord, type Tile, type TransitLine, type TransitMode } from '../../types.ts';
+import { isElRailDeck } from '../../sim/elRailRamps.ts';
+import { RAIL_DECK, RAIL_GROUND, railPathLevels } from '../../sim/railRouting.ts';
 import type { ArchetypeId } from './types.ts';
 
 // ------------------------------------------------------------------ mode specs
@@ -203,6 +205,25 @@ export function planLineRoute(line: Pick<TransitLine, 'mode' | 'path' | 'stops'>
     }
   }
   return { pts, stopIdx };
+}
+
+/**
+ * The tiles where a rail line stays on the ground under a viaduct, so it is drawn there and not on the deck above.
+ * Undefined for every other line (almost all of them).
+ */
+export function railUnderDeckTiles(
+  mode: TransitMode,
+  tiles: Tile[][],
+  pts: readonly Coord[]
+): Set<number> | undefined {
+  if (!isRailMode(mode)) return undefined;
+  const levels = railPathLevels(tiles, pts, mode === 'el_rail' ? RAIL_DECK : RAIL_GROUND);
+  let under: Set<number> | undefined;
+  for (let i = 0; i < pts.length; i++) {
+    if (levels[i] !== RAIL_GROUND || !isElRailDeck(tiles[pts[i].y]?.[pts[i].x])) continue;
+    (under ??= new Set()).add(pts[i].y * MAP_SIZE + pts[i].x);
+  }
+  return under;
 }
 
 /** Nearest arc-length position on a polyline (xs/zs with cumulative lengths cumS) to (px, pz). */

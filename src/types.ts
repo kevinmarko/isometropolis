@@ -1598,6 +1598,8 @@ export interface UnitAgent {
   railDestY?: number;
   /** Free-roaming trains: 1 while on an Elevated Rail viaduct, 0 on the ground (sim/railRouting.ts). */
   railLevel?: 0 | 1;
+  /** Free-roaming trains: tile indices (y * MAP_SIZE + x) they last ran along under a viaduct, for drawing. */
+  railUnder?: number[];
   lineId?: string;
   routeWaypointIdx?: number;
   routeDir?: 1 | -1;

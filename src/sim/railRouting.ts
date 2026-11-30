@@ -5,7 +5,7 @@
  * junction. A train changes level only
  *  - on a ramp (sim/elRailRamps.ts), along the ramp's own axis: downhill to the track, uphill to the viaduct;
  *  - at a rail station, depot or portal, which serves both levels from any side;
- *  - where a viaduct end runs straight onto track (a join too tight for a ramp).
+ *  - where a viaduct end runs onto track, straight on or turning off to one side (a join too tight for a ramp).
  *
  * The search walks (tile, level) nodes. Only a viaduct tile with track under it has two; every other tile has one, so
  * away from viaducts the paths are exactly those of `findShortestGridPath` (same neighbour order).
@@ -69,25 +69,71 @@ function rampSide(t: Tile, dx: number, dy: number): 'down' | 'up' | null {
 }
 
 function rampAccepts(ramp: Tile, other: NodeKind, dx: number, dy: number): boolean {
+  // A stop beside a ramp serves it like any other neighbour.
+  if (other === 'link') return true;
   const side = rampSide(ramp, dx, dy);
   if (side === null) return false;
-  if (other === 'ramp' || other === 'link') return true;
+  if (other === 'ramp') return true;
   return side === 'down' ? other === 'ground' : other === 'deck';
 }
 
+/** A diagonal corridor may run off a ramp tile on its downhill side, where the track is coming down to the ground. */
+function leavesDownhill(ramp: Tile, dx: number, dy: number): boolean {
+  const down = ramp.elevatedDeck?.rampConnectDir ?? 4;
+  return down === 0 ? dy < 0 : down === 2 ? dx > 0 : down === 4 ? dy > 0 : dx < 0;
+}
+
 /**
- * A viaduct end running straight onto track without a ramp: the viaduct goes on, if at all, only directly behind the
- * deck tile, and the track tile ahead has no viaduct over it.
+ * A viaduct end running onto track without a ramp. Either
+ *  - straight on: the line behind the deck tile runs this way (or the viaduct is that one tile); or
+ *  - turning off: the deck tile is the end of the line, track leaves it on this side only (track on both sides is a
+ *    line crossing underneath) and leads away rather than running alongside the viaduct.
+ * Never onto track that is itself under a viaduct.
  */
 function isEndJoin(tiles: Tile[][], deck: Tile, ground: Tile): boolean {
   if (hasDeck(ground)) return false;
   const dx = ground.x - deck.x;
   const dy = ground.y - deck.y;
-  for (let d = 0; d < 4; d++) {
-    if (DX[d] === -dx && DY[d] === -dy) continue;
-    if (isPlayerElRail(tiles[deck.y + DY[d]]?.[deck.x + DX[d]], tiles)) return false;
+  const isV = (x: number, y: number): boolean => isPlayerElRail(tiles[y]?.[x], tiles);
+  let neighbours = 0;
+  for (let d = 0; d < 4; d++) if (isV(deck.x + DX[d], deck.y + DY[d])) neighbours++;
+  if (neighbours === 0) return true;
+  const bx = deck.x - dx;
+  const by = deck.y - dy;
+  if (isV(bx, by)) {
+    // Two parallel viaducts touching side by side are not one line running across them (as drawn: elRailProfile).
+    if (isV(bx - dx, by - dy)) return true;
+    return ![1, -1].some((side) => isV(deck.x + side * dy, deck.y + side * dx) && isV(bx + side * dy, by + side * dx));
   }
-  return true;
+  if (neighbours !== 1) return false;
+  const opposite = tiles[by]?.[bx];
+  if (opposite && hasGroundTrack(opposite)) return false;
+  return [1, -1].every((side) => {
+    const beside = tiles[ground.y + side * dx]?.[ground.x + side * dy];
+    return !beside || !hasGroundTrack(beside);
+  });
+}
+
+/**
+ * True when the viaduct tile at (x, y) stands over track that runs along under it and has a side line joining there:
+ * that side line meets only the ground level, which the viaduct's ramps cut off from the line beyond.
+ */
+export function isBranchUnderElRail(tiles: Tile[][], x: number, y: number): boolean {
+  const t = tiles[y]?.[x];
+  if (!t || !hasDeck(t) || !hasGroundTrack(t)) return false;
+  for (let axis = 0; axis < 2; axis++) {
+    const [ax, ay] = axis === 0 ? [1, 0] : [0, 1];
+    const along = [1, -1].some((s) => {
+      const n = tiles[y + s * ay]?.[x + s * ax];
+      return n !== undefined && hasDeck(n) && hasGroundTrack(n);
+    });
+    const branches = [1, -1].filter((s) => {
+      const n = tiles[y + s * ax]?.[x + s * ay];
+      return n !== undefined && !n.elevatedDeck && hasGroundTrack(n);
+    });
+    if (along && branches.length > 0) return true;
+  }
+  return false;
 }
 
 /** True when a train at (a, ka) can move to the tile (b, kb) next to it. */
@@ -96,7 +142,9 @@ function canStep(tiles: Tile[][], a: Tile, ka: NodeKind, b: Tile, kb: NodeKind):
   const dy = b.y - a.y;
   if (dx !== 0 && dy !== 0) {
     // Diagonal corridors are laid on the ground only.
-    if (ka === 'deck' || ka === 'ramp' || kb === 'deck' || kb === 'ramp') return false;
+    if (ka === 'deck' || kb === 'deck' || (ka === 'ramp' && kb === 'ramp')) return false;
+    if (ka === 'ramp' && !leavesDownhill(a, dx, dy)) return false;
+    if (kb === 'ramp' && !leavesDownhill(b, -dx, -dy)) return false;
     return ((a.diagEdges ?? 0) & diagBit(dx, dy)) !== 0 || ((b.diagEdges ?? 0) & diagBit(-dx, -dy)) !== 0;
   }
   if (ka === 'ramp' && !rampAccepts(a, kb, dx, dy)) return false;
@@ -174,13 +222,6 @@ export interface RailPath {
   levels: RailLevel[];
 }
 
-export interface RailVisit {
-  x: number;
-  y: number;
-  level: RailLevel;
-  dist: number;
-}
-
 /** Breadth-first walk over rail nodes from `start`. `visit` returns true to stop. Returns the node stopped at, or -1. */
 function walk(
   tiles: Tile[][],
@@ -230,11 +271,20 @@ function walk(
       const nt = tiles[ny]?.[nx];
       if (!nt) continue;
       if (goal && dist + 1 + Math.max(Math.abs(nx - goal.x), Math.abs(ny - goal.y)) > maxSteps) continue;
-      for (let level = 0; level < 2; level++) {
-        const node = (ny * MAP_SIZE + nx) * 2 + level;
+      // Away from viaducts (almost every step) there is one level and the only rule is the diagonal corridor.
+      const flat = ct.elevatedDeck === undefined && nt.elevatedDeck === undefined;
+      if (flat && d >= 4 && ((ct.diagEdges ?? 0) & diagBit(DX[d], DY[d])) === 0 && ((nt.diagEdges ?? 0) & diagBit(-DX[d], -DY[d])) === 0) {
+        continue;
+      }
+      const base = (ny * MAP_SIZE + nx) * 2;
+      for (let level = 0; level < (flat ? 1 : 2); level++) {
+        const node = base + level;
         if (VISITED[node] === stamp) continue;
-        const nk = nodeKind(nt, level as RailLevel);
-        if (nk === null || !canStep(tiles, ct, ck, nt, nk) || !opts.passable(nx, ny)) continue;
+        if (!flat) {
+          const nk = nodeKind(nt, level as RailLevel);
+          if (nk === null || !canStep(tiles, ct, ck, nt, nk)) continue;
+        }
+        if (!opts.passable(nx, ny)) break;
         VISITED[node] = stamp;
         PARENT[node] = cur;
         DIST[node] = dist + 1;
@@ -265,9 +315,14 @@ export function findRailRoute(tiles: Tile[][], start: Coord, goal: Coord, opts: 
 }
 
 /** Every node a train can reach from `start`, in breadth-first order (a two-level tile can appear twice). */
-export function visitRailNetwork(tiles: Tile[][], start: Coord, opts: RailSearchOptions, visit: (v: RailVisit) => void): void {
-  walk(tiles, start, opts, (node, x, y, dist) => {
-    visit({ x, y, level: (node & 1) as RailLevel, dist });
+export function visitRailNetwork(
+  tiles: Tile[][],
+  start: Coord,
+  opts: RailSearchOptions,
+  visit: (x: number, y: number, dist: number) => void
+): void {
+  walk(tiles, start, opts, (_node, x, y, dist) => {
+    visit(x, y, dist);
     return false;
   });
 }

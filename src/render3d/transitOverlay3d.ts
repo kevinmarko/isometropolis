@@ -7,12 +7,12 @@
  * rebuilt only while shown and only when the lines change (or, throttled, when the map changes).
  */
 import * as THREE from 'three';
-import type { Tile, TransitLine } from '../types.ts';
+import { MAP_SIZE, type Tile, type TransitLine } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { terrainSurfaceHeightAt } from './terrainField.ts';
 import { sampleWorldHeight } from './dynamic/paths.ts';
-import { isRailMode, planLineRoute, transitLineColor } from './dynamic/transitService.ts';
+import { isRailMode, planLineRoute, railUnderDeckTiles, transitLineColor } from './dynamic/transitService.ts';
 import type { LayerHint } from './dynamic/types.ts';
 
 export const TRANSIT_OVERLAY_LIFT = 0.075;
@@ -126,6 +126,10 @@ export function buildTransitOverlayGeometry(
     }
     const layer: LayerHint | 'ground' =
       line.mode === 'ferry' ? 'water' : line.mode === 'metro' ? 'ground' : isRailMode(line.mode) ? 'rail' : 'surface';
+    // Where a rail line runs under a viaduct its ribbon stays on the ground with it
+    const under = railUnderDeckTiles(line.mode, tiles, pts);
+    const layerAt = (x: number, z: number): LayerHint | 'ground' =>
+      under?.has(Math.floor(z) * MAP_SIZE + Math.floor(x)) ? 'surface' : layer;
     const c = hexToRgb(transitLineColor(line));
     // Lines sharing a corridor sit side by side instead of on top of each other
     const lane = ((li % 3) - 1) * (TRANSIT_OVERLAY_WIDTH * 0.95);
@@ -168,7 +172,7 @@ export function buildTransitOverlayGeometry(
               heightAt(cx + nx * hw, cz + nz * hw, layer),
               heightAt(cx - nx * hw, cz - nz * hw, layer)
             )
-          : heightAt(cx, cz, layer);
+          : heightAt(cx, cz, layerAt(cx, cz));
       const y = baseRibbonY + TRANSIT_OVERLAY_LIFT;
       const alpha = 0.9;
       const L = vert(cx + nx * hw, y, cz + nz * hw, c, alpha);
@@ -182,7 +186,7 @@ export function buildTransitOverlayGeometry(
     for (const st of stopTiles) {
       const x = st.x + 0.5;
       const z = st.y + 0.5;
-      let baseStopY = heightAt(x, z, layer);
+      let baseStopY = heightAt(x, z, layerAt(x, z));
       if (layer === 'ground') {
         baseStopY = Math.max(
           baseStopY,
