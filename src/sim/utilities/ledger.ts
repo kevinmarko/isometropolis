@@ -94,6 +94,9 @@ export function buildUtilityLedger(ctx: WorldContext, civ: Civilization, inputs:
       : 0;
   // Generation estimate: 3 t per finished building tile (workstream C replaces with the real tick sum).
   L.waste.backlog = Math.round(L.waste.backlog);
+  // Workstream C computes generation once per world tick in civAi settleWaste (see waste.ts).
+  L.waste.generatedPerTick = civ.wasteGeneratedPerTick ?? 0;
+  L.power.fuelGoldPerTick += civ.wasteUpkeepGoldPerTick ?? 0;
   civ.utilityLedger = L;
   return L;
 }
