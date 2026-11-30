@@ -9,6 +9,8 @@ This guide follows one structure from the simulation to the screen. Read it befo
 5. **LOD:** mark fine detail with `detail()`, and add `farOnly()` substitutes where needed.
 6. **Tests and capture:** update the coverage counts, then check it visually.
 
+There is no 2D sprite to draw: the city is drawn only in 3D (`src/render3d`). The 2D canvas on top carries overlays (zoning pads, previews, labels) and the underground view, none of which is per building.
+
 File paths are under `src/` unless stated. Several sessions edit the building files at once, so keep your change to the family file you own plus the registry line.
 
 ---

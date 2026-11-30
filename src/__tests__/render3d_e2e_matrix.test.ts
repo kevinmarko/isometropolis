@@ -1036,7 +1036,7 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
     (dyn as unknown as { dispose?: () => void }).dispose?.();
   });
 
-  it('renderWorld distinguishes overlayOnly: true, overlayOnly: false, and viewLayer: "underground" across rotations & seasons, and gates drawUnitAgent in overlayOnly', () => {
+  it('renderWorld distinguishes the surface overlay layer from viewLayer: "underground" across rotations & seasons, and draws no 2D units on the surface', () => {
     const world = createIsolatedWorld();
     clearMap(world, 'grass', 1);
     placeStructureFixture(world, 25, 25, 'house');
@@ -1055,7 +1055,7 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
         cam.rotation = rot;
         world.season = season;
 
-        // Mode 1: overlayOnly: true
+        // Mode 1: surface overlay layer
         mock.reset();
         renderWorld(mock.ctx, world, cam, 1280, 720, {
           hoverTile: { x: 25, y: 25 },
@@ -1067,7 +1067,6 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
           overlay: 'zoning',
           timeSec: 4.0,
           gridMode: 'full',
-          overlayOnly: true,
           viewLayer: 'surface',
         });
         expect(mock.clearRectCalls).toContainEqual([0, 0, 1280, 720]);
@@ -1079,28 +1078,7 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
         expect(mock.nonFiniteArgs).toEqual([]);
         expect(mock.negativeRadii).toEqual([]);
 
-        // Mode 2: overlayOnly: false (classic 2D)
-        mock.reset();
-        renderWorld(mock.ctx, world, cam, 1280, 720, {
-          hoverTile: { x: 25, y: 25 },
-          selectedTile: null,
-          previewTiles: [],
-          previewCostFaith: 0,
-          previewLabel: '',
-          activeTool: 'inspect',
-          overlay: 'none',
-          timeSec: 4.0,
-          gridMode: 'off',
-          overlayOnly: false,
-          viewLayer: 'surface',
-        });
-        expect(mock.clearRectCalls.length).toBe(0);
-        expect(mock.linearGradCalls).toBeGreaterThanOrEqual(1);
-        expect(mock.fillRectCalls).toContainEqual([0, 0, 1280, 720]);
-        expect(mock.saveDepth).toBe(0);
-        expect(mock.nonFiniteArgs).toEqual([]);
-
-        // Mode 3: viewLayer: 'underground' (takes precedence even if overlayOnly: true)
+        // Mode 2: viewLayer: 'underground' (the full 2D cutaway)
         mock.reset();
         renderWorld(mock.ctx, world, cam, 1280, 720, {
           hoverTile: null,
@@ -1111,7 +1089,6 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
           activeTool: 'civ_subway',
           overlay: 'none',
           timeSec: 4.0,
-          overlayOnly: true,
           viewLayer: 'underground',
         });
         expect(mock.clearRectCalls.length).toBe(0);
@@ -1122,7 +1099,7 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
       }
     }
 
-    // Non-vacuous 2D suppression check on clean isolated fixture:
+    // 2D suppression check on clean isolated fixture:
     // 1 house + 1 road + 1 transitLine + gated vehicles/vessels ('train', 'bus', 'ferry')
     const unitWorld = createIsolatedWorld();
     clearMap(unitWorld, 'grass', 1);
@@ -1177,7 +1154,7 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
     cam.rotation = 0;
     centerCameraOnTile(cam, 25, 25);
 
-    // overlayOnly: true with UI overlays off -> sky, 2D terrain, house sprite, transitLine, and ALL gated units suppressed
+    // UI overlays off -> no sky, 2D terrain, house sprite, transitLine or units on the overlay layer
     mock.reset();
     renderWorld(mock.ctx, unitWorld, cam, 1280, 720, {
       hoverTile: null,
@@ -1190,7 +1167,6 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
       timeSec: 2.0,
       gridMode: 'off',
       showProblemBadges: false,
-      overlayOnly: true,
       viewLayer: 'surface',
     });
     expect(mock.clearRectCalls).toContainEqual([0, 0, 1280, 720]);
@@ -1201,29 +1177,6 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
     expect(mock.strokeCalls).toBeLessThanOrEqual(12);
     expect(mock.linearGradCalls).toBe(0);
 
-    // Exact same fixture with overlayOnly: false -> classic 2D renders sky + terrain + building + transit + units (> 500 draws)
-    mock.reset();
-    renderWorld(mock.ctx, unitWorld, cam, 1280, 720, {
-      hoverTile: null,
-      selectedTile: null,
-      previewTiles: [],
-      previewCostFaith: 0,
-      previewLabel: '',
-      activeTool: 'inspect',
-      overlay: 'none',
-      timeSec: 2.0,
-      gridMode: 'off',
-      showProblemBadges: false,
-      overlayOnly: false,
-      viewLayer: 'surface',
-    });
-    expect(mock.fillRectCalls.length).toBeGreaterThan(0);
-    expect(mock.fillCalls).toBeGreaterThan(100);
-    expect(mock.strokeCalls).toBeGreaterThan(100);
-    expect(mock.linearGradCalls).toBeGreaterThanOrEqual(1);
-    const total2dDraws =
-      mock.fillRectCalls.length + mock.fillCalls + mock.strokeCalls + mock.ellipseCalls + mock.arcCalls;
-    expect(total2dDraws).toBeGreaterThan(500);
   });
 
   it('FollowCamController tracks priority units, cycles targets, converges smoothly, and stops cleanly', () => {
@@ -1350,7 +1303,6 @@ describe('Tier 2 — Boundary, Corner & Invalid-Input Resilience', () => {
       activeTool: 'inspect',
       overlay: 'none',
       timeSec: 1,
-      overlayOnly: true,
     });
     expect(mock.nonFiniteArgs).toEqual([]);
     expect(Renderer3D.isSupported()).toBe(false);
@@ -1481,7 +1433,7 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
     expect(maxBatchEmis(cUnpow.batches)).toBe(0);
   });
 
-  it('overlayOnly + underground cutaway + FollowCam + Minimap coordinate cleanly', () => {
+  it('Overlay layer + underground cutaway + FollowCam + Minimap coordinate cleanly', () => {
     const showcase = createShowcaseMetropolis();
     const fc = new FollowCamController();
     fc.pickTarget(showcase);
@@ -1502,7 +1454,6 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
       activeTool: 'inspect',
       overlay: 'traffic',
       timeSec: 5.0,
-      overlayOnly: true,
       viewLayer: 'underground',
     });
     expect(mock.saveDepth).toBe(0);

@@ -5,7 +5,7 @@
 
 ## User decisions (approved)
 - **Option A**: build a real 3D renderer (Three.js, WebGL2) that matches the 4 reference images in `refs/` (`ref1_coastal_city.jpg`, `ref2_road_tiles.jpg`, `ref3_highways_bridges.jpg`, `ref4_night_station.jpg`).
-- **Keep the classic Canvas2D renderer** as a selectable fallback (`#btn-renderer-3d` / `Shift+G` / `localStorage['isometropolis_renderer']`).
+- ~~Keep the classic Canvas2D renderer as a selectable fallback~~ — **superseded**: the classic 2D city renderer and its toggle were removed; the city is 3D only, and without WebGL2 the page says so instead of drawing.
 - **Keep underground cutaway on the classic 2D renderer** (`\`, hiding `#city-canvas-3d` and rendering via `renderUndergroundView`).
 - **Seasons disabled (Summer-only lock)**: `Renderer3D` hard-codes `season = 'Summer'` (`src/render3d/renderer3d.ts`), and the 2D overlay skips seasonal motes while leaving simulation season state untouched.
 - **Reshape & center the showcase starting city** (`src/sim/showcaseCity.ts`, *New Simtropolis Bay*, shifted by `SHOWCASE_OFFSET = 32` inside the expanded `192×192` world, capital `{ x: 84, y: 94 }`) to mirror `ref1_coastal_city.jpg`: terraced cliffs top-left, a curved elevated highway sweeping down to a suspension bridge, a port on the right, and a brick downtown with a domed City Hall on the coast.
@@ -20,8 +20,8 @@
 - Final test suite: **14 test files, 514 tests passing** — including `render3d_core.test.ts`, `render3d_e2e_matrix.test.ts`, `render3d_tier5_adversarial.test.ts`, `snapshotV7Migration.test.ts`, plus the 10 existing simulation, expansion, road, and graphics suites (including `128×128 -> 192×192` save expansion).
 - `three@0.170.0` and `@types/three@0.170.0` are installed.
 - Map is 192×192 (12×12 = 144 chunks of 16×16 tiles, 36,864 total tiles). Tile struct: `src/types.ts` (`Tile`, `StructureType` with 74 values, `RoadStyle` with 10 values, `BridgeKind` with 6 values, `elevatedDeck`, `tunnelTube`, `multiTileOrigin`/`multiTileSize`). `isMultiTilePrimary`, `getMultiTileSize` are in `src/sim/constants.ts`.
-- Main loop: `src/main.ts` `tick()` calls `Renderer3D.render3D(...)` and `renderWorld(ctx, state, cam, vw, vh, interaction)` (`overlayOnly: true`) from `src/render/sprites.ts`.
-- Debug hooks: `window.__isoDebug` (`getState`, `cam`, `focusTile`, `setDayTime`, `setUnderground`, `setRenderer3D`, `setQuality3D`, `stats3D`, `r3d`, `shotMode`, `loadShowcase`).
+- Main loop: `src/main.ts` `tick()` calls `Renderer3D.render3D(...)` and `renderWorld(ctx, state, cam, vw, vh, interaction)` (the 2D overlay layer) from `src/render/sprites.ts`.
+- Debug hooks: `window.__isoDebug` (`getState`, `cam`, `focusTile`, `setDayTime`, `setUnderground`, `setRenderer3D` (now a no-op), `setQuality3D`, `stats3D`, `r3d`, `shotMode`, `loadShowcase`).
 
 ## Core architecture decision (IMPORTANT)
 **The 3D orthographic camera reproduces the existing 2:1 isometric projection pixel-for-pixel.** All existing input code therefore keeps working unchanged: `screenToTileElevated` picking, drag tools, minimap, follow-cam, and `cam {x,y,zoom,rotation}`. The 2D canvas stays layered **on top** as a transparent overlay for UI: hover, previews, ghosts, tooltips, overlay tints, labels and effects.

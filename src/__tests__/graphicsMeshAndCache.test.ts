@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MAP_SIZE, CameraState } from '../types.ts';
 import type { StyleEra } from '../render/styleEra.ts';
 import { WorldState } from '../sim/engine.ts';
-import { TerrainMeshCache, computeFaceShade } from '../render/terrainMesh.ts';
+import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { computeVisibleViewBounds, screenToTileElevated, tileToScreenElevated } from '../render/isoMath.ts';
-import { BuildingStampCache } from '../render/buildingCache.ts';
 import { computeLightingRig } from '../render/lighting.ts';
 import * as THREE from 'three';
 import { beforeAll } from 'vitest';
@@ -47,7 +46,7 @@ import {
 } from '../render3d/buildings/kit.ts';
 
 describe('Milestone 2 — SC3K Graphics Mesh, Picking, Caches & Lighting', () => {
-  it('TerrainMeshCache flattens building pads, computes shoreDist BFS, and bounds face shade', () => {
+  it('TerrainMeshCache flattens building pads and computes shoreDist BFS', () => {
     const world = new WorldState();
     const padX = 40;
     const padY = 40;
@@ -81,9 +80,6 @@ describe('Milestone 2 — SC3K Graphics Mesh, Picking, Caches & Lighting', () =>
       expect(c.hS).toBe(2);
       expect(c.hW).toBe(2);
     }
-
-    expect(computeFaceShade(1, 0)).toBeGreaterThanOrEqual(0.78);
-    expect(computeFaceShade(-1, -1)).toBeLessThanOrEqual(1.16);
   });
 
   it('screenToTileElevated accurately picks sloped tiles across all 4 rotations', () => {
@@ -114,12 +110,6 @@ describe('Milestone 2 — SC3K Graphics Mesh, Picking, Caches & Lighting', () =>
     expect(b.maxRy).toBeLessThan(MAP_SIZE);
     expect(b.maxRx).toBeGreaterThanOrEqual(b.minRx);
     expect(b.maxRy).toBeGreaterThanOrEqual(b.minRy);
-  });
-
-  it('BuildingStampCache starts empty after a season begin', () => {
-    const bCache = new BuildingStampCache();
-    bCache.beginFrame('Spring');
-    expect(bCache.size).toBe(0);
   });
 
   it('computeLightingRig emits coherent palettes for Daylight, Golden Hour, Twilight, Night & Winter', () => {

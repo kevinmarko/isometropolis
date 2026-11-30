@@ -935,7 +935,7 @@ describe('M8 3D Core — Summer-Only Lock & Static Port Contract', () => {
     expect(Renderer3D.isSupported()).toBe(false);
   });
 
-  it('Renderer3D locks season to Summer and renderWorld overlayOnly suppresses Winter motes', async () => {
+  it('Renderer3D locks season to Summer and renderWorld draws no Winter motes', async () => {
     const fsMod = (await import('node:fs' as string)) as {
       readFileSync(filePath: string, encoding: string): string;
     };
@@ -943,7 +943,7 @@ describe('M8 3D Core — Summer-Only Lock & Static Port Contract', () => {
     const rendererSrc = fsMod.readFileSync(`${repoRoot}src/render3d/renderer3d.ts`, 'utf8');
     expect(rendererSrc).toMatch(/const\s+season:\s*Season\s*=\s*['"]Summer['"]/);
 
-    // Check renderWorld suppresses seasonal motes under Winter when overlayOnly: true
+    // renderWorld (the 2D overlay layer) draws no seasonal motes under Winter
     const world = createIsolatedWorld();
     clearFlatGrass(world, 1);
     world.units = [];
@@ -1004,7 +1004,7 @@ describe('M8 3D Core — Summer-Only Lock & Static Port Contract', () => {
     const cam: CameraState = { x: 0, y: 0, zoom: 1, rotation: 0 };
     centerCameraOnTile(cam, 64, 64);
 
-    world.season = 'Summer';
+    // Winter: the overlay layer draws no seasonal motes (snow) over the 3D view
     renderWorld(stubCtx, world, cam, 1280, 720, {
       hoverTile: null,
       selectedTile: null,
@@ -1016,45 +1016,6 @@ describe('M8 3D Core — Summer-Only Lock & Static Port Contract', () => {
       timeSec: 3.0,
       gridMode: 'off',
       showProblemBadges: false,
-      overlayOnly: false,
-    });
-    const arcsSummer = arcCalls;
-
-    arcCalls = 0;
-    fillRectCount = 0;
-    world.season = 'Winter';
-    renderWorld(stubCtx, world, cam, 1280, 720, {
-      hoverTile: null,
-      selectedTile: null,
-      previewTiles: [],
-      previewCostFaith: 0,
-      previewLabel: '',
-      activeTool: 'inspect',
-      overlay: 'none',
-      timeSec: 3.0,
-      gridMode: 'off',
-      showProblemBadges: false,
-      overlayOnly: false,
-    });
-    const arcsWinter = arcCalls;
-    const rectsWinter = fillRectCount;
-    expect(arcsWinter).toBeGreaterThan(arcsSummer);
-    expect(rectsWinter).toBeGreaterThan(0);
-
-    arcCalls = 0;
-    fillRectCount = 0;
-    renderWorld(stubCtx, world, cam, 1280, 720, {
-      hoverTile: null,
-      selectedTile: null,
-      previewTiles: [],
-      previewCostFaith: 0,
-      previewLabel: '',
-      activeTool: 'inspect',
-      overlay: 'none',
-      timeSec: 3.0,
-      gridMode: 'off',
-      showProblemBadges: false,
-      overlayOnly: true,
     });
     expect(arcCalls).toBe(0);
     expect(fillRectCount).toBe(0);

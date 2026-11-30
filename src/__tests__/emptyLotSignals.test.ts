@@ -59,7 +59,7 @@ describe('3D empty lot pad signals', () => {
     renderWorld(m.ctx, world, cam, 1440, 900, {
       hoverTile: null, selectedTile: null, previewTiles: [], previewCostFaith: 0, previewLabel: '',
       activeTool: 'raise_land', overlay: 'none', timeSec: 2, gridMode: 'off', showProblemBadges: false,
-      overlayOnly: true, viewLayer: 'surface',
+      viewLayer: 'surface',
     });
     expect(m.arcs, 'three density pips').toBe(3);
     expect(m.strokeStyles).toContain('#f97316');
@@ -70,7 +70,7 @@ describe('3D empty lot pad signals', () => {
     renderWorld(m2.ctx, world, cam, 1440, 900, {
       hoverTile: null, selectedTile: null, previewTiles: [], previewCostFaith: 0, previewLabel: '',
       activeTool: 'raise_land', overlay: 'none', timeSec: 2, gridMode: 'off', showProblemBadges: false,
-      overlayOnly: true, viewLayer: 'surface',
+      viewLayer: 'surface',
     });
     expect(m2.arcs).toBe(3);
     expect(m2.strokeStyles).not.toContain('#f97316');

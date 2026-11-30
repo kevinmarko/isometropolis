@@ -1313,6 +1313,23 @@ input[type='checkbox'][switch]:focus-visible {
   display: none;
 }
 
+/* Shown instead of the city when the browser has no WebGL2 (main.ts showWebGLUnavailable) */
+.webgl-unavailable {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  background: #070d1a;
+  color: #f1f5f9;
+  font-size: 1.05rem;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
+
 #city-canvas {
   position: relative;
   z-index: 1;

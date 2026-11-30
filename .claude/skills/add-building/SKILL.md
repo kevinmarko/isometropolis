@@ -1,6 +1,6 @@
 ---
 name: add-building
-description: Add a new building type to Isometropolis, or a new look for an existing one, so it is fully playable - placeable from the toolbar, grown by zoning or the AI where it fits, drawn in 2D and 3D, saved and loaded, and tested. Use whenever the user asks to add, create, redesign or vary a building, shop, landmark, civic structure or other placeable structure, even if they only describe the look.
+description: Add a new building type to Isometropolis, or a new look for an existing one, so it is fully playable - placeable from the toolbar, grown by zoning or the AI where it fits, drawn in 3D, saved and loaded, and tested. Use whenever the user asks to add, create, redesign or vary a building, shop, landmark, civic structure or other placeable structure, even if they only describe the look.
 ---
 
 # Add a building
@@ -26,7 +26,6 @@ Add the new type next to the sibling in each list where it belongs. Typical hits
 | Growth | zoning tier lists and AI picks in `src/sim/civAi.ts` | it appears on its own in cities |
 | Economy | `src/sim/citySystems.ts` (jobs, demand), `supplyChain.ts`, `neighborhoods.ts`, shopper sets in `src/sim/units.ts` / `src/render/routeQuery.ts` | it behaves like its kind |
 | Damage | `src/sim/disasters.ts` lists | fires and floods can hit it |
-| 2D | `src/render/sprites.ts` | the flat renderer draws it |
 | 3D lists | `src/render3d/terrain3d.ts`, `renderer3d.ts` sets the sibling is in | lots, lights, ground treatment |
 | HUD | `src/ui/hud.ts` checks like `isShop` | inspector shows the right panel |
 
@@ -46,7 +45,7 @@ Several sessions edit building files at once: keep 3D edits to your family file 
 
 ## 4. Look at it
 
-Use the `playtest` skill: place it with its tool, view it in 3D at day and night from two rotations and in 2D. Then land it with `land-change`.
+Use the `playtest` skill: place it with its tool, view it in 3D at day and night from two rotations. Then land it with `land-change`.
 
 ## Summary for the user
 
