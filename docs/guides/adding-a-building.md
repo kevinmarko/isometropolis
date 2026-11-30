@@ -163,13 +163,27 @@ Buildings have a near and a far LOD packed into the **same** chunk meshes; the f
 
 `windowRows`, `roofClutter` and `windowedBlock` already split themselves, so using the helpers gets you most of the LOD for free. Check the triangle saving with the `wide` capture below (compare `stats3D`), and A/B it with `window.__bldgLod = false` in the browser console.
 
+## 5b. No shared face planes (z-fighting)
+
+Two different-coloured faces on the same plane flicker in the game. The tests catch it: T5-01 (whole showcase plus
+every type) and T5-25 (strict, across themes, eras and rotations) in `render3d_tier5_adversarial.test.ts`, and the
+`findCoplanarOverlaps` helper in `src/__tests__/helpers/render3dProbe.ts` for your own test.
+
+- Stack layers at distinct heights. `pad()` has a minimum height of 0.006, so a decal "on" a pad at 0.006 collides
+  with it; keep a millimetre or two between layers.
+- Don't let a prop's side sit exactly on a wall or parapet plane: leave a small gap or overlap it clearly.
+- **Anything built on top of a roof must cut the roof clutter it covers.** `roofClutter` fills the whole roof, so a
+  tower, penthouse or crown added afterwards lands on top of items. `windowedBlock` and `chamferedBlock` call
+  `cullBuriedClutter` for this; a new block helper that can stand on a roof must call it too. Otherwise give the
+  roof call a `reserve` rect or use a smaller roof rect.
+
 ## 6. Tests and visual check
 
 1. **Coverage counts.** Adding a `StructureType` changes the totals asserted in several tests. Search and update them deliberately, and don't loosen them:
    ```bash
-   grep -rn "74\b\|61 build" src/__tests__
+   grep -rn "enforces exact [0-9]* StructureType\|all [0-9]* buildings\|builderKeys.length" src/__tests__
    ```
-   `render3d_e2e_matrix.test.ts` ("enforces exact 74 StructureType values") and the "all 61 buildings" dark-lot test are the main ones.
+   The main ones are `render3d_e2e_matrix.test.ts` ("enforces exact N StructureType values"), the dark-lot test in `graphicsMeshAndCache.test.ts` ("all N buildings") and its `builderKeys.length` count. The numbers grow with every new type, so search rather than trusting a number written here.
 2. **Fast loop while iterating** (about 12 s):
    ```bash
    npm run test:fast

@@ -42,11 +42,14 @@ Several sessions edit building files at once: keep 3D edits to your family file 
 
 - Coverage tests hard-code type counts (`render3d_e2e_matrix.test.ts`, `graphicsMeshAndCache.test.ts`); bump them.
 - Add a small `src/__tests__/<name>.test.ts`: definition (era, zone category, cost), and that the builder emits geometry for a few eras.
+- The z-fighting guards (T5-01, T5-25 in `render3d_tier5_adversarial.test.ts`) must stay green; see "No shared face planes" in the guide, especially for anything built on a roof.
 - Run the touched tests and the sibling's sim tests with `npx vitest run --maxWorkers=1 <files>`, then `npx tsc --noEmit`.
 
 ## 4. Look at it
 
 Use the `playtest` skill: place it with its tool, view it in 3D at day and night from two rotations and in 2D. Then land it with `land-change`.
+
+In a Claude cloud session (claude.ai/code) there is no preview browser and `playtest` / `land-change` don't apply: capture with the `art-review` skill (`node tools/artReview.mjs --shots ... --base <commit>`, production builds in headless Chromium), and finish with a draft PR instead of merging.
 
 ## Summary for the user
 
