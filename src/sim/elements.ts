@@ -1,5 +1,6 @@
 import { ERA_DEFS, STRUCTURE_DEFS, isMegaWonder } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { isViaductOverhead } from './elRailPlacement.ts';
 import { stepCascadingDisastersTick } from './disasters.ts';
 import { markUnitHazardKilled } from './warfare.ts';
 import {
@@ -507,7 +508,9 @@ export function castDivinePower(
       Infinity
     );
     let foundedOutpost = false;
+    const underViaduct = isViaductOverhead(t, ctx.tiles); // the settlers still come, but no Town Hall fits under it
     if (
+      !underViaduct &&
       t.structure === 'none' &&
       t.elevation < 3 &&
       t.terrain !== 'lava' &&
@@ -563,7 +566,9 @@ export function castDivinePower(
     pushMiracleHighlight(ctx, 'spark_settlers', center.x + 0.5, center.y + 0.5, 1.8, chosenCiv.color, 1.6);
     const msg = foundedOutpost
       ? `3 settlers founded a new ${chosenCiv.name} Outpost and Trade hub!`
-      : `3 eager settlers answered the call for ${chosenCiv.name}!`;
+      : underViaduct
+        ? `3 eager settlers answered the call for ${chosenCiv.name}. No Town Hall fits under an Elevated Rail viaduct.`
+        : `3 eager settlers answered the call for ${chosenCiv.name}!`;
     ctx.addChronicle(msg, 'good', center);
     return { triggered: true, sound: 'blessing', message: msg };
   }

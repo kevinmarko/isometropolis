@@ -103,6 +103,7 @@ import {
   ZoneCategory,
   ZoneDensity,
 } from '../types.ts';
+import { isViaductOverhead } from './elRailPlacement.ts';
 
 function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
@@ -1160,7 +1161,7 @@ function processZonesForCiv(
         orthoBldgs * 6;
 
       if (t.structure === 'none' || t.structure === 'ruins') {
-        if (!blockConnected) continue;
+        if (!blockConnected || isViaductOverhead(t, ctx.tiles)) continue;
         if (zoneDemand >= 5) {
           emptyCandidates.push({
             tile: t,
@@ -1241,6 +1242,7 @@ function processZonesForCiv(
             cell.zoneDensity !== t.zoneDensity ||
             cell.elevation !== t.elevation ||
             (cell.structure !== 'none' && cell.structure !== 'ruins') ||
+            isViaductOverhead(cell, ctx.tiles) ||
             isMultiTile(cell) ||
             cell.onFire > 0 ||
             cell.plagueTimer > 0
@@ -1417,6 +1419,7 @@ function processZonesForCiv(
               cell.zoneDensity !== t.zoneDensity ||
               cell.elevation !== t.elevation ||
               !canRedevelopTile(ctx, cell) ||
+              isViaductOverhead(cell, ctx.tiles) ||
               cell.onFire > 0 ||
               cell.plagueTimer > 0
             ) {

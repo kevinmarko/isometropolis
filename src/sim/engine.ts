@@ -292,8 +292,8 @@ import {
   TRANSIT_SCHEDULE_ORDER,
 } from './transitEconomics.ts';
 import { GRID_PRIORITY_DEFS, isValidGridPriorityMode } from './gridCrises.ts';
-import { isElRailRaisedEnd, touchesElRail } from './elRailRamps.ts';
-import { planElRailDrag } from './elRailPlacement.ts';
+import { isElRailRaisedEnd, isElRailRamp, touchesElRail } from './elRailRamps.ts';
+import { VIADUCT_BLOCK_REASON, isViaductOverhead, planElRailDrag, viaductBlocks } from './elRailPlacement.ts';
 import {
   ActiveScenarioState,
   AdvisorPetition,
@@ -2242,6 +2242,8 @@ export class WorldState implements WorldContext {
       if (!t) return false;
       if (t.structure !== 'none') {
         if (t.ownerCivId !== null && t.ownerCivId !== chosenId) return false;
+        // Only the viaduct comes down on this click, so even the last Town Hall under one may be clicked
+        if (isViaductOverhead(t, this.tiles)) return true;
         if (t.structure === 'town_hall' && t.ownerCivId === chosenId) {
           // Counted fresh each time: a drag that clears one hall must not then clear the last.
           let ownHalls = 0;
@@ -3453,7 +3455,13 @@ export class WorldState implements WorldContext {
     if (t.terrain === 'lava' || t.elevation <= 0 || t.elevation > 3) return false;
     const chosen = this.getChosenCiv();
     if (t.ownerCivId !== null && t.ownerCivId !== chosen.id && t.structure !== 'none') return false;
-    if (t.structure === 'none' && t.elevatedDeck?.kind === 'el_rail') return false; // growth would pierce the viaduct
+    // Growth would pierce a viaduct: no zoning bare ground, ruins or an old aqueduct underneath one
+    if (
+      (t.structure === 'none' || t.structure === 'ruins' || t.structure === 'aqueduct') &&
+      isViaductOverhead(t, this.tiles)
+    ) {
+      return false;
+    }
     if (t.structure === 'none' || t.structure === 'ruins') return true;
     if (t.structure === 'aqueduct' && isWaterPipeEra(chosen.era)) return true;
     if (!ZONE_REDEVELOPABLE_STRUCTURES.has(t.structure)) return false;
@@ -3643,8 +3651,18 @@ export class WorldState implements WorldContext {
     if (tool === 'smite_clear') {
       // Preview and apply share one predicate, so the count is exactly what a click will clear. Apply costs no Faith.
       const isClearable = this.makeSmiteClearPredicate(this.getChosenCiv().id);
-      const clearable = coords.filter((c) => isClearable(this.tiles[c.y]?.[c.x])).length;
-      return emptyDetails(clearable > 0 ? `${clearable} tiles · Free` : 'Nothing to clear', 0, clearable);
+      const hits = coords.map((c) => this.tiles[c.y]?.[c.x]).filter((t) => isClearable(t));
+      const clearable = hits.length;
+      const viaductOnly = hits.every((t) => t!.structure !== 'none' && isViaductOverhead(t, this.tiles));
+      const label =
+        clearable === 0
+          ? 'Nothing to clear'
+          : !viaductOnly
+            ? `${clearable} tiles · Free`
+            : clearable === 1
+              ? 'Viaduct only · Free'
+              : `${clearable} viaduct tiles only · Free`;
+      return emptyDetails(label, 0, clearable);
     }
 
     if (tool === 'civ_muster') {
@@ -3750,7 +3768,9 @@ export class WorldState implements WorldContext {
         label:
           zoneable > 0
             ? `${zoneable} lot(s) · Tier ${roman} (Free)`
-            : 'Blocked / Unchanged',
+            : this.allUnderViaduct(coords)
+              ? VIADUCT_BLOCK_REASON
+              : 'Blocked / Unchanged',
       };
     }
 
@@ -3911,7 +3931,11 @@ export class WorldState implements WorldContext {
         housingDelta: 0,
         jobsDelta: 0,
         validTiles: ok ? sz * sz : 0,
-        label: ok ? `${sz}×${sz} Interchange (R rotates)` : `Need flat ${sz}×${sz} site`,
+        label: ok
+          ? `${sz}×${sz} Interchange (R rotates)`
+          : this.eraAllows('highway_interchange') && this.footprintUnderViaduct(rect.ox, rect.oy, sz, sz)
+            ? VIADUCT_BLOCK_REASON
+            : `Need flat ${sz}×${sz} site`,
       };
     }
 
@@ -3965,7 +3989,9 @@ export class WorldState implements WorldContext {
       if (!valid) {
         const dispW = isMultiTile2x2(st) ? Math.max(2, mw) : mw;
         const dispH = isMultiTile2x2(st) ? Math.max(2, mh) : mh;
-        let reasonLabel = `Need flat ${dispW}×${dispH} dry site`;
+        // Same order of reasons as apply: age and wonder gates first, then a viaduct, then the site itself
+        const viaduct = this.eraAllows(st) && this.footprintUnderViaduct(ox, oy, dispW, dispH);
+        let reasonLabel = viaduct ? VIADUCT_BLOCK_REASON : `Need flat ${dispW}×${dispH} dry site`;
         if (isMegaWonder(st)) {
           const mwGate = getMegaWonderUnlockStatus(
             this,
@@ -3975,11 +4001,11 @@ export class WorldState implements WorldContext {
           );
           if (!mwGate.unlocked) {
             reasonLabel = mwGate.reason;
-          } else if (MEGA_WONDER_DEFS[st].coastal) {
+          } else if (MEGA_WONDER_DEFS[st].coastal && !viaduct) {
             reasonLabel = `Need coastal ${mw}×${mh} site`;
           }
-        } else if (st === 'cargo_seaport') {
-          reasonLabel = !this.infiniteMana && chosen.era < STRUCTURE_DEFS[st].minEra
+        } else if (st === 'cargo_seaport' && !viaduct) {
+          reasonLabel = !this.eraAllows(st)
             ? `Requires ${ERA_DEFS[STRUCTURE_DEFS[st].minEra].name}`
             : `Need coastal ${mw}×${mh} site`;
         }
@@ -4041,13 +4067,17 @@ export class WorldState implements WorldContext {
     let widenCount = 0;
     let convertCount = 0;
     let sidewalkSubwayCount = 0;
+    let underViaduct = false;
     const styleDef = ROAD_STYLE_DEFS[this.activeRoadStyle];
 
     for (const c of coords) {
       const t = this.tiles[c.y]?.[c.x];
       if (!t) continue;
       const st = this.resolveDecreeStructure(tool, t);
-      if (!this.canPlaceDecreeAt(t, st)) continue;
+      if (!this.canPlaceDecreeAt(t, st)) {
+        underViaduct ||= this.viaductInTheWay(t, st);
+        continue;
+      }
       valid++;
 
       if (st === 'metro_station' && (t.structure === 'road' || t.structure === 'pedestrian_street')) {
@@ -4167,7 +4197,9 @@ export class WorldState implements WorldContext {
                       : `${valid} blueprint(s)`
         : blockedEra
           ? `Requires ${ERA_DEFS[styleDef.minEra].name}`
-          : 'Blocked';
+          : underViaduct && this.eraAllows(sampleSt)
+            ? VIADUCT_BLOCK_REASON
+            : 'Blocked';
 
     return {
       totalFaith: this.infiniteMana ? 0 : def.faithCost,
@@ -4339,7 +4371,8 @@ export class WorldState implements WorldContext {
         if (
           cell.terrain === 'lava' ||
           cell.elevation !== base.elevation ||
-          !this.canOverwriteCellWithDecree(cell, chosen.id)
+          !this.canOverwriteCellWithDecree(cell, chosen.id) ||
+          isViaductOverhead(cell, this.tiles) // every multi-tile footprint is a building: none fits underneath
         ) {
           return false;
         }
@@ -4379,8 +4412,41 @@ export class WorldState implements WorldContext {
     return this.activeRoadStyle === 'highway' ? Math.min(3, ROAD_STYLE_DEFS.highway.defaultLevel) : 3;
   }
 
+  /** True when the chosen civ's age (or Inf. Mana) allows `st`. */
+  private eraAllows(st: StructureType): boolean {
+    return this.infiniteMana || (STRUCTURE_DEFS[st]?.minEra ?? 1) <= this.getChosenCiv().era;
+  }
+
+  /** True when any tile of the footprint has an Elevated Rail viaduct over it. */
+  private footprintUnderViaduct(ox: number, oy: number, mw: number, mh: number): boolean {
+    for (let dy = 0; dy < mh; dy++) {
+      for (let dx = 0; dx < mw; dx++) {
+        if (isViaductOverhead(this.tiles[oy + dy]?.[ox + dx], this.tiles)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** True when a viaduct stands in the way of putting `st` on `t` (anywhere on the footprint of a 2x2 building). */
+  private viaductInTheWay(t: Tile, st: StructureType): boolean {
+    if (st === 'none') return false;
+    return viaductBlocks(t, st, this.tiles) || (isMultiTile2x2(st) && this.footprintUnderViaduct(t.x, t.y, 2, 2));
+  }
+
+  /** True when every tile is bare ground under a viaduct, where nothing can be zoned (see canZoneTile). */
+  private allUnderViaduct(coords: Coord[]): boolean {
+    return (
+      coords.length > 0 &&
+      coords.every((c) => {
+        const t = this.tiles[c.y]?.[c.x];
+        return Boolean(t && t.structure === 'none' && isViaductOverhead(t, this.tiles));
+      })
+    );
+  }
+
   private canPlaceDecreeAt(t: Tile, st: StructureType): boolean {
     if (st === 'none' || t.terrain === 'lava') return false;
+    if (this.viaductInTheWay(t, st)) return false;
     const chosen = this.getChosenCiv();
     // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges!
     if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track') return false;
@@ -5290,7 +5356,8 @@ export class WorldState implements WorldContext {
         // Mountain tiles outside an approved bore are surface mountain roads. Only a bore (two portals, tunnelTube)
         // is a tunnel: a lone isTunnel tile has no mouth and the renderer draws nothing for it.
         const isMountain = t.elevation >= 3;
-        if (!isMountain && preservedElevatedDeck && !t.elevatedDeck) {
+        // A viaduct climbs over hills of any height, so it also survives a mountain road relaid beneath it
+        if (preservedElevatedDeck && !t.elevatedDeck && (!isMountain || preservedElevatedDeck.kind === 'el_rail')) {
           t.elevatedDeck = preservedElevatedDeck;
         }
         t.waterPipe = preservedPipe || undefined;
@@ -5433,9 +5500,20 @@ export class WorldState implements WorldContext {
       const isClearable = this.makeSmiteClearPredicate(chosen.id);
       const tunnelHits: Array<{ x: number; y: number; groupId: number }> = [];
       const landfillClears: LandfillFootprint[] = [];
+      const viaductsRemoved: Tile[] = [];
       for (const c of coords) {
         const t = this.tiles[c.y]?.[c.x];
         if (!t || !isClearable(t)) continue;
+        // A viaduct over a street, track, canal or other ground work is its own click: it comes down and everything
+        // under it (pipe and tunnel included) stays. A ramp the game laid over ground track is not the viaduct: it
+        // goes with the track below.
+        if (t.structure !== 'none' && isViaductOverhead(t, this.tiles)) {
+          t.elevatedDeck = undefined;
+          this.markTileDirty(c.x, c.y);
+          viaductsRemoved.push(t);
+          cleared++;
+          continue;
+        }
         if (t.tunnelTube) tunnelHits.push({ x: c.x, y: c.y, groupId: t.tunnelTube.groupId });
         const deck = t.elevatedDeck;
         const carriesPipe = t.structure === 'bridge' || t.structure === 'drawbridge';
@@ -5504,7 +5582,14 @@ export class WorldState implements WorldContext {
         evaluateCitySystems(this);
         this.recalculatePopAndCap();
         this.rebuildTradeRoutes();
-        return { appliedCount: cleared, faithSpent: 0, sound: 'bulldoze' };
+        const outcome: ToolApplyOutcome = { appliedCount: cleared, faithSpent: 0, sound: 'bulldoze' };
+        // The ramp fix-up may have just sloped the shortened line down onto the track that was under it: say so,
+        // or the deck still standing on that tile reads as a click that did nothing.
+        const ramped = viaductsRemoved.find((t) => isElRailRamp(t));
+        if (ramped) {
+          outcome.reason = `Elevated Rail viaduct removed at (${ramped.x}, ${ramped.y}). The line now ramps down onto the track there; demolish again to remove the track.`;
+        }
+        return outcome;
       }
       return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Nothing clearable selected.' };
     }
@@ -5645,7 +5730,9 @@ export class WorldState implements WorldContext {
         appliedCount: 0,
         faithSpent: 0,
         sound: 'click',
-        reason: 'Select buildable dry land (avoiding mountains, water & roads/civic monuments).',
+        reason: this.allUnderViaduct(coords)
+          ? `${VIADUCT_BLOCK_REASON}.`
+          : 'Select buildable dry land (avoiding mountains, water & roads/civic monuments).',
       };
     }
 
@@ -6263,9 +6350,11 @@ export class WorldState implements WorldContext {
             appliedCount: 0,
             faithSpent: 0,
             sound: 'click',
-            reason: needsCoast
-              ? `${stDef.label} requires a coastal ${dispW}×${dispH} site bordering navigable water (${ox}, ${oy}).`
-              : `${stDef.label} requires a flat ${dispW}×${dispH} buildable site (${ox}, ${oy}).`,
+            reason: this.footprintUnderViaduct(ox, oy, dispW, dispH)
+              ? `${VIADUCT_BLOCK_REASON} at (${ox}, ${oy}).`
+              : needsCoast
+                ? `${stDef.label} requires a coastal ${dispW}×${dispH} site bordering navigable water (${ox}, ${oy}).`
+                : `${stDef.label} requires a flat ${dispW}×${dispH} buildable site (${ox}, ${oy}).`,
           };
         }
         const faithNeed = this.infiniteMana ? 0 : Math.round(def.faithCost * (1 - affinityDiscount));
@@ -6514,9 +6603,14 @@ export class WorldState implements WorldContext {
           if (!isBridge && !keptTube) {
             t.hasSubwayStation = preservedSubwayStation;
             if (preservedSubwayStation) t.subwayTunnel = true;
-            if (preservedElevatedDeck && !t.elevatedDeck) {
-              t.elevatedDeck = preservedElevatedDeck;
-            }
+          }
+          // A viaduct stays over whatever is relaid beneath it; a highway deck only over a plain surface road
+          if (
+            preservedElevatedDeck &&
+            !t.elevatedDeck &&
+            (preservedElevatedDeck.kind === 'el_rail' || (!isBridge && !keptTube))
+          ) {
+            t.elevatedDeck = preservedElevatedDeck;
           }
           if (isBridge) {
             if (activeBridgeGroupId === null) {
@@ -6652,7 +6746,9 @@ export class WorldState implements WorldContext {
         if (
           preservedElevatedDeck &&
           !t.elevatedDeck &&
-          (st === 'rail_track' ||
+          // Only low works get this far under a viaduct (canPlaceDecreeAt), so a viaduct always stays
+          (preservedElevatedDeck.kind === 'el_rail' ||
+            st === 'rail_track' ||
             st === 'pedestrian_street' ||
             st === 'canal' ||
             st === 'roundabout' ||
@@ -6821,6 +6917,10 @@ export class WorldState implements WorldContext {
           : (STRUCTURE_DEFS[sampleSt]?.minEra ?? 1)
       ) as keyof typeof ERA_DEFS;
       const unlockLabel = tool === 'civ_road' ? roadStyleDef.label : STRUCTURE_DEFS[sampleSt].label;
+      const viaductAt = coords.find((c) => {
+        const t = this.tiles[c.y]?.[c.x];
+        return Boolean(t && this.viaductInTheWay(t, this.resolveDecreeStructure(tool, t)));
+      });
       return {
         appliedCount: 0,
         faithSpent: 0,
@@ -6828,19 +6928,21 @@ export class WorldState implements WorldContext {
         reason:
           !this.infiniteMana && chosen.era < minEra
             ? `Reach ${ERA_DEFS[minEra].name} (or enable Inf. Mana) for ${unlockLabel}.`
-            : tool === 'civ_quay'
-              ? 'Waterfront Quay must be placed on flat coastal land (elevation 1) bordering water.'
-              : tool === 'civ_ferry_terminal'
-                ? 'Ferry Terminal requires flat coastal land (elevation 1) bordering navigable water or a canal.'
-                : tool === 'civ_canal'
-                  ? 'Navigable Canals must be excavated through flat dry land (elevation 1–2).'
-                  : tool === 'civ_drawbridge'
-                    ? 'Lifting Drawbridge must span a Canal, open water, or an existing Bridge.'
-                    : tool === 'civ_sea_fort'
-                      ? 'Sea Fort requires coastal water (within 2 tiles of shore) or flat shoreline land.'
-                      : tool === 'civ_outpost'
-                        ? 'Outpost requires unclaimed dry land at least 8 tiles from existing Town Halls.'
-                        : 'Must build on dry, unclaimed or Chosen Civ land.',
+            : viaductAt
+              ? `${VIADUCT_BLOCK_REASON} at (${viaductAt.x}, ${viaductAt.y}).`
+              : tool === 'civ_quay'
+                ? 'Waterfront Quay must be placed on flat coastal land (elevation 1) bordering water.'
+                : tool === 'civ_ferry_terminal'
+                  ? 'Ferry Terminal requires flat coastal land (elevation 1) bordering navigable water or a canal.'
+                  : tool === 'civ_canal'
+                    ? 'Navigable Canals must be excavated through flat dry land (elevation 1–2).'
+                    : tool === 'civ_drawbridge'
+                      ? 'Lifting Drawbridge must span a Canal, open water, or an existing Bridge.'
+                      : tool === 'civ_sea_fort'
+                        ? 'Sea Fort requires coastal water (within 2 tiles of shore) or flat shoreline land.'
+                        : tool === 'civ_outpost'
+                          ? 'Outpost requires unclaimed dry land at least 8 tiles from existing Town Halls.'
+                          : 'Must build on dry, unclaimed or Chosen Civ land.',
       };
     }
 

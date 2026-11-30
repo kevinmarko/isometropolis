@@ -2,6 +2,7 @@ import { ERA_DEFS, MAX_ERA, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
 import { CONGESTED_TRAFFIC_LOAD, SEVERE_TRAFFIC_LOAD } from './trafficThresholds.ts';
 import { MEGA_WONDER_DEFS, type MegaWonderId } from './pantheon.ts';
 import type { EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
+import { isViaductOverhead } from './elRailPlacement.ts';
 
 export type SmartCategoryId = 'inspect' | 'zones' | 'roads' | 'transit' | 'utilities' | 'civic' | 'miracles';
 
@@ -444,6 +445,15 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
       tool: 'civ_road',
       label: '🕳️ Bore Mountain Tunnel',
       reason: 'Smart Corridor bores a mountain tunnel directly through steep peaks.',
+    };
+  }
+
+  // Bare ground under an Elevated Rail viaduct takes only low works: never suggest a building or a zone there
+  if (tile.structure === 'none' && isViaductOverhead(tile)) {
+    return {
+      tool: 'civ_road',
+      label: '🛤️ Run Street Underneath',
+      reason: 'An Elevated Rail viaduct runs overhead: streets, track and canals fit under it, buildings do not.',
     };
   }
 

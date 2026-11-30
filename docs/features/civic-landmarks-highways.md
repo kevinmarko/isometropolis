@@ -7,7 +7,7 @@ Requested as "add more civic buildings, landmarks, and highways to the gameplay"
 
 Highways were already in the game before this round:
 
-- **Tools.** The Roads & Highways flyout has El-Hwy 2×, Hwy Ramp, T-Interchange 3×3 and Cloverleaf 4×4 (Age III–IV), plus the "Highway" and "El-Hwy" road styles.
+- **Tools.** The Roads & Highways flyout has El-Hwy 2×, Hwy Ramp, T-Interchange 3×3 (all Age II+) and Cloverleaf 4×4 (Age III), plus the "Highway" and "El-Hwy" road styles (Age II+).
 - **Traffic.** `trafficSolver.ts` routes cars onto highway decks, gives them a capacity of 75 against 32 for a street, and records a `highway` commute mode.
 - **AI.** AI civs upgrade their busiest Age III+ arterials to surface expressways.
 
