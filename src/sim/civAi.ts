@@ -3438,8 +3438,8 @@ export function computeCityAttractiveness(
       headline: `${sys.unpoweredBuildings} Bldg(s) Lack Power`,
       detail:
         potentialUtilityBeds > 0
-          ? `Place a Power Works on any connected road to unlock +${potentialUtilityBeds} housing beds & +18% output!`
-          : 'Place a Power Works touching a connected road to energize Age II+ towers & factories.',
+          ? `Place a Coal Power Plant on any connected road (or a wind turbine / gas plant from Age II) to unlock +${potentialUtilityBeds} housing beds & +18% output!`
+          : 'Place a power plant touching a connected road to energize Age II+ towers & factories. Wind turbines and gas plants join in Age II.',
       toolId: 'civ_power',
       buttonLabel: '⚡ Add Power',
     });
@@ -3451,10 +3451,88 @@ export function computeCityAttractiveness(
       priority: 'high',
       icon: '🚰',
       headline: `${sys.unwateredBuildings} Bldg(s) Lack Water`,
-      detail: 'Drag an Aqueduct / Water Main onto a connected road to hydrate dry city blocks.',
+      detail:
+        civ.era >= 2
+          ? 'Build a Water Well, Pump (on the shore) or Water Tower, then link it with an Aqueduct / Water Main to hydrate dry city blocks.'
+          : 'Drag an Aqueduct / Water Main onto a connected road to hydrate dry city blocks. A Water Well gives a small supply anywhere.',
       toolId: 'civ_aqueduct',
       buttonLabel: '🚰 Add Water',
     });
+  }
+
+  // Utilities overhaul: advice from the per-civ ledger (sim/utilities/ledger.ts). Every field may be missing or zero.
+  const ul = civ.utilityLedger;
+  if (ul) {
+    const num = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+    const solarCount = (ul.power?.sources ?? []).filter((s) => s.structure === 'solar_farm').reduce((a, s) => a + num(s.count), 0);
+    const fullLandfill = (ul.waste?.landfills ?? []).reduce((best, l) => (num(l.fillPct) > num(best?.fillPct) ? l : best), undefined as { x: number; y: number; fillPct: number } | undefined);
+    const waterSupply = num(ul.water?.supplyResidents), waterDemand = num(ul.water?.demandResidents);
+    if (num(ul.power?.demandMw) > 0 && num(ul.power?.supplyMw) < num(ul.power?.demandMw) * 0.98) {
+      recommendations.push({
+        id: 'util_power_short',
+        priority: 'high',
+        icon: '🌙',
+        headline: `Power short by ${Math.ceil(num(ul.power?.demandMw) - num(ul.power?.supplyMw))} MW`,
+        detail:
+          solarCount > 0
+            ? 'Night brownouts: solar farms make nothing in the dark. Add a gas plant (Age II) or a nuclear plant (Age III) to cover the night peak.'
+            : civ.era >= 2
+              ? 'Demand has outgrown your plants. Add a gas plant or a wind turbine row (Age II), or another Coal Power Plant.'
+              : 'Demand has outgrown your plants. Add another Coal Power Plant.',
+        toolId: civ.era >= 2 ? 'civ_gas_plant' : 'civ_power',
+        buttonLabel: civ.era >= 2 ? '⚡ Add Gas Plant' : '⚡ Add Power',
+      });
+    }
+    if (civ.era >= 2 && waterDemand > 0 && waterSupply > 0 && waterSupply < waterDemand * 0.95) {
+      recommendations.push({
+        id: 'util_water_tower',
+        priority: 'opportunity',
+        icon: '🗼',
+        headline: 'Water supply is stretched',
+        detail: 'Build a Water Tower: it adds pressure (+10% supply each) and stops summer drawdown. Pumps need shoreline; wells work anywhere.',
+        toolId: 'civ_water_tower',
+        buttonLabel: '🗼 Add Water Tower',
+      });
+    }
+    if (civ.era >= 2 && num(ul.sewage?.untreatedPct) >= 20) {
+      recommendations.push({
+        id: 'util_sewage',
+        priority: 'high',
+        icon: '🚽',
+        headline: `${Math.round(num(ul.sewage?.untreatedPct))}% of sewage is untreated`,
+        detail:
+          civ.era >= 3
+            ? 'Untreated sewage hurts health and land value. Build a Sewage Plant (clean) instead of more outfalls, which foul the water your pumps drink.'
+            : 'Untreated sewage hurts health and land value. Build a Sewage Outfall on the shore (it dirties the water nearby, so keep pumps upstream).',
+        toolId: civ.era >= 3 ? 'civ_sewage_plant' : 'civ_sewage_outfall',
+        buttonLabel: '🚽 Add Sewage',
+      });
+    }
+    if (fullLandfill && num(fullLandfill.fillPct) >= 80) {
+      recommendations.push({
+        id: 'util_landfill_full',
+        priority: num(fullLandfill.fillPct) >= 95 ? 'critical' : 'high',
+        icon: '🗑️',
+        headline: `Your landfill is ${Math.round(num(fullLandfill.fillPct))}% full`,
+        detail:
+          civ.era >= 2
+            ? 'A full landfill stops taking trash and garbage piles up. Open a new landfill, or burn it in an Incinerator (which also makes power).'
+            : 'A full landfill stops taking trash and garbage piles up. Open a new landfill before it fills.',
+        toolId: 'civ_landfill',
+        buttonLabel: '🗑️ New Landfill',
+        focus: { x: fullLandfill.x, y: fullLandfill.y },
+      });
+    } else if (num(ul.waste?.generatedPerTick) > 0 && num(ul.waste?.disposalCapPerTick) < num(ul.waste?.generatedPerTick) * 0.9) {
+      recommendations.push({
+        id: 'util_trash_capacity',
+        priority: 'high',
+        icon: '🗑️',
+        headline: 'Trash is piling up',
+        detail: 'Collection works but nothing can take the trash. Add a landfill (any age), an Incinerator or a Recycling Center.',
+        toolId: 'civ_landfill',
+        buttonLabel: '🗑️ Add Landfill',
+      });
+    }
   }
 
   if (unemployed >= 10) {

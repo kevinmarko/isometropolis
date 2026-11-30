@@ -16,7 +16,7 @@ import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
 import { BUILDING_BUILDERS, DISTRICT_FREE_TYPES, districtVariant } from '../render3d/buildings/registry.ts';
 import { buildDairyFarm, buildGrainFarm, buildLonghouseFarm, buildOrchard, buildVineyard } from '../render3d/buildings/ruralVariants.ts';
-import { buildCoalStation, buildGasPeaker, buildGasworks, buildSolarFarm, buildWindFarm } from '../render3d/buildings/powerVariants.ts';
+import { buildCoalStation, buildGasworks } from '../render3d/buildings/powerVariants.ts';
 import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmissionYard, isLoneAqueduct } from '../render3d/buildings/utilityVariants.ts';
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
 
@@ -444,8 +444,9 @@ describe('AD5 round 6: farm and utility variety', () => {
       { st: 'substation', district: 'financial', era: 5, expect: [['gisHall', buildGisHall]] },
       { st: 'power_plant', district: 'mixed', era: 2, expect: [['gasworks', buildGasworks]] },
       { st: 'power_plant', district: 'mixed', era: 3, expect: [['gasworks', buildGasworks], ['coalStation', buildCoalStation]] },
-      { st: 'power_plant', district: 'portFringe', era: 4, expect: [['coalStation', buildCoalStation], ['gasPeaker', buildGasPeaker]] },
-      { st: 'power_plant', district: 'mixed', era: 5, expect: [['windFarm', buildWindFarm], ['solarFarm', buildSolarFarm], ['gasPeaker', buildGasPeaker]] },
+      // utilities overhaul: power_plant is the Coal plant now; wind / solar / gas are real structure types (utilityPlants.ts)
+      { st: 'power_plant', district: 'portFringe', era: 4, expect: [['coalStation', buildCoalStation]] },
+      { st: 'power_plant', district: 'mixed', era: 5, expect: [['coalStation', buildCoalStation]] },
       { st: 'aqueduct', district: 'mixed', era: 3, expect: [['pumpingStation', buildPumpingStation]], pump: true },
       { st: 'aqueduct', district: 'mixed', era: 5, expect: [['pumpingStation', buildPumpingStation]], pump: true },
     ];

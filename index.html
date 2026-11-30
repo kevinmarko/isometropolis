@@ -149,6 +149,7 @@
 
           <nav class="modal-nav" aria-label="Divine Pantheon panels">
             <button type="button" id="btn-city-hall" class="nav-btn accent-btn" commandfor="city-dialog" command="show-modal">🏛️ City</button>
+            <button type="button" id="btn-utilities" class="nav-btn" commandfor="utilities-dialog" command="show-modal" title="Power, water, sewage and trash: supply, demand and sources">⚡ Utilities</button>
             <button type="button" id="btn-pantheon" class="nav-btn" commandfor="pantheon-dialog" command="show-modal">Pantheon</button>
             <button type="button" id="btn-ages" class="nav-btn accent-btn" commandfor="ages-dialog" command="show-modal">Ages</button>
             <button type="button" id="btn-oracles" class="nav-btn" commandfor="oracles-dialog" command="show-modal">
@@ -833,6 +834,13 @@
               <button type="button" role="radio" data-service-kind="health" aria-checked="false" title="Hospital reach (press 8 again to cycle)">🏥 Health</button>
               <button type="button" role="radio" data-service-kind="all" aria-checked="false" title="Each tile's worst-served service: where any service is far away or missing (press 8 again to cycle)">🗺️ All</button>
             </div>
+            <div id="utility-layer-picker" class="service-kind-picker utility-layer-picker" role="radiogroup" aria-label="Utility layer shown on the map" hidden>
+              <button type="button" role="radio" data-utility-layer="overview" aria-checked="true" title="Road link, water mains and grid cover (press the Utilities button again to cycle)">Overview</button>
+              <button type="button" role="radio" data-utility-layer="power" aria-checked="false" title="Which buildings have power">⚡ Power</button>
+              <button type="button" role="radio" data-utility-layer="water" aria-checked="false" title="Which buildings have water">💧 Water</button>
+              <button type="button" role="radio" data-utility-layer="contam" aria-checked="false" title="Raw-sewage contamination of lakes, rivers and the sea">☣️ Dirty</button>
+              <button type="button" role="radio" data-utility-layer="trash" aria-checked="false" title="Trash piling up on tiles, and landfills">🗑️ Trash</button>
+            </div>
             <div id="overlay-legend" class="overlay-legend" hidden>
               <span id="legend-low">Low</span>
               <span id="legend-grad" class="legend-grad"></span>
@@ -966,6 +974,28 @@
       <div id="pantheon-dialog-body" class="dialog-body"></div>
       <div class="dialog-foot">
         <button type="button" commandfor="pantheon-dialog" command="close" class="primary-btn">Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="utilities-dialog" closedby="any" aria-labelledby="utilities-dialog-title" class="utilities-dialog">
+      <div class="dialog-head">
+        <h2 id="utilities-dialog-title">⚡ Utilities Report</h2>
+        <button type="button" commandfor="utilities-dialog" command="close" class="close-x" autofocus aria-label="Close utilities report">✕</button>
+      </div>
+      <div id="utilities-dialog-body" class="dialog-body util-report">
+        <div class="util-tabs" role="tablist" aria-label="Utility reports">
+          <button type="button" role="tab" id="util-tab-power" aria-selected="true" tabindex="0">⚡ Power</button>
+          <button type="button" role="tab" id="util-tab-water" aria-selected="false" tabindex="-1">💧 Water</button>
+          <button type="button" role="tab" id="util-tab-sewage" aria-selected="false" tabindex="-1">🚽 Sewage</button>
+          <button type="button" role="tab" id="util-tab-trash" aria-selected="false" tabindex="-1">🗑️ Trash</button>
+        </div>
+        <div role="tabpanel" id="util-panel-power" aria-labelledby="util-tab-power"><p class="util-note">Loading utility figures...</p></div>
+        <div role="tabpanel" id="util-panel-water" aria-labelledby="util-tab-water" hidden="until-found"><p class="util-note">Loading utility figures...</p></div>
+        <div role="tabpanel" id="util-panel-sewage" aria-labelledby="util-tab-sewage" hidden="until-found"><p class="util-note">Loading utility figures...</p></div>
+        <div role="tabpanel" id="util-panel-trash" aria-labelledby="util-tab-trash" hidden="until-found"><p class="util-note">Loading utility figures...</p></div>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" commandfor="utilities-dialog" command="close" class="primary-btn">Done</button>
       </div>
     </dialog>
 

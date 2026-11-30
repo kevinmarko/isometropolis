@@ -2,6 +2,7 @@ import { CameraRotation, CameraState, TILE_H, TILE_W, Tile } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import { tileToScreenElevated, unrotateTileIndex, VisibleViewBounds } from './isoMath.ts';
 import { getEffectiveRoadStyle, hasSubwayStation, hasWaterConduit } from '../sim/constants.ts';
+import { POWER_SOURCE_TYPES, SEWAGE_TYPES, WATER_SOURCE_TYPES } from '../sim/utilities/common.ts';
 import type { TransitLine } from '../types.ts';
 import {
   ServiceProfile,
@@ -97,7 +98,7 @@ export function isPowerConduitTile(t: Tile | undefined): boolean {
     t &&
       t.powered &&
       (t.structure === 'substation' ||
-        t.structure === 'power_plant' ||
+        POWER_SOURCE_TYPES.has(t.structure) ||
         t.structure === 'road' ||
         t.structure === 'bridge' ||
         t.structure === 'drawbridge' ||
@@ -271,6 +272,8 @@ export function renderUndergroundView(
       t &&
         (hasWaterConduit(t) ||
           t.structure === 'aqueduct' ||
+          WATER_SOURCE_TYPES.has(t.structure) ||
+          SEWAGE_TYPES.has(t.structure) ||
           t.structure === 'canal' ||
           t.waterPipe ||
           (t.watered &&
@@ -664,12 +667,14 @@ export function renderUndergroundView(
           ctx.stroke();
         }
 
-        if (hasWaterConduit(t) || t.structure === 'aqueduct') {
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.36)';
+        // utilities overhaul: wells, pumps, towers and plants join the pipe view like aqueducts; sewage in brown
+        const sewage = SEWAGE_TYPES.has(t.structure);
+        if (hasWaterConduit(t) || t.structure === 'aqueduct' || WATER_SOURCE_TYPES.has(t.structure) || sewage) {
+          ctx.fillStyle = sewage ? 'rgba(161, 98, 7, 0.4)' : 'rgba(56, 189, 248, 0.36)';
           ctx.beginPath();
           ctx.arc(cx, cy, Math.max(3.6, 6.6 * z), 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = '#0284c7';
+          ctx.fillStyle = sewage ? '#854d0e' : '#0284c7';
           ctx.fillRect(cx - 2.8 * z, cy - 4.0 * z, 5.6 * z, 4.4 * z);
           ctx.fillStyle = '#e0f2fe';
           ctx.beginPath();
@@ -733,7 +738,7 @@ export function renderUndergroundView(
           ctx.stroke();
         }
 
-        if (t.structure === 'substation' || t.structure === 'power_plant') {
+        if (t.structure === 'substation' || POWER_SOURCE_TYPES.has(t.structure)) {
           ctx.strokeStyle = 'rgba(251, 191, 36, 0.80)';
           ctx.lineWidth = Math.max(0.9, 1.3 * z);
           ctx.beginPath();

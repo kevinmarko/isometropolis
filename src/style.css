@@ -1770,6 +1770,10 @@ input[type='checkbox'][switch]:focus-visible {
   white-space: nowrap;
 }
 
+.utility-layer-picker {
+  grid-template-columns: repeat(5, 1fr);
+}
+
 .service-kind-picker button[aria-checked='true'] {
   background: var(--accent-bg);
   border-color: var(--accent);
@@ -3124,5 +3128,189 @@ body.photo-mode .invasion-alert-bar {
 @media (prefers-reduced-motion: no-preference) {
   .tool-toast {
     transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+}
+
+/* ---- Utilities report (ui/utilityReport.ts): tabs, supply meter, responsive sources table ---- */
+.utilities-dialog {
+  inline-size: min(40rem, 94vw);
+}
+
+.util-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  overflow-x: auto;
+  scroll-snap-type: inline proximity;
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.util-tabs [role='tab'] {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+  padding: 8px 14px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* the selected tab is marked by an underline as well as colour; a border on a pseudo-element survives forced colours */
+.util-tabs [role='tab'][aria-selected='true'] {
+  color: var(--text-main);
+}
+
+.util-tabs [role='tab'][aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--accent);
+}
+
+.util-summary {
+  --progress-bar-fill: #4ade80;
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+
+.util-summary.util-tight {
+  --progress-bar-fill: #fbbf24;
+}
+
+.util-summary.util-short {
+  --progress-bar-fill: #f87171;
+}
+
+.util-status {
+  margin: 0;
+}
+
+.util-pct {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.util-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 6px 14px;
+  margin: 4px 0 0;
+}
+
+.util-stats dt {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.util-stats dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.util-note,
+.util-empty {
+  color: var(--text-muted);
+}
+
+.util-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(22rem, 50vh);
+  margin-block-start: 10px;
+  container-type: inline-size;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.util-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.util-table caption {
+  padding: 6px 10px;
+  text-align: start;
+  font-weight: 700;
+}
+
+.util-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--bg-panel);
+}
+
+.util-table th,
+.util-table td {
+  padding: 6px 10px;
+  text-align: start;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.util-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--bg-panel);
+  font-weight: 600;
+}
+
+.util-fill {
+  min-inline-size: 6rem;
+}
+
+@container (width < 28rem) {
+  .util-table,
+  .util-table thead,
+  .util-table tbody,
+  .util-table tr,
+  .util-table th,
+  .util-table td {
+    display: block;
+  }
+
+  .util-table thead {
+    display: none;
+  }
+
+  .util-table tr {
+    margin: 6px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+  }
+
+  .util-table tbody th {
+    inset-block-start: 0;
+    background: var(--bg-elevated);
+  }
+
+  .util-table td::before {
+    color: var(--text-muted);
+  }
+
+  .util-table:not(.util-table-landfill) td:nth-child(2)::before {
+    content: 'Count: ';
+  }
+
+  .util-table:not(.util-table-landfill) td:nth-child(3)::before {
+    content: 'Output: ';
+  }
+
+  .util-table-landfill td:nth-child(2)::before {
+    content: 'Fill: ';
+  }
+
+  .util-table-landfill td:nth-child(3)::before {
+    content: 'Status: ';
   }
 }
