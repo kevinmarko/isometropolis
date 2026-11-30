@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: gemini-work-merged
+expected_outcome: |
+  Lists remote branches with commits not on main (ignoring callingallships/*), compares ~/Isometropolis and the Gemini checkout commits read-only, and gives the user the command to update Gemini's folder themselves.

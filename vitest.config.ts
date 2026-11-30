@@ -49,7 +49,9 @@ export const HEAVY_TESTS = [
   'src/__tests__/simulation_expansion.test.ts', // ~11 s
   'src/__tests__/expansionFeatures.test.ts', // ~10 s
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
+  'src/__tests__/utilPowerAiSim.test.ts', // ~15 s: long computer-civ sim (utilities overhaul, workstream A)
   'src/__tests__/aiGrowth.test.ts', // ~30 s: 150-tick whole-world AI sim
+  'src/__tests__/utilWaste.test.ts', // ~35 s: ~100 stepCivilizationsTick calls on whole worlds
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
   'src/__tests__/e2e_update_suite.test.ts', // ~54 s: update-suite E2E (render, camera, miracles, whole-map chunks)
   'src/__tests__/buildingVariety.test.ts', // ~70 s: sweeps every AD5 building / civic variant for z-fighting and bounds
@@ -71,7 +73,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/e2e_wave4_tier3.test.ts', // ~29 s
   'src/__tests__/roadBugs_uiAndAi.test.ts', // ~29 s
   'src/__tests__/e2e_wave4_tier2.test.ts', // ~28 s
-  'src/__tests__/tourismArchaeology.test.ts', // ~28 s
+  'src/__tests__/tourismArchaeology.test.ts', // ~17 s
   'src/__tests__/e2e_wave4_tier1.test.ts', // ~22 s
   'src/__tests__/e2e_wave4_tier4.test.ts', // ~22 s
   'src/__tests__/pr8Review.test.ts', // ~17 s
@@ -81,6 +83,9 @@ export const HEAVY_TESTS = [
   'src/__tests__/roadPlanner.test.ts', // ~13 s
   'src/__tests__/gridCrises.test.ts', // ~12 s
   'src/__tests__/civicLandmarksHighways.test.ts', // ~12 s
+  'src/__tests__/utilitiesScaffold.test.ts', // ~11 s (12 fresh worlds)
+  'src/__tests__/utilWater.test.ts', // ~16 s (2026-11-30: 14 tests, ~25 fresh worlds)
+  'src/__tests__/utilWaterSim.test.ts', // ~65 s: 300-tick whole-world AI sim
   'src/__tests__/r2_people_miracles_render.test.ts', // ~12 s
   'src/__tests__/renderDirtyList.test.ts', // ~11 s
   'src/__tests__/tramAlignment.test.ts', // ~11 s

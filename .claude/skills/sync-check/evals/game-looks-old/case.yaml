@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: game-looks-old
+expected_outcome: |
+  Reports ~/Isometropolis branch and commit against origin/main, which folder each running game server on 5189/5190 is served from, and the state of Gemini's checkout without modifying it; explains the cause and the fix.

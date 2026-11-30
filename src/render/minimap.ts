@@ -3,6 +3,8 @@ import { WorldState } from '../sim/engine.ts';
 import { CameraState, MAP_SIZE, OverlayMode } from '../types.ts';
 import { screenToTile } from './isoMath.ts';
 import { getServiceOverlayKind, serviceOverlayTint } from './serviceOverlay.ts';
+import { getUtilityLayer, utilityLayerMinimapHex } from './utilityOverlay.ts';
+import type { StructureType } from '../types.ts';
 import { createScratchCanvas, getScratch2D, type ScratchCanvas } from './textureAtlas.ts';
 
 const abgrCache = new Map<string, number>();
@@ -29,6 +31,24 @@ let lastMinimapDirtyVersion = -1;
 let lastMinimapTotalTicks = -1;
 let lastMinimapOverlay: OverlayMode | null = null;
 let lastMinimapServiceKind = '';
+let lastMinimapUtilityLayer = '';
+
+/** Utilities overhaul: the new power / water / sewage / trash buildings read at a glance on the minimap. */
+export const UTILITY_MINIMAP_COLOR: Partial<Record<StructureType, string>> = {
+  power_plant: '#facc15',
+  gas_plant: '#fb923c',
+  wind_turbine: '#e5e7eb',
+  solar_farm: '#1d4ed8',
+  nuclear_plant: '#a3e635',
+  water_well: '#7dd3fc',
+  water_pump: '#0ea5e9',
+  water_tower: '#38bdf8',
+  water_treatment: '#0369a1',
+  sewage_outfall: '#a16207',
+  sewage_plant: '#854d0e',
+  landfill: '#78716c',
+  incinerator: '#c2410c',
+};
 let lastMinimapTilesRef: WorldState['tiles'] | null = null;
 
 function getMinimapColor(state: WorldState, x: number, y: number, overlay: OverlayMode): string {
@@ -132,9 +152,14 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
     if (lv >= 70) return '#a855f7';
     if (lv >= 52) return '#38bdf8';
   }
-  if (overlay === 'utilities') {
+  if (overlay === 'utilities' && getUtilityLayer() !== 'overview') {
+    const hex = utilityLayerMinimapHex(t, getUtilityLayer());
+    if (hex) return hex;
+  } else if (overlay === 'utilities') {
     if (t.structure === 'power_plant' || t.structure === 'substation') return '#facc15';
     if (t.structure === 'aqueduct') return '#0ea5e9';
+    const uc = UTILITY_MINIMAP_COLOR[t.structure];
+    if (uc) return uc;
     if (
       t.structure === 'road' ||
       t.structure === 'bridge' ||
@@ -193,6 +218,8 @@ function getMinimapColor(state: WorldState, x: number, y: number, overlay: Overl
     return '#cbd5e1';
   }
   if (t.structure === 'town_hall' || t.structure === 'wonder') return '#ffffff';
+  const utilityColor = UTILITY_MINIMAP_COLOR[t.structure];
+  if (utilityColor && t.ownerCivId !== null) return utilityColor;
   if (t.structure !== 'none' && t.structure !== 'ruins') {
     return state.getCiv(t.ownerCivId)?.color ?? '#cbd5e1';
   }
@@ -245,9 +272,11 @@ export function renderMinimap(
       lastMinimapDirtyVersion !== dirtyVer ||
       lastMinimapOverlay !== overlay ||
       lastMinimapTotalTicks !== simTickKey ||
-      (overlay === 'services' && lastMinimapServiceKind !== getServiceOverlayKind())
+      (overlay === 'services' && lastMinimapServiceKind !== getServiceOverlayKind()) ||
+      (overlay === 'utilities' && lastMinimapUtilityLayer !== getUtilityLayer())
     ) {
       lastMinimapServiceKind = getServiceOverlayKind();
+      lastMinimapUtilityLayer = getUtilityLayer();
       lastMinimapTilesRef = state.tiles;
       lastMinimapDirtyVersion = dirtyVer;
       lastMinimapOverlay = overlay;

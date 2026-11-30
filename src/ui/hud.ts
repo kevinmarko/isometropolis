@@ -72,6 +72,8 @@ import {
   serviceUpgradeCost,
   type ServiceKind,
 } from '../sim/serviceCapacity.ts';
+import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
+import { utilityInspectorInfo } from './utilityReport.ts';
 import {
   ArtifactTheme,
   CameraRotation,
@@ -172,6 +174,7 @@ export class HudView {
   private legendGrad = document.getElementById('legend-grad')!;
   private legendHigh = document.getElementById('legend-high')!;
   private serviceKindPicker = document.getElementById('service-kind-picker');
+  private utilityLayerPicker = document.getElementById('utility-layer-picker');
   private roadStyleCard = document.getElementById('road-style-card')!;
   private roadPickerMeta = document.getElementById('road-picker-meta')!;
   private militaryCommandCard = document.getElementById('military-command-card')!;
@@ -722,6 +725,7 @@ export class HudView {
       btn.setAttribute('aria-pressed', String(btn.dataset.overlay === mode));
     }
     if (this.serviceKindPicker) this.serviceKindPicker.hidden = mode !== 'services';
+    if (this.utilityLayerPicker) this.utilityLayerPicker.hidden = mode !== 'utilities';
     const def = OVERLAY_DEFS.find((d) => d.id === mode);
     if (!def || mode === 'none') {
       this.overlayLegend.hidden = true;
@@ -730,7 +734,18 @@ export class HudView {
       this.legendLow.textContent = def.lowLabel;
       this.legendGrad.style.background = def.gradient;
       this.legendHigh.textContent = def.highLabel;
+      if (mode === 'utilities') this.syncUtilityLayerSelection(getUtilityLayer());
     }
+  }
+
+  /** Marks the Utilities overlay's picked layer and retitles its legend (power / water / contamination / trash). */
+  public syncUtilityLayerSelection(layer: UtilityLayer): void {
+    const buttons = document.querySelectorAll<HTMLButtonElement>('#utility-layer-picker button[data-utility-layer]');
+    for (const btn of buttons) btn.setAttribute('aria-checked', String(btn.dataset.utilityLayer === layer));
+    const lg = UTILITY_LAYER_LEGEND[layer];
+    this.legendLow.textContent = lg.low;
+    this.legendGrad.style.background = lg.gradient;
+    this.legendHigh.textContent = lg.high;
   }
 
   /** Marks the Services overlay's picked kind (police / fire / education / health). */
@@ -2051,6 +2066,7 @@ export class HudView {
     // are left out: an empty tile has no housing, build or HP, a tile without a deposit has no Resources row.
     const isBuilt = tile.structure !== 'none';
     const row = (k: string, v: string): string => `<span class="insp-k">${k}</span><span class="insp-v">${v}</span>`;
+    const utilityRow = utilityInspectorInfo(tile, (x, y) => state.tiles[y]?.[x]);
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
       cohortInspectorRow,
@@ -2060,6 +2076,7 @@ export class HudView {
       des ? row('Market', esc(marketRowText)) : '',
       serviceLoadRow,
       supplyInspectorRow,
+      utilityRow ? row(esc(utilityRow.label), esc(utilityRow.value)) : '',
       isBuilt
         ? row('Build / HP', `${Math.round(tile.buildProgress)}% · ${Math.ceil(tile.hp)}/${tile.maxHp}${esc(housingInfo)}`)
         : '',

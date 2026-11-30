@@ -9,6 +9,7 @@ import { INDUSTRIAL_BUILDERS, IndustrialStructureType } from './industrial.ts';
 import { CIVIC_BUILDERS, CivicStructureType } from './civic.ts';
 import { LANDMARK_BUILDERS, LandmarkStructureType } from './landmarks.ts';
 import { WONDER_BUILDERS, WonderStructureType } from './wonders.ts';
+import { UTILITY_PLANT_BUILDERS, UtilityPlantStructureType } from './utilityPlants.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -52,7 +53,7 @@ import {
   buildWorkingQuay,
 } from './industrialVariants.ts';
 import { buildDairyFarm, buildGrainFarm, buildLonghouseFarm, buildOrchard, buildVineyard } from './ruralVariants.ts';
-import { buildCoalStation, buildGasPeaker, buildGasworks, buildSolarFarm, buildWindFarm } from './powerVariants.ts';
+import { buildCoalStation, buildGasworks } from './powerVariants.ts';
 import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmissionYard, isLoneAqueduct } from './utilityVariants.ts';
 import { resourceVariant } from './resourceVariants.ts';
 import { buildBrickBourse, buildDriveUpBank, buildJewelBoxBank, buildPalazzoBank, buildTradingPavilion } from './commerceVariants.ts';
@@ -71,7 +72,8 @@ export type M2BuildingStructureType =
   | IndustrialStructureType
   | CivicStructureType
   | LandmarkStructureType
-  | WonderStructureType;
+  | WonderStructureType
+  | UtilityPlantStructureType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -79,6 +81,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...CIVIC_BUILDERS,
   ...LANDMARK_BUILDERS,
   ...WONDER_BUILDERS,
+  ...UTILITY_PLANT_BUILDERS,
 };
 
 /**
@@ -218,13 +221,12 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
     case 'aqueduct':
       // only a lone tile (the base draws a castellum / water tower there); runs of aqueduct stay as they are
       return lot.era >= 3 && v2 < 0.55 && isLoneAqueduct(lot) ? buildPumpingStation : null;
-    // power stations follow the fuel: town gas, then coal, then gas turbines and renewables. The base plant keeps
-    // 25-60% of lots; in era 4 it is the domed (nuclear-looking) station, the only one, so it keeps 40%.
+    // power_plant is the Coal Power Plant now (utilities overhaul); wind, solar and gas are real types with their own
+    // models (utilityPlants.ts), so only the coal-age looks remain here: town gas, then coal, then the domed base.
     case 'power_plant':
       if (lot.era <= 2) return v2 < 0.4 ? buildGasworks : null;
       if (lot.era === 3) return v2 < 0.3 ? buildGasworks : v2 < 0.65 ? buildCoalStation : null;
-      if (lot.era === 4) return v2 < 0.35 ? buildCoalStation : v2 < 0.6 ? buildGasPeaker : null;
-      return v2 < 0.25 ? buildWindFarm : v2 < 0.5 ? buildSolarFarm : v2 < 0.75 ? buildGasPeaker : null;
+      return v2 < 0.35 ? buildCoalStation : null;
     // AD5 round 7. Banks read the district: a jewel-box bank is a small-town bank, not a financial-district one, and
     // a drive-up bank does not belong in the old town.
     case 'bank':
@@ -424,6 +426,18 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   cathedral: 'building',
   observation_tower: 'building',
   service_plaza: 'building',
+  gas_plant: 'building',
+  wind_turbine: 'building',
+  solar_farm: 'building',
+  nuclear_plant: 'building',
+  water_well: 'building',
+  water_pump: 'building',
+  water_tower: 'building',
+  water_treatment: 'building',
+  sewage_outfall: 'building',
+  sewage_plant: 'building',
+  landfill: 'building',
+  incinerator: 'building',
 };
 
 export function assertStructureCoverage(): {

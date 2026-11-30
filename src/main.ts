@@ -74,6 +74,14 @@ import {
   setServiceOverlayKind,
   type ServiceOverlayKind,
 } from './render/serviceOverlay.ts';
+import {
+  UTILITY_LAYER_LABEL,
+  getUtilityLayer,
+  isUtilityLayer,
+  nextUtilityLayer,
+  setUtilityLayer,
+  type UtilityLayer,
+} from './render/utilityOverlay.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
 import { SmartFixMark3D } from './render3d/smartFixMark3d.ts';
 import { findNetworkGaps } from './sim/networkDiagnostics.ts';
@@ -691,13 +699,26 @@ function selectOverlay(mode: OverlayMode): void {
     selectServiceOverlayKind(nextServiceOverlayKind(getServiceOverlayKind()));
     return;
   }
+  // Likewise the Utilities overlay steps through its layers (overview, power, water, contamination, trash).
+  if (mode === 'utilities' && overlay === 'utilities') {
+    selectUtilityLayer(nextUtilityLayer(getUtilityLayer()));
+    return;
+  }
   overlay = mode;
   hud.syncOverlaySelection(mode);
+  if (mode === 'utilities') hud.announce(`Utilities overlay: ${UTILITY_LAYER_LABEL[getUtilityLayer()]}`);
   if (mode === 'services') hud.announce(`Services overlay: ${SERVICE_KIND_LABEL[getServiceOverlayKind()]}`);
   if (mode === 'network_gaps') {
     const gaps = findNetworkGaps(state.tiles);
     hud.announce(`Gaps overlay: ${gaps.deadEnds.length} dead-end roads (amber), ${gaps.disconnected.length} buildings with no road (red)`);
   }
+  sound.playClick();
+}
+
+function selectUtilityLayer(layer: UtilityLayer): void {
+  setUtilityLayer(layer);
+  hud.syncUtilityLayerSelection(layer);
+  hud.announce(`Utilities overlay: ${UTILITY_LAYER_LABEL[layer]}`);
   sound.playClick();
 }
 
@@ -1140,6 +1161,12 @@ document.getElementById('service-kind-picker')?.addEventListener('click', (e) =>
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-service-kind]');
   const kind = btn?.dataset.serviceKind;
   if (isServiceOverlayKind(kind)) selectServiceOverlayKind(kind);
+});
+
+document.getElementById('utility-layer-picker')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-utility-layer]');
+  const layer = btn?.dataset.utilityLayer;
+  if (isUtilityLayer(layer)) selectUtilityLayer(layer);
 });
 
 document.getElementById('civ-selector')!.addEventListener('click', (e) => {

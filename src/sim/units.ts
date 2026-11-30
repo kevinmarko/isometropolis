@@ -2675,7 +2675,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             12,
             (t) =>
               t.ownerCivId === civ.id &&
-              (t.structure === 'road' || t.structure === 'recycling_center') &&
+              (t.structure === 'road' ||
+                t.structure === 'recycling_center' ||
+                t.structure === 'landfill' ||
+                t.structure === 'incinerator') &&
               Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
           );
           if (patrolRoad) {

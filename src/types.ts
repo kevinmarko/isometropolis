@@ -201,7 +201,20 @@ export type StructureType =
   | 'lighthouse'
   | 'cathedral'
   | 'observation_tower'
-  | 'service_plaza';
+  | 'service_plaza'
+  // Utilities overhaul (docs/features/utilities-overhaul.md)
+  | 'gas_plant'
+  | 'wind_turbine'
+  | 'solar_farm'
+  | 'nuclear_plant'
+  | 'water_well'
+  | 'water_pump'
+  | 'water_tower'
+  | 'water_treatment'
+  | 'sewage_outfall'
+  | 'sewage_plant'
+  | 'landfill'
+  | 'incinerator';
 
 export type ToolId =
   | 'inspect'
@@ -314,6 +327,18 @@ export type ToolId =
   | 'civ_cathedral'
   | 'civ_observation_tower'
   | 'civ_service_plaza'
+  | 'civ_gas_plant'
+  | 'civ_wind_turbine'
+  | 'civ_solar_farm'
+  | 'civ_nuclear_plant'
+  | 'civ_water_well'
+  | 'civ_water_pump'
+  | 'civ_water_tower'
+  | 'civ_water_treatment'
+  | 'civ_sewage_outfall'
+  | 'civ_sewage_plant'
+  | 'civ_landfill'
+  | 'civ_incinerator'
   | 'level_terrain'
   | 'smooth_slope'
   | 'carve_river';
@@ -478,10 +503,20 @@ export interface Tile {
   missingUtility?: UtilityShortage;
   transitCoverage?: number;
   wasteLoad?: number;
+  /** Landfill primary tile: how full it is, 0-100 (saved). See src/sim/utilities/waste.ts. */
+  landfillFill?: number;
+  /** Meltdown ruins primary tile: world tick the fallout ends (saved). See src/sim/utilities/power.ts. */
+  falloutUntil?: number;
+  /** Water tile: raw-sewage contamination, 0-100 (saved). See src/sim/utilities/water.ts. */
+  waterContam?: number;
+  /** Derived each citySystems pass (not saved): this building's wastewater is treated. */
+  sewered?: boolean;
   crimeRisk?: number;
   fireCoverage?: boolean;
   safetyCoverage?: boolean;
   sanitationCoverage?: boolean;
+  /** Derived each citySystems pass (not saved): inside a recycling centre's radius, so it makes 30% less trash. */
+  recycleCoverage?: boolean;
   educationAccess?: number;
   districtId?: number | null;
   retailStock?: number;
@@ -707,6 +742,52 @@ export type GridCrisisStatus =
 
 export type WaterPressureStatus = 'pressurized' | 'summer_drawdown' | 'low_pressure';
 
+/** One kind of utility building and what all of a civ's buildings of that kind give. */
+export interface UtilitySourceLine {
+  structure: StructureType;
+  count: number;
+  /** MW (power), residents served (water, sewage) or tons per tick (trash). */
+  output: number;
+}
+
+/**
+ * Per-civ utility accounts, rebuilt by every citySystems pass. The contract between the sim modules in
+ * src/sim/utilities/ (each fills its own section) and the UI (which only reads it). Adding optional fields is fine;
+ * changing existing ones needs the lead (docs/features/utilities-overhaul.md).
+ */
+export interface UtilityLedger {
+  power: {
+    sources: UtilitySourceLine[];
+    supplyMw: number;
+    demandMw: number;
+    /** Gold per tick spent on fuel (gas plants, nuclear upkeep, peaking). */
+    fuelGoldPerTick: number;
+  };
+  water: {
+    sources: UtilitySourceLine[];
+    supplyResidents: number;
+    demandResidents: number;
+    towerCount: number;
+    /** Pumps whose intake water is contaminated (output cut). */
+    contaminatedPumps: number;
+  };
+  sewage: {
+    sources: UtilitySourceLine[];
+    capacityResidents: number;
+    demandResidents: number;
+    /** Share of wastewater left untreated, 0-100. */
+    untreatedPct: number;
+  };
+  waste: {
+    sources: UtilitySourceLine[];
+    generatedPerTick: number;
+    disposalCapPerTick: number;
+    /** Sum of wasteLoad still sitting on the civ's tiles. */
+    backlog: number;
+    landfills: Array<{ x: number; y: number; fillPct: number }>;
+  };
+}
+
 export interface UtilityPeakReport {
   civId: number;
   gridStatus: GridCrisisStatus;
@@ -721,6 +802,10 @@ export interface UtilityPeakReport {
   peakingFuelCostGold: number;
   industrialOutputMult: number;
   residentialHealthDelta: number;
+  /** Water supply in residents exactly as the pressure check used it (towns + aqueduct spring + new sources + pipes, x tower buffer x budget). Undefined when the water check is off (Age I / tiny towns). */
+  waterSupplyResidents?: number;
+  /** Seasonal water demand in residents the pressure check compared against. */
+  waterDemandResidents?: number;
 }
 
 export type CommodityKind =
@@ -1324,6 +1409,24 @@ export interface Civilization {
   regionalTrophies?: number;
   gridPriorityMode?: GridPriorityMode;
   utilityPeakReport?: UtilityPeakReport;
+  utilityLedger?: UtilityLedger;
+  /** Trash (src/sim/utilities/waste.ts): share 0-1 of collected trash the civ's disposal sites can take; covered tiles shed 8 x this per tick. */
+  wasteDisposalRatio?: number;
+  /** Power (src/sim/utilities/power.ts): world tick of the last gas-fuel / nuclear-upkeep bill. Saved, so a reload never bills a tick twice. */
+  powerBilledTick?: number;
+  /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
+  gasPlantsFueled?: number;
+  /** Tons of trash the civ's buildings made last tick (after recycling). The ledger's `waste.generatedPerTick`. */
+  wasteGeneratedPerTick?: number;
+  /** Tons last tick that covered tiles handed to collection (what disposal has to absorb). */
+  wasteDemandPerTick?: number;
+  /** Gold per tick the civ's incinerators cost (already deducted by settleWaste). */
+  wasteUpkeepGoldPerTick?: number;
+  /** Per-tick accumulators written by the trash tile tick and cleared by settleWaste. */
+  wasteGenAcc?: number;
+  wasteColAcc?: number;
+  /** 0..1 share of sewage left untreated (Age II+, pop >= 60); derived each tick by utilities/water.ts. */
+  sewageStress?: number;
   supplyChainReport?: SpatialSupplyChainReport;
   neighborhoodReport?: NeighborhoodCivReport;
   emergencyMode?: EmergencyResponseMode;

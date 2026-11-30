@@ -1,0 +1,276 @@
+/**
+ * Power generation (workstream A, see docs/features/utilities-overhaul.md section 2 "Power").
+ *
+ * Rated MW per source type, weather / night / fuel modifiers, per-tick fuel billing, nuclear meltdowns with
+ * long-lived fallout, and the AI's choice of what to build. Everything here is O(power sources): the per-tile
+ * citySystems pass only calls `powerSourceCapacityMw` for finished sources, and `falloutPollution` for ruins.
+ *
+ * Determinism / saves: no Math.random and no per-civ state outside saved fields. Fuel affordability is read
+ * straight from `civ.gold`; meltdown rolls are a pure hash of (tick, tile), so they never advance `ctx.rng`.
+ * Fallout is the saved tile field `falloutUntil` (tick the fallout ends) on the primary tile of the ruins.
+ */
+import type { Civilization, StructureType, Tile, WorldContext } from '../../types.ts';
+import { STRUCTURE_DEFS, getDepartmentBudgetMult, getFixedMultiTileDims } from '../constants.ts';
+import { isCrisisEnabled } from '../crisisSettings.ts';
+import { powerPlantCapacityMw } from '../gridCrises.ts';
+import { getNightModifiers } from '../seasons.ts';
+import { incineratorMw } from './waste.ts';
+
+function eraIndex(era: number): 1 | 2 | 3 {
+  const e = Math.round(Number.isFinite(era) ? era : 1);
+  return (e <= 1 ? 1 : e >= 3 ? 3 : 2) as 1 | 2 | 3;
+}
+
+// ---- Final tuned numbers (recorded in docs/features/utilities-overhaul.md section 7) ----
+const GAS_MW: Record<1 | 2 | 3, number> = { 1: 0, 2: 150, 3: 360 };
+const WIND_MW: Record<1 | 2 | 3, number> = { 1: 14, 2: 22, 3: 34 };
+const SOLAR_MW = 240;
+const NUCLEAR_MW = 1600;
+
+/** Wind: hills (elevation >= 2), Winter, Summer, and a small deterministic gust noise. */
+export const WIND_HILL_MULT = 1.35;
+export const WIND_WINTER_MULT = 1.2;
+export const WIND_SUMMER_MULT = 0.85;
+export const WIND_NOISE = 0.06;
+/** Solar: the night factor scales it to 0 at night; Winter has short, weak days. */
+export const SOLAR_WINTER_MULT = 0.6;
+/** Gold burned per gas plant per tick, by era (0 in Age I: it cannot be built). */
+export const GAS_FUEL_GOLD: Record<1 | 2 | 3, number> = { 1: 0, 2: 0.6, 3: 1 };
+/** Gold upkeep per nuclear plant per tick. */
+export const NUCLEAR_UPKEEP_GOLD = 2.5;
+/** Meltdown: only with the `disasters` crisis on; per plant per tick. */
+export const MELTDOWN_HP_FRAC = 0.4;
+export const MELTDOWN_BUDGET_MULT = 0.7;
+export const MELTDOWN_CHANCE_DAMAGED = 0.004;
+export const MELTDOWN_CHANCE_UNDERFUNDED = 0.0025;
+/** Fallout: pollution peak and how many ticks it lasts (fading linearly), radius 10. */
+export const FALLOUT_PEAK = 70;
+export const FALLOUT_TICKS = 1500;
+export const FALLOUT_RADIUS = 10;
+
+/** Deterministic [0, 1) hash of (tick, salt); same recipe as disasters.ts `stormRoll`, so it never touches ctx.rng. */
+function hashRoll(tick: number, salt: number): number {
+  let h = (Math.imul(tick | 0, 374761393) + Math.imul(salt | 0, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  h = Math.imul(h ^ (h >>> 15), 2246822519);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+/** Wind gust factor in [1 - WIND_NOISE, 1 + WIND_NOISE]; constant for 4 ticks so it reads as weather, not static. */
+export function windGust(ctx: WorldContext, t: Tile): number {
+  const r = hashRoll(((ctx.totalTicks ?? 0) >> 2) | 0, 7919 + t.y * 4096 + t.x);
+  return 1 + (r * 2 - 1) * WIND_NOISE;
+}
+
+/** Wind output factor before the gust (hills and season). */
+export function windSeasonFactor(ctx: WorldContext, t: Tile): number {
+  let m = t.elevation >= 2 ? WIND_HILL_MULT : 1;
+  if (ctx.season === 'Winter') m *= WIND_WINTER_MULT;
+  else if (ctx.season === 'Summer') m *= WIND_SUMMER_MULT;
+  return m;
+}
+
+/** Solar output factor: 0 at night, full by day, weak in Winter. */
+export function solarFactor(ctx: WorldContext): number {
+  const day = 1 - getNightModifiers(ctx.dayTime).nightFactor;
+  return day * (ctx.season === 'Winter' ? SOLAR_WINTER_MULT : 1);
+}
+
+/** Gold per tick one gas plant burns for this civ's era. */
+export function gasFuelGold(civ: Civilization): number {
+  return GAS_FUEL_GOLD[eraIndex(civ.era)];
+}
+
+/**
+ * How many of the civ's gas plants get fuel this tick. Before this tick's bill it is what the treasury can pay
+ * (`floor(gold / fuel)`); once billed it is the number actually paid (stored on the civ), so later citySystems
+ * passes in the same tick, which see the lower post-bill gold, still agree with what was charged.
+ */
+export function gasPlantsFueled(ctx: WorldContext, civ: Civilization): number {
+  const fuel = gasFuelGold(civ);
+  if (fuel <= 0) return Number.POSITIVE_INFINITY;
+  if (civ.powerBilledTick === (ctx.totalTicks ?? 0) && civ.gasPlantsFueled !== undefined) return civ.gasPlantsFueled;
+  return Math.max(0, Math.floor(civ.gold / fuel));
+}
+
+/**
+ * Rated MW (before the Utilities budget) of one finished power source on tile `t` (its primary tile for
+ * multi-tile plants). Returns 0 for non-sources. `power_plant` (coal) keeps the legacy per-age table.
+ *
+ * NOTE: legacy `power_plant` MW is still summed through `acc.powerPlants * powerPlantCapacityMw(era)` in
+ * citySystems (so the Colossus / Titan Foundry half-plant bonuses keep working). This function is used for
+ * every OTHER source type, and by the ledger for all of them.
+ */
+export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: Tile, gasRank = 0): number {
+  const e = eraIndex(civ.era);
+  switch (t.structure) {
+    case 'power_plant':
+      return powerPlantCapacityMw(civ.era);
+    case 'gas_plant':
+      // Only the first `gasPlantsFueled` gas plants (in site order) burn this tick; the rest sit cold. `gasRank`
+      // is this plant's 0-based position among the civ's finished gas plants (tickPowerSources bills the same ones).
+      return gasRank < gasPlantsFueled(ctx, civ) ? GAS_MW[e] : 0;
+    case 'wind_turbine':
+      return Number((WIND_MW[e] * windSeasonFactor(ctx, t) * windGust(ctx, t)).toFixed(2));
+    case 'solar_farm':
+      return Number((SOLAR_MW * solarFactor(ctx)).toFixed(2));
+    case 'nuclear_plant':
+      return NUCLEAR_MW;
+    case 'incinerator':
+      return incineratorMw(ctx, civ, t);
+    default:
+      return 0;
+  }
+}
+
+/** Nominal gold per tick burned as fuel / upkeep by this source (gas plants, nuclear). */
+export function powerSourceFuelGold(_ctx: WorldContext, civ: Civilization, t: Tile): number {
+  if (t.structure === 'gas_plant') return gasFuelGold(civ);
+  if (t.structure === 'nuclear_plant') return NUCLEAR_UPKEEP_GOLD;
+  return 0;
+}
+
+// ---- Nuclear meltdown + fallout ----
+
+/** Meltdown chance this tick for a finished nuclear plant (0 when neither neglect condition holds). */
+export function meltdownChance(civ: Civilization, t: Tile): number {
+  if (t.structure !== 'nuclear_plant') return 0;
+  let p = 0;
+  if (t.maxHp > 0 && t.hp < t.maxHp * MELTDOWN_HP_FRAC) p += MELTDOWN_CHANCE_DAMAGED;
+  if (getDepartmentBudgetMult(civ, 'utilities') < MELTDOWN_BUDGET_MULT) p += MELTDOWN_CHANCE_UNDERFUNDED;
+  return p;
+}
+
+/** Turns the plant's footprint to ruins and starts the fallout clock on the primary tile. */
+export function triggerMeltdown(ctx: WorldContext, t: Tile): void {
+  const dims = getFixedMultiTileDims('nuclear_plant') ?? { w: 3, h: 3 };
+  const ox = t.multiTileOrigin?.x ?? t.x;
+  const oy = t.multiTileOrigin?.y ?? t.y;
+  for (let dy = 0; dy < dims.h; dy++) {
+    for (let dx = 0; dx < dims.w; dx++) {
+      const c = ctx.tiles[oy + dy]?.[ox + dx];
+      if (!c || c.structure !== 'nuclear_plant') continue;
+      c.structure = 'ruins';
+      c.multiTileOrigin = null;
+      c.multiTileSize = null;
+      c.hp = STRUCTURE_DEFS.ruins.maxHp;
+      c.maxHp = STRUCTURE_DEFS.ruins.maxHp;
+      c.buildProgress = 100;
+      c.powered = false;
+      c.excavated = true;
+      c.ruinArtifactSeed = undefined;
+      c.onFire = 0;
+      ctx.markTileDirty?.(c.x, c.y, true);
+    }
+  }
+  const prim = ctx.tiles[oy]?.[ox] ?? t;
+  prim.falloutUntil = (ctx.totalTicks ?? 0) + FALLOUT_TICKS;
+  ctx.addChronicle(`Meltdown! The nuclear plant at (${ox}, ${oy}) has failed and fallout is spreading.`, 'urgent', {
+    x: ox,
+    y: oy,
+  });
+}
+
+/** Pollution peak the ruins on `t` still stamp (radius FALLOUT_RADIUS), 0 when there is no fallout. Pure. */
+export function falloutPollution(t: Tile, tick: number): number {
+  const until = t.falloutUntil;
+  if (until === undefined || until <= tick) return 0;
+  return (FALLOUT_PEAK * Math.min(FALLOUT_TICKS, until - tick)) / FALLOUT_TICKS;
+}
+
+// ---- Per-tick hook ----
+
+/**
+ * Per-tick power hook, called once per civ per citySystems pass (which can run several times per tick). It
+ * guards on `civ.powerBilledTick`, a SAVED field, so the first pass after loading a save does not bill again.
+ * Bills gas fuel for the first `gasPlantsFueled` gas plants (the same ones `powerSourceCapacityMw` lets burn),
+ * bills nuclear upkeep (never below 0 gold), and rolls meltdowns.
+ */
+export function tickPowerSources(ctx: WorldContext, civ: Civilization, sources: ReadonlyArray<Tile>): void {
+  const tick = ctx.totalTicks ?? 0;
+  if (tick <= 0 || civ.powerBilledTick === tick) return;
+  const fueledCap = gasPlantsFueled(ctx, civ);
+  const disastersOn = isCrisisEnabled(ctx, 'disasters');
+  const gasFuel = gasFuelGold(civ);
+  let paid = 0;
+  let melt: Tile | null = null;
+  for (let i = 0; i < sources.length; i++) {
+    const t = sources[i];
+    if (t.buildProgress < 80) continue;
+    if (t.structure === 'gas_plant') {
+      if (paid < fueledCap && civ.gold >= gasFuel) {
+        civ.gold -= gasFuel;
+        paid++;
+      }
+    } else if (t.structure === 'nuclear_plant') {
+      civ.gold = Math.max(0, civ.gold - NUCLEAR_UPKEEP_GOLD);
+      if (disastersOn && melt === null) {
+        const p = meltdownChance(civ, t);
+        if (p > 0 && hashRoll(tick, 104729 + t.y * 4096 + t.x) < p) melt = t;
+      }
+    }
+  }
+  civ.powerBilledTick = tick;
+  civ.gasPlantsFueled = gasFuel > 0 ? paid : undefined;
+  if (melt) triggerMeltdown(ctx, melt);
+}
+
+// ---- AI ----
+
+/** The four new generators (not coal, not the incinerator): the AI counts them as plants. */
+export function isAltPowerPlant(st: StructureType): boolean {
+  return st === 'gas_plant' || st === 'wind_turbine' || st === 'solar_farm' || st === 'nuclear_plant';
+}
+
+/**
+ * Computer / auto-build choice of WHAT power source to build when the grid is short. Called from one line in
+ * civAi.chooseAiBuild with its `pick` callback. It tries, best first: nuclear (rich, Age III, budget healthy),
+ * solar (Age III, up to 3), wind (Age II+, up to 4, preferred when the air is dirty or gold is thin), gas
+ * (Age II+, only with a gold cushion for its fuel), then the legacy coal plant. A kind in `skip` (could not be
+ * afforded or sited) falls through to the next one. It never stacks a second new plant while one is unfinished.
+ */
+export function pickAiPowerSource(
+  pick: (t: StructureType, cond: boolean | (() => boolean)) => void,
+  civ: Civilization,
+  era: number,
+  avgPollution: number,
+  skip: ReadonlySet<StructureType> | undefined,
+  pending: Partial<Record<StructureType, number>>,
+  unfinished: Partial<Record<StructureType, number>>,
+  cond: boolean
+): void {
+  if (!cond) return;
+  const have: Partial<Record<StructureType, number>> = {};
+  const lines = civ.utilityLedger?.power.sources;
+  if (lines) for (let i = 0; i < lines.length; i++) have[lines[i].structure] = lines[i].count;
+  const kinds: StructureType[] = ['gas_plant', 'wind_turbine', 'solar_farm', 'nuclear_plant'];
+  let building = 0;
+  for (const k of kinds) building += (pending[k] ?? 0) + (unfinished[k] ?? 0);
+  const n = (k: StructureType): number => (have[k] ?? 0) + (pending[k] ?? 0) + (unfinished[k] ?? 0);
+  const gold = civ.gold;
+  const dirty = avgPollution >= 14;
+  const budgetOk = getDepartmentBudgetMult(civ, 'utilities') >= 0.85;
+  if (building === 0) {
+    const order: StructureType[] = [];
+    if (era >= 3 && gold >= 500 && budgetOk && n('nuclear_plant') < 2) order.push('nuclear_plant');
+    if (era >= 3 && gold >= 140 && n('solar_farm') < 3) order.push('solar_farm');
+    const wind = era >= 2 && n('wind_turbine') < 4;
+    const gas = era >= 2 && gold >= 200 && !dirty;
+    if (dirty || gold < 120) {
+      if (wind) order.push('wind_turbine');
+      if (gas) order.push('gas_plant');
+    } else {
+      if (gas) order.push('gas_plant');
+      if (wind) order.push('wind_turbine');
+    }
+    for (const k of order) {
+      if (!skip || !skip.has(k)) {
+        pick(k, true);
+        return;
+      }
+    }
+  }
+  pick('power_plant', true);
+}

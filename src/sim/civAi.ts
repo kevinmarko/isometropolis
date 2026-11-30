@@ -1,3 +1,4 @@
+import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
 import {
   SERVICE_MAX_LEVEL,
   getAllStationLoads,
@@ -43,6 +44,7 @@ import {
 } from './citySystems.ts';
 import { stepAiRivalryForCiv } from './aiRivalry.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { isAltPowerPlant, pickAiPowerSource } from './utilities/power.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
 import { getDistrictForTile } from './districts.ts';
@@ -63,6 +65,8 @@ import {
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
 import { getNightOwlCommercialMultiplier } from './transitEconomics.ts';
 import { canRedevelopTile } from './neighborhoods.ts';
+import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
+import { WATER_CFG, sewageHealthPenalty, sewagePlagueMult } from './utilities/water.ts';
 import { getActiveSanctionEffects } from './envoysAndCharters.ts';
 import { AI_HIGHWAY_CFG, aiBuildElevatedHighway, aiBuildInterchange, importGoldNeeded, payWithImports } from './highwayBuild.ts';
 import {
@@ -1929,6 +1933,7 @@ function siteSharedScore(
     (y > 0 && tiles[y - 1][x].elevation === 0);
 
   if (kind === 'dock' && !nearWater) return -Infinity;
+  if (needsWaterIntake(kind) && !touchesIntakeWater(tiles, x, y, 1, 1)) return -Infinity; // pumps / outfalls
   // Same placement rules as the player's decrees (engine.ts canPlaceDecreeAt / canPlaceMultiTileAt)
   if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) return -Infinity;
   if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) return -Infinity;
@@ -2381,7 +2386,7 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   else if (t.structure === 'park') {
     c.parks++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.6;
-  } else if (t.structure === 'power_plant') c.powerPlants++;
+  } else if (t.structure === 'power_plant' || isAltPowerPlant(t.structure)) c.powerPlants++;
   else if (t.structure === 'substation') c.substations++;
   else if (t.structure === 'transit_depot') c.transitDepots++;
   else if (t.structure === 'metro_station') {
@@ -3438,8 +3443,8 @@ export function computeCityAttractiveness(
       headline: `${sys.unpoweredBuildings} Bldg(s) Lack Power`,
       detail:
         potentialUtilityBeds > 0
-          ? `Place a Power Works on any connected road to unlock +${potentialUtilityBeds} housing beds & +18% output!`
-          : 'Place a Power Works touching a connected road to energize Age II+ towers & factories.',
+          ? `Place a Coal Power Plant on any connected road (or a wind turbine / gas plant from Age II) to unlock +${potentialUtilityBeds} housing beds & +18% output!`
+          : 'Place a power plant touching a connected road to energize Age II+ towers & factories. Wind turbines and gas plants join in Age II.',
       toolId: 'civ_power',
       buttonLabel: '⚡ Add Power',
     });
@@ -3451,10 +3456,88 @@ export function computeCityAttractiveness(
       priority: 'high',
       icon: '🚰',
       headline: `${sys.unwateredBuildings} Bldg(s) Lack Water`,
-      detail: 'Drag an Aqueduct / Water Main onto a connected road to hydrate dry city blocks.',
+      detail:
+        civ.era >= 2
+          ? 'Build a Water Well, Pump (on the shore) or Water Tower, then link it with an Aqueduct / Water Main to hydrate dry city blocks.'
+          : 'Drag an Aqueduct / Water Main onto a connected road to hydrate dry city blocks. A Water Well gives a small supply anywhere.',
       toolId: 'civ_aqueduct',
       buttonLabel: '🚰 Add Water',
     });
+  }
+
+  // Utilities overhaul: advice from the per-civ ledger (sim/utilities/ledger.ts). Every field may be missing or zero.
+  const ul = civ.utilityLedger;
+  if (ul) {
+    const num = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+    const solarCount = (ul.power?.sources ?? []).filter((s) => s.structure === 'solar_farm').reduce((a, s) => a + num(s.count), 0);
+    const fullLandfill = (ul.waste?.landfills ?? []).reduce((best, l) => (num(l.fillPct) > num(best?.fillPct) ? l : best), undefined as { x: number; y: number; fillPct: number } | undefined);
+    const waterSupply = num(ul.water?.supplyResidents), waterDemand = num(ul.water?.demandResidents);
+    if (num(ul.power?.demandMw) > 0 && num(ul.power?.supplyMw) < num(ul.power?.demandMw) * 0.98) {
+      recommendations.push({
+        id: 'util_power_short',
+        priority: 'high',
+        icon: '🌙',
+        headline: `Power short by ${Math.ceil(num(ul.power?.demandMw) - num(ul.power?.supplyMw))} MW`,
+        detail:
+          solarCount > 0
+            ? 'Night brownouts: solar farms make nothing in the dark. Add a gas plant (Age II) or a nuclear plant (Age III) to cover the night peak.'
+            : civ.era >= 2
+              ? 'Demand has outgrown your plants. Add a gas plant or a wind turbine row (Age II), or another Coal Power Plant.'
+              : 'Demand has outgrown your plants. Add another Coal Power Plant.',
+        toolId: civ.era >= 2 ? 'civ_gas_plant' : 'civ_power',
+        buttonLabel: civ.era >= 2 ? '⚡ Add Gas Plant' : '⚡ Add Power',
+      });
+    }
+    if (civ.era >= 2 && waterDemand > 0 && waterSupply > 0 && waterSupply < waterDemand * 0.95) {
+      recommendations.push({
+        id: 'util_water_tower',
+        priority: 'opportunity',
+        icon: '🗼',
+        headline: 'Water supply is stretched',
+        detail: 'Build a Water Tower: it adds pressure (+10% supply each) and stops summer drawdown. Pumps need shoreline; wells work anywhere.',
+        toolId: 'civ_water_tower',
+        buttonLabel: '🗼 Add Water Tower',
+      });
+    }
+    if (civ.era >= 2 && num(ul.sewage?.untreatedPct) >= 20) {
+      recommendations.push({
+        id: 'util_sewage',
+        priority: 'high',
+        icon: '🚽',
+        headline: `${Math.round(num(ul.sewage?.untreatedPct))}% of sewage is untreated`,
+        detail:
+          civ.era >= 3
+            ? 'Untreated sewage hurts health and land value. Build a Sewage Plant (clean) instead of more outfalls, which foul the water your pumps drink.'
+            : 'Untreated sewage hurts health and land value. Build a Sewage Outfall on the shore (it dirties the water nearby, so keep pumps upstream).',
+        toolId: civ.era >= 3 ? 'civ_sewage_plant' : 'civ_sewage_outfall',
+        buttonLabel: '🚽 Add Sewage',
+      });
+    }
+    if (fullLandfill && num(fullLandfill.fillPct) >= 80) {
+      recommendations.push({
+        id: 'util_landfill_full',
+        priority: num(fullLandfill.fillPct) >= 95 ? 'critical' : 'high',
+        icon: '🗑️',
+        headline: `Your landfill is ${Math.round(num(fullLandfill.fillPct))}% full`,
+        detail:
+          civ.era >= 2
+            ? 'A full landfill stops taking trash and garbage piles up. Open a new landfill, or burn it in an Incinerator (which also makes power).'
+            : 'A full landfill stops taking trash and garbage piles up. Open a new landfill before it fills.',
+        toolId: 'civ_landfill',
+        buttonLabel: '🗑️ New Landfill',
+        focus: { x: fullLandfill.x, y: fullLandfill.y },
+      });
+    } else if (num(ul.waste?.generatedPerTick) > 0 && num(ul.waste?.disposalCapPerTick) < num(ul.waste?.generatedPerTick) * 0.9) {
+      recommendations.push({
+        id: 'util_trash_capacity',
+        priority: 'high',
+        icon: '🗑️',
+        headline: 'Trash is piling up',
+        detail: 'Collection works but nothing can take the trash. Add a landfill (any age), an Incinerator or a Recycling Center.',
+        toolId: 'civ_landfill',
+        buttonLabel: '🗑️ Add Landfill',
+      });
+    }
   }
 
   if (unemployed >= 10) {
@@ -3960,6 +4043,54 @@ export function aiUpgradeOverloadedService(ctx: WorldContext, civ: Civilization,
   return true;
 }
 
+/**
+ * Trash disposal for the AI (utilities/waste.ts `aiWasteBuildWanted`): a landfill when trash backs up in Age I,
+ * an incinerator later, and a fresh landfill when the last one nears full.
+ */
+function pickAiWasteBuild(
+  civ: Civilization,
+  pick: (t: StructureType, cond: boolean) => void,
+  queued: (st: StructureType) => number
+): void {
+  const want = aiWasteBuildWanted(civ, queued);
+  if (want) pick(want, true);
+}
+
+/**
+ * Utilities overhaul (docs/features/utilities-overhaul.md §2, workstream B): the AI's water & sewage wishes.
+ * Builds a pump (or well) and water towers while water pressure is short, and a sewage plant (Age III) or an
+ * outfall (Age II) while sewage goes untreated. One of each kind at a time; null when nothing is wanted.
+ */
+export function pickAiWaterBuild(
+  civ: Civilization,
+  stat: CivStructureCounts,
+  pend: Partial<Record<StructureType, number>>,
+  skip: ReadonlySet<StructureType> | undefined,
+  siteFor: (k: StructureType) => Tile | null
+): StructureType | null {
+  const pop = civ.population;
+  if (civ.era < 2 || pop < WATER_CFG.sewageMinPop) return null;
+  const L = civ.utilityLedger;
+  const open = (k: StructureType): boolean => !(skip && skip.has(k)) && (pend[k] ?? 0) + (stat.unfinished[k] ?? 0) === 0;
+  const done = (lines: ReadonlyArray<{ structure: StructureType; count: number }> | undefined, k: StructureType): number =>
+    lines?.find((l) => l.structure === k)?.count ?? 0;
+
+  if (pop >= 60 && (L?.sewage.untreatedPct ?? 0) > 0) {
+    if (civ.era >= 3 && open('sewage_plant') && siteFor('sewage_plant')) return 'sewage_plant';
+    if (open('sewage_outfall') && siteFor('sewage_outfall')) return 'sewage_outfall';
+  }
+
+  const status = civ.utilityPeakReport?.waterStatus;
+  if (status === undefined || status === 'pressurized') return null;
+  const towers = done(L?.water.sources, 'water_tower');
+  const wantTower = open('water_tower') && towers < Math.min(6, Math.ceil(pop / 3000));
+  if (status === 'summer_drawdown' && wantTower) return 'water_tower';
+  const pumps = done(L?.water.sources, 'water_pump');
+  if (open('water_pump') && pumps < Math.ceil(pop / 2500) && siteFor('water_pump')) return 'water_pump';
+  if (open('water_well') && done(L?.water.sources, 'water_well') < 8) return 'water_well';
+  return wantTower ? 'water_tower' : null;
+}
+
 export function chooseAiBuild(
   ctx: WorldContext,
   civ: Civilization,
@@ -4096,12 +4227,14 @@ export function chooseAiBuild(
         sys.wateredPct < 82 &&
         have('aqueduct', stat.aqueducts) < Math.ceil((totalHousing + stat.factories + stat.markets + 4) / 12))
   );
+  const aiWater = pickAiWaterBuild(civ, stat, pend, skip, siteFor);
+  if (aiWater) pick(aiWater, true);
   pick(
     'park',
     have('park', stat.parks) < parkTarget &&
       (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
   );
-  pick('power_plant', powerShort);
+  pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, powerShort);
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
   pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
   pick(
@@ -4133,6 +4266,7 @@ export function chooseAiBuild(
     'recycling_center',
     have('recycling_center', stat.recyclingCenters) < tgt('recyclingCenter') && era >= 2 && pop >= 30
   );
+  pickAiWasteBuild(civ, pick, (st) => (pend[st] ?? 0) + (stat.unfinished[st] ?? 0));
   pick('university', have('university', stat.universities) < universityTarget && era >= 2 && pop >= 36);
   pick(
     'metro_station',
@@ -4532,17 +4666,25 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         t.structure !== 'pedestrian_street' &&
         isMultiTilePrimary(t)
       ) {
+        // Trash (utilities/waste.ts): a recycling centre cuts what a tile makes by 30%; covered tiles hand it to
+        // collection and shed 8 x the civ's disposal ratio (1 = all of it is taken), the rest piles up.
+        const wg = wasteGenerationOf(t.structure) * (t.recycleCoverage ? 1 - RECYCLING_GENERATION_CUT : 1);
+        civ.wasteGenAcc = (civ.wasteGenAcc ?? 0) + wg;
         if (t.sanitationCoverage) {
-          t.wasteLoad = Math.max(0, (t.wasteLoad ?? 0) - 8);
+          civ.wasteColAcc = (civ.wasteColAcc ?? 0) + wg;
+          const dr = civ.wasteDisposalRatio ?? 1;
+          t.wasteLoad =
+            dr >= 1
+              ? Math.max(0, (t.wasteLoad ?? 0) - COLLECTION_RATE)
+              : clamp((t.wasteLoad ?? 0) - COLLECTION_RATE * dr + wg * (1 - dr), 0, 100);
         } else {
-          const wg = t.structure === 'factory' || t.structure === 'market' ? 5 : 3;
           t.wasteLoad = clamp((t.wasteLoad ?? 0) + wg, 0, 100);
           if (
             disastersOn &&
             (t.wasteLoad ?? 0) >= 82 &&
             t.plagueTimer === 0 &&
             t.blessedTimer <= 0 &&
-            ctx.rng() < 0.025
+            ctx.rng() < 0.025 * sewagePlagueMult(civ)
           ) {
             t.plagueTimer = 4;
             ctx.markTileDirty?.(x, y);
@@ -4639,6 +4781,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
   }
 
   // Plague propagation & Density Upgrades (house, farm, market -> level 1..3)
+  settleWaste(ctx); // trash totals -> disposal ratio, landfill fill, incinerator upkeep (utilities/waste.ts)
+  retireFullLandfills(ctx); // auto-build civs cap a full landfill as a park once a replacement runs
   const systemsByCiv = evaluateCitySystems(ctx, { advanceNeighborhoodTick: true });
   const widenedRoadCivs = new Set<number>();
 
@@ -4832,7 +4976,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     const taxRate = civ.taxRate ?? 9;
 
     // Dense city blight outbreak risk if overcrowded without Hospital
-    const blightChance = ordinances.free_clinics ? 0.016 : 0.035;
+    const blightChance = (ordinances.free_clinics ? 0.016 : 0.035) * sewagePlagueMult(civ);
     if (disastersOn && civ.population >= 18 && stat.hospitals === 0 && ctx.rng() < blightChance && civ.capital) {
       let victim: Tile | undefined;
       for (let si = 0; si < civStructTiles.length; si++) {
@@ -4911,7 +5055,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       smogPenalty -
       Math.min(12, Math.floor((sys.unwateredBuildings + sys.unpoweredBuildings * 0.5) * 0.6)) -
       Math.max(0, (taxRate - 11) * 2) -
-      plagueHealthPenalty(stat.plaguedTiles, totalHousing);
+      plagueHealthPenalty(stat.plaguedTiles, totalHousing) -
+      sewageHealthPenalty(civ);
     const demoHealth = sys.demographics ?? civ.demographics;
     let seniorCareHealthDelta = 0;
     if (demoHealth && demoHealth.seniorCareDemandFactor >= 1.15) {
@@ -5077,8 +5222,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     );
     spawnFleetVehicle(
       'sanitation_truck',
-      (t) => t.structure === 'recycling_center',
-      Math.min(2, stat.recyclingCenters)
+      (t) => t.structure === 'recycling_center' || t.structure === 'landfill' || t.structure === 'incinerator',
+      Math.min(3, stat.recyclingCenters + wasteSiteCount(civ))
     );
     const freightSources = stat.warehouses + stat.factories + stat.farms;
     const freightSinks = stat.markets + stat.taverns + stat.emporiums + stat.offices;

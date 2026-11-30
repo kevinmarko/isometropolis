@@ -1,3 +1,4 @@
+import { finishLandfillClear, landfillFootprint, type LandfillFootprint } from './utilities/waste.ts';
 import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
 import {
   SERVICE_MAX_LEVEL,
@@ -107,6 +108,7 @@ import {
   type CorridorDragRequest,
 } from './roadPlanner.ts';
 import { isNavigableWater } from './maritime.ts';
+import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
 import {
   DEITY_SWITCH_COOLDOWN_TICKS,
   DEITY_SWITCH_FAITH_COST,
@@ -504,7 +506,19 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'lighthouse',
   'cathedral',
   'observation_tower',
-  'service_plaza',
+  'service_plaza',  // Utilities overhaul (appended; never reorder)
+  'gas_plant',
+  'wind_turbine',
+  'solar_farm',
+  'nuclear_plant',
+  'water_well',
+  'water_pump',
+  'water_tower',
+  'water_treatment',
+  'sewage_outfall',
+  'sewage_plant',
+  'landfill',
+  'incinerator',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -3561,6 +3575,18 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_cathedral') return 'cathedral';
     if (tool === 'civ_observation_tower') return 'observation_tower';
     if (tool === 'civ_service_plaza') return 'service_plaza';
+    if (tool === 'civ_gas_plant') return 'gas_plant';
+    if (tool === 'civ_wind_turbine') return 'wind_turbine';
+    if (tool === 'civ_solar_farm') return 'solar_farm';
+    if (tool === 'civ_nuclear_plant') return 'nuclear_plant';
+    if (tool === 'civ_water_well') return 'water_well';
+    if (tool === 'civ_water_pump') return 'water_pump';
+    if (tool === 'civ_water_tower') return 'water_tower';
+    if (tool === 'civ_water_treatment') return 'water_treatment';
+    if (tool === 'civ_sewage_outfall') return 'sewage_outfall';
+    if (tool === 'civ_sewage_plant') return 'sewage_plant';
+    if (tool === 'civ_landfill') return 'landfill';
+    if (tool === 'civ_incinerator') return 'incinerator';
     if (tool === 'civ_highway') return t.structure === 'none' ? 'road' : t.structure;
     if (tool === 'civ_el_rail') return t.structure === 'none' ? 'rail_track' : t.structure;
     if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop') return t.structure;
@@ -4306,6 +4332,7 @@ export class WorldState implements WorldContext {
       }
     }
 
+    if (needsWaterIntake(st) && !touchesIntakeWater(this.tiles, ox, oy, mw, mh)) return false;
     const needsCoast =
       st === 'cargo_seaport' || (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
     if (needsCoast) {
@@ -4429,6 +4456,7 @@ export class WorldState implements WorldContext {
       );
     }
     if (t.elevation === 0) return false;
+    if (needsWaterIntake(st) && !getFixedMultiTileDims(st)) return touchesIntakeWater(this.tiles, t.x, t.y, 1, 1);
     if (st === 'canal') {
       return t.elevation >= 1 && t.elevation <= 2 && t.structure !== 'canal';
     }
@@ -5331,6 +5359,7 @@ export class WorldState implements WorldContext {
       let cleared = 0;
       const isClearable = this.makeSmiteClearPredicate(chosen.id);
       const tunnelHits: Array<{ x: number; y: number; groupId: number }> = [];
+      const landfillClears: LandfillFootprint[] = [];
       for (const c of coords) {
         const t = this.tiles[c.y]?.[c.x];
         if (!t || !isClearable(t)) continue;
@@ -5350,7 +5379,9 @@ export class WorldState implements WorldContext {
           if (t.structure === 'ruins' && !t.excavated) {
             excavateRuinsTile(this, this.getCiv(t.ownerCivId) ?? chosen, t);
           }
+          const landfillFp = landfillFootprint(this.tiles, t);
           this.destroyStructureAt(c.x, c.y, false, true);
+          if (landfillFp) landfillClears.push(landfillFp); // a full landfill becomes a park once the drag is done
           t.zone = 'none';
           t.zoneDensity = 1;
         } else if (t.elevatedDeck || t.tunnelTube || t.isTunnel) {
@@ -5393,6 +5424,7 @@ export class WorldState implements WorldContext {
           }
         }
       }
+      for (const fp of landfillClears) finishLandfillClear(this, fp);
       if (cleared > 0) {
         if (tunnelHits.length > 0) this.tidyTunnelsAfterClear(tunnelHits);
         recalculateTerritories(this);
@@ -7589,6 +7621,9 @@ export class WorldState implements WorldContext {
         if (t.pollution) setExtra('pl', t.pollution);
         if (t.transitCoverage) setExtra('tc', t.transitCoverage);
         if (t.wasteLoad !== undefined) setExtra('wl', t.wasteLoad);
+        if (t.landfillFill !== undefined) setExtra('lff', t.landfillFill);
+        if (t.waterContam !== undefined) setExtra('wct', t.waterContam);
+        if (t.falloutUntil !== undefined) setExtra('fou', t.falloutUntil);
         if (t.crimeRisk !== undefined) setExtra('cr', t.crimeRisk);
         if (t.parkStyle !== undefined) setExtra('pks', t.parkStyle);
         if (t.educationAccess) setExtra('ea', t.educationAccess);
@@ -7808,6 +7843,9 @@ export class WorldState implements WorldContext {
           if (ex.pl !== undefined) t.pollution = ex.pl as number;
           if (ex.tc !== undefined) t.transitCoverage = ex.tc as number;
           if (ex.wl !== undefined) t.wasteLoad = ex.wl as number;
+          if (ex.lff !== undefined) t.landfillFill = ex.lff as number;
+          if (ex.wct !== undefined) t.waterContam = ex.wct as number;
+          if (ex.fou !== undefined) t.falloutUntil = ex.fou as number;
           if (ex.cr !== undefined) t.crimeRisk = ex.cr as number;
           if (typeof ex.pks === 'string' && ex.pks in PARK_STYLE_DEFS) t.parkStyle = ex.pks as ParkStyle;
           if (ex.ea !== undefined) t.educationAccess = ex.ea as number;
