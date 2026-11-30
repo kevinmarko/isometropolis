@@ -17,8 +17,9 @@ git fetch --prune -q
 git status -sb | head -1                  # want: main...origin/main
 git log --oneline -1 origin/main
 
-# Branches with commits not on main. callingallships/* are someone else's experiments: ignore them.
-for b in $(git branch -r | grep -v -e HEAD -e callingallships); do
+# Branches with commits not on main. callingallships/* are Claude cloud sessions' work for the user (each backs a
+# PR): list them, but report them separately as "open cloud-session PRs", not as lost or stray work.
+for b in $(git branch -r | grep -v -e HEAD); do
   n=$(git rev-list --count origin/main..$b); [ "$n" -gt 0 ] && echo "$b +$n"
 done
 ```
