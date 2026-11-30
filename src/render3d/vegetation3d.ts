@@ -196,6 +196,9 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
       if (isWaterTile(t)) continue;
 
       if (t.structure === 'park') {
+        // Styles that draw their own trees (planters) or fill the tile (courts, stalls) get no lawn trees here
+        const ps = t.parkStyle ?? 'classic';
+        if (ps !== 'classic' && ps !== 'garden') continue;
         // Place 3-4 trees in the 4 quadrant lawns outside r = 0.25 so central fountain/gazebo/pond stay clear
         const skipQuad = hash01(tx, ty, 51) > 0.35 ? Math.floor(hash01(tx, ty, 52) * 4) : -1;
         for (let q = 0; q < 4; q++) {

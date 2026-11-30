@@ -142,6 +142,7 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + ((t.tramRouteMask ?? 0) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.roadCondition ?? 100) < 60 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.waterPipe ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.parkStyle ?? '')) | 0;
   if (t.multiTileOrigin) {
     h = (Math.imul(h, 31) + (t.multiTileOrigin.x | 0)) | 0;
     h = (Math.imul(h, 31) + (t.multiTileOrigin.y | 0)) | 0;

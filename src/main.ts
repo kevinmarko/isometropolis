@@ -25,6 +25,7 @@ import {
   MUSTER_ROLE_DEFS,
   OVERLAY_DEFS,
   ROAD_STYLE_DEFS,
+  PARK_STYLE_DEFS,
   ROAD_STYLE_ORDER,
   TOOL_DEFS,
   WAR_RELIC_DEFS,
@@ -48,6 +49,7 @@ import {
   MusterRoleChoice,
   OverlayMode,
   RoadAutoZoneChoice,
+  ParkStyle,
   RoadStyle,
   SurveyGridMode,
   TILE_H,
@@ -939,6 +941,19 @@ document.getElementById('road-style-toolbar')!.addEventListener('click', (e) => 
   hud.syncRoadStyleSelection(style, state);
   updatePreview();
   hud.announce(`Road type set to ${ROAD_STYLE_DEFS[style].label}`);
+  sound.playClick();
+});
+
+document.getElementById('park-style-toolbar')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-park-style]');
+  const style = btn?.dataset.parkStyle as ParkStyle | undefined;
+  if (!style || !(style in PARK_STYLE_DEFS)) return;
+  state.setParkStyle(style);
+  if (activeTool !== 'civ_park') selectTool('civ_park');
+  else hud.syncToolSelection(activeTool, state);
+  hud.syncParkStyleSelection(style);
+  updatePreview();
+  hud.announce(`Park style set to ${PARK_STYLE_DEFS[style].label}`);
   sound.playClick();
 });
 

@@ -15,6 +15,7 @@ import {
   MUSTER_ROLE_DEFS,
   OVERLAY_DEFS,
   ROAD_STYLE_DEFS,
+  PARK_STYLE_DEFS,
   STRUCTURE_DEFS,
   TOOL_DEFS,
   WAR_RELIC_DEFS,
@@ -79,6 +80,7 @@ import {
   MusterRoleChoice,
   OverlayMode,
   RoadAutoZoneChoice,
+  ParkStyle,
   RoadStyle,
   StructureType,
   SurveyGridMode,
@@ -173,6 +175,8 @@ export class HudView {
   private roadStyleCard = document.getElementById('road-style-card')!;
   private roadPickerMeta = document.getElementById('road-picker-meta')!;
   private militaryCommandCard = document.getElementById('military-command-card')!;
+  private parkStyleCard = document.getElementById('park-style-card')!;
+  private parkPickerMeta = document.getElementById('park-picker-meta')!;
   private militaryPickerMeta = document.getElementById('military-picker-meta')!;
   private milSquadStatus = document.getElementById('mil-squad-status')!;
   private milRelicsCount = document.getElementById('mil-relics-count')!;
@@ -529,6 +533,8 @@ export class HudView {
     }
     this.roadStyleCard.hidden = false;
     this.militaryCommandCard.hidden = !isMilitaryTool(tool);
+    this.parkStyleCard.hidden = tool !== 'civ_park';
+    if (tool === 'civ_park' && state) this.syncParkStyleSelection(state.activeParkStyle);
     if (state && isMilitaryTool(tool)) {
       this.syncMilitaryCommand(state);
     }
@@ -765,6 +771,22 @@ export class HudView {
       const next = String(Number(btn.dataset.density) === density);
       if (btn.getAttribute('aria-pressed') !== next) btn.setAttribute('aria-pressed', next);
     }
+  }
+
+  /** Park & Plaza Style row (shown with the Park tool): pressed state, tooltips and the effect summary. */
+  public syncParkStyleSelection(style: ParkStyle): void {
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('#park-style-toolbar button[data-park-style]')) {
+      const id = btn.dataset.parkStyle as ParkStyle | undefined;
+      if (!id || !(id in PARK_STYLE_DEFS)) continue;
+      const def = PARK_STYLE_DEFS[id];
+      const pressed = String(id === style);
+      if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed', pressed);
+      const title = `${def.label}: ${def.summary}`;
+      if (btn.title !== title) btn.title = title;
+    }
+    const d = PARK_STYLE_DEFS[style];
+    const meta = `${d.smog} smog · +${d.landValue} LV · r${d.radius}`;
+    if (this.parkPickerMeta.textContent !== meta) this.parkPickerMeta.textContent = meta;
   }
 
   public syncRoadStyleSelection(style: RoadStyle, state?: WorldState): void {
@@ -1525,7 +1547,9 @@ export class HudView {
           ? `${roadStyleDef.icon} ${roadStyleDef.label} (${roadTierLabel} · Age ${tile.structureEra})${sidewalkStnSuffix}${infraFeatureSuffix}${waterPipeSuffix}`
           : tile.structure === 'bridge' && roadStyleDef
             ? `${roadStyleDef.icon} ${roadStyleDef.bridgeLabel} (Age ${tile.structureEra})${sidewalkStnSuffix}${infraFeatureSuffix}${waterPipeSuffix}`
-            : `${structureBaseLabel}${footprintBadge} (Age ${tile.structureEra}${tierText})${sidewalkStnSuffix}${infraFeatureSuffix}${waterPipeSuffix}`;
+            : tile.structure === 'park' && tile.parkStyle
+              ? `${PARK_STYLE_DEFS[tile.parkStyle].icon} ${PARK_STYLE_DEFS[tile.parkStyle].label}${footprintBadge} (Age ${tile.structureEra})${waterPipeSuffix}`
+              : `${structureBaseLabel}${footprintBadge} (Age ${tile.structureEra}${tierText})${sidewalkStnSuffix}${infraFeatureSuffix}${waterPipeSuffix}`;
     const densityRoman = tile.zoneDensity === 1 ? 'I' : tile.zoneDensity === 2 ? 'II' : 'III';
     const zoneText =
       tile.zone === 'none' ? 'Unzoned' : `${ZONE_META[tile.zone].label} · Density ${densityRoman}`;

@@ -12,6 +12,7 @@ import {
   MilitaryStance,
   MusterRoleChoice,
   OverlayMode,
+  ParkStyle,
   RoadStyle,
   StructureType,
   Tile,
@@ -1575,6 +1576,59 @@ export const ROAD_STYLE_ORDER: readonly RoadStyle[] = [
   'avenue_4lane',
   'highway',
 ];
+
+export interface ParkStyleDef {
+  label: string;
+  icon: string;
+  summary: string;
+  /** Smog change stamped within `radius` (the classic park: -34). */
+  smog: number;
+  /** Land-value bonus stamped within `radius` (the classic park: +28). */
+  landValue: number;
+  radius: number;
+  /** Paved ground instead of lawn, and no lawn trees (the builder draws its own planters). */
+  paved: boolean;
+}
+
+/**
+ * Park styles (plazas-and-parks, 2026-11-30). One `park` structure, many looks: everything that knows 'park'
+ * (AI, traffic, workforce, tourism, factions) keeps working, and each style trades the park's two effects:
+ * green styles clean more air, paved civic styles raise land value more. 'classic' is the original park and
+ * the value for parks without a style, so existing saves and AI parks are unchanged.
+ */
+export const PARK_STYLE_DEFS: Record<ParkStyle, ParkStyleDef> = {
+  classic: {
+    label: 'Civic Park', icon: '🌳', smog: -34, landValue: 28, radius: 3, paved: false,
+    summary: 'Lawns, paths, a fountain or bandstand and a play corner. Balanced: -34 smog, +28 land value within 3 tiles.',
+  },
+  garden: {
+    label: 'Formal Garden', icon: '🌷', smog: -42, landValue: 26, radius: 3, paved: false,
+    summary: 'Clipped hedge parterres, flower beds and a rose arbour. Cleanest air: -42 smog, +26 land value within 3 tiles.',
+  },
+  town_square: {
+    label: 'Town Square', icon: '⛲', smog: -16, landValue: 36, radius: 3, paved: true,
+    summary: 'Paved civic square with a fountain, planter trees and lamps. Highest prestige: +36 land value, -16 smog within 3 tiles.',
+  },
+  playground: {
+    label: 'Playground', icon: '🛝', smog: -28, landValue: 30, radius: 3, paved: false,
+    summary: 'Swings, slide, climbing frame and sandpit under shade trees. Family favourite: +30 land value, -28 smog within 3 tiles.',
+  },
+  sports: {
+    label: 'Sports Courts', icon: '🏀', smog: -22, landValue: 26, radius: 4, paved: false,
+    summary: 'Fenced ball courts and a running track. Draws from further: +26 land value, -22 smog within 4 tiles.',
+  },
+  market_square: {
+    label: 'Market Square', icon: '🎪', smog: -12, landValue: 32, radius: 3, paved: true,
+    summary: 'Paved square of striped market stalls and crates. Lively: +32 land value, -12 smog within 3 tiles.',
+  },
+};
+
+export const PARK_STYLES: readonly ParkStyle[] = ['classic', 'garden', 'town_square', 'playground', 'sports', 'market_square'];
+
+/** Style of a park tile (undefined = classic). */
+export function parkStyleOf(t: { parkStyle?: ParkStyle }): ParkStyle {
+  return t.parkStyle ?? 'classic';
+}
 
 /** trafficLoad (0-100) at or above which a road counts as congested. Shared by the city report, overlays and advisors. */
 export const CONGESTED_TRAFFIC_LOAD = 70;

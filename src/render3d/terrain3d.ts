@@ -3,6 +3,7 @@
  * dressed seawalls and diorama edge skirts. Water tiles are skipped (water3d draws them).
  */
 import { MAP_SIZE, Season, Tile } from '../types.ts';
+import { PARK_STYLE_DEFS } from '../sim/constants.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
@@ -92,7 +93,11 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
   if (t.terrain === 'scorched') return C.scorched;
   if ((t.structure !== 'none' && URBAN_GROUND.has(t.structure)) || isPavedRoadGround(t)) return mix(C.paving, C.pavingDark, v * 0.5);
   if (t.structure === 'farm') return seasonGrass(mix(C.farm, C.grassA, (t.x + t.y) % 2 === 0 ? 0.15 : 0.45), season, 0, snowy);
-  if (t.structure === 'park') return seasonGrass(mix(C.grassC, C.grassA, v * 0.4), season, 0, snowy);
+  if (t.structure === 'park') {
+    // Paved park styles (town / market square) are stone ground; the rest are lawn
+    if (t.parkStyle && PARK_STYLE_DEFS[t.parkStyle].paved) return mix(C.paving, C.pavingDark, v * 0.5);
+    return seasonGrass(mix(C.grassC, C.grassA, v * 0.4), season, 0, snowy);
+  }
   if (steep >= 1.35) {
     const band = Math.floor(avgH / (ELEV_UNIT * 0.5)) % 3;
     const rock = band === 0 ? C.rock : band === 1 ? C.rockLight : C.rockDark;

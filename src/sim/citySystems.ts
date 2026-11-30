@@ -26,6 +26,7 @@ import {
   isMultiTilePrimary,
   getStructureServiceRadius,
   CONGESTED_TRAFFIC_LOAD,
+  PARK_STYLE_DEFS,
 } from './constants.ts';
 import { roadSpec, STREET_CAPACITY, STREET_LOAD_CAP } from './roadSpec.ts';
 import { computeActiveDealsEffects } from './deals.ts';
@@ -2552,10 +2553,13 @@ export function evaluateCitySystems(
         case 'warehouse':
           stampField(x, y, 2, pollGrid, 14 * cleanAirMult);
           break;
-        case 'park':
-          stampField(x, y, 3, pollGrid, -34);
-          stampField(x, y, 3, lvBonusGrid, 28);
+        case 'park': {
+          // Per-style trade-off (PARK_STYLE_DEFS); classic = the original -34 smog / +28 land value, radius 3
+          const ps = PARK_STYLE_DEFS[t.parkStyle ?? 'classic'];
+          stampField(x, y, ps.radius, pollGrid, ps.smog);
+          stampField(x, y, ps.radius, lvBonusGrid, ps.landValue);
           break;
+        }
         case 'quay':
           stampField(x, y, 3, lvBonusGrid, 22);
           break;

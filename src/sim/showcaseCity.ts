@@ -2,6 +2,7 @@ import {
   BridgeKind,
   CardinalDir8,
   MAP_SIZE,
+  ParkStyle,
   RoadStyle,
   StructureType,
   Tile,
@@ -1302,6 +1303,7 @@ export function createShowcaseMetropolis(): WorldState {
     }
   }
 
+  styleShowcaseParks(world.tiles);
   world.rebuildTradeRoutes();
   syncCivWorkforceAndDemographicsForInit(world, chosen);
   syncCivTourismForInit(world, chosen);
@@ -1328,4 +1330,62 @@ export function createShowcaseMetropolis(): WorldState {
     chosen.capital
   );
   return world;
+}
+
+/**
+ * Gives the showcase's parks styles that fit their surroundings (plazas-and-parks, 2026-11-30), so the demo
+ * city shows the park styles: among offices and shops a town or market square, among homes a playground or a
+ * formal garden, elsewhere classic parks and the odd sports court. Deterministic (tile hash); every tile of a
+ * multi-tile park takes its origin's choice.
+ */
+function styleShowcaseParks(tiles: Tile[][]): void {
+  const N = tiles.length;
+  const hash = (x: number, y: number): number => {
+    let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  const pick = (x: number, y: number): ParkStyle => {
+    let commercial = 0, residential = 0;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const n = tiles[y + dy]?.[x + dx];
+        if (!n) continue;
+        if (n.zone === 'residential') residential++;
+        else if (n.structure !== 'none' && n.structure !== 'road' && n.structure !== 'park') commercial++; // shops, offices, civic
+      }
+    }
+    const r = hash(x, y);
+    if (commercial >= 3 && commercial >= residential) return r < 0.6 ? 'town_square' : 'market_square';
+    if (residential >= 5) return r < 0.45 ? 'playground' : r < 0.8 ? 'garden' : 'classic';
+    return r < 0.75 ? 'classic' : 'sports';
+  };
+  // One style per connected cluster of park tiles: adjacent 1x1 parks form one big park, and mixing styles
+  // across it reads as a patchwork. Clusters of 3+ tiles take a style that repeats well tile by tile (each tile
+  // is its own lot, so a repeated town square would show a grid of fountains).
+  const seen = new Uint8Array(N * N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      if (seen[y * N + x] || tiles[y][x].structure !== 'park') continue;
+      const comp: Tile[] = [];
+      const stack = [y * N + x];
+      seen[y * N + x] = 1;
+      let lots = 0;
+      while (stack.length) {
+        const k = stack.pop()!;
+        const cx = k % N, cy = (k / N) | 0;
+        const t = tiles[cy][cx];
+        comp.push(t);
+        if (!t.multiTileOrigin || (t.multiTileOrigin.x === cx && t.multiTileOrigin.y === cy)) lots++;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= N || ny >= N || seen[ny * N + nx] || tiles[ny][nx].structure !== 'park') continue;
+          seen[ny * N + nx] = 1;
+          stack.push(ny * N + nx);
+        }
+      }
+      const style: ParkStyle = lots >= 3 ? (hash(x, y) < 0.5 ? 'garden' : 'classic') : pick(x, y);
+      for (const t of comp) t.parkStyle = style === 'classic' ? undefined : style;
+    }
+  }
 }

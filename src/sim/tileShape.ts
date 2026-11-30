@@ -71,6 +71,7 @@ export function withCanonicalTileShape(t: Tile): Tile {
     crimeRisk: t.crimeRisk,
     multiTileSize: t.multiTileSize,
     roadStyle: t.roadStyle,
+    parkStyle: t.parkStyle,
     level: t.level,
     structureEra: t.structureEra,
     zoneDensity: t.zoneDensity,
