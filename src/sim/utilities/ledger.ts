@@ -56,13 +56,14 @@ export function buildUtilityLedger(ctx: WorldContext, civ: Civilization, inputs:
     if (w > 0) L.waste.backlog += w;
   }
   const tiles = inputs.sites;
+  let gasRank = 0;
   for (let i = 0; i < tiles.length; i++) {
     const t = tiles[i];
     const st = t.structure;
     if (st === 'none' || t.buildProgress < 80) continue;
     if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
     if (POWER_SOURCE_TYPES.has(st)) {
-      addLine(L.power.sources, st, powerSourceCapacityMw(ctx, civ, t) * u);
+      addLine(L.power.sources, st, powerSourceCapacityMw(ctx, civ, t, st === 'gas_plant' ? gasRank++ : 0) * u);
       L.power.fuelGoldPerTick += powerSourceFuelGold(ctx, civ, t);
     }
     if (WATER_SOURCE_TYPES.has(st)) {

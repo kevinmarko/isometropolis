@@ -1383,6 +1383,10 @@ export interface Civilization {
   utilityLedger?: UtilityLedger;
   /** Trash (src/sim/utilities/waste.ts): share 0-1 of collected trash the civ's disposal sites can take; covered tiles shed 8 x this per tick. */
   wasteDisposalRatio?: number;
+  /** Power (src/sim/utilities/power.ts): world tick of the last gas-fuel / nuclear-upkeep bill. Saved, so a reload never bills a tick twice. */
+  powerBilledTick?: number;
+  /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
+  gasPlantsFueled?: number;
   /** Tons of trash the civ's buildings made last tick (after recycling). The ledger's `waste.generatedPerTick`. */
   wasteGeneratedPerTick?: number;
   /** Tons last tick that covered tiles handed to collection (what disposal has to absorb). */

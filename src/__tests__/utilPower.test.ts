@@ -14,6 +14,7 @@ import {
   NUCLEAR_UPKEEP_GOLD,
   WIND_NOISE,
   falloutPollution,
+  gasPlantsFueled,
   meltdownChance,
   pickAiPowerSource,
   powerSourceCapacityMw,
@@ -167,17 +168,64 @@ describe('gas plant', () => {
 
     // Broke: no fuel, no output, nothing billed (gold never goes negative).
     civ.gold = 0;
-    expect(powerSourceCapacityMw(w, civ, t)).toBe(0);
     w.totalTicks = 12;
+    expect(powerSourceCapacityMw(w, civ, t)).toBe(0);
     tickPowerSources(w, civ, [t]);
     expect(civ.gold).toBe(0);
     evaluateCitySystems(w);
     expect(civ.utilityPeakReport!.effectivePowerCap).toBe(0);
     expect(civ.utilityLedger!.power.sources.find((s) => s.structure === 'gas_plant')!.output).toBe(0);
 
-    // Gold comes back, power comes back.
+    // Gold comes back, power comes back (next tick: tick 12 was already settled as "0 plants fueled").
     civ.gold = 50;
+    w.totalTicks = 13;
     expect(powerSourceCapacityMw(w, civ, t)).toBe(360);
+  });
+
+  it('with gold for only some plants, the unpaid ones make 0 MW and are not billed', () => {
+    const w = arena();
+    const civ = w.getChosenCiv();
+    const a = place(w, 'gas_plant', 36, 36);
+    const b = place(w, 'gas_plant', 44, 36);
+    const c = place(w, 'gas_plant', 52, 36);
+    const fuel = GAS_FUEL_GOLD[3];
+    civ.gold = fuel * 2 + 0.5; // enough for exactly two
+    w.totalTicks = 20;
+    expect(gasPlantsFueled(w, civ)).toBe(2);
+    expect(powerSourceCapacityMw(w, civ, a, 0)).toBe(360);
+    expect(powerSourceCapacityMw(w, civ, b, 1)).toBe(360);
+    expect(powerSourceCapacityMw(w, civ, c, 2)).toBe(0);
+    tickPowerSources(w, civ, [a, b, c]);
+    expect(civ.gold).toBeCloseTo(0.5, 5);
+    // Later passes in the same tick see the post-bill gold but still agree with what was paid.
+    expect(gasPlantsFueled(w, civ)).toBe(2);
+    // The full pipeline: 2 x 360 MW, not 3.
+    civ.gold = fuel * 2 + 0.5;
+    w.totalTicks = 21;
+    evaluateCitySystems(w);
+    const gas = civ.utilityLedger!.power.sources.find((s) => s.structure === 'gas_plant')!;
+    expect(gas.count).toBe(3);
+    // Ledger output is MW x the Utilities budget multiplier: 2 plants' worth, never 3.
+    expect(gas.output).toBeGreaterThan(0);
+    expect(gas.output).toBeLessThan(3 * 360);
+  });
+
+  it('the billing guard is saved: the first pass after loading does not bill the same tick again', () => {
+    const w = arena();
+    const civ = w.getChosenCiv();
+    const t = place(w, 'gas_plant', 40, 40);
+    civ.gold = 100;
+    w.totalTicks = 30;
+    tickPowerSources(w, civ, [t]);
+    expect(civ.gold).toBeCloseTo(100 - GAS_FUEL_GOLD[3], 5);
+    const loaded = WorldState.deserialize(w.serialize());
+    const civ2 = loaded.getChosenCiv();
+    expect(civ2.powerBilledTick).toBe(30);
+    const before = civ2.gold;
+    const t2 = loaded.tiles[40][40];
+    loaded.totalTicks = 30;
+    tickPowerSources(loaded, civ2, [t2]);
+    expect(civ2.gold).toBe(before);
   });
 
   it('is 150 MW in Age II', () => {

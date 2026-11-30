@@ -84,6 +84,18 @@ export function gasFuelGold(civ: Civilization): number {
 }
 
 /**
+ * How many of the civ's gas plants get fuel this tick. Before this tick's bill it is what the treasury can pay
+ * (`floor(gold / fuel)`); once billed it is the number actually paid (stored on the civ), so later citySystems
+ * passes in the same tick, which see the lower post-bill gold, still agree with what was charged.
+ */
+export function gasPlantsFueled(ctx: WorldContext, civ: Civilization): number {
+  const fuel = gasFuelGold(civ);
+  if (fuel <= 0) return Number.POSITIVE_INFINITY;
+  if (civ.powerBilledTick === (ctx.totalTicks ?? 0) && civ.gasPlantsFueled !== undefined) return civ.gasPlantsFueled;
+  return Math.max(0, Math.floor(civ.gold / fuel));
+}
+
+/**
  * Rated MW (before the Utilities budget) of one finished power source on tile `t` (its primary tile for
  * multi-tile plants). Returns 0 for non-sources. `power_plant` (coal) keeps the legacy per-age table.
  *
@@ -91,14 +103,15 @@ export function gasFuelGold(civ: Civilization): number {
  * citySystems (so the Colossus / Titan Foundry half-plant bonuses keep working). This function is used for
  * every OTHER source type, and by the ledger for all of them.
  */
-export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: Tile): number {
+export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: Tile, gasRank = 0): number {
   const e = eraIndex(civ.era);
   switch (t.structure) {
     case 'power_plant':
       return powerPlantCapacityMw(civ.era);
     case 'gas_plant':
-      // A gas plant the civ cannot afford to fuel this tick produces nothing (tickPowerSources bills by the same test).
-      return civ.gold >= GAS_FUEL_GOLD[e] ? GAS_MW[e] : 0;
+      // Only the first `gasPlantsFueled` gas plants (in site order) burn this tick; the rest sit cold. `gasRank`
+      // is this plant's 0-based position among the civ's finished gas plants (tickPowerSources bills the same ones).
+      return gasRank < gasPlantsFueled(ctx, civ) ? GAS_MW[e] : 0;
     case 'wind_turbine':
       return Number((WIND_MW[e] * windSeasonFactor(ctx, t) * windGust(ctx, t)).toFixed(2));
     case 'solar_farm':
@@ -169,26 +182,28 @@ export function falloutPollution(t: Tile, tick: number): number {
 
 // ---- Per-tick hook ----
 
-/** civ -> last tick `tickPowerSources` ran (evaluateCitySystems runs many times per tick; bill and roll once). */
-const lastPowerTick = new WeakMap<Civilization, number>();
-
 /**
- * Per-tick power hook, called once per civ per citySystems pass (which can run several times per tick, so it
- * guards on `ctx.totalTicks`). Bills gas fuel (a gas plant is billed only if it can be paid, matching its output
- * test in `powerSourceCapacityMw`), bills nuclear upkeep (never below 0 gold), and rolls meltdowns.
+ * Per-tick power hook, called once per civ per citySystems pass (which can run several times per tick). It
+ * guards on `civ.powerBilledTick`, a SAVED field, so the first pass after loading a save does not bill again.
+ * Bills gas fuel for the first `gasPlantsFueled` gas plants (the same ones `powerSourceCapacityMw` lets burn),
+ * bills nuclear upkeep (never below 0 gold), and rolls meltdowns.
  */
 export function tickPowerSources(ctx: WorldContext, civ: Civilization, sources: ReadonlyArray<Tile>): void {
   const tick = ctx.totalTicks ?? 0;
-  if (tick <= 0 || lastPowerTick.get(civ) === tick) return;
-  lastPowerTick.set(civ, tick);
+  if (tick <= 0 || civ.powerBilledTick === tick) return;
+  const fueledCap = gasPlantsFueled(ctx, civ);
   const disastersOn = isCrisisEnabled(ctx, 'disasters');
   const gasFuel = gasFuelGold(civ);
+  let paid = 0;
   let melt: Tile | null = null;
   for (let i = 0; i < sources.length; i++) {
     const t = sources[i];
     if (t.buildProgress < 80) continue;
     if (t.structure === 'gas_plant') {
-      if (civ.gold >= gasFuel) civ.gold -= gasFuel;
+      if (paid < fueledCap && civ.gold >= gasFuel) {
+        civ.gold -= gasFuel;
+        paid++;
+      }
     } else if (t.structure === 'nuclear_plant') {
       civ.gold = Math.max(0, civ.gold - NUCLEAR_UPKEEP_GOLD);
       if (disastersOn && melt === null) {
@@ -197,6 +212,8 @@ export function tickPowerSources(ctx: WorldContext, civ: Civilization, sources: 
       }
     }
   }
+  civ.powerBilledTick = tick;
+  civ.gasPlantsFueled = gasFuel > 0 ? paid : undefined;
   if (melt) triggerMeltdown(ctx, melt);
 }
 

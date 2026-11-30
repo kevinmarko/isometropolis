@@ -26,10 +26,17 @@ export function collectUtilitySite(
   acc: UtilityAccum,
   t: Tile
 ): void {
-  acc.utilitySites.push(t);
   if (civ && t.structure !== 'power_plant' && isPowerSourceType(t.structure)) {
-    acc.utilSourceMw += powerSourceCapacityMw(ctx, civ, t);
+    acc.utilSourceMw += powerSourceCapacityMw(ctx, civ, t, t.structure === 'gas_plant' ? gasRankOf(acc.utilitySites) : 0);
   }
+  acc.utilitySites.push(t);
+}
+
+/** Gas plants already collected this pass = the 0-based rank of the next one (site order = billing order). */
+function gasRankOf(sites: ReadonlyArray<Tile>): number {
+  let n = 0;
+  for (let i = 0; i < sites.length; i++) if (sites[i].structure === 'gas_plant' && sites[i].buildProgress >= 80) n++;
+  return n;
 }
 
 export function runUtilityHooks(
