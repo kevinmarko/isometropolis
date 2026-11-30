@@ -3368,6 +3368,8 @@ void main() {
     triangles: number;
     frameMs: number;
     buildMs: number;
+    /** Chunk rebuilds still queued or in progress (capture tools wait for 0 so shots and counts are settled). */
+    pendingChunks: number;
     lighting: EnvironmentLightingState | null;
     lampPools: { count: number; cap: number; visible: boolean; truncated: boolean };
   } {
@@ -3377,6 +3379,7 @@ void main() {
       triangles: info.triangles,
       frameMs: this.lastFrameMs,
       buildMs: this.lastBuildMs,
+      pendingChunks: this.dirtyQueue.length + (this.pendingJob !== null ? 1 : 0),
       lighting: this.lastLighting ? environmentLightingToState(this.lastLighting) : null,
       lampPools: {
         count: this.lastLampPoolCount ?? 0,
