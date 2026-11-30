@@ -125,6 +125,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     '🚇',
     [
       'civ_rail',
+      'civ_el_rail',
       'civ_subway',
       'civ_bus_stop',
       'civ_train_station',
@@ -136,9 +137,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'transit-specialist',
-        summary: '🚝 Depots, Canals & Specialist Transit (9)',
+        summary: '⚓ Depots, Canals & Specialist Transit (8)',
         tools: [
-          'civ_el_rail',
           'civ_transit_portal',
           'civ_transit',
           'civ_tram_stop',
@@ -157,7 +157,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     'Utilities: Power, Water & Trash',
     'Utilities',
     '🔌',
-    // Three upfront buttons keeps the toolbar within its 36 primary-button budget (smartToolbar.test.ts).
+    // Three upfront buttons keeps the toolbar within its 37 primary-button budget (smartToolbar.test.ts).
     ['civ_power', 'civ_aqueduct', 'civ_landfill'],
     [
       {
@@ -623,7 +623,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_wall: 'rampart fortification defense barrier',
   civ_gate: 'gatehouse portal wall road defense',
   civ_rail: 'train railroad railway bridge track',
-  civ_el_rail: 'elevated rail monorail viaduct metro',
+  civ_el_rail: 'elevated rail el-rail line overhead monorail viaduct metro train',
   civ_subway: 'metro underground subway tunnel bore tube',
   civ_transit_portal: 'subway rail ramp portal transition',
   civ_transit: 'bus streetcar tram depot garage',

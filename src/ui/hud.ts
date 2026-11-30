@@ -572,6 +572,8 @@ export class HudView {
       civ_world_tree_sanctum: 'world_tree_sanctum',
     };
     const maritimeMinEra: Partial<Record<ToolId, EraId>> = {
+      civ_rail: 2,
+      civ_el_rail: 2,
       civ_ferry_terminal: 2,
       civ_canal: 2,
       civ_drawbridge: 2,
@@ -1087,7 +1089,7 @@ export class HudView {
     }
 
     // Era gates come from the single table behind getToolMinEra (also used by the engine and tool search).
-    const maritimeBtns: ToolId[] = ['civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport'];
+    const maritimeBtns: ToolId[] = ['civ_rail', 'civ_el_rail', 'civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport'];
     for (const tid of maritimeBtns) {
       const minEra = getToolMinEra(tid);
       const btn = this.getBuildToolbarBtn(tid);

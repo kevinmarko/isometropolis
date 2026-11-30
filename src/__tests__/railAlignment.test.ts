@@ -121,7 +121,9 @@ describe('el-rail viaduct ending beside perpendicular ground track (T / L at the
     ensureElRailRamps(w.tiles);
     expect(w.tiles[Y][39].elevatedDeck).toMatchObject({ isRamp: true, rampConnectDir: 2, rampLen: 2, rampStep: 0, rampOrigin: 'viaduct' });
     expect(w.tiles[Y][38].elevatedDeck).toMatchObject({ isRamp: true, rampConnectDir: 2, rampLen: 2, rampStep: 1, rampOrigin: 'viaduct' });
-    for (let x = 30; x <= 37; x++) expect(level(w, x)).toBe(true);
+    for (let x = 32; x <= 37; x++) expect(level(w, x)).toBe(true);
+    // the open west end comes down to the ground on its own
+    expect(w.tiles[Y][30].elevatedDeck).toMatchObject({ isRamp: true, rampConnectDir: 6, rampStep: 0 });
     // the junction tile and its branches stay plain track
     for (let y = Y - 3; y <= Y + 3; y++) expect(w.tiles[y][40].elevatedDeck).toBeUndefined();
   });
@@ -177,10 +179,12 @@ describe('el-rail viaduct ending beside perpendicular ground track (T / L at the
     for (let y = Y - 3; y <= Y + 3; y++) w.tiles[y][40].structure = 'none';
     w.markAllRenderDirty();
     ensureElRailRamps(w.tiles);
+    // Both ends are now open ends on empty ground: the whole viaduct is kept, level between its two end ramps
     for (let x = 30; x <= 39; x++) {
       expect(w.tiles[Y][x].elevatedDeck?.kind).toBe('el_rail');
-      expect(level(w, x)).toBe(true);
+      expect(level(w, x)).toBe(x >= 32 && x <= 37);
     }
+    expect(w.tiles[Y][39].elevatedDeck).toMatchObject({ rampConnectDir: 2, rampStep: 0, rampOrigin: 'viaduct' });
     expect(ensureElRailRamps(w.tiles)).toEqual([]);
   });
 

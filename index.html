@@ -432,8 +432,11 @@
                 <button type="button" class="close-x" popovertarget="flyout-transit" popovertargetaction="hide" aria-label="Close Transit flyout">✕</button>
               </div>
               <div role="toolbar" focusgroup="toolbar wrap" aria-label="Mass transit infrastructure" aria-controls="city-canvas" class="tool-group">
-                <button type="button" data-tool="civ_rail" aria-pressed="false" title="Surface Railroad Track / Bridge (Age II+)">
+                <button type="button" data-tool="civ_rail" aria-pressed="false" title="Ground-level Rail Track: level crossings over streets, bridges over water, tunnels through mountains (Age II+)">
                   <span class="t-ico" aria-hidden="true">🚆</span><span class="t-lbl">Rail Track</span>
+                </button>
+                <button type="button" data-tool="civ_el_rail" aria-pressed="false" title="Elevated Rail viaduct: crosses streets, track, canals, low hills and shallow water without crossings; not through buildings (Age II+)">
+                  <span class="t-ico" aria-hidden="true">🚝</span><span class="t-lbl">Elevated Rail</span>
                 </button>
                 <button type="button" data-tool="civ_subway" aria-pressed="false" title="Subway Tunnel Bore (Age III+)">
                   <span class="t-ico" aria-hidden="true">🕳️</span><span class="t-lbl">Subway Line</span>
@@ -458,11 +461,8 @@
                 </button>
               </div>
               <details class="smart-subpalette">
-                <summary>🚝 Depots, Canals &amp; Specialist Transit (9)</summary>
+                <summary>⚓ Depots, Canals &amp; Specialist Transit (8)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Depots, canals and specialist transit" aria-controls="city-canvas" class="tool-group">
-                  <button type="button" data-tool="civ_el_rail" aria-pressed="false" title="Elevated Rail Over Roads (Age III+)">
-                    <span class="t-ico" aria-hidden="true">🚝</span><span class="t-lbl">El-Rail</span>
-                  </button>
                   <button type="button" data-tool="civ_transit_portal" aria-pressed="false" title="Subway-to-Rail Portal Ramp (Age III+)">
                     <span class="t-ico" aria-hidden="true">⛩️</span><span class="t-lbl">Rail Portal</span>
                   </button>

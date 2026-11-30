@@ -3330,7 +3330,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Drag steel Rail Tracks on land or Steel Rail Bridges across water (Age II+) to link Train Stations.',
+    description: 'Ground-level track. Streets get level crossings, water a rail bridge, mountains a tunnel; it clears buildings and passes under viaducts. It cannot rise over anything: use Elevated Rail for that.',
   },
   civ_train_station: {
     id: 'civ_train_station',
@@ -3680,7 +3680,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
   civ_el_rail: {
     id: 'civ_el_rail',
     label: 'Decree: Elevated Rail Viaduct',
-    shortLabel: 'El-Rail',
+    shortLabel: 'Elevated Rail',
     icon: '🚝',
     category: 'decree',
     faithCost: 0,
@@ -3690,7 +3690,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Drag Elevated Rail viaducts (Age II+) directly over existing city streets without demolishing roads.',
+    description: 'Viaduct over streets, track, canals and shallow water, with no crossings. Ramps down on open ground (3+ tiles) or onto Rail Track. Blocked by buildings, elevation 3+ ground, deep water and highway decks.',
   },
   civ_transit_portal: {
     id: 'civ_transit_portal',
