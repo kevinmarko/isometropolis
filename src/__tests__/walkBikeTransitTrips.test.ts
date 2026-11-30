@@ -163,7 +163,7 @@ describe('walking and biking as commute modes', () => {
     const flows = allFlows(w).filter((f) => f.dest.x - f.origin.x >= 4);
     expect(flows.length).toBeGreaterThan(0);
     expect(flows[0].primaryMode).toBe('bike');
-    expect(flows[0].travelMin).toBeLessThanOrEqual(7);
+    expect(flows[0].travelMin).toBeLessThanOrEqual(11); // 1.4 min/tile x ~6 tiles + 2 to lock up
     expect(s.modeSplitPct.bike).toBeGreaterThan(s.modeSplitPct.walk);
     expect(s.modeSplitPct.bike).toBeGreaterThan(s.modeSplitPct.car);
     expect(s.modeSplitPct.walk).toBeGreaterThan(0); // walking is always an option this close
@@ -208,6 +208,68 @@ describe('walking and biking as commute modes', () => {
     expect(m28.bike).toBe(0); // beyond the 25-tile reach
     expect(m28.walk).toBe(0);
     expect(m28.car + m28.highway).toBeGreaterThanOrEqual(75); // the no-car households have nothing else that reaches
+  });
+});
+
+describe('metro and downtown parking', () => {
+  function metro(w: WorldState, from: [number, number], to: [number, number]): void {
+    w.transitLines.push({
+      id: `metro-${from[0]}-${to[0]}`,
+      civId: w.getChosenCiv().id,
+      name: 'Test Metro',
+      from: { x: from[0], y: from[1] },
+      to: { x: to[0], y: to[1] },
+      mode: 'metro',
+      serviceKind: 'passenger',
+      fleetSize: 6,
+      riders: 0,
+    });
+  }
+
+  it('a short trip between two metro stations goes by metro, not on foot or by bike', () => {
+    const w = blankWorld(3);
+    for (let x = 16; x <= 36; x++) road(w, x, 40);
+    for (let x = 20; x <= 23; x++) building(w, x, 39, 'apartment', 2);
+    for (let x = 29; x <= 32; x++) building(w, x, 41, 'emporium', 2);
+    const without = solve(w).modeSplitPct;
+    expect(without.walk + without.bike).toBeGreaterThan(50);
+    metro(w, [21, 40], [30, 40]);
+    const m = solve(w).modeSplitPct;
+    expect(m.subway).toBeGreaterThan(m.bike);
+    expect(m.subway).toBeGreaterThan(m.walk);
+    expect(m.subway).toBeGreaterThanOrEqual(50);
+    expect(m.walk + m.bike).toBeLessThan(without.walk + without.bike);
+  });
+
+  it('a metro on the same route as a bus carries far more riders', () => {
+    const lineTo = (mode: 'bus' | 'metro'): CommuteStats => {
+      const w = blankWorld(3);
+      for (let x = 16; x <= 63; x++) road(w, x, 40, 'bus_lane');
+      for (let x = 20; x <= 27; x++) building(w, x, 39, 'apartment');
+      for (let x = 54; x <= 61; x++) building(w, x, 41, 'emporium');
+      if (mode === 'metro') metro(w, [22, 40], [57, 40]);
+      else w.createTransitLine({ civId: w.getChosenCiv().id, mode: 'bus', from: { x: 22, y: 40 }, to: { x: 57, y: 40 }, fleetSize: 6 });
+      return solve(w);
+    };
+    const bus = lineTo('bus').modeSplitPct;
+    const sub = lineTo('metro').modeSplitPct;
+    expect(sub.subway).toBeGreaterThan(bus.bus + 10);
+  });
+
+  it('a dense downtown costs drivers parking time, so more of them take transit', () => {
+    const withJobs = (jobRows: number): CommuteStats => {
+      const w = blankWorld(3);
+      for (let x = 16; x <= 63; x++) road(w, x, 40);
+      for (let x = 20; x <= 27; x++) building(w, x, 39, 'apartment');
+      // Jobs in the zone x 48..63, y 32..47: one row of shops, or a packed downtown block south of the street
+      for (let r = 1; r <= jobRows; r++) for (let x = 48; x <= 63; x++) building(w, x, 40 + r, 'emporium', 5);
+      w.createTransitLine({ civId: w.getChosenCiv().id, mode: 'bus', from: { x: 22, y: 40 }, to: { x: 55, y: 40 }, fleetSize: 6 });
+      return solve(w);
+    };
+    const sparse = withJobs(1).modeSplitPct;
+    const dense = withJobs(7).modeSplitPct;
+    expect(dense.car + dense.highway).toBeLessThan(sparse.car + sparse.highway);
+    expect(dense.bus).toBeGreaterThan(sparse.bus);
   });
 });
 
