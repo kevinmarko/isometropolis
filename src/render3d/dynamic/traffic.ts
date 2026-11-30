@@ -21,6 +21,7 @@ import {
   isTrafficAxisGreen,
   sampleWorldHeight,
 } from './paths.ts';
+import { CarOccupancy } from './carOccupancy.ts';
 
 interface RoadStream {
   spline: SplinePath;
@@ -229,6 +230,8 @@ export class TrafficManager {
   private streams: RoadStream[] = [];
   private agents: RoadAgent[] = [];
   private signalMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  /** This frame's drawn cars by tile, for buses to find the car in front (see TransitManager). */
+  public readonly occupancy = new CarOccupancy(MAX_AGENTS);
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
   private lastDirtyVersion = -1;
@@ -1489,6 +1492,7 @@ export class TrafficManager {
     emitter: DynamicEmitter
   ): void {
     this.rebuildIfNeeded(state, mesh);
+    this.occupancy.reset();
     const tiles = state.tiles;
     const cullR2 = cullR <= 0 ? -1 : cullR * cullR;
     const drawTrails = nightFactor > 0.15;
@@ -1688,6 +1692,7 @@ export class TrafficManager {
       const rz = dx / hLen;
       const px = wx + rx * laneOff;
       const pz = wz + rz * laneOff;
+      if (st.layerHint === 'surface' && !st.isHighway) this.occupancy.add(px, pz, dx, dz);
 
       // Re-sample exact height & tunnel visibility at lane-offset position
       if (!st.isCloverleaf) {

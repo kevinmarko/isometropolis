@@ -226,7 +226,7 @@ export class DynamicLayer3D {
     mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
 
     this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
-    this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
+    this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy);
     this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
 
     this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
