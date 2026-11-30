@@ -774,11 +774,14 @@ function labelRoadComponents(tiles: Tile[][], driveable: readonly Tile[], drvSta
  * Phase 2 mode choice: generalized cost in minutes per mode, then a logit with LOGIT_THETA per minute.
  * People take the fastest way: every cost below is real minutes (policy levers aside), and the logit is sharp.
  *   walk    = walk minutes along the pedestrian graph (2 minutes per tile, up to 30 minutes)
- *   bike    = 2 + 0.7 x distance (x0.8 on bike_green lanes), up to 25 tiles
- *   car     = drive + 2 parking + 1.5 searching (+ tolls / cordon as minutes); 'highway' when the route uses the motorway
+ *   bike    = 2 + 1.4 x distance (x0.8 on bike_green lanes), up to 25 tiles
+ *   car     = drive + 2 parking + 1.5 searching + up to 10 more parking in a dense job zone (+ tolls / cordon as
+ *             minutes); 'highway' when the route uses the motorway
  *   transit = walk to and from the stop + half the headway (capped) + in-vehicle + 2 per transfer, plus the extra
- *             headways spent waiting for a vehicle with room once a line is full (fed back between demand slices)
- * Trips of up to 10 walking tiles are walked or biked by ~95% of commuters regardless of the other modes' speed, and
+ *             headways spent waiting for a vehicle with room once a line is full (fed back between demand slices);
+ *             metro and rail are perceived 6 minutes quicker (reliable, no traffic, no parking)
+ * Trips of up to 10 walking tiles are walked, biked or taken by metro / rail (the fastest of those) by ~95% of
+ * commuters regardless of the car's or bus's speed, and
  * the 20% of commuters with no car pick the fastest of walking, biking and transit.
  * Demand is assigned in three slices, each routed around the congestion and crowding of the slices before it.
  * Policy levers (cordon, tolls, fares, schedules, transfer hubs, crowding) enter as minute penalties or credits.
@@ -816,11 +819,18 @@ const PRICING_MIN_PER_COST = 0.12;
 const CORDON_MIN_PER_UTIL = 3;
 const CAR_PARK_MIN = 2;
 const CAR_SEARCH_MIN = 1.5;
+/** Downtown parking: each this many job weight in the destination zone adds a minute of circling and walking from the garage. */
+const DENSE_PARK_JOBS_PER_MIN = 220;
+/** Cap on the downtown parking time (the densest core). */
+const DENSE_PARK_MAX_MIN = 10;
 const MAX_WALK_TILES = MAX_WALK_MIN / WALK_MIN_PER_TILE;
 /** Pedestrian-graph search radius per origin (tiles): the longer of the walking and the biking reach. */
 const PED_SEARCH_TILES = 25;
-/** About 3x walking pace: a little quicker than a car on a plain street, slower than one on an avenue or highway. */
-const BIKE_MIN_PER_TILE = 0.7;
+/**
+ * A bit under 1.5x walking pace and well behind a car: a car is ~1.65x faster on a plain street and 2-3x on an
+ * avenue or highway, so a bike wins the short hops but metro, rail and car win the cross-town trips.
+ */
+const BIKE_MIN_PER_TILE = 1.4;
 /** Unlocking, parking and locking the bike at each end. */
 const BIKE_FIXED_MIN = 2;
 const BIKE_GREEN_FACTOR = 0.8;
@@ -835,6 +845,15 @@ const ACTIVE_TRIP_SHARE = 0.95;
 const ASSIGN_SLICES: readonly number[] = [0.45, 0.3, 0.25];
 /** Riders who cannot board wait for a later vehicle: each extra full load costs one more headway (2 x the mean wait). */
 const CROWD_MAX_EXTRA_MIN = 30;
+/**
+ * Rail bonus (minutes): commuters prefer a metro or train to an equally quick bus, bike or car ride. It never sits in
+ * traffic, it runs on time and there is no parking to find (transport models use a similar rail-factor constant).
+ */
+const RAIL_BONUS_MIN = 6;
+/** Modes that take short trips (within ACTIVE_TRIP_TILES): on foot, by bike, or on grade-separated metro / rail. */
+const ACTIVE_MODES: readonly number[] = [M_WALK, M_BIKE, M_SUBWAY, M_RAIL];
+const ACTIVE_MODE_SET: readonly boolean[] = Array.from({ length: MODE_KEYS.length }, (_, m) => ACTIVE_MODES.includes(m));
+const activeE = new Float64Array(MODE_KEYS.length);
 /** Bicycles appear from the second era on. */
 const BIKE_MIN_ERA = 2;
 /**
@@ -2054,7 +2073,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             // Tolls and cordon charges along the route (route impedance beyond travel time), as minutes
             const pricingMin = odRes ? Math.max(0, odRes.totalCost - odRes.travelTimeCost) * DRIVE_MIN_PER_TILE * PRICING_MIN_PER_COST : 0;
             tm[carMode] = carMin;
-            gc[carMode] = carMin + CAR_PARK_MIN + CAR_SEARCH_MIN + pricingMin + cordonCarDrag * CORDON_MIN_PER_UTIL;
+            const denseParkMin = Math.min(DENSE_PARK_MAX_MIN, dst.jobs / DENSE_PARK_JOBS_PER_MIN);
+            gc[carMode] = carMin + CAR_PARK_MIN + CAR_SEARCH_MIN + denseParkMin + pricingMin + cordonCarDrag * CORDON_MIN_PER_UTIL;
           }
           const tOpt = pr.transit;
           cv.fill(1);
@@ -2069,7 +2089,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
                   delay += Math.abs(L2.delayAtStop[tOpt.a2[m]] - L2.delayAtStop[tOpt.k2[m]]);
                 }
                 const crowd = crowdMin[tOpt.l1[m]] + (tOpt.l2[m] >= 0 ? crowdMin[tOpt.l2[m]] : 0);
-                gc[m] = tOpt.gc[m] + delay + crowd - transitCreditMin;
+                gc[m] = tOpt.gc[m] + delay + crowd - transitCreditMin - (m === M_SUBWAY || m === M_RAIL ? RAIL_BONUS_MIN : 0);
                 tm[m] = tOpt.time[m] + delay + crowd;
                 cv[m] = tOpt.cov[m];
               }
@@ -2133,20 +2153,26 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
               sh[m] = (1 - NO_CAR_SHARE) * sh[m] + NO_CAR_SHARE * nc;
             }
           }
-          // Short trips: nearly everyone walks or bikes (the faster of the two, sharply), whatever the car would save
+          // Short trips: nearly everyone walks, bikes or takes the metro / train (whichever is fastest, sharply), whatever
+          // a car or bus would save. Metro and rail stay in the running because station to station they beat a walk.
           const activeOk = gc[M_WALK] < Infinity || gc[M_BIKE] < Infinity;
           if (activeOk && pr.walkTiles <= ACTIVE_TRIP_TILES) {
-            const gW = gc[M_WALK];
-            const gB = gc[M_BIKE];
-            const gMin = Math.min(gW, gB);
-            const eW = gW < Infinity ? Math.exp(-LOGIT_THETA * (gW - gMin)) : 0;
-            const eB = gB < Infinity ? Math.exp(-LOGIT_THETA * (gB - gMin)) : 0;
-            const otherSum = 1 - sh[M_WALK] - sh[M_BIKE];
+            let gMin = Infinity;
+            for (const m of ACTIVE_MODES) if (gc[m] < gMin) gMin = gc[m];
+            let eSum = 0;
+            let fastSum = 0;
+            for (const m of ACTIVE_MODES) {
+              // A metro / rail option only serves the share of trips its stations cover
+              const e = gc[m] < Infinity ? (m === M_WALK || m === M_BIKE ? 1 : cv[m]) * Math.exp(-LOGIT_THETA * (gc[m] - gMin)) : 0;
+              activeE[m] = e;
+              eSum += e;
+              fastSum += sh[m];
+            }
+            const otherSum = 1 - fastSum;
             const activeShare = otherSum > 1e-9 ? ACTIVE_TRIP_SHARE : 1;
             const otherScale = otherSum > 1e-9 ? (1 - ACTIVE_TRIP_SHARE) / otherSum : 0;
-            for (let m = 0; m < N_MODES; m++) if (m !== M_WALK && m !== M_BIKE) sh[m] *= otherScale;
-            sh[M_WALK] = (activeShare * eW) / (eW + eB);
-            sh[M_BIKE] = (activeShare * eB) / (eW + eB);
+            for (let m = 0; m < N_MODES; m++) if (!ACTIVE_MODE_SET[m]) sh[m] *= otherScale;
+            for (const m of ACTIVE_MODES) sh[m] = (activeShare * activeE[m]) / eSum;
           }
           for (let m = 0; m < N_MODES; m++) modeSums[MODE_KEYS[m]] += weightedTrips * sh[m];
           if (iter === lastIter && servedFrac < 1) unreachableTrips += pairTrips * (1 - servedFrac);
