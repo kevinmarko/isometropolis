@@ -5,7 +5,7 @@
  * ZERO `three` or DOM imports — runs deterministically in Node/Vitest and browser.
  */
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
-import { elRailDeckHeightAt, elRailNodeY } from './elRailProfile.ts';
+import { elRailArms, elRailDeckHeightAt, elRailNodeY } from './elRailProfile.ts';
 import { CardinalDir8, MAP_SIZE, RoadStyle, Tile } from '../../types.ts';
 import { getMultiTileSize } from '../../sim/constants.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
@@ -352,6 +352,19 @@ function isRailConnectable(t: Tile | undefined): boolean {
   );
 }
 
+/**
+ * Whether the ground track on `self` draws an arm into the rail-connectable neighbour `nt` at (nx, ny), a step
+ * (dx, dy) away. A viaduct standing over a street or open ground is not ground track: a ramp joins along its own
+ * axis, and a level deck only where it ends (a T or L at grade). Track passing under a viaduct ignores the deck.
+ */
+function isGroundRailArm(tiles: Tile[][], self: Tile | undefined, nt: Tile, nx: number, ny: number, dx: number): boolean {
+  const d = nt.elevatedDeck;
+  if (d?.kind !== 'el_rail' || isRailConnectable({ ...nt, elevatedDeck: undefined })) return true;
+  if (d.isRamp) return (d.rampConnectDir === 2 || d.rampConnectDir === 6) === (dx !== 0);
+  if (self?.elevatedDeck && !self.elevatedDeck.isRamp) return false;
+  return elRailArms(tiles, nx, ny).filter(Boolean).length <= 1;
+}
+
 function isCanalWaterConn(t: Tile | undefined): boolean {
   if (!t) return false;
   return (
@@ -530,7 +543,7 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
       }
     }
 
-    if (isRailConnectable(nt) && !selfTunnelInterior) {
+    if (isRailConnectable(nt) && !selfTunnelInterior && isGroundRailArm(tiles, self, nt, nx, ny, dx)) {
       railMask |= bit;
     }
 

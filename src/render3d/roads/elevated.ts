@@ -969,6 +969,29 @@ const EL_HW_DECK = 0.41;
 const EL_HW_WALL = 0.335; // arcade wall half-width (cornice overhangs it)
 const EL_PAR_H = 0.075;
 const EL_PAR_T = 0.05;
+/** Columns of a viaduct running along a street stand this far either side of the centreline, clear of the traffic. */
+const EL_COLUMN_OFFSET = 0.42;
+
+/** What passes under a viaduct tile at ground level, if anything. */
+function elRailUnderFamily(t: Tile | undefined): 'road' | 'rail' | 'water' | null {
+  switch (t?.structure) {
+    case 'road':
+    case 'roundabout':
+    case 'pedestrian_street':
+    case 'bridge':
+    case 'drawbridge':
+      return 'road';
+    case 'rail_track':
+    case 'rail_bridge':
+      return 'rail';
+    case 'canal':
+    case 'quay':
+    case 'aqueduct':
+      return 'water';
+    default:
+      return null;
+  }
+}
 
 /** Straight edge-to-edge line, or a quarter circle about the tile corner shared by two perpendicular arms. */
 function elRailRunPath(p: ElRailTileProfile, tx: number, ty: number): ElRailPath {
@@ -1029,7 +1052,6 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
   const gGround = ctx.batches.ground;
   const gSolid = ctx.batches.solid;
   const gMetal = ctx.batches.metal;
-  const gEmis = ctx.batches.emissive;
 
   const profile = elRailTileProfile(mesh, tiles, tx, ty);
   const path = elRailRunPath(profile, tx, ty);
@@ -1107,7 +1129,25 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
   const groundY = groundHeightAt(mesh, tiles, cx, cz);
   const lowBot = Math.min(deckBot(0), deckBot(0.5), deckBot(1));
   const hwW = EL_HW_WALL;
-  const underRoad = t.structure === 'road' || t.structure === 'rail_track';
+  // A street, track or channel running the same way as the viaduct passes between columns at the tile corners; one
+  // crossing underneath goes through a single wide arch; open ground gets the three-arch arcade.
+  const family = elRailUnderFamily(t);
+  if (family && [from, to].some((k) => elRailUnderFamily(tiles[ty + ARM_STEPS[k][1]]?.[tx + ARM_STEPS[k][0]]) === family)) {
+    for (const a of [0.045, 0.955]) {
+      const q = path(a);
+      const rotY = Math.atan2(q.dz, q.dx);
+      for (const s of [-1, 1]) {
+        const foot = W(a, s * EL_COLUMN_OFFSET, 0);
+        const gy = groundHeightAt(mesh, tiles, foot[0], foot[2]) - 0.04;
+        gSolid.box(foot[0], gy, foot[2], 0.075, deckBot(a) - gy, 0.07, C.brick, { rotY, noBottom: true });
+      }
+      const beam = W(a, 0, deckBot(a) - 0.05);
+      gSolid.box(beam[0], beam[1], beam[2], 0.075, 0.05, EL_COLUMN_OFFSET * 2 + 0.07, C.stoneMid, { rotY });
+    }
+    emitElRailLantern(ctx, tx, ty, branches.length > 0, W, deckY(0.5));
+    return;
+  }
+  const underRoad = family !== null;
   const n = underRoad ? 1 : 3;
   const pt = n === 3 ? 0.08 : 0.12;
   const halfSpan = (1 / n - pt) * 0.5;
@@ -1193,13 +1233,16 @@ export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: nu
     }
   }
 
-  // Warm viaduct lanterns every 2 tiles (ref4_night_station.jpg)
-  if (!branches.length && (tx + ty) % 2 === 0) {
-    const side = (tx + ty) % 4 === 0 ? EL_HW_DECK - EL_PAR_T * 0.5 : -(EL_HW_DECK - EL_PAR_T * 0.5);
-    const lp = W(0.5, side, deckY(0.5) + EL_PAR_H);
-    gMetal.cylinder(lp[0], lp[1], lp[2], 0.011, 0.17, C.pole, 5);
-    gEmis.box(lp[0], lp[1] + 0.17, lp[2], 0.036, 0.036, 0.036, C.warmLamp, { e: 1.0 });
-  }
+  emitElRailLantern(ctx, tx, ty, branches.length > 0, W, deckY(0.5));
+}
+
+/** Warm viaduct lanterns every 2 tiles (ref4_night_station.jpg). */
+function emitElRailLantern(ctx: ChunkBuildContext, tx: number, ty: number, junction: boolean, W: (a: number, o: number, y: number) => V3, midY: number): void {
+  if (junction || (tx + ty) % 2 !== 0) return;
+  const side = (tx + ty) % 4 === 0 ? EL_HW_DECK - EL_PAR_T * 0.5 : -(EL_HW_DECK - EL_PAR_T * 0.5);
+  const lp = W(0.5, side, midY + EL_PAR_H);
+  ctx.batches.metal.cylinder(lp[0], lp[1], lp[2], 0.011, 0.17, C.pole, 5);
+  ctx.batches.emissive.box(lp[0], lp[1] + 0.17, lp[2], 0.036, 0.036, 0.036, C.warmLamp, { e: 1.0 });
 }
 
 /**

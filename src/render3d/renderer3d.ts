@@ -251,6 +251,13 @@ export function elRailHaloTiles(tiles: Tile[][], xs: number, xe: number, ys: num
   return out;
 }
 
+/** The parts of a tile the el-rail profile reads: its height, water, and the viaduct standing on it. */
+function elRailProfileSig(t: Tile): number {
+  const d = t.elevatedDeck?.kind === 'el_rail' ? t.elevatedDeck : undefined;
+  const deck = d ? 1 + (d.isRamp ? 1 + ((d.rampConnectDir ?? 0) << 2) + ((d.rampStep ?? 0) << 6) + ((d.rampLen ?? 0) << 8) : 0) : 0;
+  return (t.elevation & 0xf) | (isWaterTile(t) ? 16 : 0) | (deck << 5);
+}
+
 const SIG_NON_PAD_STRUCTURES = new Set<string>([
   'none',
   'road',
@@ -382,7 +389,7 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
   }
   // Expressway overpasses read tiles further out than the halo (approach tiles and what joins them): fold those
   for (const p of overpassHaloTiles(tiles, xs, xe, ys, ye)) h = (Math.imul(h, 16777619) ^ tileSig(tiles[p.y][p.x])) | 0;
-  for (const p of elRailHaloTiles(tiles, xs, xe, ys, ye)) h = (Math.imul(h, 16777619) ^ tileSig(tiles[p.y][p.x])) | 0;
+  for (const p of elRailHaloTiles(tiles, xs, xe, ys, ye)) h = (Math.imul(h, 16777619) ^ elRailProfileSig(tiles[p.y][p.x])) | 0;
   // 2x2 elevated highway elbows (find2x2CornerBlock) and paired highway cross-street checks read up to 2 tiles past
   // the chunk edge when an elevated highway approaches a seam.
   if (hasSeamHighway) {

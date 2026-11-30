@@ -53,6 +53,12 @@ Both sit side by side in the Transit flyout (Age II+).
 
 Rail Track never rises over anything; the only sloped track is the ramp laid where it joins a viaduct. An Elevated Rail drag is all or nothing (`sim/elRailPlacement.ts`): one blocked tile, or too few resources, and nothing is built or charged; the message names the reason and the tile. Rail stations on the drag are left standing and the line connects to them. The lot under a new viaduct tile loses its zoning and trees, and cannot be zoned again while the viaduct stands.
 
+### How track and viaducts are drawn
+
+- Ground rail follows a graded height (`render/railGrade.ts`): at most 0.3 elevation levels per tile, level across the track, written into the terrain corners so the hills form embankments and cuttings beside it.
+- A viaduct follows one smoothed profile (`render3d/roads/elRailProfile.ts`): at most half a level per tile, level over water, curved at corners. A ramp is a single eased incline from the ground track at its foot to the deck at its head.
+- Where a street, track or channel runs the same way as the viaduct, the deck stands on columns at the tile corners; where it crosses, the tile has one wide arch.
+
 ## Stations
 
 `buildTrainStation` (`buildings/civic.ts`) raises the platform and glass vault to the viaduct only when the adjacent rail is an el-rail deck; beside surface track it builds a ground platform at railhead height with a yellow edge line and the low canopy.
