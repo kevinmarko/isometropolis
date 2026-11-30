@@ -28,6 +28,10 @@ node tools/artReview.mjs --shots wide,night --base origin/main --crop 330,300,80
   compare images to the user (SendUserFile) when presenting a change.
 - Takes about 30-90 s per shot per side on the cloud VM (SwiftShader). Run it in the background and keep working:
   it captures a **production build** made at the start, so editing source while it runs cannot spoil the shots.
+  Two ways it *can* be spoiled: (1) `git stash` / checkout during the first minute, while the head bundle is still
+  building from the working tree; (2) `--base HEAD` followed by a commit before the base worktree is made, which
+  makes base == head. Pass the base as a **commit hash** (`--base 05f9a77`), and if the report's triangle counts
+  are identical for base and head, suspect this before concluding the change is invisible.
   (Capturing from the Vite dev server instead hot-reloads on every save; a reload mid-shot captured an unstyled,
   half-loaded page on 2026-11-30.)
 - For a quick single capture from a running dev server, `tools/capture.mjs` still works (HANDOFF "Visual capture").
