@@ -1,0 +1,86 @@
+/**
+ * LightDotPool: one InstancedMesh of small unlit glowing dots (brake lights, turn signals, headlights).
+ * Per-instance HDR colour, `toneMapped: false`, zero per-frame allocations.
+ */
+import * as THREE from 'three';
+import { getLightDotMaterial } from './materials.ts';
+
+export const MAX_LIGHT_DOTS = 2048;
+
+export class LightDotPool {
+  public readonly mesh: THREE.InstancedMesh;
+  private readonly geometry: THREE.BufferGeometry;
+  private readonly matArr: Float32Array;
+  private readonly colArr: Float32Array;
+  private n = 0;
+
+  constructor(parent: THREE.Object3D) {
+    // Unit-diameter low-poly dot; per-instance scale sets the real size.
+    this.geometry = new THREE.OctahedronGeometry(0.5, 0);
+    this.mesh = new THREE.InstancedMesh(this.geometry, getLightDotMaterial(), MAX_LIGHT_DOTS);
+    this.mesh.name = 'dynamic-light-dots';
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_LIGHT_DOTS * 3), 3);
+    this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.matArr = this.mesh.instanceMatrix.array as Float32Array;
+    this.colArr = this.mesh.instanceColor.array as Float32Array;
+    // Identity rotation once; add() only writes scale + translation.
+    for (let i = 0; i < MAX_LIGHT_DOTS; i++) this.matArr[i * 16 + 15] = 1;
+    this.mesh.count = 0;
+    this.mesh.visible = false;
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = false;
+    this.mesh.receiveShadow = false;
+    parent.add(this.mesh);
+  }
+
+  /** Number of dots submitted since the last reset(). */
+  public get count(): number {
+    return this.n;
+  }
+
+  public reset(): void {
+    this.n = 0;
+  }
+
+  /** Append a dot at world (x, y, z) with HDR colour (r, g, b) and diameter `size`. Ignored once the cap is hit. */
+  public add(x: number, y: number, z: number, r: number, g: number, b: number, size: number): void {
+    const i = this.n;
+    if (i >= MAX_LIGHT_DOTS) return;
+    this.n = i + 1;
+    const m = i * 16;
+    this.matArr[m] = size;
+    this.matArr[m + 5] = size;
+    this.matArr[m + 10] = size;
+    this.matArr[m + 12] = x;
+    this.matArr[m + 13] = y;
+    this.matArr[m + 14] = z;
+    const c = i * 3;
+    this.colArr[c] = r;
+    this.colArr[c + 1] = g;
+    this.colArr[c + 2] = b;
+  }
+
+  public commit(): void {
+    const n = this.n;
+    this.mesh.count = n;
+    this.mesh.visible = n > 0;
+    if (n > 0) {
+      this.mesh.instanceMatrix.clearUpdateRanges();
+      this.mesh.instanceMatrix.addUpdateRange(0, n * 16);
+      this.mesh.instanceMatrix.needsUpdate = true;
+      const ic = this.mesh.instanceColor;
+      if (ic) {
+        ic.clearUpdateRanges();
+        ic.addUpdateRange(0, n * 3);
+        ic.needsUpdate = true;
+      }
+    }
+  }
+
+  public dispose(): void {
+    this.mesh.removeFromParent();
+    this.mesh.dispose();
+    this.geometry.dispose();
+  }
+}

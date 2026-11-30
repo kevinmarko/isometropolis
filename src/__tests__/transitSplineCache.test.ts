@@ -19,7 +19,7 @@ interface SplineView {
   spline: { xs: Float32Array; ys: Float32Array; zs: Float32Array; totalLen: number };
 }
 const splinesOf = (tm: TransitManager): SplineView[] => (tm as unknown as { transitSplines: SplineView[] }).transitSplines;
-const emitter: DynamicEmitter = { emitVehicle: () => {}, emitWake: () => {}, emitTrailFromPoints: () => {} };
+const emitter: DynamicEmitter = { emitVehicle: () => {}, emitWake: () => {}, emitTrailFromPoints: () => {}, emitLight: () => {} };
 const frame = (tm: TransitManager, w: WorldState, mesh: TerrainMeshCache, t = 1): void =>
   tm.update(w, mesh, 1 / 60, t, 0, 128, 128, 0, emitter);
 

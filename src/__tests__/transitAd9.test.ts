@@ -397,7 +397,7 @@ describe('AD9 route planning and the moving fleet', () => {
         calls.push({ id, x, y, z, dx, dz, tint });
       },
       emitWake: () => {},
-      emitTrailFromPoints: () => {},
+      emitTrailFromPoints: () => {}, emitLight: () => {},
     };
     const tm = new TransitManager();
     const at = (t: number): typeof calls => {
@@ -442,7 +442,7 @@ describe('AD9 route planning and the moving fleet', () => {
   it('a bus line with no routed path puts no buses on the map', () => {
     world.transitLines = [{ id: 'bus-x', civId: 1, from: { x: 60, y: 45 }, to: { x: 70, y: 45 }, mode: 'bus', riders: 10 }];
     let n = 0;
-    const emitter: DynamicEmitter = { emitVehicle: () => void n++, emitWake: () => {}, emitTrailFromPoints: () => {} };
+    const emitter: DynamicEmitter = { emitVehicle: () => void n++, emitWake: () => {}, emitTrailFromPoints: () => {}, emitLight: () => {} };
     new TransitManager().update(world, mesh, 1 / 60, 5, 0, 65, 45, 100, emitter);
     expect(n).toBe(0);
   });
@@ -491,7 +491,7 @@ describe('AD9 review fixes: bus terminus turn, tram track dirtying and layering'
         cars[id] = { x, z, dx };
       },
       emitWake: () => {},
-      emitTrailFromPoints: () => {},
+      emitTrailFromPoints: () => {}, emitLight: () => {},
     };
     const tm = new TransitManager();
     let prevBus: { x: number; z: number } | null = null;

@@ -30,7 +30,7 @@ function makeHarness(): Harness {
       n++;
     },
     emitWake() {},
-    emitTrailFromPoints() {},
+    emitTrailFromPoints() {}, emitLight() {},
   };
   return {
     draw(tx, tz, cullR, timeSec = 3) {

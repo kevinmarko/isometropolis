@@ -204,7 +204,7 @@ describe('AD9 el-rail ramps', () => {
         if (id === 'train_loco') loco = { x, y, dy };
       },
       emitWake: () => {},
-      emitTrailFromPoints: () => {},
+      emitTrailFromPoints: () => {}, emitLight: () => {},
     };
     const tm = new TransitManager();
     let prev: { x: number; y: number } | null = null;
