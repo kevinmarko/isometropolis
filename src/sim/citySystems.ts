@@ -8,6 +8,7 @@ import {
   type HousingEntry,
 } from './serviceCapacity.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
+import { RAIL_DECK, RAIL_GROUND, findRailRoute, railPathLevels } from './railRouting.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
 import {
   BRIDGE_KIND_DEFS,
@@ -3452,12 +3453,15 @@ export function evaluateCitySystems(
   }
   for (const [civId, stations] of trainStationsByCiv) {
     const findRailPath = (a: Coord, b: Coord): Coord[] | null =>
-      findShortestGridPath(a, b, (px, py) => isRailTile(tiles[py]?.[px]), 340, tiles);
+      findRailRoute(tiles, a, b, { maxSteps: 340, passable: (px, py) => isRailTile(tiles[py]?.[px]) })?.path ?? null;
     for (const e of buildStationNetworkEdges(stations, findRailPath)) {
       const railPath = e.path;
+      // Tiles ridden on the viaduct or its ramps (track running under a viaduct does not count).
+      const levels = railPathLevels(tiles, railPath, RAIL_GROUND);
       let elDeckCount = 0;
-      for (const step of railPath) {
-        if (tiles[step.y]?.[step.x]?.elevatedDeck?.kind === 'el_rail') elDeckCount++;
+      for (let i = 0; i < railPath.length; i++) {
+        const deck = tiles[railPath[i].y]?.[railPath[i].x]?.elevatedDeck;
+        if (deck?.kind === 'el_rail' && (deck.isRamp || levels[i] === RAIL_DECK)) elDeckCount++;
       }
       const lineMode: TransitMode = elDeckCount > railPath.length * 0.45 ? 'el_rail' : 'rail';
       transitLines.push({
@@ -3480,16 +3484,13 @@ export function evaluateCitySystems(
         (a, b) => Math.hypot(a.x - dep.x, a.y - dep.y) - Math.hypot(b.x - dep.x, b.y - dep.y)
       );
       for (const dst of sorted.slice(0, 2)) {
-        const fPath = findShortestGridPath(
-          dep,
-          dst,
-          (px, py) =>
+        const fPath = findRailRoute(tiles, dep, dst, {
+          maxSteps: 340,
+          passable: (px, py) =>
             (px === dep.x && py === dep.y) ||
             (px === dst.x && py === dst.y) ||
             isRailTile(tiles[py]?.[px]),
-          340,
-          tiles
-        );
+        })?.path;
         if (fPath && fPath.length >= 2) {
           transitLines.push({
             id: `freight-${civId}-${endpointKey(dep, dst)}`,

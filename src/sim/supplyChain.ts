@@ -19,9 +19,10 @@ import {
 } from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { RAIL_DECK, RAIL_GROUND, type RailLevel, canRailStep, hasRailLevel } from './railRouting.ts';
 
 const MAX_TILES = MAP_SIZE * MAP_SIZE;
-const LAYER_COUNT = 4; // 0 = Surface Road/Street, 1 = Freight Rail, 2 = Canal/Maritime, 3 = Elevated Highway Deck
+const LAYER_COUNT = 5; // 0 = Surface Road/Street, 1 = Freight Rail, 2 = Canal/Maritime, 3 = Elevated Highway Deck, 4 = Freight Rail on a viaduct
 const ROAD_LAYER_COUNT = 2; // 0 = Surface Road/Street, 1 = Elevated Highway Deck
 const MAX_NODES = MAX_TILES * LAYER_COUNT;
 const MAX_ROAD_NODES = MAX_TILES * ROAD_LAYER_COUNT;
@@ -40,8 +41,8 @@ const BYPASS_STAMP_BUF = new Uint32Array(MAX_NODES);
 const RAW_DIST_BUF = new Float64Array(MAX_NODES);
 const RAW_STAMP_BUF = new Uint32Array(MAX_NODES);
 const ACTIVE_RAIL_BUF = new Uint8Array(MAX_TILES);
-const RAIL_COMP_STAMP_BUF = new Uint32Array(MAX_TILES);
-const RAIL_BFS_QUEUE_BUF = new Int32Array(MAX_TILES);
+const RAIL_COMP_STAMP_BUF = new Uint32Array(MAX_TILES * 2); // per (tile, rail level)
+const RAIL_BFS_QUEUE_BUF = new Int32Array(MAX_TILES * 2);
 const WATER_ANCHOR_BUF = new Uint8Array(MAX_TILES);
 const HEAP_NODE_BUF = new Int32Array(MAX_NODES);
 const HEAP_COST_BUF = new Float64Array(MAX_NODES);
@@ -489,8 +490,8 @@ class SupplyChainScratch {
       this.rawDist = new Float64Array(nodes);
       this.rawStamp = new Uint32Array(nodes);
       this.activeRail = new Uint8Array(totalTiles);
-      this.railCompStamp = new Uint32Array(totalTiles);
-      this.railQueue = new Int32Array(totalTiles);
+      this.railCompStamp = new Uint32Array(totalTiles * 2);
+      this.railQueue = new Int32Array(totalTiles * 2);
       this.waterAnchor = new Uint8Array(totalTiles);
       this.flags = new Uint8Array(totalTiles);
       this.flagStamp = new Uint32Array(totalTiles);
@@ -633,6 +634,13 @@ class SupplyChainScratch {
     }
   }
 
+  /** Relaxes rail tile `idx` on every level that is part of an active freight line. */
+  relaxRailLevels(distArr: Float64Array, stampArr: Uint32Array, st: number, idx: number, cost: number): void {
+    const active = this.activeRail[idx];
+    if ((active & 1) !== 0) relaxNode(distArr, stampArr, st, this.heap, this.totalTiles + idx, cost);
+    if ((active & 2) !== 0) relaxNode(distArr, stampArr, st, this.heap, this.totalTiles * 4 + idx, cost);
+  }
+
   /** Active-rail and barge anchors around building `b` (each index once per list). */
   collectBuildingLayerAnchors(b: Tile, railOut: number[], waterOut: number[]): void {
     railOut.length = 0;
@@ -691,6 +699,7 @@ class SupplyChainScratch {
     const layer1Off = totalTiles;
     const layer2Off = totalTiles * 2;
     const layer3Off = totalTiles * 3;
+    const layer4Off = totalTiles * 4;
 
     for (let si = 0; si < seeds.length; si++) {
       const b = seeds[si];
@@ -706,7 +715,7 @@ class SupplyChainScratch {
       }
       this.collectBuildingLayerAnchors(b, scratchRail, scratchWater);
       for (let i = 0; i < scratchRail.length; i++) {
-        relaxNode(distArr, stampArr, st, heap, layer1Off + scratchRail[i], 1);
+        this.relaxRailLevels(distArr, stampArr, st, scratchRail[i], 1);
       }
       if (enableMaritime) {
         for (let i = 0; i < scratchWater.length; i++) {
@@ -721,7 +730,7 @@ class SupplyChainScratch {
       const curCost = distArr[curNode];
       if (heap.lastPoppedCost > curCost + 1e-5) continue;
       const layer =
-        curNode < layer1Off ? 0 : curNode < layer2Off ? 1 : curNode < layer3Off ? 2 : 3;
+        curNode < layer1Off ? 0 : curNode < layer2Off ? 1 : curNode < layer3Off ? 2 : curNode < layer4Off ? 3 : 4;
       const baseIdx = curNode - layer * totalTiles;
       const cy = (baseIdx / w) | 0;
       const cx = baseIdx - cy * w;
@@ -773,7 +782,7 @@ class SupplyChainScratch {
             const isTerm = (nf & F_TERM) !== 0;
             const isCleanTrackTransfer = !ctJammed && (nf & F_CLEAN_TRACK) !== 0;
             if (isTerm || isCleanTrackTransfer) {
-              relaxNode(distArr, stampArr, st, heap, layer1Off + nIdx, curCost + (isTerm ? 1 : 2));
+              this.relaxRailLevels(distArr, stampArr, st, nIdx, curCost + (isTerm ? 1 : 2));
             }
           }
           if (waterHere && (nf & F_BARGE) !== 0 && !ctJammed) {
@@ -781,13 +790,14 @@ class SupplyChainScratch {
           }
         }
         if (activeRail[baseIdx] && (ctFlags & F_TERM) !== 0) {
-          relaxNode(distArr, stampArr, st, heap, layer1Off + baseIdx, curCost + 1);
+          this.relaxRailLevels(distArr, stampArr, st, baseIdx, curCost + 1);
         }
         if (enableMaritime && waterAnchor[baseIdx] && (ctFlags & F_BARGE) !== 0) {
           relaxNode(distArr, stampArr, st, heap, layer2Off + baseIdx, curCost + 1);
         }
-      } else if (layer === 1) {
-        // Layer 1: Congestion-Free Freight Rail expansion
+      } else if (layer === 1 || layer === 4) {
+        // Layers 1 and 4: Congestion-Free Freight Rail expansion, on the ground and on the viaduct
+        const level: RailLevel = layer === 1 ? RAIL_GROUND : RAIL_DECK;
         const ctFlags = this.fl(baseIdx, ct);
         const ctTerm = (ctFlags & F_TERM) !== 0;
         const ctCleanTrack = (ctFlags & F_CLEAN_TRACK) !== 0;
@@ -798,13 +808,24 @@ class SupplyChainScratch {
           if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
           const nIdx = ny * w + nx;
           const nt = tiles[ny][nx];
-          if (activeRail[nIdx]) {
-            if (
-              d < 4 ||
-              (ctDiag & DIAG_BITS[d]) !== 0 ||
-              ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) !== 0
-            ) {
-              relaxNode(distArr, stampArr, st, heap, layer1Off + nIdx, curCost + 0.5);
+          const active = activeRail[nIdx];
+          if (active !== 0) {
+            if (ct.elevatedDeck === undefined && nt.elevatedDeck === undefined) {
+              // Plain ground rail on both sides (the common case): no level rule to apply.
+              if (
+                d < 4 ||
+                (ctDiag & DIAG_BITS[d]) !== 0 ||
+                ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) !== 0
+              ) {
+                relaxNode(distArr, stampArr, st, heap, layer1Off + nIdx, curCost + 0.5);
+              }
+            } else {
+              if ((active & 1) !== 0 && canRailStep(tiles, ct, level, nt, RAIL_GROUND)) {
+                relaxNode(distArr, stampArr, st, heap, layer1Off + nIdx, curCost + 0.5);
+              }
+              if ((active & 2) !== 0 && canRailStep(tiles, ct, level, nt, RAIL_DECK)) {
+                relaxNode(distArr, stampArr, st, heap, layer4Off + nIdx, curCost + 0.5);
+              }
             }
           }
           if (d >= 4) continue;
@@ -916,10 +937,15 @@ class SupplyChainScratch {
     }
     const layer1Off = this.totalTiles;
     const layer2Off = this.totalTiles * 2;
+    const layer4Off = this.totalTiles * 4;
     for (let i = 0; i < rail.length; i++) {
       const node = layer1Off + rail[i];
       if (stampArr[node] === st && distArr[node] < best) {
         best = distArr[node];
+      }
+      const deckNode = layer4Off + rail[i];
+      if (stampArr[deckNode] === st && distArr[deckNode] < best) {
+        best = distArr[deckNode];
       }
     }
     for (let i = 0; i < water.length; i++) {
@@ -1159,58 +1185,70 @@ class SupplyChainScratch {
     this.waterMinY = Math.max(0, this.minAnchorY - 36);
     this.waterMaxY = Math.min(h - 1, this.maxAnchorY + 36);
 
-    // Identify active Freight Rail components (must include a rail terminal/depot or >= 2 rail track/bridge tiles)
+    // Identify active Freight Rail components (must include a rail terminal/depot or >= 2 rail track/bridge tiles).
+    // Nodes are (tile, level): a viaduct over track is two separate lines unless a ramp or station joins them.
     const rCompMark = nextStamp(railCompStamp);
     for (let i = 0; i < railSeeds.length; i++) {
       const seedIdx = railSeeds[i];
-      if (railCompStamp[seedIdx] === rCompMark) continue;
-      railCompStamp[seedIdx] = rCompMark;
-      railQueue[0] = seedIdx;
-      let head = 0;
-      let tail = 1;
-      let hasTerminal = false;
-      let dedicatedTrackTiles = 0;
+      const seedTile = tiles[(seedIdx / w) | 0][seedIdx % w];
+      for (let seedLevel = RAIL_GROUND as number; seedLevel <= RAIL_DECK; seedLevel++) {
+        const seedNode = seedIdx * 2 + seedLevel;
+        if (railCompStamp[seedNode] === rCompMark || !hasRailLevel(seedTile, seedLevel as RailLevel)) continue;
+        railCompStamp[seedNode] = rCompMark;
+        railQueue[0] = seedNode;
+        let head = 0;
+        let tail = 1;
+        let hasTerminal = false;
+        let dedicatedTrackTiles = 0;
 
-      while (head < tail) {
-        const cur = railQueue[head++];
-        const cx = cur % w;
-        const cy = (cur / w) | 0;
-        const ct = tiles[cy][cx];
-        if (isRailTerminalStructure(ct.structure)) hasTerminal = true;
-        if (
-          ct.structure === 'rail_track' ||
-          ct.structure === 'rail_bridge' ||
-          ct.elevatedDeck?.kind === 'el_rail' ||
-          ct.tunnelTube?.kind === 'rail'
-        ) {
-          dedicatedTrackTiles++;
-        }
-        // Expand 4-orthogonally + 45° diagEdges across rail tiles & multi-tile terminal footprints
-        const ctDiag = ct.diagEdges ?? 0;
-        for (let d = 0; d < 8; d++) {
-          const nx = cx + DIR_X[d];
-          const ny = cy + DIR_Y[d];
-          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-          const nt = tiles[ny][nx];
+        while (head < tail) {
+          const cur = railQueue[head++];
+          const curIdx = cur >> 1;
+          const level = (cur & 1) as RailLevel;
+          const cx = curIdx % w;
+          const cy = (curIdx / w) | 0;
+          const ct = tiles[cy][cx];
+          if (isRailTerminalStructure(ct.structure)) hasTerminal = true;
           if (
-            d >= 4 &&
-            (ctDiag & DIAG_BITS[d]) === 0 &&
-            ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) === 0
+            ct.structure === 'rail_track' ||
+            ct.structure === 'rail_bridge' ||
+            ct.elevatedDeck?.kind === 'el_rail' ||
+            ct.tunnelTube?.kind === 'rail'
           ) {
-            continue;
+            dedicatedTrackTiles++;
           }
-          const nIdx = ny * w + nx;
-          if (railCompStamp[nIdx] === rCompMark) continue;
-          if (isFreightRailTile(nt, civId)) {
-            railCompStamp[nIdx] = rCompMark;
-            railQueue[tail++] = nIdx;
+          // Expand 4-orthogonally + 45° diagEdges across rail tiles & multi-tile terminal footprints
+          const ctDiag = ct.diagEdges ?? 0;
+          for (let d = 0; d < 8; d++) {
+            const nx = cx + DIR_X[d];
+            const ny = cy + DIR_Y[d];
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const nt = tiles[ny][nx];
+            if (
+              d >= 4 &&
+              (ctDiag & DIAG_BITS[d]) === 0 &&
+              ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) === 0
+            ) {
+              continue;
+            }
+            if (!isFreightRailTile(nt, civId)) continue;
+            const nIdx = ny * w + nx;
+            // Away from viaducts (almost every step) there is one level, and the diagonal check above is the rule.
+            const flat = ct.elevatedDeck === undefined && nt.elevatedDeck === undefined;
+            for (let nLevel = RAIL_GROUND as number; nLevel <= (flat ? RAIL_GROUND : RAIL_DECK); nLevel++) {
+              const node = nIdx * 2 + nLevel;
+              if (railCompStamp[node] === rCompMark) continue;
+              if (!flat && !canRailStep(tiles, ct, level, nt, nLevel as RailLevel)) continue;
+              railCompStamp[node] = rCompMark;
+              railQueue[tail++] = node;
+            }
           }
         }
-      }
 
-      if (hasTerminal || dedicatedTrackTiles >= 2) {
-        for (let k = 0; k < tail; k++) {
-          activeRail[railQueue[k]] = 1;
+        if (hasTerminal || dedicatedTrackTiles >= 2) {
+          for (let k = 0; k < tail; k++) {
+            activeRail[railQueue[k] >> 1] |= 1 << (railQueue[k] & 1);
+          }
         }
       }
     }

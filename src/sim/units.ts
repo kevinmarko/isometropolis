@@ -1,4 +1,7 @@
 import { findShortestGridPath, isRailTile } from './citySystems.ts';
+import { isViaductOverhead } from './elRailPlacement.ts';
+import { isElRailDeck } from './elRailRamps.ts';
+import { RAIL_GROUND, type RailPath, findRailRoute, visitRailNetwork } from './railRouting.ts';
 import {
   ROAD_STYLE_DEFS,
   STRUCTURE_DEFS,
@@ -115,6 +118,20 @@ function isBlockedByWall(ctx: WorldContext, u: UnitAgent, t: Tile | null): boole
     return rel !== 'trade' && rel !== 'alliance';
   }
   return false;
+}
+
+/** Takes the level of the next tile of `route`, noting the tiles where the train runs under a viaduct. */
+function followRailLevels(u: UnitAgent, tiles: Tile[][], route: RailPath): void {
+  u.railLevel = route.levels[1];
+  for (let i = 0; i < 2; i++) {
+    const p = route.path[i];
+    if (!isElRailDeck(tiles[p.y]?.[p.x])) continue;
+    const idx = p.y * MAP_SIZE + p.x;
+    const rest = (u.railUnder ?? []).filter((n) => n !== idx);
+    // The last few are enough to cover the length of the train.
+    if (route.levels[i] === RAIL_GROUND) rest.push(idx);
+    u.railUnder = rest.length > 0 ? rest.slice(-4) : undefined;
+  }
 }
 
 function stepUnitAlongTransitLine(
@@ -1974,7 +1991,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                 excavateRuinsTile(ctx, civ, site);
               }
               site.ownerCivId = civ.id;
-              if (site.structure === 'none' || site.structure === 'ruins') {
+              if ((site.structure === 'none' || site.structure === 'ruins') && !isViaductOverhead(site, ctx.tiles)) {
                 const shrineDef = STRUCTURE_DEFS.shrine;
                 site.ruinArtifactSeed = undefined;
                 site.structure = 'shrine';
@@ -2217,6 +2234,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.state = 'idle';
           u.railDestX = undefined;
           u.railDestY = undefined;
+          u.railLevel = undefined;
+          u.railUnder = undefined;
         } else {
           u.hp = 0;
           return true;
@@ -2224,50 +2243,32 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       }
 
       if (u.state === 'idle' || u.railDestX === undefined || u.railDestY === undefined) {
-        const visited = new Uint8Array(MAP_SIZE * MAP_SIZE);
-        const dist = new Int16Array(MAP_SIZE * MAP_SIZE).fill(-1);
-        const queue: number[] = [curY * MAP_SIZE + curX];
-        visited[curY * MAP_SIZE + curX] = 1;
-        dist[curY * MAP_SIZE + curX] = 0;
+        const reachable = new Uint8Array(MAP_SIZE * MAP_SIZE);
         const stations: Tile[] = [];
         let farTile: Tile | null = null;
         let farDist = 0;
-        let head = 0;
-        while (head < queue.length) {
-          const idx = queue[head++];
-          const dNow = dist[idx];
-          const qx = idx % MAP_SIZE;
-          const qy = Math.floor(idx / MAP_SIZE);
-          const qt = tiles[qy][qx];
-          if (
-            dNow >= 2 &&
-            (qt.structure === 'train_station' ||
-              qt.structure === 'grand_central' ||
-              qt.structure === 'freight_depot')
-          ) {
-            stations.push(qt);
+        visitRailNetwork(
+          tiles,
+          { x: curX, y: curY },
+          { maxSteps: 160, passable: (px, py) => isRailTile(tiles[py]?.[px]), startLevel: u.railLevel },
+          (x, y, dist) => {
+            const qt = tiles[y][x];
+            if (
+              dist >= 2 &&
+              reachable[y * MAP_SIZE + x] === 0 &&
+              (qt.structure === 'train_station' ||
+                qt.structure === 'grand_central' ||
+                qt.structure === 'freight_depot')
+            ) {
+              stations.push(qt);
+            }
+            reachable[y * MAP_SIZE + x] = 1;
+            if (dist > farDist) {
+              farDist = dist;
+              farTile = qt;
+            }
           }
-          if (dNow > farDist) {
-            farDist = dNow;
-            farTile = qt;
-          }
-          if (dNow >= 160) continue;
-          for (const [ox, oy] of [
-            [1, 0],
-            [-1, 0],
-            [0, 1],
-            [0, -1],
-          ] as const) {
-            const nx = qx + ox;
-            const ny = qy + oy;
-            if (!inBounds(nx, ny)) continue;
-            const nIdx = ny * MAP_SIZE + nx;
-            if (visited[nIdx] || !isRailTile(tiles[ny][nx])) continue;
-            visited[nIdx] = 1;
-            dist[nIdx] = dNow + 1;
-            queue.push(nIdx);
-          }
-        }
+        );
 
         let destX = curX;
         let destY = curY;
@@ -2279,27 +2280,28 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           destX = target.x;
           destY = target.y;
         } else if (curX !== u.homeX || curY !== u.homeY) {
-          if (visited[u.homeY * MAP_SIZE + u.homeX]) {
+          if (reachable[u.homeY * MAP_SIZE + u.homeX]) {
             destX = u.homeX;
             destY = u.homeY;
           }
         } else if (farTile && farDist >= 1) {
-          destX = farTile.x;
-          destY = farTile.y;
+          // (assigned inside the visit callback, which TypeScript cannot follow)
+          destX = (farTile as Tile).x;
+          destY = (farTile as Tile).y;
         }
 
         if (destX !== curX || destY !== curY) {
-          const path = findShortestGridPath(
-            { x: curX, y: curY },
-            { x: destX, y: destY },
-            (px, py) => isRailTile(tiles[py]?.[px]),
-            180
-          );
-          if (path && path.length >= 2) {
+          const route = findRailRoute(tiles, { x: curX, y: curY }, { x: destX, y: destY }, {
+            maxSteps: 180,
+            passable: (px, py) => isRailTile(tiles[py]?.[px]),
+            startLevel: u.railLevel,
+          });
+          if (route && route.path.length >= 2) {
             u.railDestX = destX;
             u.railDestY = destY;
-            u.tx = path[1].x + 0.5;
-            u.ty = path[1].y + 0.5;
+            u.tx = route.path[1].x + 0.5;
+            u.ty = route.path[1].y + 0.5;
+            followRailLevels(u, tiles, route);
             u.state = 'move';
           }
         }
@@ -2329,15 +2331,15 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.railDestY = undefined;
             u.state = 'idle';
           } else {
-            const path = findShortestGridPath(
-              { x: nx, y: ny },
-              { x: u.railDestX, y: u.railDestY },
-              (px, py) => isRailTile(tiles[py]?.[px]),
-              180
-            );
-            if (path && path.length >= 2) {
-              u.tx = path[1].x + 0.5;
-              u.ty = path[1].y + 0.5;
+            const route = findRailRoute(tiles, { x: nx, y: ny }, { x: u.railDestX, y: u.railDestY }, {
+              maxSteps: 180,
+              passable: (px, py) => isRailTile(tiles[py]?.[px]),
+              startLevel: u.railLevel,
+            });
+            if (route && route.path.length >= 2) {
+              u.tx = route.path[1].x + 0.5;
+              u.ty = route.path[1].y + 0.5;
+              followRailLevels(u, tiles, route);
             } else {
               u.railDestX = undefined;
               u.railDestY = undefined;

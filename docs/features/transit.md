@@ -29,6 +29,10 @@ How transit lines look and move: the service model, rolling stock, track, catena
 
 `evaluateCitySystems` stamps `Tile.tramRouteMask` (N=1, E=2, S=4, W=8; derived, not saved) on road tiles along tram line paths; it is part of the chunk signature, so tram line edits rebuild only the affected chunks. `emitTramwayTile` lays a grooved double track along the masked arms (straight, curved through the centre, or arms for tees) with contact wires and span-wire poles every other straight tile. `bus_tram` streets skip their old single track and catenary where a tram line runs.
 
+## Where trains can go (`sim/railRouting.ts`)
+
+Ground track and a viaduct are two levels, even on the same tile. A train changes level only on a ramp (along the ramp's axis), at a rail station, freight depot or transit portal, or where a viaduct end runs onto track with no room for a ramp (straight on, or turning off to one side). A viaduct crossing over track, or running beside it, is not a junction. Line building, free-roaming trains, the route inspector, the new-line preview and freight supply all search (tile, level) nodes. Stored line paths keep coordinates only; `railPathLevels` recovers the levels so a train under a viaduct is drawn on the ground.
+
 ## El-rail ramps (`sim/elRailRamps.ts`)
 
 `ensureElRailRamps(tiles)` runs first in every `evaluateCitySystems` (so the el-rail tool, the showcase and loading a save all go through it) and returns changed tiles (marked dirty). A level el-rail deck tile whose neighbour along its axis is ground `rail_track` (or a level crossing) gets a ramp: 2 tiles on the ground side, else 2 tiles on the viaduct side when both stand on open ground and the viaduct continues behind them, else a 1-tile ramp (on the viaduct end for a crossing). A ramp is an `el_rail` `elevatedDeck` with `isRamp`, `rampConnectDir` (downhill), `rampLen` (1 | 2) and `rampStep` (0 = low end). Ramps whose viaduct has gone revert to plain track. Saved with the deck object, so old saves load unchanged and get ramps on their first evaluation.
@@ -52,6 +56,8 @@ Both sit side by side in the Transit flyout (Age II+).
 | Elevated highway deck | passes under | refused (one deck per tile) |
 
 Rail Track never rises over anything; the only sloped track is the ramp laid where it joins a viaduct. An Elevated Rail drag is all or nothing (`sim/elRailPlacement.ts`): one blocked tile, or too few resources, and nothing is built or charged; the message names the reason and the tile. Rail stations on the drag are left standing and the line connects to them. The lot under a new viaduct tile loses its zoning and trees, and cannot be zoned again while the viaduct stands.
+
+The rule works both ways. Under a standing viaduct only the low works in `PASSES_OVER` can be placed, plus a subway station on a street or plaza sidewalk. `viaductBlocks` refuses every building (any footprint, wonders, rail stations, portals, depots, toll booths) in the cost preview and on apply, and zone growth, parcel merging and Spark Citizens leave those tiles alone. A ramp the fix-up laid over ground track is not a viaduct. Demolish on a viaduct tile that stands over a ground structure removes only the viaduct (the structure and its pipe stay); the next click removes what is underneath. If the shortened line then ramps down onto that tile's track, the ramp counts as the track.
 
 ### How track and viaducts are drawn
 
