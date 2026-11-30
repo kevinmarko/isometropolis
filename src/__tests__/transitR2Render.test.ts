@@ -69,7 +69,7 @@ describe('transit vehicle layer follows line edits (R2 #3 consumer)', () => {
         tints.push(tint);
       },
       emitWake: () => {},
-      emitTrailFromPoints: () => {},
+      emitTrailFromPoints: () => {}, emitLight: () => {},
     };
     const tm = new TransitManager();
     const frame = (): void => {
@@ -79,7 +79,8 @@ describe('transit vehicle layer follows line edits (R2 #3 consumer)', () => {
     };
     frame();
     expect(tints[0]).toBe(0xfb7185);
-    expect(arch).toEqual(['bus']);
+    // Riders waiting at the stops are drawn too; the vehicles are just the one bus
+    expect(arch.filter((a) => a !== 'commuter' && a !== 'pedestrian')).toEqual(['bus']);
     const dirty = world.renderDirtyVersion;
     // Edit in place (as updateTransitLine does): no tile changes, renderDirtyVersion unchanged
     world.transitLines[0].color = '#00ff00';
@@ -100,7 +101,7 @@ describe('reversed lines on one corridor share a timetable (R2 #9)', () => {
     const { world, mesh } = busWorld();
     world.transitLines = [busLine({ id: 'ab' }), busLine({ id: 'ba', from: { x: 75, y: 45 }, to: { x: 60, y: 45 }, path: path(75, 60, 45) })];
     const tm = new TransitManager();
-    const emitter: DynamicEmitter = { emitVehicle: () => {}, emitWake: () => {}, emitTrailFromPoints: () => {} };
+    const emitter: DynamicEmitter = { emitVehicle: () => {}, emitWake: () => {}, emitTrailFromPoints: () => {}, emitLight: () => {} };
     tm.update(world, mesh, 1 / 60, 1, 0, 67, 45, 200, emitter);
     const splines = (tm as unknown as { transitSplines: Array<{ routeKey: string; reversed: boolean; groupTotal: number; groupBase: number }> }).transitSplines;
     expect(splines.length).toBe(2);
@@ -125,7 +126,7 @@ describe('freight is hauled both ways (R2 #12)', () => {
         if (id === 'freight_loco') locos.push({ x, dx });
       },
       emitWake: () => {},
-      emitTrailFromPoints: () => {},
+      emitTrailFromPoints: () => {}, emitLight: () => {},
     };
     const tm = new TransitManager();
     tm.update(world, mesh, 1 / 60, 10, 0, 70, 40, 200, emitter);
@@ -152,7 +153,7 @@ describe('ferry turns at its terminus (R2 test gap)', () => {
         if (id === 'ferry') cur = { x, z, dx };
       },
       emitWake: () => {},
-      emitTrailFromPoints: () => {},
+      emitTrailFromPoints: () => {}, emitLight: () => {},
     };
     const tm = new TransitManager();
     let prev: { x: number; z: number } | null = null;
@@ -194,7 +195,7 @@ describe('short routes stay finite', () => {
         for (const n of v) if (!Number.isFinite(n)) bad++;
       },
       emitWake: () => {},
-      emitTrailFromPoints: () => {},
+      emitTrailFromPoints: () => {}, emitLight: () => {},
     };
     const tm = new TransitManager();
     for (let t = 0; t < 60; t += 0.25) tm.update(world, mesh, 0.25, t, 0, 60, 47, 300, emitter);

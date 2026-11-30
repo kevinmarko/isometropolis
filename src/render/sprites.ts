@@ -45,6 +45,8 @@ import {
 } from '../sim/constants.ts';
 import { DISTRICT_SPEC_DEFS, computeDistrictSummaries, getDistrictForTile } from '../sim/districts.ts';
 import { WorldState } from '../sim/engine.ts';
+import { networkGapMap } from '../sim/networkDiagnostics.ts';
+import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
 import {
   CameraRotation,
@@ -181,6 +183,70 @@ export interface RenderInteractionState {
    * zone pads, grid) hug the visible surface instead of the unlifted tile elevation. Unset in 2D.
    */
   overlayCornerProvider?: ViewCornerProvider;
+  /** Smart Fix target: the problem area (amber outline) and where to act (pulsing cyan). Keys are "x,y". */
+  smartFix?: SmartFixMark | null;
+}
+
+export interface SmartFixMark {
+  area: ReadonlySet<string>;
+  spot: ReadonlySet<string>;
+}
+
+/** Diamond edges in draw order (top→right, right→bottom, bottom→left, left→top) and the view step across each. */
+const DIAMOND_EDGE_STEPS: readonly [number, number][] = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+];
+
+/**
+ * Outlines a Smart Fix region: only the edges facing tiles outside the set are stroked, so a corridor or block reads
+ * as one shape instead of a grid of diamonds.
+ */
+function drawSmartFixMark(
+  ctx: CanvasRenderingContext2D,
+  mark: SmartFixMark,
+  x: number,
+  y: number,
+  sx: number,
+  sy: number,
+  w: number,
+  h: number,
+  timeSec: number
+): void {
+  if (mark.area.size === 0 && mark.spot.size === 0) return;
+  const key = `${x},${y}`;
+  const inSpot = mark.spot.has(key);
+  const inArea = !inSpot && mark.area.has(key);
+  if (!inSpot && !inArea) return;
+  const set = inSpot ? mark.spot : mark.area;
+  const pulse = 0.5 + 0.5 * Math.sin(timeSec * 4);
+  const pts: [number, number][] = [
+    [sx, sy],
+    [sx + w / 2, sy + h / 2],
+    [sx, sy + h],
+    [sx - w / 2, sy + h / 2],
+  ];
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < 4; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = inSpot ? `rgba(34, 211, 238, ${0.18 + 0.22 * pulse})` : 'rgba(251, 191, 36, 0.12)';
+  ctx.fill();
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const [du, dv] = DIAMOND_EDGE_STEPS[i];
+    const d = viewStepToWorldDelta(du, dv, activeRenderRot);
+    if (set.has(`${x + d.dx},${y + d.dy}`)) continue;
+    const a = pts[i];
+    const b = pts[(i + 1) % 4];
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+  }
+  ctx.strokeStyle = inSpot ? '#22d3ee' : '#fbbf24';
+  ctx.lineWidth = inSpot ? 2 + 1.2 * pulse : 2;
+  ctx.stroke();
 }
 
 /**
@@ -4078,6 +4144,10 @@ function drawRoadOrBridge(
       ctx.arc(lx, ly - 5.2 * z, 1.1 * z, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (style === 'bus_lane') {
+    // Terracotta bus lane each side of a slate general-traffic centre
+    drawRoadSurfaceBand(ctx, sx, sy, w, h, 0.215, nN, nS, nW, nE, sN, sS, sW, sE, '#b8453a');
+    drawRoadSurfaceBand(ctx, sx, sy, w, h, 0.095, nN, nS, nW, nE, sN, sS, sW, sE, '#475569');
   } else if (style === 'bike_green') {
     // Landscaped green verge, crisp white border, terracotta-red cycle track & center dashes
     drawRoadSurfaceBand(ctx, sx, sy, w, h, 0.22, nN, nS, nW, nE, sN, sS, sW, sE, '#f8fafc');
@@ -8183,12 +8253,12 @@ function drawOverlayTint(
     const alpha = t.zoneDensity === 3 ? 0.58 : t.zoneDensity === 2 ? 0.42 : 0.28;
     fill = `rgba(${base}, ${alpha})`;
   } else if (overlay === 'traffic') {
-    if (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'gate' || t.structure === 'drawbridge') {
+    if (TRAFFIC_ROAD_STRUCTURES.has(t.structure)) {
       const tl = t.trafficLoad ?? 0;
       fill =
-        tl >= 68
+        tl >= CONGESTED_TRAFFIC_LOAD
           ? 'rgba(239, 68, 68, 0.68)'
-          : tl >= 38
+          : tl >= BUSY_TRAFFIC_LOAD
             ? 'rgba(234, 179, 8, 0.58)'
             : 'rgba(34, 197, 94, 0.48)';
     } else if (t.structure === 'canal') {
@@ -8202,8 +8272,6 @@ function drawOverlayTint(
       fill = 'rgba(56, 189, 248, 0.55)';
     } else if (t.structure === 'pedestrian_street') {
       fill = 'rgba(74, 222, 128, 0.45)';
-    } else if ((t.transitCoverage ?? 0) >= 30 && (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'drawbridge')) {
-      fill = 'rgba(34, 211, 238, 0.48)';
     }
   } else if (overlay === 'land_value' && t.elevation > 0) {
     const lv = t.landValue ?? 40;
@@ -8252,8 +8320,22 @@ function drawOverlayTint(
   } else if (overlay === 'services') {
     const c = serviceOverlayTint(state, t, getServiceOverlayKind());
     if (c) fill = tintToCss(c);
+  } else if (overlay === 'network_gaps') {
+    const gap = networkGapMap(state.tiles, state.renderDirtyVersion).get(t.y * MAP_SIZE + t.x);
+    if (gap === 'dead_end') fill = 'rgba(245, 158, 11, 0.8)';
+    else if (gap === 'disconnected') fill = 'rgba(239, 68, 68, 0.75)';
+    else if (TRAFFIC_ROAD_STRUCTURES.has(t.structure)) fill = 'rgba(148, 163, 184, 0.22)';
   }
   if (fill) drawDiamond(ctx, sx, sy, w, h, fill);
+
+  // Transit coverage is a subtle secondary cue on roads: it never replaces the congestion colour.
+  if (overlay === 'traffic' && (t.transitCoverage ?? 0) >= 30 && TRAFFIC_ROAD_STRUCTURES.has(t.structure)) {
+    // No save/restore: only fillStyle changes, and every caller sets its own fillStyle before drawing.
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.9)';
+    ctx.beginPath();
+    ctx.arc(sx, sy + h * 0.5, Math.max(1.2, w * 0.035), 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   if (overlay === 'utilities' && getUtilityLayer() === 'overview') {
     const isWaterRoad =
@@ -8342,7 +8424,8 @@ function drawUtilityAlertBadge(
           : '#facc15';
 
   // In normal view, draw only a discreet 2.5px indicator dot so giant circles never obscure architecture
-  if (overlay !== 'utilities' && overlay !== 'civic' && overlay !== 'traffic') {
+  // (the traffic overlay keeps the full badge only for buildings cut off from the road network)
+  if (overlay !== 'utilities' && overlay !== 'civic' && !(overlay === 'traffic' && shortage === 'road')) {
     ctx.save();
     ctx.globalAlpha = 0.78;
     ctx.fillStyle = ringCol;
@@ -10237,7 +10320,8 @@ export function renderWorld(
 
       // Data Overlays & RCI Zone Pads
       if (!pmClean) {
-        drawOverlayTint(ctx, state, t, sx, sy, tileW, tileH, interaction.overlay);
+        // In 3D the traffic overlay is the road heatmap (overlays3d.ts); tinting whole tiles here would bury it.
+        drawOverlayTint(ctx, state, t, sx, sy, tileW, tileH, oo && interaction.overlay === 'traffic' ? 'none' : interaction.overlay);
         drawZonePad(ctx, state, t, sx, sy, tileW, tileH, z, interaction.overlay, interaction.activeTool, oo);
       }
 
@@ -10283,6 +10367,9 @@ export function renderWorld(
           (interaction.selectedTile && interaction.selectedTile.x === x && interaction.selectedTile.y === y))
       ) {
         drawDiamond(ctx, sx, sy, tileW, tileH, 'rgba(255,255,255,0.14)', '#facc15', 1.6);
+      }
+      if (!pmClean && interaction.smartFix) {
+        drawSmartFixMark(ctx, interaction.smartFix, x, y, sx, sy, tileW, tileH, interaction.timeSec);
       }
 
       if (!oo) {

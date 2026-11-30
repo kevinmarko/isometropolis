@@ -14,13 +14,17 @@ import { MAP_SIZE, Tile } from '../types.ts';
 import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache } from '../render/terrainMesh.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
 import { ROAD_LIFT, isWaterTile } from './coords3d.ts';
+import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD } from '../sim/trafficThresholds.ts';
+import { findNetworkGaps } from '../sim/networkDiagnostics.ts';
 import { overpassLift } from './roads/overpassGeometry.ts';
 import { getCloverleafPaths, getRoadDeckHeightAt, type Vec3 } from './roads/splines.ts';
 import { liveTileKey, terrainSurfaceHeightAt, tileFlags, tileHeightSampler } from './terrainField.ts';
 
 export type DataOverlayId = 'traffic' | 'landValue' | 'pollution';
 /** `transit` (AD9) is drawn by transitOverlay3d.ts, not by DataOverlays3D. */
-export type DataOverlayFlags = Record<DataOverlayId, boolean> & { transit?: boolean };
+export type DataOverlayFlags = Record<DataOverlayId, boolean> & { transit?: boolean; network_gaps?: boolean };
+/** Every mesh layer: the ux-toggled data overlays plus the Gaps overlay (driven by the overlay toolbar mode). */
+export type OverlayLayerId = DataOverlayId | 'network_gaps';
 export type UxOverlayId = DataOverlayId | 'transit';
 
 export const OVERLAY_REFRESH_SEC = 1.5;
@@ -52,6 +56,65 @@ export const FLAT_EPS = 0.06;
 export const TINT_RADIUS = 44;
 export const TINT_RECENTRE = 14;
 export const ROAD_ALPHA = 0.82;
+/**
+ * Transit coverage (0..100) below which a jammed street counts as unserved: the traffic heatmap stripes it white,
+ * meaning "a bus or tram line here would take cars off this road". Same threshold as the 2D overlay's coverage dot.
+ */
+export const TRANSIT_SERVED_COVERAGE = 30;
+const STRIPE_RGB: RGB = [1, 1, 1];
+const STRIPE_ALPHA = 0.85;
+/** Stripe pitch and width (tiles, measured along x + z) and lift over the heat quad (avoids z-fighting). */
+const STRIPE_PITCH = 0.3;
+const STRIPE_W = 0.1;
+const STRIPE_LIFT = 0.004;
+
+/** A jammed surface street with little or no transit nearby (gets the white "needs transit" stripes). */
+export function needsTransit(t: Tile): boolean {
+  return (
+    (t.trafficLoad ?? 0) >= CONGESTED_TRAFFIC_LOAD &&
+    (t.transitCoverage ?? 0) < TRANSIT_SERVED_COVERAGE &&
+    t.roadStyle !== 'highway' &&
+    !t.isTunnel &&
+    !t.elevatedDeck &&
+    t.structure !== 'highway_ramp' &&
+    t.structure !== 'highway_interchange'
+  );
+}
+
+/** Clips a convex polygon (flat x, z pairs) to the half-plane s * (x + z) >= s * c. */
+function clipDiag(poly: number[], c: number, s: 1 | -1): number[] {
+  const out: number[] = [];
+  const n = poly.length / 2;
+  for (let i = 0; i < n; i++) {
+    const ax = poly[i * 2];
+    const az = poly[i * 2 + 1];
+    const bx = poly[((i + 1) % n) * 2];
+    const bz = poly[((i + 1) % n) * 2 + 1];
+    const da = s * (ax + az - c);
+    const db = s * (bx + bz - c);
+    if (da >= 0) out.push(ax, az);
+    if ((da >= 0) !== (db >= 0)) {
+      const t = da / (da - db);
+      out.push(ax + (bx - ax) * t, az + (bz - az) * t);
+    }
+  }
+  return out;
+}
+
+/** Diagonal white stripes over the rectangle [x0, x1] x [z0, z1], following the road surface. */
+function emitStripes(b: Builder, x0: number, z0: number, x1: number, z1: number, h: (x: number, z: number) => number): void {
+  const rect = [x0, z0, x1, z0, x1, z1, x0, z1];
+  const lo = x0 + z0;
+  const hi = x1 + z1;
+  for (let u = lo + STRIPE_PITCH * 0.5; u < hi; u += STRIPE_PITCH) {
+    const band = clipDiag(clipDiag(rect, u, 1), u + STRIPE_W, -1);
+    const n = band.length / 2;
+    if (n < 3) continue;
+    const base = b.vert(band[0], h(band[0], band[1]) + STRIPE_LIFT, band[1], STRIPE_RGB, STRIPE_ALPHA);
+    for (let i = 1; i < n; i++) b.vert(band[i * 2], h(band[i * 2], band[i * 2 + 1]) + STRIPE_LIFT, band[i * 2 + 1], STRIPE_RGB, STRIPE_ALPHA);
+    for (let i = 1; i < n - 1; i++) b.idx.push(base, base + i + 1, base + i);
+  }
+}
 
 // ---------------------------------------------------------------- colour ramps (pure, exported for tests)
 type RGB = [number, number, number];
@@ -71,7 +134,15 @@ function ramp(stops: Array<[number, RGB]>, v: number): RGB {
 
 /** Traffic load 0..1 -> green / amber / red. */
 export function trafficColor(v: number): RGB {
-  return ramp([[0, [0.13, 0.77, 0.37]], [0.38, [0.92, 0.7, 0.03]], [0.68, [0.94, 0.27, 0.27]], [1, [0.62, 0.05, 0.2]]], v);
+  return ramp(
+    [
+      [0, [0.13, 0.77, 0.37]],
+      [BUSY_TRAFFIC_LOAD / 100, [0.92, 0.7, 0.03]],
+      [CONGESTED_TRAFFIC_LOAD / 100, [0.94, 0.27, 0.27]],
+      [1, [0.62, 0.05, 0.2]],
+    ],
+    v
+  );
 }
 /** Land value 0..1 -> brown / teal / violet, matching the 2D legend. */
 export function landValueColor(v: number): RGB {
@@ -139,9 +210,10 @@ function interchangeTileCarriesLowerRoad(t: Tile, tx: number, ty: number): boole
   return tx >= lo && tx <= hi;
 }
 
+const TUNNEL_CELL_ALPHA = 0.5;
+
 export function isOverlayRoadTile(t: Tile | undefined | null): boolean {
   if (!t) return false;
-  if (t.isTunnel && !t.tunnelTube?.isPortal) return false;
   if (t.structure === 'highway_interchange') {
     const tx = Number.isFinite(t.x) ? t.x : 0;
     const ty = Number.isFinite(t.y) ? t.y : 0;
@@ -281,7 +353,9 @@ export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache): O
         }
       }
       if (!isOverlayRoadTile(t) || t.trafficLoad === undefined) continue;
-      const [c, a] = loadStyle(t.trafficLoad);
+      const [c, a0] = loadStyle(t.trafficLoad);
+      // Tunnel cells (not portals) are drawn dimmer: the load is real but the road is underground.
+      const a = t.isTunnel && !t.tunnelTube?.isPortal ? a0 * TUNNEL_CELL_ALPHA : a0;
       const nW = isOverlayRoadTile(tiles[ty]?.[tx - 1]);
       const nE = isOverlayRoadTile(tiles[ty]?.[tx + 1]);
       const nN = isOverlayRoadTile(tiles[ty - 1]?.[tx]);
@@ -322,9 +396,49 @@ export function buildTrafficGeometry(tiles: Tile[][], mesh: TerrainMeshCache): O
         const i2 = b.vert(x1, roadHeight(mesh, tiles, t, x1, z1), z1, c, a);
         const i3 = b.vert(x0, roadHeight(mesh, tiles, t, x0, z1), z1, c, a);
         b.idx.push(i0, i3, i2, i0, i2, i1);
+        if (needsTransit(t)) emitStripes(b, x0, z0, x1, z1, (x, z) => roadHeight(mesh, tiles, t, x, z));
       }
       b.tiles++;
     }
+  }
+  return b.finish();
+}
+
+const GAP_DEAD_END: RGB = [0.96, 0.62, 0.04];
+const GAP_DISCONNECTED: RGB = [0.94, 0.27, 0.27];
+const GAP_ALPHA = 0.78;
+const GAP_RING_W = 0.1;
+const GAP_RING_LIFT = 1.1;
+
+/** Amber markers on dead-end road tiles and red footprints under buildings with no connected road. */
+export function buildNetworkGapsGeometry(tiles: Tile[][], mesh: TerrainMeshCache): OverlayGeometryData {
+  const b = new Builder();
+  const quad = (x0: number, z0: number, x1: number, z1: number, h: (x: number, z: number) => number, c: RGB): void => {
+    const i0 = b.vert(x0, h(x0, z0), z0, c, GAP_ALPHA);
+    const i1 = b.vert(x1, h(x1, z0), z0, c, GAP_ALPHA);
+    const i2 = b.vert(x1, h(x1, z1), z1, c, GAP_ALPHA);
+    const i3 = b.vert(x0, h(x0, z1), z1, c, GAP_ALPHA);
+    b.idx.push(i0, i3, i2, i0, i2, i1);
+    b.tiles++;
+  };
+  const gaps = findNetworkGaps(tiles);
+  for (const d of gaps.deadEnds) {
+    const t = tiles[d.y][d.x];
+    quad(d.x + ROAD_INSET, d.y + ROAD_INSET, d.x + 1 - ROAD_INSET, d.y + 1 - ROAD_INSET, (x, z) => roadHeight(mesh, tiles, t, x, z), GAP_DEAD_END);
+  }
+  for (const d of gaps.disconnected) {
+    const t = tiles[d.y][d.x];
+    const size = t.multiTileOrigin ? getMultiTileSize(t) : { w: 1, h: 1 };
+    // A ring just outside the footprint, raised above roof height (the layer ignores depth, so it shows through the building).
+    const x0 = d.x - GAP_RING_W;
+    const z0 = d.y - GAP_RING_W;
+    const x1 = d.x + size.w + GAP_RING_W;
+    const z1 = d.y + size.h + GAP_RING_W;
+    const hAt = (x: number, z: number): number => terrainSurfaceHeightAt(mesh, tiles, x, z) + GAP_RING_LIFT;
+    quad(x0, z0, x1, z0 + GAP_RING_W * 2, hAt, GAP_DISCONNECTED);
+    quad(x0, z1 - GAP_RING_W * 2, x1, z1, hAt, GAP_DISCONNECTED);
+    quad(x0, z0, x0 + GAP_RING_W * 2, z1, hAt, GAP_DISCONNECTED);
+    quad(x1 - GAP_RING_W * 2, z0, x1, z1, hAt, GAP_DISCONNECTED);
   }
   return b.finish();
 }
@@ -559,7 +673,7 @@ function makeMaterial(): THREE.MeshBasicMaterial {
 }
 
 interface Layer {
-  id: DataOverlayId;
+  id: OverlayLayerId;
   mesh: THREE.Mesh;
   mat: THREE.MeshBasicMaterial;
   lastBuildSec: number;
@@ -574,6 +688,11 @@ interface Layer {
   hasGeo: boolean;
 }
 
+/** Tint layers build time-sliced; the others (traffic, gaps) rebuild synchronously. */
+function isTintLayer(id: OverlayLayerId): boolean {
+  return id === 'landValue' || id === 'pollution';
+}
+
 export class DataOverlays3D {
   public readonly group = new THREE.Group();
   private readonly layers: Layer[] = [];
@@ -586,19 +705,20 @@ export class DataOverlays3D {
 
   constructor(scene: THREE.Scene) {
     this.group.name = 'data-overlays-3d';
-    for (const id of ['landValue', 'pollution', 'traffic'] as DataOverlayId[]) {
+    for (const id of ['landValue', 'pollution', 'traffic', 'network_gaps'] as OverlayLayerId[]) {
       const mat = makeMaterial();
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
       mesh.name = `overlay-${id}`;
       mesh.frustumCulled = false;
       mesh.visible = false;
-      mesh.renderOrder = id === 'traffic' ? 20 : 10;
+      mesh.renderOrder = id === 'traffic' || id === 'network_gaps' ? 20 : 10;
+      if (id === 'network_gaps') mat.depthTest = false; // markers must show through buildings
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       this.group.add(mesh);
       this.layers.push({ id, mesh, mat, lastBuildSec: -1e9, lastVersion: -1, lastTiles: null, wasOn: false, cx: -1e9, cz: -1e9, job: null, hasGeo: false });
     }
-    this.updateOrder = [...this.layers].sort((a, b) => Number(b.id === 'traffic') - Number(a.id === 'traffic'));
+    this.updateOrder = [...this.layers].sort((a, b) => Number(!isTintLayer(b.id)) - Number(!isTintLayer(a.id)));
     scene.add(this.group);
   }
 
@@ -636,7 +756,7 @@ export class DataOverlays3D {
     for (const layer of this.updateOrder) {
       const on = flags[layer.id];
       // A new map (new game / load) while the tint is on: the old map's tint must fade out while the new one builds.
-      if (on && layer.id !== 'traffic' && layer.lastTiles !== null && layer.lastTiles !== tiles) layer.hasGeo = false;
+      if (on && isTintLayer(layer.id) && layer.lastTiles !== null && layer.lastTiles !== tiles) layer.hasGeo = false;
       const target = on && layer.hasGeo ? 1 : 0;
       const fade = Math.max(0, Math.min(1, layer.mat.opacity + (target - layer.mat.opacity) * Math.min(1, dt * 9)));
       layer.mat.opacity = Math.abs(fade - target) < 0.01 ? target : fade;
@@ -649,7 +769,7 @@ export class DataOverlays3D {
         layer.hasGeo = false;
         continue;
       }
-      const tint = layer.id !== 'traffic';
+      const tint = isTintLayer(layer.id);
       const since = nowSec - layer.lastBuildSec;
       const stale =
         !layer.wasOn ||
@@ -679,7 +799,7 @@ export class DataOverlays3D {
           });
         } else {
           const t0 = performance.now();
-          this.apply(layer, buildTrafficGeometry(tiles, mesh)); // ~3 ms: not worth slicing
+          this.apply(layer, layer.id === 'network_gaps' ? buildNetworkGapsGeometry(tiles, mesh) : buildTrafficGeometry(tiles, mesh)); // ~3 ms: not worth slicing
           buildMs += performance.now() - t0;
           built = true;
           tintProgressed = true; // this frame already paid for traffic: tints only use what budget is left
@@ -702,7 +822,7 @@ export class DataOverlays3D {
   }
 
   /** Vertex count of an overlay's current mesh (debug / tests). */
-  public triangleCount(id: DataOverlayId): number {
+  public triangleCount(id: OverlayLayerId): number {
     const l = this.layers.find((x) => x.id === id);
     const idx = l?.mesh.geometry.index;
     return idx ? idx.count / 3 : 0;

@@ -283,10 +283,14 @@ export interface ServiceSample {
   dwelling: boolean;
   /** Progress (0..1) through a terminus dwell, where the vehicle turns round; 0 everywhere else. */
   turn: number;
+  /** Progress (0..1) through any dwell (stop or terminus); 0 on a leg. */
+  dwellP: number;
+  /** Direction the vehicle leaves the current dwell in (its riders' direction); equals `dir` on a leg. */
+  departDir: number;
 }
 
 export function makeServiceSample(): ServiceSample {
-  return { s: 0, dir: 1, speed: 0, dwelling: false, turn: 0 };
+  return { s: 0, dir: 1, speed: 0, dwelling: false, turn: 0, dwellP: 0, departDir: 1 };
 }
 
 /** Time to run a leg of length L from rest to rest, with its peak speed and acceleration time. */
@@ -377,6 +381,8 @@ export function sampleServiceProfile(p: ServiceProfile, time: number, out: Servi
     out.speed = 0;
     out.dwelling = true;
     out.turn = p.arriveDir[k] !== p.dir[k] && p.dur[k] > 0 ? Math.min(1, Math.max(1e-6, tau / p.dur[k])) : 0;
+    out.dwellP = p.dur[k] > 0 ? Math.min(1, Math.max(0, tau / p.dur[k])) : 1;
+    out.departDir = p.dir[k];
     return out;
   }
   const L = Math.abs(p.to[k] - p.from[k]);
@@ -403,6 +409,8 @@ export function sampleServiceProfile(p: ServiceProfile, time: number, out: Servi
   out.speed = spd;
   out.dwelling = false;
   out.turn = 0;
+  out.dwellP = 0;
+  out.departDir = out.dir;
   return out;
 }
 

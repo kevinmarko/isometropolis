@@ -1109,3 +1109,18 @@ describe('M8 3D Core — Summer-Only Lock & Static Port Contract', () => {
     expect(pkgJson).toContain('5189');
   });
 });
+
+describe('close zoom in 3D', () => {
+  it('allows street-level zoom only while the 3D renderer is active', async () => {
+    const { MAX_ZOOM_3D, setCloseZoomAllowed } = await import('../render/isoMath.ts');
+    try {
+      setCloseZoomAllowed(true);
+      expect(clampZoom(9)).toBe(9);
+      expect(clampZoom(99)).toBe(MAX_ZOOM_3D);
+      setCloseZoomAllowed(false);
+      expect(clampZoom(9)).toBe(MAX_ZOOM);
+    } finally {
+      setCloseZoomAllowed(false);
+    }
+  });
+});

@@ -19,6 +19,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
       avgCommuteMin: 11,
       modeSplitPct: {
         walk: 10,
+        bike: 0,
         car: 40,
         highway: 15,
         park_and_ride: 5,

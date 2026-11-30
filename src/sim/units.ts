@@ -11,6 +11,7 @@ import {
   isMunicipalVehicleRole,
   eraWeight,
 } from './constants.ts';
+import { isTransitPriority } from './roadSpec.ts';
 import { unitStyleEra } from '../render/styleEra.ts';
 import {
   findCargoShipTargets,
@@ -357,7 +358,7 @@ function moveUnit(
       if (isEmergencySiren) {
         tierMult *= 1.25;
       }
-      const skipJamPenalty = isEmergencySiren || (rStyle === 'bus_tram' && isBusOrEmergency);
+      const skipJamPenalty = isEmergencySiren || ((rStyle === 'bus_tram' || isTransitPriority(cur)) && isBusOrEmergency);
       const jamPenalty = skipJamPenalty
         ? 1.0
         : Math.max(0.75, 1 - Math.max(0, (cur.trafficLoad ?? 0) - 65) * 0.006);

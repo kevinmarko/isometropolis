@@ -9,7 +9,18 @@ import { HIGHWAY_DECK_H, hash01 } from '../coords3d.ts';
 import { getCloverleafPaths } from '../roads/splines.ts';
 import { isOverpassTile, overpassCrossMask } from '../roads/overpassGeometry.ts';
 import { P } from '../buildings/kit.ts';
+import { CONGESTED_TRAFFIC_LOAD } from '../../sim/trafficThresholds.ts';
 import { ArchetypeId, DIR8_VEC, DynamicEmitter, LayerHint } from './types.ts';
+import {
+  TURN_LOOKAHEAD,
+  VEHICLE_LIGHTS,
+  blinkOn,
+  isBraking,
+  nextBrakeHold,
+  nightLightLevel,
+  turnSignalSide,
+  type VehicleLightSpec,
+} from './vehicleLights.ts';
 import {
   HeightSample,
   SplinePath,
@@ -20,6 +31,7 @@ import {
   isTrafficAxisGreen,
   sampleWorldHeight,
 } from './paths.ts';
+import { CarOccupancy } from './carOccupancy.ts';
 
 interface RoadStream {
   spline: SplinePath;
@@ -33,6 +45,27 @@ interface RoadStream {
   isOneWay: boolean;
   isRamp: boolean;
   laneOffsetOverride?: number;
+  /** OD-flow stream: origin -> destination only (never driven backwards). */
+  isOd?: boolean;
+  /** Fraction (0..1) of this street run's tiles that an OD stream already covers (used to avoid double density). */
+  odCoverFrac?: number;
+  /** Geometry/flag fingerprint used to carry agents across a rebuild when the stream is unchanged. */
+  key?: string;
+  /** Tiles the stream crosses (one entry per distinct tile) and the arc length where each is entered. */
+  tileIdx?: Int32Array;
+  tileS?: Float32Array;
+  /** True once at least one of the stream's tiles reports a trafficLoad (otherwise the legacy density applies). */
+  hasLoad?: boolean;
+  /** Mean trafficLoad (0..100) over the stream's tiles, as last measured. */
+  loadAvg?: number;
+  /** The load the current car count was sized for; only re-sized when loadAvg moves notably from it. */
+  appliedLoad?: number;
+  /** Some tile is at/over CONGESTED_TRAFFIC_LOAD: cars crawl, pack tighter and queue before the bottleneck. */
+  congested?: boolean;
+  /** Multiplier on every car's top speed (1 = free flow, < 1 on congested streams). */
+  speedMul?: number;
+  /** Arc length of the worst bottleneck tile on the stream, or -1. */
+  bnS?: number;
 }
 
 interface RoadAgent {
@@ -45,7 +78,49 @@ interface RoadAgent {
   tintHex: number;
   laneSlot: number;
   isFastTrail: boolean;
+  /** > 0 while an OD car is off the street (removed at its destination, waiting to respawn at the origin). */
+  respawnIn: number;
+  /** Seconds of brake light left (refilled while braking, so the lamps do not flicker). */
+  brakeHold: number;
+  /** 0..1 offset of this car's turn-signal blink. */
+  signalPhase: number;
+  /** Seconds stopped behind a bus, and seconds left ignoring buses after a long wait (see BUS_PATIENCE_SEC). */
+  busWait: number;
+  busIgnore: number;
 }
+
+/** How far ahead (tiles) a car looks for a bus in its lane. */
+const BUS_LOOKAHEAD = 1.4;
+/** Half a car's length: a bus's rear end counts as a car centre this far behind it. */
+const CAR_HALF_LEN = 0.08;
+/** A car stopped behind a bus this long (e.g. at a terminus layover) stops queueing on buses for BUS_IGNORE_SEC. */
+const BUS_PATIENCE_SEC = 10;
+const BUS_IGNORE_SEC = 3;
+
+/** Total car budget across the whole city. */
+const MAX_AGENTS = 600;
+/** Center-to-center spacing (tiles) cars slow to when queueing behind another car. */
+const FOLLOW_STOP_GAP = 0.4;
+/** Center-to-center spacing a car is never allowed to close below. */
+const FOLLOW_HARD_GAP = 0.3;
+/** Stop gap inside a congested stream: cars pack tighter (the hard gap is unchanged). */
+const FOLLOW_STOP_GAP_JAM = 0.33;
+/** Spacing (tiles) at which a stream's tiles are sampled for load / bottlenecks. */
+const LOAD_SAMPLE_STEP = 0.5;
+/** Seconds between load re-measurements (cars are only added/removed when a stream's load moved notably). */
+const LOAD_REFRESH_SEC = 1;
+/** Retry interval while cars are still waiting for a free gap at their stream start. */
+const LOAD_RETRY_SEC = 0.3;
+/** Load change (0..100) that triggers a car-count re-balance on a stream. */
+const LOAD_REBALANCE_DELTA = 8;
+/** Car-density multiplier at load 0 and the extra added by load 100 (1.0 at about load 23). */
+const DENSITY_QUIET = 0.4;
+const DENSITY_SLOPE = 2.6;
+/** Length (tiles) before a bottleneck tile over which cars slow down, and their relative speed right at it. */
+const BN_QUEUE_LEN = 2.2;
+const BN_MIN_SPEED = 0.18;
+/** Comfortable braking used to size the safe following speed (tiles/s^2). */
+const FOLLOW_BRAKE = 2.5;
 
 const SEDAN_COLORS = [
   0xb5453a, // brick red
@@ -88,14 +163,127 @@ export function streetPassesUnder(tiles: Tile[][], tx: number, ty: number, horiz
   return horizontal ? (m & 10) === 10 : (m & 5) === 5;
 }
 
+function streamKey(st: RoadStream): string {
+  const sp = st.spline;
+  const n = sp.count;
+  const m = n >> 1;
+  return (
+    `${st.layerHint}|${st.laneSlot}|${st.baseSpeed}|${st.isHighway ? 1 : 0}${st.isDirt ? 1 : 0}${st.isBusTram ? 1 : 0}` +
+    `${st.isCloverleaf ? 1 : 0}${st.isOneWay ? 1 : 0}${st.isRamp ? 1 : 0}${st.isOd ? 1 : 0}|${n}|${sp.totalLen.toFixed(3)}|` +
+    `${sp.xs[0].toFixed(3)},${sp.ys[0].toFixed(3)},${sp.zs[0].toFixed(3)}|` +
+    `${sp.xs[m].toFixed(3)},${sp.ys[m].toFixed(3)},${sp.zs[m].toFixed(3)}|` +
+    `${sp.xs[n - 1].toFixed(3)},${sp.ys[n - 1].toFixed(3)},${sp.zs[n - 1].toFixed(3)}`
+  );
+}
+
+const sigIds = new Map<string, number>();
+function sigId(v: string | undefined): number {
+  if (v === undefined) return 0;
+  let id = sigIds.get(v);
+  if (id === undefined) {
+    id = sigIds.size + 1;
+    sigIds.set(v, id);
+  }
+  return id;
+}
+
+/**
+ * Cheap two-word hash of every road-relevant tile field (structure, style, direction, decks, tunnels, bridges,
+ * elevation). Utility flags (power, shortage, bus stops, ...) are deliberately excluded so they never rebuild traffic.
+ */
+function roadTopologySignature(tiles: Tile[][], out: Int32Array): void {
+  let h1 = 0x811c9dc5 | 0;
+  let h2 = 0x1b873593 | 0;
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      const st = t.structure;
+      const deck = t.elevatedDeck;
+      const tube = t.tunnelTube;
+      let v = t.elevation | 0;
+      if (st !== 'none') v = (v * 31 + sigId(st)) | 0;
+      if (t.roadStyle !== undefined) v = (v * 31 + sigId(t.roadStyle)) | 0;
+      if (t.roadDir !== undefined) v = (v * 31 + t.roadDir + 1) | 0;
+      if (t.diagEdges) v = (v * 31 + t.diagEdges) | 0;
+      if (t.isTunnel) v = (v * 31 + 7) | 0;
+      if (t.hasOverpass) v = (v * 31 + 11) | 0;
+      if (t.bridgeKind !== undefined) v = (v * 31 + sigId(t.bridgeKind)) | 0;
+      if (t.multiTileOrigin) v = (v * 31 + t.multiTileOrigin.x * 257 + t.multiTileOrigin.y) | 0;
+      if (deck) {
+        v = (v * 31 + sigId(deck.kind) + (deck.isRamp ? 97 : 0)) | 0;
+        if (deck.roadDir !== undefined) v = (v * 31 + deck.roadDir + 1) | 0;
+        if (deck.rampConnectDir !== undefined) v = (v * 31 + deck.rampConnectDir + 1) | 0;
+      }
+      if (tube) {
+        v = (v * 31 + sigId(tube.kind) + sigId(tube.roadStyle)) | 0;
+        if (tube.roadDir !== undefined) v = (v * 31 + tube.roadDir + 1) | 0;
+      }
+      if (v === 0) continue;
+      h1 = Math.imul(h1 ^ v, 0x01000193) ^ (y * MAP_SIZE + x);
+      h2 = Math.imul(h2 + v, 0x2c1b3c6d) ^ (h1 >>> 7);
+    }
+  }
+  out[0] = h1;
+  out[1] = h2;
+}
+
+/** Minimum time between full-map topology hashes triggered only by non-road dirty marks. */
+const TOPO_CHECK_INTERVAL_MS = 250;
+
+/** Cheap hash of every OD flow's route (endpoints, length, midpoint): the part the OD car streams are built from. */
+function odFlowSignature(index: ReadonlyMap<string, ReadonlyArray<{ path: ReadonlyArray<{ x: number; y: number }> }>>): number {
+  let h = 0x811c9dc5 | 0;
+  index.forEach((flows) => {
+    for (const f of flows) {
+      const p = f.path;
+      const n = p.length;
+      if (n === 0) continue;
+      const a = p[0];
+      const m = p[n >> 1];
+      const b = p[n - 1];
+      h = Math.imul(h ^ (a.y * MAP_SIZE + a.x), 0x01000193);
+      h = Math.imul(h ^ (m.y * MAP_SIZE + m.x), 0x01000193);
+      h = Math.imul(h ^ (b.y * MAP_SIZE + b.x), 0x01000193);
+      h = Math.imul(h ^ n, 0x01000193);
+    }
+  });
+  return h;
+}
+
 export class TrafficManager {
   private streams: RoadStream[] = [];
   private agents: RoadAgent[] = [];
   private signalMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
+  /** This frame's drawn cars by tile, for buses to find the car in front (see TransitManager). */
+  public readonly occupancy = new CarOccupancy(MAX_AGENTS);
   private lastStateRef: WorldState | null = null;
   private lastTilesRef: unknown = null;
   private lastDirtyVersion = -1;
   private lastOdCount = -1;
+  private lastOdRef: unknown = null;
+  private lastOdSig = 0;
+  /** performance.now() of the last topology hash taken because only the dirty counter moved. */
+  private lastTopoCheckMs = -Infinity;
+  private readonly topoSig = new Int32Array(2);
+  private readonly lastTopoSig = new Int32Array(2);
+  private hasTopoSig = false;
+  private loadTimer = 0;
+  private pendingAdds = false;
+  private era = 1;
+  private respawnCtr = 0;
+  private countBuf = new Int32Array(0);
+  private targetBuf = new Int32Array(0);
+  private haveBuf = new Int32Array(0);
+  private readonly spawnScratch = new Float64Array(6);
+  /** Number of full stream rebuilds (exposed for tests / perf diagnostics). */
+  public rebuildCount = 0;
+
+  // Car-following scratch (sized for MAX_AGENTS; zero per-frame allocation)
+  private readonly order = new Int32Array(MAX_AGENTS);
+  private readonly leadIdx = new Int32Array(MAX_AGENTS);
+  private readonly grpOf = new Int32Array(MAX_AGENTS);
+  private readonly sortKey = new Float64Array(MAX_AGENTS);
 
   // Reusable scratch buffers (zero per-frame allocations)
   private readonly sampleOut = new Float64Array(6);
@@ -107,6 +295,7 @@ export class TrafficManager {
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.lastDirtyVersion = -1;
+    this.hasTopoSig = false;
   }
 
   public dispose(): void {
@@ -115,27 +304,50 @@ export class TrafficManager {
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.lastDirtyVersion = -1;
+    this.hasTopoSig = false;
   }
 
   private rebuildIfNeeded(state: WorldState, mesh: TerrainMeshCache): void {
     const odCount = state.odFlowIndex ? state.odFlowIndex.size : 0;
-    if (
-      this.lastStateRef === state &&
-      this.lastTilesRef === state.tiles &&
-      this.lastDirtyVersion === state.renderDirtyVersion &&
-      this.lastOdCount === odCount
-    ) {
+    // The solver swaps in a new flow index every run: rebuild only when the flows' routes actually differ.
+    let odChanged = this.lastOdCount !== odCount;
+    if (!odChanged && state.odFlowIndex && state.odFlowIndex !== this.lastOdRef) {
+      odChanged = odFlowSignature(state.odFlowIndex) !== this.lastOdSig;
+      if (!odChanged) this.lastOdRef = state.odFlowIndex;
+    }
+    const sameWorld = this.lastStateRef === state && this.lastTilesRef === state.tiles;
+    if (sameWorld && this.lastDirtyVersion === state.renderDirtyVersion && !odChanged) {
       return;
     }
+    if (sameWorld && this.hasTopoSig && !odChanged) {
+      // Only the dirty counter moved (power/shortage/bus-stop flags ...): rebuild only if road topology changed.
+      // The full-map hash runs at most a few times a second; a pending change is picked up on a later frame.
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (now - this.lastTopoCheckMs < TOPO_CHECK_INTERVAL_MS) return;
+      this.lastTopoCheckMs = now;
+      roadTopologySignature(state.tiles, this.topoSig);
+      this.lastDirtyVersion = state.renderDirtyVersion;
+      if (this.topoSig[0] === this.lastTopoSig[0] && this.topoSig[1] === this.lastTopoSig[1]) return;
+    } else {
+      roadTopologySignature(state.tiles, this.topoSig);
+    }
+    this.lastTopoSig[0] = this.topoSig[0];
+    this.lastTopoSig[1] = this.topoSig[1];
+    this.hasTopoSig = true;
     this.lastStateRef = state;
     this.lastTilesRef = state.tiles;
     this.lastDirtyVersion = state.renderDirtyVersion;
     this.lastOdCount = odCount;
+    this.lastOdRef = state.odFlowIndex ?? null;
+    this.lastOdSig = state.odFlowIndex ? odFlowSignature(state.odFlowIndex) : 0;
+    this.rebuildCount++;
 
     const tiles = state.tiles;
     buildSignalMask(tiles, this.signalMask);
-    this.streams.length = 0;
-    this.agents.length = 0;
+    const oldStreams = this.streams;
+    const oldAgents = this.agents;
+    this.streams = [];
+    this.agents = [];
 
     // Per elevated 4x4 interchange (keyed by origin): flyover axis taken from getCloverleafPaths (the origin tile's
     // direction) and whether a core highway adjoins its flyover columns/rows. Filled in step 1; only interchanges whose
@@ -723,6 +935,7 @@ export class TrafficManager {
     };
 
     const seenOd = new Set<string>();
+    const odCover = new Uint8Array(MAP_SIZE * MAP_SIZE);
     if (state.odFlowIndex) {
       state.odFlowIndex.forEach((flows) => {
         for (const flow of flows) {
@@ -749,11 +962,11 @@ export class TrafficManager {
               const nx = flow.path[i + 1];
               const horiz = pv.y === c.y && nx.y === c.y && pv.x !== nx.x;
               const vert = pv.x === c.x && nx.x === c.x && pv.y !== nx.y;
-              underOverpass =
-                (horiz || vert) &&
-                streetPassesUnder(tiles, c.x, c.y, horiz) &&
-                isOdSurfaceRoadTile(tiles[pv.y]?.[pv.x]) &&
-                isOdSurfaceRoadTile(tiles[nx.y]?.[nx.x]);
+              const pvTile = tiles[pv.y]?.[pv.x];
+              const nxTile = tiles[nx.y]?.[nx.x];
+              const pvOk = isOdSurfaceRoadTile(pvTile) || (isOverpassTile(pvTile) && streetPassesUnder(tiles, pv.x, pv.y, horiz));
+              const nxOk = isOdSurfaceRoadTile(nxTile) || (isOverpassTile(nxTile) && streetPassesUnder(tiles, nx.x, nx.y, horiz));
+              underOverpass = (horiz || vert) && streetPassesUnder(tiles, c.x, c.y, horiz) && pvOk && nxOk;
             }
             if (isOdSurfaceRoadTile(tile) || underOverpass) {
               if (segStart < 0) segStart = i;
@@ -771,17 +984,21 @@ export class TrafficManager {
                   }
                   const spl = buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.28, undefined, true);
                   if (spl.totalLen > 1.5) {
+                    for (let k = segStart; k < i; k++) odCover[flow.path[k].y * MAP_SIZE + flow.path[k].x] = 1;
+                    // Origin -> destination only, in the right-hand lane, at street speed so it follows/queues like
+                    // every other street car (isOd streams are seeded forward-only).
                     this.streams.push({
                       spline: spl,
                       layerHint: 'surface',
                       laneSlot: 1,
-                      baseSpeed: 1.15,
+                      baseSpeed: 1.05,
                       isHighway: false,
                       isDirt: false,
                       isBusTram: false,
                       isCloverleaf: false,
                       isOneWay: false,
                       isRamp: false,
+                      isOd: true,
                     });
                   }
                 }
@@ -828,7 +1045,7 @@ export class TrafficManager {
             if (ctOneWay !== startOneWay) break;
             if (startOneWay && ct.roadDir !== t.roadDir) break;
             usedHoriz[y * MAP_SIZE + ex] = 1;
-            if (ct.roadStyle === 'bus_tram') busTramCount++;
+            if (ct.roadStyle === 'bus_tram' || (ct.roadStyle as string) === 'bus_lane') busTramCount++;
             pts.push([ex + 0.5, y + 0.5]);
             ex++;
           }
@@ -836,7 +1053,10 @@ export class TrafficManager {
           while (pts.length > 0 && isOverpassTile(tiles[y]?.[Math.floor(pts[pts.length - 1][0])])) pts.pop();
           if (pts.length >= 3) {
             if (startOneWay && t.roadDir === 6) pts.reverse();
+            let cov = 0;
+            for (let k = 0; k < pts.length; k++) cov += odCover[y * MAP_SIZE + Math.floor(pts[k][0])];
             this.streams.push({
+              odCoverFrac: cov / pts.length,
               spline: buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.25, undefined, true),
               layerHint: 'surface',
               laneSlot: 1,
@@ -870,6 +1090,7 @@ export class TrafficManager {
         ) {
           const startOneWay = t.roadStyle === 'one_way' && (t.roadDir === 0 || t.roadDir === 4);
           const pts: Array<readonly [number, number]> = [];
+          let busTramCount = 0;
           let ex = y;
           while (ex < MAP_SIZE) {
             const ct = tiles[ex][x];
@@ -886,20 +1107,24 @@ export class TrafficManager {
             if (ctOneWay !== startOneWay) break;
             if (startOneWay && ct.roadDir !== t.roadDir) break;
             usedVert[ex * MAP_SIZE + x] = 1;
+            if (ct.roadStyle === 'bus_tram' || (ct.roadStyle as string) === 'bus_lane') busTramCount++;
             pts.push([x + 0.5, ex + 0.5]);
             ex++;
           }
           while (pts.length > 0 && isOverpassTile(tiles[Math.floor(pts[pts.length - 1][1])]?.[x])) pts.pop();
           if (pts.length >= 3) {
             if (startOneWay && t.roadDir === 0) pts.reverse();
+            let cov = 0;
+            for (let k = 0; k < pts.length; k++) cov += odCover[Math.floor(pts[k][1]) * MAP_SIZE + x];
             this.streams.push({
+              odCoverFrac: cov / pts.length,
               spline: buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.25, undefined, true),
               layerHint: 'surface',
               laneSlot: 1,
               baseSpeed: 1.05,
               isHighway: false,
               isDirt: false,
-              isBusTram: false,
+              isBusTram: busTramCount > pts.length * 0.4,
               isCloverleaf: false,
               isOneWay: startOneWay,
               isRamp: false,
@@ -967,82 +1192,321 @@ export class TrafficManager {
       }
     }
 
-    // 7. Seed deterministic RoadAgents across streams
+    // 7. Seed deterministic RoadAgents. Streams whose geometry/flags are unchanged keep their cars (no teleporting on
+    // unrelated rebuilds); the remaining budget is dealt round-robin across all other streams so the city is covered.
+    const nStreams = this.streams.length;
+    const oldByKey = new Map<string, number[]>();
+    for (let si = 0; si < oldStreams.length; si++) {
+      const k = oldStreams[si].key;
+      if (k === undefined) continue;
+      const list = oldByKey.get(k);
+      if (list) list.push(si);
+      else oldByKey.set(k, [si]);
+    }
+    const oldAgentsByStream: RoadAgent[][] = oldStreams.map(() => []);
+    for (const ag of oldAgents) oldAgentsByStream[ag.streamIdx]?.push(ag);
+
     const era = Math.max(1, ...state.civs.map((c) => c.era));
-    for (let si = 0; si < this.streams.length; si++) {
+    this.era = era;
+    this.loadTimer = 0;
+    this.pendingAdds = false;
+    const counts = new Int32Array(nStreams);
+    const have = new Int32Array(nStreams);
+    let maxCount = 0;
+    for (let si = 0; si < nStreams; si++) {
       const st = this.streams[si];
+      const key = streamKey(st);
+      st.key = key;
       const len = st.spline.totalLen;
       if (len < 1.2) continue;
 
-      const count = st.isCloverleaf
-        ? st.spline.closed
-          ? 2
-          : 2
-        : st.isHighway
-          ? clamp(Math.floor(len / 2.6), 2, 8)
-          : st.isDirt
-            ? clamp(Math.floor(len / 7.5), 1, 3)
-            : clamp(Math.floor(len / 4.2), 1, 6);
+      this.sampleStreamTiles(st);
+      this.measureStream(st, tiles);
+      st.appliedLoad = st.loadAvg ?? 0;
+      const count = this.desiredCount(st);
+      counts[si] = count;
+      if (count > maxCount) maxCount = count;
 
-      for (let k = 0; k < count; k++) {
-        if (this.agents.length >= 600) break;
-        const h = hash01(si * 37 + k, k * 19, 1337);
-        const h2 = hash01(k * 53 + si, si * 11, 4242);
-        let archetype: ArchetypeId = 'sedan';
-        let tintHex = SEDAN_COLORS[Math.floor(h2 * SEDAN_COLORS.length) % SEDAN_COLORS.length];
-
-        if (st.isDirt || era <= 2) {
-          archetype = era <= 2 ? 'cart' : h < 0.4 ? 'cart' : h < 0.75 ? 'van' : 'sedan';
-          if (archetype === 'cart') tintHex = 0xfef3c7;
-          else if (archetype === 'van') tintHex = VAN_COLORS[Math.floor(h2 * VAN_COLORS.length)];
-        } else if (st.isBusTram && k === 0 && !st.isHighway) {
-          archetype = 'bus';
-          tintHex = 0x0284c7;
-        } else {
-          if (h < 0.56) {
-            archetype = 'sedan';
-            if (hash01(si * 7 + k * 3, k + 5, 9091) < 0.38) {
-              tintHex = BRIGHT_COLORS[Math.floor(h2 * BRIGHT_COLORS.length) % BRIGHT_COLORS.length];
-            }
-          } else if (h < 0.74) {
-            archetype = 'taxi';
-            tintHex = 0xe2b23a;
-          } else if (h < 0.88) {
-            archetype = 'van';
-            tintHex = VAN_COLORS[Math.floor(h2 * VAN_COLORS.length)];
-          } else {
-            archetype = 'truck';
-            tintHex = TRUCK_COLORS[Math.floor(h2 * TRUCK_COLORS.length)];
-          }
+      const olds = oldByKey.get(key);
+      const oi = olds && olds.length > 0 ? olds.shift() : undefined;
+      if (oi !== undefined) {
+        for (const ag of oldAgentsByStream[oi]) {
+          if (this.agents.length >= MAX_AGENTS) break;
+          if (have[si] >= count) break;
+          ag.streamIdx = si;
+          this.agents.push(ag);
+          have[si]++;
         }
-
-        const twoWay = !st.isHighway && !st.isCloverleaf && !st.isOneWay;
-        const dir: 1 | -1 = twoWay && k % 2 === 1 ? -1 : 1;
-        const maxSpeed = st.baseSpeed * (0.88 + h * 0.28);
-        const seedS = ((k + 0.3 + h * 0.4) / count) * len;
-        if (st.layerHint === 'surface' && !st.isHighway && !st.isDirt) {
-          st.spline.sampleAt(seedS, this.sampleOut);
-          const stx = clamp(Math.floor(this.sampleOut[0]), 0, MAP_SIZE - 1);
-          const sty = clamp(Math.floor(this.sampleOut[2]), 0, MAP_SIZE - 1);
-          const spawnTile = tiles[sty]?.[stx];
-          if (spawnTile?.structure === 'drawbridge' && spawnTile.drawbridgeOpen) {
-            continue;
-          }
-        }
-
-        this.agents.push({
-          streamIdx: si,
-          s: seedS,
-          dir,
-          speed: maxSpeed,
-          maxSpeed,
-          archetype,
-          tintHex,
-          laneSlot: st.isOneWay ? k % 2 : st.laneSlot,
-          isFastTrail: archetype === 'sedan' || archetype === 'taxi' || st.isHighway,
-        });
       }
     }
+
+    for (let k = 0; k < maxCount; k++) {
+      for (let si = 0; si < nStreams; si++) {
+        if (this.agents.length >= MAX_AGENTS) break;
+        if (k < have[si] || k >= counts[si]) continue;
+        this.spawnAgent(si, k, counts[si], era, tiles, false);
+      }
+    }
+
+    const n = this.agents.length;
+    for (let i = 0; i < n; i++) this.order[i] = i;
+    this.countBuf = new Int32Array(nStreams);
+    this.targetBuf = new Int32Array(nStreams);
+    this.haveBuf = new Int32Array(nStreams);
+  }
+
+  /** Records the tiles a stream crosses and where it enters each (rebuild only). */
+  private sampleStreamTiles(st: RoadStream): void {
+    const len = st.spline.totalLen;
+    const n = Math.max(2, Math.ceil(len / LOAD_SAMPLE_STEP) + 1);
+    const idx = new Int32Array(n);
+    const ss = new Float32Array(n);
+    const out = this.spawnScratch;
+    let m = 0;
+    let prev = -1;
+    for (let i = 0; i < n; i++) {
+      const dist = (len * i) / (n - 1);
+      st.spline.sampleAt(dist, out);
+      const id = clamp(Math.floor(out[2]), 0, MAP_SIZE - 1) * MAP_SIZE + clamp(Math.floor(out[0]), 0, MAP_SIZE - 1);
+      if (id === prev) continue;
+      prev = id;
+      idx[m] = id;
+      ss[m] = dist;
+      m++;
+    }
+    st.tileIdx = idx.subarray(0, m);
+    st.tileS = ss.subarray(0, m);
+  }
+
+  /** Reads the live trafficLoad / bottleneck marks of a stream's tiles into its load, speed factor and bottleneck. */
+  private measureStream(st: RoadStream, tiles: Tile[][]): void {
+    const idx = st.tileIdx;
+    const ss = st.tileS;
+    let sum = 0;
+    let known = 0;
+    let cong = 0;
+    let peak = 0;
+    let bnDelay = 0;
+    let bnS = -1;
+    if (idx && ss) {
+      for (let i = 0; i < idx.length; i++) {
+        const id = idx[i];
+        const t = tiles[(id / MAP_SIZE) | 0]?.[id % MAP_SIZE];
+        if (!t) continue;
+        const tl = t.trafficLoad;
+        if (tl !== undefined) {
+          sum += tl;
+          known++;
+          if (tl >= CONGESTED_TRAFFIC_LOAD) cong++;
+          if (tl > peak) peak = tl;
+        }
+        const bd = t.bottleneckDelaySec;
+        if (bd !== undefined && bd > bnDelay) {
+          bnDelay = bd;
+          bnS = ss[i];
+        }
+      }
+    }
+    st.hasLoad = known > 0 && !st.isCloverleaf && !st.isDirt;
+    st.loadAvg = known > 0 ? sum / known : 0;
+    st.congested = st.hasLoad === true && cong > 0;
+    st.bnS = st.congested ? bnS : -1;
+    if (st.congested) {
+      const sev = clamp((peak - CONGESTED_TRAFFIC_LOAD) / Math.max(1, 100 - CONGESTED_TRAFFIC_LOAD), 0, 1);
+      const share = 0.5 + 0.5 * Math.min(1, (cong / known) * 3);
+      st.speedMul = 1 - (0.3 + 0.3 * sev) * share;
+    } else {
+      st.speedMul = 1;
+    }
+  }
+
+  /** Car count for a stream: the legacy length-based count, scaled by the load it was last sized for. */
+  private desiredCount(st: RoadStream): number {
+    const len = st.spline.totalLen;
+    if (len < 1.2) return 0;
+    let count: number;
+    if (st.isCloverleaf) count = 2;
+    else if (st.isDirt) count = clamp(Math.floor(len / 7.5), 1, 3);
+    else {
+      const per = st.isHighway ? len / 2.6 : st.isOd ? len / 5.5 : len / 4.2;
+      if (st.hasLoad) {
+        const f = DENSITY_QUIET + (DENSITY_SLOPE * clamp(st.appliedLoad ?? 0, 0, 100)) / 100;
+        const cap = st.isHighway ? 10 : Math.max(1, Math.min(20, Math.floor(len / 0.8)));
+        count = clamp(Math.round(per * f), st.isHighway ? 2 : 1, cap);
+      } else {
+        count = st.isHighway ? clamp(Math.floor(per), 2, 8) : clamp(Math.floor(per), 1, 6);
+      }
+    }
+    // A street run already carried by an OD stream is not double-populated.
+    const cov = st.odCoverFrac ?? 0;
+    if (cov > 0) count = cov >= 0.6 ? 0 : Math.ceil(count * (1 - cov));
+    return count;
+  }
+
+  /** Re-measures stream loads about once a second and re-balances car counts only where a load moved notably. */
+  private refreshLoads(tiles: Tile[][]): void {
+    let changed = false;
+    for (let si = 0; si < this.streams.length; si++) {
+      const st = this.streams[si];
+      if (!st.tileIdx) continue;
+      const wasHas = st.hasLoad;
+      const wasCong = st.congested;
+      this.measureStream(st, tiles);
+      const load = st.loadAvg ?? 0;
+      if (st.hasLoad !== wasHas || st.congested !== wasCong || Math.abs(load - (st.appliedLoad ?? 0)) >= LOAD_REBALANCE_DELTA) {
+        st.appliedLoad = load;
+        changed = true;
+      }
+    }
+    if (changed || this.pendingAdds) this.rebalance(tiles);
+  }
+
+  /**
+   * Moves every stream toward its load-based car count without a rebuild: surplus cars are removed from the end of
+   * the street they are about to leave (or while parked off-street), missing cars enter at the stream start.
+   * Existing cars are never moved.
+   */
+  private rebalance(tiles: Tile[][]): void {
+    const streams = this.streams;
+    const nS = streams.length;
+    const counts = this.countBuf;
+    const target = this.targetBuf;
+    const have = this.haveBuf;
+    if (counts.length !== nS) return;
+    let maxCount = 0;
+    for (let si = 0; si < nS; si++) {
+      const c = this.desiredCount(streams[si]);
+      counts[si] = c;
+      if (c > maxCount) maxCount = c;
+    }
+    // Same fair round-robin deal as the initial seeding, so the 600 budget stays spread over every stream.
+    target.fill(0);
+    let total = 0;
+    for (let k = 0; k < maxCount && total < MAX_AGENTS; k++) {
+      for (let si = 0; si < nS && total < MAX_AGENTS; si++) {
+        if (k < counts[si]) {
+          target[si] = k + 1;
+          total++;
+        }
+      }
+    }
+    have.fill(0);
+    const agents = this.agents;
+    for (let i = 0; i < agents.length; i++) have[agents[i].streamIdx]++;
+
+    // Removals (before additions, so the budget is never exceeded)
+    for (let si = 0; si < nS; si++) {
+      while (have[si] > target[si]) {
+        const len = streams[si].spline.totalLen;
+        let best = -1;
+        let bestScore = -Infinity;
+        for (let i = 0; i < agents.length; i++) {
+          const a = agents[i];
+          if (a.streamIdx !== si) continue;
+          const score = a.respawnIn > 0 ? 1e6 : a.dir > 0 ? a.s : len - a.s;
+          if (score > bestScore) {
+            bestScore = score;
+            best = i;
+          }
+        }
+        if (best < 0) break;
+        agents[best] = agents[agents.length - 1];
+        agents.pop();
+        have[si]--;
+      }
+    }
+
+    // Additions at the stream start
+    this.pendingAdds = false;
+    for (let si = 0; si < nS; si++) {
+      while (have[si] < target[si]) {
+        if (agents.length >= MAX_AGENTS) break;
+        const before = agents.length;
+        this.spawnAgent(si, have[si] + 100, target[si], this.era, tiles, true);
+        if (agents.length === before) {
+          this.pendingAdds = true;
+          break;
+        }
+        have[si]++;
+      }
+    }
+    const n = agents.length;
+    for (let i = 0; i < n; i++) this.order[i] = i;
+  }
+
+  private spawnAgent(si: number, k: number, count: number, era: number, tiles: Tile[][], entry: boolean): void {
+    const st = this.streams[si];
+    const len = st.spline.totalLen;
+    const h = hash01(si * 37 + k, k * 19, 1337);
+    const h2 = hash01(k * 53 + si, si * 11, 4242);
+    let archetype: ArchetypeId = 'sedan';
+    let tintHex = SEDAN_COLORS[Math.floor(h2 * SEDAN_COLORS.length) % SEDAN_COLORS.length];
+
+    if (st.isDirt || era <= 2) {
+      archetype = era <= 2 ? 'cart' : h < 0.4 ? 'cart' : h < 0.75 ? 'van' : 'sedan';
+      if (archetype === 'cart') tintHex = 0xfef3c7;
+      else if (archetype === 'van') tintHex = VAN_COLORS[Math.floor(h2 * VAN_COLORS.length)];
+    } else if (st.isBusTram && k === 0 && !st.isHighway) {
+      archetype = 'bus';
+      tintHex = 0x0284c7;
+    } else if (h < 0.56) {
+      archetype = 'sedan';
+      if (hash01(si * 7 + k * 3, k + 5, 9091) < 0.38) {
+        tintHex = BRIGHT_COLORS[Math.floor(h2 * BRIGHT_COLORS.length) % BRIGHT_COLORS.length];
+      }
+    } else if (h < 0.74) {
+      archetype = 'taxi';
+      tintHex = 0xe2b23a;
+    } else if (h < 0.88) {
+      archetype = 'van';
+      tintHex = VAN_COLORS[Math.floor(h2 * VAN_COLORS.length)];
+    } else {
+      archetype = 'truck';
+      tintHex = TRUCK_COLORS[Math.floor(h2 * TRUCK_COLORS.length)];
+    }
+
+    // OD streams run origin -> destination only; two-way streets alternate direction per car
+    const twoWay = !st.isHighway && !st.isCloverleaf && !st.isOneWay && !st.isOd;
+    const dir: 1 | -1 = twoWay && k % 2 === 1 ? -1 : 1;
+    const maxSpeed = st.baseSpeed * (0.88 + h * 0.28);
+    let seedS = ((k + 0.3 + h * 0.4) / count) * len;
+    let respawnIn = 0;
+    if (st.isOd) {
+      // OD cars start at the origin end of their real path, staggered, and drive origin -> destination.
+      seedS = 0;
+      respawnIn = entry ? 0.2 : k * 0.9 + h * 0.5;
+    } else if (entry) {
+      seedS = dir > 0 ? 0.05 : len - 0.05;
+      const lane = st.isOneWay ? k % 2 : st.laneSlot;
+      for (let i = 0; i < this.agents.length; i++) {
+        const o = this.agents[i];
+        if (o.streamIdx === si && o.dir === dir && o.laneSlot === lane && Math.abs(o.s - seedS) < 0.9) return;
+      }
+    }
+    if (st.layerHint === 'surface' && !st.isHighway && !st.isDirt) {
+      st.spline.sampleAt(seedS, this.sampleOut);
+      const stx = clamp(Math.floor(this.sampleOut[0]), 0, MAP_SIZE - 1);
+      const sty = clamp(Math.floor(this.sampleOut[2]), 0, MAP_SIZE - 1);
+      const spawnTile = tiles[sty]?.[stx];
+      if (spawnTile?.structure === 'drawbridge' && spawnTile.drawbridgeOpen) return;
+    }
+
+    const ag = {} as RoadAgent;
+    ag.streamIdx = si;
+    ag.s = seedS;
+    ag.dir = dir;
+    ag.speed = respawnIn > 0 ? 0 : maxSpeed;
+    ag.maxSpeed = maxSpeed;
+    ag.archetype = archetype;
+    ag.tintHex = tintHex;
+    ag.laneSlot = st.isOneWay ? k % 2 : st.laneSlot;
+    ag.isFastTrail = archetype === 'sedan' || archetype === 'taxi' || st.isHighway;
+    ag.respawnIn = respawnIn;
+    ag.brakeHold = 0;
+    ag.signalPhase = hash01(si, k, 4242);
+    ag.busWait = 0;
+    ag.busIgnore = 0;
+    this.agents.push(ag);
   }
 
   public update(
@@ -1054,19 +1518,79 @@ export class TrafficManager {
     targetX: number,
     targetZ: number,
     cullR: number,
-    emitter: DynamicEmitter
+    emitter: DynamicEmitter,
+    buses?: CarOccupancy
   ): void {
     this.rebuildIfNeeded(state, mesh);
+    this.occupancy.reset();
     const tiles = state.tiles;
     const cullR2 = cullR <= 0 ? -1 : cullR * cullR;
     const drawTrails = nightFactor > 0.15;
     const stepDt = clamp(dt, 0, 0.1);
+    this.loadTimer += stepDt;
+    if (this.loadTimer >= (this.pendingAdds ? LOAD_RETRY_SEC : LOAD_REFRESH_SEC)) {
+      this.loadTimer = 0;
+      this.refreshLoads(tiles);
+    }
 
-    for (let i = 0; i < this.agents.length; i++) {
-      const a = this.agents[i];
+    const agents = this.agents;
+    const n = agents.length;
+    const order = this.order;
+    const leadIdx = this.leadIdx;
+    const grpOf = this.grpOf;
+    const sortKey = this.sortKey;
+
+    // Sort cars front-to-back per (stream, direction, lane); order is nearly sorted between frames so this is ~O(n).
+    for (let i = 0; i < n; i++) {
+      const a = agents[i];
+      const grp = (a.streamIdx * 2 + (a.dir > 0 ? 1 : 0)) * 2 + (a.laneSlot & 1);
+      grpOf[i] = grp;
+      sortKey[i] = grp * 2048 + (1024 - a.dir * a.s);
+    }
+    for (let j = 1; j < n; j++) {
+      const v = order[j];
+      const kv = sortKey[v];
+      let m = j - 1;
+      while (m >= 0 && sortKey[order[m]] > kv) {
+        order[m + 1] = order[m];
+        m--;
+      }
+      order[m + 1] = v;
+    }
+    // Leader of each car: the car in front of it in the same group; the group's front car follows the group's rear
+    // car around the (wrapping) stream.
+    for (let j = 0; j < n; ) {
+      const g = grpOf[order[j]];
+      let e = j + 1;
+      while (e < n && grpOf[order[e]] === g) e++;
+      // OD streams never wrap: the front car has no leader (cars leave at the destination).
+      leadIdx[order[j]] = e - j >= 2 && !this.streams[g >> 2].isOd ? order[e - 1] : -1;
+      for (let q = j + 1; q < e; q++) leadIdx[order[q]] = order[q - 1];
+      j = e;
+    }
+
+    for (let oi = 0; oi < n; oi++) {
+      const ai = order[oi];
+      const a = agents[ai];
       const st = this.streams[a.streamIdx];
       const spl = st.spline;
       if (spl.totalLen <= 0.1) continue;
+
+      // OD car parked off-street (removed at its destination): wait, then re-enter at the origin once it is clear.
+      if (a.respawnIn > 0) {
+        a.respawnIn -= stepDt;
+        a.speed = 0;
+        if (a.respawnIn <= 0) {
+          for (let j = 0; j < n; j++) {
+            const o = agents[j];
+            if (o !== a && o.streamIdx === a.streamIdx && o.respawnIn <= 0 && o.s < 0.9) {
+              a.respawnIn = 0.25;
+              break;
+            }
+          }
+        }
+        continue;
+      }
 
       // Advance position along spline
       spl.sampleAt(a.s, this.sampleOut);
@@ -1094,25 +1618,115 @@ export class TrafficManager {
           const aheadTile = tiles[az]?.[ax];
           if (!onOpenDrawbridge && aheadTile?.structure === 'drawbridge' && aheadTile.drawbridgeOpen) {
             shouldStop = true;
-          } else if (this.signalMask[az * MAP_SIZE + ax] === 1 && (ax !== tx || az !== ty)) {
+          } else if (
+            this.signalMask[az * MAP_SIZE + ax] === 1 &&
+            (ax !== tx || az !== ty) &&
+            // Stop line is before the FIRST junction: a car already inside a junction box (or a run of back-to-back
+            // junctions) clears it instead of freezing mid-intersection.
+            this.signalMask[ty * MAP_SIZE + tx] !== 1
+          ) {
             const isEW = Math.abs(dx) > Math.abs(dz);
-            if (!isTrafficAxisGreen(timeSec, isEW)) {
-              const distToCenter = Math.hypot(ax + 0.5 - wx, az + 0.5 - wz);
-              if (distToCenter >= 0.42 && distToCenter <= 0.86) {
-                shouldStop = true;
-              }
-            }
+            if (!isTrafficAxisGreen(timeSec, isEW)) shouldStop = true;
           }
         }
       }
 
-      if (shouldStop) {
-        a.speed = Math.max(0, a.speed - stepDt * 3.6);
-      } else {
-        a.speed = Math.min(a.maxSpeed, a.speed + stepDt * 2.4);
+      // Car-following: cap speed by the gap to the car ahead (it has already moved this frame)
+      let target = a.maxSpeed * (st.speedMul ?? 1);
+      let brake = 3.6;
+      // Jam: cars crawl toward the worst bottleneck tile so a queue builds up behind it.
+      const bnS = st.bnS ?? -1;
+      if (bnS >= 0) {
+        const dBn = a.dir * (bnS - a.s);
+        if (dBn > 0 && dBn < BN_QUEUE_LEN) target *= BN_MIN_SPEED + (1 - BN_MIN_SPEED) * (dBn / BN_QUEUE_LEN);
+      }
+      const stopGap = st.congested ? FOLLOW_STOP_GAP_JAM : FOLLOW_STOP_GAP;
+      if (shouldStop) target = 0;
+      const li = leadIdx[ai];
+      let gapAhead = Infinity;
+      if (li >= 0) {
+        const lead = agents[li];
+        let raw = a.dir * (lead.s - a.s);
+        if (raw < 0) raw += spl.totalLen;
+        gapAhead = raw;
+        let cap: number;
+        if (raw <= FOLLOW_HARD_GAP) cap = 0;
+        else if (raw < stopGap) cap = (lead.speed * (raw - FOLLOW_HARD_GAP)) / (stopGap - FOLLOW_HARD_GAP);
+        else cap = Math.sqrt(lead.speed * lead.speed + 2 * FOLLOW_BRAKE * (raw - stopGap));
+        if (cap < target) {
+          target = cap;
+          brake = 6;
+        }
+      }
+      // Queue behind a bus in this lane (buses are not on the car streams, so they are found by position)
+      let byBus = false;
+      if (a.busIgnore > 0) {
+        a.busIgnore -= stepDt;
+      } else if (
+        buses &&
+        buses.size > 0 &&
+        st.layerHint === 'surface' &&
+        !st.isHighway &&
+        curTile?.structure !== 'roundabout'
+      ) {
+        const laneOff0 =
+          st.laneOffsetOverride !== undefined
+            ? st.laneOffsetOverride
+            : getRightHandLaneOffset(curTile, st.layerHint, a.laneSlot);
+        const hl0 = Math.hypot(dx, dz) || 1;
+        const lx = wx - (dz / hl0) * laneOff0;
+        const lz = wz + (dx / hl0) * laneOff0;
+        const dBus = buses.aheadDistance(lx, lz, dx, dz, BUS_LOOKAHEAD, 0.09);
+        if (dBus < Infinity) {
+          const raw = dBus + CAR_HALF_LEN;
+          const v = buses.lastSpeed;
+          let cap: number;
+          if (raw <= FOLLOW_HARD_GAP) cap = 0;
+          else if (raw < stopGap) cap = (v * (raw - FOLLOW_HARD_GAP)) / (stopGap - FOLLOW_HARD_GAP);
+          else cap = Math.sqrt(v * v + 2 * FOLLOW_BRAKE * (raw - stopGap));
+          if (raw < gapAhead) gapAhead = raw;
+          if (cap < target) {
+            target = cap;
+            brake = 6;
+            byBus = true;
+          }
+        }
+      }
+      if (byBus && a.speed < 0.05) {
+        a.busWait += stepDt;
+        if (a.busWait >= BUS_PATIENCE_SEC) {
+          a.busWait = 0;
+          a.busIgnore = BUS_IGNORE_SEC;
+        }
+      } else if (!byBus) {
+        a.busWait = 0;
       }
 
-      a.s += a.dir * a.speed * stepDt;
+      const speedBefore = a.speed;
+      if (a.speed > target) a.speed = Math.max(target, a.speed - stepDt * brake);
+      else a.speed = Math.min(target, a.speed + stepDt * 2.4);
+
+      a.brakeHold = nextBrakeHold(
+        a.brakeHold,
+        stepDt,
+        isBraking(speedBefore, a.speed, target, shouldStop || gapAhead < stopGap, stepDt)
+      );
+
+      let adv = a.speed * stepDt;
+      if (gapAhead !== Infinity) {
+        const room = gapAhead - FOLLOW_HARD_GAP;
+        if (adv > room) adv = room > 0 ? room : 0;
+      }
+      // The half-ring is longer than the straight chord the car progresses along, so cars ease off inside roundabouts
+      if (curTile?.structure === 'roundabout' && st.layerHint === 'surface') adv *= 0.72;
+      a.s += a.dir * adv;
+      if (st.isOd && a.s >= spl.totalLen) {
+        // Arrived: removed at the destination, respawns at the origin after a short pause (never wraps through the street).
+        a.s = 0;
+        a.speed = 0;
+        a.respawnIn = 0.4 + hash01(a.streamIdx * 7 + (this.respawnCtr++ & 1023), 3, 777) * 1.2;
+        continue;
+      }
       if (spl.closed) {
         a.s = ((a.s % spl.totalLen) + spl.totalLen) % spl.totalLen;
       } else if (a.dir > 0 && a.s >= spl.totalLen) {
@@ -1132,18 +1746,25 @@ export class TrafficManager {
           ? st.laneOffsetOverride
           : getRightHandLaneOffset(curTile, st.layerHint, a.laneSlot);
       if (curTile?.structure === 'roundabout' && st.layerHint === 'surface') {
-        const rxC = wx - (tx + 0.5);
-        const rzC = wz - (ty + 0.5);
-        const rDist = Math.hypot(rxC, rzC);
-        if (rDist < 0.44) {
-          // Orbit counter-clockwise on roundabout ring radius 0.30
-          const ang = Math.atan2(rzC, rxC) - a.dir * 0.25;
-          wx = tx + 0.5 + Math.cos(ang) * 0.3;
-          wz = ty + 0.5 + Math.sin(ang) * 0.3;
-          dx = Math.sin(ang) * a.dir;
-          dz = -Math.cos(ang) * a.dir;
-          laneOff = 0;
-        }
+        // Right-hand traffic always circulates counter-clockwise (on screen), whatever the stream direction. The car
+        // sweeps a half ring from the entry edge to the exit edge of the tile, easing between the approach lane and
+        // the ring (radius 0.5 -> 0.3) so there is no pop on entry/exit.
+        const hl = Math.hypot(dx, dz) || 1;
+        const ux = dx / hl;
+        const uz = dz / hl;
+        const u = clamp((wx - (tx + 0.5)) * ux + (wz - (ty + 0.5)) * uz + 0.5, 0, 1);
+        const e = Math.min(u, 1 - u) / 0.22;
+        const w = e >= 1 ? 1 : e * e * (3 - 2 * e);
+        const ang = Math.atan2(-uz, -ux) - Math.PI * (u * u * (3 - 2 * u));
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const r = 0.3 + 0.2 * (1 - w);
+        wx = tx + 0.5 + ca * r;
+        wz = ty + 0.5 + sa * r;
+        // Tangent of decreasing angle = (sin, -cos); blend with the approach heading at the tile edges
+        dx = ux * (1 - w) + sa * w;
+        dz = uz * (1 - w) + -ca * w;
+        laneOff *= 1 - w;
       }
 
       const hLen = Math.hypot(dx, dz) || 1;
@@ -1151,6 +1772,7 @@ export class TrafficManager {
       const rz = dx / hLen;
       const px = wx + rx * laneOff;
       const pz = wz + rz * laneOff;
+      if (st.layerHint === 'surface' && !st.isHighway) this.occupancy.add(px, pz, dx, dz);
 
       // Re-sample exact height & tunnel visibility at lane-offset position
       if (!st.isCloverleaf) {
@@ -1160,6 +1782,14 @@ export class TrafficManager {
       }
 
       emitter.emitVehicle(a.archetype, px, wy, pz, dx, dy, dz, a.tintHex, 1);
+
+      const lightSpec = VEHICLE_LIGHTS[a.archetype];
+      if (lightSpec) {
+        // Turn signal: compare the current heading with the heading a short way ahead along the spline.
+        spl.sampleAt(a.s + a.dir * TURN_LOOKAHEAD, this.trailSampleOut);
+        const turn = turnSignalSide(dx, dz, this.trailSampleOut[3] * a.dir, this.trailSampleOut[5] * a.dir);
+        emitVehicleLights(emitter, a, lightSpec, px, wy, pz, dx, dy, dz, turn, timeSec, nightFactor);
+      }
 
       // Curved golden-white/amber night light trails behind moving vehicles (nightFactor > 0.15)
       if (drawTrails && a.isFastTrail && a.speed > 0.4) {
@@ -1207,6 +1837,84 @@ export class TrafficManager {
         }
       }
     }
+  }
+}
+
+const BRAKE_R = 3.6;
+const BRAKE_G = 0.14;
+const BRAKE_B = 0.1;
+const BRAKE_SIZE = 0.02;
+const TAIL_SIZE = 0.015;
+const HEAD_SIZE = 0.018;
+const SIGNAL_SIZE = 0.018;
+
+/** Emit brake lights, turn-signal blinkers and night head/tail lamps for one road car (allocation-free). */
+export function emitVehicleLights(
+  emitter: DynamicEmitter,
+  a: { brakeHold: number; signalPhase: number },
+  ls: VehicleLightSpec,
+  px: number,
+  py: number,
+  pz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  turn: -1 | 0 | 1,
+  timeSec: number,
+  nightFactor: number
+): void {
+  const hl = Math.hypot(dx, dz) || 1;
+  const fx = dx / hl;
+  const fz = dz / hl;
+  const rx = -fz;
+  const rz = fx;
+  const slope = dy / hl;
+  // Lamps come on at a usable brightness: at a near-zero level the unlit dots draw as dark specks on the body.
+  const nl = nightLightLevel(nightFactor);
+  const night = nl > 0 ? 0.4 + 0.6 * nl : 0;
+  const braking = a.brakeHold > 0;
+  const signalOn = turn !== 0 && blinkOn(timeSec, a.signalPhase);
+
+  // Rear pair: bright brake lamps, or dim red tail lamps at night.
+  if (braking || night > 0) {
+    const k = braking ? 1 : night * 0.33;
+    const size = braking ? BRAKE_SIZE : TAIL_SIZE;
+    const bx = px + fx * ls.rear;
+    const bz = pz + fz * ls.rear;
+    const by = py + ls.y + slope * ls.rear;
+    emitter.emitLight(bx + rx * ls.lx, by, bz + rz * ls.lx, BRAKE_R * k, BRAKE_G * k, BRAKE_B * k, size);
+    emitter.emitLight(bx - rx * ls.lx, by, bz - rz * ls.lx, BRAKE_R * k, BRAKE_G * k, BRAKE_B * k, size);
+  }
+  // Headlights: two warm white dots fading in with night.
+  if (night > 0) {
+    const hx = px + fx * ls.front;
+    const hz = pz + fz * ls.front;
+    const hy = py + ls.y + slope * ls.front;
+    const k = night;
+    emitter.emitLight(hx + rx * ls.lx, hy, hz + rz * ls.lx, 3.0 * k, 2.6 * k, 1.7 * k, HEAD_SIZE);
+    emitter.emitLight(hx - rx * ls.lx, hy, hz - rz * ls.lx, 3.0 * k, 2.6 * k, 1.7 * k, HEAD_SIZE);
+  }
+  // Blinking amber dots at the front and rear corner on the turning side (right normal = (-fz, fx)).
+  if (signalOn) {
+    const side = turn * ls.corner;
+    emitter.emitLight(
+      px + fx * ls.front + rx * side,
+      py + ls.y + slope * ls.front,
+      pz + fz * ls.front + rz * side,
+      3.4,
+      1.8,
+      0.08,
+      SIGNAL_SIZE
+    );
+    emitter.emitLight(
+      px + fx * ls.rear + rx * side,
+      py + ls.y + slope * ls.rear,
+      pz + fz * ls.rear + rz * side,
+      3.4,
+      1.8,
+      0.08,
+      SIGNAL_SIZE
+    );
   }
 }
 

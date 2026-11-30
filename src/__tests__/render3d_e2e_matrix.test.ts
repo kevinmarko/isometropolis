@@ -169,6 +169,7 @@ const ROAD_STYLE_EXHAUSTIVE: Record<RoadStyle, true> = {
   tree_avenue: true,
   bike_green: true,
   bus_tram: true,
+  bus_lane: true,
   avenue_4lane: true,
   highway: true,
   highway_elevated: true,
@@ -209,6 +210,7 @@ const OVERLAY_MODE_EXHAUSTIVE: Record<OverlayMode, true> = {
   utilities: true,
   noise: true,
   services: true,
+  network_gaps: true,
 };
 const ALL_OVERLAY_MODES = Object.keys(OVERLAY_MODE_EXHAUSTIVE) as OverlayMode[];
 
@@ -775,8 +777,8 @@ describe('Tier 1 — StructureType × 93 Exhaustive 3D Partition & Multi-Tile Ow
 });
 
 describe('Tier 1 — RoadStyle × 10, BridgeKind × 6, Elevated Decks & Tunnel Portals', () => {
-  it('ROAD_STYLE_DEFS covers all 10 RoadStyle keys including highway_elevated', () => {
-    expect(ALL_ROAD_STYLES).toHaveLength(10);
+  it('ROAD_STYLE_DEFS covers all 11 RoadStyle keys including highway_elevated', () => {
+    expect(ALL_ROAD_STYLES).toHaveLength(11);
     for (const style of ALL_ROAD_STYLES) {
       expect(ROAD_STYLE_DEFS[style]).toBeDefined();
     }
@@ -1247,8 +1249,8 @@ describe('Tier 1 — DistrictArchTheme × 5, buildProgress, DynamicLayer3D, rend
     expect(fc.updateCamera(cam, showcase, 0.05)).toBe(false);
   });
 
-  it('renderMinimap handles all 14 OverlayMode values and null canvas context without non-finite args', () => {
-    expect(ALL_OVERLAY_MODES).toHaveLength(14);
+  it('renderMinimap handles all 15 OverlayMode values and null canvas context without non-finite args', () => {
+    expect(ALL_OVERLAY_MODES).toHaveLength(15);
     const showcase = createShowcaseMetropolis();
     const mock = createStrictMockCanvas2D();
     const cam: CameraState = { x: 0, y: 0, zoom: 1.38, rotation: 0 };

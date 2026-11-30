@@ -10,6 +10,7 @@ import { V3, rgb } from '../geoKit.ts';
 import { TRAM_E, TRAM_GAUGE_HALF, TRAM_N, TRAM_S, TRAM_TRACK_OFFSET, TRAM_W, TRAM_WIRE_H, nearOnly, offsetPolyline } from './railGeom.ts';
 import { emitCatenaryPortal } from './railTrack.ts';
 import { roadWidthSpec, surfaceRoadYAt } from './splines.ts';
+import { emitConformingTrackRibbon } from './surfaceRoads.ts';
 import { getEffectiveRoadStyle } from '../../sim/constants.ts';
 
 const TC = {
@@ -83,14 +84,21 @@ export function emitTramwayTile(ctx: ChunkBuildContext, tx: number, ty: number, 
       centre[i][1] += Math.min(TRAM_SLOPE_LIFT_MAX, Math.abs(ys[i - 1] - 2 * ys[i] + ys[i + 1]) * 0.5);
     }
     for (const side of [-1, 1]) {
-      const track = offsetPolyline(centre, () => side * TRAM_TRACK_OFFSET);
-      // Bed and rails sit above everything the street draws (cobble pavers reach +0.004, zebra stripes +0.005),
-      // so they never z-fight with it and crossings do not cover the rails.
-      gGround.ribbon(track, TRAM_GAUGE_HALF * 2 + 0.03, TC.bed, TRAM_BED_Y);
-      gMetal.ribbon(track, 0.012, TC.rail, TRAM_RAIL_Y, TRAM_GAUGE_HALF);
-      gMetal.ribbon(track, 0.012, TC.rail, TRAM_RAIL_Y, -TRAM_GAUGE_HALF);
+      const rawTrack = offsetPolyline(centre, () => side * TRAM_TRACK_OFFSET);
+      const track: V3[] = rawTrack.map(([px, , pz], idx) => {
+        const lift = idx > 0 && idx < centre.length - 1
+          ? Math.min(TRAM_SLOPE_LIFT_MAX, Math.abs(ys[idx - 1] - 2 * ys[idx] + ys[idx + 1]) * 0.5)
+          : 0;
+        return [px, yAt(px, pz) + lift, pz];
+      });
+      // Bed and rails sit above everything the street draws (cobble pavers reach +0.004, zebra stripes +0.0038),
+      // and bank/clip across sloped & diagonal-creased terrain so neither side dips below the road surface.
+      emitConformingTrackRibbon(gGround, mesh, tiles, tx, ty, track, TRAM_GAUGE_HALF * 2 + 0.03, TC.bed, TRAM_BED_Y);
+      emitConformingTrackRibbon(gMetal, mesh, tiles, tx, ty, track, 0.012, TC.rail, TRAM_RAIL_Y, TRAM_GAUGE_HALF);
+      emitConformingTrackRibbon(gMetal, mesh, tiles, tx, ty, track, 0.012, TC.rail, TRAM_RAIL_Y, -TRAM_GAUGE_HALF);
       nearOnly(gMetal, () => gMetal.ribbon(track, 0.006, TC.wire, TRAM_WIRE_H));
     }
+    // Span-wire poles sample pavement height at each kerb pole position rather than tile centre
   }
 
   // Span-wire poles on the pavements, every other tile along straight runs
@@ -101,6 +109,9 @@ export function emitTramwayTile(ctx: ChunkBuildContext, tx: number, ty: number, 
     const spec = roadWidthSpec(raw === 'highway_elevated' ? 'highway' : raw, t.level);
     const half = Math.min(0.42, spec.kRoad + 0.06);
     const y = yAt(tx + 0.5, ty + 0.5);
-    emitCatenaryPortal(gMetal, [tx + 0.5, y, ty + 0.5], ns ? 0 : 1, ns ? 1 : 0, half, y + spec.sidewalkH, y + TRAM_WIRE_H, TRAM_TRACK_OFFSET);
+    const yMastMin = ns
+      ? Math.min(yAt(tx + 0.5 - half, ty + 0.5), yAt(tx + 0.5 + half, ty + 0.5))
+      : Math.min(yAt(tx + 0.5, ty + 0.5 - half), yAt(tx + 0.5, ty + 0.5 + half));
+    emitCatenaryPortal(gMetal, [tx + 0.5, y, ty + 0.5], ns ? 0 : 1, ns ? 1 : 0, half, yMastMin + spec.sidewalkH - 0.01, y + TRAM_WIRE_H, TRAM_TRACK_OFFSET);
   }
 }
