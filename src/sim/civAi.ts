@@ -65,6 +65,8 @@ import {
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
 import { getNightOwlCommercialMultiplier } from './transitEconomics.ts';
 import { canRedevelopTile } from './neighborhoods.ts';
+import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
+import { WATER_CFG, sewageHealthPenalty, sewagePlagueMult } from './utilities/water.ts';
 import { getActiveSanctionEffects } from './envoysAndCharters.ts';
 import { AI_HIGHWAY_CFG, aiBuildElevatedHighway, aiBuildInterchange, importGoldNeeded, payWithImports } from './highwayBuild.ts';
 import {
@@ -1931,6 +1933,7 @@ function siteSharedScore(
     (y > 0 && tiles[y - 1][x].elevation === 0);
 
   if (kind === 'dock' && !nearWater) return -Infinity;
+  if (needsWaterIntake(kind) && !touchesIntakeWater(tiles, x, y, 1, 1)) return -Infinity; // pumps / outfalls
   // Same placement rules as the player's decrees (engine.ts canPlaceDecreeAt / canPlaceMultiTileAt)
   if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) return -Infinity;
   if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) return -Infinity;
@@ -4053,6 +4056,41 @@ function pickAiWasteBuild(
   if (want) pick(want, true);
 }
 
+/**
+ * Utilities overhaul (docs/features/utilities-overhaul.md §2, workstream B): the AI's water & sewage wishes.
+ * Builds a pump (or well) and water towers while water pressure is short, and a sewage plant (Age III) or an
+ * outfall (Age II) while sewage goes untreated. One of each kind at a time; null when nothing is wanted.
+ */
+export function pickAiWaterBuild(
+  civ: Civilization,
+  stat: CivStructureCounts,
+  pend: Partial<Record<StructureType, number>>,
+  skip: ReadonlySet<StructureType> | undefined,
+  siteFor: (k: StructureType) => Tile | null
+): StructureType | null {
+  const pop = civ.population;
+  if (civ.era < 2 || pop < WATER_CFG.sewageMinPop) return null;
+  const L = civ.utilityLedger;
+  const open = (k: StructureType): boolean => !(skip && skip.has(k)) && (pend[k] ?? 0) + (stat.unfinished[k] ?? 0) === 0;
+  const done = (lines: ReadonlyArray<{ structure: StructureType; count: number }> | undefined, k: StructureType): number =>
+    lines?.find((l) => l.structure === k)?.count ?? 0;
+
+  if (pop >= 60 && (L?.sewage.untreatedPct ?? 0) > 0) {
+    if (civ.era >= 3 && open('sewage_plant') && siteFor('sewage_plant')) return 'sewage_plant';
+    if (open('sewage_outfall') && siteFor('sewage_outfall')) return 'sewage_outfall';
+  }
+
+  const status = civ.utilityPeakReport?.waterStatus;
+  if (status === undefined || status === 'pressurized') return null;
+  const towers = done(L?.water.sources, 'water_tower');
+  const wantTower = open('water_tower') && towers < Math.min(6, Math.ceil(pop / 3000));
+  if (status === 'summer_drawdown' && wantTower) return 'water_tower';
+  const pumps = done(L?.water.sources, 'water_pump');
+  if (open('water_pump') && pumps < Math.ceil(pop / 2500) && siteFor('water_pump')) return 'water_pump';
+  if (open('water_well') && done(L?.water.sources, 'water_well') < 8) return 'water_well';
+  return wantTower ? 'water_tower' : null;
+}
+
 export function chooseAiBuild(
   ctx: WorldContext,
   civ: Civilization,
@@ -4189,6 +4227,8 @@ export function chooseAiBuild(
         sys.wateredPct < 82 &&
         have('aqueduct', stat.aqueducts) < Math.ceil((totalHousing + stat.factories + stat.markets + 4) / 12))
   );
+  const aiWater = pickAiWaterBuild(civ, stat, pend, skip, siteFor);
+  if (aiWater) pick(aiWater, true);
   pick(
     'park',
     have('park', stat.parks) < parkTarget &&
@@ -4644,7 +4684,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
             (t.wasteLoad ?? 0) >= 82 &&
             t.plagueTimer === 0 &&
             t.blessedTimer <= 0 &&
-            ctx.rng() < 0.025
+            ctx.rng() < 0.025 * sewagePlagueMult(civ)
           ) {
             t.plagueTimer = 4;
             ctx.markTileDirty?.(x, y);
@@ -4936,7 +4976,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     const taxRate = civ.taxRate ?? 9;
 
     // Dense city blight outbreak risk if overcrowded without Hospital
-    const blightChance = ordinances.free_clinics ? 0.016 : 0.035;
+    const blightChance = (ordinances.free_clinics ? 0.016 : 0.035) * sewagePlagueMult(civ);
     if (disastersOn && civ.population >= 18 && stat.hospitals === 0 && ctx.rng() < blightChance && civ.capital) {
       let victim: Tile | undefined;
       for (let si = 0; si < civStructTiles.length; si++) {
@@ -5015,7 +5055,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       smogPenalty -
       Math.min(12, Math.floor((sys.unwateredBuildings + sys.unpoweredBuildings * 0.5) * 0.6)) -
       Math.max(0, (taxRate - 11) * 2) -
-      plagueHealthPenalty(stat.plaguedTiles, totalHousing);
+      plagueHealthPenalty(stat.plaguedTiles, totalHousing) -
+      sewageHealthPenalty(civ);
     const demoHealth = sys.demographics ?? civ.demographics;
     let seniorCareHealthDelta = 0;
     if (demoHealth && demoHealth.seniorCareDemandFactor >= 1.15) {

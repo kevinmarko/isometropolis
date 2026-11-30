@@ -84,6 +84,8 @@ export const HEAVY_TESTS = [
   'src/__tests__/gridCrises.test.ts', // ~12 s
   'src/__tests__/civicLandmarksHighways.test.ts', // ~12 s
   'src/__tests__/utilitiesScaffold.test.ts', // ~11 s (12 fresh worlds)
+  'src/__tests__/utilWater.test.ts', // ~16 s (2026-11-30: 14 tests, ~25 fresh worlds)
+  'src/__tests__/utilWaterSim.test.ts', // ~65 s: 300-tick whole-world AI sim
   'src/__tests__/r2_people_miracles_render.test.ts', // ~12 s
   'src/__tests__/renderDirtyList.test.ts', // ~11 s
   'src/__tests__/tramAlignment.test.ts', // ~11 s

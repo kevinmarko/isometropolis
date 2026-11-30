@@ -1396,6 +1396,8 @@ export interface Civilization {
   /** Per-tick accumulators written by the trash tile tick and cleared by settleWaste. */
   wasteGenAcc?: number;
   wasteColAcc?: number;
+  /** 0..1 share of sewage left untreated (Age II+, pop >= 60); derived each tick by utilities/water.ts. */
+  sewageStress?: number;
   supplyChainReport?: SpatialSupplyChainReport;
   neighborhoodReport?: NeighborhoodCivReport;
   emergencyMode?: EmergencyResponseMode;
