@@ -182,6 +182,70 @@ export interface RenderInteractionState {
    * zone pads, grid) hug the visible surface instead of the unlifted tile elevation. Unset in 2D.
    */
   overlayCornerProvider?: ViewCornerProvider;
+  /** Smart Fix target: the problem area (amber outline) and where to act (pulsing cyan). Keys are "x,y". */
+  smartFix?: SmartFixMark | null;
+}
+
+export interface SmartFixMark {
+  area: ReadonlySet<string>;
+  spot: ReadonlySet<string>;
+}
+
+/** Diamond edges in draw order (top→right, right→bottom, bottom→left, left→top) and the view step across each. */
+const DIAMOND_EDGE_STEPS: readonly [number, number][] = [
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+];
+
+/**
+ * Outlines a Smart Fix region: only the edges facing tiles outside the set are stroked, so a corridor or block reads
+ * as one shape instead of a grid of diamonds.
+ */
+function drawSmartFixMark(
+  ctx: CanvasRenderingContext2D,
+  mark: SmartFixMark,
+  x: number,
+  y: number,
+  sx: number,
+  sy: number,
+  w: number,
+  h: number,
+  timeSec: number
+): void {
+  if (mark.area.size === 0 && mark.spot.size === 0) return;
+  const key = `${x},${y}`;
+  const inSpot = mark.spot.has(key);
+  const inArea = !inSpot && mark.area.has(key);
+  if (!inSpot && !inArea) return;
+  const set = inSpot ? mark.spot : mark.area;
+  const pulse = 0.5 + 0.5 * Math.sin(timeSec * 4);
+  const pts: [number, number][] = [
+    [sx, sy],
+    [sx + w / 2, sy + h / 2],
+    [sx, sy + h],
+    [sx - w / 2, sy + h / 2],
+  ];
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < 4; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = inSpot ? `rgba(34, 211, 238, ${0.18 + 0.22 * pulse})` : 'rgba(251, 191, 36, 0.12)';
+  ctx.fill();
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const [du, dv] = DIAMOND_EDGE_STEPS[i];
+    const d = viewStepToWorldDelta(du, dv, activeRenderRot);
+    if (set.has(`${x + d.dx},${y + d.dy}`)) continue;
+    const a = pts[i];
+    const b = pts[(i + 1) % 4];
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+  }
+  ctx.strokeStyle = inSpot ? '#22d3ee' : '#fbbf24';
+  ctx.lineWidth = inSpot ? 2 + 1.2 * pulse : 2;
+  ctx.stroke();
 }
 
 /**
@@ -10286,6 +10350,9 @@ export function renderWorld(
           (interaction.selectedTile && interaction.selectedTile.x === x && interaction.selectedTile.y === y))
       ) {
         drawDiamond(ctx, sx, sy, tileW, tileH, 'rgba(255,255,255,0.14)', '#facc15', 1.6);
+      }
+      if (!pmClean && interaction.smartFix) {
+        drawSmartFixMark(ctx, interaction.smartFix, x, y, sx, sy, tileW, tileH, interaction.timeSec);
       }
 
       if (!oo) {

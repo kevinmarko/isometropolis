@@ -280,6 +280,9 @@ export class HudView {
       if (!tid) return;
       const roadStyle = btn?.dataset?.smartRoadStyle as RoadStyle | undefined;
       this.activateSmartToolChoice(tid, roadStyle);
+      const tx = Number(btn?.dataset?.tileX);
+      const ty = Number(btn?.dataset?.tileY);
+      if (Number.isFinite(tx) && Number.isFinite(ty) && btn?.dataset?.tileX !== undefined) this.onSmartFix?.(tx, ty);
     });
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -297,6 +300,9 @@ export class HudView {
       });
     }
   }
+
+  /** Set by main: after a Smart Fix pill picks its tool, outline where the fix belongs and fly there. */
+  public onSmartFix?: (x: number, y: number) => void;
 
   public activateSmartToolChoice(tid: ToolId, roadStyle?: RoadStyle): boolean {
     if (roadStyle) {
@@ -2011,8 +2017,9 @@ export class HudView {
         <button
           type="button"
           class="mini-btn smart-fix-pill"
+          data-tile-x="${tile.x}" data-tile-y="${tile.y}"
           data-smart-tool="${smartRec.tool}"${smartRec.roadStyle ? ` data-smart-road-style="${smartRec.roadStyle}"` : ''}
-          title="Select ${esc(TOOL_DEFS[smartRec.tool].label)}"
+          title="Select ${esc(TOOL_DEFS[smartRec.tool].label)} and show where it is needed"
         >${esc(smartRec.label)}</button>
       </div>`;
 
