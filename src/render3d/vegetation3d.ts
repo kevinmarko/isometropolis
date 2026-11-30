@@ -15,6 +15,36 @@ import { makeSurfaceHeightSampler } from './perf/surfaceMemo.ts';
 const LEAF: RGB[] = [rgb('#5bb33f'), rgb('#3f9a3a'), rgb('#7bc146'), rgb('#2f7f36'), rgb('#a0cc4d')];
 const PINE: RGB[] = [rgb('#25623a'), rgb('#1f5434'), rgb('#2e7242')];
 const PINE_DARK = rgb('#1d4a2e');
+/** Stand tints (forest-stands, 2026-11-30): broadleaf colour is pulled toward one of these per area. */
+const STAND_DEEP = rgb('#24672f');
+const STAND_YOUNG = rgb('#9cc84a');
+/** Conifer-stand pine tone: bluer and darker than PINE, so conifer stands read as a different species from the air. */
+const PINE_STAND = rgb('#1b4a35');
+
+const smooth = (e0: number, e1: number, v: number): number => {
+  const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Forest stands (forest-stands, 2026-11-30). At wide zoom a tree is ~5 px, so colour and species picked per tree
+ * averaged out into one uniform speckled carpet. Real forests seen from the air are a patchwork of stands, so three
+ * low-frequency fields (~15-25 tile features; fbm2 quartiles are ~0.37 / 0.61) now vary things per area instead:
+ * - `conifer` / `broad` (0..1): a stand leans to dark conifers or to broadleaf trees (about a quarter of the land each);
+ * - `tint` (0..1): broadleaf canopy runs from deep green (0) to young yellow-green (1);
+ * - `clearing` (0..1): open meadows inside forest tiles, away from grove cores.
+ * Smoothstep ramps (no hard thresholds) so stands blend instead of meeting at seams. Visual only: tiles keep
+ * their terrain, so gameplay (lumber, fertility) is unchanged.
+ */
+export function forestStand(tx: number, ty: number): { conifer: number; broad: number; tint: number; clearing: number } {
+  const stand = fbm2(tx * 0.045 + 13, ty * 0.045 + 5, 123);
+  return {
+    conifer: smooth(0.42, 0.32, stand),
+    broad: smooth(0.56, 0.66, stand),
+    tint: smooth(0.3, 0.7, fbm2(tx * 0.06 - 40, ty * 0.06 + 22, 211)),
+    clearing: smooth(0.6, 0.68, fbm2(tx * 0.11 + 71, ty * 0.11 - 19, 313)),
+  };
+}
 const BLOB = rgb('#4f7f2f');
 const TRUNK = rgb('#6b4a2e');
 
@@ -200,6 +230,17 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         count = core ? (r0 < 0.45 ? 1 + Math.floor(hash01(tx, ty, 4) * 3) : 0) : r0 < 0.03 ? 1 : 0;
       }
       if (t.terrain === 'forest' && t.elevation >= 3) pineBias = 0.7;
+      // Forest stands: species lean and clearings per area (see `forestStand`)
+      const st = forestStand(tx, ty);
+      if (t.terrain === 'forest' || t.terrain === 'hill') {
+        pineBias = Math.min(0.95, Math.max(0.03, pineBias + st.conifer * 0.7 - st.broad * 0.3));
+      }
+      if (t.terrain === 'forest' && !core && st.clearing > 0) {
+        // Meadow openings: thin the stand toward 0-1 trees as the clearing field rises
+        const keep = 1 - st.clearing;
+        count = Math.round(count * keep * keep);
+        if (count === 0 && st.clearing < 1 && r0 < 0.3) count = 1;
+      }
       // Cliff-top tiles: a couple of conifers hugging the edge
       let cliffTop = false;
       if (t.terrain !== 'forest' || count < 2) {
@@ -231,7 +272,8 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         const s = (0.9 + hash01(tx, ty, 30 + i) * 0.45) * tall;
         const farKeep = !thin || i % 3 !== 2; // survives far-LOD thinning
         if (hash01(tx, ty, 40 + i) < pineBias) {
-          const pc = hash01(tx, ty, 55 + i) < 0.2 ? PINE_DARK : PINE[(tx + ty * 2 + i) % PINE.length];
+          let pc = hash01(tx, ty, 55 + i) < 0.2 + st.conifer * 0.3 ? PINE_DARK : PINE[(tx + ty * 2 + i) % PINE.length];
+          if (st.conifer > 0) pc = mix(pc, PINE_STAND, st.conifer * 0.6);
           emitConifer(gNear, px, py, pz, s * 1.1, pc);
           if (gFar && farKeep) emitFarConifer(gFar, px, py, pz, s * 1.1 * farGrow, pc);
           const br = 0.13 * s * (count >= 3 ? 1.25 : 1);
@@ -241,6 +283,9 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
           let col = LEAF[pick];
           if (core) col = mix(col, LEAF[3], 0.25);
           else col = mix(col, LEAF[4], hueN * 0.35);
+          // Stand tint: most of the colour comes from the area (survives the distance haze at wide zoom), damping the
+          // per-tree speckle; 0.5 was measured too subtle in the wide bookmark.
+          col = mix(col, mix(STAND_DEEP, STAND_YOUNG, st.tint), 0.65);
           emitBroadleafTree(gNear, px, py, pz, s, col, count >= 3 && (i & 1) === 1);
           if (gFar && farKeep) emitFarBroadleaf(gFar, px, py, pz, s * farGrow, col);
           const br = 0.15 * s * (count >= 3 ? 1.25 : 1);
