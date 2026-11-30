@@ -13,7 +13,9 @@ import {
   LANDFILL_CAPACITY_TONS,
   aiWasteBuildWanted,
   disposalCapacityPerTick,
+  LANDFILL_RETIRE_INTERVAL,
   landfillNuisanceScale,
+  retireFullLandfills,
   wasteCollectionRadius,
 } from '../sim/utilities/waste.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
@@ -325,5 +327,44 @@ describe('waste site reach and landfill nuisance', () => {
     evaluateCitySystems(w);
     expect(probe.pollution ?? 0).toBeGreaterThan(pollEmpty);
     expect(probe.landValue ?? 0).toBeLessThan(lvEmpty);
+  });
+});
+
+describe('AI retires full landfills', () => {
+  function twoDumps(secondFill: number): WorldState {
+    const w = arena();
+    expect(w.applyToolToTiles('civ_landfill', [{ x: 34, y: 34 }]).appliedCount).toBe(1);
+    expect(w.applyToolToTiles('civ_landfill', [{ x: 50, y: 50 }]).appliedCount).toBe(1);
+    for (let y = 30; y < 60; y++) for (let x = 30; x < 60; x++) {
+      if (w.tiles[y][x].structure === 'landfill') w.tiles[y][x].buildProgress = 100;
+    }
+    w.tiles[34][34].landfillFill = 100;
+    w.tiles[50][50].landfillFill = secondFill;
+    evaluateCitySystems(w);
+    w.totalTicks = LANDFILL_RETIRE_INTERVAL * 3;
+    return w;
+  }
+
+  it('caps a full landfill as a park once another one still has room', () => {
+    const w = twoDumps(40);
+    w.getChosenCiv().autoBuild = true;
+    expect(retireFullLandfills(w)).toBe(1);
+    for (let y = 34; y < 37; y++) for (let x = 34; x < 37; x++) expect(w.tiles[y][x].structure).toBe('park');
+    expect(w.tiles[50][50].structure).toBe('landfill');
+  });
+
+  it('keeps it while it is the only place for trash, off-interval, or when auto-build is off', () => {
+    const noSpare = twoDumps(100);
+    noSpare.getChosenCiv().autoBuild = true;
+    expect(retireFullLandfills(noSpare)).toBe(0);
+
+    const offTick = twoDumps(40);
+    offTick.getChosenCiv().autoBuild = true;
+    offTick.totalTicks += 1;
+    expect(retireFullLandfills(offTick)).toBe(0);
+
+    const manual = twoDumps(40); // the arena turns auto-build off: a player's own city
+    expect(retireFullLandfills(manual)).toBe(0);
+    expect(manual.tiles[34][34].structure).toBe('landfill');
   });
 });

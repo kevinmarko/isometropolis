@@ -177,6 +177,46 @@ export function finishLandfillClear(ctx: WorldContext, fp: LandfillFootprint): v
   }
 }
 
+/** How often (world ticks) the AI looks for a full landfill to retire. */
+export const LANDFILL_RETIRE_INTERVAL = 64;
+
+/**
+ * AI / auto-build housekeeping: a FULL landfill takes no more trash but keeps its smog and land-value penalty
+ * (now at their worst, see landfillNuisanceScale). Once the civ has somewhere else to send trash (another
+ * landfill under 100% or an incinerator), cap the full one as a park, exactly as a player's bulldozer would
+ * (finishLandfillClear). One per civ per check, so the city never loses two dumps in one go. Civs with
+ * auto-build off (a player managing their own city) are left alone. Returns how many were retired.
+ */
+export function retireFullLandfills(ctx: WorldContext): number {
+  const tick = ctx.totalTicks ?? 0;
+  if (tick <= 0 || tick % LANDFILL_RETIRE_INTERVAL !== 0) return 0;
+  let retired = 0;
+  for (const civ of ctx.civs) {
+    if (!civ.autoBuild) continue;
+    const L = civ.utilityLedger?.waste;
+    if (!L || L.landfills.length === 0) continue;
+    let full: { x: number; y: number } | null = null;
+    let replacement = false;
+    for (let i = 0; i < L.landfills.length; i++) {
+      if (L.landfills[i].fillPct >= 100) full ??= L.landfills[i];
+      else replacement = true;
+    }
+    if (!full) continue;
+    for (let i = 0; i < L.sources.length && !replacement; i++) {
+      if (L.sources[i].structure === 'incinerator' && L.sources[i].count > 0) replacement = true;
+    }
+    if (!replacement) continue;
+    const t = ctx.tiles[full.y]?.[full.x];
+    if (!t || t.structure !== 'landfill' || t.ownerCivId !== civ.id) continue;
+    const fp = landfillFootprint(ctx.tiles, t);
+    if (!fp || !fp.full) continue;
+    ctx.destroyStructureAt(fp.ox, fp.oy, false);
+    finishLandfillClear(ctx, fp);
+    retired++;
+  }
+  return retired;
+}
+
 /**
  * AI waste build: a landfill in Age I when trash backs up, an incinerator from Age II (with a landfill already
  * standing), and a replacement when every landfill is near full. Returns null when nothing is wanted.

@@ -1,4 +1,4 @@
-import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
+import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
 import {
   SERVICE_MAX_LEVEL,
   getAllStationLoads,
@@ -4742,6 +4742,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
   // Plague propagation & Density Upgrades (house, farm, market -> level 1..3)
   settleWaste(ctx); // trash totals -> disposal ratio, landfill fill, incinerator upkeep (utilities/waste.ts)
+  retireFullLandfills(ctx); // auto-build civs cap a full landfill as a park once a replacement runs
   const systemsByCiv = evaluateCitySystems(ctx, { advanceNeighborhoodTick: true });
   const widenedRoadCivs = new Set<number>();
 
