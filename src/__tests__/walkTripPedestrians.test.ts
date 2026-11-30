@@ -204,6 +204,49 @@ describe('walk trip pedestrians', () => {
     expect(b.s).toBeGreaterThan(stop);
   });
 
+  it('crosses on the zebra at road level, stepping down off the kerb', () => {
+    const w = world();
+    const route = buildWalkRoute(w.tiles, line(6, ROW, 14, ROW), mask(w))!;
+    const d = route.fwd;
+    const pose: WalkPose = { x: 0, z: 0, dx: 0, dz: 0, lift: 0 };
+    const wk = walkerOn(route, 0, 0);
+    let minLift = Infinity;
+    for (let s = 0; s < d.len; s += 0.01) {
+      wk.s = s;
+      walkerPose(wk, pose);
+      // Over the south arm's carriageway (|x - 10.5| < kRoad) the walker is on the road, on the zebra band
+      if (Math.abs(pose.x - (COL + 0.5)) < 0.2 && Math.abs(pose.z - ROW) < 1) {
+        minLift = Math.min(minLift, pose.lift);
+        expect(pose.z).toBeGreaterThan(ROW + 0.8);
+        expect(pose.z).toBeLessThan(ROW + 0.95);
+      }
+    }
+    expect(minLift).toBeCloseTo(0, 5);
+  });
+
+  it('a left turn at a signalised junction crosses two streets and waits for each light', () => {
+    const w = world();
+    // East along the row, then north up the cross street
+    const path = [...line(6, ROW, COL, ROW), ...line(COL, ROW - 1, COL, 6)];
+    const route = buildWalkRoute(w.tiles, path, mask(w))!;
+    const d = route.fwd;
+    expect(Array.from(d.gateEW)).toEqual([1, 0]);
+    expect(d.gates[1]).toBeGreaterThan(d.gates[0]);
+    // Walking through on a light that only lets the first crossing go: it stops before the second street
+    const wk = walkerOn(route, 0, d.gates[0] - KERB_MARGIN - 0.3);
+    for (let i = 0; i < 200; i++) stepWalker(wk, 0.05, T_EW_GREEN);
+    expect(wk.waiting).toBe(true);
+    expect(wk.s).toBeCloseTo(d.gates[1] - KERB_MARGIN, 3);
+    for (let i = 0; i < 100; i++) stepWalker(wk, 0.05, T_EW_RED);
+    expect(wk.s).toBeGreaterThan(d.gates[1]);
+    // and it ends up on the right-hand (east) sidewalk of the north street
+    const pose: WalkPose = { x: 0, z: 0, dx: 0, dz: 0, lift: 0 };
+    wk.s = d.len - 0.2;
+    walkerPose(wk, pose);
+    expect(pose.dz).toBeCloseTo(-1);
+    expect(pose.x).toBeGreaterThan(COL + 0.5);
+  });
+
   it('emits walkers near the camera via PedestrianManager, none far away, and disposes', () => {
     const w = world();
     inject(w, [flow(line(5, ROW, 15, ROW), 'walk', 100)]);

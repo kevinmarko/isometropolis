@@ -54,12 +54,14 @@ Order: B's `roadSpec` lands first, or A stubs it. A merges before F's Route Quer
 5. **Cars from real flows** (E): car density on each road follows `trafficLoad`, there are queues at jams, and OD cars spawn on their real path.
 6. **Player tools** (F): a route view for the selected building or road segment, a stop editor for lines, bus lanes as a road style, and overlays for dead ends and disconnected buildings.
 
-## Phase 3: visual polish
+## Phase 3: visual polish (done: PRs 74, 75, 76)
 
-- Pedestrians follow real walk trips and cross at zebras on the red phase.
+- Pedestrians follow real walk trips and cross at zebras on the red phase. Walkers go round a junction corner to corner,
+  stepping down to the road on each zebra; each street crossed waits for its own light (a left turn crosses two).
 - Passengers wait at stops and board during the dwell.
 - Brake lights, turn signals, headlights at night.
-- Buses stop for signals and for the car ahead.
+- Buses stop for signals and for the car ahead; cars queue behind buses.
+- The 3D view zooms to street level (12×) so all of this can be seen.
 
 ## Risks and tests
 

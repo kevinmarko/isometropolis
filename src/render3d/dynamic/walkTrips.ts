@@ -90,77 +90,172 @@ function sidewalkLat(t: Tile | undefined): { lat: number; h: number } {
   return { lat: spec.kRoad + (0.5 - spec.kRoad) * 0.34, h: spec.sidewalkH };
 }
 
+/** Walkable road arms (bit 1 N, 2 E, 4 S, 8 W) around a tile. */
+function walkArms(tiles: Tile[][], x: number, y: number): number {
+  let m = 0;
+  if (isWalkableRoad(tiles[y - 1]?.[x])) m |= 1;
+  if (isWalkableRoad(tiles[y]?.[x + 1])) m |= 2;
+  if (isWalkableRoad(tiles[y + 1]?.[x])) m |= 4;
+  if (isWalkableRoad(tiles[y]?.[x - 1])) m |= 8;
+  return m;
+}
+
+function armBit(dx: number, dz: number): number {
+  if (dz < -0.5) return 1;
+  if (dx > 0.5) return 2;
+  if (dz > 0.5) return 4;
+  return 8;
+}
+
+/** Length of the step down from the kerb to the carriageway (tiles). */
+const KERB_STEP = 0.02;
+
 /**
  * Offsets the tile-centre polyline of `path` to the right-hand sidewalk (right normal of heading (dx, dz)
- * is (-dz, dx) in map space, x east / z south: facing east, right is south) and records the junction entry
- * gates. Corners are mitred.
+ * is (-dz, dx) in map space, x east / z south: facing east, right is south). Corners are mitred, except at a
+ * junction (3+ walkable arms), where the walker goes round the junction box from corner to corner, crossing each
+ * street on its zebra (pedestrianNet crosswalk sites sit on the junction's arm edges) and stepping down to the road
+ * while it crosses. Each crossing of a signalised junction is a gate: the walker waits at the kerb until the street
+ * it crosses has a red light (a left turn crosses two streets and waits for each).
  */
 export function buildWalkDir(tiles: Tile[][], path: readonly Coord[], signalMask: Uint8Array): WalkDir {
   const n = path.length;
-  const xs = new Float32Array(n);
-  const zs = new Float32Array(n);
-  const ys = new Float32Array(n);
-  const cum = new Float32Array(n);
-  const hx = new Float32Array(Math.max(1, n - 1));
-  const hz = new Float32Array(Math.max(1, n - 1));
+  const sx: number[] = [];
+  const sz: number[] = [];
+  const sy: number[] = [];
+  // Crossings to gate: index of the kerb point where the walker steps off, and its walking axis
+  const gateAt: number[] = [];
+  const gateE: number[] = [];
+  const hx0 = new Float32Array(Math.max(1, n - 1));
+  const hz0 = new Float32Array(Math.max(1, n - 1));
   for (let i = 0; i < n - 1; i++) {
     const dx = path[i + 1].x - path[i].x;
     const dy = path[i + 1].y - path[i].y;
     const l = Math.hypot(dx, dy) || 1;
-    hx[i] = dx / l;
-    hz[i] = dy / l;
+    hx0[i] = dx / l;
+    hz0[i] = dy / l;
   }
+  const push = (x: number, z: number, y: number): void => {
+    sx.push(x);
+    sz.push(z);
+    sy.push(y);
+  };
   for (let i = 0; i < n; i++) {
     const c = path[i];
-    const sw = sidewalkLat(tiles[c.y]?.[c.x]);
+    const t = tiles[c.y]?.[c.x];
+    const sw = sidewalkLat(t);
+    const cx = c.x + 0.5;
+    const cz = c.y + 0.5;
+    if (i > 0 && i < n - 1 && t?.structure !== 'roundabout') {
+      const ax = hx0[i - 1];
+      const az = hz0[i - 1];
+      const bx = hx0[i];
+      const bz = hz0[i];
+      const axisAligned = (ax === 0 || az === 0) && (bx === 0 || bz === 0);
+      const arms = walkArms(tiles, c.x, c.y);
+      const armCount = (arms & 1) + ((arms >> 1) & 1) + ((arms >> 2) & 1) + ((arms >> 3) & 1);
+      if (axisAligned && armCount >= 3) {
+        const L = sw.lat;
+        const k = roadWidthSpec(t?.roadStyle ?? 'cobble', t?.level).kRoad;
+        const signal = signalMask[c.y * MAP_SIZE + c.x] === 1;
+        // Entry corner (near side of the box, on the incoming right-hand sidewalk) and exit corner
+        const Ax = (-az - ax) * L;
+        const Az = (ax - az) * L;
+        const Bx = (-bz + bx) * L;
+        const Bz = (bx + bz) * L;
+        const corners: number[] = [Ax, Az];
+        if (Ax !== Bx && Az !== Bz) {
+          // Two streets to cross (a left turn): go straight on first, then turn
+          corners.push(Ax + ax * 2 * L, Az + az * 2 * L);
+        }
+        if (Ax !== Bx || Az !== Bz) corners.push(Bx, Bz);
+        push(cx + corners[0], cz + corners[1], sw.h);
+        for (let q = 2; q < corners.length; q += 2) {
+          const px = corners[q - 2];
+          const pz = corners[q - 1];
+          const qx = corners[q];
+          const qz = corners[q + 1];
+          const ux = Math.sign(qx - px);
+          const uz = Math.sign(qz - pz);
+          // The side of the box this crossing runs along: the arm across it (south side for an east-west crossing at +z)
+          const arm = ux !== 0 ? armBit(0, Math.sign(pz)) : armBit(Math.sign(px), 0);
+          if (arms & arm) {
+            const off = Math.max(0, L - k);
+            if (signal) {
+              gateAt.push(sx.length);
+              gateE.push(ux !== 0 ? 1 : 0);
+            }
+            push(cx + px + ux * off, cz + pz + uz * off, sw.h);
+            push(cx + px + ux * (off + KERB_STEP), cz + pz + uz * (off + KERB_STEP), 0);
+            push(cx + qx - ux * (off + KERB_STEP), cz + qz - uz * (off + KERB_STEP), 0);
+            push(cx + qx - ux * off, cz + qz - uz * off, sw.h);
+          }
+          push(cx + qx, cz + qz, sw.h);
+        }
+        continue;
+      }
+    }
     let nx: number;
     let nz: number;
     if (i === 0) {
-      nx = -hz[0];
-      nz = hx[0];
+      nx = -hz0[0];
+      nz = hx0[0];
     } else if (i === n - 1) {
-      nx = -hz[n - 2];
-      nz = hx[n - 2];
+      nx = -hz0[n - 2];
+      nz = hx0[n - 2];
     } else {
-      const n0x = -hz[i - 1];
-      const n0z = hx[i - 1];
-      const n1x = -hz[i];
-      const n1z = hx[i];
+      const n0x = -hz0[i - 1];
+      const n0z = hx0[i - 1];
+      const n1x = -hz0[i];
+      const n1z = hx0[i];
       const dot = n0x * n1x + n0z * n1z;
       if (dot < -0.9) {
         nx = n0x;
         nz = n0z;
       } else {
-        const k = 1 / (1 + dot);
-        nx = (n0x + n1x) * k;
-        nz = (n0z + n1z) * k;
+        const kk = 1 / (1 + dot);
+        nx = (n0x + n1x) * kk;
+        nz = (n0z + n1z) * kk;
       }
     }
-    xs[i] = c.x + 0.5 + nx * sw.lat;
-    zs[i] = c.y + 0.5 + nz * sw.lat;
-    ys[i] = sw.h;
-    if (i > 0) cum[i] = cum[i - 1] + Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]);
+    push(cx + nx * sw.lat, cz + nz * sw.lat, sw.h);
   }
-  const gateS: number[] = [];
-  const gateE: number[] = [];
-  for (let i = 1; i < n; i++) {
-    const c = path[i];
-    const p = path[i - 1];
-    if (signalMask[c.y * MAP_SIZE + c.x] !== 1 || signalMask[p.y * MAP_SIZE + p.x] === 1) continue;
-    const segLen = cum[i] - cum[i - 1];
-    gateS.push(cum[i] - 0.5 * segLen);
-    gateE.push(Math.abs(hx[i - 1]) >= Math.abs(hz[i - 1]) ? 1 : 0);
+  const m = sx.length;
+  const xs = Float32Array.from(sx);
+  const zs = Float32Array.from(sz);
+  const ys = Float32Array.from(sy);
+  const cum = new Float32Array(m);
+  const hx = new Float32Array(Math.max(1, m - 1));
+  const hz = new Float32Array(Math.max(1, m - 1));
+  for (let i = 0; i < m - 1; i++) {
+    const dx = xs[i + 1] - xs[i];
+    const dz = zs[i + 1] - zs[i];
+    const l = Math.hypot(dx, dz);
+    cum[i + 1] = cum[i] + l;
+    if (l > 1e-6) {
+      hx[i] = dx / l;
+      hz[i] = dz / l;
+    } else if (i > 0) {
+      hx[i] = hx[i - 1];
+      hz[i] = hz[i - 1];
+    } else {
+      hx[i] = n > 1 ? hx0[0] : 1;
+      hz[i] = n > 1 ? hz0[0] : 0;
+    }
   }
+  // Gate = the kerb line plus KERB_MARGIN, so the walker waits KERB_MARGIN short of the kerb (stepWalker)
+  const gates = new Float32Array(gateAt.length);
+  for (let g = 0; g < gateAt.length; g++) gates[g] = cum[gateAt[g]] + KERB_MARGIN - 0.03;
   return {
-    n,
+    n: m,
     xs,
     zs,
     ys,
     cum,
     hx,
     hz,
-    len: cum[n - 1],
-    gates: Float32Array.from(gateS),
+    len: cum[m - 1] ?? 0,
+    gates,
     gateEW: Uint8Array.from(gateE),
   };
 }
@@ -248,7 +343,8 @@ export function walkerPose(w: TripWalker, out: WalkPose): void {
   out.z = d.zs[seg] + (d.zs[seg + 1] - d.zs[seg]) * u;
   out.dx = d.hx[seg];
   out.dz = d.hz[seg];
-  out.lift = d.ys[seg];
+  // Interpolated so the walker steps down off the kerb and up again across a street
+  out.lift = d.ys[seg] + (d.ys[seg + 1] - d.ys[seg]) * u;
 }
 
 interface FlowCandidate {
