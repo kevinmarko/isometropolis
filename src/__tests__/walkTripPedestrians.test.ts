@@ -204,6 +204,21 @@ describe('walk trip pedestrians', () => {
     expect(b.s).toBeGreaterThan(stop);
   });
 
+  it('crosses the street at each end instead of jumping to the other sidewalk', () => {
+    const w = world();
+    const route = buildWalkRoute(w.tiles, line(5, ROW, 8, ROW), mask(w))!;
+    const a: WalkPose = { x: 0, z: 0, dx: 0, dz: 0, lift: 0 };
+    const b: WalkPose = { x: 0, z: 0, dx: 0, dz: 0, lift: 0 };
+    for (const [from, to] of [
+      [route.fwd, route.rev],
+      [route.rev, route.fwd],
+    ] as const) {
+      walkerPose(walkerOn(route, from === route.fwd ? 0 : 1, from.len), a);
+      walkerPose(walkerOn(route, to === route.fwd ? 0 : 1, 0), b);
+      expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(1e-4);
+    }
+  });
+
   it('crosses on the zebra at road level, stepping down off the kerb', () => {
     const w = world();
     const route = buildWalkRoute(w.tiles, line(6, ROW, 14, ROW), mask(w))!;
@@ -241,7 +256,7 @@ describe('walk trip pedestrians', () => {
     expect(wk.s).toBeGreaterThan(d.gates[1]);
     // and it ends up on the right-hand (east) sidewalk of the north street
     const pose: WalkPose = { x: 0, z: 0, dx: 0, dz: 0, lift: 0 };
-    wk.s = d.len - 0.2;
+    wk.s = d.len - 1.2; // before the crossing to the other sidewalk at the destination
     walkerPose(wk, pose);
     expect(pose.dz).toBeCloseTo(-1);
     expect(pose.x).toBeGreaterThan(COL + 0.5);

@@ -219,6 +219,22 @@ export function buildWalkDir(tiles: Tile[][], path: readonly Coord[], signalMask
       }
     }
     push(cx + nx * sw.lat, cz + nz * sw.lat, sw.h);
+    if (i === n - 1 && n > 1) {
+      // At the destination, cross to the other sidewalk (where the walk back starts) instead of jumping there
+      const k = roadWidthSpec(t?.roadStyle ?? 'cobble', t?.level).kRoad;
+      const off = Math.max(0, sw.lat - k);
+      const ux = -nx;
+      const uz = -nz;
+      const px = cx + nx * sw.lat;
+      const pz = cz + nz * sw.lat;
+      const qx = cx - nx * sw.lat;
+      const qz = cz - nz * sw.lat;
+      push(px + ux * off, pz + uz * off, sw.h);
+      push(px + ux * (off + KERB_STEP), pz + uz * (off + KERB_STEP), 0);
+      push(qx - ux * (off + KERB_STEP), qz - uz * (off + KERB_STEP), 0);
+      push(qx - ux * off, qz - uz * off, sw.h);
+      push(qx, qz, sw.h);
+    }
   }
   const m = sx.length;
   const xs = Float32Array.from(sx);
