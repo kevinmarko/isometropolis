@@ -10,7 +10,7 @@ import {
 import type { Tile } from '../types.ts';
 import type { WorldState } from './engine.ts';
 import { BRIDGE_KIND_DEFS, ERA_DEFS, ROAD_STYLE_DEFS, STRUCTURE_DEFS } from './constants.ts';
-import { canStampElevatedDeckTile, partnerOffsetFor } from './highwayBuild.ts';
+import { canStampElevatedDeckTile, elRailInHighwayPath, partnerOffsetFor } from './highwayBuild.ts';
 
 /** Longest 45-degree drag and largest block ring a single corridor drag lays. Longer drags are trimmed with a notice. */
 export const MAX_DIAGONAL_CORRIDOR_TILES = MAP_SIZE;
@@ -494,7 +494,9 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
       }
     }
     let buildableSections = 0;
-    for (const c of coords) {
+    // Elevated Rail anywhere across the route refuses the whole highway (engine.ts), so it costs nothing
+    const refused = elRailInHighwayPath(state.tiles, coords, (c) => dirByKey.get(coordKey(c.x, c.y)) ?? 2);
+    for (const c of refused ? [] : coords) {
       const k = coordKey(c.x, c.y);
       if (boreKeySet.has(k)) {
         buildableSections++;

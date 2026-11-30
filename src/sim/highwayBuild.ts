@@ -39,10 +39,12 @@ export function partnerOffsetFor(dir: CardinalDir8): Coord {
 /**
  * Whether an elevated viaduct deck (El-Hwy or El-Rail) can be stamped onto `t` by `civId`:
  * blocks lava, deep water, mountains (`elevation >= 3`), rival territory, historic lots, protected
- * capitals/wonders/MegaWonders, and interchange cells (preserving `interchangeId` when dragging across).
+ * capitals/wonders/MegaWonders, interchange cells (preserving `interchangeId` when dragging across), and Elevated
+ * Rail (viaduct or ramp: stamping over it would silently cut the line).
  */
 export function canStampElevatedDeckTile(t: Tile | undefined, civId: number): boolean {
   if (!t || t.terrain === 'lava' || t.terrain === 'deep_water') return false;
+  if (t.elevatedDeck?.kind === 'el_rail') return false;
   if (t.elevation >= 3) return false;
   if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
   if (t.historic) return false;
@@ -56,6 +58,41 @@ export function canStampElevatedDeckTile(t: Tile | undefined, civId: number): bo
     return false;
   }
   return true;
+}
+
+/**
+ * The first tile an El-Hwy drag cannot cross because Elevated Rail is on it (either lane of any cross-section), or
+ * null. The player's tool refuses the whole drag then: a highway with a hole in it carries no traffic.
+ */
+export function elRailInHighwayPath(
+  tiles: Tile[][],
+  coords: readonly Coord[],
+  dirAt: (c: Coord) => CardinalDir8
+): Coord | null {
+  for (const c of coords) {
+    const p = partnerOffsetFor(dirAt(c));
+    for (const [x, y] of [[c.x, c.y], [c.x + p.x, c.y + p.y]]) {
+      if (tiles[y]?.[x]?.elevatedDeck?.kind === 'el_rail') return { x, y };
+    }
+  }
+  return null;
+}
+
+/**
+ * True for a plain highway deck standing over some ground work (street, track, building...): neither a ramp nor an
+ * interchange, which are structures of their own. Demolish takes such a deck first and leaves what is underneath.
+ */
+export function isHighwayOverpass(t: Tile | undefined): boolean {
+  const d = t?.elevatedDeck;
+  return (
+    !!t &&
+    d?.kind === 'highway' &&
+    !d.isRamp &&
+    d.interchangeId === undefined &&
+    t.structure !== 'none' &&
+    t.structure !== 'highway_ramp' &&
+    t.structure !== 'highway_interchange'
+  );
 }
 
 /**

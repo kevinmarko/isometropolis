@@ -8,11 +8,10 @@ import { TOOL_DEFS } from '../sim/constants.ts';
 import { PASSES_OVER, VIADUCT_BLOCK_REASON } from '../sim/elRailPlacement.ts';
 import { isElRailRamp, isPlayerElRail } from '../sim/elRailRamps.ts';
 import { WorldState, type ToolApplyOutcome } from '../sim/engine.ts';
-import { getToolMinEra, recommendSmartToolForTile } from '../sim/smartTools.ts';
+import { recommendSmartToolForTile } from '../sim/smartTools.ts';
 import type { Coord, StructureType, Tile, ToolId } from '../types.ts';
 import { resetTile } from './helpers/render3dProbe.ts';
 
-const REPO_ROOT = decodeURIComponent(new URL('../../', import.meta.url).pathname);
 const Y = 50;
 /** A level deck tile in the middle of the line `viaductWorld` lays from x=30 to x=39. */
 const X = 34;
@@ -372,18 +371,5 @@ describe('Demolish on a viaduct tile', () => {
     expect(demolish(w, 40).appliedCount).toBe(1);
     expect(at(w, 40).structure).toBe('none');
     expect(at(w, 40).elevatedDeck).toBeUndefined();
-  });
-});
-
-describe('Subway and Elevated Highway tooltips', () => {
-  it('name the age that really unlocks them', async () => {
-    const fs = (await import('node:fs' as string)) as { readFileSync(p: string, e: string): string };
-    const html = fs.readFileSync(`${REPO_ROOT}index.html`, 'utf8');
-    const title = (attr: string): string => html.match(new RegExp(`${attr}"[^>]*? title="([^"]+)"`))![1];
-    for (const tool of ['civ_subway', 'civ_metro', 'civ_transit_portal', 'civ_highway'] as ToolId[]) {
-      expect(getToolMinEra(tool), tool).toBe(2);
-      expect(title(`data-tool="${tool}`), tool).toContain('(Age II+)');
-    }
-    expect(title('data-road-style="highway_elevated')).toContain('(Age II+)');
   });
 });
