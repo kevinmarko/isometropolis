@@ -205,3 +205,13 @@ Left open / for the lead:
 * `ledger.ts` rebuilds `L.water` from empty, so `contaminatedPumps` is always 0 and `supplyResidents` is the sum of source output only (no towns/aqueduct/buffer). Suggested: count with `isPumpContaminated(ctx, t)` (exported from water.ts) in `buildUtilityLedger`, and pass the real total from gridCrises as `waterSupplyResidents`.
 * D can read `Tile.waterContam` (0-100) for a contamination layer and `civ.sewageStress` for a warning.
 * `scanCivUtilityBuffers` is re-run by `evaluateUtilityPeakCrises` each tick; pump contamination is read there per pump (cheap, 4 neighbours).
+
+### Lead follow-ups (loose ends the workstreams reported)
+
+- **Power, gas fuel:** only the first `floor(gold / fuel)` gas plants burn, in site order, and billing walks the same order (`gasPlantsFueled`, a `gasRank` param on `powerSourceCapacityMw`). Before this, a civ with fuel for 2 of 3 plants got power from all 3.
+- **Power, billing guard:** moved from an in-memory `WeakMap` to the saved civ fields `powerBilledTick` / `gasPlantsFueled`, so the first tick after a load is never billed twice.
+- **Trash reach:** each waste site has its own collection radius (`WASTE_COLLECTION_RADIUS`): landfill 18, recycling 14, incinerator 11, all × the Utilities budget, with a floor of half.
+- **Landfill nuisance:** `landfillNuisanceScale` goes from ×0.5 when empty to ×1.25 when full. Smog runs 8 → 20 and the land-value penalty −10 → −25.
+- **Trash AI:** `retireFullLandfills`, every 64 ticks, caps one full landfill per auto-build civ as a park once an open landfill or an incinerator exists. A civ with auto-build off is never touched.
+- **Water ledger:** `supplyResidents` / `demandResidents` now come from the pressure check itself (new optional `UtilityPeakReport.waterSupplyResidents` / `waterDemandResidents`), and `contaminatedPumps` counts pumps with any intake contamination.
+- **Showcase:** its sewage plant counts as treating sewage: 9,000 capacity against 880 residents, 0% untreated.
