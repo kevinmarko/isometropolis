@@ -71,7 +71,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/e2e_wave4_tier3.test.ts', // ~29 s
   'src/__tests__/roadBugs_uiAndAi.test.ts', // ~29 s
   'src/__tests__/e2e_wave4_tier2.test.ts', // ~28 s
-  'src/__tests__/tourismArchaeology.test.ts', // ~28 s
+  'src/__tests__/tourismArchaeology.test.ts', // ~17 s
   'src/__tests__/e2e_wave4_tier1.test.ts', // ~22 s
   'src/__tests__/e2e_wave4_tier4.test.ts', // ~22 s
   'src/__tests__/pr8Review.test.ts', // ~17 s
