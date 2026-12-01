@@ -1227,7 +1227,7 @@ export class HudView {
       .slice(0, 3)
       .map((rec) => {
         const focusAttrs = rec.focus
-          ? ` data-advisor-focus-x="${rec.focus.x}" data-advisor-focus-y="${rec.focus.y}"${rec.selectAtFocus ? ' data-advisor-select="1"' : ''}`
+          ? ` data-advisor-focus-x="${rec.focus.x}" data-advisor-focus-y="${rec.focus.y}"${rec.selectAtFocus ? ' data-advisor-select="1"' : ''}${rec.problem ? ` data-advisor-problem="${rec.problem}"` : ''}`
           : '';
         const toolAttr = rec.selectAtFocus ? '' : ` data-suggest-tool="${rec.toolId}"`;
         const title = rec.selectAtFocus

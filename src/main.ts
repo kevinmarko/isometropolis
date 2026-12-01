@@ -17,6 +17,7 @@ import { clearRouteQueryCache } from './render/routeQuery.ts';
 import { getTerrainMeshCache, renderWorld, type SmartFixMark } from './render/sprites.ts';
 import { recommendSmartToolForTile } from './sim/smartTools.ts';
 import { locateSmartFixTarget } from './sim/smartFixTarget.ts';
+import { problemTileKeys, type ProblemKind } from './sim/problemSpots.ts';
 import type { UndergroundFilters } from './render/undergroundRenderer.ts';
 import {
   BRIDGE_KIND_DEFS,
@@ -1202,7 +1203,13 @@ document.getElementById('city-growth-advisor')!.addEventListener('click', (e) =>
   const fx = Number(btn.dataset.advisorFocusX);
   const fy = Number(btn.dataset.advisorFocusY);
   if (btn.dataset.advisorFocusX !== undefined && Number.isFinite(fx) && Number.isFinite(fy)) {
-    centerCameraOnTile(cam, fx, fy);
+    flyTo(fx, fy, Math.max(cam.zoom, 1.1), 700);
+    const problem = btn.dataset.advisorProblem as ProblemKind | undefined;
+    if (problem && tool) {
+      // Outline the problem tiles around the landing spot, so it is clear what the card meant.
+      const area = problemTileKeys(state.tiles, state.getChosenCiv().id, problem, { x: fx, y: fy });
+      smartFixMark = { area, spot: new Set(), tool, until: performance.now() + SMART_FIX_MARK_MS };
+    }
     if (btn.dataset.advisorSelect) {
       selectedTile = { x: fx, y: fy };
       refreshInspector();

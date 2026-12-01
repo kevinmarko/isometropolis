@@ -102,8 +102,10 @@ import {
   WorldContext,
   ZoneCategory,
   ZoneDensity,
+  type Coord,
 } from '../types.ts';
 import { isViaductOverhead } from './elRailPlacement.ts';
+import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 
 function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
@@ -3092,8 +3094,10 @@ export interface BuildRecommendation {
   detail: string;
   toolId: ToolId;
   buttonLabel: string;
-  /** Map tile the recommendation is about (the underserved area, or the station to Upgrade); the HUD jumps there. */
+  /** Map tile the recommendation is about (the problem, the underserved area, or the station to Upgrade); the HUD jumps there. */
   focus?: { x: number; y: number };
+  /** Set when `focus` is on problem tiles of this kind (problemSpots.ts); the HUD outlines them after the jump. */
+  problem?: ProblemKind;
   /** True when the action is on the building at `focus` (an Upgrade), so the HUD selects it instead of a build tool. */
   selectAtFocus?: boolean;
 }
@@ -3166,7 +3170,7 @@ export function computeCityAttractiveness(
   econOpt?: EconomyBreakdown,
   rciOpt?: DetailedRciDemand,
   tileStatsOpt?: { plaguedTiles: number; potentialUtilityBeds: number },
-  /** Look up where residents lack each civic service (for the HUD advisor; the per-tick sim call skips it). */
+  /** Look up where problems are and where residents lack each service (HUD advisor; the per-tick sim call skips it). */
   opts?: { serviceGaps?: boolean }
 ): CityAttractivenessReport {
   const econ = econOpt ?? computeEconomyBreakdown(ctx, civ);
@@ -3175,6 +3179,8 @@ export function computeCityAttractiveness(
 
   let plaguedTiles = 0;
   let potentialUtilityBeds = 0;
+  const problemTiles: Record<ProblemKind, Coord[]> = { plague: [], trash: [], road: [], power: [], water: [] };
+  const PROBLEM_KINDS = Object.keys(problemTiles) as ProblemKind[];
   if (tileStatsOpt) {
     plaguedTiles = tileStatsOpt.plaguedTiles;
     potentialUtilityBeds = tileStatsOpt.potentialUtilityBeds;
@@ -3184,6 +3190,9 @@ export function computeCityAttractiveness(
         const t = ctx.tiles[y][x];
         if (t.ownerCivId !== civ.id) continue;
         if (t.plagueTimer > 0) plaguedTiles++;
+        if (opts?.serviceGaps) {
+          for (const kind of PROBLEM_KINDS) if (isProblemTile(t, kind)) problemTiles[kind].push({ x, y });
+        }
         if (
           t.buildProgress >= 100 &&
           isMultiTilePrimary(t) &&
@@ -3400,6 +3409,11 @@ export function computeCityAttractiveness(
 
   // Actionable "What to Build Next" Recommendations (ordered by impact)
   const recommendations: BuildRecommendation[] = [];
+  /** `focus` + `problem` for a card about tiles that are on the map; nothing when none were found. */
+  const at = (kind: ProblemKind): Pick<BuildRecommendation, 'focus' | 'problem'> => {
+    const focus = worstProblemSpot(problemTiles[kind]);
+    return focus ? { focus, problem: kind } : {};
+  };
 
   if (civ.food < 18 || econ.netFoodPerTick < 0.8) {
     recommendations.push({
@@ -3435,6 +3449,7 @@ export function computeCityAttractiveness(
       detail: 'Connect isolated buildings to your Capitol road grid (1 road side connects an entire 4×4!).',
       toolId: 'civ_road',
       buttonLabel: '🛤️ Link Road',
+      ...at('road'),
     });
   }
 
@@ -3450,6 +3465,7 @@ export function computeCityAttractiveness(
           : 'Place a power plant touching a connected road to energize Age II+ towers & factories. Wind turbines and gas plants join in Age II.',
       toolId: 'civ_power',
       buttonLabel: '⚡ Add Power',
+      ...at('power'),
     });
   }
 
@@ -3465,6 +3481,7 @@ export function computeCityAttractiveness(
           : 'Drag an Aqueduct / Water Main onto a connected road to hydrate dry city blocks. A Water Well gives a small supply anywhere.',
       toolId: 'civ_aqueduct',
       buttonLabel: '🚰 Add Water',
+      ...at('water'),
     });
   }
 
@@ -3539,6 +3556,7 @@ export function computeCityAttractiveness(
         detail: 'Collection works but nothing can take the trash. Add a landfill (any age), an Incinerator or a Recycling Center.',
         toolId: 'civ_landfill',
         buttonLabel: '🗑️ Add Landfill',
+        ...at('trash'),
       });
     }
   }
@@ -3589,6 +3607,7 @@ export function computeCityAttractiveness(
     return g && g.underserved >= serviceGapMin ? g : null;
   };
   const healthGap = gapOf('health');
+  const sickSpot = at('plague');
 
   if (plaguedTiles > 0 || civ.health < 65) {
     recommendations.push({
@@ -3596,12 +3615,16 @@ export function computeCityAttractiveness(
       priority: plaguedTiles > 0 ? 'critical' : 'high',
       icon: '🏥',
       headline: plaguedTiles > 0 ? `${plaguedTiles} Plagued Tile(s)!` : `Public Health at ${civ.health}%`,
-      detail: healthGap
-        ? `${healthGap.underserved} residents lack hospital care, most near (${healthGap.focus.x}, ${healthGap.focus.y}). Build a Hospital there (and Parks) to lift health >= 70%.`
-        : 'Place an Apothecary Hospital (and Parks) to lift health >= 70% and accelerate immigration.',
+      detail: sickSpot.focus
+        ? `Sickness is worst near (${sickSpot.focus.x}, ${sickSpot.focus.y}). Place an Apothecary Hospital there (and Parks) to lift health >= 70%.`
+        : healthGap
+          ? `${healthGap.underserved} residents lack hospital care, most near (${healthGap.focus.x}, ${healthGap.focus.y}). Build a Hospital there (and Parks) to lift health >= 70%.`
+          : 'Place an Apothecary Hospital (and Parks) to lift health >= 70% and accelerate immigration.',
       toolId: 'civ_hospital',
       buttonLabel: '🏥 Hospital',
       focus: healthGap?.focus,
+      // Sick tiles on the map beat the coverage gap: that is where the player needs to look.
+      ...sickSpot,
     });
   }
 
