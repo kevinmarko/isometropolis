@@ -462,6 +462,12 @@
                 <button type="button" data-tool="civ_cargo_seaport" aria-pressed="false" title="2×2 Deepwater Cargo Seaport (Age II+)">
                   <span class="t-ico" aria-hidden="true">🚢</span><span class="t-lbl">Seaport 2×2</span>
                 </button>
+                <button type="button" id="btn-flyout-transit-curve" class="flyout-action-btn" aria-pressed="false" title="Toggle Curved Rail / El-Rail / Subway Mode — drag or click Start → Bend → End (Tab/R flips bend)">
+                  <span class="t-ico" aria-hidden="true">〰️</span><span class="t-lbl">Curve</span>
+                </button>
+                <button type="button" id="btn-flyout-transit-rotate" class="flyout-action-btn" title="Rotate station or building 90° clockwise (R) — Auto-aligns to tracks/roads by default">
+                  <span class="t-ico" aria-hidden="true">↻</span><span class="t-lbl">Rotate (R)</span>
+                </button>
               </div>
               <details class="smart-subpalette">
                 <summary>⚓ Depots, Canals &amp; Specialist Transit (8)</summary>
@@ -503,7 +509,7 @@
               <div role="toolbar" focusgroup="toolbar wrap" aria-label="Core utilities" aria-controls="city-canvas" class="tool-group">
                 <button type="button" data-tool="civ_power" aria-pressed="false" title="Coal Power Plant"><span class="t-ico">⚡</span><span class="t-lbl">Coal Plant</span></button>
                 <button type="button" data-tool="civ_aqueduct" aria-pressed="false" title="Water Pipe / Aqueduct"><span class="t-ico">🚰</span><span class="t-lbl">Aqueduct</span></button>
-                <button type="button" data-tool="civ_landfill" aria-pressed="false" title="Landfill 3×3"><span class="t-ico">🗑️</span><span class="t-lbl">Landfill 3×3</span></button>
+                <button type="button" data-tool="civ_landfill" aria-pressed="false" title="Landfill Zone — Click 1×1 or drag up to 6×6 (biodegrades naturally &amp; reclaimed by incinerators/plasma)"><span class="t-ico">🗑️</span><span class="t-lbl">Landfill Zone</span></button>
               </div>
               <details class="smart-subpalette">
                 <summary>⚡ Power Generation &amp; Grid (5)</summary>
@@ -527,10 +533,12 @@
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>🗑️ Trash &amp; Recycling (2)</summary>
+                <summary>🗑️ Trash &amp; Recycling (4)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Trash and recycling" aria-controls="city-canvas" class="tool-group">
-                  <button type="button" data-tool="civ_sanitation" aria-pressed="false" title="Recycling Works"><span class="t-ico">♻️</span><span class="t-lbl">Recycle</span></button>
-                  <button type="button" data-tool="civ_incinerator" aria-pressed="false" title="Waste Incinerator 2×2"><span class="t-ico">♨️</span><span class="t-lbl">Incinerator 2×2</span></button>
+                  <button type="button" data-tool="civ_compost" aria-pressed="false" title="Compost &amp; Organics Yard (1×1–4×4, Age I+) — Clean biodegradation &amp; fertility"><span class="t-ico">🌱</span><span class="t-lbl">Compost</span></button>
+                  <button type="button" data-tool="civ_sanitation" aria-pressed="false" title="Recycling Works (1×1–4×4)"><span class="t-ico">♻️</span><span class="t-lbl">Recycle</span></button>
+                  <button type="button" data-tool="civ_incinerator" aria-pressed="false" title="Waste Incinerator 2×2 — Burns trash &amp; actively reclaims landfills"><span class="t-ico">♨️</span><span class="t-lbl">Incinerator 2×2</span></button>
+                  <button type="button" data-tool="civ_plasma_waste" aria-pressed="false" title="Plasma Waste Gasifier (2×2–4×4, Age III+) — Zero-smog 180 MW WTE &amp; fast landfill mining"><span class="t-ico">⚡</span><span class="t-lbl">Plasma 2×2</span></button>
                 </div>
               </details>
             </div>
@@ -1447,6 +1455,16 @@
               <label class="switch-pill" for="ord-free_clinics">
                 <span>Active</span>
                 <input id="ord-free_clinics" type="checkbox" switch data-ordinance="free_clinics" />
+              </label>
+            </div>
+            <div class="ord-row">
+              <div>
+                <strong>Zero-Waste &amp; Composting</strong>
+                <div class="city-subhint">-25% city trash generated and 2× natural landfill biodegradation.</div>
+              </div>
+              <label class="switch-pill" for="ord-zero_waste">
+                <span>Active</span>
+                <input id="ord-zero_waste" type="checkbox" switch data-ordinance="zero_waste" />
               </label>
             </div>
           </div>

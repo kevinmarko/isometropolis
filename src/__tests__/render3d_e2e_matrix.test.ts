@@ -156,6 +156,8 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   sewage_plant: true,
   landfill: true,
   incinerator: true,
+  compost_yard: true,
+  plasma_gasifier: true,
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -674,10 +676,10 @@ beforeAll(() => {
 // TIER 1: Parameterized & Isolated Feature Coverage
 // ---------------------------------------------------------------------------
 
-describe('Tier 1 — StructureType × 93 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 93 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(93); // +12 utilities-overhaul types
-    expect(NON_NONE_STRUCTURES).toHaveLength(92);
+describe('Tier 1 — StructureType × 95 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
+  it('enforces exact 95 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(95); // +2 sustainable waste types (compost_yard, plasma_gasifier)
+    expect(NON_NONE_STRUCTURES).toHaveLength(94);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

@@ -12,7 +12,17 @@ import {
   TransitLine,
   WorldContext,
 } from '../types.ts';
-import { getEffectiveRoadStyle, getStructureZoneCategory, hasSubwayStation, isDiagonalOverpass, overpassAxis } from './constants.ts';
+import {
+  distSqToFootprint,
+  getEffectiveRoadStyle,
+  getMultiTileSize,
+  getStructureZoneCategory,
+  hasSubwayStation,
+  isDiagonalOverpass,
+  isMultiTilePrimary,
+  lotRadiusMult,
+  overpassAxis,
+} from './constants.ts';
 import {
   beginPedestrianNet,
   computeWalkField,
@@ -27,11 +37,13 @@ import { isFerryLineOperational } from './tourism.ts';
 import {
   TransitLineEconomicsResult,
   evaluateTransitLineEconomics,
-  getModeMinPerTile,
   getDistrictCarUtilityDrag,
   getDistrictCordonCharge,
   getDistrictRoadImpedancePenalty,
   getDistrictTransitUtilityBoost,
+  getEffectiveLineMinPerTile,
+  getGarageCaptureRadius,
+  getGarageParkAndRideTransfers,
   getHigherCongestionTier,
   getRushHourWindow,
   getTollSurgeMultiplier,
@@ -264,10 +276,10 @@ const DRIVE_MIN_PER_TILE = 0.85;
  */
 const WALK_MIN_PER_TILE = 2.0;
 const MAX_WALK_MIN = 30;
-/** Fastest relative speed any road can have (highway 2.2 x roundabout 1.15); keeps the A* heuristic admissible. */
-const MAX_ROAD_SPEED = 2.2 * 1.15;
-/** Fastest relative speed off the motorway network (avenue 1.45 x roundabout 1.15). */
-const MAX_SURFACE_SPEED = 1.45 * 1.15;
+/** Fastest relative speed any road can have (Lv.4 highway 2.2 x 1.12 x roundabout 1.15); keeps the A* heuristic admissible. */
+const MAX_ROAD_SPEED = 2.2 * 1.15 * 1.12;
+/** Fastest relative speed off the motorway network (Lv.4 avenue 1.45 x 1.12 x roundabout 1.15). */
+const MAX_SURFACE_SPEED = 1.45 * 1.15 * 1.12;
 let activeMaxSpeed = MAX_ROAD_SPEED;
 
 function beginRoadCache(): void {
@@ -916,6 +928,10 @@ interface LineInfo {
   /** Path index of each stop when every stop lies on line.path, else null. */
   pathIdx: number[] | null;
   catchment: number;
+  /** Per-stop scaled walk catchment (tiles), accounting for station footprint (`lotRadiusMult`) and level (`1..4`). */
+  stopCatchments: Float64Array;
+  /** Per-stop resolved primary footprint `[ox..ox+w-1, oy..oy+h-1]` and station level for multi-tile walk seeding & cache. */
+  stopFootprints: Array<{ ox: number; oy: number; w: number; h: number; level: number }>;
   minPerTile: number;
   /** Perceived wait (half the headway, capped) x the wait weight (minutes). */
   waitCost: number;
@@ -1009,7 +1025,200 @@ function lineCatchment(mode: TransitLine['mode']): number {
   }
 }
 
-function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNight: boolean): LineInfo {
+function resolveStopFootprintAndCatchment(
+  tiles: Tile[][],
+  mode: TransitLine['mode'],
+  stopIdx: number
+): { ox: number; oy: number; w: number; h: number; level: number; catchment: number } {
+  const sx = stopIdx % MAP_SIZE;
+  const sy = (stopIdx / MAP_SIZE) | 0;
+  const base = lineCatchment(mode);
+  const raw = tiles[sy]?.[sx];
+  if (!raw) return { ox: sx, oy: sy, w: 1, h: 1, level: 1, catchment: base };
+  const ox = raw.multiTileOrigin?.x ?? sx;
+  const oy = raw.multiTileOrigin?.y ?? sy;
+  const stopTile = tiles[oy]?.[ox] ?? raw;
+  const sz = getMultiTileSize(stopTile);
+  const st = stopTile.structure;
+  let lv = 1;
+  let mult = 1;
+  if (
+    st === 'metro_station' ||
+    st === 'train_station' ||
+    st === 'grand_central' ||
+    st === 'ferry_terminal' ||
+    st === 'dock' ||
+    st === 'transit_depot' ||
+    st === 'cargo_seaport' ||
+    st === 'freight_depot'
+  ) {
+    lv = Math.max(1, Math.min(4, Math.round(stopTile.level || 1)));
+    mult = lotRadiusMult(st, sz.w, sz.h) * (1 + 0.18 * (lv - 1));
+  } else if (raw.hasSubwayStation && mode === 'metro') {
+    lv = Math.max(1, Math.min(4, Math.round(raw.subwayLevel || 1)));
+    mult = 1 + 0.18 * (lv - 1);
+  }
+  return { ox, oy, w: sz.w, h: sz.h, level: lv, catchment: base * mult };
+}
+
+/*
+ * Multi-seed pedestrian walk field for multi-tile (`2x2..4x4`) stations: seeds every tile of `[ox..ox+w-1, oy..oy+h-1]`
+ * at distance 0 in a single bounded Dijkstra search so riders walk outward from all 4 edges of the terminal without
+ * consuming walk catchment inside the station footprint itself. `1x1` stops continue using `computeWalkField` directly.
+ */
+const FP_PED_DIST = new Float32Array(TOTAL_TILES);
+const FP_PED_STAMP = new Uint32Array(TOTAL_TILES);
+const FP_PED_CLOSED = new Uint32Array(TOTAL_TILES);
+const FP_PED_SEED = new Uint32Array(TOTAL_TILES);
+const FP_PED_HEAP_NODE = new Int32Array(TOTAL_TILES * 4);
+const FP_PED_HEAP_COST = new Float32Array(TOTAL_TILES * 4);
+let fpPedStamp = 0;
+let fpPedHeapLen = 0;
+
+const FP_PED_DIRS: ReadonlyArray<readonly [number, number, number]> = [
+  [0, -1, 0],
+  [1, 0, 0],
+  [0, 1, 0],
+  [-1, 0, 0],
+  [1, -1, 1],
+  [1, 1, 2],
+  [-1, 1, 4],
+  [-1, -1, 8],
+];
+
+function fpStepAllowed(cls: number, dx: number, dy: number): boolean {
+  if (cls === 1) return true;
+  if (cls === 2) return dy === 0;
+  if (cls === 3) return dx === 0;
+  if (cls === 4) return dx === 0 || dy === 0;
+  return false;
+}
+
+function fpPedPush(node: number, cost: number): void {
+  let i = fpPedHeapLen++;
+  while (i > 0) {
+    const p = (i - 1) >> 1;
+    if (FP_PED_HEAP_COST[p] <= cost) break;
+    FP_PED_HEAP_NODE[i] = FP_PED_HEAP_NODE[p];
+    FP_PED_HEAP_COST[i] = FP_PED_HEAP_COST[p];
+    i = p;
+  }
+  FP_PED_HEAP_NODE[i] = node;
+  FP_PED_HEAP_COST[i] = cost;
+}
+
+function fpPedPop(): number {
+  const top = FP_PED_HEAP_NODE[0];
+  const n = --fpPedHeapLen;
+  if (n > 0) {
+    const lastNode = FP_PED_HEAP_NODE[n];
+    const lastCost = FP_PED_HEAP_COST[n];
+    let i = 0;
+    while (true) {
+      const l = (i << 1) + 1;
+      if (l >= n) break;
+      const r = l + 1;
+      const c = r < n && FP_PED_HEAP_COST[r] < FP_PED_HEAP_COST[l] ? r : l;
+      if (FP_PED_HEAP_COST[c] >= lastCost) break;
+      FP_PED_HEAP_NODE[i] = FP_PED_HEAP_NODE[c];
+      FP_PED_HEAP_COST[i] = FP_PED_HEAP_COST[c];
+      i = c;
+    }
+    FP_PED_HEAP_NODE[i] = lastNode;
+    FP_PED_HEAP_COST[i] = lastCost;
+  }
+  return top;
+}
+
+function computeFootprintWalkField(
+  tiles: Tile[][],
+  ox: number,
+  oy: number,
+  mw: number,
+  mh: number,
+  maxTiles: number
+): void {
+  fpPedStamp++;
+  if (fpPedStamp >= 0xfffffffe) {
+    FP_PED_STAMP.fill(0);
+    FP_PED_CLOSED.fill(0);
+    FP_PED_SEED.fill(0);
+    fpPedStamp = 1;
+  }
+  const stamp = fpPedStamp;
+  fpPedHeapLen = 0;
+  for (let dy = 0; dy < mh; dy++) {
+    const sy = oy + dy;
+    if (sy < 0 || sy >= MAP_SIZE) continue;
+    for (let dx = 0; dx < mw; dx++) {
+      const sx = ox + dx;
+      if (sx < 0 || sx >= MAP_SIZE) continue;
+      const sIdx = sy * MAP_SIZE + sx;
+      FP_PED_STAMP[sIdx] = stamp;
+      FP_PED_SEED[sIdx] = stamp;
+      FP_PED_DIST[sIdx] = 0;
+      fpPedPush(sIdx, 0);
+    }
+  }
+  const heapCap = FP_PED_HEAP_NODE.length - 8;
+  while (fpPedHeapLen > 0) {
+    const cur = fpPedPop();
+    if (FP_PED_CLOSED[cur] === stamp) continue;
+    FP_PED_CLOSED[cur] = stamp;
+    const cd = FP_PED_DIST[cur];
+    const cx = cur % MAP_SIZE;
+    const cy = (cur / MAP_SIZE) | 0;
+    let cCls = pedestrianWalkClass(tiles[cy][cx]);
+    if (cCls === 0 && FP_PED_SEED[cur] === stamp) cCls = 1;
+    const diag = cCls === 1 ? (tiles[cy][cx].diagEdges ?? 0) : 0;
+    const lim = diag === 0 ? 4 : 8;
+    for (let k = 0; k < lim; k++) {
+      const d = FP_PED_DIRS[k];
+      const dx = d[0];
+      const dy = d[1];
+      if (k >= 4 && (diag & d[2]) === 0) continue;
+      if (!fpStepAllowed(cCls, dx, dy)) continue;
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
+      const ni = ny * MAP_SIZE + nx;
+      if (FP_PED_CLOSED[ni] === stamp) continue;
+      const nCls = pedestrianWalkClass(tiles[ny][nx]);
+      if (nCls === 0 || !fpStepAllowed(nCls, dx, dy)) continue;
+      if (k >= 4 && nCls !== 1) continue;
+      const step = k >= 4 ? 1.414 : 1;
+      const nd = cd + step;
+      if (nd > maxTiles) continue;
+      if (FP_PED_STAMP[ni] === stamp && FP_PED_DIST[ni] <= nd) continue;
+      FP_PED_STAMP[ni] = stamp;
+      FP_PED_DIST[ni] = nd;
+      if (fpPedHeapLen < heapCap) fpPedPush(ni, nd);
+    }
+  }
+}
+
+function fpWalkDistFromBuilding(idx: number, reach = 2): number {
+  let best = idx >= 0 && idx < TOTAL_TILES && FP_PED_STAMP[idx] === fpPedStamp ? FP_PED_DIST[idx] : Infinity;
+  if (best < Infinity) return best;
+  const x = idx % MAP_SIZE;
+  const y = (idx / MAP_SIZE) | 0;
+  for (let dy = -reach; dy <= reach; dy++) {
+    const ny = y + dy;
+    if (ny < 0 || ny >= MAP_SIZE) continue;
+    for (let dx = -reach; dx <= reach; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      if (nx < 0 || nx >= MAP_SIZE) continue;
+      const ni = ny * MAP_SIZE + nx;
+      if (FP_PED_STAMP[ni] !== fpPedStamp) continue;
+      const d = FP_PED_DIST[ni] + Math.hypot(dx, dy);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNight: boolean, tiles: Tile[][]): LineInfo {
   // Only a night owl keeps its full timetable through the night; other lines run a thin night service
   const thin = isNight && econ.schedule !== 'night_owl';
   const headwayMin = econ.headwayMin * (thin ? NIGHT_THIN_HEADWAY_MULT : 1);
@@ -1046,6 +1255,16 @@ function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNi
       pos[k] = pos[k - 1] + d * 1.2;
     }
   }
+  const baseCatchment = lineCatchment(line.mode);
+  const stopCatchments = new Float64Array(stops.length);
+  const stopFootprints: Array<{ ox: number; oy: number; w: number; h: number; level: number }> = new Array(stops.length);
+  let maxCatchment = baseCatchment;
+  for (let k = 0; k < stops.length; k++) {
+    const info = resolveStopFootprintAndCatchment(tiles, line.mode, stops[k]);
+    stopCatchments[k] = info.catchment;
+    stopFootprints[k] = { ox: info.ox, oy: info.oy, w: info.w, h: info.h, level: info.level };
+    if (info.catchment > maxCatchment) maxCatchment = info.catchment;
+  }
   const express = econ.longCommuteExpressBonus > 0;
   return {
     line,
@@ -1054,8 +1273,10 @@ function buildLineInfo(line: TransitLine, econ: TransitLineEconomicsResult, isNi
     stops,
     pos,
     pathIdx,
-    catchment: lineCatchment(line.mode),
-    minPerTile: getModeMinPerTile(line.mode),
+    catchment: maxCatchment,
+    stopCatchments,
+    stopFootprints,
+    minPerTile: getEffectiveLineMinPerTile(line, tiles),
     waitCost: waitMin * TRANSIT_WAIT_WEIGHT,
     waitMin,
     serviceMin: econ.serviceUtilityBonus * POLICY_MIN_PER_UTIL,
@@ -1105,13 +1326,21 @@ function buildTransferTable(lines: readonly LineInfo[]): Array<number[] | undefi
     for (let b = a + 1; b < n; b++) {
       const B = lines[b];
       for (let ka = 0; ka < A.stops.length; ka++) {
-        const ax = A.stops[ka] % MAP_SIZE;
-        const ay = (A.stops[ka] / MAP_SIZE) | 0;
+        const fpA = A.stopFootprints[ka];
+        const ax0 = fpA.ox;
+        const ay0 = fpA.oy;
+        const ax1 = fpA.ox + fpA.w - 1;
+        const ay1 = fpA.oy + fpA.h - 1;
         for (let kb = 0; kb < B.stops.length; kb++) {
-          const dx = (B.stops[kb] % MAP_SIZE) - ax;
-          if (dx > TRANSFER_RADIUS || dx < -TRANSFER_RADIUS) continue;
-          const dy = ((B.stops[kb] / MAP_SIZE) | 0) - ay;
-          if (dy > TRANSFER_RADIUS || dy < -TRANSFER_RADIUS) continue;
+          const fpB = B.stopFootprints[kb];
+          const bx0 = fpB.ox;
+          const by0 = fpB.oy;
+          const bx1 = fpB.ox + fpB.w - 1;
+          const by1 = fpB.oy + fpB.h - 1;
+          const dx = bx0 > ax1 ? bx0 - ax1 : ax0 > bx1 ? ax0 - bx1 : 0;
+          if (dx > TRANSFER_RADIUS) continue;
+          const dy = by0 > ay1 ? by0 - ay1 : ay0 > by1 ? ay0 - by1 : 0;
+          if (dy > TRANSFER_RADIUS) continue;
           const d = Math.hypot(dx, dy);
           if (d > TRANSFER_RADIUS) continue;
           (table[a * n + b] ??= []).push(ka, kb, d);
@@ -1179,13 +1408,22 @@ function buildZoneAccess(
     const zonesSeen = new Set<number>();
     for (let k = 0; k < L.stops.length; k++) {
       const s = L.stops[k];
-      const sx = s % MAP_SIZE;
-      const sy = (s / MAP_SIZE) | 0;
-      computeWalkField(tiles, s, L.catchment);
-      const zx0 = Math.max(0, ((sx - L.catchment) / zoneCell) | 0);
-      const zx1 = Math.min(zoneGrid - 1, ((sx + L.catchment) / zoneCell) | 0);
-      const zy0 = Math.max(0, ((sy - L.catchment) / zoneCell) | 0);
-      const zy1 = Math.min(zoneGrid - 1, ((sy + L.catchment) / zoneCell) | 0);
+      const stopCatch = L.stopCatchments[k];
+      const fp = L.stopFootprints[k];
+      const multi = fp.w > 1 || fp.h > 1;
+      if (multi) {
+        computeFootprintWalkField(tiles, fp.ox, fp.oy, fp.w, fp.h, stopCatch);
+      } else {
+        computeWalkField(tiles, s, stopCatch);
+      }
+      const xMin = fp.ox - stopCatch - 2;
+      const xMax = fp.ox + fp.w - 1 + stopCatch + 2;
+      const yMin = fp.oy - stopCatch - 2;
+      const yMax = fp.oy + fp.h - 1 + stopCatch + 2;
+      const zx0 = Math.max(0, (xMin / zoneCell) | 0);
+      const zx1 = Math.min(zoneGrid - 1, (xMax / zoneCell) | 0);
+      const zy0 = Math.max(0, (yMin / zoneCell) | 0);
+      const zy1 = Math.min(zoneGrid - 1, (yMax / zoneCell) | 0);
       for (let zy = zy0; zy <= zy1; zy++) {
         for (let zx = zx0; zx <= zx1; zx++) {
           const z = zy * zoneGrid + zx;
@@ -1193,11 +1431,11 @@ function buildZoneAccess(
           if (!dm) continue;
           for (let i = 0; i < dm.length; i += 3) {
             const bi = dm[i];
-            const bdx = (bi % MAP_SIZE) - sx;
-            const bdy = ((bi / MAP_SIZE) | 0) - sy;
-            if (bdx > L.catchment + 1 || bdx < -L.catchment - 1 || bdy > L.catchment + 1 || bdy < -L.catchment - 1) continue;
-            const d = walkFieldDistFromBuilding(bi, 2);
-            if (!(d <= L.catchment)) continue;
+            const bx = bi % MAP_SIZE;
+            const by = (bi / MAP_SIZE) | 0;
+            if (bx < xMin || bx > xMax || by < yMin || by > yMax) continue;
+            const d = multi ? fpWalkDistFromBuilding(bi, 2) : walkFieldDistFromBuilding(bi, 2);
+            if (!(d <= stopCatch)) continue;
             if (ACC_STAMP[bi] !== accStamp) {
               ACC_STAMP[bi] = accStamp;
               ACC_BEST_D[bi] = d;
@@ -1561,8 +1799,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       const sig = ((t.y * MAP_SIZE + t.x) << 4) ^ (pc | (t.roadStyle === 'bike_green' ? 8 : 0)) ^ ((t.diagEdges ?? 0) << 28);
       pedHash = (Math.imul(pedHash ^ sig, 0x9e3779b1) + 0x7f4a7c15) | 0;
     }
-    if (t.structure === 'parking_garage') garageCoords.push(t);
-    if (t.structure === 'freight_depot') freightDepots.push(t);
+    if (t.structure === 'parking_garage' && isMultiTilePrimary(t)) garageCoords.push(t);
+    if (t.structure === 'freight_depot' && isMultiTilePrimary(t)) freightDepots.push(t);
     if (t.structure === 'cargo_seaport' || t.structure === 'emporium' || t.structure === 'grand_central') {
       freightSinks.push(t);
     }
@@ -1693,9 +1931,13 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
   });
 
   for (const g of garageCoords) {
+    const gSz = getMultiTileSize(g);
+    const capRad = getGarageCaptureRadius(g);
+    const capRadSq = capRad * capRad;
     let nearbyStations = 0;
     for (const s of transitStationCoords) {
-      if (s.ownerCivId === g.ownerCivId && Math.hypot(s.x - g.x, s.y - g.y) <= 4.5) {
+      if (s.ownerCivId !== g.ownerCivId || !isMultiTilePrimary(s)) continue;
+      if (distSqToFootprint(s.x, s.y, g.x, g.y, gSz.w, gSz.h) <= capRadSq) {
         nearbyStations++;
       }
     }
@@ -1706,16 +1948,25 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           continue;
         }
         if (
-          Math.hypot(tl.from.x - g.x, tl.from.y - g.y) <= 4.5 ||
-          Math.hypot(tl.to.x - g.x, tl.to.y - g.y) <= 4.5 ||
-          (tl.stops && tl.stops.some((st) => Math.hypot(st.x - g.x, st.y - g.y) <= 4.5))
+          distSqToFootprint(tl.from.x, tl.from.y, g.x, g.y, gSz.w, gSz.h) <= capRadSq ||
+          distSqToFootprint(tl.to.x, tl.to.y, g.x, g.y, gSz.w, gSz.h) <= capRadSq ||
+          (tl.stops && tl.stops.some((st) => distSqToFootprint(st.x, st.y, g.x, g.y, gSz.w, gSz.h) <= capRadSq))
         ) {
           nearbyStations++;
         }
       }
     }
     const baseOcc = nearbyStations > 0 ? Math.min(96, 38 + nearbyStations * 22 + (g.trafficLoad ?? 20) * 0.4) : 14;
-    g.parkingOccupancyPct = Math.round(baseOcc);
+    const occPct = Math.round(baseOcc);
+    g.parkingOccupancyPct = occPct;
+    if (gSz.w > 1 || gSz.h > 1) {
+      for (let dy = 0; dy < gSz.h; dy++) {
+        for (let dx = 0; dx < gSz.w; dx++) {
+          const cell = tiles[g.y + dy]?.[g.x + dx];
+          if (cell && cell.structure === 'parking_garage') cell.parkingOccupancyPct = occPct;
+        }
+      }
+    }
   }
 
   // Per-civ 2-Iteration BPR/MSA Multi-Modal OD Assignment
@@ -1771,7 +2022,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         line.stopBoardings = undefined;
         continue;
       }
-      pLines.push(buildLineInfo(line, econ, nightMods.isNight));
+      pLines.push(buildLineInfo(line, econ, nightMods.isNight, tiles));
     }
     const nL = pLines.length;
     const transfers = buildTransferTable(pLines);
@@ -1781,7 +2032,10 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     let totalTrips = 0;
     let totalWeightedMin = 0;
     let unreachableTrips = 0;
-    let parkAndRideTransfers = civGarages * 18;
+    let parkAndRideTransfers = 0;
+    for (let gi = 0; gi < civActiveGarages.length; gi++) {
+      parkAndRideTransfers += Math.round(getGarageParkAndRideTransfers(civActiveGarages[gi]));
+    }
     const civFlows = new Map<string, SimulatedOdFlow[]>();
 
     /*
@@ -1814,8 +2068,13 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         key = (Math.imul(key ^ v, 0x85ebca6b) + 0x27d4eb2f) | 0;
       };
       for (const L of pLines) {
-        mix(L.catchment);
-        for (const s of L.stops) mix(s);
+        mix(Math.round(L.catchment * 100));
+        for (let k = 0; k < L.stops.length; k++) {
+          mix(L.stops[k]);
+          mix(Math.round(L.stopCatchments[k] * 100));
+          const fp = L.stopFootprints[k];
+          mix((fp.ox << 16) ^ (fp.oy << 8) ^ (fp.w << 4) ^ fp.h ^ (fp.level << 24));
+        }
       }
       for (const z of tazList) {
         const dm = z.demand;

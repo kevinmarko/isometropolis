@@ -39,7 +39,9 @@ export type UtilityPlantStructureType =
   | 'sewage_outfall'
   | 'sewage_plant'
   | 'landfill'
-  | 'incinerator';
+  | 'incinerator'
+  | 'compost_yard'
+  | 'plasma_gasifier';
 
 // The fill buckets live with the sim (it marks a landfill dirty when its bucket changes); re-exported here.
 export { LANDFILL_STEPS, landfillFillBucket };
@@ -564,43 +566,404 @@ function buildSewagePlant(lot: Lot): void {
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* Trash                                                                                       */
+/* Trash & Circular Economy                                                                    */
 /* ------------------------------------------------------------------------------------------ */
+
+/** Stepped rectangular sanitary berm spanning [u0..u1] x [v0..v1] from y0 to y0 + Hm with 4 layered bands. */
+function rectBerm(
+  f: Frame,
+  bat: GeoBatch,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y0: number,
+  Hm: number,
+  cols: RGB[],
+  capCol: RGB
+): { cu: number; cv: number; topRu: number; topRv: number } {
+  const cu = (u0 + u1) / 2;
+  const cv = (v0 + v1) / 2;
+  const ru = Math.max(0.08, (u1 - u0) / 2);
+  const rv = Math.max(0.08, (v1 - v0) / 2);
+  const ts = [0, 0.28, 0.56, 0.82, 1.0];
+  const ks = [1.0, 0.86, 0.70, 0.54, 0.38];
+  for (let k = 0; k < 4; k++) {
+    const ya = y0 + ts[k] * Hm;
+    const yb = y0 + ts[k + 1] * Hm;
+    const au0 = cu - ru * ks[k], au1 = cu + ru * ks[k];
+    const av0 = cv - rv * ks[k], av1 = cv + rv * ks[k];
+    const bu0 = cu - ru * ks[k + 1], bu1 = cu + ru * ks[k + 1];
+    const bv0 = cv - rv * ks[k + 1], bv1 = cv + rv * ks[k + 1];
+    const col = cols[k];
+    f.quad(bat, [au0, ya, av1], [au1, ya, av1], [bu1, yb, bv1], [bu0, yb, bv1], col);
+    f.quad(bat, [au1, ya, av0], [au0, ya, av0], [bu0, yb, bv0], [bu1, yb, bv0], shade(col, 0.92));
+    f.quad(bat, [au1, ya, av1], [au1, ya, av0], [bu1, yb, bv0], [bu1, yb, bv1], shade(col, 0.96));
+    f.quad(bat, [au0, ya, av0], [au0, ya, av1], [bu0, yb, bv1], [bu0, yb, bv0], shade(col, 0.88));
+  }
+  const topRu = ru * ks[4];
+  const topRv = rv * ks[4];
+  f.flat(bat, cu - topRu, cv - topRv, cu + topRu, cv + topRv, y0 + Hm, capCol);
+  return { cu, cv, topRu, topRv };
+}
+
 function buildLandfill(lot: Lot): void {
-  const c = ctx(lot);
-  const { g, s, wc, L, S, lit, boarded } = c;
+  const f = lot.f;
+  const { hu, hv } = lot;
+  const boarded = lot.abandoned || lot.damaged;
+  const lit = boarded ? 0 : lot.lit;
+  const wc = (col: RGB): RGB => weatherCol(lot, col);
+  const s = f.b.s;
   const steps = landfillFillBucket(lot.t?.landfillFill);
-  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(rgb('#9a8f6e')), 0, 0.008);
+  const soil = wc(rgb('#7a6a4c'));
+  const rubbish = wc(rgb('#8d8a7e'));
+  const cover = wc(rgb('#6d8a4a'));
+  const bales = wc(rgb('#a39b8a'));
+  const cols: RGB[] = [soil, steps >= 3 ? rubbish : bales, steps >= 4 ? cover : rubbish, steps >= 5 ? cover : bales];
+  const capCol = steps >= 5 ? cover : wc(rgb('#7f7b6e'));
+
+  // Compact 1x1 or 1xN sanitary trench/berm (strictly inside [-hu+0.03, hu-0.03] x [-hv+0.03, hv-0.03])
+  if (Math.min(hu, hv) < 0.9) {
+    pad(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, wc(rgb('#9a8f6e')), 0, 0.008);
+    const y0 = 0.008;
+    const gateW = Math.min(0.2, Math.max(0.12, hu * 0.36));
+    fence(f, -hu + 0.045, -hv + 0.045, hu - 0.045, hv - 0.045, 0.025, wc(P.steel), gateW, y0);
+    f.rbox(s, -gateW * 0.42, hv - 0.145, gateW * 0.42, hv - 0.055, y0, 0.005, wc(P.asphalt));
+    const bu0 = hu - 0.205, bu1 = hu - 0.068, bv0 = hv - 0.155, bv1 = hv - 0.068;
+    f.rbox(s, bu0, bv0, bu1, bv1, y0, 0.072, wc(P.white), { top: wc(P.slateDark) });
+    if (lit > 0) {
+      f.face(f.b.e, (bu0 + bu1) / 2, bv1, 0, 1, -0.042, 0.042, y0 + 0.032, y0 + 0.058, WIN, 0.95, 0.004);
+      detail(f, () => f.cyl(f.b.m, -hu + 0.075, y0, hv - 0.075, 0.005, 0.082, P.steel, 5));
+      f.box(f.b.e, -hu + 0.075, y0 + 0.082, hv - 0.075, 0.022, 0.018, 0.022, LAMP, { e: 1 });
+    }
+    const Hm = 0.045 + (steps / LANDFILL_STEPS) * 0.28;
+    const crown = rectBerm(f, s, -hu + 0.09, -hv + 0.09, hu - 0.09, hv - 0.175, y0, Hm, cols, capCol);
+    f.cyl(s, crown.cu, y0 + Hm, crown.cv, 0.009, 0.055, wc(P.steel), 6);
+    if (lit > 0 && steps >= 1) {
+      f.box(f.b.e, crown.cu, y0 + Hm + 0.055, crown.cv, 0.018, 0.022, 0.018, FLAME, { e: 1 });
+    }
+    return;
+  }
+
+  // 2x2..6x6 terraced rectangular sanitary berm spanning [-hu+0.28, hu-0.28] x [-hv+0.28, hv-0.38]
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#9a8f6e')), 0, 0.008);
   const y0 = 0.008;
-  const R = Math.min(L, S) - 0.35;
-  const cu = 0, cv = -0.18;
-  const Hm = 0.05 + (steps / LANDFILL_STEPS) * 0.5;
-  const soil = wc(rgb('#7a6a4c')), rubbish = wc(rgb('#8d8a7e')), cover = wc(rgb('#6d8a4a')), bales = wc(rgb('#a39b8a'));
-  // terraced mound: soil toe, refuse bands, grass cap once nearly full
-  const ys = [0, 0.3, 0.6, 0.85, 1].map((t) => y0 + t * Hm);
-  const rs = [1, 0.86, 0.66, 0.46, 0.3].map((k) => k * R);
-  const cols = [soil, steps >= 3 ? rubbish : bales, steps >= 4 ? cover : rubbish, steps >= 5 ? cover : bales];
-  lathe(g, s, cu, cv, ys, rs, cols, 14);
-  disc(g, s, cu, cv, ys[4], rs[4], steps >= 5 ? cover : wc(rgb('#7f7b6e')), 14);
-  // working face: dozer-flattened ramp of fresh refuse on the front of the mound
+  const mu0 = -hu + 0.28, mu1 = hu - 0.28, mv0 = -hv + 0.28, mv1 = hv - 0.38;
+  const Hm = 0.05 + (steps / LANDFILL_STEPS) * 0.52;
+  const crown = rectBerm(f, s, mu0, mv0, mu1, mv1, y0, Hm, cols, capCol);
+
+  // Working face: dozer-compacted bench of fresh refuse protruding cleanly from the front slope
   if (steps < 5 && !boarded) {
-    g.box(s, cu + 0.1, y0 + Hm * 0.5, cv + R * 0.62, R * 0.7, 0.012, 0.16, wc(rgb('#a8a08f')));
+    const wfW = Math.min(0.95, (mu1 - mu0) * 0.46);
+    const wfV = mv1 - (mv1 - mv0) * 0.09;
+    f.box(s, 0.06, y0 + Hm * 0.34, wfV, wfW, 0.026, 0.16, wc(rgb('#a8a08f')), {
+      top: shade(wc(rgb('#a8a08f')), 1.06),
+    });
   }
-  // gas vents with flares (night light)
-  const vents: [number, number][] = [[cu - R * 0.3, cv - R * 0.1], [cu + R * 0.25, cv - R * 0.3]];
+
+  // Methane gas-flare vents across the crown plateau
+  const wide = Math.max(hu, hv) >= 1.9;
+  const vents: [number, number][] = wide
+    ? [
+        [crown.cu - crown.topRu * 0.55, crown.cv - crown.topRv * 0.45],
+        [crown.cu + crown.topRu * 0.55, crown.cv - crown.topRv * 0.45],
+        [crown.cu - crown.topRu * 0.45, crown.cv + crown.topRv * 0.45],
+        [crown.cu + crown.topRu * 0.45, crown.cv + crown.topRv * 0.45],
+      ]
+    : [
+        [crown.cu - crown.topRu * 0.48, crown.cv - crown.topRv * 0.28],
+        [crown.cu + crown.topRu * 0.48, crown.cv + crown.topRv * 0.28],
+      ];
   for (const [vu, vv] of vents) {
-    g.cyl(s, vu, y0 + Hm, vv, 0.01, 0.07, wc(P.steel), 5);
-    if (lit > 0 && steps >= 1) g.box(c.e, vu, y0 + Hm + 0.07, vv, 0.02, 0.026, 0.02, FLAME, { e: 1 });
+    f.cyl(s, vu, y0 + Hm, vv, 0.01, 0.07, wc(P.steel), 6);
+    if (lit > 0 && steps >= 1) {
+      f.box(f.b.e, vu, y0 + Hm + 0.07, vv, 0.022, 0.026, 0.022, FLAME, { e: 1 });
+    }
   }
-  // gate, weighbridge, site hut and a truck at the front
-  const fz = S - 0.12;
-  g.rbox(s, -0.35, fz - 0.14, 0.05, fz + 0.04, y0, 0.006, wc(P.asphalt));
-  g.rbox(s, L - 0.5, fz - 0.14, L - 0.22, fz + 0.02, y0, 0.1, wc(P.white), { top: wc(P.slateDark) });
-  windowBand(c, L - 0.36, fz + 0.02, 0, 1, -0.1, 0.1, y0 + 0.05, y0 + 0.085);
-  fence(g, -L + 0.05, -S + 0.05, L - 0.05, S - 0.05, 0.03, wc(P.steel), 0.35, y0);
-  if (!boarded) lorry(g, -0.15, fz - 0.05, y0, true, wc(rgb('#3f5a48')), wc(P.red));
-  mast(c, -L + 0.08, S - 0.08, y0, 0.16);
-  mast(c, L - 0.08, -S + 0.08, y0, 0.16);
+
+  // Front weighbridge, site hut, perimeter fence, lorry, and floodlight masts
+  const fz = hv - 0.14;
+  f.rbox(s, -0.34, fz - 0.13, 0.06, fz + 0.05, y0, 0.006, wc(P.asphalt));
+  const htu1 = Math.min(hu - 0.16, 0.64);
+  const htu0 = htu1 - 0.28;
+  f.rbox(s, htu0, fz - 0.13, htu1, fz + 0.03, y0, 0.095, wc(P.white), { top: wc(P.slateDark) });
+  if (lit > 0) {
+    f.face(f.b.e, (htu0 + htu1) / 2, fz + 0.03, 0, 1, -0.095, 0.095, y0 + 0.045, y0 + 0.08, WIN, 0.95, 0.004);
+  }
+  fence(f, -hu + 0.05, -hv + 0.05, hu - 0.05, hv - 0.05, 0.03, wc(P.steel), 0.36, y0);
+  if (!boarded) lorry(f, -0.14, fz - 0.04, y0 + 0.006, true, wc(rgb('#3f5a48')), wc(P.red));
+  if (lit > 0) {
+    detail(f, () => {
+      f.cyl(f.b.m, -hu + 0.09, y0, hv - 0.09, 0.006, 0.15, P.steel, 5);
+      f.cyl(f.b.m, hu - 0.09, y0, -hv + 0.09, 0.006, 0.15, P.steel, 5);
+    });
+    f.box(f.b.e, -hu + 0.09, y0 + 0.15, hv - 0.09, 0.03, 0.024, 0.03, LAMP, { e: 1 });
+    f.box(f.b.e, hu - 0.09, y0 + 0.15, -hv + 0.09, 0.03, 0.024, 0.03, LAMP, { e: 1 });
+  }
+}
+
+function buildCompostYard(lot: Lot): void {
+  const f = lot.f;
+  const { hu, hv } = lot;
+  const boarded = lot.abandoned || lot.damaged;
+  const lit = boarded ? 0 : lot.lit;
+  const wc = (col: RGB): RGB => weatherCol(lot, col);
+  const s = f.b.s;
+
+  pad(f, -hu + 0.025, -hv + 0.025, hu - 0.025, hv - 0.025, wc(rgb('#8b7d5b')), 0, 0.008);
+  const y0 = 0.008;
+
+  // Stone & timber perimeter retaining bays with front gate
+  const gateW = Math.min(0.3, Math.max(0.16, hu * 0.42));
+  fence(f, -hu + 0.045, -hv + 0.045, hu - 0.045, hv - 0.045, 0.026, wc(P.limestone[3]), gateW, y0);
+  detail(f, () => {
+    const postCol = wc(P.timber);
+    for (const [pu, pv] of [
+      [-hu + 0.048, -hv + 0.048],
+      [hu - 0.048, -hv + 0.048],
+      [-hu + 0.048, hv - 0.048],
+      [hu - 0.048, hv - 0.048],
+    ] as [number, number][]) {
+      f.box(s, pu, y0, pv, 0.02, 0.042, 0.02, postCol);
+    }
+  });
+
+  // Timber sorting / turner shed with pitched roof in back-left bay
+  const shedW = Math.min(0.64, Math.max(0.25, (2 * hu - 0.18) * 0.42));
+  const shedD = Math.min(0.44, Math.max(0.21, (2 * hv - 0.18) * 0.34));
+  const shedH = 0.125 + Math.min(0.045, Math.max(0, hu + hv - 1) * 0.018);
+  const su0 = -hu + 0.075, su1 = su0 + shedW, sv0 = -hv + 0.075, sv1 = sv0 + shedD;
+  const woodWall = wc(P.wood);
+  f.rbox(s, su0, sv0, su1, sv1, y0, shedH, woodWall, { top: wc(P.timber) });
+  pitchedRoof(
+    f,
+    su0,
+    sv0,
+    su1,
+    sv1,
+    y0 + shedH,
+    0.052,
+    wc(lot.era <= 1 ? P.thatch : P.terracotta),
+    { kind: 'gable', ridgeU: true, overhang: 0.014, gableWall: wc(P.woodLight) }
+  );
+  f.face(s, su0 + shedW * 0.26, sv1, 0, 1, -0.026, 0.026, y0 + 0.002, y0 + shedH * 0.72, wc(P.door), 0, 0.004);
+  if (lit > 0) {
+    f.face(
+      f.b.e,
+      su0 + shedW * 0.68,
+      sv1,
+      0,
+      1,
+      -0.032,
+      0.032,
+      y0 + shedH * 0.42,
+      y0 + shedH * 0.76,
+      WIN,
+      0.95,
+      0.004
+    );
+  }
+
+  // Warm yard lantern post beside the sorting shed (kept in far LOD when lit > 0)
+  const lu = su1 + 0.036, lv = sv1 + 0.016;
+  detail(f, () => f.box(s, lu, y0, lv, 0.012, shedH + 0.016, 0.012, wc(P.timber)));
+  if (lit > 0) {
+    f.box(f.b.e, lu, y0 + shedH + 0.016, lv, 0.024, 0.022, 0.024, LAMP, { e: 1 });
+  } else {
+    f.box(s, lu, y0 + shedH + 0.016, lv, 0.02, 0.018, 0.02, wc(P.steelDark));
+  }
+
+  // Rotary compost sifter drum & stacked humus sack pallets in back-right bay
+  const brU0 = su1 + 0.085, brU1 = hu - 0.075;
+  if (brU1 - brU0 > 0.14) {
+    const sifterU0 = brU0 + 0.02;
+    const sifterU1 = Math.min(brU1 - 0.02, brU0 + Math.max(0.14, (brU1 - brU0) * 0.56));
+    const sifterV = sv0 + shedD * 0.42;
+    f.rbox(s, sifterU0, sifterV - 0.034, sifterU1, sifterV + 0.034, y0, 0.028, wc(P.steelDark));
+    f.hcylU(f.b.m, sifterU0 + 0.008, sifterU1 - 0.008, sifterV, y0 + 0.062, 0.028, wc(rgb('#4d7c43')), 8);
+
+    // Finished compost sack pallets
+    detail(f, () => {
+      const palU = (brU0 + brU1) / 2;
+      const palV = sv1 - 0.045;
+      const palW = Math.min(0.18, (brU1 - brU0) * 0.62);
+      if (palV - 0.03 > sifterV + 0.04) {
+        f.box(s, palU, y0, palV, palW, 0.01, 0.065, wc(P.woodLight));
+        f.box(s, palU, y0 + 0.01, palV, palW - 0.016, 0.028, 0.05, wc(rgb('#cbb88d')), {
+          top: shade(wc(rgb('#cbb88d')), 1.06),
+        });
+      }
+    });
+  }
+
+  // Parallel dark-brown / humus windrow compost prisms across the main bay
+  const wu0 = -hu + 0.075, wu1 = hu - 0.075;
+  const wv0 = sv1 + 0.055, wv1 = hv - 0.085;
+  const humusPalette: RGB[] = [
+    wc(rgb('#4a3723')),
+    wc(rgb('#5b442b')),
+    wc(rgb('#684f32')),
+    wc(rgb('#3f2f1e')),
+  ];
+  const nRows = Math.max(2, Math.min(6, Math.floor((wv1 - wv0) / 0.115)));
+  const rowPitch = (wv1 - wv0) / nRows;
+  const windrowH = Math.min(0.068, Math.max(0.034, rowPitch * 0.44));
+  for (let i = 0; i < nRows; i++) {
+    const rv0 = wv0 + i * rowPitch + 0.012;
+    const rv1 = wv0 + (i + 1) * rowPitch - 0.012;
+    if (rv1 - rv0 < 0.03) continue;
+    const humus = humusPalette[(i + Math.floor(lot.r(761) * 4)) % humusPalette.length];
+    f.rbox(s, wu0, rv0, wu1, rv1, y0, 0.007, shade(humus, 0.8));
+    f.prismU(s, wu0 + 0.014, wu1 - 0.014, rv0 + 0.006, rv1 - 0.006, y0 + 0.007, windrowH, humus);
+  }
+
+  // Extra corner lantern on multi-tile compost yards
+  if (Math.min(hu, hv) >= 0.9) {
+    const cu = hu - 0.085, cv = hv - 0.085;
+    detail(f, () => f.box(s, cu, y0, cv, 0.012, 0.11, 0.012, wc(P.timber)));
+    if (lit > 0) {
+      f.box(f.b.e, cu, y0 + 0.11, cv, 0.024, 0.02, 0.024, LAMP, { e: 1 });
+    } else {
+      f.box(s, cu, y0 + 0.11, cv, 0.018, 0.016, 0.018, wc(P.steelDark));
+    }
+  }
+}
+
+function buildPlasmaGasifier(lot: Lot): void {
+  const c = ctx(lot);
+  const { g, s, wc, L, S, lit } = c;
+
+  pad(g, -L + 0.02, -S + 0.02, L - 0.02, S - 0.02, wc(rgb('#c5c2b8')), 0, 0.008);
+  const y0 = 0.008;
+
+  const hallWall = wc(rgb('#eaedea'));
+  const subWall = wc(rgb('#d5dce0'));
+  const steelTrim = wc(rgb('#78858f'));
+  const darkSteel = wc(rgb('#465058'));
+  const copperCol = wc(rgb('#b87344'));
+  const glassCol = wc(rgb('#5c86a6'));
+  const amberGlow = rgb('#ffd58a');
+
+  // 1. Brushed-steel / white-clad vitrification hall (back-left)
+  const hu0 = -L + 0.08, hu1 = -0.02, hv0 = -S + 0.08, hv1 = S * 0.18;
+  const hallH = 0.27 + Math.min(0.1, Math.max(0, S - 0.5) * 0.06);
+  g.rbox(s, hu0, hv0, hu1, hv1, y0, hallH, hallWall, { top: darkSteel });
+  const mu0 = hu0 + 0.045, mu1 = hu1 - 0.045, mv0 = hv0 + 0.045, mv1 = hv1 - 0.045;
+  if (mu1 - mu0 > 0.08 && mv1 - mv0 > 0.06) {
+    g.rbox(c.m, mu0, mv0, mu1, mv1, y0 + hallH, 0.042, steelTrim, { top: shade(steelTrim, 1.08) });
+    if (lit > 0) {
+      g.face(
+        c.e,
+        (mu0 + mu1) / 2,
+        mv1,
+        0,
+        1,
+        -(mu1 - mu0) * 0.38,
+        (mu1 - mu0) * 0.38,
+        y0 + hallH + 0.01,
+        y0 + hallH + 0.034,
+        amberGlow,
+        0.96,
+        0.004
+      );
+    }
+  }
+  g.face(
+    s,
+    hu0,
+    (hv0 + hv1) / 2,
+    -1,
+    0,
+    -Math.min(0.09, (hv1 - hv0) * 0.28),
+    Math.min(0.09, (hv1 - hv0) * 0.28),
+    y0 + 0.004,
+    y0 + hallH * 0.55,
+    darkSteel,
+    0,
+    0.004
+  );
+
+  // 2. Glazed control atrium (front-left, stepped clear of hall)
+  const au0 = hu0 + 0.03, au1 = hu1 - 0.03, av0 = hv1 + 0.03, av1 = S - 0.09;
+  const atriumH = 0.155;
+  if (au1 - au0 > 0.1 && av1 - av0 > 0.08) {
+    g.rbox(s, au0, av0, au1, av1, y0, 0.032, darkSteel, { top: darkSteel });
+    g.rbox(
+      g.b.g,
+      au0 + 0.012,
+      av0 + 0.012,
+      au1 - 0.012,
+      av1 - 0.012,
+      y0 + 0.032,
+      atriumH - 0.054,
+      glassCol,
+      { top: steelTrim }
+    );
+    g.rbox(s, au0, av0, au1, av1, y0 + atriumH - 0.022, 0.022, hallWall, { top: steelTrim });
+    if (lit > 0) {
+      g.face(
+        c.e,
+        (au0 + au1) / 2,
+        av1 - 0.012,
+        0,
+        1,
+        -(au1 - au0 - 0.05) * 0.4,
+        (au1 - au0 - 0.05) * 0.4,
+        y0 + 0.048,
+        y0 + atriumH - 0.036,
+        WIN,
+        0.95,
+        0.004
+      );
+    }
+  }
+
+  // 3. Cylindrical plasma-torch reactor vessel with cooling ribs & copper/steel manifolds
+  const ru = L * 0.46;
+  const rv = -S * 0.22;
+  const Rr = Math.min(0.28, Math.max(0.11, S * 0.23));
+  const Hr = 0.36 + Math.min(0.12, Math.max(0, S - 0.5) * 0.07);
+  g.cyl(s, ru, y0, rv, Rr * 1.14, 0.028, wc(P.concrete[2]), 14, Rr * 1.14, darkSteel);
+  g.cyl(c.m, ru, y0 + 0.028, rv, Rr, Hr, wc(rgb('#b8c2c8')), 14, Rr * 0.94, steelTrim);
+  g.cyl(c.m, ru, y0 + 0.028 + Hr * 0.24, rv, Rr * 1.05, 0.022, copperCol, 14, Rr * 1.05, shade(copperCol, 1.1));
+  g.cyl(c.m, ru, y0 + 0.028 + Hr * 0.56, rv, Rr * 1.04, 0.022, copperCol, 14, Rr * 1.04, shade(copperCol, 1.1));
+  detail(g, () => {
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.26;
+      const fu = ru + Math.cos(a) * Rr * 1.04;
+      const fv = rv + Math.sin(a) * Rr * 1.04;
+      g.box(c.m, fu, y0 + 0.036, fv, 0.014, Hr * 0.17, 0.014, darkSteel);
+      g.box(c.m, fu, y0 + 0.028 + Hr * 0.64, fv, 0.014, Hr * 0.26, 0.014, darkSteel);
+    }
+  });
+  const domeBaseY = y0 + 0.028 + Hr;
+  g.dome(c.m, ru, domeBaseY, rv, Rr * 0.94, subWall, 14, 4, 0.52);
+  glowBox(c, ru, domeBaseY + Rr * 0.94 * 0.52 + 0.005, rv, 0.024, amberGlow);
+
+  if (ru - Rr * 0.86 > hu1 + 0.03) {
+    g.hcylU(c.m, hu1 + 0.006, ru - Rr * 0.86, rv, y0 + Hr * 0.66, 0.026, steelTrim, 8);
+    g.hcylU(c.m, hu1 + 0.006, ru - Rr * 0.86, rv + Rr * 0.36, y0 + Hr * 0.44, 0.018, copperCol, 8);
+  }
+
+  // 4. Twin clean-tech scrubber condensers (zero dirty smoke!)
+  const svS = S * 0.48;
+  const Rs = Math.min(0.13, Math.max(0.06, S * 0.115));
+  const Hs = 0.26 + Math.min(0.08, Math.max(0, S - 0.5) * 0.05);
+  const suA = Math.max(0.12, L * 0.22);
+  const suB = Math.min(L - Rs - 0.09, suA + Rs * 2.55);
+  for (const su of suB - suA > Rs * 1.8 ? [suA, suB] : [suA]) {
+    g.cyl(s, su, y0, svS, Rs * 1.1, 0.018, darkSteel, 12);
+    g.cyl(s, su, y0 + 0.018, svS, Rs, Hs, hallWall, 12, Rs * 0.92, steelTrim);
+    g.cyl(c.m, su, y0 + 0.018 + Hs, svS, Rs * 0.66, 0.028, darkSteel, 10, Rs * 0.62, shade(steelTrim, 1.1));
+  }
+  if (suB - suA > Rs * 2.1) {
+    g.hcylU(c.m, suA + Rs * 0.86, suB - Rs * 0.86, svS, y0 + Hs * 0.72, 0.015, copperCol, 8);
+  }
+
+  // 5. Perimeter safety rail & warm-amber/cream architectural safety lighting
+  fence(g, -L + 0.045, -S + 0.045, L - 0.045, S - 0.045, 0.026, steelTrim, Math.min(0.36, L * 0.35), y0);
+  mast(c, L - 0.085, S - 0.085, y0, 0.14);
+  mast(c, -L + 0.085, -S + 0.085, y0, 0.14);
 }
 
 function buildIncinerator(lot: Lot): void {
@@ -640,4 +1003,6 @@ export const UTILITY_PLANT_BUILDERS: Record<UtilityPlantStructureType, (lot: Lot
   sewage_plant: buildSewagePlant,
   landfill: buildLandfill,
   incinerator: buildIncinerator,
+  compost_yard: buildCompostYard,
+  plasma_gasifier: buildPlasmaGasifier,
 };

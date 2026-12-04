@@ -237,8 +237,8 @@ function shapes(st: UtilityPlantStructureType): [number, number][] {
 const ERAS = [1, 3, 5];
 
 describe('utilities overhaul D: 3D models', () => {
-  it('covers all 12 new structure types', () => {
-    expect(TYPES.length).toBe(12);
+  it('covers all 14 utility plant structure types (including compost_yard and plasma_gasifier)', () => {
+    expect(TYPES.length).toBe(14);
   });
 
   it('clean, inside the lot and grounded at every rotation, era and footprint', () => {

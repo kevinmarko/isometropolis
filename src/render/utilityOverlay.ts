@@ -69,7 +69,16 @@ const ORANGE = '#f97316';
 const YELLOW = '#eab308';
 const VIOLET = '#a855f7';
 
-const POWER_SOURCES = new Set<StructureType>(['power_plant', 'gas_plant', 'wind_turbine', 'solar_farm', 'nuclear_plant', 'incinerator', 'substation']);
+const POWER_SOURCES = new Set<StructureType>([
+  'power_plant',
+  'gas_plant',
+  'wind_turbine',
+  'solar_farm',
+  'nuclear_plant',
+  'incinerator',
+  'plasma_gasifier',
+  'substation',
+]);
 const WATER_SOURCES = new Set<StructureType>(['water_well', 'water_pump', 'water_tower', 'water_treatment']);
 
 const num = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -99,7 +108,8 @@ export function utilityLayerTint(t: Tile, layer: UtilityLayer): UtilityTint | nu
     }
     case 'trash': {
       if (t.structure === 'landfill') return num(t.landfillFill) >= 90 ? { hex: RED, alpha: 0.72 } : { hex: VIOLET, alpha: 0.6 };
-      if (t.structure === 'incinerator') return { hex: VIOLET, alpha: 0.6 };
+      if (t.structure === 'incinerator' || t.structure === 'plasma_gasifier') return { hex: VIOLET, alpha: 0.6 };
+      if (t.structure === 'compost_yard') return { hex: GREEN, alpha: 0.58 };
       const w = num(t.wasteLoad);
       if (w < 10) return null;
       if (w >= 60) return { hex: RED, alpha: 0.68 };

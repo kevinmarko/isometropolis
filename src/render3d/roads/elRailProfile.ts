@@ -26,6 +26,13 @@ export const ARM_STEPS: ReadonlyArray<readonly [number, number]> = [
   [0, 1],
   [-1, 0],
 ];
+/** Diagonal corner steps matching `diagEdges` bitmask (`NE=1, SE=2, SW=4, NW=8`). */
+export const DIAG_STEPS: ReadonlyArray<{ dx: number; dy: number; bit: 1 | 2 | 4 | 8; opp: 1 | 2 | 4 | 8 }> = [
+  { dx: 1, dy: -1, bit: 1, opp: 4 },
+  { dx: 1, dy: 1, bit: 2, opp: 8 },
+  { dx: -1, dy: 1, bit: 4, opp: 1 },
+  { dx: -1, dy: -1, bit: 8, opp: 2 },
+];
 /** `rampConnectDir` of a ramp that goes downhill towards each arm. */
 const ARM_RAMP_DIR = [0, 2, 4, 6] as const;
 
@@ -33,12 +40,86 @@ function isLevelDeck(t: Tile | undefined): boolean {
   return Boolean(t && t.elevatedDeck?.kind === 'el_rail' && !t.elevatedDeck.isRamp && !t.isTunnel && !t.tunnelTube);
 }
 
+/**
+ * Active 8-connected diagonal viaduct connections (`NE=1, SE=2, SW=4, NW=8`) from `t.elevatedDeck.diagEdges`
+ * or shared corner endpoints in `t.elevatedDeck.curveGeom`. Returns 0 on straight/orthogonal viaducts.
+ */
+export function elRailDiagMask(tiles: Tile[][], tx: number, ty: number): number {
+  const self = tiles[ty]?.[tx];
+  if (!self || self.elevatedDeck?.kind !== 'el_rail' || self.isTunnel || self.tunnelTube) return 0;
+  const selfDeck = self.elevatedDeck;
+  const selfDiag = selfDeck.diagEdges ?? 0;
+  const selfCg = selfDeck.curveGeom;
+  let mask = 0;
+  for (const { dx, dy, bit, opp } of DIAG_STEPS) {
+    const nt = tiles[ty + dy]?.[tx + dx];
+    if (!nt || nt.elevatedDeck?.kind !== 'el_rail' || nt.isTunnel || nt.tunnelTube) continue;
+    const ntDeck = nt.elevatedDeck;
+    if ((selfDiag & bit) !== 0 || ((ntDeck.diagEdges ?? 0) & opp) !== 0) {
+      mask |= bit;
+      continue;
+    }
+    if (selfCg) {
+      const wx = tx + (dx > 0 ? 1 : 0);
+      const wz = ty + (dy > 0 ? 1 : 0);
+      const selfTouchesCorner =
+        Math.hypot(tx + selfCg.inPt[0] - wx, ty + selfCg.inPt[1] - wz) < 0.2 ||
+        Math.hypot(tx + selfCg.outPt[0] - wx, ty + selfCg.outPt[1] - wz) < 0.2;
+      if (selfTouchesCorner) {
+        const ntCg = ntDeck.curveGeom;
+        if (
+          !ntCg ||
+          Math.hypot(tx + dx + ntCg.inPt[0] - wx, ty + dy + ntCg.inPt[1] - wz) < 0.2 ||
+          Math.hypot(tx + dx + ntCg.outPt[0] - wx, ty + dy + ntCg.outPt[1] - wz) < 0.2
+        ) {
+          mask |= bit;
+        }
+      }
+    }
+  }
+  return mask;
+}
+
+function pointTouchesSide(pt: readonly [number, number], k: number): boolean {
+  if (k === 0) return pt[1] <= 0.12;
+  if (k === 1) return pt[0] >= 0.88;
+  if (k === 2) return pt[1] >= 0.88;
+  return pt[0] <= 0.12;
+}
+
 /** The deck tile at (tx, ty) has viaduct (level deck, or a ramp falling away from it) on side `k`. */
 function hasDeckBeside(tiles: Tile[][], tx: number, ty: number, k: number): boolean {
   const [dx, dy] = ARM_STEPS[k];
-  const n = tiles[ty + dy]?.[tx + dx];
+  const nx = tx + dx;
+  const ny = ty + dy;
+  const n = tiles[ny]?.[nx];
+  if (!n) return false;
+  const selfCg = tiles[ty]?.[tx]?.elevatedDeck?.curveGeom;
+  const nCg = n.elevatedDeck?.curveGeom;
+  if (selfCg && nCg) {
+    const sPts = [selfCg.inPt, selfCg.outPt];
+    const nPts = [nCg.inPt, nCg.outPt];
+    let shared = false;
+    for (const sp of sPts) {
+      for (const np of nPts) {
+        if (Math.hypot(tx + sp[0] - (nx + np[0]), ty + sp[1] - (ny + np[1])) < 0.25) {
+          shared = true;
+          break;
+        }
+      }
+      if (shared) break;
+    }
+    if (!shared) return false;
+  } else if (selfCg && (n.elevatedDeck?.diagEdges ?? 0) !== 0) {
+    const touchesK =
+      pointTouchesSide(selfCg.inPt, k) ||
+      pointTouchesSide(selfCg.outPt, k) ||
+      Math.hypot(selfCg.inPt[0] - 0.5, selfCg.inPt[1] - 0.5) < 0.15 ||
+      Math.hypot(selfCg.outPt[0] - 0.5, selfCg.outPt[1] - 0.5) < 0.15;
+    if (!touchesK) return false;
+  }
   if (isLevelDeck(n)) return true;
-  return Boolean(n?.elevatedDeck?.kind === 'el_rail' && n.elevatedDeck.isRamp && n.elevatedDeck.rampConnectDir === ARM_RAMP_DIR[k]);
+  return Boolean(n.elevatedDeck?.kind === 'el_rail' && n.elevatedDeck.isRamp && n.elevatedDeck.rampConnectDir === ARM_RAMP_DIR[k]);
 }
 
 /**
@@ -48,11 +129,13 @@ function hasDeckBeside(tiles: Tile[][], tx: number, ty: number, k: number): bool
  */
 export function elRailArms(tiles: Tile[][], tx: number, ty: number): [boolean, boolean, boolean, boolean] {
   const raw = [0, 1, 2, 3].map((k) => hasDeckBeside(tiles, tx, ty, k));
+  const selfDiag = elRailDiagMask(tiles, tx, ty);
   const arms = raw.map((on, k) => {
     if (!on) return false;
     const nx = tx + ARM_STEPS[k][0];
     const ny = ty + ARM_STEPS[k][1];
     if (!isLevelDeck(tiles[ny]?.[nx])) return true;
+    if (selfDiag !== 0 || elRailDiagMask(tiles, nx, ny) !== 0) return true;
     if (raw[(k + 2) % 4] || hasDeckBeside(tiles, nx, ny, k)) return true;
     return ![(k + 1) % 4, (k + 3) % 4].some((s) => raw[s] && hasDeckBeside(tiles, nx, ny, s));
   });
@@ -69,26 +152,101 @@ function ownDeckY(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: numbe
 /** Deck height at the centre of the level viaduct tile (tx, ty). */
 export function elRailNodeY(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): number {
   let best = ownDeckY(mesh, tiles, tx, ty);
-  let frontier: Array<[number, number]> = [[tx, ty]];
+  let frontier: Array<[number, number, number]> = [[tx, ty, 0]];
   const seen = new Set<number>([ty * MAP_SIZE + tx]);
   for (let d = 1; d <= EL_RAIL_PROFILE_RADIUS && frontier.length > 0; d++) {
-    const next: Array<[number, number]> = [];
-    for (const [x, y] of frontier) {
+    const next: Array<[number, number, number]> = [];
+    for (const [x, y, dist] of frontier) {
       const arms = elRailArms(tiles, x, y);
       for (let k = 0; k < 4; k++) {
         if (!arms[k]) continue;
         const nx = x + ARM_STEPS[k][0];
         const ny = y + ARM_STEPS[k][1];
         const key = ny * MAP_SIZE + nx;
-        if (seen.has(key) || !isLevelDeck(tiles[ny]?.[nx])) continue;
+        const nd = dist + 1;
+        if (seen.has(key) || nd > EL_RAIL_PROFILE_RADIUS + 0.5 || !isLevelDeck(tiles[ny]?.[nx])) continue;
         seen.add(key);
-        next.push([nx, ny]);
-        best = Math.max(best, ownDeckY(mesh, tiles, nx, ny) - EL_RAIL_MAX_GRADE * d);
+        next.push([nx, ny, nd]);
+        best = Math.max(best, ownDeckY(mesh, tiles, nx, ny) - EL_RAIL_MAX_GRADE * nd);
+      }
+      const dMask = elRailDiagMask(tiles, x, y);
+      if (dMask !== 0) {
+        for (const { dx, dy, bit } of DIAG_STEPS) {
+          if ((dMask & bit) === 0) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          const key = ny * MAP_SIZE + nx;
+          const nd = dist + Math.SQRT2;
+          if (seen.has(key) || nd > EL_RAIL_PROFILE_RADIUS + 0.5 || !isLevelDeck(tiles[ny]?.[nx])) continue;
+          seen.add(key);
+          next.push([nx, ny, nd]);
+          best = Math.max(best, ownDeckY(mesh, tiles, nx, ny) - EL_RAIL_MAX_GRADE * nd);
+        }
       }
     }
     frontier = next;
   }
   return best;
+}
+
+/**
+ * Symmetric seam height at world point `(wx, wz)` on or near a boundary/corner of viaduct tile `(tx, ty)`,
+ * averaging `elRailNodeY` across the sharing level-deck tiles so adjacent curved/diagonal tiles join seamlessly.
+ */
+export function elRailSeamYAtWorld(
+  mesh: TerrainMeshCache,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  ownNode: number,
+  wx: number,
+  wz: number
+): number {
+  const rx = Math.round(wx);
+  const rz = Math.round(wz);
+  const nearX = Math.abs(wx - rx) <= 0.12;
+  const nearZ = Math.abs(wz - rz) <= 0.12;
+  if (nearX && nearZ) {
+    let sum = 0;
+    let count = 0;
+    for (const [qx, qz] of [
+      [rx - 1, rz - 1],
+      [rx, rz - 1],
+      [rx - 1, rz],
+      [rx, rz],
+    ]) {
+      if (isLevelDeck(tiles[qz]?.[qx])) {
+        sum += qx === tx && qz === ty ? ownNode : elRailNodeY(mesh, tiles, qx, qz);
+        count++;
+      }
+    }
+    return count > 0 ? sum / count : ownNode;
+  }
+  if (nearX) {
+    const uz = Math.floor(wz);
+    let sum = 0;
+    let count = 0;
+    for (const qx of [rx - 1, rx]) {
+      if (isLevelDeck(tiles[uz]?.[qx])) {
+        sum += qx === tx && uz === ty ? ownNode : elRailNodeY(mesh, tiles, qx, uz);
+        count++;
+      }
+    }
+    return count > 0 ? sum / count : ownNode;
+  }
+  if (nearZ) {
+    const ux = Math.floor(wx);
+    let sum = 0;
+    let count = 0;
+    for (const qz of [rz - 1, rz]) {
+      if (isLevelDeck(tiles[qz]?.[ux])) {
+        sum += ux === tx && qz === ty ? ownNode : elRailNodeY(mesh, tiles, ux, qz);
+        count++;
+      }
+    }
+    return count > 0 ? sum / count : ownNode;
+  }
+  return ownNode;
 }
 
 /** Everything about one level deck tile's profile, computed once per tile. */
@@ -151,6 +309,42 @@ export function elRailBranchY(p: ElRailTileProfile, k: number, s: number): numbe
 export function elRailDeckHeightAt(mesh: TerrainMeshCache, tiles: Tile[][], x: number, z: number): number {
   const tx = Math.floor(x);
   const ty = Math.floor(z);
+  const t = tiles[ty]?.[tx];
+  const cg = t?.elevatedDeck?.kind === 'el_rail' ? t.elevatedDeck.curveGeom : undefined;
+  if (cg) {
+    const node = elRailNodeY(mesh, tiles, tx, ty);
+    const y0 = elRailSeamYAtWorld(mesh, tiles, tx, ty, node, tx + cg.inPt[0], ty + cg.inPt[1]);
+    const y2 = elRailSeamYAtWorld(mesh, tiles, tx, ty, node, tx + cg.outPt[0], ty + cg.outPt[1]);
+    const dx = cg.outPt[0] - cg.inPt[0];
+    const dz = cg.outPt[1] - cg.inPt[1];
+    const len2 = dx * dx + dz * dz;
+    const u =
+      len2 > 1e-6 ? Math.max(0, Math.min(1, ((x - tx - cg.inPt[0]) * dx + (z - ty - cg.inPt[1]) * dz) / len2)) : 0.5;
+    const mu = 1 - u;
+    return mu * mu * y0 + 2 * mu * u * node + u * u * y2;
+  }
+  const dMask = elRailDiagMask(tiles, tx, ty);
+  if (dMask !== 0) {
+    const node = elRailNodeY(mesh, tiles, tx, ty);
+    const endpoints: Array<[number, number]> = [];
+    for (const { dx, dy, bit } of DIAG_STEPS) {
+      if (dMask & bit) endpoints.push([dx > 0 ? 1 : 0, dy > 0 ? 1 : 0]);
+    }
+    const orthoArms = elRailArms(tiles, tx, ty);
+    for (let k = 0; k < 4; k++) {
+      if (orthoArms[k]) endpoints.push([0.5 + ARM_STEPS[k][0] * 0.5, 0.5 + ARM_STEPS[k][1] * 0.5]);
+    }
+    const pA: [number, number] = endpoints[0] ?? [0, 0];
+    const pB: [number, number] = endpoints[1] ?? [0.5, 0.5];
+    const y0 = elRailSeamYAtWorld(mesh, tiles, tx, ty, node, tx + pA[0], ty + pA[1]);
+    const y2 = elRailSeamYAtWorld(mesh, tiles, tx, ty, node, tx + pB[0], ty + pB[1]);
+    const dx = pB[0] - pA[0];
+    const dz = pB[1] - pA[1];
+    const len2 = dx * dx + dz * dz;
+    const u = len2 > 1e-6 ? Math.max(0, Math.min(1, ((x - tx - pA[0]) * dx + (z - ty - pA[1]) * dz) / len2)) : 0.5;
+    const mu = 1 - u;
+    return mu * mu * y0 + 2 * mu * u * node + u * u * y2;
+  }
   const p = elRailTileProfile(mesh, tiles, tx, ty);
   const fx = x - tx;
   const fz = z - ty;

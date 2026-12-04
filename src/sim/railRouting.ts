@@ -13,6 +13,7 @@
 import type { Coord, Tile } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
 import { isPlayerElRail } from './elRailRamps.ts';
+import { resolveBuildingFootprint, resolveStationElevationMode } from './stationAlignment.ts';
 
 export const RAIL_GROUND = 0;
 export const RAIL_DECK = 1;
@@ -29,6 +30,11 @@ function isRailStop(t: Tile): boolean {
   return s === 'train_station' || s === 'grand_central' || s === 'freight_depot' || s === 'cargo_seaport' || s === 'transit_portal';
 }
 
+function isElevatedCapableStop(t: Tile): boolean {
+  const s = t.structure;
+  return s === 'train_station' || s === 'grand_central' || s === 'freight_depot' || s === 'transit_portal';
+}
+
 function isRamp(t: Tile): boolean {
   return t.elevatedDeck?.kind === 'el_rail' && Boolean(t.elevatedDeck.isRamp);
 }
@@ -42,9 +48,16 @@ function hasGroundTrack(t: Tile): boolean {
 }
 
 /** The kind of the node at `level` on `t`, or null when the tile has nothing at that level. */
-function nodeKind(t: Tile, level: RailLevel): NodeKind | null {
-  // Stops and ramps are one node, kept on the ground slot.
-  if (isRailStop(t)) return level === RAIL_GROUND ? 'link' : null;
+function nodeKind(t: Tile, level: RailLevel, tiles?: Tile[][]): NodeKind | null {
+  if (isRailStop(t)) {
+    if (tiles && isElevatedCapableStop(t)) {
+      const fp = resolveBuildingFootprint(tiles, t);
+      const mode = fp ? resolveStationElevationMode(tiles, fp.ox, fp.oy, fp.w, fp.h) : 'ground';
+      if (mode === 'elevated') return level === RAIL_DECK ? 'link' : null;
+      if (mode === 'dual') return 'link';
+    }
+    return level === RAIL_GROUND ? 'link' : null;
+  }
   if (isRamp(t)) return level === RAIL_GROUND ? 'ramp' : null;
   const deck = hasDeck(t);
   if (level === RAIL_DECK) return deck ? 'deck' : null;
@@ -141,8 +154,14 @@ function canStep(tiles: Tile[][], a: Tile, ka: NodeKind, b: Tile, kb: NodeKind):
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   if (dx !== 0 && dy !== 0) {
-    // Diagonal corridors are laid on the ground only.
-    if (ka === 'deck' || kb === 'deck' || (ka === 'ramp' && kb === 'ramp')) return false;
+    if (ka === 'ramp' && kb === 'ramp') return false;
+    if (ka === 'deck' || kb === 'deck') {
+      if ((ka !== 'deck' && ka !== 'link') || (kb !== 'deck' && kb !== 'link')) return false;
+      return (
+        ((a.elevatedDeck?.diagEdges ?? 0) & diagBit(dx, dy)) !== 0 ||
+        ((b.elevatedDeck?.diagEdges ?? 0) & diagBit(-dx, -dy)) !== 0
+      );
+    }
     if (ka === 'ramp' && !leavesDownhill(a, dx, dy)) return false;
     if (kb === 'ramp' && !leavesDownhill(b, -dx, -dy)) return false;
     return ((a.diagEdges ?? 0) & diagBit(dx, dy)) !== 0 || ((b.diagEdges ?? 0) & diagBit(-dx, -dy)) !== 0;
@@ -158,14 +177,14 @@ function canStep(tiles: Tile[][], a: Tile, ka: NodeKind, b: Tile, kb: NodeKind):
  * level asked for.
  */
 export function canRailStep(tiles: Tile[][], a: Tile, aLevel: RailLevel, b: Tile, bLevel: RailLevel): boolean {
-  const ka = nodeKind(a, aLevel);
-  const kb = nodeKind(b, bLevel);
+  const ka = nodeKind(a, aLevel, tiles);
+  const kb = nodeKind(b, bLevel, tiles);
   return ka !== null && kb !== null && canStep(tiles, a, ka, b, kb);
 }
 
 /** Whether `t` has a node at `level` (see `canRailStep`). */
-export function hasRailLevel(t: Tile, level: RailLevel): boolean {
-  return nodeKind(t, level) !== null;
+export function hasRailLevel(t: Tile, level: RailLevel, tiles?: Tile[][]): boolean {
+  return nodeKind(t, level, tiles) !== null;
 }
 
 /**
@@ -187,7 +206,7 @@ export function railPathLevels(tiles: Tile[][], path: readonly Coord[], prefer: 
       }
     }
     if (here[0] === undefined && here[1] === undefined) {
-      for (const l of order) if (!t || hasRailLevel(t, l)) here[l] = -1;
+      for (const l of order) if (!t || hasRailLevel(t, l, tiles)) here[l] = -1;
     }
     from.push(here);
   }
@@ -239,7 +258,7 @@ function walk(
   }
   let tail = 0;
   const seed = (level: RailLevel): void => {
-    if (nodeKind(startTile, level) === null) return;
+    if (nodeKind(startTile, level, tiles) === null) return;
     const node = (start.y * MAP_SIZE + start.x) * 2 + level;
     VISITED[node] = stamp;
     PARENT[node] = -1;
@@ -263,7 +282,7 @@ function walk(
     const cx = idx % MAP_SIZE;
     const cy = (idx / MAP_SIZE) | 0;
     const ct = tiles[cy][cx];
-    const ck = nodeKind(ct, (cur & 1) as RailLevel)!;
+    const ck = nodeKind(ct, (cur & 1) as RailLevel, tiles)!;
     for (let d = 0; d < 8; d++) {
       const nx = cx + DX[d];
       const ny = cy + DY[d];
@@ -271,8 +290,8 @@ function walk(
       const nt = tiles[ny]?.[nx];
       if (!nt) continue;
       if (goal && dist + 1 + Math.max(Math.abs(nx - goal.x), Math.abs(ny - goal.y)) > maxSteps) continue;
-      // Away from viaducts (almost every step) there is one level and the only rule is the diagonal corridor.
-      const flat = ct.elevatedDeck === undefined && nt.elevatedDeck === undefined;
+      // Away from viaducts and elevated stops (almost every step) there is one level and the only rule is the diagonal corridor.
+      const flat = ct.elevatedDeck === undefined && nt.elevatedDeck === undefined && !isRailStop(ct) && !isRailStop(nt);
       if (flat && d >= 4 && ((ct.diagEdges ?? 0) & diagBit(DX[d], DY[d])) === 0 && ((nt.diagEdges ?? 0) & diagBit(-DX[d], -DY[d])) === 0) {
         continue;
       }
@@ -281,7 +300,7 @@ function walk(
         const node = base + level;
         if (VISITED[node] === stamp) continue;
         if (!flat) {
-          const nk = nodeKind(nt, level as RailLevel);
+          const nk = nodeKind(nt, level as RailLevel, tiles);
           if (nk === null || !canStep(tiles, ct, ck, nt, nk)) continue;
         }
         if (!opts.passable(nx, ny)) break;

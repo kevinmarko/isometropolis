@@ -1572,7 +1572,7 @@ function buildApartment(lot: Lot): void {
 
   const arch = r(26);
   const seed = lot.tx * 101 + lot.ty;
-  const preservePinnedDeco = lot.theme === 'brick_art_deco' && lot.level >= 3;
+  const preservePinnedDeco = lot.theme === 'brick_art_deco' && lot.level === 3;
   const allowNewCrown = !preservePinnedDeco && (lot.level >= 3 || floors >= 4);
   const corner = boarded || preservePinnedDeco ? -1 : cornerSide(lot);
   const aptCtx = { era: lot.era, style, use: 'residential' as const, legacyClutter: preservePinnedDeco };
@@ -2819,7 +2819,7 @@ function buildOfficeTower(lot: Lot): void {
   }
   const seed = lot.tx * 73 + lot.ty;
   const awCol = pick(P.awnings, r(5));
-  const preservePinnedDeco = lot.theme === 'brick_art_deco' && lot.level >= 3;
+  const preservePinnedDeco = lot.theme === 'brick_art_deco' && lot.level === 3;
   const allowNewCrown = !preservePinnedDeco && (lot.level >= 3 || totalFl >= 7);
   const offCtx = { era: lot.era, style, use: 'office' as const, legacyClutter: preservePinnedDeco };
 

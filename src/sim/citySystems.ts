@@ -26,6 +26,10 @@ import {
   isMultiTile,
   isMultiTilePrimary,
   getStructureServiceRadius,
+  lotAreaRatio,
+  lotCapacityMult,
+  lotRadiusMult,
+  withinFootprintRadius,
   CONGESTED_TRAFFIC_LOAD,
   PARK_STYLE_DEFS,
 } from './constants.ts';
@@ -137,6 +141,13 @@ export const ORDINANCE_DEFS: Record<CityOrdinanceId, OrdinanceDef> = {
     perPopUpkeep: 0.02,
     summary: 'Boosts baseline citizen Health (+10), curbs plague spread, and supports city growth.',
   },
+  zero_waste: {
+    id: 'zero_waste',
+    label: '♻️ Zero-Waste & Composting Mandate',
+    baseUpkeep: 4,
+    perPopUpkeep: 0.045,
+    summary: 'Cuts trash generation by 25%, doubles natural landfill biodegradation, and pleases Ecologists.',
+  },
 };
 
 export function createDefaultOrdinances(): Record<CityOrdinanceId, boolean> {
@@ -145,6 +156,7 @@ export function createDefaultOrdinances(): Record<CityOrdinanceId, boolean> {
     clean_air: false,
     night_markets: false,
     free_clinics: false,
+    zero_waste: false,
   };
 }
 
@@ -350,6 +362,44 @@ function hasDiagCorridor(ct: Tile, nt: Tile, d: number): boolean {
   );
 }
 
+function isSubwayLayerNode(t: Tile): boolean {
+  return Boolean(
+    t.subwayTunnel ||
+      hasSubwayStation(t) ||
+      t.structure === 'transit_portal' ||
+      t.tunnelTube?.kind === 'rail'
+  );
+}
+
+/**
+ * Diagonal 8-connected corridor test for underground subway routing:
+ * uses `subwayDiagEdges` between subway/station/portal tiles without leaking surface road `diagEdges`
+ * into underground bores (or vice versa).
+ */
+export function hasSubwayDiagCorridor(ct: Tile, nt: Tile, d: number): boolean {
+  if (d < 4) return true;
+  if (isSubwayLayerNode(ct) && isSubwayLayerNode(nt)) {
+    return (
+      ((ct.subwayDiagEdges ?? 0) & DIAG_EDGE_BITS[d]) !== 0 ||
+      ((nt.subwayDiagEdges ?? 0) & DIAG_OPP_BITS[d]) !== 0
+    );
+  }
+  if (
+    !ct.subwayTunnel &&
+    !nt.subwayTunnel &&
+    (ct.structure === 'transit_portal' || isRailTile(ct)) &&
+    (nt.structure === 'transit_portal' || isRailTile(nt))
+  ) {
+    return hasDiagCorridor(ct, nt, d);
+  }
+  return false;
+}
+
+export interface ShortestGridPathOptions {
+  mode?: 'surface' | 'subway';
+  allowDiag?: (ct: Tile, nt: Tile, d: number) => boolean;
+}
+
 let lastEvaluatedTiles: Tile[][] | null = null;
 const lastWearTickByGrid = new WeakMap<Tile[][], number>();
 
@@ -432,6 +482,7 @@ function transitLinesSignature(lines: readonly TransitLine[] | undefined): numbe
     mix((l.to?.x ?? -1) * 997 + (l.to?.y ?? -1));
     mix(l.customEdited ? 1 : 0);
     mix(l.fleetSize ?? 1);
+    mix(l.capacityLevel ?? 1);
     mix(l.overcrowded ? 1 : 0);
     mix(l.stops?.length ?? 0);
     if (l.stops) for (const s of l.stops) mix(s.x * 997 + s.y);
@@ -708,13 +759,15 @@ export function findShortestGridPath(
   goal: Coord,
   passable: (x: number, y: number) => boolean,
   maxSteps = 380,
-  tilesOpt?: Tile[][] | null
+  tilesOpt?: Tile[][] | null,
+  opts?: ShortestGridPathOptions
 ): Coord[] | null {
   if (!inBounds(start.x, start.y) || !inBounds(goal.x, goal.y)) return null;
   if (!passable(start.x, start.y) || !passable(goal.x, goal.y)) return null;
   if (start.x === goal.x && start.y === goal.y) return [{ x: start.x, y: start.y }];
 
   const grid = tilesOpt === undefined ? lastEvaluatedTiles : tilesOpt;
+  const diagFn = opts?.allowDiag ?? (opts?.mode === 'subway' ? hasSubwayDiagCorridor : hasDiagCorridor);
   const startIdx = start.y * MAP_SIZE + start.x;
   const goalIdx = goal.y * MAP_SIZE + goal.x;
 
@@ -740,7 +793,7 @@ export function findShortestGridPath(
         if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
         if (d >= 4) {
           const nt = grid![ny]?.[nx];
-          if (!nt || !hasDiagCorridor(ct!, nt, d)) continue;
+          if (!nt || !diagFn(ct!, nt, d)) continue;
         }
         const nIdx = ny * MAP_SIZE + nx;
         if (visited[nIdx] || !passable(nx, ny)) continue;
@@ -793,7 +846,7 @@ export function findShortestGridPath(
         if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
         if (d >= 4) {
           const nt = grid![ny]?.[nx];
-          if (!nt || !hasDiagCorridor(ct!, nt, d)) continue;
+          if (!nt || !diagFn(ct!, nt, d)) continue;
         }
         const remBound = ct
           ? Math.max(Math.abs(nx - goal.x), Math.abs(ny - goal.y))
@@ -1564,6 +1617,8 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'sewage_plant',
   'landfill',
   'incinerator',
+  'compost_yard',
+  'plasma_gasifier',
 ]);
 
 export function requiresRoadConnection(st: StructureType): boolean {
@@ -1779,8 +1834,14 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'police_station':
     case 'recycling_center':
       return 4;
+    case 'compost_yard':
+      return 3;
+    case 'plasma_gasifier':
+      return 8;
     case 'train_station':
       return 6;
+    case 'grand_central':
+      return 8 + level;
     case 'granary':
     case 'hospital':
     case 'academy':
@@ -1815,6 +1876,8 @@ function goodsOutputOf(st: StructureType, level: number): number {
       return 6 + level;
     case 'lumber_camp':
       return 5 + level;
+    case 'plasma_gasifier':
+      return 6;
     case 'recycling_center':
       return 5;
     case 'farm':
@@ -1880,6 +1943,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'hospital':
     case 'academy':
     case 'amphitheater':
+    case 'plasma_gasifier':
       return 9 + level;
     case 'house':
     case 'farm':
@@ -1889,6 +1953,8 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'school':
     case 'recycling_center':
       return 5 + level;
+    case 'compost_yard':
+      return 4 + level;
     default:
       return 0;
   }
@@ -2320,6 +2386,363 @@ export function propagateRoadConnectedIncremental(
   }
 }
 
+type StampFieldFn = (
+  cx: number,
+  cy: number,
+  radius: number,
+  grid: Float32Array,
+  peak: number,
+  sourceCivId?: number | null
+) => void;
+
+interface EduStationEntry {
+  t: Tile;
+  cx: number;
+  cy: number;
+  civId: number | null;
+  radius: number;
+  peak: number;
+}
+
+function scaleStampRadius(baseR: number, mult: number): number {
+  return Math.max(1, Math.round(baseR * mult));
+}
+
+function stationStampGeom(t: Tile): {
+  cx: number;
+  cy: number;
+  sz: { w: number; h: number };
+  lv: number;
+  rMult: number;
+  pMult: number;
+  svcRadMult: number;
+  svcPeakMult: number;
+} {
+  const sz = getMultiTileSize(t);
+  const cx = Math.min(MAP_SIZE - 1, Math.round(t.x + (sz.w - 1) / 2));
+  const cy = Math.min(MAP_SIZE - 1, Math.round(t.y + (sz.h - 1) / 2));
+  const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
+  const rMult = lotRadiusMult(t.structure, sz.w, sz.h);
+  const pMult = 1 + 0.18 * (Math.sqrt(lotAreaRatio(t.structure, sz.w, sz.h)) - 1);
+  const svcRadMult = rMult * (1 + 0.18 * (lv - 1));
+  const svcPeakMult = pMult * (1 + 0.1 * (lv - 1));
+  return { cx, cy, sz, lv, rMult, pMult, svcRadMult, svcPeakMult };
+}
+
+function addServedStationCoord(set: Set<number>, tiles: Tile[][], c: Coord): void {
+  set.add(c.y * MAP_SIZE + c.x);
+  const orig = tiles[c.y]?.[c.x]?.multiTileOrigin;
+  if (orig) set.add(orig.y * MAP_SIZE + orig.x);
+}
+
+function emitStructureStamps(
+  t: Tile,
+  x: number,
+  y: number,
+  oid: number | null,
+  owner: Civilization | undefined,
+  cleanAirMult: number,
+  totalTicks: number,
+  stampField: StampFieldFn,
+  pollGrid: Float32Array,
+  lvBonusGrid: Float32Array,
+  eduGrid: Float32Array,
+  transitGrid: Float32Array,
+  eduStations: EduStationEntry[]
+): void {
+  const st = t.structure;
+  if (st === 'road' || st === 'bridge') {
+    const rStyle = getEffectiveRoadStyle(t);
+    const sDef = ROAD_STYLE_DEFS[rStyle];
+    if (sDef.pollDelta !== 0) {
+      stampField(x, y, rStyle === 'highway' ? 1 : 2, pollGrid, sDef.pollDelta * cleanAirMult);
+    }
+    if (sDef.lvBonus !== 0) {
+      stampField(x, y, rStyle === 'cobble' || rStyle === 'highway' ? 1 : 2, lvBonusGrid, sDef.lvBonus);
+    }
+    if (rStyle === 'bus_tram') {
+      stampField(x, y, 2, transitGrid, 38, oid);
+    }
+    return;
+  }
+
+  const sg = stationStampGeom(t);
+  const { cx, cy, sz, lv, rMult, pMult, svcRadMult, svcPeakMult } = sg;
+
+  switch (st) {
+    case 'factory':
+      stampField(cx, cy, scaleStampRadius(4, rMult), pollGrid, 62 * cleanAirMult);
+      break;
+    case 'workshop':
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 34 * cleanAirMult);
+      break;
+    case 'mine':
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 26 * cleanAirMult);
+      break;
+    case 'forge':
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 28 * cleanAirMult);
+      break;
+    case 'power_plant':
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 24 * cleanAirMult);
+      break;
+    case 'gas_plant':
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, 10 * cleanAirMult);
+      break;
+    case 'incinerator':
+      stampField(cx, cy, scaleStampRadius(4, rMult), pollGrid, 30 * cleanAirMult);
+      break;
+    case 'plasma_gasifier':
+      stampField(cx, cy, scaleStampRadius(3, svcRadMult), pollGrid, 2 * cleanAirMult);
+      break;
+    case 'compost_yard':
+      stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 4 * svcPeakMult);
+      break;
+    case 'recycling_center':
+      stampField(cx, cy, scaleStampRadius(2, svcRadMult), lvBonusGrid, 4 * svcPeakMult);
+      break;
+    case 'ruins':
+      if (t.falloutUntil !== undefined) {
+        stampField(cx, cy, FALLOUT_RADIUS, pollGrid, falloutPollution(t, totalTicks));
+      }
+      break;
+    case 'landfill': {
+      const nuis = landfillNuisanceScale(t);
+      const areaScale = Math.sqrt(Math.max(1, sz.w * sz.h) / 9);
+      stampField(cx, cy, scaleStampRadius(4, rMult), pollGrid, 16 * nuis * areaScale * cleanAirMult);
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, -20 * nuis * areaScale);
+      break;
+    }
+    case 'sewage_plant':
+      stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 6 * cleanAirMult);
+      break;
+    case 'sewage_outfall':
+      stampField(cx, cy, 3, lvBonusGrid, -12);
+      break;
+    case 'warehouse':
+      stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 14 * cleanAirMult);
+      break;
+    case 'park': {
+      const ps = PARK_STYLE_DEFS[t.parkStyle ?? 'classic'];
+      stampField(cx, cy, scaleStampRadius(ps.radius, rMult), pollGrid, ps.smog * pMult);
+      stampField(cx, cy, scaleStampRadius(ps.radius, rMult), lvBonusGrid, ps.landValue * pMult);
+      break;
+    }
+    case 'quay':
+      stampField(x, y, 3, lvBonusGrid, 22);
+      break;
+    case 'pedestrian_street':
+      stampField(x, y, 2, lvBonusGrid, 14);
+      break;
+    case 'school': {
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      eduStations.push({
+        t,
+        cx,
+        cy,
+        civId: oid,
+        radius: getStructureServiceRadius('school', owner, lv, sz.w, sz.h) ?? 10,
+        peak: 45 * eduMult * svcPeakMult,
+      });
+      stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 12 * svcPeakMult);
+      break;
+    }
+    case 'academy': {
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      eduStations.push({
+        t,
+        cx,
+        cy,
+        civId: oid,
+        radius: getStructureServiceRadius('academy', owner, lv, sz.w, sz.h) ?? 13,
+        peak: 55 * eduMult * svcPeakMult,
+      });
+      stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 19 * svcPeakMult);
+      break;
+    }
+    case 'university': {
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      eduStations.push({
+        t,
+        cx,
+        cy,
+        civId: oid,
+        radius: getStructureServiceRadius('university', owner, lv, sz.w, sz.h) ?? 18,
+        peak: 85 * eduMult * svcPeakMult,
+      });
+      stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 24 * svcPeakMult);
+      break;
+    }
+    case 'office_tower':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 16 * pMult);
+      break;
+    case 'stadium':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 18 * pMult);
+      break;
+    case 'opera_house':
+      stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 28 * pMult);
+      break;
+    case 'botanical_dome':
+      stampField(cx, cy, scaleStampRadius(6, rMult), pollGrid, -45 * pMult);
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 24 * pMult);
+      stampField(cx, cy, scaleStampRadius(10, rMult), eduGrid, 35 * pMult);
+      break;
+    case 'mayors_manor':
+      stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 26 * pMult);
+      break;
+    case 'stock_exchange':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 22 * pMult);
+      break;
+    case 'courthouse':
+      stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 20 * svcPeakMult);
+      break;
+    case 'post_office':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 12 * pMult);
+      break;
+    case 'museum':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 26 * pMult);
+      stampField(cx, cy, scaleStampRadius(8, rMult), eduGrid, 30 * pMult);
+      break;
+    case 'lighthouse':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 12 * pMult);
+      break;
+    case 'cathedral':
+      stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 30 * pMult);
+      break;
+    case 'observation_tower':
+      stampField(cx, cy, scaleStampRadius(7, rMult), lvBonusGrid, 24 * pMult);
+      break;
+    case 'service_plaza':
+      stampField(cx, cy, 2, pollGrid, 8 * cleanAirMult);
+      stampField(cx, cy, 2, lvBonusGrid, 4);
+      break;
+    case 'spaceport':
+      stampField(cx, cy, scaleStampRadius(7, rMult), lvBonusGrid, 20 * pMult);
+      stampField(cx, cy, scaleStampRadius(7, rMult), transitGrid, 72 * pMult, oid);
+      stampField(cx, cy, scaleStampRadius(12, rMult), eduGrid, 45 * pMult);
+      break;
+    case 'shrine':
+    case 'mage_tower':
+    case 'amphitheater':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 19 * pMult);
+      break;
+    case 'wonder':
+      stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 34 * pMult);
+      break;
+    case 'solar_colossus':
+      stampField(cx, cy, 5, lvBonusGrid, 38);
+      break;
+    case 'poseidon_harbor':
+      stampField(cx, cy, 6, lvBonusGrid, 36);
+      stampField(cx, cy, 6, transitGrid, 64, oid);
+      break;
+    case 'titan_foundry':
+      stampField(cx, cy, 5, lvBonusGrid, 28);
+      stampField(cx, cy, 3, pollGrid, 18 * cleanAirMult);
+      break;
+    case 'world_tree_sanctum':
+      stampField(cx, cy, 8, pollGrid, -55);
+      stampField(cx, cy, 7, lvBonusGrid, 44);
+      break;
+    case 'hospital':
+      stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 14 * svcPeakMult);
+      break;
+    case 'aqueduct':
+      stampField(x, y, 3, lvBonusGrid, 14);
+      break;
+    case 'parking_garage':
+      stampField(cx, cy, scaleStampRadius(3, svcRadMult), transitGrid, 32 * svcPeakMult, oid);
+      stampField(cx, cy, scaleStampRadius(2, svcRadMult), lvBonusGrid, 4 * svcPeakMult);
+      break;
+    case 'transit_portal':
+      stampField(cx, cy, 4, transitGrid, 60, oid);
+      break;
+    case 'roundabout':
+      stampField(cx, cy, 2, lvBonusGrid, 6);
+      break;
+    case 'house':
+    case 'villa':
+    case 'market':
+    case 'bank':
+    case 'emporium':
+    case 'town_hall':
+      stampField(cx, cy, scaleStampRadius(2, rMult), lvBonusGrid, 8 * pMult);
+      break;
+    default:
+      break;
+  }
+}
+
+function applyCivicCoveragePass(
+  tiles: Tile[][],
+  civById: ReadonlyMap<number, Civilization>,
+  fireStationsByCiv: ReadonlyMap<number, Tile[]>,
+  policeStationsByCiv: ReadonlyMap<number, Tile[]>,
+  recyclingByCiv: ReadonlyMap<number, Tile[]>
+): void {
+  for (const [civId, stations] of fireStationsByCiv) {
+    const civ = civById.get(civId);
+    for (const st of stations) {
+      const sz = getMultiTileSize(st);
+      const rad = getStructureServiceRadius(st.structure, civ, st.level, sz.w, sz.h) ?? 12;
+      const yLo = Math.max(0, st.y - rad);
+      const yHi = Math.min(MAP_SIZE - 1, st.y + sz.h - 1 + rad);
+      const xLo = Math.max(0, st.x - rad);
+      const xHi = Math.min(MAP_SIZE - 1, st.x + sz.w - 1 + rad);
+      for (let ny = yLo; ny <= yHi; ny++) {
+        const nRow = tiles[ny];
+        for (let nx = xLo; nx <= xHi; nx++) {
+          if (!withinFootprintRadius(nx, ny, st.x, st.y, sz.w, sz.h, rad)) continue;
+          const nt = nRow[nx];
+          if (nt.ownerCivId === null || nt.ownerCivId === civId) nt.fireCoverage = true;
+        }
+      }
+    }
+  }
+  for (const [civId, stations] of policeStationsByCiv) {
+    const civ = civById.get(civId);
+    for (const st of stations) {
+      const sz = getMultiTileSize(st);
+      const rad = getStructureServiceRadius(st.structure, civ, st.level, sz.w, sz.h) ?? 12;
+      const yLo = Math.max(0, st.y - rad);
+      const yHi = Math.min(MAP_SIZE - 1, st.y + sz.h - 1 + rad);
+      const xLo = Math.max(0, st.x - rad);
+      const xHi = Math.min(MAP_SIZE - 1, st.x + sz.w - 1 + rad);
+      for (let ny = yLo; ny <= yHi; ny++) {
+        const nRow = tiles[ny];
+        for (let nx = xLo; nx <= xHi; nx++) {
+          if (!withinFootprintRadius(nx, ny, st.x, st.y, sz.w, sz.h, rad)) continue;
+          const nt = nRow[nx];
+          if (nt.ownerCivId === null || nt.ownerCivId === civId) nt.safetyCoverage = true;
+        }
+      }
+    }
+  }
+  for (const [civId, centers] of recyclingByCiv) {
+    const utilMult = getDepartmentBudgetMult(civById.get(civId), 'utilities');
+    for (const st of centers) {
+      const sz = getMultiTileSize(st);
+      const lvMult = 1 + 0.12 * (Math.max(1, Math.min(4, st.level || 1)) - 1);
+      const rad = Math.round(wasteCollectionRadius(st, utilMult) * lvMult);
+      const recycles = st.structure === 'recycling_center';
+      const yLo = Math.max(0, st.y - rad);
+      const yHi = Math.min(MAP_SIZE - 1, st.y + sz.h - 1 + rad);
+      const xLo = Math.max(0, st.x - rad);
+      const xHi = Math.min(MAP_SIZE - 1, st.x + sz.w - 1 + rad);
+      for (let ny = yLo; ny <= yHi; ny++) {
+        const nRow = tiles[ny];
+        for (let nx = xLo; nx <= xHi; nx++) {
+          if (!withinFootprintRadius(nx, ny, st.x, st.y, sz.w, sz.h, rad)) continue;
+          const nt = nRow[nx];
+          if (nt.ownerCivId === null || nt.ownerCivId === civId) {
+            nt.sanitationCoverage = true;
+            if (recycles) nt.recycleCoverage = true;
+          }
+        }
+      }
+    }
+  }
+}
+
 /**
  * Evaluates spatial fields (road connectivity, Aqueduct water mains, Power Works conduction,
  * industrial pollution, Civic Parks, Land Value, traffic, shortages) and aggregates per-civ metrics.
@@ -2397,7 +2820,7 @@ export function evaluateCitySystems(
     waterSeedRad[waterSeedLen] = radMax;
     waterSeedLen++;
   };
-  const transitRoadQueue: { x: number; y: number; dist: number; civId: number }[] = [];
+  const transitRoadQueue: { x: number; y: number; dist: number; maxDist: number; civId: number }[] = [];
   const metroStationsByCiv = new Map<number, Tile[]>();
   const trainStationsByCiv = new Map<number, Tile[]>();
   const transitDepotsByCiv = new Map<number, Tile[]>();
@@ -2407,7 +2830,7 @@ export function evaluateCitySystems(
   const recyclingByCiv = new Map<number, Tile[]>();
   // Service capacity (serviceCapacity.ts): hospitals, deferred school-family stamps, and each civ's housing.
   const hospitalsByCiv = new Map<number, Tile[]>();
-  const eduStations: Array<{ t: Tile; civId: number | null; radius: number; peak: number }> = [];
+  const eduStations: EduStationEntry[] = [];
   const housingByCiv = new Map<number, HousingEntry[]>();
   const substationsByCiv = new Map<number, Tile[]>();
   const freightDepotsByCiv = new Map<number, Tile[]>();
@@ -2723,8 +3146,14 @@ export function evaluateCitySystems(
       }
 
       if (st === 'transit_depot' && oid !== null) {
+        const dOrig = t.multiTileOrigin ? tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t : t;
+        const dSz = getMultiTileSize(dOrig);
+        const maxDist = Math.max(
+          16,
+          Math.round(16 * lotRadiusMult('transit_depot', dSz.w, dSz.h) * (1 + 0.18 * ((dOrig.level || 1) - 1)))
+        );
         transitRoadDist[idx] = 0;
-        transitRoadQueue.push({ x, y, dist: 0, civId: oid });
+        transitRoadQueue.push({ x, y, dist: 0, maxDist, civId: oid });
       }
 
       if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
@@ -2749,8 +3178,11 @@ export function evaluateCitySystems(
               ? !isFerryTerminalBlockaded(tiles, t)
               : !t.blockaded;
           if (st === 'ferry_terminal') {
-            if (ferryOk) stampField(x, y, 5, transitGrid, 82, oid);
-            stampField(x, y, 4, lvBonusGrid, 14);
+            const sg = stationStampGeom(t);
+            if (ferryOk) {
+              stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 82 * sg.svcPeakMult, oid);
+            }
+            stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 14 * sg.svcPeakMult);
           }
           if (ferryOk) {
             const arr = ferryTerminalsByCiv.get(oid) ?? [];
@@ -2758,15 +3190,17 @@ export function evaluateCitySystems(
             ferryTerminalsByCiv.set(oid, arr);
           }
         } else if (st === 'cargo_seaport') {
-          stampField(x, y, 3, pollGrid, 14 * cleanAirMult);
-          stampField(x, y, 4, transitGrid, 45, oid);
-          stampField(x, y, 3, lvBonusGrid, 8);
+          const sg = stationStampGeom(t);
+          stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.rMult), pollGrid, 14 * cleanAirMult);
+          stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), transitGrid, 45 * sg.svcPeakMult, oid);
+          stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.svcRadMult), lvBonusGrid, 8 * sg.svcPeakMult);
           const arr = seaportsByCiv.get(oid) ?? [];
           arr.push(t);
           seaportsByCiv.set(oid, arr);
         } else if (st === 'freight_depot') {
-          stampField(x, y, 3, pollGrid, 10 * cleanAirMult);
-          stampField(x, y, 4, transitGrid, 40, oid);
+          const sg = stationStampGeom(t);
+          stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.rMult), pollGrid, 10 * cleanAirMult);
+          stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), transitGrid, 40 * sg.svcPeakMult, oid);
           const arr = freightDepotsByCiv.get(oid) ?? [];
           arr.push(t);
           freightDepotsByCiv.set(oid, arr);
@@ -2786,200 +3220,29 @@ export function evaluateCitySystems(
           const arr = hospitalsByCiv.get(oid) ?? [];
           arr.push(t);
           hospitalsByCiv.set(oid, arr);
-        } else if (isWasteSiteType(st)) {
+        } else if (isWasteSiteType(st) || st === 'compost_yard' || st === 'plasma_gasifier') {
           const arr = recyclingByCiv.get(oid) ?? [];
           arr.push(t);
           recyclingByCiv.set(oid, arr);
         }
       }
 
-      // Pollution emitters, scrubbers, education & land value stamps
-      switch (st) {
-        case 'factory':
-          stampField(x, y, 4, pollGrid, 62 * cleanAirMult);
-          break;
-        case 'workshop':
-          stampField(x, y, 3, pollGrid, 34 * cleanAirMult);
-          break;
-        case 'mine':
-          stampField(x, y, 3, pollGrid, 26 * cleanAirMult);
-          break;
-        case 'forge':
-          stampField(x, y, 3, pollGrid, 28 * cleanAirMult);
-          break;
-        case 'power_plant':
-          stampField(x, y, 3, pollGrid, 24 * cleanAirMult);
-          break;
-        // Utilities overhaul (docs/features/utilities-overhaul.md): starting values, tuned by workstreams A-C.
-        case 'gas_plant':
-          stampField(x, y, 3, pollGrid, 10 * cleanAirMult);
-          break;
-        case 'incinerator':
-          stampField(x, y, 4, pollGrid, 30 * cleanAirMult);
-          break;
-        case 'ruins':
-          // Nuclear meltdown fallout (power.ts): fades over FALLOUT_TICKS; ordinary ruins have no falloutUntil.
-          if (t.falloutUntil !== undefined) stampField(x, y, FALLOUT_RADIUS, pollGrid, falloutPollution(t, ctx.totalTicks));
-          break;
-        case 'landfill': {
-          // Grows with the fill (waste.ts landfillNuisanceScale): 8 smog / -10 LV when new, 20 / -25 when full.
-          const nuis = landfillNuisanceScale(t);
-          stampField(x, y, 4, pollGrid, 16 * nuis * cleanAirMult);
-          stampField(x, y, 5, lvBonusGrid, -20 * nuis);
-          break;
-        }
-        case 'sewage_plant':
-          stampField(x, y, 2, pollGrid, 6 * cleanAirMult);
-          break;
-        case 'sewage_outfall':
-          stampField(x, y, 3, lvBonusGrid, -12);
-          break;
-        case 'warehouse':
-          stampField(x, y, 2, pollGrid, 14 * cleanAirMult);
-          break;
-        case 'park': {
-          // Per-style trade-off (PARK_STYLE_DEFS); classic = the original -34 smog / +28 land value, radius 3
-          const ps = PARK_STYLE_DEFS[t.parkStyle ?? 'classic'];
-          stampField(x, y, ps.radius, pollGrid, ps.smog);
-          stampField(x, y, ps.radius, lvBonusGrid, ps.landValue);
-          break;
-        }
-        case 'quay':
-          stampField(x, y, 3, lvBonusGrid, 22);
-          break;
-        case 'pedestrian_street':
-          stampField(x, y, 2, lvBonusGrid, 14);
-          break;
-        case 'school': {
-          const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
-          eduStations.push({ t, civId: t.ownerCivId, radius: getStructureServiceRadius('school', owner, t.level) ?? 10, peak: 45 * eduMult });
-          stampField(x, y, 3, lvBonusGrid, 12);
-          break;
-        }
-        case 'academy': {
-          const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
-          eduStations.push({ t, civId: t.ownerCivId, radius: getStructureServiceRadius('academy', owner, t.level) ?? 13, peak: 55 * eduMult });
-          stampField(x, y, 3, lvBonusGrid, 19);
-          break;
-        }
-        case 'university': {
-          const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
-          eduStations.push({ t, civId: t.ownerCivId, radius: getStructureServiceRadius('university', owner, t.level) ?? 18, peak: 85 * eduMult });
-          stampField(x, y, 4, lvBonusGrid, 24);
-          break;
-        }
-        case 'office_tower':
-          stampField(x, y, 3, lvBonusGrid, 16);
-          break;
-        case 'stadium':
-          stampField(x, y, 5, lvBonusGrid, 18);
-          break;
-        case 'opera_house':
-          stampField(x, y, 6, lvBonusGrid, 28);
-          break;
-        case 'botanical_dome':
-          stampField(x, y, 6, pollGrid, -45);
-          stampField(x, y, 5, lvBonusGrid, 24);
-          stampField(x, y, 10, eduGrid, 35);
-          break;
-        case 'mayors_manor':
-          stampField(x, y, 6, lvBonusGrid, 26);
-          break;
-        case 'stock_exchange':
-          stampField(x, y, 5, lvBonusGrid, 22);
-          break;
-        case 'courthouse':
-          stampField(x, y, 4, lvBonusGrid, 20);
-          break;
-        case 'post_office':
-          stampField(x, y, 3, lvBonusGrid, 12);
-          break;
-        case 'museum':
-          stampField(x, y, 5, lvBonusGrid, 26);
-          stampField(x, y, 8, eduGrid, 30);
-          break;
-        case 'lighthouse':
-          stampField(x, y, 3, lvBonusGrid, 12);
-          break;
-        case 'cathedral':
-          stampField(x, y, 6, lvBonusGrid, 30);
-          break;
-        case 'observation_tower':
-          stampField(x, y, 7, lvBonusGrid, 24);
-          break;
-        case 'service_plaza':
-          // Forecourt fumes, but it is still a commercial node
-          stampField(x, y, 2, pollGrid, 8 * cleanAirMult);
-          stampField(x, y, 2, lvBonusGrid, 4);
-          break;
-        case 'spaceport':
-          stampField(x, y, 7, lvBonusGrid, 20);
-          stampField(x, y, 7, transitGrid, 72, oid);
-          stampField(x, y, 12, eduGrid, 45);
-          break;
-        case 'shrine':
-        case 'mage_tower':
-        case 'amphitheater':
-          stampField(x, y, 3, lvBonusGrid, 19);
-          break;
-        case 'wonder':
-          stampField(x, y, 4, lvBonusGrid, 34);
-          break;
-        case 'solar_colossus':
-          stampField(x, y, 5, lvBonusGrid, 38);
-          break;
-        case 'poseidon_harbor':
-          stampField(x, y, 6, lvBonusGrid, 36);
-          stampField(x, y, 6, transitGrid, 64, oid);
-          break;
-        case 'titan_foundry':
-          stampField(x, y, 5, lvBonusGrid, 28);
-          stampField(x, y, 3, pollGrid, 18 * cleanAirMult);
-          break;
-        case 'world_tree_sanctum':
-          stampField(x, y, 8, pollGrid, -55);
-          stampField(x, y, 7, lvBonusGrid, 44);
-          break;
-        case 'road':
-        case 'bridge': {
-          const rStyle = getEffectiveRoadStyle(t);
-          const sDef = ROAD_STYLE_DEFS[rStyle];
-          if (sDef.pollDelta !== 0) {
-            stampField(x, y, rStyle === 'highway' ? 1 : 2, pollGrid, sDef.pollDelta * cleanAirMult);
-          }
-          if (sDef.lvBonus !== 0) {
-            stampField(x, y, rStyle === 'cobble' || rStyle === 'highway' ? 1 : 2, lvBonusGrid, sDef.lvBonus);
-          }
-          if (rStyle === 'bus_tram') {
-            stampField(x, y, 2, transitGrid, 38, oid);
-          }
-          break;
-        }
-        case 'hospital':
-        case 'aqueduct':
-          stampField(x, y, 3, lvBonusGrid, 14);
-          break;
-        case 'parking_garage':
-          stampField(x, y, 3, transitGrid, 32, oid);
-          stampField(x, y, 2, lvBonusGrid, 4);
-          break;
-        case 'transit_portal':
-          stampField(x, y, 4, transitGrid, 60, oid);
-          break;
-        case 'roundabout':
-          stampField(x, y, 2, lvBonusGrid, 6);
-          break;
-        case 'house':
-        case 'villa':
-        case 'market':
-        case 'bank':
-        case 'emporium':
-        case 'town_hall':
-          stampField(x, y, 2, lvBonusGrid, 8);
-          break;
-        default:
-          break;
-      }
+      // Pollution emitters, scrubbers, education & land value stamps (scaled by footprint & level)
+      emitStructureStamps(
+        t,
+        x,
+        y,
+        oid,
+        owner,
+        cleanAirMult,
+        ctx.totalTicks,
+        stampField,
+        pollGrid,
+        lvBonusGrid,
+        eduGrid,
+        transitGrid,
+        eduStations
+      );
 
       if ((t.wasteLoad ?? 0) >= 65) {
         stampField(x, y, 2, pollGrid, 18);
@@ -3006,13 +3269,15 @@ export function evaluateCitySystems(
   let tunHead = 0;
   while (tunHead < tunnelQueue.length) {
     const cur = tunnelQueue[tunHead++];
-    for (let d = 0; d < 4; d++) {
-      const nx = cur.x + ORTHO_DIRS[d][0];
-      const ny = cur.y + ORTHO_DIRS[d][1];
+    const ct = tiles[cur.y][cur.x];
+    for (let d = 0; d < 8; d++) {
+      const nx = cur.x + DIRS_8_X[d];
+      const ny = cur.y + DIRS_8_Y[d];
       if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
       const nIdx = ny * MAP_SIZE + nx;
       if (connectedTunnel[nIdx]) continue;
       const nt = tiles[ny][nx];
+      if (d >= 4 && !hasSubwayDiagCorridor(ct, nt, d)) continue;
       if (
         !nt.subwayTunnel &&
         !hasSubwayStation(nt) &&
@@ -3180,11 +3445,11 @@ export function evaluateCitySystems(
       blockComponents.push({ tiles: compTiles, ownerCivId: root.ownerCivId });
   }
 
-  // Pass 2A-Transit: Transit Depot bus/tram conduction along streets (range 16)
+  // Pass 2A-Transit: Transit Depot bus/tram conduction along streets (range 16+, scaled by depot footprint & level)
   let tHead = 0;
   while (tHead < transitRoadQueue.length) {
     const cur = transitRoadQueue[tHead++];
-    if (cur.dist >= 16) continue;
+    if (cur.dist >= cur.maxDist) continue;
     const ct = tiles[cur.y][cur.x];
     for (let d = 0; d < 8; d++) {
       const nx = cur.x + DIRS_8_X[d];
@@ -3202,7 +3467,7 @@ export function evaluateCitySystems(
       const avenueMult = getEffectiveRoadStyle(nt) === 'bus_tram' ? 1.52 : nt.level >= 2 ? 1.18 : 1.0;
       const strength = Math.round(Math.max(25, (80 - nextDist * 2.8) * avenueMult));
       stampField(nx, ny, 2, transitGrid, strength, cur.civId);
-      transitRoadQueue.push({ x: nx, y: ny, dist: nextDist, civId: cur.civId });
+      transitRoadQueue.push({ x: nx, y: ny, dist: nextDist, maxDist: cur.maxDist, civId: cur.civId });
     }
   }
 
@@ -3436,44 +3701,8 @@ export function evaluateCitySystems(
     drainPowerRadial();
   }
 
-  // Pass 2D: Civic Service Radii (Fire r=12, Police r=12, Recycling r=14, scaled by Department Budgets; fire and
-  // police also grow with each paid Upgrade level, see getStructureServiceRadius)
-  for (const [civId, stations] of fireStationsByCiv) {
-    const civ = civById.get(civId);
-    for (const st of stations) {
-      // Same helper as the placement ring and the capacity pass: budget-scaled, wider at each paid Upgrade level.
-      const rad = getStructureServiceRadius(st.structure, civ, st.level) ?? 12;
-      const radSq = rad * rad;
-      for (let dy = -rad; dy <= rad; dy++) {
-        const ny = st.y + dy;
-        if (ny < 0 || ny >= MAP_SIZE) continue;
-        for (let dx = -rad; dx <= rad; dx++) {
-          const nx = st.x + dx;
-          if (nx < 0 || nx >= MAP_SIZE || dx * dx + dy * dy > radSq) continue;
-          const nt = tiles[ny][nx];
-          if (nt.ownerCivId === null || nt.ownerCivId === civId) nt.fireCoverage = true;
-        }
-      }
-    }
-  }
-  for (const [civId, stations] of policeStationsByCiv) {
-    const civ = civById.get(civId);
-    for (const st of stations) {
-      // Same helper as the placement ring and the capacity pass: budget-scaled, wider at each paid Upgrade level.
-      const rad = getStructureServiceRadius(st.structure, civ, st.level) ?? 12;
-      const radSq = rad * rad;
-      for (let dy = -rad; dy <= rad; dy++) {
-        const ny = st.y + dy;
-        if (ny < 0 || ny >= MAP_SIZE) continue;
-        for (let dx = -rad; dx <= rad; dx++) {
-          const nx = st.x + dx;
-          if (nx < 0 || nx >= MAP_SIZE || dx * dx + dy * dy > radSq) continue;
-          const nt = tiles[ny][nx];
-          if (nt.ownerCivId === null || nt.ownerCivId === civId) nt.safetyCoverage = true;
-        }
-      }
-    }
-  }
+  // Pass 2D: Civic Service Radii (measured from full multi-tile bounding box, scaled by budget, level & footprint)
+  applyCivicCoveragePass(tiles, civById, fireStationsByCiv, policeStationsByCiv, recyclingByCiv);
   // Service capacity: station loads, tile strengths and health coverage (serviceCapacity.ts). Then the school-family
   // education fields deferred from Pass 1, each scaled by its station's capacity ratio (1 while it keeps up).
   computeServiceCapacity(
@@ -3484,31 +3713,10 @@ export function evaluateCitySystems(
   );
   for (const e of eduStations) {
     const ratio = getStationLoad(ctx, e.t.x, e.t.y)?.ratio ?? 1;
-    stampField(e.t.x, e.t.y, e.radius, eduGrid, e.peak * ratio);
+    stampField(e.cx, e.cy, e.radius, eduGrid, e.peak * ratio);
   }
   // Homes past every school's radius still reach one further away, for a little education (serviceCapacity.ts).
   addFarEducation(ctx, eduGrid);
-  for (const [civId, centers] of recyclingByCiv) {
-    const utilMult = getDepartmentBudgetMult(civById.get(civId), 'utilities');
-    for (const st of centers) {
-      const rad = wasteCollectionRadius(st.structure, utilMult); // per site type (waste.ts)
-      const radSq = rad * rad;
-      const recycles = st.structure === 'recycling_center'; // landfills / incinerators collect but do not cut generation
-      for (let dy = -rad; dy <= rad; dy++) {
-        const ny = st.y + dy;
-        if (ny < 0 || ny >= MAP_SIZE) continue;
-        for (let dx = -rad; dx <= rad; dx++) {
-          const nx = st.x + dx;
-          if (nx < 0 || nx >= MAP_SIZE || dx * dx + dy * dy > radSq) continue;
-          const nt = tiles[ny][nx];
-          if (nt.ownerCivId === null || nt.ownerCivId === civId) {
-            nt.sanitationCoverage = true;
-            if (recycles) nt.recycleCoverage = true;
-          }
-        }
-      }
-    }
-  }
 
   // Pass 2E: Whole-Block Utility Sharing — any tile in a contiguous block touching a road shares roadConnected/watered/powered
   for (const comp of blockComponents) {
@@ -3563,6 +3771,7 @@ export function evaluateCitySystems(
     let anyFire = false;
     let anySafe = false;
     let anySan = false;
+    let anyRecycle = false;
     let maxBuildProgress = t.buildProgress;
     let maxLevel = t.level;
     for (let dy = 0; dy < mh; dy++) {
@@ -3575,6 +3784,7 @@ export function evaluateCitySystems(
         if (cell.fireCoverage) anyFire = true;
         if (cell.safetyCoverage) anySafe = true;
         if (cell.sanitationCoverage) anySan = true;
+        if (cell.recycleCoverage) anyRecycle = true;
         if (cell.buildProgress > maxBuildProgress) maxBuildProgress = cell.buildProgress;
         if (cell.level > maxLevel) maxLevel = cell.level;
         for (let d = 0; d < 4; d++) {
@@ -3601,6 +3811,7 @@ export function evaluateCitySystems(
         cell.fireCoverage = anyFire;
         cell.safetyCoverage = anySafe;
         cell.sanitationCoverage = anySan;
+        cell.recycleCoverage = anyRecycle;
         cell.buildProgress = maxBuildProgress;
         cell.level = maxLevel;
       }
@@ -3644,7 +3855,8 @@ export function evaluateCitySystems(
           );
         },
         260,
-        tiles
+        tiles,
+        { mode: 'subway' }
       );
       if (tunnelPath) return tunnelPath;
       const portalBridgePath = findShortestGridPath(
@@ -3661,7 +3873,8 @@ export function evaluateCitySystems(
           );
         },
         260,
-        tiles
+        tiles,
+        { mode: 'subway' }
       );
       if (portalBridgePath && portalBridgePath.some((p) => tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
         return portalBridgePath;
@@ -3778,9 +3991,15 @@ export function evaluateCitySystems(
     for (const mt of metroStationsByCiv.get(civId) ?? []) hubs.push({ x: mt.x, y: mt.y });
     for (const dk of ferryTerminalsByCiv.get(civId) ?? []) hubs.push({ x: dk.x, y: dk.y });
     // Also scan major commercial/apartment anchors if few stations exist
-    if (hubs.length < 3) {
-      for (let sy = 0; sy < MAP_SIZE && hubs.length < 5; sy += 2) {
-        for (let sx = 0; sx < MAP_SIZE && hubs.length < 5; sx += 2) {
+    const depotEffSum = depots.reduce((acc, dTile) => {
+      const dSz = getMultiTileSize(dTile);
+      return acc + lotCapacityMult('transit_depot', dSz.w, dSz.h) * (1 + 0.35 * ((dTile.level || 1) - 1));
+    }, 0);
+    const maxCivAutoBusLines = Math.min(10, Math.max(2, Math.round(2 * depotEffSum)));
+    const targetHubScan = Math.max(5, maxCivAutoBusLines + 3);
+    if (hubs.length < Math.max(3, maxCivAutoBusLines)) {
+      for (let sy = 0; sy < MAP_SIZE && hubs.length < targetHubScan; sy += 2) {
+        for (let sx = 0; sx < MAP_SIZE && hubs.length < targetHubScan; sx += 2) {
           const cand = tiles[sy][sx];
           if (
             cand.ownerCivId === civId &&
@@ -3793,11 +4012,16 @@ export function evaluateCitySystems(
       }
     }
 
+    let civAutoBusRouted = 0;
     depots.forEach((dTile) => {
+      if (civAutoBusRouted >= maxCivAutoBusLines) return;
+      const dSz = getMultiTileSize(dTile);
+      const dEff = lotCapacityMult('transit_depot', dSz.w, dSz.h) * (1 + 0.35 * ((dTile.level || 1) - 1));
+      const maxForDepot = Math.min(10, Math.max(2, Math.round(2 * dEff)));
       const sortedHubs = hubs
         .filter((h) => Math.hypot(h.x - dTile.x, h.y - dTile.y) >= 3)
         .sort((a, b) => Math.hypot(a.x - dTile.x, a.y - dTile.y) - Math.hypot(b.x - dTile.x, b.y - dTile.y))
-        .slice(0, 6);
+        .slice(0, Math.max(6, maxForDepot + 4));
 
       if (sortedHubs.length === 0 && cap) {
         sortedHubs.push(cap);
@@ -3805,7 +4029,7 @@ export function evaluateCitySystems(
 
       let routedForDepot = 0;
       sortedHubs.forEach((goal) => {
-        if (routedForDepot >= 2) return;
+        if (routedForDepot >= maxForDepot || civAutoBusRouted >= maxCivAutoBusLines) return;
         const busPath = findShortestGridPath(
           { x: dTile.x, y: dTile.y },
           goal,
@@ -3842,6 +4066,7 @@ export function evaluateCitySystems(
             stops,
           });
           routedForDepot++;
+          civAutoBusRouted++;
         }
       });
     });
@@ -3952,8 +4177,10 @@ export function evaluateCitySystems(
         riders: Math.round(16 + e.path.length * 1.2),
         path: e.path,
       });
-      stampField(a.x, a.y, 5, transitGrid, 68, civId);
-      stampField(b.x, b.y, 5, transitGrid, 68, civId);
+      const sgA = stationStampGeom(a);
+      const sgB = stationStampGeom(b);
+      stampField(sgA.cx, sgA.cy, scaleStampRadius(5, sgA.svcRadMult), transitGrid, 68 * sgA.svcPeakMult, civId);
+      stampField(sgB.cx, sgB.cy, scaleStampRadius(5, sgB.svcRadMult), transitGrid, 68 * sgB.svcPeakMult, civId);
     }
   }
   // Cross-civilization ferries across non-hostile borders (blocked during 'war')
@@ -4000,8 +4227,10 @@ export function evaluateCitySystems(
               riders: Math.round(20 + waterPath.length * 1.25),
               path: waterPath,
             });
-            stampField(a.x, a.y, 5, transitGrid, 72, civAId);
-            stampField(b.x, b.y, 5, transitGrid, 72, civBId);
+            const sgA = stationStampGeom(a);
+            const sgB = stationStampGeom(b);
+            stampField(sgA.cx, sgA.cy, scaleStampRadius(5, sgA.svcRadMult), transitGrid, 72 * sgA.svcPeakMult, civAId);
+            stampField(sgB.cx, sgB.cy, scaleStampRadius(5, sgB.svcRadMult), transitGrid, 72 * sgB.svcPeakMult, civBId);
             crossIdx++;
           }
         }
@@ -4039,6 +4268,7 @@ export function evaluateCitySystems(
         line.fleetSize = prev.fleetSize;
         line.fleetUserSet = true;
       }
+      if (prev.capacityLevel) line.capacityLevel = prev.capacityLevel;
       if (prev.fareTier) line.fareTier = prev.fareTier;
       if (prev.schedule) line.schedule = prev.schedule;
       if (prev.overcrowded !== undefined) line.overcrowded = prev.overcrowded;
@@ -4083,29 +4313,45 @@ export function evaluateCitySystems(
           : line.mode === 'rail' || line.mode === 'el_rail'
             ? servedRail
             : servedBus;
-      target.add(line.from.y * MAP_SIZE + line.from.x);
-      target.add(line.to.y * MAP_SIZE + line.to.x);
-      if (line.stops) for (const sp of line.stops) target.add(sp.y * MAP_SIZE + sp.x);
+      addServedStationCoord(target, tiles, line.from);
+      addServedStationCoord(target, tiles, line.to);
+      if (line.stops) for (const sp of line.stops) addServedStationCoord(target, tiles, sp);
     }
     for (const [civId, metros] of metroStationsByCiv) {
       for (const st of metros) {
         if (!servedMetro.has(st.y * MAP_SIZE + st.x)) continue;
-        stampField(st.x, st.y, 6, transitGrid, 98, civId);
-        stampField(st.x, st.y, 5, lvBonusGrid, 16);
+        const sg = stationStampGeom(st);
+        stampField(sg.cx, sg.cy, scaleStampRadius(6, sg.svcRadMult), transitGrid, 98 * sg.svcPeakMult, civId);
+        stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), lvBonusGrid, 16 * sg.svcPeakMult);
       }
     }
     for (const [civId, depots] of transitDepotsByCiv) {
       for (const st of depots) {
         if (!servedBus.has(st.y * MAP_SIZE + st.x)) continue;
-        stampField(st.x, st.y, 4, transitGrid, 76, civId);
+        const sg = stationStampGeom(st);
+        stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), transitGrid, 76 * sg.svcPeakMult, civId);
       }
     }
     for (const [civId, stations] of trainStationsByCiv) {
       for (const st of stations) {
         if (!servedRail.has(st.y * MAP_SIZE + st.x)) continue;
         const gc = st.structure === 'grand_central';
-        stampField(st.x, st.y, gc ? 8 : 6, transitGrid, gc ? 96 : 88, civId);
-        stampField(st.x, st.y, gc ? 6 : 4, lvBonusGrid, gc ? 22 : 14);
+        const sg = stationStampGeom(st);
+        stampField(
+          sg.cx,
+          sg.cy,
+          scaleStampRadius(gc ? 8 : 6, sg.svcRadMult),
+          transitGrid,
+          (gc ? 96 : 88) * sg.svcPeakMult,
+          civId
+        );
+        stampField(
+          sg.cx,
+          sg.cy,
+          scaleStampRadius(gc ? 6 : 4, sg.svcRadMult),
+          lvBonusGrid,
+          (gc ? 22 : 14) * sg.svcPeakMult
+        );
       }
     }
   }
@@ -4177,7 +4423,7 @@ export function evaluateCitySystems(
   // Lines the player has not sized get a fleet that matches their demand (see autoFleetSize), so the default network is
   // not permanently overcrowded. Player-set fleets (fleetUserSet) are never touched.
   for (const line of transitLines) {
-    if (!line.fleetUserSet) line.fleetSize = autoFleetSize(line);
+    if (!line.fleetUserSet) line.fleetSize = autoFleetSize(line, tiles);
   }
 
   // Auto lines are rebuilt as new objects every evaluation: bump the version only when something a renderer shows changed.

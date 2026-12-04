@@ -4,7 +4,8 @@
  */
 import { MAP_SIZE, Tile, getRailCurveGeom } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
-import { ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from '../coords3d.ts';
+import { HIGHWAY_DECK_H, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from '../coords3d.ts';
+import { resolveBuildingFootprint, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import { getRoadDeckHeightAt } from '../roads/splines.ts';
 import { overpassLift } from '../roads/overpassGeometry.ts';
 import { DIR8_VEC, LayerHint } from './types.ts';
@@ -128,6 +129,22 @@ export function sampleWorldHeight(
   if (layerHint === 'rail' && t.elevatedDeck?.kind === 'el_rail') {
     res.y = getRoadDeckHeightAt(mesh, tiles, x, z, 'el_rail');
     return res;
+  }
+  if (
+    layerHint === 'rail' &&
+    (t.structure === 'train_station' ||
+      t.structure === 'grand_central' ||
+      t.structure === 'freight_depot' ||
+      t.structure === 'transit_portal')
+  ) {
+    const fp = resolveBuildingFootprint(tiles, t);
+    if (fp) {
+      const mode = resolveStationElevationMode(tiles, fp.ox, fp.oy, fp.w, fp.h);
+      if (mode === 'elevated' || mode === 'dual') {
+        res.y = tileBaseY(fp.primary) + HIGHWAY_DECK_H;
+        return res;
+      }
+    }
   }
   if (t.elevatedDeck && !t.elevatedDeck.isRamp && t.structure === 'none') {
     res.y = getRoadDeckHeightAt(mesh, tiles, x, z, t.elevatedDeck.kind === 'el_rail' ? 'el_rail' : 'highway');

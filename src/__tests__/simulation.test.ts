@@ -1377,7 +1377,11 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(world.tiles[spot.y][spot.x].level).toBe(3);
 
     const r4 = world.applyToolToTiles('civ_road', [spot]);
-    expect(r4.appliedCount).toBe(0);
+    expect(r4.appliedCount).toBe(1);
+    expect(world.tiles[spot.y][spot.x].level).toBe(4);
+
+    const r5 = world.applyToolToTiles('civ_road', [spot]);
+    expect(r5.appliedCount).toBe(0);
   });
 
   it('conducts power along connected roads from Power Works to distant buildings', () => {
@@ -2164,6 +2168,8 @@ describe('Road Styles & In-Place Road/Bridge Conversion', () => {
     expect(world.tiles[sy][sx].level).toBe(2);
     expect(world.applyToolToTiles('civ_road', [{ x: sx, y: sy }]).appliedCount).toBe(1);
     expect(world.tiles[sy][sx].level).toBe(3);
+    expect(world.applyToolToTiles('civ_road', [{ x: sx, y: sy }]).appliedCount).toBe(1);
+    expect(world.tiles[sy][sx].level).toBe(4);
     expect(world.applyToolToTiles('civ_road', [{ x: sx, y: sy }]).appliedCount).toBe(0);
 
     // Place a Small Road Bridge on (sx + 1, sy) and Pedestrian Plaza on (sx + 2, sy)

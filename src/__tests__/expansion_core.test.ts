@@ -120,6 +120,7 @@ function makeCiv(overrides: Partial<Civilization> = {}): Civilization {
       clean_air: false,
       night_markets: false,
       free_clinics: false,
+      zero_waste: false,
     },
     budget: createDefaultBudget(),
     relations: {},
@@ -185,7 +186,7 @@ describe('M1 Core Types & Constants', () => {
       expect(TOOL_DEFS[tool]).toBeDefined();
       expect(TOOL_DEFS[tool].id).toBe(tool);
       expect(TOOL_DEFS[tool].shortcut).toBe('');
-      expect(isSizableDecreeTool(tool)).toBe(false);
+      expect(isSizableDecreeTool(tool)).toBe(tool === 'civ_ferry_terminal');
     }
 
     const jobShortage: UtilityShortage = 'job';
@@ -271,7 +272,7 @@ describe('M1 Core Types & Constants', () => {
 
     expect(canMergeMultiTileBuilding('canal')).toBe(false);
     expect(canMergeMultiTileBuilding('drawbridge')).toBe(false);
-    expect(canMergeMultiTileBuilding('ferry_terminal')).toBe(false);
+    expect(canMergeMultiTileBuilding('ferry_terminal')).toBe(true);
     expect(canMergeMultiTileBuilding('cargo_seaport')).toBe(false);
     expect(canMergeMultiTileBuilding('solar_colossus')).toBe(false);
     expect(canMergeMultiTileBuilding('house')).toBe(true);

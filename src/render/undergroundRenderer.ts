@@ -1,4 +1,13 @@
-import { CameraRotation, CameraState, TILE_H, TILE_W, Tile } from '../types.ts';
+import {
+  CameraRotation,
+  CameraState,
+  type CurveTileGeom,
+  MAP_SIZE,
+  TILE_H,
+  TILE_W,
+  Tile,
+  getSubwayCurveGeom,
+} from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import { tileToScreenElevated, unrotateTileIndex, VisibleViewBounds } from './isoMath.ts';
 import { getEffectiveRoadStyle, hasSubwayStation, hasWaterConduit } from '../sim/constants.ts';
@@ -14,18 +23,149 @@ import {
   transitLineColor,
 } from '../render3d/dynamic/transitService.ts';
 
+export interface SubwaySamplePoint {
+  /** Continuous tile-center coordinate X (integer tx = center [tx + 0.5] of tile tx, matching tileToScreenElevated). */
+  x: number;
+  /** Continuous tile-center coordinate Y (integer ty = center [ty + 0.5] of tile ty, matching tileToScreenElevated). */
+  y: number;
+  elev: number;
+}
+
+/**
+ * Seam-consistent tile elevation at continuous world coordinates `(wx, wz)` where tile `(tx, ty)` spans `[tx, tx+1] x [ty, ty+1]`
+ * and its center is `(tx + 0.5, ty + 0.5)`. Reduces to `tiles[ty][tx].elevation` at tile centers.
+ */
+export function subwayElevationAt(tiles: Tile[][], wx: number, wz: number): number {
+  const gx = wx - 0.5;
+  const gy = wz - 0.5;
+  const ix = clamp(Math.floor(gx), 0, MAP_SIZE - 1);
+  const iy = clamp(Math.floor(gy), 0, MAP_SIZE - 1);
+  const ux = clamp(gx - ix, 0, 1);
+  const uy = clamp(gy - iy, 0, 1);
+  const e00 = tiles[iy]?.[ix]?.elevation ?? 1;
+  if (ux < 1e-6 && uy < 1e-6) return e00;
+  const ix1 = Math.min(MAP_SIZE - 1, ix + 1);
+  const iy1 = Math.min(MAP_SIZE - 1, iy + 1);
+  const e10 = tiles[iy]?.[ix1]?.elevation ?? e00;
+  const e01 = tiles[iy1]?.[ix]?.elevation ?? e00;
+  const e11 = tiles[iy1]?.[ix1]?.elevation ?? e00;
+  return e00 * (1 - ux) * (1 - uy) + e10 * ux * (1 - uy) + e01 * (1 - ux) * uy + e11 * ux * uy;
+}
+
+function metroCurveHash(path: ReadonlyArray<{ x: number; y: number }>, tiles: Tile[][]): number {
+  let h = 0;
+  for (let i = 0; i < path.length; i++) {
+    const p = path[i];
+    const cg = getSubwayCurveGeom(tiles[p.y]?.[p.x]);
+    if (!cg) continue;
+    h = (Math.imul(h, 31) + ((i + 1) | 0)) | 0;
+    h = (Math.imul(h, 31) + Math.round(cg.inPt[0] * 1000)) | 0;
+    h = (Math.imul(h, 31) + Math.round(cg.inPt[1] * 1000)) | 0;
+    h = (Math.imul(h, 31) + Math.round(cg.ctrlPt[0] * 1000)) | 0;
+    h = (Math.imul(h, 31) + Math.round(cg.ctrlPt[1] * 1000)) | 0;
+    h = (Math.imul(h, 31) + Math.round(cg.outPt[0] * 1000)) | 0;
+    h = (Math.imul(h, 31) + Math.round(cg.outPt[1] * 1000)) | 0;
+  }
+  return h;
+}
+
+/**
+ * Expands a metro `line.path` through `tile.subwayCurveGeom` quadratic Bezier curves (sampling `stepsPerCurveTile`
+ * sub-segments per curved tile oriented along traversal direction), returning smooth tile-center points + cumulative arc lengths.
+ */
+export function expandSubwayPathPoints(
+  tiles: Tile[][],
+  rawPath: ReadonlyArray<{ x: number; y: number }>,
+  stepsPerCurveTile = 7
+): { pts: SubwaySamplePoint[]; cum: Float64Array; nodeArcS: Float64Array } {
+  const pts: SubwaySamplePoint[] = [];
+  const cumList: number[] = [];
+  const nodeArcS = new Float64Array(rawPath.length);
+  const steps = Math.max(4, stepsPerCurveTile);
+
+  const pushPt = (x: number, y: number, elev: number): void => {
+    const last = pts[pts.length - 1];
+    if (last) {
+      const ds = Math.hypot(x - last.x, y - last.y);
+      if (ds < 1e-4) return;
+      cumList.push(cumList[cumList.length - 1] + ds);
+    } else {
+      cumList.push(0);
+    }
+    pts.push({ x, y, elev });
+  };
+
+  for (let i = 0; i < rawPath.length; i++) {
+    const curr = rawPath[i];
+    const t = tiles[curr.y]?.[curr.x];
+    const cg = getSubwayCurveGeom(t);
+    if (!cg) {
+      pushPt(curr.x, curr.y, t?.elevation ?? 1);
+      nodeArcS[i] = cumList[cumList.length - 1] ?? 0;
+      continue;
+    }
+
+    const inX = curr.x + cg.inPt[0] - 0.5;
+    const inY = curr.y + cg.inPt[1] - 0.5;
+    const outX = curr.x + cg.outPt[0] - 0.5;
+    const outY = curr.y + cg.outPt[1] - 0.5;
+
+    let forward = true;
+    if (pts.length > 0) {
+      const prev = pts[pts.length - 1];
+      const dIn = Math.hypot(prev.x - inX, prev.y - inY);
+      const dOut = Math.hypot(prev.x - outX, prev.y - outY);
+      forward = dIn <= dOut;
+    } else if (i + 1 < rawPath.length) {
+      const next = rawPath[i + 1];
+      const nCg = getSubwayCurveGeom(tiles[next.y]?.[next.x]);
+      let refX = next.x;
+      let refY = next.y;
+      if (nCg) {
+        const nInX = next.x + nCg.inPt[0] - 0.5;
+        const nInY = next.y + nCg.inPt[1] - 0.5;
+        const nOutX = next.x + nCg.outPt[0] - 0.5;
+        const nOutY = next.y + nCg.outPt[1] - 0.5;
+        const bestToIn = Math.min(Math.hypot(inX - nInX, inY - nInY), Math.hypot(outX - nInX, outY - nInY));
+        const bestToOut = Math.min(Math.hypot(inX - nOutX, inY - nOutY), Math.hypot(outX - nOutX, outY - nOutY));
+        refX = bestToIn <= bestToOut ? nInX : nOutX;
+        refY = bestToIn <= bestToOut ? nInY : nOutY;
+      }
+      const dIn = Math.hypot(refX - inX, refY - inY);
+      const dOut = Math.hypot(refX - outX, refY - outY);
+      forward = dOut <= dIn;
+    }
+
+    const midStep = steps >> 1;
+    for (let s = 0; s <= steps; s++) {
+      const u = forward ? s / steps : 1 - s / steps;
+      const mu = 1 - u;
+      const lx = mu * mu * cg.inPt[0] + 2 * mu * u * cg.ctrlPt[0] + u * u * cg.outPt[0];
+      const ly = mu * mu * cg.inPt[1] + 2 * mu * u * cg.ctrlPt[1] + u * u * cg.outPt[1];
+      const wx = curr.x + lx;
+      const wz = curr.y + ly;
+      pushPt(wx - 0.5, wz - 0.5, subwayElevationAt(tiles, wx, wz));
+      if (s === midStep) nodeArcS[i] = cumList[cumList.length - 1] ?? 0;
+    }
+  }
+
+  return { pts, cum: new Float64Array(cumList), nodeArcS };
+}
+
 /**
  * AD9: per metro line, its tile path with cumulative arc length (tiles) and a stop-and-dwell profile, so the
  * underground trains brake into stations and wait there like the surface fleet. Cached on the path array.
  */
 interface MetroRun {
   path: ReadonlyArray<{ x: number; y: number }>;
+  pts: ReadonlyArray<SubwaySamplePoint>;
   cum: Float64Array;
   stopS: number[];
   profile: ServiceProfile;
-  /** Cache key beyond the path array: transitLinesVersion and a hash of the line's stop tiles. */
+  /** Cache key beyond the path array: transitLinesVersion, stop tiles hash, and curved bore geometry hash. */
   version: number;
   stopHash: number;
+  curveHash: number;
 }
 const metroRunCache = new WeakMap<object, MetroRun>();
 const ugSample = makeServiceSample();
@@ -41,11 +181,13 @@ export function metroRunFor(line: TransitLine, tiles: Tile[][], version: number)
   const path = line.path && line.path.length >= 2 ? line.path : null;
   if (!path) return null;
   const stopHash = metroStopHash(line);
+  const curveHash = metroCurveHash(path, tiles);
   const hit = metroRunCache.get(path);
-  if (hit && hit.version === version && hit.stopHash === stopHash) return hit;
-  const cum = new Float64Array(path.length);
-  for (let i = 1; i < path.length; i++) cum[i] = cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
-  const total = cum[path.length - 1];
+  if (hit && hit.version === version && hit.stopHash === stopHash && hit.curveHash === curveHash) return hit;
+
+  const { pts, cum, nodeArcS } = expandSubwayPathPoints(tiles, path, 7);
+  if (pts.length < 2) return null;
+  const total = cum[cum.length - 1];
   const mid: number[] = [];
   for (let i = 1; i < path.length - 1; i++) {
     const t = tiles[path[i].y]?.[path[i].x];
@@ -58,17 +200,31 @@ export function metroRunFor(line: TransitLine, tiles: Tile[][], version: number)
         }
       }
     }
-    if (isStop) mid.push(cum[i]);
+    if (isStop) mid.push(nodeArcS[i]);
   }
   const stopS = buildStopList(mid, 0, total, 0.9);
-  const run: MetroRun = { path, cum, stopS, profile: buildServiceProfile(stopS, TRANSIT_MODE_SPECS.metro), version, stopHash };
+  const run: MetroRun = {
+    path,
+    pts,
+    cum,
+    stopS,
+    profile: buildServiceProfile(stopS, TRANSIT_MODE_SPECS.metro),
+    version,
+    stopHash,
+    curveHash,
+  };
   metroRunCache.set(path, run);
   return run;
 }
 
-/** Tile-space point at arc length `s` along a metro run (fractional tile coords + elevation of the nearer tile). */
-function metroPointAt(run: MetroRun, s: number, tiles: Tile[][], out: { x: number; y: number; elev: number }): void {
-  const n = run.path.length;
+/** Tile-space point and unit tangent at arc length `s` along a metro run. */
+function metroPointAt(
+  run: MetroRun,
+  s: number,
+  _tiles: Tile[][],
+  out: { x: number; y: number; elev: number; dx: number; dy: number }
+): void {
+  const n = run.pts.length;
   // Binary search: first segment i (0..n-2) whose end arc length reaches s
   let lo = 0;
   let hi = n - 2;
@@ -80,12 +236,16 @@ function metroPointAt(run: MetroRun, s: number, tiles: Tile[][], out: { x: numbe
   const i = lo;
   const seg = Math.max(1e-6, run.cum[i + 1] - run.cum[i]);
   const u = clamp((s - run.cum[i]) / seg, 0, 1);
-  const a = run.path[i];
-  const b = run.path[i + 1];
+  const a = run.pts[i];
+  const b = run.pts[i + 1];
   out.x = a.x + (b.x - a.x) * u;
   out.y = a.y + (b.y - a.y) * u;
-  const t = u < 0.5 ? tiles[a.y]?.[a.x] : tiles[b.y]?.[b.x];
-  out.elev = t?.elevation ?? 1;
+  out.elev = a.elev + (b.elev - a.elev) * u;
+  const tdx = b.x - a.x;
+  const tdy = b.y - a.y;
+  const tl = Math.hypot(tdx, tdy) || 1;
+  out.dx = tdx / tl;
+  out.dy = tdy / tl;
 }
 
 
@@ -338,6 +498,132 @@ export function renderUndergroundView(
   if (filters.subway) {
     ctx.save();
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const isStationLike = (nt: Tile | undefined): boolean =>
+      Boolean(nt && (hasSubwayStation(nt) || nt.structure === 'transit_portal' || nt.structure === 'grand_central'));
+    const isSubwayNode = (nt: Tile | undefined): boolean => Boolean(nt && (nt.subwayTunnel || isStationLike(nt)));
+
+    const worldToSubwayScreen = (wx: number, wz: number): { x: number; y: number } => {
+      const elev = subwayElevationAt(state.tiles, wx, wz);
+      const sp = tileToScreenElevated(wx - 0.5, wz - 0.5, elev, cam, vw, vh);
+      return { x: sp.x, y: sp.y + hh + subwayY };
+    };
+
+    const coreCol = '#3b4a5e';
+    const haloCol = 'rgba(148, 163, 184, 0.22)';
+
+    const strokeCurvedBore = (ptsScreen: ReadonlyArray<{ x: number; y: number }>, withSleepers: boolean) => {
+      if (ptsScreen.length < 2) return;
+      const trace = (nxMul: number) => {
+        ctx.beginPath();
+        for (let i = 0; i < ptsScreen.length; i++) {
+          let ox = 0;
+          let oy = 0;
+          if (nxMul !== 0) {
+            const pPrev = ptsScreen[Math.max(0, i - 1)];
+            const pNext = ptsScreen[Math.min(ptsScreen.length - 1, i + 1)];
+            const dx = pNext.x - pPrev.x;
+            const dy = pNext.y - pPrev.y;
+            const dl = Math.hypot(dx, dy) || 1;
+            ox = (-dy / dl) * nxMul;
+            oy = (dx / dl) * nxMul;
+          }
+          if (i === 0) ctx.moveTo(ptsScreen[i].x + ox, ptsScreen[i].y + oy);
+          else ctx.lineTo(ptsScreen[i].x + ox, ptsScreen[i].y + oy);
+        }
+        ctx.stroke();
+      };
+
+      // Outer concrete bore shell + halo
+      ctx.strokeStyle = haloCol;
+      ctx.lineWidth = Math.max(4.6, 11.4 * z);
+      trace(0);
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = Math.max(3.2, 7.8 * z);
+      trace(0);
+
+      // Recessed dark tunnel track bed
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = Math.max(2.0, 5.0 * z);
+      trace(0);
+
+      // Sleeper ticks perpendicular to curve tangent
+      if (withSleepers && z >= 0.42) {
+        const spacingPx = Math.max(3.6, 5.6 * z);
+        const halfTie = Math.max(1.3, 2.1 * z);
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = Math.max(0.75, 1.2 * z);
+        ctx.beginPath();
+        let nextD = spacingPx * 0.5;
+        let acc = 0;
+        for (let i = 0; i < ptsScreen.length - 1; i++) {
+          const a = ptsScreen[i];
+          const b = ptsScreen[i + 1];
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const seg = Math.hypot(dx, dy);
+          if (seg < 1e-3) continue;
+          const nx = -dy / seg;
+          const ny = dx / seg;
+          while (nextD <= acc + seg) {
+            const u = (nextD - acc) / seg;
+            const px = a.x + dx * u;
+            const py = a.y + dy * u;
+            ctx.moveTo(px - nx * halfTie, py - ny * halfTie);
+            ctx.lineTo(px + nx * halfTie, py + ny * halfTie);
+            nextD += spacingPx;
+          }
+          acc += seg;
+        }
+        ctx.stroke();
+      }
+
+      // Twin steel bore guide rails
+      ctx.strokeStyle = coreCol;
+      ctx.lineWidth = Math.max(1.1, 1.9 * z);
+      trace(-1.55 * z);
+      trace(1.55 * z);
+    };
+
+    const nearestCurveWorldEndpoint = (ox: number, oy: number, cg: CurveTileGeom, targetWx: number, targetWz: number): [number, number] => {
+      const ix = ox + cg.inPt[0];
+      const iz = oy + cg.inPt[1];
+      const ex = ox + cg.outPt[0];
+      const ez = oy + cg.outPt[1];
+      return Math.hypot(ix - targetWx, iz - targetWz) <= Math.hypot(ex - targetWx, ez - targetWz) ? [ix, iz] : [ex, ez];
+    };
+
+    const curveTouchesEdge = (cg: CurveTileGeom, side: 'N' | 'E' | 'S' | 'W'): [number, number] | null => {
+      for (const pt of [cg.inPt, cg.outPt]) {
+        const hit =
+          side === 'E'
+            ? pt[0] >= 0.85
+            : side === 'W'
+              ? pt[0] <= 0.15
+              : side === 'S'
+                ? pt[1] >= 0.85
+                : pt[1] <= 0.15;
+        if (hit) return [pt[0], pt[1]];
+      }
+      return null;
+    };
+
+    const hasDiagStepBetween = (ax: number, ay: number, bx: number, by: number): boolean => {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const ta = state.tiles[ay]?.[ax];
+      const tb = state.tiles[by]?.[bx];
+      if (!ta || !tb || !isSubwayNode(ta) || !isSubwayNode(tb)) return false;
+      const da = ta.subwayDiagEdges ?? 0;
+      const db = tb.subwayDiagEdges ?? 0;
+      if (dx === 1 && dy === -1) return ((da & 1) | (db & 4)) !== 0;
+      if (dx === 1 && dy === 1) return ((da & 2) | (db & 8)) !== 0;
+      if (dx === -1 && dy === 1) return ((da & 4) | (db & 1)) !== 0;
+      if (dx === -1 && dy === -1) return ((da & 8) | (db & 2)) !== 0;
+      return false;
+    };
+
     for (let sum = bounds.minRx + bounds.minRy; sum <= bounds.maxRx + bounds.maxRy; sum++) {
       const startRx = Math.max(bounds.minRx, sum - bounds.maxRy);
       const endRx = Math.min(bounds.maxRx, sum - bounds.minRy);
@@ -346,46 +632,176 @@ export function renderUndergroundView(
         const { tx, ty } = unrotateTileIndex(rx, ry, rot);
         const t = state.tiles[ty]?.[tx];
         if (!t) continue;
-        const isStation = hasSubwayStation(t) || t.structure === 'transit_portal' || t.structure === 'grand_central';
+        const isStation = isStationLike(t);
         if (!t.subwayTunnel && !isStation) continue;
         const p = tileToScreenElevated(tx, ty, t.elevation, cam, vw, vh);
         const cx = p.x;
         const cy = p.y + hh + subwayY;
         const surfY = p.y + hh;
-        if (cx < -60 || cx > vw + 60 || cy < -60 || surfY > vh + 80) continue;
+        if (cx < -90 || cx > vw + 90 || cy < -90 || surfY > vh + 110) continue;
 
         // AD9: tunnels are a neutral concrete bore; each metro line is drawn over them in its own colour below.
-        const coreCol = '#3b4a5e';
-        const haloCol = 'rgba(148, 163, 184, 0.22)';
-
-        const strokeTube = (ex: number, ey: number, off: number) => {
+        const strokeTube = (ax: number, ay: number, ex: number, ey: number, off: number) => {
           ctx.strokeStyle = haloCol;
           ctx.lineWidth = Math.max(3.2, 8.2 * z);
           ctx.beginPath();
-          ctx.moveTo(cx, cy + off);
+          ctx.moveTo(ax, ay + off);
           ctx.lineTo(ex, ey + off);
           ctx.stroke();
 
           ctx.strokeStyle = coreCol;
           ctx.lineWidth = Math.max(1.4, 2.6 * z);
           ctx.beginPath();
-          ctx.moveTo(cx, cy + off);
+          ctx.moveTo(ax, ay + off);
           ctx.lineTo(ex, ey + off);
           ctx.stroke();
         };
 
-        const right = state.tiles[ty]?.[tx + 1];
-        if (right && (right.subwayTunnel || hasSubwayStation(right) || right.structure === 'transit_portal' || right.structure === 'grand_central')) {
-          const rp = tileToScreenElevated(tx + 1, ty, right.elevation, cam, vw, vh);
-          strokeTube(rp.x, rp.y + hh + subwayY, -1.7 * z);
-          strokeTube(rp.x, rp.y + hh + subwayY, 1.7 * z);
+        const cgSelf = getSubwayCurveGeom(t);
+        const selfDiag = t.subwayDiagEdges ?? 0;
+
+        // 1. Curved quadratic Bezier concrete subway bore tube (`inPt -> ctrlPt -> outPt`)
+        if (cgSelf) {
+          const bezPts: Array<{ x: number; y: number }> = [];
+          const segs = 8;
+          for (let s = 0; s <= segs; s++) {
+            const u = s / segs;
+            const mu = 1 - u;
+            const wx = tx + mu * mu * cgSelf.inPt[0] + 2 * mu * u * cgSelf.ctrlPt[0] + u * u * cgSelf.outPt[0];
+            const wz = ty + mu * mu * cgSelf.inPt[1] + 2 * mu * u * cgSelf.ctrlPt[1] + u * u * cgSelf.outPt[1];
+            bezPts.push(worldToSubwayScreen(wx, wz));
+          }
+          strokeCurvedBore(bezPts, true);
+
+          // Connect West / North non-curved orthogonal neighbors when this curved tile touches W or N edge
+          const wTouch = curveTouchesEdge(cgSelf, 'W');
+          const left = state.tiles[ty]?.[tx - 1];
+          if (wTouch && left && isSubwayNode(left) && !getSubwayCurveGeom(left)) {
+            strokeCurvedBore([worldToSubwayScreen(tx - 0.5, ty + 0.5), worldToSubwayScreen(tx + wTouch[0], ty + wTouch[1])], true);
+          }
+          const nTouch = curveTouchesEdge(cgSelf, 'N');
+          const up = state.tiles[ty - 1]?.[tx];
+          if (nTouch && up && isSubwayNode(up) && !getSubwayCurveGeom(up)) {
+            strokeCurvedBore([worldToSubwayScreen(tx + 0.5, ty - 0.5), worldToSubwayScreen(tx + nTouch[0], ty + nTouch[1])], true);
+          }
         }
-        const down = state.tiles[ty + 1]?.[tx];
-        if (down && (down.subwayTunnel || hasSubwayStation(down) || down.structure === 'transit_portal' || down.structure === 'grand_central')) {
-          const dp = tileToScreenElevated(tx, ty + 1, down.elevation, cam, vw, vh);
-          strokeTube(dp.x, dp.y + hh + subwayY, -1.7 * z);
-          strokeTube(dp.x, dp.y + hh + subwayY, 1.7 * z);
+
+        // 2. Diagonal 8-connected bore connectors (NE=1, SE=2 forward half-space so each diagonal link draws once)
+        for (const [dx, dy, bit, opp] of [
+          [1, -1, 1, 4],
+          [1, 1, 2, 8],
+        ] as const) {
+          const nx = tx + dx;
+          const ny = ty + dy;
+          const nt = state.tiles[ny]?.[nx];
+          if (!nt || !isSubwayNode(nt)) continue;
+          if (((selfDiag & bit) | ((nt.subwayDiagEdges ?? 0) & opp)) === 0) continue;
+          const cgNt = getSubwayCurveGeom(nt);
+          const aW: [number, number] = cgSelf
+            ? nearestCurveWorldEndpoint(tx, ty, cgSelf, nx + 0.5, ny + 0.5)
+            : [tx + 0.5, ty + 0.5];
+          const bW: [number, number] = cgNt
+            ? nearestCurveWorldEndpoint(nx, ny, cgNt, tx + 0.5, ty + 0.5)
+            : [nx + 0.5, ny + 0.5];
+          if (Math.hypot(aW[0] - bW[0], aW[1] - bW[1]) > 0.025) {
+            strokeCurvedBore([worldToSubwayScreen(aW[0], aW[1]), worldToSubwayScreen(bW[0], bW[1])], true);
+          } else {
+            // Seal corner collar between meeting Bezier tubes
+            const spSeam = worldToSubwayScreen(aW[0], aW[1]);
+            ctx.fillStyle = '#475569';
+            ctx.beginPath();
+            ctx.arc(spSeam.x, spSeam.y, Math.max(2.0, 4.1 * z), 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#1e293b';
+            ctx.beginPath();
+            ctx.arc(spSeam.x, spSeam.y, Math.max(1.2, 2.5 * z), 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
+
+        // 3. Orthogonal E (+1, 0) & S (0, +1) bore connectors (suppressed as cross-stubs on pure curved/diagonal tiles unless an actual branch/edge join exists)
+        const connectOrthoNeighbor = (nx: number, ny: number, sideSelf: 'E' | 'S', sideNt: 'W' | 'N') => {
+          const nt = state.tiles[ny]?.[nx];
+          if (!nt || !isSubwayNode(nt)) return;
+          const cgNt = getSubwayCurveGeom(nt);
+          const ntDiag = nt.subwayDiagEdges ?? 0;
+
+          if (!cgSelf && !cgNt) {
+            // Suppress unintended staircase cross-stubs when either tile already steps diagonally onto their shared flank
+            if (selfDiag !== 0 || ntDiag !== 0) {
+              const stepIsE = sideSelf === 'E';
+              const bypassedViaDiag = stepIsE
+                ? (hasDiagStepBetween(tx, ty, tx + 1, ty - 1) && isSubwayNode(state.tiles[ty - 1]?.[tx + 1])) ||
+                  (hasDiagStepBetween(tx, ty, tx + 1, ty + 1) && isSubwayNode(state.tiles[ty + 1]?.[tx + 1])) ||
+                  hasDiagStepBetween(nx, ny, tx, ty - 1) ||
+                  hasDiagStepBetween(nx, ny, tx, ty + 1)
+                : hasDiagStepBetween(tx, ty, tx - 1, ty + 1) ||
+                  hasDiagStepBetween(tx, ty, tx + 1, ty + 1) ||
+                  hasDiagStepBetween(nx, ny, tx - 1, ty) ||
+                  hasDiagStepBetween(nx, ny, tx + 1, ty);
+              if (bypassedViaDiag && !isStation && !isStationLike(nt)) return;
+            }
+            const np = tileToScreenElevated(nx, ny, nt.elevation, cam, vw, vh);
+            strokeTube(cx, cy, np.x, np.y + hh + subwayY, -1.7 * z);
+            strokeTube(cx, cy, np.x, np.y + hh + subwayY, 1.7 * z);
+            return;
+          }
+
+          if (cgSelf && cgNt) {
+            const sEdge = curveTouchesEdge(cgSelf, sideSelf);
+            const nEdge = curveTouchesEdge(cgNt, sideNt);
+            if (sEdge && nEdge) {
+              const aW: [number, number] = [tx + sEdge[0], ty + sEdge[1]];
+              const bW: [number, number] = [nx + nEdge[0], ny + nEdge[1]];
+              if (Math.hypot(aW[0] - bW[0], aW[1] - bW[1]) > 0.025) {
+                strokeCurvedBore([worldToSubwayScreen(aW[0], aW[1]), worldToSubwayScreen(bW[0], bW[1])], true);
+              }
+            }
+            return;
+          }
+
+          if (cgSelf && !cgNt) {
+            const sEdge = curveTouchesEdge(cgSelf, sideSelf);
+            const sCenter =
+              Math.hypot(cgSelf.inPt[0] - 0.5, cgSelf.inPt[1] - 0.5) < 0.15 ||
+              Math.hypot(cgSelf.outPt[0] - 0.5, cgSelf.outPt[1] - 0.5) < 0.15;
+            if (sEdge) {
+              strokeCurvedBore([worldToSubwayScreen(tx + sEdge[0], ty + sEdge[1]), worldToSubwayScreen(nx + 0.5, ny + 0.5)], true);
+            } else if (sCenter || isStationLike(nt) || ntDiag === 0) {
+              // Orthogonal branch junction or station connecting into curved bore
+              if (!sCenter && !isStationLike(nt)) {
+                // Ensure `nt` is a true orthogonal branch and not a corner-adjacent tile of a diagonal step from `t`
+                if (hasDiagStepBetween(tx, ty, nx + (sideSelf === 'E' ? 0 : 1), ny + (sideSelf === 'S' ? 0 : 1))) return;
+                if (hasDiagStepBetween(tx, ty, nx - (sideSelf === 'E' ? 0 : 1), ny - (sideSelf === 'S' ? 0 : 1))) return;
+              }
+              const midWx = tx + 0.25 * cgSelf.inPt[0] + 0.5 * cgSelf.ctrlPt[0] + 0.25 * cgSelf.outPt[0];
+              const midWz = ty + 0.25 * cgSelf.inPt[1] + 0.5 * cgSelf.ctrlPt[1] + 0.25 * cgSelf.outPt[1];
+              strokeCurvedBore([worldToSubwayScreen(midWx, midWz), worldToSubwayScreen(nx + 0.5, ny + 0.5)], true);
+            }
+            return;
+          }
+
+          if (!cgSelf && cgNt) {
+            const nEdge = curveTouchesEdge(cgNt, sideNt);
+            const nCenter =
+              Math.hypot(cgNt.inPt[0] - 0.5, cgNt.inPt[1] - 0.5) < 0.15 ||
+              Math.hypot(cgNt.outPt[0] - 0.5, cgNt.outPt[1] - 0.5) < 0.15;
+            if (nEdge) {
+              strokeCurvedBore([worldToSubwayScreen(tx + 0.5, ty + 0.5), worldToSubwayScreen(nx + nEdge[0], ny + nEdge[1])], true);
+            } else if (nCenter || isStation || selfDiag === 0) {
+              if (!nCenter && !isStation) {
+                if (hasDiagStepBetween(nx, ny, tx + (sideSelf === 'E' ? 0 : 1), ty + (sideSelf === 'S' ? 0 : 1))) return;
+                if (hasDiagStepBetween(nx, ny, tx - (sideSelf === 'E' ? 0 : 1), ty - (sideSelf === 'S' ? 0 : 1))) return;
+              }
+              const midWx = nx + 0.25 * cgNt.inPt[0] + 0.5 * cgNt.ctrlPt[0] + 0.25 * cgNt.outPt[0];
+              const midWz = ny + 0.25 * cgNt.inPt[1] + 0.5 * cgNt.ctrlPt[1] + 0.25 * cgNt.outPt[1];
+              strokeCurvedBore([worldToSubwayScreen(tx + 0.5, ty + 0.5), worldToSubwayScreen(midWx, midWz)], true);
+            }
+          }
+        };
+
+        connectOrthoNeighbor(tx + 1, ty, 'E', 'W');
+        connectOrthoNeighbor(tx, ty + 1, 'S', 'N');
 
         if (isStation) {
           // Vertical translucent glass escalator riser shaft connecting surface level down to mezzanine
@@ -418,38 +834,80 @@ export function renderUndergroundView(
     const linesVersion = (state as { transitLinesVersion?: number }).transitLinesVersion ?? 0;
     let metroCount = 0;
     for (let i = 0; i < state.transitLines.length; i++) if (state.transitLines[i].mode === 'metro') metroCount++;
-    const pt = { x: 0, y: 0, elev: 1 };
+    const pt = { x: 0, y: 0, elev: 1, dx: 1, dy: 0 };
+    const ptAhead = { x: 0, y: 0, elev: 1, dx: 1, dy: 0 };
     let lIdx = -1;
     for (let li = 0; li < state.transitLines.length; li++) {
       const line = state.transitLines[li];
       if (line.mode !== 'metro') continue;
       lIdx++;
       const col = transitLineColor(line);
-      const pts = line.path && line.path.length >= 2 ? line.path : [line.from, line.to];
+      const run = metroRunFor(line, state.tiles, linesVersion);
+      const samplePts: ReadonlyArray<SubwaySamplePoint> = run
+        ? run.pts
+        : [
+            { x: line.from.x, y: line.from.y, elev: state.tiles[line.from.y]?.[line.from.x]?.elevation ?? 1 },
+            { x: line.to.x, y: line.to.y, elev: state.tiles[line.to.y]?.[line.to.x]?.elevation ?? 1 },
+          ];
       const lane = (lIdx - (metroCount - 1) / 2) * 2.6 * z;
+
+      const screenRibbon = samplePts.map((spPt) => {
+        const sp = tileToScreenElevated(spPt.x, spPt.y, spPt.elev, cam, vw, vh);
+        return { x: sp.x, y: sp.y + hh + subwayY };
+      });
+      const offsetScreenPt = (idx: number): { x: number; y: number } => {
+        const cur = screenRibbon[idx];
+        if (lane === 0 || screenRibbon.length < 2) return cur;
+        const prev = screenRibbon[Math.max(0, idx - 1)];
+        const next = screenRibbon[Math.min(screenRibbon.length - 1, idx + 1)];
+        const dx = next.x - prev.x;
+        const dy = next.y - prev.y;
+        const dl = Math.hypot(dx, dy) || 1;
+        return { x: cur.x + (-dy / dl) * lane, y: cur.y + (dx / dl) * lane };
+      };
+
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(8, 13, 22, 0.75)';
       ctx.lineWidth = Math.max(3.4, 6.4 * z);
       ctx.beginPath();
-      for (let idx = 0; idx < pts.length; idx++) {
-        const p = pts[idx];
-        const sp = tileToScreenElevated(p.x, p.y, state.tiles[p.y]?.[p.x]?.elevation ?? 1, cam, vw, vh);
-        if (idx === 0) ctx.moveTo(sp.x, sp.y + hh + subwayY + lane);
-        else ctx.lineTo(sp.x, sp.y + hh + subwayY + lane);
+      for (let idx = 0; idx < screenRibbon.length; idx++) {
+        const op = offsetScreenPt(idx);
+        if (idx === 0) ctx.moveTo(op.x, op.y);
+        else ctx.lineTo(op.x, op.y);
       }
       ctx.stroke();
       ctx.strokeStyle = col;
       ctx.lineWidth = Math.max(2.0, 3.8 * z);
       ctx.stroke();
 
-      const run = metroRunFor(line, state.tiles, linesVersion);
       if (run) {
+        const total = run.cum[run.cum.length - 1];
+        const screenWithLaneAt = (sVal: number, dirSign: number): { x: number; y: number; ang: number } => {
+          metroPointAt(run, sVal, state.tiles, pt);
+          const sp0 = tileToScreenElevated(pt.x, pt.y, pt.elev, cam, vw, vh);
+          const eps = 0.08;
+          const sA = clamp(sVal - eps, 0, total);
+          const sB = clamp(sVal + eps, 0, total);
+          metroPointAt(run, sA, state.tiles, ptAhead);
+          const spA = tileToScreenElevated(ptAhead.x, ptAhead.y, ptAhead.elev, cam, vw, vh);
+          metroPointAt(run, sB, state.tiles, ptAhead);
+          const spB = tileToScreenElevated(ptAhead.x, ptAhead.y, ptAhead.elev, cam, vw, vh);
+          let tdx = spB.x - spA.x;
+          let tdy = spB.y - spA.y;
+          const tl = Math.hypot(tdx, tdy) || 1;
+          tdx /= tl;
+          tdy /= tl;
+          const nx = -tdy;
+          const ny = tdx;
+          const ang = Math.atan2(tdy * dirSign, tdx * dirSign);
+          return { x: sp0.x + nx * lane, y: sp0.y + hh + subwayY + ny * lane, ang };
+        };
+
         // Station roundels: white disc, dark rim, line-colour ring
         for (let si = 0; si < run.stopS.length; si++) {
-          metroPointAt(run, run.stopS[si], state.tiles, pt);
-          const sp = tileToScreenElevated(pt.x, pt.y, pt.elev, cam, vw, vh);
+          const sp = screenWithLaneAt(run.stopS[si], 1);
           const cx = sp.x;
-          const cy = sp.y + hh + subwayY + lane;
+          const cy = sp.y;
           if (cx < -40 || cx > vw + 40 || cy < -40 || cy > vh + 40) continue;
           ctx.fillStyle = '#f8fafc';
           ctx.strokeStyle = '#0f172a';
@@ -464,32 +922,38 @@ export function renderUndergroundView(
           ctx.arc(cx, cy, Math.max(2, 3.4 * z), 0, Math.PI * 2);
           ctx.stroke();
         }
-        // Trains: fleet evenly spaced in time on one timetable
+        // Trains: fleet evenly spaced in time on one timetable, 3 articulated cars oriented along curved tunnel
         const fleet = Math.max(1, line.fleetSize ?? 1);
-        const total = run.cum[run.cum.length - 1];
+        const carLen = Math.max(3.8, 7.2 * z);
+        const carWid = Math.max(2.4, 4.4 * z);
         for (let v = 0; v < fleet; v++) {
           sampleServiceProfile(run.profile, timeSec + lIdx * 3.1 + (v / fleet) * run.profile.cycle, ugSample);
-          for (let car = 0; car < 3; car++) {
+          const dirSign = ugSample.dir >= 0 ? 1 : -1;
+          for (let car = 2; car >= 0; car--) {
             const cs = clamp(ugSample.s - ugSample.dir * car * 0.42, 0, total);
-            metroPointAt(run, cs, state.tiles, pt);
-            const sp = tileToScreenElevated(pt.x, pt.y, pt.elev, cam, vw, vh);
-            const px = sp.x;
-            const py = sp.y + hh + subwayY + lane;
+            const cp = screenWithLaneAt(cs, dirSign);
+            if (cp.x < -40 || cp.x > vw + 40 || cp.y < -40 || cp.y > vh + 40) continue;
+            ctx.save();
+            ctx.translate(cp.x, cp.y);
+            ctx.rotate(cp.ang);
             ctx.fillStyle = car === 0 ? '#fef08a' : col;
             ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = Math.max(0.8, 1 * z);
+            ctx.lineWidth = Math.max(0.8, 1.05 * z);
             ctx.beginPath();
-            ctx.arc(px, py, Math.max(1.8, 3.2 * z), 0, Math.PI * 2);
+            ctx.roundRect(-carLen * 0.5, -carWid * 0.5, carLen, carWid, carWid * 0.42);
             ctx.fill();
             ctx.stroke();
+            // Illuminated passenger window band
+            ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+            ctx.fillRect(-carLen * 0.28, -carWid * 0.2, carLen * 0.56, carWid * 0.4);
+            ctx.restore();
           }
           if (ugSample.dwelling) {
             // Doors-open glow while it waits at the platform
-            metroPointAt(run, ugSample.s, state.tiles, pt);
-            const sp = tileToScreenElevated(pt.x, pt.y, pt.elev, cam, vw, vh);
+            const hp = screenWithLaneAt(ugSample.s, dirSign);
             ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
             ctx.beginPath();
-            ctx.arc(sp.x, sp.y + hh + subwayY + lane, Math.max(4, 8 * z), 0, Math.PI * 2);
+            ctx.arc(hp.x, hp.y, Math.max(4, 8 * z), 0, Math.PI * 2);
             ctx.fill();
           }
         }

@@ -20,8 +20,10 @@ import {
   getStationLoad,
   getTileOccupants,
   isResidentialServiceTarget,
+  serviceKindOf,
   type ServiceKind,
   type StationForecast,
+  type StationLoad,
 } from '../sim/serviceCapacity.ts';
 import type { Tile, WorldContext } from '../types.ts';
 
@@ -86,8 +88,12 @@ export function serviceOverlayTint(ctx: WorldContext, t: Tile, kind: ServiceOver
   // Claimed land only: a station's circle also covers wild forest and beach, and tinting those buries the city.
   if (t.elevation <= 0 || t.ownerCivId === null) return null;
   if (kind !== 'all') return kindTint(ctx, t, kind);
-  const station = getStationLoad(ctx, t.x, t.y);
+  const ox = t.multiTileOrigin?.x ?? t.x;
+  const oy = t.multiTileOrigin?.y ?? t.y;
+  const station = getStationLoad(ctx, ox, oy);
   if (station) return kindTint(ctx, t, station.kind);
+  const ownKind = t.buildProgress >= 80 ? serviceKindOf(t.structure) : null;
+  if (ownKind) return { level: 'station', hex: GREEN, alpha: 0.85, kind: ownKind };
   let worst: ServiceTint | null = null;
   for (const k of SERVICE_KINDS) {
     const c = kindTint(ctx, t, k);
@@ -97,10 +103,15 @@ export function serviceOverlayTint(ctx: WorldContext, t: Tile, kind: ServiceOver
 }
 
 function kindTint(ctx: WorldContext, t: Tile, kind: ServiceKind): ServiceTint | null {
-  const station = getStationLoad(ctx, t.x, t.y);
+  const ox = t.multiTileOrigin?.x ?? t.x;
+  const oy = t.multiTileOrigin?.y ?? t.y;
+  const station = getStationLoad(ctx, ox, oy);
   if (station && station.kind === kind) {
     const hex = station.ratio >= 0.999 ? GREEN : station.ratio >= 0.5 ? YELLOW : RED;
     return { level: 'station', hex, alpha: 0.85, kind };
+  }
+  if (t.buildProgress >= 80 && serviceKindOf(t.structure) === kind) {
+    return { level: 'station', hex: GREEN, alpha: 0.85, kind };
   }
   if ((kind === 'education' || kind === 'health') && !isResidentialServiceTarget(t)) {
     return null;
@@ -137,4 +148,21 @@ export function forecastText(f: StationForecast): string {
       : `≈${fmtResidents(f.load)} residents`;
   const helps = f.underservedInRange >= 1 ? ` · helps ${fmtResidents(f.underservedInRange)} underserved` : '';
   return `${head} / cap ${fmtResidents(f.capacity)} → ${pct}%${helps}`;
+}
+
+/** Live station load summary text & colour for any cell `(x, y)` of a `1x1..4x4` service building. */
+export function liveStationLoadLine(
+  ctx: WorldContext,
+  x: number,
+  y: number
+): { text: string; color: string; load: StationLoad } | null {
+  const l = getStationLoad(ctx, x, y);
+  if (!l) return null;
+  const pct = Math.round(l.ratio * 100);
+  const color = l.ratio >= 0.999 ? '#4ade80' : l.ratio >= 0.5 ? '#facc15' : '#f87171';
+  return {
+    text: `Serving ≈${fmtResidents(l.load)} / cap ${fmtResidents(l.capacity)} → ${pct}%`,
+    color,
+    load: l,
+  };
 }

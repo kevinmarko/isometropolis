@@ -3,7 +3,14 @@
  */
 import type { Tile } from '../../types.ts';
 import { harbourCrane, marinaPontoons } from './archetypes.ts';
-import { ROAD_LIFT, tileCornerHeights } from '../coords3d.ts';
+import { HIGHWAY_DECK_H, ROAD_LIFT, tileCornerHeights } from '../coords3d.ts';
+import {
+  type BuildingRot,
+  type StationElevationMode,
+  elRailWorldSides,
+  elevatedRoadWorldSides,
+  resolveStationElevationMode,
+} from '../../sim/stationAlignment.ts';
 import {
   RAIL_BALLAST_TOP_Y,
   RAIL_GAUGE_HALF,
@@ -35,6 +42,7 @@ import {
   hash01,
   SIDE_N,
   lampPost,
+  localSides,
   neighborLocalSides,
   orientedFrame,
   pad,
@@ -1830,6 +1838,7 @@ export function emitLotRailSegment(
     railCol?: RGB;
     railTopCol?: RGB;
     tieSpacing?: number;
+    headY?: number;
   } = {}
 ): void {
   const du = u1 - u0;
@@ -1848,15 +1857,19 @@ export function emitLotRailSegment(
   const nwx = -wdz / wLen;
   const nwz = wdx / wLen;
 
+  const isGroundDefault = opts.headY === undefined && padY <= RAIL_SURFACE_HEAD_Y;
+  const surfaceHeadY = isGroundDefault ? RAIL_SURFACE_HEAD_Y : (opts.headY ?? padY + 0.054);
+  const ballastTopY = isGroundDefault ? RAIL_BALLAST_TOP_Y : Math.max(padY + 0.004, surfaceHeadY - 0.024);
+
   const ballastHalfW = opts.ballastHalfW ?? 0.11;
-  const ballastH = Math.max(0.004, RAIL_BALLAST_TOP_Y - padY);
+  const ballastH = Math.max(0.004, ballastTopY - padY);
   const ballastCol = opts.ballastCol ?? P.gravel;
   s.box(mx, f.y0 + padY, mz, wLen, ballastH, ballastHalfW * 2, ballastCol, { noBottom: true, rotY });
 
   if (opts.sleepers !== false) {
     const tieCol = opts.tieCol ?? P.timber;
     const spacing = opts.tieSpacing ?? 0.11;
-    const tieBot = Math.max(padY, RAIL_BALLAST_TOP_Y);
+    const tieBot = Math.max(padY, ballastTopY);
     const tieH = 0.01;
     detail(f, () => {
       for (let d = 0.055; d <= wLen - 0.045; d += spacing) {
@@ -1868,7 +1881,7 @@ export function emitLotRailSegment(
     });
   }
 
-  const railBot = RAIL_SURFACE_HEAD_Y - RAIL_RAIL_HEIGHT;
+  const railBot = surfaceHeadY - RAIL_RAIL_HEIGHT;
   const railCol = opts.railCol ?? RAIL_STEEL;
   const railTopCol = opts.railTopCol ?? RAIL_TOP;
   for (const side of [-1, 1]) {
@@ -1916,14 +1929,366 @@ export function emitLotRailCurve(
   }
 }
 
-function emitLotBufferStop(f: Frame, u: number, v: number, dirU: number, dirV: number, col: RGB): void {
+export function emitLotBufferStop(
+  f: Frame,
+  u: number,
+  v: number,
+  dirU: number,
+  dirV: number,
+  col: RGB,
+  headY = RAIL_SURFACE_HEAD_Y
+): void {
   const p = f.p(u, 0, v);
   const d = f.p(u + dirU, 0, v + dirV);
   const rotY = Math.atan2(d[2] - p[2], d[0] - p[0]);
-  f.b.m.box(p[0], f.y0 + RAIL_SURFACE_HEAD_Y, p[2], 0.022, 0.026, 0.13, col, { noBottom: true, rotY });
+  f.b.m.box(p[0], f.y0 + headY, p[2], 0.022, 0.026, 0.13, col, { noBottom: true, rotY });
+}
+
+/**
+ * Emit a grounded limestone/steel stair-and-elevator transfer tower + glazed pedestrian skybridge concourse stub
+ * at `HIGHWAY_DECK_H = 0.58` toward an adjacent elevated road/overpass (or `el_rail` viaduct when `includeElRail` is set).
+ */
+export function emitElevatedSkybridgeStubs(
+  lot: Lot,
+  opts: { includeElRail?: boolean; baseY?: number; towerAlign?: 'neg' | 'center' | 'pos' } = {}
+): boolean {
+  const roadSides = localSides(elevatedRoadWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h), lot.f.rot);
+  const railSides = opts.includeElRail
+    ? localSides(elRailWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h), lot.f.rot)
+    : [false, false, false, false];
+  let activeDir = -1;
+  for (let d = 0; d < 4; d++) {
+    if (roadSides[d] || railSides[d]) {
+      activeDir = d;
+      break;
+    }
+  }
+  if (activeDir < 0) return false;
+
+  const sf = new Frame(lot.f.b, lot.f.cx, lot.f.cz, lot.f.y0, (lot.f.rot + activeDir) % 4);
+  const sHu = activeDir % 2 === 1 ? lot.hv : lot.hu;
+  const sHv = activeDir % 2 === 1 ? lot.hu : lot.hv;
+  const boarded = lot.abandoned || lot.damaged;
+  const on = lot.lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const baseY = opts.baseY ?? 0.008;
+  const align = opts.towerAlign ?? 'neg';
+  const tc =
+    align === 'center'
+      ? 0
+      : align === 'pos'
+        ? Math.max(0, sHu - 0.14)
+        : Math.min(0, -sHu + 0.14);
+
+  const stone = wc(P.limestone[2]);
+  const steel = wc(P.steelDark);
+  const glassCol = boarded ? rgb('#252d36') : WIN_DAY;
+
+  const tv0 = sHv - 0.175;
+  const tv1 = sHv - 0.065;
+  const deckBot = HIGHWAY_DECK_H - 0.026;
+
+  // Grounded elevator/stair core shaft (`baseY .. HIGHWAY_DECK_H + 0.135`)
+  sf.rbox(sf.b.s, tc - 0.065, tv0, tc + 0.065, tv1, baseY, HIGHWAY_DECK_H + 0.135 - baseY, stone, {
+    top: wc(P.flatRoof[1]),
+  });
+  sf.rbox(sf.b.m, tc - 0.069, tv0 - 0.003, tc + 0.069, tv1 + 0.003, HIGHWAY_DECK_H + 0.135, 0.012, steel);
+  // Vertical glazed stair-core window strip facing inward (`-v`)
+  sf.face(
+    on ? sf.b.e : sf.b.g,
+    tc,
+    tv0,
+    0,
+    -1,
+    -0.036,
+    0.036,
+    baseY + 0.05,
+    HIGHWAY_DECK_H + 0.09,
+    on ? rgb('#ffd890') : glassCol,
+    on ? 0.85 : 0,
+    0.003
+  );
+
+  // Cantilevered 0.58 skybridge concourse stub reaching the lot boundary (`tv1 .. sHv - 0.008`)
+  const bv0 = tv1 + 0.002;
+  const bv1 = sHv - 0.008;
+  sf.rbox(sf.b.s, tc - 0.075, bv0, tc + 0.075, bv1, deckBot, 0.026, stone, { top: wc(P.concrete[1]) });
+  sf.rbox(sf.b.g, tc - 0.068, bv0 + 0.002, tc + 0.068, bv1 - 0.002, HIGHWAY_DECK_H, 0.095, glassCol);
+  sf.rbox(sf.b.m, tc - 0.076, bv0, tc + 0.076, bv1, HIGHWAY_DECK_H + 0.095, 0.012, steel);
+  if (on) {
+    sf.box(sf.b.e, tc, HIGHWAY_DECK_H + 0.082, (bv0 + bv1) * 0.5, 0.05, 0.008, Math.max(0.02, bv1 - bv0 - 0.016), rgb('#ffe4a8'), {
+      e: 0.9,
+    });
+  }
+  return true;
+}
+
+/**
+ * Elevated / dual-level Freight Viaduct Terminal at `HIGHWAY_DECK_H = 0.58`:
+ * heavy brick/concrete portal bents (clear over `s = 0` for `'dual'` lower ground freight line),
+ * upper `0.58` freight deck with standard-gauge lead track + parallel yard siding + buffer stops,
+ * elevated straddle RMG gantry crane, and vertical freight hoist tower to the street-level truck apron.
+ */
+export function buildElevatedFreightViaduct(lot: Lot, mode: Exclude<StationElevationMode, 'ground'>): void {
+  const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const m = f.b.m;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 53 + lot.ty;
+
+  const longU = hu >= hv;
+  const hL = longU ? hu : hv;
+  const hS = longU ? hv : hu;
+
+  const railSidePos = longU ? lot.railSides[0] : lot.railSides[1];
+  const railSideNeg = longU ? lot.railSides[2] : lot.railSides[3];
+  const shedSide = railSidePos && !railSideNeg ? -1 : 1;
+
+  const lbox = (
+    bat: typeof s,
+    l0: number,
+    s0: number,
+    l1: number,
+    s1: number,
+    y: number,
+    h: number,
+    col: RGB,
+    opts?: { top?: RGB; e?: number }
+  ): void => {
+    const la = Math.min(l0, l1);
+    const lb = Math.max(l0, l1);
+    const sa = Math.min(s0, s1);
+    const sb = Math.max(s0, s1);
+    if (longU) f.rbox(bat, la, sa, lb, sb, y, h, col, opts);
+    else f.rbox(bat, sa, la, sb, lb, y, h, col, opts);
+  };
+  const pbox = (
+    bat: typeof s,
+    l: number,
+    y: number,
+    sv: number,
+    sl: number,
+    sy: number,
+    ss: number,
+    col: RGB,
+    opts?: { top?: RGB }
+  ): void => {
+    if (longU) f.box(bat, l, y, sv, sl, sy, ss, col, opts);
+    else f.box(bat, sv, y, l, ss, sy, sl, col, opts);
+  };
+  const uv = (l: number, sv: number): [number, number] => (longU ? [l, sv] : [sv, l]);
+
+  // 1. Ground-level truck & freight apron
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 3 ? P.paving : P.asphalt), 0, 0.008);
+
+  const ballastCol = wc(P.gravel);
+  const tieCol = wc(P.timber);
+  const sockets = collectLotRailSockets(lot.tiles, lot.tx, lot.ty, lot.w, lot.h).map((sock) => {
+    const loc = toLocalSocket(sock, f.cx, f.cz, f.Ux, f.Uz, f.Vx, f.Vz);
+    return {
+      l: longU ? loc.u : loc.v,
+      s: longU ? loc.v : loc.u,
+      ol: longU ? loc.ou : loc.ov,
+      os: longU ? loc.ov : loc.ou,
+    };
+  });
+  const elWorldSides = elRailWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h);
+  const frameRot: BuildingRot = f.Ux > 0.5 ? 0 : f.Vx > 0.5 ? 1 : f.Ux < -0.5 ? 2 : 3;
+  const elLocal = localSides(elWorldSides, frameRot);
+  // localSides order: [0]=+V, [1]=+U, [2]=-V, [3]=-U
+  const elNeg = longU ? elLocal[3] : elLocal[2];
+  const elPos = longU ? elLocal[1] : elLocal[0];
+
+  // 2. Dual-mode lower ground tracks passing unobstructed under the portal bents (`s = 0`)
+  if (mode === 'dual') {
+    const gNeg = sockets.some((k) => k.ol < -0.5);
+    const gPos = sockets.some((k) => k.ol > 0.5);
+    const gl0 = gNeg ? -hL : -hL + 0.04;
+    const gl1 = gPos ? hL : hL - 0.04;
+    emitLotRailSegment(f, ...uv(gl0, 0), ...uv(gl1, 0), 0.008, { ballastCol, tieCol });
+    const [du, dv] = uv(1, 0);
+    if (!gNeg) emitLotBufferStop(f, ...uv(-hL + 0.06, 0), du, dv, wc(P.yellow));
+    if (!gPos) emitLotBufferStop(f, ...uv(hL - 0.06, 0), du, dv, wc(P.yellow));
+    for (const ks of sockets.filter((k) => Math.abs(k.os) > 0.5)) {
+      const sEdge = ks.os > 0 ? hS : -hS;
+      const dirL = ks.l >= 0 ? -1 : 1;
+      const joinL = Math.max(-hL + 0.16, Math.min(hL - 0.16, ks.l + dirL * 0.38));
+      emitLotRailCurve(f, uv(ks.l, sEdge), uv(ks.l, 0), uv(joinL, 0), 0.008, { ballastCol, tieCol }, 4);
+    }
+  }
+
+  // 3. Heavy concrete / masonry viaduct portal bents (clear of s = [-0.14 .. +0.14])
+  const pierCol = wc(era <= 3 ? P.bricks[1] : P.concrete[2]);
+  const capCol = wc(P.limestone[2]);
+  const deckBot = HIGHWAY_DECK_H - 0.038;
+  const nBents = hL >= 0.85 ? 4 : 3;
+  for (let i = 0; i < nBents; i++) {
+    const bl = -hL + 0.14 + (i / Math.max(1, nBents - 1)) * (2 * hL - 0.28);
+    for (const ps of [-0.30, 0.30]) {
+      pbox(s, bl, 0.008, ps, 0.095, deckBot - 0.008, 0.085, pierCol);
+      pbox(s, bl, 0.008, ps, 0.11, 0.026, 0.10, capCol);
+    }
+    // Transverse portal crosshead beam spanning above ground-train clearance (`y = 0.465..deckBot`)
+    lbox(s, bl - 0.055, -0.37, bl + 0.055, 0.37, 0.465, deckBot - 0.465, capCol);
+  }
+
+  // 4. Upper reinforced freight viaduct deck (`y = deckBot .. HIGHWAY_DECK_H = 0.58`)
+  const dL0 = elNeg ? -hL + 0.004 : -hL + 0.025;
+  const dL1 = elPos ? hL - 0.004 : hL - 0.025;
+  lbox(s, dL0, -0.39, dL1, 0.39, deckBot, HIGHWAY_DECK_H - deckBot, capCol, {
+    top: wc(P.concrete[1]),
+  });
+  // Side safety parapet along outer viaduct edge (`-0.39 * shedSide`)
+  const outerS = -0.382 * shedSide;
+  lbox(m, dL0 + 0.01, outerS - 0.008, dL1 - 0.01, outerS + 0.008, HIGHWAY_DECK_H, 0.032, P.steelDark);
+
+  // 5. Elevated standard-gauge lead track (`s = 0`) & parallel yard siding (`secS = -0.21 * shedSide`) at 0.58
+  const elevHeadY = HIGHWAY_DECK_H + 0.054;
+  const leadL0 = elNeg ? -hL : -hL + 0.035;
+  const leadL1 = elPos ? hL : hL - 0.035;
+  emitLotRailSegment(f, ...uv(leadL0, 0), ...uv(leadL1, 0), HIGHWAY_DECK_H, {
+    headY: elevHeadY,
+    ballastCol,
+    tieCol,
+  });
+  {
+    const [du, dv] = uv(1, 0);
+    if (!elNeg) emitLotBufferStop(f, ...uv(-hL + 0.055, 0), du, dv, wc(P.yellow), elevHeadY);
+    if (!elPos) emitLotBufferStop(f, ...uv(hL - 0.055, 0), du, dv, wc(P.yellow), elevHeadY);
+  }
+
+  const secS = -0.21 * shedSide;
+  {
+    const secL0 = -hL + 0.07;
+    const secL1 = hL - 0.07;
+    emitLotRailSegment(f, ...uv(secL0, secS), ...uv(secL1, secS), HIGHWAY_DECK_H, {
+      headY: elevHeadY,
+      ballastCol,
+      tieCol,
+    });
+    const [du, dv] = uv(1, 0);
+    emitLotBufferStop(f, ...uv(secL0 + 0.02, secS), du, dv, wc(P.yellow), elevHeadY);
+    emitLotBufferStop(f, ...uv(secL1 - 0.02, secS), du, dv, wc(P.yellow), elevHeadY);
+    if (hL >= 0.75) {
+      emitLotRailCurve(
+        f,
+        uv(-0.52, 0),
+        uv(-0.32, 0),
+        uv(-0.12, secS),
+        HIGHWAY_DECK_H,
+        { headY: elevHeadY, ballastCol, tieCol, sleepers: false },
+        3
+      );
+    }
+  }
+
+  // 6. Raised upper sorting platform (`s = 0.13..0.38 * shedSide`) & freight hoist tower down to street truck bay
+  const plS0 = 0.135 * shedSide;
+  const plS1 = 0.385 * shedSide;
+  lbox(s, -hL + 0.05, plS0, hL - 0.05, plS1, HIGHWAY_DECK_H, 0.048, wc(P.concrete[2]), {
+    top: wc(P.concrete[0]),
+  });
+  // Yellow tactile edge along upper freight dock
+  const yellowS = 0.142 * shedSide;
+  lbox(s, -hL + 0.06, yellowS - 0.006, hL - 0.06, yellowS + 0.006, HIGHWAY_DECK_H + 0.048, 0.003, P.yellow);
+
+  // Upper dispatch office cabin on `-L` half (`y = 0.628..0.745`)
+  const cabL0 = -hL + 0.09;
+  const cabL1 = -0.08;
+  const cabSa = Math.min(0.18 * shedSide, 0.36 * shedSide);
+  const cabSb = Math.max(0.18 * shedSide, 0.36 * shedSide);
+  const cabU0 = longU ? cabL0 : cabSa;
+  const cabV0 = longU ? cabSa : cabL0;
+  const cabU1 = longU ? cabL1 : cabSb;
+  const cabV1 = longU ? cabSb : cabL1;
+  const shedWall = wc(era <= 3 ? P.bricks[1] : rgb('#c9d1d4'));
+  const shedRoof = wc(era <= 3 ? P.terracottaDark : rgb('#4f7a96'));
+  const cabTop = windowedBlock(
+    f,
+    cabU0,
+    cabV0,
+    cabU1,
+    cabV1,
+    HIGHWAY_DECK_H + 0.048,
+    1,
+    {
+      wall: shedWall,
+      trim: capCol,
+      roof: shedRoof,
+      bayW: 0.16,
+      cornice: false,
+      parapet: true,
+      lit,
+      boarded,
+    },
+    seed
+  );
+  void cabTop;
+
+  // Vertical freight hoist / container lift shaft (`l = 0.34`, `s = 0.28..0.44 * shedSide`) linking 0.58 deck to ground truck bay
+  const hoistL = Math.min(0.36, hL - 0.18);
+  const hSa = 0.24 * shedSide;
+  const hSb = (hS - 0.035) * shedSide;
+  lbox(m, hoistL - 0.11, hSa, hoistL + 0.11, hSb, 0.008, HIGHWAY_DECK_H + 0.16, P.steelDark, {
+    top: wc(P.flatRoof[1]),
+  });
+  lbox(f.b.g, hoistL - 0.085, hSa + 0.015 * shedSide, hoistL + 0.085, hSb - 0.01 * shedSide, 0.12, HIGHWAY_DECK_H - 0.14, boarded ? rgb('#2b333c') : WIN_DAY);
+  // Ground truck dock pad beside hoist
+  lbox(s, -hL + 0.08, 0.32 * shedSide, hoistL - 0.13, (hS - 0.04) * shedSide, 0.008, 0.024, wc(P.concrete[1]));
+
+  // 7. Elevated straddle RMG gantry crane standing on `HIGHWAY_DECK_H = 0.58`
+  const cl = 0.04;
+  const craneMain = wc(era <= 3 ? P.steelDark : rgb('#2f5f9c'));
+  const craneGirder = wc(era <= 3 ? P.timber : rgb('#d0822f'));
+  const legA = -0.34 * shedSide;
+  const legB = 0.125 * shedSide;
+  const legBaseY = HIGHWAY_DECK_H;
+  const legH = 0.255;
+  for (const ls of [legA, legB]) {
+    pbox(m, cl - 0.12, legBaseY, ls, 0.022, legH, 0.022, craneMain);
+    pbox(m, cl + 0.12, legBaseY, ls, 0.022, legH, 0.022, craneMain);
+    pbox(m, cl, legBaseY + legH, ls, 0.27, 0.022, 0.024, craneMain);
+  }
+  pbox(m, cl, legBaseY + legH, (legA + legB) * 0.5, 0.05, 0.026, Math.abs(legB - legA) + 0.03, craneGirder);
+  pbox(m, cl, legBaseY + legH - 0.018, 0, 0.05, 0.018, 0.056, P.steelDark);
+  if (!boarded) {
+    const cCol = wc(pick(P.containers, r(4)));
+    if (longU) container(f, -0.34, 0.032, 0.39 * shedSide, true, cCol);
+    else container(f, 0.39 * shedSide, 0.032, -0.34, false, cCol);
+  }
+
+  // Optional 0.58 walkway connection toward an adjacent elevated road / overpass
+  const elevRoadLocal = localSides(elevatedRoadWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h), f.rot);
+  const posRoad = longU ? elevRoadLocal[0] : elevRoadLocal[1];
+  const negRoad = longU ? elevRoadLocal[2] : elevRoadLocal[3];
+  if (posRoad) {
+    lbox(s, -0.16, 0.39, 0.16, hS - 0.012, HIGHWAY_DECK_H - 0.028, 0.028, capCol);
+  }
+  if (negRoad) {
+    lbox(s, -0.16, -hS + 0.012, 0.16, -0.39, HIGHWAY_DECK_H - 0.028, 0.028, capCol);
+  }
+
+  if (lit > 0 && !boarded) {
+    const [lu, lv] = uv(hL - 0.14, 0.32 * shedSide);
+    f.box(f.b.e, lu, HIGHWAY_DECK_H + 0.11, lv, 0.036, 0.022, 0.036, rgb('#ffd890'), { e: 0.95 });
+    lampPost(f, longU ? -0.06 : (hS - 0.06) * shedSide, longU ? (hS - 0.06) * shedSide : -0.06, 0.008, 0.09, true);
+  }
 }
 
 function buildFreightDepot(lot: Lot): void {
+  const elevMode = resolveStationElevationMode(
+    lot.tiles,
+    lot.tx,
+    lot.ty,
+    lot.w,
+    lot.h,
+    lot.f.rot as BuildingRot
+  );
+  if (elevMode !== 'ground') {
+    buildElevatedFreightViaduct(lot, elevMode);
+    return;
+  }
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
   const boarded = abandoned || damaged;

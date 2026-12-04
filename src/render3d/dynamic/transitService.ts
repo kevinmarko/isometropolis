@@ -14,6 +14,7 @@
  */
 import { MAP_SIZE, type Coord, type Tile, type TransitLine, type TransitMode } from '../../types.ts';
 import { isElRailDeck } from '../../sim/elRailRamps.ts';
+import { resolveBuildingFootprint, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import { RAIL_DECK, RAIL_GROUND, railPathLevels } from '../../sim/railRouting.ts';
 import type { ArchetypeId } from './types.ts';
 
@@ -220,8 +221,23 @@ export function railUnderDeckTiles(
   const levels = railPathLevels(tiles, pts, mode === 'el_rail' ? RAIL_DECK : RAIL_GROUND);
   let under: Set<number> | undefined;
   for (let i = 0; i < pts.length; i++) {
-    if (levels[i] !== RAIL_GROUND || !isElRailDeck(tiles[pts[i].y]?.[pts[i].x])) continue;
-    (under ??= new Set()).add(pts[i].y * MAP_SIZE + pts[i].x);
+    if (levels[i] !== RAIL_GROUND) continue;
+    const tile = tiles[pts[i].y]?.[pts[i].x];
+    if (!tile) continue;
+    if (isElRailDeck(tile)) {
+      (under ??= new Set()).add(pts[i].y * MAP_SIZE + pts[i].x);
+      continue;
+    }
+    if (
+      tile.structure === 'train_station' ||
+      tile.structure === 'grand_central' ||
+      tile.structure === 'freight_depot'
+    ) {
+      const fp = resolveBuildingFootprint(tiles, tile);
+      if (fp && resolveStationElevationMode(tiles, fp.ox, fp.oy, fp.w, fp.h) === 'dual') {
+        (under ??= new Set()).add(pts[i].y * MAP_SIZE + pts[i].x);
+      }
+    }
   }
   return under;
 }

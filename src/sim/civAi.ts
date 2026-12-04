@@ -19,7 +19,7 @@ import {
   createDefaultBudget,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
-  getFixedMultiTileDims,
+  getAiDefaultMultiTileDims,
   getMultiTileSize,
   getStructureDensityTier,
   getStructureZoneCategory,
@@ -30,6 +30,8 @@ import {
   isMultiTilePrimary,
   isMunicipalVehicleRole,
   isHighwayTile,
+  lotAreaRatio,
+  lotCapacityMult,
   eraWeight,
   ZONE_REDEVELOPABLE_STRUCTURES,
 } from './constants.ts';
@@ -90,6 +92,7 @@ import {
   type Desirability,
 } from './desirability.ts';
 import {
+  CityDistrict,
   Civilization,
   EraId,
   MAP_SIZE,
@@ -1832,7 +1835,7 @@ function footprintFree(ctx: WorldContext, civ: Civilization, x: number, y: numbe
  */
 export function placeAiStructure(ctx: WorldContext, civ: Civilization, site: Tile, kind: StructureType): void {
   const def = STRUCTURE_DEFS[kind];
-  const dims = getFixedMultiTileDims(kind) ?? { w: 1, h: 1 };
+  const dims = getAiDefaultMultiTileDims(kind) ?? { w: 1, h: 1 };
   const multi = dims.w * dims.h > 1;
   const hp = Math.round(def.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (dims.w * dims.h - 1) * 0.35));
   for (let dy = 0; dy < dims.h; dy++) {
@@ -1946,11 +1949,11 @@ function siteSharedScore(
     (y > 0 && tiles[y - 1][x].elevation === 0);
 
   if (kind === 'dock' && !nearWater) return -Infinity;
-  if (needsWaterIntake(kind) && !touchesIntakeWater(tiles, x, y, 1, 1)) return -Infinity; // pumps / outfalls
+  const fixedDims = getAiDefaultMultiTileDims(kind);
+  if (needsWaterIntake(kind) && !touchesIntakeWater(tiles, x, y, fixedDims?.w ?? 1, fixedDims?.h ?? 1)) return -Infinity; // pumps / outfalls
   // Same placement rules as the player's decrees (engine.ts canPlaceDecreeAt / canPlaceMultiTileAt)
   if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) return -Infinity;
   if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) return -Infinity;
-  const fixedDims = getFixedMultiTileDims(kind);
   if (fixedDims && !footprintFree(ctx, civ, x, y, fixedDims.w, fixedDims.h, t.elevation)) return -Infinity;
   if (kind === 'mine' && t.resourceNode !== 'stone' && t.resourceNode !== 'gold_ore' && t.terrain !== 'hill' && t.terrain !== 'scorched') {
     return -Infinity;
@@ -2178,6 +2181,22 @@ export interface CivStructureCounts {
   resLotCells: number;
   comLotCells: number;
   indLotCells: number;
+  compostYards: number;
+  plasmaGasifiers: number;
+  compostLotCap: number;
+  plasmaLotCap: number;
+  shrineYieldDelta: number;
+  theaterYieldDelta: number;
+  sanctumYieldDelta: number;
+  postOfficeYieldDelta: number;
+  manorYieldDelta: number;
+  stadiumYieldDelta: number;
+  operaYieldDelta: number;
+  biodomeYieldDelta: number;
+  airportYieldDelta: number;
+  spaceportYieldDelta: number;
+  trainStationYieldDelta: number;
+  grandCentralYieldDelta: number;
 }
 
 export function createEmptyCounts(): CivStructureCounts {
@@ -2267,6 +2286,22 @@ export function createEmptyCounts(): CivStructureCounts {
     resLotCells: 0,
     comLotCells: 0,
     indLotCells: 0,
+    compostYards: 0,
+    plasmaGasifiers: 0,
+    compostLotCap: 0,
+    plasmaLotCap: 0,
+    shrineYieldDelta: 0,
+    theaterYieldDelta: 0,
+    sanctumYieldDelta: 0,
+    postOfficeYieldDelta: 0,
+    manorYieldDelta: 0,
+    stadiumYieldDelta: 0,
+    operaYieldDelta: 0,
+    biodomeYieldDelta: 0,
+    airportYieldDelta: 0,
+    spaceportYieldDelta: 0,
+    trainStationYieldDelta: 0,
+    grandCentralYieldDelta: 0,
   };
 }
 
@@ -2367,7 +2402,10 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
     if (spec === 'forestry') c.forestryWoodBonus += 0.7 * yieldWt;
   } else if (t.structure === 'warehouse') c.warehouses += yieldWt;
   else if (t.structure === 'factory') c.factories += yieldWt;
-  else if (t.structure === 'shrine') c.shrines++;
+  else if (t.structure === 'shrine') {
+    c.shrines++;
+    c.shrineYieldDelta += (lotAreaRatio('shrine', mw, mh) - 1) * 0.65;
+  }
   else if (t.structure === 'market') {
     c.markets++;
     c.marketLevels += t.level * yieldWt;
@@ -2395,26 +2433,57 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   } else if (t.structure === 'granary') c.granaries++;
   else if (t.structure === 'hospital') c.hospitals++;
   else if (t.structure === 'aqueduct') c.aqueducts++;
-  else if (t.structure === 'airdock') c.airports++;
+  else if (t.structure === 'airdock') {
+    c.airports++;
+    c.airportYieldDelta += (lotAreaRatio('airdock', mw, mh) - 1) * 0.65;
+  }
   else if (t.structure === 'park') {
     c.parks++;
-    if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.6;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.6 * (1 + (lotAreaRatio('park', mw, mh) - 1) * 0.65);
+  } else if (t.structure === 'compost_yard') {
+    c.compostYards++;
+    c.compostLotCap += lotCapacityMult('compost_yard', mw, mh);
+  } else if (t.structure === 'plasma_gasifier') {
+    c.plasmaGasifiers++;
+    c.powerPlants++;
+    c.plasmaLotCap += lotCapacityMult('plasma_gasifier', mw, mh);
   } else if (t.structure === 'power_plant' || isAltPowerPlant(t.structure)) c.powerPlants++;
   else if (t.structure === 'substation') c.substations++;
   else if (t.structure === 'transit_depot') c.transitDepots++;
   else if (t.structure === 'metro_station') {
     // Counted independently via hasSubwayStation check below
-  } else if (t.structure === 'train_station') c.trainStations++;
+  } else if (t.structure === 'train_station') {
+    c.trainStations++;
+    c.trainStationYieldDelta += (lotAreaRatio('train_station', mw, mh) - 1) * 0.65;
+  }
   else if (t.structure === 'fire_station') c.fireStations++;
   else if (t.structure === 'police_station') c.policeStations++;
   else if (t.structure === 'recycling_center') c.recyclingCenters++;
-  else if (t.structure === 'stadium') c.stadiums++;
-  else if (t.structure === 'opera_house') c.operaHouses++;
-  else if (t.structure === 'botanical_dome') c.biodomes++;
-  else if (t.structure === 'mayors_manor') c.manors++;
-  else if (t.structure === 'grand_central') c.grandCentrals++;
+  else if (t.structure === 'stadium') {
+    c.stadiums++;
+    c.stadiumYieldDelta += (lotAreaRatio('stadium', mw, mh) - 1) * 0.65;
+  }
+  else if (t.structure === 'opera_house') {
+    c.operaHouses++;
+    c.operaYieldDelta += (lotAreaRatio('opera_house', mw, mh) - 1) * 0.65;
+  }
+  else if (t.structure === 'botanical_dome') {
+    c.biodomes++;
+    c.biodomeYieldDelta += (lotAreaRatio('botanical_dome', mw, mh) - 1) * 0.65;
+  }
+  else if (t.structure === 'mayors_manor') {
+    c.manors++;
+    c.manorYieldDelta += (lotAreaRatio('mayors_manor', mw, mh) - 1) * 0.65;
+  }
+  else if (t.structure === 'grand_central') {
+    c.grandCentrals++;
+    c.grandCentralYieldDelta += (lotAreaRatio('grand_central', mw, mh) - 1) * 0.65;
+  }
   else if (t.structure === 'stock_exchange') c.stockExchanges++;
-  else if (t.structure === 'spaceport') c.spaceports++;
+  else if (t.structure === 'spaceport') {
+    c.spaceports++;
+    c.spaceportYieldDelta += (lotAreaRatio('spaceport', mw, mh) - 1) * 0.65;
+  }
   else if (t.structure === 'ferry_terminal') c.ferryTerminals++;
   else if (t.structure === 'cargo_seaport') c.cargoSeaports++;
   else if (t.structure === 'canal') c.canals++;
@@ -2436,10 +2505,17 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   }
   else if (t.structure === 'amphitheater') {
     c.theaters++;
-    if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.75;
-  } else if (t.structure === 'mage_tower') c.sanctums++;
-  else if (t.structure === 'courthouse') c.courthouses++;
-  else if (t.structure === 'post_office') c.postOffices++;
+    const thMult = 1 + (lotAreaRatio('amphitheater', mw, mh) - 1) * 0.65;
+    c.theaterYieldDelta += thMult - 1;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.75 * thMult;
+  } else if (t.structure === 'mage_tower') {
+    c.sanctums++;
+    c.sanctumYieldDelta += (lotAreaRatio('mage_tower', mw, mh) - 1) * 0.65;
+  } else if (t.structure === 'courthouse') c.courthouses++;
+  else if (t.structure === 'post_office') {
+    c.postOffices++;
+    c.postOfficeYieldDelta += (lotAreaRatio('post_office', mw, mh) - 1) * 0.65;
+  }
   else if (t.structure === 'museum') {
     c.museums++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2;
@@ -2637,12 +2713,26 @@ function computeRawYields(
     seasonMods.harvestMult *
     deityMods.harvestMult *
     macroHarvestMult;
+  const shrineWt = stat.shrines + stat.shrineYieldDelta;
+  const theaterWt = stat.theaters + stat.theaterYieldDelta;
+  const sanctumWt = stat.sanctums + stat.sanctumYieldDelta;
+  const postOfficeWt = stat.postOffices + stat.postOfficeYieldDelta;
+  const manorWt = stat.manors + stat.manorYieldDelta;
+  const stadiumWt = stat.stadiums + stat.stadiumYieldDelta;
+  const operaWt = stat.operaHouses + stat.operaYieldDelta;
+  const biodomeWt = stat.biodomes + stat.biodomeYieldDelta;
+  const airportWt = stat.airports + stat.airportYieldDelta;
+  const spaceportWt = stat.spaceports + stat.spaceportYieldDelta;
+  const trainStationWt = stat.trainStations + stat.trainStationYieldDelta;
+  const grandCentralWt = stat.grandCentrals + stat.grandCentralYieldDelta;
+
   const food =
     1.5 +
     harvestBase +
     stat.granaries * 2.5 +
     stat.warehouses * 1.2 +
-    stat.biodomes * 2.0 * domeMult +
+    stat.compostLotCap * 2.2 +
+    biodomeWt * 2.0 * domeMult +
     (stat.hasPoseidonHarbor ? 6 : 0) +
     (stat.hasWorldTree ? 14 : 0) +
     contractFood;
@@ -2676,6 +2766,7 @@ function computeRawYields(
       stat.workshops * 1.4 +
       stat.factories * 4.2 +
       stat.recyclingCenters * 1.2 +
+      stat.plasmaLotCap * 2.5 +
       stat.miningStoneBonus) *
       staffing *
       powerBoost *
@@ -2697,15 +2788,16 @@ function computeRawYields(
       stat.banks * 4.5 +
       stat.emporiums * 6.5 +
       stat.offices * 5.8 * macroOfficeMult * officeMult +
-      stat.trainStations * 3.4 +
-      stat.grandCentrals * 7.5 +
+      trainStationWt * 3.4 +
+      grandCentralWt * 7.5 +
+      airportWt * 4.2 +
       stat.stockExchanges * 9.0 +
-      stat.spaceports * 12.0 * spaceMult +
+      spaceportWt * 12.0 * spaceMult +
       stat.plazaComGoldBonus +
       stat.cobbleMarketBonus +
       stat.techBonus * officeMult +
       stat.tourismGoldBonus * heritageTourismMult +
-      stat.postOffices * 2.6 +
+      postOfficeWt * 2.6 +
       stat.museums * 4.5 * heritageTourismMult +
       stat.skyNeedles * 5.0 +
       stat.servicePlazaGold +
@@ -2725,11 +2817,11 @@ function computeRawYields(
       (stat.workshops * 1.2 + stat.warehouses * 2.8 + stat.factories * 4.8 + stat.forges * 2.2) *
         indOutputMult +
       stat.docks * 2.2 +
-      stat.theaters * 2.4 +
+      theaterWt * 2.4 +
       stat.universities * 1.5 +
-      stat.stadiums * 5.5 +
-      stat.operaHouses * 3.0 +
-      stat.manors * 3.2 +
+      stadiumWt * 5.5 +
+      operaWt * 3.0 +
+      manorWt * 3.2 +
       stat.courthouses * 2.0 +
       lighthouseGold(stat)) *
     staffing;
@@ -2787,7 +2879,7 @@ function computeRawYields(
   const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth');
   const lore =
     (1.6 +
-      stat.shrines * 2.4 +
+      shrineWt * 2.4 +
       stat.markets * 1.4 +
       stat.villas * 1.4 +
       stat.emporiums * 2.2 +
@@ -2796,15 +2888,16 @@ function computeRawYields(
         stat.academies * (4.2 + eraWeight(civ.era) * 1.2) +
         stat.universities * 6.5) *
         eduBudgetMult +
-      stat.theaters * 1.8 +
-      stat.operaHouses * 4.5 +
-      stat.biodomes * 4.0 * domeMult +
-      stat.manors * 2.0 +
+      theaterWt * 1.8 +
+      operaWt * 4.5 +
+      biodomeWt * 4.0 * domeMult +
+      manorWt * 2.0 +
+      airportWt * 1.8 +
       stat.stockExchanges * 4.5 +
-      stat.spaceports * 11.0 * spaceMult +
-      stat.sanctums * 2.8 * mageMult +
+      spaceportWt * 11.0 * spaceMult +
+      sanctumWt * 2.8 * mageMult +
       stat.hospitals * 1.4 +
-      stat.postOffices * 0.8 +
+      postOfficeWt * 0.8 +
       stat.museums * 5.0 +
       stat.cathedrals * 3.0 +
       curationLoreBonus +
@@ -2817,12 +2910,12 @@ function computeRawYields(
     deityMods.knowledgeMult *
     factionMods.loreMult;
   const structureFaith =
-    stat.shrines * 0.9 +
-    stat.theaters * 0.6 +
-    stat.operaHouses * 1.4 +
-    stat.manors * 1.0 +
-    stat.spaceports * 2.2 * spaceMult +
-    stat.sanctums * 1.2 * mageMult +
+    shrineWt * 0.9 +
+    theaterWt * 0.6 +
+    operaWt * 1.4 +
+    manorWt * 1.0 +
+    spaceportWt * 2.2 * spaceMult +
+    sanctumWt * 1.2 * mageMult +
     stat.wonders * 2.5 +
     stat.cathedrals * 2.6 +
     curationFaithBonus +
@@ -3073,6 +3166,8 @@ export function computeEconomyBreakdown(
         stat.fireStations +
         stat.policeStations +
         stat.recyclingCenters +
+        stat.compostYards +
+        stat.plasmaGasifiers +
         stat.stadiums +
         stat.operaHouses +
         stat.biodomes +
@@ -3664,12 +3759,14 @@ export function computeCityAttractiveness(
     const up = gap.upgradable;
     if (up) {
       const name = STRUCTURE_DEFS[up.structure]?.label ?? adv.noun;
+      const upTile = ctx.tiles[up.y]?.[up.x];
+      const upSz = upTile ? getMultiTileSize(upTile) : { w: 1, h: 1 };
       recommendations.push({
         id: `service-${adv.kind}`,
         priority: 'high',
         icon: adv.icon,
         headline: `${name} Overloaded (${Math.round(up.ratio * 100)}%)`,
-        detail: `${gap.underserved} residents are underserved. Upgrade the ${name} at (${up.x}, ${up.y}) to Lv ${up.level + 1} for ${serviceUpgradeCost(up.structure, up.level)} gold: more capacity and a wider reach.`,
+        detail: `${gap.underserved} residents are underserved. Upgrade the ${name} at (${up.x}, ${up.y}) to Lv ${up.level + 1} for ${serviceUpgradeCost(up.structure, up.level, upSz.w, upSz.h)} gold: more capacity and a wider reach.`,
         toolId: adv.toolId,
         buttonLabel: '⬆ Upgrade',
         focus: { x: up.x, y: up.y },
@@ -3759,7 +3856,7 @@ export function computeCityAttractiveness(
 }
 
 export interface TileUpgradeDiagnostics {
-  level: 1 | 2 | 3;
+  level: 1 | 2 | 3 | 4;
   hasRoad: boolean;
   hasWater: boolean;
   hasSupply: boolean;
@@ -4076,11 +4173,20 @@ export function aiUpgradeOverloadedService(ctx: WorldContext, civ: Civilization,
   }
   if (!worst) return false;
   const level = serviceLevel(worst.t);
-  const cost = serviceUpgradeCost(worst.t.structure, level);
+  const sz = getMultiTileSize(worst.t);
+  const cost = serviceUpgradeCost(worst.t.structure, level, sz.w, sz.h);
   if (civ.gold < cost + reserve) return false;
   civ.gold -= cost;
-  worst.t.level = (level + 1) as Tile['level'];
-  ctx.markTileDirty?.(worst.t.x, worst.t.y);
+  const nextLv = (level + 1) as Tile['level'];
+  for (let dy = 0; dy < sz.h; dy++) {
+    for (let dx = 0; dx < sz.w; dx++) {
+      const cell = ctx.tiles[worst.t.y + dy]?.[worst.t.x + dx];
+      if (cell && cell.structure === worst.t.structure && cell.ownerCivId === civ.id) {
+        cell.level = nextLv;
+        ctx.markTileDirty?.(worst.t.x + dx, worst.t.y + dy);
+      }
+    }
+  }
   return true;
 }
 
@@ -4609,6 +4715,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
   // Tally buildings & passive income per civ
   const counts = new Map<number, CivStructureCounts>();
   const dealCrimeByCiv = new Map<number, number>(); // computeActiveDealsEffects once per civ, not per building
+  const districtById = new Map<number, CityDistrict>();
+  for (const d of ctx.districts) districtById.set(d.id, d);
   const loop2Candidates: Tile[] = [];
   const wastePlagueCandidates: Tile[] = [];
   const multiTilePrimaryList: Tile[] = [];
@@ -4712,9 +4820,16 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         isMultiTilePrimary(t)
       ) {
         if (t.structure !== 'park') {
-          // Trash (utilities/waste.ts): a recycling centre cuts what a tile makes by 30%; covered tiles hand it to
-          // collection and shed 8 x the civ's disposal ratio (1 = all of it is taken), the rest piles up.
-          const wg = wasteGenerationOf(t.structure) * (t.recycleCoverage ? 1 - RECYCLING_GENERATION_CUT : 1);
+          // Trash (utilities/waste.ts): a recycling centre cuts what a tile makes by 30%; zero_waste ordinance cuts 25%;
+          // ecoDistrict cuts 15%; covered tiles hand it to collection and shed 8 x disposal ratio.
+          const zeroWasteMult = civ.ordinances?.zero_waste ? 0.75 : 1.0;
+          const ecoDistMult =
+            t.districtId != null && districtById.get(t.districtId)?.policies.ecoDistrict ? 0.85 : 1.0;
+          const wg =
+            wasteGenerationOf(t.structure) *
+            (t.recycleCoverage ? 1 - RECYCLING_GENERATION_CUT : 1) *
+            zeroWasteMult *
+            ecoDistMult;
           civ.wasteGenAcc = (civ.wasteGenAcc ?? 0) + wg;
           if (t.sanitationCoverage) {
             civ.wasteColAcc = (civ.wasteColAcc ?? 0) + wg;
@@ -4786,6 +4901,20 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         }
       } else if (t.structure === 'wonder') {
         civ.wonderBuilt = true;
+      } else if (t.structure === 'compost_yard' && isMultiTilePrimary(t)) {
+        const cSz = getMultiTileSize(t);
+        const cx = Math.round(x + (cSz.w - 1) / 2);
+        const cy = Math.round(y + (cSz.h - 1) / 2);
+        for (let fy = -3; fy <= 3; fy++) {
+          for (let fx = -3; fx <= 3; fx++) {
+            if (fx * fx + fy * fy > 10) continue;
+            const nx = cx + fx;
+            const ny = cy + fy;
+            if (inBounds(nx, ny) && ctx.tiles[ny][nx].elevation > 0) {
+              ctx.tiles[ny][nx].fertility = Math.min(100, ctx.tiles[ny][nx].fertility + 2);
+            }
+          }
+        }
       }
       if (t.structure === 'aqueduct' || t.waterPipe) {
         for (let ay = -3; ay <= 3; ay++) {
@@ -4945,6 +5074,27 @@ export function stepCivilizationsTick(ctx: WorldContext): {
           roadOwner.stone -= 5;
           roadOwner.gold -= 6;
           widenedRoadCivs.add(t.ownerCivId);
+        } else if (
+          t.level === 3 &&
+          tl >= 88 &&
+          roadOwner.era >= 3 &&
+          roadOwner.stone >= 14 &&
+          roadOwner.gold >= 16 &&
+          ctx.rng() < 0.2
+        ) {
+          t.level = 4;
+          if (
+            t.roadStyle !== 'highway' &&
+            t.roadStyle !== 'bus_tram' &&
+            t.roadStyle !== 'bus_lane' &&
+            t.roadStyle !== 'avenue_4lane'
+          ) {
+            t.roadStyle = tl >= 92 ? 'highway' : 'avenue_4lane';
+          }
+          ctx.markTileDirty?.(x, y);
+          roadOwner.stone -= 7;
+          roadOwner.gold -= 8;
+          widenedRoadCivs.add(t.ownerCivId);
         }
       }
     }
@@ -4961,12 +5111,13 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     const { hasRoad, hasWater, hasSupply, hasCivicAura, needsPower, hasPower } =
       evaluateTileUpgradeFactors(ctx, t);
 
+    const cappedCurLevel = (t.level > 3 ? 3 : t.level) as 1 | 2 | 3;
     const eligibleLevel: 1 | 2 | 3 =
       hasRoad && hasWater && hasSupply && hasCivicAura && (!needsPower || hasPower)
         ? 3
         : hasRoad && hasWater && hasSupply
           ? 2
-          : t.level;
+          : cappedCurLevel;
 
     if (eligibleLevel > t.level) {
       const nextLevel = (t.level + 1) as 1 | 2 | 3;
@@ -5255,7 +5406,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       if (ctx.units.length >= 260) break;
       const role = lineRoleForMode(line.mode);
       if (!role) continue;
-      const targetFleet = Math.max(1, Math.min(4, line.fleetSize ?? 1));
+      const targetFleet = Math.max(1, Math.min(6, line.fleetSize ?? 1));
       const boundCount = ctx.units.filter(
         (u) => u.civId === civ.id && u.role === role && u.lineId === line.id
       ).length;
@@ -5313,7 +5464,12 @@ export function stepCivilizationsTick(ctx: WorldContext): {
     );
     spawnFleetVehicle(
       'sanitation_truck',
-      (t) => t.structure === 'recycling_center' || t.structure === 'landfill' || t.structure === 'incinerator',
+      (t) =>
+        t.structure === 'recycling_center' ||
+        t.structure === 'landfill' ||
+        t.structure === 'incinerator' ||
+        t.structure === 'compost_yard' ||
+        t.structure === 'plasma_gasifier',
       Math.min(3, stat.recyclingCenters + wasteSiteCount(civ))
     );
     const freightSources = stat.warehouses + stat.factories + stat.farms;
@@ -5680,7 +5836,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         if (!site) {
           skip.add(desired);
           // Only a missing 1x1 lot means the town is full; a 2x2 landmark can lack a footprint in a roomy town
-          if (desired !== 'town_hall' && !getFixedMultiTileDims(desired)) crowded = true;
+          if (desired !== 'town_hall' && !getAiDefaultMultiTileDims(desired)) crowded = true;
           continue;
         }
         if (inKind) {

@@ -1433,14 +1433,23 @@ function emitRoadOverlays(
 
   // Subway entrance stairwell & cyan canopy
   if (t.hasSubwayStation) {
-    const sx = tx + 0.87;
-    const sz = ty + 0.13;
+    const sRot = t.subwayStationRot ?? 0;
+    const [dxCorner, dzCorner, dxPole, dzPole]: [number, number, number, number] =
+      sRot === 1
+        ? [0.37, 0.37, -0.05, -0.05]
+        : sRot === 2
+          ? [-0.37, 0.37, 0.05, -0.05]
+          : sRot === 3
+            ? [-0.37, -0.37, 0.05, 0.05]
+            : [0.37, -0.37, -0.05, 0.05];
+    const sx = tx + 0.5 + dxCorner;
+    const sz = ty + 0.5 + dzCorner;
     const sy = yAt(sx, sz) + sidewalkH;
     ctx.batches.solid.box(sx, sy, sz, 0.14, 0.03, 0.14, C.stone);
     ctx.batches.solid.box(sx, sy + 0.025, sz, 0.09, 0.018, 0.09, C.iron);
     ctx.batches.glass.box(sx, sy + 0.09, sz, 0.14, 0.025, 0.14, C.subwayCyan, { e: 2.45 });
-    ctx.batches.metal.cylinder(sx - 0.05, sy + 0.02, sz + 0.05, 0.01, 0.16, C.iron, 6);
-    ctx.batches.emissive.box(sx - 0.05, sy + 0.16, sz + 0.05, 0.045, 0.045, 0.045, C.subwayCyan, { e: 1.0 });
+    ctx.batches.metal.cylinder(sx + dxPole, sy + 0.02, sz + dzPole, 0.01, 0.16, C.iron, 6);
+    ctx.batches.emissive.box(sx + dxPole, sy + 0.16, sz + dzPole, 0.045, 0.045, 0.045, C.subwayCyan, { e: 1.0 });
   }
   void mesh;
   void tiles;

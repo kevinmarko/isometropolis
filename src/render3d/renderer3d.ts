@@ -193,6 +193,23 @@ export function tileSig(t: Tile): number {
     h = (Math.imul(h, 31) + ((ed.interchangeId ?? -1) | 0)) | 0;
     h = (Math.imul(h, 31) + (ed.rampLen ?? 0) * 3 + (ed.rampStep ?? 0)) | 0;
     if (ed.atGrade) h = (Math.imul(h, 31) + ed.atGrade.y * MAP_SIZE + ed.atGrade.x + (ed.atGrade.stem ?? 0) * 7) | 0;
+    if (ed.diagEdges) h = (Math.imul(h, 31) + (ed.diagEdges | 0)) | 0;
+    if (ed.curveGeom) {
+      const cg = ed.curveGeom;
+      h =
+        (Math.imul(h, 31) +
+          Math.round(cg.inPt[0] * 100) +
+          Math.round(cg.inPt[1] * 100) * 7 +
+          Math.round(cg.ctrlPt[0] * 100) * 13 +
+          Math.round(cg.ctrlPt[1] * 100) * 19 +
+          Math.round(cg.outPt[0] * 100) * 29 +
+          Math.round(cg.outPt[1] * 100) * 37) |
+        0;
+    }
+    if (ed.level && ed.level > 1) h = (Math.imul(h, 31) + (ed.level | 0)) | 0;
+  }
+  if (t.subwayStationRot !== undefined) {
+    h = (Math.imul(h, 31) + 700 + (t.subwayStationRot | 0)) | 0;
   }
   if (t.tunnelTube) {
     const tt = t.tunnelTube;

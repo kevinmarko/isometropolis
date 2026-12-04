@@ -69,7 +69,7 @@ const URBAN_GROUND = new Set<string>([
   'parking_garage', 'opera_house', 'stadium', 'pedestrian_street', 'roundabout', 'shrine', 'workshop', 'warehouse',
   'factory', 'forge', 'power_plant', 'recycling_center', 'freight_depot', 'cargo_seaport', 'ferry_terminal',
   'quay', 'dock', 'substation', 'toll_booth', 'granary', 'barracks', 'amphitheater', 'mage_tower',
-  'transit_portal', 'airdock', 'spaceport', 'botanical_dome',
+  'transit_portal', 'airdock', 'spaceport', 'botanical_dome', 'plasma_gasifier',
 ]);
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */

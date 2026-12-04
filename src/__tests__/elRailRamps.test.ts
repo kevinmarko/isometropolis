@@ -502,7 +502,7 @@ describe('AD9 el-rail ramps: round-2 review (#2 junctions, #5 resync, #10 non-tr
     expect(isElRailRamp(w.tiles[Y][41])).toBe(true);
   });
 
-  it('a viaduct ending at a station, rail bridge or depot ramps on its own side', () => {
+  it('a viaduct ending at a grade-transition station, rail bridge or depot ramps, while an elevated-only station/freight stays level', () => {
     for (const structure of ['train_station', 'rail_bridge', 'transit_depot', 'freight_depot'] as const) {
       const w = flatWorld();
       layout(w, 30, 39, 41, 41);
@@ -510,6 +510,15 @@ describe('AD9 el-rail ramps: round-2 review (#2 junctions, #5 resync, #10 non-tr
       w.markAllRenderDirty();
       ensureElRailRamps(w.tiles);
       expect(isElRailRamp(w.tiles[Y][39]), structure).toBe(true);
+      expect(ensureElRailRamps(w.tiles), structure).toEqual([]);
+    }
+    for (const structure of ['train_station', 'freight_depot'] as const) {
+      const w = flatWorld();
+      layout(w, 30, 39, 100, 100);
+      w.tiles[Y][40].structure = structure;
+      w.markAllRenderDirty();
+      ensureElRailRamps(w.tiles);
+      expect(isElRailDeck(w.tiles[Y][39]), `${structure} elevated terminus`).toBe(true);
       expect(ensureElRailRamps(w.tiles), structure).toEqual([]);
     }
   });

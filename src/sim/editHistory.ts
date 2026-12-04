@@ -190,16 +190,33 @@ function cloneTileField(k: string, v: object): unknown {
     }
     case 'elevatedDeck': {
       const d = v as NonNullable<Tile['elevatedDeck']>;
+      const cg = d.curveGeom;
       return {
         ...d,
         partnerOffset: d.partnerOffset ? { x: d.partnerOffset.x, y: d.partnerOffset.y } : undefined,
         atGrade: d.atGrade ? { ...d.atGrade } : undefined,
+        curveGeom: cg
+          ? {
+              inPt: [cg.inPt[0], cg.inPt[1]],
+              ctrlPt: [cg.ctrlPt[0], cg.ctrlPt[1]],
+              outPt: [cg.outPt[0], cg.outPt[1]],
+              tIn: [cg.tIn[0], cg.tIn[1]],
+              tOut: [cg.tOut[0], cg.tOut[1]],
+              tangent: [cg.tangent[0], cg.tangent[1]],
+              curvature: cg.curvature,
+              t0: cg.t0,
+              t1: cg.t1,
+              s0: cg.s0,
+              seq: cg.seq,
+            }
+          : undefined,
       };
     }
     case 'tunnelTube':
       return { ...(v as object) };
     case 'curveGeom':
-    case 'railCurveGeom': {
+    case 'railCurveGeom':
+    case 'subwayCurveGeom': {
       const g = v as NonNullable<Tile['curveGeom']>;
       return {
         inPt: [g.inPt[0], g.inPt[1]],
@@ -228,6 +245,7 @@ const NESTED_TILE_KEYS: readonly string[] = [
   'tunnelTube',
   'curveGeom',
   'railCurveGeom',
+  'subwayCurveGeom',
 ];
 
 const SCOPE_SEEN = new Uint8Array(MAP_SIZE * MAP_SIZE);

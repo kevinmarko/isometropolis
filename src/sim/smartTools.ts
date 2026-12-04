@@ -173,8 +173,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'utilities-trash',
-        summary: '🗑️ Trash & Recycling (2)',
-        tools: ['civ_sanitation', 'civ_incinerator'],
+        summary: '🗑️ Trash & Recycling (4)',
+        tools: ['civ_compost', 'civ_sanitation', 'civ_incinerator', 'civ_plasma_waste'],
       },
     ]
   ),
@@ -388,6 +388,8 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_sewage_plant: 'sewage_plant',
   civ_landfill: 'landfill',
   civ_incinerator: 'incinerator',
+  civ_compost: 'compost_yard',
+  civ_plasma_waste: 'plasma_gasifier',
 };
 
 const MEGA_WONDER_TOOL_MAP: Partial<Record<ToolId, MegaWonderId>> = {
@@ -660,8 +662,10 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_water_treatment: 'water treatment filtration purification plant',
   civ_sewage_outfall: 'sewage sewer drain outfall wastewater pipe',
   civ_sewage_plant: 'sewage treatment wastewater sewer plant',
-  civ_landfill: 'landfill dump garbage trash waste',
-  civ_incinerator: 'incinerator burn garbage trash waste energy',
+  civ_landfill: 'landfill dump garbage trash waste zone sanitary',
+  civ_incinerator: 'incinerator burn garbage trash waste energy reclaim',
+  civ_compost: 'compost yard organic humus soil fertility zero waste',
+  civ_plasma_waste: 'plasma gasifier vitrify clean waste energy slag reclaim',
   civ_power: 'electricity power plant generator energy utility',
   civ_substation: 'transformer relay power grid electricity',
   civ_park: 'trees plaza smog pollution land value',

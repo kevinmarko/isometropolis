@@ -43,7 +43,8 @@ import {
   tintCol,
   weatherCol,
 } from './kit.ts';
-import { emitLotRailCurve, emitLotRailSegment } from './industrial.ts';
+import { buildElevatedFreightViaduct, emitLotRailCurve, emitLotRailSegment } from './industrial.ts';
+import { type BuildingRot, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import { RAIL_SURFACE_HEAD_Y, collectLotRailSockets, toLocalSocket } from '../roads/railGeom.ts';
 import { buildScaled, mergedLotScale } from './lotScale.ts';
 
@@ -299,6 +300,18 @@ function buildDropOffCentreAt(lot: Lot): void {
  * under a canopy along one side, a hand crane in the yard and a wagon standing half out of the shed.
  */
 export function buildGoodsShed(lot: Lot): void {
+  const elevMode = resolveStationElevationMode(
+    lot.tiles,
+    lot.tx,
+    lot.ty,
+    lot.w,
+    lot.h,
+    lot.f.rot as BuildingRot
+  );
+  if (elevMode !== 'ground') {
+    buildElevatedFreightViaduct(lot, elevMode);
+    return;
+  }
   const { f, s, m, lit, wc, seed } = ctx(lot, 107);
   const { r } = lot;
   const A = axes(lot);
@@ -461,6 +474,18 @@ const CLAD: RGB[] = ['#c9d1d4', '#b9c0c4', '#d8d6cf', '#9fb0bd'].map(rgb);
  * backed onto the road yard, and a standard-gauge rail siding along the opposite yard edge.
  */
 export function buildCrossDock(lot: Lot): void {
+  const elevMode = resolveStationElevationMode(
+    lot.tiles,
+    lot.tx,
+    lot.ty,
+    lot.w,
+    lot.h,
+    lot.f.rot as BuildingRot
+  );
+  if (elevMode !== 'ground') {
+    buildElevatedFreightViaduct(lot, elevMode);
+    return;
+  }
   const { f, s, m, lit, wc, seed, boarded } = ctx(lot, 109);
   const { r } = lot;
   const A = axes(lot);

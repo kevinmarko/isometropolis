@@ -5,8 +5,14 @@
  */
 import { computeLightingRig } from './lighting.ts';
 import { TerrainMeshCache } from './terrainMesh.ts';
-import { renderUndergroundView, type UndergroundFilters } from './undergroundRenderer.ts';
 import {
+  expandSubwayPathPoints,
+  renderUndergroundView,
+  subwayElevationAt,
+  type UndergroundFilters,
+} from './undergroundRenderer.ts';
+import {
+  LANDFILL_MAX_LOT_DIM,
   TOOL_DEFS,
   ZONE_META,
   getFixedMultiTileDims,
@@ -22,6 +28,7 @@ import {
   isSizableDecreeTool,
   isWaterPipeEra,
 } from '../sim/constants.ts';
+import { resolveBuildingPlacementRot } from '../sim/stationAlignment.ts';
 import { DISTRICT_SPEC_DEFS, computeDistrictSummaries, getDistrictForTile } from '../sim/districts.ts';
 import { WorldState } from '../sim/engine.ts';
 import { networkGapMap } from '../sim/networkDiagnostics.ts';
@@ -45,6 +52,7 @@ import {
   ToolPreviewDetails,
   UnitAgent,
   ViewLayerMode,
+  getSubwayCurveGeom,
 } from '../types.ts';
 import {
   type ViewCornerProvider,
@@ -315,11 +323,19 @@ function strengthColor(ratio: number): string {
 let forecastKey = '';
 let forecastMemo: ServiceLoadLine | null = null;
 
-function forecastLine(state: WorldState, civ: Civilization, st: StructureType, x: number, y: number): ServiceLoadLine | null {
-  const key = `${st}|${x}|${y}|${civ.id}|${state.totalTicks}|${state.renderDirtyVersion}`;
+function forecastLine(
+  state: WorldState,
+  civ: Civilization,
+  st: StructureType,
+  x: number,
+  y: number,
+  lotW = 1,
+  lotH = 1
+): ServiceLoadLine | null {
+  const key = `${st}|${x}|${y}|${lotW}x${lotH}|${civ.id}|${state.totalTicks}|${state.renderDirtyVersion}`;
   if (key === forecastKey) return forecastMemo;
   forecastKey = key;
-  const f = forecastServiceStation(state, civ, st, x, y);
+  const f = forecastServiceStation(state, civ, st, x, y, lotW, lotH);
   forecastMemo = f ? { text: forecastText(f), color: strengthColor(f.ratio) } : null;
   return forecastMemo;
 }
@@ -941,6 +957,8 @@ function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile): Stru
   if (tool === 'civ_sewage_plant') return 'sewage_plant';
   if (tool === 'civ_landfill') return 'landfill';
   if (tool === 'civ_incinerator') return 'incinerator';
+  if (tool === 'civ_compost') return 'compost_yard';
+  if (tool === 'civ_plasma_waste') return 'plasma_gasifier';
   return 'none';
 }
 
@@ -1223,7 +1241,10 @@ export function renderWorld(
   if (interaction.activeTool === 'civ_market' && effectivePreviewTiles.length >= 2) {
     samplePreviewSt = 'market';
   }
-  const decRot = interaction.decreeRotation ?? state.activeDecreeRotation;
+  const decRot: 0 | 1 | 2 | 3 =
+    !state.activeDecreeRotationManual && firstPrevTile && samplePreviewSt !== 'none'
+      ? resolveBuildingPlacementRot(state.tiles, samplePreviewSt, firstPrevTile.x, firstPrevTile.y, 1, 1, null)
+      : (interaction.decreeRotation ?? state.activeDecreeRotation);
   const fixedPreviewDims = getFixedMultiTileDims(samplePreviewSt, decRot);
   const expandDims =
     effectivePreviewTiles.length === 1 && samplePreviewSt !== 'none'
@@ -1267,15 +1288,25 @@ export function renderWorld(
     TOOL_DEFS[interaction.activeTool].category === 'decree' &&
     samplePreviewSt !== 'none'
   ) {
-    const sr = getStructureServiceRadius(samplePreviewSt, chosen);
+    const pts = effectivePreviewTiles.length > 0 ? effectivePreviewTiles : [interaction.hoverTile];
+    let pMinX = Infinity;
+    let pMaxX = -Infinity;
+    let pMinY = Infinity;
+    let pMaxY = -Infinity;
+    let sumX = 0;
+    let sumY = 0;
+    for (const p of pts) {
+      sumX += p.x;
+      sumY += p.y;
+      if (p.x < pMinX) pMinX = p.x;
+      if (p.x > pMaxX) pMaxX = p.x;
+      if (p.y < pMinY) pMinY = p.y;
+      if (p.y > pMaxY) pMaxY = p.y;
+    }
+    const pLotW = Math.max(1, pMaxX - pMinX + 1);
+    const pLotH = Math.max(1, pMaxY - pMinY + 1);
+    const sr = getStructureServiceRadius(samplePreviewSt, chosen, 1, pLotW, pLotH);
     if (sr !== null) {
-      const pts = effectivePreviewTiles.length > 0 ? effectivePreviewTiles : [interaction.hoverTile];
-      let sumX = 0;
-      let sumY = 0;
-      for (const p of pts) {
-        sumX += p.x;
-        sumY += p.y;
-      }
       const ht = state.tiles[interaction.hoverTile.y]?.[interaction.hoverTile.x];
       activeServicePreview = {
         centerX: sumX / pts.length,
@@ -1284,7 +1315,7 @@ export function renderWorld(
         radius: sr,
         footprintSet: effectivePreviewSet,
         label: TOOL_DEFS[interaction.activeTool].shortLabel,
-        load: forecastLine(state, chosen, samplePreviewSt, sumX / pts.length, sumY / pts.length),
+        load: forecastLine(state, chosen, samplePreviewSt, sumX / pts.length, sumY / pts.length, pLotW, pLotH),
       };
     }
   } else if (!pmClean) {
@@ -1295,7 +1326,10 @@ export function renderWorld(
       if (selT && selT.structure !== 'none') {
         const svcSt: StructureType = hasSubwayStation(selT) ? 'metro_station' : selT.structure;
         const ownerCiv = state.getCiv(selT.ownerCivId) ?? chosen;
-        const sr = getStructureServiceRadius(svcSt, ownerCiv, selT.level);
+        const selPrimary =
+          selT.multiTileOrigin ? (state.tiles[selT.multiTileOrigin.y]?.[selT.multiTileOrigin.x] ?? selT) : selT;
+        const selSz = isMultiTile(selPrimary) ? getMultiTileSize(selPrimary) : { w: 1, h: 1 };
+        const sr = getStructureServiceRadius(svcSt, ownerCiv, selPrimary.level, selSz.w, selSz.h);
         if (sr !== null) {
           const fp = new Set<string>();
           let cxSvc = selT.x;
@@ -1576,11 +1610,12 @@ export function renderWorld(
     }
     const mwRaw = maxX - minX + 1;
     const mhRaw = maxY - minY + 1;
+    const maxRectDim = samplePreviewSt === 'landfill' ? LANDFILL_MAX_LOT_DIM : 4;
     const isRectMulti =
       mwRaw >= 1 &&
       mhRaw >= 1 &&
-      mwRaw <= 4 &&
-      mhRaw <= 4 &&
+      mwRaw <= maxRectDim &&
+      mhRaw <= maxRectDim &&
       effectivePreviewTiles.length === mwRaw * mhRaw &&
       (mwRaw * mhRaw > 1 || fixedPreviewDims !== null || isMultiTile2x2(samplePreviewSt)) &&
       (fixedPreviewDims !== null || isMultiTile2x2(samplePreviewSt) || isSizableDecreeTool(interaction.activeTool));
@@ -1821,38 +1856,104 @@ export function renderWorld(
         const p = tileToScreenElevated(tx, ty, t.elevation, cam, vw, vh);
         const mx = p.x;
         const my = p.y + (TILE_H * z) / 2;
-
-        const right = state.tiles[ty]?.[tx + 1];
-        if (right && (right.subwayTunnel || hasSubwayStation(right))) {
-          const rp = tileToScreenElevated(tx + 1, ty, right.elevation, cam, vw, vh);
+        const cg = getSubwayCurveGeom(t);
+        if (cg) {
+          const toScr = (lx: number, lz: number): { x: number; y: number } => {
+            const sp = tileToScreenElevated(
+              tx + lx - 0.5,
+              ty + lz - 0.5,
+              subwayElevationAt(state.tiles, tx + lx, ty + lz),
+              cam,
+              vw,
+              vh
+            );
+            return { x: sp.x, y: sp.y + (TILE_H * z) / 2 };
+          };
+          const p0 = toScr(cg.inPt[0], cg.inPt[1]);
+          const pc = toScr(cg.ctrlPt[0], cg.ctrlPt[1]);
+          const p1 = toScr(cg.outPt[0], cg.outPt[1]);
           ctx.strokeStyle = 'rgba(6, 182, 212, 0.36)';
           ctx.lineWidth = 6.2 * z;
           ctx.beginPath();
-          ctx.moveTo(mx, my);
-          ctx.lineTo(rp.x, rp.y + (TILE_H * z) / 2);
+          ctx.moveTo(p0.x, p0.y);
+          ctx.quadraticCurveTo(pc.x, pc.y, p1.x, p1.y);
           ctx.stroke();
           ctx.strokeStyle = '#22d3ee';
           ctx.lineWidth = 2.0 * z;
           ctx.beginPath();
-          ctx.moveTo(mx, my);
-          ctx.lineTo(rp.x, rp.y + (TILE_H * z) / 2);
+          ctx.moveTo(p0.x, p0.y);
+          ctx.quadraticCurveTo(pc.x, pc.y, p1.x, p1.y);
           ctx.stroke();
+        } else {
+          const right = state.tiles[ty]?.[tx + 1];
+          if (right && (right.subwayTunnel || hasSubwayStation(right)) && !getSubwayCurveGeom(right)) {
+            const rp = tileToScreenElevated(tx + 1, ty, right.elevation, cam, vw, vh);
+            ctx.strokeStyle = 'rgba(6, 182, 212, 0.36)';
+            ctx.lineWidth = 6.2 * z;
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(rp.x, rp.y + (TILE_H * z) / 2);
+            ctx.stroke();
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2.0 * z;
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(rp.x, rp.y + (TILE_H * z) / 2);
+            ctx.stroke();
+          }
+          const down = state.tiles[ty + 1]?.[tx];
+          if (down && (down.subwayTunnel || hasSubwayStation(down)) && !getSubwayCurveGeom(down)) {
+            const dp = tileToScreenElevated(tx, ty + 1, down.elevation, cam, vw, vh);
+            ctx.strokeStyle = 'rgba(6, 182, 212, 0.36)';
+            ctx.lineWidth = 6.2 * z;
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(dp.x, dp.y + (TILE_H * z) / 2);
+            ctx.stroke();
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2.0 * z;
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(dp.x, dp.y + (TILE_H * z) / 2);
+            ctx.stroke();
+          }
         }
-        const down = state.tiles[ty + 1]?.[tx];
-        if (down && (down.subwayTunnel || hasSubwayStation(down))) {
-          const dp = tileToScreenElevated(tx, ty + 1, down.elevation, cam, vw, vh);
-          ctx.strokeStyle = 'rgba(6, 182, 212, 0.36)';
-          ctx.lineWidth = 6.2 * z;
-          ctx.beginPath();
-          ctx.moveTo(mx, my);
-          ctx.lineTo(dp.x, dp.y + (TILE_H * z) / 2);
-          ctx.stroke();
-          ctx.strokeStyle = '#22d3ee';
-          ctx.lineWidth = 2.0 * z;
-          ctx.beginPath();
-          ctx.moveTo(mx, my);
-          ctx.lineTo(dp.x, dp.y + (TILE_H * z) / 2);
-          ctx.stroke();
+        const sde = t.subwayDiagEdges ?? 0;
+        if (sde & 1) {
+          const ne = state.tiles[ty - 1]?.[tx + 1];
+          if (ne && (ne.subwayTunnel || hasSubwayStation(ne)) && (!cg || !getSubwayCurveGeom(ne))) {
+            const np = tileToScreenElevated(tx + 1, ty - 1, ne.elevation, cam, vw, vh);
+            ctx.strokeStyle = 'rgba(6, 182, 212, 0.36)';
+            ctx.lineWidth = 6.2 * z;
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(np.x, np.y + (TILE_H * z) / 2);
+            ctx.stroke();
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2.0 * z;
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(np.x, np.y + (TILE_H * z) / 2);
+            ctx.stroke();
+          }
+        }
+        if (sde & 2) {
+          const se = state.tiles[ty + 1]?.[tx + 1];
+          if (se && (se.subwayTunnel || hasSubwayStation(se)) && (!cg || !getSubwayCurveGeom(se))) {
+            const sp = tileToScreenElevated(tx + 1, ty + 1, se.elevation, cam, vw, vh);
+            ctx.strokeStyle = 'rgba(6, 182, 212, 0.36)';
+            ctx.lineWidth = 6.2 * z;
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(sp.x, sp.y + (TILE_H * z) / 2);
+            ctx.stroke();
+            ctx.strokeStyle = '#22d3ee';
+            ctx.lineWidth = 2.0 * z;
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(sp.x, sp.y + (TILE_H * z) / 2);
+            ctx.stroke();
+          }
         }
 
         // Hub dot or isolated tunnel marker
@@ -1886,7 +1987,12 @@ export function renderWorld(
       // Animate glowing 3-car underground Subway Trains along each metro line!
       state.transitLines.forEach((line, lIdx) => {
         if (line.mode !== 'metro') return;
-        const pts = line.path && line.path.length >= 2 ? line.path : [line.from, line.to];
+        const rawPts = line.path && line.path.length >= 2 ? line.path : [line.from, line.to];
+        const { pts: smoothPts } = expandSubwayPathPoints(state.tiles, rawPts, 6);
+        const pts =
+          smoothPts.length >= 2
+            ? smoothPts
+            : rawPts.map((pt) => ({ x: pt.x, y: pt.y, elev: state.tiles[pt.y]?.[pt.x]?.elevation ?? 1 }));
         const raw = ((interaction.timeSec * 0.22 + lIdx * 0.37) % 1 + 1) % 1;
         const tri = raw < 0.5 ? raw * 2 : (1 - raw) * 2;
         const samplePt = (uPos: number): { sx: number; sy: number } => {
@@ -1895,18 +2001,18 @@ export function renderWorld(
           const frac = scaled - i0;
           const a = pts[i0];
           const b = pts[i0 + 1];
-          const ea = state.tiles[a.y]?.[a.x]?.elevation ?? 1;
-          const eb = state.tiles[b.y]?.[b.x]?.elevation ?? 1;
-          const p1 = tileToScreenElevated(a.x, a.y, ea, cam, vw, vh);
-          const p2 = tileToScreenElevated(b.x, b.y, eb, cam, vw, vh);
+          const px = a.x + (b.x - a.x) * frac;
+          const py = a.y + (b.y - a.y) * frac;
+          const el = a.elev + (b.elev - a.elev) * frac;
+          const sp = tileToScreenElevated(px, py, el, cam, vw, vh);
           return {
-            sx: p1.x + (p2.x - p1.x) * frac,
-            sy: p1.y + (p2.y - p1.y) * frac + (TILE_H * z) / 2,
+            sx: sp.x,
+            sy: sp.y + (TILE_H * z) / 2,
           };
         };
         const dirSign = raw < 0.5 ? 1 : -1;
         for (let car = 0; car < 3; car++) {
-          const cPos = clamp(tri - dirSign * car * (0.35 / Math.max(1, pts.length - 1)), 0, 1);
+          const cPos = clamp(tri - dirSign * car * (0.35 / Math.max(1, rawPts.length - 1)), 0, 1);
           const pos = samplePt(cPos);
           ctx.fillStyle = car === 0 ? '#fef08a' : '#e0f2fe';
           ctx.beginPath();

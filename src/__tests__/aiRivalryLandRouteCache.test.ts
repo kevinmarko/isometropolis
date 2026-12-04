@@ -24,7 +24,7 @@ function makeCiv(id: number, x: number, y: number): Civilization {
     cities: [{ x, y }], food: 200, wood: 200, stone: 200, gold: 2000, knowledge: 300, educationLevel: 50, health: 80,
     residents: 400, population: 400, housingCap: 600, doctrine: 'balanced', autoBuild: true, rallyPoint: null,
     avatarUnitId: null, wonderBuilt: false, taxRate: 9,
-    ordinances: { transit_subsidy: false, clean_air: false, night_markets: false, free_clinics: false },
+    ordinances: { transit_subsidy: false, clean_air: false, night_markets: false, free_clinics: false, zero_waste: false },
     budget: createDefaultBudget(), relations: {},
   };
 }

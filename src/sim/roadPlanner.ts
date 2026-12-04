@@ -10,7 +10,8 @@ import {
 } from '../types.ts';
 import type { Tile } from '../types.ts';
 import type { WorldState } from './engine.ts';
-import { BRIDGE_KIND_DEFS, ERA_DEFS, ROAD_STYLE_DEFS, STRUCTURE_DEFS } from './constants.ts';
+import { BRIDGE_KIND_DEFS, ERA_DEFS, ROAD_STYLE_DEFS, STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
+import { planElRailDrag } from './elRailPlacement.ts';
 import { canStampElevatedDeckTile, elRailInHighwayPath, partnerOffsetFor } from './highwayBuild.ts';
 
 /** Longest 45-degree drag and largest block ring a single corridor drag lays. Longer drags are trimmed with a notice. */
@@ -66,6 +67,14 @@ export function corridorTileCost(
   bridgeKind: BridgeKind,
   forceBridgeCost = false
 ): { wood: number; stone: number; gold: number } {
+  if (tool === 'civ_el_rail') {
+    const elDef = TOOL_DEFS.civ_el_rail;
+    return { wood: elDef.woodCost, stone: elDef.stoneCost, gold: elDef.goldCost };
+  }
+  if (tool === 'civ_subway') {
+    const subDef = TOOL_DEFS.civ_subway;
+    return { wood: subDef.woodCost, stone: subDef.stoneCost, gold: subDef.goldCost };
+  }
   if (forceBridgeCost || isOpenWaterTile(t)) {
     const bDef = BRIDGE_KIND_DEFS[bridgeKind];
     return { wood: bDef.woodCost, stone: bDef.stoneCost, gold: bDef.goldCost };
@@ -77,6 +86,100 @@ export function corridorTileCost(
   }
   const rDef = ROAD_STYLE_DEFS[roadStyle];
   return { wood: rDef.woodCost, stone: rDef.stoneCost + (tunnel ? 4 : 0), gold: rDef.goldCost + (tunnel ? 3 : 0) };
+}
+
+/** Why an underground Subway Tunnel bore cannot pass beneath `t`, or null when passable. */
+export function subwayTileBlockReason(t: Tile | undefined, civId: number): string | null {
+  if (!t) return 'off the map';
+  if (t.terrain === 'lava') return 'lava';
+  if (t.ownerCivId !== null && t.ownerCivId !== civId) return "another realm's land";
+  return null;
+}
+
+export interface SubwayDragPlan {
+  /** Indices into `coords` that bore a new `subwayTunnel`. */
+  build: number[];
+  /** Indices into `coords` that already carry `subwayTunnel` (preserved for free; merge diagEdges/curveGeom). */
+  existing: number[];
+  /** First tile that refuses the underground bore, or null. */
+  blocked: { x: number; y: number; reason: string } | null;
+  cost: { wood: number; stone: number; gold: number };
+}
+
+export function planSubwayDrag(tiles: Tile[][], coords: readonly Coord[], civId: number): SubwayDragPlan {
+  const build: number[] = [];
+  const existing: number[] = [];
+  let blocked: SubwayDragPlan['blocked'] = null;
+  const seen = new Set<string>();
+  for (let i = 0; i < coords.length; i++) {
+    const c = coords[i];
+    const key = `${c.x},${c.y}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const t = tiles[c.y]?.[c.x];
+    const reason = subwayTileBlockReason(t, civId);
+    if (reason) {
+      blocked ??= { x: c.x, y: c.y, reason };
+      continue;
+    }
+    if (t!.subwayTunnel) existing.push(i);
+    else build.push(i);
+  }
+  const def = TOOL_DEFS.civ_subway;
+  const n = blocked ? 0 : build.length;
+  return {
+    build: blocked ? [] : build,
+    existing: blocked ? [] : existing,
+    blocked,
+    cost: { wood: n * def.woodCost, stone: n * def.stoneCost, gold: n * def.goldCost },
+  };
+}
+
+export interface StampSubwayTunnelOpts {
+  curveGeom?: CurveTileGeom;
+  diagEdges?: number;
+  level?: 1 | 2 | 3 | 4;
+  /** When crossing an existing curved subway bore, preserve its prior `subwayCurveGeom` if set. */
+  preserveExistingCurveGeom?: boolean;
+}
+
+function cloneSubwayCurveGeom(cg: CurveTileGeom): CurveTileGeom {
+  return {
+    inPt: [cg.inPt[0], cg.inPt[1]],
+    ctrlPt: [cg.ctrlPt[0], cg.ctrlPt[1]],
+    outPt: [cg.outPt[0], cg.outPt[1]],
+    tIn: [cg.tIn[0], cg.tIn[1]],
+    tOut: [cg.tOut[0], cg.tOut[1]],
+    tangent: [cg.tangent[0], cg.tangent[1]],
+    curvature: cg.curvature,
+    t0: cg.t0,
+    t1: cg.t1,
+    ...(cg.s0 !== undefined ? { s0: cg.s0 } : {}),
+    ...(cg.seq !== undefined ? { seq: cg.seq } : {}),
+  };
+}
+
+/**
+ * Stamps or updates an underground `subwayTunnel` bore on `t`, preserving surface structures,
+ * merging `subwayDiagEdges`, cloning `subwayCurveGeom`, preserving `subwayLevel`, and claiming neutral dry land.
+ * Returns `true` when a brand-new bore was dug, `false` when updating an existing `subwayTunnel`.
+ */
+export function stampSubwayTunnelTile(t: Tile, civId: number, opts: StampSubwayTunnelOpts = {}): boolean {
+  const wasTunnel = Boolean(t.subwayTunnel);
+  t.subwayTunnel = true;
+  const mergedDiag = ((t.subwayDiagEdges ?? 0) | (opts.diagEdges ?? 0)) || undefined;
+  t.subwayDiagEdges = mergedDiag;
+  if (wasTunnel && opts.preserveExistingCurveGeom && t.subwayCurveGeom) {
+    t.subwayCurveGeom = cloneSubwayCurveGeom(t.subwayCurveGeom);
+  } else if (opts.curveGeom) {
+    t.subwayCurveGeom = cloneSubwayCurveGeom(opts.curveGeom);
+  }
+  const preservedLevel = opts.level ?? t.subwayLevel;
+  if (preservedLevel !== undefined) t.subwayLevel = preservedLevel;
+  if (t.ownerCivId === null && t.elevation > 0) {
+    t.ownerCivId = civId;
+  }
+  return !wasTunnel;
 }
 
 export interface CorridorDragRequest {
@@ -721,7 +824,9 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
   };
 
   const isBlockRing = req.tool === 'civ_road' && Boolean(req.blockRing);
-  const isCurveReq = req.mode === 'curve' && (req.tool === 'civ_road' || req.tool === 'civ_rail');
+  const isCurveReq =
+    req.mode === 'curve' &&
+    (req.tool === 'civ_road' || req.tool === 'civ_rail' || req.tool === 'civ_el_rail' || req.tool === 'civ_subway');
   if (!req.straightLock && !isBlockRing && !isCurveReq) {
     end = clampStraightAxisDrift(start, end);
   }
@@ -730,7 +835,7 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
   if (req.snap && !req.straightLock && !req.blockRing && !isCurveReq) {
     const preSnapIsDiag45 =
       Boolean(req.allowDiagonal) &&
-      (req.tool === 'civ_road' || req.tool === 'civ_rail') &&
+      (req.tool === 'civ_road' || req.tool === 'civ_rail' || req.tool === 'civ_el_rail' || req.tool === 'civ_subway') &&
       Math.abs(end.x - start.x) >= 2 &&
       Math.abs(end.y - start.y) >= 2 &&
       Math.abs(Math.abs(end.x - start.x) - Math.abs(end.y - start.y)) <= 1;
@@ -813,8 +918,8 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
         Math.abs(end.x - start.x) >= 2 &&
         Math.abs(end.y - start.y) >= 2 &&
         Math.abs(Math.abs(end.x - start.x) - Math.abs(end.y - start.y)) <= 1)) &&
-    (req.tool === 'civ_road' || req.tool === 'civ_rail') &&
-    (req.tool === 'civ_rail' || !diagonalCrossesWater(state, start, end))
+    (req.tool === 'civ_road' || req.tool === 'civ_rail' || req.tool === 'civ_el_rail' || req.tool === 'civ_subway') &&
+    (req.tool !== 'civ_road' || !diagonalCrossesWater(state, start, end))
   ) {
     mode = 'diagonal_45';
     let cx = start.x;
@@ -1044,7 +1149,27 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
   let wood = 0;
   let stone = 0;
   let gold = 0;
-  if (req.tool === 'civ_highway') {
+  let valid = coords.length > 0;
+  let invalidReason: string | undefined;
+  if (req.tool === 'civ_el_rail') {
+    const elPlan = planElRailDrag(state.tiles, coords, state.chosenCivId);
+    wood = elPlan.cost.wood;
+    stone = elPlan.cost.stone;
+    gold = elPlan.cost.gold;
+    if (elPlan.blocked) {
+      valid = false;
+      invalidReason = `No Elevated Rail built: ${elPlan.blocked.reason} at (${elPlan.blocked.x}, ${elPlan.blocked.y}).`;
+    }
+  } else if (req.tool === 'civ_subway') {
+    const subPlan = planSubwayDrag(state.tiles, coords, state.chosenCivId);
+    wood = subPlan.cost.wood;
+    stone = subPlan.cost.stone;
+    gold = subPlan.cost.gold;
+    if (subPlan.blocked) {
+      valid = false;
+      invalidReason = `No Subway Tunnel built: ${subPlan.blocked.reason} at (${subPlan.blocked.x}, ${subPlan.blocked.y}).`;
+    }
+  } else if (req.tool === 'civ_highway') {
     const boreKeySet = new Set<string>();
     if (req.autoApproveTunnels) {
       for (const bore of tunnelBores) {
@@ -1101,7 +1226,8 @@ export function planCorridorDrag(state: WorldState, req: CorridorDragRequest): C
     slopeTiles,
     snapTarget,
     cost: { wood, stone, gold, faith: 0 },
-    valid: coords.length > 0,
+    valid,
+    ...(invalidReason ? { invalidReason } : {}),
     notice: notices.length > 0 ? [...new Set(notices)].join(' ') : undefined,
   };
 }

@@ -33,6 +33,7 @@
  */
 import {
   STRUCTURE_DEFS,
+  distSqToFootprint,
   eraWeight,
   getDepartmentBudgetMult,
   getFixedMultiTileDims,
@@ -43,6 +44,9 @@ import {
   isMultiTile,
   isMultiTile2x2,
   isMultiTilePrimary,
+  lotAreaRatio,
+  lotCapacityMult,
+  withinFootprintRadius,
 } from './constants.ts';
 import { MAP_SIZE } from '../types.ts';
 import type { Civilization, StructureType, Tile, UtilityShortage, WorldContext } from '../types.ts';
@@ -66,7 +70,48 @@ export const SERVICE_BASE_CAPACITY: Partial<Record<StructureType, number>> = {
   hospital: 1000,
 };
 
-export const SERVICE_MAX_LEVEL = 3;
+export const SERVICE_MAX_LEVEL = 4;
+
+/** Transit terminals, depots & garages eligible for paid Lv 1->4 capacity/catchment upgrades. */
+export const TRANSIT_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'train_station',
+  'grand_central',
+  'metro_station',
+  'transit_depot',
+  'ferry_terminal',
+  'parking_garage',
+]);
+
+export type TransitCorridorKind = 'rail_track' | 'el_rail' | 'subway';
+
+export function isUpgradeableTransitBuilding(st: StructureType): boolean {
+  return TRANSIT_UPGRADEABLE_STRUCTURES.has(st);
+}
+
+/** Gold cost to upgrade a transit terminal / depot / garage from `level` to `level + 1` (Lv 1..3 -> 2..4). */
+export function transitBuildingUpgradeCost(
+  st: StructureType,
+  level: number,
+  lotW = 1,
+  lotH = 1
+): number {
+  const def = STRUCTURE_DEFS[st];
+  const base = Math.max(12, def.goldCost + Math.round((def.woodCost + def.stoneCost) / 2));
+  const areaRatio = lotAreaRatio(st, lotW, lotH);
+  const lotScale = areaRatio <= 1 ? 1 : 1 + (areaRatio - 1) * 0.5;
+  const lv = Math.max(1, Math.min(SERVICE_MAX_LEVEL, Math.round(level || 1)));
+  return Math.round(base * 2.5 * lv * lotScale);
+}
+
+/** Per-tile Gold cost to upgrade a rail track, elevated rail viaduct, or subway tunnel from `currentLevel` to `currentLevel + 1`. */
+export function corridorUpgradeCost(
+  kind: TransitCorridorKind,
+  currentLevel: number
+): number {
+  const lv = Math.max(1, Math.min(SERVICE_MAX_LEVEL, Math.round(currentLevel || 1)));
+  const base = kind === 'el_rail' ? 6 : kind === 'subway' ? 5 : 4;
+  return base * lv;
+}
 
 /** Gameplay (pace) years an old save takes to move from the old on/off coverage to the capacity rules. */
 export const SERVICE_PHASE_IN_PACE_YEARS = 4;
@@ -94,23 +139,54 @@ export function isCapacityService(st: StructureType): boolean {
   return SERVICE_BASE_CAPACITY[st] !== undefined;
 }
 
-/** A service building's level, 1..3 (tiles default to level 1; the paid Upgrade raises it). */
+/** A service building's level, 1..4 (tiles default to level 1; the paid Upgrade raises it). */
 export function serviceLevel(t: Pick<Tile, 'level'>): number {
   const lv = Math.round(t.level || 1);
   return lv < 1 ? 1 : lv > SERVICE_MAX_LEVEL ? SERVICE_MAX_LEVEL : lv;
 }
 
-/** Residents this building can serve: base x level x department budget multiplier. */
-export function serviceCapacityOf(t: Pick<Tile, 'structure' | 'level'>, budgetMult: number): number {
-  const base = SERVICE_BASE_CAPACITY[t.structure] ?? 0;
-  return base * serviceLevel(t) * budgetMult;
+function resolveStationFootprintSize(
+  t: Pick<Tile, 'structure'> & {
+    multiTileOrigin?: Tile['multiTileOrigin'];
+    multiTileSize?: Tile['multiTileSize'];
+    buildingRot?: Tile['buildingRot'];
+  }
+): { w: number; h: number } {
+  if (t.multiTileOrigin) return getMultiTileSize(t);
+  if (
+    t.multiTileOrigin === undefined &&
+    t.multiTileSize &&
+    Number.isFinite(t.multiTileSize.w) &&
+    Number.isFinite(t.multiTileSize.h) &&
+    t.multiTileSize.w >= 1 &&
+    t.multiTileSize.h >= 1
+  ) {
+    return t.multiTileSize;
+  }
+  return { w: 1, h: 1 };
 }
 
-/** Gold the paid Upgrade from `level` to `level + 1` costs. */
-export function serviceUpgradeCost(st: StructureType, level: number): number {
+/** Residents this building can serve: base x level x multi-tile lot capacity multiplier x department budget multiplier. */
+export function serviceCapacityOf(
+  t: Pick<Tile, 'structure' | 'level'> & {
+    multiTileOrigin?: Tile['multiTileOrigin'];
+    multiTileSize?: Tile['multiTileSize'];
+    buildingRot?: Tile['buildingRot'];
+  },
+  budgetMult: number
+): number {
+  const base = SERVICE_BASE_CAPACITY[t.structure] ?? 0;
+  const sz = resolveStationFootprintSize(t);
+  return base * serviceLevel(t) * lotCapacityMult(t.structure, sz.w, sz.h) * budgetMult;
+}
+
+/** Gold the paid Upgrade from `level` to `level + 1` costs (1x1 keeps exact `base * 3 * level`). */
+export function serviceUpgradeCost(st: StructureType, level: number, lotW = 1, lotH = 1): number {
   const def = STRUCTURE_DEFS[st];
   const base = Math.max(10, def.goldCost + Math.round((def.woodCost + def.stoneCost) / 2));
-  return base * 3 * level;
+  const areaRatio = lotAreaRatio(st, lotW, lotH);
+  const lotScale = areaRatio <= 1 ? 1 : 1 + (areaRatio - 1) * 0.5;
+  return Math.round(base * 3 * level * lotScale);
 }
 
 /**
@@ -377,23 +453,27 @@ export function computeServiceCapacity(
       const st = list[i];
       starts[i] = n;
       const rad = st.radius;
-      const radSq = rad * rad;
-      const cx = st.tile.x;
-      const cy = st.tile.y;
+      const ox = st.tile.multiTileOrigin?.x ?? st.tile.x;
+      const oy = st.tile.multiTileOrigin?.y ?? st.tile.y;
+      const sz = getMultiTileSize(st.tile);
+      const mw = sz.w;
+      const mh = sz.h;
       const civId = st.civId;
-      const side = 2 * rad + 1;
-      if (n + side * side > s.covered.length) {
-        const grown = new Int32Array(Math.max(n + side * side, s.covered.length * 2));
+      const spanW = mw + 2 * rad;
+      const spanH = mh + 2 * rad;
+      if (n + spanW * spanH > s.covered.length) {
+        const grown = new Int32Array(Math.max(n + spanW * spanH, s.covered.length * 2));
         grown.set(s.covered.subarray(0, n));
         s.covered = grown;
       }
       const covered = s.covered;
-      for (let dy = -rad; dy <= rad; dy++) {
-        const ny = cy + dy;
-        if (ny < 0 || ny >= MAP_SIZE) continue;
-        for (let dx = -rad; dx <= rad; dx++) {
-          const nx = cx + dx;
-          if (nx < 0 || nx >= MAP_SIZE || dx * dx + dy * dy > radSq) continue;
+      const y0 = oy - rad < 0 ? 0 : oy - rad;
+      const y1 = oy + mh - 1 + rad >= MAP_SIZE ? MAP_SIZE - 1 : oy + mh - 1 + rad;
+      const x0 = ox - rad < 0 ? 0 : ox - rad;
+      const x1 = ox + mw - 1 + rad >= MAP_SIZE ? MAP_SIZE - 1 : ox + mw - 1 + rad;
+      for (let ny = y0; ny <= y1; ny++) {
+        for (let nx = x0; nx <= x1; nx++) {
+          if (!withinFootprintRadius(nx, ny, ox, oy, mw, mh, rad)) continue;
           const nIdx = ny * MAP_SIZE + nx;
           const o = owner[nIdx];
           if (o === -1 || o === civId) {
@@ -418,7 +498,9 @@ export function computeServiceCapacity(
       const raw = load <= 0 ? 1 : Math.min(1, st.capacity / load);
       const ratio = 1 - blend * (1 - raw);
       const q = Math.max(1, Math.round(ratio * 100));
-      s.stations.set(st.tile.y * MAP_SIZE + st.tile.x, { kind, civId: st.civId, load, capacity: st.capacity, ratio });
+      const ox = st.tile.multiTileOrigin?.x ?? st.tile.x;
+      const oy = st.tile.multiTileOrigin?.y ?? st.tile.y;
+      s.stations.set(oy * MAP_SIZE + ox, { kind, civId: st.civId, load, capacity: st.capacity, ratio });
       for (let j = from; j < to; j++) {
         const nIdx = covered[j];
         if (isCivicResOnly && isNonResidentialTile(tiles[(nIdx / MAP_SIZE) | 0][nIdx % MAP_SIZE])) continue;
@@ -479,21 +561,24 @@ function computeFarStrength(s: ServiceState, kind: ServiceKind, list: ServiceSta
   for (const st of list) {
     const civId = st.civId;
     if (civId < 0) continue;
-    const ratio = s.stations.get(st.tile.y * MAP_SIZE + st.tile.x)?.ratio ?? 1;
+    const ox = st.tile.multiTileOrigin?.x ?? st.tile.x;
+    const oy = st.tile.multiTileOrigin?.y ?? st.tile.y;
+    const sz = getMultiTileSize(st.tile);
+    const mw = sz.w;
+    const mh = sz.h;
+    const ratio = s.stations.get(oy * MAP_SIZE + ox)?.ratio ?? 1;
     if (ratio > (bestByCiv.get(civId) ?? 0)) bestByCiv.set(civId, ratio);
     const rad = st.radius;
     const radSq = rad * rad;
     const outer = rad + SERVICE_FAR_SPAN;
     const outerSq = outer * outer;
-    const cx = st.tile.x;
-    const cy = st.tile.y;
-    for (let dy = -outer; dy <= outer; dy++) {
-      const ny = cy + dy;
-      if (ny < 0 || ny >= MAP_SIZE) continue;
-      for (let dx = -outer; dx <= outer; dx++) {
-        const nx = cx + dx;
-        if (nx < 0 || nx >= MAP_SIZE) continue;
-        const dSq = dx * dx + dy * dy;
+    const y0 = oy - outer < 0 ? 0 : oy - outer;
+    const y1 = oy + mh - 1 + outer >= MAP_SIZE ? MAP_SIZE - 1 : oy + mh - 1 + outer;
+    const x0 = ox - outer < 0 ? 0 : ox - outer;
+    const x1 = ox + mw - 1 + outer >= MAP_SIZE ? MAP_SIZE - 1 : ox + mw - 1 + outer;
+    for (let ny = y0; ny <= y1; ny++) {
+      for (let nx = x0; nx <= x1; nx++) {
+        const dSq = distSqToFootprint(nx, ny, ox, oy, mw, mh);
         if (dSq <= radSq || dSq > outerSq) continue;
         const nIdx = ny * MAP_SIZE + nx;
         if (owner[nIdx] !== civId || grid[nIdx] > 0) continue;
@@ -599,11 +684,14 @@ export function getServiceStrength(ctx: WorldContext, kind: ServiceKind, x: numb
   return q > 0 ? q : s.far[kind][y * MAP_SIZE + x];
 }
 
-/** Load and capacity of the service building at (x, y), or undefined if it is not one (or no pass ran yet). */
+/** Load and capacity of the service building at (x, y) (or any secondary cell of its multi-tile footprint), or undefined. */
 export function getStationLoad(ctx: WorldContext, x: number, y: number): StationLoad | undefined {
   const s = STATE.get(ctx);
   if (!s || s.tiles !== ctx.tiles) return undefined;
-  return s.stations.get(y * MAP_SIZE + x);
+  const cell = ctx.tiles[y]?.[x];
+  const ox = cell?.multiTileOrigin?.x ?? x;
+  const oy = cell?.multiTileOrigin?.y ?? y;
+  return s.stations.get(oy * MAP_SIZE + ox);
 }
 
 /** Every station's load (for the advisor and the AI). Empty before the first pass. */
@@ -671,7 +759,8 @@ export function buildServiceStations(
       const civ = civById.get(civId);
       const mult = getDepartmentBudgetMult(civ, dept);
       for (const tile of list) {
-        const radius = getStructureServiceRadius(tile.structure, civ, tile.level) ?? 6;
+        const sz = getMultiTileSize(tile);
+        const radius = getStructureServiceRadius(tile.structure, civ, tile.level, sz.w, sz.h) ?? 6;
         out.push({ tile, civId, kind, radius, capacity: serviceCapacityOf(tile, mult) });
       }
     }
@@ -735,32 +824,90 @@ export function forecastServiceStation(
   civ: Civilization,
   structure: StructureType,
   x: number,
-  y: number
+  y: number,
+  lotW?: number,
+  lotH?: number,
+  level?: number
+): StationForecast | null;
+export function forecastServiceStation(
+  ctx: WorldContext,
+  structure: StructureType,
+  x: number,
+  y: number,
+  lotW?: number,
+  lotH?: number,
+  level?: number
+): StationForecast | null;
+export function forecastServiceStation(
+  ctx: WorldContext,
+  civOrStructure: Civilization | StructureType,
+  structureOrX: StructureType | number,
+  xOrY: number,
+  yOrLotW = 1,
+  lotWOrH = 1,
+  lotHOrLevel = 1,
+  levelOpt = 1
 ): StationForecast | null {
+  let civ: Civilization | undefined;
+  let structure: StructureType;
+  let x: number;
+  let y: number;
+  let lotW: number;
+  let lotH: number;
+  let level: number;
+  if (typeof civOrStructure === 'string') {
+    civ = ctx.getCiv(ctx.chosenCivId) ?? ctx.civs[0];
+    structure = civOrStructure;
+    x = structureOrX as number;
+    y = xOrY;
+    lotW = yOrLotW;
+    lotH = lotWOrH;
+    level = lotHOrLevel;
+  } else {
+    civ = civOrStructure;
+    structure = structureOrX as StructureType;
+    x = xOrY;
+    y = yOrLotW;
+    lotW = lotWOrH;
+    lotH = lotHOrLevel;
+    level = levelOpt;
+  }
+  if (!civ) return null;
   const kind = serviceKindOf(structure);
   if (!kind) return null;
   const s = STATE.get(ctx);
   if (!s || s.tiles !== ctx.tiles) return null;
-  const radius = getStructureServiceRadius(structure, civ);
+  const mw = Math.max(1, Math.round(lotW || 1));
+  const mh = Math.max(1, Math.round(lotH || 1));
+  const lv = Math.max(1, Math.min(SERVICE_MAX_LEVEL, Math.round(level || 1))) as Tile['level'];
+  const radius = getStructureServiceRadius(structure, civ, lv, mw, mh);
   if (radius === null) return null;
   const dept = kind === 'police' || kind === 'fire' ? 'firePolice' : 'educationHealth';
-  const capacity = serviceCapacityOf({ structure, level: 1 }, getDepartmentBudgetMult(civ, dept));
+  const cx = Math.round(x);
+  const cy = Math.round(y);
+  const capacity = serviceCapacityOf(
+    {
+      structure,
+      level: lv,
+      multiTileOrigin: mw * mh > 1 ? { x: cx, y: cy } : null,
+      multiTileSize: mw * mh > 1 ? { w: mw, h: mh } : null,
+    },
+    getDepartmentBudgetMult(civ, dept)
+  );
   const tiles = ctx.tiles;
   const occ = kind === 'education' || kind === 'health' ? s.resOccupancy : s.occupancy;
   const grid = s.strength[kind];
   const others = s.stationList.filter((st) => st.kind === kind);
-  const cx = Math.round(x);
-  const cy = Math.round(y);
-  const radSq = radius * radius;
   let residentsInRange = 0;
   let load = 0;
   let underservedInRange = 0;
-  for (let dy = -radius; dy <= radius; dy++) {
-    const ny = cy + dy;
-    if (ny < 0 || ny >= MAP_SIZE) continue;
-    for (let dx = -radius; dx <= radius; dx++) {
-      const nx = cx + dx;
-      if (nx < 0 || nx >= MAP_SIZE || dx * dx + dy * dy > radSq) continue;
+  const y0 = Math.max(0, cy - radius);
+  const y1 = Math.min(MAP_SIZE - 1, cy + mh - 1 + radius);
+  const x0 = Math.max(0, cx - radius);
+  const x1 = Math.min(MAP_SIZE - 1, cx + mw - 1 + radius);
+  for (let ny = y0; ny <= y1; ny++) {
+    for (let nx = x0; nx <= x1; nx++) {
+      if (!withinFootprintRadius(nx, ny, cx, cy, mw, mh, radius)) continue;
       const idx = ny * MAP_SIZE + nx;
       const o = occ[idx];
       if (!(o > 0)) continue;
@@ -771,9 +918,10 @@ export function forecastServiceStation(
       let sharers = 1;
       for (const st of others) {
         if (owner !== null && owner !== st.civId) continue;
-        const ex = nx - st.tile.x;
-        const ey = ny - st.tile.y;
-        if (ex * ex + ey * ey <= st.radius * st.radius) sharers++;
+        const sox = st.tile.multiTileOrigin?.x ?? st.tile.x;
+        const soy = st.tile.multiTileOrigin?.y ?? st.tile.y;
+        const ssz = getMultiTileSize(st.tile);
+        if (withinFootprintRadius(nx, ny, sox, soy, ssz.w, ssz.h, st.radius)) sharers++;
       }
       load += o / sharers;
     }
@@ -868,12 +1016,15 @@ function scanServiceGap(s: ServiceState, ctx: WorldContext, civId: number, kind:
     const t = st.tile;
     const lv = serviceLevel(t);
     if (lv >= SERVICE_MAX_LEVEL || t.buildProgress < 100) continue;
-    const load = s.stations.get(t.y * MAP_SIZE + t.x);
+    const ox = t.multiTileOrigin?.x ?? t.x;
+    const oy = t.multiTileOrigin?.y ?? t.y;
+    const sz = getMultiTileSize(t);
+    const load = s.stations.get(oy * MAP_SIZE + ox);
     if (!load || load.ratio >= 0.95) continue;
-    const d = (t.x - focus.x) ** 2 + (t.y - focus.y) ** 2;
+    const d = distSqToFootprint(focus.x, focus.y, ox, oy, sz.w, sz.h);
     if (d > st.radius * st.radius || d >= bestD) continue;
     bestD = d;
-    upgradable = { x: t.x, y: t.y, level: lv, ratio: load.ratio, structure: t.structure };
+    upgradable = { x: ox, y: oy, level: lv, ratio: load.ratio, structure: t.structure };
   }
   return { kind, underserved: Math.round(total), focus, blockUnderserved: Math.round(near), upgradable };
 }

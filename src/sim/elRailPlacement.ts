@@ -10,7 +10,7 @@
  */
 import { STRUCTURE_DEFS, TOOL_DEFS } from './constants.ts';
 import { isPlayerElRail } from './elRailRamps.ts';
-import type { Coord, StructureType, Tile } from '../types.ts';
+import type { CardinalDir8, Coord, CurveTileGeom, ElevatedDeckState, StructureType, Tile } from '../types.ts';
 
 /** Ground structures a viaduct passes over: streets, track, water crossings and other low works. Never buildings. */
 export const PASSES_OVER: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -28,12 +28,13 @@ export const PASSES_OVER: ReadonlySet<StructureType> = new Set<StructureType>([
 ]);
 
 /** Rail stops a drag may run through or end on: they stay as they are and the line connects to them. */
-const RAIL_STOPS: ReadonlySet<StructureType> = new Set<StructureType>([
+export const EL_RAIL_INLINE_STOPS: ReadonlySet<StructureType> = new Set<StructureType>([
   'train_station',
   'grand_central',
   'freight_depot',
   'transit_portal',
 ]);
+const RAIL_STOPS = EL_RAIL_INLINE_STOPS;
 
 /** Player-facing refusal for anything that would not fit under a viaduct, in the cost preview and on apply. */
 export const VIADUCT_BLOCK_REASON = 'Blocked: an Elevated Rail viaduct is in the way (demolish it or build beside it)';
@@ -77,6 +78,8 @@ export function elRailBlockReason(t: Tile | undefined, civId: number): string | 
 export interface ElRailDragPlan {
   /** Indices into the drag coords of the tiles that get a new viaduct. */
   build: number[];
+  /** Indices into the drag coords of existing player viaduct tiles along the drag (free; merge diagEdges/curveGeom). */
+  existing: number[];
   /** Rail stops along the drag, left standing. */
   stops: number;
   /** The first tile that refuses the line; nothing is built when set. */
@@ -86,6 +89,7 @@ export interface ElRailDragPlan {
 
 export function planElRailDrag(tiles: Tile[][], coords: readonly Coord[], civId: number): ElRailDragPlan {
   const build: number[] = [];
+  const existing: number[] = [];
   let stops = 0;
   let blocked: ElRailDragPlan['blocked'] = null;
   const seen = new Set<string>();
@@ -97,7 +101,10 @@ export function planElRailDrag(tiles: Tile[][], coords: readonly Coord[], civId:
     const t = tiles[c.y]?.[c.x];
     // A viaduct tile is already built (a ramp on it levels out once the deck runs past it); a ramp the fix-up laid
     // over ground track is track underneath, so the viaduct is built over it.
-    if (isPlayerElRail(t, tiles)) continue;
+    if (isPlayerElRail(t, tiles)) {
+      existing.push(i);
+      continue;
+    }
     if (t && RAIL_STOPS.has(t.structure)) {
       stops++;
       continue;
@@ -110,8 +117,80 @@ export function planElRailDrag(tiles: Tile[][], coords: readonly Coord[], civId:
   const n = blocked ? 0 : build.length;
   return {
     build: blocked ? [] : build,
+    existing: blocked ? [] : existing,
     stops,
     blocked,
     cost: { wood: n * def.woodCost, stone: n * def.stoneCost, gold: n * def.goldCost },
   };
+}
+
+export function cloneElRailCurveGeom(cg: CurveTileGeom): CurveTileGeom {
+  return {
+    inPt: [cg.inPt[0], cg.inPt[1]],
+    ctrlPt: [cg.ctrlPt[0], cg.ctrlPt[1]],
+    outPt: [cg.outPt[0], cg.outPt[1]],
+    tIn: [cg.tIn[0], cg.tIn[1]],
+    tOut: [cg.tOut[0], cg.tOut[1]],
+    tangent: [cg.tangent[0], cg.tangent[1]],
+    curvature: cg.curvature,
+    t0: cg.t0,
+    t1: cg.t1,
+    ...(cg.s0 !== undefined ? { s0: cg.s0 } : {}),
+    ...(cg.seq !== undefined ? { seq: cg.seq } : {}),
+  };
+}
+
+export interface StampElRailDeckOpts {
+  roadDir?: CardinalDir8;
+  curveGeom?: CurveTileGeom;
+  diagEdges?: number;
+  level?: 1 | 2 | 3 | 4;
+  /** When updating an already-built viaduct tile at a junction, keep its prior curveGeom if present. */
+  preserveExistingCurveGeom?: boolean;
+}
+
+/**
+ * Stamps or updates an Elevated Rail viaduct deck on `t`, preserving any existing `elevatedDeck.level`,
+ * merging `diagEdges` bits, cloning isolated `curveGeom`, clearing surface zoning/trees on empty lots,
+ * and claiming neutral dry land for `civId`.
+ */
+export function stampElRailDeckTile(
+  t: Tile,
+  civId: number,
+  opts: StampElRailDeckOpts = {}
+): ElevatedDeckState {
+  const prevDeck = t.elevatedDeck?.kind === 'el_rail' ? t.elevatedDeck : undefined;
+  const preservedLevel = opts.level ?? prevDeck?.level;
+  const mergedDiag = ((prevDeck?.diagEdges ?? 0) | (opts.diagEdges ?? 0)) || undefined;
+  const resolvedCurveGeom =
+    opts.preserveExistingCurveGeom && prevDeck?.curveGeom
+      ? cloneElRailCurveGeom(prevDeck.curveGeom)
+      : opts.curveGeom
+        ? cloneElRailCurveGeom(opts.curveGeom)
+        : undefined;
+  const roadDir = opts.roadDir ?? prevDeck?.roadDir ?? 2;
+
+  const nextDeck: ElevatedDeckState = {
+    kind: 'el_rail',
+    roadDir,
+    ...(resolvedCurveGeom ? { curveGeom: resolvedCurveGeom } : {}),
+    ...(mergedDiag ? { diagEdges: mergedDiag } : {}),
+    ...(preservedLevel !== undefined ? { level: preservedLevel } : {}),
+  };
+  t.elevatedDeck = nextDeck;
+
+  if (t.structure === 'none') {
+    // Nothing may grow up through the viaduct: the lot underneath loses its zoning and any trees.
+    t.zone = 'none';
+    t.zoneDensity = 1;
+    if (t.terrain === 'forest') {
+      t.terrain = 'grass';
+      t.resourceNode = 'none';
+      t.resourceAmount = 0;
+    }
+  }
+  if (t.ownerCivId === null && t.elevation > 0) {
+    t.ownerCivId = civId;
+  }
+  return nextDeck;
 }

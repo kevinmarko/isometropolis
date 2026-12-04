@@ -11,7 +11,11 @@ import { isMultiTile, isMultiTilePrimary } from '../constants.ts';
 import { POWER_SOURCE_TYPES, SEWAGE_TYPES, WASTE_TYPES, WATER_SOURCE_TYPES } from './common.ts';
 import { powerSourceCapacityMw, powerSourceFuelGold } from './power.ts';
 import { isPumpContaminated, sewageCapacityResidents, waterSourceResidents } from './water.ts';
-import { disposalCapacityPerTick } from './waste.ts';
+import {
+  INCINERATOR_UPKEEP_GOLD,
+  PLASMA_GASIFIER_UPKEEP_GOLD,
+  disposalCapacityPerTick,
+} from './waste.ts';
 
 export function emptyUtilityLedger(): UtilityLedger {
   return {
@@ -57,6 +61,7 @@ export function buildUtilityLedger(ctx: WorldContext, civ: Civilization, inputs:
   }
   const tiles = inputs.sites;
   let gasRank = 0;
+  let wasteSiteUpkeepGold = 0;
   for (let i = 0; i < tiles.length; i++) {
     const t = tiles[i];
     const st = t.structure;
@@ -83,6 +88,8 @@ export function buildUtilityLedger(ctx: WorldContext, civ: Civilization, inputs:
       L.waste.disposalCapPerTick += d;
       addLine(L.waste.sources, st, d);
       if (st === 'landfill') L.waste.landfills.push({ x: t.x, y: t.y, fillPct: t.landfillFill ?? 0 });
+      if (st === 'incinerator') wasteSiteUpkeepGold += INCINERATOR_UPKEEP_GOLD;
+      else if (st === 'plasma_gasifier') wasteSiteUpkeepGold += PLASMA_GASIFIER_UPKEEP_GOLD;
     }
   }
   L.power.supplyMw = Number(inputs.powerSupplyMw.toFixed(1));
@@ -97,11 +104,11 @@ export function buildUtilityLedger(ctx: WorldContext, civ: Civilization, inputs:
     L.sewage.demandResidents > 0
       ? Math.round(Math.max(0, 1 - L.sewage.capacityResidents / L.sewage.demandResidents) * 100)
       : 0;
-  // Generation estimate: 3 t per finished building tile (workstream C replaces with the real tick sum).
   L.waste.backlog = Math.round(L.waste.backlog);
+  L.waste.disposalCapPerTick = Math.round(L.waste.disposalCapPerTick * 10) / 10;
   // Workstream C computes generation once per world tick in civAi settleWaste (see waste.ts).
   L.waste.generatedPerTick = civ.wasteGeneratedPerTick ?? 0;
-  L.power.fuelGoldPerTick += civ.wasteUpkeepGoldPerTick ?? 0;
+  L.power.fuelGoldPerTick += civ.wasteUpkeepGoldPerTick ?? wasteSiteUpkeepGold;
   civ.utilityLedger = L;
   return L;
 }

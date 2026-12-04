@@ -16,6 +16,7 @@ import type {
   ZoneDensity,
 } from '../types.ts';
 import { getFixedMultiTileDims, isMultiTile2x2 } from '../sim/constants.ts';
+import { resolveBuildingPlacementRot } from '../sim/stationAlignment.ts';
 import { CHUNK, ELEV_UNIT, hash01 } from '../render3d/coords3d.ts';
 import type { ChunkBatches, ChunkBuildContext } from '../render3d/chunkTypes.ts';
 import { GeoBatch } from '../render3d/geoKit.ts';
@@ -446,18 +447,18 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
     baseMesh.rebuildIfNeeded(baseWorld.tiles, baseWorld.renderDirtyVersion);
   });
 
-  it('assertStructureCoverage partitions all 93 StructureTypes and materials3d exposes valid PBR singletons', () => {
+  it('assertStructureCoverage partitions all 95 StructureTypes and materials3d exposes valid PBR singletons', () => {
     const counts = assertStructureCoverage();
     expect(counts).toEqual({
-      total: 93, // +12 utilities-overhaul types (docs/features/utilities-overhaul.md)
-      building: 80,
+      total: 95, // +2 sustainable waste types (compost_yard, plasma_gasifier)
+      building: 82,
       park: 1,
       transport: 11,
       empty: 1,
     });
 
     const builderKeys = Object.keys(BUILDING_BUILDERS);
-    expect(builderKeys.length).toBe(80); // +12 utilities-overhaul builders
+    expect(builderKeys.length).toBe(82); // +2 sustainable waste builders
     for (const [st, layer] of Object.entries(STRUCTURE_COVERAGE)) {
       if (layer === 'building') {
         expect(typeof BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS]).toBe('function');
@@ -516,7 +517,7 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
         }
 
         if (st === 'cargo_seaport') {
-          const berthRot = frontRot(baseWorld.tiles, ox, oy, dims.w, dims.h);
+          const berthRot = resolveBuildingPlacementRot(baseWorld.tiles, st, ox, oy, dims.w, dims.h, null);
           expect(summary.minX, `${st}:era${era} minX`).toBeGreaterThanOrEqual(ox - 0.06);
           expect(summary.maxX, `${st}:era${era} maxX`).toBeLessThanOrEqual(ox + dims.w + (berthRot === 1 ? 0.35 : 0.06));
           expect(summary.minZ, `${st}:era${era} minZ`).toBeGreaterThanOrEqual(oy - 0.06);

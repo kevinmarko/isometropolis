@@ -127,6 +127,7 @@ function resetWorldMetadata(world: WorldState): void {
       clean_air: false,
       night_markets: false,
       free_clinics: false,
+      zero_waste: false,
     };
     civ.workforce = undefined;
     civ.demographics = undefined;
@@ -1002,7 +1003,12 @@ describe('Wave 4 E2E Tier 2: Boundary Value & Negative/Corner Cases (52 tests)',
       const ad = seedCompletedLot(world, civ.id, 28, 24, 'airdock', { era: 3 });
       ad.buildProgress = 40;
       const gc = seedCompletedLot(world, civ.id, 29, 24, 'grand_central', { era: 3 });
-      gc.buildProgress = 40;
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = 0; dx < 2; dx++) {
+          world.tiles[24 + dy][29 + dx].buildProgress = 40;
+        }
+      }
+      expect(gc.buildProgress).toBe(40);
 
       const tm = assertTourismInvariants(civ, evaluateCitySystems(world).get(civ.id));
       expect(tm.arrivalsByGateway.airdock).toBe(0);

@@ -43,6 +43,7 @@ import {
   arcadeFront,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
+import { emitElevatedSkybridgeStubs } from './industrial.ts';
 
 type W = (c: RGB) => RGB;
 const ctx = (lot: Lot): { boarded: boolean; lit: number; wc: W } => {
@@ -339,10 +340,11 @@ export function buildMetroPavilion(lot: Lot): void {
   const s = f.b.s;
   const { boarded, lit, wc } = ctx(lot);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#b5b0a6')));
-  const u0 = -0.2, u1 = 0.2, v0 = -0.14, v1 = 0.16;
-  const h = FLOOR_H * 1.1;
+  const pavScale = hu >= 0.9 ? Math.min(1.65, 0.78 + hu * 0.34) : 1;
+  const u0 = -0.2 * pavScale, u1 = 0.2 * pavScale, v0 = -0.14 * pavScale, v1 = 0.16 * pavScale;
+  const h = FLOOR_H * (hu >= 0.9 ? 1.25 : 1.1);
   f.rbox(s, u0, v0, u1, v1, 0.008, h, wc(P.steelDark), { top: P.flatRoof[1] });
-  windowsAround(f, u0, v0, u1, v1, [0.012], lot.tx * 173 + lot.ty, { bays: 4, wFrac: 0.92, winH: h - 0.012, lit, glass: true, warm: true, noFloors: true });
+  windowsAround(f, u0, v0, u1, v1, [0.012], lot.tx * 173 + lot.ty, { bays: hu >= 0.9 ? 6 : 4, wFrac: 0.92, winH: h - 0.012, lit, glass: true, warm: true, noFloors: true });
   // cantilevered roof slab
   f.rbox(s, u0 - 0.1, v0 - 0.06, u1 + 0.1, v1 + 0.12, 0.008 + h, 0.014, wc(rgb('#d9dcdf')), { top: wc(rgb('#eef0f2')) });
   // totem: dark pylon with a red panel and a white "M" plate
@@ -351,12 +353,15 @@ export function buildMetroPavilion(lot: Lot): void {
   const on = lit > 0;
   f.face(on ? f.b.e : s, tu, tv + 0.012, 0, 1, -0.02, 0.02, 0.12, 0.17, on ? rgb('#e0443a') : rgb('#b8382f'), on ? 0.95 : 0, 0.002);
   f.face(on ? f.b.e : s, tu, tv + 0.012, 0, 1, -0.012, 0.012, 0.13, 0.16, on ? rgb('#fff4e0') : P.white, on ? 0.95 : 0, 0.0035);
+  const hasBridge = emitElevatedSkybridgeStubs(lot, { includeElRail: true, baseY: 0.008, towerAlign: 'neg' });
   if (!boarded) {
-    detail(f, () => {
-      for (let i = 0; i < 5; i++) f.box(f.b.m, -hu + 0.1 + i * 0.04, 0.008, hv - 0.1, 0.004, 0.03, 0.04, P.steel);
-    });
+    if (!hasBridge) {
+      detail(f, () => {
+        for (let i = 0; i < 5; i++) f.box(f.b.m, -hu + 0.1 + i * 0.04, 0.008, hv - 0.1, 0.004, 0.03, 0.04, P.steel);
+      });
+      f.tree(-hu + 0.12, -hv + 0.12, 0.46, r(1741));
+    }
     bench(f, 0, hv - 0.06, true, 0.008);
-    f.tree(-hu + 0.12, -hv + 0.12, 0.46, r(1741));
     f.tree(hu - 0.12, -hv + 0.12, 0.46, r(1742));
     lampPost(f, -hu + 0.1, 0.1, 0.008, 0.085, on);
   }
@@ -400,7 +405,10 @@ export function buildBusGarage(lot: Lot): void {
     f.tri(s, [u1, ry, b - 0.002], [u1, ry, a], [u1, ry + 0.06, a], shade(brick, 0.9));
     f.tri(s, [u0, ry, a], [u0, ry, b - 0.002], [u0, ry + 0.06, a], shade(brick, 0.9));
   }
-  if (boarded) return;
+  if (boarded) {
+    emitElevatedSkybridgeStubs(lot, { includeElRail: true, baseY: y0, towerAlign: 'neg' });
+    return;
+  }
   // buses on the apron
   const busCol = wc(tintCol(lot, lot.civCol, 1752, 0.9));
   const nb = 2 + Math.floor(r(1753) * 2);
@@ -417,6 +425,7 @@ export function buildBusGarage(lot: Lot): void {
   for (const pu of [cu0 + 0.04, cu1 - 0.04]) f.box(f.b.m, pu, y0, (cv0 + cv1) / 2, 0.014, 0.1, 0.014, P.steel);
   if (lit > 0) f.face(f.b.e, (cu0 + cu1) / 2, cv1, 0, 1, -(cu1 - cu0) / 2 + 0.004, (cu1 - cu0) / 2 - 0.004, y0 + 0.104, y0 + 0.114, busCol, 0.95, 0.002);
   else f.face(s, (cu0 + cu1) / 2, cv1, 0, 1, -(cu1 - cu0) / 2 + 0.004, (cu1 - cu0) / 2 - 0.004, y0 + 0.104, y0 + 0.114, busCol, 0, 0.002);
+  emitElevatedSkybridgeStubs(lot, { includeElRail: true, baseY: y0, towerAlign: 'neg' });
 }
 
 /* ------------------------------------------------------------------------------------------ */

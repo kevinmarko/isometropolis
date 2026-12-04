@@ -31,7 +31,6 @@ import {
   TOOL_DEFS,
   WAR_RELIC_DEFS,
   isCombatUnitRole,
-  isRotatableBuildingTool,
   MAX_ERA,
 } from './sim/constants.ts';
 import { WorldState } from './sim/engine.ts';
@@ -699,6 +698,18 @@ function selectTool(tool: ToolId): void {
   if (curvePendingStart !== null && tool !== activeTool) cancelPointerGestures(false);
   if (tool !== activeTool) state.resetActiveDecreeRotation();
   activeTool = tool;
+  // Close any open rail flyout popover so the active tool banner & R hotkey are immediately unblocked.
+  for (const pop of document.querySelectorAll<HTMLElement & { hidePopover?: () => void }>('.rail-flyout[popover="auto"]')) {
+    try {
+      if (pop.matches(':popover-open')) pop.hidePopover?.();
+    } catch {
+      // Ignore environments without :popover-open support
+    }
+  }
+  const activeEl = document.activeElement as HTMLElement | null;
+  if (activeEl?.closest('.rail-flyout, #build-toolbar')) {
+    activeEl.blur();
+  }
   hud.syncToolSelection(tool, state);
   if (tool === 'civ_road') {
     hud.syncRoadStyleSelection(state.activeRoadStyle, state);
@@ -805,10 +816,17 @@ function updatePreview(): void {
   // Block Ring is a Smart Road mode: left on, it must not switch off end-snapping for rail and highway drags.
   const effectiveBlockRing = dragBlockGrid || (forceBlockRing && activeTool === 'civ_road');
   const isCorridor =
-    activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail';
+    activeTool === 'civ_road' ||
+    activeTool === 'civ_rail' ||
+    activeTool === 'civ_highway' ||
+    activeTool === 'civ_el_rail' ||
+    activeTool === 'civ_subway';
   const isCurveActive =
     dragCurveMode &&
-    (activeTool === 'civ_road' || activeTool === 'civ_rail') &&
+    (activeTool === 'civ_road' ||
+      activeTool === 'civ_rail' ||
+      activeTool === 'civ_el_rail' ||
+      activeTool === 'civ_subway') &&
     !dragStraightLock &&
     !effectiveBlockRing;
   if ((isPlacingDrag || (isCurveActive && curvePendingStart !== null)) && isCorridor) {
@@ -831,7 +849,11 @@ function updatePreview(): void {
         straightLock: dragStraightLock,
         blockRing: effectiveBlockRing,
         snap: !dragStraightLock && !effectiveBlockRing,
-        allowDiagonal: activeTool === 'civ_road' || activeTool === 'civ_rail',
+        allowDiagonal:
+          activeTool === 'civ_road' ||
+          activeTool === 'civ_rail' ||
+          activeTool === 'civ_el_rail' ||
+          activeTool === 'civ_subway',
       });
     }
     previewTiles = currentCorridorPlan.coords;
@@ -841,7 +863,11 @@ function updatePreview(): void {
       flipBend: dragFlipBend,
       blockGrid: effectiveBlockRing,
       straightLock: dragStraightLock,
-      allowDiagonal: activeTool === 'civ_road' || activeTool === 'civ_rail',
+      allowDiagonal:
+        activeTool === 'civ_road' ||
+        activeTool === 'civ_rail' ||
+        activeTool === 'civ_el_rail' ||
+        activeTool === 'civ_subway',
     });
   }
   const res = state.previewToolDetails(activeTool, previewTiles);
@@ -915,7 +941,11 @@ document.getElementById('btn-road-ring-mode')?.addEventListener('click', (e) => 
   sound.playClick();
 });
 
-function toggleCurveDragMode(): void {
+function isCurveCapableTool(tool: ToolId): boolean {
+  return tool === 'civ_road' || tool === 'civ_rail' || tool === 'civ_el_rail' || tool === 'civ_subway';
+}
+
+function toggleCurveDragMode(fallbackTool: 'civ_road' | 'civ_rail' = 'civ_road'): void {
   dragCurveMode = !dragCurveMode;
   curvePendingStart = null;
   curvePendingControl = null;
@@ -923,26 +953,60 @@ function toggleCurveDragMode(): void {
     forceBlockRing = false;
     const ringBtn = document.getElementById('btn-road-ring-mode');
     if (ringBtn) ringBtn.setAttribute('aria-pressed', 'false');
-    if (activeTool !== 'civ_road' && activeTool !== 'civ_rail') {
-      selectTool('civ_road');
+    if (!isCurveCapableTool(activeTool)) {
+      selectTool(fallbackTool);
     }
   }
   syncHudPlannerToggles();
   updatePreview();
-  hud.announce(dragCurveMode ? 'Curved Road / Rail mode enabled — drag or click Start → Bend → End' : 'Standard corridor mode');
+  hud.announce(
+    dragCurveMode
+      ? 'Curved Road / Rail / El-Rail / Subway mode enabled — drag or click Start → Bend → End'
+      : 'Standard corridor mode'
+  );
   sound.playClick();
 }
 
-document.getElementById('btn-road-curve-mode')?.addEventListener('click', toggleCurveDragMode);
-document.getElementById('btn-flyout-road-curve')?.addEventListener('click', toggleCurveDragMode);
-
-document.getElementById('btn-rotate-building')?.addEventListener('click', () => {
+function rotateActiveBuildingTool(): void {
   if (!canRotateTool(activeTool)) return;
-  state.rotateActiveDecree();
-  hud.syncToolRotation(state.activeDecreeRotation, activeTool);
+  let autoBase: (0 | 1 | 2 | 3) | undefined;
+  if (!state.activeDecreeRotationManual && hoverTile) {
+    const ht = state.tiles[hoverTile.y]?.[hoverTile.x];
+    if (ht) {
+      const sampleSt =
+        activeTool === 'civ_train_station'
+          ? 'train_station'
+          : activeTool === 'civ_grand_central'
+            ? 'grand_central'
+            : activeTool === 'civ_freight_depot'
+              ? 'freight_depot'
+              : activeTool === 'civ_transit_portal'
+                ? 'transit_portal'
+                : activeTool === 'civ_metro'
+                  ? 'metro_station'
+                  : undefined;
+      if (sampleSt) {
+        autoBase = state.getEffectiveDecreeRotation(sampleSt, hoverTile.x, hoverTile.y, 1, 1);
+      }
+    }
+  }
+  state.rotateActiveDecree(autoBase);
+  hud.syncToolRotation(state.activeDecreeRotation, activeTool, false);
   updatePreview();
   hud.announce(`Rotated building (${state.activeDecreeRotation * 90}°)`);
   sound.playClick();
+}
+
+document.getElementById('btn-road-curve-mode')?.addEventListener('click', () => toggleCurveDragMode('civ_road'));
+document.getElementById('btn-flyout-road-curve')?.addEventListener('click', () => toggleCurveDragMode('civ_road'));
+document.getElementById('btn-flyout-transit-curve')?.addEventListener('click', () => toggleCurveDragMode('civ_rail'));
+
+document.getElementById('btn-rotate-building')?.addEventListener('click', rotateActiveBuildingTool);
+document.getElementById('btn-flyout-transit-rotate')?.addEventListener('click', () => {
+  if (!canRotateTool(activeTool)) {
+    selectTool('civ_train_station');
+  }
+  rotateActiveBuildingTool();
 });
 
 document.getElementById('btn-underground-toggle')?.addEventListener('click', () => toggleUndergroundMode());
@@ -1501,6 +1565,42 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     }
     return;
   }
+  if (action === 'upgrade-transit-station') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx === undefined || ty === undefined) return;
+    const res = state.upgradeTransitBuilding(tx, ty);
+    if (res.ok) {
+      hasUnsavedChanges = true;
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(`Upgraded transit hub to Level ${res.level} for ${res.cost} gold`);
+      sound.playBlessing();
+    } else {
+      hud.announce(res.reason);
+      sound.playAlert();
+    }
+    return;
+  }
+  if (action === 'upgrade-corridor') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx === undefined || ty === undefined) return;
+    const res = state.upgradeCorridorCapacity(tx, ty);
+    if (res.ok) {
+      hasUnsavedChanges = true;
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(`Upgraded corridor to Level ${res.level} for ${res.cost} gold`);
+      sound.playClick();
+    } else {
+      hud.announce(res.reason);
+      sound.playAlert();
+    }
+    return;
+  }
   if (action === 'set-toll') {
     const wrap = btn.closest<HTMLElement>('[data-tile-x]');
     const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
@@ -1902,7 +2002,7 @@ function finishPointerInteraction(e: PointerEvent): void {
     const effectiveBlockRing = dragBlockGrid || (forceBlockRing && activeTool === 'civ_road');
     const isCurveActive =
       dragCurveMode &&
-      (activeTool === 'civ_road' || activeTool === 'civ_rail') &&
+      isCurveCapableTool(activeTool) &&
       !dragStraightLock &&
       !effectiveBlockRing;
 
@@ -1986,7 +2086,11 @@ function finishPointerInteraction(e: PointerEvent): void {
       }
     } else if (
       planSnap &&
-      (activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway') &&
+      (activeTool === 'civ_road' ||
+        activeTool === 'civ_rail' ||
+        activeTool === 'civ_highway' ||
+        activeTool === 'civ_el_rail' ||
+        activeTool === 'civ_subway') &&
       (planSnap.bridgeSpans.length > 0 ||
         planSnap.tunnelBores.length > 0 ||
         planSnap.mode === 'diagonal_45' ||
@@ -2155,13 +2259,21 @@ window.addEventListener('keydown', (e) => {
         !['checkbox', 'radio', 'button', 'range'].includes((activeEl as HTMLInputElement).type.toLowerCase())));
   // Escape with focus on a tool button inside a rail flyout still reaches the game (the flyout closes natively too),
   // or the first Escape after picking a tool would only close the flyout and leave the tool armed.
+  // Likewise R rotates the armed building even if focus still sits on a rail-flyout or toolbar button.
   const escapeFromFlyout = e.key === 'Escape' && !!activeEl?.closest('.rail-flyout');
+  const rotateBuildingKey =
+    !e.shiftKey &&
+    !e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    e.key.toUpperCase() === 'R' &&
+    canRotateTool(activeTool);
   if (
     modals.isDilemmaActive() ||
     document.querySelector('dialog[open]:not([popover])') ||
     isTextEntry ||
     activeEl?.closest('dialog:not([popover])') ||
-    (activeEl?.closest('[popover="auto"]') && !escapeFromFlyout)
+    (activeEl?.closest('[popover="auto"]') && !escapeFromFlyout && !rotateBuildingKey)
   ) {
     return;
   }
@@ -2193,7 +2305,15 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (!focusOnControl && (isPlacingDrag || curvePendingStart !== null) && (e.key === 'Tab' || e.key.toUpperCase() === 'R')) {
+  const isCorridorDragActive =
+    (isPlacingDrag || curvePendingStart !== null) &&
+    (activeTool === 'civ_road' ||
+      activeTool === 'civ_rail' ||
+      activeTool === 'civ_highway' ||
+      activeTool === 'civ_el_rail' ||
+      activeTool === 'civ_subway' ||
+      activeTool === 'civ_canal');
+  if (!focusOnControl && isCorridorDragActive && (e.key === 'Tab' || e.key.toUpperCase() === 'R')) {
     e.preventDefault();
     dragFlipBend = !dragFlipBend;
     updatePreview();
@@ -2202,22 +2322,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (
-    !focusOnControl &&
-    !isPlacingDrag &&
-    !e.shiftKey &&
-    !e.altKey &&
-    e.key.toUpperCase() === 'R' &&
-    (activeTool === 'civ_interchange_t' ||
-      activeTool === 'civ_interchange_clover' ||
-      activeTool === 'civ_highway_ramp' ||
-      isRotatableBuildingTool(activeTool))
+    rotateBuildingKey &&
+    (!focusOnControl || !!activeEl?.closest('#build-toolbar, .rail-flyout, #active-tool-banner'))
   ) {
     e.preventDefault();
-    state.rotateActiveDecree();
-    hud.syncToolRotation(state.activeDecreeRotation, activeTool);
-    updatePreview();
-    hud.announce(`Rotated building (${state.activeDecreeRotation * 90}°)`);
-    sound.playClick();
+    rotateActiveBuildingTool();
     return;
   }
 
@@ -2770,12 +2879,21 @@ function tick(now: number): void {
       if (activeCurvePlan || curvePreview3d) {
         if (!curvePreview3d) curvePreview3d = new CurvePreview3D(r3.scene);
         const curveValid = Boolean(activeCurvePlan && activeCurvePlan.valid && (!previewDetails || previewDetails.validTiles > 0));
+        const previewHalfW =
+          activeTool === 'civ_rail'
+            ? 0.28
+            : activeTool === 'civ_el_rail'
+              ? 0.29
+              : activeTool === 'civ_subway'
+                ? 0.26
+                : 0.33;
         curvePreview3d.set(
           activeCurvePlan,
           state.tiles,
           getTerrainMeshCache(),
           curveValid,
-          activeTool === 'civ_rail' ? 0.28 : 0.33
+          previewHalfW,
+          activeTool
         );
         curvePreview3d.group.visible = curvePreview3d.active;
         curvePreview3d.update(frozenTimeSec ?? now / 1000);

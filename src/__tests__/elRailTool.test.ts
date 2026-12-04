@@ -276,14 +276,14 @@ describe('Elevated Rail drags: what it crosses', () => {
     expect(row(o, 36, 39)).toBe('D D D D');
   });
 
-  it('runs through a rail station: the station stays and the line comes down to it from both sides', () => {
+  it('runs through a rail station: the station adapts to elevated level and the viaduct stays level on both sides', () => {
     const w = flatWorld();
     set(w, 37, Y, { structure: 'train_station' });
     const res = dragRow(w, 30, 44);
     expect(res.appliedCount).toBe(14);
     expect(w.tiles[Y][37].elevatedDeck).toBeUndefined();
-    expect(isElRailRamp(w.tiles[Y][36])).toBe(true);
-    expect(isElRailRamp(w.tiles[Y][38])).toBe(true);
+    expect(isElRailDeck(w.tiles[Y][36])).toBe(true);
+    expect(isElRailDeck(w.tiles[Y][38])).toBe(true);
     stable(w);
   });
 });

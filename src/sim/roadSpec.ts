@@ -51,8 +51,9 @@ export function roadSpec(
   const base = STYLE_SPEC[style] ?? STYLE_SPEC.street;
   let speed = base.speed;
   let capacity = base.capacity;
-  const lv = Math.max(1, Math.min(3, Math.round(t.level || 1)));
+  const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
   capacity *= 1 + (lv - 1) * LEVEL_CAPACITY_STEP;
+  if (lv >= 4) speed *= 1.12;
   if (t.structure === 'roundabout') {
     speed *= 1.15;
     capacity *= 1.25;
@@ -67,7 +68,7 @@ export function roadSpec(
 }
 
 /** Styles whose buses and trams run in their own lane and so ignore the general-traffic congestion on the tile. */
-const TRANSIT_PRIORITY_STYLES: ReadonlySet<RoadStyle> = new Set<RoadStyle>(['bus_lane']);
+const TRANSIT_PRIORITY_STYLES: ReadonlySet<RoadStyle> = new Set<RoadStyle>(['bus_lane', 'bus_tram']);
 
 /**
  * True when transit (bus / tram) on this tile ignores congestion: the solver keeps its free-flow speed instead of

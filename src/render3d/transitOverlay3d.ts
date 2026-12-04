@@ -7,7 +7,16 @@
  * rebuilt only while shown and only when the lines change (or, throttled, when the map changes).
  */
 import * as THREE from 'three';
-import { MAP_SIZE, type Tile, type TransitLine } from '../types.ts';
+import {
+  type CurveTileGeom,
+  MAP_SIZE,
+  type Tile,
+  type TransitLine,
+  type TransitMode,
+  getElRailCurveGeom,
+  getRailCurveGeom,
+  getSubwayCurveGeom,
+} from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { terrainSurfaceHeightAt } from './terrainField.ts';
@@ -75,6 +84,126 @@ export function transitOverlayHash(lines: readonly TransitLine[]): number {
   return h;
 }
 
+function resolveTransitTileCurveGeom(
+  mode: TransitMode,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  under?: Set<number>
+): CurveTileGeom | undefined {
+  const t = tiles[ty]?.[tx];
+  if (!t) return undefined;
+  if (mode === 'metro') return getSubwayCurveGeom(t);
+  if (mode === 'el_rail') {
+    if (under?.has(ty * MAP_SIZE + tx)) return getRailCurveGeom(t);
+    return getElRailCurveGeom(t) ?? getRailCurveGeom(t);
+  }
+  if (mode === 'rail' || mode === 'freight_rail') {
+    if (!under?.has(ty * MAP_SIZE + tx)) {
+      const elCg = getElRailCurveGeom(t);
+      if (elCg) return elCg;
+    }
+    return getRailCurveGeom(t);
+  }
+  if (mode === 'bus' || mode === 'tram') return t.curveGeom;
+  return undefined;
+}
+
+/**
+ * Expands a transit line's tile path into world XZ samples, subdividing curved subway (`getSubwayCurveGeom`),
+ * curved viaduct (`getElRailCurveGeom`), curved rail, and curved road tiles along their Bezier arcs.
+ */
+export function expandTransitOverlayPoints(
+  mode: TransitMode,
+  tiles: Tile[][],
+  pts: ReadonlyArray<{ x: number; y: number }>,
+  under?: Set<number>
+): { points: Array<[number, number]>; hasCurves: boolean } {
+  let hasCurves = false;
+  for (let k = 0; k < pts.length; k++) {
+    if (resolveTransitTileCurveGeom(mode, tiles, pts[k].x, pts[k].y, under)) {
+      hasCurves = true;
+      break;
+    }
+  }
+
+  const P: Array<[number, number]> = [];
+  if (!hasCurves) {
+    // Densify: two samples per tile step so the ribbon follows ramps and viaduct ends
+    for (let k = 0; k < pts.length; k++) {
+      const x = pts[k].x + 0.5;
+      const z = pts[k].y + 0.5;
+      if (k > 0) {
+        const px = pts[k - 1].x + 0.5;
+        const pz = pts[k - 1].y + 0.5;
+        P.push([(px + x) * 0.5, (pz + z) * 0.5]);
+      }
+      P.push([x, z]);
+    }
+    return { points: P, hasCurves: false };
+  }
+
+  const pushDedup = (wx: number, wz: number): void => {
+    const last = P[P.length - 1];
+    if (last && Math.hypot(wx - last[0], wz - last[1]) < 1e-4) return;
+    P.push([wx, wz]);
+  };
+  const pushWithMid = (wx: number, wz: number): void => {
+    const last = P[P.length - 1];
+    if (last) {
+      const dist = Math.hypot(wx - last[0], wz - last[1]);
+      if (dist >= 0.35) pushDedup((last[0] + wx) * 0.5, (last[1] + wz) * 0.5);
+    }
+    pushDedup(wx, wz);
+  };
+
+  const curveSteps = 6;
+  for (let k = 0; k < pts.length; k++) {
+    const curr = pts[k];
+    const cg = resolveTransitTileCurveGeom(mode, tiles, curr.x, curr.y, under);
+    if (!cg) {
+      pushWithMid(curr.x + 0.5, curr.y + 0.5);
+      continue;
+    }
+    const inWX = curr.x + cg.inPt[0];
+    const inWZ = curr.y + cg.inPt[1];
+    const outWX = curr.x + cg.outPt[0];
+    const outWZ = curr.y + cg.outPt[1];
+    let forward = true;
+    if (P.length > 0) {
+      const prev = P[P.length - 1];
+      forward = Math.hypot(prev[0] - inWX, prev[1] - inWZ) <= Math.hypot(prev[0] - outWX, prev[1] - outWZ);
+    } else if (k + 1 < pts.length) {
+      const next = pts[k + 1];
+      const nextCg = resolveTransitTileCurveGeom(mode, tiles, next.x, next.y, under);
+      let nx = next.x + 0.5;
+      let nz = next.y + 0.5;
+      if (nextCg) {
+        const nInX = next.x + nextCg.inPt[0];
+        const nInZ = next.y + nextCg.inPt[1];
+        const nOutX = next.x + nextCg.outPt[0];
+        const nOutZ = next.y + nextCg.outPt[1];
+        const dToNIn = Math.min(Math.hypot(inWX - nInX, inWZ - nInZ), Math.hypot(outWX - nInX, outWZ - nInZ));
+        const dToNOut = Math.min(Math.hypot(inWX - nOutX, inWZ - nOutZ), Math.hypot(outWX - nOutX, outWZ - nOutZ));
+        nx = dToNIn <= dToNOut ? nInX : nOutX;
+        nz = dToNIn <= dToNOut ? nInZ : nOutZ;
+      }
+      forward = Math.hypot(nx - outWX, nz - outWZ) <= Math.hypot(nx - inWX, nz - inWZ);
+    }
+    const firstWX = forward ? inWX : outWX;
+    const firstWZ = forward ? inWZ : outWZ;
+    pushWithMid(firstWX, firstWZ);
+    for (let s = 1; s <= curveSteps; s++) {
+      const u = forward ? s / curveSteps : 1 - s / curveSteps;
+      const mu = 1 - u;
+      const wx = curr.x + mu * mu * cg.inPt[0] + 2 * mu * u * cg.ctrlPt[0] + u * u * cg.outPt[0];
+      const wz = curr.y + mu * mu * cg.inPt[1] + 2 * mu * u * cg.ctrlPt[1] + u * u * cg.outPt[1];
+      pushDedup(wx, wz);
+    }
+  }
+  return { points: P, hasCurves: true };
+}
+
 /** Builds the overlay geometry for all lines of `state` (pure apart from height sampling). */
 export function buildTransitOverlayGeometry(
   lines: readonly TransitLine[],
@@ -135,24 +264,18 @@ export function buildTransitOverlayGeometry(
     const lane = ((li % 3) - 1) * (TRANSIT_OVERLAY_WIDTH * 0.95);
     const dashed = line.mode === 'metro';
 
-    // Densify: two samples per tile step so the ribbon follows ramps and viaduct ends
-    const P: Array<[number, number]> = [];
-    for (let k = 0; k < pts.length; k++) {
-      const x = pts[k].x + 0.5;
-      const z = pts[k].y + 0.5;
-      if (k > 0) {
-        const px = pts[k - 1].x + 0.5;
-        const pz = pts[k - 1].y + 0.5;
-        P.push([(px + x) * 0.5, (pz + z) * 0.5]);
-      }
-      P.push([x, z]);
-    }
+    const { points: P, hasCurves } = expandTransitOverlayPoints(line.mode, tiles, pts, under);
     const n = P.length;
     if (n < 2) return;
     lineCount++;
     let prevL = -1;
     let prevR = -1;
+    let cumArc = 0;
     for (let k = 0; k < n; k++) {
+      let segLen = 0;
+      if (k > 0) {
+        segLen = Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]);
+      }
       const a = P[Math.max(0, k - 1)];
       const b = P[Math.min(n - 1, k + 1)];
       let dx = b[0] - a[0];
@@ -177,15 +300,18 @@ export function buildTransitOverlayGeometry(
       const alpha = 0.9;
       const L = vert(cx + nx * hw, y, cz + nz * hw, c, alpha);
       const R = vert(cx - nx * hw, y, cz - nz * hw, c, alpha);
-      const drawSeg = !dashed || (k & 1) === 1;
+      const midArc = cumArc + segLen * 0.5;
+      cumArc += segLen;
+      const drawSeg = !dashed || (hasCurves ? (Math.floor(midArc / 0.48) & 1) === 0 : (k & 1) === 1);
       if (prevL >= 0 && drawSeg) idx.push(prevR, prevL, L, prevR, L, R);
       prevL = L;
       prevR = R;
     }
     const white: [number, number, number] = [0.97, 0.98, 0.99];
     for (const st of stopTiles) {
-      const x = st.x + 0.5;
-      const z = st.y + 0.5;
+      const stCg = resolveTransitTileCurveGeom(line.mode, tiles, st.x, st.y, under);
+      const x = stCg ? st.x + 0.25 * stCg.inPt[0] + 0.5 * stCg.ctrlPt[0] + 0.25 * stCg.outPt[0] : st.x + 0.5;
+      const z = stCg ? st.y + 0.25 * stCg.inPt[1] + 0.5 * stCg.ctrlPt[1] + 0.25 * stCg.outPt[1] : st.y + 0.5;
       let baseStopY = heightAt(x, z, layerAt(x, z));
       if (layer === 'ground') {
         baseStopY = Math.max(

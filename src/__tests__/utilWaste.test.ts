@@ -70,7 +70,13 @@ function houses(w: WorldState, n: number): { x: number; y: number }[] {
 }
 
 function placeSite(w: WorldState, tool: 'civ_landfill' | 'civ_incinerator' | 'civ_sanitation', x: number, y: number, st: StructureType): void {
-  expect(w.applyToolToTiles(tool, [{ x, y }]).appliedCount, st).toBe(1);
+  const coords: { x: number; y: number }[] = [];
+  if (tool === 'civ_landfill') {
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) coords.push({ x: x + dx, y: y + dy });
+  } else {
+    coords.push({ x, y });
+  }
+  expect(w.applyToolToTiles(tool, coords).appliedCount, st).toBe(1);
   finish(w, st);
 }
 
@@ -324,7 +330,9 @@ describe('waste site reach and landfill nuisance', () => {
 
   it('a landfill smells worse and depresses land value more as it fills', () => {
     const w = arena();
-    expect(w.applyToolToTiles('civ_landfill', [{ x: 44, y: 44 }]).appliedCount).toBe(1);
+    const lfCoords: { x: number; y: number }[] = [];
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) lfCoords.push({ x: 44 + dx, y: 44 + dy });
+    expect(w.applyToolToTiles('civ_landfill', lfCoords).appliedCount).toBe(1);
     for (let y = 44; y < 47; y++) for (let x = 44; x < 47; x++) w.tiles[y][x].buildProgress = 100;
     const lf = w.tiles[44][44];
     const probe = w.tiles[44][47]; // 3 tiles east: just outside the 3x3 footprint, inside the radius-4 smog
@@ -344,8 +352,13 @@ describe('waste site reach and landfill nuisance', () => {
 describe('AI retires full landfills', () => {
   function twoDumps(secondFill: number): WorldState {
     const w = arena();
-    expect(w.applyToolToTiles('civ_landfill', [{ x: 34, y: 34 }]).appliedCount).toBe(1);
-    expect(w.applyToolToTiles('civ_landfill', [{ x: 50, y: 50 }]).appliedCount).toBe(1);
+    const box = (ox: number, oy: number) => {
+      const pts: { x: number; y: number }[] = [];
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) pts.push({ x: ox + dx, y: oy + dy });
+      return pts;
+    };
+    expect(w.applyToolToTiles('civ_landfill', box(34, 34)).appliedCount).toBe(1);
+    expect(w.applyToolToTiles('civ_landfill', box(50, 50)).appliedCount).toBe(1);
     for (let y = 30; y < 60; y++) for (let x = 30; x < 60; x++) {
       if (w.tiles[y][x].structure === 'landfill') w.tiles[y][x].buildProgress = 100;
     }

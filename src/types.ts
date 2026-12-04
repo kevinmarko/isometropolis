@@ -101,6 +101,12 @@ export interface ElevatedDeckState {
    * the joining road comes from, in the interchange's local +x / -x (see getCloverleafPaths). Absent on El-Hwy ones.
    */
   atGrade?: { x: number; y: number; stem?: 1 | -1 };
+  /** Isolated curve geometry for curved Elevated Rail viaducts (`civ_el_rail`). */
+  curveGeom?: CurveTileGeom;
+  /** Isolated 8-connected diagonal step bitmask (`NE=1, SE=2, SW=4, NW=8`) for curved/diagonal `el_rail` decks. */
+  diagEdges?: number;
+  /** Corridor capacity upgrade tier (1..4) on `el_rail` viaducts. */
+  level?: 1 | 2 | 3 | 4;
 }
 
 export interface MountainTunnelTube {
@@ -214,7 +220,9 @@ export type StructureType =
   | 'sewage_outfall'
   | 'sewage_plant'
   | 'landfill'
-  | 'incinerator';
+  | 'incinerator'
+  | 'compost_yard'
+  | 'plasma_gasifier';
 
 export type ToolId =
   | 'inspect'
@@ -339,6 +347,8 @@ export type ToolId =
   | 'civ_sewage_plant'
   | 'civ_landfill'
   | 'civ_incinerator'
+  | 'civ_compost'
+  | 'civ_plasma_waste'
   | 'level_terrain'
   | 'smooth_slope'
   | 'carve_river';
@@ -407,6 +417,8 @@ export interface TransitLine {
   /** Phase 2: daily boardings per stop (from, stops, to), from the same trip assignment. */
   stopBoardings?: Array<{ x: number; y: number; boardings: number }>;
   fleetSize?: number;
+  /** Paid vehicle/consist capacity upgrade tier (1 = Standard, 2 = Articulated, 3 = Double-Deck, 4 = Automated Express). */
+  capacityLevel?: 1 | 2 | 3 | 4;
   /** True once the player chose a fleet size; otherwise the sim auto-sizes it from demand on every rebuild. */
   fleetUserSet?: boolean;
   fareTier?: 'free' | 'standard' | 'premium';
@@ -495,6 +507,16 @@ export function getRailCurveGeom(t: Tile | undefined): CurveTileGeom | undefined
   return undefined;
 }
 
+/** Resolve isolated curve geometry for an Elevated Rail (`el_rail`) viaduct tile. */
+export function getElRailCurveGeom(t: Tile | undefined): CurveTileGeom | undefined {
+  return t?.elevatedDeck?.kind === 'el_rail' ? t.elevatedDeck.curveGeom : undefined;
+}
+
+/** Resolve isolated curve geometry for an underground Subway (`subwayTunnel`) bore tile. */
+export function getSubwayCurveGeom(t: Tile | undefined): CurveTileGeom | undefined {
+  return t?.subwayTunnel ? t.subwayCurveGeom : undefined;
+}
+
 export interface Tile {
   x: number;
   y: number;
@@ -509,7 +531,7 @@ export interface Tile {
   zoneDensity: ZoneDensity;
   structure: StructureType;
   structureEra: EraId;
-  level: 1 | 2 | 3;
+  level: 1 | 2 | 3 | 4;
   hp: number;
   maxHp: number;
   buildProgress: number;
@@ -595,6 +617,14 @@ export interface Tile {
   eventSurgeLoad?: number;
   underCanal?: boolean;
   breachedGate?: boolean;
+  /** Isolated curve geometry for underground `subwayTunnel` bores. */
+  subwayCurveGeom?: CurveTileGeom;
+  /** Isolated 8-connected diagonal step bitmask (`NE=1, SE=2, SW=4, NW=8`) for curved/diagonal `subwayTunnel` bores. */
+  subwayDiagEdges?: number;
+  /** Underground subway corridor signaling/capacity tier (1..4). */
+  subwayLevel?: 1 | 2 | 3 | 4;
+  /** Cardinal facing (0..3) for road-top sidewalk `hasSubwayStation` stairwell entrances. */
+  subwayStationRot?: 0 | 1 | 2 | 3;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -642,7 +672,7 @@ export interface InvasionEvent {
   /** True once the leader bounty / repel spoils were handled. Undefined in legacy saves. */
   spoilsAwarded?: boolean;
 }
-export type CityOrdinanceId = 'transit_subsidy' | 'clean_air' | 'night_markets' | 'free_clinics';
+export type CityOrdinanceId = 'transit_subsidy' | 'clean_air' | 'night_markets' | 'free_clinics' | 'zero_waste';
 export type DepartmentBudgetId = 'roadsTransit' | 'firePolice' | 'educationHealth' | 'utilities';
 
 export interface DepartmentBudget {
