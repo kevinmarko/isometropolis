@@ -222,7 +222,8 @@ export type StructureType =
   | 'landfill'
   | 'incinerator'
   | 'compost_yard'
-  | 'plasma_gasifier';
+  | 'plasma_gasifier'
+  | 'library';
 
 export type ToolId =
   | 'inspect'
@@ -350,6 +351,7 @@ export type ToolId =
   | 'civ_incinerator'
   | 'civ_compost'
   | 'civ_plasma_waste'
+  | 'civ_library'
   | 'level_terrain'
   | 'smooth_slope'
   | 'carve_river';

@@ -1319,6 +1319,18 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 4,
     summary: 'High-tech 2x2–4x4 Plasma Waste-to-Energy plant (Age III): cleanly vitrifies 2,400 t/tick of refuse into 180 MW power & stone slag with near-zero smog, and rapidly mines down existing Landfills.',
   },
+  library: {
+    type: 'library',
+    label: 'Public Library',
+    woodCost: 9,
+    stoneCost: 12,
+    goldCost: 16,
+    maxHp: 210,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: 'Civic Public Library (Age I+, 1x1–4x4, Lv 1–4): serves 1,100 base residents with Education & Literacy (r=14), boosts Lore & Land Value, and anchors college campuses.',
+  },
 };
 
 export type MegaWonderId =
@@ -1592,6 +1604,7 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_landfill',
   'civ_compost',
   'civ_plasma_waste',
+  'civ_library',
 ]);
 
 export function isSizableDecreeTool(tool: ToolId): boolean {
@@ -4158,6 +4171,21 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: 'High-tech 2×2–4×4 Plasma Waste-to-Energy plant (Age III): cleanly vitrifies 2,400 t/tick of trash into 180 MW power & stone slag with near-zero smog, and rapidly mines down existing Landfills.',
   },
+  civ_library: {
+    id: 'civ_library',
+    label: 'Decree: Public Library',
+    shortLabel: 'Library',
+    icon: '📖',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 9,
+    stoneCost: 12,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Build a Beaux-Arts or Modern Public Library (drag 1×1–4×4, upgrade Lv 1–4) serving Education & Literacy (r=14), Lore, and Land Value.',
+  },
   level_terrain: {
     id: 'level_terrain',
     label: 'Level / Flatten Terrain',
@@ -4345,6 +4373,8 @@ export function getStructureServiceRadius(
       return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
     case 'academy':
       return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
+    case 'library':
+      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
     case 'university':
       return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
     case 'park':

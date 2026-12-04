@@ -193,6 +193,11 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     ],
     [
       {
+        id: 'civic-education-campus',
+        summary: '🎓 Education & Campus (1)',
+        tools: ['civ_library'],
+      },
+      {
         id: 'civic-landmarks-wonders',
         summary: '🏛️ Culture, Landmarks & Wonders (25)',
         tools: [
@@ -328,6 +333,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_wonder: 'wonder',
   civ_wall: 'wall',
   civ_academy: 'academy',
+  civ_library: 'library',
   civ_forge: 'forge',
   civ_culture: 'amphitheater',
   civ_arcane: 'mage_tower',
@@ -677,6 +683,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_hospital: 'health clinic doctor plague medic',
   civ_school: 'education elementary lore students',
   civ_academy: 'scholar lore research knowledge',
+  civ_library: 'public library books reading literacy lore education campus study',
   civ_university: 'college campus research education high-tech',
   civ_wonder: 'ziggurat monument marvel prestige',
   civ_solar_colossus: 'wonder mega-wonder sun monument colossus',

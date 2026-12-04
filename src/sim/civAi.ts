@@ -2120,6 +2120,8 @@ export interface CivStructureCounts {
   seaForts: number;
   wonders: number;
   academies: number;
+  libraries: number;
+  libraryYieldDelta: number;
   schools: number;
   universities: number;
   forges: number;
@@ -2227,6 +2229,8 @@ export function createEmptyCounts(): CivStructureCounts {
     seaForts: 0,
     wonders: 0,
     academies: 0,
+    libraries: 0,
+    libraryYieldDelta: 0,
     schools: 0,
     universities: 0,
     forges: 0,
@@ -2425,6 +2429,10 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   else if (t.structure === 'citadel') c.citadels++;
   else if (t.structure === 'sea_fort') c.seaForts++;
   else if (t.structure === 'academy') c.academies++;
+  else if (t.structure === 'library') {
+    c.libraries++;
+    c.libraryYieldDelta += (lotAreaRatio('library', mw, mh) - 1) * 0.65;
+  }
   else if (t.structure === 'school') c.schools++;
   else if (t.structure === 'university') c.universities++;
   else if (t.structure === 'forge') {
@@ -2725,6 +2733,7 @@ function computeRawYields(
   const spaceportWt = stat.spaceports + stat.spaceportYieldDelta;
   const trainStationWt = stat.trainStations + stat.trainStationYieldDelta;
   const grandCentralWt = stat.grandCentrals + stat.grandCentralYieldDelta;
+  const libraryWt = stat.libraries + stat.libraryYieldDelta;
 
   const food =
     1.5 +
@@ -2898,6 +2907,7 @@ function computeRawYields(
       sanctumWt * 2.8 * mageMult +
       stat.hospitals * 1.4 +
       postOfficeWt * 0.8 +
+      libraryWt * 4.2 +
       stat.museums * 5.0 +
       stat.cathedrals * 3.0 +
       curationLoreBonus +

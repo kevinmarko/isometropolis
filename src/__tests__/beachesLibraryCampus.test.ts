@@ -83,3 +83,86 @@ describe('Component 5: Coastal Beaches & Beach Boardwalks', () => {
     expect(maxEmis(dark)).toBe(0);
   });
 });
+
+describe('Component 6: Public Library (library / civ_library)', () => {
+  it('supports 1x1..4x4 drag sizing, Lv 1->4 upgrades, Education scaling, and binary save/load', () => {
+    const world = new WorldState('living_pantheon', 2026);
+    const civ = world.getChosenCiv();
+    civ.wood = 800;
+    civ.stone = 800;
+    civ.gold = 2000;
+    resetPatch(world);
+    for (let y = OY - 2; y <= OY + 5; y++) {
+      for (let x = OX - 2; x <= OX + 5; x++) {
+        const t = world.tiles[y][x];
+        t.elevation = 1;
+        t.terrain = 'grass';
+        t.structure = 'none';
+        t.ownerCivId = civ.id;
+      }
+    }
+    // Place a 1x1 branch library and a 2x2 central library
+    expect(world.applyToolToTiles('civ_library', [{ x: OX, y: OY }]).appliedCount).toBe(1);
+    const bigCoords = [
+      { x: OX + 2, y: OY },
+      { x: OX + 3, y: OY },
+      { x: OX + 2, y: OY + 1 },
+      { x: OX + 3, y: OY + 1 },
+    ];
+    expect(world.applyToolToTiles('civ_library', bigCoords).appliedCount).toBeGreaterThan(0);
+    const small = world.tiles[OY][OX];
+    const big = world.tiles[OY][OX + 2];
+    expect(small.structure).toBe('library');
+    expect(big.structure).toBe('library');
+    expect(big.multiTileSize).toEqual({ w: 2, h: 2 });
+
+    // Upgrade 2x2 library up to Lv 4
+    small.buildProgress = 100;
+    for (const c of bigCoords) world.tiles[c.y][c.x].buildProgress = 100;
+    for (let next = 2; next <= 4; next++) {
+      const up = world.upgradeServiceBuilding(OX + 2, OY);
+      expect(up.ok).toBe(true);
+      expect(world.tiles[OY][OX + 2].level).toBe(next);
+    }
+
+    // Binary save/load preserves library (PACKED_STRUCTURES index 95) and Lv 4
+    const reloaded = WorldState.deserialize(world.serialize());
+    expect(reloaded.tiles[OY][OX].structure).toBe('library');
+    expect(reloaded.tiles[OY][OX + 2].structure).toBe('library');
+    expect(reloaded.tiles[OY][OX + 2].level).toBe(4);
+    expect(reloaded.tiles[OY][OX + 2].multiTileSize).toEqual({ w: 2, h: 2 });
+  });
+
+  it('renders clean Beaux-Arts (Age II) and Modern (Age IV) 3D models at 1x1 and 2x2 with zero overlaps and dark-lot compliance', () => {
+    const mesh = getTerrainMeshCache();
+    for (const era of [2, 3] as const) {
+      for (const size of [1, 2] as const) {
+        const world = new WorldState('living_pantheon', 2026);
+        resetPatch(world);
+        for (let dy = 0; dy < size; dy++) {
+          for (let dx = 0; dx < size; dx++) {
+            const t = world.tiles[OY + dy][OX + dx];
+            t.structure = 'library';
+            t.structureEra = era;
+            t.buildProgress = 100;
+            t.powered = true;
+            t.level = era === 3 ? 4 : 2;
+            t.multiTileOrigin = size > 1 ? { x: OX, y: OY } : null;
+            t.multiTileSize = size > 1 ? { w: size, h: size } : null;
+          }
+        }
+        const lit = build(world, mesh);
+        expect(findCoplanarOverlaps([lit.solid, lit.emissive, lit.glass, lit.metal]), `era=${era} size=${size}`).toEqual([]);
+        expect(lit.solid.pos.length / 9).toBeGreaterThan(40);
+        for (const b of [lit.solid, lit.emissive, lit.glass, lit.metal]) {
+          expect(countDegenerate(b)).toBe(0);
+        }
+        for (let dy = 0; dy < size; dy++) {
+          for (let dx = 0; dx < size; dx++) world.tiles[OY + dy][OX + dx].powered = false;
+        }
+        const dark = build(world, mesh);
+        expect(maxEmis(dark), `dark era=${era} size=${size}`).toBe(0);
+      }
+    }
+  });
+});

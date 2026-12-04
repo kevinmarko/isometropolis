@@ -479,7 +479,7 @@ export class PedestrianManager {
 
     const pickSidewalkArch = (tx: number, ty: number, salt: number): CivilianArch => {
       const h = hash01(tx, ty, salt);
-      if (h < 0.12 && hasNearStructure(tiles, tx, ty, 3, (s) => s === 'school' || s === 'university' || s === 'academy')) {
+      if (h < 0.12 && hasNearStructure(tiles, tx, ty, 3, (s) => s === 'school' || s === 'university' || s === 'academy' || s === 'library')) {
         return 'scholar';
       }
       if (h < 0.14 && hasNearStructure(tiles, tx, ty, 3, (s) => s === 'factory' || s === 'warehouse' || s === 'cargo_seaport' || s === 'workshop')) {

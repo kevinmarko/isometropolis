@@ -84,6 +84,7 @@ export type CivicStructureType =
   | 'school'
   | 'university'
   | 'academy'
+  | 'library'
   | 'fire_station'
   | 'police_station'
   | 'transit_portal'
@@ -3033,6 +3034,188 @@ function shrinePagoda(lot: Lot): void {
   }
 }
 
+/**
+ * Public Library (`library`): dedicated civic landmark scaling seamlessly from 1x1 branch to 4x4 Central Library.
+ * - Age I-II: Beaux-Arts Classical stone colonnade, triangular pediment, stepped stone terrace, flanked reading wings
+ *   on larger lots, and a verdigris copper dome + clerestory lantern over the main reading room.
+ * - Age III-IV: Modern pale limestone stacks with vertical stone brise-soleil fins, cantilevered full-height glass
+ *   reading atrium, rooftop skylight monitor, and landscaped civic forecourt.
+ */
+function buildLibrary(lot: Lot): void {
+  const { f, hu, hv, era, level, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 131 + lot.ty * 17 + 7;
+  const big = Math.min(hu, hv) >= 0.72;
+  const lv = Math.max(1, Math.min(4, Math.round(level || 1)));
+
+  // Raised stone civic terrace plaza
+  const plazaY = 0.014;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[1]), 0.008, 0.006);
+  const u0 = -hu + MARGIN + 0.015;
+  const u1 = hu - MARGIN - 0.015;
+  const v0 = -hv + MARGIN + 0.015;
+  const v1 = hv - MARGIN - 0.075;
+  const du = u1 - u0;
+  const dv = v1 - v0;
+
+  if (era >= 3) {
+    // Modern Limestone & Glass Civic Library
+    const wall = wc(LIME_HI);
+    const trim = wc(P.limestone[2]);
+    const floors = Math.min(4, (big ? 2 : 1) + Math.floor((lv + 1) / 2));
+    const backV1 = v1 - 0.03;
+    const topY = windowedBlock(
+      f,
+      u0,
+      v0,
+      u1,
+      backV1,
+      plazaY,
+      floors,
+      {
+        wall,
+        trim,
+        roof: wc(P.flatRoof[0]),
+        win: GLASS_DAY,
+        bayW: 0.13,
+        piers: true,
+        lit,
+        boarded,
+        entrance: false,
+      },
+      seed
+    );
+    // Cantilevered full-height glass reading atrium projecting toward the civic forecourt
+    const aw = Math.min(du * 0.34, 0.36);
+    const aH = Math.max(FLOOR_H * 1.15, topY - plazaY - 0.014);
+    const av0 = backV1 + 0.002;
+    const av1 = Math.min(hv - 0.045, backV1 + 0.075);
+    f.rbox(f.b.g, -aw, av0, aw, av1, plazaY, aH, GLASS_VAULT, on ? { e: 0.45 } : {});
+    // Crisp stone roof canopy over the atrium
+    f.rbox(s, -aw - 0.014, av0 - 0.002, aw + 0.014, av1 + 0.012, plazaY + aH, 0.016, trim);
+    // Rooftop clerestory skylight monitor
+    const skU = Math.min(du * 0.28, 0.26);
+    const skV = Math.min(dv * 0.22, 0.18);
+    const midV = (v0 + backV1) * 0.5;
+    f.rbox(s, -skU, midV - skV, skU, midV + skV, topY + 0.004, 0.022, trim);
+    f.rbox(f.b.g, -skU + 0.012, midV - skV + 0.012, skU - 0.012, midV + skV - 0.012, topY + 0.026, 0.028, GLASS_VAULT, on ? { e: 0.4 } : {});
+    f.rbox(s, -skU - 0.006, midV - skV - 0.006, skU + 0.006, midV + skV + 0.006, topY + 0.054, 0.01, wc(P.slateDark));
+    // Vertical limestone brise-soleil fins & glass mullions
+    detail(f, () => {
+      const fins = Math.max(4, Math.min(10, Math.round(aw * 16)));
+      for (let i = 0; i <= fins; i++) {
+        const fu = -aw + (i / fins) * aw * 2;
+        f.box(m, fu, plazaY, av1 + 0.003, 0.007, aH, 0.006, P.steelDark);
+      }
+      f.box(m, 0, plazaY + aH * 0.5, av1 + 0.005, aw * 2, 0.006, 0.005, P.steelDark);
+      // Forecourt benches
+      if (hu >= 0.45) {
+        bench(f, -hu + 0.14, hv - 0.06, true, plazaY);
+        bench(f, hu - 0.14, hv - 0.06, true, plazaY);
+      }
+    });
+    if (!boarded) {
+      lampPost(f, -Math.min(hu - 0.06, aw + 0.06), hv - 0.045, plazaY, 0.095, lit > 0);
+      lampPost(f, Math.min(hu - 0.06, aw + 0.06), hv - 0.045, plazaY, 0.095, lit > 0);
+      if (big) {
+        f.tree(-hu + 0.09, hv - 0.09, 0.46, r(5));
+        f.tree(hu - 0.09, hv - 0.09, 0.46, r(9));
+      }
+    }
+    return;
+  }
+
+  // Era I-II: Beaux-Arts Classical Public Library
+  const wall = wc(CIV.creamBrickTrim);
+  const trim = wc(P.limestone[2]);
+  const roofCol = wc(P.copperDark);
+  const floors = big ? 2 : 1;
+  const flH = big ? FLOOR_H * 1.18 : FLOOR_H * 1.45;
+  const mainV1 = v1 - 0.03;
+
+  // Main reading hall + subtle flanking pavilion wings on larger lots
+  const coreU = big ? du * 0.34 : du * 0.5;
+  const topY = windowedBlock(
+    f,
+    -coreU,
+    v0,
+    coreU,
+    mainV1,
+    plazaY,
+    floors,
+    {
+      wall,
+      trim,
+      roof: wc(P.slate),
+      piers: true,
+      bayW: 0.14,
+      lit,
+      boarded,
+      entrance: false,
+      clutter: false,
+      floorH: flH,
+    },
+    seed
+  );
+
+  if (big) {
+    const wingV0 = v0 + dv * 0.08;
+    const wingV1 = mainV1 - 0.04;
+    const wTopL = windowedBlock(
+      f,
+      u0,
+      wingV0,
+      -coreU - 0.004,
+      wingV1,
+      plazaY,
+      1,
+      { wall: shade(wall, 0.96), trim, roof: wc(P.slate), piers: true, bayW: 0.14, lit, boarded, entrance: false, clutter: false, floorH: flH * 1.15 },
+      seed + 11
+    );
+    const wTopR = windowedBlock(
+      f,
+      coreU + 0.004,
+      wingV0,
+      u1,
+      wingV1,
+      plazaY,
+      1,
+      { wall: shade(wall, 0.96), trim, roof: wc(P.slate), piers: true, bayW: 0.14, lit, boarded, entrance: false, clutter: false, floorH: flH * 1.15 },
+      seed + 23
+    );
+    pitchedRoof(f, u0, wingV0, -coreU - 0.004, wingV1, wTopL, 0.055, wc(P.slateDark), { kind: 'hip', overhang: 0.012, trim });
+    pitchedRoof(f, coreU + 0.004, wingV0, u1, wingV1, wTopR, 0.055, wc(P.slateDark), { kind: 'hip', overhang: 0.012, trim });
+  }
+
+  // Central domed rotunda reading room on an octagonal stone drum
+  const cv = (v0 + mainV1) * 0.5;
+  const dr = Math.min(0.22, coreU * 0.62, (mainV1 - v0) * 0.36);
+  f.cyl(s, 0, topY, cv, dr * 1.16, 0.032, trim, 8);
+  f.cyl(s, 0, topY + 0.032, cv, dr * 1.04, 0.028, shade(trim, 0.95), 8);
+  domeOnDrum(f, 0, cv, topY + 0.06, dr * 0.9, 0.055 + (lv - 1) * 0.012, wall, roofCol, true, boarded ? 0 : lit);
+
+  // Classical pedimented column portico + grand entry steps
+  const portHalf = Math.min(0.22, coreU * 0.72);
+  const cols = big ? 6 : 4;
+  portico(f, -portHalf, portHalf, mainV1 + 0.062, 0.06, plazaY, flH * (big ? 1.15 : 0.98), cols, trim, true, wc(P.slateDark));
+  // Grand steps down to the forecourt + bronze lion plinths
+  detail(f, () => {
+    f.box(s, 0, plazaY + 0.004, mainV1 + 0.088, portHalf * 1.7, 0.012, 0.038, shade(trim, 0.92));
+    f.box(s, -portHalf - 0.032, plazaY + 0.004, mainV1 + 0.085, 0.034, 0.028, 0.034, trim);
+    f.box(s, portHalf + 0.032, plazaY + 0.004, mainV1 + 0.085, 0.034, 0.028, 0.034, trim);
+    f.box(m, -portHalf - 0.032, plazaY + 0.032, mainV1 + 0.085, 0.02, 0.022, 0.024, wc(P.copperDark));
+    f.box(m, portHalf + 0.032, plazaY + 0.032, mainV1 + 0.085, 0.02, 0.022, 0.024, wc(P.copperDark));
+  });
+
+  if (!boarded) {
+    lampPost(f, -Math.min(hu - 0.06, portHalf + 0.06), hv - 0.045, plazaY, 0.09, lit > 0);
+    lampPost(f, Math.min(hu - 0.06, portHalf + 0.06), hv - 0.045, plazaY, 0.09, lit > 0);
+  }
+}
+
 export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   town_hall: buildTownHall,
   mayors_manor: buildMayorsManor,
@@ -3040,6 +3223,7 @@ export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   school: buildSchool,
   university: buildUniversity,
   academy: buildAcademy,
+  library: buildLibrary,
   fire_station: buildFireStation,
   police_station: buildPoliceStation,
   transit_portal: buildTransitPortal,

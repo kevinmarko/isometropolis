@@ -65,7 +65,7 @@ const C = {
 const URBAN_GROUND = new Set<string>([
   'house', 'townhouse', 'villa', 'apartment', 'market', 'tavern', 'bank', 'emporium', 'office_tower',
   'town_hall', 'mayors_manor', 'grand_central', 'stock_exchange', 'hospital', 'school', 'university',
-  'academy', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
+  'academy', 'library', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
   'parking_garage', 'opera_house', 'stadium', 'pedestrian_street', 'roundabout', 'shrine', 'workshop', 'warehouse',
   'factory', 'forge', 'power_plant', 'recycling_center', 'freight_depot', 'cargo_seaport', 'ferry_terminal',
   'quay', 'dock', 'substation', 'toll_booth', 'granary', 'barracks', 'amphitheater', 'mage_tower',

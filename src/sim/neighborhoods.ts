@@ -193,6 +193,7 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'courthouse':
     case 'university':
     case 'academy':
+    case 'library':
     case 'grand_central':
     case 'lighthouse':
     case 'observation_tower':

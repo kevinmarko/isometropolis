@@ -1581,6 +1581,7 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'granary',
   'hospital',
   'academy',
+  'library',
   'forge',
   'amphitheater',
   'mage_tower',
@@ -1845,6 +1846,7 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'granary':
     case 'hospital':
     case 'academy':
+    case 'library':
     case 'amphitheater':
     case 'forge':
     case 'mage_tower':
@@ -1942,6 +1944,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'tavern':
     case 'hospital':
     case 'academy':
+    case 'library':
     case 'amphitheater':
     case 'plasma_gasifier':
       return 9 + level;
@@ -2571,6 +2574,19 @@ function emitStructureStamps(
         peak: 55 * eduMult * svcPeakMult,
       });
       stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 19 * svcPeakMult);
+      break;
+    }
+    case 'library': {
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      eduStations.push({
+        t,
+        cx,
+        cy,
+        civId: oid,
+        radius: getStructureServiceRadius('library', owner, lv, sz.w, sz.h) ?? 14,
+        peak: 58 * eduMult * svcPeakMult,
+      });
+      stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 22 * svcPeakMult);
       break;
     }
     case 'university': {
