@@ -14,7 +14,8 @@ import {
 import { renderMinimap } from './render/minimap.ts';
 import { FollowCamController } from './render/followCam.ts';
 import { clearRouteQueryCache } from './render/routeQuery.ts';
-import { getTerrainMeshCache, renderWorld, type SmartFixMark } from './render/sprites.ts';
+import { getTerrainMeshCache, renderWorld, resolveAutoPreviewRotation, type SmartFixMark } from './render/sprites.ts';
+import { isRotateKeyBlockedTarget } from './ui/keyboardFocus.ts';
 import { recommendSmartToolForTile } from './sim/smartTools.ts';
 import { locateSmartFixTarget } from './sim/smartFixTarget.ts';
 import { problemTileKeys, type ProblemKind } from './sim/problemSpots.ts';
@@ -874,6 +875,20 @@ function updatePreview(): void {
   previewDetails = res;
   previewCostFaith = res.totalFaith;
   previewLabel = res.label;
+  syncRotateLabel();
+}
+
+/** Keep #btn-rotate-building live: under Auto it shows the angle the hovered placement will really resolve to. */
+function syncRotateLabel(): void {
+  if (!canRotateTool(activeTool)) return;
+  if (state.activeDecreeRotationManual) {
+    hud.syncToolRotation(state.activeDecreeRotation, activeTool, false);
+    return;
+  }
+  const auto = hoverTile
+    ? resolveAutoPreviewRotation(state, activeTool, previewTiles.length > 0 ? previewTiles : [hoverTile])
+    : null;
+  hud.syncToolRotation(auto?.rot ?? state.activeDecreeRotation, activeTool, true);
 }
 
 const resizeObserver = new ResizeObserver((entries) => {
@@ -969,26 +984,11 @@ function toggleCurveDragMode(fallbackTool: 'civ_road' | 'civ_rail' = 'civ_road')
 
 function rotateActiveBuildingTool(): void {
   if (!canRotateTool(activeTool)) return;
+  // First R from Auto steps from the angle the ghost is currently showing, for every rotatable tool, resolved against
+  // the real footprint exactly as placement does.
   let autoBase: (0 | 1 | 2 | 3) | undefined;
   if (!state.activeDecreeRotationManual && hoverTile) {
-    const ht = state.tiles[hoverTile.y]?.[hoverTile.x];
-    if (ht) {
-      const sampleSt =
-        activeTool === 'civ_train_station'
-          ? 'train_station'
-          : activeTool === 'civ_grand_central'
-            ? 'grand_central'
-            : activeTool === 'civ_freight_depot'
-              ? 'freight_depot'
-              : activeTool === 'civ_transit_portal'
-                ? 'transit_portal'
-                : activeTool === 'civ_metro'
-                  ? 'metro_station'
-                  : undefined;
-      if (sampleSt) {
-        autoBase = state.getEffectiveDecreeRotation(sampleSt, hoverTile.x, hoverTile.y, 1, 1);
-      }
-    }
+    autoBase = resolveAutoPreviewRotation(state, activeTool, previewTiles.length > 0 ? previewTiles : [hoverTile])?.rot;
   }
   state.rotateActiveDecree(autoBase);
   hud.syncToolRotation(state.activeDecreeRotation, activeTool, false);
@@ -997,16 +997,28 @@ function rotateActiveBuildingTool(): void {
   sound.playClick();
 }
 
-document.getElementById('btn-road-curve-mode')?.addEventListener('click', () => toggleCurveDragMode('civ_road'));
-document.getElementById('btn-flyout-road-curve')?.addEventListener('click', () => toggleCurveDragMode('civ_road'));
-document.getElementById('btn-flyout-transit-curve')?.addEventListener('click', () => toggleCurveDragMode('civ_rail'));
+for (const [id, fallback] of [
+  ['btn-road-curve-mode', 'civ_road'],
+  ['btn-flyout-road-curve', 'civ_road'],
+  ['btn-flyout-transit-curve', 'civ_rail'],
+] as const) {
+  document.getElementById(id)?.addEventListener('click', (e) => {
+    toggleCurveDragMode(fallback);
+    (e.currentTarget as HTMLElement | null)?.blur();
+  });
+}
 
-document.getElementById('btn-rotate-building')?.addEventListener('click', rotateActiveBuildingTool);
-document.getElementById('btn-flyout-transit-rotate')?.addEventListener('click', () => {
+// Blur after click so focus never lingers on the button: R / Space / WASD keep reaching the game.
+document.getElementById('btn-rotate-building')?.addEventListener('click', (e) => {
+  rotateActiveBuildingTool();
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-flyout-transit-rotate')?.addEventListener('click', (e) => {
   if (!canRotateTool(activeTool)) {
     selectTool('civ_train_station');
   }
   rotateActiveBuildingTool();
+  (e.currentTarget as HTMLElement | null)?.blur();
 });
 
 document.getElementById('btn-underground-toggle')?.addEventListener('click', () => toggleUndergroundMode());
@@ -1588,12 +1600,42 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
     const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
     if (tx === undefined || ty === undefined) return;
-    const res = state.upgradeCorridorCapacity(tx, ty);
+    const kindAttr = btn.dataset.corridorKind;
+    const preferredKind =
+      kindAttr === 'road' || kindAttr === 'rail_track' || kindAttr === 'el_rail' || kindAttr === 'subway'
+        ? kindAttr
+        : undefined;
+    const res = state.upgradeCorridorCapacity(tx, ty, preferredKind);
     if (res.ok) {
       hasUnsavedChanges = true;
       hud.updateMetrics(state, true);
       refreshInspector();
       hud.announce(`Upgraded corridor to Level ${res.level} for ${res.cost} gold`);
+      sound.playClick();
+    } else {
+      hud.announce(res.reason);
+      sound.playAlert();
+    }
+    return;
+  }
+  if (action === 'upgrade-corridor-segment') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    const kindAttr = btn.dataset.corridorKind;
+    if (
+      tx === undefined ||
+      ty === undefined ||
+      (kindAttr !== 'rail_track' && kindAttr !== 'el_rail' && kindAttr !== 'subway')
+    ) {
+      return;
+    }
+    const res = state.upgradeCorridorSegment(tx, ty, kindAttr);
+    if (res.ok) {
+      hasUnsavedChanges = true;
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(`Upgraded ${res.tiles} corridor tiles for ${res.cost} gold`);
       sound.playClick();
     } else {
       hud.announce(res.reason);
@@ -2321,10 +2363,7 @@ window.addEventListener('keydown', (e) => {
     sound.playClick();
     return;
   }
-  if (
-    rotateBuildingKey &&
-    (!focusOnControl || !!activeEl?.closest('#build-toolbar, .rail-flyout, #active-tool-banner'))
-  ) {
+  if (rotateBuildingKey && !isRotateKeyBlockedTarget(activeEl)) {
     e.preventDefault();
     rotateActiveBuildingTool();
     return;

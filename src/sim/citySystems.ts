@@ -1,12 +1,22 @@
 import {
   addFarEducation,
   buildServiceStations,
+  campusLevelScale,
   computeServiceCapacity,
   getServiceLandValueDebtGrid,
   getStationLoad,
   tileHousingCapacity,
   type HousingEntry,
 } from './serviceCapacity.ts';
+import {
+  CAMPUS_TIER_EFFECTS,
+  applyCampusLandValue,
+  campusTransitRidershipMult,
+  evaluateCampusSynergy,
+  setCampusTechZones,
+  type CampusEvaluation,
+  type CampusTechZone,
+} from './campusSynergy.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
 import { RAIL_DECK, RAIL_GROUND, findRailRoute, railPathLevels } from './railRouting.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
@@ -1773,6 +1783,8 @@ const NON_JOB_STRUCTS: ReadonlySet<StructureType> = new Set([
   'rail_bridge',
 ]);
 
+export { evaluateCampusSynergy } from './campusSynergy.ts';
+
 export function jobsProvidedBy(st: StructureType, level: number): number {
   if (NON_JOB_STRUCTS.has(st)) return 0;
   switch (st) {
@@ -2410,6 +2422,8 @@ interface EduStationEntry {
   civId: number | null;
   radius: number;
   peak: number;
+  /** Campus synergy multiplier on the station's capacity (campusSynergy.ts), 1 when it has none. */
+  capacityMult?: number;
 }
 
 function scaleStampRadius(baseR: number, mult: number): number {
@@ -2608,15 +2622,15 @@ function emitStructureStamps(
       break;
     }
     case 'campus_dorm':
-      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 14 * pMult);
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 14 * pMult * campusLevelScale(lv));
       break;
     case 'campus_quad':
       stampField(cx, cy, scaleStampRadius(5, rMult), pollGrid, -28 * pMult);
-      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 34 * pMult);
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 34 * pMult * campusLevelScale(lv));
       break;
     case 'campus_field':
       stampField(cx, cy, scaleStampRadius(6, rMult), pollGrid, -12 * pMult);
-      stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 26 * pMult);
+      stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 26 * pMult * campusLevelScale(lv));
       break;
     case 'university': {
       const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
@@ -2673,6 +2687,10 @@ function emitStructureStamps(
     case 'service_plaza':
       stampField(cx, cy, 2, pollGrid, 8 * cleanAirMult);
       stampField(cx, cy, 2, lvBonusGrid, 4);
+      break;
+    case 'airdock':
+      stampField(cx, cy, scaleStampRadius(5, svcRadMult), transitGrid, 52 * svcPeakMult, oid);
+      stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 6 * svcPeakMult);
       break;
     case 'spaceport':
       stampField(cx, cy, scaleStampRadius(7, rMult), lvBonusGrid, 20 * pMult);
@@ -2890,6 +2908,9 @@ export function evaluateCitySystems(
   // Service capacity (serviceCapacity.ts): hospitals, deferred school-family stamps, and each civ's housing.
   const hospitalsByCiv = new Map<number, Tile[]>();
   const eduStations: EduStationEntry[] = [];
+  // Finished campus lots per civ, rated for synergy in Pass 2D (campusSynergy.ts)
+  const campusTilesByCiv = new Map<number, Tile[]>();
+  const campusEvalByCiv = new Map<number, CampusEvaluation>();
   const housingByCiv = new Map<number, HousingEntry[]>();
   const substationsByCiv = new Map<number, Tile[]>();
   const freightDepotsByCiv = new Map<number, Tile[]>();
@@ -3157,6 +3178,11 @@ export function evaluateCitySystems(
       if (isMultiTilePrimary(t)) {
         if (isMultiTile(t)) {
           multiTilePrimaries.push(t);
+        }
+        if (oid !== null && bp >= 80 && CAMPUS_STRUCTURES.has(st)) {
+          const campusList = campusTilesByCiv.get(oid);
+          if (campusList) campusList.push(t);
+          else campusTilesByCiv.set(oid, [t]);
         }
         if (oid !== null && bp >= 100 && requiresRoadConnection(st)) {
           jobCheckTiles.push(t);
@@ -3763,6 +3789,28 @@ export function evaluateCitySystems(
 
   // Pass 2D: Civic Service Radii (measured from full multi-tile bounding box, scaled by budget, level & footprint)
   applyCivicCoveragePass(tiles, civById, fireStationsByCiv, policeStationsByCiv, recyclingByCiv);
+  // Campus synergy (campusSynergy.ts): rate each civ's campus clusters, then lift the education stations in them
+  // (capacity and reach) before the capacity pass and the deferred education stamps below use them.
+  {
+    const techZones: CampusTechZone[] = [];
+    for (const civ of ctx.civs) {
+      if (!civ.isAlive) continue;
+      const ev = evaluateCampusSynergy(campusTilesByCiv.get(civ.id) ?? []);
+      campusEvalByCiv.set(civ.id, ev);
+      civ.campusSynergy = ev.summary;
+      for (const z of ev.techZones) techZones.push(z);
+    }
+    setCampusTechZones(tiles, techZones);
+    for (const e of eduStations) {
+      if (e.civId === null) continue;
+      const ev = campusEvalByCiv.get(e.civId);
+      const tier = ev?.tileTier.get(e.t);
+      if (!tier) continue;
+      const fx = CAMPUS_TIER_EFFECTS[tier];
+      e.radius = Math.max(1, Math.round(e.radius * fx.eduReachMult));
+      e.capacityMult = fx.eduCapacityMult;
+    }
+  }
   // Service capacity: station loads, tile strengths and health coverage (serviceCapacity.ts). Then the school-family
   // education fields deferred from Pass 1, each scaled by its station's capacity ratio (1 while it keeps up).
   computeServiceCapacity(
@@ -4461,6 +4509,10 @@ export function evaluateCitySystems(
     if (line.mode === 'ferry' && !isFerryLineOperational(tiles, line, civById)) continue;
     const fBits = countBits(modeMaskGrid[line.from.y * MAP_SIZE + line.from.x] ?? 0);
     const tBits = countBits(modeMaskGrid[line.to.y * MAP_SIZE + line.to.x] ?? 0);
+    // Tier III campus (campusSynergy.ts): students ride the lines that serve it. Riders are rebuilt each pass, so this
+    // never compounds.
+    const studentMult = campusTransitRidershipMult(tiles, line);
+    if (studentMult > 1) line.riders = Math.round(line.riders * studentMult);
     if (fBits >= 2 || tBits >= 2) {
       line.isTransferHub = true;
       line.riders = Math.round(line.riders * 1.35);
@@ -5233,68 +5285,10 @@ export function evaluateCitySystems(
           tiles[l.to.y]?.[l.to.x]?.ownerCivId === civ.id ||
           tiles[l.from.y]?.[l.from.x]?.ownerCivId === civ.id)
     ).length;
-    const campusNodes: Tile[] = [];
-    for (let ci = 0; ci < acc.civOwnedTiles.length; ci++) {
-      const ct = acc.civOwnedTiles[ci];
-      if (ct.buildProgress >= 80 && CAMPUS_STRUCTURES.has(ct.structure) && isMultiTilePrimary(ct)) {
-        campusNodes.push(ct);
-      }
-    }
-    let bestCluster: Tile[] = [];
-    if (campusNodes.length > 0) {
-      const seen = new Uint8Array(campusNodes.length);
-      for (let i = 0; i < campusNodes.length; i++) {
-        if (seen[i]) continue;
-        const cluster: Tile[] = [];
-        const q = [i];
-        seen[i] = 1;
-        while (q.length > 0) {
-          const cur = q.pop()!;
-          const a = campusNodes[cur];
-          cluster.push(a);
-          for (let j = 0; j < campusNodes.length; j++) {
-            if (seen[j]) continue;
-            const b = campusNodes[j];
-            if (Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= 6) {
-              seen[j] = 1;
-              q.push(j);
-            }
-          }
-        }
-        if (cluster.length > bestCluster.length) bestCluster = cluster;
-      }
-    }
-    const distinctCampusKinds = new Set(bestCluster.map((ct) => ct.structure));
-    const hasAnchor =
-      distinctCampusKinds.has('university') ||
-      distinctCampusKinds.has('science_hall') ||
-      distinctCampusKinds.has('library');
-    let campusTier: 0 | 1 | 2 | 3 = 0;
-    if (hasAnchor && distinctCampusKinds.size >= 4 && bestCluster.length >= 4) campusTier = 3;
-    else if (hasAnchor && distinctCampusKinds.size >= 3 && bestCluster.length >= 3) campusTier = 2;
-    else if (distinctCampusKinds.size >= 2 || bestCluster.length >= 3) campusTier = 1;
-    const campusSynergy = {
-      tier: campusTier,
-      tierLabel:
-        campusTier === 3
-          ? 'Tier III — Ivy Research Metropolis'
-          : campusTier === 2
-            ? 'Tier II — Collegiate Campus'
-            : campusTier === 1
-              ? 'Tier I — College Green'
-              : 'Standalone Academic Site',
-      campusBuildings: bestCluster.length,
-      distinctKinds: distinctCampusKinds.size,
-      loreMult: campusTier === 3 ? 1.35 : campusTier === 2 ? 1.22 : campusTier === 1 ? 1.1 : 1.0,
-      scholarBonusPct: campusTier === 3 ? 25 : campusTier === 2 ? 15 : campusTier === 1 ? 6 : 0,
-      landValueBonus: campusTier === 3 ? 20 : campusTier === 2 ? 14 : campusTier === 1 ? 8 : 0,
-      tourismBonus: campusTier === 3 ? 12 : campusTier === 2 ? 6 : 0,
-    };
-    civ.campusSynergy = campusSynergy;
-    if (campusSynergy.landValueBonus > 0) {
-      for (const ct of bestCluster) {
-        ct.landValue = Math.min(100, (ct.landValue ?? 50) + campusSynergy.landValueBonus);
-      }
+    // Campus synergy was rated in Pass 2D; the Land Value bonus goes on last, after every land value is final.
+    const campusEval = campusEvalByCiv.get(civ.id);
+    if (campusEval && campusEval.summary.landValueBonus > 0) {
+      applyCampusLandValue(tiles, campusEval, civ.id);
     }
 
     const tourismReport = evaluateCivTourism(ctx, civ, {

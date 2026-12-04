@@ -32,6 +32,7 @@ import {
   isHighwayTile,
   lotAreaRatio,
   lotCapacityMult,
+  lotRadiusMult,
   eraWeight,
   ZONE_REDEVELOPABLE_STRUCTURES,
 } from './constants.ts';
@@ -67,7 +68,7 @@ import {
   scanBorderConnections,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
-import { getNightOwlCommercialMultiplier } from './transitEconomics.ts';
+import { MAX_TRANSIT_FLEET, getNightOwlCommercialMultiplier } from './transitEconomics.ts';
 import { canRedevelopTile } from './neighborhoods.ts';
 import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
 import { WATER_CFG, sewageHealthPenalty, sewagePlagueMult } from './utilities/water.ts';
@@ -4948,13 +4949,16 @@ export function stepCivilizationsTick(ctx: WorldContext): {
         const cSz = getMultiTileSize(t);
         const cx = Math.round(x + (cSz.w - 1) / 2);
         const cy = Math.round(y + (cSz.h - 1) / 2);
-        for (let fy = -3; fy <= 3; fy++) {
-          for (let fx = -3; fx <= 3; fx++) {
-            if (fx * fx + fy * fy > 10) continue;
+        // Aura grows with the lot: radius x lotRadiusMult (3 -> 5 at 4x4), strength ~ sqrt(lotCapacityMult) (2 -> 7).
+        const fertR = Math.max(3, Math.round(3 * lotRadiusMult('compost_yard', cSz.w, cSz.h)));
+        const fertBoost = Math.min(8, Math.max(2, Math.round(2 * Math.sqrt(lotCapacityMult('compost_yard', cSz.w, cSz.h)))));
+        for (let fy = -fertR; fy <= fertR; fy++) {
+          for (let fx = -fertR; fx <= fertR; fx++) {
+            if (fx * fx + fy * fy > fertR * fertR + 1) continue;
             const nx = cx + fx;
             const ny = cy + fy;
             if (inBounds(nx, ny) && ctx.tiles[ny][nx].elevation > 0) {
-              ctx.tiles[ny][nx].fertility = Math.min(100, ctx.tiles[ny][nx].fertility + 2);
+              ctx.tiles[ny][nx].fertility = Math.min(100, ctx.tiles[ny][nx].fertility + fertBoost);
             }
           }
         }
@@ -5449,7 +5453,7 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       if (ctx.units.length >= 260) break;
       const role = lineRoleForMode(line.mode);
       if (!role) continue;
-      const targetFleet = Math.max(1, Math.min(6, line.fleetSize ?? 1));
+      const targetFleet = Math.max(1, Math.min(MAX_TRANSIT_FLEET, line.fleetSize ?? 1));
       const boundCount = ctx.units.filter(
         (u) => u.civId === civ.id && u.role === role && u.lineId === line.id
       ).length;

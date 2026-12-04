@@ -668,21 +668,36 @@ export function resolveStationElevationMode(
   let hasElevatedStationPeer = false;
   let hasGroundRail = false;
 
-  const inspectNeighbor = (n: Tile | undefined): void => {
+  // An el_rail only counts on a side where the station can actually take a viaduct deck (in-line mouth, axis-aware):
+  // a parallel viaduct running past a station's flank must not flip it to elevated with no connecting deck.
+  const sideAcceptance: Array<boolean | undefined> = [undefined, undefined, undefined, undefined];
+  const acceptsElRailOnSide = (side: WorldSide): boolean => {
+    const cached = sideAcceptance[side];
+    if (cached !== undefined) return cached;
+    let ok = true;
+    if (primary && (st === 'train_station' || st === 'grand_central' || st === 'freight_depot')) {
+      // An unresolvable footprint (mid-placement) keeps the permissive behaviour.
+      ok = resolveBuildingFootprint(tiles, primary) ? stationAcceptsElRailFromDir(tiles, primary, side) : true;
+    }
+    sideAcceptance[side] = ok;
+    return ok;
+  };
+
+  const inspectNeighbor = (n: Tile | undefined, side: WorldSide): void => {
     if (!n) return;
-    if (n.elevatedDeck?.kind === 'el_rail') hasElRail = true;
+    if (n.elevatedDeck?.kind === 'el_rail' && acceptsElRailOnSide(side)) hasElRail = true;
     if (isElevatedRoadNeighborTile(n)) hasElevatedRoad = true;
     if (isElevatedStationPeerTile(tiles, ox, oy, n)) hasElevatedStationPeer = true;
     if (isGroundOnlyRailNeighbor(n)) hasGroundRail = true;
   };
 
   for (let dx = 0; dx < w; dx++) {
-    inspectNeighbor(at(tiles, ox + dx, oy + h));
-    inspectNeighbor(at(tiles, ox + dx, oy - 1));
+    inspectNeighbor(at(tiles, ox + dx, oy + h), 0);
+    inspectNeighbor(at(tiles, ox + dx, oy - 1), 2);
   }
   for (let dy = 0; dy < h; dy++) {
-    inspectNeighbor(at(tiles, ox + w, oy + dy));
-    inspectNeighbor(at(tiles, ox - 1, oy + dy));
+    inspectNeighbor(at(tiles, ox + w, oy + dy), 1);
+    inspectNeighbor(at(tiles, ox - 1, oy + dy), 3);
   }
 
   if ((hasElRail || hasElevatedStationPeer) && hasGroundRail) {

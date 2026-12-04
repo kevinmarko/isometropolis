@@ -114,7 +114,11 @@ describe('Sustainable waste lifecycle & drag-zoneable landfills (1x1..6x6)', () 
     const before1 = w1.tiles[28][28].landfillFill!;
     for (let i = 0; i < 10; i++) stepCivilizationsTick(w1);
     const drop1 = before1 - (w1.tiles[28][28].landfillFill ?? 0);
-    expect(drop1).toBeGreaterThan(LANDFILL_DECAY_PCT_PER_TICK * 5);
+    // Plan: 0.08 fill-% points per tick (a wrong unit/rate must fail here)
+    expect(LANDFILL_DECAY_PCT_PER_TICK).toBe(0.08);
+    expect(LANDFILL_ZERO_WASTE_DECAY_PCT_PER_TICK).toBe(0.16);
+    expect(drop1).toBeGreaterThan(0.08 * 10 * 0.95);
+    expect(drop1).toBeLessThan(0.08 * 10 * 1.05 + 1e-9);
 
     const w2 = flatArena(1);
     w2.getChosenCiv().ordinances.zero_waste = true;
@@ -124,7 +128,9 @@ describe('Sustainable waste lifecycle & drag-zoneable landfills (1x1..6x6)', () 
     const before2 = w2.tiles[28][28].landfillFill!;
     for (let i = 0; i < 10; i++) stepCivilizationsTick(w2);
     const drop2 = before2 - (w2.tiles[28][28].landfillFill ?? 0);
-    expect(drop2).toBeGreaterThan(drop1 * 1.6);
+    expect(drop2).toBeGreaterThan(0.16 * 10 * 0.95);
+    expect(drop2).toBeLessThan(0.16 * 10 * 1.05 + 1e-9);
+    expect(drop2 / drop1).toBeCloseTo(2, 1);
     expect(LANDFILL_ZERO_WASTE_DECAY_PCT_PER_TICK).toBeCloseTo(LANDFILL_DECAY_PCT_PER_TICK * 2, 6);
   });
 

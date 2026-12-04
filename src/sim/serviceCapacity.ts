@@ -84,6 +84,39 @@ export const TRANSIT_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Se
   'parking_garage',
 ]);
 
+/**
+ * Waste facilities whose throughput scales with their level (waste.ts `disposalCapacityPerTick` multiplies by
+ * `1 + 0.25 * (level - 1)`). They are not residents-capacity services, but share the paid Lv 1->4 upgrade path.
+ */
+export const WASTE_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'compost_yard',
+  'recycling_center',
+  'plasma_gasifier',
+]);
+
+export function isUpgradeableWasteFacility(st: StructureType): boolean {
+  return WASTE_UPGRADEABLE_STRUCTURES.has(st);
+}
+
+/**
+ * Campus buildings that are not education stations but still take the paid Lv 1->4 Upgrade: a Dormitory houses more
+ * students (and earns more Lore), a Quad and an Athletic Field grow richer and lift Land Value further per level.
+ */
+export const CAMPUS_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'campus_dorm',
+  'campus_quad',
+  'campus_field',
+]);
+
+export function isUpgradeableCampusBuilding(st: StructureType): boolean {
+  return CAMPUS_UPGRADEABLE_STRUCTURES.has(st);
+}
+
+/** Land Value / Lore scale for a Lv 1..4 campus building (x1.0 at Lv 1, +20% per level). */
+export function campusLevelScale(level: number): number {
+  return 1 + 0.2 * (Math.max(1, Math.min(SERVICE_MAX_LEVEL, Math.round(level || 1))) - 1);
+}
+
 export type TransitCorridorKind = 'rail_track' | 'el_rail' | 'subway';
 
 export function isUpgradeableTransitBuilding(st: StructureType): boolean {
@@ -114,6 +147,16 @@ export function corridorUpgradeCost(
   const base = kind === 'el_rail' ? 6 : kind === 'subway' ? 5 : 4;
   return base * lv;
 }
+
+/** Gold + stone cost of upgrading one road / bridge tile from `currentLevel` to `currentLevel + 1`. */
+export function roadUpgradeCost(currentLevel: number): { gold: number; stone: number } {
+  const lv = Math.max(1, Math.min(SERVICE_MAX_LEVEL, Math.round(currentLevel || 1)));
+  const next = lv + 1;
+  return { stone: next === 2 ? 3 : next === 3 ? 5 : 8, gold: next === 2 ? 3 : next === 3 ? 6 : 10 };
+}
+
+/** Upper bound on tiles one segment-wide corridor upgrade touches. */
+export const CORRIDOR_SEGMENT_MAX_TILES = 400;
 
 /** Gameplay (pace) years an old save takes to move from the old on/off coverage to the capacity rules. */
 export const SERVICE_PHASE_IN_PACE_YEARS = 4;
@@ -242,11 +285,17 @@ export function tileHousingCapacity(t: Tile, missing: UtilityShortage | undefine
     houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
   } else if (t.structure === 'apartment') {
     houseCap += (eraWeight(t.structureEra) - 1) * 4 + (t.level - 1) * 8;
+  } else if (t.structure === 'campus_dorm') {
+    houseCap += (serviceLevel(t) - 1) * 6;
   } else if (def.housing > 0 && t.level > 1) {
     houseCap += (t.level - 1) * 2;
   }
   if (houseCap <= 0) return houseCap;
-  if (isMultiTile(t) && !isMegaWonder(t.structure) && getFixedMultiTileDims(t.structure) === null) {
+  if (t.structure === 'campus_dorm' && isMultiTile(t)) {
+    // A dormitory block is many halls: housing grows with its lot (2x2 x2.35, 3x3 x4.6, 4x4 x7.75)
+    const { w: dw, h: dh } = getMultiTileSize(t);
+    houseCap = Math.round(houseCap * (1 + (dw * dh - 1) * 0.45));
+  } else if (isMultiTile(t) && !isMegaWonder(t.structure) && getFixedMultiTileDims(t.structure) === null) {
     const { w: mw, h: mh } = getMultiTileSize(t);
     const area = mw * mh;
     if (area >= 16) houseCap = Math.round(houseCap * 1.32);
@@ -752,7 +801,7 @@ export function buildServiceStations(
   fireByCiv: ReadonlyMap<number, Tile[]>,
   policeByCiv: ReadonlyMap<number, Tile[]>,
   hospitalsByCiv: ReadonlyMap<number, Tile[]>,
-  eduStations: ReadonlyArray<{ t: Tile; civId: number | null; radius: number }>
+  eduStations: ReadonlyArray<{ t: Tile; civId: number | null; radius: number; capacityMult?: number }>
 ): ServiceStation[] {
   const out: ServiceStation[] = [];
   // Radii come from getStructureServiceRadius, the same helper the placement ring draws, so the two always agree.
@@ -773,7 +822,13 @@ export function buildServiceStations(
   for (const e of eduStations) {
     const civId = e.civId ?? -1;
     const mult = getDepartmentBudgetMult(civById.get(civId), 'educationHealth');
-    out.push({ tile: e.t, civId, kind: 'education', radius: e.radius, capacity: serviceCapacityOf(e.t, mult) });
+    out.push({
+      tile: e.t,
+      civId,
+      kind: 'education',
+      radius: e.radius,
+      capacity: serviceCapacityOf(e.t, mult) * (e.capacityMult ?? 1),
+    });
   }
   return out;
 }

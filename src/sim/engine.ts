@@ -1,4 +1,10 @@
-import { finishLandfillClear, landfillFootprint, type LandfillFootprint } from './utilities/waste.ts';
+import {
+  disposalCapacityPerTick,
+  finishLandfillClear,
+  landfillFootprint,
+  wasteCollectionRadius,
+  type LandfillFootprint,
+} from './utilities/waste.ts';
 import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
 import {
   SERVICE_MAX_LEVEL,
@@ -6,7 +12,12 @@ import {
   corridorUpgradeCost,
   countsTowardHousing,
   isCapacityService,
+  isUpgradeableCampusBuilding,
   isUpgradeableTransitBuilding,
+  isUpgradeableWasteFacility,
+  serviceCapacityOf,
+  roadUpgradeCost,
+  CORRIDOR_SEGMENT_MAX_TILES,
   serviceLevel,
   serviceUpgradeCost,
   tileHousingCapacity,
@@ -88,6 +99,9 @@ import {
   getFixedMultiTileDims,
   getLandmarkUnlockStatus,
   getMultiTileSize,
+  getDepartmentBudgetMult,
+  getStructureServiceRadius,
+  lotCapacityMult,
   getStructureDensityTier,
   getStructureZoneCategory,
   ZONE_REDEVELOPABLE_STRUCTURES,
@@ -2609,7 +2623,16 @@ export class WorldState implements WorldContext {
     y: number
   ): { ok: true; level: number; cost: number } | { ok: false; reason: string } {
     const raw = this.tiles[y]?.[x];
-    if (!raw || !isCapacityService(raw.structure)) return { ok: false, reason: 'Not a service building.' };
+    if (
+      !raw ||
+      !(
+        isCapacityService(raw.structure) ||
+        isUpgradeableWasteFacility(raw.structure) ||
+        isUpgradeableCampusBuilding(raw.structure)
+      )
+    ) {
+      return { ok: false, reason: 'Not a service building.' };
+    }
     const ox = raw.multiTileOrigin?.x ?? raw.x;
     const oy = raw.multiTileOrigin?.y ?? raw.y;
     const t = this.tiles[oy]?.[ox] ?? raw;
@@ -2729,8 +2752,7 @@ export class WorldState implements WorldContext {
       const curLv = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(t.level || 1)));
       if (curLv >= MAX_UPGRADE_LEVEL) return { ok: false, reason: 'Already at Level 4.' };
       const nextLv = (curLv + 1) as 2 | 3 | 4;
-      const stoneCost = nextLv === 2 ? 3 : nextLv === 3 ? 5 : 8;
-      const goldCost = nextLv === 2 ? 3 : nextLv === 3 ? 6 : 10;
+      const { gold: goldCost, stone: stoneCost } = roadUpgradeCost(curLv);
       if (!this.infiniteMana && (chosen.stone < stoneCost || chosen.gold < goldCost)) {
         return { ok: false, reason: `Needs ${stoneCost}🪨 ${goldCost}🪙.` };
       }
@@ -2770,6 +2792,80 @@ export class WorldState implements WorldContext {
     this.markTileDirty(x, y);
     evaluateCitySystems(this, { reuseBorders: true });
     return { ok: true, level: nextLv, cost, kind };
+  }
+
+  /**
+   * Segment-wide corridor upgrade: floods 4-connected tiles carrying the same rail_track / el_rail / subway corridor
+   * (owned by the chosen civ, or unowned) and raises each one below Lv 4 by one level. Costs the per-tile
+   * `corridorUpgradeCost` for every upgraded tile, charged together (nothing is charged if the total is unaffordable).
+   */
+  public upgradeCorridorSegment(
+    x: number,
+    y: number,
+    kind: TransitCorridorKind
+  ):
+    | { ok: true; tiles: number; cost: number; kind: TransitCorridorKind }
+    | { ok: false; reason: string } {
+    const start = this.tiles[y]?.[x];
+    if (!start) return { ok: false, reason: 'Invalid tile.' };
+    const levelOf = (t: Tile): number | null => {
+      if (t.ownerCivId !== null && t.ownerCivId !== this.chosenCivId) return null;
+      if (kind === 'el_rail') {
+        return t.elevatedDeck?.kind === 'el_rail'
+          ? Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(t.elevatedDeck.level || 1)))
+          : null;
+      }
+      if (kind === 'subway') {
+        return t.subwayTunnel ? Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(t.subwayLevel || 1))) : null;
+      }
+      return t.structure === 'rail_track' || t.structure === 'rail_bridge'
+        ? Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(t.level || 1)))
+        : null;
+    };
+    if (levelOf(start) === null) return { ok: false, reason: 'Not a matching transit corridor.' };
+    const seen = new Set<number>();
+    const queue: Tile[] = [start];
+    const segment: Tile[] = [];
+    seen.add(start.y * MAP_SIZE + start.x);
+    while (queue.length > 0 && segment.length < CORRIDOR_SEGMENT_MAX_TILES) {
+      const cur = queue.pop()!;
+      segment.push(cur);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = cur.x + dx;
+        const ny = cur.y + dy;
+        const nt = this.tiles[ny]?.[nx];
+        if (!nt) continue;
+        const key = ny * MAP_SIZE + nx;
+        if (seen.has(key) || levelOf(nt) === null) continue;
+        seen.add(key);
+        queue.push(nt);
+      }
+    }
+    let cost = 0;
+    const upgradable: Tile[] = [];
+    for (const t of segment) {
+      const lv = levelOf(t)!;
+      if (lv >= MAX_UPGRADE_LEVEL) continue;
+      cost += corridorUpgradeCost(kind, lv);
+      upgradable.push(t);
+    }
+    if (upgradable.length === 0) return { ok: false, reason: 'Whole segment is already at Level 4.' };
+    const chosen = this.getChosenCiv();
+    if (!this.infiniteMana && chosen.gold < cost) return { ok: false, reason: `Needs ${cost} gold.` };
+    if (!this.infiniteMana) chosen.gold -= cost;
+    for (const t of upgradable) {
+      const nextLv = (levelOf(t)! + 1) as 1 | 2 | 3 | 4;
+      if (kind === 'el_rail' && t.elevatedDeck) t.elevatedDeck = { ...t.elevatedDeck, level: nextLv };
+      else if (kind === 'subway') t.subwayLevel = nextLv;
+      else {
+        t.level = nextLv;
+        t.maxHp = STRUCTURE_DEFS[t.structure].maxHp * nextLv;
+        t.hp = t.maxHp;
+      }
+      this.markTileDirty(t.x, t.y);
+    }
+    evaluateCitySystems(this, { reuseBorders: true });
+    return { ok: true, tiles: upgradable.length, cost, kind };
   }
 
   /** Paid capacity upgrade (Lv 1 -> Lv 4) for a TransitLine (higher vehicle capacity & express throughput). */
@@ -4486,7 +4582,7 @@ export class WorldState implements WorldContext {
         housingDelta,
         jobsDelta,
         validTiles: area,
-        label: `${mw}×${mh} ${stDef.label}`,
+        label: `${mw}×${mh} ${stDef.label}${this.lotScaleSuffix(st, mw, mh)}`,
       };
     }
 
@@ -4643,6 +4739,43 @@ export class WorldState implements WorldContext {
       validTiles: valid,
       label: label + junctionSuffix,
     };
+  }
+
+  /**
+   * Lot-scaled coverage + capacity text for civic / transit / waste drags (" · r12 · 3,200 residents"). Empty when the
+   * structure has no service radius (and is not a waste site), so ordinary buildings keep their plain label.
+   */
+  private lotScaleSuffix(st: StructureType, mw: number, mh: number): string {
+    const chosen = this.getChosenCiv();
+    const probe = {
+      structure: st,
+      level: 1,
+      multiTileOrigin: { x: 0, y: 0 },
+      multiTileSize: { w: mw, h: mh },
+      buildingRot: 0,
+      landfillFill: 0,
+    } as unknown as Tile;
+    const isWaste =
+      st === 'landfill' ||
+      st === 'compost_yard' ||
+      st === 'recycling_center' ||
+      st === 'incinerator' ||
+      st === 'plasma_gasifier';
+    const util = getDepartmentBudgetMult(chosen, 'utilities');
+    const radius = isWaste
+      ? wasteCollectionRadius(probe, util)
+      : getStructureServiceRadius(st, chosen, 1, mw, mh);
+    if (radius === null) return '';
+    let cap = '';
+    if (isWaste) {
+      cap = ` · ${Math.round(disposalCapacityPerTick(probe) * util).toLocaleString()} t/tick`;
+    } else if (isCapacityService(st)) {
+      cap = ` · ${Math.round(serviceCapacityOf(probe, 1)).toLocaleString()} residents`;
+    } else {
+      const m = lotCapacityMult(st, mw, mh);
+      if (m > 1) cap = ` · ×${m.toFixed(1)} capacity`;
+    }
+    return ` · r${radius}${cap}`;
   }
 
   private getBoundingRect(coords: Coord[]): { ox: number; oy: number; mw: number; mh: number } {
@@ -8916,7 +9049,14 @@ export class WorldState implements WorldContext {
                 : tl.mode === 'bus'
                   ? '#fb7185'
                   : '#22d3ee'),
-          fleetSize: typeof tl.fleetSize === 'number' && tl.fleetSize >= 1 ? tl.fleetSize : 1,
+          fleetSize:
+            typeof tl.fleetSize === 'number' && Number.isFinite(tl.fleetSize) && tl.fleetSize >= 1
+              ? Math.min(MAX_TRANSIT_FLEET, Math.round(tl.fleetSize))
+              : 1,
+          capacityLevel:
+            typeof tl.capacityLevel === 'number' && Number.isFinite(tl.capacityLevel)
+              ? ((Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(tl.capacityLevel))) as 1 | 2 | 3 | 4))
+              : undefined,
           // Old saves have no flag: any fleet above the old default of 1 was chosen by the player.
           fleetUserSet:
             typeof tl.fleetUserSet === 'boolean' ? tl.fleetUserSet : typeof tl.fleetSize === 'number' && tl.fleetSize > 1,

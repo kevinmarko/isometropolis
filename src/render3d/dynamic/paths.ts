@@ -2,7 +2,7 @@
  * Deterministic transport heights, right-hand lane offsets, 8.4s traffic signal cycle,
  * and zero-allocation filleted spline path sampling for DynamicLayer3D.
  */
-import { MAP_SIZE, Tile, getRailCurveGeom } from '../../types.ts';
+import { MAP_SIZE, Tile, getElRailCurveGeom, getRailCurveGeom } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { HIGHWAY_DECK_H, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { resolveBuildingFootprint, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
@@ -319,7 +319,9 @@ export function expandCurveTilePoints(
   tileCoords: ReadonlyArray<{ x: number; y: number }>,
   ptsOut: Array<[number, number]>,
   stepsPerCurveTile = 4,
-  isRail = false
+  isRail = false,
+  /** Packed `y * MAP_SIZE + x` tiles a ground-level train passes UNDER an el_rail deck (see `railUnderDeckTiles`). */
+  underDeck?: ReadonlySet<number>
 ): void {
   const push = (wx: number, wz: number): void => {
     const last = ptsOut[ptsOut.length - 1];
@@ -331,7 +333,12 @@ export function expandCurveTilePoints(
   for (let k = 0; k < n; k++) {
     const curr = tileCoords[k];
     const t = tiles[curr.y]?.[curr.x];
-    const cg = isRail ? getRailCurveGeom(t) : t?.curveGeom;
+    // Rail trains follow a curved viaduct (isolated `elevatedDeck.curveGeom`) unless they pass under it at grade.
+    const cg = isRail
+      ? underDeck?.has(curr.y * MAP_SIZE + curr.x)
+        ? getRailCurveGeom(t)
+        : (getElRailCurveGeom(t) ?? getRailCurveGeom(t))
+      : t?.curveGeom;
     if (!cg) {
       push(curr.x + 0.5, curr.y + 0.5);
       continue;

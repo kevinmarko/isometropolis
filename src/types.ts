@@ -1445,6 +1445,14 @@ export interface CampusSynergySummary {
   scholarBonusPct: number;
   landValueBonus: number;
   tourismBonus: number;
+  /** Multiplier on the Education capacity of the cluster's University, Library, Science Hall & Academy. */
+  eduCapacityMult: number;
+  /** Multiplier on those stations' service radius. */
+  eduReachMult: number;
+  /** Extra desirability (percent) of office towers near a Tier III University. */
+  officeDesirabilityPct: number;
+  /** Extra student riders (percent) on transit lines serving a Tier III campus. */
+  transitRidershipPct: number;
 }
 
 export interface Civilization {

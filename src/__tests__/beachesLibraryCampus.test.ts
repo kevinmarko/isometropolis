@@ -222,7 +222,7 @@ describe('Component 7: Detailed College Building & Buildable College Campus', ()
     evaluateCitySystems(world);
     expect(civ.campusSynergy?.tier).toBe(3);
     expect(civ.campusSynergy?.distinctKinds).toBeGreaterThanOrEqual(6);
-    expect(civ.campusSynergy?.loreMult).toBe(1.35);
+    expect(civ.campusSynergy?.loreMult).toBe(1.5);
 
     // Binary save/load preserves all 4 new campus structures (PACKED_STRUCTURES indices 96..99)
     const reloaded = WorldState.deserialize(world.serialize());

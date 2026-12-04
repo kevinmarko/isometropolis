@@ -592,7 +592,23 @@ export function evaluateCivWorkforceAndDemographics(
     1 + Math.min(6.5, Math.max(0, pool - 180) / 95) + Math.max(0, pool - 800) / 250;
   const facilityScale = eduBudgetMult * metroScale;
   const artisanCapacity = Math.round((safeSchools * 16 + safeWorkshops * 8) * facilityScale);
-  const campusScholarCap = Math.round((safeAcademies * 10 + safeUniversities * 18) * facilityScale);
+  // Libraries and Science Halls train scholars too (campus buildings of the civ), and a Tier II+ campus graduates more
+  // (civ.campusSynergy.scholarBonusPct, set by evaluateCampusSynergy).
+  let campusLibraries = 0;
+  let campusScienceHalls = 0;
+  for (let i = 0; i < ownedTiles.length; i++) {
+    const ot = ownedTiles[i];
+    if (ot.buildProgress < 80 || (ot.structure !== 'library' && ot.structure !== 'science_hall')) continue;
+    if (isMultiTile(ot) && !isMultiTilePrimary(ot)) continue;
+    if (ot.structure === 'library') campusLibraries++;
+    else campusScienceHalls++;
+  }
+  const campusScholarMult = 1 + Math.max(0, civ.campusSynergy?.scholarBonusPct ?? 0) / 100;
+  const campusScholarCap = Math.round(
+    (safeAcademies * 10 + safeUniversities * 18 + campusLibraries * 5 + campusScienceHalls * 9) *
+      facilityScale *
+      campusScholarMult
+  );
   const fellowshipScholarCap = safeDomes * 4 + safeSpaceports * 5;
   const scholarCapacity = campusScholarCap + fellowshipScholarCap;
 

@@ -764,6 +764,11 @@ export class PedestrianManager {
     const y0 = tileBaseY(t);
     const sink = SEAT_HIP_Y * PEOPLE_SCALE;
 
+    if (t.parkStyle === 'beach_boardwalk') {
+      this.addBeachLife(hu, hv, U, wx, wz, R, out);
+      return;
+    }
+
     // Plaza orbit (existing life), now with a dog walker now and then
     {
       const speed = 0.24 + R(1) * 0.1;
@@ -846,6 +851,116 @@ export class PedestrianManager {
           yOffset: 0.006,
           speed,
           phase: R(46 + i),
+          scale: CHILD_SCALE,
+          cadence: cadenceFor(speed, CHILD_SCALE),
+          rainLook: -1,
+        })
+      );
+    }
+  }
+
+  /**
+   * Beach Boardwalk life (layout from parkStyles.ts buildBeachBoardwalk, local frame): strollers pacing the cedar
+   * boardwalk along the back edge, beachcombers walking the wet sand at the front edge, a person circling the
+   * volleyball court on wide lots, a chat pair by the snack kiosk and kids running about on the sand.
+   */
+  private addBeachLife(
+    hu: number,
+    hv: number,
+    U: readonly number[],
+    wx: (u: number, v: number) => number,
+    wz: (u: number, v: number) => number,
+    R: Rand,
+    out: AmbientWalker[]
+  ): void {
+    const bwDepth = Math.min(0.28, hv * 0.52);
+    const bwCenterV = -hv + 0.02 + bwDepth * 0.5;
+    const bwV1 = -hv + 0.02 + bwDepth;
+    const sandV0 = bwV1 + 0.12;
+    const sandV1 = hv - 0.12;
+    const sandCenterV = (sandV0 + sandV1) * 0.5;
+    const uLo = -hu + 0.15;
+    const uHi = hu - 0.15;
+    if (uHi - uLo < 0.2) return;
+
+    // Boardwalk strollers: one or two, a dog walker now and then (deck top is 0.042 above the sand base)
+    const deckWalkers = hu >= 0.9 ? 2 : 1;
+    for (let i = 0; i < deckWalkers; i++) {
+      const speed = 0.2 + R(100 + i) * 0.08;
+      const dv = (i === 0 ? -1 : 1) * 0.04;
+      const spec = R(104 + i) < 0.25 ? makeHandsBusy((s) => R(110 + i * 7 + s), LOOK_DOG) : makePerson('pedestrian', (s) => R(110 + i * 7 + s));
+      out.push(
+        walkerFrom(spec, 'plaza_line', {
+          ax: wx(uLo, bwCenterV + dv),
+          az: wz(uLo, bwCenterV + dv),
+          bx: wx(uHi, bwCenterV + dv),
+          bz: wz(uHi, bwCenterV + dv),
+          yOffset: 0.044,
+          speed,
+          phase: R(106 + i),
+          cadence: cadenceFor(speed, 1),
+        })
+      );
+    }
+
+    // Beachcombers pacing the waterline strip at the front edge of the sand
+    const shoreCount = hu >= 0.9 ? 2 : 1;
+    for (let i = 0; i < shoreCount; i++) {
+      const speed = 0.18 + R(120 + i) * 0.07;
+      const v = hv - 0.075 - i * 0.03;
+      out.push(
+        walkerFrom(makePerson('pedestrian', (s) => R(130 + i * 7 + s), pickFrom([LOOK_CASUAL, LOOK_HAT], R(124 + i))), 'plaza_line', {
+          ax: wx(uLo, v),
+          az: wz(uLo, v),
+          bx: wx(uHi, v),
+          bz: wz(uHi, v),
+          yOffset: 0.006,
+          speed,
+          phase: R(126 + i),
+          cadence: cadenceFor(speed, 1),
+        })
+      );
+    }
+
+    // Someone circling the volleyball court (court at u = -hu * 0.28, sand centre line; see buildBeachBoardwalk)
+    if (hu >= 0.48 && hv >= 0.48 && hu * hv >= 0.45) {
+      const vcW = Math.min(0.46, hu * 0.44);
+      const vcD = Math.min(0.28, (sandV1 - sandV0) * 0.62);
+      const rad = Math.hypot(vcW * 0.5, vcD * 0.5) + 0.04;
+      const speed = 0.22 + R(140) * 0.06;
+      out.push(
+        walkerFrom(makePerson('pedestrian', (s) => R(150 + s)), 'promenade_loop', {
+          ax: wx(-hu * 0.28, sandCenterV),
+          az: wz(-hu * 0.28, sandCenterV),
+          radius: rad,
+          yOffset: 0.006,
+          speed,
+          phase: R(142),
+          cadence: cadenceFor(speed, 1),
+        })
+      );
+    }
+
+    // A chat pair by the snack kiosk, at the foot of the boardwalk steps
+    if (R(160) < 0.7) {
+      const ku = -hu + Math.min(0.22, hu * 0.42);
+      const along = Math.abs(U[0]) > 0.5;
+      this.pushChatPair(wx(ku, bwV1 + 0.1), wz(ku, bwV1 + 0.1), 0.006, false, (s) => R(170 + s), out, along);
+    }
+
+    // Kids running around on the sand
+    const kids = R(180) < 0.65 ? (R(181) < 0.4 ? 2 : 1) : 0;
+    for (let i = 0; i < kids; i++) {
+      const speed = 0.34 + R(182 + i) * 0.12;
+      const ku = hu * 0.35 + i * 0.1;
+      out.push(
+        walkerFrom(makePerson('pedestrian', (s) => R(190 + i * 20 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BACKPACK], R(186 + i))), 'play', {
+          ax: wx(Math.min(ku, hu - 0.15), sandCenterV + 0.05),
+          az: wz(Math.min(ku, hu - 0.15), sandCenterV + 0.05),
+          radius: 0.07 + i * 0.015,
+          yOffset: 0.006,
+          speed,
+          phase: R(188 + i),
           scale: CHILD_SCALE,
           cadence: cadenceFor(speed, CHILD_SCALE),
           rainLook: -1,

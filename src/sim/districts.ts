@@ -82,7 +82,7 @@ export const DISTRICT_SPEC_DEFS: Record<
   university_campus: {
     label: 'University & College Campus',
     badge: 'Campus',
-    summary: 'Collegiate quarter (+25% Lore, +15% Education reach & +10 Land Value for Universities, Libraries & Campus halls).',
+    summary: 'Collegiate quarter: each Library, Dormitory, Science Hall, Quad & Field inside adds extra Lore (+0.6 to +2.2 each). Campus clusters also earn Synergy tiers (up to +35% Education capacity & reach, +50% Lore, +10% scholars, +8 Land Value).',
   },
 };
 

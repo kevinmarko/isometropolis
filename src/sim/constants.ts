@@ -4426,7 +4426,7 @@ export function lotAreaRatio(st: StructureType, w = 1, h = 1): number {
 
 /**
  * Capacity / throughput multiplier for a multi-tile civic, utility, or transit complex (`w x h`).
- * Scales generously relative to placement cost (`1 + (r - 1) * 0.6`), e.g. 2x2 = 3.55x, 3x3 = 7.80x, 4x4 = 13.75x.
+ * Scales generously relative to placement cost (`1 + (r - 1) * 0.85`), e.g. 2x2 = 3.55x, 3x3 = 7.80x, 4x4 = 13.75x.
  */
 export function lotCapacityMult(st: StructureType, w = 1, h = 1): number {
   const r = lotAreaRatio(st, w, h);
@@ -4537,6 +4537,8 @@ export function getStructureServiceRadius(
       return Math.max(4, Math.round(4 * transitGrow * rMult));
     case 'freight_depot':
       return Math.max(6, Math.round(6 * transitGrow * rMult));
+    case 'airdock':
+      return Math.max(5, Math.round(5 * transitDept * transitGrow * rMult));
     case 'spaceport':
       return Math.max(7, Math.round(7 * rMult));
     case 'watchtower':

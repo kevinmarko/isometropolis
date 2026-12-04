@@ -679,6 +679,87 @@ function buildSchool(lot: Lot): void {
   }
 }
 
+/** Cloister arcade columns & pent roofs along the inner courtyard walls of a university's two flanking wings (detail LOD). */
+function cloisterArcades(
+  f: Lot['f'],
+  trim: RGB,
+  roofCol: RGB,
+  u0: number,
+  u1: number,
+  wingW: number,
+  backV1: number,
+  v1: number,
+  qU0: number,
+  qU1: number,
+  qV0: number,
+  qV1: number
+): void {
+  const s = f.b.s;
+  if (!(qU1 - qU0 >= 0.24 && qV1 - qV0 >= 0.22)) return;
+  detail(f, () => {
+    const arcDepth = 0.036;
+    const arcY = FLOOR_H * 0.92;
+    const arcV0 = backV1 + 0.055;
+    const arcV1 = v1 - 0.03;
+    if (arcV1 - arcV0 < 0.1) return;
+    const posts = Math.max(3, Math.min(7, Math.round((arcV1 - arcV0) * 9)));
+    for (const side of [-1, 1]) {
+      const innerU = side < 0 ? u0 + wingW + arcDepth : u1 - wingW - arcDepth;
+      const roofU0 = side < 0 ? u0 + wingW + 0.003 : u1 - wingW - arcDepth - 0.006;
+      const roofU1 = side < 0 ? u0 + wingW + arcDepth + 0.006 : u1 - wingW - 0.003;
+      f.rbox(s, roofU0, arcV0, roofU1, arcV1, arcY, 0.014, roofCol);
+      for (let i = 0; i < posts; i++) {
+        const pv = arcV0 + 0.016 + ((arcV1 - arcV0 - 0.032) * i) / Math.max(1, posts - 1);
+        f.cyl(s, innerU, 0.012, pv, 0.008, arcY - 0.012, trim, 6);
+      }
+    }
+  });
+}
+
+/** Limestone corner quoins on the street corners of a university's wings (call inside detail()). */
+function wingQuoins(f: Lot['f'], trim: RGB, u0: number, u1: number, v1: number): void {
+  const s = f.b.s;
+  for (let qi = 0; qi < 4; qi++) {
+    const qy = 0.02 + qi * 0.048;
+    f.box(s, u0 - 0.003, qy, v1 + 0.003, 0.016, 0.024, 0.016, trim);
+    f.box(s, u1 + 0.003, qy, v1 + 0.003, 0.016, 0.024, 0.016, trim);
+  }
+}
+
+/**
+ * Ceremonial gatehouse pavilions flanking the street front of a 3x3 / 4x4 university (min half-extent >= 1.25), with
+ * limestone entrance pillars between them. Shared by the classical and Gothic variants.
+ */
+function universityGatehouses(
+  lot: Lot,
+  o: { u0: number; u1: number; v1: number; qU0: number; qU1: number; wall: RGB; trim: RGB; roofCol: RGB; seed: number; pinnacles: boolean }
+): void {
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  if (Math.min(hu, hv) < 1.25) return;
+  const gateW = Math.min(0.42, (o.qU1 - o.qU0) * 0.28);
+  const gateV0 = o.v1 + 0.045;
+  const gateV1 = hv - 0.06;
+  if (!(gateV1 - gateV0 >= 0.14 && gateW >= 0.16)) return;
+  for (const side of [-1, 1]) {
+    const gu0 = side < 0 ? o.u0 + 0.02 : o.u1 - 0.02 - gateW;
+    const gu1 = side < 0 ? o.u0 + 0.02 + gateW : o.u1 - 0.02;
+    const gTop = windowedBlock(f, gu0, gateV0, gu1, gateV1, 0.008, 1, {
+      wall: shade(o.wall, 0.95), trim: o.trim, roof: o.roofCol, bayW: 0.14, lit, boarded, parapet: false,
+    }, o.seed + (side < 0 ? 41 : 53));
+    const rTop = pitchedRoof(f, gu0, gateV0, gu1, gateV1, gTop, 0.065, o.roofCol, { kind: 'hip', overhang: 0.012, trim: o.trim });
+    if (o.pinnacles) {
+      pinnacle(f, gu0 + 0.012, gTop, gateV1 - 0.006, 0.011, 0.075, o.trim);
+      pinnacle(f, gu1 - 0.012, gTop, gateV1 - 0.006, 0.011, 0.075, o.trim);
+      void rTop;
+    }
+  }
+  // Ceremonial campus entrance pillars
+  f.box(s, -0.14, 0.008, hv - 0.04, 0.042, 0.11, 0.042, o.trim);
+  f.box(s, 0.14, 0.008, hv - 0.04, 0.042, 0.11, 0.042, o.trim);
+}
+
 function buildUniversity(lot: Lot): void {
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s;
@@ -797,34 +878,11 @@ function buildUniversity(lot: Lot): void {
   }
   const ivyCol = wc(rgb('#2e5f30'));
   detail(f, () => {
-    // Cloister arcade columns & pent roof along inner courtyard walls of both flanking wings
-    if (qU1 - qU0 >= 0.24 && qV1 - qV0 >= 0.22) {
-      const arcDepth = 0.036;
-      const arcY = FLOOR_H * 0.92;
-      const arcV0 = backV1 + 0.055;
-      const arcV1 = v1 - 0.03;
-      if (arcV1 - arcV0 >= 0.1) {
-        const posts = Math.max(3, Math.min(7, Math.round((arcV1 - arcV0) * 9)));
-        for (const side of [-1, 1]) {
-          const innerU = side < 0 ? u0 + wingW + arcDepth : u1 - wingW - arcDepth;
-          const roofU0 = side < 0 ? u0 + wingW + 0.003 : u1 - wingW - arcDepth - 0.006;
-          const roofU1 = side < 0 ? u0 + wingW + arcDepth + 0.006 : u1 - wingW - 0.003;
-          f.rbox(s, roofU0, arcV0, roofU1, arcV1, arcY, 0.014, roofCol);
-          for (let i = 0; i < posts; i++) {
-            const pv = arcV0 + 0.016 + ((arcV1 - arcV0 - 0.032) * i) / Math.max(1, posts - 1);
-            f.cyl(s, innerU, 0.012, pv, 0.008, arcY - 0.012, trim, 6);
-          }
-        }
-      }
-    }
+    cloisterArcades(f, trim, roofCol, u0, u1, wingW, backV1, v1, qU0, qU1, qV0, qV1);
     // Climbing ivy trellises & limestone corner quoins on collegiate brick wings
     f.box(s, u0 - 0.004, 0.014, (backV1 + v1) * 0.5, 0.006, FLOOR_H * 1.4, (v1 - backV1) * 0.36, ivyCol);
     f.box(s, u1 + 0.004, 0.014, (backV1 + v1) * 0.45, 0.006, FLOOR_H * 1.25, (v1 - backV1) * 0.32, ivyCol);
-    for (let qi = 0; qi < 4; qi++) {
-      const qy = 0.02 + qi * 0.048;
-      f.box(s, u0 - 0.003, qy, v1 + 0.003, 0.016, 0.024, 0.016, trim);
-      f.box(s, u1 + 0.003, qy, v1 + 0.003, 0.016, 0.024, 0.016, trim);
-    }
+    wingQuoins(f, trim, u0, u1, v1);
   });
 
   // Paved central quadrangle courtyard + fountain / founder's bronze monument + benches
@@ -851,24 +909,7 @@ function buildUniversity(lot: Lot): void {
   }
 
   // Multi-hall quadrangle composition on large 3x3 / 4x4 university campuses: ceremonial gatehouse pavilions
-  if (Math.min(hu, hv) >= 1.25) {
-    const gateW = Math.min(0.42, (qU1 - qU0) * 0.28);
-    const gateV0 = v1 + 0.045;
-    const gateV1 = hv - 0.06;
-    if (gateV1 - gateV0 >= 0.14 && gateW >= 0.16) {
-      for (const side of [-1, 1]) {
-        const gu0 = side < 0 ? u0 + 0.02 : u1 - 0.02 - gateW;
-        const gu1 = side < 0 ? u0 + 0.02 + gateW : u1 - 0.02;
-        const gTop = windowedBlock(f, gu0, gateV0, gu1, gateV1, 0.008, 1, {
-          wall: shade(wall, 0.95), trim, roof: roofCol, bayW: 0.14, lit, boarded, parapet: false,
-        }, seed + (side < 0 ? 41 : 53));
-        pitchedRoof(f, gu0, gateV0, gu1, gateV1, gTop, 0.065, roofCol, { kind: 'hip', overhang: 0.012, trim });
-      }
-      // Ceremonial brick & limestone campus entrance pillars
-      f.box(s, -0.14, 0.008, hv - 0.04, 0.042, 0.11, 0.042, trim);
-      f.box(s, 0.14, 0.008, hv - 0.04, 0.042, 0.11, 0.042, trim);
-    }
-  }
+  universityGatehouses(lot, { u0, u1, v1, qU0, qU1, wall, trim, roofCol, seed, pinnacles: false });
 
   if (!boarded) {
     f.tree(-hu + 0.12, hv - 0.08, 0.42, r(2));
@@ -3005,6 +3046,7 @@ function universityGothic(lot: Lot): void {
   detail(f, () => {
     f.box(s, u0 - 0.004, 0.014, (backV1 + v1) * 0.5, 0.006, FLOOR_H * 1.4, (v1 - backV1) * 0.36, gothicIvy);
     f.box(s, u1 + 0.004, 0.014, (backV1 + v1) * 0.48, 0.006, FLOOR_H * 1.3, (v1 - backV1) * 0.34, gothicIvy);
+    wingQuoins(f, trim, u0, u1, v1);
   });
 
   // Grass quad with stone cross-paths and a central bronze founder's monument
@@ -3023,7 +3065,15 @@ function universityGothic(lot: Lot): void {
       f.tree(qU1 - 0.05, (qV0 + qV1) / 2, 0.34, r(6), false, quadY);
       lampPost(f, 0.06, qV1 - 0.04, quadY, 0.08, lit > 0);
     }
+    // Stone porch in front of the gate-tower arch (open colonnade, flat entablature; the arch reads between the posts)
+    if (qV1 - qV0 >= 0.22) {
+      portico(f, -0.075, 0.075, tv1 + 0.044, 0.044, 0.012, 0.125, 2, trim, false, roofCol);
+    }
   }
+  // Cloister arcades along the wings' inner walls, like the classical quad
+  cloisterArcades(f, trim, roofCol, u0, u1, wingW, backV1, v1, qU0, qU1, qV0, qV1);
+  // 3x3 / 4x4 campuses: ceremonial gatehouse pavilions (with Gothic pinnacles) either side of the street front
+  universityGatehouses(lot, { u0, u1, v1, qU0, qU1, wall, trim, roofCol, seed, pinnacles: true });
 }
 
 /**
@@ -3363,6 +3413,23 @@ function buildCampusDorm(lot: Lot): void {
   if (!big) {
     emitFrontEntry(f, 0, v1, plazaY, 0.055, 0.085, trim, wc(P.door), lit > 0 && !boarded);
   }
+  // Level grows the hall: Lv 2+ chimney stacks on the ridge, Lv 3 a second stack, Lv 4 a copper-capped cupola and flag
+  // (floors already rise with level). All of it stands on the roof ridge (embedded base), nothing unlit glows.
+  if (lv >= 2) {
+    const cu = (u0 + u1) * 0.5;
+    const cv = big ? (v0 + (v0 + dv * 0.45)) * 0.5 : (v0 + v1) * 0.5;
+    const roofTop = plazaY + floors * FLOOR_H + 0.025;
+    const brickHi = shade(wall, 0.9);
+    chimneyStack(f, u0 + du * 0.2, cv, roofTop + 0.02, 0.1, brickHi, 0.04);
+    if (lv >= 3) chimneyStack(f, u1 - du * 0.2, cv, roofTop + 0.02, 0.1, brickHi, 0.04);
+    if (lv >= 4) {
+      detail(f, () => {
+        f.box(f.b.s, cu, roofTop + 0.05, cv, 0.06, 0.085, 0.06, trim);
+        f.cyl(f.b.m, cu, roofTop + 0.135, cv, 0.042, 0.05, wc(P.copperDark), 4, 0.004);
+      });
+      if (!boarded) flagPole(f, cu, cv, roofTop + 0.185, 0.08, wc(rgb('#a8322d')));
+    }
+  }
   if (!boarded) {
     lampPost(f, -Math.min(hu - 0.05, 0.18), hv - 0.04, plazaY, 0.085, lit > 0);
     lampPost(f, Math.min(hu - 0.05, 0.18), hv - 0.04, plazaY, 0.085, lit > 0);
@@ -3456,10 +3523,49 @@ function buildCampusQuad(lot: Lot): void {
   f.box(s, 0, 0.062, 0, 0.05, 0.048, 0.05, trim);
   f.cyl(m, 0, 0.11, 0, 0.016, 0.072, wc(P.copperDark), 6, 0.009);
 
+  // Level enriches the green: Lv 2+ flower beds in the four lawn quarters, Lv 3 more globe lamps along the walks,
+  // Lv 4 a limestone founders' arch over the north walk. Beds sit on the lawn (y 0.006), clear of the walks and plaza.
+  const qLv = Math.max(1, Math.min(4, Math.round(lot.level || 1)));
+  if (qLv >= 2 && !boarded) {
+    const bedIn = Math.max(pw, cr * 0.7) + 0.035;
+    const bedOut = Math.min(hu, hv) - 0.05;
+    if (bedOut - bedIn > 0.05) {
+      const bedCols = [wc(rgb('#c0586a')), wc(rgb('#d9a73c')), wc(rgb('#8a5aa8')), wc(rgb('#d9743a'))];
+      let bi = 0;
+      for (const su of [-1, 1]) {
+        for (const sv of [-1, 1]) {
+          // a compact bed hugging the walks, leaving the shade-tree corners clear
+          const mid = (bedIn + bedOut) * 0.5;
+          const eu0 = su < 0 ? -mid : bedIn;
+          const eu1 = su < 0 ? -bedIn : mid;
+          const ev0 = sv < 0 ? -mid : bedIn;
+          const ev1 = sv < 0 ? -bedIn : mid;
+          pad(f, eu0, ev0, eu1, ev1, bedCols[bi++ % bedCols.length], 0.006, 0.005);
+        }
+      }
+    }
+  }
+  if (qLv >= 4) {
+    const archV = -hv + 0.052;
+    const archH = 0.1;
+    for (const side of [-1, 1]) {
+      f.box(s, side * (pw + 0.03), 0.01, archV, 0.026, archH, 0.026, trim);
+      f.box(s, side * (pw + 0.03), 0.01 + archH, archV, 0.034, 0.012, 0.034, shade(trim, 1.04));
+    }
+    f.box(s, 0, 0.01 + archH + 0.012, archV, pw + 0.03 + 0.017, 0.022, 0.03, shade(trim, 0.97));
+    if (!boarded) f.box(m, 0, 0.01 + archH + 0.034, archV, 0.022, 0.014, 0.012, wc(P.copperDark));
+  }
+
   // Corner academic shade trees, study benches, and globe lampposts
   const tu = hu - Math.min(0.16, hu * 0.34);
   const tv = hv - Math.min(0.16, hv * 0.34);
   if (!boarded) {
+    if (qLv >= 3) {
+      const wl = Math.min(hu - 0.08, hv - 0.08, cr + 0.22);
+      lampPost(f, wl, 0, 0.01, 0.085, lit > 0);
+      lampPost(f, -wl, 0, 0.01, 0.085, lit > 0);
+      lampPost(f, 0, wl, 0.01, 0.085, lit > 0);
+    }
     f.tree(-tu, -tv, 0.48, r(1));
     f.tree(tu, -tv, 0.48, r(2));
     f.tree(-tu, tv, 0.48, r(3));
@@ -3545,13 +3651,37 @@ function buildCampusField(lot: Lot): void {
   if (on) {
     f.box(f.b.e, sbU, 0.124, sbV + 0.012, 0.088, 0.034, 0.005, WARM_GLOW);
   }
+  // Level grows the stadium: Lv 2+ a press box on the stands, Lv 3 team dugouts and two mid-sideline floodlight masts,
+  // Lv 4 a second scoreboard at the far end. Lamps and boards glow only when the lot is lit.
+  const fLv = Math.max(1, Math.min(4, Math.round(lot.level || 1)));
+  if (fLv >= 2) {
+    const pbV = blV0 + blDepth / (steps * 2);
+    f.box(s, 0, 0.004 + 0.024 * steps, pbV, blSpan * 0.16, 0.036, blDepth / steps - 0.012, wc(P.limestone[2]));
+    f.box(f.b.g, 0, 0.004 + 0.024 * steps + 0.008, pbV + blDepth / steps * 0.5 - 0.004, blSpan * 0.14, 0.02, 0.004, GLASS_DAY);
+    f.box(s, 0, 0.004 + 0.024 * steps + 0.036, pbV, blSpan * 0.18, 0.006, blDepth / steps - 0.004, shade(wc(P.slateDark), 1.0));
+  }
+  if (fLv >= 3) {
+    for (const side of [-1, 1]) {
+      const du2 = side * fW * 0.24;
+      f.box(s, du2, 0.0112, fieldV1 - 0.034, 0.1, 0.02, 0.024, wc(P.concrete[0]));
+      f.box(s, du2, 0.0312, fieldV1 - 0.034, 0.11, 0.006, 0.03, wc(rgb('#26558a')));
+    }
+  }
+  if (fLv >= 4) {
+    const sb2U = fieldU0 + 0.04;
+    f.box(m, sb2U, 0.004, sbV, 0.016, 0.11, 0.016, wc(P.steelDark));
+    f.box(s, sb2U, 0.114, sbV, 0.11, 0.055, 0.018, wc(P.steelDark));
+    if (on) f.box(f.b.e, sb2U, 0.124, sbV + 0.012, 0.088, 0.034, 0.005, WARM_GLOW);
+  }
   const mastH = 0.24;
-  for (const [mu, mv] of [
+  const masts: Array<[number, number]> = [
     [fieldU0, fieldV0],
     [fieldU1, fieldV0],
     [fieldU0, fieldV1],
     [fieldU1, fieldV1],
-  ]) {
+  ];
+  if (fLv >= 3) masts.push([0, fieldV0 - 0.004], [0, fieldV1]);
+  for (const [mu, mv] of masts) {
     f.cyl(m, mu, 0.004, mv, 0.007, mastH, wc(P.steelDark), 5);
     f.box(s, mu, mastH, mv, 0.032, 0.018, 0.014, wc(P.steelDark));
     if (on) {

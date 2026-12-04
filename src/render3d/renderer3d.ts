@@ -336,6 +336,7 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
   let hasSeamHighway = false;
   let bridgeSeeds: number[] | null = null;
   let interchangeOrigins: number[] | null = null;
+  let straddlerOrigins: number[] | null = null;
 
   for (let y = ys; y < ye; y++) {
     const row = tiles[y];
@@ -360,6 +361,13 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
         if (isBridgeTile(t)) {
           if (!bridgeSeeds) bridgeSeeds = [];
           bridgeSeeds.push(y * MAP_SIZE + x);
+        }
+        // A multi-tile lot whose origin lies in a neighbouring chunk but whose footprint reaches into this one.
+        const mo = t.multiTileOrigin;
+        if (mo && (mo.x < x0 || mo.x >= x1 || mo.y < y0 || mo.y >= y1)) {
+          const mk = mo.y * MAP_SIZE + mo.x;
+          if (!straddlerOrigins) straddlerOrigins = [];
+          if (!straddlerOrigins.includes(mk)) straddlerOrigins.push(mk);
         }
         if (
           t.elevatedDeck?.kind === 'highway' &&
@@ -405,6 +413,26 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number): 
       for (let yy = y - 1; yy <= y + lh; yy++) {
         for (let xx = x - 1; xx <= x + w; xx++) {
           if ((xx >= xs && xx < xe && yy >= ys && yy < ye) || xx < 0 || yy < 0 || xx >= MAP_SIZE || yy >= MAP_SIZE) continue;
+          h = (Math.imul(h, 16777619) ^ tileSig(tiles[yy][xx])) | 0;
+        }
+      }
+    }
+  }
+  // Explicit neighbour-elevated term: a multi-tile station/lot straddling the chunk edge (origin in the next chunk) sees
+  // an el_rail (or any neighbour change) on its far side, tiles away from this window. Fold the ring around the whole
+  // footprint so this chunk re-meshes when a viaduct connects to the part of the lot that is outside it.
+  if (straddlerOrigins) {
+    for (let i = 0; i < straddlerOrigins.length; i++) {
+      const ok: number = straddlerOrigins[i];
+      const ox = ok % MAP_SIZE;
+      const oy = (ok / MAP_SIZE) | 0;
+      const ot = tiles[oy]?.[ox];
+      if (!ot) continue;
+      const { w: sw, h: sh } = getMultiTileSize(ot);
+      for (let yy = Math.max(0, oy - 1); yy <= Math.min(MAP_SIZE - 1, oy + sh); yy++) {
+        for (let xx = Math.max(0, ox - 1); xx <= Math.min(MAP_SIZE - 1, ox + sw); xx++) {
+          if (xx >= xs && xx < xe && yy >= ys && yy < ye) continue;
+          h = (Math.imul(h, 16777619) ^ (yy * MAP_SIZE + xx)) | 0;
           h = (Math.imul(h, 16777619) ^ tileSig(tiles[yy][xx])) | 0;
         }
       }
@@ -637,6 +665,12 @@ const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'hospital',
   'school',
   'university',
+  'library',
+  'academy',
+  'science_hall',
+  'campus_dorm',
+  'campus_quad',
+  'campus_field',
   'fire_station',
   'police_station',
   'transit_depot',

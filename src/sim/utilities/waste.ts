@@ -33,10 +33,14 @@ export const LANDFILL_TONS_PER_TILE = 270_000;
 export const LANDFILL_CAPACITY_TONS = LANDFILL_TONS_PER_TILE * 9;
 /** Intake capacity (t/tick) per footprint tile of an unfilled landfill (3x3 = 810 t/tick). */
 export const LANDFILL_INTAKE_PER_TILE = 90;
-/** Natural organic biodegradation rate (fill-% points per tick) on active/stored landfills. */
-export const LANDFILL_DECAY_PCT_PER_TICK = 0.001;
+/**
+ * Natural organic biodegradation rate of stored landfill waste, in fill-% POINTS per tick (`landfillFill` is 0..100):
+ * 0.08 means an idle landfill at 50% drops to 49.92% next tick. Skipped on ticks where the dump takes overflow (see
+ * settleWaste), since the largest intake (3x3 = 810 t = ~0.033 pts/tick) is below this rate.
+ */
+export const LANDFILL_DECAY_PCT_PER_TICK = 0.08;
 /** Accelerated biodegradation rate (fill-% points per tick) when the `zero_waste` ordinance is active. */
-export const LANDFILL_ZERO_WASTE_DECAY_PCT_PER_TICK = 0.002;
+export const LANDFILL_ZERO_WASTE_DECAY_PCT_PER_TICK = 0.16;
 /** Base throughput (t/tick) per waste-processing facility before lot & upgrade scaling. */
 export const COMPOST_BASE_TONS_PER_TICK = 280;
 export const RECYCLING_BASE_TONS_PER_TICK = 350;
@@ -280,7 +284,8 @@ export function settleWaste(ctx: WorldContext): void {
     const unmitigatedOverflow = Math.max(0, col - cleanCap - incinCap);
     const overflowToLandfill = Math.max(0, accepted - cleanCap - incinCap);
 
-    // Stage 2 — Natural Landfill Biodegradation (paused only on 100%-choked dumps still facing unmitigated overflow)
+    // Stage 2 — Natural Landfill Biodegradation (a 100%-full dump still facing unmitigated overflow stays choked: it
+    // keeps refusing trash instead of flickering open for a tick as it decays)
     const decayRate = civ.ordinances?.zero_waste
       ? LANDFILL_ZERO_WASTE_DECAY_PCT_PER_TICK
       : LANDFILL_DECAY_PCT_PER_TICK;
@@ -289,6 +294,9 @@ export function settleWaste(ctx: WorldContext): void {
       const curFill = t.landfillFill ?? 0;
       if (curFill <= 0) continue;
       if (curFill >= 100 && unmitigatedOverflow > 0 && !civ.ordinances?.zero_waste) continue;
+      // A dump that is taking overflow this tick is still being filled: at the plan's 0.08 pts/tick the decay would
+      // outpace the largest possible intake (3x3 = 810 t = 0.033 pts) and no landfill could ever fill. Idle dumps decay.
+      if (overflowToLandfill > 0 && landfillCap > 0 && disposalCapacityPerTick(t) > 0) continue;
       t.landfillFill = Math.max(0, curFill - decayRate);
     }
 

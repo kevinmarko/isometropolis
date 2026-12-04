@@ -410,21 +410,6 @@ export class ModalsController {
       });
     }
 
-    const ordGrid = this.cityDialog.querySelector?.('.ordinance-grid');
-    if (ordGrid && !this.cityDialog.querySelector?.('input[data-ordinance="zero_waste"]')) {
-      const zwRow = document.createElement('div');
-      zwRow.className = 'ord-row';
-      zwRow.innerHTML = `
-        <div>
-          <strong>${ORDINANCE_DEFS.zero_waste.label}</strong>
-          <div class="city-subhint">${ORDINANCE_DEFS.zero_waste.summary}</div>
-        </div>
-        <label class="switch-pill" for="ord-zero_waste">
-          <span>Active</span>
-          <input id="ord-zero_waste" type="checkbox" switch data-ordinance="zero_waste" />
-        </label>`;
-      ordGrid.appendChild(zwRow);
-    }
 
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
       toggle.addEventListener('change', () => {
@@ -663,47 +648,17 @@ export class ModalsController {
           this.deps.onStateMutated(`${line.name ?? line.id} fleet set to ${nextFleet} vehicles.`, 'click');
         }
       } else if (op === 'cap-upgrade') {
-        const upgrader = (
-          state as unknown as {
-            upgradeTransitLineCapacity?: (
-              id: string
-            ) => { ok: boolean; level?: number; cost?: number; reason?: string };
-          }
-        ).upgradeTransitLineCapacity;
-        if (typeof upgrader === 'function') {
-          const res = upgrader.call(state, lineId);
-          if (res.ok) {
-            this.renderCityHall();
-            this.deps.onStateMutated(
-              `${line.name ?? line.id} upgraded to Cap Lv.${res.level ?? (line.capacityLevel ?? 1)}${res.cost ? ` (-${res.cost}🪙)` : ''}.`,
-              'place'
-            );
-          } else if (res.reason) {
-            if (this.deps.onUiFeedback) this.deps.onUiFeedback(res.reason, 'alert');
-            else this.deps.onStateMutated(res.reason, 'click');
-          }
-        } else {
-          const curCapLv = Math.max(
-            1,
-            Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(line.capacityLevel || 1))
-          );
-          if (curCapLv >= MAX_TRANSIT_CAPACITY_LEVEL) return;
-          const cost = transitLineUpgradeCost(line.mode, curCapLv);
-          if (!state.infiniteMana && chosen.gold < cost) {
-            const msg = `Need ${cost}🪙 to upgrade transit line capacity to Lv.${curCapLv + 1}.`;
-            if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
-            else this.deps.onStateMutated(msg, 'click');
-            return;
-          }
-          if (!state.infiniteMana) chosen.gold -= cost;
-          const nextCapLv = (curCapLv + 1) as 1 | 2 | 3 | 4;
-          line.capacityLevel = nextCapLv;
-          state.updateTransitLine(lineId, {});
+        const res = state.upgradeTransitLineCapacity(lineId);
+        if (res.ok) {
           this.renderCityHall();
           this.deps.onStateMutated(
-            `${line.name ?? line.id} upgraded to Cap Lv.${nextCapLv} (-${cost}🪙).`,
+            `${line.name ?? line.id} upgraded to Cap Lv.${res.level}${res.cost ? ` (-${res.cost}🪙)` : ''}.`,
             'place'
           );
+        } else if (this.deps.onUiFeedback) {
+          this.deps.onUiFeedback(res.reason, 'alert');
+        } else {
+          this.deps.onStateMutated(res.reason, 'click');
         }
       } else if (op === 'fare-cycle') {
         const order: Array<NonNullable<TransitLine['fareTier']>> = ['free', 'standard', 'premium'];
@@ -1671,21 +1626,6 @@ export class ModalsController {
 
     this.renderCityCouncilSection(state, chosen);
 
-    const ordGrid = this.cityDialog.querySelector?.('.ordinance-grid');
-    if (ordGrid && !this.cityDialog.querySelector?.('input[data-ordinance="zero_waste"]')) {
-      const zwRow = document.createElement('div');
-      zwRow.className = 'ord-row';
-      zwRow.innerHTML = `
-        <div>
-          <strong>${ORDINANCE_DEFS.zero_waste.label}</strong>
-          <div class="city-subhint">${ORDINANCE_DEFS.zero_waste.summary}</div>
-        </div>
-        <label class="switch-pill" for="ord-zero_waste">
-          <span>Active</span>
-          <input id="ord-zero_waste" type="checkbox" switch data-ordinance="zero_waste" />
-        </label>`;
-      ordGrid.appendChild(zwRow);
-    }
 
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
       const ordId = toggle.dataset.ordinance as CityOrdinanceId | undefined;

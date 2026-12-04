@@ -75,13 +75,20 @@ import {
   getServiceStrength,
   getStationLoad,
   isCapacityService,
+  isUpgradeableCampusBuilding,
+  campusLevelScale,
+  tileHousingCapacity,
   isResidentialServiceTarget,
   isUpgradeableTransitBuilding,
+  isUpgradeableWasteFacility,
+  roadUpgradeCost,
   serviceLevel,
   serviceUpgradeCost,
   transitBuildingUpgradeCost,
   type ServiceKind,
 } from '../sim/serviceCapacity.ts';
+import { campusSynergyInspectorText } from '../sim/campusSynergy.ts';
+import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { utilityInspectorInfo } from './utilityReport.ts';
 import {
@@ -1192,6 +1199,11 @@ export class HudView {
       ['civ_observation_tower', 'observation_tower'],
       ['civ_service_plaza', 'service_plaza'],
       ['civ_plasma_waste', 'plasma_gasifier'],
+      ['civ_library', 'library'],
+      ['civ_campus_dorm', 'campus_dorm'],
+      ['civ_science_hall', 'science_hall'],
+      ['civ_campus_quad', 'campus_quad'],
+      ['civ_campus_field', 'campus_field'],
     ];
     for (const [tid, st] of civicExpansionBtns) {
       const btn = this.getBuildToolbarBtn(tid);
@@ -1805,17 +1817,23 @@ export class HudView {
     const primaryMt = getMultiTileSize(primaryTile);
     const stationLoad = isCapacityService(primaryTile.structure) ? getStationLoad(state, svcAnchorX, svcAnchorY) : undefined;
     const svcLevel = serviceLevel(primaryTile);
+    const isWasteUpgradeable = isUpgradeableWasteFacility(primaryTile.structure);
+    const isCampusUpgradeable = isUpgradeableCampusBuilding(primaryTile.structure);
     const canUpgradeService =
-      stationLoad !== undefined &&
+      (stationLoad !== undefined || isWasteUpgradeable || isCampusUpgradeable) &&
       primaryTile.ownerCivId === state.chosenCivId &&
       primaryTile.buildProgress >= 100 &&
       svcLevel < SERVICE_MAX_LEVEL;
     const upgradeCost = canUpgradeService ? serviceUpgradeCost(primaryTile.structure, svcLevel, primaryMt.w, primaryMt.h) : 0;
     const serviceLoadRow = stationLoad
       ? `<span class="insp-k">Service Load</span><span class="insp-v">Serving ${Math.round(stationLoad.load).toLocaleString()} of ${Math.round(stationLoad.capacity).toLocaleString()} residents (${Math.round(stationLoad.ratio * 100)}%) · Lv ${svcLevel}</span>`
-      : '';
+      : isCampusUpgradeable
+        ? `<span class="insp-k">Campus Level</span><span class="insp-v">Lv ${svcLevel} · Land Value x${campusLevelScale(svcLevel).toFixed(1)}${primaryTile.structure === 'campus_dorm' ? ` · ${Math.round(tileHousingCapacity(primaryTile))} beds` : ''}</span>`
+        : isWasteUpgradeable
+        ? `<span class="insp-k">Facility Level</span><span class="insp-v">Lv ${svcLevel} · ${Math.round(disposalCapacityPerTick(primaryTile)).toLocaleString()} t/tick</span>`
+        : '';
     const upgradeServiceBtn = canUpgradeService
-      ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-service" title="Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents and reaches ${1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * svcLevel}x as far">⬆ Upgrade to Lv ${svcLevel + 1} · ${upgradeCost}🪙</button>`
+      ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-service" title="${isCampusUpgradeable ? `Upgrade to level ${svcLevel + 1}: ${primaryTile.structure === 'campus_dorm' ? 'more student housing, ' : ''}richer grounds and +20% Land Value` : isWasteUpgradeable ? `Upgrade to level ${svcLevel + 1}: processes ${(1 + 0.25 * svcLevel).toFixed(2)}x the base tons per tick` : `Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents and reaches ${1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * svcLevel}x as far`}">⬆ Upgrade to Lv ${svcLevel + 1} · ${upgradeCost}🪙</button>`
       : '';
 
     const isSidewalkMetro =
@@ -1841,44 +1859,55 @@ export class HudView {
       ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-transit-station" title="Upgrade transit hub capacity &amp; walk catchment to Lv ${transitLv + 1}">⬆ Hub Lv ${transitLv + 1} · ${transitUpgCost}🪙</button>`
       : '';
 
-    let corridorKind: 'road' | TransitCorridorKind | null = null;
-    let corridorLv = 1;
+    // One upgrade button per corridor kind stacked on this tile (el-rail over road over subway, etc.).
+    const corridorOwnerOk = tile.ownerCivId === null || tile.ownerCivId === state.chosenCivId;
+    const corridorEntries: Array<{ kind: 'road' | TransitCorridorKind; lv: number }> = [];
     if (tile.elevatedDeck?.kind === 'el_rail') {
-      corridorKind = 'el_rail';
-      corridorLv = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tile.elevatedDeck.level || 1)));
-    } else if (tile.structure === 'rail_track' || tile.structure === 'rail_bridge') {
-      corridorKind = 'rail_track';
-      corridorLv = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tile.level || 1)));
-    } else if (tile.structure === 'road' || tile.structure === 'bridge') {
-      corridorKind = 'road';
-      corridorLv = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tile.level || 1)));
-    } else if (tile.subwayTunnel && !isUpgradeableTransit) {
-      corridorKind = 'subway';
-      corridorLv = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tile.subwayLevel || 1)));
+      corridorEntries.push({
+        kind: 'el_rail',
+        lv: Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tile.elevatedDeck.level || 1))),
+      });
     }
-    const canUpgradeCorridor =
-      corridorKind !== null &&
-      (tile.ownerCivId === null || tile.ownerCivId === state.chosenCivId) &&
-      corridorLv < MAX_UPGRADE_LEVEL;
-    const corridorUpgCost = canUpgradeCorridor
-      ? corridorKind === 'road'
-        ? corridorLv === 1
-          ? 3
-          : corridorLv === 2
-            ? 6
-            : 10
-        : corridorUpgradeCost(corridorKind!, corridorLv)
-      : 0;
-    const corridorLabel =
-      corridorKind === 'el_rail'
-        ? 'El-Rail'
-        : corridorKind === 'rail_track'
-          ? 'Track'
-          : corridorKind === 'subway'
-            ? 'Subway'
-            : 'Lane';
-    const upgradeCorridorBtn = canUpgradeCorridor
-      ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-corridor" title="Upgrade ${corridorLabel} throughput &amp; speed to Lv ${corridorLv + 1}">⬆ ${corridorLabel} Lv ${corridorLv + 1} · ${corridorUpgCost}🪙</button>`
+    if (tile.structure === 'rail_track' || tile.structure === 'rail_bridge') {
+      corridorEntries.push({
+        kind: 'rail_track',
+        lv: Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tile.level || 1))),
+      });
+    }
+    if (tile.structure === 'road' || tile.structure === 'bridge') {
+      corridorEntries.push({
+        kind: 'road',
+        lv: Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tile.level || 1))),
+      });
+    }
+    if (tile.subwayTunnel && !isUpgradeableTransit) {
+      corridorEntries.push({
+        kind: 'subway',
+        lv: Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(tile.subwayLevel || 1))),
+      });
+    }
+    const corridorLabelOf = (k: 'road' | TransitCorridorKind): string =>
+      k === 'el_rail' ? 'El-Rail' : k === 'rail_track' ? 'Track' : k === 'subway' ? 'Subway' : 'Lane';
+    const upgradeCorridorBtn = corridorOwnerOk
+      ? corridorEntries
+          .filter((c) => c.lv < MAX_UPGRADE_LEVEL)
+          .map((c) => {
+            const label = corridorLabelOf(c.kind);
+            const costHtml =
+              c.kind === 'road'
+                ? (() => {
+                    const rc = roadUpgradeCost(c.lv);
+                    return `${rc.gold}🪙 ${rc.stone}🪨`;
+                  })()
+                : `${corridorUpgradeCost(c.kind, c.lv)}🪙`;
+            const single = `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-corridor" data-corridor-kind="${c.kind}" title="Upgrade ${label} throughput &amp; speed to Lv ${c.lv + 1}">⬆ ${label} Lv ${c.lv + 1} · ${costHtml}</button>`;
+            const segment =
+              c.kind === 'road'
+                ? ''
+                : `<button type="button" class="mini-btn" data-inspector-action="upgrade-corridor-segment" data-corridor-kind="${c.kind}" title="Upgrade every connected ${label} tile one level (charged per tile)">⬆ Whole ${label} line</button>`;
+            return single + segment;
+          })
+          .join('')
       : '';
     // Set while building the Curation card below; shown in the action bar.
     let curateActionBtn = '';
@@ -2232,9 +2261,7 @@ export class HudView {
     const campusInspectorRow = campusInfo
       ? row(
           '🎓 Campus',
-          esc(
-            `${campusInfo.tierLabel} (${campusInfo.campusBuildings} halls · ${campusInfo.distinctKinds} types · Lore ×${campusInfo.loreMult.toFixed(2)}${campusInfo.landValueBonus > 0 ? ` · +${campusInfo.landValueBonus} LV` : ''})`
-          )
+          esc(campusSynergyInspectorText(campusInfo))
         )
       : '';
     const summaryRows = [

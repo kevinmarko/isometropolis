@@ -846,7 +846,54 @@ function drawUnitCombatHud(
   }
 }
 
-function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile): StructureType {
+/**
+ * The orientation Auto will pick for the hovered placement, resolved against the REAL footprint (the bounding rect
+ * of a dragged selection, or the fixed/2x2 footprint a single click expands to) exactly as the engine does at
+ * placement time. Returns null when the tool places nothing that resolves a rotation (or nothing is hovered).
+ * Shared by the ghost, the live #btn-rotate-building label and the first R press from Auto.
+ */
+export function resolveAutoPreviewRotation(
+  state: WorldState,
+  tool: ToolId,
+  tiles: ReadonlyArray<Coord>
+): { st: StructureType; rot: 0 | 1 | 2 | 3; ox: number; oy: number; w: number; h: number } | null {
+  if (tiles.length === 0 || TOOL_DEFS[tool].category !== 'decree') return null;
+  const first = state.tiles[tiles[0].y]?.[tiles[0].x];
+  if (!first) return null;
+  let st = resolvePreviewStructure(state, tool, first);
+  if (tool === 'civ_market' && tiles.length >= 2) st = 'market';
+  if (st === 'none') return null;
+  let ox = tiles[0].x;
+  let oy = tiles[0].y;
+  let w = 1;
+  let h = 1;
+  if (tiles.length >= 2) {
+    let maxX = ox;
+    let maxY = oy;
+    for (const c of tiles) {
+      if (c.x < ox) ox = c.x;
+      if (c.y < oy) oy = c.y;
+      if (c.x > maxX) maxX = c.x;
+      if (c.y > maxY) maxY = c.y;
+    }
+    w = maxX - ox + 1;
+    h = maxY - oy + 1;
+  }
+  let rot = resolveBuildingPlacementRot(state.tiles, st, ox, oy, w, h, null);
+  if (tiles.length < 2) {
+    // A single click expands to the structure's footprint, whose shape depends on the rotation: settle in two passes.
+    for (let pass = 0; pass < 2; pass++) {
+      const dims = getFixedMultiTileDims(st, rot) ?? (isMultiTile2x2(st) ? { w: 2, h: 2 } : null);
+      if (!dims || (dims.w === w && dims.h === h)) break;
+      w = dims.w;
+      h = dims.h;
+      rot = resolveBuildingPlacementRot(state.tiles, st, ox, oy, w, h, null);
+    }
+  }
+  return { st, rot, ox, oy, w, h };
+}
+
+export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile): StructureType {
   const chosen = state.getChosenCiv();
   if (tool === 'civ_road') {
     if (t.elevation > 0 && t.structure === 'wall' && t.ownerCivId === chosen.id) return 'gate';
@@ -1248,7 +1295,8 @@ export function renderWorld(
   }
   const decRot: 0 | 1 | 2 | 3 =
     !state.activeDecreeRotationManual && firstPrevTile && samplePreviewSt !== 'none'
-      ? resolveBuildingPlacementRot(state.tiles, samplePreviewSt, firstPrevTile.x, firstPrevTile.y, 1, 1, null)
+      ? (resolveAutoPreviewRotation(state, interaction.activeTool, effectivePreviewTiles)?.rot ??
+        resolveBuildingPlacementRot(state.tiles, samplePreviewSt, firstPrevTile.x, firstPrevTile.y, 1, 1, null))
       : (interaction.decreeRotation ?? state.activeDecreeRotation);
   const fixedPreviewDims = getFixedMultiTileDims(samplePreviewSt, decRot);
   const expandDims =

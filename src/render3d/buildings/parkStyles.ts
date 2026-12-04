@@ -409,6 +409,68 @@ function beachUmbrellaSpot(lot: Lot, u: number, v: number, idx: number): void {
   });
 }
 
+const PALM_TRUNK = rgb('#8f6b49');
+const PALM_FROND = rgb('#3f8f3f');
+const PALM_FROND_TIP = rgb('#357a36');
+const SEA_OAT_BLADE = rgb('#8fae5a');
+const SEA_OAT_HEAD = rgb('#d8c27a');
+
+/**
+ * Coconut palm on the sand at local (u, v): a leaning three-section trunk and a crown of drooping fronds (flat boxes
+ * radiating at world angles, each a hair higher than the last so no two tops share a plane). Reaches ~0.082 * s from
+ * its trunk, so keep trunks that far inside the lot.
+ */
+function palmTree(lot: Lot, u: number, v: number, s: number, seed: number): void {
+  const { f } = lot;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const trunk = wc(PALM_TRUNK);
+  const segs = 3;
+  const segH = 0.03 * s;
+  const lean = (seed % 2 === 0 ? 1 : -1) * 0.011 * s;
+  for (let i = 0; i < segs; i++) {
+    const r0 = 0.0095 * s * (1 - i * 0.16);
+    const r1 = 0.0095 * s * (1 - (i + 1) * 0.16);
+    f.cyl(f.b.s, u + (lean * i) / segs, 0.004 + i * segH, v, r0, segH, trunk, 6, r1);
+  }
+  const cu = u + lean;
+  const topY = 0.004 + segs * segH;
+  // Coconut cluster hub (top a hair above the first fronds)
+  f.box(f.b.s, cu, topY - 0.002, v, 0.02 * s, 0.0125, 0.02 * s, wc(shade(PALM_TRUNK, 0.7)), { noBottom: true });
+  const q = f.p(cu, topY, v);
+  const fronds = 7;
+  const phase = (seed * 0.61) % 1;
+  for (let k = 0; k < fronds; k++) {
+    const a = ((k + phase) / fronds) * Math.PI * 2;
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    const y0 = topY + 0.002 + k * 0.0035;
+    const len = 0.058 * s;
+    const mid = 0.012 * s + len * 0.5;
+    f.b.s.box(q[0] + dx * mid, y0, q[2] + dz * mid, len, 0.006, 0.015 * s, wc(PALM_FROND), { rotY: Math.atan2(dz, dx), noBottom: true });
+    // Drooping tip, a step lower and further out
+    const tlen = 0.034 * s;
+    const tmid = 0.012 * s + len + tlen * 0.5 - 0.004;
+    f.b.s.box(q[0] + dx * tmid, y0 - 0.02 * s, q[2] + dz * tmid, tlen, 0.005, 0.011 * s, wc(PALM_FROND_TIP), { rotY: Math.atan2(dz, dx), noBottom: true });
+  }
+}
+
+/** Clump of sea oats (slender dune grass with pale seed heads) at local (u, v). */
+function seaOatsClump(lot: Lot, u: number, v: number, seed: number): void {
+  const { f } = lot;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  detail(f, () => {
+    const blades = 5;
+    for (let i = 0; i < blades; i++) {
+      const a = ((i + (seed % 3) * 0.3) / blades) * Math.PI * 2;
+      const ru = Math.cos(a) * 0.016;
+      const rv = Math.sin(a) * 0.016;
+      const h = 0.046 + ((i * 7 + seed) % 5) * 0.006;
+      f.box(f.b.s, u + ru, 0.004, v + rv, 0.0035, h, 0.0035, wc(SEA_OAT_BLADE));
+      f.box(f.b.s, u + ru * 1.3, 0.004 + h - 0.004, v + rv * 1.3, 0.0055, 0.014, 0.0055, wc(SEA_OAT_HEAD));
+    }
+  });
+}
+
 /** Elevated coastal lifeguard lookout booth on timber stilts. */
 function lifeguardTower(lot: Lot, u: number, v: number): void {
   const { f } = lot;
@@ -508,7 +570,8 @@ export function buildBeachBoardwalk(lot: Lot): void {
   const sandV0 = bwV1 + 0.12;
   const sandV1 = hv - 0.12;
   const sandCenterV = (sandV0 + sandV1) * 0.5;
-  const hasVolleyball = hu >= 0.92 && hv >= 0.48;
+  // Sand volleyball fits any lot of two tiles or more (a 2x1 turned either way, 2x2 and up)
+  const hasVolleyball = hu >= 0.48 && hv >= 0.48 && hu * hv >= 0.45;
   if (hasVolleyball) {
     // Sand Volleyball Court on the central-left stretch of wide beach lots
     const vcU = -hu * 0.28;
@@ -538,6 +601,35 @@ export function buildBeachBoardwalk(lot: Lot): void {
       if (Math.hypot(su - lgU, sv - lgV) < 0.24) continue;
       if (hasVolleyball && su < hu * 0.08 && Math.abs(sv - sandCenterV) < 0.24) continue;
       beachUmbrellaSpot(lot, su, sv, spotIdx++);
+    }
+  }
+
+  // Palm trees on the sand: front corners (the near corner always, the far one on wide lots) and, on big lots, a pair
+  // behind the volleyball court. Trunks stay >= 0.11 inside the lot so the crowns clear the edge.
+  {
+    const palmIn = 0.13;
+    const palmV = hv - palmIn;
+    const palms: Array<[number, number, number]> = [[-hu + palmIn, palmV, 0.95]];
+    if (hu >= 0.7 || hv >= 0.7) palms.push([hu - palmIn, palmV, 1.0]);
+    if (hu >= 1.4) palms.push([hu * 0.5, sandCenterV + 0.12, 0.9]);
+    if (hu >= 1.9) palms.push([-hu * 0.62, palmV - 0.02, 0.85]);
+    for (let i = 0; i < palms.length; i++) {
+      const [pu, pv, ps] = palms[i];
+      // keep clear of the lifeguard tower
+      if (Math.hypot(pu - lgU, pv - lgV) < 0.22) continue;
+      palmTree(lot, pu, pv, ps, Math.floor(r(20 + i) * 97));
+    }
+    // Sea oats where the stair meets the dunes: tufts either side of the boardwalk steps, plus the sand edge
+    const oatV = bwV1 + 0.05;
+    const stairHalf = Math.min(0.32, bwSpanU * 0.42) * 0.5 + 0.05;
+    const oatCount = Math.max(2, Math.min(8, Math.round(hu * 3)));
+    for (let i = 0; i < oatCount; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const step = Math.floor(i / 2);
+      const ou = side * (stairHalf + 0.06 + step * 0.17);
+      if (Math.abs(ou) > hu - 0.08) continue;
+      if (Math.hypot(ou - lgU, oatV - lgV) < 0.12) continue;
+      seaOatsClump(lot, ou, oatV, i + Math.floor(r(30 + i) * 11));
     }
   }
 
