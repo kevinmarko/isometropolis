@@ -193,7 +193,7 @@ describe('transit lines: per-network lines, stable ids, edits', () => {
     });
     expect(autoFleetSize(mk('bus', 20))).toBe(1);
     expect(autoFleetSize(mk('bus', 90))).toBeGreaterThan(1);
-    expect(autoFleetSize(mk('metro', 5000))).toBe(6);
+    expect(autoFleetSize(mk('metro', 5000))).toBe(12);
 
     const { world } = setup();
     laySubway(world, 20, 20, 76, 8);

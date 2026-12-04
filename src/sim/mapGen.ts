@@ -468,6 +468,7 @@ export function createInitialCivs(spawns: Coord[]): Civilization[] {
         clean_air: false,
         night_markets: false,
         free_clinics: false,
+        zero_waste: false,
       },
       budget: createDefaultBudget(),
       relations,

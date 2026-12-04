@@ -25,6 +25,7 @@
 import { MAP_SIZE } from '../types.ts';
 import type { RciDemand, StructureType, Tile, WorldContext, ZoneDensity } from '../types.ts';
 import { getMultiTileSize, isHighwayTile, isMultiTile, isMultiTilePrimary } from './constants.ts';
+import { campusOfficeDesirabilityPct } from './campusSynergy.ts';
 import { jobsProvidedBy } from './citySystems.ts';
 import { getServiceStrength, tileHousingCapacity } from './serviceCapacity.ts';
 
@@ -86,6 +87,8 @@ export interface DesirabilityInputs {
   freightAccess: number;
   /** City-wide demand 0..100 for this zone (50 when unknown). */
   demand: number;
+  /** Commercial lots near a Tier III campus University: percent boost to the score (campusSynergy.ts). */
+  campusOfficePct?: number;
 }
 
 export interface Desirability {
@@ -232,7 +235,13 @@ export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone
     workerAccess: saturate(boxSum(g.housing, x, y, A.workerRadius), A.workerHalf),
     freightAccess: saturate(boxSum(g.freight, x, y, A.freightRadius), A.freightHalf),
     demand: d ? d[zone] : 50,
+    ...(zone === 'commercial' ? campusOfficeInput(ctx.tiles, t) : null),
   };
+}
+
+function campusOfficeInput(tiles: Tile[][], t: Tile): { campusOfficePct?: number } {
+  const pct = campusOfficeDesirabilityPct(tiles, t.x, t.y, t.ownerCivId);
+  return pct > 0 ? { campusOfficePct: pct } : {};
 }
 
 function tierForScore(score: number): ZoneDensity {
@@ -286,6 +295,14 @@ export function scoreDesirability(zone: DevZone, i: DesirabilityInputs): Desirab
   add('demand', 'City demand', (i.demand - 50) * 0.2);
   let score = base;
   for (const x of f) score += x.points;
+  if (zone === 'commercial' && (i.campusOfficePct ?? 0) > 0) {
+    // Tier III campus research spillover: office-type lots near the University are in demand
+    const pts = Math.round(score * (i.campusOfficePct! / 100) * 10) / 10;
+    if (pts !== 0) {
+      f.push({ key: 'campus', label: 'Campus research spillover', points: pts });
+      score += pts;
+    }
+  }
   score = Math.max(0, Math.min(100, Math.round(score)));
   f.sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
   return { zone, score, tier: tierForScore(score), factors: f, inputs: i };

@@ -3,7 +3,7 @@
  * dressed seawalls and diorama edge skirts. Water tiles are skipped (water3d draws them).
  */
 import { MAP_SIZE, Season, Tile } from '../types.ts';
-import { PARK_STYLE_DEFS } from '../sim/constants.ts';
+import { CAMPUS_STRUCTURES, PARK_STYLE_DEFS } from '../sim/constants.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
@@ -24,6 +24,9 @@ const C = {
   dryGrass: rgb('#9fb35a'),
   sand: rgb('#f1dc9c'),
   sandWet: rgb('#c9ad72'),
+  sandSheen: rgb('#d6d0b6'),
+  campusLimestone: rgb('#cdbb9c'),
+  campusBrick: rgb('#b98f72'),
   lava: rgb('#d9480f'),
   scorched: rgb('#4b4038'),
   rock: rgb('#cfc2a6'),
@@ -62,14 +65,19 @@ const C = {
   farm: rgb('#c8b26a'),
 };
 
+/** Campus lots whose lawn stays green (the quad and the field); every other campus building sits on collegiate paving. */
+function isCampusPaved(st: string): boolean {
+  return CAMPUS_STRUCTURES.has(st as never) && st !== 'campus_quad' && st !== 'campus_field';
+}
+
 const URBAN_GROUND = new Set<string>([
   'house', 'townhouse', 'villa', 'apartment', 'market', 'tavern', 'bank', 'emporium', 'office_tower',
   'town_hall', 'mayors_manor', 'grand_central', 'stock_exchange', 'hospital', 'school', 'university',
-  'academy', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
+  'academy', 'library', 'campus_dorm', 'science_hall', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
   'parking_garage', 'opera_house', 'stadium', 'pedestrian_street', 'roundabout', 'shrine', 'workshop', 'warehouse',
   'factory', 'forge', 'power_plant', 'recycling_center', 'freight_depot', 'cargo_seaport', 'ferry_terminal',
   'quay', 'dock', 'substation', 'toll_booth', 'granary', 'barracks', 'amphitheater', 'mage_tower',
-  'transit_portal', 'airdock', 'spaceport', 'botanical_dome',
+  'transit_portal', 'airdock', 'spaceport', 'botanical_dome', 'plasma_gasifier',
 ]);
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */
@@ -91,10 +99,17 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
   const v = hash01(t.x, t.y, 7);
   if (t.terrain === 'lava') return C.lava;
   if (t.terrain === 'scorched') return C.scorched;
+  // Campus halls sit on warm limestone / brick paving so adjacent lots read as one district (see the apron tint in
+  // vertexColor for the tiles around them)
+  if (isCampusPaved(t.structure)) return mix(C.campusLimestone, C.campusBrick, v * 0.5);
   if ((t.structure !== 'none' && URBAN_GROUND.has(t.structure)) || isPavedRoadGround(t)) return mix(C.paving, C.pavingDark, v * 0.5);
   if (t.structure === 'farm') return seasonGrass(mix(C.farm, C.grassA, (t.x + t.y) % 2 === 0 ? 0.15 : 0.45), season, 0, snowy);
-  if (t.structure === 'park') {
-    // Paved park styles (town / market square) are stone ground; the rest are lawn
+  if (t.structure === 'park' || t.structure === 'campus_quad' || t.structure === 'campus_field') {
+    if (t.structure === 'campus_quad' || t.structure === 'campus_field') {
+      return seasonGrass(mix(C.grassC, C.grassA, v * 0.35), season, 0, snowy);
+    }
+    // Beachfront boardwalks sit on sunlit golden sand; paved styles on stone; the rest on lawn
+    if (t.parkStyle === 'beach_boardwalk') return mix(C.sand, C.sandWet, v * 0.22);
     if (t.parkStyle && PARK_STYLE_DEFS[t.parkStyle].paved) return mix(C.paving, C.pavingDark, v * 0.5);
     return seasonGrass(mix(C.grassC, C.grassA, v * 0.4), season, 0, snowy);
   }
@@ -118,7 +133,7 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
 /** Ground that should read as continuous grass/beach (natural land, dirt/bikeways, rails, empty zones). */
 function isGrassyGround(t: Tile): boolean {
   if (t.terrain === 'lava' || (t.terrain === 'scorched' && t.onFire > 0)) return false;
-  if (t.structure === 'farm' || t.structure === 'park') return false;
+  if (t.structure === 'farm' || t.structure === 'park' || t.structure === 'campus_quad' || t.structure === 'campus_field') return false;
   if (isPavedRoadGround(t)) return false;
   return !(t.structure !== 'none' && URBAN_GROUND.has(t.structure));
 }
@@ -960,9 +975,11 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     const hit = vcCache.get(key);
     if (hit) return hit;
     let cnt = 0, forest = 0, fertile = 0, hill = 0, beach = 0, dry = 0, scorched = 0;
+    let campusN = 0;
     for (let dy = -1; dy <= 0; dy++) {
       for (let dx = -1; dx <= 0; dx++) {
         const nt = tiles[vy + dy]?.[vx + dx];
+        if (nt && nt.structure !== 'none' && CAMPUS_STRUCTURES.has(nt.structure)) campusN++;
         if (!nt || isWaterTile(nt)) continue;
         cnt++;
         if (nt.terrain === 'forest') forest++;
@@ -970,7 +987,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         else if (nt.terrain === 'hill' || nt.terrain === 'mountain') hill++;
         else if (nt.terrain === 'scorched' && nt.onFire <= 0) scorched++;
         else if (nt.terrain === 'sand') {
-          if (tileShoreSdf(tiles, mesh, nt.x, nt.y) >= -1.7) beach++;
+          if (tileShoreSdf(tiles, mesh, nt.x, nt.y) >= -5.5) beach++;
           else dry++;
         }
       }
@@ -999,14 +1016,19 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     else if (lap < -0.03) c = shade(c, 1.04);
     c = shade(c, 1 + Math.min(0.04, hv * ELEV_UNIT * 0.03));
     c = seasonGrass(c, season, hv * ELEV_UNIT, snowy);
+    // Apron: ground around campus lots (the paths and gaps between them) warms toward the collegiate paving, fading
+    // across the tile, so neighbouring halls, quads and fields stitch into one district
+    if (campusN > 0) c = mix(c, C.campusLimestone, Math.min(0.6, campusN * 0.3));
     if (beach > 0 && cnt > 0) {
       const sdf = shoreSdfAt(tiles, mesh, vx, vy);
       // narrow wet band hugging the waterline; beach tapers out by 2.5 tiles inland and fades off above elev 1.25
       const wet = Math.min(1, Math.max(0, (sdf + 0.75) / 0.7));
       const nz = valueNoise2(vx * 0.3, vy * 0.3, 5) - 0.5;
       const streak = valueNoise2(vx * 1.7 + 3, vy * 0.45, 8) - 0.5;
-      const sandC = shade(mix(C.sand, C.sandWet, wet), 1 + nz * 0.08 + streak * 0.04);
-      const taper = Math.min(1, Math.max(0, (sdf + 2.5) / 0.7));
+      // wet-sand sheen: a thin cool, glossy-looking strip right at the waterline (works for any sculpted shore)
+      const sheen = Math.max(0, 1 - Math.abs(sdf + 0.22) / 0.26);
+      const sandC = shade(mix(mix(C.sand, C.sandWet, wet), C.sandSheen, sheen * 0.4), 1 + nz * 0.08 + streak * 0.04);
+      const taper = Math.min(1, Math.max(0, (sdf + 6.0) / 0.8));
       const lowBeach = Math.max(0, Math.min(1, (1.25 - hv) / 0.25));
       c = mix(c, sandC, Math.min(1, (beach / cnt) * 1.6) * taper * lowBeach);
     }

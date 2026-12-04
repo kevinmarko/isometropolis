@@ -4,12 +4,20 @@
  * leaving none + 11 M1 transport types to roads3d.ts.
  */
 import { getMultiTileSize, getStructureDensityTier, isMultiTilePrimary } from '../sim/constants.ts';
+import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from '../sim/stationAlignment.ts';
 import type { DistrictArchTheme, StructureType } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
 import { collectLotRailSockets } from './roads/railGeom.ts';
 import { buildEmptyLot } from './buildings/archetypes.ts';
-import { buildFormalGarden, buildMarketSquare, buildPlayground, buildSportsCourts, buildTownSquare } from './buildings/parkStyles.ts';
+import {
+  buildBeachBoardwalk,
+  buildFormalGarden,
+  buildMarketSquare,
+  buildPlayground,
+  buildSportsCourts,
+  buildTownSquare,
+} from './buildings/parkStyles.ts';
 import {
   FLOOR_H,
   Frame,
@@ -198,7 +206,11 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
 
       const sz = getMultiTileSize(t);
       const userRotated = t.buildingRot !== undefined;
-      const rot = userRotated ? t.buildingRot! : frontRot(tiles, tx, ty, sz.w, sz.h);
+      const rot = userRotated
+        ? t.buildingRot!
+        : usesAutoAlignmentRot(t.structure)
+          ? resolveBuildingPlacementRot(tiles, t.structure, tx, ty, sz.w, sz.h, null)
+          : frontRot(tiles, tx, ty, sz.w, sz.h);
       const tileY0 = tileBaseY(t);
       const f = new Frame(b, tx + sz.w / 2, ty + sz.h / 2, tileY0, rot);
       const hu = f.odd ? sz.h / 2 : sz.w / 2;
@@ -276,6 +288,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
           case 'garden': buildFormalGarden(lot); break;
           case 'playground': buildPlayground(lot); break;
           case 'sports': buildSportsCourts(lot); break;
+          case 'beach_boardwalk': buildBeachBoardwalk(lot); break;
           default: buildParkFurniture(lot);
         }
       } else {

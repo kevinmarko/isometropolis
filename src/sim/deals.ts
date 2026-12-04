@@ -126,6 +126,20 @@ export const BUSINESS_DEAL_ORDER: readonly BusinessDealId[] = [
   'waste_to_energy',
 ];
 
+export const WASTE_TO_ENERGY_IMPORT_MULT = 1.12;
+
+export function hasActiveDeal(
+  civ: Pick<Civilization, 'activeDeals'> | null | undefined,
+  dealId: BusinessDealId
+): boolean {
+  if (!civ?.activeDeals) return false;
+  for (let i = 0; i < civ.activeDeals.length; i++) {
+    const deal = civ.activeDeals[i];
+    if (deal.id === dealId && deal.active) return true;
+  }
+  return false;
+}
+
 export function computeActiveDealsEffects(civ: Civilization): {
   goldPerTick: number;
   pollDelta: number;

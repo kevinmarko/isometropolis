@@ -173,8 +173,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'utilities-trash',
-        summary: '🗑️ Trash & Recycling (2)',
-        tools: ['civ_sanitation', 'civ_incinerator'],
+        summary: '🗑️ Trash & Recycling (4)',
+        tools: ['civ_compost', 'civ_sanitation', 'civ_incinerator', 'civ_plasma_waste'],
       },
     ]
   ),
@@ -192,6 +192,11 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       'civ_university',
     ],
     [
+      {
+        id: 'civic-education-campus',
+        summary: '🎓 Education & Campus (5)',
+        tools: ['civ_library', 'civ_campus_dorm', 'civ_science_hall', 'civ_campus_quad', 'civ_campus_field'],
+      },
       {
         id: 'civic-landmarks-wonders',
         summary: '🏛️ Culture, Landmarks & Wonders (25)',
@@ -246,9 +251,10 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'miracles-blessings-flora',
-        summary: '✨ Blessings, Flora & Ore (7)',
+        summary: '✨ Blessings, Flora & Ore (8)',
         tools: [
           'plant_forest',
+          'terra_beach',
           'bless_fertility',
           'spawn_ore',
           'sun_inspire',
@@ -327,6 +333,11 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_wonder: 'wonder',
   civ_wall: 'wall',
   civ_academy: 'academy',
+  civ_library: 'library',
+  civ_campus_dorm: 'campus_dorm',
+  civ_science_hall: 'science_hall',
+  civ_campus_quad: 'campus_quad',
+  civ_campus_field: 'campus_field',
   civ_forge: 'forge',
   civ_culture: 'amphitheater',
   civ_arcane: 'mage_tower',
@@ -388,6 +399,8 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_sewage_plant: 'sewage_plant',
   civ_landfill: 'landfill',
   civ_incinerator: 'incinerator',
+  civ_compost: 'compost_yard',
+  civ_plasma_waste: 'plasma_gasifier',
 };
 
 const MEGA_WONDER_TOOL_MAP: Partial<Record<ToolId, MegaWonderId>> = {
@@ -660,8 +673,10 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_water_treatment: 'water treatment filtration purification plant',
   civ_sewage_outfall: 'sewage sewer drain outfall wastewater pipe',
   civ_sewage_plant: 'sewage treatment wastewater sewer plant',
-  civ_landfill: 'landfill dump garbage trash waste',
-  civ_incinerator: 'incinerator burn garbage trash waste energy',
+  civ_landfill: 'landfill dump garbage trash waste zone sanitary',
+  civ_incinerator: 'incinerator burn garbage trash waste energy reclaim',
+  civ_compost: 'compost yard organic humus soil fertility zero waste',
+  civ_plasma_waste: 'plasma gasifier vitrify clean waste energy slag reclaim',
   civ_power: 'electricity power plant generator energy utility',
   civ_substation: 'transformer relay power grid electricity',
   civ_park: 'trees plaza smog pollution land value',
@@ -672,6 +687,11 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_hospital: 'health clinic doctor plague medic',
   civ_school: 'education elementary lore students',
   civ_academy: 'scholar lore research knowledge',
+  civ_library: 'public library books reading literacy lore education campus study',
+  civ_campus_dorm: 'college dormitory residence hall student housing campus university',
+  civ_science_hall: 'science research lab observatory engineering stem campus university',
+  civ_campus_quad: 'collegiate quad campus green courtyard statue lawn university park',
+  civ_campus_field: 'varsity athletic field stadium sports turf football campus university',
   civ_university: 'college campus research education high-tech',
   civ_wonder: 'ziggurat monument marvel prestige',
   civ_solar_colossus: 'wonder mega-wonder sun monument colossus',
@@ -684,6 +704,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   smooth_slope: 'soften cliff terrace grade road slope',
   carve_river: 'water stream waterfall channel river',
   plant_forest: 'trees woods timber grove nature',
+  terra_beach: 'beach sand coast shore boardwalk resort waterfront',
   bless_fertility: 'soil meadow farm crop lush',
   spawn_ore: 'gold stone mine mineral vein',
   rain_cloud: 'weather water douse fire storm miracle',

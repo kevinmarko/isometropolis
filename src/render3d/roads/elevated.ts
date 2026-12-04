@@ -6,12 +6,26 @@
  * asphalt) along mitred "deck frames", so consecutive tiles share identical edge profiles
  * and join without seams. Loop ramps may bank (inner edge lower) via per-frame `bank`.
  */
-import { CardinalDir8, Tile } from '../../types.ts';
+import { CardinalDir8, type CurveTileGeom, MAP_SIZE, Tile, getElRailCurveGeom } from '../../types.ts';
 import { isMultiTilePrimary } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
-import { RAIL_HEAD_Y, RAIL_WIRE_H, railEdgeFactor } from './railGeom.ts';
-import { emitCatenaryPortal, emitDoubleTrackAlong } from './railTrack.ts';
-import { HIGHWAY_DECK_H, groundHeightAt } from '../coords3d.ts';
+import {
+  RAIL_HEAD_Y,
+  RAIL_WIRE_H,
+  bezierEndCurvatures,
+  railCurveEdgeFactors,
+  railDiagEdgeFactor,
+  railEdgeFactor,
+} from './railGeom.ts';
+import {
+  clampOffset,
+  emitCatenaryPortal,
+  emitClampedBallast,
+  emitDoubleTrackAlong,
+  emitUpQuad,
+  frameCurvatures,
+} from './railTrack.ts';
+import { HIGHWAY_DECK_H, WATER_Y, groundHeightAt, isWaterTile } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
 import { emitConifer } from '../vegetation3d.ts';
 import {
@@ -22,7 +36,18 @@ import {
 } from './splines.ts';
 import { emitSlopedCurb } from './surfaceRoads.ts';
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
-import { ARM_STEPS, elRailBranchY, elRailRunY, elRailTileProfile, type ElRailTileProfile } from './elRailProfile.ts';
+import {
+  ARM_STEPS,
+  DIAG_STEPS,
+  elRailArms,
+  elRailBranchY,
+  elRailDiagMask,
+  elRailNodeY,
+  elRailRunY,
+  elRailSeamYAtWorld,
+  elRailTileProfile,
+  type ElRailTileProfile,
+} from './elRailProfile.ts';
 
 /** Highway deck surface colour; shared by tunnel approach roads so the tones match. */
 export const HIGHWAY_DECK_ASPHALT = rgb('#55524e');
@@ -1044,6 +1069,674 @@ function elRailDeckProfile(left: boolean, right: boolean): { prof: Prof[]; cols:
   return { prof, cols };
 }
 
+type ViaductUnderHazard = 'road' | 'rail' | 'canal' | 'water' | null;
+
+function elRailPointHazard(tiles: Tile[][], wx: number, wz: number): ViaductUnderHazard {
+  const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(wx)));
+  const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(wz)));
+  const ut = tiles[ty]?.[tx];
+  if (!ut) return 'water';
+  if (ut.structure === 'canal' || Boolean(ut.underCanal) || ut.structure === 'quay' || ut.structure === 'aqueduct') {
+    return 'canal';
+  }
+  const fam = elRailUnderFamily(ut);
+  if (fam === 'road') return 'road';
+  if (fam === 'rail') return 'rail';
+  if (isWaterTile(ut)) return 'water';
+  return null;
+}
+
+/** Checks whether a viaduct pier footprint centred at `(wx, wz)` with lateral normal `(nx, nz)` encroaches on any street/rail/canal/water. */
+function pierFootprintHazard(tiles: Tile[][], wx: number, wz: number, nx: number, nz: number, halfW: number): ViaductUnderHazard {
+  const c = elRailPointHazard(tiles, wx, wz);
+  if (c && c !== 'water') return c;
+  const l = elRailPointHazard(tiles, wx - nx * halfW, wz - nz * halfW);
+  if (l && l !== 'water') return l;
+  const r = elRailPointHazard(tiles, wx + nx * halfW, wz + nz * halfW);
+  if (r && r !== 'water') return r;
+  return c ?? l ?? r;
+}
+
+function hasElRailSeamContinuation(
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  wx: number,
+  wz: number,
+  outDx: number,
+  outDz: number
+): boolean {
+  const lx = wx - tx;
+  const lz = wz - ty;
+  const cands: Array<[number, number]> = [];
+  if (lx <= 0.14) cands.push([-1, 0]);
+  if (lx >= 0.86) cands.push([1, 0]);
+  if (lz <= 0.14) cands.push([0, -1]);
+  if (lz >= 0.86) cands.push([0, 1]);
+  if (lx <= 0.18 && lz <= 0.18) cands.push([-1, -1]);
+  if (lx >= 0.82 && lz <= 0.18) cands.push([1, -1]);
+  if (lx >= 0.82 && lz >= 0.82) cands.push([1, 1]);
+  if (lx <= 0.18 && lz >= 0.82) cands.push([-1, 1]);
+  if (cands.length === 0) {
+    const sx = Math.round(outDx);
+    const sz = Math.round(outDz);
+    if (sx !== 0 || sz !== 0) cands.push([sx, sz]);
+  }
+  for (const [dx, dy] of cands) {
+    if (isElRailNeighbor(tiles[ty + dy]?.[tx + dx])) return true;
+  }
+  return false;
+}
+
+/** Curvature-clamped stone-cornice & brick-parapet viaduct deck extrusion (never bow-ties on tight Bezier bends). */
+function emitClampedElRailDeck(
+  gSolid: GeoBatch,
+  gGround: GeoBatch,
+  F: DeckFrame[],
+  endCurv: [number, number] | undefined,
+  leftParapet: boolean,
+  rightParapet: boolean,
+  capStart: boolean,
+  capEnd: boolean
+): void {
+  if (F.length < 2) return;
+  const { kPos, kNeg } = frameCurvatures(F, endCurv);
+  const n = F.length;
+  const oROut = new Array<number>(n);
+  const oRIn = new Array<number>(n);
+  const oLOut = new Array<number>(n);
+  const oLIn = new Array<number>(n);
+  for (let i = 0; i < n; i++) {
+    const kp = kPos[i];
+    const kn = kNeg[i];
+    const ro = Math.max(0.08, clampOffset(EL_HW_DECK, kp, kn, 0.78));
+    const ri = Math.max(0.04, Math.min(ro - 0.032, clampOffset(EL_HW_DECK - EL_PAR_T, kp, kn, 0.78)));
+    const lo = Math.min(-0.08, clampOffset(-EL_HW_DECK, kp, kn, 0.78));
+    const li = Math.min(-0.04, Math.max(lo + 0.032, clampOffset(-(EL_HW_DECK - EL_PAR_T), kp, kn, 0.78)));
+    oROut[i] = ro;
+    oRIn[i] = ri;
+    oLOut[i] = lo;
+    oLIn[i] = li;
+  }
+
+  for (let i = 0; i < n - 1; i++) {
+    const f0 = F[i];
+    const f1 = F[i + 1];
+    // Soffit & outer stone cornice fascia
+    gSolid.quad(fp(f0, oLOut[i], -EL_D), fp(f1, oLOut[i + 1], -EL_D), fp(f1, oROut[i + 1], -EL_D), fp(f0, oROut[i], -EL_D), C.stoneMid);
+    gSolid.quad(fp(f0, oROut[i], -EL_D), fp(f1, oROut[i + 1], -EL_D), fp(f1, oROut[i + 1], 0), fp(f0, oROut[i], 0), C.stoneLight);
+    if (rightParapet) {
+      gSolid.quad(fp(f0, oROut[i], 0), fp(f1, oROut[i + 1], 0), fp(f1, oROut[i + 1], EL_PAR_H), fp(f0, oROut[i], EL_PAR_H), C.brick);
+      emitUpQuad(gSolid, fp(f0, oROut[i], EL_PAR_H), fp(f1, oROut[i + 1], EL_PAR_H), fp(f1, oRIn[i + 1], EL_PAR_H), fp(f0, oRIn[i], EL_PAR_H), C.stoneLight);
+      gSolid.quad(fp(f0, oRIn[i], EL_PAR_H), fp(f1, oRIn[i + 1], EL_PAR_H), fp(f1, oRIn[i + 1], 0), fp(f0, oRIn[i], 0), C.brickDark);
+    }
+    const rDeck0 = rightParapet ? oRIn[i] : oROut[i];
+    const rDeck1 = rightParapet ? oRIn[i + 1] : oROut[i + 1];
+    const lDeck0 = leftParapet ? oLIn[i] : oLOut[i];
+    const lDeck1 = leftParapet ? oLIn[i + 1] : oLOut[i + 1];
+    emitUpQuad(gGround, fp(f0, rDeck0, 0), fp(f1, rDeck1, 0), fp(f1, lDeck1, 0), fp(f0, lDeck0, 0), C.ballast);
+    if (leftParapet) {
+      gSolid.quad(fp(f0, oLIn[i], 0), fp(f1, oLIn[i + 1], 0), fp(f1, oLIn[i + 1], EL_PAR_H), fp(f0, oLIn[i], EL_PAR_H), C.brickDark);
+      emitUpQuad(gSolid, fp(f0, oLIn[i], EL_PAR_H), fp(f1, oLIn[i + 1], EL_PAR_H), fp(f1, oLOut[i + 1], EL_PAR_H), fp(f0, oLOut[i], EL_PAR_H), C.stoneLight);
+      gSolid.quad(fp(f0, oLOut[i], EL_PAR_H), fp(f1, oLOut[i + 1], EL_PAR_H), fp(f1, oLOut[i + 1], 0), fp(f0, oLOut[i], 0), C.brick);
+    }
+    gSolid.quad(fp(f0, oLOut[i], 0), fp(f1, oLOut[i + 1], 0), fp(f1, oLOut[i + 1], -EL_D), fp(f0, oLOut[i], -EL_D), C.stoneLight);
+  }
+
+  for (const atEnd of [false, true]) {
+    if (atEnd ? !capEnd : !capStart) continue;
+    const idx = atEnd ? n - 1 : 0;
+    const ro = oROut[idx];
+    const ri = oRIn[idx];
+    const lo = oLOut[idx];
+    const li = oLIn[idx];
+    emitProfileCap(gSolid, F, [[lo, -EL_D], [ro, -EL_D], [ro, 0], [lo, 0]], atEnd, C.stoneMid);
+    if (rightParapet) {
+      emitProfileCap(gSolid, F, [[ri, 0], [ro, 0], [ro, EL_PAR_H], [ri, EL_PAR_H]], atEnd, C.brick);
+    }
+    if (leftParapet) {
+      emitProfileCap(gSolid, F, [[lo, 0], [li, 0], [li, EL_PAR_H], [lo, EL_PAR_H]], atEnd, C.brick);
+    }
+  }
+}
+
+interface DiagArmEndpoint {
+  pt: [number, number];
+  tan: [number, number];
+  factor: number;
+}
+
+function emitCurvedOrDiagElRailViaductTile(
+  ctx: ChunkBuildContext,
+  tx: number,
+  ty: number,
+  cg: CurveTileGeom | undefined,
+  diagMask: number
+): void {
+  const { tiles, mesh } = ctx;
+  const gGround = ctx.batches.ground;
+  const gSolid = ctx.batches.solid;
+  const gMetal = ctx.batches.metal;
+
+  const node = elRailNodeY(mesh, tiles, tx, ty);
+  const orthoArms = elRailArms(tiles, tx, ty);
+
+  let inPt: [number, number];
+  let ctrlPt: [number, number];
+  let outPt: [number, number];
+  let startTan: [number, number];
+  let endTan: [number, number];
+  let endCurv: [number, number] | undefined;
+  let fStart = 1;
+  let fEnd = 1;
+  let extraArms: DiagArmEndpoint[] = [];
+
+  if (cg) {
+    inPt = [cg.inPt[0], cg.inPt[1]];
+    ctrlPt = [cg.ctrlPt[0], cg.ctrlPt[1]];
+    outPt = [cg.outPt[0], cg.outPt[1]];
+    startTan = [cg.tIn[0], cg.tIn[1]];
+    endTan = [cg.tOut[0], cg.tOut[1]];
+
+    // Extend start/end interior endpoints cleanly to an abutting viaduct/ramp/station edge if one joins inline
+    if (Math.hypot(inPt[0] - 0.5, inPt[1] - 0.5) < 0.14) {
+      for (let k = 0; k < 4; k++) {
+        const [ax, az] = ARM_STEPS[k];
+        if (-startTan[0] * ax + -startTan[1] * az > 0.35 && (orthoArms[k] || isElRailNeighbor(tiles[ty + az]?.[tx + ax]))) {
+          inPt = [0.5 + ax * 0.5, 0.5 + az * 0.5];
+          ctrlPt = [0.5, 0.5];
+          startTan = [-ax, -az];
+          break;
+        }
+      }
+    }
+    if (Math.hypot(outPt[0] - 0.5, outPt[1] - 0.5) < 0.14) {
+      for (let k = 0; k < 4; k++) {
+        const [ax, az] = ARM_STEPS[k];
+        if (endTan[0] * ax + endTan[1] * az > 0.35 && (orthoArms[k] || isElRailNeighbor(tiles[ty + az]?.[tx + ax]))) {
+          outPt = [0.5 + ax * 0.5, 0.5 + az * 0.5];
+          ctrlPt = [0.5, 0.5];
+          endTan = [ax, az];
+          break;
+        }
+      }
+    }
+
+    const effectiveCg: CurveTileGeom = {
+      ...cg,
+      inPt,
+      ctrlPt,
+      outPt,
+      tIn: startTan,
+      tOut: endTan,
+    };
+    endCurv = bezierEndCurvatures(effectiveCg);
+    [fStart, fEnd] = railCurveEdgeFactors(tiles, tx, ty, effectiveCg);
+
+    // Collect any orthogonal T-junction viaduct arms not already served by inPt / outPt
+    for (let k = 0; k < 4; k++) {
+      if (!orthoArms[k]) continue;
+      const ep: [number, number] = [0.5 + ARM_STEPS[k][0] * 0.5, 0.5 + ARM_STEPS[k][1] * 0.5];
+      if (Math.hypot(ep[0] - inPt[0], ep[1] - inPt[1]) < 0.25 || Math.hypot(ep[0] - outPt[0], ep[1] - outPt[1]) < 0.25) {
+        continue;
+      }
+      extraArms.push({
+        pt: ep,
+        tan: [ARM_STEPS[k][0], ARM_STEPS[k][1]],
+        factor: railEdgeFactor(tiles, tx, ty, k as 0 | 1 | 2 | 3),
+      });
+    }
+  } else {
+    // Pure 45-degree diagonal viaduct (or diagonal-to-orthogonal junction) without curveGeom
+    const active: DiagArmEndpoint[] = [];
+    for (const { dx, dy, bit } of DIAG_STEPS) {
+      if ((diagMask & bit) === 0) continue;
+      const inv = Math.SQRT1_2;
+      active.push({
+        pt: [dx > 0 ? 1 : 0, dy > 0 ? 1 : 0],
+        tan: [dx * inv, dy * inv],
+        factor: railDiagEdgeFactor(tiles, tx, ty, dx, dy),
+      });
+    }
+    for (let k = 0; k < 4; k++) {
+      if (!orthoArms[k]) continue;
+      active.push({
+        pt: [0.5 + ARM_STEPS[k][0] * 0.5, 0.5 + ARM_STEPS[k][1] * 0.5],
+        tan: [ARM_STEPS[k][0], ARM_STEPS[k][1]],
+        factor: railEdgeFactor(tiles, tx, ty, k as 0 | 1 | 2 | 3),
+      });
+    }
+    if (active.length === 0) {
+      const inv = Math.SQRT1_2;
+      inPt = [0, 0];
+      ctrlPt = [0.5, 0.5];
+      outPt = [1, 1];
+      startTan = [inv, inv];
+      endTan = [inv, inv];
+    } else if (active.length === 1) {
+      const a0 = active[0];
+      inPt = [0.5, 0.5];
+      outPt = a0.pt;
+      ctrlPt = [(0.5 + outPt[0]) * 0.5, (0.5 + outPt[1]) * 0.5];
+      startTan = a0.tan;
+      endTan = a0.tan;
+      fStart = 1;
+      fEnd = a0.factor;
+    } else {
+      // Pick the most collinear opposing pair as the primary through deck
+      let bestI = 0;
+      let bestJ = 1;
+      let bestDot = Infinity;
+      for (let i = 0; i < active.length; i++) {
+        for (let j = i + 1; j < active.length; j++) {
+          const d = active[i].tan[0] * active[j].tan[0] + active[i].tan[1] * active[j].tan[1];
+          if (d < bestDot) {
+            bestDot = d;
+            bestI = i;
+            bestJ = j;
+          }
+        }
+      }
+      const aS = active[bestI];
+      const aE = active[bestJ];
+      inPt = aS.pt;
+      ctrlPt = [0.5, 0.5];
+      outPt = aE.pt;
+      startTan = [-aS.tan[0], -aS.tan[1]];
+      endTan = aE.tan;
+      fStart = aS.factor;
+      fEnd = aE.factor;
+      const synthCg: CurveTileGeom = {
+        inPt,
+        ctrlPt,
+        outPt,
+        tIn: startTan,
+        tOut: endTan,
+        tangent: endTan,
+        curvature: 0,
+        t0: 0,
+        t1: 1,
+      };
+      endCurv = bezierEndCurvatures(synthCg);
+      extraArms = active.filter((_, idx) => idx !== bestI && idx !== bestJ);
+    }
+  }
+
+  const p0x = tx + inPt[0];
+  const p0z = ty + inPt[1];
+  const p1x = tx + ctrlPt[0];
+  const p1z = ty + ctrlPt[1];
+  const p2x = tx + outPt[0];
+  const p2z = ty + outPt[1];
+
+  const y0 = elRailSeamYAtWorld(mesh, tiles, tx, ty, node, p0x, p0z);
+  const y2 = elRailSeamYAtWorld(mesh, tiles, tx, ty, node, p2x, p2z);
+
+  const tanDot = startTan[0] * endTan[0] + startTan[1] * endTan[1];
+  const maxEndK = endCurv ? Math.max(Math.abs(cg?.curvature ?? 0), Math.abs(endCurv[0]), Math.abs(endCurv[1])) : 0;
+  const steps = tanDot < 0.2 ? 24 : maxEndK > 2.0 ? 16 : 10;
+
+  const path: ElRailPath = (a) => {
+    const u = Math.max(0, Math.min(1, a));
+    const mu = 1 - u;
+    const x = mu * mu * p0x + 2 * mu * u * p1x + u * u * p2x;
+    const z = mu * mu * p0z + 2 * mu * u * p1z + u * u * p2z;
+    let dx: number;
+    let dz: number;
+    if (u <= 1e-5) {
+      dx = startTan[0];
+      dz = startTan[1];
+    } else if (u >= 1 - 1e-5) {
+      dx = endTan[0];
+      dz = endTan[1];
+    } else {
+      dx = 2 * mu * (p1x - p0x) + 2 * u * (p2x - p1x);
+      dz = 2 * mu * (p1z - p0z) + 2 * u * (p2z - p1z);
+      const dl = Math.hypot(dx, dz);
+      if (dl > 1e-6) {
+        dx /= dl;
+        dz /= dl;
+      } else {
+        dx = endTan[0];
+        dz = endTan[1];
+      }
+    }
+    const y = mu * mu * y0 + 2 * mu * u * node + u * u * y2;
+    return { x, z, dx, dz, y };
+  };
+
+  const pts: V3[] = [];
+  let arcLen = 0;
+  for (let i = 0; i <= steps; i++) {
+    const q = path(i / steps);
+    if (i > 0) {
+      const prev = pts[i - 1];
+      arcLen += Math.hypot(q.x - prev[0], q.z - prev[2]);
+    }
+    pts.push([q.x, q.y, q.z]);
+  }
+
+  const F = buildDeckFrames(pts, 0, 0.12, startTan, endTan);
+  if (F.length < 2) return;
+
+  const hasPrev = hasElRailSeamContinuation(tiles, tx, ty, p0x, p0z, -startTan[0], -startTan[1]);
+  const hasNext = hasElRailSeamContinuation(tiles, tx, ty, p2x, p2z, endTan[0], endTan[1]);
+  const midQ = path(0.5);
+  const openSide = (side: number): boolean =>
+    extraArms.some((arm) => (-midQ.dz * arm.tan[0] + midQ.dx * arm.tan[1]) * side > 0.25);
+
+  // 1. Curvature-clamped stone-cornice & brick-parapet viaduct deck
+  emitClampedElRailDeck(gSolid, gGround, F, endCurv, !openSide(-1), !openSide(1), !hasPrev, !hasNext);
+
+  // 2. Raised gravel ballast bed + twin standard-gauge tracks + sleepers + overhead catenary wires
+  emitClampedBallast(gSolid, F, endCurv, {
+    outerHalf: 0.335,
+    innerHalf: 0.3,
+    yTop: 0.03,
+    yBot: 0,
+    sideCol: C.ballast,
+    topCol: C.ballastTop,
+  });
+  const trackPts = pts.map(([x, y, z]): V3 => [x, y + 0.004, z]);
+  emitDoubleTrackAlong(
+    ctx,
+    trackPts,
+    (u) => (u < 0.5 ? fStart + (1 - fStart) * (u / 0.5) : 1 + (fEnd - 1) * ((u - 0.5) / 0.5)),
+    true,
+    false,
+    undefined,
+    startTan,
+    endTan,
+    cg?.s0 ?? 0,
+    endCurv
+  );
+
+  // Side branches if an orthogonal/diagonal viaduct joins this curved viaduct
+  for (const arm of extraArms) {
+    const ax = tx + arm.pt[0];
+    const az = ty + arm.pt[1];
+    const ay = elRailSeamYAtWorld(mesh, tiles, tx, ty, node, ax, az);
+    const branchPts: V3[] = [
+      [midQ.x, midQ.y, midQ.z],
+      [(midQ.x + ax) * 0.5, (midQ.y + ay) * 0.5, (midQ.z + az) * 0.5],
+      [ax, ay, az],
+    ];
+    const mouthPts: V3[] = [
+      [midQ.x + arm.tan[0] * EL_HW_DECK * 0.75, midQ.y + (ay - midQ.y) * 0.35, midQ.z + arm.tan[1] * EL_HW_DECK * 0.75],
+      [ax, ay, az],
+    ];
+    const mF = buildDeckFrames(mouthPts, 0, 0.12, arm.tan, arm.tan);
+    if (mF.length >= 2) {
+      emitClampedElRailDeck(gSolid, gGround, mF, undefined, true, true, false, false);
+    }
+    const bF = buildDeckFrames(branchPts, 0, 0.12, arm.tan, arm.tan);
+    if (bF.length >= 2) {
+      emitClampedBallast(gSolid, bF, undefined, {
+        outerHalf: 0.335,
+        innerHalf: 0.3,
+        yTop: 0.028,
+        yBot: -0.002,
+        sideCol: C.ballast,
+        topCol: C.ballastTop,
+      });
+    }
+    emitDoubleTrackAlong(
+      ctx,
+      branchPts.map(([x, y, z]): V3 => [x, y + 0.002, z]),
+      (u) => 1 + (arm.factor - 1) * u,
+      true,
+      false,
+      undefined,
+      arm.tan,
+      arm.tan
+    );
+  }
+
+  const seqParity = (cg?.seq ?? (tx + ty)) & 1;
+  if (extraArms.length === 0 && seqParity === 1 && arcLen >= 0.28) {
+    emitCatenaryPortal(
+      gMetal,
+      [midQ.x, midQ.y, midQ.z],
+      midQ.dx,
+      midQ.dz,
+      EL_HW_DECK - EL_PAR_T * 0.5,
+      midQ.y + EL_PAR_H,
+      midQ.y + 0.004 + RAIL_HEAD_Y + RAIL_WIRE_H
+    );
+  }
+
+  // 3. Arched masonry/concrete support piers & spans underneath the curve centerline
+  const { kPos: wallKPos, kNeg: wallKNeg } = frameCurvatures(F, endCurv);
+  const kAt = (a: number): { kp: number; kn: number } => {
+    const idx = Math.max(0, Math.min(F.length - 1, Math.round(a * (F.length - 1))));
+    return { kp: wallKPos[idx], kn: wallKNeg[idx] };
+  };
+  const W = (a: number, o: number, y: number): V3 => {
+    const q = path(a);
+    const { kp, kn } = kAt(a);
+    const co = clampOffset(o, kp, kn, 0.76);
+    return [q.x - q.dz * co, y, q.z + q.dx * co];
+  };
+  const Wraw = (a: number, o: number, y: number): V3 => {
+    const q = path(a);
+    return [q.x - q.dz * o, y, q.z + q.dx * o];
+  };
+  const deckBot = (a: number): number => path(a).y - EL_D;
+  const gyAt = (a: number): number => {
+    const q = path(a);
+    return groundHeightAt(mesh, tiles, q.x, q.z) - 0.04;
+  };
+  const normal = (a: number, s: number): V3 => {
+    const q = path(a);
+    return [-q.dz * s, 0, q.dx * s];
+  };
+  const along = (a: number, s: number): V3 => {
+    const q = path(a);
+    return [q.dx * s, 0, q.dz * s];
+  };
+
+  if (arcLen >= 0.16) {
+    const hwW = EL_HW_WALL;
+    let spanHazard: ViaductUnderHazard = elRailPointHazard(tiles, tx + 0.5, ty + 0.5);
+    for (const sa of [0.15, 0.5, 0.85]) {
+      const q = path(sa);
+      const hz = pierFootprintHazard(tiles, q.x, q.z, -q.dz, q.dx, hwW);
+      if (hz && hz !== 'water') {
+        spanHazard = hz;
+        break;
+      }
+      if (hz === 'water' && !spanHazard) spanHazard = 'water';
+    }
+
+    if (spanHazard === null) {
+      // Open land: curved brick-and-stone railway arcade scaled to sub-Bezier arc length
+      const n = arcLen >= 1.15 ? 3 : arcLen >= 0.62 ? 2 : 1;
+      const pt = n === 3 ? 0.08 : n === 2 ? 0.1 : 0.14;
+      const halfSpan = (1 / n - pt) * 0.5;
+      const lowBot = Math.min(deckBot(0), deckBot(0.5), deckBot(1));
+      const midGround = groundHeightAt(mesh, tiles, midQ.x, midQ.z);
+      const crownGap = 0.045;
+      const rise = Math.max(0.055, Math.min(halfSpan * arcLen, lowBot - crownGap - (midGround + 0.18)));
+      const springY = Math.min(lowBot - crownGap - 0.04, lowBot - crownGap - rise);
+      const segs = n === 3 ? 6 : 8;
+      const ringW = n === 3 ? 0.026 : 0.036;
+
+      for (let k = 0; k <= n; k++) {
+        const a0 = Math.max(0, k / n - pt / 2);
+        const a1 = Math.min(1, k / n + pt / 2);
+        if (a1 - a0 < 1e-4) continue;
+        const midA = (a0 + a1) * 0.5;
+        const qm = path(midA);
+        if (pierFootprintHazard(tiles, qm.x, qm.z, -qm.dz, qm.dx, hwW) !== null) continue;
+        const g0 = gyAt(a0);
+        const g1 = gyAt(a1);
+        const top0 = Math.max(g0 + 0.02, deckBot(a0));
+        const top1 = Math.max(g1 + 0.02, deckBot(a1));
+        for (const s of [-1, 1]) {
+          const o = s * hwW;
+          orientedQuad(gSolid, W(a0, o, g0), W(a1, o, g1), W(a1, o, top1), W(a0, o, top0), C.brick, normal(midA, s));
+        }
+        const impLen = Math.max(0.03, (a1 - a0 + 0.02) * arcLen);
+        const ic = W(midA, 0, Math.max(Math.min(g0, g1) + 0.04, springY - 0.018));
+        gSolid.box(ic[0], ic[1], ic[2], impLen, 0.026, hwW * 2 + 0.02, C.stoneLight, {
+          rotY: Math.atan2(qm.dz, qm.dx),
+          noBottom: true,
+        });
+      }
+
+      for (const [a, has, sg] of [
+        [0, hasPrev, -1],
+        [1, hasNext, 1],
+      ] as const) {
+        if (has) continue;
+        const gy = gyAt(a);
+        const top = Math.max(gy + 0.02, deckBot(a));
+        orientedQuad(gSolid, W(a, -hwW, gy), W(a, hwW, gy), W(a, hwW, top), W(a, -hwW, top), C.brickDark, along(a, sg));
+      }
+
+      for (let k = 0; k < n; k++) {
+        const ac = (k + 0.5) / n;
+        const aL = ac - halfSpan;
+        const aR = ac + halfSpan;
+        const arch: Array<[number, number]> = [];
+        const ring: Array<[number, number]> = [];
+        for (let j = 0; j <= segs; j++) {
+          const th = Math.PI - (j / segs) * Math.PI;
+          arch.push([ac + Math.cos(th) * halfSpan, springY + Math.sin(th) * rise]);
+          ring.push([ac + Math.cos(th) * (halfSpan + ringW), springY + Math.sin(th) * (rise + ringW)]);
+        }
+        const qL = path(aL);
+        if (pierFootprintHazard(tiles, qL.x, qL.z, -qL.dz, qL.dx, hwW) === null && springY > gyAt(aL) + 0.02) {
+          const gL = gyAt(aL);
+          orientedQuad(gSolid, W(aL, -hwW, gL), W(aL, hwW, gL), W(aL, hwW, springY), W(aL, -hwW, springY), C.brickDark, along(aL, 1));
+        }
+        const qR = path(aR);
+        if (pierFootprintHazard(tiles, qR.x, qR.z, -qR.dz, qR.dx, hwW) === null && springY > gyAt(aR) + 0.02) {
+          const gR = gyAt(aR);
+          orientedQuad(gSolid, W(aR, -hwW, gR), W(aR, hwW, gR), W(aR, hwW, springY), W(aR, -hwW, springY), C.brickDark, along(aR, -1));
+        }
+        for (let j = 0; j < segs; j++) {
+          const [a0, y0a] = arch[j];
+          const [a1, y1a] = arch[j + 1];
+          const midA = (a0 + a1) * 0.5;
+          const midY = (y0a + y1a) * 0.5;
+          const dir = path(midA);
+          const b0 = Math.max(y0a + 0.008, deckBot(a0));
+          const b1 = Math.max(y1a + 0.008, deckBot(a1));
+          const hint: V3 = [dir.dx * (ac - midA), springY - midY - 0.05, dir.dz * (ac - midA)];
+          orientedQuad(gSolid, W(a0, -hwW, y0a), W(a1, -hwW, y1a), W(a1, hwW, y1a), W(a0, hwW, y0a), C.archSoffit, hint);
+          for (const s of [-1, 1]) {
+            const o = s * hwW;
+            const nh = normal(midA, s);
+            orientedQuad(gSolid, W(a0, o, y0a), W(a1, o, y1a), W(a1, o, b1), W(a0, o, b0), C.brick, nh);
+            const [r0a, r0y] = ring[j];
+            const [r1a, r1y] = ring[j + 1];
+            const cr0a = Math.max(0, Math.min(1, r0a));
+            const cr1a = Math.max(0, Math.min(1, r1a));
+            const oo = s * (hwW + 0.006);
+            orientedQuad(
+              gSolid,
+              W(a0, oo, y0a),
+              W(a1, oo, y1a),
+              W(cr1a, oo, Math.min(b1, r1y)),
+              W(cr0a, oo, Math.min(b0, r0y)),
+              C.brickRing,
+              nh
+            );
+          }
+        }
+      }
+    } else {
+      // Crossing over road, ground rail, canal, or open water: wide clear-span segmental arch fascia + hazard-free supports
+      const lowBot = Math.min(deckBot(0), deckBot(0.5), deckBot(1));
+      const archRise = 0.085;
+      const crownGap = 0.04;
+      const springY = lowBot - crownGap - archRise;
+      const segs = 8;
+      for (let j = 0; j < segs; j++) {
+        const a0 = j / segs;
+        const a1 = (j + 1) / segs;
+        const th0 = Math.PI - a0 * Math.PI;
+        const th1 = Math.PI - a1 * Math.PI;
+        const y0a = springY + Math.sin(th0) * archRise;
+        const y1a = springY + Math.sin(th1) * archRise;
+        const b0 = Math.max(y0a + 0.01, deckBot(a0));
+        const b1 = Math.max(y1a + 0.01, deckBot(a1));
+        const midA = (a0 + a1) * 0.5;
+        orientedQuad(gSolid, W(a0, -hwW, y0a), W(a1, -hwW, y1a), W(a1, hwW, y1a), W(a0, hwW, y0a), C.archSoffit, [0, -1, 0]);
+        for (const s of [-1, 1]) {
+          const o = s * hwW;
+          const nh = normal(midA, s);
+          orientedQuad(gSolid, W(a0, o, y0a), W(a1, o, y1a), W(a1, o, b1), W(a0, o, b0), C.brick, nh);
+          const oo = s * (hwW + 0.006);
+          orientedQuad(
+            gSolid,
+            W(a0, oo, y0a),
+            W(a1, oo, y1a),
+            W(a1, oo, Math.min(b1, y1a + 0.032)),
+            W(a0, oo, Math.min(b0, y0a + 0.032)),
+            C.brickRing,
+            nh
+          );
+        }
+      }
+
+      if (spanHazard === 'water') {
+        // Wide navigable water span: place a cutwater masonry pier only on alternate corridor tiles
+        if (seqParity === 0 && arcLen >= 0.35 && elRailPointHazard(tiles, midQ.x, midQ.z) === 'water') {
+          const baseW = WATER_Y - 0.14;
+          const topP = Math.max(WATER_Y + 0.05, springY + 0.01);
+          const rotY = Math.atan2(midQ.dz, midQ.dx);
+          gSolid.box(midQ.x, baseW, midQ.z, 0.19, WATER_Y + 0.09 - baseW, hwW * 2 + 0.08, C.stoneMid, { rotY, noBottom: true });
+          gSolid.box(midQ.x, WATER_Y + 0.06, midQ.z, 0.14, Math.max(0.04, topP - (WATER_Y + 0.06)), hwW * 2, C.brick, {
+            rotY,
+            noBottom: true,
+          });
+          gSolid.box(midQ.x, topP - 0.024, midQ.z, 0.17, 0.028, hwW * 2 + 0.04, C.stoneLight, { rotY, noBottom: true });
+        }
+      } else {
+        // Road / rail / canal underneath: test candidate stations near ends; never drop piers inside carriageways or channels
+        for (const a of arcLen >= 0.65 ? [0.06, 0.94] : [0.5]) {
+          const q = path(a);
+          const rotY = Math.atan2(q.dz, q.dx);
+          const topB = deckBot(a);
+          if (pierFootprintHazard(tiles, q.x, q.z, -q.dz, q.dx, hwW) === null) {
+            const gy = groundHeightAt(mesh, tiles, q.x, q.z) - 0.04;
+            if (topB - gy > 0.06) {
+              gSolid.box(q.x, gy, q.z, 0.12, topB - gy, hwW * 2, C.brick, { rotY, noBottom: true });
+              gSolid.box(q.x, Math.max(gy + 0.04, springY - 0.02), q.z, 0.15, 0.026, hwW * 2 + 0.03, C.stoneLight, {
+                rotY,
+                noBottom: true,
+              });
+            }
+            continue;
+          }
+          // Try straddle portal bent with columns outside the underlying carriageway
+          const straddleOff = EL_COLUMN_OFFSET + 0.06;
+          const footL = Wraw(a, -straddleOff, 0);
+          const footR = Wraw(a, straddleOff, 0);
+          if (elRailPointHazard(tiles, footL[0], footL[2]) === null && elRailPointHazard(tiles, footR[0], footR[2]) === null) {
+            for (const foot of [footL, footR]) {
+              const gy = groundHeightAt(mesh, tiles, foot[0], foot[2]) - 0.04;
+              if (topB - gy > 0.06) {
+                gSolid.box(foot[0], gy, foot[2], 0.08, topB - gy, 0.08, C.brick, { rotY, noBottom: true });
+              }
+            }
+            gSolid.box(q.x, topB - 0.055, q.z, 0.085, 0.055, straddleOff * 2 + 0.09, C.stoneMid, { rotY });
+          }
+        }
+      }
+    }
+  }
+
+  if (extraArms.length === 0 && seqParity === 0 && arcLen >= 0.25) {
+    const side = ((cg?.seq ?? (tx + ty)) & 3) === 0 ? EL_HW_DECK - EL_PAR_T * 0.5 : -(EL_HW_DECK - EL_PAR_T * 0.5);
+    const lp = W(0.5, side, midQ.y + EL_PAR_H);
+    ctx.batches.metal.cylinder(lp[0], lp[1], lp[2], 0.011, 0.17, C.pole, 5);
+    ctx.batches.emissive.box(lp[0], lp[1] + 0.17, lp[2], 0.036, 0.036, 0.036, C.warmLamp, { e: 1.0 });
+  }
+}
+
 /**
  * Brick arcade railway viaduct (ref4): three round arches per tile on slender brick piers
  * (one wide segmental arch where a street passes beneath), a stone cornice, brick parapets,
@@ -1052,6 +1745,12 @@ function elRailDeckProfile(left: boolean, right: boolean): { prof: Prof[]; cols:
  */
 export function emitElRailViaductTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
   const { tiles, mesh } = ctx;
+  const cg = getElRailCurveGeom(t);
+  const diagMask = elRailDiagMask(tiles, tx, ty);
+  if (cg || diagMask !== 0) {
+    emitCurvedOrDiagElRailViaductTile(ctx, tx, ty, cg, diagMask);
+    return;
+  }
   const gGround = ctx.batches.ground;
   const gSolid = ctx.batches.solid;
   const gMetal = ctx.batches.metal;

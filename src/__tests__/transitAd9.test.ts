@@ -282,6 +282,10 @@ describe('AD9 tramway and station platform', () => {
         t.structure = elevated ? 'none' : 'rail_track';
         t.elevatedDeck = elevated ? { kind: 'el_rail', roadDir: 2 } : undefined;
       }
+      // The viaduct must reach an in-line mouth of the station: a parallel deck along its flank no longer raises it.
+      for (const dx of [-1, 1]) {
+        world.tiles[OY][OX + dx].elevatedDeck = elevated ? { kind: 'el_rail', roadDir: 2 } : undefined;
+      }
       world.tiles[OY][OX].structure = 'train_station';
       const b = buildBuildingsProbe(world, mesh);
       // World heights include the tile base: measure from the lot's lowest solid vertex (its paving).

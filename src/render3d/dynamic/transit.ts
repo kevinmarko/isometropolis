@@ -534,7 +534,7 @@ function splineFieldKey(v: unknown): string {
  * land: the build only tests for those (isWaterTile, the el-rail ramp test), and land terrain changes all the time
  * (grass regrowing into forest under a viaduct, scorched land recovering).
  */
-function splineTileKey(t: Tile | undefined): string {
+export function splineTileKey(t: Tile | undefined): string {
   if (!t) return '';
   let key = '';
   for (let i = 0; i < SPLINE_TILE_FIELDS.length; i++) {
@@ -846,11 +846,11 @@ export class TransitManager {
         // AD9: routed, contiguous path only (no straight lines through buildings), endpoint buildings trimmed
         const route = planLineRoute(line, tiles);
         if (!route) continue;
+        const under = railUnderDeckTiles(line.mode, tiles, route.pts);
         const expandedPts: Array<[number, number]> = [];
-        expandCurveTilePoints(tiles, route.pts, expandedPts, 4, isRailMode(line.mode));
+        expandCurveTilePoints(tiles, route.pts, expandedPts, 4, isRailMode(line.mode), under);
         pts = expandedPts;
         stopTiles = route.stopIdx.map((k) => route.pts[k]);
-        const under = railUnderDeckTiles(line.mode, tiles, route.pts);
         if (under) this.lineUnderDeck.set(line.id, under);
       }
       if (pts.length < 2) continue;

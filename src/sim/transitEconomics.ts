@@ -1,3 +1,11 @@
+import {
+  distSqToFootprint,
+  getMultiTileSize,
+  hasSubwayStation,
+  isMultiTilePrimary,
+  lotCapacityMult,
+  lotRadiusMult,
+} from './constants.ts';
 import { getNightModifiers } from './seasons.ts';
 import { isFerryLineOperational } from './tourism.ts';
 import type {
@@ -268,22 +276,201 @@ function getModeBaseHeadway(mode: TransitMode, pathLen: number): number {
 }
 
 /** Highest fleet the auto-sizer (and the player-facing editor) will use. */
-export const MAX_TRANSIT_FLEET = 6;
+export const MAX_TRANSIT_FLEET = 12;
+
+export const MAX_TRANSIT_CAPACITY_LEVEL = 4;
+
+/** Consist / vehicle capacity multiplier for paid line upgrade tiers 1..4. */
+export function getTransitCapacityLevelMult(level?: number): number {
+  const lv = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(level || 1)));
+  switch (lv) {
+    case 2:
+      return 1.35;
+    case 3:
+      return 1.75;
+    case 4:
+      return 2.25;
+    case 1:
+    default:
+      return 1.0;
+  }
+}
+
+/** Gold cost to upgrade a transit line's vehicle/consist capacity from `currentLevel` to `currentLevel + 1`. */
+export function transitLineUpgradeCost(mode: TransitMode, currentLevel: number): number {
+  const lv = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(currentLevel || 1)));
+  let base: number;
+  switch (mode) {
+    case 'metro':
+      base = 55;
+      break;
+    case 'rail':
+    case 'el_rail':
+    case 'freight_rail':
+      base = 48;
+      break;
+    case 'ferry':
+      base = 36;
+      break;
+    case 'tram':
+      base = 34;
+      break;
+    case 'bus':
+    default:
+      base = 28;
+      break;
+  }
+  return base * lv;
+}
+
+/**
+ * Station terminal boarding throughput multiplier (`1.0..2.2`) from the footprint (`lotCapacityMult`) and
+ * upgrade level (`1..4`) of the stations/depots anchoring `line`. Returns `1.0` for default `1x1 Lv 1` stops.
+ */
+export function getLineStationTerminalMult(line: TransitLine, tiles?: Tile[][]): number {
+  if (!tiles) return 1.0;
+  const h = tiles.length;
+  const w = h > 0 ? tiles[0].length : 0;
+  if (w === 0) return 1.0;
+  const anchors = [line.from, line.to, ...(line.stops ?? [])];
+  let sum = 0;
+  let maxScale = 1.0;
+  let count = 0;
+  for (let i = 0; i < anchors.length; i++) {
+    const pt = anchors[i];
+    if (pt.x < 0 || pt.y < 0 || pt.x >= w || pt.y >= h) continue;
+    const raw = tiles[pt.y]?.[pt.x];
+    if (!raw) continue;
+    const ox = raw.multiTileOrigin?.x ?? pt.x;
+    const oy = raw.multiTileOrigin?.y ?? pt.y;
+    const t = tiles[oy]?.[ox] ?? raw;
+    const st = t.structure;
+    let scale = 1.0;
+    if (
+      st === 'train_station' ||
+      st === 'grand_central' ||
+      st === 'metro_station' ||
+      st === 'transit_depot' ||
+      st === 'ferry_terminal' ||
+      st === 'dock' ||
+      st === 'freight_depot' ||
+      st === 'cargo_seaport' ||
+      st === 'transit_portal'
+    ) {
+      const sz = getMultiTileSize(t);
+      const lotMult = lotCapacityMult(st, sz.w, sz.h);
+      const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
+      const gcBonus = st === 'grand_central' ? 0.16 : 0;
+      scale = 1 + (Math.sqrt(lotMult) - 1) * 0.35 + (lv - 1) * 0.18 + gcBonus;
+    } else if (hasSubwayStation(raw)) {
+      const lv = Math.max(1, Math.min(4, Math.round(raw.subwayLevel || 1)));
+      scale = 1 + (lv - 1) * 0.14;
+    }
+    scale = Math.max(1.0, Math.min(2.2, scale));
+    sum += scale;
+    if (scale > maxScale) maxScale = scale;
+    count++;
+  }
+  if (count === 0) return 1.0;
+  const avg = sum / count;
+  return Math.max(1.0, Math.min(2.2, 0.5 * avg + 0.5 * maxScale));
+}
+
+/**
+ * Effective vehicle capacity of `line`, combining base mode capacity, `line.capacityLevel` (`1..4`),
+ * and the station terminal scale bonus when `tiles` is supplied.
+ */
+export function getEffectiveLineVehicleCapacity(line: TransitLine, tiles?: Tile[][]): number {
+  const base = getModeVehicleCapacity(line.mode);
+  const capMult = getTransitCapacityLevelMult(line.capacityLevel);
+  const hubMult = getLineStationTerminalMult(line, tiles);
+  return Math.max(1, Math.round(base * capMult * hubMult));
+}
+
+/**
+ * Corridor speed multiplier (`>= 1.0`) along `line.path` from upgraded tracks, viaducts (`elevatedDeck.level`),
+ * subway signaling (`subwayLevel`), or widened road transit corridors (`t.level`).
+ */
+export function getLineCorridorSpeedMult(line: TransitLine, tiles?: Tile[][]): number {
+  if (!tiles || !line.path || line.path.length < 2) return 1.0;
+  const h = tiles.length;
+  const w = h > 0 ? tiles[0].length : 0;
+  if (w === 0) return 1.0;
+  let extraSum = 0;
+  let count = 0;
+  for (let i = 0; i < line.path.length; i++) {
+    const pt = line.path[i];
+    if (pt.x < 0 || pt.y < 0 || pt.x >= w || pt.y >= h) continue;
+    const t = tiles[pt.y]?.[pt.x];
+    if (!t) continue;
+    let lv = 1;
+    if (line.mode === 'metro') {
+      if (t.subwayTunnel || t.hasSubwayStation || t.structure === 'metro_station') {
+        lv = t.subwayLevel ?? (t.structure === 'metro_station' ? t.level : 1);
+      }
+    } else if (line.mode === 'el_rail' || line.mode === 'rail' || line.mode === 'freight_rail') {
+      if (t.elevatedDeck?.kind === 'el_rail') {
+        lv = t.elevatedDeck.level ?? 1;
+      } else if (t.structure === 'rail_track' || t.structure === 'rail_bridge') {
+        lv = t.level || 1;
+      }
+    } else if (line.mode === 'bus' || line.mode === 'tram') {
+      if (t.structure === 'road' || t.structure === 'bridge') {
+        lv = t.level || 1;
+      }
+    }
+    const clamped = Math.max(1, Math.min(4, Math.round(lv || 1)));
+    extraSum += clamped - 1;
+    count++;
+  }
+  if (count === 0) return 1.0;
+  return 1 + (extraSum / count) * 0.12;
+}
+
+/** Capture radius of a `parking_garage` (`4.5` at `1x1 Lv 1`, scaled by footprint & level `1..4`). */
+export function getGarageCaptureRadius(
+  g: {
+    structure?: Tile['structure'];
+    level?: Tile['level'];
+    multiTileOrigin?: Tile['multiTileOrigin'];
+    multiTileSize?: Tile['multiTileSize'];
+    buildingRot?: Tile['buildingRot'];
+  }
+): number {
+  const sz = g.multiTileOrigin ? getMultiTileSize({ structure: g.structure ?? 'parking_garage', multiTileOrigin: g.multiTileOrigin, multiTileSize: g.multiTileSize, buildingRot: g.buildingRot }) : { w: 1, h: 1 };
+  const lv = Math.max(1, Math.min(4, Math.round(g.level || 1)));
+  return 4.5 * lotRadiusMult('parking_garage', sz.w, sz.h) * (1 + 0.15 * (lv - 1));
+}
+
+/** Baseline Park-and-Ride transfer riders contributed by an active primary `parking_garage` (`18` at `1x1 Lv 1`). */
+export function getGarageParkAndRideTransfers(
+  g: {
+    structure?: Tile['structure'];
+    level?: Tile['level'];
+    multiTileOrigin?: Tile['multiTileOrigin'];
+    multiTileSize?: Tile['multiTileSize'];
+    buildingRot?: Tile['buildingRot'];
+  }
+): number {
+  const sz = g.multiTileOrigin ? getMultiTileSize({ structure: g.structure ?? 'parking_garage', multiTileOrigin: g.multiTileOrigin, multiTileSize: g.multiTileSize, buildingRot: g.buildingRot }) : { w: 1, h: 1 };
+  const lv = Math.max(1, Math.min(4, Math.round(g.level || 1)));
+  return 18 * lotCapacityMult('parking_garage', sz.w, sz.h) * (1 + 0.25 * (lv - 1));
+}
 
 /**
  * Smallest fleet (1..MAX_TRANSIT_FLEET) that keeps the line's rush-hour load at or under 85% of capacity. Mirrors the
  * demand terms of evaluateTransitLineEconomics (fleet-induced ridership, fare and schedule multipliers).
  */
-export function autoFleetSize(line: TransitLine): number {
+export function autoFleetSize(line: TransitLine, tiles?: Tile[][]): number {
   const schedule: TransitScheduleMode = line.schedule ?? 'all_day';
-  const cap = getModeVehicleCapacity(line.mode);
+  const cap = getEffectiveLineVehicleCapacity(line, tiles);
   const fareRiderMult = line.fareTier === 'free' ? 1.3 : line.fareTier === 'premium' ? 0.92 : 1.0;
   const scheduleRiderMult = schedule === 'rush_express' ? 1.12 : schedule === 'night_owl' ? 1.02 : 1.0;
   const rushLoad = schedule === 'rush_express' ? 1.12 : 1.25;
   // Trip-assigned demand (before overflow to the car) already includes the fare / schedule / service effects (they are
   // mode-choice terms); each vehicle carries a load per round trip, several round trips per peak period
   const tripDemand = typeof line.tripDemand === 'number' ? line.tripDemand : line.tripRiders;
-  const cycles = typeof tripDemand === 'number' ? lineCyclesPerPeriod(line) : 1;
+  const cycles = typeof tripDemand === 'number' ? lineCyclesPerPeriod(line, tiles) : 1;
   for (let f = 1; f < MAX_TRANSIT_FLEET; f++) {
     const induced = 1 + Math.min(0.36, (f - 1) * 0.08);
     const demand =
@@ -317,6 +504,14 @@ export function getModeMinPerTile(mode: TransitMode): number {
   }
 }
 
+/** Effective in-vehicle minutes per tile factoring corridor upgrade levels (`1..4`) and Automated Express (`capacityLevel === 4`). */
+export function getEffectiveLineMinPerTile(line: TransitLine, tiles?: Tile[][]): number {
+  const base = getModeMinPerTile(line.mode);
+  const corridorMult = getLineCorridorSpeedMult(line, tiles);
+  const autoExpressMult = (line.capacityLevel ?? 1) >= 4 ? 1.12 : 1.0;
+  return base / (corridorMult * autoExpressMult);
+}
+
 function linePathLen(line: TransitLine): number {
   return line.path && line.path.length >= 2
     ? line.path.length
@@ -327,8 +522,8 @@ function linePathLen(line: TransitLine): number {
 export const PEAK_PERIOD_MIN = 120;
 
 /** Round trips each vehicle makes in the peak period (at least one): PEAK_PERIOD_MIN over the round-trip time. */
-export function lineCyclesPerPeriod(line: TransitLine): number {
-  const roundTripMin = 2 * linePathLen(line) * getModeMinPerTile(line.mode);
+export function lineCyclesPerPeriod(line: TransitLine, tiles?: Tile[][]): number {
+  const roundTripMin = 2 * linePathLen(line) * getEffectiveLineMinPerTile(line, tiles);
   return Math.max(1, PEAK_PERIOD_MIN / Math.max(1, roundTripMin));
 }
 
@@ -337,7 +532,16 @@ export interface TransitEconomicsContext {
   dayTime: number;
   rushPhase?: RushHourPhase;
   isNight?: boolean;
-  activeGarages?: ReadonlyArray<{ x: number; y: number; parkingOccupancyPct?: number }>;
+  activeGarages?: ReadonlyArray<{
+    x: number;
+    y: number;
+    parkingOccupancyPct?: number;
+    structure?: Tile['structure'];
+    level?: Tile['level'];
+    multiTileOrigin?: Tile['multiTileOrigin'];
+    multiTileSize?: Tile['multiTileSize'];
+    buildingRot?: Tile['buildingRot'];
+  }>;
 }
 
 /**
@@ -379,22 +583,26 @@ export function evaluateTransitLineEconomics(
   const peakRush = isPeakRushPhase(rushPhase);
   const isNight = context.isNight ?? getNightModifiers(context.dayTime).isNight;
 
-  const fleet = Math.max(1, line.fleetSize ?? autoFleetSize(line));
+  const fleet = Math.max(1, line.fleetSize ?? autoFleetSize(line, context.tiles));
+  const capLv = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(line.capacityLevel ?? 1)));
+  const corridorSpeedMult = getLineCorridorSpeedMult(line, context.tiles);
   const pathLen =
     line.path && line.path.length >= 2
       ? line.path.length
       : Math.max(4, Math.round(Math.hypot(line.to.x - line.from.x, line.to.y - line.from.y)) + 2);
   const baseHeadway = getModeBaseHeadway(line.mode, pathLen);
   const headwayMult = peakRush ? scheduleDef.headwayMult : (scheduleDef.offPeakHeadwayMult ?? scheduleDef.headwayMult);
+  const lv4HeadwayMult = capLv >= 4 ? 0.85 : 1.0;
+  const corridorHeadwayDiv = 1 + (corridorSpeedMult - 1) * 0.5;
   const fareYieldMult = peakRush
     ? scheduleDef.fareYieldMult
     : (scheduleDef.offPeakFareYieldMult ?? scheduleDef.fareYieldMult);
   const headwayMin = Math.max(
     2,
-    Math.round((baseHeadway / Math.max(1, fleet * 0.65)) * headwayMult)
+    Math.round(((baseHeadway / Math.max(1, fleet * 0.65)) * headwayMult * lv4HeadwayMult) / corridorHeadwayDiv)
   );
 
-  // Detect transfer hub or nearby active Park-and-Ride garage (within 4 tiles)
+  // Detect transfer hub or nearby active Park-and-Ride garage (scaled by garage footprint & level)
   let hasTransferSynergy = Boolean(line.isTransferHub);
   const anchors = [line.from, line.to, ...(line.stops ?? [])];
   if (!hasTransferSynergy && context.tiles) {
@@ -403,13 +611,18 @@ export function evaluateTransitLineEconomics(
     const w = h > 0 ? tiles[0].length : 0;
     for (let i = 0; i < anchors.length && !hasTransferSynergy; i++) {
       const pt = anchors[i];
-      const t = tiles[pt.y]?.[pt.x];
+      const rawT = tiles[pt.y]?.[pt.x];
+      const ox = rawT?.multiTileOrigin?.x ?? pt.x;
+      const oy = rawT?.multiTileOrigin?.y ?? pt.y;
+      const t = tiles[oy]?.[ox] ?? rawT;
       if (
         t &&
         (t.transferHub ||
+          Boolean(rawT?.transferHub) ||
           t.structure === 'grand_central' ||
           t.structure === 'metro_station' ||
-          Boolean(t.hasSubwayStation))
+          Boolean(t.hasSubwayStation) ||
+          Boolean(rawT?.hasSubwayStation))
       ) {
         hasTransferSynergy = true;
         break;
@@ -417,24 +630,32 @@ export function evaluateTransitLineEconomics(
       if (context.activeGarages) {
         for (let gi = 0; gi < context.activeGarages.length; gi++) {
           const g = context.activeGarages[gi];
-          if ((g.parkingOccupancyPct ?? 0) >= 35 && Math.hypot(g.x - pt.x, g.y - pt.y) <= 4.5) {
+          if ((g.parkingOccupancyPct ?? 0) < 35) continue;
+          const gTile = tiles[g.y]?.[g.x];
+          const rad = getGarageCaptureRadius(gTile ?? g);
+          const gSz = gTile ? getMultiTileSize(gTile) : { w: 1, h: 1 };
+          const gox = gTile?.multiTileOrigin?.x ?? g.x;
+          const goy = gTile?.multiTileOrigin?.y ?? g.y;
+          if (distSqToFootprint(pt.x, pt.y, gox, goy, gSz.w, gSz.h) <= rad * rad) {
             hasTransferSynergy = true;
             break;
           }
         }
       } else if (w > 0) {
-        const y0 = Math.max(0, pt.y - 4);
-        const y1 = Math.min(h - 1, pt.y + 4);
-        const x0 = Math.max(0, pt.x - 4);
-        const x1 = Math.min(w - 1, pt.x + 4);
+        const scanR = 12;
+        const y0 = Math.max(0, pt.y - scanR);
+        const y1 = Math.min(h - 1, pt.y + scanR);
+        const x0 = Math.max(0, pt.x - scanR);
+        const x1 = Math.min(w - 1, pt.x + scanR);
         for (let gy = y0; gy <= y1 && !hasTransferSynergy; gy++) {
           for (let gx = x0; gx <= x1; gx++) {
             const gt = tiles[gy][gx];
-            if (
-              gt.structure === 'parking_garage' &&
-              (gt.parkingOccupancyPct ?? 0) >= 35 &&
-              Math.hypot(gx - pt.x, gy - pt.y) <= 4.5
-            ) {
+            if (gt.structure !== 'parking_garage' || !isMultiTilePrimary(gt) || (gt.parkingOccupancyPct ?? 0) < 35) {
+              continue;
+            }
+            const rad = getGarageCaptureRadius(gt);
+            const gSz = getMultiTileSize(gt);
+            if (distSqToFootprint(pt.x, pt.y, gx, gy, gSz.w, gSz.h) <= rad * rad) {
               hasTransferSynergy = true;
               break;
             }
@@ -447,7 +668,18 @@ export function evaluateTransitLineEconomics(
       const pt = anchors[i];
       for (let gi = 0; gi < context.activeGarages.length; gi++) {
         const g = context.activeGarages[gi];
-        if ((g.parkingOccupancyPct ?? 0) >= 35 && Math.hypot(g.x - pt.x, g.y - pt.y) <= 4.5) {
+        const rad = getGarageCaptureRadius(g);
+        const gSz = g.multiTileOrigin
+          ? getMultiTileSize({
+              structure: g.structure ?? 'parking_garage',
+              multiTileOrigin: g.multiTileOrigin,
+              multiTileSize: g.multiTileSize,
+              buildingRot: g.buildingRot,
+            })
+          : { w: 1, h: 1 };
+        const gox = g.multiTileOrigin?.x ?? g.x;
+        const goy = g.multiTileOrigin?.y ?? g.y;
+        if ((g.parkingOccupancyPct ?? 0) >= 35 && distSqToFootprint(pt.x, pt.y, gox, goy, gSz.w, gSz.h) <= rad * rad) {
           hasTransferSynergy = true;
           break;
         }
@@ -456,7 +688,7 @@ export function evaluateTransitLineEconomics(
   }
   const stationTransferBonus = hasTransferSynergy ? 0.22 : 0;
 
-  const vehicleCapacity = getModeVehicleCapacity(line.mode);
+  const vehicleCapacity = getEffectiveLineVehicleCapacity(line, context.tiles);
   const totalCapacity = Math.max(1, fleet * vehicleCapacity);
   const fleetInducedMult = 1 + Math.min(0.36, (fleet - 1) * 0.08);
   const fareRiderMult =
@@ -493,14 +725,15 @@ export function evaluateTransitLineEconomics(
         ? 0.55
         : 0.6;
   // Trip-based load counts every round trip the fleet makes in the peak period, not just one load per vehicle
-  const periodCapacity = tripBased ? totalCapacity * lineCyclesPerPeriod(line) : totalCapacity;
+  const cycles = lineCyclesPerPeriod(line, context.tiles);
+  const periodCapacity = tripBased ? totalCapacity * cycles : totalCapacity;
   const peakLoadPct = Math.min(
     100,
     Math.max(0, Math.round(((baseDemandRiders * rushLoadFactor) / periodCapacity) * 100))
   );
   const overcrowded = peakLoadPct >= 90;
 
-  const tripCapacity = (totalCapacity * lineCyclesPerPeriod(line)) / (TRIP_RIDER_SCALE * rushLoadFactor);
+  const tripCapacity = (totalCapacity * cycles) / (TRIP_RIDER_SCALE * rushLoadFactor);
 
   const softCap = Math.round(totalCapacity * 0.92);
   const effectiveRiders = tripBased
@@ -510,13 +743,14 @@ export function evaluateTransitLineEconomics(
       : unconstrainedRiders;
 
   const fareTierMult = line.fareTier === 'free' ? 0 : line.fareTier === 'premium' ? 1.5 : 1.0;
-  const costPerVehicle =
+  const baseCostPerVehicle =
     line.mode === 'rail' ||
     line.mode === 'metro' ||
     line.mode === 'el_rail' ||
     line.mode === 'freight_rail'
       ? 4
       : 2;
+  const costPerVehicle = baseCostPerVehicle * (1 + (capLv - 1) * 0.15);
 
   const fareRevenue = Number(
     (effectiveRiders * 0.22 * fareTierMult * fareYieldMult).toFixed(1)

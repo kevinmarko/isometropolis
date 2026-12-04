@@ -1273,15 +1273,15 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
   },
   landfill: {
     type: 'landfill',
-    label: 'Landfill',
-    woodCost: 4,
-    stoneCost: 4,
-    goldCost: 8,
+    label: 'Landfill Zone',
+    woodCost: 10,
+    stoneCost: 8,
+    goldCost: 14,
     maxHp: 160,
     housing: 0,
     minEra: 1,
     territoryRadius: 3,
-    summary: '3x3 garbage dump (Age I+): takes 800 t of trash per tick until full. Smelly and ugly: smog and lower Land Value nearby. A full landfill can be bulldozed into a meadow.',
+    summary: 'Drag-zoneable 1x1–6x6 sanitary dump (Age I+): stores overflow trash that naturally biodegrades over time and is actively reclaimed by Incinerators & Plasma Gasifiers. Full dumps bulldoze into meadows.',
   },
   incinerator: {
     type: 'incinerator',
@@ -1293,9 +1293,103 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 3,
-    summary: '2x2 incinerator (Age II+): burns 1,200 t of trash per tick and makes some power, but smokes heavily and costs Gold upkeep.',
+    summary: '2x2 Waste-to-Energy incinerator (Age II+): burns 1,200 t/tick of trash, generates power, and actively hauls & burns stored garbage from Landfills when spare capacity is available.',
+  },
+  compost_yard: {
+    type: 'compost_yard',
+    label: 'Compost Yard',
+    woodCost: 6,
+    stoneCost: 4,
+    goldCost: 6,
+    maxHp: 150,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Clean organic windrow composting yard (Age I+, 1x1–4x4): digests 280 t/tick of trash into fertile humus (+Food yield & local fertility) with zero smog and never fills up.',
+  },
+  plasma_gasifier: {
+    type: 'plasma_gasifier',
+    label: 'Plasma Waste Gasifier',
+    woodCost: 16,
+    stoneCost: 32,
+    goldCost: 58,
+    maxHp: 320,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 4,
+    summary: 'High-tech 2x2–4x4 Plasma Waste-to-Energy plant (Age III): cleanly vitrifies 2,400 t/tick of refuse into 180 MW power & stone slag with near-zero smog, and rapidly mines down existing Landfills.',
+  },
+  library: {
+    type: 'library',
+    label: 'Public Library',
+    woodCost: 9,
+    stoneCost: 12,
+    goldCost: 16,
+    maxHp: 210,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: 'Civic Public Library (Age I+, 1x1–4x4, Lv 1–4): serves 1,100 base residents with Education & Literacy (r=14), boosts Lore & Land Value, and anchors college campuses.',
+  },
+  campus_dorm: {
+    type: 'campus_dorm',
+    label: 'Student Dormitory',
+    woodCost: 10,
+    stoneCost: 14,
+    goldCost: 14,
+    maxHp: 220,
+    housing: 18,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Collegiate Residence Hall (Age II+, 1x1–4x4, Lv 1–4): houses students (+18 base Housing), generates Lore, and advances College Campus Cluster Tiers.',
+  },
+  science_hall: {
+    type: 'science_hall',
+    label: 'Science & Research Hall',
+    woodCost: 12,
+    stoneCost: 20,
+    goldCost: 28,
+    maxHp: 260,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Academic Laboratory & Observatory (Age II+, 1x1–4x4, Lv 1–4): serves 1,400 base Education (r=15), delivers high Lore & Scholar training, and powers Campus Synergy.',
+  },
+  campus_quad: {
+    type: 'campus_quad',
+    label: 'Collegiate Quad',
+    woodCost: 5,
+    stoneCost: 8,
+    goldCost: 10,
+    maxHp: 140,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Landscaped College Green (Age I+, 1x1–4x4): brick walkways, founder statue/fountain, pergola benches, +34 Land Value, -28 Smog, and connects campus halls.',
+  },
+  campus_field: {
+    type: 'campus_field',
+    label: 'Varsity Athletic Field',
+    woodCost: 8,
+    stoneCost: 12,
+    goldCost: 18,
+    maxHp: 180,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Collegiate Turf & Bleachers (Age II+, 1x1–4x4): varsity field with floodlights & scoreboard (+26 Land Value, Tourism & Campus Spirit).',
   },
 };
+
+export const CAMPUS_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'university',
+  'library',
+  'academy',
+  'campus_dorm',
+  'science_hall',
+  'campus_quad',
+  'campus_field',
+]);
 
 export type MegaWonderId =
   | 'solar_colossus'
@@ -1367,6 +1461,9 @@ export function isMegaWonder(st: StructureType): st is MegaWonderId {
   );
 }
 
+export const LANDFILL_MAX_LOT_DIM = 6;
+export const MAX_UPGRADE_LEVEL = 4;
+
 export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): { w: number; h: number } | null {
   let dims: { w: number; h: number } | null = null;
   if (st === 'cargo_seaport') dims = { w: 2, h: 2 };
@@ -1377,7 +1474,6 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'nuclear_plant') dims = { w: 3, h: 3 };
   else if (st === 'water_treatment') dims = { w: 2, h: 2 };
   else if (st === 'sewage_plant') dims = { w: 2, h: 2 };
-  else if (st === 'landfill') dims = { w: 3, h: 3 };
   else if (st === 'incinerator') dims = { w: 2, h: 2 };
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
@@ -1387,8 +1483,31 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   return ((rot ?? 0) & 1) === 1 ? { w: dims.h, h: dims.w } : dims;
 }
 
+/** Default multi-tile footprint used by AI autonomous placement (`placeAiStructure`) and legacy fallback sizing. */
+export function getAiDefaultMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): { w: number; h: number } | null {
+  if (st === 'landfill') return { w: 3, h: 3 };
+  if (st === 'freight_depot') return ((rot ?? 0) & 1) === 1 ? { w: 1, h: 2 } : { w: 2, h: 1 };
+  if (isMultiTile2x2(st)) return { w: 2, h: 2 };
+  return getFixedMultiTileDims(st, rot);
+}
+
+/** Structures whose single-click placement is 2x1 (rotated to 1x2 on odd `rot`), and drag expands up to 4x4. */
+export function isMultiTile2x1Base(st: StructureType): boolean {
+  return st === 'freight_depot';
+}
+
 export function isMultiTile2x2(st: StructureType): boolean {
-  return st === 'stadium' || st === 'opera_house' || st === 'botanical_dome';
+  return (
+    st === 'stadium' ||
+    st === 'opera_house' ||
+    st === 'botanical_dome' ||
+    st === 'grand_central' ||
+    st === 'plasma_gasifier'
+  );
+}
+
+export function isSizableLandfillTool(tool: ToolId): boolean {
+  return tool === 'civ_landfill';
 }
 
 export function isMultiTilePrimary(t: { x: number; y: number; multiTileOrigin?: Coord | null }): boolean {
@@ -1413,6 +1532,8 @@ export function getMultiTileSize(t: {
   }
   const fixed = getFixedMultiTileDims(t.structure, t.buildingRot);
   if (fixed) return fixed;
+  if (t.structure === 'landfill') return { w: 3, h: 3 };
+  if (t.structure === 'freight_depot') return ((t.buildingRot ?? 0) & 1) === 1 ? { w: 1, h: 2 } : { w: 2, h: 1 };
   return isMultiTile2x2(t.structure) ? { w: 2, h: 2 } : { w: 1, h: 1 };
 }
 
@@ -1481,14 +1602,12 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'ruins' &&
     st !== 'canal' &&
     st !== 'drawbridge' &&
-    st !== 'ferry_terminal' &&
     st !== 'cargo_seaport' &&
     st !== 'roundabout' &&
     st !== 'toll_booth' &&
     st !== 'transit_portal' &&
     st !== 'highway_ramp' &&
     st !== 'highway_interchange' &&
-    st !== 'freight_depot' &&
     !isMegaWonder(st)
   );
 }
@@ -1539,6 +1658,15 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_substation',
   'civ_courthouse',
   'civ_post_office',
+  'civ_ferry_terminal',
+  'civ_landfill',
+  'civ_compost',
+  'civ_plasma_waste',
+  'civ_library',
+  'civ_campus_dorm',
+  'civ_science_hall',
+  'civ_campus_quad',
+  'civ_campus_field',
 ]);
 
 export function isSizableDecreeTool(tool: ToolId): boolean {
@@ -1806,9 +1934,13 @@ export const PARK_STYLE_DEFS: Record<ParkStyle, ParkStyleDef> = {
     label: 'Market Square', icon: '🎪', smog: -12, landValue: 32, radius: 3, paved: true,
     summary: 'Paved square of striped market stalls and crates. Lively: +32 land value, -12 smog within 3 tiles.',
   },
+  beach_boardwalk: {
+    label: 'Beach Boardwalk', icon: '🏖️', smog: -18, landValue: 22, radius: 4, paved: false,
+    summary: 'Golden sand beachfront with cedar boardwalk, umbrellas, lifeguard tower, pier & coastal tourism and happier citizens (+22 land value, +6 coastal bonus = +28 on the shore, radius 4).',
+  },
 };
 
-export const PARK_STYLES: readonly ParkStyle[] = ['classic', 'garden', 'town_square', 'playground', 'sports', 'market_square'];
+export const PARK_STYLES: readonly ParkStyle[] = ['classic', 'garden', 'town_square', 'playground', 'sports', 'market_square', 'beach_boardwalk'];
 
 /** Style of a park tile (undefined = classic). */
 export function parkStyleOf(t: { parkStyle?: ParkStyle }): ParkStyle {
@@ -2885,6 +3017,21 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     dragLine: false,
     shortcut: 'P',
     description: 'Sprout lush timber groves and restore wild woodland.',
+  },
+  terra_beach: {
+    id: 'terra_beach',
+    label: 'Sculpt Beach',
+    shortLabel: 'Beach',
+    icon: '🏖️',
+    category: 'terraform',
+    faithCost: 4,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 2,
+    dragLine: false,
+    shortcut: '',
+    description: 'Sculpt golden coastal sand beaches (levels shore to elevation 1, clears timber/rubble, and reclaims shallow water).',
   },
   bless_fertility: {
     id: 'bless_fertility',
@@ -4028,18 +4175,18 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
   },
   civ_landfill: {
     id: 'civ_landfill',
-    label: 'Decree: Landfill',
-    shortLabel: 'Landfill',
+    label: 'Decree: Landfill Zone (Drag 1×1–6×6)',
+    shortLabel: 'Landfill Zone',
     icon: '🗑️',
     category: 'decree',
     faithCost: 0,
-    woodCost: 4,
-    stoneCost: 4,
-    goldCost: 8,
+    woodCost: 2,
+    stoneCost: 2,
+    goldCost: 4,
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '3x3 garbage dump (Age I+): takes 800 t of trash per tick until full. Smelly and ugly: smog and lower Land Value nearby. A full landfill can be bulldozed into a meadow.',
+    description: 'Drag-zone 1×1 up to 6×6 sanitary dump (Age I+): stores overflow trash that naturally biodegrades over time and is actively reclaimed by Incinerators & Plasma Gasifiers. Full dumps bulldoze into meadows.',
   },
   civ_incinerator: {
     id: 'civ_incinerator',
@@ -4054,7 +4201,112 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '2x2 incinerator (Age II+): burns 1,200 t of trash per tick and makes some power, but smokes heavily and costs Gold upkeep.',
+    description: '2×2 Waste-to-Energy incinerator (Age II+): burns 1,200 t/tick of trash, generates power, and actively hauls & burns stored garbage from Landfills when spare capacity is available.',
+  },
+  civ_compost: {
+    id: 'civ_compost',
+    label: 'Decree: Compost Yard',
+    shortLabel: 'Compost Yard',
+    icon: '🌱',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 4,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Clean organic composting yard (Age I+, click 1×1 or drag up to 4×4): digests 280 t/tick of refuse into fertile humus (+Food yield & local fertility) with zero smog and never fills up.',
+  },
+  civ_plasma_waste: {
+    id: 'civ_plasma_waste',
+    label: 'Decree (2×2–4×4): Plasma Waste Gasifier',
+    shortLabel: 'Plasma Gasifier',
+    icon: '⚡',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 32,
+    goldCost: 58,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'High-tech 2×2–4×4 Plasma Waste-to-Energy plant (Age III): cleanly vitrifies 2,400 t/tick of trash into 180 MW power & stone slag with near-zero smog, and rapidly mines down existing Landfills.',
+  },
+  civ_library: {
+    id: 'civ_library',
+    label: 'Decree: Public Library',
+    shortLabel: 'Library',
+    icon: '📖',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 9,
+    stoneCost: 12,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Build a Beaux-Arts or Modern Public Library (drag 1×1–4×4, upgrade Lv 1–4) serving Education & Literacy (r=14), Lore, and Land Value.',
+  },
+  civ_campus_dorm: {
+    id: 'civ_campus_dorm',
+    label: 'Decree: Student Dormitory',
+    shortLabel: 'Campus Dorm',
+    icon: '🏠',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 14,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Collegiate Residence Hall (Age II+, drag 1×1–4×4): houses students (+18 base Housing), boosts Lore, and builds College Campus Synergy.',
+  },
+  civ_science_hall: {
+    id: 'civ_science_hall',
+    label: 'Decree: Science & Research Hall',
+    shortLabel: 'Science Hall',
+    icon: '🔬',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 20,
+    goldCost: 28,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Academic Science & Observatory Hall (Age II+, drag 1×1–4×4, Lv 1–4): serves 1,400 Education (r=15) and yields high Lore & Scholars.',
+  },
+  civ_campus_quad: {
+    id: 'civ_campus_quad',
+    label: 'Decree: Collegiate Quad',
+    shortLabel: 'Campus Quad',
+    icon: '🏛️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 5,
+    stoneCost: 8,
+    goldCost: 10,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Collegiate Green & Brick Walkways (Age I+, drag 1×1–4×4): fountain, statue, benches, +34 Land Value, -28 Smog & campus cluster link.',
+  },
+  civ_campus_field: {
+    id: 'civ_campus_field',
+    label: 'Decree: Varsity Athletic Field',
+    shortLabel: 'Varsity Field',
+    icon: '🏈',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 12,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Collegiate Varsity Athletic Field (Age II+, drag 1×1–4×4): turf pitch, bleachers, scoreboard & night floodlights (+26 LV & Campus Appeal).',
   },
   level_terrain: {
     id: 'level_terrain',
@@ -4155,48 +4407,142 @@ export function getDepartmentBudgetMult(
   return Math.max(0.5, Math.min(1.5, pct / 100));
 }
 
-/** Reach a paid service Upgrade adds per level above 1 (serviceCapacity.ts): level 2 = 1.25x, level 3 = 1.5x. */
+/** Reach a paid service Upgrade adds per level above 1 (serviceCapacity.ts): Lv2 = 1.25x, Lv3 = 1.5x, Lv4 = 1.75x. */
 export const SERVICE_RADIUS_GROWTH_PER_LEVEL = 0.25;
+
+/** Reference base footprint area for lot-scaling ratios (fixed multi-tile base area, 4 for 2x2-minimum complexes, 2 for 2x1 freight depots, else 1). */
+export function lotBaseArea(st: StructureType): number {
+  const fixed = getFixedMultiTileDims(st);
+  if (fixed) return Math.max(1, fixed.w * fixed.h);
+  if (isMultiTile2x2(st)) return 4;
+  if (st === 'freight_depot') return 2;
+  return 1;
+}
+
+export function lotAreaRatio(st: StructureType, w = 1, h = 1): number {
+  const area = Math.max(1, Math.round(w)) * Math.max(1, Math.round(h));
+  return Math.max(1, area / lotBaseArea(st));
+}
+
+/**
+ * Capacity / throughput multiplier for a multi-tile civic, utility, or transit complex (`w x h`).
+ * Scales generously relative to placement cost (`1 + (r - 1) * 0.85`), e.g. 2x2 = 3.55x, 3x3 = 7.80x, 4x4 = 13.75x.
+ */
+export function lotCapacityMult(st: StructureType, w = 1, h = 1): number {
+  const r = lotAreaRatio(st, w, h);
+  return r <= 1 ? 1 : 1 + (r - 1) * 0.85;
+}
+
+/**
+ * Coverage / catchment radius multiplier for a multi-tile civic, utility, or transit complex (`w x h`).
+ * 1x1 = 1.00x, 2x2 = 1.24x, 3x3 = 1.48x, 4x4 = 1.72x.
+ */
+export function lotRadiusMult(st: StructureType, w = 1, h = 1): number {
+  const r = lotAreaRatio(st, w, h);
+  return r <= 1 ? 1 : 1 + 0.24 * (Math.sqrt(r) - 1);
+}
+
+/** Squared Euclidean distance from tile `(tx, ty)` to the `[ox..ox+w-1, oy..oy+h-1]` multi-tile footprint. */
+export function distSqToFootprint(
+  tx: number,
+  ty: number,
+  ox: number,
+  oy: number,
+  w = 1,
+  h = 1
+): number {
+  const x1 = ox + Math.max(1, w) - 1;
+  const y1 = oy + Math.max(1, h) - 1;
+  const dx = tx < ox ? ox - tx : tx > x1 ? tx - x1 : 0;
+  const dy = ty < oy ? oy - ty : ty > y1 ? ty - y1 : 0;
+  return dx * dx + dy * dy;
+}
+
+export function withinFootprintRadius(
+  tx: number,
+  ty: number,
+  ox: number,
+  oy: number,
+  w: number,
+  h: number,
+  r: number
+): boolean {
+  return distSqToFootprint(tx, ty, ox, oy, w, h) <= r * r;
+}
 
 export function getStructureServiceRadius(
   st: StructureType,
   civ?: Pick<Civilization, 'budget'>,
-  level: number = 1
+  level: number = 1,
+  lotW: number = 1,
+  lotH: number = 1
 ): number | null {
-  const lv = Math.max(1, Math.min(3, Math.round(level || 1)));
+  const lv = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(level || 1)));
   const grow = 1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * (lv - 1);
+  const transitGrow = 1 + 0.18 * (lv - 1);
+  const rMult = lotRadiusMult(st, lotW, lotH);
+  const transitDept = getDepartmentBudgetMult(civ, 'roadsTransit');
   switch (st) {
     case 'hospital':
-      // Capacity rules (serviceCapacity.ts): a hospital serves its district, so it reaches as far as a school.
-      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth') * grow));
+      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
     case 'fire_station':
-      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice') * grow));
+      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice') * grow * rMult));
     case 'police_station':
-    case 'courthouse': // courthouses and citadels police their district too (serviceCapacity.ts)
+    case 'courthouse':
     case 'citadel':
-      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice') * grow));
+      return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice') * grow * rMult));
     case 'school':
-      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth') * grow));
+      return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
     case 'academy':
-      return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth') * grow));
+      return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
+    case 'library':
+      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
+    case 'science_hall':
+      return Math.max(9, Math.round(15 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
+    case 'campus_dorm':
+      return Math.max(5, Math.round(8 * rMult));
+    case 'campus_quad':
+      return Math.max(4, Math.round(5 * rMult));
+    case 'campus_field':
+      return Math.max(5, Math.round(6 * rMult));
     case 'university':
-      return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'educationHealth') * grow));
+      return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
     case 'park':
-      return 3;
+      return Math.max(3, Math.round(3 * rMult));
+    case 'shrine':
+    case 'post_office':
+      return Math.max(4, Math.round(4 * rMult));
+    case 'amphitheater':
+      return Math.max(5, Math.round(5 * rMult));
+    case 'mage_tower':
+      return Math.max(8, Math.round(8 * rMult));
+    case 'mayors_manor':
+      return Math.max(7, Math.round(7 * rMult));
+    case 'stadium':
+      return Math.max(8, Math.round(8 * rMult));
+    case 'opera_house':
+      return Math.max(10, Math.round(10 * rMult));
+    case 'botanical_dome':
+      return Math.max(9, Math.round(9 * rMult));
     case 'metro_station':
-      return 6;
     case 'train_station':
-      return 6;
+      return Math.max(6, Math.round(6 * transitDept * transitGrow * rMult));
     case 'grand_central':
-      return 8;
+      return Math.max(8, Math.round(8 * transitDept * transitGrow * rMult));
     case 'transit_depot':
-      return 4;
+      return Math.max(4, Math.round(4 * transitDept * transitGrow * rMult));
+    case 'ferry_terminal':
+      return Math.max(5, Math.round(5 * transitDept * transitGrow * rMult));
     case 'parking_garage':
-      return 4;
+      return Math.max(4, Math.round(4 * transitGrow * rMult));
     case 'freight_depot':
-      return 6;
+      return Math.max(6, Math.round(6 * transitGrow * rMult));
+    case 'airdock':
+      return Math.max(5, Math.round(5 * transitDept * transitGrow * rMult));
+    case 'spaceport':
+      return Math.max(7, Math.round(7 * rMult));
     case 'watchtower':
-      return 6.5;
+      return Number((6.5 * rMult).toFixed(1));
     default:
       return null;
   }

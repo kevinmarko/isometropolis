@@ -591,6 +591,10 @@ export function evaluateCivilizationFactions(
     ecologistsEq += 11;
     ecoPos.push('Clean Air ordinance');
   }
+  if (ordinances.zero_waste) {
+    ecologistsEq += 10;
+    ecoPos.push('Zero-Waste mandate');
+  }
   if (activeDealSet.has('eco_transit_initiative')) {
     ecologistsEq += 11;
     ecoPos.push('Eco-Transit Pact');

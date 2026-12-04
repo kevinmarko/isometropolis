@@ -130,7 +130,11 @@ import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import {
   CONGESTION_TIER_DEFS,
   CONGESTION_TIER_ORDER,
+  MAX_TRANSIT_CAPACITY_LEVEL,
+  MAX_TRANSIT_FLEET,
   TRANSIT_SCHEDULE_DEFS,
+  getTransitCapacityLevelMult,
+  transitLineUpgradeCost,
 } from '../sim/transitEconomics.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
@@ -406,6 +410,7 @@ export class ModalsController {
       });
     }
 
+
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
       toggle.addEventListener('change', () => {
         const ordId = toggle.dataset.ordinance as CityOrdinanceId | undefined;
@@ -589,7 +594,14 @@ export class ModalsController {
           const path =
             mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail'
               ? findRailRoute(state.tiles, a, b, { maxSteps: 200, passable })?.path
-              : findShortestGridPath(a, b, passable, 200);
+              : findShortestGridPath(
+                  a,
+                  b,
+                  passable,
+                  200,
+                  state.tiles,
+                  mode === 'metro' ? { mode: 'subway' } : undefined
+                );
           return Boolean(path && path.length >= 2);
         };
 
@@ -629,10 +641,24 @@ export class ModalsController {
 
       if (op === 'fleet-up' || op === 'fleet-down') {
         const curFleet = line.fleetSize ?? 1;
-        const nextFleet = op === 'fleet-up' ? Math.min(6, curFleet + 1) : Math.max(1, curFleet - 1);
+        const nextFleet =
+          op === 'fleet-up' ? Math.min(MAX_TRANSIT_FLEET, curFleet + 1) : Math.max(1, curFleet - 1);
         if (nextFleet !== curFleet && state.updateTransitLine(lineId, { fleetSize: nextFleet })) {
           this.renderCityHall();
           this.deps.onStateMutated(`${line.name ?? line.id} fleet set to ${nextFleet} vehicles.`, 'click');
+        }
+      } else if (op === 'cap-upgrade') {
+        const res = state.upgradeTransitLineCapacity(lineId);
+        if (res.ok) {
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            `${line.name ?? line.id} upgraded to Cap Lv.${res.level}${res.cost ? ` (-${res.cost}🪙)` : ''}.`,
+            'place'
+          );
+        } else if (this.deps.onUiFeedback) {
+          this.deps.onUiFeedback(res.reason, 'alert');
+        } else {
+          this.deps.onStateMutated(res.reason, 'click');
         }
       } else if (op === 'fare-cycle') {
         const order: Array<NonNullable<TransitLine['fareTier']>> = ['free', 'standard', 'premium'];
@@ -1384,6 +1410,16 @@ export class ModalsController {
           ? `<div class="regional-grid" style="max-height:420px;overflow-y:auto;">${civLines
               .map((l) => {
                 const fleet = l.fleetSize ?? 1;
+                const capLv = Math.max(
+                  1,
+                  Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(l.capacityLevel || 1))
+                );
+                const capCost = transitLineUpgradeCost(l.mode, capLv);
+                const capMultPct = Math.round(getTransitCapacityLevelMult(capLv) * 100);
+                const capBtnHtml =
+                  capLv < MAX_TRANSIT_CAPACITY_LEVEL
+                    ? `<button type="button" class="mini-btn" data-transit-op="cap-upgrade" data-line-id="${esc(l.id)}" ${!state.infiniteMana && chosen.gold < capCost ? 'disabled' : ''} title="Upgrade vehicle/consist capacity (${Math.round(getTransitCapacityLevelMult(capLv + 1) * 100)}% cap${capLv + 1 === 4 ? ', -15% headway' : ''})">⬆ Cap Lv ${capLv}->${capLv + 1} (${capCost}🪙)</button>`
+                    : `<button type="button" class="mini-btn" disabled title="Maximum automated express capacity reached">✦ Cap Lv ${MAX_TRANSIT_CAPACITY_LEVEL} Max</button>`;
                 const fare = l.fareTier ?? 'standard';
                 const sched = l.schedule ?? 'all_day';
                 const schedLabel = TRANSIT_SCHEDULE_DEFS[sched]?.shortLabel ?? '🕒 All-Day';
@@ -1409,12 +1445,13 @@ export class ModalsController {
                 return `<div class="regional-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                     <strong><span class="civ-dot" style="background:${lineCol}"></span>${TRANSIT_MODE_ICON[l.mode] ?? ''} ${esc(label)}</strong>
-                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}${lineEconHtml}</span>
+                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${capLv > 1 ? ` · Cap Lv.${capLv} (${capMultPct}%)` : ''}${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}${lineEconHtml}</span>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                     <button type="button" class="mini-btn" data-transit-op="fleet-down" data-line-id="${esc(l.id)}" title="Decrease fleet">− Fleet</button>
-                    <span class="insp-k"><strong>${fleet}</strong> veh</span>
-                    <button type="button" class="mini-btn" data-transit-op="fleet-up" data-line-id="${esc(l.id)}" title="Increase fleet">+ Fleet</button>
+                    <span class="insp-k"><strong>${fleet}</strong>/${MAX_TRANSIT_FLEET} veh</span>
+                    <button type="button" class="mini-btn" data-transit-op="fleet-up" data-line-id="${esc(l.id)}" title="Increase fleet (up to ${MAX_TRANSIT_FLEET})">+ Fleet</button>
+                    ${capBtnHtml}
                     <button type="button" class="mini-btn" data-transit-op="schedule-cycle" data-line-id="${esc(l.id)}" title="Cycle line schedule">${esc(schedLabel)}</button>
                     <button type="button" class="mini-btn" data-transit-op="fare-cycle" data-line-id="${esc(l.id)}" title="Cycle fare tier">Fare: ${esc(fare)}</button>
                     <button type="button" class="mini-btn" data-transit-op="delete" data-line-id="${esc(l.id)}" title="Delete line">✕</button>
@@ -1588,6 +1625,7 @@ export class ModalsController {
     }
 
     this.renderCityCouncilSection(state, chosen);
+
 
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
       const ordId = toggle.dataset.ordinance as CityOrdinanceId | undefined;

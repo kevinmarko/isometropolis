@@ -133,6 +133,7 @@ function resetWorldMetadata(world: WorldState): void {
       clean_air: false,
       night_markets: false,
       free_clinics: false,
+      zero_waste: false,
     };
     civ.workforce = undefined;
     civ.demographics = undefined;

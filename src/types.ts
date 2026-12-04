@@ -36,7 +36,7 @@ export type ViewLayerMode = 'surface' | 'underground';
  * Look and small effect variant of a `park` tile (plazas-and-parks, 2026-11-30). Undefined = 'classic', the
  * original Civic Park, so old saves and parks built without a choice are unchanged. See PARK_STYLE_DEFS.
  */
-export type ParkStyle = 'classic' | 'garden' | 'town_square' | 'playground' | 'sports' | 'market_square';
+export type ParkStyle = 'classic' | 'garden' | 'town_square' | 'playground' | 'sports' | 'market_square' | 'beach_boardwalk';
 
 export type RoadStyle =
   | 'street'
@@ -101,6 +101,12 @@ export interface ElevatedDeckState {
    * the joining road comes from, in the interchange's local +x / -x (see getCloverleafPaths). Absent on El-Hwy ones.
    */
   atGrade?: { x: number; y: number; stem?: 1 | -1 };
+  /** Isolated curve geometry for curved Elevated Rail viaducts (`civ_el_rail`). */
+  curveGeom?: CurveTileGeom;
+  /** Isolated 8-connected diagonal step bitmask (`NE=1, SE=2, SW=4, NW=8`) for curved/diagonal `el_rail` decks. */
+  diagEdges?: number;
+  /** Corridor capacity upgrade tier (1..4) on `el_rail` viaducts. */
+  level?: 1 | 2 | 3 | 4;
 }
 
 export interface MountainTunnelTube {
@@ -214,7 +220,14 @@ export type StructureType =
   | 'sewage_outfall'
   | 'sewage_plant'
   | 'landfill'
-  | 'incinerator';
+  | 'incinerator'
+  | 'compost_yard'
+  | 'plasma_gasifier'
+  | 'library'
+  | 'campus_dorm'
+  | 'science_hall'
+  | 'campus_quad'
+  | 'campus_field';
 
 export type ToolId =
   | 'inspect'
@@ -258,6 +271,7 @@ export type ToolId =
   | 'raise_land'
   | 'lower_land'
   | 'plant_forest'
+  | 'terra_beach'
   | 'bless_fertility'
   | 'spawn_ore'
   | 'rain_cloud'
@@ -339,6 +353,13 @@ export type ToolId =
   | 'civ_sewage_plant'
   | 'civ_landfill'
   | 'civ_incinerator'
+  | 'civ_compost'
+  | 'civ_plasma_waste'
+  | 'civ_library'
+  | 'civ_campus_dorm'
+  | 'civ_science_hall'
+  | 'civ_campus_quad'
+  | 'civ_campus_field'
   | 'level_terrain'
   | 'smooth_slope'
   | 'carve_river';
@@ -353,7 +374,8 @@ export type DistrictSpecialization =
   | 'mining'
   | 'agri_food'
   | 'tech_office'
-  | 'tourism_leisure';
+  | 'tourism_leisure'
+  | 'university_campus';
 
 export interface DistrictPolicies {
   highRiseBan: boolean;
@@ -407,6 +429,8 @@ export interface TransitLine {
   /** Phase 2: daily boardings per stop (from, stops, to), from the same trip assignment. */
   stopBoardings?: Array<{ x: number; y: number; boardings: number }>;
   fleetSize?: number;
+  /** Paid vehicle/consist capacity upgrade tier (1 = Standard, 2 = Articulated, 3 = Double-Deck, 4 = Automated Express). */
+  capacityLevel?: 1 | 2 | 3 | 4;
   /** True once the player chose a fleet size; otherwise the sim auto-sizes it from demand on every rebuild. */
   fleetUserSet?: boolean;
   fareTier?: 'free' | 'standard' | 'premium';
@@ -495,6 +519,16 @@ export function getRailCurveGeom(t: Tile | undefined): CurveTileGeom | undefined
   return undefined;
 }
 
+/** Resolve isolated curve geometry for an Elevated Rail (`el_rail`) viaduct tile. */
+export function getElRailCurveGeom(t: Tile | undefined): CurveTileGeom | undefined {
+  return t?.elevatedDeck?.kind === 'el_rail' ? t.elevatedDeck.curveGeom : undefined;
+}
+
+/** Resolve isolated curve geometry for an underground Subway (`subwayTunnel`) bore tile. */
+export function getSubwayCurveGeom(t: Tile | undefined): CurveTileGeom | undefined {
+  return t?.subwayTunnel ? t.subwayCurveGeom : undefined;
+}
+
 export interface Tile {
   x: number;
   y: number;
@@ -509,7 +543,7 @@ export interface Tile {
   zoneDensity: ZoneDensity;
   structure: StructureType;
   structureEra: EraId;
-  level: 1 | 2 | 3;
+  level: 1 | 2 | 3 | 4;
   hp: number;
   maxHp: number;
   buildProgress: number;
@@ -595,6 +629,14 @@ export interface Tile {
   eventSurgeLoad?: number;
   underCanal?: boolean;
   breachedGate?: boolean;
+  /** Isolated curve geometry for underground `subwayTunnel` bores. */
+  subwayCurveGeom?: CurveTileGeom;
+  /** Isolated 8-connected diagonal step bitmask (`NE=1, SE=2, SW=4, NW=8`) for curved/diagonal `subwayTunnel` bores. */
+  subwayDiagEdges?: number;
+  /** Underground subway corridor signaling/capacity tier (1..4). */
+  subwayLevel?: 1 | 2 | 3 | 4;
+  /** Cardinal facing (0..3) for road-top sidewalk `hasSubwayStation` stairwell entrances. */
+  subwayStationRot?: 0 | 1 | 2 | 3;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -642,7 +684,7 @@ export interface InvasionEvent {
   /** True once the leader bounty / repel spoils were handled. Undefined in legacy saves. */
   spoilsAwarded?: boolean;
 }
-export type CityOrdinanceId = 'transit_subsidy' | 'clean_air' | 'night_markets' | 'free_clinics';
+export type CityOrdinanceId = 'transit_subsidy' | 'clean_air' | 'night_markets' | 'free_clinics' | 'zero_waste';
 export type DepartmentBudgetId = 'roadsTransit' | 'firePolice' | 'educationHealth' | 'utilities';
 
 export interface DepartmentBudget {
@@ -1394,6 +1436,25 @@ export type FollowTarget =
   | { kind: 'unit'; unitId: number }
   | { kind: 'transit_line'; lineId: string; vehicleIdx: number };
 
+export interface CampusSynergySummary {
+  tier: 0 | 1 | 2 | 3;
+  tierLabel: string;
+  campusBuildings: number;
+  distinctKinds: number;
+  loreMult: number;
+  scholarBonusPct: number;
+  landValueBonus: number;
+  tourismBonus: number;
+  /** Multiplier on the Education capacity of the cluster's University, Library, Science Hall & Academy. */
+  eduCapacityMult: number;
+  /** Multiplier on those stations' service radius. */
+  eduReachMult: number;
+  /** Extra desirability (percent) of office towers near a Tier III University. */
+  officeDesirabilityPct: number;
+  /** Extra student riders (percent) on transit lines serving a Tier III campus. */
+  transitRidershipPct: number;
+}
+
 export interface Civilization {
   id: number;
   name: string;
@@ -1486,6 +1547,9 @@ export interface Civilization {
   migration?: MigrationReport;
   archaeology?: CurationState;
   tourism?: TourismReport;
+  campusSynergy?: CampusSynergySummary;
+  /** Citizen well-being from coastal Beach Boardwalks, rebuilt every city-systems pass (sim/citySystems.ts); livability reads it. */
+  beachWellbeing?: number;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
 }

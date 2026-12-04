@@ -49,7 +49,12 @@ import {
   gantryCrane,
   sawtooth,
 } from './heroKit.ts';
-import { emitLotRailCurve, emitLotRailSegment, lorry } from './industrial.ts';
+import { emitElevatedSkybridgeStubs, emitLotRailCurve, emitLotRailSegment, lorry } from './industrial.ts';
+import {
+  type BuildingRot,
+  hasAdjacentElevatedRoad,
+  resolveStationElevationMode,
+} from '../../sim/stationAlignment.ts';
 import { RAIL_SURFACE_HEAD_Y, collectLotRailSockets, toLocalSocket } from '../roads/railGeom.ts';
 import { buildCathedral, buildLighthouse, buildObservationTower } from './civicExpansion.ts';
 
@@ -84,81 +89,270 @@ export function floodlights(lot: Lot, f: Lot['f'], hu: number, hv: number, y = 0
   });
 }
 
-function buildGrandCentral(lot: Lot): void {
-  // Align barrel-vaulted train sheds along incoming rail axis (`u`) unless the player set an explicit facing
-  const alignSwap = !lot.userRotated && (lot.railSides[0] || lot.railSides[2]) && !(lot.railSides[1] || lot.railSides[3]);
-  const baseRot = alignSwap ? (lot.f.rot + 1) % 4 : lot.f.rot;
-  const { f, hu, hv } = orientedFrame(lot, baseRot);
+/** Depth (local v) the elevated concourse terrace takes from the headhouse; 0 when the lot is too shallow for one. */
+function grandCentralTerraceDepth(hv: number, shedV1: number, headV1: number): number {
+  const t = Math.min(0.26 + 0.05 * hv, headV1 - shedV1 - 0.415);
+  return t >= 0.2 ? t : 0;
+}
+
+/**
+ * Elevated concourse terrace for `grand_central` in 'elevated' / 'dual' mode: a paved slab at `HIGHWAY_DECK_H` (same
+ * limestone/concrete section as the shed deck, so it joins flush at `tv0`) on a colonnaded undercroft, ringed by a
+ * stone-and-steel balustrade (+v edge and both u ends), with two stair/elevator towers that drop to the street-level
+ * hall, planters, benches and lamps. Lit parts are emissive only when the lot is powered and not boarded.
+ * `tv0..tv1` is the terrace span in local v; everything stays inside `+-(hu - 0.004)` in u.
+ */
+function emitGrandCentralTerrace(lot: Lot, tv0: number, tv1: number): void {
+  const { f, hu, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
-  const { lit, abandoned, damaged, civCol } = lot;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const deckY = HIGHWAY_DECK_H;
+  const slabH = 0.036;
+  const deckBot = deckY - slabH;
+  const ue = hu - 0.004;
+  const stone = wc(P.limestone[3]);
+  const steel = wc(P.steelDark);
+
+  // Deck slab (same section/colours as the shed viaduct slab) + paved inlay, 0.004 proud of the deck
+  f.rbox(s, -ue, tv0, ue, tv1, deckBot, slabH, wc(P.limestone[2]), { top: wc(P.concrete[1]) });
+  f.rbox(s, -ue + 0.06, tv0 + 0.03, ue - 0.06, tv1 - 0.04, deckY, 0.004, wc(P.paving));
+
+  // Stair / elevator towers at both ends, dropping from the deck through the undercroft to the street-level hall
+  const towerU = hu - 0.2;
+  const tvc = tv1 - 0.13;
+  const glassCol = boarded ? rgb('#252d36') : rgb('#44607a');
+  const doorCol = rgb('#2a2f36');
+  for (const side of [-1, 1]) {
+    const uc = side * towerU;
+    f.rbox(s, uc - 0.07, tvc - 0.075, uc + 0.07, tvc + 0.075, 0.015, deckY + 0.12 - 0.015, wc(P.limestone[2]), {
+      top: wc(P.flatRoof[1]),
+    });
+    f.rbox(m, uc - 0.075, tvc - 0.08, uc + 0.075, tvc + 0.08, deckY + 0.12, 0.012, steel);
+    for (const nv of [-1, 1]) {
+      const fv = tvc + nv * 0.075;
+      f.face(on ? e : g, uc, fv, 0, nv, -0.036, 0.036, deckY + 0.03, deckY + 0.1, on ? rgb('#ffd890') : glassCol, on ? 0.85 : 0, 0.003);
+      f.face(s, uc, fv, 0, nv, -0.032, 0.032, 0.025, 0.11, doorCol, 0, 0.003);
+    }
+    for (const nu of [-1, 1]) {
+      f.face(on ? e : g, uc + nu * 0.07, tvc, nu, 0, -0.03, 0.03, deckY + 0.03, deckY + 0.1, on ? rgb('#ffd890') : glassCol, on ? 0.85 : 0, 0.003);
+    }
+  }
+
+  // Undercroft colonnade: two rows of slim limestone piers carrying the deck (skipping the tower footprints)
+  const colN = Math.max(3, Math.round((2 * ue) / 0.55) + 1);
+  for (const cv of [tv0 + 0.05, tv1 - 0.05]) {
+    for (let k = 0; k < colN; k++) {
+      const cu = -ue + 0.08 + (k / (colN - 1)) * (2 * ue - 0.16);
+      if (Math.abs(Math.abs(cu) - towerU) < 0.14) continue;
+      f.rbox(s, cu - 0.02, cv - 0.02, cu + 0.02, cv + 0.02, 0.015, deckBot - 0.015, stone);
+    }
+  }
+
+  // Balustrade: stone plinth + steel rail on posts, along the +v edge and both u ends (ends meet the +v run edge to edge)
+  const rail = (ua: number, va: number, ub: number, vb: number): void => {
+    f.rbox(s, ua, va, ub, vb, deckY, 0.012, stone);
+    f.rbox(m, ua, va, ub, vb, deckY + 0.05, 0.008, steel);
+    const alongU = Math.abs(ub - ua) >= Math.abs(vb - va);
+    const len = alongU ? Math.abs(ub - ua) - 0.012 : Math.abs(vb - va) - 0.012;
+    const n = Math.max(2, Math.round(len / 0.1));
+    detail(f, () => {
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        const pu = alongU ? ua + 0.006 + (ub - ua - 0.012) * t : (ua + ub) / 2;
+        const pv = alongU ? (va + vb) / 2 : va + 0.006 + (vb - va - 0.012) * t;
+        f.box(m, pu, deckY + 0.012, pv, 0.008, 0.038, 0.008, steel);
+      }
+    });
+  };
+  const vr0 = tv1 - 0.024, vr1 = tv1 - 0.012;
+  rail(-(ue - 0.012), vr0, ue - 0.012, vr1);
+  rail(ue - 0.024, tv0 + 0.012, ue - 0.012, vr0);
+  rail(-(ue - 0.012), tv0 + 0.012, -(ue - 0.024), vr0);
+
+  // Planters (stone boxes, lawn top, clipped hedge) along the balustrade between the towers, lamps in the gaps
+  const s0 = -towerU + 0.17;
+  const span = 2 * (towerU - 0.17);
+  const np = Math.max(2, Math.floor(span / 0.3));
+  const pitch = span / np;
+  const pv0 = tv1 - 0.085, pv1 = tv1 - 0.04;
+  detail(f, () => {
+    for (let i = 0; i < np; i++) {
+      const pc = s0 + (i + 0.5) * pitch;
+      f.rbox(s, pc - 0.08, pv0, pc + 0.08, pv1, deckY + 0.004, 0.032, wc(P.limestone[0]), { top: wc(P.lawn) });
+      f.dome(s, pc, deckY + 0.036, (pv0 + pv1) / 2, 0.034, wc(P.hedge), 6, 2, 0.8);
+    }
+    for (let i = 1; i < np; i++) lampPost(f, s0 + i * pitch, (pv0 + pv1) / 2, deckY + 0.004, 0.1, on);
+    // benches along the shed side of the terrace
+    for (const bu of [-hu * 0.62, -hu * 0.3, hu * 0.3, hu * 0.62]) bench(f, bu, tv0 + 0.075, true, deckY + 0.004);
+  });
+}
+
+function buildGrandCentral(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged, civCol } = lot;
+  const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const mode = resolveStationElevationMode(
+    lot.tiles,
+    lot.tx,
+    lot.ty,
+    lot.w,
+    lot.h,
+    f.rot as BuildingRot
+  );
   floodlights(lot, f, hu, hv, 0.016, 5);
 
   // Granite terminal plaza
   pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, wc(P.limestone[1]), 0, 0.015);
 
   const u0 = -hu + MARGIN, u1 = hu - MARGIN;
-  const shedV0 = -hv + MARGIN, shedV1 = Math.min(0.22, hv * 0.28);
-  const headV0 = shedV1, headV1 = hv - MARGIN - 0.06;
+  // On 2x2 (`hv = 1.0`), `shedV0 = -0.95, shedV1 = -0.05` centers the middle train shed dead-on `v = -0.50`
+  const shedV0 = -hv + 0.05;
+  const shedV1 = hv >= 0.9 ? -0.05 : Math.min(0.18, hv * 0.24);
+  const headV1 = hv - MARGIN - 0.06;
+  // Elevated / dual stations carve a raised concourse terrace out of the headhouse's rear (shed side); ground mode adds 0.
+  const terraceT = mode === 'ground' ? 0 : grandCentralTerraceDepth(hv, shedV1, headV1);
+  const headV0 = shedV1 + 0.015 + terraceT;
   const limestone = wc(LIME_HI);
   const trim = wc(rgb('#e8dfca'));
   const copper = wc(TEAL);
   const copperDark = wc(TEAL_DARK);
   const gold = wc(P.gold);
+  const ballastCol = wc(P.gravel);
+  const tieCol = wc(P.timber);
 
-  // 1. Elevated masonry viaduct substructure & 3 parallel iron-and-glass barrel-vaulted train sheds
-  const deckY = Math.max(0.38, HIGHWAY_DECK_H - 0.16); // ~0.42 so barrel crown ~0.68 encloses el_rail (0.58)
+  // 1. Adaptive Train Sheds (`-v` half): exact `HIGHWAY_DECK_H = 0.58` viaduct deck in 'elevated'/'dual' mode,
+  //    or ground-level through-tracks at `0.062` in 'ground' (and lower arch level in 'dual') mode.
   const shedCount = 3;
   const shedSpan = (shedV1 - shedV0) / shedCount;
-  // Masonry arcade base under sheds
-  f.rbox(s, u0, shedV0, u1, shedV1, 0.015, deckY - 0.015, wc(P.limestone[1]));
-  // Dark viaduct portal openings on +u / -u ends
-  for (let i = 0; i < shedCount; i++) {
-    const sv0 = shedV0 + i * shedSpan + 0.015;
-    const sv1 = sv0 + shedSpan - 0.03;
-    const svm = (sv0 + sv1) / 2;
-    const rise = Math.min(0.24, shedSpan * 0.62);
-    // Dark arched viaduct portals under each shed on both flanks (breaks up the plain masonry base)
-    for (const [pu, pn] of [[u1, 1], [u0, -1]] as Array<[number, number]>) {
-      const ph = Math.min(shedSpan * 0.34, 0.1);
-      archFace(f, s, pu, svm, pn, 0, 0, ph + 0.012, 0.02, deckY - 0.035, wc(P.limestone[3]), 0, 0.0035);
-      archFace(f, s, pu, svm, pn, 0, 0, ph, 0.02, deckY - 0.042, wc(rgb('#2a2e35')), 0, 0.006);
+
+  if (mode === 'elevated' || mode === 'dual') {
+    const deckY = HIGHWAY_DECK_H;
+    const deckBot = deckY - 0.036;
+    if (mode === 'dual') {
+      // 4 longitudinal masonry pier walls separating 3 open ground-level through-track tunnels
+      for (let wIdx = 0; wIdx <= shedCount; wIdx++) {
+        const wv = shedV0 + wIdx * shedSpan;
+        f.rbox(s, u0, wv - 0.02, u1, wv + 0.02, 0.015, deckBot - 0.015, wc(P.limestone[1]));
+      }
+      for (let i = 0; i < shedCount; i++) {
+        const svm = shedV0 + (i + 0.5) * shedSpan;
+        emitLotRailSegment(f, -hu, svm, hu, svm, 0.015, {
+          ballastCol,
+          tieCol,
+          ballastHalfW: Math.min(0.09, shedSpan * 0.28),
+        });
+      }
+    } else {
+      f.rbox(s, u0, shedV0, u1, shedV1, 0.015, deckBot - 0.015, wc(P.limestone[1]));
     }
-    // Platform deck + subtle warm amber platform edge strips inside shed
-    f.rbox(s, u0 + 0.02, sv0 + 0.02, u1 - 0.02, sv1 - 0.02, deckY, 0.02, wc(P.limestone[3]));
-    if (lit > 0 && !boarded) {
-      f.rbox(e, u0 + 0.04, svm - 0.025, u1 - 0.04, svm + 0.025, deckY + 0.021, 0.008, rgb('#e5a952'), { e: 0.55 });
-      archFace(f, e, u1, svm, 1, 0, 0, shedSpan * 0.4, deckY + 0.02, deckY + rise * 0.95, rgb('#ffcf7a'), 0.7, 0.006);
-      archFace(f, e, u0, svm, -1, 0, 0, shedSpan * 0.4, deckY + 0.02, deckY + rise * 0.95, rgb('#ffcf7a'), 0.7, 0.006);
+    // Full-width upper viaduct slab at exact `HIGHWAY_DECK_H = 0.58`
+    f.rbox(s, -hu + 0.004, shedV0, hu - 0.004, shedV1, deckBot, deckY - deckBot, wc(P.limestone[2]), {
+      top: wc(P.concrete[1]),
+    });
+
+    for (let i = 0; i < shedCount; i++) {
+      const sv0 = shedV0 + i * shedSpan + 0.012;
+      const sv1 = sv0 + shedSpan - 0.024;
+      const svm = (sv0 + sv1) * 0.5;
+      const rise = Math.min(0.23, shedSpan * 0.68);
+      if (mode === 'elevated') {
+        for (const [pu, pn] of [[u1, 1], [u0, -1]] as Array<[number, number]>) {
+          const ph = Math.min(shedSpan * 0.34, 0.1);
+          archFace(f, s, pu, svm, pn, 0, 0, ph + 0.012, 0.02, deckBot - 0.03, wc(P.limestone[3]), 0, 0.0035);
+          archFace(f, s, pu, svm, pn, 0, 0, ph, 0.02, deckBot - 0.038, wc(rgb('#2a2e35')), 0, 0.006);
+        }
+      }
+      // Continuous standard-gauge elevated through-track across `-hu .. +hu` at 0.58 (`headY = 0.634`)
+      emitLotRailSegment(f, -hu, svm, hu, svm, deckY, {
+        headY: deckY + 0.054,
+        ballastCol,
+        tieCol,
+        ballastHalfW: Math.min(0.088, shedSpan * 0.28),
+      });
+      // Flanking raised limestone side-platform strips inside each shed (`y = 0.58 .. 0.634`)
+      const pEdge = Math.min(0.048, shedSpan * 0.16);
+      f.rbox(s, u0 + 0.01, sv0, u1 - 0.01, sv0 + pEdge, deckY, 0.054, wc(P.limestone[3]));
+      f.rbox(s, u0 + 0.01, sv1 - pEdge, u1 - 0.01, sv1, deckY, 0.054, wc(P.limestone[3]));
+
+      const vaultY = deckY + 0.054;
+      if (lit > 0 && !boarded) {
+        archFace(f, e, u1, svm, 1, 0, 0, shedSpan * 0.36, vaultY + 0.02, vaultY + rise * 0.92, rgb('#ffcf7a'), 0.7, 0.006);
+        archFace(f, e, u0, svm, -1, 0, 0, shedSpan * 0.36, vaultY + 0.02, vaultY + rise * 0.92, rgb('#ffcf7a'), 0.7, 0.006);
+      }
+      f.barrelU(
+        g,
+        u0,
+        u1,
+        sv0,
+        sv1,
+        vaultY,
+        rise,
+        boarded ? rgb('#232a33') : wc(rgb('#a9c3c8')),
+        12,
+        0,
+        boarded ? wc(P.steelDark) : wc(rgb('#cfe0e2'))
+      );
+      if (lit > 0 && !boarded) {
+        f.rbox(e, u0 + 0.05, svm - 0.016, u1 - 0.05, svm + 0.016, vaultY + rise - 0.004, 0.012, rgb('#ffcf7a'), { e: 0.8 });
+      }
+      const ribs = 4;
+      const ironRib = wc(rgb('#4a5550'));
+      for (let k = 0; k <= ribs; k++) {
+        const ru = u0 + (k / ribs) * (u1 - u0);
+        f.barrelU(m, ru - 0.0175, ru + 0.0175, sv0 - 0.003, sv1 + 0.003, vaultY, rise + 0.007, ironRib, 10);
+      }
     }
-    // Glass barrel vault (AD round 3 C1 / AD6): pale grey-green glass `#a9c3c8` with lighter glazed end
-    // lunettes, so the sheds read as glass and iron, not a saturated blue-yellow tube.
-    f.barrelU(
-      g,
-      u0,
-      u1,
-      sv0,
-      sv1,
-      deckY + 0.02,
-      rise,
-      boarded ? rgb('#232a33') : wc(rgb('#a9c3c8')),
-      12,
-      0,
-      boarded ? wc(P.steelDark) : wc(rgb('#cfe0e2'))
-    );
-    if (lit > 0 && !boarded) {
-      // warm amber glow lines along the crown: cool glass by day, lantern-lit shed by night
-      f.rbox(e, u0 + 0.05, svm - 0.016, u1 - 0.05, svm + 0.016, deckY + 0.02 + rise - 0.004, 0.012, rgb('#ffcf7a'), { e: 0.8 });
+  } else {
+    // Ground-mode monumental train sheds: 3 standard-gauge through-tracks at `0.062` enclosed by arched stone colonnades & glass vaults
+    const wallTopY = 0.32;
+    for (let wIdx = 0; wIdx <= shedCount; wIdx++) {
+      const wv = shedV0 + wIdx * shedSpan;
+      f.rbox(s, u0, wv - 0.016, u1, wv + 0.016, 0.015, wallTopY - 0.015, wc(P.limestone[2]));
     }
-    // Five wrought-iron arch ribs per vault (C1: fewer, heavier ribs read as structure, not caterpillar segments)
-    const ribs = 4;
-    const ironRib = wc(rgb('#4a5550'));
-    for (let k = 0; k <= ribs; k++) {
-      const ru = u0 + (k / ribs) * (u1 - u0);
-      f.barrelU(m, ru - 0.0175, ru + 0.0175, sv0 - 0.003, sv1 + 0.003, deckY + 0.02, rise + 0.007, ironRib, 10);
+    for (let i = 0; i < shedCount; i++) {
+      const sv0 = shedV0 + i * shedSpan + 0.016;
+      const sv1 = shedV0 + (i + 1) * shedSpan - 0.016;
+      const svm = (sv0 + sv1) * 0.5;
+      const rise = Math.min(0.24, shedSpan * 0.72);
+      emitLotRailSegment(f, -hu, svm, hu, svm, 0.015, {
+        ballastCol,
+        tieCol,
+        ballastHalfW: Math.min(0.088, shedSpan * 0.28),
+      });
+      const pEdge = Math.min(0.044, shedSpan * 0.15);
+      f.rbox(s, u0 + 0.01, sv0, u1 - 0.01, sv0 + pEdge, 0.015, 0.05, wc(P.limestone[3]));
+      f.rbox(s, u0 + 0.01, sv1 - pEdge, u1 - 0.01, sv1, 0.015, 0.05, wc(P.limestone[3]));
+
+      f.barrelU(
+        g,
+        u0,
+        u1,
+        sv0 - 0.006,
+        sv1 + 0.006,
+        wallTopY,
+        rise,
+        boarded ? rgb('#232a33') : wc(rgb('#a9c3c8')),
+        12,
+        0,
+        boarded ? wc(P.steelDark) : wc(rgb('#cfe0e2'))
+      );
+      if (lit > 0 && !boarded) {
+        f.rbox(e, u0 + 0.05, svm - 0.016, u1 - 0.05, svm + 0.016, wallTopY + rise - 0.004, 0.012, rgb('#ffcf7a'), { e: 0.8 });
+      }
+      const ribs = 4;
+      const ironRib = wc(rgb('#4a5550'));
+      for (let k = 0; k <= ribs; k++) {
+        const ru = u0 + (k / ribs) * (u1 - u0);
+        f.barrelU(m, ru - 0.0175, ru + 0.0175, sv0 - 0.009, sv1 + 0.009, wallTopY, rise + 0.007, ironRib, 10);
+      }
     }
   }
+
+  // 1b. Elevated concourse terrace at deck height, joined flush to the shed's +v edge (elevated / dual only).
+  if (terraceT > 0) emitGrandCentralTerrace(lot, shedV1, shedV1 + terraceT - 0.025);
 
   // 2. Grand Beaux-Arts limestone headhouse facing +v (avenue) & flanking -u (park plaza)
   const headH = 0.52;
@@ -256,6 +450,9 @@ function buildGrandCentral(lot: Lot): void {
     car(f, -hu * 0.54, hv - 0.035, true, P.yellow, 0.015);
     car(f, hu * 0.54, hv - 0.035, true, P.yellow, 0.015);
     flagPole(f, 0, headV1 - 0.06, roofY + 0.22, 0.12, civCol);
+  }
+  if (hasAdjacentElevatedRoad(lot.tiles, lot.tx, lot.ty, lot.w, lot.h)) {
+    emitElevatedSkybridgeStubs(lot, { baseY: 0.015, towerAlign: 'center' });
   }
 }
 

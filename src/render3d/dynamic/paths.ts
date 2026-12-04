@@ -2,9 +2,10 @@
  * Deterministic transport heights, right-hand lane offsets, 8.4s traffic signal cycle,
  * and zero-allocation filleted spline path sampling for DynamicLayer3D.
  */
-import { MAP_SIZE, Tile, getRailCurveGeom } from '../../types.ts';
+import { MAP_SIZE, Tile, getElRailCurveGeom, getRailCurveGeom } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
-import { ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from '../coords3d.ts';
+import { HIGHWAY_DECK_H, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from '../coords3d.ts';
+import { resolveBuildingFootprint, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import { getRoadDeckHeightAt } from '../roads/splines.ts';
 import { overpassLift } from '../roads/overpassGeometry.ts';
 import { DIR8_VEC, LayerHint } from './types.ts';
@@ -128,6 +129,22 @@ export function sampleWorldHeight(
   if (layerHint === 'rail' && t.elevatedDeck?.kind === 'el_rail') {
     res.y = getRoadDeckHeightAt(mesh, tiles, x, z, 'el_rail');
     return res;
+  }
+  if (
+    layerHint === 'rail' &&
+    (t.structure === 'train_station' ||
+      t.structure === 'grand_central' ||
+      t.structure === 'freight_depot' ||
+      t.structure === 'transit_portal')
+  ) {
+    const fp = resolveBuildingFootprint(tiles, t);
+    if (fp) {
+      const mode = resolveStationElevationMode(tiles, fp.ox, fp.oy, fp.w, fp.h);
+      if (mode === 'elevated' || mode === 'dual') {
+        res.y = tileBaseY(fp.primary) + HIGHWAY_DECK_H;
+        return res;
+      }
+    }
   }
   if (t.elevatedDeck && !t.elevatedDeck.isRamp && t.structure === 'none') {
     res.y = getRoadDeckHeightAt(mesh, tiles, x, z, t.elevatedDeck.kind === 'el_rail' ? 'el_rail' : 'highway');
@@ -302,7 +319,9 @@ export function expandCurveTilePoints(
   tileCoords: ReadonlyArray<{ x: number; y: number }>,
   ptsOut: Array<[number, number]>,
   stepsPerCurveTile = 4,
-  isRail = false
+  isRail = false,
+  /** Packed `y * MAP_SIZE + x` tiles a ground-level train passes UNDER an el_rail deck (see `railUnderDeckTiles`). */
+  underDeck?: ReadonlySet<number>
 ): void {
   const push = (wx: number, wz: number): void => {
     const last = ptsOut[ptsOut.length - 1];
@@ -314,7 +333,12 @@ export function expandCurveTilePoints(
   for (let k = 0; k < n; k++) {
     const curr = tileCoords[k];
     const t = tiles[curr.y]?.[curr.x];
-    const cg = isRail ? getRailCurveGeom(t) : t?.curveGeom;
+    // Rail trains follow a curved viaduct (isolated `elevatedDeck.curveGeom`) unless they pass under it at grade.
+    const cg = isRail
+      ? underDeck?.has(curr.y * MAP_SIZE + curr.x)
+        ? getRailCurveGeom(t)
+        : (getElRailCurveGeom(t) ?? getRailCurveGeom(t))
+      : t?.curveGeom;
     if (!cg) {
       push(curr.x + 0.5, curr.y + 0.5);
       continue;

@@ -47,6 +47,10 @@
  */
 import type { CardinalDir8, Tile } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
+import {
+  resolveBuildingFootprint,
+  stationAcceptsElRailStep,
+} from './stationAlignment.ts';
 
 type Card = 0 | 2 | 4 | 6;
 const CARDS: readonly Card[] = [0, 2, 4, 6];
@@ -99,7 +103,72 @@ function isLevelCrossing(t: Tile | undefined): boolean {
   return Boolean(t && t.hasRailCrossing && t.structure === 'road' && !t.elevatedDeck);
 }
 
-/** A rail bridge, station, portal or depot at ground level: like a level crossing it cannot slope, so a viaduct joining it ramps on its own side. */
+/** Ground-only fixed rail building join (rail bridge or transit depot): cannot carry an elevated deck or slope. */
+function isAlwaysGroundRailBuilding(t: Tile | undefined): boolean {
+  if (!t || t.elevatedDeck || t.isTunnel || t.tunnelTube) return false;
+  return t.structure === 'rail_bridge' || t.structure === 'transit_depot';
+}
+
+/**
+ * True when an `el_rail` viaduct tile `(vx, vy)` stepping `(dx, dy)` into `n` meets an adaptive rail building
+ * (`train_station`, `grand_central`, `freight_depot`, `transit_portal`) at an aligned elevated mouth.
+ */
+function isElevatedBuildingMouthJoin(tiles: Tile[][], vx: number, vy: number, n: Tile | undefined): boolean {
+  if (!n || n.elevatedDeck || n.isTunnel || n.tunnelTube) return false;
+  return stationAcceptsElRailStep(tiles, vx, vy, n);
+}
+
+/**
+ * True when an adaptive station / freight depot sits directly between an incoming `el_rail` viaduct on `(vx, vy)`
+ * and plain ground-only rail on its opposite in-line side (grade-transition join requiring a ramp on the viaduct side).
+ */
+function isGradeTransitionBuildingJoin(
+  tiles: Tile[][],
+  vx: number,
+  vy: number,
+  dx: number,
+  dy: number,
+  n: Tile | undefined
+): boolean {
+  if (!n || n.elevatedDeck || n.isTunnel || n.tunnelTube) return false;
+  if (isAlwaysGroundRailBuilding(n)) return true;
+  if (n.structure === 'transit_portal') return false;
+  if (
+    n.structure !== 'train_station' &&
+    n.structure !== 'grand_central' &&
+    n.structure !== 'freight_depot'
+  ) {
+    return false;
+  }
+  if (!stationAcceptsElRailStep(tiles, vx, vy, n)) return false;
+  const fp = resolveBuildingFootprint(tiles, n);
+  if (!fp) return false;
+
+  let hasOppositeElRail = false;
+  let hasOppositeGroundRail = false;
+  const checkOpp = (ox: number, oy: number): void => {
+    const opp = at(tiles, ox, oy);
+    if (!opp) return;
+    if (isPlayerElRail(opp, tiles)) hasOppositeElRail = true;
+    else if (isBaseGroundTrack(opp, tiles) || isLevelCrossing(opp) || opp.structure === 'rail_bridge') {
+      hasOppositeGroundRail = true;
+    }
+  };
+
+  if (dx > 0) {
+    for (let ry = 0; ry < fp.h; ry++) checkOpp(fp.ox + fp.w, fp.oy + ry);
+  } else if (dx < 0) {
+    for (let ry = 0; ry < fp.h; ry++) checkOpp(fp.ox - 1, fp.oy + ry);
+  } else if (dy > 0) {
+    for (let rx = 0; rx < fp.w; rx++) checkOpp(fp.ox + rx, fp.oy + fp.h);
+  } else if (dy < 0) {
+    for (let rx = 0; rx < fp.w; rx++) checkOpp(fp.ox + rx, fp.oy - 1);
+  }
+
+  return !hasOppositeElRail && hasOppositeGroundRail;
+}
+
+/** Legacy 1-tile check used for old-save ground-origin ramp inference and perpendicular ground-track branch checks. */
 function isRailBuildingJoin(t: Tile | undefined): boolean {
   if (!t || t.elevatedDeck || t.isTunnel || t.tunnelTube) return false;
   return (
@@ -112,9 +181,20 @@ function isRailBuildingJoin(t: Tile | undefined): boolean {
   );
 }
 
-/** A ground join that cannot carry a ramp: a level crossing or a rail bridge / station / depot. */
+/** A ground join that cannot carry a ramp: a level crossing or a ground rail building. */
 function isFixedJoin(t: Tile | undefined): boolean {
   return isLevelCrossing(t) || isRailBuildingJoin(t);
+}
+
+function isFixedViaductJoin(
+  tiles: Tile[][],
+  vx: number,
+  vy: number,
+  dx: number,
+  dy: number,
+  n: Tile | undefined
+): boolean {
+  return isLevelCrossing(n) || isGradeTransitionBuildingJoin(tiles, vx, vy, dx, dy, n);
 }
 
 /** Open ground a sloping deck may stand on (no road, building or water under it). */
@@ -137,9 +217,14 @@ function deckAxisIsNS(tiles: Tile[][], t: Tile): boolean {
   // No viaduct neighbour to say which way it runs (a one-tile click defaults roadDir to EW): lean on whatever it
   // would join, ground track, a level crossing or a rail building. Ramps already carry their axis in rampConnectDir.
   if (!ns && !ew && d && !d.isRamp) {
-    const joins = (x: number, y: number): boolean => {
-      const n = at(tiles, x, y);
-      return isBaseGroundTrack(n, tiles) || isFixedJoin(n);
+    const joins = (nx: number, ny: number): boolean => {
+      const n = at(tiles, nx, ny);
+      return (
+        isBaseGroundTrack(n, tiles) ||
+        isLevelCrossing(n) ||
+        isAlwaysGroundRailBuilding(n) ||
+        isElevatedBuildingMouthJoin(tiles, t.x, t.y, n)
+      );
     };
     const gns = joins(t.x, t.y - 1) || joins(t.x, t.y + 1);
     const gew = joins(t.x + 1, t.y) || joins(t.x - 1, t.y);
@@ -163,8 +248,26 @@ function sameRamp(t: Tile, s: RampSpec, origin: 'ground' | 'viaduct'): boolean {
   );
 }
 
-function rampDeck(s: RampSpec, origin: 'ground' | 'viaduct'): NonNullable<Tile['elevatedDeck']> {
-  return { kind: 'el_rail', roadDir: s.down as CardinalDir8, isRamp: true, rampConnectDir: s.down as CardinalDir8, rampLen: s.len, rampStep: s.step, rampOrigin: origin };
+function rampDeck(
+  s: RampSpec,
+  origin: 'ground' | 'viaduct',
+  prev?: Tile['elevatedDeck']
+): NonNullable<Tile['elevatedDeck']> {
+  return {
+    kind: 'el_rail',
+    roadDir: s.down as CardinalDir8,
+    isRamp: true,
+    rampConnectDir: s.down as CardinalDir8,
+    rampLen: s.len,
+    rampStep: s.step,
+    rampOrigin: origin,
+    ...(origin === 'viaduct' && prev?.level !== undefined ? { level: prev.level } : {}),
+  };
+}
+
+function hasCurvedOrDiagDeck(t: Tile | undefined): boolean {
+  const d = t?.elevatedDeck;
+  return Boolean(d && d.kind === 'el_rail' && (d.curveGeom !== undefined || (d.diagEdges ?? 0) !== 0));
 }
 
 /** Plans the ramp set for the viaduct tiles in `viaduct` (row-major indices). Pure: reads the base topology only. */
@@ -196,9 +299,9 @@ function planRamps(tiles: Tile[][], viaduct: readonly number[]): Map<number, Ram
       const [dx, dy] = VEC[d];
       if (isV(x + dx, y + dy)) continue;
       const g1 = at(tiles, x + dx, y + dy);
-      const fixed = isFixedJoin(g1);
+      const fixed = isFixedViaductJoin(tiles, x, y, dx, dy, g1);
       if (!fixed && !isBaseGroundTrack(g1, tiles)) continue;
-      // The joining tile cannot slope: a level crossing / rail building, or ground track with a T / L branch.
+      // The joining tile cannot slope: a level crossing / grade-transition rail building, or ground track with a T / L branch.
       const crossing = fixed || hasBranch(x + dx, y + dy, ns);
       // The end tile already slopes for another join: it cannot also be the top of this one.
       if (claimed.has(ei)) continue;
@@ -225,12 +328,14 @@ function planRamps(tiles: Tile[][], viaduct: readonly number[]): Map<number, Ram
       //    deck it leans on is itself the far end at a level crossing: that end needs its own (steep) ramp, so both
       //    ends take one steep tile each instead.
       if (
-        !(isV(x - 2 * dx, y - 2 * dy) && isFixedJoin(at(tiles, x - 3 * dx, y - 3 * dy))) &&
+        !(isV(x - 2 * dx, y - 2 * dy) && isFixedViaductJoin(tiles, x - 2 * dx, y - 2 * dy, -dx, -dy, at(tiles, x - 3 * dx, y - 3 * dy))) &&
         isOpenGround(e) &&
+        !hasCurvedOrDiagDeck(e) &&
         !isJunction(x, y, ns) &&
         !isJunction(x - dx, y - dy, ns) &&
         isV(x - dx, y - dy) &&
         isOpenGround(at(tiles, x - dx, y - dy)) &&
+        !hasCurvedOrDiagDeck(at(tiles, x - dx, y - dy)) &&
         isV(x - 2 * dx, y - 2 * dy) &&
         free(ei) &&
         free(bi) &&
@@ -249,7 +354,15 @@ function planRamps(tiles: Tile[][], viaduct: readonly number[]): Map<number, Ram
       }
       // 3b. A level crossing cannot slope: the viaduct's end tile becomes one steep ramp down to it, over open
       //     ground only (a ramp over a road would lift the cars on it).
-      if (crossing && isOpenGround(e) && !isJunction(x, y, ns) && isV(x - dx, y - dy) && free(ei) && !claimed.has(bi)) {
+      if (
+        crossing &&
+        isOpenGround(e) &&
+        !hasCurvedOrDiagDeck(e) &&
+        !isJunction(x, y, ns) &&
+        isV(x - dx, y - dy) &&
+        free(ei) &&
+        !claimed.has(bi)
+      ) {
         claimed.set(ei, { down: d, len: 1, step: 0 });
         level.add(bi);
         continue;
@@ -263,7 +376,7 @@ function planRamps(tiles: Tile[][], viaduct: readonly number[]): Map<number, Ram
     const x = ei % MAP_SIZE;
     const y = (ei - x) / MAP_SIZE;
     const d = openEndDir(tiles, x, y);
-    if (d === null || !free(ei) || !isOpenGround(tiles[y][x])) continue;
+    if (d === null || !free(ei) || !isOpenGround(tiles[y][x]) || hasCurvedOrDiagDeck(tiles[y][x])) continue;
     const [dx, dy] = VEC[d];
     const ns = d === 0 || d === 4;
     // (x - n * dx, y - n * dy) walks back up the line from the open end
@@ -275,6 +388,7 @@ function planRamps(tiles: Tile[][], viaduct: readonly number[]): Map<number, Ram
     if (claimed.has(bi)) continue;
     if (
       isOpenGround(at(tiles, bx, by)) &&
+      !hasCurvedOrDiagDeck(at(tiles, bx, by)) &&
       !isJunction(bx, by, ns) &&
       isV(b2x, b2y) &&
       !isJunction(b2x, b2y, ns) &&
@@ -299,7 +413,8 @@ function planRamps(tiles: Tile[][], viaduct: readonly number[]): Map<number, Ram
  * ground track, crossing or rail building on any side. Null for every other tile.
  */
 function openEndDir(tiles: Tile[][], x: number, y: number): Card | null {
-  if (!isPlayerElRail(at(tiles, x, y), tiles)) return null;
+  const self = at(tiles, x, y);
+  if (!isPlayerElRail(self, tiles) || hasCurvedOrDiagDeck(self)) return null;
   let down: Card | null = null;
   let neighbours = 0;
   for (const d of CARDS) {
@@ -308,7 +423,12 @@ function openEndDir(tiles: Tile[][], x: number, y: number): Card | null {
     if (isPlayerElRail(n, tiles)) {
       neighbours++;
       down = ((d + 4) % 8) as Card;
-    } else if (isBaseGroundTrack(n, tiles) || isFixedJoin(n)) {
+    } else if (
+      isBaseGroundTrack(n, tiles) ||
+      isLevelCrossing(n) ||
+      isAlwaysGroundRailBuilding(n) ||
+      isElevatedBuildingMouthJoin(tiles, x, y, n)
+    ) {
       return null;
     }
   }
@@ -317,16 +437,18 @@ function openEndDir(tiles: Tile[][], x: number, y: number): Card | null {
 
 /**
  * True when the viaduct tile at (x, y) is an end of the line that is still up in the air: a level deck with at most
- * one viaduct neighbour, no ramp beyond it and no station beside it (no room for a ramp). Call after the ramp fix-up.
+ * one viaduct neighbour, no ramp beyond it and no aligned station/depot/portal mouth beside it. Call after the ramp fix-up.
  */
 export function isElRailRaisedEnd(tiles: Tile[][], x: number, y: number): boolean {
-  if (!isElRailDeck(at(tiles, x, y))) return false;
+  const self = at(tiles, x, y);
+  if (!isElRailDeck(self) || hasCurvedOrDiagDeck(self)) return false;
   let neighbours = 0;
   for (const d of CARDS) {
     const [dx, dy] = VEC[d];
     const n = at(tiles, x + dx, y + dy);
     if (isElRailRamp(n) && !isPlayerElRail(n, tiles)) return false; // a ramp on the ground track beyond
-    if (n && isRailBuildingJoin(n) && n.structure !== 'rail_bridge') return false;
+    if (isElevatedBuildingMouthJoin(tiles, x, y, n)) return false;
+    if (n && n.structure === 'transit_depot' && !n.elevatedDeck && !n.isTunnel && !n.tunnelTube) return false;
     if (isPlayerElRail(n, tiles)) neighbours++;
   }
   return neighbours <= 1;
@@ -366,11 +488,17 @@ export function ensureElRailRamps(tiles: Tile[][]): Tile[] {
       const d = t.elevatedDeck!;
       if (spec) {
         if (!sameRamp(t, spec, 'viaduct')) {
-          t.elevatedDeck = rampDeck(spec, 'viaduct');
+          t.elevatedDeck = rampDeck(spec, 'viaduct', d);
           changed.push(t);
         }
       } else if (d.isRamp) {
-        t.elevatedDeck = { kind: 'el_rail', roadDir: (d.rampConnectDir ?? d.roadDir ?? 4) as CardinalDir8 };
+        t.elevatedDeck = {
+          kind: 'el_rail',
+          roadDir: (d.rampConnectDir ?? d.roadDir ?? 4) as CardinalDir8,
+          ...(d.curveGeom !== undefined ? { curveGeom: d.curveGeom } : {}),
+          ...(d.diagEdges !== undefined ? { diagEdges: d.diagEdges } : {}),
+          ...(d.level !== undefined ? { level: d.level } : {}),
+        };
         changed.push(t);
       }
       plan.delete(i);

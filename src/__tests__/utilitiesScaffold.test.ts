@@ -23,6 +23,8 @@ const TOOL_OF: Record<string, ToolId> = {
   sewage_plant: 'civ_sewage_plant',
   landfill: 'civ_landfill',
   incinerator: 'civ_incinerator',
+  compost_yard: 'civ_compost',
+  plasma_gasifier: 'civ_plasma_waste',
 };
 
 /** A flat, owned 30x30 arena at (30..59, 30..59), Age III, AI auto-build off. */

@@ -2642,8 +2642,17 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         u.tx = u.homeX + 0.5;
         u.ty = u.homeY + 0.5;
         if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.5 || moveUnit(ctx, u, dt, 2.5, 'land')) {
-          civ.wood += 1.5;
-          civ.stone += 1.0;
+          const homeSt = ctx.tiles[u.homeY]?.[u.homeX]?.structure;
+          if (homeSt === 'compost_yard') {
+            civ.food += 2.0;
+            civ.wood += 0.8;
+          } else if (homeSt === 'plasma_gasifier') {
+            civ.stone += 1.8;
+            civ.gold += 1.0;
+          } else {
+            civ.wood += 1.5;
+            civ.stone += 1.0;
+          }
           u.carryType = 'none';
           u.state = 'idle';
         }
@@ -2680,7 +2689,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               (t.structure === 'road' ||
                 t.structure === 'recycling_center' ||
                 t.structure === 'landfill' ||
-                t.structure === 'incinerator') &&
+                t.structure === 'incinerator' ||
+                t.structure === 'compost_yard' ||
+                t.structure === 'plasma_gasifier') &&
               Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
           );
           if (patrolRoad) {

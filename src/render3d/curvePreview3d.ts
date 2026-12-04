@@ -4,14 +4,17 @@
  * so foreground buildings naturally occlude it, following `.claude/skills/add-3d-overlay/SKILL.md`.
  */
 import * as THREE from 'three';
-import type { CorridorDragPlan, CurveTileGeom, Tile } from '../types.ts';
+import type { CorridorDragPlan, CurveTileGeom, Tile, ToolId } from '../types.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
-import { BRIDGE_DECK_Y, ROAD_LIFT } from './coords3d.ts';
+import { BRIDGE_DECK_Y, ELEV_UNIT, HIGHWAY_DECK_H, ROAD_LIFT, isWaterTile } from './coords3d.ts';
 import { TERRAIN_LIFT, isOverlayRoadTile, roadHeight } from './overlays3d.ts';
 import { surfaceRoadYAt } from './roads/splines.ts';
 import { terrainSurfaceHeightAt } from './terrainField.ts';
 
 export type CurvePreviewHeightSampler = (x: number, z: number, tx: number, ty: number) => number;
+export type CurvePreviewElevationMode = 'surface' | 'viaduct' | 'subway';
+
+export const SUBWAY_PREVIEW_LIFT = 0.04;
 
 export interface CurvePreviewGeometry {
   positions: number[];
@@ -23,6 +26,62 @@ export interface CurvePreviewGeometry {
 export interface CurvePreviewBuildOpts {
   valid?: boolean;
   halfWidth?: number;
+  tool?: ToolId;
+  elevationMode?: CurvePreviewElevationMode;
+}
+
+export function resolveCurvePreviewElevationMode(
+  toolOrMode?: ToolId | CurvePreviewElevationMode,
+  explicitMode?: CurvePreviewElevationMode
+): CurvePreviewElevationMode {
+  if (explicitMode === 'surface' || explicitMode === 'viaduct' || explicitMode === 'subway') {
+    return explicitMode;
+  }
+  if (toolOrMode === 'surface' || toolOrMode === 'viaduct' || toolOrMode === 'subway') {
+    return toolOrMode;
+  }
+  if (toolOrMode === 'civ_el_rail') return 'viaduct';
+  if (toolOrMode === 'civ_subway') return 'subway';
+  return 'surface';
+}
+
+export function makeCurvePreviewHeightSampler(
+  tiles: Tile[][],
+  meshCache: TerrainMeshCache,
+  plan: CorridorDragPlan | null,
+  elevationMode: CurvePreviewElevationMode = 'surface'
+): CurvePreviewHeightSampler {
+  if (elevationMode === 'viaduct') {
+    return (x, z, tx, ty) => {
+      const t = tiles[ty]?.[tx];
+      const surf = terrainSurfaceHeightAt(meshCache, tiles, x, z);
+      const base = isWaterTile(t) ? Math.max(ELEV_UNIT, surf) : surf;
+      return base + HIGHWAY_DECK_H;
+    };
+  }
+  if (elevationMode === 'subway') {
+    return (x, z) => {
+      const surf = terrainSurfaceHeightAt(meshCache, tiles, x, z) + SUBWAY_PREVIEW_LIFT;
+      const road = surfaceRoadYAt(meshCache, tiles, x, z) + 0.028;
+      return Math.max(surf, road);
+    };
+  }
+  const bridgeKeys = new Set<string>();
+  if (plan) {
+    for (const sp of plan.bridgeSpans) {
+      for (const c of sp.coords) bridgeKeys.add(`${c.x},${c.y}`);
+    }
+  }
+  return (x, z, tx, ty) => {
+    const t = tiles[ty]?.[tx];
+    if (bridgeKeys.has(`${tx},${ty}`)) {
+      return Math.max(BRIDGE_DECK_Y, terrainSurfaceHeightAt(meshCache, tiles, x, z) + ROAD_LIFT) + 0.04;
+    }
+    if (t && isOverlayRoadTile(t)) {
+      return roadHeight(meshCache, tiles, t, x, z) + 0.025;
+    }
+    return Math.max(terrainSurfaceHeightAt(meshCache, tiles, x, z), surfaceRoadYAt(meshCache, tiles, x, z)) + TERRAIN_LIFT + 0.02;
+  };
 }
 
 function clampCoord(v: number, tx: number): number {
@@ -52,6 +111,37 @@ function pushRibbon(
   for (let i = 0; i < pts.length - 1; i++) {
     const a = base + i * 2;
     idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+  }
+}
+
+function pushDashedRibbon(
+  pos: number[],
+  col: number[],
+  idx: number[],
+  pts: ReadonlyArray<{ x: number; y: number; z: number; nx: number; nz: number; r: number; g: number; b: number }>,
+  halfW: number,
+  dashPeriod = 0.42
+): void {
+  if (pts.length < 2) return;
+  const base = pos.length / 3;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    pos.push(p.x - p.nx * halfW, p.y, p.z - p.nz * halfW);
+    col.push(p.r, p.g, p.b);
+    pos.push(p.x + p.nx * halfW, p.y, p.z + p.nz * halfW);
+    col.push(p.r, p.g, p.b);
+  }
+  let acc = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const segLen = Math.hypot(p1.x - p0.x, p1.z - p0.z);
+    const midS = acc + segLen * 0.5;
+    acc += segLen;
+    if (Math.floor(midS / dashPeriod) % 2 === 0) {
+      const a = base + i * 2;
+      idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
+    }
   }
 }
 
@@ -102,8 +192,10 @@ export function buildCurvePreviewGeometry(
     return { positions, colors, indices, vertexCount: 0 };
   }
 
+  const elevationMode = resolveCurvePreviewElevationMode(opts?.tool, opts?.elevationMode);
   const valid = opts?.valid ?? plan.valid;
-  const halfW = opts?.halfWidth ?? 0.33;
+  const defaultHalfW = elevationMode === 'viaduct' ? 0.29 : elevationMode === 'subway' ? 0.26 : 0.33;
+  const halfW = opts?.halfWidth ?? defaultHalfW;
 
   const bridgeKeys = new Set<string>();
   for (const sp of plan.bridgeSpans) {
@@ -115,7 +207,7 @@ export function buildCurvePreviewGeometry(
   }
 
   const spine: Array<{ x: number; y: number; z: number; nx: number; nz: number; r: number; g: number; b: number }> = [];
-  const subSegs = 4;
+  const subSegs = elevationMode === 'subway' ? 6 : 4;
 
   for (let i = 0; i < plan.coords.length; i++) {
     const c = plan.coords[i];
@@ -129,6 +221,14 @@ export function buildCurvePreviewGeometry(
       r = 0.97;
       g = 0.44;
       b = 0.44;
+    } else if (elevationMode === 'subway') {
+      r = 0.06;
+      g = 0.78;
+      b = 0.95;
+    } else if (elevationMode === 'viaduct') {
+      r = 0.24;
+      g = 0.78;
+      b = 0.98;
     } else if (bridgeKeys.has(k)) {
       r = 0.38;
       g = 0.65;
@@ -182,18 +282,57 @@ export function buildCurvePreviewGeometry(
   }
 
   if (spine.length >= 2) {
-    // Translucent centerline body
-    pushRibbon(positions, colors, indices, spine, halfW);
-    // Crisp bright edge rails
-    const railPts = spine.map((p) => ({
-      ...p,
-      y: p.y + 0.005,
-      r: valid ? 0.45 : 1.0,
-      g: valid ? 0.96 : 0.62,
-      b: valid ? 0.72 : 0.62,
-    }));
-    pushRibbon(positions, colors, indices, railPts, 0.032, halfW);
-    pushRibbon(positions, colors, indices, railPts, 0.032, -halfW);
+    if (elevationMode === 'subway') {
+      // Soft X-ray underground bore glow + dashed ice-cyan centerline guide + crisp twin bore rails
+      pushRibbon(positions, colors, indices, spine, halfW * 1.12);
+      const dashPts = spine.map((p) => ({
+        ...p,
+        y: p.y + 0.003,
+        r: valid ? 0.42 : 1.0,
+        g: valid ? 0.96 : 0.56,
+        b: valid ? 1.0 : 0.56,
+      }));
+      pushDashedRibbon(positions, colors, indices, dashPts, halfW * 0.56, 0.38);
+      const railPts = spine.map((p) => ({
+        ...p,
+        y: p.y + 0.005,
+        r: valid ? 0.22 : 1.0,
+        g: valid ? 0.93 : 0.62,
+        b: valid ? 0.99 : 0.62,
+      }));
+      pushRibbon(positions, colors, indices, railPts, 0.03, halfW);
+      pushRibbon(positions, colors, indices, railPts, 0.03, -halfW);
+    } else if (elevationMode === 'viaduct') {
+      // Elevated viaduct deck preview ribbon + parapet edge rails + twin track guide threads
+      pushRibbon(positions, colors, indices, spine, halfW);
+      const railPts = spine.map((p) => ({
+        ...p,
+        y: p.y + 0.005,
+        r: valid ? 0.62 : 1.0,
+        g: valid ? 0.95 : 0.62,
+        b: valid ? 1.0 : 0.62,
+      }));
+      pushRibbon(positions, colors, indices, railPts, 0.032, halfW);
+      pushRibbon(positions, colors, indices, railPts, 0.032, -halfW);
+      if (valid) {
+        const trackOff = Math.min(0.125, halfW * 0.46);
+        pushRibbon(positions, colors, indices, railPts, 0.015, trackOff);
+        pushRibbon(positions, colors, indices, railPts, 0.015, -trackOff);
+      }
+    } else {
+      // Translucent centerline body
+      pushRibbon(positions, colors, indices, spine, halfW);
+      // Crisp bright edge rails
+      const railPts = spine.map((p) => ({
+        ...p,
+        y: p.y + 0.005,
+        r: valid ? 0.45 : 1.0,
+        g: valid ? 0.96 : 0.62,
+        b: valid ? 0.72 : 0.62,
+      }));
+      pushRibbon(positions, colors, indices, railPts, 0.032, halfW);
+      pushRibbon(positions, colors, indices, railPts, 0.032, -halfW);
+    }
   } else if (plan.coords.length === 1) {
     const c = plan.coords[0];
     pushHandleDiamond(positions, colors, indices, c.x + 0.5, c.y + 0.5, c.x, c.y, 0.42, 0.29, 0.87, 0.5, h);
@@ -239,9 +378,12 @@ export class CurvePreview3D {
   public readonly group = new THREE.Group();
   private readonly mesh: THREE.Mesh;
   private readonly mat: THREE.MeshBasicMaterial;
+  private readonly xrayMesh: THREE.Mesh;
+  private readonly xrayMat: THREE.MeshBasicMaterial;
   private lastPlan: CorridorDragPlan | null = null;
   private lastValid = true;
   private lastHalfW = 0.33;
+  private lastMode: CurvePreviewElevationMode = 'surface';
   private hasGeo = false;
 
   constructor(scene: THREE.Scene) {
@@ -266,7 +408,26 @@ export class CurvePreview3D {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
-    this.group.add(this.mesh);
+
+    this.xrayMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      depthTest: false,
+      fog: false,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+    });
+    this.xrayMesh = new THREE.Mesh(this.mesh.geometry, this.xrayMat);
+    this.xrayMesh.name = 'overlay-curve-preview-xray';
+    this.xrayMesh.renderOrder = 39;
+    this.xrayMesh.frustumCulled = false;
+    this.xrayMesh.castShadow = false;
+    this.xrayMesh.receiveShadow = false;
+    this.xrayMesh.visible = false;
+
+    this.group.add(this.mesh, this.xrayMesh);
     scene.add(this.group);
   }
 
@@ -279,33 +440,27 @@ export class CurvePreview3D {
     tiles: Tile[][],
     meshCache: TerrainMeshCache,
     valid: boolean,
-    halfWidth = 0.33
+    halfWidth = 0.33,
+    toolOrMode?: ToolId | CurvePreviewElevationMode
   ): void {
     const normalized = plan && plan.mode === 'curve' ? plan : null;
-    if (normalized === this.lastPlan && valid === this.lastValid && halfWidth === this.lastHalfW) return;
+    const mode = resolveCurvePreviewElevationMode(toolOrMode);
+    if (
+      normalized === this.lastPlan &&
+      valid === this.lastValid &&
+      halfWidth === this.lastHalfW &&
+      mode === this.lastMode
+    ) {
+      return;
+    }
     this.lastPlan = normalized;
     this.lastValid = valid;
     this.lastHalfW = halfWidth;
+    this.lastMode = mode;
 
-    const bridgeKeys = new Set<string>();
-    if (normalized) {
-      for (const sp of normalized.bridgeSpans) {
-        for (const c of sp.coords) bridgeKeys.add(`${c.x},${c.y}`);
-      }
-    }
+    const sampler = makeCurvePreviewHeightSampler(tiles, meshCache, normalized, mode);
 
-    const sampler: CurvePreviewHeightSampler = (x, z, tx, ty) => {
-      const t = tiles[ty]?.[tx];
-      if (bridgeKeys.has(`${tx},${ty}`)) {
-        return Math.max(BRIDGE_DECK_Y, terrainSurfaceHeightAt(meshCache, tiles, x, z) + ROAD_LIFT) + 0.04;
-      }
-      if (t && isOverlayRoadTile(t)) {
-        return roadHeight(meshCache, tiles, t, x, z) + 0.025;
-      }
-      return Math.max(terrainSurfaceHeightAt(meshCache, tiles, x, z), surfaceRoadYAt(meshCache, tiles, x, z)) + TERRAIN_LIFT + 0.02;
-    };
-
-    const geo = buildCurvePreviewGeometry(normalized, sampler, { valid, halfWidth });
+    const geo = buildCurvePreviewGeometry(normalized, sampler, { valid, halfWidth, elevationMode: mode });
     this.mesh.geometry.dispose();
     const buf = new THREE.BufferGeometry();
     if (geo.vertexCount > 0 && geo.indices.length > 0) {
@@ -317,17 +472,26 @@ export class CurvePreview3D {
       this.hasGeo = false;
     }
     this.mesh.geometry = buf;
+    this.xrayMesh.geometry = buf;
+    this.xrayMesh.visible = this.hasGeo && mode === 'subway';
     this.group.visible = this.hasGeo;
   }
 
   public update(timeSec: number): void {
     if (!this.hasGeo) return;
-    this.mat.opacity = 0.72 + 0.14 * (0.5 + 0.5 * Math.sin(timeSec * 4));
+    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 4);
+    if (this.lastMode === 'subway') {
+      this.mat.opacity = 0.66 + 0.18 * pulse;
+      this.xrayMat.opacity = 0.22 + 0.1 * pulse;
+    } else {
+      this.mat.opacity = 0.72 + 0.14 * pulse;
+    }
   }
 
   public dispose(): void {
     this.mesh.geometry.dispose();
     this.mat.dispose();
+    this.xrayMat.dispose();
     this.group.removeFromParent();
   }
 }

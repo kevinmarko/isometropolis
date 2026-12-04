@@ -16,51 +16,164 @@
  * bytecode budget). It only walks the civ's landfills / ledger source lines, never the map.
  */
 import type { Civilization, StructureType, Tile, WorldContext } from '../../types.ts';
-import { STRUCTURE_DEFS, getDepartmentBudgetMult } from '../constants.ts';
+import {
+  STRUCTURE_DEFS,
+  getDepartmentBudgetMult,
+  getMultiTileSize,
+  isMultiTile,
+  isMultiTilePrimary,
+  lotCapacityMult,
+  lotRadiusMult,
+} from '../constants.ts';
+import { WASTE_TO_ENERGY_IMPORT_MULT, hasActiveDeal } from '../deals.ts';
 
-/** Tons a landfill takes before it is full (100%). One landfill at 800 t/tick lasts ~3,000 ticks (~31.25 pace years). */
-export const LANDFILL_CAPACITY_TONS = 2_400_000;
+/** Tons per footprint tile a sanitary landfill holds before reaching 100% full (3x3 = 2,430,000 t). */
+export const LANDFILL_TONS_PER_TILE = 270_000;
+/** Tons a standard 3x3 landfill takes before it is full (100%). */
+export const LANDFILL_CAPACITY_TONS = LANDFILL_TONS_PER_TILE * 9;
+/** Intake capacity (t/tick) per footprint tile of an unfilled landfill (3x3 = 810 t/tick). */
+export const LANDFILL_INTAKE_PER_TILE = 100;
+/**
+ * Natural organic biodegradation rate of stored landfill waste, in fill-% POINTS per tick (`landfillFill` is 0..100):
+ * 0.08 means an idle landfill at 50% drops to 49.92% next tick. Skipped on ticks where the dump takes overflow (see
+ * settleWaste), since the largest intake (3x3 = 810 t = ~0.033 pts/tick) is below this rate.
+ */
+export const LANDFILL_DECAY_PCT_PER_TICK = 0.08;
+/** Accelerated biodegradation rate (fill-% points per tick) when the `zero_waste` ordinance is active. */
+export const LANDFILL_ZERO_WASTE_DECAY_PCT_PER_TICK = 0.16;
+/** Base throughput (t/tick) per waste-processing facility before lot & upgrade scaling. */
+export const COMPOST_BASE_TONS_PER_TICK = 280;
+export const RECYCLING_BASE_TONS_PER_TICK = 350;
+export const INCINERATOR_BASE_TONS_PER_TICK = 1200;
+export const PLASMA_BASE_TONS_PER_TICK = 2400;
+/** Base electrical output (MW) of a 2x2 Lv1 Plasma Waste Gasifier. */
+export const PLASMA_GASIFIER_BASE_MW = 180;
 /** Share of generated trash a recycling centre removes inside its radius (x0.7). */
 export const RECYCLING_GENERATION_CUT = 0.3;
 /** Gold per finished incinerator per tick (the ledger's fuel figure for waste-to-energy plants). */
 export const INCINERATOR_UPKEEP_GOLD = 3;
+/** Gold per finished plasma gasifier per tick. */
+export const PLASMA_GASIFIER_UPKEEP_GOLD = 4;
+/** Share of unused thermal/plasma capacity that actively mines stored waste out of landfills each tick. */
+export const PLASMA_RECLAIM_EFFICIENCY = 1.0;
+export const INCINERATOR_RECLAIM_EFFICIENCY = 0.65;
 /** wasteLoad (0-100) a covered tile sheds per tick at full disposal (the old flat -8). */
 export const COLLECTION_RATE = 8;
+
+export type WasteFootprintTile = Pick<
+  Tile,
+  'structure' | 'multiTileOrigin' | 'multiTileSize' | 'buildingRot'
+>;
+
+/** Total storage capacity in tons of a landfill primary tile (`270,000 * w * h`). */
+export function landfillCapacityTons(t: WasteFootprintTile): number {
+  const sz = getMultiTileSize(t);
+  const area = Math.max(1, sz.w * sz.h);
+  return LANDFILL_TONS_PER_TILE * area;
+}
+
+/** Regional waste feedstock multiplier (+12% imported waste when `waste_to_energy` business deal is active). */
+export function wasteImportMultiplier(
+  civ: Pick<Civilization, 'activeDeals'> | null | undefined
+): number {
+  return hasActiveDeal(civ, 'waste_to_energy') ? WASTE_TO_ENERGY_IMPORT_MULT : 1;
+}
 
 /** MW produced by one finished incinerator (waste-to-energy). Read by power.ts. */
 export function incineratorMw(_ctx: WorldContext, civ: Civilization | null, _t: Tile): number {
   return (civ?.era ?? 1) >= 3 ? 150 : 75;
 }
 
+/** Clean Waste-to-Energy MW produced by one finished `plasma_gasifier` (`180 MW * lotCap * level`). */
+export function plasmaGasifierMw(
+  t: Pick<Tile, 'structure' | 'level' | 'multiTileOrigin' | 'multiTileSize' | 'buildingRot'>
+): number {
+  const sz = getMultiTileSize(t);
+  const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
+  return Number(
+    (
+      PLASMA_GASIFIER_BASE_MW *
+      lotCapacityMult('plasma_gasifier', sz.w, sz.h) *
+      (1 + 0.2 * (lv - 1))
+    ).toFixed(2)
+  );
+}
+
 /** Tons of trash per tick one finished disposal site can take. A full landfill takes 0. */
 export function disposalCapacityPerTick(t: Tile): number {
+  const sz = getMultiTileSize(t);
+  const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
+  const levelMult = 1 + 0.25 * (lv - 1);
   switch (t.structure) {
-    case 'landfill':
-      return (t.landfillFill ?? 0) >= 100 ? 0 : 800;
-    case 'incinerator':
-      return 1200;
+    case 'landfill': {
+      if ((t.landfillFill ?? 0) >= 100) return 0;
+      const area = Math.max(1, sz.w * sz.h);
+      return Math.round(LANDFILL_INTAKE_PER_TILE * area);
+    }
+    case 'compost_yard':
+      return Math.round(COMPOST_BASE_TONS_PER_TICK * lotCapacityMult('compost_yard', sz.w, sz.h) * levelMult);
     case 'recycling_center':
-      return 350;
+      return Math.round(
+        RECYCLING_BASE_TONS_PER_TICK * lotCapacityMult('recycling_center', sz.w, sz.h) * levelMult
+      );
+    case 'incinerator':
+      return Math.round(INCINERATOR_BASE_TONS_PER_TICK * levelMult);
+    case 'plasma_gasifier':
+      return Math.round(
+        PLASMA_BASE_TONS_PER_TICK * lotCapacityMult('plasma_gasifier', sz.w, sz.h) * levelMult
+      );
     default:
       return 0;
   }
 }
 
-/** Trash units one building makes per tick before recycling. */
 /**
- * Base collection radius (tiles, at a 100% Utilities budget) per waste site. Landfill trucks range farthest
- * (the dump sits out of town and its fleet is built for long hauls); an incinerator's crews work a tighter
- * urban beat; a recycling centre sits between. The budget scales it, with a floor of half the base.
+ * Base collection radius (tiles, at a 100% Utilities budget) per waste site at its default footprint.
  */
 export const WASTE_COLLECTION_RADIUS: Readonly<Partial<Record<StructureType, number>>> = {
   landfill: 28,
+  plasma_gasifier: 26,
   recycling_center: 22,
+  compost_yard: 18,
   incinerator: 18,
 };
 
-export function wasteCollectionRadius(st: StructureType, utilMult: number): number {
-  const base = WASTE_COLLECTION_RADIUS[st] ?? 14;
-  return Math.max(Math.ceil(base / 2), Math.round(base * utilMult));
+/**
+ * Collection radius in tiles for a waste site (accepts either a `Tile` for footprint-aware scaling or a bare
+ * `StructureType` using its default footprint).
+ */
+export function wasteCollectionRadius(
+  siteOrType: StructureType | WasteFootprintTile,
+  utilMult: number
+): number {
+  const st = typeof siteOrType === 'string' ? siteOrType : siteOrType.structure;
+  const sz =
+    typeof siteOrType === 'string'
+      ? st === 'landfill'
+        ? { w: 3, h: 3 }
+        : st === 'plasma_gasifier' || st === 'incinerator'
+          ? { w: 2, h: 2 }
+          : { w: 1, h: 1 }
+      : getMultiTileSize(siteOrType);
+
+  switch (st) {
+    case 'landfill': {
+      const area = Math.max(1, sz.w * sz.h);
+      return Math.max(12, Math.round((19 + 3 * Math.sqrt(area)) * utilMult));
+    }
+    case 'compost_yard':
+      return Math.max(10, Math.round(18 * lotRadiusMult('compost_yard', sz.w, sz.h) * utilMult));
+    case 'recycling_center':
+      return Math.max(11, Math.round(22 * lotRadiusMult('recycling_center', sz.w, sz.h) * utilMult));
+    case 'incinerator':
+      return Math.max(9, Math.round(18 * utilMult));
+    case 'plasma_gasifier':
+      return Math.max(13, Math.round(26 * lotRadiusMult('plasma_gasifier', sz.w, sz.h) * utilMult));
+    default: {
+      const base = WASTE_COLLECTION_RADIUS[st] ?? 14;
+      return Math.max(Math.ceil(base / 2), Math.round(base * utilMult));
+    }
+  }
 }
 
 /**
@@ -101,14 +214,16 @@ export function tickWaste(_ctx: WorldContext, _civ: Civilization, _sites: Readon
 }
 
 /**
- * Once per world tick, after the per-tile trash loop of stepCivilizationsTick: publishes the tick's totals,
- * computes the disposal ratio for the next tile tick, fills landfills and charges incinerator upkeep.
+ * Once per world tick, after the per-tile trash loop of stepCivilizationsTick: runs the sustainable 3-stage
+ * waste lifecycle (biodegradation -> clean/WTE/landfill priority waterfall -> active thermal/plasma landfill
+ * reclamation), publishes tick totals, computes next tick's disposal ratio, and bills WTE upkeep.
  */
 export function settleWaste(ctx: WorldContext): void {
   for (let ci = 0; ci < ctx.civs.length; ci++) {
     const civ = ctx.civs[ci];
-    const gen = civ.wasteGenAcc ?? 0;
-    const col = civ.wasteColAcc ?? 0;
+    const importMult = wasteImportMultiplier(civ);
+    const gen = (civ.wasteGenAcc ?? 0) * importMult;
+    const col = (civ.wasteColAcc ?? 0) * importMult;
     civ.wasteGenAcc = 0;
     civ.wasteColAcc = 0;
     civ.wasteGeneratedPerTick = Math.round(gen * 10) / 10;
@@ -119,28 +234,119 @@ export function settleWaste(ctx: WorldContext): void {
       civ.wasteUpkeepGoldPerTick = 0;
       continue;
     }
-    const cap = L.disposalCapPerTick;
-    civ.wasteDisposalRatio = col <= 0 ? 1 : Math.max(0, Math.min(1, cap / col));
-    const accepted = Math.min(col, cap);
-    if (accepted > 0 && cap > 0 && L.landfills.length > 0) {
-      const u = getDepartmentBudgetMult(civ, 'utilities');
-      for (let i = 0; i < L.landfills.length; i++) {
-        const t = ctx.tiles[L.landfills[i].y]?.[L.landfills[i].x];
-        if (!t || t.structure !== 'landfill' || t.ownerCivId !== civ.id) continue;
-        const share = disposalCapacityPerTick(t) * u;
-        if (share <= 0) continue;
-        const tons = (accepted * share) / cap;
-        const before = landfillFillBucket(t.landfillFill);
-        t.landfillFill = Math.min(100, (t.landfillFill ?? 0) + (tons / LANDFILL_CAPACITY_TONS) * 100);
-        // The mound height is part of the chunk signature: redraw when it steps up (renderer3d tileSig).
-        if (landfillFillBucket(t.landfillFill) !== before) ctx.markTileDirty?.(t.x, t.y);
+
+    const u = getDepartmentBudgetMult(civ, 'utilities');
+    const landfillTiles: Tile[] = [];
+    const beforeFills: Array<number | undefined> = [];
+    for (let i = 0; i < L.landfills.length; i++) {
+      const t = ctx.tiles[L.landfills[i].y]?.[L.landfills[i].x];
+      if (!t || t.structure !== 'landfill' || t.ownerCivId !== civ.id || t.buildProgress < 80) continue;
+      if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
+      landfillTiles.push(t);
+      beforeFills.push(t.landfillFill);
+    }
+
+    // Stage 1 — 3-Tier Priority Waterfall (Clean -> Incinerator -> Landfill Overflow Only)
+    let bioRecycleCap = 0;
+    let plasmaCap = 0;
+    let incinCap = 0;
+    let ledgerLandfillCap = 0;
+    let incinerators = 0;
+    let plasmaGasifiers = 0;
+    for (let i = 0; i < L.sources.length; i++) {
+      const src = L.sources[i];
+      if (src.structure === 'compost_yard' || src.structure === 'recycling_center') {
+        bioRecycleCap += src.output;
+      } else if (src.structure === 'plasma_gasifier') {
+        plasmaCap += src.output;
+        plasmaGasifiers += src.count;
+      } else if (src.structure === 'incinerator') {
+        incinCap += src.output;
+        incinerators += src.count;
+      } else if (src.structure === 'landfill') {
+        ledgerLandfillCap += src.output;
       }
     }
-    let incinerators = 0;
-    for (let i = 0; i < L.sources.length; i++) {
-      if (L.sources[i].structure === 'incinerator') incinerators += L.sources[i].count;
+    const cleanCap = bioRecycleCap + plasmaCap;
+
+    let landfillCap = 0;
+    if (landfillTiles.length > 0) {
+      for (let i = 0; i < landfillTiles.length; i++) {
+        landfillCap += disposalCapacityPerTick(landfillTiles[i]) * u;
+      }
+    } else if (L.landfills.length === 0) {
+      landfillCap = ledgerLandfillCap;
     }
-    const upkeep = incinerators * INCINERATOR_UPKEEP_GOLD;
+
+    const cap = cleanCap + incinCap + landfillCap;
+    civ.wasteDisposalRatio = col <= 0 ? 1 : Math.max(0, Math.min(1, cap / col));
+    const accepted = Math.min(col, cap);
+    const unmitigatedOverflow = Math.max(0, col - cleanCap - incinCap);
+    const overflowToLandfill = Math.max(0, accepted - cleanCap - incinCap);
+
+    // Stage 2 — Natural Landfill Biodegradation (a 100%-full dump still facing unmitigated overflow stays choked: it
+    // keeps refusing trash instead of flickering open for a tick as it decays)
+    const decayRate = civ.ordinances?.zero_waste
+      ? LANDFILL_ZERO_WASTE_DECAY_PCT_PER_TICK
+      : LANDFILL_DECAY_PCT_PER_TICK;
+    for (let i = 0; i < landfillTiles.length; i++) {
+      const t = landfillTiles[i];
+      const curFill = t.landfillFill ?? 0;
+      if (curFill <= 0) continue;
+      if (curFill >= 100 && unmitigatedOverflow > 0 && !civ.ordinances?.zero_waste) continue;
+      // A dump that is taking overflow this tick is still being filled: at the plan's 0.08 pts/tick the decay would
+      // outpace the largest possible intake (3x3 = 810 t = 0.033 pts) and no landfill could ever fill. Idle dumps decay.
+      if (overflowToLandfill > 0 && landfillCap > 0 && disposalCapacityPerTick(t) > 0) continue;
+      t.landfillFill = Math.max(0, curFill - decayRate);
+    }
+
+    if (overflowToLandfill > 0 && landfillCap > 0 && landfillTiles.length > 0) {
+      for (let i = 0; i < landfillTiles.length; i++) {
+        const t = landfillTiles[i];
+        const share = disposalCapacityPerTick(t) * u;
+        if (share <= 0) continue;
+        const tons = (overflowToLandfill * share) / landfillCap;
+        const capTons = landfillCapacityTons(t);
+        t.landfillFill = Math.min(100, (t.landfillFill ?? 0) + (tons / capTons) * 100);
+      }
+    }
+
+    // Stage 3 — Active Landfill Reclamation / Mining by Incinerators & Plasma Gasifiers
+    const afterBio = Math.max(0, col - bioRecycleCap);
+    const plasmaUsed = Math.min(afterBio, plasmaCap);
+    const plasmaSpare = Math.max(0, plasmaCap - plasmaUsed);
+    const afterPlasma = Math.max(0, afterBio - plasmaUsed);
+    const incinUsed = Math.min(afterPlasma, incinCap);
+    const incinSpare = Math.max(0, incinCap - incinUsed);
+    let remainingBudget =
+      plasmaSpare * PLASMA_RECLAIM_EFFICIENCY + incinSpare * INCINERATOR_RECLAIM_EFFICIENCY;
+
+    if (remainingBudget > 0 && landfillTiles.length > 0) {
+      const ordered = landfillTiles
+        .filter((t) => (t.landfillFill ?? 0) > 0)
+        .sort((a, b) => (b.landfillFill ?? 0) - (a.landfillFill ?? 0));
+      for (let i = 0; i < ordered.length && remainingBudget > 0; i++) {
+        const t = ordered[i];
+        const capTons = landfillCapacityTons(t);
+        if (capTons <= 0) continue;
+        const storedTons = ((t.landfillFill ?? 0) / 100) * capTons;
+        if (storedTons <= 0) continue;
+        const pulled = Math.min(storedTons, remainingBudget);
+        remainingBudget -= pulled;
+        t.landfillFill = Math.max(0, ((storedTons - pulled) / capTons) * 100);
+      }
+    }
+
+    // Mark any landfill whose visual mound bucket stepped up OR down
+    for (let i = 0; i < landfillTiles.length; i++) {
+      const t = landfillTiles[i];
+      if (landfillFillBucket(beforeFills[i]) !== landfillFillBucket(t.landfillFill)) {
+        ctx.markTileDirty?.(t.x, t.y);
+      }
+    }
+
+    const upkeep =
+      incinerators * INCINERATOR_UPKEEP_GOLD + plasmaGasifiers * PLASMA_GASIFIER_UPKEEP_GOLD;
     civ.wasteUpkeepGoldPerTick = upkeep;
     if (upkeep > 0) civ.gold = Math.max(0, civ.gold - upkeep);
   }
@@ -161,13 +367,13 @@ export function landfillFootprint(tiles: ReadonlyArray<ReadonlyArray<Tile>>, t: 
   const ox = t.multiTileOrigin?.x ?? t.x;
   const oy = t.multiTileOrigin?.y ?? t.y;
   const origin = tiles[oy]?.[ox] ?? t;
-  const size = origin.multiTileSize ?? t.multiTileSize ?? { w: 3, h: 3 };
+  const size = getMultiTileSize(origin);
   return { ox, oy, w: size.w, h: size.h, full: (origin.landfillFill ?? 0) >= 100 };
 }
 
 /**
  * Run after a landfill was bulldozed: the fill is reset on its footprint, and a FULL one is turned into a meadow
- * park (a park on every tile of the old 3x3).
+ * park (a park on every tile of the old footprint).
  */
 export function finishLandfillClear(ctx: WorldContext, fp: LandfillFootprint): void {
   for (let dy = 0; dy < fp.h; dy++) {
@@ -195,9 +401,7 @@ export const LANDFILL_RETIRE_INTERVAL = 64;
 /**
  * AI / auto-build housekeeping: a FULL landfill takes no more trash but keeps its smog and land-value penalty
  * (now at their worst, see landfillNuisanceScale). Once the civ has somewhere else to send trash (another
- * landfill under 100% or an incinerator), cap the full one as a park, exactly as a player's bulldozer would
- * (finishLandfillClear). One per civ per check, so the city never loses two dumps in one go. Civs with
- * auto-build off (a player managing their own city) are left alone. Returns how many were retired.
+ * landfill under 100%, an incinerator/plasma gasifier, or sufficient composting), cap the full one as a park.
  */
 export function retireFullLandfills(ctx: WorldContext): number {
   const tick = ctx.totalTicks ?? 0;
@@ -215,7 +419,16 @@ export function retireFullLandfills(ctx: WorldContext): number {
     }
     if (!full) continue;
     for (let i = 0; i < L.sources.length && !replacement; i++) {
-      if (L.sources[i].structure === 'incinerator' && L.sources[i].count > 0) replacement = true;
+      const st = L.sources[i].structure;
+      if ((st === 'incinerator' || st === 'plasma_gasifier') && L.sources[i].count > 0) {
+        replacement = true;
+      } else if (
+        st === 'compost_yard' &&
+        L.sources[i].count > 0 &&
+        L.disposalCapPerTick >= Math.max(150, (civ.wasteDemandPerTick ?? 0) * 0.85)
+      ) {
+        replacement = true;
+      }
     }
     if (!replacement) continue;
     const t = ctx.tiles[full.y]?.[full.x];
@@ -230,19 +443,29 @@ export function retireFullLandfills(ctx: WorldContext): number {
 }
 
 /**
- * AI waste build: a landfill in Age I when trash backs up, an incinerator from Age II (with a landfill already
- * standing), and a replacement when every landfill is near full. Returns null when nothing is wanted.
- * `pending(st)` counts copies already queued or under construction.
+ * AI waste build: a landfill in Age I when trash backs up, a compost_yard in Age I once landfills fill,
+ * an incinerator from Age II (with a landfill already standing), and a plasma_gasifier in Age III when
+ * clean-air / zero-waste policy or high metropolitan waste demand warrants it.
  */
 export function aiWasteBuildWanted(civ: Civilization, pending: (st: StructureType) => number): StructureType | null {
   const L = civ.utilityLedger?.waste;
   if (!L || civ.population < 24) return null;
-  let landfills = pending('landfill');
-  let incinerators = pending('incinerator');
+  const pendLandfill = pending('landfill');
+  const pendCompost = pending('compost_yard');
+  const pendIncinerator = pending('incinerator');
+  const pendPlasma = pending('plasma_gasifier');
+  let builtLandfills = 0;
+  let compostYards = pendCompost;
+  let incinerators = pendIncinerator;
+  let plasmaGasifiers = pendPlasma;
   for (let i = 0; i < L.sources.length; i++) {
-    if (L.sources[i].structure === 'landfill') landfills += L.sources[i].count;
-    else if (L.sources[i].structure === 'incinerator') incinerators += L.sources[i].count;
+    const src = L.sources[i];
+    if (src.structure === 'landfill') builtLandfills += src.count;
+    else if (src.structure === 'compost_yard') compostYards += src.count;
+    else if (src.structure === 'incinerator') incinerators += src.count;
+    else if (src.structure === 'plasma_gasifier') plasmaGasifiers += src.count;
   }
+  const landfills = builtLandfills + pendLandfill;
   const demand = civ.wasteDemandPerTick ?? 0;
   const short = demand > 0 && L.disposalCapPerTick < demand * 0.9;
   let nearFull = false;
@@ -253,10 +476,33 @@ export function aiWasteBuildWanted(civ: Civilization, pending: (st: StructureTyp
   }
   const replace = nearFull && spare === 0 && landfills <= L.landfills.length;
   const maxLandfills = Math.max(2, 1 + Math.floor(civ.population / 3500));
+  const maxCompost = Math.max(2, 1 + Math.floor(civ.population / 2500));
   const maxIncinerators = 1 + Math.floor(civ.population / 3000);
-  if (civ.era >= 2 && incinerators < maxIncinerators && (short || replace) && landfills >= 1) return 'incinerator';
+  const maxPlasma = Math.max(1, Math.ceil(civ.population / 12000));
+  const cleanPref = Boolean(civ.ordinances?.clean_air || civ.ordinances?.zero_waste);
+
+  if (
+    civ.era >= 3 &&
+    plasmaGasifiers < maxPlasma &&
+    (short || replace) &&
+    landfills >= 1 &&
+    (cleanPref || (incinerators >= Math.min(2, maxIncinerators) && landfills >= 2 && (civ.gold ?? 0) >= 120))
+  ) {
+    return 'plasma_gasifier';
+  }
+  if (civ.era >= 2 && incinerators < maxIncinerators && (short || replace) && landfills >= 1) {
+    return 'incinerator';
+  }
   if (landfills < maxLandfills && (landfills === 0 ? demand > 0 || L.backlog > 20 : short || replace)) {
     return 'landfill';
+  }
+  if (
+    compostYards < maxCompost &&
+    pendLandfill === 0 &&
+    (short || replace || (cleanPref && demand > 0 && L.disposalCapPerTick < demand)) &&
+    builtLandfills >= 1
+  ) {
+    return 'compost_yard';
   }
   return null;
 }

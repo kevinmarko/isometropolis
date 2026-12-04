@@ -79,6 +79,11 @@ export const DISTRICT_SPEC_DEFS: Record<
     badge: 'Leisure',
     summary: 'Favors Taverns & Emporiums (+30% local Commerce, Culture & Waterfront Gold).',
   },
+  university_campus: {
+    label: 'University & College Campus',
+    badge: 'Campus',
+    summary: 'Collegiate quarter: each Library, Dormitory, Science Hall, Quad & Field inside adds extra Lore (+0.6 to +2.2 each). Campus clusters also earn Synergy tiers (up to +35% Education capacity & reach, +50% Lore, +10% scholars, +8 Land Value).',
+  },
 };
 
 const ATMOSPHERIC_DISTRICT_NAMES = [

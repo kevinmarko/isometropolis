@@ -3,6 +3,14 @@
  * Upgraded to AD2/AD4 warm limestone/cream/brick/terracotta/slate PBR grammar.
  */
 import { HIGHWAY_DECK_H } from '../coords3d.ts';
+import { RAIL_GAUGE_HALF, RAIL_RAIL_HALF_W, RAIL_RAIL_HEIGHT } from '../roads/railGeom.ts';
+import {
+  type BuildingRot,
+  elevatedRoadWorldSides,
+  hasAdjacentElevatedRoad,
+  resolveStationElevationMode,
+} from '../../sim/stationAlignment.ts';
+import { emitElevatedSkybridgeStubs, emitLotRailSegment } from './industrial.ts';
 import {
   BEACON,
   ELEV_UNIT,
@@ -29,10 +37,9 @@ import {
   isWaterTile,
   lampPost,
   lawn,
+  localSides,
   mansard,
   orientedFrame,
-  pickPortalRailDir,
-  portalNeighbourSides,
   pad,
   portico,
   rgb,
@@ -77,6 +84,11 @@ export type CivicStructureType =
   | 'school'
   | 'university'
   | 'academy'
+  | 'library'
+  | 'campus_dorm'
+  | 'science_hall'
+  | 'campus_quad'
+  | 'campus_field'
   | 'fire_station'
   | 'police_station'
   | 'transit_portal'
@@ -667,6 +679,87 @@ function buildSchool(lot: Lot): void {
   }
 }
 
+/** Cloister arcade columns & pent roofs along the inner courtyard walls of a university's two flanking wings (detail LOD). */
+function cloisterArcades(
+  f: Lot['f'],
+  trim: RGB,
+  roofCol: RGB,
+  u0: number,
+  u1: number,
+  wingW: number,
+  backV1: number,
+  v1: number,
+  qU0: number,
+  qU1: number,
+  qV0: number,
+  qV1: number
+): void {
+  const s = f.b.s;
+  if (!(qU1 - qU0 >= 0.24 && qV1 - qV0 >= 0.22)) return;
+  detail(f, () => {
+    const arcDepth = 0.036;
+    const arcY = FLOOR_H * 0.92;
+    const arcV0 = backV1 + 0.055;
+    const arcV1 = v1 - 0.03;
+    if (arcV1 - arcV0 < 0.1) return;
+    const posts = Math.max(3, Math.min(7, Math.round((arcV1 - arcV0) * 9)));
+    for (const side of [-1, 1]) {
+      const innerU = side < 0 ? u0 + wingW + arcDepth : u1 - wingW - arcDepth;
+      const roofU0 = side < 0 ? u0 + wingW + 0.003 : u1 - wingW - arcDepth - 0.006;
+      const roofU1 = side < 0 ? u0 + wingW + arcDepth + 0.006 : u1 - wingW - 0.003;
+      f.rbox(s, roofU0, arcV0, roofU1, arcV1, arcY, 0.014, roofCol);
+      for (let i = 0; i < posts; i++) {
+        const pv = arcV0 + 0.016 + ((arcV1 - arcV0 - 0.032) * i) / Math.max(1, posts - 1);
+        f.cyl(s, innerU, 0.012, pv, 0.008, arcY - 0.012, trim, 6);
+      }
+    }
+  });
+}
+
+/** Limestone corner quoins on the street corners of a university's wings (call inside detail()). */
+function wingQuoins(f: Lot['f'], trim: RGB, u0: number, u1: number, v1: number): void {
+  const s = f.b.s;
+  for (let qi = 0; qi < 4; qi++) {
+    const qy = 0.02 + qi * 0.048;
+    f.box(s, u0 - 0.003, qy, v1 + 0.003, 0.016, 0.024, 0.016, trim);
+    f.box(s, u1 + 0.003, qy, v1 + 0.003, 0.016, 0.024, 0.016, trim);
+  }
+}
+
+/**
+ * Ceremonial gatehouse pavilions flanking the street front of a 3x3 / 4x4 university (min half-extent >= 1.25), with
+ * limestone entrance pillars between them. Shared by the classical and Gothic variants.
+ */
+function universityGatehouses(
+  lot: Lot,
+  o: { u0: number; u1: number; v1: number; qU0: number; qU1: number; wall: RGB; trim: RGB; roofCol: RGB; seed: number; pinnacles: boolean }
+): void {
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  if (Math.min(hu, hv) < 1.25) return;
+  const gateW = Math.min(0.42, (o.qU1 - o.qU0) * 0.28);
+  const gateV0 = o.v1 + 0.045;
+  const gateV1 = hv - 0.06;
+  if (!(gateV1 - gateV0 >= 0.14 && gateW >= 0.16)) return;
+  for (const side of [-1, 1]) {
+    const gu0 = side < 0 ? o.u0 + 0.02 : o.u1 - 0.02 - gateW;
+    const gu1 = side < 0 ? o.u0 + 0.02 + gateW : o.u1 - 0.02;
+    const gTop = windowedBlock(f, gu0, gateV0, gu1, gateV1, 0.008, 1, {
+      wall: shade(o.wall, 0.95), trim: o.trim, roof: o.roofCol, bayW: 0.14, lit, boarded, parapet: false,
+    }, o.seed + (side < 0 ? 41 : 53));
+    const rTop = pitchedRoof(f, gu0, gateV0, gu1, gateV1, gTop, 0.065, o.roofCol, { kind: 'hip', overhang: 0.012, trim: o.trim });
+    if (o.pinnacles) {
+      pinnacle(f, gu0 + 0.012, gTop, gateV1 - 0.006, 0.011, 0.075, o.trim);
+      pinnacle(f, gu1 - 0.012, gTop, gateV1 - 0.006, 0.011, 0.075, o.trim);
+      void rTop;
+    }
+  }
+  // Ceremonial campus entrance pillars
+  f.box(s, -0.14, 0.008, hv - 0.04, 0.042, 0.11, 0.042, o.trim);
+  f.box(s, 0.14, 0.008, hv - 0.04, 0.042, 0.11, 0.042, o.trim);
+}
+
 function buildUniversity(lot: Lot): void {
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s;
@@ -751,7 +844,7 @@ function buildUniversity(lot: Lot): void {
     gableWall: shade(wall, 0.97),
   });
 
-  // Grounded crossing dome pedestal & grounded clocktower seated solidly at topY on rear hall
+  // Grounded crossing dome pedestal & tall 4-faced collegiate clock/bell tower seated solidly at topY on rear hall
   const ridgeV = (v0 + backV1) / 2;
   const domeU = -du * 0.16;
   const domeR = Math.min(0.11, du * 0.14);
@@ -759,18 +852,40 @@ function buildUniversity(lot: Lot): void {
   domeOnDrum(f, domeU, ridgeV, topY + 0.11, domeR, 0.055, trim, wc(P.copper), true, boarded ? 0 : lit);
 
   const btU = du * 0.22;
-  f.box(s, btU, topY, ridgeV, 0.125, 0.25, 0.125, trim);
-  const btRoof = pitchedRoof(f, btU - 0.065, ridgeV - 0.065, btU + 0.065, ridgeV + 0.065, topY + 0.25, 0.11, wc(P.copper), {
+  const btHalf = 0.066;
+  const btH = 0.3;
+  f.box(s, btU, topY, ridgeV, btHalf * 2, btH, btHalf * 2, trim);
+  band(f, btU - btHalf, ridgeV - btHalf, btU + btHalf, ridgeV + btHalf, topY + btH * 0.56, 0.014, 0.007, shade(trim, 0.92));
+  const btRoof = pitchedRoof(f, btU - btHalf - 0.004, ridgeV - btHalf - 0.004, btU + btHalf + 0.004, ridgeV + btHalf + 0.004, topY + btH, 0.125, wc(P.copper), {
     kind: 'hip',
     overhang: 0.01,
     trim,
   });
-  f.cyl(f.b.m, btU, btRoof, ridgeV, 0.005, 0.05, P.gold, 5, 0.001);
-  clockFace(f, btU, ridgeV + 0.063, 0, 1, topY + 0.19, 0.03, lit > 0 && !boarded);
+  f.cyl(f.b.m, btU, btRoof, ridgeV, 0.005, 0.06, P.gold, 5, 0.001);
+  // Four-faced illuminated collegiate clock/bell tower
+  const cfY = topY + btH * 0.76;
+  clockFace(f, btU, ridgeV + btHalf + 0.003, 0, 1, cfY, 0.032, lit > 0 && !boarded);
+  clockFace(f, btU, ridgeV - btHalf - 0.003, 0, -1, cfY, 0.032, lit > 0 && !boarded);
+  clockFace(f, btU + btHalf + 0.003, ridgeV, 1, 0, cfY, 0.032, lit > 0 && !boarded);
+  clockFace(f, btU - btHalf - 0.003, ridgeV, -1, 0, cfY, 0.032, lit > 0 && !boarded);
 
-  // Paved central quadrangle courtyard + fountain + benches
+  // Stepped classical portico on the main hall facing the quad + cloistered courtyard arcades along inner wings
   const qU0 = u0 + wingW + 0.004, qU1 = u1 - wingW - 0.004;
   const qV0 = backV1 + 0.004, qV1 = v1 + 0.03;
+  const portHalf = Math.min(0.16, (qU1 - qU0) * 0.36);
+  if (portHalf >= 0.06) {
+    portico(f, -portHalf, portHalf, backV1 + 0.044, 0.044, 0.012, FLOOR_H * 1.45, 4, trim, true, roofCol);
+  }
+  const ivyCol = wc(rgb('#2e5f30'));
+  detail(f, () => {
+    cloisterArcades(f, trim, roofCol, u0, u1, wingW, backV1, v1, qU0, qU1, qV0, qV1);
+    // Climbing ivy trellises & limestone corner quoins on collegiate brick wings
+    f.box(s, u0 - 0.004, 0.014, (backV1 + v1) * 0.5, 0.006, FLOOR_H * 1.4, (v1 - backV1) * 0.36, ivyCol);
+    f.box(s, u1 + 0.004, 0.014, (backV1 + v1) * 0.45, 0.006, FLOOR_H * 1.25, (v1 - backV1) * 0.32, ivyCol);
+    wingQuoins(f, trim, u0, u1, v1);
+  });
+
+  // Paved central quadrangle courtyard + fountain / founder's bronze monument + benches
   if (qU1 - qU0 > 0.12 && qV1 - qV0 > 0.12) {
     const quadY = groundPlaza(f, qU0, qV0, qU1, qV1, 0.008, {
       col: wc(P.paving),
@@ -779,16 +894,26 @@ function buildUniversity(lot: Lot): void {
       fountain: !boarded && qU1 - qU0 >= 0.28,
       lit: lit > 0,
     });
+    // Founder's collegiate bronze statue on a stone plinth in the quad
+    if (qU1 - qU0 >= 0.28) {
+      const midU = (qU0 + qU1) * 0.5;
+      const midV = (qV0 + qV1) * 0.5;
+      f.box(s, midU, quadY + 0.042, midV, 0.048, 0.045, 0.048, trim);
+      f.cyl(f.b.m, midU, quadY + 0.087, midV, 0.016, 0.068, wc(P.copperDark), 6, 0.009);
+    }
     if (!boarded) {
-      bench(f, (qU0 + qU1) / 2, qV0 + 0.05, true, quadY);
-      lampPost(f, qU0 + 0.04, qV1 - 0.04, quadY, 0.08, lit > 0);
-      lampPost(f, qU1 - 0.04, qV1 - 0.04, quadY, 0.08, lit > 0);
+      bench(f, (qU0 + qU1) / 2, qV0 + 0.06, true, quadY);
+      lampPost(f, qU0 + 0.045, qV1 - 0.04, quadY, 0.085, lit > 0);
+      lampPost(f, qU1 - 0.045, qV1 - 0.04, quadY, 0.085, lit > 0);
     }
   }
 
+  // Multi-hall quadrangle composition on large 3x3 / 4x4 university campuses: ceremonial gatehouse pavilions
+  universityGatehouses(lot, { u0, u1, v1, qU0, qU1, wall, trim, roofCol, seed, pinnacles: false });
+
   if (!boarded) {
-    f.tree(-hu + 0.12, hv - 0.08, 0.4, r(2));
-    f.tree(hu - 0.12, hv - 0.08, 0.4, r(3));
+    f.tree(-hu + 0.12, hv - 0.08, 0.42, r(2));
+    f.tree(hu - 0.12, hv - 0.08, 0.42, r(3));
   }
 }
 
@@ -1030,24 +1155,130 @@ function buildPoliceStation(lot: Lot): void {
 }
 
 function buildTransitPortal(lot: Lot): void {
-  const nb = portalNeighbourSides(lot.tiles, lot.tx, lot.ty);
-  const railIdx = pickPortalRailDir(nb.rail, nb.subway);
-  const { f, hu, hv, railSides } = !lot.userRotated && railIdx >= 0
-    ? orientedFrame(lot, railIdx)
-    : { f: lot.f, hu: lot.hu, hv: lot.hv, railSides: lot.railSides };
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
-  const { lit, abandoned, damaged } = lot;
   const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const mode = resolveStationElevationMode(
+    lot.tiles,
+    lot.tx,
+    lot.ty,
+    lot.w,
+    lot.h,
+    f.rot as BuildingRot
+  );
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[1]), 0, 0.01);
 
   const conc = wc(P.concrete[2]);
   const lime = wc(P.limestone[2]);
 
+  if (mode === 'elevated') {
+    // Viaduct-to-Subway Elevated Portal: receives el_rail flush at +hv (HIGHWAY_DECK_H = 0.58)
+    // and descends via an inclined concrete/ballast trough into a tall arched tunnel portal toward -hv.
+    const abutV0 = hv - 0.12;
+    const abutV1 = hv - 0.004;
+    const portalV = -0.04;
+    const lowDeckY = 0.21;
+
+    // 1. Earthen/stone cut-and-cover tunnel box backing the portal toward -hv (`subwayTunnel`)
+    f.rbox(s, -hu + 0.04, -hv + 0.03, hu - 0.04, portalV, 0.01, 0.47, shade(conc, 0.9), {
+      top: wc(P.lawn),
+    });
+    plinth(f, -hu + 0.04, -hv + 0.03, hu - 0.04, portalV, 0.48, 0.018, lime, 0.005);
+    f.box(s, -0.11, 0.498, -0.22, 0.14, 0.038, 0.11, conc); // ventilation louver house
+
+    // 2. Monumental dressed concrete/limestone portal headwall (`v = -0.04 .. 0.04`)
+    f.rbox(s, -hu + 0.05, portalV, hu - 0.05, 0.04, 0.01, 0.53, conc);
+    plinth(f, -hu + 0.05, portalV, hu - 0.05, 0.04, 0.54, 0.02, lime, 0.008);
+
+    // Tall arched portal surround + dark tunnel bore receiving the descending rails
+    archFace(f, s, 0, 0.04, 0, 1, 0, 0.18, 0.17, 0.485, lime, 0, 0.004);
+    archFace(f, s, 0, 0.04, 0, 1, 0, 0.148, 0.17, 0.46, DARK_RECESS, 0, 0.008);
+    f.box(s, 0, 0.468, 0.046, 0.044, 0.036, 0.014, shade(lime, 1.06));
+    f.rbox(m, -0.15, 0.04, 0.15, 0.058, 0.495, 0.022, P.steelDark);
+    if (on) {
+      f.face(f.b.e, 0, 0.058, 0, 1, -0.11, 0.11, 0.50, 0.512, WARM_GLOW, 0.92, 0.002);
+    }
+
+    // 3. Viaduct abutment collar at +hv (`y = 0.01 .. HIGHWAY_DECK_H = 0.58`) + flanking cheek walls
+    f.rbox(s, -0.22, abutV0, 0.22, abutV1, 0.01, HIGHWAY_DECK_H - 0.01, lime, {
+      top: wc(P.concrete[1]),
+    });
+    emitLotRailSegment(f, 0, abutV0, 0, hv, HIGHWAY_DECK_H, {
+      headY: HIGHWAY_DECK_H + 0.054,
+      ballastCol: wc(P.gravel),
+      tieCol: wc(P.timber),
+      sleepers: false,
+    });
+
+    // Stepped retaining cheek walls enclosing the inclined trough (`v = 0.04 .. abutV0`)
+    for (const side of [-1, 1]) {
+      const wu0 = side < 0 ? -0.265 : 0.185;
+      const wu1 = side < 0 ? -0.185 : 0.265;
+      f.rbox(s, wu0, 0.04, wu1, abutV1, 0.01, HIGHWAY_DECK_H + 0.035, shade(conc, 0.94), {
+        top: lime,
+      });
+    }
+
+    // 4. Sloped concrete ramp slab, ballast bed & twin inclined steel rails (`0.04 .. abutV0`)
+    const rw = 0.182;
+    f.quad(
+      s,
+      [-rw, lowDeckY, 0.03],
+      [rw, lowDeckY, 0.03],
+      [rw, HIGHWAY_DECK_H, abutV0],
+      [-rw, HIGHWAY_DECK_H, abutV0],
+      wc(P.gravel)
+    );
+    f.rbox(s, -rw, 0.04, rw, abutV0, 0.01, lowDeckY - 0.01, shade(conc, 0.86));
+
+    const rHighY = HIGHWAY_DECK_H + 0.054;
+    const rLowY = lowDeckY + 0.054;
+    for (const rSide of [-1, 1]) {
+      const ru0 = rSide * RAIL_GAUGE_HALF - RAIL_RAIL_HALF_W;
+      const ru1 = rSide * RAIL_GAUGE_HALF + RAIL_RAIL_HALF_W;
+      f.quad(
+        m,
+        [ru0, rLowY, 0.02],
+        [ru1, rLowY, 0.02],
+        [ru1, rHighY, abutV0],
+        [ru0, rHighY, abutV0],
+        P.steel
+      );
+      f.quad(
+        m,
+        [ru1, rLowY - RAIL_RAIL_HEIGHT, 0.02],
+        [ru1, rHighY - RAIL_RAIL_HEIGHT, abutV0],
+        [ru1, rHighY, abutV0],
+        [ru1, rLowY, 0.02],
+        P.steelDark
+      );
+      f.quad(
+        m,
+        [ru0, rHighY - RAIL_RAIL_HEIGHT, abutV0],
+        [ru0, rLowY - RAIL_RAIL_HEIGHT, 0.02],
+        [ru0, rLowY, 0.02],
+        [ru0, rHighY, abutV0],
+        P.steelDark
+      );
+    }
+
+    // Asymmetric wayside traction substation cabinet on +u
+    f.rbox(m, 0.285, 0.12, 0.395, 0.28, 0.01, 0.11, P.steelDark, { top: lime });
+    if (!boarded) {
+      lampPost(f, -0.33, hv - 0.07, 0.01, 0.09, on);
+    }
+    return;
+  }
+
+  // Ground-mode surface rail-to-subway portal
   // Grassed earthen embankment berm backing the portal headwall
   f.rbox(s, -hu + 0.03, -hv + 0.03, hu - 0.03, 0.0, 0.01, 0.2, wc(P.lawnDark), { top: wc(P.lawn) });
-  f.box(s, 0, 0.21, -0.14, 0.14, 0.035, 0.1, conc); // ventilation louver bulkhead
+  f.box(s, -0.06, 0.21, -0.14, 0.14, 0.035, 0.1, conc); // ventilation louver bulkhead
+  // Wayside relay cabinet on +u (distinct centroid across all 4 rotations)
+  f.rbox(m, 0.25, -0.18, 0.35, -0.07, 0.02, 0.24, P.steelDark, { top: lime });
 
   // Dressed concrete/limestone retaining headwall + stepped wingwalls with coping
   f.rbox(s, -hu + 0.05, -0.02, hu - 0.05, 0.07, 0.01, 0.23, conc);
@@ -1063,26 +1294,20 @@ function buildTransitPortal(lot: Lot): void {
   f.box(s, 0, 0.178, 0.076, 0.042, 0.034, 0.014, shade(lime, 1.06));
   // Overhead signal housing (always present; warm amber when lit, never cyan)
   f.rbox(m, -0.15, 0.07, 0.15, 0.088, 0.202, 0.022, P.steelDark);
-  if (lit > 0 && !boarded) {
+  if (on) {
     f.face(f.b.e, 0, 0.088, 0, 1, -0.11, 0.11, 0.207, 0.219, WARM_GLOW, 0.9, 0.002);
-    f.face(f.b.e, 0, 0.07, 0, 1, -0.11, 0.11, 0.018, 0.032, WARM_GLOW, 0.75, 0.0095);
+    f.face(f.b.e, 0, 0.07, 0, 1, -0.11, 0.11, 0.068, 0.082, WARM_GLOW, 0.75, 0.0095);
   }
 
-  // Approach apron: rail ballast + sleepers + twin rails if rail-connected, else paved approach lane
-  if (railSides.some(Boolean)) {
-    pad(f, -0.14, 0.07, 0.14, hv - 0.02, wc(P.gravel), 0.01, 0.008);
-    for (let rv = 0.1; rv <= hv - 0.05; rv += 0.075) {
-      f.rbox(s, -0.09, rv - 0.012, 0.09, rv + 0.012, 0.018, 0.008, wc(P.timber));
-    }
-    f.rbox(m, -0.06, 0.07, -0.044, hv - 0.02, 0.026, 0.01, P.steel);
-    f.rbox(m, 0.044, 0.07, 0.06, hv - 0.02, 0.026, 0.01, P.steel);
-  } else {
-    pad(f, -0.14, 0.07, 0.14, hv - 0.02, wc(P.asphalt), 0.01, 0.006);
-    f.rbox(s, -0.01, 0.12, 0.01, hv - 0.05, 0.016, 0.004, P.yellow);
-  }
+  // Standard-gauge rail apron (`0.06 .. +hv`, railhead at `0.062` flush to `+hv`)
+  emitLotRailSegment(f, 0, 0.06, 0, hv, 0.01, {
+    ballastCol: wc(P.gravel),
+    tieCol: wc(P.timber),
+    ballastHalfW: 0.115,
+  });
   if (!boarded) {
-    lampPost(f, -0.26, hv - 0.06, 0.01, 0.085, lit > 0);
-    lampPost(f, 0.26, hv - 0.06, 0.01, 0.085, lit > 0);
+    lampPost(f, -0.26, hv - 0.06, 0.01, 0.085, on);
+    lampPost(f, 0.26, hv - 0.06, 0.01, 0.085, on);
   }
 }
 
@@ -1147,6 +1372,7 @@ function buildTransitDepot(lot: Lot): void {
     f.box(m, u1 - 0.11, 0.014, hv - 0.075, 0.13, 0.034, 0.042, civCol, { top: P.white });
     f.box(f.b.g, u1 - 0.11, 0.032, hv - 0.075, 0.11, 0.012, 0.044, WIN_DAY);
   }
+  emitElevatedSkybridgeStubs(lot, { includeElRail: true, baseY: 0.008, towerAlign: 'pos' });
 }
 
 function buildMetroStation(lot: Lot): void {
@@ -1155,10 +1381,11 @@ function buildMetroStation(lot: Lot): void {
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
-  // Elevated station plaza with true open stairwell cutout (deckY = 0.028)
+  // Elevated station plaza with true open stairwell cutout (deckY = 0.028); scales gently on 2x2..4x4 plazas
   const deckY = 0.028;
-  const swU = Math.min(0.2, hu * 0.36);
-  const pitV0 = -0.19, pitV1 = 0.165;
+  const swU = hu >= 0.9 ? Math.min(0.42, hu * 0.34) : Math.min(0.2, hu * 0.36);
+  const pitV0 = hv >= 0.9 ? -0.28 : -0.19;
+  const pitV1 = hv >= 0.9 ? 0.24 : 0.165;
   const pavCol = wc(P.paving);
   const lime = wc(P.limestone[2]);
   const iron = wc(P.copperDark);
@@ -1171,40 +1398,44 @@ function buildMetroStation(lot: Lot): void {
   pad(f, swU, pitV0, hu - 0.02, pitV1, pavCol, 0.006, deckY - 0.006);
 
   // U-shaped limestone & iron balustrade enclosing the sunken stairwell (open at +v front)
-  f.rbox(s, -swU - 0.03, -0.23, swU + 0.03, pitV0, deckY, 0.055, lime);
+  const balBackV = pitV0 - 0.04;
+  f.rbox(s, -swU - 0.03, balBackV, swU + 0.03, pitV0, deckY, 0.055, lime);
   f.rbox(s, -swU - 0.03, pitV0, -swU, pitV1, deckY, 0.055, lime);
   f.rbox(s, swU, pitV0, swU + 0.03, pitV1, deckY, 0.055, lime);
   // Handrail caps along balustrade
-  f.rbox(m, -swU - 0.032, -0.232, swU + 0.032, pitV0 + 0.002, deckY + 0.055, 0.01, iron);
+  f.rbox(m, -swU - 0.032, balBackV - 0.002, swU + 0.032, pitV0 + 0.002, deckY + 0.055, 0.01, iron);
   f.rbox(m, -swU - 0.032, pitV0, -swU + 0.002, pitV1 + 0.002, deckY + 0.055, 0.01, iron);
   f.rbox(m, swU - 0.002, pitV0, swU + 0.032, pitV1 + 0.002, deckY + 0.055, 0.01, iron);
 
   // Open recessed dark portal pit + 4 descending granite stair treads (all y >= 0.006)
-  f.rbox(s, -swU, pitV0, swU, -0.05, 0.006, 0.006, DARK_RECESS);
-  f.rbox(s, -swU, pitV0, swU, -0.14, 0.012, deckY + 0.04, DARK_RECESS);
+  const stepStartV = pitV0 + (pitV1 - pitV0) * 0.38;
+  f.rbox(s, -swU, pitV0, swU, stepStartV, 0.006, 0.006, DARK_RECESS);
+  f.rbox(s, -swU, pitV0, swU, pitV0 + 0.05, 0.012, deckY + 0.04, DARK_RECESS);
+  const stepSpan = (pitV1 - stepStartV) / 4;
   for (let i = 0; i < 4; i++) {
-    const vA = -0.05 + i * 0.053;
-    const vB = Math.min(pitV1, vA + 0.053);
+    const vA = stepStartV + i * stepSpan;
+    const vB = Math.min(pitV1, vA + stepSpan);
     const stepTop = 0.008 + (i + 1) * ((deckY - 0.01) / 4);
     f.rbox(s, -swU, vA, swU, vB, 0.006, stepTop - 0.006, shade(lime, 0.85 + i * 0.04));
   }
 
   // 6 grounded Art Nouveau verdigris-iron colonnettes supporting curved glass barrel canopy (zero blocking bar!)
   const canY = deckY + 0.095;
-  for (const pv of [-0.21, -0.02, 0.16]) {
+  const canRise = hu >= 0.9 ? 0.145 : 0.112;
+  for (const pv of [balBackV + 0.02, (balBackV + pitV1) * 0.5, pitV1 - 0.005]) {
     for (const pu of [-swU - 0.015, swU + 0.015]) {
       f.cyl(m, pu, deckY, pv, 0.009, canY - deckY, iron, 6);
     }
-    f.barrelV(m, -swU - 0.025, swU + 0.025, pv - 0.008, pv + 0.008, canY, 0.115, iron, 10);
+    f.barrelV(m, -swU - 0.025, swU + 0.025, pv - 0.008, pv + 0.008, canY, canRise + 0.003, iron, 10);
   }
   f.barrelV(
     f.b.g,
     -swU - 0.02,
     swU + 0.02,
-    -0.215,
-    0.165,
+    balBackV + 0.015,
+    pitV1,
     canY,
-    0.112,
+    canRise,
     boarded ? rgb('#232a33') : GLASS_VAULT,
     10,
     lit > 0 && !boarded ? 0.65 : 0,
@@ -1227,131 +1458,284 @@ function buildMetroStation(lot: Lot): void {
     lit > 0 && !boarded ? { e: 0.9 } : {}
   );
 
-  if (!boarded) {
+  const hasBridge = emitElevatedSkybridgeStubs(lot, { includeElRail: true, baseY: deckY, towerAlign: 'neg' });
+  if (!boarded && !hasBridge) {
     bench(f, -hu + 0.13, hv - 0.1, true, deckY);
     lampPost(f, -hu + 0.12, hv - 0.18, deckY, 0.09, lit > 0);
   }
 }
 
 function buildTrainStation(lot: Lot): void {
-  const { railSides, lit, abandoned, damaged } = lot;
-  const railFront = railSides[0]; // showcase (57,47) has el_rail South at (57,48) -> +v
-  const railAlt = railFront ? 0 : railSides.findIndex(Boolean);
-  const useSideFrame = !lot.userRotated && !railFront && (railAlt === 1 || railAlt === 3);
-  const frameInfo = useSideFrame ? orientedFrame(lot, (lot.f.rot + railAlt) % 4) : { f: lot.f, hu: lot.hu, hv: lot.hv };
-  const { f, hu, hv } = frameInfo;
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
   const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 127 + lot.ty;
 
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving), 0, 0.012);
+  const mode = resolveStationElevationMode(
+    lot.tiles,
+    lot.tx,
+    lot.ty,
+    lot.w,
+    lot.h,
+    f.rot as BuildingRot
+  );
+
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving), 0, 0.008);
 
   const brick = wc(P.bricks[0]);
   const stone = wc(P.limestone[2]);
-  const hasRail = railFront || railAlt >= 0;
-  const railBack = !lot.userRotated && !railFront && railAlt === 2;
-  // AD9: the raised viaduct platform only where the adjacent line is an el-rail deck; beside surface track the
-  // platform stands at railhead height on the ground (it used to float 0.58 above ground-level rails).
-  const nbWorld = [
-    lot.tiles[lot.ty + lot.h]?.[lot.tx],
-    lot.tiles[lot.ty]?.[lot.tx + lot.w],
-    lot.tiles[lot.ty - 1]?.[lot.tx],
-    lot.tiles[lot.ty]?.[lot.tx - 1],
-  ];
-  const railElevated = nbWorld.some((n, i) => lot.railWorld[i] && n?.elevatedDeck?.kind === 'el_rail');
+  const ballastCol = wc(P.gravel);
+  const tieCol = wc(P.timber);
 
-  const hV0 = railBack ? -0.04 : -hv + 0.06;
-  const hV1 = railBack ? hv - 0.06 : hasRail ? 0.04 : 0.12;
-  const topY = windowedBlock(f, -hu + 0.06, hV0, hu - 0.06, hV1, 0.012, 2, {
-    wall: brick,
-    trim: stone,
-    roof: wc(P.slate),
-    shop: true,
-    awning: wc(P.copperDark),
-    lit,
-    boarded,
-    parapet: false,
-  }, seed);
+  if (mode === 'elevated' || mode === 'dual') {
+    // 1. In 'dual' mode, emit the lower ground-level through-track along v = 0 (-hu .. +hu)
+    //    passing unobstructed through an open viaduct portal between side pier walls.
+    if (mode === 'dual') {
+      emitLotRailSegment(f, -hu, 0, hu, 0, 0.008, {
+        ballastCol,
+        tieCol,
+        ballastHalfW: 0.105,
+      });
+    }
 
-  // Articulated pitched roof with tight 0.01 overhang (stays strictly inside 1x1 bounds)
-  pitchedRoof(f, -hu + 0.06, hV0, hu - 0.06, hV1, topY, 0.11, wc(P.slateDark), {
+    const deckBot = HIGHWAY_DECK_H - 0.04;
+    const pV0 = -0.14;
+    const pV1 = hv - 0.04;
+
+    if (mode === 'dual') {
+      // Split viaduct masonry piers outside [-0.125 .. +0.125] so ground trains clear v = 0 cleanly
+      f.rbox(s, -hu + 0.04, -0.185, hu - 0.04, -0.125, 0.008, deckBot - 0.008, stone);
+      f.rbox(s, -hu + 0.04, 0.125, hu - 0.04, pV1 - 0.005, 0.008, deckBot - 0.008, stone);
+      const nBays = Math.max(2, Math.round((hu * 2 - 0.12) / 0.32));
+      const bayStep = (hu * 2 - 0.14) / nBays;
+      for (let i = 0; i < nBays; i++) {
+        const bu = -hu + 0.07 + (i + 0.5) * bayStep;
+        const hw = Math.min(0.095, bayStep * 0.34);
+        archFace(f, s, bu, pV1 - 0.005, 0, 1, 0, hw, 0.008, deckBot * 0.82, DARK_RECESS, 0, 0.004);
+      }
+    } else {
+      // Full masonry viaduct arcade substructure (`v = -0.14 .. hv - 0.045`)
+      f.rbox(s, -hu + 0.04, pV0 + 0.005, hu - 0.04, pV1 - 0.005, 0.008, deckBot - 0.008, stone);
+      const nBays = Math.max(2, Math.round((hu * 2 - 0.12) / 0.32));
+      const bayStep = (hu * 2 - 0.14) / nBays;
+      for (let i = 0; i < nBays; i++) {
+        const bu = -hu + 0.07 + (i + 0.5) * bayStep;
+        const hw = Math.min(0.095, bayStep * 0.34);
+        archFace(f, s, bu, pV1 - 0.005, 0, 1, 0, hw, 0.008, deckBot * 0.82, DARK_RECESS, 0, 0.004);
+      }
+    }
+
+    // 2. Full-span stone & steel viaduct deck at exact HIGHWAY_DECK_H = 0.58 (`-hu .. +hu`)
+    f.rbox(m, -hu + 0.004, pV0, hu - 0.004, pV1, deckBot, HIGHWAY_DECK_H - deckBot, P.steelDark, {
+      top: wc(P.concrete[1]),
+    });
+
+    // 3. Continuous elevated standard-gauge through-track along v = 0 (`-hu .. +hu`) at 0.58
+    emitLotRailSegment(f, -hu, 0, hu, 0, HIGHWAY_DECK_H, {
+      headY: HIGHWAY_DECK_H + 0.054,
+      ballastCol,
+      tieCol,
+      ballastHalfW: 0.108,
+    });
+
+    // 4. Raised passenger side platform on +v (`0.122 .. hv - 0.045`) + yellow tactile strip
+    const platV0 = 0.122;
+    const platV1 = pV1 - 0.005;
+    f.rbox(s, -hu + 0.02, platV0, hu - 0.02, platV1, HIGHWAY_DECK_H, 0.056, stone);
+    f.rbox(s, -hu + 0.03, platV0 + 0.006, hu - 0.03, platV0 + 0.02, HIGHWAY_DECK_H + 0.056, 0.003, rgb('#e2b23a'));
+
+    // 5. Full-length glazed barrelU station vault spanning above 0.58 (`y = 0.636 .. 0.82`)
+    const vaultY = HIGHWAY_DECK_H + 0.056;
+    const vaultRise = 0.184;
+    f.barrelU(
+      f.b.g,
+      -hu + 0.04,
+      hu - 0.04,
+      pV0 + 0.004,
+      pV1 - 0.004,
+      vaultY,
+      vaultRise,
+      boarded ? rgb('#232a33') : GLASS_VAULT,
+      10,
+      on ? 0.65 : 0,
+      wc(P.steelDark)
+    );
+    const nRibs = Math.max(4, Math.round((hu * 2 - 0.1) / 0.18) + 1);
+    for (let k = 0; k < nRibs; k++) {
+      const ru = -hu + 0.045 + (k / Math.max(1, nRibs - 1)) * (hu * 2 - 0.09);
+      f.barrelU(m, ru - 0.008, ru + 0.008, pV0 + 0.002, pV1 - 0.002, vaultY + 0.002, vaultRise + 0.003, P.steelDark, 10);
+    }
+    if (on) {
+      f.rbox(
+        f.b.e,
+        -hu + 0.08,
+        (platV0 + platV1) * 0.5 - 0.02,
+        hu - 0.08,
+        (platV0 + platV1) * 0.5 + 0.02,
+        vaultY + 0.004,
+        0.012,
+        WARM_GLOW,
+        { e: 0.9 }
+      );
+    }
+
+    // 6. Street-level brick ticket hall (`-hu + 0.055 .. 0.11`) + enclosed stair/elevator clock tower (`0.115 .. hu - 0.055`) on -v
+    const hallV0 = -hv + 0.055;
+    const hallV1 = mode === 'dual' ? -0.19 : -0.145;
+    const splitU = Math.min(0.11, hu - 0.22);
+    const hallTop = windowedBlock(
+      f,
+      -hu + 0.055,
+      hallV0,
+      splitU,
+      hallV1,
+      0.008,
+      2,
+      {
+        wall: brick,
+        trim: stone,
+        roof: wc(P.slate),
+        shop: true,
+        awning: wc(P.copperDark),
+        lit,
+        boarded,
+        parapet: false,
+      },
+      seed
+    );
+    pitchedRoof(f, -hu + 0.055, hallV0, splitU, hallV1, hallTop, 0.095, wc(P.slateDark), {
+      kind: 'gable',
+      overhang: 0.008,
+      lit: on ? lit : 0,
+      seed,
+      trim: stone,
+      gableWall: brick,
+    });
+
+    // Enclosed vertical stair & elevator transfer tower rising from street level up to the 0.58 concourse
+    const twU0 = splitU + 0.006;
+    const twU1 = hu - 0.055;
+    const twTop = HIGHWAY_DECK_H + 0.16;
+    f.rbox(s, twU0, hallV0, twU1, pV0 - 0.003, 0.008, twTop - 0.008, brick, { top: stone });
+    plinth(f, twU0, hallV0, twU1, pV0 - 0.003, twTop, 0.016, stone, 0.005);
+    const twMidU = (twU0 + twU1) * 0.5;
+    f.face(
+      on ? f.b.e : f.b.g,
+      twMidU,
+      hallV0,
+      0,
+      -1,
+      -(twU1 - twU0) * 0.28,
+      (twU1 - twU0) * 0.28,
+      0.08,
+      HIGHWAY_DECK_H + 0.04,
+      on ? WARM_GLOW : WIN_DAY,
+      on ? 0.85 : 0,
+      0.003
+    );
+    clockFace(f, twMidU, hallV0 - 0.004, 0, -1, twTop - 0.06, 0.028, on);
+    f.hip(s, twMidU, twTop + 0.016, (hallV0 + pV0) * 0.5, twU1 - twU0 + 0.016, pV0 - hallV0 + 0.016, 0.075, wc(P.slateDark));
+
+    // Optional 0.58 pedestrian skybridge walkway toward an adjacent elevated road
+    const roadSides = localSides(elevatedRoadWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h), f.rot);
+    if (roadSides[0]) {
+      f.rbox(s, -0.1, pV1, 0.1, hv - 0.008, deckBot, HIGHWAY_DECK_H - deckBot, stone, { top: wc(P.concrete[1]) });
+      f.rbox(f.b.g, -0.09, pV1 + 0.002, 0.09, hv - 0.01, HIGHWAY_DECK_H, 0.088, boarded ? rgb('#232a33') : GLASS_VAULT);
+    } else if (roadSides[2]) {
+      f.rbox(s, twU0 + 0.01, -hv + 0.008, twU1 - 0.01, hallV0, deckBot, HIGHWAY_DECK_H - deckBot, stone, {
+        top: wc(P.concrete[1]),
+      });
+      f.rbox(f.b.g, twU0 + 0.016, -hv + 0.01, twU1 - 0.016, hallV0 - 0.002, HIGHWAY_DECK_H, 0.088, boarded ? rgb('#232a33') : GLASS_VAULT);
+    }
+    return;
+  }
+
+  // Ground Mode: continuous standard-gauge through-track along v = 0 (-hu .. +hu),
+  // side passenger platform + canopy on +v, and 2-storey brick clock-pediment headhouse cleanly on -v!
+  emitLotRailSegment(f, -hu, 0, hu, 0, 0.008, {
+    ballastCol,
+    tieCol,
+    ballastHalfW: 0.112,
+  });
+
+  // 1. Passenger side platform + yellow safety line + glazed barrelU canopy on +v (`0.13 .. hv - 0.04`)
+  const platV0 = 0.13;
+  const platV1 = hv - 0.04;
+  f.rbox(s, -hu + 0.03, platV0, hu - 0.03, platV1, 0.008, 0.056, stone);
+  f.rbox(s, -hu + 0.04, platV0 + 0.006, hu - 0.04, platV0 + 0.02, 0.064, 0.003, rgb('#e2b23a'));
+  const platMidV = (platV0 + platV1) * 0.5;
+  for (const pu of [-hu + 0.14, 0, hu - 0.14]) {
+    f.cyl(m, pu, 0.064, platMidV, 0.01, 0.118, P.steelDark, 6);
+  }
+  f.barrelU(
+    f.b.g,
+    -hu + 0.06,
+    hu - 0.06,
+    platV0 + 0.012,
+    platV1 - 0.012,
+    0.182,
+    0.072,
+    boarded ? rgb('#232a33') : GLASS_VAULT,
+    8,
+    on ? 0.55 : 0,
+    P.steelDark
+  );
+  if (!boarded) {
+    bench(f, 0.09, platMidV, true, 0.064);
+    lampPost(f, -hu + 0.09, platMidV, 0.064, 0.082, on);
+  }
+
+  // 2. 2-storey brick headhouse cleanly on -v (`-hv + 0.05 .. -0.14`) so v = 0 through-track is 100% unobstructed
+  const hV0 = -hv + 0.055;
+  const hV1 = -0.14;
+  const topY = windowedBlock(
+    f,
+    -hu + 0.06,
+    hV0,
+    hu - 0.06,
+    hV1,
+    0.008,
+    2,
+    {
+      wall: brick,
+      trim: stone,
+      roof: wc(P.slate),
+      shop: true,
+      awning: wc(P.copperDark),
+      lit,
+      boarded,
+      parapet: false,
+    },
+    seed
+  );
+
+  pitchedRoof(f, -hu + 0.06, hV0, hu - 0.06, hV1, topY, 0.105, wc(P.slateDark), {
     kind: 'gable',
     overhang: 0.01,
     dormers: 2,
-    lit: boarded ? 0 : lit,
+    lit: on ? lit : 0,
     seed,
     trim: stone,
     gableWall: brick,
-    chimney: ridgeChimney(-hu + 0.06, hV0, hu - 0.06, hV1, brick, { kind: 'gable', avoidU: [-0.075, 0.075] }),
+    chimney: ridgeChimney(-hu + 0.06, hV0, hu - 0.06, hV1, brick, { kind: 'gable', avoidU: [-0.22, 0.02] }),
   });
 
-  // Projecting central stone clock pediment clearing cornice & gable eave
-  f.rbox(s, -0.055, hV1 - 0.04, 0.055, hV1 + 0.02, topY - 0.01, 0.085, stone);
-  pitchedRoof(f, -0.058, hV1 - 0.042, 0.058, hV1 + 0.022, topY + 0.075, 0.036, wc(P.slateDark), {
+  // Asymmetric stone clock-pediment pavilion centered at u = -0.11 (distinct centroid across all 4 rotations)
+  const clkU = -0.11;
+  f.rbox(s, clkU - 0.055, hV0 - 0.012, clkU + 0.055, hV1 + 0.012, topY - 0.008, 0.09, stone);
+  pitchedRoof(f, clkU - 0.058, hV0 - 0.014, clkU + 0.058, hV1 + 0.014, topY + 0.082, 0.036, wc(P.slateDark), {
     kind: 'gable',
     ridgeU: false,
     overhang: 0.006,
     trim: stone,
   });
-  clockFace(f, 0, hV1 + 0.02, 0, 1, topY + 0.032, 0.03, lit > 0 && !boarded);
+  clockFace(f, clkU, hV1 + 0.014, 0, 1, topY + 0.036, 0.028, on);
+  clockFace(f, clkU, hV0 - 0.014, 0, -1, topY + 0.036, 0.028, on);
 
-  if (hasRail && railElevated) {
-    // Elevated viaduct platform & AD2 glass barrel canopy meeting el_rail at HIGHWAY_DECK_H (0.58)
-    const pV0 = railBack ? -hv + 0.04 : 0.06;
-    const pV1 = railBack ? -0.06 : hv - 0.04;
-    const pierV0 = railBack ? -hv + 0.045 : 0.065;
-    const pierV1 = railBack ? -0.065 : hv - 0.045;
-    const pierH = HIGHWAY_DECK_H - 0.062;
-    f.rbox(s, -hu + 0.06, pierV0, hu - 0.06, pierV1, 0.012, pierH, stone);
-    // Arched viaduct arcade bays on +v / -v
-    const nBays = Math.max(2, Math.round((hu * 2 - 0.12) / 0.34));
-    const bayStep = (hu * 2 - 0.16) / nBays;
-    for (let i = 0; i < nBays; i++) {
-      const bu = -hu + 0.08 + (i + 0.5) * bayStep;
-      const hw = Math.min(0.1, bayStep * 0.36);
-      archFace(f, s, bu, pierV1, 0, 1, 0, hw, 0.012, pierH * 0.82, DARK_RECESS, 0, 0.004);
-      archFace(f, s, bu, pierV0, 0, -1, 0, hw, 0.012, pierH * 0.82, DARK_RECESS, 0, 0.004);
-    }
-    f.rbox(m, -hu + 0.05, pV0, hu - 0.05, pV1, HIGHWAY_DECK_H - 0.05, 0.03, P.steelDark);
-    const vaultY = HIGHWAY_DECK_H - 0.02;
-    f.barrelU(
-      f.b.g,
-      -hu + 0.07,
-      hu - 0.07,
-      pV0,
-      pV1,
-      vaultY,
-      0.17,
-      boarded ? rgb('#232a33') : GLASS_VAULT,
-      10,
-      lit > 0 && !boarded ? 0.65 : 0,
-      wc(P.steelDark)
-    );
-    // Curved steel arch ribs every ~0.18 along U
-    const nRibs = Math.max(4, Math.round((hu * 2 - 0.14) / 0.18) + 1);
-    for (let k = 0; k < nRibs; k++) {
-      const ru = -hu + 0.075 + (k / Math.max(1, nRibs - 1)) * (hu * 2 - 0.15);
-      f.barrelU(m, ru - 0.008, ru + 0.008, pV0 - 0.002, pV1 + 0.002, vaultY + 0.002, 0.172, P.steelDark, 10);
-    }
-    if (lit > 0 && !boarded) {
-      f.rbox(f.b.e, -hu + 0.1, (pV0 + pV1) / 2 - 0.05, hu - 0.1, (pV0 + pV1) / 2 + 0.05, vaultY + 0.002, 0.012, WARM_GLOW, { e: 0.9 });
-    }
-  } else {
-    // Ground-level passenger platform + glass-and-steel canopy: beside surface track it runs along the rail side at
-    // railhead height (0.05) with a yellow safety line on the edge; with no rail yet it is a standalone stub.
-    const platV0 = hasRail ? (railBack ? -hv + 0.03 : 0.08) : 0.14;
-    const platV1 = hasRail ? (railBack ? -0.08 : hv - 0.03) : hv - 0.05;
-    pad(f, -hu + 0.06, platV0, hu - 0.06, platV1, stone, 0.012, hasRail ? 0.036 : 0.026);
-    if (hasRail) {
-      const edgeV = railBack ? platV0 + 0.014 : platV1 - 0.014;
-      f.rbox(s, -hu + 0.07, edgeV - 0.006, hu - 0.07, edgeV + 0.006, 0.048, 0.002, rgb('#e2b23a'));
-    }
-    for (const pu of [-hu + 0.14, 0, hu - 0.14]) {
-      f.cyl(m, pu, 0.038, (platV0 + platV1) / 2, 0.01, 0.11, P.steelDark, 6);
-    }
-    f.barrelU(f.b.g, -hu + 0.08, hu - 0.08, platV0 + 0.02, platV1 - 0.02, 0.148, 0.065, boarded ? rgb('#232a33') : GLASS_VAULT, 8, lit > 0 && !boarded ? 0.5 : 0, P.steelDark);
-    if (!boarded) bench(f, 0, (platV0 + platV1) / 2, true, 0.038);
+  if (hasAdjacentElevatedRoad(lot.tiles, lot.tx, lot.ty, lot.w, lot.h)) {
+    emitElevatedSkybridgeStubs(lot, { baseY: 0.008, towerAlign: 'pos' });
   }
 }
 
@@ -2649,23 +3033,47 @@ function universityGothic(lot: Lot): void {
   archFace(f, s, 0, tv1, 0, 1, 0, 0.03, topY - 0.12, topY + 0.07, trim, 0, 0.0035);
   archFace(f, on ? f.b.e : s, 0, tv1, 0, 1, 0, 0.021, topY - 0.11, topY + 0.06, on ? WARM_GLOW : GLASS_DAY, on ? 0.7 : 0, 0.006);
   clockFace(f, 0, tv1 + 0.002, 0, 1, topY + 0.15, 0.032, on);
+  clockFace(f, 0, tv0 - 0.002, 0, -1, topY + 0.15, 0.032, on);
+  clockFace(f, tw + 0.002, tcv, 1, 0, topY + 0.15, 0.032, on);
+  clockFace(f, -tw - 0.002, tcv, -1, 0, topY + 0.15, 0.032, on);
   f.rbox(s, -tw - 0.008, tv0 - 0.008, tw + 0.008, tv1 + 0.008, towerTop, 0.02, trim);
   for (const a of [-tw, tw]) for (const b of [tv0, tv1]) pinnacle(f, a, towerTop + 0.02, b, 0.016, 0.1, trim);
   f.hip(s, 0, towerTop + 0.02, tcv, tw * 2 - 0.03, tv1 - tv0 - 0.03, 0.15, roofCol);
   f.cyl(f.b.m, 0, towerTop + 0.17, tcv, 0.004, 0.05, P.gold, 4);
 
-  // Grass quad with a stone path to the gate
+  // Gothic ivy trellises & sandstone buttresses on flanking collegiate wings
+  const gothicIvy = wc(rgb('#2a5a2d'));
+  detail(f, () => {
+    f.box(s, u0 - 0.004, 0.014, (backV1 + v1) * 0.5, 0.006, FLOOR_H * 1.4, (v1 - backV1) * 0.36, gothicIvy);
+    f.box(s, u1 + 0.004, 0.014, (backV1 + v1) * 0.48, 0.006, FLOOR_H * 1.3, (v1 - backV1) * 0.34, gothicIvy);
+    wingQuoins(f, trim, u0, u1, v1);
+  });
+
+  // Grass quad with stone cross-paths and a central bronze founder's monument
   const qU0 = u0 + wingW + 0.004, qU1 = u1 - wingW - 0.004;
   const qV0 = tv1 + 0.004, qV1 = v1 + 0.03;
   if (qU1 - qU0 > 0.12 && qV1 - qV0 > 0.08) {
     const quadY = groundPlaza(f, qU0, qV0, qU1, qV1, 0.008, { col: wc(P.lawn), curb: trim, h: 0.006 });
     pad(f, -0.03, qV0 + 0.002, 0.03, qV1 - 0.002, wc(P.paving), quadY, 0.003);
+    if (qU1 - qU0 >= 0.24) {
+      const midV = (qV0 + qV1) * 0.5;
+      f.box(s, 0, quadY + 0.006, midV, 0.044, 0.044, 0.044, trim);
+      f.cyl(f.b.m, 0, quadY + 0.05, midV, 0.014, 0.06, wc(P.copperDark), 6, 0.008);
+    }
     if (!boarded) {
       f.tree(qU0 + 0.05, (qV0 + qV1) / 2, 0.34, r(5), false, quadY);
       f.tree(qU1 - 0.05, (qV0 + qV1) / 2, 0.34, r(6), false, quadY);
       lampPost(f, 0.06, qV1 - 0.04, quadY, 0.08, lit > 0);
     }
+    // Stone porch in front of the gate-tower arch (open colonnade, flat entablature; the arch reads between the posts)
+    if (qV1 - qV0 >= 0.22) {
+      portico(f, -0.075, 0.075, tv1 + 0.044, 0.044, 0.012, 0.125, 2, trim, false, roofCol);
+    }
   }
+  // Cloister arcades along the wings' inner walls, like the classical quad
+  cloisterArcades(f, trim, roofCol, u0, u1, wingW, backV1, v1, qU0, qU1, qV0, qV1);
+  // 3x3 / 4x4 campuses: ceremonial gatehouse pavilions (with Gothic pinnacles) either side of the street front
+  universityGatehouses(lot, { u0, u1, v1, qU0, qU1, wall, trim, roofCol, seed, pinnacles: true });
 }
 
 /**
@@ -2767,6 +3175,521 @@ function shrinePagoda(lot: Lot): void {
   }
 }
 
+/**
+ * Public Library (`library`): dedicated civic landmark scaling seamlessly from 1x1 branch to 4x4 Central Library.
+ * - Age I-II: Beaux-Arts Classical stone colonnade, triangular pediment, stepped stone terrace, flanked reading wings
+ *   on larger lots, and a verdigris copper dome + clerestory lantern over the main reading room.
+ * - Age III-IV: Modern pale limestone stacks with vertical stone brise-soleil fins, cantilevered full-height glass
+ *   reading atrium, rooftop skylight monitor, and landscaped civic forecourt.
+ */
+function buildLibrary(lot: Lot): void {
+  const { f, hu, hv, era, level, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 131 + lot.ty * 17 + 7;
+  const big = Math.min(hu, hv) >= 0.72;
+  const lv = Math.max(1, Math.min(4, Math.round(level || 1)));
+
+  // Raised stone civic terrace plaza
+  const plazaY = 0.014;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[1]), 0.008, 0.006);
+  const u0 = -hu + MARGIN + 0.015;
+  const u1 = hu - MARGIN - 0.015;
+  const v0 = -hv + MARGIN + 0.015;
+  const v1 = hv - MARGIN - 0.075;
+  const du = u1 - u0;
+  const dv = v1 - v0;
+
+  if (era >= 3) {
+    // Modern Limestone & Glass Civic Library
+    const wall = wc(LIME_HI);
+    const trim = wc(P.limestone[2]);
+    const floors = Math.min(4, (big ? 2 : 1) + Math.floor((lv + 1) / 2));
+    const backV1 = v1 - 0.03;
+    const topY = windowedBlock(
+      f,
+      u0,
+      v0,
+      u1,
+      backV1,
+      plazaY,
+      floors,
+      {
+        wall,
+        trim,
+        roof: wc(P.flatRoof[0]),
+        win: GLASS_DAY,
+        bayW: 0.13,
+        piers: true,
+        lit,
+        boarded,
+        entrance: false,
+      },
+      seed
+    );
+    // Cantilevered full-height glass reading atrium projecting toward the civic forecourt
+    const aw = Math.min(du * 0.34, 0.36);
+    const aH = Math.max(FLOOR_H * 1.15, topY - plazaY - 0.014);
+    const av0 = backV1 + 0.002;
+    const av1 = Math.min(hv - 0.045, backV1 + 0.075);
+    f.rbox(f.b.g, -aw, av0, aw, av1, plazaY, aH, GLASS_VAULT, on ? { e: 0.45 } : {});
+    // Crisp stone roof canopy over the atrium
+    f.rbox(s, -aw - 0.014, av0 - 0.002, aw + 0.014, av1 + 0.012, plazaY + aH, 0.016, trim);
+    // Rooftop clerestory skylight monitor
+    const skU = Math.min(du * 0.28, 0.26);
+    const skV = Math.min(dv * 0.22, 0.18);
+    const midV = (v0 + backV1) * 0.5;
+    f.rbox(s, -skU, midV - skV, skU, midV + skV, topY + 0.004, 0.022, trim);
+    f.rbox(f.b.g, -skU + 0.012, midV - skV + 0.012, skU - 0.012, midV + skV - 0.012, topY + 0.026, 0.028, GLASS_VAULT, on ? { e: 0.4 } : {});
+    f.rbox(s, -skU - 0.006, midV - skV - 0.006, skU + 0.006, midV + skV + 0.006, topY + 0.054, 0.01, wc(P.slateDark));
+    // Vertical limestone brise-soleil fins & glass mullions
+    detail(f, () => {
+      const fins = Math.max(4, Math.min(10, Math.round(aw * 16)));
+      for (let i = 0; i <= fins; i++) {
+        const fu = -aw + (i / fins) * aw * 2;
+        f.box(m, fu, plazaY, av1 + 0.003, 0.007, aH, 0.006, P.steelDark);
+      }
+      f.box(m, 0, plazaY + aH * 0.5, av1 + 0.005, aw * 2, 0.006, 0.005, P.steelDark);
+      // Forecourt benches
+      if (hu >= 0.45) {
+        bench(f, -hu + 0.14, hv - 0.06, true, plazaY);
+        bench(f, hu - 0.14, hv - 0.06, true, plazaY);
+      }
+    });
+    if (!boarded) {
+      lampPost(f, -Math.min(hu - 0.06, aw + 0.06), hv - 0.045, plazaY, 0.095, lit > 0);
+      lampPost(f, Math.min(hu - 0.06, aw + 0.06), hv - 0.045, plazaY, 0.095, lit > 0);
+      if (big) {
+        f.tree(-hu + 0.09, hv - 0.09, 0.46, r(5));
+        f.tree(hu - 0.09, hv - 0.09, 0.46, r(9));
+      }
+    }
+    return;
+  }
+
+  // Era I-II: Beaux-Arts Classical Public Library
+  const wall = wc(CIV.creamBrickTrim);
+  const trim = wc(P.limestone[2]);
+  const roofCol = wc(P.copperDark);
+  const floors = big ? 2 : 1;
+  const flH = big ? FLOOR_H * 1.18 : FLOOR_H * 1.45;
+  const mainV1 = v1 - 0.03;
+
+  // Main reading hall + subtle flanking pavilion wings on larger lots
+  const coreU = big ? du * 0.34 : du * 0.5;
+  const topY = windowedBlock(
+    f,
+    -coreU,
+    v0,
+    coreU,
+    mainV1,
+    plazaY,
+    floors,
+    {
+      wall,
+      trim,
+      roof: wc(P.slate),
+      piers: true,
+      bayW: 0.14,
+      lit,
+      boarded,
+      entrance: false,
+      clutter: false,
+      floorH: flH,
+    },
+    seed
+  );
+
+  if (big) {
+    const wingV0 = v0 + dv * 0.08;
+    const wingV1 = mainV1 - 0.04;
+    const wTopL = windowedBlock(
+      f,
+      u0,
+      wingV0,
+      -coreU - 0.004,
+      wingV1,
+      plazaY,
+      1,
+      { wall: shade(wall, 0.96), trim, roof: wc(P.slate), piers: true, bayW: 0.14, lit, boarded, entrance: false, clutter: false, floorH: flH * 1.15 },
+      seed + 11
+    );
+    const wTopR = windowedBlock(
+      f,
+      coreU + 0.004,
+      wingV0,
+      u1,
+      wingV1,
+      plazaY,
+      1,
+      { wall: shade(wall, 0.96), trim, roof: wc(P.slate), piers: true, bayW: 0.14, lit, boarded, entrance: false, clutter: false, floorH: flH * 1.15 },
+      seed + 23
+    );
+    pitchedRoof(f, u0, wingV0, -coreU - 0.004, wingV1, wTopL, 0.055, wc(P.slateDark), { kind: 'hip', overhang: 0.012, trim });
+    pitchedRoof(f, coreU + 0.004, wingV0, u1, wingV1, wTopR, 0.055, wc(P.slateDark), { kind: 'hip', overhang: 0.012, trim });
+  }
+
+  // Central domed rotunda reading room on an octagonal stone drum
+  const cv = (v0 + mainV1) * 0.5;
+  const dr = Math.min(0.22, coreU * 0.62, (mainV1 - v0) * 0.36);
+  f.cyl(s, 0, topY, cv, dr * 1.16, 0.032, trim, 8);
+  f.cyl(s, 0, topY + 0.032, cv, dr * 1.04, 0.028, shade(trim, 0.95), 8);
+  domeOnDrum(f, 0, cv, topY + 0.06, dr * 0.9, 0.055 + (lv - 1) * 0.012, wall, roofCol, true, boarded ? 0 : lit);
+
+  // Classical pedimented column portico + grand entry steps
+  const portHalf = Math.min(0.22, coreU * 0.72);
+  const cols = big ? 6 : 4;
+  portico(f, -portHalf, portHalf, mainV1 + 0.062, 0.06, plazaY, flH * (big ? 1.15 : 0.98), cols, trim, true, wc(P.slateDark));
+  // Grand steps down to the forecourt + bronze lion plinths
+  detail(f, () => {
+    f.box(s, 0, plazaY + 0.004, mainV1 + 0.088, portHalf * 1.7, 0.012, 0.038, shade(trim, 0.92));
+    f.box(s, -portHalf - 0.032, plazaY + 0.004, mainV1 + 0.085, 0.034, 0.028, 0.034, trim);
+    f.box(s, portHalf + 0.032, plazaY + 0.004, mainV1 + 0.085, 0.034, 0.028, 0.034, trim);
+    f.box(m, -portHalf - 0.032, plazaY + 0.032, mainV1 + 0.085, 0.02, 0.022, 0.024, wc(P.copperDark));
+    f.box(m, portHalf + 0.032, plazaY + 0.032, mainV1 + 0.085, 0.02, 0.022, 0.024, wc(P.copperDark));
+  });
+
+  if (!boarded) {
+    lampPost(f, -Math.min(hu - 0.06, portHalf + 0.06), hv - 0.045, plazaY, 0.09, lit > 0);
+    lampPost(f, Math.min(hu - 0.06, portHalf + 0.06), hv - 0.045, plazaY, 0.09, lit > 0);
+  }
+}
+
+/** Student Dormitory & Commons (`campus_dorm`): warm collegiate brick halls with gabled dormers & ivy courtyard. */
+function buildCampusDorm(lot: Lot): void {
+  const { f, hu, hv, level, r, lit, abandoned, damaged } = lot;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 73 + lot.ty * 29 + 5;
+  const lv = Math.max(1, Math.min(4, Math.round(level || 1)));
+  const big = Math.min(hu, hv) >= 0.72;
+
+  const plazaY = 0.012;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving), 0.006, 0.006);
+  const u0 = -hu + MARGIN + 0.015;
+  const u1 = hu - MARGIN - 0.015;
+  const v0 = -hv + MARGIN + 0.015;
+  const v1 = hv - MARGIN - 0.055;
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const wall = wc(P.bricks[0]);
+  const trim = wc(P.limestone[2]);
+  const roofCol = wc(P.slateDark);
+  const floors = Math.min(4, 2 + Math.floor(lv / 2));
+
+  if (big) {
+    const backV1 = v0 + dv * 0.45;
+    const wingW = du * 0.28;
+    const topY = windowedBlock(f, u0, v0, u1, backV1, plazaY, floors, {
+      wall, trim, roof: roofCol, bayW: 0.13, piers: true, lit, boarded, parapet: false,
+    }, seed);
+    const wTopL = windowedBlock(f, u0 + 0.004, backV1 + 0.002, u0 + wingW, v1, plazaY, Math.max(2, floors - 1), {
+      wall: shade(wall, 0.96), trim, roof: roofCol, bayW: 0.13, lit, boarded, parapet: false, blind: [2],
+    }, seed + 7);
+    const wTopR = windowedBlock(f, u1 - wingW, backV1 + 0.002, u1 - 0.004, v1, plazaY, Math.max(2, floors - 1), {
+      wall: shade(wall, 0.96), trim, roof: roofCol, bayW: 0.13, lit, boarded, parapet: false, blind: [2],
+    }, seed + 19);
+    pitchedRoof(f, u0, v0, u1, backV1, topY, 0.11, roofCol, { kind: 'gable', overhang: 0.014, dormers: 3, lit: boarded ? 0 : lit, seed, trim, gableWall: wall });
+    pitchedRoof(f, u0 + 0.004, backV1 + 0.002, u0 + wingW, v1, wTopL, 0.075, roofCol, { kind: 'gable', ridgeU: false, overhang: 0.01, trim, gableWall: shade(wall, 0.96) });
+    pitchedRoof(f, u1 - wingW, backV1 + 0.002, u1 - 0.004, v1, wTopR, 0.075, roofCol, { kind: 'gable', ridgeU: false, overhang: 0.01, trim, gableWall: shade(wall, 0.96) });
+    // Landscaped student courtyard green
+    const qU0 = u0 + wingW + 0.025, qU1 = u1 - wingW - 0.025;
+    const qV0 = backV1 + 0.03, qV1 = v1 - 0.01;
+    if (qU1 - qU0 > 0.12 && qV1 - qV0 > 0.12) {
+      lawn(f, qU0, qV0, qU1, qV1, wc(P.lawn), plazaY + 0.004);
+      if (!boarded) {
+        bench(f, 0, (qV0 + qV1) * 0.5, true, plazaY + 0.008);
+        f.tree(qU0 + 0.06, qV1 - 0.06, 0.36, r(4), false, plazaY + 0.006);
+      }
+    }
+  } else {
+    const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, floors, {
+      wall, trim, roof: roofCol, bayW: 0.13, piers: true, lit, boarded, parapet: false,
+    }, seed);
+    pitchedRoof(f, u0, v0, u1, v1, topY, 0.095, roofCol, { kind: 'gable', overhang: 0.014, dormers: 2, lit: boarded ? 0 : lit, seed, trim, gableWall: wall });
+  }
+  if (!big) {
+    emitFrontEntry(f, 0, v1, plazaY, 0.055, 0.085, trim, wc(P.door), lit > 0 && !boarded);
+  }
+  // Level grows the hall: Lv 2+ chimney stacks on the ridge, Lv 3 a second stack, Lv 4 a copper-capped cupola and flag
+  // (floors already rise with level). All of it stands on the roof ridge (embedded base), nothing unlit glows.
+  if (lv >= 2) {
+    const cu = (u0 + u1) * 0.5;
+    const cv = big ? (v0 + (v0 + dv * 0.45)) * 0.5 : (v0 + v1) * 0.5;
+    const roofTop = plazaY + floors * FLOOR_H + 0.025;
+    const brickHi = shade(wall, 0.9);
+    chimneyStack(f, u0 + du * 0.2, cv, roofTop + 0.02, 0.1, brickHi, 0.04);
+    if (lv >= 3) chimneyStack(f, u1 - du * 0.2, cv, roofTop + 0.02, 0.1, brickHi, 0.04);
+    if (lv >= 4) {
+      detail(f, () => {
+        f.box(f.b.s, cu, roofTop + 0.05, cv, 0.06, 0.085, 0.06, trim);
+        f.cyl(f.b.m, cu, roofTop + 0.135, cv, 0.042, 0.05, wc(P.copperDark), 4, 0.004);
+      });
+      if (!boarded) flagPole(f, cu, cv, roofTop + 0.185, 0.08, wc(rgb('#a8322d')));
+    }
+  }
+  if (!boarded) {
+    lampPost(f, -Math.min(hu - 0.05, 0.18), hv - 0.04, plazaY, 0.085, lit > 0);
+    lampPost(f, Math.min(hu - 0.05, 0.18), hv - 0.04, plazaY, 0.085, lit > 0);
+  }
+}
+
+/** Science & Engineering Research Hall (`science_hall`): limestone & glass laboratory with rooftop observatory dome. */
+function buildScienceHall(lot: Lot): void {
+  const { f, hu, hv, level, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 89 + lot.ty * 37 + 11;
+  const lv = Math.max(1, Math.min(4, Math.round(level || 1)));
+  const big = Math.min(hu, hv) >= 0.72;
+
+  const plazaY = 0.014;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[1]), 0.008, 0.006);
+  const u0 = -hu + MARGIN + 0.015;
+  const u1 = hu - MARGIN - 0.015;
+  const v0 = -hv + MARGIN + 0.015;
+  const v1 = hv - MARGIN - 0.065;
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const wall = wc(LIME_HI);
+  const trim = wc(P.limestone[2]);
+  const floors = Math.min(4, (big ? 3 : 2) + Math.floor(lv / 3));
+
+  const topY = windowedBlock(f, u0, v0, u1, v1 - 0.02, plazaY, floors, {
+    wall, trim, roof: wc(P.flatRoof[0]), win: GLASS_DAY, bayW: 0.12, piers: true, lit, boarded, entrance: false,
+  }, seed);
+
+  // Cantilevered glass STEM atrium along the street front
+  const aw = Math.min(du * 0.36, 0.34);
+  const aH = Math.max(FLOOR_H * 1.1, topY - plazaY - 0.015);
+  const av0 = v1 - 0.018;
+  const av1 = Math.min(hv - 0.045, v1 + 0.052);
+  f.rbox(f.b.g, -aw, av0, aw, av1, plazaY, aH, GLASS_VAULT, on ? { e: 0.45 } : {});
+  f.rbox(s, -aw - 0.012, av0 - 0.002, aw + 0.012, av1 + 0.01, plazaY + aH, 0.015, trim);
+
+  // Signature rooftop Astronomical Observatory Dome on a circular stone drum
+  const obsU = big ? du * 0.18 : 0;
+  const obsV = (v0 + v1) * 0.48;
+  const obsR = Math.min(0.18, du * 0.24, dv * 0.26);
+  f.cyl(s, obsU, topY + 0.004, obsV, obsR * 1.08, 0.045, trim, 12);
+  domeOnDrum(f, obsU, obsV, topY + 0.049, obsR * 0.96, 0.036, wc(P.modern[0]), wc(P.modern[1]), false, 0);
+  // Dark observatory telescope shutter slit across the dome top
+  detail(f, () => {
+    f.box(m, obsU, topY + 0.085, obsV + obsR * 0.22, obsR * 0.22, obsR * 0.72, obsR * 0.56, wc(P.steelDark));
+    // Rooftop solar/lab skylight monitor beside the observatory on wider lots
+    if (big) {
+      f.rbox(s, -du * 0.32, obsV - 0.1, -du * 0.04, obsV + 0.1, topY + 0.004, 0.025, trim);
+      f.rbox(f.b.g, -du * 0.3, obsV - 0.08, -du * 0.06, obsV + 0.08, topY + 0.029, 0.018, GLASS_VAULT, on ? { e: 0.38 } : {});
+    }
+  });
+
+  if (!boarded) {
+    lampPost(f, -Math.min(hu - 0.06, aw + 0.06), hv - 0.045, plazaY, 0.095, lit > 0);
+    lampPost(f, Math.min(hu - 0.06, aw + 0.06), hv - 0.045, plazaY, 0.095, lit > 0);
+    if (big) {
+      f.tree(-hu + 0.09, hv - 0.09, 0.44, r(3));
+      f.tree(hu - 0.09, hv - 0.09, 0.44, r(8));
+    }
+  }
+}
+
+/** Collegiate Quad & Commons (`campus_quad`): manicured academic green, brick walkways, founder statue & pergolas. */
+function buildCampusQuad(lot: Lot): void {
+  const { f, hu, hv, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const trim = wc(P.limestone[2]);
+  const brickWalk = wc(rgb('#a45a44'));
+
+  // Low limestone curb framing the college green
+  groundPlaza(f, -hu + 0.018, -hv + 0.018, hu - 0.018, hv - 0.018, 0.002, {
+    col: wc(P.lawn),
+    curb: trim,
+    h: 0.004,
+  });
+  // Wide brick campus walkways crossing the green (y = 0.006..0.012)
+  const pw = Math.min(0.11, Math.min(hu, hv) * 0.24);
+  pad(f, -pw, -hv + 0.028, pw, hv - 0.028, brickWalk, 0.004, 0.006);
+  pad(f, -hu + 0.028, -pw, hu - 0.028, pw, brickWalk, 0.004, 0.006);
+  // Central octagonal limestone plaza + fountain & bronze founder monument
+  const cr = Math.min(0.24, Math.min(hu, hv) * 0.42);
+  f.cyl(s, 0, 0.004, 0, cr, 0.011, trim, 8);
+  fountain(f, 0, 0, cr * 0.65, 0.015, lit > 0 && !boarded);
+  f.box(s, 0, 0.062, 0, 0.05, 0.048, 0.05, trim);
+  f.cyl(m, 0, 0.11, 0, 0.016, 0.072, wc(P.copperDark), 6, 0.009);
+
+  // Level enriches the green: Lv 2+ flower beds in the four lawn quarters, Lv 3 more globe lamps along the walks,
+  // Lv 4 a limestone founders' arch over the north walk. Beds sit on the lawn (y 0.006), clear of the walks and plaza.
+  const qLv = Math.max(1, Math.min(4, Math.round(lot.level || 1)));
+  if (qLv >= 2 && !boarded) {
+    const bedIn = Math.max(pw, cr * 0.7) + 0.035;
+    const bedOut = Math.min(hu, hv) - 0.05;
+    if (bedOut - bedIn > 0.05) {
+      const bedCols = [wc(rgb('#c0586a')), wc(rgb('#d9a73c')), wc(rgb('#8a5aa8')), wc(rgb('#d9743a'))];
+      let bi = 0;
+      for (const su of [-1, 1]) {
+        for (const sv of [-1, 1]) {
+          // a compact bed hugging the walks, leaving the shade-tree corners clear
+          const mid = (bedIn + bedOut) * 0.5;
+          const eu0 = su < 0 ? -mid : bedIn;
+          const eu1 = su < 0 ? -bedIn : mid;
+          const ev0 = sv < 0 ? -mid : bedIn;
+          const ev1 = sv < 0 ? -bedIn : mid;
+          pad(f, eu0, ev0, eu1, ev1, bedCols[bi++ % bedCols.length], 0.006, 0.005);
+        }
+      }
+    }
+  }
+  if (qLv >= 4) {
+    const archV = -hv + 0.052;
+    const archH = 0.1;
+    for (const side of [-1, 1]) {
+      f.box(s, side * (pw + 0.03), 0.01, archV, 0.026, archH, 0.026, trim);
+      f.box(s, side * (pw + 0.03), 0.01 + archH, archV, 0.034, 0.012, 0.034, shade(trim, 1.04));
+    }
+    f.box(s, 0, 0.01 + archH + 0.012, archV, pw + 0.03 + 0.017, 0.022, 0.03, shade(trim, 0.97));
+    if (!boarded) f.box(m, 0, 0.01 + archH + 0.034, archV, 0.022, 0.014, 0.012, wc(P.copperDark));
+  }
+
+  // Corner academic shade trees, study benches, and globe lampposts
+  const tu = hu - Math.min(0.16, hu * 0.34);
+  const tv = hv - Math.min(0.16, hv * 0.34);
+  if (!boarded) {
+    if (qLv >= 3) {
+      const wl = Math.min(hu - 0.08, hv - 0.08, cr + 0.22);
+      lampPost(f, wl, 0, 0.01, 0.085, lit > 0);
+      lampPost(f, -wl, 0, 0.01, 0.085, lit > 0);
+      lampPost(f, 0, wl, 0.01, 0.085, lit > 0);
+    }
+    f.tree(-tu, -tv, 0.48, r(1));
+    f.tree(tu, -tv, 0.48, r(2));
+    f.tree(-tu, tv, 0.48, r(3));
+    f.tree(tu, tv, 0.48, r(4));
+    bench(f, 0, Math.min(hv - 0.09, cr + 0.08), true, 0.01);
+    bench(f, 0, -Math.min(hv - 0.09, cr + 0.08), true, 0.01);
+    const lr = Math.min(hu - 0.08, cr + 0.05);
+    const lvPos = Math.min(hv - 0.08, cr + 0.05);
+    lampPost(f, -lr, lvPos, 0.01, 0.095, lit > 0);
+    lampPost(f, lr, -lvPos, 0.01, 0.095, lit > 0);
+  }
+}
+
+/** Varsity Athletic Field (`campus_field`): striped turf pitch, yard lines, goalposts, bleachers & night floodlights. */
+function buildCampusField(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const turfA = wc(rgb('#3c8a42'));
+  const turfB = wc(rgb('#317638'));
+  const lineCol = wc(rgb('#f4f2ea'));
+  const endzoneCol = wc(rgb('#26558a'));
+  const goldPost = wc(rgb('#e6b938'));
+
+  // Bleacher strip along the back (-hv) sideline
+  const blDepth = Math.min(0.16, hv * 0.28);
+  const fieldU0 = -hu + 0.05;
+  const fieldU1 = hu - 0.05;
+  const fieldV0 = -hv + blDepth + 0.05;
+  const fieldV1 = hv - 0.05;
+  const fW = fieldU1 - fieldU0;
+  const fD = fieldV1 - fieldV0;
+  const fMidV = (fieldV0 + fieldV1) * 0.5;
+
+  // Main turf base pad (y = 0.004..0.008)
+  pad(f, fieldU0, fieldV0, fieldU1, fieldV1, turfA, 0.004, 0.004);
+  // Alternating mowed stripes & colored endzones (y = 0.0095)
+  const stripes = 6;
+  const sw = fW / stripes;
+  for (let i = 0; i < stripes; i++) {
+    const su0 = fieldU0 + i * sw;
+    const su1 = su0 + sw;
+    if (i === 0 || i === stripes - 1) {
+      f.flat(s, su0 + 0.003, fieldV0 + 0.003, su1 - 0.003, fieldV1 - 0.003, 0.0095, endzoneCol);
+    } else if (i % 2 === 1) {
+      f.flat(s, su0 + 0.002, fieldV0 + 0.003, su1 - 0.002, fieldV1 - 0.003, 0.0095, turfB);
+    }
+  }
+  // Crisp white sidelines & yard lines (y = 0.0112)
+  f.flat(s, fieldU0, fieldV0, fieldU1, fieldV0 + 0.008, 0.0112, lineCol);
+  f.flat(s, fieldU0, fieldV1 - 0.008, fieldU1, fieldV1, 0.0112, lineCol);
+  for (let i = 1; i < stripes; i++) {
+    const lu = fieldU0 + i * sw;
+    f.flat(s, lu - 0.004, fieldV0 + 0.009, lu + 0.004, fieldV1 - 0.009, 0.0112, lineCol);
+  }
+
+  // Gold varsity goalposts at both endzones
+  for (const side of [-1, 1]) {
+    const gu = side < 0 ? fieldU0 + 0.025 : fieldU1 - 0.025;
+    f.cyl(m, gu, 0.008, fMidV, 0.005, 0.055, goldPost, 5);
+    f.box(m, gu, 0.06, fMidV, 0.006, 0.006, Math.min(0.12, fD * 0.34), goldPost);
+    const arm = Math.min(0.058, fD * 0.16);
+    f.cyl(m, gu, 0.064, fMidV - arm, 0.004, 0.06, goldPost, 5);
+    f.cyl(m, gu, 0.064, fMidV + arm, 0.004, 0.06, goldPost, 5);
+  }
+
+  // Stepped concrete & timber bleacher stands along the back sideline
+  const blSpan = fW * 0.78;
+  const blV0 = -hv + 0.03;
+  const steps = 3;
+  for (let k = 0; k < steps; k++) {
+    const sh = 0.024 * (steps - k);
+    const sv = blV0 + (blDepth * (k + 0.5)) / steps;
+    f.box(s, 0, 0.004, sv, blSpan, sh, blDepth / steps - 0.006, k === 0 ? wc(P.concrete[1]) : wc(P.concrete[0]));
+  }
+  // Scoreboard at one end + corner floodlight masts (lit ONLY when lit > 0 && !boarded)
+  const sbU = fieldU1 - 0.04;
+  const sbV = -hv + blDepth * 0.5 + 0.02;
+  f.box(m, sbU, 0.004, sbV, 0.016, 0.11, 0.016, wc(P.steelDark));
+  f.box(s, sbU, 0.114, sbV, 0.11, 0.055, 0.018, wc(P.steelDark));
+  if (on) {
+    f.box(f.b.e, sbU, 0.124, sbV + 0.012, 0.088, 0.034, 0.005, WARM_GLOW);
+  }
+  // Level grows the stadium: Lv 2+ a press box on the stands, Lv 3 team dugouts and two mid-sideline floodlight masts,
+  // Lv 4 a second scoreboard at the far end. Lamps and boards glow only when the lot is lit.
+  const fLv = Math.max(1, Math.min(4, Math.round(lot.level || 1)));
+  if (fLv >= 2) {
+    const pbV = blV0 + blDepth / (steps * 2);
+    f.box(s, 0, 0.004 + 0.024 * steps, pbV, blSpan * 0.16, 0.036, blDepth / steps - 0.012, wc(P.limestone[2]));
+    f.box(f.b.g, 0, 0.004 + 0.024 * steps + 0.008, pbV + blDepth / steps * 0.5 - 0.004, blSpan * 0.14, 0.02, 0.004, GLASS_DAY);
+    f.box(s, 0, 0.004 + 0.024 * steps + 0.036, pbV, blSpan * 0.18, 0.006, blDepth / steps - 0.004, shade(wc(P.slateDark), 1.0));
+  }
+  if (fLv >= 3) {
+    for (const side of [-1, 1]) {
+      const du2 = side * fW * 0.24;
+      f.box(s, du2, 0.0112, fieldV1 - 0.034, 0.1, 0.02, 0.024, wc(P.concrete[0]));
+      f.box(s, du2, 0.0312, fieldV1 - 0.034, 0.11, 0.006, 0.03, wc(rgb('#26558a')));
+    }
+  }
+  if (fLv >= 4) {
+    const sb2U = fieldU0 + 0.04;
+    f.box(m, sb2U, 0.004, sbV, 0.016, 0.11, 0.016, wc(P.steelDark));
+    f.box(s, sb2U, 0.114, sbV, 0.11, 0.055, 0.018, wc(P.steelDark));
+    if (on) f.box(f.b.e, sb2U, 0.124, sbV + 0.012, 0.088, 0.034, 0.005, WARM_GLOW);
+  }
+  const mastH = 0.24;
+  const masts: Array<[number, number]> = [
+    [fieldU0, fieldV0],
+    [fieldU1, fieldV0],
+    [fieldU0, fieldV1],
+    [fieldU1, fieldV1],
+  ];
+  if (fLv >= 3) masts.push([0, fieldV0 - 0.004], [0, fieldV1]);
+  for (const [mu, mv] of masts) {
+    f.cyl(m, mu, 0.004, mv, 0.007, mastH, wc(P.steelDark), 5);
+    f.box(s, mu, mastH, mv, 0.032, 0.018, 0.014, wc(P.steelDark));
+    if (on) {
+      f.box(f.b.e, mu, mastH - 0.002, mv + (mv < fMidV ? 0.01 : -0.01), 0.028, 0.012, 0.005, WARM_LAMP);
+    }
+  }
+}
+
 export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   town_hall: buildTownHall,
   mayors_manor: buildMayorsManor,
@@ -2774,6 +3697,11 @@ export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   school: buildSchool,
   university: buildUniversity,
   academy: buildAcademy,
+  library: buildLibrary,
+  campus_dorm: buildCampusDorm,
+  science_hall: buildScienceHall,
+  campus_quad: buildCampusQuad,
+  campus_field: buildCampusField,
   fire_station: buildFireStation,
   police_station: buildPoliceStation,
   transit_portal: buildTransitPortal,

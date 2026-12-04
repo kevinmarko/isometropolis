@@ -5,8 +5,9 @@
  * ZERO `three` or DOM imports — runs deterministically in Node/Vitest and browser.
  */
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
-import { elRailArms, elRailDeckHeightAt, elRailNodeY } from './elRailProfile.ts';
-import { CardinalDir8, CurveTileGeom, MAP_SIZE, RoadStyle, Tile, getRailCurveGeom } from '../../types.ts';
+import { stationAcceptsElRailStep, stationAcceptsRailStep } from '../../sim/stationAlignment.ts';
+import { elRailArms, elRailDeckHeightAt, elRailDiagMask, elRailNodeY } from './elRailProfile.ts';
+import { CardinalDir8, CurveTileGeom, MAP_SIZE, RoadStyle, Tile, getElRailCurveGeom, getRailCurveGeom } from '../../types.ts';
 import { getMultiTileSize } from '../../sim/constants.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import {
@@ -362,6 +363,18 @@ function isRailConnectable(t: Tile | undefined): boolean {
     Boolean(t.tunnelTube?.isPortal && t.tunnelTube.kind === 'rail') ||
     t.elevatedDeck?.kind === 'el_rail'
   );
+}
+
+function isRailConnectableFrom(tiles: Tile[][], fromX: number, fromY: number, nt: Tile | undefined): boolean {
+  if (!isRailConnectable(nt) || !nt) return false;
+  if (
+    nt.structure === 'train_station' ||
+    nt.structure === 'grand_central' ||
+    nt.structure === 'transit_portal'
+  ) {
+    return stationAcceptsRailStep(tiles, fromX, fromY, nt);
+  }
+  return true;
 }
 
 function isGroundCorridorTrack(t: Tile | undefined): boolean {
@@ -755,7 +768,7 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
     }
 
     if (
-      isRailConnectable(nt) &&
+      isRailConnectableFrom(tiles, safeTx, safeTy, nt) &&
       !selfTunnelInterior &&
       isGroundRailArm(tiles, self, nt, nx, ny, dx) &&
       !isParallelGroundRailPair(tiles, self, safeTx, safeTy, nt, dx, dy)
@@ -788,11 +801,13 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
     } else if (selfDeckKind === 'el_rail') {
       const nDeck =
         nt.elevatedDeck?.kind === 'el_rail' ||
-        nt.structure === 'train_station' ||
-        nt.structure === 'grand_central' ||
         nt.structure === 'rail_bridge' ||
         nt.structure === 'rail_track' ||
-        nt.structure === 'transit_portal';
+        ((nt.structure === 'train_station' ||
+          nt.structure === 'grand_central' ||
+          nt.structure === 'freight_depot' ||
+          nt.structure === 'transit_portal') &&
+          stationAcceptsElRailStep(tiles, safeTx, safeTy, nt));
       if (nDeck) deckMask |= bit;
     }
   }
@@ -863,7 +878,7 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
   };
 }
 
-export function roadWidthSpec(style: RoadStyle, level: 1 | 2 | 3 = 2): RoadWidthSpec {
+export function roadWidthSpec(style: RoadStyle, level: 1 | 2 | 3 | 4 = 2): RoadWidthSpec {
   switch (style) {
     case 'dirt':
       return { kRoad: 0.24, kCurb: 0.36, hasSidewalk: false, sidewalkH: 0, medianHalfW: 0, barrierHalfW: 0 };
@@ -2090,7 +2105,8 @@ export function buildRoadSpline(
   const effectiveLayer: DeckLayer =
     useElevDeck && layer === 'auto' ? (t!.elevatedDeck!.kind as 'highway' | 'el_rail') : layer;
   const railMode = Boolean(opts?.rail || t?.structure === 'rail_track' || t?.structure === 'rail_bridge');
-  const cg = railMode ? getRailCurveGeom(t) : t?.curveGeom;
+  const elRailCurve = effectiveLayer === 'el_rail' ? getElRailCurveGeom(t) : undefined;
+  const cg = elRailCurve ?? (railMode ? getRailCurveGeom(t) : t?.curveGeom);
   const clampTileX = (x: number): number =>
     Number.isFinite(x) ? Math.max(safeTx, Math.min(safeTx + 1 - 1e-5, x)) : safeTx + 0.5;
   const clampTileZ = (z: number): number =>
@@ -2133,7 +2149,13 @@ export function buildRoadSpline(
     : railMode
       ? topo.railMask
       : topo.orthoMask;
-  const activeDiagMask = useElevDeck ? 0 : railMode ? rawRailDiagMask(tiles, safeTx, safeTy) : topo.diagMask;
+  const activeDiagMask = useElevDeck
+    ? effectiveLayer === 'el_rail'
+      ? elRailDiagMask(tiles, safeTx, safeTy)
+      : 0
+    : railMode
+      ? rawRailDiagMask(tiles, safeTx, safeTy)
+      : topo.diagMask;
 
   const edgePts: Record<'N' | 'E' | 'S' | 'W' | 'NE' | 'SE' | 'SW' | 'NW', [number, number]> = {
     N: [cx, safeTy],
@@ -2179,7 +2201,7 @@ export function buildRoadSpline(
   const orthoCount = popcount4(mask);
   const fallbackDir = (useElevDeck ? t?.elevatedDeck?.roadDir : undefined) ?? t?.roadDir ?? 2;
 
-  if (cg && !useElevDeck && !isRamp) {
+  if (cg && (!useElevDeck || effectiveLayer === 'el_rail') && !isRamp) {
     const p0: [number, number] = [safeTx + cg.inPt[0], safeTy + cg.inPt[1]];
     const p1: [number, number] = [safeTx + cg.ctrlPt[0], safeTy + cg.ctrlPt[1]];
     const p2: [number, number] = [safeTx + cg.outPt[0], safeTy + cg.outPt[1]];

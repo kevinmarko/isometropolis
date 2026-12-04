@@ -77,6 +77,8 @@ export const UTILITY_MINIMAP_COLOR: Partial<Record<StructureType, string>> = {
   sewage_plant: '#854d0e',
   landfill: '#78716c',
   incinerator: '#c2410c',
+  compost_yard: '#65a30d',
+  plasma_gasifier: '#2dd4bf',
 };
 let lastMinimapTilesRef: WorldState['tiles'] | null = null;
 

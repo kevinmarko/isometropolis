@@ -11,6 +11,7 @@ export const POWER_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<StructureT
   'solar_farm',
   'nuclear_plant',
   'incinerator',
+  'plasma_gasifier',
 ]);
 
 export const WATER_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -22,7 +23,13 @@ export const WATER_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<StructureT
 
 export const SEWAGE_TYPES: ReadonlySet<StructureType> = new Set<StructureType>(['sewage_outfall', 'sewage_plant']);
 
-export const WASTE_TYPES: ReadonlySet<StructureType> = new Set<StructureType>(['landfill', 'incinerator', 'recycling_center']);
+export const WASTE_TYPES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'landfill',
+  'incinerator',
+  'recycling_center',
+  'compost_yard',
+  'plasma_gasifier',
+]);
 
 /** Every structure added by the overhaul (not the reworked power_plant / aqueduct / recycling_center). */
 export const NEW_UTILITY_TYPES: ReadonlyArray<StructureType> = [
@@ -38,6 +45,8 @@ export const NEW_UTILITY_TYPES: ReadonlyArray<StructureType> = [
   'sewage_plant',
   'landfill',
   'incinerator',
+  'compost_yard',
+  'plasma_gasifier',
 ];
 
 export function isPowerSourceType(st: StructureType): boolean {

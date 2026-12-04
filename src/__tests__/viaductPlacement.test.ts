@@ -81,7 +81,7 @@ function expectRefused(w: WorldState, tool: ToolId, coords: Coord[], label = too
 }
 
 describe('building under an Elevated Rail viaduct', () => {
-  it('refuses houses, civic buildings, stations, depots, portals and walls with the same reason in preview and apply', () => {
+  it('refuses houses, civic buildings, metro, toll booths and walls with the same reason in preview and apply', () => {
     const tools: ToolId[] = [
       'civ_house',
       'civ_townhouse',
@@ -91,10 +91,7 @@ describe('building under an Elevated Rail viaduct', () => {
       'civ_park',
       'civ_fire',
       'civ_school',
-      'civ_train_station',
       'civ_metro',
-      'civ_freight_depot',
-      'civ_transit_portal',
       'civ_transit',
       'civ_toll_booth',
       'civ_wall',
@@ -106,6 +103,24 @@ describe('building under an Elevated Rail viaduct', () => {
     // The ramps at the ends are the viaduct too
     expect(isElRailRamp(at(w, 30))).toBe(true);
     expectRefused(w, 'civ_house', [{ x: 30, y: Y }]);
+  });
+
+  it('allows inline elevated rail hubs directly on a viaduct and replaces the deck tile cleanly', () => {
+    const inlineTools: Array<[ToolId, StructureType]> = [
+      ['civ_train_station', 'train_station'],
+      ['civ_transit_portal', 'transit_portal'],
+    ];
+    for (const [tool, st] of inlineTools) {
+      const w = viaductWorld();
+      const res = apply(w, tool, { x: X, y: Y });
+      expect(res.appliedCount, tool).toBeGreaterThan(0);
+      expect(at(w, X).structure, tool).toBe(st);
+      // The station becomes the elevated hub itself — it never sits under a standing viaduct deck
+      expect(hasDeck(w, X), tool).toBe(false);
+      // Adjacent viaduct spans stay intact so the hub joins them at elevated deck height
+      expect(hasDeck(w, X - 1), tool).toBe(true);
+      expect(hasDeck(w, X + 1), tool).toBe(true);
+    }
   });
 
   it('refuses a toll booth, a wall gate and a station over a street the viaduct crosses', () => {
@@ -138,9 +153,16 @@ describe('building under an Elevated Rail viaduct', () => {
   });
 
   it('no build tool at all leaves a building under the deck', () => {
-    // The El-Highway drag is left out: it lays a deck, not a building, and still replaces the viaduct deck it crosses
+    // The El-Highway drag and inline elevated rail stops are left out of deck-preservation checks:
+    // they intentionally replace the viaduct deck tile rather than sitting underneath it.
+    const inlineStopTools = new Set<ToolId>([
+      'civ_train_station',
+      'civ_grand_central',
+      'civ_freight_depot',
+      'civ_transit_portal',
+    ]);
     const decrees = (Object.keys(TOOL_DEFS) as ToolId[]).filter(
-      (id) => TOOL_DEFS[id].category === 'decree' && id !== 'civ_highway'
+      (id) => TOOL_DEFS[id].category === 'decree' && id !== 'civ_highway' && !inlineStopTools.has(id)
     );
     expect(decrees.length).toBeGreaterThan(60);
     for (const underneath of ['none', 'road'] as const) {

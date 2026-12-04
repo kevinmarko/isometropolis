@@ -10,11 +10,20 @@
  * Fallout is the saved tile field `falloutUntil` (tick the fallout ends) on the primary tile of the ruins.
  */
 import type { Civilization, StructureType, Tile, WorldContext } from '../../types.ts';
-import { STRUCTURE_DEFS, getDepartmentBudgetMult, getFixedMultiTileDims } from '../constants.ts';
+import {
+  STRUCTURE_DEFS,
+  getDepartmentBudgetMult,
+  getFixedMultiTileDims,
+  getMultiTileSize,
+  lotCapacityMult,
+  lotRadiusMult,
+  withinFootprintRadius,
+} from '../constants.ts';
 import { isCrisisEnabled } from '../crisisSettings.ts';
 import { powerPlantCapacityMw } from '../gridCrises.ts';
 import { getNightModifiers } from '../seasons.ts';
-import { incineratorMw } from './waste.ts';
+import { isPowerSourceType } from './common.ts';
+import { incineratorMw, plasmaGasifierMw } from './waste.ts';
 
 function eraIndex(era: number): 1 | 2 | 3 {
   const e = Math.round(Number.isFinite(era) ? era : 1);
@@ -48,6 +57,51 @@ export const MELTDOWN_CHANCE_UNDERFUNDED = 0.0025;
 export const FALLOUT_PEAK = 70;
 export const FALLOUT_TICKS = 1500;
 export const FALLOUT_RADIUS = 10;
+/** Base wireless power aura radii (tiles) before multi-tile lotRadiusMult scaling. */
+export const POWER_PLANT_RADIUS = 4;
+export const SUBSTATION_RADIUS = 6;
+export const ROAD_POWER_RADIUS = 3;
+
+export type PowerFootprintTile = Pick<
+  Tile,
+  'structure' | 'multiTileOrigin' | 'multiTileSize' | 'buildingRot'
+>;
+
+/** Lot-scaled plant units contributed by a drag-sizable `power_plant` (1.0 for 1x1, 3.55 for 2x2, etc.). */
+export function powerPlantLotUnits(t: PowerFootprintTile): number {
+  const sz = getMultiTileSize(t);
+  return lotCapacityMult('power_plant', sz.w, sz.h);
+}
+
+/** Lot-scaled relay units contributed by a drag-sizable `substation`. */
+export function substationLotUnits(t: PowerFootprintTile): number {
+  const sz = getMultiTileSize(t);
+  return lotCapacityMult('substation', sz.w, sz.h);
+}
+
+/** Local wireless power reach (tiles) for a power source or substation primary tile, scaled by `lotRadiusMult`. */
+export function powerWirelessRadius(t: PowerFootprintTile): number {
+  const sz = getMultiTileSize(t);
+  if (t.structure === 'substation') {
+    return Math.round(SUBSTATION_RADIUS * lotRadiusMult('substation', sz.w, sz.h));
+  }
+  if (isPowerSourceType(t.structure)) {
+    return Math.round(POWER_PLANT_RADIUS * lotRadiusMult(t.structure, sz.w, sz.h));
+  }
+  return ROAD_POWER_RADIUS;
+}
+
+/** True when tile `(tx, ty)` lies within `sourceTile`'s multi-tile wireless power footprint radius. */
+export function tileWithinPowerReach(
+  tx: number,
+  ty: number,
+  sourceTile: Pick<Tile, 'x' | 'y' | 'structure' | 'multiTileOrigin' | 'multiTileSize' | 'buildingRot'>
+): boolean {
+  const sz = getMultiTileSize(sourceTile);
+  const ox = sourceTile.multiTileOrigin?.x ?? sourceTile.x;
+  const oy = sourceTile.multiTileOrigin?.y ?? sourceTile.y;
+  return withinFootprintRadius(tx, ty, ox, oy, sz.w, sz.h, powerWirelessRadius(sourceTile));
+}
 
 /** Deterministic [0, 1) hash of (tick, salt); same recipe as disasters.ts `stormRoll`, so it never touches ctx.rng. */
 function hashRoll(tick: number, salt: number): number {
@@ -107,8 +161,10 @@ export function gasPlantsFueled(ctx: WorldContext, civ: Civilization): number {
 export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: Tile, gasRank = 0): number {
   const e = eraIndex(civ.era);
   switch (t.structure) {
-    case 'power_plant':
-      return powerPlantCapacityMw(civ.era);
+    case 'power_plant': {
+      const sz = getMultiTileSize(t);
+      return Number((powerPlantCapacityMw(civ.era) * lotCapacityMult('power_plant', sz.w, sz.h)).toFixed(2));
+    }
     case 'gas_plant':
       // Only the first `gasPlantsFueled` gas plants (in site order) burn this tick; the rest sit cold. `gasRank`
       // is this plant's 0-based position among the civ's finished gas plants (tickPowerSources bills the same ones).
@@ -121,6 +177,8 @@ export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: T
       return NUCLEAR_MW;
     case 'incinerator':
       return incineratorMw(ctx, civ, t);
+    case 'plasma_gasifier':
+      return plasmaGasifierMw(t);
     default:
       return 0;
   }
@@ -223,17 +281,23 @@ export function tickPowerSources(ctx: WorldContext, civ: Civilization, sources: 
 
 // ---- AI ----
 
-/** The four new generators (not coal, not the incinerator): the AI counts them as plants. */
+/** The non-coal generators (gas, wind, solar, nuclear, plasma): the AI counts them as plants. */
 export function isAltPowerPlant(st: StructureType): boolean {
-  return st === 'gas_plant' || st === 'wind_turbine' || st === 'solar_farm' || st === 'nuclear_plant';
+  return (
+    st === 'gas_plant' ||
+    st === 'wind_turbine' ||
+    st === 'solar_farm' ||
+    st === 'nuclear_plant' ||
+    st === 'plasma_gasifier'
+  );
 }
 
 /**
  * Computer / auto-build choice of WHAT power source to build when the grid is short. Called from one line in
  * civAi.chooseAiBuild with its `pick` callback. It tries, best first: nuclear (rich, Age III, budget healthy),
- * solar (Age III, up to 3), wind (Age II+, up to 4, preferred when the air is dirty or gold is thin), gas
- * (Age II+, only with a gold cushion for its fuel), then the legacy coal plant. A kind in `skip` (could not be
- * afforded or sited) falls through to the next one. It never stacks a second new plant while one is unfinished.
+ * solar (Age III, up to 3+), plasma_gasifier (Age III only when city waste pressure or clean-grid waste demand
+ * warrants it), wind (Age II+, preferred when air is dirty or gold is thin), gas (Age II+, with a gold cushion),
+ * then the legacy coal plant. It never stacks a second new plant while one is unfinished.
  */
 export function pickAiPowerSource(
   pick: (t: StructureType, cond: boolean | (() => boolean)) => void,
@@ -249,7 +313,7 @@ export function pickAiPowerSource(
   const have: Partial<Record<StructureType, number>> = {};
   const lines = civ.utilityLedger?.power.sources;
   if (lines) for (let i = 0; i < lines.length; i++) have[lines[i].structure] = lines[i].count;
-  const kinds: StructureType[] = ['gas_plant', 'wind_turbine', 'solar_farm', 'nuclear_plant'];
+  const kinds: StructureType[] = ['gas_plant', 'wind_turbine', 'solar_farm', 'nuclear_plant', 'plasma_gasifier'];
   let building = 0;
   for (const k of kinds) building += (pending[k] ?? 0) + (unfinished[k] ?? 0);
   const n = (k: StructureType): number => (have[k] ?? 0) + (pending[k] ?? 0) + (unfinished[k] ?? 0);
@@ -261,8 +325,24 @@ export function pickAiPowerSource(
     const maxNuclear = Math.max(2, Math.ceil(civ.population / 20000));
     const maxSolar = Math.max(3, Math.ceil(civ.population / 10000));
     const maxWind = Math.max(4, Math.ceil(civ.population / 6000));
+    const maxPlasma = Math.max(1, Math.ceil(civ.population / 15000));
+    const wasteDemand = civ.wasteDemandPerTick ?? 0;
+    const wasteBacklog = civ.utilityLedger?.waste.backlog ?? 0;
+    const cleanGridWantsPlasma =
+      (dirty || Boolean(civ.ordinances?.clean_air) || Boolean(civ.ordinances?.zero_waste)) &&
+      (wasteDemand >= 120 || wasteBacklog >= 60);
+    const highWasteWantsPlasma = wasteDemand >= 450 || wasteBacklog >= 150;
+
     if (era >= 3 && gold >= 500 && budgetOk && n('nuclear_plant') < maxNuclear) order.push('nuclear_plant');
     if (era >= 3 && gold >= 140 && n('solar_farm') < maxSolar) order.push('solar_farm');
+    if (
+      era >= 3 &&
+      gold >= 180 &&
+      n('plasma_gasifier') < maxPlasma &&
+      (highWasteWantsPlasma || cleanGridWantsPlasma)
+    ) {
+      order.push('plasma_gasifier');
+    }
     const wind = era >= 2 && n('wind_turbine') < maxWind;
     const gas = era >= 2 && gold >= 200 && !dirty;
     if (dirty || gold < 120) {
@@ -280,4 +360,30 @@ export function pickAiPowerSource(
     }
   }
   pick('power_plant', true);
+}
+
+/** Pure query wrapper around `pickAiPowerSource` returning the chosen `StructureType` (or null when `cond` is false). */
+export function aiPowerBuildWanted(
+  civ: Civilization,
+  era: number,
+  avgPollution = 0,
+  skip?: ReadonlySet<StructureType>,
+  pending: Partial<Record<StructureType, number>> = {},
+  unfinished: Partial<Record<StructureType, number>> = {},
+  cond = true
+): StructureType | null {
+  let chosen: StructureType | null = null;
+  pickAiPowerSource(
+    (st, ok) => {
+      if (chosen === null && (typeof ok === 'function' ? ok() : ok)) chosen = st;
+    },
+    civ,
+    era,
+    avgPollution,
+    skip,
+    pending,
+    unfinished,
+    cond
+  );
+  return chosen;
 }

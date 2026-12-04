@@ -118,12 +118,25 @@ describe('where trains change level', () => {
     expect(route(w, { x: ramp.x, y: Y + 1 }, { x: 50, y: Y })).toBeNull();
   });
 
-  it('at a station, from any side', () => {
+  it('at a station, through its track mouths: ground track in, viaduct out the other end', () => {
+    const w = flatWorld();
+    track(w, 40, 44);
+    put(w, 45, Y, 'train_station'); // aligned E-W by the track on its west side
+    for (let x = 46; x <= 52; x++) deck(w, x, Y, 2);
+    expect(route(w, { x: 40, y: Y }, { x: 52, y: Y })).not.toBeNull();
+  });
+
+  it('a viaduct or track meeting a station flank is not connected (only the track mouths are)', () => {
     const w = flatWorld();
     track(w, 40, 44);
     put(w, 45, Y, 'train_station');
     for (let y = Y + 1; y <= 56; y++) deck(w, 45, y, 4);
-    expect(route(w, { x: 40, y: Y }, { x: 45, y: 56 })).not.toBeNull();
+    expect(route(w, { x: 40, y: Y }, { x: 45, y: 56 })).toBeNull();
+    const w2 = flatWorld();
+    track(w2, 40, 44);
+    put(w2, 45, Y, 'train_station');
+    trackNS(w2, 45, Y + 1, Y + 6);
+    expect(route(w2, { x: 40, y: Y }, { x: 45, y: Y + 6 })).toBeNull();
   });
 
   it('where a viaduct end runs straight onto track with no ramp', () => {
@@ -157,12 +170,20 @@ describe('joins that have no room for a ramp, as the tools lay them', () => {
     expect(reaches(w, { x: 48, y: 42 }, { x: 40, y: Y })).toBe(true);
   });
 
-  it.each([48, 49])('a station beside the ramp end at x=%i is served', (x) => {
+  it('stations in line with both ends of the viaduct are served', () => {
+    const w = flatWorld();
+    put(w, 39, Y, 'train_station');
+    put(w, 51, Y, 'train_station');
+    lay(w, 'civ_el_rail', { x: 40, y: Y }, { x: 50, y: Y });
+    expect(reaches(w, { x: 51, y: Y }, { x: 39, y: Y })).toBe(true);
+  });
+
+  it.each([48, 49])('a station beside the viaduct (flank, x=%i) is not served', (x) => {
     const w = flatWorld();
     put(w, x, Y - 1, 'train_station');
     put(w, 39, Y, 'train_station');
     lay(w, 'civ_el_rail', { x: 40, y: Y }, { x: 50, y: Y });
-    expect(reaches(w, { x, y: Y - 1 }, { x: 39, y: Y })).toBe(true);
+    expect(reaches(w, { x, y: Y - 1 }, { x: 39, y: Y })).toBe(false);
   });
 
   it('a diagonal corridor leaving the foot of a ramp connects', () => {

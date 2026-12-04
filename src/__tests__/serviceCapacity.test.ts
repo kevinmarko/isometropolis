@@ -175,6 +175,8 @@ describe('Service capacity', () => {
     expect(civ.gold).toBe(10_000 - (first.ok ? first.cost : 0));
     expect(world.upgradeServiceBuilding(70, 70).ok).toBe(true);
     expect(t.level).toBe(3);
+    expect(world.upgradeServiceBuilding(70, 70).ok).toBe(true);
+    expect(t.level).toBe(4);
     expect(world.upgradeServiceBuilding(70, 70).ok).toBe(false);
 
     civ.gold = 0;
@@ -189,11 +191,14 @@ describe('Service capacity', () => {
       const r1 = getStructureServiceRadius(st)!;
       const r2 = getStructureServiceRadius(st, undefined, 2)!;
       const r3 = getStructureServiceRadius(st, undefined, 3)!;
+      const r4 = getStructureServiceRadius(st, undefined, 4)!;
       expect(r2).toBeGreaterThan(r1);
       expect(r3).toBeGreaterThan(r2);
+      expect(r4).toBeGreaterThan(r3);
       expect(r3).toBe(Math.round(r1 * 1.5));
+      expect(r4).toBe(Math.round(r1 * 1.75));
       // Past the top level stays at the top radius.
-      expect(getStructureServiceRadius(st, undefined, 7)).toBe(r3);
+      expect(getStructureServiceRadius(st, undefined, 7)).toBe(r4);
     }
     // Non-service buildings ignore the level.
     expect(getStructureServiceRadius('park', undefined, 3)).toBe(3);
@@ -245,7 +250,7 @@ describe('Service capacity', () => {
     computeServiceCapacity(world, [st], new Map([[civId, housing]]));
     const gap = findServiceGap(world, civId, 'health')!;
     expect(gap.upgradable).toMatchObject({ x: 45, y: 62, level: 1, structure: 'hospital' });
-    st.tile.level = 3; // at the top level there is nothing to upgrade (cache is per pass, so recompute)
+    st.tile.level = 4; // at the top level there is nothing to upgrade (cache is per pass, so recompute)
     computeServiceCapacity(world, [st], new Map([[civId, housing]]));
     expect(findServiceGap(world, civId, 'health')!.upgradable).toBeNull();
   });
