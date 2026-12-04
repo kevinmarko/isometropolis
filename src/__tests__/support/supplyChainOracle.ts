@@ -1,7 +1,8 @@
 /**
  * Test-only oracle: a verbatim copy of `evaluateSpatialSupplyChain` from src/sim/supplyChain.ts as merged in PR #22
- * (547780d), before the review F5/F16 performance work. Only the export name and the import paths differ, and it has
- * its own scratch buffers. spatialSupplyChainOracle.test.ts checks that the optimised function returns the same report
+ * (547780d), before the review F5/F16 performance work. Apart from the export name, the import paths, its own scratch
+ * buffers and one deliberate behaviour change (rail joins stations only through their track mouths, see
+ * railStopRefusesStep below), it is unchanged. spatialSupplyChainOracle.test.ts checks that the optimised function returns the same report
  * and leaves the same tile state (stockout, retailStock, landValue) as this one. Don't optimise or "fix" this file:
  * its job is to stay the reference.
  */
@@ -25,6 +26,9 @@ import {
   isMultiTilePrimary,
 } from '../../sim/constants.ts';
 import { isRoadPassable } from '../../sim/maritime.ts';
+// The one deliberate deviation from the PR #22 reference: rail joins a station / depot / portal only through its
+// track mouths, as in the optimised function (stationRailSimSockets.test.ts).
+import { railStopRefusesStep } from '../../sim/railRouting.ts';
 
 const MAX_TILES = MAP_SIZE * MAP_SIZE;
 const LAYER_COUNT = 4; // 0 = Surface Road/Street, 1 = Freight Rail, 2 = Canal/Maritime, 3 = Elevated Highway Deck
@@ -796,7 +800,7 @@ export function evaluateSpatialSupplyChainOracle(
           }
           const nIdx = ny * w + nx;
           if (railCompStamp[nIdx] === rCompMark) continue;
-          if (isFreightRailTile(nt, civId)) {
+          if (isFreightRailTile(nt, civId) && !railStopRefusesStep(tiles, ct, nt)) {
             railCompStamp[nIdx] = rCompMark;
             railQueue[tail++] = nIdx;
           }
@@ -951,9 +955,10 @@ export function evaluateSpatialSupplyChainOracle(
             const nt = tiles[ny][nx];
             if (activeRail[nIdx]) {
               if (
-                d < 4 ||
-                (ctDiag & DIAG_BITS[d]) !== 0 ||
-                ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) !== 0
+                (d < 4 ||
+                  (ctDiag & DIAG_BITS[d]) !== 0 ||
+                  ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) !== 0) &&
+                !railStopRefusesStep(tiles, ct, nt)
               ) {
                 pushNode(layer1Off + nIdx, curCost + 0.5);
               }

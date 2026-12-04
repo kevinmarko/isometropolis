@@ -89,6 +89,106 @@ export function floodlights(lot: Lot, f: Lot['f'], hu: number, hv: number, y = 0
   });
 }
 
+/** Depth (local v) the elevated concourse terrace takes from the headhouse; 0 when the lot is too shallow for one. */
+function grandCentralTerraceDepth(hv: number, shedV1: number, headV1: number): number {
+  const t = Math.min(0.26 + 0.05 * hv, headV1 - shedV1 - 0.415);
+  return t >= 0.2 ? t : 0;
+}
+
+/**
+ * Elevated concourse terrace for `grand_central` in 'elevated' / 'dual' mode: a paved slab at `HIGHWAY_DECK_H` (same
+ * limestone/concrete section as the shed deck, so it joins flush at `tv0`) on a colonnaded undercroft, ringed by a
+ * stone-and-steel balustrade (+v edge and both u ends), with two stair/elevator towers that drop to the street-level
+ * hall, planters, benches and lamps. Lit parts are emissive only when the lot is powered and not boarded.
+ * `tv0..tv1` is the terrace span in local v; everything stays inside `+-(hu - 0.004)` in u.
+ */
+function emitGrandCentralTerrace(lot: Lot, tv0: number, tv1: number): void {
+  const { f, hu, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const deckY = HIGHWAY_DECK_H;
+  const slabH = 0.036;
+  const deckBot = deckY - slabH;
+  const ue = hu - 0.004;
+  const stone = wc(P.limestone[3]);
+  const steel = wc(P.steelDark);
+
+  // Deck slab (same section/colours as the shed viaduct slab) + paved inlay, 0.004 proud of the deck
+  f.rbox(s, -ue, tv0, ue, tv1, deckBot, slabH, wc(P.limestone[2]), { top: wc(P.concrete[1]) });
+  f.rbox(s, -ue + 0.06, tv0 + 0.03, ue - 0.06, tv1 - 0.04, deckY, 0.004, wc(P.paving));
+
+  // Stair / elevator towers at both ends, dropping from the deck through the undercroft to the street-level hall
+  const towerU = hu - 0.2;
+  const tvc = tv1 - 0.13;
+  const glassCol = boarded ? rgb('#252d36') : rgb('#44607a');
+  const doorCol = rgb('#2a2f36');
+  for (const side of [-1, 1]) {
+    const uc = side * towerU;
+    f.rbox(s, uc - 0.07, tvc - 0.075, uc + 0.07, tvc + 0.075, 0.015, deckY + 0.12 - 0.015, wc(P.limestone[2]), {
+      top: wc(P.flatRoof[1]),
+    });
+    f.rbox(m, uc - 0.075, tvc - 0.08, uc + 0.075, tvc + 0.08, deckY + 0.12, 0.012, steel);
+    for (const nv of [-1, 1]) {
+      const fv = tvc + nv * 0.075;
+      f.face(on ? e : g, uc, fv, 0, nv, -0.036, 0.036, deckY + 0.03, deckY + 0.1, on ? rgb('#ffd890') : glassCol, on ? 0.85 : 0, 0.003);
+      f.face(s, uc, fv, 0, nv, -0.032, 0.032, 0.025, 0.11, doorCol, 0, 0.003);
+    }
+    for (const nu of [-1, 1]) {
+      f.face(on ? e : g, uc + nu * 0.07, tvc, nu, 0, -0.03, 0.03, deckY + 0.03, deckY + 0.1, on ? rgb('#ffd890') : glassCol, on ? 0.85 : 0, 0.003);
+    }
+  }
+
+  // Undercroft colonnade: two rows of slim limestone piers carrying the deck (skipping the tower footprints)
+  const colN = Math.max(3, Math.round((2 * ue) / 0.55) + 1);
+  for (const cv of [tv0 + 0.05, tv1 - 0.05]) {
+    for (let k = 0; k < colN; k++) {
+      const cu = -ue + 0.08 + (k / (colN - 1)) * (2 * ue - 0.16);
+      if (Math.abs(Math.abs(cu) - towerU) < 0.14) continue;
+      f.rbox(s, cu - 0.02, cv - 0.02, cu + 0.02, cv + 0.02, 0.015, deckBot - 0.015, stone);
+    }
+  }
+
+  // Balustrade: stone plinth + steel rail on posts, along the +v edge and both u ends (ends meet the +v run edge to edge)
+  const rail = (ua: number, va: number, ub: number, vb: number): void => {
+    f.rbox(s, ua, va, ub, vb, deckY, 0.012, stone);
+    f.rbox(m, ua, va, ub, vb, deckY + 0.05, 0.008, steel);
+    const alongU = Math.abs(ub - ua) >= Math.abs(vb - va);
+    const len = alongU ? Math.abs(ub - ua) - 0.012 : Math.abs(vb - va) - 0.012;
+    const n = Math.max(2, Math.round(len / 0.1));
+    detail(f, () => {
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        const pu = alongU ? ua + 0.006 + (ub - ua - 0.012) * t : (ua + ub) / 2;
+        const pv = alongU ? (va + vb) / 2 : va + 0.006 + (vb - va - 0.012) * t;
+        f.box(m, pu, deckY + 0.012, pv, 0.008, 0.038, 0.008, steel);
+      }
+    });
+  };
+  const vr0 = tv1 - 0.024, vr1 = tv1 - 0.012;
+  rail(-(ue - 0.012), vr0, ue - 0.012, vr1);
+  rail(ue - 0.024, tv0 + 0.012, ue - 0.012, vr0);
+  rail(-(ue - 0.012), tv0 + 0.012, -(ue - 0.024), vr0);
+
+  // Planters (stone boxes, lawn top, clipped hedge) along the balustrade between the towers, lamps in the gaps
+  const s0 = -towerU + 0.17;
+  const span = 2 * (towerU - 0.17);
+  const np = Math.max(2, Math.floor(span / 0.3));
+  const pitch = span / np;
+  const pv0 = tv1 - 0.085, pv1 = tv1 - 0.04;
+  detail(f, () => {
+    for (let i = 0; i < np; i++) {
+      const pc = s0 + (i + 0.5) * pitch;
+      f.rbox(s, pc - 0.08, pv0, pc + 0.08, pv1, deckY + 0.004, 0.032, wc(P.limestone[0]), { top: wc(P.lawn) });
+      f.dome(s, pc, deckY + 0.036, (pv0 + pv1) / 2, 0.034, wc(P.hedge), 6, 2, 0.8);
+    }
+    for (let i = 1; i < np; i++) lampPost(f, s0 + i * pitch, (pv0 + pv1) / 2, deckY + 0.004, 0.1, on);
+    // benches along the shed side of the terrace
+    for (const bu of [-hu * 0.62, -hu * 0.3, hu * 0.3, hu * 0.62]) bench(f, bu, tv0 + 0.075, true, deckY + 0.004);
+  });
+}
+
 function buildGrandCentral(lot: Lot): void {
   const { f, hu, hv, lit, abandoned, damaged, civCol } = lot;
   const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
@@ -111,8 +211,10 @@ function buildGrandCentral(lot: Lot): void {
   // On 2x2 (`hv = 1.0`), `shedV0 = -0.95, shedV1 = -0.05` centers the middle train shed dead-on `v = -0.50`
   const shedV0 = -hv + 0.05;
   const shedV1 = hv >= 0.9 ? -0.05 : Math.min(0.18, hv * 0.24);
-  const headV0 = shedV1 + 0.015;
   const headV1 = hv - MARGIN - 0.06;
+  // Elevated / dual stations carve a raised concourse terrace out of the headhouse's rear (shed side); ground mode adds 0.
+  const terraceT = mode === 'ground' ? 0 : grandCentralTerraceDepth(hv, shedV1, headV1);
+  const headV0 = shedV1 + 0.015 + terraceT;
   const limestone = wc(LIME_HI);
   const trim = wc(rgb('#e8dfca'));
   const copper = wc(TEAL);
@@ -248,6 +350,9 @@ function buildGrandCentral(lot: Lot): void {
       }
     }
   }
+
+  // 1b. Elevated concourse terrace at deck height, joined flush to the shed's +v edge (elevated / dual only).
+  if (terraceT > 0) emitGrandCentralTerrace(lot, shedV1, shedV1 + terraceT - 0.025);
 
   // 2. Grand Beaux-Arts limestone headhouse facing +v (avenue) & flanking -u (park plaza)
   const headH = 0.52;

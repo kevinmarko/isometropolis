@@ -1935,8 +1935,8 @@ export const PARK_STYLE_DEFS: Record<ParkStyle, ParkStyleDef> = {
     summary: 'Paved square of striped market stalls and crates. Lively: +32 land value, -12 smog within 3 tiles.',
   },
   beach_boardwalk: {
-    label: 'Beach Boardwalk', icon: '🏖️', smog: -18, landValue: 38, radius: 4, paved: false,
-    summary: 'Golden sand beachfront with cedar boardwalk, umbrellas, lifeguard tower, pier & coastal tourism (+38 land value, +6 coastal bonus, radius 4).',
+    label: 'Beach Boardwalk', icon: '🏖️', smog: -18, landValue: 22, radius: 4, paved: false,
+    summary: 'Golden sand beachfront with cedar boardwalk, umbrellas, lifeguard tower, pier & coastal tourism and happier citizens (+22 land value, +6 coastal bonus = +28 on the shore, radius 4).',
   },
 };
 

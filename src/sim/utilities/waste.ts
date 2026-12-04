@@ -32,7 +32,7 @@ export const LANDFILL_TONS_PER_TILE = 270_000;
 /** Tons a standard 3x3 landfill takes before it is full (100%). */
 export const LANDFILL_CAPACITY_TONS = LANDFILL_TONS_PER_TILE * 9;
 /** Intake capacity (t/tick) per footprint tile of an unfilled landfill (3x3 = 810 t/tick). */
-export const LANDFILL_INTAKE_PER_TILE = 90;
+export const LANDFILL_INTAKE_PER_TILE = 100;
 /**
  * Natural organic biodegradation rate of stored landfill waste, in fill-% POINTS per tick (`landfillFill` is 0..100):
  * 0.08 means an idle landfill at 50% drops to 49.92% next tick. Skipped on ticks where the dump takes overflow (see

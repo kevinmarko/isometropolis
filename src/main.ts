@@ -16,6 +16,7 @@ import { FollowCamController } from './render/followCam.ts';
 import { clearRouteQueryCache } from './render/routeQuery.ts';
 import { getTerrainMeshCache, renderWorld, resolveAutoPreviewRotation, type SmartFixMark } from './render/sprites.ts';
 import { isRotateKeyBlockedTarget } from './ui/keyboardFocus.ts';
+import { subwayCurveViewAction } from './ui/subwayCurveView.ts';
 import { recommendSmartToolForTile } from './sim/smartTools.ts';
 import { locateSmartFixTarget } from './sim/smartFixTarget.ts';
 import { problemTileKeys, type ProblemKind } from './sim/problemSpots.ts';
@@ -481,7 +482,21 @@ const modals = new ModalsController({
   },
 });
 
+/** True while the underground view was opened by the subway-curve auto-switch (so only that switch closes it again). */
+let undergroundAutoForSubwayCurve = false;
+
+function syncSubwayCurveView(): void {
+  const action = subwayCurveViewAction(activeTool, dragCurveMode, viewLayer, undergroundAutoForSubwayCurve);
+  if (action === 'enter') {
+    toggleUndergroundMode('underground');
+    undergroundAutoForSubwayCurve = true;
+  } else if (action === 'leave') {
+    toggleUndergroundMode('surface');
+  }
+}
+
 function toggleUndergroundMode(force?: ViewLayerMode): void {
+  undergroundAutoForSubwayCurve = false;
   viewLayer = force ?? (viewLayer === 'surface' ? 'underground' : 'surface');
   if (viewLayer === 'underground' && curvePreview3d) curvePreview3d.group.visible = false;
   closeBuildingInspect();
@@ -717,6 +732,7 @@ function selectTool(tool: ToolId): void {
     syncBridgeKindToolbar();
   }
   canvas.style.cursor = toolCursor();
+  syncSubwayCurveView();
   updatePreview();
   sound.playClick();
 }
@@ -972,6 +988,7 @@ function toggleCurveDragMode(fallbackTool: 'civ_road' | 'civ_rail' = 'civ_road')
       selectTool(fallbackTool);
     }
   }
+  syncSubwayCurveView();
   syncHudPlannerToggles();
   updatePreview();
   hud.announce(

@@ -1548,6 +1548,8 @@ export interface Civilization {
   archaeology?: CurationState;
   tourism?: TourismReport;
   campusSynergy?: CampusSynergySummary;
+  /** Citizen well-being from coastal Beach Boardwalks, rebuilt every city-systems pass (sim/citySystems.ts); livability reads it. */
+  beachWellbeing?: number;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
 }

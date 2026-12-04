@@ -140,7 +140,7 @@ describe('trash disposal & landfills', () => {
   it('partial disposal sheds less per tick (8 x capacity / demand)', () => {
     const w = arena();
     const fs: { x: number; y: number }[] = [];
-    for (let dy = 0; dy < 12; dy++) {
+    for (let dy = 0; dy < 14; dy++) {
       for (let dx = 0; dx < 20; dx++) {
         const x = 34 + dx;
         const y = 30 + dy;
@@ -151,7 +151,7 @@ describe('trash disposal & landfills', () => {
         fs.push({ x, y });
       }
     }
-    placeSite(w, 'civ_landfill', 30, 30, 'landfill'); // 800 of 1,203 t (240x5 + 3) -> ratio ~0.665
+    placeSite(w, 'civ_landfill', 30, 30, 'landfill'); // 900 t intake of ~1,403 t (280x5 + 3) -> ratio ~0.64
     step(w, 6);
     const r = w.getChosenCiv().wasteDisposalRatio!;
     expect(r).toBeGreaterThan(0.6);

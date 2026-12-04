@@ -491,7 +491,8 @@ export function resolvePlacedBuildingRot(tiles: Tile[][], fp: ResolvedBuildingFo
  * - `train_station` & `grand_central`: ONLY in-line `±U` ends (`1 | 3` when `rot = 0 | 2`, `0 | 2` when `rot = 1 | 3`),
  *   preventing perpendicular 90° T-stubs into side platforms or headhouses.
  * - `transit_portal`: ONLY its `+V` portal mouth (`fromDir === rot`).
- * - `freight_depot` & other rail-connectable structures: `true` for ground rail sockets.
+ * - `freight_depot` & other rail-connectable structures: `true` for ground rail sockets (a depot takes its lead track on
+ *   the long axis `±L` and spur sidings on its flanks).
  */
 export function stationAcceptsRailFromDir(
   tiles: Tile[][],

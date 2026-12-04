@@ -123,6 +123,8 @@ function clamp(v: number, lo: number, hi: number): number {
 
 /** Shared with the zone tool's gate (engine canZoneTile) so the two lists cannot drift apart. */
 const REDEVELOPABLE_RCI = ZONE_REDEVELOPABLE_STRUCTURES;
+/** Most livability points coastal Beach Boardwalks can add (citizen well-being, see citySystems.ts). */
+const BEACH_WELLBEING_CAP = 6;
 
 /** True when every member of `origin`'s merged parcel still shares its zone, zone density and elevation. */
 function isParcelUniform(tiles: Tile[][], origin: Tile): boolean {
@@ -3434,7 +3436,8 @@ export function computeCityAttractiveness(
       effHealth * 0.46 +
         sys.avgLandValue * 0.32 +
         sys.educationLevel * 0.14 +
-        effTransit * 0.14 -
+        effTransit * 0.14 +
+        Math.min(BEACH_WELLBEING_CAP, civ.beachWellbeing ?? 0) -
         effPollution * 0.22 -
         sys.avgCrime * 0.18 -
         gridLivabilityDrag -

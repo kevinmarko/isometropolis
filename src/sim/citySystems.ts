@@ -18,7 +18,7 @@ import {
   type CampusTechZone,
 } from './campusSynergy.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
-import { RAIL_DECK, RAIL_GROUND, findRailRoute, railPathLevels } from './railRouting.ts';
+import { RAIL_DECK, RAIL_GROUND, findRailRoute, railPathLevels, railStopRefusesStep } from './railRouting.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
 import {
   BRIDGE_KIND_DEFS,
@@ -409,6 +409,8 @@ export function hasSubwayDiagCorridor(ct: Tile, nt: Tile, d: number): boolean {
 export interface ShortestGridPathOptions {
   mode?: 'surface' | 'subway';
   allowDiag?: (ct: Tile, nt: Tile, d: number) => boolean;
+  /** Extra veto on any step (orthogonal or diagonal) between two tiles; only consulted when a tile grid is available. */
+  allowStep?: (ct: Tile, nt: Tile, d: number) => boolean;
 }
 
 let lastEvaluatedTiles: Tile[][] | null = null;
@@ -779,6 +781,7 @@ export function findShortestGridPath(
 
   const grid = tilesOpt === undefined ? lastEvaluatedTiles : tilesOpt;
   const diagFn = opts?.allowDiag ?? (opts?.mode === 'subway' ? hasSubwayDiagCorridor : hasDiagCorridor);
+  const stepFn = opts?.allowStep;
   const startIdx = start.y * MAP_SIZE + start.x;
   const goalIdx = goal.y * MAP_SIZE + goal.x;
 
@@ -805,6 +808,10 @@ export function findShortestGridPath(
         if (d >= 4) {
           const nt = grid![ny]?.[nx];
           if (!nt || !diagFn(ct!, nt, d)) continue;
+        }
+        if (stepFn && ct) {
+          const nt2 = grid![ny]?.[nx];
+          if (!nt2 || !stepFn(ct, nt2, d)) continue;
         }
         const nIdx = ny * MAP_SIZE + nx;
         if (visited[nIdx] || !passable(nx, ny)) continue;
@@ -858,6 +865,10 @@ export function findShortestGridPath(
         if (d >= 4) {
           const nt = grid![ny]?.[nx];
           if (!nt || !diagFn(ct!, nt, d)) continue;
+        }
+        if (stepFn && ct) {
+          const nt2 = grid![ny]?.[nx];
+          if (!nt2 || !stepFn(ct, nt2, d)) continue;
         }
         const remBound = ct
           ? Math.max(Math.abs(nx - goal.x), Math.abs(ny - goal.y))
@@ -2557,7 +2568,14 @@ function emitStructureStamps(
             }
           }
         }
-        if (nearCoast) beachBonus = 6;
+        if (nearCoast) {
+          beachBonus = 6;
+          // Citizen well-being: each coastal boardwalk lot (counted once, on its primary tile) adds to the owner's
+          // livability (civAi.ts); bigger lots count for more. Reset at the top of the pass, capped at the reader.
+          if (owner && (!t.multiTileOrigin || (t.multiTileOrigin.x === t.x && t.multiTileOrigin.y === t.y))) {
+            owner.beachWellbeing = (owner.beachWellbeing ?? 0) + 0.4 * Math.sqrt(lotCapacityMult('park', sz.w, sz.h) * (1 + 0.25 * (lv - 1)));
+          }
+        }
       }
       stampField(cx, cy, scaleStampRadius(ps.radius, rMult), pollGrid, ps.smog * pMult);
       stampField(cx, cy, scaleStampRadius(ps.radius, rMult), lvBonusGrid, (ps.landValue + beachBonus) * pMult);
@@ -2910,6 +2928,7 @@ export function evaluateCitySystems(
   const eduStations: EduStationEntry[] = [];
   // Finished campus lots per civ, rated for synergy in Pass 2D (campusSynergy.ts)
   const campusTilesByCiv = new Map<number, Tile[]>();
+  for (const c of ctx.civs) c.beachWellbeing = 0;
   const campusEvalByCiv = new Map<number, CampusEvaluation>();
   const housingByCiv = new Map<number, HousingEntry[]>();
   const substationsByCiv = new Map<number, Tile[]>();
@@ -3982,7 +4001,17 @@ export function evaluateCitySystems(
         },
         260,
         tiles,
-        { mode: 'subway' }
+        {
+          mode: 'subway',
+          // Surface rail joins a portal only through its +V mouth (never a flank); the -V bore side is subway, not rail.
+          allowStep: (ct, nt) => {
+            const isSurfaceRail = (t: Tile): boolean =>
+              isRailTile(t) && !t.subwayTunnel && !hasSubwayStation(t) && t.structure !== 'transit_portal';
+            if (nt.structure === 'transit_portal' && isSurfaceRail(ct)) return !railStopRefusesStep(tiles, ct, nt);
+            if (ct.structure === 'transit_portal' && isSurfaceRail(nt)) return !railStopRefusesStep(tiles, ct, nt);
+            return true;
+          },
+        }
       );
       if (portalBridgePath && portalBridgePath.some((p) => tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
         return portalBridgePath;

@@ -19,7 +19,7 @@ import {
 } from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
-import { RAIL_DECK, RAIL_GROUND, type RailLevel, canRailStep, hasRailLevel } from './railRouting.ts';
+import { RAIL_DECK, RAIL_GROUND, type RailLevel, canRailStep, hasRailLevel, railStopRefusesStep } from './railRouting.ts';
 
 const MAX_TILES = MAP_SIZE * MAP_SIZE;
 const LAYER_COUNT = 5; // 0 = Surface Road/Street, 1 = Freight Rail, 2 = Canal/Maritime, 3 = Elevated Highway Deck, 4 = Freight Rail on a viaduct
@@ -822,9 +822,10 @@ class SupplyChainScratch {
             if (ct.elevatedDeck === undefined && nt.elevatedDeck === undefined) {
               // Plain ground rail on both sides (the common case): no level rule to apply.
               if (
-                d < 4 ||
-                (ctDiag & DIAG_BITS[d]) !== 0 ||
-                ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) !== 0
+                (d < 4 ||
+                  (ctDiag & DIAG_BITS[d]) !== 0 ||
+                  ((nt.diagEdges ?? 0) & DIAG_OPP_BITS[d]) !== 0) &&
+                !railStopRefusesStep(tiles, ct, nt)
               ) {
                 relaxNode(distArr, stampArr, st, heap, layer1Off + nIdx, curCost + 0.5);
               }
@@ -1247,7 +1248,7 @@ class SupplyChainScratch {
             for (let nLevel = RAIL_GROUND as number; nLevel <= (flat ? RAIL_GROUND : RAIL_DECK); nLevel++) {
               const node = nIdx * 2 + nLevel;
               if (railCompStamp[node] === rCompMark) continue;
-              if (!flat && !canRailStep(tiles, ct, level, nt, nLevel as RailLevel)) continue;
+              if (flat ? railStopRefusesStep(tiles, ct, nt) : !canRailStep(tiles, ct, level, nt, nLevel as RailLevel)) continue;
               railCompStamp[node] = rCompMark;
               railQueue[tail++] = node;
             }

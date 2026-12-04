@@ -13,7 +13,12 @@
 import type { Coord, Tile } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
 import { isPlayerElRail } from './elRailRamps.ts';
-import { resolveBuildingFootprint, resolveStationElevationMode } from './stationAlignment.ts';
+import {
+  resolveBuildingFootprint,
+  resolveStationElevationMode,
+  stationAcceptsElRailStep,
+  stationAcceptsRailStep,
+} from './stationAlignment.ts';
 
 export const RAIL_GROUND = 0;
 export const RAIL_DECK = 1;
@@ -33,6 +38,42 @@ function isRailStop(t: Tile): boolean {
 function isElevatedCapableStop(t: Tile): boolean {
   const s = t.structure;
   return s === 'train_station' || s === 'grand_central' || s === 'freight_depot' || s === 'transit_portal';
+}
+
+/** Stops with rotated track-mouth sockets (`stationAlignment.ts`): rail joins only through those ends, never a flank. */
+function isMouthStop(t: Tile): boolean {
+  const s = t.structure;
+  return s === 'train_station' || s === 'grand_central' || s === 'freight_depot' || s === 'transit_portal';
+}
+
+/** True when `stop` refuses the orthogonal step from the outside tile `other` (a wall, not a track mouth). */
+function mouthRefusesStep(tiles: Tile[][], stop: Tile, other: Tile, otherElevated: boolean): boolean {
+  const fp = resolveBuildingFootprint(tiles, stop);
+  if (!fp) return false;
+  // Cells of one building always connect to each other.
+  if (other.x >= fp.ox && other.x < fp.ox + fp.w && other.y >= fp.oy && other.y < fp.oy + fp.h) return false;
+  return otherElevated
+    ? !stationAcceptsElRailStep(tiles, other.x, other.y, stop)
+    : !stationAcceptsRailStep(tiles, other.x, other.y, stop);
+}
+
+/**
+ * Whether the orthogonal step between adjacent tiles `a` and `b` runs into the flank of a station, grand central,
+ * freight depot or transit portal rather than one of its track mouths (the renderer draws no stub there either, see
+ * `render3d/roads/splines.ts`). `aElevated` / `bElevated` say the neighbour carries an `el_rail` deck or ramp (the
+ * elevated mouth rule applies) rather than ground track. Diagonal and non-adjacent pairs are never refused.
+ */
+export function railStopRefusesStep(
+  tiles: Tile[][],
+  a: Tile,
+  b: Tile,
+  aElevated = false,
+  bElevated = false
+): boolean {
+  if (Math.abs(b.x - a.x) + Math.abs(b.y - a.y) !== 1) return false;
+  if (isMouthStop(b) && mouthRefusesStep(tiles, b, a, aElevated)) return true;
+  if (isMouthStop(a) && mouthRefusesStep(tiles, a, b, bElevated)) return true;
+  return false;
 }
 
 function isRamp(t: Tile): boolean {
@@ -165,6 +206,12 @@ function canStep(tiles: Tile[][], a: Tile, ka: NodeKind, b: Tile, kb: NodeKind):
     if (ka === 'ramp' && !leavesDownhill(a, dx, dy)) return false;
     if (kb === 'ramp' && !leavesDownhill(b, -dx, -dy)) return false;
     return ((a.diagEdges ?? 0) & diagBit(dx, dy)) !== 0 || ((b.diagEdges ?? 0) & diagBit(-dx, -dy)) !== 0;
+  }
+  if (
+    (isMouthStop(a) || isMouthStop(b)) &&
+    railStopRefusesStep(tiles, a, b, ka === 'deck' || ka === 'ramp', kb === 'deck' || kb === 'ramp')
+  ) {
+    return false;
   }
   if (ka === 'ramp' && !rampAccepts(a, kb, dx, dy)) return false;
   if (kb === 'ramp' && !rampAccepts(b, ka, -dx, -dy)) return false;

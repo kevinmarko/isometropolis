@@ -80,7 +80,7 @@ describe('Sustainable waste lifecycle & drag-zoneable landfills (1x1..6x6)', () 
     const lf1 = w.tiles[25][25];
     expect(lf1.structure).toBe('landfill');
     expect(landfillCapacityTons(lf1)).toBe(270_000);
-    expect(disposalCapacityPerTick(lf1)).toBe(90);
+    expect(disposalCapacityPerTick(lf1)).toBe(100);
 
     // 2x5 rectangular drag placement
     const rectDrag = w.computeDragTiles('civ_landfill', { x: 30, y: 25 }, { x: 31, y: 29 });
@@ -90,7 +90,7 @@ describe('Sustainable waste lifecycle & drag-zoneable landfills (1x1..6x6)', () 
     const lf10 = w.tiles[25][30];
     expect(lf10.multiTileSize).toEqual({ w: 2, h: 5 });
     expect(landfillCapacityTons(lf10)).toBe(270_000 * 10);
-    expect(disposalCapacityPerTick(lf10)).toBe(90 * 10);
+    expect(disposalCapacityPerTick(lf10)).toBe(100 * 10);
 
     // 6x6 maximum drag placement
     const maxDrag = w.computeDragTiles('civ_landfill', { x: 50, y: 25 }, { x: 60, y: 35 });
@@ -100,7 +100,7 @@ describe('Sustainable waste lifecycle & drag-zoneable landfills (1x1..6x6)', () 
     const lf36 = w.tiles[25][50];
     expect(lf36.multiTileSize).toEqual({ w: 6, h: 6 });
     expect(landfillCapacityTons(lf36)).toBe(270_000 * 36);
-    expect(disposalCapacityPerTick(lf36)).toBe(90 * 36);
+    expect(disposalCapacityPerTick(lf36)).toBe(100 * 36);
 
     expect(wasteCollectionRadius(lf36, 1)).toBeGreaterThan(wasteCollectionRadius(lf10, 1));
     expect(wasteCollectionRadius(lf10, 1)).toBeGreaterThan(wasteCollectionRadius(lf1, 1));

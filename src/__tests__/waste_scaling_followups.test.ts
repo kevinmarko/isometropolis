@@ -256,7 +256,7 @@ describe('lot scaling for civic, transit and waste buildings', () => {
     expect(transit).toMatch(/ · r\d+ · ×[\d.]+ capacity/);
 
     const landfill = w.previewToolDetails('civ_landfill', rect(30, 30, 3, 3)).label;
-    expect(landfill).toMatch(/ · r\d+ · 810 t\/tick/);
+    expect(landfill).toMatch(/ · r\d+ · 900 t\/tick/);
     const compost = w.previewToolDetails('civ_compost', rect(30, 30, 3, 3)).label;
     expect(compost).toMatch(/ t\/tick/);
 
