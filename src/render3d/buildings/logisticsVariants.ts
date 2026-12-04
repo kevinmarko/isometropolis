@@ -43,6 +43,8 @@ import {
   tintCol,
   weatherCol,
 } from './kit.ts';
+import { emitLotRailCurve, emitLotRailSegment } from './industrial.ts';
+import { RAIL_SURFACE_HEAD_Y, collectLotRailSockets, toLocalSocket } from '../roads/railGeom.ts';
 import { buildScaled, mergedLotScale } from './lotScale.ts';
 
 interface Ctx {
@@ -303,26 +305,89 @@ export function buildGoodsShed(lot: Lot): void {
   const { hL, hS } = A;
   pad(f, -lot.hu + 0.02, -lot.hv + 0.02, lot.hu - 0.02, lot.hv - 0.02, wc(P.paving), 0, Y0);
 
-  // siding along the whole lot, at s = -0.12
-  const ts = -Math.min(0.12, hS * 0.25);
-  A.rb(s, -hL + 0.03, ts - 0.05, hL - 0.03, ts + 0.05, Y0, 0.006, wc(P.gravel));
-  for (const o of [-0.022, 0.022]) A.rb(m, -hL + 0.03, ts + o - 0.004, hL - 0.03, ts + o + 0.004, Y0 + 0.006, 0.007, P.steelDark);
-  detail(f, () => {
-    for (let l = -hL + 0.08; l <= hL - 0.08; l += 0.12) A.bx(s, l, Y0 + 0.006, ts, 0.016, 0.004, 0.074, wc(P.timber));
+  const railSidePos = A.longU ? lot.railSides[0] : lot.railSides[1];
+  const railSideNeg = A.longU ? lot.railSides[2] : lot.railSides[3];
+  const platSide = railSidePos && !railSideNeg ? -1 : 1;
+
+  const sockets = collectLotRailSockets(lot.tiles, lot.tx, lot.ty, lot.w, lot.h).map((sock) => {
+    const loc = toLocalSocket(sock, f.cx, f.cz, f.Ux, f.Uz, f.Vx, f.Vz);
+    return {
+      l: A.longU ? loc.u : loc.v,
+      s: A.longU ? loc.v : loc.u,
+      ol: A.longU ? loc.ou : loc.ov,
+      os: A.longU ? loc.ov : loc.ou,
+    };
+  });
+  const hasNegEnd = sockets.some((k) => k.ol < -0.5);
+  const hasPosEnd = sockets.some((k) => k.ol > 0.5);
+  const sideSockets = sockets.filter((k) => Math.abs(k.os) > 0.5);
+
+  // Standard-gauge siding centered at ts = 0.0 (aligns directly with ±hL end sockets)
+  const ts = 0;
+  const ballastCol = wc(P.gravel);
+  const tieCol = wc(P.timber);
+  const lStart = hasNegEnd ? -hL : -hL + 0.03;
+  const lEnd = hasPosEnd ? hL : hL - 0.03;
+  emitLotRailSegment(f, ...A.uv(lStart, ts), ...A.uv(lEnd, ts), Y0, {
+    ballastCol,
+    tieCol,
+    tieSpacing: 0.12,
   });
 
-  // the shed straddles the siding over the middle of the lot
-  const sL = Math.min(hL - 0.16, 0.6);
-  const s0 = ts - 0.12, s1 = Math.min(hS - 0.18, ts + 0.16);
+  // Shorten the brick shed & loading platform when long-side sockets are present so turnouts route cleanly in open end yards
+  const sL = sideSockets.length > 0 ? Math.min(0.4, hL - 0.36) : Math.min(hL - 0.16, 0.6);
+
+  // Connect any long-side rail sockets perpendicularly into the open end yard (|l| > sL) before merging onto ts = 0.0
+  for (const ks of sideSockets) {
+    const sEdge = ks.os > 0 ? hS : -hS;
+    const dirS = ks.os > 0 ? -1 : 1;
+    const signL = ks.l >= 0 ? 1 : -1;
+    const sClear = sEdge + dirS * 0.2;
+    const midL = signL * Math.max(Math.abs(ks.l) + 0.14, sL + 0.24);
+    const inflectL = midL + signL * 0.13;
+    const inflectS = sClear * 0.5;
+    const joinL = Math.min(hL - 0.06, Math.abs(inflectL) + 0.17) * signL;
+    emitLotRailCurve(
+      f,
+      A.uv(ks.l, sEdge),
+      A.uv(ks.l, sClear),
+      A.uv(midL, sClear),
+      Y0,
+      { ballastCol, tieCol, tieSpacing: 0.12 },
+      4
+    );
+    emitLotRailCurve(
+      f,
+      A.uv(midL, sClear),
+      A.uv(midL + signL * 0.08, sClear),
+      A.uv(inflectL, inflectS),
+      Y0,
+      { ballastCol, tieCol, tieSpacing: 0.12 },
+      3
+    );
+    emitLotRailCurve(
+      f,
+      A.uv(inflectL, inflectS),
+      A.uv(inflectL + signL * 0.05, ts),
+      A.uv(joinL, ts),
+      Y0,
+      { ballastCol, tieCol, tieSpacing: 0.12 },
+      3
+    );
+  }
+
+  // the shed straddles the ts = 0.0 siding over the middle of the lot
+  const s0 = platSide > 0 ? -0.13 : -0.15;
+  const s1 = platSide > 0 ? 0.15 : 0.13;
   const brick = wc(tintCol(lot, pick(P.bricks, r(921)), 922, 0.7));
   const stone = wc(P.limestone[2]);
-  const wallH = 0.16;
+  const wallH = 0.19;
   A.rb(s, -sL, s0, sL, s1, Y0, wallH, brick);
   band(f, ...(A.longU ? [-sL, s0, sL, s1] : [s0, -sL, s1, sL]) as [number, number, number, number], Y0, 0.016, 0.004, shade(brick, 0.85));
-  // arched ends where the track goes in, round-arched windows down the sides
+  // widened arched ends where standard-gauge track passes through cleanly, round-arched windows down the sides
   for (const e of [-1, 1]) {
-    A.arch(s, e * sL, ts, e, 0, 0, 0.055, Y0, Y0 + 0.13, stone, 0, 0.004, 6);
-    A.arch(s, e * sL, ts, e, 0, 0, 0.045, Y0, Y0 + 0.12, DARK, 0, 0.007, 6);
+    A.arch(s, e * sL, ts, e, 0, 0, 0.098, Y0, Y0 + 0.16, stone, 0, 0.005, 6);
+    A.arch(s, e * sL, ts, e, 0, 0, 0.082, Y0, Y0 + 0.145, DARK, 0, 0.008, 6);
   }
   const bays = Math.max(3, Math.min(8, Math.round((2 * sL) / 0.14)));
   const bw = (2 * sL) / bays;
@@ -350,33 +415,38 @@ export function buildGoodsShed(lot: Lot): void {
   const [vu, vv] = A.uv(0, sc);
   f.gable(s, vu, ridgeY + 0.018, vv, A.longU ? sL * 1.44 : 0.06, A.longU ? 0.06 : sL * 1.44, 0.022, roofCol, A.longU, 0.006);
 
-  // loading platform with a canopy on the +s side
-  const pS0 = s1 + 0.004, pS1 = Math.min(hS - 0.04, s1 + 0.1);
+  // loading platform with a canopy on platSide
+  const pS0 = platSide > 0 ? s1 + 0.004 : Math.max(-hS + 0.04, s0 - 0.1);
+  const pS1 = platSide > 0 ? Math.min(hS - 0.04, s1 + 0.1) : s0 - 0.004;
+  const postS = platSide > 0 ? pS1 - 0.012 : pS0 + 0.012;
   A.rb(s, -sL, pS0, sL, pS1, Y0, 0.03, wc(P.wood), { top: wc(P.woodLight) });
   const cy = Y0 + 0.115;
   A.rb(s, -sL, pS0, sL, pS1, cy, 0.008, wc(rgb('#8a8f94')));
-  for (const pl of [-sL + 0.03, 0, sL - 0.03]) A.bx(m, pl, Y0 + 0.03, pS1 - 0.012, 0.008, cy - Y0 - 0.03, 0.008, P.steelDark);
-  const [lu, lv] = A.uv(sL * 0.5, pS1 - 0.02);
+  for (const pl of [-sL + 0.03, 0, sL - 0.03]) A.bx(m, pl, Y0 + 0.03, postS, 0.008, cy - Y0 - 0.03, 0.008, P.steelDark);
+  const [lu, lv] = A.uv(sL * 0.5, postS);
   lamp(f, lu, lv, cy - 0.016, lit);
   detail(f, () => {
     for (let i = 0; i < 3; i++) A.bx(s, -sL * 0.6 + i * 0.08, Y0 + 0.03, (pS0 + pS1) / 2, 0.04, 0.03, 0.04, wc(pick([P.woodLight, P.wood, P.thatch], h01(seed, i))));
   });
 
-  // a wagon half out of the shed on the siding
-  const wl = sL + 0.03;
-  if (wl + 0.12 < hL - 0.03) {
-    A.bx(s, wl, Y0 + 0.022, ts, 0.2, 0.06, 0.068, wc(rgb('#6b4a32')), { top: wc(rgb('#7d848c')) });
-    detail(f, () => {
-      for (const o of [-0.065, 0.065]) A.bx(m, wl + o, Y0 + 0.006, ts, 0.03, 0.016, 0.06, P.steelDark);
-    });
+  // a wagon on an unconnected end of the siding (wheels sitting on RAIL_SURFACE_HEAD_Y = 0.062)
+  const wagonEnd = !hasPosEnd ? 1 : !hasNegEnd ? -1 : 0;
+  if (wagonEnd !== 0) {
+    const wl = wagonEnd * (sL + 0.03);
+    if (Math.abs(wl) + 0.12 < hL - 0.03) {
+      A.bx(s, wl, RAIL_SURFACE_HEAD_Y + 0.014, ts, 0.2, 0.06, 0.068, wc(rgb('#6b4a32')), { top: wc(rgb('#7d848c')) });
+      detail(f, () => {
+        for (const o of [-0.065, 0.065]) A.bx(m, wl + o, RAIL_SURFACE_HEAD_Y, ts, 0.03, 0.016, 0.06, P.steelDark);
+      });
+    }
   }
-  // hand crane in the yard at the other end
-  const cl = -hL + 0.12;
-  if (cl < -sL - 0.06) {
-    const cs = Math.min(hS - 0.1, s1);
+  // hand crane in the yard at the other end (kept clear of side-socket turnouts at |l| >= 0.64)
+  const cl = sideSockets.length > 0 ? (wagonEnd >= 0 ? -(sL + 0.12) : sL + 0.12) : wagonEnd >= 0 ? -hL + 0.12 : hL - 0.12;
+  if (Math.abs(cl) > sL + 0.06 && !sideSockets.some((k) => k.l * cl > 0 && Math.abs(k.l - cl) < 0.18)) {
+    const cs = platSide > 0 ? Math.min(hS - 0.1, s1) : Math.max(-hS + 0.1, s0);
     const [cu, cv] = A.uv(cl, cs);
     f.cyl(m, cu, Y0, cv, 0.012, 0.16, wc(P.steelDark), 6);
-    const [ju, jv] = A.uv(cl + 0.12, cs);
+    const [ju, jv] = A.uv(cl + (cl < 0 ? 0.12 : -0.12), cs);
     strut(f, m, [cu, Y0 + 0.04, cv], [ju, Y0 + 0.16, jv], 0.005, wc(P.steelDark));
   }
 }
@@ -387,9 +457,8 @@ export function buildGoodsShed(lot: Lot): void {
 const CLAD: RGB[] = ['#c9d1d4', '#b9c0c4', '#d8d6cf', '#9fb0bd'].map(rgb);
 
 /**
- * Road-haulage cross-dock: a long, narrow and low clad shed with a row of dock doors on each long side (goods come in
- * one side and go straight out of the other), semi-trailers backed onto some of them, a band of fascia colour, a
- * gatehouse with a barrier and tall lighting masts over the yard.
+ * Road-haulage & intermodal cross-dock: a long, narrow clad shed with dock doors on each long side, semi-trailers
+ * backed onto the road yard, and a standard-gauge rail siding along the opposite yard edge.
  */
 export function buildCrossDock(lot: Lot): void {
   const { f, s, m, lit, wc, seed, boarded } = ctx(lot, 109);
@@ -398,7 +467,62 @@ export function buildCrossDock(lot: Lot): void {
   const { hL, hS } = A;
   pad(f, -lot.hu + 0.02, -lot.hv + 0.02, lot.hu - 0.02, lot.hv - 0.02, wc(P.asphalt), 0, Y0);
 
-  const sL = Math.min(hL - 0.1, 0.8);
+  const railSidePos = A.longU ? lot.railSides[0] : lot.railSides[1];
+  const railSideNeg = A.longU ? lot.railSides[2] : lot.railSides[3];
+  const railSign = railSidePos && !railSideNeg ? 1 : -1;
+
+  const sockets = collectLotRailSockets(lot.tiles, lot.tx, lot.ty, lot.w, lot.h).map((sock) => {
+    const loc = toLocalSocket(sock, f.cx, f.cz, f.Ux, f.Uz, f.Vx, f.Vz);
+    return {
+      l: A.longU ? loc.u : loc.v,
+      s: A.longU ? loc.v : loc.u,
+      ol: A.longU ? loc.ou : loc.ov,
+      os: A.longU ? loc.ov : loc.ou,
+    };
+  });
+  const hasConnectedRail = sockets.length > 0;
+  const endSockets = sockets.filter((k) => Math.abs(k.ol) > 0.5);
+  const sameSideSockets = sockets.filter((k) => Math.abs(k.os) > 0.5 && k.os * railSign > 0);
+  const oppSideSockets = sockets.filter((k) => Math.abs(k.os) > 0.5 && k.os * railSign < 0);
+  const sL = endSockets.length > 0 || oppSideSockets.length > 0 ? Math.min(0.4, hL - 0.36) : Math.min(hL - 0.1, 0.8);
+
+  // Standard-gauge rail loading siding along s = railSign * 0.28 (sleepers & spurs gated on connected rail to preserve <300/250 baseline budget)
+  const railS = railSign * Math.min(0.28, hS * 0.56);
+  const ballastCol = wc(P.gravel);
+  const tieCol = wc(P.timber);
+  emitLotRailSegment(f, ...A.uv(-hL + 0.03, railS), ...A.uv(hL - 0.03, railS), Y0, {
+    sleepers: hasConnectedRail,
+    ballastHalfW: 0.1,
+    ballastCol,
+    tieCol,
+  });
+  if (hasConnectedRail) {
+    const curveOpts = { ballastHalfW: 0.1, ballastCol, tieCol };
+    for (const ks of endSockets) {
+      const endL = ks.ol > 0 ? hL : -hL;
+      const dirL = ks.ol > 0 ? -1 : 1;
+      emitLotRailCurve(f, A.uv(endL, ks.s), A.uv(endL + dirL * 0.24, ks.s), A.uv(endL + dirL * 0.46, railS), Y0, curveOpts, 3);
+    }
+    for (const ks of sameSideSockets) {
+      const sEdge = ks.os > 0 ? hS : -hS;
+      const dirL = ks.l >= 0 ? -1 : 1;
+      const joinL = Math.max(-hL + 0.16, Math.min(hL - 0.16, ks.l + dirL * 0.4));
+      emitLotRailCurve(f, A.uv(ks.l, sEdge), A.uv(ks.l, railS), A.uv(joinL, railS), Y0, curveOpts, 4);
+    }
+    for (const ks of oppSideSockets) {
+      const sEdge = ks.os > 0 ? hS : -hS;
+      const dirS = ks.os > 0 ? -1 : 1;
+      const signL = ks.l >= 0 ? 1 : -1;
+      const sClear = sEdge + dirS * 0.14;
+      const turnL = signL * Math.max(Math.abs(ks.l) + 0.16, sL + 0.26);
+      const endTurnL = Math.min(hL - 0.16, Math.abs(turnL) + 0.18) * signL;
+      const joinL = signL * Math.max(sL + 0.2, Math.abs(endTurnL) - 0.24);
+      emitLotRailCurve(f, A.uv(ks.l, sEdge), A.uv(ks.l, sClear), A.uv(turnL, sClear), Y0, curveOpts, 4);
+      emitLotRailCurve(f, A.uv(turnL, sClear), A.uv(endTurnL, sClear), A.uv(endTurnL, 0), Y0, curveOpts, 3);
+      emitLotRailCurve(f, A.uv(endTurnL, 0), A.uv(endTurnL, railS), A.uv(joinL, railS), Y0, curveOpts, 3);
+    }
+  }
+
   const sw = Math.min(0.12, hS * 0.26);
   const clad = wc(tintCol(lot, pick(CLAD, r(931)), 932, 0.5));
   const fascia = wc(pick(P.awnings, r(933)));
@@ -406,7 +530,7 @@ export function buildCrossDock(lot: Lot): void {
   A.rb(s, -sL, -sw, sL, sw, Y0, H, clad, { top: wc(P.flatRoof[1]) });
   A.rb(s, -sL - 0.003, -sw - 0.003, sL + 0.003, sw + 0.003, Y0 + H - 0.018, 0.016, fascia);
 
-  // dock doors on both long sides; trailers backed onto some of the +s ones
+  // dock doors on both long sides; trailers backed onto the non-rail side (-railSign)
   const nDoors = Math.max(4, Math.min(9, Math.round((2 * sL) / 0.12)));
   const dw = (2 * sL) / nDoors;
   for (const side of [-1, 1]) {
@@ -415,25 +539,29 @@ export function buildCrossDock(lot: Lot): void {
       A.fc(s, 0, side * sw, 0, side, (side > 0 ? -tc : tc) - dw * 0.3, (side > 0 ? -tc : tc) + dw * 0.3, Y0 + 0.012, Y0 + 0.075, DARK, 0, 0.004);
     }
   }
+  const truckSign = -railSign;
   if (!boarded) {
     const tL = 0.2, tS = 0.05;
     for (let i = 0; i < nDoors; i++) {
       if (h01(seed + i, 4) > 0.45) continue;
       const tc = -sL + (i + 0.5) * dw;
-      const s0 = sw + 0.006 + tL / 2;
-      if (s0 + tL / 2 > hS - 0.03) break;
+      const sDist = sw + 0.006 + tL / 2;
+      if (sDist + tL / 2 > hS - 0.03) break;
+      const s0 = truckSign * sDist;
       A.bx(s, tc, Y0 + 0.014, s0, tS, 0.062, tL, wc(pick([P.white, rgb('#d8d6cf'), rgb('#8a8f94')], h01(seed, i))));
-      detail(f, () => A.bx(m, tc, Y0, s0 + tL * 0.3, tS * 0.9, 0.014, 0.05, P.steelDark));
+      detail(f, () => A.bx(m, tc, Y0, s0 + truckSign * tL * 0.3, tS * 0.9, 0.014, 0.05, P.steelDark));
     }
   }
-  // gatehouse and lighting masts (the masts carry the night light)
-  const gl = -sL - 0.05;
+  // gatehouse on the truck side and lighting masts clear of the rail siding
+  const gl = oppSideSockets.length > 0 ? 0 : -sL - 0.05;
   if (gl > -hL + 0.06) {
-    A.bx(s, gl, Y0, hS - 0.1, 0.06, 0.05, 0.06, clad);
-    detail(f, () => A.bx(m, gl + 0.06, Y0 + 0.03, hS - 0.08, 0.08, 0.006, 0.006, wc(P.red)));
+    const gateS = truckSign * (oppSideSockets.length > 0 ? hS - 0.06 : hS - 0.1);
+    A.bx(s, gl, Y0, gateS, 0.06, 0.05, 0.06, clad);
+    detail(f, () => A.bx(m, gl + 0.06, Y0 + 0.03, gateS + truckSign * 0.02, 0.08, 0.006, 0.006, wc(P.red)));
   }
+  const mastS = railSign * Math.min(hS - 0.05, Math.max(sw + 0.05, Math.abs(railS) + 0.14));
   for (const ml of [-sL * 0.6, sL * 0.6]) {
-    const [mu, mv] = A.uv(ml, -sw - Math.min(0.08, hS - sw - 0.05));
+    const [mu, mv] = A.uv(ml, mastS);
     lightColumn(f, mu, mv, 0.24, lit);
   }
 }

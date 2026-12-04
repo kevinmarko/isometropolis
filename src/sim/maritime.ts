@@ -10,15 +10,23 @@ import { BRIDGE_KIND_DEFS, isMultiTilePrimary, eraWeight } from './constants.ts'
 
 export function isNavigableWater(tile: Tile | null | undefined): boolean {
   if (!tile || tile.terrain === 'lava') return false;
-  if (tile.structure === 'canal' || tile.structure === 'drawbridge') return true;
+  if (
+    tile.structure === 'canal' ||
+    tile.structure === 'drawbridge' ||
+    (tile.structure === 'rail_bridge' && Boolean(tile.underCanal))
+  ) {
+    return true;
+  }
   if (tile.elevation !== 0) return false;
   if (tile.terrain !== 'water' && tile.terrain !== 'deep_water') return false;
   if (tile.structure === 'bridge') {
     return Boolean(tile.bridgeKind && BRIDGE_KIND_DEFS[tile.bridgeKind]?.shipClearance !== 'none');
   }
+  if (tile.structure === 'rail_bridge') {
+    return Boolean(!tile.bridgeKind || BRIDGE_KIND_DEFS[tile.bridgeKind]?.shipClearance !== 'none');
+  }
   return (
     tile.structure === 'none' ||
-    tile.structure === 'rail_bridge' ||
     tile.structure === 'aqueduct'
   );
 }

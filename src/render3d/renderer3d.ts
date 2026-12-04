@@ -42,7 +42,6 @@ import {
 import { buildTerrainChunk, takeStreamDirtyChunks } from './terrain3d.ts';
 import {
   SHORE_HALO,
-  isCoastalTile,
   isNaturalTile,
   liveTileKey,
   naturalTileSurface,
@@ -56,6 +55,7 @@ import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfac
 import { OVERPASS_INFLUENCE_RADIUS, isOverpassTile, overpassLift } from './roads/overpassGeometry.ts';
 import { EL_RAIL_PROFILE_RADIUS } from './roads/elRailProfile.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
+import { STREET_RUN_REACH } from './buildings/kit.ts';
 import { NEIGHBOURHOOD_HALO, neighbourhoodSig } from './buildings/neighbourhoodSig.ts';
 import { landfillFillBucket } from './buildings/utilityPlants.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
@@ -133,7 +133,36 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + (t.buildProgress >= 100 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + ((t.districtId ?? -1) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.roadDir ?? 9) | 0)) | 0;
+  h = (Math.imul(h, 31) + ((t.buildingRot ?? 9) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.diagEdges ?? 0) | 0)) | 0;
+  if (t.curveGeom) {
+    const cg = t.curveGeom;
+    h = (Math.imul(h, 31) + (Math.round(cg.inPt[0] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.inPt[1] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.ctrlPt[0] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.ctrlPt[1] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.outPt[0] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.outPt[1] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.tIn[0] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.tIn[1] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.tOut[0] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.tOut[1] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + ((cg.seq ?? 0) | 0)) | 0;
+  }
+  if (t.railCurveGeom) {
+    const cg = t.railCurveGeom;
+    h = (Math.imul(h, 31) + (Math.round(cg.inPt[0] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.inPt[1] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.ctrlPt[0] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.ctrlPt[1] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.outPt[0] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.outPt[1] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.tIn[0] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.tIn[1] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.tOut[0] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + (Math.round(cg.tOut[1] * 1000) | 0)) | 0;
+    h = (Math.imul(h, 31) + ((cg.seq ?? 0) | 0)) | 0;
+  }
   h = (Math.imul(h, 31) + (t.powered === false ? 0 : t.powered === true ? 2 : 1)) | 0;
   h = (Math.imul(h, 31) + (t.maxHp > 0 && t.hp < t.maxHp * 0.45 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.onFire > 0 ? 1 : 0)) | 0;
@@ -515,6 +544,17 @@ export function makeBatches(): ChunkBatches {
     treeNear: new GeoBatch(),
     treeFar: new GeoBatch(),
   };
+}
+
+export function releaseBatches(batches: ChunkBatches): void {
+  batches.ground.release();
+  batches.solid.release();
+  batches.emissive.release();
+  batches.glass.release();
+  batches.metal.release();
+  batches.water.release();
+  batches.treeNear?.release();
+  batches.treeFar?.release();
 }
 
 /** Below this camera zoom the far (cheap) vegetation LOD replaces full-detail trees. */
@@ -1028,8 +1068,8 @@ export function collectLampPoolPlacementsReference(
 }
 export const MAX_MIRACLE_TILES = 2048;
 export const MAX_MIRACLE_RINGS = 32;
-const SLICE_BUDGET_MS = 2.0;
-const INITIAL_SLICE_BUDGET_MS = 6.0;
+const SLICE_BUDGET_MS = 12.0;
+const INITIAL_SLICE_BUDGET_MS = 12.0;
 const VEG_SLICES = 8;
 const BLDG_SLICES = CHUNK * 2;
 const ROADS_STAGE_START = 1 + VEG_SLICES;
@@ -1367,11 +1407,11 @@ export function collectChunksToEnqueueOnDirty(
   state: Pick<
     WorldState,
     'tiles' | 'renderDirtyVersion' | 'renderFullDirtyVersion' | 'dirtyTileCoords' | 'dirtyTileOverflow'
-  > & { dirtyTileSeqBase?: number },
+  > & { dirtyTileSeqBase?: number; dirtyTileKind?: Uint8Array | null },
   chunkSigs: ReadonlyArray<number>
-): { chunks: number[]; fullScan: boolean } {
+): { chunks: number[]; fullScan: boolean; hasRoadRailDirty?: boolean; roadRailChunks?: Set<number> } {
   if (state.renderDirtyVersion === sync.lastDirtyVersion) {
-    return { chunks: [], fullScan: false };
+    return { chunks: [], fullScan: false, hasRoadRailDirty: false };
   }
   const prevLen = sync.lastDirtyArrLen;
   const len = state.dirtyTileCoords.length;
@@ -1398,10 +1438,12 @@ export function collectChunksToEnqueueOnDirty(
         chunks.push(i);
       }
     }
-    return { chunks, fullScan: true };
+    return { chunks, fullScan: true, hasRoadRailDirty: false };
   }
 
   const seen = new Set<number>();
+  const roadRailChunks = new Set<number>();
+  let markRoadRail = false;
   const addChunk = (cx: number, cy: number): void => {
     if (cx < 0 || cy < 0 || cx >= CHUNKS_PER_SIDE || cy >= CHUNKS_PER_SIDE) return;
     const idx = cy * CHUNKS_PER_SIDE + cx;
@@ -1409,23 +1451,203 @@ export function collectChunksToEnqueueOnDirty(
       seen.add(idx);
       chunks.push(idx);
     }
+    if (markRoadRail) roadRailChunks.add(idx);
   };
+  const addChunksTouchingTileBorder = (bx: number, by: number): void => {
+    const x0 = Math.floor(Math.max(0, bx - 1) / CHUNK);
+    const x1 = Math.floor(Math.min(MAP_SIZE - 1, bx + 1) / CHUNK);
+    const y0 = Math.floor(Math.max(0, by - 1) / CHUNK);
+    const y1 = Math.floor(Math.min(MAP_SIZE - 1, by + 1) / CHUNK);
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) addChunk(cx, cy);
+    }
+  };
+  const addChunksTouchingFootprintBorder = (ox: number, oy: number, w: number, h: number): void => {
+    const x0 = Math.floor(Math.max(0, ox - 1) / CHUNK);
+    const x1 = Math.floor(Math.min(MAP_SIZE - 1, ox + w) / CHUNK);
+    const y0 = Math.floor(Math.max(0, oy - 1) / CHUNK);
+    const y1 = Math.floor(Math.min(MAP_SIZE - 1, oy + h) / CHUNK);
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) addChunk(cx, cy);
+    }
+  };
+  let hasRoadRailDirty = false;
   const visitedBridges = new Set<number>();
   const dirtyBridgeGroups = new Set<number>();
+  const roadRailBridgeGroups = new Set<number>();
   for (let k = start; k < len; k++) {
     const packed = state.dirtyTileCoords[k];
     const tx = packed % MAP_SIZE;
     const ty = Math.floor(packed / MAP_SIZE);
     if (tx < 0 || ty < 0 || tx >= MAP_SIZE || ty >= MAP_SIZE) continue;
     const dirtyTile = state.tiles[ty]?.[tx];
+    const kind = state.dirtyTileKind ? state.dirtyTileKind[packed] : 2;
+    markRoadRail = kind === 0 || kind === 1;
     if (dirtyTile?.bridgeGroupId !== undefined) {
       dirtyBridgeGroups.add(dirtyTile.bridgeGroupId);
+      if (markRoadRail) roadRailBridgeGroups.add(dirtyTile.bridgeGroupId);
     }
-    // Coastline edits change the shore field up to SHORE_HALO tiles away; waterfront reflections reach REFLECT_RADIUS
-    // (4 tiles); 2x2 elevated highway elbows reach 2 tiles; neighbourhood readings reach NEIGHBOURHOOD_HALO (8 tiles).
-    const hwyHalo = dirtyTile?.elevatedDeck?.kind === 'highway' ? 2 : 1;
-    let r = Math.max(NEIGHBOURHOOD_HALO, REFLECT_RADIUS, hwyHalo);
-    if (isCoastalTile(state.tiles, tx, ty)) r = Math.max(r, SHORE_HALO);
+    let r: number;
+    if (kind === 3) {
+      // Utility/shortage/bus-stop/tram mark (topology = false): only affects 1-tile tileSig + multiTileOrigin + overpass + seam highway.
+      r = 1;
+      for (let ny = Math.max(0, ty - 1); ny <= Math.min(MAP_SIZE - 1, ty + 1); ny++) {
+        const nrow = state.tiles[ny];
+        if (!nrow) continue;
+        for (let nx = Math.max(0, tx - 1); nx <= Math.min(MAP_SIZE - 1, tx + 1); nx++) {
+          const nt = nrow[nx];
+          if (nt?.multiTileOrigin) {
+            addChunk((nt.multiTileOrigin.x / CHUNK) | 0, (nt.multiTileOrigin.y / CHUNK) | 0);
+          }
+        }
+      }
+      const ox0 = Math.max(0, tx - OVERPASS_INFLUENCE_RADIUS);
+      const ox1 = Math.min(MAP_SIZE - 1, tx + OVERPASS_INFLUENCE_RADIUS);
+      const oy0 = Math.max(0, ty - OVERPASS_INFLUENCE_RADIUS);
+      const oy1 = Math.min(MAP_SIZE - 1, ty + OVERPASS_INFLUENCE_RADIUS);
+      for (let oy = oy0; oy <= oy1; oy++) {
+        const orow = state.tiles[oy];
+        if (!orow) continue;
+        for (let ox = ox0; ox <= ox1; ox++) {
+          const ot = orow[ox];
+          if (!ot) continue;
+          if (ot.hasOverpass) addChunksTouchingTileBorder(ox, oy);
+          if (ot.structure === 'highway_interchange') {
+            const ix0 = ot.multiTileOrigin?.x ?? ox;
+            const iy0 = ot.multiTileOrigin?.y ?? oy;
+            const { w, h } = getMultiTileSize(state.tiles[iy0]?.[ix0] ?? ot);
+            addChunksTouchingFootprintBorder(ix0, iy0, w, h);
+          }
+        }
+      }
+      if (tx % CHUNK < 2 || tx % CHUNK >= CHUNK - 2 || ty % CHUNK < 2 || ty % CHUNK >= CHUNK - 2) {
+        const hx0 = Math.max(0, tx - 3);
+        const hx1 = Math.min(MAP_SIZE - 1, tx + 3);
+        const hy0 = Math.max(0, ty - 3);
+        const hy1 = Math.min(MAP_SIZE - 1, ty + 3);
+        let foundSeamHwy = false;
+        for (let hy = hy0; hy <= hy1 && !foundSeamHwy; hy++) {
+          const hrow = state.tiles[hy];
+          if (!hrow) continue;
+          for (let hx = hx0; hx <= hx1; hx++) {
+            if (hrow[hx]?.elevatedDeck?.kind === 'highway') {
+              foundSeamHwy = true;
+              break;
+            }
+          }
+        }
+        if (foundSeamHwy) r = Math.max(r, 2);
+      }
+    } else if (kind === 0 || kind === 1) {
+      hasRoadRailDirty = true;
+      r = 2;
+      if (dirtyTile?.hasOverpass || dirtyTile?.roadStyle === 'highway') {
+        r = Math.max(r, OVERPASS_INFLUENCE_RADIUS);
+      }
+      if (dirtyTile?.elevatedDeck?.kind === 'el_rail') {
+        r = Math.max(r, EL_RAIL_PROFILE_RADIUS + 2);
+      }
+      for (let ny = Math.max(0, ty - 1); ny <= Math.min(MAP_SIZE - 1, ty + 1); ny++) {
+        const nrow = state.tiles[ny];
+        if (!nrow) continue;
+        for (let nx = Math.max(0, tx - 1); nx <= Math.min(MAP_SIZE - 1, tx + 1); nx++) {
+          const nt = nrow[nx];
+          if (nt?.multiTileOrigin) {
+            addChunk((nt.multiTileOrigin.x / CHUNK) | 0, (nt.multiTileOrigin.y / CHUNK) | 0);
+          }
+        }
+      }
+      // Nearby expressway overpasses and interchanges read this tile within their approach halo.
+      const ox0 = Math.max(0, tx - OVERPASS_INFLUENCE_RADIUS);
+      const ox1 = Math.min(MAP_SIZE - 1, tx + OVERPASS_INFLUENCE_RADIUS);
+      const oy0 = Math.max(0, ty - OVERPASS_INFLUENCE_RADIUS);
+      const oy1 = Math.min(MAP_SIZE - 1, ty + OVERPASS_INFLUENCE_RADIUS);
+      for (let oy = oy0; oy <= oy1; oy++) {
+        const orow = state.tiles[oy];
+        if (!orow) continue;
+        for (let ox = ox0; ox <= ox1; ox++) {
+          const ot = orow[ox];
+          if (!ot) continue;
+          if (ot.hasOverpass) addChunksTouchingTileBorder(ox, oy);
+          if (ot.structure === 'highway_interchange') {
+            const ix0 = ot.multiTileOrigin?.x ?? ox;
+            const iy0 = ot.multiTileOrigin?.y ?? oy;
+            const { w, h } = getMultiTileSize(state.tiles[iy0]?.[ix0] ?? ot);
+            addChunksTouchingFootprintBorder(ix0, iy0, w, h);
+          }
+        }
+      }
+      // Emporium streetRun reads tiles 1 tile perpendicular and up to STREET_RUN_REACH tiles past its lot edge.
+      for (let dy = -1; dy <= 1; dy++) {
+        const ey = ty + dy;
+        if (ey < 0 || ey >= MAP_SIZE) continue;
+        const erow = state.tiles[ey];
+        if (!erow) continue;
+        for (let dx = -STREET_RUN_REACH; dx <= STREET_RUN_REACH; dx++) {
+          const ex = tx + dx;
+          if (ex < 0 || ex >= MAP_SIZE) continue;
+          const et = erow[ex];
+          if (et?.structure === 'emporium') {
+            addChunk((ex / CHUNK) | 0, (ey / CHUNK) | 0);
+            if (et.multiTileOrigin) {
+              addChunk((et.multiTileOrigin.x / CHUNK) | 0, (et.multiTileOrigin.y / CHUNK) | 0);
+            }
+          }
+        }
+      }
+      for (let dx = -1; dx <= 1; dx++) {
+        const ex = tx + dx;
+        if (ex < 0 || ex >= MAP_SIZE) continue;
+        for (let dy = -STREET_RUN_REACH; dy <= STREET_RUN_REACH; dy++) {
+          if (dy >= -1 && dy <= 1) continue;
+          const ey = ty + dy;
+          if (ey < 0 || ey >= MAP_SIZE) continue;
+          const et = state.tiles[ey]?.[ex];
+          if (et?.structure === 'emporium') {
+            addChunk((ex / CHUNK) | 0, (ey / CHUNK) | 0);
+            if (et.multiTileOrigin) {
+              addChunk((et.multiTileOrigin.x / CHUNK) | 0, (et.multiTileOrigin.y / CHUNK) | 0);
+            }
+          }
+        }
+      }
+      // Quay marinaReach reads water/bridge tiles within 3 tiles.
+      if (dirtyTile && isWaterTile(dirtyTile)) {
+        const qx0 = Math.max(0, tx - 3);
+        const qx1 = Math.min(MAP_SIZE - 1, tx + 3);
+        const qy0 = Math.max(0, ty - 3);
+        const qy1 = Math.min(MAP_SIZE - 1, ty + 3);
+        for (let qy = qy0; qy <= qy1; qy++) {
+          const qrow = state.tiles[qy];
+          if (!qrow) continue;
+          for (let qx = qx0; qx <= qx1; qx++) {
+            if (qrow[qx]?.structure === 'quay') addChunk((qx / CHUNK) | 0, (qy / CHUNK) | 0);
+          }
+        }
+      }
+    } else {
+      // Coastline edits change the shore field up to SHORE_HALO tiles away; waterfront reflections reach REFLECT_RADIUS
+      // (4 tiles); 2x2 elevated highway elbows reach 2 tiles; neighbourhood readings reach NEIGHBOURHOOD_HALO (8 tiles).
+      const hwyHalo = dirtyTile?.elevatedDeck?.kind === 'highway' ? 2 : 1;
+      r = Math.max(NEIGHBOURHOOD_HALO, REFLECT_RADIUS, hwyHalo, SHORE_HALO);
+    }
+    if (kind === 1 || kind === 2 || dirtyTile?.elevatedDeck?.kind === 'el_rail') {
+      const elR = EL_RAIL_PROFILE_RADIUS + 2;
+      const ey0 = Math.max(0, ty - elR);
+      const ey1 = Math.min(MAP_SIZE - 1, ty + elR);
+      for (let ey = ey0; ey <= ey1; ey++) {
+        const erow = state.tiles[ey];
+        if (!erow) continue;
+        const reach = elR - Math.abs(ey - ty);
+        const ex0 = Math.max(0, tx - reach);
+        const ex1 = Math.min(MAP_SIZE - 1, tx + reach);
+        for (let ex = ex0; ex <= ex1; ex++) {
+          if (erow[ex]?.elevatedDeck?.kind === 'el_rail') {
+            addChunksTouchingTileBorder(ex, ey);
+          }
+        }
+      }
+    }
     const cx0 = Math.max(0, Math.floor((tx - r) / CHUNK));
     const cx1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((tx + r) / CHUNK));
     const cy0 = Math.max(0, Math.floor((ty - r) / CHUNK));
@@ -1456,7 +1678,10 @@ export function collectChunksToEnqueueOnDirty(
           const qx = cur % MAP_SIZE;
           const qy = (cur / MAP_SIZE) | 0;
           const qt = state.tiles[qy]?.[qx];
-          if (qt?.bridgeGroupId !== undefined) dirtyBridgeGroups.add(qt.bridgeGroupId);
+          if (qt?.bridgeGroupId !== undefined) {
+            dirtyBridgeGroups.add(qt.bridgeGroupId);
+            if (markRoadRail) roadRailBridgeGroups.add(qt.bridgeGroupId);
+          }
           const bcx0 = Math.floor(Math.max(0, qx - 1) / CHUNK);
           const bcx1 = Math.floor(Math.min(MAP_SIZE - 1, qx + 1) / CHUNK);
           const bcy0 = Math.floor(Math.max(0, qy - 1) / CHUNK);
@@ -1492,12 +1717,52 @@ export function collectChunksToEnqueueOnDirty(
       for (let x = 0; x < MAP_SIZE; x++) {
         const gid = row[x]?.bridgeGroupId;
         if (gid !== undefined && dirtyBridgeGroups.has(gid)) {
+          markRoadRail = roadRailBridgeGroups.has(gid);
           addChunk((x / CHUNK) | 0, cy);
         }
       }
     }
   }
-  return { chunks, fullScan: false };
+  return { chunks, fullScan: false, hasRoadRailDirty, roadRailChunks };
+}
+
+/**
+ * Pure planner partitioning dirty chunk indices into urgent in-view (sorted nearest-first to camera target),
+ * priority in-view, and off-screen background chunks.
+ */
+export function planDirtyChunkPriorities(
+  chunks: ReadonlyArray<number>,
+  isInView: (idx: number) => boolean,
+  interactive: boolean,
+  hasRoadRailDirty: boolean,
+  targetX: number,
+  targetZ: number,
+  roadRailChunks?: ReadonlySet<number>
+): { urgent: number[]; priority: number[]; background: number[] } {
+  const urgent: number[] = [];
+  const priority: number[] = [];
+  const background: number[] = [];
+  const filterByRoadRail = hasRoadRailDirty && roadRailChunks !== undefined && roadRailChunks.size > 0;
+  for (let i = 0; i < chunks.length; i++) {
+    const idx = chunks[i];
+    if (isInView(idx)) {
+      const wantUrgent = filterByRoadRail ? roadRailChunks!.has(idx) : interactive || hasRoadRailDirty;
+      if (wantUrgent) urgent.push(idx);
+      else priority.push(idx);
+    } else {
+      background.push(idx);
+    }
+  }
+  if (urgent.length > 1) {
+    urgent.sort((a, b) => {
+      const ax = (a % CHUNKS_PER_SIDE + 0.5) * CHUNK - targetX;
+      const az = (Math.floor(a / CHUNKS_PER_SIDE) + 0.5) * CHUNK - targetZ;
+      const bx = (b % CHUNKS_PER_SIDE + 0.5) * CHUNK - targetX;
+      const bz = (Math.floor(b / CHUNKS_PER_SIDE) + 0.5) * CHUNK - targetZ;
+      return ax * ax + az * az - (bx * bx + bz * bz);
+    });
+  }
+  return { urgent, priority, background };
 }
 
 /** GTAO is skipped below this camera zoom and when the night factor reaches GTAO_MAX_NIGHT. */
@@ -2087,9 +2352,23 @@ export class Renderer3D {
   private pendingJob: PendingChunkJob | null = null;
   private readonly dirtyQueue: number[] = [];
   private readonly dirtyQueueSet = new Set<number>();
+  private readonly urgentChunks = new Set<number>();
+  private interactiveCommitPending = false;
   private readonly chunkSigs: number[] = new Array(CHUNKS_PER_SIDE * CHUNKS_PER_SIDE).fill(0);
   public lastFrameMs = 0;
   public lastBuildMs = 0;
+
+  public markInteractiveCommit(): void {
+    this.interactiveCommitPending = true;
+  }
+
+  public hasPendingWork(): boolean {
+    return this.pendingJob !== null || this.dirtyQueue.length > 0 || (this.urgentChunks?.size ?? 0) > 0;
+  }
+
+  public hasUrgentWork(): boolean {
+    return (this.urgentChunks?.size ?? 0) > 0;
+  }
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -2266,7 +2545,14 @@ void main() {
       return;
     }
     const mesh = getTerrainMeshCache();
-    mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
+    mesh.rebuildIfNeeded(
+      state.tiles,
+      state.renderDirtyVersion,
+      state.dirtyTileCoords,
+      state.dirtyTileOverflow,
+      state.renderFullDirtyVersion,
+      state.dirtyTileSeqBase
+    );
     const res = buildMiracleHighlightInstances(
       state,
       mesh,
@@ -2498,6 +2784,7 @@ void main() {
     this.cancelPendingJob();
     this.dirtyQueue.length = 0;
     this.dirtyQueueSet.clear();
+    this.urgentChunks?.clear();
     for (let i = 0; i < this.chunks.length; i++) {
       this.chunks[i].sig = 0x7fffffff;
       this.chunks[i].built = false;
@@ -2509,6 +2796,7 @@ void main() {
 
   private cancelPendingJob(): void {
     if (!this.pendingJob) return;
+    releaseBatches(this.pendingJob.batches);
     for (const m of this.pendingJob.meshes) {
       m.geometry?.dispose();
     }
@@ -2561,6 +2849,7 @@ void main() {
     this.cancelPendingJob();
     this.dirtyQueue.length = 0;
     this.dirtyQueueSet.clear();
+    this.urgentChunks?.clear();
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.lastSeason = null;
@@ -2644,6 +2933,7 @@ void main() {
     add(tagTerrain(batches.water.toMesh(getWaterMaterial(), false, true, true)));
     add(tagLod(batches.treeNear?.toMesh(getStdMaterial(), true, true) ?? null, 'near'));
     add(tagLod(batches.treeFar?.toMesh(getStdMaterial(), true, true) ?? null, 'far'));
+    releaseBatches(batches);
     entry.built = true;
   }
 
@@ -2767,6 +3057,7 @@ void main() {
     }
 
     if (meshStage >= 7) {
+      releaseBatches(job.batches);
       job.stage = MESH_STAGE_START + 8;
       return true;
     }
@@ -2787,7 +3078,14 @@ void main() {
       this.lastStateRef = state;
       this.lastTilesRef = state.tiles;
     }
-    mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
+    mesh.rebuildIfNeeded(
+      state.tiles,
+      state.renderDirtyVersion,
+      state.dirtyTileCoords,
+      state.dirtyTileOverflow,
+      state.renderFullDirtyVersion,
+      state.dirtyTileSeqBase
+    );
     if (stateOrTilesChanged || seasonChanged) {
       this.lastSeason = season;
       this.lastSnowy = snowy;
@@ -2804,7 +3102,8 @@ void main() {
     // (After invalidateAll every chunk rebuilds anyway; draining still clears the list.)
     for (const idx of takeStreamDirtyChunks()) this.forceChunkRebuild(idx);
     // Ground rail grading (render/railGrade.ts) moved terrain vertices outside the edited tiles' chunks.
-    for (const idx of mesh.takeGradeDirtyChunks()) this.forceChunkRebuild(idx);
+    const gradeDirty = mesh.takeGradeDirtyChunks();
+    for (const idx of gradeDirty) this.forceChunkRebuild(idx);
 
     const allBuilt = this.chunks.every((c) => c.built);
     let rebuilt = 0;
@@ -2853,11 +3152,20 @@ void main() {
       }
     }
 
+    const isChunkInView = (idx: number): boolean => {
+      const cx = idx % CHUNKS_PER_SIDE;
+      const cy = Math.floor(idx / CHUNKS_PER_SIDE);
+      this._padBox.min.set(cx * CHUNK - 4, -2, cy * CHUNK - 4);
+      this._padBox.max.set((cx + 1) * CHUNK + 4, 14, (cy + 1) * CHUNK + 4);
+      return this._frustum.intersectsBox(this._padBox);
+    };
+
+    const isInteractive = this.interactiveCommitPending;
     if (state.renderDirtyVersion !== this.dirtySync.lastDirtyVersion) {
       for (let i = 0; i < this.chunks.length; i++) {
         this.chunkSigs[i] = this.chunks[i].sig;
       }
-      const { chunks, fullScan } = collectChunksToEnqueueOnDirty(
+      const { chunks, fullScan, hasRoadRailDirty, roadRailChunks } = collectChunksToEnqueueOnDirty(
         this.dirtySync,
         state,
         this.chunkSigs
@@ -2866,18 +3174,45 @@ void main() {
       state.trimRenderDirtyTiles();
       this.dirtySync.lastDirtyArrLen = 0;
       this.dirtySync.lastDirtySeqBase = state.dirtyTileSeqBase;
-      for (const idx of chunks) {
+      const changedChunks: number[] = [];
+      for (let i = 0; i < chunks.length; i++) {
+        const idx = chunks[i];
+        const entry = this.chunks[idx];
         const cx = idx % CHUNKS_PER_SIDE;
         const cy = Math.floor(idx / CHUNKS_PER_SIDE);
-        this._padBox.min.set(cx * CHUNK - 4, -2, cy * CHUNK - 4);
-        this._padBox.max.set((cx + 1) * CHUNK + 4, 14, (cy + 1) * CHUNK + 4);
-        const inViewOrBuilt = Boolean(this.chunks[idx]?.built) || this._frustum.intersectsBox(this._padBox);
-        this.enqueueChunk(idx, inViewOrBuilt);
+        const sig = computeChunkSignature(state.tiles, cx, cy);
+        if (entry.built && this.pendingJob?.idx !== idx && entry.sig === sig) continue;
+        changedChunks.push(idx);
+      }
+      const plan = planDirtyChunkPriorities(
+        changedChunks,
+        isChunkInView,
+        isInteractive,
+        Boolean(hasRoadRailDirty),
+        target.x,
+        target.z,
+        roadRailChunks
+      );
+      for (let i = 0; i < plan.background.length; i++) this.enqueueChunk(plan.background[i], false);
+      for (let i = 0; i < plan.priority.length; i++) this.enqueueChunk(plan.priority[i], true);
+      for (let i = 0; i < plan.urgent.length; i++) {
+        const idx = plan.urgent[i];
+        this.urgentChunks.add(idx);
+        this.enqueueChunk(idx, true);
+      }
+      if (isInteractive && gradeDirty.length > 0) {
+        for (const idx of gradeDirty) {
+          if (isChunkInView(idx)) {
+            this.urgentChunks.add(idx);
+            this.enqueueChunk(idx, true);
+          }
+        }
       }
       if (fullScan) {
         this.lastSigCheck = -1;
       }
     }
+    this.interactiveCommitPending = false;
 
     // Incremental round-robin signature scan (queues any drifted chunks without blocking)
     if (allBuilt) {
@@ -2895,10 +3230,61 @@ void main() {
       }
     }
 
-    // Time-sliced incremental chunk rebuild within budget
-    const budgetMs = allBuilt ? SLICE_BUDGET_MS : INITIAL_SLICE_BUDGET_MS;
+    // Urgent in-view atomic chunk flush for interactive/road edits (bypasses 1-chunk/frame ceiling).
+    const INTERACTIVE_PRECHECK_MS = 36;
+    const INTERACTIVE_BUDGET_MS = 55;
+    if (this.urgentChunks.size > 0) {
+      if (this.pendingJob) {
+        const pIdx = this.pendingJob.idx;
+        if (this.urgentChunks.has(pIdx)) {
+          this.cancelPendingJob();
+        } else {
+          this.enqueueChunk(pIdx, false);
+          this.cancelPendingJob();
+        }
+      }
+      const urgentList = Array.from(this.urgentChunks);
+      if (urgentList.length > 1) {
+        urgentList.sort((a, b) => {
+          const ax = (a % CHUNKS_PER_SIDE + 0.5) * CHUNK - target.x;
+          const az = (Math.floor(a / CHUNKS_PER_SIDE) + 0.5) * CHUNK - target.z;
+          const bx = (b % CHUNKS_PER_SIDE + 0.5) * CHUNK - target.x;
+          const bz = (Math.floor(b / CHUNKS_PER_SIDE) + 0.5) * CHUNK - target.z;
+          return ax * ax + az * az - (bx * bx + bz * bz);
+        });
+      }
+      for (let i = 0; i < urgentList.length; i++) {
+        if (rebuilt > 0 && performance.now() - t0 >= INTERACTIVE_PRECHECK_MS) break;
+        const idx = urgentList[i];
+        this.urgentChunks.delete(idx);
+        if (this.dirtyQueueSet.delete(idx)) {
+          const qPos = this.dirtyQueue.indexOf(idx);
+          if (qPos >= 0) this.dirtyQueue.splice(qPos, 1);
+        }
+        const entry = this.chunks[idx];
+        const cx = idx % CHUNKS_PER_SIDE;
+        const cy = Math.floor(idx / CHUNKS_PER_SIDE);
+        const sig = computeChunkSignature(state.tiles, cx, cy);
+        if (entry.built && entry.sig === sig) continue;
+        entry.sig = sig;
+        this.chunkSigs[idx] = sig;
+        this.buildChunk(state, idx, season);
+        this._rebuiltIdx.push(idx);
+        rebuilt++;
+        this.lampPoolsDirty = true;
+        if (performance.now() - t0 >= INTERACTIVE_BUDGET_MS) break;
+      }
+    }
+
+    // Time-sliced incremental chunk rebuild within budget (skip if urgent chunks remain so Frame 1 finishes fast and Frame 2 drains urgentChunks)
+    const budgetMs = allBuilt
+      ? (isInteractive && rebuilt === 0 ? INTERACTIVE_BUDGET_MS : SLICE_BUDGET_MS)
+      : INITIAL_SLICE_BUDGET_MS;
     let didWork = false;
-    while (performance.now() - t0 < budgetMs || (!didWork && performance.now() - t0 < budgetMs * 1.35)) {
+    while (
+      this.urgentChunks.size === 0 &&
+      (performance.now() - t0 < budgetMs || (!didWork && rebuilt === 0 && performance.now() - t0 < budgetMs * 1.35))
+    ) {
       if (!this.pendingJob) {
         let nextIdx = -1;
         let nextSig = 0;
@@ -2930,7 +3316,8 @@ void main() {
       // If we are about to run a heavy toMesh('solid'|'emissive') stage after spending > 0.5ms, yield to next frame
       const meshStage = job.stage - MESH_STAGE_START;
       if (
-        (didWork || performance.now() - t0 > 0.5) &&
+        !isInteractive &&
+        performance.now() - t0 > budgetMs * 0.55 &&
         ((meshStage === 1 && job.batches.solid.totalVertexCount > 15000) ||
           (meshStage === 2 && job.batches.emissive.totalVertexCount > 12000) ||
           (meshStage === 6 && (job.batches.treeNear?.vertexCount ?? 0) > 15000))
@@ -2960,11 +3347,11 @@ void main() {
         if (computeChunkSignature(state.tiles, cx, cy) !== entry.sig) {
           this.enqueueChunk(job.idx);
         }
-        if (allBuilt) break;
+        if (allBuilt && performance.now() - t0 >= budgetMs) break;
       }
     }
 
-    this.lastBuildMs = didWork ? performance.now() - t0 : 0;
+    this.lastBuildMs = didWork || rebuilt > 0 ? performance.now() - t0 : 0;
     return rebuilt;
   }
 
@@ -3071,6 +3458,7 @@ void main() {
     if (opts.viewYaw || opts.viewOffset) applyViewYaw(this.camera, target, opts.viewYaw ?? 0, opts.viewOffset); // smooth 90 degree rotation tween (ux-tooling)
     this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
+    const isInteractiveFrame = this.interactiveCommitPending;
     const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec, target);
 
     const rot = getCameraRotation(cam);
@@ -3155,7 +3543,14 @@ void main() {
         this.lampPoolsDirty = false;
       }
     }
-    this.dynamic.update(state, opts.timeSec, nf, target, cullR);
+    this.dynamic.update(
+      state,
+      opts.timeSec,
+      nf,
+      target,
+      cullR,
+      rebuilt > 0 || Boolean(opts.deferChunkSync) || isInteractiveFrame || this.urgentChunks.size > 0
+    );
     this.updateMiracleHighlights(state);
 
     this.shadowFrameCounter++;

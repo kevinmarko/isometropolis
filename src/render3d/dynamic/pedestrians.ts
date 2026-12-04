@@ -451,8 +451,11 @@ export class PedestrianManager {
     this.lastDirtyVersion = -1;
   }
 
-  private rebuildAmbientIfNeeded(state: WorldState, timeSec: number): void {
+  private rebuildAmbientIfNeeded(state: WorldState, timeSec: number, deferRebuild = false): void {
     const sameWorld = this.lastStateRef === state && this.lastTilesRef === state.tiles;
+    if (deferRebuild && sameWorld && this.lastDirtyVersion >= 0) {
+      return;
+    }
     if (sameWorld && this.lastDirtyVersion === state.renderDirtyVersion) {
       return;
     }
@@ -1009,9 +1012,10 @@ export class PedestrianManager {
     targetX: number,
     targetZ: number,
     cullR: number,
-    emitter: DynamicEmitter
+    emitter: DynamicEmitter,
+    deferRebuild = false
   ): void {
-    this.rebuildAmbientIfNeeded(state, timeSec);
+    this.rebuildAmbientIfNeeded(state, timeSec, deferRebuild);
     const tiles = state.tiles;
     const cullR2 = cullR <= 0 ? -1 : cullR * cullR;
     // Civilians (units and ambient) use the trimmed people radius; armies, ships and monsters keep cullR
@@ -1106,7 +1110,7 @@ export class PedestrianManager {
     if (cullR2 >= 0) {
       this.walkTrips.update(
         state, mesh, timeSec, targetX, targetZ, viewR,
-        Math.round(ambientBudgetFor(viewR) * 0.5), zoomKeepFor(viewR), raining, emitter
+        Math.round(ambientBudgetFor(viewR) * 0.5), zoomKeepFor(viewR), raining, emitter, deferRebuild
       );
     }
 

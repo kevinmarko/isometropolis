@@ -367,7 +367,10 @@ export function lighthouseBeacon(t: Tile, tiles: Tile[][], civEra?: number): Lig
   const abandoned = t.missingUtility === 'road' || t.missingUtility === 'job' || t.plagueTimer > 0;
   const damaged = t.maxHp > 0 && t.hp < t.maxHp * 0.45;
   if (unpowered || abandoned || damaged) return null;
-  const seaDir = lighthouseSeaDir(waterWorldSides(tiles, t.x, t.y, 1, 1));
+  const seaDir =
+    t.buildingRot !== undefined
+      ? t.buildingRot
+      : lighthouseSeaDir(waterWorldSides(tiles, t.x, t.y, 1, 1));
   if (seaDir < 0) return null;
   const [dx, dz] = WORLD_DIR_VEC[seaDir];
   return {
@@ -382,7 +385,7 @@ export function buildLighthouse(lot: Lot): void {
   const { era } = lot;
   // Face the frame towards the sea, so local +v is always the water side (inland: keep the street frame and
   // put the tower at the back, as before)
-  const seaDir = lighthouseSeaDir(lot.waterWorld);
+  const seaDir = lot.userRotated ? lot.f.rot : lighthouseSeaDir(lot.waterWorld);
   const { f, hu, hv } = seaDir >= 0 ? orientedFrame(lot, seaDir) : { f: lot.f, hu: lot.hu, hv: lot.hv };
   const s = f.b.s;
   const boarded = lot.abandoned || lot.damaged;

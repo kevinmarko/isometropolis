@@ -364,6 +364,9 @@
                 <button type="button" id="btn-road-ring-mode" class="flyout-action-btn" aria-pressed="false" title="Toggle Perimeter Block Ring Drag ([▭ Ring] / Alt+Drag)">
                   <span class="t-ico" aria-hidden="true">▭</span><span class="t-lbl">Block Ring</span>
                 </button>
+                <button type="button" id="btn-flyout-road-curve" class="flyout-action-btn" aria-pressed="false" title="Toggle Curved Road / Rail Mode — drag or click Start → Bend → End (Tab/R flips bend)">
+                  <span class="t-ico" aria-hidden="true">〰️</span><span class="t-lbl">Curve</span>
+                </button>
               </div>
               <div id="road-style-card" class="road-picker-card">
                 <div class="road-picker-head">
@@ -693,9 +696,31 @@
           <h2 id="viewport-heading" class="visually-hidden" tabindex="-1">Isometric Living World Map</h2>
           <canvas id="city-canvas-3d" aria-hidden="true"></canvas>
           <canvas id="city-canvas" aria-label="Isometric living world map"></canvas>
-          <div class="tool-hint-pill" id="active-tool-banner">
+          <div class="tool-hint-pill" id="active-tool-banner" style="z-index: 2;">
             <strong id="banner-tool-name">Inspect World</strong>
             <span id="banner-tool-desc">Inspect tile elevation, realm ownership, fertility, structures, and nearby agents.</span>
+            <button
+              type="button"
+              id="btn-rotate-building"
+              data-action="rotate-building"
+              class="mini-btn"
+              style="position: relative; z-index: 2; pointer-events: auto; flex-shrink: 0;"
+              hidden
+              aria-label="Rotate building 90° (R)"
+              title="Rotate building 90° clockwise (R)"
+            >↻ 0° (R)</button>
+            <button
+              type="button"
+              id="btn-road-curve-mode"
+              data-drag-mode="curve"
+              data-road-mode="curve"
+              class="mini-btn"
+              style="position: relative; z-index: 2; pointer-events: auto; flex-shrink: 0;"
+              aria-pressed="false"
+              hidden
+              aria-label="Toggle Curved Road / Rail Mode"
+              title="Toggle Curved Road / Rail Mode — drag or click Start → Bend → End (Tab/R flips bend)"
+            >〰️ Curve</button>
           </div>
           <div id="scenario-objectives-pill" class="scenario-objectives-pill" hidden></div>
           <div id="photo-mode-bar" class="photo-mode-bar" hidden>

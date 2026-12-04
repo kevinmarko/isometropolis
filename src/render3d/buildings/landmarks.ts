@@ -49,7 +49,8 @@ import {
   gantryCrane,
   sawtooth,
 } from './heroKit.ts';
-import { lorry } from './industrial.ts';
+import { emitLotRailCurve, emitLotRailSegment, lorry } from './industrial.ts';
+import { RAIL_SURFACE_HEAD_Y, collectLotRailSockets, toLocalSocket } from '../roads/railGeom.ts';
 import { buildCathedral, buildLighthouse, buildObservationTower } from './civicExpansion.ts';
 
 export type LandmarkStructureType =
@@ -84,8 +85,8 @@ export function floodlights(lot: Lot, f: Lot['f'], hu: number, hv: number, y = 0
 }
 
 function buildGrandCentral(lot: Lot): void {
-  // Align barrel-vaulted train sheds along incoming rail axis (`u`)
-  const alignSwap = (lot.railSides[0] || lot.railSides[2]) && !(lot.railSides[1] || lot.railSides[3]);
+  // Align barrel-vaulted train sheds along incoming rail axis (`u`) unless the player set an explicit facing
+  const alignSwap = !lot.userRotated && (lot.railSides[0] || lot.railSides[2]) && !(lot.railSides[1] || lot.railSides[3]);
   const baseRot = alignSwap ? (lot.f.rot + 1) % 4 : lot.f.rot;
   const { f, hu, hv } = orientedFrame(lot, baseRot);
   const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
@@ -260,7 +261,7 @@ function buildGrandCentral(lot: Lot): void {
 
 function buildCargoSeaport(lot: Lot): void {
   const waterIdx = lot.waterWorld.findIndex(Boolean);
-  const rot = waterIdx >= 0 ? waterIdx : lot.f.rot;
+  const rot = lot.userRotated ? lot.f.rot : (waterIdx >= 0 ? waterIdx : lot.f.rot);
   const { f, hu, hv } = orientedFrame(lot, rot);
   const s = f.b.s, m = f.b.m;
   const { r, lit, abandoned, damaged } = lot;
@@ -271,11 +272,13 @@ function buildCargoSeaport(lot: Lot): void {
   pad(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.01, wc(P.concrete[2]), 0, 0.032);
   // Yellow/black safety berth stripe
   f.rbox(s, -hu + 0.03, hv - 0.07, hu - 0.03, hv - 0.025, 0.032, 0.006, P.yellow);
-  // Timber dock fenders & pilings along +v water edge
-  const pileBot = -ELEV_UNIT - 0.16;
+  // Timber dock fenders & pilings along +v water edge (bounded inside lot if player rotated berth away from water)
+  const berthWater = !lot.userRotated || lot.waterWorld[rot];
+  const pileBot = berthWater ? -ELEV_UNIT - 0.16 : 0;
+  const pileV = berthWater ? hv + 0.02 : hv - 0.03;
   for (let i = -3; i <= 3; i++) {
     const pu = i * (hu * 0.26);
-    f.cyl(s, pu, pileBot, hv + 0.02, 0.024, 0.03 - pileBot, wc(P.timber), 6);
+    f.cyl(s, pu, pileBot, pileV, 0.024, 0.03 - pileBot, wc(P.timber), 6);
     f.cyl(m, pu, 0.032, hv - 0.05, 0.02, 0.045, P.steelDark, 6);
   }
 
@@ -285,20 +288,32 @@ function buildCargoSeaport(lot: Lot): void {
     gantryCrane(f, cu, 0.032, hv - 0.2, 1.76, craneBlue, craneOrange, 0.72, boarded ? null : wc(pick(P.containers, r(11 + cu))), lit > 0 && !boarded);
   }
 
-  // Rear-left customs warehouse with sawtooth roof (north-light glazing) + corrugated side shed
+  const sockets = collectLotRailSockets(lot.tiles, lot.tx, lot.ty, lot.w, lot.h).map((sock) =>
+    toLocalSocket(sock, f.cx, f.cz, f.Ux, f.Uz, f.Vx, f.Vz)
+  );
+  const hasNegRearSide = sockets.some((k) => k.ou < -0.5 && k.v < 0);
+  const hasPosRearSide = sockets.some((k) => k.ou > 0.5 && k.v < 0);
+  const hasNegQuaySide = sockets.some((k) => k.ou < -0.5 && k.v > 0);
+  const hasPosQuaySide = sockets.some((k) => k.ou > 0.5 && k.v > 0);
+
+  // Rear-left customs warehouse with sawtooth roof (kept clear of rear lane v <= -0.76, spine |u| <= 0.14, and rear side lanes |u| >= 0.76)
   const whH = FLOOR_H * 1.7;
-  f.rbox(s, -hu + 0.08, -hv + 0.08, -0.02, -0.14, 0.032, whH, wc(SANDSTONE), { top: wc(P.slate) });
-  sawtooth(f, -hu + 0.075, -hv + 0.075, -0.015, -0.135, 0.032 + whH, 4, 0.07, wc(rgb('#9e4f35')), rgb('#9fb7bf'));
+  const whLeft = hasNegRearSide ? -0.72 : -hu + 0.08;
+  const whV0 = -0.71;
+  const whV1 = -0.15;
+  f.rbox(s, whLeft, whV0, -0.15, whV1, 0.032, whH, wc(SANDSTONE), { top: wc(P.slate) });
+  sawtooth(f, whLeft - 0.005, whV0 - 0.005, -0.145, whV1 + 0.005, 0.032 + whH, 4, 0.07, wc(rgb('#9e4f35')), rgb('#9fb7bf'));
   for (let i = 0; i < 4; i++) {
-    f.face(s, -hu + 0.08, (-hv + 0.08 + -0.14) / 2, -1, 0, -0.1 + i * 0.05, -0.065 + i * 0.05, 0.05, 0.032 + whH * 0.6, shade(wc(SANDSTONE), 0.78), 0, 0.003);
+    f.face(s, whLeft, (whV0 + whV1) / 2, -1, 0, -0.1 + i * 0.05, -0.065 + i * 0.05, 0.05, 0.032 + whH * 0.6, shade(wc(SANDSTONE), 0.78), 0, 0.003);
   }
-  // Blue corrugated freight shed on the right of the rear row
-  const sh0 = 0.06, sh1 = hu - 0.08;
-  f.rbox(s, sh0, -hv + 0.08, sh1, -hv + 0.34, 0.032, whH * 0.9, wc(rgb('#d9d6cc')), { top: wc(rgb('#3d6f9c')) });
-  f.prismU(s, sh0 - 0.01, sh1 + 0.01, -hv + 0.07, -hv + 0.35, 0.032 + whH * 0.9, 0.06, wc(rgb('#3d6f9c')));
+  // Blue corrugated freight shed on the right of the rear row (clear of rear lane v <= -0.76, spine |u| <= 0.14, and rear side lanes |u| >= 0.76)
+  const sh0 = 0.15, sh1 = hasPosRearSide ? 0.72 : hu - 0.08;
+  const shV0 = -0.71, shV1 = -0.48;
+  f.rbox(s, sh0, shV0, sh1, shV1, 0.032, whH * 0.9, wc(rgb('#d9d6cc')), { top: wc(rgb('#3d6f9c')) });
+  f.prismU(s, sh0 - 0.01, sh1 + 0.01, shV0 - 0.01, shV1 + 0.01, 0.032 + whH * 0.9, 0.06, wc(rgb('#3d6f9c')));
   for (let k = 1; k < 8; k++) {
     const uu = sh0 + (k / 8) * (sh1 - sh0);
-    f.face(s, uu, -hv + 0.08, 0, -1, -0.002, 0.002, 0.045, 0.032 + whH * 0.85, shade(rgb('#d9d6cc'), 0.8), 0, 0.002);
+    f.face(s, uu, shV0, 0, -1, -0.002, 0.002, 0.045, 0.032 + whH * 0.85, shade(rgb('#d9d6cc'), 0.8), 0, 0.002);
   }
   // Portmaster control tower
   const ptTop = windowedBlock(f, -hu + 0.1, -0.02, -hu + 0.3, 0.16, 0.032, 3, {
@@ -311,27 +326,85 @@ function buildCargoSeaport(lot: Lot): void {
   f.box(f.b.g, -hu + 0.2, ptTop, 0.07, 0.24, 0.08, 0.24, boarded ? rgb('#232a33') : rgb('#86a2b4'), { e: lit > 0 && !boarded ? 0.65 : 0 });
   if (lot.t.blockaded) f.box(f.b.e, -hu + 0.2, ptTop + 0.09, 0.07, 0.04, 0.03, 0.04, P.red, { e: 1 });
 
-  // Multi-tier colourful shipping container stacks (4 rows x 2 stacks, 2-3 high)
-  for (let row = 0; row < 4; row++) {
+  // Multi-tier colourful shipping container stacks (3 rows x 2 stacks, clear of spine |u|<=0.14 and quayside track v=0.36)
+  for (let row = 0; row < 3; row++) {
     for (let stack = 0; stack < 2; stack++) {
-      const cu = 0.2 + stack * 0.3;
-      const cv = -hv + 0.43 + row * 0.15;
-      if (cv > hv - 0.4) continue;
+      const cu = 0.22 + stack * 0.3;
+      const cv = -0.34 + row * 0.14;
       const tiers = 2 + Math.floor(r(30 + row * 3 + stack) * 2); // 2-3 high so the yard reads as stacked cargo
       for (let t = 0; t < tiers; t++) {
         container(f, cu, 0.032 + t * 0.072, cv, true, wc(pick(P.containers, r(50 + row * 7 + stack * 3 + t))));
       }
     }
   }
-  // Mobile loader + lamp masts at the quay edge
+
+  // Quayside standard-gauge rail transfer siding (v = +0.36) + flush spurs to all adjacent ground rail sockets
+  const quayV = 0.36;
+  const rearV = -0.86;
+  const spineU = 0;
+  const ballastCol = wc(P.gravel);
+  const tieCol = wc(P.timber);
+  const trackOpts = { ballastCol, tieCol, ballastHalfW: 0.1 };
+
+  emitLotRailSegment(f, -hu + 0.05, quayV, hu - 0.05, quayV, 0.032, trackOpts);
+  if (!hasNegQuaySide) {
+    m.box(...f.p(-hu + 0.06, 0, quayV).map((x, idx) => (idx === 1 ? f.y0 + RAIL_SURFACE_HEAD_Y : x)) as [number, number, number], f.odd ? 0.13 : 0.022, 0.026, f.odd ? 0.022 : 0.13, wc(P.yellow), { noBottom: true });
+  }
+  if (!hasPosQuaySide) {
+    m.box(...f.p(hu - 0.06, 0, quayV).map((x, idx) => (idx === 1 ? f.y0 + RAIL_SURFACE_HEAD_Y : x)) as [number, number, number], f.odd ? 0.13 : 0.022, 0.026, f.odd ? 0.022 : 0.13, wc(P.yellow), { noBottom: true });
+  }
+
+  let needSpineToQuay = false;
+  for (const ks of sockets) {
+    if (Math.abs(ks.ou) > 0.5) {
+      const uEdge = ks.ou > 0 ? hu : -hu;
+      const dirU = ks.ou > 0 ? -1 : 1;
+      if (ks.v > 0) {
+        emitLotRailCurve(f, [uEdge, ks.v], [uEdge + dirU * 0.25, ks.v], [uEdge + dirU * 0.45, quayV], 0.032, trackOpts, 4);
+      } else {
+        const laneU = uEdge + dirU * 0.14;
+        const turnV = ks.v - 0.16;
+        const joinU = laneU + dirU * 0.2;
+        const spineTurnU = dirU > 0 ? -0.16 : 0.16;
+        emitLotRailCurve(f, [uEdge, ks.v], [laneU, ks.v], [laneU, turnV], 0.032, trackOpts, 3);
+        emitLotRailCurve(f, [laneU, turnV], [laneU, rearV], [joinU, rearV], 0.032, trackOpts, 3);
+        emitLotRailSegment(f, joinU, rearV, spineTurnU, rearV, 0.032, trackOpts);
+        emitLotRailCurve(f, [spineTurnU, rearV], [spineU, rearV], [spineU, rearV + 0.16], 0.032, trackOpts, 3);
+        needSpineToQuay = true;
+      }
+    } else if (ks.ov < -0.5) {
+      emitLotRailSegment(f, ks.u, -hv, ks.u, -0.9, 0.032, { ...trackOpts, sleepers: false });
+      const turnEndU = ks.u * 0.5;
+      const spineTurnU = ks.u >= 0 ? 0.16 : -0.16;
+      emitLotRailCurve(f, [ks.u, -0.9], [ks.u, rearV], [turnEndU, rearV], 0.032, trackOpts, 3);
+      if (Math.abs(turnEndU) > Math.abs(spineTurnU)) {
+        emitLotRailSegment(f, turnEndU, rearV, spineTurnU, rearV, 0.032, trackOpts);
+      }
+      emitLotRailCurve(f, [spineTurnU, rearV], [spineU, rearV], [spineU, rearV + 0.16], 0.032, trackOpts, 3);
+      needSpineToQuay = true;
+    } else if (ks.ov > 0.5) {
+      emitLotRailCurve(f, [ks.u, hv], [ks.u, quayV], [spineU, quayV], 0.032, trackOpts, 4);
+    }
+  }
+  if (needSpineToQuay) {
+    emitLotRailSegment(f, spineU, rearV + 0.16, spineU, 0.06, 0.032, trackOpts);
+    emitLotRailCurve(f, [spineU, 0.06], [spineU, quayV], [0.3, quayV], 0.032, trackOpts, 3);
+  }
+
+  // Container flatcar parked on quayside transfer siding
   if (!boarded) {
+    const carU = hasNegQuaySide ? 0.52 : -0.52;
+    f.box(s, carU, RAIL_SURFACE_HEAD_Y + 0.008, quayV, 0.24, 0.014, 0.072, wc(P.wood));
+    for (const dx of [-0.08, 0.08]) f.box(m, carU + dx, RAIL_SURFACE_HEAD_Y, quayV, 0.038, 0.01, 0.068, P.steelDark);
+    container(f, carU, RAIL_SURFACE_HEAD_Y + 0.022, quayV, true, wc(pick(P.containers, r(71))));
+
     for (const lu of [-hu * 0.8, 0, hu * 0.8]) lampPost(f, lu, hv - 0.06, 0.032, 0.12, lit > 0);
     // Yard lane stripes + haulage lorries + high-mast floodlight (loading-yard life)
     for (let k = 0; k < 6; k++) f.rbox(s, -hu * 0.82 + k * hu * 0.3, hv - 0.31, -hu * 0.82 + k * hu * 0.3 + 0.1, hv - 0.3, 0.032, 0.003, P.white);
     lorry(f, -hu * 0.45, hv - 0.24, 0.032, true, wc(P.white), wc(P.red));
     lorry(f, hu * 0.08, hv - 0.24, 0.032, true, wc(rgb('#2f5f9c')), wc(P.white));
-    f.cyl(f.b.m, hu - 0.07, 0.032, -0.02, 0.008, 0.42, P.steelDark, 6);
-    f.box(lit > 0 ? f.b.e : f.b.m, hu - 0.07, 0.45, -0.02, 0.05, 0.018, 0.03, lit > 0 ? rgb('#fff1c2') : P.steel, lit > 0 ? { e: 0.9 } : {});
+    f.cyl(f.b.m, hu - 0.07, 0.032, -0.2, 0.008, 0.42, P.steelDark, 6);
+    f.box(lit > 0 ? f.b.e : f.b.m, hu - 0.07, 0.45, -0.2, 0.05, 0.018, 0.03, lit > 0 ? rgb('#fff1c2') : P.steel, lit > 0 ? { e: 0.9 } : {});
   }
 }
 

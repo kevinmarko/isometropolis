@@ -9,16 +9,17 @@
  * Fields the city systems recompute every evaluation (coverage, traffic, land value, ...) are left out of the diff;
  * the caller re-runs the evaluation after applying a side.
  */
-import type {
-  ArchaeologicalArtifact,
-  CityDistrict,
-  Civilization,
-  CurationState,
-  Tile,
-  TransitLine,
-  UnitAgent,
-  VictoryRecord,
-  WeatherCell,
+import {
+  MAP_SIZE,
+  type ArchaeologicalArtifact,
+  type CityDistrict,
+  type Civilization,
+  type CurationState,
+  type Tile,
+  type TransitLine,
+  type UnitAgent,
+  type VictoryRecord,
+  type WeatherCell,
 } from '../types.ts';
 
 /** Tile fields the city evaluation derives from the rest; never part of an edit diff. */
@@ -96,6 +97,13 @@ export interface EditHistoryWorld {
  * with a running index (see `diffTiles`). Reading `was[k]` off a cloned object, by key, was the slow part of the old
  * diff; an index into an array is not.
  */
+interface ScopedTileEntry {
+  x: number;
+  y: number;
+  vals: unknown[];
+  own?: string[];
+}
+
 interface TileSnapshot {
   /** Field order shared by (nearly) every tile: the first tile's. */
   keys: string[];
@@ -103,6 +111,8 @@ interface TileSnapshot {
   vals: unknown[][][];
   /** Value arrays of the few tiles whose field order is not `keys` (a field added or deleted since creation). */
   ownKeys: Map<unknown[], string[]>;
+  /** When `captureForEdit` received `scopeCoords`: only the sorted, deduplicated tiles in scope. */
+  scoped?: ScopedTileEntry[];
 }
 
 export interface EditCapture {
@@ -188,16 +198,69 @@ function cloneTileField(k: string, v: object): unknown {
     }
     case 'tunnelTube':
       return { ...(v as object) };
+    case 'curveGeom':
+    case 'railCurveGeom': {
+      const g = v as NonNullable<Tile['curveGeom']>;
+      return {
+        inPt: [g.inPt[0], g.inPt[1]],
+        ctrlPt: [g.ctrlPt[0], g.ctrlPt[1]],
+        outPt: [g.outPt[0], g.outPt[1]],
+        tIn: [g.tIn[0], g.tIn[1]],
+        tOut: [g.tOut[0], g.tOut[1]],
+        tangent: [g.tangent[0], g.tangent[1]],
+        curvature: g.curvature,
+        t0: g.t0,
+        t1: g.t1,
+        s0: g.s0,
+        seq: g.seq,
+      };
+    }
     default:
       return v;
   }
 }
 
 /** Tile fields that hold objects an edit can change in place; `cloneTileField` copies them into the snapshot. */
-const NESTED_TILE_KEYS: readonly string[] = ['multiTileOrigin', 'multiTileSize', 'elevatedDeck', 'tunnelTube'];
+const NESTED_TILE_KEYS: readonly string[] = [
+  'multiTileOrigin',
+  'multiTileSize',
+  'elevatedDeck',
+  'tunnelTube',
+  'curveGeom',
+  'railCurveGeom',
+];
 
-/** Snapshot every tile with plain loops: this runs once per edit over the whole map (65k tiles x 79 fields). */
-function snapshotTiles(grid: Tile[][]): TileSnapshot {
+const SCOPE_SEEN = new Uint8Array(MAP_SIZE * MAP_SIZE);
+
+function snapshotSingleTile(
+  t: Record<string, unknown>,
+  keys: string[],
+  nested: Array<{ index: number; key: string }>
+): { tv: unknown[]; own?: string[] } {
+  const tv: unknown[] = new Array(keys.length);
+  let i = 0;
+  let sameOrder = true;
+  for (const k in t) {
+    if (k !== keys[i]) sameOrder = false;
+    tv[i++] = t[k];
+  }
+  if (sameOrder && i === keys.length) {
+    for (let n = 0; n < nested.length; n++) {
+      const v = tv[nested[n].index];
+      if (typeof v === 'object' && v !== null) tv[nested[n].index] = cloneTileField(nested[n].key, v);
+    }
+    return { tv };
+  }
+  const own = Object.keys(t);
+  for (let n = 0; n < own.length; n++) {
+    const v = tv[n];
+    if (typeof v === 'object' && v !== null) tv[n] = cloneTileField(own[n], v);
+  }
+  return { tv, own };
+}
+
+/** Snapshot every tile with plain loops, or only `scopeCoords` (packed `y * MAP_SIZE + x`) when supplied. */
+function snapshotTiles(grid: Tile[][], scopeCoords?: Iterable<number>): TileSnapshot {
   const first = grid[0]?.[0];
   const keys = first ? Object.keys(first) : [];
   // Where the nested-object fields sit in the shared order, so a tile does 4 checks instead of one per field.
@@ -207,33 +270,39 @@ function snapshotTiles(grid: Tile[][]): TileSnapshot {
     if (index >= 0) nested.push({ index, key });
   }
   const ownKeys = new Map<unknown[], string[]>();
+  if (scopeCoords !== undefined) {
+    const packedList: number[] = [];
+    const maxPacked = MAP_SIZE * MAP_SIZE;
+    for (const packed of scopeCoords) {
+      if (packed < 0 || packed >= maxPacked || SCOPE_SEEN[packed]) continue;
+      const y = (packed / MAP_SIZE) | 0;
+      const x = packed % MAP_SIZE;
+      if (!grid[y]?.[x]) continue;
+      SCOPE_SEEN[packed] = 1;
+      packedList.push(packed);
+    }
+    for (let i = 0; i < packedList.length; i++) SCOPE_SEEN[packedList[i]] = 0;
+    packedList.sort((a, b) => a - b);
+    const scoped: ScopedTileEntry[] = new Array(packedList.length);
+    for (let i = 0; i < packedList.length; i++) {
+      const packed = packedList[i];
+      const y = (packed / MAP_SIZE) | 0;
+      const x = packed % MAP_SIZE;
+      const t = grid[y][x] as unknown as Record<string, unknown>;
+      const { tv, own } = snapshotSingleTile(t, keys, nested);
+      scoped[i] = own ? { x, y, vals: tv, own } : { x, y, vals: tv };
+    }
+    return { keys, vals: [], ownKeys, scoped };
+  }
+
   const vals: unknown[][][] = new Array(grid.length);
   for (let y = 0; y < grid.length; y++) {
     const row = grid[y];
     const rowVals: unknown[][] = new Array(row.length);
     for (let x = 0; x < row.length; x++) {
       const t = row[x] as unknown as Record<string, unknown>;
-      const tv: unknown[] = new Array(keys.length);
-      let i = 0;
-      let sameOrder = true;
-      for (const k in t) {
-        if (k !== keys[i]) sameOrder = false;
-        tv[i++] = t[k];
-      }
-      if (sameOrder && i === keys.length) {
-        for (let n = 0; n < nested.length; n++) {
-          const v = tv[nested[n].index];
-          if (typeof v === 'object' && v !== null) tv[nested[n].index] = cloneTileField(nested[n].key, v);
-        }
-      } else {
-        // Rare: this tile's fields are not in the shared order, so find its nested fields by name.
-        const own = Object.keys(t);
-        for (let n = 0; n < own.length; n++) {
-          const v = tv[n];
-          if (typeof v === 'object' && v !== null) tv[n] = cloneTileField(own[n], v);
-        }
-        ownKeys.set(tv, own);
-      }
+      const { tv, own } = snapshotSingleTile(t, keys, nested);
+      if (own) ownKeys.set(tv, own);
       rowVals[x] = tv;
     }
     vals[y] = rowVals;
@@ -427,8 +496,8 @@ function applyArchaeologyPatch(
 }
 
 /** Record the state an edit may change. Call right before the edit. */
-export function captureForEdit(world: EditHistoryWorld): EditCapture {
-  const tiles = snapshotTiles(world.tiles);
+export function captureForEdit(world: EditHistoryWorld, scopeCoords?: Iterable<number>): EditCapture {
+  const tiles = snapshotTiles(world.tiles, scopeCoords);
   const civs = new Map<number, { stock: number[]; state: string[] }>();
   for (const civ of world.civs) {
     civs.set(civ.id, {
@@ -492,8 +561,37 @@ function diffTileByKeys(
 function diffTiles(world: EditHistoryWorld, cap: EditCapture): TileChange[] {
   const snap = cap.tiles;
   const sharedKeys = snap.keys;
-  const hasOwnKeys = snap.ownKeys.size > 0;
   const tiles: TileChange[] = [];
+  if (snap.scoped) {
+    const scoped = snap.scoped;
+    for (let sIdx = 0; sIdx < scoped.length; sIdx++) {
+      const entry = scoped[sIdx];
+      const now = world.tiles[entry.y]?.[entry.x] as unknown as Record<string, unknown> | undefined;
+      if (!now) continue;
+      const vals = entry.vals;
+      const keys = entry.own ?? sharedKeys;
+      let before: Record<string, unknown> | null = null;
+      let after: Record<string, unknown> | null = null;
+      let i = 0;
+      let sameOrder = true;
+      for (const k in now) {
+        if (k !== keys[i]) {
+          sameOrder = false;
+          break;
+        }
+        const a = vals[i++];
+        const b = now[k];
+        if (a === b || DERIVED_TILE_KEYS.has(k) || sameValue(a, b)) continue;
+        (before ??= {})[k] = deepClone(a);
+        (after ??= {})[k] = deepClone(b);
+      }
+      if (!sameOrder || i !== keys.length) ({ before, after } = diffTileByKeys(now, keys, vals));
+      if (before && after) tiles.push({ x: entry.x, y: entry.y, before, after });
+    }
+    return tiles;
+  }
+
+  const hasOwnKeys = snap.ownKeys.size > 0;
   for (let y = 0; y < world.tiles.length; y++) {
     const row = world.tiles[y];
     const oldRow = snap.vals[y];

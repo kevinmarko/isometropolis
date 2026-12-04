@@ -31,6 +31,7 @@ import {
   TOOL_DEFS,
   WAR_RELIC_DEFS,
   isCombatUnitRole,
+  isRotatableBuildingTool,
   MAX_ERA,
 } from './sim/constants.ts';
 import { WorldState } from './sim/engine.ts';
@@ -62,7 +63,7 @@ import {
   ZoneDensity,
 } from './types.ts';
 import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
-import { HudView } from './ui/hud.ts';
+import { HudView, canRotateTool } from './ui/hud.ts';
 import { UxHud } from './ui/uxTooling.ts';
 import { TourController, TOUR_STEPS, hasSeenTour, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
 import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick, shortcutKeyName } from './ui/toolSelection.ts';
@@ -85,6 +86,7 @@ import {
 } from './render/utilityOverlay.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
 import { SmartFixMark3D } from './render3d/smartFixMark3d.ts';
+import { CurvePreview3D } from './render3d/curvePreview3d.ts';
 import { findNetworkGaps } from './sim/networkDiagnostics.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
@@ -159,7 +161,11 @@ let dragBlockGrid = false;
 let dragStraightLock = false;
 let currentCorridorPlan: CorridorDragPlan | null = null;
 let bridgeRemembered = false;
+let pendingInteractiveCommit = false;
 let forceBlockRing = false;
+let dragCurveMode = false;
+let curvePendingStart: Coord | null = null;
+let curvePendingControl: Coord | null = null;
 let viewLayer: ViewLayerMode = 'surface';
 const undergroundFilters: UndergroundFilters = {
   water: true,
@@ -194,6 +200,7 @@ let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
 /** Smart Fix outline in the 3D scene (draped, depth-tested so buildings occlude it). */
 let smartFixMark3d: SmartFixMark3D | null = null;
+let curvePreview3d: CurvePreview3D | null = null;
 let inspectedBuilding: { x: number; y: number } | null = null;
 let inspectedBuildingSig = '';
 const unitProjVec = new Vector3();
@@ -225,6 +232,7 @@ try {
 function syncHudPlannerToggles(): void {
   hud.autoGridSwitch.checked = state.autoZoneGridRoads;
   hud.syncRoadAutoZoneSelection(state.roadAutoZone);
+  hud.syncRoadCurveMode(dragCurveMode, activeTool);
   hud.syncCompassAndGrid(getCameraRotation(cam), gridMode);
 }
 
@@ -374,6 +382,8 @@ function scheduleBackgroundAutosave(): void {
  * (a kept squad or unit id could point at a different unit; a kept dismissal could hide the loaded world's raid).
  */
 function resetUiForNewWorld(): void {
+  pendingInteractiveCommit = false;
+  cancelPointerGestures(true);
   hoverTile = null;
   selectedTile = null;
   previewTiles = [];
@@ -381,6 +391,8 @@ function resetUiForNewWorld(): void {
   previewLabel = '';
   previewDetails = null;
   currentCorridorPlan = null;
+  curvePendingStart = null;
+  curvePendingControl = null;
   selectedUnitIds.clear();
   clearRouteQueryCache();
   closeBuildingInspect();
@@ -471,6 +483,7 @@ const modals = new ModalsController({
 
 function toggleUndergroundMode(force?: ViewLayerMode): void {
   viewLayer = force ?? (viewLayer === 'surface' ? 'underground' : 'surface');
+  if (viewLayer === 'underground' && curvePreview3d) curvePreview3d.group.visible = false;
   closeBuildingInspect();
   const btn = document.getElementById('btn-underground-toggle');
   if (btn) btn.setAttribute('aria-pressed', String(viewLayer === 'underground'));
@@ -555,6 +568,7 @@ function togglePhotoMode(force?: boolean): void {
     if (transitOverlay) transitOverlay.mesh.visible = false;
     if (buildingHighlight) buildingHighlight.group.visible = false;
     if (smartFixMark3d) smartFixMark3d.group.visible = false;
+    if (curvePreview3d) curvePreview3d.group.visible = false;
     try {
       ugBar?.hidePopover?.();
     } catch {
@@ -566,6 +580,7 @@ function togglePhotoMode(force?: boolean): void {
     if (dataOverlays) dataOverlays.group.visible = true;
     if (buildingHighlight) buildingHighlight.group.visible = buildingHighlight.visible;
     if (smartFixMark3d) smartFixMark3d.group.visible = smartFixMark3d.active;
+    if (curvePreview3d) curvePreview3d.group.visible = curvePreview3d.active && viewLayer === 'surface';
     if (viewLayer === 'underground') {
       try {
         ugBar?.showPopover?.();
@@ -600,10 +615,12 @@ function exportPhotoPostcard(): void {
     const prevTransitVis = transitOverlay?.mesh.visible ?? false;
     const prevBldgVis = buildingHighlight?.group.visible ?? false;
     const prevSmartFixVis = smartFixMark3d?.group.visible ?? false;
+    const prevCurveVis = curvePreview3d?.group.visible ?? false;
     if (dataOverlays) dataOverlays.group.visible = false;
     if (transitOverlay) transitOverlay.mesh.visible = false;
     if (buildingHighlight) buildingHighlight.group.visible = false;
     if (smartFixMark3d) smartFixMark3d.group.visible = false;
+    if (curvePreview3d) curvePreview3d.group.visible = false;
     renderer3d.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? performance.now() / 1000,
       dayTimeOverride: photoDayTimeOverride,
@@ -614,6 +631,7 @@ function exportPhotoPostcard(): void {
       if (transitOverlay) transitOverlay.mesh.visible = prevTransitVis;
       if (buildingHighlight) buildingHighlight.group.visible = prevBldgVis;
       if (smartFixMark3d) smartFixMark3d.group.visible = prevSmartFixVis;
+      if (curvePreview3d) curvePreview3d.group.visible = prevCurveVis;
     }
   }
   renderWorld(ctx, state, cam, viewportW, viewportH, {
@@ -678,6 +696,8 @@ function selectTool(tool: ToolId): void {
   if (smartFixMark && tool !== smartFixMark.tool) smartFixMark = null;
   // A shortcut pressed mid-drag must not hand the dragged path to the new tool (X would demolish a road drag).
   if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);
+  if (curvePendingStart !== null && tool !== activeTool) cancelPointerGestures(false);
+  if (tool !== activeTool) state.resetActiveDecreeRotation();
   activeTool = tool;
   hud.syncToolSelection(tool, state);
   if (tool === 'civ_road') {
@@ -786,17 +806,34 @@ function updatePreview(): void {
   const effectiveBlockRing = dragBlockGrid || (forceBlockRing && activeTool === 'civ_road');
   const isCorridor =
     activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail';
-  if (isPlacingDrag && isCorridor) {
-    currentCorridorPlan = state.planCorridor({
-      tool: activeTool,
-      start,
-      end: hoverTile,
-      flipBend: dragFlipBend,
-      straightLock: dragStraightLock,
-      blockRing: effectiveBlockRing,
-      snap: !dragStraightLock && !effectiveBlockRing,
-      allowDiagonal: activeTool === 'civ_road' || activeTool === 'civ_rail',
-    });
+  const isCurveActive =
+    dragCurveMode &&
+    (activeTool === 'civ_road' || activeTool === 'civ_rail') &&
+    !dragStraightLock &&
+    !effectiveBlockRing;
+  if ((isPlacingDrag || (isCurveActive && curvePendingStart !== null)) && isCorridor) {
+    if (isCurveActive) {
+      currentCorridorPlan = state.planCorridor({
+        tool: activeTool,
+        mode: 'curve',
+        start: curvePendingStart ?? start,
+        control: curvePendingStart ? (curvePendingControl ?? hoverTile) : undefined,
+        end: hoverTile,
+        flipBend: dragFlipBend,
+        snap: false,
+      });
+    } else {
+      currentCorridorPlan = state.planCorridor({
+        tool: activeTool,
+        start,
+        end: hoverTile,
+        flipBend: dragFlipBend,
+        straightLock: dragStraightLock,
+        blockRing: effectiveBlockRing,
+        snap: !dragStraightLock && !effectiveBlockRing,
+        allowDiagonal: activeTool === 'civ_road' || activeTool === 'civ_rail',
+      });
+    }
     previewTiles = currentCorridorPlan.coords;
   } else {
     currentCorridorPlan = null;
@@ -865,10 +902,46 @@ document.getElementById('brush-size-toolbar')?.addEventListener('click', (e) => 
 
 document.getElementById('btn-road-ring-mode')?.addEventListener('click', (e) => {
   forceBlockRing = !forceBlockRing;
+  if (forceBlockRing) {
+    dragCurveMode = false;
+    curvePendingStart = null;
+    curvePendingControl = null;
+  }
   (e.currentTarget as HTMLButtonElement).setAttribute('aria-pressed', String(forceBlockRing));
   if (activeTool !== 'civ_road') selectTool('civ_road');
+  syncHudPlannerToggles();
   updatePreview();
   hud.announce(forceBlockRing ? 'Block Ring road mode enabled' : 'Standard road bend mode');
+  sound.playClick();
+});
+
+function toggleCurveDragMode(): void {
+  dragCurveMode = !dragCurveMode;
+  curvePendingStart = null;
+  curvePendingControl = null;
+  if (dragCurveMode) {
+    forceBlockRing = false;
+    const ringBtn = document.getElementById('btn-road-ring-mode');
+    if (ringBtn) ringBtn.setAttribute('aria-pressed', 'false');
+    if (activeTool !== 'civ_road' && activeTool !== 'civ_rail') {
+      selectTool('civ_road');
+    }
+  }
+  syncHudPlannerToggles();
+  updatePreview();
+  hud.announce(dragCurveMode ? 'Curved Road / Rail mode enabled — drag or click Start → Bend → End' : 'Standard corridor mode');
+  sound.playClick();
+}
+
+document.getElementById('btn-road-curve-mode')?.addEventListener('click', toggleCurveDragMode);
+document.getElementById('btn-flyout-road-curve')?.addEventListener('click', toggleCurveDragMode);
+
+document.getElementById('btn-rotate-building')?.addEventListener('click', () => {
+  if (!canRotateTool(activeTool)) return;
+  state.rotateActiveDecree();
+  hud.syncToolRotation(state.activeDecreeRotation, activeTool);
+  updatePreview();
+  hud.announce(`Rotated building (${state.activeDecreeRotation * 90}°)`);
   sound.playClick();
 });
 
@@ -1561,7 +1634,7 @@ document.getElementById('btn-recenter')!.addEventListener('click', () => {
 // Right-click while a build drag (or box-select) is in progress cancels it instead of committing. Browsers report a
 // chorded right button as `contextmenu` (not a second pointerdown), so this is the reliable place to catch it.
 function cancelDragOnRightClick(): boolean {
-  if (!isPlacingDrag && !isBoxSelecting) return false;
+  if (!isPlacingDrag && !isBoxSelecting && curvePendingStart === null) return false;
   cancelPointerGestures(false);
   hud.announce('Cancelled');
   return true;
@@ -1590,6 +1663,7 @@ canvas.addEventListener('pointerdown', (e) => {
     e.button === 2 ||
     (e.button === 0 && (activeTool === 'pan' || photoMode || spacePan.held))
   ) {
+    if (isPlacingDrag || isBoxSelecting) cancelPointerGestures(false);
     isPanning = true;
     spacePan.notePan(); // a Space-held drag: releasing Space must not pause
     // Pan deltas apply in the final heading: snap any rotation swing there so the drag matches the picture.
@@ -1821,21 +1895,34 @@ function finishPointerInteraction(e: PointerEvent): void {
 
   if (isPlacingDrag) {
     isPlacingDrag = false;
-    const planSnap = currentCorridorPlan;
+    let planSnap = currentCorridorPlan;
     const startSnap = dragStartTile;
+    const endSnap = hoverTile ?? startSnap;
     const coords = previewTiles.length > 0 ? previewTiles : startSnap ? [startSnap] : [];
+    const effectiveBlockRing = dragBlockGrid || (forceBlockRing && activeTool === 'civ_road');
+    const isCurveActive =
+      dragCurveMode &&
+      (activeTool === 'civ_road' || activeTool === 'civ_rail') &&
+      !dragStraightLock &&
+      !effectiveBlockRing;
 
     const finishCommit = (res: { appliedCount: number; sound: string; reason?: string }) => {
       if (res.appliedCount > 0) {
         hasUnsavedChanges = true;
+        pendingInteractiveCommit = true;
+        renderer3d?.markInteractiveCommit();
         if (res.sound === 'bulldoze') sound.playBulldoze();
         else if (res.sound === 'blessing') sound.playBlessing();
         else if (res.sound === 'thunder') sound.playThunder();
         else if (res.sound === 'roar') sound.playRoar();
         else sound.playPlace(res.appliedCount);
 
-        hud.updateMetrics(state, true);
-        refreshInspector();
+        if (state.pendingCitySystemsSync) {
+          hud.syncHistoryButtons(state);
+        } else {
+          hud.updateMetrics(state, true);
+          refreshInspector();
+        }
         if (res.reason) hud.announce(res.reason);
       } else if (res.reason) {
         state.addChronicle(res.reason, 'warn');
@@ -1845,15 +1932,53 @@ function finishPointerInteraction(e: PointerEvent): void {
       }
     };
 
-    // Single-click existing One-Way road with One-Way active flips direction for free
-    if (
+    const isOneWayReverseClick =
       activeTool === 'civ_road' &&
       state.activeRoadStyle === 'one_way' &&
       coords.length === 1 &&
-      state.tiles[coords[0].y]?.[coords[0].x]?.roadStyle === 'one_way'
-    ) {
+      state.tiles[coords[0].y]?.[coords[0].x]?.roadStyle === 'one_way';
+
+    // Optional 2-step click-control-end curve shaping when clicking single tiles in Curve Mode
+    if (isCurveActive && !isOneWayReverseClick && startSnap && endSnap) {
+      if (curvePendingStart !== null) {
+        if (curvePendingControl === null) {
+          curvePendingControl = { ...endSnap };
+          dragStartTile = null;
+          updatePreview();
+          hud.announce('Bend point set — click end tile to place curve (Esc cancels)');
+          sound.playClick();
+          if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+          return;
+        }
+        planSnap = state.planCorridor({
+          tool: activeTool,
+          mode: 'curve',
+          start: curvePendingStart,
+          control: curvePendingControl,
+          end: endSnap,
+          flipBend: dragFlipBend,
+          snap: false,
+        });
+        curvePendingStart = null;
+        curvePendingControl = null;
+      } else if (startSnap.x === endSnap.x && startSnap.y === endSnap.y) {
+        curvePendingStart = { ...startSnap };
+        curvePendingControl = null;
+        dragStartTile = null;
+        updatePreview();
+        hud.announce('Curve start set — click bend point, then end tile (Esc cancels)');
+        sound.playClick();
+        if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+        return;
+      }
+    }
+
+    // Single-click existing One-Way road with One-Way active flips direction for free
+    if (isOneWayReverseClick) {
       if (state.reverseOneWayAt(coords[0].x, coords[0].y)) {
         hasUnsavedChanges = true;
+        pendingInteractiveCommit = true;
+        renderer3d?.markInteractiveCommit();
         hud.updateMetrics(state, true);
         hud.announce('Reversed One-Way street direction');
         sound.playClick();
@@ -1865,7 +1990,8 @@ function finishPointerInteraction(e: PointerEvent): void {
       (planSnap.bridgeSpans.length > 0 ||
         planSnap.tunnelBores.length > 0 ||
         planSnap.mode === 'diagonal_45' ||
-        planSnap.mode === 'highway_2wide')
+        planSnap.mode === 'highway_2wide' ||
+        planSnap.mode === 'curve')
     ) {
       const commitTool = activeTool;
       const cancelCommit = (reason: string) => {
@@ -1937,12 +2063,18 @@ canvas.addEventListener('pointercancel', (e) => {
   }
   finishPointerInteraction(e);
 });
+window.addEventListener('pointerup', (e) => {
+  if (e.target !== canvas && (isPlacingDrag || isPanning || isBoxSelecting)) {
+    cancelPointerGestures(true);
+  }
+});
 
 /**
  * Drop an in-progress build drag or squad box-select without committing it (Escape), and with `includePan` a pan
  * too (window blur: the matching pointerup may never arrive). A later pointerup then finds nothing to finish.
  */
 function cancelPointerGestures(includePan: boolean): void {
+  pendingInteractiveCommit = false;
   isPlacingDrag = false;
   isBoxSelecting = false;
   selectionScreenRect = null;
@@ -1950,6 +2082,8 @@ function cancelPointerGestures(includePan: boolean): void {
   dragFlipBend = false;
   dragBlockGrid = false;
   dragStraightLock = false;
+  curvePendingStart = null;
+  curvePendingControl = null;
   currentCorridorPlan = null;
   if (includePan && isPanning) {
     isPanning = false;
@@ -2059,7 +2193,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (!focusOnControl && isPlacingDrag && (e.key === 'Tab' || e.key.toUpperCase() === 'R')) {
+  if (!focusOnControl && (isPlacingDrag || curvePendingStart !== null) && (e.key === 'Tab' || e.key.toUpperCase() === 'R')) {
     e.preventDefault();
     dragFlipBend = !dragFlipBend;
     updatePreview();
@@ -2075,12 +2209,14 @@ window.addEventListener('keydown', (e) => {
     e.key.toUpperCase() === 'R' &&
     (activeTool === 'civ_interchange_t' ||
       activeTool === 'civ_interchange_clover' ||
-      activeTool === 'civ_highway_ramp')
+      activeTool === 'civ_highway_ramp' ||
+      isRotatableBuildingTool(activeTool))
   ) {
     e.preventDefault();
     state.rotateActiveDecree();
+    hud.syncToolRotation(state.activeDecreeRotation, activeTool);
     updatePreview();
-    hud.announce(`Rotated decree (${state.activeDecreeRotation * 90}°)`);
+    hud.announce(`Rotated building (${state.activeDecreeRotation * 90}°)`);
     sound.playClick();
     return;
   }
@@ -2106,7 +2242,7 @@ window.addEventListener('keydown', (e) => {
       photoMode,
       tourActive: tour.active,
       following: followCam.isActive,
-      dragging: isPlacingDrag || isBoxSelecting,
+      dragging: isPlacingDrag || isBoxSelecting || curvePendingStart !== null,
       cardVisible: ux.cardVisible,
       activeTool,
       hasSelection: selectedTile !== null || selectedUnitIds.size > 0,
@@ -2285,10 +2421,10 @@ function stopRenderLoop(): void {
   }
 }
 
-function startRenderLoop(): void {
+function startRenderLoop(fromTick = false): void {
   if (!renderer3d) return; // no WebGL2: the page shows why instead of drawing
   if (rafId === null && !isViewportSkipped && !document.hidden) {
-    lastTime = performance.now();
+    if (!fromTick) lastTime = performance.now();
     rafId = requestAnimationFrame(tick);
   }
 }
@@ -2482,7 +2618,7 @@ function tick(now: number): void {
   rafId = null;
   if (isViewportSkipped || document.hidden) return;
 
-  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  const dt = Math.max(0, Math.min(0.1, (now - lastTime) / 1000));
   lastTime = now;
 
   // WASD / Arrow smooth camera pan
@@ -2534,6 +2670,9 @@ function tick(now: number): void {
 
   const isPhotoMode = photoMode || document.body.classList.contains('photo-mode');
 
+  const draw3D = renderer3d !== null && viewLayer === 'surface';
+  const hasUrgent3D = draw3D && Boolean(renderer3d?.hasUrgentWork());
+
   // Real-time Living Agents + Weather + Macro Civ/Elemental Ticks
   let didMacroTick = false;
   let didHudUpdate = false;
@@ -2546,7 +2685,7 @@ function tick(now: number): void {
 
     const tickDuration = secondsPerWorldTick(simSpeed);
     macroAccum = Math.min(macroAccum + dt, tickDuration * 1.5);
-    if (macroAccum >= tickDuration) {
+    if (!pendingInteractiveCommit && !hasUrgent3D && !isPlacingDrag && macroAccum >= tickDuration) {
       macroAccum -= tickDuration;
       didMacroTick = true;
       const { eraAdvanced } = state.stepWorldTick();
@@ -2562,7 +2701,7 @@ function tick(now: number): void {
     }
 
     hudAccum += dt;
-    if (!didMacroTick && !isPhotoMode && hudAccum >= 0.5 && (minimapFrame + 1) % 6 !== 0) {
+    if (!didMacroTick && !pendingInteractiveCommit && !hasUrgent3D && !isPlacingDrag && !isPhotoMode && hudAccum >= 0.5 && (minimapFrame + 1) % 6 !== 0) {
       hudAccum = 0;
       didHudUpdate = true;
       pruneSelectedUnits();
@@ -2581,7 +2720,7 @@ function tick(now: number): void {
 
   maybeOpenPendingDilemma();
 
-  const draw3D = renderer3d !== null && viewLayer === 'surface';
+  const wasInteractiveCommit = pendingInteractiveCommit;
   if (canvas3d) canvas3d.hidden = !draw3D;
   const nowPerf = performance.now();
   const viewYaw = draw3D ? rotTween.yawAt(nowPerf) : 0;
@@ -2596,6 +2735,7 @@ function tick(now: number): void {
       if (transitOverlay) transitOverlay.mesh.visible = false;
       if (buildingHighlight) buildingHighlight.group.visible = false;
       if (smartFixMark3d) smartFixMark3d.group.visible = false;
+      if (curvePreview3d) curvePreview3d.group.visible = false;
     } else {
       if (!dataOverlays) dataOverlays = new DataOverlays3D(r3.scene);
       dataOverlays.group.visible = true;
@@ -2622,17 +2762,46 @@ function tick(now: number): void {
         smartFixMark3d.group.visible = smartFixMark3d.active;
         smartFixMark3d.update(frozenTimeSec ?? now / 1000);
       }
+      // 3D curve preview ribbon (depth-tested so buildings occlude it, hidden in photo/underground modes)
+      const activeCurvePlan =
+        (isPlacingDrag || (dragCurveMode && curvePendingStart !== null)) && currentCorridorPlan?.mode === 'curve'
+          ? currentCorridorPlan
+          : null;
+      if (activeCurvePlan || curvePreview3d) {
+        if (!curvePreview3d) curvePreview3d = new CurvePreview3D(r3.scene);
+        const curveValid = Boolean(activeCurvePlan && activeCurvePlan.valid && (!previewDetails || previewDetails.validTiles > 0));
+        curvePreview3d.set(
+          activeCurvePlan,
+          state.tiles,
+          getTerrainMeshCache(),
+          curveValid,
+          activeTool === 'civ_rail' ? 0.28 : 0.33
+        );
+        curvePreview3d.group.visible = curvePreview3d.active;
+        curvePreview3d.update(frozenTimeSec ?? now / 1000);
+      }
     }
     r3.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? now / 1000,
       dayTimeOverride: photoDayTimeOverride ?? tourDayOverride,
-      deferChunkSync: didMacroTick,
+      deferChunkSync: didMacroTick && !pendingInteractiveCommit && !hasUrgent3D,
       viewYaw,
       viewOffset,
     });
     if (!isPhotoMode && buildingHighlight?.visible && ux.cardVisible) {
       const sp = worldToScreen(r3.camera, buildingHighlight.anchor, viewportW, viewportH);
       ux.placeBuildingCard(sp.x, sp.y, viewportW, viewportH);
+    }
+  }
+  pendingInteractiveCommit = false;
+  if (
+    !didMacroTick &&
+    state.pendingCitySystemsSync &&
+    (!draw3D || (!renderer3d?.hasPendingWork() && (renderer3d?.lastBuildMs ?? 0) === 0))
+  ) {
+    if (state.flushDeferredCitySystems()) {
+      hud.updateMetrics(state, true);
+      refreshInspector();
     }
   }
   ux.syncTime(photoDayTimeOverride ?? tourDayOverride ?? state.dayTime);
@@ -2670,7 +2839,8 @@ function tick(now: number): void {
     gridMode: isPhotoMode ? 'off' : gridMode,
     showProblemBadges: isPhotoMode ? false : showProblemBadges,
     previewDetails,
-    corridorPlan: isPhotoMode ? null : (isPlacingDrag ? currentCorridorPlan : null),
+    corridorPlan: isPhotoMode ? null : (isPlacingDrag || (dragCurveMode && curvePendingStart !== null) ? currentCorridorPlan : null),
+    decreeRotation: state.activeDecreeRotation,
     viewLayer,
     undergroundFilters,
     followTarget: followCam.target,
@@ -2679,7 +2849,7 @@ function tick(now: number): void {
   });
 
   minimapFrame++;
-  if (!didMacroTick && !didHudUpdate && !isPhotoMode && minimapFrame % 6 === 0) {
+  if (!didMacroTick && !didHudUpdate && !wasInteractiveCommit && !hasUrgent3D && !isPlacingDrag && !isPhotoMode && minimapFrame % 6 === 0) {
     renderMinimap(minimapCanvas, state, cam, viewportW, viewportH, overlay);
   }
   if (!didMacroTick && minimapFrame % 12 === 0) {
@@ -2700,7 +2870,7 @@ function tick(now: number): void {
     sound.updateAmbience(cam.zoom, waterSamples / denom, urbanSamples / denom);
     }
 
-  startRenderLoop();
+  startRenderLoop(true);
 }
 
 // Pause heavy canvas & simulation work when off-screen (content-visibility) or backgrounded

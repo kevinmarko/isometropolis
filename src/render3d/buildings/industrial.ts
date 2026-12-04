@@ -5,6 +5,15 @@ import type { Tile } from '../../types.ts';
 import { harbourCrane, marinaPontoons } from './archetypes.ts';
 import { ROAD_LIFT, tileCornerHeights } from '../coords3d.ts';
 import {
+  RAIL_BALLAST_TOP_Y,
+  RAIL_GAUGE_HALF,
+  RAIL_RAIL_HALF_W,
+  RAIL_RAIL_HEIGHT,
+  RAIL_SURFACE_HEAD_Y,
+  collectLotRailSockets,
+  toLocalSocket,
+} from '../roads/railGeom.ts';
+import {
   detail,
   ELEV_UNIT,
   FLOOR_H,
@@ -1803,6 +1812,117 @@ function buildSubstation(lot: Lot): void {
   }
 }
 
+const RAIL_STEEL = rgb('#dce2ea');
+const RAIL_TOP = rgb('#eef2f6');
+
+export function emitLotRailSegment(
+  f: Frame,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  padY: number,
+  opts: {
+    sleepers?: boolean;
+    ballastHalfW?: number;
+    ballastCol?: RGB;
+    tieCol?: RGB;
+    railCol?: RGB;
+    railTopCol?: RGB;
+    tieSpacing?: number;
+  } = {}
+): void {
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  if (Math.hypot(du, dv) < 1e-4) return;
+  const s = f.b.s;
+  const m = f.b.m;
+  const p0 = f.p(u0, 0, v0);
+  const p1 = f.p(u1, 0, v1);
+  const mx = (p0[0] + p1[0]) * 0.5;
+  const mz = (p0[2] + p1[2]) * 0.5;
+  const wdx = p1[0] - p0[0];
+  const wdz = p1[2] - p0[2];
+  const wLen = Math.hypot(wdx, wdz) || 1;
+  const rotY = Math.atan2(wdz, wdx);
+  const nwx = -wdz / wLen;
+  const nwz = wdx / wLen;
+
+  const ballastHalfW = opts.ballastHalfW ?? 0.11;
+  const ballastH = Math.max(0.004, RAIL_BALLAST_TOP_Y - padY);
+  const ballastCol = opts.ballastCol ?? P.gravel;
+  s.box(mx, f.y0 + padY, mz, wLen, ballastH, ballastHalfW * 2, ballastCol, { noBottom: true, rotY });
+
+  if (opts.sleepers !== false) {
+    const tieCol = opts.tieCol ?? P.timber;
+    const spacing = opts.tieSpacing ?? 0.11;
+    const tieBot = Math.max(padY, RAIL_BALLAST_TOP_Y);
+    const tieH = 0.01;
+    detail(f, () => {
+      for (let d = 0.055; d <= wLen - 0.045; d += spacing) {
+        const t = d / wLen;
+        const tx = p0[0] + wdx * t;
+        const tz = p0[2] + wdz * t;
+        s.box(tx, f.y0 + tieBot, tz, 0.032, tieH, 0.19, tieCol, { noBottom: true, rotY });
+      }
+    });
+  }
+
+  const railBot = RAIL_SURFACE_HEAD_Y - RAIL_RAIL_HEIGHT;
+  const railCol = opts.railCol ?? RAIL_STEEL;
+  const railTopCol = opts.railTopCol ?? RAIL_TOP;
+  for (const side of [-1, 1]) {
+    const ro = side * RAIL_GAUGE_HALF;
+    m.box(
+      mx + nwx * ro,
+      f.y0 + railBot,
+      mz + nwz * ro,
+      wLen,
+      RAIL_RAIL_HEIGHT,
+      RAIL_RAIL_HALF_W * 2,
+      railCol,
+      { top: railTopCol, noBottom: true, rotY }
+    );
+  }
+}
+
+export function emitLotRailCurve(
+  f: Frame,
+  p0: readonly [number, number],
+  p1: readonly [number, number],
+  p2: readonly [number, number],
+  padY: number,
+  opts: Parameters<typeof emitLotRailSegment>[6] = {},
+  segs = 4
+): void {
+  const leadLen = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+  let startU = p0[0];
+  let startV = p0[1];
+  if (leadLen > 0.12) {
+    startU = p0[0] + ((p1[0] - p0[0]) / leadLen) * 0.06;
+    startV = p0[1] + ((p1[1] - p0[1]) / leadLen) * 0.06;
+    emitLotRailSegment(f, p0[0], p0[1], startU, startV, padY, { ...opts, sleepers: false });
+  }
+  let prevU = startU;
+  let prevV = startV;
+  for (let i = 1; i <= segs; i++) {
+    const t = i / segs;
+    const mt = 1 - t;
+    const u = mt * mt * startU + 2 * mt * t * p1[0] + t * t * p2[0];
+    const v = mt * mt * startV + 2 * mt * t * p1[1] + t * t * p2[1];
+    emitLotRailSegment(f, prevU, prevV, u, v, padY, opts);
+    prevU = u;
+    prevV = v;
+  }
+}
+
+function emitLotBufferStop(f: Frame, u: number, v: number, dirU: number, dirV: number, col: RGB): void {
+  const p = f.p(u, 0, v);
+  const d = f.p(u + dirU, 0, v + dirV);
+  const rotY = Math.atan2(d[2] - p[2], d[0] - p[0]);
+  f.b.m.box(p[0], f.y0 + RAIL_SURFACE_HEAD_Y, p[2], 0.022, 0.026, 0.13, col, { noBottom: true, rotY });
+}
+
 function buildFreightDepot(lot: Lot): void {
   const { f, hu, hv, era, r, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
@@ -1815,6 +1935,24 @@ function buildFreightDepot(lot: Lot): void {
   const hL = longU ? hu : hv;
   const hS = longU ? hv : hu;
 
+  // Place shed on -S if rail approaches on +S and not -S; default +S when unconnected.
+  const railSidePos = longU ? lot.railSides[0] : lot.railSides[1];
+  const railSideNeg = longU ? lot.railSides[2] : lot.railSides[3];
+  const shedSide = railSidePos && !railSideNeg ? -1 : 1;
+
+  const sockets = collectLotRailSockets(lot.tiles, lot.tx, lot.ty, lot.w, lot.h).map((sock) => {
+    const loc = toLocalSocket(sock, f.cx, f.cz, f.Ux, f.Uz, f.Vx, f.Vz);
+    return {
+      l: longU ? loc.u : loc.v,
+      s: longU ? loc.v : loc.u,
+      ol: longU ? loc.ou : loc.ov,
+      os: longU ? loc.ov : loc.ou,
+    };
+  });
+  const hasNegEnd = sockets.some((k) => k.ol < -0.5);
+  const hasPosEnd = sockets.some((k) => k.ol > 0.5);
+  const sideSockets = sockets.filter((k) => Math.abs(k.os) > 0.5);
+
   const lbox = (
     bat: typeof s,
     l0: number,
@@ -1826,8 +1964,12 @@ function buildFreightDepot(lot: Lot): void {
     col: RGB,
     opts?: { top?: RGB; e?: number }
   ): void => {
-    if (longU) f.rbox(bat, l0, s0, l1, s1, y, h, col, opts);
-    else f.rbox(bat, s0, l0, s1, l1, y, h, col, opts);
+    const la = Math.min(l0, l1);
+    const lb = Math.max(l0, l1);
+    const sa = Math.min(s0, s1);
+    const sb = Math.max(s0, s1);
+    if (longU) f.rbox(bat, la, sa, lb, sb, y, h, col, opts);
+    else f.rbox(bat, sa, la, sb, lb, y, h, col, opts);
   };
   const pbox = (
     bat: typeof s,
@@ -1842,32 +1984,86 @@ function buildFreightDepot(lot: Lot): void {
     if (longU) f.box(bat, l, y, sv, sl, sy, ss, col);
     else f.box(bat, sv, y, l, ss, sy, sl, col);
   };
+  const uv = (l: number, sv: number): [number, number] => (longU ? [l, sv] : [sv, l]);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(era <= 3 ? P.paving : P.asphalt), 0, 0.008);
 
-  // Dual ballasted rail sidings running along long axis
-  for (const rs of [-0.15, 0.05]) {
-    lbox(s, -hL + 0.03, rs - 0.055, hL - 0.03, rs + 0.055, 0.008, 0.006, wc(P.gravel));
-    for (let lt = -hL + 0.08; lt <= hL - 0.08; lt += 0.11) {
-      pbox(s, lt, 0.014, rs, 0.018, 0.005, 0.082, wc(P.timber));
+  const ballastCol = wc(P.gravel);
+  const tieCol = wc(P.timber);
+  const leadL0 = hasNegEnd ? -hL : -hL + 0.03;
+  const leadL1 = hasPosEnd ? hL : hL - 0.03;
+
+  // Primary standard-gauge lead track at s = 0.0 (aligns directly with ±hu short-end sockets)
+  {
+    const [u0, v0] = uv(leadL0, 0);
+    const [u1, v1] = uv(leadL1, 0);
+    emitLotRailSegment(f, u0, v0, u1, v1, 0.008, { ballastCol, tieCol });
+    if (!hasNegEnd) {
+      const [du, dv] = uv(1, 0);
+      emitLotBufferStop(f, ...uv(-hL + 0.05, 0), du, dv, wc(P.yellow));
     }
-    lbox(m, -hL + 0.03, rs - 0.028, hL - 0.03, rs - 0.020, 0.019, 0.008, P.steelDark);
-    lbox(m, -hL + 0.03, rs + 0.020, hL - 0.03, rs + 0.028, 0.019, 0.008, P.steelDark);
-    pbox(m, -hL + 0.05, 0.019, rs, 0.018, 0.026, 0.072, wc(P.yellow));
-    pbox(m, hL - 0.05, 0.019, rs, 0.018, 0.026, 0.072, wc(P.yellow));
+    if (!hasPosEnd) {
+      const [du, dv] = uv(1, 0);
+      emitLotBufferStop(f, ...uv(hL - 0.05, 0), du, dv, wc(P.yellow));
+    }
   }
 
-  // Freight transfer shed & raised loading platform along +S edge on -L half
+  // Secondary parallel yard siding at s = -0.22 * shedSide
+  const secS = -0.22 * shedSide;
+  {
+    const secL0 = -hL + 0.05;
+    const secL1 = hL - 0.05;
+    const [u0, v0] = uv(secL0, secS);
+    const [u1, v1] = uv(secL1, secS);
+    emitLotRailSegment(f, u0, v0, u1, v1, 0.008, { ballastCol, tieCol });
+    const [du, dv] = uv(1, 0);
+    emitLotBufferStop(f, ...uv(secL0 + 0.02, secS), du, dv, wc(P.yellow));
+    emitLotBufferStop(f, ...uv(secL1 - 0.02, secS), du, dv, wc(P.yellow));
+    // Internal turnout crossover connecting lead (s=0) <-> secondary siding (secS)
+    if (hL >= 0.75) {
+      emitLotRailCurve(
+        f,
+        uv(-0.55, 0),
+        uv(-0.35, 0),
+        uv(-0.15, secS),
+        0.008,
+        { ballastCol, tieCol, sleepers: false },
+        3
+      );
+    }
+  }
+
+  // Long-side rail socket spurs (smoothly join ±hS perimeter sockets into the yard tracks)
+  for (const ks of sideSockets) {
+    const sEdge = ks.os > 0 ? hS : -hS;
+    const targetS = ks.os * shedSide < 0 ? secS : 0;
+    const dirL = ks.l >= 0 ? -1 : 1;
+    const joinL = Math.max(-hL + 0.16, Math.min(hL - 0.16, ks.l + dirL * 0.42));
+    emitLotRailCurve(
+      f,
+      uv(ks.l, sEdge),
+      uv(ks.l, targetS),
+      uv(joinL, targetS),
+      0.008,
+      { ballastCol, tieCol },
+      4
+    );
+  }
+
+  // Freight transfer shed & raised loading platform along shedSide edge on -L half
   const shL0 = -hL + 0.08, shL1 = 0.04;
-  const plS0 = 0.14, plS1 = hS - 0.05;
+  const plS0 = 0.14 * shedSide, plS1 = (hS - 0.05) * shedSide;
   lbox(s, shL0, plS0, shL1, plS1, 0.008, 0.024, wc(P.concrete[1]), { top: wc(P.concrete[0]) });
-  const shS0 = 0.18, shS1 = hS - 0.06;
-  const wbU0 = longU ? shL0 + 0.02 : shS0;
-  const wbV0 = longU ? shS0 : shL0 + 0.02;
-  const wbU1 = longU ? shL1 - 0.02 : shS1;
-  const wbV1 = longU ? shS1 : shL1 - 0.02;
+  const shS0 = 0.18 * shedSide, shS1 = (hS - 0.06) * shedSide;
+  const shSa = Math.min(shS0, shS1);
+  const shSb = Math.max(shS0, shS1);
+  const wbU0 = longU ? shL0 + 0.02 : shSa;
+  const wbV0 = longU ? shSa : shL0 + 0.02;
+  const wbU1 = longU ? shL1 - 0.02 : shSb;
+  const wbV1 = longU ? shSb : shL1 - 0.02;
   const shedWall = wc(era <= 3 ? P.bricks[1] : r(6) > 0.5 ? rgb('#c9d1d4') : P.concrete[1]);
   const shedRoof = wc(era <= 3 ? P.terracottaDark : r(7) > 0.5 ? rgb('#4f7a96') : rgb('#a5503a'));
+  const awningSide = longU ? (shedSide > 0 ? 2 : 0) : (shedSide > 0 ? 3 : 1);
   const shedTop = windowedBlock(
     f,
     wbU0,
@@ -1883,7 +2079,7 @@ function buildFreightDepot(lot: Lot): void {
       bayW: 0.18,
       cornice: false,
       parapet: false,
-      blind: [longU ? 2 : 3],
+      blind: [awningSide],
       lit,
       boarded,
     },
@@ -1896,49 +2092,51 @@ function buildFreightDepot(lot: Lot): void {
     trim: wc(P.steelDark),
     gableWall: shedWall,
   });
-  awning(f, longU ? 2 : 3, shL0 + 0.04, shL1 - 0.04, shS0, 0.115, 0.036, wc(P.steelDark));
+  awning(f, awningSide, shL0 + 0.04, shL1 - 0.04, shS0, 0.115, 0.036, wc(P.steelDark));
 
-  // Straddle RMG gantry crane spanning twin tracks cleanly inside hS & clear of awning
+  // Straddle RMG gantry crane spanning both tracks cleanly inside hS & clear of tracks/awning
   const cl = -0.18;
   const craneMain = wc(era <= 3 ? P.steelDark : rgb('#2f5f9c'));
   const craneGirder = wc(era <= 3 ? P.timber : rgb('#d0822f'));
-  for (const ls of [-0.26, 0.125]) {
+  const legA = -0.36 * shedSide;
+  const legB = 0.12 * shedSide;
+  for (const ls of [legA, legB]) {
     pbox(m, cl - 0.14, 0.008, ls, 0.024, 0.30, 0.024, craneMain);
     pbox(m, cl + 0.14, 0.008, ls, 0.024, 0.30, 0.024, craneMain);
     pbox(m, cl, 0.308, ls, 0.31, 0.024, 0.026, craneMain);
   }
-  pbox(m, cl, 0.308, -0.0675, 0.055, 0.028, 0.415, craneGirder);
-  pbox(m, cl, 0.290, 0.05, 0.055, 0.018, 0.06, P.steelDark);
+  pbox(m, cl, 0.308, (legA + legB) * 0.5, 0.055, 0.028, Math.abs(legB - legA) + 0.03, craneGirder);
+  pbox(m, cl, 0.290, 0, 0.055, 0.018, 0.06, P.steelDark);
   if (!boarded) {
-    pbox(m, cl, 0.21, 0.05, 0.012, 0.08, 0.012, P.steelDark);
+    pbox(m, cl, 0.21, 0, 0.012, 0.08, 0.012, P.steelDark);
     const cCol = wc(pick(P.containers, r(4)));
-    if (longU) container(f, cl, 0.14, 0.05, true, cCol);
-    else container(f, 0.05, 0.14, cl, false, cCol);
+    if (longU) container(f, cl, 0.14, 0, true, cCol);
+    else container(f, 0, 0.14, cl, false, cCol);
   }
 
-  // Flatbed railcar on -0.15 siding or stacked containers on +L yard
+  // Flatbed railcar on secondary siding (sitting on RAIL_SURFACE_HEAD_Y = 0.062) or stacked containers on +L yard
   if (era <= 3) {
     const rcL = Math.min(0.40, hL - 0.15);
-    pbox(s, rcL, 0.027, -0.15, 0.22, 0.018, 0.068, wc(P.wood));
-    pbox(m, rcL - 0.08, 0.022, -0.15, 0.04, 0.010, 0.064, P.steelDark);
-    pbox(m, rcL + 0.08, 0.022, -0.15, 0.04, 0.010, 0.064, P.steelDark);
-    cargoCrates(f, longU ? rcL : -0.15, longU ? -0.15 : rcL, 0.045, seed + 2, { count: 3, scale: 0.65 });
+    pbox(s, rcL, RAIL_SURFACE_HEAD_Y + 0.008, secS, 0.22, 0.018, 0.068, wc(P.wood));
+    pbox(m, rcL - 0.08, RAIL_SURFACE_HEAD_Y, secS, 0.04, 0.010, 0.064, P.steelDark);
+    pbox(m, rcL + 0.08, RAIL_SURFACE_HEAD_Y, secS, 0.04, 0.010, 0.064, P.steelDark);
+    cargoCrates(f, longU ? rcL : secS, longU ? secS : rcL, RAIL_SURFACE_HEAD_Y + 0.026, seed + 2, { count: 3, scale: 0.65 });
   } else {
     const placeCont = (l: number, y: number, sv: number, col: RGB): void => {
       if (longU) container(f, l, y, sv, true, col);
       else container(f, sv, y, l, false, col);
     };
     const cL = Math.min(0.35, hL - 0.15);
-    placeCont(cL, 0.008, -0.32, wc(pick(P.containers, r(1))));
-    placeCont(cL, 0.078, -0.32, wc(pick(P.containers, r(2))));
+    placeCont(cL, 0.008, -0.36 * shedSide, wc(pick(P.containers, r(1))));
+    placeCont(cL, 0.078, -0.36 * shedSide, wc(pick(P.containers, r(2))));
     if (hL >= 0.75) {
-      placeCont(0.65, 0.008, -0.32, wc(pick(P.containers, r(3))));
-      placeCont(0.55, 0.008, 0.26, wc(pick(P.containers, r(5))));
+      placeCont(0.65, 0.008, -0.36 * shedSide, wc(pick(P.containers, r(3))));
+      placeCont(0.55, 0.008, 0.26 * shedSide, wc(pick(P.containers, r(5))));
     }
   }
-  cargoCrates(f, longU ? 0.22 : 0.26, longU ? 0.26 : 0.22, 0.008, seed + 9, { count: 3, scale: 0.72 });
+  cargoCrates(f, longU ? 0.22 : 0.26 * shedSide, longU ? 0.26 * shedSide : 0.22, 0.008, seed + 9, { count: 3, scale: 0.72 });
   if (lit > 0 && !boarded) {
-    lampPost(f, longU ? 0.12 : hS - 0.06, longU ? hS - 0.06 : 0.12, 0.008, 0.09, true);
+    lampPost(f, longU ? 0.12 : (hS - 0.06) * shedSide, longU ? (hS - 0.06) * shedSide : 0.12, 0.008, 0.09, true);
   }
 }
 
@@ -2411,14 +2609,16 @@ function buildWall(lot: Lot): void {
 
 function buildGate(lot: Lot): void {
   const { tiles, tx, ty, w, h, era, lit, abandoned, damaged, civCol } = lot;
-  // Determine preferred orientation so road runs along v (0/2) and walls connect along u (1/3)
-  const roadW = neighborLocalSides(tiles, tx, ty, w, h, 0, (nt) => GATE_ROADS.has(nt.structure));
-  const wallW = neighborLocalSides(tiles, tx, ty, w, h, 0, (nt) => WALL_NEIGHBORS.has(nt.structure));
   let rot = lot.f.rot;
-  if (roadW[0] || roadW[2]) rot = 0;
-  else if (roadW[1] || roadW[3]) rot = 1;
-  else if (wallW[0] || wallW[2]) rot = 1;
-  else if (wallW[1] || wallW[3]) rot = 0;
+  if (!lot.userRotated) {
+    // Determine preferred orientation so road runs along v (0/2) and walls connect along u (1/3)
+    const roadW = neighborLocalSides(tiles, tx, ty, w, h, 0, (nt) => GATE_ROADS.has(nt.structure));
+    const wallW = neighborLocalSides(tiles, tx, ty, w, h, 0, (nt) => WALL_NEIGHBORS.has(nt.structure));
+    if (roadW[0] || roadW[2]) rot = 0;
+    else if (roadW[1] || roadW[3]) rot = 1;
+    else if (wallW[0] || wallW[2]) rot = 1;
+    else if (wallW[1] || wallW[3]) rot = 0;
+  }
 
   const { f, hu, hv } = orientedFrame(lot, rot);
   const s = f.b.s, m = f.b.m;

@@ -1360,6 +1360,12 @@ input[type='checkbox'][switch]:focus-visible {
   color: var(--gold);
 }
 
+.tool-hint-pill .mini-btn[aria-pressed='true'] {
+  background: rgba(14, 116, 144, 0.85);
+  border-color: #22d3ee;
+  color: #ffffff;
+}
+
 .invasion-alert-bar {
   position: absolute;
   bottom: 12px;
@@ -3012,11 +3018,13 @@ progress.sys-progress::-moz-progress-bar {
 /* Floating Non-Modal HUD Popover Bars (Underground Cutaway & Follow-Cam) */
 dialog[popover='manual'].underground-bar {
   position: fixed;
-  top: 122px;
-  left: 50%;
-  transform: translateX(-50%);
-  margin: 0;
-  width: min(620px, 92vw);
+  top: auto;
+  bottom: 52px;
+  left: 64px;
+  right: 252px;
+  margin-inline: auto;
+  margin-block: 0;
+  width: min(620px, calc(100vw - 360px));
   max-height: none;
   padding: 8px 12px;
   border-radius: 10px;
@@ -3062,6 +3070,7 @@ dialog[popover='manual'].follow-cam-card:is(:popover-open, .\:popover-open) {
   position: absolute;
   top: 48px;
   left: 12px;
+  pointer-events: none;
   max-width: 310px;
   padding: 8px 10px;
   border-radius: 8px;

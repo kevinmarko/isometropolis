@@ -403,7 +403,8 @@ export class WalkTripManager {
   }
 
   /** Rebuilds the walker set when the flow index or tiles changed (throttled). Returns true when it rebuilt. */
-  public rebuildIfNeeded(state: WorldState, timeSec: number): boolean {
+  public rebuildIfNeeded(state: WorldState, timeSec: number, deferRebuild = false): boolean {
+    if (deferRebuild && this.lastTiles === state.tiles && this.lastDirty >= 0) return false;
     const index = state.odFlowIndex;
     const sameWorld = this.lastIndex === index && this.lastTiles === state.tiles;
     if (sameWorld && this.lastDirty === state.renderDirtyVersion) return false;
@@ -497,9 +498,10 @@ export class WalkTripManager {
     budget: number,
     keepFrac: number,
     raining: boolean,
-    emitter: DynamicEmitter
+    emitter: DynamicEmitter,
+    deferRebuild = false
   ): void {
-    this.rebuildIfNeeded(state, timeSec);
+    this.rebuildIfNeeded(state, timeSec, deferRebuild);
     const walkers = this.walkers;
     if (walkers.length === 0) return;
     const dt = Number.isNaN(this.lastTimeSec) ? 0 : clamp(timeSec - this.lastTimeSec, 0, MAX_STEP_DT);

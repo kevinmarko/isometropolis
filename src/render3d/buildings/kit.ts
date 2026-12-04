@@ -377,6 +377,8 @@ export interface Lot {
   season: string;
   /** Render-only visual district (see districtStyle.ts); set by the registry dispatcher. */
   district?: VisualDistrict;
+  /** True when the player explicitly chose a cardinal facing (`t.buildingRot !== undefined`). */
+  userRotated?: boolean;
 }
 
 export const MARGIN = 0.06;

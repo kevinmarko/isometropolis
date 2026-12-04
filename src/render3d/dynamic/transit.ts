@@ -5,7 +5,7 @@
 import { MAP_SIZE, Tile, TransitLine, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
-import { WATER_Y, hash01, isWaterTile } from '../coords3d.ts';
+import { hash01, isWaterTile } from '../coords3d.ts';
 import { getBridgeSpanInfo, roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
 import { ArchetypeId, DynamicEmitter, LayerHint } from './types.ts';
 import {
@@ -14,6 +14,7 @@ import {
   buildFilletedSpline,
   buildSignalMask,
   clamp,
+  expandCurveTilePoints,
   getRightHandLaneOffset,
   isTrafficAxisGreen,
   sampleWorldHeight,
@@ -23,7 +24,7 @@ import { BUS_LOOKAHEAD, BusHold, busRateTarget, busStopsForSignal, makeBusHold, 
 import { WALK_LOOKS, packPersonTint } from './peopleLook.ts';
 import { TURN_LOOKAHEAD, VEHICLE_LIGHTS, VehicleLightSpec, isBraking, nextBrakeHold, turnSignalSide } from './vehicleLights.ts';
 import { emitVehicleLights } from './traffic.ts';
-import { RAIL_TRACK_OFFSET, TRAM_TRACK_OFFSET, railHeadLiftAt, railTrackFactorAt } from '../roads/railGeom.ts';
+import { RAIL_HEAD_Y, RAIL_TRACK_OFFSET, TRAM_TRACK_OFFSET, railHeadLiftAt, railTrackFactorAt } from '../roads/railGeom.ts';
 import { isElRailRamp } from '../../sim/elRailRamps.ts';
 import {
   CAR_LENGTH,
@@ -70,9 +71,24 @@ const ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   airship: 'airship',
 };
 
-function isBlockedWaterBridge(tiles: Tile[][], tx: number, ty: number, strictTowers: boolean): boolean {
+function isCanalWaterTile(t: Tile | undefined | null): boolean {
+  return (
+    !!t &&
+    t.elevation > 0 &&
+    t.terrain !== 'lava' &&
+    (t.structure === 'canal' || t.structure === 'drawbridge' || (t.structure === 'rail_bridge' && Boolean(t.underCanal)))
+  );
+}
+
+function isBlockedWaterBridge(
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  strictTowers: boolean,
+  allowCanal = false
+): boolean {
   const t = tiles[ty]?.[tx];
-  if (!t || !isWaterTile(t)) return true;
+  if (!t || (!isWaterTile(t) && !(allowCanal && isCanalWaterTile(t)))) return true;
   if (
     t.structure === 'dock' ||
     t.structure === 'ferry_terminal' ||
@@ -84,6 +100,7 @@ function isBlockedWaterBridge(tiles: Tile[][], tx: number, ty: number, strictTow
     return true;
   }
   if (t.structure === 'drawbridge' && !t.drawbridgeOpen) return true;
+  if (allowCanal && t.structure === 'rail_bridge' && Boolean(t.underCanal)) return false;
   if (t.structure === 'bridge' || t.structure === 'rail_bridge') {
     if (t.bridgeKind === 'causeway' || t.bridgeKind === 'wooden_trestle') return true;
     if (strictTowers) {
@@ -105,7 +122,15 @@ export function isNavigableWaterForVessel(tiles: Tile[][], wx: number, wz: numbe
   const ty = Math.floor(wz);
   const t = tiles[ty]?.[tx];
   if (!t || !isWaterTile(t)) return false;
-  return !isBlockedWaterBridge(tiles, tx, ty, true);
+  return !isBlockedWaterBridge(tiles, tx, ty, true, false);
+}
+
+export function isFerryNavigableForLine(tiles: Tile[][], wx: number, wz: number): boolean {
+  if (!Number.isFinite(wx) || !Number.isFinite(wz)) return false;
+  if (wx < 0 || wx >= MAP_SIZE || wz < 0 || wz >= MAP_SIZE) return false;
+  const tx = Math.floor(wx);
+  const ty = Math.floor(wz);
+  return !isBlockedWaterBridge(tiles, tx, ty, true, true);
 }
 
 function isVesselHullNavigable(
@@ -114,22 +139,24 @@ function isVesselHullNavigable(
   pz: number,
   dx: number,
   dz: number,
-  clearance: number
+  clearance: number,
+  allowCanal = false
 ): boolean {
-  if (!isNavigableWaterForVessel(tiles, px, pz)) return false;
+  const check = allowCanal ? isFerryNavigableForLine : isNavigableWaterForVessel;
+  if (!check(tiles, px, pz)) return false;
   const hLen = Math.hypot(dx, dz) || 1;
   const ndx = dx / hLen;
   const ndz = dz / hLen;
   return (
-    isNavigableWaterForVessel(tiles, px + ndx * clearance, pz + ndz * clearance) &&
-    isNavigableWaterForVessel(tiles, px - ndx * clearance, pz - ndz * clearance)
+    check(tiles, px + ndx * clearance, pz + ndz * clearance) &&
+    check(tiles, px - ndx * clearance, pz - ndz * clearance)
   );
 }
 
-function findNearestWaterCoord(tiles: Tile[][], cx: number, cy: number): { x: number; y: number } | null {
+function findNearestWaterCoord(tiles: Tile[][], cx: number, cy: number, allowCanal = false): { x: number; y: number } | null {
   const sx = clamp(Math.floor(cx), 0, MAP_SIZE - 1);
   const sy = clamp(Math.floor(cy), 0, MAP_SIZE - 1);
-  if (!isBlockedWaterBridge(tiles, sx, sy, true)) return { x: sx, y: sy };
+  if (!isBlockedWaterBridge(tiles, sx, sy, true, allowCanal)) return { x: sx, y: sy };
   for (let r = 1; r <= 4; r++) {
     let best: { x: number; y: number } | null = null;
     let bestD2 = Infinity;
@@ -138,7 +165,7 @@ function findNearestWaterCoord(tiles: Tile[][], cx: number, cy: number): { x: nu
         const nx = sx + dx;
         const ny = sy + dy;
         if (nx < 0 || nx >= MAP_SIZE || ny < 0 || ny >= MAP_SIZE) continue;
-        if (!isBlockedWaterBridge(tiles, nx, ny, true)) {
+        if (!isBlockedWaterBridge(tiles, nx, ny, true, allowCanal)) {
           const d2 = dx * dx + dy * dy;
           if (d2 < bestD2) {
             bestD2 = d2;
@@ -158,7 +185,8 @@ function hasWaterLineOfSight(
   az: number,
   bx: number,
   bz: number,
-  strictTowers: boolean
+  strictTowers: boolean,
+  allowCanal = false
 ): boolean {
   const dist = Math.hypot(bx - ax, bz - az);
   if (dist < 1e-4) return true;
@@ -171,12 +199,12 @@ function hasWaterLineOfSight(
     const z = az + (bz - az) * u;
     const tx = clamp(Math.floor(x), 0, MAP_SIZE - 1);
     const ty = clamp(Math.floor(z), 0, MAP_SIZE - 1);
-    if (isBlockedWaterBridge(tiles, tx, ty, strictTowers)) return false;
+    if (isBlockedWaterBridge(tiles, tx, ty, strictTowers, allowCanal)) return false;
     // Check lateral hull clearance (±0.28) so chords don't clip shorelines or piers
     for (const side of [-0.28, 0.28]) {
       const lx = clamp(Math.floor(x + rx * side), 0, MAP_SIZE - 1);
       const lz = clamp(Math.floor(z + rz * side), 0, MAP_SIZE - 1);
-      if (isBlockedWaterBridge(tiles, lx, lz, strictTowers)) return false;
+      if (isBlockedWaterBridge(tiles, lx, lz, strictTowers, allowCanal)) return false;
     }
   }
   return true;
@@ -188,7 +216,8 @@ function runWaterAStar(
   sy: number,
   gx: number,
   gy: number,
-  strictTowers: boolean
+  strictTowers: boolean,
+  allowCanal = false
 ): Array<readonly [number, number]> | null {
   const N = MAP_SIZE;
   const total = N * N;
@@ -276,12 +305,12 @@ function runWaterAStar(
       if (nx < 0 || nx >= N || ny < 0 || ny >= N) continue;
       const nIdx = ny * N + nx;
       if (closed[nIdx]) continue;
-      if (isBlockedWaterBridge(tiles, nx, ny, strictTowers)) continue;
+      if (isBlockedWaterBridge(tiles, nx, ny, strictTowers, allowCanal)) continue;
       // Prevent diagonal corner-cutting across land or piers
       if (dx !== 0 && dy !== 0) {
         if (
-          isBlockedWaterBridge(tiles, cx + dx, cy, strictTowers) ||
-          isBlockedWaterBridge(tiles, cx, cy + dy, strictTowers)
+          isBlockedWaterBridge(tiles, cx + dx, cy, strictTowers, allowCanal) ||
+          isBlockedWaterBridge(tiles, cx, cy + dy, strictTowers, allowCanal)
         ) {
           continue;
         }
@@ -329,7 +358,7 @@ function runWaterAStar(
   while (i < raw.length - 1) {
     let farthest = i + 1;
     for (let j = raw.length - 1; j > i + 1; j--) {
-      if (hasWaterLineOfSight(tiles, raw[i][0], raw[i][1], raw[j][0], raw[j][1], strictTowers)) {
+      if (hasWaterLineOfSight(tiles, raw[i][0], raw[i][1], raw[j][0], raw[j][1], strictTowers, allowCanal)) {
         farthest = j;
         break;
       }
@@ -343,14 +372,15 @@ function runWaterAStar(
 function findWaterRoute(
   tiles: Tile[][],
   from: { x: number; y: number },
-  to: { x: number; y: number }
+  to: { x: number; y: number },
+  allowCanal = false
 ): Array<readonly [number, number]> {
-  const s = findNearestWaterCoord(tiles, from.x, from.y);
-  const g = findNearestWaterCoord(tiles, to.x, to.y);
+  const s = findNearestWaterCoord(tiles, from.x, from.y, allowCanal);
+  const g = findNearestWaterCoord(tiles, to.x, to.y, allowCanal);
   if (!s || !g) return [];
   return (
-    runWaterAStar(tiles, s.x, s.y, g.x, g.y, true) ??
-    runWaterAStar(tiles, s.x, s.y, g.x, g.y, false) ??
+    runWaterAStar(tiles, s.x, s.y, g.x, g.y, true, allowCanal) ??
+    runWaterAStar(tiles, s.x, s.y, g.x, g.y, false, allowCanal) ??
     []
   );
 }
@@ -360,10 +390,10 @@ function isValidFerryPath(tiles: Tile[][], path: Array<{ x: number; y: number }>
   for (let i = 0; i < path.length; i++) {
     const px = path[i].x + 0.5;
     const pz = path[i].y + 0.5;
-    if (!isNavigableWaterForVessel(tiles, px, pz)) return false;
+    if (!isFerryNavigableForLine(tiles, px, pz)) return false;
     if (i > 0) {
       const prev = path[i - 1];
-      if (!hasWaterLineOfSight(tiles, prev.x + 0.5, prev.y + 0.5, px, pz, true)) {
+      if (!hasWaterLineOfSight(tiles, prev.x + 0.5, prev.y + 0.5, px, pz, true, true)) {
         return false;
       }
     }
@@ -479,6 +509,7 @@ export const SPLINE_TILE_FIELDS = [
   'bridgeKind',
   'bridgeGroupId',
   'hasRailCrossing',
+  'underCanal',
   'hasBusStop',
   'manualStopKind',
   'roadStyle',
@@ -488,6 +519,8 @@ export const SPLINE_TILE_FIELDS = [
   'multiTileOrigin',
   'multiTileSize',
   'diagEdges',
+  'curveGeom',
+  'railCurveGeom',
 ] as const satisfies ReadonlyArray<keyof Tile>;
 
 function splineFieldKey(v: unknown): string {
@@ -807,14 +840,15 @@ export class TransitManager {
           }
         } else {
           // Compute water-only maritime path avoiding dry land, docks, beaches, quays, and bridge piers
-          pts = findWaterRoute(tiles, line.from, line.to);
+          pts = findWaterRoute(tiles, line.from, line.to, true);
         }
       } else {
         // AD9: routed, contiguous path only (no straight lines through buildings), endpoint buildings trimmed
         const route = planLineRoute(line, tiles);
         if (!route) continue;
-        pts = [];
-        for (let k = 0; k < route.pts.length; k++) pts.push([route.pts[k].x + 0.5, route.pts[k].y + 0.5]);
+        const expandedPts: Array<[number, number]> = [];
+        expandCurveTilePoints(tiles, route.pts, expandedPts, 4, isRailMode(line.mode));
+        pts = expandedPts;
         stopTiles = route.stopIdx.map((k) => route.pts[k]);
         const under = railUnderDeckTiles(line.mode, tiles, route.pts);
         if (under) this.lineUnderDeck.set(line.id, under);
@@ -1258,7 +1292,7 @@ export class TransitManager {
       // Validate navigable water bounds (center + bow/stern hull clearance) before emitting maritime vessels or wakes
       const isWater = layerHint === 'water';
       const hullClearance = u.role === 'boat' ? 0.16 : 0.28;
-      if (isWater && !isVesselHullNavigable(tiles, px, pz, track.hx, track.hz, hullClearance)) continue;
+      if (isWater && !isVesselHullNavigable(tiles, px, pz, track.hx, track.hz, hullClearance, u.role === 'ferry' || u.role === 'cargo_ship')) continue;
 
       sampleWorldHeight(mesh, tiles, px, pz, layerHint, this.heightScratch, [track.hx, track.hz]);
       if (this.heightScratch.hidden) continue;
@@ -1266,7 +1300,7 @@ export class TransitManager {
       let py = this.heightScratch.y;
       const isAir = layerHint === 'air';
       if (isWater) {
-        py = WATER_Y + Math.sin(timeSec * 2.2 + u.id * 1.3 + u.animPhase) * 0.008;
+        py = this.heightScratch.y + Math.sin(timeSec * 2.2 + u.id * 1.3 + u.animPhase) * 0.008;
       } else if (isAir) {
         py += Math.sin(timeSec * 2.5 + u.id + u.animPhase) * 0.06;
       }
@@ -1514,8 +1548,9 @@ export class TransitManager {
           const hz = tz * face;
 
           if (mode === 'ferry') {
-            if (!isVesselHullNavigable(tiles, px, pz, hx, hz, 0.28)) continue;
-            const wy = WATER_Y + Math.sin(timeSec * 2.2 + li + v * 1.7) * 0.008;
+            if (!isVesselHullNavigable(tiles, px, pz, hx, hz, 0.28, true)) continue;
+            sampleWorldHeight(mesh, tiles, px, pz, 'water', this.heightScratch);
+            const wy = this.heightScratch.y + Math.sin(timeSec * 2.2 + li + v * 1.7) * 0.008;
             emitter.emitVehicle('ferry', px, wy, pz, hx, 0, hz, ts.tintHex, 1);
             if (!this.svc.dwelling) {
               const wakeX = px + hx * 0.12;
@@ -1534,18 +1569,25 @@ export class TransitManager {
           const wy = this.heightScratch.y + (rail ? railHeadLiftAt(tiles, px, pz) : 0);
           let pitchY = hy;
           if (rail) {
-            // AD9 el-rail ramps: pitch from the ramp's own eased height profile under the car's bogies, so the car
-            // tilts exactly with the drawn slope (the route spline only has vertices at tile centres).
+            // AD9 el-rail ramps & M5a rail-over-road overpass ramps: pitch from the deck + railhead lift under
+            // both bogies so cars tilt smoothly across viaduct ramps and overpass approaches.
             const hl = Math.hypot(hx, hz) || 1;
             const fx = px + (hx / hl) * 0.12;
             const fz = pz + (hz / hl) * 0.12;
             const bx = px - (hx / hl) * 0.12;
             const bz = pz - (hz / hl) * 0.12;
-            if (isElRailRamp(tiles[Math.floor(fz)]?.[Math.floor(fx)]) || isElRailRamp(tiles[Math.floor(bz)]?.[Math.floor(bx)])) {
-              sampleWorldHeight(mesh, tiles, fx, fz, ts.layerHint, this.heightScratch, [hx, hz]);
-              const yf = this.heightScratch.y;
-              sampleWorldHeight(mesh, tiles, bx, bz, ts.layerHint, this.heightScratch, [hx, hz]);
-              pitchY = ((yf - this.heightScratch.y) / 0.24) * hl;
+            const fTile = tiles[Math.floor(fz)]?.[Math.floor(fx)];
+            const bTile = tiles[Math.floor(bz)]?.[Math.floor(bx)];
+            const fLift = railHeadLiftAt(tiles, fx, fz);
+            const bLift = railHeadLiftAt(tiles, bx, bz);
+            if (isElRailRamp(fTile) || isElRailRamp(bTile) || Math.abs(fLift - bLift) > 1e-4) {
+              const fHint = underLine ? railHintAt(fx, fz, underLine) : ts.layerHint;
+              const bHint = underLine ? railHintAt(bx, bz, underLine) : ts.layerHint;
+              sampleWorldHeight(mesh, tiles, fx, fz, fHint, this.heightScratch, [hx, hz]);
+              const yf = this.heightScratch.y + fLift;
+              sampleWorldHeight(mesh, tiles, bx, bz, bHint, this.heightScratch, [hx, hz]);
+              const yb = this.heightScratch.y + bLift;
+              pitchY = ((yf - yb) / 0.24) * hl;
             }
           }
           emitter.emitVehicle(car.arch, px, wy, pz, hx, pitchY, hz, car.tint >= 0 ? car.tint : ts.tintHex, 1);
@@ -1616,8 +1658,9 @@ export class TransitManager {
       const hint = under ? railHintAt(px, pz, under) : layerHint;
       sampleWorldHeight(mesh, tiles, px, pz, hint, this.heightScratch, [tdx, tdz]);
       if (this.heightScratch.hidden) break;
+      const railOvLift = layerHint === 'rail' || under !== undefined ? Math.max(0, railHeadLiftAt(tiles, px, pz) - RAIL_HEAD_Y) : 0;
       this.trailPts[count * 3] = px;
-      this.trailPts[count * 3 + 1] = this.heightScratch.y + 0.022;
+      this.trailPts[count * 3 + 1] = this.heightScratch.y + railOvLift + 0.022;
       this.trailPts[count * 3 + 2] = pz;
       count++;
       if (clampedEnd) break;

@@ -18,6 +18,7 @@ import {
   isMultiTile,
   isMultiTile2x2,
   isMultiTileFrontCorner,
+  isRotatableBuildingTool,
   isSizableDecreeTool,
   isWaterPipeEra,
 } from '../sim/constants.ts';
@@ -91,6 +92,7 @@ export interface RenderInteractionState {
   photoModeClean?: boolean;
   photoDayTimeOverride?: number | null;
   corridorPlan?: CorridorDragPlan | null;
+  decreeRotation?: 0 | 1 | 2 | 3;
   /**
    * Rendered (relief-lifted/terraced) view-corner heights, so tile overlays (hover, previews, zone pads, grid) hug
    * the visible 3D surface instead of the unlifted tile elevation. Unset: overlays sit at the tile elevation.
@@ -1030,6 +1032,107 @@ function drawGhostMassing(
   ctx.restore();
 }
 
+/**
+ * Highlights the active front-facing edge (+v in `kit.ts` Frame: 0=+Z, 1=+X, 2=-Z, 3=-X) and draws an outward
+ * directional arrow on the ground footprint so players can see building orientation before clicking.
+ */
+function drawBuildingFacingIndicator(
+  ctx: CanvasRenderingContext2D,
+  cam: CameraState,
+  vw: number,
+  vh: number,
+  minX: number,
+  minY: number,
+  w: number,
+  h: number,
+  elevation: number,
+  rot: 0 | 1 | 2 | 3,
+  valid: boolean
+): void {
+  const z = cam.zoom;
+  const c = tileToScreenElevated(minX + (w - 1) / 2, minY + (h - 1) / 2, elevation, cam, vw, vh);
+  const cx = c.x;
+  const cy = c.y + (TILE_H * z) / 2;
+  const o = tileToScreenElevated(0, 0, 0, cam, vw, vh);
+  const ex = tileToScreenElevated(1, 0, 0, cam, vw, vh);
+  const ey = tileToScreenElevated(0, 1, 0, cam, vw, vh);
+  const ux = ((ex.x - o.x) * w) / 2;
+  const uy = ((ex.y - o.y) * w) / 2;
+  const vx = ((ey.x - o.x) * h) / 2;
+  const vy = ((ey.y - o.y) * h) / 2;
+  const pts: [number, number][] = [
+    [cx - ux - vx, cy - uy - vy],
+    [cx + ux - vx, cy + uy - vy],
+    [cx + ux + vx, cy + uy + vy],
+    [cx - ux + vx, cy - uy + vy],
+  ];
+
+  // Match kit.ts Frame basis: 0=+Z (pts[2]-pts[3]), 1=+X (pts[1]-pts[2]), 2=-Z (pts[0]-pts[1]), 3=-X (pts[3]-pts[0])
+  let a: [number, number];
+  let b: [number, number];
+  let outX: number;
+  let outY: number;
+  if (rot === 0) {
+    a = pts[2];
+    b = pts[3];
+    outX = vx;
+    outY = vy;
+  } else if (rot === 1) {
+    a = pts[1];
+    b = pts[2];
+    outX = ux;
+    outY = uy;
+  } else if (rot === 2) {
+    a = pts[0];
+    b = pts[1];
+    outX = -vx;
+    outY = -vy;
+  } else {
+    a = pts[3];
+    b = pts[0];
+    outX = -ux;
+    outY = -uy;
+  }
+
+  const len = Math.hypot(outX, outY) || 1;
+  const nx = outX / len;
+  const ny = outY / len;
+  const px = -ny;
+  const py = nx;
+
+  const mx = (a[0] + b[0]) * 0.5;
+  const my = (a[1] + b[1]) * 0.5;
+  const scale = clamp(z, 0.7, 1.45);
+  const stemStart = 2 * scale;
+  const tipDist = 11 * scale;
+  const wingBase = 5 * scale;
+  const wingHalf = 4.5 * scale;
+  const color = valid ? '#fde047' : '#f87171';
+
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = Math.max(2, 2.4 * scale);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(a[0], a[1]);
+  ctx.lineTo(b[0], b[1]);
+  ctx.stroke();
+
+  // Outward directional arrowhead from front edge midpoint
+  ctx.beginPath();
+  ctx.moveTo(mx + nx * tipDist, my + ny * tipDist);
+  ctx.lineTo(mx + nx * wingBase + px * wingHalf, my + ny * wingBase + py * wingHalf);
+  ctx.lineTo(mx + nx * stemStart, my + ny * stemStart);
+  ctx.lineTo(mx + nx * wingBase - px * wingHalf, my + ny * wingBase - py * wingHalf);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function renderWorld(
   ctx: CanvasRenderingContext2D,
   state: WorldState,
@@ -1069,6 +1172,34 @@ export function renderWorld(
       const sp = tileToScreenElevated(pt.x, pt.y, pt.elevation, cam, vw, vh);
       drawDiamond(ctx, sp.x, sp.y, TILE_W * zUg, TILE_H * zUg, 'rgba(34, 211, 238, 0.28)', '#38bdf8', 1.4);
     }
+    if (interaction.corridorPlan?.mode === 'curve' && interaction.corridorPlan.curve) {
+      const { start, control, end } = interaction.corridorPlan.curve;
+      const toPt = (c: Coord) => {
+        const el = state.tiles[c.y]?.[c.x]?.elevation ?? 0;
+        const sp = tileToScreenElevated(c.x, c.y, el, cam, vw, vh);
+        return { x: sp.x, y: sp.y + (TILE_H * zUg) * 0.5 };
+      };
+      const p0 = toPt(start);
+      const p1 = toPt(control);
+      const p2 = toPt(end);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
+      ctx.stroke();
+      ctx.restore();
+    }
     return;
   }
 
@@ -1092,7 +1223,8 @@ export function renderWorld(
   if (interaction.activeTool === 'civ_market' && effectivePreviewTiles.length >= 2) {
     samplePreviewSt = 'market';
   }
-  const fixedPreviewDims = getFixedMultiTileDims(samplePreviewSt);
+  const decRot = interaction.decreeRotation ?? state.activeDecreeRotation;
+  const fixedPreviewDims = getFixedMultiTileDims(samplePreviewSt, decRot);
   const expandDims =
     effectivePreviewTiles.length === 1 && samplePreviewSt !== 'none'
       ? fixedPreviewDims ?? (isMultiTile2x2(samplePreviewSt) ? { w: 2, h: 2 } : null)
@@ -1280,7 +1412,10 @@ export function renderWorld(
 
       // Interactive Brush / Blueprint Preview Highlight + Service Coverage Highlights
       // size check first: the key string would otherwise be built for every visible tile every frame
-      if (!pmClean && effectivePreviewSet.size > 0 && effectivePreviewSet.has(`${x},${y}`)) {
+      const suppress2DCurveDiamonds =
+        interaction.corridorPlan?.mode === 'curve' &&
+        Boolean(interaction.overlayCornerProvider);
+      if (!pmClean && !suppress2DCurveDiamonds && effectivePreviewSet.size > 0 && effectivePreviewSet.has(`${x},${y}`)) {
         const isWrath = TOOL_DEFS[interaction.activeTool].category === 'wrath';
         const color = isWrath
           ? 'rgba(239, 68, 68, 0.55)'
@@ -1482,6 +1617,9 @@ export function renderWorld(
           const blockH = (10 + 4 * Math.min(mwRaw, mhRaw)) * z;
           drawGhostMassing(ctx, cam, vw, vh, minX, minY, mwRaw, mhRaw, baseElev, blockH, isValidGhost);
         }
+        if (isRotatableBuildingTool(interaction.activeTool)) {
+          drawBuildingFacingIndicator(ctx, cam, vw, vh, minX, minY, mwRaw, mhRaw, baseElev, decRot, isValidGhost);
+        }
         if (!isValidGhost) {
           const midP = tileToScreenElevated(minX + (mwRaw - 1) * 0.5, minY + (mhRaw - 1) * 0.5, baseElev, cam, vw, vh);
           drawInvalidWarningBadge(midP.x, midP.y + tileH * 0.5 - 10 * z);
@@ -1551,6 +1689,9 @@ export function renderWorld(
         }
 
         if (!FLAT_GHOST_STRUCTURES.has(st)) drawGhostMassing(ctx, cam, vw, vh, pt.x, pt.y, 1, 1, pt.elevation, 12 * z, isValidGhost);
+        if (isRotatableBuildingTool(interaction.activeTool)) {
+          drawBuildingFacingIndicator(ctx, cam, vw, vh, pt.x, pt.y, 1, 1, pt.elevation, decRot, isValidGhost);
+        }
       }
       if (!isValidGhost && interaction.hoverTile) {
         const ht = state.tiles[interaction.hoverTile.y]?.[interaction.hoverTile.x];
@@ -2172,14 +2313,18 @@ export function renderWorld(
       const selCount = interaction.selectedUnitIds?.size ?? 0;
       const toolShort = TOOL_DEFS[interaction.activeTool].shortLabel;
       const previewLabelText = previewDetails?.label ?? interaction.previewLabel;
+      const rotSuffix =
+        isRotatableBuildingTool(interaction.activeTool) && previewDetails !== null
+          ? ` · ${decRot * 90}° (R)`
+          : '';
       const line1 =
         interaction.activeTool === 'command_units'
           ? selCount > 0
             ? `${selCount} squad unit(s) · Right-click target`
             : 'Drag box to select regiments'
           : previewLabelText
-            ? `${toolShort} · ${previewLabelText}`
-            : toolShort;
+            ? `${toolShort} · ${previewLabelText}${rotSuffix}`
+            : `${toolShort}${rotSuffix}`;
 
       const statParts: string[] = [];
       if (previewDetails && interaction.activeTool !== 'command_units') {

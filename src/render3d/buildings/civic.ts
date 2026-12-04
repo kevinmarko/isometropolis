@@ -1032,7 +1032,7 @@ function buildPoliceStation(lot: Lot): void {
 function buildTransitPortal(lot: Lot): void {
   const nb = portalNeighbourSides(lot.tiles, lot.tx, lot.ty);
   const railIdx = pickPortalRailDir(nb.rail, nb.subway);
-  const { f, hu, hv, railSides } = railIdx >= 0
+  const { f, hu, hv, railSides } = !lot.userRotated && railIdx >= 0
     ? orientedFrame(lot, railIdx)
     : { f: lot.f, hu: lot.hu, hv: lot.hv, railSides: lot.railSides };
   const s = f.b.s, m = f.b.m;
@@ -1237,7 +1237,7 @@ function buildTrainStation(lot: Lot): void {
   const { railSides, lit, abandoned, damaged } = lot;
   const railFront = railSides[0]; // showcase (57,47) has el_rail South at (57,48) -> +v
   const railAlt = railFront ? 0 : railSides.findIndex(Boolean);
-  const useSideFrame = !railFront && (railAlt === 1 || railAlt === 3);
+  const useSideFrame = !lot.userRotated && !railFront && (railAlt === 1 || railAlt === 3);
   const frameInfo = useSideFrame ? orientedFrame(lot, (lot.f.rot + railAlt) % 4) : { f: lot.f, hu: lot.hu, hv: lot.hv };
   const { f, hu, hv } = frameInfo;
   const s = f.b.s, m = f.b.m;
@@ -1250,7 +1250,7 @@ function buildTrainStation(lot: Lot): void {
   const brick = wc(P.bricks[0]);
   const stone = wc(P.limestone[2]);
   const hasRail = railFront || railAlt >= 0;
-  const railBack = !railFront && railAlt === 2;
+  const railBack = !lot.userRotated && !railFront && railAlt === 2;
   // AD9: the raised viaduct platform only where the adjacent line is an el-rail deck; beside surface track the
   // platform stands at railhead height on the ground (it used to float 0.58 above ground-level rails).
   const nbWorld = [
@@ -1357,9 +1357,10 @@ function buildTrainStation(lot: Lot): void {
 
 function buildWaterfrontPier(lot: Lot, isFerry: boolean): void {
   const waterIdx = lot.waterWorld.findIndex(Boolean);
-  const rot = waterIdx >= 0 ? waterIdx : lot.f.rot;
+  const rot = lot.userRotated ? lot.f.rot : (waterIdx >= 0 ? waterIdx : lot.f.rot);
+  const frontIsWater = lot.waterWorld[rot];
   if (!isFerry) {
-    const reach = marinaReach(lot);
+    const reach = lot.userRotated ? (frontIsWater ? marinaReach(lot, rot) : -1) : marinaReach(lot);
     if (reach >= 1) {
       buildMarina(lot, rot, reach);
       return;
@@ -1433,15 +1434,15 @@ function buildWaterfrontPier(lot: Lot, isFerry: boolean): void {
     f.box(m, cu, 0.08, cv + 0.13, 0.006, 0.055, 0.006, P.steel);
   }
 
-  // Timber pier: projects over water when waterIdx >= 0; bounded inside lot when waterIdx < 0 (synthetic land fixture)
+  // Timber pier: projects over water when frontIsWater; bounded inside lot when facing land
   const pierW = isFerry ? 0.23 : 0.18;
-  const pierStart = waterIdx >= 0 ? hv + 0.02 : 0.14;
-  const pierEnd = waterIdx >= 0 ? hv + 0.48 : hv - 0.04;
-  const pierY = waterIdx >= 0 ? -0.18 : 0.014;
+  const pierStart = frontIsWater ? hv + 0.02 : 0.14;
+  const pierEnd = frontIsWater ? hv + 0.48 : hv - 0.04;
+  const pierY = frontIsWater ? -0.18 : 0.014;
   const pierDeckTop = pierY + 0.025;
-  const botY = waterIdx >= 0 ? -ELEV_UNIT - 0.16 : 0;
+  const botY = frontIsWater ? -ELEV_UNIT - 0.16 : 0;
 
-  if (waterIdx >= 0) {
+  if (frontIsWater) {
     // Gangway descends cleanly outside seawall coping onto projecting pier
     waterfrontGangway(f, 0, hv - 0.03, hv + 0.2, 0.014, pierDeckTop, 0.13, wc(P.wood), P.steelDark);
   } else {
@@ -1453,7 +1454,7 @@ function buildWaterfrontPier(lot: Lot, isFerry: boolean): void {
     botY,
     step: 0.18,
     col: wc(P.timber),
-    crossBrace: waterIdx >= 0,
+    crossBrace: frontIsWater,
   });
   mooringBollard(f, -pierW + 0.03, pierEnd - 0.05, pierDeckTop, 0.9);
   mooringBollard(f, pierW - 0.03, pierEnd - 0.05, pierDeckTop, 0.9);

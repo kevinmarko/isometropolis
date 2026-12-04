@@ -460,6 +460,41 @@ export interface CameraState {
   rotation?: CameraRotation;
 }
 
+export interface CurveTileGeom {
+  /** Tile-local quadratic Bezier entry point [fx, fz] (world = [tx + fx, ty + fz]). */
+  inPt: [number, number];
+  /** Tile-local quadratic Bezier control point [fx, fz] via de Casteljau sub-division. */
+  ctrlPt: [number, number];
+  /** Tile-local quadratic Bezier exit point [fx, fz]. */
+  outPt: [number, number];
+  /** Unit entry tangent [dx, dz] at inPt (pointing forward along curve). */
+  tIn: [number, number];
+  /** Unit exit tangent [dx, dz] at outPt (pointing forward along curve). */
+  tOut: [number, number];
+  /** Unit tangent [tx, tz] at tile midpoint along curve direction. */
+  tangent: [number, number];
+  /** Signed curvature kappa at tile midpoint (0 for collinear/degenerate). */
+  curvature: number;
+  /** Parent Bezier start parameter in [0, 1]. */
+  t0: number;
+  /** Parent Bezier end parameter in [0, 1]. */
+  t1: number;
+  /** Cumulative arc length in tiles at inPt from corridor start (phase-locked dashes/sleepers). */
+  s0?: number;
+  /** Corridor tile index (0, 1, ...) for catenary/tree spacing. */
+  seq?: number;
+}
+
+/** Resolve the rail curve geometry on a tile (isolated `railCurveGeom` on shared road+rail tiles, or `curveGeom` on pure rail tiles). */
+export function getRailCurveGeom(t: Tile | undefined): CurveTileGeom | undefined {
+  if (!t) return undefined;
+  if (t.railCurveGeom) return t.railCurveGeom;
+  if (t.structure === 'rail_track' || t.structure === 'rail_bridge' || t.tunnelTube?.kind === 'rail') {
+    return t.curveGeom;
+  }
+  return undefined;
+}
+
 export interface Tile {
   x: number;
   y: number;
@@ -525,9 +560,13 @@ export interface Tile {
   blockaded?: boolean;
   multiTileOrigin?: Coord | null;
   multiTileSize?: { w: number; h: number } | null;
+  /** Player-chosen cardinal facing (0=+Z/South, 1=+X/East, 2=-Z/North, 3=-X/West). Undefined = auto frontRot. */
+  buildingRot?: 0 | 1 | 2 | 3;
   drawbridgeOpen?: boolean;
   roadDir?: CardinalDir8;
   diagEdges?: number;
+  curveGeom?: CurveTileGeom;
+  railCurveGeom?: CurveTileGeom;
   bridgeKind?: BridgeKind;
   bridgeGroupId?: number;
   elevatedDeck?: ElevatedDeckState;
@@ -1256,10 +1295,12 @@ export interface SimulatedOdFlow {
 }
 
 export interface CorridorDragPlan {
-  mode: 'ortho_l' | 'diagonal_45' | 'straight_lock' | 'block_ring' | 'highway_2wide';
+  mode: 'ortho_l' | 'diagonal_45' | 'straight_lock' | 'block_ring' | 'highway_2wide' | 'curve';
   coords: Coord[];
   diagEdgesByKey: Map<string, number>;
   dirByKey: Map<string, CardinalDir8>;
+  curve?: { start: Coord; control: Coord; end: Coord };
+  curveGeomByKey?: Map<string, CurveTileGeom>;
   bridgeSpans: Array<{ coords: Coord[]; waterDepth: 'shallow' | 'deep'; spanLen: number }>;
   tunnelBores: Array<{ entry: Coord; exit: Coord; interior: Coord[]; axis: 'NS' | 'EW' }>;
   slopeTiles: Coord[];

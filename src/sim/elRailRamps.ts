@@ -397,20 +397,15 @@ export function ensureElRailRamps(tiles: Tile[][]): Tile[] {
   return changed;
 }
 
-/** True when a change at (x, y) can alter the ramp plan: an el-rail tile within two tiles along a row or column. */
+/** True when a change at (x, y) can alter the ramp plan: an el-rail tile within Manhattan distance 3. */
 export function touchesElRail(tiles: Tile[][], x: number, y: number): boolean {
-  const el = (tx: number, ty: number): boolean => at(tiles, tx, ty)?.elevatedDeck?.kind === 'el_rail';
-  return (
-    el(x, y) ||
-    el(x + 1, y) ||
-    el(x - 1, y) ||
-    el(x, y + 1) ||
-    el(x, y - 1) ||
-    el(x + 2, y) ||
-    el(x - 2, y) ||
-    el(x, y + 2) ||
-    el(x, y - 2)
-  );
+  for (let dy = -3; dy <= 3; dy++) {
+    const rem = 3 - Math.abs(dy);
+    for (let dx = -rem; dx <= rem; dx++) {
+      if (at(tiles, x + dx, y + dy)?.elevatedDeck?.kind === 'el_rail') return true;
+    }
+  }
+  return false;
 }
 
 /** Ticks between unconditional recomputes (covers tile writes that skipped markTileDirty): 36 macro ticks is about 50 s at 1x. */

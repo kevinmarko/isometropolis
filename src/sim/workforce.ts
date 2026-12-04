@@ -1,10 +1,10 @@
 import {
   getDepartmentBudgetMult,
   getMultiTileSize,
-  getStructureZoneCategory,
   isMultiTile,
   isMultiTilePrimary,
 } from './constants.ts';
+import { isResidentialServiceTarget } from './serviceCapacity.ts';
 import {
   Civilization,
   DemographicsReport,
@@ -414,20 +414,23 @@ function computeCareAccessForTiles(
   if (targetTiles.length === 0) {
     return { hospitalAccessPct: 0, parkAccessPct: 0, transitAccessPct: 0 };
   }
-  const resTiles = targetTiles.filter((t) => getStructureZoneCategory(t.structure) === 'residential');
-  const sample = resTiles.length > 0 ? resTiles : targetTiles;
+  const resTiles = targetTiles.filter((t) => isResidentialServiceTarget(t));
+  const careSample = resTiles.length > 0 ? resTiles : targetTiles;
   let hospHit = 0;
-  let parkHit = 0;
-  let transitSum = 0;
-  for (let i = 0; i < sample.length; i++) {
-    const t = sample[i];
-    transitSum += clamp(t.transitCoverage ?? 0, 0, 100);
+  for (let i = 0; i < resTiles.length; i++) {
+    const t = resTiles[i];
     for (let h = 0; h < hospitals.length; h++) {
       if (withinCareFootprint(t.x, t.y, hospitals[h])) {
         hospHit++;
         break;
       }
     }
+  }
+  let parkHit = 0;
+  let transitSum = 0;
+  for (let i = 0; i < careSample.length; i++) {
+    const t = careSample[i];
+    transitSum += clamp(t.transitCoverage ?? 0, 0, 100);
     for (let p = 0; p < parks.length; p++) {
       if (withinCareFootprint(t.x, t.y, parks[p])) {
         parkHit++;
@@ -435,9 +438,9 @@ function computeCareAccessForTiles(
       }
     }
   }
-  const n = sample.length;
+  const n = careSample.length;
   return {
-    hospitalAccessPct: Math.round((hospHit / n) * 100),
+    hospitalAccessPct: resTiles.length > 0 ? Math.round((hospHit / resTiles.length) * 100) : 0,
     parkAccessPct: Math.round((parkHit / n) * 100),
     transitAccessPct: Math.round(transitSum / n),
   };

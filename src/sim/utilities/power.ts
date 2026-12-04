@@ -21,23 +21,24 @@ function eraIndex(era: number): 1 | 2 | 3 {
   return (e <= 1 ? 1 : e >= 3 ? 3 : 2) as 1 | 2 | 3;
 }
 
-// ---- Final tuned numbers (recorded in docs/features/utilities-overhaul.md section 7) ----
-const GAS_MW: Record<1 | 2 | 3, number> = { 1: 0, 2: 150, 3: 360 };
-const WIND_MW: Record<1 | 2 | 3, number> = { 1: 14, 2: 22, 3: 34 };
-const SOLAR_MW = 240;
-const NUCLEAR_MW = 1600;
+// ---- Final tuned numbers (rebalanced for 50k-scale cities) ----
+const GAS_MW: Record<1 | 2 | 3, number> = { 1: 0, 2: 360, 3: 1000 };
+const WIND_MW: Record<1 | 2 | 3, number> = { 1: 25, 2: 60, 3: 100 };
+const SOLAR_MW = 900;
+const NUCLEAR_MW = 3200;
 
 /** Wind: hills (elevation >= 2), Winter, Summer, and a small deterministic gust noise. */
 export const WIND_HILL_MULT = 1.35;
 export const WIND_WINTER_MULT = 1.2;
 export const WIND_SUMMER_MULT = 0.85;
 export const WIND_NOISE = 0.06;
-/** Solar: the night factor scales it to 0 at night; Winter has short, weak days. */
-export const SOLAR_WINTER_MULT = 0.6;
+/** Solar: integrated battery storage holds a 35% output floor at night; Winter has short, weak days. */
+export const SOLAR_NIGHT_STORAGE_FRAC = 0.35;
+export const SOLAR_WINTER_MULT = 0.65;
 /** Gold burned per gas plant per tick, by era (0 in Age I: it cannot be built). */
-export const GAS_FUEL_GOLD: Record<1 | 2 | 3, number> = { 1: 0, 2: 0.6, 3: 1 };
+export const GAS_FUEL_GOLD: Record<1 | 2 | 3, number> = { 1: 0, 2: 0.6, 3: 1.2 };
 /** Gold upkeep per nuclear plant per tick. */
-export const NUCLEAR_UPKEEP_GOLD = 2.5;
+export const NUCLEAR_UPKEEP_GOLD = 4.0;
 /** Meltdown: only with the `disasters` crisis on; per plant per tick. */
 export const MELTDOWN_HP_FRAC = 0.4;
 export const MELTDOWN_BUDGET_MULT = 0.7;
@@ -72,10 +73,10 @@ export function windSeasonFactor(ctx: WorldContext, t: Tile): number {
   return m;
 }
 
-/** Solar output factor: 0 at night, full by day, weak in Winter. */
+/** Solar output factor: integrated battery storage provides SOLAR_NIGHT_STORAGE_FRAC at night, weak in Winter. */
 export function solarFactor(ctx: WorldContext): number {
   const day = 1 - getNightModifiers(ctx.dayTime).nightFactor;
-  return day * (ctx.season === 'Winter' ? SOLAR_WINTER_MULT : 1);
+  return (SOLAR_NIGHT_STORAGE_FRAC + (1 - SOLAR_NIGHT_STORAGE_FRAC) * day) * (ctx.season === 'Winter' ? SOLAR_WINTER_MULT : 1);
 }
 
 /** Gold per tick one gas plant burns for this civ's era. */
@@ -155,6 +156,7 @@ export function triggerMeltdown(ctx: WorldContext, t: Tile): void {
       c.structure = 'ruins';
       c.multiTileOrigin = null;
       c.multiTileSize = null;
+      c.buildingRot = undefined;
       c.hp = STRUCTURE_DEFS.ruins.maxHp;
       c.maxHp = STRUCTURE_DEFS.ruins.maxHp;
       c.buildProgress = 100;
@@ -196,20 +198,22 @@ export function tickPowerSources(ctx: WorldContext, civ: Civilization, sources: 
   const gasFuel = gasFuelGold(civ);
   let paid = 0;
   let melt: Tile | null = null;
+  // Bill gas fuel before nuclear upkeep so Pass-1 gasPlantsFueled() and post-bill ledger/Pass-2 agree deterministically.
   for (let i = 0; i < sources.length; i++) {
     const t = sources[i];
-    if (t.buildProgress < 80) continue;
-    if (t.structure === 'gas_plant') {
-      if (paid < fueledCap && civ.gold >= gasFuel) {
-        civ.gold -= gasFuel;
-        paid++;
-      }
-    } else if (t.structure === 'nuclear_plant') {
-      civ.gold = Math.max(0, civ.gold - NUCLEAR_UPKEEP_GOLD);
-      if (disastersOn && melt === null) {
-        const p = meltdownChance(civ, t);
-        if (p > 0 && hashRoll(tick, 104729 + t.y * 4096 + t.x) < p) melt = t;
-      }
+    if (t.buildProgress < 80 || t.structure !== 'gas_plant') continue;
+    if (paid < fueledCap && civ.gold >= gasFuel - 1e-9) {
+      civ.gold = Math.max(0, civ.gold - gasFuel);
+      paid++;
+    }
+  }
+  for (let i = 0; i < sources.length; i++) {
+    const t = sources[i];
+    if (t.buildProgress < 80 || t.structure !== 'nuclear_plant') continue;
+    civ.gold = Math.max(0, civ.gold - NUCLEAR_UPKEEP_GOLD);
+    if (disastersOn && melt === null) {
+      const p = meltdownChance(civ, t);
+      if (p > 0 && hashRoll(tick, 104729 + t.y * 4096 + t.x) < p) melt = t;
     }
   }
   civ.powerBilledTick = tick;
@@ -254,9 +258,12 @@ export function pickAiPowerSource(
   const budgetOk = getDepartmentBudgetMult(civ, 'utilities') >= 0.85;
   if (building === 0) {
     const order: StructureType[] = [];
-    if (era >= 3 && gold >= 500 && budgetOk && n('nuclear_plant') < 2) order.push('nuclear_plant');
-    if (era >= 3 && gold >= 140 && n('solar_farm') < 3) order.push('solar_farm');
-    const wind = era >= 2 && n('wind_turbine') < 4;
+    const maxNuclear = Math.max(2, Math.ceil(civ.population / 20000));
+    const maxSolar = Math.max(3, Math.ceil(civ.population / 10000));
+    const maxWind = Math.max(4, Math.ceil(civ.population / 6000));
+    if (era >= 3 && gold >= 500 && budgetOk && n('nuclear_plant') < maxNuclear) order.push('nuclear_plant');
+    if (era >= 3 && gold >= 140 && n('solar_farm') < maxSolar) order.push('solar_farm');
+    const wind = era >= 2 && n('wind_turbine') < maxWind;
     const gas = era >= 2 && gold >= 200 && !dirty;
     if (dirty || gold < 120) {
       if (wind) order.push('wind_turbine');

@@ -13,7 +13,8 @@
  *                its own tile on a short ramp instead. It is never drawn at grade.
  * Everything here reads at most OVERPASS_INFLUENCE_RADIUS tiles out from the overpass tile.
  */
-import { CardinalDir8, Tile } from '../../types.ts';
+import { CardinalDir8, Tile, getRailCurveGeom } from '../../types.ts';
+import { getEffectiveRoadStyle } from '../../sim/constants.ts';
 import { computeRoadTileTopology, OVERPASS_LIFT, OVERPASS_RAMP } from './splines.ts';
 
 export { OVERPASS_LIFT, OVERPASS_RAMP };
@@ -505,3 +506,228 @@ export function overpassDeckPoints(tiles: Tile[][], tx: number, ty: number): Arr
  * for the gap check (2), and the tiles that decide whether an overpass there points back at us (3).
  */
 export const OVERPASS_INFLUENCE_RADIUS = 3;
+
+/** Length of the climb inside a rail-over-road overpass tile whose side has no approach tile (path units). */
+export const RAIL_OVERPASS_END_RAMP = 0.24;
+
+/** True when `t` is a non-highway ground road tile carrying a grade-separated rail overpass. */
+export function isRailOverRoadOverpassTile(t: Tile | undefined): boolean {
+  if (!t || t.structure !== 'road' || !t.hasOverpass || !t.hasRailCrossing || t.isTunnel || t.tunnelTube) {
+    return false;
+  }
+  const style = getEffectiveRoadStyle(t);
+  return style !== 'highway' && style !== 'highway_elevated';
+}
+
+/** Zero-allocation check: true when (tx, ty) or any of its 8 neighbours is a non-highway rail-over-road overpass. */
+export function hasNearbyRailOverpass(tiles: Tile[][], tx: number, ty: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) {
+    const row = tiles[ty + dy];
+    if (!row) continue;
+    for (let dx = -1; dx <= 1; dx++) {
+      if (isRailOverRoadOverpassTile(row[tx + dx])) return true;
+    }
+  }
+  return false;
+}
+
+function isRailNeighborForOverpass(nt: Tile | undefined): boolean {
+  if (!nt) return false;
+  if ((nt.isTunnel || nt.tunnelTube) && !nt.tunnelTube?.isPortal) return nt.tunnelTube?.kind === 'rail';
+  return (
+    nt.structure === 'rail_track' ||
+    nt.structure === 'rail_bridge' ||
+    nt.structure === 'train_station' ||
+    nt.structure === 'grand_central' ||
+    nt.structure === 'freight_depot' ||
+    nt.structure === 'cargo_seaport' ||
+    nt.structure === 'transit_portal' ||
+    Boolean(nt.hasRailCrossing) ||
+    Boolean(nt.tunnelTube?.isPortal && nt.tunnelTube.kind === 'rail') ||
+    nt.elevatedDeck?.kind === 'el_rail'
+  );
+}
+
+function railThroughArms(tiles: Tile[][], tx: number, ty: number): [Arm, Arm] {
+  const self = tiles[ty]?.[tx];
+  const topo = computeRoadTileTopology(tiles, tx, ty);
+  const railMask = topo.railMask;
+  const orthoArms: Arm[] = [];
+  for (const a of ORTHO) {
+    if ((railMask & orthoBit(a)) !== 0) orthoArms.push(a);
+  }
+  if (orthoArms.length >= 2) {
+    if ((railMask & 10) === 10 && (railMask & 5) !== 5) return [ORTHO[3], ORTHO[1]];
+    if ((railMask & 5) === 5 && (railMask & 10) !== 10) return [ORTHO[0], ORTHO[2]];
+    if ((railMask & 10) === 10) return [ORTHO[3], ORTHO[1]];
+    if ((railMask & 5) === 5) return [ORTHO[0], ORTHO[2]];
+    return [orthoArms[0], orthoArms[1]];
+  }
+  const diagArms: Arm[] = [];
+  if (self) {
+    for (const d of DIAG) {
+      const nt = tiles[ty + d.dy]?.[tx + d.dx];
+      if (!isRailNeighborForOverpass(nt)) continue;
+      if (((self.diagEdges ?? 0) & d.bit) !== 0 || ((nt?.diagEdges ?? 0) & d.opp) !== 0) {
+        diagArms.push({ dx: d.dx, dy: d.dy });
+      }
+    }
+  }
+  if (orthoArms.length === 1) {
+    if (diagArms.length >= 1) return [orthoArms[0], diagArms[0]];
+    return [orthoArms[0], oppositeArm(orthoArms[0])];
+  }
+  if (diagArms.length >= 2) {
+    for (let i = 0; i < diagArms.length; i++) {
+      for (let j = i + 1; j < diagArms.length; j++) {
+        if (diagArms[i].dx === -diagArms[j].dx && diagArms[i].dy === -diagArms[j].dy) {
+          return [diagArms[i], diagArms[j]];
+        }
+      }
+    }
+    return [diagArms[0], diagArms[1]];
+  }
+  if (diagArms.length === 1) {
+    return [diagArms[0], oppositeArm(diagArms[0])];
+  }
+
+  // Isolated crossing fixture fallback: run perpendicular to road axis
+  const roadNS = (topo.orthoMask & 5) !== 0 && (topo.orthoMask & 10) === 0;
+  return roadNS ? [ORTHO[3], ORTHO[1]] : [ORTHO[0], ORTHO[2]];
+}
+
+function railApproachArms(tiles: Tile[][], x: number, y: number): [Arm, Arm] | null {
+  const t = tiles[y]?.[x];
+  if (!t || t.structure !== 'rail_track' || t.isTunnel || t.tunnelTube || t.elevatedDeck || t.hasOverpass) {
+    return null;
+  }
+  const topo = computeRoadTileTopology(tiles, x, y);
+  const arms: Arm[] = [];
+  for (const a of ORTHO) {
+    if ((topo.railMask & orthoBit(a)) !== 0) arms.push(a);
+  }
+  for (const d of DIAG) {
+    const nt = tiles[y + d.dy]?.[x + d.dx];
+    if (!isRailNeighborForOverpass(nt)) continue;
+    if (((t.diagEdges ?? 0) & d.bit) !== 0 || ((nt?.diagEdges ?? 0) & d.opp) !== 0) {
+      arms.push({ dx: d.dx, dy: d.dy });
+    }
+  }
+  if (arms.length === 2) return [arms[0], arms[1]];
+  if (arms.length === 1) return [arms[0], oppositeArm(arms[0])];
+  return null;
+}
+
+function classifyRailSide(tiles: Tile[][], tx: number, ty: number, arm: Arm): SideKind {
+  const nx = tx + arm.dx;
+  const ny = ty + arm.dy;
+  const nt = tiles[ny]?.[nx];
+  const opp = oppositeArm(arm);
+  if (isRailOverRoadOverpassTile(nt)) {
+    const [na, nb] = railThroughArms(tiles, nx, ny);
+    if (sameArm(na, opp) || sameArm(nb, opp)) return 'span';
+  }
+  const ap = railApproachArms(tiles, nx, ny);
+  if (ap && (sameArm(ap[0], opp) || sameArm(ap[1], opp))) return 'approach';
+  return 'end';
+}
+
+/** Path and side classification for a non-highway rail-over-road overpass tile, or null if not one. */
+export function railOverpassSpanAt(tiles: Tile[][], tx: number, ty: number): OverpassSpan | null {
+  const t = tiles[ty]?.[tx];
+  if (!isRailOverRoadOverpassTile(t)) return null;
+  const rcg = getRailCurveGeom(t);
+  let [armA, armB] = railThroughArms(tiles, tx, ty);
+  let path: Array<[number, number]>;
+  let cum: number[];
+  if (rcg) {
+    const p0x = tx + rcg.inPt[0];
+    const p0z = ty + rcg.inPt[1];
+    const p1x = tx + rcg.ctrlPt[0];
+    const p1z = ty + rcg.ctrlPt[1];
+    const p2x = tx + rcg.outPt[0];
+    const p2z = ty + rcg.outPt[1];
+    const segs = 8;
+    path = [];
+    cum = [0];
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const mu = 1 - u;
+      const px = mu * mu * p0x + 2 * mu * u * p1x + u * u * p2x;
+      const pz = mu * mu * p0z + 2 * mu * u * p1z + u * u * p2z;
+      path.push([px, pz]);
+      if (i > 0) {
+        const prev = path[i - 1];
+        cum.push(cum[i - 1] + Math.hypot(px - prev[0], pz - prev[1]));
+      }
+    }
+    const dotInA = armA.dx * -rcg.tIn[0] + armA.dy * -rcg.tIn[1];
+    const dotInB = armB.dx * -rcg.tIn[0] + armB.dy * -rcg.tIn[1];
+    if (dotInB > dotInA) {
+      const tmp = armA;
+      armA = armB;
+      armB = tmp;
+    }
+  } else {
+    ({ path, cum } = buildPath(tx, ty, armA, armB));
+  }
+  return {
+    tx,
+    ty,
+    armA,
+    armB,
+    path,
+    cum,
+    sideA: classifyRailSide(tiles, tx, ty, armA),
+    sideB: classifyRailSide(tiles, tx, ty, armB),
+    crossMask: computeRoadTileTopology(tiles, tx, ty).orthoMask,
+  };
+}
+
+/** Lift of the rail overpass deck at world (x, z) inside its own crossing tile. */
+export function railSpanLift(span: OverpassSpan, x: number, z: number): number {
+  const total = span.cum[span.cum.length - 1];
+  const s = projectOnPath(span.path, span.cum, x, z);
+  let f = 1;
+  if (span.sideA === 'end') f = Math.min(f, smoothstep01(s / RAIL_OVERPASS_END_RAMP));
+  if (span.sideB === 'end') f = Math.min(f, smoothstep01((total - s) / RAIL_OVERPASS_END_RAMP));
+  return OVERPASS_LIFT * f;
+}
+
+/**
+ * Height of a non-highway rail-over-road overpass above surface road/rail elevation at world (x, z).
+ * Lifts both the crossing tile itself and adjacent plain ground `rail_track` approach ramps smoothly.
+ */
+export function railOverpassLift(tiles: Tile[][], x: number, z: number): number {
+  const tx = Math.floor(x);
+  const ty = Math.floor(z);
+  const t = tiles[ty]?.[tx];
+  if (!t) return 0;
+  if (isRailOverRoadOverpassTile(t)) {
+    const span = railOverpassSpanAt(tiles, tx, ty);
+    return span ? railSpanLift(span, x, z) : 0;
+  }
+  if (t.structure !== 'rail_track' || t.isTunnel || t.tunnelTube || t.elevatedDeck || t.hasOverpass) {
+    return 0;
+  }
+  if (!hasNearbyRailOverpass(tiles, tx, ty)) return 0;
+  const arms = railApproachArms(tiles, tx, ty);
+  if (!arms) return 0;
+  let lift = 0;
+  let carried = 0;
+  for (const arm of arms) {
+    const nx = tx + arm.dx;
+    const ny = ty + arm.dy;
+    const nSpan = railOverpassSpanAt(tiles, nx, ny);
+    if (!nSpan) continue;
+    const opp = oppositeArm(arm);
+    if (!sameArm(nSpan.armA, opp) && !sameArm(nSpan.armB, opp)) continue;
+    carried++;
+    const { path, cum } = approachPath(tx, ty, arms, arm);
+    const total = cum[cum.length - 1];
+    const s = projectOnPath(path, cum, x, z);
+    const ramp = Math.min(OVERPASS_RAMP, total);
+    lift = Math.max(lift, OVERPASS_LIFT * (1 - smoothstep01(s / ramp)));
+  }
+  return carried === 2 ? OVERPASS_LIFT : lift;
+}

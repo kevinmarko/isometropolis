@@ -3,16 +3,17 @@
  * Pedestrian Street, Canal, and Road Overlays (crossings, stops, subway stairs,
  * potholes, streetlamps & night light pools).
  */
-import { CardinalDir8, RoadStyle, Tile } from '../../types.ts';
+import { CardinalDir8, RoadStyle, Tile, getRailCurveGeom } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { getEffectiveRoadStyle } from '../../sim/constants.ts';
 import { crosswalkSitesAtTile } from '../../sim/pedestrianNet.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
-import { RAIL_GAUGE_HALF, RAIL_TRACK_OFFSET, nearOnly } from './railGeom.ts';
+import { RAIL_GAUGE_HALF, RAIL_HEAD_CROSSING_Y, RAIL_TRACK_OFFSET, nearOnly } from './railGeom.ts';
 import { ROAD_LIFT, WATER_Y, hash01, tileBaseY, tileCornerHeights } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from '../geoKit.ts';
 import { emitBroadleafTree } from '../vegetation3d.ts';
-import { hasNearbyOverpass, overpassLift, overpassSpanAt } from './overpassGeometry.ts';
+import { hasNearbyOverpass, isRailOverRoadOverpassTile, overpassLift, overpassSpanAt } from './overpassGeometry.ts';
+import { emitRailOverpassSpan } from './overpassDeck.ts';
 import {
   buildRoadSpline,
   computeRoadTileTopology,
@@ -108,7 +109,10 @@ export function emitSlopedCurb(
   hBot: number,
   thick: number,
   sideCol: RGB,
-  topCol: RGB = shade(sideCol, 1.08)
+  topCol: RGB = shade(sideCol, 1.08),
+  startTan?: [number, number],
+  endTan?: [number, number],
+  skipEndCaps = false
 ): void {
   if (pts.length < 2) return;
   const hw = thick * 0.5;
@@ -122,6 +126,13 @@ export function emitSlopedCurb(
     const pNext = pts[Math.min(pts.length - 1, i + 1)];
     let dx = pNext[0] - pPrev[0];
     let dz = pNext[2] - pPrev[2];
+    if (i === 0 && startTan) {
+      dx = startTan[0];
+      dz = startTan[1];
+    } else if (i === pts.length - 1 && endTan) {
+      dx = endTan[0];
+      dz = endTan[1];
+    }
     const l = Math.hypot(dx, dz) || 1;
     dx /= l;
     dz /= l;
@@ -143,10 +154,12 @@ export function emitSlopedCurb(
     // Inner (-nx) face
     g.quad(innerLo[i + 1], innerLo[i], innerHi[i], innerHi[i + 1], darkSide);
   }
-  // End caps
-  g.quad(outerLo[0], outerHi[0], innerHi[0], innerLo[0], darkSide);
-  const last = pts.length - 1;
-  g.quad(innerLo[last], innerHi[last], outerHi[last], outerLo[last], darkSide);
+  if (!skipEndCaps) {
+    // End caps
+    g.quad(outerLo[0], outerHi[0], innerHi[0], innerLo[0], darkSide);
+    const last = pts.length - 1;
+    g.quad(innerLo[last], innerHi[last], outerHi[last], outerLo[last], darkSide);
+  }
 }
 
 /** Emits a disc / octagon in XZ at (cx, y(px, pz), cz) so discs conform cleanly to terrain slopes. */
@@ -434,7 +447,9 @@ function emitConformingRibbon(
   lift = 0,
   offset = 0,
   e = 0,
-  collapseColinear = true
+  collapseColinear = true,
+  startTan?: [number, number],
+  endTan?: [number, number]
 ): void {
   if (pts.length < 2) return;
   const clean: P2[] = [[pts[0][0], pts[0][2]]];
@@ -476,6 +491,13 @@ function emitConformingRibbon(
     const pNext = clean[Math.min(clean.length - 1, i + 1)];
     let dx = pNext[0] - pPrev[0];
     let dz = pNext[1] - pPrev[1];
+    if (i === 0 && startTan) {
+      dx = startTan[0];
+      dz = startTan[1];
+    } else if (i === clean.length - 1 && endTan) {
+      dx = endTan[0];
+      dz = endTan[1];
+    }
     const l = Math.hypot(dx, dz) || 1;
     dx /= l;
     dz /= l;
@@ -500,10 +522,12 @@ export function emitConformingTrackRibbon(
   width: number,
   col: RGB,
   lift: number,
-  offset = 0
+  offset = 0,
+  startTan?: [number, number],
+  endTan?: [number, number]
 ): void {
   const hi = makeTileHeightInfo(mesh, tiles, tx, ty);
-  emitConformingRibbon(g, hi, pts, width, col, lift, offset, 0, false);
+  emitConformingRibbon(g, hi, pts, width, col, lift, offset, 0, false, startTan, endTan);
 }
 
 function emitConformingDashedRibbon(
@@ -515,11 +539,12 @@ function emitConformingDashedRibbon(
   lift: number,
   offset = 0,
   dashLen = 0.14,
-  gapLen = 0.12
+  gapLen = 0.12,
+  initialPhase = 0
 ): void {
   if (pts.length < 2) return;
   const cycle = dashLen + gapLen;
-  let distAcc = 0;
+  let distAcc = initialPhase >= 0 ? initialPhase % cycle : 0;
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i];
     const b = pts[i + 1];
@@ -925,6 +950,90 @@ function emitBusText(g: GeoBatch, cx: number, cz: number, dx: number, dz: number
   }
 }
 
+function emitCurvedSidewalkAndCurbs(
+  ctx: ChunkBuildContext,
+  hi: TileHeightInfo,
+  pts: ReadonlyArray<V3>,
+  kRoad: number,
+  kCurb: number,
+  h: number,
+  col: RGB,
+  startTan?: [number, number],
+  endTan?: [number, number]
+): void {
+  if (pts.length < 2) return;
+  const gGround = ctx.batches.ground;
+  const gSolid = ctx.batches.solid;
+  const curbC = shade(col, 0.84);
+  const bot = -0.02;
+  const n = pts.length;
+  const tangents: P2[] = new Array(n);
+  const normals: P2[] = new Array(n);
+  const kappas: number[] = new Array(n).fill(0);
+
+  for (let i = 0; i < n; i++) {
+    const pPrev = pts[Math.max(0, i - 1)];
+    const pNext = pts[Math.min(n - 1, i + 1)];
+    let dx = pNext[0] - pPrev[0];
+    let dz = pNext[2] - pPrev[2];
+    if (i === 0 && startTan) {
+      dx = startTan[0];
+      dz = startTan[1];
+    } else if (i === n - 1 && endTan) {
+      dx = endTan[0];
+      dz = endTan[1];
+    }
+    const l = Math.hypot(dx, dz) || 1;
+    dx /= l;
+    dz /= l;
+    tangents[i] = [dx, dz];
+    normals[i] = [-dz, dx];
+  }
+  for (let i = 1; i < n - 1; i++) {
+    const ds =
+      Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][2] - pts[i - 1][2]) +
+      Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][2] - pts[i][2]);
+    if (ds > 1e-4) {
+      const t0 = tangents[i - 1];
+      const t1 = tangents[i + 1];
+      const cross = t0[0] * t1[1] - t0[1] * t1[0];
+      kappas[i] = cross / ds;
+    }
+  }
+
+  for (const s of [-1, 1] as const) {
+    const innerPts: P2[] = [];
+    const outerPts: P2[] = [];
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      const [nx, nz] = normals[i];
+      // Guard against tight U-turn self-intersection: 1 - d * kappa >= 0.14
+      const sk = s * kappas[i];
+      const maxD = sk > 0.2 ? 0.86 / sk : 10;
+      const dIn = Math.min(kRoad, maxD);
+      const dOut = Math.max(dIn, Math.min(kCurb, maxD));
+      innerPts.push([p[0] + nx * s * dIn, p[2] + nz * s * dIn]);
+      outerPts.push([p[0] + nx * s * dOut, p[2] + nz * s * dOut]);
+    }
+    for (let i = 0; i < n - 1; i++) {
+      const i0 = innerPts[i];
+      const i1 = innerPts[i + 1];
+      const o0 = outerPts[i];
+      const o1 = outerPts[i + 1];
+      const w0 = Math.hypot(o0[0] - i0[0], o0[1] - i0[1]);
+      const w1 = Math.hypot(o1[0] - i1[0], o1[1] - i1[1]);
+      if (w0 > 0.005 || w1 > 0.005) {
+        emitConformingPoly(gGround, hi, [i0, o0, o1, i1], h, col);
+      }
+      if (h > 0.002) {
+        const [nx, nz] = normals[i];
+        emitCurbRiserSeg(gSolid, hi, i0[0], i0[1], i1[0], i1[1], -s * nx, -s * nz, h, bot, curbC);
+        emitCurbRiserSeg(gSolid, hi, o0[0], o0[1], o1[0], o1[1], s * nx, s * nz, h, bot, curbC);
+      }
+    }
+  }
+}
+
 /**
  * Emits terrain-conforming sidewalk/verge aprons:
  *  - 90° orthogonal bends: homothetic curved inner & outer corner aprons flush with the curved road
@@ -942,7 +1051,11 @@ function emitSidewalkApron(
   kCurb: number,
   sidewalkH: number,
   col: RGB,
-  isGrassVerge = false
+  isGrassVerge = false,
+  curveCenterline?: V3[],
+  startTan?: [number, number],
+  endTan?: [number, number],
+  armCount = 2
 ): void {
   const gGround = ctx.batches.ground;
   const gSolid = ctx.batches.solid;
@@ -953,6 +1066,12 @@ function emitSidewalkApron(
   const h = isGrassVerge ? 0.002 : sidewalkH;
   const curbC = shade(col, 0.84);
   const bot = -0.02;
+
+  if (curveCenterline && curveCenterline.length >= 2) {
+    void armCount;
+    emitCurvedSidewalkAndCurbs(ctx, hi, curveCenterline, kRoad, kCurb, h, col, startTan, endTan);
+    return;
+  }
 
   // Case 1: 90° orthogonal bend — curved inner + outer sidewalk aprons with zero bare corner wedges
   const isOrthoBend =
@@ -1186,28 +1305,62 @@ function emitRoadOverlays(
     const solid = ctx.batches.solid;
     const metal = ctx.batches.metal;
     const emis = ctx.batches.emissive;
-    const roadNS = (orthoMask & 5) !== 0 && (orthoMask & 10) === 0;
-    const rx = roadNS ? 1 : 0;
-    const rz = roadNS ? 0 : 1;
-    const rotY = roadNS ? 0 : Math.PI * 0.5;
-    // Timber plank apron across the road
-    // AD9: double track across the road (rails flush with a timber plank apron)
-    solid.box(tx + 0.5, yCenter + 0.002, ty + 0.5, roadNS ? kRoad * 2 : 0.54, 0.012, roadNS ? 0.54 : kRoad * 2, C.timberCrossing);
-    for (const tOff of [-RAIL_TRACK_OFFSET, RAIL_TRACK_OFFSET]) {
-      for (const g of [-RAIL_GAUGE_HALF, RAIL_GAUGE_HALF]) {
-        const rOff = tOff + g;
-        metal.box(tx + 0.5 + rz * rOff, yCenter + 0.012, ty + 0.5 + rx * rOff, roadNS ? 1.0 : 0.02, 0.016, roadNS ? 0.02 : 1.0, C.railSteel);
+    const rcg = getRailCurveGeom(t);
+    if (rcg) {
+      const pts: V3[] = [];
+      const segs = 6;
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs;
+        const mu = 1 - u;
+        const wx = tx + mu * mu * rcg.inPt[0] + 2 * mu * u * rcg.ctrlPt[0] + u * u * rcg.outPt[0];
+        const wz = ty + mu * mu * rcg.inPt[1] + 2 * mu * u * rcg.ctrlPt[1] + u * u * rcg.outPt[1];
+        pts.push([wx, yAt(wx, wz), wz]);
       }
-    }
-    // Crossbuck signal posts on opposite corners
-    for (const s of [-1, 1]) {
-      const px = tx + 0.5 + (roadNS ? 0.36 : 0.22) * s;
-      const pz = ty + 0.5 + (roadNS ? 0.22 : 0.36) * s;
-      const py = yAt(px, pz) + sidewalkH;
-      metal.cylinder(px, py, pz, 0.014, 0.22, C.catenaryMetal, 6);
-      solid.box(px, py + 0.19, pz, 0.09, 0.018, 0.016, C.white, { rotY: rotY + 0.65 });
-      solid.box(px, py + 0.19, pz, 0.09, 0.018, 0.016, C.white, { rotY: rotY - 0.65 });
-      emis.box(px + rx * 0.02, py + 0.145, pz + rz * 0.02, 0.024, 0.024, 0.024, C.redBeacon, { e: 1.0 });
+      solid.ribbon(pts, 0.54, C.timberCrossing, 0.014);
+      for (const tOff of [-RAIL_TRACK_OFFSET, RAIL_TRACK_OFFSET]) {
+        for (const g of [-RAIL_GAUGE_HALF, RAIL_GAUGE_HALF]) {
+          metal.ribbon(pts, 0.018, C.railSteel, RAIL_HEAD_CROSSING_Y, tOff + g);
+        }
+      }
+      const midP = pts[3];
+      const tdx = rcg.tangent[0];
+      const tdz = rcg.tangent[1];
+      const nX = -tdz;
+      const nZ = tdx;
+      const crossRot = Math.atan2(tdz, tdx);
+      for (const s of [-1, 1]) {
+        const px = Math.max(tx + 0.10, Math.min(tx + 0.90, midP[0] + nX * 0.36 * s));
+        const pz = Math.max(ty + 0.10, Math.min(ty + 0.90, midP[2] + nZ * 0.36 * s));
+        const py = yAt(px, pz) + sidewalkH;
+        metal.cylinder(px, py, pz, 0.014, 0.22, C.catenaryMetal, 6);
+        solid.box(px, py + 0.19, pz, 0.09, 0.018, 0.016, C.white, { rotY: crossRot + 0.65 });
+        solid.box(px, py + 0.19, pz, 0.09, 0.018, 0.016, C.white, { rotY: crossRot - 0.65 });
+        emis.box(px + tdx * 0.02, py + 0.145, pz + tdz * 0.02, 0.024, 0.024, 0.024, C.redBeacon, { e: 1.0 });
+      }
+    } else {
+      const roadNS = (orthoMask & 5) !== 0 && (orthoMask & 10) === 0;
+      const rx = roadNS ? 1 : 0;
+      const rz = roadNS ? 0 : 1;
+      const rotY = roadNS ? 0 : Math.PI * 0.5;
+      // Timber plank apron across the road
+      // AD9: double track across the road (rails flush with a timber plank apron)
+      solid.box(tx + 0.5, yCenter + 0.002, ty + 0.5, roadNS ? kRoad * 2 : 0.54, 0.012, roadNS ? 0.54 : kRoad * 2, C.timberCrossing);
+      for (const tOff of [-RAIL_TRACK_OFFSET, RAIL_TRACK_OFFSET]) {
+        for (const g of [-RAIL_GAUGE_HALF, RAIL_GAUGE_HALF]) {
+          const rOff = tOff + g;
+          metal.box(tx + 0.5 + rz * rOff, yCenter + 0.012, ty + 0.5 + rx * rOff, roadNS ? 1.0 : 0.02, 0.016, roadNS ? 0.02 : 1.0, C.railSteel);
+        }
+      }
+      // Crossbuck signal posts on opposite corners
+      for (const s of [-1, 1]) {
+        const px = tx + 0.5 + (roadNS ? 0.36 : 0.22) * s;
+        const pz = ty + 0.5 + (roadNS ? 0.22 : 0.36) * s;
+        const py = yAt(px, pz) + sidewalkH;
+        metal.cylinder(px, py, pz, 0.014, 0.22, C.catenaryMetal, 6);
+        solid.box(px, py + 0.19, pz, 0.09, 0.018, 0.016, C.white, { rotY: rotY + 0.65 });
+        solid.box(px, py + 0.19, pz, 0.09, 0.018, 0.016, C.white, { rotY: rotY - 0.65 });
+        emis.box(px + rx * 0.02, py + 0.145, pz + rz * 0.02, 0.024, 0.024, 0.024, C.redBeacon, { e: 1.0 });
+      }
     }
   }
 
@@ -1217,16 +1370,43 @@ function emitRoadOverlays(
     const tm = t.tramRouteMask ?? 0;
     let isNS = (orthoMask & 5) !== 0 && (orthoMask & 10) === 0;
     let flip = false;
-    if (tm !== 0) {
-      const vert = (tm & 5) !== 0;
-      const horiz = (tm & 10) !== 0;
-      isNS = vert && (!horiz || (tm & 5) === 5);
-      if (vert && horiz) flip = isNS ? (tm & 8) !== 0 : (tm & 1) !== 0;
+    let sx: number;
+    let sz: number;
+    let rotY: number;
+    let benchX: number;
+    let benchZ: number;
+    if (t.curveGeom) {
+      const cg = t.curveGeom;
+      const midX = tx + 0.25 * cg.inPt[0] + 0.5 * cg.ctrlPt[0] + 0.25 * cg.outPt[0];
+      const midZ = ty + 0.25 * cg.inPt[1] + 0.5 * cg.ctrlPt[1] + 0.25 * cg.outPt[1];
+      const mNx = -cg.tangent[1];
+      const mNz = cg.tangent[0];
+      const off = kRoad + 0.08;
+      const candPos: [number, number] = [midX + mNx * off, midZ + mNz * off];
+      const candNeg: [number, number] = [midX - mNx * off, midZ - mNz * off];
+      const outPenalty = (p: [number, number]) =>
+        Math.max(0, tx + 0.10 - p[0], p[0] - (tx + 0.90), ty + 0.10 - p[1], p[1] - (ty + 0.90));
+      const side = outPenalty(candPos) <= outPenalty(candNeg) ? 1 : -1;
+      const chosen = side === 1 ? candPos : candNeg;
+      sx = Math.max(tx + 0.10, Math.min(tx + 0.90, chosen[0]));
+      sz = Math.max(ty + 0.10, Math.min(ty + 0.90, chosen[1]));
+      rotY = Math.atan2(side * mNx, -side * mNz);
+      benchX = sx;
+      benchZ = sz;
+    } else {
+      if (tm !== 0) {
+        const vert = (tm & 5) !== 0;
+        const horiz = (tm & 10) !== 0;
+        isNS = vert && (!horiz || (tm & 5) === 5);
+        if (vert && horiz) flip = isNS ? (tm & 8) !== 0 : (tm & 1) !== 0;
+      }
+      sx = isNS ? (flip ? tx + 0.88 : tx + 0.12) : tx + 0.5;
+      sz = isNS ? ty + 0.5 : flip ? ty + 0.88 : ty + 0.12;
+      rotY = (isNS ? Math.PI * 0.5 : 0) + (flip ? Math.PI : 0);
+      benchX = sx;
+      benchZ = sz + (isNS ? 0 : flip ? -0.03 : 0.03);
     }
-    const sx = isNS ? (flip ? tx + 0.88 : tx + 0.12) : tx + 0.5;
-    const sz = isNS ? ty + 0.5 : flip ? ty + 0.88 : ty + 0.12;
     const sy = yAt(sx, sz) + sidewalkH;
-    const rotY = (isNS ? Math.PI * 0.5 : 0) + (flip ? Math.PI : 0);
     const solid = ctx.batches.solid;
     const glass = ctx.batches.glass;
     const emis = ctx.batches.emissive;
@@ -1246,7 +1426,7 @@ function emitRoadOverlays(
     solid.box(fx, sy + 0.116, fz, 0.22, 0.017, 0.005, roofCol, { rotY });
     const [bx, bz] = at(0, -0.04);
     glass.box(bx, sy + 0.012, bz, 0.18, 0.105, 0.008, C.glassTint, { rotY, e: 2.3 });
-    emitBench(solid, sx, sy, sz + (isNS ? 0 : flip ? -0.03 : 0.03), rotY);
+    emitBench(solid, benchX, sy, benchZ, rotY);
     const [ax2, az2] = at(0.085, 0.005);
     emis.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.advert, { rotY, e: 2.85 });
   }
@@ -1276,14 +1456,16 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   const style: RoadStyle = rawStyle === 'highway_elevated' ? 'highway' : rawStyle;
   const spec = roadWidthSpec(style, t.level);
 
-  const spline = buildRoadSpline(tiles, mesh, tx, ty, { samplesPerTile: 5, layer: 'surface' });
+  const isCurveRoad = Boolean(t.curveGeom);
+  const spline = buildRoadSpline(tiles, mesh, tx, ty, { samplesPerTile: isCurveRoad ? 8 : 5, layer: 'surface' });
   const topo = spline.topology;
   const hi = makeTileHeightInfo(mesh, tiles, tx, ty);
   const yAt = hi.yAt;
 
-  // Evaluate overpass proximity once per tile (fast-paths >95% of tiles with no nearby highway)
+  // Evaluate overpass proximity once per tile (fast-paths >95% of tiles with no nearby overpass)
   const nearOverpass = hasNearbyOverpass(tiles, tx, ty);
-  const underOverpass = nearOverpass && overpassLift(tiles, tx + 0.5, ty + 0.5) > 0.01;
+  const underRailOverpass = isRailOverRoadOverpassTile(t);
+  const underOverpass = underRailOverpass || (nearOverpass && overpassLift(tiles, tx + 0.5, ty + 0.5) > 0.01);
   const underViaduct = Boolean(t.elevatedDeck && !t.elevatedDeck.isRamp);
   const underOverhead = underOverpass || underViaduct;
 
@@ -1296,28 +1478,37 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   else if (style === 'avenue_4lane') surfaceCol = C.asphaltDark;
   else if (style === 'highway') surfaceCol = C.asphaltHwy;
 
+  const curvePtsForSidewalk = isCurveRoad && spline.startTan && spline.endTan ? spline.centerline : undefined;
+
   // 1. Sidewalks / Verges
   if (style === 'dirt') {
-    emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, 0, C.grassVerge, true);
+    emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, 0, C.grassVerge, true, curvePtsForSidewalk, spline.startTan, spline.endTan, topo.armCount);
   } else if (style === 'bike_green') {
-    emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, 0, C.grassVergeDark, true);
+    emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, 0, C.grassVergeDark, true, curvePtsForSidewalk, spline.startTan, spline.endTan, topo.armCount);
   } else if (spec.hasSidewalk) {
     const swCol = style === 'cobble' ? rgb('#dfd4be') : C.sidewalk;
-    emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, spec.sidewalkH, swCol, false);
+    emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, spec.sidewalkH, swCol, false, curvePtsForSidewalk, spline.startTan, spline.endTan, topo.armCount);
   } else if (style === 'highway') {
     // Concrete shoulder apron
-    emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, 0.012, C.jerseyBase, false);
+    emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, 0.012, C.jerseyBase, false, curvePtsForSidewalk, spline.startTan, spline.endTan, topo.armCount);
   }
 
   const isIntersection = topo.armCount >= 3 || (topo.armCount === 2 && !topo.isStraightNS && !topo.isStraightWE);
   const straightAxis: 'NS' | 'EW' | null =
-    topo.isStraightNS || ((topo.orthoMask & 5) !== 0 && (topo.orthoMask & 10) === 0 && topo.diagMask === 0)
-      ? 'NS'
-      : topo.isStraightWE || ((topo.orthoMask & 10) !== 0 && (topo.orthoMask & 5) === 0 && topo.diagMask === 0)
-        ? 'EW'
-        : null;
+    isCurveRoad
+      ? null
+      : topo.isStraightNS || ((topo.orthoMask & 5) !== 0 && (topo.orthoMask & 10) === 0 && topo.diagMask === 0)
+        ? 'NS'
+        : topo.isStraightWE || ((topo.orthoMask & 10) !== 0 && (topo.orthoMask & 5) === 0 && topo.diagMask === 0)
+          ? 'EW'
+          : null;
   const isTrueStraight =
-    topo.armCount === 2 && !topo.isBend && !topo.isCulDeSac && topo.diagMask === 0 && (topo.orthoMask === 5 || topo.orthoMask === 10);
+    !isCurveRoad &&
+    topo.armCount === 2 &&
+    !topo.isBend &&
+    !topo.isCulDeSac &&
+    topo.diagMask === 0 &&
+    (topo.orthoMask === 5 || topo.orthoMask === 10);
   const propNS = topo.orthoMask === 5;
   const fullStraightPts: V3[] | null = isTrueStraight
     ? propNS
@@ -1325,12 +1516,157 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       : [[tx, hi.flatY, ty + 0.5], [tx + 1, hi.flatY, ty + 0.5]]
     : null;
 
-  // 2. Road Surface Ribbons (Bends, Fast-Path Straights, Arms, Cul-de-sac)
+  // 2. Road Surface Ribbons (Curves, Bends, Fast-Path Straights, Arms, Cul-de-sac)
   const yMid = yAt(tx + 0.5, ty + 0.5);
   const isOrthoBend =
-    topo.isBend && topo.diagMask === 0 && (topo.orthoMask === 3 || topo.orthoMask === 6 || topo.orthoMask === 12 || topo.orthoMask === 9);
+    !isCurveRoad &&
+    topo.isBend &&
+    topo.diagMask === 0 &&
+    (topo.orthoMask === 3 || topo.orthoMask === 6 || topo.orthoMask === 12 || topo.orthoMask === 9);
 
-  if (topo.isBend) {
+  if (isCurveRoad && spline.startTan && spline.endTan) {
+    const cg = t.curveGeom!;
+    const phase0 = cg.s0 ?? 0;
+    const seq = cg.seq ?? (tx + ty);
+    const sTan = spline.startTan;
+    const eTan = spline.endTan;
+    emitConformingRibbon(gGround, hi, spline.centerline, spec.kRoad * 2, surfaceCol, 0, 0, 0, false, sTan, eTan);
+    for (const arm of spline.arms) {
+      emitConformingRibbon(gGround, hi, arm.pts, spec.kRoad * 2, surfaceCol, 0);
+    }
+
+    const midPt = spline.centerline[Math.floor(spline.centerline.length / 2)] ?? [tx + 0.5, yMid, ty + 0.5];
+    const mTx = cg.tangent[0];
+    const mTz = cg.tangent[1];
+    const mNx = -mTz;
+    const mNz = mTx;
+
+    if (style === 'street') {
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.024, C.white, 0.0025, 0, 0.14, 0.12, phase0);
+      if (seq % 2 === 0 && !underOverpass) {
+        const lx = midPt[0] + mNx * (spec.kRoad + 0.055);
+        const lz = midPt[2] + mNz * (spec.kRoad + 0.055);
+        const ly = yAt(lx, lz) + spec.sidewalkH;
+        emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', -mNx, -mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+      }
+    } else if (style === 'tree_avenue') {
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.016, C.white, 0.0025, 0.21, 0.14, 0.12, phase0);
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.016, C.white, 0.0025, -0.21, 0.14, 0.12, phase0);
+      emitSlopedCurb(gSolid, spline.centerline, 0, 0.021, -0.004, spec.medianHalfW * 2, C.curb, C.medianGrass, sTan, eTan, true);
+      if (seq % 2 === 0) {
+        if (underOverhead) {
+          gSolid.dome(midPt[0], midPt[1] + 0.021, midPt[2], 0.062, C.shrub, 7, 3, 0.85);
+        } else {
+          emitBroadleafTree(gSolid, midPt[0], midPt[1] + 0.021, midPt[2], 0.62, C.leaf);
+        }
+      } else if (!underOverpass) {
+        emitStreetLamp(ctx, midPt[0], midPt[1] + 0.021, midPt[2], 0.24, 'double', mNx, mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225);
+      }
+      if (!underOverhead && seq % 2 === 1) {
+        const side = seq % 4 === 1 ? 1 : -1;
+        const lx = midPt[0] + mNx * side * (spec.kRoad + 0.05);
+        const lz = midPt[2] + mNz * side * (spec.kRoad + 0.05);
+        emitBroadleafTree(gSolid, lx, yAt(lx, lz) + spec.sidewalkH, lz, 0.56, shade(C.leaf, 0.94));
+      }
+    } else if (style === 'avenue_4lane') {
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.018, C.white, 0.0025, 0.22, 0.14, 0.12, phase0);
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.018, C.white, 0.0025, -0.22, 0.14, 0.12, phase0);
+      emitSlopedCurb(gSolid, spline.centerline, 0, 0.021, -0.004, spec.medianHalfW * 2, C.curb, C.medianGrass, sTan, eTan, true);
+      if (seq % 2 === 0) {
+        if (underOverhead) gSolid.dome(midPt[0], midPt[1] + 0.021, midPt[2], 0.065, C.shrub, 7, 3, 0.85);
+        else emitBroadleafTree(gSolid, midPt[0], midPt[1] + 0.021, midPt[2], 0.58, C.leaf);
+      } else if (!underOverpass) {
+        emitStreetLamp(ctx, midPt[0], midPt[1] + 0.021, midPt[2], 0.25, 'double', mNx, mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.0225);
+      }
+    } else if (style === 'one_way') {
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.016, C.white, 0.0025, spec.kRoad - 0.02, 0, false, sTan, eTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.016, C.white, 0.0025, -(spec.kRoad - 0.02), 0, false, sTan, eTan);
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.018, C.white, 0.0025, 0, 0.14, 0.12, phase0);
+      const arrowDir = t.roadDir ?? 2;
+      const rev =
+        ((arrowDir === 0 || arrowDir === 7 || arrowDir === 1 ? -1 : arrowDir === 4 || arrowDir === 3 || arrowDir === 5 ? 1 : 0) * mTz +
+          (arrowDir === 2 || arrowDir === 1 || arrowDir === 3 ? 1 : arrowDir === 6 || arrowDir === 7 || arrowDir === 5 ? -1 : 0) * mTx) < 0;
+      const adx = rev ? -mTx : mTx;
+      const adz = rev ? -mTz : mTz;
+      const arx = -adz;
+      const arz = adx;
+      for (const lOff of [-0.14, 0.14]) {
+        const ax = midPt[0] + arx * lOff;
+        const az = midPt[2] + arz * lOff;
+        emitConformingPoly(
+          gGround,
+          hi,
+          [
+            [ax - adx * 0.10 + arx * 0.022, az - adz * 0.10 + arz * 0.022],
+            [ax + adx * 0.04 + arx * 0.022, az + adz * 0.04 + arz * 0.022],
+            [ax + adx * 0.04 - arx * 0.022, az + adz * 0.04 - arz * 0.022],
+            [ax - adx * 0.10 - arx * 0.022, az - adz * 0.10 - arz * 0.022],
+          ],
+          0.0038,
+          C.white
+        );
+        emitConformingPoly(
+          gGround,
+          hi,
+          [
+            [ax + adx * 0.04 + arx * 0.06, az + adz * 0.04 + arz * 0.06],
+            [ax + adx * 0.14, az + adz * 0.14],
+            [ax + adx * 0.04 - arx * 0.06, az + adz * 0.04 - arz * 0.06],
+          ],
+          0.0038,
+          C.white
+        );
+      }
+      if (seq % 2 === 0 && !underOverpass) {
+        const lx = midPt[0] + mNx * (spec.kRoad + 0.055);
+        const lz = midPt[2] + mNz * (spec.kRoad + 0.055);
+        emitStreetLamp(ctx, lx, yAt(lx, lz) + spec.sidewalkH, lz, 0.22, 'modern', -mNx, -mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+      }
+    } else if (style === 'bike_green') {
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.018, C.white, 0.0025, spec.kRoad - 0.015, 0, false, sTan, eTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.018, C.white, 0.0025, -(spec.kRoad - 0.015), 0, false, sTan, eTan);
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.018, C.white, 0.0025, 0, 0.14, 0.12, phase0);
+      if (seq % 2 === 0 && !underOverhead) {
+        const lx = midPt[0] + mNx * 0.34;
+        const lz = midPt[2] + mNz * 0.34;
+        emitBroadleafTree(gSolid, lx, yAt(lx, lz) + 0.002, lz, 0.60, C.leaf);
+      }
+    } else if (style === 'dirt') {
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.055, C.dirtRut, 0.0018, 0.09, 0, false, sTan, eTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.055, C.dirtRut, 0.0018, -0.09, 0, false, sTan, eTan);
+    } else if (style === 'bus_lane') {
+      emitConformingRibbon(gGround, hi, spline.centerline, spec.kRoad * 0.5, C.busLane, 0.0018, spec.kRoad * 0.5, 0, false, sTan, eTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, spec.kRoad * 0.5, C.busLane, 0.0018, -spec.kRoad * 0.5, 0, false, sTan, eTan);
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.02, C.white, 0.0025, 0, 0.14, 0.12, phase0);
+    } else if (style === 'bus_tram') {
+      if (!t.tramRouteMask) {
+        emitConformingRibbon(gGround, hi, spline.centerline, 0.28, C.transitBed, 0.0018, 0, 0, false, sTan, eTan);
+        emitConformingRibbon(gMetal, hi, spline.centerline, 0.016, C.railSteel, 0.004, 0.062, 0, false, sTan, eTan);
+        emitConformingRibbon(gMetal, hi, spline.centerline, 0.016, C.railSteel, 0.004, -0.062, 0, false, sTan, eTan);
+      }
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.016, C.white, 0.0025, 0.24, 0.14, 0.12, phase0);
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.016, C.white, 0.0025, -0.24, 0.14, 0.12, phase0);
+    } else if (style === 'highway') {
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.022, C.white, 0.0025, spec.kRoad - 0.03, 0, false, sTan, eTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.022, C.white, 0.0025, -(spec.kRoad - 0.03), 0, false, sTan, eTan);
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.022, C.white, 0.0025, 0.2, 0.14, 0.12, phase0);
+      emitConformingDashedRibbon(gGround, hi, spline.centerline, 0.022, C.white, 0.0025, -0.2, 0.14, 0.12, phase0);
+      if (!underOverpass) {
+        emitSlopedCurb(gSolid, spline.centerline, 0, 0.048, -0.005, 0.065, C.jerseyBase, C.jerseyCap, sTan, eTan, true);
+        emitSlopedCurb(gSolid, spline.centerline, spec.kRoad + 0.03, 0.044, -0.01, 0.055, C.jerseyBase, C.jerseyCap, sTan, eTan, true);
+        emitSlopedCurb(gSolid, spline.centerline, -(spec.kRoad + 0.03), 0.044, -0.01, 0.055, C.jerseyBase, C.jerseyCap, sTan, eTan, true);
+        if (seq % 2 === 0) {
+          emitStreetLamp(ctx, midPt[0], midPt[1] + 0.048, midPt[2], 0.28, 'highway', mNx, mNz, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.004);
+        }
+      }
+    } else if (style === 'cobble' && seq % 2 === 0 && !underOverpass) {
+      for (const s of [-1, 1]) {
+        const lx = midPt[0] + mNx * s * (spec.kRoad + 0.055);
+        const lz = midPt[2] + mNz * s * (spec.kRoad + 0.055);
+        emitStreetLamp(ctx, lx, yAt(lx, lz) + spec.sidewalkH, lz, 0.22, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+      }
+    }
+  } else if (topo.isBend) {
     if (isOrthoBend) {
       const bc = computeBendCurves(tx, ty, topo.orthoMask, spec.kRoad, 6);
       for (let i = 0; i < bc.innerArc.length - 1; i++) {
@@ -1434,10 +1770,11 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     underOverpass
   );
   const propYAt = (px: number, pz: number): number => yAt(px, pz) + spec.sidewalkH - 0.002;
-  const crosswalkSites_ = spec.hasSidewalk ? crosswalkSitesAtTile(tiles, tx, ty, crosswalkRunMemo(ctx)) : [];
+  const crosswalkSites_ = spec.hasSidewalk && !isCurveRoad ? crosswalkSitesAtTile(tiles, tx, ty, crosswalkRunMemo(ctx)) : [];
   const hasMidblockZebra = crosswalkSites_.some((s) => s.kind === 'midblock');
   const markingLines: ReadonlyArray<V3[]> = fullStraightPts ? [fullStraightPts] : spline.arms.map((a) => a.pts);
 
+  if (!isCurveRoad) {
   if (style === 'dirt') {
     if (!topo.isBend) {
       for (const pts of markingLines) {
@@ -1489,16 +1826,18 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       }
     }
     // 4 vintage cast-iron streetlamps on sidewalk corners
-    for (const [cxOff, czOff] of [
-      [0.11, 0.11],
-      [0.89, 0.11],
-      [0.89, 0.89],
-      [0.11, 0.89],
-    ]) {
-      const lx = tx + cxOff;
-      const lz = ty + czOff;
-      const ly = yAt(lx, lz) + spec.sidewalkH;
-      emitStreetLamp(ctx, lx, ly, lz, 0.22, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+    if (!underOverpass) {
+      for (const [cxOff, czOff] of [
+        [0.11, 0.11],
+        [0.89, 0.11],
+        [0.89, 0.89],
+        [0.11, 0.89],
+      ]) {
+        const lx = tx + cxOff;
+        const lz = ty + czOff;
+        const ly = yAt(lx, lz) + spec.sidewalkH;
+        emitStreetLamp(ctx, lx, ly, lz, 0.22, 'vintage', 0, 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
+      }
     }
     if (isTrueStraight && !t.tramRouteMask && !hasPropBlocker) {
       const sgn = hash01(tx, ty, 304) < 0.5 ? -1 : 1;
@@ -1680,7 +2019,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         }
       }
     }
-    if ((tx + ty) % 2 === 0) {
+    if ((tx + ty) % 2 === 0 && !underOverpass) {
       const lx = tx + 0.89, lz = ty + 0.11;
       const ly = yAt(lx, lz) + spec.sidewalkH;
       emitStreetLamp(ctx, lx, ly, lz, 0.22, 'modern', -1, 1, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + spec.sidewalkH + 0.002);
@@ -1953,6 +2292,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       emitStreetLamp(ctx, tx + 0.5, yMid + 0.048, ty + 0.5, 0.28, 'highway', straightAxis === 'EW' ? 0 : 1, straightAxis === 'EW' ? 1 : 0, (px, pz) => surfaceRoadYAt(mesh, tiles, px, pz) + 0.004);
     }
   }
+  }
 
   // 3b. Zebra crosswalks (every sidewalk style): junction arms + mid-block, from the pedestrian network.
   {
@@ -1973,6 +2313,11 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
 
   // 4. Shared Overlays (crossings, stops, subway, potholes)
   emitRoadOverlays(ctx, tx, ty, t, hi, topo.orthoMask, spec.kRoad, spec.sidewalkH);
+
+  // 5. Non-highway grade-separated rail-over-road overpass span
+  if (underRailOverpass) {
+    emitRailOverpassSpan(ctx, tx, ty, t);
+  }
 }
 
 export function emitRoundaboutTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {

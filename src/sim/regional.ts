@@ -19,6 +19,9 @@ function isRailPassable(t: Tile | undefined): boolean {
         t.structure === 'rail_bridge' ||
         t.structure === 'train_station' ||
         t.structure === 'grand_central' ||
+        t.structure === 'freight_depot' ||
+        t.structure === 'cargo_seaport' ||
+        t.tunnelTube?.kind === 'rail' ||
         Boolean(t.hasRailCrossing))
   );
 }
@@ -78,10 +81,15 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
     ) {
       register(side, t.x, t.y, 'highway', civId);
     }
-    if (isRailPassable(t)) {
+    // Ports (including cargo_seaport) are maritime facilities handled by the sea-lane BFS below, not border rail lines.
+    if (isRailPassable(t) && t.structure !== 'cargo_seaport') {
       register(side, t.x, t.y, 'rail', civId);
     }
-    if (t.structure === 'canal' || t.structure === 'drawbridge') {
+    if (
+      t.structure === 'canal' ||
+      t.structure === 'drawbridge' ||
+      (t.structure === 'rail_bridge' && Boolean(t.underCanal))
+    ) {
       register(side, t.x, t.y, 'sea', civId);
     }
   };

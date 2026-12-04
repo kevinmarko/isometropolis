@@ -439,7 +439,7 @@ function buildSolarColossus(lot: Lot): void {
 
 function buildPoseidonHarbor(lot: Lot): void {
   const waterIdx = lot.waterWorld.findIndex(Boolean);
-  const rot = waterIdx >= 0 ? waterIdx : lot.f.rot;
+  const rot = lot.userRotated ? lot.f.rot : (waterIdx >= 0 ? waterIdx : lot.f.rot);
   const { f, hu, hv, waterSides } = orientedFrame(lot, rot);
   const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
   const { lit, abandoned, damaged, civCol } = lot;

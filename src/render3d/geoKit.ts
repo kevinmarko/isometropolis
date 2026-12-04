@@ -97,24 +97,63 @@ export function fillWindowCells(
 }
 
 const EMPTY_F64 = new Float64Array(0);
+const POOL_MIN_CAP = 64;
+const POOL_BUCKETS = 24;
+const POOL_MAX_PER_BUCKET = 64;
+const POOL_3: Float64Array[][] = Array.from({ length: POOL_BUCKETS }, () => []);
+const POOL_1: Float64Array[][] = Array.from({ length: POOL_BUCKETS }, () => []);
 
-/** Returns `a` (holding `n` live values) or a copy with room for at least `need` values (capacity doubles). */
-function growF64(a: Float64Array, n: number, need: number): Float64Array {
-  if (need <= a.length) return a;
-  let cap = a.length < 64 ? 64 : a.length * 2;
-  if (cap < need) cap = need;
-  const z = new Float64Array(cap);
-  z.set(a.subarray(0, n));
-  return z;
+function bucketForCap(cap: number): number {
+  let b = 0;
+  let c = POOL_MIN_CAP;
+  while (c < cap && b + 1 < POOL_BUCKETS) {
+    c <<= 1;
+    b++;
+  }
+  return b;
 }
 
-/** Array.splice(start, del) for a typed array holding `n` live values; returns the new count. */
-function cutF64(a: Float64Array, n: number, start: number, del: number): number {
-  if (start >= n || del <= 0) return n;
-  if (del > n - start) del = n - start;
-  a.copyWithin(start, start + del, n);
-  return n - del;
+function allocSlab3(b: number): Float64Array {
+  const bucket = POOL_3[b];
+  if (bucket.length > 0) return bucket.pop()!;
+  return new Float64Array(3 * (POOL_MIN_CAP << b));
 }
+
+function allocSlab1(b: number): Float64Array {
+  const bucket = POOL_1[b];
+  if (bucket.length > 0) return bucket.pop()!;
+  return new Float64Array(POOL_MIN_CAP << b);
+}
+
+function freeSlab3(arr: Float64Array): void {
+  if (arr.length === 0) return;
+  const b = bucketForCap(arr.length / 3);
+  if (arr.length === 3 * (POOL_MIN_CAP << b) && POOL_3[b].length < POOL_MAX_PER_BUCKET) {
+    POOL_3[b].push(arr);
+  }
+}
+
+function freeSlab1(arr: Float64Array): void {
+  if (arr.length === 0) return;
+  const b = bucketForCap(arr.length);
+  if (arr.length === (POOL_MIN_CAP << b) && POOL_1[b].length < POOL_MAX_PER_BUCKET) {
+    POOL_1[b].push(arr);
+  }
+}
+
+let _cylCap = 0;
+let _cylBx = EMPTY_F64;
+let _cylBz = EMPTY_F64;
+let _cylTx = EMPTY_F64;
+let _cylTz = EMPTY_F64;
+
+let _domeTrigCap = 0;
+let _domeCos = EMPTY_F64;
+let _domeSin = EMPTY_F64;
+let _domeGridCap = 0;
+let _domeX = EMPTY_F64;
+let _domeY = EMPTY_F64;
+let _domeZ = EMPTY_F64;
 
 /**
  * Vertex storage (perf, 2026-11-30): the four attribute streams live in growable Float64Arrays with explicit
@@ -133,55 +172,108 @@ export class GeoBatch {
   private _n: Float64Array = EMPTY_F64;
   private _c: Float64Array = EMPTY_F64;
   private _e: Float64Array = EMPTY_F64;
-  private _pn = 0;
-  private _nn = 0;
-  private _cn = 0;
-  private _en = 0;
+  private _vc = 0;
+  private _cap = 0;
   private _pv: Float64Array = EMPTY_F64;
   private _nv: Float64Array = EMPTY_F64;
   private _cv: Float64Array = EMPTY_F64;
   private _ev: Float64Array = EMPTY_F64;
   public useEmis = false;
 
+  private ensureCap(addVerts: number): void {
+    const need = this._vc + addVerts;
+    if (need <= this._cap) return;
+    let cap = this._cap < POOL_MIN_CAP ? POOL_MIN_CAP : this._cap * 2;
+    while (cap < need) cap *= 2;
+    const b = bucketForCap(cap);
+    const realCap = POOL_MIN_CAP << b;
+    const np = allocSlab3(b);
+    const nn = allocSlab3(b);
+    const nc = allocSlab3(b);
+    const ne = allocSlab1(b);
+    const vc = this._vc;
+    if (vc > 0) {
+      const vc3 = vc * 3;
+      np.set(this._p.subarray(0, vc3));
+      nn.set(this._n.subarray(0, vc3));
+      nc.set(this._c.subarray(0, vc3));
+      ne.set(this._e.subarray(0, vc));
+    }
+    if (this._cap > 0) {
+      freeSlab3(this._p);
+      freeSlab3(this._n);
+      freeSlab3(this._c);
+      freeSlab1(this._e);
+    }
+    this._p = np;
+    this._n = nn;
+    this._c = nc;
+    this._e = ne;
+    this._cap = realCap;
+  }
+
+  /** Releases pooled attribute buffers after `toMesh` / `toGeometry` (or job cancellation). */
+  release(): void {
+    if (this._cap > 0) {
+      freeSlab3(this._p);
+      freeSlab3(this._n);
+      freeSlab3(this._c);
+      freeSlab1(this._e);
+      this._p = EMPTY_F64;
+      this._n = EMPTY_F64;
+      this._c = EMPTY_F64;
+      this._e = EMPTY_F64;
+      this._pv = EMPTY_F64;
+      this._nv = EMPTY_F64;
+      this._cv = EMPTY_F64;
+      this._ev = EMPTY_F64;
+      this._vc = 0;
+      this._cap = 0;
+    }
+    this.useEmis = false;
+    this.sink = null;
+    this.lodNear?.release();
+    this.lodFar?.release();
+  }
+
   /** Positions, xyz per vertex (read view; see the class comment). */
   get pos(): Float64Array {
     const v = this._pv;
-    return v.length === this._pn && v.buffer === this._p.buffer ? v : (this._pv = this._p.subarray(0, this._pn));
+    const n3 = this._vc * 3;
+    return v.length === n3 && v.buffer === this._p.buffer ? v : (this._pv = this._p.subarray(0, n3));
   }
   /** Normals, xyz per vertex (read view). */
   get nor(): Float64Array {
     const v = this._nv;
-    return v.length === this._nn && v.buffer === this._n.buffer ? v : (this._nv = this._n.subarray(0, this._nn));
+    const n3 = this._vc * 3;
+    return v.length === n3 && v.buffer === this._n.buffer ? v : (this._nv = this._n.subarray(0, n3));
   }
   /** Linear vertex colours, rgb per vertex (read view). */
   get col(): Float64Array {
     const v = this._cv;
-    return v.length === this._cn && v.buffer === this._c.buffer ? v : (this._cv = this._c.subarray(0, this._cn));
+    const n3 = this._vc * 3;
+    return v.length === n3 && v.buffer === this._c.buffer ? v : (this._cv = this._c.subarray(0, n3));
   }
   /** Per-vertex emissive / auxiliary scalar (read view). */
   get emis(): Float64Array {
     const v = this._ev;
-    return v.length === this._en && v.buffer === this._e.buffer ? v : (this._ev = this._e.subarray(0, this._en));
+    const n = this._vc;
+    return v.length === n && v.buffer === this._e.buffer ? v : (this._ev = this._e.subarray(0, n));
   }
 
   /** Appends one vertex to all four streams (no `sink` redirect, like the direct pushes it replaces). */
   pushVertex(x: number, y: number, z: number, nx: number, ny: number, nz: number, r: number, g: number, b: number, e: number): void {
-    let n = this._pn;
-    const p = (this._p = growF64(this._p, n, n + 3));
+    this.ensureCap(1);
+    const vc = this._vc;
+    const n = vc * 3;
+    const p = this._p;
     p[n] = x; p[n + 1] = y; p[n + 2] = z;
-    this._pn = n + 3;
-    n = this._nn;
-    const q = (this._n = growF64(this._n, n, n + 3));
+    const q = this._n;
     q[n] = nx; q[n + 1] = ny; q[n + 2] = nz;
-    this._nn = n + 3;
-    n = this._cn;
-    const c = (this._c = growF64(this._c, n, n + 3));
+    const c = this._c;
     c[n] = r; c[n + 1] = g; c[n + 2] = b;
-    this._cn = n + 3;
-    n = this._en;
-    const em = (this._e = growF64(this._e, n, n + 1));
-    em[n] = e;
-    this._en = n + 1;
+    this._e[vc] = e;
+    this._vc = vc + 1;
   }
 
   /**
@@ -192,35 +284,35 @@ export class GeoBatch {
     a: V3, b: V3, c: V3, nx: number, ny: number, nz: number,
     r0: number, g0: number, b0: number, r1: number, g1: number, b1: number, r2: number, g2: number, b2: number, e: number
   ): void {
-    this.writeTri(a, b, c, nx, ny, nz, r0, g0, b0, r1, g1, b1, r2, g2, b2, e);
+    this.writeTriXYZ(
+      a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2],
+      nx, ny, nz, r0, g0, b0, r1, g1, b1, r2, g2, b2, e
+    );
   }
 
-  private writeTri(
-    a: V3, b: V3, c: V3, nx: number, ny: number, nz: number,
+  private writeTriXYZ(
+    ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number,
+    nx: number, ny: number, nz: number,
     r0: number, g0: number, b0: number, r1: number, g1: number, b1: number, r2: number, g2: number, b2: number, e: number
   ): void {
-    let n = this._pn;
-    const p = (this._p = growF64(this._p, n, n + 9));
-    p[n] = a[0]; p[n + 1] = a[1]; p[n + 2] = a[2];
-    p[n + 3] = b[0]; p[n + 4] = b[1]; p[n + 5] = b[2];
-    p[n + 6] = c[0]; p[n + 7] = c[1]; p[n + 8] = c[2];
-    this._pn = n + 9;
-    n = this._nn;
-    const q = (this._n = growF64(this._n, n, n + 9));
+    this.ensureCap(3);
+    const vc = this._vc;
+    const n = vc * 3;
+    const p = this._p;
+    p[n] = ax; p[n + 1] = ay; p[n + 2] = az;
+    p[n + 3] = bx; p[n + 4] = by; p[n + 5] = bz;
+    p[n + 6] = cx; p[n + 7] = cy; p[n + 8] = cz;
+    const q = this._n;
     q[n] = nx; q[n + 1] = ny; q[n + 2] = nz;
     q[n + 3] = nx; q[n + 4] = ny; q[n + 5] = nz;
     q[n + 6] = nx; q[n + 7] = ny; q[n + 8] = nz;
-    this._nn = n + 9;
-    n = this._cn;
-    const col = (this._c = growF64(this._c, n, n + 9));
+    const col = this._c;
     col[n] = r0; col[n + 1] = g0; col[n + 2] = b0;
     col[n + 3] = r1; col[n + 4] = g1; col[n + 5] = b1;
     col[n + 6] = r2; col[n + 7] = g2; col[n + 8] = b2;
-    this._cn = n + 9;
-    n = this._en;
-    const em = (this._e = growF64(this._e, n, n + 3));
-    em[n] = e; em[n + 1] = e; em[n + 2] = e;
-    this._en = n + 3;
+    const em = this._e;
+    em[vc] = e; em[vc + 1] = e; em[vc + 2] = e;
+    this._vc = vc + 3;
   }
 
   /**
@@ -228,9 +320,14 @@ export class GeoBatch {
    * (cx, y0, cz) as `cx + (x - cx) * k` etc. (lotScale.ts); normals, colours and emis are copied as is.
    */
   append(src: GeoBatch, cx = 0, y0 = 0, cz = 0, k = 1): void {
-    const sp = src._p, spn = src._pn;
-    let n = this._pn;
-    const p = (this._p = growF64(this._p, n, n + spn));
+    const sv = src._vc;
+    if (sv === 0) return;
+    this.ensureCap(sv);
+    const vc = this._vc;
+    const n = vc * 3;
+    const spn = sv * 3;
+    const sp = src._p;
+    const p = this._p;
     if (k === 1 && cx === 0 && y0 === 0 && cz === 0) {
       p.set(sp.subarray(0, spn), n);
     } else {
@@ -240,28 +337,24 @@ export class GeoBatch {
         p[n + i + 2] = cz + (sp[i + 2] - cz) * k;
       }
     }
-    this._pn = n + spn;
-    n = this._nn;
-    this._n = growF64(this._n, n, n + src._nn);
-    this._n.set(src._n.subarray(0, src._nn), n);
-    this._nn = n + src._nn;
-    n = this._cn;
-    this._c = growF64(this._c, n, n + src._cn);
-    this._c.set(src._c.subarray(0, src._cn), n);
-    this._cn = n + src._cn;
-    n = this._en;
-    this._e = growF64(this._e, n, n + src._en);
-    this._e.set(src._e.subarray(0, src._en), n);
-    this._en = n + src._en;
+    this._n.set(src._n.subarray(0, spn), n);
+    this._c.set(src._c.subarray(0, spn), n);
+    this._e.set(src._e.subarray(0, sv), vc);
+    this._vc = vc + sv;
     if (src.useEmis) this.useEmis = true;
   }
 
   /** Removes vertices [v0, v1) from all streams (what `splice` did on the old arrays, clamped the same way). */
   removeVertices(v0: number, v1: number): void {
-    this._pn = cutF64(this._p, this._pn, v0 * 3, (v1 - v0) * 3);
-    this._nn = cutF64(this._n, this._nn, v0 * 3, (v1 - v0) * 3);
-    this._cn = cutF64(this._c, this._cn, v0 * 3, (v1 - v0) * 3);
-    this._en = cutF64(this._e, this._en, v0, v1 - v0);
+    const vc = this._vc;
+    if (v0 >= vc || v1 <= v0) return;
+    const end = v1 > vc ? vc : v1;
+    const del = end - v0;
+    this._p.copyWithin(v0 * 3, end * 3, vc * 3);
+    this._n.copyWithin(v0 * 3, end * 3, vc * 3);
+    this._c.copyWithin(v0 * 3, end * 3, vc * 3);
+    this._e.copyWithin(v0, end, vc);
+    this._vc = vc - del;
   }
   /**
    * Building LOD children (renderer chunks only, see `enableLod`). `lodNear` holds fine detail drawn only at
@@ -281,36 +374,57 @@ export class GeoBatch {
   }
 
   get vertexCount(): number {
-    return this.pos.length / 3;
+    return this._vc;
   }
 
   /** Vertex count including LOD children (build-budget heuristics). */
   get totalVertexCount(): number {
-    return this.pos.length / 3 + (this.lodNear ? this.lodNear.pos.length / 3 : 0) + (this.lodFar ? this.lodFar.pos.length / 3 : 0);
+    return this._vc + (this.lodNear ? this.lodNear._vc : 0) + (this.lodFar ? this.lodFar._vc : 0);
   }
 
-  /** Adds a triangle with a computed flat normal. */
-  tri(a: V3, b: V3, c: V3, color: RGB, e = 0): void {
+  /** Zero-alloc triangle from scalar coordinates with a computed flat normal. */
+  triXYZ(
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+    r: number, gg: number, bb: number, e = 0
+  ): void {
     if (this.sink) {
-      this.sink.tri(a, b, c, color, e);
+      this.sink.triXYZ(ax, ay, az, bx, by, bz, cx, cy, cz, r, gg, bb, e);
       return;
     }
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const ux = bx - ax, uy = by - ay, uz = bz - az;
+    const vx = cx - ax, vy = cy - ay, vz = cz - az;
     let nx = uy * vz - uz * vy;
     let ny = uz * vx - ux * vz;
     let nz = ux * vy - uy * vx;
     const len = Math.hypot(nx, ny, nz) || 1;
     nx /= len; ny /= len; nz /= len;
-    const r = color[0], gg = color[1], bb = color[2];
-    this.writeTri(a, b, c, nx, ny, nz, r, gg, bb, r, gg, bb, r, gg, bb, e);
+    this.writeTriXYZ(ax, ay, az, bx, by, bz, cx, cy, cz, nx, ny, nz, r, gg, bb, r, gg, bb, r, gg, bb, e);
     if (e > 0) this.useEmis = true;
+  }
+
+  /** Zero-alloc quad a-b-c-d from scalar coordinates. */
+  quadXYZ(
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+    dx: number, dy: number, dz: number,
+    r: number, gg: number, bb: number, e = 0
+  ): void {
+    this.triXYZ(ax, ay, az, bx, by, bz, cx, cy, cz, r, gg, bb, e);
+    this.triXYZ(ax, ay, az, cx, cy, cz, dx, dy, dz, r, gg, bb, e);
+  }
+
+  /** Adds a triangle with a computed flat normal. */
+  tri(a: V3, b: V3, c: V3, color: RGB, e = 0): void {
+    this.triXYZ(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], color[0], color[1], color[2], e);
   }
 
   /** Quad a-b-c-d (counter-clockwise when viewed from the front face). */
   quad(a: V3, b: V3, c: V3, d: V3, color: RGB, e = 0): void {
-    this.tri(a, b, c, color, e);
-    this.tri(a, c, d, color, e);
+    this.triXYZ(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], color[0], color[1], color[2], e);
+    this.triXYZ(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], color[0], color[1], color[2], e);
   }
 
   /**
@@ -330,67 +444,101 @@ export class GeoBatch {
     const hx = sx / 2, hz = sz / 2, y1 = y0 + sy;
     const r = opts.rotY ?? 0;
     const cr = Math.cos(r), sr = Math.sin(r);
-    const P = (lx: number, y: number, lz: number): V3 => [cx + lx * cr - lz * sr, y, cz + lx * sr + lz * cr];
-    const p000 = P(-hx, y0, -hz), p100 = P(hx, y0, -hz), p110 = P(hx, y0, hz), p010 = P(-hx, y0, hz);
-    const p001 = P(-hx, y1, -hz), p101 = P(hx, y1, -hz), p111 = P(hx, y1, hz), p011 = P(-hx, y1, hz);
+    const x00 = cx + -hx * cr - -hz * sr, z00 = cz + -hx * sr + -hz * cr;
+    const x10 = cx + hx * cr - -hz * sr, z10 = cz + hx * sr + -hz * cr;
+    const x11 = cx + hx * cr - hz * sr, z11 = cz + hx * sr + hz * cr;
+    const x01 = cx + -hx * cr - hz * sr, z01 = cz + -hx * sr + hz * cr;
     const side = opts.sides ?? color;
     const top = opts.top ?? color;
+    const tr = top[0], tg = top[1], tb = top[2];
+    const srr = side[0], sg = side[1], sb = side[2];
     const e = opts.e ?? 0;
-    this.quad(p001, p011, p111, p101, top, e); // top (+Y)
-    this.quad(p010, p110, p111, p011, side, e); // +Z
-    this.quad(p100, p000, p001, p101, side, e); // -Z
-    this.quad(p110, p100, p101, p111, side, e); // +X
-    this.quad(p000, p010, p011, p001, side, e); // -X
-    if (!opts.noBottom) this.quad(p000, p100, p110, p010, side, e);
+    this.quadXYZ(x00, y1, z00, x01, y1, z01, x11, y1, z11, x10, y1, z10, tr, tg, tb, e); // top (+Y)
+    this.quadXYZ(x01, y0, z01, x11, y0, z11, x11, y1, z11, x01, y1, z01, srr, sg, sb, e); // +Z
+    this.quadXYZ(x10, y0, z10, x00, y0, z00, x00, y1, z00, x10, y1, z10, srr, sg, sb, e); // -Z
+    this.quadXYZ(x11, y0, z11, x10, y0, z10, x10, y1, z10, x11, y1, z11, srr, sg, sb, e); // +X
+    this.quadXYZ(x00, y0, z00, x01, y0, z01, x01, y1, z01, x00, y1, z00, srr, sg, sb, e); // -X
+    if (!opts.noBottom) this.quadXYZ(x00, y0, z00, x10, y0, z10, x11, y0, z11, x01, y0, z01, srr, sg, sb, e);
   }
 
   /** Vertical cylinder / prism with `seg` sides. */
   cylinder(cx: number, y0: number, cz: number, r: number, h: number, color: RGB, seg = 8, topR = r, capColor?: RGB): void {
     const y1 = y0 + h;
-    // Rim points are computed once per angle (each was computed twice, by both neighbouring segments) with the
-    // same expressions, so the output is identical; trunks of every tree go through here.
-    const bot: V3[] = new Array(seg + 1);
-    const top: V3[] = new Array(seg + 1);
+    if (seg + 1 > _cylCap) {
+      _cylCap = Math.max(seg + 1, 32);
+      _cylBx = new Float64Array(_cylCap);
+      _cylBz = new Float64Array(_cylCap);
+      _cylTx = new Float64Array(_cylCap);
+      _cylTz = new Float64Array(_cylCap);
+    }
+    const bx = _cylBx, bz = _cylBz, tx = _cylTx, tz = _cylTz;
     for (let i = 0; i <= seg; i++) {
       const a = (i / seg) * Math.PI * 2;
       const ca = Math.cos(a), sa = Math.sin(a);
-      bot[i] = [cx + ca * r, y0, cz + sa * r];
-      top[i] = [cx + ca * topR, y1, cz + sa * topR];
+      bx[i] = cx + ca * r;
+      bz[i] = cz + sa * r;
+      tx[i] = cx + ca * topR;
+      tz[i] = cz + sa * topR;
     }
-    const cap: V3 = [cx, y1, cz];
+    const cr = color[0], cg = color[1], cb = color[2];
     const capC = capColor ?? color;
+    const cpr = capC[0], cpg = capC[1], cpb = capC[2];
     for (let i = 0; i < seg; i++) {
       if (topR <= 0.0001) {
-        this.tri(bot[i], top[i], bot[i + 1], color);
+        this.triXYZ(bx[i], y0, bz[i], tx[i], y1, tz[i], bx[i + 1], y0, bz[i + 1], cr, cg, cb, 0);
       } else {
-        this.quad(bot[i], top[i], top[i + 1], bot[i + 1], color);
-        this.tri(cap, top[i + 1], top[i], capC);
+        this.quadXYZ(bx[i], y0, bz[i], tx[i], y1, tz[i], tx[i + 1], y1, tz[i + 1], bx[i + 1], y0, bz[i + 1], cr, cg, cb, 0);
+        this.triXYZ(cx, y1, cz, tx[i + 1], y1, tz[i + 1], tx[i], y1, tz[i], cpr, cpg, cpb, 0);
       }
     }
   }
 
   /** Hemisphere / dome. */
   dome(cx: number, y0: number, cz: number, r: number, color: RGB, seg = 10, rings = 4, hScale = 1): void {
-    // Vertex grid computed once: vertex (i, j) used to be recomputed (6 trig calls + an array) by every quad
-    // touching it, ~4x per vertex. Same expressions in the same order, so the floats are identical. Tree crowns
-    // are domes, which made this the largest single caller of `tri` in a whole-map build.
-    const cosA = new Float64Array(seg + 1), sinA = new Float64Array(seg + 1);
+    if (seg + 1 > _domeTrigCap) {
+      _domeTrigCap = Math.max(seg + 1, 32);
+      _domeCos = new Float64Array(_domeTrigCap);
+      _domeSin = new Float64Array(_domeTrigCap);
+    }
+    const gridN = (rings + 1) * (seg + 1);
+    if (gridN > _domeGridCap) {
+      _domeGridCap = Math.max(gridN, 256);
+      _domeX = new Float64Array(_domeGridCap);
+      _domeY = new Float64Array(_domeGridCap);
+      _domeZ = new Float64Array(_domeGridCap);
+    }
+    const cosA = _domeCos, sinA = _domeSin;
     for (let i = 0; i <= seg; i++) {
       const a = (i / seg) * Math.PI * 2;
       cosA[i] = Math.cos(a);
       sinA[i] = Math.sin(a);
     }
-    const grid: V3[] = new Array((rings + 1) * (seg + 1));
+    const gx = _domeX, gy = _domeY, gz = _domeZ;
     for (let j = 0; j <= rings; j++) {
       const p = (j / rings) * Math.PI * 0.5;
       const cp = Math.cos(p), y = y0 + Math.sin(p) * r * hScale;
-      for (let i = 0; i <= seg; i++) grid[j * (seg + 1) + i] = [cx + cosA[i] * cp * r, y, cz + sinA[i] * cp * r];
+      const rowOff = j * (seg + 1);
+      for (let i = 0; i <= seg; i++) {
+        const idx = rowOff + i;
+        gx[idx] = cx + cosA[i] * cp * r;
+        gy[idx] = y;
+        gz[idx] = cz + sinA[i] * cp * r;
+      }
     }
+    const cr = color[0], cg = color[1], cb = color[2];
     for (let j = 0; j < rings; j++) {
       const r0 = j * (seg + 1), r1 = r0 + seg + 1;
       for (let i = 0; i < seg; i++) {
-        if (j === rings - 1) this.tri(grid[r0 + i], grid[r1 + i], grid[r0 + i + 1], color);
-        else this.quad(grid[r0 + i], grid[r1 + i], grid[r1 + i + 1], grid[r0 + i + 1], color);
+        const i00 = r0 + i, i10 = r1 + i, i01 = r0 + i + 1;
+        if (j === rings - 1) {
+          this.triXYZ(gx[i00], gy[i00], gz[i00], gx[i10], gy[i10], gz[i10], gx[i01], gy[i01], gz[i01], cr, cg, cb, 0);
+        } else {
+          const i11 = r1 + i + 1;
+          this.quadXYZ(
+            gx[i00], gy[i00], gz[i00], gx[i10], gy[i10], gz[i10],
+            gx[i11], gy[i11], gz[i11], gx[i01], gy[i01], gz[i01], cr, cg, cb, 0
+          );
+        }
       }
     }
   }
@@ -399,51 +547,54 @@ export class GeoBatch {
   gableRoof(cx: number, y0: number, cz: number, sx: number, sz: number, h: number, color: RGB, ridgeX = true, overhang = 0.02): void {
     const hx = sx / 2 + overhang, hz = sz / 2 + overhang, y1 = y0 + h;
     const gable = shade(color, 0.82);
+    const cr = color[0], cg = color[1], cb = color[2];
+    const gr = gable[0], gg = gable[1], gb = gable[2];
+    const ax = cx - hx, az = cz - hz;
+    const bx = cx + hx, bz = cz - hz;
+    const cxx = cx + hx, czx = cz + hz;
+    const dx = cx - hx, dz = cz + hz;
     if (ridgeX) {
-      const a: V3 = [cx - hx, y0, cz - hz], b: V3 = [cx + hx, y0, cz - hz];
-      const c: V3 = [cx + hx, y0, cz + hz], d: V3 = [cx - hx, y0, cz + hz];
-      const r0: V3 = [cx - hx, y1, cz], r1: V3 = [cx + hx, y1, cz];
-      this.quad(b, a, r0, r1, color);
-      this.quad(d, c, r1, r0, color);
-      this.tri(a, d, r0, gable);
-      this.tri(c, b, r1, gable);
+      this.quadXYZ(bx, y0, bz, ax, y0, az, cx - hx, y1, cz, cx + hx, y1, cz, cr, cg, cb, 0);
+      this.quadXYZ(dx, y0, dz, cxx, y0, czx, cx + hx, y1, cz, cx - hx, y1, cz, cr, cg, cb, 0);
+      this.triXYZ(ax, y0, az, dx, y0, dz, cx - hx, y1, cz, gr, gg, gb, 0);
+      this.triXYZ(cxx, y0, czx, bx, y0, bz, cx + hx, y1, cz, gr, gg, gb, 0);
     } else {
-      const a: V3 = [cx - hx, y0, cz - hz], b: V3 = [cx + hx, y0, cz - hz];
-      const c: V3 = [cx + hx, y0, cz + hz], d: V3 = [cx - hx, y0, cz + hz];
-      const r0: V3 = [cx, y1, cz - hz], r1: V3 = [cx, y1, cz + hz];
-      this.quad(a, d, r1, r0, color);
-      this.quad(c, b, r0, r1, color);
-      this.tri(b, a, r0, gable);
-      this.tri(d, c, r1, gable);
+      this.quadXYZ(ax, y0, az, dx, y0, dz, cx, y1, cz + hz, cx, y1, cz - hz, cr, cg, cb, 0);
+      this.quadXYZ(cxx, y0, czx, bx, y0, bz, cx, y1, cz - hz, cx, y1, cz + hz, cr, cg, cb, 0);
+      this.triXYZ(bx, y0, bz, ax, y0, az, cx, y1, cz - hz, gr, gg, gb, 0);
+      this.triXYZ(dx, y0, dz, cxx, y0, czx, cx, y1, cz + hz, gr, gg, gb, 0);
     }
   }
 
   /** Hip / pyramid roof. */
   hipRoof(cx: number, y0: number, cz: number, sx: number, sz: number, h: number, color: RGB): void {
     const hx = sx / 2, hz = sz / 2, y1 = y0 + h;
-    const a: V3 = [cx - hx, y0, cz - hz], b: V3 = [cx + hx, y0, cz - hz];
-    const c: V3 = [cx + hx, y0, cz + hz], d: V3 = [cx - hx, y0, cz + hz];
     const side = shade(color, 0.9);
+    const cr = color[0], cg = color[1], cb = color[2];
+    const sr = side[0], sg = side[1], sb = side[2];
+    const ax = cx - hx, az = cz - hz;
+    const bx = cx + hx, bz = cz - hz;
+    const cxx = cx + hx, czx = cz + hz;
+    const dx = cx - hx, dz = cz + hz;
     if (Math.abs(sx - sz) < 1e-5) {
-      const peak: V3 = [cx, y1, cz];
-      this.tri(b, a, peak, color);
-      this.tri(d, c, peak, color);
-      this.tri(a, d, peak, side);
-      this.tri(c, b, peak, side);
+      this.triXYZ(bx, y0, bz, ax, y0, az, cx, y1, cz, cr, cg, cb, 0);
+      this.triXYZ(dx, y0, dz, cxx, y0, czx, cx, y1, cz, cr, cg, cb, 0);
+      this.triXYZ(ax, y0, az, dx, y0, dz, cx, y1, cz, sr, sg, sb, 0);
+      this.triXYZ(cxx, y0, czx, bx, y0, bz, cx, y1, cz, sr, sg, sb, 0);
     } else if (sx > sz) {
       const inset = (sx - sz) / 2;
-      const r0: V3 = [cx - inset, y1, cz], r1: V3 = [cx + inset, y1, cz];
-      this.quad(b, a, r0, r1, color); // -Z
-      this.quad(d, c, r1, r0, color); // +Z
-      this.tri(a, d, r0, side); // -X
-      this.tri(c, b, r1, side); // +X
+      const r0x = cx - inset, r1x = cx + inset;
+      this.quadXYZ(bx, y0, bz, ax, y0, az, r0x, y1, cz, r1x, y1, cz, cr, cg, cb, 0); // -Z
+      this.quadXYZ(dx, y0, dz, cxx, y0, czx, r1x, y1, cz, r0x, y1, cz, cr, cg, cb, 0); // +Z
+      this.triXYZ(ax, y0, az, dx, y0, dz, r0x, y1, cz, sr, sg, sb, 0); // -X
+      this.triXYZ(cxx, y0, czx, bx, y0, bz, r1x, y1, cz, sr, sg, sb, 0); // +X
     } else {
       const inset = (sz - sx) / 2;
-      const r0: V3 = [cx, y1, cz - inset], r1: V3 = [cx, y1, cz + inset];
-      this.quad(a, d, r1, r0, side); // -X
-      this.quad(c, b, r0, r1, side); // +X
-      this.tri(b, a, r0, color); // -Z
-      this.tri(d, c, r1, color); // +Z
+      const r0z = cz - inset, r1z = cz + inset;
+      this.quadXYZ(ax, y0, az, dx, y0, dz, cx, y1, r1z, cx, y1, r0z, sr, sg, sb, 0); // -X
+      this.quadXYZ(cxx, y0, czx, bx, y0, bz, cx, y1, r0z, cx, y1, r1z, sr, sg, sb, 0); // +X
+      this.triXYZ(bx, y0, bz, ax, y0, az, cx, y1, r0z, cr, cg, cb, 0); // -Z
+      this.triXYZ(dx, y0, dz, cxx, y0, czx, cx, y1, r1z, cr, cg, cb, 0); // +Z
     }
   }
 
