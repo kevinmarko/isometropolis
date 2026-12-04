@@ -19,6 +19,7 @@ import {
   getServiceStrength,
   getStationLoad,
   getTileOccupants,
+  isResidentialServiceTarget,
   type ServiceKind,
   type StationForecast,
 } from '../sim/serviceCapacity.ts';
@@ -100,6 +101,9 @@ function kindTint(ctx: WorldContext, t: Tile, kind: ServiceKind): ServiceTint | 
   if (station && station.kind === kind) {
     const hex = station.ratio >= 0.999 ? GREEN : station.ratio >= 0.5 ? YELLOW : RED;
     return { level: 'station', hex, alpha: 0.85, kind };
+  }
+  if ((kind === 'education' || kind === 'health') && !isResidentialServiceTarget(t)) {
+    return null;
   }
   const q = getServiceStrength(ctx, kind, t.x, t.y);
   if (q > 0 && getServiceReach(ctx, kind, t.x, t.y) === 'far') {

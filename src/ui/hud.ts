@@ -30,6 +30,7 @@ import {
   isMilitaryTool,
   isMultiTile,
   isMultiTile2x2,
+  isRotatableBuildingTool,
   isSizableDecreeTool,
   isWaterPipeEra,
   eraWeight,
@@ -68,6 +69,7 @@ import {
   getServiceStrength,
   getStationLoad,
   isCapacityService,
+  isResidentialServiceTarget,
   serviceLevel,
   serviceUpgradeCost,
   type ServiceKind,
@@ -114,6 +116,15 @@ function esc(str: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
+export function canRotateTool(tool: ToolId): boolean {
+  return (
+    isRotatableBuildingTool(tool) ||
+    tool === 'civ_interchange_t' ||
+    tool === 'civ_interchange_clover' ||
+    tool === 'civ_highway_ramp'
+  );
+}
+
 export class HudView {
   private cityNameLabel = document.getElementById('city-name-label')!;
   private dateLabel = document.getElementById('hud-date')!;
@@ -155,6 +166,10 @@ export class HudView {
   private oracleBadge = document.getElementById('oracle-badge')!;
   private bannerToolName = document.getElementById('banner-tool-name')!;
   private bannerToolDesc = document.getElementById('banner-tool-desc')!;
+  private rotateBuildingBtn = document.getElementById('btn-rotate-building') as HTMLButtonElement | null;
+  private roadCurveModeBtn = document.getElementById('btn-road-curve-mode') as HTMLButtonElement | null;
+  private flyoutRoadCurveBtn = document.getElementById('btn-flyout-road-curve') as HTMLButtonElement | null;
+  private roadCurveEnabled = false;
   private inspectorEl = document.getElementById('tile-inspector')!;
   private tickerBtn = document.getElementById('ticker-msg-btn') as HTMLButtonElement;
   private tickerTrack = document.getElementById('ticker-track');
@@ -499,6 +514,34 @@ export class HudView {
     this.lastAnnouncedInvasionId = null;
   }
 
+  public syncToolRotation(rot: 0 | 1 | 2 | 3, tool: ToolId): void {
+    const btn = this.rotateBuildingBtn ?? (document.getElementById('btn-rotate-building') as HTMLButtonElement | null);
+    if (!btn) return;
+    this.rotateBuildingBtn = btn;
+    const rotatable = canRotateTool(tool);
+    btn.hidden = !rotatable;
+    btn.dataset.rot = String(rot);
+    btn.textContent = `↻ ${rot * 90}° (R)`;
+    btn.title = `Rotate building 90° clockwise (R) — currently ${rot * 90}°`;
+  }
+
+  public syncRoadCurveMode(enabled: boolean, tool: ToolId): void {
+    this.roadCurveEnabled = enabled;
+    const isCurveTool = tool === 'civ_road' || tool === 'civ_rail';
+    const btn = this.roadCurveModeBtn ?? (document.getElementById('btn-road-curve-mode') as HTMLButtonElement | null);
+    if (btn) {
+      this.roadCurveModeBtn = btn;
+      btn.hidden = !isCurveTool;
+      btn.setAttribute('aria-pressed', String(enabled));
+      btn.textContent = enabled ? '〰️ Curve ON' : '〰️ Curve';
+    }
+    const fBtn = this.flyoutRoadCurveBtn ?? (document.getElementById('btn-flyout-road-curve') as HTMLButtonElement | null);
+    if (fBtn) {
+      this.flyoutRoadCurveBtn = fBtn;
+      fBtn.setAttribute('aria-pressed', String(enabled));
+    }
+  }
+
   public syncToolSelection(tool: ToolId, state?: WorldState): void {
     if (state) {
       this.currentSearchEra = state.infiniteMana ? MAX_ERA : state.getChosenCiv().era;
@@ -541,6 +584,8 @@ export class HudView {
     if (state && isMilitaryTool(tool)) {
       this.syncMilitaryCommand(state);
     }
+    this.syncToolRotation(state?.activeDecreeRotation ?? 0, tool);
+    this.syncRoadCurveMode(this.roadCurveEnabled, tool);
     const def = TOOL_DEFS[tool];
     if (tool === 'civ_road' && state) {
       const styleDef = ROAD_STYLE_DEFS[state.activeRoadStyle];
@@ -1831,9 +1876,11 @@ export class HudView {
       district && ownerCiv?.demographics?.districtCohorts
         ? ownerCiv.demographics.districtCohorts.find((dc) => dc.districtId === district.id)
         : undefined;
-    const cohortInspectorRow = distCohort
-      ? `<span class="insp-k">🧬 Cohort / Care</span><span class="insp-v">Avg ${distCohort.avgCohortAgeYears}y · ${distCohort.seniorSharePct}% Seniors (Care ×${distCohort.seniorCareDemandFactor.toFixed(2)} · School ×${distCohort.schoolDemandFactor.toFixed(2)}) · 🏥${distCohort.hospitalAccessPct}% 🌳${distCohort.parkAccessPct}% 🚌${distCohort.transitAccessPct}%</span>`
-      : '';
+    const isResTarget = isResidentialServiceTarget(tile);
+    const cohortInspectorRow =
+      distCohort && isResTarget
+        ? `<span class="insp-k">🧬 Cohort / Care</span><span class="insp-v">Avg ${distCohort.avgCohortAgeYears}y · ${distCohort.seniorSharePct}% Seniors (Care ×${distCohort.seniorCareDemandFactor.toFixed(2)} · School ×${distCohort.schoolDemandFactor.toFixed(2)}) · 🏥${distCohort.hospitalAccessPct}% 🌳${distCohort.parkAccessPct}% 🚌${distCohort.transitAccessPct}%</span>`
+        : '';
     const ruinsInspectorRow =
       tile.structure === 'ruins'
         ? `<span class="insp-k">🏺 Archaeology</span><span class="insp-v">${
@@ -1933,13 +1980,14 @@ export class HudView {
     if (tile.ownerCivId !== null) {
       const farIcon: Record<ServiceKind, string> = { police: '🚓', fire: '🚒', education: '🎓', health: '🏥' };
       for (const kind of ['police', 'fire', 'education', 'health'] as const) {
+        if ((kind === 'education' || kind === 'health') && !isResTarget) continue;
         if (getServiceReach(state, kind, tile.x, tile.y) !== 'far') continue;
         serviceBadges.push(`${farIcon[kind]}Far ${getServiceStrength(state, kind, tile.x, tile.y)}%`);
       }
     }
     if (tile.sanitationCoverage) serviceBadges.push('♻️Clean');
     if ((tile.transitCoverage ?? 0) >= 20) serviceBadges.push(`🚌${tile.transitCoverage}%`);
-    if ((tile.educationAccess ?? 0) >= 20) serviceBadges.push(`🎓${tile.educationAccess}%`);
+    if (isResTarget && (tile.educationAccess ?? 0) >= 20) serviceBadges.push(`🎓${tile.educationAccess}%`);
     const serviceSummary = serviceBadges.length > 0 ? serviceBadges.join(' ') : 'Basic';
     const isShop = tile.structure === 'market' || tile.structure === 'tavern' || tile.structure === 'emporium';
     const showSupplyStatus = tile.buildProgress >= 80 && isSupplyChainStructure(tile.structure);
@@ -2090,6 +2138,7 @@ export class HudView {
       tile.ownerCivId === state.chosenCivId ? row('Realm', esc(owner)) : '',
       row('District', esc(districtLabel)),
       row('Zone Layer', esc(zoneText)),
+      tile.buildingRot !== undefined ? row('Orientation', `${tile.buildingRot * 90}°`) : '',
       row('Fertility / Moist', `${tile.fertility}% / ${tile.moisture}%`),
       row('Land Val / Smog', tile.elevation > 0 ? `${tile.landValue ?? 40} · ${tile.pollution ?? 0} smog` : 'Coast'),
       isBuilt

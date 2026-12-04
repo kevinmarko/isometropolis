@@ -69,7 +69,7 @@ export function elRailBlockReason(t: Tile | undefined, civId: number): string | 
     return 'a highway ramp or interchange';
   }
   if (t.elevatedDeck?.kind === 'highway') return 'an elevated highway (Rail Track can pass under its deck)';
-  if (t.hasOverpass) return 'an expressway overpass';
+  if (t.hasOverpass && t.roadStyle === 'highway') return 'an expressway overpass';
   if (!PASSES_OVER.has(t.structure)) return `${STRUCTURE_DEFS[t.structure].label} in the way (demolish it or go around)`;
   return null;
 }

@@ -62,6 +62,10 @@ export function buildRoadsChunk(ctx: ChunkBuildContext): void {
       if (t.tunnelTube || t.isTunnel) {
         if (t.tunnelTube?.isPortal) {
           emitTunnelPortalTile(ctx, tx, ty, t);
+          if (t.hasRailCrossing) {
+            if (t.structure === 'road') emitSurfaceRoadTile(ctx, tx, ty, t);
+            else if (t.structure === 'rail_track') emitRailTrackTile(ctx, tx, ty, t);
+          }
         }
       } else {
         switch (t.structure) {

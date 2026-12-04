@@ -91,16 +91,16 @@ function backlog(w: WorldState, pts: { x: number; y: number }[]): number {
 describe('trash disposal & landfills', () => {
   it('a landfill fills over ticks, stops accepting at 100 and then takes no more', () => {
     const w = arena();
-    houses(w, 30); // 90 t per tick against a 60 t landfill
+    houses(w, 30); // 90 t per tick against an 800 t landfill
     placeSite(w, 'civ_landfill', 40, 41, 'landfill');
     const lf = w.tiles[41][40];
     step(w, 12);
     const early = lf.landfillFill ?? 0;
     expect(early).toBeGreaterThan(0);
     expect(early).toBeLessThan(5);
-    // A landfill at its rate takes LANDFILL_CAPACITY_TONS / 60 ticks to fill; jump near the end.
-    expect(LANDFILL_CAPACITY_TONS / 60).toBeGreaterThan(500);
-    lf.landfillFill = 99.9;
+    // A landfill at its rate takes LANDFILL_CAPACITY_TONS / 800 ticks to fill; jump near the end.
+    expect(LANDFILL_CAPACITY_TONS / 800).toBeGreaterThan(500);
+    lf.landfillFill = 99.99;
     step(w, 4);
     expect(lf.landfillFill).toBe(100);
     expect(disposalCapacityPerTick(lf)).toBe(0);
@@ -124,25 +124,36 @@ describe('trash disposal & landfills', () => {
     expect(grown).toBeGreaterThan(start + 30 * 3 * 5);
     expect(w.getChosenCiv().utilityLedger!.waste.backlog).toBeGreaterThan(0);
 
-    placeSite(w, 'civ_incinerator', 44, 40, 'incinerator'); // 90 t/tick >= the 90 t demand
+    placeSite(w, 'civ_incinerator', 44, 40, 'incinerator'); // 1,200 t/tick >= the 96 t demand
     step(w, 14);
-    // the landfill and incinerator make trash too (3 t each): 96 t against 90
+    // the landfill and incinerator make trash too (3 t each): 96 t against 1,200 t/tick capacity
     expect(w.getChosenCiv().wasteDisposalRatio).toBeGreaterThan(0.9);
     expect(backlog(w, hs)).toBeLessThan(grown * 0.1);
   });
 
   it('partial disposal sheds less per tick (8 x capacity / demand)', () => {
     const w = arena();
-    const hs = houses(w, 30);
-    placeSite(w, 'civ_landfill', 40, 41, 'landfill'); // 60 of 90 t -> ratio 2/3
+    const fs: { x: number; y: number }[] = [];
+    for (let dy = 0; dy < 12; dy++) {
+      for (let dx = 0; dx < 20; dx++) {
+        const x = 34 + dx;
+        const y = 30 + dy;
+        const t = w.tiles[y][x];
+        t.structure = 'factory';
+        t.hp = t.maxHp = 100;
+        t.buildProgress = 100;
+        fs.push({ x, y });
+      }
+    }
+    placeSite(w, 'civ_landfill', 30, 30, 'landfill'); // 800 of 1,203 t (240x5 + 3) -> ratio ~0.665
     step(w, 6);
     const r = w.getChosenCiv().wasteDisposalRatio!;
     expect(r).toBeGreaterThan(0.6);
     expect(r).toBeLessThan(0.72);
-    const b0 = backlog(w, hs);
+    const b0 = backlog(w, fs);
     step(w, 20);
-    // each covered house: -8 r + 3 (1 - r) per tick = about -3.3 until it hits 0, so the pile does not run away
-    expect(backlog(w, hs)).toBeLessThanOrEqual(b0 + 1);
+    // each covered factory: -8 r + 5 (1 - r) per tick = about -3.65 until it hits 0, so the pile does not run away
+    expect(backlog(w, fs)).toBeLessThanOrEqual(b0 + 1);
   });
 
   it('a recycling centre cuts the trash its radius makes by 30%', () => {
@@ -295,11 +306,11 @@ describe('AI trash building', () => {
 
 describe('waste site reach and landfill nuisance', () => {
   it('each site type has its own collection radius, scaled by the Utilities budget with a floor', () => {
-    expect(wasteCollectionRadius('landfill', 1)).toBe(18);
-    expect(wasteCollectionRadius('recycling_center', 1)).toBe(14);
-    expect(wasteCollectionRadius('incinerator', 1)).toBe(11);
-    expect(wasteCollectionRadius('landfill', 1.2)).toBe(22);
-    expect(wasteCollectionRadius('incinerator', 0.1)).toBe(6); // floor = ceil(base / 2)
+    expect(wasteCollectionRadius('landfill', 1)).toBe(28);
+    expect(wasteCollectionRadius('recycling_center', 1)).toBe(22);
+    expect(wasteCollectionRadius('incinerator', 1)).toBe(18);
+    expect(wasteCollectionRadius('landfill', 1.2)).toBe(34);
+    expect(wasteCollectionRadius('incinerator', 0.1)).toBe(9); // floor = ceil(base / 2)
 
     const w = arena();
     expect(w.applyToolToTiles('civ_incinerator', [{ x: 31, y: 31 }]).appliedCount).toBe(1);

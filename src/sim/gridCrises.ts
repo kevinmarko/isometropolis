@@ -268,8 +268,8 @@ export function evaluateUtilityPeakCrises(
   // With power-grid crises switched off there are no brownouts or blackouts, so the turbines never spin up
   // (no fuel bill) and the load % below is display-only.
   const overloadMw = Math.max(0, inputs.powerDemand - bufferedPowerCap);
-  const hasGeneration = inputs.powerStageActive || inputs.powerPlants > 0;
-  const canSpinPeaking = inputs.powerPlants > 0 && bufferedPowerCap > 0;
+  const hasGeneration = inputs.powerStageActive || inputs.powerPlants > 0 || bufferedPowerCap > 0;
+  const canSpinPeaking = (inputs.powerPlants > 0 || bufferedPowerCap > 0) && bufferedPowerCap > 0;
   const billedPeakingMw = Math.min(overloadMw, bufferedPowerCap * 0.38);
   const peakingFuelNeeded =
     gridCrisesOn && priorityMode === 'emergency_peaking' && canSpinPeaking && billedPeakingMw > 0
@@ -291,7 +291,7 @@ export function evaluateUtilityPeakCrises(
 
   let gridStatus: GridCrisisStatus = 'nominal';
   if (gridCrisesOn && inputs.powerStageActive && inputs.buildingsTotal > 0) {
-    if (inputs.powerPlants <= 0 || effectivePowerCap <= 0 || powerLoadPct > 135) {
+    if ((inputs.powerPlants <= 0 && inputs.basePowerCapacity <= 0) || effectivePowerCap <= 0 || powerLoadPct > 135) {
       gridStatus = 'grid_blackout';
     } else if (powerLoadPct >= 106) {
       gridStatus = 'rolling_brownouts';
@@ -355,7 +355,7 @@ export function evaluateUtilityPeakCrises(
         break;
     }
   } else if (gridStatus === 'grid_blackout') {
-    const hasAnyGeneration = inputs.powerPlants > 0 && effectivePowerCap > 0;
+    const hasAnyGeneration = (inputs.powerPlants > 0 || inputs.basePowerCapacity > 0) && effectivePowerCap > 0;
     switch (priorityMode) {
       case 'protect_homes':
         industrialOutputMult = hasAnyGeneration ? 0.68 : 0.55;

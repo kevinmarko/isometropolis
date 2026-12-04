@@ -974,7 +974,10 @@ const EL_COLUMN_OFFSET = 0.42;
 
 /** What passes under a viaduct tile at ground level, if anything. */
 function elRailUnderFamily(t: Tile | undefined): 'road' | 'rail' | 'water' | null {
-  switch (t?.structure) {
+  if (!t) return null;
+  if (t.tunnelTube?.isPortal) return t.tunnelTube.kind === 'rail' ? 'rail' : 'road';
+  if (t.hasRailCrossing && t.structure === 'road') return 'road';
+  switch (t.structure) {
     case 'road':
     case 'roundabout':
     case 'pedestrian_street':

@@ -26,7 +26,7 @@ type NodeKind = 'ground' | 'deck' | 'ramp' | 'link';
 
 function isRailStop(t: Tile): boolean {
   const s = t.structure;
-  return s === 'train_station' || s === 'grand_central' || s === 'freight_depot' || s === 'transit_portal';
+  return s === 'train_station' || s === 'grand_central' || s === 'freight_depot' || s === 'cargo_seaport' || s === 'transit_portal';
 }
 
 function isRamp(t: Tile): boolean {

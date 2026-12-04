@@ -2,9 +2,9 @@
  * Deterministic transport heights, right-hand lane offsets, 8.4s traffic signal cycle,
  * and zero-allocation filleted spline path sampling for DynamicLayer3D.
  */
-import { MAP_SIZE, Tile } from '../../types.ts';
+import { MAP_SIZE, Tile, getRailCurveGeom } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
-import { ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile } from '../coords3d.ts';
+import { ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { getRoadDeckHeightAt } from '../roads/splines.ts';
 import { overpassLift } from '../roads/overpassGeometry.ts';
 import { DIR8_VEC, LayerHint } from './types.ts';
@@ -45,14 +45,24 @@ export function sampleWorldHeight(
   const res = out ?? { y: 0, hidden: false };
   res.hidden = false;
 
-  if (layerHint === 'water') {
-    res.y = WATER_Y;
-    return res;
-  }
-
   const tx = clamp(Math.floor(x), 0, MAP_SIZE - 1);
   const ty = clamp(Math.floor(z), 0, MAP_SIZE - 1);
   const t = tiles[ty]?.[tx];
+
+  if (layerHint === 'water') {
+    if (
+      t &&
+      t.elevation > 0 &&
+      (t.structure === 'canal' ||
+        t.structure === 'drawbridge' ||
+        (t.structure === 'rail_bridge' && Boolean(t.underCanal)))
+    ) {
+      res.y = tileBaseY(t) + 0.016;
+      return res;
+    }
+    res.y = WATER_Y;
+    return res;
+  }
 
   if (layerHint === 'air') {
     res.y = groundHeightAt(mesh, tiles, x, z) + 1.45;
@@ -280,6 +290,62 @@ export class SplinePath {
     out[3] = dx / hl;
     out[4] = dy / hl;
     out[5] = dz / hl;
+  }
+}
+
+/**
+ * Expand a tile coordinate polyline into smooth world-XZ waypoints, subdividing any tile that carries `curveGeom`
+ * in the exact traversal direction (forward or reverse) so vehicles and trains hug curved roads and tracks.
+ */
+export function expandCurveTilePoints(
+  tiles: Tile[][],
+  tileCoords: ReadonlyArray<{ x: number; y: number }>,
+  ptsOut: Array<[number, number]>,
+  stepsPerCurveTile = 4,
+  isRail = false
+): void {
+  const push = (wx: number, wz: number): void => {
+    const last = ptsOut[ptsOut.length - 1];
+    if (last && Math.hypot(wx - last[0], wz - last[1]) < 1e-4) return;
+    ptsOut.push([wx, wz]);
+  };
+  const n = tileCoords.length;
+  const steps = Math.max(2, stepsPerCurveTile);
+  for (let k = 0; k < n; k++) {
+    const curr = tileCoords[k];
+    const t = tiles[curr.y]?.[curr.x];
+    const cg = isRail ? getRailCurveGeom(t) : t?.curveGeom;
+    if (!cg) {
+      push(curr.x + 0.5, curr.y + 0.5);
+      continue;
+    }
+    const inWX = curr.x + cg.inPt[0];
+    const inWZ = curr.y + cg.inPt[1];
+    const outWX = curr.x + cg.outPt[0];
+    const outWZ = curr.y + cg.outPt[1];
+    let forward = true;
+    if (k > 0) {
+      const prev = tileCoords[k - 1];
+      const px = prev.x + 0.5;
+      const pz = prev.y + 0.5;
+      const dIn = Math.hypot(px - inWX, pz - inWZ);
+      const dOut = Math.hypot(px - outWX, pz - outWZ);
+      forward = dIn <= dOut;
+    } else if (k + 1 < n) {
+      const next = tileCoords[k + 1];
+      const nx = next.x + 0.5;
+      const nz = next.y + 0.5;
+      const dIn = Math.hypot(nx - inWX, nz - inWZ);
+      const dOut = Math.hypot(nx - outWX, nz - outWZ);
+      forward = dOut <= dIn;
+    }
+    for (let s = 0; s <= steps; s++) {
+      const u = forward ? s / steps : 1 - s / steps;
+      const mu = 1 - u;
+      const lx = mu * mu * cg.inPt[0] + 2 * mu * u * cg.ctrlPt[0] + u * u * cg.outPt[0];
+      const lz = mu * mu * cg.inPt[1] + 2 * mu * u * cg.ctrlPt[1] + u * u * cg.outPt[1];
+      push(curr.x + lx, curr.y + lz);
+    }
   }
 }
 

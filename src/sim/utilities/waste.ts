@@ -18,8 +18,8 @@
 import type { Civilization, StructureType, Tile, WorldContext } from '../../types.ts';
 import { STRUCTURE_DEFS, getDepartmentBudgetMult } from '../constants.ts';
 
-/** Tons a landfill takes before it is full (100%). One landfill at its 60 t/tick lasts ~830 ticks (~8.7 pace years). */
-export const LANDFILL_CAPACITY_TONS = 50000;
+/** Tons a landfill takes before it is full (100%). One landfill at 800 t/tick lasts ~3,000 ticks (~31.25 pace years). */
+export const LANDFILL_CAPACITY_TONS = 2_400_000;
 /** Share of generated trash a recycling centre removes inside its radius (x0.7). */
 export const RECYCLING_GENERATION_CUT = 0.3;
 /** Gold per finished incinerator per tick (the ledger's fuel figure for waste-to-energy plants). */
@@ -29,18 +29,18 @@ export const COLLECTION_RATE = 8;
 
 /** MW produced by one finished incinerator (waste-to-energy). Read by power.ts. */
 export function incineratorMw(_ctx: WorldContext, civ: Civilization | null, _t: Tile): number {
-  return (civ?.era ?? 1) >= 3 ? 45 : 25;
+  return (civ?.era ?? 1) >= 3 ? 150 : 75;
 }
 
 /** Tons of trash per tick one finished disposal site can take. A full landfill takes 0. */
 export function disposalCapacityPerTick(t: Tile): number {
   switch (t.structure) {
     case 'landfill':
-      return (t.landfillFill ?? 0) >= 100 ? 0 : 60;
+      return (t.landfillFill ?? 0) >= 100 ? 0 : 800;
     case 'incinerator':
-      return 90;
+      return 1200;
     case 'recycling_center':
-      return 25;
+      return 350;
     default:
       return 0;
   }
@@ -53,9 +53,9 @@ export function disposalCapacityPerTick(t: Tile): number {
  * urban beat; a recycling centre sits between. The budget scales it, with a floor of half the base.
  */
 export const WASTE_COLLECTION_RADIUS: Readonly<Partial<Record<StructureType, number>>> = {
-  landfill: 18,
-  recycling_center: 14,
-  incinerator: 11,
+  landfill: 28,
+  recycling_center: 22,
+  incinerator: 18,
 };
 
 export function wasteCollectionRadius(st: StructureType, utilMult: number): number {
@@ -182,6 +182,7 @@ export function finishLandfillClear(ctx: WorldContext, fp: LandfillFootprint): v
         c.buildProgress = 100;
         c.multiTileOrigin = null;
         c.multiTileSize = null;
+        c.buildingRot = undefined;
       }
       ctx.markTileDirty?.(c.x, c.y);
     }
@@ -251,8 +252,8 @@ export function aiWasteBuildWanted(civ: Civilization, pending: (st: StructureTyp
     else spare++;
   }
   const replace = nearFull && spare === 0 && landfills <= L.landfills.length;
-  const maxLandfills = 1 + Math.floor(civ.population / 160);
-  const maxIncinerators = 1 + Math.floor(civ.population / 420);
+  const maxLandfills = Math.max(2, 1 + Math.floor(civ.population / 3500));
+  const maxIncinerators = 1 + Math.floor(civ.population / 3000);
   if (civ.era >= 2 && incinerators < maxIncinerators && (short || replace) && landfills >= 1) return 'incinerator';
   if (landfills < maxLandfills && (landfills === 0 ? demand > 0 || L.backlog > 20 : short || replace)) {
     return 'landfill';

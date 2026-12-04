@@ -52,6 +52,7 @@ const DAY_SPEED = Number(opt('day-speed', 0.014));
 const OUT = path.resolve(ROOT, opt('out', 'captures/perfbench'));
 const HEADLESS = flag('headless') ? true : flag('headed') ? false : !isMac;
 const PORT = Number(opt('port', 4173));
+const ROAD_LATENCY = flag('road-latency');
 
 function parseShots(spec) {
   const all = DEFAULT_SHOTS.split(';').map((s) => {
@@ -309,6 +310,117 @@ try {
 
   // Every switch in src/render3d/perf/perfFlags.ts (keep in sync when one is added).
   const OFF = { farTrees: false, farThin: false, farBlobs: false, farWater: false, farTerrainMerge: false, farStrataBands: false, terrainLod: false, tightCull: false, shadowFit: false, shadowRes: false, shadowSun: false, dynShadow: false };
+  if (ROAD_LATENCY) {
+    await page.evaluate(() => {
+      const d = window.__isoDebug;
+      d.ux?.endTour?.();
+      d.shotMode(false);
+    });
+    await evalBuildAll(page);
+    const measureDrag = async (label, start, end, curve) => {
+      await page.evaluate(({ start, end, curve }) => {
+        const d = window.__isoDebug;
+        d.freezeTime(30);
+        const st = d.getState();
+        st.infiniteMana = true;
+        for (let y = Math.min(start.y, end.y) - 2; y <= Math.max(start.y, end.y) + 2; y++) {
+          for (let x = Math.min(start.x, end.x) - 2; x <= Math.max(start.x, end.x) + 2; x++) {
+            const t = st.tiles[y]?.[x];
+            if (!t) continue;
+            t.elevation = 1;
+            t.terrain = 'grass';
+            t.structure = 'none';
+            t.zone = 'none';
+            t.ownerCivId = st.chosenCivId;
+            st.markTileDirty(x, y);
+          }
+        }
+        d.focusTile(Math.round((start.x + end.x) / 2), Math.round((start.y + end.y) / 2), 1.5);
+        const btn = document.querySelector('button[data-tool="civ_road"]');
+        btn?.click();
+        const curveBtn = document.querySelector('[data-drag-mode="curve"], #btn-road-curve-mode, button[data-road-mode="curve"]');
+        if (curveBtn) {
+          const pressed = curveBtn.getAttribute('aria-pressed') === 'true' || curveBtn.classList.contains('active');
+          if (Boolean(curve) !== pressed) curveBtn.click();
+        }
+      }, { start, end, curve });
+      await evalBuildAll(page);
+      const pts = await page.evaluate(({ start, end }) => {
+        const d = window.__isoDebug;
+        const tiles = d.getState().tiles;
+        const maxIdx = tiles.length - 1;
+        const cam = d.cam;
+        const rot = (((cam.rotation || 0) % 4) + 4) % 4;
+        const canvas = document.getElementById('city-canvas');
+        const rect = canvas.getBoundingClientRect();
+        const proj = (tx, ty) => {
+          const rx = rot === 1 ? maxIdx - ty : rot === 2 ? maxIdx - tx : rot === 3 ? ty : tx;
+          const ry = rot === 1 ? tx : rot === 2 ? maxIdx - ty : rot === 3 ? maxIdx - tx : ty;
+          const wx = (rx - ry) * 24;
+          const wy = (rx + ry) * 12;
+          const elev = tiles[ty]?.[tx]?.elevation ?? 1;
+          const topX = (wx - cam.x) * cam.zoom + rect.width / 2;
+          const topY = (wy - cam.y) * cam.zoom + rect.height / 2 - elev * 10 * cam.zoom;
+          return { x: rect.left + topX, y: rect.top + topY + 12 * cam.zoom };
+        };
+        return { p0: proj(start.x, start.y), p1: proj(end.x, end.y) };
+      }, { start, end });
+      await page.mouse.move(pts.p0.x, pts.p0.y);
+      await page.mouse.down();
+      await page.mouse.move(pts.p1.x, pts.p1.y, { steps: 6 });
+      await page.evaluate(() => {
+        window.__pbMetricsPromise = new Promise((resolve) => {
+          window.addEventListener('pointerup', () => {
+            const t0 = performance.now();
+            const d = window.__isoDebug;
+            const r3d = d.r3d?.();
+            let firstBuildMs = 0;
+            const origRender = r3d && typeof r3d.render === 'function' ? r3d.render.bind(r3d) : null;
+            if (r3d && origRender) {
+              r3d.render = function (...args) {
+                const res = origRender(...args);
+                const st = d.stats3D();
+                if ((st?.buildMs ?? 0) > 0 && firstBuildMs === 0) firstBuildMs = st.buildMs;
+                return res;
+              };
+            }
+            requestAnimationFrame(() => {
+              const firstRafMs = performance.now() - t0;
+              const firstStats = d.stats3D();
+              const checkSettled = () => {
+                if ((d.stats3D()?.pendingChunks ?? 0) > 0) {
+                  requestAnimationFrame(checkSettled);
+                } else {
+                  if (r3d && origRender) r3d.render = origRender;
+                  const st3 = d.stats3D();
+                  resolve({
+                    firstRafMs,
+                    settledMs: performance.now() - t0,
+                    pendingChunks: st3?.pendingChunks ?? 0,
+                    buildMs: firstBuildMs || firstStats?.buildMs || st3?.buildMs || 0,
+                  });
+                }
+              };
+              checkSettled();
+            });
+          }, { once: true, capture: true });
+        });
+      });
+      await page.mouse.up();
+      const info = await page.evaluate(async (endCoord) => {
+        const metrics = await window.__pbMetricsPromise;
+        const placed = window.__isoDebug.getState().tiles[endCoord.y]?.[endCoord.x]?.structure === 'road';
+        return { ...metrics, placed };
+      }, end);
+      console.log(`[perfbench road-latency] ${label}: firstRaf=${info.firstRafMs.toFixed(2)}ms settled=${info.settledMs.toFixed(2)}ms buildMs=${info.buildMs.toFixed(2)}ms pending=${info.pendingChunks} placed=${info.placed}`);
+      return { label, ...info };
+    };
+    await measureDrag('straight_11', { x: 90, y: 85 }, { x: 100, y: 85 }, false);
+    await measureDrag('curved_11', { x: 90, y: 82 }, { x: 100, y: 92 }, true);
+    await browser.close().catch(() => {});
+    server?.stop();
+    process.exit(0);
+  }
   const modes = NO_AB ? [['on', null]] : [['off', OFF], ['on', null]];
   const results = [];
   for (const s of shots) {

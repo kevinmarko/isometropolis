@@ -27,6 +27,7 @@ import {
   buildFilletedSpline,
   buildSignalMask,
   clamp,
+  expandCurveTilePoints,
   getRightHandLaneOffset,
   isTrafficAxisGreen,
   sampleWorldHeight,
@@ -206,6 +207,10 @@ function roadTopologySignature(tiles: Tile[][], out: Int32Array): void {
       if (t.roadStyle !== undefined) v = (v * 31 + sigId(t.roadStyle)) | 0;
       if (t.roadDir !== undefined) v = (v * 31 + t.roadDir + 1) | 0;
       if (t.diagEdges) v = (v * 31 + t.diagEdges) | 0;
+      if (t.curveGeom) {
+        const cg = t.curveGeom;
+        v = (v * 31 + Math.round(cg.inPt[0] * 1000) + Math.round(cg.outPt[1] * 1000) + (cg.seq ?? 0) + 13) | 0;
+      }
       if (t.isTunnel) v = (v * 31 + 7) | 0;
       if (t.hasOverpass) v = (v * 31 + 11) | 0;
       if (t.bridgeKind !== undefined) v = (v * 31 + sigId(t.bridgeKind)) | 0;
@@ -307,7 +312,11 @@ export class TrafficManager {
     this.hasTopoSig = false;
   }
 
-  private rebuildIfNeeded(state: WorldState, mesh: TerrainMeshCache): void {
+  private rebuildIfNeeded(state: WorldState, mesh: TerrainMeshCache, deferRebuild = false): void {
+    const sameWorld = this.lastStateRef === state && this.lastTilesRef === state.tiles;
+    if (deferRebuild && sameWorld && this.hasTopoSig) {
+      return;
+    }
     const odCount = state.odFlowIndex ? state.odFlowIndex.size : 0;
     // The solver swaps in a new flow index every run: rebuild only when the flows' routes actually differ.
     let odChanged = this.lastOdCount !== odCount;
@@ -315,7 +324,6 @@ export class TrafficManager {
       odChanged = odFlowSignature(state.odFlowIndex) !== this.lastOdSig;
       if (!odChanged) this.lastOdRef = state.odFlowIndex;
     }
-    const sameWorld = this.lastStateRef === state && this.lastTilesRef === state.tiles;
     if (sameWorld && this.lastDirtyVersion === state.renderDirtyVersion && !odChanged) {
       return;
     }
@@ -978,10 +986,8 @@ export class TrafficManager {
                 const key = `${first.x},${first.y}->${last.x},${last.y}`;
                 if (!seenOd.has(key)) {
                   seenOd.add(key);
-                  const pts: Array<readonly [number, number]> = [];
-                  for (let k = segStart; k < i; k++) {
-                    pts.push([flow.path[k].x + 0.5, flow.path[k].y + 0.5]);
-                  }
+                  const pts: Array<[number, number]> = [];
+                  expandCurveTilePoints(tiles, flow.path.slice(segStart, i), pts);
                   const spl = buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.28, undefined, true);
                   if (spl.totalLen > 1.5) {
                     for (let k = segStart; k < i; k++) odCover[flow.path[k].y * MAP_SIZE + flow.path[k].x] = 1;
@@ -1020,6 +1026,7 @@ export class TrafficManager {
         const t = tiles[y][x];
         if (
           isSurfaceDriveable(t) &&
+          !t.curveGeom &&
           t.roadStyle !== 'dirt' &&
           t.roadStyle !== 'highway' &&
           !t.isTunnel &&
@@ -1034,6 +1041,7 @@ export class TrafficManager {
             const ct = tiles[y][ex];
             if (
               !isSurfaceDriveable(ct) ||
+              ct.curveGeom ||
               ct.roadStyle === 'dirt' ||
               (ct.roadStyle === 'highway' && !streetPassesUnder(tiles, ex, y, true)) ||
               ct.isTunnel ||
@@ -1082,6 +1090,7 @@ export class TrafficManager {
         const t = tiles[y][x];
         if (
           isSurfaceDriveable(t) &&
+          !t.curveGeom &&
           t.roadStyle !== 'dirt' &&
           t.roadStyle !== 'highway' &&
           !t.isTunnel &&
@@ -1096,6 +1105,7 @@ export class TrafficManager {
             const ct = tiles[ex][x];
             if (
               !isSurfaceDriveable(ct) ||
+              ct.curveGeom ||
               ct.roadStyle === 'dirt' ||
               (ct.roadStyle === 'highway' && !streetPassesUnder(tiles, x, ex, false)) ||
               ct.isTunnel ||
@@ -1134,6 +1144,141 @@ export class TrafficManager {
         } else {
           y++;
         }
+      }
+    }
+
+    // 5b. Extract curved & diagonal 8-connected surface corridors so standalone curves and 45° roads spawn traffic
+    const usedCurveDiag = new Uint8Array(MAP_SIZE * MAP_SIZE);
+    const diagSteps: ReadonlyArray<{ dx: number; dy: number; bit: number; opp: number }> = [
+      { dx: 1, dy: -1, bit: 1, opp: 4 },
+      { dx: 1, dy: 1, bit: 2, opp: 8 },
+      { dx: -1, dy: 1, bit: 4, opp: 1 },
+      { dx: -1, dy: -1, bit: 8, opp: 2 },
+    ];
+    const orthoSteps: ReadonlyArray<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    const isCurveDiagCandidate = (ct: Tile | undefined): boolean =>
+      Boolean(
+        ct &&
+          isSurfaceDriveable(ct) &&
+          !ct.elevatedDeck &&
+          ct.roadStyle !== 'dirt' &&
+          ct.roadStyle !== 'highway' &&
+          !ct.isTunnel &&
+          !ct.tunnelTube
+      );
+    const stepNextCurveDiag = (
+      cx: number,
+      cy: number,
+      startOneWay: boolean,
+      startDir: CardinalDir8 | undefined,
+      visited: Uint8Array
+    ): { x: number; y: number } | null => {
+      const ct = tiles[cy][cx];
+      let best: { x: number; y: number; prio: number } | null = null;
+      for (const [ox, oy] of orthoSteps) {
+        const nx = cx + ox;
+        const ny = cy + oy;
+        if (nx < 0 || nx >= MAP_SIZE || ny < 0 || ny >= MAP_SIZE) continue;
+        if (visited[ny * MAP_SIZE + nx]) continue;
+        const nt = tiles[ny][nx];
+        if (!isCurveDiagCandidate(nt)) continue;
+        const ntOneWay = nt.roadStyle === 'one_way';
+        if (ntOneWay !== startOneWay) continue;
+        if (startOneWay && nt.roadDir !== startDir) continue;
+        const prio = nt.curveGeom ? 3 : (nt.diagEdges ?? 0) !== 0 ? 2 : 1;
+        if (!best || prio > best.prio) best = { x: nx, y: ny, prio };
+      }
+      for (const ds of diagSteps) {
+        const nx = cx + ds.dx;
+        const ny = cy + ds.dy;
+        if (nx < 0 || nx >= MAP_SIZE || ny < 0 || ny >= MAP_SIZE) continue;
+        if (visited[ny * MAP_SIZE + nx]) continue;
+        const nt = tiles[ny][nx];
+        if (!isCurveDiagCandidate(nt)) continue;
+        if (((ct.diagEdges ?? 0) & ds.bit) === 0 && ((nt.diagEdges ?? 0) & ds.opp) === 0) continue;
+        const ntOneWay = nt.roadStyle === 'one_way';
+        if (ntOneWay !== startOneWay) continue;
+        if (startOneWay && nt.roadDir !== startDir) continue;
+        const prio = nt.curveGeom ? 4 : 3;
+        if (!best || prio > best.prio) best = { x: nx, y: ny, prio };
+      }
+      return best ? { x: best.x, y: best.y } : null;
+    };
+
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = tiles[y][x];
+        if (usedCurveDiag[y * MAP_SIZE + x]) continue;
+        if (!isCurveDiagCandidate(t)) continue;
+        if (!t.curveGeom && (t.diagEdges ?? 0) === 0) continue;
+        const startOneWay = t.roadStyle === 'one_way';
+        const startDir = t.roadDir;
+
+        // Trace both directions from (x, y) so we capture the entire curved/diagonal corridor
+        const back: Array<{ x: number; y: number }> = [];
+        const fwd: Array<{ x: number; y: number }> = [{ x, y }];
+        usedCurveDiag[y * MAP_SIZE + x] = 1;
+
+        let bx = x;
+        let by = y;
+        for (let guard = 0; guard < 256; guard++) {
+          const prev = stepNextCurveDiag(bx, by, startOneWay, startDir, usedCurveDiag);
+          if (!prev) break;
+          usedCurveDiag[prev.y * MAP_SIZE + prev.x] = 1;
+          back.push(prev);
+          bx = prev.x;
+          by = prev.y;
+        }
+        let fx = x;
+        let fy = y;
+        for (let guard = 0; guard < 256; guard++) {
+          const next = stepNextCurveDiag(fx, fy, startOneWay, startDir, usedCurveDiag);
+          if (!next) break;
+          usedCurveDiag[next.y * MAP_SIZE + next.x] = 1;
+          fwd.push(next);
+          fx = next.x;
+          fy = next.y;
+        }
+        back.reverse();
+        const chain = [...back, ...fwd];
+        if (chain.length < 3) continue;
+
+        if (startOneWay && startDir !== undefined) {
+          const dv = DIR8_VEC[startDir];
+          const c0 = chain[0];
+          const c1 = chain[1];
+          if ((c1.x - c0.x) * dv[0] + (c1.y - c0.y) * dv[1] < 0) chain.reverse();
+        }
+        const pts: Array<[number, number]> = [];
+        expandCurveTilePoints(tiles, chain, pts);
+        if (pts.length < 3) continue;
+        const spl = buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.25, undefined, true);
+        if (spl.totalLen < 1.0) continue;
+        let cov = 0;
+        let busTramCount = 0;
+        for (const c of chain) {
+          cov += odCover[c.y * MAP_SIZE + c.x];
+          const ct = tiles[c.y][c.x];
+          if (ct.roadStyle === 'bus_tram' || (ct.roadStyle as string) === 'bus_lane') busTramCount++;
+        }
+        this.streams.push({
+          odCoverFrac: cov / chain.length,
+          spline: spl,
+          layerHint: 'surface',
+          laneSlot: 1,
+          baseSpeed: 1.05,
+          isHighway: false,
+          isDirt: false,
+          isBusTram: busTramCount > chain.length * 0.4,
+          isCloverleaf: false,
+          isOneWay: startOneWay,
+          isRamp: false,
+        });
       }
     }
 
@@ -1519,9 +1664,10 @@ export class TrafficManager {
     targetZ: number,
     cullR: number,
     emitter: DynamicEmitter,
-    buses?: CarOccupancy
+    buses?: CarOccupancy,
+    deferRebuild = false
   ): void {
-    this.rebuildIfNeeded(state, mesh);
+    this.rebuildIfNeeded(state, mesh, deferRebuild);
     this.occupancy.reset();
     const tiles = state.tiles;
     const cullR2 = cullR <= 0 ? -1 : cullR * cullR;

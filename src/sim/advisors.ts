@@ -1,4 +1,4 @@
-import { getAllStationLoads } from './serviceCapacity.ts';
+import { getAllStationLoads, isResidentialServiceTarget } from './serviceCapacity.ts';
 import { evaluateCitySystems } from './citySystems.ts';
 import { computeCityAttractiveness } from './civAi.ts';
 import { ERA_DEFS, MAX_ERA } from './constants.ts';
@@ -19,6 +19,8 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
 
   let chosenShrines = 0;
   let chosenFarms = 0;
+  let residentialCount = 0;
+  const residentialDistrictIds = new Set<number>();
   let plagueCount = 0;
   let hospitals = 0;
   let lavaCount = 0;
@@ -43,6 +45,10 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
           blockadedDocks++;
           if (!firstBlockade) firstBlockade = { x, y };
         }
+      }
+      if (t.ownerCivId === chosen.id && t.structure !== 'none' && isResidentialServiceTarget(t)) {
+        residentialCount++;
+        if (t.districtId) residentialDistrictIds.add(t.districtId);
       }
       if (t.ownerCivId === chosen.id && t.buildProgress >= 80) {
         if (
@@ -317,21 +323,23 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   );
   const severeBrainDrain = Boolean(mig && (mig.netSkilledDelta <= -2 || mig.brainDrainOut >= 2));
   const agingDistrict = (demo?.districtCohorts ?? [])
-    .filter(
-      (dc) =>
-        dc.population > 0 &&
-        dc.seniorCareDemandFactor >= 1.15 &&
-        (dc.hospitalAccessPct < 60 || dc.parkAccessPct < 60 || dc.transitAccessPct < 50)
-    )
-    .sort(
-      (a, b) =>
-        a.hospitalAccessPct + a.parkAccessPct + a.transitAccessPct - (b.hospitalAccessPct + b.parkAccessPct + b.transitAccessPct)
-    )[0];
+    .filter((dc) => {
+      if (!(dc.population > 0 && dc.seniorCareDemandFactor >= 1.15)) return false;
+      const hasRes = residentialDistrictIds.has(dc.districtId);
+      return (hasRes && dc.hospitalAccessPct < 60) || dc.parkAccessPct < 60 || dc.transitAccessPct < 50;
+    })
+    .sort((a, b) => {
+      const aHosp = residentialDistrictIds.has(a.districtId) ? a.hospitalAccessPct : 100;
+      const bHosp = residentialDistrictIds.has(b.districtId) ? b.hospitalAccessPct : 100;
+      return aHosp + a.parkAccessPct + a.transitAccessPct - (bHosp + b.parkAccessPct + b.transitAccessPct);
+    })[0];
   const agingCareDeficit = Boolean(
     demo &&
       (agingDistrict ||
         (demo.seniorCareDemandFactor >= 1.25 &&
-          (demo.hospitalAccessPct < 60 || demo.parkAccessPct < 60 || demo.transitAccessPct < 50)))
+          ((residentialCount > 0 && demo.hospitalAccessPct < 60) ||
+            demo.parkAccessPct < 60 ||
+            demo.transitAccessPct < 50)))
   );
   const demoStatus: 'good' | 'warn' | 'urgent' =
     (activeBottlenecks.length > 0 && minStaffingRatio < 0.65) || severeBrainDrain
@@ -354,7 +362,8 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
   const careNeeds: string[] = [];
   const careCheck = agingDistrict ?? demo;
   if (careCheck) {
-    if (careCheck.hospitalAccessPct < 60) careNeeds.push('Hospitals');
+    const careHasRes = agingDistrict ? residentialDistrictIds.has(agingDistrict.districtId) : residentialCount > 0;
+    if (careHasRes && careCheck.hospitalAccessPct < 60) careNeeds.push('Hospitals');
     if (careCheck.parkAccessPct < 60) careNeeds.push('Parks/Biodomes');
     if (careCheck.transitAccessPct < 50) careNeeds.push('Transit/Metro');
   }
@@ -382,7 +391,7 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
         ? `Migration: ${mig.talentInflow} in / ${mig.brainDrainOut} out (net ${mig.netSkilledDelta >= 0 ? '+' : ''}${mig.netSkilledDelta}; Push ${mig.pushScore}/Pull ${mig.pullScore}${mig.drivers.length ? ` · ${mig.drivers.map((d) => d.replace(/_/g, ' ')).join(', ')}` : ''})${brainDrainActive ? ` — ${migrationFixParts.join(', ')}` : ''}.`
         : 'Talent migration balanced across regional borders.',
       demo
-        ? `Cohorts (Avg ${demo.avgCohortAgeYears}y, School ×${demo.schoolDemandFactor.toFixed(2)}, Care ×${demo.seniorCareDemandFactor.toFixed(2)}): Hospital ${demo.hospitalAccessPct}% · Park ${demo.parkAccessPct}% · Transit ${demo.transitAccessPct}% · Treasury Pensions -${computeTreasuryPensionDrag(demo).toFixed(1)}🪙/t (gross -${demo.pensionCostGold.toFixed(1)}🪙/t, payroll net ${demo.netPensionBalanceGold >= 0 ? '+' : ''}${demo.netPensionBalanceGold.toFixed(1)}🪙/t)${agingDistrict ? ` — prioritize ${careNeeds.join(', ') || 'care'} in ${agingDistrict.districtName}` : ''}.`
+        ? `Cohorts (Avg ${demo.avgCohortAgeYears}y, School ×${demo.schoolDemandFactor.toFixed(2)}, Care ×${demo.seniorCareDemandFactor.toFixed(2)}): ${residentialCount > 0 ? `Hospital ${demo.hospitalAccessPct}% · ` : ''}Park ${demo.parkAccessPct}% · Transit ${demo.transitAccessPct}% · Treasury Pensions -${computeTreasuryPensionDrag(demo).toFixed(1)}🪙/t (gross -${demo.pensionCostGold.toFixed(1)}🪙/t, payroll net ${demo.netPensionBalanceGold >= 0 ? '+' : ''}${demo.netPensionBalanceGold.toFixed(1)}🪙/t)${agingDistrict ? ` — prioritize ${careNeeds.join(', ') || 'care'} in ${agingDistrict.districtName}` : ''}.`
         : 'Generational cohorts and pensions stable.',
     ],
     focusTile:

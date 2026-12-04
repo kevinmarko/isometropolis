@@ -51,6 +51,7 @@ import {
   getLatestCitySystemsReport,
   jobsProvidedBy,
   linkDisconnectedRoadIslands,
+  propagateRoadConnectedIncremental,
   stampPlayerCleared,
   isTramStopTile,
   requiresRoadConnection,
@@ -90,6 +91,7 @@ import {
   isMultiTile2x2,
   isMultiTilePrimary,
   isMunicipalVehicleRole,
+  isRotatableBuildingTool,
   isSizableDecreeTool,
   isWaterPipeEra,
   isGroundExpressway,
@@ -294,7 +296,7 @@ import {
   TRANSIT_SCHEDULE_ORDER,
 } from './transitEconomics.ts';
 import { GRID_PRIORITY_DEFS, isValidGridPriorityMode } from './gridCrises.ts';
-import { isElRailRaisedEnd, isElRailRamp, touchesElRail } from './elRailRamps.ts';
+import { isElRailRaisedEnd, isElRailRamp, syncElRailRamps, touchesElRail, type ElRailRampSyncSource } from './elRailRamps.ts';
 import { type RailLevel, findRailRoute, isBranchUnderElRail } from './railRouting.ts';
 import { VIADUCT_BLOCK_REASON, isViaductOverhead, planElRailDrag, viaductBlocks } from './elRailPlacement.ts';
 import {
@@ -321,6 +323,7 @@ import {
   Coord,
   CorridorDragPlan,
   CrossCivLaborSummary,
+  CurveTileGeom,
   DeityAspectId,
   DepartmentBudgetId,
   DistrictArchTheme,
@@ -377,7 +380,27 @@ import {
   WorldTensionReport,
   ZoneCategory,
   ZoneDensity,
+  getRailCurveGeom,
 } from '../types.ts';
+
+function cloneCurveTileGeom(g: CurveTileGeom): CurveTileGeom {
+  const num = (v: unknown, fb: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fb);
+  const pair = (p: unknown, fx: number, fz: number): [number, number] =>
+    Array.isArray(p) && p.length >= 2 ? [num(p[0], fx), num(p[1], fz)] : [fx, fz];
+  return {
+    inPt: pair(g.inPt, 0, 0.5),
+    ctrlPt: pair(g.ctrlPt, 0.5, 0.5),
+    outPt: pair(g.outPt, 1, 0.5),
+    tIn: pair(g.tIn, 1, 0),
+    tOut: pair(g.tOut, 1, 0),
+    tangent: pair(g.tangent, 1, 0),
+    curvature: num(g.curvature, 0),
+    t0: num(g.t0, 0),
+    t1: num(g.t1, 1),
+    ...(g.s0 !== undefined ? { s0: num(g.s0, 0) } : {}),
+    ...(g.seq !== undefined ? { seq: Math.round(num(g.seq, 0)) } : {}),
+  };
+}
 
 const PACKED_TERRAINS: readonly TerrainType[] = [
   'deep_water',
@@ -559,6 +582,8 @@ interface PackedSnapshotPayload extends Omit<WorldSnapshot, 'tiles'> {
   tiles?: Tile[][];
 }
 
+export type DirtyTileKind = 'road' | 'rail' | 'full';
+
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
@@ -588,9 +613,9 @@ export interface WorldOptions {
 
 /** A corridor laying an expressway over a street or rail tile (not a tunnel) carries it on an overpass. */
 function corridorMakesOverpass(t: Tile, roadStyle: RoadStyle): boolean {
-  if (roadStyle !== 'highway' || t.elevation >= 3) return false;
+  if (roadStyle !== 'highway' || t.elevation >= 3 || t.tunnelTube) return false;
   const crossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
-  return crossRoad || t.structure === 'rail_track' || Boolean(t.hasRailCrossing);
+  return crossRoad || t.structure === 'rail_track' || t.structure === 'rail_bridge' || Boolean(t.hasRailCrossing);
 }
 
 export class WorldState implements WorldContext {
@@ -665,6 +690,13 @@ export class WorldState implements WorldContext {
   public dirtyTileOverflow = false;
   /** Per packed tile: the index in `dirtyTileCoords` of its last push (a hint for markTileDirty's duplicate check). */
   private dirtyTileSlot: Uint16Array | null = null;
+  /**
+   * Parallel per-packed-tile dirty classification (`0 = road`, `1 = rail`, `2 = full`).
+   * Unlisted/trimmed tiles default to `2` (`full`). Upgrades monotonically on duplicate marks.
+   */
+  public dirtyTileKind: Uint8Array | null = null;
+  /** True when a fast road/rail/zone commit deferred whole-map `evaluateCitySystems`. */
+  public pendingCitySystemsSync = false;
   /**
    * AD9: bumped by markTileDirty near el-rail tiles (unless `topology` is false); the ramp fix-up (elRailRamps.ts)
    * recomputes only on change.
@@ -1411,11 +1443,21 @@ export class WorldState implements WorldContext {
     ) {
       return null;
     }
-    const histCap = captureForEdit(this);
-
     const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
     const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;
     const { w: mw, h: mh } = getMultiTileSize(t);
+    const scope: number[] = [];
+    let nearElRail = false;
+    for (let dy = 0; dy < mh; dy++) {
+      for (let dx = 0; dx < mw; dx++) {
+        const sx = ox + dx;
+        const sy = oy + dy;
+        if (!inBounds(sx, sy)) continue;
+        if (touchesElRail(this.tiles, sx, sy)) nearElRail = true;
+        scope.push(sy * MAP_SIZE + sx);
+      }
+    }
+    const histCap = captureForEdit(this, nearElRail ? undefined : scope);
     const nextVal = !Boolean(this.tiles[oy]?.[ox]?.historic ?? t.historic);
     for (let dy = 0; dy < mh; dy++) {
       for (let dx = 0; dx < mw; dx++) {
@@ -2196,17 +2238,31 @@ export class WorldState implements WorldContext {
    * `topology = false` for a change that cannot alter rail topology (power, shortage, bus-stop and tram flags): it
    * then skips the `railTopologyVersion` bump that reopens the el-rail ramp gate (elRailRamps.ts).
    */
-  public markTileDirty(x: number, y: number, topology = true): void {
+  public markTileDirty(x: number, y: number, topology = true, kind: DirtyTileKind = 'full'): void {
     if (!inBounds(x, y)) return;
     this.renderDirtyVersion++;
     if (topology && touchesElRail(this.tiles, x, y)) this.railTopologyVersion++;
     const packed = y * MAP_SIZE + x;
+    const kindCode = !topology && kind === 'full' ? 3 : kind === 'road' ? 0 : kind === 'rail' ? 1 : 2;
+    let kinds = this.dirtyTileKind;
+    if (!kinds) {
+      kinds = new Uint8Array(MAP_SIZE * MAP_SIZE);
+      kinds.fill(2);
+      this.dirtyTileKind = kinds;
+    }
     const list = this.dirtyTileCoords;
     const slots = (this.dirtyTileSlot ??= new Uint16Array(MAP_SIZE * MAP_SIZE));
     // O(1) duplicate check. The slot is only a hint: it counts only if that entry of the current list still holds
     // this tile, so trims, markAllRenderDirty, a restore or a replaced list never need to reset it.
     const slot = slots[packed];
-    if (slot < list.length && list[slot] === packed) return;
+    if (slot < list.length && list[slot] === packed) {
+      // Upgrade monotonically: utility (3) -> road (0) -> rail (1) -> full (2); never downgrade full (2).
+      const prev = kinds[packed];
+      const rank = (k: number): number => (k === 3 ? 0 : k === 0 ? 1 : k === 1 ? 2 : 3);
+      if (rank(kindCode) > rank(prev)) kinds[packed] = kindCode;
+      return;
+    }
+    kinds[packed] = kindCode;
     if (list.length < 512) {
       slots[packed] = list.length;
       list.push(packed);
@@ -2220,6 +2276,11 @@ export class WorldState implements WorldContext {
     this.renderFullDirtyVersion++;
     // Skip one stream position so every reader, wherever it was, sees that it missed something and redraws in full.
     this.dirtyTileSeqBase += this.dirtyTileCoords.length + 1;
+    if (this.dirtyTileKind) {
+      for (let i = 0; i < this.dirtyTileCoords.length; i++) {
+        this.dirtyTileKind[this.dirtyTileCoords[i]] = 2;
+      }
+    }
     this.dirtyTileCoords = [];
     this.dirtyTileOverflow = false;
   }
@@ -2231,6 +2292,11 @@ export class WorldState implements WorldContext {
    */
   public trimRenderDirtyTiles(): void {
     if (this.dirtyTileCoords.length === 0 && !this.dirtyTileOverflow) return;
+    if (this.dirtyTileKind) {
+      for (let i = 0; i < this.dirtyTileCoords.length; i++) {
+        this.dirtyTileKind[this.dirtyTileCoords[i]] = 2;
+      }
+    }
     this.dirtyTileSeqBase += this.dirtyTileCoords.length + (this.dirtyTileOverflow ? 1 : 0);
     this.dirtyTileCoords = [];
     this.dirtyTileOverflow = false;
@@ -2342,7 +2408,7 @@ export class WorldState implements WorldContext {
     if (t.structure === 'aqueduct') {
       t.waterPipe = false;
     }
-    const restoreCanal = preserveCanal && t.structure === 'drawbridge' && Boolean(t.underCanal);
+    const restoreCanal = preserveCanal && (t.structure === 'drawbridge' || t.structure === 'rail_bridge') && Boolean(t.underCanal);
     t.historic = false;
     t.builtYear = undefined; // a rebuilt lot is a new building: neighborhoods.ts re-stamps its age
     t.blightLevel = undefined; // same as never blighted (read as `?? 0`); undefined keeps packed and full saves identical
@@ -2356,6 +2422,7 @@ export class WorldState implements WorldContext {
     t.hasBusStop = false;
     t.transferHub = false;
     t.multiTileSize = null;
+    t.buildingRot = undefined;
     if (restoreCanal) {
       t.structure = 'canal';
       t.hp = STRUCTURE_DEFS.canal.maxHp;
@@ -2368,6 +2435,8 @@ export class WorldState implements WorldContext {
       t.roadStyle = undefined;
       t.roadDir = undefined;
       t.diagEdges = undefined;
+      t.curveGeom = undefined;
+      t.railCurveGeom = undefined;
       t.bridgeKind = undefined;
       t.bridgeGroupId = undefined;
       t.manualStopKind = undefined;
@@ -2394,6 +2463,8 @@ export class WorldState implements WorldContext {
       t.ruinArtifactSeed = undefined;
       t.eventSurgeLoad = undefined;
       t.underCanal = undefined;
+      t.curveGeom = undefined;
+      t.railCurveGeom = undefined;
     } else {
       t.structure = 'none';
       t.hp = 0;
@@ -2408,6 +2479,8 @@ export class WorldState implements WorldContext {
       t.roadStyle = undefined;
       t.roadDir = undefined;
       t.diagEdges = undefined;
+      t.curveGeom = undefined;
+      t.railCurveGeom = undefined;
       t.bridgeKind = undefined;
       t.bridgeGroupId = undefined;
       t.manualStopKind = undefined;
@@ -2452,6 +2525,10 @@ export class WorldState implements WorldContext {
 
   public rotateActiveDecree(): void {
     this.activeDecreeRotation = (((this.activeDecreeRotation + 1) % 4) as 0 | 1 | 2 | 3);
+  }
+
+  public resetActiveDecreeRotation(): void {
+    this.activeDecreeRotation = 0;
   }
 
   public reverseOneWayAt(x: number, y: number): boolean {
@@ -2518,7 +2595,15 @@ export class WorldState implements WorldContext {
         if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
         const pt = this.tiles[py]?.[px];
         if (!pt) return false;
-        if (mode === 'ferry') return pt.elevation === 0 && pt.terrain !== 'lava';
+        if (mode === 'ferry') {
+          return (
+            pt.terrain !== 'lava' &&
+            (pt.elevation === 0 ||
+              pt.structure === 'canal' ||
+              pt.structure === 'drawbridge' ||
+              (pt.structure === 'rail_bridge' && Boolean(pt.underCanal)))
+          );
+        }
         if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
           return Boolean(
             pt.structure === 'rail_track' ||
@@ -2526,8 +2611,11 @@ export class WorldState implements WorldContext {
               pt.structure === 'train_station' ||
               pt.structure === 'grand_central' ||
               pt.structure === 'freight_depot' ||
+              pt.structure === 'cargo_seaport' ||
               pt.structure === 'transit_portal' ||
-              pt.elevatedDeck?.kind === 'el_rail'
+              pt.elevatedDeck?.kind === 'el_rail' ||
+              pt.tunnelTube?.kind === 'rail' ||
+              Boolean(pt.hasRailCrossing)
           );
         }
         if (mode === 'metro') {
@@ -2540,7 +2628,11 @@ export class WorldState implements WorldContext {
             pt.structure === 'roundabout' ||
             pt.structure === 'toll_booth' ||
             pt.structure === 'transit_depot' ||
-            pt.structure === 'town_hall'
+            pt.structure === 'town_hall' ||
+            pt.structure === 'highway_ramp' ||
+            pt.structure === 'highway_interchange' ||
+            pt.elevatedDeck?.kind === 'highway' ||
+            pt.tunnelTube?.kind === 'road'
         );
       };
       let seg: Coord[] | null;
@@ -2733,7 +2825,31 @@ export class WorldState implements WorldContext {
     recalculateTerritories(this);
     evaluateCitySystems(this);
     this.recalculatePopAndCap();
-    this.rebuildTradeRoutes();
+    const TRADE_STRUCTS = new Set<string>([
+      'dock',
+      'ferry_terminal',
+      'cargo_seaport',
+      'sea_fort',
+      'canal',
+      'drawbridge',
+      'town_hall',
+      'airdock',
+      'market',
+      'bank',
+      'emporium',
+    ]);
+    let needsTradeRebuild = false;
+    for (let i = 0; i < patch.tiles.length; i++) {
+      const ch = patch.tiles[i];
+      const bSt = ch.before.structure as string | undefined;
+      const aSt = ch.after.structure as string | undefined;
+      if ((bSt && TRADE_STRUCTS.has(bSt)) || (aSt && TRADE_STRUCTS.has(aSt))) {
+        needsTradeRebuild = true;
+        break;
+      }
+    }
+    if (needsTradeRebuild) this.rebuildTradeRoutes();
+    this.pendingCitySystemsSync = false;
     this.syncChosenPantheonState();
   }
 
@@ -3012,7 +3128,19 @@ export class WorldState implements WorldContext {
     }
   }
 
+  /** Flushes any deferred city-systems evaluation after a fast road/rail/zone commit. */
+  public flushDeferredCitySystems(): boolean {
+    if (!this.pendingCitySystemsSync) return false;
+    this.pendingCitySystemsSync = false;
+    evaluateCitySystems(this);
+    this.recalculatePopAndCap();
+    this.rebuildTradeRoutes();
+    this.evaluateVictories(true);
+    return true;
+  }
+
   public stepWorldTick(): { eraAdvanced: boolean } {
+    this.pendingCitySystemsSync = false;
     this.totalTicks++;
     this.advanceCalendars();
 
@@ -3213,7 +3341,7 @@ export class WorldState implements WorldContext {
 
     const endTile = this.tiles[end.y]?.[end.x];
     const resolvedEndSt = endTile ? this.resolveDecreeStructure(tool, endTile) : 'none';
-    const fixedDims = getFixedMultiTileDims(resolvedEndSt);
+    const fixedDims = getFixedMultiTileDims(resolvedEndSt, this.activeDecreeRotation);
     if (fixedDims) {
       const footprint: Coord[] = [];
       for (let dy = 0; dy < fixedDims.h; dy++) {
@@ -3995,7 +4123,7 @@ export class WorldState implements WorldContext {
 
     const sampleTile = this.tiles[coords[0].y]?.[coords[0].x];
     const sampleSt = sampleTile ? this.resolveDecreeStructure(tool, sampleTile) : 'none';
-    const fixedDims = getFixedMultiTileDims(sampleSt);
+    const fixedDims = getFixedMultiTileDims(sampleSt, this.activeDecreeRotation);
 
     if (
       fixedDims !== null ||
@@ -4392,8 +4520,15 @@ export class WorldState implements WorldContext {
     return 'wooden_trestle';
   }
 
-  private canPlaceMultiTileAt(ox: number, oy: number, mw: number, mh: number, st: StructureType): boolean {
-    const fixedDims = getFixedMultiTileDims(st);
+  private canPlaceMultiTileAt(
+    ox: number,
+    oy: number,
+    mw: number,
+    mh: number,
+    st: StructureType,
+    rot: 0 | 1 | 2 | 3 = this.activeDecreeRotation
+  ): boolean {
+    const fixedDims = getFixedMultiTileDims(st, rot);
     const isInterchange = st === 'highway_interchange' && ((mw === 3 && mh === 3) || (mw === 4 && mh === 4));
     if (st === 'none' || (!fixedDims && !isInterchange && !canMergeMultiTileBuilding(st))) return false;
     if (fixedDims && (mw !== fixedDims.w || mh !== fixedDims.h)) return false;
@@ -4578,7 +4713,13 @@ export class WorldState implements WorldContext {
       return false;
     }
     if (st === 'rail_bridge') {
-      return t.elevation === 0 && (t.structure === 'none' || (t.structure === 'bridge' && !t.hasRailCrossing));
+      if (t.elevation === 0) {
+        return t.structure === 'none' || t.structure === 'ruins' || (t.structure === 'bridge' && !t.hasRailCrossing);
+      }
+      if (t.elevation >= 1 && t.elevation <= 2) {
+        return t.structure === 'canal' || t.structure === 'none' || t.structure === 'ruins';
+      }
+      return false;
     }
     if (st === 'drawbridge') {
       if (t.structure === 'drawbridge') return false;
@@ -4634,15 +4775,21 @@ export class WorldState implements WorldContext {
     }
     if (st === 'airdock' && chosen.era < getToolMinEra('civ_airdock') && !this.infiniteMana) return false;
     if (st === 'rail_track') {
+      if (t.tunnelTube && t.tunnelTube.kind !== 'rail') return false;
       if (t.structure === 'rail_track') return false;
       if (t.structure === 'canal' || t.structure === 'drawbridge') return false;
       if (t.structure === 'road' && t.hasRailCrossing) return false;
       return true;
     }
-    if (st === 'road' && t.structure === 'road') {
-      if (getEffectiveRoadStyle(t) !== this.activeRoadStyle) return true;
-      if (t.level >= this.roadMaxLevel()) return false;
-      if (t.level === 2 && chosen.era < 2 && !this.infiniteMana) return false;
+    if (st === 'road') {
+      if (t.tunnelTube && t.tunnelTube.kind !== 'road') return false;
+      if (t.structure === 'rail_bridge' && Boolean(t.underCanal)) return false;
+      if (t.structure === 'road') {
+        if (getEffectiveRoadStyle(t) !== this.activeRoadStyle) return true;
+        if (t.level >= this.roadMaxLevel()) return false;
+        if (t.level === 2 && chosen.era < 2 && !this.infiniteMana) return false;
+        return true;
+      }
       return true;
     }
     if (st === 'roundabout' && (t.structure === 'none' || t.structure === 'road' || t.structure === 'ruins')) {
@@ -4708,11 +4855,434 @@ export class WorldState implements WorldContext {
     return out;
   }
 
+  private canSkipTerritoryRecalc(
+    coords: ReadonlyArray<Coord>,
+    chosenId: number,
+    rTerr: number,
+    lostLargerTerrRadius: boolean
+  ): boolean {
+    if (lostLargerTerrRadius) return false;
+    for (let i = 0; i < coords.length; i++) {
+      const c = coords[i];
+      const y0 = Math.max(0, c.y - rTerr);
+      const y1 = Math.min(MAP_SIZE - 1, c.y + rTerr);
+      const x0 = Math.max(0, c.x - rTerr);
+      const x1 = Math.min(MAP_SIZE - 1, c.x + rTerr);
+      for (let y = y0; y <= y1; y++) {
+        const row = this.tiles[y];
+        for (let x = x0; x <= x1; x++) {
+          const nt = row[x];
+          if (nt.ownerCivId !== chosenId) return false;
+          if (nt.structure === 'ruins' && !nt.excavated) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Collects every packed `y * MAP_SIZE + x` coordinate that `applyToolToTiles` or `applyCorridorPlan`
+   * can mutate (including multi-tile overwrites, highway partner lanes / ramps / interchanges, auto-zone strips,
+   * auto-grid connectors, territory halos, tunnel bores, landfill footprints and local el-rail ramp corridors).
+   * Returns `undefined` for global/unbounded edits (`terraform`, `blessing`, `wrath`, `civ_el_rail`,
+   * `civ_outpost`, or oversized components > 8192 tiles / > 512 el-rail tiles).
+   */
+  private collectEditScopeCoords(
+    tool: ToolId,
+    coords: Coord[],
+    plan?: CorridorDragPlan
+  ): number[] | undefined {
+    const def = TOOL_DEFS[tool];
+    if (
+      !def ||
+      def.category === 'terraform' ||
+      def.category === 'blessing' ||
+      def.category === 'wrath' ||
+      tool === 'civ_el_rail' ||
+      tool === 'civ_outpost'
+    ) {
+      return undefined;
+    }
+
+    const scope: number[] = [];
+    const seen = new Uint8Array(MAP_SIZE * MAP_SIZE);
+    let aborted = false;
+    const addPacked = (x: number, y: number): void => {
+      if (aborted || !inBounds(x, y)) return;
+      const p = y * MAP_SIZE + x;
+      if (!seen[p]) {
+        seen[p] = 1;
+        scope.push(p);
+        if (scope.length > 8192) aborted = true;
+      }
+    };
+    let elVisited: Uint8Array | null = null;
+    let elComponentCount = 0;
+    const collectElRailBox = (bx0: number, by0: number, bx1: number, by1: number): void => {
+      if (aborted) return;
+      const lx0 = Math.max(0, bx0);
+      const ly0 = Math.max(0, by0);
+      const lx1 = Math.min(MAP_SIZE - 1, bx1);
+      const ly1 = Math.min(MAP_SIZE - 1, by1);
+      let q: number[] | null = null;
+      for (let y = ly0; y <= ly1; y++) {
+        const row = this.tiles[y];
+        for (let x = lx0; x <= lx1; x++) {
+          if (row[x].elevatedDeck?.kind === 'el_rail') {
+            if (!elVisited) elVisited = new Uint8Array(MAP_SIZE * MAP_SIZE);
+            const p = y * MAP_SIZE + x;
+            if (!elVisited[p]) {
+              elVisited[p] = 1;
+              (q ??= []).push(p);
+            }
+          }
+        }
+      }
+      if (!q) return;
+      while (q.length > 0 && !aborted) {
+        const p = q.pop()!;
+        elComponentCount++;
+        if (elComponentCount > 512) {
+          aborted = true;
+          return;
+        }
+        const ex = p % MAP_SIZE;
+        const ey = (p - ex) / MAP_SIZE;
+        addPacked(ex, ey);
+        // Ground rail_track within +/-2 cardinally can receive or lose a ground-origin ramp
+        for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+          for (let k = 1; k <= 2; k++) {
+            const gx = ex + k * dx;
+            const gy = ey + k * dy;
+            if (!inBounds(gx, gy)) break;
+            const gt = this.tiles[gy][gx];
+            if (gt.structure === 'rail_track' || gt.elevatedDeck?.kind === 'el_rail') {
+              addPacked(gx, gy);
+            }
+          }
+        }
+        // Coupled el_rail tiles within Manhattan distance <= 4 share the same ramp-planning component
+        for (let dy = -4; dy <= 4; dy++) {
+          const ny = ey + dy;
+          if (ny < 0 || ny >= MAP_SIZE) continue;
+          const maxDx = 4 - Math.abs(dy);
+          const row = this.tiles[ny];
+          for (let dx = -maxDx; dx <= maxDx; dx++) {
+            const nx = ex + dx;
+            if (nx < 0 || nx >= MAP_SIZE) continue;
+            if (row[nx].elevatedDeck?.kind === 'el_rail') {
+              const np = ny * MAP_SIZE + nx;
+              if (!elVisited![np]) {
+                elVisited![np] = 1;
+                q.push(np);
+              }
+            }
+          }
+        }
+      }
+    };
+    const collectElRailAround = (cx: number, cy: number): void => {
+      collectElRailBox(cx - 4, cy - 4, cx + 4, cy + 4);
+    };
+    const addBox = (x0: number, y0: number, x1: number, y1: number): void => {
+      if (aborted) return;
+      const lx0 = Math.max(0, x0);
+      const ly0 = Math.max(0, y0);
+      const lx1 = Math.min(MAP_SIZE - 1, x1);
+      const ly1 = Math.min(MAP_SIZE - 1, y1);
+      for (let y = ly0; y <= ly1 && !aborted; y++) {
+        for (let x = lx0; x <= lx1 && !aborted; x++) {
+          addPacked(x, y);
+        }
+      }
+    };
+    const addTileAndTerr = (x: number, y: number, newRad: number): void => {
+      if (aborted || !inBounds(x, y)) return;
+      const t = this.tiles[y]?.[x];
+      if (!t) return;
+      if (t.multiTileOrigin) {
+        const ox = t.multiTileOrigin.x;
+        const oy = t.multiTileOrigin.y;
+        const origin = this.tiles[oy]?.[ox] ?? t;
+        const { w, h } = getMultiTileSize(origin);
+        for (let dy = 0; dy < h && !aborted; dy++) {
+          for (let dx = 0; dx < w && !aborted; dx++) {
+            const cell = this.tiles[oy + dy]?.[ox + dx];
+            const cellRad =
+              cell && cell.structure !== 'none' && cell.structure !== 'ruins'
+                ? STRUCTURE_DEFS[cell.structure].territoryRadius
+                : cell && cell.zone !== 'none'
+                  ? 2
+                  : 0;
+            const cr = Math.max(newRad, cellRad);
+            addBox(ox + dx - cr, oy + dy - cr, ox + dx + cr, oy + dy + cr);
+            collectElRailAround(ox + dx, oy + dy);
+          }
+        }
+        return;
+      }
+      const oldRad =
+        t.structure !== 'none' && t.structure !== 'ruins'
+          ? STRUCTURE_DEFS[t.structure].territoryRadius
+          : t.zone !== 'none'
+            ? 2
+            : 0;
+      const r = Math.max(newRad, oldRad);
+      addBox(x - r, y - r, x + r, y + r);
+    };
+
+    if (plan) {
+      const isHwy2 = plan.mode === 'highway_2wide' || tool === 'civ_highway';
+      if (isHwy2) {
+        for (const c of plan.coords) {
+          const dir = plan.dirByKey.get(`${c.x},${c.y}`) ?? 2;
+          const pOff = partnerOffsetFor(dir);
+          addBox(c.x - 2, c.y - 2, c.x + 2, c.y + 2);
+          addBox(c.x + pOff.x - 2, c.y + pOff.y - 2, c.x + pOff.x + 2, c.y + pOff.y + 2);
+          addTileAndTerr(c.x, c.y, 2);
+          addTileAndTerr(c.x + pOff.x, c.y + pOff.y, 2);
+          collectElRailAround(c.x, c.y);
+          collectElRailAround(c.x + pOff.x, c.y + pOff.y);
+        }
+        for (const bore of plan.tunnelBores) {
+          const pOff: Coord = bore.axis === 'NS' ? { x: 1, y: 0 } : { x: 0, y: 1 };
+          for (const pt of [bore.entry, ...bore.interior, bore.exit]) {
+            addTileAndTerr(pt.x, pt.y, 2);
+            addTileAndTerr(pt.x + pOff.x, pt.y + pOff.y, 2);
+            collectElRailAround(pt.x, pt.y);
+            collectElRailAround(pt.x + pOff.x, pt.y + pOff.y);
+          }
+        }
+        return aborted ? undefined : scope;
+      }
+      const groundHwy = (tool === 'civ_road') && this.activeRoadStyle === 'highway';
+      const newRad = this.activeBridgeKind === 'drawbridge' && plan.bridgeSpans.length > 0 ? 2 : 1;
+      const extraPad = groundHwy ? 7 : 0;
+      for (const c of plan.coords) {
+        addTileAndTerr(c.x, c.y, newRad + extraPad);
+        if (groundHwy) collectElRailBox(c.x - 7, c.y - 7, c.x + 7, c.y + 7);
+        else collectElRailAround(c.x, c.y);
+      }
+      for (const span of plan.bridgeSpans) {
+        for (const c of span.coords) {
+          addTileAndTerr(c.x, c.y, newRad + extraPad);
+          collectElRailAround(c.x, c.y);
+        }
+      }
+      for (const bore of plan.tunnelBores) {
+        for (const pt of [bore.entry, ...bore.interior, bore.exit]) {
+          addTileAndTerr(pt.x, pt.y, newRad + extraPad);
+          collectElRailAround(pt.x, pt.y);
+        }
+      }
+      return aborted ? undefined : scope;
+    }
+
+    if (tool === 'smite_clear') {
+      const seenBores = new Set<number>();
+      for (const c of coords) {
+        const t = this.tiles[c.y]?.[c.x];
+        if (!t) continue;
+        addTileAndTerr(c.x, c.y, 0);
+        collectElRailAround(c.x, c.y);
+        if (t.elevatedDeck) {
+          const pOff = partnerOffsetFor(t.elevatedDeck.roadDir ?? 2);
+          addTileAndTerr(c.x + pOff.x, c.y + pOff.y, 1);
+          addTileAndTerr(c.x - pOff.x, c.y - pOff.y, 1);
+          collectElRailAround(c.x + pOff.x, c.y + pOff.y);
+          collectElRailAround(c.x - pOff.x, c.y - pOff.y);
+        }
+        if (t.tunnelTube && !seenBores.has(t.tunnelTube.groupId)) {
+          const gid = t.tunnelTube.groupId;
+          seenBores.add(gid);
+          const q: Coord[] = [{ x: c.x, y: c.y }];
+          const qSeen = new Set<number>([c.y * MAP_SIZE + c.x]);
+          while (q.length > 0 && !aborted) {
+            const cur = q.pop()!;
+            addTileAndTerr(cur.x, cur.y, 1);
+            collectElRailAround(cur.x, cur.y);
+            for (let dy = -1; dy <= 1; dy++) {
+              for (let dx = -1; dx <= 1; dx++) {
+                const nx = cur.x + dx;
+                const ny = cur.y + dy;
+                if (!inBounds(nx, ny)) continue;
+                const np = ny * MAP_SIZE + nx;
+                if (qSeen.has(np)) continue;
+                if (this.tiles[ny][nx].tunnelTube?.groupId === gid) {
+                  qSeen.add(np);
+                  q.push({ x: nx, y: ny });
+                }
+              }
+            }
+          }
+        }
+        const fp = landfillFootprint(this.tiles, t);
+        if (fp) {
+          for (let dy = 0; dy < fp.h; dy++) {
+            for (let dx = 0; dx < fp.w; dx++) {
+              addTileAndTerr(fp.ox + dx, fp.oy + dy, STRUCTURE_DEFS.landfill.territoryRadius);
+              collectElRailAround(fp.ox + dx, fp.oy + dy);
+            }
+          }
+        }
+      }
+      return aborted ? undefined : scope;
+    }
+
+    if (tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind') {
+      let minX = MAP_SIZE;
+      let maxX = -1;
+      let minY = MAP_SIZE;
+      let maxY = -1;
+      for (const c of coords) {
+        if (c.x < minX) minX = c.x;
+        if (c.x > maxX) maxX = c.x;
+        if (c.y < minY) minY = c.y;
+        if (c.y > maxY) maxY = c.y;
+        addTileAndTerr(c.x, c.y, 2);
+        collectElRailAround(c.x, c.y);
+      }
+      if (this.autoZoneGridRoads && maxX - minX + 1 >= 5 && maxY - minY + 1 >= 5) {
+        addBox(minX - 21, minY - 21, maxX + 21, maxY + 21);
+        collectElRailBox(minX - 25, minY - 25, maxX + 25, maxY + 25);
+      }
+      return aborted ? undefined : scope;
+    }
+
+    if (tool === 'paint_district' || tool === 'erase_district' || tool === 'zone_dezone') {
+      for (const c of coords) addTileAndTerr(c.x, c.y, tool === 'zone_dezone' ? 2 : 0);
+      return aborted ? undefined : scope;
+    }
+
+    if (tool === 'civ_highway_ramp') {
+      const twinCoords = this.withTwinRamps(coords);
+      for (const c of twinCoords) {
+        addTileAndTerr(c.x, c.y, 1);
+        collectElRailAround(c.x, c.y);
+      }
+      return aborted ? undefined : scope;
+    }
+
+    if (tool === 'civ_highway') {
+      for (let i = 0; i < coords.length; i++) {
+        const c = coords[i];
+        const next = coords[i + 1];
+        const prev = coords[i - 1];
+        const dir = next
+          ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
+          : prev
+            ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
+            : 2;
+        const pOff = partnerOffsetFor(dir);
+        addTileAndTerr(c.x, c.y, 2);
+        addTileAndTerr(c.x + pOff.x, c.y + pOff.y, 2);
+        collectElRailAround(c.x, c.y);
+        collectElRailAround(c.x + pOff.x, c.y + pOff.y);
+      }
+      return aborted ? undefined : scope;
+    }
+
+    const sampleTile = this.tiles[coords[0].y]?.[coords[0].x];
+    const sampleSt = sampleTile ? this.resolveDecreeStructure(tool, sampleTile) : 'none';
+    const fixedDims = getFixedMultiTileDims(sampleSt, this.activeDecreeRotation);
+    const interchangeSz = tool === 'civ_interchange_clover' ? 4 : tool === 'civ_interchange_t' ? 3 : null;
+    if (
+      interchangeSz !== null ||
+      fixedDims !== null ||
+      tool === 'civ_stadium' ||
+      tool === 'civ_opera' ||
+      tool === 'civ_biodome' ||
+      (isSizableDecreeTool(tool) && coords.length >= 2)
+    ) {
+      let effectiveCoords = coords;
+      if (fixedDims && coords.length === 1) {
+        effectiveCoords = [];
+        for (let dy = 0; dy < fixedDims.h; dy++) {
+          for (let dx = 0; dx < fixedDims.w; dx++) {
+            if (inBounds(coords[0].x + dx, coords[0].y + dy)) {
+              effectiveCoords.push({ x: coords[0].x + dx, y: coords[0].y + dy });
+            }
+          }
+        }
+      } else if (interchangeSz && coords.length === 1) {
+        effectiveCoords = [];
+        for (let dy = 0; dy < interchangeSz; dy++) {
+          for (let dx = 0; dx < interchangeSz; dx++) {
+            if (inBounds(coords[0].x + dx, coords[0].y + dy)) {
+              effectiveCoords.push({ x: coords[0].x + dx, y: coords[0].y + dy });
+            }
+          }
+        }
+      }
+      const { ox, oy, mw, mh } = this.getBoundingRect(effectiveCoords);
+      const origin = this.tiles[oy]?.[ox];
+      let st = origin ? this.resolveDecreeStructure(tool, origin) : sampleSt;
+      if (tool === 'civ_market' && effectiveCoords.length >= 2) st = 'market';
+      const rad = st !== 'none' ? STRUCTURE_DEFS[st].territoryRadius : 1;
+      for (let dy = 0; dy < mh; dy++) {
+        for (let dx = 0; dx < mw; dx++) {
+          addTileAndTerr(ox + dx, oy + dy, rad);
+          collectElRailAround(ox + dx, oy + dy);
+        }
+      }
+      if (this.autoZoneGridRoads) {
+        addBox(ox - 21, oy - 21, ox + mw + 20, oy + mh + 20);
+        collectElRailBox(ox - 25, oy - 25, ox + mw + 24, oy + mh + 24);
+      }
+      return aborted ? undefined : scope;
+    }
+
+    const isRoadAutoZone = tool === 'civ_road' && this.roadAutoZone !== 'none';
+    const isGroundHwy = tool === 'civ_road' && this.activeRoadStyle === 'highway';
+    const extraPad = isGroundHwy ? 7 : isRoadAutoZone ? 4 : 0;
+    for (const c of coords) {
+      const t = this.tiles[c.y]?.[c.x];
+      const st = t ? this.resolveDecreeStructure(tool, t) : sampleSt;
+      const newRad = st !== 'none' ? STRUCTURE_DEFS[st].territoryRadius : 0;
+      addTileAndTerr(c.x, c.y, newRad + extraPad);
+      if (isGroundHwy) collectElRailBox(c.x - 7, c.y - 7, c.x + 7, c.y + 7);
+      else collectElRailAround(c.x, c.y);
+      if (this.autoZoneGridRoads && requiresRoadConnection(st)) {
+        addBox(c.x - 21, c.y - 21, c.x + 21, c.y + 21);
+        collectElRailBox(c.x - 25, c.y - 25, c.x + 25, c.y + 25);
+      }
+    }
+    return aborted ? undefined : scope;
+  }
+
   public applyToolToTiles(tool: ToolId, coords: Coord[]): ToolApplyOutcome {
     if (coords.length === 0 || tool === 'inspect' || tool === 'pan' || tool === 'command_units') {
       return { appliedCount: 0, faithSpent: 0, sound: 'click' };
     }
-    const beforeCap = captureForEdit(this);
+    const scopeCoords = this.collectEditScopeCoords(tool, coords);
+    const beforeCap = captureForEdit(this, scopeCoords);
+    const trackRoadDirty =
+      (tool === 'civ_road' && this.activeRoadStyle !== 'highway') || tool === 'civ_rail';
+    let prevEligible: Uint8Array | null = null;
+    let prevElev: Int8Array | null = null;
+    let prevWater: Uint8Array | null = null;
+    if (trackRoadDirty) {
+      prevEligible = new Uint8Array(coords.length);
+      prevElev = new Int8Array(coords.length);
+      prevWater = new Uint8Array(coords.length);
+      for (let i = 0; i < coords.length; i++) {
+        const c = coords[i];
+        const t = this.tiles[c.y]?.[c.x];
+        if (t) {
+          prevEligible[i] =
+            t.terrain !== 'forest' &&
+            (t.structure === 'none' ||
+              t.structure === 'road' ||
+              t.structure === 'rail_track' ||
+              t.structure === 'bridge' ||
+              t.structure === 'rail_bridge')
+              ? 1
+              : 0;
+          prevElev[i] = t.elevation;
+          prevWater[i] = t.terrain === 'water' || t.terrain === 'deep_water' ? 1 : 0;
+        }
+      }
+    }
     // The tools write tiles and run evaluateCitySystems before the dirty marks below, so the ramp fix-up's
     // version gate would still be closed. Open it up front when a coordinate sits near a viaduct.
     for (const c of coords) {
@@ -4726,8 +5296,17 @@ export class WorldState implements WorldContext {
       this.noteJunctions(outcome, this.gradeSeparateExpressways(coords));
     }
     if (outcome.appliedCount > 0) {
-      for (const c of coords) {
-        this.markTileDirty(c.x, c.y);
+      for (let i = 0; i < coords.length; i++) {
+        const c = coords[i];
+        let kind: 'road' | 'rail' | 'full' = 'full';
+        if (trackRoadDirty && prevEligible && prevEligible[i] === 1) {
+          const t = this.tiles[c.y]?.[c.x];
+          const isWaterNow = t && (t.terrain === 'water' || t.terrain === 'deep_water') ? 1 : 0;
+          if (t && t.elevation === prevElev![i] && isWaterNow === prevWater![i]) {
+            kind = tool === 'civ_rail' ? 'rail' : 'road';
+          }
+        }
+        this.markTileDirty(c.x, c.y, true, kind);
       }
       const def = TOOL_DEFS[tool];
       this.pushEditHistory(def.shortLabel || def.label, beforeCap);
@@ -4811,15 +5390,52 @@ export class WorldState implements WorldContext {
     kind: 'road' | 'rail',
     roadStyle: RoadStyle,
     civId: number,
-    plan?: { dirByKey: Map<string, CardinalDir8>; diagEdgesByKey: Map<string, number> }
+    plan?: { coords?: Coord[]; dirByKey: Map<string, CardinalDir8>; diagEdgesByKey: Map<string, number>; curveGeomByKey?: Map<string, CurveTileGeom> }
   ): number {
     const groupId = this.nextId();
     const allPts = [bore.entry, ...bore.interior, bore.exit];
     // Each mouth faces away from the tube, toward its own approach (entry and exit are opposite ends, whichever way
     // the drag ran). The renderer and traffic hiding read this, so it must be right here, not guessed later.
     const n = allPts.length;
-    const entryOut = tunnelPortalOutDir(this.tiles, bore.entry, allPts[1], bore.axis);
-    const exitOut = tunnelPortalOutDir(this.tiles, bore.exit, allPts[n - 2], bore.axis);
+    let entryPrev: Coord | undefined;
+    let exitNext: Coord | undefined;
+    if (plan?.coords && plan.coords.length >= 2) {
+      const coords = plan.coords;
+      const eIdx = coords.findIndex(
+        (pt, idx) =>
+          pt.x === bore.entry.x &&
+          pt.y === bore.entry.y &&
+          ((idx + 1 < coords.length && coords[idx + 1].x === allPts[1].x && coords[idx + 1].y === allPts[1].y) ||
+            (idx > 0 && coords[idx - 1].x === allPts[1].x && coords[idx - 1].y === allPts[1].y))
+      );
+      if (eIdx !== -1) {
+        const towardInnerNext = eIdx + 1 < coords.length && coords[eIdx + 1].x === allPts[1].x && coords[eIdx + 1].y === allPts[1].y;
+        entryPrev = towardInnerNext ? (eIdx > 0 ? coords[eIdx - 1] : undefined) : (eIdx + 1 < coords.length ? coords[eIdx + 1] : undefined);
+      }
+      const xIdx = coords.findIndex(
+        (pt, idx) =>
+          pt.x === bore.exit.x &&
+          pt.y === bore.exit.y &&
+          ((idx > 0 && coords[idx - 1].x === allPts[n - 2].x && coords[idx - 1].y === allPts[n - 2].y) ||
+            (idx + 1 < coords.length && coords[idx + 1].x === allPts[n - 2].x && coords[idx + 1].y === allPts[n - 2].y))
+      );
+      if (xIdx !== -1) {
+        const fromInnerPrev = xIdx > 0 && coords[xIdx - 1].x === allPts[n - 2].x && coords[xIdx - 1].y === allPts[n - 2].y;
+        exitNext = fromInnerPrev ? (xIdx + 1 < coords.length ? coords[xIdx + 1] : undefined) : (xIdx > 0 ? coords[xIdx - 1] : undefined);
+      }
+    }
+    const portalOutTan = (portal: Coord, neighbor: Coord | undefined): [number, number] | undefined => {
+      if (!neighbor) return undefined;
+      const cg = plan?.curveGeomByKey?.get(`${portal.x},${portal.y}`);
+      if (!cg) return undefined;
+      const sx = 0.5 + (neighbor.x - portal.x);
+      const sy = 0.5 + (neighbor.y - portal.y);
+      const dIn = Math.hypot(cg.inPt[0] - sx, cg.inPt[1] - sy);
+      const dOut = Math.hypot(cg.outPt[0] - sx, cg.outPt[1] - sy);
+      return dIn <= dOut ? [-cg.tIn[0], -cg.tIn[1]] : [cg.tOut[0], cg.tOut[1]];
+    };
+    const entryOut = tunnelPortalOutDir(this.tiles, bore.entry, allPts[1], bore.axis, entryPrev, portalOutTan(bore.entry, entryPrev));
+    const exitOut = tunnelPortalOutDir(this.tiles, bore.exit, allPts[n - 2], bore.axis, exitNext, portalOutTan(bore.exit, exitNext));
     const boreCiv = this.getCiv(civId);
     let laid = 0;
     for (let i = 0; i < n; i++) {
@@ -4863,25 +5479,46 @@ export class WorldState implements WorldContext {
       // A 45-degree drag links tiles only through diagEdges; the per-tile pass skips bore tiles, so lay them here
       const diagBits = plan?.diagEdgesByKey.get(`${c.x},${c.y}`) ?? 0;
       if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
-      // The corridor's per-tile pass skips bore tiles, so a fresh bore tile gets a complete road or track here: the
-      // same level, hp and heading as the surface road it continues (a bare structure had level 0 and 0 hp).
-      if (t.structure === 'none' || t.structure === 'ruins') {
-        if (kind === 'rail') {
-          t.structure = 'rail_track';
-          t.roadStyle = undefined;
-          t.level = 1;
-          t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
-        } else {
-          const styleDef = ROAD_STYLE_DEFS[roadStyle];
-          t.structure = 'road';
-          t.roadStyle = roadStyle;
-          t.level = styleDef.defaultLevel;
-          t.maxHp = STRUCTURE_DEFS.road.maxHp * styleDef.defaultLevel;
-        }
+      const boreCurveGeom = plan?.curveGeomByKey?.get(`${c.x},${c.y}`);
+      if (kind === 'rail' && (t.structure === 'road' || t.structure === 'bridge')) {
+        t.hasRailCrossing = true;
+        t.railCurveGeom = boreCurveGeom ? cloneCurveTileGeom(boreCurveGeom) : undefined;
+      } else if (kind === 'road' && t.structure === 'rail_track') {
+        const prevRailCurveGeom = getRailCurveGeom(t);
+        const styleDef = ROAD_STYLE_DEFS[roadStyle];
+        t.structure = 'road';
+        t.roadStyle = roadStyle;
+        t.level = styleDef.defaultLevel;
+        t.maxHp = STRUCTURE_DEFS.road.maxHp * styleDef.defaultLevel;
         t.hp = t.maxHp;
         t.roadDir = travelDir;
         t.roadCondition = t.roadCondition ?? 100;
         t.buildProgress = 100;
+        t.hasRailCrossing = true;
+        t.railCurveGeom = prevRailCurveGeom ? cloneCurveTileGeom(prevRailCurveGeom) : undefined;
+        t.curveGeom = boreCurveGeom ? cloneCurveTileGeom(boreCurveGeom) : undefined;
+      } else {
+        if (boreCurveGeom) t.curveGeom = cloneCurveTileGeom(boreCurveGeom);
+        // The corridor's per-tile pass skips bore tiles, so a fresh bore tile gets a complete road or track here: the
+        // same level, hp and heading as the surface road it continues (a bare structure had level 0 and 0 hp).
+        if (t.structure === 'none' || t.structure === 'ruins') {
+          if (kind === 'rail') {
+            t.structure = 'rail_track';
+            t.roadStyle = undefined;
+            t.level = 1;
+            t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
+          } else {
+            const styleDef = ROAD_STYLE_DEFS[roadStyle];
+            t.structure = 'road';
+            t.roadStyle = roadStyle;
+            t.level = styleDef.defaultLevel;
+            t.maxHp = STRUCTURE_DEFS.road.maxHp * styleDef.defaultLevel;
+          }
+          t.hp = t.maxHp;
+          t.roadDir = travelDir;
+          t.roadCondition = t.roadCondition ?? 100;
+          t.buildProgress = 100;
+        }
       }
       this.markTileDirty(t.x, t.y);
       laid++;
@@ -4894,7 +5531,8 @@ export class WorldState implements WorldContext {
     bridgeKind: BridgeKind,
     civId: number,
     isRail = false,
-    plan?: { diagEdgesByKey?: Map<string, number> }
+    plan?: { diagEdgesByKey?: Map<string, number>; curveGeomByKey?: Map<string, CurveTileGeom> },
+    canalKeys?: Set<string>
   ): number {
     const bDef = BRIDGE_KIND_DEFS[bridgeKind];
     const groupId = this.nextId();
@@ -4902,7 +5540,7 @@ export class WorldState implements WorldContext {
     for (let i = 0; i < span.coords.length; i++) {
       const c = span.coords[i];
       const t = this.tiles[c.y]?.[c.x];
-      if (!t || t.elevation !== 0) continue;
+      if (!t || (!isRail && t.elevation !== 0) || t.elevation > 2) continue;
       const next = span.coords[i + 1];
       const prev = span.coords[i - 1];
       const dir = next
@@ -4910,23 +5548,28 @@ export class WorldState implements WorldContext {
         : prev
           ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
           : inferBridgeAxisDir(this.tiles, c.x, c.y);
+      const isCanalRestore = isRail && Boolean(canalKeys?.has(`${c.x},${c.y}`));
       t.ownerCivId = civId;
       t.structure = isRail ? 'rail_bridge' : bridgeKind === 'drawbridge' ? 'drawbridge' : 'bridge';
       t.drawbridgeOpen = t.structure === 'drawbridge' ? false : undefined;
-      t.underCanal = undefined;
+      t.underCanal = isCanalRestore ? true : undefined;
       t.zone = 'none';
       t.zoneDensity = 1;
       t.bridgeKind = bridgeKind;
       t.bridgeGroupId = groupId;
-      t.roadStyle = this.activeRoadStyle;
+      t.roadStyle = isRail ? undefined : this.activeRoadStyle;
       t.roadDir = dir;
       const diagBits = plan?.diagEdgesByKey?.get(`${c.x},${c.y}`) ?? 0;
       if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
+      const spanCurveGeom = plan?.curveGeomByKey?.get(`${c.x},${c.y}`);
+      if (spanCurveGeom) t.curveGeom = cloneCurveTileGeom(spanCurveGeom);
       t.roadCondition = 100;
-      t.maxHp = Math.round(STRUCTURE_DEFS.bridge.maxHp * bDef.capMult);
+      t.maxHp = Math.round((isRail ? STRUCTURE_DEFS.rail_bridge.maxHp : STRUCTURE_DEFS.bridge.maxHp) * bDef.capMult);
       t.hp = t.maxHp;
       t.buildProgress = 100;
-      this.markTileDirty(t.x, t.y);
+      const dirtyKind: DirtyTileKind =
+        isCanalRestore || bridgeKind === 'drawbridge' ? 'full' : isRail ? 'rail' : 'road';
+      this.markTileDirty(t.x, t.y, true, dirtyKind);
       built++;
     }
     return built;
@@ -5026,7 +5669,19 @@ export class WorldState implements WorldContext {
     if (!plan.valid || plan.coords.length === 0) {
       return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: plan.invalidReason ?? 'Invalid corridor plan.' };
     }
-    const beforeCap = captureForEdit(this);
+    const effectiveTool = opts?.tool ?? 'civ_road';
+    const prevStyle = this.activeRoadStyle;
+    const prevBridge = this.activeBridgeKind;
+    if (opts?.roadStyle !== undefined) this.activeRoadStyle = opts.roadStyle;
+    if (opts?.bridgeKind !== undefined) this.activeBridgeKind = opts.bridgeKind;
+    let scopeCoords: number[] | undefined;
+    try {
+      scopeCoords = this.collectEditScopeCoords(effectiveTool, plan.coords, plan);
+    } finally {
+      this.activeRoadStyle = prevStyle;
+      this.activeBridgeKind = prevBridge;
+    }
+    const beforeCap = captureForEdit(this, scopeCoords);
     const chosen = this.getChosenCiv();
     const outcome = this.applyCorridorInner(
       plan,
@@ -5093,6 +5748,13 @@ export class WorldState implements WorldContext {
       const boreKeySet = new Set<string>();
       if (plan.tunnelBores.length > 0 && (approveTunnel || this.autoApproveTunnels)) {
         for (const bore of plan.tunnelBores) {
+          const interiorBlocked = bore.interior.some((c) => {
+            const t = this.tiles[c.y]?.[c.x];
+            return Boolean(
+              t && (t.structure === 'rail_track' || t.structure === 'rail_bridge' || t.hasRailCrossing)
+            );
+          });
+          if (interiorBlocked) continue;
           const pts = [bore.entry, ...bore.interior, bore.exit];
           const ok = pts.every((c) => {
             const t = this.tiles[c.y]?.[c.x];
@@ -5158,11 +5820,19 @@ export class WorldState implements WorldContext {
           interior: bore.interior.map((pt) => ({ x: pt.x + pOff.x, y: pt.y + pOff.y })),
           axis: bore.axis,
         };
-        const partnerPts = [partnerBore.entry, ...partnerBore.interior, partnerBore.exit];
-        const partnerOk = partnerPts.every((c) => {
+        const partnerInteriorBlocked = partnerBore.interior.some((c) => {
           const t = this.tiles[c.y]?.[c.x];
-          return Boolean(t && t.elevation > 0 && (t.structure === 'road' || this.canPlaceDecreeAt(t, 'road')));
+          return Boolean(
+            t && (t.structure === 'rail_track' || t.structure === 'rail_bridge' || t.hasRailCrossing)
+          );
         });
+        const partnerPts = [partnerBore.entry, ...partnerBore.interior, partnerBore.exit];
+        const partnerOk =
+          !partnerInteriorBlocked &&
+          partnerPts.every((c) => {
+            const t = this.tiles[c.y]?.[c.x];
+            return Boolean(t && t.elevation > 0 && (t.structure === 'road' || this.canPlaceDecreeAt(t, 'road')));
+          });
         if (partnerOk) {
           laid += this.applyTunnelBore(partnerBore, 'road', 'highway', chosen.id);
         }
@@ -5271,14 +5941,22 @@ export class WorldState implements WorldContext {
       for (const c of span.coords) spanKeys.add(`${c.x},${c.y}`);
       const ok = span.coords.every((c) => {
         const t = this.tiles[c.y]?.[c.x];
-        return Boolean(t && isOpenWaterTile(t) && this.canPlaceDecreeAt(t, deckSt));
+        if (!t) return false;
+        const spanEligible =
+          isOpenWaterTile(t) ||
+          (isRail &&
+            t.elevation >= 1 &&
+            t.elevation <= 2 &&
+            t.terrain !== 'lava' &&
+            (t.structure === 'canal' || t.structure === 'none' || t.structure === 'ruins'));
+        return spanEligible && this.canPlaceDecreeAt(t, deckSt);
       });
       if (!ok) {
         blocked += span.coords.length;
         continue;
       }
       spansToBuild.push(span);
-      for (const c of span.coords) addCost(corridorTileCost(this.tiles[c.y][c.x], tool, roadStyle, bridgeKind));
+      for (const c of span.coords) addCost(corridorTileCost(this.tiles[c.y][c.x], tool, roadStyle, bridgeKind, true));
     }
 
     // Tunnel bores: only when approved and every tile is buildable; otherwise the tiles fall through to the
@@ -5288,6 +5966,14 @@ export class WorldState implements WorldContext {
     if (plan.tunnelBores.length > 0 && (approveTunnel || this.autoApproveTunnels)) {
       const boreSt: StructureType = isRail ? 'rail_track' : 'road';
       for (const bore of plan.tunnelBores) {
+        const interiorBlocked = bore.interior.some((c) => {
+          const t = this.tiles[c.y]?.[c.x];
+          if (!t) return false;
+          return isRail
+            ? t.structure === 'road' || t.structure === 'bridge' || Boolean(t.hasRailCrossing)
+            : t.structure === 'rail_track' || t.structure === 'rail_bridge' || Boolean(t.hasRailCrossing);
+        });
+        if (interiorBlocked) continue;
         const pts = [bore.entry, ...bore.interior, bore.exit];
         const ok = pts.every((c) => {
           const t = this.tiles[c.y]?.[c.x];
@@ -5368,17 +6054,62 @@ export class WorldState implements WorldContext {
     }
 
     let applied = 0;
+    let overwroteBuildingOrPad = false;
+    let lostLargerTerrRadius = false;
+    const touchedCoords: Coord[] = [];
+    const newlyPlacedAnchorKeys = new Set<number>();
+    const notePreTile = (pre: Tile | undefined, newRad = 1): void => {
+      if (!pre) return;
+      const st = pre.structure;
+      if (
+        st !== 'none' &&
+        st !== 'ruins' &&
+        st !== 'road' &&
+        st !== 'rail_track' &&
+        st !== 'bridge' &&
+        st !== 'rail_bridge'
+      ) {
+        overwroteBuildingOrPad = true;
+      }
+      const oldRad =
+        st !== 'none' && st !== 'ruins'
+          ? STRUCTURE_DEFS[st].territoryRadius
+          : pre.zone !== 'none'
+            ? 2
+            : 0;
+      if (oldRad > newRad) lostLargerTerrRadius = true;
+    };
+
     for (const span of spansToBuild) {
+      const canalKeys = new Set<string>();
+      const spanRad = bridgeKind === 'drawbridge' ? 2 : 1;
       for (const c of span.coords) {
+        const pre = this.tiles[c.y]?.[c.x];
+        notePreTile(pre, spanRad);
+        if (pre && (pre.structure === 'canal' || Boolean(pre.underCanal)) && pre.elevation >= 1) {
+          canalKeys.add(`${c.x},${c.y}`);
+        }
+        if (pre && (pre.structure === 'none' || pre.structure === 'ruins')) {
+          newlyPlacedAnchorKeys.add(c.y * MAP_SIZE + c.x);
+        }
+        touchedCoords.push({ x: c.x, y: c.y });
         const { preservedElevatedDeck } = this.clearCellForOverwrite(c.x, c.y);
         if (preservedElevatedDeck) {
           const stTile = this.tiles[c.y]?.[c.x];
           if (stTile && !stTile.elevatedDeck) stTile.elevatedDeck = preservedElevatedDeck;
         }
       }
-      applied += this.applyBridgeChoice(span, bridgeKind, chosen.id, isRail, plan);
+      applied += this.applyBridgeChoice(span, bridgeKind, chosen.id, isRail, plan, canalKeys);
     }
     for (const bore of boresToBuild) {
+      for (const pt of [bore.entry, ...bore.interior, bore.exit]) {
+        const pre = this.tiles[pt.y]?.[pt.x];
+        notePreTile(pre, 1);
+        if (pre && (pre.structure === 'none' || pre.structure === 'ruins')) {
+          newlyPlacedAnchorKeys.add(pt.y * MAP_SIZE + pt.x);
+        }
+        touchedCoords.push({ x: pt.x, y: pt.y });
+      }
       applied += this.applyTunnelBore(bore, isRail ? 'rail' : 'road', roadStyle, chosen.id, plan);
     }
 
@@ -5389,18 +6120,38 @@ export class WorldState implements WorldContext {
       const t = this.tiles[c.y][c.x];
       const diagBits = plan.diagEdgesByKey.get(k) ?? 0;
       const dir = plan.dirByKey.get(k) ?? 2;
+      const curveGeom = plan.curveGeomByKey?.get(k);
       if (action === 'keep') {
-        if (diagBits && t.elevation > 0 && (t.structure === 'road' || t.structure === 'rail_track')) {
+        if (diagBits && ((t.elevation > 0 && (t.structure === 'road' || t.structure === 'rail_track')) || t.structure === 'rail_bridge')) {
           t.diagEdges = (t.diagEdges ?? 0) | diagBits;
-          this.markTileDirty(t.x, t.y);
+          this.markTileDirty(t.x, t.y, true, isRail ? 'rail' : 'road');
+          touchedCoords.push({ x: t.x, y: t.y });
         }
         continue;
       }
+      const prevSt = t.structure;
+      const prevTerrain = t.terrain;
+      const prevElev = t.elevation;
+      const prevWater = prevTerrain === 'water' || prevTerrain === 'deep_water';
+      notePreTile(t, 1);
+      if (prevSt === 'none' || prevSt === 'ruins') {
+        newlyPlacedAnchorKeys.add(t.y * MAP_SIZE + t.x);
+      }
+      touchedCoords.push({ x: t.x, y: t.y });
+
       t.ownerCivId = chosen.id;
       if (action === 'crossing') {
         t.hasRailCrossing = true;
-        if (getEffectiveRoadStyle(t) === 'highway') t.hasOverpass = true;
+        if (t.structure === 'road') {
+          t.hasOverpass = true;
+          if (getEffectiveRoadStyle(t) !== 'highway') {
+            t.bridgeKind = BRIDGE_KIND_DEFS[bridgeKind]?.allowRail ? bridgeKind : 'steel_truss';
+          }
+        }
+        if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
+        if (curveGeom) t.railCurveGeom = cloneCurveTileGeom(curveGeom);
       } else if (action === 'road_over_rail_bridge') {
+        const prevRailCg = getRailCurveGeom(t);
         t.structure = 'bridge';
         t.hasRailCrossing = true;
         t.roadStyle = roadStyle;
@@ -5408,20 +6159,31 @@ export class WorldState implements WorldContext {
           (t.bridgeKind && BRIDGE_KIND_DEFS[t.bridgeKind]?.allowRoad ? t.bridgeKind : undefined) ??
           this.resolveDefaultBridgeKind(roadStyle, chosen.era, t.terrain === 'deep_water', bridgeKind);
         t.bridgeGroupId = t.bridgeGroupId ?? this.nextId();
-        t.roadDir = t.roadDir ?? dir;
+        t.roadDir = dir;
         if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
+        t.railCurveGeom = prevRailCg ? cloneCurveTileGeom(prevRailCg) : undefined;
+        t.curveGeom = curveGeom ? cloneCurveTileGeom(curveGeom) : undefined;
         t.roadCondition = 100;
       } else {
         const prevLevel = t.structure === 'road' ? t.level : 0;
-        const wasRail = t.structure === 'rail_track' || Boolean(t.hasRailCrossing);
-        const makeOverpass = action === 'road' && corridorMakesOverpass(t, roadStyle);
+        const keptTube = action === 'road' && t.tunnelTube?.kind === 'road' ? t.tunnelTube : undefined;
+        const wasRail = t.structure === 'rail_track' || t.structure === 'rail_bridge' || Boolean(t.hasRailCrossing);
+        const prevRailCurveGeom = wasRail ? getRailCurveGeom(t) : undefined;
+        const prevCurveGeom = t.structure === 'road' && t.curveGeom ? cloneCurveTileGeom(t.curveGeom) : undefined;
+        const prevDiagEdges = t.structure === 'road' || wasRail ? t.diagEdges : undefined;
+        const makeOverpass = action === 'road' && !keptTube && corridorMakesOverpass(t, roadStyle);
         const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
         if (t.terrain === 'forest') t.terrain = 'grass';
         // Mountain tiles outside an approved bore are surface mountain roads. Only a bore (two portals, tunnelTube)
         // is a tunnel: a lone isTunnel tile has no mouth and the renderer draws nothing for it.
         const isMountain = t.elevation >= 3;
         // A viaduct climbs over hills of any height, so it also survives a mountain road relaid beneath it
-        if (preservedElevatedDeck && !t.elevatedDeck && (!isMountain || preservedElevatedDeck.kind === 'el_rail')) {
+        if (
+          preservedElevatedDeck &&
+          !t.elevatedDeck &&
+          (!isMountain || preservedElevatedDeck.kind === 'el_rail') &&
+          (preservedElevatedDeck.kind === 'el_rail' || !keptTube)
+        ) {
           t.elevatedDeck = preservedElevatedDeck;
         }
         t.waterPipe = preservedPipe || undefined;
@@ -5429,11 +6191,13 @@ export class WorldState implements WorldContext {
         t.zoneDensity = 1;
         t.structureEra = chosen.era;
         t.roadDir = dir;
-        t.diagEdges = ((t.diagEdges ?? 0) | diagBits) || undefined;
+        t.diagEdges = ((prevDiagEdges ?? 0) | diagBits) || undefined;
+        t.curveGeom = curveGeom ? cloneCurveTileGeom(curveGeom) : prevCurveGeom;
         t.resourceNode = 'none';
         t.resourceAmount = 0;
         t.buildProgress = 100;
-        t.isTunnel = undefined;
+        t.tunnelTube = keptTube ? { ...keptTube, roadStyle } : undefined;
+        t.isTunnel = keptTube ? true : undefined;
         if (action === 'rail') {
           t.structure = 'rail_track';
           t.level = 1;
@@ -5443,9 +6207,12 @@ export class WorldState implements WorldContext {
           t.roadStyle = roadStyle;
           t.roadCondition = 100;
           t.hasRailCrossing = wasRail || undefined;
+          t.railCurveGeom = prevRailCurveGeom ? cloneCurveTileGeom(prevRailCurveGeom) : undefined;
           t.hasOverpass = makeOverpass || undefined;
-          t.hasSubwayStation = preservedSubwayStation;
-          if (preservedSubwayStation) t.subwayTunnel = true;
+          if (!keptTube) {
+            t.hasSubwayStation = preservedSubwayStation;
+            if (preservedSubwayStation) t.subwayTunnel = true;
+          }
           t.level = Math.max(styleDef.defaultLevel, prevLevel) as 1 | 2 | 3;
           t.maxHp = STRUCTURE_DEFS.road.maxHp * t.level;
         }
@@ -5454,14 +6221,37 @@ export class WorldState implements WorldContext {
           maybeDiscoverTunnelArtifact(this, chosen, t, 'mountain_tunnel');
         }
       }
-      this.markTileDirty(t.x, t.y);
+      const isWaterNow = t.terrain === 'water' || t.terrain === 'deep_water';
+      const roadOrRailPrev =
+        prevTerrain !== 'forest' &&
+        (prevSt === 'none' ||
+          prevSt === 'road' ||
+          prevSt === 'rail_track' ||
+          prevSt === 'bridge' ||
+          prevSt === 'rail_bridge') &&
+        t.elevation === prevElev &&
+        isWaterNow === prevWater;
+      const dirtyKind: DirtyTileKind =
+        roadOrRailPrev && boresToBuild.length === 0 ? (isRail ? 'rail' : 'road') : 'full';
+      this.markTileDirty(t.x, t.y, true, dirtyKind);
       applied++;
     }
 
     if (applied > 0) {
-      recalculateTerritories(this);
-      evaluateCitySystems(this);
-      this.recalculatePopAndCap();
+      const rTerr = bridgeKind === 'drawbridge' && spansToBuild.length > 0 ? 2 : 1;
+      if (roadStyle !== 'highway' && !overwroteBuildingOrPad) {
+        if (!this.canSkipTerritoryRecalc(touchedCoords, chosen.id, rTerr, lostLargerTerrRadius)) {
+          recalculateTerritories(this);
+        }
+        syncElRailRamps(this as ElRailRampSyncSource);
+        propagateRoadConnectedIncremental(this, touchedCoords, newlyPlacedAnchorKeys);
+        this.pendingCitySystemsSync = true;
+      } else {
+        recalculateTerritories(this);
+        evaluateCitySystems(this);
+        this.recalculatePopAndCap();
+        this.pendingCitySystemsSync = false;
+      }
     }
     const outcome: ToolApplyOutcome = { appliedCount: applied, faithSpent: 0, sound: applied > 0 ? 'place' : 'click' };
     if (blocked > 0) {
@@ -5747,6 +6537,9 @@ export class WorldState implements WorldContext {
       let zoned = 0;
       let carvedRoads = 0;
       let firstCarvedRoad: Tile | null = null;
+      let overwroteBuildingOrPad = false;
+      const touchedCoords: Coord[] = [];
+      const newlyCarvedKeys = new Set<number>();
       for (const c of coords) {
         const t = this.tiles[c.y]?.[c.x];
         if (!t) continue;
@@ -5774,12 +6567,17 @@ export class WorldState implements WorldContext {
             t.zoneDensity = 1;
             if (!firstCarvedRoad) firstCarvedRoad = t;
             carvedRoads++;
+            touchedCoords.push({ x: t.x, y: t.y });
+            newlyCarvedKeys.add(t.y * MAP_SIZE + t.x);
             continue;
           }
         }
         if (!this.canZoneTile(t)) continue;
         const nextDensity = this.resolveNextZoneDensity(t, targetZone, single);
         if (t.zone === targetZone && t.zoneDensity === nextDensity) continue;
+        if (t.structure !== 'none' && t.structure !== 'ruins') {
+          overwroteBuildingOrPad = true;
+        }
         if (t.structure === 'aqueduct' && isWaterPipeEra(chosen.era)) {
           t.waterPipe = true;
           t.structure = 'none';
@@ -5794,14 +6592,29 @@ export class WorldState implements WorldContext {
         if (t.ownerCivId === null || t.structure === 'none') {
           t.ownerCivId = chosen.id;
         }
+        touchedCoords.push({ x: t.x, y: t.y });
         zoned++;
       }
       if (zoned > 0 || carvedRoads > 0) {
         if (firstCarvedRoad) {
-          connectSiteToRoadNetwork(this, chosen, firstCarvedRoad);
+          const connected = connectSiteToRoadNetwork(this, chosen, firstCarvedRoad);
+          for (const cc of connected) {
+            touchedCoords.push(cc);
+            newlyCarvedKeys.add(cc.y * MAP_SIZE + cc.x);
+          }
         }
-        recalculateTerritories(this);
-        evaluateCitySystems(this);
+        if (!overwroteBuildingOrPad) {
+          if (!this.canSkipTerritoryRecalc(touchedCoords, chosen.id, 2, false)) {
+            recalculateTerritories(this);
+          }
+          syncElRailRamps(this as ElRailRampSyncSource);
+          propagateRoadConnectedIncremental(this, touchedCoords, newlyCarvedKeys);
+          this.pendingCitySystemsSync = true;
+        } else {
+          recalculateTerritories(this);
+          evaluateCitySystems(this);
+          this.pendingCitySystemsSync = false;
+        }
         return { appliedCount: zoned + carvedRoads, faithSpent: 0, sound: 'place' };
       }
       return {
@@ -6323,6 +7136,7 @@ export class WorldState implements WorldContext {
             t.resourceAmount = 0;
             t.multiTileOrigin = null;
             t.multiTileSize = null;
+            t.buildingRot = undefined;
           }
           placed++;
         }
@@ -6342,7 +7156,7 @@ export class WorldState implements WorldContext {
 
       const firstCoordTile = this.tiles[coords[0].y]?.[coords[0].x];
       const firstResolvedSt = firstCoordTile ? this.resolveDecreeStructure(tool, firstCoordTile) : 'none';
-      const fixedToolDims = getFixedMultiTileDims(firstResolvedSt);
+      const fixedToolDims = getFixedMultiTileDims(firstResolvedSt, this.activeDecreeRotation);
       let effectiveCoords = coords;
       if (fixedToolDims && coords.length === 1) {
         effectiveCoords = [];
@@ -6506,8 +7320,10 @@ export class WorldState implements WorldContext {
             }
             cell.resourceNode = 'none';
             cell.resourceAmount = 0;
+            cell.buildingRot = st === 'highway_interchange' ? undefined : this.activeDecreeRotation;
             cell.multiTileOrigin = { ...originCoord };
             cell.multiTileSize = { ...sizeObj };
+            this.markTileDirty(ox + dx, oy + dy);
           }
         }
         if (st === 'wonder') chosen.wonderBuilt = true;
@@ -6558,6 +7374,32 @@ export class WorldState implements WorldContext {
       let placed = 0;
       let activeBridgeGroupId: number | null = null;
       const newlyPlacedRoads: Coord[] = [];
+      let overwroteBuildingOrPad = false;
+      let lostLargerTerrRadius = false;
+      const touchedCoords: Coord[] = [];
+      const newlyPlacedAnchorKeys = new Set<number>();
+      const notePreDecree = (pre: Tile, newRad = 1): void => {
+        const pst = pre.structure;
+        if (
+          pst !== 'none' &&
+          pst !== 'ruins' &&
+          pst !== 'road' &&
+          pst !== 'rail_track' &&
+          pst !== 'bridge' &&
+          pst !== 'rail_bridge'
+        ) {
+          overwroteBuildingOrPad = true;
+        }
+        const oldRad =
+          pst !== 'none' && pst !== 'ruins'
+            ? STRUCTURE_DEFS[pst].territoryRadius
+            : pre.zone !== 'none'
+              ? 2
+              : 0;
+        if (oldRad > newRad) lostLargerTerrRadius = true;
+        if (pst === 'none' || pst === 'ruins') newlyPlacedAnchorKeys.add(pre.y * MAP_SIZE + pre.x);
+        touchedCoords.push({ x: pre.x, y: pre.y });
+      };
       for (let cIdx = 0; cIdx < coords.length; cIdx++) {
         const c = coords[cIdx];
         const t = this.tiles[c.y]?.[c.x];
@@ -6624,6 +7466,7 @@ export class WorldState implements WorldContext {
           t.maxHp = STRUCTURE_DEFS.road.maxHp * nextLevel;
           t.hp = t.maxHp;
           t.buildProgress = 100;
+          touchedCoords.push({ x: t.x, y: t.y });
           placed++;
           continue;
         }
@@ -6640,6 +7483,13 @@ export class WorldState implements WorldContext {
             t.structure === 'rail_track' ||
             t.structure === 'rail_bridge' ||
             Boolean(t.hasRailCrossing);
+          const prevRailCurveGeom = wasRail ? getRailCurveGeom(t) : undefined;
+          const prevCurveGeom =
+            (t.structure === 'road' || (isBridge && t.structure === 'bridge')) && t.curveGeom
+              ? cloneCurveTileGeom(t.curveGeom)
+              : undefined;
+          const prevDiagEdges =
+            t.structure === 'road' || t.structure === 'bridge' || wasRail ? t.diagEdges : undefined;
           const wasCrossRoad = t.structure === 'road' && getEffectiveRoadStyle(t) !== 'highway';
           const makeOverpass =
             !isBridge && !isMountain && !keptTube && this.activeRoadStyle === 'highway' && (wasCrossRoad || wasRail);
@@ -6671,6 +7521,7 @@ export class WorldState implements WorldContext {
           }
           const prevBridgeKind = t.bridgeKind;
           const prevBridgeGroupId = t.bridgeGroupId;
+          notePreDecree(t, 1);
           const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
           if (t.terrain === 'forest') {
             t.terrain = 'grass';
@@ -6703,6 +7554,9 @@ export class WorldState implements WorldContext {
             t.bridgeGroupId = prevBridgeGroupId ?? activeBridgeGroupId;
           }
           t.hasRailCrossing = wasRail || undefined;
+          t.railCurveGeom = prevRailCurveGeom ? cloneCurveTileGeom(prevRailCurveGeom) : undefined;
+          if (prevCurveGeom) t.curveGeom = prevCurveGeom;
+          if (prevDiagEdges) t.diagEdges = (t.diagEdges ?? 0) | prevDiagEdges;
           t.hasOverpass = makeOverpass || undefined;
           t.tunnelTube = keptTube ? { ...keptTube, roadStyle: this.activeRoadStyle } : undefined;
           t.isTunnel = keptTube ? true : undefined;
@@ -6764,8 +7618,12 @@ export class WorldState implements WorldContext {
           }
           t.ownerCivId = chosen.id;
           t.hasRailCrossing = true;
-          if (getEffectiveRoadStyle(t) === 'highway') {
+          touchedCoords.push({ x: t.x, y: t.y });
+          if (t.structure === 'road') {
             t.hasOverpass = true;
+            if (getEffectiveRoadStyle(t) !== 'highway') {
+              t.bridgeKind = BRIDGE_KIND_DEFS[this.activeBridgeKind]?.allowRail ? this.activeBridgeKind : 'steel_truss';
+            }
           }
           placed++;
           continue;
@@ -6798,6 +7656,7 @@ export class WorldState implements WorldContext {
         }
 
         const wasCanal = (t.structure === 'canal' || Boolean(t.underCanal)) && t.elevation >= 1;
+        notePreDecree(t, st === 'drawbridge' ? 2 : 1);
         const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
         if (t.terrain === 'forest' && st !== 'lumber_camp') {
           t.terrain = 'grass';
@@ -6814,12 +7673,21 @@ export class WorldState implements WorldContext {
           t.roadDir = inferBridgeAxisDir(this.tiles, t.x, t.y);
           if (wasCanal) t.underCanal = true;
         } else if (st === 'rail_bridge') {
+          const depth: 'shallow' | 'deep' = t.terrain === 'deep_water' ? 'deep' : 'shallow';
           t.bridgeKind =
-            this.activeBridgeKind && BRIDGE_KIND_DEFS[this.activeBridgeKind]?.allowRail
+            this.activeBridgeKind &&
+            bridgeKindProblem(
+              this.activeBridgeKind,
+              { spanLen: 1, waterDepth: depth },
+              { era: chosen.era, infiniteMana: this.infiniteMana, isRail: true }
+            ) === null
               ? this.activeBridgeKind
-              : 'stone_arch';
+              : depth === 'deep'
+                ? 'steel_truss'
+                : 'stone_arch';
           t.bridgeGroupId = this.nextId();
           t.roadDir = inferBridgeAxisDir(this.tiles, t.x, t.y);
+          if (wasCanal) t.underCanal = true;
         }
         if (
           preservedElevatedDeck &&
@@ -6903,6 +7771,7 @@ export class WorldState implements WorldContext {
         }
         t.resourceNode = 'none';
         t.resourceAmount = 0;
+        t.buildingRot = isRotatableBuildingTool(tool) ? this.activeDecreeRotation : undefined;
         t.multiTileOrigin = null;
         t.multiTileSize = null;
         if (st === 'town_hall') {
@@ -6938,6 +7807,7 @@ export class WorldState implements WorldContext {
                 zt.ownerCivId = chosen.id;
                 zt.zone = this.roadAutoZone;
                 zt.zoneDensity = this.activeZoneDensity;
+                touchedCoords.push({ x: nx, y: ny });
                 this.markTileDirty(nx, ny);
               }
             }
@@ -6964,6 +7834,18 @@ export class WorldState implements WorldContext {
             label: def.shortLabel,
           });
         }
+        const isFastTool =
+          (tool === 'civ_road' && this.activeRoadStyle !== 'highway') || tool === 'civ_rail';
+        if (isFastTool && !overwroteBuildingOrPad) {
+          const rTerr = this.roadAutoZone !== 'none' ? 2 : 1;
+          if (!this.canSkipTerritoryRecalc(touchedCoords, chosen.id, rTerr, lostLargerTerrRadius)) {
+            recalculateTerritories(this);
+          }
+          syncElRailRamps(this as ElRailRampSyncSource);
+          propagateRoadConnectedIncremental(this, touchedCoords, newlyPlacedAnchorKeys);
+          this.pendingCitySystemsSync = true;
+          return { appliedCount: placed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place' };
+        }
         const prevCap = chosen.housingCap;
         recalculateTerritories(this);
         const sys = evaluateCitySystems(this).get(chosen.id);
@@ -6984,6 +7866,7 @@ export class WorldState implements WorldContext {
         }
         this.rebuildTradeRoutes();
         this.evaluateVictories(true);
+        this.pendingCitySystemsSync = false;
         return { appliedCount: placed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place' };
       }
       const sampleTile = this.tiles[center.y]?.[center.x];
@@ -7114,6 +7997,8 @@ export class WorldState implements WorldContext {
             }
             c.tunnelTube = t.tunnelTube ? { ...t.tunnelTube } : undefined;
             c.dirFlow = t.dirFlow ? [t.dirFlow[0], t.dirFlow[1], t.dirFlow[2], t.dirFlow[3]] : undefined;
+            c.curveGeom = t.curveGeom ? cloneCurveTileGeom(t.curveGeom) : undefined;
+            c.railCurveGeom = t.railCurveGeom ? cloneCurveTileGeom(t.railCurveGeom) : undefined;
             outRow[x] = c;
           }
           outRows[y] = outRow;
@@ -7361,6 +8246,8 @@ export class WorldState implements WorldContext {
           blockaded: Boolean(t.blockaded),
           drawbridgeOpen: Boolean(t.drawbridgeOpen),
           diagEdges: typeof t.diagEdges === 'number' ? t.diagEdges : 0,
+          curveGeom: t.curveGeom ? cloneCurveTileGeom(t.curveGeom) : undefined,
+          railCurveGeom: t.railCurveGeom ? cloneCurveTileGeom(t.railCurveGeom) : undefined,
           bridgeKind: inferredBridgeKind,
           roadCondition: typeof t.roadCondition === 'number' ? t.roadCondition : 100,
           noiseLevel: typeof t.noiseLevel === 'number' ? t.noiseLevel : 0,
@@ -7373,6 +8260,10 @@ export class WorldState implements WorldContext {
           tunnelTube: t.tunnelTube ? { ...t.tunnelTube } : undefined,
           multiTileOrigin: t.multiTileOrigin ? { ...t.multiTileOrigin } : null,
           multiTileSize: t.multiTileSize ? { ...t.multiTileSize } : null,
+          buildingRot:
+            t.buildingRot === 0 || t.buildingRot === 1 || t.buildingRot === 2 || t.buildingRot === 3
+              ? t.buildingRot
+              : undefined,
           ruinArtifactSeed:
             typeof t.ruinArtifactSeed === 'number' && Number.isFinite(t.ruinArtifactSeed)
               ? t.ruinArtifactSeed
@@ -7851,9 +8742,12 @@ export class WorldState implements WorldContext {
         if (t.stockout !== undefined) setExtra('so', t.stockout ? 1 : 0);
         if (t.multiTileOrigin) setExtra('mto', t.multiTileOrigin);
         if (t.multiTileSize) setExtra('mts', t.multiTileSize);
+        if (t.buildingRot !== undefined) setExtra('brt', t.buildingRot);
         if (t.drawbridgeOpen) setExtra('do', 1);
         if (t.roadDir !== undefined) setExtra('rd', t.roadDir);
         if (t.diagEdges) setExtra('de', t.diagEdges);
+        if (t.curveGeom !== undefined) setExtra('cg', t.curveGeom);
+        if (t.railCurveGeom !== undefined) setExtra('rcg', t.railCurveGeom);
         if (t.bridgeKind !== undefined) setExtra('bk', t.bridgeKind);
         if (t.bridgeGroupId !== undefined) setExtra('bg', t.bridgeGroupId);
         if (t.elevatedDeck !== undefined) setExtra('ed', t.elevatedDeck);
@@ -8073,9 +8967,12 @@ export class WorldState implements WorldContext {
           if (ex.so !== undefined) t.stockout = Boolean(ex.so);
           if (ex.mto) t.multiTileOrigin = ex.mto as Coord;
           if (ex.mts) t.multiTileSize = ex.mts as { w: number; h: number };
+          if (ex.brt === 0 || ex.brt === 1 || ex.brt === 2 || ex.brt === 3) t.buildingRot = ex.brt;
           if (ex.do) t.drawbridgeOpen = true;
           if (ex.rd !== undefined) t.roadDir = ex.rd as CardinalDir8;
           if (ex.de !== undefined) t.diagEdges = ex.de as number;
+          if (ex.cg && typeof ex.cg === 'object') t.curveGeom = cloneCurveTileGeom(ex.cg as CurveTileGeom);
+          if (ex.rcg && typeof ex.rcg === 'object') t.railCurveGeom = cloneCurveTileGeom(ex.rcg as CurveTileGeom);
           if (ex.bk !== undefined) t.bridgeKind = ex.bk as BridgeKind;
           if (ex.bg !== undefined) t.bridgeGroupId = ex.bg as number;
           if (ex.ed !== undefined) t.elevatedDeck = ex.ed as Tile['elevatedDeck'];

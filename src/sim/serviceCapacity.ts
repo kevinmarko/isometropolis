@@ -114,6 +114,26 @@ export function serviceUpgradeCost(st: StructureType, level: number): number {
 }
 
 /**
+ * Whether a tile is a residential target for school (`education`) and hospital (`health`) service rules:
+ * true for residential structures (`house`, `townhouse`, `villa`, `apartment`) and empty residential zones;
+ * false for all commercial, industrial, agricultural, utility, civic, road/rail, and unzoned tiles.
+ */
+export function isResidentialServiceTarget(tile: Pick<Tile, 'structure' | 'zone'>): boolean {
+  if (getStructureZoneCategory(tile.structure) === 'residential') return true;
+  return tile.structure === 'none' && tile.zone === 'residential';
+}
+
+/**
+ * True when a tile is explicitly non-residential (a non-residential structure or commercial/industrial zone).
+ * Distinct from `isResidentialServiceTarget` only on empty unzoned tiles (`structure === 'none' && zone === 'none'`),
+ * which unit tests may pass directly via `housingRow` stubs.
+ */
+function isNonResidentialTile(tile: Pick<Tile, 'structure' | 'zone'>): boolean {
+  if (getStructureZoneCategory(tile.structure) === 'residential') return false;
+  return tile.structure !== 'none' || tile.zone === 'commercial' || tile.zone === 'industrial';
+}
+
+/**
  * Whether a tile's structure counts in the housing tally at all (owned, built, the primary cell of a multi-tile
  * building). Zoned (RCI) buildings count while still under construction, as before.
  */
@@ -203,9 +223,11 @@ interface ServiceState {
   /** Land-value debt per occupied tile (SERVICE_LV_DEBT_PER_KIND x shortfall, summed over kinds, blended). */
   lvDebt: Uint8Array;
   stations: Map<number, StationLoad>;
-  /** Per civ: residents-weighted health strength 0..1 over the civ's occupied housing. */
+  /** Per civ: residents-weighted health strength 0..1 over the civ's occupied residential housing. */
   healthCoverage: Map<number, number>;
   occupancy: Float32Array;
+  /** Residents spread strictly over non-excluded (residential) housing entries for education/health. */
+  resOccupancy: Float32Array;
   /** The stations of the last pass (for placement forecasts). */
   stationList: ServiceStation[];
   /** findServiceGap results for this pass, keyed `${civId}:${kind}` (cleared by every pass). */
@@ -239,6 +261,7 @@ function stateFor(ctx: WorldContext): ServiceState {
       stations: new Map(),
       healthCoverage: new Map(),
       occupancy: s?.occupancy ?? new Float32Array(TOTAL_TILES),
+      resOccupancy: s?.resOccupancy ?? new Float32Array(TOTAL_TILES),
       stationList: [],
       gaps: new Map(),
       coverage: new Map(),
@@ -312,6 +335,18 @@ export function computeServiceCapacity(
   const s = stateFor(ctx);
   const occ = s.occupancy;
   fillOccupancy(ctx, housingByCiv, occ);
+  const tiles = ctx.tiles;
+  const resHousingByCiv = new Map<number, HousingEntry[]>();
+  for (const [civId, entries] of housingByCiv) {
+    const filtered: HousingEntry[] = [];
+    for (const e of entries) {
+      const t = tiles[(e.idx / MAP_SIZE) | 0]?.[e.idx % MAP_SIZE];
+      if (!t || !isNonResidentialTile(t)) filtered.push(e);
+    }
+    resHousingByCiv.set(civId, filtered);
+  }
+  const resOcc = s.resOccupancy;
+  fillOccupancy(ctx, resHousingByCiv, resOcc);
   const blend = serviceRulesBlend(ctx);
   s.stationList = stations;
   s.stations.clear();
@@ -325,6 +360,8 @@ export function computeServiceCapacity(
   const coverCount = new Uint16Array(TOTAL_TILES);
   const kinds: ServiceKind[] = ['police', 'fire', 'education', 'health'];
   for (const kind of kinds) {
+    const isCivicResOnly = kind === 'education' || kind === 'health';
+    const activeOcc = isCivicResOnly ? resOcc : occ;
     const grid = s.strength[kind];
     grid.fill(0);
     s.far[kind].fill(0);
@@ -376,7 +413,7 @@ export function computeServiceCapacity(
       let load = 0;
       for (let j = from; j < to; j++) {
         const nIdx = covered[j];
-        if (occ[nIdx] > 0) load += occ[nIdx] / coverCount[nIdx];
+        if (activeOcc[nIdx] > 0) load += activeOcc[nIdx] / coverCount[nIdx];
       }
       const raw = load <= 0 ? 1 : Math.min(1, st.capacity / load);
       const ratio = 1 - blend * (1 - raw);
@@ -384,36 +421,41 @@ export function computeServiceCapacity(
       s.stations.set(st.tile.y * MAP_SIZE + st.tile.x, { kind, civId: st.civId, load, capacity: st.capacity, ratio });
       for (let j = from; j < to; j++) {
         const nIdx = covered[j];
+        if (isCivicResOnly && isNonResidentialTile(tiles[(nIdx / MAP_SIZE) | 0][nIdx % MAP_SIZE])) continue;
         if (grid[nIdx] < q) grid[nIdx] = q;
       }
     }
     computeFarStrength(s, kind, list, owner);
   }
   // Land-value debt of every occupied home: the services it gets at under full strength (far or overloaded).
+  // Non-residential buildings with housing only pay police/fire debt; education/health debt is residential-only.
   const debt = s.lvDebt;
   debt.fill(0);
   if (blend > 0) {
     const g = s.strength;
     const f = s.far;
     for (let i = 0; i < TOTAL_TILES; i++) {
-      if (!(occ[i] > 0)) continue;
-      const short =
-        400 -
-        (g.police[i] || f.police[i]) -
-        (g.fire[i] || f.fire[i]) -
-        (g.education[i] || f.education[i]) -
-        (g.health[i] || f.health[i]);
+      const hasOcc = occ[i] > 0;
+      const hasResOcc = resOcc[i] > 0;
+      if (!hasOcc && !hasResOcc) continue;
+      let short = 0;
+      if (hasOcc) {
+        short += 200 - (g.police[i] || f.police[i]) - (g.fire[i] || f.fire[i]);
+      }
+      if (hasResOcc) {
+        short += 200 - (g.education[i] || f.education[i]) - (g.health[i] || f.health[i]);
+      }
       if (short > 0) debt[i] = Math.round(((short / 100) * SERVICE_LV_DEBT_PER_KIND) * blend);
     }
   }
-  // Residents-weighted health strength per civ (hospitals' civ-wide health term scales by it).
+  // Residents-weighted health strength per civ (hospitals' civ-wide health term scales by it), over residential housing.
   const health = s.strength.health;
   const healthFar = s.far.health;
-  for (const [civId, entries] of housingByCiv) {
+  for (const [civId, entries] of resHousingByCiv) {
     let total = 0;
     let served = 0;
     for (const e of entries) {
-      const o = occ[e.idx];
+      const o = resOcc[e.idx];
       if (o <= 0) continue;
       total += o;
       served += (o * (health[e.idx] || healthFar[e.idx])) / 100;
@@ -429,6 +471,8 @@ export function computeServiceCapacity(
  * that civ's best-running one. Unowned land gets none (nobody lives there).
  */
 function computeFarStrength(s: ServiceState, kind: ServiceKind, list: ServiceStation[], owner: Int16Array): void {
+  const isCivicResOnly = kind === 'education' || kind === 'health';
+  const tiles = s.tiles;
   const grid = s.strength[kind];
   const far = s.far[kind];
   const bestByCiv = new Map<number, number>();
@@ -453,6 +497,7 @@ function computeFarStrength(s: ServiceState, kind: ServiceKind, list: ServiceSta
         if (dSq <= radSq || dSq > outerSq) continue;
         const nIdx = ny * MAP_SIZE + nx;
         if (owner[nIdx] !== civId || grid[nIdx] > 0) continue;
+        if (isCivicResOnly && isNonResidentialTile(tiles[ny][nx])) continue;
         const v = farStrengthAt(Math.sqrt(dSq) - rad, ratio);
         if (far[nIdx] < v) far[nIdx] = v;
       }
@@ -464,6 +509,7 @@ function computeFarStrength(s: ServiceState, kind: ServiceKind, list: ServiceSta
   for (let i = 0; i < TOTAL_TILES; i++) {
     const o = owner[i];
     if (o < 0 || grid[i] > 0) continue;
+    if (isCivicResOnly && isNonResidentialTile(tiles[(i / MAP_SIZE) | 0][i % MAP_SIZE])) continue;
     if (o !== lastCiv) {
       lastCiv = o;
       const best = bestByCiv.get(o);
@@ -481,6 +527,10 @@ export type ServiceReach = 'near' | 'far' | 'none';
  * reduced strength), or none at all. 'near' before the first pass wherever the on/off coverage applies.
  */
 export function getServiceReach(ctx: WorldContext, kind: ServiceKind, x: number, y: number): ServiceReach {
+  if (kind === 'education' || kind === 'health') {
+    const t = ctx.tiles[y]?.[x];
+    if (!t || isNonResidentialTile(t)) return 'none';
+  }
   const s = STATE.get(ctx);
   const i = y * MAP_SIZE + x;
   if (s && s.tiles === ctx.tiles) {
@@ -512,9 +562,12 @@ export function addFarEducation(ctx: WorldContext, eduGrid: Float32Array): void 
   const s = STATE.get(ctx);
   if (!s || s.tiles !== ctx.tiles) return;
   const far = s.far.education;
+  const tiles = ctx.tiles;
   for (let i = 0; i < TOTAL_TILES; i++) {
     const v = far[i];
-    if (v > 0) eduGrid[i] += (v * SERVICE_FAR_EDU_PEAK) / 100;
+    if (v > 0 && !isNonResidentialTile(tiles[(i / MAP_SIZE) | 0][i % MAP_SIZE])) {
+      eduGrid[i] += (v * SERVICE_FAR_EDU_PEAK) / 100;
+    }
   }
 }
 
@@ -524,6 +577,10 @@ export function addFarEducation(ctx: WorldContext, eduGrid: Float32Array): void 
  * coverage: 100 where covered, else 0.
  */
 export function getServiceStrength(ctx: WorldContext, kind: ServiceKind, x: number, y: number): number {
+  if (kind === 'education' || kind === 'health') {
+    const t = ctx.tiles[y]?.[x];
+    if (!t || isNonResidentialTile(t)) return 0;
+  }
   const s = STATE.get(ctx);
   if (!s || s.tiles !== ctx.tiles) {
     const t = ctx.tiles[y]?.[x];
@@ -572,7 +629,7 @@ export function getServiceCoverage(ctx: WorldContext, civId: number, kind: Servi
   const key = `cov:${civId}:${kind}`;
   const cached = s.coverage.get(key);
   if (cached !== undefined) return cached;
-  const occ = s.occupancy;
+  const occ = kind === 'education' || kind === 'health' ? s.resOccupancy : s.occupancy;
   const grid = s.strength[kind];
   const far = s.far[kind];
   const tiles = ctx.tiles;
@@ -689,7 +746,7 @@ export function forecastServiceStation(
   const dept = kind === 'police' || kind === 'fire' ? 'firePolice' : 'educationHealth';
   const capacity = serviceCapacityOf({ structure, level: 1 }, getDepartmentBudgetMult(civ, dept));
   const tiles = ctx.tiles;
-  const occ = s.occupancy;
+  const occ = kind === 'education' || kind === 'health' ? s.resOccupancy : s.occupancy;
   const grid = s.strength[kind];
   const others = s.stationList.filter((st) => st.kind === kind);
   const cx = Math.round(x);
@@ -761,7 +818,8 @@ export function findServiceGap(ctx: WorldContext, civId: number, kind: ServiceKi
 }
 
 function scanServiceGap(s: ServiceState, ctx: WorldContext, civId: number, kind: ServiceKind): ServiceGap | null {
-  const occ = s.occupancy;
+  const isCivicResOnly = kind === 'education' || kind === 'health';
+  const occ = isCivicResOnly ? s.resOccupancy : s.occupancy;
   const grid = s.strength[kind];
   const far = s.far[kind];
   const tiles = ctx.tiles;
@@ -775,6 +833,7 @@ function scanServiceGap(s: ServiceState, ctx: WorldContext, civId: number, kind:
       const i = y * MAP_SIZE + x;
       const people = occ[i];
       if (people <= 0 || row[x].ownerCivId !== civId) continue;
+      if (isCivicResOnly && isNonResidentialTile(row[x])) continue;
       const unmet = people * (1 - (grid[i] || far[i]) / 100);
       if (unmet <= 0) continue;
       total += unmet;

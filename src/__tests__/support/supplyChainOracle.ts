@@ -286,6 +286,7 @@ function isFreightRailTile(t: Tile | undefined, civId: number): boolean {
     t.structure === 'train_station' ||
     t.structure === 'grand_central' ||
     t.structure === 'freight_depot' ||
+    t.structure === 'cargo_seaport' ||
     t.structure === 'transit_portal' ||
     t.elevatedDeck?.kind === 'el_rail' ||
     t.tunnelTube?.kind === 'rail' ||
@@ -296,6 +297,7 @@ function isFreightRailTile(t: Tile | undefined, civId: number): boolean {
 function isRailTerminalStructure(st: StructureType): boolean {
   return (
     st === 'freight_depot' ||
+    st === 'cargo_seaport' ||
     st === 'train_station' ||
     st === 'grand_central' ||
     st === 'transit_portal'
@@ -304,7 +306,11 @@ function isRailTerminalStructure(st: StructureType): boolean {
 
 function isMaritimeBargePassable(t: Tile | undefined, civId: number): boolean {
   if (!t || t.terrain === 'lava' || t.blockaded) return false;
-  if (t.structure === 'canal' || t.structure === 'drawbridge') {
+  if (
+    t.structure === 'canal' ||
+    t.structure === 'drawbridge' ||
+    (t.structure === 'rail_bridge' && Boolean(t.underCanal))
+  ) {
     return t.buildProgress >= 80 && (t.ownerCivId === null || t.ownerCivId === civId);
   }
   if (
@@ -322,9 +328,12 @@ function isMaritimeBargePassable(t: Tile | undefined, civId: number): boolean {
     if (!t.bridgeKind) return true;
     return BRIDGE_KIND_DEFS[t.bridgeKind]?.shipClearance !== 'none';
   }
+  if (t.structure === 'rail_bridge') {
+    if (!t.bridgeKind) return true;
+    return BRIDGE_KIND_DEFS[t.bridgeKind]?.shipClearance !== 'none';
+  }
   return (
     t.structure === 'none' ||
-    t.structure === 'rail_bridge' ||
     t.structure === 'aqueduct'
   );
 }

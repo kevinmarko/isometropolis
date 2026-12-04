@@ -164,7 +164,9 @@ function computeField(tiles: Tile[][]): ShoreField {
 }
 
 function getField(tiles: Tile[][], mesh: TerrainMeshCache): ShoreField {
-  if (cacheField && cacheTiles === tiles && cacheMesh === mesh && cacheVersion === mesh.builtVersion) return cacheField;
+  if (cacheField && cacheTiles === tiles && cacheMesh === mesh && mesh.builtVersion >= 0 && cacheVersion === mesh.geoVersion) {
+    return cacheField;
+  }
   const sig = waterSignature(tiles);
   if (!cacheField || cacheTiles !== tiles || sig !== cacheSig) {
     cacheField = computeField(tiles);
@@ -172,7 +174,7 @@ function getField(tiles: Tile[][], mesh: TerrainMeshCache): ShoreField {
   }
   cacheTiles = tiles;
   cacheMesh = mesh;
-  cacheVersion = mesh.builtVersion;
+  cacheVersion = mesh.builtVersion >= 0 ? mesh.geoVersion : Number.NaN;
   return cacheField;
 }
 
@@ -318,6 +320,8 @@ export interface TileSurface {
   sample(i: number, j: number): number;
 }
 
+const WIN_SCRATCH = new Float64Array(GAUSS_SPAN * GAUSS_SPAN);
+
 /**
  * Exact description of how a natural tile's ground is triangulated. Non-natural tiles return a
  * plain linear surface (sub = 1) that matches the legacy terrain triangles.
@@ -353,7 +357,7 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   const R = (vx: number, vy: number): number =>
     mesh.vertexH[Math.max(0, Math.min(N, vy)) * S + Math.max(0, Math.min(N, vx))] * ELEV_UNIT;
   // Raw vertex heights of the window tx-2..tx+3 x ty-2..ty+3 (the reach of the old [1 2 1]^2 blur + Catmull-Rom).
-  const win = new Float64Array(GAUSS_SPAN * GAUSS_SPAN);
+  const win = WIN_SCRATCH;
   let winFlat = true;
   const r0 = R(tx, ty);
   for (let j = 0; j < GAUSS_SPAN; j++) {
@@ -372,7 +376,12 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   const b11 = beachVertexKind(mesh, tiles, tx + 1, ty + 1), b01 = beachVertexKind(mesh, tiles, tx, ty + 1);
   const shoreF = nat && Math.max(b00, b10, b11, b01) >= 0 ? getField(tiles, mesh).sdf : null;
   // Only tiles whose corners reach into the shore band are capped
-  const anyCap = !!shoreF && [[tx, ty], [tx + 1, ty], [tx, ty + 1], [tx + 1, ty + 1]].some(([x, z]) => -sampleCentres(shoreF, x, z) < BEACH_W + 0.6);
+  const anyCap =
+    shoreF !== null &&
+    (-sampleCentres(shoreF, tx, ty) < BEACH_W + 0.6 ||
+      -sampleCentres(shoreF, tx + 1, ty) < BEACH_W + 0.6 ||
+      -sampleCentres(shoreF, tx, ty + 1) < BEACH_W + 0.6 ||
+      -sampleCentres(shoreF, tx + 1, ty + 1) < BEACH_W + 0.6);
   const e00 = b00 >= 0 ? 1 : 0, e10 = b10 >= 0 ? 1 : 0, e11 = b11 >= 0 ? 1 : 0, e01 = b01 >= 0 ? 1 : 0;
   const s00 = Math.max(0, b00), s10 = Math.max(0, b10), s11 = Math.max(0, b11), s01 = Math.max(0, b01);
   const sdfArr = anyCap ? shoreF : null;

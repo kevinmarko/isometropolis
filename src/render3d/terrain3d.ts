@@ -74,7 +74,7 @@ const URBAN_GROUND = new Set<string>([
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */
 function isPavedRoadGround(t: Tile): boolean {
-  if (t.structure !== 'road' || t.isTunnel || t.tunnelTube) return false;
+  if (t.structure !== 'road' || t.isTunnel || t.tunnelTube || t.curveGeom) return false;
   const rs = t.roadStyle ?? 'cobble';
   return rs !== 'dirt' && rs !== 'bike_green';
 }
@@ -158,32 +158,84 @@ function pushTri(g: GeoBatch, a: V3, b: V3, c: V3, n: V3, ca: RGB, cb: RGB, cc: 
   );
 }
 
-/** Clips a convex polygon to y in [y0, y1]. */
-function clipPolyY(poly: V3[], y0: number, y1: number): V3[] {
-  const clip = (pts: V3[], keep: (p: V3) => boolean, yC: number): V3[] => {
-    const out: V3[] = [];
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i], q = pts[(i + 1) % pts.length];
-      const pin = keep(p), qin = keep(q);
-      if (pin) out.push(p);
-      if (pin !== qin) {
-        const u = (yC - p[1]) / (q[1] - p[1]);
-        out.push([p[0] + (q[0] - p[0]) * u, yC, p[2] + (q[2] - p[2]) * u]);
-      }
+const _cAx = new Float64Array(16);
+const _cAy = new Float64Array(16);
+const _cAz = new Float64Array(16);
+const _cBx = new Float64Array(16);
+const _cBy = new Float64Array(16);
+const _cBz = new Float64Array(16);
+const _cp0: V3 = [0, 0, 0];
+const _cp1: V3 = [0, 0, 0];
+const _cp2: V3 = [0, 0, 0];
+
+/** Clips polygon currently in (_cAx/_cAy/_cAz, len nIn) to y in [y0, y1] into (_cBx/_cBy/_cBz -> _cAx/_cAy/_cAz), returning count. */
+function clipScratchPolyY(nIn: number, y0: number, y1: number): number {
+  let nb = 0;
+  for (let i = 0; i < nIn; i++) {
+    const j = i + 1 < nIn ? i + 1 : 0;
+    const py = _cAy[i], qy = _cAy[j];
+    const pin = py >= y0, qin = qy >= y0;
+    if (pin) {
+      _cBx[nb] = _cAx[i]; _cBy[nb] = py; _cBz[nb] = _cAz[i]; nb++;
     }
-    return out;
-  };
-  let r = clip(poly, (p) => p[1] >= y0, y0);
-  if (r.length >= 3) r = clip(r, (p) => p[1] <= y1, y1);
-  return r;
+    if (pin !== qin) {
+      const u = (y0 - py) / (qy - py);
+      _cBx[nb] = _cAx[i] + (_cAx[j] - _cAx[i]) * u;
+      _cBy[nb] = y0;
+      _cBz[nb] = _cAz[i] + (_cAz[j] - _cAz[i]) * u;
+      nb++;
+    }
+  }
+  if (nb < 3) return 0;
+  let na = 0;
+  for (let i = 0; i < nb; i++) {
+    const j = i + 1 < nb ? i + 1 : 0;
+    const py = _cBy[i], qy = _cBy[j];
+    const pin = py <= y1, qin = qy <= y1;
+    if (pin) {
+      _cAx[na] = _cBx[i]; _cAy[na] = py; _cAz[na] = _cBz[i]; na++;
+    }
+    if (pin !== qin) {
+      const u = (y1 - py) / (qy - py);
+      _cAx[na] = _cBx[i] + (_cBx[j] - _cBx[i]) * u;
+      _cAy[na] = y1;
+      _cAz[na] = _cBz[i] + (_cBz[j] - _cBz[i]) * u;
+      na++;
+    }
+  }
+  return na;
 }
 
-function faceNormal(a: V3, b: V3, c: V3): V3 | null {
+const _fn: V3 = [0, 0, 0];
+const _qn0: V3 = [0, 0, 0];
+const _qn1: V3 = [0, 0, 0];
+const _qn: V3 = [0, 0, 0];
+const _ca: RGB = [0, 0, 0];
+const _cb: RGB = [0, 0, 0];
+const _cc: RGB = [0, 0, 0];
+const _sca: RGB = [0, 0, 0];
+const _scb: RGB = [0, 0, 0];
+const _scc: RGB = [0, 0, 0];
+const _farCol: RGB = [0, 0, 0];
+const _farQuad: V3[] = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+
+function faceNormalInto(a: V3, b: V3, c: V3, out: V3): boolean {
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
   const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
   const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
   const len = Math.hypot(nx, ny, nz);
-  return len < 1e-12 ? null : [nx / len, ny / len, nz / len];
+  if (len < 1e-12) return false;
+  out[0] = nx / len;
+  out[1] = ny / len;
+  out[2] = nz / len;
+  return true;
+}
+
+function colAtInto(out: RGB, c00: RGB, c10: RGB, c11: RGB, c01: RGB, fx: number, fz: number): void {
+  const w00 = (1 - fx) * (1 - fz), w10 = fx * (1 - fz), w11 = fx * fz, w01 = (1 - fx) * fz;
+  out[0] = c00[0] * w00 + c10[0] * w10 + c11[0] * w11 + c01[0] * w01;
+  out[1] = c00[1] * w00 + c10[1] * w10 + c11[1] * w11 + c01[1] * w01;
+  out[2] = c00[2] * w00 + c10[2] * w10 + c11[2] * w11 + c01[2] * w01;
 }
 
 /**
@@ -198,23 +250,35 @@ function triGround(
   g: GeoBatch, a: V3, b: V3, c: V3, ca: RGB, cb: RGB, cc: RGB, jit: number,
   sandy: boolean, terraced: boolean, quadN: V3 | null, farGroup = 1
 ): void {
-  const fn = faceNormal(a, b, c);
-  if (!fn) return;
-  const n = quadN ?? fn;
+  if (!faceNormalInto(a, b, c, _fn)) return;
+  const n = quadN ?? _fn;
   const ny = n[1];
   if (ny < 0.84 && (terraced || sandy || ny < 0.6)) {
     if (farGroup > 1) {
-      farStrata(g, [a, b, c], n, farGroup); // far LOD only (perf/farTerrainMerge.ts)
+      _farQuad[0] = a; _farQuad[1] = b; _farQuad[2] = c;
+      farStrata(g, _farQuad, 3, n, farGroup); // far LOD only (perf/farTerrainMerge.ts)
       return;
     }
     const minY = Math.min(a[1], b[1], c[1]), maxY = Math.max(a[1], b[1], c[1]);
     const k0 = Math.floor(minY / STRATA_H), k1 = Math.floor(maxY / STRATA_H);
     // Fake AO at the riser toe: the lowest stratum of each riser is a little darker
     for (let k = k0; k <= k1; k++) {
-      const poly = k0 === k1 ? [a, b, c] : clipPolyY([a, b, c], k * STRATA_H, (k + 1) * STRATA_H);
-      if (poly.length < 3) continue;
       const col = shade(strataColor(k), k === k0 && k1 > k0 ? 0.9 : 1);
-      for (let i = 1; i < poly.length - 1; i++) pushTri(g, poly[0], poly[i], poly[i + 1], n, col, col, col);
+      if (k0 === k1) {
+        pushTri(g, a, b, c, n, col, col, col);
+      } else {
+        _cAx[0] = a[0]; _cAy[0] = a[1]; _cAz[0] = a[2];
+        _cAx[1] = b[0]; _cAy[1] = b[1]; _cAz[1] = b[2];
+        _cAx[2] = c[0]; _cAy[2] = c[1]; _cAz[2] = c[2];
+        const len = clipScratchPolyY(3, k * STRATA_H, (k + 1) * STRATA_H);
+        if (len < 3) continue;
+        _cp0[0] = _cAx[0]; _cp0[1] = _cAy[0]; _cp0[2] = _cAz[0];
+        for (let i = 1; i < len - 1; i++) {
+          _cp1[0] = _cAx[i]; _cp1[1] = _cAy[i]; _cp1[2] = _cAz[i];
+          _cp2[0] = _cAx[i + 1]; _cp2[1] = _cAy[i + 1]; _cp2[2] = _cAz[i + 1];
+          pushTri(g, _cp0, _cp1, _cp2, n, col, col, col);
+        }
+      }
     }
     return;
   }
@@ -222,9 +286,12 @@ function triGround(
     // Riser shoulders / linear slopes: keep the grass hue and only deepen it a touch so the slope reads.
     // (Blending toward pale limestone here produced the washed-out triangles at terrace corners.)
     const f = 1 - ((0.93 - ny) / 0.09) * (terraced ? 0.08 : 0.1);
-    ca = shade(ca, f); cb = shade(cb, f); cc = shade(cc, f);
+    _sca[0] = Math.min(1, ca[0] * f); _sca[1] = Math.min(1, ca[1] * f); _sca[2] = Math.min(1, ca[2] * f);
+    _scb[0] = Math.min(1, cb[0] * f); _scb[1] = Math.min(1, cb[1] * f); _scb[2] = Math.min(1, cb[2] * f);
+    _scc[0] = Math.min(1, cc[0] * f); _scc[1] = Math.min(1, cc[1] * f); _scc[2] = Math.min(1, cc[2] * f);
+    ca = _sca; cb = _scb; cc = _scc;
   }
-  pushTri(g, a, b, c, n === fn ? fn : (ny >= 0.93 ? fn : n), ca, cb, cc, jit);
+  pushTri(g, a, b, c, n === _fn ? _fn : (ny >= 0.93 ? _fn : n), ca, cb, cc, jit);
 }
 
 /**
@@ -233,21 +300,38 @@ function triGround(
  * the far mesh can draw fewer, taller bands, each coloured with the mean of the strata it replaces (toe darkening
  * included), so the riser keeps its average tone and still reads as layered rock.
  */
-function farStrata(g: GeoBatch, poly: V3[], n: V3, G: number): void {
+function farStrata(g: GeoBatch, poly: V3[], polyLen: number, n: V3, G: number): void {
   let minY = Infinity, maxY = -Infinity;
-  for (const p of poly) { if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1]; }
+  for (let i = 0; i < polyLen; i++) {
+    const py = poly[i][1];
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
+  }
   const k0 = Math.floor(minY / STRATA_H), k1 = Math.floor(maxY / STRATA_H);
   const m0 = Math.floor(k0 / G), m1 = Math.floor(k1 / G);
   for (let m = m0; m <= m1; m++) {
-    const piece = m0 === m1 ? poly : clipPolyY(poly, m * G * STRATA_H, (m + 1) * G * STRATA_H);
-    if (piece.length < 3) continue;
-    const col: RGB = [0, 0, 0];
+    _farCol[0] = 0; _farCol[1] = 0; _farCol[2] = 0;
     const ka = Math.max(k0, m * G), kb = Math.min(k1, m * G + G - 1);
+    const inv = kb - ka + 1;
     for (let k = ka; k <= kb; k++) {
       const c = shade(strataColor(k), k === k0 && k1 > k0 ? 0.9 : 1);
-      col[0] += c[0] / (kb - ka + 1); col[1] += c[1] / (kb - ka + 1); col[2] += c[2] / (kb - ka + 1);
+      _farCol[0] += c[0] / inv; _farCol[1] += c[1] / inv; _farCol[2] += c[2] / inv;
     }
-    for (let i = 1; i < piece.length - 1; i++) pushTri(g, piece[0], piece[i], piece[i + 1], n, col, col, col);
+    if (m0 === m1) {
+      for (let i = 1; i < polyLen - 1; i++) pushTri(g, poly[0], poly[i], poly[i + 1], n, _farCol, _farCol, _farCol);
+    } else {
+      for (let i = 0; i < polyLen; i++) {
+        _cAx[i] = poly[i][0]; _cAy[i] = poly[i][1]; _cAz[i] = poly[i][2];
+      }
+      const len = clipScratchPolyY(polyLen, m * G * STRATA_H, (m + 1) * G * STRATA_H);
+      if (len < 3) continue;
+      _cp0[0] = _cAx[0]; _cp0[1] = _cAy[0]; _cp0[2] = _cAz[0];
+      for (let i = 1; i < len - 1; i++) {
+        _cp1[0] = _cAx[i]; _cp1[1] = _cAy[i]; _cp1[2] = _cAz[i];
+        _cp2[0] = _cAx[i + 1]; _cp2[1] = _cAy[i + 1]; _cp2[2] = _cAz[i + 1];
+        pushTri(g, _cp0, _cp1, _cp2, n, _farCol, _farCol, _farCol);
+      }
+    }
   }
 }
 
@@ -262,9 +346,9 @@ function isStrataFace(n: V3, sandy: boolean, terraced: boolean): boolean {
  */
 function farStrataQuad(g: GeoBatch, a: V3, b: V3, c: V3, d: V3, n: V3, sandy: boolean, terraced: boolean, G: number): boolean {
   if (!isStrataFace(n, sandy, terraced)) return false;
-  const quad = [a, b, c, d];
-  if (!quadFoldOk(quad)) return false;
-  farStrata(g, quad, n, G);
+  _farQuad[0] = a; _farQuad[1] = b; _farQuad[2] = c; _farQuad[3] = d;
+  if (!quadFoldOk(_farQuad)) return false;
+  farStrata(g, _farQuad, 4, n, G);
   return true;
 }
 
@@ -458,7 +542,7 @@ interface Stream {
   tiles: Array<[number, number, number]>;
   mouth: [number, number];
 }
-let featureCache: { tiles: Tile[][]; mesh: TerrainMeshCache; ver: number; falls: Fall[]; streams: Stream[] } | null = null;
+let featureCache: { tiles: Tile[][]; mesh: TerrainMeshCache; ver: number; geoVer: number; falls: Fall[]; streams: Stream[] } | null = null;
 
 /** Untouched natural land a stream may cross (no structures, zones, decks or tunnels). */
 function streamable(mesh: TerrainMeshCache, t: Tile | undefined): boolean {
@@ -622,17 +706,29 @@ function streamChunkHashes(streams: Stream[]): Map<number, number> {
  */
 function waterFeaturesFor(tiles: Tile[][], mesh: TerrainMeshCache, buildingChunk = -1): { falls: Fall[]; streams: Stream[] } {
   if (featureCache && featureCache.tiles === tiles && featureCache.mesh === mesh && featureCache.ver === mesh.builtVersion) return featureCache;
-  const falls: Fall[] = [];
-  for (let y = 0; y < MAP_SIZE; y++) {
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = tiles[y][x];
-      if (!t.hasWaterfall || isWaterTile(t) || t.structure !== 'none') continue;
-      for (let dir = 0; dir < 4; dir++) {
-        const [dx, dy] = FALL_DIRS[dir];
-        const n = tiles[y + dy]?.[x + dx];
-        if (!n || !isWaterTile(n) || n.structure !== 'none') continue;
-        const { h0, h1 } = edgeEnds(mesh, tiles, x, y, dir);
-        if (Math.min(h0, h1) - WATER_Y > ELEV_UNIT * 0.5) falls.push({ x, y, dir });
+  let falls: Fall[];
+  if (
+    featureCache &&
+    featureCache.tiles === tiles &&
+    featureCache.mesh === mesh &&
+    mesh.builtVersion >= 0 &&
+    featureCache.geoVer === mesh.geoVersion &&
+    featureCache.falls.every((f) => tiles[f.y]?.[f.x]?.structure === 'none' && tiles[f.y]?.[f.x]?.hasWaterfall)
+  ) {
+    falls = featureCache.falls;
+  } else {
+    falls = [];
+    for (let y = 0; y < MAP_SIZE; y++) {
+      for (let x = 0; x < MAP_SIZE; x++) {
+        const t = tiles[y][x];
+        if (!t.hasWaterfall || isWaterTile(t) || t.structure !== 'none') continue;
+        for (let dir = 0; dir < 4; dir++) {
+          const [dx, dy] = FALL_DIRS[dir];
+          const n = tiles[y + dy]?.[x + dx];
+          if (!n || !isWaterTile(n) || n.structure !== 'none') continue;
+          const { h0, h1 } = edgeEnds(mesh, tiles, x, y, dir);
+          if (Math.min(h0, h1) - WATER_Y > ELEV_UNIT * 0.5) falls.push({ x, y, dir });
+        }
       }
     }
   }
@@ -646,7 +742,7 @@ function waterFeaturesFor(tiles: Tile[][], mesh: TerrainMeshCache, buildingChunk
     for (const [idx, h] of before) if (after.get(idx) !== h && idx !== buildingChunk) streamDirtyChunks.add(idx);
     for (const [idx, h] of after) if (before.get(idx) !== h && idx !== buildingChunk) streamDirtyChunks.add(idx);
   }
-  featureCache = { tiles, mesh, ver: mesh.builtVersion, falls, streams };
+  featureCache = { tiles, mesh, ver: mesh.builtVersion, geoVer: mesh.builtVersion >= 0 ? mesh.geoVersion : -1, falls, streams };
   return featureCache;
 }
 
@@ -1168,33 +1264,28 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           const sampleH = (i: number, j: number): number => surf.sample(i, j);
           const c00 = vertexColor(tx, ty), c10 = vertexColor(tx + 1, ty);
           const c11 = vertexColor(tx + 1, ty + 1), c01 = vertexColor(tx, ty + 1);
-          const colAt = (fx: number, fz: number): RGB => {
-            const w00 = (1 - fx) * (1 - fz), w10 = fx * (1 - fz), w11 = fx * fz, w01 = (1 - fx) * fz;
-            return [
-              c00[0] * w00 + c10[0] * w10 + c11[0] * w11 + c01[0] * w01,
-              c00[1] * w00 + c10[1] * w10 + c11[1] * w11 + c01[1] * w01,
-              c00[2] * w00 + c10[2] * w10 + c11[2] * w11 + c01[2] * w01,
-            ];
-          };
           const P = (i: number, j: number): V3 => [tx + i / sub, sampleH(i, j), ty + j / sub];
           const terraced = surf.sub > 1 || isNaturalTile(mesh, t);
           const sandy = t.terrain === 'sand';
           const emit = (a: V3, b: V3, c: V3, salt: number, quadN: V3 | null, farGroup: number): void => {
             const jit = 1 + (hash01(tx * 8 + Math.round((a[0] + b[0] + c[0]) * 4), ty * 8 + Math.round((a[2] + b[2] + c[2]) * 4), 23 + salt) - 0.5) * 0.04;
-            triGround(
-              g, a, b, c,
-              colAt(a[0] - tx, a[2] - ty), colAt(b[0] - tx, b[2] - ty), colAt(c[0] - tx, c[2] - ty),
-              jit, sandy, terraced, quadN, farGroup
-            );
+            colAtInto(_ca, c00, c10, c11, c01, a[0] - tx, a[2] - ty);
+            colAtInto(_cb, c00, c10, c11, c01, b[0] - tx, b[2] - ty);
+            colAtInto(_cc, c00, c10, c11, c01, c[0] - tx, c[2] - ty);
+            triGround(g, a, b, c, _ca, _cb, _cc, jit, sandy, terraced, quadN, farGroup);
           };
           const emitQuad = (t0: [V3, V3, V3], t1: [V3, V3, V3], poly: V3[] | null): void => {
             // One shared normal for steep quads (riser faces) so both halves shade identically
-            const n0 = faceNormal(t0[0], t0[1], t0[2]), n1 = faceNormal(t1[0], t1[1], t1[2]);
+            const ok0 = faceNormalInto(t0[0], t0[1], t0[2], _qn0);
+            const ok1 = faceNormalInto(t1[0], t1[1], t1[2], _qn1);
             let qn: V3 | null = null;
-            if (n0 && n1 && Math.min(n0[1], n1[1]) < 0.93) {
-              const sx = n0[0] + n1[0], sy = n0[1] + n1[1], sz = n0[2] + n1[2];
+            if (ok0 && ok1 && Math.min(_qn0[1], _qn1[1]) < 0.93) {
+              const sx = _qn0[0] + _qn1[0], sy = _qn0[1] + _qn1[1], sz = _qn0[2] + _qn1[2];
               const l = Math.hypot(sx, sy, sz);
-              if (l > 1e-6) qn = [sx / l, sy / l, sz / l];
+              if (l > 1e-6) {
+                _qn[0] = sx / l; _qn[1] = sy / l; _qn[2] = sz / l;
+                qn = _qn;
+              }
             }
             // Far grid only (`poly` set): riser strata per whole quad and FAR_STRATA_GROUP strata per band
             // (perf/farTerrainMerge.ts)

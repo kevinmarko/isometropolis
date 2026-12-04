@@ -117,8 +117,11 @@ const DIR4: Array<[number, number]> = [[0, 1], [1, 0], [0, -1], [-1, 0]];
  * working wharf: no water side, a lot raised above elevation 1, an early era, industry within 5 tiles, or no
  * homes / parks within 5 tiles to make it a leisure waterfront.
  */
-export function marinaReach(lot: Lot): number {
-  const wi = lot.waterWorld.findIndex(Boolean);
+export function marinaReach(lot: Lot, dirOverride?: number): number {
+  const wi =
+    dirOverride !== undefined
+      ? (lot.waterWorld[dirOverride] ? dirOverride : -1)
+      : lot.waterWorld.findIndex(Boolean);
   if (wi < 0 || lot.era < 2 || lot.y0 > ELEV_UNIT * 1.5) return -1;
   let leisure = 0;
   for (let y = lot.ty - 5; y < lot.ty + lot.h + 5; y++) {

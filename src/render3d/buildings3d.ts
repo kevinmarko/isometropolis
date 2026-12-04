@@ -7,6 +7,7 @@ import { getMultiTileSize, getStructureDensityTier, isMultiTilePrimary } from '.
 import type { DistrictArchTheme, StructureType } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
+import { collectLotRailSockets } from './roads/railGeom.ts';
 import { buildEmptyLot } from './buildings/archetypes.ts';
 import { buildFormalGarden, buildMarketSquare, buildPlayground, buildSportsCourts, buildTownSquare } from './buildings/parkStyles.ts';
 import {
@@ -196,7 +197,8 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       if (!isMultiTilePrimary(t)) continue;
 
       const sz = getMultiTileSize(t);
-      const rot = frontRot(tiles, tx, ty, sz.w, sz.h);
+      const userRotated = t.buildingRot !== undefined;
+      const rot = userRotated ? t.buildingRot! : frontRot(tiles, tx, ty, sz.w, sz.h);
       const tileY0 = tileBaseY(t);
       const f = new Frame(b, tx + sz.w / 2, ty + sz.h / 2, tileY0, rot);
       const hu = f.odd ? sz.h / 2 : sz.w / 2;
@@ -208,6 +210,9 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       const style = resolveStyle(theme, era);
       const waterWorld = waterWorldSides(tiles, tx, ty, sz.w, sz.h);
       const railWorld = railWorldSides(tiles, tx, ty, sz.w, sz.h);
+      for (const sock of collectLotRailSockets(tiles, tx, ty, sz.w, sz.h)) {
+        railWorld[sock.worldSide] = true;
+      }
       const unpowered = t.missingUtility === 'power' || t.missingUtility === 'road' || t.powered === false;
       const abandoned = t.missingUtility === 'road' || t.missingUtility === 'job' || t.plagueTimer > 0;
       const damaged = t.maxHp > 0 && t.hp < t.maxHp * 0.45;
@@ -244,6 +249,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
         scorched,
         civCol: rgb(civ?.color ?? '#3b82f6'),
         season,
+        userRotated,
       };
 
       if (emptyZoned) {

@@ -57,6 +57,15 @@ function axisWeights(f: number, out: Float64Array): number {
 const WX = new Float64Array(GAUSS_SPAN);
 const WZ = new Float64Array(GAUSS_SPAN);
 
+const TERRACE_N = 5;
+const TERRACE_W: Float64Array[] = [];
+const TERRACE_SUM: number[] = [];
+for (let k = 0; k <= TERRACE_N; k++) {
+  const arr = new Float64Array(GAUSS_SPAN);
+  TERRACE_SUM.push(axisWeights(k / TERRACE_N, arr));
+  TERRACE_W.push(arr);
+}
+
 /**
  * Smooth height at tile-local (fx, fz) in 0..1 from `win`: the raw vertex heights of the tile's window, row-major
  * (GAUSS_SPAN x GAUSS_SPAN, row j = vertex row ty + GAUSS_K0 + j). The mean is taken relative to the vertex
@@ -64,16 +73,34 @@ const WZ = new Float64Array(GAUSS_SPAN);
  * is chosen by world position (both tiles at a shared edge pick the same one), which keeps edges bit-identical.
  */
 export function smoothWindowAt(win: Float64Array, fx: number, fz: number): number {
-  const sx = axisWeights(fx, WX);
-  const sz = axisWeights(fz, WZ);
+  const qx = Math.round(fx * TERRACE_N);
+  let wx: Float64Array;
+  let sx: number;
+  if (qx >= 0 && qx <= TERRACE_N && qx / TERRACE_N === fx) {
+    wx = TERRACE_W[qx];
+    sx = TERRACE_SUM[qx];
+  } else {
+    wx = WX;
+    sx = axisWeights(fx, WX);
+  }
+  const qz = Math.round(fz * TERRACE_N);
+  let wzArr: Float64Array;
+  let sz: number;
+  if (qz >= 0 && qz <= TERRACE_N && qz / TERRACE_N === fz) {
+    wzArr = TERRACE_W[qz];
+    sz = TERRACE_SUM[qz];
+  } else {
+    wzArr = WZ;
+    sz = axisWeights(fz, WZ);
+  }
   const base = win[(Math.round(fz) - GAUSS_K0) * GAUSS_SPAN + (Math.round(fx) - GAUSS_K0)];
   let acc = 0;
   for (let j = 0; j < GAUSS_SPAN; j++) {
-    const wz = WZ[j];
+    const wz = wzArr[j];
     if (wz === 0) continue;
     let row = 0;
     const o = j * GAUSS_SPAN;
-    for (let i = 0; i < GAUSS_SPAN; i++) row += WX[i] * (win[o + i] - base);
+    for (let i = 0; i < GAUSS_SPAN; i++) row += wx[i] * (win[o + i] - base);
     acc += wz * row;
   }
   return base + acc / (sx * sz);

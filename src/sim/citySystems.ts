@@ -322,6 +322,7 @@ export function isRailTile(t: Tile | undefined): boolean {
         t.structure === 'train_station' ||
         t.structure === 'grand_central' ||
         t.structure === 'freight_depot' ||
+        t.structure === 'cargo_seaport' ||
         t.structure === 'transit_portal' ||
         t.elevatedDeck?.kind === 'el_rail' ||
         t.tunnelTube?.kind === 'rail' ||
@@ -583,7 +584,13 @@ function forEachLateShortageTile(
 
 function isNavigableWaterFast(t: Tile | undefined): boolean {
   if (!t || t.terrain === 'lava') return false;
-  if (t.structure === 'canal' || t.structure === 'drawbridge') return true;
+  if (
+    t.structure === 'canal' ||
+    t.structure === 'drawbridge' ||
+    (t.structure === 'rail_bridge' && Boolean(t.underCanal))
+  ) {
+    return true;
+  }
   if (t.elevation !== 0) return false;
   if (t.terrain !== 'water' && t.terrain !== 'deep_water') return false;
   if (t.structure === 'bridge') {
@@ -594,7 +601,10 @@ function isNavigableWaterFast(t: Tile | undefined): boolean {
       t.bridgeKind === 'stone_arch'
     );
   }
-  return t.structure === 'none' || t.structure === 'rail_bridge' || t.structure === 'aqueduct';
+  if (t.structure === 'rail_bridge') {
+    return !t.bridgeKind || BRIDGE_KIND_DEFS[t.bridgeKind]?.shipClearance !== 'none';
+  }
+  return t.structure === 'none' || t.structure === 'aqueduct';
 }
 
 /** Order-independent key for a pair of endpoint tiles, e.g. `12.40~30.8`. Used for stable transit line ids. */
@@ -817,12 +827,13 @@ function isPavedSlab(st: StructureType): boolean {
   return st === 'road' || st === 'bridge';
 }
 
-function isPavedSlabTile(t: Tile): boolean {
+export function isPavedSlabTile(t: Tile): boolean {
   return (
     isPavedSlab(t.structure) &&
     !t.elevatedDeck &&
     t.roadStyle !== 'highway_elevated' &&
     !t.diagEdges &&
+    !t.curveGeom &&
     !t.manualStopKind &&
     !t.hasSubwayStation &&
     !t.hasRailCrossing &&
@@ -1087,6 +1098,7 @@ function isNetworkAnchor(st: StructureType): boolean {
     st === 'train_station' ||
     st === 'grand_central' ||
     st === 'freight_depot' ||
+    st === 'cargo_seaport' ||
     st === 'parking_garage' ||
     st === 'transit_portal' ||
     st === 'spaceport'
@@ -1249,7 +1261,8 @@ export function connectSiteToRoadNetwork(
   ctx: WorldContext,
   civ: Civilization,
   target: Tile
-): void {
+): Coord[] {
+  const created: Coord[] = [];
   // Already adjacent to a street, bridge, gate, or Town Hall.
   for (const [dx, dy] of [
     [1, 0],
@@ -1261,7 +1274,7 @@ export function connectSiteToRoadNetwork(
     const ny = target.y + dy;
     if (!inBounds(nx, ny)) continue;
     if (isNetworkAnchor(ctx.tiles[ny][nx].structure)) {
-      return;
+      return created;
     }
   }
 
@@ -1291,7 +1304,7 @@ export function connectSiteToRoadNetwork(
       anchor = ctx.tiles[civ.capital.y][civ.capital.x];
     }
   }
-  if (!anchor) return;
+  if (!anchor) return created;
 
   // Pick a clean orthogonal curbside tile next to target to connect into.
   let bestPath: { x: number; y: number }[] | null = null;
@@ -1320,7 +1333,7 @@ export function connectSiteToRoadNetwork(
     }
   }
 
-  if (!bestPath) return;
+  if (!bestPath) return created;
   const anchorStyle = getEffectiveRoadStyle(anchor);
   for (const p of bestPath) {
     const t = ctx.tiles[p.y][p.x];
@@ -1335,7 +1348,9 @@ export function connectSiteToRoadNetwork(
     t.maxHp = STRUCTURE_DEFS.road.maxHp;
     t.buildProgress = 100;
     ctx.markTileDirty?.(p.x, p.y);
+    created.push({ x: p.x, y: p.y });
   }
+  return created;
 }
 
 function isLocalBridgeConnectedWithoutCell(tiles: Tile[][], x: number, y: number): boolean {
@@ -1913,6 +1928,7 @@ interface CivAccum {
   unpoweredBuildings: number;
   joblessBuildings: number;
   powerPlants: number;
+  powerSourceCount: number;
   rawPowerDemandUnits: number;
   hasPoseidonHarbor: boolean;
   lvSum: number;
@@ -1972,6 +1988,7 @@ class CivAccumState implements CivAccum {
   unpoweredBuildings: number;
   joblessBuildings: number;
   powerPlants: number;
+  powerSourceCount: number;
   rawPowerDemandUnits: number;
   hasPoseidonHarbor: boolean;
   lvSum: number;
@@ -2024,6 +2041,7 @@ class CivAccumState implements CivAccum {
     this.unpoweredBuildings = 0;
     this.joblessBuildings = 0;
     this.powerPlants = 0;
+    this.powerSourceCount = 0;
     this.utilSourceMw = 0;
     this.utilitySites.length = 0;
     this.rawPowerDemandUnits = 0;
@@ -2091,6 +2109,215 @@ export function getCachedCitySystems(ctx: WorldContext, civId: number): CitySyst
     return undefined;
   }
   return entry.reports.get(civId);
+}
+
+function isRootNetworkAnchor(t: Tile): boolean {
+  if (t.buildProgress < 80) return false;
+  const st = t.structure;
+  return (
+    st === 'town_hall' ||
+    st === 'dock' ||
+    st === 'ferry_terminal' ||
+    st === 'airdock' ||
+    st === 'transit_depot' ||
+    st === 'metro_station' ||
+    st === 'train_station' ||
+    st === 'grand_central' ||
+    st === 'cargo_seaport' ||
+    st === 'spaceport' ||
+    hasSubwayStation(t)
+  );
+}
+
+/**
+ * O(newly-connected) additive roadConnected propagation for fast road/rail/zone commits.
+ * Runs synchronously so newly placed roads and roadside lots reflect `roadConnected` immediately
+ * even when simulation ticks are paused, without scanning the full 256x256 map.
+ */
+export function propagateRoadConnectedIncremental(
+  ctx: WorldContext,
+  touchedCoords: ReadonlyArray<Coord>,
+  newlyPlacedAnchorKeys?: ReadonlySet<number>
+): void {
+  const tiles = ctx.tiles;
+  const roadQueue: Tile[] = [];
+  const queuedRoad = new Set<number>();
+  const touchedAnchorSet = new Set<number>();
+
+  // 1. Seed BFS from touched network anchors that are root anchors, already connected, or touch a connected anchor.
+  for (let i = 0; i < touchedCoords.length; i++) {
+    const c = touchedCoords[i];
+    if (!inBounds(c.x, c.y)) continue;
+    const t = tiles[c.y][c.x];
+    if (!isNetworkAnchorTile(t)) continue;
+    const idx = c.y * MAP_SIZE + c.x;
+    // Newly placed roads/bridges that overwrote zoned empty tiles must verify anchor connectivity rather than
+    // inheriting the old zone tile's roadConnected flag.
+    if (newlyPlacedAnchorKeys?.has(idx) && !isRootNetworkAnchor(t)) {
+      t.roadConnected = false;
+    }
+    let connected = Boolean(t.roadConnected) || isRootNetworkAnchor(t);
+    if (!connected) {
+      for (let d = 0; d < 8; d++) {
+        const nx = c.x + DIRS_8_X[d];
+        const ny = c.y + DIRS_8_Y[d];
+        if (!inBounds(nx, ny)) continue;
+        const nt = tiles[ny][nx];
+        if (!nt.roadConnected || !isNetworkAnchorTile(nt) || !hasDiagCorridor(t, nt, d)) continue;
+        if (t.ownerCivId !== null && nt.ownerCivId !== null && t.ownerCivId !== nt.ownerCivId) continue;
+        connected = true;
+        break;
+      }
+    }
+    if (connected) {
+      t.roadConnected = true;
+      if (!queuedRoad.has(idx)) {
+        queuedRoad.add(idx);
+        roadQueue.push(t);
+      }
+    }
+    touchedAnchorSet.add(idx);
+  }
+
+  // 2. Additive 8-connected BFS into any previously disconnected anchor tiles (orphan roads now joined).
+  let rHead = 0;
+  while (rHead < roadQueue.length) {
+    const ct = roadQueue[rHead++];
+    for (let d = 0; d < 8; d++) {
+      const nx = ct.x + DIRS_8_X[d];
+      const ny = ct.y + DIRS_8_Y[d];
+      if (!inBounds(nx, ny)) continue;
+      const nt = tiles[ny][nx];
+      if (nt.roadConnected || !hasDiagCorridor(ct, nt, d) || !isNetworkAnchorTile(nt)) continue;
+      if (ct.ownerCivId !== null && nt.ownerCivId !== null && ct.ownerCivId !== nt.ownerCivId) continue;
+      nt.roadConnected = true;
+      const nIdx = ny * MAP_SIZE + nx;
+      if (!queuedRoad.has(nIdx)) {
+        queuedRoad.add(nIdx);
+        roadQueue.push(nt);
+      }
+    }
+  }
+
+  // 3. Mark roadside structures (Chebyshev r <= 2), service plazas next to highways, and city-block seeds.
+  const blockSeeds: Tile[] = [];
+  const seenBlock = new Set<number>();
+  const enqueueBlock = (bt: Tile): void => {
+    const bIdx = bt.y * MAP_SIZE + bt.x;
+    if (!seenBlock.has(bIdx)) {
+      seenBlock.add(bIdx);
+      blockSeeds.push(bt);
+    }
+  };
+  const syncMultiTile = (bt: Tile): void => {
+    if (!bt.multiTileOrigin) return;
+    const ox = bt.multiTileOrigin.x;
+    const oy = bt.multiTileOrigin.y;
+    const origin = tiles[oy]?.[ox];
+    const { w: mw, h: mh } = getMultiTileSize(origin ?? bt);
+    for (let dy = 0; dy < mh; dy++) {
+      for (let dx = 0; dx < mw; dx++) {
+        const cell = tiles[oy + dy]?.[ox + dx];
+        if (!cell) continue;
+        cell.roadConnected = true;
+        if (isCityBlockTile(cell)) enqueueBlock(cell);
+      }
+    }
+  };
+
+  for (let i = 0; i < roadQueue.length; i++) {
+    const rt = roadQueue[i];
+    if (isNetworkAnchor(rt.structure)) {
+      const yLo = rt.y >= 2 ? rt.y - 2 : 0;
+      const yHi = rt.y + 2 < MAP_SIZE ? rt.y + 2 : MAP_SIZE - 1;
+      const xLo = rt.x >= 2 ? rt.x - 2 : 0;
+      const xHi = rt.x + 2 < MAP_SIZE ? rt.x + 2 : MAP_SIZE - 1;
+      for (let ny = yLo; ny <= yHi; ny++) {
+        const nRow = tiles[ny];
+        for (let nx = xLo; nx <= xHi; nx++) {
+          const bt = nRow[nx];
+          if (bt.ownerCivId !== null && rt.ownerCivId !== null && bt.ownerCivId !== rt.ownerCivId) continue;
+          if (bt.structure !== 'none' && !isNetworkAnchor(bt.structure)) {
+            if (!bt.roadConnected) {
+              bt.roadConnected = true;
+              syncMultiTile(bt);
+            }
+            if (isCityBlockTile(bt)) enqueueBlock(bt);
+          } else if (
+            Math.abs(nx - rt.x) + Math.abs(ny - rt.y) === 1 &&
+            (bt.zone !== 'none' || (bt.structure !== 'none' && bt.structure !== 'ruins')) &&
+            isCityBlockTile(bt)
+          ) {
+            bt.roadConnected = true;
+            enqueueBlock(bt);
+          }
+        }
+      }
+    }
+    if (isHighwayTile(rt)) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nt = tiles[rt.y + dy]?.[rt.x + dx];
+          if (!nt || nt.roadConnected || nt.structure !== 'service_plaza') continue;
+          if (nt.ownerCivId !== null && rt.ownerCivId !== null && nt.ownerCivId !== rt.ownerCivId) continue;
+          nt.roadConnected = true;
+          syncMultiTile(nt);
+        }
+      }
+    }
+  }
+
+  // Also check touched zoned tiles that sit next to an already-connected street or city block.
+  for (let i = 0; i < touchedCoords.length; i++) {
+    const c = touchedCoords[i];
+    if (!inBounds(c.x, c.y)) continue;
+    const idx = c.y * MAP_SIZE + c.x;
+    if (touchedAnchorSet.has(idx)) continue;
+    const bt = tiles[c.y][c.x];
+    if ((bt.zone === 'none' && (bt.structure === 'none' || bt.structure === 'ruins')) || !isCityBlockTile(bt)) {
+      continue;
+    }
+    if (bt.roadConnected) {
+      enqueueBlock(bt);
+      continue;
+    }
+    for (let d = 0; d < 4; d++) {
+      const nx = c.x + ORTHO_DIRS[d][0];
+      const ny = c.y + ORTHO_DIRS[d][1];
+      if (!inBounds(nx, ny)) continue;
+      const nt = tiles[ny][nx];
+      if (!nt.roadConnected) continue;
+      if (isNetworkAnchor(nt.structure) && (bt.ownerCivId === null || nt.ownerCivId === null || bt.ownerCivId === nt.ownerCivId)) {
+        bt.roadConnected = true;
+        enqueueBlock(bt);
+        break;
+      }
+      if (isCityBlockTile(nt) && nt.ownerCivId === bt.ownerCivId) {
+        bt.roadConnected = true;
+        enqueueBlock(bt);
+        break;
+      }
+    }
+  }
+
+  // 4. Flood 4-orthogonal contiguous city blocks.
+  let bHead = 0;
+  while (bHead < blockSeeds.length) {
+    const cur = blockSeeds[bHead++];
+    for (let d = 0; d < 4; d++) {
+      const nx = cur.x + ORTHO_DIRS[d][0];
+      const ny = cur.y + ORTHO_DIRS[d][1];
+      if (!inBounds(nx, ny)) continue;
+      const nt = tiles[ny][nx];
+      if (nt.roadConnected) continue;
+      if ((nt.zone !== 'none' || (nt.structure !== 'none' && nt.structure !== 'ruins')) && isCityBlockTile(nt) && nt.ownerCivId === cur.ownerCivId) {
+        nt.roadConnected = true;
+        syncMultiTile(nt);
+        enqueueBlock(nt);
+      }
+    }
+  }
 }
 
 /**
@@ -2400,6 +2627,7 @@ export function evaluateCitySystems(
             st === 'train_station' ||
             st === 'grand_central' ||
             st === 'freight_depot' ||
+            st === 'cargo_seaport' ||
             st === 'transit_portal' ||
             deck?.kind === 'el_rail' ||
             tube?.kind === 'rail' ||
@@ -2470,6 +2698,7 @@ export function evaluateCitySystems(
         st === 'metro_station' ||
         st === 'train_station' ||
         st === 'grand_central' ||
+        st === 'cargo_seaport' ||
         st === 'spaceport' ||
         hasSubwayStation(t)
       ) {
@@ -4370,13 +4599,18 @@ export function evaluateCitySystems(
       else if (t.structure === 'mage_tower' && t.buildProgress >= 80) acc.mageTowers++;
       else if (t.structure === 'spaceport' && t.buildProgress >= 80) acc.spaceports++;
       else if (t.structure === 'office_tower' && t.buildProgress >= 80) acc.officeCount++;
-      else if (t.structure === 'power_plant' && t.buildProgress >= 80) acc.powerPlants += 1;
-      else if ((t.structure === 'solar_colossus' || t.structure === 'titan_foundry') && t.buildProgress >= 80) {
+      else if (t.structure === 'power_plant' && t.buildProgress >= 80) {
+        acc.powerPlants += 1;
+        acc.powerSourceCount += 1;
+        collectUtilitySite(ctx, civById.get(t.ownerCivId!), acc, t);
+      } else if ((t.structure === 'solar_colossus' || t.structure === 'titan_foundry') && t.buildProgress >= 80) {
         acc.powerPlants += 0.5;
+        acc.powerSourceCount += 0.5;
       } else if (t.structure === 'poseidon_harbor' && t.buildProgress >= 80) {
         acc.hasPoseidonHarbor = true;
       } else if (t.buildProgress >= 80 && isUtilitySiteType(t.structure) && isMultiTilePrimary(t)) {
         collectUtilitySite(ctx, civById.get(t.ownerCivId!), acc, t);
+        if (isPowerSourceType(t.structure)) acc.powerSourceCount += 1;
       }
 
       if (t.structure === 'market' || t.structure === 'tavern' || t.structure === 'emporium') {
@@ -4652,7 +4886,7 @@ export function evaluateCitySystems(
     const peakReport = evaluateUtilityPeakCrises(ctx, civ, {
       basePowerCapacity,
       powerDemand,
-      powerPlants: acc.powerPlants,
+      powerPlants: acc.powerSourceCount,
       powerStageActive,
       buildingsTotal: acc.buildingsTotal,
       wateredBuildings: acc.wateredBuildings,

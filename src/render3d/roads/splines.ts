@@ -6,7 +6,7 @@
  */
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
 import { elRailArms, elRailDeckHeightAt, elRailNodeY } from './elRailProfile.ts';
-import { CardinalDir8, MAP_SIZE, RoadStyle, Tile } from '../../types.ts';
+import { CardinalDir8, CurveTileGeom, MAP_SIZE, RoadStyle, Tile, getRailCurveGeom } from '../../types.ts';
 import { getMultiTileSize } from '../../sim/constants.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import {
@@ -44,6 +44,8 @@ export interface RoadSplineResult {
   centerline: Vec3[];
   arms: Array<{ dir: ArmDirName; pts: Vec3[] }>;
   topology: RoadTileTopology;
+  startTan?: [number, number];
+  endTan?: [number, number];
 }
 
 export interface BridgeSpanInfo {
@@ -63,8 +65,16 @@ export interface BridgeSpanInfo {
   startCoord: { x: number; y: number };
   endCoord: { x: number; y: number };
   towerIndices: number[];
+  /** Ordered 8-connected bridge coordinates for curved bridge spans. */
+  spanCoords?: Array<{ x: number; y: number }>;
+  /** Resolved non-bridge shore/abutment coordinate before `startCoord` (when known). */
+  beforeCoord?: { x: number; y: number };
+  /** Resolved non-bridge shore/abutment coordinate after `endCoord` (when known). */
+  afterCoord?: { x: number; y: number };
   /** Set when this tile is the bend of an L bridge: the two same-bridge neighbour directions it joins (N=0, E=2, S=4, W=6). */
   cornerArms?: [CardinalDir8, CardinalDir8];
+  /** Set when a rail_bridge span runs at 45 degrees rather than along NS or EW. */
+  diagAxis?: 'NE_SW' | 'NW_SE';
 }
 
 export interface CloverleafPaths {
@@ -346,10 +356,44 @@ function isRailConnectable(t: Tile | undefined): boolean {
     t.structure === 'train_station' ||
     t.structure === 'grand_central' ||
     t.structure === 'freight_depot' ||
+    t.structure === 'cargo_seaport' ||
     t.structure === 'transit_portal' ||
     Boolean(t.hasRailCrossing) ||
+    Boolean(t.tunnelTube?.isPortal && t.tunnelTube.kind === 'rail') ||
     t.elevatedDeck?.kind === 'el_rail'
   );
+}
+
+function isGroundCorridorTrack(t: Tile | undefined): boolean {
+  return Boolean(
+    t &&
+      !isTunnelInterior(t) &&
+      (t.structure === 'rail_track' ||
+        t.structure === 'rail_bridge' ||
+        Boolean(t.hasRailCrossing) ||
+        Boolean(t.tunnelTube?.isPortal && t.tunnelTube.kind === 'rail'))
+  );
+}
+
+export function rawRailDiagMask(tiles: Tile[][], tx: number, ty: number): number {
+  const self = tiles[ty]?.[tx];
+  if (!self || isTunnelInterior(self)) return 0;
+  const selfDiag = self.diagEdges ?? 0;
+  const diagDefs: ReadonlyArray<{ dx: number; dy: number; bit: 1 | 2 | 4 | 8; opp: 1 | 2 | 4 | 8 }> = [
+    { dx: 1, dy: -1, bit: 1, opp: 4 },
+    { dx: 1, dy: 1, bit: 2, opp: 8 },
+    { dx: -1, dy: 1, bit: 4, opp: 1 },
+    { dx: -1, dy: -1, bit: 8, opp: 2 },
+  ];
+  let mask = 0;
+  for (const { dx, dy, bit, opp } of diagDefs) {
+    const nt = tiles[ty + dy]?.[tx + dx];
+    if (!nt || isTunnelInterior(nt) || !isRailConnectable(nt)) continue;
+    if ((selfDiag & bit) !== 0 || ((nt.diagEdges ?? 0) & opp) !== 0) {
+      mask |= bit;
+    }
+  }
+  return mask;
 }
 
 /**
@@ -363,6 +407,173 @@ function isGroundRailArm(tiles: Tile[][], self: Tile | undefined, nt: Tile, nx: 
   if (d.isRamp) return (d.rampConnectDir === 2 || d.rampConnectDir === 6) === (dx !== 0);
   if (self?.elevatedDeck && !self.elevatedDeck.isRamp) return false;
   return elRailArms(tiles, nx, ny).filter(Boolean).length <= 1;
+}
+
+/**
+ * True when orthogonally adjacent ground rail corridor tiles `self` at (tx, ty) and `nt` at (tx + dx, ty + dy)
+ * belong to side-by-side parallel tracks running perpendicular to (dx, dy), rather than a genuine switch,
+ * crossing, T-junction, L-bend, S-jog, or terminal spur.
+ */
+export function isParallelGroundRailPair(
+  tiles: Tile[][],
+  self: Tile | undefined,
+  tx: number,
+  ty: number,
+  nt: Tile | undefined,
+  dx: number,
+  dy: number
+): boolean {
+  if (!isGroundCorridorTrack(self) || !isGroundCorridorTrack(nt)) return false;
+
+  const stepAxis: 'NS' | 'EW' = dx !== 0 ? 'EW' : 'NS';
+  const runAxis: 'NS' | 'EW' = stepAxis === 'EW' ? 'NS' : 'EW';
+  const rdx = runAxis === 'EW' ? 1 : 0;
+  const rdy = runAxis === 'NS' ? 1 : 0;
+
+  if (
+    self!.tunnelTube?.isPortal &&
+    self!.tunnelTube.kind === 'rail' &&
+    nt!.tunnelTube?.isPortal &&
+    nt!.tunnelTube.kind === 'rail' &&
+    self!.tunnelTube.axis === runAxis &&
+    nt!.tunnelTube.axis === runAxis
+  ) {
+    return true;
+  }
+
+  // If both tiles carry explicit cardinal headings aligned with stepAxis, this is longitudinal travel, never a parallel rung.
+  if (orthoAxisOfDir(self!.roadDir) === stepAxis && orthoAxisOfDir(nt!.roadDir) === stepAxis) {
+    return false;
+  }
+
+  const hasRunArm = (x: number, y: number, sdx: number, sdy: number): boolean => {
+    const base = tiles[y]?.[x];
+    const adj = tiles[y + sdy]?.[x + sdx];
+    if (!adj || !isRailConnectable(adj) || isTunnelInterior(adj)) return false;
+    return isGroundRailArm(tiles, base, adj, x + sdx, y + sdy, sdx);
+  };
+  const hasStepNeighbor = (x: number, y: number, sx: number, sy: number): boolean =>
+    isGroundCorridorTrack(tiles[y + sy]?.[x + sx]);
+
+  const selfDiag = rawRailDiagMask(tiles, tx, ty);
+  const ntDiag = rawRailDiagMask(tiles, tx + dx, ty + dy);
+
+  const samePureDiag =
+    ((selfDiag & 5) !== 0 && (selfDiag & 10) === 0 && (ntDiag & 5) !== 0 && (ntDiag & 10) === 0) ||
+    ((selfDiag & 10) !== 0 && (selfDiag & 5) === 0 && (ntDiag & 10) !== 0 && (ntDiag & 5) === 0);
+
+  if (samePureDiag) {
+    const diagAxisMask = (selfDiag & 5) !== 0 ? 5 : 10;
+    const hasDiagExternalCross = (sx: number, sy: number, stepX: number, stepY: number): boolean => {
+      let cx = sx;
+      let cy = sy;
+      for (let k = 0; k < 8; k++) {
+        const f = tiles[cy]?.[cx];
+        if (!isGroundCorridorTrack(f)) return false;
+        const fd = rawRailDiagMask(tiles, cx, cy);
+        if (fd === 0) return true;
+        if ((fd & diagAxisMask) !== 0 && (fd & (15 ^ diagAxisMask)) === 0) {
+          cx += stepX;
+          cy += stepY;
+          continue;
+        }
+        return false;
+      }
+      return false;
+    };
+    const crossBack = hasDiagExternalCross(tx - dx, ty - dy, -dx, -dy);
+    const crossFwd = hasDiagExternalCross(tx + 2 * dx, ty + 2 * dy, dx, dy);
+    return !(crossBack && crossFwd);
+  }
+
+  // Wye anti-triangle: avoid stitching an orthogonal stub between a straight run and an adjacent through-diagonal.
+  if (
+    selfDiag === 0 &&
+    (hasRunArm(tx, ty, -rdx, -rdy) || hasRunArm(tx, ty, rdx, rdy)) &&
+    !hasStepNeighbor(tx, ty, -dx, -dy) &&
+    (ntDiag === 5 || ntDiag === 10) &&
+    !hasStepNeighbor(tx + dx, ty + dy, dx, dy)
+  ) {
+    return true;
+  }
+  if (
+    ntDiag === 0 &&
+    (hasRunArm(tx + dx, ty + dy, -rdx, -rdy) || hasRunArm(tx + dx, ty + dy, rdx, rdy)) &&
+    !hasStepNeighbor(tx + dx, ty + dy, dx, dy) &&
+    (selfDiag === 5 || selfDiag === 10) &&
+    !hasStepNeighbor(tx, ty, -dx, -dy)
+  ) {
+    return true;
+  }
+
+  const sharedNeg = hasRunArm(tx, ty, -rdx, -rdy) && hasRunArm(tx + dx, ty + dy, -rdx, -rdy);
+  const sharedPos = hasRunArm(tx, ty, rdx, rdy) && hasRunArm(tx + dx, ty + dy, rdx, rdy);
+  if (!sharedNeg && !sharedPos) return false;
+
+  // Distinguish genuine parallel lanes running along runAxis from longitudinal edges of a multi-track corridor
+  // running along stepAxis by comparing shared run length vs parallel lane thickness along stepAxis.
+  let sharedRunLen = 1;
+  for (const s of [-1, 1]) {
+    for (let k = 1; k < 12; k++) {
+      const ox = tx + s * k * rdx;
+      const oy = ty + s * k * rdy;
+      if (isGroundCorridorTrack(tiles[oy]?.[ox]) && isGroundCorridorTrack(tiles[oy + dy]?.[ox + dx])) {
+        sharedRunLen++;
+      } else {
+        break;
+      }
+    }
+  }
+  let parallelStepCount = 2;
+  for (const [sx, sy, stepX, stepY] of [
+    [tx - dx, ty - dy, -dx, -dy],
+    [tx + 2 * dx, ty + 2 * dy, dx, dy],
+  ] as const) {
+    let cx = sx;
+    let cy = sy;
+    for (let k = 0; k < 12; k++) {
+      const f = tiles[cy]?.[cx];
+      if (!isGroundCorridorTrack(f)) break;
+      if (!hasRunArm(cx, cy, -rdx, -rdy) && !hasRunArm(cx, cy, rdx, rdy)) break;
+      parallelStepCount++;
+      cx += stepX;
+      cy += stepY;
+    }
+  }
+  if (sharedRunLen < parallelStepCount) return false;
+  if (
+    sharedRunLen === parallelStepCount &&
+    orthoAxisOfDir(self!.roadDir) !== runAxis &&
+    orthoAxisOfDir(nt!.roadDir) !== runAxis &&
+    stepAxis === 'EW'
+  ) {
+    return false;
+  }
+
+  const hasExternalRailCross = (sx: number, sy: number, stepX: number, stepY: number): boolean => {
+    let cx = sx;
+    let cy = sy;
+    for (let k = 0; k < 8; k++) {
+      const f = tiles[cy]?.[cx];
+      if (!isGroundCorridorTrack(f)) return false;
+      const fNeg = hasRunArm(cx, cy, -rdx, -rdy);
+      const fPos = hasRunArm(cx, cy, rdx, rdy);
+      if (!fNeg && !fPos) return true;
+      if ((!sharedNeg || fNeg) && (!sharedPos || fPos)) {
+        cx += stepX;
+        cy += stepY;
+        continue;
+      }
+      if (isGroundCorridorTrack(tiles[cy + stepY]?.[cx + stepX])) return true;
+      cx += stepX;
+      cy += stepY;
+    }
+    return false;
+  };
+
+  const crossBack = hasExternalRailCross(tx - dx, ty - dy, -dx, -dy);
+  const crossFwd = hasExternalRailCross(tx + 2 * dx, ty + 2 * dy, dx, dy);
+  return !(crossBack && crossFwd);
 }
 
 function isCanalWaterConn(t: Tile | undefined): boolean {
@@ -543,7 +754,12 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
       }
     }
 
-    if (isRailConnectable(nt) && !selfTunnelInterior && isGroundRailArm(tiles, self, nt, nx, ny, dx)) {
+    if (
+      isRailConnectable(nt) &&
+      !selfTunnelInterior &&
+      isGroundRailArm(tiles, self, nt, nx, ny, dx) &&
+      !isParallelGroundRailPair(tiles, self, safeTx, safeTy, nt, dx, dy)
+    ) {
       railMask |= bit;
     }
 
@@ -611,7 +827,7 @@ export function computeRoadTileTopology(tiles: Tile[][], tx: number, ty: number)
       { dx: -1, dy: -1, bit: 8, opp: 2 }, // NW <-> SE
     ];
     const selfDiag = self.diagEdges ?? 0;
-    const selfIsRail = self.structure === 'rail_track';
+    const selfIsRail = self.structure === 'rail_track' || self.structure === 'rail_bridge';
     for (const { dx, dy, bit, opp } of diagDefs) {
       const nt = tiles[safeTy + dy]?.[safeTx + dx];
       if (!nt || isTunnelInterior(nt)) continue;
@@ -802,15 +1018,203 @@ function isBridgeLike(t: Tile | undefined): boolean {
 
 function isElevatedHighwayAbutment(t: Tile | undefined, tiles?: Tile[][], dirFromBridgeToTile?: CardinalDir8): boolean {
   if (!t) return false;
-  if (t.elevatedDeck?.kind === 'highway' && !t.elevatedDeck.isRamp) return true;
+  if ((t.elevatedDeck?.kind === 'highway' || t.elevatedDeck?.kind === 'el_rail') && !t.elevatedDeck.isRamp) return true;
   if (t.structure === 'highway_interchange') return true;
   if (t.structure === 'highway_ramp' || t.elevatedDeck?.isRamp) {
     if (!tiles || dirFromBridgeToTile === undefined) return true;
     const rDir = t.elevatedDeck?.rampConnectDir ?? inferRampConnectDir(tiles, t.x, t.y);
+    if (t.elevatedDeck?.kind === 'el_rail') {
+      // el_rail rampConnectDir points downhill, so its high end meets the bridge when rDir points away from the bridge
+      return rDir === dirFromBridgeToTile;
+    }
     const towardBridge = ((dirFromBridgeToTile + 4) % 8) as CardinalDir8;
     return rDir === towardBridge;
   }
   return false;
+}
+
+function stepToDir8(dx: number, dy: number): CardinalDir8 | undefined {
+  const sx = Math.sign(dx);
+  const sy = Math.sign(dy);
+  if (sx === 0 && sy === -1) return 0;
+  if (sx === 1 && sy === -1) return 1;
+  if (sx === 1 && sy === 0) return 2;
+  if (sx === 1 && sy === 1) return 3;
+  if (sx === 0 && sy === 1) return 4;
+  if (sx === -1 && sy === 1) return 5;
+  if (sx === -1 && sy === 0) return 6;
+  if (sx === -1 && sy === -1) return 7;
+  return undefined;
+}
+
+function resolveSpanNeighborCoord(
+  tiles: Tile[][],
+  c: { x: number; y: number },
+  seamLocal: readonly [number, number] | undefined,
+  outTan: readonly [number, number] | undefined,
+  adj: { x: number; y: number } | undefined,
+  matches: (nt: Tile | undefined) => boolean
+): { x: number; y: number } | undefined {
+  const self = tiles[c.y]?.[c.x];
+  const isTransportNeighbor = (nt: Tile | undefined): boolean =>
+    Boolean(
+      nt &&
+        !matches(nt) &&
+        (nt.structure === 'road' ||
+          nt.structure === 'rail_track' ||
+          nt.structure === 'pedestrian_street' ||
+          nt.structure === 'roundabout' ||
+          nt.structure === 'toll_booth' ||
+          nt.structure === 'gate' ||
+          nt.structure === 'highway_ramp' ||
+          nt.structure === 'highway_interchange' ||
+          nt.structure === 'train_station' ||
+          nt.structure === 'grand_central' ||
+          nt.structure === 'freight_depot' ||
+          nt.structure === 'cargo_seaport' ||
+          nt.structure === 'transit_portal' ||
+          Boolean(nt.hasRailCrossing) ||
+          Boolean(nt.tunnelTube?.isPortal) ||
+          Boolean(nt.elevatedDeck) ||
+          isBridgeLike(nt))
+    );
+  const diagConnected = (a: Tile | undefined, b: Tile, ox: number, oy: number): boolean => {
+    if (ox === 0 || oy === 0) return true;
+    if (!a) return false;
+    let bitAB = 8;
+    let bitBA = 2;
+    if (ox === 1 && oy === -1) {
+      bitAB = 1;
+      bitBA = 4;
+    } else if (ox === 1 && oy === 1) {
+      bitAB = 2;
+      bitBA = 8;
+    } else if (ox === -1 && oy === 1) {
+      bitAB = 4;
+      bitBA = 1;
+    }
+    return ((a.diagEdges ?? 0) & bitAB) !== 0 || ((b.diagEdges ?? 0) & bitBA) !== 0 || isTransportNeighbor(b);
+  };
+
+  if (seamLocal) {
+    const wx = c.x + seamLocal[0];
+    const wz = c.y + seamLocal[1];
+
+    // 1. Exact CurveTileGeom seam match among 8-neighbors (orthogonal or 8-connected diagonal)
+    let bestCgCoord: { x: number; y: number } | undefined;
+    let bestCgScore = -Infinity;
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        if (ox === 0 && oy === 0) continue;
+        const nx = c.x + ox;
+        const ny = c.y + oy;
+        const nt = tiles[ny]?.[nx];
+        if (!nt || matches(nt)) continue;
+        if (adj && nx === adj.x && ny === adj.y) continue;
+        const cgs: CurveTileGeom[] = [];
+        if (nt.curveGeom) cgs.push(nt.curveGeom);
+        const rcg = getRailCurveGeom(nt);
+        if (rcg && rcg !== nt.curveGeom) cgs.push(rcg);
+        for (const ncg of cgs) {
+          const dIn = Math.hypot(nx + ncg.inPt[0] - wx, ny + ncg.inPt[1] - wz);
+          const dOut = Math.hypot(nx + ncg.outPt[0] - wx, ny + ncg.outPt[1] - wz);
+          const d = Math.min(dIn, dOut);
+          if (d < 0.025) {
+            const score = (isTransportNeighbor(nt) ? 100 : 0) + (!isWaterTile(nt) ? 10 : 0) - d;
+            if (score > bestCgScore) {
+              bestCgScore = score;
+              bestCgCoord = { x: nx, y: ny };
+            }
+          }
+        }
+      }
+    }
+    if (bestCgCoord) return bestCgCoord;
+
+    // 2. Neighboring tile directly containing the world seam point
+    const fxTile = Math.floor(wx);
+    const fzTile = Math.floor(wz);
+    if ((fxTile !== c.x || fzTile !== c.y) && Math.abs(fxTile - c.x) <= 1 && Math.abs(fzTile - c.y) <= 1) {
+      const nt = tiles[fzTile]?.[fxTile];
+      if (nt && !matches(nt) && (!adj || fxTile !== adj.x || fzTile !== adj.y)) {
+        if (isTransportNeighbor(nt) || !isWaterTile(nt)) {
+          return { x: fxTile, y: fzTile };
+        }
+      }
+    }
+
+    // 3. Step outward from (wx, wz) along outTan, then closest outward transport/non-water 8-neighbor
+    if (outTan) {
+      for (const eps of [0.25, 0.5, 0.85]) {
+        const px = Math.floor(wx + outTan[0] * eps);
+        const pz = Math.floor(wz + outTan[1] * eps);
+        if ((px !== c.x || pz !== c.y) && Math.abs(px - c.x) <= 1 && Math.abs(pz - c.y) <= 1) {
+          const nt = tiles[pz]?.[px];
+          if (nt && !matches(nt) && (!adj || px !== adj.x || pz !== adj.y)) {
+            if (isTransportNeighbor(nt) || !isWaterTile(nt)) {
+              return { x: px, y: pz };
+            }
+          }
+        }
+      }
+    }
+
+    let bestOutCoord: { x: number; y: number } | undefined;
+    let bestOutScore = -Infinity;
+    for (let oy = -1; oy <= 1; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        if (ox === 0 && oy === 0) continue;
+        const nx = c.x + ox;
+        const ny = c.y + oy;
+        const nt = tiles[ny]?.[nx];
+        if (!nt || matches(nt)) continue;
+        if (adj && nx === adj.x && ny === adj.y) continue;
+        if (ox !== 0 && oy !== 0 && !diagConnected(self, nt, ox, oy)) continue;
+        const stepLen = Math.hypot(ox, oy);
+        const dot = outTan ? (ox * outTan[0] + oy * outTan[1]) / stepLen : 1;
+        if (dot <= 0.15) continue;
+        const bx = Math.max(nx, Math.min(nx + 1, wx));
+        const bz = Math.max(ny, Math.min(ny + 1, wz));
+        const boxDist = Math.hypot(wx - bx, wz - bz);
+        if (boxDist > 0.55) continue;
+        if (isTransportNeighbor(nt) || !isWaterTile(nt)) {
+          const score = (isTransportNeighbor(nt) ? 20 : 0) - boxDist * 4 + dot;
+          if (score > bestOutScore) {
+            bestOutScore = score;
+            bestOutCoord = { x: nx, y: ny };
+          }
+        }
+      }
+    }
+    if (bestOutCoord) return bestOutCoord;
+  }
+
+  if (outTan) {
+    const dx = Math.round(outTan[0]);
+    const dy = Math.round(outTan[1]);
+    if (dx !== 0 || dy !== 0) {
+      const cand = tiles[c.y + dy]?.[c.x + dx];
+      if (cand && !matches(cand)) return { x: c.x + dx, y: c.y + dy };
+    }
+  }
+  if (adj) {
+    const dx = Math.sign(c.x - adj.x);
+    const dy = Math.sign(c.y - adj.y);
+    const cand = tiles[c.y + dy]?.[c.x + dx];
+    if (cand && !matches(cand)) return { x: c.x + dx, y: c.y + dy };
+  }
+  for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]]) {
+    const nx = c.x + dx;
+    const ny = c.y + dy;
+    const nt = tiles[ny]?.[nx];
+    if (!nt || matches(nt) || isWaterTile(nt)) continue;
+    if (outTan) {
+      const dot = (dx * outTan[0] + dy * outTan[1]) / Math.hypot(dx, dy);
+      if (dot <= 0.1) continue;
+    }
+    return { x: nx, y: ny };
+  }
+  return undefined;
 }
 
 export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): BridgeSpanInfo {
@@ -825,6 +1229,103 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
     return nt?.structure === self?.structure;
   };
 
+  const bridgeTileCg = (tile: Tile | undefined): CurveTileGeom | undefined =>
+    tile?.structure === 'rail_bridge' ? getRailCurveGeom(tile) : tile?.curveGeom;
+
+  // Detect curved bridge spans (self or any connected bridge tile has curveGeom)
+  let hasCurveBridge = Boolean(bridgeTileCg(self));
+  if (!hasCurveBridge && self && isBridgeLike(self)) {
+    for (let oy = -1; oy <= 1 && !hasCurveBridge; oy++) {
+      for (let ox = -1; ox <= 1; ox++) {
+        if (ox === 0 && oy === 0) continue;
+        const nt = tiles[ty + oy]?.[tx + ox];
+        if (matches(nt) && bridgeTileCg(nt)) {
+          hasCurveBridge = true;
+          break;
+        }
+      }
+    }
+  }
+
+  let spanCoords: Array<{ x: number; y: number }> | undefined;
+  if (hasCurveBridge && self && isBridgeLike(self)) {
+    const diagBitForStep = (dx: number, dy: number): [number, number] => {
+      if (dx === 1 && dy === -1) return [1, 4];
+      if (dx === 1 && dy === 1) return [2, 8];
+      if (dx === -1 && dy === 1) return [4, 1];
+      return [8, 2];
+    };
+    const isStepConnected = (a: Tile, b: Tile, dx: number, dy: number): boolean => {
+      if (dx === 0 || dy === 0) return true;
+      const [bitAB, bitBA] = diagBitForStep(dx, dy);
+      if (((a.diagEdges ?? 0) & bitAB) !== 0 || ((b.diagEdges ?? 0) & bitBA) !== 0) return true;
+      return Boolean(bridgeTileCg(a) && bridgeTileCg(b));
+    };
+    const comp = new Map<string, { x: number; y: number; tile: Tile }>();
+    const queue: Array<{ x: number; y: number }> = [{ x: tx, y: ty }];
+    comp.set(`${tx},${ty}`, { x: tx, y: ty, tile: self });
+    while (queue.length > 0 && comp.size < 256) {
+      const cur = queue.shift()!;
+      const ct = tiles[cur.y]?.[cur.x];
+      if (!ct) continue;
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          if (ox === 0 && oy === 0) continue;
+          const nx = cur.x + ox;
+          const ny = cur.y + oy;
+          if (nx < 0 || nx >= MAP_SIZE || ny < 0 || ny >= MAP_SIZE) continue;
+          const nk = `${nx},${ny}`;
+          if (comp.has(nk)) continue;
+          const nt = tiles[ny]?.[nx];
+          if (!nt || !matches(nt)) continue;
+          if (!isStepConnected(ct, nt, ox, oy)) continue;
+          comp.set(nk, { x: nx, y: ny, tile: nt });
+          queue.push({ x: nx, y: ny });
+        }
+      }
+    }
+    if (comp.size >= 1) {
+      const list = [...comp.values()];
+      const allHaveSeq = list.every((item) => bridgeTileCg(item.tile)?.seq !== undefined);
+      if (allHaveSeq) {
+        list.sort((a, b) => bridgeTileCg(a.tile)!.seq! - bridgeTileCg(b.tile)!.seq!);
+        spanCoords = list.map((item) => ({ x: item.x, y: item.y }));
+      } else {
+        // Walk from a degree-1 endpoint (prefer lowest t0 or smallest y,x)
+        const neighborsOf = (item: { x: number; y: number; tile: Tile }) => {
+          const out: Array<{ x: number; y: number; tile: Tile }> = [];
+          for (let oy = -1; oy <= 1; oy++) {
+            for (let ox = -1; ox <= 1; ox++) {
+              if (ox === 0 && oy === 0) continue;
+              const nb = comp.get(`${item.x + ox},${item.y + oy}`);
+              if (nb && isStepConnected(item.tile, nb.tile, ox, oy)) out.push(nb);
+            }
+          }
+          return out;
+        };
+        const endpoints = list.filter((it) => neighborsOf(it).length <= 1);
+        const startItem = (endpoints.length > 0 ? endpoints : list).sort((a, b) => {
+          const ta = bridgeTileCg(a.tile)?.t0 ?? Infinity;
+          const tb = bridgeTileCg(b.tile)?.t0 ?? Infinity;
+          if (ta !== tb) return ta - tb;
+          return a.y !== b.y ? a.y - b.y : a.x - b.x;
+        })[0];
+        const ordered: Array<{ x: number; y: number }> = [];
+        const visited = new Set<string>();
+        let curItem: { x: number; y: number; tile: Tile } | undefined = startItem;
+        while (curItem && ordered.length < comp.size) {
+          ordered.push({ x: curItem.x, y: curItem.y });
+          visited.add(`${curItem.x},${curItem.y}`);
+          const nextItem: { x: number; y: number; tile: Tile } | undefined = neighborsOf(curItem).find(
+            (nb) => !visited.has(`${nb.x},${nb.y}`)
+          );
+          curItem = nextItem;
+        }
+        spanCoords = ordered;
+      }
+    }
+  }
+
   // Determine longitudinal span axis
   let ewLen = 1;
   let xMin = tx;
@@ -838,43 +1339,119 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
   let yMax = ty;
   while (yMax + 1 < MAP_SIZE && matches(tiles[yMax + 1]?.[tx])) { yMax++; nsLen++; }
 
+  let diagAxis: 'NE_SW' | 'NW_SE' | undefined;
+  let diagStart = { x: tx, y: ty };
+  let diagEnd = { x: tx, y: ty };
+  let diagLen = 1;
+  let diagIndex = 0;
+
+  if (self?.structure === 'rail_bridge' && ewLen === 1 && nsLen === 1) {
+    const canDiagStep = (ax: number, ay: number, bx: number, by: number, bitAB: number, bitBA: number): boolean => {
+      const a = tiles[ay]?.[ax];
+      const b = tiles[by]?.[bx];
+      if (!a || !matches(b)) return false;
+      const ad = a.diagEdges ?? 0;
+      const bd = b!.diagEdges ?? 0;
+      if ((ad & bitAB) !== 0 || (bd & bitBA) !== 0) return true;
+      return false;
+    };
+    const walkDiag = (
+      backDx: number,
+      backDy: number,
+      backBit: number,
+      backOpp: number,
+      fwdDx: number,
+      fwdDy: number,
+      fwdBit: number,
+      fwdOpp: number
+    ) => {
+      let sx = tx;
+      let sy = ty;
+      let idx = 0;
+      while (sx + backDx >= 0 && sx + backDx < MAP_SIZE && sy + backDy >= 0 && sy + backDy < MAP_SIZE) {
+        if (!canDiagStep(sx, sy, sx + backDx, sy + backDy, backBit, backOpp)) break;
+        sx += backDx;
+        sy += backDy;
+        idx++;
+      }
+      let ex = tx;
+      let ey = ty;
+      let fwd = 0;
+      while (ex + fwdDx >= 0 && ex + fwdDx < MAP_SIZE && ey + fwdDy >= 0 && ey + fwdDy < MAP_SIZE) {
+        if (!canDiagStep(ex, ey, ex + fwdDx, ey + fwdDy, fwdBit, fwdOpp)) break;
+        ex += fwdDx;
+        ey += fwdDy;
+        fwd++;
+      }
+      return { sx, sy, ex, ey, len: idx + 1 + fwd, idx };
+    };
+    // NW_SE: back = NW (-1,-1, bit 8, opp 2), fwd = SE (+1,+1, bit 2, opp 8)
+    const nwSe = walkDiag(-1, -1, 8, 2, 1, 1, 2, 8);
+    // NE_SW: back = SW (-1,+1, bit 4, opp 1), fwd = NE (+1,-1, bit 1, opp 4)
+    const neSw = walkDiag(-1, 1, 4, 1, 1, -1, 1, 4);
+    const selfDiag = self.diagEdges ?? 0;
+    if (nwSe.len > 1 && nwSe.len >= neSw.len) {
+      diagAxis = 'NW_SE';
+      diagStart = { x: nwSe.sx, y: nwSe.sy };
+      diagEnd = { x: nwSe.ex, y: nwSe.ey };
+      diagLen = nwSe.len;
+      diagIndex = nwSe.idx;
+    } else if (neSw.len > 1) {
+      diagAxis = 'NE_SW';
+      diagStart = { x: neSw.sx, y: neSw.sy };
+      diagEnd = { x: neSw.ex, y: neSw.ey };
+      diagLen = neSw.len;
+      diagIndex = neSw.idx;
+    } else if ((selfDiag & 10) !== 0 && (selfDiag & 5) === 0) {
+      diagAxis = 'NW_SE';
+    } else if ((selfDiag & 5) !== 0 && (selfDiag & 10) === 0) {
+      diagAxis = 'NE_SW';
+    } else if (self.roadDir === 3 || self.roadDir === 7) {
+      diagAxis = 'NW_SE';
+    } else if (self.roadDir === 1 || self.roadDir === 5) {
+      diagAxis = 'NE_SW';
+    }
+  }
+
   let axis: 'NS' | 'EW' = 'EW';
-  if (ewLen > nsLen) {
-    axis = 'EW';
-  } else if (nsLen > ewLen) {
-    axis = 'NS';
-  } else {
-    // Tied (e.g. 1x1 or 2x2): check roadDir, orthogonal road/rail approaches, or adjacent shore tiles
-    const dir = self?.roadDir;
-    if (dir === 0 || dir === 4) axis = 'NS';
-    else if (dir === 2 || dir === 6) axis = 'EW';
-    else {
-      const nN = tiles[ty - 1]?.[tx];
-      const nS = tiles[ty + 1]?.[tx];
-      const nE = tiles[ty]?.[tx + 1];
-      const nW = tiles[ty]?.[tx - 1];
-      const isBridgeApproachRoad = (nt: Tile | undefined): boolean =>
-        Boolean(
-          nt &&
-            (nt.structure === 'road' ||
-              nt.structure === 'pedestrian_street' ||
-              nt.structure === 'roundabout' ||
-              nt.structure === 'toll_booth' ||
-              nt.structure === 'gate' ||
-              nt.structure === 'highway_ramp' ||
-              isElevatedHighwayAbutment(nt) ||
-              (self?.structure === 'rail_bridge' && isRailConnectable(nt)))
-        );
-      const nsRoad = isBridgeApproachRoad(nN) || isBridgeApproachRoad(nS);
-      const ewRoad = isBridgeApproachRoad(nE) || isBridgeApproachRoad(nW);
-      if (nsRoad && !ewRoad) axis = 'NS';
-      else if (ewRoad && !nsRoad) axis = 'EW';
+  if (!diagAxis) {
+    if (ewLen > nsLen) {
+      axis = 'EW';
+    } else if (nsLen > ewLen) {
+      axis = 'NS';
+    } else {
+      // Tied (e.g. 1x1 or 2x2): check roadDir, orthogonal road/rail approaches, or adjacent shore tiles
+      const dir = self?.roadDir;
+      if (dir === 0 || dir === 4) axis = 'NS';
+      else if (dir === 2 || dir === 6) axis = 'EW';
       else {
-        const isWaterLike = (nt: Tile | undefined): boolean =>
-          !nt || isWaterTile(nt) || nt.structure === 'canal';
-        const nsLand = !isWaterLike(nN) || !isWaterLike(nS);
-        const ewLand = !isWaterLike(nE) || !isWaterLike(nW);
-        if (nsLand && !ewLand) axis = 'NS';
+        const nN = tiles[ty - 1]?.[tx];
+        const nS = tiles[ty + 1]?.[tx];
+        const nE = tiles[ty]?.[tx + 1];
+        const nW = tiles[ty]?.[tx - 1];
+        const isBridgeApproachRoad = (nt: Tile | undefined): boolean =>
+          Boolean(
+            nt &&
+              (nt.structure === 'road' ||
+                nt.structure === 'pedestrian_street' ||
+                nt.structure === 'roundabout' ||
+                nt.structure === 'toll_booth' ||
+                nt.structure === 'gate' ||
+                nt.structure === 'highway_ramp' ||
+                isElevatedHighwayAbutment(nt) ||
+                (self?.structure === 'rail_bridge' && isRailConnectable(nt)))
+          );
+        const nsRoad = isBridgeApproachRoad(nN) || isBridgeApproachRoad(nS);
+        const ewRoad = isBridgeApproachRoad(nE) || isBridgeApproachRoad(nW);
+        if (nsRoad && !ewRoad) axis = 'NS';
+        else if (ewRoad && !nsRoad) axis = 'EW';
+        else {
+          const isWaterLike = (nt: Tile | undefined): boolean =>
+            !nt || isWaterTile(nt) || nt.structure === 'canal';
+          const nsLand = !isWaterLike(nN) || !isWaterLike(nS);
+          const ewLand = !isWaterLike(nE) || !isWaterLike(nW);
+          if (nsLand && !ewLand) axis = 'NS';
+        }
       }
     }
   }
@@ -888,8 +1465,71 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
   let isLatPrimary: boolean;
   let beforeTile: Tile | undefined;
   let afterTile: Tile | undefined;
+  let beforeCoord: { x: number; y: number } | undefined;
+  let afterCoord: { x: number; y: number } | undefined;
 
-  if (axis === 'EW') {
+  if (spanCoords && spanCoords.length > 0) {
+    spanLen = spanCoords.length;
+    if (spanLen >= 2) {
+      const s0 = spanCoords[0];
+      const s1 = spanCoords[1];
+      const s0Cg = bridgeTileCg(tiles[s0.y]?.[s0.x]);
+      const s1Cg = bridgeTileCg(tiles[s1.y]?.[s1.x]);
+      if (s0Cg && s0Cg.seq === undefined) {
+        const refX = s1Cg ? s1.x + s1Cg.inPt[0] : s1.x + 0.5;
+        const refZ = s1Cg ? s1.y + s1Cg.inPt[1] : s1.y + 0.5;
+        const dIn = Math.hypot(s0.x + s0Cg.inPt[0] - refX, s0.y + s0Cg.inPt[1] - refZ);
+        const dOut = Math.hypot(s0.x + s0Cg.outPt[0] - refX, s0.y + s0Cg.outPt[1] - refZ);
+        if (dIn + 0.05 < dOut) spanCoords.reverse();
+      }
+    }
+    indexInSpan = Math.max(0, spanCoords.findIndex((c) => c.x === tx && c.y === ty));
+    startCoord = spanCoords[0];
+    endCoord = spanCoords[spanLen - 1];
+    latMin = ty;
+    latMax = ty;
+    isLatPrimary = true;
+    const startTile = tiles[startCoord.y]?.[startCoord.x];
+    const endTile = tiles[endCoord.y]?.[endCoord.x];
+    const startCg = bridgeTileCg(startTile);
+    const endCg = bridgeTileCg(endTile);
+    beforeCoord = resolveSpanNeighborCoord(
+      tiles,
+      startCoord,
+      startCg?.inPt,
+      startCg ? [-startCg.tIn[0], -startCg.tIn[1]] : undefined,
+      spanCoords[1],
+      matches
+    );
+    afterCoord = resolveSpanNeighborCoord(
+      tiles,
+      endCoord,
+      endCg?.outPt,
+      endCg?.tOut,
+      spanCoords[spanLen - 2],
+      matches
+    );
+    beforeTile = beforeCoord ? tiles[beforeCoord.y]?.[beforeCoord.x] : undefined;
+    afterTile = afterCoord ? tiles[afterCoord.y]?.[afterCoord.x] : undefined;
+    const totalDx = endCoord.x - startCoord.x;
+    const totalDy = endCoord.y - startCoord.y;
+    if (Math.abs(totalDy) > Math.abs(totalDx)) axis = 'NS';
+    else if (Math.abs(totalDx) > 0) axis = 'EW';
+  } else if (diagAxis) {
+    spanLen = diagLen;
+    indexInSpan = diagIndex;
+    startCoord = diagStart;
+    endCoord = diagEnd;
+    latMin = ty;
+    latMax = ty;
+    isLatPrimary = true;
+    const bdx = -1;
+    const bdy = diagAxis === 'NW_SE' ? -1 : 1;
+    const adx = 1;
+    const ady = diagAxis === 'NW_SE' ? 1 : -1;
+    beforeTile = tiles[startCoord.y + bdy]?.[startCoord.x + bdx];
+    afterTile = tiles[endCoord.y + ady]?.[endCoord.x + adx];
+  } else if (axis === 'EW') {
     spanLen = ewLen;
     indexInSpan = tx - xMin;
     startCoord = { x: xMin, y: ty };
@@ -918,7 +1558,7 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
   // Why: the axis above comes from run lengths, so an L bridge's bend tile gets the long leg's axis and the short
   // leg looks unattached. A tile joined to exactly one bridge neighbour on each axis is a corner, whatever the lengths.
   let cornerArms: [CardinalDir8, CardinalDir8] | undefined;
-  {
+  if (!diagAxis) {
     const ns: CardinalDir8[] = [];
     const ew: CardinalDir8[] = [];
     if (matches(tiles[ty - 1]?.[tx])) ns.push(0);
@@ -932,8 +1572,16 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
 
   const isStartShore = Boolean(beforeTile && !isWaterTile(beforeTile));
   const isEndShore = Boolean(afterTile && !isWaterTile(afterTile));
-  const startDirToBefore: CardinalDir8 = axis === 'EW' ? 6 : 0;
-  const endDirToAfter: CardinalDir8 = axis === 'EW' ? 2 : 4;
+  const startDirToBefore: CardinalDir8 =
+    (beforeCoord ? stepToDir8(beforeCoord.x - startCoord.x, beforeCoord.y - startCoord.y) : undefined) ??
+    (diagAxis
+      ? (diagAxis === 'NW_SE' ? 7 : 5)
+      : axis === 'EW' ? 6 : 0);
+  const endDirToAfter: CardinalDir8 =
+    (afterCoord ? stepToDir8(afterCoord.x - endCoord.x, afterCoord.y - endCoord.y) : undefined) ??
+    (diagAxis
+      ? (diagAxis === 'NW_SE' ? 3 : 1)
+      : axis === 'EW' ? 2 : 4);
   const isStartElevated = isElevatedHighwayAbutment(beforeTile, tiles, startDirToBefore);
   const isEndElevated = isElevatedHighwayAbutment(afterTile, tiles, endDirToAfter);
 
@@ -973,7 +1621,11 @@ export function getBridgeSpanInfo(tiles: Tile[][], tx: number, ty: number): Brid
     startCoord,
     endCoord,
     towerIndices,
+    ...(spanCoords ? { spanCoords } : {}),
+    ...(beforeCoord ? { beforeCoord } : {}),
+    ...(afterCoord ? { afterCoord } : {}),
     cornerArms,
+    diagAxis,
   };
 }
 
@@ -992,20 +1644,133 @@ export function getBridgeDeckHeightWithInfo(
 ): number {
   const t = tiles[ty]?.[tx];
   if (!t) return BRIDGE_DECK_Y;
-  const fAxis = info.axis === 'EW' ? fx : fz;
+  const bridgeTileCg = (tile: Tile | undefined): CurveTileGeom | undefined =>
+    tile?.structure === 'rail_bridge' ? getRailCurveGeom(tile) : tile?.curveGeom;
+  const selfCg = bridgeTileCg(t);
+  let fAxis: number;
+  if (info.spanCoords && selfCg) {
+    const cg = selfCg;
+    const dx = cg.outPt[0] - cg.inPt[0];
+    const dz = cg.outPt[1] - cg.inPt[1];
+    const len2 = dx * dx + dz * dz;
+    fAxis = len2 > 1e-6 ? Math.max(0, Math.min(1, ((fx - cg.inPt[0]) * dx + (fz - cg.inPt[1]) * dz) / len2)) : 0.5;
+  } else {
+    fAxis =
+      info.diagAxis === 'NW_SE'
+        ? (fx + fz) * 0.5
+        : info.diagAxis === 'NE_SW'
+          ? (fx + (1 - fz)) * 0.5
+          : info.axis === 'EW'
+            ? fx
+            : fz;
+  }
   const s = Math.max(0, Math.min(1, (info.indexInSpan + fAxis) / Math.max(1, info.spanLen)));
 
   // Sample exact abutment ground/deck heights at the tile boundary seam
+  const matchesSpan = (nt: Tile | undefined): boolean =>
+    Boolean(nt && isBridgeLike(nt) && (info.groupId !== undefined ? nt.bridgeGroupId === info.groupId : nt.structure === t.structure));
+  const startCg = bridgeTileCg(tiles[info.startCoord.y]?.[info.startCoord.x]);
+  const endCg = bridgeTileCg(tiles[info.endCoord.y]?.[info.endCoord.x]);
+  const beforeCoord =
+    info.beforeCoord ??
+    (info.spanCoords
+      ? resolveSpanNeighborCoord(
+          tiles,
+          info.startCoord,
+          startCg?.inPt,
+          startCg ? [-startCg.tIn[0], -startCg.tIn[1]] : undefined,
+          info.spanCoords[1],
+          matchesSpan
+        ) ?? { x: info.startCoord.x - 1, y: info.startCoord.y }
+      : info.diagAxis
+        ? { x: info.startCoord.x - 1, y: info.startCoord.y + (info.diagAxis === 'NW_SE' ? -1 : 1) }
+        : { x: info.axis === 'EW' ? info.startCoord.x - 1 : info.startCoord.x, y: info.axis === 'NS' ? info.startCoord.y - 1 : info.startCoord.y });
+  const afterCoord =
+    info.afterCoord ??
+    (info.spanCoords
+      ? resolveSpanNeighborCoord(
+          tiles,
+          info.endCoord,
+          endCg?.outPt,
+          endCg?.tOut,
+          info.spanCoords[info.spanCoords.length - 2],
+          matchesSpan
+        ) ?? { x: info.endCoord.x + 1, y: info.endCoord.y }
+      : info.diagAxis
+        ? { x: info.endCoord.x + 1, y: info.endCoord.y + (info.diagAxis === 'NW_SE' ? 1 : -1) }
+        : { x: info.axis === 'EW' ? info.endCoord.x + 1 : info.endCoord.x, y: info.axis === 'NS' ? info.endCoord.y + 1 : info.endCoord.y });
+  const beforeTile = tiles[beforeCoord.y]?.[beforeCoord.x];
+  const afterTile = tiles[afterCoord.y]?.[afterCoord.x];
+
+  const seamCoord = (c: number, step: number): number =>
+    step === 0 ? c + 0.5 : step < 0 ? c + 1 - 1e-4 : c + 1e-4;
+  const clampMapX = (v: number): number =>
+    Number.isFinite(v) ? Math.max(0, Math.min(MAP_SIZE - 1e-5, v)) : tx + 0.5;
+  const clampMapZ = (v: number): number =>
+    Number.isFinite(v) ? Math.max(0, Math.min(MAP_SIZE - 1e-5, v)) : ty + 0.5;
+
   let hStart = info.startElevY;
-  if (info.isStartShore && !info.isStartElevated) {
-    const ax = info.axis === 'EW' ? info.startCoord.x - 1e-5 : tx + 0.5;
-    const az = info.axis === 'NS' ? info.startCoord.y - 1e-5 : ty + 0.5;
+  if (info.isStartElevated && beforeTile?.elevatedDeck?.kind === 'el_rail') {
+    if (beforeTile.elevatedDeck.isRamp) {
+      const sx = seamCoord(beforeCoord.x, beforeCoord.x - info.startCoord.x);
+      const sz = seamCoord(beforeCoord.y, beforeCoord.y - info.startCoord.y);
+      hStart = elRailRampHeightAt(mesh, tiles, sx, sz);
+    } else {
+      hStart = elRailNodeY(mesh, tiles, beforeCoord.x, beforeCoord.y);
+    }
+  } else if (info.isStartShore && !info.isStartElevated) {
+    const ax =
+      info.spanCoords && startCg
+        ? clampMapX(info.startCoord.x + startCg.inPt[0])
+        : info.spanCoords
+          ? seamCoord(beforeCoord.x, beforeCoord.x - info.startCoord.x)
+          : info.diagAxis
+            ? info.startCoord.x - 1e-5
+            : info.axis === 'EW'
+              ? info.startCoord.x - 1e-5
+              : tx + 0.5;
+    const az =
+      info.spanCoords && startCg
+        ? clampMapZ(info.startCoord.y + startCg.inPt[1])
+        : info.spanCoords
+          ? seamCoord(beforeCoord.y, beforeCoord.y - info.startCoord.y)
+          : info.diagAxis
+            ? (info.diagAxis === 'NW_SE' ? info.startCoord.y - 1e-5 : info.startCoord.y + 1)
+            : info.axis === 'NS'
+              ? info.startCoord.y - 1e-5
+              : ty + 0.5;
     hStart = surfaceRoadYAt(mesh, tiles, ax, az);
   }
   let hEnd = info.endElevY;
-  if (info.isEndShore && !info.isEndElevated) {
-    const ax = info.axis === 'EW' ? info.endCoord.x + 1 : tx + 0.5;
-    const az = info.axis === 'NS' ? info.endCoord.y + 1 : ty + 0.5;
+  if (info.isEndElevated && afterTile?.elevatedDeck?.kind === 'el_rail') {
+    if (afterTile.elevatedDeck.isRamp) {
+      const ex = seamCoord(afterCoord.x, afterCoord.x - info.endCoord.x);
+      const ez = seamCoord(afterCoord.y, afterCoord.y - info.endCoord.y);
+      hEnd = elRailRampHeightAt(mesh, tiles, ex, ez);
+    } else {
+      hEnd = elRailNodeY(mesh, tiles, afterCoord.x, afterCoord.y);
+    }
+  } else if (info.isEndShore && !info.isEndElevated) {
+    const ax =
+      info.spanCoords && endCg
+        ? clampMapX(info.endCoord.x + endCg.outPt[0])
+        : info.spanCoords
+          ? seamCoord(afterCoord.x, afterCoord.x - info.endCoord.x)
+          : info.diagAxis
+            ? info.endCoord.x + 1
+            : info.axis === 'EW'
+              ? info.endCoord.x + 1
+              : tx + 0.5;
+    const az =
+      info.spanCoords && endCg
+        ? clampMapZ(info.endCoord.y + endCg.outPt[1])
+        : info.spanCoords
+          ? seamCoord(afterCoord.y, afterCoord.y - info.endCoord.y)
+          : info.diagAxis
+            ? (info.diagAxis === 'NW_SE' ? info.endCoord.y + 1 : info.endCoord.y - 1e-5)
+            : info.axis === 'NS'
+              ? info.endCoord.y + 1
+              : ty + 0.5;
     hEnd = surfaceRoadYAt(mesh, tiles, ax, az);
   }
 
@@ -1022,23 +1787,19 @@ export function getBridgeDeckHeightWithInfo(
     return deckH;
   }
 
-  // Elevated suspension bridge (e.g. showcase West abutment at 0.9202, East shore at 0.3522)
+  // Elevated suspension / el-rail abutment bridge (e.g. showcase West abutment at 0.9202, East shore at 0.3522)
   if (info.isStartElevated || info.isEndElevated) {
     const highY = Math.max(hStart, hEnd);
     if (info.isStartElevated && info.isEndElevated) {
       return highY;
     }
     if (info.spanLen >= 5) {
-      // One long, gentle, monotone descent over the whole crossing (peak grade ~1.25x the average, ~6% on
-      // the showcase strait) instead of a level main span with two steep side spans. Half smoothstep /
-      // half linear keeps the join with the abutment nearly flat but never starves the middle of slope.
       const k = 0.5 * smoothstep01(s) + 0.5 * s;
       return hStart + (hEnd - hStart) * k;
     }
     const lastTowerS = (info.towerIndices[info.towerIndices.length - 1] + 0.8) / Math.max(1, info.spanLen);
     const firstTowerS = (info.towerIndices[0] + 0.5) / Math.max(1, info.spanLen);
     if (info.isStartElevated && !info.isEndElevated) {
-      // Flat/cambered through both towers, smoothly descending after last tower to east shore
       const rampStart = Math.min(0.8, Math.max(0.6, lastTowerS - 0.02));
       if (s <= rampStart) {
         return highY;
@@ -1047,7 +1808,6 @@ export function getBridgeDeckHeightWithInfo(
       const k = 0.5 * smoothstep01(kl) + 0.5 * kl;
       return highY + (hEnd - highY) * k;
     }
-    // End elevated, start surface
     const rampEnd = Math.max(0.2, Math.min(0.4, firstTowerS + 0.02));
     if (s >= rampEnd) {
       return highY;
@@ -1057,16 +1817,37 @@ export function getBridgeDeckHeightWithInfo(
     return hStart + (highY - hStart) * k;
   }
 
-  // Standard water bridge (steel_truss, stone_arch, causeway, wooden_trestle, drawbridge, rail_bridge)
-  const targetMid = Math.max(BRIDGE_DECK_Y, (info.isStartShore ? hStart : 0) + 0.068, (info.isEndShore ? hEnd : 0) + 0.068);
+  // Standard water / canal / valley bridge (steel_truss, stone_arch, causeway, wooden_trestle, drawbridge, rail_bridge)
+  const camber = t.bridgeKind === 'causeway' ? 0 : Math.sin(s * Math.PI) * 0.025;
+  const minClear = t.structure === 'rail_bridge' && t.underCanal && t.elevation > 0 ? tileBaseY(t) + 0.16 : BRIDGE_DECK_Y;
   const rampW = Math.min(0.45, 1.0 / Math.max(1, info.spanLen));
+  if (info.isStartShore && info.isEndShore && Math.abs(hStart - hEnd) > 0.05) {
+    const k = 0.5 * smoothstep01(s) + 0.5 * s;
+    const baseLine = hStart + (hEnd - hStart) * k;
+    let y = Math.max(baseLine, minClear);
+    if (hStart < minClear && s < rampW) {
+      const yEdge = Math.max(hStart + (hEnd - hStart) * (0.5 * smoothstep01(rampW) + 0.5 * rampW), minClear);
+      y = hStart + (yEdge - hStart) * smoothstep01(s / rampW);
+    } else if (hEnd < minClear && s > 1 - rampW) {
+      const sEdge = 1 - rampW;
+      const yEdge = Math.max(hStart + (hEnd - hStart) * (0.5 * smoothstep01(sEdge) + 0.5 * sEdge), minClear);
+      y = hEnd + (yEdge - hEnd) * smoothstep01((1 - s) / rampW);
+    }
+    return y + camber;
+  }
+  const canalClearY = t.structure === 'rail_bridge' && t.underCanal && t.elevation > 0 ? tileBaseY(t) + 0.16 : 0;
+  const targetMid = Math.max(
+    BRIDGE_DECK_Y,
+    canalClearY,
+    (info.isStartShore ? hStart : 0) + 0.068,
+    (info.isEndShore ? hEnd : 0) + 0.068
+  );
   let y = targetMid;
   if (info.isStartShore && s < rampW) {
     y = hStart + (targetMid - hStart) * smoothstep01(s / rampW);
   } else if (info.isEndShore && s > 1 - rampW) {
     y = hEnd + (targetMid - hEnd) * smoothstep01((1 - s) / rampW);
   }
-  const camber = t.bridgeKind === 'causeway' ? 0 : Math.sin(s * Math.PI) * 0.025;
   return y + camber;
 }
 
@@ -1139,11 +1920,14 @@ export function getRoadDeckHeightAt(
   } else if (isBridgeLike(t)) {
     resolved = 'bridge';
   } else if (t.tunnelTube?.isPortal) {
-    // Check if portal meets an elevated highway/interchange outside
+    // Check if portal meets an elevated highway, el_rail, or interchange outside
     const pDir = t.tunnelTube.portalDir ?? 4;
     const odx = pDir === 2 ? 1 : pDir === 6 ? -1 : 0;
     const odz = pDir === 4 ? 1 : pDir === 0 ? -1 : 0;
     const nt = tiles[ty + odz]?.[tx + odx];
+    if (nt && nt.elevatedDeck?.kind === 'el_rail' && (!nt.elevatedDeck.isRamp || nt.elevatedDeck.rampConnectDir === pDir)) {
+      return elRailNodeY(mesh, tiles, tx + odx, ty + odz);
+    }
     if (nt && (nt.elevatedDeck?.kind === 'highway' || nt.structure === 'highway_interchange')) {
       return tileBaseY(nt) + HIGHWAY_DECK_H;
     }
@@ -1236,7 +2020,7 @@ export function buildRoadSpline(
   mesh: TerrainMeshCache,
   tx: number,
   ty: number,
-  opts?: { samplesPerTile?: number; layer?: DeckLayer }
+  opts?: { samplesPerTile?: number; layer?: DeckLayer; rail?: boolean }
 ): RoadSplineResult {
   const safeTx = Number.isFinite(tx) ? tx + 0 : 0;
   const safeTy = Number.isFinite(ty) ? ty + 0 : 0;
@@ -1305,18 +2089,51 @@ export function buildRoadSpline(
 
   const effectiveLayer: DeckLayer =
     useElevDeck && layer === 'auto' ? (t!.elevatedDeck!.kind as 'highway' | 'el_rail') : layer;
+  const railMode = Boolean(opts?.rail || t?.structure === 'rail_track' || t?.structure === 'rail_bridge');
+  const cg = railMode ? getRailCurveGeom(t) : t?.curveGeom;
   const clampTileX = (x: number): number =>
     Number.isFinite(x) ? Math.max(safeTx, Math.min(safeTx + 1 - 1e-5, x)) : safeTx + 0.5;
   const clampTileZ = (z: number): number =>
     Number.isFinite(z) ? Math.max(safeTy, Math.min(safeTy + 1 - 1e-5, z)) : safeTy + 0.5;
+  const clampMapX = (x: number): number =>
+    Number.isFinite(x) ? Math.max(0, Math.min(MAP_SIZE - 1e-5, x)) : safeTx + 0.5;
+  const clampMapZ = (z: number): number =>
+    Number.isFinite(z) ? Math.max(0, Math.min(MAP_SIZE - 1e-5, z)) : safeTy + 0.5;
   const yFn = (x: number, z: number): number =>
     getRoadDeckHeightAt(mesh, tiles, clampTileX(x), clampTileZ(z), effectiveLayer);
+  const isBridgeTile = isBridgeLike(t);
+  const isPortalTile = Boolean(t?.tunnelTube?.isPortal);
+  const curveBridgeInfo =
+    cg && !useElevDeck && !isRamp && isBridgeTile && effectiveLayer !== 'surface'
+      ? getBridgeSpanInfo(tiles, safeTx, safeTy)
+      : null;
+  const curveYFn = (x: number, z: number): number => {
+    if (curveBridgeInfo) {
+      return getBridgeDeckHeightWithInfo(mesh, tiles, safeTx, safeTy, x - safeTx, z - safeTy, curveBridgeInfo);
+    }
+    if (effectiveLayer === 'surface' || (effectiveLayer === 'auto' && !isBridgeTile && !isPortalTile)) {
+      return surfaceRoadYAt(mesh, tiles, clampMapX(x), clampMapZ(z));
+    }
+    if (isPortalTile && effectiveLayer === 'auto') {
+      const pDir = t!.tunnelTube!.portalDir ?? 4;
+      const odx = pDir === 2 ? 1 : pDir === 6 ? -1 : 0;
+      const odz = pDir === 4 ? 1 : pDir === 0 ? -1 : 0;
+      const nt = tiles[safeTy + odz]?.[safeTx + odx];
+      const elevPortal = Boolean(
+        nt && (nt.elevatedDeck?.kind === 'el_rail' || nt.elevatedDeck?.kind === 'highway' || nt.structure === 'highway_interchange')
+      );
+      if (!elevPortal) {
+        return surfaceRoadYAt(mesh, tiles, clampMapX(x), clampMapZ(z));
+      }
+    }
+    return yFn(x, z);
+  };
   const mask = useElevDeck
     ? topo.deckMask
-    : t?.structure === 'rail_track'
+    : railMode
       ? topo.railMask
       : topo.orthoMask;
-  const activeDiagMask = useElevDeck ? 0 : topo.diagMask;
+  const activeDiagMask = useElevDeck ? 0 : railMode ? rawRailDiagMask(tiles, safeTx, safeTy) : topo.diagMask;
 
   const edgePts: Record<'N' | 'E' | 'S' | 'W' | 'NE' | 'SE' | 'SW' | 'NW', [number, number]> = {
     N: [cx, safeTy],
@@ -1357,8 +2174,40 @@ export function buildRoadSpline(
   }
 
   let centerline: Vec3[] = [];
+  let startTan: [number, number] | undefined;
+  let endTan: [number, number] | undefined;
   const orthoCount = popcount4(mask);
   const fallbackDir = (useElevDeck ? t?.elevatedDeck?.roadDir : undefined) ?? t?.roadDir ?? 2;
+
+  if (cg && !useElevDeck && !isRamp) {
+    const p0: [number, number] = [safeTx + cg.inPt[0], safeTy + cg.inPt[1]];
+    const p1: [number, number] = [safeTx + cg.ctrlPt[0], safeTy + cg.ctrlPt[1]];
+    const p2: [number, number] = [safeTx + cg.outPt[0], safeTy + cg.outPt[1]];
+    const curveSegs = Math.max(samples, 8);
+    centerline = sampleQuadBezier(p0, p1, p2, curveSegs, curveYFn);
+    startTan = cg.tIn;
+    endTan = cg.tOut;
+
+    // Preserve main curve cleanly and keep only side branch arms when armCount >= 3
+    const mx = 0.25 * p0[0] + 0.5 * p1[0] + 0.25 * p2[0];
+    const mz = 0.25 * p0[1] + 0.5 * p1[1] + 0.25 * p2[1];
+    const sideArms: Array<{ dir: ArmDirName; pts: Vec3[] }> = [];
+    if (arms.length >= 3) {
+      for (const arm of arms) {
+        const ep = edgePts[arm.dir];
+        const adx = ep[0] - cx;
+        const adz = ep[1] - cz;
+        const al = Math.hypot(adx, adz) || 1;
+        const ux = adx / al;
+        const uz = adz / al;
+        const dotIn = -(ux * cg.tIn[0] + uz * cg.tIn[1]);
+        const dotOut = ux * cg.tOut[0] + uz * cg.tOut[1];
+        if (dotIn > 0.72 || dotOut > 0.72) continue;
+        sideArms.push({ dir: arm.dir, pts: sampleSegment(mx, mz, ep[0], ep[1], halfSamples, curveYFn) });
+      }
+    }
+    return { centerline, arms: sideArms, topology: topo, startTan, endTan };
+  }
 
   if (orthoCount === 2 && activeDiagMask === 0) {
     if (mask === 5) {
@@ -1427,7 +2276,7 @@ function catmullRom2D(pts: Array<[number, number]>, samplesPerSeg: number): Arra
 }
 
 /** Expressway overpass (a ground expressway tile with hasOverpass): how far its deck rises over the cross road. */
-export const OVERPASS_LIFT = 0.34;
+export const OVERPASS_LIFT = 0.40;
 /** The deck comes back to grade over this much of each approach tile. */
 export const OVERPASS_RAMP = 0.9;
 

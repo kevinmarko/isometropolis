@@ -938,7 +938,7 @@ export function handleStructureDefeatedInCombat(
     }
   }
 
-  if (t.structure === 'drawbridge' && t.underCanal) {
+  if ((t.structure === 'drawbridge' || t.structure === 'rail_bridge') && t.underCanal) {
     t.structure = 'canal';
     t.hp = STRUCTURE_DEFS.canal.maxHp;
     t.maxHp = STRUCTURE_DEFS.canal.maxHp;
@@ -950,6 +950,8 @@ export function handleStructureDefeatedInCombat(
     t.roadStyle = undefined;
     t.roadDir = undefined;
     t.diagEdges = undefined;
+    t.curveGeom = undefined;
+    t.railCurveGeom = undefined;
     t.bridgeKind = undefined;
     t.bridgeGroupId = undefined;
     ctx.markTileDirty?.(x, y);

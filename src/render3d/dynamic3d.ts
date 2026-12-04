@@ -156,15 +156,16 @@ export class DynamicLayer3D {
     };
   }
 
-  /** Legacy 5-arg call from current Renderer3D (`renderer3d.ts:396`). */
+  /** Legacy 5/6-arg call from current Renderer3D (`renderer3d.ts:396`). */
   public update(
     state: WorldState,
     timeSec: number,
     nightFactor: number,
     target: THREE.Vector3,
-    cullR: number
+    cullR: number,
+    deferRebuild?: boolean
   ): void;
-  /** PROJECT.md §4 6/7-arg contract. */
+  /** PROJECT.md §4 6/7/8-arg contract. */
   public update(
     state: WorldState,
     dt: number,
@@ -172,7 +173,8 @@ export class DynamicLayer3D {
     dayTime: number,
     target: THREE.Vector3,
     cullR: number,
-    nightFactor?: number
+    nightFactor?: number,
+    deferRebuild?: boolean
   ): void;
   public update(
     state: WorldState,
@@ -180,8 +182,9 @@ export class DynamicLayer3D {
     arg2: number,
     arg3: number | THREE.Vector3,
     arg4: number | THREE.Vector3,
-    arg5?: number,
-    arg6?: number
+    arg5?: number | boolean,
+    arg6?: number,
+    arg7?: boolean
   ): void {
     if (this.disposed) return;
 
@@ -190,22 +193,25 @@ export class DynamicLayer3D {
     let nightFactor: number;
     let target: THREE.Vector3;
     let cullR: number;
+    let deferRebuild = false;
 
     if (arg3 instanceof THREE.Vector3) {
-      // 5-arg legacy signature: (state, timeSec, nightFactor, target, cullR)
+      // 5/6-arg legacy signature: (state, timeSec, nightFactor, target, cullR, deferRebuild?)
       timeSec = arg1;
       nightFactor = arg2;
       target = arg3;
       cullR = arg4 as number;
+      deferRebuild = Boolean(arg5);
       dt = this.lastTimeSec >= 0 ? Math.min(0.1, Math.max(0, timeSec - this.lastTimeSec)) : 0.016;
     } else {
-      // 6/7-arg PROJECT.md §4 signature: (state, dt, timeSec, dayTime, target, cullR, nightFactor?)
+      // 6/7/8-arg PROJECT.md §4 signature: (state, dt, timeSec, dayTime, target, cullR, nightFactor?, deferRebuild?)
       dt = arg1;
       timeSec = arg2;
       const dayTime = arg3;
       target = arg4 as THREE.Vector3;
-      cullR = arg5 ?? 64;
+      cullR = (arg5 as number | undefined) ?? 64;
       nightFactor = arg6 !== undefined ? arg6 : computeLightingRig(dayTime, 'Summer').nightFactor;
+      deferRebuild = Boolean(arg7);
     }
     this.lastTimeSec = timeSec;
     cullR = Math.max(0, Number.isFinite(cullR) ? cullR : 0);
@@ -230,12 +236,19 @@ export class DynamicLayer3D {
       this.boats.invalidate();
       this.beams.invalidate();
     }
-    mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);
+    mesh.rebuildIfNeeded(
+      state.tiles,
+      state.renderDirtyVersion,
+      state.dirtyTileCoords,
+      state.dirtyTileOverflow,
+      state.renderFullDirtyVersion,
+      state.dirtyTileSeqBase
+    );
 
     // Cars see last frame's buses (transit updates after traffic, reading this frame's cars)
-    this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.transit.busOccupancy);
+    this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.transit.busOccupancy, deferRebuild);
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy);
-    this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
+    this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild);
 
     this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
     this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter);

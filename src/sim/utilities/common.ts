@@ -52,7 +52,13 @@ export function needsWaterIntake(st: StructureType): boolean {
 /** Water a pump can draw from or an outfall can drain into: open water (bridged or not) or a canal. */
 export function isIntakeWater(t: Tile | undefined | null): boolean {
   if (!t || t.terrain === 'lava') return false;
-  if (t.structure === 'canal' || t.structure === 'drawbridge') return true;
+  if (
+    t.structure === 'canal' ||
+    t.structure === 'drawbridge' ||
+    (t.structure === 'rail_bridge' && Boolean(t.underCanal))
+  ) {
+    return true;
+  }
   return t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water');
 }
 

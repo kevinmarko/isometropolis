@@ -223,8 +223,8 @@ export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone
     crime: t.crimeRisk ?? 0,
     blight: t.blightLevel ?? 0,
     transit: t.transitCoverage ?? 0,
-    education: t.educationAccess ?? 0,
-    health: getServiceStrength(ctx, 'health', x, y),
+    education: zone === 'residential' ? (t.educationAccess ?? 0) : 0,
+    health: zone === 'residential' ? getServiceStrength(ctx, 'health', x, y) : 0,
     police: getServiceStrength(ctx, 'police', x, y),
     fire: getServiceStrength(ctx, 'fire', x, y),
     jobAccess: saturate(boxSum(g.jobs, x, y, A.jobRadius), A.jobHalf),
@@ -270,7 +270,6 @@ export function scoreDesirability(zone: DevZone, i: DesirabilityInputs): Desirab
     add('landValue', 'Land value', (i.landValue - 45) * 0.4);
     add('customers', 'Customers nearby', (i.customerAccess - 40) * 0.3);
     add('transit', 'Transit foot traffic', i.transit * 0.1);
-    add('schools', 'Educated workers', i.education * 0.04);
     add('police', 'Police coverage', i.police * 0.04);
     add('crime', 'Crime', -i.crime * 0.25);
     add('pollution', 'Pollution', -i.pollution * 0.15);

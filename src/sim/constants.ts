@@ -813,7 +813,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 1,
-    summary: 'Trussed steel railway viaduct carrying Trains across rivers, bays, and straits.',
+    summary: 'Railway bridge carrying Trains across rivers, canals, valleys, and road crossings.',
   },
   train_station: {
     type: 'train_station',
@@ -1161,7 +1161,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 3,
-    summary: '2x1 gas turbine plant (Age II+): 150 MW in Age II, 360 MW in Age III with light smog, but it burns Gold as fuel every tick.',
+    summary: '2x1 gas turbine plant (Age II+): 360 MW in Age II, 1,000 MW in Age III with light smog, but it burns Gold as fuel every tick.',
   },
   wind_turbine: {
     type: 'wind_turbine',
@@ -1185,7 +1185,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 3,
     territoryRadius: 3,
-    summary: '2x2 solar array (Age III): 240 MW of clean power by day and none at night. Weaker in Winter.',
+    summary: '2x2 solar array (Age III): 900 MW of clean power by day with battery storage (35% output at night). Weaker in Winter.',
   },
   nuclear_plant: {
     type: 'nuclear_plant',
@@ -1197,7 +1197,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 3,
     territoryRadius: 5,
-    summary: '3x3 reactor (Age III): 1,600 MW with no smog and a big Gold upkeep. Keep it repaired and funded: a neglected reactor can melt down.',
+    summary: '3x3 reactor (Age III): 3,200 MW with no smog and a big Gold upkeep. Keep it repaired and funded: a neglected reactor can melt down.',
   },
   water_well: {
     type: 'water_well',
@@ -1281,7 +1281,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 1,
     territoryRadius: 3,
-    summary: '3x3 garbage dump (Age I+): takes 60 t of trash per tick until full. Smelly and ugly: smog and lower Land Value nearby. A full landfill can be bulldozed into a meadow.',
+    summary: '3x3 garbage dump (Age I+): takes 800 t of trash per tick until full. Smelly and ugly: smog and lower Land Value nearby. A full landfill can be bulldozed into a meadow.',
   },
   incinerator: {
     type: 'incinerator',
@@ -1293,7 +1293,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 3,
-    summary: '2x2 incinerator (Age II+): burns 90 t of trash per tick and makes some power, but smokes heavily and costs Gold upkeep.',
+    summary: '2x2 incinerator (Age II+): burns 1,200 t of trash per tick and makes some power, but smokes heavily and costs Gold upkeep.',
   },
 };
 
@@ -1367,22 +1367,24 @@ export function isMegaWonder(st: StructureType): st is MegaWonderId {
   );
 }
 
-export function getFixedMultiTileDims(st: StructureType): { w: number; h: number } | null {
-  if (st === 'cargo_seaport') return { w: 2, h: 2 };
-  if (st === 'freight_depot') return { w: 2, h: 1 };
-  if (st === 'museum' || st === 'cathedral') return { w: 2, h: 2 };
-  if (st === 'gas_plant') return { w: 2, h: 1 };
-  if (st === 'solar_farm') return { w: 2, h: 2 };
-  if (st === 'nuclear_plant') return { w: 3, h: 3 };
-  if (st === 'water_treatment') return { w: 2, h: 2 };
-  if (st === 'sewage_plant') return { w: 2, h: 2 };
-  if (st === 'landfill') return { w: 3, h: 3 };
-  if (st === 'incinerator') return { w: 2, h: 2 };
-  if (isMegaWonder(st)) {
+export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): { w: number; h: number } | null {
+  let dims: { w: number; h: number } | null = null;
+  if (st === 'cargo_seaport') dims = { w: 2, h: 2 };
+  else if (st === 'freight_depot') dims = { w: 2, h: 1 };
+  else if (st === 'museum' || st === 'cathedral') dims = { w: 2, h: 2 };
+  else if (st === 'gas_plant') dims = { w: 2, h: 1 };
+  else if (st === 'solar_farm') dims = { w: 2, h: 2 };
+  else if (st === 'nuclear_plant') dims = { w: 3, h: 3 };
+  else if (st === 'water_treatment') dims = { w: 2, h: 2 };
+  else if (st === 'sewage_plant') dims = { w: 2, h: 2 };
+  else if (st === 'landfill') dims = { w: 3, h: 3 };
+  else if (st === 'incinerator') dims = { w: 2, h: 2 };
+  else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
-    return { w: def.width, h: def.height };
+    dims = { w: def.width, h: def.height };
   }
-  return null;
+  if (!dims) return null;
+  return ((rot ?? 0) & 1) === 1 ? { w: dims.h, h: dims.w } : dims;
 }
 
 export function isMultiTile2x2(st: StructureType): boolean {
@@ -1397,6 +1399,7 @@ export function getMultiTileSize(t: {
   structure: StructureType;
   multiTileOrigin?: Coord | null;
   multiTileSize?: { w: number; h: number } | null;
+  buildingRot?: 0 | 1 | 2 | 3;
 }): { w: number; h: number } {
   if (!t.multiTileOrigin) return { w: 1, h: 1 };
   if (
@@ -1408,7 +1411,7 @@ export function getMultiTileSize(t: {
   ) {
     return t.multiTileSize;
   }
-  const fixed = getFixedMultiTileDims(t.structure);
+  const fixed = getFixedMultiTileDims(t.structure, t.buildingRot);
   if (fixed) return fixed;
   return isMultiTile2x2(t.structure) ? { w: 2, h: 2 } : { w: 1, h: 1 };
 }
@@ -1540,6 +1543,37 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
 
 export function isSizableDecreeTool(tool: ToolId): boolean {
   return SIZABLE_DECREE_TOOLS.has(tool);
+}
+
+const NON_BUILDING_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
+  'zone_res',
+  'zone_com',
+  'zone_ind',
+  'zone_dezone',
+  'paint_district',
+  'erase_district',
+  'civ_road',
+  'civ_rail',
+  'civ_highway',
+  'civ_el_rail',
+  'civ_subway',
+  'civ_canal',
+  'civ_drawbridge',
+  'civ_plaza',
+  'civ_aqueduct',
+  'civ_wall',
+  'civ_roundabout',
+  'civ_toll_booth',
+  'civ_bus_stop',
+  'civ_tram_stop',
+  'civ_muster',
+  'civ_highway_ramp',
+  'civ_interchange_t',
+  'civ_interchange_clover',
+]);
+
+export function isRotatableBuildingTool(tool: ToolId): boolean {
+  return TOOL_DEFS[tool].category === 'decree' && !NON_BUILDING_DECREE_TOOLS.has(tool);
 }
 
 export function isMunicipalVehicleRole(role: UnitRole): boolean {
@@ -3855,7 +3889,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '2x1 gas turbine plant (Age II+): 150 MW in Age II, 360 MW in Age III with light smog, but it burns Gold as fuel every tick.',
+    description: '2x1 gas turbine plant (Age II+): 360 MW in Age II, 1,000 MW in Age III with light smog, but it burns Gold as fuel every tick.',
   },
   civ_wind_turbine: {
     id: 'civ_wind_turbine',
@@ -3885,7 +3919,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '2x2 solar array (Age III): 240 MW of clean power by day and none at night. Weaker in Winter.',
+    description: '2x2 solar array (Age III): 900 MW of clean power by day with battery storage (35% output at night). Weaker in Winter.',
   },
   civ_nuclear_plant: {
     id: 'civ_nuclear_plant',
@@ -3900,7 +3934,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '3x3 reactor (Age III): 1,600 MW with no smog and a big Gold upkeep. Keep it repaired and funded: a neglected reactor can melt down.',
+    description: '3x3 reactor (Age III): 3,200 MW with no smog and a big Gold upkeep. Keep it repaired and funded: a neglected reactor can melt down.',
   },
   civ_water_well: {
     id: 'civ_water_well',
@@ -4005,7 +4039,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '3x3 garbage dump (Age I+): takes 60 t of trash per tick until full. Smelly and ugly: smog and lower Land Value nearby. A full landfill can be bulldozed into a meadow.',
+    description: '3x3 garbage dump (Age I+): takes 800 t of trash per tick until full. Smelly and ugly: smog and lower Land Value nearby. A full landfill can be bulldozed into a meadow.',
   },
   civ_incinerator: {
     id: 'civ_incinerator',
@@ -4020,7 +4054,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '2x2 incinerator (Age II+): burns 90 t of trash per tick and makes some power, but smokes heavily and costs Gold upkeep.',
+    description: '2x2 incinerator (Age II+): burns 1,200 t of trash per tick and makes some power, but smokes heavily and costs Gold upkeep.',
   },
   level_terrain: {
     id: 'level_terrain',

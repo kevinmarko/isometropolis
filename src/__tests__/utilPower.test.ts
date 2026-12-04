@@ -83,19 +83,19 @@ describe('wind turbine', () => {
     const mw = (): number => powerSourceCapacityMw(w, civ, t) / gust;
     w.season = 'Spring';
     t.elevation = 1;
-    expect(mw()).toBeCloseTo(34, 1); // Age III base
+    expect(mw()).toBeCloseTo(100, 1); // Age III base
     t.elevation = 2;
-    expect(mw()).toBeCloseTo(34 * 1.35, 1);
+    expect(mw()).toBeCloseTo(100 * 1.35, 1);
     t.elevation = 1;
     w.season = 'Winter';
-    expect(mw()).toBeCloseTo(34 * 1.2, 1);
+    expect(mw()).toBeCloseTo(100 * 1.2, 1);
     w.season = 'Summer';
-    expect(mw()).toBeCloseTo(34 * 0.85, 1);
+    expect(mw()).toBeCloseTo(100 * 0.85, 1);
     t.elevation = 2;
-    expect(mw()).toBeCloseTo(34 * 1.35 * 0.85, 1);
+    expect(mw()).toBeCloseTo(100 * 1.35 * 0.85, 1);
   });
 
-  it('is deterministic: same tick and tile, same output; the era table is 14 / 22 / 34', () => {
+  it('is deterministic: same tick and tile, same output; the era table is 25 / 60 / 100', () => {
     const w = arena();
     const civ = w.getChosenCiv();
     const t = place(w, 'wind_turbine', 40, 40);
@@ -106,30 +106,32 @@ describe('wind turbine', () => {
       civ.era = era as 1 | 2 | 3;
       return powerSourceCapacityMw(w, civ, t) / windGust(w, t);
     };
-    expect(base(1)).toBeCloseTo(14, 1);
-    expect(base(2)).toBeCloseTo(22, 1);
-    expect(base(3)).toBeCloseTo(34, 1);
+    expect(base(1)).toBeCloseTo(25, 1);
+    expect(base(2)).toBeCloseTo(60, 1);
+    expect(base(3)).toBeCloseTo(100, 1);
   });
 });
 
 describe('solar farm', () => {
-  it('240 MW at noon, 0 at midnight, x0.6 in Winter', () => {
+  it('900 MW at noon, 315 MW at midnight (35% battery storage), x0.65 in Winter', () => {
     const w = arena();
     const civ = w.getChosenCiv();
     const t = place(w, 'solar_farm', 40, 40);
     w.season = 'Spring';
     w.dayTime = 0.4;
-    expect(powerSourceCapacityMw(w, civ, t)).toBeCloseTo(240, 1);
+    expect(powerSourceCapacityMw(w, civ, t)).toBeCloseTo(900, 1);
     w.dayTime = 0.0;
-    expect(powerSourceCapacityMw(w, civ, t)).toBe(0);
+    expect(powerSourceCapacityMw(w, civ, t)).toBeCloseTo(315, 1);
     w.dayTime = 0.95;
-    expect(solarFactor(w)).toBe(0);
+    expect(solarFactor(w)).toBeCloseTo(0.35, 5);
     w.dayTime = 0.4;
     w.season = 'Winter';
-    expect(powerSourceCapacityMw(w, civ, t)).toBeCloseTo(144, 1);
+    expect(powerSourceCapacityMw(w, civ, t)).toBeCloseTo(585, 1);
+    w.dayTime = 0.0;
+    expect(powerSourceCapacityMw(w, civ, t)).toBeCloseTo(204.75, 1);
   });
 
-  it('feeds the peak report by day and not at night', () => {
+  it('feeds the peak report at full output by day and 35% storage at night', () => {
     const w = arena();
     const civ = w.getChosenCiv();
     place(w, 'solar_farm', 40, 40);
@@ -137,12 +139,12 @@ describe('solar farm', () => {
     w.dayTime = 0.4;
     evaluateCitySystems(w);
     const dayCap = civ.utilityPeakReport!.effectivePowerCap;
-    expect(dayCap).toBeGreaterThanOrEqual(240);
-    expect(civ.utilityLedger!.power.sources.find((s) => s.structure === 'solar_farm')!.output).toBeCloseTo(240, 0);
+    expect(dayCap).toBeGreaterThanOrEqual(900);
+    expect(civ.utilityLedger!.power.sources.find((s) => s.structure === 'solar_farm')!.output).toBeCloseTo(900, 0);
     w.dayTime = 0.0;
     evaluateCitySystems(w);
-    expect(civ.utilityPeakReport!.effectivePowerCap).toBe(0);
-    expect(civ.utilityLedger!.power.sources.find((s) => s.structure === 'solar_farm')!.output).toBe(0);
+    expect(civ.utilityPeakReport!.effectivePowerCap).toBeCloseTo(315, 0);
+    expect(civ.utilityLedger!.power.sources.find((s) => s.structure === 'solar_farm')!.output).toBeCloseTo(315, 0);
   });
 });
 
@@ -152,7 +154,7 @@ describe('gas plant', () => {
     const civ = w.getChosenCiv();
     const t = place(w, 'gas_plant', 40, 40);
     evaluateCitySystems(w);
-    expect(civ.utilityPeakReport!.effectivePowerCap).toBeGreaterThanOrEqual(360);
+    expect(civ.utilityPeakReport!.effectivePowerCap).toBeGreaterThanOrEqual(1000);
     expect(powerSourceFuelGold(w, civ, t)).toBe(GAS_FUEL_GOLD[3]);
     expect(civ.utilityLedger!.power.fuelGoldPerTick).toBeCloseTo(GAS_FUEL_GOLD[3], 5);
 
@@ -179,7 +181,7 @@ describe('gas plant', () => {
     // Gold comes back, power comes back (next tick: tick 12 was already settled as "0 plants fueled").
     civ.gold = 50;
     w.totalTicks = 13;
-    expect(powerSourceCapacityMw(w, civ, t)).toBe(360);
+    expect(powerSourceCapacityMw(w, civ, t)).toBe(1000);
   });
 
   it('with gold for only some plants, the unpaid ones make 0 MW and are not billed', () => {
@@ -192,14 +194,14 @@ describe('gas plant', () => {
     civ.gold = fuel * 2 + 0.5; // enough for exactly two
     w.totalTicks = 20;
     expect(gasPlantsFueled(w, civ)).toBe(2);
-    expect(powerSourceCapacityMw(w, civ, a, 0)).toBe(360);
-    expect(powerSourceCapacityMw(w, civ, b, 1)).toBe(360);
+    expect(powerSourceCapacityMw(w, civ, a, 0)).toBe(1000);
+    expect(powerSourceCapacityMw(w, civ, b, 1)).toBe(1000);
     expect(powerSourceCapacityMw(w, civ, c, 2)).toBe(0);
     tickPowerSources(w, civ, [a, b, c]);
     expect(civ.gold).toBeCloseTo(0.5, 5);
     // Later passes in the same tick see the post-bill gold but still agree with what was paid.
     expect(gasPlantsFueled(w, civ)).toBe(2);
-    // The full pipeline: 2 x 360 MW, not 3.
+    // The full pipeline: 2 x 1000 MW, not 3.
     civ.gold = fuel * 2 + 0.5;
     w.totalTicks = 21;
     evaluateCitySystems(w);
@@ -207,7 +209,7 @@ describe('gas plant', () => {
     expect(gas.count).toBe(3);
     // Ledger output is MW x the Utilities budget multiplier: 2 plants' worth, never 3.
     expect(gas.output).toBeGreaterThan(0);
-    expect(gas.output).toBeLessThan(3 * 360);
+    expect(gas.output).toBeLessThan(3 * 1000);
   });
 
   it('the billing guard is saved: the first pass after loading does not bill the same tick again', () => {
@@ -228,12 +230,12 @@ describe('gas plant', () => {
     expect(civ2.gold).toBe(before);
   });
 
-  it('is 150 MW in Age II', () => {
+  it('is 360 MW in Age II', () => {
     const w = arena();
     const civ = w.getChosenCiv();
     const t = place(w, 'gas_plant', 40, 40);
     civ.era = 2;
-    expect(powerSourceCapacityMw(w, civ, t)).toBe(150);
+    expect(powerSourceCapacityMw(w, civ, t)).toBe(360);
   });
 });
 
@@ -256,11 +258,11 @@ describe('nuclear plant', () => {
     return -1;
   }
 
-  it('is 1600 MW with an upkeep of gold per tick', () => {
+  it('is 3200 MW with an upkeep of gold per tick', () => {
     const w = arena();
     const civ = w.getChosenCiv();
     const t = nuclear(w);
-    expect(powerSourceCapacityMw(w, civ, t)).toBe(1600);
+    expect(powerSourceCapacityMw(w, civ, t)).toBe(3200);
     expect(powerSourceFuelGold(w, civ, t)).toBe(NUCLEAR_UPKEEP_GOLD);
     civ.gold = 100;
     w.totalTicks = 3;
@@ -350,7 +352,7 @@ describe('capacity sum', () => {
     evaluateCitySystems(w);
     const L = civ.utilityLedger!.power;
     const sum = L.sources.reduce((s, l) => s + l.output, 0);
-    expect(sum).toBeGreaterThan(360 + 1600 + 240);
+    expect(sum).toBeGreaterThan(1000 + 3200 + 900);
     expect(L.supplyMw).toBeCloseTo(sum, 0);
     expect(civ.utilityPeakReport!.effectivePowerCap).toBeGreaterThanOrEqual(L.supplyMw);
     expect(L.fuelGoldPerTick).toBeCloseTo(GAS_FUEL_GOLD[3] + NUCLEAR_UPKEEP_GOLD, 5);

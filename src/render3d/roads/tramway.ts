@@ -7,8 +7,21 @@
 import type { Tile } from '../../types.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { V3, rgb } from '../geoKit.ts';
-import { TRAM_E, TRAM_GAUGE_HALF, TRAM_N, TRAM_S, TRAM_TRACK_OFFSET, TRAM_W, TRAM_WIRE_H, nearOnly, offsetPolyline } from './railGeom.ts';
-import { emitCatenaryPortal } from './railTrack.ts';
+import {
+  TRAM_E,
+  TRAM_GAUGE_HALF,
+  TRAM_N,
+  TRAM_S,
+  TRAM_TRACK_OFFSET,
+  TRAM_W,
+  TRAM_WIRE_H,
+  bezierEndCurvatures,
+  nearOnly,
+  offsetPolyline,
+} from './railGeom.ts';
+import { buildDeckFrames } from './elevated.ts';
+import { overpassLift } from './overpassGeometry.ts';
+import { clampOffset, emitCatenaryPortal, emitUpRibbon, frameCurvatures } from './railTrack.ts';
 import { roadWidthSpec, surfaceRoadYAt } from './splines.ts';
 import { emitConformingTrackRibbon } from './surfaceRoads.ts';
 import { getEffectiveRoadStyle } from '../../sim/constants.ts';
@@ -71,8 +84,63 @@ export function emitTramwayTile(ctx: ChunkBuildContext, tx: number, ty: number, 
   const { tiles, mesh } = ctx;
   const gGround = ctx.batches.ground;
   const gMetal = ctx.batches.metal;
+  const isCurve = Boolean(t.curveGeom);
   const yAt = (x: number, z: number): number =>
-    surfaceRoadYAt(mesh, tiles, Math.max(tx, Math.min(tx + 1 - 1e-5, x)), Math.max(ty, Math.min(ty + 1 - 1e-5, z)));
+    isCurve
+      ? surfaceRoadYAt(mesh, tiles, x, z)
+      : surfaceRoadYAt(mesh, tiles, Math.max(tx, Math.min(tx + 1 - 1e-5, x)), Math.max(ty, Math.min(ty + 1 - 1e-5, z)));
+
+  if (isCurve && t.curveGeom) {
+    const cg = t.curveGeom;
+    const tanDot = cg.tIn[0] * cg.tOut[0] + cg.tIn[1] * cg.tOut[1];
+    const [k0, k1] = bezierEndCurvatures(cg);
+    const maxEndK = Math.max(Math.abs(cg.curvature), Math.abs(k0), Math.abs(k1));
+    const segs = tanDot < 0.2 ? 16 : maxEndK > 2.0 ? 12 : 6;
+    const centre: V3[] = [];
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const mu = 1 - u;
+      const lx = mu * mu * cg.inPt[0] + 2 * mu * u * cg.ctrlPt[0] + u * u * cg.outPt[0];
+      const lz = mu * mu * cg.inPt[1] + 2 * mu * u * cg.ctrlPt[1] + u * u * cg.outPt[1];
+      centre.push([tx + lx, yAt(tx + lx, ty + lz), ty + lz]);
+    }
+    const ys = centre.map((p) => p[1]);
+    for (let i = 1; i < centre.length - 1; i++) {
+      centre[i][1] += Math.min(TRAM_SLOPE_LIFT_MAX, Math.abs(ys[i - 1] - 2 * ys[i] + ys[i + 1]) * 0.5);
+    }
+    const F = buildDeckFrames(centre, 0, 0.12, cg.tIn, cg.tOut);
+    const { kPos, kNeg } = frameCurvatures(F, [k0, k1]);
+    for (const side of [-1, 1]) {
+      const track: V3[] = F.map((f, idx) => {
+        const o = clampOffset(side * TRAM_TRACK_OFFSET, kPos[idx], kNeg[idx], 0.72);
+        const px = f.x + f.nx * o;
+        const pz = f.z + f.nz * o;
+        const lift = idx > 0 && idx < F.length - 1
+          ? Math.min(TRAM_SLOPE_LIFT_MAX, Math.abs(ys[idx - 1] - 2 * ys[idx] + ys[idx + 1]) * 0.5)
+          : 0;
+        return [px, yAt(px, pz) + lift, pz];
+      });
+      emitConformingTrackRibbon(gGround, mesh, tiles, tx, ty, track, TRAM_GAUGE_HALF * 2 + 0.03, TC.bed, TRAM_BED_Y, 0, cg.tIn, cg.tOut);
+      emitConformingTrackRibbon(gMetal, mesh, tiles, tx, ty, track, 0.012, TC.rail, TRAM_RAIL_Y, TRAM_GAUGE_HALF, cg.tIn, cg.tOut);
+      emitConformingTrackRibbon(gMetal, mesh, tiles, tx, ty, track, 0.012, TC.rail, TRAM_RAIL_Y, -TRAM_GAUGE_HALF, cg.tIn, cg.tOut);
+      nearOnly(gMetal, () => emitUpRibbon(gMetal, track, 0.006, TC.wire, TRAM_WIRE_H));
+    }
+    if ((cg.seq ?? (tx + ty)) % 2 === 0 && !t.hasOverpass) {
+      const midP = centre[Math.floor(centre.length / 2)];
+      if (overpassLift(tiles, midP[0], midP[2]) < 0.01) {
+        const dx = cg.tangent[0];
+        const dz = cg.tangent[1];
+        const nx = -dz;
+        const nz = dx;
+        const raw = getEffectiveRoadStyle(t);
+        const spec = roadWidthSpec(raw === 'highway_elevated' ? 'highway' : raw, t.level);
+        const half = Math.min(0.42, spec.kRoad + 0.06);
+        const yMastMin = Math.min(yAt(midP[0] - nx * half, midP[2] - nz * half), yAt(midP[0] + nx * half, midP[2] + nz * half));
+        emitCatenaryPortal(gMetal, midP, dx, dz, half, yMastMin + spec.sidewalkH - 0.01, midP[1] + TRAM_WIRE_H, TRAM_TRACK_OFFSET);
+      }
+    }
+    return;
+  }
 
   for (const local of tramCentrePaths(mask)) {
     const centre: V3[] = local.map(([lx, lz]) => [tx + lx, yAt(tx + lx, ty + lz), ty + lz]);

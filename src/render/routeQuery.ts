@@ -365,7 +365,17 @@ export function computeRouteQueryLinks(
       for (const conn of state.borderConnections) {
         if (links.length >= 8) break;
         if (conn.civId !== root.ownerCivId) continue;
-        if (conn.kind === 'sea' && !(st === 'canal' || st === 'drawbridge' || st === 'ferry_terminal' || st === 'cargo_seaport' || st === 'dock')) {
+        if (
+          conn.kind === 'sea' &&
+          !(
+            st === 'canal' ||
+            st === 'drawbridge' ||
+            (st === 'rail_bridge' && Boolean(root.underCanal)) ||
+            st === 'ferry_terminal' ||
+            st === 'cargo_seaport' ||
+            st === 'dock'
+          )
+        ) {
           continue;
         }
         if (conn.kind === 'rail' && !isRailTile(root)) continue;
