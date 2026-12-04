@@ -441,6 +441,10 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   compost_yard: 'building',
   plasma_gasifier: 'building',
   library: 'building',
+  campus_dorm: 'building',
+  science_hall: 'building',
+  campus_quad: 'building',
+  campus_field: 'building',
 };
 
 export function assertStructureCoverage(): {

@@ -223,7 +223,11 @@ export type StructureType =
   | 'incinerator'
   | 'compost_yard'
   | 'plasma_gasifier'
-  | 'library';
+  | 'library'
+  | 'campus_dorm'
+  | 'science_hall'
+  | 'campus_quad'
+  | 'campus_field';
 
 export type ToolId =
   | 'inspect'
@@ -352,6 +356,10 @@ export type ToolId =
   | 'civ_compost'
   | 'civ_plasma_waste'
   | 'civ_library'
+  | 'civ_campus_dorm'
+  | 'civ_science_hall'
+  | 'civ_campus_quad'
+  | 'civ_campus_field'
   | 'level_terrain'
   | 'smooth_slope'
   | 'carve_river';
@@ -366,7 +374,8 @@ export type DistrictSpecialization =
   | 'mining'
   | 'agri_food'
   | 'tech_office'
-  | 'tourism_leisure';
+  | 'tourism_leisure'
+  | 'university_campus';
 
 export interface DistrictPolicies {
   highRiseBan: boolean;
@@ -1427,6 +1436,17 @@ export type FollowTarget =
   | { kind: 'unit'; unitId: number }
   | { kind: 'transit_line'; lineId: string; vehicleIdx: number };
 
+export interface CampusSynergySummary {
+  tier: 0 | 1 | 2 | 3;
+  tierLabel: string;
+  campusBuildings: number;
+  distinctKinds: number;
+  loreMult: number;
+  scholarBonusPct: number;
+  landValueBonus: number;
+  tourismBonus: number;
+}
+
 export interface Civilization {
   id: number;
   name: string;
@@ -1519,6 +1539,7 @@ export interface Civilization {
   migration?: MigrationReport;
   archaeology?: CurationState;
   tourism?: TourismReport;
+  campusSynergy?: CampusSynergySummary;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
   aiRivalry?: AiRivalryState;
 }

@@ -85,6 +85,10 @@ export type CivicStructureType =
   | 'university'
   | 'academy'
   | 'library'
+  | 'campus_dorm'
+  | 'science_hall'
+  | 'campus_quad'
+  | 'campus_field'
   | 'fire_station'
   | 'police_station'
   | 'transit_portal'
@@ -759,7 +763,7 @@ function buildUniversity(lot: Lot): void {
     gableWall: shade(wall, 0.97),
   });
 
-  // Grounded crossing dome pedestal & grounded clocktower seated solidly at topY on rear hall
+  // Grounded crossing dome pedestal & tall 4-faced collegiate clock/bell tower seated solidly at topY on rear hall
   const ridgeV = (v0 + backV1) / 2;
   const domeU = -du * 0.16;
   const domeR = Math.min(0.11, du * 0.14);
@@ -767,18 +771,63 @@ function buildUniversity(lot: Lot): void {
   domeOnDrum(f, domeU, ridgeV, topY + 0.11, domeR, 0.055, trim, wc(P.copper), true, boarded ? 0 : lit);
 
   const btU = du * 0.22;
-  f.box(s, btU, topY, ridgeV, 0.125, 0.25, 0.125, trim);
-  const btRoof = pitchedRoof(f, btU - 0.065, ridgeV - 0.065, btU + 0.065, ridgeV + 0.065, topY + 0.25, 0.11, wc(P.copper), {
+  const btHalf = 0.066;
+  const btH = 0.3;
+  f.box(s, btU, topY, ridgeV, btHalf * 2, btH, btHalf * 2, trim);
+  band(f, btU - btHalf, ridgeV - btHalf, btU + btHalf, ridgeV + btHalf, topY + btH * 0.56, 0.014, 0.007, shade(trim, 0.92));
+  const btRoof = pitchedRoof(f, btU - btHalf - 0.004, ridgeV - btHalf - 0.004, btU + btHalf + 0.004, ridgeV + btHalf + 0.004, topY + btH, 0.125, wc(P.copper), {
     kind: 'hip',
     overhang: 0.01,
     trim,
   });
-  f.cyl(f.b.m, btU, btRoof, ridgeV, 0.005, 0.05, P.gold, 5, 0.001);
-  clockFace(f, btU, ridgeV + 0.063, 0, 1, topY + 0.19, 0.03, lit > 0 && !boarded);
+  f.cyl(f.b.m, btU, btRoof, ridgeV, 0.005, 0.06, P.gold, 5, 0.001);
+  // Four-faced illuminated collegiate clock/bell tower
+  const cfY = topY + btH * 0.76;
+  clockFace(f, btU, ridgeV + btHalf + 0.003, 0, 1, cfY, 0.032, lit > 0 && !boarded);
+  clockFace(f, btU, ridgeV - btHalf - 0.003, 0, -1, cfY, 0.032, lit > 0 && !boarded);
+  clockFace(f, btU + btHalf + 0.003, ridgeV, 1, 0, cfY, 0.032, lit > 0 && !boarded);
+  clockFace(f, btU - btHalf - 0.003, ridgeV, -1, 0, cfY, 0.032, lit > 0 && !boarded);
 
-  // Paved central quadrangle courtyard + fountain + benches
+  // Stepped classical portico on the main hall facing the quad + cloistered courtyard arcades along inner wings
   const qU0 = u0 + wingW + 0.004, qU1 = u1 - wingW - 0.004;
   const qV0 = backV1 + 0.004, qV1 = v1 + 0.03;
+  const portHalf = Math.min(0.16, (qU1 - qU0) * 0.36);
+  if (portHalf >= 0.06) {
+    portico(f, -portHalf, portHalf, backV1 + 0.044, 0.044, 0.012, FLOOR_H * 1.45, 4, trim, true, roofCol);
+  }
+  const ivyCol = wc(rgb('#2e5f30'));
+  detail(f, () => {
+    // Cloister arcade columns & pent roof along inner courtyard walls of both flanking wings
+    if (qU1 - qU0 >= 0.24 && qV1 - qV0 >= 0.22) {
+      const arcDepth = 0.036;
+      const arcY = FLOOR_H * 0.92;
+      const arcV0 = backV1 + 0.055;
+      const arcV1 = v1 - 0.03;
+      if (arcV1 - arcV0 >= 0.1) {
+        const posts = Math.max(3, Math.min(7, Math.round((arcV1 - arcV0) * 9)));
+        for (const side of [-1, 1]) {
+          const innerU = side < 0 ? u0 + wingW + arcDepth : u1 - wingW - arcDepth;
+          const roofU0 = side < 0 ? u0 + wingW + 0.003 : u1 - wingW - arcDepth - 0.006;
+          const roofU1 = side < 0 ? u0 + wingW + arcDepth + 0.006 : u1 - wingW - 0.003;
+          f.rbox(s, roofU0, arcV0, roofU1, arcV1, arcY, 0.014, roofCol);
+          for (let i = 0; i < posts; i++) {
+            const pv = arcV0 + 0.016 + ((arcV1 - arcV0 - 0.032) * i) / Math.max(1, posts - 1);
+            f.cyl(s, innerU, 0.012, pv, 0.008, arcY - 0.012, trim, 6);
+          }
+        }
+      }
+    }
+    // Climbing ivy trellises & limestone corner quoins on collegiate brick wings
+    f.box(s, u0 - 0.004, 0.014, (backV1 + v1) * 0.5, 0.006, FLOOR_H * 1.4, (v1 - backV1) * 0.36, ivyCol);
+    f.box(s, u1 + 0.004, 0.014, (backV1 + v1) * 0.45, 0.006, FLOOR_H * 1.25, (v1 - backV1) * 0.32, ivyCol);
+    for (let qi = 0; qi < 4; qi++) {
+      const qy = 0.02 + qi * 0.048;
+      f.box(s, u0 - 0.003, qy, v1 + 0.003, 0.016, 0.024, 0.016, trim);
+      f.box(s, u1 + 0.003, qy, v1 + 0.003, 0.016, 0.024, 0.016, trim);
+    }
+  });
+
+  // Paved central quadrangle courtyard + fountain / founder's bronze monument + benches
   if (qU1 - qU0 > 0.12 && qV1 - qV0 > 0.12) {
     const quadY = groundPlaza(f, qU0, qV0, qU1, qV1, 0.008, {
       col: wc(P.paving),
@@ -787,16 +836,43 @@ function buildUniversity(lot: Lot): void {
       fountain: !boarded && qU1 - qU0 >= 0.28,
       lit: lit > 0,
     });
+    // Founder's collegiate bronze statue on a stone plinth in the quad
+    if (qU1 - qU0 >= 0.28) {
+      const midU = (qU0 + qU1) * 0.5;
+      const midV = (qV0 + qV1) * 0.5;
+      f.box(s, midU, quadY + 0.042, midV, 0.048, 0.045, 0.048, trim);
+      f.cyl(f.b.m, midU, quadY + 0.087, midV, 0.016, 0.068, wc(P.copperDark), 6, 0.009);
+    }
     if (!boarded) {
-      bench(f, (qU0 + qU1) / 2, qV0 + 0.05, true, quadY);
-      lampPost(f, qU0 + 0.04, qV1 - 0.04, quadY, 0.08, lit > 0);
-      lampPost(f, qU1 - 0.04, qV1 - 0.04, quadY, 0.08, lit > 0);
+      bench(f, (qU0 + qU1) / 2, qV0 + 0.06, true, quadY);
+      lampPost(f, qU0 + 0.045, qV1 - 0.04, quadY, 0.085, lit > 0);
+      lampPost(f, qU1 - 0.045, qV1 - 0.04, quadY, 0.085, lit > 0);
+    }
+  }
+
+  // Multi-hall quadrangle composition on large 3x3 / 4x4 university campuses: ceremonial gatehouse pavilions
+  if (Math.min(hu, hv) >= 1.25) {
+    const gateW = Math.min(0.42, (qU1 - qU0) * 0.28);
+    const gateV0 = v1 + 0.045;
+    const gateV1 = hv - 0.06;
+    if (gateV1 - gateV0 >= 0.14 && gateW >= 0.16) {
+      for (const side of [-1, 1]) {
+        const gu0 = side < 0 ? u0 + 0.02 : u1 - 0.02 - gateW;
+        const gu1 = side < 0 ? u0 + 0.02 + gateW : u1 - 0.02;
+        const gTop = windowedBlock(f, gu0, gateV0, gu1, gateV1, 0.008, 1, {
+          wall: shade(wall, 0.95), trim, roof: roofCol, bayW: 0.14, lit, boarded, parapet: false,
+        }, seed + (side < 0 ? 41 : 53));
+        pitchedRoof(f, gu0, gateV0, gu1, gateV1, gTop, 0.065, roofCol, { kind: 'hip', overhang: 0.012, trim });
+      }
+      // Ceremonial brick & limestone campus entrance pillars
+      f.box(s, -0.14, 0.008, hv - 0.04, 0.042, 0.11, 0.042, trim);
+      f.box(s, 0.14, 0.008, hv - 0.04, 0.042, 0.11, 0.042, trim);
     }
   }
 
   if (!boarded) {
-    f.tree(-hu + 0.12, hv - 0.08, 0.4, r(2));
-    f.tree(hu - 0.12, hv - 0.08, 0.4, r(3));
+    f.tree(-hu + 0.12, hv - 0.08, 0.42, r(2));
+    f.tree(hu - 0.12, hv - 0.08, 0.42, r(3));
   }
 }
 
@@ -2916,17 +2992,32 @@ function universityGothic(lot: Lot): void {
   archFace(f, s, 0, tv1, 0, 1, 0, 0.03, topY - 0.12, topY + 0.07, trim, 0, 0.0035);
   archFace(f, on ? f.b.e : s, 0, tv1, 0, 1, 0, 0.021, topY - 0.11, topY + 0.06, on ? WARM_GLOW : GLASS_DAY, on ? 0.7 : 0, 0.006);
   clockFace(f, 0, tv1 + 0.002, 0, 1, topY + 0.15, 0.032, on);
+  clockFace(f, 0, tv0 - 0.002, 0, -1, topY + 0.15, 0.032, on);
+  clockFace(f, tw + 0.002, tcv, 1, 0, topY + 0.15, 0.032, on);
+  clockFace(f, -tw - 0.002, tcv, -1, 0, topY + 0.15, 0.032, on);
   f.rbox(s, -tw - 0.008, tv0 - 0.008, tw + 0.008, tv1 + 0.008, towerTop, 0.02, trim);
   for (const a of [-tw, tw]) for (const b of [tv0, tv1]) pinnacle(f, a, towerTop + 0.02, b, 0.016, 0.1, trim);
   f.hip(s, 0, towerTop + 0.02, tcv, tw * 2 - 0.03, tv1 - tv0 - 0.03, 0.15, roofCol);
   f.cyl(f.b.m, 0, towerTop + 0.17, tcv, 0.004, 0.05, P.gold, 4);
 
-  // Grass quad with a stone path to the gate
+  // Gothic ivy trellises & sandstone buttresses on flanking collegiate wings
+  const gothicIvy = wc(rgb('#2a5a2d'));
+  detail(f, () => {
+    f.box(s, u0 - 0.004, 0.014, (backV1 + v1) * 0.5, 0.006, FLOOR_H * 1.4, (v1 - backV1) * 0.36, gothicIvy);
+    f.box(s, u1 + 0.004, 0.014, (backV1 + v1) * 0.48, 0.006, FLOOR_H * 1.3, (v1 - backV1) * 0.34, gothicIvy);
+  });
+
+  // Grass quad with stone cross-paths and a central bronze founder's monument
   const qU0 = u0 + wingW + 0.004, qU1 = u1 - wingW - 0.004;
   const qV0 = tv1 + 0.004, qV1 = v1 + 0.03;
   if (qU1 - qU0 > 0.12 && qV1 - qV0 > 0.08) {
     const quadY = groundPlaza(f, qU0, qV0, qU1, qV1, 0.008, { col: wc(P.lawn), curb: trim, h: 0.006 });
     pad(f, -0.03, qV0 + 0.002, 0.03, qV1 - 0.002, wc(P.paving), quadY, 0.003);
+    if (qU1 - qU0 >= 0.24) {
+      const midV = (qV0 + qV1) * 0.5;
+      f.box(s, 0, quadY + 0.006, midV, 0.044, 0.044, 0.044, trim);
+      f.cyl(f.b.m, 0, quadY + 0.05, midV, 0.014, 0.06, wc(P.copperDark), 6, 0.008);
+    }
     if (!boarded) {
       f.tree(qU0 + 0.05, (qV0 + qV1) / 2, 0.34, r(5), false, quadY);
       f.tree(qU1 - 0.05, (qV0 + qV1) / 2, 0.34, r(6), false, quadY);
@@ -3216,6 +3307,259 @@ function buildLibrary(lot: Lot): void {
   }
 }
 
+/** Student Dormitory & Commons (`campus_dorm`): warm collegiate brick halls with gabled dormers & ivy courtyard. */
+function buildCampusDorm(lot: Lot): void {
+  const { f, hu, hv, level, r, lit, abandoned, damaged } = lot;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 73 + lot.ty * 29 + 5;
+  const lv = Math.max(1, Math.min(4, Math.round(level || 1)));
+  const big = Math.min(hu, hv) >= 0.72;
+
+  const plazaY = 0.012;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving), 0.006, 0.006);
+  const u0 = -hu + MARGIN + 0.015;
+  const u1 = hu - MARGIN - 0.015;
+  const v0 = -hv + MARGIN + 0.015;
+  const v1 = hv - MARGIN - 0.055;
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const wall = wc(P.bricks[0]);
+  const trim = wc(P.limestone[2]);
+  const roofCol = wc(P.slateDark);
+  const floors = Math.min(4, 2 + Math.floor(lv / 2));
+
+  if (big) {
+    const backV1 = v0 + dv * 0.45;
+    const wingW = du * 0.28;
+    const topY = windowedBlock(f, u0, v0, u1, backV1, plazaY, floors, {
+      wall, trim, roof: roofCol, bayW: 0.13, piers: true, lit, boarded, parapet: false,
+    }, seed);
+    const wTopL = windowedBlock(f, u0 + 0.004, backV1 + 0.002, u0 + wingW, v1, plazaY, Math.max(2, floors - 1), {
+      wall: shade(wall, 0.96), trim, roof: roofCol, bayW: 0.13, lit, boarded, parapet: false, blind: [2],
+    }, seed + 7);
+    const wTopR = windowedBlock(f, u1 - wingW, backV1 + 0.002, u1 - 0.004, v1, plazaY, Math.max(2, floors - 1), {
+      wall: shade(wall, 0.96), trim, roof: roofCol, bayW: 0.13, lit, boarded, parapet: false, blind: [2],
+    }, seed + 19);
+    pitchedRoof(f, u0, v0, u1, backV1, topY, 0.11, roofCol, { kind: 'gable', overhang: 0.014, dormers: 3, lit: boarded ? 0 : lit, seed, trim, gableWall: wall });
+    pitchedRoof(f, u0 + 0.004, backV1 + 0.002, u0 + wingW, v1, wTopL, 0.075, roofCol, { kind: 'gable', ridgeU: false, overhang: 0.01, trim, gableWall: shade(wall, 0.96) });
+    pitchedRoof(f, u1 - wingW, backV1 + 0.002, u1 - 0.004, v1, wTopR, 0.075, roofCol, { kind: 'gable', ridgeU: false, overhang: 0.01, trim, gableWall: shade(wall, 0.96) });
+    // Landscaped student courtyard green
+    const qU0 = u0 + wingW + 0.025, qU1 = u1 - wingW - 0.025;
+    const qV0 = backV1 + 0.03, qV1 = v1 - 0.01;
+    if (qU1 - qU0 > 0.12 && qV1 - qV0 > 0.12) {
+      lawn(f, qU0, qV0, qU1, qV1, wc(P.lawn), plazaY + 0.004);
+      if (!boarded) {
+        bench(f, 0, (qV0 + qV1) * 0.5, true, plazaY + 0.008);
+        f.tree(qU0 + 0.06, qV1 - 0.06, 0.36, r(4), false, plazaY + 0.006);
+      }
+    }
+  } else {
+    const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, floors, {
+      wall, trim, roof: roofCol, bayW: 0.13, piers: true, lit, boarded, parapet: false,
+    }, seed);
+    pitchedRoof(f, u0, v0, u1, v1, topY, 0.095, roofCol, { kind: 'gable', overhang: 0.014, dormers: 2, lit: boarded ? 0 : lit, seed, trim, gableWall: wall });
+  }
+  if (!big) {
+    emitFrontEntry(f, 0, v1, plazaY, 0.055, 0.085, trim, wc(P.door), lit > 0 && !boarded);
+  }
+  if (!boarded) {
+    lampPost(f, -Math.min(hu - 0.05, 0.18), hv - 0.04, plazaY, 0.085, lit > 0);
+    lampPost(f, Math.min(hu - 0.05, 0.18), hv - 0.04, plazaY, 0.085, lit > 0);
+  }
+}
+
+/** Science & Engineering Research Hall (`science_hall`): limestone & glass laboratory with rooftop observatory dome. */
+function buildScienceHall(lot: Lot): void {
+  const { f, hu, hv, level, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 89 + lot.ty * 37 + 11;
+  const lv = Math.max(1, Math.min(4, Math.round(level || 1)));
+  const big = Math.min(hu, hv) >= 0.72;
+
+  const plazaY = 0.014;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.limestone[1]), 0.008, 0.006);
+  const u0 = -hu + MARGIN + 0.015;
+  const u1 = hu - MARGIN - 0.015;
+  const v0 = -hv + MARGIN + 0.015;
+  const v1 = hv - MARGIN - 0.065;
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const wall = wc(LIME_HI);
+  const trim = wc(P.limestone[2]);
+  const floors = Math.min(4, (big ? 3 : 2) + Math.floor(lv / 3));
+
+  const topY = windowedBlock(f, u0, v0, u1, v1 - 0.02, plazaY, floors, {
+    wall, trim, roof: wc(P.flatRoof[0]), win: GLASS_DAY, bayW: 0.12, piers: true, lit, boarded, entrance: false,
+  }, seed);
+
+  // Cantilevered glass STEM atrium along the street front
+  const aw = Math.min(du * 0.36, 0.34);
+  const aH = Math.max(FLOOR_H * 1.1, topY - plazaY - 0.015);
+  const av0 = v1 - 0.018;
+  const av1 = Math.min(hv - 0.045, v1 + 0.052);
+  f.rbox(f.b.g, -aw, av0, aw, av1, plazaY, aH, GLASS_VAULT, on ? { e: 0.45 } : {});
+  f.rbox(s, -aw - 0.012, av0 - 0.002, aw + 0.012, av1 + 0.01, plazaY + aH, 0.015, trim);
+
+  // Signature rooftop Astronomical Observatory Dome on a circular stone drum
+  const obsU = big ? du * 0.18 : 0;
+  const obsV = (v0 + v1) * 0.48;
+  const obsR = Math.min(0.18, du * 0.24, dv * 0.26);
+  f.cyl(s, obsU, topY + 0.004, obsV, obsR * 1.08, 0.045, trim, 12);
+  domeOnDrum(f, obsU, obsV, topY + 0.049, obsR * 0.96, 0.036, wc(P.modern[0]), wc(P.modern[1]), false, 0);
+  // Dark observatory telescope shutter slit across the dome top
+  detail(f, () => {
+    f.box(m, obsU, topY + 0.085, obsV + obsR * 0.22, obsR * 0.22, obsR * 0.72, obsR * 0.56, wc(P.steelDark));
+    // Rooftop solar/lab skylight monitor beside the observatory on wider lots
+    if (big) {
+      f.rbox(s, -du * 0.32, obsV - 0.1, -du * 0.04, obsV + 0.1, topY + 0.004, 0.025, trim);
+      f.rbox(f.b.g, -du * 0.3, obsV - 0.08, -du * 0.06, obsV + 0.08, topY + 0.029, 0.018, GLASS_VAULT, on ? { e: 0.38 } : {});
+    }
+  });
+
+  if (!boarded) {
+    lampPost(f, -Math.min(hu - 0.06, aw + 0.06), hv - 0.045, plazaY, 0.095, lit > 0);
+    lampPost(f, Math.min(hu - 0.06, aw + 0.06), hv - 0.045, plazaY, 0.095, lit > 0);
+    if (big) {
+      f.tree(-hu + 0.09, hv - 0.09, 0.44, r(3));
+      f.tree(hu - 0.09, hv - 0.09, 0.44, r(8));
+    }
+  }
+}
+
+/** Collegiate Quad & Commons (`campus_quad`): manicured academic green, brick walkways, founder statue & pergolas. */
+function buildCampusQuad(lot: Lot): void {
+  const { f, hu, hv, r, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const trim = wc(P.limestone[2]);
+  const brickWalk = wc(rgb('#a45a44'));
+
+  // Low limestone curb framing the college green
+  groundPlaza(f, -hu + 0.018, -hv + 0.018, hu - 0.018, hv - 0.018, 0.002, {
+    col: wc(P.lawn),
+    curb: trim,
+    h: 0.004,
+  });
+  // Wide brick campus walkways crossing the green (y = 0.006..0.012)
+  const pw = Math.min(0.11, Math.min(hu, hv) * 0.24);
+  pad(f, -pw, -hv + 0.028, pw, hv - 0.028, brickWalk, 0.004, 0.006);
+  pad(f, -hu + 0.028, -pw, hu - 0.028, pw, brickWalk, 0.004, 0.006);
+  // Central octagonal limestone plaza + fountain & bronze founder monument
+  const cr = Math.min(0.24, Math.min(hu, hv) * 0.42);
+  f.cyl(s, 0, 0.004, 0, cr, 0.011, trim, 8);
+  fountain(f, 0, 0, cr * 0.65, 0.015, lit > 0 && !boarded);
+  f.box(s, 0, 0.062, 0, 0.05, 0.048, 0.05, trim);
+  f.cyl(m, 0, 0.11, 0, 0.016, 0.072, wc(P.copperDark), 6, 0.009);
+
+  // Corner academic shade trees, study benches, and globe lampposts
+  const tu = hu - Math.min(0.16, hu * 0.34);
+  const tv = hv - Math.min(0.16, hv * 0.34);
+  if (!boarded) {
+    f.tree(-tu, -tv, 0.48, r(1));
+    f.tree(tu, -tv, 0.48, r(2));
+    f.tree(-tu, tv, 0.48, r(3));
+    f.tree(tu, tv, 0.48, r(4));
+    bench(f, 0, Math.min(hv - 0.09, cr + 0.08), true, 0.01);
+    bench(f, 0, -Math.min(hv - 0.09, cr + 0.08), true, 0.01);
+    const lr = Math.min(hu - 0.08, cr + 0.05);
+    const lvPos = Math.min(hv - 0.08, cr + 0.05);
+    lampPost(f, -lr, lvPos, 0.01, 0.095, lit > 0);
+    lampPost(f, lr, -lvPos, 0.01, 0.095, lit > 0);
+  }
+}
+
+/** Varsity Athletic Field (`campus_field`): striped turf pitch, yard lines, goalposts, bleachers & night floodlights. */
+function buildCampusField(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const s = f.b.s, m = f.b.m;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const turfA = wc(rgb('#3c8a42'));
+  const turfB = wc(rgb('#317638'));
+  const lineCol = wc(rgb('#f4f2ea'));
+  const endzoneCol = wc(rgb('#26558a'));
+  const goldPost = wc(rgb('#e6b938'));
+
+  // Bleacher strip along the back (-hv) sideline
+  const blDepth = Math.min(0.16, hv * 0.28);
+  const fieldU0 = -hu + 0.05;
+  const fieldU1 = hu - 0.05;
+  const fieldV0 = -hv + blDepth + 0.05;
+  const fieldV1 = hv - 0.05;
+  const fW = fieldU1 - fieldU0;
+  const fD = fieldV1 - fieldV0;
+  const fMidV = (fieldV0 + fieldV1) * 0.5;
+
+  // Main turf base pad (y = 0.004..0.008)
+  pad(f, fieldU0, fieldV0, fieldU1, fieldV1, turfA, 0.004, 0.004);
+  // Alternating mowed stripes & colored endzones (y = 0.0095)
+  const stripes = 6;
+  const sw = fW / stripes;
+  for (let i = 0; i < stripes; i++) {
+    const su0 = fieldU0 + i * sw;
+    const su1 = su0 + sw;
+    if (i === 0 || i === stripes - 1) {
+      f.flat(s, su0 + 0.003, fieldV0 + 0.003, su1 - 0.003, fieldV1 - 0.003, 0.0095, endzoneCol);
+    } else if (i % 2 === 1) {
+      f.flat(s, su0 + 0.002, fieldV0 + 0.003, su1 - 0.002, fieldV1 - 0.003, 0.0095, turfB);
+    }
+  }
+  // Crisp white sidelines & yard lines (y = 0.0112)
+  f.flat(s, fieldU0, fieldV0, fieldU1, fieldV0 + 0.008, 0.0112, lineCol);
+  f.flat(s, fieldU0, fieldV1 - 0.008, fieldU1, fieldV1, 0.0112, lineCol);
+  for (let i = 1; i < stripes; i++) {
+    const lu = fieldU0 + i * sw;
+    f.flat(s, lu - 0.004, fieldV0 + 0.009, lu + 0.004, fieldV1 - 0.009, 0.0112, lineCol);
+  }
+
+  // Gold varsity goalposts at both endzones
+  for (const side of [-1, 1]) {
+    const gu = side < 0 ? fieldU0 + 0.025 : fieldU1 - 0.025;
+    f.cyl(m, gu, 0.008, fMidV, 0.005, 0.055, goldPost, 5);
+    f.box(m, gu, 0.06, fMidV, 0.006, 0.006, Math.min(0.12, fD * 0.34), goldPost);
+    const arm = Math.min(0.058, fD * 0.16);
+    f.cyl(m, gu, 0.064, fMidV - arm, 0.004, 0.06, goldPost, 5);
+    f.cyl(m, gu, 0.064, fMidV + arm, 0.004, 0.06, goldPost, 5);
+  }
+
+  // Stepped concrete & timber bleacher stands along the back sideline
+  const blSpan = fW * 0.78;
+  const blV0 = -hv + 0.03;
+  const steps = 3;
+  for (let k = 0; k < steps; k++) {
+    const sh = 0.024 * (steps - k);
+    const sv = blV0 + (blDepth * (k + 0.5)) / steps;
+    f.box(s, 0, 0.004, sv, blSpan, sh, blDepth / steps - 0.006, k === 0 ? wc(P.concrete[1]) : wc(P.concrete[0]));
+  }
+  // Scoreboard at one end + corner floodlight masts (lit ONLY when lit > 0 && !boarded)
+  const sbU = fieldU1 - 0.04;
+  const sbV = -hv + blDepth * 0.5 + 0.02;
+  f.box(m, sbU, 0.004, sbV, 0.016, 0.11, 0.016, wc(P.steelDark));
+  f.box(s, sbU, 0.114, sbV, 0.11, 0.055, 0.018, wc(P.steelDark));
+  if (on) {
+    f.box(f.b.e, sbU, 0.124, sbV + 0.012, 0.088, 0.034, 0.005, WARM_GLOW);
+  }
+  const mastH = 0.24;
+  for (const [mu, mv] of [
+    [fieldU0, fieldV0],
+    [fieldU1, fieldV0],
+    [fieldU0, fieldV1],
+    [fieldU1, fieldV1],
+  ]) {
+    f.cyl(m, mu, 0.004, mv, 0.007, mastH, wc(P.steelDark), 5);
+    f.box(s, mu, mastH, mv, 0.032, 0.018, 0.014, wc(P.steelDark));
+    if (on) {
+      f.box(f.b.e, mu, mastH - 0.002, mv + (mv < fMidV ? 0.01 : -0.01), 0.028, 0.012, 0.005, WARM_LAMP);
+    }
+  }
+}
+
 export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   town_hall: buildTownHall,
   mayors_manor: buildMayorsManor,
@@ -3224,6 +3568,10 @@ export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   university: buildUniversity,
   academy: buildAcademy,
   library: buildLibrary,
+  campus_dorm: buildCampusDorm,
+  science_hall: buildScienceHall,
+  campus_quad: buildCampusQuad,
+  campus_field: buildCampusField,
   fire_station: buildFireStation,
   police_station: buildPoliceStation,
   transit_portal: buildTransitPortal,

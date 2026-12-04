@@ -1123,6 +1123,12 @@ export function evaluateCivTourism(
       case 'wonder':
         landmarkAppeal += 24;
         break;
+      case 'campus_field':
+        landmarkAppeal += 6;
+        break;
+      case 'campus_quad':
+        parkAppeal = Math.min(20, parkAppeal + 4);
+        break;
       case 'park':
         if (t.parkStyle === 'beach_boardwalk') {
           const coastal =
@@ -1243,7 +1249,7 @@ export function evaluateCivTourism(
   );
   const culturalAppealScore = Math.max(
     0,
-    Math.round((landmarkAppeal + parkAppeal + curationAppeal) * heritageBoostMult)
+    Math.round((landmarkAppeal + parkAppeal + curationAppeal + (civ.campusSynergy?.tourismBonus ?? 0)) * heritageBoostMult)
   );
   const appealMult = 0.6 + Math.min(2.4, culturalAppealScore / 45);
 

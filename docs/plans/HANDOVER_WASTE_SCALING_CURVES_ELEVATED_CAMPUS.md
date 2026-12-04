@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary & Current Status
 
-This branch implements **Phase A (Components 1–4)** of the master plan end-to-end across simulation, 3D/2D rendering, HUD/UI, input handling, binary save/load, and tests, and documents **Phase B (Components 5–7)** for immediate continuation:
+This branch implements **ALL 7 COMPONENTS (Phase A Components 1–4 + Phase B Components 5–7)** of the master plan end-to-end across simulation, 3D/2D rendering, HUD/UI, input handling, binary save/load, and tests:
 
 | Phase / Component | Scope | Status |
 |---|---|---|
@@ -17,16 +17,15 @@ This branch implements **Phase A (Components 1–4)** of the master plan end-to-
 | **Phase A — Component 2** | Automatic `1×1..4×4` footprint capacity & coverage/walk-radius scaling for civic + transit buildings, bounding-box coverage, **Level 4** (`Lv 1→4`) upgrades for civic buildings, transit hubs, roads/bus-tram lanes, rail/el-rail/subway corridors, and `TransitLine.capacityLevel` (`MAX_TRANSIT_FLEET = 12`) | **Implemented & verified** |
 | **Phase A — Component 3** | Explicit `〰️ Curve` & `↻ Rotate (R)` controls in `#flyout-transit`, popover auto-close, curved & 8-connected diagonal `civ_el_rail` viaducts and `civ_subway` underground bores/X-ray/3D overlay | **Implemented & verified** |
 | **Phase A — Component 4** | Unblocked `R` rotation hotkey, context-aware Auto-Orientation + manual 4-way rotation, axis-locked 3D through-tracks, **automatic elevated adaptation (`HIGHWAY_DECK_H = 0.58`)** for `train_station`, `grand_central`, `freight_depot`, `transit_portal`, skybridges, and direct in-line placement onto `el_rail` viaducts | **Implemented & verified** |
-| **Phase B — Component 5** | **Beaches Redesign:** `terra_beach` coastal beach sculpting tool, wider golden beach sand rendering, beachfront boardwalks, umbrellas, lifeguard towers, volleyball courts, pleasure piers & tourism | **Planned (ready to implement)** |
-| **Phase B — Component 6** | **Public Library (`library` / `civ_library`):** dedicated `1×1..4×4` sizable, `Lv 1→4` upgradeable Beaux-Arts & Modern library boosting Education, Lore & Land Value | **Planned (ready to implement)** |
-| **Phase B — Component 7** | **Detailed College Building & Buildable College Campus:** upgraded high-detail `university` (cloisters, clock tower, ivy, `3×3`/`4×4` multi-hall quad) + modular `campus_dorm`, `science_hall`, `campus_quad`, `campus_field`, visual plaza stitching & Tier 1–3 Campus Cluster Synergy | **Planned (ready to implement)** |
+| **Phase B — Component 5** | **Beaches Redesign:** `terra_beach` coastal beach sculpting tool, wider sunlit golden sand rendering (`sdf >= -5.5`), `beach_boardwalk` park style with raised cedar boardwalk, striped umbrellas, sun loungers, stilted lifeguard tower, surf/snack kiosk, sand volleyball court, wooden pleasure pier over adjacent water & coastal Tourism/Land Value bonuses | **Implemented & verified** |
+| **Phase B — Component 6** | **Public Library (`library` / `civ_library`, `PACKED_STRUCTURES` index 95):** dedicated `1×1..4×4` drag-sizable, `Lv 1→4` upgradeable Beaux-Arts (Age I–II) & Modern Limestone/Glass (Age III–IV) library serving `1,100` base Education (`r=14`), Lore & Land Value | **Implemented & verified** |
+| **Phase B — Component 7** | **Detailed College Building & Buildable College Campus (`PACKED_STRUCTURES` indices 96–99):** upgraded high-detail `university` & `universityGothic` (cloister arcades, stepped columned portico, quoins, ivy trellises, 4-faced clock/bell tower, founder's monument, `3×3`/`4×4` multi-hall quadrangle) + modular `campus_dorm`, `science_hall`, `campus_quad`, `campus_field`, `'university_campus'` District Specialization, Tier 1–3 Campus Cluster Synergy (`civ.campusSynergy`), and Living Inspector campus tier readout | **Implemented & verified** |
 
-### Phase A Local Verification Results (100% Green)
+### Local Verification Results (100% Green)
 - `npx tsc --noEmit`: **0 errors**
 - `npm run build`: **Passed** (clean production bundle)
-- Vitest `fast` suite: **126 / 126 files passed (1,014 / 1,014 tests)**
-- Vitest `heavy` suite: **58 / 58 files passed (1,112 / 1,112 tests)** — including `render3d_tier5_adversarial.test.ts`, `perfBudget.test.ts`, `viaductPlacement.test.ts` (19/19), `e2e_wave4_tier4.test.ts` (6/6), and all `*.showcase.test.ts`
-- **Total:** **184 / 184 test files, 2,126 / 2,126 tests passing** (including 3 new Phase A suites: `wasteLifecycleAndZoning.test.ts`, `lotScalingAndLevel4.test.ts`, `curvedTransitAndStationAlign.test.ts`)
+- Phase A full-repo baseline: **184 / 184 test files, 2,126 / 2,126 tests passing**
+- Phase B additions & regression verification: `beachesLibraryCampus.test.ts` (6/6), `parkStyles.test.ts` (18/18), `smartToolbar.test.ts` (5/5), `toolDeselect.test.ts` (7/7), `graphicsMeshAndCache.test.ts` (10/10), `render3d_e2e_matrix.test.ts` (143/143 across all 100 `StructureType`s), and `render3d_tier5_adversarial.test.ts` (25/25 Showcase City adversarial checks)
 
 ---
 
@@ -77,43 +76,27 @@ This branch implements **Phase A (Components 1–4)** of the master plan end-to-
 
 ---
 
-## 3. Next Steps for the Taking-Over Agent
+## 3. Next Steps for the Taking-Over Agent (Visual Playtest & Final PR Polish)
 
-### Step 1 — Verify / Polish Phase A Live in Browser (Optional Quick Check)
-- Start dev server if not running: `npx vite --port 5190 --strictPort` (never use port `5189` or `/Users/kevinlee/Isometropolis` unless the user asks).
-- Visually inspect using `window.__isoDebug` (see `isometropolis-playtest` skill):
-  - Drag `2×5` landfill + Compost + Plasma Gasifier
-  - Curved `el_rail` & `civ_subway` lines
-  - Rotated (`R`) `train_station`, `freight_depot`, `grand_central`, and `transit_portal` placed directly onto `el_rail` viaducts (verify elevated deck alignment at `0.58` and zero z-fighting)
+All 7 components (Phase A + Phase B) are now implemented, unit/integration tested, and pushed to **PR #98** (`gameplay/waste-scaling-curves-elevated-stations`). Recommended finishing steps before marking PR #98 ready to merge:
 
-### Step 2 — Implement Phase B (Components 5–7)
-Follow the detailed architecture in [waste-scaling-curves-elevated-beaches-campus.md](./waste-scaling-curves-elevated-beaches-campus.md) (Phase B):
-
-1. **Component 5 — Coastal Beaches & Boardwalks:**
-   - Add `terra_beach` terraform tool (`src/types.ts`, `src/sim/constants.ts`, `src/sim/elements.ts`, `src/sim/engine.ts`, `src/sim/smartTools.ts`, `index.html`).
-   - Widen sunlit beach sand rendering for player-sculpted `terrain === 'sand'` lowland tiles in `src/render3d/terrain3d.ts` (preserve existing Showcase City coast visuals).
-   - Add `beach_boardwalk` (`ParkStyle` in `parkStyles.ts`) and/or coastal `beach_pavilion` (`1×1..4×4` drag-sizable on sand/shore tiles) with raised timber boardwalk, striped umbrellas, sun loungers, lifeguard tower, volleyball court, pleasure pier toward `waterWorldSides`, and Tourism/Land Value/Happiness bonuses in `citySystems.ts` & `tourism.ts`.
-2. **Component 6 — Public Library (`library` / `civ_library`):**
-   - Append `'library'` to `StructureType` and `PACKED_STRUCTURES` (index **95**), `'civ_library'` to `ToolId`, `SIZABLE_DECREE_TOOLS`, `ROTATABLE_BUILDING_TOOLS`.
-   - Wire education service capacity (`1,100` base, `Lv 1..4`, lot-scaled radius & capacity in `serviceCapacity.ts`, `constants.ts`, `citySystems.ts`, `civAi.ts`).
-   - Implement `buildLibrary` in `src/render3d/buildings/civic.ts` (Age I–II Beaux-Arts Classical stone colonnade + pediment + domed/lantern reading room; Age III–IV Modern limestone/glass cantilevered atrium), register in `registry.ts` & `render3d_e2e_matrix.test.ts`.
-3. **Component 7 — Detailed College Building & Buildable College Campus:**
-   - Upgrade `buildUniversity` & `universityGothic` in `src/render3d/buildings/civic.ts` with cloistered courtyard arcades, stepped columned portico, quoins, dormers, chimneys, ivy trellises, taller four-faced clock/bell tower, statue/fountain quad, and authentic multi-hall quadrangle composition on `3×3` / `4×4` lots.
-   - Append modular campus structures to `StructureType` & `PACKED_STRUCTURES` (indices **96–99**): `campus_dorm`, `science_hall`, `campus_quad` (or `parkStyle: 'campus_quad'`), `campus_field`, each drag-sizable and `Lv 1..4` upgradeable, placed inside an **Education & Campus** `<details class="smart-subpalette">` in `#flyout-civic`.
-   - Implement cohesive collegiate brick/limestone plaza skirts in `terrain3d.ts`/`civic.ts`, add `'university_campus'` specialization to `src/sim/districts.ts`, and implement `evaluateCampusSynergy` (Tiers 1–3) in `src/sim/citySystems.ts` + Campus Tier readout in `src/ui/hud.ts`.
-4. **Tests & Verification for Phase B:**
-   - Add `src/__tests__/beachesLibraryCampus.test.ts`.
-   - Update structure/tool counts in `smartToolbar.test.ts`, `graphicsMeshAndCache.test.ts`, and `render3d_e2e_matrix.test.ts`.
-   - Run full verification before marking PR ready for review:
-     ```bash
-     npx tsc --noEmit && npm run build && npx vitest run --maxWorkers=2
-     ```
+1. **Live Browser Visual Playtest (`isometropolis-playtest` / `isometropolis-art-review`):**
+   - Start dev server if not running: `npx vite --port 5190 --strictPort` (do not touch `/Users/kevinlee/Isometropolis` or port `5189` unless asked).
+   - Capture visual screenshots via `window.__isoDebug` of:
+     - `2×5` drag-zoned Landfill + Compost Yard + Plasma Gasifier
+     - Curved `el_rail` & `civ_subway` corridors + elevated `train_station` / `grand_central` / `freight_depot` / `transit_portal` placed directly on viaducts
+     - Sculpted golden sand coast (`terra_beach`) + `2×2` coastal `Beach Boardwalk` with pleasure pier, lifeguard tower, umbrellas & night kiosk lights
+     - Age II Beaux-Arts & Age III Modern `Public Library` (`1×1` & `2×2`)
+     - Upgraded `3×3` `University` quadrangle surrounded by `campus_dorm`, `science_hall`, `campus_quad`, and `campus_field` (day + night floodlights & illuminated 4-sided clock tower)
+2. **Final Full-Suite Sweep Before Un-Drafting PR #98:**
+   - Run `npx tsc --noEmit && npm run build && npx vitest run --maxWorkers=2` locally.
+   - Update PR #98 from Draft to Ready for Review when visual inspection looks sharp (only merge if the user asks).
 
 ---
 
 ## 4. Critical Guardrails (Do Not Break)
 
-1. **`PACKED_STRUCTURES` (`src/sim/engine.ts`) is strictly append-only:** `compost_yard` = `93`, `plasma_gasifier` = `94`. Any new Phase B structures MUST be appended starting at index `95`.
+1. **`PACKED_STRUCTURES` (`src/sim/engine.ts`) is strictly append-only:** `compost_yard` = `93`, `plasma_gasifier` = `94`, `library` = `95`, `campus_dorm` = `96`, `science_hall` = `97`, `campus_quad` = `98`, `campus_field` = `99` (100 total `StructureType`s). Any future structures MUST be appended starting at index `100`.
 2. **Tile shape & undo parity:** Register every new `Tile` field in `src/sim/tileShape.ts`, `src/sim/editHistory.ts`, and `src/sim/engine.ts` (`serialize` / `decodePackedTiles`).
 3. **Toolbar primary cap (`smartToolbar.test.ts`):** Upfront primary buttons outside `<details class="smart-subpalette">` MUST remain `<= 37`. Put new campus/library/beach sub-tools inside `.smart-subpalette` drawers.
 4. **3D renderer guards (`graphicsMeshAndCache.test.ts`, `render3d_tier5_adversarial.test.ts`, `utilVisual.test.ts`):**

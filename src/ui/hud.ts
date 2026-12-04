@@ -9,6 +9,7 @@ import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } f
 import { getCachedCitySystems, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
 import {
   BRIDGE_KIND_DEFS,
+  CAMPUS_STRUCTURES,
   ERA_DEFS,
   LANDFILL_MAX_LOT_DIM,
   MAX_ERA,
@@ -2224,8 +2225,21 @@ export class HudView {
     const isBuilt = tile.structure !== 'none';
     const row = (k: string, v: string): string => `<span class="insp-k">${k}</span><span class="insp-v">${v}</span>`;
     const utilityRow = utilityInspectorInfo(tile, (x, y) => state.tiles[y]?.[x]);
+    const campusInfo =
+      CAMPUS_STRUCTURES.has(tile.structure) && ownerCiv?.campusSynergy
+        ? ownerCiv.campusSynergy
+        : null;
+    const campusInspectorRow = campusInfo
+      ? row(
+          '🎓 Campus',
+          esc(
+            `${campusInfo.tierLabel} (${campusInfo.campusBuildings} halls · ${campusInfo.distinctKinds} types · Lore ×${campusInfo.loreMult.toFixed(2)}${campusInfo.landValueBonus > 0 ? ` · +${campusInfo.landValueBonus} LV` : ''})`
+          )
+        )
+      : '';
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
+      campusInspectorRow,
       cohortInspectorRow,
       ruinsInspectorRow,
       nonRoadSurgeRow,

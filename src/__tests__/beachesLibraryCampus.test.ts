@@ -166,3 +166,113 @@ describe('Component 6: Public Library (library / civ_library)', () => {
     }
   });
 });
+
+describe('Component 7: Detailed College Building & Buildable College Campus', () => {
+  it('reaches Campus Cluster Synergy Tier III, supports university_campus district spec, and round-trips through binary save/load', () => {
+    const world = new WorldState('living_pantheon', 2026);
+    const civ = world.getChosenCiv();
+    civ.era = 3;
+    civ.wood = 2000;
+    civ.stone = 2000;
+    civ.gold = 5000;
+    resetPatch(world);
+    for (let y = OY - 2; y <= OY + 8; y++) {
+      for (let x = OX - 2; x <= OX + 10; x++) {
+        const t = world.tiles[y][x];
+        t.elevation = 1;
+        t.terrain = 'grass';
+        t.structure = 'none';
+        t.ownerCivId = civ.id;
+      }
+    }
+    const dist = world.createDistrict(civ.id, 'Ivory Commons');
+    expect(world.setDistrictSpecialization(dist.id, 'university_campus')).toBe(true);
+    for (let y = OY - 1; y <= OY + 6; y++) {
+      for (let x = OX - 1; x <= OX + 8; x++) {
+        world.tiles[y][x].districtId = dist.id;
+      }
+    }
+
+    // Place a full collegiate campus cluster: University + Library + Dorm + Science Hall + Quad + Field
+    expect(world.applyToolToTiles('civ_university', [{ x: OX, y: OY }]).appliedCount).toBe(1);
+    expect(world.applyToolToTiles('civ_library', [{ x: OX + 2, y: OY }]).appliedCount).toBe(1);
+    expect(world.applyToolToTiles('civ_campus_dorm', [{ x: OX + 4, y: OY }]).appliedCount).toBe(1);
+    expect(world.applyToolToTiles('civ_science_hall', [{ x: OX, y: OY + 2 }]).appliedCount).toBe(1);
+    expect(world.applyToolToTiles('civ_campus_quad', [{ x: OX + 2, y: OY + 2 }]).appliedCount).toBe(1);
+    expect(world.applyToolToTiles('civ_campus_field', [{ x: OX + 4, y: OY + 2 }]).appliedCount).toBe(1);
+
+    for (const [cx, cy] of [
+      [OX, OY],
+      [OX + 2, OY],
+      [OX + 4, OY],
+      [OX, OY + 2],
+      [OX + 2, OY + 2],
+      [OX + 4, OY + 2],
+    ]) {
+      world.tiles[cy][cx].buildProgress = 100;
+      world.tiles[cy][cx].powered = true;
+    }
+
+    // Upgrade Science Hall to Lv 4
+    for (let next = 2; next <= 4; next++) {
+      expect(world.upgradeServiceBuilding(OX, OY + 2).ok).toBe(true);
+      expect(world.tiles[OY + 2][OX].level).toBe(next);
+    }
+
+    evaluateCitySystems(world);
+    expect(civ.campusSynergy?.tier).toBe(3);
+    expect(civ.campusSynergy?.distinctKinds).toBeGreaterThanOrEqual(6);
+    expect(civ.campusSynergy?.loreMult).toBe(1.35);
+
+    // Binary save/load preserves all 4 new campus structures (PACKED_STRUCTURES indices 96..99)
+    const reloaded = WorldState.deserialize(world.serialize());
+    expect(reloaded.tiles[OY][OX + 4].structure).toBe('campus_dorm');
+    expect(reloaded.tiles[OY + 2][OX].structure).toBe('science_hall');
+    expect(reloaded.tiles[OY + 2][OX].level).toBe(4);
+    expect(reloaded.tiles[OY + 2][OX + 2].structure).toBe('campus_quad');
+    expect(reloaded.tiles[OY + 2][OX + 4].structure).toBe('campus_field');
+  });
+
+  it('renders detailed University (2x2 & 3x3) and all 4 modular campus buildings cleanly with zero overlaps and dark-lot compliance', () => {
+    const mesh = getTerrainMeshCache();
+    const cases: Array<['university' | 'campus_dorm' | 'science_hall' | 'campus_quad' | 'campus_field', number]> = [
+      ['university', 2],
+      ['university', 3],
+      ['campus_dorm', 1],
+      ['campus_dorm', 2],
+      ['science_hall', 1],
+      ['science_hall', 2],
+      ['campus_quad', 1],
+      ['campus_quad', 2],
+      ['campus_field', 1],
+      ['campus_field', 2],
+    ];
+    for (const [st, size] of cases) {
+      const world = new WorldState('living_pantheon', 2026);
+      resetPatch(world);
+      for (let dy = 0; dy < size; dy++) {
+        for (let dx = 0; dx < size; dx++) {
+          const t = world.tiles[OY + dy][OX + dx];
+          t.structure = st;
+          t.structureEra = 3;
+          t.buildProgress = 100;
+          t.powered = true;
+          t.level = 3;
+          t.multiTileOrigin = size > 1 ? { x: OX, y: OY } : null;
+          t.multiTileSize = size > 1 ? { w: size, h: size } : null;
+        }
+      }
+      const lit = build(world, mesh);
+      expect(findCoplanarOverlaps([lit.solid, lit.emissive, lit.glass, lit.metal]), `${st} ${size}x${size}`).toEqual([]);
+      expect(lit.solid.pos.length / 9, `${st} ${size}x${size} tris`).toBeGreaterThan(30);
+      for (const b of [lit.solid, lit.emissive, lit.glass, lit.metal]) {
+        expect(countDegenerate(b), `${st} ${size}x${size} degen`).toBe(0);
+      }
+      for (let dy = 0; dy < size; dy++) {
+        for (let dx = 0; dx < size; dx++) world.tiles[OY + dy][OX + dx].powered = false;
+      }
+      const dark = build(world, mesh);
+      expect(maxEmis(dark), `dark ${st} ${size}x${size}`).toBe(0);
+    }
+  });
+});

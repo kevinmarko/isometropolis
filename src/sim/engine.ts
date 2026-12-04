@@ -570,6 +570,10 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'compost_yard',
   'plasma_gasifier',
   'library',
+  'campus_dorm',
+  'science_hall',
+  'campus_quad',
+  'campus_field',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -3897,6 +3901,10 @@ export class WorldState implements WorldContext {
     }
     if (tool === 'civ_academy') return 'academy';
     if (tool === 'civ_library') return 'library';
+    if (tool === 'civ_campus_dorm') return 'campus_dorm';
+    if (tool === 'civ_science_hall') return 'science_hall';
+    if (tool === 'civ_campus_quad') return 'campus_quad';
+    if (tool === 'civ_campus_field') return 'campus_field';
     if (tool === 'civ_forge') return 'forge';
     if (tool === 'civ_culture') return 'amphitheater';
     if (tool === 'civ_arcane') return 'mage_tower';

@@ -194,8 +194,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'civic-education-campus',
-        summary: '🎓 Education & Campus (1)',
-        tools: ['civ_library'],
+        summary: '🎓 Education & Campus (5)',
+        tools: ['civ_library', 'civ_campus_dorm', 'civ_science_hall', 'civ_campus_quad', 'civ_campus_field'],
       },
       {
         id: 'civic-landmarks-wonders',
@@ -334,6 +334,10 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_wall: 'wall',
   civ_academy: 'academy',
   civ_library: 'library',
+  civ_campus_dorm: 'campus_dorm',
+  civ_science_hall: 'science_hall',
+  civ_campus_quad: 'campus_quad',
+  civ_campus_field: 'campus_field',
   civ_forge: 'forge',
   civ_culture: 'amphitheater',
   civ_arcane: 'mage_tower',
@@ -684,6 +688,10 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_school: 'education elementary lore students',
   civ_academy: 'scholar lore research knowledge',
   civ_library: 'public library books reading literacy lore education campus study',
+  civ_campus_dorm: 'college dormitory residence hall student housing campus university',
+  civ_science_hall: 'science research lab observatory engineering stem campus university',
+  civ_campus_quad: 'collegiate quad campus green courtyard statue lawn university park',
+  civ_campus_field: 'varsity athletic field stadium sports turf football campus university',
   civ_university: 'college campus research education high-tech',
   civ_wonder: 'ziggurat monument marvel prestige',
   civ_solar_colossus: 'wonder mega-wonder sun monument colossus',

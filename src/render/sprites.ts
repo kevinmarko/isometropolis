@@ -878,6 +878,10 @@ function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile): Stru
   }
   if (tool === 'civ_academy') return 'academy';
   if (tool === 'civ_library') return 'library';
+  if (tool === 'civ_campus_dorm') return 'campus_dorm';
+  if (tool === 'civ_science_hall') return 'science_hall';
+  if (tool === 'civ_campus_quad') return 'campus_quad';
+  if (tool === 'civ_campus_field') return 'campus_field';
   if (tool === 'civ_forge') return 'forge';
   if (tool === 'civ_culture') return 'amphitheater';
   if (tool === 'civ_arcane') return 'mage_tower';

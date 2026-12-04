@@ -66,6 +66,7 @@ export const SERVICE_BASE_CAPACITY: Partial<Record<StructureType, number>> = {
   fire_station: 1500,
   school: 900,
   library: 1100,
+  science_hall: 1400,
   academy: 1800,
   university: 3500,
   hospital: 1000,
@@ -788,6 +789,7 @@ export function serviceKindOf(st: StructureType): ServiceKind | null {
       return 'fire';
     case 'school':
     case 'library':
+    case 'science_hall':
     case 'academy':
     case 'university':
       return 'education';

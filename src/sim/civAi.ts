@@ -2122,6 +2122,12 @@ export interface CivStructureCounts {
   academies: number;
   libraries: number;
   libraryYieldDelta: number;
+  campusDorms: number;
+  scienceHalls: number;
+  scienceHallYieldDelta: number;
+  campusQuads: number;
+  campusFields: number;
+  campusDistrictLoreBonus: number;
   schools: number;
   universities: number;
   forges: number;
@@ -2231,6 +2237,12 @@ export function createEmptyCounts(): CivStructureCounts {
     academies: 0,
     libraries: 0,
     libraryYieldDelta: 0,
+    campusDorms: 0,
+    scienceHalls: 0,
+    scienceHallYieldDelta: 0,
+    campusQuads: 0,
+    campusFields: 0,
+    campusDistrictLoreBonus: 0,
     schools: 0,
     universities: 0,
     forges: 0,
@@ -2432,6 +2444,20 @@ function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: T
   else if (t.structure === 'library') {
     c.libraries++;
     c.libraryYieldDelta += (lotAreaRatio('library', mw, mh) - 1) * 0.65;
+    if (spec === 'university_campus') c.campusDistrictLoreBonus += 1.4;
+  } else if (t.structure === 'campus_dorm') {
+    c.campusDorms++;
+    if (spec === 'university_campus') c.campusDistrictLoreBonus += 0.8;
+  } else if (t.structure === 'science_hall') {
+    c.scienceHalls++;
+    c.scienceHallYieldDelta += (lotAreaRatio('science_hall', mw, mh) - 1) * 0.65;
+    if (spec === 'university_campus') c.campusDistrictLoreBonus += 2.2;
+  } else if (t.structure === 'campus_quad') {
+    c.campusQuads++;
+    if (spec === 'university_campus') c.campusDistrictLoreBonus += 0.7;
+  } else if (t.structure === 'campus_field') {
+    c.campusFields++;
+    if (spec === 'university_campus') c.campusDistrictLoreBonus += 0.6;
   }
   else if (t.structure === 'school') c.schools++;
   else if (t.structure === 'university') c.universities++;
@@ -2734,6 +2760,8 @@ function computeRawYields(
   const trainStationWt = stat.trainStations + stat.trainStationYieldDelta;
   const grandCentralWt = stat.grandCentrals + stat.grandCentralYieldDelta;
   const libraryWt = stat.libraries + stat.libraryYieldDelta;
+  const scienceHallWt = stat.scienceHalls + stat.scienceHallYieldDelta;
+  const campusLoreMult = civ.campusSynergy?.loreMult ?? 1.0;
 
   const food =
     1.5 +
@@ -2908,6 +2936,10 @@ function computeRawYields(
       stat.hospitals * 1.4 +
       postOfficeWt * 0.8 +
       libraryWt * 4.2 +
+      scienceHallWt * 6.5 +
+      stat.campusDorms * 1.5 +
+      stat.campusQuads * 1.2 +
+      stat.campusDistrictLoreBonus +
       stat.museums * 5.0 +
       stat.cathedrals * 3.0 +
       curationLoreBonus +
@@ -2918,7 +2950,8 @@ function computeRawYields(
       (stat.hasWorldTree ? 12 : 0) +
       (civ.wonderBuilt ? 5 : 0)) *
     deityMods.knowledgeMult *
-    factionMods.loreMult;
+    factionMods.loreMult *
+    campusLoreMult;
   const structureFaith =
     shrineWt * 0.9 +
     theaterWt * 0.6 +

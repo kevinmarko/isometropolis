@@ -65,7 +65,7 @@ const C = {
 const URBAN_GROUND = new Set<string>([
   'house', 'townhouse', 'villa', 'apartment', 'market', 'tavern', 'bank', 'emporium', 'office_tower',
   'town_hall', 'mayors_manor', 'grand_central', 'stock_exchange', 'hospital', 'school', 'university',
-  'academy', 'library', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
+  'academy', 'library', 'campus_dorm', 'science_hall', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
   'parking_garage', 'opera_house', 'stadium', 'pedestrian_street', 'roundabout', 'shrine', 'workshop', 'warehouse',
   'factory', 'forge', 'power_plant', 'recycling_center', 'freight_depot', 'cargo_seaport', 'ferry_terminal',
   'quay', 'dock', 'substation', 'toll_booth', 'granary', 'barracks', 'amphitheater', 'mage_tower',
@@ -93,7 +93,10 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
   if (t.terrain === 'scorched') return C.scorched;
   if ((t.structure !== 'none' && URBAN_GROUND.has(t.structure)) || isPavedRoadGround(t)) return mix(C.paving, C.pavingDark, v * 0.5);
   if (t.structure === 'farm') return seasonGrass(mix(C.farm, C.grassA, (t.x + t.y) % 2 === 0 ? 0.15 : 0.45), season, 0, snowy);
-  if (t.structure === 'park') {
+  if (t.structure === 'park' || t.structure === 'campus_quad' || t.structure === 'campus_field') {
+    if (t.structure === 'campus_quad' || t.structure === 'campus_field') {
+      return seasonGrass(mix(C.grassC, C.grassA, v * 0.35), season, 0, snowy);
+    }
     // Beachfront boardwalks sit on sunlit golden sand; paved styles on stone; the rest on lawn
     if (t.parkStyle === 'beach_boardwalk') return mix(C.sand, C.sandWet, v * 0.22);
     if (t.parkStyle && PARK_STYLE_DEFS[t.parkStyle].paved) return mix(C.paving, C.pavingDark, v * 0.5);
@@ -119,7 +122,7 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
 /** Ground that should read as continuous grass/beach (natural land, dirt/bikeways, rails, empty zones). */
 function isGrassyGround(t: Tile): boolean {
   if (t.terrain === 'lava' || (t.terrain === 'scorched' && t.onFire > 0)) return false;
-  if (t.structure === 'farm' || t.structure === 'park') return false;
+  if (t.structure === 'farm' || t.structure === 'park' || t.structure === 'campus_quad' || t.structure === 'campus_field') return false;
   if (isPavedRoadGround(t)) return false;
   return !(t.structure !== 'none' && URBAN_GROUND.has(t.structure));
 }

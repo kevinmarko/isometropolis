@@ -79,6 +79,11 @@ export const DISTRICT_SPEC_DEFS: Record<
     badge: 'Leisure',
     summary: 'Favors Taverns & Emporiums (+30% local Commerce, Culture & Waterfront Gold).',
   },
+  university_campus: {
+    label: 'University & College Campus',
+    badge: 'Campus',
+    summary: 'Collegiate quarter (+25% Lore, +15% Education reach & +10 Land Value for Universities, Libraries & Campus halls).',
+  },
 };
 
 const ATMOSPHERIC_DISTRICT_NAMES = [

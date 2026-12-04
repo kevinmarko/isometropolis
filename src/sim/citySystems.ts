@@ -12,6 +12,7 @@ import { RAIL_DECK, RAIL_GROUND, findRailRoute, railPathLevels } from './railRou
 import { stepToCardinalDir8 } from './roadPlanner.ts';
 import {
   BRIDGE_KIND_DEFS,
+  CAMPUS_STRUCTURES,
   ROAD_STYLE_DEFS,
   STRUCTURE_DEFS,
   getDepartmentBudgetMult,
@@ -1582,6 +1583,8 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'hospital',
   'academy',
   'library',
+  'campus_dorm',
+  'science_hall',
   'forge',
   'amphitheater',
   'mage_tower',
@@ -1847,6 +1850,7 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'hospital':
     case 'academy':
     case 'library':
+    case 'science_hall':
     case 'amphitheater':
     case 'forge':
     case 'mage_tower':
@@ -1945,6 +1949,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'hospital':
     case 'academy':
     case 'library':
+    case 'science_hall':
     case 'amphitheater':
     case 'plasma_gasifier':
       return 9 + level;
@@ -2589,6 +2594,30 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 22 * svcPeakMult);
       break;
     }
+    case 'science_hall': {
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
+      eduStations.push({
+        t,
+        cx,
+        cy,
+        civId: oid,
+        radius: getStructureServiceRadius('science_hall', owner, lv, sz.w, sz.h) ?? 15,
+        peak: 68 * eduMult * svcPeakMult,
+      });
+      stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 24 * svcPeakMult);
+      break;
+    }
+    case 'campus_dorm':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 14 * pMult);
+      break;
+    case 'campus_quad':
+      stampField(cx, cy, scaleStampRadius(5, rMult), pollGrid, -28 * pMult);
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 34 * pMult);
+      break;
+    case 'campus_field':
+      stampField(cx, cy, scaleStampRadius(6, rMult), pollGrid, -12 * pMult);
+      stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 26 * pMult);
+      break;
     case 'university': {
       const eduMult = getDepartmentBudgetMult(owner, 'educationHealth');
       eduStations.push({
@@ -5204,6 +5233,70 @@ export function evaluateCitySystems(
           tiles[l.to.y]?.[l.to.x]?.ownerCivId === civ.id ||
           tiles[l.from.y]?.[l.from.x]?.ownerCivId === civ.id)
     ).length;
+    const campusNodes: Tile[] = [];
+    for (let ci = 0; ci < acc.civOwnedTiles.length; ci++) {
+      const ct = acc.civOwnedTiles[ci];
+      if (ct.buildProgress >= 80 && CAMPUS_STRUCTURES.has(ct.structure) && isMultiTilePrimary(ct)) {
+        campusNodes.push(ct);
+      }
+    }
+    let bestCluster: Tile[] = [];
+    if (campusNodes.length > 0) {
+      const seen = new Uint8Array(campusNodes.length);
+      for (let i = 0; i < campusNodes.length; i++) {
+        if (seen[i]) continue;
+        const cluster: Tile[] = [];
+        const q = [i];
+        seen[i] = 1;
+        while (q.length > 0) {
+          const cur = q.pop()!;
+          const a = campusNodes[cur];
+          cluster.push(a);
+          for (let j = 0; j < campusNodes.length; j++) {
+            if (seen[j]) continue;
+            const b = campusNodes[j];
+            if (Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= 6) {
+              seen[j] = 1;
+              q.push(j);
+            }
+          }
+        }
+        if (cluster.length > bestCluster.length) bestCluster = cluster;
+      }
+    }
+    const distinctCampusKinds = new Set(bestCluster.map((ct) => ct.structure));
+    const hasAnchor =
+      distinctCampusKinds.has('university') ||
+      distinctCampusKinds.has('science_hall') ||
+      distinctCampusKinds.has('library');
+    let campusTier: 0 | 1 | 2 | 3 = 0;
+    if (hasAnchor && distinctCampusKinds.size >= 4 && bestCluster.length >= 4) campusTier = 3;
+    else if (hasAnchor && distinctCampusKinds.size >= 3 && bestCluster.length >= 3) campusTier = 2;
+    else if (distinctCampusKinds.size >= 2 || bestCluster.length >= 3) campusTier = 1;
+    const campusSynergy = {
+      tier: campusTier,
+      tierLabel:
+        campusTier === 3
+          ? 'Tier III — Ivy Research Metropolis'
+          : campusTier === 2
+            ? 'Tier II — Collegiate Campus'
+            : campusTier === 1
+              ? 'Tier I — College Green'
+              : 'Standalone Academic Site',
+      campusBuildings: bestCluster.length,
+      distinctKinds: distinctCampusKinds.size,
+      loreMult: campusTier === 3 ? 1.35 : campusTier === 2 ? 1.22 : campusTier === 1 ? 1.1 : 1.0,
+      scholarBonusPct: campusTier === 3 ? 25 : campusTier === 2 ? 15 : campusTier === 1 ? 6 : 0,
+      landValueBonus: campusTier === 3 ? 20 : campusTier === 2 ? 14 : campusTier === 1 ? 8 : 0,
+      tourismBonus: campusTier === 3 ? 12 : campusTier === 2 ? 6 : 0,
+    };
+    civ.campusSynergy = campusSynergy;
+    if (campusSynergy.landValueBonus > 0) {
+      for (const ct of bestCluster) {
+        ct.landValue = Math.min(100, (ct.landValue ?? 50) + campusSynergy.landValueBonus);
+      }
+    }
+
     const tourismReport = evaluateCivTourism(ctx, civ, {
       ownedTiles: acc.civOwnedTiles,
       borderConnections,

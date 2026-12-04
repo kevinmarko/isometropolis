@@ -1331,7 +1331,65 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 4,
     summary: 'Civic Public Library (Age I+, 1x1–4x4, Lv 1–4): serves 1,100 base residents with Education & Literacy (r=14), boosts Lore & Land Value, and anchors college campuses.',
   },
+  campus_dorm: {
+    type: 'campus_dorm',
+    label: 'Student Dormitory',
+    woodCost: 10,
+    stoneCost: 14,
+    goldCost: 14,
+    maxHp: 220,
+    housing: 18,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Collegiate Residence Hall (Age II+, 1x1–4x4, Lv 1–4): houses students (+18 base Housing), generates Lore, and advances College Campus Cluster Tiers.',
+  },
+  science_hall: {
+    type: 'science_hall',
+    label: 'Science & Research Hall',
+    woodCost: 12,
+    stoneCost: 20,
+    goldCost: 28,
+    maxHp: 260,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Academic Laboratory & Observatory (Age II+, 1x1–4x4, Lv 1–4): serves 1,400 base Education (r=15), delivers high Lore & Scholar training, and powers Campus Synergy.',
+  },
+  campus_quad: {
+    type: 'campus_quad',
+    label: 'Collegiate Quad',
+    woodCost: 5,
+    stoneCost: 8,
+    goldCost: 10,
+    maxHp: 140,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: 'Landscaped College Green (Age I+, 1x1–4x4): brick walkways, founder statue/fountain, pergola benches, +34 Land Value, -28 Smog, and connects campus halls.',
+  },
+  campus_field: {
+    type: 'campus_field',
+    label: 'Varsity Athletic Field',
+    woodCost: 8,
+    stoneCost: 12,
+    goldCost: 18,
+    maxHp: 180,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Collegiate Turf & Bleachers (Age II+, 1x1–4x4): varsity field with floodlights & scoreboard (+26 Land Value, Tourism & Campus Spirit).',
+  },
 };
+
+export const CAMPUS_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'university',
+  'library',
+  'academy',
+  'campus_dorm',
+  'science_hall',
+  'campus_quad',
+  'campus_field',
+]);
 
 export type MegaWonderId =
   | 'solar_colossus'
@@ -1605,6 +1663,10 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_compost',
   'civ_plasma_waste',
   'civ_library',
+  'civ_campus_dorm',
+  'civ_science_hall',
+  'civ_campus_quad',
+  'civ_campus_field',
 ]);
 
 export function isSizableDecreeTool(tool: ToolId): boolean {
@@ -4186,6 +4248,66 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: 'Build a Beaux-Arts or Modern Public Library (drag 1×1–4×4, upgrade Lv 1–4) serving Education & Literacy (r=14), Lore, and Land Value.',
   },
+  civ_campus_dorm: {
+    id: 'civ_campus_dorm',
+    label: 'Decree: Student Dormitory',
+    shortLabel: 'Campus Dorm',
+    icon: '🏠',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 14,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Collegiate Residence Hall (Age II+, drag 1×1–4×4): houses students (+18 base Housing), boosts Lore, and builds College Campus Synergy.',
+  },
+  civ_science_hall: {
+    id: 'civ_science_hall',
+    label: 'Decree: Science & Research Hall',
+    shortLabel: 'Science Hall',
+    icon: '🔬',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 20,
+    goldCost: 28,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Academic Science & Observatory Hall (Age II+, drag 1×1–4×4, Lv 1–4): serves 1,400 Education (r=15) and yields high Lore & Scholars.',
+  },
+  civ_campus_quad: {
+    id: 'civ_campus_quad',
+    label: 'Decree: Collegiate Quad',
+    shortLabel: 'Campus Quad',
+    icon: '🏛️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 5,
+    stoneCost: 8,
+    goldCost: 10,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Collegiate Green & Brick Walkways (Age I+, drag 1×1–4×4): fountain, statue, benches, +34 Land Value, -28 Smog & campus cluster link.',
+  },
+  civ_campus_field: {
+    id: 'civ_campus_field',
+    label: 'Decree: Varsity Athletic Field',
+    shortLabel: 'Varsity Field',
+    icon: '🏈',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 12,
+    goldCost: 18,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Collegiate Varsity Athletic Field (Age II+, drag 1×1–4×4): turf pitch, bleachers, scoreboard & night floodlights (+26 LV & Campus Appeal).',
+  },
   level_terrain: {
     id: 'level_terrain',
     label: 'Level / Flatten Terrain',
@@ -4375,6 +4497,14 @@ export function getStructureServiceRadius(
       return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
     case 'library':
       return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
+    case 'science_hall':
+      return Math.max(9, Math.round(15 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
+    case 'campus_dorm':
+      return Math.max(5, Math.round(8 * rMult));
+    case 'campus_quad':
+      return Math.max(4, Math.round(5 * rMult));
+    case 'campus_field':
+      return Math.max(5, Math.round(6 * rMult));
     case 'university':
       return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'educationHealth') * grow * rMult));
     case 'park':
