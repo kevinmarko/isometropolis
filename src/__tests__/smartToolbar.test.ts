@@ -60,7 +60,7 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     expect(PRIMARY_SMART_TOOLS.length).toBeGreaterThanOrEqual(20);
 
     const allDefIds = Object.keys(TOOL_DEFS) as ToolId[];
-    expect(allDefIds.length).toBe(127); // +2 sustainable waste tools (compost_yard, plasma_gasifier)
+    expect(allDefIds.length).toBe(128); // +2 sustainable waste tools, +1 terra_beach
     expect(ALL_SMART_TOOLS.length).toBe(allDefIds.length);
     expect(new Set(ALL_SMART_TOOLS).size).toBe(allDefIds.length);
 
@@ -215,8 +215,8 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     // All 127 data-tool buttons present inside #build-toolbar with no duplicates
     const htmlTools = [...toolbarHtml.matchAll(/data-tool="([^"]+)"/g)].map((m) => m[1] as ToolId);
     // Demolish (smite_clear) is listed twice on purpose: in Inspect and in Roads. Every other tool appears once.
-    expect(htmlTools.length).toBe(128);
-    expect(new Set(htmlTools).size).toBe(127);
+    expect(htmlTools.length).toBe(129);
+    expect(new Set(htmlTools).size).toBe(128);
     expect(htmlTools.filter((t) => t === 'smite_clear')).toHaveLength(2);
     for (const tid of Object.keys(TOOL_DEFS) as ToolId[]) {
       expect(htmlTools).toContain(tid);

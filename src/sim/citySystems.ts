@@ -2448,7 +2448,8 @@ function emitStructureStamps(
   lvBonusGrid: Float32Array,
   eduGrid: Float32Array,
   transitGrid: Float32Array,
-  eduStations: EduStationEntry[]
+  eduStations: EduStationEntry[],
+  tiles: Tile[][]
 ): void {
   const st = t.structure;
   if (st === 'road' || st === 'bridge') {
@@ -2523,8 +2524,21 @@ function emitStructureStamps(
       break;
     case 'park': {
       const ps = PARK_STYLE_DEFS[t.parkStyle ?? 'classic'];
+      let beachBonus = 0;
+      if (t.parkStyle === 'beach_boardwalk') {
+        let nearCoast = t.terrain === 'sand';
+        if (!nearCoast) {
+          for (let by = y - 1; by <= y + sz.h && !nearCoast; by++) {
+            for (let bx = x - 1; bx <= x + sz.w && !nearCoast; bx++) {
+              const nt = tiles[by]?.[bx];
+              if (nt && (nt.elevation === 0 || nt.terrain === 'sand')) nearCoast = true;
+            }
+          }
+        }
+        if (nearCoast) beachBonus = 6;
+      }
       stampField(cx, cy, scaleStampRadius(ps.radius, rMult), pollGrid, ps.smog * pMult);
-      stampField(cx, cy, scaleStampRadius(ps.radius, rMult), lvBonusGrid, ps.landValue * pMult);
+      stampField(cx, cy, scaleStampRadius(ps.radius, rMult), lvBonusGrid, (ps.landValue + beachBonus) * pMult);
       break;
     }
     case 'quay':
@@ -3241,7 +3255,8 @@ export function evaluateCitySystems(
         lvBonusGrid,
         eduGrid,
         transitGrid,
-        eduStations
+        eduStations,
+        ctx.tiles
       );
 
       if ((t.wasteLoad ?? 0) >= 65) {

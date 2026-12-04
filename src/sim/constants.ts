@@ -1859,9 +1859,13 @@ export const PARK_STYLE_DEFS: Record<ParkStyle, ParkStyleDef> = {
     label: 'Market Square', icon: '🎪', smog: -12, landValue: 32, radius: 3, paved: true,
     summary: 'Paved square of striped market stalls and crates. Lively: +32 land value, -12 smog within 3 tiles.',
   },
+  beach_boardwalk: {
+    label: 'Beach Boardwalk', icon: '🏖️', smog: -18, landValue: 38, radius: 4, paved: false,
+    summary: 'Golden sand beachfront with cedar boardwalk, umbrellas, lifeguard tower, pier & coastal tourism (+38 land value, +6 coastal bonus, radius 4).',
+  },
 };
 
-export const PARK_STYLES: readonly ParkStyle[] = ['classic', 'garden', 'town_square', 'playground', 'sports', 'market_square'];
+export const PARK_STYLES: readonly ParkStyle[] = ['classic', 'garden', 'town_square', 'playground', 'sports', 'market_square', 'beach_boardwalk'];
 
 /** Style of a park tile (undefined = classic). */
 export function parkStyleOf(t: { parkStyle?: ParkStyle }): ParkStyle {
@@ -2938,6 +2942,21 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     dragLine: false,
     shortcut: 'P',
     description: 'Sprout lush timber groves and restore wild woodland.',
+  },
+  terra_beach: {
+    id: 'terra_beach',
+    label: 'Sculpt Beach',
+    shortLabel: 'Beach',
+    icon: '🏖️',
+    category: 'terraform',
+    faithCost: 4,
+    woodCost: 0,
+    stoneCost: 0,
+    goldCost: 0,
+    brushRadius: 2,
+    dragLine: false,
+    shortcut: '',
+    description: 'Sculpt golden coastal sand beaches (levels shore to elevation 1, clears timber/rubble, and reclaims shallow water).',
   },
   bless_fertility: {
     id: 'bless_fertility',

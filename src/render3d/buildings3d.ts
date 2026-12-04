@@ -10,7 +10,14 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import { tileBaseY, hash01, isWaterTile } from './coords3d.ts';
 import { collectLotRailSockets } from './roads/railGeom.ts';
 import { buildEmptyLot } from './buildings/archetypes.ts';
-import { buildFormalGarden, buildMarketSquare, buildPlayground, buildSportsCourts, buildTownSquare } from './buildings/parkStyles.ts';
+import {
+  buildBeachBoardwalk,
+  buildFormalGarden,
+  buildMarketSquare,
+  buildPlayground,
+  buildSportsCourts,
+  buildTownSquare,
+} from './buildings/parkStyles.ts';
 import {
   FLOOR_H,
   Frame,
@@ -281,6 +288,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
           case 'garden': buildFormalGarden(lot); break;
           case 'playground': buildPlayground(lot); break;
           case 'sports': buildSportsCourts(lot); break;
+          case 'beach_boardwalk': buildBeachBoardwalk(lot); break;
           default: buildParkFurniture(lot);
         }
       } else {

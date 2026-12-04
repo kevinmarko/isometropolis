@@ -36,7 +36,7 @@ export type ViewLayerMode = 'surface' | 'underground';
  * Look and small effect variant of a `park` tile (plazas-and-parks, 2026-11-30). Undefined = 'classic', the
  * original Civic Park, so old saves and parks built without a choice are unchanged. See PARK_STYLE_DEFS.
  */
-export type ParkStyle = 'classic' | 'garden' | 'town_square' | 'playground' | 'sports' | 'market_square';
+export type ParkStyle = 'classic' | 'garden' | 'town_square' | 'playground' | 'sports' | 'market_square' | 'beach_boardwalk';
 
 export type RoadStyle =
   | 'street'
@@ -266,6 +266,7 @@ export type ToolId =
   | 'raise_land'
   | 'lower_land'
   | 'plant_forest'
+  | 'terra_beach'
   | 'bless_fertility'
   | 'spawn_ore'
   | 'rain_cloud'

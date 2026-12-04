@@ -373,3 +373,212 @@ export function buildSportsCourts(lot: Lot): void {
     lampPost(f, hu - 0.04, hv - 0.04, 0.004, 0.12, lit > 0);
   }
 }
+
+const CEDAR_DECK = rgb('#b98c5a');
+const CEDAR_POST = rgb('#7b5837');
+const LIFEGUARD_RED = rgb('#d63e34');
+const UMBRELLA_COLS: RGB[] = [
+  rgb('#e4573d'),
+  rgb('#2a84c6'),
+  rgb('#f2c138'),
+  rgb('#2ba89d'),
+  rgb('#e87c41'),
+];
+const TOWEL_COLS: RGB[] = [
+  rgb('#f07368'),
+  rgb('#59b5e6'),
+  rgb('#fae06b'),
+  rgb('#6ed3b6'),
+  rgb('#d98be3'),
+];
+
+/** Beach umbrella + wooden lounger/towel pair on the golden sand. */
+function beachUmbrellaSpot(lot: Lot, u: number, v: number, idx: number): void {
+  const { f } = lot;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const col = wc(UMBRELLA_COLS[idx % UMBRELLA_COLS.length]);
+  const towel = wc(TOWEL_COLS[(idx + 2) % TOWEL_COLS.length]);
+  // Umbrella pole and tapered octagonal parasol
+  f.cyl(f.b.s, u, 0.004, v, 0.005, 0.102, wc(P.white), 6);
+  f.cyl(f.b.s, u, 0.094, v, 0.072, 0.024, col, 8, 0.01);
+  f.cyl(f.b.s, u, 0.118, v, 0.014, 0.008, wc(P.white), 6, 0.003);
+  // Beach towel + low wooden sun lounger beside the umbrella
+  detail(f, () => {
+    f.box(f.b.s, u + 0.056, 0.005, v + 0.014, 0.036, 0.008, 0.076, towel);
+    f.box(f.b.s, u + 0.056, 0.013, v - 0.014, 0.032, 0.014, 0.018, wc(P.white));
+  });
+}
+
+/** Elevated coastal lifeguard lookout booth on timber stilts. */
+function lifeguardTower(lot: Lot, u: number, v: number): void {
+  const { f } = lot;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const postCol = wc(CEDAR_POST);
+  const bodyW = 0.11;
+  const bodyD = 0.11;
+  // Four corner stilts
+  for (const du of [-1, 1]) {
+    for (const dv of [-1, 1]) {
+      f.box(f.b.s, u + du * 0.044, 0.004, v + dv * 0.044, 0.014, 0.096, 0.014, postCol);
+    }
+  }
+  // Elevated lookout deck + cabin + red coastal roof
+  f.box(f.b.s, u, 0.10, v, bodyW + 0.036, 0.014, bodyD + 0.036, wc(CEDAR_DECK));
+  f.box(f.b.s, u, 0.114, v, bodyW, 0.076, bodyD, wc(P.white));
+  f.box(f.b.g, u, 0.146, v + bodyD * 0.5 + 0.002, bodyW * 0.72, 0.028, 0.004, rgb('#365f82'));
+  f.gable(f.b.s, u, 0.19, v, bodyW + 0.028, bodyD + 0.028, 0.036, wc(LIFEGUARD_RED), true, 0.012);
+  detail(f, () => {
+    // Red lifeguard rescue buoy accent on the front handrail
+    f.box(f.b.s, u - 0.042, 0.122, v + bodyD * 0.5 + 0.014, 0.022, 0.022, 0.008, wc(LIFEGUARD_RED));
+  });
+}
+
+/**
+ * Beach Boardwalk: raised cedar timber promenade along the landward edge, golden sand beachfront
+ * with striped umbrellas, sun loungers, a stilted lifeguard tower, a beachfront surf/snack kiosk,
+ * sand volleyball on wider lots, warm evening string lamps, and a wooden pleasure pier whenever
+ * a side faces water.
+ */
+export function buildBeachBoardwalk(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged, r, waterSides } = lot;
+  const boarded = abandoned || damaged;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const deckCol = wc(CEDAR_DECK);
+  const deckDark = wc(shade(CEDAR_DECK, 0.84));
+  const postCol = wc(CEDAR_POST);
+
+  // Landward raised cedar boardwalk promenade along the back edge (-hv side)
+  const bwDepth = Math.min(0.28, hv * 0.52);
+  const bwU0 = -hu + 0.02;
+  const bwU1 = hu - 0.02;
+  const bwV0 = -hv + 0.02;
+  const bwV1 = bwV0 + bwDepth;
+  const bwCenterV = (bwV0 + bwV1) * 0.5;
+  const bwSpanU = bwU1 - bwU0;
+
+  // Support pilings under the boardwalk (y = 0.002..0.022)
+  const pilingCols = Math.max(2, Math.round(bwSpanU / 0.36) + 1);
+  for (let i = 0; i < pilingCols; i++) {
+    const pu = bwU0 + 0.04 + ((bwSpanU - 0.08) * i) / Math.max(1, pilingCols - 1);
+    f.box(f.b.s, pu, 0.002, bwV0 + 0.03, 0.024, 0.02, 0.024, postCol);
+    f.box(f.b.s, pu, 0.002, bwV1 - 0.03, 0.024, 0.02, 0.024, postCol);
+  }
+  // Raised cedar deck (y = 0.022..0.042)
+  f.box(f.b.s, 0, 0.022, bwCenterV, bwSpanU, 0.02, bwDepth, deckCol, { top: deckCol });
+  // Stepped wooden transition stair onto the sand (y = 0.006..0.022)
+  f.box(f.b.s, 0, 0.006, bwV1 + 0.036, Math.min(0.32, bwSpanU * 0.42), 0.016, 0.068, deckDark);
+
+  // Subtle plank accent strips & timber back railing
+  detail(f, () => {
+    const planks = Math.max(4, Math.min(18, Math.round(bwSpanU * 6)));
+    for (let i = 1; i < planks; i++) {
+      const pu = bwU0 + (bwSpanU * i) / planks;
+      f.flat(f.b.s, pu - 0.004, bwV0 + 0.015, pu + 0.004, bwV1 - 0.015, 0.0436, deckDark);
+    }
+    // Landward wooden railing posts & top bar
+    for (let i = 0; i < pilingCols; i++) {
+      const pu = bwU0 + 0.04 + ((bwSpanU - 0.08) * i) / Math.max(1, pilingCols - 1);
+      f.box(f.b.s, pu, 0.042, bwV0 + 0.018, 0.014, 0.048, 0.014, postCol);
+    }
+    f.box(f.b.s, 0, 0.082, bwV0 + 0.018, bwSpanU - 0.06, 0.012, 0.016, deckDark);
+  });
+
+  // Beachfront Snack & Surf Kiosk standing on the left boardwalk end
+  const kioskU = -hu + Math.min(0.22, hu * 0.42);
+  const kioskV = bwCenterV;
+  f.box(f.b.s, kioskU, 0.042, kioskV, 0.14, 0.058, 0.11, wc(P.woodLight), { top: wc(P.white) });
+  f.gable(f.b.s, kioskU, 0.128, kioskV, 0.165, 0.135, 0.034, wc(UMBRELLA_COLS[Math.floor(r(12) * UMBRELLA_COLS.length)]), true, 0.012);
+  detail(f, () => {
+    for (const du of [-0.062, 0.062]) {
+      for (const dv of [-0.046, 0.046]) {
+        f.box(f.b.s, kioskU + du, 0.1, kioskV + dv, 0.009, 0.03, 0.009, postCol);
+      }
+    }
+  });
+  if (lit > 0 && !boarded) {
+    f.box(f.b.e, kioskU, 0.118, kioskV + 0.056, 0.11, 0.01, 0.006, rgb('#ffd98a'));
+  }
+
+  // Lifeguard tower overlooking the water on the right sand corner
+  const lgU = hu - Math.min(0.18, hu * 0.34);
+  const lgV = bwV1 + Math.min(0.19, (hv - bwV1) * 0.36);
+  lifeguardTower(lot, lgU, lgV);
+
+  // Beachfront umbrellas & sun loungers across the golden sand apron
+  const sandV0 = bwV1 + 0.12;
+  const sandV1 = hv - 0.12;
+  const sandCenterV = (sandV0 + sandV1) * 0.5;
+  const hasVolleyball = hu >= 0.92 && hv >= 0.48;
+  if (hasVolleyball) {
+    // Sand Volleyball Court on the central-left stretch of wide beach lots
+    const vcU = -hu * 0.28;
+    const vcV = sandCenterV;
+    const vcW = Math.min(0.46, hu * 0.44);
+    const vcD = Math.min(0.28, (sandV1 - sandV0) * 0.62);
+    const lc = wc(LINE);
+    f.flat(f.b.s, vcU - vcW * 0.5, vcV - vcD * 0.5, vcU + vcW * 0.5, vcV - vcD * 0.5 + 0.008, 0.007, lc);
+    f.flat(f.b.s, vcU - vcW * 0.5, vcV + vcD * 0.5 - 0.008, vcU + vcW * 0.5, vcV + vcD * 0.5, 0.007, lc);
+    f.flat(f.b.s, vcU - vcW * 0.5, vcV - vcD * 0.5 + 0.009, vcU - vcW * 0.5 + 0.008, vcV + vcD * 0.5 - 0.009, 0.007, lc);
+    f.flat(f.b.s, vcU + vcW * 0.5 - 0.008, vcV - vcD * 0.5 + 0.009, vcU + vcW * 0.5, vcV + vcD * 0.5 - 0.009, 0.007, lc);
+    // Volleyball net posts & net band
+    f.cyl(f.b.s, vcU, 0.004, vcV - vcD * 0.52, 0.007, 0.105, postCol, 6);
+    f.cyl(f.b.s, vcU, 0.004, vcV + vcD * 0.52, 0.007, 0.105, postCol, 6);
+    f.box(f.b.s, vcU, 0.068, vcV, 0.006, 0.032, vcD * 1.02, wc(P.white));
+  }
+
+  // Place striped beach umbrellas & sun loungers in clean sand zones
+  const cols = Math.max(2, Math.min(5, Math.round(hu * 2.4)));
+  const rows = Math.max(1, Math.min(3, Math.round((sandV1 - sandV0) * 1.9)));
+  let spotIdx = Math.floor(r(7) * 5);
+  for (let rIdx = 0; rIdx < rows; rIdx++) {
+    const sv = rows === 1 ? sandCenterV : sandV0 + ((sandV1 - sandV0) * (rIdx + 0.5)) / rows;
+    for (let cIdx = 0; cIdx < cols; cIdx++) {
+      const su = -hu + 0.16 + ((hu * 2 - 0.34) * cIdx) / Math.max(1, cols - 1);
+      // Skip overlapping the lifeguard tower or volleyball court
+      if (Math.hypot(su - lgU, sv - lgV) < 0.24) continue;
+      if (hasVolleyball && su < hu * 0.08 && Math.abs(sv - sandCenterV) < 0.24) continue;
+      beachUmbrellaSpot(lot, su, sv, spotIdx++);
+    }
+  }
+
+  // Warm boardwalk lamp posts along the timber promenade (respects dark-lot rule)
+  if (!boarded) {
+    const lampCount = Math.max(2, Math.min(5, Math.round(bwSpanU * 1.6) + 1));
+    for (let i = 0; i < lampCount; i++) {
+      const lu = bwU0 + 0.08 + ((bwSpanU - 0.16) * i) / Math.max(1, lampCount - 1);
+      lampPost(f, lu, bwV1 - 0.028, 0.042, 0.115, lit > 0);
+    }
+  }
+
+  // Coastal shade tree near the boardwalk corner on larger lots
+  if (hu >= 0.7 || hv >= 0.7) {
+    shadeTree(lot, hu - 0.14, bwV0 + 0.09, 0.72);
+  }
+
+  // Wooden Pleasure Pier extending toward the first adjacent water edge (`waterSides`: 0=+v, 1=+u, 2=-v, 3=-u)
+  const waterSide = waterSides.findIndex(Boolean);
+  if (waterSide !== -1) {
+    const pierLen = 0.44;
+    const pierW = 0.2;
+    const alongV = waterSide === 0 || waterSide === 2;
+    const sign = waterSide === 0 || waterSide === 1 ? 1 : -1;
+    const pU = alongV ? 0 : sign * (hu + pierLen * 0.5);
+    const pV = alongV ? sign * (hv + pierLen * 0.5) : 0;
+    const deckW = alongV ? pierW : pierLen;
+    const deckD = alongV ? pierLen : pierW;
+    // Timber deck & pilings reaching down into the coastal water
+    f.box(f.b.s, pU, 0.022, pV, deckW, 0.022, deckD, deckCol, { top: deckDark });
+    for (const sA of [-1, 1]) {
+      for (const frac of [0.28, 0.82]) {
+        const pu = alongV ? sA * (pierW * 0.42) : sign * (hu + pierLen * frac);
+        const pv = alongV ? sign * (hv + pierLen * frac) : sA * (pierW * 0.42);
+        f.box(f.b.s, pu, -0.2, pv, 0.024, 0.222, 0.024, postCol);
+      }
+    }
+    if (!boarded) {
+      const tipU = alongV ? 0 : sign * (hu + pierLen - 0.05);
+      const tipV = alongV ? sign * (hv + pierLen - 0.05) : 0;
+      lampPost(f, tipU, tipV, 0.044, 0.11, lit > 0);
+    }
+  }
+}

@@ -251,6 +251,23 @@ export function applyTerraformTool(
         t.onFire = 0;
         changed++;
       }
+    } else if (tool === 'terra_beach') {
+      const canSculptLand = t.elevation >= 1 && t.elevation <= 2 && t.structure === 'none' && t.terrain !== 'lava';
+      const canReclaimShallow = t.elevation === 0 && t.terrain === 'water' && t.structure === 'none';
+      if (canSculptLand || canReclaimShallow) {
+        if (t.elevation !== 1 || t.terrain !== 'sand' || t.resourceNode !== 'none' || t.onFire > 0) {
+          t.elevation = 1;
+          t.terrain = 'sand';
+          t.resourceNode = 'none';
+          t.resourceAmount = 0;
+          t.moisture = Math.max(t.moisture, 55);
+          t.fertility = Math.min(t.fertility, 35);
+          t.onFire = 0;
+          t.hasWaterfall = undefined;
+          ctx.markTileDirty?.(c.x, c.y);
+          changed++;
+        }
+      }
     } else if (tool === 'bless_fertility') {
       if (t.elevation >= 1 && t.elevation <= 2) {
         if (t.terrain === 'lava') {

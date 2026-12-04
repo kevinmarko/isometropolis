@@ -246,9 +246,10 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'miracles-blessings-flora',
-        summary: '✨ Blessings, Flora & Ore (7)',
+        summary: '✨ Blessings, Flora & Ore (8)',
         tools: [
           'plant_forest',
+          'terra_beach',
           'bless_fertility',
           'spawn_ore',
           'sun_inspire',
@@ -688,6 +689,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   smooth_slope: 'soften cliff terrace grade road slope',
   carve_river: 'water stream waterfall channel river',
   plant_forest: 'trees woods timber grove nature',
+  terra_beach: 'beach sand coast shore boardwalk resort waterfront',
   bless_fertility: 'soil meadow farm crop lush',
   spawn_ore: 'gold stone mine mineral vein',
   rain_cloud: 'weather water douse fire storm miracle',

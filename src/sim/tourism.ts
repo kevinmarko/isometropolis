@@ -1124,7 +1124,23 @@ export function evaluateCivTourism(
         landmarkAppeal += 24;
         break;
       case 'park':
-        parkAppeal = Math.min(18, parkAppeal + 3);
+        if (t.parkStyle === 'beach_boardwalk') {
+          const coastal =
+            t.terrain === 'sand' ||
+            [
+              [1, 0],
+              [-1, 0],
+              [0, 1],
+              [0, -1],
+            ].some(([dx, dy]) => {
+              const nt = ctx.tiles[t.y + dy]?.[t.x + dx];
+              return Boolean(nt && (nt.elevation === 0 || nt.terrain === 'sand'));
+            });
+          landmarkAppeal += coastal ? 12 : 8;
+          parkAppeal = Math.min(20, parkAppeal + 4);
+        } else {
+          parkAppeal = Math.min(18, parkAppeal + 3);
+        }
         break;
       case 'ferry_terminal':
         if (!isFerryTerminalBlockaded(ctx.tiles, t)) {

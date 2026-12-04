@@ -94,7 +94,8 @@ function groundColor(t: Tile, season: Season, steep: number, avgH: number, snowy
   if ((t.structure !== 'none' && URBAN_GROUND.has(t.structure)) || isPavedRoadGround(t)) return mix(C.paving, C.pavingDark, v * 0.5);
   if (t.structure === 'farm') return seasonGrass(mix(C.farm, C.grassA, (t.x + t.y) % 2 === 0 ? 0.15 : 0.45), season, 0, snowy);
   if (t.structure === 'park') {
-    // Paved park styles (town / market square) are stone ground; the rest are lawn
+    // Beachfront boardwalks sit on sunlit golden sand; paved styles on stone; the rest on lawn
+    if (t.parkStyle === 'beach_boardwalk') return mix(C.sand, C.sandWet, v * 0.22);
     if (t.parkStyle && PARK_STYLE_DEFS[t.parkStyle].paved) return mix(C.paving, C.pavingDark, v * 0.5);
     return seasonGrass(mix(C.grassC, C.grassA, v * 0.4), season, 0, snowy);
   }
@@ -970,7 +971,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         else if (nt.terrain === 'hill' || nt.terrain === 'mountain') hill++;
         else if (nt.terrain === 'scorched' && nt.onFire <= 0) scorched++;
         else if (nt.terrain === 'sand') {
-          if (tileShoreSdf(tiles, mesh, nt.x, nt.y) >= -1.7) beach++;
+          if (tileShoreSdf(tiles, mesh, nt.x, nt.y) >= -5.5) beach++;
           else dry++;
         }
       }
@@ -1006,7 +1007,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       const nz = valueNoise2(vx * 0.3, vy * 0.3, 5) - 0.5;
       const streak = valueNoise2(vx * 1.7 + 3, vy * 0.45, 8) - 0.5;
       const sandC = shade(mix(C.sand, C.sandWet, wet), 1 + nz * 0.08 + streak * 0.04);
-      const taper = Math.min(1, Math.max(0, (sdf + 2.5) / 0.7));
+      const taper = Math.min(1, Math.max(0, (sdf + 6.0) / 0.8));
       const lowBeach = Math.max(0, Math.min(1, (1.25 - hv) / 0.25));
       c = mix(c, sandC, Math.min(1, (beach / cnt) * 1.6) * taper * lowBeach);
     }
