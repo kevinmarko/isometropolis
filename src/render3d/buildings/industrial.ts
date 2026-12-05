@@ -2,6 +2,7 @@
  * Industrial, resource, utility & infrastructure 3D generators (17 types).
  */
 import type { Tile } from '../../types.ts';
+import { smokePuffs } from './kit.ts';
 import { harbourCrane, marinaPontoons } from './archetypes.ts';
 import { HIGHWAY_DECK_H, ROAD_LIFT, tileCornerHeights } from '../coords3d.ts';
 import {
@@ -211,13 +212,13 @@ export function bandedStack(f: Lot['f'], u: number, v: number, y: number, h: num
   return y + h + 0.012;
 }
 
-/** Soft steam / smoke plume: a few white puffs drifting up-and-over. */
+/**
+ * Soft steam / smoke plume. The puffs sit at the stack mouth in the emissive batch, tagged with a loop phase
+ * (`smoke.ts`): the chunk shader lifts them up and downwind and fades them out, so the plume streams instead of
+ * hanging frozen. `r` is the puff radius at the mouth; `n` puffs share one rise cycle.
+ */
 export function plume(f: Lot['f'], u: number, y: number, v: number, r: number, n = 4, tint: RGB = rgb('#eceae6')): void {
-  for (let i = 0; i < n; i++) {
-    const k = i / Math.max(1, n - 1);
-    const rr = r * (0.7 + k * 0.7);
-    f.ellipsoid(f.b.s, u + k * r * 1.1, y + rr * 0.8 + k * r * 1.5, v + k * r * 0.5, rr, rr * 0.78, rr, shade(tint, 1 - k * 0.08), 8, 4);
-  }
+  smokePuffs(f, u, y, v, r, Math.max(4, n + 1), tint, 6, 3);
 }
 
 /** Compact box truck / articulated lorry parked on a yard (cab + trailer). */
@@ -692,7 +693,7 @@ function buildWorkshop(lot: Lot): void {
           noFloors: true,
         });
       }
-      chimneyStack(f, u0 + 0.08, v0 + 0.07, topY + 0.04, 0.09, wc(P.bricks[0]), 0.03);
+      chimneyStack(f, u0 + 0.08, v0 + 0.07, topY + 0.04, 0.09, wc(P.bricks[0]), 0.03, !boarded);
     } else {
       // Era 3 clerestory monitor roof
       pitchedRoof(f, u0, v0, u1, v1, topY, 0.075, roof, {
@@ -728,7 +729,7 @@ function buildWorkshop(lot: Lot): void {
   } else {
     if (rk < 0.28) {
       sawtooth(f, u0 + 0.025, v0 + 0.025, u1 - 0.16, v1 - 0.025, topY + 0.003, 2, 0.055, wc(P.steelDark), MUTED_GLASS, 0);
-      chimneyStack(f, u1 - 0.08, vm, topY + 0.003, 0.09, wc(P.steelDark), 0.03);
+      chimneyStack(f, u1 - 0.08, vm, topY + 0.003, 0.09, wc(P.steelDark), 0.03, !boarded);
       if (!boarded) {
         hvac(f, u1 - 0.08, v0 + 0.075, topY + 0.003, 0.06, 0.05, 0.028);
         waterTank(f, u1 - 0.08, v1 - 0.08, topY + 0.003, 0.55);
@@ -752,7 +753,7 @@ function buildWorkshop(lot: Lot): void {
       });
       if (!boarded) {
         hvac(f, u1 - 0.08, v0 + 0.075, topY + 0.003, 0.06, 0.05, 0.028);
-        chimneyStack(f, u1 - 0.08, vm, topY + 0.003, 0.08, wc(P.steelDark), 0.028);
+        chimneyStack(f, u1 - 0.08, vm, topY + 0.003, 0.08, wc(P.steelDark), 0.028, !boarded);
         waterTank(f, u1 - 0.08, v1 - 0.08, topY + 0.003, 0.52);
       }
     } else if (rk < 0.80) {
@@ -777,7 +778,7 @@ function buildWorkshop(lot: Lot): void {
         hvac(f, u0 + 0.08, v0 + 0.07, topY + 0.003, 0.06, 0.05, 0.028);
         hvac(f, u1 - 0.08, v0 + 0.07, topY + 0.003, 0.055, 0.045, 0.024);
         waterTank(f, u1 - 0.08, v1 - 0.07, topY + 0.003, 0.5);
-        chimneyStack(f, u0 + 0.08, v1 - 0.07, topY + 0.003, 0.08, wc(P.steelDark), 0.028);
+        chimneyStack(f, u0 + 0.08, v1 - 0.07, topY + 0.003, 0.08, wc(P.steelDark), 0.028, !boarded);
       }
     } else {
       // Stepped industrial parapet + glazed skylight + mechanicals
@@ -787,7 +788,7 @@ function buildWorkshop(lot: Lot): void {
         hvac(f, u1 - 0.08, v0 + 0.07, topY + 0.003, 0.065, 0.05, 0.03);
         hvac(f, u0 + 0.08, v0 + 0.07, topY + 0.003, 0.055, 0.045, 0.026);
         waterTank(f, u0 + 0.09, v1 - 0.08, topY + 0.003, 0.52);
-        chimneyStack(f, u1 - 0.08, v1 - 0.08, topY + 0.003, 0.08, wc(P.steelDark), 0.028);
+        chimneyStack(f, u1 - 0.08, v1 - 0.08, topY + 0.003, 0.08, wc(P.steelDark), 0.028, !boarded);
       }
     }
   }
@@ -869,7 +870,7 @@ function buildWarehouse(lot: Lot): void {
           noFloors: true,
         });
       }
-      chimneyStack(f, u1 - 0.08, v0 + 0.07, roofBase + 0.04, 0.085, wc(P.bricks[0]), 0.03);
+      chimneyStack(f, u1 - 0.08, v0 + 0.07, roofBase + 0.04, 0.085, wc(P.bricks[0]), 0.03, !boarded);
     }
     // Projecting hoist beam
     f.box(s, 0, roofBase - 0.02, v1 + 0.025, 0.02, 0.018, 0.055, timb);
@@ -1484,6 +1485,7 @@ function buildPowerPlant(lot: Lot): void {
     for (const su of [-hu * 0.46, -hu * 0.18]) {
       f.cyl(m, su, 0.008, stackV, 0.042, 0.36, wc(P.steel), 10);
       f.cyl(m, su, 0.32, stackV, 0.048, 0.018, P.steelDark, 10);
+      if (!boarded) plume(f, su, 0.34, stackV, 0.034, 3, rgb('#e4e2dc'));
     }
     f.hcylU(m, -hu * 0.46, cu + 0.012, stackV, 0.15, 0.014, P.steel, 6, true);
     f.hcylV(m, stackV - 0.012, cv, cu, 0.15, 0.014, P.steel, 6, true);

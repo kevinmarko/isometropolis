@@ -4,6 +4,7 @@
  * vertex count, and the picker spreads lots over several designs per era while keeping the base on 35-50% of them.
  * Lots are built directly on a small hand-made tile grid (no WorldState), as in buildingVariety.test.ts.
  */
+import { isSmokeEmis } from '../render3d/smoke.ts';
 import { describe, expect, it } from 'vitest';
 import type { StructureType, Tile } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
@@ -103,7 +104,7 @@ const all = (b: Bats): GeoBatch[] => [b.s, b.e, b.g, b.m];
 const verts = (b: Bats): number => all(b).reduce((n, bat) => n + bat.vertexCount, 0);
 function maxEmis(b: Bats): number {
   let m = 0;
-  for (const bat of all(b)) for (const e of bat.emis) m = Math.max(m, e);
+  for (const bat of all(b)) for (const e of bat.emis) if (!isSmokeEmis(e)) m = Math.max(m, e); // animated smoke tags (>= 16) are not light
   return m;
 }
 
@@ -143,6 +144,7 @@ function coplanarHits(bats: GeoBatch[], minArea = COPLANAR_STRICT): number {
   const buckets = new Map<string, T[]>();
   for (const bat of bats) {
     for (let i = 0; i < bat.pos.length; i += 9) {
+      if (isSmokeEmis(bat.emis[i / 3])) continue; // animated smoke puffs never z-fight
       const v = Array.from(bat.pos.subarray(i, i + 9)), n = Array.from(bat.nor.subarray(i, i + 3));
       const d = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
       const rec: T = { n, d, v, c: Array.from(bat.col.subarray(i, i + 3)), bb: [Math.min(v[0], v[3], v[6]), Math.max(v[0], v[3], v[6]), Math.min(v[1], v[4], v[7]), Math.max(v[1], v[4], v[7]), Math.min(v[2], v[5], v[8]), Math.max(v[2], v[5], v[8])] };

@@ -550,6 +550,7 @@ export function buildGasPeaker(lot: Lot): void {
     f.cyl(m, uc, y0 + stackH - 0.03, stackV, stackR * 0.96, 0.03, wc(shade(P.steelDark, 0.9)), 10, stackR * 0.94, rgb('#2a2c2e'));
     detail(f, () => f.cyl(m, uc, y0 + stackH * 0.72, stackV, stackR + 0.012, 0.006, P.steelDark, 10));
     aviationLight(f, uc, stackV, y0 + stackH + 0.001, lit);
+    if (!boarded && lit > 0) plume(f, uc, y0 + stackH + 0.012, stackV, stackR * 1.1, 3, rgb('#e2e0da'));
     // unit transformer with radiators and bushings
     const tv = hv - 0.15;
     f.box(s, uc, y0 + 0.003, tv, 0.07, 0.055, 0.05, wc(TRANSFORMER), { top: shade(wc(TRANSFORMER), 1.08) });
