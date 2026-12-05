@@ -6,6 +6,7 @@
  * glows with warm incandescent light scaled by the global night factor.
  */
 import * as THREE from 'three';
+import { LCD_COLS, LCD_EMIS_BASE, LCD_EMIS_STEPS, lcdGlslSource } from './lcdSphere.ts';
 
 const nightUniform = { value: 0 };
 const timeUniform = { value: 0 };
@@ -167,13 +168,14 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     shader.uniforms.uSkyReflect = skyReflectUniform;
     shader.uniforms.uReflect = { value: reflect };
     shader.uniforms.uHour = hourUniform;
+    shader.uniforms.uLcdTime = timeUniform;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;\nvWPosCell = aWinCell;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uHour;\nvarying float vEmis;\nflat varying float vWPosCell;\n' + WIN_SCHEDULE_GLSL
+        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource()
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
@@ -186,7 +188,7 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '  float vE = vEmis >= 2.0 ? vEmis - 2.0 : vEmis;',
           // Night-only light (searchlights, laser beams): emissive + 4.0. A beam has no daytime form, so it
           // dissolves out (screen-door) as night falls away instead of showing as a pale pole at noon.
-          '  if (vEmis >= 4.0) {',
+          '  if (vEmis >= 4.0 && vEmis < 8.0) {',
           '    vE = vEmis - 4.0;',
           '    float beamFade = smoothstep(0.08, 0.55, uNight);',
           '    if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) >= beamFade) discard;',
@@ -204,6 +206,19 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '    float on = smoothstep(off, off + 0.04, rnd);',
           '    vE = baseE * on;',
           '    diffuseColor.rgb = mix(vec3(0.07, 0.1, 0.14), diffuseColor.rgb, on);',
+          '  }',
+          // LCD cells (the Sphere casino): decode (row, col) from the emissive tag and animate from the shared clock.
+          // Visible by day too (screens are always on); the night factor lifts them to full glow.
+          `  if (vEmis >= ${LCD_EMIS_BASE.toFixed(1)}) {`,
+          `    float q = floor((vEmis - ${LCD_EMIS_BASE.toFixed(1)}) * ${LCD_EMIS_STEPS.toFixed(1)} + 0.5);`,
+          `    float lcdRow = floor(q / ${LCD_COLS.toFixed(1)});`,
+          `    float lcdCol = q - lcdRow * ${LCD_COLS.toFixed(1)};`,
+          '    vec3 lcdCol3;',
+          '    float lcdLit = lcdPixel(lcdRow, lcdCol, uLcdTime, lcdCol3);',
+          '    vE = lcdLit;',
+          '    glowCol = lcdCol3;',
+          '    diffuseColor.rgb = vec3(0.03, 0.035, 0.05);',
+          '    totalEmissiveRadiance += lcdCol3 * lcdLit * 0.85 * (1.0 - uNight);',
           '  }',
           '  float e = vE * uNight * uGlowStrength;',
           '  totalEmissiveRadiance += glowCol * e;',

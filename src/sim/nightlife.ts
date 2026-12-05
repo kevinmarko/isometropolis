@@ -115,6 +115,41 @@ export function isNightlifeVenue(st: StructureType): st is NightlifeVenue {
   return VENUE_SET.has(st);
 }
 
+/**
+ * Extra trip pull of a venue at full night, in the same units as a shop's job weight (level 3 shop = 15). A bigger
+ * draw (the casino) pulls visitors from further across the city than a corner pub.
+ */
+export function nightlifeNightDraw(v: NightlifeVenue): number {
+  return NIGHTLIFE_VENUE_DEFS[v].appeal * 3;
+}
+
+/**
+ * What a venue weighs as a trip destination: its staff by day, plus its night draw scaled by `nightFactor`
+ * (0 = day, 1 = deep night, ramping through dusk). Used by the commute / leisure traffic solver.
+ */
+export function nightlifeTripWeight(v: NightlifeVenue, nightFactor: number): number {
+  return NIGHTLIFE_VENUE_DEFS[v].jobs + Math.max(0, Math.min(1, nightFactor)) * nightlifeNightDraw(v);
+}
+
+/** People lined up outside a venue's street frontage per road tile at full night (the biggest draws queue longest). */
+export function nightlifeQueueSize(v: NightlifeVenue): number {
+  switch (v) {
+    case 'neon_casino':
+    case 'nightclub':
+      return 5;
+    case 'cabaret_theater':
+      return 4;
+    case 'karaoke_tower':
+    case 'jazz_club':
+    case 'rooftop_bar':
+    case 'izakaya_alley':
+    case 'night_market':
+      return 3;
+    default:
+      return 2;
+  }
+}
+
 /** Venues within this many tiles (Chebyshev) of each other belong to the same strip. */
 export const NEON_LINK_RADIUS = 4;
 /** A strip needs this many venues to count as a neon district. */

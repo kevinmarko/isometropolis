@@ -34,6 +34,7 @@ import {
 } from './pedestrianNet.ts';
 import { isTransitPriority, roadSpec } from './roadSpec.ts';
 import { getNightModifiers } from './seasons.ts';
+import { isNightlifeVenue, nightlifeTripWeight } from './nightlife.ts';
 import { isFerryLineOperational } from './tourism.ts';
 import {
   TransitLineEconomicsResult,
@@ -1836,6 +1837,16 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       taz.jx += t.x * w;
       taz.jy += t.y * w;
       taz.demand.push(tIdx, w, 1);
+    } else if (isNightlifeVenue(t.structure)) {
+      // Clubs, bars and casinos are not RCI jobs, but after dark the whole city makes trips to them: their pull
+      // swells with the night factor, so the roads and transit lines toward a neon district carry the evening crowd.
+      if (isMultiTilePrimary(t) && t.buildProgress >= 100 && t.powered !== false) {
+        const w = nightlifeTripWeight(t.structure, nightMods.nightFactor);
+        taz.jobs += w;
+        taz.jx += t.x * w;
+        taz.jy += t.y * w;
+        taz.demand.push(tIdx, w, 1);
+      }
     } else if (zCat === 'industrial' || t.structure === 'farm' || t.structure === 'mine' || t.structure === 'lumber_camp') {
       const w = t.level * 4;
       taz.jobs += w;
