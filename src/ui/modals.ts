@@ -85,6 +85,7 @@ import {
   ENVOY_MISSION_ORDER,
 } from '../sim/envoysAndCharters.ts';
 import { SCENARIO_DEFS, SCENARIO_ORDER, scenarioDurationLabel } from '../sim/scenarios.ts';
+import type { SaveResult, SaveSlotInfo } from '../sim/saveSlots.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
   CALENDAR_DEFAULTS,
@@ -237,6 +238,16 @@ function formatMigrationDriverLabel(driver: string): string {
   }
 }
 
+/** "just now" / "5 min ago" / "3 h ago" / a date, for the Saved Games list. */
+function formatSavedAt(ms: number): string {
+  if (!ms) return 'time unknown';
+  const secs = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (secs < 60) return 'saved just now';
+  if (secs < 3600) return `saved ${Math.round(secs / 60)} min ago`;
+  if (secs < 86_400) return `saved ${Math.round(secs / 3600)} h ago`;
+  return `saved ${new Date(ms).toLocaleDateString()}`;
+}
+
 function esc(str: unknown): string {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -245,15 +256,37 @@ function esc(str: unknown): string {
     .replace(/"/g, '&quot;');
 }
 
+/** The Saved Games list in the World dialog talks to browser storage only through this (see main.ts). */
+export interface SavedGamesApi {
+  /** Newest first. */
+  list(): SaveSlotInfo[];
+  /** The slot the running world autosaves into, or null before its first save. */
+  activeId(): string | null;
+  totalBytes(): number;
+  /** Save the running world into a brand-new slot with this name. */
+  saveAsNew(name: string): SaveResult;
+  /** Save the running world into this existing slot (it becomes the active one). */
+  saveInto(id: string): SaveResult;
+  load(id: string): boolean;
+  rename(id: string, name: string): SaveResult;
+  duplicate(id: string): SaveResult;
+  remove(id: string): boolean;
+  exportToFile(id: string): boolean;
+  importFromFile(file: File): Promise<SaveResult>;
+}
+
 export interface ModalsDependencies {
   getState: () => WorldState;
-  replaceState: (nextState: WorldState, presetUsed?: MapPreset) => void;
+  /** `mapLabel` names the map for the saved-games list when it is not simply the preset's own name. */
+  replaceState: (nextState: WorldState, presetUsed?: MapPreset, mapLabel?: string) => void;
   focusTile: (coord: Coord) => void;
   selectTool?: (tool: ToolId) => void;
   onStateMutated: (announcement?: string, sound?: 'click' | 'place' | 'blessing' | 'thunder' | 'era' | 'roar') => void;
   onUiFeedback?: (announcement?: string, sound?: 'click' | 'alert') => void;
   saveToLocalStorage: () => void;
   loadFromLocalStorage: () => boolean;
+  /** Multiple saved games. Without it the World dialog falls back to the single Save / Load buttons. */
+  saveSlots?: SavedGamesApi;
   /** Wall-clock seconds per world tick at the current sim speed, or null while paused (peace-offer countdown). */
   getSecondsPerTick?: () => number | null;
 }
@@ -281,6 +314,10 @@ export class ModalsController {
 
   private worldDialog = document.getElementById('world-dialog') as HTMLDialogElement;
   private worldBody = document.getElementById('world-dialog-body')!;
+  /** Which Saved Games row is mid-rename / awaiting a delete or overwrite confirmation, and the last result text. */
+  private savesEditing: { id: string; mode: 'rename' | 'delete' | 'overwrite' } | null = null;
+  private savesNote = '';
+  private savesNoteBad = false;
 
   private cityDialog = document.getElementById('city-dialog') as HTMLDialogElement;
   private cityAppealBadge = document.getElementById('city-appeal-badge')!;
@@ -3611,6 +3648,8 @@ export class ModalsController {
         </div>
       </section>
 
+      ${this.renderSavedGamesSection(state)}
+
       <section class="modal-section">
         <h3>🛡️ Warfare &amp; Threat Pacing Mode</h3>
         ${
@@ -3707,13 +3746,6 @@ export class ModalsController {
         </div>
       </section>
 
-      <section class="modal-section">
-        <h3>Save &amp; Restore</h3>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" id="btn-save-local" class="primary-btn">Save to Browser</button>
-          <button type="button" id="btn-load-local" class="secondary-btn">Load Browser Save</button>
-        </div>
-      </section>
     `;
 
     document.getElementById('btn-rename-world')?.addEventListener('click', () => {
@@ -3786,7 +3818,7 @@ export class ModalsController {
         const scDef = SCENARIO_DEFS[sid];
         const next = new WorldState(scDef.preset, scDef.seed);
         next.startScenario(sid); // runs on the Classic year whatever the player's pace
-        this.deps.replaceState(next, scDef.preset);
+        this.deps.replaceState(next, scDef.preset, scDef.title);
         void closeTopLayer(this.worldDialog);
       });
     });
@@ -3794,7 +3826,7 @@ export class ModalsController {
     document.getElementById('btn-load-sc3k-showcase')?.addEventListener('click', () => {
       const next = createShowcaseMetropolis();
       next.setYearLengthTicks(keepYearLength);
-      this.deps.replaceState(next, 'living_pantheon');
+      this.deps.replaceState(next, 'living_pantheon', 'SimCity 3000 Showcase');
       void closeTopLayer(this.worldDialog);
     });
 
@@ -3809,14 +3841,230 @@ export class ModalsController {
       });
     });
 
-    document.getElementById('btn-save-local')?.addEventListener('click', () => {
-      this.deps.saveToLocalStorage();
+    this.wireSavedGames();
+  }
+
+  // ---- Saved Games (several saves in browser storage) ----
+
+  private renderSavedGamesSection(state: WorldState): string {
+    const api = this.deps.saveSlots;
+    if (!api) {
+      return `<section class="modal-section">
+        <h3>Save &amp; Restore</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="btn-save-local" class="primary-btn">Save to Browser</button>
+          <button type="button" id="btn-load-local" class="secondary-btn">Load Browser Save</button>
+        </div>
+      </section>`;
+    }
+    const slots = api.list();
+    const activeId = api.activeId();
+    const usedMb = api.totalBytes() / 1_000_000;
+    const rows = slots.map((slot) => this.renderSavedGameRow(slot, slot.id === activeId)).join('');
+    return `<section class="modal-section" id="saved-games-section" aria-labelledby="saved-games-title">
+      <h3 id="saved-games-title">💾 Saved Games</h3>
+      <div class="insp-k">Each saved game keeps its own map and city. Your city autosaves into the slot marked Playing; starting a new world or loading another save never overwrites it.
+        <kbd>Ctrl/⌘+S</kbd> saves now.</div>
+      <div class="save-new-row">
+        <label for="save-new-name" class="sr-only">Name for a new saved game</label>
+        <input type="text" id="save-new-name" class="text-input" maxlength="48" value="${esc(state.worldName)}" autocomplete="off" />
+        <button type="button" id="btn-save-new" class="primary-btn">Save as new</button>
+        <button type="button" id="btn-import-save" class="secondary-btn" title="Load a saved game from a .json file you exported">Import file…</button>
+        <input type="file" id="save-import-file" accept=".json,application/json" hidden />
+      </div>
+      <div id="save-slots-note" class="save-slots-note${this.savesNoteBad ? ' save-slots-note-bad' : ''}" role="status" aria-live="polite">${esc(this.savesNote)}</div>
+      ${
+        rows
+          ? `<ul class="save-slot-list" aria-label="Saved games">${rows}</ul>`
+          : `<p class="insp-k">No saved games yet. Press <strong>Save as new</strong>, or just play: your city autosaves.</p>`
+      }
+      <div class="insp-k">Saved games use about ${usedMb.toFixed(1)} MB of your browser's storage (browsers allow roughly 5–10 MB). If it fills up, export a game to a file and delete it here.</div>
+    </section>`;
+  }
+
+  private renderSavedGameRow(slot: SaveSlotInfo, isActive: boolean): string {
+    const editing = this.savesEditing?.id === slot.id ? this.savesEditing.mode : null;
+    const ageRoman = slot.era ? ['I', 'II', 'III'][slot.era - 1] : undefined;
+    const bits = [
+      slot.mapLabel ? esc(slot.mapLabel) : null,
+      slot.seed != null ? `seed ${slot.seed}` : null,
+      ageRoman ? `Age ${ageRoman}` : null,
+      slot.population != null ? `${slot.population.toLocaleString()} pop` : null,
+      slot.year != null ? `Year ${slot.year}` : null,
+      formatSavedAt(slot.savedAt),
+      `${(slot.bytes / 1_000_000).toFixed(1)} MB`,
+    ].filter(Boolean);
+    const nameEsc = esc(slot.name);
+    const id = esc(slot.id);
+    let body: string;
+    if (editing === 'rename') {
+      body = `<div class="save-slot-edit">
+        <label for="save-rename-${id}" class="sr-only">New name for ${nameEsc}</label>
+        <input type="text" id="save-rename-${id}" class="text-input" maxlength="48" value="${nameEsc}" data-save-rename-input="${id}" />
+        <button type="button" class="primary-btn" data-save-act="rename-ok" data-slot-id="${id}">Rename</button>
+        <button type="button" class="secondary-btn" data-save-act="cancel" data-slot-id="${id}">Cancel</button>
+      </div>`;
+    } else if (editing === 'delete') {
+      body = `<div class="save-slot-edit">
+        <span class="save-slot-warn">Delete “${nameEsc}”? This cannot be undone.${isActive ? ' The game you are playing stays open and will save to a new slot.' : ''}</span>
+        <button type="button" class="danger-action-btn" data-save-act="delete-ok" data-slot-id="${id}">Delete</button>
+        <button type="button" class="secondary-btn" data-save-act="cancel" data-slot-id="${id}">Keep it</button>
+      </div>`;
+    } else if (editing === 'overwrite') {
+      body = `<div class="save-slot-edit">
+        <span class="save-slot-warn">Replace “${nameEsc}” with the city you are playing now?</span>
+        <button type="button" class="danger-action-btn" data-save-act="overwrite-ok" data-slot-id="${id}">Replace</button>
+        <button type="button" class="secondary-btn" data-save-act="cancel" data-slot-id="${id}">Cancel</button>
+      </div>`;
+    } else {
+      body = `<div class="save-slot-actions">
+        ${isActive ? '' : `<button type="button" class="primary-btn" data-save-act="load" data-slot-id="${id}" aria-label="Load ${nameEsc}">Load</button>`}
+        <button type="button" class="${isActive ? 'primary-btn' : 'secondary-btn'}" data-save-act="${isActive ? 'save-now' : 'overwrite'}" data-slot-id="${id}" aria-label="${isActive ? 'Save now to' : 'Save current city over'} ${nameEsc}">${isActive ? 'Save now' : 'Save here'}</button>
+        <button type="button" class="secondary-btn" data-save-act="rename" data-slot-id="${id}" aria-label="Rename ${nameEsc}">Rename</button>
+        <button type="button" class="secondary-btn" data-save-act="duplicate" data-slot-id="${id}" aria-label="Duplicate ${nameEsc}">Duplicate</button>
+        <button type="button" class="secondary-btn" data-save-act="export" data-slot-id="${id}" aria-label="Export ${nameEsc} to a file">Export</button>
+        <button type="button" class="secondary-btn" data-save-act="delete" data-slot-id="${id}" aria-label="Delete ${nameEsc}">Delete</button>
+      </div>`;
+    }
+    return `<li class="save-slot${isActive ? ' save-slot-active' : ''}" data-slot-row="${id}">
+      <div class="save-slot-main">
+        <strong class="save-slot-name">${nameEsc}</strong>${isActive ? ' <span class="save-slot-badge">Playing</span>' : ''}
+        <div class="insp-k">${bits.join(' · ')}</div>
+      </div>
+      ${body}
+    </li>`;
+  }
+
+  private setSavesNote(text: string, bad = false): void {
+    this.savesNote = text;
+    this.savesNoteBad = bad;
+  }
+
+  private applySaveResult(res: SaveResult, okText: string): boolean {
+    if (res.ok) this.setSavesNote(okText);
+    else this.setSavesNote(res.message, true);
+    return res.ok;
+  }
+
+  private wireSavedGames(): void {
+    const api = this.deps.saveSlots;
+    if (!api) {
+      document.getElementById('btn-save-local')?.addEventListener('click', () => {
+        this.deps.saveToLocalStorage();
+      });
+      document.getElementById('btn-load-local')?.addEventListener('click', () => {
+        if (this.deps.loadFromLocalStorage()) {
+          void closeTopLayer(this.worldDialog);
+        }
+      });
+      return;
+    }
+
+    const refocus = (selector: string): void => {
+      this.renderWorld();
+      (this.worldBody.querySelector(selector) as HTMLElement | null)?.focus();
+    };
+
+    document.getElementById('btn-save-new')?.addEventListener('click', () => {
+      const input = document.getElementById('save-new-name') as HTMLInputElement | null;
+      const res = api.saveAsNew((input?.value ?? '').trim() || this.deps.getState().worldName);
+      this.applySaveResult(res, res.ok ? `Saved as “${res.slot.name}”.` : '');
+      this.savesEditing = null;
+      refocus('#btn-save-new');
     });
 
-    document.getElementById('btn-load-local')?.addEventListener('click', () => {
-      if (this.deps.loadFromLocalStorage()) {
-        void closeTopLayer(this.worldDialog);
-      }
+    const fileInput = document.getElementById('save-import-file') as HTMLInputElement | null;
+    document.getElementById('btn-import-save')?.addEventListener('click', () => fileInput?.click());
+    fileInput?.addEventListener('change', () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      void api.importFromFile(file).then((res) => {
+        this.applySaveResult(res, res.ok ? `Imported “${res.slot.name}”. Press Load to play it.` : '');
+        refocus('#btn-import-save');
+      });
+    });
+
+    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-save-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.slotId ?? '';
+        const act = btn.dataset.saveAct;
+        const slotBtn = `[data-slot-id="${id}"]`;
+        const nameOf = (): string => api.list().find((x) => x.id === id)?.name ?? 'saved game';
+        switch (act) {
+          case 'load':
+            if (api.load(id)) void closeTopLayer(this.worldDialog);
+            return;
+          case 'save-now': {
+            const res = api.saveInto(id);
+            this.applySaveResult(res, res.ok ? `Saved “${res.slot.name}”.` : '');
+            refocus(`[data-save-act="save-now"]${slotBtn}`);
+            return;
+          }
+          case 'overwrite':
+            this.savesEditing = { id, mode: 'overwrite' };
+            refocus(`[data-save-act="overwrite-ok"]${slotBtn}`);
+            return;
+          case 'overwrite-ok': {
+            const res = api.saveInto(id);
+            this.savesEditing = null;
+            this.applySaveResult(res, res.ok ? `Replaced “${res.slot.name}” with your current city.` : '');
+            refocus(`[data-save-act="save-now"]${slotBtn}`);
+            return;
+          }
+          case 'rename':
+            this.savesEditing = { id, mode: 'rename' };
+            refocus(`[data-save-rename-input="${id}"]`);
+            return;
+          case 'rename-ok': {
+            const input = this.worldBody.querySelector<HTMLInputElement>(`[data-save-rename-input="${id}"]`);
+            const res = api.rename(id, input?.value ?? '');
+            if (res.ok) this.savesEditing = null;
+            this.applySaveResult(res, res.ok ? `Renamed to “${res.slot.name}”.` : '');
+            refocus(res.ok ? `[data-save-act="rename"]${slotBtn}` : `[data-save-rename-input="${id}"]`);
+            return;
+          }
+          case 'duplicate': {
+            const res = api.duplicate(id);
+            this.applySaveResult(res, res.ok ? `Duplicated as “${res.slot.name}”.` : '');
+            refocus('#btn-save-new');
+            return;
+          }
+          case 'export': {
+            const ok = api.exportToFile(id);
+            this.setSavesNote(ok ? `Exported “${nameOf()}”.` : 'Could not export that saved game.', !ok);
+            refocus(`[data-save-act="export"]${slotBtn}`);
+            return;
+          }
+          case 'delete':
+            this.savesEditing = { id, mode: 'delete' };
+            refocus(`[data-save-act="cancel"]${slotBtn}`);
+            return;
+          case 'delete-ok': {
+            const name = nameOf();
+            const gone = api.remove(id);
+            this.savesEditing = null;
+            this.setSavesNote(gone ? `Deleted “${name}”.` : 'That saved game was already gone.', !gone);
+            refocus('#btn-save-new');
+            return;
+          }
+          case 'cancel':
+            this.savesEditing = null;
+            refocus(`[data-save-act]${slotBtn}`);
+            return;
+        }
+      });
+    });
+    this.worldBody.querySelectorAll<HTMLInputElement>('[data-save-rename-input]').forEach((inp) => {
+      inp.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          this.worldBody.querySelector<HTMLButtonElement>('[data-save-act="rename-ok"]')?.click();
+        } else if (ev.key === 'Escape') {
+          ev.stopPropagation();
+          this.savesEditing = null;
+          this.renderWorld();
+        }
+      });
     });
   }
 

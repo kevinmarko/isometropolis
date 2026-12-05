@@ -27,6 +27,7 @@ import { isNonHostileRelation } from './regional.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
 import { excavateRuinsTile } from './tourism.ts';
+import { isNightlifeVenue } from './nightlife.ts';
 import {
   awardWarRelicDrop,
   collectSupplyHubsByCiv,
@@ -2722,7 +2723,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             (t.structure === 'market' ||
               t.structure === 'tavern' ||
               t.structure === 'emporium' ||
-              t.structure === 'office_tower') &&
+              t.structure === 'office_tower' ||
+              isNightlifeVenue(t.structure)) &&
             (t.retailStock ?? 0) < 92
         ) ??
           findNearestTile(

@@ -18,6 +18,13 @@ import { getTerrainMeshCache, renderWorld, resolveAutoPreviewRotation, type Smar
 import { isRotateKeyBlockedTarget } from './ui/keyboardFocus.ts';
 import { subwayCurveViewAction } from './ui/subwayCurveView.ts';
 import { recommendSmartToolForTile } from './sim/smartTools.ts';
+import {
+  MAP_PRESET_LABELS,
+  createSaveSlots,
+  type SaveResult,
+  type SlotMeta,
+  type StorageLike,
+} from './sim/saveSlots.ts';
 import { locateSmartFixTarget } from './sim/smartFixTarget.ts';
 import { problemTileKeys, type ProblemKind } from './sim/problemSpots.ts';
 import type { UndergroundFilters } from './render/undergroundRenderer.ts';
@@ -101,6 +108,7 @@ import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render
 import { ModalsController } from './ui/modals.ts';
 import './style.css';
 
+/** The single autosave older builds wrote; moved into a saved-game slot on first start (see sim/saveSlots.ts). */
 const STORAGE_KEY = 'isometropolis_autosave_v9';
 const PROBLEM_BADGES_KEY = 'isopantheon_problem_badges_v1';
 
@@ -142,6 +150,22 @@ const sound = new SoundEngine();
 const hud = new HudView();
 
 let startedFreshShowcase = false; // set by loadInitialWorld (function hoisting) when no autosave exists
+/** Browser storage for saved games; a blocked/unavailable localStorage degrades to "saving fails with a message". */
+function browserStorage(): StorageLike {
+  try {
+    return localStorage;
+  } catch {
+    const no = (): never => {
+      throw new Error('storage unavailable');
+    };
+    return { length: 0, key: no, getItem: no, setItem: no, removeItem: no };
+  }
+}
+const saveSlots = createSaveSlots(browserStorage());
+/** The saved-game slot the running world autosaves into; null until the world has been saved once. */
+let activeSlotId: string | null = null;
+/** Which map the running world came from (a preset or the showcase), recorded with each save for the list. */
+let currentMap: { key?: string; label?: string } = {};
 let state = loadInitialWorld();
 let activeTool: ToolId = 'inspect';
 let overlay: OverlayMode = 'none';
@@ -333,32 +357,179 @@ function pruneSelectedUnits(): void {
 
 function loadInitialWorld(): WorldState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      return WorldState.deserialize(raw);
+    saveSlots.migrateLegacy(STORAGE_KEY, { name: 'Autosave' });
+    const slots = saveSlots.list();
+    const lastId = saveSlots.getActiveId();
+    // Last-played slot first, then the rest newest-first, so one damaged save never blocks the others.
+    const order = [...slots].sort((a, b) => Number(b.id === lastId) - Number(a.id === lastId));
+    for (const slot of order) {
+      const raw = saveSlots.load(slot.id);
+      if (!raw) continue;
+      try {
+        const world = WorldState.deserialize(raw);
+        if (slot.era == null) {
+          // A save from before slots existed: record its facts now so the list can describe it.
+          const chosen = world.getChosenCiv();
+          saveSlots.updateMeta(slot.id, {
+            seed: world.worldSeed,
+            era: chosen.era,
+            population: chosen.population,
+            year: world.paceYear,
+          });
+        }
+        activeSlotId = slot.id;
+        currentMap = { key: slot.mapKey, label: slot.mapLabel };
+        saveSlots.setActiveId(slot.id);
+        return world;
+      } catch {
+        // Stale/invalid slot: leave it in the list (never delete a player's save) and try the next.
+      }
     }
   } catch {
-    // Ignore stale/invalid localStorage and start fresh Simtropolis Bay
+    // Ignore unreadable storage and start fresh Simtropolis Bay
   }
   startedFreshShowcase = true;
+  currentMap = { key: 'showcase', label: MAP_PRESET_LABELS.showcase };
   return createShowcaseMetropolis();
 }
 
 let hasUnsavedChanges = false;
 let autosaveScheduled = false;
 
-function saveWorld(silent = false): void {
+function currentSlotMeta(): SlotMeta {
+  const chosen = state.getChosenCiv();
+  return {
+    mapKey: currentMap.key,
+    mapLabel: currentMap.label,
+    seed: state.worldSeed,
+    era: chosen.era,
+    population: chosen.population,
+    year: state.paceYear,
+  };
+}
+
+let autosaveFailureShown = false;
+
+/**
+ * Write the running world to browser storage. By default into the active slot (a first save, or `asNew`, makes a
+ * new one named `name` or after the world). `intoId` writes into another existing slot and makes it the active one.
+ */
+function saveWorld(
+  silent = false,
+  opts: { asNew?: boolean; name?: string; intoId?: string } = {}
+): SaveResult {
+  let res: SaveResult;
   try {
-    localStorage.setItem(STORAGE_KEY, state.serialize());
-    hasUnsavedChanges = false;
-    if (!silent) {
-      state.addChronicle(`World "${state.worldName}" saved to browser storage.`, 'good');
-      hud.updateMetrics(state, true);
-      hud.announce('World saved to browser storage');
-    }
+    const targetId = opts.asNew ? null : (opts.intoId ?? activeSlotId);
+    res = saveSlots.saveSlot({
+      id: targetId,
+      // New slots are named after the world; overwrites keep their (possibly renamed) name unless asked.
+      name: opts.name,
+      nameIfNew: state.worldName,
+      data: state.serialize(),
+      meta: currentSlotMeta(),
+    });
   } catch {
-    if (!silent) hud.announce('Could not save world to browser storage');
+    res = { ok: false, reason: 'unavailable', message: 'Could not save the world.' };
   }
+  if (res.ok) {
+    activeSlotId = res.slot.id;
+    saveSlots.setActiveId(res.slot.id);
+    hasUnsavedChanges = false;
+    autosaveFailureShown = false;
+    if (!silent) {
+      state.addChronicle(`World "${state.worldName}" saved as "${res.slot.name}".`, 'good');
+      hud.updateMetrics(state, true);
+      hud.announce(`Saved "${res.slot.name}"`);
+    }
+  } else if (!silent) {
+    hud.announceFailure(res.message);
+  } else if (!autosaveFailureShown) {
+    // A failing background autosave must not go unnoticed (progress would be lost), but say it once, not per tick.
+    autosaveFailureShown = true;
+    hud.announceFailure(`Autosave failed. ${res.message}`);
+  }
+  return res;
+}
+
+/** Keep the running world's unsaved progress in its slot before it is swapped for another world. */
+function flushBeforeWorldSwap(): void {
+  if (hasUnsavedChanges) saveWorld(true);
+}
+
+function enterSlot(id: string, map: { key?: string; label?: string }): void {
+  activeSlotId = id;
+  currentMap = map;
+  saveSlots.setActiveId(id);
+}
+
+/** Load a saved game into the running session. The world being left keeps its own slot, so nothing is lost. */
+function loadWorldFromSlot(id: string): boolean {
+  const raw = saveSlots.load(id);
+  const info = saveSlots.list().find((s) => s.id === id);
+  if (!raw || !info) {
+    hud.announceFailure('That saved game could not be found');
+    return false;
+  }
+  try {
+    flushBeforeWorldSwap();
+    state = WorldState.deserialize(raw);
+    resetUiForNewWorld();
+    enterSlot(id, { key: info.mapKey, label: info.mapLabel });
+    hud.updateInspector(null, state, routeQueryActive);
+    const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
+    cam.rotation = 0;
+    centerCameraOnTile(cam, cap.x, cap.y);
+    syncHudPlannerToggles();
+    hasUnsavedChanges = false;
+    hud.updateMetrics(state, true);
+    hud.announce(`Loaded "${info.name}"`);
+    sound.playBlessing();
+    maybeOpenPendingDilemma();
+    return true;
+  } catch {
+    hud.announceFailure('Failed to load that saved game. It may be damaged; it was not deleted.');
+    return false;
+  }
+}
+
+function safeFileStem(name: string): string {
+  return name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40) || 'isometropolis-save';
+}
+
+function exportSlotToFile(id: string): boolean {
+  const raw = saveSlots.load(id);
+  const info = saveSlots.list().find((s) => s.id === id);
+  if (!raw || !info) return false;
+  const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeFileStem(info.name)}.isometropolis.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  return true;
+}
+
+async function importSlotFromFile(file: File): Promise<SaveResult> {
+  let raw = '';
+  let world: WorldState;
+  try {
+    raw = await file.text();
+    world = WorldState.deserialize(raw);
+  } catch {
+    return { ok: false, reason: 'invalid', message: 'That file is not an Isometropolis saved game.' };
+  }
+  return saveSlots.saveSlot({
+    name: world.worldName || file.name.replace(/\.[^.]*$/, ''),
+    data: raw,
+    meta: {
+      mapLabel: 'Imported',
+      seed: world.worldSeed,
+      era: world.getChosenCiv().era,
+      population: world.getChosenCiv().population,
+      year: world.paceYear,
+    },
+  });
 }
 
 function scheduleBackgroundAutosave(): void {
@@ -411,7 +582,15 @@ function resetUiForNewWorld(): void {
 
 const modals = new ModalsController({
   getState: () => state,
-  replaceState: (nextState) => {
+  replaceState: (nextState, presetUsed, mapLabel) => {
+    // The old city stays in its slot; the new world gets a slot of its own on its first save.
+    flushBeforeWorldSwap();
+    activeSlotId = null;
+    saveSlots.setActiveId(null);
+    currentMap = {
+      key: presetUsed,
+      label: mapLabel ?? (presetUsed ? MAP_PRESET_LABELS[presetUsed] : undefined),
+    };
     state = nextState;
     resetUiForNewWorld();
     const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
@@ -454,31 +633,38 @@ const modals = new ModalsController({
     if (sfx === 'alert') sound.playAlert();
     else if (sfx === 'click') sound.playClick();
   },
-  saveToLocalStorage: () => saveWorld(false),
+  saveToLocalStorage: () => {
+    saveWorld(false);
+  },
   getSecondsPerTick: () => (simSpeed === 0 ? null : secondsPerWorldTick(simSpeed)),
   loadFromLocalStorage: () => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        hud.announce('No browser save found');
-        return false;
-      }
-      state = WorldState.deserialize(raw);
-      resetUiForNewWorld();
-      hud.updateInspector(null, state, routeQueryActive);
-      const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
-      centerCameraOnTile(cam, cap.x, cap.y);
-      syncHudPlannerToggles();
-      hasUnsavedChanges = false;
-      hud.updateMetrics(state, true);
-      hud.announce(`Loaded ${state.worldName}`);
-      sound.playBlessing();
-      maybeOpenPendingDilemma();
-      return true;
-    } catch {
-      hud.announce('Failed to load browser save');
+    const id = activeSlotId ?? saveSlots.list()[0]?.id;
+    if (!id) {
+      hud.announce('No saved game found');
       return false;
     }
+    return loadWorldFromSlot(id);
+  },
+  saveSlots: {
+    list: () => saveSlots.list(),
+    activeId: () => activeSlotId,
+    totalBytes: () => saveSlots.totalBytes(),
+    saveAsNew: (name) => saveWorld(false, { asNew: true, name }),
+    saveInto: (id) => saveWorld(false, { intoId: id }),
+    load: (id) => loadWorldFromSlot(id),
+    rename: (id, name) => saveSlots.rename(id, name),
+    duplicate: (id) => saveSlots.duplicate(id),
+    remove: (id) => {
+      const gone = saveSlots.remove(id);
+      // Deleting the slot being played: the open game stays as it is and starts a new slot when next saved.
+      if (gone && id === activeSlotId) {
+        activeSlotId = null;
+        saveSlots.setActiveId(null);
+      }
+      return gone;
+    },
+    exportToFile: (id) => exportSlotToFile(id),
+    importFromFile: (file) => importSlotFromFile(file),
   },
 });
 
@@ -2345,6 +2531,10 @@ window.addEventListener('keydown', (e) => {
     } else if ((key === 'z' && e.shiftKey) || key === 'y') {
       e.preventDefault();
       performRedo();
+    } else if (key === 's' && !e.shiftKey) {
+      // Quicksave into the current saved game (the browser's own "Save page" would be useless here).
+      e.preventDefault();
+      if (!e.repeat) saveWorld(false);
     }
     return;
   }
@@ -3146,6 +3336,10 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
     },
     loadShowcase: () => {
       const next = createShowcaseMetropolis();
+      flushBeforeWorldSwap();
+      activeSlotId = null;
+      saveSlots.setActiveId(null);
+      currentMap = { key: 'showcase', label: MAP_PRESET_LABELS.showcase };
       state = next;
       resetUiForNewWorld();
       cam.rotation = 0;

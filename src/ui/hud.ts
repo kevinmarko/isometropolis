@@ -1089,7 +1089,7 @@ export class HudView {
       `${dmKey?.youth ?? 0}:${dmKey?.workingAge ?? 0}:${dmKey?.seniors ?? 0}:${Math.round((dmKey?.pensionCostGold ?? 0) * 10)}:${Math.round((dmKey?.seniorCareDemandFactor ?? 1) * 10)}:` +
       `${mgKey?.brainDrainOut ?? 0}:${mgKey?.talentInflow ?? 0}:${mgKey?.pushScore ?? 0}:${mgKey?.pullScore ?? 0}:` +
       `${arKey?.artifacts.length ?? 0}:${slottedArtCount}:${arKey?.activeSetCount ?? 0}:` +
-      `${tmKey?.visitorsTotal ?? 0}:${gwKey?.ferry ?? 0}:${gwKey?.grandCentral ?? 0}:${gwKey?.highway ?? 0}:${gwKey?.airdock ?? 0}:${Math.round((tmKey?.totalTourismGold ?? 0) * 10)}:${tmKey?.isNightlifeActive ? 1 : 0}:${Math.round((tmKey?.crimeNightlifeDamping ?? 1) * 100)}:${tmKey?.eventTransitRidershipBoost ?? 0}:${surgeKey}:` +
+      `${tmKey?.visitorsTotal ?? 0}:${gwKey?.ferry ?? 0}:${gwKey?.grandCentral ?? 0}:${gwKey?.highway ?? 0}:${gwKey?.airdock ?? 0}:${Math.round((tmKey?.totalTourismGold ?? 0) * 10)}:${tmKey?.isNightlifeActive ? 1 : 0}:${tmKey?.nightlifeVenueCount ?? 0}:${tmKey?.neonDistricts ?? 0}:${Math.round((tmKey?.crimeNightlifeDamping ?? 1) * 100)}:${tmKey?.eventTransitRidershipBoost ?? 0}:${surgeKey}:` +
       `${rcKey?.rank ?? 0}:${rcKey?.tourismSharePct ?? 0}:${Math.round((rcKey?.competitionGoldPerTick ?? 0) * 10)}`;
     if (!force && metricsKey === this.lastMetricsKey) {
       this.syncEnvironmentReadouts(state);
@@ -1195,6 +1195,16 @@ export class HudView {
       ['civ_courthouse', 'courthouse'],
       ['civ_post_office', 'post_office'],
       ['civ_museum', 'museum'],
+      ['civ_jazz_club', 'jazz_club'],
+      ['civ_izakaya_alley', 'izakaya_alley'],
+      ['civ_rooftop_bar', 'rooftop_bar'],
+      ['civ_karaoke_tower', 'karaoke_tower'],
+      ['civ_nightclub', 'nightclub'],
+      ['civ_cabaret_theater', 'cabaret_theater'],
+      ['civ_night_market', 'night_market'],
+      ['civ_neon_casino', 'neon_casino'],
+      ['civ_pool_hall', 'pool_hall'],
+      ['civ_card_room', 'card_room'],
       ['civ_lighthouse', 'lighthouse'],
       ['civ_cathedral', 'cathedral'],
       ['civ_observation_tower', 'observation_tower'],
@@ -1444,7 +1454,7 @@ export class HudView {
         <span><span aria-hidden="true">🎓</span> Edu: <strong>${econ.systems.educationLevel}%</strong></span>
         <span><span aria-hidden="true">🚌</span> Transit: <strong>${econ.systems.transitPct}%</strong></span>
         <span title="Arriving Visitors (Docks/Ferries, Rail Stations, Trade/Highways &amp; Airdocks/Spaceports)"><span aria-hidden="true">🧳</span> Tourists: <strong>${tour?.visitorsTotal ?? 0} (+${(tour?.totalTourismGold ?? 0).toFixed(1)}🪙/t)</strong></span>
-        <span title="Evening Entertainment &amp; Tavern/Venue Spending"><span aria-hidden="true">🌙</span> Nightlife: <strong>+${(tour?.nightlifeGold ?? 0).toFixed(1)}🪙/t${tour?.isNightlifeActive ? ' (Live)' : ''}</strong></span>
+        <span title="Evening Entertainment &amp; Tavern/Venue Spending. Powered clubs, bars, markets and casinos earn a bonus when 3+ stand within 4 tiles of each other (a neon district)."><span aria-hidden="true">🌙</span> Nightlife: <strong>+${(tour?.nightlifeGold ?? 0).toFixed(1)}🪙/t${tour?.isNightlifeActive ? ' (Live)' : ''}</strong>${(tour?.nightlifeVenueCount ?? 0) > 0 ? ` · ${tour?.nightlifeVenueCount} venue${tour?.nightlifeVenueCount === 1 ? '' : 's'}${(tour?.neonDistricts ?? 0) > 0 ? ` · 🌃 ${tour?.neonDistricts} neon district${tour?.neonDistricts === 1 ? '' : 's'}` : ''}` : ''}</span>
         <span title="${unslottedRelics > 0 ? `${unslottedRelics} uncurated Relic(s) ready in Vault — exhibit in a Museum or Cathedral!` : 'Discovered Relics &amp; Active 2+/3-Piece Landmark Set Bonuses'}"><span aria-hidden="true">🏺</span> Relics: <strong>${arch?.artifacts.length ?? 0} (${arch?.activeSetCount ?? 0} sets)</strong>${unslottedRelics > 0 ? ' ✨' : ''}</span>
         <span><span aria-hidden="true">💰</span> Tax: <strong>${chosen.taxRate ?? 9}%</strong></span>
         ${econ.counts.blueprints > 0 ? `<span><span aria-hidden="true">🚧</span> Sites: <strong>${econ.counts.blueprints}</strong></span>` : ''}

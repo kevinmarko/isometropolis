@@ -647,6 +647,17 @@ const COMMERCIAL_PLAZA_LAMP_STRUCTS = new Set<string>([
   'market',
   'tavern',
   'bank',
+  // nightlife venues light their forecourts like the tavern does
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'nightclub',
+  'cabaret_theater',
+  'night_market',
+  'neon_casino',
+  'pool_hall',
+  'card_room',
 ]);
 
 const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([

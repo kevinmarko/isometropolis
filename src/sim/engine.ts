@@ -595,6 +595,17 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'science_hall',
   'campus_quad',
   'campus_field',
+  // Nightlife districts (appended; never reorder)
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'nightclub',
+  'cabaret_theater',
+  'night_market',
+  'neon_casino',
+  'pool_hall',
+  'card_room',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -4074,6 +4085,16 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_courthouse') return 'courthouse';
     if (tool === 'civ_post_office') return 'post_office';
     if (tool === 'civ_museum') return 'museum';
+    if (tool === 'civ_jazz_club') return 'jazz_club';
+    if (tool === 'civ_izakaya_alley') return 'izakaya_alley';
+    if (tool === 'civ_rooftop_bar') return 'rooftop_bar';
+    if (tool === 'civ_karaoke_tower') return 'karaoke_tower';
+    if (tool === 'civ_nightclub') return 'nightclub';
+    if (tool === 'civ_cabaret_theater') return 'cabaret_theater';
+    if (tool === 'civ_night_market') return 'night_market';
+    if (tool === 'civ_neon_casino') return 'neon_casino';
+    if (tool === 'civ_pool_hall') return 'pool_hall';
+    if (tool === 'civ_card_room') return 'card_room';
     if (tool === 'civ_lighthouse') return 'lighthouse';
     if (tool === 'civ_cathedral') return 'cathedral';
     if (tool === 'civ_observation_tower') return 'observation_tower';

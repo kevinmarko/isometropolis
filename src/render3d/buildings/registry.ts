@@ -10,6 +10,7 @@ import { CIVIC_BUILDERS, CivicStructureType } from './civic.ts';
 import { LANDMARK_BUILDERS, LandmarkStructureType } from './landmarks.ts';
 import { WONDER_BUILDERS, WonderStructureType } from './wonders.ts';
 import { UTILITY_PLANT_BUILDERS, UtilityPlantStructureType } from './utilityPlants.ts';
+import { NIGHTLIFE_BUILDERS, NightlifeBuilderType } from './nightlife.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -73,7 +74,8 @@ export type M2BuildingStructureType =
   | CivicStructureType
   | LandmarkStructureType
   | WonderStructureType
-  | UtilityPlantStructureType;
+  | UtilityPlantStructureType
+  | NightlifeBuilderType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -82,6 +84,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...LANDMARK_BUILDERS,
   ...WONDER_BUILDERS,
   ...UTILITY_PLANT_BUILDERS,
+  ...NIGHTLIFE_BUILDERS,
 };
 
 /**
@@ -445,6 +448,17 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   science_hall: 'building',
   campus_quad: 'building',
   campus_field: 'building',
+  // Nightlife districts: neon late-night venues (buildings/nightlife.ts)
+  jazz_club: 'building',
+  izakaya_alley: 'building',
+  rooftop_bar: 'building',
+  karaoke_tower: 'building',
+  nightclub: 'building',
+  cabaret_theater: 'building',
+  night_market: 'building',
+  neon_casino: 'building',
+  pool_hall: 'building',
+  card_room: 'building',
 };
 
 export function assertStructureCoverage(): {
