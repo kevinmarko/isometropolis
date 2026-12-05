@@ -404,6 +404,8 @@ import {
   UtilityShortage,
   VictoryProgress,
   VictoryRecord,
+  ToolApplyOptions,
+  UndergroundClearMask,
   WarfarePacingMode,
   CrisisSettings,
   WarRelicId,
@@ -2355,8 +2357,28 @@ export class WorldState implements WorldContext {
   /**
    * The single "can the Demolish tool clear this tile" rule, shared by the preview count and the apply loop.
    * Keeps the last Town Hall, and leaves structures that belong to another civ alone.
+   * When `undergroundOnly` is set (Underground X-Ray mode), ONLY matching underground layers are clearable and
+   * surface buildings, roads, zones, elevated decks, and trees are strictly protected.
    */
-  private makeSmiteClearPredicate(chosenId: number): (t: Tile | undefined) => boolean {
+  private makeSmiteClearPredicate(
+    chosenId: number,
+    undergroundOnly?: UndergroundClearMask
+  ): (t: Tile | undefined) => boolean {
+    if (undergroundOnly) {
+      return (t) => {
+        if (!t) return false;
+        if (t.ownerCivId !== null && t.ownerCivId !== chosenId) return false;
+        if (
+          undergroundOnly.subway &&
+          (t.subwayTunnel || t.hasSubwayStation || t.structure === 'metro_station')
+        ) {
+          return true;
+        }
+        if (undergroundOnly.tunnels && (t.tunnelTube || t.isTunnel)) return true;
+        if (undergroundOnly.water && t.waterPipe) return true;
+        return false;
+      };
+    }
     return (t) => {
       if (!t) return false;
       if (t.structure !== 'none') {
@@ -4221,7 +4243,7 @@ export class WorldState implements WorldContext {
     return { totalFaith: d.totalFaith, validTiles: d.validTiles, label: d.label };
   }
 
-  public previewToolDetails(tool: ToolId, coords: Coord[]): ToolPreviewDetails {
+  public previewToolDetails(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolPreviewDetails {
     const def = TOOL_DEFS[tool];
     const emptyDetails = (label = '', totalFaith = 0, validTiles = 0): ToolPreviewDetails => ({
       totalFaith,
@@ -4259,10 +4281,50 @@ export class WorldState implements WorldContext {
     }
 
     if (tool === 'smite_clear') {
+      const ugMask = opts?.undergroundOnly;
       // Preview and apply share one predicate, so the count is exactly what a click will clear. Apply costs no Faith.
-      const isClearable = this.makeSmiteClearPredicate(this.getChosenCiv().id);
+      const isClearable = this.makeSmiteClearPredicate(this.getChosenCiv().id, ugMask);
       const hits = coords.map((c) => this.tiles[c.y]?.[c.x]).filter((t) => isClearable(t));
       const clearable = hits.length;
+      if (ugMask) {
+        const onlySubway = Boolean(ugMask.subway && !ugMask.water && !ugMask.tunnels);
+        if (clearable === 0) {
+          return emptyDetails(
+            onlySubway ? 'No Subway Tunnel here · Surface Safe' : 'No underground layer here · Surface Safe',
+            0,
+            0
+          );
+        }
+        let subwayHits = 0;
+        let boreHits = 0;
+        let pipeHits = 0;
+        for (const t of hits) {
+          if (ugMask.subway && (t!.subwayTunnel || t!.hasSubwayStation || t!.structure === 'metro_station')) {
+            subwayHits++;
+          } else if (ugMask.tunnels && (t!.tunnelTube || t!.isTunnel)) {
+            boreHits++;
+          } else if (ugMask.water && t!.waterPipe) {
+            pipeHits++;
+          }
+        }
+        const unit =
+          subwayHits === clearable
+            ? clearable === 1
+              ? 'Subway Tunnel'
+              : 'Subway Tunnels'
+            : pipeHits === clearable
+              ? clearable === 1
+                ? 'Water Pipe'
+                : 'Water Pipes'
+              : boreHits === clearable
+                ? clearable === 1
+                  ? 'Road/Rail Bore'
+                  : 'Road/Rail Bores'
+                : clearable === 1
+                  ? 'Underground Tile'
+                  : 'Underground Tiles';
+        return emptyDetails(`Erase ${clearable} ${unit} · Surface Safe`, 0, clearable);
+      }
       const viaducts = hits.filter((t) => t!.structure !== 'none' && isViaductOverhead(t, this.tiles)).length;
       const decks = hits.filter((t) => isHighwayOverpass(t)).length;
       // When every hit only loses its raised deck, say so, so the player sees the ground is safe
@@ -5784,7 +5846,7 @@ export class WorldState implements WorldContext {
     return aborted ? undefined : scope;
   }
 
-  public applyToolToTiles(tool: ToolId, coords: Coord[]): ToolApplyOutcome {
+  public applyToolToTiles(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolApplyOutcome {
     if (coords.length === 0 || tool === 'inspect' || tool === 'pan' || tool === 'command_units') {
       return { appliedCount: 0, faithSpent: 0, sound: 'click' };
     }
@@ -5825,7 +5887,7 @@ export class WorldState implements WorldContext {
         break;
       }
     }
-    const outcome = this.applyToolInner(tool, coords);
+    const outcome = this.applyToolInner(tool, coords, opts);
     if (outcome.appliedCount > 0 && tool === 'civ_road' && this.activeRoadStyle === 'highway') {
       this.noteJunctions(outcome, this.gradeSeparateExpressways(coords));
     }
@@ -7014,7 +7076,7 @@ export class WorldState implements WorldContext {
     return outcome;
   }
 
-  private applyToolInner(tool: ToolId, coords: Coord[]): ToolApplyOutcome {
+  private applyToolInner(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolApplyOutcome {
     const def = TOOL_DEFS[tool];
     const center = coords[coords.length - 1];
     const chosen = this.getChosenCiv();
@@ -7045,9 +7107,88 @@ export class WorldState implements WorldContext {
     }
 
     if (tool === 'smite_clear') {
+      const ugMask = opts?.undergroundOnly;
       let cleared = 0;
-      const isClearable = this.makeSmiteClearPredicate(chosen.id);
+      const isClearable = this.makeSmiteClearPredicate(chosen.id, ugMask);
       const tunnelHits: Array<{ x: number; y: number; groupId: number }> = [];
+      if (ugMask) {
+        let subwayCleared = 0;
+        let stationCleared = 0;
+        let boreCleared = 0;
+        let pipeCleared = 0;
+        for (const c of coords) {
+          const t = this.tiles[c.y]?.[c.x];
+          if (!t || !isClearable(t)) continue;
+          if (ugMask.subway && t.subwayTunnel) {
+            t.subwayTunnel = false;
+            t.subwayCurveGeom = undefined;
+            t.subwayDiagEdges = undefined;
+            t.subwayLevel = undefined;
+            t.subwayStationRot = undefined;
+            this.markTileDirty(c.x, c.y);
+            subwayCleared++;
+            cleared++;
+            continue;
+          }
+          if (ugMask.subway && t.hasSubwayStation) {
+            t.hasSubwayStation = false;
+            t.subwayLevel = undefined;
+            t.subwayStationRot = undefined;
+            this.markTileDirty(c.x, c.y);
+            stationCleared++;
+            cleared++;
+            continue;
+          }
+          if (ugMask.subway && t.structure === 'metro_station') {
+            this.destroyStructureAt(c.x, c.y, false, true);
+            stationCleared++;
+            cleared++;
+            continue;
+          }
+          if (ugMask.tunnels && (t.tunnelTube || t.isTunnel)) {
+            if (t.tunnelTube) tunnelHits.push({ x: c.x, y: c.y, groupId: t.tunnelTube.groupId });
+            t.tunnelTube = undefined;
+            t.isTunnel = false;
+            this.markTileDirty(c.x, c.y);
+            boreCleared++;
+            cleared++;
+            continue;
+          }
+          if (ugMask.water && t.waterPipe) {
+            t.waterPipe = false;
+            this.markTileDirty(c.x, c.y);
+            pipeCleared++;
+            cleared++;
+            continue;
+          }
+        }
+        if (cleared > 0) {
+          if (tunnelHits.length > 0) this.tidyTunnelsAfterClear(tunnelHits);
+          evaluateCitySystems(this);
+          this.recalculatePopAndCap();
+          this.rebuildTradeRoutes();
+          const parts: string[] = [];
+          if (subwayCleared > 0) parts.push(`${subwayCleared} subway tunnel${subwayCleared === 1 ? '' : 's'}`);
+          if (stationCleared > 0) parts.push(`${stationCleared} subway station${stationCleared === 1 ? '' : 's'}`);
+          if (boreCleared > 0) parts.push(`${boreCleared} road/rail bore${boreCleared === 1 ? '' : 's'}`);
+          if (pipeCleared > 0) parts.push(`${pipeCleared} water pipe${pipeCleared === 1 ? '' : 's'}`);
+          return {
+            appliedCount: cleared,
+            faithSpent: 0,
+            sound: 'bulldoze',
+            reason: `Erased ${parts.join(', ')} (surface protected).`,
+          };
+        }
+        const onlySubway = Boolean(ugMask.subway && !ugMask.water && !ugMask.tunnels);
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: onlySubway
+            ? 'No Subway Tunnel here (surface buildings protected).'
+            : 'No visible underground infrastructure here (surface protected).',
+        };
+      }
       const landfillClears: LandfillFootprint[] = [];
       const viaductsRemoved: Tile[] = [];
       // Tiles whose raised deck this drag has already taken down, and whether each is in the cleared count yet. The

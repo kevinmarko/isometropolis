@@ -27,7 +27,12 @@ import { subwayCurveViewAction } from './ui/subwayCurveView.ts';
 import { recommendSmartToolForTile } from './sim/smartTools.ts';
 import { locateSmartFixTarget } from './sim/smartFixTarget.ts';
 import { problemTileKeys, type ProblemKind } from './sim/problemSpots.ts';
-import type { UndergroundFilters } from './render/undergroundRenderer.ts';
+import {
+  SUBWAY_DEPTH_Y,
+  TUNNEL_DEPTH_Y,
+  WATER_DEPTH_Y,
+  type UndergroundFilters,
+} from './render/undergroundRenderer.ts';
 import {
   BRIDGE_KIND_DEFS,
   ERA_DEFS,
@@ -67,6 +72,7 @@ import {
   ToolId,
   ToolPreviewDetails,
   TransitMode,
+  UndergroundClearMask,
   ViewLayerMode,
   WarRelicId,
   ZoneDensity,
@@ -251,6 +257,67 @@ function syncHudPlannerToggles(): void {
  */
 const tweenPickCamera = new OrthographicCamera(-1, 1, 1, -1, 1, 1000);
 
+function isSubwayOnlyFocus(): boolean {
+  return Boolean(
+    undergroundFilters.subway &&
+      !undergroundFilters.water &&
+      !undergroundFilters.tunnels &&
+      undergroundFilters.power === false
+  );
+}
+
+function getActiveUndergroundClearMask(): UndergroundClearMask | undefined {
+  if (viewLayer !== 'underground') return undefined;
+  return {
+    subway: undergroundFilters.subway,
+    water: undergroundFilters.water,
+    tunnels: undergroundFilters.tunnels,
+  };
+}
+
+function syncUndergroundBarUI(): void {
+  const pipesEl = document.getElementById('ug-filter-pipes') as HTMLInputElement | null;
+  const subEl = document.getElementById('ug-filter-subway') as HTMLInputElement | null;
+  const tunEl = document.getElementById('ug-filter-tunnels') as HTMLInputElement | null;
+  const powEl = document.getElementById('ug-filter-power') as HTMLInputElement | null;
+  if (pipesEl) pipesEl.checked = undergroundFilters.water;
+  if (subEl) subEl.checked = undergroundFilters.subway;
+  if (tunEl) tunEl.checked = undergroundFilters.tunnels;
+  if (powEl) powEl.checked = undergroundFilters.power !== false;
+
+  const subOnly = isSubwayOnlyFocus();
+  const subOnlyBtn = document.getElementById('btn-ug-subway-only');
+  if (subOnlyBtn) subOnlyBtn.setAttribute('aria-pressed', String(subOnly));
+
+  const boreBtn = document.getElementById('btn-ug-bore-subway');
+  if (boreBtn) boreBtn.setAttribute('aria-pressed', String(activeTool === 'civ_subway'));
+  const curveBtn = document.getElementById('btn-ug-curve-subway');
+  if (curveBtn) curveBtn.setAttribute('aria-pressed', String(dragCurveMode && activeTool === 'civ_subway'));
+  const stnBtn = document.getElementById('btn-ug-metro-station');
+  if (stnBtn) stnBtn.setAttribute('aria-pressed', String(activeTool === 'civ_metro'));
+  const eraseBtn = document.getElementById('btn-ug-erase');
+  if (eraseBtn) {
+    eraseBtn.setAttribute('aria-pressed', String(activeTool === 'smite_clear'));
+    eraseBtn.textContent = subOnly ? '🗑️ Erase Tunnels' : '🗑️ Erase Underground';
+  }
+}
+
+function setSubwayOnlyFocus(on: boolean): void {
+  if (on) {
+    undergroundFilters.subway = true;
+    undergroundFilters.water = false;
+    undergroundFilters.tunnels = false;
+    undergroundFilters.power = false;
+  } else {
+    undergroundFilters.subway = true;
+    undergroundFilters.water = true;
+    undergroundFilters.tunnels = true;
+    undergroundFilters.power = true;
+  }
+  syncUndergroundBarUI();
+  updatePreview();
+}
+
 function pickTileAtScreen(sx: number, sy: number): { tx: number; ty: number } {
   const mesh = getTerrainMeshCache();
   const in3D = renderer3d !== null && viewLayer === 'surface';
@@ -264,6 +331,45 @@ function pickTileAtScreen(sx: number, sy: number): { tx: number; ty: number } {
       maxY: maxSurfaceHeight(mesh, state.tiles),
     });
     return { tx: Math.floor(hit.x), ty: Math.floor(hit.z) };
+  }
+  if (viewLayer === 'underground') {
+    const pickAtDepth = (depthPx: number) =>
+      screenToTileElevated(sx, sy - depthPx, state.tiles, cam, viewportW, viewportH, mesh, undefined);
+    const lockSubwayPlane =
+      activeTool === 'civ_subway' ||
+      lineBuilderSession?.mode === 'metro' ||
+      (activeTool === 'smite_clear' && isSubwayOnlyFocus());
+    if (lockSubwayPlane) {
+      return pickAtDepth(SUBWAY_DEPTH_Y * cam.zoom);
+    }
+    if (activeTool === 'smite_clear') {
+      const chosenId = state.getChosenCiv().id;
+      if (undergroundFilters.subway) {
+        const subHit = pickAtDepth(SUBWAY_DEPTH_Y * cam.zoom);
+        const st = state.tiles[subHit.ty]?.[subHit.tx];
+        if (
+          st &&
+          (st.ownerCivId === null || st.ownerCivId === chosenId) &&
+          (st.subwayTunnel || st.hasSubwayStation || st.structure === 'metro_station')
+        ) {
+          return subHit;
+        }
+      }
+      if (undergroundFilters.tunnels) {
+        const tunHit = pickAtDepth(TUNNEL_DEPTH_Y * cam.zoom);
+        const tt = state.tiles[tunHit.ty]?.[tunHit.tx];
+        if (tt && (tt.ownerCivId === null || tt.ownerCivId === chosenId) && (tt.tunnelTube || tt.isTunnel)) {
+          return tunHit;
+        }
+      }
+      if (undergroundFilters.water) {
+        const watHit = pickAtDepth(WATER_DEPTH_Y * cam.zoom);
+        const wt = state.tiles[watHit.ty]?.[watHit.tx];
+        if (wt && (wt.ownerCivId === null || wt.ownerCivId === chosenId) && wt.waterPipe) {
+          return watHit;
+        }
+      }
+    }
   }
   return screenToTileElevated(
     sx,
@@ -528,8 +634,14 @@ function toggleUndergroundMode(force?: ViewLayerMode): void {
       // Ignore already open/closed state
     }
   }
-  hud.announce(viewLayer === 'underground' ? 'Underground X-Ray Cutaway active' : 'Returned to surface view');
+  syncUndergroundBarUI();
+  hud.announce(
+    viewLayer === 'underground'
+      ? 'Underground X-Ray Cutaway active (Demolish here only erases checked underground layers — surface safe)'
+      : 'Returned to surface view'
+  );
   sound.playClick();
+  updatePreview();
 }
 
 function syncFollowCamUI(): void {
@@ -745,6 +857,7 @@ function selectTool(tool: ToolId): void {
   }
   canvas.style.cursor = toolCursor();
   syncSubwayCurveView();
+  syncUndergroundBarUI();
   updatePreview();
   sound.playClick();
 }
@@ -899,7 +1012,9 @@ function updatePreview(): void {
         activeTool === 'civ_subway',
     });
   }
-  const res = state.previewToolDetails(activeTool, previewTiles);
+  const res = state.previewToolDetails(activeTool, previewTiles, {
+    undergroundOnly: getActiveUndergroundClearMask(),
+  });
   previewDetails = res;
   previewCostFaith = res.totalFaith;
   previewLabel = res.label;
@@ -1001,6 +1116,7 @@ function toggleCurveDragMode(fallbackTool: 'civ_road' | 'civ_rail' = 'civ_road')
     }
   }
   syncSubwayCurveView();
+  syncUndergroundBarUI();
   syncHudPlannerToggles();
   updatePreview();
   hud.announce(
@@ -1080,6 +1196,20 @@ document.getElementById('btn-flyout-manage-lines')?.addEventListener('click', (e
   }
   modals.openCityHall();
   document.querySelector<HTMLButtonElement>('#city-dialog [data-city-tab="transit"]')?.click();
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-flyout-erase-subway')?.addEventListener('click', (e) => {
+  for (const el of document.querySelectorAll<HTMLElement>('.rail-flyout[popover="auto"]')) {
+    try {
+      if (el.matches(':popover-open')) el.hidePopover();
+    } catch {
+      /* ignore */
+    }
+  }
+  toggleUndergroundMode('underground');
+  setSubwayOnlyFocus(true);
+  selectTool('smite_clear');
+  hud.announce('Subway-Only X-Ray Erase — drag over tunnels to delete them (surface buildings protected).', true);
   (e.currentTarget as HTMLElement | null)?.blur();
 });
 
@@ -1412,17 +1542,63 @@ document.getElementById('lb-cancel-btn')?.addEventListener('click', () => {
 
 document.getElementById('btn-underground-toggle')?.addEventListener('click', () => toggleUndergroundMode());
 document.getElementById('btn-ug-close')?.addEventListener('click', () => toggleUndergroundMode('surface'));
+document.getElementById('btn-ug-subway-only')?.addEventListener('click', (e) => {
+  const next = !isSubwayOnlyFocus();
+  setSubwayOnlyFocus(next);
+  hud.announce(next ? 'Subway-Only X-Ray focus — only subway tunnels shown & targetable.' : 'All underground layers visible.');
+  sound.playClick();
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-ug-bore-subway')?.addEventListener('click', (e) => {
+  selectTool('civ_subway');
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-ug-curve-subway')?.addEventListener('click', (e) => {
+  if (activeTool !== 'civ_subway') selectTool('civ_subway');
+  toggleCurveDragMode('civ_rail');
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-ug-metro-station')?.addEventListener('click', (e) => {
+  selectTool('civ_metro');
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-ug-new-line')?.addEventListener('click', (e) => {
+  openLineBuilder({ mode: 'metro', editLineId: null });
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-ug-erase')?.addEventListener('click', (e) => {
+  if (activeTool === 'smite_clear') {
+    selectTool('civ_subway');
+  } else {
+    selectTool('smite_clear');
+    hud.announce(
+      isSubwayOnlyFocus()
+        ? 'Erase Tunnels active — drag over subway tunnels (surface buildings protected).'
+        : 'Underground Erase active — only deletes checked underground layers (surface protected).',
+      true
+    );
+  }
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
 document.getElementById('ug-filter-pipes')?.addEventListener('change', (e) => {
   undergroundFilters.water = (e.currentTarget as HTMLInputElement).checked;
+  syncUndergroundBarUI();
+  updatePreview();
 });
 document.getElementById('ug-filter-subway')?.addEventListener('change', (e) => {
   undergroundFilters.subway = (e.currentTarget as HTMLInputElement).checked;
+  syncUndergroundBarUI();
+  updatePreview();
 });
 document.getElementById('ug-filter-tunnels')?.addEventListener('change', (e) => {
   undergroundFilters.tunnels = (e.currentTarget as HTMLInputElement).checked;
+  syncUndergroundBarUI();
+  updatePreview();
 });
 document.getElementById('ug-filter-power')?.addEventListener('change', (e) => {
   undergroundFilters.power = (e.currentTarget as HTMLInputElement).checked;
+  syncUndergroundBarUI();
+  updatePreview();
 });
 
 document.getElementById('btn-follow-cam')?.addEventListener('click', () => toggleFollowCam());
@@ -2604,7 +2780,11 @@ function finishPointerInteraction(e: PointerEvent): void {
         commitWithPrompts(state.activeBridgeKind, false);
       }
     } else {
-      finishCommit(state.applyToolToTiles(activeTool, coords));
+      finishCommit(
+        state.applyToolToTiles(activeTool, coords, {
+          undergroundOnly: getActiveUndergroundClearMask(),
+        })
+      );
     }
 
     dragStartTile = null;

@@ -3024,23 +3024,65 @@ dialog[popover='manual'].underground-bar {
   right: 252px;
   margin-inline: auto;
   margin-block: 0;
-  width: min(620px, calc(100vw - 360px));
+  width: min(740px, calc(100vw - 340px));
   max-height: none;
   padding: 8px 12px;
   border-radius: 10px;
-  border: 1px solid var(--accent-soft);
-  background: rgba(21, 23, 26, 0.94);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(12, 18, 30, 0.95);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.72);
   z-index: 40;
   contain: layout style paint;
 }
 
 dialog[popover='manual'].underground-bar:is(:popover-open, .\:popover-open) {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ug-row {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   justify-content: space-between;
+}
+
+.ug-tools-row {
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  justify-content: flex-start;
+}
+
+.ug-safe-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+  white-space: nowrap;
+}
+
+.ug-tool-btn[aria-pressed='true'] {
+  background: rgba(14, 165, 233, 0.28);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.ug-erase-btn {
+  margin-left: auto;
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.ug-erase-btn[aria-pressed='true'] {
+  background: rgba(220, 38, 38, 0.36);
+  border-color: #f87171;
+  color: #fff1f2;
+  box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.35);
 }
 
 dialog[popover='manual'].follow-cam-card {

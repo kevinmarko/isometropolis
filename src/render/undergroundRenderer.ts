@@ -23,6 +23,12 @@ import {
   transitLineColor,
 } from '../render3d/dynamic/transitService.ts';
 
+/** Vertical screen-pixel strata offsets (multiplied by `cam.zoom`) shared by Underground X-Ray renderer, previews, and picking. */
+export const POWER_DEPTH_Y = 16;
+export const WATER_DEPTH_Y = 26;
+export const TUNNEL_DEPTH_Y = 40;
+export const SUBWAY_DEPTH_Y = 54;
+
 export interface SubwaySamplePoint {
   /** Continuous tile-center coordinate X (integer tx = center [tx + 0.5] of tile tx, matching tileToScreenElevated). */
   x: number;
@@ -432,10 +438,10 @@ export function renderUndergroundView(
   ctx.fillRect(0, 0, vw, vh);
 
   // Two-layer 3D cutaway depth strata vertical offsets
-  const powerY = 16 * z;
-  const waterY = 26 * z;
-  const tunnelY = 40 * z;
-  const subwayY = 54 * z;
+  const powerY = POWER_DEPTH_Y * z;
+  const waterY = WATER_DEPTH_Y * z;
+  const tunnelY = TUNNEL_DEPTH_Y * z;
+  const subwayY = SUBWAY_DEPTH_Y * z;
   const cutawaySkirtY = subwayY + 14 * z;
 
   const isWaterPipeTile = (t: Tile | undefined): boolean =>
@@ -1277,7 +1283,10 @@ export function renderUndergroundView(
   }
 
   // Pass 5 (ON TOP): Frosted Translucent Blueprint Surface Crust + Detailed 3D Wireframe Skyline
+  // In Subway-Only focus mode (only subway checked), dim the surface ghost crust so tunnels & station shafts stand out sharply.
+  const subwayOnlyFocus = Boolean(filters.subway && !filters.water && !filters.tunnels && filters.power === false);
   ctx.save();
+  if (subwayOnlyFocus) ctx.globalAlpha = 0.36;
   for (let sum = bounds.minRx + bounds.minRy; sum <= bounds.maxRx + bounds.maxRy; sum++) {
     const startRx = Math.max(bounds.minRx, sum - bounds.maxRy);
     const endRx = Math.min(bounds.maxRx, sum - bounds.minRy);

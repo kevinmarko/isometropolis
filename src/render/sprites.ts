@@ -6,6 +6,9 @@
 import { computeLightingRig } from './lighting.ts';
 import { TerrainMeshCache } from './terrainMesh.ts';
 import {
+  SUBWAY_DEPTH_Y,
+  TUNNEL_DEPTH_Y,
+  WATER_DEPTH_Y,
   expandSubwayPathPoints,
   renderUndergroundView,
   subwayElevationAt,
@@ -1250,18 +1253,155 @@ export function renderWorld(
       interaction.undergroundFilters ?? { water: true, subway: true, tunnels: true }
     );
     const zUg = cam.zoom;
-    for (const c of interaction.previewTiles) {
-      const pt = state.tiles[c.y]?.[c.x];
-      if (!pt) continue;
-      const sp = tileToScreenElevated(pt.x, pt.y, pt.elevation, cam, vw, vh);
-      drawDiamond(ctx, sp.x, sp.y, TILE_W * zUg, TILE_H * zUg, 'rgba(34, 211, 238, 0.28)', '#38bdf8', 1.4);
+    const ugFilters = interaction.undergroundFilters ?? { water: true, subway: true, tunnels: true };
+    const subDepthPx = SUBWAY_DEPTH_Y * zUg;
+    const tunDepthPx = TUNNEL_DEPTH_Y * zUg;
+    const watDepthPx = WATER_DEPTH_Y * zUg;
+    const tileWUg = TILE_W * zUg;
+    const tileHUg = TILE_H * zUg;
+    const chosenIdUg = state.getChosenCiv().id;
+    const toolUg = interaction.activeTool;
+
+    if (toolUg === 'smite_clear') {
+      // Surface-safe Underground Erase preview: highlight ONLY matching underground items at their exact depth in glowing red.
+      for (const c of interaction.previewTiles) {
+        const pt = state.tiles[c.y]?.[c.x];
+        if (!pt) continue;
+        const ownedOk = pt.ownerCivId === null || pt.ownerCivId === chosenIdUg;
+        const sp = tileToScreenElevated(pt.x, pt.y, pt.elevation, cam, vw, vh);
+        const hitsSubway = Boolean(
+          ownedOk && ugFilters.subway && (pt.subwayTunnel || pt.hasSubwayStation || pt.structure === 'metro_station')
+        );
+        const hitsBore = Boolean(!hitsSubway && ownedOk && ugFilters.tunnels && (pt.tunnelTube || pt.isTunnel));
+        const hitsWater = Boolean(!hitsSubway && !hitsBore && ownedOk && ugFilters.water && pt.waterPipe);
+        if (hitsSubway || hitsBore || hitsWater) {
+          const depthY = hitsSubway ? subDepthPx : hitsBore ? tunDepthPx : watDepthPx;
+          drawDiamond(ctx, sp.x, sp.y + depthY, tileWUg, tileHUg, 'rgba(239, 68, 68, 0.42)', '#f87171', 1.8);
+          // Crisp X mark on the targeted underground tile
+          const cx = sp.x;
+          const cy = sp.y + tileHUg * 0.5 + depthY;
+          const r = Math.max(3, 5.2 * zUg);
+          ctx.save();
+          ctx.strokeStyle = '#fee2e2';
+          ctx.lineWidth = Math.max(1.3, 1.8 * zUg);
+          ctx.beginPath();
+          ctx.moveTo(cx - r, cy - r * 0.65);
+          ctx.lineTo(cx + r, cy + r * 0.65);
+          ctx.moveTo(cx + r, cy - r * 0.65);
+          ctx.lineTo(cx - r, cy + r * 0.65);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          // Subtle dim footprint at active target depth so user sees brush bounds without implying surface deletion
+          const fallbackDepth = ugFilters.subway ? subDepthPx : ugFilters.tunnels ? tunDepthPx : ugFilters.water ? watDepthPx : 0;
+          drawDiamond(
+            ctx,
+            sp.x,
+            sp.y + fallbackDepth,
+            tileWUg,
+            tileHUg,
+            'rgba(148, 163, 184, 0.08)',
+            'rgba(148, 163, 184, 0.35)',
+            1.0
+          );
+        }
+      }
+    } else if (toolUg === 'civ_subway') {
+      // Subway Bore preview: render directly at subway depth (54*z) right onto the tunnel stratum, with faint surface guides.
+      const prevLen = interaction.previewTiles.length;
+      for (let idx = 0; idx < prevLen; idx++) {
+        const c = interaction.previewTiles[idx];
+        const pt = state.tiles[c.y]?.[c.x];
+        if (!pt) continue;
+        const sp = tileToScreenElevated(pt.x, pt.y, pt.elevation, cam, vw, vh);
+        const blocked = pt.terrain === 'lava' || (pt.ownerCivId !== null && pt.ownerCivId !== chosenIdUg);
+        const existing = Boolean(pt.subwayTunnel);
+        const fill = blocked
+          ? 'rgba(239, 68, 68, 0.36)'
+          : existing
+            ? 'rgba(148, 163, 184, 0.24)'
+            : 'rgba(34, 211, 238, 0.38)';
+        const stroke = blocked ? '#f87171' : existing ? '#94a3b8' : '#22d3ee';
+        drawDiamond(ctx, sp.x, sp.y + subDepthPx, tileWUg, tileHUg, fill, stroke, 1.6);
+        if (idx === 0 || idx === prevLen - 1) {
+          // Faint vertical alignment guide up to the surface tile directly overhead
+          ctx.save();
+          ctx.strokeStyle = 'rgba(125, 211, 252, 0.38)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.moveTo(sp.x, sp.y + tileHUg * 0.5);
+          ctx.lineTo(sp.x, sp.y + tileHUg * 0.5 + subDepthPx);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          drawDiamond(ctx, sp.x, sp.y, tileWUg, tileHUg, 'rgba(56, 189, 248, 0.07)', 'rgba(125, 211, 252, 0.32)', 0.9);
+          ctx.restore();
+        }
+      }
+      // Glowing center bore preview line at subway depth
+      if (prevLen >= 2 && interaction.corridorPlan?.mode !== 'curve') {
+        ctx.save();
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = Math.max(2, 3.2 * zUg);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < prevLen; i++) {
+          const c = interaction.previewTiles[i];
+          const el = state.tiles[c.y]?.[c.x]?.elevation ?? 1;
+          const sp = tileToScreenElevated(c.x, c.y, el, cam, vw, vh);
+          const px = sp.x;
+          const py = sp.y + tileHUg * 0.5 + subDepthPx;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (toolUg === 'civ_metro') {
+      // Subway Station preview in X-Ray: show surface entrance, vertical escalator shaft, AND deep subway chamber alignment.
+      const valid = (interaction.previewDetails?.validTiles ?? 0) > 0;
+      for (const c of interaction.previewTiles) {
+        const pt = state.tiles[c.y]?.[c.x];
+        if (!pt) continue;
+        const sp = tileToScreenElevated(pt.x, pt.y, pt.elevation, cam, vw, vh);
+        const fillSurf = valid ? 'rgba(52, 211, 153, 0.34)' : 'rgba(239, 68, 68, 0.34)';
+        const strokeSurf = valid ? '#34d399' : '#f87171';
+        drawDiamond(ctx, sp.x, sp.y, tileWUg, tileHUg, fillSurf, strokeSurf, 1.6);
+        ctx.save();
+        ctx.strokeStyle = valid ? '#34d399' : '#f87171';
+        ctx.lineWidth = Math.max(2, 3 * zUg);
+        ctx.beginPath();
+        ctx.moveTo(sp.x, sp.y + tileHUg * 0.5);
+        ctx.lineTo(sp.x, sp.y + tileHUg * 0.5 + subDepthPx);
+        ctx.stroke();
+        ctx.restore();
+        drawDiamond(
+          ctx,
+          sp.x,
+          sp.y + subDepthPx,
+          tileWUg,
+          tileHUg,
+          valid ? 'rgba(34, 211, 238, 0.40)' : 'rgba(239, 68, 68, 0.30)',
+          valid ? '#38bdf8' : '#f87171',
+          1.7
+        );
+      }
+    } else {
+      for (const c of interaction.previewTiles) {
+        const pt = state.tiles[c.y]?.[c.x];
+        if (!pt) continue;
+        const sp = tileToScreenElevated(pt.x, pt.y, pt.elevation, cam, vw, vh);
+        drawDiamond(ctx, sp.x, sp.y, tileWUg, tileHUg, 'rgba(34, 211, 238, 0.28)', '#38bdf8', 1.4);
+      }
     }
     if (interaction.corridorPlan?.mode === 'curve' && interaction.corridorPlan.curve) {
       const { start, control, end } = interaction.corridorPlan.curve;
+      const curveDepthY = toolUg === 'civ_subway' ? subDepthPx : 0;
       const toPt = (c: Coord) => {
         const el = state.tiles[c.y]?.[c.x]?.elevation ?? 0;
         const sp = tileToScreenElevated(c.x, c.y, el, cam, vw, vh);
-        return { x: sp.x, y: sp.y + (TILE_H * zUg) * 0.5 };
+        return { x: sp.x, y: sp.y + tileHUg * 0.5 + curveDepthY };
       };
       const p0 = toPt(start);
       const p1 = toPt(control);
@@ -1277,12 +1417,45 @@ export function renderWorld(
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.moveTo(p0.x, p0.y);
       ctx.quadraticCurveTo(p1.x, p1.y, p2.x, p2.y);
       ctx.stroke();
       ctx.restore();
+    }
+    // Floating X-Ray cursor pill showing clear/bore count & cost
+    if (interaction.previewTiles.length > 0 && interaction.previewLabel && !interaction.lineBuilder) {
+      const anchor = interaction.previewTiles[interaction.previewTiles.length - 1];
+      const at = state.tiles[anchor.y]?.[anchor.x];
+      if (at) {
+        const sp = tileToScreenElevated(at.x, at.y, at.elevation, cam, vw, vh);
+        const depthOffset =
+          toolUg === 'civ_subway' || (toolUg === 'smite_clear' && ugFilters.subway) ? subDepthPx : 0;
+        const d = interaction.previewDetails;
+        const costParts: string[] = [];
+        if (d && d.woodCost > 0) costParts.push(`${d.woodCost}🪵`);
+        if (d && d.stoneCost > 0) costParts.push(`${d.stoneCost}🪨`);
+        if (d && d.goldCost > 0) costParts.push(`${d.goldCost}🪙`);
+        const text = costParts.length > 0 ? `${interaction.previewLabel} · ${costParts.join(' ')}` : interaction.previewLabel;
+        ctx.save();
+        ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+        const tw = ctx.measureText(text).width;
+        const bx = clamp(sp.x - tw * 0.5 - 8, 8, Math.max(8, vw - tw - 24));
+        const by = clamp(sp.y + depthOffset - 26, 8, Math.max(8, vh - 30));
+        ctx.fillStyle = toolUg === 'smite_clear' ? 'rgba(69, 10, 10, 0.90)' : 'rgba(15, 23, 42, 0.90)';
+        ctx.strokeStyle = toolUg === 'smite_clear' ? '#f87171' : '#38bdf8';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, tw + 16, 20, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, bx + 8, by + 10);
+        ctx.restore();
+      }
     }
     if (interaction.lineBuilder) {
       drawLineBuilderOverlay(ctx, state, cam, vw, vh, interaction.lineBuilder, interaction.timeSec, true);

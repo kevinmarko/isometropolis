@@ -1929,6 +1929,17 @@ export interface WorldSnapshot {
   history: HistorySample[];
 }
 
+export interface UndergroundClearMask {
+  subway?: boolean;
+  water?: boolean;
+  tunnels?: boolean;
+}
+
+export interface ToolApplyOptions {
+  /** When set on `smite_clear`, only deletes matching underground layers and never touches surface structures/roads/zones. */
+  undergroundOnly?: UndergroundClearMask;
+}
+
 export interface WorldContext {
   worldName: string;
   /**

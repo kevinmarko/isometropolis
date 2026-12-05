@@ -474,6 +474,9 @@
                 <button type="button" id="btn-flyout-manage-lines" class="flyout-action-btn" title="Open City Hall Transit Lines manager to edit routes, colors, fleets, loops &amp; transfers">
                   <span class="t-ico" aria-hidden="true">📋</span><span class="t-lbl">All Lines</span>
                 </button>
+                <button type="button" id="btn-flyout-erase-subway" class="flyout-action-btn" title="Open Subway-Only X-Ray mode to erase subway tunnels without harming surface buildings or roads">
+                  <span class="t-ico" aria-hidden="true">🗑️</span><span class="t-lbl">Erase Tunnels</span>
+                </button>
               </div>
               <details class="smart-subpalette">
                 <summary>⚓ Depots, Canals &amp; Specialist Transit (8)</summary>
@@ -977,12 +980,23 @@
 
     <!-- Non-Modal Underground X-Ray Cutaway HUD Bar (opened via showPopover()) -->
     <dialog id="underground-bar" popover="manual" class="underground-bar" aria-label="Underground X-Ray Cutaway Controls">
-      <strong>🕳️ Underground X-Ray Cutaway</strong>
-      <label class="switch-pill"><input type="checkbox" id="ug-filter-pipes" checked /> Water Pipes</label>
-      <label class="switch-pill"><input type="checkbox" id="ug-filter-subway" checked /> Subway Tunnels</label>
-      <label class="switch-pill"><input type="checkbox" id="ug-filter-tunnels" checked /> Road/Rail Bores</label>
-      <label class="switch-pill"><input type="checkbox" id="ug-filter-power" checked /> Power Conduits</label>
-      <button type="button" id="btn-ug-close" class="mini-btn">Return to Surface (\)</button>
+      <div class="ug-row">
+        <strong>🕳️ Underground X-Ray</strong>
+        <span id="ug-safe-pill" class="ug-safe-pill" title="Bulldoze in X-Ray mode ONLY removes checked underground layers — surface buildings &amp; roads are protected">🛡️ Surface Safe</span>
+        <button type="button" id="btn-ug-subway-only" class="mini-btn ug-tool-btn" aria-pressed="false" title="Isolate ONLY Subway Tunnels and dim surface buildings">🚇 Subway Only</button>
+        <label class="switch-pill"><input type="checkbox" id="ug-filter-subway" checked /> Subway</label>
+        <label class="switch-pill"><input type="checkbox" id="ug-filter-pipes" checked /> Water</label>
+        <label class="switch-pill"><input type="checkbox" id="ug-filter-tunnels" checked /> Bores</label>
+        <label class="switch-pill"><input type="checkbox" id="ug-filter-power" checked /> Power</label>
+        <button type="button" id="btn-ug-close" class="mini-btn">Surface (\)</button>
+      </div>
+      <div class="ug-row ug-tools-row">
+        <button type="button" id="btn-ug-bore-subway" class="mini-btn ug-tool-btn" aria-pressed="false" title="Drag directly on the subway plane to bore tunnels beneath buildings &amp; rivers">🚇 Bore Tunnel</button>
+        <button type="button" id="btn-ug-curve-subway" class="mini-btn ug-tool-btn" aria-pressed="false" title="Toggle smooth curved subway tunnel mode (Tab/R flips bend)">➰ Curve</button>
+        <button type="button" id="btn-ug-metro-station" class="mini-btn ug-tool-btn" aria-pressed="false" title="Place a Subway Station (with vertical shaft preview to align with tunnels below)">📍 Station</button>
+        <button type="button" id="btn-ug-new-line" class="mini-btn ug-tool-btn" title="Create a custom color-coded or Circle Loop Metro Line">🗺️ New Line</button>
+        <button type="button" id="btn-ug-erase" class="mini-btn ug-tool-btn ug-erase-btn" aria-pressed="false" title="Erase ONLY checked underground layers (Subway Tunnels, Water Pipes, or Bores) without touching surface buildings">🗑️ Erase Tunnels</button>
+      </div>
     </dialog>
 
     <!-- Non-Modal Follow-Cam Commute Telemetry Bar (opened via showPopover()) -->

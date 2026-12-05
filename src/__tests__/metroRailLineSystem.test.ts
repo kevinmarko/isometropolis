@@ -307,4 +307,95 @@ describe('Metro & Rail multi-line system, corridor chaining, and Circle Loops', 
     expect(loadedLine!.color).toBe('#eab308');
     expect(loadedLine!.stops).toEqual([B, C]);
   });
+
+  it('erases subway tunnels beneath surface buildings, roads, zones, and water pipes in Underground X-Ray mode without touching surface structures, and supports Undo/Redo', () => {
+    const { world, civId } = setupWorld();
+    // Tile 1: Skyscraper + zone + water pipe + subway tunnel
+    const bldg = world.tiles[25][25];
+    bldg.structure = 'apartment';
+    bldg.level = 3;
+    bldg.zone = 'residential';
+    bldg.ownerCivId = civId;
+    bldg.buildProgress = 100;
+    bldg.waterPipe = true;
+    bldg.subwayTunnel = true;
+
+    // Tile 2: Road + sidewalk subway entrance + subway tunnel + water pipe
+    const road = world.tiles[25][26];
+    road.structure = 'road';
+    road.ownerCivId = civId;
+    road.buildProgress = 100;
+    road.waterPipe = true;
+    road.subwayTunnel = true;
+    road.hasSubwayStation = true;
+
+    // Tile 3: Building with NO subway tunnel (must be ignored in Subway-Only mode!)
+    const safeHouse = world.tiles[25][27];
+    safeHouse.structure = 'house';
+    safeHouse.zone = 'residential';
+    safeHouse.ownerCivId = civId;
+    safeHouse.buildProgress = 100;
+    safeHouse.waterPipe = true;
+    safeHouse.subwayTunnel = false;
+
+    const coords = [
+      { x: 25, y: 25 },
+      { x: 26, y: 25 },
+      { x: 27, y: 25 },
+    ];
+
+    // Preview in Subway-Only X-Ray mode targets ONLY the 2 subway tiles and labels Surface Safe
+    const prev = world.previewToolDetails('smite_clear', coords, {
+      undergroundOnly: { subway: true, water: false, tunnels: false },
+    });
+    expect(prev.validTiles).toBe(2);
+    expect(prev.label).toContain('Subway');
+    expect(prev.label).toContain('Surface Safe');
+
+    // Erase in Subway-Only X-Ray mode
+    const res = world.applyToolToTiles('smite_clear', coords, {
+      undergroundOnly: { subway: true, water: false, tunnels: false },
+    });
+    expect(res.appliedCount).toBe(2);
+
+    // Subway tunnels gone, while buildings, roads, zones, AND water pipes remain 100% intact!
+    expect(bldg.subwayTunnel).toBe(false);
+    expect(bldg.structure).toBe('apartment');
+    expect(bldg.level).toBe(3);
+    expect(bldg.zone).toBe('residential');
+    expect(bldg.waterPipe).toBe(true);
+
+    expect(road.subwayTunnel).toBe(false);
+    expect(road.structure).toBe('road');
+    expect(road.waterPipe).toBe(true);
+    // Sidewalk entrance survived first pass (tunnel removed first), then a second click removes the sidewalk entrance while keeping the road intact!
+    expect(road.hasSubwayStation).toBe(true);
+    const res2 = world.applyToolToTiles('smite_clear', [{ x: 26, y: 25 }], {
+      undergroundOnly: { subway: true, water: false, tunnels: false },
+    });
+    expect(res2.appliedCount).toBe(1);
+    expect(road.hasSubwayStation).toBe(false);
+    expect(road.structure).toBe('road');
+
+    // Untouched house & pipe without subway tunnel
+    expect(safeHouse.structure).toBe('house');
+    expect(safeHouse.waterPipe).toBe(true);
+
+    // Undo restores sidewalk station, then restores both subway tunnels!
+    expect(world.undo().restored).toBe(true);
+    expect(world.tiles[25][26].hasSubwayStation).toBe(true);
+    expect(world.undo().restored).toBe(true);
+    expect(world.tiles[25][25].subwayTunnel).toBe(true);
+    expect(world.tiles[25][26].subwayTunnel).toBe(true);
+    expect(world.tiles[25][25].structure).toBe('apartment');
+  });
+
+  it('exposes Subway-Only X-Ray and Erase Tunnels controls in index.html', async () => {
+    const fsMod = (await import('node:fs' as string)) as { readFileSync(p: string, enc: string): string };
+    const html = fsMod.readFileSync(new URL('../../index.html', import.meta.url).pathname, 'utf-8');
+    expect(html).toContain('id="btn-flyout-erase-subway"');
+    expect(html).toContain('id="btn-ug-subway-only"');
+    expect(html).toContain('id="btn-ug-erase"');
+    expect(html).toContain('id="btn-ug-bore-subway"');
+  });
 });

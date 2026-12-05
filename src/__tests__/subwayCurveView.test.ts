@@ -1,21 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { subwayCurveViewAction } from '../ui/subwayCurveView.ts';
 
-describe('subway curve mode flips to the underground view', () => {
-  it('enters underground when the subway tool is in curve mode on the surface', () => {
+describe('subway building flips to the underground X-Ray view', () => {
+  it('enters underground when the subway tool is selected on the surface (straight or curved)', () => {
     expect(subwayCurveViewAction('civ_subway', true, 'surface', false)).toBe('enter');
+    expect(subwayCurveViewAction('civ_subway', false, 'surface', false)).toBe('enter');
   });
 
-  it('does nothing for the subway tool without curve mode, other curve tools, or when already underground', () => {
-    expect(subwayCurveViewAction('civ_subway', false, 'surface', false)).toBeNull();
+  it('does nothing for surface rail tools or when already underground', () => {
     expect(subwayCurveViewAction('civ_rail', true, 'surface', false)).toBeNull();
     expect(subwayCurveViewAction('civ_el_rail', true, 'surface', false)).toBeNull();
     expect(subwayCurveViewAction('civ_subway', true, 'underground', false)).toBeNull();
   });
 
-  it('leaves again only when the auto-switch opened the view', () => {
+  it('stays underground for companion underground tools (station, erase) and leaves for surface tools only when auto-opened', () => {
+    expect(subwayCurveViewAction('civ_subway', false, 'underground', true)).toBeNull();
+    expect(subwayCurveViewAction('civ_metro', false, 'underground', true)).toBeNull();
+    expect(subwayCurveViewAction('smite_clear', false, 'underground', true)).toBeNull();
     expect(subwayCurveViewAction('civ_rail', true, 'underground', true)).toBe('leave');
-    expect(subwayCurveViewAction('civ_subway', false, 'underground', true)).toBe('leave');
+    expect(subwayCurveViewAction('civ_road', false, 'underground', true)).toBe('leave');
     // the player opened the underground view themselves: stay put
     expect(subwayCurveViewAction('civ_rail', true, 'underground', false)).toBeNull();
     // already back on the surface
