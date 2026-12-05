@@ -460,8 +460,6 @@ function getStampKernel(radius: number): StampKernel {
 const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
 /** Per-world smoothed trafficLoad (unrounded), since the evaluation pass clears the tile field before the load pass. */
 const SMOOTHED_ROAD_LOAD = new WeakMap<object, { load: Float32Array; buf: Float32Array | null; sum: number }>();
-/** Peak rush-hour trafficMult (morning rush): roadVolumeVeh is peak-hour, so this phase reads as the solver's v/c. */
-const PEAK_RUSH_TRAFFIC_MULT = 1.3;
 
 /** Forget the smoothed road load of a world (snapshot restore), so the next load does not blend with the old map. */
 export function resetRoadLoadSmoothing(ctx: object): void {
@@ -5122,7 +5120,10 @@ export function evaluateCitySystems(
     state.sum = sum;
     smoothedLoad = state.load;
   }
-  const rushScale = rushHour.trafficMult / PEAK_RUSH_TRAFFIC_MULT;
+  // The solver's volumes already carry the time of day: each trip purpose (commute, errands, going out, long trips)
+  // is loaded at its own intensity for the current phase (sim/tripPurposes.ts). Scaling by the rush-hour multiplier
+  // here as well would count the time of day twice.
+  const rushScale = 1;
 
   // Origin -> Destination Arterial Corridor Routing (bridges, gates, highways & avenues feel real downstream commute!)
   for (const [civId, origins] of tripOriginsByCiv) {

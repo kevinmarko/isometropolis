@@ -112,6 +112,8 @@ import {
   type UtilityLayer,
 } from './render/utilityOverlay.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
+import { diagnoseTraffic } from './sim/trafficDiagnosis.ts';
+import { type TrafficLens, isAllTraffic, phaseOfDayTime } from './sim/trafficLens.ts';
 import { SmartFixMark3D } from './render3d/smartFixMark3d.ts';
 import { CurvePreview3D } from './render3d/curvePreview3d.ts';
 import { findNetworkGaps } from './sim/networkDiagnostics.ts';
@@ -239,6 +241,8 @@ const rotTween = new RotationTween();
 let rotTweenMs = ROTATION_TWEEN_MS; // debug: __isoDebug.ux.setRotateMs() stretches it for tests
 let daySpeed = 1;
 let dataOverlays: DataOverlays3D | null = null;
+/** Which trips the 3D traffic heatmap shows (the Traffic Diagnosis lens chips). */
+let trafficLens: TrafficLens = { purpose: 'all', atPeak: false };
 const dataOverlayFlags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false };
 let transitOverlay: TransitLineOverlay3D | null = null;
 let buildingHighlight: BuildingHighlight | null = null;
@@ -3485,6 +3489,19 @@ const ux = new UxHud({
   onOverlays: () => {
     sound.playClick();
   },
+  onTrafficLens: (lens) => {
+    trafficLens = lens;
+    sound.playClick();
+  },
+  getTrafficDiagnosis: () => {
+    const civ = state.getChosenCiv();
+    return diagnoseTraffic(state, civ.id, civ.commuteStats ?? state.commuteStatsByCiv.get(civ.id));
+  },
+  onFocusTile: (x, y) => {
+    centerCameraOnTile(cam, x, y);
+    selectedTile = { x, y };
+    refreshInspector();
+  },
   onReplayTour: () => startTour(),
   onTourNext: () => tour.next(),
   onTourBack: () => tour.back(),
@@ -3787,6 +3804,10 @@ function tick(now: number): void {
       dataOverlayFlags.landValue = ux.flags.landValue;
       dataOverlayFlags.pollution = ux.flags.pollution;
       dataOverlayFlags.network_gaps = overlay === 'network_gaps';
+      // All-traffic (the default) needs no phase lookup or per-frame object: null means "all".
+      dataOverlays.setTrafficLens(
+        isAllTraffic(trafficLens) ? null : { lens: trafficLens, volumes: state.roadVolumeByPurpose, phase: phaseOfDayTime(state.dayTime) }
+      );
       dataOverlays.update(state.tiles, getTerrainMeshCache(), state.renderDirtyVersion, dataOverlayFlags, now / 1000, dt, lookAt.x, lookAt.z);
       if (ux.flags.transit || transitOverlay) {
         if (!transitOverlay) transitOverlay = new TransitLineOverlay3D(r3.scene);
@@ -3856,6 +3877,7 @@ function tick(now: number): void {
     }
   }
   ux.syncTime(photoDayTimeOverride ?? tourDayOverride ?? state.dayTime);
+  ux.syncTraffic(Date.now());
   if (swinging) {
     // the 2D overlay layer is drawn for the final heading; hide it while the 3D view swings there
     ctx.save();

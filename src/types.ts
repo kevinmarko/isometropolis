@@ -393,6 +393,9 @@ export type UtilityShortage = 'none' | 'road' | 'water' | 'power' | 'job';
 
 export type RushHourPhase = 'morning_rush' | 'midday_freight' | 'evening_rush' | 'quiet_night';
 
+/** Why a trip is made (see sim/tripPurposes.ts): the commute, short errands, going out, or a long trip across the city. */
+export type TripPurpose = 'work' | 'errand' | 'leisure' | 'longhaul';
+
 export type DistrictSpecialization =
   | 'general'
   | 'forestry'
@@ -1367,12 +1370,40 @@ export interface CommuteStats {
   potholedRoadCount: number;
   avgNoise: number;
   topBottlenecks: Array<{ x: number; y: number; delaySec: number; vcRatio: number }>;
+  /** The day's trips split by why people make them. Absent in stats from before trip purposes existed. */
+  byPurpose?: Record<TripPurpose, PurposeStats>;
+  /** The rush-hour phase these stats (and the road volumes) describe. */
+  phase?: RushHourPhase;
+  /** Share (0..100) of all trips, every purpose, that are long (>= LONG_TRIP_TILES) or short (< SHORT_TRIP_TILES). */
+  longTripSharePct?: number;
+  shortTripSharePct?: number;
+}
+
+/** One trip purpose's day: how many trips, how far, how long, by what mode. */
+export interface PurposeStats {
+  /** Trips per day that found a mode (the unreachable ones are counted apart). */
+  dailyTrips: number;
+  unreachableTrips: number;
+  avgMin: number;
+  /** Mean straight-line distance, tiles. */
+  avgDistTiles: number;
+  modeSplitPct: Record<CommuteMode, number>;
+  /** Share (0..100) by car, highway or park and ride / by walking and biking / by the other transit modes. */
+  carSharePct: number;
+  activeSharePct: number;
+  transitSharePct: number;
+  /** How much of this purpose is on the road in the current phase, 0..1 (see tripPurposes.ts). */
+  intensity: number;
+  /** Peak-hour vehicle-tiles this purpose puts on the roads right now (sum over the road network). */
+  vehicleLoad: number;
 }
 
 export interface SimulatedOdFlow {
   origin: Coord;
   dest: Coord;
-  category: 'commute' | 'retail' | 'freight' | 'civic';
+  category: 'commute' | 'retail' | 'freight' | 'civic' | 'leisure' | 'longhaul';
+  /** Why the trip is made. Absent on flows from before trip purposes existed (read as 'work' for a commute). */
+  purpose?: TripPurpose;
   primaryMode: CommuteMode | 'freight_rail';
   trips: number;
   travelMin: number;
@@ -2071,6 +2102,12 @@ export interface WorldContext {
   roadVolumeVeh?: Float32Array;
   /** Same, for traffic on elevated motorway decks, ramps and interchange cells (kept out of roadVolumeVeh). */
   roadVolumeVehDeck?: Float32Array;
+  /**
+   * Peak-hour vehicles per tile for the current phase, split by trip purpose (index = TRIP_PURPOSES order, ground road
+   * and motorway decks together). Sums to roadVolumeVeh + roadVolumeVehDeck. Drives the traffic overlay's purpose lens
+   * and the traffic diagnosis. Not saved; absent until the solver has run once.
+   */
+  roadVolumeByPurpose?: Float32Array[];
   commuteStatsByCiv?: Map<number, CommuteStats>;
   history: HistorySample[];
   nextId(): number;

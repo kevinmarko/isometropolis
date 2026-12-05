@@ -827,6 +827,11 @@ export class WorldState implements WorldContext {
   public newsFeed: NewsHeadline[] = [];
   public odFlowIndex: Map<string, SimulatedOdFlow[]> = new Map();
   public commuteStatsByCiv: Map<number, CommuteStats> = new Map();
+  /** Peak-hour vehicles per tile by trip purpose for the current phase (set by the traffic solver; not saved). */
+  public roadVolumeByPurpose?: Float32Array[];
+  /** Peak-hour vehicles per tile on the ground road / on motorway decks (set by the traffic solver; not saved). */
+  public roadVolumeVeh?: Float32Array;
+  public roadVolumeVehDeck?: Float32Array;
   public deityAspect: DeityAspectId | null = null;
   public deityPerkTier = 0;
   public festivalTimer = 0;
@@ -9186,7 +9191,8 @@ export class WorldState implements WorldContext {
     this.roadAutoZone = snap.roadAutoZone ?? 'none';
     this.activeDistrictId = snap.activeDistrictId ?? null;
     // A restored map must not inherit the previous map's solver volumes or smoothed road load.
-    (this as unknown as { roadVolumeVeh?: Float32Array }).roadVolumeVeh = undefined;
+    this.roadVolumeVeh = undefined;
+    this.roadVolumeByPurpose = undefined;
     resetRoadLoadSmoothing(this);
     this.tiles = snap.tiles.map((row) =>
       row.map((t) => {
