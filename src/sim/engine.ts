@@ -341,6 +341,7 @@ import {
   viaductBlocks,
 } from './elRailPlacement.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
+import { CASINO_THEMES } from './nightlife.ts';
 import {
   ActiveScenarioState,
   AdvisorPetition,
@@ -392,6 +393,7 @@ import {
   ResourceNode,
   RoadAutoZoneChoice,
   ParkStyle,
+  CasinoTheme,
   RoadStyle,
   ScenarioId,
   ScoutWarningAlert,
@@ -724,6 +726,8 @@ export class WorldState implements WorldContext {
   public activeRoadStyle: RoadStyle = 'street';
   /** Style the park tool places (PARK_STYLE_DEFS); 'classic' is the original Civic Park. */
   public activeParkStyle: ParkStyle = 'classic';
+  /** Resort design the casino tool places; 'random' lets each casino roll its own (the old behaviour). */
+  public activeCasinoTheme: CasinoTheme | 'random' = 'random';
   public activeMusterRole: MusterRoleChoice = 'auto';
   public activeBridgeKind: BridgeKind = 'stone_arch';
   private _activeDecreeRotation: 0 | 1 | 2 | 3 = 0;
@@ -2605,6 +2609,10 @@ export class WorldState implements WorldContext {
 
   public setParkStyle(style: ParkStyle): void {
     this.activeParkStyle = style;
+  }
+
+  public setCasinoTheme(theme: CasinoTheme | 'random'): void {
+    this.activeCasinoTheme = theme;
   }
 
   public setBridgeKind(kind: BridgeKind): void {
@@ -8224,6 +8232,7 @@ export class WorldState implements WorldContext {
             cell.buildProgress = monument || st === 'park' || this.infiniteMana ? 100 : 25;
             // Park style (classic stays undefined, as parks were before styles existed)
             cell.parkStyle = st === 'park' && this.activeParkStyle !== 'classic' ? this.activeParkStyle : undefined;
+            cell.casinoTheme = st === 'neon_casino' && this.activeCasinoTheme !== 'random' ? this.activeCasinoTheme : undefined;
             if (st === 'metro_station') {
               cell.subwayTunnel = true;
               maybeDiscoverTunnelArtifact(this, chosen, cell, 'subway');
@@ -8668,6 +8677,7 @@ export class WorldState implements WorldContext {
         t.level = 1;
         // Park style (classic stays undefined, as parks were before styles existed)
         t.parkStyle = st === 'park' && this.activeParkStyle !== 'classic' ? this.activeParkStyle : undefined;
+        t.casinoTheme = st === 'neon_casino' && this.activeCasinoTheme !== 'random' ? this.activeCasinoTheme : undefined;
         const fortMult =
           st === 'wall' || st === 'gate' || st === 'watchtower' || st === 'sea_fort'
             ? getActiveRelicModifiers(this, chosen.id).fortHpMult
@@ -9699,6 +9709,7 @@ export class WorldState implements WorldContext {
         if (t.falloutUntil !== undefined) setExtra('fou', t.falloutUntil);
         if (t.crimeRisk !== undefined) setExtra('cr', t.crimeRisk);
         if (t.parkStyle !== undefined) setExtra('pks', t.parkStyle);
+        if (t.casinoTheme !== undefined) setExtra('cas', t.casinoTheme);
         if (t.educationAccess) setExtra('ea', t.educationAccess);
         if (t.districtId != null) setExtra('di', t.districtId);
         if (t.retailStock !== undefined) setExtra('rs', t.retailStock);
@@ -9929,6 +9940,7 @@ export class WorldState implements WorldContext {
           if (ex.fou !== undefined) t.falloutUntil = ex.fou as number;
           if (ex.cr !== undefined) t.crimeRisk = ex.cr as number;
           if (typeof ex.pks === 'string' && ex.pks in PARK_STYLE_DEFS) t.parkStyle = ex.pks as ParkStyle;
+          if (typeof ex.cas === 'string' && (CASINO_THEMES as readonly string[]).includes(ex.cas)) t.casinoTheme = ex.cas as CasinoTheme;
           if (ex.ea !== undefined) t.educationAccess = ex.ea as number;
           if (ex.di !== undefined) t.districtId = ex.di as number;
           if (ex.rs !== undefined) t.retailStock = ex.rs as number;

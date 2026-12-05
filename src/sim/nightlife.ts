@@ -6,7 +6,18 @@
  * Pure data and maths, no world access: `tourism.ts` feeds it the powered venues of a civ each tick.
  */
 import { STRUCTURE_DEFS } from './constants.ts';
-import type { StructureType, ToolId } from '../types.ts';
+import type { CasinoTheme, StructureType, ToolId } from '../types.ts';
+
+/** Casino resort designs the player can pick (the casino tool's theme row), in toolbar order. */
+export const CASINO_THEMES: readonly CasinoTheme[] = ['pyramid', 'fountain_tower', 'paris', 'caesars', 'volcano', 'sphere'];
+export const CASINO_THEME_DEFS: Record<CasinoTheme, { icon: string; label: string; summary: string }> = {
+  pyramid: { icon: '🔺', label: 'Pyramid', summary: 'Luxor-style black glass pyramid with a sky beam and sphinx' },
+  fountain_tower: { icon: '⛲', label: 'Fountains', summary: 'Bellagio-style tower over a dancing fountain lake' },
+  paris: { icon: '🗼', label: 'Paris', summary: 'Eiffel tower and a balloon over a Parisian casino' },
+  caesars: { icon: '🏛️', label: 'Caesars', summary: 'Roman palace with a colonnade, statues and a gilded tower' },
+  volcano: { icon: '🌋', label: 'Mirage', summary: 'Mirage-style resort with an erupting volcano, palms and a lagoon' },
+  sphere: { icon: '🔮', label: 'Sphere', summary: 'A giant LCD orb scrolling emoji over a dark resort' },
+};
 
 export const NIGHTLIFE_VENUES = [
   'jazz_club',

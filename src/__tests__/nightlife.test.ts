@@ -491,4 +491,51 @@ describe('nightlife venues: 3D models', () => {
     // six themes really are six different buildings
     expect(new Set(trisByVariant).size).toBe(CASINO_VARIANTS.length);
   });
+
+  it('a casino built with a chosen theme shows that design regardless of where it stands', () => {
+    const tris = new Map<string, number>();
+    for (const theme of CASINO_VARIANTS) {
+      setup('neon_casino', 3, true);
+      for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) world.tiles[OY + dy][OX + dx].casinoTheme = theme;
+      const b = build(world, mesh);
+      tris.set(theme, [b.solid, b.emissive, b.glass, b.metal].reduce((n, x) => n + x.pos.length / 9, 0));
+    }
+    expect(new Set(tris.values()).size).toBe(CASINO_VARIANTS.length);
+    // and the choice is not the old position roll: same tile, theme cleared, gives the rolled design again
+    setup('neon_casino', 3, true);
+    for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) world.tiles[OY + dy][OX + dx].casinoTheme = undefined;
+    const rolled = build(world, mesh);
+    const rolledTris = [rolled.solid, rolled.emissive, rolled.glass, rolled.metal].reduce((n, x) => n + x.pos.length / 9, 0);
+    expect(tris.get(casinoVariantAt(OX, OY))).toBe(rolledTris);
+  });
+});
+
+describe('casino theme picker', () => {
+  it('places the picked design, "random" leaves it to the lot roll, and the pick survives a save', () => {
+    const w = arena();
+    powerGrid(w);
+    expect(w.activeCasinoTheme).toBe('random');
+    w.setCasinoTheme('sphere');
+    w.applyToolToTiles('civ_neon_casino', [{ x: 40, y: 38 }]);
+    const t = w.tiles[38][40];
+    expect(t.structure).toBe('neon_casino');
+    expect(t.casinoTheme).toBe('sphere');
+
+    w.setCasinoTheme('random');
+    w.applyToolToTiles('civ_neon_casino', [{ x: 48, y: 38 }]);
+    expect(w.tiles[38][48].structure).toBe('neon_casino');
+    expect(w.tiles[38][48].casinoTheme).toBeUndefined();
+
+    const back = WorldState.deserialize(w.serialize());
+    expect(back.tiles[38][40].casinoTheme).toBe('sphere');
+    expect(back.tiles[38][48].casinoTheme).toBeUndefined();
+  });
+
+  it('only casinos carry a theme', () => {
+    const w = arena();
+    powerGrid(w);
+    w.setCasinoTheme('paris');
+    w.applyToolToTiles('civ_jazz_club', [{ x: 40, y: 41 }]);
+    expect(w.tiles[41][40].casinoTheme).toBeUndefined();
+  });
 });
