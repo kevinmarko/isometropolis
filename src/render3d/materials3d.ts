@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { LCD_COLS, LCD_EMIS_BASE, LCD_EMIS_STEPS, lcdGlslSource } from './lcdSphere.ts';
+import { SMOKE_EMIS_BASE, SMOKE_GLSL_FRAG, SMOKE_GLSL_FRAG_DECL, SMOKE_GLSL_VERT, SMOKE_GLSL_VERT_DECL } from './smoke.ts';
 
 const nightUniform = { value: 0 };
 const timeUniform = { value: 0 };
@@ -170,12 +171,12 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     shader.uniforms.uHour = hourUniform;
     shader.uniforms.uLcdTime = timeUniform;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;\nvWPosCell = aWinCell;');
+      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;\nuniform float uLcdTime;\n' + SMOKE_GLSL_VERT_DECL)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;\nvWPosCell = aWinCell;\n' + SMOKE_GLSL_VERT);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource()
+        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\n' + SMOKE_GLSL_FRAG_DECL + '\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource()
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
@@ -205,11 +206,23 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '    float rnd = fract(sin(dot(hq, vec2(12.9898, 78.233))) * 43758.5453);',
           '    float on = smoothstep(off, off + 0.04, rnd);',
           '    vE = baseE * on;',
+          // Life in the lit windows: ~1 in 5 flicker like a TV or candle, ~1 in 20 blink on and off slowly.
+          '    float tw = fract(rnd * 7.31);',
+          '    if (on > 0.5) {',
+          '      if (tw > 0.8) vE *= 0.5 + 0.5 * sin(uLcdTime * (0.9 + tw * 2.8) + rnd * 60.0);',
+          '      if (tw < 0.05) vE *= step(0.3, fract(uLcdTime * 0.22 + rnd * 13.0));',
+          '    }',
           '    diffuseColor.rgb = mix(vec3(0.07, 0.1, 0.14), diffuseColor.rgb, on);',
+          '  }',
+          // Neon signs (steady band) buzz: a gentle shimmer plus the odd brief dropout, out of step per sign.
+          '  if (vEmis >= 0.9 && vEmis < 2.0) {',
+          '    float nz = sin(uLcdTime * 7.0 + vWPosCell * 1.3) * sin(uLcdTime * 2.3 + vWPosCell * 0.7);',
+          '    vE *= 0.9 + 0.1 * nz;',
+          '    if (fract(sin(floor(uLcdTime * 4.0) + vWPosCell * 3.7) * 43758.5453) > 0.985) vE *= 0.35;',
           '  }',
           // LCD cells (the Sphere casino): decode (row, col) from the emissive tag and animate from the shared clock.
           // Visible by day too (screens are always on); the night factor lifts them to full glow.
-          `  if (vEmis >= ${LCD_EMIS_BASE.toFixed(1)}) {`,
+          `  if (vEmis >= ${LCD_EMIS_BASE.toFixed(1)} && vEmis < ${SMOKE_EMIS_BASE.toFixed(1)}) {`,
           `    float q = floor((vEmis - ${LCD_EMIS_BASE.toFixed(1)}) * ${LCD_EMIS_STEPS.toFixed(1)} + 0.5);`,
           `    float lcdRow = floor(q / ${LCD_COLS.toFixed(1)});`,
           `    float lcdCol = q - lcdRow * ${LCD_COLS.toFixed(1)};`,
@@ -220,6 +233,7 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '    diffuseColor.rgb = vec3(0.03, 0.035, 0.05);',
           '    totalEmissiveRadiance += lcdCol3 * lcdLit * 0.85 * (1.0 - uNight);',
           '  }',
+          SMOKE_GLSL_FRAG,
           '  float e = vE * uNight * uGlowStrength;',
           '  totalEmissiveRadiance += glowCol * e;',
           '  diffuseColor.rgb *= 1.0 - clamp(vE * uNight, 0.0, 1.0) * 0.55;',
@@ -233,7 +247,7 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
         ].join('\n')
       );
   };
-  mat.customProgramCacheKey = () => `emis5-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
+  mat.customProgramCacheKey = () => `emis6-${strength.toFixed(2)}-${glow.getHexString()}-${reflect.toFixed(2)}`;
 }
 
 /** Sky-reflection only (no aEmis attribute required), for painted metal. */

@@ -15,6 +15,7 @@ import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/bui
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import type { StructureType, Tile, ZoneCategory, ZoneDensity } from '../types.ts';
 import { ARCHETYPE_SWEEP_TIMEOUT_MS } from './support/timeouts.ts';
+import { isSmokeEmis } from '../render3d/smoke.ts';
 
 type P2 = [number, number];
 const clipPoly = (poly: P2[], a: P2, b: P2): P2[] => {
@@ -61,6 +62,7 @@ const coplanarHits = (bats: GeoBatch[], minArea = 2e-5): number => {
   const buckets = new Map<string, T[]>();
   for (const bat of bats) {
     for (let i = 0; i < bat.pos.length; i += 9) {
+      if (isSmokeEmis(bat.emis[i / 3])) continue; // animated smoke puffs never z-fight
       const v = Array.from(bat.pos.subarray(i, i + 9)), n = Array.from(bat.nor.subarray(i, i + 3));
       const d = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
       const rec: T = {
@@ -396,7 +398,7 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
 
     const maxEmis = (bats: GeoBatch[]): number => {
       let m = 0;
-      for (const b of bats) for (const e of b.emis) m = Math.max(m, e);
+      for (const b of bats) for (const e of b.emis) if (!isSmokeEmis(e)) m = Math.max(m, e);
       return m;
     };
 
@@ -719,7 +721,7 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
     };
     const maxEmis = (bats: GeoBatch[]): number => {
       let m = 0;
-      for (const b of bats) for (const e of b.emis) m = Math.max(m, e);
+      for (const b of bats) for (const e of b.emis) if (!isSmokeEmis(e)) m = Math.max(m, e);
       return m;
     };
     const none = [false, false, false, false];
@@ -958,7 +960,7 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
         const db = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
         BUILDING_BUILDERS[st]({ ...lot, f: new Frame(db, tx + 0.5, ty + 0.5, 0, rot), lit: 0 });
         let darkEmis = 0;
-        for (const bat of [db.s, db.e, db.g, db.m]) for (const e of bat.emis) darkEmis = Math.max(darkEmis, e);
+        for (const bat of [db.s, db.e, db.g, db.m]) for (const e of bat.emis) if (!isSmokeEmis(e)) darkEmis = Math.max(darkEmis, e);
         expect(darkEmis, `M2 ${st} dark`).toBe(0);
       }
     }

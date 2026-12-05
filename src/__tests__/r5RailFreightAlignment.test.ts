@@ -27,6 +27,7 @@ import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
 import { MAP_SIZE, type EraId, type StructureType, type Tile, type ToolId } from '../types.ts';
 import { HudView, canRotateTool } from '../ui/hud.ts';
 import { resetTile } from './helpers/render3dProbe.ts';
+import { isSmokeEmis } from '../render3d/smoke.ts';
 
 function createCleanWorld(): WorldState {
   const w = new WorldState('living_pantheon', 4242, false, { rivals: false });
@@ -809,6 +810,7 @@ describe('R5 Milestone M4: Parallel Rail Suppression, Portals, Freight Alignment
       const buckets = new Map<string, Rec[]>();
       for (const bat of bats) {
         for (let i = 0; i < bat.pos.length; i += 9) {
+          if (isSmokeEmis(bat.emis[i / 3])) continue; // animated smoke puffs never z-fight
           const v = Array.from(bat.pos.subarray(i, i + 9)), n = Array.from(bat.nor.subarray(i, i + 3));
           const d = n[0] * v[0] + n[1] * v[1] + n[2] * v[2];
           const rec: Rec = {
