@@ -213,6 +213,16 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'emporium':
     case 'bank':
     case 'stock_exchange':
+    case 'jazz_club':
+    case 'izakaya_alley':
+    case 'rooftop_bar':
+    case 'karaoke_tower':
+    case 'nightclub':
+    case 'cabaret_theater':
+    case 'night_market':
+    case 'neon_casino':
+    case 'pool_hall':
+    case 'card_room':
       return 7;
     case 'villa':
     case 'townhouse':

@@ -18,6 +18,7 @@ import {
   isMultiTilePrimary,
 } from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
+import { isNightlifeVenue } from './nightlife.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { RAIL_DECK, RAIL_GROUND, type RailLevel, canRailStep, hasRailLevel, railStopRefusesStep } from './railRouting.ts';
 
@@ -200,7 +201,8 @@ export function isStage3Commercial(st: StructureType): boolean {
     st === 'emporium' ||
     st === 'office_tower' ||
     st === 'grand_central' ||
-    st === 'stock_exchange'
+    st === 'stock_exchange' ||
+    isNightlifeVenue(st)
   );
 }
 

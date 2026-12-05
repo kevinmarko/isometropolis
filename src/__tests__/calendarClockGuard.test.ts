@@ -77,6 +77,7 @@ const LABELS: Allowed[] = [
     why: 'old samples without a tick stored the pace year in `year`; compares against the pace clock on purpose',
   },
   { file: 'ui/modals.ts', count: 1, line: 'Yr ${state.victory.year}', why: 'victory record label (stores the pace year)' },
+  { file: 'ui/modals.ts', count: 1, line: 'Year ${slot.year}', why: 'saved-game row label (slot.year stores the pace year)' },
 ];
 
 const LINE_PATTERNS: RegExp[] = [

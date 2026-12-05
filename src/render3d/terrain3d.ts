@@ -78,6 +78,8 @@ const URBAN_GROUND = new Set<string>([
   'factory', 'forge', 'power_plant', 'recycling_center', 'freight_depot', 'cargo_seaport', 'ferry_terminal',
   'quay', 'dock', 'substation', 'toll_booth', 'granary', 'barracks', 'amphitheater', 'mage_tower',
   'transit_portal', 'airdock', 'spaceport', 'botanical_dome', 'plasma_gasifier',
+  // nightlife venues stand on urban paving, like the tavern they grow beside
+  'jazz_club', 'izakaya_alley', 'rooftop_bar', 'karaoke_tower', 'nightclub', 'cabaret_theater', 'night_market', 'neon_casino', 'pool_hall', 'card_room',
 ]);
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */

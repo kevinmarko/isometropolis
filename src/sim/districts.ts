@@ -79,6 +79,11 @@ export const DISTRICT_SPEC_DEFS: Record<
     badge: 'Leisure',
     summary: 'Favors Taverns & Emporiums (+30% local Commerce, Culture & Waterfront Gold).',
   },
+  nightlife_quarter: {
+    label: 'Nightlife & Neon Quarter',
+    badge: 'Neon',
+    summary: 'After-dark entertainment strip like Tokyo Kabukicho or the Las Vegas Strip. Zone commercial land inside it and jazz cellars, pool halls, card rooms, sky bars, karaoke towers, dance clubs, night markets and casinos grow there on their own (bigger ones as the city grows), clustering into a neon district. Venues inside earn +15% nightlife income.',
+  },
   university_campus: {
     label: 'University & College Campus',
     badge: 'Campus',

@@ -77,6 +77,7 @@ import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { autoFleetSize, getDistrictStreetReliefMult } from './transitEconomics.ts';
 import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
 import { evaluateHazardResilience } from './disasters.ts';
+import { NIGHTLIFE_VENUE_DEFS } from './nightlife.ts';
 import { computeSplitTaxGoldPerTick } from './macroFinance.ts';
 import {
   evaluateCivWorkforceAndDemographics,
@@ -1601,6 +1602,16 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'workshop',
   'warehouse',
   'factory',
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'nightclub',
+  'cabaret_theater',
+  'night_market',
+  'neon_casino',
+  'pool_hall',
+  'card_room',
   'granary',
   'hospital',
   'academy',
@@ -1818,6 +1829,26 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'market':
     case 'tavern':
       return 3 + level;
+    case 'jazz_club':
+      return NIGHTLIFE_VENUE_DEFS.jazz_club.jobs + level;
+    case 'izakaya_alley':
+      return NIGHTLIFE_VENUE_DEFS.izakaya_alley.jobs + level;
+    case 'rooftop_bar':
+      return NIGHTLIFE_VENUE_DEFS.rooftop_bar.jobs + level;
+    case 'karaoke_tower':
+      return NIGHTLIFE_VENUE_DEFS.karaoke_tower.jobs + level;
+    case 'nightclub':
+      return NIGHTLIFE_VENUE_DEFS.nightclub.jobs + level;
+    case 'cabaret_theater':
+      return NIGHTLIFE_VENUE_DEFS.cabaret_theater.jobs + level;
+    case 'night_market':
+      return NIGHTLIFE_VENUE_DEFS.night_market.jobs + level;
+    case 'neon_casino':
+      return NIGHTLIFE_VENUE_DEFS.neon_casino.jobs + level;
+    case 'pool_hall':
+      return NIGHTLIFE_VENUE_DEFS.pool_hall.jobs + level;
+    case 'card_room':
+      return NIGHTLIFE_VENUE_DEFS.card_room.jobs + level;
     case 'bank':
       return 5 + level;
     case 'emporium':
@@ -1927,6 +1958,17 @@ function goodsDemandOf(st: StructureType, level: number): number {
       return 7 + level * 1.5;
     case 'tavern':
       return 6 + level;
+    case 'jazz_club':
+    case 'izakaya_alley':
+    case 'rooftop_bar':
+    case 'karaoke_tower':
+    case 'nightclub':
+    case 'cabaret_theater':
+    case 'night_market':
+    case 'neon_casino':
+    case 'pool_hall':
+    case 'card_room':
+      return 5 + level;
     default:
       return 0;
   }
@@ -1956,6 +1998,16 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'ferry_terminal':
     case 'airdock':
     case 'university':
+    case 'jazz_club':
+    case 'izakaya_alley':
+    case 'rooftop_bar':
+    case 'karaoke_tower':
+    case 'nightclub':
+    case 'cabaret_theater':
+    case 'night_market':
+    case 'neon_casino':
+    case 'pool_hall':
+    case 'card_room':
     case 'botanical_dome':
     case 'museum':
     case 'observation_tower':

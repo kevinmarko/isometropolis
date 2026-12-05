@@ -227,7 +227,18 @@ export type StructureType =
   | 'campus_dorm'
   | 'science_hall'
   | 'campus_quad'
-  | 'campus_field';
+  | 'campus_field'
+  // Nightlife districts (appended, never reorder: see PACKED_STRUCTURES)
+  | 'jazz_club'
+  | 'izakaya_alley'
+  | 'rooftop_bar'
+  | 'karaoke_tower'
+  | 'nightclub'
+  | 'cabaret_theater'
+  | 'night_market'
+  | 'neon_casino'
+  | 'pool_hall'
+  | 'card_room';
 
 export type ToolId =
   | 'inspect'
@@ -361,6 +372,16 @@ export type ToolId =
   | 'civ_science_hall'
   | 'civ_campus_quad'
   | 'civ_campus_field'
+  | 'civ_jazz_club'
+  | 'civ_izakaya_alley'
+  | 'civ_rooftop_bar'
+  | 'civ_karaoke_tower'
+  | 'civ_nightclub'
+  | 'civ_cabaret_theater'
+  | 'civ_night_market'
+  | 'civ_neon_casino'
+  | 'civ_pool_hall'
+  | 'civ_card_room'
   | 'level_terrain'
   | 'smooth_slope'
   | 'carve_river';
@@ -376,6 +397,7 @@ export type DistrictSpecialization =
   | 'agri_food'
   | 'tech_office'
   | 'tourism_leisure'
+  | 'nightlife_quarter'
   | 'university_campus';
 
 export interface DistrictPolicies {
@@ -1110,6 +1132,10 @@ export interface TourismReport {
   heritageBoostMult: number;
   leisureDistrictGold: number;
   nightlifeGold: number;
+  /** Powered nightlife venues (jazz cellars, clubs, casinos...) counted this tick. */
+  nightlifeVenueCount?: number;
+  /** Neon districts: clusters of 3+ venues that earn the cluster bonus. */
+  neonDistricts?: number;
   totalTourismGold: number;
   isNightlifeActive: boolean;
   crimeNightlifeDamping: number;

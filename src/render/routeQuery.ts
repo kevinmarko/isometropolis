@@ -2,6 +2,7 @@ import { findShortestGridPath, isRailTile } from '../sim/citySystems.ts';
 import { findRailRoute } from '../sim/railRouting.ts';
 import { STRUCTURE_DEFS, getMultiTileSize, hasSubwayStation, isViaductStation } from '../sim/constants.ts';
 import { roadSpec } from '../sim/roadSpec.ts';
+import { NIGHTLIFE_VENUES } from '../sim/nightlife.ts';
 import {
   findCargoShipTargets,
   isNavigableWater,
@@ -41,6 +42,14 @@ const WORK_STRUCTS = new Set<StructureType>([
   'emporium',
   'market',
   'tavern',
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'nightclub',
+  'cabaret_theater',
+  'night_market',
+  'neon_casino',
   'farm',
   'lumber_camp',
   'mine',
@@ -53,7 +62,7 @@ const WORK_STRUCTS = new Set<StructureType>([
   'ferry_terminal',
   'cargo_seaport',
 ]);
-const SHOP_STRUCTS = new Set<StructureType>(['market', 'tavern', 'emporium', 'bank']);
+const SHOP_STRUCTS = new Set<StructureType>(['market', 'tavern', 'emporium', 'bank', ...NIGHTLIFE_VENUES]);
 const FREIGHT_SRC_STRUCTS = new Set<StructureType>([
   'farm',
   'granary',
