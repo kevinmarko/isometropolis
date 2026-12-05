@@ -13,6 +13,7 @@
  * - Consists (`consistFor`): which cars make up a vehicle and where each sits relative to the consist centre.
  */
 import { MAP_SIZE, type Coord, type Tile, type TransitLine, type TransitMode } from '../../types.ts';
+import { isViaductStation } from '../../sim/constants.ts';
 import { isElRailDeck } from '../../sim/elRailRamps.ts';
 import { resolveBuildingFootprint, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import { RAIL_DECK, RAIL_GROUND, railPathLevels } from '../../sim/railRouting.ts';
@@ -104,12 +105,26 @@ export function isRailMode(mode: TransitMode): boolean {
 /** Tiles a mode's vehicles physically run on (track or carriageway), as opposed to the buildings it serves. */
 export function isRunningSurface(mode: TransitMode, t: Tile | undefined): boolean {
   if (!t) return false;
+  if (mode === 'metro') {
+    return (
+      Boolean(t.subwayTunnel) ||
+      Boolean(t.hasSubwayStation) ||
+      t.structure === 'transit_portal' ||
+      t.structure === 'rail_track' ||
+      t.structure === 'rail_bridge' ||
+      t.elevatedDeck?.kind === 'el_rail' ||
+      t.tunnelTube?.kind === 'rail' ||
+      Boolean(t.hasRailCrossing)
+    );
+  }
   if (isRailMode(mode)) {
     return (
       t.structure === 'rail_track' ||
       t.structure === 'rail_bridge' ||
       t.elevatedDeck?.kind === 'el_rail' ||
       t.tunnelTube?.kind === 'rail' ||
+      t.structure === 'transit_portal' ||
+      Boolean(t.subwayTunnel) ||
       Boolean(t.hasRailCrossing)
     );
   }
@@ -127,7 +142,7 @@ export function isRunningSurface(mode: TransitMode, t: Tile | undefined): boolea
 }
 
 function isStationTile(t: Tile | undefined): boolean {
-  return Boolean(t && (t.structure === 'train_station' || t.structure === 'grand_central'));
+  return Boolean(t && (t.structure === 'train_station' || t.structure === 'grand_central' || isViaductStation(t)));
 }
 
 /** True when consecutive path points are neighbours, or the straight chord between them stays on running tiles. */
@@ -205,7 +220,14 @@ export function planLineRoute(line: Pick<TransitLine, 'mode' | 'path' | 'stops'>
     }
     if (mode === 'metro') {
       if (line.stops?.some((s) => s.x === p.x && s.y === p.y)) return true;
-      return Boolean(t.hasSubwayStation || t.structure === 'metro_station' || t.structure === 'grand_central');
+      if (t.hasSubwayStation || t.structure === 'metro_station' || t.structure === 'grand_central') return true;
+      if (isStationTile(t)) return true;
+      return (
+        isStationTile(tiles[p.y - 1]?.[p.x]) ||
+        isStationTile(tiles[p.y + 1]?.[p.x]) ||
+        isStationTile(tiles[p.y]?.[p.x - 1]) ||
+        isStationTile(tiles[p.y]?.[p.x + 1])
+      );
     }
     if (mode === 'bus' || mode === 'tram') {
       if (line.stops?.some((s) => s.x === p.x && s.y === p.y)) return true;
@@ -509,6 +531,8 @@ export const CAR_LENGTH: Partial<Record<ArchetypeId, number>> = {
   tram: 0.33 * 1.15,
   bus: 0.245 * 1.35,
   bus_trailer: 0.17 * 1.35,
+  subway_cab: 0.35,
+  subway_car: 0.34,
 };
 
 const CAR_GAP = 0.014;
@@ -552,6 +576,14 @@ export function consistFor(mode: TransitMode, articulatedBus: boolean, maxLen: n
         { arch: 'emu_car', flip: false, tint: L },
         { arch: 'emu_car', flip: false, tint: L },
         { arch: 'emu_cab', flip: true, tint: L },
+      ];
+      break;
+    case 'metro':
+      spec = [
+        { arch: 'subway_cab', flip: false, tint: L },
+        { arch: 'subway_car', flip: false, tint: L },
+        { arch: 'subway_car', flip: false, tint: L },
+        { arch: 'subway_cab', flip: true, tint: L },
       ];
       break;
     case 'freight_rail':

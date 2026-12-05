@@ -3015,12 +3015,44 @@ export class WorldState implements WorldContext {
         );
       };
       let seg: Coord[] | null;
+      const isPortalHybridPassable = (px: number, py: number): boolean => {
+        if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
+        const pt = this.tiles[py]?.[px];
+        if (!pt) return false;
+        return Boolean(
+          pt.subwayTunnel ||
+            pt.hasSubwayStation ||
+            pt.structure === 'metro_station' ||
+            pt.structure === 'transit_portal' ||
+            pt.structure === 'rail_track' ||
+            pt.structure === 'rail_bridge' ||
+            pt.structure === 'train_station' ||
+            pt.structure === 'grand_central' ||
+            pt.elevatedDeck?.kind === 'el_rail' ||
+            pt.tunnelTube?.kind === 'rail' ||
+            Boolean(pt.hasRailCrossing)
+        );
+      };
       if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
         const route = findRailRoute(this.tiles, a, b, { maxSteps: 420, passable, startLevel: railLevel });
         seg = route?.path ?? null;
         railLevel = route?.levels[route.levels.length - 1];
+        // NYC-style rail-to-subway through-running: allow passenger rail / el-rail lines to dive into subway tunnels via a transit_portal
+        if (!seg && (mode === 'rail' || mode === 'el_rail')) {
+          const portalPath = findShortestGridPath(a, b, isPortalHybridPassable, 420, this.tiles, { mode: 'subway' });
+          if (portalPath && portalPath.some((p) => this.tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
+            seg = portalPath;
+          }
+        }
       } else if (mode === 'metro') {
         seg = findShortestGridPath(a, b, passable, 420, this.tiles, { mode: 'subway' });
+        // NYC-style subway-to-rail/viaduct through-running: emerge via a transit_portal onto surface or elevated rail!
+        if (!seg) {
+          const portalPath = findShortestGridPath(a, b, isPortalHybridPassable, 420, this.tiles, { mode: 'subway' });
+          if (portalPath && portalPath.some((p) => this.tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
+            seg = portalPath;
+          }
+        }
       } else {
         seg = findShortestGridPath(a, b, passable, 420, this.tiles);
       }
@@ -5471,7 +5503,11 @@ export class WorldState implements WorldContext {
       return true;
     }
     if (st === 'transit_portal') {
-      return t.elevation > 0 && t.elevation < 3 && (t.structure === 'none' || t.structure === 'rail_track' || t.structure === 'road');
+      return (
+        t.elevation > 0 &&
+        t.elevation < 3 &&
+        (t.structure === 'none' || t.structure === 'rail_track' || t.structure === 'road' || t.elevatedDeck?.kind === 'el_rail')
+      );
     }
     return true;
   }

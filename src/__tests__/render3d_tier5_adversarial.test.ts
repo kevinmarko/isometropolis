@@ -2145,13 +2145,27 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
       'market', 'tavern', 'bank', 'emporium', 'office_tower', 'stock_exchange',
       'workshop', 'warehouse', 'factory',
     ];
-    const themes: DistrictArchTheme[] = ['auto_era', 'brick_art_deco', 'classical_mediterranean', 'glass_metropolis', 'living_pantheon'];
+    const themes: DistrictArchTheme[] = [
+      'auto_era',
+      'brick_art_deco',
+      'classical_mediterranean',
+      'glass_metropolis',
+      'living_pantheon',
+      'nyc_brownstone',
+      'parisian_haussmann',
+      'tokyo_modern',
+      'nordic_timber',
+    ];
     const themeStyle: Record<DistrictArchTheme, (era: number) => Style> = {
       auto_era: (era) => (era <= 2 ? 'medieval' : era === 3 ? 'classical' : era === 4 ? 'brick' : 'glass'),
       brick_art_deco: () => 'brick',
       classical_mediterranean: () => 'classical',
       glass_metropolis: () => 'glass',
       living_pantheon: () => 'pantheon',
+      nyc_brownstone: () => 'brick',
+      parisian_haussmann: () => 'classical',
+      tokyo_modern: () => 'glass',
+      nordic_timber: () => 'medieval',
     };
     const mkGrid = (corner: boolean): Tile[][] => {
       const g: Tile[][] = [];

@@ -53,6 +53,7 @@ import {
   TOOL_DEFS,
   WAR_RELIC_DEFS,
   isCombatUnitRole,
+  isViaductStation,
   MAX_ERA,
 } from './sim/constants.ts';
 import { WorldState } from './sim/engine.ts';
@@ -323,6 +324,8 @@ function syncUndergroundBarUI(): void {
   if (curveBtn) curveBtn.setAttribute('aria-pressed', String(dragCurveMode && activeTool === 'civ_subway'));
   const stnBtn = document.getElementById('btn-ug-metro-station');
   if (stnBtn) stnBtn.setAttribute('aria-pressed', String(activeTool === 'civ_metro'));
+  const portalBtn = document.getElementById('btn-ug-portal');
+  if (portalBtn) portalBtn.setAttribute('aria-pressed', String(activeTool === 'civ_transit_portal'));
   const eraseBtn = document.getElementById('btn-ug-erase');
   if (eraseBtn) {
     eraseBtn.setAttribute('aria-pressed', String(activeTool === 'smite_clear'));
@@ -1422,14 +1425,31 @@ interface LineBuilderSession {
 
 let lineBuilderSession: LineBuilderSession | null = null;
 
-function isStationForBuilderMode(t: Tile | undefined, mode: TransitMode, civId: number): boolean {
+function civHasTransitPortal(civId: number): boolean {
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = state.tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (t.structure === 'transit_portal' && (t.ownerCivId === null || t.ownerCivId === civId)) return true;
+    }
+  }
+  return false;
+}
+
+function isStationForBuilderMode(t: Tile | undefined, mode: TransitMode, civId: number, hasPortal = false): boolean {
   if (!t) return false;
   if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
   if (mode === 'metro') {
-    return Boolean(t.hasSubwayStation || t.structure === 'metro_station' || t.structure === 'grand_central' || t.structure === 'transit_portal');
+    if (t.hasSubwayStation || t.structure === 'metro_station' || t.structure === 'grand_central' || t.structure === 'transit_portal') {
+      return true;
+    }
+    return hasPortal && (t.structure === 'train_station' || isViaductStation(t));
   }
   if (mode === 'rail' || mode === 'el_rail') {
-    return t.structure === 'train_station' || t.structure === 'grand_central' || t.structure === 'transit_portal';
+    if (t.structure === 'train_station' || t.structure === 'grand_central' || t.structure === 'transit_portal' || isViaductStation(t)) {
+      return true;
+    }
+    return hasPortal && Boolean(t.hasSubwayStation || t.structure === 'metro_station');
   }
   if (mode === 'tram') {
     return t.manualStopKind === 'tram' || t.structure === 'transit_depot' || t.structure === 'train_station' || t.structure === 'grand_central';
@@ -1451,13 +1471,14 @@ function isStationForBuilderMode(t: Tile | undefined, mode: TransitMode, civId: 
 
 function collectBuilderCandidateStations(mode: TransitMode): Coord[] {
   const civId = state.chosenCivId;
+  const hasPortal = (mode === 'metro' || mode === 'rail' || mode === 'el_rail') && civHasTransitPortal(civId);
   const out: Coord[] = [];
   for (let y = 0; y < MAP_SIZE; y++) {
     const row = state.tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       if (!t || (t.multiTileOrigin && (t.multiTileOrigin.x !== x || t.multiTileOrigin.y !== y))) continue;
-      if (isStationForBuilderMode(t, mode, civId)) out.push({ x, y });
+      if (isStationForBuilderMode(t, mode, civId, hasPortal)) out.push({ x, y });
     }
   }
   return out;
@@ -1750,6 +1771,11 @@ document.getElementById('btn-ug-curve-subway')?.addEventListener('click', (e) =>
 });
 document.getElementById('btn-ug-metro-station')?.addEventListener('click', (e) => {
   selectTool('civ_metro');
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
+document.getElementById('btn-ug-portal')?.addEventListener('click', (e) => {
+  selectTool('civ_transit_portal');
+  hud.announce('Rail ↔ Subway Portal — click on or beside surface rail / elevated viaduct to dive underground into subway tunnels (NYC style).');
   (e.currentTarget as HTMLElement | null)?.blur();
 });
 document.getElementById('btn-ug-new-line')?.addEventListener('click', (e) => {
