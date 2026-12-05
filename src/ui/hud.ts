@@ -1,4 +1,5 @@
 import { SoundEngine } from '../audio.ts';
+import { CASINO_THEME_DEFS } from '../sim/nightlife.ts';
 import {
   computeCityAttractiveness,
   computeEconomyBreakdown,
@@ -101,6 +102,7 @@ import {
   OverlayMode,
   RoadAutoZoneChoice,
   ParkStyle,
+  CasinoTheme,
   RoadStyle,
   StructureType,
   SurveyGridMode,
@@ -210,6 +212,7 @@ export class HudView {
   private roadPickerMeta = document.getElementById('road-picker-meta')!;
   private militaryCommandCard = document.getElementById('military-command-card')!;
   private parkStyleCard = document.getElementById('park-style-card')!;
+  private casinoThemeCard = document.getElementById('casino-theme-card')!;
   private parkPickerMeta = document.getElementById('park-picker-meta')!;
   private militaryPickerMeta = document.getElementById('military-picker-meta')!;
   private milSquadStatus = document.getElementById('mil-squad-status')!;
@@ -617,6 +620,8 @@ export class HudView {
     this.roadStyleCard.hidden = false;
     this.militaryCommandCard.hidden = !isMilitaryTool(tool);
     this.parkStyleCard.hidden = tool !== 'civ_park';
+    this.casinoThemeCard.hidden = tool !== 'civ_neon_casino';
+    if (tool === 'civ_neon_casino' && state) this.syncCasinoThemeSelection(state.activeCasinoTheme);
     if (tool === 'civ_park' && state) this.syncParkStyleSelection(state.activeParkStyle);
     if (state && isMilitaryTool(tool)) {
       this.syncMilitaryCommand(state);
@@ -876,6 +881,20 @@ export class HudView {
       const next = String(Number(btn.dataset.density) === density);
       if (btn.getAttribute('aria-pressed') !== next) btn.setAttribute('aria-pressed', next);
     }
+  }
+
+  /** Casino Resort Design row (shown with the Casino tool): pressed state, tooltips and the summary line. */
+  public syncCasinoThemeSelection(theme: CasinoTheme | 'random'): void {
+    for (const btn of document.querySelectorAll<HTMLButtonElement>('#casino-theme-toolbar button[data-casino-theme]')) {
+      const id = btn.dataset.casinoTheme as CasinoTheme | 'random' | undefined;
+      if (!id) continue;
+      const pressed = String(id === theme);
+      if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed', pressed);
+      const title = id === 'random' ? 'Surprise me: each casino rolls its own design' : `${CASINO_THEME_DEFS[id].label}: ${CASINO_THEME_DEFS[id].summary}`;
+      if (btn.title !== title) btn.title = title;
+    }
+    const meta = document.getElementById('casino-picker-meta');
+    if (meta) meta.textContent = theme === 'random' ? 'a random design each time' : CASINO_THEME_DEFS[theme].summary;
   }
 
   /** Park & Plaza Style row (shown with the Park tool): pressed state, tooltips and the effect summary. */

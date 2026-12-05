@@ -174,6 +174,7 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + ((t.roadCondition ?? 100) < 60 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.waterPipe ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + strSigId(t.parkStyle ?? '')) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.casinoTheme ?? '')) | 0;
   // a landfill's mound height follows its fill: rebuild the chunk only when the bucketed step changes (utilityPlants.ts)
   if (t.structure === 'landfill') h = (Math.imul(h, 31) + landfillFillBucket(t.landfillFill) + 1) | 0;
   if (t.multiTileOrigin) {

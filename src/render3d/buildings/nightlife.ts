@@ -25,6 +25,7 @@
 import type { GeoBatch } from '../geoKit.ts';
 import { LCD_COLS, LCD_ROWS, lcdEmisTag } from '../lcdSphere.ts';
 import type { NightlifeVenue } from '../../sim/nightlife.ts';
+import type { CasinoTheme } from '../../types.ts';
 import {
   FLOOR_H,
   Frame,
@@ -792,7 +793,7 @@ export function buildNightMarket(lot: Lot): void {
 /* ------------------------------------------------------------------------------------------ */
 /** `lot.r` salt that picks the resort theme (473). */
 export const CASINO_VARIANT_SALT = 473;
-export const CASINO_VARIANTS = ['pyramid', 'fountain_tower', 'paris', 'caesars', 'volcano', 'sphere'] as const;
+export const CASINO_VARIANTS = ['pyramid', 'fountain_tower', 'paris', 'caesars', 'volcano', 'sphere'] as const satisfies readonly CasinoTheme[];
 export type CasinoVariant = (typeof CASINO_VARIANTS)[number];
 
 /** Resort theme for a uniform roll in [0, 1). */
@@ -1870,7 +1871,8 @@ function casinoSphere(c: Ctx): void {
 export function buildNeonCasino(lot: Lot): void {
   const c = makeCtx(lot);
   resortPad(c);
-  switch (casinoVariantFromRoll(lot.r(CASINO_VARIANT_SALT))) {
+  // the player's pick (casino tool theme row) wins; otherwise the lot's own roll, as before
+  switch (lot.t.casinoTheme ?? casinoVariantFromRoll(lot.r(CASINO_VARIANT_SALT))) {
     case 'pyramid':
       casinoPyramid(c);
       break;

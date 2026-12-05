@@ -1,4 +1,5 @@
 import { SoundEngine } from './audio.ts';
+import { CASINO_THEME_DEFS } from './sim/nightlife.ts';
 import {
   centerCameraOnTile,
   clampZoom,
@@ -72,6 +73,7 @@ import {
   OverlayMode,
   RoadAutoZoneChoice,
   ParkStyle,
+  CasinoTheme,
   RoadStyle,
   SurveyGridMode,
   TILE_H,
@@ -1836,6 +1838,19 @@ document.getElementById('road-style-toolbar')!.addEventListener('click', (e) => 
   hud.syncRoadStyleSelection(style, state);
   updatePreview();
   hud.announce(`Road type set to ${ROAD_STYLE_DEFS[style].label}`);
+  sound.playClick();
+});
+
+document.getElementById('casino-theme-toolbar')!.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-casino-theme]');
+  const theme = btn?.dataset.casinoTheme as CasinoTheme | 'random' | undefined;
+  if (!theme || (theme !== 'random' && !(theme in CASINO_THEME_DEFS))) return;
+  state.setCasinoTheme(theme);
+  if (activeTool !== 'civ_neon_casino') selectTool('civ_neon_casino');
+  else hud.syncToolSelection(activeTool, state);
+  hud.syncCasinoThemeSelection(theme);
+  updatePreview();
+  hud.announce(theme === 'random' ? 'Casino design: surprise me' : `Casino design set to ${CASINO_THEME_DEFS[theme].label}`);
   sound.playClick();
 });
 
