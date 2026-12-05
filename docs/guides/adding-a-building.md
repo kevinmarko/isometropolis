@@ -205,3 +205,9 @@ every type) and T5-25 (strict, across themes, eras and rotations) in `render3d_t
    ```
    Run it after making references with `--update` on the commit before your change. See `docs/features/ux-tooling.md`.
 5. In the browser, click the building with the Inspect tool. The 3D outline height comes from your actual geometry, which is a quick sanity check that nothing floats or sinks.
+
+---
+
+## Appendix: a new design for a building that already has themes (casino resorts)
+
+Some types carry a per-tile design (`Tile.casinoTheme`). Adding one is a look, not a type: add the id to `CasinoTheme`, `CASINO_THEMES` / `CASINO_THEME_DEFS`, a `case` in `buildNeonCasino` and a picker button. Keep `CASINO_VARIANTS` (the random-roll pool) unchanged unless you are replacing a design in the same slot, because changing its length reshuffles every existing city's casinos; retire an id by migrating it in `engine.ts` deserialize. LED screens on any flat face reuse the Sphere's GPU picture through `lcdEmisTag(row, col)` (see `ledWall` in `nightlife.ts`). The step-by-step recipe, the pitfalls and the in-game placement trick live in the `add-building` and `playtest` skills.

@@ -2354,7 +2354,13 @@ export class HudView {
     const detailRows = [
       row('Terrain / Elev', `${esc(tile.terrain)} · Lv ${tile.elevation}`),
       tile.ownerCivId === state.chosenCivId ? row('Realm', esc(owner)) : '',
-      row('District', esc(districtLabel)),
+      row(
+        'District',
+        esc(districtLabel) +
+          (district
+            ? ` <button type="button" class="mini-btn" data-inspector-action="district-manage" data-district-id="${district.id}" title="Make this the active district, arm the District+ brush and show its settings">Manage</button>`
+            : '')
+      ),
       row('Zone Layer', esc(zoneText)),
       tile.buildingRot !== undefined ? row('Orientation', `${tile.buildingRot * 90}°`) : '',
       row('Fertility / Moist', `${tile.fertility}% / ${tile.moisture}%`),
