@@ -35,20 +35,20 @@ export const DISTRICT_THEME_DEFS: Record<
     summary: 'Hanging terraced gardens, biophilic timber fins, and skylight domes.',
   },
   nyc_brownstone: {
-    label: 'NYC Brownstone & Pre-War',
-    summary: 'Brooklyn sandstone stoops, SoHo brick lofts, iron fire escapes, and rooftop wooden water towers.',
+    label: 'NYC Brownstone & Manhattan Skyline',
+    summary: 'Brooklyn brownstones, SoHo brick lofts & iconic NYC skyscrapers (Empire State, Chrysler, One WTC, Flatiron).',
   },
   parisian_haussmann: {
-    label: 'Parisian Haussmann',
-    summary: 'Cream limestone boulevard blocks, blue-grey zinc mansard roofs, wrought-iron balconies, and street cafes.',
+    label: 'Parisian Haussmann & La Défense',
+    summary: 'Haussmann zinc-mansard blocks, Galeries Lafayette cupola & Paris skyscrapers (Tour First, Grande Arche, Tour Montparnasse).',
   },
   tokyo_modern: {
-    label: 'Tokyo Contemporary & Machiya',
-    summary: 'Cedar machiya townhouses with Kawara tiled roofs, slim glass-balcony pencil towers, and vertical street signs.',
+    label: 'Tokyo Machiya & Shinjuku Skyline',
+    summary: 'Cedar machiya townhouses, pencil towers & Tokyo skyscrapers (Tokyo Metro Gov., Cocoon Tower, Azabudai Hills, Mori Tower).',
   },
   nordic_timber: {
-    label: 'Nordic Timber & Gable',
-    summary: 'Steep-gabled Falun red & fjord-blue townhouses with crisp white trim and green-roof mass-timber blocks.',
+    label: 'Nordic Timber & Scandinavian Skyline',
+    summary: 'Steep-gabled timber townhouses, mass-timber blocks & Nordic icons (Turning Torso, Karlatornet, Mjøstårnet, Oslo Barcode).',
   },
 };
 

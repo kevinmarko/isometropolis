@@ -7,7 +7,12 @@ import { GeoBatch } from '../render3d/geoKit.ts';
 import type { ChunkBatches, ChunkBuildContext } from '../render3d/chunkTypes.ts';
 import { emitBridgeTile } from '../render3d/roads/bridges.ts';
 import { buildBuildingsChunk } from '../render3d/buildings3d.ts';
-import { WORLD_STYLE_BUILDERS, WORLD_STYLE_THEMES } from '../render3d/buildings/worldStyles.ts';
+import {
+  WORLD_STYLE_BUILDERS,
+  WORLD_STYLE_THEMES,
+  describeExplicitWorldStyleBuilding,
+} from '../render3d/buildings/worldStyles.ts';
+import { Frame, type Lot } from '../render3d/buildings/kit.ts';
 import { createArchetypeGeometries } from '../render3d/dynamic/models.ts';
 import { ARCHETYPE_IDS } from '../render3d/dynamic/types.ts';
 import { consistFor, planLineRoute } from '../render3d/dynamic/transitService.ts';
@@ -245,7 +250,173 @@ describe('New Real-World Architectural Building Styles (NYC, Paris, Tokyo, Nordi
     expect(html).toContain('id="btn-ug-portal"');
   });
 
-  it('builds finite, zero-z-fighting geometry and obeys strict lit=0 zero-emissive invariant for every new building style', () => {
+  it('directly builds all 24 world-style buildings & 16 real-world skyscrapers cleanly across 1x1, 2x2, and 3x3 lots with zero z-fighting, strict bounds, LOD crown retention, and lit=0 zero-emissive', () => {
+    const w = makeFlatWorld();
+    const civ = w.getChosenCiv();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion);
+
+    const skyscrapers = WORLD_STYLE_BUILDERS.filter((e) => e.skyscraper);
+    expect(skyscrapers.length).toBeGreaterThanOrEqual(15);
+    expect(WORLD_STYLE_BUILDERS.length).toBe(24);
+
+    // Every style has at least 3 real-world skyscrapers/landmark towers
+    for (const theme of WORLD_STYLE_THEMES) {
+      const inTheme = WORLD_STYLE_BUILDERS.filter((e) => e.theme === theme);
+      expect(inTheme.length, `${theme} builder count`).toBe(6);
+      const tallCount = inTheme.filter((e) => e.skyscraper).length;
+      expect(tallCount, `${theme} skyscraper count`).toBeGreaterThanOrEqual(3);
+    }
+
+    const triCounts = new Map<string, number>();
+
+    for (const entry of WORLD_STYLE_BUILDERS) {
+      const sizes: Array<[number, number]> = entry.skyscraper ? [[1, 1], [2, 2], [3, 3]] : [[1, 1], [2, 2]];
+      for (const [lotW, lotH] of sizes) {
+        for (const litOn of [true, false]) {
+          const tx = 40;
+          const ty = 40;
+          const b = {
+            s: new GeoBatch(),
+            e: new GeoBatch(),
+            g: new GeoBatch(),
+            m: new GeoBatch(),
+          };
+          b.s.enableLod();
+          b.e.enableLod();
+          b.g.enableLod();
+          b.m.enableLod();
+
+          const cx = tx + lotW * 0.5;
+          const cz = ty + lotH * 0.5;
+          const f = new Frame(b, cx, cz, 0, 0);
+          const tile = w.tiles[ty][tx];
+          tile.structure = entry.st;
+          tile.level = entry.skyscraper ? 3 : 2;
+          tile.buildProgress = 100;
+          tile.powered = litOn;
+          tile.roadConnected = litOn;
+
+          const lot: Lot = {
+            t: tile,
+            st: entry.st,
+            tx,
+            ty,
+            w: lotW,
+            h: lotH,
+            hu: lotW * 0.5,
+            hv: lotH * 0.5,
+            y0: 0,
+            f,
+            era: 5,
+            level: entry.skyscraper ? 3 : 2,
+            density: 3,
+            style: 'glass',
+            theme: entry.theme,
+            lit: litOn ? 0.72 : 0,
+            abandoned: false,
+            damaged: false,
+            scorched: false,
+            waterSides: [false, false, false, false],
+            railSides: [false, false, false, false],
+            waterWorld: [false, false, false, false],
+            railWorld: [false, false, false, false],
+            season: 'Summer',
+            r: (salt: number) => (((tx * 73 + ty * 31 + salt * 19) % 997) / 997),
+            civCol: [0.3, 0.6, 0.9],
+            tiles: w.tiles,
+            mesh,
+            state: w,
+          };
+
+          entry.fn(lot);
+
+          const coreBats = [b.s, b.e, b.g, b.m];
+          const nearBats = [b.s, b.e, b.g, b.m, b.s.lodNear!, b.e.lodNear!, b.g.lodNear!, b.m.lodNear!];
+          const farBats = [b.s, b.e, b.g, b.m, b.s.lodFar!, b.e.lodFar!, b.g.lodFar!, b.m.lodFar!];
+
+          let totalVerts = 0;
+          let maxNearY = 0;
+          let maxFarY = 0;
+          const minX = tx - 0.025;
+          const maxX = tx + lotW + 0.025;
+          const minZ = ty - 0.025;
+          const maxZ = ty + lotH + 0.025;
+
+          for (const bat of nearBats) {
+            totalVerts += bat.vertexCount;
+            const pos = bat.pos;
+            for (let i = 0; i < pos.length; i += 3) {
+              const x = pos[i];
+              const y = pos[i + 1];
+              const z = pos[i + 2];
+              expect(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z), `${entry.name} ${lotW}x${lotH} finite`).toBe(true);
+              expect(x, `${entry.name} ${lotW}x${lotH} x >= minX`).toBeGreaterThanOrEqual(minX);
+              expect(x, `${entry.name} ${lotW}x${lotH} x <= maxX`).toBeLessThanOrEqual(maxX);
+              expect(z, `${entry.name} ${lotW}x${lotH} z >= minZ`).toBeGreaterThanOrEqual(minZ);
+              expect(z, `${entry.name} ${lotW}x${lotH} z <= maxZ`).toBeLessThanOrEqual(maxZ);
+              expect(y, `${entry.name} ${lotW}x${lotH} y >= 0`).toBeGreaterThanOrEqual(-1e-5);
+              if (y > maxNearY) maxNearY = y;
+            }
+          }
+          for (const bat of farBats) {
+            const pos = bat.pos;
+            for (let i = 1; i < pos.length; i += 3) {
+              if (pos[i] > maxFarY) maxFarY = pos[i];
+            }
+          }
+
+          expect(totalVerts, `${entry.name} ${lotW}x${lotH} emits vertices`).toBeGreaterThan(60);
+          expect(totalVerts / 3, `${entry.name} ${lotW}x${lotH} stays within 12k triangle budget`).toBeLessThan(12000);
+          expect(maxFarY, `${entry.name} ${lotW}x${lotH} lodFar retains skyline crown`).toBeGreaterThanOrEqual(maxNearY - 0.09);
+
+          if (entry.skyscraper && lotW === 2 && litOn) {
+            // Skyscrapers on 2x2 lots should rise visibly taller than low-rise blocks
+            expect(maxNearY, `${entry.name} 2x2 skyscraper rises tall`).toBeGreaterThan(1.0);
+            triCounts.set(entry.name, Math.round(totalVerts / 3));
+          }
+
+          if (!litOn) {
+            let maxE = 0;
+            for (const eb of [b.e, b.e.lodNear!, b.e.lodFar!]) {
+              for (let i = 0; i < eb.emis.length; i++) {
+                if (eb.emis[i] > maxE) maxE = eb.emis[i];
+              }
+            }
+            expect(maxE, `${entry.name} ${lotW}x${lotH} must emit zero emissive when lit=0`).toBe(0);
+          } else {
+            let maxE = 0;
+            for (const eb of [b.e, b.e.lodNear!]) {
+              for (let i = 0; i < eb.emis.length; i++) {
+                if (eb.emis[i] > maxE) maxE = eb.emis[i];
+              }
+            }
+            expect(maxE, `${entry.name} ${lotW}x${lotH} glows at night when powered`).toBeGreaterThan(0);
+
+            const overlaps = findCoplanarOverlaps([...coreBats, b.s.lodNear!, b.e.lodNear!, b.g.lodNear!, b.m.lodNear!]);
+            expect(overlaps.length, `${entry.name} ${lotW}x${lotH} zero coplanar z-fighting`).toBe(0);
+          }
+        }
+      }
+    }
+
+    // Verify real-world buildings are dispatched on 3x3 mega-lots and described in the Living Inspector
+    for (const theme of WORLD_STYLE_THEMES) {
+      const seenLabels = new Set<string>();
+      for (let tx = 20; tx < 50; tx++) {
+        const info = describeExplicitWorldStyleBuilding('office_tower', tx, 30, 3, 3, 3, theme);
+        expect(info).not.toBeNull();
+        if (info) seenLabels.add(info.label);
+      }
+      expect(seenLabels.size, `${theme} dispatches multiple distinct real-world skyscrapers`).toBeGreaterThanOrEqual(3);
+    }
+
+    // Keep civ referenced for cleanliness
+    expect(civ.id).toBeGreaterThanOrEqual(0);
+    expect(triCounts.size).toBeGreaterThanOrEqual(15);
+  }, 60_000);
+
+  it('builds finite, zero-z-fighting geometry and obeys strict lit=0 zero-emissive invariant via chunk pipeline for every theme', () => {
     const w = makeFlatWorld();
     const civ = w.getChosenCiv();
     const mesh = new TerrainMeshCache();

@@ -17,6 +17,7 @@ import {
   chimneyStack,
   cornice,
   detail,
+  hash01,
   lampPost,
   mansard,
   pad,
@@ -28,6 +29,43 @@ import {
   windowedBlock,
 } from './kit.ts';
 import type { LotBuilder } from './registry.ts';
+import {
+  buildNordicBarcodeRow,
+  buildNordicKarlatornet,
+  buildNordicMjostarnet,
+  buildNordicTurningTorso,
+  buildNycChrysler,
+  buildNycEmpireState,
+  buildNycFlatiron,
+  buildNycOneWtc,
+  buildParisGrandMagasin,
+  buildParisGrandeArche,
+  buildParisTourFirst,
+  buildParisTourMontparnasse,
+  buildTokyoAzabudaiTower,
+  buildTokyoCocoonTower,
+  buildTokyoMetroGov,
+  buildTokyoMoriTower,
+} from './worldSkyscrapers.ts';
+
+export {
+  buildNordicBarcodeRow,
+  buildNordicKarlatornet,
+  buildNordicMjostarnet,
+  buildNordicTurningTorso,
+  buildNycChrysler,
+  buildNycEmpireState,
+  buildNycFlatiron,
+  buildNycOneWtc,
+  buildParisGrandMagasin,
+  buildParisGrandeArche,
+  buildParisTourFirst,
+  buildParisTourMontparnasse,
+  buildTokyoAzabudaiTower,
+  buildTokyoCocoonTower,
+  buildTokyoMetroGov,
+  buildTokyoMoriTower,
+};
 
 const NYC_BROWNSTONE: RGB[] = [rgb('#7c5642'), rgb('#8c624b'), rgb('#6e4c3a'), rgb('#946e54')];
 const NYC_BRICK: RGB[] = [rgb('#994a39'), rgb('#884134'), rgb('#a45a42'), rgb('#7d3e33')];
@@ -329,9 +367,9 @@ export function buildParisianMansard(lot: Lot): void {
   cornice(f, u0, v0, u1, v1, yTop + 0.002, trim, 0.022, 0.020);
   const mansTop = mansard(f, u0, v0, u1, v1, yTop + 0.024, 0.115, zinc, boarded ? 0 : lit, seed);
   detail(f, () => {
-    chimneyStack(f, u0 + Math.min(0.14, w * 0.22), v0 + 0.14, mansTop + 0.004, 0.065, wc(rgb('#b86b4b')));
+    chimneyStack(f, u0 + Math.min(0.14, w * 0.22), v0 + 0.14, mansTop + 0.004, 0.052, wc(rgb('#b86b4b')));
     if (w >= 0.6) {
-      chimneyStack(f, u1 - Math.min(0.14, w * 0.22), v1 - 0.14, mansTop + 0.004, 0.065, wc(rgb('#b86b4b')));
+      chimneyStack(f, u1 - Math.min(0.14, w * 0.22), v1 - 0.14, mansTop + 0.004, 0.052, wc(rgb('#b86b4b')));
     }
     if (!boarded) {
       awning(f, 0, -w * 0.34, w * 0.34, v1 + 0.004, y0 + FLOOR_H * 0.78, 0.048, wc(rgb('#8c2d2d')));
@@ -725,72 +763,199 @@ export const WORLD_STYLE_THEMES: ReadonlySet<DistrictArchTheme> = new Set<Distri
   'nordic_timber',
 ]);
 
-export const WORLD_STYLE_BUILDERS: ReadonlyArray<{
+export interface WorldStyleBuilderEntry {
   name: string;
+  label: string;
+  city: string;
+  skyscraper: boolean;
   theme: DistrictArchTheme;
   fn: LotBuilder;
   st: StructureType;
-}> = [
-  { name: 'nycBrownstone', theme: 'nyc_brownstone', fn: buildNycBrownstone, st: 'townhouse' },
-  { name: 'nycPreWarTower', theme: 'nyc_brownstone', fn: buildNycPreWarTower, st: 'apartment' },
-  { name: 'parisianMansard', theme: 'parisian_haussmann', fn: buildParisianMansard, st: 'apartment' },
-  { name: 'beauxArtsPavilion', theme: 'parisian_haussmann', fn: buildBeauxArtsPavilion, st: 'villa' },
-  { name: 'tokyoMachiya', theme: 'tokyo_modern', fn: buildTokyoMachiya, st: 'tavern' },
-  { name: 'tokyoPencilTower', theme: 'tokyo_modern', fn: buildTokyoPencilTower, st: 'office_tower' },
-  { name: 'nordicGableHouse', theme: 'nordic_timber', fn: buildNordicGableHouse, st: 'house' },
-  { name: 'nordicMassTimber', theme: 'nordic_timber', fn: buildNordicMassTimber, st: 'apartment' },
+}
+
+export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
+  // NYC Brownstone, Pre-War & Manhattan Skyline (6)
+  { name: 'nycBrownstone', label: 'Brooklyn Brownstone Rowhouse', city: 'New York City', skyscraper: false, theme: 'nyc_brownstone', fn: buildNycBrownstone, st: 'townhouse' },
+  { name: 'nycPreWarTower', label: 'Manhattan Pre-War Brick Loft', city: 'New York City', skyscraper: false, theme: 'nyc_brownstone', fn: buildNycPreWarTower, st: 'apartment' },
+  { name: 'nycEmpireState', label: 'Empire State Building', city: 'New York City', skyscraper: true, theme: 'nyc_brownstone', fn: buildNycEmpireState, st: 'office_tower' },
+  { name: 'nycChrysler', label: 'Chrysler Building', city: 'New York City', skyscraper: true, theme: 'nyc_brownstone', fn: buildNycChrysler, st: 'office_tower' },
+  { name: 'nycOneWtc', label: 'One World Trade Center', city: 'New York City', skyscraper: true, theme: 'nyc_brownstone', fn: buildNycOneWtc, st: 'office_tower' },
+  { name: 'nycFlatiron', label: 'Flatiron Building', city: 'New York City', skyscraper: true, theme: 'nyc_brownstone', fn: buildNycFlatiron, st: 'bank' },
+
+  // Parisian Haussmann & La Défense (6)
+  { name: 'parisianMansard', label: 'Boulevard Haussmann Block', city: 'Paris', skyscraper: false, theme: 'parisian_haussmann', fn: buildParisianMansard, st: 'apartment' },
+  { name: 'beauxArtsPavilion', label: 'Beaux-Arts Townhouse Pavilion', city: 'Paris', skyscraper: false, theme: 'parisian_haussmann', fn: buildBeauxArtsPavilion, st: 'villa' },
+  { name: 'parisTourFirst', label: 'Tour First (La Défense)', city: 'Paris', skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourFirst, st: 'office_tower' },
+  { name: 'parisGrandeArche', label: 'La Grande Arche de la Défense', city: 'Paris', skyscraper: true, theme: 'parisian_haussmann', fn: buildParisGrandeArche, st: 'office_tower' },
+  { name: 'parisTourMontparnasse', label: 'Tour Montparnasse', city: 'Paris', skyscraper: true, theme: 'parisian_haussmann', fn: buildParisTourMontparnasse, st: 'office_tower' },
+  { name: 'parisGrandMagasin', label: 'Galeries Lafayette Haussmann', city: 'Paris', skyscraper: false, theme: 'parisian_haussmann', fn: buildParisGrandMagasin, st: 'emporium' },
+
+  // Tokyo Contemporary, Machiya & Shinjuku Skyline (6)
+  { name: 'tokyoMachiya', label: 'Kyoto / Tokyo Machiya', city: 'Tokyo', skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoMachiya, st: 'tavern' },
+  { name: 'tokyoPencilTower', label: 'Shinjuku Pencil Tower', city: 'Tokyo', skyscraper: false, theme: 'tokyo_modern', fn: buildTokyoPencilTower, st: 'apartment' },
+  { name: 'tokyoMetroGov', label: 'Tokyo Metropolitan Gov. Building', city: 'Tokyo', skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoMetroGov, st: 'office_tower' },
+  { name: 'tokyoCocoonTower', label: 'Mode Gakuen Cocoon Tower', city: 'Tokyo', skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoCocoonTower, st: 'office_tower' },
+  { name: 'tokyoAzabudaiTower', label: 'Azabudai Hills Mori JP Tower', city: 'Tokyo', skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoAzabudaiTower, st: 'office_tower' },
+  { name: 'tokyoMoriTower', label: 'Roppongi Hills Mori Tower', city: 'Tokyo', skyscraper: true, theme: 'tokyo_modern', fn: buildTokyoMoriTower, st: 'emporium' },
+
+  // Nordic Timber, Gable & Scandinavian Skyline (6)
+  { name: 'nordicGableHouse', label: 'Nordic Steep-Gable Townhouse', city: 'Scandinavia', skyscraper: false, theme: 'nordic_timber', fn: buildNordicGableHouse, st: 'house' },
+  { name: 'nordicMassTimber', label: 'Scandinavian Mass-Timber Block', city: 'Scandinavia', skyscraper: false, theme: 'nordic_timber', fn: buildNordicMassTimber, st: 'apartment' },
+  { name: 'nordicTurningTorso', label: 'Turning Torso', city: 'Malmö, Sweden', skyscraper: true, theme: 'nordic_timber', fn: buildNordicTurningTorso, st: 'office_tower' },
+  { name: 'nordicKarlatornet', label: 'Karlatornet', city: 'Gothenburg, Sweden', skyscraper: true, theme: 'nordic_timber', fn: buildNordicKarlatornet, st: 'office_tower' },
+  { name: 'nordicMjostarnet', label: 'Mjøstårnet Timber Tower', city: 'Brumunddal, Norway', skyscraper: true, theme: 'nordic_timber', fn: buildNordicMjostarnet, st: 'apartment' },
+  { name: 'nordicBarcodeRow', label: 'Oslo Barcode Waterfront', city: 'Oslo, Norway', skyscraper: true, theme: 'nordic_timber', fn: buildNordicBarcodeRow, st: 'emporium' },
 ];
 
-function builderForTheme(theme: DistrictArchTheme, st: StructureType, lot: Lot): LotBuilder | null {
+const ENTRY_BY_NAME: Readonly<Record<string, WorldStyleBuilderEntry>> = Object.fromEntries(
+  WORLD_STYLE_BUILDERS.map((entry) => [entry.name, entry])
+);
+
+function selectEntryForTheme(
+  theme: DistrictArchTheme,
+  st: StructureType,
+  r462: number,
+  r463: number,
+  level: number,
+  area: number
+): WorldStyleBuilderEntry | null {
+  const tall = level >= 3 || area >= 4;
   switch (theme) {
     case 'nyc_brownstone':
-      if (st === 'house' || st === 'townhouse' || st === 'villa') return buildNycBrownstone;
-      if (st === 'apartment' || st === 'office_tower' || st === 'emporium') return buildNycPreWarTower;
-      if (st === 'market' || st === 'tavern') return lot.r(462) < 0.55 ? buildNycBrownstone : buildNycPreWarTower;
-      return null;
-    case 'parisian_haussmann':
-      if (st === 'house' || st === 'villa' || st === 'tavern') return buildBeauxArtsPavilion;
-      if (st === 'townhouse' || st === 'apartment' || st === 'emporium' || st === 'office_tower' || st === 'market') {
-        return buildParisianMansard;
+      if (st === 'house' || st === 'townhouse' || st === 'villa') return ENTRY_BY_NAME.nycBrownstone;
+      if (st === 'market' || st === 'tavern') return r462 < 0.55 ? ENTRY_BY_NAME.nycBrownstone : ENTRY_BY_NAME.nycPreWarTower;
+      if (st === 'bank') return r463 < 0.62 ? ENTRY_BY_NAME.nycFlatiron : ENTRY_BY_NAME.nycChrysler;
+      if (st === 'emporium') {
+        if (r463 < 0.48) return ENTRY_BY_NAME.nycFlatiron;
+        if (r463 < 0.80) return ENTRY_BY_NAME.nycPreWarTower;
+        return ENTRY_BY_NAME.nycEmpireState;
+      }
+      if (st === 'apartment') {
+        if (!tall) return ENTRY_BY_NAME.nycPreWarTower;
+        if (r463 < 0.52) return ENTRY_BY_NAME.nycPreWarTower;
+        if (r463 < 0.78) return ENTRY_BY_NAME.nycChrysler;
+        return ENTRY_BY_NAME.nycEmpireState;
+      }
+      if (st === 'office_tower' || st === 'stock_exchange') {
+        if (r463 < 0.34) return ENTRY_BY_NAME.nycEmpireState;
+        if (r463 < 0.64) return ENTRY_BY_NAME.nycChrysler;
+        if (r463 < 0.88) return ENTRY_BY_NAME.nycOneWtc;
+        return ENTRY_BY_NAME.nycFlatiron;
       }
       return null;
+
+    case 'parisian_haussmann':
+      if (st === 'house' || st === 'villa' || st === 'tavern') return ENTRY_BY_NAME.beauxArtsPavilion;
+      if (st === 'townhouse' || st === 'market') return ENTRY_BY_NAME.parisianMansard;
+      if (st === 'emporium') return r463 < 0.68 ? ENTRY_BY_NAME.parisGrandMagasin : ENTRY_BY_NAME.parisianMansard;
+      if (st === 'bank') return r463 < 0.55 ? ENTRY_BY_NAME.parisGrandMagasin : ENTRY_BY_NAME.parisGrandeArche;
+      if (st === 'apartment') {
+        if (!tall) return ENTRY_BY_NAME.parisianMansard;
+        return r463 < 0.60 ? ENTRY_BY_NAME.parisianMansard : ENTRY_BY_NAME.parisTourMontparnasse;
+      }
+      if (st === 'office_tower' || st === 'stock_exchange') {
+        if (r463 < 0.36) return ENTRY_BY_NAME.parisTourFirst;
+        if (r463 < 0.70) return ENTRY_BY_NAME.parisGrandeArche;
+        if (r463 < 0.92) return ENTRY_BY_NAME.parisTourMontparnasse;
+        return ENTRY_BY_NAME.parisGrandMagasin;
+      }
+      return null;
+
     case 'tokyo_modern':
       if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'market' || st === 'tavern') {
-        return buildTokyoMachiya;
+        return ENTRY_BY_NAME.tokyoMachiya;
       }
-      if (st === 'apartment' || st === 'office_tower' || st === 'emporium') return buildTokyoPencilTower;
+      if (st === 'bank' || st === 'emporium') {
+        return r463 < 0.55 ? ENTRY_BY_NAME.tokyoMoriTower : ENTRY_BY_NAME.tokyoPencilTower;
+      }
+      if (st === 'apartment') {
+        if (!tall) return ENTRY_BY_NAME.tokyoPencilTower;
+        if (r463 < 0.44) return ENTRY_BY_NAME.tokyoPencilTower;
+        if (r463 < 0.74) return ENTRY_BY_NAME.tokyoCocoonTower;
+        return ENTRY_BY_NAME.tokyoAzabudaiTower;
+      }
+      if (st === 'office_tower' || st === 'stock_exchange') {
+        if (r463 < 0.28) return ENTRY_BY_NAME.tokyoMetroGov;
+        if (r463 < 0.54) return ENTRY_BY_NAME.tokyoCocoonTower;
+        if (r463 < 0.80) return ENTRY_BY_NAME.tokyoAzabudaiTower;
+        return ENTRY_BY_NAME.tokyoMoriTower;
+      }
       return null;
+
     case 'nordic_timber':
       if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'market' || st === 'tavern') {
-        return buildNordicGableHouse;
+        return ENTRY_BY_NAME.nordicGableHouse;
       }
-      if (st === 'apartment' || st === 'office_tower' || st === 'emporium') return buildNordicMassTimber;
+      if (st === 'emporium' || st === 'bank') {
+        return r463 < 0.55 ? ENTRY_BY_NAME.nordicBarcodeRow : ENTRY_BY_NAME.nordicMjostarnet;
+      }
+      if (st === 'apartment') {
+        if (!tall) return ENTRY_BY_NAME.nordicMassTimber;
+        if (r463 < 0.34) return ENTRY_BY_NAME.nordicMassTimber;
+        if (r463 < 0.62) return ENTRY_BY_NAME.nordicTurningTorso;
+        if (r463 < 0.84) return ENTRY_BY_NAME.nordicMjostarnet;
+        return ENTRY_BY_NAME.nordicBarcodeRow;
+      }
+      if (st === 'office_tower' || st === 'stock_exchange') {
+        if (r463 < 0.30) return ENTRY_BY_NAME.nordicTurningTorso;
+        if (r463 < 0.58) return ENTRY_BY_NAME.nordicKarlatornet;
+        if (r463 < 0.80) return ENTRY_BY_NAME.nordicMjostarnet;
+        return ENTRY_BY_NAME.nordicBarcodeRow;
+      }
       return null;
+
     default:
       return null;
   }
 }
 
 /**
- * Explicit District Theme override (runs first when a district has selected one of the 4 new real-world styles).
+ * Explicit District Theme override (runs first when a district has selected one of the 4 real-world styles).
+ * Supports all footprints from 1×1 townhouses up to 4×4 landmark skyscrapers.
  */
 export function pickExplicitWorldStyleVariant(st: StructureType, lot: Lot): LotBuilder | null {
   if (!WORLD_STYLE_THEMES.has(lot.theme)) return null;
-  if (lot.w * lot.h > 4) return null;
-  return builderForTheme(lot.theme, st, lot);
+  const entry = selectEntryForTheme(lot.theme, st, lot.r(462), lot.r(463), lot.level, lot.w * lot.h);
+  return entry ? entry.fn : null;
 }
 
 /**
  * Organic city variety picker (runs at the end of AD5_R8_PICKERS for `auto_era` lots left on base design,
- * mixing ~22% of eligible Era 3+ RCI lots into NYC, Parisian, Tokyo & Nordic architectural looks).
+ * mixing ~22% of eligible Era 3+ RCI & downtown skyscraper lots into NYC, Parisian, Tokyo & Nordic icons).
+ * Leaves `stock_exchange` untouched in `auto_era` to preserve DISTRICT_FREE_TYPES visual-district invariance.
  */
 export function pickOrganicWorldStyleVariant(st: StructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
   if (lot.theme !== 'auto_era') return null;
-  if (lot.era < 3 || d === 'oldtown' || lot.w * lot.h > 4) return null;
+  if (st === 'stock_exchange') return null;
+  if (lot.era < 3 || d === 'oldtown') return null;
+  const area = lot.w * lot.h;
+  const isHighRiseType = st === 'office_tower' || st === 'apartment' || st === 'emporium' || st === 'bank';
+  if (area > 4 && !isHighRiseType) return null;
   const gate = lot.r(461);
   if (gate >= 0.22) return null;
   const r = lot.r(462);
   const chosen: DistrictArchTheme =
     r < 0.28 ? 'nyc_brownstone' : r < 0.54 ? 'parisian_haussmann' : r < 0.78 ? 'tokyo_modern' : 'nordic_timber';
-  return builderForTheme(chosen, st, lot);
+  const entry = selectEntryForTheme(chosen, st, r, lot.r(463), lot.level, area);
+  return entry ? entry.fn : null;
+}
+
+/**
+ * Deterministic architectural descriptor for the Living Inspector UI when a lot belongs to one of
+ * the 4 real-world district themes (matches `pickExplicitWorldStyleVariant` salt math exactly).
+ */
+export function describeExplicitWorldStyleBuilding(
+  st: StructureType,
+  tx: number,
+  ty: number,
+  w: number,
+  h: number,
+  level: number,
+  theme: DistrictArchTheme
+): { label: string; city: string; skyscraper: boolean } | null {
+  if (!WORLD_STYLE_THEMES.has(theme)) return null;
+  const r462 = hash01(tx, ty, 462);
+  const r463 = hash01(tx, ty, 463);
+  const entry = selectEntryForTheme(theme, st, r462, r463, level, w * h);
+  return entry ? { label: entry.label, city: entry.city, skyscraper: entry.skyscraper } : null;
 }

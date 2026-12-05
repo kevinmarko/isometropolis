@@ -43,6 +43,7 @@ import {
   isViaductStation,
 } from '../sim/constants.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
+import { describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
 import { computeDistrictSummaries, getDistrictForTile, DISTRICT_SPEC_DEFS, DISTRICT_THEME_DEFS } from '../sim/districts.ts';
 import { computeDesirability, isInDeclineGrace, shouldDecline } from '../sim/desirability.ts';
 import { getStandingWith } from '../sim/diplomacy.ts';
@@ -2334,8 +2335,19 @@ export class HudView {
           esc(campusSynergyInspectorText(campusInfo))
         )
       : '';
+    const worldArchInfo =
+      district?.archTheme && isBuilt
+        ? describeExplicitWorldStyleBuilding(tile.structure, anchorX, anchorY, mt.w, mt.h, tile.level, district.archTheme)
+        : null;
+    const worldArchRow = worldArchInfo
+      ? row(
+          worldArchInfo.skyscraper ? '🏙️ Skyscraper' : '🏛️ Architecture',
+          esc(`${worldArchInfo.label} (${worldArchInfo.city})`)
+        )
+      : '';
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
+      worldArchRow,
       campusInspectorRow,
       cohortInspectorRow,
       ruinsInspectorRow,
