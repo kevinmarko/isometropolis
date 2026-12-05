@@ -784,6 +784,20 @@
               title="Toggle Curved Road / Rail Mode — drag or click Start → Bend → End (Tab/R flips bend)"
             >〰️ Curve</button>
           </div>
+              <div id="district-brush-card" class="road-picker-card district-brush-float" hidden>
+                <div class="road-picker-head">
+                  <span id="district-brush-label" class="density-picker-lbl">District Brush</span>
+                  <span id="district-brush-meta" class="road-picker-meta"></span>
+                </div>
+                <div class="district-brush-grid">
+                  <select id="district-brush-select" class="select-input" aria-label="Painting into district"></select>
+                  <button type="button" id="district-brush-new" class="secondary-btn" title="Start a new district and paint into it">+ New</button>
+                  <input id="district-brush-name" type="text" class="text-input" maxlength="28" aria-label="District name" placeholder="District name" />
+                  <select id="district-brush-spec" class="select-input" aria-label="Specialization"></select>
+                  <select id="district-brush-theme" class="select-input" aria-label="Architectural theme"></select>
+                  <button type="button" id="district-brush-more" class="secondary-btn" title="Open the City Hall district editor for policies, congestion cordon and renewal grants">Policies…</button>
+                </div>
+              </div>
           <div id="line-builder-bar" class="line-builder-bar" role="region" aria-label="Metro and Rail Line Builder" hidden>
             <div class="lb-row">
               <strong id="lb-title">🗺️ Build Transit Line</strong>

@@ -43,7 +43,7 @@ import {
   isViaductStation,
 } from '../sim/constants.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
-import { getDistrictForTile, DISTRICT_SPEC_DEFS } from '../sim/districts.ts';
+import { computeDistrictSummaries, getDistrictForTile, DISTRICT_SPEC_DEFS, DISTRICT_THEME_DEFS } from '../sim/districts.ts';
 import { computeDesirability, isInDeclineGrace, shouldDecline } from '../sim/desirability.ts';
 import { getStandingWith } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -213,6 +213,7 @@ export class HudView {
   private militaryCommandCard = document.getElementById('military-command-card')!;
   private parkStyleCard = document.getElementById('park-style-card')!;
   private casinoThemeCard = document.getElementById('casino-theme-card')!;
+  private districtBrushCard = document.getElementById('district-brush-card')!;
   private parkPickerMeta = document.getElementById('park-picker-meta')!;
   private militaryPickerMeta = document.getElementById('military-picker-meta')!;
   private milSquadStatus = document.getElementById('mil-squad-status')!;
@@ -621,6 +622,8 @@ export class HudView {
     this.militaryCommandCard.hidden = !isMilitaryTool(tool);
     this.parkStyleCard.hidden = tool !== 'civ_park';
     this.casinoThemeCard.hidden = tool !== 'civ_neon_casino';
+    this.districtBrushCard.hidden = tool !== 'paint_district' && tool !== 'erase_district';
+    if (!this.districtBrushCard.hidden && state) this.syncDistrictBrush(state);
     if (tool === 'civ_neon_casino' && state) this.syncCasinoThemeSelection(state.activeCasinoTheme);
     if (tool === 'civ_park' && state) this.syncParkStyleSelection(state.activeParkStyle);
     if (state && isMilitaryTool(tool)) {
@@ -881,6 +884,42 @@ export class HudView {
       const next = String(Number(btn.dataset.density) === density);
       if (btn.getAttribute('aria-pressed') !== next) btn.setAttribute('aria-pressed', next);
     }
+  }
+
+  /** District brush card: the districts you can paint into, plus name / specialization / theme of the active one. */
+  public syncDistrictBrush(state: WorldState): void {
+    const card = this.districtBrushCard;
+    if (card.hidden) return;
+    const sel = document.getElementById('district-brush-select') as HTMLSelectElement;
+    const nameIn = document.getElementById('district-brush-name') as HTMLInputElement;
+    const specSel = document.getElementById('district-brush-spec') as HTMLSelectElement;
+    const themeSel = document.getElementById('district-brush-theme') as HTMLSelectElement;
+    const meta = document.getElementById('district-brush-meta')!;
+    if (!specSel.options.length) {
+      specSel.innerHTML = (Object.keys(DISTRICT_SPEC_DEFS) as Array<keyof typeof DISTRICT_SPEC_DEFS>)
+        .map((k) => `<option value="${k}">${DISTRICT_SPEC_DEFS[k].label}</option>`)
+        .join('');
+      themeSel.innerHTML = (Object.keys(DISTRICT_THEME_DEFS) as Array<keyof typeof DISTRICT_THEME_DEFS>)
+        .map((k) => `<option value="${k}">${DISTRICT_THEME_DEFS[k].label}</option>`)
+        .join('');
+    }
+    const sums = computeDistrictSummaries(state, state.chosenCivId);
+    const active = sums.find((s) => s.district.id === state.activeDistrictId) ?? sums[0];
+    const editing = document.activeElement === nameIn;
+    sel.disabled = nameIn.disabled = specSel.disabled = themeSel.disabled = !active;
+    if (!active) {
+      sel.innerHTML = '<option value="0">First stroke creates a district</option>';
+      if (!editing) nameIn.value = '';
+      meta.textContent = 'paint to start one';
+      return;
+    }
+    sel.innerHTML = sums
+      .map(({ district, tileCount }) => `<option value="${district.id}"${district.id === active.district.id ? ' selected' : ''}>${esc(district.name)} (${tileCount} tiles)</option>`)
+      .join('');
+    if (!editing) nameIn.value = active.district.name;
+    specSel.value = active.district.specialization;
+    themeSel.value = active.district.archTheme ?? 'auto_era';
+    meta.textContent = DISTRICT_SPEC_DEFS[active.district.specialization].badge;
   }
 
   /** Casino Resort Design row (shown with the Casino tool): pressed state, tooltips and the summary line. */
