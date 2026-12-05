@@ -19,6 +19,7 @@ import {
   createDefaultBudget,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
+  isViaductStation,
   getAiDefaultMultiTileDims,
   getMultiTileSize,
   getStructureDensityTier,
@@ -1602,12 +1603,20 @@ export function recalculateTerritories(ctx: WorldContext): void {
     const row = tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
-      const hasBuilding = t.structure !== 'none' && t.structure !== 'ruins';
+      // A Viaduct Station is a marker, not a building, but it claims land like a train station so it never drops out
+      // of the rail network when it stands between stations (see isViaductStation).
+      const halt = t.viaductHalt === true;
+      const hasBuilding = (t.structure !== 'none' && t.structure !== 'ruins') || halt;
       const hasZone = t.zone !== 'none';
       if ((!hasBuilding && !hasZone) || t.ownerCivId === null || deadCivIds.has(t.ownerCivId)) {
         continue;
       }
-      const rad = hasBuilding ? STRUCTURE_DEFS[t.structure].territoryRadius : 2;
+      const rad = hasBuilding
+        ? Math.max(
+            t.structure !== 'none' && t.structure !== 'ruins' ? STRUCTURE_DEFS[t.structure].territoryRadius : 0,
+            halt ? STRUCTURE_DEFS.train_station.territoryRadius : 0
+          )
+        : 2;
       if (rad <= 0) continue;
 
       const kernel = getTerrKernel(rad);
@@ -1640,7 +1649,7 @@ export function recalculateTerritories(ctx: WorldContext): void {
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       if (
-        ((t.structure !== 'none' && t.structure !== 'ruins') || t.zone !== 'none') &&
+        ((t.structure !== 'none' && t.structure !== 'ruins') || t.zone !== 'none' || t.viaductHalt === true) &&
         t.ownerCivId !== null &&
         !deadCivIds.has(t.ownerCivId)
       ) {
@@ -4790,6 +4799,11 @@ export function stepCivilizationsTick(ctx: WorldContext): {
       const ownerId = t.ownerCivId;
       if (ownerId !== null) {
         hasOwnedTiles.add(ownerId);
+        // A Viaduct Station earns, costs and counts like a 1x1 train station
+        if (t.viaductHalt === true && isViaductStation(t)) {
+          const hc = counts.get(ownerId);
+          if (hc) hc.trainStations++;
+        }
         if (
           t.zone !== 'none' &&
           t.elevation > 0 &&

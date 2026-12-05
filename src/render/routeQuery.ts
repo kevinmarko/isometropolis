@@ -1,6 +1,6 @@
 import { findShortestGridPath, isRailTile } from '../sim/citySystems.ts';
 import { findRailRoute } from '../sim/railRouting.ts';
-import { STRUCTURE_DEFS, getMultiTileSize, hasSubwayStation } from '../sim/constants.ts';
+import { STRUCTURE_DEFS, getMultiTileSize, hasSubwayStation, isViaductStation } from '../sim/constants.ts';
 import { roadSpec } from '../sim/roadSpec.ts';
 import {
   findCargoShipTargets,
@@ -440,7 +440,7 @@ export function computeRouteQueryLinks(
   const isRes = RES_STRUCTS.has(st);
   const isShop = SHOP_STRUCTS.has(st);
   const isFreightSrc = FREIGHT_SRC_STRUCTS.has(st);
-  const isTransit = TRANSIT_STRUCTS.has(st) || hasSubwayStation(root);
+  const isTransit = TRANSIT_STRUCTS.has(st) || hasSubwayStation(root) || isViaductStation(root);
   const isWaterCorridor = isNavigableWater(root);
   const isRoadCorridor =
     isRoadPassableForQuery(root) || st === 'rail_track' || st === 'rail_bridge';
@@ -485,7 +485,7 @@ export function computeRouteQueryLinks(
       }
     }
 
-    if ((TRANSIT_STRUCTS.has(cst) || hasSubwayStation(ct)) && transitCount < 2 && !isTransit && !isCrossCiv) {
+    if ((TRANSIT_STRUCTS.has(cst) || hasSubwayStation(ct) || isViaductStation(ct)) && transitCount < 2 && !isTransit && !isCrossCiv) {
       transitCount++;
       pushLink(
         coord,
@@ -874,7 +874,7 @@ const STATION_STRUCTS = new Set<StructureType>([
 ]);
 
 function isStopCandidateTile(t: Tile | undefined): boolean {
-  return Boolean(t && (t.hasBusStop || t.manualStopKind || STATION_STRUCTS.has(t.structure)));
+  return Boolean(t && (t.hasBusStop || t.manualStopKind || STATION_STRUCTS.has(t.structure) || isViaductStation(t)));
 }
 
 type LineGeom = { path?: Coord[]; from: Coord; to: Coord; stops?: Coord[] };
